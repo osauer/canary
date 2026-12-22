@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/osauer/canary/v4/internal/broker"
+	"github.com/osauer/canary/v4/internal/daemon/briefview"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
@@ -104,7 +105,7 @@ func addSearchListing(conID int, l broker.Listing) rpc.AddSearchListing {
 	if home := ibkr.OrderHomeExchange(currency); currency != "USD" && home != "" {
 		exchange = home
 	}
-	market := listingMarket(primary, "", currency)
+	market := briefview.ListingMarket(primary, "", currency)
 	if market == marketcal.MarketUSEquity && currency != "USD" {
 		market = "" // listingMarket's US default is no calendar for this listing
 	}

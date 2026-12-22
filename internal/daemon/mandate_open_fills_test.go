@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -33,7 +35,7 @@ func TestOpeningFillsClearTheFlowHoldTheyRaised(t *testing.T) {
 		return time.Date(2026, 11, 23, hour, minute, second, 0, time.UTC)
 	}
 	const account = "U1234567"
-	scope := brokerStateScope{Account: account, Mode: rpc.AccountModeLive}
+	scope := stateio.BrokerScope{Account: account, Mode: rpc.AccountModeLive}
 	fx := new(0.9) // base per USD
 	type exec struct {
 		id                string
@@ -81,14 +83,14 @@ func TestOpeningFillsClearTheFlowHoldTheyRaised(t *testing.T) {
 		authority := &orderPreviewBrokerAuthority{}
 		read := func(at, asOf time.Time, equity, cash, pnl float64, book map[int]float64) {
 			clock = at
-			reading := mandatePnLReading{DailyBase: new(pnl), Session: mandateSessionDate(asOf), CashBase: new(cash), PositionsKey: mandateQuantitiesKey(book), Quantities: book,
+			reading := riskcapital.MandatePnLReading{DailyBase: new(pnl), Session: riskcapital.MandateSessionDate(asOf), CashBase: new(cash), PositionsKey: riskcapital.MandateQuantitiesKey(book), Quantities: book,
 				Fills: func(from, to time.Time) ([]rpc.FillQuoteRecord, bool) {
 					return rt.fillsBetween(scope, from, to, authority)
 				}}
 			st.ObserveWithPnL(equity, reading, asOf, c, testLiveObserveScope, true)
 		}
 		suspected := func() bool {
-			got, _ := st.MandateCapitalForScope(c, brokerStateScope{}, clock)
+			got, _ := st.MandateCapitalForScope(c, stateio.BrokerScope{}, clock)
 			return !got.Known && len(got.Reasons) > 0 && strings.Contains(got.Reasons[0], "a cash flow is suspected")
 		}
 		polls(rt, authority)

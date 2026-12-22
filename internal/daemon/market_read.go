@@ -13,6 +13,8 @@ import (
 
 	"github.com/osauer/canary/v4/internal/breadth/spx"
 	"github.com/osauer/canary/v4/internal/broker"
+	"github.com/osauer/canary/v4/internal/daemon/markettape"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -54,7 +56,7 @@ type marketReadCache struct {
 	requested map[string]time.Time
 	seeded    string
 	// scope is the account scope the result was read in.
-	scope brokerStateScope
+	scope stateio.BrokerScope
 }
 
 // The contracts a read uses, spelled as the daemon's other readers spell
@@ -184,11 +186,11 @@ type marketReadLeaderSource struct {
 // broker seam, each line released when read.
 func (s *Server) readMarket(ctx context.Context) (*rpc.MarketReadResult, error) {
 	now := s.nowUTC()
-	sessions, err := tapeArchiveCalendar(now.AddDate(0, 0, -45), 46)
+	sessions, err := markettape.ArchiveCalendar(now.AddDate(0, 0, -45), 46)
 	if err != nil {
 		return nil, err
 	}
-	session, prior, state, ok := marketReadSessions(sessions, now)
+	session, prior, state, ok := markettape.ReadSessions(sessions, now)
 	if !ok {
 		return nil, fmt.Errorf("US equity session calendar unavailable for %s", now.UTC().Format(time.DateOnly))
 	}
@@ -326,7 +328,7 @@ func (s *Server) readMarket(ctx context.Context) (*rpc.MarketReadResult, error) 
 	got.Held = append([]marketReadHeldSource(nil), src.Held...)
 	mu.Unlock()
 	out, err := assembleMarketRead(now, sessions, got)
-	if err == nil && state != rpc.MarketReadClosed && out.Index.Volume != nil && out.Index.Volume.BaselineSessions < marketReadBaselineMinSessions {
+	if err == nil && state != rpc.MarketReadClosed && out.Index.Volume != nil && out.Index.Volume.BaselineSessions < markettape.ReadBaselineMinSessions {
 		s.seedMarketReadBaseline(session.Date)
 	}
 	return out, err
@@ -362,12 +364,12 @@ func (s *Server) marketReadFrontLook(ctx context.Context, reads broker.Reads, ro
 		out.ObservedAt = q.ReceivedAt
 	}
 	for _, p := range []*float64{q.Last, q.Mark, q.QuotePrice} {
-		if p != nil && isFinitePrice(*p) {
+		if p != nil && markettape.IsFinitePrice(*p) {
 			out.Last = *p
 			break
 		}
 	}
-	if q.PrevClose != nil && isFinitePrice(*q.PrevClose) {
+	if q.PrevClose != nil && markettape.IsFinitePrice(*q.PrevClose) {
 		out.Close = *q.PrevClose
 	}
 	return out, c.LocalSymbol, nil
@@ -509,7 +511,7 @@ func marketReadIntraday(r *rpc.MarketHistoryResult, symbol, state string, now ti
 
 // marketReadStaleReason says why bars are stale; when they were read is in
 // bars_as_of.
-var marketReadStaleReason = fmt.Sprintf("bars not refreshed in the last %d minutes", marketReadStaleAfterMinutes)
+var marketReadStaleReason = fmt.Sprintf("bars not refreshed in the last %d minutes", markettape.ReadStaleAfterMinutes)
 
 // marketReadIntradaySeries checks that r is the intraday series of symbol,
 // saying why not, and reports when it was read and whether that is longer
@@ -519,7 +521,7 @@ func marketReadIntradaySeries(r *rpc.MarketHistoryResult, symbol, state string, 
 		return time.Time{}, false, symbol + " intraday bars unavailable"
 	}
 	fetched = historyFetchedAt(r)
-	return fetched, state == rpc.MarketReadOpen && now.Sub(fetched) > marketReadStaleAfterMinutes*time.Minute, ""
+	return fetched, state == rpc.MarketReadOpen && now.Sub(fetched) > markettape.ReadStaleAfterMinutes*time.Minute, ""
 }
 
 // marketReadDailyBar is the regular-session daily bar of date, or nil.
@@ -548,11 +550,11 @@ func marketReadQuoteLast(q *broker.BriefQuote, state string, session, prior mark
 		return nil, time.Time{}, "", "quote unavailable"
 	}
 	price := q.Last
-	if !isFinitePrice(price) {
+	if !markettape.IsFinitePrice(price) {
 		price = q.Mark
 	}
 	switch {
-	case !isFinitePrice(price):
+	case !markettape.IsFinitePrice(price):
 		return nil, time.Time{}, "", "quote has no current price"
 	case state == rpc.MarketReadPre && q.Close > 0 && price == q.Close:
 		return new(price), prior.Close.UTC(), "prior_close", ""
@@ -577,11 +579,11 @@ func marketReadDayStart(session marketcal.Session) time.Time {
 // assembleMarketRead measures the acquired inputs and draws the tags. It
 // reads no clock and no broker, so a test can give it any market.
 func assembleMarketRead(now time.Time, sessions []marketcal.Session, src marketReadSources) (*rpc.MarketReadResult, error) {
-	session, prior, state, ok := marketReadSessions(sessions, now)
+	session, prior, state, ok := markettape.ReadSessions(sessions, now)
 	if !ok {
 		return nil, fmt.Errorf("US equity session calendar unavailable for %s", now.UTC().Format(time.DateOnly))
 	}
-	out := &rpc.MarketReadResult{AsOf: now, Thresholds: marketReadThresholds(), Tags: []rpc.MarketReadTag{},
+	out := &rpc.MarketReadResult{AsOf: now, Thresholds: markettape.ReadThresholds(), Tags: []rpc.MarketReadTag{},
 		Session: rpc.MarketReadSession{Date: session.Date, State: state, Open: session.Open.UTC(), Close: session.Close.UTC()}}
 	var priors []marketcal.Session
 	for _, candidate := range sessions {
@@ -589,7 +591,7 @@ func assembleMarketRead(now time.Time, sessions []marketcal.Session, src marketR
 			priors = append(priors, candidate)
 		}
 	}
-	in := marketReadTagInputs{State: state}
+	in := markettape.ReadTagInputs{State: state}
 
 	// Index.
 	index := &rpc.MarketReadIndex{Symbol: "SPX", Bars: []rpc.MarketReadBar{}}
@@ -603,7 +605,7 @@ func assembleMarketRead(now time.Time, sessions []marketcal.Session, src marketR
 		index.BarsUnavailable = reason
 	} else {
 		// Late bars still draw the line; they draw no tags.
-		index.Bars, index.BarsAsOf, index.BarsStale, indexStale = marketReadBars(src.SPXIntraday.Points, session, fetched), fetched, stale, stale
+		index.Bars, index.BarsAsOf, index.BarsStale, indexStale = markettape.ReadBars(src.SPXIntraday.Points, session, fetched), fetched, stale, stale
 		if stale {
 			index.BarsStaleReason = marketReadStaleReason
 		}
@@ -611,7 +613,7 @@ func assembleMarketRead(now time.Time, sessions []marketcal.Session, src marketR
 	index.Last, index.LastAt, index.LastSource, index.LastUnavailable = marketReadQuoteLast(src.SPXQuote, state, session, prior)
 	if index.Last == nil && len(index.Bars) > 0 {
 		last := index.Bars[len(index.Bars)-1]
-		index.Last, index.LastAt, index.LastSource, index.LastUnavailable = new(last.Close), last.At.Add(marketReadBar), "bar", ""
+		index.Last, index.LastAt, index.LastSource, index.LastUnavailable = new(last.Close), last.At.Add(markettape.ReadBar), "bar", ""
 	}
 	switch {
 	case state == rpc.MarketReadPre:
@@ -632,7 +634,7 @@ func assembleMarketRead(now time.Time, sessions []marketcal.Session, src marketR
 	if fetched, stale, reason := marketReadIntradaySeries(src.SPYIntraday, "SPY", state, now); reason != "" {
 		index.VolumeUnavailable = reason
 	} else {
-		index.Volume = marketReadVolume(src.SPYIntraday.Points, session, priors, fetched)
+		index.Volume = markettape.ReadVolume(src.SPYIntraday.Points, session, priors, fetched)
 		index.Volume.BarsAsOf, index.Volume.BarsStale = fetched, stale
 		if stale {
 			index.Volume.BarsStaleReason = marketReadStaleReason
@@ -647,9 +649,9 @@ func assembleMarketRead(now time.Time, sessions []marketcal.Session, src marketR
 	}
 
 	// VIX.
-	vix := &rpc.MarketReadVIX{Line: marketReadVIXLine, Bars: []rpc.MarketReadVIXBar{}}
+	vix := &rpc.MarketReadVIX{Line: markettape.ReadVIXLine, Bars: []rpc.MarketReadVIXBar{}}
 	vix.Last, vix.LastAt, vix.LastSource, vix.LastUnavailable = marketReadQuoteLast(src.VIXQuote, state, session, prior)
-	if src.VIXQuote != nil && isFinitePrice(src.VIXQuote.Close) {
+	if src.VIXQuote != nil && markettape.IsFinitePrice(src.VIXQuote.Close) {
 		vix.PriorClose = new(src.VIXQuote.Close)
 	} else {
 		vix.PriorCloseUnavailable = "VIX previous close not quoted"
@@ -657,7 +659,7 @@ func assembleMarketRead(now time.Time, sessions []marketcal.Session, src marketR
 	if fetched, stale, reason := marketReadIntradaySeries(src.VIXIntraday, "VIX", state, now); reason != "" {
 		vix.BarsUnavailable = reason
 	} else {
-		for _, b := range marketReadBars(src.VIXIntraday.Points, session, fetched) {
+		for _, b := range markettape.ReadBars(src.VIXIntraday.Points, session, fetched) {
 			vix.Bars = append(vix.Bars, rpc.MarketReadVIXBar{At: b.At, Close: b.Close})
 		}
 		vix.BarsAsOf, vix.BarsStale, in.VIXStale = fetched, stale, stale
@@ -667,11 +669,11 @@ func assembleMarketRead(now time.Time, sessions []marketcal.Session, src marketR
 	}
 	if vix.Last == nil && len(vix.Bars) > 0 {
 		last := vix.Bars[len(vix.Bars)-1]
-		vix.Last, vix.LastAt, vix.LastSource, vix.LastUnavailable = new(last.Close), last.At.Add(marketReadBar), "bar", ""
+		vix.Last, vix.LastAt, vix.LastSource, vix.LastUnavailable = new(last.Close), last.At.Add(markettape.ReadBar), "bar", ""
 	}
 	if vix.Last != nil {
 		vix.Position = "below_line"
-		if *vix.Last > marketReadVIXLine {
+		if *vix.Last > markettape.ReadVIXLine {
 			vix.Position = "above_line"
 		}
 		if vix.PriorClose != nil {
@@ -686,23 +688,23 @@ func assembleMarketRead(now time.Time, sessions []marketcal.Session, src marketR
 	for _, l := range src.Leaders {
 		leaders.Rows = append(leaders.Rows, marketReadLeaderRow(l, state, session, prior))
 	}
-	leaders.GappedUp, leaders.HoldingGapUp = marketReadLeaderCounts(leaders.Rows)
-	leaders.GappedDown, leaders.HoldingGapDown, _ = marketReadLeaderDownCounts(leaders.Rows)
-	_, leaders.BelowPriorLow = marketReadLeaderBelowPriorLow(leaders.Rows)
+	leaders.GappedUp, leaders.HoldingGapUp = markettape.ReadLeaderCounts(leaders.Rows)
+	leaders.GappedDown, leaders.HoldingGapDown, _ = markettape.ReadLeaderDownCounts(leaders.Rows)
+	_, leaders.BelowPriorLow = markettape.ReadLeaderBelowPriorLow(leaders.Rows)
 	out.Leaders = leaders
 	in.Leaders = leaders.Rows
 	out.Held = marketReadHeldBlock(now, state, session, prior, src, leaders.Rows)
 
-	out.Tags, out.TagEvents = marketReadTags(in)
+	out.Tags, out.TagEvents = markettape.ReadTags(in)
 	out.Indications = []rpc.MarketReadIndication{}
 	switch state {
 	case rpc.MarketReadPre:
 		out.Indicated = marketReadIndicate(now, index.Prior, src, leaders.Rows)
-		out.Indications = marketReadIndications(out.Indicated, index.Prior)
+		out.Indications = markettape.ReadIndications(out.Indicated, index.Prior)
 		out.RelativeUnavailable = "before the open the Nasdaq is read in indicated"
 	case rpc.MarketReadOpen:
 		out.Relative = marketReadRelate(index, src, state, session, prior)
-		if tag := marketReadRelativeTag(out.Relative); tag != nil {
+		if tag := markettape.ReadRelativeTag(out.Relative); tag != nil {
 			out.Tags = append(out.Tags, *tag)
 		}
 	default:
@@ -720,7 +722,7 @@ func marketReadLeaderRow(l marketReadLeaderSource, state string, session, prior 
 		if bar.Low != nil {
 			row.PriorLow = new(*bar.Low)
 		}
-	} else if state != rpc.MarketReadClosed && l.Quote != nil && isFinitePrice(l.Quote.Close) {
+	} else if state != rpc.MarketReadClosed && l.Quote != nil && markettape.IsFinitePrice(l.Quote.Close) {
 		// Before and during the session the quote's previous close is the
 		// prior session's close. After the close it can already name
 		// today's, so it stands in only until then. The prior low has no
@@ -740,11 +742,11 @@ func marketReadLeaderRow(l marketReadLeaderSource, state string, session, prior 
 			row.Last, row.LastAt = new(closing.Value), session.Close.UTC()
 		}
 	}
-	if state == rpc.MarketReadClosed && closing != nil && closing.Open != nil && isFinitePrice(*closing.Open) {
+	if state == rpc.MarketReadClosed && closing != nil && closing.Open != nil && markettape.IsFinitePrice(*closing.Open) {
 		row.Open, row.OpenSource = new(*closing.Open), "daily_bar"
 	} else if state != rpc.MarketReadPre {
 		// Before the open the opening tick still names the last session.
-		if l.Quote != nil && isFinitePrice(l.Quote.Open) {
+		if l.Quote != nil && markettape.IsFinitePrice(l.Quote.Open) {
 			row.Open, row.OpenSource = new(l.Quote.Open), "session_open"
 		} else if first := marketReadFirstBar(l.Intraday, l.Symbol, session); first != nil {
 			row.Open, row.OpenSource = new(first.Open), "first_bar"
@@ -758,7 +760,7 @@ func marketReadLeaderRow(l marketReadLeaderSource, state string, session, prior 
 	case state == rpc.MarketReadClosed && closing == nil:
 		row.StateUnavailable = "the session's close is not yet in the daily bars"
 	default:
-		marketReadLeaderState(&row)
+		markettape.ReadLeaderState(&row)
 	}
 	switch {
 	case row.PriorClose == nil:
@@ -805,13 +807,13 @@ func marketReadFuture(f *marketReadFutureSource, root string) (*rpc.MarketReadIn
 		return nil, root + " front future not quoted"
 	}
 	last := f.Quote.Last
-	if !isFinitePrice(last) {
+	if !markettape.IsFinitePrice(last) {
 		last = f.Quote.Mark
 	}
-	if !isFinitePrice(last) {
+	if !markettape.IsFinitePrice(last) {
 		return nil, root + " front future quote has no price"
 	}
-	if !isFinitePrice(f.Quote.Close) {
+	if !markettape.IsFinitePrice(f.Quote.Close) {
 		return nil, root + " front future previous close not quoted"
 	}
 	change := tapeFinite(100 * (last/f.Quote.Close - 1))
@@ -862,9 +864,9 @@ func marketReadIndicate(now time.Time, prior *rpc.MarketReadPrior, src marketRea
 		}
 		l.Quoted++
 		switch gap := *row.IndicatedGapPct; {
-		case gap >= marketReadGapMinPct:
+		case gap >= markettape.ReadGapMinPct:
 			l.Up++
-		case gap <= -marketReadGapMinPct:
+		case gap <= -markettape.ReadGapMinPct:
 			l.Down++
 		default:
 			l.Flat++
@@ -873,7 +875,7 @@ func marketReadIndicate(now time.Time, prior *rpc.MarketReadPrior, src marketRea
 			switch last, low := *row.Last, *row.PriorLow; {
 			case last < low:
 				l.BelowPriorLow++
-			case last <= low*(1+marketReadNearLowPct/100):
+			case last <= low*(1+markettape.ReadNearLowPct/100):
 				l.NearPriorLow++
 			}
 		}
@@ -894,7 +896,7 @@ func marketReadNasdaqLine(ndx, qqq *broker.BriefQuote, state string, session, pr
 		symbol, source string
 	}{{ndx, "NDX", "NDX index"}, {qqq, "QQQ", "QQQ ETF, the index did not quote"}} {
 		last, at, _, reason := marketReadQuoteLast(c.q, state, session, prior)
-		if reason != "" || !isFinitePrice(c.q.Close) {
+		if reason != "" || !markettape.IsFinitePrice(c.q.Close) {
 			continue
 		}
 		change := tapeFinite(100 * (*last/c.q.Close - 1))
@@ -915,7 +917,7 @@ func marketReadRelate(index *rpc.MarketReadIndex, src marketReadSources, state s
 	switch {
 	case index.Prior != nil:
 		priorClose = new(index.Prior.Close)
-	case src.SPXQuote != nil && isFinitePrice(src.SPXQuote.Close):
+	case src.SPXQuote != nil && markettape.IsFinitePrice(src.SPXQuote.Close):
 		priorClose = new(src.SPXQuote.Close)
 	}
 	switch {
@@ -944,7 +946,7 @@ func marketReadFirstBar(r *rpc.MarketHistoryResult, symbol string, session marke
 		return nil
 	}
 	for _, p := range r.Points {
-		if p.At.Equal(session.Open) && p.Open != nil && isFinitePrice(*p.Open) {
+		if p.At.Equal(session.Open) && p.Open != nil && markettape.IsFinitePrice(*p.Open) {
 			return &rpc.MarketReadBar{At: p.At, Open: *p.Open, Close: p.Value}
 		}
 	}

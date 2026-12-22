@@ -51,10 +51,10 @@ func TestEarningsProviderOutcomeLogGate(t *testing.T) {
 		lines = append(lines, fmt.Sprintf(format, args...))
 	}
 	// One sink for both levels: a benign answer may not log at either.
-	cache := newEarningsCacheCold(t.TempDir(), record, record)
+	cache := NewCacheCold(t.TempDir(), record, record)
 	cache.fetchURL = srv.URL + "/api/analyst/%s/earnings-date"
 
-	cache.refreshTarget(context.Background(), earningsRefreshTarget{Symbol: "SYNTH"})
+	cache.RefreshTarget(context.Background(), RefreshTarget{Symbol: "SYNTH"})
 	mu.Lock()
 	benign := append([]string(nil), lines...)
 	mu.Unlock()
@@ -62,11 +62,11 @@ func TestEarningsProviderOutcomeLogGate(t *testing.T) {
 		t.Fatalf("benign no-date answer must not log, got %q", benign)
 	}
 	state := cache.symbols["SYNTH"]
-	if got := state.Providers[earningsNasdaqProvider].LastAttempt.Status; got != "no_date_published" {
+	if got := state.Providers[NasdaqProvider].LastAttempt.Status; got != "no_date_published" {
 		t.Fatalf("no-date answer status = %q, want no_date_published", got)
 	}
 
-	cache.refreshTarget(context.Background(), earningsRefreshTarget{Symbol: "FAIL"})
+	cache.RefreshTarget(context.Background(), RefreshTarget{Symbol: "FAIL"})
 	mu.Lock()
 	failed := append([]string(nil), lines...)
 	mu.Unlock()
@@ -98,14 +98,14 @@ func TestEarningsUnentitledProviderWarnsOncePerVerdict(t *testing.T) {
 			*dst = append(*dst, fmt.Sprintf(format, args...))
 		}
 	}
-	cache := newEarningsCacheCold(t.TempDir(), sink(&warns), sink(&debugs))
+	cache := NewCacheCold(t.TempDir(), sink(&warns), sink(&debugs))
 	cache.fetchURL = srv.URL + "/api/analyst/%s/earnings-date"
 	now := time.Date(2026, 10, 6, 4, 0, 0, 0, time.UTC)
 	cache.clock = func() time.Time { return now }
-	unentitled := transportFailureResult(rpc.SourceFailureNotEntitled, rpc.SourceFailureStageWSHEvent, false, now)
-	timeout := transportFailureResult(rpc.SourceFailureTimeout, rpc.SourceFailureStageWSHEvent, true, now)
+	unentitled := TransportFailureResult(rpc.SourceFailureNotEntitled, rpc.SourceFailureStageWSHEvent, false, now)
+	timeout := TransportFailureResult(rpc.SourceFailureTimeout, rpc.SourceFailureStageWSHEvent, true, now)
 	answer := unentitled
-	if err := cache.setSecondaryProvider(earningsWSHProvider, func(context.Context, string) (earningsProviderFetchResult, error) {
+	if err := cache.SetSecondaryProvider(WSHProvider, func(context.Context, string) (ProviderFetchResult, error) {
 		return answer, errors.New("synthetic WSH outcome")
 	}); err != nil {
 		t.Fatal(err)
@@ -114,7 +114,7 @@ func TestEarningsUnentitledProviderWarnsOncePerVerdict(t *testing.T) {
 
 	for _, step := range []struct {
 		name   string
-		answer earningsProviderFetchResult
+		answer ProviderFetchResult
 		warn   bool
 	}{
 		{"first not_entitled verdict", unentitled, true},
@@ -127,7 +127,7 @@ func TestEarningsUnentitledProviderWarnsOncePerVerdict(t *testing.T) {
 		mu.Lock()
 		warns, debugs = nil, nil
 		mu.Unlock()
-		cache.refreshTarget(context.Background(), earningsRefreshTarget{Symbol: "SYNTH"})
+		cache.RefreshTarget(context.Background(), RefreshTarget{Symbol: "SYNTH"})
 		mu.Lock()
 		gotWarns, gotDebugs := append([]string(nil), warns...), append([]string(nil), debugs...)
 		mu.Unlock()
@@ -140,11 +140,11 @@ func TestEarningsUnentitledProviderWarnsOncePerVerdict(t *testing.T) {
 		}
 		// The stored attempt keeps its full shape: the brief and the legacy
 		// aggregate reader both key on it.
-		got := cache.symbols["SYNTH"].Providers[earningsWSHProvider].LastAttempt
-		if wantUnentitled := step.answer.Failure.Code == rpc.SourceFailureNotEntitled; earningsProviderUnentitled(got.Status, got.LastFailure) != wantUnentitled {
+		got := cache.symbols["SYNTH"].Providers[WSHProvider].LastAttempt
+		if wantUnentitled := step.answer.Failure.Code == rpc.SourceFailureNotEntitled; ProviderUnentitled(got.Status, got.LastFailure) != wantUnentitled {
 			t.Fatalf("%s: stored attempt %+v lost its verdict", step.name, got)
 		}
-		now = now.Add(earningsNonRetryableFailureRetry + time.Hour)
+		now = now.Add(NonRetryableFailureRetry + time.Hour)
 	}
 }
 
@@ -184,8 +184,8 @@ func TestEarningsLearnedDateIsKeptAsAReportedEvent(t *testing.T) {
 	t.Cleanup(func() { _ = store.Close() })
 	berlin, _ := time.LoadLocation("Europe/Berlin")
 	now := time.Date(2026, 10, 28, 16, 36, 0, 0, berlin)
-	open := func() *earningsCache {
-		cache := newEarningsCacheCold(t.TempDir(), nil, nil)
+	open := func() *Cache {
+		cache := NewCacheCold(t.TempDir(), nil, nil)
 		cache.fetchURL = srv.URL + "/api/analyst/%s/earnings-date"
 		cache.clock = func() time.Time { return now }
 		if err := cache.UseCoreStore(store); err != nil {
@@ -197,9 +197,9 @@ func TestEarningsLearnedDateIsKeptAsAReportedEvent(t *testing.T) {
 
 	answer("SYNTH", "Oct 29, 2026")
 	answer("PULLD", "Nov 20, 2026")
-	cache.refreshTarget(t.Context(), earningsRefreshTarget{Symbol: "SYNTH"})
-	cache.refreshTarget(t.Context(), earningsRefreshTarget{Symbol: "PULLD"})
-	if view, ok := cache.resolution("SYNTH"); !ok || view.Status != rpc.EarningsStatusDate || view.Entry.Date != "2026-10-29" {
+	cache.RefreshTarget(t.Context(), RefreshTarget{Symbol: "SYNTH"})
+	cache.RefreshTarget(t.Context(), RefreshTarget{Symbol: "PULLD"})
+	if view, ok := cache.Resolution("SYNTH"); !ok || view.Status != rpc.EarningsStatusDate || view.Entry.Date != "2026-10-29" {
 		t.Fatalf("the day before the print: %+v", view)
 	}
 
@@ -208,31 +208,31 @@ func TestEarningsLearnedDateIsKeptAsAReportedEvent(t *testing.T) {
 	now = time.Date(2026, 10, 30, 16, 36, 0, 0, berlin)
 	answer("SYNTH", "")
 	answer("PULLD", "")
-	cache.refreshTarget(t.Context(), earningsRefreshTarget{Symbol: "SYNTH"})
-	cache.refreshTarget(t.Context(), earningsRefreshTarget{Symbol: "PULLD"})
-	view, ok := cache.resolution("SYNTH")
-	if !ok || view.Status != rpc.EarningsStatusReported || view.Reason != earningsReasonReported || view.ReportedOn != "2026-10-29" {
+	cache.RefreshTarget(t.Context(), RefreshTarget{Symbol: "SYNTH"})
+	cache.RefreshTarget(t.Context(), RefreshTarget{Symbol: "PULLD"})
+	view, ok := cache.Resolution("SYNTH")
+	if !ok || view.Status != rpc.EarningsStatusReported || view.Reason != ReasonReported || view.ReportedOn != "2026-10-29" {
 		t.Fatalf("the day after the print must read reported on 2026-10-29, got %+v", view)
 	}
 	if view.Entry.Date != "" {
 		t.Fatalf("a reported event is not a next date: %+v", view.Entry)
 	}
-	if view, ok := cache.resolution("PULLD"); !ok || view.Status != rpc.EarningsStatusNoDatePublished || view.Reason != earningsReasonDateWithdrawn {
+	if view, ok := cache.Resolution("PULLD"); !ok || view.Status != rpc.EarningsStatusNoDatePublished || view.Reason != ReasonDateWithdrawn {
 		t.Fatalf("a date pulled before the day reads withdrawn, got %+v", view)
 	}
 
 	// A week of no-date answers changes nothing: the event is kept.
 	for day := 1; day <= 7; day++ {
 		now = now.Add(24 * time.Hour)
-		cache.refreshTarget(t.Context(), earningsRefreshTarget{Symbol: "SYNTH"})
+		cache.RefreshTarget(t.Context(), RefreshTarget{Symbol: "SYNTH"})
 	}
-	if view, ok := cache.resolution("SYNTH"); !ok || view.Status != rpc.EarningsStatusReported || view.ReportedOn != "2026-10-29" {
+	if view, ok := cache.Resolution("SYNTH"); !ok || view.Status != rpc.EarningsStatusReported || view.ReportedOn != "2026-10-29" {
 		t.Fatalf("a later no-date answer erased the event: %+v", view)
 	}
 
 	// A restart reads the events back from the store.
 	restarted := open()
-	if view, ok := restarted.resolution("SYNTH"); !ok || view.Status != rpc.EarningsStatusReported || view.ReportedOn != "2026-10-29" {
+	if view, ok := restarted.Resolution("SYNTH"); !ok || view.Status != rpc.EarningsStatusReported || view.ReportedOn != "2026-10-29" {
 		t.Fatalf("after a restart: %+v", view)
 	}
 	events, err := store.ListEarningsEvents(t.Context())
@@ -248,7 +248,7 @@ func TestEarningsLearnedDateIsKeptAsAReportedEvent(t *testing.T) {
 			pulled = &events[i]
 		}
 	}
-	if synth == nil || synth.Date != "2026-10-29" || synth.Source != earningsNasdaqProvider || synth.WithdrawnAt != nil ||
+	if synth == nil || synth.Date != "2026-10-29" || synth.Source != NasdaqProvider || synth.WithdrawnAt != nil ||
 		!synth.FirstSeen.Equal(time.Date(2026, 10, 28, 16, 36, 0, 0, berlin)) || !synth.LastSeen.Equal(synth.FirstSeen) {
 		t.Fatalf("stored event = %+v", synth)
 	}
@@ -259,28 +259,28 @@ func TestEarningsLearnedDateIsKeptAsAReportedEvent(t *testing.T) {
 	// The vendor publishes the next quarter: the name reads a date again.
 	now = now.Add(24 * time.Hour)
 	answer("SYNTH", "Jan 28, 2027")
-	restarted.refreshTarget(t.Context(), earningsRefreshTarget{Symbol: "SYNTH"})
-	if view, ok := restarted.resolution("SYNTH"); !ok || view.Status != rpc.EarningsStatusDate || view.Entry.Date != "2027-01-28" {
+	restarted.RefreshTarget(t.Context(), RefreshTarget{Symbol: "SYNTH"})
+	if view, ok := restarted.Resolution("SYNTH"); !ok || view.Status != rpc.EarningsStatusDate || view.Entry.Date != "2027-01-28" {
 		t.Fatalf("a newly published next date: %+v", view)
 	}
 }
 
 func TestEarningsUpcomingWithdrawalIsNotHiddenByPriorReport(t *testing.T) {
 	now := time.Date(2026, 11, 4, 16, 0, 0, 0, time.UTC)
-	events := []earningsEvent{
-		{Date: "2026-07-30", Source: earningsNasdaqProvider},
-		{Date: "2026-11-05", Source: earningsNasdaqProvider, WithdrawnAt: &now},
+	events := []Event{
+		{Date: "2026-07-30", Source: NasdaqProvider},
+		{Date: "2026-11-05", Source: NasdaqProvider, WithdrawnAt: &now},
 	}
-	view := earningsResolutionView{Status: rpc.EarningsStatusNoDatePublished}
+	view := ResolutionView{Status: rpc.EarningsStatusNoDatePublished}
 	applyEarningsEvents(&view, events, now)
-	if view.Status != rpc.EarningsStatusNoDatePublished || view.Reason != earningsReasonDateWithdrawn || view.ReportedOn != "2026-07-30" || view.Entry.Date != "" {
+	if view.Status != rpc.EarningsStatusNoDatePublished || view.Reason != ReasonDateWithdrawn || view.ReportedOn != "2026-07-30" || view.Entry.Date != "" {
 		t.Fatalf("an upcoming withdrawal must stay distinct from the prior report, without a usable next date: %+v", view)
 	}
 
 	// Once the provider supplies another date, retained events cannot replace it.
-	view = earningsResolutionView{Status: rpc.EarningsStatusDate, Entry: earningsEntry{Date: "2026-11-12"}}
+	view = ResolutionView{Status: rpc.EarningsStatusDate, Entry: Entry{Date: "2026-11-12"}}
 	applyEarningsEvents(&view, events, now)
-	if view.Status != rpc.EarningsStatusDate || view.Entry.Date != "2026-11-12" || view.Reason == earningsReasonDateWithdrawn {
+	if view.Status != rpc.EarningsStatusDate || view.Entry.Date != "2026-11-12" || view.Reason == ReasonDateWithdrawn {
 		t.Fatalf("a retained withdrawal replaced a current next date: %+v", view)
 	}
 }
@@ -336,21 +336,21 @@ func TestEntitledWSHSurvivesSustainedNasdaqRefusal(t *testing.T) {
 	t.Cleanup(func() { _ = store.Close() })
 
 	now := time.Date(2026, 12, 16, 15, 0, 0, 0, time.UTC)
-	wshAccess := earningsSecondaryNotEntitled
-	wshResults := map[string]earningsProviderFetchResult{}
-	open := func() *earningsCache {
-		cache := newEarningsCacheCold(t.TempDir(), nil, nil)
+	wshAccess := SecondaryNotEntitled
+	wshResults := map[string]ProviderFetchResult{}
+	open := func() *Cache {
+		cache := NewCacheCold(t.TempDir(), nil, nil)
 		cache.fetchURL = srv.URL + "/api/analyst/%s/earnings-date"
 		cache.clock = func() time.Time { return now }
-		cache.setSecondaryEntitlementProbe(func(context.Context) earningsSecondaryAccess {
+		cache.SetSecondaryEntitlementProbe(func(context.Context) SecondaryAccess {
 			return wshAccess
 		})
-		if err := cache.setSecondaryProvider(earningsWSHProvider, func(_ context.Context, sym string) (earningsProviderFetchResult, error) {
+		if err := cache.SetSecondaryProvider(WSHProvider, func(_ context.Context, sym string) (ProviderFetchResult, error) {
 			mu.Lock()
 			res, ok := wshResults[sym]
 			mu.Unlock()
 			if !ok {
-				return transportFailureResult(rpc.SourceFailureTimeout, rpc.SourceFailureStageWSHEvent, true, now), errors.New("synthetic WSH failure")
+				return TransportFailureResult(rpc.SourceFailureTimeout, rpc.SourceFailureStageWSHEvent, true, now), errors.New("synthetic WSH failure")
 			}
 			if res.Status == rpc.EarningsStatusDate {
 				res.Entry.ObservedAt = now
@@ -368,7 +368,7 @@ func TestEntitledWSHSurvivesSustainedNasdaqRefusal(t *testing.T) {
 
 	// Day 0: Nasdaq answers for SAME, MOVED, and PRINTED; WSH is unentitled.
 	for _, sym := range []string{"SAME", "MOVED", "PRINTED"} {
-		cache.refreshTarget(t.Context(), earningsRefreshTarget{Symbol: sym})
+		cache.RefreshTarget(t.Context(), RefreshTarget{Symbol: sym})
 	}
 
 	// Day 5 (Dec 21): Nasdaq has refused every request for days, PRINTED's
@@ -376,47 +376,47 @@ func TestEntitledWSHSurvivesSustainedNasdaqRefusal(t *testing.T) {
 	now = time.Date(2026, 12, 21, 15, 0, 0, 0, time.UTC)
 	mu.Lock()
 	refuseNasdaq = true
-	wshAccess = earningsSecondaryEntitled
-	wshResults["SAME"] = earningsProviderFetchResult{
+	wshAccess = SecondaryEntitled
+	wshResults["SAME"] = ProviderFetchResult{
 		Status: rpc.EarningsStatusDate,
-		Entry:  earningsEntry{Date: "2027-01-28", TimeOfDay: "bmo"},
+		Entry:  Entry{Date: "2027-01-28", TimeOfDay: "bmo"},
 	}
-	wshResults["MOVED"] = earningsProviderFetchResult{
+	wshResults["MOVED"] = ProviderFetchResult{
 		Status: rpc.EarningsStatusDate,
-		Entry:  earningsEntry{Date: "2027-02-04", TimeOfDay: "amc"},
+		Entry:  Entry{Date: "2027-02-04", TimeOfDay: "amc"},
 	}
-	wshResults["PRINTED"] = earningsProviderFetchResult{
+	wshResults["PRINTED"] = ProviderFetchResult{
 		Status: rpc.EarningsStatusNoDatePublished,
 	}
-	wshResults["FRESHNO"] = earningsProviderFetchResult{
+	wshResults["FRESHNO"] = ProviderFetchResult{
 		Status: rpc.EarningsStatusNoDatePublished,
 	}
 	mu.Unlock()
 
 	for _, sym := range []string{"SAME", "MOVED", "PRINTED", "FRESHNO"} {
-		cache.refreshTarget(t.Context(), earningsRefreshTarget{Symbol: sym})
+		cache.RefreshTarget(t.Context(), RefreshTarget{Symbol: sym})
 	}
 
-	if view, ok := cache.resolution("SAME"); !ok || view.Status != rpc.EarningsStatusDate || view.Stale || view.Entry.Date != "2027-01-28" || view.Entry.TimeOfDay != "bmo" || !view.Entry.ObservedAt.Equal(now) {
+	if view, ok := cache.Resolution("SAME"); !ok || view.Status != rpc.EarningsStatusDate || view.Stale || view.Entry.Date != "2027-01-28" || view.Entry.TimeOfDay != "bmo" || !view.Entry.ObservedAt.Equal(now) {
 		t.Fatalf("SAME with agreeing fresh WSH and stale dead Nasdaq: got %+v, want non-stale 2027-01-28 bmo observed at %s", view, now)
 	}
-	if view, ok := cache.resolution("MOVED"); !ok || view.Status != rpc.EarningsStatusDate || view.Stale || view.Entry.Date != "2027-02-04" || view.Entry.TimeOfDay != "amc" {
+	if view, ok := cache.Resolution("MOVED"); !ok || view.Status != rpc.EarningsStatusDate || view.Stale || view.Entry.Date != "2027-02-04" || view.Entry.TimeOfDay != "amc" {
 		t.Fatalf("MOVED with updated WSH and 5d-old Nasdaq LastGood: got %+v, want non-stale 2027-02-04 amc", view)
 	}
-	if view, ok := cache.resolution("PRINTED"); !ok || view.Status != rpc.EarningsStatusReported || view.Reason != earningsReasonReported || view.ReportedOn != "2026-12-20" {
+	if view, ok := cache.Resolution("PRINTED"); !ok || view.Status != rpc.EarningsStatusReported || view.Reason != ReasonReported || view.ReportedOn != "2026-12-20" {
 		t.Fatalf("PRINTED after print day with WSH no_date_published and dead Nasdaq: got %+v, want reported on 2026-12-20", view)
 	}
 	// FRESHNO has never been answered by Nasdaq; on the first 15m failure it
 	// still withholds no_date_published until Nasdaq reaches sustained backoff.
-	if view, ok := cache.resolution("FRESHNO"); !ok || view.Status != rpc.EarningsStatusTransportFailure {
+	if view, ok := cache.Resolution("FRESHNO"); !ok || view.Status != rpc.EarningsStatusTransportFailure {
 		t.Fatalf("FRESHNO on first transient Nasdaq failure: got %+v, want transport_failure holdback", view)
 	}
 	for range 4 {
-		next := cache.symbols["FRESHNO"].Providers[earningsNasdaqProvider].LastAttempt.NextAttempt
+		next := cache.symbols["FRESHNO"].Providers[NasdaqProvider].LastAttempt.NextAttempt
 		now = *next
-		cache.refreshTarget(t.Context(), earningsRefreshTarget{Symbol: "FRESHNO"})
+		cache.RefreshTarget(t.Context(), RefreshTarget{Symbol: "FRESHNO"})
 	}
-	if view, ok := cache.resolution("FRESHNO"); !ok || view.Status != rpc.EarningsStatusNoDatePublished {
+	if view, ok := cache.Resolution("FRESHNO"); !ok || view.Status != rpc.EarningsStatusNoDatePublished {
 		t.Fatalf("FRESHNO once Nasdaq reaches sustained refusal cap: got %+v, want no_date_published", view)
 	}
 
@@ -424,39 +424,39 @@ func TestEntitledWSHSurvivesSustainedNasdaqRefusal(t *testing.T) {
 	// must still fail closed as conflicting_sources.
 	mu.Lock()
 	refuseNasdaq = false
-	wshResults["CONFLICT"] = earningsProviderFetchResult{
+	wshResults["CONFLICT"] = ProviderFetchResult{
 		Status: rpc.EarningsStatusDate,
-		Entry:  earningsEntry{Date: "2027-01-28"},
+		Entry:  Entry{Date: "2027-01-28"},
 	}
 	mu.Unlock()
-	cache.refreshTarget(t.Context(), earningsRefreshTarget{Symbol: "CONFLICT"})
+	cache.RefreshTarget(t.Context(), RefreshTarget{Symbol: "CONFLICT"})
 	now = now.Add(2 * time.Hour)
 	mu.Lock()
 	refuseNasdaq = true
-	wshResults["CONFLICT"] = earningsProviderFetchResult{
+	wshResults["CONFLICT"] = ProviderFetchResult{
 		Status: rpc.EarningsStatusDate,
-		Entry:  earningsEntry{Date: "2027-02-04"},
+		Entry:  Entry{Date: "2027-02-04"},
 	}
 	mu.Unlock()
 	// Force both providers due by clearing NextAttempt in-memory via a day jump? No,
 	// test resolveLive directly or advance <24h after setting NextAttempt.
 	st := cache.symbols["CONFLICT"]
 	dueNow := now
-	np := st.Providers[earningsNasdaqProvider]
+	np := st.Providers[NasdaqProvider]
 	np.LastAttempt.NextAttempt = &dueNow
-	st.Providers[earningsNasdaqProvider] = np
-	wp := st.Providers[earningsWSHProvider]
+	st.Providers[NasdaqProvider] = np
+	wp := st.Providers[WSHProvider]
 	wp.LastAttempt.NextAttempt = &dueNow
-	st.Providers[earningsWSHProvider] = wp
+	st.Providers[WSHProvider] = wp
 	cache.symbols["CONFLICT"] = st
-	cache.refreshTarget(t.Context(), earningsRefreshTarget{Symbol: "CONFLICT"})
-	if view, ok := cache.resolution("CONFLICT"); !ok || view.Status != rpc.EarningsStatusConflictingSources {
+	cache.RefreshTarget(t.Context(), RefreshTarget{Symbol: "CONFLICT"})
+	if view, ok := cache.Resolution("CONFLICT"); !ok || view.Status != rpc.EarningsStatusConflictingSources {
 		t.Fatalf("CONFLICT with <24h Nasdaq LastGood disagreeing with WSH: got %+v, want conflicting_sources", view)
 	}
 
 	// Persisted authority in daemon.db must reload cleanly through strict V4 validation.
 	reloaded := open()
-	if view, ok := reloaded.resolution("MOVED"); !ok || view.Status != rpc.EarningsStatusDate || view.Stale || view.Entry.Date != "2027-02-04" {
+	if view, ok := reloaded.Resolution("MOVED"); !ok || view.Status != rpc.EarningsStatusDate || view.Stale || view.Entry.Date != "2027-02-04" {
 		t.Fatalf("MOVED after corestore reload: got %+v", view)
 	}
 }

@@ -11,8 +11,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/discover"
 
 	"github.com/osauer/canary/v4/internal/risk"
@@ -150,7 +154,7 @@ func TestBriefPortfolioRequiresCurrentAccountDataAuthority(t *testing.T) {
 func TestAlertEpisodeRegistryCurrentLifecycleSurvivesRestart(t *testing.T) {
 	path := alertRegistryTestPath(t)
 	store := openAlertRegistryTestStore(t, path)
-	registry, err := newAlertEpisodeRegistry(t.Context(), store)
+	registry, err := alertshadow.NewEpisodeRegistry(t.Context(), store)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +185,7 @@ func TestAlertEpisodeRegistryCurrentLifecycleSurvivesRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	store = openAlertRegistryTestStore(t, path)
-	registry, err = newAlertEpisodeRegistry(t.Context(), store)
+	registry, err = alertshadow.NewEpisodeRegistry(t.Context(), store)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,13 +251,13 @@ func openAlertRegistryTestStore(t *testing.T, path string) *corestore.Store {
 	return store
 }
 
-func alertRegistryObservation(t *testing.T, identity string, at time.Time, active bool) alertEpisodeObservation {
+func alertRegistryObservation(t *testing.T, identity string, at time.Time, active bool) alertshadow.EpisodeObservation {
 	t.Helper()
 	episode, err := rpc.BuildAlertEpisodeKey(rpc.AlertSourceStress, rpc.AlertKindPortfolioRisk, identity)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return alertEpisodeObservation{
+	return alertshadow.EpisodeObservation{
 		EpisodeKey: episode, Source: rpc.AlertSourceStress, Kind: rpc.AlertKindPortfolioRisk,
 		PresentationCode: rpc.AlertPresentationPortfolioStress, Active: active, Severity: rpc.AlertSeverityWatch,
 		EvidenceFingerprint: alertRegistryFingerprint("evidence-" + identity), EvidenceHealth: rpc.AlertEvidenceCurrent,
@@ -262,11 +266,11 @@ func alertRegistryObservation(t *testing.T, identity string, at time.Time, activ
 	}
 }
 
-func alertRegistryEvaluation(at time.Time, coverage rpc.AlertCoverage, observations ...alertEpisodeObservation) alertEpisodeEvaluation {
+func alertRegistryEvaluation(at time.Time, coverage rpc.AlertCoverage, observations ...alertshadow.EpisodeObservation) alertshadow.EpisodeEvaluation {
 	if observations == nil {
-		observations = []alertEpisodeObservation{}
+		observations = []alertshadow.EpisodeObservation{}
 	}
-	return alertEpisodeEvaluation{AuthorityScope: alertRegistryAuthority(), AsOf: at, Coverage: coverage, Observations: observations}
+	return alertshadow.EpisodeEvaluation{AuthorityScope: alertRegistryAuthority(), AsOf: at, Coverage: coverage, Observations: observations}
 }
 
 func alertRegistryAuthority() string {
@@ -299,9 +303,9 @@ func assertAlertRegistryCandidate(t *testing.T, snapshot rpc.AlertCandidateSnaps
 	}
 }
 
-func alertShadowTestBrokerScope(t *testing.T) alertShadowBrokerScope {
+func alertShadowTestBrokerScope(t *testing.T) alertshadow.BrokerScope {
 	t.Helper()
-	scope, err := newAlertShadowBrokerScope(brokerStateScope{Account: "DU-SHADOW", Mode: rpc.AccountModePaper})
+	scope, err := alertshadow.NewBrokerScope(stateio.BrokerScope{Account: "DU-SHADOW", Mode: rpc.AccountModePaper})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -315,12 +319,12 @@ func TestProtectionPersistenceUncertaintyIsPartialAndCannotClear(t *testing.T) {
 		ByUnderlying: []rpc.ProtectionCoverageRow{{Underlying: "AAA", State: rpc.ProtectionCoverageStateCovered}},
 	}
 	markProtectionSummaryPersistenceUncertain(&summary)
-	batch := alertShadowMapProtection(alertShadowProtectionInput{
+	batch := alertshadow.MapProtection(alertshadow.ProtectionInput{
 		AsOf: base, EvidenceAsOf: base, OrderSnapshotAsOf: base, OrderSnapshotComplete: true,
-		OrderUniverse: protectionOrderUniverseJournaledAPI, Status: orderIntegrityHealthCurrent,
+		OrderUniverse: alertshadow.ProtectionOrderUniverseJournaledAPI, Status: alertshadow.OrderIntegrityHealthCurrent,
 		Scope: alertShadowTestBrokerScope(t), Summary: summary,
 	}, base.Add(time.Second))
-	if batch.Covered || batch.NegativeReady || batch.Status != alertShadowStatusPartial || batch.EvidenceHealth != rpc.AlertEvidencePartial {
+	if batch.Covered || batch.NegativeReady || batch.Status != alertshadow.StatusPartial || batch.EvidenceHealth != rpc.AlertEvidencePartial {
 		t.Fatalf("uncertain lifecycle persistence was trusted as a negative: %+v", batch)
 	}
 	journalUnknown := false
@@ -351,7 +355,7 @@ func TestDailyPnLCloseCaptureAuthorityPersistsAcrossRestart(t *testing.T) {
 	if err := first.capture(t.Context(), source, capture); err != nil {
 		t.Fatal(err)
 	}
-	doc, ok, err := store.GetStateDocument(t.Context(), daemonStateScope, dailyPnLCloseCaptureStateKind)
+	doc, ok, err := store.GetStateDocument(t.Context(), stateio.DaemonStateScope, dailyPnLCloseCaptureStateKind)
 	if err != nil || !ok {
 		t.Fatalf("persisted capture document missing: ok=%v err=%v", ok, err)
 	}
@@ -687,7 +691,7 @@ func TestReconV3StatementAuthorityAndBridgeBoundary(t *testing.T) {
 	}
 }
 
-var testLiveObserveScope = brokerStateScope{Account: "U111", Mode: rpc.AccountModeLive}
+var testLiveObserveScope = stateio.BrokerScope{Account: "U111", Mode: rpc.AccountModeLive}
 
 func testConstitution() *risk.Constitution {
 	return &risk.Constitution{
@@ -719,13 +723,13 @@ func testConstitution() *risk.Constitution {
 	}
 }
 
-func newTestRiskCapitalStore(t *testing.T) *riskCapitalStore {
+func newTestRiskCapitalStore(t *testing.T) *riskcapital.Store {
 	t.Helper()
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	return newRiskCapitalStore(time.Now, nil)
+	return riskcapital.NewStore(time.Now, nil)
 }
 
-func reconcileNow(t *testing.T, st *riskCapitalStore) {
+func reconcileNow(t *testing.T, st *riskcapital.Store) {
 	t.Helper()
 	if _, err := st.ApplyCapitalEvent(rpc.CapitalEventParams{Type: "reconcile"}, rpc.OrderOriginHumanTTY, nil); err != nil {
 		t.Fatal(err)
@@ -780,7 +784,7 @@ func TestRiskCapitalBlockLatchPersistsAndResets(t *testing.T) {
 		t.Fatalf("tier while still breached = %s, want block (latched)", rep.Tier)
 	}
 
-	st2 := newRiskCapitalStore(time.Now, nil)
+	st2 := riskcapital.NewStore(time.Now, nil)
 	if rep = st2.Report(c, nil, testLiveObserveScope); !rep.BlockLatched {
 		t.Fatal("latch must survive a restart via risk-capital-state.json")
 	}
@@ -827,7 +831,7 @@ func TestDrawdownLatchEngagesProvisionallyAndWithdrawalDissolvesIt(t *testing.T)
 	}
 
 	// A statement window ending before the latch day decides nothing.
-	if err := st.IncorporateStatementSnapshotForScope(statementCapitalSnapshot{
+	if err := st.IncorporateStatementSnapshotForScope(riskcapital.StatementCapitalSnapshot{
 		Scope: testLiveObserveScope, CoverageTo: now.Add(-72 * time.Hour),
 	}, c); err != nil {
 		t.Fatal(err)
@@ -838,9 +842,9 @@ func TestDrawdownLatchEngagesProvisionallyAndWithdrawalDissolvesIt(t *testing.T)
 
 	// Coverage reaching the latch day with a withdrawal that explains the
 	// whole drop dissolves the latch without any human action.
-	if err := st.IncorporateStatementSnapshotForScope(statementCapitalSnapshot{
+	if err := st.IncorporateStatementSnapshotForScope(riskcapital.StatementCapitalSnapshot{
 		Scope: testLiveObserveScope, CoverageTo: now,
-		Flows:     []reconFlow{{ID: "wd-1", Type: "Deposits/Withdrawals", ValueDate: now.Add(-2 * time.Minute), AmountBase: -20000}},
+		Flows:     []riskcapital.ReconFlow{{ID: "wd-1", Type: "Deposits/Withdrawals", ValueDate: now.Add(-2 * time.Minute), AmountBase: -20000}},
 		FlowsBase: -20000,
 	}, c); err != nil {
 		t.Fatal(err)
@@ -868,9 +872,9 @@ func TestDrawdownLatchDepositNeverAssistsDissolution(t *testing.T) {
 
 	// A latch-day deposit deepens the replayed drawdown; it must promote,
 	// never dissolve — only withdrawals explain a drop.
-	if err := st.IncorporateStatementSnapshotForScope(statementCapitalSnapshot{
+	if err := st.IncorporateStatementSnapshotForScope(riskcapital.StatementCapitalSnapshot{
 		Scope: testLiveObserveScope, CoverageTo: now,
-		Flows:     []reconFlow{{ID: "dep-1", Type: "Deposits/Withdrawals", ValueDate: now.Add(-2 * time.Minute), AmountBase: 20000}},
+		Flows:     []riskcapital.ReconFlow{{ID: "dep-1", Type: "Deposits/Withdrawals", ValueDate: now.Add(-2 * time.Minute), AmountBase: 20000}},
 		FlowsBase: 20000,
 	}, c); err != nil {
 		t.Fatal(err)
@@ -895,7 +899,7 @@ func TestDrawdownLatchProvisionalSurvivesRestart(t *testing.T) {
 
 	// A restart must reload the latch still provisional, so the statement
 	// window can decide it later instead of defaulting to a durable latch.
-	st2 := newRiskCapitalStore(time.Now, nil)
+	st2 := riskcapital.NewStore(time.Now, nil)
 	rep := st2.Report(c, nil, testLiveObserveScope)
 	if !rep.BlockLatched || !rep.LatchProvisional {
 		t.Fatalf("after restart: latched=%v provisional=%v, want provisional preserved", rep.BlockLatched, rep.LatchProvisional)
@@ -916,7 +920,7 @@ func TestDrawdownLatchPromotesToDurableWithoutExplainingFlow(t *testing.T) {
 		t.Fatalf("tier while still breached = %s, want block (latched)", rep.Tier)
 	}
 
-	if err := st.IncorporateStatementSnapshotForScope(statementCapitalSnapshot{
+	if err := st.IncorporateStatementSnapshotForScope(riskcapital.StatementCapitalSnapshot{
 		Scope: testLiveObserveScope, CoverageTo: now,
 	}, c); err != nil {
 		t.Fatal(err)
@@ -930,9 +934,9 @@ func TestDrawdownLatchPromotesToDurableWithoutExplainingFlow(t *testing.T) {
 	}
 
 	// A later window with a fresh withdrawal cannot dissolve a durable latch.
-	if err := st.IncorporateStatementSnapshotForScope(statementCapitalSnapshot{
+	if err := st.IncorporateStatementSnapshotForScope(riskcapital.StatementCapitalSnapshot{
 		Scope: testLiveObserveScope, CoverageTo: now.Add(24 * time.Hour),
-		Flows:     []reconFlow{{ID: "wd-late", Type: "Deposits/Withdrawals", ValueDate: now, AmountBase: -20000}},
+		Flows:     []riskcapital.ReconFlow{{ID: "wd-late", Type: "Deposits/Withdrawals", ValueDate: now, AmountBase: -20000}},
 		FlowsBase: -20000,
 	}, c); err != nil {
 		t.Fatal(err)
@@ -964,9 +968,9 @@ func TestPreTwoStageLatchStaysDurableUnderStatements(t *testing.T) {
 
 	// Without a statement equity row for the exact latch day, the legacy
 	// replay has no engagement-equity reconstruction and must refuse.
-	if err := st.IncorporateStatementSnapshotForScope(statementCapitalSnapshot{
+	if err := st.IncorporateStatementSnapshotForScope(riskcapital.StatementCapitalSnapshot{
 		Scope: testLiveObserveScope, CoverageTo: now,
-		Flows:     []reconFlow{{ID: "wd-legacy", Type: "Deposits/Withdrawals", ValueDate: now.Add(-2 * time.Minute), AmountBase: -20000}},
+		Flows:     []riskcapital.ReconFlow{{ID: "wd-legacy", Type: "Deposits/Withdrawals", ValueDate: now.Add(-2 * time.Minute), AmountBase: -20000}},
 		FlowsBase: -20000,
 	}, c); err != nil {
 		t.Fatal(err)
@@ -991,9 +995,9 @@ func TestPreTwoStageLatchDissolvesFromStatementEquity(t *testing.T) {
 
 	// The broker's own end-of-latch-day equity plus a withdrawal explaining
 	// the whole drop releases the brake without a human attestation.
-	if err := st.IncorporateStatementSnapshotForScope(statementCapitalSnapshot{
+	if err := st.IncorporateStatementSnapshotForScope(riskcapital.StatementCapitalSnapshot{
 		Scope: testLiveObserveScope, CoverageTo: now,
-		Flows:           []reconFlow{{ID: "wd-legacy", Type: "Deposits/Withdrawals", ValueDate: now.Add(-2 * time.Minute), AmountBase: -20000}},
+		Flows:           []riskcapital.ReconFlow{{ID: "wd-legacy", Type: "Deposits/Withdrawals", ValueDate: now.Add(-2 * time.Minute), AmountBase: -20000}},
 		FlowsBase:       -20000,
 		EquityDayTotals: map[string]float64{day: 240000},
 	}, c); err != nil {
@@ -1017,7 +1021,7 @@ func TestPreTwoStageLatchDissolvesFromStatementEquity(t *testing.T) {
 	st2.StateForTest().LatchProvisional = false
 	st2.StateForTest().LatchEquityBase = 0
 	st2.UnlockForTest()
-	if err := st2.IncorporateStatementSnapshotForScope(statementCapitalSnapshot{
+	if err := st2.IncorporateStatementSnapshotForScope(riskcapital.StatementCapitalSnapshot{
 		Scope: testLiveObserveScope, CoverageTo: now,
 		EquityDayTotals: map[string]float64{day: 240000},
 	}, c); err != nil {
@@ -1041,7 +1045,7 @@ func TestDrawdownLatchStatementReplayDecidesProvisionalLatch(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newReconV3TestServer(t)
 			pol := s.policies.riskPolicies.snapshot().policy
-			scope := brokerStateScope{Account: "U1234567", Mode: rpc.AccountModeLive}
+			scope := stateio.BrokerScope{Account: "U1234567", Mode: rpc.AccountModeLive}
 			now := time.Now()
 			reconcileNow(t, s.policies.riskCapital)
 			s.policies.riskCapital.Observe(260000, now.Add(-90*time.Minute), pol, scope, true)
@@ -1075,7 +1079,7 @@ func newRiskPolicyTestServer(t *testing.T, policyTOML string) *Server {
 		endpoint: discover.Endpoint{Port: 7496, Account: "U1234567"},
 		policies: policyRuntime{
 			riskPolicies: m,
-			riskCapital:  newRiskCapitalStore(time.Now, nil),
+			riskCapital:  riskcapital.NewStore(time.Now, nil),
 		},
 	}
 	return s

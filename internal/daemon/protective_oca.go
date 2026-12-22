@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -99,7 +100,7 @@ func protectiveOCACandidate(draft rpc.OrderDraft) bool {
 // snapshot, a journal row the broker no longer shows working is gone,
 // unless it moved after the snapshot began (the cache window), when it
 // counts without an echo.
-func canaryWorkingSellStops(views []rpc.OrderView, snapshot *ibkrlib.OpenOrderSnapshot, scope brokerStateScope, draft rpc.OrderDraft) []protectiveOCAStop {
+func canaryWorkingSellStops(views []rpc.OrderView, snapshot *ibkrlib.OpenOrderSnapshot, scope stateio.BrokerScope, draft rpc.OrderDraft) []protectiveOCAStop {
 	var working []brokerWorkingOrder
 	var since time.Time
 	if snapshot != nil {
@@ -220,7 +221,7 @@ func positionUnits(secType string) string {
 // scope that the complete inventory does not show but that moved after the
 // snapshot began: sent inside the cache window and not yet acknowledged.
 // They count as committed sales for the guard; they are never acted on.
-func journalUnseenWorkingSales(snapshot ibkrlib.OpenOrderSnapshot, views []rpc.OrderView, scope brokerStateScope, working []brokerWorkingOrder) []brokerWorkingOrder {
+func journalUnseenWorkingSales(snapshot ibkrlib.OpenOrderSnapshot, views []rpc.OrderView, scope stateio.BrokerScope, working []brokerWorkingOrder) []brokerWorkingOrder {
 	since := snapshot.AsOf.Add(-journalInventoryMargin)
 	var unseen []brokerWorkingOrder
 	for i := range views {

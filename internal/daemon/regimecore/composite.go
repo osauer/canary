@@ -28,18 +28,18 @@ import (
 // "insufficient signal".
 const verdictFloor = 3
 
-// buildRegimeComposite returns the same {verdict, green, yellow, red,
+// BuildComposite returns the same {verdict, green, yellow, red,
 // ranked, unranked} rollup the CLI renders above the indicator rows,
 // computed from the daemon-side classifiers. Always non-zero shape:
 // when every row is unranked the verdict still surfaces honestly
 // ("No ranked indicators — see rows below for state").
-// buildRegimeComposite tallies the SERVED row bands (post-hysteresis, set by
-// annotateRegimeMetadata) and fills the cluster counts through the shared
+// BuildComposite tallies the SERVED row bands (post-hysteresis, set by
+// AnnotateMetadata) and fills the cluster counts through the shared
 // rpc combination — the single copy of rescue/eligibility policy. Verdict is
 // intentionally left empty here: the unified headline needs the lifecycle
 // stage, so the handler assigns it via rpc.RegimeHeadline after
 // BuildRegimeLifecycle runs.
-func buildRegimeComposite(r *rpc.RegimeSnapshotResult) rpc.RegimeComposite {
+func BuildComposite(r *rpc.RegimeSnapshotResult) rpc.RegimeComposite {
 	if r == nil {
 		return rpc.RegimeComposite{Verdict: "No usable signal yet"}
 	}
@@ -73,7 +73,7 @@ func buildRegimeComposite(r *rpc.RegimeSnapshotResult) rpc.RegimeComposite {
 	return c
 }
 
-func buildRegimeSummary(r *rpc.RegimeSnapshotResult) rpc.RegimeSummary {
+func BuildSummary(r *rpc.RegimeSnapshotResult) rpc.RegimeSummary {
 	if r == nil {
 		return rpc.RegimeSummary{
 			Label:      "No ranked indicators",
@@ -85,7 +85,7 @@ func buildRegimeSummary(r *rpc.RegimeSnapshotResult) rpc.RegimeSummary {
 	}
 	c := r.Composite
 	if c.Verdict == "" {
-		c = buildRegimeComposite(r)
+		c = BuildComposite(r)
 	}
 	rows := regimeEvidenceRows(r)
 	dominant := regimeDominantRisks(rows)
@@ -108,7 +108,7 @@ type regimeEvidenceRow struct {
 	status  string
 	band    string
 	message string
-	// current marks a band that is a current rating (rpc.RegimeRowCurrent):
+	// Current marks a band that is a Current rating (rpc.RegimeRowCurrent):
 	// live, or frozen and not due on the row's own schedule.
 	current bool
 	// context marks a co-sign row that is red while no stress witness
@@ -150,18 +150,18 @@ func regimeEvidenceRows(r *rpc.RegimeSnapshotResult) []regimeEvidenceRow {
 			weak:    darkWitness && rpc.RegimeIndicatorRole(indicator) == rpc.RegimeRoleCoSign && (band == "yellow" || band == "red"),
 		}
 	}
-	credit := row(rpc.RegimeIndicatorCredit, "credit_spreads", r.CreditSpreads.Status, bandForCreditSpreads(r.CreditSpreads), r.CreditSpreads.ErrorMessage, r.CreditSpreads.RegimeIndicatorMeta)
+	credit := row(rpc.RegimeIndicatorCredit, "credit_spreads", r.CreditSpreads.Status, BandForCreditSpreads(r.CreditSpreads), r.CreditSpreads.ErrorMessage, r.CreditSpreads.RegimeIndicatorMeta)
 	// The opener is listed only while the row is not red.
 	credit.widening = slices.Contains(openers, rpc.RegimeWarningCashWidening)
 	return []regimeEvidenceRow{
-		row(rpc.RegimeIndicatorVIXTerm, "vix_term_structure", r.VIXTermStructure.Status, bandForVIX(r.VIXTermStructure), r.VIXTermStructure.ErrorMessage, r.VIXTermStructure.RegimeIndicatorMeta),
-		row(rpc.RegimeIndicatorVolOfVol, "vol_of_vol", r.VolOfVol.Status, bandForVolOfVol(r.VolOfVol), r.VolOfVol.ErrorMessage, r.VolOfVol.RegimeIndicatorMeta),
-		row(rpc.RegimeIndicatorHYGSPY, "hyg_spy_divergence", r.HYGSPYDivergence.Status, bandForHYGSPY(r.HYGSPYDivergence), r.HYGSPYDivergence.ErrorMessage, r.HYGSPYDivergence.RegimeIndicatorMeta),
+		row(rpc.RegimeIndicatorVIXTerm, "vix_term_structure", r.VIXTermStructure.Status, BandForVIX(r.VIXTermStructure), r.VIXTermStructure.ErrorMessage, r.VIXTermStructure.RegimeIndicatorMeta),
+		row(rpc.RegimeIndicatorVolOfVol, "vol_of_vol", r.VolOfVol.Status, BandForVolOfVol(r.VolOfVol), r.VolOfVol.ErrorMessage, r.VolOfVol.RegimeIndicatorMeta),
+		row(rpc.RegimeIndicatorHYGSPY, "hyg_spy_divergence", r.HYGSPYDivergence.Status, BandForHYGSPY(r.HYGSPYDivergence), r.HYGSPYDivergence.ErrorMessage, r.HYGSPYDivergence.RegimeIndicatorMeta),
 		credit,
-		row(rpc.RegimeIndicatorFunding, "funding_stress", r.FundingStress.Status, bandForFundingStress(r.FundingStress), r.FundingStress.ErrorMessage, r.FundingStress.RegimeIndicatorMeta),
-		row(rpc.RegimeIndicatorUSDJPY, "usd_jpy", r.USDJPY.Status, bandForUSDJPY(r.USDJPY), r.USDJPY.ErrorMessage, r.USDJPY.RegimeIndicatorMeta),
-		row(rpc.RegimeIndicatorGammaZero, "gamma_zero", r.GammaZero.Status, bandForGamma(r.GammaZero), r.GammaZero.Envelope.Error, r.GammaZero.RegimeIndicatorMeta),
-		row(rpc.RegimeIndicatorBreadth, "breadth", r.Breadth.Status, bandForBreadth(r.Breadth), "", r.Breadth.RegimeIndicatorMeta),
+		row(rpc.RegimeIndicatorFunding, "funding_stress", r.FundingStress.Status, BandForFundingStress(r.FundingStress), r.FundingStress.ErrorMessage, r.FundingStress.RegimeIndicatorMeta),
+		row(rpc.RegimeIndicatorUSDJPY, "usd_jpy", r.USDJPY.Status, BandForUSDJPY(r.USDJPY), r.USDJPY.ErrorMessage, r.USDJPY.RegimeIndicatorMeta),
+		row(rpc.RegimeIndicatorGammaZero, "gamma_zero", r.GammaZero.Status, BandForGamma(r.GammaZero), r.GammaZero.Envelope.Error, r.GammaZero.RegimeIndicatorMeta),
+		row(rpc.RegimeIndicatorBreadth, "breadth", r.Breadth.Status, BandForBreadth(r.Breadth), "", r.Breadth.RegimeIndicatorMeta),
 	}
 }
 
@@ -188,16 +188,16 @@ func regimeEvidenceBalance(c rpc.RegimeComposite) string {
 func regimeClusterEvidenceBalance(c rpc.RegimeComposite) string {
 	var parts []string
 	if c.ClusterGreenCount > 0 {
-		parts = append(parts, fmt.Sprintf("%d green %s", c.ClusterGreenCount, plural(c.ClusterGreenCount, "cluster", "clusters")))
+		parts = append(parts, fmt.Sprintf("%d green %s", c.ClusterGreenCount, Plural(c.ClusterGreenCount, "cluster", "clusters")))
 	}
 	if c.ClusterYellowCount > 0 {
-		parts = append(parts, fmt.Sprintf("%d yellow %s", c.ClusterYellowCount, plural(c.ClusterYellowCount, "cluster", "clusters")))
+		parts = append(parts, fmt.Sprintf("%d yellow %s", c.ClusterYellowCount, Plural(c.ClusterYellowCount, "cluster", "clusters")))
 	}
 	if c.ClusterRedCount > 0 {
-		parts = append(parts, fmt.Sprintf("%d red %s", c.ClusterRedCount, plural(c.ClusterRedCount, "cluster", "clusters")))
+		parts = append(parts, fmt.Sprintf("%d red %s", c.ClusterRedCount, Plural(c.ClusterRedCount, "cluster", "clusters")))
 	}
 	if c.ClusterUnrankedCount > 0 {
-		parts = append(parts, fmt.Sprintf("%d unranked %s", c.ClusterUnrankedCount, plural(c.ClusterUnrankedCount, "cluster", "clusters")))
+		parts = append(parts, fmt.Sprintf("%d unranked %s", c.ClusterUnrankedCount, Plural(c.ClusterUnrankedCount, "cluster", "clusters")))
 	}
 	if len(parts) == 0 {
 		return "0 ranked clusters"
@@ -332,23 +332,23 @@ func joinHuman(parts []string) string {
 	}
 }
 
-// regimeClusterScheduled reports a cluster whose non-fresh currency is its own
+// ClusterScheduled reports a cluster whose non-fresh currency is its own
 // publication schedule — window closed, or refresh in flight inside its bounded
 // window. Neither is a source warning: the row's freshness class and the
 // source's refresh state already carry the state.
-func regimeClusterScheduled(r rpc.RegimeSnapshotResult, cluster string) bool {
+func ClusterScheduled(r rpc.RegimeSnapshotResult, cluster string) bool {
 	_, ok := rpc.RegimeClusterScheduledContext(r, cluster)
 	return ok
 }
 
-func buildRegimeWarnings(r *rpc.RegimeSnapshotResult) []rpc.RegimeWarning {
+func BuildWarnings(r *rpc.RegimeSnapshotResult) []rpc.RegimeWarning {
 	if r == nil {
 		return nil
 	}
 	rows := regimeEvidenceRows(r)
 	warnings := make([]rpc.RegimeWarning, 0, len(rows))
 	for _, row := range rows {
-		if cluster := regimeWarningCluster(row.scope); cluster != "" && regimeClusterScheduled(*r, cluster) {
+		if cluster := regimeWarningCluster(row.scope); cluster != "" && ClusterScheduled(*r, cluster) {
 			continue
 		}
 		if row.current {
@@ -359,16 +359,16 @@ func buildRegimeWarnings(r *rpc.RegimeSnapshotResult) []rpc.RegimeWarning {
 			warnings = append(warnings, w)
 		}
 	}
-	if !regimeClusterScheduled(*r, "gamma") {
+	if !ClusterScheduled(*r, "gamma") {
 		if w, ok := warningForGammaRankability(r.GammaZero); ok {
 			warnings = append(warnings, w)
 		}
 	}
-	now := nyTime(r.AsOf)
+	now := NYTime(r.AsOf)
 	if w, ok := warningForVIX3MCrossCheck(r.VIXTermStructure, now); ok {
 		warnings = append(warnings, w)
 	}
-	if pending, ok := volOfVolPublicationPending(r, now); ok {
+	if pending, ok := VolOfVolPublicationPending(r, now); ok {
 		warnings = append(warnings, rpc.RegimeWarning{
 			Code:     "vvix_official_close_pending",
 			Scope:    "vol_of_vol",
@@ -553,69 +553,70 @@ func ifEmpty(s, fallback string) string {
 	return s
 }
 
-func plural(n int, one, many string) string {
+// Exported helpers & functions.
+func Plural(n int, one, many string) string {
 	if n == 1 {
 		return one
 	}
 	return many
 }
 
-// bandForVIX classifies the VIX/VIX3M row. Mirrors the rowVIXTerm path
+// BandForVIX classifies the VIX/VIX3M row. Mirrors the rowVIXTerm path
 // (internal/regimerows): unranked when status is anything other than ok/stale
 // or when the ratio is missing.
-func bandForVIX(r rpc.RegimeVIXTerm) string {
+func BandForVIX(r rpc.RegimeVIXTerm) string {
 	if r.Status != rpc.RegimeStatusOK && r.Status != rpc.RegimeStatusStale {
 		return ""
 	}
 	return classifyVIXTermBand(r.Ratio)
 }
 
-func bandForVolOfVol(r rpc.RegimeVolOfVol) string {
+func BandForVolOfVol(r rpc.RegimeVolOfVol) string {
 	if r.Status != rpc.RegimeStatusOK && r.Status != rpc.RegimeStatusStale {
 		return ""
 	}
-	return classifyVolOfVolBand(r.Last, r.Change5D)
+	return ClassifyVolOfVolBand(r.Last, r.Change5D)
 }
 
-// bandForHYGSPY classifies the HYG vs SPY row on settled closes
+// BandForHYGSPY classifies the HYG vs SPY row on settled closes
 // (rpc.HYGSPYCloseBand). HYG's close below its 50dma while SPY's close of
 // the same session remains near its 52-week high is a credit/equity
 // divergence; the streak field carries the persistence context separately.
-func bandForHYGSPY(r rpc.RegimeHYGSPYDivergence) string {
+func BandForHYGSPY(r rpc.RegimeHYGSPYDivergence) string {
 	if r.Status != rpc.RegimeStatusOK && r.Status != rpc.RegimeStatusStale {
 		return ""
 	}
 	return rpc.HYGSPYCloseBand(r)
 }
 
-func bandForCreditSpreads(r rpc.RegimeCreditSpreads) string {
+func BandForCreditSpreads(r rpc.RegimeCreditSpreads) string {
 	if r.Status != rpc.RegimeStatusOK && r.Status != rpc.RegimeStatusStale {
 		return ""
 	}
 	return classifyCreditSpreadsBand(r)
 }
 
-func bandForFundingStress(r rpc.RegimeFundingStress) string {
+func BandForFundingStress(r rpc.RegimeFundingStress) string {
 	if r.Status != rpc.RegimeStatusOK && r.Status != rpc.RegimeStatusStale {
 		return ""
 	}
-	return classifyFundingStressBand(r.SpreadBps, r.Change5Bps)
+	return ClassifyFundingStressBand(r.SpreadBps, r.Change5Bps)
 }
 
-// bandForUSDJPY classifies the USD/JPY row. Unranked on
+// BandForUSDJPY classifies the USD/JPY row. Unranked on
 // unavailable/error/computing rows or when the weekly change didn't
 // land.
-func bandForUSDJPY(r rpc.RegimeUSDJPY) string {
+func BandForUSDJPY(r rpc.RegimeUSDJPY) string {
 	if r.Status != rpc.RegimeStatusOK && r.Status != rpc.RegimeStatusStale {
 		return ""
 	}
 	return classifyUSDJPYBand(r.WeeklyChange)
 }
 
-// bandForGamma classifies the gamma row. Three paths matching the
+// BandForGamma classifies the gamma row. Three paths matching the
 // CLI's rowGamma logic: a real crossing reads on gap distance;
 // no-crossing reads on the signed-profile sign; no data stays unranked.
-func bandForGamma(r rpc.RegimeGammaZero) string {
+func BandForGamma(r rpc.RegimeGammaZero) string {
 	if r.Status != rpc.RegimeStatusOK || r.Envelope.Result == nil {
 		return ""
 	}
@@ -623,10 +624,10 @@ func bandForGamma(r rpc.RegimeGammaZero) string {
 	return classifyGammaComputedBand(c)
 }
 
-// bandForBreadth classifies the SPX breadth row. Gated on
+// BandForBreadth classifies the SPX breadth row. Gated on
 // status=ok/stale AND envelope state=ready — the CLI does the same
 // gate before pulling the value cell.
-func bandForBreadth(r rpc.RegimeBreadth) string {
+func BandForBreadth(r rpc.RegimeBreadth) string {
 	if r.Status != rpc.RegimeStatusOK && r.Status != rpc.RegimeStatusStale {
 		return ""
 	}

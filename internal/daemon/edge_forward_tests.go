@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	edgecore "github.com/osauer/canary/v4/internal/edge"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
@@ -47,7 +49,7 @@ var edgeForwardTestRules = edgecore.ForwardTests
 
 func (s *Server) loadEdgeForwardTestRegistry(ctx context.Context) (edgeForwardTestRegistry, int64, error) {
 	out := edgeForwardTestRegistry{Version: edgeForwardTestsVersion, Scopes: map[string][]edgeForwardTestRecord{}}
-	doc, ok, err := s.coreStore.GetStateDocument(ctx, daemonStateScope, edgeForwardTestsStateKind)
+	doc, ok, err := s.coreStore.GetStateDocument(ctx, stateio.DaemonStateScope, edgeForwardTestsStateKind)
 	if err != nil || !ok {
 		return out, 0, err
 	}
@@ -101,7 +103,7 @@ func (s *Server) registerEdgeForwardTests(ctx context.Context, scopeFingerprint 
 		if err != nil {
 			return err
 		}
-		_, err = s.coreStore.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: daemonStateScope, Kind: edgeForwardTestsStateKind, ExpectedRevision: revision, JSON: raw})
+		_, err = s.coreStore.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: edgeForwardTestsStateKind, ExpectedRevision: revision, JSON: raw})
 		if err == nil {
 			return nil
 		}
@@ -335,7 +337,7 @@ func edgeFifthSessionCloses() func(time.Time) (time.Time, bool) {
 	}
 	seen := map[string]answer{}
 	return func(executedAt time.Time) (time.Time, bool) {
-		day := nyTime(executedAt)
+		day := regimecore.NYTime(executedAt)
 		key := day.Format(time.DateOnly)
 		if a, ok := seen[key]; ok {
 			return a.at, a.ok

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 )
 
 // A save the database does not hold leaves the store one revision ahead of
@@ -33,7 +35,7 @@ func TestRiskCapitalLostSaveLatchesTheAuthority(t *testing.T) {
 	}
 	*now = now.Add(time.Minute)
 	st.Observe(275000, *now, c, testLiveObserveScope, true)
-	doc, ok, err := st.core.GetStateDocument(t.Context(), st.scopeKey, stateKindRiskCapital)
+	doc, ok, err := st.core.GetStateDocument(t.Context(), st.scopeKey, stateio.StateKindRiskCapital)
 	if err != nil || !ok || doc.Revision != before {
 		t.Fatalf("a save landed after the latch: doc revision %d (want %d) ok=%v err=%v", doc.Revision, before, ok, err)
 	}

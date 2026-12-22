@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkr "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -77,7 +78,7 @@ func TestMandatePendingPremiumInventory(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+			s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, stateio.BrokerScope, error) {
 				snapshot := ibkr.OpenOrderSnapshot{Complete: true, AsOf: s.orderNow()}
 				if tc.broker {
 					snapshot.Orders = []ibkr.OrderLifecycleEvent{order}
@@ -108,14 +109,14 @@ func TestMandatePendingPremiumBookAndUnavailableInventory(t *testing.T) {
 	resultCopy.Exposure = &exposure
 	draft := rpc.OrderDraft{Action: "BUY", OrderRef: "next", Quantity: 1, OrderType: "LMT", LimitPrice: 8, Contract: rpc.ContractParams{ConID: 9009, Symbol: "SYNA", SecType: "OPT", Currency: "EUR", Multiplier: 100}}
 	order := ibkr.OrderLifecycleEvent{Type: ibkr.OrderLifecycleEventOpenOrder, OrderID: 1001, Symbol: "SYNB", SecType: "OPT", Currency: "EUR", Multiplier: 100, Action: "BUY", OrderType: "LMT", LimitPrice: 8, TotalQuantity: 1, Remaining: 1, Status: "Submitted"}
-	s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+	s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, stateio.BrokerScope, error) {
 		return ibkr.OpenOrderSnapshot{Complete: true, AsOf: s.orderNow(), Orders: []ibkr.OrderLifecycleEvent{order}}, s.currentBrokerStateScope(), nil
 	}
 	blocker := s.mandatePremiumGate(draft, &resultCopy, input, "EUR", "")
 	if blocker == nil || !strings.Contains(blocker.Message, "book's premium at risk would be 105,600") {
 		t.Fatalf("book cap ignored other-name commitment: %+v", blocker)
 	}
-	s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+	s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, stateio.BrokerScope, error) {
 		return ibkr.OpenOrderSnapshot{}, s.currentBrokerStateScope(), errors.New("unavailable")
 	}
 	if blocker = s.mandatePremiumGate(draft, &resultCopy, input, "EUR", ""); blocker == nil || !strings.Contains(blocker.Message, "commitments are unavailable") {

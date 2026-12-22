@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/broker"
+	"github.com/osauer/canary/v4/internal/daemon/markettape"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -31,7 +32,7 @@ type readMarket struct {
 // ranged 90 to 100 and closed at 95.
 func newReadMarket(t *testing.T) *readMarket {
 	t.Helper()
-	sessions, err := tapeArchiveCalendar(time.Date(2026, 8, 9, 0, 0, 0, 0, time.UTC), 50)
+	sessions, err := markettape.ArchiveCalendar(time.Date(2026, 8, 9, 0, 0, 0, 0, time.UTC), 50)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +53,7 @@ func newReadMarket(t *testing.T) *readMarket {
 
 // at is the end of the session's nth bar (1-based) plus a minute.
 func (m *readMarket) at(bars int) time.Time {
-	return m.session.Open.Add(time.Duration(bars)*marketReadBar + time.Minute)
+	return m.session.Open.Add(time.Duration(bars)*markettape.ReadBar + time.Minute)
 }
 
 func intraday(symbol string, fetched time.Time, points []rpc.MarketHistoryPoint) *rpc.MarketHistoryResult {
@@ -63,7 +64,7 @@ func intraday(symbol string, fetched time.Time, points []rpc.MarketHistoryPoint)
 func (m *readMarket) index(fetched time.Time, closes ...float64) {
 	var points []rpc.MarketHistoryPoint
 	for i, c := range closes {
-		points = append(points, rpc.MarketHistoryPoint{At: m.session.Open.Add(time.Duration(i) * marketReadBar), Value: c})
+		points = append(points, rpc.MarketHistoryPoint{At: m.session.Open.Add(time.Duration(i) * markettape.ReadBar), Value: c})
 	}
 	m.src.SPXIntraday = intraday("SPX", fetched, points)
 }
@@ -74,11 +75,11 @@ func (m *readMarket) volume(fetched time.Time, priorSessions int, usual int64, t
 	var points []rpc.MarketHistoryPoint
 	for _, prior := range m.priors[len(m.priors)-priorSessions:] {
 		for i := range 78 {
-			points = append(points, rpc.MarketHistoryPoint{At: prior.Open.Add(time.Duration(i) * marketReadBar), Value: 500, Volume: new(usual)})
+			points = append(points, rpc.MarketHistoryPoint{At: prior.Open.Add(time.Duration(i) * markettape.ReadBar), Value: 500, Volume: new(usual)})
 		}
 	}
 	for i, v := range today {
-		points = append(points, rpc.MarketHistoryPoint{At: m.session.Open.Add(time.Duration(i) * marketReadBar), Value: 500, Volume: new(v)})
+		points = append(points, rpc.MarketHistoryPoint{At: m.session.Open.Add(time.Duration(i) * markettape.ReadBar), Value: 500, Volume: new(v)})
 	}
 	m.src.SPYIntraday = intraday("SPY", fetched, points)
 }
@@ -86,7 +87,7 @@ func (m *readMarket) volume(fetched time.Time, priorSessions int, usual int64, t
 func (m *readMarket) vix(fetched time.Time, prior float64, closes ...float64) {
 	var points []rpc.MarketHistoryPoint
 	for i, c := range closes {
-		points = append(points, rpc.MarketHistoryPoint{At: m.session.Open.Add(time.Duration(i) * marketReadBar), Value: c})
+		points = append(points, rpc.MarketHistoryPoint{At: m.session.Open.Add(time.Duration(i) * markettape.ReadBar), Value: c})
 	}
 	m.src.VIXIntraday = intraday("VIX", fetched, points)
 	m.src.VIXQuote = &broker.BriefQuote{Close: prior}
@@ -145,7 +146,7 @@ func TestMarketReadIndexLevelHoldsOnlyOnTwoCompletedCloses(t *testing.T) {
 	if tag == nil || tag.Code != "above_prior_high" || tag.Tone != "neutral" {
 		t.Fatalf("two closes above with no volume: %+v", tag)
 	}
-	if want := m.session.Open.Add(4 * marketReadBar); !tag.Since.Equal(want) {
+	if want := m.session.Open.Add(4 * markettape.ReadBar); !tag.Since.Equal(want) {
 		t.Errorf("since %s, want the close of the second bar above, %s", tag.Since, want)
 	}
 	if tag.Evidence["prior_high"] != 100 || tag.Evidence["close"] != 102 {
@@ -285,7 +286,7 @@ func TestMarketReadLeaderStates(t *testing.T) {
 		{99, 99.7, rpc.LeaderHoldsGapDown},
 	} {
 		row := rpc.MarketReadLeader{PriorClose: new(100.0), PriorLow: new(98.0), Open: new(tc.open), Last: new(tc.last)}
-		marketReadLeaderState(&row)
+		markettape.ReadLeaderState(&row)
 		if row.State != tc.state || row.StateUnavailable != "" {
 			t.Errorf("open %v last %v: %q (%s), want %q", tc.open, tc.last, row.State, row.StateUnavailable, tc.state)
 		}
@@ -299,21 +300,21 @@ func TestMarketReadLeaderStates(t *testing.T) {
 func TestMarketReadLeaderBelowPriorLowNeedsNoOpen(t *testing.T) {
 	row := rpc.MarketReadLeader{PriorClose: new(100.0), PriorLow: new(98.0), Last: new(97.0),
 		StateUnavailable: "session open not quoted and no intraday bar retained"}
-	marketReadLeaderState(&row)
+	markettape.ReadLeaderState(&row)
 	if row.State != rpc.LeaderBelowPriorLow || row.StateUnavailable != "" || row.GapPct != nil {
 		t.Fatalf("state %q (%s), gap %v; want below the prior low with no gap measured", row.State, row.StateUnavailable, row.GapPct)
 	}
 	// It counts under the low and, with no gap measured, in no gap count.
-	if stated, below := marketReadLeaderBelowPriorLow([]rpc.MarketReadLeader{row}); stated != 1 || below != 1 {
+	if stated, below := markettape.ReadLeaderBelowPriorLow([]rpc.MarketReadLeader{row}); stated != 1 || below != 1 {
 		t.Fatalf("stated %d below %d", stated, below)
 	}
-	if down, holding, _ := marketReadLeaderDownCounts([]rpc.MarketReadLeader{row}); down != 0 || holding != 0 {
+	if down, holding, _ := markettape.ReadLeaderDownCounts([]rpc.MarketReadLeader{row}); down != 0 || holding != 0 {
 		t.Fatalf("an unmeasured gap was counted: down %d holding %d", down, holding)
 	}
 	// Above the low the open is still needed, and the reason stays.
 	held := rpc.MarketReadLeader{PriorClose: new(100.0), PriorLow: new(98.0), Last: new(99.0),
 		StateUnavailable: "session open not quoted and no intraday bar retained"}
-	marketReadLeaderState(&held)
+	markettape.ReadLeaderState(&held)
 	if held.State != "" || held.StateUnavailable == "" {
 		t.Fatalf("a gap state without an open: %q (%s)", held.State, held.StateUnavailable)
 	}
@@ -433,7 +434,7 @@ func TestMarketReadStaleBarsAreServedButDrawNoTags(t *testing.T) {
 			t.Errorf("%s tag %q drawn from stale bars", scope, code)
 		}
 	}
-	last := m.session.Open.Add(4 * marketReadBar)
+	last := m.session.Open.Add(4 * markettape.ReadBar)
 	for _, e := range r.TagEvents {
 		if e.From.After(last) || e.To.After(last) {
 			t.Errorf("event past the last bar served: %+v", e)
@@ -549,7 +550,7 @@ func TestMarketReadTagEventsTraceEachRun(t *testing.T) {
 	m.index(now, 95, 101, 102, 99, 98)
 	m.vix(now, 20, 19.5, 19.4, 19.2, 19.1, 18.5)
 	r := m.read(now)
-	end := func(bar int) time.Time { return m.session.Open.Add(time.Duration(bar) * marketReadBar) }
+	end := func(bar int) time.Time { return m.session.Open.Add(time.Duration(bar) * markettape.ReadBar) }
 	var index []rpc.MarketReadTagEvent
 	for i, e := range r.TagEvents {
 		if i > 0 && e.From.Before(r.TagEvents[i-1].From) {

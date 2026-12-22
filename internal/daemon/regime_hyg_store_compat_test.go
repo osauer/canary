@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -33,22 +34,22 @@ func TestRegimeStartsOnAStoreWrittenBeforeClosesOnly(t *testing.T) {
 		Eligibility: &rpc.RegimeEligibility{Eligible: true, Latched: true},
 	}
 	snapshot.Fingerprint = rpc.BuildRegimeFingerprint(snapshot)
-	publication := regimeSnapshotPublication{Revision: 7, PublishedAt: asOf.UTC(), Fingerprint: snapshot.Fingerprint}
+	publication := regimecore.SnapshotPublication{Revision: 7, PublishedAt: asOf.UTC(), Fingerprint: snapshot.Fingerprint}
 
 	// What the previous build stored: the streak's last value is hyg_price.
-	stored := StreakEntry{
+	stored := regimecore.StreakEntry{
 		LastBand: "red", SinceDate: "2026-03-06", LastSession: "2026-03-18",
 		Sessions: 9, LastValue: price, EligibleLatched: true,
 	}
-	projectionRecoverySeedStreakStore(t, store, publication, map[string]StreakEntry{StreakKeyHYGSPY: stored})
-	restarted := NewStreakStore("")
+	projectionRecoverySeedStreakStore(t, store, publication, map[string]regimecore.StreakEntry{regimecore.StreakKeyHYGSPY: stored})
+	restarted := regimecore.NewStreakStore("")
 	if err := restarted.UseCoreStore(store); err != nil {
 		t.Fatal(err)
 	}
 	if err := restarted.ReconcileRegimeProjection(t.Context(), snapshot, (regimeProjectionPlan{publication: publication}).streakPlan()); err != nil {
 		t.Fatalf("start-up reconcile on the previous build's streak: %v", err)
 	}
-	got, _ := restarted.EntryForTest(StreakKeyHYGSPY)
+	got, _ := restarted.EntryForTest(regimecore.StreakKeyHYGSPY)
 	if !reflect.DeepEqual(got, stored) {
 		t.Fatalf("streak after reconcile %+v, want the stored %+v (sessions and latch carried)", got, stored)
 	}
@@ -56,7 +57,7 @@ func TestRegimeStartsOnAStoreWrittenBeforeClosesOnly(t *testing.T) {
 	// The decision journal line is re-rendered byte for byte at start; the
 	// previous build wrote hyg_price as the value and its depth below the
 	// average.
-	row := regimeDecisionIndicators(snapshot)[StreakKeyHYGSPY]
+	row := regimeDecisionIndicators(snapshot)[regimecore.StreakKeyHYGSPY]
 	wantDepth := (average - price) / average * 100
 	if row.Value == nil || *row.Value != price || row.Depth == nil || *row.Depth != wantDepth {
 		t.Fatalf("decision row value %v depth %v, want %v and %v as the previous build wrote", row.Value, row.Depth, price, wantDepth)

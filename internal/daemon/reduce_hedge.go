@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v4/internal/mandate"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -137,7 +138,7 @@ func (s *Server) reduceHedgePlan(ctx context.Context, p rpc.TradeProposalReduceP
 	if fall <= 0 && now.Stresses.IndexLossBase > 0 {
 		unchanged()
 		return block("hedge_unsized", fmt.Sprintf("a %g%% S&P fall loses %s at the volatility %s marks imply and nothing at the low end of the band; the hedge waits until %s its own volatility",
-			mandate.IndexShockPct, mandateMoney(now.Stresses.IndexLossBase, res.BaseCurrency), hedgeOptionsPossessive(len(now.IVFallback.Legs)), hedgeOptionsHave(len(now.IVFallback.Legs))), "Retry once the option has its own volatility.")
+			mandate.IndexShockPct, riskcapital.FormatMoney(now.Stresses.IndexLossBase, res.BaseCurrency), hedgeOptionsPossessive(len(now.IVFallback.Legs)), hedgeOptionsHave(len(now.IVFallback.Legs))), "Retry once the option has its own volatility.")
 	}
 	if fall <= 0 {
 		unchanged()
@@ -186,7 +187,7 @@ func (s *Server) reduceHedgePlan(ctx context.Context, p rpc.TradeProposalReduceP
 			edge = " at the low end of the volatility band"
 		}
 		return block("below_one_contract", fmt.Sprintf("the book loses %s in a %g%% fall%s%s; one %s contract offsets %s, so even one would hedge past neutral",
-			mandateMoney(fall, res.BaseCurrency), mandate.IndexShockPct, edge, withSold, contract.LocalSymbol, mandateMoney(perContract, res.BaseCurrency)), "Keep the book as it is.")
+			riskcapital.FormatMoney(fall, res.BaseCurrency), mandate.IndexShockPct, edge, withSold, contract.LocalSymbol, riskcapital.FormatMoney(perContract, res.BaseCurrency)), "Keep the book as it is.")
 	}
 	// Placement refuses a sale that would make a rise lose
 	// (indexHedgeProjectedRiskRefusal), so the plan offers the largest sale up
@@ -342,7 +343,7 @@ func (s *Server) reduceHedgeFlags(ctx context.Context, res *rpc.TradeProposalRed
 	if v := mandate.Evaluate(without); v.Status == mandate.StatusWithin && v.Loss != nil {
 		res.HedgeNotNeeded = true
 		res.HedgeNotNeededMessage = fmt.Sprintf("The book without the hedge reads within the mandate: its loss measure %s is inside the loss room %s. Buy the hedge back when you choose.",
-			mandateMoney(v.Loss.TotalBase, res.BaseCurrency), mandateMoney(v.Loss.RoomBase, res.BaseCurrency))
+			riskcapital.FormatMoney(v.Loss.TotalBase, res.BaseCurrency), riskcapital.FormatMoney(v.Loss.RoomBase, res.BaseCurrency))
 	}
 	pos, err := s.reducePositions(ctx)
 	if err != nil || pos == nil {

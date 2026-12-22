@@ -9,57 +9,58 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/breadth/spx"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// streakIndicator is the per-indicator surface populateStreaks iterates.
+// StreakIndicator is the per-indicator surface populateStreaks iterates.
 // Each implementation is a zero-state struct — pure dispatch, no fields.
 // Variations between indicators (status gate, classifier inputs, value
 // extraction, slot to attach the streak to) are encapsulated here so
 // populateStreaks itself is one loop.
 //
-// The confirmation-policy methods (displayBand, depth, fresh, exitHoldsRed)
+// The confirmation-policy methods (DisplayBand, Depth, Fresh, ExitHoldsRed)
 // implement internal-docs/design/regime-calibration.md: classification + hysteresis
 // run HERE, once, daemon-side; every downstream consumer reads the served
 // post-hysteresis band and eligibility verdict.
-type streakIndicator interface {
-	key() string
-	// bandAndValue inspects res and returns the band/value the streak
+type StreakIndicator interface {
+	Key() string
+	// BandAndValue inspects res and returns the band/value the streak
 	// counter should tick with. Returns ("", 0) to freeze the counter —
 	// status not usable or required fields missing.
-	bandAndValue(res *rpc.RegimeSnapshotResult) (band string, value float64)
-	// attachStreak writes s into the indicator's slot in res.
-	attachStreak(res *rpc.RegimeSnapshotResult, s *rpc.StreakInfo)
-	// displayBand is the band shown on the row's meta. Usually identical
-	// to bandAndValue's band; gamma diverges on stale (band stays visible
+	BandAndValue(res *rpc.RegimeSnapshotResult) (band string, value float64)
+	// AttachStreak writes s into the indicator's slot in res.
+	AttachStreak(res *rpc.RegimeSnapshotResult, s *rpc.StreakInfo)
+	// DisplayBand is the band shown on the row's meta. Usually identical
+	// to BandAndValue's band; gamma diverges on stale (band stays visible
 	// for awareness while the streak freezes and the cluster unranks).
-	displayBand(res *rpc.RegimeSnapshotResult) string
-	// depth extracts the eligibility depth metric in the indicator's gate
+	DisplayBand(res *rpc.RegimeSnapshotResult) string
+	// Depth extracts the eligibility depth metric in the indicator's gate
 	// units (rpc.RegimeGateFor). Nil when the indicator has none — the
 	// band threshold itself is the depth gate.
-	depth(res *rpc.RegimeSnapshotResult) *float64
-	// fresh is the cadence-relative freshness verdict: no newer
+	Depth(res *rpc.RegimeSnapshotResult) *float64
+	// Fresh is the cadence-relative freshness verdict: no newer
 	// observation should exist under the indicator's native cadence.
-	fresh(res *rpc.RegimeSnapshotResult, nowNY time.Time) bool
-	// exitHoldsRed reports whether the red-exit hysteresis threshold
+	Fresh(res *rpc.RegimeSnapshotResult, nowNY time.Time) bool
+	// ExitHoldsRed reports whether the red-exit hysteresis threshold
 	// still holds — consulted only when the previous tick was red and the
 	// fresh classification left red, to prevent boundary flapping.
-	exitHoldsRed(res *rpc.RegimeSnapshotResult) bool
+	ExitHoldsRed(res *rpc.RegimeSnapshotResult) bool
 }
 
-var streakIndicators = []streakIndicator{
+var StreakIndicators = []StreakIndicator{
 	vixTermStreaks{}, volOfVolStreaks{},
-	hygSpyStreaks{}, creditSpreadsStreaks{}, fundingStressStreaks{}, usdJpyStreaks{},
+	HYGSPYStreaks{}, creditSpreadsStreaks{}, fundingStressStreaks{}, usdJpyStreaks{},
 	gammaZeroStreaks{}, breadthStreaks{},
 }
 
 // vixTermStreaks — VIX/VIX3M term-structure ratio.
 type vixTermStreaks struct{}
 
-func (vixTermStreaks) key() string { return StreakKeyVIXTerm }
+func (vixTermStreaks) Key() string { return StreakKeyVIXTerm }
 
-func (vixTermStreaks) bandAndValue(res *rpc.RegimeSnapshotResult) (string, float64) {
+func (vixTermStreaks) BandAndValue(res *rpc.RegimeSnapshotResult) (string, float64) {
 	if res.VIXTermStructure.Status != rpc.RegimeStatusOK && res.VIXTermStructure.Status != rpc.RegimeStatusStale {
 		return "", 0
 	}
@@ -71,20 +72,20 @@ func (vixTermStreaks) bandAndValue(res *rpc.RegimeSnapshotResult) (string, float
 	return band, value
 }
 
-func (vixTermStreaks) attachStreak(res *rpc.RegimeSnapshotResult, s *rpc.StreakInfo) {
+func (vixTermStreaks) AttachStreak(res *rpc.RegimeSnapshotResult, s *rpc.StreakInfo) {
 	res.VIXTermStructure.Streak = s
 }
 
 // volOfVolStreaks — VVIX level.
 type volOfVolStreaks struct{}
 
-func (volOfVolStreaks) key() string { return StreakKeyVolOfVol }
+func (volOfVolStreaks) Key() string { return StreakKeyVolOfVol }
 
-func (volOfVolStreaks) bandAndValue(res *rpc.RegimeSnapshotResult) (string, float64) {
+func (volOfVolStreaks) BandAndValue(res *rpc.RegimeSnapshotResult) (string, float64) {
 	if res.VolOfVol.Status != rpc.RegimeStatusOK && res.VolOfVol.Status != rpc.RegimeStatusStale {
 		return "", 0
 	}
-	band := classifyVolOfVolBand(res.VolOfVol.Last, res.VolOfVol.Change5D)
+	band := ClassifyVolOfVolBand(res.VolOfVol.Last, res.VolOfVol.Change5D)
 	var value float64
 	if res.VolOfVol.Last != nil {
 		value = *res.VolOfVol.Last
@@ -92,16 +93,16 @@ func (volOfVolStreaks) bandAndValue(res *rpc.RegimeSnapshotResult) (string, floa
 	return band, value
 }
 
-func (volOfVolStreaks) attachStreak(res *rpc.RegimeSnapshotResult, s *rpc.StreakInfo) {
+func (volOfVolStreaks) AttachStreak(res *rpc.RegimeSnapshotResult, s *rpc.StreakInfo) {
 	res.VolOfVol.Streak = s
 }
 
-// hygSpyStreaks — HYG vs SPY divergence band.
-type hygSpyStreaks struct{}
+// HYGSPYStreaks — HYG vs SPY divergence band.
+type HYGSPYStreaks struct{}
 
-func (hygSpyStreaks) key() string { return StreakKeyHYGSPY }
+func (HYGSPYStreaks) Key() string { return StreakKeyHYGSPY }
 
-func (hygSpyStreaks) bandAndValue(res *rpc.RegimeSnapshotResult) (string, float64) {
+func (HYGSPYStreaks) BandAndValue(res *rpc.RegimeSnapshotResult) (string, float64) {
 	if res.HYGSPYDivergence.Status != rpc.RegimeStatusOK && res.HYGSPYDivergence.Status != rpc.RegimeStatusStale {
 		return "", 0
 	}
@@ -113,16 +114,16 @@ func (hygSpyStreaks) bandAndValue(res *rpc.RegimeSnapshotResult) (string, float6
 	return band, value
 }
 
-func (hygSpyStreaks) attachStreak(res *rpc.RegimeSnapshotResult, s *rpc.StreakInfo) {
+func (HYGSPYStreaks) AttachStreak(res *rpc.RegimeSnapshotResult, s *rpc.StreakInfo) {
 	res.HYGSPYDivergence.Streak = s
 }
 
 // creditSpreadsStreaks — official HY OAS stress band.
 type creditSpreadsStreaks struct{}
 
-func (creditSpreadsStreaks) key() string { return StreakKeyCredit }
+func (creditSpreadsStreaks) Key() string { return StreakKeyCredit }
 
-func (creditSpreadsStreaks) bandAndValue(res *rpc.RegimeSnapshotResult) (string, float64) {
+func (creditSpreadsStreaks) BandAndValue(res *rpc.RegimeSnapshotResult) (string, float64) {
 	if res.CreditSpreads.Status != rpc.RegimeStatusOK && res.CreditSpreads.Status != rpc.RegimeStatusStale {
 		return "", 0
 	}
@@ -134,20 +135,20 @@ func (creditSpreadsStreaks) bandAndValue(res *rpc.RegimeSnapshotResult) (string,
 	return band, value
 }
 
-func (creditSpreadsStreaks) attachStreak(res *rpc.RegimeSnapshotResult, s *rpc.StreakInfo) {
+func (creditSpreadsStreaks) AttachStreak(res *rpc.RegimeSnapshotResult, s *rpc.StreakInfo) {
 	res.CreditSpreads.Streak = s
 }
 
 // fundingStressStreaks — CP/T-bill spread in basis points.
 type fundingStressStreaks struct{}
 
-func (fundingStressStreaks) key() string { return StreakKeyFunding }
+func (fundingStressStreaks) Key() string { return StreakKeyFunding }
 
-func (fundingStressStreaks) bandAndValue(res *rpc.RegimeSnapshotResult) (string, float64) {
+func (fundingStressStreaks) BandAndValue(res *rpc.RegimeSnapshotResult) (string, float64) {
 	if res.FundingStress.Status != rpc.RegimeStatusOK && res.FundingStress.Status != rpc.RegimeStatusStale {
 		return "", 0
 	}
-	band := classifyFundingStressBand(res.FundingStress.SpreadBps, res.FundingStress.Change5Bps)
+	band := ClassifyFundingStressBand(res.FundingStress.SpreadBps, res.FundingStress.Change5Bps)
 	var value float64
 	if res.FundingStress.SpreadBps != nil {
 		value = *res.FundingStress.SpreadBps
@@ -155,16 +156,16 @@ func (fundingStressStreaks) bandAndValue(res *rpc.RegimeSnapshotResult) (string,
 	return band, value
 }
 
-func (fundingStressStreaks) attachStreak(res *rpc.RegimeSnapshotResult, s *rpc.StreakInfo) {
+func (fundingStressStreaks) AttachStreak(res *rpc.RegimeSnapshotResult, s *rpc.StreakInfo) {
 	res.FundingStress.Streak = s
 }
 
 // usdJpyStreaks — USD/JPY weekly-change band.
 type usdJpyStreaks struct{}
 
-func (usdJpyStreaks) key() string { return StreakKeyUSDJPY }
+func (usdJpyStreaks) Key() string { return StreakKeyUSDJPY }
 
-func (usdJpyStreaks) bandAndValue(res *rpc.RegimeSnapshotResult) (string, float64) {
+func (usdJpyStreaks) BandAndValue(res *rpc.RegimeSnapshotResult) (string, float64) {
 	if res.USDJPY.Status != rpc.RegimeStatusOK && res.USDJPY.Status != rpc.RegimeStatusStale {
 		return "", 0
 	}
@@ -176,7 +177,7 @@ func (usdJpyStreaks) bandAndValue(res *rpc.RegimeSnapshotResult) (string, float6
 	return band, value
 }
 
-func (usdJpyStreaks) attachStreak(res *rpc.RegimeSnapshotResult, s *rpc.StreakInfo) {
+func (usdJpyStreaks) AttachStreak(res *rpc.RegimeSnapshotResult, s *rpc.StreakInfo) {
 	res.USDJPY.Streak = s
 }
 
@@ -185,9 +186,9 @@ func (usdJpyStreaks) attachStreak(res *rpc.RegimeSnapshotResult, s *rpc.StreakIn
 // meaningful and must precede classifier invocation.
 type gammaZeroStreaks struct{}
 
-func (gammaZeroStreaks) key() string { return StreakKeyGammaZero }
+func (gammaZeroStreaks) Key() string { return StreakKeyGammaZero }
 
-func (gammaZeroStreaks) bandAndValue(res *rpc.RegimeSnapshotResult) (string, float64) {
+func (gammaZeroStreaks) BandAndValue(res *rpc.RegimeSnapshotResult) (string, float64) {
 	if res.GammaZero.Status != rpc.RegimeStatusOK || res.GammaZero.Envelope.Result == nil {
 		return "", 0
 	}
@@ -195,7 +196,7 @@ func (gammaZeroStreaks) bandAndValue(res *rpc.RegimeSnapshotResult) (string, flo
 	return classifyGammaComputedBand(c), gammaComputedStreakValue(c)
 }
 
-func (gammaZeroStreaks) attachStreak(res *rpc.RegimeSnapshotResult, s *rpc.StreakInfo) {
+func (gammaZeroStreaks) AttachStreak(res *rpc.RegimeSnapshotResult, s *rpc.StreakInfo) {
 	res.GammaZero.Streak = s
 }
 
@@ -204,9 +205,9 @@ func (gammaZeroStreaks) attachStreak(res *rpc.RegimeSnapshotResult, s *rpc.Strea
 // (not a pointer) so no nil check is needed.
 type breadthStreaks struct{}
 
-func (breadthStreaks) key() string { return StreakKeyBreadth }
+func (breadthStreaks) Key() string { return StreakKeyBreadth }
 
-func (breadthStreaks) bandAndValue(res *rpc.RegimeSnapshotResult) (string, float64) {
+func (breadthStreaks) BandAndValue(res *rpc.RegimeSnapshotResult) (string, float64) {
 	if (res.Breadth.Status != rpc.RegimeStatusOK && res.Breadth.Status != rpc.RegimeStatusStale) || res.Breadth.Envelope.State != rpc.BreadthStateReady {
 		return "", 0
 	}
@@ -215,7 +216,7 @@ func (breadthStreaks) bandAndValue(res *rpc.RegimeSnapshotResult) (string, float
 	return band, value
 }
 
-func (breadthStreaks) attachStreak(res *rpc.RegimeSnapshotResult, s *rpc.StreakInfo) {
+func (breadthStreaks) AttachStreak(res *rpc.RegimeSnapshotResult, s *rpc.StreakInfo) {
 	res.Breadth.Streak = s
 }
 
@@ -224,12 +225,12 @@ func (breadthStreaks) attachStreak(res *rpc.RegimeSnapshotResult, s *rpc.StreakI
 // hysteresis and display band. The gate values are the confirmation policy in
 // internal/rpc.
 
-func (v vixTermStreaks) displayBand(res *rpc.RegimeSnapshotResult) string {
-	band, _ := v.bandAndValue(res)
+func (v vixTermStreaks) DisplayBand(res *rpc.RegimeSnapshotResult) string {
+	band, _ := v.BandAndValue(res)
 	return band
 }
 
-func (vixTermStreaks) depth(res *rpc.RegimeSnapshotResult) *float64 {
+func (vixTermStreaks) Depth(res *rpc.RegimeSnapshotResult) *float64 {
 	return res.VIXTermStructure.Ratio
 }
 
@@ -238,7 +239,7 @@ func (vixTermStreaks) depth(res *rpc.RegimeSnapshotResult) *float64 {
 // trading hours (approximately 09:31-16:15 ET), so a prior close is not due
 // before 09:31 ET or on an official closed date; it becomes overdue once a
 // newer VIX3M observation should exist.
-func (vixTermStreaks) fresh(res *rpc.RegimeSnapshotResult, _ time.Time) bool {
+func (vixTermStreaks) Fresh(res *rpc.RegimeSnapshotResult, _ time.Time) bool {
 	return res.VIXTermStructure.Status == rpc.RegimeStatusOK
 }
 
@@ -246,13 +247,13 @@ func (vixTermStreaks) fresh(res *rpc.RegimeSnapshotResult, _ time.Time) bool {
 // dissemination window runs 09:31 to close+15m.
 const vix3mDisseminationTail = 15 * time.Minute
 
-// vix3mCrossSourceTolerance is how far the broker's VIX3M may sit from Cboe's
+// VIX3MCrossSourceTolerance is how far the broker's VIX3M may sit from Cboe's
 // published close for the same session before the leg is called stuck, in index
 // points (Cboe quotes the file to two decimals). Heuristic and operator-owned,
 // like the band thresholds: sized to clear any rounding or mark-versus-
 // settlement difference while still catching a leg serving another session's
 // value, which normally moves VIX3M by several tenths of a point.
-const vix3mCrossSourceTolerance = 0.25
+const VIX3MCrossSourceTolerance = 0.25
 
 // vix3mWindow is the single definition of one session's VIX3M publication
 // window. Every VIX3M schedule question — cadence class, honest age, carry
@@ -263,8 +264,8 @@ func vix3mWindow(session marketcal.Session) (start, end time.Time) {
 	return start, session.Close.Add(vix3mDisseminationTail)
 }
 
-// vix3mDisseminating reports whether VIX3M is being published at nowNY.
-func vix3mDisseminating(nowNY time.Time) bool {
+// VIX3MDisseminating reports whether VIX3M is being published at nowNY.
+func VIX3MDisseminating(nowNY time.Time) bool {
 	cal := marketcal.NewWithClock(func() time.Time { return nowNY })
 	session, err := cal.SessionAt(marketcal.MarketUSOptions, nowNY)
 	if err != nil || (session.State != marketcal.StateRegular && session.State != marketcal.StateEarlyClose) {
@@ -274,11 +275,11 @@ func vix3mDisseminating(nowNY time.Time) bool {
 	return !nowNY.Before(start) && nowNY.Before(end)
 }
 
-// vix3mLastDisseminationWindow is the most recently completed publication
+// VIX3MLastDisseminationWindow is the most recently completed publication
 // window. A frozen leg's value comes from it, and a carried value observed
 // before its start means a dead subscription rather than a slow one.
-func vix3mLastDisseminationWindow(now time.Time) (start, end time.Time, ok bool) {
-	date, _, found := lastCompletedOptionsSession(now)
+func VIX3MLastDisseminationWindow(now time.Time) (start, end time.Time, ok bool) {
+	date, _, found := LastCompletedOptionsSession(now)
 	if !found {
 		return time.Time{}, time.Time{}, false
 	}
@@ -309,7 +310,7 @@ const vix3mOpenGrace = 5 * time.Minute
 // vix3mHoldsLastSession reports a VIX3M leg observed inside the last
 // completed session's publication window: the prior close, typed.
 func vix3mHoldsLastSession(row rpc.RegimeVIXTerm, now time.Time) bool {
-	start, end, ok := vix3mLastDisseminationWindow(now)
+	start, end, ok := VIX3MLastDisseminationWindow(now)
 	if !ok || row.VIX3M == nil || *row.VIX3M <= 0 || row.VIX3MQuality == nil {
 		return false
 	}
@@ -342,12 +343,12 @@ func vix3mCurrentWindow(nowNY time.Time) (start, end time.Time, ok bool) {
 	return start, end, true
 }
 
-// vix3mCarryWithinTolerance reports whether a VIX3M leg observed earlier in the
-// current publication window may still stand in for a missed poll. It is the
+// VIX3MCarryWithinTolerance reports whether a VIX3M leg observed earlier in the
+// Current publication window may still stand in for a missed poll. It is the
 // single authority for that question: the carry site applies it before keeping
 // a value, and the cadence classifier applies it again before typing the row,
 // so a row assembled anywhere else cannot slip past the gate.
-func vix3mCarryWithinTolerance(row rpc.RegimeVIXTerm, nowNY time.Time) bool {
+func VIX3MCarryWithinTolerance(row rpc.RegimeVIXTerm, nowNY time.Time) bool {
 	if row.VIX == nil || row.VIX3M == nil || row.VIX3MQuality == nil || row.VIX3MAnchorVIX == nil {
 		return false
 	}
@@ -366,22 +367,22 @@ func vix3mCarryWithinTolerance(row rpc.RegimeVIXTerm, nowNY time.Time) bool {
 	return math.Abs(*row.VIX-anchor)/anchor*100 <= vix3mCarryMaxVIXMovePct
 }
 
-// vix3mTickQuality stamps a live leg when its tick arrived and a frozen leg at
+// VIX3MTickQuality stamps a live leg when its tick arrived and a frozen leg at
 // the end of the window that produced it. A frozen quote's arrival instant is
 // essentially read time — the gateway re-sends the last known value on
 // request — so only the window end shows a frozen leg's true vintage.
-func vix3mTickQuality(observedAt, now time.Time, dataType string) *rpc.Quality {
-	q := firmTickQuality(observedAt, now, dataType, "VIX3M tick (thin CBOE; off-hours typically frozen)")
+func VIX3MTickQuality(observedAt, now time.Time, dataType string) *rpc.Quality {
+	q := FirmTickQuality(observedAt, now, dataType, "VIX3M tick (thin CBOE; off-hours typically frozen)")
 	if rpc.IsLiveDataType(dataType) {
 		return q
 	}
-	if _, end, ok := vix3mLastDisseminationWindow(now); ok && end.Before(now) {
+	if _, end, ok := VIX3MLastDisseminationWindow(now); ok && end.Before(now) {
 		q.AsOf = end
 	}
 	return q
 }
 
-func vixTermCadenceClass(res *rpc.RegimeSnapshotResult, nowNY time.Time) string {
+func VIXTermCadenceClass(res *rpc.RegimeSnapshotResult, nowNY time.Time) string {
 	if res == nil || nowNY.IsZero() {
 		return rpc.RegimeFreshnessOverdue
 	}
@@ -409,7 +410,7 @@ func vixTermCadenceClass(res *rpc.RegimeSnapshotResult, nowNY time.Time) string 
 			}
 			// A missed poll inside the window is a failed refresh: stale while
 			// overdue past it.
-			if vixClass == rpc.FreshnessLive && vix3mCarryWithinTolerance(row, local) {
+			if vixClass == rpc.FreshnessLive && VIX3MCarryWithinTolerance(row, local) {
 				return rpc.RegimeFreshnessStale
 			}
 			// The one exception: for vix3mOpenGrace from 09:31 VIX3M's first
@@ -459,12 +460,12 @@ func regimeTickQualityClass(quality *rpc.Quality, now time.Time) (string, bool) 
 	}
 }
 
-func gammaCadenceClass(res *rpc.RegimeSnapshotResult, now time.Time) string {
+func GammaCadenceClass(res *rpc.RegimeSnapshotResult, now time.Time) string {
 	if res == nil || res.GammaZero.Envelope.Result == nil {
 		return rpc.RegimeFreshnessOverdue
 	}
 	served := res.GammaZero.Status == rpc.RegimeStatusOK || res.GammaZero.Status == rpc.RegimeStatusStale
-	switch gammaOperationalCadence(&res.GammaZero.Envelope, now) {
+	switch GammaOperationalCadence(&res.GammaZero.Envelope, now) {
 	case rpc.DataCadenceCurrent:
 		if res.GammaZero.Status == rpc.RegimeStatusOK {
 			return rpc.RegimeFreshnessFresh
@@ -478,20 +479,20 @@ func gammaCadenceClass(res *rpc.RegimeSnapshotResult, now time.Time) string {
 		// so the last completed session's result is still the newest that
 		// exists. Non-confirming context, and overdue the moment the typed
 		// in-flight marker or the window goes away.
-		if served && gammaPublicationPending(&res.GammaZero.Envelope, now) {
+		if served && GammaPublicationPending(&res.GammaZero.Envelope, now) {
 			return rpc.RegimeFreshnessPending
 		}
 	}
 	return rpc.RegimeFreshnessOverdue
 }
 
-// breadthCadenceClass keeps the raw row honest (the served snapshot is stale
+// BreadthCadenceClass keeps the raw row honest (the served snapshot is stale
 // once CompletedSessionKey rolls) while identifying the one expected gap: the
 // immediately prior last-good is typed pending while an active HMDS refresh is
 // still inside its bounded, calendar-based publication window. Pending rather
 // than not_due since the session's own observation is genuinely due — it is
 // being computed — which is the same state gamma reaches at the options open.
-func breadthCadenceClass(res *rpc.RegimeSnapshotResult, now time.Time) string {
+func BreadthCadenceClass(res *rpc.RegimeSnapshotResult, now time.Time) string {
 	if res == nil {
 		return rpc.RegimeFreshnessOverdue
 	}
@@ -539,7 +540,7 @@ func idealproTrading(nowET time.Time) bool {
 // so a frozen one is a real gap. While it is shut the last tick — or the HMDS
 // midpoint close the row falls back to — is the newest observation that can
 // exist, exactly like an equity row off-hours.
-func usdJpyCadenceClass(res *rpc.RegimeSnapshotResult, nowNY time.Time) string {
+func USDJPYCadenceClass(res *rpc.RegimeSnapshotResult, nowNY time.Time) string {
 	if res == nil || nowNY.IsZero() {
 		return rpc.RegimeFreshnessOverdue
 	}
@@ -557,16 +558,16 @@ func usdJpyCadenceClass(res *rpc.RegimeSnapshotResult, nowNY time.Time) string {
 }
 
 // Exit hysteresis: leave red only when the ratio falls below 0.98.
-func (vixTermStreaks) exitHoldsRed(res *rpc.RegimeSnapshotResult) bool {
+func (vixTermStreaks) ExitHoldsRed(res *rpc.RegimeSnapshotResult) bool {
 	return res.VIXTermStructure.Ratio != nil && *res.VIXTermStructure.Ratio >= 0.98
 }
 
-func (v volOfVolStreaks) displayBand(res *rpc.RegimeSnapshotResult) string {
-	band, _ := v.bandAndValue(res)
+func (v volOfVolStreaks) DisplayBand(res *rpc.RegimeSnapshotResult) string {
+	band, _ := v.BandAndValue(res)
 	return band
 }
 
-func (volOfVolStreaks) depth(res *rpc.RegimeSnapshotResult) *float64 {
+func (volOfVolStreaks) Depth(res *rpc.RegimeSnapshotResult) *float64 {
 	return res.VolOfVol.Last
 }
 
@@ -577,11 +578,11 @@ func (volOfVolStreaks) depth(res *rpc.RegimeSnapshotResult) *float64 {
 const volOfVolMaxAgeDays = 4
 
 // VVIX is fresh, and its sessions bank, only on the cadence class's word.
-func (volOfVolStreaks) fresh(res *rpc.RegimeSnapshotResult, nowNY time.Time) bool {
-	return volOfVolCadenceClass(res, nowNY) == rpc.RegimeFreshnessFresh
+func (volOfVolStreaks) Fresh(res *rpc.RegimeSnapshotResult, nowNY time.Time) bool {
+	return VolOfVolCadenceClass(res, nowNY) == rpc.RegimeFreshnessFresh
 }
 
-// volOfVolCadenceClass reads VVIX's dated official close against the US
+// VolOfVolCadenceClass reads VVIX's dated official close against the US
 // options calendar. A close not published yet is not a gap. The close of the
 // next options session after the row's date is due at 09:30 New York the
 // morning after that session (volOfVolDue): Cboe's daily file is assumed to
@@ -592,7 +593,7 @@ func (volOfVolStreaks) fresh(res *rpc.RegimeSnapshotResult, nowNY time.Time) boo
 // context that cannot bank a session. Once the newer close is due and was not
 // read the row is overdue. Outside the embedded calendar's coverage the flat
 // budget decides, fresh or overdue, as before.
-func volOfVolCadenceClass(res *rpc.RegimeSnapshotResult, now time.Time) string {
+func VolOfVolCadenceClass(res *rpc.RegimeSnapshotResult, now time.Time) string {
 	if res == nil || now.IsZero() || res.VolOfVol.Status != rpc.RegimeStatusOK {
 		return rpc.RegimeFreshnessOverdue
 	}
@@ -623,13 +624,13 @@ func volOfVolDue(date string, now time.Time) (time.Time, bool) {
 	if !ok {
 		return time.Time{}, false
 	}
-	closed := session.Close.In(newYorkLocation())
+	closed := session.Close.In(stateio.NYLocation())
 	return time.Date(closed.Year(), closed.Month(), closed.Day()+1, 9, 30, 0, 0, closed.Location()), true
 }
 
-// volOfVolNextDue is the instant a not_due VVIX close turns overdue.
-func volOfVolNextDue(res *rpc.RegimeSnapshotResult, now time.Time) *time.Time {
-	if volOfVolCadenceClass(res, now) != rpc.RegimeFreshnessNotDue {
+// VolOfVolNextDue is the instant a not_due VVIX close turns overdue.
+func VolOfVolNextDue(res *rpc.RegimeSnapshotResult, now time.Time) *time.Time {
+	if VolOfVolCadenceClass(res, now) != rpc.RegimeFreshnessNotDue {
 		return nil
 	}
 	due, ok := volOfVolDue(res.VolOfVol.AsOfDate, now)
@@ -640,18 +641,18 @@ func volOfVolNextDue(res *rpc.RegimeSnapshotResult, now time.Time) *time.Time {
 }
 
 // Exit hysteresis: leave red below 115, five points under the red line as
-// before (see classifyVolOfVolBand).
-func (volOfVolStreaks) exitHoldsRed(res *rpc.RegimeSnapshotResult) bool {
+// before (see ClassifyVolOfVolBand).
+func (volOfVolStreaks) ExitHoldsRed(res *rpc.RegimeSnapshotResult) bool {
 	return res.VolOfVol.Last != nil && *res.VolOfVol.Last >= 115
 }
 
-func (h hygSpyStreaks) displayBand(res *rpc.RegimeSnapshotResult) string {
-	band, _ := h.bandAndValue(res)
+func (h HYGSPYStreaks) DisplayBand(res *rpc.RegimeSnapshotResult) string {
+	band, _ := h.BandAndValue(res)
 	return band
 }
 
 // Depth in percent below the 50DMA: (dma − price) / dma × 100.
-func (hygSpyStreaks) depth(res *rpc.RegimeSnapshotResult) *float64 {
+func (HYGSPYStreaks) Depth(res *rpc.RegimeSnapshotResult) *float64 {
 	r := res.HYGSPYDivergence
 	p := hygMeasuredPrice(r)
 	if p == nil || r.HYG50DMA == nil || *r.HYG50DMA <= 0 {
@@ -678,37 +679,37 @@ func hygMeasuredPrice(r rpc.RegimeHYGSPYDivergence) *float64 {
 
 // HYG freshness: an RTH tick or the latest official close (the off-hours
 // banding input) is the newest possible observation — both land status ok.
-func (hygSpyStreaks) fresh(res *rpc.RegimeSnapshotResult, _ time.Time) bool {
+func (HYGSPYStreaks) Fresh(res *rpc.RegimeSnapshotResult, _ time.Time) bool {
 	return res.HYGSPYDivergence.Status == rpc.RegimeStatusOK
 }
 
 // Exit hysteresis: leave red only after HYG closes back at or above its
 // 50DMA — SPY drifting off the near-high line alone does not end a credit
 // break.
-func (hygSpyStreaks) exitHoldsRed(res *rpc.RegimeSnapshotResult) bool {
+func (HYGSPYStreaks) ExitHoldsRed(res *rpc.RegimeSnapshotResult) bool {
 	r := res.HYGSPYDivergence
 	return r.HYGClose != nil && r.HYG50DMA != nil && *r.HYGClose < *r.HYG50DMA
 }
 
-func (c creditSpreadsStreaks) displayBand(res *rpc.RegimeSnapshotResult) string {
-	band, _ := c.bandAndValue(res)
+func (c creditSpreadsStreaks) DisplayBand(res *rpc.RegimeSnapshotResult) string {
+	band, _ := c.BandAndValue(res)
 	return band
 }
 
 // Depth is the HY OAS level itself. It measures how bad, not whether: the
 // gate's MinDepth is zero because the band's 20-day-widening trigger can go
 // red at a much lower level.
-func (creditSpreadsStreaks) depth(res *rpc.RegimeSnapshotResult) *float64 {
+func (creditSpreadsStreaks) Depth(res *rpc.RegimeSnapshotResult) *float64 {
 	return res.CreditSpreads.HYOAS
 }
 
-func (creditSpreadsStreaks) fresh(res *rpc.RegimeSnapshotResult, _ time.Time) bool {
+func (creditSpreadsStreaks) Fresh(res *rpc.RegimeSnapshotResult, _ time.Time) bool {
 	return res.CreditSpreads.Status == rpc.RegimeStatusOK
 }
 
 // Exit hysteresis: leave red when HY OAS < 5.25 and the 20-obs widening
 // < 0.85 pp.
-func (creditSpreadsStreaks) exitHoldsRed(res *rpc.RegimeSnapshotResult) bool {
+func (creditSpreadsStreaks) ExitHoldsRed(res *rpc.RegimeSnapshotResult) bool {
 	r := res.CreditSpreads
 	if r.HYOAS != nil && *r.HYOAS >= 5.25 {
 		return true
@@ -716,33 +717,33 @@ func (creditSpreadsStreaks) exitHoldsRed(res *rpc.RegimeSnapshotResult) bool {
 	return r.HY20DChange != nil && *r.HY20DChange >= 0.85
 }
 
-func (f fundingStressStreaks) displayBand(res *rpc.RegimeSnapshotResult) string {
-	band, _ := f.bandAndValue(res)
+func (f fundingStressStreaks) DisplayBand(res *rpc.RegimeSnapshotResult) string {
+	band, _ := f.BandAndValue(res)
 	return band
 }
 
 // Depth is the CP−bill spread itself, in bp.
-func (fundingStressStreaks) depth(res *rpc.RegimeSnapshotResult) *float64 {
+func (fundingStressStreaks) Depth(res *rpc.RegimeSnapshotResult) *float64 {
 	return res.FundingStress.SpreadBps
 }
 
-func (fundingStressStreaks) fresh(res *rpc.RegimeSnapshotResult, _ time.Time) bool {
+func (fundingStressStreaks) Fresh(res *rpc.RegimeSnapshotResult, _ time.Time) bool {
 	return res.FundingStress.Status == rpc.RegimeStatusOK
 }
 
 // Exit hysteresis: leave red below 65 bp.
-func (fundingStressStreaks) exitHoldsRed(res *rpc.RegimeSnapshotResult) bool {
+func (fundingStressStreaks) ExitHoldsRed(res *rpc.RegimeSnapshotResult) bool {
 	return res.FundingStress.SpreadBps != nil && *res.FundingStress.SpreadBps >= 65
 }
 
-func (u usdJpyStreaks) displayBand(res *rpc.RegimeSnapshotResult) string {
-	band, _ := u.bandAndValue(res)
+func (u usdJpyStreaks) DisplayBand(res *rpc.RegimeSnapshotResult) string {
+	band, _ := u.BandAndValue(res)
 	return band
 }
 
 // Speed is the depth for the carry proxy — weekly yen strengthening, the sign
 // convention classifyUSDJPYBand bands on. The 2%/week red band stays the gate.
-func (usdJpyStreaks) depth(res *rpc.RegimeSnapshotResult) *float64 {
+func (usdJpyStreaks) Depth(res *rpc.RegimeSnapshotResult) *float64 {
 	if res.USDJPY.WeeklyChange == nil {
 		return nil
 	}
@@ -750,12 +751,12 @@ func (usdJpyStreaks) depth(res *rpc.RegimeSnapshotResult) *float64 {
 	return &d
 }
 
-func (usdJpyStreaks) fresh(res *rpc.RegimeSnapshotResult, _ time.Time) bool {
+func (usdJpyStreaks) Fresh(res *rpc.RegimeSnapshotResult, _ time.Time) bool {
 	return res.USDJPY.Status == rpc.RegimeStatusOK
 }
 
 // Exit hysteresis: leave red when the weekly yen move falls below 1.5%.
-func (usdJpyStreaks) exitHoldsRed(res *rpc.RegimeSnapshotResult) bool {
+func (usdJpyStreaks) ExitHoldsRed(res *rpc.RegimeSnapshotResult) bool {
 	if res.USDJPY.WeeklyChange == nil {
 		return false
 	}
@@ -765,7 +766,7 @@ func (usdJpyStreaks) exitHoldsRed(res *rpc.RegimeSnapshotResult) bool {
 // gamma's display band stays visible on STALE rows (prior-trading-date
 // cache): the red is awareness evidence even though the streak freezes, the
 // cluster unranks, and eligibility reports data_overdue.
-func (gammaZeroStreaks) displayBand(res *rpc.RegimeSnapshotResult) string {
+func (gammaZeroStreaks) DisplayBand(res *rpc.RegimeSnapshotResult) string {
 	if res.GammaZero.Status != rpc.RegimeStatusOK && res.GammaZero.Status != rpc.RegimeStatusStale {
 		return ""
 	}
@@ -776,29 +777,29 @@ func (gammaZeroStreaks) displayBand(res *rpc.RegimeSnapshotResult) string {
 }
 
 // Depth in percent below gamma-zero (−gap); see rpc.RegimeGammaDepth.
-func (gammaZeroStreaks) depth(res *rpc.RegimeSnapshotResult) *float64 {
+func (gammaZeroStreaks) Depth(res *rpc.RegimeSnapshotResult) *float64 {
 	return rpc.RegimeGammaDepth(res.GammaZero.Envelope.Result)
 }
 
 // Gamma freshness: fetchRegimeGamma already downgrades prior-trading-date
 // computes to status stale, so status ok ⇔ cadence-fresh.
-func (gammaZeroStreaks) fresh(res *rpc.RegimeSnapshotResult, _ time.Time) bool {
+func (gammaZeroStreaks) Fresh(res *rpc.RegimeSnapshotResult, _ time.Time) bool {
 	return res.GammaZero.Status == rpc.RegimeStatusOK && res.GammaZero.Envelope.Result != nil
 }
 
 // Exit hysteresis: leave red when spot clears +0.5% above gamma-zero.
-func (gammaZeroStreaks) exitHoldsRed(res *rpc.RegimeSnapshotResult) bool {
+func (gammaZeroStreaks) ExitHoldsRed(res *rpc.RegimeSnapshotResult) bool {
 	d := rpc.RegimeGammaDepth(res.GammaZero.Envelope.Result)
 	return d != nil && *d >= -0.5
 }
 
-func (b breadthStreaks) displayBand(res *rpc.RegimeSnapshotResult) string {
-	band, _ := b.bandAndValue(res)
+func (b breadthStreaks) DisplayBand(res *rpc.RegimeSnapshotResult) string {
+	band, _ := b.BandAndValue(res)
 	return band
 }
 
 // Depth in points below the 40% band floor.
-func (breadthStreaks) depth(res *rpc.RegimeSnapshotResult) *float64 {
+func (breadthStreaks) Depth(res *rpc.RegimeSnapshotResult) *float64 {
 	if res.Breadth.Envelope.State != rpc.BreadthStateReady {
 		return nil
 	}
@@ -809,12 +810,12 @@ func (breadthStreaks) depth(res *rpc.RegimeSnapshotResult) *float64 {
 // Breadth freshness: the post-close compute of the last completed session
 // is inherently the newest possible observation; the session-key staleness
 // check already runs in fetchRegimeBreadth, so status ok ⇔ fresh.
-func (breadthStreaks) fresh(res *rpc.RegimeSnapshotResult, _ time.Time) bool {
+func (breadthStreaks) Fresh(res *rpc.RegimeSnapshotResult, _ time.Time) bool {
 	return res.Breadth.Status == rpc.RegimeStatusOK
 }
 
 // Exit hysteresis: leave red above 45% of members over their 50DMA.
-func (breadthStreaks) exitHoldsRed(res *rpc.RegimeSnapshotResult) bool {
+func (breadthStreaks) ExitHoldsRed(res *rpc.RegimeSnapshotResult) bool {
 	return res.Breadth.Envelope.State == rpc.BreadthStateReady && res.Breadth.Envelope.PctAbove50DMA < 45
 }
 

@@ -12,14 +12,15 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 func TestAuditExerciseReservesUnderlyingAcrossDistinctPuts(t *testing.T) {
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
-	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
-		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow()}, brokerStateScope{Account: "DU1234567", Mode: rpc.AccountModePaper}, nil
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
+		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow()}, stateio.BrokerScope{Account: "DU1234567", Mode: rpc.AccountModePaper}, nil
 	}
 	opp := testOptionExerciseOpportunity()
 	opp.Contract.Right = "P"
@@ -71,8 +72,8 @@ func TestReviewPendingExerciseReservesUnderlyingAgainstOrdinarySale(t *testing.T
 
 func installExerciseSnapshotFixture(s *Server, opp rpc.Opportunity) {
 	if s.testSeams.openOrderInventoryForTest == nil {
-		s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
-			return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: s.orderNow()}, brokerStateScope{Account: opp.PortfolioAccount, Mode: rpc.AccountModePaper}, nil
+		s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
+			return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: s.orderNow()}, stateio.BrokerScope{Account: opp.PortfolioAccount, Mode: rpc.AccountModePaper}, nil
 		}
 	}
 	if s.testSeams.reduceFillSnapshotForTest == nil {
@@ -84,8 +85,8 @@ func installExerciseSnapshotFixture(s *Server, opp rpc.Opportunity) {
 
 func TestReviewExerciseCannotIgnoreUnacknowledgedBuy(t *testing.T) {
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
-	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
-		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow()}, brokerStateScope{Account: "DU1234567", Mode: "paper"}, nil
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
+		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow()}, stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}, nil
 	}
 	opp := testOptionExerciseOpportunity()
 	if err := srv.orders.orderJournal.Append(orderJournalEvent{At: srv.orderNow().Add(-time.Hour), Type: orderJournalEventSendAttempted, OrderRef: "pending-buy", PreviewTokenID: "pending-buy-token", ReservedOrderID: 1002, ClientID: 31, Account: "DU1234567", Endpoint: "127.0.0.1:4002", Mode: "paper", Symbol: opp.UnderlyingContract.Symbol, SecType: "STK", ConID: opp.UnderlyingContract.ConID, Currency: "USD", Action: rpc.OrderActionBuy, OrderType: rpc.OrderTypeLMT, Quantity: 100, SendState: orderSendStateSendAttempted}); err != nil {
@@ -130,8 +131,8 @@ func TestReviewExerciseCannotBypassWorkingProtectiveStop(t *testing.T) {
 
 func TestReviewExerciseCannotIgnoreFilledBuyBeforePortfolioUpdate(t *testing.T) {
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
-	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
-		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow()}, brokerStateScope{Account: "DU1234567", Mode: "paper"}, nil
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
+		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow()}, stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}, nil
 	}
 	opp := testOptionExerciseOpportunity()
 	if err := srv.orders.orderJournal.Append(orderJournalEvent{At: srv.orderNow().Add(-time.Second), Type: orderJournalEventStatusUpdated, ReservedOrderID: 1002, ClientID: 31, Account: "DU1234567", Endpoint: "127.0.0.1:4002", Mode: "paper", Symbol: opp.UnderlyingContract.Symbol, SecType: "STK", ConID: opp.UnderlyingContract.ConID, Currency: "USD", Action: rpc.OrderActionBuy, OrderType: rpc.OrderTypeLMT, Quantity: 100, Filled: 100, Remaining: 0, Status: "Filled", SendState: orderSendStateBrokerAcknowledged}); err != nil {

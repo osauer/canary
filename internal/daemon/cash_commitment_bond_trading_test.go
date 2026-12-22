@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -36,7 +37,7 @@ func TestCashCommitmentBondEngineReadsUnacknowledgedJournal(t *testing.T) {
 	if err := srv.orders.orderJournal.Append(event); err != nil {
 		t.Fatal(err)
 	}
-	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: evidence.Now}, scope, nil
 	}
 	engine := &proposalEngine{server: srv, now: srv.now, queued: &queuedAuthStore{},

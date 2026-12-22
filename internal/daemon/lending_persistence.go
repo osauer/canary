@@ -5,13 +5,14 @@ package daemon
 
 import (
 	"errors"
-	"github.com/osauer/canary/v4/internal/rpc"
 	"maps"
 	"math"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // Seven source dates, each with the latest rate and minimum rate actually

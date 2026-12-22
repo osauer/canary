@@ -67,7 +67,7 @@ func TestCashSweepPreAuthorisedBuySubmitsAfterTheWindowAndTheSession(t *testing.
 	rig.cycle()
 	rec := rig.record(row.Key, revision)
 	open := time.Date(2026, 5, 28, 12, 5, 0, 0, time.UTC) // 08:00 in New York plus the opening offset
-	if rec.Bucket != preAuthorisedBucketCashSweep || rec.LatchSkippedWindow || !rec.SubmitAt.Equal(open) {
+	if rec.Bucket != rpc.PreAuthorisedBucketCashSweep || rec.LatchSkippedWindow || !rec.SubmitAt.Equal(open) {
 		t.Fatalf("record = %+v, want the full window moved to %s", rec, open)
 	}
 	rig.notice(rec)

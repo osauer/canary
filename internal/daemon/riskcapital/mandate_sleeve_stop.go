@@ -8,6 +8,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/mandate"
 	"github.com/osauer/canary/v4/internal/risk"
 )
@@ -58,7 +59,7 @@ import (
 const mandateOwnerSleeveStateVer = 1
 
 // mandateOwnerSleeveStateV1 is the owner sleeve's part of
-// riskCapitalStateFileV1, persisted beside the book's high-water mark.
+// StateFileV1, persisted beside the book's high-water mark.
 type mandateOwnerSleeveStateV1 struct {
 	Version int `json:"version"`
 	// StartedAt is the mandate's started_at this series counts from; a
@@ -122,10 +123,10 @@ func mandateMachineStep(last, now map[string]mandateSleeveMark) float64 {
 	return step
 }
 
-// mandateOwnerUse is the owner sleeve's use on a measured verdict: its
+// MandateOwnerUse is the owner sleeve's use on a measured verdict: its
 // allocation's use, or the book's risk while the verdict carries no
 // allocations (every leg is then the owner's).
-func mandateOwnerUse(v *mandate.Verdict) float64 {
+func MandateOwnerUse(v *mandate.Verdict) float64 {
 	if v == nil || v.Risk == nil {
 		return 0
 	}
@@ -143,7 +144,7 @@ func mandateOwnerUse(v *mandate.Verdict) float64 {
 // Known false, so the reduction sizes nothing new on it. The stop releases
 // with hysteresis: engaged at stopPct, it keeps its pinned target until the
 // drawdown is back under the release (the stop less the release band).
-func (st *riskCapitalStore) ObserveOwnerSleeveStop(c *risk.Constitution, scope brokerStateScope, stopPct float64, capital mandate.Capital, v *mandate.Verdict, plan *mandate.AllocationPlan, now time.Time) mandate.SleeveStop {
+func (st *Store) ObserveOwnerSleeveStop(c *risk.Constitution, scope stateio.BrokerScope, stopPct float64, capital mandate.Capital, v *mandate.Verdict, plan *mandate.AllocationPlan, now time.Time) mandate.SleeveStop {
 	out := mandate.SleeveStop{Sleeve: mandate.SleeveOwner, StopPct: stopPct, ReleasePct: mandate.SleeveStopRelease(stopPct)}
 	if st == nil || c == nil || c.Mandate == nil {
 		out.Reasons = append(out.Reasons, "no capital state")
@@ -163,7 +164,7 @@ func (st *riskCapitalStore) ObserveOwnerSleeveStop(c *risk.Constitution, scope b
 			return out
 		}
 	}
-	reserve := policyCheckDeref(c.Mandate.TaxReserveBase)
+	reserve := ValueOrZero(c.Mandate.TaxReserveBase)
 	m := st.state.OwnerSleeve
 	held := func(reasons ...string) mandate.SleeveStop {
 		out.Reasons = append(out.Reasons, reasons...)
@@ -191,9 +192,9 @@ func (st *riskCapitalStore) ObserveOwnerSleeveStop(c *risk.Constitution, scope b
 		m = &mandateOwnerSleeveStateV1{Version: mandateOwnerSleeveStateVer, StartedAt: c.Mandate.StartedAt, Seeded: true,
 			HWMAdjusted: book.HWMAdjustedEquity, HWMAsOf: book.HWMAsOf, Marks: marks, LastAt: now}
 		st.state.OwnerSleeve = m
-		st.appendRiskPolicyJournal(map[string]any{
+		st.AppendRiskPolicyJournal(map[string]any{
 			"version": 1, "at": now.UTC(), "kind": "mandate_owner_stop_started", "started_at": m.StartedAt, "stop_pct": stopPct,
-			"hwm_adjusted_base": m.HWMAdjusted, "machine_legs": len(marks), "policy_fingerprint": constitutionFingerprint(c),
+			"hwm_adjusted_base": m.HWMAdjusted, "machine_legs": len(marks), "policy_fingerprint": ConstitutionFingerprint(c),
 		})
 		force = true
 	} else if !now.Before(m.LastAt) {
@@ -210,9 +211,9 @@ func (st *riskCapitalStore) ObserveOwnerSleeveStop(c *risk.Constitution, scope b
 		m.PendingHigh = math.Min(m.PendingHigh, adjusted)
 	default:
 		to := math.Min(m.PendingHigh, adjusted)
-		st.appendRiskPolicyJournal(map[string]any{
+		st.AppendRiskPolicyJournal(map[string]any{
 			"version": 1, "at": now.UTC(), "kind": "mandate_owner_hwm_advanced", "from_base": m.HWMAdjusted, "to_base": to,
-			"machine_pnl_base": m.MachinePnL, "policy_fingerprint": constitutionFingerprint(c),
+			"machine_pnl_base": m.MachinePnL, "policy_fingerprint": ConstitutionFingerprint(c),
 		})
 		m.HWMAdjusted, m.HWMAsOf = to, now
 		m.PendingHigh, m.PendingHighAt = 0, time.Time{}
@@ -235,25 +236,25 @@ func (st *riskCapitalStore) ObserveOwnerSleeveStop(c *risk.Constitution, scope b
 	// engagement's target, so a sleeve cut to half is never cut to a quarter.
 	switch engaged := !m.EngagedAt.IsZero(); {
 	case !engaged && out.DrawdownPct >= stopPct:
-		use := mandateOwnerUse(v)
+		use := MandateOwnerUse(v)
 		m.EngagedAt, m.UseAtStop, m.TargetUse, m.Held = now, use, mandate.SleeveStopHalf*use, false
-		st.appendRiskPolicyJournal(map[string]any{
+		st.AppendRiskPolicyJournal(map[string]any{
 			"version": 1, "at": now.UTC(), "kind": "mandate_owner_stop_engaged", "drawdown_pct": out.DrawdownPct, "stop_pct": stopPct, "release_pct": out.ReleasePct,
-			"hwm_risk_base": hwmRisk, "risk_base": out.RiskBase, "use_base": use, "target_use_base": m.TargetUse, "policy_fingerprint": constitutionFingerprint(c),
+			"hwm_risk_base": hwmRisk, "risk_base": out.RiskBase, "use_base": use, "target_use_base": m.TargetUse, "policy_fingerprint": ConstitutionFingerprint(c),
 		})
 		force = true
 	case engaged && out.DrawdownPct < out.ReleasePct:
-		st.appendRiskPolicyJournal(map[string]any{
+		st.AppendRiskPolicyJournal(map[string]any{
 			"version": 1, "at": now.UTC(), "kind": "mandate_owner_stop_released", "drawdown_pct": out.DrawdownPct, "stop_pct": stopPct, "release_pct": out.ReleasePct,
-			"engaged_at": m.EngagedAt.UTC(), "use_at_stop_base": m.UseAtStop, "target_use_base": m.TargetUse, "held": m.Held, "policy_fingerprint": constitutionFingerprint(c),
+			"engaged_at": m.EngagedAt.UTC(), "use_at_stop_base": m.UseAtStop, "target_use_base": m.TargetUse, "held": m.Held, "policy_fingerprint": ConstitutionFingerprint(c),
 		})
 		m.EngagedAt, m.UseAtStop, m.TargetUse, m.Held = time.Time{}, 0, 0, false
 		force = true
 	case engaged && out.DrawdownPct < stopPct && !m.Held:
 		m.Held = true
-		st.appendRiskPolicyJournal(map[string]any{
+		st.AppendRiskPolicyJournal(map[string]any{
 			"version": 1, "at": now.UTC(), "kind": "mandate_owner_stop_held", "drawdown_pct": out.DrawdownPct, "stop_pct": stopPct, "release_pct": out.ReleasePct,
-			"engaged_at": m.EngagedAt.UTC(), "use_at_stop_base": m.UseAtStop, "target_use_base": m.TargetUse, "policy_fingerprint": constitutionFingerprint(c),
+			"engaged_at": m.EngagedAt.UTC(), "use_at_stop_base": m.UseAtStop, "target_use_base": m.TargetUse, "policy_fingerprint": ConstitutionFingerprint(c),
 		})
 		force = true
 	}
@@ -262,35 +263,35 @@ func (st *riskCapitalStore) ObserveOwnerSleeveStop(c *risk.Constitution, scope b
 	return out
 }
 
-// mandateStopOver reports a verdict whose owner sleeve stop is engaged with
+// MandateStopOver reports a verdict whose owner sleeve stop is engaged with
 // risk still to cut.
-func mandateStopOver(v mandate.Verdict) bool {
+func MandateStopOver(v mandate.Verdict) bool {
 	return v.OwnerStop != nil && v.OwnerStop.Over
 }
 
-// mandateOwnerStopHolds says why the owner sleeve's stop holds a risk-adding
+// MandateOwnerStopHolds says why the owner sleeve's stop holds a risk-adding
 // order of sleeve, or "" when it does not: while the stop is engaged the
 // sleeve is reduce-only, whatever the book reads, through the release band.
-func mandateOwnerStopHolds(v *mandate.Verdict, sleeve, ccy string) string {
+func MandateOwnerStopHolds(v *mandate.Verdict, sleeve, ccy string) string {
 	if v == nil || v.OwnerStop == nil || !v.OwnerStop.Engaged || sleeve != v.OwnerStop.Sleeve {
 		return ""
 	}
-	return mandateOwnerStopSentence(v.OwnerStop, ccy) + "; the sleeve is reduce-only " + mandateOwnerStopReleaseClause(v.OwnerStop)
+	return MandateOwnerStopSentence(v.OwnerStop, ccy) + "; the sleeve is reduce-only " + MandateOwnerStopReleaseClause(v.OwnerStop)
 }
 
-// mandateOwnerStopSentence states the stop in one clause: "your sleeve is
+// MandateOwnerStopSentence states the stop in one clause: "your sleeve is
 // 27% below its high-water mark 240,000 EUR, past its 25% stop", or, held
 // inside the release band, "your sleeve is 23% below its high-water mark
 // 240,000 EUR, under its 25% stop but not yet under the 20% that releases it".
-func mandateOwnerStopSentence(s *mandate.SleeveStop, ccy string) string {
+func MandateOwnerStopSentence(s *mandate.SleeveStop, ccy string) string {
 	if s.Engaged && s.DrawdownPct < s.StopPct {
-		return fmt.Sprintf("%s is %.0f%% below its high-water mark %s, under its %g%% stop but not yet under the %g%% that releases it", mandateSleeveName(s.Sleeve), s.DrawdownPct, mandateMoney(s.HWMRiskBase, ccy), s.StopPct, s.ReleasePct)
+		return fmt.Sprintf("%s is %.0f%% below its high-water mark %s, under its %g%% stop but not yet under the %g%% that releases it", SleeveName(s.Sleeve), s.DrawdownPct, FormatMoney(s.HWMRiskBase, ccy), s.StopPct, s.ReleasePct)
 	}
-	return fmt.Sprintf("%s is %.0f%% below its high-water mark %s, past its %g%% stop", mandateSleeveName(s.Sleeve), s.DrawdownPct, mandateMoney(s.HWMRiskBase, ccy), s.StopPct)
+	return fmt.Sprintf("%s is %.0f%% below its high-water mark %s, past its %g%% stop", SleeveName(s.Sleeve), s.DrawdownPct, FormatMoney(s.HWMRiskBase, ccy), s.StopPct)
 }
 
-// mandateOwnerStopReleaseClause says when an engaged stop lets go: "until its
+// MandateOwnerStopReleaseClause says when an engaged stop lets go: "until its
 // drawdown is back under 20%, 5 points under the stop".
-func mandateOwnerStopReleaseClause(s *mandate.SleeveStop) string {
+func MandateOwnerStopReleaseClause(s *mandate.SleeveStop) string {
 	return fmt.Sprintf("until its drawdown is back under %g%%, %g points under the stop", s.ReleasePct, s.StopPct-s.ReleasePct)
 }

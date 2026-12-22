@@ -15,12 +15,12 @@ import (
 // label a partial window as a year.
 const range52WCoverage = 330 * 24 * time.Hour
 
-func range52WFromBars(bars []ibkrlib.HistoricalBar, last float64, now time.Time) *rpc.RegimeRange52W {
+func Range52WFromBars(bars []ibkrlib.HistoricalBar, last float64, now time.Time) *rpc.RegimeRange52W {
 	cutoff := now.Add(-365 * 24 * time.Hour)
 	var vals []float64
 	oldest := time.Time{}
 	for _, bar := range bars {
-		at := historyBarAsOf(bar, now)
+		at := HistoryBarAsOf(bar, now)
 		if at.IsZero() || at.Before(cutoff) || bar.Close <= 0 {
 			continue
 		}
@@ -32,7 +32,7 @@ func range52WFromBars(bars []ibkrlib.HistoricalBar, last float64, now time.Time)
 	return range52WFrom(vals, oldest, last, now)
 }
 
-func range52WFromSeries(points []regimeSeriesPoint, last float64, now time.Time) *rpc.RegimeRange52W {
+func Range52WFromSeries(points []SeriesPoint, last float64, now time.Time) *rpc.RegimeRange52W {
 	cutoff := now.Add(-365 * 24 * time.Hour)
 	var vals []float64
 	oldest := time.Time{}

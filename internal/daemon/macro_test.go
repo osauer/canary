@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/macrosource"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -199,7 +200,7 @@ func TestMacroRestoreRejectsCorruptProvenanceAndIsolatedStartsStayOffline(t *tes
 		_ = json.Unmarshal(raw, &corrupt)
 		mutate(&corrupt)
 		raw, _ = json.Marshal(corrupt)
-		if err := saveMarketDocument(t.Context(), store, "public-macro:"+spec.ID, macroStateKind, raw); err != nil {
+		if err := stateio.SaveMarketDocument(t.Context(), store, "public-macro:"+spec.ID, macroStateKind, raw); err != nil {
 			t.Fatal(err)
 		}
 		restored := s.loadMacroSources().records[spec.ID]
@@ -612,7 +613,7 @@ func TestMacroBLSRefreshesHourlyWhileOtherSourcesKeepCadence(t *testing.T) {
 	legacy := s.storage.macro.records["bls-calendar"]
 	legacy.Source.ValidUntil = legacy.Source.LastSuccess.Add(30 * time.Minute)
 	raw, _ := json.Marshal(legacy)
-	if err := saveMarketDocument(t.Context(), store, "public-macro:bls-calendar", macroStateKind, raw); err != nil {
+	if err := stateio.SaveMarketDocument(t.Context(), store, "public-macro:bls-calendar", macroStateKind, raw); err != nil {
 		t.Fatal(err)
 	}
 	if got := s.loadMacroSources().records["bls-calendar"]; len(got.Batch.Events) == 0 || !got.Source.ValidUntil.Equal(legacy.Source.ValidUntil) {

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -60,7 +61,7 @@ func testAttachedStopGuardShrink(t *testing.T, original, filled, held, existing 
 			t.Fatal(err)
 		}
 	}
-	r.srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+	r.srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
 		rows := []ibkrlib.OrderLifecycleEvent{{Type: ibkrlib.OrderLifecycleEventOpenOrder, OrderID: 1002, ParentID: new(1001), ClientID: 31, ClientIDPresent: true, Account: "DU1234567", Symbol: "SYW", SecType: "STK", ConID: 910001, Exchange: "SMART", Currency: "USD", Action: "SELL", OrderType: "STP", TIF: "GTC", TriggerMethod: 2, AuxPrice: 90, TotalQuantity: original, Filled: filled, Remaining: original - filled, Status: "Submitted"}}
 		if existing > 0 {
 			old := rows[0]
@@ -74,7 +75,7 @@ func testAttachedStopGuardShrink(t *testing.T, original, filled, held, existing 
 			old.AuxPrice = 8.5
 			rows = append(rows, old)
 		}
-		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: r.now, Orders: rows}, brokerStateScope{Account: "DU1234567", Mode: "paper"}, nil
+		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: r.now, Orders: rows}, stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}, nil
 	}
 
 	r.pass(t)

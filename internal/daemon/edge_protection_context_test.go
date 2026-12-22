@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	edgecore "github.com/osauer/canary/v4/internal/edge"
 	"github.com/osauer/canary/v4/internal/flexstmt"
 	"github.com/osauer/canary/v4/internal/rpc"
@@ -15,7 +16,7 @@ import (
 
 func TestEdgeProtectionRequiresUniquePriorSubmittedEvidence(t *testing.T) {
 	at := time.Date(2026, 1, 5, 12, 0, 0, 0, time.UTC)
-	scope := brokerStateScope{Account: "U", Mode: "paper"}
+	scope := stateio.BrokerScope{Account: "U", Mode: "paper"}
 	statements := []flexstmt.Statement{{AccountID: "U", Trades: []flexstmt.Trade{{RecordID: "trade", AccountID: "U", ConID: 123, ExecutionID: "exec", ExecutedAt: at}}}}
 	event := orderJournalEvent{Account: "U", Mode: "paper", ConID: 123, ExecID: "exec", OrderRef: "order", PreviewTokenID: "token", At: at}
 	proposal := proposalEvent{Type: "submitted", AccountID: "U", AccountMode: "paper", OrderRef: "order", PreviewTokenID: "token", Bucket: "risk_reduction", Key: "proposal", Revision: "revision", PolicyID: "policy", PolicyVersion: 1, PolicyFingerprint: rpc.Fingerprint{Version: "1", Key: "fingerprint"}, At: at.Add(-time.Second)}

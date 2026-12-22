@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/mandate"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
@@ -285,7 +287,7 @@ func TestMandateOwnerStopOscillationCutsOnceAndAFullReleasePinsAnew(t *testing.T
 // journal: their kinds in order and the last release entry.
 func ownerStopJournal(t *testing.T) ([]string, map[string]any) {
 	t.Helper()
-	path, err := defaultTradingStatePath(riskPolicyJournalFile)
+	path, err := stateio.DefaultTradingStatePath(riskcapital.RiskPolicyJournal)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -397,7 +399,7 @@ func mandateOwnerUseAfter(t *testing.T, in mandateReductionInput, cuts map[int]f
 	if v.Risk == nil {
 		t.Fatalf("unmeasured after cuts: %v", v.Reasons)
 	}
-	return mandateOwnerUse(&v)
+	return riskcapital.MandateOwnerUse(&v)
 }
 
 // Over the loss room and stopped at once, the batch takes the loss measure

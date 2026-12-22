@@ -9,6 +9,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/osauer/canary/v4/internal/daemon/gammastore"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -18,7 +19,7 @@ import (
 // the form an option order takes them back.
 func TestSimulatedTWSLiveChainRead(t *testing.T) {
 	d, exps := optionDesk(t, nil, true)
-	expiry := displayExpiry(exps[2])
+	expiry := gammastore.DisplayExpiry(exps[2])
 	res, rerr := dispatchJSON[rpc.ChainResult](t, d.srv, rpc.MethodChainFetch, rpc.ChainFetchParams{Symbol: "SYNA", Expiry: expiry, Width: 1, Side: "both", CenterStrike: 56})
 	if rerr != nil {
 		t.Fatalf("chain.fetch: %+v\n%s", rerr, tail(d.log.String(), 4000))

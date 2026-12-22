@@ -13,6 +13,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/config"
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -20,7 +21,7 @@ import (
 func TestSimulatedShowcaseRegimeSourcesNonFlatWaveform(t *testing.T) {
 	t.Parallel()
 	src := simulatedShowcaseRegimeSources()
-	for _, id := range []string{fredSeriesHYOAS, fredSeriesIGOAS, fredSeriesCP3M, fredSeriesTBill3M} {
+	for _, id := range []string{fredSeriesHYOAS, fredSeriesIGOAS, regimecore.FREDSeriesCP3M, regimecore.FREDSeriesTBill3M} {
 		pts, err := src.official(t.Context(), id)
 		if err != nil || len(pts) != 400 {
 			t.Fatalf("series %s: len=%d err=%v", id, len(pts), err)
@@ -29,7 +30,7 @@ func TestSimulatedShowcaseRegimeSourcesNonFlatWaveform(t *testing.T) {
 			t.Fatalf("series %s remained completely flat: %+v", id, pts[:5])
 		}
 	}
-	for name, fn := range map[string]func(context.Context) ([]regimeSeriesPoint, error){
+	for name, fn := range map[string]func(context.Context) ([]regimecore.SeriesPoint, error){
 		"vvix":  src.vvix,
 		"vix3m": src.vix3m,
 	} {

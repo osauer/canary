@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -58,8 +59,8 @@ func newReduceTokenRig(t *testing.T, rows ...rpc.PositionView) *reduceTokenRig {
 		mid := (bid + ask) / 2
 		return rpc.OrderQuoteSnapshot{Symbol: c.Symbol, Bid: &bid, Ask: &ask, Midpoint: &mid, DataType: rpc.MarketDataLive, QuoteQuality: "firm"}, nil
 	}
-	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
-		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: r.clock()}, brokerStateScope{Account: "DU1234567", Mode: rpc.AccountModePaper}, nil
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
+		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: r.clock()}, stateio.BrokerScope{Account: "DU1234567", Mode: rpc.AccountModePaper}, nil
 	}
 	next := 2000
 	srv.testSeams.orderReserveBrokerID = func(context.Context) (int, error) { next++; return next, nil }

@@ -6,12 +6,13 @@ package daemon
 import (
 	"context"
 	"errors"
-	"github.com/osauer/canary/v4/internal/daemon/corestore"
-	"github.com/osauer/canary/v4/internal/rpc"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 func TestFillQuoteRecoversAfterTransientWatermarkFailure(t *testing.T) {

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkr "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -36,7 +37,7 @@ func TestPremiumFillClockSeparatesNewFillFromRepeatedCallback(t *testing.T) {
 			if err := s.orders.orderJournal.Append(echo); err != nil {
 				t.Fatal(err)
 			}
-			s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+			s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, stateio.BrokerScope, error) {
 				return ibkr.OpenOrderSnapshot{Complete: true, AsOf: s.orderNow(), Orders: []ibkr.OrderLifecycleEvent{{Type: ibkr.OrderLifecycleEventOpenOrder, OrderID: 1001, PermID: 90001, ClientID: 31, ClientIDPresent: true, Account: scope.Account, ConID: 9009, Symbol: "SYNA", SecType: "OPT", Currency: "EUR", Multiplier: 100, Action: "BUY", OrderType: "LMT", LimitPrice: 8, TotalQuantity: 3, Filled: echo.Filled, Remaining: echo.Remaining, Status: "Submitted"}}}, scope, nil
 			}
 			draft := rpc.OrderDraft{OrderRef: "part-filled", Action: "BUY", Quantity: 1, LimitPrice: 7, Contract: rpc.ContractParams{ConID: 9009, Symbol: "SYNA", SecType: "OPT", Currency: "EUR", Multiplier: 100}}

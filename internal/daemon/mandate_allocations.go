@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v4/internal/mandate"
 	"github.com/osauer/canary/v4/internal/register"
 	"github.com/osauer/canary/v4/internal/risk"
@@ -95,7 +96,7 @@ func mandateAllocationPlanPlaced(c *risk.Constitution, resolved []register.Resol
 	}
 	var coreTarget, overlayTarget float64
 	if sl := m.Sleeves; sl != nil {
-		coreTarget, overlayTarget = policyCheckDeref(sl.CoreVolPct), policyCheckDeref(sl.OverlayVolPct)
+		coreTarget, overlayTarget = riskcapital.ValueOrZero(sl.CoreVolPct), riskcapital.ValueOrZero(sl.OverlayVolPct)
 	}
 	coreLine := mandate.MachineAllocation{Sleeve: mandate.SleeveCore, TargetPct: coreTarget, Note: "no [mandate.core]: the core is inactive"}
 	overlayLine := mandate.MachineAllocation{Sleeve: mandate.SleeveOverlay, TargetPct: overlayTarget,
@@ -159,7 +160,7 @@ func registerAllocation(r register.Resolved, holdsPositions bool) mandate.Machin
 		line.Note = name + " is suspended, so it reserves nothing"
 	default:
 		why := strings.Join(r.Reasons, "; ")
-		if scale := policyCheckDeref(r.Entry.ScalePct); r.Entry.Stage == risk.StageLive && holdsPositions && scale > 0 {
+		if scale := riskcapital.ValueOrZero(r.Entry.ScalePct); r.Entry.Stage == risk.StageLive && holdsPositions && scale > 0 {
 			line.StagePct = scale
 			line.Note = fmt.Sprintf("%s holds (%s); live and holding positions, it keeps its scale %g of its %g allocation", name, why, scale, r.AllocationPct)
 		} else {
@@ -195,19 +196,6 @@ func mandateOrderSleeve(coreContracts []int, draft rpc.OrderDraft) string {
 		return mandate.SleeveCore
 	}
 	return mandate.SleeveOwner
-}
-
-// mandateSleeveName is a sleeve as the refusals and rows name it.
-func mandateSleeveName(sleeve string) string {
-	switch sleeve {
-	case mandate.SleeveOwner:
-		return "your sleeve"
-	case mandate.SleeveCore:
-		return "the core's sleeve"
-	case mandate.SleeveOverlay:
-		return "the overlay's sleeve"
-	}
-	return "the " + sleeve + " sleeve"
 }
 
 // mandateOverBudgetHolds says why a book over budget holds an order of
@@ -325,10 +313,10 @@ func mandateAllocationOverSentence(sleeve string, allocation mandate.AllocationR
 	if alone {
 		own = " on its own"
 	}
-	s := fmt.Sprintf("%s %s %s a year%s, over its allocation %s", mandateSleeveName(sleeve), carry, mandateMoney(use, ccy), own, mandateMoney(allocation.AllocationBase, ccy))
+	s := fmt.Sprintf("%s %s %s a year%s, over its allocation %s", riskcapital.SleeveName(sleeve), carry, riskcapital.FormatMoney(use, ccy), own, riskcapital.FormatMoney(allocation.AllocationBase, ccy))
 	switch {
 	case sleeve == mandate.SleeveOwner:
-		s += fmt.Sprintf(" (the budget less the machine's allocations of %s)", mandateMoney(machine, ccy))
+		s += fmt.Sprintf(" (the budget less the machine's allocations of %s)", riskcapital.FormatMoney(machine, ccy))
 	case allocation.AllocationBase <= 0 && allocation.Note != "":
 		s += " (" + allocation.Note + ")"
 	}

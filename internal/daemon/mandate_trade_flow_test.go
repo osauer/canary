@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/mandate"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
@@ -28,7 +30,7 @@ func TestMandateHeldFlowNearZeroDriftKeepsTheCoveringStatement(t *testing.T) {
 	reconcileNow(t, st)
 	read := func(at time.Time, equity, pnl float64) {
 		clock = at
-		st.ObserveMandateLockedForTest(c, equity, mandatePnLReading{DailyBase: new(pnl), Session: mandateSessionDate(at)}, at, 0, at)
+		st.ObserveMandateLockedForTest(c, equity, riskcapital.MandatePnLReading{DailyBase: new(pnl), Session: riskcapital.MandateSessionDate(at)}, at, 0, at)
 	}
 	read(time.Date(2026, 11, 2, 14, 0, 0, 0, time.UTC), 300000, 0)
 	read(time.Date(2026, 11, 2, 14, 2, 0, 0, time.UTC), 320000, 0)
@@ -67,7 +69,7 @@ func TestMandateFlowCheckReadsTradesTheExecutionsCarryAsTrades(t *testing.T) {
 		return rpc.FillQuoteRecord{ExecID: id, Contract: rpc.ContractParams{ConID: conID, SecType: secType, Multiplier: multiplier}, Side: side, Quantity: qty, Price: price, ExecTime: at, FXRate: fx}
 	}
 	type book map[int]float64
-	fresh := func(t *testing.T) (*riskCapitalStore, *risk.Constitution, func(at time.Time, equity, cash, pnl float64, b book, fills []rpc.FillQuoteRecord, complete bool), func() mandate.Capital) {
+	fresh := func(t *testing.T) (*riskcapital.Store, *risk.Constitution, func(at time.Time, equity, cash, pnl float64, b book, fills []rpc.FillQuoteRecord, complete bool), func() mandate.Capital) {
 		clock := utc(14, 23, 0)
 		st := newTestRiskCapitalStore(t)
 		st.SetNow(func() time.Time { return clock })
@@ -75,7 +77,7 @@ func TestMandateFlowCheckReadsTradesTheExecutionsCarryAsTrades(t *testing.T) {
 		reconcileNow(t, st)
 		read := func(at time.Time, equity, cash, pnl float64, b book, fills []rpc.FillQuoteRecord, complete bool) {
 			clock = at.Add(time.Second)
-			reading := mandatePnLReading{DailyBase: new(pnl), Session: mandateSessionDate(at), CashBase: new(cash), PositionsKey: mandateQuantitiesKey(b), Quantities: b,
+			reading := riskcapital.MandatePnLReading{DailyBase: new(pnl), Session: riskcapital.MandateSessionDate(at), CashBase: new(cash), PositionsKey: riskcapital.MandateQuantitiesKey(b), Quantities: b,
 				Fills: func(from, to time.Time) ([]rpc.FillQuoteRecord, bool) {
 					var out []rpc.FillQuoteRecord
 					for _, f := range fills {
@@ -87,7 +89,10 @@ func TestMandateFlowCheckReadsTradesTheExecutionsCarryAsTrades(t *testing.T) {
 				}}
 			st.ObserveWithPnL(equity, reading, at, c, testLiveObserveScope, true)
 		}
-		capital := func() mandate.Capital { got, _ := st.MandateCapitalForScope(c, brokerStateScope{}, clock); return got }
+		capital := func() mandate.Capital {
+			got, _ := st.MandateCapitalForScope(c, stateio.BrokerScope{}, clock)
+			return got
+		}
 		return st, c, read, capital
 	}
 	before := book{101: 200, 202: 10}
@@ -153,7 +158,7 @@ func TestMandateFlowCheckReadsTradesTheExecutionsCarryAsTrades(t *testing.T) {
 // reading: a complete, error-free poll of the same account started after
 // it, with nothing it found still waiting for its capture.
 func TestFillsBetweenIsWholeOnlyAfterACompletePollAndCapture(t *testing.T) {
-	scope := brokerStateScope{Account: "U1234567", Mode: rpc.AccountModeLive}
+	scope := stateio.BrokerScope{Account: "U1234567", Mode: rpc.AccountModeLive}
 	at := time.Date(2026, 11, 2, 15, 44, 50, 0, time.UTC)
 	rt := &fillQuoteRuntime{records: map[string]fillQuoteStored{
 		"in":    {Account: "U1234567", Record: rpc.FillQuoteRecord{ExecID: "in", ExecTime: at.Add(-7 * time.Minute)}},
@@ -193,7 +198,7 @@ func TestFillsBetweenIsWholeOnlyAfterACompletePollAndCapture(t *testing.T) {
 	if !ok || len(got) != 1 || got[0].ExecID != "in" {
 		t.Fatalf("fills = %+v, %v; want only the account's execution in the window", got, ok)
 	}
-	if _, ok := rt.fillsBetween(brokerStateScope{Account: "U7654321", Mode: rpc.AccountModeLive}, from, at, authority); ok {
+	if _, ok := rt.fillsBetween(stateio.BrokerScope{Account: "U7654321", Mode: rpc.AccountModeLive}, from, at, authority); ok {
 		t.Fatal("another account's poll read as whole")
 	}
 	if _, ok := rt.fillsBetween(scope, from, at, &orderPreviewBrokerAuthority{}); ok {
@@ -214,7 +219,7 @@ func TestFillsBetweenIsWholeOnlyAfterACompletePollAndCapture(t *testing.T) {
 // A missing round trip can cancel a real deposit in cash while leaving the
 // same quantities, so cash/quantity reconstruction alone cannot prove it.
 func TestMandateTradeRecoveryRejectsUnprovenExecutionCoverage(t *testing.T) {
-	scope := brokerStateScope{Account: "DU1234567", Mode: rpc.AccountModePaper}
+	scope := stateio.BrokerScope{Account: "DU1234567", Mode: rpc.AccountModePaper}
 	at := time.Date(2026, 11, 3, 15, 0, 0, 0, time.UTC)
 	for _, tc := range []struct {
 		name       string
@@ -229,11 +234,11 @@ func TestMandateTradeRecoveryRejectsUnprovenExecutionCoverage(t *testing.T) {
 				Side: rpc.OrderActionBuy, Quantity: 10, Price: 100, FXRate: new(1.0), ExecTime: at.Add(-time.Minute)}
 			rt := &fillQuoteRuntime{records: map[string]fillQuoteStored{fill.ExecID: {Account: scope.Account, Record: fill}}}
 			rt.recordPoll(fillQuotePoll{scope: scope, at: at.Add(time.Minute), complete: true, otherClientsSeen: true, coverageFrom: at.Add(-2 * time.Hour), allClients: tc.allClients})
-			base := mandateFlowBase{At: tc.from, CashBase: new(100000.0), PositionsKey: mandateQuantitiesKey(map[int]float64{101: 100})}
-			pnl := mandatePnLReading{CashBase: new(99000.0), Quantities: map[int]float64{101: 110},
-				PositionsKey: mandateQuantitiesKey(map[int]float64{101: 110}),
+			base := riskcapital.MandateFlowBase{At: tc.from, CashBase: new(100000.0), PositionsKey: riskcapital.MandateQuantitiesKey(map[int]float64{101: 100})}
+			pnl := riskcapital.MandatePnLReading{CashBase: new(99000.0), Quantities: map[int]float64{101: 110},
+				PositionsKey: riskcapital.MandateQuantitiesKey(map[int]float64{101: 110}),
 				Fills:        func(from, to time.Time) ([]rpc.FillQuoteRecord, bool) { return rt.fillsBetween(scope, from, to, nil) }}
-			if _, _, explained := mandateTradesExplain(base, pnl, at, 0, 1); explained {
+			if _, _, explained := riskcapital.MandateTradesExplain(base, pnl, at, 0, 1); explained {
 				t.Fatal("partial execution history can clear a real deposit hidden by an omitted losing round trip")
 			}
 		})

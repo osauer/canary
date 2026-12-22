@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/briefview"
+	"github.com/osauer/canary/v4/internal/daemon/markettape"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/pkg/futu"
 	"github.com/osauer/canary/v4/pkg/futu/futusim"
@@ -140,7 +142,7 @@ func TestMarketTapeCollectionDoesNotStartUnderOpenD(t *testing.T) {
 	}
 	refreshRegimeFromOpenD(t, srv, sim)
 
-	status, err := readTapeArchiveStatus(t.Context(), srv.coreStore)
+	status, err := markettape.ReadArchiveStatus(t.Context(), srv.coreStore)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +228,7 @@ func TestBriefCoverageNamesTheGapOnlyUnderOpenD(t *testing.T) {
 	if !coverageNames(res, "Not on OpenD") {
 		t.Fatalf("coverage %+v", res.Narrative.Overview.Coverage)
 	}
-	ibkr := composeBriefNarrative(&rpc.BriefResult{})
+	ibkr := briefview.ComposeNarrative(&rpc.BriefResult{})
 	for _, line := range ibkr.Overview.Coverage {
 		for _, run := range line.Runs {
 			if strings.Contains(run.Text, "Not on OpenD") {

@@ -10,8 +10,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/daemon/corestore"
 	"testing"
+
+	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -72,7 +74,7 @@ func TestCashSweepRefuterTraceConcurrentPollsAndRestartProvenanceDeduplicate(t *
 	}
 	e := &proposalEngine{store: &proposalStore{core: core}}
 	policy := cashSweepTestPolicy(rpc.CashSweepModeShadow, 100000)
-	scope := brokerStateScope{Account: "UTEST", Mode: "paper"}
+	scope := stateio.BrokerScope{Account: "UTEST", Mode: "paper"}
 	now := time.Now().UTC()
 	template := rpc.TradeProposalCashSweepStatus{Mode: rpc.CashSweepModeShadow, PlanningSessionEpoch: 7, PlanningDaemonStartedAt: now.Add(-time.Hour), Currencies: []rpc.TradeProposalCashSweepCurrency{{Currency: "EUR", State: "hold", Cash: new(1000.)}}}
 	var wg sync.WaitGroup

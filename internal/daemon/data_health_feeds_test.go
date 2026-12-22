@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/broker"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkr "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -256,7 +257,7 @@ func TestDataHealthDiscardsLegacyInstrumentDiagnostics(t *testing.T) {
 	s.now = func() time.Time { return now }
 	legacy := []dataHealthDiagnostic{{ID: "quote:legacy", FirstObserved: now}, {ID: "history:legacy", FirstObserved: now}, {ID: quoteSourceID, FirstObserved: now}}
 	raw, _ := json.Marshal(legacy)
-	if err := saveMarketDocument(t.Context(), s.coreStore, "data-health-diagnostics", dataHealthHistoryKind, raw); err != nil {
+	if err := stateio.SaveMarketDocument(t.Context(), s.coreStore, "data-health-diagnostics", dataHealthHistoryKind, raw); err != nil {
 		t.Fatal(err)
 	}
 	s.loadDataHealthHistory()
@@ -265,7 +266,7 @@ func TestDataHealthDiscardsLegacyInstrumentDiagnostics(t *testing.T) {
 	}
 	s.recordDataHealth(rpc.DataSourceHealth{ID: "quote:legacy"}, nil, broker.SessionBinding{}, false)
 	s.persistDataHealthHistory(t.Context())
-	raw, _, err := loadMarketState(s.coreStore, "data-health-diagnostics", dataHealthHistoryKind)
+	raw, _, err := stateio.LoadMarketState(s.coreStore, "data-health-diagnostics", dataHealthHistoryKind)
 	if err != nil || strings.Contains(string(raw), "legacy") {
 		t.Fatal("instrument diagnostics persisted after migration")
 	}

@@ -13,10 +13,11 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// gammaZeroStore persists the gamma-zero compute result across daemon
+// ZeroStore persists the gamma-zero compute result across daemon
 // restarts. The TTL of the result is one NY trading session, and the
 // compute itself can run 5+ minutes cold after the slot-anchored
 // expiry picker, so restart-cost matters.
@@ -26,7 +27,7 @@ import (
 // for deterministic cutover import and isolated tests. The store is not folded
 // into a generic cache because gamma's invalidation semantics are domain-
 // specific and the shared code would be tiny.
-type gammaZeroStore struct {
+type ZeroStore struct {
 	// dir is the sealed legacy-cache location used only by the cutover
 	// importer and file-codec tests. authority, once attached, is the sole
 	// runtime read/write path and never falls back to dir.
@@ -35,7 +36,7 @@ type gammaZeroStore struct {
 }
 
 const (
-	gammaZeroStateKind       = "gamma_zero.current.v1"
+	ZeroStateKind            = "gamma_zero.current.v1"
 	gammaZeroObservationKind = "gamma_zero.compute.v1"
 	gammaZeroSource          = "ibkr.tws.option_chain"
 )
@@ -78,16 +79,16 @@ type gammaZeroPersistEnvelope struct {
 // handled by Result.Method.
 const currentGammaPersistVersion = 1
 
-// newGammaZeroStore returns a store rooted at dir. The directory is
+// NewZeroStore returns a store rooted at dir. The directory is
 // created lazily on first write (mkdir-on-Save) so tests that pass
 // an unwritable dir don't fail at construction.
-func newGammaZeroStore(dir string) *gammaZeroStore {
-	return &gammaZeroStore{dir: dir}
+func NewZeroStore(dir string) *ZeroStore {
+	return &ZeroStore{dir: dir}
 }
 
 // UseCoreStore switches all runtime reads and writes to daemon.db. Callers
 // attach it under the daemon persistence lock before any cache load.
-func (s *gammaZeroStore) UseCoreStore(store *corestore.Store) error {
+func (s *ZeroStore) UseCoreStore(store *corestore.Store) error {
 	if s == nil {
 		return errors.New("gamma-zero cache: nil store")
 	}
@@ -108,7 +109,7 @@ func (s *gammaZeroStore) UseCoreStore(store *corestore.Store) error {
 //
 // An error is returned only for actual I/O problems or JSON corruption.
 // Callers treat (nil, nil) as cold and kick a fresh compute for that scope.
-func (s *gammaZeroStore) Load(scope string, nyNow time.Time) (*rpc.GammaZeroComputed, error) {
+func (s *ZeroStore) Load(scope string, nyNow time.Time) (*rpc.GammaZeroComputed, error) {
 	data, ok, err := s.loadEnvelope(scope)
 	if err != nil || !ok {
 		return nil, err
@@ -120,7 +121,7 @@ func (s *gammaZeroStore) Load(scope string, nyNow time.Time) (*rpc.GammaZeroComp
 	if env.Version != currentGammaPersistVersion {
 		return nil, nil
 	}
-	if env.SessionKey != nySessionKey(nyNow) {
+	if env.SessionKey != stateio.NYSessionKey(nyNow) {
 		return nil, nil
 	}
 	if env.Scope != scope {
@@ -141,7 +142,7 @@ func (s *gammaZeroStore) Load(scope string, nyNow time.Time) (*rpc.GammaZeroComp
 	if env.Result.Method != env.Method {
 		return nil, nil
 	}
-	if env.Method != gammaMethodToken {
+	if env.Method != MethodToken {
 		return nil, nil
 	}
 	return env.Result, nil
@@ -159,7 +160,7 @@ func (s *gammaZeroStore) Load(scope string, nyNow time.Time) (*rpc.GammaZeroComp
 // outside regular option hours it is served without a non-force
 // refresh. Freshness/quality gates make the stale age visible to
 // callers.
-func (s *gammaZeroStore) LoadStale(scope string) (*rpc.GammaZeroComputed, error) {
+func (s *ZeroStore) LoadStale(scope string) (*rpc.GammaZeroComputed, error) {
 	data, ok, err := s.loadEnvelope(scope)
 	if err != nil || !ok {
 		return nil, err
@@ -180,15 +181,15 @@ func (s *gammaZeroStore) LoadStale(scope string) (*rpc.GammaZeroComputed, error)
 	if env.Result.Method != env.Method {
 		return nil, nil
 	}
-	if env.Method != gammaMethodToken {
+	if env.Method != MethodToken {
 		return nil, nil
 	}
 	return env.Result, nil
 }
 
-func (s *gammaZeroStore) loadEnvelope(scope string) ([]byte, bool, error) {
+func (s *ZeroStore) loadEnvelope(scope string) ([]byte, bool, error) {
 	if s.authority != nil {
-		data, ok, err := loadMarketState(s.authority, gammaZeroAuthorityScope(scope), gammaZeroStateKind)
+		data, ok, err := stateio.LoadMarketState(s.authority, gammaZeroAuthorityScope(scope), ZeroStateKind)
 		if err != nil {
 			return nil, false, fmt.Errorf("read gamma-zero authority scope=%s: %w", scope, err)
 		}
@@ -215,7 +216,7 @@ func (s *gammaZeroStore) loadEnvelope(scope string) ([]byte, bool, error) {
 //
 // Returns an error for I/O or encoding failures. Callers log and
 // continue; persistence failure must NOT fail the compute itself.
-func (s *gammaZeroStore) Save(scope, sessionKey string, r *rpc.GammaZeroComputed) error {
+func (s *ZeroStore) Save(scope, sessionKey string, r *rpc.GammaZeroComputed) error {
 	if r == nil {
 		return errors.New("gamma-zero cache: nil result")
 	}
@@ -245,7 +246,7 @@ func (s *gammaZeroStore) Save(scope, sessionKey string, r *rpc.GammaZeroComputed
 		if err != nil {
 			return fmt.Errorf("encode gamma-zero metadata scope=%s: %w", scope, err)
 		}
-		return saveMarketState(s.authority, gammaZeroAuthorityScope(scope), gammaZeroStateKind, corestore.ObservationInput{
+		return stateio.SaveMarketState(s.authority, gammaZeroAuthorityScope(scope), ZeroStateKind, corestore.ObservationInput{
 			ScopeKey:         gammaZeroAuthorityScope(scope),
 			Source:           gammaZeroSource,
 			Kind:             gammaZeroObservationKind,
@@ -265,7 +266,7 @@ func (s *gammaZeroStore) Save(scope, sessionKey string, r *rpc.GammaZeroComputed
 // internal/breadth/spx/store.go; the two stores are deliberately
 // distinct and the small code duplication is preferred over a generic
 // shared layer.
-func (s *gammaZeroStore) writeAtomic(name string, v any) error {
+func (s *ZeroStore) writeAtomic(name string, v any) error {
 	if err := os.MkdirAll(s.dir, 0o755); err != nil {
 		return fmt.Errorf("mkdir %s: %w", s.dir, err)
 	}
@@ -298,15 +299,15 @@ func (s *gammaZeroStore) writeAtomic(name string, v any) error {
 	return nil
 }
 
-// gammaZeroStoreDefaultDir resolves the on-disk cache root the daemon
+// ZeroStoreDefaultDir resolves the on-disk cache root the daemon
 // uses by default: $XDG_CACHE_HOME/ibkr/gamma-zero/, falling back to
 // $HOME/.cache/ibkr/gamma-zero/ when XDG_CACHE_HOME is unset (XDG
 // spec's documented default).
 //
 // Returns an error only if neither XDG_CACHE_HOME nor HOME is set,
 // which on a real OS user account doesn't happen. Tests should
-// construct newGammaZeroStore directly with t.TempDir().
-func gammaZeroStoreDefaultDir() (string, error) {
+// construct NewZeroStore directly with t.TempDir().
+func ZeroStoreDefaultDir() (string, error) {
 	if v := os.Getenv("XDG_CACHE_HOME"); v != "" {
 		return filepath.Join(v, "ibkr", "gamma-zero"), nil
 	}

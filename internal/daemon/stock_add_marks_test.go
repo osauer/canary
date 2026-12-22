@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -50,7 +51,7 @@ func TestStockAddAccountMarkHolds(t *testing.T) {
 
 // Only buys and orders on the Add's contract matter to it.
 func TestStockAddOrderMark(t *testing.T) {
-	scope := brokerStateScope{Account: "U1234567", Mode: "live"}
+	scope := stateio.BrokerScope{Account: "U1234567", Mode: "live"}
 	working := func(id, conID int, action string, qty float64) ibkrlib.OrderLifecycleEvent {
 		return ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, Account: "U1234567", OrderID: id, PermID: 7000 + id, ConID: conID, Action: action,
 			OrderType: "LMT", TotalQuantity: qty, Remaining: qty, LimitPrice: 10, Currency: "USD", Status: "Submitted"}

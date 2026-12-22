@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -42,7 +43,7 @@ func (s *Server) protectiveOCABeforePlace(ctx context.Context, status rpc.Tradin
 	if err != nil {
 		return protectiveOCALink{}, fmt.Errorf("%w: the order journal cannot be read, so Canary cannot rule out its own stop on this line: %v", ErrTradingDisabled, err)
 	}
-	scope := recordScope(status.Broker, status.Account, status.Mode)
+	scope := stateio.RecordScope(status.Broker, status.Account, status.Mode)
 	var snapshot *ibkrlib.OpenOrderSnapshot
 	readCtx, cancel := context.WithTimeout(ctx, ordersOpenInventoryWait)
 	if snap, inventoryScope, err := s.brokerOpenOrderInventory(readCtx, false); err == nil && sameBrokerScope(inventoryScope, scope) {

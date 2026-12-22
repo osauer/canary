@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -153,7 +155,7 @@ func protectiveStopGuardGroup(row brokerWorkingOrder) string {
 // stop must not sell again. A linked sale is left to the broker, which
 // reduces the stop by its fill; a hand sale in TWS is the owner's and does
 // not count.
-func protectiveStopGuardCommitted(working []brokerWorkingOrder, stop brokerWorkingOrder, contract rpc.ContractParams, scope brokerStateScope) float64 {
+func protectiveStopGuardCommitted(working []brokerWorkingOrder, stop brokerWorkingOrder, contract rpc.ContractParams, scope stateio.BrokerScope) float64 {
 	group := protectiveStopGuardGroup(stop)
 	total := 0.0
 	for _, row := range working {
@@ -178,7 +180,7 @@ func protectiveStopGuardCommitted(working []brokerWorkingOrder, stop brokerWorki
 // order Canary placed through its own preview path in this account and mode.
 // The write path still checks the client pin; the socket the order was
 // placed through is logged, not refused.
-func protectiveStopGuardCanaryPlaced(view *rpc.OrderView, scope brokerStateScope) bool {
+func protectiveStopGuardCanaryPlaced(view *rpc.OrderView, scope stateio.BrokerScope) bool {
 	if view == nil || !view.Open || view.ReservedOrderID <= 0 || strings.TrimSpace(view.OrderRef) == "" || strings.TrimSpace(view.PreviewTokenID) == "" {
 		return false
 	}
@@ -188,7 +190,7 @@ func protectiveStopGuardCanaryPlaced(view *rpc.OrderView, scope brokerStateScope
 // planProtectiveStopGuard plans the corrections for one complete inventory
 // against one current position projection. It is pure: the caller has
 // already proven both inputs current and in scope.
-func planProtectiveStopGuard(working []brokerWorkingOrder, positions []*ibkrlib.RawPosition, scope brokerStateScope, mandates ...map[string]bool) []protectiveStopGuardStep {
+func planProtectiveStopGuard(working []brokerWorkingOrder, positions []*ibkrlib.RawPosition, scope stateio.BrokerScope, mandates ...map[string]bool) []protectiveStopGuardStep {
 	var steps []protectiveStopGuardStep
 	for _, row := range working {
 		order := row.Order
@@ -279,7 +281,7 @@ func planProtectiveStopGuard(working []brokerWorkingOrder, positions []*ibkrlib.
 // projection for scope, or false. It applies the same trust boundary as the
 // order write path: a completed account-scoped receipt, no short download,
 // fresh, and every row in scope.
-func (s *Server) protectiveStopGuardPositions(ctx context.Context, scope brokerStateScope) ([]*ibkrlib.RawPosition, bool) {
+func (s *Server) protectiveStopGuardPositions(ctx context.Context, scope stateio.BrokerScope) ([]*ibkrlib.RawPosition, bool) {
 	if s == nil || ctx == nil || !brokerScopeConcrete(scope) {
 		return nil, false
 	}
@@ -295,7 +297,7 @@ func (s *Server) protectiveStopGuardPositions(ctx context.Context, scope brokerS
 		return nil, false
 	}
 	projection, ok := c.CapturePortfolioProjectionForSession(session)
-	if !ok || classifyPortfolioStreamHealth(scope, projection.Health, s.orderNow()) != orderIntegrityHealthCurrent ||
+	if !ok || classifyPortfolioStreamHealth(scope, projection.Health, s.orderNow()) != alertshadow.OrderIntegrityHealthCurrent ||
 		!cachedPositionsMatchBrokerScope(projection.Positions, scope) || !c.SessionCurrent(session) {
 		return nil, false
 	}
@@ -366,7 +368,7 @@ func (s *Server) runProtectiveStopGuard(ctx context.Context) {
 
 // planProtectiveStopGuardPass reads the evidence for one pass. A non-empty
 // paused names why the guard cannot evaluate at all.
-func (s *Server) planProtectiveStopGuardPass(ctx context.Context, scope brokerStateScope) ([]protectiveStopGuardStep, string) {
+func (s *Server) planProtectiveStopGuardPass(ctx context.Context, scope stateio.BrokerScope) ([]protectiveStopGuardStep, string) {
 	if !brokerScopeConcrete(scope) {
 		return nil, "no concrete connected account session"
 	}

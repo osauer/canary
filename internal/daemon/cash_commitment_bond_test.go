@@ -8,13 +8,14 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 // A synthetic EUR 40,000 fixed-coupon buy: clean price 100, annual coupon
 // 5%, and the preview's full EUR 2,000 accrued-interest bound.
-func syntheticWorkingBondCommitment() (brokerStateScope, ibkrlib.OrderLifecycleEvent, orderJournalEvent, cashSweepFeeEvidence) {
+func syntheticWorkingBondCommitment() (stateio.BrokerScope, ibkrlib.OrderLifecycleEvent, orderJournalEvent, cashSweepFeeEvidence) {
 	scope, order, event, evidence := syntheticWorkingBuyFee()
 	order.SecType, order.Currency = "BOND", "EUR"
 	order.TotalQuantity, order.Filled, order.Remaining = 40000, 0, 40000

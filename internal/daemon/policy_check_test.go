@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -636,7 +637,7 @@ func TestPolicyCheckBookFromAccount(t *testing.T) {
 
 func TestPolicyCheckNumberFormatting(t *testing.T) {
 	for v, want := range map[float64]string{0: "0", 1000: "1,000", 1234567.5: "1,234,567.5", 2.676: "2.68", -9500: "-9,500", 0.999: "1"} {
-		if got := policyCheckNumber(v); got != want {
+		if got := riskcapital.FormatNumber(v); got != want {
 			t.Errorf("policyCheckNumber(%v) = %q, want %q", v, got, want)
 		}
 	}

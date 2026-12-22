@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/broker"
+	"github.com/osauer/canary/v4/internal/daemon/briefview"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -211,7 +212,7 @@ func (s *Server) briefCashRow(acct *rpc.AccountResult, pos *rpc.PositionsResult,
 		return nil
 	}
 	if reason != "" {
-		return &rpc.BriefCashRow{BriefRowState: briefUnavailable(reason), Currencies: []rpc.BriefCashCurrency{}}
+		return &rpc.BriefCashRow{BriefRowState: briefview.UnavailableState(reason), Currencies: []rpc.BriefCashCurrency{}}
 	}
 	out := &rpc.BriefCashRow{BriefRowState: briefOK("cash and classified cash equivalents per currency, each in its own unit (trade-date cash)"), Currencies: rows}
 	for _, row := range rows {

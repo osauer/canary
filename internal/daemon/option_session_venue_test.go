@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -32,7 +33,7 @@ func TestBudgetReductionUSSessionBlockSparesNonUSOptions(t *testing.T) {
 		policy := budgetTestPolicy(rpc.BudgetReductionModeActive, 20, 15)
 		pos := budgetTestBook()
 		pos.Options[2].Currency, pos.Options[2].Exchange, pos.Options[2].Stale = "EUR", "EUREX", tc.stale // AAA, con 601
-		rows, _ := (&proposalEngine{}).budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, budgetLatchedInput(), nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, europeanMorning)
+		rows, _ := (&proposalEngine{}).budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, budgetLatchedInput(), nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, europeanMorning)
 		byID := budgetRowsByConID(rows)
 		eurex, okEurex := byID[601]
 		us, okUS := byID[602]

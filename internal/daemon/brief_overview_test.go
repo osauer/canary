@@ -20,7 +20,7 @@ func TestBriefOverviewPreservesAttentionCoverageAndObservationDates(t *testing.T
 	res.Ready.MarketEvents = []rpc.BriefMarketEventRow{{BriefRowState: briefAttention("provider date pending"), Kind: "earnings", Count: 1}}
 	res.Ready.Breadth = rpc.BriefBreadthRow{BriefRowState: briefOK("measured"), PctAbove50DMA: new(0.0), AsOf: res.AsOf.Add(-24 * time.Hour)}
 	before := briefContentFingerprint(&res)
-	res.Narrative = composeBriefNarrative(&res)
+	res.Narrative = briefview.ComposeNarrative(&res)
 	if briefContentFingerprint(&res) != before {
 		t.Fatal("presentation changed evidence identity")
 	}
@@ -49,13 +49,13 @@ func TestBriefOverviewDisabledRulesAreNotMissingInputs(t *testing.T) {
 	res := &rpc.BriefResult{Review: rpc.BriefReviewSection{Rules: rpc.BriefRulesRow{NotEvaluated: 2}}}
 	res.Review.LastSession.BriefRowState = briefOK("captured")
 	res.Review.Edge.BriefRowState = briefOK("available")
-	topics := []briefTopic{briefview.NewTopic("policy adherence", briefOK("two rules off"))}
-	o := composeBriefOverview(res, topics)
+	topics := []briefview.Topic{briefview.NewTopic("policy adherence", briefOK("two rules off"))}
+	o := briefview.ComposeOverview(res, topics)
 	if len(o.Coverage) != 0 {
 		t.Fatal("disabled rules reported as unavailable", o.Coverage)
 	}
 	res.Review.Rules.Unknown = 1
-	if len(composeBriefOverview(res, topics).Coverage) != 1 {
+	if len(briefview.ComposeOverview(res, topics).Coverage) != 1 {
 		t.Fatal("unknown rule was hidden")
 	}
 }

@@ -15,6 +15,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/config"
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -241,7 +242,7 @@ func TestQueuedStoreEndsRecordsItCannotRead(t *testing.T) {
 func rewriteQueuedDocument(t *testing.T, rig *automaticTestRig, edit func(records []map[string]any)) {
 	t.Helper()
 	ctx := context.Background()
-	doc, ok, err := rig.core.GetStateDocument(ctx, daemonStateScope, queuedStateKind)
+	doc, ok, err := rig.core.GetStateDocument(ctx, stateio.DaemonStateScope, queuedStateKind)
 	if err != nil || !ok {
 		t.Fatalf("load queued document: ok=%v err=%v", ok, err)
 	}
@@ -257,7 +258,7 @@ func rewriteQueuedDocument(t *testing.T, rig *automaticTestRig, edit func(record
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := rig.core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: daemonStateScope, Kind: queuedStateKind, ExpectedRevision: doc.Revision, JSON: raw}); err != nil {
+	if _, err := rig.core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: queuedStateKind, ExpectedRevision: doc.Revision, JSON: raw}); err != nil {
 		t.Fatalf("rewrite queued document: %v", err)
 	}
 }
@@ -407,7 +408,7 @@ func TestQueuedListNamesTheCurrentScope(t *testing.T) {
 	if list.AccountID != "DU1234567" || list.AccountMode != "paper" || len(list.Queues) != 1 {
 		t.Fatalf("list = %+v", list)
 	}
-	rig.scope = brokerStateScope{}
+	rig.scope = stateio.BrokerScope{}
 	if list := rig.engine.QueueList(rpc.TradeProposalQueueListParams{}); list.AccountID != "" || list.AccountMode != "" {
 		t.Fatalf("an unscoped session named a scope: %+v", list)
 	}

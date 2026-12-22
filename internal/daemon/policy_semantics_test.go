@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -176,7 +178,7 @@ func TestNudgeIdentityMigrationKeepsCounterAcrossCosmeticEditAndRestart(t *testi
 	c.Kind = "ibkr.risk_policy"
 	path := filepath.Join(t.TempDir(), "nudges.json")
 	store := &nudgeStateStore{path: path, now: time.Now}
-	old := opaqueIdentity("risk-policy", c.FingerprintKey())
+	old := stateio.OpaqueIdentity("risk-policy", c.FingerprintKey())
 	if err := store.recordShadow(old, "synthetic-latch", true, false, true); err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +203,7 @@ func TestDrawdownRecoveryDoesNotDependOnReminderRevision(t *testing.T) {
 		t.Run(fmt.Sprintf("schema%d_revision%d", tc.schema, tc.revision), func(t *testing.T) {
 			store, c, now := recoveryStore(t)
 			c.SchemaVersion, c.PolicyVersion = tc.schema, tc.revision
-			if err := store.IncorporateStatementSnapshotForScope(statementCapitalSnapshot{Scope: testLiveObserveScope, CoverageTo: *now}, c); err != nil {
+			if err := store.IncorporateStatementSnapshotForScope(riskcapital.StatementCapitalSnapshot{Scope: testLiveObserveScope, CoverageTo: *now}, c); err != nil {
 				t.Fatal(err)
 			}
 			*now = now.Add(time.Minute)
@@ -216,7 +218,7 @@ func TestDrawdownRecoveryDoesNotDependOnReminderRevision(t *testing.T) {
 func TestLegacyPolicyRevisionReuseRequiresExactScopedEvidence(t *testing.T) {
 	policy := defaultProtectionPolicy()
 	status := protectionPolicyStatus(policy, rpc.ProtectionPolicyStatusActive, "file", "", time.Now())
-	scope := brokerStateScope{Account: "SYNTHETIC", Mode: rpc.AccountModePaper}
+	scope := stateio.BrokerScope{Account: "SYNTHETIC", Mode: rpc.AccountModePaper}
 	rows := []rpc.TradeProposal{{Key: "synthetic", Quantity: 1, PositionEffect: "protect"}}
 	rulebook := risk.DefaultRulebookPolicy()
 	legacyRulebook := rpc.Fingerprint{Version: rpc.RulebookPolicyFingerprintVersion, Key: rulebook.FingerprintKey()}
@@ -248,7 +250,7 @@ func TestLegacyPolicyRevisionReuseRequiresExactScopedEvidence(t *testing.T) {
 				currentSources.Positions = &rpc.Fingerprint{Version: "synthetic", Key: "new book"}
 			case "grant":
 				changed := policy
-				changed.Authority.PreAuthorised = []string{preAuthorisedBucketTrailingStop}
+				changed.Authority.PreAuthorised = []string{rpc.PreAuthorisedBucketTrailingStop}
 				current.EffectiveFingerprint = effectiveProtectionPolicy(changed)
 				current.Fingerprint = fingerprintProtectionPolicy(changed)
 			}
@@ -264,7 +266,7 @@ func TestLegacyOpportunityRevisionSurvivesCosmeticEditButNotChangedEvidence(t *t
 	policy := defaultOpportunityPolicy()
 	policy.Kind, policy.SchemaVersion = "ibkr.opportunity_policy", 1
 	status := opportunityPolicyStatus(policy, rpc.OpportunityPolicyStatusActive, "file", "", time.Now())
-	scope := brokerStateScope{Account: "SYNTHETIC", Mode: rpc.AccountModePaper}
+	scope := stateio.BrokerScope{Account: "SYNTHETIC", Mode: rpc.AccountModePaper}
 	rows := []rpc.Opportunity{{Key: "synthetic", Quantity: 1, PositionEffect: rpc.ExercisePositionEffectReduce, ExpectedGain: 30}}
 	sources := rpc.OpportunitySourceFingerprints{Positions: &rpc.Fingerprint{Version: "synthetic", Key: "unchanged book"}}
 	legacy := opportunityRevision(status.Fingerprint, sources, scope, rows)

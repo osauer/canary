@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -222,7 +223,7 @@ func edgeFlexRanges(anchor time.Time) []edgeFlexRange {
 
 func (s *Server) loadEdgeFlexAcquisition(ctx context.Context) (edgeFlexAcquisition, error) {
 	out := edgeFlexAcquisition{Version: edgeFlexAcquisitionVersion}
-	doc, ok, err := s.coreStore.GetStateDocument(ctx, daemonStateScope, edgeFlexAcquisitionStateKind)
+	doc, ok, err := s.coreStore.GetStateDocument(ctx, stateio.DaemonStateScope, edgeFlexAcquisitionStateKind)
 	if err != nil || !ok {
 		return out, err
 	}

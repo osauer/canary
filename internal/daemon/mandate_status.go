@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 )
 
 // Mandate status clock (internal-docs/design/mandate-risk-budget.md): when
@@ -53,7 +54,7 @@ func (s *Server) mandateStatusSince(ctx context.Context, status string, at time.
 	if !clock.loaded {
 		clock.loaded = true
 		if s.coreStore != nil {
-			doc, ok, err := s.coreStore.GetStateDocument(ctx, daemonStateScope, stateKindMandateStatus)
+			doc, ok, err := s.coreStore.GetStateDocument(ctx, stateio.DaemonStateScope, stateKindMandateStatus)
 			switch {
 			case err != nil:
 				s.warnf("mandate status clock unavailable: %v", err)
@@ -84,14 +85,14 @@ func (s *Server) mandateStatusSince(ctx context.Context, status string, at time.
 		if err == nil {
 			var saved corestore.StateDocument
 			saved, err = s.coreStore.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
-				ScopeKey: daemonStateScope, Kind: stateKindMandateStatus, ExpectedRevision: clock.revision, JSON: raw,
+				ScopeKey: stateio.DaemonStateScope, Kind: stateKindMandateStatus, ExpectedRevision: clock.revision, JSON: raw,
 			})
 			if conflict, ok := errors.AsType[*corestore.RevisionConflictError](err); ok {
 				// Another writer moved the document; take its revision and
 				// write again once, keeping what this evaluation read.
 				clock.revision = conflict.Actual
 				saved, err = s.coreStore.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
-					ScopeKey: daemonStateScope, Kind: stateKindMandateStatus, ExpectedRevision: clock.revision, JSON: raw,
+					ScopeKey: stateio.DaemonStateScope, Kind: stateKindMandateStatus, ExpectedRevision: clock.revision, JSON: raw,
 				})
 			}
 			if err == nil {

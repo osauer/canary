@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/gammastore"
 	"github.com/osauer/canary/v4/internal/logepisode"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -452,7 +453,7 @@ type legFetcher func(
 //	           tick, solve for σ via Newton-Raphson against the option's
 //	           bid/ask mid or prior-session close (tick 9, always pushed
 //	           on subscribe regardless of trading state). Gamma is then
-//	           computed via bsGamma using the derived σ.
+//	           computed via gammastore.BSGamma using the derived σ.
 //
 // Open interest (ticks 27/28) is read opportunistically from the per-
 // subscription cache at the end — never as a gate. Missing OI is
@@ -632,14 +633,14 @@ func bsIVFallback(snapshotSpot float64, snapshotAt time.Time, expiryYMD, trading
 	if dte <= 0 || price <= 0 {
 		return legResult{}
 	}
-	iv := bsImpliedVolatility(price, snapshotSpot, strike, dte, 0, 0, right == "C")
+	iv := gammastore.BSImpliedVolatility(price, snapshotSpot, strike, dte, 0, 0, right == "C")
 	if iv <= 0 {
 		return legResult{}
 	}
 	if ivSource == "" {
 		ivSource = gammaIVSourcePrevClose
 	}
-	gamma := bsGamma(snapshotSpot, strike, dte, iv, 0, 0)
+	gamma := gammastore.BSGamma(snapshotSpot, strike, dte, iv, 0, 0)
 	return legResult{OI: oi, OIObserved: oiObserved, IV: iv, Gamma: gamma, IVDerived: true, IVSource: ivSource, OK: true}
 }
 
@@ -725,7 +726,7 @@ func countGammaIVSources(legs []legData) (modelTick, derivedMid, derivedClose in
 //
 //  7. Sweep spot ∈ [1−SweepRangePct, 1+SweepRangePct] × snapshot_spot
 //     in sweepPoints steps. For each scenario spot, recompute Γ_leg
-//     via bsGamma with the leg's captured IV and DTE (sticky-IV
+//     via gammastore.BSGamma with the leg's captured IV and DTE (sticky-IV
 //     during sweep; documented v1 limitation). Sum signed
 //     contributions to build the profile.
 //
@@ -749,8 +750,8 @@ func computeGammaZeroFor(
 	progress *atomic.Int32,
 	logger gammaLogger,
 	stopping func() bool,
-	oiStore *gammaOpenInterestStore,
-	grids *expiryGridStore,
+	oiStore *gammastore.OpenInterestStore,
+	grids *gammastore.ExpiryGridStore,
 ) (*rpc.GammaZeroComputed, error) {
 	if c == nil {
 		return nil, ibkrlib.ErrIBKRUnavailable
@@ -951,7 +952,7 @@ func computeGammaZeroFor(
 	// Greeks-haven't race left gammaAtSnapshot = 0 and every such leg
 	// contributed 0 to the magnitude. Off-hours, where the model-tick
 	// engine is bursty, this cancelled out most legs and the sum
-	// landed at $0. Recomputing via bsGamma matches the sweep's recipe
+	// landed at $0. Recomputing via gammastore.BSGamma matches the sweep's recipe
 	// at the snapshot point (internally consistent) and is non-zero
 	// whenever IV > 0 — which is the OK-leg invariant.
 	// Carry the snapshot-recomputed gamma onto each leg so
@@ -1354,7 +1355,7 @@ type gammaLegFanout struct {
 	workers    int
 	progress   *atomic.Int32
 	collection *gammaCollectionDiagnostics
-	oiState    map[string]gammaOIRecord
+	oiState    map[string]gammastore.OIRecord
 	startWall  time.Time
 	log        gammaLogf
 	// linkDown reports TWS's upstream IBKR link latch (1100 until 1101/1102).
@@ -1369,7 +1370,7 @@ type gammaLegFanout struct {
 	stopping func() bool
 }
 
-func (f *gammaLegFanout) run(ctx context.Context, jobs []gammaLegSpec) ([]legData, map[string]gammaOIRecord, gammaFanoutStats, error) {
+func (f *gammaLegFanout) run(ctx context.Context, jobs []gammaLegSpec) ([]legData, map[string]gammastore.OIRecord, gammaFanoutStats, error) {
 	// Mutex around the shared aggregation slice and live-OI map; the
 	// contention is bounded at one append per completed leg (cheap
 	// relative to the per-leg roundtrip).
@@ -1387,7 +1388,7 @@ func (f *gammaLegFanout) run(ctx context.Context, jobs []gammaLegSpec) ([]legDat
 		backendAbort    atomic.Bool
 		total           = int32(len(jobs))
 	)
-	liveOIUpdates := map[string]gammaOIRecord{}
+	liveOIUpdates := map[string]gammastore.OIRecord{}
 
 	// Early-abort watchdog. After earlyAbortAfter elapses, if zero legs
 	// have landed in the aggregator, the gateway is not delivering the
@@ -1456,9 +1457,9 @@ func (f *gammaLegFanout) run(ctx context.Context, jobs []gammaLegSpec) ([]legDat
 		oi, oiObserved, oiLive, oiCarried, oiObservedAt := gammaOIForLegResult(
 			f.sym, j.tradingClass, j.expiryYMD, j.strike, j.right, r, f.oiState, f.spotAt)
 		if oiLive {
-			key := gammaOIKey(f.sym, j.tradingClass, j.expiryYMD, j.strike, j.right)
+			key := gammastore.OIKey(f.sym, j.tradingClass, j.expiryYMD, j.strike, j.right)
 			mu.Lock()
-			liveOIUpdates[key] = gammaOIRecordForLeg(f.sym, j.tradingClass, j.expiryYMD, j.strike, j.right, oi, oiObservedAt)
+			liveOIUpdates[key] = gammastore.OIRecordForLeg(f.sym, j.tradingClass, j.expiryYMD, j.strike, j.right, oi, oiObservedAt)
 			mu.Unlock()
 		}
 		f.collection.notePriced(j, ivSource, oi, oiObserved, oiLive, oiCarried, oiObservedAt)
@@ -1824,43 +1825,11 @@ func isAcceptableDataType(dt string) bool {
 	}
 }
 
-// classSettlementInstant returns the NY-time settlement instant for an
-// option of the given trading class on the supplied chain date. SPX-class
-// standard monthlies are AM-settled at 09:30 ET against the SET special
-// opening quotation, but IBKR/TWS keys those contracts by their Thursday
-// last-trade date; when the supplied date is that Thursday key, settlement
-// rolls to Friday 09:30. SPXW weeklies and everything else are PM-settled
-// at 16:00 ET. Empty class is treated as the PM default for back-compat
-// with single-class callers (SPY, equities).
-//
-// Used by dteYears to compute time-to-expiry under the correct
-// settlement convention, and by selectExpirationCandidates (with
-// classSettlementBuffer) to decide whether a same-day listing is already
-// past its cash-settlement window.
-func classSettlementInstant(tradingClass string, year int, month time.Month, day int, loc *time.Location) time.Time {
-	if strings.EqualFold(strings.TrimSpace(tradingClass), "SPX") {
-		sessionDate := time.Date(year, month, day, 0, 0, 0, 0, loc)
-		if isSPXAMMonthlyLastTradeDate(sessionDate.Format("2006-01-02")) {
-			sessionDate = sessionDate.AddDate(0, 0, 1)
-			return time.Date(sessionDate.Year(), sessionDate.Month(), sessionDate.Day(), 9, 30, 0, 0, loc)
-		}
-		return time.Date(year, month, day, 9, 30, 0, 0, loc)
-	}
-	return time.Date(year, month, day, 16, 0, 0, 0, loc)
-}
-
-// classSettlementBuffer is the post-settlement grace window the
-// expiry-filter uses before tagging a same-day listing as "expired."
-// Mirrors the original 15-minute buffer on the unified 16:15 cutoff;
-// applied symmetrically to AM-settled and PM-settled classes so the
-// boundary semantics stay consistent across the SPX/SPXW split.
-const classSettlementBuffer = 15 * time.Minute
-
 func selectExpirationCandidates(strikes map[string][]float64, tradingClass string, now time.Time) []string {
 	loc := newYorkLocation()
 	nyNow := now.In(loc)
 	today := nyNow.Format("2006-01-02")
-	settlementCutoff := classSettlementInstant(tradingClass, nyNow.Year(), nyNow.Month(), nyNow.Day(), loc).Add(classSettlementBuffer)
+	settlementCutoff := gammastore.ClassSettlementInstant(tradingClass, nyNow.Year(), nyNow.Month(), nyNow.Day(), loc).Add(gammastore.ClassSettlementBuffer)
 	pastCutoff := nyNow.After(settlementCutoff)
 
 	var candidates []string
@@ -1922,7 +1891,7 @@ func pickExpirationSlots(candidates []string, nyNow time.Time, count int) []stri
 	attempt(func(d string) bool { return d == thisFri })
 
 	// Slot 4: next-monthly — next 3rd-Friday in candidates.
-	attempt(isThirdFridayDate)
+	attempt(gammastore.IsThirdFridayDate)
 
 	// Slot 5: next-quarterly — next 3rd-Friday of Mar/Jun/Sep/Dec.
 	// Always runs even if the monthly slot already picked the quarter's
@@ -1960,31 +1929,8 @@ func thisWeekFriday(nyNow time.Time) string {
 	return fri.Format("2006-01-02")
 }
 
-// isThirdFridayDate reports whether a YYYY-MM-DD string is the 3rd
-// Friday of its month. 3rd Fridays fall on days 15-21 — the only
-// Friday in that span each month. Used by the monthly anchor.
-func isThirdFridayDate(yyyyMMdd string) bool {
-	t, err := time.Parse("2006-01-02", yyyyMMdd)
-	if err != nil {
-		return false
-	}
-	if t.Weekday() != time.Friday {
-		return false
-	}
-	d := t.Day()
-	return d >= 15 && d <= 21
-}
-
-func isSPXAMMonthlyLastTradeDate(yyyyMMdd string) bool {
-	t, err := time.Parse("2006-01-02", yyyyMMdd)
-	if err != nil || t.Weekday() != time.Thursday {
-		return false
-	}
-	return isThirdFridayDate(t.AddDate(0, 0, 1).Format("2006-01-02"))
-}
-
 func isSPXAMQuarterlyLastTradeDate(yyyyMMdd string) bool {
-	if !isSPXAMMonthlyLastTradeDate(yyyyMMdd) {
+	if !gammastore.IsSPXAMMonthlyLastTradeDate(yyyyMMdd) {
 		return false
 	}
 	t, _ := time.Parse("2006-01-02", yyyyMMdd)
@@ -1999,7 +1945,7 @@ func isSPXAMQuarterlyLastTradeDate(yyyyMMdd string) bool {
 // Friday of a quarterly month (Mar / Jun / Sep / Dec). Used by the
 // quarterly anchor.
 func isQuarterlyThirdFridayDate(yyyyMMdd string) bool {
-	if !isThirdFridayDate(yyyyMMdd) {
+	if !gammastore.IsThirdFridayDate(yyyyMMdd) {
 		return false
 	}
 	t, _ := time.Parse("2006-01-02", yyyyMMdd)
@@ -2226,7 +2172,7 @@ func (d *gammaCollectionDiagnostics) notePriced(j gammaLegSpec, ivSource string,
 	case oiCarried:
 		row.OICarriedForwardLegs++
 		if row.CarriedForwardSource == "" {
-			row.CarriedForwardSource = gammaOIStateFilename
+			row.CarriedForwardSource = gammastore.OIStateFilename
 		}
 		if row.CarriedForwardObservedAt == "" && !observedAt.IsZero() {
 			row.CarriedForwardObservedAt = observedAt.Format(time.RFC3339)
@@ -2277,7 +2223,7 @@ func (d *gammaCollectionDiagnostics) rowLocked(tradingClass, expiryYMD string) *
 	row = &rpc.GammaCollectionDiagnostic{
 		Underlying:             d.underlying,
 		TradingClass:           strings.ToUpper(strings.TrimSpace(tradingClass)),
-		Expiry:                 displayExpiry(expiryYMD),
+		Expiry:                 gammastore.DisplayExpiry(expiryYMD),
 		MarketDataGenericTicks: ibkrlib.OptionSubscriptionGenericTicks,
 		OIGenericTickRequested: gammaOIGenericTickRequested(ibkrlib.OptionSubscriptionGenericTicks),
 		StrikeCap:              maxGammaStrikesPerExpiry,
@@ -2334,7 +2280,7 @@ func gammaOIGenericTickRequested(genericTicks string) bool {
 	return false
 }
 
-func loadGammaOIStateForCompute(store *gammaOpenInterestStore) (map[string]gammaOIRecord, error) {
+func loadGammaOIStateForCompute(store *gammastore.OpenInterestStore) (map[string]gammastore.OIRecord, error) {
 	if store == nil {
 		return nil, nil
 	}
@@ -2350,7 +2296,7 @@ func gammaOIForLegResult(
 	strike float64,
 	right string,
 	result legResult,
-	state map[string]gammaOIRecord,
+	state map[string]gammastore.OIRecord,
 	now time.Time,
 ) (oi int64, observed, live, carried bool, observedAt time.Time) {
 	if result.OIObserved {
@@ -2359,9 +2305,9 @@ func gammaOIForLegResult(
 	if len(state) == 0 {
 		return 0, false, false, false, time.Time{}
 	}
-	key := gammaOIKey(underlying, tradingClass, expiryYMD, strike, right)
+	key := gammastore.OIKey(underlying, tradingClass, expiryYMD, strike, right)
 	rec, ok := state[key]
-	if !ok || !validCarriedGammaOI(rec, now) {
+	if !ok || !gammastore.ValidCarriedOI(rec, now) {
 		return 0, false, false, false, time.Time{}
 	}
 	return rec.OpenInterest, true, false, true, rec.ObservedAt
@@ -2391,7 +2337,7 @@ func dteYears(expiryYMD, tradingClass string, now time.Time) float64 {
 	if err != nil {
 		return 0
 	}
-	expWall := classSettlementInstant(tradingClass, day.Year(), day.Month(), day.Day(), loc)
+	expWall := gammastore.ClassSettlementInstant(tradingClass, day.Year(), day.Month(), day.Day(), loc)
 	delta := expWall.Sub(now.In(loc))
 	if delta <= 0 {
 		return 0
@@ -2409,9 +2355,9 @@ func gammaCalendarDTE(expiryYMD, tradingClass string, now time.Time) (int, bool)
 	today := time.Date(nyNow.Year(), nyNow.Month(), nyNow.Day(), 0, 0, 0, 0, loc)
 	expiryDay := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, loc)
 	if strings.EqualFold(strings.TrimSpace(tradingClass), "SPX") {
-		settlement := classSettlementInstant(tradingClass, day.Year(), day.Month(), day.Day(), loc)
+		settlement := gammastore.ClassSettlementInstant(tradingClass, day.Year(), day.Month(), day.Day(), loc)
 		settlementDay := time.Date(settlement.Year(), settlement.Month(), settlement.Day(), 0, 0, 0, 0, loc)
-		if expiryDay.Before(today) && today.Equal(settlementDay) && nyNow.Before(settlement.Add(classSettlementBuffer)) {
+		if expiryDay.Before(today) && today.Equal(settlementDay) && nyNow.Before(settlement.Add(gammastore.ClassSettlementBuffer)) {
 			return 0, true
 		}
 	}
@@ -2453,7 +2399,7 @@ func rankTopStrikesByAbsGEX(legs []legData, spot float64, k int, underlying stri
 	}
 	rows := make([]ranked, 0, len(legs))
 	for _, l := range legs {
-		v := absGEX(l.gammaAtSnapshot, float64(l.oi), 100, spot)
+		v := gammastore.AbsGEX(l.gammaAtSnapshot, float64(l.oi), 100, spot)
 		if v == 0 {
 			// Skip legs where the gateway didn't deliver a gamma tick;
 			// the BS-recomputed gamma in the sweep doesn't help here
@@ -2488,8 +2434,8 @@ func prepareGEXLegs(legs []legData, spot float64) ([]legData, float64) {
 	gexLegs := make([]legData, 0, len(legs))
 	total := 0.0
 	for _, l := range legs {
-		l.gammaAtSnapshot = bsGamma(spot, l.strike, l.dte, l.iv, 0, 0)
-		v := absGEX(l.gammaAtSnapshot, float64(l.oi), 100, spot)
+		l.gammaAtSnapshot = gammastore.BSGamma(spot, l.strike, l.dte, l.iv, 0, 0)
+		v := gammastore.AbsGEX(l.gammaAtSnapshot, float64(l.oi), 100, spot)
 		if v == 0 {
 			continue
 		}

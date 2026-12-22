@@ -4,10 +4,11 @@
 package daemon
 
 import (
-	"github.com/osauer/canary/v4/internal/mandate"
-	"github.com/osauer/canary/v4/internal/rpc"
 	"strings"
 	"testing"
+
+	"github.com/osauer/canary/v4/internal/mandate"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 func TestMandatePartialStopsCountCoveredLoss(t *testing.T) {

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/gammastore"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -167,7 +168,7 @@ func optionValueAtStock(row rpc.PositionView, stock optionStockQuote, now time.T
 	if solved := optionVolatilityAtClose(row, stock, expiry, isCall); solved > 0 {
 		vol, model = solved, optionValueAtStockModelCalibrated
 	}
-	value := bsCallPrice(stock.price, row.Strike, years, vol, 0, 0)
+	value := gammastore.BSCallPrice(stock.price, row.Strike, years, vol, 0, 0)
 	if isPut {
 		// Put-call parity with no rate and no dividend.
 		value = value - stock.price + row.Strike
@@ -207,7 +208,7 @@ func optionVolatilityAtClose(row rpc.PositionView, stock optionStockQuote, expir
 	if years <= 0 {
 		return 0
 	}
-	return bsImpliedVolatility(row.Mark, stock.regularClose, row.Strike, years, 0, 0, isCall)
+	return gammastore.BSImpliedVolatility(row.Mark, stock.regularClose, row.Strike, years, 0, 0, isCall)
 }
 
 // lastUSStockClose is the close of the last regular US stock session that

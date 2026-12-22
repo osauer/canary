@@ -5,6 +5,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -13,6 +14,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/gammastore"
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
 	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -70,7 +74,7 @@ type gammaZeroCache struct {
 	// in-memory (tests use this). Set once at construction by
 	// newGammaZeroCacheWithStore — never modified after, so reads
 	// from the spawnJob goroutine don't need the cache mutex.
-	store *gammaZeroStore
+	store *gammastore.ZeroStore
 	// skewDiag is the optional skew-fit calibration journal. nil = no
 	// journaling (tests, store-less constructions). Set once before
 	// the cache serves callers and never modified after, so the
@@ -364,7 +368,7 @@ var knownGammaScopes = []string{
 // kicks a fresh compute as it would with a pure in-memory cache.
 //
 // log may be nil; gammaLogf nil-safe-wraps it.
-func newGammaZeroCacheWithStore(store *gammaZeroStore, now time.Time, log gammaLogger) *gammaZeroCache {
+func newGammaZeroCacheWithStore(store *gammastore.ZeroStore, now time.Time, log gammaLogger) *gammaZeroCache {
 	return &gammaZeroCache{
 		slots:   make(map[string]*gammaSlot, len(knownGammaScopes)),
 		store:   store,
@@ -448,7 +452,7 @@ func (c *gammaZeroCache) loadPersisted() {
 		slot.current = newPersistedComputation(persisted, scope, now)
 		slot.clearColdReason()
 		wrap.Infof("gamma cache: loaded persisted result scope=%s session=%s as_of=%s",
-			scope, nySessionKey(now), persisted.AsOf.Format(time.RFC3339))
+			scope, stateio.NYSessionKey(now), persisted.AsOf.Format(time.RFC3339))
 	}
 }
 
@@ -473,9 +477,9 @@ func (c *gammaZeroCache) loadPersisted() {
 // to a different option-data session class than the current one (e.g.
 // a forced pre-open diagnostic reloaded at 10:00 ET).
 func newPersistedComputation(r *rpc.GammaZeroComputed, scope string, now time.Time) *gammaComputation {
-	sessionKey := nySessionKey(now)
+	sessionKey := stateio.NYSessionKey(now)
 	if r != nil && !r.AsOf.IsZero() {
-		sessionKey = nySessionKey(r.AsOf)
+		sessionKey = stateio.NYSessionKey(r.AsOf)
 	}
 	job := &gammaComputation{
 		sessionKey:  sessionKey,
@@ -559,15 +563,6 @@ func (c *gammaZeroCache) IsComputing() bool {
 	return false
 }
 
-// nySessionKey returns the NY-tz date string that identifies the
-// trading session a compute belongs to. Computed at every cache
-// lookup so DST transitions and timezone surprises don't poison a
-// cache key. Falls back to UTC date if the zone fails to load —
-// guarantees a stable string under all conditions.
-func nySessionKey(now time.Time) string {
-	return stateio.NYSessionKey(now)
-}
-
 // computeFn is the contract the cache calls when it needs to kick a
 // fresh compute. It runs on the daemon's goroutine, not the caller's,
 // and gets a context bounded by the bg goroutine's lifetime (cancelled
@@ -601,7 +596,7 @@ type computeFn func(ctx context.Context, progress *atomic.Int32) (*rpc.GammaZero
 // the gating logic.
 func (c *gammaZeroCache) kickOrJoin(parent context.Context, scope string, now time.Time, etaSeconds int, compute computeFn) (job *gammaComputation, fresh bool) {
 	c.ensureLoaded()
-	key := nySessionKey(now)
+	key := stateio.NYSessionKey(now)
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -785,7 +780,7 @@ func (c *gammaZeroCache) kickOrJoin(parent context.Context, scope string, now ti
 // force is the active diagnostic attempt for this scope.
 func (c *gammaZeroCache) force(parent context.Context, scope string, now time.Time, etaSeconds int, compute computeFn) *gammaComputation {
 	c.ensureLoaded()
-	key := nySessionKey(now)
+	key := stateio.NYSessionKey(now)
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -1138,7 +1133,7 @@ func (c *gammaZeroCache) snapshotForScope(scope string, g *gammaComputation, now
 				env.ColdReasonCode = "closed_session_last_attempt_failed"
 				env.ColdReason = fmt.Sprintf(
 					"the last gamma attempt failed at %s and the regular U.S. options session is closed, so no automatic retry runs until it reopens",
-					nyTime(started).Format("2006-01-02 15:04 MST"))
+					regimecore.NYTime(started).Format("2006-01-02 15:04 MST"))
 				env.ColdAction = gammaColdCacheAction
 			}
 			return env
@@ -1341,7 +1336,7 @@ func (c *gammaZeroCache) readySingleScopeSlice(scope string, now time.Time) *rpc
 	if job == nil || !job.isDone() || job.err != nil || job.result == nil {
 		return nil
 	}
-	if job.sessionKey != nySessionKey(now) && gammaClassifySession(now) != rpc.SessionClosed {
+	if job.sessionKey != stateio.NYSessionKey(now) && gammaClassifySession(now) != rpc.SessionClosed {
 		return nil
 	}
 	if !gammaSliceEligibleForCombined(job.result, now) {
@@ -1355,7 +1350,7 @@ func gammaSliceEligibleForCombined(c *rpc.GammaZeroComputed, now time.Time) bool
 		return false
 	}
 	if gammaClassifySession(now) != rpc.SessionClosed {
-		if c.AsOf.IsZero() || nySessionKey(c.AsOf) != nySessionKey(now) {
+		if c.AsOf.IsZero() || stateio.NYSessionKey(c.AsOf) != stateio.NYSessionKey(now) {
 			return false
 		}
 	}
@@ -1723,4 +1718,38 @@ func gammaProgressStage(scope string, progress int32) string {
 	default:
 		return phase + "fit and publication"
 	}
+}
+
+// UseCoreStore attaches both the served gamma snapshot store and the skew
+// diagnostics stream without relying on legacy path resolution.
+func (c *gammaZeroCache) UseCoreStore(store *corestore.Store) error {
+	if c == nil {
+		return errors.New("gamma cache: nil cache")
+	}
+	if c.store == nil {
+		c.store = gammastore.NewZeroStore("")
+	}
+	if err := c.store.UseCoreStore(store); err != nil {
+		return err
+	}
+	if c.skewDiag == nil {
+		c.skewDiag = &gammaSkewDiagJournal{}
+	}
+	return c.skewDiag.UseCoreStore(store)
+}
+
+// expiryGridFallbackInfo travels from buildPickedExpirations back to
+// the compute when the picked expirations came from the cache rather
+// than a live fetch.
+type expiryGridFallbackInfo struct {
+	asOf    time.Time
+	liveErr error
+}
+
+func (f *expiryGridFallbackInfo) staleDays(now time.Time) int {
+	if f == nil {
+		return 0
+	}
+	days := int((now.Sub(f.asOf) + 24*time.Hour - time.Nanosecond) / (24 * time.Hour))
+	return max(days, 1)
 }

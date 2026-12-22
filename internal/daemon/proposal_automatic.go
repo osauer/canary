@@ -17,7 +17,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
@@ -281,7 +283,7 @@ func (s *automaticSubmissionStore) bindCore(ctx context.Context, core *corestore
 	if s == nil || core == nil {
 		return errors.New("automatic submission store is not attached")
 	}
-	doc, ok, err := core.GetStateDocument(ctx, daemonStateScope, automaticStateKind)
+	doc, ok, err := core.GetStateDocument(ctx, stateio.DaemonStateScope, automaticStateKind)
 	if err != nil {
 		return err
 	}
@@ -415,14 +417,14 @@ func (s *automaticSubmissionStore) update(ctx context.Context, mutate func(recor
 		if err != nil {
 			return err
 		}
-		eventKey, err := coreStoreEventKey(ctx, s.core, "proposal-automatic", ev.At, payload, i)
+		eventKey, err := stateio.CoreStoreEventKey(ctx, s.core, "proposal-automatic", ev.At, payload, i)
 		if err != nil {
 			return err
 		}
-		inputs = append(inputs, corestore.EventInput{ScopeKey: daemonStateScope, EventKey: eventKey, Type: automaticCoreEventType, Action: coreEventActionRecord, Origin: coreEventOriginDaemon, OccurredAt: ev.At, PayloadJSON: payload})
+		inputs = append(inputs, corestore.EventInput{ScopeKey: stateio.DaemonStateScope, EventKey: eventKey, Type: automaticCoreEventType, Action: stateio.CoreEventActionRecord, Origin: stateio.CoreEventOriginDaemon, OccurredAt: ev.At, PayloadJSON: payload})
 	}
 	saved, _, err := s.core.CompareAndSwapStateDocumentWithEvents(ctx, corestore.StateDocumentCAS{
-		ScopeKey: daemonStateScope, Kind: automaticStateKind, ExpectedRevision: s.revision, JSON: raw,
+		ScopeKey: stateio.DaemonStateScope, Kind: automaticStateKind, ExpectedRevision: s.revision, JSON: raw,
 	}, inputs)
 	if err != nil {
 		return fmt.Errorf("persist automatic submission state: %w", err)
@@ -441,27 +443,27 @@ func automaticBucketFor(p rpc.TradeProposal) string {
 	switch p.Bucket {
 	case rpc.TradeProposalBucketTrailingStop:
 		if p.OptionExit == nil {
-			return preAuthorisedBucketTrailingStop
+			return rpc.PreAuthorisedBucketTrailingStop
 		}
 		if p.OptionExit.Kind == risk.OptionExitActionProfitTrail {
-			return preAuthorisedBucketOptionProfitTrail
+			return rpc.PreAuthorisedBucketOptionProfitTrail
 		}
 		return ""
 	case rpc.TradeProposalBucketOptionLossExit:
 		if p.OptionExit != nil && p.OptionExit.Kind == risk.OptionExitActionLoss {
-			return preAuthorisedBucketOptionLossExit
+			return rpc.PreAuthorisedBucketOptionLossExit
 		}
 		return ""
-	case preAuthorisedBucketBudgetReduction:
-		return preAuthorisedBucketBudgetReduction
+	case rpc.PreAuthorisedBucketBudgetReduction:
+		return rpc.PreAuthorisedBucketBudgetReduction
 	case rpc.TradeProposalBucketMandateReduction:
 		// Every mandate row is NeverSkipVeto: the full window even under the
 		// latched brake, each order held to the caps in force.
-		return preAuthorisedBucketMandateReduction
+		return rpc.PreAuthorisedBucketMandateReduction
 	case rpc.TradeProposalBucketCashSweep:
 		// Every sweep row is NeverSkipVeto: the full window even under the
 		// latched brake, and max_order_notional bounds each order.
-		return preAuthorisedBucketCashSweep
+		return rpc.PreAuthorisedBucketCashSweep
 	default:
 		return ""
 	}
@@ -488,7 +490,7 @@ func (e *proposalEngine) automaticBucket(p rpc.TradeProposal) string {
 	if len(e.automaticLockBlockers(context.Background(), p)) > 0 {
 		return ""
 	}
-	if bucket == "" || bucket == preAuthorisedBucketMandateReduction || !e.coreLine(p) {
+	if bucket == "" || bucket == rpc.PreAuthorisedBucketMandateReduction || !e.coreLine(p) {
 		return bucket
 	}
 	return ""
@@ -555,7 +557,7 @@ func (e *proposalEngine) automaticPolicyAuthority() (protectionPolicy, bool, *rp
 	return policy, true, nil
 }
 
-func (e *proposalEngine) automaticLatched(scope brokerStateScope) bool {
+func (e *proposalEngine) automaticLatched(scope stateio.BrokerScope) bool {
 	if e == nil {
 		return false
 	}
@@ -569,7 +571,7 @@ func (e *proposalEngine) automaticLatched(scope brokerStateScope) bool {
 // for one broker scope through the daemon's capital runtime, the same read
 // the brief's ready.latch row is built from. Unavailable state is not a
 // latch.
-func (s *Server) drawdownBlockLatched(scope brokerStateScope) bool {
+func (s *Server) drawdownBlockLatched(scope stateio.BrokerScope) bool {
 	if s == nil || s.policies.riskCapital == nil || !brokerScopeConcrete(scope) {
 		return false
 	}
@@ -698,7 +700,7 @@ func (e *proposalEngine) reconcileAutomatic(ctx context.Context) {
 				reason = lockBlockers[0].Message
 			case queued[rec.Key]:
 				reason = automaticQueuedReason
-			case rec.Bucket != preAuthorisedBucketMandateReduction && e.coreLine(prop):
+			case rec.Bucket != rpc.PreAuthorisedBucketMandateReduction && e.coreLine(prop):
 				reason = e.automaticExcludedReason(prop)
 			case policyOK && !policy.preAuthorised(rec.Bucket):
 				reason = "bucket is no longer pre-authorised by the active policy"
@@ -883,7 +885,7 @@ func automaticCreatedReason(rec *automaticSubmissionRecord) string {
 // the notice episode for these records. The veto window is measured from
 // the notice, so a delayed notice delays the submission rather than
 // shortening the owner's chance to veto. A latched record ignores this.
-func (e *proposalEngine) markAutomaticNoticed(ctx context.Context, keys []automaticNoticeKey, at time.Time) {
+func (e *proposalEngine) markAutomaticNoticed(ctx context.Context, keys []alertshadow.AutomaticNotice, at time.Time) {
 	if e == nil || !e.automatic.attached() || len(keys) == 0 {
 		return
 	}
@@ -911,21 +913,10 @@ func (e *proposalEngine) markAutomaticNoticed(ctx context.Context, keys []automa
 	}
 }
 
-// automaticNoticeKey names one record for the alert producer. Deferred and
+// alertshadow.AutomaticNotice names one record for the alert producer. Deferred and
 // Hold say what a waiting record waits for: trading.freeze, or the settling
-// rule (automaticNoticeHoldHandOrder, automaticNoticeHoldUnverified). Either
+// rule (AutomaticNoticeHoldHandOrder, AutomaticNoticeHoldUnverified). Either
 // keeps the notice open under the same episode; neither is a recovery.
-// automaticNoticeKey is aliased to alertshadow.AutomaticNotice in alertshadow_bridge.go.
-
-// Settling-rule hold classes carried to the alert producer. They name the
-// wait, never an order, symbol or account.
-const (
-	automaticNoticeHoldHandOrder  = "hand_order"
-	automaticNoticeHoldUnverified = "unverified"
-	// automaticNoticeHoldMandate: a mandate reduction waits for a verdict
-	// that confirms its sizing (automaticHoldMandateVerdict).
-	automaticNoticeHoldMandate = "mandate_verdict"
-)
 
 // automaticPendingNotices lists the waiting records in scope for the
 // Protection alert producer: pending in the veto window, deferred by
@@ -934,25 +925,25 @@ const (
 // supersession ends it. It carries no symbol, quantity or order data: the
 // notice names the bucket, the timing and the wait; the Protection row holds
 // the rest.
-func (e *proposalEngine) automaticPendingNotices(scope brokerStateScope) []automaticNoticeKey {
+func (e *proposalEngine) automaticPendingNotices(scope stateio.BrokerScope) []alertshadow.AutomaticNotice {
 	if e == nil || !e.automatic.attached() {
 		return nil
 	}
-	var out []automaticNoticeKey
+	var out []alertshadow.AutomaticNotice
 	for _, rec := range e.automatic.list() {
-		if !rec.waiting() || !sameBrokerScope(recordScope(rec.Broker, rec.AccountID, rec.AccountMode), scope) {
+		if !rec.waiting() || !sameBrokerScope(stateio.RecordScope(rec.Broker, rec.AccountID, rec.AccountMode), scope) {
 			continue
 		}
-		notice := automaticNoticeKey{Key: rec.Key, Revision: rec.Revision, Episode: rec.Episode, ClockStart: rec.CreatedAt, ClockQuantity: rec.clockQuantity(),
+		notice := alertshadow.AutomaticNotice{Key: rec.Key, Revision: rec.Revision, Episode: rec.Episode, ClockStart: rec.CreatedAt, ClockQuantity: rec.clockQuantity(),
 			Bucket: rec.Bucket, SubmitAt: rec.SubmitAt, Latched: rec.LatchSkippedWindow, Deferred: rec.deferred()}
 		if !rec.HeldAt.IsZero() {
 			switch rec.HoldReason {
 			case automaticHoldUnavailable:
-				notice.Hold = automaticNoticeHoldUnverified
+				notice.Hold = alertshadow.AutomaticNoticeHoldUnverified
 			case automaticHoldMandateVerdict:
-				notice.Hold = automaticNoticeHoldMandate
+				notice.Hold = alertshadow.AutomaticNoticeHoldMandate
 			default:
-				notice.Hold = automaticNoticeHoldHandOrder
+				notice.Hold = alertshadow.AutomaticNoticeHoldHandOrder
 			}
 		}
 		out = append(out, notice)
@@ -1023,7 +1014,7 @@ func (e *proposalEngine) submitDueAutomatic(ctx context.Context) {
 		}
 		// A record of another scope cannot fire here: revalidation against
 		// the current proposal set refuses it and the refusal supersedes it.
-		if brokerScopeConcrete(scope) && sameBrokerScope(recordScope(rec.Broker, rec.AccountID, rec.AccountMode), scope) {
+		if brokerScopeConcrete(scope) && sameBrokerScope(stateio.RecordScope(rec.Broker, rec.AccountID, rec.AccountMode), scope) {
 			if cached == nil {
 				book := e.automaticSettlingBook(ctx, scope, false)
 				cached = &book
@@ -1135,7 +1126,7 @@ func (b automaticSettlingBook) holdSinceOn(contract rpc.ContractParams, since ti
 // the hand orders, each with its mark and its latest journaled request. A
 // slow broker read ends at automaticSettlingReadTimeout so it holds this
 // cycle's due records rather than stalling the proposal refresh loop.
-func (e *proposalEngine) automaticSettlingBook(ctx context.Context, scope brokerStateScope, fresh bool) automaticSettlingBook {
+func (e *proposalEngine) automaticSettlingBook(ctx context.Context, scope stateio.BrokerScope, fresh bool) automaticSettlingBook {
 	if e == nil || e.server == nil || ctx == nil {
 		return automaticSettlingBook{}
 	}
@@ -1908,23 +1899,23 @@ func (e *proposalEngine) decorateAutomatic(snap *rpc.TradeProposalSnapshot) {
 
 // automaticPendingCount reports pending records in the given scope for the
 // status surface.
-func (e *proposalEngine) automaticPendingCount(scope brokerStateScope) int {
+func (e *proposalEngine) automaticPendingCount(scope stateio.BrokerScope) int {
 	return e.automaticCount(scope, automaticSubmissionRecord.pending)
 }
 
 // automaticDeferredCount reports freeze-deferred records in the given scope
 // for the status surface.
-func (e *proposalEngine) automaticDeferredCount(scope brokerStateScope) int {
+func (e *proposalEngine) automaticDeferredCount(scope stateio.BrokerScope) int {
 	return e.automaticCount(scope, automaticSubmissionRecord.deferred)
 }
 
-func (e *proposalEngine) automaticCount(scope brokerStateScope, match func(automaticSubmissionRecord) bool) int {
+func (e *proposalEngine) automaticCount(scope stateio.BrokerScope, match func(automaticSubmissionRecord) bool) int {
 	if e == nil || !e.automatic.attached() {
 		return 0
 	}
 	n := 0
 	for _, rec := range e.automatic.list() {
-		if match(rec) && sameBrokerScope(recordScope(rec.Broker, rec.AccountID, rec.AccountMode), scope) {
+		if match(rec) && sameBrokerScope(stateio.RecordScope(rec.Broker, rec.AccountID, rec.AccountMode), scope) {
 			n++
 		}
 	}

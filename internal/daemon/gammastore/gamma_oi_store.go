@@ -16,11 +16,12 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 )
 
 const (
 	gammaOIPersistVersion  = 1
-	gammaOIStateFilename   = "gamma-open-interest.json"
+	OIStateFilename        = "gamma-open-interest.json"
 	gammaOIStateKind       = "gamma_open_interest.current.v1"
 	gammaOIObservationKind = "gamma_open_interest.snapshot.v1"
 	gammaOIAuthorityScope  = "market/gamma/open-interest"
@@ -28,22 +29,22 @@ const (
 	// OI is published once per trading day and remains useful through the next
 	// pre-market/open, including a normal weekend gap. Older observations are
 	// too stale for an algo signal and must be treated as unknown.
-	gammaOICarryMaxAge = 96 * time.Hour
+	OICarryMaxAge = 96 * time.Hour
 )
 
-type gammaOpenInterestStore struct {
+type OpenInterestStore struct {
 	mu        sync.Mutex
 	dir       string // sealed legacy cache; never used after UseCoreStore
 	authority *corestore.Store
 }
 
 type gammaOIStateEnvelope struct {
-	Version   int                      `json:"version"`
-	UpdatedAt time.Time                `json:"updated_at"`
-	Contracts map[string]gammaOIRecord `json:"contracts"`
+	Version   int                 `json:"version"`
+	UpdatedAt time.Time           `json:"updated_at"`
+	Contracts map[string]OIRecord `json:"contracts"`
 }
 
-type gammaOIRecord struct {
+type OIRecord struct {
 	Underlying    string    `json:"underlying"`
 	TradingClass  string    `json:"trading_class"`
 	Expiry        string    `json:"expiry"`
@@ -57,11 +58,11 @@ type gammaOIRecord struct {
 	GatewaySource string    `json:"gateway_source,omitempty"`
 }
 
-func newGammaOpenInterestStore(dir string) *gammaOpenInterestStore {
-	return &gammaOpenInterestStore{dir: dir}
+func NewOpenInterestStore(dir string) *OpenInterestStore {
+	return &OpenInterestStore{dir: dir}
 }
 
-func (s *gammaOpenInterestStore) UseCoreStore(store *corestore.Store) error {
+func (s *OpenInterestStore) UseCoreStore(store *corestore.Store) error {
 	if s == nil {
 		return errors.New("gamma OI: nil store")
 	}
@@ -74,7 +75,7 @@ func (s *gammaOpenInterestStore) UseCoreStore(store *corestore.Store) error {
 	return nil
 }
 
-func gammaOIKey(underlying, tradingClass, expiryYMD string, strike float64, right string) string {
+func OIKey(underlying, tradingClass, expiryYMD string, strike float64, right string) string {
 	return strings.ToUpper(strings.TrimSpace(underlying)) + "|" +
 		strings.ToUpper(strings.TrimSpace(tradingClass)) + "|" +
 		strings.TrimSpace(expiryYMD) + "|" +
@@ -82,26 +83,26 @@ func gammaOIKey(underlying, tradingClass, expiryYMD string, strike float64, righ
 		strings.ToUpper(strings.TrimSpace(right))
 }
 
-func gammaOIRecordForLeg(underlying, tradingClass, expiryYMD string, strike float64, right string, oi int64, observedAt time.Time) gammaOIRecord {
+func OIRecordForLeg(underlying, tradingClass, expiryYMD string, strike float64, right string, oi int64, observedAt time.Time) OIRecord {
 	underlying = strings.ToUpper(strings.TrimSpace(underlying))
 	tradingClass = strings.ToUpper(strings.TrimSpace(tradingClass))
 	right = strings.ToUpper(strings.TrimSpace(right))
-	return gammaOIRecord{
+	return OIRecord{
 		Underlying:    underlying,
 		TradingClass:  tradingClass,
-		Expiry:        displayExpiry(expiryYMD),
+		Expiry:        DisplayExpiry(expiryYMD),
 		ExpiryYMD:     expiryYMD,
 		Strike:        strike,
 		Right:         right,
 		OpenInterest:  oi,
 		ObservedAt:    observedAt,
-		SessionKey:    nySessionKey(observedAt),
+		SessionKey:    stateio.NYSessionKey(observedAt),
 		SourceStatus:  "live_observed",
 		GatewaySource: "IBKR generic tick 101 openInterest",
 	}
 }
 
-func (s *gammaOpenInterestStore) Load() (map[string]gammaOIRecord, error) {
+func (s *OpenInterestStore) Load() (map[string]OIRecord, error) {
 	if s == nil {
 		return nil, nil
 	}
@@ -110,25 +111,25 @@ func (s *gammaOpenInterestStore) Load() (map[string]gammaOIRecord, error) {
 	return s.loadLocked()
 }
 
-func (s *gammaOpenInterestStore) loadLocked() (map[string]gammaOIRecord, error) {
+func (s *OpenInterestStore) loadLocked() (map[string]OIRecord, error) {
 	var data []byte
 	if s.authority != nil {
 		var ok bool
 		var err error
-		data, ok, err = loadMarketState(s.authority, gammaOIAuthorityScope, gammaOIStateKind)
+		data, ok, err = stateio.LoadMarketState(s.authority, gammaOIAuthorityScope, gammaOIStateKind)
 		if err != nil {
 			return nil, fmt.Errorf("read gamma OI authority: %w", err)
 		}
 		if !ok {
-			return map[string]gammaOIRecord{}, nil
+			return map[string]OIRecord{}, nil
 		}
 	} else {
-		path := filepath.Join(s.dir, gammaOIStateFilename)
+		path := filepath.Join(s.dir, OIStateFilename)
 		var err error
 		data, err = os.ReadFile(path)
 		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) {
-				return map[string]gammaOIRecord{}, nil
+				return map[string]OIRecord{}, nil
 			}
 			return nil, fmt.Errorf("read legacy gamma OI state: %w", err)
 		}
@@ -138,12 +139,12 @@ func (s *gammaOpenInterestStore) loadLocked() (map[string]gammaOIRecord, error) 
 		return nil, fmt.Errorf("decode gamma OI state: %w", err)
 	}
 	if env.Version != gammaOIPersistVersion || env.Contracts == nil {
-		return map[string]gammaOIRecord{}, nil
+		return map[string]OIRecord{}, nil
 	}
 	return env.Contracts, nil
 }
 
-func (s *gammaOpenInterestStore) SaveMerged(updates map[string]gammaOIRecord) error {
+func (s *OpenInterestStore) SaveMerged(updates map[string]OIRecord) error {
 	if s == nil || len(updates) == 0 {
 		return nil
 	}
@@ -154,7 +155,7 @@ func (s *gammaOpenInterestStore) SaveMerged(updates map[string]gammaOIRecord) er
 		return err
 	}
 	if current == nil {
-		current = make(map[string]gammaOIRecord, len(updates))
+		current = make(map[string]OIRecord, len(updates))
 	}
 	for key, rec := range updates {
 		if rec.ObservedAt.IsZero() {
@@ -166,7 +167,7 @@ func (s *gammaOpenInterestStore) SaveMerged(updates map[string]gammaOIRecord) er
 		current[key] = rec
 	}
 	// Drop what the only reader would refuse (gammaLegOpenInterest checks
-	// validCarriedGammaOI): records past their settlement or older than the
+	// ValidCarriedOI): records past their settlement or older than the
 	// carry window. Nothing pruned them before 2026-12, so every expired SPX
 	// and SPY contract stayed in the document, which grew daily and was
 	// rewritten whole on every compute. The reference is the newest update's
@@ -184,7 +185,7 @@ func (s *gammaOpenInterestStore) SaveMerged(updates map[string]gammaOIRecord) er
 			if rec.ObservedAt.After(reference) {
 				continue
 			}
-			if !validCarriedGammaOI(rec, reference) {
+			if !ValidCarriedOI(rec, reference) {
 				delete(current, key)
 			}
 		}
@@ -214,36 +215,36 @@ func (s *gammaOpenInterestStore) SaveMerged(updates map[string]gammaOIRecord) er
 		if err != nil {
 			return fmt.Errorf("encode gamma OI metadata: %w", err)
 		}
-		return saveMarketState(s.authority, gammaOIAuthorityScope, gammaOIStateKind, corestore.ObservationInput{
+		return stateio.SaveMarketState(s.authority, gammaOIAuthorityScope, gammaOIStateKind, corestore.ObservationInput{
 			ScopeKey: gammaOIAuthorityScope, Source: gammaOISource,
 			Kind: gammaOIObservationKind, ObservedAt: now,
 			ContentType: "application/json", Payload: payload, MetadataJSON: metadata, DecisionEligible: true,
 		})
 	}
-	return writeGammaAtomicJSON(s.dir, gammaOIStateFilename, env)
+	return WriteAtomicJSON(s.dir, OIStateFilename, env)
 }
 
-func validCarriedGammaOI(rec gammaOIRecord, now time.Time) bool {
+func ValidCarriedOI(rec OIRecord, now time.Time) bool {
 	if rec.ObservedAt.IsZero() || now.IsZero() || now.Before(rec.ObservedAt) {
 		return false
 	}
-	if now.Sub(rec.ObservedAt) > gammaOICarryMaxAge {
+	if now.Sub(rec.ObservedAt) > OICarryMaxAge {
 		return false
 	}
 	expiryYMD := strings.TrimSpace(rec.ExpiryYMD)
 	if expiryYMD == "" {
 		return false
 	}
-	loc := newYorkLocation()
+	loc := stateio.NYLocation()
 	day, err := time.ParseInLocation("20060102", expiryYMD, loc)
 	if err != nil {
 		return false
 	}
-	settlement := classSettlementInstant(rec.TradingClass, day.Year(), day.Month(), day.Day(), loc).Add(classSettlementBuffer)
+	settlement := ClassSettlementInstant(rec.TradingClass, day.Year(), day.Month(), day.Day(), loc).Add(ClassSettlementBuffer)
 	return now.In(loc).Before(settlement)
 }
 
-func writeGammaAtomicJSON(dir, name string, v any) error {
+func WriteAtomicJSON(dir, name string, v any) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("mkdir %s: %w", dir, err)
 	}

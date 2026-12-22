@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/publichttp"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -220,7 +221,7 @@ func (s *Server) billUniverse() *billUniverse {
 	defer b.mu.Unlock()
 	if b.universe == nil {
 		u := &billUniverse{kick: make(chan struct{}, 1)}
-		if raw, ok, err := loadMarketState(s.coreStore, treasuryBillUniverseScope, treasuryBillUniverseKind); err == nil && ok {
+		if raw, ok, err := stateio.LoadMarketState(s.coreStore, treasuryBillUniverseScope, treasuryBillUniverseKind); err == nil && ok {
 			var rec treasuryBillUniverseRecord
 			if json.Unmarshal(raw, &rec) == nil && !rec.FetchedAt.IsZero() && len(rec.Bills) > 0 {
 				u.record = rec
@@ -255,7 +256,7 @@ func (s *Server) startCashSweepBillUniverse(ctx context.Context) {
 		if err != nil {
 			return err
 		}
-		return saveMarketDocument(ctx, s.coreStore, treasuryBillUniverseScope, treasuryBillUniverseKind, raw)
+		return stateio.SaveMarketDocument(ctx, s.coreStore, treasuryBillUniverseScope, treasuryBillUniverseKind, raw)
 	}
 	s.storage.macroLoopWG.Go(func() {
 		ticker := time.NewTicker(treasuryBillUniverseRetry)

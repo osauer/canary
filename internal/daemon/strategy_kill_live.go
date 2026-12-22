@@ -14,6 +14,7 @@ import (
 	"github.com/osauer/canary/v4/internal/broker"
 	"github.com/osauer/canary/v4/internal/core"
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/register"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
@@ -146,7 +147,7 @@ type liveMarkBinding struct {
 
 // liveMarkBindingFor binds a strategy's marks to scope and its line, or
 // fails while the account, its mode or the line is not resolved.
-func liveMarkBindingFor(id string, scope brokerStateScope, conID int) (liveMarkBinding, error) {
+func liveMarkBindingFor(id string, scope stateio.BrokerScope, conID int) (liveMarkBinding, error) {
 	if !brokerScopeConcrete(scope) {
 		return liveMarkBinding{}, errLiveMarkScopeUnresolved
 	}
@@ -158,7 +159,7 @@ func liveMarkBindingFor(id string, scope brokerStateScope, conID int) (liveMarkB
 
 // scopeKey is the event-log scope the binding's marks are kept under.
 func (b liveMarkBinding) scopeKey() string {
-	return "strategy/" + b.strategy + "/" + coreScope(brokerStateScope{Kind: b.kind, Account: b.account, Mode: b.mode}, b.conID)
+	return "strategy/" + b.strategy + "/" + coreScope(stateio.BrokerScope{Kind: b.kind, Account: b.account, Mode: b.mode}, b.conID)
 }
 
 // holds reports whether a decoded mark names this binding.
@@ -202,7 +203,7 @@ func (s *Server) liveMarks(ctx context.Context, b liveMarkBinding) ([]liveMark, 
 // once per scope: the background refresh is its only writer, and the event
 // log's key keeps it unique under retries. scope is the account the result
 // was evaluated under; a mark is not kept once the account has changed.
-func (s *Server) recordLiveMark(ctx context.Context, res *rpc.StrategyTargetResult, r register.Resolved, scope brokerStateScope, now time.Time) {
+func (s *Server) recordLiveMark(ctx context.Context, res *rpc.StrategyTargetResult, r register.Resolved, scope stateio.BrokerScope, now time.Time) {
 	if s.coreStore == nil || res == nil || r.State != register.StateLive || r.Entry.ID == "" || res.Decision == nil || res.Decision.FrozenAt.IsZero() || res.Decision.Drift ||
 		res.Sizing == nil || !(res.Decision.LineClose() > 0) || !(res.Sizing.Current.SleeveBudget > 0) || res.Instrument == nil || res.Instrument.ConID <= 0 {
 		return
@@ -245,7 +246,7 @@ func (s *Server) recordLiveMark(ctx context.Context, res *rpc.StrategyTargetResu
 		return
 	}
 	if _, err := s.coreStore.AppendEvents(ctx, []corestore.EventInput{{ScopeKey: b.scopeKey(), EventKey: key, Type: liveMarkType, Action: "mark",
-		Origin: coreEventOriginDaemon, OccurredAt: now, PayloadJSON: raw}}); err != nil {
+		Origin: stateio.CoreEventOriginDaemon, OccurredAt: now, PayloadJSON: raw}}); err != nil {
 		s.warnf("strategy %s mark %s: %v; the next refresh tries again under the same key", r.Entry.ID, m.Session, err)
 	}
 }

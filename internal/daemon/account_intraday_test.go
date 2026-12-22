@@ -12,6 +12,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/broker"
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -40,7 +41,7 @@ func accountIntradayTestStore(t *testing.T, path string) *corestore.Store {
 
 func TestAccountIntradaySampleAdmitsOnlyAProvenRequestReadInsideTheSession(t *testing.T) {
 	sess := accountIntradayTestSession(t, "2026-10-23")
-	scope := brokerStateScope{Account: "U1234567", Mode: rpc.AccountModeLive}
+	scope := stateio.BrokerScope{Account: "U1234567", Mode: rpc.AccountModeLive}
 	value := 200000.0
 	good := accountSnapshot{
 		raw:        &broker.AccountSummary{NetLiquidation: &value, BaseCurrency: "eur", BaseCurrencyProvenance: broker.BaseCurrencyExplicitTag},
@@ -61,7 +62,7 @@ func TestAccountIntradaySampleAdmitsOnlyAProvenRequestReadInsideTheSession(t *te
 		"not a number":      func(s *accountSnapshot) { s.raw.NetLiquidation = &nan },
 		"unproven currency": func(s *accountSnapshot) { s.raw.BaseCurrencyProvenance = broker.BaseCurrencyUnknown },
 		"other scope": func(s *accountSnapshot) {
-			s.source.scope = brokerStateScope{Account: "DU7654321", Mode: rpc.AccountModePaper}
+			s.source.scope = stateio.BrokerScope{Account: "DU7654321", Mode: rpc.AccountModePaper}
 		},
 		"before the open":      func(s *accountSnapshot) { s.observedAt = sess.Open.Add(-time.Second) },
 		"at the close":         func(s *accountSnapshot) { s.observedAt = sess.Close },
@@ -89,7 +90,7 @@ func TestAccountIntradayAuthorityKeepsOnePointPerBucketTwoSessionsAndSurvivesRes
 	if err := first.bindCore(t.Context(), store); err != nil {
 		t.Fatal(err)
 	}
-	key := dailyPnLObservationSourceKey(dailyPnLScopeSource(brokerStateScope{Account: "U1234567", Mode: rpc.AccountModeLive}))
+	key := dailyPnLObservationSourceKey(dailyPnLScopeSource(stateio.BrokerScope{Account: "U1234567", Mode: rpc.AccountModeLive}))
 	thursday, friday := accountIntradayTestSession(t, "2026-10-22"), accountIntradayTestSession(t, "2026-10-23")
 	add := func(sess marketcal.Session, offset time.Duration, value float64, currency string) bool {
 		t.Helper()
@@ -121,7 +122,7 @@ func TestAccountIntradayAuthorityKeepsOnePointPerBucketTwoSessionsAndSurvivesRes
 	if !add(monday, 0, 120, "EUR") {
 		t.Fatal("Monday's opening point was refused")
 	}
-	doc, ok, err := store.GetStateDocument(t.Context(), daemonStateScope, accountIntradayStateKind)
+	doc, ok, err := store.GetStateDocument(t.Context(), stateio.DaemonStateScope, accountIntradayStateKind)
 	if err != nil || !ok || bytes.Contains(doc.JSON, []byte("U1234567")) {
 		t.Fatalf("persisted document missing or carries the account identity: ok=%v err=%v", ok, err)
 	}

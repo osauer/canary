@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/mandate"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
@@ -84,7 +86,7 @@ func mandateHardHolds(v *mandate.Verdict, sleeve, ccy, open string) *rpc.Trading
 		return &rpc.TradingBlocker{Code: mandateBudgetCode, Message: "Mandate budget: " + mandateStatusSentence(v, ccy) + "; at the maximum loss no sleeve adds." + open,
 			Action: "Reduce or close instead; the book goes to its hedges at the maximum loss."}
 	}
-	if why := mandateOwnerStopHolds(v, sleeve, ccy); why != "" {
+	if why := riskcapital.MandateOwnerStopHolds(v, sleeve, ccy); why != "" {
 		return &rpc.TradingBlocker{Code: mandateBudgetCode, Message: "Mandate budget: " + why + "; this order adds risk." + open,
 			Action: fmt.Sprintf("Reduce or close instead; the stop releases when the sleeve's drawdown is back under %g%%. `canary mandate` has the sleeve's drawdown and high-water mark.", v.OwnerStop.ReleasePct)}
 	}
@@ -178,8 +180,8 @@ func (s *Server) mandatePremiumGate(draft rpc.OrderDraft, result *rpc.MandateRis
 	nameCap := nameCapPct / 100 * nlv
 	if after := nameNow + premium; after > nameCap+mandateReductionEpsilon {
 		return refuse(fmt.Sprintf("with this order the premium at risk in %s would be %s, %s of net liquidation %s, over the %s limit for one name (now %s).",
-			sym, mandateMoney(after, ccy), mandatePremiumPct(after/nlv*100), mandateMoney(nlv, ccy), mandatePremiumPct(nameCapPct), mandatePremiumPct(nameNow/nlv*100)),
-			fmt.Sprintf("Size it smaller: %s has room for %s more premium under the limit. %s", sym, mandateMoney(max(0, nameCap-nameNow), ccy), measure))
+			sym, riskcapital.FormatMoney(after, ccy), mandatePremiumPct(after/nlv*100), riskcapital.FormatMoney(nlv, ccy), mandatePremiumPct(nameCapPct), mandatePremiumPct(nameNow/nlv*100)),
+			fmt.Sprintf("Size it smaller: %s has room for %s more premium under the limit. %s", sym, riskcapital.FormatMoney(max(0, nameCap-nameNow), ccy), measure))
 	}
 	if exposure.Book.PremiumAtRiskBase == nil {
 		return refuse("this option buy cannot be measured: the book's premium at risk is unknown ("+strings.Join(exposure.Book.Unknown, "; ")+").", "Retry once every long option carries a value or a price paid; "+measure)
@@ -195,8 +197,8 @@ func (s *Server) mandatePremiumGate(draft rpc.OrderDraft, result *rpc.MandateRis
 			set = " of the " + bookSet + " set"
 		}
 		return refuse(fmt.Sprintf("with this order the book's premium at risk would be %s, %s of net liquidation %s, over the %s premium budget%s (now %s).",
-			mandateMoney(after, ccy), mandatePremiumPct(after/nlv*100), mandateMoney(nlv, ccy), mandatePremiumPct(bookCapPct), set, mandatePremiumPct(bookNow/nlv*100)),
-			fmt.Sprintf("Size it smaller: the book has room for %s more premium under the budget, or sell premium first. %s", mandateMoney(max(0, bookCap-bookNow), ccy), measure))
+			riskcapital.FormatMoney(after, ccy), mandatePremiumPct(after/nlv*100), riskcapital.FormatMoney(nlv, ccy), mandatePremiumPct(bookCapPct), set, mandatePremiumPct(bookNow/nlv*100)),
+			fmt.Sprintf("Size it smaller: the book has room for %s more premium under the budget, or sell premium first. %s", riskcapital.FormatMoney(max(0, bookCap-bookNow), ccy), measure))
 	}
 	return nil
 }
@@ -452,7 +454,7 @@ func (s *Server) mandatePendingPremium(draft rpc.OrderDraft, input *mandate.Inpu
 // waits in TWS and nothing else lists (waitingStagedOrders): quantity x
 // multiplier x limit, in base currency at the gate's rates; no rate refuses.
 // An unreadable record leaves the waiting premium unknown: refused.
-func (s *Server) addStagedOptionPremium(out map[string]float64, draft rpc.OrderDraft, input *mandate.Input, scope brokerStateScope, base string, listed map[string]bool) error {
+func (s *Server) addStagedOptionPremium(out map[string]float64, draft rpc.OrderDraft, input *mandate.Input, scope stateio.BrokerScope, base string, listed map[string]bool) error {
 	waiting, err := s.waitingStagedOrders(scope, draft.OrderRef, listed)
 	if err != nil {
 		return err
@@ -526,7 +528,7 @@ func mandateOptionsGateView(res *rpc.MandateRiskResult, vol *rpc.MandateGateView
 		view.RefusesAdditions, view.Reason = true, "the book's premium at risk is unknown: "+strings.Join(e.Book.Unknown, "; ")
 	case e.Book.PremiumOver:
 		view.RefusesAdditions = true
-		view.Reason = fmt.Sprintf("the book's premium at risk %s is %s of net liquidation, at the %s premium budget", mandateMoney(*e.Book.PremiumAtRiskBase, res.Verdict.BaseCurrency), mandatePremiumPct(policyCheckDeref(e.Book.PremiumPctNLV)), mandatePremiumPct(e.BookPremiumCapPct))
+		view.Reason = fmt.Sprintf("the book's premium at risk %s is %s of net liquidation, at the %s premium budget", riskcapital.FormatMoney(*e.Book.PremiumAtRiskBase, res.Verdict.BaseCurrency), mandatePremiumPct(riskcapital.ValueOrZero(e.Book.PremiumPctNLV)), mandatePremiumPct(e.BookPremiumCapPct))
 	}
 	return view
 }

@@ -15,15 +15,15 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// regimeGaps collects, during one fan-out, the regime inputs the broker
+// Gaps collects, during one fan-out, the regime inputs the broker
 // refused outright, with its refusal (brokerRefusal).
-type regimeGaps struct {
+type Gaps struct {
 	mu      sync.Mutex
 	refused map[string]error
 }
 
-// add records sym's refusal; a nil refusal records nothing.
-func (g *regimeGaps) add(symbol string, refusal error) {
+// Add records sym's refusal; a nil refusal records nothing.
+func (g *Gaps) Add(symbol string, refusal error) {
 	if g == nil || refusal == nil {
 		return
 	}
@@ -38,8 +38,8 @@ func (g *regimeGaps) add(symbol string, refusal error) {
 	}
 }
 
-// list is the refused inputs, sorted.
-func (g *regimeGaps) list() []string {
+// List is the refused inputs, sorted.
+func (g *Gaps) List() []string {
 	if g == nil {
 		return nil
 	}
@@ -48,7 +48,7 @@ func (g *regimeGaps) list() []string {
 	return slices.Sorted(maps.Keys(g.refused))
 }
 
-func (g *regimeGaps) refusal(sym string) error {
+func (g *Gaps) Refusal(sym string) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.refused[sym]
@@ -58,21 +58,21 @@ func (g *regimeGaps) refusal(sym string) error {
 // what kind of data it is and the row's name for a reader. The wording is
 // owner-approved.
 var regimeGapRows = map[string]struct{ scope, kind, row string }{
-	"VIX":            {"vix_term_structure", "index quotes", "VIX term structure"},
-	"VIX3M":          {"vix_term_structure", "index quotes", "VIX term structure"},
-	"USD.JPY":        {"usd_jpy", "currency quotes", "USD/JPY"},
-	"HYG":            {"hyg_spy_divergence", "quotes", "HYG/SPY divergence"},
-	"SPY":            {"hyg_spy_divergence", "quotes", "HYG/SPY divergence"},
-	regimeGammaInput: {"gamma_zero", "option chains", "gamma"},
+	"VIX":      {"vix_term_structure", "index quotes", "VIX term structure"},
+	"VIX3M":    {"vix_term_structure", "index quotes", "VIX term structure"},
+	"USD.JPY":  {"usd_jpy", "currency quotes", "USD/JPY"},
+	"HYG":      {"hyg_spy_divergence", "quotes", "HYG/SPY divergence"},
+	"SPY":      {"hyg_spy_divergence", "quotes", "HYG/SPY divergence"},
+	GammaInput: {"gamma_zero", "option chains", "gamma"},
 }
 
-// regimeGammaInput is the gamma row's broker input: the SPX option chain.
-const regimeGammaInput = "SPX options"
+// GammaInput is the gamma row's broker input: the SPX option chain.
+const GammaInput = "SPX options"
 
-// regimeGapWarnings names, one warning per row and reason, the inputs the
+// GapWarnings names, one warning per row and reason, the inputs the
 // broker refused, so a regime that publishes without them says so instead of
 // reading as complete.
-func regimeGapWarnings(kind broker.Kind, gaps *regimeGaps) []rpc.RegimeWarning {
+func GapWarnings(kind broker.Kind, gaps *Gaps) []rpc.RegimeWarning {
 	type rowGap struct {
 		scope, kind, row, market string
 		noRight                  bool
@@ -87,13 +87,13 @@ func regimeGapWarnings(kind broker.Kind, gaps *regimeGaps) []rpc.RegimeWarning {
 		}
 		return nil
 	}
-	for _, sym := range gaps.list() {
+	for _, sym := range gaps.List() {
 		r, ok := regimeGapRows[sym]
 		if !ok {
 			continue
 		}
 		var market string
-		right, noRight := errors.AsType[*broker.NoQuoteRightError](gaps.refusal(sym))
+		right, noRight := errors.AsType[*broker.NoQuoteRightError](gaps.Refusal(sym))
 		if noRight {
 			market = right.Market
 		}
@@ -105,7 +105,7 @@ func regimeGapWarnings(kind broker.Kind, gaps *regimeGaps) []rpc.RegimeWarning {
 		g.inputs = append(g.inputs, sym)
 	}
 	slices.SortFunc(groups, func(a, b *rowGap) int { return strings.Compare(a.scope, b.scope) })
-	name := brokerDisplayName(kind)
+	name := BrokerDisplayName(kind)
 	out := make([]rpc.RegimeWarning, 0, len(groups))
 	for _, g := range groups {
 		inputs := strings.Join(g.inputs, " and ")
@@ -133,8 +133,8 @@ func isAre(n int) string {
 	return "are"
 }
 
-// brokerDisplayName is the broker's name as a reader knows it.
-func brokerDisplayName(kind broker.Kind) string {
+// BrokerDisplayName is the broker's name as a reader knows it.
+func BrokerDisplayName(kind broker.Kind) string {
 	switch kind.Normalized() {
 	case broker.KindOpenD:
 		return "OpenD"

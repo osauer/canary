@@ -40,18 +40,18 @@ func TestRegimeHistoryOfOneBrokerDoesNotAnswerForTheOther(t *testing.T) {
 	now := time.Now()
 	bars := []ibkrlib.HistoricalBar{{Date: now.Format("20060102"), Close: 150}}
 
-	ibkr := newRegimeHistoryCache(dir, nil)
-	ibkr.put("USD.JPY", 14, bars, now)
+	ibkr := NewHistoryCache(dir, nil)
+	ibkr.Put("USD.JPY", 14, bars, now)
 
-	opend := newRegimeHistoryCache(dir, nil)
+	opend := NewHistoryCache(dir, nil)
 	opend.opend = true
-	if e, ok := opend.get("USD.JPY", 14); ok {
+	if e, ok := opend.Get("USD.JPY", 14); ok {
 		t.Fatalf("OpenD read IBKR's series: %+v", e)
 	}
-	opend.put("USD.JPY", 14, []ibkrlib.HistoricalBar{{Date: now.Format("20060102"), Close: 151}}, now)
+	opend.Put("USD.JPY", 14, []ibkrlib.HistoricalBar{{Date: now.Format("20060102"), Close: 151}}, now)
 
-	again := newRegimeHistoryCache(dir, nil)
-	e, ok := again.get("USD.JPY", 14)
+	again := NewHistoryCache(dir, nil)
+	e, ok := again.Get("USD.JPY", 14)
 	if !ok || len(e.Bars) != 1 || e.Bars[0].Close != 150 {
 		t.Fatalf("IBKR's series = %+v, %v; want its own close of 150", e, ok)
 	}
@@ -63,27 +63,27 @@ func TestRegimeHistoryBrokersStayApartOnTheCoreStore(t *testing.T) {
 	store := openTestCoreStore(t, filepath.Join(privateTestDir(t), "daemon.db"))
 	now := time.Now()
 	day := now.Format("20060102")
-	viaIB := newRegimeHistoryCache(t.TempDir(), nil)
-	viaOpenD := newRegimeHistoryCache(t.TempDir(), nil)
+	viaIB := NewHistoryCache(t.TempDir(), nil)
+	viaOpenD := NewHistoryCache(t.TempDir(), nil)
 	viaOpenD.opend = true
-	for _, c := range []*regimeHistoryCache{viaIB, viaOpenD} {
+	for _, c := range []*HistoryCache{viaIB, viaOpenD} {
 		if err := c.UseCoreStore(store); err != nil {
 			t.Fatal(err)
 		}
 	}
-	viaIB.put("USD.JPY", 14, []ibkrlib.HistoricalBar{{Date: day, Close: 150}}, now)
-	viaOpenD.put("USD.JPY", 14, []ibkrlib.HistoricalBar{{Date: day, Close: 151}}, now)
+	viaIB.Put("USD.JPY", 14, []ibkrlib.HistoricalBar{{Date: day, Close: 150}}, now)
+	viaOpenD.Put("USD.JPY", 14, []ibkrlib.HistoricalBar{{Date: day, Close: 151}}, now)
 
 	for _, tc := range []struct {
 		opend bool
 		close float64
 	}{{false, 150}, {true, 151}} {
-		fresh := newRegimeHistoryCache(t.TempDir(), nil)
+		fresh := NewHistoryCache(t.TempDir(), nil)
 		fresh.opend = tc.opend
 		if err := fresh.UseCoreStore(store); err != nil {
 			t.Fatal(err)
 		}
-		e, ok := fresh.get("USD.JPY", 14)
+		e, ok := fresh.Get("USD.JPY", 14)
 		if !ok || len(e.Bars) != 1 || e.Bars[0].Close != tc.close {
 			t.Fatalf("opend=%v: %+v, %v; want its own close %v", tc.opend, e, ok, tc.close)
 		}

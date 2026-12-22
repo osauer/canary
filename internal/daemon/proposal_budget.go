@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/briefview"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
@@ -343,7 +345,7 @@ func budgetMeasurePlan(policy protectionPolicy, input budgetGovernorInput, pos *
 
 	plan.lines, plan.total = budgetMeasureLines(policy, input.Rulebook, pos, st, now)
 	if st.IncludedLegs == 0 && st.ExcludedLegs > 0 {
-		st.State, st.Reason = rpc.BudgetStateUnmeasurable, fmt.Sprintf("%d long option %s without a base market value or index-put classification; nothing can be measured", st.ExcludedLegs, pluralNoun(st.ExcludedLegs, "leg"))
+		st.State, st.Reason = rpc.BudgetStateUnmeasurable, fmt.Sprintf("%d long option %s without a base market value or index-put classification; nothing can be measured", st.ExcludedLegs, briefview.PluralNoun(st.ExcludedLegs, "leg"))
 		return plan
 	}
 	st.MeasuredPremiumBase = new(plan.total)
@@ -385,7 +387,7 @@ func budgetMeasurePlan(policy protectionPolicy, input budgetGovernorInput, pos *
 		st.State = rpc.BudgetStateWithinBudget
 	}
 	if st.ExcludedLegs > 0 {
-		st.Reason = fmt.Sprintf("%d long option %s excluded because a base market value or index-put classification is missing; the measured total is understated by that much", st.ExcludedLegs, pluralNoun(st.ExcludedLegs, "leg"))
+		st.Reason = fmt.Sprintf("%d long option %s excluded because a base market value or index-put classification is missing; the measured total is understated by that much", st.ExcludedLegs, briefview.PluralNoun(st.ExcludedLegs, "leg"))
 	}
 	return plan
 }
@@ -722,7 +724,7 @@ func budgetRulebookPlan(policy protectionPolicy, input budgetGovernorInput, pos 
 	plan.totalCap = watchPct / 100 * plan.nlv
 	plan.lines, plan.total = budgetRulebookMeasureLines(policy, rb, pos, st, now)
 	if st.IncludedLegs == 0 && st.ProtectionLegs == 0 && st.ExcludedLegs > 0 {
-		st.State, st.Reason = rpc.BudgetStateUnmeasurable, fmt.Sprintf("%d long option %s without a base market value or index-put classification; nothing can be measured", st.ExcludedLegs, pluralNoun(st.ExcludedLegs, "leg"))
+		st.State, st.Reason = rpc.BudgetStateUnmeasurable, fmt.Sprintf("%d long option %s without a base market value or index-put classification; nothing can be measured", st.ExcludedLegs, briefview.PluralNoun(st.ExcludedLegs, "leg"))
 		return plan
 	}
 	st.MeasuredPremiumBase = new(plan.total)
@@ -758,7 +760,7 @@ func budgetRulebookPlan(policy protectionPolicy, input budgetGovernorInput, pos 
 		st.State = rpc.BudgetStateWithinBudget
 	}
 	if st.ExcludedLegs > 0 {
-		st.Reason = fmt.Sprintf("%d long option %s excluded because a base market value or index-put classification is missing", st.ExcludedLegs, pluralNoun(st.ExcludedLegs, "leg"))
+		st.Reason = fmt.Sprintf("%d long option %s excluded because a base market value or index-put classification is missing", st.ExcludedLegs, briefview.PluralNoun(st.ExcludedLegs, "leg"))
 	}
 	return plan
 }
@@ -808,7 +810,7 @@ func optionOnUSOptionsCalendar(row rpc.PositionView) bool {
 		return true
 	}
 	return slices.ContainsFunc([]string{row.PrimaryExch, row.Exchange}, func(venue string) bool {
-		m, ok := venueMarket(venue)
+		m, ok := briefview.VenueMarket(venue)
 		return ok && m == marketcal.MarketUSEquity
 	})
 }
@@ -833,7 +835,7 @@ func budgetLinePnLBase(row rpc.PositionView, base string) *float64 {
 // that reduces or closes; blockers name what would stop the order in active
 // mode, and shadow mode adds shadow_mode in front of them. An ignored row's
 // line leaves the plan, which moves on to the next candidate.
-func (e *proposalEngine) budgetReductionProposals(policy protectionPolicy, status rpc.ProtectionPolicyStatus, input budgetGovernorInput, acct *rpc.AccountResult, pos *rpc.PositionsResult, sources rpc.TradeProposalSourceFingerprints, marketEvents *rpc.MarketEventsResult, scope brokerStateScope, now time.Time) ([]rpc.TradeProposal, *rpc.TradeProposalBudgetStatus) {
+func (e *proposalEngine) budgetReductionProposals(policy protectionPolicy, status rpc.ProtectionPolicyStatus, input budgetGovernorInput, acct *rpc.AccountResult, pos *rpc.PositionsResult, sources rpc.TradeProposalSourceFingerprints, marketEvents *rpc.MarketEventsResult, scope stateio.BrokerScope, now time.Time) ([]rpc.TradeProposal, *rpc.TradeProposalBudgetStatus) {
 	bucket := policy.Buckets.BudgetReduction
 	if !bucket.enabled() {
 		return nil, nil
@@ -944,8 +946,8 @@ func budgetReductionRow(policy protectionPolicy, status rpc.ProtectionPolicyStat
 	case line.perLineCut > 0 && line.totalCut > 0:
 		budget.Cap = "per_line+total"
 		reason = fmt.Sprintf("premium line is %.1f%% of declared risk capital, above the %.1f%% per-line cap (%d %s), and total premium at risk is %.1f%%, above the %.1f%% cap (%s in the reduction order: %s; %d %s); %s",
-			linePct, bucket.PerLinePctOfRiskCapital, line.perLineCut, pluralNoun(line.perLineCut, "contract"),
-			totalPct, bucket.PremiumAtRiskPctOfRiskCapital, budgetOrdinal(line.order), budgetRankingText(plan), line.totalCut, pluralNoun(line.totalCut, "contract"),
+			linePct, bucket.PerLinePctOfRiskCapital, line.perLineCut, briefview.PluralNoun(line.perLineCut, "contract"),
+			totalPct, bucket.PremiumAtRiskPctOfRiskCapital, budgetOrdinal(line.order), budgetRankingText(plan), line.totalCut, briefview.PluralNoun(line.totalCut, "contract"),
 			budgetSellClause(qty, cut, line.contracts, line.heldBy, ""))
 	case line.perLineCut > 0:
 		budget.Cap = "per_line"
@@ -964,7 +966,7 @@ func budgetReductionRow(policy protectionPolicy, status rpc.ProtectionPolicyStat
 		details = append(details, fmt.Sprintf("unrealised %s", formatBudgetMoney(*line.pnlBase, base)))
 	}
 	if qty < cut {
-		details = append(details, fmt.Sprintf("order held to %d %s by %s; the next cycle measures the remainder", qty, pluralNoun(qty, "contract"), line.heldBy))
+		details = append(details, fmt.Sprintf("order held to %d %s by %s; the next cycle measures the remainder", qty, briefview.PluralNoun(qty, "contract"), line.heldBy))
 	}
 	if effect == rpc.OrderPositionEffectClose {
 		details = append(details, "full close: the cap leaves no whole contract to keep")
@@ -1010,8 +1012,8 @@ func budgetRulebookRow(policy protectionPolicy, status rpc.ProtectionPolicyStatu
 	case line.perLineCut > 0 && line.totalCut > 0:
 		budget.Cap = "per_line+total"
 		reason = fmt.Sprintf("the line puts %.1f%% of NLV at risk, above the Rulebook's %.1f%% line limit (%d %s), and %s (%s in the reduction order: %s; %d %s); %s",
-			linePct, plan.status.PerLinePctOfNLV, line.perLineCut, pluralNoun(line.perLineCut, "contract"),
-			budgetText, budgetOrdinal(line.order), budgetRankingText(plan), line.totalCut, pluralNoun(line.totalCut, "contract"),
+			linePct, plan.status.PerLinePctOfNLV, line.perLineCut, briefview.PluralNoun(line.perLineCut, "contract"),
+			budgetText, budgetOrdinal(line.order), budgetRankingText(plan), line.totalCut, briefview.PluralNoun(line.totalCut, "contract"),
 			budgetSellClause(qty, cut, line.contracts, line.heldBy, ""))
 	case line.perLineCut > 0:
 		budget.Cap = "per_line"
@@ -1035,7 +1037,7 @@ func budgetRulebookRow(policy protectionPolicy, status rpc.ProtectionPolicyStatu
 		details = append(details, fmt.Sprintf("unrealised %s", formatBudgetMoney(*line.pnlBase, base)))
 	}
 	if qty < cut {
-		details = append(details, fmt.Sprintf("order held to %d %s by %s; the next cycle measures the remainder", qty, pluralNoun(qty, "contract"), line.heldBy))
+		details = append(details, fmt.Sprintf("order held to %d %s by %s; the next cycle measures the remainder", qty, briefview.PluralNoun(qty, "contract"), line.heldBy))
 	}
 	if effect == rpc.OrderPositionEffectClose {
 		details = append(details, "full close: the limit leaves no whole contract to keep")
@@ -1064,10 +1066,10 @@ func budgetRulebookRow(policy protectionPolicy, status rpc.ProtectionPolicyStatu
 // cap"); a held order does not reach the cap, so it drops the tail.
 func budgetSellClause(qty, cut, contracts int, heldBy, tail string) string {
 	if qty >= cut {
-		return fmt.Sprintf("sell %d of %d %s%s", qty, contracts, pluralNoun(contracts, "contract"), tail)
+		return fmt.Sprintf("sell %d of %d %s%s", qty, contracts, briefview.PluralNoun(contracts, "contract"), tail)
 	}
 	return fmt.Sprintf("sell %d of %d %s now (the plan calls for %d; %s holds one order to %d, and the next cycle measures the rest)",
-		qty, contracts, pluralNoun(contracts, "contract"), cut, heldBy, qty)
+		qty, contracts, briefview.PluralNoun(contracts, "contract"), cut, heldBy, qty)
 }
 
 // budgetOrderLimit is the most contracts one order may sell under
@@ -1157,7 +1159,7 @@ func budgetWhy(line budgetLine, withoutRulebook bool) string {
 	case n == 0:
 		parts = append(parts, "offends no open rule")
 	default:
-		parts = append(parts, fmt.Sprintf("offends %d open %s", n, pluralNoun(n, "rule")))
+		parts = append(parts, fmt.Sprintf("offends %d open %s", n, briefview.PluralNoun(n, "rule")))
 	}
 	if line.timeValuePct != nil {
 		parts = append(parts, fmt.Sprintf("%.0f%% time value", *line.timeValuePct))
@@ -1203,9 +1205,9 @@ func budgetPlanDetails(plan budgetPlan, line budgetLine) []string {
 		if at+1 < total {
 			next := plan.orders[at+1]
 			if nextLine := plan.lines[next.line]; nextLine.rank == line.rank {
-				place += fmt.Sprintf("; order %d of %d (%d %s of the same line) follows after this fill", at+2, total, next.contracts, pluralNoun(next.contracts, "contract"))
+				place += fmt.Sprintf("; order %d of %d (%d %s of the same line) follows after this fill", at+2, total, next.contracts, briefview.PluralNoun(next.contracts, "contract"))
 			} else {
-				place += fmt.Sprintf("; order %d of %d (%d %s of %s) is the next line", at+2, total, next.contracts, pluralNoun(next.contracts, "contract"), legDesc(nextLine.row))
+				place += fmt.Sprintf("; order %d of %d (%d %s of %s) is the next line", at+2, total, next.contracts, briefview.PluralNoun(next.contracts, "contract"), legDesc(nextLine.row))
 			}
 		} else {
 			place += ", the last"

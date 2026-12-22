@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -122,7 +123,7 @@ func TestWatchlistImmutableReceiptCurrentReplayAndNoopFence(t *testing.T) {
 	if _, err = replaceWatchlist(t, s, second.Symbols, 1, "stale-noop"); err == nil {
 		t.Fatal("stale noop not fenced")
 	}
-	events, err := core.LoadEvents(t.Context(), corestore.EventQuery{ScopeKey: daemonStateScope, Type: watchlistReceiptType})
+	events, err := core.LoadEvents(t.Context(), corestore.EventQuery{ScopeKey: stateio.DaemonStateScope, Type: watchlistReceiptType})
 	if err != nil || len(events) != 3 {
 		t.Fatal(len(events), err)
 	}
@@ -209,7 +210,7 @@ func TestWatchlistStrictInputUnavailableAndConflictWire(t *testing.T) {
 	if err := json.Unmarshal(output.Bytes(), &response); err != nil || response.Ok || response.Error == nil || response.Error.Code != rpc.CodeWatchlistConflict {
 		t.Fatal(output.String(), err)
 	}
-	if _, err = core.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: daemonStateScope, Kind: stateKindWatchlist, ExpectedRevision: 1, JSON: []byte(`{"version":1,"symbols":null}`)}); err != nil {
+	if _, err = core.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: stateKindWatchlist, ExpectedRevision: 1, JSON: []byte(`{"version":1,"symbols":null}`)}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = s.handleWatchlistList(t.Context()); err == nil {

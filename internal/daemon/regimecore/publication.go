@@ -12,12 +12,12 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// regimePublicationPending is an official daily close its publisher has not
+// PublicationPending is an official daily close its publisher has not
 // released although Canary read the publisher's file: an expected upstream
 // delay, not a fault in Canary, the broker or the network. OfficialDate is the
 // newest close the file holds; Since is when that gap began to hold the row
 // out of its schedule.
-type regimePublicationPending struct {
+type PublicationPending struct {
 	Publisher    string
 	Series       string
 	OfficialDate string
@@ -27,8 +27,8 @@ type regimePublicationPending struct {
 	Verdict string
 }
 
-// receiving is the data-health state text for the gap.
-func (p regimePublicationPending) receiving() string {
+// Receiving is the data-health state text for the gap.
+func (p PublicationPending) Receiving() string {
 	return fmt.Sprintf("%s publication pending · last official close %s · %s since %s", p.Publisher, p.OfficialDate, p.Verdict, p.Since.UTC().Format("2006-01-02 15:04Z"))
 }
 
@@ -36,15 +36,15 @@ func (p regimePublicationPending) receiving() string {
 // Cboe's file lagging, not by a failed read: the row carries the file's date
 // only when the read succeeded, and that date is more than one session behind
 // the last completed publication window.
-func vix3mPublicationPending(row rpc.RegimeVIXTerm, now time.Time) (regimePublicationPending, bool) {
+func vix3mPublicationPending(row rpc.RegimeVIXTerm, now time.Time) (PublicationPending, bool) {
 	if row.VIX3MCrossCheck != rpc.VIX3MCrossCheckUnverified || row.VIX3MOfficialDate == "" {
-		return regimePublicationPending{}, false
+		return PublicationPending{}, false
 	}
 	since, ok := vix3mUnverifiedSince(row.VIX3MOfficialDate, now)
 	if !ok || since.After(now) {
-		return regimePublicationPending{}, false
+		return PublicationPending{}, false
 	}
-	return regimePublicationPending{Publisher: "Cboe", Series: "VIX3M", OfficialDate: row.VIX3MOfficialDate, Since: since, Verdict: "unverified"}, true
+	return PublicationPending{Publisher: "Cboe", Series: "VIX3M", OfficialDate: row.VIX3MOfficialDate, Since: since, Verdict: "unverified"}, true
 }
 
 // vix3mUnverifiedSince is when a VIX3M file ending at officialDate stopped
@@ -60,39 +60,39 @@ func vix3mUnverifiedSince(officialDate string, now time.Time) (time.Time, bool) 
 	return end, true
 }
 
-// vixTermPublicationPending reports a VIX term row held overdue by Cboe's
+// VIXTermPublicationPending reports a VIX term row held overdue by Cboe's
 // VIX3M publication gap alone: vouched for, it would read not_due. A row
 // overdue for any other reason as well does not name the gap as its cause.
-func vixTermPublicationPending(res *rpc.RegimeSnapshotResult, nowNY time.Time) (regimePublicationPending, bool) {
+func VIXTermPublicationPending(res *rpc.RegimeSnapshotResult, nowNY time.Time) (PublicationPending, bool) {
 	if res == nil {
-		return regimePublicationPending{}, false
+		return PublicationPending{}, false
 	}
 	pending, ok := vix3mPublicationPending(res.VIXTermStructure, nowNY)
-	if !ok || vixTermCadenceClass(res, nowNY) != rpc.RegimeFreshnessOverdue {
-		return regimePublicationPending{}, false
+	if !ok || VIXTermCadenceClass(res, nowNY) != rpc.RegimeFreshnessOverdue {
+		return PublicationPending{}, false
 	}
 	vouched := *res
 	vouched.VIXTermStructure.VIX3MCrossCheck = rpc.VIX3MCrossCheckPendingPublication
-	if vixTermCadenceClass(&vouched, nowNY) != rpc.RegimeFreshnessNotDue {
-		return regimePublicationPending{}, false
+	if VIXTermCadenceClass(&vouched, nowNY) != rpc.RegimeFreshnessNotDue {
+		return PublicationPending{}, false
 	}
 	return pending, true
 }
 
-// volOfVolPublicationPending reports a VVIX row held overdue by Cboe's file
+// VolOfVolPublicationPending reports a VVIX row held overdue by Cboe's file
 // lagging: the read succeeded (status ok, or stale once a week old) and
 // carries a valid close, which is simply older than its budget allows.
-func volOfVolPublicationPending(res *rpc.RegimeSnapshotResult, nowNY time.Time) (regimePublicationPending, bool) {
+func VolOfVolPublicationPending(res *rpc.RegimeSnapshotResult, nowNY time.Time) (PublicationPending, bool) {
 	if res == nil {
-		return regimePublicationPending{}, false
+		return PublicationPending{}, false
 	}
 	row := res.VolOfVol
 	if row.Status != rpc.RegimeStatusOK && row.Status != rpc.RegimeStatusStale || row.Last == nil || *row.Last <= 0 || math.IsNaN(*row.Last) || math.IsInf(*row.Last, 0) {
-		return regimePublicationPending{}, false
+		return PublicationPending{}, false
 	}
 	date, err := time.Parse("2006-01-02", row.AsOfDate)
-	if err != nil || date.After(nowNY) || volOfVolCadenceClass(res, nowNY) != rpc.RegimeFreshnessOverdue {
-		return regimePublicationPending{}, false
+	if err != nil || date.After(nowNY) || VolOfVolCadenceClass(res, nowNY) != rpc.RegimeFreshnessOverdue {
+		return PublicationPending{}, false
 	}
 	// Overdue from the close of the second session after the file's date
 	// (volOfVolDue); outside calendar coverage, from the end of the budget.
@@ -101,9 +101,9 @@ func volOfVolPublicationPending(res *rpc.RegimeSnapshotResult, nowNY time.Time) 
 		since = date.Add(volOfVolMaxAgeDays * 24 * time.Hour)
 	}
 	if since.After(nowNY) {
-		return regimePublicationPending{}, false
+		return PublicationPending{}, false
 	}
-	return regimePublicationPending{Publisher: "Cboe", Series: "VVIX", OfficialDate: row.AsOfDate, Since: since, Verdict: "overdue"}, true
+	return PublicationPending{Publisher: "Cboe", Series: "VVIX", OfficialDate: row.AsOfDate, Since: since, Verdict: "overdue"}, true
 }
 
 // optionsSessionAfter is the nth regular US options session after date.

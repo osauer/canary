@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
@@ -26,7 +28,7 @@ const optionExitEvidenceBudget = 20 * time.Second
 
 type optionExitBookScope struct {
 	Terminal     map[int]rpc.EarningsTerminalInfo
-	Scope        brokerStateScope
+	Scope        stateio.BrokerScope
 	Session      string
 	SessionEpoch uint64
 	Generation   uint64
@@ -125,7 +127,7 @@ func (b optionExitBrokerSource) currentFailure(scope optionExitBookScope) string
 	if p.Generation != scope.Generation || optionExitEvidenceHash(scope.Terminal) != optionExitEvidenceHash(b.server.optionExitTerminalEvidence(p.Positions, b.server.orderNow())) {
 		return "portfolio_scope_changed"
 	}
-	if classifyPortfolioStreamHealth(scope.Scope, p.Health, b.server.orderNow()) != orderIntegrityHealthCurrent {
+	if classifyPortfolioStreamHealth(scope.Scope, p.Health, b.server.orderNow()) != alertshadow.OrderIntegrityHealthCurrent {
 		return "portfolio_stream_unavailable"
 	}
 	if !cachedPositionsMatchBrokerScope(p.Positions, scope.Scope) {
@@ -246,7 +248,7 @@ func (s *Server) optionExitBoundTerminalEvidence(binding *brokerWriteTransaction
 
 func optionExitScopeHash(scope optionExitBookScope) string {
 	return optionExitEvidenceHash(struct {
-		Scope      brokerStateScope
+		Scope      stateio.BrokerScope
 		Session    string
 		Generation uint64
 		Base       string
@@ -278,7 +280,7 @@ func optionExitContract(row rpc.PositionView) (rpc.ContractParams, bool) {
 // the denominator. Average cost and every option identity field must agree.
 func optionExitScopeFailure(scope optionExitBookScope, pos *rpc.PositionsResult, now time.Time) string {
 	if pos == nil || !brokerScopeConcrete(scope.Scope) || scope.Session == "" || scope.SessionEpoch == 0 || scope.Generation == 0 || scope.BaseCurrency == "" ||
-		scope.Generation != scope.Health.ProjectionGeneration || classifyPortfolioStreamHealth(scope.Scope, scope.Health, now) != orderIntegrityHealthCurrent || !cachedPositionsMatchBrokerScope(scope.Positions, scope.Scope) {
+		scope.Generation != scope.Health.ProjectionGeneration || classifyPortfolioStreamHealth(scope.Scope, scope.Health, now) != alertshadow.OrderIntegrityHealthCurrent || !cachedPositionsMatchBrokerScope(scope.Positions, scope.Scope) {
 		return "portfolio_scope_invalid"
 	}
 	rows := make(map[int]rpc.PositionView)

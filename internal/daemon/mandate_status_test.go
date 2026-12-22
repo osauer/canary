@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v4/internal/mandate"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -68,10 +69,10 @@ func TestMandateVerdictCarriesStatusSince(t *testing.T) {
 		t.Fatalf("an unchanged status moved the clock to %s", res.StatusSince)
 	}
 	c := srv.policies.riskPolicies.active
-	session := mandateSessionDate(later)
+	session := riskcapital.MandateSessionDate(later)
 	pnl := 100.0
-	st.ObserveWithPnL(300000, mandatePnLReading{DailyBase: &pnl, Session: session}, later.Add(-90*time.Second), c, testLiveObserveScope, true)
-	st.ObserveWithPnL(280000, mandatePnLReading{DailyBase: &pnl, Session: session}, later.Add(-time.Minute), c, testLiveObserveScope, true)
+	st.ObserveWithPnL(300000, riskcapital.MandatePnLReading{DailyBase: &pnl, Session: session}, later.Add(-90*time.Second), c, testLiveObserveScope, true)
+	st.ObserveWithPnL(280000, riskcapital.MandatePnLReading{DailyBase: &pnl, Session: session}, later.Add(-time.Minute), c, testLiveObserveScope, true)
 	res = srv.evaluateMandate(t.Context(), false)
 	if res.Verdict.Status != mandate.StatusUnknown || !res.StatusSince.Equal(later) {
 		t.Fatalf("unknown verdict since %s, want %s (%s)", res.StatusSince, later, res.Verdict.Status)

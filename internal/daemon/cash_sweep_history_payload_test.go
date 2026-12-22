@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -36,14 +37,14 @@ func TestCashSweepHistorySnapshotFitsObserverWithoutLosingAudit(t *testing.T) {
 		st.CalibrationStudies = append(st.CalibrationStudies, risk.CashSweepCalibrationStudy{Sessions: sessions, Source: "frozen_synthetic", State: "partial", PolicyFingerprint: "synthetic-policy", AsOf: now, HorizonEnd: now.Add(time.Duration(sessions) * 24 * time.Hour), WorstLossEUR: new(10000.), NAVAfterEUR: new(250000.), ProtectedFloor: new(200000.), ExitComplete: new(false), ExitFrictionEUR: new(100.), Gaps: []string{"stressed_broker_margin_unavailable", "scenario_acceptance_uncommissioned", "assignment_exit_cash_timing_unreconciled"}})
 	}
 	policy := cashSweepTestPolicy("shadow", 100000)
-	scope := brokerStateScope{Account: "UTEST", Mode: "paper"}
+	scope := stateio.BrokerScope{Account: "UTEST", Mode: "paper"}
 	for i := range 20 {
 		st.Currencies[0].Cash = new(20000. + float64(i))
 		if err := e.persistCashSweepTrace(t.Context(), policy, rpc.TradeProposalSourceFingerprints{}, scope, now.Add(time.Duration(i)*time.Minute), &st); err != nil {
 			t.Fatal(err)
 		}
 	}
-	e.scope = func() brokerStateScope { return scope }
+	e.scope = func() stateio.BrokerScope { return scope }
 	e.snapshot = rpc.TradeProposalSnapshot{Kind: rpc.TradeProposalSnapshotKind, SchemaVersion: rpc.TradeProposalSnapshotSchemaVersion, AsOf: now, Revision: "synthetic-revision", AccountID: scope.Account, AccountMode: scope.Mode, Proposals: []rpc.TradeProposal{}, CashSweep: &st}
 	full, err := json.Marshal(e.snapshot)
 	if err != nil {

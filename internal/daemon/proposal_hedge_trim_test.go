@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/earnings"
 	"github.com/osauer/canary/v4/internal/mandate"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
@@ -178,10 +179,10 @@ func TestHedgeListedPutIsNeverAutomatic(t *testing.T) {
 			OptionExit: &rpc.TradeProposalOptionExit{Kind: risk.OptionExitActionLoss},
 			Contract:   rpc.ContractParams{ConID: 9931, Symbol: symbol, SecType: "OPT", Right: right, Expiry: "20270115", Strike: 400, Multiplier: 100}}
 	}
-	if bucket := engine.automaticBucket(sale("SYNA", "P")); bucket != preAuthorisedBucketOptionLossExit {
+	if bucket := engine.automaticBucket(sale("SYNA", "P")); bucket != rpc.PreAuthorisedBucketOptionLossExit {
 		t.Fatalf("a single-name put loss exit maps to %q, want the loss-exit bucket", bucket)
 	}
-	if bucket := engine.automaticBucket(sale(hedge, "C")); bucket != preAuthorisedBucketOptionLossExit {
+	if bucket := engine.automaticBucket(sale(hedge, "C")); bucket != rpc.PreAuthorisedBucketOptionLossExit {
 		t.Fatalf("an index call loss exit maps to %q, want the loss-exit bucket", bucket)
 	}
 	if bucket := engine.automaticBucket(sale(hedge, "P")); bucket != "" {
@@ -191,7 +192,7 @@ func TestHedgeListedPutIsNeverAutomatic(t *testing.T) {
 	// waits for the owner too.
 	budget := sale(hedge, "P")
 	budget.Bucket, budget.OptionExit = rpc.TradeProposalBucketBudgetReduction, nil
-	if automaticBucketFor(budget) != preAuthorisedBucketBudgetReduction || engine.automaticBucket(budget) != "" {
+	if automaticBucketFor(budget) != rpc.PreAuthorisedBucketBudgetReduction || engine.automaticBucket(budget) != "" {
 		t.Fatalf("an index put budget row maps to %q", engine.automaticBucket(budget))
 	}
 }
@@ -294,11 +295,11 @@ func TestMandateCountsTheProtectionTheTrimNames(t *testing.T) {
 func TestHedgeTrimPlanLeavesOutAReviewedDeadStock(t *testing.T) {
 	const deadConID = 900301
 	base := mandateTestNow
-	record := earningsTerminalRecord{Contract: earningsTerminalContract{ConID: deadConID, Symbol: "SYNTHDEAD", SecType: "STK"}, Classification: earningsTerminalClassEquityCancelled,
+	record := earnings.TerminalRecord{Contract: earnings.TerminalContract{ConID: deadConID, Symbol: "SYNTHDEAD", SecType: "STK"}, Classification: earnings.TerminalClassEquityCancelled,
 		EffectiveDate: "2026-08-01", VerifiedAt: base.Add(-time.Hour), RevalidateAfter: base.Add(24 * time.Hour)}
 	server := &Server{
 		earningsState: earningsRuntime{
-			earningsTerminal: newTerminalStoreForTest(2, base, record),
+			earningsTerminal: earnings.NewTerminalStoreForTest(2, base, record),
 		},
 	}
 	engine := &proposalEngine{server: server}

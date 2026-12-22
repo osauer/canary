@@ -6,16 +6,17 @@ package daemon
 import (
 	"bytes"
 	"context"
-	"github.com/osauer/canary/v4/internal/config"
-	"github.com/osauer/canary/v4/internal/discover"
-	"github.com/osauer/canary/v4/internal/marketcal"
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 	"net"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/discover"
+	"github.com/osauer/canary/v4/internal/marketcal"
+	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 func scheduleTime(t *testing.T, s string) time.Time {

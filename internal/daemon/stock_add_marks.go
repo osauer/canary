@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -104,7 +105,7 @@ func stockAddAccountMarkCurrent(broker *orderPreviewBrokerAuthority, was stockAd
 // conID: every buy (a buy spends cash the Add sizes from) and every order
 // on this contract. Another client's sell of another contract changes
 // nothing the Add reads.
-func stockAddOrderMark(orders []ibkrlib.OrderLifecycleEvent, conID int, scope brokerStateScope) string {
+func stockAddOrderMark(orders []ibkrlib.OrderLifecycleEvent, conID int, scope stateio.BrokerScope) string {
 	var marks []string
 	for _, o := range brokerWorkingOrders(ibkrlib.OpenOrderSnapshot{Complete: true, Orders: orders}, nil, scope) {
 		ev := o.Order

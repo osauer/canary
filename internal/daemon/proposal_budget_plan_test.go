@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -147,7 +148,7 @@ func TestBudgetRulebookReviewIsAdvisory(t *testing.T) {
 	input := budgetPlanInput()
 	input.RulebookStatus.Review = rpc.PolicyReviewUnreviewed
 	const unreviewed = "Rulebook limits: Canary's defaults, not yet reviewed"
-	rows, st := (&proposalEngine{}).budgetReductionProposals(budgetPlanPolicy(rpc.BudgetReductionModeActive, 1e9), rpc.ProtectionPolicyStatus{}, input, nil, budgetPlanBook(), rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now)
+	rows, st := (&proposalEngine{}).budgetReductionProposals(budgetPlanPolicy(rpc.BudgetReductionModeActive, 1e9), rpc.ProtectionPolicyStatus{}, input, nil, budgetPlanBook(), rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 	budgetRowsFollowTheMode(t, st, rows, rpc.BudgetReductionModeActive, rpc.BudgetRulebookUnreviewed, unreviewed)
 	if counts := proposalCounts(rows, "EUR"); counts.Actionable != 2 || counts.BudgetReductionShadow != 0 {
 		t.Fatalf("counts = %+v", counts)
@@ -159,18 +160,18 @@ func TestBudgetRulebookReviewIsAdvisory(t *testing.T) {
 
 	// A configured shadow mode is the only way the rows go to shadow, and
 	// shadow_mode is then their only refusal.
-	rows, st = (&proposalEngine{}).budgetReductionProposals(budgetPlanPolicy(rpc.BudgetReductionModeShadow, 1e9), rpc.ProtectionPolicyStatus{}, input, nil, budgetPlanBook(), rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now)
+	rows, st = (&proposalEngine{}).budgetReductionProposals(budgetPlanPolicy(rpc.BudgetReductionModeShadow, 1e9), rpc.ProtectionPolicyStatus{}, input, nil, budgetPlanBook(), rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 	budgetRowsFollowTheMode(t, st, rows, rpc.BudgetReductionModeShadow, rpc.BudgetRulebookUnreviewed, unreviewed)
 
 	// Reviewed: the same rows without the advisory line.
 	input.RulebookStatus = reviewedRulebookStatus()
-	rows, st = (&proposalEngine{}).budgetReductionProposals(budgetPlanPolicy(rpc.BudgetReductionModeActive, 1e9), rpc.ProtectionPolicyStatus{}, input, nil, budgetPlanBook(), rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now)
+	rows, st = (&proposalEngine{}).budgetReductionProposals(budgetPlanPolicy(rpc.BudgetReductionModeActive, 1e9), rpc.ProtectionPolicyStatus{}, input, nil, budgetPlanBook(), rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 	budgetRowsFollowTheMode(t, st, rows, rpc.BudgetReductionModeActive, rpc.BudgetRulebookReviewed, "")
 
 	// The declared-risk-capital basis sells against the owner's own caps:
 	// it reads no Rulebook limits, so it names no review state.
 	declared := budgetLatchedInput()
-	declaredRows, st := (&proposalEngine{}).budgetReductionProposals(budgetTestPolicy(rpc.BudgetReductionModeActive, 20, 15), rpc.ProtectionPolicyStatus{}, declared, nil, budgetTestBook(), rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now)
+	declaredRows, st := (&proposalEngine{}).budgetReductionProposals(budgetTestPolicy(rpc.BudgetReductionModeActive, 20, 15), rpc.ProtectionPolicyStatus{}, declared, nil, budgetTestBook(), rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 	if st.Shadow || st.ShadowReason != "" || st.RulebookReview != "" || len(declaredRows) == 0 {
 		t.Fatalf("declared basis status = %+v", st)
 	}
@@ -199,7 +200,7 @@ func TestBudgetFollowsTheModeInEveryRulebookReviewState(t *testing.T) {
 		input := budgetPlanInput()
 		input.RulebookStatus = gathered.RulebookStatus
 		for _, mode := range []string{rpc.BudgetReductionModeActive, rpc.BudgetReductionModeShadow} {
-			rows, st := (&proposalEngine{}).budgetReductionProposals(budgetPlanPolicy(mode, 1e9), rpc.ProtectionPolicyStatus{}, input, nil, budgetPlanBook(), rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now)
+			rows, st := (&proposalEngine{}).budgetReductionProposals(budgetPlanPolicy(mode, 1e9), rpc.ProtectionPolicyStatus{}, input, nil, budgetPlanBook(), rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 			budgetRowsFollowTheMode(t, st, rows, mode, review, note)
 		}
 	}
@@ -255,7 +256,7 @@ func TestBudgetGovernorInputReadsTheReviewAndTheHeldRulebookResult(t *testing.T)
 	policy, _ := m.Active()
 	fp := rpc.Fingerprint{Version: rpc.RulebookPolicyFingerprintVersion, Key: policy.FingerprintKey()}
 	srv.rules.lastRules, srv.rules.lastRulesAt = &rpc.RulesResult{AsOf: now, PolicyFingerprint: &fp, Rules: budgetPlanRules().Rules}, now
-	srv.rules.lastRulesScope = brokerStateScope{Account: "DU1234567", Mode: rpc.AccountModePaper}
+	srv.rules.lastRulesScope = stateio.BrokerScope{Account: "DU1234567", Mode: rpc.AccountModePaper}
 
 	in := (&proposalEngine{server: srv}).budgetGovernorInput(nil, now)
 	if in.RulebookStatus.Review != rpc.PolicyReviewUnreviewed || in.RulebookStatus.Path != path || in.Rules == nil || len(in.Rules.Rules) != len(budgetPlanRules().Rules) {
@@ -280,7 +281,7 @@ func TestBudgetGovernorInputReadsTheReviewAndTheHeldRulebookResult(t *testing.T)
 // says so.
 func TestBudgetRankingReliefThenTimeValueThenLoss(t *testing.T) {
 	now := optionExitTestTime()
-	rows, st := (&proposalEngine{}).budgetReductionProposals(budgetPlanPolicy(rpc.BudgetReductionModeActive, 1e9), rpc.ProtectionPolicyStatus{}, budgetPlanInput(), nil, budgetPlanBook(), rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now)
+	rows, st := (&proposalEngine{}).budgetReductionProposals(budgetPlanPolicy(rpc.BudgetReductionModeActive, 1e9), rpc.ProtectionPolicyStatus{}, budgetPlanInput(), nil, budgetPlanBook(), rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 	assertBudgetRowsReduceOnly(t, rows, budgetPlanBook())
 	byID := budgetRowsByConID(rows)
 	if len(rows) != 2 || byID[701].Quantity != 4 || byID[701].Budget.Order != 1 || byID[702].Quantity != 2 || byID[702].Budget.Order != 2 || st.RankingWithoutRulebook {
@@ -304,7 +305,7 @@ func TestBudgetRankingReliefThenTimeValueThenLoss(t *testing.T) {
 	// a 40% cap of 50,000 is 12,000 over, and no line exceeds 20%.
 	declared := budgetLatchedInput()
 	declared.Rulebook, declared.Rules = budgetPlanInput().Rulebook, budgetPlanRules()
-	rows, _ = (&proposalEngine{}).budgetReductionProposals(budgetTestPolicy(rpc.BudgetReductionModeActive, 40, 20), rpc.ProtectionPolicyStatus{}, declared, nil, budgetPlanBook(), rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now)
+	rows, _ = (&proposalEngine{}).budgetReductionProposals(budgetTestPolicy(rpc.BudgetReductionModeActive, 40, 20), rpc.ProtectionPolicyStatus{}, declared, nil, budgetPlanBook(), rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 	if byID := budgetRowsByConID(rows); len(rows) != 2 || byID[701].Quantity != 4 || byID[702].Quantity != 2 {
 		t.Fatalf("declared basis rows = %+v", byID)
 	}
@@ -313,7 +314,7 @@ func TestBudgetRankingReliefThenTimeValueThenLoss(t *testing.T) {
 	// 100%, AAA 50%), and the status and reason say so.
 	input := budgetPlanInput()
 	input.Rules = nil
-	rows, st = (&proposalEngine{}).budgetReductionProposals(budgetPlanPolicy(rpc.BudgetReductionModeActive, 1e9), rpc.ProtectionPolicyStatus{}, input, nil, budgetPlanBook(), rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now)
+	rows, st = (&proposalEngine{}).budgetReductionProposals(budgetPlanPolicy(rpc.BudgetReductionModeActive, 1e9), rpc.ProtectionPolicyStatus{}, input, nil, budgetPlanBook(), rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 	byID = budgetRowsByConID(rows)
 	if !st.RankingWithoutRulebook || byID[702].Quantity != 4 || byID[701].Quantity != 2 || len(rows) != 2 ||
 		!strings.Contains(byID[701].Reason, "no current Rulebook result, so most time value first, then largest loss") ||
@@ -366,7 +367,7 @@ func TestBudgetRankTieBreaks(t *testing.T) {
 func TestBudgetPlanCandidatesCyclesAndDetails(t *testing.T) {
 	now := optionExitTestTime()
 	// 4,000 per order at 2,000 a contract: AAA's 4 go in two cycles.
-	rows, st := (&proposalEngine{}).budgetReductionProposals(budgetPlanPolicy(rpc.BudgetReductionModeActive, 4000), rpc.ProtectionPolicyStatus{}, budgetPlanInput(), nil, budgetPlanBook(), rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now)
+	rows, st := (&proposalEngine{}).budgetReductionProposals(budgetPlanPolicy(rpc.BudgetReductionModeActive, 4000), rpc.ProtectionPolicyStatus{}, budgetPlanInput(), nil, budgetPlanBook(), rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 	raw, err := json.Marshal(st)
 	if err != nil {
 		t.Fatal(err)
@@ -429,7 +430,7 @@ func TestBudgetPlanCandidatesCyclesAndDetails(t *testing.T) {
 	}
 
 	// Unheld, the next order is the next line.
-	rows, st = (&proposalEngine{}).budgetReductionProposals(budgetPlanPolicy(rpc.BudgetReductionModeActive, 1e9), rpc.ProtectionPolicyStatus{}, budgetPlanInput(), nil, budgetPlanBook(), rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now)
+	rows, st = (&proposalEngine{}).budgetReductionProposals(budgetPlanPolicy(rpc.BudgetReductionModeActive, 1e9), rpc.ProtectionPolicyStatus{}, budgetPlanInput(), nil, budgetPlanBook(), rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 	if aaa := budgetRowsByConID(rows)[701]; len(st.Plan) != 2 || st.Plan[1].Cycle != 1 ||
 		!slices.Contains(aaa.Details, "order 1 of 2 in the plan; order 2 of 2 (2 contracts of BBB 20261218 C 100) is the next line") {
 		t.Fatalf("unheld plan %+v details %q", st.Plan, aaa.Details)
@@ -449,10 +450,10 @@ func TestBudgetIgnoredLineMovesThePlanToTheNextCandidate(t *testing.T) {
 	engine := &proposalEngine{ignored: map[string]struct{}{}}
 	for _, row := range book.Options {
 		if row.ConID == 701 {
-			engine.ignored[scopedIgnoreKey(brokerStateScope{}, budgetRowKey(row))] = struct{}{}
+			engine.ignored[scopedIgnoreKey(stateio.BrokerScope{}, budgetRowKey(row))] = struct{}{}
 		}
 	}
-	rows, st := engine.budgetReductionProposals(budgetPlanPolicy(rpc.BudgetReductionModeActive, 1e9), rpc.ProtectionPolicyStatus{}, budgetPlanInput(), nil, book, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, optionExitTestTime())
+	rows, st := engine.budgetReductionProposals(budgetPlanPolicy(rpc.BudgetReductionModeActive, 1e9), rpc.ProtectionPolicyStatus{}, budgetPlanInput(), nil, book, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, optionExitTestTime())
 	byID := budgetRowsByConID(rows)
 	if _, ok := byID[701]; ok || len(rows) != 2 || byID[702].Quantity != 4 || byID[703].Quantity != 2 || st.Rows != 2 {
 		t.Fatalf("rows %+v", byID)

@@ -14,7 +14,7 @@ import (
 )
 
 // ProjectionPosition reports where a derived projector stands relative to the
-// current authoritative regime snapshot publication.
+// Current authoritative regime snapshot publication.
 type ProjectionPosition uint8
 
 const (
@@ -32,16 +32,16 @@ type StreakProjectionPlan struct {
 	Previous     *SnapshotPublication
 }
 
-func exactRegimeSnapshotPublication(left, right SnapshotPublication) bool {
+func ExactSnapshotPublication(left, right SnapshotPublication) bool {
 	return left.Revision == right.Revision && left.PublishedAt.Equal(right.PublishedAt) && left.Fingerprint == right.Fingerprint
 }
 
 // Publication returns the committed snapshot's publication identity and payload.
-func (cache *regimeSnapshotCache) Publication() (SnapshotPublication, *rpc.RegimeSnapshotResult, error) {
+func (cache *SnapshotCache) Publication() (SnapshotPublication, *rpc.RegimeSnapshotResult, error) {
 	if cache == nil {
 		return SnapshotPublication{}, nil, errors.New("regime snapshot cache is unavailable")
 	}
-	view, err := cache.current()
+	view, err := cache.Current()
 	if err != nil {
 		return SnapshotPublication{}, nil, err
 	}
@@ -195,15 +195,15 @@ func (s *StreakStore) regimeProjectionPosition(plan StreakProjectionPlan) (Proje
 		return 0, err
 	}
 	publication := plan.Publication
-	if s.stateExists && hasAnyRegimeSnapshotPublicationIdentity(s.publication) {
+	if s.stateExists && HasAnySnapshotPublicationIdentity(s.publication) {
 		switch {
-		case exactRegimeSnapshotPublication(s.publication, publication):
+		case ExactSnapshotPublication(s.publication, publication):
 			return ProjectionCurrent, nil
 		case s.publication.Revision > publication.Revision:
 			return 0, fmt.Errorf("regime streak projection revision %d is ahead of snapshot revision %d", s.publication.Revision, publication.Revision)
 		case s.publication.Revision == publication.Revision:
 			return 0, fmt.Errorf("regime streak projection diverges at snapshot revision %d", publication.Revision)
-		case plan.Previous != nil && exactRegimeSnapshotPublication(s.publication, *plan.Previous):
+		case plan.Previous != nil && ExactSnapshotPublication(s.publication, *plan.Previous):
 			return ProjectionPrevious, nil
 		case plan.Previous != nil && s.publication.Revision == plan.Previous.Revision:
 			return 0, fmt.Errorf("regime streak projection diverges from receipted revision %d", plan.Previous.Revision)
@@ -239,17 +239,17 @@ func streakEntriesDifferOnlyInLastValue(stored, derived map[string]StreakEntry) 
 
 func projectedRegimeStreakEntries(current map[string]StreakEntry, snapshot *rpc.RegimeSnapshotResult, publication SnapshotPublication) (map[string]StreakEntry, error) {
 	next := cloneStreakEntries(current)
-	lastSession := nyTradingSessionKey(nyTime(snapshot.AsOf))
-	for _, indicator := range streakIndicators {
-		key := indicator.key()
-		_, meta, streak := regimeDecisionRowView(snapshot, key)
+	lastSession := NYTradingSessionKey(NYTime(snapshot.AsOf))
+	for _, indicator := range StreakIndicators {
+		key := indicator.Key()
+		_, meta, streak := DecisionRowView(snapshot, key)
 		if streak == nil {
 			continue
 		}
 		if streak.Sessions <= 0 || streak.Since == "" || (streak.Band != "green" && streak.Band != "yellow" && streak.Band != "red") {
 			return nil, fmt.Errorf("reconcile regime streak %s: invalid served streak", key)
 		}
-		_, value := indicator.bandAndValue(snapshot)
+		_, value := indicator.BandAndValue(snapshot)
 		prior, existed := next[key]
 		sameStreak := prior.LastBand == streak.Band && prior.SinceDate == streak.Since
 		lastSessionForTarget := lastSession
@@ -284,9 +284,9 @@ func projectedRegimeStreakEntries(current map[string]StreakEntry, snapshot *rpc.
 }
 
 func validateRegimeStreakEntries(entries map[string]StreakEntry) error {
-	known := make(map[string]struct{}, len(streakIndicators))
-	for _, indicator := range streakIndicators {
-		known[indicator.key()] = struct{}{}
+	known := make(map[string]struct{}, len(StreakIndicators))
+	for _, indicator := range StreakIndicators {
+		known[indicator.Key()] = struct{}{}
 	}
 	for key, entry := range entries {
 		if _, ok := known[key]; !ok {
@@ -317,7 +317,7 @@ func cloneStreakEntries(in map[string]StreakEntry) map[string]StreakEntry {
 	return out
 }
 
-func regimeDecisionRowView(res *rpc.RegimeSnapshotResult, key string) (string, rpc.RegimeIndicatorMeta, *rpc.StreakInfo) {
+func DecisionRowView(res *rpc.RegimeSnapshotResult, key string) (string, rpc.RegimeIndicatorMeta, *rpc.StreakInfo) {
 	switch key {
 	case StreakKeyVIXTerm:
 		return res.VIXTermStructure.Status, res.VIXTermStructure.RegimeIndicatorMeta, res.VIXTermStructure.Streak

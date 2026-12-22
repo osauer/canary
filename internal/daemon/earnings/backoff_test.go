@@ -46,29 +46,29 @@ func TestEarningsRefusedProviderBacksOff(t *testing.T) {
 	var requests atomic.Int32
 	refuse.Store(true)
 	srv := refusingEarningsServer(t, &refuse, &requests)
-	cache := newEarningsCacheCold(t.TempDir(), nil, nil)
+	cache := NewCacheCold(t.TempDir(), nil, nil)
 	cache.fetchURL = srv.URL + "/api/analyst/%s/earnings-date"
 	now := time.Date(2026, 12, 19, 6, 0, 0, 0, time.UTC)
 	cache.clock = func() time.Time { return now }
-	target := earningsRefreshTarget{Symbol: "SYNTH"}
+	target := RefreshTarget{Symbol: "SYNTH"}
 
 	nextDelay := func() time.Duration {
 		t.Helper()
-		attempt := cache.symbols["SYNTH"].Providers[earningsNasdaqProvider].LastAttempt
+		attempt := cache.symbols["SYNTH"].Providers[NasdaqProvider].LastAttempt
 		if attempt.NextAttempt == nil {
 			t.Fatal("attempt has no next attempt")
 		}
 		return attempt.NextAttempt.Sub(attempt.CompletedAt)
 	}
 	advanceToNext := func() {
-		attempt := cache.symbols["SYNTH"].Providers[earningsNasdaqProvider].LastAttempt
+		attempt := cache.symbols["SYNTH"].Providers[NasdaqProvider].LastAttempt
 		now = *attempt.NextAttempt
 	}
 
 	want := []time.Duration{15 * time.Minute, 30 * time.Minute, time.Hour, 2 * time.Hour, 4 * time.Hour, 4 * time.Hour}
 	for i, delay := range want {
-		cache.refreshTarget(context.Background(), target)
-		attempt := cache.symbols["SYNTH"].Providers[earningsNasdaqProvider].LastAttempt
+		cache.RefreshTarget(context.Background(), target)
+		attempt := cache.symbols["SYNTH"].Providers[NasdaqProvider].LastAttempt
 		if attempt.Status != rpc.EarningsStatusTransportFailure || attempt.LastFailure == nil || !attempt.LastFailure.Retryable {
 			t.Fatalf("refusal %d recorded %+v, want a retryable transport failure", i+1, attempt)
 		}
@@ -86,17 +86,17 @@ func TestEarningsRefusedProviderBacksOff(t *testing.T) {
 	}
 
 	refuse.Store(false)
-	cache.refreshTarget(context.Background(), target)
-	if got := cache.symbols["SYNTH"].Providers[earningsNasdaqProvider].LastAttempt.Status; got != rpc.EarningsStatusDate {
+	cache.RefreshTarget(context.Background(), target)
+	if got := cache.symbols["SYNTH"].Providers[NasdaqProvider].LastAttempt.Status; got != rpc.EarningsStatusDate {
 		t.Fatalf("answer recorded %q, want date", got)
 	}
-	if got := nextDelay(); got != earningsFreshWindow {
-		t.Fatalf("answer refreshes after %s, want %s", got, earningsFreshWindow)
+	if got := nextDelay(); got != FreshWindow {
+		t.Fatalf("answer refreshes after %s, want %s", got, FreshWindow)
 	}
 
 	refuse.Store(true)
 	advanceToNext()
-	cache.refreshTarget(context.Background(), target)
+	cache.RefreshTarget(context.Background(), target)
 	if got := nextDelay(); got != earningsFailureRetry {
 		t.Fatalf("first refusal after an answer retries after %s, want %s", got, earningsFailureRetry)
 	}
@@ -107,9 +107,9 @@ func TestEarningsRefusedProviderBacksOff(t *testing.T) {
 func TestEarningsBackoffReadsStoredAttempt(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 12, 19, 6, 0, 0, 0, time.UTC)
-	refused := func(stage string, retryable bool, delay time.Duration) earningsProviderAttempt {
+	refused := func(stage string, retryable bool, delay time.Duration) ProviderAttempt {
 		next := at.Add(delay)
-		return earningsProviderAttempt{
+		return ProviderAttempt{
 			Status: rpc.EarningsStatusTransportFailure, AttemptedAt: at, CompletedAt: at, NextAttempt: &next,
 			LastFailure: &rpc.SourceFailure{Code: rpc.SourceFailureTransportFailed, Stage: stage, FailedAt: at, Retryable: retryable},
 		}
@@ -118,14 +118,14 @@ func TestEarningsBackoffReadsStoredAttempt(t *testing.T) {
 	later := at.Add(time.Hour)
 	for _, tc := range []struct {
 		name     string
-		previous earningsProviderAttempt
+		previous ProviderAttempt
 		want     time.Duration
 	}{
-		{"no previous attempt", earningsProviderAttempt{}, earningsFailureRetry},
+		{"no previous attempt", ProviderAttempt{}, earningsFailureRetry},
 		{"after one refusal", refused(rpc.SourceFailureStageNasdaqRequest, true, earningsFailureRetry), 2 * earningsFailureRetry},
-		{"at the cap", refused(rpc.SourceFailureStageNasdaqRequest, true, sourceRefusalRetryMax), sourceRefusalRetryMax},
-		{"after a non-retryable failure", refused(rpc.SourceFailureStageNasdaqRequest, false, earningsNonRetryableFailureRetry), earningsFailureRetry},
-		{"after a contract-resolution retry", refused(rpc.SourceFailureStageWSHContractResolve, true, earningsContractResolutionRetry), earningsFailureRetry},
+		{"at the cap", refused(rpc.SourceFailureStageNasdaqRequest, true, SourceRefusalRetryMax), SourceRefusalRetryMax},
+		{"after a non-retryable failure", refused(rpc.SourceFailureStageNasdaqRequest, false, NonRetryableFailureRetry), earningsFailureRetry},
+		{"after a contract-resolution retry", refused(rpc.SourceFailureStageWSHContractResolve, true, ContractResolutionRetry), earningsFailureRetry},
 	} {
 		got := earningsNextAttempt(rpc.EarningsStatusTransportFailure, failure, later, tc.previous).Sub(later)
 		if got != tc.want {
@@ -143,42 +143,42 @@ func TestEarningsDataHealthRow(t *testing.T) {
 	var refuse atomic.Bool
 	var requests atomic.Int32
 	srv := refusingEarningsServer(t, &refuse, &requests)
-	cache := newEarningsCacheCold(t.TempDir(), nil, nil)
+	cache := NewCacheCold(t.TempDir(), nil, nil)
 	cache.fetchURL = srv.URL + "/api/analyst/%s/earnings-date"
 	start := time.Date(2026, 12, 19, 6, 0, 0, 0, time.UTC)
 	now := start
 	cache.clock = func() time.Time { return now }
 
-	if row := earningsDataHealth(cache, now); row.State != "not_due" || !row.Required || row.ID != earningsHealthSourceID {
+	if row := DataHealth(cache, now); row.State != "not_due" || !row.Required || row.ID != HealthSourceID {
 		t.Fatalf("no refresh yet: %+v, want a required not_due row", row)
 	}
 
-	cache.refreshTarget(context.Background(), earningsRefreshTarget{Symbol: "SYNTH"})
-	row := earningsDataHealth(cache, now)
+	cache.RefreshTarget(context.Background(), RefreshTarget{Symbol: "SYNTH"})
+	row := DataHealth(cache, now)
 	if row.State != "current" || !row.ReceivedAt.Equal(start) || row.Failure != nil {
 		t.Fatalf("after an answer: %+v, want current received at %s", row, start)
 	}
 
 	refuse.Store(true)
-	now = start.Add(earningsFreshWindow)
-	cache.refreshTarget(context.Background(), earningsRefreshTarget{Symbol: "SYNTH"})
-	row = earningsDataHealth(cache, now)
+	now = start.Add(FreshWindow)
+	cache.RefreshTarget(context.Background(), RefreshTarget{Symbol: "SYNTH"})
+	row = DataHealth(cache, now)
 	if row.State != "current" || len(row.ProblemIDs) != 0 || row.Detail == "" {
 		t.Fatalf("refused within the daily cadence: %+v, want current with the refusal in the detail", row)
 	}
 
-	now = start.Add(earningsFreshWindow + earningsFailureRetry)
-	cache.refreshTarget(context.Background(), earningsRefreshTarget{Symbol: "SYNTH"})
-	row = earningsDataHealth(cache, now)
+	now = start.Add(FreshWindow + earningsFailureRetry)
+	cache.RefreshTarget(context.Background(), RefreshTarget{Symbol: "SYNTH"})
+	row = DataHealth(cache, now)
 	if row.State != "limited" || len(row.ProblemIDs) != 1 || row.Failure == nil || row.Failure.Code != rpc.SourceFailureTransportFailed || row.NextAttempt.IsZero() {
 		t.Fatalf("refused past the daily cadence: %+v, want limited with the failure and next attempt", row)
 	}
 
-	fresh := newEarningsCacheCold(t.TempDir(), nil, nil)
+	fresh := NewCacheCold(t.TempDir(), nil, nil)
 	fresh.fetchURL = cache.fetchURL
 	fresh.clock = cache.clock
-	fresh.refreshTarget(context.Background(), earningsRefreshTarget{Symbol: "SYNTH"})
-	if row := earningsDataHealth(fresh, now); row.State != "unavailable" || len(row.ProblemIDs) != 1 {
+	fresh.RefreshTarget(context.Background(), RefreshTarget{Symbol: "SYNTH"})
+	if row := DataHealth(fresh, now); row.State != "unavailable" || len(row.ProblemIDs) != 1 {
 		t.Fatalf("never answered: %+v, want unavailable", row)
 	}
 }
@@ -193,41 +193,41 @@ func TestEarningsDataHealthUsesEntitledWSHDuringNasdaqRefusal(t *testing.T) {
 	var refuse atomic.Bool
 	var requests atomic.Int32
 	srv := refusingEarningsServer(t, &refuse, &requests)
-	cache := newEarningsCacheCold(t.TempDir(), nil, nil)
+	cache := NewCacheCold(t.TempDir(), nil, nil)
 	cache.fetchURL = srv.URL + "/api/analyst/%s/earnings-date"
 	start := time.Date(2026, 12, 16, 15, 0, 0, 0, time.UTC)
 	now := start
 	cache.clock = func() time.Time { return now }
 
-	wshAccess := earningsSecondaryNotEntitled
+	wshAccess := SecondaryNotEntitled
 	failBroken := false
-	cache.setSecondaryEntitlementProbe(func(context.Context) earningsSecondaryAccess {
+	cache.SetSecondaryEntitlementProbe(func(context.Context) SecondaryAccess {
 		return wshAccess
 	})
-	if err := cache.setSecondaryProvider(earningsWSHProvider, func(_ context.Context, sym string) (earningsProviderFetchResult, error) {
+	if err := cache.SetSecondaryProvider(WSHProvider, func(_ context.Context, sym string) (ProviderFetchResult, error) {
 		if sym == "BROKEN" && failBroken {
-			return transportFailureResult(rpc.SourceFailureTimeout, rpc.SourceFailureStageWSHEvent, true, now), fmt.Errorf("wsh timeout")
+			return TransportFailureResult(rpc.SourceFailureTimeout, rpc.SourceFailureStageWSHEvent, true, now), fmt.Errorf("wsh timeout")
 		}
 		if sym == "PRINTED" {
-			return earningsProviderFetchResult{Status: rpc.EarningsStatusNoDatePublished}, nil
+			return ProviderFetchResult{Status: rpc.EarningsStatusNoDatePublished}, nil
 		}
-		return earningsProviderFetchResult{
+		return ProviderFetchResult{
 			Status: rpc.EarningsStatusDate,
-			Entry:  earningsEntry{Date: "2027-02-02", TimeOfDay: "amc", ObservedAt: now},
+			Entry:  Entry{Date: "2027-02-02", TimeOfDay: "amc", ObservedAt: now},
 		}, nil
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	cache.refreshTarget(context.Background(), earningsRefreshTarget{Symbol: "SYNTH"})
-	cache.refreshTarget(context.Background(), earningsRefreshTarget{Symbol: "PRINTED"})
+	cache.RefreshTarget(context.Background(), RefreshTarget{Symbol: "SYNTH"})
+	cache.RefreshTarget(context.Background(), RefreshTarget{Symbol: "PRINTED"})
 
 	refuse.Store(true)
 	now = start.Add(5 * 24 * time.Hour)
-	cache.refreshTarget(context.Background(), earningsRefreshTarget{Symbol: "SYNTH"})
-	cache.refreshTarget(context.Background(), earningsRefreshTarget{Symbol: "PRINTED"})
+	cache.RefreshTarget(context.Background(), RefreshTarget{Symbol: "SYNTH"})
+	cache.RefreshTarget(context.Background(), RefreshTarget{Symbol: "PRINTED"})
 
-	row := earningsDataHealth(cache, now)
+	row := DataHealth(cache, now)
 	if row.State != "limited" || row.Provider != "Nasdaq" || len(row.ProblemIDs) != 1 {
 		t.Fatalf("unentitled WSH + refusing Nasdaq: %+v, want limited Nasdaq row", row)
 	}
@@ -241,12 +241,12 @@ func TestEarningsDataHealthUsesEntitledWSHDuringNasdaqRefusal(t *testing.T) {
 	}
 
 	// Account enables WSH: next day WSH answers for every followed name while Nasdaq still refuses.
-	wshAccess = earningsSecondaryEntitled
-	now = now.Add(earningsNonRetryableFailureRetry + time.Hour)
-	cache.refreshTarget(context.Background(), earningsRefreshTarget{Symbol: "SYNTH"})
-	cache.refreshTarget(context.Background(), earningsRefreshTarget{Symbol: "PRINTED"})
+	wshAccess = SecondaryEntitled
+	now = now.Add(NonRetryableFailureRetry + time.Hour)
+	cache.RefreshTarget(context.Background(), RefreshTarget{Symbol: "SYNTH"})
+	cache.RefreshTarget(context.Background(), RefreshTarget{Symbol: "PRINTED"})
 
-	row = earningsDataHealth(cache, now)
+	row = DataHealth(cache, now)
 	if row.State != "current" || row.Provider != "IBKR WSH" || row.Availability != "available" || len(row.ProblemIDs) != 0 || row.Failure != nil {
 		t.Fatalf("entitled WSH answering for all names while Nasdaq refuses: %+v, want current IBKR WSH row with no problems", row)
 	}
@@ -256,8 +256,8 @@ func TestEarningsDataHealthUsesEntitledWSHDuringNasdaqRefusal(t *testing.T) {
 
 	// Negative check: a symbol failing on BOTH feeds past the daily cadence must fail closed.
 	failBroken = true
-	cache.refreshTarget(context.Background(), earningsRefreshTarget{Symbol: "BROKEN"})
-	row = earningsDataHealth(cache, now)
+	cache.RefreshTarget(context.Background(), RefreshTarget{Symbol: "BROKEN"})
+	row = DataHealth(cache, now)
 	if row.State == "current" || len(row.ProblemIDs) != 1 || row.Failure == nil {
 		t.Fatalf("symbol failing on both WSH and Nasdaq: %+v, want non-current with problem and failure", row)
 	}

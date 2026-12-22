@@ -22,7 +22,7 @@ import (
 	"github.com/osauer/canary/v4/internal/publichttp"
 )
 
-type regimeSeriesPoint struct {
+type SeriesPoint struct {
 	Date  time.Time
 	Value float64
 }
@@ -34,34 +34,34 @@ var regimeHTTPClient = &http.Client{Timeout: 10 * time.Second}
 // the caller's deadline and the overall Regime refresh deadline still apply.
 var regimeTreasuryHTTPClient = &http.Client{Timeout: 25 * time.Second}
 
-// publicSourceStatusError is a publisher's HTTP refusal.
-type publicSourceStatusError struct {
+// PublicSourceStatusError is a publisher's HTTP refusal.
+type PublicSourceStatusError struct {
 	endpoint, status string
 }
 
-func (e *publicSourceStatusError) Error() string {
+func (e *PublicSourceStatusError) Error() string {
 	return "GET " + e.endpoint + ": HTTP " + e.status
 }
 
-func fetchFREDSeries(ctx context.Context, seriesID string) ([]regimeSeriesPoint, error) {
+func fetchFREDSeries(ctx context.Context, seriesID string) ([]SeriesPoint, error) {
 	u := "https://fred.stlouisfed.org/graph/fredgraph.csv?id=" + url.QueryEscape(seriesID)
-	return fetchCSVSeries(ctx, u, seriesID, "2006-01-02")
+	return FetchCSVSeries(ctx, u, seriesID, "2006-01-02")
 }
 
-func fetchOfficialRegimeSeries(ctx context.Context, seriesID string) ([]regimeSeriesPoint, error) {
+func FetchOfficialRegimeSeries(ctx context.Context, seriesID string) ([]SeriesPoint, error) {
 	switch seriesID {
-	case fredSeriesCP3M:
+	case FREDSeriesCP3M:
 		return fetchFedCommercialPaper90AAFinancial(ctx)
-	case fredSeriesTBill3M:
-		return fetchTreasury13WeekBill(ctx)
+	case FREDSeriesTBill3M:
+		return FetchTreasury13WeekBill(ctx)
 	default:
 		return fetchFREDSeries(ctx, seriesID)
 	}
 }
 
-func fetchCBOEVVIXSeries(ctx context.Context) ([]regimeSeriesPoint, error) {
+func FetchCBOEVVIXSeries(ctx context.Context) ([]SeriesPoint, error) {
 	const u = "https://cdn.cboe.com/api/global/us_indices/daily_prices/VVIX_History.csv"
-	return fetchCSVSeries(ctx, u, "VVIX", "01/02/2006")
+	return FetchCSVSeries(ctx, u, "VVIX", "01/02/2006")
 }
 
 // Cboe publishes VIX3M's official daily close at the same path as VVIX's, as
@@ -69,21 +69,21 @@ func fetchCBOEVVIXSeries(ctx context.Context) ([]regimeSeriesPoint, error) {
 // observation: unlike a gateway quote the value carries a real session date.
 var cboeVIX3MHistoryURL = "https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX3M_History.csv"
 
-func fetchCBOEVIX3MSeries(ctx context.Context) ([]regimeSeriesPoint, error) {
-	return fetchCSVSeries(ctx, cboeVIX3MHistoryURL, "CLOSE", "01/02/2006")
+func FetchCBOEVIX3MSeries(ctx context.Context) ([]SeriesPoint, error) {
+	return FetchCSVSeries(ctx, cboeVIX3MHistoryURL, "CLOSE", "01/02/2006")
 }
 
 var fedCommercialPaperRatesURL = "https://www.federalreserve.gov/datadownload/Output.aspx?rel=CP&series=593ce926936cbd64b3c79b960a792b85&lastobs=270&from=&to=&filetype=csv&label=include&layout=seriescolumn&type=package"
 
-var treasuryBillRatesXMLURL = func(month string) string {
+var TreasuryBillRatesXMLURL = func(month string) string {
 	return "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml?data=daily_treasury_bill_rates&field_tdr_date_value_month=" + url.QueryEscape(month)
 }
 
-func fetchFedCommercialPaper90AAFinancial(ctx context.Context) ([]regimeSeriesPoint, error) {
+func fetchFedCommercialPaper90AAFinancial(ctx context.Context) ([]SeriesPoint, error) {
 	return fetchFedDDPSeries(ctx, fedCommercialPaperRatesURL, "RIFSPPFAAD90_N.B")
 }
 
-func fetchFedDDPSeries(ctx context.Context, endpoint, valueColumn string) ([]regimeSeriesPoint, error) {
+func fetchFedDDPSeries(ctx context.Context, endpoint, valueColumn string) ([]SeriesPoint, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, err
@@ -95,7 +95,7 @@ func fetchFedDDPSeries(ctx context.Context, endpoint, valueColumn string) ([]reg
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, &publicSourceStatusError{endpoint: endpoint, status: resp.Status}
+		return nil, &PublicSourceStatusError{endpoint: endpoint, status: resp.Status}
 	}
 	points, err := parseFedDDPSeriesCSV(resp.Body, valueColumn)
 	if err != nil {
@@ -104,12 +104,12 @@ func fetchFedDDPSeries(ctx context.Context, endpoint, valueColumn string) ([]reg
 	return points, nil
 }
 
-func parseFedDDPSeriesCSV(r io.Reader, valueColumn string) ([]regimeSeriesPoint, error) {
+func parseFedDDPSeriesCSV(r io.Reader, valueColumn string) ([]SeriesPoint, error) {
 	reader := csv.NewReader(r)
 	reader.FieldsPerRecord = -1
 	dateIdx := -1
 	valueIdx := -1
-	var out []regimeSeriesPoint
+	var out []SeriesPoint
 	for {
 		rec, err := reader.Read()
 		if err == io.EOF {
@@ -146,7 +146,7 @@ func parseFedDDPSeriesCSV(r io.Reader, valueColumn string) ([]regimeSeriesPoint,
 		if err != nil {
 			continue
 		}
-		out = append(out, regimeSeriesPoint{Date: date, Value: value})
+		out = append(out, SeriesPoint{Date: date, Value: value})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Date.Before(out[j].Date) })
 	if len(out) == 0 {
@@ -155,7 +155,7 @@ func parseFedDDPSeriesCSV(r io.Reader, valueColumn string) ([]regimeSeriesPoint,
 	return out, nil
 }
 
-func fetchTreasury13WeekBill(ctx context.Context) ([]regimeSeriesPoint, error) {
+func FetchTreasury13WeekBill(ctx context.Context) ([]SeriesPoint, error) {
 	// The previous AND current month merge into one series. The funding
 	// row's five-publication replay walks the sparse CP leg across month
 	// starts (CP prints carry ND gaps), and a current-month-only bill file
@@ -168,9 +168,9 @@ func fetchTreasury13WeekBill(ctx context.Context) ([]regimeSeriesPoint, error) {
 	// its full TTL; failing instead lets the cache serve its last complete
 	// entry. The months fetch concurrently so a slow response for one cannot
 	// starve the other inside the caller's shared budget.
-	months := treasuryBillMonths(time.Now())
+	months := TreasuryBillMonths(time.Now())
 	type monthResult struct {
-		points []regimeSeriesPoint
+		points []SeriesPoint
 		err    error
 	}
 	// Results are read in month order, not arrival order: the series cache
@@ -188,7 +188,7 @@ func fetchTreasury13WeekBill(ctx context.Context) ([]regimeSeriesPoint, error) {
 		})
 	}
 	wg.Wait()
-	merged := []regimeSeriesPoint{}
+	merged := []SeriesPoint{}
 	var errs []error
 	for _, res := range results {
 		if res.err != nil {
@@ -213,11 +213,11 @@ func fetchTreasury13WeekBill(ctx context.Context) ([]regimeSeriesPoint, error) {
 		return nil, errors.Join(errs...)
 	}
 	sort.Slice(merged, func(i, j int) bool { return merged[i].Date.Before(merged[j].Date) })
-	merged = slices.CompactFunc(merged, func(a, b regimeSeriesPoint) bool { return a.Date.Equal(b.Date) })
+	merged = slices.CompactFunc(merged, func(a, b SeriesPoint) bool { return a.Date.Equal(b.Date) })
 	return merged, nil
 }
 
-func treasuryBillMonths(now time.Time) [2]string {
+func TreasuryBillMonths(now time.Time) [2]string {
 	now = now.UTC()
 	// Subtract from day one: March 31 minus one month normalizes to March 3,
 	// which otherwise fetches March twice and silently loses February.
@@ -225,8 +225,8 @@ func treasuryBillMonths(now time.Time) [2]string {
 	return [2]string{start.AddDate(0, -1, 0).Format("200601"), start.Format("200601")}
 }
 
-func fetchTreasury13WeekBillMonth(ctx context.Context, month string) ([]regimeSeriesPoint, error) {
-	endpoint := treasuryBillRatesXMLURL(month)
+func fetchTreasury13WeekBillMonth(ctx context.Context, month string) ([]SeriesPoint, error) {
+	endpoint := TreasuryBillRatesXMLURL(month)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, err
@@ -238,7 +238,7 @@ func fetchTreasury13WeekBillMonth(ctx context.Context, month string) ([]regimeSe
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, &publicSourceStatusError{endpoint: endpoint, status: resp.Status}
+		return nil, &PublicSourceStatusError{endpoint: endpoint, status: resp.Status}
 	}
 	points, err := parseTreasury13WeekBillXML(resp.Body)
 	if err != nil {
@@ -264,12 +264,12 @@ type treasuryBillProperties struct {
 	Bank13Weeks string `xml:"ROUND_B1_CLOSE_13WK_2"`
 }
 
-func parseTreasury13WeekBillXML(r io.Reader) ([]regimeSeriesPoint, error) {
+func parseTreasury13WeekBillXML(r io.Reader) ([]SeriesPoint, error) {
 	var feed treasuryBillFeed
 	if err := xml.NewDecoder(r).Decode(&feed); err != nil {
 		return nil, fmt.Errorf("decode XML: %w", err)
 	}
-	var out []regimeSeriesPoint
+	var out []SeriesPoint
 	for _, entry := range feed.Entries {
 		rawDate := strings.TrimSpace(entry.Content.Properties.IndexDate)
 		rawValue := strings.TrimSpace(entry.Content.Properties.Bank13Weeks)
@@ -284,7 +284,7 @@ func parseTreasury13WeekBillXML(r io.Reader) ([]regimeSeriesPoint, error) {
 		if err != nil {
 			continue
 		}
-		out = append(out, regimeSeriesPoint{Date: date, Value: value})
+		out = append(out, SeriesPoint{Date: date, Value: value})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Date.Before(out[j].Date) })
 	if len(out) == 0 {
@@ -294,10 +294,10 @@ func parseTreasury13WeekBillXML(r io.Reader) ([]regimeSeriesPoint, error) {
 }
 
 // errTreasuryMonthEmpty is a parsed month file that carries no 13-week bill
-// print yet. fetchTreasury13WeekBill tolerates it for the current month only.
+// print yet. FetchTreasury13WeekBill tolerates it for the current month only.
 var errTreasuryMonthEmpty = errors.New("treasury XML contained no usable 13-week bill observations")
 
-func fetchCSVSeries(ctx context.Context, endpoint, valueColumn, dateLayout string) ([]regimeSeriesPoint, error) {
+func FetchCSVSeries(ctx context.Context, endpoint, valueColumn, dateLayout string) ([]SeriesPoint, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, err
@@ -309,7 +309,7 @@ func fetchCSVSeries(ctx context.Context, endpoint, valueColumn, dateLayout strin
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, &publicSourceStatusError{endpoint: endpoint, status: resp.Status}
+		return nil, &PublicSourceStatusError{endpoint: endpoint, status: resp.Status}
 	}
 
 	reader := csv.NewReader(resp.Body)
@@ -336,7 +336,7 @@ func fetchCSVSeries(ctx context.Context, endpoint, valueColumn, dateLayout strin
 		return nil, fmt.Errorf("CSV missing date or %s column", valueColumn)
 	}
 
-	var out []regimeSeriesPoint
+	var out []SeriesPoint
 	for {
 		rec, err := reader.Read()
 		if err == io.EOF {
@@ -360,7 +360,7 @@ func fetchCSVSeries(ctx context.Context, endpoint, valueColumn, dateLayout strin
 		if err != nil {
 			continue
 		}
-		out = append(out, regimeSeriesPoint{Date: date, Value: value})
+		out = append(out, SeriesPoint{Date: date, Value: value})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Date.Before(out[j].Date) })
 	if len(out) == 0 {
@@ -369,38 +369,38 @@ func fetchCSVSeries(ctx context.Context, endpoint, valueColumn, dateLayout strin
 	return out, nil
 }
 
-func latestSeriesPoint(points []regimeSeriesPoint) (regimeSeriesPoint, bool) {
+func LatestSeriesPoint(points []SeriesPoint) (SeriesPoint, bool) {
 	if len(points) == 0 {
-		return regimeSeriesPoint{}, false
+		return SeriesPoint{}, false
 	}
 	return points[len(points)-1], true
 }
 
-func laggedSeriesPoint(points []regimeSeriesPoint, observationsBack int) (regimeSeriesPoint, bool) {
+func LaggedSeriesPoint(points []SeriesPoint, observationsBack int) (SeriesPoint, bool) {
 	if observationsBack < 0 || len(points) <= observationsBack {
-		return regimeSeriesPoint{}, false
+		return SeriesPoint{}, false
 	}
 	return points[len(points)-1-observationsBack], true
 }
 
-// latestSeriesPointAtOrBefore finds the newest observation dated at or before
+// LatestSeriesPointAtOrBefore finds the newest observation dated at or before
 // the given day, within slackDays calendar days — the tolerance a two-legged
 // join allows before the legs stop describing the same market moment.
-func latestSeriesPointAtOrBefore(points []regimeSeriesPoint, day time.Time, slackDays int) (regimeSeriesPoint, bool) {
+func LatestSeriesPointAtOrBefore(points []SeriesPoint, day time.Time, slackDays int) (SeriesPoint, bool) {
 	cutoff := day.AddDate(0, 0, -slackDays)
 	for _, point := range slices.Backward(points) {
 		if point.Date.After(day) {
 			continue
 		}
 		if point.Date.Before(cutoff) {
-			return regimeSeriesPoint{}, false
+			return SeriesPoint{}, false
 		}
 		return point, true
 	}
-	return regimeSeriesPoint{}, false
+	return SeriesPoint{}, false
 }
 
-func seriesObservationAge(date time.Time, now time.Time) time.Duration {
+func SeriesObservationAge(date time.Time, now time.Time) time.Duration {
 	if date.IsZero() {
 		return 0
 	}

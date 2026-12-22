@@ -9,6 +9,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/daemon/coreupgrade"
 )
 
 func writeEvidenceFile(t *testing.T, path string) {
@@ -98,11 +100,11 @@ func TestPruneStoreEvidenceKeepsNewestUpgradeSet(t *testing.T) {
 	now := time.Now()
 
 	// A pending upgrade keeps every backup.
-	writeEvidenceFile(t, coreSchemaUpgradeManifestPath(db))
+	writeEvidenceFile(t, coreupgrade.ManifestPath(db))
 	if removed, _, err := pruneStoreEvidence(db, now); err != nil || removed != 0 {
 		t.Fatalf("pending upgrade: removed %d, err %v; want 0, nil", removed, err)
 	}
-	if err := os.Remove(coreSchemaUpgradeManifestPath(db)); err != nil {
+	if err := os.Remove(coreupgrade.ManifestPath(db)); err != nil {
 		t.Fatal(err)
 	}
 

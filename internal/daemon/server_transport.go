@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/pkg/futu"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -279,7 +280,7 @@ func classifyError(err error) (string, string) {
 	var contractTimeout *chainContractTimeoutError
 	var mdAbsent *ibkrlib.MarketDataAbsenceError
 	var noQuoteRight *futu.QuoteRightError
-	var regimeUnavailable *regimeSnapshotCacheUnavailableError
+	var regimeUnavailable *regimecore.SnapshotCacheUnavailable
 	switch {
 	case rpc.IsDefect(err):
 		// Canary's own fault: the message already ends with the hint.

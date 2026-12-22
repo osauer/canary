@@ -10,6 +10,7 @@ import (
 
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/mandate"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -57,7 +58,7 @@ func TestMandateBreachStreakBelongsToBrokerIdentity(t *testing.T) {
 	for _, change := range []string{"account", "connector epoch", "portfolio generation"} {
 		t.Run(change, func(t *testing.T) {
 			var cache mandateVerdictCache
-			binding := daemonBrokerEvidenceBinding{scope: brokerStateScope{Account: "synthetic", Mode: rpc.AccountModePaper}}
+			binding := daemonBrokerEvidenceBinding{scope: stateio.BrokerScope{Account: "synthetic", Mode: rpc.AccountModePaper}}
 			res := &rpc.MandateRiskResult{Verdict: &mandate.Verdict{Status: mandate.StatusOver}}
 			cache.set(res, &mandate.Input{}, mandateTestNow, "same-policy", true, binding)
 			want := 1

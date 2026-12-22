@@ -4,10 +4,12 @@
 package daemon
 
 import (
-	"github.com/osauer/canary/v4/internal/mandate"
-	"github.com/osauer/canary/v4/internal/rpc"
 	"testing"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
+	"github.com/osauer/canary/v4/internal/mandate"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // The latched drawdown brake leaves a hedge to neutral open, though it spends
@@ -20,7 +22,7 @@ func TestIndexHedgeToNeutralPassesTheDrawdownBrakeAndPastItDoesNot(t *testing.T)
 	reconcileNow(t, st)
 	st.Observe(260000, mandateTestNow.Add(-3*time.Minute), c, testLiveObserveScope, true)
 	st.Observe(240000, mandateTestNow.Add(-2*time.Minute), c, testLiveObserveScope, true)
-	if !st.Report(c, nil, brokerStateScope{}).BlockLatched {
+	if !st.Report(c, nil, stateio.BrokerScope{}).BlockLatched {
 		t.Fatal("fixture brake not latched")
 	}
 	draft := hedgeSale(5)

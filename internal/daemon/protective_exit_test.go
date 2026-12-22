@@ -11,12 +11,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
-var protectiveExitTestScope = brokerStateScope{Account: "DU1234567", Mode: rpc.AccountModePaper}
+var protectiveExitTestScope = stateio.BrokerScope{Account: "DU1234567", Mode: rpc.AccountModePaper}
 
 func protectiveExitTestDraft(secType, orderType string, qty int) rpc.OrderDraft {
 	return rpc.OrderDraft{
@@ -361,22 +362,22 @@ func TestTrailingStopRowReadinessFollowsTheExemption(t *testing.T) {
 	at := time.Date(2026, 10, 5, 15, 40, 0, 0, time.UTC)
 	cases := []struct {
 		name      string
-		inventory func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error)
+		inventory func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error)
 		code      string
 		readiness string
 		message   string
 	}{
 		{name: "clean inventory", readiness: rpc.ReadinessReady,
-			inventory: func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+			inventory: func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
 				return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: at}, protectiveExitTestScope, nil
 			}},
 		{name: "hand sale in TWS", code: protectiveExitCompetingSellCode, readiness: rpc.ReadinessNotExecutable, message: "another working sell order already covers 1000",
-			inventory: func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+			inventory: func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
 				return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: at, Orders: []ibkrlib.OrderLifecycleEvent{
 					protectiveExitTestOrder(0, 7001, rpc.OrderActionSell, rpc.OrderTypeLMT, 1000)}}, protectiveExitTestScope, nil
 			}},
 		{name: "inventory unavailable", code: protectiveExitInventoryUnavailableCode, readiness: rpc.ReadinessBrokerUnavailable, message: "cannot read the broker's open orders",
-			inventory: func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+			inventory: func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
 				return ibkrlib.OpenOrderSnapshot{}, protectiveExitTestScope, errors.New("synthetic outage")
 			}},
 	}
@@ -384,7 +385,7 @@ func TestTrailingStopRowReadinessFollowsTheExemption(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, _ := readinessPreviewServer(t, t.TempDir(), at)
 			srv.testSeams.openOrderInventoryForTest = tc.inventory
-			engine := &proposalEngine{server: srv, now: srv.now, scope: func() brokerStateScope { return protectiveExitTestScope }}
+			engine := &proposalEngine{server: srv, now: srv.now, scope: func() stateio.BrokerScope { return protectiveExitTestScope }}
 			row := protectiveExitTestRow()
 			var book protectiveExitBook
 			if b, ok := engine.protectiveExitRowBlocker(context.Background(), row, &book); ok {

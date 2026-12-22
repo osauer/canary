@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -51,12 +52,12 @@ func regimeVotes(t *testing.T, days []regimeHistoryDay, first int) map[int]*rpc.
 	for _, d := range days {
 		in.hyg = append(in.hyg, ibkrlib.HistoricalBar{Date: d.date, Close: d.hyg})
 		in.spy = append(in.spy, ibkrlib.HistoricalBar{Date: d.date, Close: d.spy, High: d.spy})
-		in.vvix = append(in.vvix, regimeSeriesPoint{Date: d.day, Value: d.vvix})
+		in.vvix = append(in.vvix, regimecore.SeriesPoint{Date: d.day, Value: d.vvix})
 	}
-	streaks := NewStreakStore(t.TempDir()).CloneForRegimeEvaluation()
+	streaks := regimecore.NewStreakStore(t.TempDir()).CloneForRegimeEvaluation()
 	out := map[int]*rpc.RegimeSnapshotResult{}
 	for i, d := range days {
-		in.hyOAS = append(in.hyOAS, regimeSeriesPoint{Date: d.day, Value: *d.hyOAS})
+		in.hyOAS = append(in.hyOAS, regimecore.SeriesPoint{Date: d.day, Value: *d.hyOAS})
 		if i < first {
 			continue
 		}

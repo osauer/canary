@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -27,7 +28,7 @@ func cashPreferenceServer(t *testing.T) (*Server, *corestore.Store) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = core.Close() })
-	_, err = core.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: daemonStateScope, Kind: stateKindPlatformSettings, JSON: []byte(oldCashPreferenceSettings)})
+	_, err = core.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: stateKindPlatformSettings, JSON: []byte(oldCashPreferenceSettings)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +51,7 @@ func saveCashPreference(t *testing.T, s *Server, priority *string, revision int6
 
 func TestCashSweepPreferencesStrictV3UpgradeAndNoEagerWrite(t *testing.T) {
 	s, core := cashPreferenceServer(t)
-	doc, _, err := core.GetStateDocument(t.Context(), daemonStateScope, stateKindPlatformSettings)
+	doc, _, err := core.GetStateDocument(t.Context(), stateio.DaemonStateScope, stateKindPlatformSettings)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +117,7 @@ func TestCashSweepPriorityCASImmutableReceiptNoOpAndReplayCurrent(t *testing.T) 
 	if err != nil || noOp.Revision != 3 || noOp.SavedRevision != 3 {
 		t.Fatalf("noop %+v %v", noOp, err)
 	}
-	events, err := core.LoadEvents(t.Context(), corestore.EventQuery{ScopeKey: daemonStateScope, Type: cashPriorityReceiptType})
+	events, err := core.LoadEvents(t.Context(), corestore.EventQuery{ScopeKey: stateio.DaemonStateScope, Type: cashPriorityReceiptType})
 	if err != nil || len(events) != 3 {
 		t.Fatalf("receipt audit count %d %v", len(events), err)
 	}
@@ -250,7 +251,7 @@ func TestCashSweepPreferencesAbsentStateReceiptAndCancelledRead(t *testing.T) {
 	if err != nil || cleared.Revision != 0 || cleared.SavedRevision != 0 || cleared.CurrencyPriority != nil {
 		t.Fatalf("initial no-op clear: %+v %v", cleared, err)
 	}
-	if _, found, err := core.GetStateDocument(t.Context(), daemonStateScope, stateKindPlatformSettings); err != nil || found {
+	if _, found, err := core.GetStateDocument(t.Context(), stateio.DaemonStateScope, stateKindPlatformSettings); err != nil || found {
 		t.Fatal("initial no-op clear eagerly wrote settings", err)
 	}
 	head, _ := core.AuthorityHead(t.Context())

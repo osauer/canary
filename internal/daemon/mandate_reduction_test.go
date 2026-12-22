@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/mandate"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -817,11 +818,11 @@ func TestMandateReductionAbsentMandateChangesNothing(t *testing.T) {
 	}
 	srv, _ := mandateTestServer(t, testConstitutionV3())
 	engine := &proposalEngine{server: srv}
-	if got := engine.mandateReductionInput(t.Context(), defaultProtectionPolicy(), pos, brokerStateScope{}); got.Active || got.Result != nil {
+	if got := engine.mandateReductionInput(t.Context(), defaultProtectionPolicy(), pos, stateio.BrokerScope{}); got.Active || got.Result != nil {
 		t.Fatalf("server without [mandate]: %+v", got)
 	}
 	engine.mandateInput = func(time.Time) mandateReductionInput { return mandateReductionInput{} }
-	rows, _, _, _, st, _ := engine.generateBook(t.Context(), defaultProtectionPolicy(), rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, mandateTestNow)
+	rows, _, _, _, st, _ := engine.generateBook(t.Context(), defaultProtectionPolicy(), rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, mandateTestNow)
 	if st != nil || slices.ContainsFunc(rows, func(p rpc.TradeProposal) bool { return p.Bucket == rpc.TradeProposalBucketMandateReduction }) {
 		t.Fatalf("generateBook without [mandate]: status %+v", st)
 	}

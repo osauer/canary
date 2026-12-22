@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -36,9 +37,9 @@ var (
 // belongs to. It reuses the Protection producer's single-flight cache unless
 // fresh asks for a new reqAllOpenOrders round trip. An incomplete, stale or
 // session-crossing snapshot is an error, never an empty inventory.
-func (s *Server) brokerOpenOrderInventory(ctx context.Context, fresh bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+func (s *Server) brokerOpenOrderInventory(ctx context.Context, fresh bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
 	if s == nil || ctx == nil {
-		return ibkrlib.OpenOrderSnapshot{}, brokerStateScope{}, errBrokerOpenOrderInventoryUnavailable
+		return ibkrlib.OpenOrderSnapshot{}, stateio.BrokerScope{}, errBrokerOpenOrderInventoryUnavailable
 	}
 	if s.testSeams.openOrderInventoryForTest != nil {
 		return s.testSeams.openOrderInventoryForTest(ctx, fresh)
@@ -101,7 +102,7 @@ func (w brokerWorkingOrder) Origin() string {
 // each matched to its journal row by the PermID-first identity rule the
 // reconciliation sweep uses. What-if, terminal and fully filled orders are
 // not working; an order that names another account is outside scope.
-func brokerWorkingOrders(snapshot ibkrlib.OpenOrderSnapshot, views []rpc.OrderView, scope brokerStateScope) []brokerWorkingOrder {
+func brokerWorkingOrders(snapshot ibkrlib.OpenOrderSnapshot, views []rpc.OrderView, scope stateio.BrokerScope) []brokerWorkingOrder {
 	var out []brokerWorkingOrder
 	for _, order := range snapshot.Orders {
 		if !brokerOrderWorking(order) {
@@ -142,7 +143,7 @@ func brokerOrderWorking(order ibkrlib.OrderLifecycleEvent) bool {
 // Protection producer keeps current, waiting at most ordersOpenInventoryWait
 // for a refresh, and reports unavailable, never an empty list, when no
 // complete current inventory exists for scope.
-func (s *Server) untrackedBrokerOrders(ctx context.Context, views []rpc.OrderView, scope brokerStateScope) ([]rpc.OrderView, string, time.Time) {
+func (s *Server) untrackedBrokerOrders(ctx context.Context, views []rpc.OrderView, scope stateio.BrokerScope) ([]rpc.OrderView, string, time.Time) {
 	if ctx == nil || !brokerScopeConcrete(scope) {
 		return nil, rpc.OrdersUntrackedUnavailable, time.Time{}
 	}
@@ -177,7 +178,7 @@ func (s *Server) untrackedBrokerOrders(ctx context.Context, views []rpc.OrderVie
 // why-held, messages) stays out, the row has no origin, and nothing marks it
 // modify- or cancel-eligible here, because the daemon never tracked it;
 // markTWSOrderControlEligibility may lend that afterwards.
-func untrackedOrderView(order ibkrlib.OrderLifecycleEvent, scope brokerStateScope, asOf time.Time) rpc.OrderView {
+func untrackedOrderView(order ibkrlib.OrderLifecycleEvent, scope stateio.BrokerScope, asOf time.Time) rpc.OrderView {
 	view := rpc.OrderView{
 		Deactivated:     cloneBoolPtr(order.Deactivated),
 		ReservedOrderID: order.OrderID, PermID: order.PermID,
@@ -216,7 +217,7 @@ func setTrailStop(trail *rpc.OrderTrailSpec, order ibkrlib.OrderLifecycleEvent, 
 // from the broker's last complete open-order read (the Protection producer
 // keeps it at most a minute old; it waits at most ordersOpenInventoryWait
 // for one). A row the read does not show keeps no current stop.
-func (s *Server) attachTrailStops(ctx context.Context, views []rpc.OrderView, scope brokerStateScope) {
+func (s *Server) attachTrailStops(ctx context.Context, views []rpc.OrderView, scope stateio.BrokerScope) {
 	if ctx == nil || !brokerScopeConcrete(scope) || !slices.ContainsFunc(views, func(v rpc.OrderView) bool { return v.Trail != nil && v.Open }) {
 		return
 	}

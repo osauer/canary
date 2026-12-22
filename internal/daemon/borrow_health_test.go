@@ -10,11 +10,12 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/broker"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkr "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
-var borrowHealthScope = brokerStateScope{Account: "DU123", Mode: rpc.AccountModePaper}
+var borrowHealthScope = stateio.BrokerScope{Account: "DU123", Mode: rpc.AccountModePaper}
 
 // offlineMarketEventCache serves current Reg SHO and halt lists from memory so
 // a snapshot never reaches the network.
@@ -118,7 +119,7 @@ func TestBorrowHealthApplicabilityIndependentOfCadence(t *testing.T) {
 			c.borrowFeesLastAttempt = retainedBorrowFeeDNSFailure()
 			c.readCachedPositions = syntheticPortfolioStream(tc.book, now.Add(tc.streamAt))
 			stubBorrowFeeFetch(t, tc.fetch)
-			result := c.snapshot(t.Context(), syntheticBorrowSymbols, nil, nil, func() brokerStateScope { return borrowHealthScope })
+			result := c.snapshot(t.Context(), syntheticBorrowSymbols, nil, nil, func() stateio.BrokerScope { return borrowHealthScope })
 			s := &Server{now: func() time.Time { return now }}
 			s.observeEventHealth(result, nil, broker.SessionBinding{})
 			fee := eventHealthRow(t, s, "events:borrow_fee", now)
@@ -180,7 +181,7 @@ func TestBorrowApplicabilityBridgesPortfolioStreamGaps(t *testing.T) {
 	adHoc := func(t *testing.T, at, received time.Time, symbols []string, want string) {
 		t.Helper()
 		now, streamAt = at, received
-		result := c.snapshot(t.Context(), symbols, nil, nil, func() brokerStateScope { return scope })
+		result := c.snapshot(t.Context(), symbols, nil, nil, func() stateio.BrokerScope { return scope })
 		for _, health := range result.SourceHealth {
 			if (health.Source == "borrow_fee" || health.Source == "borrow_inventory") && health.Applicability != want {
 				t.Fatalf("ad-hoc %v at +%s: %s applicability=%q, want %q", symbols, at.Sub(t0), health.Source, health.Applicability, want)
@@ -192,7 +193,7 @@ func TestBorrowApplicabilityBridgesPortfolioStreamGaps(t *testing.T) {
 		t.Helper()
 		now, streamAt = at, received
 		cache.rememberCanonicalScope(symbols, nil, scope)
-		result := cache.snapshot(t.Context(), symbols, nil, nil, func() brokerStateScope { return scope })
+		result := cache.snapshot(t.Context(), symbols, nil, nil, func() stateio.BrokerScope { return scope })
 		s.observeEventHealth(result, nil, broker.SessionBinding{})
 		for _, id := range []string{"events:borrow_fee", "events:borrow_inventory"} {
 			if row := eventHealthRow(t, s, id, now); row.Required != wantRequired {
@@ -218,7 +219,7 @@ func TestBorrowApplicabilityBridgesPortfolioStreamGaps(t *testing.T) {
 	})
 	t.Run("other_account", func(t *testing.T) {
 		step(t, c, t0.Add(29*time.Minute), t0.Add(29*time.Minute), syntheticBorrowSymbols, false)
-		scope = brokerStateScope{Account: "DU999", Mode: rpc.AccountModePaper}
+		scope = stateio.BrokerScope{Account: "DU999", Mode: rpc.AccountModePaper}
 		t.Cleanup(func() { scope = borrowHealthScope })
 		step(t, c, t0.Add(30*time.Minute), time.Time{}, syntheticBorrowSymbols, true)
 	})
@@ -295,7 +296,7 @@ func TestLegacyDiagnosticsLastSuccessNotRestoredWithoutReceipt(t *testing.T) {
 				{"id":"macro:synthetic","first_observed":"2026-09-23T19:05:00Z","last_success":"2026-09-23T20:05:00Z","transitions":[{"at":"2026-09-23T20:05:00Z","state":"current"}]},
 				{"version":2,"id":"events:synthetic_versioned","first_observed":"2026-09-23T19:05:00Z","last_success":"2026-09-23T20:05:00Z","transitions":[{"at":"2026-09-23T20:05:00Z","state":"current"}]}
 			]`
-			if err := saveMarketDocument(t.Context(), s.coreStore, "data-health-diagnostics", dataHealthHistoryKind, []byte(legacy)); err != nil {
+			if err := stateio.SaveMarketDocument(t.Context(), s.coreStore, "data-health-diagnostics", dataHealthHistoryKind, []byte(legacy)); err != nil {
 				t.Fatal(err)
 			}
 
@@ -318,7 +319,7 @@ func TestLegacyDiagnosticsLastSuccessNotRestoredWithoutReceipt(t *testing.T) {
 				}
 			}
 			s.persistDataHealthHistory(t.Context())
-			raw, _, err := loadMarketState(s.coreStore, "data-health-diagnostics", dataHealthHistoryKind)
+			raw, _, err := stateio.LoadMarketState(s.coreStore, "data-health-diagnostics", dataHealthHistoryKind)
 			if err != nil {
 				t.Fatal(err)
 			}

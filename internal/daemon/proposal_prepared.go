@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
 )
@@ -236,7 +237,7 @@ func (e *proposalEngine) preparedStatus(ctx context.Context, record preparedProp
 		return out
 	}
 	p := record.Preview
-	scope := brokerStateScope{Account: p.Account, Mode: p.Mode}
+	scope := stateio.BrokerScope{Account: p.Account, Mode: p.Mode}
 	out.Order = &rpc.OrderStatusResult{AsOf: e.clock(), Account: p.Account, Mode: p.Mode, NotBrokerStatement: e.server.orderHistoryNotBrokerStatement(), Limitations: orderHistoryLimitations()}
 	for _, view := range views {
 		if view.OrderRef != p.Draft.OrderRef || !orderViewMatchesBrokerScope(view, scope) || view.Endpoint != p.Endpoint || view.ClientID != p.ClientID {

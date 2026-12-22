@@ -4,9 +4,11 @@
 package daemon
 
 import (
-	"github.com/osauer/canary/v4/internal/daemon/corestore"
 	"path/filepath"
 	"testing"
+
+	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 )
 
 func TestIndependentPriorityRestartReplayAndFailedSave(t *testing.T) {
@@ -15,7 +17,7 @@ func TestIndependentPriorityRestartReplayAndFailedSave(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = core.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: daemonStateScope, Kind: stateKindPlatformSettings, JSON: []byte(oldCashPreferenceSettings)})
+	_, err = core.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: stateKindPlatformSettings, JSON: []byte(oldCashPreferenceSettings)})
 	if err != nil {
 		t.Fatal(err)
 	}

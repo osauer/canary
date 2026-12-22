@@ -5,10 +5,11 @@ package daemon
 
 import (
 	"context"
-	"github.com/osauer/canary/v4/internal/marketcal"
-	"github.com/osauer/canary/v4/internal/rpc"
 	"testing"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/marketcal"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 func TestMandateRefreshesIntradayBarAfterClose(t *testing.T) {

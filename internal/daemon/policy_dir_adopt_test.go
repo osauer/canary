@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 )
 
 const policyOwnerMark = "\n# the owner's own line\n"
@@ -87,12 +88,12 @@ func (l *policyDirLayout) ranOn(t *testing.T, fingerprint string) {
 	t.Helper()
 	at := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
 	raw, _ := json.Marshal(map[string]any{"kind": "policy_status", "policy_fingerprint": fingerprint})
-	key, err := coreStoreEventKey(t.Context(), l.s.coreStore, coreEventRiskPolicy, at, raw, 0)
+	key, err := stateio.CoreStoreEventKey(t.Context(), l.s.coreStore, stateio.CoreEventRiskPolicy, at, raw, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := l.s.coreStore.AppendEvents(t.Context(), []corestore.EventInput{{
-		ScopeKey: daemonStateScope, EventKey: key, Type: coreEventRiskPolicy, Action: coreEventActionRecord, Origin: coreEventOriginDaemon,
+		ScopeKey: stateio.DaemonStateScope, EventKey: key, Type: stateio.CoreEventRiskPolicy, Action: stateio.CoreEventActionRecord, Origin: stateio.CoreEventOriginDaemon,
 		OccurredAt: at, PayloadJSON: raw, Projection: corestore.EventProjection{RiskPolicyEvent: &corestore.RiskPolicyEventProjection{Kind: "policy_status", PolicyFingerprint: fingerprint}},
 	}}); err != nil {
 		t.Fatal(err)
@@ -346,7 +347,7 @@ func TestAdoptedRiskPolicyCarriesItsMandateDefaultsRecord(t *testing.T) {
 		mandateDefaultsRecordKey(newPath, "2026-11-17"): given.AddDate(0, 0, 14),
 	}
 	raw, _ := json.Marshal(records)
-	if _, err := l.s.coreStore.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: daemonStateScope, Kind: stateKindMandateDefaults, JSON: raw}); err != nil {
+	if _, err := l.s.coreStore.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: stateKindMandateDefaults, JSON: raw}); err != nil {
 		t.Fatal(err)
 	}
 	l.s.carryMandateDefaults(t.Context(), oldPath, newPath)

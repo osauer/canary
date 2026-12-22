@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/osauer/canary/v4/internal/daemon/gammastore"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -41,10 +42,10 @@ func gammaOptionSkews(legs []legData, spot float64) []rpc.OptionSkew {
 			// rate/dividend approximation as the scenario model.
 			d1 := (math.Log(spot/l.strike) + 0.5*l.iv*l.iv*l.dte) / (l.iv * math.Sqrt(l.dte))
 			if l.isCall && l.strike >= spot {
-				calls = append(calls, gammaDeltaIV{normCDF(d1), l.iv})
+				calls = append(calls, gammaDeltaIV{gammastore.NormCDF(d1), l.iv})
 			}
 			if !l.isCall && l.strike <= spot {
-				puts = append(puts, gammaDeltaIV{normCDF(-d1), l.iv})
+				puts = append(puts, gammaDeltaIV{gammastore.NormCDF(-d1), l.iv})
 			}
 		}
 		row.PutIV, row.PutDeltaBracket = gammaIVAtDelta(puts, 0.25)

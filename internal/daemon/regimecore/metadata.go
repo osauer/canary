@@ -13,18 +13,18 @@ import (
 
 const (
 	regimeFreshnessDelayed     = "delayed"
-	regimeFreshnessDailyClose  = "daily_close"
+	FreshnessDailyClose        = "daily_close"
 	regimeFreshnessCached      = "cached"
 	regimeFreshnessUnavailable = "unavailable"
 	regimeFreshnessComputing   = "computing"
 )
 
-// annotateRegimeMetadata attaches the interpretation layer to each row. The
+// AnnotateMetadata attaches the interpretation layer to each row. The
 // band comes from the policy pass (populateStreaks): post-hysteresis, with
 // freshness and confirmation eligibility computed once daemon-side. When a
 // policy entry is absent (direct test callers), the raw classifier output is
 // used — no hysteresis, no eligibility.
-func annotateRegimeMetadata(r *rpc.RegimeSnapshotResult, policies map[string]regimeRowPolicy) {
+func AnnotateMetadata(r *rpc.RegimeSnapshotResult, policies map[string]RowPolicy) {
 	if r == nil {
 		return
 	}
@@ -66,17 +66,17 @@ func annotateRegimeMetadata(r *rpc.RegimeSnapshotResult, policies map[string]reg
 		return p.Eligibility, p.Freshness
 	}
 
-	vixRaw := bandForVIX(r.VIXTermStructure)
+	vixRaw := BandForVIX(r.VIXTermStructure)
 	vixElig, vixFresh := policy(StreakKeyVIXTerm)
 	r.VIXTermStructure.RegimeIndicatorMeta = rpc.RegimeIndicatorMeta{
 		Band:        band(StreakKeyVIXTerm, vixRaw),
 		BandReason:  reason(StreakKeyVIXTerm, vixRaw, vixBandReason(r.VIXTermStructure)),
 		Thresholds:  rpc.RegimeThresholdsFor(rpc.RegimeIndicatorVIXTerm),
-		AsOf:        gatewayAsOf(now, r.VIXTermStructure.Status, r.VIXTermStructure.DataType, "Cboe VIX and VIX3M via IBKR index market data", r.VIXTermStructure.VIXQuality, r.VIXTermStructure.VIX3MQuality),
+		AsOf:        GatewayAsOf(now, r.VIXTermStructure.Status, r.VIXTermStructure.DataType, "Cboe VIX and VIX3M via IBKR index market data", r.VIXTermStructure.VIXQuality, r.VIXTermStructure.VIX3MQuality),
 		Eligibility: vixElig,
 		Freshness:   vixFresh,
 	}
-	vvixRaw := bandForVolOfVol(r.VolOfVol)
+	vvixRaw := BandForVolOfVol(r.VolOfVol)
 	vvixElig, vvixFresh := policy(StreakKeyVolOfVol)
 	r.VolOfVol.RegimeIndicatorMeta = rpc.RegimeIndicatorMeta{
 		Band:        band(StreakKeyVolOfVol, vvixRaw),
@@ -86,13 +86,13 @@ func annotateRegimeMetadata(r *rpc.RegimeSnapshotResult, policies map[string]reg
 		Eligibility: vvixElig,
 		Freshness:   vvixFresh,
 	}
-	hygRaw := bandForHYGSPY(r.HYGSPYDivergence)
+	hygRaw := BandForHYGSPY(r.HYGSPYDivergence)
 	hygElig, hygFresh := policy(StreakKeyHYGSPY)
 	r.HYGSPYDivergence.RegimeIndicatorMeta = rpc.RegimeIndicatorMeta{
 		Band:        band(StreakKeyHYGSPY, hygRaw),
 		BandReason:  reason(StreakKeyHYGSPY, hygRaw, hygSPYBandReason(r.HYGSPYDivergence)),
 		Thresholds:  rpc.RegimeThresholdsFor(rpc.RegimeIndicatorHYGSPY),
-		AsOf:        hygSPYRowAsOf(now, r.HYGSPYDivergence),
+		AsOf:        HYGSPYRowAsOf(now, r.HYGSPYDivergence),
 		Eligibility: hygElig,
 		Freshness:   hygFresh,
 	}
@@ -110,7 +110,7 @@ func annotateRegimeMetadata(r *rpc.RegimeSnapshotResult, policies map[string]reg
 	if ctx := rpc.HYGSPYContext(r.HYGSPYDivergence); ctx != "" && r.HYGSPYDivergence.HYGPrice != nil {
 		r.HYGSPYDivergence.BandReason += " · " + ctx
 	}
-	oasRaw := bandForCreditSpreads(r.CreditSpreads)
+	oasRaw := BandForCreditSpreads(r.CreditSpreads)
 	oasElig, oasFresh := policy(StreakKeyCredit)
 	r.CreditSpreads.RegimeIndicatorMeta = rpc.RegimeIndicatorMeta{
 		Band:        band(StreakKeyCredit, oasRaw),
@@ -120,7 +120,7 @@ func annotateRegimeMetadata(r *rpc.RegimeSnapshotResult, policies map[string]reg
 		Eligibility: oasElig,
 		Freshness:   oasFresh,
 	}
-	fundRaw := bandForFundingStress(r.FundingStress)
+	fundRaw := BandForFundingStress(r.FundingStress)
 	fundElig, fundFresh := policy(StreakKeyFunding)
 	r.FundingStress.RegimeIndicatorMeta = rpc.RegimeIndicatorMeta{
 		Band:        band(StreakKeyFunding, fundRaw),
@@ -130,17 +130,17 @@ func annotateRegimeMetadata(r *rpc.RegimeSnapshotResult, policies map[string]reg
 		Eligibility: fundElig,
 		Freshness:   fundFresh,
 	}
-	fxRaw := bandForUSDJPY(r.USDJPY)
+	fxRaw := BandForUSDJPY(r.USDJPY)
 	fxElig, fxFresh := policy(StreakKeyUSDJPY)
 	r.USDJPY.RegimeIndicatorMeta = rpc.RegimeIndicatorMeta{
 		Band:        band(StreakKeyUSDJPY, fxRaw),
 		BandReason:  reason(StreakKeyUSDJPY, fxRaw, usdJPYBandReason(r.USDJPY)),
 		Thresholds:  rpc.RegimeThresholdsFor(rpc.RegimeIndicatorUSDJPY),
-		AsOf:        gatewayAsOf(now, r.USDJPY.Status, r.USDJPY.DataType, "IBKR CASH/IDEALPRO USD.JPY plus HMDS midpoint bars", r.USDJPY.LastQuality, r.USDJPY.Close7DAgoQuality),
+		AsOf:        GatewayAsOf(now, r.USDJPY.Status, r.USDJPY.DataType, "IBKR CASH/IDEALPRO USD.JPY plus HMDS midpoint bars", r.USDJPY.LastQuality, r.USDJPY.Close7DAgoQuality),
 		Eligibility: fxElig,
 		Freshness:   fxFresh,
 	}
-	gammaRaw := bandForGamma(r.GammaZero)
+	gammaRaw := BandForGamma(r.GammaZero)
 	gammaElig, gammaFresh := policy(StreakKeyGammaZero)
 	r.GammaZero.RegimeIndicatorMeta = rpc.RegimeIndicatorMeta{
 		Band:        band(StreakKeyGammaZero, gammaRaw),
@@ -150,7 +150,7 @@ func annotateRegimeMetadata(r *rpc.RegimeSnapshotResult, policies map[string]reg
 		Eligibility: gammaElig,
 		Freshness:   gammaFresh,
 	}
-	breadthRaw := bandForBreadth(r.Breadth)
+	breadthRaw := BandForBreadth(r.Breadth)
 	breadthElig, breadthFresh := policy(StreakKeyBreadth)
 	r.Breadth.RegimeIndicatorMeta = rpc.RegimeIndicatorMeta{
 		Band:        band(StreakKeyBreadth, breadthRaw),
@@ -173,7 +173,7 @@ func vixBandReason(r rpc.RegimeVIXTerm) string {
 	if r.Status != rpc.RegimeStatusOK && r.Status != rpc.RegimeStatusStale {
 		return shortMetaReason(r.ErrorMessage, "VIX/VIX3M tick missing")
 	}
-	switch bandForVIX(r) {
+	switch BandForVIX(r) {
 	case "green":
 		return "<0.92 contango"
 	case "yellow":
@@ -189,7 +189,7 @@ func volOfVolBandReason(r rpc.RegimeVolOfVol) string {
 	if r.Status != rpc.RegimeStatusOK && r.Status != rpc.RegimeStatusStale {
 		return shortMetaReason(r.ErrorMessage, "Cboe VVIX file unavailable")
 	}
-	switch bandForVolOfVol(r) {
+	switch BandForVolOfVol(r) {
 	case "green":
 		if r.Last != nil && *r.Last >= 90 {
 			return ">=90 but not rising"
@@ -211,7 +211,7 @@ func hygSPYBandReason(r rpc.RegimeHYGSPYDivergence) string {
 	if r.Status != rpc.RegimeStatusOK && r.Status != rpc.RegimeStatusStale {
 		return shortMetaReason(r.ErrorMessage, "credit proxy tick missing")
 	}
-	switch bandForHYGSPY(r) {
+	switch BandForHYGSPY(r) {
 	case "green":
 		return "HYG >= 50dma"
 	case "yellow":
@@ -230,7 +230,7 @@ func creditSpreadBandReason(r rpc.RegimeCreditSpreads) string {
 	if r.Status != rpc.RegimeStatusOK && r.Status != rpc.RegimeStatusStale {
 		return shortMetaReason(r.ErrorMessage, "FRED OAS series unavailable")
 	}
-	switch bandForCreditSpreads(r) {
+	switch BandForCreditSpreads(r) {
 	case "green":
 		return "HY OAS <4.0"
 	case "yellow":
@@ -246,7 +246,7 @@ func fundingBandReason(r rpc.RegimeFundingStress) string {
 	if r.Status != rpc.RegimeStatusOK && r.Status != rpc.RegimeStatusStale {
 		return shortMetaReason(r.ErrorMessage, "official funding series unavailable")
 	}
-	switch bandForFundingStress(r) {
+	switch BandForFundingStress(r) {
 	case "green":
 		if r.SpreadBps != nil && *r.SpreadBps >= 25 {
 			return ">=25bp but not widening"
@@ -268,7 +268,7 @@ func usdJPYBandReason(r rpc.RegimeUSDJPY) string {
 	if r.Status != rpc.RegimeStatusOK && r.Status != rpc.RegimeStatusStale {
 		return shortMetaReason(r.ErrorMessage, "check IDEALPRO entitlement")
 	}
-	switch bandForUSDJPY(r) {
+	switch BandForUSDJPY(r) {
 	case "green":
 		return "<1% weekly"
 	case "yellow":
@@ -304,7 +304,7 @@ func gammaBandReason(r rpc.RegimeGammaZero) string {
 		return c.Quality.Rankability
 	}
 	if c.Scope == rpc.GammaZeroScopeCombined && len(c.PerIndex) > 0 {
-		switch bandForGamma(r) {
+		switch BandForGamma(r) {
 		case "green":
 			return "dealer gamma stabilizing"
 		case "red":
@@ -316,7 +316,7 @@ func gammaBandReason(r rpc.RegimeGammaZero) string {
 		}
 	}
 	if c.ZeroGamma != nil && c.GapPct != nil {
-		switch bandForGamma(r) {
+		switch BandForGamma(r) {
 		case "green":
 			return "positive modeled gamma; more than 2% from nearest crossing"
 		case "yellow":
@@ -344,7 +344,7 @@ func breadthBandReason(r rpc.RegimeBreadth) string {
 	if r.Status != rpc.RegimeStatusOK && r.Status != rpc.RegimeStatusStale {
 		return "breadth engine offline"
 	}
-	switch bandForBreadth(r) {
+	switch BandForBreadth(r) {
 	case "green":
 		return ">55% (50d)"
 	case "yellow":
@@ -367,7 +367,7 @@ func shortMetaReason(s, fallback string) string {
 	return s[:93] + "..."
 }
 
-func gatewayAsOf(now time.Time, status, dataType, source string, qs ...*rpc.Quality) *rpc.RegimeAsOfSummary {
+func GatewayAsOf(now time.Time, status, dataType, source string, qs ...*rpc.Quality) *rpc.RegimeAsOfSummary {
 	source = ifEmpty(source, qualitySource(qs...))
 	switch status {
 	case rpc.RegimeStatusUnavailable, rpc.RegimeStatusError:
@@ -419,7 +419,7 @@ func officialRowAsOf(now time.Time, dateText, source, status string) *rpc.Regime
 	} else if ageDays > 1 {
 		label = fmt.Sprintf("%dd old", ageDays)
 	}
-	return asOfSummary(label, regimeFreshnessDailyClose, source, date, date.Format("2006-01-02"), now)
+	return asOfSummary(label, FreshnessDailyClose, source, date, date.Format("2006-01-02"), now)
 }
 
 func gammaAsOf(now time.Time, r rpc.RegimeGammaZero) *rpc.RegimeAsOfSummary {

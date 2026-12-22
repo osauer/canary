@@ -13,10 +13,11 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
-// expiryGridStore keeps the last successfully fetched classed
+// ExpiryGridStore keeps the last successfully fetched classed
 // expiry/strike grid per underlying so the gamma compute can survive a
 // sec-def data-farm outage. reqSecDefOptParams has no cache anywhere in
 // the stack; when IBKR's secdefil farm once broke in the morning
@@ -28,14 +29,14 @@ import (
 // dailies listed since the snapshot — never produces an already-settled
 // pick.
 //
-// Layering mirrors gammaOpenInterestStore: in-memory map in front,
+// Layering mirrors OpenInterestStore: in-memory map in front,
 // JSON-per-symbol files behind (same cache dir as the gamma-zero
 // result store), lazy disk reads. The fallback path is the ONLY
 // consumer — a successful live fetch always wins, so this cache can
 // never serve stale data while the gateway is healthy. Persistence
 // matters because the June 9 daemon restarted mid-outage; a memory-only
 // grid would not have survived to help.
-type expiryGridStore struct {
+type ExpiryGridStore struct {
 	dir       string // sealed legacy cache; never used after UseCoreStore
 	authority *corestore.Store
 
@@ -65,7 +66,7 @@ type expiryGridPersistEnvelope struct {
 const currentExpiryGridPersistVersion = 1
 
 const (
-	expiryGridStateKind       = "gamma_expiry_grid.current.v1"
+	ExpiryGridStateKind       = "gamma_expiry_grid.current.v1"
 	expiryGridObservationKind = "gamma_expiry_grid.snapshot.v1"
 	expiryGridSource          = "ibkr.tws.secdef_opt_params"
 )
@@ -80,15 +81,15 @@ func expiryGridAuthorityScope(sym string) string {
 // still contains today's near expiries.
 const gammaExpiryGridMaxAge = 5 * 24 * time.Hour
 
-func newExpiryGridStore(dir string) *expiryGridStore {
-	return &expiryGridStore{
+func NewExpiryGridStore(dir string) *ExpiryGridStore {
+	return &ExpiryGridStore{
 		dir:         dir,
 		mem:         map[string]expiryGridEntry{},
 		diskChecked: map[string]bool{},
 	}
 }
 
-func (g *expiryGridStore) UseCoreStore(store *corestore.Store) error {
+func (g *ExpiryGridStore) UseCoreStore(store *corestore.Store) error {
 	if g == nil {
 		return fmt.Errorf("expiry grid: nil store")
 	}
@@ -105,7 +106,7 @@ func (g *expiryGridStore) UseCoreStore(store *corestore.Store) error {
 	return nil
 }
 
-// noteFetched records a successful live fetch, in memory and on disk.
+// NoteFetched records a successful live fetch, in memory and on disk.
 // Nil-safe receiver so the compute path needs no store wiring in tests.
 //
 // Poisoning guard: fetchOptionExpiriesData returns partial frames as
@@ -115,7 +116,7 @@ func (g *expiryGridStore) UseCoreStore(store *corestore.Store) error {
 // grid only replaces the held one when it has at least half as many
 // dates — generous enough for legitimate shrinkage (an expiry rolling
 // off), strict enough to reject single-exchange fragments.
-func (g *expiryGridStore) noteFetched(sym string, classed map[string][]ibkrlib.ExpiryClassedStrikes, now time.Time) error {
+func (g *ExpiryGridStore) NoteFetched(sym string, classed map[string][]ibkrlib.ExpiryClassedStrikes, now time.Time) error {
 	if g == nil || len(classed) == 0 {
 		return nil
 	}
@@ -136,10 +137,10 @@ func (g *expiryGridStore) noteFetched(sym string, classed map[string][]ibkrlib.E
 	})
 }
 
-// fallback returns the freshest known grid for sym when it is no older
+// Fallback returns the freshest known grid for sym when it is no older
 // than gammaExpiryGridMaxAge. Memory first, then a lazy one-time disk
 // read. Nil-safe receiver.
-func (g *expiryGridStore) fallback(sym string, now time.Time) (map[string][]ibkrlib.ExpiryClassedStrikes, time.Time, bool) {
+func (g *ExpiryGridStore) Fallback(sym string, now time.Time) (map[string][]ibkrlib.ExpiryClassedStrikes, time.Time, bool) {
 	if g == nil {
 		return nil, time.Time{}, false
 	}
@@ -158,7 +159,7 @@ func (g *expiryGridStore) fallback(sym string, now time.Time) (map[string][]ibkr
 
 // heldLocked returns the in-memory entry, hydrating it from disk on the
 // first miss. Caller holds g.mu.
-func (g *expiryGridStore) heldLocked(sym string) (expiryGridEntry, bool) {
+func (g *ExpiryGridStore) heldLocked(sym string) (expiryGridEntry, bool) {
 	if entry, ok := g.mem[sym]; ok {
 		return entry, true
 	}
@@ -170,7 +171,7 @@ func (g *expiryGridStore) heldLocked(sym string) (expiryGridEntry, bool) {
 	if g.authority != nil {
 		var ok bool
 		var err error
-		data, ok, err = loadMarketState(g.authority, expiryGridAuthorityScope(sym), expiryGridStateKind)
+		data, ok, err = stateio.LoadMarketState(g.authority, expiryGridAuthorityScope(sym), ExpiryGridStateKind)
 		if err != nil || !ok {
 			return expiryGridEntry{}, false
 		}
@@ -196,10 +197,10 @@ func (g *expiryGridStore) heldLocked(sym string) (expiryGridEntry, bool) {
 	return entry, true
 }
 
-// writeAtomicLocked mirrors gammaZeroStore.writeAtomic — per the
+// writeAtomicLocked mirrors ZeroStore.writeAtomic — per the
 // convention there, the small duplication is preferred over a generic
 // shared store layer. Caller holds g.mu.
-func (g *expiryGridStore) writeAtomicLocked(sym string, env expiryGridPersistEnvelope) error {
+func (g *ExpiryGridStore) writeAtomicLocked(sym string, env expiryGridPersistEnvelope) error {
 	if g.authority != nil {
 		payload, err := json.Marshal(env)
 		if err != nil {
@@ -218,7 +219,7 @@ func (g *expiryGridStore) writeAtomicLocked(sym string, env expiryGridPersistEnv
 		if err != nil {
 			return fmt.Errorf("encode expiry grid metadata for %s: %w", sym, err)
 		}
-		return saveMarketState(g.authority, expiryGridAuthorityScope(sym), expiryGridStateKind, corestore.ObservationInput{
+		return stateio.SaveMarketState(g.authority, expiryGridAuthorityScope(sym), ExpiryGridStateKind, corestore.ObservationInput{
 			ScopeKey: expiryGridAuthorityScope(sym), Source: expiryGridSource,
 			Kind: expiryGridObservationKind, ObservedAt: env.AsOf,
 			ContentType: "application/json", Payload: payload, MetadataJSON: metadata, DecisionEligible: true,

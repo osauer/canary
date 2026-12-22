@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -31,7 +32,7 @@ func TestMandateStopsRequireEffectiveProtection(t *testing.T) {
 		{name: "active child", status: "Submitted", child: true, parentFilled: true, laterChild: true, want: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			scope := brokerStateScope{Account: "synthetic", Mode: rpc.AccountModePaper}
+			scope := stateio.BrokerScope{Account: "synthetic", Mode: rpc.AccountModePaper}
 			row := mandateReductionStock("SYNA", 9001, 100, 100)
 			pos := mandateReductionBook(row)
 			order := ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, OrderID: 101, ClientID: 41, ClientIDPresent: true, Account: scope.Account, ConID: row.ConID, Symbol: row.Symbol, SecType: "STK", Currency: "EUR", Action: "SELL", OrderType: "STP", AuxPrice: 90, TotalQuantity: 100, Remaining: 100, Status: tc.status, Deactivated: new(tc.deactivated)}
@@ -63,7 +64,7 @@ func TestMandateStopsRequireEffectiveProtection(t *testing.T) {
 					}
 				}
 			}
-			s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+			s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
 				return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: mandateTestNow, Orders: []ibkrlib.OrderLifecycleEvent{order}}, scope, nil
 			}
 			stops, why := s.mandateArmedStops(t.Context(), pos, scope)

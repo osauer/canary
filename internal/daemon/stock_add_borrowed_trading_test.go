@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -28,7 +29,7 @@ func TestStockAddBorrowedCurrencyWarningIsConfirmedWithTheOrder(t *testing.T) {
 			sent := 0
 			s.testSeams.orderReserveBrokerID = func(context.Context) (int, error) { return 1001, nil }
 			s.testSeams.orderPlaceBroker = func(context.Context, *ibkrlib.Contract, *ibkrlib.RawOrder) error { sent++; return nil }
-			s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+			s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
 				return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: s.orderNow()}, s.currentBrokerStateScope(), nil
 			}
 			p := stockAddTestParams()

@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -227,7 +229,7 @@ func TestCashSweepRedemptionOnTheBillsGrid(t *testing.T) {
 // prove its accrued interest. Fill estimates remain diagnostic, valued at
 // the currency's convention; a bill sale counts as a pending redemption.
 func TestCashSweepValuesBondOrdersAndFills(t *testing.T) {
-	scope := brokerStateScope{Account: "DU1234567", Mode: "paper"}
+	scope := stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}
 	orders := []ibkrlib.OrderLifecycleEvent{
 		{Type: ibkrlib.OrderLifecycleEventOpenOrder, Account: "DU1234567", SecType: "BOND", Currency: "USD", Action: rpc.OrderActionBuy, OrderType: "LMT", TotalQuantity: 10, Remaining: 10, LimitPrice: 99.5, Status: "Submitted"},
 		{Type: ibkrlib.OrderLifecycleEventOpenOrder, Account: "DU1234567", SecType: "BOND", Currency: "EUR", Action: rpc.OrderActionBuy, OrderType: "LMT", TotalQuantity: 5000, Remaining: 5000, LimitPrice: 99.8, Status: "Submitted"},
@@ -287,7 +289,7 @@ func TestCashSweepReadinessReadsTheBillSession(t *testing.T) {
 // still reads as the [cash] entry, and its notice has its own copy with no
 // "now" variant, since a sweep row always waits the full window.
 func TestCashSweepPreAuthorisedVocabulary(t *testing.T) {
-	if validPreAuthorisedBucket("cash_sweep") || automaticBucketFor(rpc.TradeProposal{Bucket: rpc.TradeProposalBucketCashSweep}) != preAuthorisedBucketCashSweep {
+	if validPreAuthorisedBucket("cash_sweep") || automaticBucketFor(rpc.TradeProposal{Bucket: rpc.TradeProposalBucketCashSweep}) != rpc.PreAuthorisedBucketCashSweep {
 		t.Fatal("cash_sweep is in the protection vocabulary, or its rows do not map to it")
 	}
 	m := writePreAuthPolicy(t, preAuthPolicyTOML(`pre_authorised = ["cash_sweep"]`, 1))
@@ -306,7 +308,7 @@ func TestCashSweepPreAuthorisedVocabulary(t *testing.T) {
 		}
 	}
 	for _, latched := range []bool{false, true} {
-		if code := alertProtectionAutomaticPresentationCode(automaticNoticeKey{Bucket: preAuthorisedBucketCashSweep, Latched: latched}); code != rpc.AlertPresentationProtectionAutoCashSweep {
+		if code := alertshadow.ProtectionAutomaticPresentationCode(alertshadow.AutomaticNotice{Bucket: rpc.PreAuthorisedBucketCashSweep, Latched: latched}); code != rpc.AlertPresentationProtectionAutoCashSweep {
 			t.Fatalf("latched=%v presentation = %s", latched, code)
 		}
 	}
@@ -368,8 +370,8 @@ func newSweepPreviewRig(t *testing.T, now time.Time) *sweepPreviewRig {
 			Margin: &rpc.OrderMarginImpact{Currency: rig.marginCcy, InitialMarginBefore: &before, InitialMarginAfter: &after,
 				CommissionCurrency: "USD", MaxCommission: new(1.0)}}, nil
 	}
-	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
-		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: rig.now}, brokerStateScope{Account: "DU1234567", Mode: "paper"}, nil
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
+		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: rig.now}, stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}, nil
 	}
 	rig.srv = srv
 	rig.engine = &proposalEngine{server: srv, now: func() time.Time { return rig.now }, queued: &queuedAuthStore{},
@@ -476,10 +478,10 @@ func TestCashSweepBondPreviewRefusals(t *testing.T) {
 			}
 		}, previewQuoteNotTwoSidedCode},
 		"a working buy of the bill": {func(r *sweepPreviewRig) {
-			r.srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+			r.srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
 				working := ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, Account: "DU1234567", ConID: 7101, SecType: "BOND", Currency: "USD",
 					Action: rpc.OrderActionBuy, OrderType: "LMT", TotalQuantity: 10, Remaining: 10, LimitPrice: 99.6, Status: "Submitted"}
-				return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: now, Orders: []ibkrlib.OrderLifecycleEvent{working}}, brokerStateScope{Account: "DU1234567", Mode: "paper"}, nil
+				return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: now, Orders: []ibkrlib.OrderLifecycleEvent{working}}, stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}, nil
 			}
 		}, reductionOrderExistingCode},
 	} {

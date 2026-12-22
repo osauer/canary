@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -143,7 +144,7 @@ type sessionBillSource struct {
 	serverBillSource
 	connector *ibkrlib.Connector
 	session   ibkrlib.ConnectorSessionBinding
-	scope     brokerStateScope
+	scope     stateio.BrokerScope
 }
 
 func (src sessionBillSource) current() bool {

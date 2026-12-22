@@ -7,9 +7,11 @@ package daemon
 
 import (
 	"context"
+	"testing"
+
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkr "github.com/osauer/canary/v4/pkg/ibkr"
-	"testing"
 )
 
 func TestIndexHedgeCapCountsPendingOtherMonths(t *testing.T) {
@@ -41,7 +43,7 @@ func TestIndexHedgeCapCountsBrokerPending(t *testing.T) {
 	if len(preview.Legs) != 1 || preview.Legs[0].PreviewToken == "" {
 		t.Fatalf("preview %+v", preview)
 	}
-	s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+	s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, stateio.BrokerScope, error) {
 		scope := s.currentBrokerStateScope()
 		return ibkr.OpenOrderSnapshot{Complete: true, AsOf: s.orderNow(), Orders: []ibkr.OrderLifecycleEvent{{Type: ibkr.OrderLifecycleEventOpenOrder, OrderID: 1002, ClientID: 77, ClientIDPresent: true, Account: scope.Account, Symbol: "MES", SecType: "FUT", ConID: hedgeTestConID, Currency: "USD", Multiplier: 5, Action: "SELL", OrderType: "LMT", LimitPrice: 6000, TotalQuantity: 25, Remaining: 25, Status: "Submitted"}}}, scope, nil
 	}

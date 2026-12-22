@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/broker"
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v4/internal/flexstmt"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -122,12 +123,6 @@ func reconPublishedValueMatches(total float64, reported string) bool {
 	return quantum > 0 && reconFinite(total/quantum) && reconFinite(value/quantum) && math.Round(total/quantum) == math.Round(value/quantum)
 }
 
-func cloneReconValuation(v rpc.ReconRuntimeValuation) rpc.ReconRuntimeValuation {
-	v.Currencies = maps.Clone(v.Currencies)
-	v.Positions = slices.Clone(v.Positions)
-	return v
-}
-
 func reconFinite(v float64) bool {
 	return !math.IsNaN(v) && !math.IsInf(v, 0) && math.Abs(v) != math.MaxFloat64
 }
@@ -141,7 +136,7 @@ func compareReconValuation(row flexstmt.EquityRow, st flexstmt.Statement, sample
 	}
 	data, _ := json.Marshal(st)
 	fingerprint := sha256.Sum256(data)
-	evidence := &rpc.ReconValuationEvidence{Basis: "statement_close_v1", Runtime: cloneReconValuation(sample), StatementGeneratedAt: st.WhenGenerated, StatementFingerprint: hex.EncodeToString(fingerprint[:])}
+	evidence := &rpc.ReconValuationEvidence{Basis: "statement_close_v1", Runtime: riskcapital.CloneReconValuation(sample), StatementGeneratedAt: st.WhenGenerated, StatementFingerprint: hex.EncodeToString(fingerprint[:])}
 	check.Evidence = evidence
 	if !check.SameDay || sample.BaseCurrency == "" || !reconFinite(sample.EquityBase) || sample.Reason != "" {
 		if sample.Reason != "" {

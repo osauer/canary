@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/mandate"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/pkg/ibkr"
@@ -22,7 +23,7 @@ import (
 // past neutral.
 func TestReduceHedgePlanCountsWorkingHedgeSales(t *testing.T) {
 	working := func(s *Server, qty float64) {
-		s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+		s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, stateio.BrokerScope, error) {
 			scope := s.currentBrokerStateScope()
 			return ibkr.OpenOrderSnapshot{Complete: true, AsOf: s.orderNow(), Orders: []ibkr.OrderLifecycleEvent{{Type: ibkr.OrderLifecycleEventOpenOrder, OrderID: 1002, ClientID: 77, ClientIDPresent: true,
 				Account: scope.Account, Symbol: "MES", SecType: "FUT", ConID: hedgeTestConID, Currency: "USD", Multiplier: 5, Action: "SELL", OrderType: "LMT", LimitPrice: 6000,
@@ -51,7 +52,7 @@ func TestReduceHedgePlanCountsWorkingHedgeSales(t *testing.T) {
 
 // workingOrdersAt makes the broker's open orders these rows.
 func workingOrdersAt(s *Server, rows ...ibkr.OrderLifecycleEvent) {
-	s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+	s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, stateio.BrokerScope, error) {
 		scope := s.currentBrokerStateScope()
 		for i := range rows {
 			rows[i].Account = scope.Account

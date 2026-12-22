@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strconv"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/daemon/coreupgrade"
 )
 
 // The daemon's own copies of daemon.db (about as
@@ -150,7 +152,7 @@ func pruneStoreEvidence(databasePath string, now time.Time) (removed int, bytes 
 		remove(d)
 	}
 
-	pending, err := coreSchemaUpgradePending(databasePath)
+	pending, err := coreupgrade.Pending(databasePath)
 	switch {
 	case err != nil:
 		errs = append(errs, err)

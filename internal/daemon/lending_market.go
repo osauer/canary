@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/markettape"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -184,7 +185,7 @@ func lendingDisplayedFocus(visible, source []string, limit int) []string {
 }
 
 func lendingCompletedSession(now time.Time) string {
-	sessions, _ := tapeArchiveCalendar(now.AddDate(0, 0, -10), 12)
+	sessions, _ := markettape.ArchiveCalendar(now.AddDate(0, 0, -10), 12)
 	last := ""
 	for _, session := range sessions {
 		if !session.Close.Add(15 * time.Minute).After(now) {
@@ -522,7 +523,7 @@ func retainLendingCompletedPrice(old, fresh rpc.LendingMarketRow, lastDay string
 func projectLendingMarket(c rpc.ContractParams, h *rpc.MarketHistoryResult, q *rpc.Quote, now time.Time) rpc.LendingMarketRow {
 	out := rpc.LendingMarketRow{Symbol: c.Symbol, Contract: c, Status: "unavailable", CheckedAt: now, ValidUntil: now.Add(lendingMarketLifetime), Detail: "Price or daily history unavailable."}
 	positive := func(v float64) bool { return v > 0 && !math.IsNaN(v) && !math.IsInf(v, 0) }
-	sessions, _ := tapeArchiveCalendar(now.AddDate(0, 0, -370), 372)
+	sessions, _ := markettape.ArchiveCalendar(now.AddDate(0, 0, -370), 372)
 	dates := []string{}
 	for _, s := range sessions {
 		if !s.Close.Add(15 * time.Minute).After(now) {

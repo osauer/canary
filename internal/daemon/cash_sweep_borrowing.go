@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/osauer/canary/v4/internal/daemon/briefview"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -94,7 +95,7 @@ func cashSweepBorrowingWords(b *rpc.CashSweepBorrowing) (string, string) {
 		}
 		return msg + "; bill buys wait until " + them + " repaid",
 			fmt.Sprintf("Repay the %s debit by converting another currency or depositing %s; the sweep never converts. Bill buys resume on the next cycle once no currency is below −%s of its own unit. Selling bills to cover cash is still allowed.",
-				strings.Join(debitCcys, " and "), strings.Join(debitCcys, " or "), briefThousands(b.ToleranceUnits, 0))
+				strings.Join(debitCcys, " and "), strings.Join(debitCcys, " or "), briefview.Thousands(b.ToleranceUnits, 0))
 	case rpc.CashSweepBorrowingUnknown:
 		msg := "the cash of " + strings.Join(unknown, ", ") + " cannot be read, so the sweep cannot prove that no currency is borrowed"
 		if off {
@@ -134,7 +135,7 @@ func cashSweepHoldBorrowedBuys(plan *cashSweepPlan) {
 // cashSweepSignedMoney is an amount with thousands separators and a true
 // minus sign, for example "−20,000 USD".
 func cashSweepSignedMoney(v float64, ccy string) string {
-	text := briefThousands(v, 0)
+	text := briefview.Thousands(v, 0)
 	if rest, ok := strings.CutPrefix(text, "-"); ok {
 		text = "−" + rest
 	}

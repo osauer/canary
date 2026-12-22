@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/broker"
+	"github.com/osauer/canary/v4/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -64,10 +66,10 @@ type serverTestSeams struct {
 
 	// openOrderInventoryForTest replaces brokerOpenOrderInventory whole in
 	// hermetic tests that have no Connector; production leaves it nil.
-	openOrderInventoryForTest func(ctx context.Context, fresh bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error)
+	openOrderInventoryForTest func(ctx context.Context, fresh bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error)
 	// protectiveStopGuardPositionsForTest replaces the guard's portfolio
 	// projection read in hermetic tests; production leaves it nil.
-	protectiveStopGuardPositionsForTest func(ctx context.Context, scope brokerStateScope) ([]*ibkrlib.RawPosition, bool)
+	protectiveStopGuardPositionsForTest func(ctx context.Context, scope stateio.BrokerScope) ([]*ibkrlib.RawPosition, bool)
 	// regimeSourcesForTest replaces the regime's public sources (FRED, the
 	// Federal Reserve, Treasury, Cboe); nil reads the public sites.
 	regimeSourcesForTest *regimeSources
@@ -186,13 +188,13 @@ type serverTestSeams struct {
 	// orderWriteBindingForTest and orderWriteBeforeBrokerSend are deterministic
 	// transaction-boundary seams for trading-tag tests. Production leaves both
 	// nil; broker writes then require a real ready Connector session.
-	orderWriteBindingForTest        func(rpc.TradingStatus) (*ibkrlib.Connector, uint64, ibkrlib.ConnectorSessionBinding, brokerStateScope)
+	orderWriteBindingForTest        func(rpc.TradingStatus) (*ibkrlib.Connector, uint64, ibkrlib.ConnectorSessionBinding, stateio.BrokerScope)
 	orderWriteBeforeBrokerSend      func()
 	orderWriteOriginBlockersForTest func(rpc.TradingStatus, string) []rpc.TradingBlocker
 	// stressEvaluationSourceReaderForTest exercises the real evaluator against
 	// typed source receipts without constructing a broker wire session.
 	stressEvaluationSourceReaderForTest stressEvaluationSourceReader
-	dataHealthObserveTest               func(context.Context, alertShadowDataHealthInput) error
+	dataHealthObserveTest               func(context.Context, alertshadow.DataHealthInput) error
 	// revisionBookCheckForTest observes each book comparison of the revision
 	// stream.
 	revisionBookCheckForTest func()

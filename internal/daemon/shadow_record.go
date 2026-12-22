@@ -14,6 +14,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/core"
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/mandate"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/register"
@@ -100,7 +101,7 @@ func (s *Server) appendShadowRecord(ctx context.Context, r rpc.ShadowRecord) err
 		return err
 	}
 	_, err = s.coreStore.AppendEvents(ctx, []corestore.EventInput{{ScopeKey: shadowScope(r.Strategy), EventKey: key, Type: shadowRecordType, Action: r.Kind,
-		Origin: coreEventOriginDaemon, OccurredAt: r.RecordedAt, PayloadJSON: raw}})
+		Origin: stateio.CoreEventOriginDaemon, OccurredAt: r.RecordedAt, PayloadJSON: raw}})
 	return err
 }
 

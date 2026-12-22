@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -666,7 +667,7 @@ func (e *proposalEngine) Ignore(p rpc.TradeProposalIgnoreParams) rpc.TradePropos
 	refuse := func(message string) rpc.TradeProposalIgnoreResult {
 		return rpc.TradeProposalIgnoreResult{Accepted: false, Key: key, Revision: revision, Message: message, AsOf: now}
 	}
-	if snap.LoadedFromState || !sameBrokerScope(recordScope(snap.Broker, snap.AccountID, snap.AccountMode), scope) {
+	if snap.LoadedFromState || !sameBrokerScope(stateio.RecordScope(snap.Broker, snap.AccountID, snap.AccountMode), scope) {
 		return refuse("proposal ignore requires a current snapshot for the connected account and mode; refresh proposals")
 	}
 	if snap.Revision == "" {

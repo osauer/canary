@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -300,11 +301,11 @@ func TestQueuedArmNeedsTheSignedDigestInTime(t *testing.T) {
 			t.Fatalf("%s left the record %s", name, rec.State)
 		}
 	}
-	rig.scope = brokerStateScope{Account: "DU7654321", Mode: "paper"}
+	rig.scope = stateio.BrokerScope{Account: "DU7654321", Mode: "paper"}
 	if res := arm(p.QueuedRef, p.Queue.TermsDigest); res.Accepted || res.Blockers[0].Code != "queued_scope_mismatch" {
 		t.Fatalf("arm in another account = %+v", res)
 	}
-	rig.scope = brokerStateScope{Account: "DU1234567", Mode: "paper"}
+	rig.scope = stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}
 	armed := rig.queueArm(p)
 	rec := rig.queued(id)
 	if rec.ArmedAt.IsZero() || rec.DeskActionID != "desk-action-1" || rec.Credential != "companion" || rec.Envelope == "" || rec.ArmOrigin != rpc.OrderOriginAgent || !rec.SettlingBaselineKnown {
@@ -357,11 +358,11 @@ func TestQueuedAuthorisationIsOneLiveIntentPerContractSide(t *testing.T) {
 	if err != nil || res.Accepted || res.Blockers[0].Code != "queued_intent_exists" {
 		t.Fatalf("second queue for the contract = %+v err %v", res, err)
 	}
-	rig.scope = brokerStateScope{Account: "DU7654321", Mode: "paper"}
+	rig.scope = stateio.BrokerScope{Account: "DU7654321", Mode: "paper"}
 	if _, ok := rig.engine.liveIntentFor(side); ok {
 		t.Fatal("another account's queue blocks this account's rows")
 	}
-	rig.scope = brokerStateScope{Account: "DU1234567", Mode: "paper"}
+	rig.scope = stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}
 	if _, err := rig.engine.QueueCancel(context.Background(), rpc.TradeProposalQueueCancelParams{QueueID: id, Origin: rpc.OrderOriginHumanTTY}); err != nil {
 		t.Fatal(err)
 	}
@@ -496,7 +497,7 @@ func TestQueuedExecutorHoldsAndCancelsByCause(t *testing.T) {
 			rig.installWith(func(s *rpc.TradeProposalSnapshot) { s.EffectivePolicyFingerprint.Key = "sha256:changed" }, prop)
 		}, rpc.QueuedAuthCancelled, queuedReasonPolicyChanged},
 		{"account changed", func(rig *automaticTestRig, _ rpc.TradeProposal) {
-			rig.scope = brokerStateScope{Account: "DU7654321", Mode: "paper"}
+			rig.scope = stateio.BrokerScope{Account: "DU7654321", Mode: "paper"}
 		}, rpc.QueuedAuthCancelled, queuedReasonAccountChanged},
 		{"proposal submit disabled", func(rig *automaticTestRig, _ rpc.TradeProposal) {
 			rig.server.cfg.AutoTrade.FastPathEnabled = new(false)

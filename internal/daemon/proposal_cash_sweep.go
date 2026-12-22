@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/briefview"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -817,7 +819,7 @@ func cashSweepSettlementWindowStart(now time.Time) time.Time {
 
 // cashSweepProposals is the bucket's generation: the typed status and its
 // rows. Nil, nil while the bucket is not enabled.
-func (e *proposalEngine) cashSweepProposals(ctx context.Context, policy protectionPolicy, status rpc.ProtectionPolicyStatus, acct *rpc.AccountResult, pos *rpc.PositionsResult, sources rpc.TradeProposalSourceFingerprints, scope brokerStateScope, now time.Time) ([]rpc.TradeProposal, *rpc.TradeProposalCashSweepStatus) {
+func (e *proposalEngine) cashSweepProposals(ctx context.Context, policy protectionPolicy, status rpc.ProtectionPolicyStatus, acct *rpc.AccountResult, pos *rpc.PositionsResult, sources rpc.TradeProposalSourceFingerprints, scope stateio.BrokerScope, now time.Time) ([]rpc.TradeProposal, *rpc.TradeProposalCashSweepStatus) {
 	if !policy.Cash.Sweep.enabled() || e.underOpenD() {
 		return nil, nil
 	}
@@ -1118,7 +1120,7 @@ func cashSweepCounts(proposals []rpc.TradeProposal) (rows, shadow int) {
 }
 
 // cashSweepInput gathers the planner's inputs for the connected scope.
-func (e *proposalEngine) cashSweepInput(ctx context.Context, policy protectionPolicy, acct *rpc.AccountResult, pos *rpc.PositionsResult, scope brokerStateScope, now time.Time) cashSweepInput {
+func (e *proposalEngine) cashSweepInput(ctx context.Context, policy protectionPolicy, acct *rpc.AccountResult, pos *rpc.PositionsResult, scope stateio.BrokerScope, now time.Time) cashSweepInput {
 	in := cashSweepInput{}
 	if e.server != nil {
 		in.OrderingPriority = e.server.policies.platformSettings.currentCashSweepPriority()
@@ -1259,7 +1261,7 @@ func cashSweepClassify(bucket *protectionCashSweepPolicy, pos *rpc.PositionsResu
 	}
 	for ccy, n := range bills {
 		label := nonEmptyString(ccy, "an unknown currency")
-		unclassified[ccy] = fmt.Sprintf("%d bond or bill %s in %s could not be classified: its contract identity or maturity is unavailable (see the positions' bonds section)", n, pluralNoun(n, "holding"), label)
+		unclassified[ccy] = fmt.Sprintf("%d bond or bill %s in %s could not be classified: its contract identity or maturity is unavailable (see the positions' bonds section)", n, briefview.PluralNoun(n, "holding"), label)
 	}
 	return holdings, unclassified
 }
@@ -1268,7 +1270,7 @@ func cashSweepClassify(bucket *protectionCashSweepPolicy, pos *rpc.PositionsResu
 // cannot certify settled cash: the journal lacks actual settlement dates,
 // settlement-calendar authority and complete account-wide fill coverage.
 // Only a broker SettledCash observation can currently admit a sweep.
-func (e *proposalEngine) cashSweepSettlement(scope brokerStateScope, now time.Time) cashSweepSettlement {
+func (e *proposalEngine) cashSweepSettlement(scope stateio.BrokerScope, now time.Time) cashSweepSettlement {
 	since := cashSweepSettlementWindowStart(now)
 	if e == nil || e.server == nil {
 		return cashSweepSettlement{Since: since, Reason: "no order journal is attached; settled cash is unknown"}
@@ -1307,7 +1309,7 @@ func (e *proposalEngine) cashSweepSettlement(scope brokerStateScope, now time.Ti
 // fill it cannot attribute to one currency (no currency, a conversion) or
 // cannot value (a bond in a currency without a bill convention) makes that
 // currency unknown.
-func cashSweepSettlementFrom(views []rpc.OrderView, eventsByKey map[string][]rpc.OrderEvent, scope brokerStateScope, since time.Time) cashSweepSettlement {
+func cashSweepSettlementFrom(views []rpc.OrderView, eventsByKey map[string][]rpc.OrderEvent, scope stateio.BrokerScope, since time.Time) cashSweepSettlement {
 	out := cashSweepSettlement{Known: true, Since: since, Unknown: map[string]string{},
 		SaleProceeds: map[string]float64{}, PurchaseCosts: map[string]float64{}, EquivalentSales: map[string]float64{}}
 	for _, view := range views {
@@ -1399,7 +1401,7 @@ func cashSweepBondSecType(secType string) bool {
 // cashSweepCommitments sums what working buy orders (every client, from the
 // broker's complete open-order inventory) and armed queued buys hold per
 // currency.
-func (e *proposalEngine) cashSweepCommitments(ctx context.Context, scope brokerStateScope) cashSweepCommitments {
+func (e *proposalEngine) cashSweepCommitments(ctx context.Context, scope stateio.BrokerScope) cashSweepCommitments {
 	if e == nil || e.server == nil || ctx == nil {
 		return cashSweepCommitments{Reason: "no broker open-order inventory is attached; commitments are unknown"}
 	}
@@ -1429,7 +1431,7 @@ func (e *proposalEngine) cashSweepCommitments(ctx context.Context, scope brokerS
 // buy counts only while armed, held or sending, at its worst price. These
 // observations need an exact, current durable send-attempt fee bound. Legacy
 // records and external buys keep fee-inclusive commitments unknown.
-func cashSweepCommitmentsFrom(orders []ibkrlib.OrderLifecycleEvent, queued []queuedAuthRecord, scope brokerStateScope, evidence ...cashSweepFeeEvidence) cashSweepCommitments {
+func cashSweepCommitmentsFrom(orders []ibkrlib.OrderLifecycleEvent, queued []queuedAuthRecord, scope stateio.BrokerScope, evidence ...cashSweepFeeEvidence) cashSweepCommitments {
 	out := cashSweepCommitments{Known: true, Unknown: map[string]string{}, ByCurrency: map[string]float64{}}
 	if len(evidence) == 1 {
 		cashSweepUnacknowledgedBuyGuard(&out, orders, scope, evidence[0])

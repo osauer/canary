@@ -15,6 +15,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/core"
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/mandate"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/risk"
@@ -151,7 +152,7 @@ func coreTestServer(t *testing.T, c *risk.Constitution, pos *rpc.PositionsResult
 		t.Fatal(err)
 	}
 	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return pos, nil }
-	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: mandateTestNow}, srv.currentBrokerStateScope(), nil
 	}
 	coreAnswer(t, srv, coreTestListing())

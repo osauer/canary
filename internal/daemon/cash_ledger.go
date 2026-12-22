@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/broker"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/ibkrledger"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -65,7 +66,7 @@ func (a *cashLedgerAuthority) read(ctx context.Context, options ibkrledger.Optio
 	return maps.Clone(a.rows), a.err
 }
 
-func (s *Server) annotateWebCash(ctx context.Context, res *rpc.AccountResult, connector *ibkrlib.Connector, session ibkrlib.ConnectorSessionBinding, scope brokerStateScope, authority accountSummaryAuthority) {
+func (s *Server) annotateWebCash(ctx context.Context, res *rpc.AccountResult, connector *ibkrlib.Connector, session ibkrlib.ConnectorSessionBinding, scope stateio.BrokerScope, authority accountSummaryAuthority) {
 	if s.cfg == nil || s.cfg.CashLedger.URL == "" || res == nil {
 		return
 	}

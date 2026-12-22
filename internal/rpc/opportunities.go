@@ -408,6 +408,27 @@ const (
 	TradeProposalAutomaticFailed     = "failed"
 )
 
+// Pre-authorised bucket identifiers. They name what the owner authorised,
+// not the proposal buckets above: the option profit trail shares the
+// trailing_stop proposal bucket but is its own decision contract.
+const (
+	PreAuthorisedBucketTrailingStop      = "trailing_stop"
+	PreAuthorisedBucketOptionLossExit    = "option_loss_exit"
+	PreAuthorisedBucketOptionProfitTrail = "option_profit_trail"
+	// PreAuthorisedBucketBudgetReduction covers reductions back to budget
+	// while the brake is latched.
+	PreAuthorisedBucketBudgetReduction = "budget_reduction"
+	// PreAuthorisedBucketMandateReduction names the mandate's forced
+	// reduction (internal-docs/design/mandate-risk-budget.md, "Forced
+	// reduction"): absent from the embedded default, so the batch waits for
+	// the owner's hand until the owner lists it. Every row is NeverSkipVeto.
+	PreAuthorisedBucketMandateReduction = "mandate_reduction"
+	// PreAuthorisedBucketCashSweep names the cash sweep's rows (bill buys
+	// and redemptions) in [cash] pre_authorised; each is NeverSkipVeto and
+	// held to the sweep's order cap in force.
+	PreAuthorisedBucketCashSweep = "cash_sweep"
+)
+
 // TradeProposalAutomatic is [canaryrpc.TradeProposalAutomatic].
 type TradeProposalAutomatic = canaryrpc.TradeProposalAutomatic
 

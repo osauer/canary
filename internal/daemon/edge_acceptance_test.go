@@ -15,6 +15,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/config"
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	edgecore "github.com/osauer/canary/v4/internal/edge"
 	"github.com/osauer/canary/v4/internal/flexstmt"
 	"github.com/osauer/canary/v4/internal/rpc"
@@ -213,11 +214,11 @@ func projectEdgeAcceptanceFixture(t *testing.T, name, account string, now time.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	projected, err := edgeStatementsFromProjection(snapshot, brokerStateScope{Account: account})
+	projected, err := edgeStatementsFromProjection(snapshot, stateio.BrokerScope{Account: account})
 	if err != nil {
 		t.Fatal(err)
 	}
-	scope := brokerStateScope{Account: account, Mode: rpc.AccountModeLive}
+	scope := stateio.BrokerScope{Account: account, Mode: rpc.AccountModeLive}
 	return store, projected, edgeProjectionFingerprintSnapshot(snapshot, scope, edgeScopeFingerprint(scope))
 }
 

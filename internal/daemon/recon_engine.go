@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/flexstmt"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
@@ -28,7 +30,7 @@ import (
 // pairing is an exception, never a best-effort pick.
 
 type retainedStatementMerge struct {
-	flows            []reconFlow
+	flows            []riskcapital.ReconFlow
 	exceptions       []rpc.ReconException
 	equityByDay      map[string]flexstmt.EquityRow
 	statementByDay   map[string]flexstmt.Statement // the day's closing basis: newest statement with a single-day FX snapshot
@@ -47,7 +49,7 @@ func (s *Server) buildReconReport() *rpc.ReconResult {
 	return res
 }
 
-func (s *Server) buildReconReportWithSnapshot() (*rpc.ReconResult, *statementCapitalSnapshot) {
+func (s *Server) buildReconReportWithSnapshot() (*rpc.ReconResult, *riskcapital.StatementCapitalSnapshot) {
 	res, snapshot, _ := s.buildReconReportWithSnapshotContext(context.Background())
 	return res, snapshot
 }
@@ -57,7 +59,7 @@ func (s *Server) buildReconReportContext(ctx context.Context) (*rpc.ReconResult,
 	return res, err
 }
 
-func (s *Server) buildReconReportWithSnapshotContext(ctx context.Context) (*rpc.ReconResult, *statementCapitalSnapshot, error) {
+func (s *Server) buildReconReportWithSnapshotContext(ctx context.Context) (*rpc.ReconResult, *riskcapital.StatementCapitalSnapshot, error) {
 	if err := s.nudgeScanCheck(ctx, "recon_start"); err != nil {
 		return nil, nil, err
 	}
@@ -164,7 +166,7 @@ func (s *Server) buildReconReportWithSnapshotContext(ctx context.Context) (*rpc.
 		return nil, nil, err
 	}
 	bridgeFlows := 0.0
-	var bridgeEvents []capitalEventV1
+	var bridgeEvents []riskcapital.CapitalEventV1
 	if pol.Semantics().StatementReconciliation {
 		events, bridgeEvents, bridgeFlows = splitV3ReconEvents(events, replayCtx, res.CoverageTo)
 	}
@@ -213,17 +215,17 @@ func (s *Server) buildReconReportWithSnapshotContext(ctx context.Context) (*rpc.
 	res.Equity = s.reconEquityCheck(merged, scope)
 	res.ReportID = reconReportID(exceptions, baseline, confirmed, matchableFlows, bridgeEvents, res.CoverageFrom, res.CoverageTo, res.StatementAsOf, pol, reconScopeIdentity(scope), res.Equity)
 	res.InputHealth = health
-	snapshot := &statementCapitalSnapshot{
+	snapshot := &riskcapital.StatementCapitalSnapshot{
 		Scope:           scope,
 		CoverageTo:      res.CoverageTo,
 		Flows:           matchableFlows,
 		EquityDayTotals: equityDayTotals(merged.equityByDay),
-		NudgeConfirmedFlows: nudgeConfirmedFlowSnapshot{
+		NudgeConfirmedFlows: riskcapital.NudgeConfirmedFlowSnapshot{
 			PolicyVersion:     pol.PolicyVersion,
 			ProcessReminders:  pol.Semantics().ProcessReminders,
 			PolicyIdentity:    nudgePolicyIdentity(pol),
 			ReportStatus:      res.Status,
-			ReportIdentity:    opaqueIdentity("recon-report", res.ReportID),
+			ReportIdentity:    stateio.OpaqueIdentity("recon-report", res.ReportID),
 			StatementAsOf:     res.StatementAsOf,
 			StatementsHealthy: statementsHealthOK(res.InputHealth),
 		},
@@ -244,7 +246,7 @@ func (s *Server) buildReconReportWithSnapshotContext(ctx context.Context) (*rpc.
 // account. A retained Flex response may contain several sibling statements;
 // those siblings remain broker evidence on disk, but they cannot participate
 // in this account's reconciliation or capital projection.
-func retainedStatementsForScope(statements []flexstmt.Statement, scope brokerStateScope) ([]flexstmt.Statement, int) {
+func retainedStatementsForScope(statements []flexstmt.Statement, scope stateio.BrokerScope) ([]flexstmt.Statement, int) {
 	if !brokerScopeConcrete(scope) {
 		return nil, len(statements)
 	}
@@ -260,11 +262,11 @@ func retainedStatementsForScope(statements []flexstmt.Statement, scope brokerSta
 	return selected, skipped
 }
 
-func reconScopeIdentity(scope brokerStateScope) string {
+func reconScopeIdentity(scope stateio.BrokerScope) string {
 	if !brokerScopeConcrete(scope) {
 		return ""
 	}
-	return opaqueIdentity("reconciliation-scope-v1", strings.ToUpper(strings.TrimSpace(scope.KeyAccount())), strings.ToLower(strings.TrimSpace(scope.Mode)))
+	return stateio.OpaqueIdentity("reconciliation-scope-v1", strings.ToUpper(strings.TrimSpace(scope.KeyAccount())), strings.ToLower(strings.TrimSpace(scope.Mode)))
 }
 
 func (s *Server) nudgeScanCheck(ctx context.Context, stage string) error {
@@ -274,15 +276,15 @@ func (s *Server) nudgeScanCheck(ctx context.Context, stage string) error {
 	return ctx.Err()
 }
 
-func splitV3ReconEvents(events []capitalEventV1, ctx capitalReplayContext, coverageTo time.Time) (within, bridges []capitalEventV1, bridgeFlows float64) {
-	within = make([]capitalEventV1, 0, len(events))
+func splitV3ReconEvents(events []riskcapital.CapitalEventV1, ctx riskcapital.CapitalReplayContext, coverageTo time.Time) (within, bridges []riskcapital.CapitalEventV1, bridgeFlows float64) {
+	within = make([]riskcapital.CapitalEventV1, 0, len(events))
 	for _, ev := range events {
 		effectiveAt := ev.EffectiveAt
 		if effectiveAt.IsZero() {
 			effectiveAt = ev.At
 		}
-		preGenesis := ctx.Seeded && !ctx.GenesisAt.IsZero() && utcDateBefore(effectiveAt, ctx.GenesisAt)
-		if preGenesis || (!coverageTo.IsZero() && !utcDateAfter(effectiveAt, coverageTo)) {
+		preGenesis := ctx.Seeded && !ctx.GenesisAt.IsZero() && riskcapital.UTCDateBefore(effectiveAt, ctx.GenesisAt)
+		if preGenesis || (!coverageTo.IsZero() && !riskcapital.UTCDateAfter(effectiveAt, coverageTo)) {
 			within = append(within, ev)
 			continue
 		}
@@ -330,7 +332,7 @@ func mergeRetainedStatements(statements []flexstmt.Statement) retainedStatementM
 			seenLine[c.ID] = true
 			switch {
 			case c.Category == flexstmt.CategoryFlow && c.AmountBase != nil:
-				merged.flows = append(merged.flows, reconFlow{ID: c.ID, Type: c.Type, Desc: c.Description, ValueDate: c.ValueDate, AmountBase: *c.AmountBase})
+				merged.flows = append(merged.flows, riskcapital.ReconFlow{ID: c.ID, Type: c.Type, Desc: c.Description, ValueDate: c.ValueDate, AmountBase: *c.AmountBase})
 			case c.Category == flexstmt.CategoryFlow:
 				merged.exceptions = append(merged.exceptions, rpc.ReconException{LineID: c.ID, Category: rpc.ReconUncategorized, Type: c.Type,
 					Description: c.Description, ValueDate: c.ValueDate, Note: "flow line without a usable base amount"})
@@ -356,7 +358,7 @@ func mergeRetainedStatements(statements []flexstmt.Statement) retainedStatementM
 			if t.Direction == "OUT" && amount > 0 {
 				amount = -amount
 			}
-			merged.flows = append(merged.flows, reconFlow{ID: t.ID, Type: "Transfer " + t.Direction, Desc: t.Description, ValueDate: t.Date, AmountBase: amount})
+			merged.flows = append(merged.flows, riskcapital.ReconFlow{ID: t.ID, Type: "Transfer " + t.Direction, Desc: t.Description, ValueDate: t.Date, AmountBase: amount})
 		}
 		for _, e := range st.Equity {
 			// Account remains part of the winner key even though callers filter
@@ -392,20 +394,20 @@ func reconPolicyOf(c *risk.Constitution) *risk.ConstitutionRecon {
 // matchReconFlows pairs statement flows with declared events. Bijective
 // matches only: a flow or event with more than one candidate is ambiguous
 // and surfaces as an exception (never-false-match).
-func matchReconFlows(flows []reconFlow, events []capitalEventV1, rc *risk.ConstitutionRecon) ([]rpc.ReconException, map[string]bool) {
+func matchReconFlows(flows []riskcapital.ReconFlow, events []riskcapital.CapitalEventV1, rc *risk.ConstitutionRecon) ([]rpc.ReconException, map[string]bool) {
 	tolerance := func(stmtAmount float64) float64 {
 		return max(math.Abs(stmtAmount)**rc.AmountTolerancePct/100, *rc.AmountToleranceMin)
 	}
-	signed := func(ev capitalEventV1) float64 {
+	signed := func(ev riskcapital.CapitalEventV1) float64 {
 		if ev.Type == "withdrawal" {
 			return -ev.AmountBase
 		}
 		return ev.AmountBase
 	}
-	amountOK := func(f reconFlow, ev capitalEventV1) bool {
+	amountOK := func(f riskcapital.ReconFlow, ev riskcapital.CapitalEventV1) bool {
 		return math.Abs(f.AmountBase-signed(ev)) <= tolerance(f.AmountBase)
 	}
-	dateOK := func(f reconFlow, ev capitalEventV1, window int) bool {
+	dateOK := func(f riskcapital.ReconFlow, ev riskcapital.CapitalEventV1, window int) bool {
 		return businessDaysApart(f.ValueDate, ev.EffectiveAt) <= window
 	}
 
@@ -506,14 +508,14 @@ func matchReconFlows(flows []reconFlow, events []capitalEventV1, rc *risk.Consti
 	return out, matched
 }
 
-func partitionReconBaselineFlows(flows []reconFlow, ctx capitalReplayContext) ([]reconFlow, []rpc.ReconException) {
+func partitionReconBaselineFlows(flows []riskcapital.ReconFlow, ctx riskcapital.CapitalReplayContext) ([]riskcapital.ReconFlow, []rpc.ReconException) {
 	if !ctx.Seeded || ctx.GenesisAt.IsZero() {
 		return flows, nil
 	}
-	matchable := make([]reconFlow, 0, len(flows))
+	matchable := make([]riskcapital.ReconFlow, 0, len(flows))
 	var baseline []rpc.ReconException
 	for _, flow := range flows {
-		if !utcDateBefore(flow.ValueDate, ctx.GenesisAt) {
+		if !riskcapital.UTCDateBefore(flow.ValueDate, ctx.GenesisAt) {
 			matchable = append(matchable, flow)
 			continue
 		}
@@ -546,18 +548,6 @@ func equityDayTotals(rows map[string]flexstmt.EquityRow) map[string]float64 {
 	return out
 }
 
-func utcDateBefore(a, b time.Time) bool {
-	a = a.UTC()
-	b = b.UTC()
-	ad := time.Date(a.Year(), a.Month(), a.Day(), 0, 0, 0, 0, time.UTC)
-	bd := time.Date(b.Year(), b.Month(), b.Day(), 0, 0, 0, 0, time.UTC)
-	return ad.Before(bd)
-}
-
-func utcDateAfter(a, b time.Time) bool {
-	return utcDateBefore(b, a)
-}
-
 // businessDaysApart counts weekdays strictly between the earlier and later
 // timestamp's calendar days (same day = 0). Exchange holidays deliberately
 // not modeled: a one-holiday slack belongs in the policy window.
@@ -578,7 +568,7 @@ func businessDaysApart(a, b time.Time) int {
 
 // applyReconDismissals folds journaled human dismissals into the exception
 // list. The journal is the source of truth; nothing else stores them.
-func (s *Server) applyReconDismissalsContext(ctx context.Context, exceptions []rpc.ReconException, checkpoint func(string) error, scope brokerStateScope) error {
+func (s *Server) applyReconDismissalsContext(ctx context.Context, exceptions []rpc.ReconException, checkpoint func(string) error, scope stateio.BrokerScope) error {
 	if s == nil || s.policies.riskCapital == nil || !s.policies.riskCapital.HasCore() {
 		// Legacy unit/import helper only; Start binds core before runtime.
 		return applyReconDismissalsContext(ctx, exceptions, checkpoint)
@@ -625,7 +615,7 @@ func applyReconDismissalsContext(ctx context.Context, exceptions []rpc.ReconExce
 	} else if err := ctx.Err(); err != nil {
 		return err
 	}
-	path, err := defaultTradingStatePath(riskPolicyJournalFile)
+	path, err := stateio.DefaultTradingStatePath(riskcapital.RiskPolicyJournal)
 	if err != nil {
 		return nil
 	}
@@ -663,7 +653,7 @@ func applyReconDismissalsContext(ctx context.Context, exceptions []rpc.ReconExce
 	return nil
 }
 
-func (s *Server) reconEquityCheck(merged retainedStatementMerge, scope brokerStateScope) *rpc.ReconEquityCheck {
+func (s *Server) reconEquityCheck(merged retainedStatementMerge, scope stateio.BrokerScope) *rpc.ReconEquityCheck {
 	var newestKey string
 	var newest flexstmt.EquityRow
 	for key, row := range merged.equityByDay {
@@ -701,7 +691,7 @@ func (s *Server) reconEquityCheck(merged retainedStatementMerge, scope brokerSta
 // reconReportID pins the classified content, coverage, statement freshness,
 // and policy identity. The v2 projection stays byte-identical; v3 additionally
 // pins full row content so a confirmed restatement cannot reuse an id.
-func reconReportID(exceptions, baseline, confirmed []rpc.ReconException, statementFlows []reconFlow, bridgeEvents []capitalEventV1, from, to, stmtAsOf time.Time, pol *risk.Constitution, scopeIdentity string, equity *rpc.ReconEquityCheck) string {
+func reconReportID(exceptions, baseline, confirmed []rpc.ReconException, statementFlows []riskcapital.ReconFlow, bridgeEvents []riskcapital.CapitalEventV1, from, to, stmtAsOf time.Time, pol *risk.Constitution, scopeIdentity string, equity *rpc.ReconEquityCheck) string {
 	h := sha256.New()
 	fmt.Fprintf(h, "%s|%s|%s|%s|", scopeIdentity, from.UTC().Format(time.RFC3339), to.UTC().Format(time.RFC3339), stmtAsOf.UTC().Format(time.RFC3339))
 	if pol != nil {
@@ -717,7 +707,7 @@ func reconReportID(exceptions, baseline, confirmed []rpc.ReconException, stateme
 	} else {
 		raw, _ := json.Marshal(equity)
 		h.Write(raw)
-		flows := append([]reconFlow(nil), statementFlows...)
+		flows := append([]riskcapital.ReconFlow(nil), statementFlows...)
 		sort.Slice(flows, func(i, j int) bool { return flows[i].ID < flows[j].ID })
 		for _, flow := range flows {
 			fmt.Fprintf(h, "flow|%s|%s|%s|%s|%.17g\n", flow.ID, flow.Type, flow.Desc, flow.ValueDate.UTC().Format(time.RFC3339Nano), flow.AmountBase)

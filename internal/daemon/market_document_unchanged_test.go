@@ -5,6 +5,8 @@ package daemon
 
 import (
 	"testing"
+
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 )
 
 // A market document saved again with the same bytes is not rewritten: no new
@@ -15,7 +17,7 @@ func TestSaveMarketDocumentSkipsAnUnchangedPayload(t *testing.T) {
 	t.Cleanup(func() { _ = store.Close() })
 	const scope, kind = "market/synthetic", "synthetic.current.v1"
 
-	if err := saveMarketDocument(t.Context(), store, scope, kind, []byte(`{"version":1,"value":1}`)); err != nil {
+	if err := stateio.SaveMarketDocument(t.Context(), store, scope, kind, []byte(`{"version":1,"value":1}`)); err != nil {
 		t.Fatal(err)
 	}
 	first, _, _, err := store.StateDocumentDigest(t.Context(), scope, kind)
@@ -27,7 +29,7 @@ func TestSaveMarketDocumentSkipsAnUnchangedPayload(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := saveMarketDocument(t.Context(), store, scope, kind, []byte(`{"version":1,"value":1}`)); err != nil {
+	if err := stateio.SaveMarketDocument(t.Context(), store, scope, kind, []byte(`{"version":1,"value":1}`)); err != nil {
 		t.Fatal(err)
 	}
 	again, _, _, err := store.StateDocumentDigest(t.Context(), scope, kind)
@@ -42,7 +44,7 @@ func TestSaveMarketDocumentSkipsAnUnchangedPayload(t *testing.T) {
 		t.Fatalf("unchanged save: revision %d -> %d, head %+v -> %+v; want both unchanged", first, again, head, headAgain)
 	}
 
-	if err := saveMarketDocument(t.Context(), store, scope, kind, []byte(`{"version":1,"value":2}`)); err != nil {
+	if err := stateio.SaveMarketDocument(t.Context(), store, scope, kind, []byte(`{"version":1,"value":2}`)); err != nil {
 		t.Fatal(err)
 	}
 	changed, _, _, err := store.StateDocumentDigest(t.Context(), scope, kind)
@@ -52,7 +54,7 @@ func TestSaveMarketDocumentSkipsAnUnchangedPayload(t *testing.T) {
 	if changed != first+1 {
 		t.Fatalf("changed save: revision %d, want %d", changed, first+1)
 	}
-	raw, ok, err := loadMarketState(store, scope, kind)
+	raw, ok, err := stateio.LoadMarketState(store, scope, kind)
 	if err != nil || !ok || string(raw) != `{"version":1,"value":2}` {
 		t.Fatalf("stored document = %s ok=%v err=%v", raw, ok, err)
 	}

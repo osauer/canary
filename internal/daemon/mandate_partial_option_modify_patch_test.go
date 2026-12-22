@@ -8,12 +8,14 @@ package daemon
 import (
 	"context"
 	"fmt"
-	"github.com/osauer/canary/v4/internal/mandate"
-	"github.com/osauer/canary/v4/internal/rpc"
-	ibkr "github.com/osauer/canary/v4/pkg/ibkr"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
+	"github.com/osauer/canary/v4/internal/mandate"
+	"github.com/osauer/canary/v4/internal/rpc"
+	ibkr "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 func TestPostreleasePartialOptionBuyModify(t *testing.T) {
@@ -49,7 +51,7 @@ func TestPostreleasePartialOptionBuyModify(t *testing.T) {
 				return append(receipt, &ibkr.RawPosition{Account: s.currentBrokerStateScope().Account,
 					Contract: ibkr.Contract{ConID: 9009, Symbol: "SYNA", SecType: "OPT", Currency: "EUR", Right: "C", Multiplier: 100}, Position: 5}), err
 			}
-			s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+			s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, stateio.BrokerScope, error) {
 				return ibkr.OpenOrderSnapshot{Complete: true, AsOf: s.orderNow(), Orders: []ibkr.OrderLifecycleEvent{{Type: ibkr.OrderLifecycleEventOpenOrder, OrderID: 1002, ClientID: 31, ClientIDPresent: true, Account: s.currentBrokerStateScope().Account, ConID: 9009, Symbol: "SYNA", SecType: "OPT", Currency: "EUR", Multiplier: 100, Action: "BUY", OrderType: "LMT", LimitPrice: 8, TotalQuantity: 10, Filled: 5, Remaining: 5, Status: "Submitted"}}}, s.currentBrokerStateScope(), nil
 			}
 			sent := 0

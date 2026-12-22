@@ -5,9 +5,10 @@ package daemon
 
 import (
 	"context"
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 	"testing"
 	"time"
+
+	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 func TestAmbiguousPreviewStatusLatchesEvidenceWithoutInventingCancellation(t *testing.T) {

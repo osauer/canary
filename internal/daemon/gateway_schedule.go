@@ -121,12 +121,6 @@ func loggingPositionMarket(c ibkrlib.Contract) (marketcal.Market, bool) {
 	if venue == "" {
 		venue = c.Exchange
 	}
-	return venueMarket(venue)
-}
-
-// venueMarket is the cash-equity calendar of an IBKR listing exchange; no
-// fallback for SMART or an exchange the catalogue does not carry.
-func venueMarket(venue string) (marketcal.Market, bool) {
 	return briefview.VenueMarket(venue)
 }
 

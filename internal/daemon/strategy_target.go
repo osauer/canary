@@ -18,6 +18,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/core"
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/mandate"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/register"
@@ -460,13 +461,13 @@ func (s *Server) refreshStrategyTarget(ctx context.Context, r register.Resolved)
 }
 
 // coreScope keys a frozen month by account, mode and the core's contract.
-func coreScope(scope brokerStateScope, conID int) string {
+func coreScope(scope stateio.BrokerScope, conID int) string {
 	return fmt.Sprintf("%s|%s|%d", strings.TrimSpace(scope.KeyAccount()), scope.Mode, conID)
 }
 
 // frozenScopeFor keys a resolved entry's frozen month: the core's scope as
 // before the evaluator, every other entry's under its id.
-func frozenScopeFor(r register.Resolved, scope brokerStateScope, conID int) string {
+func frozenScopeFor(r register.Resolved, scope stateio.BrokerScope, conID int) string {
 	if r.Entry.Form == risk.StrategyFormCore {
 		return coreScope(scope, conID)
 	}

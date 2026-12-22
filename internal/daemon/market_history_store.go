@@ -17,6 +17,8 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/osauer/canary/v4/internal/daemon/markettape"
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -142,7 +144,7 @@ func (s *Server) validStoredHistory(r rpc.MarketHistoryResult) error {
 		return errors.New("chart interval unavailable")
 	}
 	for i, p := range r.Points {
-		if p.At.IsZero() || !isFinitePrice(p.Value) || p.Volume != nil && (*p.Volume < 0 || r.PriceBasis != "TRADES") || i > 0 && !p.At.After(r.Points[i-1].At) {
+		if p.At.IsZero() || !markettape.IsFinitePrice(p.Value) || p.Volume != nil && (*p.Volume < 0 || r.PriceBasis != "TRADES") || i > 0 && !p.At.After(r.Points[i-1].At) {
 			return errors.New("invalid or unordered chart observations")
 		}
 		if p.Open != nil || p.High != nil || p.Low != nil {
@@ -154,15 +156,13 @@ func (s *Server) validStoredHistory(r rpc.MarketHistoryResult) error {
 	return nil
 }
 
-func isFinitePrice(v float64) bool { return v > 0 && !math.IsNaN(v) && !math.IsInf(v, 0) }
-
 func validHistoryRange(open, high, low, close float64) bool {
-	return isFinitePrice(open) && isFinitePrice(high) && isFinitePrice(low) && isFinitePrice(close) && low <= min(open, close) && high >= max(open, close)
+	return markettape.IsFinitePrice(open) && markettape.IsFinitePrice(high) && markettape.IsFinitePrice(low) && markettape.IsFinitePrice(close) && low <= min(open, close) && high >= max(open, close)
 }
 
 func historyRequestStart(p rpc.MarketHistoryParams, now time.Time) time.Time {
 	if p.Range == "1D" && usChartCalendar(p.Contract) {
-		last, current, ok := lastCompletedMarketSessionWindow(now, marketcal.MarketUSEquity)
+		last, current, ok := regimecore.LastCompletedMarketSessionWindow(now, marketcal.MarketUSEquity)
 		if ok {
 			day := last.Date
 			opens := current.Open
@@ -288,13 +288,13 @@ func historyRefreshDue(saved *storedMarketHistory, p rpc.MarketHistoryParams, no
 		}
 	}
 	if usChartCalendar(r.Contract) && r.Interval == "1 day" {
-		last, current, ok := lastCompletedMarketSessionWindow(now.Add(-15*time.Minute), marketcal.MarketUSEquity)
+		last, current, ok := regimecore.LastCompletedMarketSessionWindow(now.Add(-15*time.Minute), marketcal.MarketUSEquity)
 		if ok && !current.IsOpen && r.AsOf.After(last.Close.Add(15*time.Minute)) && r.End.Format("2006-01-02") >= last.Date {
 			return false
 		}
 	}
 	if usChartCalendar(r.Contract) && r.Interval != "1 day" {
-		last, current, ok := lastCompletedMarketSessionWindow(now, marketcal.MarketUSEquity)
+		last, current, ok := regimecore.LastCompletedMarketSessionWindow(now, marketcal.MarketUSEquity)
 		if ok {
 			finished, opens := last.Close, current.Open
 			if r.Contract.SecType == "STK" {

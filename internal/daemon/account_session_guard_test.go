@@ -9,19 +9,20 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/broker"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 func TestAccountSummaryFinalSessionGuardRetiresAllAuthorityTogether(t *testing.T) {
 	now := time.Date(2026, 10, 1, 10, 0, 0, 0, time.UTC)
-	scope := brokerStateScope{Account: "DU1234567", Mode: "paper"}
+	scope := stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}
 	for _, tc := range []struct {
 		name    string
-		scope   brokerStateScope
+		scope   stateio.BrokerScope
 		session bool
 	}{
-		{"account changed", brokerStateScope{Account: "DU7654321", Mode: "paper"}, true},
-		{"mode changed", brokerStateScope{Account: scope.Account, Mode: "live"}, true},
+		{"account changed", stateio.BrokerScope{Account: "DU7654321", Mode: "paper"}, true},
+		{"mode changed", stateio.BrokerScope{Account: scope.Account, Mode: "live"}, true},
 		{"same-account socket replaced", scope, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

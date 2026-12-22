@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/core"
+	"github.com/osauer/canary/v4/internal/daemon/markettape"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/register"
 	"github.com/osauer/canary/v4/internal/risk"
@@ -129,7 +130,7 @@ func replaySeries(hist *rpc.MarketHistoryResult, want rpc.ContractParams) (dates
 		return nil, nil, fmt.Errorf("the broker answered with %s bars, not daily", hist.Interval)
 	}
 	for _, p := range hist.Points {
-		if !isFinitePrice(p.Value) || math.IsNaN(p.Value) {
+		if !markettape.IsFinitePrice(p.Value) || math.IsNaN(p.Value) {
 			return nil, nil, fmt.Errorf("invalid close on %s", p.At.UTC().Format(time.DateOnly))
 		}
 		day := p.At.UTC().Format(time.DateOnly)

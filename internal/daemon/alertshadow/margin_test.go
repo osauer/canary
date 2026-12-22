@@ -19,7 +19,7 @@ import (
 // while rule 19 is unmeasured.
 func TestAlertShadowMarginEpisodeRestsOnRule19(t *testing.T) {
 	now := time.Date(2026, 9, 30, 12, 0, 0, 0, time.UTC)
-	scope := alertShadowBrokerScope{account: "redacted", mode: "paper"}
+	scope := BrokerScope{account: "redacted", mode: "paper"}
 	compute := func(row *risk.RuleRow) rpc.StressResult {
 		rules := &rpc.RulesResult{Enabled: true}
 		if row != nil {
@@ -39,14 +39,14 @@ func TestAlertShadowMarginEpisodeRestsOnRule19(t *testing.T) {
 		"unknown":        {ID: risk.RuleMarginHeadroom, Number: 19, Status: risk.RuleStatusUnknown, Reason: risk.RuleReasonExcessLiquidityUnavailable},
 		"off":            {ID: risk.RuleMarginHeadroom, Number: 19, Status: risk.RuleStatusNotEvaluated, Reason: risk.RuleReasonRuleOff},
 	} {
-		if _, active, observed := alertShadowMarginObservation(scope, compute(row), alertShadowSourceBatch{}, now); active || observed {
+		if _, active, observed := alertShadowMarginObservation(scope, compute(row), SourceBatch{}, now); active || observed {
 			t.Errorf("%s: active %v observed %v, want neither without a rule 19 measurement", name, active, observed)
 		}
 	}
-	if _, active, observed := alertShadowMarginObservation(scope, compute(band(risk.RuleStatusPass, 42)), alertShadowSourceBatch{}, now); active || !observed {
+	if _, active, observed := alertShadowMarginObservation(scope, compute(band(risk.RuleStatusPass, 42)), SourceBatch{}, now); active || !observed {
 		t.Fatalf("pass: active %v observed %v, want an observed clear cushion", active, observed)
 	}
-	obs, active, observed := alertShadowMarginObservation(scope, compute(band(risk.RuleStatusAct, 12)), alertShadowSourceBatch{}, now)
+	obs, active, observed := alertShadowMarginObservation(scope, compute(band(risk.RuleStatusAct, 12)), SourceBatch{}, now)
 	if !active || !observed || obs.Kind != rpc.AlertKindMarginSafety || obs.Severity != rpc.AlertSeverityAct {
 		t.Fatalf("act: observation %+v active %v observed %v", obs, active, observed)
 	}

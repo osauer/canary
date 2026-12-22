@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -16,20 +17,20 @@ import (
 // Rule 20 is a canonical alert row: it rests on account, positions and
 // earnings, and an act opens an episode with its own presentation code.
 func TestAlertShadowRulebookCarriesEarningsPremiumFreeze(t *testing.T) {
-	if n, ok := alertShadowCanonicalRulebookRow(risk.RuleEarningsPremiumFreeze); !ok || n != 20 {
+	if n, ok := alertshadow.CanonicalRulebookRow(risk.RuleEarningsPremiumFreeze); !ok || n != 20 {
 		t.Fatalf("canonical row = %d %v", n, ok)
 	}
-	if got := alertShadowRulebookHealthRelevance[risk.RuleEarningsPremiumFreeze]; !slices.Equal(got, []string{"account", "positions", "earnings"}) {
+	if got := alertshadow.RulebookHealthRelevance[risk.RuleEarningsPremiumFreeze]; !slices.Equal(got, []string{"account", "positions", "earnings"}) {
 		t.Fatalf("relevance = %v", got)
 	}
 	now := time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC)
-	result := rulebookModeTestResult(now)
+	result := alertshadow.RulebookModeTestResult(now)
 	i := slices.IndexFunc(result.Rules, func(r risk.RuleRow) bool { return r.ID == risk.RuleEarningsPremiumFreeze })
 	if i < 0 || len(result.Rules) != len(risk.RuleIDs()) {
 		t.Fatalf("canonical rows %d, rule 20 at %d", len(result.Rules), i)
 	}
 	result.Rules[i].Status = risk.RuleStatusAct
-	got := alertShadowMapRulebook(alertShadowBrokerScopeForTest("redacted", "paper"), result, now)
+	got := alertshadow.MapRulebook(alertshadow.BrokerScopeForTest("redacted", "paper"), result, now)
 	if !got.Covered || len(got.Observations) != 1 || got.Observations[0].PresentationCode != rpc.AlertPresentationRulebookEarningsPremium ||
 		got.Observations[0].Severity != rpc.AlertSeverityAct {
 		t.Fatalf("batch = %+v", got)
@@ -37,11 +38,11 @@ func TestAlertShadowRulebookCarriesEarningsPremiumFreeze(t *testing.T) {
 	// No long option open is a safe not-evaluated: nothing hides behind it.
 	result.Rules[i] = risk.RuleRow{ID: risk.RuleEarningsPremiumFreeze, Number: 20, Mode: risk.RuleModeAlert,
 		Status: risk.RuleStatusNotEvaluated, Reason: risk.RuleReasonNoLongOptions}
-	if !alertShadowRulebookSafeNotEvaluated(result.Rules[i], result) {
+	if !alertshadow.RulebookSafeNotEvaluated(result.Rules[i], result) {
 		t.Fatal("no long option open must count as a safe not-evaluated row")
 	}
 	result.Rules[i].Offenders = []risk.RuleOffender{{Symbol: "SYNTH"}}
-	if alertShadowRulebookSafeNotEvaluated(result.Rules[i], result) {
+	if alertshadow.RulebookSafeNotEvaluated(result.Rules[i], result) {
 		t.Fatal("an offender behind a not-evaluated reason is never safe")
 	}
 }

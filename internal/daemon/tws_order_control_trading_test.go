@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -56,8 +57,8 @@ func newTWSControlRig(t *testing.T) *twsControlRig {
 		rig.ordinary++
 		return errors.New("the ordinary cancel path must not carry a TWS order")
 	}
-	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
-		scope := brokerStateScope{Account: "DU1234567", Mode: rpc.AccountModePaper}
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
+		scope := stateio.BrokerScope{Account: "DU1234567", Mode: rpc.AccountModePaper}
 		if rig.inventoryDown {
 			return ibkrlib.OpenOrderSnapshot{}, scope, errBrokerOpenOrderInventoryUnavailable
 		}
@@ -110,7 +111,7 @@ func TestTWSOrderControlCancelRunsOnceAndRecordsTheProof(t *testing.T) {
 	if run.target.PermID != 31 || run.target.ConID != 265598 || run.target.Symbol != "AAPL" || run.target.Quantity != 100 || run.target.LimitPrice != 150 || run.target.TIF != rpc.OrderTIFDay {
 		t.Fatalf("run target = %+v, want the inventory row's terms", run.target)
 	}
-	scope := brokerStateScope{Account: "DU1234567", Mode: rpc.AccountModePaper}
+	scope := stateio.BrokerScope{Account: "DU1234567", Mode: rpc.AccountModePaper}
 	var request twsOrderControlRequestRow
 	if ok, err := rig.srv.twsOrderControlEvent(context.Background(), twsOrderControlKey(scope, "request", "desk-1"), &request); err != nil || !ok ||
 		request.Bound != twsOrderControlJournalOrigin || request.Origin != rpc.OrderOriginPairedDevice || request.Digest != res.Digest {
@@ -295,7 +296,7 @@ func TestTWSOrderControlModifyHonoursTheNightRule(t *testing.T) {
 	if len(rig.runs) != 0 {
 		t.Fatalf("night change of a marked order reached the wire: %d runs", len(rig.runs))
 	}
-	scope := brokerStateScope{Account: "DU1234567", Mode: rpc.AccountModePaper}
+	scope := stateio.BrokerScope{Account: "DU1234567", Mode: rpc.AccountModePaper}
 	var outcome twsOrderControlOutcomeRow
 	if ok, err := rig.srv.twsOrderControlEvent(context.Background(), twsOrderControlKey(scope, "outcome", "desk-night"), &outcome); err != nil || !ok || outcome.Outcome != rpc.TWSOrderControlOutcomeRefused {
 		t.Fatalf("refusal outcome row ok=%t err=%v row=%+v, want the refusal journaled", ok, err, outcome)

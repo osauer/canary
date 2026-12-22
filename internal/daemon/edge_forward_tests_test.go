@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	edgecore "github.com/osauer/canary/v4/internal/edge"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -171,7 +172,7 @@ func TestEdgeForwardTestRegistryFromALaterBuildIsLeftAlone(t *testing.T) {
 	if err := s.registerEdgeForwardTests(t.Context(), "scope-a"); err == nil {
 		t.Fatal("a later build's registry was accepted")
 	}
-	doc, ok, err := s.coreStore.GetStateDocument(t.Context(), daemonStateScope, edgeForwardTestsStateKind)
+	doc, ok, err := s.coreStore.GetStateDocument(t.Context(), stateio.DaemonStateScope, edgeForwardTestsStateKind)
 	if err != nil || !ok || string(doc.JSON) != string(raw) {
 		t.Fatalf("the later build's registry was changed: ok=%v err=%v json=%s", ok, err, doc.JSON)
 	}

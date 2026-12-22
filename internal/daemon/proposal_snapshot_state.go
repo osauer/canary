@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -123,7 +124,7 @@ func (e *proposalEngine) replaceSnapshot(snap rpc.TradeProposalSnapshot) {
 	e.mu.Unlock()
 }
 
-func (e *proposalEngine) preserveSnapshotOnRefreshFailure(scope brokerStateScope, autoStatus rpc.AutoTradeStatus, policyStatus rpc.ProtectionPolicyStatus, blockers []rpc.TradingBlocker, show bool) (rpc.TradeProposalSnapshot, bool) {
+func (e *proposalEngine) preserveSnapshotOnRefreshFailure(scope stateio.BrokerScope, autoStatus rpc.AutoTradeStatus, policyStatus rpc.ProtectionPolicyStatus, blockers []rpc.TradingBlocker, show bool) (rpc.TradeProposalSnapshot, bool) {
 	e.mu.Lock()
 	snap := cloneProposalSnapshot(e.snapshot)
 	e.mu.Unlock()
@@ -134,7 +135,7 @@ func (e *proposalEngine) preserveSnapshotOnRefreshFailure(scope brokerStateScope
 	// only safe when they were generated for the same session: a paper
 	// snapshot preserved through the reconnect blips of a paper→live
 	// switch would resurface paper proposals under live.
-	if !sameBrokerScope(recordScope(snap.Broker, snap.AccountID, snap.AccountMode), scope) {
+	if !sameBrokerScope(stateio.RecordScope(snap.Broker, snap.AccountID, snap.AccountMode), scope) {
 		if e.server != nil {
 			e.server.warnf("trade proposals: dropping preserved snapshot on refresh failure: snapshot scope %q/%q does not match connected session %q/%q", snap.AccountID, snap.AccountMode, scope.Account, scope.Mode)
 		}
@@ -162,7 +163,7 @@ func proposalSnapshotUsable(snap rpc.TradeProposalSnapshot) bool {
 // are written to disk; see replaceSnapshot.
 func proposalSnapshotPersistable(snap rpc.TradeProposalSnapshot) bool {
 	return snap.Revision != "" && snap.Revision != "empty" &&
-		brokerScopeConcrete(recordScope(snap.Broker, snap.AccountID, snap.AccountMode))
+		brokerScopeConcrete(stateio.RecordScope(snap.Broker, snap.AccountID, snap.AccountMode))
 }
 
 func sameProposalPolicy(snap rpc.TradeProposalSnapshot, status rpc.ProtectionPolicyStatus) bool {
@@ -244,22 +245,22 @@ func (e *proposalEngine) appendEvent(ev proposalEvent) error {
 	return nil
 }
 
-func (e *proposalEngine) isIgnored(scope brokerStateScope, key string) bool {
+func (e *proposalEngine) isIgnored(scope stateio.BrokerScope, key string) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	_, ok := e.ignored[scopedIgnoreKey(scope, key)]
 	return ok
 }
 
-func scopedIgnoreKey(scope brokerStateScope, key string) string {
+func scopedIgnoreKey(scope stateio.BrokerScope, key string) string {
 	return strings.ToUpper(strings.TrimSpace(scope.KeyAccount())) + "|" + strings.ToLower(strings.TrimSpace(scope.Mode)) + "|" + key
 }
 
 // currentScope resolves the connected broker session identity (account +
 // paper/live mode) that scoped proposal state binds to.
-func (e *proposalEngine) currentScope() brokerStateScope {
+func (e *proposalEngine) currentScope() stateio.BrokerScope {
 	if e == nil {
-		return brokerStateScope{}
+		return stateio.BrokerScope{}
 	}
 	if e.scope != nil {
 		return e.scope()
@@ -270,11 +271,11 @@ func (e *proposalEngine) currentScope() brokerStateScope {
 // proposalScopeBlockers reports why a snapshot bound to snapAccount/snapMode
 // must not be served or acted on under the current broker scope; nil means
 // it matches.
-func proposalScopeBlockers(snapBroker, snapAccount, snapMode string, scope brokerStateScope) []rpc.TradingBlocker {
+func proposalScopeBlockers(snapBroker, snapAccount, snapMode string, scope stateio.BrokerScope) []rpc.TradingBlocker {
 	if !brokerScopeConcrete(scope) {
 		return []rpc.TradingBlocker{proposalScopeUnscopedBlocker(scope)}
 	}
-	if !sameBrokerScope(recordScope(snapBroker, snapAccount, snapMode), scope) {
+	if !sameBrokerScope(stateio.RecordScope(snapBroker, snapAccount, snapMode), scope) {
 		return []rpc.TradingBlocker{{
 			Code:    "proposal_scope_mismatch",
 			Message: fmt.Sprintf("proposal snapshot was generated for account %q mode %q but the connected session is account %q mode %q", snapAccount, snapMode, scope.Account, scope.Mode),
@@ -284,7 +285,7 @@ func proposalScopeBlockers(snapBroker, snapAccount, snapMode string, scope broke
 	return nil
 }
 
-func proposalScopeUnscopedBlocker(scope brokerStateScope) rpc.TradingBlocker {
+func proposalScopeUnscopedBlocker(scope stateio.BrokerScope) rpc.TradingBlocker {
 	return rpc.TradingBlocker{
 		Code:    "account_identity_unscoped",
 		Message: fmt.Sprintf("connected session has no concrete single-account identity (observed account %q mode %q); protection proposals are scoped per account and paper/live mode", scope.Account, scope.Mode),
@@ -402,7 +403,7 @@ type proposalRevisionProjection struct {
 	Row      []string                            `json:"row,omitempty"`
 }
 
-func newProposalRevisionProjection(policy rpc.Fingerprint, sources rpc.TradeProposalSourceFingerprints, scope brokerStateScope) proposalRevisionProjection {
+func newProposalRevisionProjection(policy rpc.Fingerprint, sources rpc.TradeProposalSourceFingerprints, scope stateio.BrokerScope) proposalRevisionProjection {
 	stableSources := sources
 	if sources.EffectiveRulebook.Key != "" {
 		stableSources.Rulebook = &sources.EffectiveRulebook
@@ -422,7 +423,7 @@ func newProposalRevisionProjection(policy rpc.Fingerprint, sources rpc.TradeProp
 }
 
 // proposalRevisionAccount is the account as a proposal revision hashes it.
-func proposalRevisionAccount(scope brokerStateScope) string {
+func proposalRevisionAccount(scope stateio.BrokerScope) string {
 	return strings.ToUpper(strings.TrimSpace(scope.KeyAccount()))
 }
 
@@ -432,7 +433,7 @@ func (p proposalRevisionProjection) hash() string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
-func proposalRevision(policy rpc.Fingerprint, sources rpc.TradeProposalSourceFingerprints, scope brokerStateScope, proposals []rpc.TradeProposal) string {
+func proposalRevision(policy rpc.Fingerprint, sources rpc.TradeProposalSourceFingerprints, scope stateio.BrokerScope, proposals []rpc.TradeProposal) string {
 	projection := newProposalRevisionProjection(policy, sources, scope)
 	for _, p := range proposals {
 		projection.Proposal = append(projection.Proposal, proposalRevisionTerms(p)...)
@@ -446,13 +447,13 @@ func proposalRevision(policy rpc.Fingerprint, sources rpc.TradeProposalSourceFin
 // stale a stop the owner is confirming (one Touch ID round-trip outlasts a
 // refresh cadence). The cash-sweep row keeps the list revision instead
 // (assigned at refresh): its episode chaining and veto window bind the list.
-func proposalRowRevision(policy rpc.Fingerprint, sources rpc.TradeProposalSourceFingerprints, scope brokerStateScope, p rpc.TradeProposal) string {
+func proposalRowRevision(policy rpc.Fingerprint, sources rpc.TradeProposalSourceFingerprints, scope stateio.BrokerScope, p rpc.TradeProposal) string {
 	projection := newProposalRevisionProjection(policy, sources, scope)
 	projection.Row = proposalRevisionTerms(p)
 	return projection.hash()
 }
 
-func (e *proposalEngine) rowRevision(policy rpc.Fingerprint, sources rpc.TradeProposalSourceFingerprints, scope brokerStateScope, p rpc.TradeProposal, previous rpc.TradeProposalSnapshot) string {
+func (e *proposalEngine) rowRevision(policy rpc.Fingerprint, sources rpc.TradeProposalSourceFingerprints, scope stateio.BrokerScope, p rpc.TradeProposal, previous rpc.TradeProposalSnapshot) string {
 	revision := proposalRowRevision(policy, sources, scope, p)
 	if e == nil || p.Bucket != rpc.TradeProposalBucketMandateReduction || p.Mandate == nil {
 		return revision
@@ -475,7 +476,7 @@ func (e *proposalEngine) rowRevision(policy rpc.Fingerprint, sources rpc.TradePr
 		(!record.SubmittingAt.IsZero() || !record.SubmittedAt.IsZero() || record.PreviewTokenID != "" || record.OrderRef != "") {
 		return legacyRevision
 	}
-	if sameBrokerScope(recordScope(previous.Broker, previous.AccountID, previous.AccountMode), scope) {
+	if sameBrokerScope(stateio.RecordScope(previous.Broker, previous.AccountID, previous.AccountMode), scope) {
 		if prior, ok := servedProposal(previous, p.Key); ok {
 			if prior.Revision != legacyRevision || prior.PositionQuantity != p.PositionQuantity {
 				return revision

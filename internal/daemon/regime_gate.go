@@ -14,6 +14,7 @@ import (
 	"github.com/osauer/canary/v4/internal/breadth/spx"
 	"github.com/osauer/canary/v4/internal/broker"
 	"github.com/osauer/canary/v4/internal/core"
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
@@ -121,7 +122,7 @@ func (s *Server) regimeGateBars(ctx context.Context, reads broker.Reads, sym str
 // regimeSettledFetch reads the regime engine's cached bars for sym, fetching
 // afresh when the cached copy predates the latest session's settle, and
 // reports when the bars were fetched, so settledBars can drop a partial bar.
-func regimeSettledFetch(ctx context.Context, cache *regimeHistoryCache, reads broker.Reads, sym string, days int, now time.Time) ([]ibkrlib.HistoricalBar, time.Time, error) {
+func regimeSettledFetch(ctx context.Context, cache *regimecore.HistoryCache, reads broker.Reads, sym string, days int, now time.Time) ([]ibkrlib.HistoricalBar, time.Time, error) {
 	fetch := regimeDailyBars(reads)
 	if cache == nil {
 		bars, err := fetch(ctx, sym, days)
@@ -129,7 +130,7 @@ func regimeSettledFetch(ctx context.Context, cache *regimeHistoryCache, reads br
 	}
 	settled := regimeGateSettledAt(spx.CompletedSessionKey(now), now)
 	if e, ok := cache.Get(sym, days); ok && e.FetchedAt.Before(settled) && reads != nil {
-		if bars, err := fetch(ctx, sym, days); err == nil && len(bars) >= regimeHistoryMinBars(days) {
+		if bars, err := fetch(ctx, sym, days); err == nil && len(bars) >= regimecore.HistoryMinBars(days) {
 			cache.Put(sym, days, bars, now)
 			return bars, now, nil
 		}
@@ -162,7 +163,7 @@ func regimeGateSettledAt(session string, now time.Time) time.Time {
 func settledBars(bars []ibkrlib.HistoricalBar, fetched time.Time, latest string, settled time.Time) []ibkrlib.HistoricalBar {
 	var out []ibkrlib.HistoricalBar
 	for _, b := range bars {
-		d := historyBarSessionDate(b)
+		d := regimecore.HistoryBarSessionDate(b)
 		if d == "" || d > latest || (d == latest && fetched.Before(settled)) {
 			continue
 		}
@@ -175,7 +176,7 @@ func settledBars(bars []ibkrlib.HistoricalBar, fetched time.Time, latest string,
 func settledSeries(bars []ibkrlib.HistoricalBar, fetched time.Time, latest string, settled time.Time) core.Series {
 	var s core.Series
 	for _, b := range settledBars(bars, fetched, latest, settled) {
-		s.Dates, s.Closes = append(s.Dates, historyBarSessionDate(b)), append(s.Closes, b.Close)
+		s.Dates, s.Closes = append(s.Dates, regimecore.HistoryBarSessionDate(b)), append(s.Closes, b.Close)
 	}
 	return s
 }

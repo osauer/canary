@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -59,7 +60,7 @@ func (s *Server) exerciseResolutions(ctx context.Context) (exerciseResolutionDoc
 	if s == nil || s.coreStore == nil {
 		return out, 0, fmt.Errorf("exercise reconciliation durability unavailable")
 	}
-	err := s.coreStore.WithAcceptedStateDocument(ctx, daemonStateScope, exerciseResolutionKind, func(doc corestore.StateDocument, found bool) error {
+	err := s.coreStore.WithAcceptedStateDocument(ctx, stateio.DaemonStateScope, exerciseResolutionKind, func(doc corestore.StateDocument, found bool) error {
 		if !found {
 			return nil
 		}
@@ -67,7 +68,7 @@ func (s *Server) exerciseResolutions(ctx context.Context) (exerciseResolutionDoc
 			return fmt.Errorf("invalid exercise reconciliation document")
 		}
 		for key, resolved := range out.Resolutions {
-			if strings.TrimSpace(key) == "" || strings.TrimSpace(resolved.RequestRef) == "" || strings.TrimSpace(resolved.Revision) == "" || len(resolved.EvidenceID) != 64 || strings.TrimSpace(resolved.EvidenceKey) == "" || resolved.At.IsZero() || resolved.Provenance != exerciseHumanEvidenceProvenance || !brokerScopeConcrete(recordScope(resolved.Broker, resolved.Account, resolved.Mode)) {
+			if strings.TrimSpace(key) == "" || strings.TrimSpace(resolved.RequestRef) == "" || strings.TrimSpace(resolved.Revision) == "" || len(resolved.EvidenceID) != 64 || strings.TrimSpace(resolved.EvidenceKey) == "" || resolved.At.IsZero() || resolved.Provenance != exerciseHumanEvidenceProvenance || !brokerScopeConcrete(stateio.RecordScope(resolved.Broker, resolved.Account, resolved.Mode)) {
 				return fmt.Errorf("invalid exercise reconciliation entry")
 			}
 		}
@@ -77,7 +78,7 @@ func (s *Server) exerciseResolutions(ctx context.Context) (exerciseResolutionDoc
 	return out, revision, err
 }
 
-func (s *Server) pendingExercises(ctx context.Context, scope brokerStateScope) ([]pendingExerciseRecord, error) {
+func (s *Server) pendingExercises(ctx context.Context, scope stateio.BrokerScope) ([]pendingExerciseRecord, error) {
 	if s == nil || s.orders.orderJournal == nil || !brokerScopeConcrete(scope) {
 		return nil, fmt.Errorf("exercise reservation authority unavailable")
 	}
@@ -110,7 +111,7 @@ func (s *Server) pendingExercises(ctx context.Context, scope brokerStateScope) (
 		raw, _ := json.Marshal(event)
 		revision := shortStableHash(string(raw))
 		if resolved, ok := resolutions.Resolutions[event.PreviewTokenID]; ok {
-			if resolved.RequestRef != event.OrderRef || resolved.Revision != revision || !sameBrokerScope(recordScope(resolved.Broker, resolved.Account, resolved.Mode), scope) {
+			if resolved.RequestRef != event.OrderRef || resolved.Revision != revision || !sameBrokerScope(stateio.RecordScope(resolved.Broker, resolved.Account, resolved.Mode), scope) {
 				return nil, fmt.Errorf("exercise resolution does not match reserved request")
 			}
 			continue
@@ -142,7 +143,7 @@ func exerciseReservationConflicts(event orderJournalEvent, contract rpc.Contract
 }
 
 func (s *Server) pendingExerciseOrderBlocker(ctx context.Context, status rpc.TradingStatus, draft rpc.OrderDraft) error {
-	pending, err := s.pendingExercises(ctx, recordScope(status.Broker, status.Account, status.Mode))
+	pending, err := s.pendingExercises(ctx, stateio.RecordScope(status.Broker, status.Account, status.Mode))
 	if err != nil {
 		return fmt.Errorf("%w: read exercise reservations: %v", ErrTradingDisabled, err)
 	}

@@ -8,9 +8,11 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"testing"
+
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkr "github.com/osauer/canary/v4/pkg/ibkr"
-	"testing"
 )
 
 func TestRegressionTWSRechecksControlAfterInventory(t *testing.T) {
@@ -18,7 +20,7 @@ func TestRegressionTWSRechecksControlAfterInventory(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			rig := newTWSControlRig(t)
 			original := rig.srv.testSeams.openOrderInventoryForTest
-			rig.srv.testSeams.openOrderInventoryForTest = func(ctx context.Context, refresh bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+			rig.srv.testSeams.openOrderInventoryForTest = func(ctx context.Context, refresh bool) (ibkr.OpenOrderSnapshot, stateio.BrokerScope, error) {
 				snapshot, scope, err := original(ctx, refresh)
 				if e := rig.srv.applyPlatformSettingsPatch(ctx, map[string]json.RawMessage{"trading": json.RawMessage(tc.patch)}, rpc.OrderOriginHumanTTY); e != nil {
 					t.Fatal(e)
@@ -44,7 +46,7 @@ func TestTWSControlCancelRetainsFreezeExemptionButHonorsDisable(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			rig := newTWSControlRig(t)
 			original := rig.srv.testSeams.openOrderInventoryForTest
-			rig.srv.testSeams.openOrderInventoryForTest = func(ctx context.Context, refresh bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+			rig.srv.testSeams.openOrderInventoryForTest = func(ctx context.Context, refresh bool) (ibkr.OpenOrderSnapshot, stateio.BrokerScope, error) {
 				snapshot, scope, err := original(ctx, refresh)
 				if e := rig.srv.applyPlatformSettingsPatch(ctx, map[string]json.RawMessage{"trading": json.RawMessage(tc.patch)}, rpc.OrderOriginHumanTTY); e != nil {
 					t.Fatal(e)

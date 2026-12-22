@@ -39,34 +39,10 @@ import (
 // block that is entirely unflagged folds into a single summary clause on the
 // previous paragraph instead of opening one of its own.
 
-// ComposeNarrative produces the full structured narrative from a brief result.
-func ComposeNarrative(res *rpc.BriefResult) *rpc.BriefNarrative {
-	return composeBriefNarrative(res)
-}
-
-// ComposeOverview produces the top overview block from a brief result and topics.
-func ComposeOverview(res *rpc.BriefResult, topics []Topic) *rpc.BriefOverview {
-	return composeBriefOverview(res, topics)
-}
-
-// OverviewLine formats a single "label · value" overview paragraph.
-func OverviewLine(label, value string) rpc.BriefParagraph {
-	return briefOverviewLine(label, value)
-}
-
-// Topic is a narrated brief row.
-type Topic = briefTopic
-
 // NewTopic constructs a Topic with label and state.
 func NewTopic(label string, state rpc.BriefRowState) Topic {
-	return briefTopic{label: label, state: state}
+	return Topic{label: label, state: state}
 }
-
-// Thousands formats a figure with thousands separators and the given decimal precision.
-func Thousands(v float64, decimals int) string { return briefThousands(v, decimals) }
-
-// Verb selects singular or plural verb based on count.
-func Verb(count int, singular, plural string) string { return briefVerb(count, singular, plural) }
 
 func briefMonthlyPulseRollupState(status string) rpc.BriefRowState {
 	switch status {
@@ -77,14 +53,14 @@ func briefMonthlyPulseRollupState(status string) rpc.BriefRowState {
 	}
 }
 
-func briefUnavailable(detail string) rpc.BriefRowState {
+func UnavailableState(detail string) rpc.BriefRowState {
 	if strings.TrimSpace(detail) == "" {
 		detail = "unavailable"
 	}
 	return rpc.BriefRowState{Status: rpc.BriefStatusUnavailable, Detail: detail}
 }
 
-func pluralNoun(count int, noun string) string {
+func PluralNoun(count int, noun string) string {
 	if count == 1 {
 		return noun
 	}
@@ -97,7 +73,7 @@ type briefProse struct {
 	pending    bool
 }
 
-func (p *briefProse) push(role, text string) {
+func (p *briefProse) tinted(role, text string) {
 	p.pushRun(rpc.BriefRun{Text: text, Role: role})
 }
 
@@ -118,13 +94,13 @@ func (p *briefProse) pushRun(run rpc.BriefRun) {
 // paragraph, so a folded block never opens with whitespace.
 func (p *briefProse) sentence() { p.pending = true }
 
-func (p *briefProse) text(text string)   { p.push("", text) }
-func (p *briefProse) figure(text string) { p.push(rpc.BriefRunRoleFigure, text) }
+func (p *briefProse) text(text string)   { p.tinted("", text) }
+func (p *briefProse) figure(text string) { p.tinted(rpc.BriefRunRoleFigure, text) }
 func (p *briefProse) accountFigure(text string) {
 	p.pushRun(rpc.BriefRun{Text: text, Role: rpc.BriefRunRoleFigure, AccountSensitive: true})
 }
-func (p *briefProse) tinted(role, text string)      { p.push(role, text) }
-func (p *briefProse) tintedFigure(role, fig string) { p.push(briefFigureRole(role), fig) }
+
+func (p *briefProse) tintedFigure(role, fig string) { p.tinted(briefFigureRole(role), fig) }
 
 // tintedTopic emits a flagged topic label carrying its closed slug, so the
 // SPA can route a tap to the surface that owns the row.
@@ -174,11 +150,11 @@ func briefMergeRuns(runs []rpc.BriefRun) []rpc.BriefRun {
 	return out
 }
 
-// briefTopic is one narrated row: a fixed label, the row state that decides
+// Topic is one narrated row: a fixed label, the row state that decides
 // whether it is flagged, and the role its clauses may carry. Posture marks the
 // market reading (stress), which sets the tone of the whole brief but is never
 // something the desk signs off, so it is narrated rather than listed as owed.
-type briefTopic struct {
+type Topic struct {
 	label   string
 	state   rpc.BriefRowState
 	role    string
@@ -191,7 +167,7 @@ type briefTopic struct {
 // "held-name <kind>" whose kinds come from the briefMarketEventRows
 // allowlist — so slugs carry no symbols or account data; loosening that
 // allowlist would widen this wire surface too.
-func (t briefTopic) slug() string {
+func (t Topic) slug() string {
 	return strings.Map(func(r rune) rune {
 		switch r {
 		case ' ', '-':
@@ -201,7 +177,7 @@ func (t briefTopic) slug() string {
 	}, t.label)
 }
 
-func (t briefTopic) unread() bool {
+func (t Topic) unread() bool {
 	return t.state.Status == rpc.BriefStatusDegraded || t.state.Status == rpc.BriefStatusUnavailable
 }
 
@@ -235,15 +211,15 @@ func briefStressRole(severity string) string {
 
 func briefRulesActClass(row rpc.BriefRulesRow) bool { return row.Act > 0 }
 
-// composeBriefNarrative is the entry point: a pure projection of the composed
+// ComposeNarrative is the entry point: a pure projection of the composed
 // movements onto prose. Nil in, nil out.
-func composeBriefNarrative(res *rpc.BriefResult) *rpc.BriefNarrative {
+func ComposeNarrative(res *rpc.BriefResult) *rpc.BriefNarrative {
 	if res == nil {
 		return nil
 	}
 	topics := briefTopics(res)
 	return &rpc.BriefNarrative{
-		Overview: composeBriefOverview(res, topics),
+		Overview: ComposeOverview(res, topics),
 		Lead:     briefNarrativeLead(res, topics),
 		Review:   briefNarrativeReview(res.Review, res.Ready.Session),
 		Ready:    briefNarrativeReady(res.Ready),
@@ -254,9 +230,9 @@ func composeBriefNarrative(res *rpc.BriefResult) *rpc.BriefNarrative {
 // briefTopics lists every narrated row of both movements in reading order.
 // The lead and the coda count and name flagged topics from this one list, so
 // they can never disagree with the paragraphs below them.
-func briefTopics(res *rpc.BriefResult) []briefTopic {
+func briefTopics(res *rpc.BriefResult) []Topic {
 	review, ready := res.Review, res.Ready
-	topics := []briefTopic{
+	topics := []Topic{
 		{label: "session P/L", state: review.SessionPnL.BriefRowState, role: briefRole(review.SessionPnL.BriefRowState, false)},
 		{label: "attribution", state: review.Attribution.BriefRowState, role: briefRole(review.Attribution.BriefRowState, false)},
 		{label: "policy adherence", state: review.Rules.BriefRowState, role: briefRole(review.Rules.BriefRowState, briefRulesActClass(review.Rules))},
@@ -275,7 +251,7 @@ func briefTopics(res *rpc.BriefResult) []briefTopic {
 	if len(ready.MarketEvents) == 0 {
 		// No rows at all is an unread source, not a clean book: the lead and
 		// the coda must count it exactly as the paragraph states it.
-		topics = append(topics, briefTopic{label: "held-name events", state: briefUnavailable("held-name event coverage is unavailable")})
+		topics = append(topics, Topic{label: "held-name events", state: UnavailableState("held-name event coverage is unavailable")})
 	}
 	for _, event := range ready.MarketEvents {
 		role := briefRole(event.BriefRowState, false)
@@ -284,23 +260,23 @@ func briefTopics(res *rpc.BriefResult) []briefTopic {
 			// The Rulebook names the missing date and waits for a concrete breach.
 			role = ""
 		}
-		topics = append(topics, briefTopic{
+		topics = append(topics, Topic{
 			label: "held-name " + briefEventKindLabel(event.Kind),
 			state: event.BriefRowState,
 			role:  role,
 		})
 	}
 	topics = append(topics,
-		briefTopic{label: "capital", state: ready.Capital.BriefRowState, role: briefRole(ready.Capital.BriefRowState, ready.Capital.Tier == risk.CapitalTierBlock)},
-		briefTopic{label: "drawdown latch", state: ready.Latch.BriefRowState, role: briefRole(ready.Latch.BriefRowState, ready.Latch.Latched)},
-		briefTopic{label: "premium at risk", state: ready.PremiumAtRisk.BriefRowState, role: briefRole(ready.PremiumAtRisk.BriefRowState, false)},
-		briefTopic{label: "index-put theta", state: ready.HedgeCost.BriefRowState, role: briefRole(ready.HedgeCost.BriefRowState, false)},
-		briefTopic{label: "protection proposals", state: ready.Proposals.BriefRowState, role: briefRole(ready.Proposals.BriefRowState, false)},
-		briefTopic{label: "policy drift", state: ready.PolicyDrift.BriefRowState, role: briefRole(ready.PolicyDrift.BriefRowState, false)},
+		Topic{label: "capital", state: ready.Capital.BriefRowState, role: briefRole(ready.Capital.BriefRowState, ready.Capital.Tier == risk.CapitalTierBlock)},
+		Topic{label: "drawdown latch", state: ready.Latch.BriefRowState, role: briefRole(ready.Latch.BriefRowState, ready.Latch.Latched)},
+		Topic{label: "premium at risk", state: ready.PremiumAtRisk.BriefRowState, role: briefRole(ready.PremiumAtRisk.BriefRowState, false)},
+		Topic{label: "index-put theta", state: ready.HedgeCost.BriefRowState, role: briefRole(ready.HedgeCost.BriefRowState, false)},
+		Topic{label: "protection proposals", state: ready.Proposals.BriefRowState, role: briefRole(ready.Proposals.BriefRowState, false)},
+		Topic{label: "policy drift", state: ready.PolicyDrift.BriefRowState, role: briefRole(ready.PolicyDrift.BriefRowState, false)},
 	)
 	if ready.MonthlyPulse != nil {
 		state := briefMonthlyPulseRollupState(ready.MonthlyPulse.Status)
-		topics = append(topics, briefTopic{label: "monthly pulse", state: state, role: briefRole(state, false)})
+		topics = append(topics, Topic{label: "monthly pulse", state: state, role: briefRole(state, false)})
 	}
 	return topics
 }
@@ -308,8 +284,8 @@ func briefTopics(res *rpc.BriefResult) []briefTopic {
 // briefFlaggedTopics lists the rows that carry a decision. The posture row is
 // excluded: the lead and the coda state the stress reading in their own words,
 // and a market reading is not something the desk owes an answer to.
-func briefFlaggedTopics(topics []briefTopic) []briefTopic {
-	out := make([]briefTopic, 0, len(topics))
+func briefFlaggedTopics(topics []Topic) []Topic {
+	out := make([]Topic, 0, len(topics))
 	for _, topic := range topics {
 		if topic.role != "" && !topic.posture {
 			out = append(out, topic)
@@ -319,7 +295,7 @@ func briefFlaggedTopics(topics []briefTopic) []briefTopic {
 }
 
 // briefPostureFlagged reports whether the market reading itself carries tone.
-func briefPostureFlagged(topics []briefTopic) bool {
+func briefPostureFlagged(topics []Topic) bool {
 	for _, topic := range topics {
 		if topic.posture && topic.role != "" {
 			return true
@@ -328,8 +304,8 @@ func briefPostureFlagged(topics []briefTopic) bool {
 	return false
 }
 
-func briefUnreadTopics(topics []briefTopic) []briefTopic {
-	out := make([]briefTopic, 0, len(topics))
+func briefUnreadTopics(topics []Topic) []Topic {
+	out := make([]Topic, 0, len(topics))
 	for _, topic := range topics {
 		if topic.unread() {
 			out = append(out, topic)
@@ -338,7 +314,7 @@ func briefUnreadTopics(topics []briefTopic) []briefTopic {
 	return out
 }
 
-func briefTopicLabels(topics []briefTopic) []string {
+func briefTopicLabels(topics []Topic) []string {
 	out := make([]string, 0, len(topics))
 	for _, topic := range topics {
 		out = append(out, topic.label)
@@ -350,7 +326,7 @@ func briefTopicLabels(topics []briefTopic) []string {
 
 // briefNarrativeLead states the desk posture, then what it owes, then what it
 // could not read. The three clauses are fixed; only their operands vary.
-func briefNarrativeLead(res *rpc.BriefResult, topics []briefTopic) []rpc.BriefRun {
+func briefNarrativeLead(res *rpc.BriefResult, topics []Topic) []rpc.BriefRun {
 	p := &briefProse{}
 	ready := res.Ready
 	// One stress sentence, shared with the Ready tape, so the two can never
@@ -375,7 +351,7 @@ func briefNarrativeLead(res *rpc.BriefResult, topics []briefTopic) []rpc.BriefRu
 	case len(flagged) == 0:
 		p.text("Nothing across Review and Ready needs a decision.")
 	default:
-		p.text(briefCountPhrase(len(flagged), "row", "rows") + " " + briefVerb(len(flagged), "needs", "need") + " a decision: ")
+		p.text(briefCountPhrase(len(flagged), "row", "rows") + " " + Verb(len(flagged), "needs", "need") + " a decision: ")
 		for i, topic := range flagged {
 			if i > 0 {
 				p.text(", ")
@@ -386,7 +362,7 @@ func briefNarrativeLead(res *rpc.BriefResult, topics []briefTopic) []rpc.BriefRu
 	}
 	if len(unread) > 0 {
 		p.sentence()
-		p.text(briefCountPhrase(len(unread), "input", "inputs") + " could not be read and " + briefVerb(len(unread), "is", "are") + " named below: " + strings.Join(briefTopicLabels(unread), ", ") + ".")
+		p.text(briefCountPhrase(len(unread), "input", "inputs") + " could not be read and " + Verb(len(unread), "is", "are") + " named below: " + strings.Join(briefTopicLabels(unread), ", ") + ".")
 	}
 	return briefMergeRuns(p.runs)
 }
@@ -396,7 +372,7 @@ func briefNarrativeLead(res *rpc.BriefResult, topics []briefTopic) []rpc.BriefRu
 // briefNarrativeCoda closes on what is owed. It names only topics that are
 // already flagged above; it never predicts, and it never promises that an
 // unread input is fine.
-func briefNarrativeCoda(topics []briefTopic) []rpc.BriefRun {
+func briefNarrativeCoda(topics []Topic) []rpc.BriefRun {
 	p := &briefProse{}
 	flagged := briefFlaggedTopics(topics)
 	unread := briefUnreadTopics(topics)
@@ -592,7 +568,7 @@ func briefReviewDeskEvents(p *briefProse, review rpc.BriefReviewSection) {
 			controls = append(controls, row.Control)
 		}
 		p.tinted(overrideRole, briefUpperFirst(briefCountPhrase(len(overrides.Rows), "active override", "active overrides"))+" "+
-			briefVerb(len(overrides.Rows), "widens", "widen")+" policy controls: "+strings.Join(controls, ", ")+".")
+			Verb(len(overrides.Rows), "widens", "widen")+" policy controls: "+strings.Join(controls, ", ")+".")
 	}
 
 	p.sentence()
@@ -628,7 +604,7 @@ func briefRulesSentence(p *briefProse, row rpc.BriefRulesRow) {
 	case row.Status == rpc.BriefStatusUnavailable:
 		p.text("Current policy adherence is unavailable.")
 	case row.Status == rpc.BriefStatusAttention:
-		p.tinted(rpc.BriefRunRoleAct, briefUpperFirst(briefCountPhrase(row.Act, "current policy check", "current policy checks"))+" "+briefVerb(row.Act, "requires", "require")+" action.")
+		p.tinted(rpc.BriefRunRoleAct, briefUpperFirst(briefCountPhrase(row.Act, "current policy check", "current policy checks"))+" "+Verb(row.Act, "requires", "require")+" action.")
 	case row.Status == rpc.BriefStatusDegraded:
 		p.text("Current policy adherence has " + briefCountPhrase(row.Watch, "watch", "watches") + ", " + briefCountPhrase(row.Unknown, "unknown", "unknowns") + ", and " + briefCountPhrase(row.NotEvaluated, "not evaluated", "not evaluated") + ".")
 	case row.NotEvaluated > 0:
@@ -712,7 +688,7 @@ func briefWorkingOrdersClause(row rpc.BriefCountRow) string {
 	if *row.Count == 0 {
 		return "no orders are working"
 	}
-	return briefCountPhrase(*row.Count, "order", "orders") + " " + briefVerb(*row.Count, "is", "are") + " working"
+	return briefCountPhrase(*row.Count, "order", "orders") + " " + Verb(*row.Count, "is", "are") + " working"
 }
 
 // briefProposalsClause names the day the journal actually covers: the last
@@ -726,7 +702,7 @@ func briefProposalsClause(row rpc.BriefProposalsRow) string {
 		return "no protection proposals are recorded yet"
 	default:
 		return briefCountPhrase(row.Offered, "protection proposal", "protection proposals") + " " +
-			briefVerb(row.Offered, "was", "were") + " offered and " + strconv.Itoa(row.Acted) +
+			Verb(row.Offered, "was", "were") + " offered and " + strconv.Itoa(row.Acted) +
 			" acted in the last recorded session (" + row.Day + ")"
 	}
 }
@@ -979,7 +955,7 @@ func briefReadyProposalsSentence(p *briefProse, row rpc.BriefReadyProposalsRow) 
 		p.text("The protection proposal snapshot is unavailable, so staged work cannot be stated.")
 	case row.Actionable > 0:
 		p.tinted(role, briefUpperFirst(briefCountPhrase(row.Actionable, "protection proposal", "protection proposals"))+" "+
-			briefVerb(row.Actionable, "is", "are")+" staged for review")
+			Verb(row.Actionable, "is", "are")+" staged for review")
 		if row.Blocked > 0 {
 			p.tinted(role, ", with "+briefCountPhrase(row.Blocked, "more blocked", "more blocked"))
 		}
@@ -1034,7 +1010,7 @@ func briefReadyProcess(p *briefProse, ready rpc.BriefReadySection) {
 			names = append(names, row.Policy+" "+row.Status)
 		}
 		p.text(briefUpperFirst(briefCountPhrase(len(drift.Rows), "sibling-policy approval pin", "sibling-policy approval pins")) + " " +
-			briefVerb(len(drift.Rows), "does", "do") + " not match: " + strings.Join(names, ", ") + ".")
+			Verb(len(drift.Rows), "does", "do") + " not match: " + strings.Join(names, ", ") + ".")
 	case drift.SignoffRequired:
 		p.text("Policy pins match.")
 	}
@@ -1085,7 +1061,7 @@ func briefMarketEventsSentences(p *briefProse, events []rpc.BriefMarketEventRow)
 		case event.Count > 0:
 			flagged = true
 			p.tinted(role, briefUpperFirst(briefCountPhrase(event.Count, "held name", "held names"))+" "+
-				briefVerb(event.Count, "carries", "carry")+" "+kind+" context")
+				Verb(event.Count, "carries", "carry")+" "+kind+" context")
 			if len(event.Symbols) > 0 {
 				p.tinted(role, ": "+strings.Join(event.Symbols, ", "))
 			}
@@ -1102,7 +1078,7 @@ func briefMarketEventsSentences(p *briefProse, events []rpc.BriefMarketEventRow)
 	case clean > 0:
 		// The unflagged kinds were checked and are clean; saying so keeps the
 		// paragraph from leaving their silence ambiguous.
-		p.text("The remaining held-name event " + pluralNoun(clean, "source") + " " + briefVerb(clean, "is", "are") + " clean.")
+		p.text("The remaining held-name event " + PluralNoun(clean, "source") + " " + Verb(clean, "is", "are") + " clean.")
 	}
 }
 
@@ -1169,7 +1145,8 @@ func briefCountPhrase(count int, singular, plural string) string {
 	return strconv.Itoa(count) + " " + plural
 }
 
-func briefVerb(count int, singular, plural string) string {
+// Verb selects singular or plural verb based on count.
+func Verb(count int, singular, plural string) string {
 	if count == 1 {
 		return singular
 	}
@@ -1207,7 +1184,7 @@ func briefMoney(amount float64, currency string, signed bool) string {
 	figure := briefFigure(amount, signed)
 	if rpc.CurrencyDecimals(currency) == 0 {
 		// Yen and won carry no minor units at any size.
-		figure = briefThousands(amount, 0)
+		figure = Thousands(amount, 0)
 		if signed && amount > 0 {
 			figure = "+" + figure
 		}
@@ -1225,7 +1202,7 @@ func briefFigure(amount float64, signed bool) string {
 	if amount > -1000 && amount < 1000 {
 		decimals = 2
 	}
-	figure := briefThousands(amount, decimals)
+	figure := Thousands(amount, decimals)
 	if signed && amount > 0 {
 		figure = "+" + figure
 	}
@@ -1241,13 +1218,13 @@ func briefPercent(value float64, signed bool) string {
 }
 
 func briefPrice(value float64) string {
-	return briefThousands(value, 2)
+	return Thousands(value, 2)
 }
 
-// briefThousands formats a float with grouped thousands. Go has no locale
+// Thousands formats a float with grouped thousands. Go has no locale
 // formatter and the brief is deliberately locale-free: one grouping, one
 // decimal point, everywhere.
-func briefThousands(value float64, decimals int) string {
+func Thousands(value float64, decimals int) string {
 	text := strconv.FormatFloat(value, 'f', decimals, 64)
 	sign := ""
 	if strings.HasPrefix(text, "-") {

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -149,8 +150,8 @@ func TestCashSweepPaymentCalendarsAreNotStockCalendars(t *testing.T) {
 	}
 }
 
-func syntheticWorkingBuyFee() (brokerStateScope, ibkrlib.OrderLifecycleEvent, orderJournalEvent, cashSweepFeeEvidence) {
-	scope := brokerStateScope{Account: "DU1234567", Mode: "paper"}
+func syntheticWorkingBuyFee() (stateio.BrokerScope, ibkrlib.OrderLifecycleEvent, orderJournalEvent, cashSweepFeeEvidence) {
+	scope := stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}
 	o := ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, OrderID: 71, ClientID: 15, ClientIDPresent: true, OrderRef: "synthetic-medium-fee", Account: scope.Account, Status: "Submitted", ConID: 711, SecType: "STK", Exchange: "SMART", Currency: "USD", Action: rpc.OrderActionBuy, OrderType: rpc.OrderTypeLMT, TIF: rpc.OrderTIFDay, TotalQuantity: 10, Filled: 4, Remaining: 6, LimitPrice: 100}
 	ev := orderJournalEvent{At: cashSweepTestNow(), Type: orderJournalEventSendAttempted, ReservedOrderID: o.OrderID, ClientID: o.ClientID, Account: scope.Account, Endpoint: "127.0.0.1:4001", Mode: scope.Mode, OrderRef: o.OrderRef, ConID: o.ConID, SecType: o.SecType, Exchange: o.Exchange, Currency: o.Currency, Action: o.Action, OrderType: o.OrderType, TIF: o.TIF, Quantity: o.TotalQuantity, LimitPrice: o.LimitPrice, SendState: orderSendStateSendAttempted}
 	attachOrderFeeBound(&ev, rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true, Margin: &rpc.OrderMarginImpact{CommissionCurrency: "USD", MaxCommission: new(10.0)}})

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/broker"
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -117,7 +118,7 @@ func TestRegimeNeverReadsThePreviousCloseAsLive(t *testing.T) {
 // other old values.
 func TestRegimeAsOfNamesThePreviousClose(t *testing.T) {
 	now := regimeRTHInstant(t)
-	got := gatewayAsOf(now, rpc.RegimeStatusStale, rpc.MarketDataPrevClose, "source")
+	got := regimecore.GatewayAsOf(now, rpc.RegimeStatusStale, rpc.MarketDataPrevClose, "source")
 	if got == nil || got.Label != "previous close" || got.Freshness != rpc.FreshnessFrozen {
 		t.Fatalf("as-of for a previous close = %+v; want label %q, freshness %q", got, "previous close", rpc.FreshnessFrozen)
 	}

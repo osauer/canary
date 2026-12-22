@@ -6,9 +6,10 @@ package daemon
 import (
 	"context"
 	"encoding/json"
-	"github.com/osauer/canary/v4/internal/rpc"
 	"strings"
 	"testing"
+
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 func TestMarketHistoryWireRequestRetainsRange(t *testing.T) {

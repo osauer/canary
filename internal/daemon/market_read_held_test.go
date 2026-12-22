@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/broker"
+	"github.com/osauer/canary/v4/internal/daemon/markettape"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -36,7 +37,7 @@ func (m *readMarket) heldBars(h *marketReadHeldSource, fetched time.Time, ranges
 	var points []rpc.MarketHistoryPoint
 	for i, r := range ranges {
 		mid := (r[0] + r[1]) / 2
-		points = append(points, rpc.MarketHistoryPoint{At: m.session.Open.Add(time.Duration(i) * marketReadBar), Value: mid, Open: new(mid), High: new(r[0]), Low: new(r[1])})
+		points = append(points, rpc.MarketHistoryPoint{At: m.session.Open.Add(time.Duration(i) * markettape.ReadBar), Value: mid, Open: new(mid), High: new(r[0]), Low: new(r[1])})
 	}
 	h.Intraday = intraday(h.Symbol, fetched, points)
 }
@@ -445,7 +446,7 @@ func nearPtr(p *float64, want float64) bool { return p != nil && math.Abs(*p-wan
 func (m *readMarket) heldOHLC(h *marketReadHeldSource, fetched time.Time, bars ...[4]float64) {
 	var points []rpc.MarketHistoryPoint
 	for i, b := range bars {
-		points = append(points, rpc.MarketHistoryPoint{At: m.session.Open.Add(time.Duration(i) * marketReadBar), Value: b[3], Open: new(b[0]), High: new(b[1]), Low: new(b[2])})
+		points = append(points, rpc.MarketHistoryPoint{At: m.session.Open.Add(time.Duration(i) * markettape.ReadBar), Value: b[3], Open: new(b[0]), High: new(b[1]), Low: new(b[2])})
 	}
 	h.Intraday = intraday(h.Symbol, fetched, points)
 }
@@ -480,10 +481,10 @@ func TestMarketReadHeldCutCountsTheClosesUnderTheLevelSetAtTheLook(t *testing.T)
 	if c == nil {
 		t.Fatalf("no cut: %q", row.CutUnavailable)
 	}
-	if c.Level != 96 || !c.LookAt.Equal(look) || !c.BarsThrough.Equal(m.session.Open.Add(16*marketReadBar)) {
+	if c.Level != 96 || !c.LookAt.Equal(look) || !c.BarsThrough.Equal(m.session.Open.Add(16*markettape.ReadBar)) {
 		t.Fatalf("level, look, bars through: %+v", c)
 	}
-	if c.ClosesUnder != 3 || !c.HeldAt.Equal(m.session.Open.Add(15*marketReadBar)) || !eq(c.HeldClose, 95.0) || c.CameBack != 1 {
+	if c.ClosesUnder != 3 || !c.HeldAt.Equal(m.session.Open.Add(15*markettape.ReadBar)) || !eq(c.HeldClose, 95.0) || c.CameBack != 1 {
 		t.Fatalf("count: %+v", c)
 	}
 	// The day's low moved to 94.6; the cut level did not.
@@ -526,7 +527,7 @@ func TestMarketReadHeldCutUnavailableHasAReason(t *testing.T) {
 	// The bar that ends at the look is missing: the replay leaves such a day out.
 	gap := firstHour()
 	m.heldOHLC(h, m.at(13), gap...)
-	h.Intraday.Points = append(h.Intraday.Points[:11:11], rpc.MarketHistoryPoint{At: m.session.Open.Add(12 * marketReadBar), Value: 97})
+	h.Intraday.Points = append(h.Intraday.Points[:11:11], rpc.MarketHistoryPoint{At: m.session.Open.Add(12 * markettape.ReadBar), Value: 97})
 	if row := heldRow(t, m.read(m.at(13)), "HLDA"); row.Cut != nil || !strings.Contains(row.CutUnavailable, "do not cover") {
 		t.Fatalf("first hour incomplete: %+v %q", row.Cut, row.CutUnavailable)
 	}

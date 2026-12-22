@@ -15,24 +15,24 @@ import (
 // The levels market.read draws its tags at. They are heuristics of the read,
 // returned with every result, and no decision reads them.
 const (
-	marketReadBarMinutes          = 5
-	marketReadHoldBars            = 2
-	marketReadStaleAfterMinutes   = 15
-	marketReadBaselineMinSessions = 3
+	ReadBarMinutes                = 5
+	ReadHoldBars                  = 2
+	ReadStaleAfterMinutes         = 15
+	ReadBaselineMinSessions       = 3
 	marketReadContinuationRelVol  = 1.2
 	marketReadThinRelVol          = 0.8
 	marketReadLookbackMinutes     = 30
 	marketReadFadingWindowVolume  = 0.7
 	marketReadFadingRelVol        = 1.0
 	marketReadSellingWindowVolume = 1.3
-	marketReadVIXLine             = 25.0
+	ReadVIXLine                   = 25.0
 	marketReadVIXRisingPct        = 5.0
 	// marketReadVIXBand is how far beyond the line two closes must be for VIX
 	// to cross back once a side holds. In a replayed session with VIX between
 	// 23.6 and 25.2 throughout, swapped fear_easing and stress_elevated
 	// three times without it.
 	marketReadVIXBand         = 0.5
-	marketReadGapMinPct       = 0.25
+	ReadGapMinPct             = 0.25
 	marketReadGapHoldFraction = 0.5
 	// marketReadGapAdvanceFraction: a session that opened beyond the prior
 	// range advances only once it has moved this fraction of its opening gap
@@ -41,36 +41,36 @@ const (
 	marketReadLeadersMinGapped   = 3
 	marketReadLeadersHoldShare   = 0.70
 	marketReadLeadersFadeShare   = 0.40
-	// marketReadNearLowPct: an indicated price within this percentage above
+	// ReadNearLowPct: an indicated price within this percentage above
 	// the prior low is near it; marketReadNearLowShare of the quoted leaders
 	// near or below their lows raises leaders_near_prior_low.
-	marketReadNearLowPct   = 1.0
+	ReadNearLowPct         = 1.0
 	marketReadNearLowShare = 0.5
 	// marketReadRelativeGapPct is how many percentage points the Nasdaq's
 	// change must differ from the S&P 500's to name it.
 	marketReadRelativeGapPct = 0.5
 )
 
-const marketReadBar = marketReadBarMinutes * time.Minute
+const ReadBar = ReadBarMinutes * time.Minute
 
-func marketReadThresholds() rpc.MarketReadThresholds {
+func ReadThresholds() rpc.MarketReadThresholds {
 	return rpc.MarketReadThresholds{
-		Heuristic: true, BarMinutes: marketReadBarMinutes, HoldBars: marketReadHoldBars,
-		StaleAfterMinutes: marketReadStaleAfterMinutes, LookMinutes: rpc.MarketReadLookMinutes, BaselineMinSessions: marketReadBaselineMinSessions,
+		Heuristic: true, BarMinutes: ReadBarMinutes, HoldBars: ReadHoldBars,
+		StaleAfterMinutes: ReadStaleAfterMinutes, LookMinutes: rpc.MarketReadLookMinutes, BaselineMinSessions: ReadBaselineMinSessions,
 		ContinuationRelativeVolume: marketReadContinuationRelVol, ThinRelativeVolume: marketReadThinRelVol,
 		LookbackMinutes: marketReadLookbackMinutes, FadingWindowVolume: marketReadFadingWindowVolume,
 		FadingRelativeVolume: marketReadFadingRelVol, SellingWindowVolume: marketReadSellingWindowVolume,
-		VIXLine: marketReadVIXLine, VIXRisingPct: marketReadVIXRisingPct, VIXBand: marketReadVIXBand,
-		GapMinPct: marketReadGapMinPct, GapHoldFraction: marketReadGapHoldFraction, GapAdvanceFraction: marketReadGapAdvanceFraction,
+		VIXLine: ReadVIXLine, VIXRisingPct: marketReadVIXRisingPct, VIXBand: marketReadVIXBand,
+		GapMinPct: ReadGapMinPct, GapHoldFraction: marketReadGapHoldFraction, GapAdvanceFraction: marketReadGapAdvanceFraction,
 		LeadersMinGapped: marketReadLeadersMinGapped, LeadersHoldShare: marketReadLeadersHoldShare, LeadersFadeShare: marketReadLeadersFadeShare,
-		NearLowPct: marketReadNearLowPct, NearLowShare: marketReadNearLowShare, RelativeGapPct: marketReadRelativeGapPct,
+		NearLowPct: ReadNearLowPct, NearLowShare: marketReadNearLowShare, RelativeGapPct: marketReadRelativeGapPct,
 	}
 }
 
-// marketReadSessions picks the session a read describes and the one before
+// ReadSessions picks the session a read describes and the one before
 // it from the official calendar: today's session (state pre, open or closed by
 // the clock), or on a day without one the last that traded, read as closed.
-func marketReadSessions(sessions []marketcal.Session, now time.Time) (session, prior marketcal.Session, state string, ok bool) {
+func ReadSessions(sessions []marketcal.Session, now time.Time) (session, prior marketcal.Session, state string, ok bool) {
 	loc, err := time.LoadLocation("America/New_York")
 	if err != nil {
 		return session, prior, "", false
@@ -101,19 +101,19 @@ func marketReadSessions(sessions []marketcal.Session, now time.Time) (session, p
 	return session, prior, state, true
 }
 
-// marketReadRegular reports whether a bar starting at at lies inside the
+// ReadRegular reports whether a bar starting at at lies inside the
 // session's regular hours.
-func marketReadRegular(session marketcal.Session, at time.Time) bool {
+func ReadRegular(session marketcal.Session, at time.Time) bool {
 	return !at.Before(session.Open) && at.Before(session.Close)
 }
 
-// marketReadBars keeps the session's regular-hours bars that had completed
+// ReadBars keeps the session's regular-hours bars that had completed
 // when the series was fetched. A bar still forming then is left out, so no
 // tag rests on a close that can still move.
-func marketReadBars(points []rpc.MarketHistoryPoint, session marketcal.Session, fetchedAt time.Time) []rpc.MarketReadBar {
+func ReadBars(points []rpc.MarketHistoryPoint, session marketcal.Session, fetchedAt time.Time) []rpc.MarketReadBar {
 	out := []rpc.MarketReadBar{}
 	for _, p := range points {
-		if !marketReadRegular(session, p.At) || p.At.Add(marketReadBar).After(fetchedAt) || !isFinitePrice(p.Value) {
+		if !ReadRegular(session, p.At) || p.At.Add(ReadBar).After(fetchedAt) || !IsFinitePrice(p.Value) {
 			continue
 		}
 		bar := rpc.MarketReadBar{At: p.At, Open: p.Value, High: p.Value, Low: p.Value, Close: p.Value}
@@ -125,13 +125,13 @@ func marketReadBars(points []rpc.MarketHistoryPoint, session marketcal.Session, 
 	return out
 }
 
-// marketReadVolume reads the volume proxy's completed buckets of the session
+// ReadVolume reads the volume proxy's completed buckets of the session
 // against the same buckets of the prior sessions in the retained intraday
 // series. A bucket is its offset from its own session's open, so a short
 // session lacks only its late buckets. A bucket needs the minimum number of
 // prior sessions to have a baseline, and the relative pace needs every
 // completed bucket to have one.
-func marketReadVolume(points []rpc.MarketHistoryPoint, session marketcal.Session, priors []marketcal.Session, fetchedAt time.Time) *rpc.MarketReadVolume {
+func ReadVolume(points []rpc.MarketHistoryPoint, session marketcal.Session, priors []marketcal.Session, fetchedAt time.Time) *rpc.MarketReadVolume {
 	type tally struct {
 		sum float64
 		n   int
@@ -141,7 +141,7 @@ func marketReadVolume(points []rpc.MarketHistoryPoint, session marketcal.Session
 	for _, prior := range priors {
 		seen := false
 		for _, p := range points {
-			if p.Volume == nil || *p.Volume < 0 || !marketReadRegular(prior, p.At) {
+			if p.Volume == nil || *p.Volume < 0 || !ReadRegular(prior, p.At) {
 				continue
 			}
 			offset := p.At.Sub(prior.Open)
@@ -162,7 +162,7 @@ func marketReadVolume(points []rpc.MarketHistoryPoint, session marketcal.Session
 	fewest := -1
 	baselineCum, complete := 0.0, true
 	for _, p := range points {
-		if p.Volume == nil || *p.Volume < 0 || !marketReadRegular(session, p.At) || p.At.Add(marketReadBar).After(fetchedAt) {
+		if p.Volume == nil || *p.Volume < 0 || !ReadRegular(session, p.At) || p.At.Add(ReadBar).After(fetchedAt) {
 			continue
 		}
 		bar := rpc.MarketReadVolumeBar{At: p.At, Volume: *p.Volume}
@@ -170,7 +170,7 @@ func marketReadVolume(points []rpc.MarketHistoryPoint, session marketcal.Session
 		n := 0
 		if t := baseline[p.At.Sub(session.Open)]; t != nil {
 			n = t.n
-			if n >= marketReadBaselineMinSessions {
+			if n >= ReadBaselineMinSessions {
 				bar.Baseline = new(t.sum / float64(t.n))
 				baselineCum += *bar.Baseline
 			}
@@ -190,7 +190,7 @@ func marketReadVolume(points []rpc.MarketHistoryPoint, session marketcal.Session
 	switch {
 	case len(out.Bars) == 0:
 		out.RelativeUnavailable = "no completed regular-session bar yet"
-	case !complete || out.BaselineSessions < marketReadBaselineMinSessions:
+	case !complete || out.BaselineSessions < ReadBaselineMinSessions:
 		out.RelativeUnavailable = "fewer than the minimum prior sessions recorded for today's buckets"
 	case baselineCum <= 0:
 		out.RelativeUnavailable = "prior sessions recorded no volume in today's buckets"
@@ -201,11 +201,11 @@ func marketReadVolume(points []rpc.MarketHistoryPoint, session marketcal.Session
 	return out
 }
 
-// marketReadLeaderState places one company against its opening gap. Falling
+// ReadLeaderState places one company against its opening gap. Falling
 // under the prior session's low wins over every other state, a gap under the
 // minimum is no gap, and between holding half the gap and giving it all back
 // the gap still counts as held: a single read keeps no earlier state.
-func marketReadLeaderState(row *rpc.MarketReadLeader) {
+func ReadLeaderState(row *rpc.MarketReadLeader) {
 	switch {
 	case row.PriorClose == nil || row.PriorLow == nil:
 		row.StateUnavailable = "prior session daily bar unavailable"
@@ -236,7 +236,7 @@ func marketReadLeaderState(row *rpc.MarketReadLeader) {
 	switch {
 	case last < *row.PriorLow:
 		row.State = rpc.LeaderBelowPriorLow
-	case math.Abs(gap) < marketReadGapMinPct:
+	case math.Abs(gap) < ReadGapMinPct:
 		row.State = rpc.LeaderNoGap
 	case gap > 0 && last >= half:
 		row.State = rpc.LeaderHoldsGapUp
@@ -253,9 +253,9 @@ func marketReadLeaderState(row *rpc.MarketReadLeader) {
 	}
 }
 
-// marketReadLeaderBelowPriorLow counts the companies with a state and those
+// ReadLeaderBelowPriorLow counts the companies with a state and those
 // of them under their prior session's low.
-func marketReadLeaderBelowPriorLow(rows []rpc.MarketReadLeader) (stated, below int) {
+func ReadLeaderBelowPriorLow(rows []rpc.MarketReadLeader) (stated, below int) {
 	for _, row := range rows {
 		if row.State == "" {
 			continue
@@ -268,11 +268,11 @@ func marketReadLeaderBelowPriorLow(rows []rpc.MarketReadLeader) (stated, below i
 	return stated, below
 }
 
-// marketReadLeaderCounts counts the companies that gapped up by the minimum
+// ReadLeaderCounts counts the companies that gapped up by the minimum
 // and have a state, whatever it is, and those of them holding the gap.
-func marketReadLeaderCounts(rows []rpc.MarketReadLeader) (gappedUp, holding int) {
+func ReadLeaderCounts(rows []rpc.MarketReadLeader) (gappedUp, holding int) {
 	for _, row := range rows {
-		if row.State == "" || row.GapPct == nil || *row.GapPct < marketReadGapMinPct {
+		if row.State == "" || row.GapPct == nil || *row.GapPct < ReadGapMinPct {
 			continue
 		}
 		gappedUp++
@@ -283,13 +283,13 @@ func marketReadLeaderCounts(rows []rpc.MarketReadLeader) (gappedUp, holding int)
 	return gappedUp, holding
 }
 
-// marketReadLeaderDownCounts counts the companies that gapped down by the
+// ReadLeaderDownCounts counts the companies that gapped down by the
 // minimum and have a state, those of them holding the gap down (under the
 // prior low included: the gap down has only gone further) and those that
 // have reclaimed the prior close.
-func marketReadLeaderDownCounts(rows []rpc.MarketReadLeader) (gappedDown, holding, reclaimed int) {
+func ReadLeaderDownCounts(rows []rpc.MarketReadLeader) (gappedDown, holding, reclaimed int) {
 	for _, row := range rows {
-		if row.State == "" || row.GapPct == nil || *row.GapPct > -marketReadGapMinPct {
+		if row.State == "" || row.GapPct == nil || *row.GapPct > -ReadGapMinPct {
 			continue
 		}
 		gappedDown++
@@ -303,10 +303,10 @@ func marketReadLeaderDownCounts(rows []rpc.MarketReadLeader) (gappedDown, holdin
 	return gappedDown, holding, reclaimed
 }
 
-// marketReadTagInputs is everything the tags read, already measured.
+// ReadTagInputs is everything the tags read, already measured.
 // IndexBars, VolumeBars and VIXBars are completed regular-session bars of the
 // session, oldest first; an empty slice is a source not measured.
-type marketReadTagInputs struct {
+type ReadTagInputs struct {
 	State string
 	Prior *rpc.MarketReadPrior
 	// SessionOpen is the index's opening price, from the bar that opened the
@@ -327,7 +327,7 @@ type marketReadTagAt struct {
 	evidence   map[string]float64
 }
 
-// marketReadTags names the conditions that hold at the session's latest
+// ReadTags names the conditions that hold at the session's latest
 // completed bar, and the timeline of every bar-based condition over the
 // session. While the session is open that is now; once it has closed, the
 // read keeps the tags as they stood at its last bar. Before the open there are
@@ -335,7 +335,7 @@ type marketReadTagAt struct {
 // bars with the same code are one event, from the close of its first bar to
 // the close of the bar that ended it, and a tag's since is the start of the
 // event still standing at the latest bar.
-func marketReadTags(in marketReadTagInputs) ([]rpc.MarketReadTag, []rpc.MarketReadTagEvent) {
+func ReadTags(in ReadTagInputs) ([]rpc.MarketReadTag, []rpc.MarketReadTagEvent) {
 	tags, events := []rpc.MarketReadTag{}, []rpc.MarketReadTagEvent{}
 	if in.State != rpc.MarketReadOpen && in.State != rpc.MarketReadClosed {
 		return tags, events
@@ -344,7 +344,7 @@ func marketReadTags(in marketReadTagInputs) ([]rpc.MarketReadTag, []rpc.MarketRe
 		var open *rpc.MarketReadTagEvent
 		var last *marketReadTagAt
 		for k := 1; k <= len(times); k++ {
-			closed := times[k-1].Add(marketReadBar)
+			closed := times[k-1].Add(ReadBar)
 			last = at(k)
 			if open != nil && (last == nil || last.code != open.Code) {
 				open.To = closed
@@ -395,10 +395,10 @@ func marketReadTags(in marketReadTagInputs) ([]rpc.MarketReadTag, []rpc.MarketRe
 // marketReadHolds reports whether the last HoldBars closes up to bar k all
 // satisfy beyond.
 func marketReadHolds(closes func(i int) float64, k int, beyond func(float64) bool) bool {
-	if k < marketReadHoldBars {
+	if k < ReadHoldBars {
 		return false
 	}
-	for i := k - marketReadHoldBars; i < k; i++ {
+	for i := k - ReadHoldBars; i < k; i++ {
 		if !beyond(closes(i)) {
 			return false
 		}
@@ -408,8 +408,8 @@ func marketReadHolds(closes func(i int) float64, k int, beyond func(float64) boo
 
 // marketReadRelativeAt is the volume proxy's relative pace over the buckets
 // completed by the end of index bar k, or nil without a baseline for each.
-func marketReadRelativeAt(in marketReadTagInputs, k int) *float64 {
-	if in.Volume == nil || in.Volume.BaselineSessions < marketReadBaselineMinSessions || k < 1 {
+func marketReadRelativeAt(in ReadTagInputs, k int) *float64 {
+	if in.Volume == nil || in.Volume.BaselineSessions < ReadBaselineMinSessions || k < 1 {
 		return nil
 	}
 	end := in.IndexBars[k-1].At
@@ -431,7 +431,7 @@ func marketReadRelativeAt(in marketReadTagInputs, k int) *float64 {
 	return new(volume / baseline)
 }
 
-func marketReadIndexTagAt(in marketReadTagInputs, k int) *marketReadTagAt {
+func marketReadIndexTagAt(in ReadTagInputs, k int) *marketReadTagAt {
 	if in.Prior == nil || k < 1 {
 		return nil
 	}
@@ -503,9 +503,9 @@ func marketReadGapAdvanced(closes func(int) float64, k int, past func(float64) b
 
 // marketReadVolumeTagAt compares the index over the lookback with the volume
 // proxy's pace over the same buckets, at index bar k.
-func marketReadVolumeTagAt(in marketReadTagInputs, k int) *marketReadTagAt {
-	lookback := marketReadLookbackMinutes / marketReadBarMinutes
-	if in.Volume == nil || in.Volume.BaselineSessions < marketReadBaselineMinSessions || k <= lookback {
+func marketReadVolumeTagAt(in ReadTagInputs, k int) *marketReadTagAt {
+	lookback := marketReadLookbackMinutes / ReadBarMinutes
+	if in.Volume == nil || in.Volume.BaselineSessions < ReadBaselineMinSessions || k <= lookback {
 		return nil
 	}
 	now, then := in.IndexBars[k-1], in.IndexBars[k-1-lookback]
@@ -542,13 +542,13 @@ func marketReadVolumeTagAt(in marketReadTagInputs, k int) *marketReadTagAt {
 	return nil
 }
 
-func marketReadVIXTagAt(in marketReadTagInputs, k int) *marketReadTagAt {
+func marketReadVIXTagAt(in ReadTagInputs, k int) *marketReadTagAt {
 	if k < 1 {
 		return nil
 	}
 	closes := func(i int) float64 { return in.VIXBars[i].Close }
 	last := closes(k - 1)
-	evidence := map[string]float64{"line": marketReadVIXLine, "close": last}
+	evidence := map[string]float64{"line": ReadVIXLine, "close": last}
 	var change *float64
 	if in.VIXPriorClose != nil && *in.VIXPriorClose > 0 {
 		change = tapeFinite(100 * (last / *in.VIXPriorClose - 1))
@@ -569,7 +569,7 @@ func marketReadVIXTagAt(in marketReadTagInputs, k int) *marketReadTagAt {
 		}
 		return &marketReadTagAt{"stress_elevated", "caution", evidence}
 	case side < 0 && change != nil && *change < 0 &&
-		(*in.VIXPriorClose >= marketReadVIXLine || *change <= -marketReadVIXRisingPct):
+		(*in.VIXPriorClose >= ReadVIXLine || *change <= -marketReadVIXRisingPct):
 		// Easing is news only from fear: VIX came down through the line, or
 		// fell by as much as a rising day would add. A calm day drifting lower
 		// is not it.
@@ -585,7 +585,7 @@ func marketReadVIXTagAt(in marketReadTagInputs, k int) *marketReadTagAt {
 func marketReadVIXSide(closes func(int) float64, k int) int {
 	side := 0
 	for j := 1; j <= k; j++ {
-		up, down := marketReadVIXLine, marketReadVIXLine
+		up, down := ReadVIXLine, ReadVIXLine
 		switch side {
 		case 1:
 			down -= marketReadVIXBand
@@ -608,15 +608,15 @@ func marketReadVIXSide(closes func(int) float64, k int) int {
 // first names nothing.
 func marketReadLeadersTag(rows []rpc.MarketReadLeader) *rpc.MarketReadTag {
 	const since = "leader states are read from current quotes, which keep no history"
-	stated, below := marketReadLeaderBelowPriorLow(rows)
+	stated, below := ReadLeaderBelowPriorLow(rows)
 	// Most leaders under their prior low is a breakdown among them, whatever
 	// their gaps; it comes before fading.
 	if stated >= marketReadLeadersMinGapped && float64(below) >= marketReadLeadersHoldShare*float64(stated) {
 		return &rpc.MarketReadTag{Code: "leaders_breaking_down", Scope: "leaders", Tone: "negative", SinceUnavailable: since,
 			Evidence: map[string]float64{"with_state": float64(stated), "below_prior_low": float64(below), "below_share": float64(below) / float64(stated)}}
 	}
-	gappedUp, holdingUp := marketReadLeaderCounts(rows)
-	gappedDown, holdingDown, reclaimed := marketReadLeaderDownCounts(rows)
+	gappedUp, holdingUp := ReadLeaderCounts(rows)
+	gappedDown, holdingDown, reclaimed := ReadLeaderDownCounts(rows)
 	up := func() *rpc.MarketReadTag {
 		if gappedUp < marketReadLeadersMinGapped {
 			return nil
@@ -660,10 +660,10 @@ func marketReadLeadersTag(rows []rpc.MarketReadLeader) *rpc.MarketReadTag {
 	return second()
 }
 
-// marketReadRelativeTag names the Nasdaq leading or lagging the S&P 500 by
+// ReadRelativeTag names the Nasdaq leading or lagging the S&P 500 by
 // their day changes. Both are current quotes, which keep no history, so the
 // tag has no since and no hold.
-func marketReadRelativeTag(rel *rpc.MarketReadRelative) *rpc.MarketReadTag {
+func ReadRelativeTag(rel *rpc.MarketReadRelative) *rpc.MarketReadTag {
 	if rel == nil || rel.SpreadPct == nil || rel.Nasdaq == nil || rel.SP500ChangePct == nil {
 		return nil
 	}
@@ -680,9 +680,9 @@ func marketReadRelativeTag(rel *rpc.MarketReadRelative) *rpc.MarketReadTag {
 	return tag
 }
 
-// marketReadIndications names what the pre-market prices indicate for the
+// ReadIndications names what the pre-market prices indicate for the
 // open. Nothing here has held: each is one reading of thin trade.
-func marketReadIndications(ind *rpc.MarketReadIndicated, prior *rpc.MarketReadPrior) []rpc.MarketReadIndication {
+func ReadIndications(ind *rpc.MarketReadIndicated, prior *rpc.MarketReadPrior) []rpc.MarketReadIndication {
 	out := []rpc.MarketReadIndication{}
 	if ind == nil {
 		return out
@@ -702,9 +702,9 @@ func marketReadIndications(ind *rpc.MarketReadIndicated, prior *rpc.MarketReadPr
 			return e
 		}
 		switch {
-		case x.ChangePct >= marketReadGapMinPct:
+		case x.ChangePct >= ReadGapMinPct:
 			add("indicated_gap_up", "index", "positive", ev())
-		case x.ChangePct <= -marketReadGapMinPct:
+		case x.ChangePct <= -ReadGapMinPct:
 			add("indicated_gap_down", "index", "negative", ev())
 		}
 		switch x.ImpliedPosition {

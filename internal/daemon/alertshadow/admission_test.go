@@ -10,12 +10,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-func alertShadowTestBrokerScope(t *testing.T) alertShadowBrokerScope {
+func alertShadowTestBrokerScope(t *testing.T) BrokerScope {
 	t.Helper()
-	scope, err := newAlertShadowBrokerScope(brokerStateScope{Account: "DU-SHADOW", Mode: rpc.AccountModePaper})
+	scope, err := NewBrokerScope(stateio.BrokerScope{Account: "DU-SHADOW", Mode: rpc.AccountModePaper})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -23,8 +24,8 @@ func alertShadowTestBrokerScope(t *testing.T) alertShadowBrokerScope {
 }
 
 func TestAlertProducerWaitingForWriterHonorsCancellation(t *testing.T) {
-	c := newAlertShadowComposer(&alertEpisodeRegistry{})
-	input := alertShadowDataHealthInput{AsOf: time.Now().UTC(), Scope: alertShadowTestBrokerScope(t)}
+	c := NewComposer(&EpisodeRegistry{})
+	input := DataHealthInput{AsOf: time.Now().UTC(), Scope: alertShadowTestBrokerScope(t)}
 	c.mu.Lock()
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/markettape"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -55,7 +56,7 @@ func TestInteractiveTapeAfterChartCacheEvictionKeepsTheEveningCapture(t *testing
 		t.Fatal(err)
 	}
 	date := evening.Sessions[len(evening.Sessions)-1].Date
-	before, _, _, err := loadTapeDay(t.Context(), store, date)
+	before, _, _, err := markettape.LoadDay(t.Context(), store, date)
 	if err != nil || before.Latest.Session.SPY == nil || before.Latest.Session.VIX == nil || before.Latest.Session.Leaders == nil || before.Latest.Session.Leaders.Price == nil {
 		t.Fatalf("evening capture incomplete: %+v %v", before.Latest.Session, err)
 	}
@@ -82,7 +83,7 @@ func TestInteractiveTapeAfterChartCacheEvictionKeepsTheEveningCapture(t *testing
 	if row.SPY == nil || row.VIX == nil || row.Leaders == nil || row.Leaders.Price == nil {
 		t.Errorf("interactive tape lost its research legs after eviction: spy %v vix %v leaders %+v", row.SPY != nil, row.VIX != nil, row.Leaders)
 	}
-	after, _, _, err := loadTapeDay(t.Context(), store, date)
+	after, _, _, err := markettape.LoadDay(t.Context(), store, date)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,17 +106,17 @@ func TestTapeDayKeepsTheMoreCompleteCapture(t *testing.T) {
 	full.VIX = &rpc.MarketTapePrice{Close: 20}
 	save := func(row rpc.MarketTapeSession, at time.Time) {
 		t.Helper()
-		capture, fingerprint, err := tapeArchiveCapture(row, nil, at)
+		capture, fingerprint, err := markettape.ArchiveCapture(row, nil, at)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := saveTapeDay(t.Context(), store, capture, fingerprint); err != nil {
+		if err := markettape.SaveDay(t.Context(), store, capture, fingerprint); err != nil {
 			t.Fatal(err)
 		}
 	}
 	latest := func() rpc.MarketTapeSession {
 		t.Helper()
-		day, _, _, err := loadTapeDay(t.Context(), store, full.Date)
+		day, _, _, err := markettape.LoadDay(t.Context(), store, full.Date)
 		if err != nil {
 			t.Fatal(err)
 		}

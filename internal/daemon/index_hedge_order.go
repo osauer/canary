@@ -6,11 +6,12 @@ package daemon
 import (
 	"context"
 	"fmt"
-	"github.com/osauer/canary/v4/internal/mandate"
 	"math"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/mandate"
 
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/risk"

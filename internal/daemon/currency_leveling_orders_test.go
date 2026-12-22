@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -285,8 +286,8 @@ func newLevelingPreviewRig(t *testing.T, now time.Time) *levelingPreviewRig {
 		rig.drafts = append(rig.drafts, d)
 		return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true}, nil
 	}
-	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
-		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: rig.now, Orders: rig.orders}, brokerStateScope{Account: "DU1234567", Mode: "paper"}, nil
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
+		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: rig.now, Orders: rig.orders}, stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}, nil
 	}
 	rig.srv = srv
 	rig.engine = &proposalEngine{server: srv, now: func() time.Time { return rig.now }, queued: &queuedAuthStore{},
@@ -400,7 +401,7 @@ func TestCurrencyLevelingIsNeverPreAuthorised(t *testing.T) {
 // A working conversion of either side holds the sweep: a sell of EUR.USD
 // spends EUR the sweep would otherwise invest.
 func TestCashSweepHoldsWhileAConversionWorks(t *testing.T) {
-	scope := brokerStateScope{Account: "DU1234567", Mode: "paper"}
+	scope := stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}
 	for _, action := range []string{"BUY", "SELL"} {
 		got := cashSweepCommitmentsFrom([]ibkrlib.OrderLifecycleEvent{{Type: ibkrlib.OrderLifecycleEventOpenOrder, SecType: "CASH", Symbol: "EUR", Currency: "USD",
 			Action: action, OrderType: "LMT", LimitPrice: 1.17, TotalQuantity: 1000, Remaining: 1000, Status: "Submitted", Account: scope.Account}}, nil, scope)
@@ -411,7 +412,7 @@ func TestCashSweepHoldsWhileAConversionWorks(t *testing.T) {
 }
 
 func TestCurrencyLevelingCommitmentsAndWorkingOrders(t *testing.T) {
-	scope := brokerStateScope{Account: "DU1234567", Mode: "paper"}
+	scope := stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}
 	working := func(o ibkrlib.OrderLifecycleEvent) ibkrlib.OrderLifecycleEvent {
 		o.Type, o.Status, o.Account = ibkrlib.OrderLifecycleEventOpenOrder, "Submitted", nonEmptyString(o.Account, scope.Account)
 		return o
@@ -477,7 +478,7 @@ func TestCurrencyLevelingQuantityIsStableAcrossRateMoves(t *testing.T) {
 func TestCurrencyLevelingEngineRowsCountsAndClone(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 10, 5, 14, 0, 0, 0, time.UTC)
-	scope := brokerStateScope{Account: "DU1234567", Mode: "paper"}
+	scope := stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}
 	if rows, st := (&proposalEngine{}).currencyLevelingProposals(ctx, defaultProtectionPolicy(), rpc.ProtectionPolicyStatus{}, nil, rpc.TradeProposalSourceFingerprints{}, scope, now); rows != nil || st != nil {
 		t.Fatal("the written table, off, generated leveling output")
 	}
@@ -490,7 +491,7 @@ func TestCurrencyLevelingEngineRowsCountsAndClone(t *testing.T) {
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper, MaxNotional: new(1e6)})
 	srv.now = func() time.Time { return now }
 	var orders []ibkrlib.OrderLifecycleEvent
-	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: now, Orders: orders}, scope, nil
 	}
 	resolves, resolveErr := 0, error(nil)

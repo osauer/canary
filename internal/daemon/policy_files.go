@@ -17,7 +17,9 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // Policy files. Canary always materializes its policy files, so the file,
@@ -109,10 +111,10 @@ func PolicyFileSetFor(cfg *config.Resolved) PolicyFileSet {
 		set.Opportunity = cfg.Opportunities.WithDefaults().PolicyFile
 		set.OrderGateSource, set.OrderGateSourceRead = cfg.Trading, true
 	}
-	set.Rulebook = expandUserPath(strings.TrimSpace(set.Rulebook))
-	set.Protection = expandUserPath(strings.TrimSpace(set.Protection))
-	set.Opportunity = expandUserPath(strings.TrimSpace(set.Opportunity))
-	set.Constitution = expandUserPath(strings.TrimSpace(set.Constitution))
+	set.Rulebook = stateio.ExpandUserPath(strings.TrimSpace(set.Rulebook))
+	set.Protection = stateio.ExpandUserPath(strings.TrimSpace(set.Protection))
+	set.Opportunity = stateio.ExpandUserPath(strings.TrimSpace(set.Opportunity))
+	set.Constitution = stateio.ExpandUserPath(strings.TrimSpace(set.Constitution))
 	return set
 }
 
@@ -931,7 +933,7 @@ func moveLegacyCashTables(doc *tomlDoc, md toml.MetaData, raw map[string]any, re
 	found := false
 	for _, v := range listed {
 		name, _ := v.(string)
-		if name == preAuthorisedBucketCashSweep {
+		if name == rpc.PreAuthorisedBucketCashSweep {
 			found = true
 			continue
 		}
@@ -955,8 +957,8 @@ func moveLegacyCashTables(doc *tomlDoc, md toml.MetaData, raw map[string]any, re
 		keep = []string{}
 	}
 	doc.set("authority", "pre_authorised", tomlLiteral(keep), nil)
-	if !slices.Contains(cashList, preAuthorisedBucketCashSweep) {
-		cashList = append(cashList, preAuthorisedBucketCashSweep)
+	if !slices.Contains(cashList, rpc.PreAuthorisedBucketCashSweep) {
+		cashList = append(cashList, rpc.PreAuthorisedBucketCashSweep)
 		comment := []string{"# The cash sweep's pre-authorisation, moved from [authority] by Canary " + release + "."}
 		doc.set("cash", "pre_authorised", tomlLiteral(cashList), comment)
 	}

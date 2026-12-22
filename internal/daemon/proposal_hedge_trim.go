@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/briefview"
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v4/internal/mandate"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
@@ -179,13 +181,13 @@ func hedgeTrimRows(policy protectionPolicy, status rpc.ProtectionPolicyStatus, s
 		if qty == full {
 			effect = rpc.OrderPositionEffectClose
 		}
-		reason := fmt.Sprintf("%s; the trim back to the band top sells %d of this line's %d %s", lead, units, full, pluralNoun(full, "contract"))
+		reason := fmt.Sprintf("%s; the trim back to the band top sells %d of this line's %d %s", lead, units, full, briefview.PluralNoun(full, "contract"))
 		if qty < units {
 			reason += fmt.Sprintf(", %d in this order", qty)
 		}
 		p := baseProposal(policy, status, sources, now, rpc.TradeProposalBucketRiskReduction, row, rpc.OrderActionSell, qty, effect, reason)
 		p.Details = append(p.Details, fmt.Sprintf("the puts' short delta is %s against a long book of %s; the %s%% band top allows %s (Rulebook rule 12)",
-			mandateMoney(plan.ShortBase, baseCcy), mandateMoney(plan.GrossLongBase, baseCcy), rulebookLimitText(plan.TopPct), mandateMoney(plan.TargetBase, baseCcy)))
+			riskcapital.FormatMoney(plan.ShortBase, baseCcy), riskcapital.FormatMoney(plan.GrossLongBase, baseCcy), rulebookLimitText(plan.TopPct), riskcapital.FormatMoney(plan.TargetBase, baseCcy)))
 		if waits != "" {
 			p.Details = append(p.Details, waits)
 		}
@@ -227,10 +229,10 @@ func hedgeTrimUnitRow(policy protectionPolicy, status rpc.ProtectionPolicyStatus
 		return rpc.TradeProposal{}, false
 	}
 	reason := fmt.Sprintf("%s; the trim back to the band top sells %d of the %d %s put %s, held as %d %s of one strategy, so it sells %d %s of the strategy",
-		lead, cut, full, legDesc(row), pluralNoun(full, "contract"), s.Units, pluralNoun(s.Units, "unit"), units, pluralNoun(units, "unit"))
+		lead, cut, full, legDesc(row), briefview.PluralNoun(full, "contract"), s.Units, briefview.PluralNoun(s.Units, "unit"), units, briefview.PluralNoun(units, "unit"))
 	p := strategyUnitRow(policy, status, sources, now, rpc.TradeProposalBucketRiskReduction, pos, s, units, reason)
 	p.Details = append(p.Details, fmt.Sprintf("the puts' short delta is %s against a long book of %s; the %s%% band top allows %s (Rulebook rule 12)",
-		mandateMoney(plan.ShortBase, baseCcy), mandateMoney(plan.GrossLongBase, baseCcy), rulebookLimitText(plan.TopPct), mandateMoney(plan.TargetBase, baseCcy)),
+		riskcapital.FormatMoney(plan.ShortBase, baseCcy), riskcapital.FormatMoney(plan.GrossLongBase, baseCcy), rulebookLimitText(plan.TopPct), riskcapital.FormatMoney(plan.TargetBase, baseCcy)),
 		"rule 12 counts the long puts; each unit also buys back the short legs held against them")
 	if waits != "" {
 		p.Details = append(p.Details, waits)

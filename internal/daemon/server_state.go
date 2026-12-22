@@ -11,6 +11,12 @@ import (
 	"github.com/osauer/canary/v4/internal/breadth/spx"
 	brokerOpenD "github.com/osauer/canary/v4/internal/broker/opend"
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v4/internal/daemon/earnings"
+	"github.com/osauer/canary/v4/internal/daemon/gammastore"
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/discover"
 	"github.com/osauer/canary/v4/internal/logepisode"
 	"github.com/osauer/canary/v4/internal/rpc"
@@ -29,12 +35,12 @@ type gammaRuntime struct {
 	// collector. Missing OI refreshes never write through this store; only live
 	// tick-101 observations update it, so pre-market/RTH recalcs can carry a
 	// known OI state without zero-substituting unknowns.
-	gammaOI *gammaOpenInterestStore
+	gammaOI *gammastore.OpenInterestStore
 	// gammaGrids persists the last successful classed expiry/strike grid
 	// per underlying so the gamma compute can ride out sec-def farm
 	// outages on a recent prior grid instead of losing the SPX canonical
 	// signal for the session (IBKR code 2157).
-	gammaGrids *expiryGridStore
+	gammaGrids *gammastore.ExpiryGridStore
 	// gammaStreaks holds one failure streak per gamma log key (string to
 	// *logepisode.State); see gammaServerLog.
 	gammaStreaks sync.Map
@@ -138,8 +144,8 @@ type alertRuntime struct {
 	// alertShadow is the daemon-owned source-neutral alert producer. It persists
 	// lifecycle through alertEpisodes; the app dispatcher owns targets,
 	// delivery attempts, badges, and service-worker transport.
-	alertEpisodes *alertEpisodeRegistry
-	alertShadow   *alertShadowComposer
+	alertEpisodes *alertshadow.EpisodeRegistry
+	alertShadow   *alertshadow.Composer
 	// dataHealthObserveMu keeps the hottest read-only status path independent
 	// from alert registry persistence. Only one detached observation may run at
 	// once;
@@ -225,7 +231,7 @@ type regimeRuntime struct {
 	// invalidation rules: entries persist across days and counters change only
 	// on band transitions. The path-backed form exists only for legacy import
 	// and isolated unit tests.
-	streaks *StreakStore
+	streaks *regimecore.StreakStore
 
 	// regimeDecisions appends typed regime lifecycle events to daemon.db for
 	// threshold calibration. Its path-backed form exists only for legacy import
@@ -252,16 +258,16 @@ type regimeRuntime struct {
 	// regime rows. These inputs change once per
 	// business day, so persisting the last good CSV across daemon restarts
 	// prevents routine HTTP flaps from making credit/funding rows vanish.
-	regimeSeries *regimeSeriesCache
+	regimeSeries *regimecore.SeriesCache
 	// regimeHistory memoises daily HMDS bars used as slow baselines for
 	// regime rows. These values rank HYG 50-DMA, SPY 52w high fallback,
 	// and USD/JPY weekly change; transient HMDS failures must not make
 	// the high-impact regime surface flap between ranked and unranked.
-	regimeHistory *regimeHistoryCache
+	regimeHistory *regimecore.HistoryCache
 	// regimeSnapshots is the daemon-owned, daemon.db-backed last-good regime
 	// authority. All RPC, brief, rulebook, proposal, Stress, and alert reads
 	// converge here; only a complete fan-out may publish into it.
-	regimeSnapshots          *regimeSnapshotCache
+	regimeSnapshots          *regimecore.SnapshotCache
 	regimeProjectionRepairMu sync.Mutex
 	regimeRefreshLoopWG      sync.WaitGroup
 	// Stress evaluation is daemon-owned and independent of app presence and
@@ -288,7 +294,7 @@ type rulesRuntime struct {
 	rulesMu                 sync.Mutex
 	lastRules               *rpc.RulesResult
 	lastRulesAt             time.Time
-	lastRulesScope          brokerStateScope
+	lastRulesScope          stateio.BrokerScope
 	lastRulesConnector      *ibkrlib.Connector
 	lastRulesConnectorEpoch uint64
 	lastRulesBroker         ibkrlib.BrokerEvidenceBinding
@@ -635,7 +641,7 @@ type policyRuntime struct {
 	// Advisory/shadow end to end in v1: neither may reach broker-write
 	// authorization.
 	riskPolicies *riskPolicyManager
-	riskCapital  *riskCapitalStore
+	riskCapital  *riskcapital.Store
 	// nudges owns only opaque governance occurrence state. Eligibility remains
 	// a pure projection over risk/recon/capital/pin authorities.
 	nudges *nudgeStateStore
@@ -693,11 +699,11 @@ type setupRuntime struct {
 type earningsRuntime struct {
 	// earnings backs the trading rulebook's catalyst rules (6-8); LKG cache,
 	// async refresh only — never fetched on a snapshot or preview path.
-	earnings *earningsCache
+	earnings *earnings.Cache
 	// earningsTerminal is exact-contract, provenance-bound terminal issuer
 	// evidence loaded from daemon.db. An optional operator file can update the
 	// SQLite authority at startup; symbol text alone never grants an exemption.
-	earningsTerminal *earningsTerminalStore
+	earningsTerminal *earnings.TerminalStore
 }
 
 type storageRuntime struct {

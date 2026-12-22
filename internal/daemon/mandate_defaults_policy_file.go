@@ -17,6 +17,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 )
 
@@ -324,7 +325,7 @@ func (s *Server) recordMandateDefaults(path string, actions []PolicyFileAction) 
 	}
 	raw, err := json.Marshal(records)
 	if err == nil {
-		_, err = s.coreStore.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: daemonStateScope, Kind: stateKindMandateDefaults, ExpectedRevision: revision, JSON: raw})
+		_, err = s.coreStore.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: stateKindMandateDefaults, ExpectedRevision: revision, JSON: raw})
 	}
 	if err != nil {
 		s.warnf("record mandate defaults: %v", err)
@@ -332,7 +333,7 @@ func (s *Server) recordMandateDefaults(path string, actions []PolicyFileAction) 
 }
 
 func loadMandateDefaults(ctx context.Context, core *corestore.Store) (map[string]time.Time, int64, error) {
-	doc, ok, err := core.GetStateDocument(ctx, daemonStateScope, stateKindMandateDefaults)
+	doc, ok, err := core.GetStateDocument(ctx, stateio.DaemonStateScope, stateKindMandateDefaults)
 	if err != nil || !ok {
 		return map[string]time.Time{}, 0, err
 	}

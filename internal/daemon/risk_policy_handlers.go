@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
@@ -197,7 +199,7 @@ func (s *Server) handleRiskPolicyCapitalEvent(_ context.Context, req *rpc.Reques
 	if !brokerScopeConcrete(scope) {
 		return nil, errBadRequest("capital events require one selected broker account")
 	}
-	var recon *capitalReconRef
+	var recon *riskcapital.CapitalReconRef
 	if strings.EqualFold(strings.TrimSpace(p.Type), "reconcile") {
 		if strings.TrimSpace(p.Report) == "" {
 			// One-tap default: resolve the current report daemon-side, then
@@ -208,7 +210,7 @@ func (s *Server) handleRiskPolicyCapitalEvent(_ context.Context, req *rpc.Reques
 		if err != nil {
 			return nil, err
 		}
-		recon = &capitalReconRef{ReportID: rep.ReportID, CoverageTo: rep.CoverageTo}
+		recon = &riskcapital.CapitalReconRef{ReportID: rep.ReportID, CoverageTo: rep.CoverageTo}
 	}
 	if !sameBrokerScope(scope, s.currentBrokerStateScope()) {
 		return nil, errBadRequest("the selected broker account changed while the capital event was being checked; review the current state and retry")
@@ -230,7 +232,7 @@ func (s *Server) handleRiskPolicyCapitalEvent(_ context.Context, req *rpc.Reques
 // bare attestation (internal-docs/design/post-trade-truth.md; no shadow
 // period). The sanctioned escape during statement outages is a one-shot
 // override on capital.max_unreconciled_days, not a soft mode here.
-func (s *Server) reconcileReportGateForScope(reportID string, scope brokerStateScope) (*rpc.ReconResult, error) {
+func (s *Server) reconcileReportGateForScope(reportID string, scope stateio.BrokerScope) (*rpc.ReconResult, error) {
 	rep, blockers := s.reconcileReportAssessmentForScope(reportID, scope)
 	if len(blockers) > 0 {
 		return nil, errBadRequest(blockers[0])
@@ -238,7 +240,7 @@ func (s *Server) reconcileReportGateForScope(reportID string, scope brokerStateS
 	return rep, nil
 }
 
-func (s *Server) reconcileReportAssessmentForScope(reportID string, scope brokerStateScope) (*rpc.ReconResult, []string) {
+func (s *Server) reconcileReportAssessmentForScope(reportID string, scope stateio.BrokerScope) (*rpc.ReconResult, []string) {
 	reportID = strings.TrimSpace(reportID)
 	if reportID == "" {
 		return nil, []string{"current reconcile report is unavailable to sign off; review `canary recon` for its blocking status"}
@@ -426,7 +428,7 @@ func (s *Server) dismissReconLine(p rpc.ReconDismissParams) (*rpc.RiskPolicyWrit
 	}
 	if err := s.policies.riskCapital.RecordGovernanceEventForScope(map[string]any{
 		"version": 1, "at": now, "kind": "recon_dismiss", "line_id": lineID, "reason": reason,
-		"report": rep.ReportID, "policy_fingerprint": constitutionFingerprint(s.policies.riskPolicies.snapshot().policy),
+		"report": rep.ReportID, "policy_fingerprint": riskcapital.ConstitutionFingerprint(s.policies.riskPolicies.snapshot().policy),
 	}, scope); err != nil {
 		return nil, fmt.Errorf("persist reconciliation dismissal: %w", err)
 	}
@@ -628,5 +630,29 @@ func (s *Server) recordBrakeRefusal(evaluation riskPolicyEvaluation, now time.Ti
 	authority := s.nudgeAuthorityForPolicy(evaluation, now)
 	if authority.eligible && authority.capitalNudge.LatchOpen {
 		_ = s.policies.nudges.recordShadow(authority.policyIdentity, authority.capitalNudge.Episode, true, false, true)
+	}
+}
+
+func (s *Server) installRiskCapitalStore() {
+	if s == nil {
+		return
+	}
+	s.policies.riskCapital = riskcapital.NewStore(s.now, s.warnf)
+}
+
+func (s *Server) journalRiskPolicyTransition(prev, next string, c *risk.Constitution) {
+	entry := map[string]any{
+		"version": 1, "at": time.Now().UTC(), "kind": "policy_status", "from": prev, "to": next,
+	}
+	if c != nil {
+		entry["policy_id"] = c.PolicyID
+		entry["policy_version"] = c.PolicyVersion
+		entry["fingerprint_version"] = rpc.RiskConstitutionFingerprintVersion
+		entry["policy_fingerprint"] = c.FingerprintKey()
+	}
+	if s.policies.riskCapital != nil {
+		_ = s.policies.riskCapital.RecordDeskGovernanceEvent(entry)
+	} else {
+		riskcapital.AppendRiskPolicyJournal(entry)
 	}
 }

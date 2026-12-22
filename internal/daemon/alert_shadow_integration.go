@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
 )
@@ -21,7 +22,7 @@ const (
 )
 
 type alertShadowDataHealthPending struct {
-	Input       alertShadowDataHealthInput
+	Input       alertshadow.DataHealthInput
 	Fingerprint string
 }
 
@@ -29,12 +30,12 @@ func (s *Server) attachAlertShadowAuthority(ctx context.Context) error {
 	if s == nil || s.coreStore == nil {
 		return errors.New("alert registry SQLite authority is unavailable")
 	}
-	registry, err := newAlertEpisodeRegistry(ctx, s.coreStore)
+	registry, err := alertshadow.NewEpisodeRegistry(ctx, s.coreStore)
 	if err != nil {
 		return fmt.Errorf("load alert episode registry: %w", err)
 	}
 	s.alerts.alertEpisodes = registry
-	s.alerts.alertShadow = newAlertShadowComposer(registry)
+	s.alerts.alertShadow = alertshadow.NewComposer(registry)
 	s.alerts.alertShadow.SetWarnLog(s.warnf)
 	return nil
 }
@@ -52,7 +53,7 @@ func (s *Server) handleAlertCandidates(ctx context.Context, req *rpc.Request) (*
 	if s == nil || s.alerts.alertShadow == nil {
 		return nil, errors.New("alert authority is unavailable")
 	}
-	scope, err := newAlertShadowBrokerScope(s.currentBrokerStateScope())
+	scope, err := alertshadow.NewBrokerScope(s.currentBrokerStateScope())
 	if err != nil {
 		return nil, errors.New("alert authority scope is unavailable")
 	}
@@ -80,9 +81,9 @@ func unavailableAlertCandidateSnapshot(asOf time.Time, authorityScope string) rp
 		AsOf: asOf, CurrentState: rpc.AlertSnapshotUnknown,
 		Coverage: rpc.AlertCoverage{
 			State: rpc.AlertCoverageUnavailable, Freshness: rpc.AlertCoverageUnknown, AsOf: asOf,
-			ExpectedSources: alertShadowExpectedSourceSlice(), CoveredSources: []rpc.AlertSource{},
+			ExpectedSources: alertshadow.ExpectedSourceSlice(), CoveredSources: []rpc.AlertSource{},
 		},
-		Sources:    unavailableAlertSourceCoverage(alertShadowExpectedSourceSlice()),
+		Sources:    alertshadow.UnavailableSourceCoverage(alertshadow.ExpectedSourceSlice()),
 		Candidates: []rpc.AlertCandidate{},
 	}
 }
@@ -100,7 +101,7 @@ func (s *Server) handleAlertStatus(ctx context.Context, req *rpc.Request) (*rpc.
 	if s == nil || s.alerts.alertShadow == nil {
 		return nil, errors.New("alert authority is unavailable")
 	}
-	scope, err := newAlertShadowBrokerScope(s.currentBrokerStateScope())
+	scope, err := alertshadow.NewBrokerScope(s.currentBrokerStateScope())
 	if err != nil {
 		return nil, errors.New("alert authority scope is unavailable")
 	}
@@ -136,11 +137,11 @@ func (s *Server) handleAlertStatus(ctx context.Context, req *rpc.Request) (*rpc.
 	return result, nil
 }
 
-func (s *Server) observeStressAlertShadow(result *rpc.StressResult, brokerScope brokerStateScope) {
+func (s *Server) observeStressAlertShadow(result *rpc.StressResult, brokerScope stateio.BrokerScope) {
 	if s == nil || s.alerts.alertShadow == nil || result == nil {
 		return
 	}
-	scope, err := newAlertShadowBrokerScope(brokerScope)
+	scope, err := alertshadow.NewBrokerScope(brokerScope)
 	if err != nil {
 		s.warnf("alert producer: Stress observation skipped: %v", err)
 		return
@@ -156,7 +157,7 @@ func (s *Server) observeStressAlertShadow(result *rpc.StressResult, brokerScope 
 	}
 }
 
-func (s *Server) observeNudgesAlertShadow(ctx context.Context, input alertShadowNudgeInput) {
+func (s *Server) observeNudgesAlertShadow(ctx context.Context, input alertshadow.NudgeInput) {
 	if s == nil || s.alerts.alertShadow == nil {
 		return
 	}
@@ -165,11 +166,11 @@ func (s *Server) observeNudgesAlertShadow(ctx context.Context, input alertShadow
 	}
 }
 
-func (s *Server) observeRegimeAlertShadow(ctx context.Context, result *rpc.RegimeSnapshotResult, brokerScope brokerStateScope) {
+func (s *Server) observeRegimeAlertShadow(ctx context.Context, result *rpc.RegimeSnapshotResult, brokerScope stateio.BrokerScope) {
 	if s == nil || s.alerts.alertShadow == nil || result == nil {
 		return
 	}
-	scope, err := newAlertShadowBrokerScope(brokerScope)
+	scope, err := alertshadow.NewBrokerScope(brokerScope)
 	if err != nil {
 		s.warnf("alert producer: Regime observation skipped: %v", err)
 		return
@@ -179,17 +180,17 @@ func (s *Server) observeRegimeAlertShadow(ctx context.Context, result *rpc.Regim
 	}
 }
 
-func (s *Server) observeRulebookAlertShadow(ctx context.Context, result *rpc.RulesResult, brokerScope brokerStateScope) {
+func (s *Server) observeRulebookAlertShadow(ctx context.Context, result *rpc.RulesResult, brokerScope stateio.BrokerScope) {
 	if err := s.commitRulebookAlertShadow(ctx, result, brokerScope); err != nil {
 		s.warnf("alert producer: Rulebook observation failed: %v", err)
 	}
 }
 
-func (s *Server) commitRulebookAlertShadow(ctx context.Context, result *rpc.RulesResult, brokerScope brokerStateScope) error {
+func (s *Server) commitRulebookAlertShadow(ctx context.Context, result *rpc.RulesResult, brokerScope stateio.BrokerScope) error {
 	if s == nil || s.alerts.alertShadow == nil || result == nil {
 		return nil
 	}
-	scope, err := newAlertShadowBrokerScope(brokerScope)
+	scope, err := alertshadow.NewBrokerScope(brokerScope)
 	if err != nil {
 		return err
 	}
@@ -199,7 +200,7 @@ func (s *Server) commitRulebookAlertShadow(ctx context.Context, result *rpc.Rule
 	return nil
 }
 
-func (s *Server) observeProtectionAlertShadow(ctx context.Context, input alertShadowProtectionInput) {
+func (s *Server) observeProtectionAlertShadow(ctx context.Context, input alertshadow.ProtectionInput) {
 	if s == nil || s.alerts.alertShadow == nil {
 		return
 	}
@@ -211,15 +212,15 @@ func (s *Server) observeProtectionAlertShadow(ctx context.Context, input alertSh
 
 // noteProtectionEvidenceArm routes every protection observation, whichever
 // path built it, through the shared transition log.
-func (s *Server) noteProtectionEvidenceArm(input alertShadowProtectionInput) {
+func (s *Server) noteProtectionEvidenceArm(input alertshadow.ProtectionInput) {
 	arm := ""
-	if input.Status == orderIntegrityHealthUnavailable {
+	if input.Status == alertshadow.OrderIntegrityHealthUnavailable {
 		arm = cmp.Or(input.StatusArm, "unspecified")
 	}
 	s.noteAlertEvidenceArm(rpc.AlertSourceProtection, arm)
 }
 
-func (s *Server) commitProtectionAlertShadow(ctx context.Context, input alertShadowProtectionInput) error {
+func (s *Server) commitProtectionAlertShadow(ctx context.Context, input alertshadow.ProtectionInput) error {
 	if s == nil || s.alerts.alertShadow == nil {
 		return nil
 	}
@@ -238,7 +239,7 @@ func (s *Server) commitProtectionAlertShadow(ctx context.Context, input alertSha
 
 // alertShadowAutomaticNoticed returns the pending records whose notice
 // episode the registry now carries as open or escalated.
-func alertShadowAutomaticNoticed(input alertShadowProtectionInput, snapshot rpc.AlertCandidateSnapshot) []automaticNoticeKey {
+func alertShadowAutomaticNoticed(input alertshadow.ProtectionInput, snapshot rpc.AlertCandidateSnapshot) []alertshadow.AutomaticNotice {
 	if len(input.Automatic) == 0 || len(snapshot.Candidates) == 0 {
 		return nil
 	}
@@ -248,9 +249,9 @@ func alertShadowAutomaticNoticed(input alertShadowProtectionInput, snapshot rpc.
 			open[candidate.EpisodeKey] = struct{}{}
 		}
 	}
-	var out []automaticNoticeKey
+	var out []alertshadow.AutomaticNotice
 	for _, notice := range input.Automatic {
-		key, err := alertShadowAutomaticEpisodeKey(input.Scope, notice)
+		key, err := alertshadow.AutomaticEpisodeKey(input.Scope, notice)
 		if err != nil {
 			continue
 		}
@@ -265,7 +266,7 @@ func alertShadowAutomaticNoticed(input alertShadowProtectionInput, snapshot rpc.
 // it was either committed or failed terminally. False means the broker,
 // portfolio, or journal evidence advanced between read and commit and the
 // observation was dropped — a rebuild against the new evidence may land.
-func (s *Server) observeProtectionAlertShadowStable(ctx context.Context, binding daemonBrokerEvidenceBinding, orderJournal *orderJournalStore, orderHead int64, input alertShadowProtectionInput) bool {
+func (s *Server) observeProtectionAlertShadowStable(ctx context.Context, binding daemonBrokerEvidenceBinding, orderJournal *orderJournalStore, orderHead int64, input alertshadow.ProtectionInput) bool {
 	if s == nil || s.alerts.alertShadow == nil {
 		return true
 	}
@@ -296,11 +297,11 @@ func (s *Server) observeOrderIntegrityAlertShadow(ctx context.Context, input ord
 		return true
 	}
 	arm := ""
-	if input.Status == orderIntegrityHealthUnavailable {
+	if input.Status == alertshadow.OrderIntegrityHealthUnavailable {
 		arm = cmp.Or(input.StatusArm, "unspecified")
 	}
 	s.noteAlertEvidenceArm(rpc.AlertSourceOrderIntegrity, arm)
-	scope, err := newAlertShadowBrokerScope(input.Scope)
+	scope, err := alertshadow.NewBrokerScope(input.Scope)
 	if err != nil {
 		s.warnf("alert producer: Order Integrity observation skipped: %v", err)
 		return true
@@ -334,7 +335,7 @@ func (s *Server) observeOrderIntegrityAlertShadow(ctx context.Context, input ord
 	return true
 }
 
-func (s *Server) commitOrderIntegrityAlertShadow(ctx context.Context, scope alertShadowBrokerScope, input orderIntegrityEvaluation) error {
+func (s *Server) commitOrderIntegrityAlertShadow(ctx context.Context, scope alertshadow.BrokerScope, input orderIntegrityEvaluation) error {
 	if s == nil || s.alerts.alertShadow == nil {
 		return nil
 	}
@@ -343,7 +344,7 @@ func (s *Server) commitOrderIntegrityAlertShadow(ctx context.Context, scope aler
 		Status:       input.Status,
 		StatusArm:    input.StatusArm,
 		EvidenceAsOf: input.EvidenceAsOf,
-		Scope: alertshadow.BrokerScopeInput{
+		Scope: stateio.BrokerScope{
 			Kind:    input.Scope.Kind,
 			Account: input.Scope.Account,
 			Mode:    input.Scope.Mode,
@@ -353,11 +354,11 @@ func (s *Server) commitOrderIntegrityAlertShadow(ctx context.Context, scope aler
 	return err
 }
 
-func (s *Server) observeDataHealthAlertShadow(result *rpc.HealthResult, brokerScope brokerStateScope, gatewayPhase alertShadowGatewayPhase, observedAt time.Time) {
+func (s *Server) observeDataHealthAlertShadow(result *rpc.HealthResult, brokerScope stateio.BrokerScope, gatewayPhase alertshadow.GatewayPhase, observedAt time.Time) {
 	if s == nil || s.alerts.alertShadow == nil || result == nil {
 		return
 	}
-	scope, err := newAlertShadowBrokerScope(brokerScope)
+	scope, err := alertshadow.NewBrokerScope(brokerScope)
 	if err != nil {
 		s.warnf("alert producer: Data Health observation skipped: %v", err)
 		return
@@ -370,29 +371,29 @@ func (s *Server) observeDataHealthAlertShadow(result *rpc.HealthResult, brokerSc
 		proposalsExpected = s.cfg.AutoTrade.WithDefaults().ProposalsEnabledResolved()
 		opportunitiesExpected = s.cfg.Opportunities.WithDefaults().EnabledResolved()
 	}
-	input := alertShadowDataHealthInput{
+	input := alertshadow.DataHealthInput{
 		AsOf: observedAt.UTC(), Health: *result, Scope: scope, GatewayPhase: gatewayPhase,
 		ProposalsExpected: proposalsExpected, OpportunitiesExpected: opportunitiesExpected,
 	}
 	s.enqueueDataHealthAlertShadow(input)
 }
 
-func alertShadowGatewayPhaseForHealth(gatewayPhase string, setupComplete, connectInFlight bool, uptime time.Duration) alertShadowGatewayPhase {
+func alertShadowGatewayPhaseForHealth(gatewayPhase string, setupComplete, connectInFlight bool, uptime time.Duration) alertshadow.GatewayPhase {
 	if gatewayPhase == rpc.GatewayPhaseReady {
-		return alertShadowGatewayReady
+		return alertshadow.GatewayReady
 	}
 	if gatewayPhase == rpc.GatewayPhaseConnecting ||
 		(gatewayPhase == rpc.GatewayPhaseAPINotReady && !setupComplete && (connectInFlight || uptime < alertShadowGatewayStartupGrace)) {
-		return alertShadowGatewayConnecting
+		return alertshadow.GatewayConnecting
 	}
-	return alertShadowGatewayFailed
+	return alertshadow.GatewayFailed
 }
 
-func (s *Server) enqueueDataHealthAlertShadow(input alertShadowDataHealthInput) {
+func (s *Server) enqueueDataHealthAlertShadow(input alertshadow.DataHealthInput) {
 	if s == nil {
 		return
 	}
-	fingerprint, err := alertShadowDataHealthInputFingerprint(input)
+	fingerprint, err := alertshadow.DataHealthInputFingerprint(input)
 	if err != nil {
 		s.warnf("alert producer: Data Health queue fingerprint failed: %v", err)
 		return
@@ -495,7 +496,7 @@ func (s *Server) runDataHealthAlertShadowWorker(ctx context.Context) {
 		if observeErr != nil {
 			backoff := s.alerts.dataHealthObserveBackoff
 			if backoff <= 0 {
-				backoff = alertShadowHotPollRefreshInterval
+				backoff = alertshadow.HotPollRefreshInterval
 			}
 			authority := pending.Input.Scope.Authority()
 			s.alerts.dataHealthObserveRetryAt[authority] = finishedAt.Add(backoff)
@@ -564,7 +565,7 @@ func (s *Server) finishDataHealthAlertShadowWorker() {
 	s.alerts.dataHealthObserveMu.Unlock()
 }
 
-func (s *Server) applyDataHealthAlertShadow(ctx context.Context, input alertShadowDataHealthInput) error {
+func (s *Server) applyDataHealthAlertShadow(ctx context.Context, input alertshadow.DataHealthInput) error {
 	if s.testSeams.dataHealthObserveTest != nil {
 		return s.testSeams.dataHealthObserveTest(ctx, input)
 	}

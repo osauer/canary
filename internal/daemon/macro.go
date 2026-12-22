@@ -14,6 +14,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/macrosource"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
@@ -49,7 +50,7 @@ func (s *Server) loadMacroSources() *macroCache {
 	c := &macroCache{records: map[string]macroRecord{}, client: macrosource.NewClient()}
 	for _, spec := range macrosource.Specs() {
 		row := coldMacroRecord(spec)
-		raw, ok, err := loadMarketState(s.coreStore, "public-macro:"+spec.ID, macroStateKind)
+		raw, ok, err := stateio.LoadMarketState(s.coreStore, "public-macro:"+spec.ID, macroStateKind)
 		if err != nil {
 			row.Source.Detail = macroPersistenceUnavailable
 		} else if ok {
@@ -154,7 +155,7 @@ func (s *Server) refreshMacroSource(ctx context.Context, c *macroCache, spec mac
 	}
 	raw, encodeErr := json.Marshal(row)
 	if encodeErr == nil {
-		encodeErr = saveMarketDocument(ctx, s.coreStore, "public-macro:"+spec.ID, macroStateKind, raw)
+		encodeErr = stateio.SaveMarketDocument(ctx, s.coreStore, "public-macro:"+spec.ID, macroStateKind, raw)
 	}
 	if encodeErr != nil {
 		c.mu.Lock()

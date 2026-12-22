@@ -9,12 +9,12 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-const earningsHealthSourceID = "earnings:nasdaq"
+const HealthSourceID = "earnings:nasdaq"
 
 // earningsProviderHealth summarises one provider across every followed name.
 type earningsProviderHealth struct {
 	attempts      int
-	lastAttempt   earningsProviderAttempt
+	lastAttempt   ProviderAttempt
 	lastAnswer    time.Time
 	retainedDates bool
 }
@@ -29,7 +29,7 @@ type earningsHealthSummary struct {
 	attemptedSymbols            int
 	allSymbolsAnswered          bool
 	anyUncoveredPastFreshWindow bool
-	uncoveredFailure            *earningsProviderAttempt
+	uncoveredFailure            *ProviderAttempt
 }
 
 // earningsAnswered reports an attempt in which the provider answered: a date,
@@ -42,7 +42,7 @@ func earningsAnswered(status string) bool {
 	return false
 }
 
-func observeProviderAttempt(h *earningsProviderHealth, ps earningsProviderState, now time.Time) time.Time {
+func observeProviderAttempt(h *earningsProviderHealth, ps ProviderState, now time.Time) time.Time {
 	h.attempts++
 	if ps.LastAttempt.CompletedAt.After(h.lastAttempt.CompletedAt) {
 		h.lastAttempt = ps.LastAttempt
@@ -68,19 +68,19 @@ func observeProviderAttempt(h *earningsProviderHealth, ps earningsProviderState,
 	return symAnswer
 }
 
-func (c *earningsCache) healthSummary(now time.Time) earningsHealthSummary {
+func (c *Cache) healthSummary(now time.Time) earningsHealthSummary {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s := earningsHealthSummary{
-		wshConfigured:      c.secondaryFetch != nil && c.secondaryProvider == earningsWSHProvider,
+		wshConfigured:      c.secondaryFetch != nil && c.secondaryProvider == WSHProvider,
 		allSymbolsAnswered: true,
 	}
 	for _, state := range c.symbols {
 		var symAttempted, symAnswered bool
 		var symLastAnswer time.Time
-		var symFailure *earningsProviderAttempt
+		var symFailure *ProviderAttempt
 
-		if ns, ok := state.Providers[earningsNasdaqProvider]; ok && !ns.LastAttempt.AttemptedAt.IsZero() {
+		if ns, ok := state.Providers[NasdaqProvider]; ok && !ns.LastAttempt.AttemptedAt.IsZero() {
 			symAttempted = true
 			ans := observeProviderAttempt(&s.nasdaq, ns, now)
 			if ans.After(symLastAnswer) {
@@ -93,8 +93,8 @@ func (c *earningsCache) healthSummary(now time.Time) earningsHealthSummary {
 				symFailure = &attempt
 			}
 		}
-		if ws, ok := state.Providers[earningsWSHProvider]; ok && !ws.LastAttempt.AttemptedAt.IsZero() &&
-			!earningsProviderUnentitled(ws.LastAttempt.Status, ws.LastAttempt.LastFailure) {
+		if ws, ok := state.Providers[WSHProvider]; ok && !ws.LastAttempt.AttemptedAt.IsZero() &&
+			!ProviderUnentitled(ws.LastAttempt.Status, ws.LastAttempt.LastFailure) {
 			symAttempted = true
 			s.wshEntitledAttempts++
 			ans := observeProviderAttempt(&s.wsh, ws, now)
@@ -114,7 +114,7 @@ func (c *earningsCache) healthSummary(now time.Time) earningsHealthSummary {
 		s.attemptedSymbols++
 		if !symAnswered {
 			s.allSymbolsAnswered = false
-			if symLastAnswer.IsZero() || now.Sub(symLastAnswer) > earningsFreshWindow {
+			if symLastAnswer.IsZero() || now.Sub(symLastAnswer) > FreshWindow {
 				s.anyUncoveredPastFreshWindow = true
 			}
 			if symFailure != nil && (s.uncoveredFailure == nil || symFailure.CompletedAt.After(s.uncoveredFailure.CompletedAt)) {
@@ -132,14 +132,14 @@ func nasdaqRefusalPrefix(h earningsProviderHealth) string {
 	return "No answer from Nasdaq yet"
 }
 
-// earningsDataHealth is the earnings-date source's row. Dates are refreshed
+// DataHealth is the earnings-date source's row. Dates are refreshed
 // daily, so a refusal inside that cadence leaves what is served current and
 // only names the refusal; past it the row is a source concern unless an
 // entitled IBKR Wall Street Horizon subscription is answering for every
 // followed name.
-func earningsDataHealth(cache *earningsCache, now time.Time) rpc.DataSourceHealth {
-	row := unknownDataSource(earningsHealthSourceID, "Earnings dates", "Nasdaq", "public_source", "Earnings rule and entry checks")
-	row.CheckedAt, row.ValidUntil = now, now.Add(dataHealthObservationValidity)
+func DataHealth(cache *Cache, now time.Time) rpc.DataSourceHealth {
+	row := unknownDataSource(HealthSourceID, "Earnings dates", "Nasdaq", "public_source", "Earnings rule and entry checks")
+	row.CheckedAt, row.ValidUntil = now, now.Add(time.Minute)
 	row.Action = "Canary refreshes this source automatically"
 	if cache == nil {
 		return row
@@ -232,7 +232,7 @@ func earningsDataHealth(cache *earningsCache, now time.Time) rpc.DataSourceHealt
 		}
 	}
 	row.Detail = nasdaqRefusalPrefix(h) + "; Canary asks less often while it refuses"
-	if !h.lastAnswer.IsZero() && now.Sub(h.lastAnswer) <= earningsFreshWindow && !s.anyUncoveredPastFreshWindow {
+	if !h.lastAnswer.IsZero() && now.Sub(h.lastAnswer) <= FreshWindow && !s.anyUncoveredPastFreshWindow {
 		row.State, row.Receiving, row.Availability = "current", "Current · latest refresh failed", "available"
 		return row
 	}

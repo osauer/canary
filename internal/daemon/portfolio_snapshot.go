@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/breadth/spx"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -46,7 +47,7 @@ func (s *Server) handlePortfolioSnapshot(ctx context.Context) (*rpc.PortfolioSna
 		return nil, errors.New("broker session changed during portfolio observation")
 	}
 	// Account selection is distinct from connector lifetime.
-	if !sameBrokerScope(recordScope(a.Authority.Scope.Broker, a.Authority.Scope.AccountID, a.Authority.Scope.AccountMode), s.currentBrokerStateScope()) {
+	if !sameBrokerScope(stateio.RecordScope(a.Authority.Scope.Broker, a.Authority.Scope.AccountID, a.Authority.Scope.AccountMode), s.currentBrokerStateScope()) {
 		return nil, errors.New("portfolio scope changed")
 	}
 	return projectPortfolio(a, p, classes), nil

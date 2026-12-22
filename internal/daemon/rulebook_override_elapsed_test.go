@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/earnings"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
@@ -31,17 +32,17 @@ func TestAssembleEarningsReadsAnElapsedOverrideAsElapsed(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	cache := newEarningsCacheMemory(nil, nil)
+	cache := earnings.NewCacheMemory(nil, nil)
 	cache.SetClockForTest(func() time.Time { return now })
-	cache.SetSymbolStateForTest("ELAPSED", earningsSymbolState{
-		Resolution: earningsResolution{Status: rpc.EarningsStatusNoDatePublished, Reason: rpc.EarningsStatusNoDatePublished},
-		Providers: map[string]earningsProviderState{earningsNasdaqProvider: {
-			LastAttempt: earningsProviderAttempt{Status: rpc.EarningsStatusNoDatePublished, AttemptedAt: now, CompletedAt: now, ParserContractVersion: earningsNasdaqParserContract},
-			LastGood:    &earningsEntry{Date: "2026-10-29", ObservedAt: now.Add(-48 * time.Hour)},
+	cache.SetSymbolStateForTest("ELAPSED", earnings.SymbolState{
+		Resolution: earnings.Resolution{Status: rpc.EarningsStatusNoDatePublished, Reason: rpc.EarningsStatusNoDatePublished},
+		Providers: map[string]earnings.ProviderState{earnings.NasdaqProvider: {
+			LastAttempt: earnings.ProviderAttempt{Status: rpc.EarningsStatusNoDatePublished, AttemptedAt: now, CompletedAt: now, ParserContractVersion: earnings.NasdaqParserContract},
+			LastGood:    &earnings.Entry{Date: "2026-10-29", ObservedAt: now.Add(-48 * time.Hour)},
 		}},
 		UpdatedAt: now,
 	})
-	cache.SetEventsForTest("ELAPSED", []earningsEvent{{Date: "2026-10-29", Source: earningsNasdaqProvider, FirstSeen: now.Add(-72 * time.Hour), LastSeen: now.Add(-48 * time.Hour)}})
+	cache.SetEventsForTest("ELAPSED", []earnings.Event{{Date: "2026-10-29", Source: earnings.NasdaqProvider, FirstSeen: now.Add(-72 * time.Hour), LastSeen: now.Add(-48 * time.Hour)}})
 	s := &Server{
 		earningsState: earningsRuntime{
 			earnings: cache,
@@ -51,12 +52,12 @@ func TestAssembleEarningsReadsAnElapsedOverrideAsElapsed(t *testing.T) {
 		},
 	}
 
-	earnings, infos := s.assembleEarnings(t.Context(), []risk.NameInput{{Symbol: "ELAPSED"}, {Symbol: "TODAY"}}, risk.DefaultRulebookPolicy(), marketcal.NewWithClock(func() time.Time { return now }), now, false)
-	e := earnings["ELAPSED"]
-	if e.Known || e.Source != "fetched" || e.Reason != earningsReasonReported || e.ReportedOn.Format(time.DateOnly) != "2026-10-29" {
+	bySymbol, infos := s.assembleEarnings(t.Context(), []risk.NameInput{{Symbol: "ELAPSED"}, {Symbol: "TODAY"}}, risk.DefaultRulebookPolicy(), marketcal.NewWithClock(func() time.Time { return now }), now, false)
+	e := bySymbol["ELAPSED"]
+	if e.Known || e.Source != "fetched" || e.Reason != earnings.ReasonReported || e.ReportedOn.Format(time.DateOnly) != "2026-10-29" {
 		t.Fatalf("elapsed override rule input = %+v, want the provider path (reported on 2026-10-29), not a Known pin", e)
 	}
-	if d := earnings["TODAY"]; !d.Known || d.Source != "override" || d.Date.Format(time.DateOnly) != "2026-10-30" || d.SessionsUntil == nil || *d.SessionsUntil != 1 {
+	if d := bySymbol["TODAY"]; !d.Known || d.Source != "override" || d.Date.Format(time.DateOnly) != "2026-10-30" || d.SessionsUntil == nil || *d.SessionsUntil != 1 {
 		t.Fatalf("an override for today must stay Known: %+v", d)
 	}
 	byName := map[string]rpc.EarningsInfo{}

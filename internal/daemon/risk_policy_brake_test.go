@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -17,7 +19,7 @@ import (
 // brakeTestServer is a preview server whose risk policy is an approved
 // constitution with order limits, and whose capital store the test latches
 // or leaves within the limit (an engaged brake is a block).
-func brakeTestServer(t *testing.T) (*Server, *riskCapitalStore, *risk.Constitution, time.Time) {
+func brakeTestServer(t *testing.T) (*Server, *riskcapital.Store, *risk.Constitution, time.Time) {
 	t.Helper()
 	now := time.Date(2026, 10, 9, 15, 0, 0, 0, time.UTC)
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
@@ -48,7 +50,7 @@ func TestDrawdownBrakeRefusesRiskAddingOrders(t *testing.T) {
 	srv, st, c, now := brakeTestServer(t)
 	st.Observe(260000, now.Add(-3*time.Minute), c, testLiveObserveScope, true)
 	st.Observe(240000, now.Add(-2*time.Minute), c, testLiveObserveScope, true)
-	if rep := st.Report(c, nil, brokerStateScope{}); !rep.BlockLatched {
+	if rep := st.Report(c, nil, stateio.BrokerScope{}); !rep.BlockLatched {
 		t.Fatalf("fixture did not latch: %+v", rep)
 	}
 

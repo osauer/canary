@@ -7,12 +7,14 @@ package daemon
 
 import (
 	"context"
-	"github.com/osauer/canary/v4/internal/risk"
-	"github.com/osauer/canary/v4/internal/rpc"
-	ibkr "github.com/osauer/canary/v4/pkg/ibkr"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
+	"github.com/osauer/canary/v4/internal/risk"
+	"github.com/osauer/canary/v4/internal/rpc"
+	ibkr "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 func appendHedgeAuthorityFill(t *testing.T, s *Server, conID int, qty float64) {
@@ -144,7 +146,7 @@ func TestIndexHedgeAuthorityPendingBuyDoesNotReleaseHeldCapacity(t *testing.T) {
 	token := hedgeAuthorityToken(t, s)
 	pos, _ := s.testSeams.reducePositionsForTest(t.Context())
 	pos.Stocks = append(pos.Stocks, mandateReductionFuture(hedgeTestConID+1, -25, 6000))
-	s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+	s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, stateio.BrokerScope, error) {
 		scope := s.currentBrokerStateScope()
 		return ibkr.OpenOrderSnapshot{Complete: true, AsOf: s.orderNow(), Orders: []ibkr.OrderLifecycleEvent{{Type: ibkr.OrderLifecycleEventOpenOrder, OrderID: 222, ClientID: 77, ClientIDPresent: true, Account: scope.Account, ConID: hedgeTestConID + 1, Symbol: "MES", SecType: "FUT", Currency: "USD", Multiplier: 5, Action: "BUY", OrderType: "LMT", LimitPrice: 6000, TotalQuantity: 25, Remaining: 25, Status: "Submitted"}}}, scope, nil
 	}
@@ -163,7 +165,7 @@ func TestIndexHedgeAuthorityPartialFillCountsOnlyRemainingOnce(t *testing.T) {
 	}
 	// The broker order row still has the older cumulative fill; journaled
 	// fill evidence plus a correlated position receipt must prevent double count.
-	s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+	s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, stateio.BrokerScope, error) {
 		return ibkr.OpenOrderSnapshot{Complete: true, AsOf: s.orderNow(), Orders: []ibkr.OrderLifecycleEvent{{Type: ibkr.OrderLifecycleEventOpenOrder, OrderID: 301, ClientID: 31, ClientIDPresent: true, Account: scope.Account, ConID: hedgeTestConID, Symbol: "MES", SecType: "FUT", Currency: "USD", Multiplier: 5, Action: "SELL", OrderType: "LMT", LimitPrice: 6000, TotalQuantity: 3, Remaining: 3, Status: "Submitted"}}}, scope, nil
 	}
 	c := hedgeSale(2).Contract
@@ -197,7 +199,7 @@ func TestIndexHedgeAuthorityIncompleteBrokerCommitmentRefuses(t *testing.T) {
 			s := hedgeOrderServer(t, 25, mandateReductionStock("SPY", 9101, 3000, 50))
 			r := newHedgeSendRig(t, s)
 			token := hedgeAuthorityToken(t, s)
-			s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+			s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, stateio.BrokerScope, error) {
 				scope := s.currentBrokerStateScope()
 				o := ibkr.OrderLifecycleEvent{Type: ibkr.OrderLifecycleEventOpenOrder, OrderID: 222, ClientID: 77, ClientIDPresent: true, Account: scope.Account, ConID: hedgeTestConID, Symbol: "MES", SecType: "FUT", Currency: "USD", Multiplier: 5, Action: "SELL", OrderType: "LMT", LimitPrice: 6000, TotalQuantity: 1, Remaining: 1, Status: "Submitted"}
 				switch kind {

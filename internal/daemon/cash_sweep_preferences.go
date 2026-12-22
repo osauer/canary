@@ -14,6 +14,7 @@ import (
 	"regexp"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -149,7 +150,7 @@ func (s *Server) handleCashSweepPrioritySet(ctx context.Context, req *rpc.Reques
 	if store.core == nil || !store.core.Health().Ready {
 		return nil, fmt.Errorf("cash priority durability unavailable")
 	}
-	event, found, err := store.core.GetEvent(ctx, daemonStateScope, eventKey)
+	event, found, err := store.core.GetEvent(ctx, stateio.DaemonStateScope, eventKey)
 	if err != nil {
 		return nil, fmt.Errorf("cash priority receipt unavailable")
 	}
@@ -182,8 +183,8 @@ func (s *Server) handleCashSweepPrioritySet(ctx context.Context, req *rpc.Reques
 		revision++
 	}
 	rawReceipt, _ := json.Marshal(cashPriorityReceipt{Version: 1, Request: in, RequestDigest: requestDigest, Before: store.data.CashSweep.CurrencyPriority, SavedRevision: revision})
-	input := corestore.EventInput{ScopeKey: daemonStateScope, EventKey: eventKey, Type: cashPriorityReceiptType, Action: coreEventActionUpdate, Origin: rpc.OrderOriginAgent, OccurredAt: s.orderNow().UTC(), PayloadJSON: rawReceipt}
-	cas := corestore.StateDocumentCAS{ScopeKey: daemonStateScope, Kind: stateKindPlatformSettings, ExpectedRevision: store.revision}
+	input := corestore.EventInput{ScopeKey: stateio.DaemonStateScope, EventKey: eventKey, Type: cashPriorityReceiptType, Action: coreEventActionUpdate, Origin: rpc.OrderOriginAgent, OccurredAt: s.orderNow().UTC(), PayloadJSON: rawReceipt}
+	cas := corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: stateKindPlatformSettings, ExpectedRevision: store.revision}
 	if changed {
 		cas.JSON, err = json.Marshal(next)
 		if err != nil {
@@ -207,7 +208,7 @@ func (s *Server) handleCashSweepPrioritySet(ctx context.Context, req *rpc.Reques
 func (s *Server) acceptCashPriorityLocked(ctx context.Context, requestID string, savedRevision int64, replay bool) (*rpc.CashSweepPreferences, error) {
 	store := s.policies.platformSettings
 	var out rpc.CashSweepPreferences
-	err := store.core.WithAcceptedStateDocument(ctx, daemonStateScope, stateKindPlatformSettings, func(doc corestore.StateDocument, found bool) error {
+	err := store.core.WithAcceptedStateDocument(ctx, stateio.DaemonStateScope, stateKindPlatformSettings, func(doc corestore.StateDocument, found bool) error {
 		if found {
 			data, err := decodePlatformSettings(doc.JSON)
 			if err != nil {

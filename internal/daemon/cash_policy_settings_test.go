@@ -19,6 +19,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/config"
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -356,7 +357,7 @@ func TestCashPolicySaveWritesOnlyTheChangedLinesWithProvenanceAndBackup(t *testi
 	if info, _ := os.Stat(path); info.Mode().Perm() != 0o600 {
 		t.Fatalf("file mode %v", info.Mode())
 	}
-	event, found, err := core.GetEvent(t.Context(), daemonStateScope, cashPolicyEventKey("desk-cash-policy-1"))
+	event, found, err := core.GetEvent(t.Context(), stateio.DaemonStateScope, cashPolicyEventKey("desk-cash-policy-1"))
 	var receipt cashPolicyReceipt
 	if err != nil || !found || event.Type != cashPolicyReceiptType || event.Origin != rpc.OrderOriginAgent || json.Unmarshal(event.PayloadJSON, &receipt) != nil {
 		t.Fatalf("receipt %+v %v %v", event, found, err)
@@ -636,7 +637,7 @@ func TestCashPolicySaveMayRelyOnAnEarlierDeviceConfirmation(t *testing.T) {
 	if !strings.Contains(readFile(t, path), "trigger_base = 12000.0  # set in Desk 2026-10-06 14:07 CEST, relying on the companion's confirmation of action 7f3c2a90 until 14:15 CEST (action 8a1b2c3d); was 10000.0") {
 		t.Fatalf("relying provenance:\n%s", readFile(t, path))
 	}
-	event, _, _ := core.GetEvent(t.Context(), daemonStateScope, cashPolicyEventKey("desk-cash-policy-SECOND"))
+	event, _, _ := core.GetEvent(t.Context(), stateio.DaemonStateScope, cashPolicyEventKey("desk-cash-policy-SECOND"))
 	var receipt cashPolicyReceipt
 	if json.Unmarshal(event.PayloadJSON, &receipt) != nil || receipt.ConfirmedBy != "desk-cash-policy-FIRST" || !receipt.ConfirmedUntil.Equal(until) {
 		t.Fatalf("relying receipt %+v", receipt)

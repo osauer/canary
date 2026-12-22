@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/flexstmt"
 )
 
@@ -22,7 +23,7 @@ import (
 // concrete current broker scope; Flex does not assert a paper/live mode.
 type flexCashBaseline struct {
 	QueryFingerprint, ReportFingerprint string
-	Scope                               brokerStateScope
+	Scope                               stateio.BrokerScope
 	FromDate, ToDate, ReportDate        time.Time
 	// GeneratedAt retains the parser's timezone-less generation ordering label.
 	// It must never be used as an actual UTC event cutoff.
@@ -49,7 +50,7 @@ const flexCashReportOwnerAction = "enable Cash Report with currency, fromDate, t
 // flexSettledCashBaseline reads only bytes already accepted in the current
 // query-scoped SQLite inventory. New, changed or missing files invalidate the
 // read until ordinary reporting ingestion accepts a complete snapshot.
-func (s *Server) flexSettledCashBaseline(scope brokerStateScope, now time.Time) (flexCashBaseline, error) {
+func (s *Server) flexSettledCashBaseline(scope stateio.BrokerScope, now time.Time) (flexCashBaseline, error) {
 	fail := func(reason string) (flexCashBaseline, error) { return flexCashBaseline{}, fmt.Errorf("%s", reason) }
 	if s == nil || s.cfg == nil || s.coreStore == nil || !s.cfg.Flex.Enabled || !brokerScopeConcrete(scope) || !sameBrokerScope(scope, s.currentBrokerStateScope()) {
 		return fail("Flex cash baseline requires a concrete current broker scope and accepted reporting authority")
@@ -106,7 +107,7 @@ func (s *Server) flexSettledCashBaseline(scope brokerStateScope, now time.Time) 
 	return baseline, nil
 }
 
-func selectFlexCashBaseline(query string, scope brokerStateScope, statements []flexCashSourceStatement, now time.Time) (flexCashBaseline, error) {
+func selectFlexCashBaseline(query string, scope stateio.BrokerScope, statements []flexCashSourceStatement, now time.Time) (flexCashBaseline, error) {
 	fail := func(reason string) (flexCashBaseline, error) { return flexCashBaseline{}, fmt.Errorf("%s", reason) }
 	if !validFlexQueryFingerprint(query) || !brokerScopeConcrete(scope) || now.IsZero() {
 		return fail("Flex cash baseline identity is unavailable")
@@ -192,7 +193,7 @@ func selectFlexCashBaseline(query string, scope brokerStateScope, statements []f
 	digests = slices.Compact(digests)
 	identity, err := json.Marshal(struct {
 		Query   string
-		Scope   brokerStateScope
+		Scope   stateio.BrokerScope
 		Dates   []time.Time
 		Cash    json.RawMessage
 		Digests []string

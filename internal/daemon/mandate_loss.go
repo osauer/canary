@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/mandate"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
@@ -169,7 +170,7 @@ func mandateMarkProtection(legs []mandate.Leg, pol risk.RulebookPolicy) {
 // reason instead when no complete current inventory exists for the scope;
 // every share line then reads as unstopped (the measure counts nothing for
 // it) and the verdict says so.
-func (s *Server) mandateArmedStops(ctx context.Context, pos *rpc.PositionsResult, scope brokerStateScope) (map[string][]mandateArmedStop, string) {
+func (s *Server) mandateArmedStops(ctx context.Context, pos *rpc.PositionsResult, scope stateio.BrokerScope) (map[string][]mandateArmedStop, string) {
 	if s == nil || ctx == nil || pos == nil {
 		return nil, "the open orders cannot be read"
 	}

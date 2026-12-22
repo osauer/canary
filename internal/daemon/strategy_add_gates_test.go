@@ -7,6 +7,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	brokerlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -26,7 +27,7 @@ func journalWorkingStrategyOrder(t *testing.T, s *Server, draft rpc.OrderDraft, 
 }
 
 func emptyOpenOrderInventory(s *Server) {
-	s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (brokerlib.OpenOrderSnapshot, brokerStateScope, error) {
+	s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (brokerlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
 		return brokerlib.OpenOrderSnapshot{Complete: true, AsOf: s.orderNow()}, s.currentBrokerStateScope(), nil
 	}
 }

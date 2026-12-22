@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/earnings"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -23,7 +25,7 @@ import (
 const (
 	alertShadowStatusNotObserved = "not_observed"
 	alertShadowStatusCurrent     = "current"
-	alertShadowStatusPartial     = "partial"
+	StatusPartial                = "partial"
 	alertShadowStatusStale       = "stale"
 	alertShadowStatusUnavailable = "unavailable"
 	alertShadowStatusError       = "error"
@@ -38,7 +40,7 @@ const (
 	alertShadowReasonSourceHealthUnavailable       = "source_health_unavailable"
 	alertShadowReasonSourceHealthError             = "source_health_error"
 	alertShadowReasonSourceTimeInvalid             = "source_time_invalid"
-	alertShadowReasonEvidenceFingerprintInvalid    = "evidence_fingerprint_invalid"
+	ReasonEvidenceFingerprintInvalid               = "evidence_fingerprint_invalid"
 	alertShadowReasonPolicyFingerprintInvalid      = "policy_fingerprint_invalid"
 	alertShadowReasonCandidateInvalid              = "candidate_invalid"
 	alertShadowReasonSnapshotInvalid               = "snapshot_invalid"
@@ -119,10 +121,10 @@ const (
 	alertShadowProtectionSilenceHorizon = time.Minute
 	alertShadowOrderSilenceHorizon      = 2 * time.Minute
 	alertShadowDataHealthSilenceHorizon = time.Minute
-	alertShadowHotPollRefreshInterval   = 30 * time.Second
+	HotPollRefreshInterval              = 30 * time.Second
 	alertShadowReasonProducerSilent     = "producer_silent"
-	protectionOrderUniverseJournaledAPI = string(rpc.AlertAuthorityUniverseJournaledAPIOrders)
-	protectionOrderSnapshotMaxAge       = time.Minute
+	ProtectionOrderUniverseJournaledAPI = string(rpc.AlertAuthorityUniverseJournaledAPIOrders)
+	ProtectionOrderSnapshotMaxAge       = time.Minute
 )
 
 var alertShadowCanonicalRulebookRows = [...]struct {
@@ -159,15 +161,15 @@ var alertShadowCanonicalRulebookHealth = [...]string{
 	"tape",
 }
 
-// alertShadowComposer is the source-neutral candidate producer boundary. It
+// Composer is the source-neutral candidate producer boundary. It
 // has no sender, cooldown, or threshold policy. ObserveRegime applies a
 // two-snapshot page hold, and ObserveOrderIntegrity mirrors the established
 // two-pass mismatch confirmation. Producers submit already classified typed
 // snapshots; the composer maintains source-scoped coverage and lets
-// alertEpisodeRegistry own durable lifecycle identity.
-type alertShadowComposer struct {
+// EpisodeRegistry own durable lifecycle identity.
+type Composer struct {
 	mu       alertProducerMutex
-	registry *alertEpisodeRegistry
+	registry *EpisodeRegistry
 	now      func() time.Time
 	scopes   map[string]*alertShadowScopeState
 	// warnf names a slow observation (lockObservation); nil logs nothing.
@@ -184,7 +186,7 @@ const alertObservationWarnAfter = time.Second
 // returns its release. The release logs an observation that waited, or held
 // the lock (its registry read and durable write), for
 // alertObservationWarnAfter or longer.
-func (c *alertShadowComposer) lockObservation(ctx context.Context, source string) (release func(), err error) {
+func (c *Composer) lockObservation(ctx context.Context, source string) (release func(), err error) {
 	began := time.Now()
 	if err := c.mu.lockContext(ctx); err != nil {
 		if waited := time.Since(began); waited >= alertObservationWarnAfter && c.warnf != nil {
@@ -203,8 +205,8 @@ func (c *alertShadowComposer) lockObservation(ctx context.Context, source string
 }
 
 type alertShadowScopeState struct {
-	scope              alertShadowBrokerScope
-	sources            map[rpc.AlertSource]alertShadowSourceBatch
+	scope              BrokerScope
+	sources            map[rpc.AlertSource]SourceBatch
 	lastStress         alertShadowInputCursor
 	lastNudges         alertShadowInputCursor
 	lastRegime         alertShadowInputCursor
@@ -212,7 +214,7 @@ type alertShadowScopeState struct {
 	lastProtection     alertShadowInputCursor
 	lastOrderIntegrity alertShadowInputCursor
 	lastDataHealth     alertShadowInputCursor
-	// regimePagePrev is the page rank (alertShadowRegimePageRank) of the last
+	// regimePagePrev is the page rank (RegimePageRank) of the last
 	// regime observation that could be read, for the two-snapshot hold. It
 	// is in memory only and decides only whether a NEW episode may open: an
 	// episode the registry already holds satisfies the hold from that
@@ -228,30 +230,30 @@ type alertShadowInputCursor struct {
 	Fingerprint string    `json:"fingerprint,omitempty"`
 }
 
-// alertShadowBrokerScope is a validated, normalized account/mode authority
+// BrokerScope is a validated, normalized account/mode authority
 // value. Raw parts exist only in memory and enter BuildAlertEpisodeKey; only
 // the helper's opaque digest is persisted.
-type alertShadowBrokerScope struct {
+type BrokerScope struct {
 	account   string
 	mode      string
 	authority string
 }
 
-// alertShadowNudgeInput binds candidates, the exact constitution authority,
+// NudgeInput binds candidates, the exact constitution authority,
 // and durable nudge-store health captured by one daemon composition call.
 // Callers must not assemble these fields via independent later reads.
-type alertShadowNudgeInput struct {
+type NudgeInput struct {
 	Snapshot          rpc.NudgesSnapshotResult
 	PolicyFingerprint rpc.Fingerprint
 	StoreHealth       rpc.NudgeInputHealth
-	Scope             alertShadowBrokerScope
+	Scope             BrokerScope
 }
 
-// alertShadowProtectionInput binds the complete, unfiltered protection
+// ProtectionInput binds the complete, unfiltered protection
 // ledger to the portfolio-stream receipt that makes a negative trustworthy.
 // General partial or unprotected rows are context only under the v1 producer
 // policy; only orphaned and reconciliation-required facts are active.
-type alertShadowProtectionInput struct {
+type ProtectionInput struct {
 	AsOf         time.Time
 	EvidenceAsOf time.Time
 	Status       string
@@ -259,7 +261,7 @@ type alertShadowProtectionInput struct {
 	// transition logging only; it never reaches the mapper or a wire contract.
 	StatusArm             string
 	Summary               rpc.ProtectionCoverageSummary
-	Scope                 alertShadowBrokerScope
+	Scope                 BrokerScope
 	OrderSnapshotAsOf     time.Time
 	OrderSnapshotComplete bool
 	OrderUniverse         string
@@ -267,30 +269,30 @@ type alertShadowProtectionInput struct {
 	// scope. Each becomes one act-severity episode: the phone notice that
 	// precedes the daemon placing the order. No symbol or quantity travels
 	// here; the notice names the bucket and the Protection row holds the rest.
-	Automatic []automaticNoticeKey
+	Automatic []AutomaticNotice
 }
 
-type alertShadowGatewayPhase string
+type GatewayPhase string
 
 const (
-	alertShadowGatewayConnecting alertShadowGatewayPhase = "connecting"
-	alertShadowGatewayFailed     alertShadowGatewayPhase = "failed"
-	alertShadowGatewayReady      alertShadowGatewayPhase = "ready"
+	GatewayConnecting GatewayPhase = "connecting"
+	GatewayFailed     GatewayPhase = "failed"
+	GatewayReady      GatewayPhase = "ready"
 )
 
-// alertShadowDataHealthInput is one complete status.health evaluation. AsOf
+// DataHealthInput is one complete status.health evaluation. AsOf
 // is the daemon observation time, not an upstream data timestamp: absence and
 // failed due work can therefore remain distinct without fabricating evidence.
-type alertShadowDataHealthInput struct {
+type DataHealthInput struct {
 	AsOf                  time.Time
 	Health                rpc.HealthResult
-	Scope                 alertShadowBrokerScope
-	GatewayPhase          alertShadowGatewayPhase
+	Scope                 BrokerScope
+	GatewayPhase          GatewayPhase
 	ProposalsExpected     bool
 	OpportunitiesExpected bool
 }
 
-type alertShadowSourceBatch struct {
+type SourceBatch struct {
 	Source                      rpc.AlertSource
 	Status                      string
 	Reason                      string
@@ -304,7 +306,7 @@ type alertShadowSourceBatch struct {
 	NegativeEvidenceFingerprint string
 	NegativeSeverity            rpc.AlertSeverity
 	NegativeDestination         rpc.AlertDestination
-	Scope                       alertShadowBrokerScope
+	Scope                       BrokerScope
 	Covered                     bool
 	NegativeReady               bool
 	// MarginEvidenceObserved reports whether a stress batch carried any
@@ -314,7 +316,7 @@ type alertShadowSourceBatch struct {
 	// never evidence that the account is safe.
 	MarginEvidenceObserved bool
 	DuplicateCandidates    uint64
-	Observations           []alertEpisodeObservation
+	Observations           []EpisodeObservation
 	// UncoveredRules lists canonical rulebook rule IDs whose per-rule coverage
 	// failed this cycle (unknown row, or an evaluated row resting on a not-ok
 	// relevant input). The source stays covered with these gaps disclosed;
@@ -376,16 +378,16 @@ type alertShadowSourceMetrics struct {
 	TimeToObserveMax     time.Duration `json:"time_to_observe_max"`
 }
 
-func newAlertShadowComposer(registry *alertEpisodeRegistry) *alertShadowComposer {
-	return &alertShadowComposer{registry: registry, now: time.Now, scopes: make(map[string]*alertShadowScopeState)}
+func NewComposer(registry *EpisodeRegistry) *Composer {
+	return &Composer{registry: registry, now: time.Now, scopes: make(map[string]*alertShadowScopeState)}
 }
 
-func defaultAlertShadowSources(scope alertShadowBrokerScope) map[rpc.AlertSource]alertShadowSourceBatch {
-	out := make(map[rpc.AlertSource]alertShadowSourceBatch, len(alertShadowExpectedSources))
+func defaultAlertShadowSources(scope BrokerScope) map[rpc.AlertSource]SourceBatch {
+	out := make(map[rpc.AlertSource]SourceBatch, len(alertShadowExpectedSources))
 	for _, source := range alertShadowExpectedSources {
-		batch := alertShadowSourceBatch{
+		batch := SourceBatch{
 			Source: source, Status: alertShadowStatusNotObserved, Reason: alertShadowReasonNotObserved,
-			EvidenceHealth: rpc.AlertEvidenceUnavailable, Scope: scope, Observations: []alertEpisodeObservation{},
+			EvidenceHealth: rpc.AlertEvidenceUnavailable, Scope: scope, Observations: []EpisodeObservation{},
 		}
 		if source == rpc.AlertSourceProtection {
 			batch.AuthorityUniverse = rpc.AlertAuthorityUniverseJournaledAPIOrders
@@ -395,25 +397,25 @@ func defaultAlertShadowSources(scope alertShadowBrokerScope) map[rpc.AlertSource
 	return out
 }
 
-func newAlertShadowBrokerScope(scope brokerStateScope) (alertShadowBrokerScope, error) {
+func NewBrokerScope(scope stateio.BrokerScope) (BrokerScope, error) {
 	if !brokerScopeConcrete(scope) {
-		return alertShadowBrokerScope{}, errors.New("alert producer broker scope is not concrete")
+		return BrokerScope{}, errors.New("alert producer broker scope is not concrete")
 	}
 	account := strings.ToUpper(strings.TrimSpace(scope.Account))
 	mode := strings.ToLower(strings.TrimSpace(scope.Mode))
 	authority, err := rpc.BuildAlertAuthorityScope(strings.ToUpper(strings.TrimSpace(scope.KeyAccount())), mode)
 	if err != nil {
-		return alertShadowBrokerScope{}, err
+		return BrokerScope{}, err
 	}
-	return alertShadowBrokerScope{account: account, mode: mode, authority: authority}, nil
+	return BrokerScope{account: account, mode: mode, authority: authority}, nil
 }
 
-func (scope alertShadowBrokerScope) valid() bool {
-	return scope.account != "" && brokerScopeConcrete(brokerStateScope{Account: scope.account, Mode: scope.mode}) &&
+func (scope BrokerScope) valid() bool {
+	return scope.account != "" && brokerScopeConcrete(stateio.BrokerScope{Account: scope.account, Mode: scope.mode}) &&
 		rpc.ValidateAlertAuthorityScope(scope.authority) == nil
 }
 
-func (c *alertShadowComposer) scopeStateLocked(scope alertShadowBrokerScope) (*alertShadowScopeState, error) {
+func (c *Composer) scopeStateLocked(scope BrokerScope) (*alertShadowScopeState, error) {
 	if state := c.scopes[scope.authority]; state != nil {
 		return state, nil
 	}
@@ -452,7 +454,7 @@ func (c *alertShadowComposer) scopeStateLocked(scope alertShadowBrokerScope) (*a
 // existing legacy occurrence gate exactly, including its nil-relevance
 // fail-open for positives. A missing relevance stamp can never authorize a
 // negative or source coverage.
-func (c *alertShadowComposer) ObserveStress(ctx context.Context, scope alertShadowBrokerScope, result rpc.StressResult) (rpc.AlertCandidateSnapshot, error) {
+func (c *Composer) ObserveStress(ctx context.Context, scope BrokerScope, result rpc.StressResult) (rpc.AlertCandidateSnapshot, error) {
 	if c == nil || c.registry == nil || ctx == nil {
 		return rpc.AlertCandidateSnapshot{}, errors.New("alert producer is unavailable")
 	}
@@ -496,7 +498,7 @@ func (c *alertShadowComposer) ObserveStress(ctx context.Context, scope alertShad
 // ObserveNudges splits the canonical Nudge snapshot into three non-overlapping
 // producer owners. input.PolicyFingerprint must be the current constitution
 // semantic fingerprint, not candidate copy or rendered text.
-func (c *alertShadowComposer) ObserveNudges(ctx context.Context, input alertShadowNudgeInput) (rpc.AlertCandidateSnapshot, error) {
+func (c *Composer) ObserveNudges(ctx context.Context, input NudgeInput) (rpc.AlertCandidateSnapshot, error) {
 	if c == nil || c.registry == nil || ctx == nil {
 		return rpc.AlertCandidateSnapshot{}, errors.New("alert producer is unavailable")
 	}
@@ -533,7 +535,7 @@ func (c *alertShadowComposer) ObserveNudges(ctx context.Context, input alertShad
 		snapshot, snapshotErr := c.currentSnapshotLocked(input.Scope)
 		return snapshot, errors.Join(mapErr, snapshotErr)
 	}
-	previous := make(map[rpc.AlertSource]alertShadowSourceBatch, len(alertShadowNudgeSources))
+	previous := make(map[rpc.AlertSource]SourceBatch, len(alertShadowNudgeSources))
 	for _, source := range alertShadowNudgeSources {
 		previous[source] = state.sources[source]
 		batch := batches[source]
@@ -560,7 +562,7 @@ func (c *alertShadowComposer) ObserveNudges(ctx context.Context, input alertShad
 // equivocation. Only confirmed stress at act severity and panic at act or
 // urgent severity are active under the producer policy; early warning and
 // data_quality are never active.
-func (c *alertShadowComposer) ObserveRegime(ctx context.Context, scope alertShadowBrokerScope, result rpc.RegimeSnapshotResult) (rpc.AlertCandidateSnapshot, error) {
+func (c *Composer) ObserveRegime(ctx context.Context, scope BrokerScope, result rpc.RegimeSnapshotResult) (rpc.AlertCandidateSnapshot, error) {
 	if c == nil || c.registry == nil || ctx == nil {
 		return rpc.AlertCandidateSnapshot{}, errors.New("alert producer is unavailable")
 	}
@@ -586,7 +588,7 @@ func (c *alertShadowComposer) ObserveRegime(ctx context.Context, scope alertShad
 		return rpc.AlertCandidateSnapshot{}, err
 	}
 	if snapshot, handled, err := c.handleUnchangedInputThrottleLocked(state, &state.lastRegime, inputFingerprint,
-		[]rpc.AlertSource{rpc.AlertSourceRegime}, observedAt, alertShadowHotPollRefreshInterval); handled {
+		[]rpc.AlertSource{rpc.AlertSourceRegime}, observedAt, HotPollRefreshInterval); handled {
 		return snapshot, err
 	}
 	if snapshot, handled, err := c.handleInputCursorLocked(ctx, state, &state.lastRegime, observedAt, inputFingerprint, []rpc.AlertSource{rpc.AlertSourceRegime}, observedAt); handled {
@@ -603,7 +605,7 @@ func (c *alertShadowComposer) ObserveRegime(ctx context.Context, scope alertShad
 	// a daemon restart as within one process. Without that, the first
 	// snapshot after a restart read as a calm one, closed the episode and
 	// reopened it one snapshot later as a second push.
-	pageRank := alertShadowRegimePageRank(result.Lifecycle)
+	pageRank := RegimePageRank(result.Lifecycle)
 	heldOK := pageRank == 2 || (pageRank == 1 && (state.regimePagePrev >= 1 || previousSeverity != ""))
 	previous := state.sources[rpc.AlertSourceRegime]
 	batch := alertShadowMapRegime(scope, result, observedAt, previousSeverity, heldOK)
@@ -630,7 +632,7 @@ func (c *alertShadowComposer) ObserveRegime(ctx context.Context, scope alertShad
 // The rulebook already owns every threshold and row classification; this
 // adapter only projects watch/act facts into the source-neutral lifecycle.
 // Degraded inputs may retain an active breach but can never authorize a clear.
-func (c *alertShadowComposer) ObserveRulebook(ctx context.Context, scope alertShadowBrokerScope, result rpc.RulesResult) (rpc.AlertCandidateSnapshot, error) {
+func (c *Composer) ObserveRulebook(ctx context.Context, scope BrokerScope, result rpc.RulesResult) (rpc.AlertCandidateSnapshot, error) {
 	if c == nil || c.registry == nil || ctx == nil {
 		return rpc.AlertCandidateSnapshot{}, errors.New("alert producer is unavailable")
 	}
@@ -659,7 +661,7 @@ func (c *alertShadowComposer) ObserveRulebook(ctx context.Context, scope alertSh
 		return snapshot, err
 	}
 	previous := state.sources[rpc.AlertSourceRulebook]
-	state.sources[rpc.AlertSourceRulebook] = alertShadowMapRulebook(scope, result, observedAt)
+	state.sources[rpc.AlertSourceRulebook] = MapRulebook(scope, result, observedAt)
 	cursor := alertShadowInputCursor{AsOf: result.AsOf.UTC(), Fingerprint: inputFingerprint}
 	snapshot, err := c.applyLocked(ctx, state, observedAt, []rpc.AlertSource{rpc.AlertSourceRulebook}, alertShadowCursorRulebook, cursor)
 	if err != nil {
@@ -676,7 +678,7 @@ func (c *alertShadowComposer) ObserveRulebook(ctx context.Context, scope alertSh
 // only orphaned-order and reconciliation-required episodes. Partial and
 // unprotected rows remain visible context and are authoritative negatives for
 // this deliberately narrow producer; no universal stop obligation is implied.
-func (c *alertShadowComposer) ObserveProtection(ctx context.Context, input alertShadowProtectionInput) (rpc.AlertCandidateSnapshot, error) {
+func (c *Composer) ObserveProtection(ctx context.Context, input ProtectionInput) (rpc.AlertCandidateSnapshot, error) {
 	if c == nil || c.registry == nil || ctx == nil {
 		return rpc.AlertCandidateSnapshot{}, errors.New("alert producer is unavailable")
 	}
@@ -702,14 +704,14 @@ func (c *alertShadowComposer) ObserveProtection(ctx context.Context, input alert
 		return rpc.AlertCandidateSnapshot{}, err
 	}
 	if snapshot, handled, err := c.handleUnchangedInputThrottleLocked(state, &state.lastProtection, inputFingerprint,
-		[]rpc.AlertSource{rpc.AlertSourceProtection}, observedAt, alertShadowHotPollRefreshInterval); handled {
+		[]rpc.AlertSource{rpc.AlertSourceProtection}, observedAt, HotPollRefreshInterval); handled {
 		return snapshot, err
 	}
 	if snapshot, handled, err := c.handleInputCursorLocked(ctx, state, &state.lastProtection, input.AsOf, inputFingerprint, []rpc.AlertSource{rpc.AlertSourceProtection}, observedAt); handled {
 		return snapshot, err
 	}
 	previous := state.sources[rpc.AlertSourceProtection]
-	state.sources[rpc.AlertSourceProtection] = alertShadowMapProtection(input, observedAt)
+	state.sources[rpc.AlertSourceProtection] = MapProtection(input, observedAt)
 	cursor := alertShadowInputCursor{AsOf: input.AsOf.UTC(), Fingerprint: inputFingerprint}
 	snapshot, err := c.applyLocked(ctx, state, observedAt, []rpc.AlertSource{rpc.AlertSourceProtection}, alertShadowCursorProtection, cursor)
 	if err != nil {
@@ -725,7 +727,7 @@ func (c *alertShadowComposer) ObserveProtection(ctx context.Context, input alert
 // gate inside the source-neutral candidate path. The app dispatcher owns
 // delivery. A negative is trusted only when the daemon's portfolio stream
 // receipts and scoped order journal were current at the same read.
-func (c *alertShadowComposer) ObserveOrderIntegrity(ctx context.Context, scope alertShadowBrokerScope, input orderIntegrityEvaluation) (rpc.AlertCandidateSnapshot, error) {
+func (c *Composer) ObserveOrderIntegrity(ctx context.Context, scope BrokerScope, input OrderIntegrityInput) (rpc.AlertCandidateSnapshot, error) {
 	if c == nil || c.registry == nil || ctx == nil {
 		return rpc.AlertCandidateSnapshot{}, errors.New("alert producer is unavailable")
 	}
@@ -773,14 +775,14 @@ func (c *alertShadowComposer) ObserveOrderIntegrity(ctx context.Context, scope a
 // ObserveDataHealth consumes the complete typed status projection. It creates
 // one source-neutral episode per failing root source in the approved allowlist;
 // not_due, computing, and intentionally disabled states are not outages.
-func (c *alertShadowComposer) ObserveDataHealth(ctx context.Context, input alertShadowDataHealthInput) (rpc.AlertCandidateSnapshot, error) {
+func (c *Composer) ObserveDataHealth(ctx context.Context, input DataHealthInput) (rpc.AlertCandidateSnapshot, error) {
 	if c == nil || c.registry == nil || ctx == nil {
 		return rpc.AlertCandidateSnapshot{}, errors.New("alert producer is unavailable")
 	}
 	if input.AsOf.IsZero() || !input.Scope.valid() {
 		return rpc.AlertCandidateSnapshot{}, errors.New(alertShadowReasonBrokerScopeInvalid)
 	}
-	inputFingerprint, err := alertShadowDataHealthInputFingerprint(input)
+	inputFingerprint, err := DataHealthInputFingerprint(input)
 	if err != nil {
 		return rpc.AlertCandidateSnapshot{}, err
 	}
@@ -799,7 +801,7 @@ func (c *alertShadowComposer) ObserveDataHealth(ctx context.Context, input alert
 		return rpc.AlertCandidateSnapshot{}, err
 	}
 	if snapshot, handled, err := c.handleUnchangedInputThrottleLocked(state, &state.lastDataHealth, inputFingerprint,
-		[]rpc.AlertSource{rpc.AlertSourceDataHealth}, observedAt, alertShadowHotPollRefreshInterval); handled {
+		[]rpc.AlertSource{rpc.AlertSourceDataHealth}, observedAt, HotPollRefreshInterval); handled {
 		return snapshot, err
 	}
 	if snapshot, handled, err := c.handleInputCursorLocked(ctx, state, &state.lastDataHealth, input.AsOf, inputFingerprint, []rpc.AlertSource{rpc.AlertSourceDataHealth}, observedAt); handled {
@@ -823,7 +825,7 @@ func (c *alertShadowComposer) ObserveDataHealth(ctx context.Context, input alert
 
 // Snapshot returns only durable registry state. false means the composer has
 // not committed an evaluation yet; callers must not manufacture a clear.
-func (c *alertShadowComposer) Snapshot(scope alertShadowBrokerScope) (rpc.AlertCandidateSnapshot, bool, error) {
+func (c *Composer) Snapshot(scope BrokerScope) (rpc.AlertCandidateSnapshot, bool, error) {
 	if c == nil || c.registry == nil || !scope.valid() {
 		return rpc.AlertCandidateSnapshot{}, false, errors.New("alert producer is unavailable")
 	}
@@ -842,8 +844,8 @@ func (c *alertShadowComposer) Snapshot(scope alertShadowBrokerScope) (rpc.AlertC
 	return snapshot, true, err
 }
 
-func (c *alertShadowComposer) Status(scope alertShadowBrokerScope) alertShadowStatusReport {
-	report := alertShadowStatusReport{ExpectedSources: alertShadowExpectedSourceSlice(), HumanPrecision: alertShadowHumanLabelUnlabelled,
+func (c *Composer) Status(scope BrokerScope) alertShadowStatusReport {
+	report := alertShadowStatusReport{ExpectedSources: ExpectedSourceSlice(), HumanPrecision: alertShadowHumanLabelUnlabelled,
 		HumanRecall: alertShadowHumanLabelUnlabelled, Sources: make([]alertShadowSourceStatus, 0, len(alertShadowExpectedSources))}
 	if c == nil || c.registry == nil || !scope.valid() {
 		return report
@@ -906,7 +908,7 @@ func (c *alertShadowComposer) Status(scope alertShadowBrokerScope) alertShadowSt
 	return report
 }
 
-func (c *alertShadowComposer) handleInputCursorLocked(ctx context.Context, state *alertShadowScopeState, cursor *alertShadowInputCursor, asOf time.Time, fingerprint string, sources []rpc.AlertSource, observedAt time.Time) (rpc.AlertCandidateSnapshot, bool, error) {
+func (c *Composer) handleInputCursorLocked(ctx context.Context, state *alertShadowScopeState, cursor *alertShadowInputCursor, asOf time.Time, fingerprint string, sources []rpc.AlertSource, observedAt time.Time) (rpc.AlertCandidateSnapshot, bool, error) {
 	asOf = asOf.UTC()
 	disposition := ""
 	var resultErr error
@@ -922,7 +924,7 @@ func (c *alertShadowComposer) handleInputCursorLocked(ctx context.Context, state
 			// coverage can be re-established without waiting for semantic churn.
 			return rpc.AlertCandidateSnapshot{}, false, nil
 		} else {
-			disposition = alertShadowDispositionDuplicate
+			disposition = DispositionDuplicate
 		}
 	}
 	if disposition == "" {
@@ -940,7 +942,7 @@ func (c *alertShadowComposer) handleInputCursorLocked(ctx context.Context, state
 // SQLite write storm. It never suppresses the first observation after restart
 // and the refresh interval remains comfortably inside each producer's silence
 // horizon.
-func (c *alertShadowComposer) handleUnchangedInputThrottleLocked(state *alertShadowScopeState, cursor *alertShadowInputCursor, fingerprint string, sources []rpc.AlertSource, observedAt time.Time, interval time.Duration) (rpc.AlertCandidateSnapshot, bool, error) {
+func (c *Composer) handleUnchangedInputThrottleLocked(state *alertShadowScopeState, cursor *alertShadowInputCursor, fingerprint string, sources []rpc.AlertSource, observedAt time.Time, interval time.Duration) (rpc.AlertCandidateSnapshot, bool, error) {
 	if state == nil || cursor == nil || cursor.AsOf.IsZero() || cursor.Fingerprint != fingerprint ||
 		!observedAt.After(cursor.AsOf) || observedAt.Sub(cursor.AsOf) >= interval || alertShadowSourcesNeedObservation(state, sources) {
 		return rpc.AlertCandidateSnapshot{}, false, nil
@@ -949,7 +951,7 @@ func (c *alertShadowComposer) handleUnchangedInputThrottleLocked(state *alertSha
 	return snapshot, true, err
 }
 
-func (c *alertShadowComposer) activeSourceSeverityLocked(scope alertShadowBrokerScope, source rpc.AlertSource, at time.Time) (rpc.AlertSeverity, error) {
+func (c *Composer) activeSourceSeverityLocked(scope BrokerScope, source rpc.AlertSource, at time.Time) (rpc.AlertSeverity, error) {
 	snapshot, ok, err := c.registry.Snapshot(scope.authority, at.UTC())
 	if err != nil || !ok {
 		return "", err
@@ -980,7 +982,7 @@ func alertShadowSourcesNeedObservation(state *alertShadowScopeState, sources []r
 	return false
 }
 
-func (c *alertShadowComposer) currentSnapshotLocked(scope alertShadowBrokerScope) (rpc.AlertCandidateSnapshot, error) {
+func (c *Composer) currentSnapshotLocked(scope BrokerScope) (rpc.AlertCandidateSnapshot, error) {
 	now := c.nowLocked()
 	snapshot, ok, err := c.registry.Snapshot(scope.authority, now)
 	if err != nil || !ok {
@@ -993,7 +995,7 @@ func (c *alertShadowComposer) currentSnapshotLocked(scope alertShadowBrokerScope
 	return c.projectProcessSnapshotLocked(snapshot, state, now)
 }
 
-func (c *alertShadowComposer) projectProcessSnapshotLocked(snapshot rpc.AlertCandidateSnapshot, state *alertShadowScopeState, now time.Time) (rpc.AlertCandidateSnapshot, error) {
+func (c *Composer) projectProcessSnapshotLocked(snapshot rpc.AlertCandidateSnapshot, state *alertShadowScopeState, now time.Time) (rpc.AlertCandidateSnapshot, error) {
 	coverage := alertShadowCoverage(now, state.sources)
 	sources := alertSourceCoverageFromBatches(now, state.sources)
 	if now.Before(snapshot.AsOf) {
@@ -1001,7 +1003,7 @@ func (c *alertShadowComposer) projectProcessSnapshotLocked(snapshot rpc.AlertCan
 			State: rpc.AlertCoverageUnavailable, Freshness: rpc.AlertCoverageUnknown, AsOf: snapshot.AsOf,
 			ExpectedSources: append([]rpc.AlertSource(nil), coverage.ExpectedSources...), CoveredSources: []rpc.AlertSource{},
 		}
-		sources = unavailableAlertSourceCoverage(coverage.ExpectedSources)
+		sources = UnavailableSourceCoverage(coverage.ExpectedSources)
 	}
 	covered := make(map[rpc.AlertSource]struct{}, len(coverage.CoveredSources))
 	for _, source := range coverage.CoveredSources {
@@ -1041,7 +1043,7 @@ func (c *alertShadowComposer) projectProcessSnapshotLocked(snapshot rpc.AlertCan
 	return snapshot, nil
 }
 
-func alertSourceCoverageFromBatches(asOf time.Time, sources map[rpc.AlertSource]alertShadowSourceBatch) []rpc.AlertSourceCoverage {
+func alertSourceCoverageFromBatches(asOf time.Time, sources map[rpc.AlertSource]SourceBatch) []rpc.AlertSourceCoverage {
 	rows := make([]rpc.AlertSourceCoverage, 0, len(alertShadowExpectedSources))
 	for _, source := range alertShadowExpectedSources {
 		batch := sources[source]
@@ -1065,7 +1067,7 @@ func alertSourceCoverageFromBatches(asOf time.Time, sources map[rpc.AlertSource]
 	return rows
 }
 
-func (c *alertShadowComposer) recordApplyFailureLocked(ctx context.Context, state *alertShadowScopeState, at time.Time) {
+func (c *Composer) recordApplyFailureLocked(ctx context.Context, state *alertShadowScopeState, at time.Time) {
 	// The failed evaluation context may already be cancelled. A bounded,
 	// cancellation-detached follow-up may still persist measurement evidence
 	// without advancing producer cursors or lifecycle. If SQLite itself remains
@@ -1078,7 +1080,7 @@ func (c *alertShadowComposer) recordApplyFailureLocked(ctx context.Context, stat
 	}
 }
 
-func (c *alertShadowComposer) nowLocked() time.Time {
+func (c *Composer) nowLocked() time.Time {
 	now := time.Now().UTC()
 	if c.now != nil {
 		now = c.now().UTC()
@@ -1086,7 +1088,7 @@ func (c *alertShadowComposer) nowLocked() time.Time {
 	return now
 }
 
-func (c *alertShadowComposer) observationTimeLocked(sourceAsOf time.Time) (time.Time, error) {
+func (c *Composer) observationTimeLocked(sourceAsOf time.Time) (time.Time, error) {
 	now := c.nowLocked()
 	if now.Before(sourceAsOf) {
 		return time.Time{}, errors.New("alert producer as_of is in the future")
@@ -1094,7 +1096,7 @@ func (c *alertShadowComposer) observationTimeLocked(sourceAsOf time.Time) (time.
 	return now, nil
 }
 
-func (c *alertShadowComposer) applyLocked(ctx context.Context, state *alertShadowScopeState, evaluationAt time.Time, opportunitySources []rpc.AlertSource, cursorKind string, cursor alertShadowInputCursor) (rpc.AlertCandidateSnapshot, error) {
+func (c *Composer) applyLocked(ctx context.Context, state *alertShadowScopeState, evaluationAt time.Time, opportunitySources []rpc.AlertSource, cursorKind string, cursor alertShadowInputCursor) (rpc.AlertCandidateSnapshot, error) {
 	evaluationAt = evaluationAt.UTC()
 	durable, durableOK, err := c.registry.scopeState(state.scope.authority)
 	if err != nil {
@@ -1122,7 +1124,7 @@ func (c *alertShadowComposer) applyLocked(ctx context.Context, state *alertShado
 	if err != nil {
 		return rpc.AlertCandidateSnapshot{}, err
 	}
-	observations := make([]alertEpisodeObservation, 0)
+	observations := make([]EpisodeObservation, 0)
 	represented := make(map[string]struct{})
 	for _, source := range opportunitySources {
 		batch := state.sources[source]
@@ -1199,7 +1201,7 @@ func (c *alertShadowComposer) applyLocked(ctx context.Context, state *alertShado
 			if batch.NegativeDestination != "" {
 				destination = batch.NegativeDestination
 			}
-			observations = append(observations, alertEpisodeObservation{
+			observations = append(observations, EpisodeObservation{
 				EpisodeKey: candidate.EpisodeKey, Source: candidate.Source, Kind: candidate.Kind,
 				PresentationCode: candidate.PresentationCode, Active: false, Severity: severity,
 				EvidenceFingerprint: evidenceFingerprint, EvidenceHealth: negativeHealth,
@@ -1213,7 +1215,7 @@ func (c *alertShadowComposer) applyLocked(ctx context.Context, state *alertShado
 	for _, source := range opportunitySources {
 		sourceStates = append(sourceStates, alertShadowRegistrySourceState(state.sources[source]))
 	}
-	snapshot, err := c.registry.Apply(ctx, alertEpisodeEvaluation{AuthorityScope: state.scope.authority, AsOf: evaluationAt,
+	snapshot, err := c.registry.Apply(ctx, EpisodeEvaluation{AuthorityScope: state.scope.authority, AsOf: evaluationAt,
 		Coverage: coverage, Observations: observations, OpportunitySources: append([]rpc.AlertSource(nil), opportunitySources...),
 		SourceStates: sourceStates, CursorKind: cursorKind, Cursor: cursor, PendingApplyFailures: state.pendingApplyFailures})
 	if err != nil {
@@ -1234,14 +1236,14 @@ func alertShadowPolicyMayRecover(source rpc.AlertSource, durablePolicy, currentP
 	return true
 }
 
-func alertShadowRegistrySourceState(batch alertShadowSourceBatch) alertEpisodeRegistrySourceState {
+func alertShadowRegistrySourceState(batch SourceBatch) alertEpisodeRegistrySourceState {
 	return alertEpisodeRegistrySourceState{Source: batch.Source, Status: batch.Status, Reason: batch.Reason,
 		InputAsOf: batch.InputAsOf, ObservedAt: batch.ObservedAt, EvidenceAsOf: batch.EvidenceAsOf,
 		EvidenceHealth: batch.EvidenceHealth, Covered: batch.Covered, FreshUntil: batch.FreshUntil,
 		DuplicateCandidates: batch.DuplicateCandidates}
 }
 
-func alertShadowCoverage(asOf time.Time, sources map[rpc.AlertSource]alertShadowSourceBatch) rpc.AlertCoverage {
+func alertShadowCoverage(asOf time.Time, sources map[rpc.AlertSource]SourceBatch) rpc.AlertCoverage {
 	covered := make([]rpc.AlertSource, 0, len(alertShadowExpectedSources))
 	stale := false
 	for _, source := range alertShadowExpectedSources {
@@ -1255,7 +1257,7 @@ func alertShadowCoverage(asOf time.Time, sources map[rpc.AlertSource]alertShadow
 	}
 	coverage := rpc.AlertCoverage{
 		State: rpc.AlertCoverageUnavailable, Freshness: rpc.AlertCoverageUnknown, AsOf: asOf,
-		ExpectedSources: alertShadowExpectedSourceSlice(), CoveredSources: covered,
+		ExpectedSources: ExpectedSourceSlice(), CoveredSources: covered,
 	}
 	if len(covered) > 0 {
 		coverage.State = rpc.AlertCoveragePartial
@@ -1270,7 +1272,7 @@ func alertShadowCoverage(asOf time.Time, sources map[rpc.AlertSource]alertShadow
 	return coverage
 }
 
-func alertShadowExpectedSourceSlice() []rpc.AlertSource {
+func ExpectedSourceSlice() []rpc.AlertSource {
 	out := make([]rpc.AlertSource, len(alertShadowExpectedSources))
 	copy(out, alertShadowExpectedSources[:])
 	return out
@@ -1278,22 +1280,22 @@ func alertShadowExpectedSourceSlice() []rpc.AlertSource {
 
 var alertShadowRegimeRequiredSources = [...]string{"breadth", "credit", "funding", "fx", "gamma", "vol"}
 
-func alertShadowMapRegime(scope alertShadowBrokerScope, result rpc.RegimeSnapshotResult, observedAt time.Time, previousSeverity rpc.AlertSeverity, heldOK bool) alertShadowSourceBatch {
-	policyFingerprint := opaqueIdentity("alert-shadow-regime-policy", "market-stress-v1")
-	batch := alertShadowSourceBatch{
+func alertShadowMapRegime(scope BrokerScope, result rpc.RegimeSnapshotResult, observedAt time.Time, previousSeverity rpc.AlertSeverity, heldOK bool) SourceBatch {
+	policyFingerprint := stateio.OpaqueIdentity("alert-shadow-regime-policy", "market-stress-v1")
+	batch := SourceBatch{
 		Source: rpc.AlertSourceRegime, Status: alertShadowStatusUnavailable, Reason: alertShadowReasonSourceHealthUnavailable,
 		InputAsOf: observedAt.UTC(), ObservedAt: observedAt.UTC(), EvidenceAsOf: result.AsOf.UTC(),
 		EvidenceHealth: rpc.AlertEvidenceUnavailable, FreshUntil: observedAt.UTC().Add(alertShadowRegimeSilenceHorizon),
 		PolicyFingerprint:   policyFingerprint,
-		NegativeDestination: rpc.AlertDestinationAlerts, Scope: scope, Observations: []alertEpisodeObservation{},
+		NegativeDestination: rpc.AlertDestinationAlerts, Scope: scope, Observations: []EpisodeObservation{},
 	}
-	valid, covered, health, reason, evidenceAsOf, lifecycle := alertShadowRegimeEvidence(result, observedAt)
+	valid, covered, health, reason, evidenceAsOf, lifecycle := RegimeEvidence(result, observedAt)
 	batch.EvidenceHealth, batch.Reason = health, reason
 	batch.Status = alertShadowStatusForEvidence(health)
 	if !evidenceAsOf.IsZero() {
 		batch.EvidenceAsOf = evidenceAsOf
 	}
-	if valid && validAlertRegistryFingerprint(result.Fingerprint.Key) {
+	if valid && ValidRegistryFingerprint(result.Fingerprint.Key) {
 		batch.NegativeEvidenceFingerprint = result.Fingerprint.Key
 		batch.NegativeReady = !batch.EvidenceAsOf.IsZero()
 	}
@@ -1345,9 +1347,9 @@ func alertShadowMapRegime(scope alertShadowBrokerScope, result rpc.RegimeSnapsho
 	}
 	escalation := ""
 	if previousSeverity != "" && alertShadowSeverityRank(severity) > alertShadowSeverityRank(previousSeverity) {
-		escalation = opaqueIdentity("alert-shadow-regime-escalation", string(severity))
+		escalation = stateio.OpaqueIdentity("alert-shadow-regime-escalation", string(severity))
 	}
-	batch.Observations = append(batch.Observations, alertEpisodeObservation{
+	batch.Observations = append(batch.Observations, EpisodeObservation{
 		EpisodeKey: episodeKey, Source: rpc.AlertSourceRegime, Kind: rpc.AlertKindMarketState, Active: true,
 		PresentationCode:      rpc.AlertPresentationRegimeMarketStress,
 		EscalationFingerprint: escalation, Severity: severity,
@@ -1358,11 +1360,11 @@ func alertShadowMapRegime(scope alertShadowBrokerScope, result rpc.RegimeSnapsho
 	return batch
 }
 
-func alertShadowRegimeEvidence(result rpc.RegimeSnapshotResult, observedAt time.Time) (valid, covered bool, health rpc.AlertEvidenceHealth, reason string, evidenceAsOf time.Time, lifecycle rpc.LifecycleState) {
+func RegimeEvidence(result rpc.RegimeSnapshotResult, observedAt time.Time) (valid, covered bool, health rpc.AlertEvidenceHealth, reason string, evidenceAsOf time.Time, lifecycle rpc.LifecycleState) {
 	if result.AsOf.IsZero() || result.AsOf.After(observedAt) || result.Fingerprint.Version != rpc.RegimeFingerprintVersion ||
-		!validAlertRegistryFingerprint(result.Fingerprint.Key) || result.Fingerprint != rpc.BuildRegimeFingerprint(&result) ||
+		!ValidRegistryFingerprint(result.Fingerprint.Key) || result.Fingerprint != rpc.BuildRegimeFingerprint(&result) ||
 		result.Lifecycle.Fingerprint != rpc.BuildLifecycleFingerprint(result.Lifecycle) {
-		return false, false, rpc.AlertEvidenceError, alertShadowReasonEvidenceFingerprintInvalid, time.Time{}, rpc.LifecycleState{}
+		return false, false, rpc.AlertEvidenceError, ReasonEvidenceFingerprintInvalid, time.Time{}, rpc.LifecycleState{}
 	}
 	classifiedAtPublication := result
 	classifiedAtPublication.SourceHealth = slices.Clone(result.SourceHealth)
@@ -1541,10 +1543,10 @@ func alertShadowRegimeStagePolicy(lifecycle rpc.LifecycleState) (rpc.AlertSeveri
 	}
 }
 
-// alertShadowRegimePageRank orders page-worthiness for the two-snapshot hold:
+// RegimePageRank orders page-worthiness for the two-snapshot hold:
 // 0 = not page-worthy, 1 = confirmed stress at act (held one snapshot before
 // paging), 2 = panic (pages immediately — the tape is its own co-sign).
-func alertShadowRegimePageRank(lifecycle rpc.LifecycleState) int {
+func RegimePageRank(lifecycle rpc.LifecycleState) int {
 	_, active, valid := alertShadowRegimeStagePolicy(lifecycle)
 	if !valid || !active {
 		return 0
@@ -1586,27 +1588,27 @@ type alertShadowProtectionFact struct {
 	Orders     []alertShadowProtectionOrderFact `json:"orders"`
 }
 
-func alertShadowMapProtection(input alertShadowProtectionInput, observedAt time.Time) alertShadowSourceBatch {
-	policyFingerprint := opaqueIdentity("alert-shadow-protection-policy", "api-order-orphan-reconcile-v2")
+func MapProtection(input ProtectionInput, observedAt time.Time) SourceBatch {
+	policyFingerprint := stateio.OpaqueIdentity("alert-shadow-protection-policy", "api-order-orphan-reconcile-v2")
 	evidenceAsOf := input.EvidenceAsOf.UTC()
 	if evidenceAsOf.IsZero() {
 		evidenceAsOf = input.AsOf.UTC()
 	}
-	batch := alertShadowSourceBatch{
+	batch := SourceBatch{
 		Source: rpc.AlertSourceProtection, Status: alertShadowStatusUnavailable, Reason: alertShadowReasonPortfolioEvidenceUnavailable,
 		AuthorityUniverse: rpc.AlertAuthorityUniverseJournaledAPIOrders,
 		InputAsOf:         input.AsOf.UTC(), ObservedAt: observedAt.UTC(), EvidenceAsOf: evidenceAsOf,
 		EvidenceHealth: rpc.AlertEvidenceUnavailable, FreshUntil: observedAt.UTC().Add(alertShadowProtectionSilenceHorizon),
 		PolicyFingerprint: policyFingerprint, NegativeSeverity: rpc.AlertSeverityWatch,
-		NegativeDestination: rpc.AlertDestinationAlerts, Scope: input.Scope, Observations: []alertEpisodeObservation{},
+		NegativeDestination: rpc.AlertDestinationAlerts, Scope: input.Scope, Observations: []EpisodeObservation{},
 	}
 	switch input.Status {
-	case orderIntegrityHealthStale:
+	case OrderIntegrityHealthStale:
 		batch.Status, batch.Reason, batch.EvidenceHealth = alertShadowStatusStale, alertShadowReasonPortfolioEvidenceStale, rpc.AlertEvidenceStale
 		return batch
-	case orderIntegrityHealthUnavailable:
+	case OrderIntegrityHealthUnavailable:
 		return batch
-	case orderIntegrityHealthCurrent:
+	case OrderIntegrityHealthCurrent:
 	case "":
 		batch.Status, batch.Reason, batch.EvidenceHealth = alertShadowStatusError, alertShadowReasonSnapshotInvalid, rpc.AlertEvidenceError
 		return batch
@@ -1614,12 +1616,12 @@ func alertShadowMapProtection(input alertShadowProtectionInput, observedAt time.
 		batch.Status, batch.Reason, batch.EvidenceHealth = alertShadowStatusError, alertShadowReasonSnapshotInvalid, rpc.AlertEvidenceError
 		return batch
 	}
-	if input.OrderUniverse != protectionOrderUniverseJournaledAPI || !input.OrderSnapshotComplete {
+	if input.OrderUniverse != ProtectionOrderUniverseJournaledAPI || !input.OrderSnapshotComplete {
 		batch.Status, batch.Reason, batch.EvidenceHealth = alertShadowStatusUnavailable, alertShadowReasonSourceHealthUnavailable, rpc.AlertEvidenceUnavailable
 		return batch
 	}
 	orderAsOf := input.OrderSnapshotAsOf.UTC()
-	if orderAsOf.IsZero() || orderAsOf.After(input.AsOf.UTC()) || input.AsOf.UTC().Sub(orderAsOf) > protectionOrderSnapshotMaxAge {
+	if orderAsOf.IsZero() || orderAsOf.After(input.AsOf.UTC()) || input.AsOf.UTC().Sub(orderAsOf) > ProtectionOrderSnapshotMaxAge {
 		batch.Status, batch.Reason, batch.EvidenceHealth = alertShadowStatusStale, alertShadowReasonSourceHealthStale, rpc.AlertEvidenceStale
 		return batch
 	}
@@ -1637,7 +1639,7 @@ func alertShadowMapProtection(input alertShadowProtectionInput, observedAt time.
 		return batch
 	}
 	if input.Summary.Status == rpc.ProtectionCoverageStateUnknown {
-		batch.Status, batch.Reason, batch.EvidenceHealth = alertShadowStatusPartial, alertShadowReasonSourceHealthIncomplete, rpc.AlertEvidencePartial
+		batch.Status, batch.Reason, batch.EvidenceHealth = StatusPartial, alertShadowReasonSourceHealthIncomplete, rpc.AlertEvidencePartial
 		return batch
 	}
 	negativeFingerprint, err := alertShadowFingerprint(struct {
@@ -1668,7 +1670,7 @@ func alertShadowMapProtection(input alertShadowProtectionInput, observedAt time.
 			batch.Status, batch.Reason, batch.EvidenceHealth = alertShadowStatusError, alertShadowReasonCandidateInvalid, rpc.AlertEvidenceError
 			return batch
 		}
-		batch.Observations = append(batch.Observations, alertEpisodeObservation{
+		batch.Observations = append(batch.Observations, EpisodeObservation{
 			EpisodeKey: episodeKey, Source: rpc.AlertSourceProtection, Kind: rpc.AlertKindProtectionGap,
 			PresentationCode: alertProtectionPresentationCode(fact), Active: true, Severity: rpc.AlertSeverityWatch,
 			EvidenceFingerprint: evidenceFingerprint, EvidenceHealth: rpc.AlertEvidenceCurrent,
@@ -1688,10 +1690,10 @@ func alertShadowMapProtection(input alertShadowProtectionInput, observedAt time.
 	return batch
 }
 
-// alertShadowAutomaticEpisodeKey is the opaque identity of the notice for
+// AutomaticEpisodeKey is the opaque identity of the notice for
 // one pre-authorised record: the proposal key and revision, so a new
 // revision is a new notice and a veto or submission recovers the old one.
-func alertShadowAutomaticEpisodeKey(scope alertShadowBrokerScope, notice automaticNoticeKey) (string, error) {
+func AutomaticEpisodeKey(scope BrokerScope, notice AutomaticNotice) (string, error) {
 	return rpc.BuildAlertEpisodeKey(rpc.AlertSourceProtection, rpc.AlertKindProtectionAutomatic, scope.account, scope.mode, notice.Key, alertShadowAutomaticRevision(notice))
 }
 
@@ -1699,7 +1701,7 @@ func alertShadowAutomaticEpisodeKey(scope alertShadowBrokerScope, notice automat
 // revision, or, for a mandate reduction, its breach episode and veto clock
 // (when it started, for what size): a row re-sized within one lot keeps its
 // notice, a material growth or a new session raises a new one.
-func alertShadowAutomaticRevision(notice automaticNoticeKey) string {
+func alertShadowAutomaticRevision(notice AutomaticNotice) string {
 	if notice.Episode != "" {
 		return fmt.Sprintf("episode:%s:clock:%d:qty:%d", notice.Episode, notice.ClockStart.Unix(), notice.ClockQuantity)
 	}
@@ -1711,10 +1713,10 @@ func alertShadowAutomaticRevision(notice automaticNoticeKey) string {
 // the window moving by the notice latency is not new evidence. A deferral or
 // a settling hold is: the same episode stays open with new copy, so the
 // record never reads as recovered while it still waits.
-func alertShadowAutomaticObservation(scope alertShadowBrokerScope, notice automaticNoticeKey, policyFingerprint string, evidenceAsOf, observedAt time.Time) (alertEpisodeObservation, error) {
-	episodeKey, err := alertShadowAutomaticEpisodeKey(scope, notice)
+func alertShadowAutomaticObservation(scope BrokerScope, notice AutomaticNotice, policyFingerprint string, evidenceAsOf, observedAt time.Time) (EpisodeObservation, error) {
+	episodeKey, err := AutomaticEpisodeKey(scope, notice)
 	if err != nil {
-		return alertEpisodeObservation{}, err
+		return EpisodeObservation{}, err
 	}
 	evidenceFingerprint, err := alertShadowFingerprint(struct {
 		Policy   string `json:"policy"`
@@ -1726,27 +1728,27 @@ func alertShadowAutomaticObservation(scope alertShadowBrokerScope, notice automa
 		Hold     string `json:"hold,omitempty"`
 	}{policyFingerprint, notice.Key, alertShadowAutomaticRevision(notice), notice.Bucket, notice.Latched, notice.Deferred, notice.Hold})
 	if err != nil {
-		return alertEpisodeObservation{}, err
+		return EpisodeObservation{}, err
 	}
-	return alertEpisodeObservation{
+	return EpisodeObservation{
 		EpisodeKey: episodeKey, Source: rpc.AlertSourceProtection, Kind: rpc.AlertKindProtectionAutomatic,
-		PresentationCode: alertProtectionAutomaticPresentationCode(notice), Active: true, Severity: rpc.AlertSeverityAct,
+		PresentationCode: ProtectionAutomaticPresentationCode(notice), Active: true, Severity: rpc.AlertSeverityAct,
 		EvidenceFingerprint: evidenceFingerprint, EvidenceHealth: rpc.AlertEvidenceCurrent,
 		Destination: rpc.AlertDestinationAlerts, EvidenceAsOf: evidenceAsOf, ObservedAt: observedAt.UTC(),
 		PolicyFingerprint: policyFingerprint, ProducerDecisionReason: alertShadowDecisionProtectionAutomatic,
 	}, nil
 }
 
-// alertProtectionAutomaticPresentationCode picks the fixed app copy: one
+// ProtectionAutomaticPresentationCode picks the fixed app copy: one
 // code per pre-authorised bucket, with the "now" variant when the latched
 // drawdown brake skipped the veto window. A record that still waits after
 // its window says what it waits for: the settling rule's hold first (it
 // applies only once the freeze is lifted), then the freeze deferral.
-func alertProtectionAutomaticPresentationCode(notice automaticNoticeKey) rpc.AlertPresentationCode {
+func ProtectionAutomaticPresentationCode(notice AutomaticNotice) rpc.AlertPresentationCode {
 	switch {
-	case notice.Hold == automaticNoticeHoldMandate:
+	case notice.Hold == AutomaticNoticeHoldMandate:
 		return rpc.AlertPresentationProtectionAutoHeldMandate
-	case notice.Hold == automaticNoticeHoldUnverified:
+	case notice.Hold == AutomaticNoticeHoldUnverified:
 		return rpc.AlertPresentationProtectionAutoHeldUnverified
 	case notice.Hold != "":
 		return rpc.AlertPresentationProtectionAutoHeld
@@ -1754,25 +1756,25 @@ func alertProtectionAutomaticPresentationCode(notice automaticNoticeKey) rpc.Ale
 		return rpc.AlertPresentationProtectionAutoDeferred
 	}
 	switch notice.Bucket {
-	case preAuthorisedBucketOptionLossExit:
+	case rpc.PreAuthorisedBucketOptionLossExit:
 		if notice.Latched {
 			return rpc.AlertPresentationProtectionAutoOptionLossExitNow
 		}
 		return rpc.AlertPresentationProtectionAutoOptionLossExit
-	case preAuthorisedBucketOptionProfitTrail:
+	case rpc.PreAuthorisedBucketOptionProfitTrail:
 		if notice.Latched {
 			return rpc.AlertPresentationProtectionAutoOptionProfitTrailNow
 		}
 		return rpc.AlertPresentationProtectionAutoOptionProfitTrail
-	case preAuthorisedBucketBudgetReduction:
+	case rpc.PreAuthorisedBucketBudgetReduction:
 		if notice.Latched {
 			return rpc.AlertPresentationProtectionAutoBudgetReductionNow
 		}
 		return rpc.AlertPresentationProtectionAutoBudgetReduction
-	case preAuthorisedBucketCashSweep:
+	case rpc.PreAuthorisedBucketCashSweep:
 		// NeverSkipVeto: the latched brake never places a sweep row now.
 		return rpc.AlertPresentationProtectionAutoCashSweep
-	case preAuthorisedBucketMandateReduction:
+	case rpc.PreAuthorisedBucketMandateReduction:
 		// NeverSkipVeto as well: a reduction to budget always waits.
 		return rpc.AlertPresentationProtectionAutoMandateReduction
 	default:
@@ -1941,7 +1943,7 @@ func sortAlertShadowProtectionOrderFacts(facts []alertShadowProtectionOrderFact)
 	})
 }
 
-type alertShadowDataHealthFact struct {
+type DataHealthFact struct {
 	Root         string    `json:"root"`
 	Status       string    `json:"status"`
 	Cadence      string    `json:"cadence,omitempty"`
@@ -1956,16 +1958,16 @@ type alertShadowDataHealthSemanticFact struct {
 	Code    int    `json:"code,omitempty"`
 }
 
-func alertShadowMapDataHealth(input alertShadowDataHealthInput, observedAt time.Time) alertShadowSourceBatch {
-	policyFingerprint := opaqueIdentity("alert-shadow-data-health-policy", "root-source-v1")
-	batch := alertShadowSourceBatch{
+func alertShadowMapDataHealth(input DataHealthInput, observedAt time.Time) SourceBatch {
+	policyFingerprint := stateio.OpaqueIdentity("alert-shadow-data-health-policy", "root-source-v1")
+	batch := SourceBatch{
 		Source: rpc.AlertSourceDataHealth, Status: alertShadowStatusUnavailable, Reason: alertShadowReasonSourceHealthUnavailable,
 		InputAsOf: input.AsOf.UTC(), ObservedAt: observedAt.UTC(), EvidenceAsOf: input.AsOf.UTC(),
 		EvidenceHealth: rpc.AlertEvidenceUnavailable, FreshUntil: observedAt.UTC().Add(alertShadowDataHealthSilenceHorizon),
 		PolicyFingerprint: policyFingerprint, NegativeSeverity: rpc.AlertSeverityWatch,
-		NegativeDestination: rpc.AlertDestinationAlerts, Scope: input.Scope, Observations: []alertEpisodeObservation{},
+		NegativeDestination: rpc.AlertDestinationAlerts, Scope: input.Scope, Observations: []EpisodeObservation{},
 	}
-	facts, reason, valid, current := alertShadowDataHealthFacts(input)
+	facts, reason, valid, current := DataHealthFacts(input)
 	if !valid {
 		batch.Status, batch.Reason, batch.EvidenceHealth = alertShadowStatusError, reason, rpc.AlertEvidenceError
 		return batch
@@ -2003,9 +2005,9 @@ func alertShadowMapDataHealth(input alertShadowDataHealthInput, observedAt time.
 			batch.Status, batch.Reason, batch.EvidenceHealth = alertShadowStatusError, alertShadowReasonCandidateInvalid, rpc.AlertEvidenceError
 			return batch
 		}
-		batch.Observations = append(batch.Observations, alertEpisodeObservation{
+		batch.Observations = append(batch.Observations, EpisodeObservation{
 			EpisodeKey: episodeKey, Source: rpc.AlertSourceDataHealth, Kind: rpc.AlertKindDataHealth,
-			PresentationCode: alertDataHealthPresentationCode(fact.Root), Active: true, Severity: rpc.AlertSeverityWatch,
+			PresentationCode: DataHealthPresentationCode(fact.Root), Active: true, Severity: rpc.AlertSeverityWatch,
 			EvidenceFingerprint: evidenceFingerprint, EvidenceHealth: rpc.AlertEvidenceCurrent,
 			Destination: rpc.AlertDestinationAlerts, EvidenceAsOf: fact.EvidenceAsOf, ObservedAt: observedAt.UTC(),
 			PolicyFingerprint: policyFingerprint, ProducerDecisionReason: alertShadowDecisionDataHealthActive,
@@ -2014,23 +2016,23 @@ func alertShadowMapDataHealth(input alertShadowDataHealthInput, observedAt time.
 	return batch
 }
 
-func alertShadowDataHealthFacts(input alertShadowDataHealthInput) ([]alertShadowDataHealthFact, string, bool, bool) {
+func DataHealthFacts(input DataHealthInput) ([]DataHealthFact, string, bool, bool) {
 	if input.AsOf.IsZero() {
 		return nil, alertShadowReasonSourceTimeInvalid, false, false
 	}
-	facts := []alertShadowDataHealthFact{}
+	facts := []DataHealthFact{}
 	switch input.GatewayPhase {
-	case alertShadowGatewayConnecting:
+	case GatewayConnecting:
 		if input.Health.Connected {
 			return nil, alertShadowReasonSourceHealthError, false, false
 		}
 		return nil, alertShadowReasonConfirmationPending, true, false
-	case alertShadowGatewayFailed:
+	case GatewayFailed:
 		if input.Health.Connected {
 			return nil, alertShadowReasonSourceHealthError, false, false
 		}
-		facts = append(facts, alertShadowDataHealthFact{Root: "gateway", Status: "unavailable", EvidenceAsOf: input.AsOf.UTC()})
-	case alertShadowGatewayReady:
+		facts = append(facts, DataHealthFact{Root: "gateway", Status: "unavailable", EvidenceAsOf: input.AsOf.UTC()})
+	case GatewayReady:
 		if !input.Health.Connected {
 			return nil, alertShadowReasonSourceHealthError, false, false
 		}
@@ -2076,7 +2078,7 @@ func alertShadowDataHealthFacts(input alertShadowDataHealthInput) ([]alertShadow
 			if evidenceAt.IsZero() {
 				evidenceAt = input.AsOf.UTC()
 			}
-			facts = append(facts, alertShadowDataHealthFact{Root: "subsystem:" + name, Status: status, EvidenceAsOf: evidenceAt})
+			facts = append(facts, DataHealthFact{Root: "subsystem:" + name, Status: status, EvidenceAsOf: evidenceAt})
 		default:
 			return nil, alertShadowReasonSourceHealthError, false, false
 		}
@@ -2093,11 +2095,11 @@ func alertShadowDataHealthFacts(input alertShadowDataHealthInput) ([]alertShadow
 		}
 		row, ok := subsystems[expected.name]
 		if !ok {
-			facts = append(facts, alertShadowDataHealthFact{Root: "subsystem:" + expected.name, Status: "unavailable", EvidenceAsOf: input.AsOf.UTC()})
+			facts = append(facts, DataHealthFact{Root: "subsystem:" + expected.name, Status: "unavailable", EvidenceAsOf: input.AsOf.UTC()})
 			continue
 		}
 		if strings.EqualFold(strings.TrimSpace(row.Status), "disabled") {
-			facts = append(facts, alertShadowDataHealthFact{Root: "subsystem:" + expected.name, Status: "unavailable", EvidenceAsOf: input.AsOf.UTC()})
+			facts = append(facts, DataHealthFact{Root: "subsystem:" + expected.name, Status: "unavailable", EvidenceAsOf: input.AsOf.UTC()})
 		}
 	}
 	if input.Health.Connected {
@@ -2106,7 +2108,7 @@ func alertShadowDataHealthFacts(input alertShadowDataHealthInput) ([]alertShadow
 			return nil, alertShadowReasonSourceHealthError, false, false
 		}
 		if farmStatus != "ready" {
-			facts = append(facts, alertShadowDataHealthFact{Root: "data_farms", Status: farmStatus, EvidenceAsOf: farmEvidenceAt})
+			facts = append(facts, DataHealthFact{Root: "data_farms", Status: farmStatus, EvidenceAsOf: farmEvidenceAt})
 		}
 	}
 	seenQuality := make(map[string]struct{}, len(input.Health.DataQuality))
@@ -2144,13 +2146,13 @@ func alertShadowDataHealthFacts(input alertShadowDataHealthInput) ([]alertShadow
 		if evidenceAt.IsZero() {
 			evidenceAt = input.AsOf.UTC()
 		}
-		facts = append(facts, alertShadowDataHealthFact{Root: "quality:" + surface, Status: status, Cadence: cadence, EvidenceAsOf: evidenceAt})
+		facts = append(facts, DataHealthFact{Root: "quality:" + surface, Status: status, Cadence: cadence, EvidenceAsOf: evidenceAt})
 	}
 	sort.Slice(facts, func(i, j int) bool { return facts[i].Root < facts[j].Root })
 	return facts, alertShadowReasonCurrent, true, true
 }
 
-func alertShadowDataFarmAggregate(input alertShadowDataHealthInput, subsystems map[string]rpc.SubsystemHealth) (string, time.Time, bool) {
+func alertShadowDataFarmAggregate(input DataHealthInput, subsystems map[string]rpc.SubsystemHealth) (string, time.Time, bool) {
 	status := "ready"
 	evidenceAt := input.AsOf.UTC()
 	subsystemUnavailable := false
@@ -2207,7 +2209,7 @@ func alertShadowDataFarmAggregate(input alertShadowDataHealthInput, subsystems m
 	return status, evidenceAt, true
 }
 
-func alertShadowDataHealthSemanticFacts(facts []alertShadowDataHealthFact) []alertShadowDataHealthSemanticFact {
+func alertShadowDataHealthSemanticFacts(facts []DataHealthFact) []alertShadowDataHealthSemanticFact {
 	out := make([]alertShadowDataHealthSemanticFact, 0, len(facts))
 	for _, fact := range facts {
 		out = append(out, alertShadowDataHealthSemanticFact{Root: fact.Root, Status: fact.Status, Cadence: fact.Cadence, Code: fact.Code})
@@ -2215,7 +2217,7 @@ func alertShadowDataHealthSemanticFacts(facts []alertShadowDataHealthFact) []ale
 	return out
 }
 
-func alertDataHealthPresentationCode(root string) rpc.AlertPresentationCode {
+func DataHealthPresentationCode(root string) rpc.AlertPresentationCode {
 	switch root {
 	case "gateway":
 		return rpc.AlertPresentationDataHealthGateway
@@ -2238,15 +2240,15 @@ func alertDataHealthPresentationCode(root string) rpc.AlertPresentationCode {
 	}
 }
 
-func alertShadowMapStress(scope alertShadowBrokerScope, result rpc.StressResult, observedAt time.Time) alertShadowSourceBatch {
-	batch := alertShadowSourceBatch{
+func alertShadowMapStress(scope BrokerScope, result rpc.StressResult, observedAt time.Time) SourceBatch {
+	batch := SourceBatch{
 		Source: rpc.AlertSourceStress, Status: alertShadowStatusUnavailable, Reason: alertShadowReasonSourceHealthUnavailable,
 		InputAsOf: result.AsOf.UTC(), ObservedAt: observedAt.UTC(), EvidenceAsOf: result.AsOf.UTC(),
 		EvidenceHealth: rpc.AlertEvidenceUnavailable, PolicyFingerprint: result.PolicyFingerprint.Key,
 		NegativeEvidenceFingerprint: result.Fingerprint.Key, NegativeDestination: rpc.AlertDestinationAlerts,
 		FreshUntil:   alertShadowStressFreshUntil(result, observedAt),
 		Scope:        scope,
-		Observations: []alertEpisodeObservation{},
+		Observations: []EpisodeObservation{},
 	}
 	covered, health, reason, evidenceAsOf := alertShadowStressHealth(result)
 	batch.Covered = covered
@@ -2260,15 +2262,15 @@ func alertShadowMapStress(scope alertShadowBrokerScope, result rpc.StressResult,
 		batch.Status = alertShadowStatusCurrent
 		batch.Reason = alertShadowReasonCurrent
 	}
-	if result.Fingerprint.Version != rpc.StressFingerprintVersion || !validAlertRegistryFingerprint(result.Fingerprint.Key) {
+	if result.Fingerprint.Version != rpc.StressFingerprintVersion || !ValidRegistryFingerprint(result.Fingerprint.Key) {
 		batch.Covered = false
 		batch.NegativeReady = false
 		batch.Status = alertShadowStatusError
-		batch.Reason = alertShadowReasonEvidenceFingerprintInvalid
+		batch.Reason = ReasonEvidenceFingerprintInvalid
 		batch.EvidenceHealth = rpc.AlertEvidenceError
 		return batch
 	}
-	if result.PolicyFingerprint.Version != risk.StressPolicyFingerprintVersion || !validAlertRegistryFingerprint(result.PolicyFingerprint.Key) {
+	if result.PolicyFingerprint.Version != risk.StressPolicyFingerprintVersion || !ValidRegistryFingerprint(result.PolicyFingerprint.Key) {
 		batch.Covered = false
 		batch.NegativeReady = false
 		batch.Status = alertShadowStatusError
@@ -2300,7 +2302,7 @@ func alertShadowMapStress(scope alertShadowBrokerScope, result rpc.StressResult,
 			batch.EvidenceHealth = rpc.AlertEvidenceError
 			return batch
 		}
-		batch.Observations = append(batch.Observations, alertEpisodeObservation{
+		batch.Observations = append(batch.Observations, EpisodeObservation{
 			EpisodeKey: episodeKey, Source: rpc.AlertSourceStress, Kind: rpc.AlertKindPortfolioRisk,
 			PresentationCode: rpc.AlertPresentationPortfolioStress, Active: true, Severity: severity,
 			EvidenceFingerprint: result.Fingerprint.Key, EvidenceHealth: batch.EvidenceHealth,
@@ -2326,7 +2328,7 @@ func alertShadowMapStress(scope alertShadowBrokerScope, result rpc.StressResult,
 // the synthesized source-level negative, gated by MarginEvidenceObserved: an
 // observed healthy cushion recovers the episode, an unobserved cushion holds
 // it.
-func alertShadowMarginObservation(scope alertShadowBrokerScope, result rpc.StressResult, batch alertShadowSourceBatch, observedAt time.Time) (observation alertEpisodeObservation, active, observed bool) {
+func alertShadowMarginObservation(scope BrokerScope, result rpc.StressResult, batch SourceBatch, observedAt time.Time) (observation EpisodeObservation, active, observed bool) {
 	var worst risk.SignalSeverity
 	for _, sig := range result.Signals {
 		if sig.ID != risk.SignalMarginCushionLow && sig.ID != risk.SignalLookAheadCushionLow {
@@ -2341,20 +2343,20 @@ func alertShadowMarginObservation(scope alertShadowBrokerScope, result rpc.Stres
 	// and never makes an unmeasured cushion observed.
 	observed = worst != "" || result.Portfolio.CushionPct != nil
 	if worst == "" {
-		return alertEpisodeObservation{}, false, observed
+		return EpisodeObservation{}, false, observed
 	}
 	severity, ok := alertShadowStressSeverity(worst)
 	if !ok {
-		return alertEpisodeObservation{}, false, observed
+		return EpisodeObservation{}, false, observed
 	}
 	episodeKey, err := rpc.BuildAlertEpisodeKey(
 		rpc.AlertSourceStress, rpc.AlertKindMarginSafety,
 		scope.account, scope.mode, marginEpisodeIdentity,
 	)
 	if err != nil {
-		return alertEpisodeObservation{}, false, observed
+		return EpisodeObservation{}, false, observed
 	}
-	return alertEpisodeObservation{
+	return EpisodeObservation{
 		EpisodeKey: episodeKey, Source: rpc.AlertSourceStress, Kind: rpc.AlertKindMarginSafety,
 		PresentationCode: rpc.AlertPresentationMarginCushion, Active: true, Severity: severity,
 		EvidenceFingerprint: result.Fingerprint.Key, EvidenceHealth: batch.EvidenceHealth,
@@ -2409,8 +2411,8 @@ func alertShadowStressHealth(result rpc.StressResult) (bool, rpc.AlertEvidenceHe
 		if source.AsOf.IsZero() || source.AsOf.After(result.AsOf) {
 			return false, rpc.AlertEvidenceError, alertShadowReasonSourceTimeInvalid, alertShadowOldestStressSourceTime(result)
 		}
-		if source.Fingerprint == nil || strings.TrimSpace(source.Fingerprint.Version) == "" || !validAlertRegistryFingerprint(source.Fingerprint.Key) {
-			return false, rpc.AlertEvidenceError, alertShadowReasonEvidenceFingerprintInvalid, alertShadowOldestStressSourceTime(result)
+		if source.Fingerprint == nil || strings.TrimSpace(source.Fingerprint.Version) == "" || !ValidRegistryFingerprint(source.Fingerprint.Key) {
+			return false, rpc.AlertEvidenceError, ReasonEvidenceFingerprintInvalid, alertShadowOldestStressSourceTime(result)
 		}
 		if evidenceAsOf.IsZero() || source.AsOf.Before(evidenceAsOf) {
 			evidenceAsOf = source.AsOf.UTC()
@@ -2496,20 +2498,20 @@ func alertShadowStressSeverity(severity risk.SignalSeverity) (rpc.AlertSeverity,
 	}
 }
 
-func alertShadowMapRulebook(scope alertShadowBrokerScope, result rpc.RulesResult, observedAt time.Time) alertShadowSourceBatch {
-	batch := alertShadowSourceBatch{
+func MapRulebook(scope BrokerScope, result rpc.RulesResult, observedAt time.Time) SourceBatch {
+	batch := SourceBatch{
 		Source: rpc.AlertSourceRulebook, Status: alertShadowStatusUnavailable, Reason: alertShadowReasonSourceHealthUnavailable,
 		InputAsOf: result.AsOf.UTC(), ObservedAt: observedAt.UTC(), EvidenceAsOf: result.AsOf.UTC(),
 		EvidenceHealth: rpc.AlertEvidenceUnavailable, FreshUntil: observedAt.UTC().Add(alertShadowRulebookSilenceHorizon),
 		Scope: scope, NegativeDestination: rpc.AlertDestinationMonitor, NegativeSeverity: rpc.AlertSeverityWatch,
-		Observations: []alertEpisodeObservation{},
+		Observations: []EpisodeObservation{},
 	}
 	if !result.Enabled || result.Status == "disabled" {
 		batch.Reason = alertShadowReasonSourceDisabled
 		return batch
 	}
 	if result.PolicyFingerprint == nil || result.PolicyFingerprint.Version != rpc.RulebookPolicyFingerprintVersion ||
-		!validAlertRegistryFingerprint(result.PolicyFingerprint.Key) {
+		!ValidRegistryFingerprint(result.PolicyFingerprint.Key) {
 		batch.Status, batch.Reason, batch.EvidenceHealth = alertShadowStatusError, alertShadowReasonPolicyFingerprintInvalid, rpc.AlertEvidenceError
 		return batch
 	}
@@ -2610,7 +2612,7 @@ func alertShadowMapRulebook(scope alertShadowBrokerScope, result rpc.RulesResult
 	seenRules := make(map[string]struct{}, len(result.Rules))
 	for _, row := range result.Rules {
 		id := strings.TrimSpace(row.ID)
-		number, canonical := alertShadowCanonicalRulebookRow(id)
+		number, canonical := CanonicalRulebookRow(id)
 		if id == "" || id != row.ID || !canonical || row.Number != number {
 			fatal(rpc.AlertEvidenceError, alertShadowReasonCandidateInvalid)
 			continue
@@ -2653,7 +2655,7 @@ func alertShadowMapRulebook(scope alertShadowBrokerScope, result rpc.RulesResult
 			continue
 		case risk.RuleStatusPass, risk.RuleStatusInfo:
 		case risk.RuleStatusNotEvaluated:
-			if !alertShadowRulebookSafeNotEvaluated(row, result) {
+			if !RulebookSafeNotEvaluated(row, result) {
 				fatal(rpc.AlertEvidenceError, alertShadowReasonCandidateInvalid)
 			}
 			// A safely-not-evaluated claim rests on in-result typed authority
@@ -2664,7 +2666,7 @@ func alertShadowMapRulebook(scope alertShadowBrokerScope, result rpc.RulesResult
 			fatal(rpc.AlertEvidenceError, alertShadowReasonCandidateInvalid)
 			continue
 		}
-		for _, dependency := range alertShadowRulebookHealthRelevance[id] {
+		for _, dependency := range RulebookHealthRelevance[id] {
 			if !healthOK[dependency] {
 				uncovered[id] = struct{}{}
 			}
@@ -2686,7 +2688,7 @@ func alertShadowMapRulebook(scope alertShadowBrokerScope, result rpc.RulesResult
 			continue
 		}
 		obsRule[episodeKey] = id
-		batch.Observations = append(batch.Observations, alertEpisodeObservation{
+		batch.Observations = append(batch.Observations, EpisodeObservation{
 			EpisodeKey: episodeKey, Source: rpc.AlertSourceRulebook, Kind: rpc.AlertKindGovernance,
 			PresentationCode: alertRulebookPresentationCode(id), Active: true, Severity: severity,
 			EvidenceFingerprint: evidenceFingerprint, EvidenceHealth: rpc.AlertEvidenceCurrent, Destination: rpc.AlertDestinationMonitor,
@@ -2740,11 +2742,11 @@ func alertShadowMapRulebook(scope alertShadowBrokerScope, result rpc.RulesResult
 	return batch
 }
 
-// alertShadowRulebookHealthRelevance is the conservative operator-approved map
+// RulebookHealthRelevance is the conservative operator-approved map
 // of the input sources each rule's verdict rests on. The regime-conditional
 // rules (3, 4, 12 and 15 since amendment 17) also rest on the regime stage.
 // Rule 19 (amendment 18) reads the broker's account figures alone.
-var alertShadowRulebookHealthRelevance = map[string][]string{
+var RulebookHealthRelevance = map[string][]string{
 	risk.RuleSingleNameExposure:    {"account", "positions"},
 	risk.RuleOptionLinePremium:     {"account", "positions"},
 	risk.RuleCashSellOnly:          {"account", "positions", "regime_stage"},
@@ -2766,7 +2768,7 @@ var alertShadowRulebookHealthRelevance = map[string][]string{
 	risk.RuleEarningsPremiumFreeze: {"account", "positions", "earnings"},
 }
 
-func alertShadowCanonicalRulebookRow(id string) (int, bool) {
+func CanonicalRulebookRow(id string) (int, bool) {
 	for _, row := range alertShadowCanonicalRulebookRows {
 		if row.ID == id {
 			return row.Number, true
@@ -2822,7 +2824,7 @@ func alertRulebookPresentationCode(id string) rpc.AlertPresentationCode {
 	}
 }
 
-func alertShadowRulebookSafeNotEvaluated(row risk.RuleRow, result rpc.RulesResult) bool {
+func RulebookSafeNotEvaluated(row risk.RuleRow, result rpc.RulesResult) bool {
 	switch row.ID {
 	case risk.RuleCatalystCoverage, risk.RuleOverwriteEarnings, risk.RuleEarningsSizeFreeze:
 		return alertShadowRulebookSafeEarningsNotEvaluated(row, result)
@@ -2965,10 +2967,10 @@ func alertShadowRulebookEarningsAuthorityFor(info rpc.EarningsInfo, asOf time.Ti
 	if info.Stale || asOf.IsZero() {
 		return alertShadowEarningsAuthorityInvalid
 	}
-	if validRulebookTerminalEarningsAuthority(info, asOf) {
+	if earnings.ValidTerminalEarningsAuthority(info, asOf) {
 		return alertShadowEarningsAuthorityTerminal
 	}
-	if validRulebookBrokerEarningsAuthority(info, asOf) {
+	if earnings.ValidBrokerEarningsAuthority(info, asOf) {
 		return alertShadowEarningsAuthorityBroker
 	}
 	if validRulebookSecurityTypeEarningsAuthority(info) {
@@ -2988,31 +2990,31 @@ func validRulebookSecurityTypeEarningsAuthority(info rpc.EarningsInfo) bool {
 		info.Reason != risk.EarningsReasonNonIssuerSecurity || info.Date != "" {
 		return false
 	}
-	canonical, nonIssuer := nonIssuerEarningsSecurityType(info.SecurityType)
+	canonical, nonIssuer := earnings.NonIssuerSecurityType(info.SecurityType)
 	return nonIssuer && canonical == info.SecurityType
 }
 
-func alertShadowMapOrderIntegrity(scope alertShadowBrokerScope, input orderIntegrityEvaluation, observedAt time.Time, previous map[string]struct{}) (alertShadowSourceBatch, map[string]struct{}) {
+func alertShadowMapOrderIntegrity(scope BrokerScope, input OrderIntegrityInput, observedAt time.Time, previous map[string]struct{}) (SourceBatch, map[string]struct{}) {
 	evidenceAsOf := input.EvidenceAsOf.UTC()
 	if evidenceAsOf.IsZero() {
 		evidenceAsOf = input.AsOf.UTC()
 	}
-	policyFingerprint := opaqueIdentity("order-integrity-policy", "order-integrity-classifier-v1")
-	batch := alertShadowSourceBatch{
+	policyFingerprint := stateio.OpaqueIdentity("order-integrity-policy", "order-integrity-classifier-v1")
+	batch := SourceBatch{
 		Source: rpc.AlertSourceOrderIntegrity, Status: alertShadowStatusUnavailable, Reason: alertShadowReasonSourceHealthUnavailable,
 		InputAsOf: input.AsOf.UTC(), ObservedAt: observedAt.UTC(), EvidenceAsOf: evidenceAsOf,
 		EvidenceHealth: rpc.AlertEvidenceUnavailable, FreshUntil: observedAt.UTC().Add(alertShadowOrderSilenceHorizon),
 		PolicyFingerprint: policyFingerprint, NegativeSeverity: rpc.AlertSeverityUrgent,
-		NegativeDestination: rpc.AlertDestinationAlerts, Scope: scope, Observations: []alertEpisodeObservation{},
+		NegativeDestination: rpc.AlertDestinationAlerts, Scope: scope, Observations: []EpisodeObservation{},
 	}
 	next := make(map[string]struct{})
 	switch input.Status {
-	case orderIntegrityHealthStale:
+	case OrderIntegrityHealthStale:
 		batch.Status, batch.Reason, batch.EvidenceHealth = alertShadowStatusStale, alertShadowReasonSourceHealthStale, rpc.AlertEvidenceStale
 		return batch, next
-	case orderIntegrityHealthUnavailable:
+	case OrderIntegrityHealthUnavailable:
 		return batch, next
-	case orderIntegrityHealthCurrent:
+	case OrderIntegrityHealthCurrent:
 		if input.EvidenceAsOf.IsZero() || input.EvidenceAsOf.After(input.AsOf) {
 			batch.Status, batch.Reason, batch.EvidenceHealth = alertShadowStatusError, alertShadowReasonSourceTimeInvalid, rpc.AlertEvidenceError
 			return batch, next
@@ -3033,7 +3035,7 @@ func alertShadowMapOrderIntegrity(scope alertShadowBrokerScope, input orderInteg
 			batch.Covered = false
 			return batch, make(map[string]struct{})
 		}
-		confirmationKey := opaqueIdentity("order-integrity-confirmation", routeKey, order.ReconciliationKind,
+		confirmationKey := stateio.OpaqueIdentity("order-integrity-confirmation", routeKey, order.ReconciliationKind,
 			strconv.FormatFloat(order.Remaining, 'g', -1, 64), strconv.FormatFloat(order.ReduceToQuantity, 'g', -1, 64))
 		next[confirmationKey] = struct{}{}
 		if _, confirmed := previous[confirmationKey]; !confirmed {
@@ -3062,7 +3064,7 @@ func alertShadowMapOrderIntegrity(scope alertShadowBrokerScope, input orderInteg
 			batch.Covered = false
 			return batch, make(map[string]struct{})
 		}
-		batch.Observations = append(batch.Observations, alertEpisodeObservation{
+		batch.Observations = append(batch.Observations, EpisodeObservation{
 			EpisodeKey: episodeKey, Source: rpc.AlertSourceOrderIntegrity, Kind: rpc.AlertKindOrderIntegrity,
 			PresentationCode: rpc.AlertPresentationOrderIntegrityMismatch, Active: true, Severity: rpc.AlertSeverityUrgent,
 			EvidenceFingerprint: evidenceFingerprint, EvidenceHealth: rpc.AlertEvidenceCurrent,
@@ -3080,7 +3082,7 @@ func alertShadowMapOrderIntegrity(scope alertShadowBrokerScope, input orderInteg
 	}
 	batch.NegativeEvidenceFingerprint = negativeFingerprint
 	if pending {
-		batch.Status, batch.Reason, batch.EvidenceHealth = alertShadowStatusPartial, alertShadowReasonConfirmationPending, rpc.AlertEvidencePartial
+		batch.Status, batch.Reason, batch.EvidenceHealth = StatusPartial, alertShadowReasonConfirmationPending, rpc.AlertEvidencePartial
 		for i := range batch.Observations {
 			batch.Observations[i].EvidenceHealth = rpc.AlertEvidencePartial
 		}
@@ -3101,27 +3103,27 @@ func sortedAlertShadowKeys(values map[string]struct{}) []string {
 	return out
 }
 
-func alertShadowMapNudges(input alertShadowNudgeInput, observedAt time.Time) (map[rpc.AlertSource]alertShadowSourceBatch, map[rpc.AlertSource]uint64, error) {
+func alertShadowMapNudges(input NudgeInput, observedAt time.Time) (map[rpc.AlertSource]SourceBatch, map[rpc.AlertSource]uint64, error) {
 	result := input.Snapshot
 	policyFingerprint := input.PolicyFingerprint
-	batches := make(map[rpc.AlertSource]alertShadowSourceBatch, len(alertShadowNudgeSources))
+	batches := make(map[rpc.AlertSource]SourceBatch, len(alertShadowNudgeSources))
 	duplicates := make(map[rpc.AlertSource]uint64, len(alertShadowNudgeSources))
 	health := rpc.NormalizeNudgeSourceHealth(result.SourceHealth, len(result.Candidates))
 	validSnapshot := true
 	if _, err := json.Marshal(result); err != nil {
 		validSnapshot = false
 	}
-	policyValid := (policyFingerprint.Version == rpc.RiskConstitutionFingerprintVersion || policyFingerprint.Version == rpc.EffectivePolicyFingerprintVersion) && validAlertRegistryFingerprint(policyFingerprint.Key)
+	policyValid := (policyFingerprint.Version == rpc.RiskConstitutionFingerprintVersion || policyFingerprint.Version == rpc.EffectivePolicyFingerprintVersion) && ValidRegistryFingerprint(policyFingerprint.Key)
 	storeValid, storeReason := alertShadowNudgeStoreHealthValid(input.StoreHealth, result.AsOf)
 	for _, source := range alertShadowNudgeSources {
 		covered, evidenceHealth, reason, evidenceAsOf := alertShadowNudgeHealth(source, result.AsOf, health, input.StoreHealth)
-		batch := alertShadowSourceBatch{
+		batch := SourceBatch{
 			Source: source, Status: alertShadowStatusForEvidence(evidenceHealth), Reason: reason,
 			InputAsOf: result.AsOf.UTC(), ObservedAt: observedAt.UTC(), EvidenceAsOf: evidenceAsOf,
 			EvidenceHealth: evidenceHealth, PolicyFingerprint: policyFingerprint.Key,
 			FreshUntil: observedAt.UTC().Add(alertShadowNudgeSilenceHorizon),
 			Scope:      input.Scope,
-			Covered:    covered, NegativeReady: policyValid && !evidenceAsOf.IsZero(), Observations: []alertEpisodeObservation{},
+			Covered:    covered, NegativeReady: policyValid && !evidenceAsOf.IsZero(), Observations: []EpisodeObservation{},
 		}
 		if covered {
 			batch.Status = alertShadowStatusCurrent
@@ -3153,7 +3155,7 @@ func alertShadowMapNudges(input alertShadowNudgeInput, observedAt time.Time) (ma
 		return batches, duplicates, nil
 	}
 
-	seen := make(map[string]alertEpisodeObservation)
+	seen := make(map[string]EpisodeObservation)
 	invalidSources := make(map[rpc.AlertSource]bool, len(alertShadowNudgeSources))
 	for _, wireCandidate := range result.Candidates {
 		canonical, err := risk.CanonicalizeNudgeCandidate(risk.NudgeCandidate{
@@ -3197,7 +3199,7 @@ func alertShadowMapNudges(input alertShadowNudgeInput, observedAt time.Time) (ma
 		}
 		severity, severityOK := alertShadowNudgeSeverity(canonical.Severity)
 		destination, destinationOK := alertShadowNudgeDestination(canonical.Destination)
-		if !severityOK || !destinationOK || !validAlertRegistryFingerprint(canonical.Fingerprint) {
+		if !severityOK || !destinationOK || !ValidRegistryFingerprint(canonical.Fingerprint) {
 			batch := batches[source]
 			batch.Covered = false
 			batch.Status = alertShadowStatusError
@@ -3215,7 +3217,7 @@ func alertShadowMapNudges(input alertShadowNudgeInput, observedAt time.Time) (ma
 			return nil, nil, err
 		}
 		batch := batches[source]
-		observation := alertEpisodeObservation{
+		observation := EpisodeObservation{
 			EpisodeKey: episodeKey, Source: source, Kind: kind, Active: true, Severity: severity,
 			PresentationCode: alertNudgePresentationCode(canonical.Kind), EvidenceFingerprint: canonical.Fingerprint,
 			EvidenceHealth: candidateEvidenceHealth, Destination: destination, EvidenceAsOf: canonical.OccurredAt.UTC(),
@@ -3401,7 +3403,7 @@ func alertNudgePresentationCode(kind string) rpc.AlertPresentationCode {
 	}
 }
 
-func alertShadowCandidateMatchesScope(candidate rpc.AlertCandidate, scope alertShadowBrokerScope) bool {
+func alertShadowCandidateMatchesScope(candidate rpc.AlertCandidate, scope BrokerScope) bool {
 	if !scope.valid() {
 		return false
 	}
@@ -3458,7 +3460,7 @@ func alertShadowStatusForEvidence(health rpc.AlertEvidenceHealth) string {
 	case rpc.AlertEvidenceCurrent:
 		return alertShadowStatusCurrent
 	case rpc.AlertEvidencePartial:
-		return alertShadowStatusPartial
+		return StatusPartial
 	case rpc.AlertEvidenceStale:
 		return alertShadowStatusStale
 	case rpc.AlertEvidenceUnavailable:
@@ -3485,7 +3487,7 @@ func alertShadowEvidenceRank(health rpc.AlertEvidenceHealth) int {
 	}
 }
 
-func alertShadowStressInputFingerprint(scope alertShadowBrokerScope, result rpc.StressResult) (string, error) {
+func alertShadowStressInputFingerprint(scope BrokerScope, result rpc.StressResult) (string, error) {
 	type sourceHealth struct {
 		Source      string           `json:"source"`
 		Status      string           `json:"status"`
@@ -3521,7 +3523,7 @@ func alertShadowStressInputFingerprint(scope alertShadowBrokerScope, result rpc.
 	})
 }
 
-func alertShadowRegimeInputFingerprint(scope alertShadowBrokerScope, result rpc.RegimeSnapshotResult) (string, error) {
+func alertShadowRegimeInputFingerprint(scope BrokerScope, result rpc.RegimeSnapshotResult) (string, error) {
 	type sourceHealth struct {
 		Source       string    `json:"source"`
 		Status       string    `json:"status"`
@@ -3558,7 +3560,7 @@ func alertShadowRegimeInputFingerprint(scope alertShadowBrokerScope, result rpc.
 	}{scope.account, scope.mode, result.AsOf.UTC(), result.Fingerprint, result.Lifecycle, authority, health})
 }
 
-func alertShadowProtectionInputFingerprint(input alertShadowProtectionInput) (string, error) {
+func alertShadowProtectionInputFingerprint(input ProtectionInput) (string, error) {
 	type rowState struct {
 		Underlying string `json:"underlying"`
 		State      string `json:"state"`
@@ -3611,7 +3613,7 @@ func alertShadowProtectionInputFingerprint(input alertShadowProtectionInput) (st
 		input.OrderSnapshotComplete, rows, facts, valid, automatic})
 }
 
-func alertShadowDataHealthInputFingerprint(input alertShadowDataHealthInput) (string, error) {
+func DataHealthInputFingerprint(input DataHealthInput) (string, error) {
 	type subsystem struct {
 		Name   string `json:"name"`
 		Status string `json:"status"`
@@ -3652,12 +3654,12 @@ func alertShadowDataHealthInputFingerprint(input alertShadowDataHealthInput) (st
 		}
 		return farms[i].Status < farms[j].Status
 	})
-	facts, reason, valid, current := alertShadowDataHealthFacts(input)
+	facts, reason, valid, current := DataHealthFacts(input)
 	return alertShadowFingerprint(struct {
 		Account               string                              `json:"account"`
 		Mode                  string                              `json:"mode"`
 		Connected             bool                                `json:"connected"`
-		GatewayPhase          alertShadowGatewayPhase             `json:"gateway_phase"`
+		GatewayPhase          GatewayPhase                        `json:"gateway_phase"`
 		ProposalsExpected     bool                                `json:"proposals_expected"`
 		OpportunitiesExpected bool                                `json:"opportunities_expected"`
 		Subsystems            []subsystem                         `json:"subsystems"`
@@ -3671,7 +3673,7 @@ func alertShadowDataHealthInputFingerprint(input alertShadowDataHealthInput) (st
 		input.OpportunitiesExpected, subsystems, qualities, farms, alertShadowDataHealthSemanticFacts(facts), reason, valid, current})
 }
 
-func alertShadowNudgeInputFingerprint(input alertShadowNudgeInput) (string, error) {
+func alertShadowNudgeInputFingerprint(input NudgeInput) (string, error) {
 	result := input.Snapshot
 	type candidate struct {
 		Fingerprint string    `json:"fingerprint"`
@@ -3708,7 +3710,7 @@ func alertShadowNudgeInputFingerprint(input alertShadowNudgeInput) (string, erro
 	})
 }
 
-func alertShadowRulebookInputFingerprint(scope alertShadowBrokerScope, result rpc.RulesResult) (string, error) {
+func alertShadowRulebookInputFingerprint(scope BrokerScope, result rpc.RulesResult) (string, error) {
 	type healthRow struct {
 		Source string    `json:"source"`
 		Status string    `json:"status"`
@@ -3734,7 +3736,7 @@ func alertShadowRulebookInputFingerprint(scope alertShadowBrokerScope, result rp
 	})
 }
 
-func alertShadowOrderIntegrityInputFingerprint(scope alertShadowBrokerScope, input orderIntegrityEvaluation) (string, error) {
+func alertShadowOrderIntegrityInputFingerprint(scope BrokerScope, input OrderIntegrityInput) (string, error) {
 	type orderFact struct {
 		Route       string    `json:"route"`
 		Kind        string    `json:"kind"`
@@ -3766,7 +3768,7 @@ func alertShadowOrderIntegrityInputFingerprint(scope alertShadowBrokerScope, inp
 	}{scope.account, scope.mode, input.AsOf.UTC(), input.Status, input.EvidenceAsOf.UTC(), facts})
 }
 
-func alertShadowObservationsEquivalent(left, right alertEpisodeObservation) bool {
+func alertShadowObservationsEquivalent(left, right EpisodeObservation) bool {
 	leftJSON, leftErr := json.Marshal(left)
 	rightJSON, rightErr := json.Marshal(right)
 	return leftErr == nil && rightErr == nil && string(leftJSON) == string(rightJSON)

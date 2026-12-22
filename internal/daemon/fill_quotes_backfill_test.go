@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -37,7 +38,7 @@ func TestExecutionsBackfillRunsOncePerBrokerSessionAndRetainsWithoutAQuote(t *te
 	rt.fx = func(context.Context, string) (string, *float64, string, string) { return "USD", new(1.0), "cached", "" }
 
 	status := rpc.TradingStatus{Account: "DU1234567", Mode: rpc.AccountModePaper, ClientID: 15, GatewayPort: 4002}
-	scope := brokerStateScope{Account: status.Account, Mode: status.Mode}
+	scope := stateio.BrokerScope{Account: status.Account, Mode: status.Mode}
 	today := backfillTestExecution("exec-today", "20260905-11:59:00", 15)
 	earlier := backfillTestExecution("exec-earlier", "20260902-15:30:00", 0)
 
@@ -115,7 +116,7 @@ func TestExecutionsBackfillWaitsForACurrentDayAnswer(t *testing.T) {
 	t.Parallel()
 	s, _ := newFillQuoteTestServer(t, filepath.Join(t.TempDir(), "daemon.db"))
 	status := rpc.TradingStatus{Account: "DU1234567", Mode: rpc.AccountModePaper, ClientID: 15, GatewayPort: 4002}
-	scope := brokerStateScope{Account: status.Account, Mode: status.Mode}
+	scope := stateio.BrokerScope{Account: status.Account, Mode: status.Mode}
 	var filters []ibkrlib.ExecutionsFilter
 	fetch := func(context.Context, string, ibkrlib.ExecutionsFilter, time.Duration) (ibkrlib.ExecutionsSnapshot, error) {
 		return ibkrlib.ExecutionsSnapshot{}, context.DeadlineExceeded

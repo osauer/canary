@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/discover"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
@@ -110,7 +111,7 @@ type fillQuoteFetch func(ctx context.Context, account string, filter ibkrlib.Exe
 // for the same account, broker mode and API client once another client
 // appears, and otherClientsSeenAt is the poll that first saw one.
 type fillQuotePoll struct {
-	scope              brokerStateScope
+	scope              stateio.BrokerScope
 	clientID           int
 	at                 time.Time
 	complete           bool
@@ -236,7 +237,7 @@ func (rt *fillQuoteRuntime) recordPoll(p fillQuotePoll) {
 // mode and client scope, and a blank poll otherwise.
 func (rt *fillQuoteRuntime) pollFor(status rpc.TradingStatus) fillQuotePoll {
 	poll := rt.pollStatus()
-	if !sameBrokerScope(poll.scope, recordScope(status.Broker, status.Account, status.Mode)) || poll.clientID != status.ClientID {
+	if !sameBrokerScope(poll.scope, stateio.RecordScope(status.Broker, status.Account, status.Mode)) || poll.clientID != status.ClientID {
 		return fillQuotePoll{}
 	}
 	return poll
@@ -339,7 +340,7 @@ func (rt *fillQuoteRuntime) retryCaptured() {
 // list returns the retained records of one account and mode, ascending by
 // execution time.
 func (rt *fillQuoteRuntime) list(account, mode string) []rpc.FillQuoteRecord {
-	if rt == nil || !brokerScopeAccountConcrete(account) {
+	if rt == nil || !stateio.BrokerScopeAccountConcrete(account) {
 		return nil
 	}
 	account = strings.ToUpper(strings.TrimSpace(account))
@@ -376,8 +377,8 @@ func (rt *fillQuoteRuntime) list(account, mode string) []rpc.FillQuoteRecord {
 // no execution it found still waits for its capture. The caller pins the
 // poll's broker authority so a replacement answer cannot inherit its proof.
 // The mandate's flow check reads it (mandateTradesExplain).
-func (rt *fillQuoteRuntime) fillsBetween(scope brokerStateScope, from, to time.Time, authority *orderPreviewBrokerAuthority) ([]rpc.FillQuoteRecord, bool) {
-	if rt == nil || !brokerScopeAccountConcrete(scope.Account) {
+func (rt *fillQuoteRuntime) fillsBetween(scope stateio.BrokerScope, from, to time.Time, authority *orderPreviewBrokerAuthority) ([]rpc.FillQuoteRecord, bool) {
+	if rt == nil || !stateio.BrokerScopeAccountConcrete(scope.Account) {
 		return nil, false
 	}
 	account := strings.ToUpper(strings.TrimSpace(scope.Account))
@@ -410,7 +411,7 @@ func (rt *fillQuoteRuntime) fillsBetween(scope brokerStateScope, from, to time.T
 
 // mandateFillsBetween rejects a poll from a departed physical broker session,
 // even when its account and mode still match after a reconnect.
-func (s *Server) mandateFillsBetween(scope brokerStateScope, from, to time.Time) ([]rpc.FillQuoteRecord, bool) {
+func (s *Server) mandateFillsBetween(scope stateio.BrokerScope, from, to time.Time) ([]rpc.FillQuoteRecord, bool) {
 	rt := s.accounts.fillQuotes
 	if rt == nil {
 		return nil, false
@@ -778,8 +779,8 @@ func (s *Server) pollAccountExecutions(ctx context.Context) {
 	ep := s.endpoint
 	s.mu.Unlock()
 	status := s.fillQuoteAccountStatus(ep)
-	outcome := fillQuotePoll{at: now, scope: recordScope(status.Broker, status.Account, status.Mode), clientID: status.ClientID}
-	if !brokerScopeAccountConcrete(status.Account) {
+	outcome := fillQuotePoll{at: now, scope: stateio.RecordScope(status.Broker, status.Account, status.Mode), clientID: status.ClientID}
+	if !stateio.BrokerScopeAccountConcrete(status.Account) {
 		outcome.err = "account_unknown"
 		rt.recordPoll(outcome)
 		return
@@ -796,7 +797,7 @@ func (s *Server) pollAccountExecutions(ctx context.Context) {
 
 // fillQuoteBackfillMark is the broker session whose backfill completed.
 type fillQuoteBackfillMark struct {
-	scope    brokerStateScope
+	scope    stateio.BrokerScope
 	clientID int
 	epoch    uint64
 	done     bool
@@ -804,14 +805,14 @@ type fillQuoteBackfillMark struct {
 
 // backfillDue reports whether this broker session still owes its
 // earlier-days request.
-func (rt *fillQuoteRuntime) backfillDue(scope brokerStateScope, clientID int, epoch uint64) bool {
+func (rt *fillQuoteRuntime) backfillDue(scope stateio.BrokerScope, clientID int, epoch uint64) bool {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	m := rt.backfill
 	return !(m.done && sameBrokerScope(m.scope, scope) && m.clientID == clientID && m.epoch == epoch)
 }
 
-func (rt *fillQuoteRuntime) markBackfilled(scope brokerStateScope, clientID int, epoch uint64) {
+func (rt *fillQuoteRuntime) markBackfilled(scope stateio.BrokerScope, clientID int, epoch uint64) {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	rt.backfill = fillQuoteBackfillMark{scope: scope, clientID: clientID, epoch: epoch, done: true}
@@ -1038,7 +1039,7 @@ func (s *Server) handleReportingCosts(_ context.Context, req *rpc.Request) (*rpc
 	ep := s.endpoint
 	s.mu.Unlock()
 	status := s.fillQuoteAccountStatus(ep)
-	if !brokerScopeAccountConcrete(status.Account) {
+	if !stateio.BrokerScopeAccountConcrete(status.Account) {
 		return nil, errBadRequest("execution costs unavailable: select one concrete broker account")
 	}
 	var records []rpc.FillQuoteRecord

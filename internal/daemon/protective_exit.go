@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -295,7 +296,7 @@ func brokerOrderIsTarget(order ibkrlib.OrderLifecycleEvent, target orderPreviewR
 // moved after the snapshot counts too, so two exits of one line admitted
 // within that window cannot both pass; a row the snapshot shows is paired,
 // never counted twice.
-func protectiveExitInventoryFromSnapshot(snapshot ibkrlib.OpenOrderSnapshot, journal journalInventory, scope brokerStateScope, draft rpc.OrderDraft, target orderPreviewReplaceTarget) protectiveExitInventory {
+func protectiveExitInventoryFromSnapshot(snapshot ibkrlib.OpenOrderSnapshot, journal journalInventory, scope stateio.BrokerScope, draft rpc.OrderDraft, target orderPreviewReplaceTarget) protectiveExitInventory {
 	inv := protectiveExitInventory{Current: true}
 	views := journal.views
 	working := brokerWorkingOrders(snapshot, views, scope)
@@ -416,7 +417,7 @@ func (s *Server) captureProtectiveExitInventory(ctx context.Context, status rpc.
 	if s == nil || ctx == nil || (!protectiveStockExitCandidate(draft, position) && !deltaReductionCandidate(draft, position)) {
 		return protectiveExitInventory{}
 	}
-	want := recordScope(status.Broker, status.Account, status.Mode)
+	want := stateio.RecordScope(status.Broker, status.Account, status.Mode)
 	journal, journaled := s.journalOrderViewsForInventory()
 	snapshot, scope, err := s.brokerOpenOrderInventory(ctx, !journaled)
 	if err != nil || !sameBrokerScope(scope, want) {
@@ -488,7 +489,7 @@ type protectiveExitBook struct {
 	read     bool
 	ok       bool
 	snapshot ibkrlib.OpenOrderSnapshot
-	scope    brokerStateScope
+	scope    stateio.BrokerScope
 }
 
 // protectiveExitRowBlocker is protectiveExitProposalBlocker for one generated

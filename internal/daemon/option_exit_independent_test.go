@@ -14,6 +14,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/strategy"
@@ -106,7 +107,7 @@ func TestOptionExitIndependentManagementRetainsCombinedExposureAndEconomicRole(t
 		t.Fatal(err)
 	}
 	engine := &proposalEngine{}
-	proposals, _ := engine.generate(context.Background(), pol, rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, optionExitTestTime())
+	proposals, _ := engine.generate(context.Background(), pol, rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, optionExitTestTime())
 	after, err := json.Marshal(pos)
 	if err != nil {
 		t.Fatal(err)
@@ -187,10 +188,10 @@ func TestOptionExitIndependentManagementCannotUseCachedFastPath(t *testing.T) {
 		t.Fatal("expected generated fixture")
 	}
 	p.OptionExit.ExitManagement = "independent"
-	scope := brokerStateScope{Account: "test-account", Mode: "paper"}
+	scope := stateio.BrokerScope{Account: "test-account", Mode: "paper"}
 	engine := &proposalEngine{
 		now:   optionExitTestTime,
-		scope: func() brokerStateScope { return scope },
+		scope: func() stateio.BrokerScope { return scope },
 		snapshot: rpc.TradeProposalSnapshot{
 			Kind: rpc.TradeProposalSnapshotKind, Revision: "fixture-revision", AsOf: now,
 			AccountID: scope.Account, AccountMode: scope.Mode, Proposals: []rpc.TradeProposal{p},

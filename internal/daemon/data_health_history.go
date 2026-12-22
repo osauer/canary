@@ -10,6 +10,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -43,7 +44,7 @@ func (s *Server) loadDataHealthHistory() {
 	if s.marketCaches.marketEvents != nil {
 		borrowFeeReceipt = s.marketCaches.marketEvents.borrowFeeReceiptAt()
 	}
-	raw, ok, err := loadMarketState(s.coreStore, "data-health-diagnostics", dataHealthHistoryKind)
+	raw, ok, err := stateio.LoadMarketState(s.coreStore, "data-health-diagnostics", dataHealthHistoryKind)
 	var records []dataHealthDiagnostic
 	if err == nil && ok && (len(raw) > 2<<20 || json.Unmarshal(raw, &records) != nil || len(records) > 2048) {
 		err = errors.New("invalid data health history")
@@ -139,7 +140,7 @@ func (s *Server) persistDataHealthHistory(ctx context.Context) {
 		err = errors.New("data health history limit")
 	}
 	if err == nil {
-		err = saveMarketDocument(ctx, s.coreStore, "data-health-diagnostics", dataHealthHistoryKind, raw)
+		err = stateio.SaveMarketDocument(ctx, s.coreStore, "data-health-diagnostics", dataHealthHistoryKind, raw)
 	}
 	s.marketCaches.dataHealth.mu.Lock()
 	defer s.marketCaches.dataHealth.mu.Unlock()

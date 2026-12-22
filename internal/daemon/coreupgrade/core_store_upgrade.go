@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -109,12 +110,14 @@ func (o coreSchemaUpgradeOps) reached(phase string) error {
 	return nil
 }
 
-func coreSchemaUpgradeManifestPath(databasePath string) string {
+// ManifestPath returns the durable schema-upgrade manifest path for databasePath.
+func ManifestPath(databasePath string) string {
 	return databasePath + ".upgrade.json"
 }
 
-func coreSchemaUpgradePending(databasePath string) (bool, error) {
-	path := coreSchemaUpgradeManifestPath(databasePath)
+// Pending reports whether an interrupted schema upgrade manifest exists for databasePath.
+func Pending(databasePath string) (bool, error) {
+	path := ManifestPath(databasePath)
 	info, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
@@ -128,7 +131,9 @@ func coreSchemaUpgradePending(databasePath string) (bool, error) {
 	return true, nil
 }
 
-func ensureCoreStoreSchemaCurrent(ctx context.Context, databasePath string, minimum *corestore.AuthorityHead, now time.Time) (*corestore.AuthorityHead, error) {
+// EnsureCurrent upgrades databasePath to the current corestore schema if required,
+// resuming any interrupted durable upgrade boundary.
+func EnsureCurrent(ctx context.Context, databasePath string, minimum *corestore.AuthorityHead, now time.Time) (*corestore.AuthorityHead, error) {
 	return ensureCoreStoreSchemaCurrentWithOps(ctx, databasePath, minimum, now, productionCoreSchemaUpgradeOps())
 }
 
@@ -182,7 +187,7 @@ func ensureCoreStoreSchemaCurrentWithOps(
 		// Close the ordinary commit-observer crash window before binding the
 		// upgrade intent. From this point the manifest requires exact equality.
 		if inspection.Head != *minimum {
-			if err := writeAuthorityWatermark(path+".head", inspection.Head); err != nil {
+			if err := stateio.WriteAuthorityWatermark(path+".head", inspection.Head); err != nil {
 				return nil, fmt.Errorf("synchronize pre-upgrade authority watermark: %w", err)
 			}
 			minimum = authorityHeadPointer(inspection.Head)
@@ -363,7 +368,7 @@ func ensureCoreStoreSchemaCurrentWithOps(
 	} else {
 		switch *minimum {
 		case manifest.SourceHead:
-			if err := writeAuthorityWatermark(path+".head", candidateHead); err != nil {
+			if err := stateio.WriteAuthorityWatermark(path+".head", candidateHead); err != nil {
 				return nil, fmt.Errorf("arm upgraded authority watermark: %w", err)
 			}
 			minimum = authorityHeadPointer(candidateHead)
@@ -401,7 +406,7 @@ func ensureCoreStoreSchemaCurrentWithOps(
 	if err := ops.reached(coreSchemaPhaseRenamed); err != nil {
 		return nil, err
 	}
-	if err := syncPrivateDirectory(filepath.Dir(path)); err != nil {
+	if err := stateio.SyncPrivateDirectory(filepath.Dir(path)); err != nil {
 		return nil, fmt.Errorf("sync upgraded authority publication: %w", err)
 	}
 	if err := ops.reached(coreSchemaPhaseSynced); err != nil {
@@ -444,7 +449,7 @@ func finalizePublishedCoreSchemaUpgrade(
 	if liveDigest != manifest.CandidateSHA256 || liveBytes != manifest.CandidateBytes {
 		return nil, fmt.Errorf("published schema upgrade fingerprint changed")
 	}
-	if err := syncPrivateDirectory(filepath.Dir(databasePath)); err != nil {
+	if err := stateio.SyncPrivateDirectory(filepath.Dir(databasePath)); err != nil {
 		return nil, err
 	}
 	if err := ops.reached(coreSchemaPhaseVerified); err != nil {
@@ -625,7 +630,7 @@ func coreSchemaUpgradeArtifactPaths(databasePath string, manifest coreSchemaUpgr
 
 func loadCoreSchemaUpgradeManifest(databasePath string) (coreSchemaUpgradeManifest, bool, error) {
 	var manifest coreSchemaUpgradeManifest
-	path := coreSchemaUpgradeManifestPath(databasePath)
+	path := ManifestPath(databasePath)
 	info, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return manifest, false, nil
@@ -662,21 +667,21 @@ func writeCoreSchemaUpgradeManifest(databasePath string, manifest coreSchemaUpgr
 	if err != nil {
 		return fmt.Errorf("encode schema upgrade manifest: %w", err)
 	}
-	path := coreSchemaUpgradeManifestPath(databasePath)
-	if err := writePrivateStateAtomic(path, append(raw, '\n')); err != nil {
+	path := ManifestPath(databasePath)
+	if err := stateio.WritePrivateStateAtomic(path, append(raw, '\n')); err != nil {
 		return fmt.Errorf("write schema upgrade manifest: %w", err)
 	}
-	if err := syncPrivateFile(path); err != nil {
+	if err := stateio.SyncPrivateFile(path); err != nil {
 		return fmt.Errorf("sync schema upgrade manifest: %w", err)
 	}
-	if err := syncPrivateDirectory(filepath.Dir(path)); err != nil {
+	if err := stateio.SyncPrivateDirectory(filepath.Dir(path)); err != nil {
 		return fmt.Errorf("sync schema upgrade manifest directory: %w", err)
 	}
 	return nil
 }
 
 func removeCoreSchemaUpgradeManifest(databasePath string) error {
-	path := coreSchemaUpgradeManifestPath(databasePath)
+	path := ManifestPath(databasePath)
 	info, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -690,7 +695,7 @@ func removeCoreSchemaUpgradeManifest(databasePath string) error {
 	if err := os.Remove(path); err != nil {
 		return fmt.Errorf("remove completed schema upgrade manifest: %w", err)
 	}
-	return syncPrivateDirectory(filepath.Dir(path))
+	return stateio.SyncPrivateDirectory(filepath.Dir(path))
 }
 
 func validateCoreSchemaUpgradeManifest(manifest coreSchemaUpgradeManifest) error {
@@ -783,7 +788,7 @@ func hashPrivateUpgradeArtifact(path string) (string, int64, error) {
 	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 {
 		return "", 0, fmt.Errorf("upgrade artifact must be a private regular file")
 	}
-	return hashRegularFile(path, info)
+	return stateio.HashRegularFile(path, info)
 }
 
 func upgradeArtifactMissing(path string) (bool, error) {

@@ -7,12 +7,13 @@ import (
 	"context"
 	"math"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // A mandate belongs to one owner-signed queue and its resulting broker order.
 // Neither an arbitrary existing stop nor a later holding inherits it.
-func (s *Server) fullPositionStopMandates(scope brokerStateScope, views []rpc.OrderView) map[string]bool {
+func (s *Server) fullPositionStopMandates(scope stateio.BrokerScope, views []rpc.OrderView) map[string]bool {
 	out := map[string]bool{}
 	if s == nil || s.engines.tradeProposals == nil {
 		return out

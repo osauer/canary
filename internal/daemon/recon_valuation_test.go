@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/broker"
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/flexstmt"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -18,7 +20,7 @@ import (
 func TestReconLegacySampleNeedsValuationBasis(t *testing.T) {
 	s := newReconV3TestServer(t)
 	now := time.Now().UTC()
-	scope := brokerStateScope{Account: "U1234567", Mode: rpc.AccountModeLive}
+	scope := stateio.BrokerScope{Account: "U1234567", Mode: rpc.AccountModeLive}
 	s.policies.riskCapital.Observe(98000, now, s.policies.riskPolicies.snapshot().policy, scope, true)
 	day := utcDate(now.Year(), now.Month(), now.Day())
 	got := s.reconEquityCheck(retainedStatementMerge{equityByDay: map[string]flexstmt.EquityRow{"day": {ReportDate: day, TotalBase: 100000}}}, scope)
@@ -114,7 +116,7 @@ func TestReconValuationEvidenceSurvivesRestartAndIsScoped(t *testing.T) {
 	store, pol, now := recoveryStore(t)
 	row, statement, sample := reconValuationFixture()
 	*now = sample.AsOf
-	store.ObserveWithValuation(sample.EquityBase, mandatePnLReading{}, sample.AsOf, pol, testLiveObserveScope, true, &sample)
+	store.ObserveWithValuation(sample.EquityBase, riskcapital.MandatePnLReading{}, sample.AsOf, pol, testLiveObserveScope, true, &sample)
 	check := compareReconValuation(row, statement, sample)
 	rep := &rpc.ReconResult{ReportID: "recon-test-evidence", Equity: check}
 	if err := store.RetainReconValuation(rep, testLiveObserveScope); err != nil {
@@ -122,7 +124,7 @@ func TestReconValuationEvidenceSurvivesRestartAndIsScoped(t *testing.T) {
 	}
 	// The caller's maps must not mutate retained evidence.
 	sample.Currencies["USD"] = rpc.ReconNativeValuation{Equity: 1, FXRate: 1}
-	restarted := newRiskCapitalStore(func() time.Time { return *now }, nil)
+	restarted := riskcapital.NewStore(func() time.Time { return *now }, nil)
 	if err := restarted.BindCore(t.Context(), store.CoreStoreForTest()); err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +172,7 @@ func TestReconIncompleteLaterSampleKeepsDayComparable(t *testing.T) {
 	row, statement, complete := reconValuationFixture()
 	observe := func(sample rpc.ReconRuntimeValuation) {
 		*now = sample.AsOf
-		store.ObserveWithValuation(sample.EquityBase, mandatePnLReading{}, sample.AsOf, pol, testLiveObserveScope, true, &sample)
+		store.ObserveWithValuation(sample.EquityBase, riskcapital.MandatePnLReading{}, sample.AsOf, pol, testLiveObserveScope, true, &sample)
 	}
 	kept := func() rpc.ReconRuntimeValuation {
 		ctx, err := store.ReplayContextForScope(testLiveObserveScope)
@@ -181,7 +183,7 @@ func TestReconIncompleteLaterSampleKeepsDayComparable(t *testing.T) {
 	}
 	observe(complete)
 
-	late := cloneReconValuation(complete)
+	late := riskcapital.CloneReconValuation(complete)
 	late.AsOf = complete.AsOf.Add(time.Hour + 59*time.Minute + 53*time.Second)
 	late.Positions[0].ObservedAt = late.AsOf.Add(10 * time.Second)
 	late.Reason = "runtime_position_basis_missing"
@@ -194,7 +196,7 @@ func TestReconIncompleteLaterSampleKeepsDayComparable(t *testing.T) {
 	}
 
 	// A later complete sample is better evidence and replaces the earlier one.
-	later := cloneReconValuation(complete)
+	later := riskcapital.CloneReconValuation(complete)
 	later.AsOf = late.AsOf.Add(time.Second)
 	later.Positions[0].ObservedAt = later.AsOf
 	observe(later)
@@ -249,7 +251,7 @@ func TestReconCapturesBrokerBasisWithoutInventingMissingRates(t *testing.T) {
 func TestReconBacktestSeparatesRawFromComparableDifference(t *testing.T) {
 	row, st, sample := reconValuationFixture()
 	merged := mergeRetainedStatements([]flexstmt.Statement{st})
-	ctx := capitalReplayContext{DailyEquity: map[string]float64{"2026-09-23": sample.EquityBase}, DailyValuation: map[string]rpc.ReconRuntimeValuation{"2026-09-23": sample}}
+	ctx := riskcapital.CapitalReplayContext{DailyEquity: map[string]float64{"2026-09-23": sample.EquityBase}, DailyValuation: map[string]rpc.ReconRuntimeValuation{"2026-09-23": sample}}
 	got := buildCapitalReplay(merged, ctx, 10, 20, 100000, time.Time{})
 	if got.SameDayComparisons != 1 || got.MaxSameDayDivergencePct == nil || *got.MaxSameDayDivergencePct != 0 || got.MaxRawSameDayDivergencePct == nil || *got.MaxRawSameDayDivergencePct != -2 {
 		t.Fatalf("replay=%+v", got)
@@ -266,8 +268,8 @@ func TestReconLatestStatementCannotBorrowOlderComparableEvidence(t *testing.T) {
 	row, statement, sample := reconValuationFixture()
 	now := sample.AsOf.Add(24 * time.Hour)
 	s.policies.riskCapital.SetNow(func() time.Time { return now })
-	scope := brokerStateScope{Account: "U1234567", Mode: rpc.AccountModeLive}
-	s.policies.riskCapital.ObserveWithValuation(sample.EquityBase, mandatePnLReading{}, sample.AsOf, s.policies.riskPolicies.snapshot().policy, scope, true, &sample)
+	scope := stateio.BrokerScope{Account: "U1234567", Mode: rpc.AccountModeLive}
+	s.policies.riskCapital.ObserveWithValuation(sample.EquityBase, riskcapital.MandatePnLReading{}, sample.AsOf, s.policies.riskPolicies.snapshot().policy, scope, true, &sample)
 	latest := row
 	latest.ReportDate = latest.ReportDate.Add(24 * time.Hour)
 	merged := mergeRetainedStatements([]flexstmt.Statement{statement, {AccountID: statement.AccountID, WhenGenerated: statement.WhenGenerated.Add(24 * time.Hour), Equity: []flexstmt.EquityRow{latest}}})
@@ -317,8 +319,8 @@ func TestReconClosingBasisComesFromTheSingleDayStatement(t *testing.T) {
 	s := newReconV3TestServer(t)
 	row, daily, sample := reconValuationFixture()
 	s.policies.riskCapital.SetNow(func() time.Time { return sample.AsOf.Add(time.Hour) })
-	scope := brokerStateScope{Account: "U1234567", Mode: rpc.AccountModeLive}
-	s.policies.riskCapital.ObserveWithValuation(sample.EquityBase, mandatePnLReading{}, sample.AsOf, s.policies.riskPolicies.snapshot().policy, scope, true, &sample)
+	scope := stateio.BrokerScope{Account: "U1234567", Mode: rpc.AccountModeLive}
+	s.policies.riskCapital.ObserveWithValuation(sample.EquityBase, riskcapital.MandatePnLReading{}, sample.AsOf, s.policies.riskPolicies.snapshot().policy, scope, true, &sample)
 	window := func(days int, generated time.Duration) flexstmt.Statement {
 		st := daily
 		st.FromDate, st.WhenGenerated = row.ReportDate.AddDate(0, 0, -days), daily.WhenGenerated.Add(generated)

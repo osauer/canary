@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/breadth/spx"
+	"github.com/osauer/canary/v4/internal/daemon/markettape"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
@@ -31,7 +32,7 @@ func (s *Server) handleMarketTape(ctx context.Context, req *rpc.Request) (*rpc.M
 		now = s.now()
 	}
 	if p.History {
-		result, err := readMarketTapeHistory(ctx, s.coreStore, p, now)
+		result, err := markettape.ReadHistory(ctx, s.coreStore, p, now)
 		if err == nil && s.marketCaches.marketTapeArchiveFailed.Load() {
 			result.Archive.Status = "collection_failed"
 		}
@@ -100,7 +101,7 @@ func (s *Server) buildAndArchiveMarketTape(ctx context.Context, p rpc.MarketTape
 	if err := s.enrichMarketTape(ctx, result, history[2:]); err != nil {
 		return nil, err
 	}
-	result.Archive, err = archiveMarketTape(ctx, s.coreStore, result)
+	result.Archive, err = markettape.Archive(ctx, s.coreStore, result)
 	s.marketCaches.marketTapeArchiveFailed.Store(err != nil)
 	if err != nil {
 		result.Archive = &rpc.MarketTapeArchiveStatus{Status: "collection_failed"}
@@ -201,12 +202,12 @@ func buildMarketTape(p rpc.MarketTapeParams, now time.Time, spx, qqq *rpc.Market
 			breadthSource.MissingMetrics["constituent_volume"]++
 		}
 		if row.Breadth != nil {
-			if prev := breadthPoints[sessions[i-1].Date]; comparableTapeBreadth(prev, row.Breadth) {
+			if prev := breadthPoints[sessions[i-1].Date]; markettape.ComparableBreadth(prev, row.Breadth) {
 				row.Breadth.Change50PP = new(*row.Breadth.PctAbove50DMA - *prev.PctAbove50DMA)
 			}
 		}
 		contextRows = append(contextRows, row)
-		row.Reading = describeMarketTape(contextRows)
+		row.Reading = markettape.Describe(contextRows)
 		out.Sessions = append(out.Sessions, row)
 	}
 	out.Sources = []rpc.MarketTapeSource{spxSource, qqqSource, breadthSource}
@@ -254,7 +255,7 @@ func tapePriceInput(key, symbol, secType string, r *rpc.MarketHistoryResult, now
 	for _, point := range r.Points {
 		date := point.At.Format("2006-01-02")
 		closeAt, ok := closes[date]
-		if !ok || r.AsOf.Before(closeAt) || !isFinitePrice(point.Value) {
+		if !ok || r.AsOf.Before(closeAt) || !markettape.IsFinitePrice(point.Value) {
 			continue
 		}
 		if _, exists := points[date]; exists || duplicate[date] {

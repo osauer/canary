@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/discover"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
@@ -488,7 +489,7 @@ func (s *Server) tryOneHandshake(ctx context.Context, a connectAttempter, ep dis
 		}
 		return false, rejection, refusal
 	}
-	if brokerScopeAccountConcrete(ep.Account) {
+	if stateio.BrokerScopeAccountConcrete(ep.Account) {
 		// managedAccounts can arrive just after the initial handshake. Stay
 		// within the existing candidate budget rather than accepting no identity.
 		ticker := time.NewTicker(50 * time.Millisecond)
@@ -641,10 +642,10 @@ func (s *Server) postConnectSetup(a connectAttempter, ep discover.Endpoint) {
 	// then the concrete scope account (config pin), then let the
 	// connector resolve its bound code.
 	account := strings.TrimSpace(ep.Account)
-	if !brokerScopeAccountConcrete(account) {
+	if !stateio.BrokerScopeAccountConcrete(account) {
 		account = s.currentBrokerStateScope().Account
 	}
-	if !brokerScopeAccountConcrete(account) {
+	if !stateio.BrokerScopeAccountConcrete(account) {
 		account = ""
 	}
 	if err := a.RequestAccountUpdates(account); err != nil {

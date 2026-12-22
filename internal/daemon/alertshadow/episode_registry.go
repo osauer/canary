@@ -44,30 +44,30 @@ import (
 
 const (
 	alertEpisodeRegistryDocumentVersion = 4
-	alertEpisodeRegistryStateKind       = "alert_episode_registry"
+	EpisodeRegistryStateKind            = "alert_episode_registry"
 
 	// This is a storage bound, not an alert, escalation, or delivery policy.
 	// Active episodes are never counted against it and are never evicted.
 	alertEpisodeRegistryInactiveLimit = 256
 	alertEpisodeRegistryCASAttempts   = 8
 
-	alertShadowDispositionDuplicate    = "duplicate"
+	DispositionDuplicate               = "duplicate"
 	alertShadowDispositionStale        = "stale"
 	alertShadowDispositionEquivocation = "equivocation"
 
-	// alertEpisodeIdlePersistInterval bounds SQLite writes when alert shadow
+	// EpisodeIdlePersistInterval bounds SQLite writes when alert shadow
 	// loops produce unchanged idle heartbeats. Episode transitions and source
 	// state changes persist immediately; idle heartbeat timestamps and duplicate
 	// counters stay in memory and flush on this slower cadence.
-	alertEpisodeIdlePersistInterval = 5 * time.Minute
+	EpisodeIdlePersistInterval = 5 * time.Minute
 )
 
-// alertEpisodeObservation is an already-classified, redacted producer fact.
+// EpisodeObservation is an already-classified, redacted producer fact.
 // The registry does not decide whether a condition is active, its severity,
 // presentation, or whether an escalation qualifies. A non-empty
 // EscalationFingerprint is the producer's stable identity for a qualifying
 // escalation; replaying the same identity does not mint another occurrence.
-type alertEpisodeObservation struct {
+type EpisodeObservation struct {
 	EpisodeKey             string
 	Source                 rpc.AlertSource
 	Kind                   rpc.AlertKind
@@ -84,15 +84,15 @@ type alertEpisodeObservation struct {
 	ProducerDecisionReason string
 }
 
-// alertEpisodeEvaluation is one source-coverage boundary. Absence from
+// EpisodeEvaluation is one source-coverage boundary. Absence from
 // Observations is explicitly an omission, never negative evidence. An active
 // episode recovers only from an Active=false observation inside complete,
 // current coverage with current evidence for that covered source.
-type alertEpisodeEvaluation struct {
+type EpisodeEvaluation struct {
 	AuthorityScope       string
 	AsOf                 time.Time
 	Coverage             rpc.AlertCoverage
-	Observations         []alertEpisodeObservation
+	Observations         []EpisodeObservation
 	OpportunitySources   []rpc.AlertSource
 	SourceStates         []alertEpisodeRegistrySourceState
 	CursorKind           string
@@ -100,9 +100,9 @@ type alertEpisodeEvaluation struct {
 	PendingApplyFailures uint64
 }
 
-// alertEpisodeRegistry owns producer lifecycle identity and its durable audit.
+// EpisodeRegistry owns producer lifecycle identity and its durable audit.
 // It has no sender, target, page policy, cooldown, or threshold.
-type alertEpisodeRegistry struct {
+type EpisodeRegistry struct {
 	mu              sync.Mutex
 	core            *corestore.Store
 	revision        int64
@@ -239,18 +239,18 @@ const (
 	alertDecisionReasonLegacyRetired         = "legacy_presentation_retired"
 )
 
-func newAlertEpisodeRegistry(ctx context.Context, core *corestore.Store) (*alertEpisodeRegistry, error) {
+func NewEpisodeRegistry(ctx context.Context, core *corestore.Store) (*EpisodeRegistry, error) {
 	return newAlertEpisodeRegistryWithInactiveLimit(ctx, core, alertEpisodeRegistryInactiveLimit)
 }
 
-func newAlertEpisodeRegistryWithInactiveLimit(ctx context.Context, core *corestore.Store, inactiveLimit int) (*alertEpisodeRegistry, error) {
+func newAlertEpisodeRegistryWithInactiveLimit(ctx context.Context, core *corestore.Store, inactiveLimit int) (*EpisodeRegistry, error) {
 	if core == nil {
 		return nil, errors.New("alert episode registry requires SQLite authority")
 	}
 	if inactiveLimit < 0 {
 		return nil, errors.New("alert episode registry inactive limit must not be negative")
 	}
-	r := &alertEpisodeRegistry{core: core, inactiveLimit: inactiveLimit}
+	r := &EpisodeRegistry{core: core, inactiveLimit: inactiveLimit}
 	if err := r.reload(ctx); err != nil {
 		return nil, err
 	}
@@ -263,7 +263,7 @@ func newAlertEpisodeRegistryWithInactiveLimit(ctx context.Context, core *coresto
 // stays in memory until the next write. The registry document contains the
 // operational lifecycle and commissioning counters; beta transition events
 // were an unbounded duplicate with no operational reader.
-func (r *alertEpisodeRegistry) Apply(ctx context.Context, evaluation alertEpisodeEvaluation) (rpc.AlertCandidateSnapshot, error) {
+func (r *EpisodeRegistry) Apply(ctx context.Context, evaluation EpisodeEvaluation) (rpc.AlertCandidateSnapshot, error) {
 	if r == nil || r.core == nil {
 		return rpc.AlertCandidateSnapshot{}, errors.New("alert episode registry is unavailable")
 	}
@@ -282,7 +282,7 @@ func (r *alertEpisodeRegistry) Apply(ctx context.Context, evaluation alertEpisod
 			len(decisions) > 0 ||
 			r.lastPersistedAt.IsZero() ||
 			evaluation.AsOf.Before(r.lastPersistedAt) ||
-			evaluation.AsOf.Sub(r.lastPersistedAt) >= alertEpisodeIdlePersistInterval ||
+			evaluation.AsOf.Sub(r.lastPersistedAt) >= EpisodeIdlePersistInterval ||
 			!alertEpisodeDocumentsMateriallyEqual(r.persistedDoc, next)
 		if !needsPersist {
 			r.document = next
@@ -297,7 +297,7 @@ func (r *alertEpisodeRegistry) Apply(ctx context.Context, evaluation alertEpisod
 			return rpc.AlertCandidateSnapshot{}, fmt.Errorf("encode alert episode registry: %w", err)
 		}
 		update := corestore.StateDocumentCAS{
-			ScopeKey: daemonStateScope, Kind: alertEpisodeRegistryStateKind,
+			ScopeKey: stateio.DaemonStateScope, Kind: EpisodeRegistryStateKind,
 			ExpectedRevision: r.revision, JSON: documentJSON,
 		}
 		saved, err := r.core.CompareAndSwapStateDocument(ctx, update)
@@ -328,7 +328,7 @@ func (r *alertEpisodeRegistry) Apply(ctx context.Context, evaluation alertEpisod
 // producer cursors and candidate state remain unchanged. A duplicate input is
 // counted in memory once the registry has been persisted, and reaches SQLite
 // with the next persisted write.
-func (r *alertEpisodeRegistry) RecordInputDisposition(ctx context.Context, authorityScope string, at time.Time, sources []rpc.AlertSource, disposition string) error {
+func (r *EpisodeRegistry) RecordInputDisposition(ctx context.Context, authorityScope string, at time.Time, sources []rpc.AlertSource, disposition string) error {
 	if r == nil || r.core == nil {
 		return errors.New("alert episode registry is unavailable")
 	}
@@ -338,7 +338,7 @@ func (r *alertEpisodeRegistry) RecordInputDisposition(ctx context.Context, autho
 	if at.IsZero() {
 		return errors.New("alert registry input disposition requires as_of")
 	}
-	if disposition != alertShadowDispositionDuplicate && disposition != alertShadowDispositionStale && disposition != alertShadowDispositionEquivocation {
+	if disposition != DispositionDuplicate && disposition != alertShadowDispositionStale && disposition != alertShadowDispositionEquivocation {
 		return errors.New("invalid alert registry input disposition")
 	}
 	seen := make(map[rpc.AlertSource]struct{}, len(sources))
@@ -347,7 +347,7 @@ func (r *alertEpisodeRegistry) RecordInputDisposition(ctx context.Context, autho
 			return errors.New("duplicate alert registry disposition source")
 		}
 		seen[source] = struct{}{}
-		if !alertCoverageContains(alertShadowExpectedSourceSlice(), source) {
+		if !alertCoverageContains(ExpectedSourceSlice(), source) {
 			return errors.New("invalid alert registry disposition source")
 		}
 	}
@@ -368,7 +368,7 @@ func (r *alertEpisodeRegistry) RecordInputDisposition(ctx context.Context, autho
 				AuthorityScope: authorityScope, AsOf: at.UTC(),
 				Coverage: rpc.AlertCoverage{
 					State: rpc.AlertCoverageUnavailable, Freshness: rpc.AlertCoverageUnknown, AsOf: at.UTC(),
-					ExpectedSources: alertShadowExpectedSourceSlice(), CoveredSources: []rpc.AlertSource{},
+					ExpectedSources: ExpectedSourceSlice(), CoveredSources: []rpc.AlertSource{},
 				},
 				SourceStates: []alertEpisodeRegistrySourceState{},
 				Metrics: alertShadowDurableMetrics{
@@ -394,7 +394,7 @@ func (r *alertEpisodeRegistry) RecordInputDisposition(ctx context.Context, autho
 				return errors.New("alert registry disposition source metric is missing")
 			}
 			switch disposition {
-			case alertShadowDispositionDuplicate:
+			case DispositionDuplicate:
 				measurement.DuplicateInputs++
 			case alertShadowDispositionStale:
 				measurement.StaleSuppressions++
@@ -409,7 +409,7 @@ func (r *alertEpisodeRegistry) RecordInputDisposition(ctx context.Context, autho
 		// Keep duplicate-input commissioning counters in memory so idle polling
 		// never triggers a SQLite write; they flush on the next material write
 		// or heartbeat.
-		if disposition == alertShadowDispositionDuplicate && r.revision > 0 {
+		if disposition == DispositionDuplicate && r.revision > 0 {
 			r.document = next
 			return nil
 		}
@@ -418,7 +418,7 @@ func (r *alertEpisodeRegistry) RecordInputDisposition(ctx context.Context, autho
 			return fmt.Errorf("encode alert episode registry disposition: %w", err)
 		}
 		saved, err := r.core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
-			ScopeKey: daemonStateScope, Kind: alertEpisodeRegistryStateKind,
+			ScopeKey: stateio.DaemonStateScope, Kind: EpisodeRegistryStateKind,
 			ExpectedRevision: r.revision, JSON: raw,
 		})
 		if errors.Is(err, corestore.ErrRevisionConflict) {
@@ -444,7 +444,7 @@ func (r *alertEpisodeRegistry) RecordInputDisposition(ctx context.Context, autho
 // candidate/source authority. A later successful retry remains the only path
 // that may mutate lifecycle; this document change is commissioning evidence
 // only.
-func (r *alertEpisodeRegistry) RecordApplyFailure(ctx context.Context, authorityScope string, at time.Time) error {
+func (r *EpisodeRegistry) RecordApplyFailure(ctx context.Context, authorityScope string, at time.Time) error {
 	if r == nil || r.core == nil {
 		return errors.New("alert episode registry is unavailable")
 	}
@@ -472,7 +472,7 @@ func (r *alertEpisodeRegistry) RecordApplyFailure(ctx context.Context, authority
 				AsOf:           at.UTC(),
 				Coverage: rpc.AlertCoverage{
 					State: rpc.AlertCoverageUnavailable, Freshness: rpc.AlertCoverageUnknown, AsOf: at.UTC(),
-					ExpectedSources: alertShadowExpectedSourceSlice(), CoveredSources: []rpc.AlertSource{},
+					ExpectedSources: ExpectedSourceSlice(), CoveredSources: []rpc.AlertSource{},
 				},
 				SourceStates: []alertEpisodeRegistrySourceState{},
 				Metrics: alertShadowDurableMetrics{
@@ -500,7 +500,7 @@ func (r *alertEpisodeRegistry) RecordApplyFailure(ctx context.Context, authority
 			return fmt.Errorf("encode alert registry apply failure: %w", err)
 		}
 		saved, err := r.core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
-			ScopeKey: daemonStateScope, Kind: alertEpisodeRegistryStateKind,
+			ScopeKey: stateio.DaemonStateScope, Kind: EpisodeRegistryStateKind,
 			ExpectedRevision: r.revision, JSON: raw,
 		})
 		if errors.Is(err, corestore.ErrRevisionConflict) {
@@ -522,7 +522,7 @@ func (r *alertEpisodeRegistry) RecordApplyFailure(ctx context.Context, authority
 // Snapshot returns the durable current producer view. The bool is false until
 // the first evaluation has been committed; callers must represent that state
 // as unavailable instead of manufacturing a clear snapshot.
-func (r *alertEpisodeRegistry) Snapshot(authorityScope string, now time.Time) (rpc.AlertCandidateSnapshot, bool, error) {
+func (r *EpisodeRegistry) Snapshot(authorityScope string, now time.Time) (rpc.AlertCandidateSnapshot, bool, error) {
 	if r == nil {
 		return rpc.AlertCandidateSnapshot{}, false, errors.New("alert episode registry is unavailable")
 	}
@@ -548,7 +548,7 @@ func (r *alertEpisodeRegistry) Snapshot(authorityScope string, now time.Time) (r
 // scopeState returns a private clone used to hydrate one in-memory producer
 // context after restart. It contains only opaque scope identity and redacted
 // alert state; raw broker account/mode values are never stored here.
-func (r *alertEpisodeRegistry) scopeState(authorityScope string) (alertEpisodeRegistryScopeDocument, bool, error) {
+func (r *EpisodeRegistry) scopeState(authorityScope string) (alertEpisodeRegistryScopeDocument, bool, error) {
 	if r == nil {
 		return alertEpisodeRegistryScopeDocument{}, false, errors.New("alert episode registry is unavailable")
 	}
@@ -564,8 +564,8 @@ func (r *alertEpisodeRegistry) scopeState(authorityScope string) (alertEpisodeRe
 	return cloneAlertEpisodeScopeDocument(scopeDocument), true, nil
 }
 
-func (r *alertEpisodeRegistry) reload(ctx context.Context) error {
-	doc, ok, err := r.core.GetStateDocument(ctx, daemonStateScope, alertEpisodeRegistryStateKind)
+func (r *EpisodeRegistry) reload(ctx context.Context) error {
+	doc, ok, err := r.core.GetStateDocument(ctx, stateio.DaemonStateScope, EpisodeRegistryStateKind)
 	if err != nil {
 		return fmt.Errorf("load alert episode registry: %w", err)
 	}
@@ -630,7 +630,7 @@ func alertEpisodeDocumentsMateriallyEqual(a, b alertEpisodeRegistryDocument) boo
 	return true
 }
 
-func applyAlertEpisodeEvaluation(base alertEpisodeRegistryDocument, evaluation alertEpisodeEvaluation, inactiveLimit int) (alertEpisodeRegistryDocument, []alertEpisodeDecision, error) {
+func applyAlertEpisodeEvaluation(base alertEpisodeRegistryDocument, evaluation EpisodeEvaluation, inactiveLimit int) (alertEpisodeRegistryDocument, []alertEpisodeDecision, error) {
 	next := cloneAlertEpisodeRegistryDocument(base)
 	next.Version = alertEpisodeRegistryDocumentVersion
 	if next.UpdatedAt.IsZero() || evaluation.AsOf.After(next.UpdatedAt) {
@@ -669,7 +669,7 @@ func applyAlertEpisodeEvaluation(base alertEpisodeRegistryDocument, evaluation a
 		}
 	}
 
-	observations := append([]alertEpisodeObservation(nil), evaluation.Observations...)
+	observations := append([]EpisodeObservation(nil), evaluation.Observations...)
 	sort.Slice(observations, func(i, j int) bool { return observations[i].EpisodeKey < observations[j].EpisodeKey })
 	byEpisode := make(map[string]int, len(scopeDocument.Episodes))
 	for i := range scopeDocument.Episodes {
@@ -848,7 +848,7 @@ func applyAlertEpisodeEvaluation(base alertEpisodeRegistryDocument, evaluation a
 	return next, decisions, nil
 }
 
-func alertLegacyPresentationCanRetire(evaluation alertEpisodeEvaluation, record alertEpisodeRegistryRecord) bool {
+func alertLegacyPresentationCanRetire(evaluation EpisodeEvaluation, record alertEpisodeRegistryRecord) bool {
 	if record.PresentationCode != rpc.AlertPresentationRulebookLegacyCondition || record.Source != rpc.AlertSourceRulebook {
 		return false
 	}
@@ -868,7 +868,7 @@ func alertLegacyPresentationCanRetire(evaluation alertEpisodeEvaluation, record 
 	return false
 }
 
-func recordFromAlertObservation(authorityScope string, observation alertEpisodeObservation, occurrence string, state rpc.AlertEpisodeState, changedAt time.Time, observationFingerprint string) alertEpisodeRegistryRecord {
+func recordFromAlertObservation(authorityScope string, observation EpisodeObservation, occurrence string, state rpc.AlertEpisodeState, changedAt time.Time, observationFingerprint string) alertEpisodeRegistryRecord {
 	record := alertEpisodeRegistryRecord{
 		AuthorityScope: authorityScope, EpisodeKey: observation.EpisodeKey, OccurrenceKey: occurrence, Source: observation.Source,
 		Kind: observation.Kind, State: state, StateChangedAt: changedAt,
@@ -878,7 +878,7 @@ func recordFromAlertObservation(authorityScope string, observation alertEpisodeO
 	return record
 }
 
-func applyAlertObservationToRecord(record *alertEpisodeRegistryRecord, observation alertEpisodeObservation, observationFingerprint string) {
+func applyAlertObservationToRecord(record *alertEpisodeRegistryRecord, observation EpisodeObservation, observationFingerprint string) {
 	record.Severity = observation.Severity
 	record.PresentationCode = observation.PresentationCode
 	record.EvidenceFingerprint = observation.EvidenceFingerprint
@@ -901,7 +901,7 @@ func allocateAlertOccurrence(document *alertEpisodeRegistryDocument, episodeKey 
 	return key, nil
 }
 
-func alertObservationCanRecover(coverage rpc.AlertCoverage, observation alertEpisodeObservation) bool {
+func alertObservationCanRecover(coverage rpc.AlertCoverage, observation EpisodeObservation) bool {
 	// CoveredSources is the per-source completeness claim. Aggregate coverage
 	// may remain partial while one source is current and authoritative; that
 	// source may recover only its own explicit negative episode. Aggregate
@@ -913,7 +913,7 @@ func alertObservationCanRecover(coverage rpc.AlertCoverage, observation alertEpi
 	return alertCoverageContains(coverage.CoveredSources, observation.Source)
 }
 
-func alertHoldDecision(coverage rpc.AlertCoverage, observation alertEpisodeObservation) string {
+func alertHoldDecision(coverage rpc.AlertCoverage, observation EpisodeObservation) string {
 	if coverage.State == rpc.AlertCoverageUnavailable {
 		return alertDecisionHeldUnavailable
 	}
@@ -999,7 +999,7 @@ func alertEpisodeSnapshot(document alertEpisodeRegistryScopeDocument, now time.T
 		for _, source := range coverage.ExpectedSources {
 			staleSources[source] = struct{}{}
 		}
-		sources = unavailableAlertSourceCoverage(coverage.ExpectedSources)
+		sources = UnavailableSourceCoverage(coverage.ExpectedSources)
 	}
 	candidates := make([]rpc.AlertCandidate, 0, len(document.Episodes))
 	for _, record := range document.Episodes {
@@ -1080,7 +1080,7 @@ func projectAlertSourceCoverage(document alertEpisodeRegistryScopeDocument, cove
 	return rows
 }
 
-func unavailableAlertSourceCoverage(expected []rpc.AlertSource) []rpc.AlertSourceCoverage {
+func UnavailableSourceCoverage(expected []rpc.AlertSource) []rpc.AlertSourceCoverage {
 	rows := make([]rpc.AlertSourceCoverage, 0, len(expected))
 	for _, source := range expected {
 		rows = append(rows, rpc.AlertSourceCoverage{
@@ -1155,7 +1155,7 @@ func decisionFromAlertRecord(record alertEpisodeRegistryRecord, before rpc.Alert
 	}
 }
 
-func decisionFromAlertObservation(observation alertEpisodeObservation, action string, after rpc.AlertEpisodeState) alertEpisodeDecision {
+func decisionFromAlertObservation(observation EpisodeObservation, action string, after rpc.AlertEpisodeState) alertEpisodeDecision {
 	return alertEpisodeDecision{
 		EpisodeKey: observation.EpisodeKey, Source: observation.Source, Kind: observation.Kind,
 		PresentationCode: observation.PresentationCode, Action: action, AfterState: after, Severity: observation.Severity,
@@ -1167,7 +1167,7 @@ func decisionFromAlertObservation(observation alertEpisodeObservation, action st
 	}
 }
 
-func validateAlertEpisodeEvaluation(evaluation alertEpisodeEvaluation) error {
+func validateAlertEpisodeEvaluation(evaluation EpisodeEvaluation) error {
 	if err := rpc.ValidateAlertAuthorityScope(evaluation.AuthorityScope); err != nil {
 		return err
 	}
@@ -1257,7 +1257,7 @@ func validateAlertEpisodeSourceState(state alertEpisodeRegistrySourceState, expe
 	return nil
 }
 
-func validateAlertEpisodeObservation(observation alertEpisodeObservation, coverage rpc.AlertCoverage, asOf time.Time) error {
+func validateAlertEpisodeObservation(observation EpisodeObservation, coverage rpc.AlertCoverage, asOf time.Time) error {
 	dummyOccurrence, err := rpc.BuildAlertOccurrenceKey(observation.EpisodeKey, "validation")
 	if err != nil {
 		return err
@@ -1282,10 +1282,10 @@ func validateAlertEpisodeObservation(observation alertEpisodeObservation, covera
 	if observation.EvidenceHealth == rpc.AlertEvidenceCurrent && !alertCoverageContains(coverage.CoveredSources, observation.Source) {
 		return errors.New("current observation source is not covered")
 	}
-	if !validAlertRegistryFingerprint(observation.PolicyFingerprint) {
+	if !ValidRegistryFingerprint(observation.PolicyFingerprint) {
 		return errors.New("observation policy fingerprint is invalid")
 	}
-	if observation.EscalationFingerprint != "" && !validAlertRegistryFingerprint(observation.EscalationFingerprint) {
+	if observation.EscalationFingerprint != "" && !ValidRegistryFingerprint(observation.EscalationFingerprint) {
 		return errors.New("observation escalation fingerprint is invalid")
 	}
 	if !validAlertDecisionCode(observation.ProducerDecisionReason) {
@@ -1306,7 +1306,7 @@ func validateAlertEpisodeRegistryDocument(document alertEpisodeRegistryDocument,
 	}
 	if document.LegacyUnscoped != nil {
 		legacy := document.LegacyUnscoped
-		if legacy.MigratedAt.IsZero() || legacy.MigratedAt.After(document.UpdatedAt) || !validAlertRegistryFingerprint(legacy.Fingerprint) || len(legacy.Document) == 0 {
+		if legacy.MigratedAt.IsZero() || legacy.MigratedAt.After(document.UpdatedAt) || !ValidRegistryFingerprint(legacy.Fingerprint) || len(legacy.Document) == 0 {
 			return errors.New("alert episode registry legacy unscoped evidence is invalid")
 		}
 		digest := sha256.Sum256(legacy.Document)
@@ -1398,10 +1398,10 @@ func validateAlertEpisodeRegistryDocument(document alertEpisodeRegistryDocument,
 				return errors.New("alert episode registry contains duplicate occurrence")
 			}
 			seenOccurrences[record.OccurrenceKey] = struct{}{}
-			if !validAlertRegistryFingerprint(record.PolicyFingerprint) || !validAlertRegistryFingerprint(record.LastObservationFingerprint) {
+			if !ValidRegistryFingerprint(record.PolicyFingerprint) || !ValidRegistryFingerprint(record.LastObservationFingerprint) {
 				return fmt.Errorf("invalid alert episode registry audit fingerprint at record %d", recordIndex)
 			}
-			if record.LastEscalationFingerprint != "" && !validAlertRegistryFingerprint(record.LastEscalationFingerprint) {
+			if record.LastEscalationFingerprint != "" && !ValidRegistryFingerprint(record.LastEscalationFingerprint) {
 				return fmt.Errorf("invalid alert episode registry escalation fingerprint at record %d", recordIndex)
 			}
 			if !validAlertDecisionCode(record.ProducerDecisionReason) || !validAlertDecisionCode(record.RegistryDecisionReason) {
@@ -1443,7 +1443,7 @@ func decodeAlertEpisodeRegistryDocument(raw []byte) (alertEpisodeRegistryDocumen
 	return document, nil
 }
 
-func alertEpisodeObservationFingerprint(observation alertEpisodeObservation) (string, error) {
+func alertEpisodeObservationFingerprint(observation EpisodeObservation) (string, error) {
 	raw, err := json.Marshal(struct {
 		EpisodeKey             string                    `json:"episode_key"`
 		Source                 rpc.AlertSource           `json:"source"`
@@ -1476,7 +1476,7 @@ func alertEpisodeObservationFingerprint(observation alertEpisodeObservation) (st
 	return "sha256:" + hex.EncodeToString(digest[:]), nil
 }
 
-func validAlertRegistryFingerprint(value string) bool {
+func ValidRegistryFingerprint(value string) bool {
 	return stateio.ValidSHA256Fingerprint(value)
 }
 
@@ -1569,7 +1569,7 @@ func mergeAlertEpisodeSourceStates(scopeDocument *alertEpisodeRegistryScopeDocum
 	})
 }
 
-func alertEpisodeOpportunitySet(evaluation alertEpisodeEvaluation) map[rpc.AlertSource]struct{} {
+func alertEpisodeOpportunitySet(evaluation EpisodeEvaluation) map[rpc.AlertSource]struct{} {
 	sources := evaluation.OpportunitySources
 	if sources == nil {
 		// Direct lifecycle tests and legacy internal callers predate explicit
@@ -1602,7 +1602,7 @@ func alertShadowDurableSourceMetric(metrics *alertShadowDurableMetrics, source r
 	return nil
 }
 
-func applyAlertShadowEvaluationMetrics(scopeDocument *alertEpisodeRegistryScopeDocument, before alertEpisodeRegistryScopeDocument, evaluation alertEpisodeEvaluation, decisions []alertEpisodeDecision) {
+func applyAlertShadowEvaluationMetrics(scopeDocument *alertEpisodeRegistryScopeDocument, before alertEpisodeRegistryScopeDocument, evaluation EpisodeEvaluation, decisions []alertEpisodeDecision) {
 	metrics := &scopeDocument.Metrics
 	if metrics.Sources == nil {
 		metrics.Sources = newAlertShadowDurableSourceMeasurements()
@@ -1707,7 +1707,7 @@ func applyAlertShadowCursor(scopeDocument *alertEpisodeRegistryScopeDocument, ki
 }
 
 func validateAlertShadowInputCursor(cursor alertShadowInputCursor) error {
-	if cursor.AsOf.IsZero() || !validAlertRegistryFingerprint(cursor.Fingerprint) {
+	if cursor.AsOf.IsZero() || !ValidRegistryFingerprint(cursor.Fingerprint) {
 		return errors.New("alert registry input cursor is invalid")
 	}
 	return nil

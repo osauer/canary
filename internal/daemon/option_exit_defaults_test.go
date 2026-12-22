@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -146,7 +147,7 @@ func TestOptionExitStandingCallFetchesExactQuoteWithoutManualDeclaration(t *test
 	f.models[row.ConID].Contract = f.scope.Positions[1].Contract
 	f.models[row.ConID].Delta = new(0.5)
 	engine := &proposalEngine{server: &Server{}, optionExitSource: f, now: func() time.Time { return now }}
-	proposals, _ := engine.generate(context.Background(), standingOptionExitPolicy(), rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now)
+	proposals, _ := engine.generate(context.Background(), standingOptionExitPolicy(), rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 	if len(proposals) != 1 {
 		t.Fatalf("got %d proposals", len(proposals))
 	}
@@ -159,7 +160,7 @@ func TestOptionExitStandingCallFetchesExactQuoteWithoutManualDeclaration(t *test
 	}
 	// The same authority cannot make missing/delayed/wide data executable.
 	f.readErr = context.DeadlineExceeded
-	proposals, _ = engine.generate(context.Background(), standingOptionExitPolicy(), rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now)
+	proposals, _ = engine.generate(context.Background(), standingOptionExitPolicy(), rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 	if len(proposals) != 1 || proposals[0].State != rpc.TradeProposalStateBlocked || proposals[0].OptionExit.Kind != "review" {
 		t.Fatal("default bypassed exact quote failure")
 	}
@@ -171,7 +172,7 @@ func TestOptionExitStandingCallFetchesExactQuoteWithoutManualDeclaration(t *test
 func TestOptionExitStandingIndexPutAdoptsMeasuredDirectionalRole(t *testing.T) {
 	f, pos, now := newOptionEvidenceFixture()
 	engine := &proposalEngine{server: &Server{}, optionExitSource: f, now: func() time.Time { return now }}
-	proposals, _ := engine.generate(context.Background(), standingOptionExitPolicy(), rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now)
+	proposals, _ := engine.generate(context.Background(), standingOptionExitPolicy(), rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 	if len(proposals) != 1 || proposals[0].OptionExit.Intent != "directional" || proposals[0].OptionExit.EconomicRole != risk.IndexPutRoleDirectional {
 		t.Fatalf("measured directional role was not adopted: %+v", proposals)
 	}
@@ -185,7 +186,7 @@ func TestOptionExitStandingIndexPutAdoptsMeasuredDirectionalRole(t *testing.T) {
 	}
 	// A missing current classification is no permission to exit a standing hedge.
 	f.readErr = context.DeadlineExceeded
-	proposals, _ = engine.generate(context.Background(), standingOptionExitPolicy(), rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now)
+	proposals, _ = engine.generate(context.Background(), standingOptionExitPolicy(), rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 	if len(proposals) != 0 {
 		t.Fatal("standing protection became routine directional review without contradictory evidence")
 	}
@@ -194,7 +195,7 @@ func TestOptionExitStandingIndexPutAdoptsMeasuredDirectionalRole(t *testing.T) {
 	band := 2 * math.Max(pol.RegimeCalm.HedgeBandMaxPct, math.Max(pol.RegimeEarlyWarning.HedgeBandMaxPct, pol.RegimeConfirmed.HedgeBandMaxPct))
 	pos.Stocks[0].Quantity = 15000 / (band / 100) / 100
 	f.scope.Positions[0].Position = pos.Stocks[0].Quantity
-	proposals, _ = engine.generate(context.Background(), standingOptionExitPolicy(), rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now)
+	proposals, _ = engine.generate(context.Background(), standingOptionExitPolicy(), rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 	if len(proposals) != 0 {
 		t.Fatal("confirmed portfolio protection became routine directional exit work")
 	}

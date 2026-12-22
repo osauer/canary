@@ -9,11 +9,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-func syntheticFlexProjectionInputs() (flexCashBaseline, brokerStateScope, cashSweepLedgerRow, cashSweepSettlement, cashSweepCommitments) {
-	scope := brokerStateScope{Account: "U-SYNTHETIC", Mode: rpc.AccountModeLive}
+func syntheticFlexProjectionInputs() (flexCashBaseline, stateio.BrokerScope, cashSweepLedgerRow, cashSweepSettlement, cashSweepCommitments) {
+	scope := stateio.BrokerScope{Account: "U-SYNTHETIC", Mode: rpc.AccountModeLive}
 	day := time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC)
 	baseline := flexCashBaseline{Scope: scope, QueryFingerprint: flexQueryFingerprint("synthetic-query"), ReportFingerprint: "synthetic-report",
 		ToDate: day, ReportDate: day, AcceptedAt: day.Add(30 * time.Hour), ActivityFrom: day,
@@ -109,39 +110,39 @@ func TestFlexProjectionRejectsNonfiniteOverflowAndWrongScope(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name      string
-		change    func(*flexCashBaseline, *brokerStateScope, *cashSweepLedgerRow, *cashSweepSettlement, *cashSweepCommitments, *float64)
+		change    func(*flexCashBaseline, *stateio.BrokerScope, *cashSweepLedgerRow, *cashSweepSettlement, *cashSweepCommitments, *float64)
 		wantState string
 		wantCash  bool
 	}{
-		{"wrong account", func(b *flexCashBaseline, _ *brokerStateScope, _ *cashSweepLedgerRow, _ *cashSweepSettlement, _ *cashSweepCommitments, _ *float64) {
+		{"wrong account", func(b *flexCashBaseline, _ *stateio.BrokerScope, _ *cashSweepLedgerRow, _ *cashSweepSettlement, _ *cashSweepCommitments, _ *float64) {
 			b.Scope.Account = "U-OTHER"
 		}, "unavailable", false},
-		{"wrong mode", func(b *flexCashBaseline, _ *brokerStateScope, _ *cashSweepLedgerRow, _ *cashSweepSettlement, _ *cashSweepCommitments, _ *float64) {
+		{"wrong mode", func(b *flexCashBaseline, _ *stateio.BrokerScope, _ *cashSweepLedgerRow, _ *cashSweepSettlement, _ *cashSweepCommitments, _ *float64) {
 			b.Scope.Mode = rpc.AccountModePaper
 		}, "unavailable", false},
-		{"baseline nan", func(b *flexCashBaseline, _ *brokerStateScope, _ *cashSweepLedgerRow, _ *cashSweepSettlement, _ *cashSweepCommitments, _ *float64) {
+		{"baseline nan", func(b *flexCashBaseline, _ *stateio.BrokerScope, _ *cashSweepLedgerRow, _ *cashSweepSettlement, _ *cashSweepCommitments, _ *float64) {
 			b.Currencies["EUR"] = flexCashBaselineCurrency{EndingCash: new(math.NaN()), EndingSettledCash: new(10000.0)}
 		}, "unavailable", false},
-		{"current infinite", func(_ *flexCashBaseline, _ *brokerStateScope, c *cashSweepLedgerRow, _ *cashSweepSettlement, _ *cashSweepCommitments, _ *float64) {
+		{"current infinite", func(_ *flexCashBaseline, _ *stateio.BrokerScope, c *cashSweepLedgerRow, _ *cashSweepSettlement, _ *cashSweepCommitments, _ *float64) {
 			c.TradeDate = math.Inf(1)
 		}, "held", false},
-		{"purchase infinite", func(_ *flexCashBaseline, _ *brokerStateScope, _ *cashSweepLedgerRow, k *cashSweepSettlement, _ *cashSweepCommitments, _ *float64) {
+		{"purchase infinite", func(_ *flexCashBaseline, _ *stateio.BrokerScope, _ *cashSweepLedgerRow, k *cashSweepSettlement, _ *cashSweepCommitments, _ *float64) {
 			k.PurchaseCosts["EUR"] = math.Inf(1)
 		}, "held", false},
-		{"sale nan", func(_ *flexCashBaseline, _ *brokerStateScope, _ *cashSweepLedgerRow, k *cashSweepSettlement, _ *cashSweepCommitments, _ *float64) {
+		{"sale nan", func(_ *flexCashBaseline, _ *stateio.BrokerScope, _ *cashSweepLedgerRow, k *cashSweepSettlement, _ *cashSweepCommitments, _ *float64) {
 			k.SaleProceeds["EUR"] = math.NaN()
 		}, "held", false},
-		{"cash subtraction overflow", func(b *flexCashBaseline, _ *brokerStateScope, _ *cashSweepLedgerRow, k *cashSweepSettlement, _ *cashSweepCommitments, _ *float64) {
+		{"cash subtraction overflow", func(b *flexCashBaseline, _ *stateio.BrokerScope, _ *cashSweepLedgerRow, k *cashSweepSettlement, _ *cashSweepCommitments, _ *float64) {
 			b.Currencies["EUR"] = flexCashBaselineCurrency{EndingCash: new(10000.0), EndingSettledCash: new(-math.MaxFloat64)}
 			k.PurchaseCosts["EUR"] = math.MaxFloat64
 		}, "held", false},
-		{"reserve nan", func(_ *flexCashBaseline, _ *brokerStateScope, _ *cashSweepLedgerRow, _ *cashSweepSettlement, _ *cashSweepCommitments, r *float64) {
+		{"reserve nan", func(_ *flexCashBaseline, _ *stateio.BrokerScope, _ *cashSweepLedgerRow, _ *cashSweepSettlement, _ *cashSweepCommitments, r *float64) {
 			*r = math.NaN()
 		}, "held", true},
-		{"commitment infinite", func(_ *flexCashBaseline, _ *brokerStateScope, _ *cashSweepLedgerRow, _ *cashSweepSettlement, c *cashSweepCommitments, _ *float64) {
+		{"commitment infinite", func(_ *flexCashBaseline, _ *stateio.BrokerScope, _ *cashSweepLedgerRow, _ *cashSweepSettlement, c *cashSweepCommitments, _ *float64) {
 			c.ByCurrency["EUR"] = math.Inf(1)
 		}, "held", true},
-		{"free subtraction overflow", func(b *flexCashBaseline, _ *brokerStateScope, c *cashSweepLedgerRow, k *cashSweepSettlement, commit *cashSweepCommitments, r *float64) {
+		{"free subtraction overflow", func(b *flexCashBaseline, _ *stateio.BrokerScope, c *cashSweepLedgerRow, k *cashSweepSettlement, commit *cashSweepCommitments, r *float64) {
 			b.Currencies["EUR"] = flexCashBaselineCurrency{EndingCash: new(10000.0), EndingSettledCash: new(-math.MaxFloat64)}
 			c.TradeDate = -math.MaxFloat64
 			k.PurchaseCosts["EUR"] = 0

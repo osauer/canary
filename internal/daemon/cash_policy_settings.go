@@ -14,6 +14,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -373,7 +374,7 @@ func (sp cashPolicySpec) valueText(v any, base, ccy string) string {
 		return x
 	}
 	n, _ := cashPolicyNumber(v)
-	text := policyCheckNumber(n)
+	text := riskcapital.FormatNumber(n)
 	switch sp.unit {
 	case rpc.CashPolicyUnitBase:
 		return text + " " + nonEmptyString(base, "in base currency")
@@ -617,7 +618,7 @@ func cashPolicyFacts(p protectionPolicy, b cashPolicyBook) (map[string]string, r
 	}
 
 	sweep := sections.Sweep
-	if p.preAuthorised(preAuthorisedBucketCashSweep) {
+	if p.preAuthorised(rpc.PreAuthorisedBucketCashSweep) {
 		sweep.PreAuthorised = true
 		sweep.Authority = "The daemon sends sweep orders itself " + cashPolicyDuration(p.Authority.vetoWindow()) + " after announcing them, because Canary's protection policy file pre-authorises the sweep. You can change this there (pre_authorised in [cash])."
 	} else {
@@ -769,15 +770,15 @@ func cashPolicyReserveFact(s *protectionCashSweepPolicy, b cashPolicyBook) strin
 	if s.ReserveFloorBase == nil && s.ReservePctNLV == nil {
 		return ""
 	}
-	floor, pct := policyCheckDeref(s.ReserveFloorBase), policyCheckDeref(s.ReservePctNLV)
+	floor, pct := riskcapital.ValueOrZero(s.ReserveFloorBase), riskcapital.ValueOrZero(s.ReservePctNLV)
 	if b.nlv <= 0 {
 		return "At least " + cashPolicyMoney(floor, b.base) + "; NLV is unknown now."
 	}
 	share := pct / 100 * b.nlv
 	if share > floor {
-		return "Now " + cashPolicyMoney(share, b.base) + ": " + policyCheckNumber(pct) + "% of NLV."
+		return "Now " + cashPolicyMoney(share, b.base) + ": " + riskcapital.FormatNumber(pct) + "% of NLV."
 	}
-	return "Now " + cashPolicyMoney(floor, b.base) + ": the amount above, more than " + policyCheckNumber(pct) + "% of NLV."
+	return "Now " + cashPolicyMoney(floor, b.base) + ": the amount above, more than " + riskcapital.FormatNumber(pct) + "% of NLV."
 }
 
 // cashPolicyOrderFact states the order range at today's NLV.
@@ -786,7 +787,7 @@ func cashPolicyOrderFact(s *protectionCashSweepPolicy, b cashPolicyBook) string 
 		return ""
 	}
 	top := s.MaxOrderNotional
-	if pct := policyCheckDeref(s.MaxOrderPctNLV); pct > 0 {
+	if pct := riskcapital.ValueOrZero(s.MaxOrderPctNLV); pct > 0 {
 		if b.nlv <= 0 {
 			return "At most " + cashPolicyMoney(top, b.base) + " per order, more as NLV grows; NLV is unknown now."
 		}
@@ -795,7 +796,7 @@ func cashPolicyOrderFact(s *protectionCashSweepPolicy, b cashPolicyBook) string 
 	if s.MinOrderNotional == nil {
 		return "Now at most " + cashPolicyMoney(top, b.base) + " per order."
 	}
-	return "Now " + policyCheckNumber(math.Round(*s.MinOrderNotional)) + " to " + cashPolicyMoney(top, b.base) + " per order."
+	return "Now " + riskcapital.FormatNumber(math.Round(*s.MinOrderNotional)) + " to " + cashPolicyMoney(top, b.base) + " per order."
 }
 
 // cashPolicyCurrencyRows lists each currency's cash, pair, the broker's own
@@ -903,7 +904,7 @@ func cashPolicyFindings(report rpc.PolicyCheckReport) []rpc.CashPolicyFinding {
 // cashPolicyMoney is a whole amount with thousands separators and its
 // currency.
 func cashPolicyMoney(v float64, ccy string) string {
-	return strings.TrimSpace(policyCheckNumber(math.Round(v)) + " " + ccy)
+	return strings.TrimSpace(riskcapital.FormatNumber(math.Round(v)) + " " + ccy)
 }
 
 // cashPolicyApprox rounds an amount converted at the ledger rate: to tens
@@ -913,7 +914,7 @@ func cashPolicyApprox(v float64) string {
 	if math.Abs(v) < 1000 {
 		step = 10
 	}
-	return policyCheckNumber(math.Round(v/step) * step)
+	return riskcapital.FormatNumber(math.Round(v/step) * step)
 }
 
 // cashPolicyDay renders a statement day, 2026-10-03, as 3 Oct 2026.

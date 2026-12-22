@@ -13,6 +13,9 @@ import (
 
 	"github.com/osauer/canary/v4/internal/broker"
 	brokerIBKR "github.com/osauer/canary/v4/internal/broker/ibkr"
+	"github.com/osauer/canary/v4/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
@@ -183,7 +186,7 @@ func (s *Server) buildAccountSummaryWithAuthority(ctx context.Context, observe b
 	// is idempotent, so later reads reuse the same account subscription.
 	snap, ok := c.AccountDailyPnL()
 	if !ok {
-		if account := scope.Account; brokerScopeAccountConcrete(account) {
+		if account := scope.Account; stateio.BrokerScopeAccountConcrete(account) {
 			if err := c.SubscribeAccountPnL(account); err != nil {
 				s.logger.Debugf("SubscribeAccountPnL(%s) failed: %v", account, err)
 			}
@@ -213,7 +216,7 @@ func (s *Server) buildAccountSummaryWithAuthority(ctx context.Context, observe b
 	}
 	pnlNow := s.nowUTC()
 	pnlDue := true
-	pnlSessionKey := nySessionKey(pnlNow)
+	pnlSessionKey := stateio.NYSessionKey(pnlNow)
 	if session, sessionErr := marketcal.New().SessionAt(marketcal.MarketUSEquity, pnlNow); sessionErr == nil && session.State != marketcal.StateUnknown {
 		pnlDue = session.IsOpen
 		pnlSessionKey = session.Date
@@ -243,7 +246,7 @@ func (s *Server) buildAccountSummaryWithAuthority(ctx context.Context, observe b
 		if pol != nil && pol.Capital.BaseCurrency != "" && res.BaseCurrency != "" &&
 			strings.EqualFold(pol.Capital.BaseCurrency, res.BaseCurrency) && c.SessionCurrent(healthBinding) && sameBrokerScope(scope, s.currentBrokerStateScope()) {
 			capitalScope := scope
-			pnl := mandatePnLReading{DailyBase: cloneFloat64Ptr(res.DailyPnL), Session: pnlSessionKey}
+			pnl := riskcapital.MandatePnLReading{DailyBase: cloneFloat64Ptr(res.DailyPnL), Session: pnlSessionKey}
 			if f := res.Authority.Fields; f != nil && f.TotalCash {
 				cash := res.TotalCash
 				pnl.CashBase = &cash
@@ -255,9 +258,9 @@ func (s *Server) buildAccountSummaryWithAuthority(ctx context.Context, observe b
 			// snapshot's parse time: a frame that lands during the read's
 			// own waits is evidence, not the future.
 			var valuation *rpc.ReconRuntimeValuation
-			if positions, health, err := s.readOrderIntegrityCachedPositions(ctx); err == nil && cachedPositionsMatchBrokerScope(positions, scope) && classifyPortfolioStreamHealth(scope, health, s.nowUTC()) == orderIntegrityHealthCurrent {
-				pnl.PositionsKey = mandatePositionsKey(positions)
-				pnl.Quantities = mandateQuantities(positions)
+			if positions, health, err := s.readOrderIntegrityCachedPositions(ctx); err == nil && cachedPositionsMatchBrokerScope(positions, scope) && classifyPortfolioStreamHealth(scope, health, s.nowUTC()) == alertshadow.OrderIntegrityHealthCurrent {
+				pnl.PositionsKey = riskcapital.MandatePositionsKey(positions)
+				pnl.Quantities = riskcapital.MandateQuantities(positions)
 				if s.accounts.fillQuotes != nil {
 					pnl.Fills = func(from, to time.Time) ([]rpc.FillQuoteRecord, bool) { return s.mandateFillsBetween(scope, from, to) }
 				}
@@ -316,7 +319,7 @@ func finalizeAccountSummarySession(res *rpc.AccountResult, authority accountSumm
 // accountResultDataAuthority projects the daemon's internal account summary
 // evidence onto the shared RPC truth contract. The legacy scalar values remain
 // float64 for compatibility; Fields distinguishes missing from a real zero.
-func accountResultDataAuthority(scope brokerStateScope, raw *broker.AccountSummary, provenance broker.Provenance, res *rpc.AccountResult) *rpc.AccountDataAuthority {
+func accountResultDataAuthority(scope stateio.BrokerScope, raw *broker.AccountSummary, provenance broker.Provenance, res *rpc.AccountResult) *rpc.AccountDataAuthority {
 	authority := &rpc.AccountDataAuthority{
 		Scope:        accountDataScope(scope),
 		Availability: rpc.AccountDataAvailable,

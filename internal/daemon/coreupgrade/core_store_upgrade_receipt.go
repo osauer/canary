@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 )
 
 const (
@@ -380,10 +381,10 @@ func finalizeCoreSchemaUpgradeMaintenance(
 		return fmt.Errorf("schema maintenance receipt does not match the upgrade manifest")
 	}
 	if receiptExists {
-		if err := syncPrivateFile(artifacts.receipt); err != nil {
+		if err := stateio.SyncPrivateFile(artifacts.receipt); err != nil {
 			return fmt.Errorf("sync existing schema maintenance receipt: %w", err)
 		}
-		if err := syncPrivateDirectory(filepath.Dir(artifacts.receipt)); err != nil {
+		if err := stateio.SyncPrivateDirectory(filepath.Dir(artifacts.receipt)); err != nil {
 			return fmt.Errorf("sync existing schema maintenance receipt directory: %w", err)
 		}
 	}
@@ -392,7 +393,7 @@ func finalizeCoreSchemaUpgradeMaintenance(
 		if !receiptExists {
 			return fmt.Errorf("schema upgrade source backup is missing without a valid maintenance receipt")
 		}
-		if err := syncPrivateDirectory(filepath.Dir(artifacts.backup)); err != nil {
+		if err := stateio.SyncPrivateDirectory(filepath.Dir(artifacts.backup)); err != nil {
 			return fmt.Errorf("sync resumed source-backup retirement: %w", err)
 		}
 		if err := ops.reached(coreSchemaPhaseRetireSync); err != nil {
@@ -439,7 +440,7 @@ func finalizeCoreSchemaUpgradeMaintenance(
 	if err := ops.reached(coreSchemaPhaseRetired); err != nil {
 		return err
 	}
-	if err := syncPrivateDirectory(filepath.Dir(artifacts.backup)); err != nil {
+	if err := stateio.SyncPrivateDirectory(filepath.Dir(artifacts.backup)); err != nil {
 		return fmt.Errorf("sync schema upgrade source-backup retirement: %w", err)
 	}
 	if err := ops.reached(coreSchemaPhaseRetireSync); err != nil {
@@ -615,7 +616,7 @@ func writeCoreSchemaMaintenanceReceipt(path string, receipt coreSchemaMaintenanc
 		}
 		return nil
 	}
-	if err := ensurePrivateStateDir(path); err != nil {
+	if err := stateio.EnsurePrivateStateDir(path); err != nil {
 		return err
 	}
 	raw, err := json.Marshal(receipt)
@@ -649,13 +650,13 @@ func writeCoreSchemaMaintenanceReceipt(path string, receipt coreSchemaMaintenanc
 		}
 		return fmt.Errorf("publish schema maintenance receipt without clobber: %w", err)
 	}
-	if err := syncPrivateDirectory(filepath.Dir(path)); err != nil {
+	if err := stateio.SyncPrivateDirectory(filepath.Dir(path)); err != nil {
 		return fmt.Errorf("sync schema maintenance receipt publication: %w", err)
 	}
 	if err := os.Remove(tempPath); err != nil {
 		return fmt.Errorf("remove schema maintenance receipt temporary link: %w", err)
 	}
-	if err := syncPrivateDirectory(filepath.Dir(path)); err != nil {
+	if err := stateio.SyncPrivateDirectory(filepath.Dir(path)); err != nil {
 		return fmt.Errorf("sync schema maintenance receipt directory: %w", err)
 	}
 	loaded, ok, err := loadCoreSchemaMaintenanceReceipt(path)

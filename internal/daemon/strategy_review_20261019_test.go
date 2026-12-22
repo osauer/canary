@@ -15,6 +15,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/core"
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/mandate"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
@@ -321,7 +322,7 @@ func TestCoreKillIsMeasuredOnItsHoldingMarkedAtDecisions(t *testing.T) {
 		m.Version, m.Strategy, m.SleeveBudget, m.ScalePct, m.RecordedAt = 2, risk.CoreStrategyID, 9200, 100, coreDecisionNow
 		m.Account, m.Mode, m.ConID = b.account, b.mode, b.conID
 		raw, _ := json.Marshal(m)
-		if _, err := srv.coreStore.AppendEvents(t.Context(), []corestore.EventInput{{ScopeKey: b.scopeKey(), EventKey: liveMarkKey(m.Strategy, m.Session), Type: liveMarkType, Action: "mark", Origin: coreEventOriginDaemon, OccurredAt: m.RecordedAt, PayloadJSON: raw}}); err != nil {
+		if _, err := srv.coreStore.AppendEvents(t.Context(), []corestore.EventInput{{ScopeKey: b.scopeKey(), EventKey: liveMarkKey(m.Strategy, m.Session), Type: liveMarkType, Action: "mark", Origin: stateio.CoreEventOriginDaemon, OccurredAt: m.RecordedAt, PayloadJSON: raw}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -353,7 +354,7 @@ func TestCoreKillIsMeasuredOnItsHoldingMarkedAtDecisions(t *testing.T) {
 func TestUnreadableKillMarksHoldTheEntry(t *testing.T) {
 	pos := withIBCF(mandateTestPositions(100), 100, 100)
 	srv := coreTestServer(t, testCoreConstitution(), pos, 0.25)
-	if _, err := srv.coreStore.AppendEvents(t.Context(), []corestore.EventInput{{ScopeKey: testMarkBinding(t, srv, risk.CoreStrategyID, coreTestConID).scopeKey(), EventKey: liveMarkKey(risk.CoreStrategyID, "2026-08-31"), Type: liveMarkType, Action: "mark", Origin: coreEventOriginDaemon, OccurredAt: coreDecisionNow, PayloadJSON: []byte(`"x"`)}}); err != nil {
+	if _, err := srv.coreStore.AppendEvents(t.Context(), []corestore.EventInput{{ScopeKey: testMarkBinding(t, srv, risk.CoreStrategyID, coreTestConID).scopeKey(), EventKey: liveMarkKey(risk.CoreStrategyID, "2026-08-31"), Type: liveMarkType, Action: "mark", Origin: stateio.CoreEventOriginDaemon, OccurredAt: coreDecisionNow, PayloadJSON: []byte(`"x"`)}}); err != nil {
 		t.Fatal(err)
 	}
 	res := coreEvaluate(t, srv)

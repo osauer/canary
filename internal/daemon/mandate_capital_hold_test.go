@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v4/internal/mandate"
 )
 
@@ -23,7 +24,7 @@ func TestMandateCapitalServesTheHoldTyped(t *testing.T) {
 	}
 	raised := mandateTestNow.Add(-time.Minute)
 	st.LockForTest()
-	st.StateForTest().Mandate.FlowSuspect = &mandateFlowSuspect{At: raised, Base: mandateFlowBase{At: mandateTestNow.Add(-3 * time.Minute), EquityBase: 280000},
+	st.StateForTest().Mandate.FlowSuspect = &riskcapital.MandateFlowSuspect{At: raised, Base: riskcapital.MandateFlowBase{At: mandateTestNow.Add(-3 * time.Minute), EquityBase: 280000},
 		Unexplained: 20000, ThresholdAt: 3000, MoveBase: 20000}
 	st.UnlockForTest()
 	capital, _ := st.MandateCapitalForScope(c, scope, mandateTestNow)

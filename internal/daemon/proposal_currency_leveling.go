@@ -17,6 +17,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/briefview"
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -284,7 +287,7 @@ func (p *currencyLevelingPlanner) run() []currencyLevelingBundle {
 	for _, ccy := range slices.Sorted(maps.Keys(pays)) {
 		c := p.cur(ccy)
 		c.State = rpc.CurrencyLevelingStatePays
-		c.Reason = fmt.Sprintf("%s pays about %s of the %s %s, earning %s a year", ccy, currencyLevelingMoney(c.PaysBase, p.base, false), strings.Join(pays[ccy], " and "), plural(len(pays[ccy]), "loan", "loans"), currencyLevelingPct(*c.CashRate))
+		c.Reason = fmt.Sprintf("%s pays about %s of the %s %s, earning %s a year", ccy, currencyLevelingMoney(c.PaysBase, p.base, false), strings.Join(pays[ccy], " and "), regimecore.Plural(len(pays[ccy]), "loan", "loans"), currencyLevelingPct(*c.CashRate))
 	}
 	for _, ccy := range slices.Sorted(maps.Keys(spendable)) {
 		if c := p.cur(ccy); c.State != rpc.CurrencyLevelingStatePays && c.CashRate != nil {
@@ -611,7 +614,7 @@ func currencyLevelingPct(r float64) string {
 // minus sign; signed adds a plus to a positive balance.
 func currencyLevelingMoney(v float64, ccy string, signed bool) string {
 	rounded := math.Round(v)
-	text := briefThousands(rounded, 0)
+	text := briefview.Thousands(rounded, 0)
 	switch {
 	case rounded == 0:
 		text = "0"
@@ -625,7 +628,7 @@ func currencyLevelingMoney(v float64, ccy string, signed bool) string {
 
 // currencyLevelingProposals plans and builds the bucket's rows; nil while
 // the table is absent or disabled.
-func (e *proposalEngine) currencyLevelingProposals(ctx context.Context, policy protectionPolicy, status rpc.ProtectionPolicyStatus, acct *rpc.AccountResult, sources rpc.TradeProposalSourceFingerprints, scope brokerStateScope, now time.Time) ([]rpc.TradeProposal, *rpc.TradeProposalCurrencyLevelingStatus) {
+func (e *proposalEngine) currencyLevelingProposals(ctx context.Context, policy protectionPolicy, status rpc.ProtectionPolicyStatus, acct *rpc.AccountResult, sources rpc.TradeProposalSourceFingerprints, scope stateio.BrokerScope, now time.Time) ([]rpc.TradeProposal, *rpc.TradeProposalCurrencyLevelingStatus) {
 	bucket := policy.Cash.Leveling
 	if !bucket.enabled() || e.underOpenD() {
 		return nil, nil
@@ -721,12 +724,12 @@ func (e *proposalEngine) currencyLevelingResolvedPlan(ctx context.Context, bucke
 // cap in force; the interest rates from the broker's statements; the working
 // conversions and buy commitments from the complete all-client open-order
 // list and the armed queue; and the previous generation's quantities.
-func (e *proposalEngine) currencyLevelingInput(ctx context.Context, acct *rpc.AccountResult, scope brokerStateScope, now time.Time) currencyLevelingInput {
+func (e *proposalEngine) currencyLevelingInput(ctx context.Context, acct *rpc.AccountResult, scope stateio.BrokerScope, now time.Time) currencyLevelingInput {
 	in := currencyLevelingInput{Previous: map[string]int{}}
 	e.mu.Lock()
 	previous := e.snapshot
 	e.mu.Unlock()
-	if sameBrokerScope(recordScope(previous.Broker, previous.AccountID, previous.AccountMode), scope) {
+	if sameBrokerScope(stateio.RecordScope(previous.Broker, previous.AccountID, previous.AccountMode), scope) {
 		for _, p := range previous.Proposals {
 			if b := p.CurrencyLeveling; p.Bucket == rpc.TradeProposalBucketCurrencyLeveling && b != nil {
 				in.Previous[currencyLevelingIdentity(b.Currency, b.Pair, p.Action)] = p.Quantity
@@ -847,7 +850,7 @@ func (e *proposalEngine) currencyLevelingPair(ctx context.Context, pair rpc.Cont
 
 // currencyLevelingWorkingFrom names both currencies of every working CASH
 // order in scope, whoever placed it.
-func currencyLevelingWorkingFrom(orders []ibkrlib.OrderLifecycleEvent, scope brokerStateScope) map[string]bool {
+func currencyLevelingWorkingFrom(orders []ibkrlib.OrderLifecycleEvent, scope stateio.BrokerScope) map[string]bool {
 	out := map[string]bool{}
 	for _, o := range orders {
 		if !brokerOrderWorking(o) || !strings.EqualFold(strings.TrimSpace(o.SecType), "CASH") {
@@ -875,7 +878,7 @@ func currencyLevelingWorkingFrom(orders []ibkrlib.OrderLifecycleEvent, scope bro
 // small beside the cushion and are not counted, unlike the sweep's
 // fee-inclusive commitments, which would hold leveling behind every resting
 // buy whose fee bound Canary did not record.
-func currencyLevelingCommitted(orders []ibkrlib.OrderLifecycleEvent, queued []queuedAuthRecord, scope brokerStateScope, evidence ...cashSweepFeeEvidence) (map[string]float64, map[string]string) {
+func currencyLevelingCommitted(orders []ibkrlib.OrderLifecycleEvent, queued []queuedAuthRecord, scope stateio.BrokerScope, evidence ...cashSweepFeeEvidence) (map[string]float64, map[string]string) {
 	committed, unknown := map[string]float64{}, map[string]string{}
 	if len(evidence) == 1 {
 		out := cashSweepCommitments{Unknown: unknown}
@@ -986,7 +989,7 @@ func currencyLevelingRow(policy protectionPolicy, status rpc.ProtectionPolicySta
 			currencyLevelingMoney(b.CushionBase/b.ExchangeRate, b.Currency, true), currencyLevelingMoney(b.CushionBase, base, false)),
 		funding + fmt.Sprintf("; this conversion may spend at most %s of it and leaves it about %s", currencyLevelingMoney(b.Allotment, b.FundingCurrency, false), currencyLevelingMoney(b.FundingCash-b.Spent, b.FundingCurrency, true)),
 		fmt.Sprintf("%s %s %s on IDEALPRO (contract %d), sized at %s from the ledger rates; the preview reads a live bid and ask and sends a limit at most %s bp from the mid, which can bring in no more than this conversion's share of the target",
-			leg.action, briefThousands(float64(leg.quantity), 0), b.Pair, leg.contract.ConID, strconv.FormatFloat(b.PlanningPrice, 'f', 5, 64), strconv.FormatFloat(b.MaxSlippageBP, 'f', -1, 64)),
+			leg.action, briefview.Thousands(float64(leg.quantity), 0), b.Pair, leg.contract.ConID, strconv.FormatFloat(b.PlanningPrice, 'f', 5, 64), strconv.FormatFloat(b.MaxSlippageBP, 'f', -1, 64)),
 		currencyLevelingRatesLine(b, base),
 		fmt.Sprintf("the loan's conversions together are held to the order cap in force, %s; FX spot settles in two days and the margin interest stops on the settled balance", currencyLevelingMoney(b.OrderCapBase, base, false)),
 	}

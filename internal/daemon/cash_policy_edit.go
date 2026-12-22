@@ -21,6 +21,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -555,7 +556,7 @@ func cashPolicyKeepCash(p protectionPolicy, ccy string) any {
 // orders itself: the file pre-authorises the sweep, it is on and active, and
 // it has every number it reads from the file (until then it holds).
 func cashPolicyDaemonSends(p protectionPolicy) bool {
-	return p.preAuthorised(preAuthorisedBucketCashSweep) && p.Cash.Sweep.enabled() && p.Cash.Sweep.effectiveMode() == rpc.CashSweepModeActive &&
+	return p.preAuthorised(rpc.PreAuthorisedBucketCashSweep) && p.Cash.Sweep.enabled() && p.Cash.Sweep.effectiveMode() == rpc.CashSweepModeActive &&
 		len(p.Cash.Sweep.missingNumbers()) == 0
 }
 
@@ -571,7 +572,7 @@ func cashPolicyDaemonSendsSentence(p protectionPolicy, b cashPolicyBook) string 
 		return text + ", once the sweep's numbers are in the file."
 	case !ok:
 		return text + ", up to " + cashPolicyMoney(s.MaxOrderNotional, b.base) + " each, more as NLV grows."
-	case policyCheckDeref(s.MaxOrderPctNLV) > 0:
+	case riskcapital.ValueOrZero(s.MaxOrderPctNLV) > 0:
 		return text + ", up to " + cashPolicyMoney(top, b.base) + " each at today's NLV."
 	}
 	return text + ", up to " + cashPolicyMoney(top, b.base) + " each."
@@ -587,7 +588,7 @@ func cashPolicyLargestOrder(s *protectionCashSweepPolicy, b cashPolicyBook) (top
 		return 0, "", false
 	}
 	top, bound = s.MaxOrderNotional, "fixed"
-	if pct := policyCheckDeref(s.MaxOrderPctNLV); pct > 0 {
+	if pct := riskcapital.ValueOrZero(s.MaxOrderPctNLV); pct > 0 {
 		if b.nlv <= 0 {
 			return 0, "", false
 		}
@@ -608,8 +609,8 @@ func cashPolicyReserve(s *protectionCashSweepPolicy, b cashPolicyBook) (reserve 
 	if s == nil || (s.ReserveFloorBase == nil && s.ReservePctNLV == nil) {
 		return 0, "", false
 	}
-	reserve, bound = policyCheckDeref(s.ReserveFloorBase), "amount"
-	if pct := policyCheckDeref(s.ReservePctNLV); pct > 0 {
+	reserve, bound = riskcapital.ValueOrZero(s.ReserveFloorBase), "amount"
+	if pct := riskcapital.ValueOrZero(s.ReservePctNLV); pct > 0 {
 		if b.nlv <= 0 {
 			return 0, "", false
 		}
@@ -687,7 +688,7 @@ func cashPolicyConsequences(beforeState, afterState cashPolicyState, edits []cas
 		"order_limits.max_order_floor_base": "order cap", "order_limits.max_order_pct_nlv": "order cap"}
 	saidQuantity := map[string]bool{}
 	money := func(v any) string { f, _ := cashPolicyNumber(v); return cashPolicyMoney(f, b.base) }
-	num := func(v any) string { f, _ := cashPolicyNumber(v); return policyCheckNumber(f) }
+	num := func(v any) string { f, _ := cashPolicyNumber(v); return riskcapital.FormatNumber(f) }
 	startsSending := !cashPolicyDaemonSends(before) && cashPolicyDaemonSends(after)
 	daemonSends := cashPolicyDaemonSends(before) && cashPolicyDaemonSends(after)
 	if startsSending {
@@ -771,7 +772,7 @@ func cashPolicyConsequences(beforeState, afterState cashPolicyState, edits []cas
 				continue
 			case !after.Cash.Sweep.enabled():
 				text = "Once the sweep is on, its rows become proposals you can approve."
-			case after.preAuthorised(preAuthorisedBucketCashSweep) && len(after.Cash.Sweep.missingNumbers()) > 0:
+			case after.preAuthorised(rpc.PreAuthorisedBucketCashSweep) && len(after.Cash.Sweep.missingNumbers()) > 0:
 				text = "Once the file has the sweep's " + cashPolicyNounList(after.Cash.Sweep.missingNumbers()) + ", the daemon will send sweep orders itself, " +
 					cashPolicyDuration(after.Authority.vetoWindow()) + " after announcing them."
 			case len(missing) > 0:
@@ -860,7 +861,7 @@ func cashPolicyLargestOrderSentence(before, after *protectionCashSweepPolicy, ke
 		if key == "cash.sweep.max_order_pct_nlv" {
 			f, _ := cashPolicyNumber(from)
 			t, _ := cashPolicyNumber(to)
-			return "The largest sweep order's share rises from " + policyCheckNumber(f) + "% to " + policyCheckNumber(t) + "% of NLV; what that comes to today is unknown, because NLV cannot be read now."
+			return "The largest sweep order's share rises from " + riskcapital.FormatNumber(f) + "% to " + riskcapital.FormatNumber(t) + "% of NLV; what that comes to today is unknown, because NLV cannot be read now."
 		}
 		f, _ := cashPolicyNumber(from)
 		t, _ := cashPolicyNumber(to)
@@ -872,7 +873,7 @@ func cashPolicyLargestOrderSentence(before, after *protectionCashSweepPolicy, ke
 	why := "the fixed amount sets it, so the change matters only if NLV grows"
 	switch bound {
 	case "share":
-		why = policyCheckNumber(policyCheckDeref(after.MaxOrderPctNLV)) + "% of NLV sets it, so the change matters only if NLV falls"
+		why = riskcapital.FormatNumber(riskcapital.ValueOrZero(after.MaxOrderPctNLV)) + "% of NLV sets it, so the change matters only if NLV falls"
 	case "cap":
 		why = "the order cap in force holds it, so the change matters only if that cap rises or bills may pass it"
 	}
@@ -896,7 +897,7 @@ func cashPolicyOrderCapSentence(before, after *risk.Constitution, key string, fr
 	}
 	if b.nlv <= 0 || !okBefore || !okAfter {
 		if key == "order_limits.max_order_pct_nlv" {
-			return "The order cap's share rises from " + policyCheckNumber(f) + "% to " + policyCheckNumber(t) + "% of NLV; what that comes to today is unknown, because NLV cannot be read now, so the floor applies meanwhile."
+			return "The order cap's share rises from " + riskcapital.FormatNumber(f) + "% to " + riskcapital.FormatNumber(t) + "% of NLV; what that comes to today is unknown, because NLV cannot be read now, so the floor applies meanwhile."
 		}
 		return "The order cap's floor rises from " + cashPolicyMoney(f, b.base) + " to " + cashPolicyMoney(t, b.base) + ": the cap on new orders while NLV cannot be read."
 	}
@@ -909,7 +910,7 @@ func cashPolicyOrderCapSentence(before, after *risk.Constitution, key string, fr
 	case o.MaxOrderCeilingBase != nil && now >= *o.MaxOrderCeilingBase:
 		why = "the " + cashPolicyMoney(*o.MaxOrderCeilingBase, b.base) + " ceiling holds it"
 	case o.MaxOrderPctNLV != nil && o.MaxOrderFloorBase != nil && *o.MaxOrderPctNLV/100*b.nlv > *o.MaxOrderFloorBase:
-		why = policyCheckNumber(*o.MaxOrderPctNLV) + "% of NLV sets it, so the change matters only if NLV falls"
+		why = riskcapital.FormatNumber(*o.MaxOrderPctNLV) + "% of NLV sets it, so the change matters only if NLV falls"
 	}
 	return "At today's NLV the order cap on new orders stays " + cashPolicyMoney(now, b.base) + ": " + why + "."
 }
@@ -923,7 +924,7 @@ func cashPolicyReserveSentence(before, after *protectionCashSweepPolicy, key str
 	t, _ := cashPolicyNumber(to)
 	if !okBefore || !okAfter {
 		if key == "cash.sweep.reserve_pct_nlv" {
-			return "The reserve's share falls from " + policyCheckNumber(f) + "% to " + policyCheckNumber(t) + "% of NLV; what that comes to today is unknown, because NLV cannot be read now."
+			return "The reserve's share falls from " + riskcapital.FormatNumber(f) + "% to " + riskcapital.FormatNumber(t) + "% of NLV; what that comes to today is unknown, because NLV cannot be read now."
 		}
 		return "The reserve's amount falls from " + cashPolicyMoney(f, b.base) + " to " + cashPolicyMoney(t, b.base) + "; what that comes to today is unknown, because NLV cannot be read now."
 	}
@@ -932,7 +933,7 @@ func cashPolicyReserveSentence(before, after *protectionCashSweepPolicy, key str
 	}
 	why := "the amount sets it, so the change matters only if NLV grows"
 	if bound == "share" {
-		why = policyCheckNumber(policyCheckDeref(after.ReservePctNLV)) + "% of NLV sets it, so the change matters only if NLV falls"
+		why = riskcapital.FormatNumber(riskcapital.ValueOrZero(after.ReservePctNLV)) + "% of NLV sets it, so the change matters only if NLV falls"
 	}
 	return "At today's NLV the reserve kept as cash stays " + cashPolicyMoney(now, b.base) + ": " + why + "."
 }

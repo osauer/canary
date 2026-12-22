@@ -7,6 +7,8 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
 )
 
 // vvix_daily_v3: amber is a transition (level AND 5-session rise), never a
@@ -33,7 +35,7 @@ func TestClassifyVolOfVolBandV3(t *testing.T) {
 		{"no reading", nil, v(5), ""},
 	}
 	for _, tc := range cases {
-		if got := classifyVolOfVolBand(tc.vvix, tc.rise5d); got != tc.want {
+		if got := regimecore.ClassifyVolOfVolBand(tc.vvix, tc.rise5d); got != tc.want {
 			t.Errorf("%s: band = %q, want %q", tc.name, got, tc.want)
 		}
 	}
@@ -44,15 +46,15 @@ func TestClassifyVolOfVolBandV3(t *testing.T) {
 // date, within the calibration replay's three-day slack.
 func TestFetchRegimeFundingStressComputesChange5(t *testing.T) {
 	day := func(d int) time.Time { return time.Date(2026, 8, d, 0, 0, 0, 0, time.UTC) }
-	cp := []regimeSeriesPoint{}
-	bill := []regimeSeriesPoint{}
+	cp := []regimecore.SeriesPoint{}
+	bill := []regimecore.SeriesPoint{}
 	// Business days Jul 28 .. Aug 10 style: 3,4,5,6,7,10 plus three prior.
 	for i, d := range []int{1, 4, 5, 6, 7, 8, 10} {
-		cp = append(cp, regimeSeriesPoint{Date: day(d), Value: 3.80 + float64(i)*0.01})
-		bill = append(bill, regimeSeriesPoint{Date: day(d), Value: 3.70})
+		cp = append(cp, regimecore.SeriesPoint{Date: day(d), Value: 3.80 + float64(i)*0.01})
+		bill = append(bill, regimecore.SeriesPoint{Date: day(d), Value: 3.70})
 	}
-	deps := &regimeDeps{officialSeries: func(_ context.Context, id string) ([]regimeSeriesPoint, error) {
-		if id == fredSeriesCP3M {
+	deps := &regimeDeps{officialSeries: func(_ context.Context, id string) ([]regimecore.SeriesPoint, error) {
+		if id == regimecore.FREDSeriesCP3M {
 			return cp, nil
 		}
 		return bill, nil
@@ -88,7 +90,7 @@ func TestClassifyFundingStressBandV2(t *testing.T) {
 		{"no reading", nil, v(50), ""},
 	}
 	for _, tc := range cases {
-		if got := classifyFundingStressBand(tc.spread, tc.rise); got != tc.want {
+		if got := regimecore.ClassifyFundingStressBand(tc.spread, tc.rise); got != tc.want {
 			t.Errorf("%s: band = %q, want %q", tc.name, got, tc.want)
 		}
 	}

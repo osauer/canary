@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -56,13 +58,13 @@ func (s *Server) sqliteRulesHistory(ctx context.Context, since, until time.Time,
 }
 
 func (s *Server) sqliteCapitalEvents(ctx context.Context, since, until time.Time, limit int) ([]rpc.CapitalEventEntry, bool, error) {
-	events, err := s.sqliteHistoryEvents(ctx, coreEventCapital, since, until)
+	events, err := s.sqliteHistoryEvents(ctx, stateio.CoreEventCapital, since, until)
 	if err != nil {
 		return nil, false, err
 	}
 	entries := make([]rpc.CapitalEventEntry, 0, min(len(events), limit+1))
 	for _, event := range events {
-		var line capitalEventV1
+		var line riskcapital.CapitalEventV1
 		if err := json.Unmarshal(event.PayloadJSON, &line); err != nil {
 			return nil, false, fmt.Errorf("decode capital event %d: %w", event.EventSeq, err)
 		}

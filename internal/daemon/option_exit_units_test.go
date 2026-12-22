@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/strategy"
@@ -50,7 +51,7 @@ func unitFixture(t *testing.T, longBid, longAsk, shortBid, shortAsk float64) (*p
 // value at fresh leg quotes, closed as one combo.
 func TestUnitExitClosesAVerticalOnNetPremiumLoss(t *testing.T) {
 	engine, _, pol, pos, now := unitFixture(t, 0.50, 0.55, 0.20, 0.22)
-	proposals, _ := engine.generate(context.Background(), pol, rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now)
+	proposals, _ := engine.generate(context.Background(), pol, rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 	if len(proposals) != 1 {
 		t.Fatalf("expected one unit row and no per-leg rows: %+v", proposals)
 	}
@@ -84,7 +85,7 @@ func TestUnitExitClosesAVerticalOnNetPremiumLoss(t *testing.T) {
 func TestUnitExitProfitTrailArmsThenTakesFromHighWater(t *testing.T) {
 	engine, f, pol, pos, now := unitFixture(t, 3.50, 3.55, 0.20, 0.22)
 	cfg := pol.Buckets.TrailingStop.Options
-	proposals, _ := engine.generate(context.Background(), pol, rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now)
+	proposals, _ := engine.generate(context.Background(), pol, rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 	if len(proposals) != 1 {
 		t.Fatalf("expected one armed unit row: %+v", proposals)
 	}
@@ -110,7 +111,7 @@ func TestUnitExitProfitTrailArmsThenTakesFromHighWater(t *testing.T) {
 	shortBid, shortAsk := 0.10, 0.12
 	longBid := stop - 0.05 + shortAsk // close lands 0.05 below the stop
 	f.prices = map[int]rpc.OrderQuoteSnapshot{42: unitQuote(now, longBid, longBid+0.05), 43: unitQuote(now, shortBid, shortAsk)}
-	proposals, _ = engine.generate(context.Background(), pol, rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now)
+	proposals, _ = engine.generate(context.Background(), pol, rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 	if len(proposals) != 1 {
 		t.Fatalf("expected one unit row: %+v", proposals)
 	}
@@ -124,7 +125,7 @@ func TestUnitExitProfitTrailArmsThenTakesFromHighWater(t *testing.T) {
 func TestUnitExitLeavesNetCreditUnitsToReview(t *testing.T) {
 	engine, _, pol, pos, now := unitFixture(t, 0.50, 0.55, 0.20, 0.22)
 	pos.Options[0].AvgCost, pos.Options[1].AvgCost = 100, 300 // received more than paid
-	proposals, _ := engine.generate(context.Background(), pol, rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now)
+	proposals, _ := engine.generate(context.Background(), pol, rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 	if len(proposals) != 1 || proposals[0].State != rpc.TradeProposalStateBlocked || !hasTradingBlocker(proposals[0].Blockers, "unit_long_premium_required") || proposals[0].OptionExit.Kind != "review" {
 		t.Fatalf("a net-credit unit was measured with long-premium rules: %+v", proposals)
 	}
@@ -145,7 +146,7 @@ func TestUnitExitCoversAnAmbiguousUnderlyingAsOneUnit(t *testing.T) {
 	}
 	f.prices = map[int]rpc.OrderQuoteSnapshot{42: unitQuote(now, 0.50, 0.55), 43: unitQuote(now, 0.20, 0.22), 44: unitQuote(now, 0.05, 0.06)}
 	engine := &proposalEngine{server: withTestOrderLimits(&Server{}), optionExitSource: f, now: func() time.Time { return now }}
-	proposals, _ := engine.generate(context.Background(), standingOptionExitPolicy(), rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now)
+	proposals, _ := engine.generate(context.Background(), standingOptionExitPolicy(), rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 	if len(proposals) != 1 {
 		t.Fatalf("expected one unit row for the ambiguous underlying: %+v", proposals)
 	}
@@ -168,7 +169,7 @@ func TestUnitExitKeepsAnUnmeasuredIndexPutSpreadAsProtection(t *testing.T) {
 	pos.Strategies, pos.StrategyIssues = strategy.InferPositionStrategies(pos.Options)
 	f.readErr = context.DeadlineExceeded
 	engine := &proposalEngine{server: withTestOrderLimits(&Server{}), optionExitSource: f, now: func() time.Time { return now }}
-	proposals, _ := engine.generate(context.Background(), standingOptionExitPolicy(), rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now)
+	proposals, _ := engine.generate(context.Background(), standingOptionExitPolicy(), rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 	if len(proposals) != 0 {
 		t.Fatalf("an unmeasured index put spread produced exit work: %+v", proposals)
 	}

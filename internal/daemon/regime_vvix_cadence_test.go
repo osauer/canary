@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -39,7 +40,7 @@ func TestVVIXHolidayCadence(t *testing.T) {
 				t.Fatal(err)
 			}
 			res := &rpc.RegimeSnapshotResult{VolOfVol: rpc.RegimeVolOfVol{Status: tc.status, AsOfDate: tc.date, Last: &tc.value}}
-			if got := volOfVolCadenceClass(res, now); got != tc.want {
+			if got := regimecore.VolOfVolCadenceClass(res, now); got != tc.want {
 				t.Fatalf("cadence=%s, want %s", got, tc.want)
 			}
 		})
@@ -58,9 +59,9 @@ func TestVVIXHolidayContextPropagatesWithoutConfirming(t *testing.T) {
 		},
 		VolOfVol: rpc.RegimeVolOfVol{Status: rpc.RegimeStatusOK, AsOfDate: "2026-09-04", Last: &vvix},
 	}
-	streaks := NewStreakStore(t.TempDir())
+	streaks := regimecore.NewStreakStore(t.TempDir())
 	policies := (&Server{}).populateStreaksWithStore(res, streaks)
-	annotateRegimeMetadata(res, policies)
+	regimecore.AnnotateMetadata(res, policies)
 	if res.VolOfVol.Freshness.Class != rpc.RegimeFreshnessNotDue || res.VolOfVol.Streak != nil {
 		t.Fatalf("holiday close banked a stress session: freshness=%+v streak=%+v", res.VolOfVol.Freshness, res.VolOfVol.Streak)
 	}

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/macrosource"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -79,7 +80,7 @@ func TestMacroPublicationBatchSurvivesRestartBeforeAndAfterSkippedItems(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := saveMarketDocument(t.Context(), store, "public-macro:"+spec.ID, macroStateKind, raw); err != nil {
+	if err := stateio.SaveMarketDocument(t.Context(), store, "public-macro:"+spec.ID, macroStateKind, raw); err != nil {
 		t.Fatal(err)
 	}
 	old, oldView := reload()
@@ -104,7 +105,7 @@ func TestMacroPublicationBatchSurvivesRestartBeforeAndAfterSkippedItems(t *testi
 	if row := c.records[spec.ID]; row.Source.Availability != "available" || row.Source.Detail != "" || len(row.Batch.Publications) != 2 {
 		t.Fatalf("one invalid item discarded the feed or entered the success envelope: %+v", row.Source)
 	}
-	stored, ok, err := loadMarketState(store, "public-macro:"+spec.ID, macroStateKind)
+	stored, ok, err := stateio.LoadMarketState(store, "public-macro:"+spec.ID, macroStateKind)
 	if err != nil || !ok || !strings.Contains(string(stored), `"skipped_items":1`) {
 		t.Fatalf("skipped-item count not persisted with its batch: %v", err)
 	}
@@ -215,7 +216,7 @@ func TestMacroRestoreRejectsSkippedCountWithoutSuccess(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := saveMarketDocument(t.Context(), store, "public-macro:"+spec.ID, macroStateKind, raw); err != nil {
+			if err := stateio.SaveMarketDocument(t.Context(), store, "public-macro:"+spec.ID, macroStateKind, raw); err != nil {
 				t.Fatal(err)
 			}
 			s.storage.macro = s.loadMacroSources()
@@ -296,7 +297,7 @@ func TestMacroNYFedCalendarWithSkippedEntrySurvivesRestart(t *testing.T) {
 	if row := c.records[spec.ID]; row.Source.Availability != "available" || row.Source.Detail != "" || len(row.Batch.Events) != 3 || row.Batch.SkippedItems != 1 || row.Source.WindowEnd != "2026-10-31" {
 		t.Fatalf("one unrecognized entry discarded the backup calendar or entered the success envelope: %+v skipped=%d", row.Source, row.Batch.SkippedItems)
 	}
-	stored, ok, err := loadMarketState(store, "public-macro:"+spec.ID, macroStateKind)
+	stored, ok, err := stateio.LoadMarketState(store, "public-macro:"+spec.ID, macroStateKind)
 	if err != nil || !ok || !strings.Contains(string(stored), `"skipped_items":1`) {
 		t.Fatalf("skipped-entry count not persisted with its calendar: %v", err)
 	}

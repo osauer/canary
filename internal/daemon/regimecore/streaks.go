@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -98,9 +99,9 @@ type StreakStore struct {
 	loaded  bool
 	asOf    time.Time
 	// publication is the exact authoritative snapshot tuple carried by the
-	// current SQLite projection. Revision zero is confined to legacy file and
+	// Current SQLite projection. Revision zero is confined to legacy file and
 	// unit-helper writes which predate the snapshot publication barrier.
-	publication regimeSnapshotPublication
+	publication SnapshotPublication
 	stateExists bool
 	loadErr     error
 }
@@ -131,7 +132,7 @@ func (s *StreakStore) UseCoreStore(store *corestore.Store) error {
 	s.entries = map[string]StreakEntry{}
 	s.loaded = false
 	s.asOf = time.Time{}
-	s.publication = regimeSnapshotPublication{}
+	s.publication = SnapshotPublication{}
 	s.stateExists = false
 	s.loadErr = nil
 	return nil
@@ -153,7 +154,7 @@ func (s *StreakStore) loadLocked() {
 	if s.authority != nil {
 		var ok bool
 		var err error
-		data, ok, err = loadMarketState(s.authority, streakAuthorityScope, streakStateKind)
+		data, ok, err = stateio.LoadMarketState(s.authority, streakAuthorityScope, streakStateKind)
 		if err != nil {
 			s.loadErr = fmt.Errorf("load regime streak state: %w", err)
 			return
@@ -189,11 +190,11 @@ func (s *StreakStore) loadLocked() {
 		return
 	}
 	s.asOf = f.AsOf.UTC()
-	publication := regimeSnapshotPublication{
+	publication := SnapshotPublication{
 		Revision: f.SnapshotRevision, PublishedAt: f.SnapshotPublishedAt.UTC(), Fingerprint: f.SnapshotFingerprint,
 	}
-	if hasAnyRegimeSnapshotPublicationIdentity(publication) {
-		if err := validateRegimeSnapshotPublication(publication); err != nil {
+	if HasAnySnapshotPublicationIdentity(publication) {
+		if err := ValidateSnapshotPublication(publication); err != nil {
 			s.loadErr = fmt.Errorf("decode regime streak publication: %w", err)
 			return
 		}
@@ -221,13 +222,13 @@ func (s *StreakStore) saveLockedContext(ctx context.Context) error {
 }
 
 func (s *StreakStore) saveLockedContextAt(ctx context.Context, now time.Time) error {
-	return s.saveLockedContextPublication(ctx, regimeSnapshotPublication{PublishedAt: now})
+	return s.saveLockedContextPublication(ctx, SnapshotPublication{PublishedAt: now})
 }
 
 // saveLockedContextPublication persists both streak content and, for runtime
 // projections, the exact authoritative snapshot tuple. Revision-zero callers
 // retain the legacy helper contract and carry only as_of.
-func (s *StreakStore) saveLockedContextPublication(ctx context.Context, publication regimeSnapshotPublication) error {
+func (s *StreakStore) saveLockedContextPublication(ctx context.Context, publication SnapshotPublication) error {
 	if s.volatile {
 		return nil
 	}
@@ -237,11 +238,11 @@ func (s *StreakStore) saveLockedContextPublication(ctx context.Context, publicat
 	}
 	if publication.Revision > 0 {
 		publication.PublishedAt = now
-		if err := validateRegimeSnapshotPublication(publication); err != nil {
+		if err := ValidateSnapshotPublication(publication); err != nil {
 			return err
 		}
 	} else {
-		publication = regimeSnapshotPublication{}
+		publication = SnapshotPublication{}
 	}
 	file := streakStoreFile{
 		Version:             streakStoreVersion,
@@ -274,7 +275,7 @@ func (s *StreakStore) saveLockedContextPublication(ctx context.Context, publicat
 		if err != nil {
 			return fmt.Errorf("encode streak metadata: %w", err)
 		}
-		if err := saveMarketStateContext(ctx, s.authority, streakAuthorityScope, streakStateKind, corestore.ObservationInput{
+		if err := stateio.SaveMarketStateContext(ctx, s.authority, streakAuthorityScope, streakStateKind, corestore.ObservationInput{
 			ScopeKey: streakAuthorityScope, Source: streakSource, Kind: streakObservationKind,
 			ObservedAt: now, ContentType: "application/json",
 			Payload: payload, MetadataJSON: metadata, DecisionEligible: true,
@@ -352,7 +353,7 @@ func (s *StreakStore) Tick(indicatorKey string, value float64, band string, nowN
 	// most recent trading day, so it can never inflate the counter — the
 	// pre-fix behavior counted bare calendar dates and a Saturday call
 	// added a phantom session.
-	today := nyTradingSessionKey(nowNY)
+	today := NYTradingSessionKey(nowNY)
 
 	// Empty band = freeze: return whatever's already there without
 	// mutating. nil if we've never seen a band for this indicator.
@@ -509,7 +510,7 @@ func classifyVIXTermBand(ratio *float64) string {
 	}
 }
 
-// classifyVolOfVolBand applies vvix_daily_v3: amber is a transition, not a
+// ClassifyVolOfVolBand applies vvix_daily_v3: amber is a transition, not a
 // zone. VVIX's structural floor sits at 85-90, so the v1 static 90-110 band
 // kept the row amber on 47% of calm days (10y Cboe replay);
 // requiring the level AND a +3% rise over 5 sessions cuts that to 17% while
@@ -522,7 +523,7 @@ func classifyVIXTermBand(ratio *float64) string {
 // early-warning sensitivity on the history replay (13% of days). The yellow
 // rule above is unchanged, and the band stays pending_backtest
 // (internal-docs/design/regime-calibration.md, Part 8).
-func classifyVolOfVolBand(vvix, rise5d *float64) string {
+func ClassifyVolOfVolBand(vvix, rise5d *float64) string {
 	if vvix == nil {
 		return ""
 	}
@@ -566,7 +567,7 @@ func classifyCreditSpreadsBand(r rpc.RegimeCreditSpreads) string {
 	return "green"
 }
 
-// classifyFundingStressBand applies funding_cp_tbill_v2: amber is a
+// ClassifyFundingStressBand applies funding_cp_tbill_v2: amber is a
 // transition, not a zone. The spread's calm level ranged 6-31 bp across rate
 // regimes, so the v1 static 25 bp gate was amber on 26.6% of calm days in an
 // 11-year replay; requiring the level AND a +10 bp rise over the last five CP
@@ -576,7 +577,7 @@ func classifyCreditSpreadsBand(r rpc.RegimeCreditSpreads) string {
 // rise is a data defect and holds amber, matching vvix_daily_v3.
 const fundingRise5Bps = 10.0
 
-func classifyFundingStressBand(spreadBps, rise5Bps *float64) string {
+func ClassifyFundingStressBand(spreadBps, rise5Bps *float64) string {
 	if spreadBps == nil {
 		return ""
 	}
@@ -723,11 +724,11 @@ func DefaultStreakStoreDir() (string, error) {
 	return filepath.Join(home, ".cache", "ibkr"), nil
 }
 
-// nyDateNow returns time.Now() interpreted in NY local time. Mirrors
-// the breadth engine's nySessionKey helper but returns the full time
+// NYDateNow returns time.Now() interpreted in NY local time. Mirrors
+// the breadth engine's stateio.NYSessionKey helper but returns the full time
 // value so callers can ask for both the session key (date portion) and
 // other date arithmetic from the same source.
-func nyDateNow() time.Time {
+func NYDateNow() time.Time {
 	now := time.Now()
 	if loc, err := time.LoadLocation("America/New_York"); err == nil {
 		return now.In(loc)
@@ -735,26 +736,26 @@ func nyDateNow() time.Time {
 	return now.UTC()
 }
 
-// nyTime converts a timestamp to NY local time (UTC fallback).
-func nyTime(t time.Time) time.Time {
+// NYTime converts a timestamp to NY local time (UTC fallback).
+func NYTime(t time.Time) time.Time {
 	if loc, err := time.LoadLocation("America/New_York"); err == nil {
 		return t.In(loc)
 	}
 	return t.UTC()
 }
 
-// usEquityRTHOpen reports whether the regular US cash-equity session is open
+// USEquityRTHOpen reports whether the regular US cash-equity session is open
 // at the given instant.
-func usEquityRTHOpen(now time.Time) bool {
+func USEquityRTHOpen(now time.Time) bool {
 	s, err := marketcal.New().SessionAt(marketcal.MarketUSEquity, now)
 	return err == nil && s.IsOpen
 }
 
-// nyTradingSessionKey returns the YYYY-MM-DD key of the current NY trading
+// NYTradingSessionKey returns the YYYY-MM-DD key of the current NY trading
 // day: today when US equities trade today, otherwise the most recent
 // trading day (weekends and holidays key backwards, never forwards). Falls
 // back to the bare calendar date outside the embedded calendar coverage.
-func nyTradingSessionKey(nowNY time.Time) string {
+func NYTradingSessionKey(nowNY time.Time) string {
 	cal := marketcal.New()
 	for i := range 7 {
 		d := nowNY.AddDate(0, 0, -i)

@@ -59,7 +59,7 @@ func TestAlertNudgeKindPagesOnlyCapitalProtection(t *testing.T) {
 // else ranks 0.
 func TestAlertShadowRegimePageRank(t *testing.T) {
 	rank := func(stage, sev string) int {
-		return alertShadowRegimePageRank(rpc.LifecycleState{Stage: stage, Severity: sev})
+		return RegimePageRank(rpc.LifecycleState{Stage: stage, Severity: sev})
 	}
 	if got := rank(rpc.LifecycleConfirmedStress, "act"); got != 1 {
 		t.Fatalf("confirmed act rank = %d, want 1", got)

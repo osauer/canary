@@ -9,6 +9,7 @@ import (
 	"math"
 	"strings"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/mandate"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkr "github.com/osauer/canary/v4/pkg/ibkr"
@@ -68,7 +69,7 @@ func (s *Server) currentMandateCommitments() (ibkr.OpenOrderSnapshot, journalInv
 	scope := s.currentBrokerStateScope()
 	var snapshot ibkr.OpenOrderSnapshot
 	if s.testSeams.openOrderInventoryForTest != nil {
-		var got brokerStateScope
+		var got stateio.BrokerScope
 		var err error
 		snapshot, got, err = s.testSeams.openOrderInventoryForTest(context.Background(), false)
 		if err != nil || !sameBrokerScope(got, scope) {

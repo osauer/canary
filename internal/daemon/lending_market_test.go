@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/broker"
+	"github.com/osauer/canary/v4/internal/daemon/markettape"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -22,7 +23,7 @@ func lendingMarketFixture(t *testing.T) (rpc.ContractParams, *rpc.MarketHistoryR
 	c := rpc.ContractParams{Symbol: "AAA", ConID: 91001, SecType: "STK", Currency: "USD", Exchange: "SMART"}
 	h := &rpc.MarketHistoryResult{Contract: c, Interval: "1 day", TimestampKind: "session_date", PriceBasis: "TRADES", AsOf: now}
 	h.Points = append(h.Points, rpc.MarketHistoryPoint{At: time.Date(2025, 12, 31, 0, 0, 0, 0, time.UTC), Value: 10, Volume: new(int64(1000000))})
-	sessions, err := tapeArchiveCalendar(now.AddDate(0, 0, -370), 372)
+	sessions, err := markettape.ArchiveCalendar(now.AddDate(0, 0, -370), 372)
 	if err != nil {
 		t.Fatal(err)
 	}

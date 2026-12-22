@@ -15,6 +15,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/broker"
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -161,7 +162,7 @@ func TestCashSweepCommitmentsAndSettlement(t *testing.T) {
 // its currency unknown. Principal diagnostics survive, but absent commission
 // bounds and currency also prevent certifying the total commitments.
 func TestCashSweepCommitmentsFromOrdersAndQueue(t *testing.T) {
-	scope := brokerStateScope{Account: "DU1234567", Mode: "paper"}
+	scope := stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}
 	orders := []ibkrlib.OrderLifecycleEvent{
 		{Type: ibkrlib.OrderLifecycleEventOpenOrder, Status: "Submitted", Action: "BUY", OrderType: "LMT", SecType: "STK", Currency: "USD", TotalQuantity: 10, Remaining: 10, LimitPrice: 50, Account: "DU1234567"},
 		{Type: ibkrlib.OrderLifecycleEventOpenOrder, Status: "Submitted", Action: "BUY", OrderType: "LMT", SecType: "OPT", Currency: "USD", TotalQuantity: 2, Remaining: 2, LimitPrice: 1.5, Multiplier: 100, Account: "DU1234567"},
@@ -761,7 +762,7 @@ func TestCashSweepSettlementFromJournal(t *testing.T) {
 	if monday := cashSweepSettlementWindowStart(time.Date(2026, 10, 5, 9, 0, 0, 0, time.UTC)); monday.Weekday() != time.Friday {
 		t.Fatalf("a Monday's window starts %v", monday)
 	}
-	scope := brokerStateScope{Account: "DU1234567", Mode: "paper"}
+	scope := stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}
 	view := func(ref, action, secType, ccy string, mult int) rpc.OrderView {
 		return rpc.OrderView{OrderRef: ref, Account: "DU1234567", Mode: "paper", Action: action, SecType: secType, Currency: ccy, Multiplier: mult}
 	}
@@ -850,7 +851,7 @@ func TestCashSweepLedgerFromAccount(t *testing.T) {
 func TestCashSweepEngineGateCountsAndClone(t *testing.T) {
 	engine := &proposalEngine{}
 	now := cashSweepTestNow()
-	if rows, st := engine.cashSweepProposals(context.Background(), defaultProtectionPolicy(), rpc.ProtectionPolicyStatus{}, nil, nil, rpc.TradeProposalSourceFingerprints{}, brokerStateScope{}, now); rows != nil || st != nil {
+	if rows, st := engine.cashSweepProposals(context.Background(), defaultProtectionPolicy(), rpc.ProtectionPolicyStatus{}, nil, nil, rpc.TradeProposalSourceFingerprints{}, stateio.BrokerScope{}, now); rows != nil || st != nil {
 		t.Fatal("a policy without the sweep generated sweep output")
 	}
 	// Enabled without a current account: every declared currency reads
@@ -858,7 +859,7 @@ func TestCashSweepEngineGateCountsAndClone(t *testing.T) {
 	policy := cashSweepTestPolicy(rpc.CashSweepModeShadow, 1e9)
 	delete(policy.Cash.Sweep.Currency, "EUR")
 	setSweepCcy(policy.Cash.Sweep, "USD", func(*protectionCashSweepCurrency) {})
-	rows, st := engine.cashSweepProposals(context.Background(), policy, rpc.ProtectionPolicyStatus{}, nil, nil, rpc.TradeProposalSourceFingerprints{}, brokerStateScope{}, now)
+	rows, st := engine.cashSweepProposals(context.Background(), policy, rpc.ProtectionPolicyStatus{}, nil, nil, rpc.TradeProposalSourceFingerprints{}, stateio.BrokerScope{}, now)
 	if rows != nil || st == nil || st.Reason == "" || len(st.Currencies) != 1 || st.Currencies[0].State != rpc.CashSweepStateCashUnavailable || st.Rows != 0 {
 		t.Fatalf("no account = %+v rows %v", st, rows)
 	}
@@ -936,7 +937,7 @@ func TestCashSweepRevisionBindsWholeOrderUnits(t *testing.T) {
 				rows = append(rows, cashSweepRow(policy, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, now, plan, cp))
 			}
 		}
-		return proposalRevision(rpc.Fingerprint{Key: "p"}, rpc.TradeProposalSourceFingerprints{}, brokerStateScope{Account: "DU1234567", Mode: "paper"}, rows)
+		return proposalRevision(rpc.Fingerprint{Key: "p"}, rpc.TradeProposalSourceFingerprints{}, stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}, rows)
 	}
 	if revision(60000) != revision(60001) {
 		t.Fatal("cash movement below one order unit moved the revision")

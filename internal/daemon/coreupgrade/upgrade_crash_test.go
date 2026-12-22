@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 )
 
 func mustTestNoError(t *testing.T, err error) {
@@ -76,7 +77,7 @@ func TestCoreSchemaMaintenanceUpgradeResumesEveryDurableBoundaryWithoutRestampin
 				return coreSchemaUpgradeArtifactPaths(databasePath, manifest)
 			})
 
-			resumedMinimum, err := loadAuthorityWatermark(watermarkPath)
+			resumedMinimum, err := stateio.LoadAuthorityWatermark(watermarkPath)
 			if err != nil || resumedMinimum == nil {
 				t.Fatalf("load preserved watermark: head=%+v err=%v", resumedMinimum, err)
 			}
@@ -102,7 +103,7 @@ func TestCoreSchemaMaintenanceUpgradeResumesEveryDurableBoundaryWithoutRestampin
 			if !os.SameFile(watermarkInfoBefore, info) {
 				t.Fatal("head-preserving maintenance replaced watermark inode")
 			}
-			if pending, err := coreSchemaUpgradePending(databasePath); err != nil || pending {
+			if pending, err := Pending(databasePath); err != nil || pending {
 				t.Fatalf("maintenance manifest pending=%v err=%v", pending, err)
 			}
 			if _, err := os.Lstat(artifacts.backup); !errors.Is(err, fs.ErrNotExist) {
@@ -158,7 +159,7 @@ func TestCoreSchemaMaintenanceFailsClosedWithoutReceiptAfterPublication(t *testi
 	if _, err := ensureCoreStoreSchemaCurrentWithOps(t.Context(), databasePath, &minimum, time.Now(), fakeCoreSchemaUpgradeOps()); err == nil {
 		t.Fatal("missing source backup without receipt was accepted")
 	}
-	if pending, err := coreSchemaUpgradePending(databasePath); err != nil || !pending {
+	if pending, err := Pending(databasePath); err != nil || !pending {
 		t.Fatalf("failed-closed maintenance manifest pending=%v err=%v", pending, err)
 	}
 }
@@ -179,7 +180,7 @@ func newFakeMaintenanceSchemaAuthority(t *testing.T, rows int64) (string, fakeSc
 		MaintenanceRows: rows,
 	}
 	writeFakeSchemaFile(t, path, source)
-	mustTestNoError(t, writeAuthorityWatermark(path+".head", source.Head))
+	mustTestNoError(t, stateio.WriteAuthorityWatermark(path+".head", source.Head))
 	return path, source
 }
 

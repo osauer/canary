@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -106,12 +107,12 @@ func TestCashSweepFeeRateRefusesImplausibleValues(t *testing.T) {
 	if err := m.note(t.Context(), "EUR|de_bubill", cashSweepFeeRate{PerFace: 0.0004, ObservedAt: at}); err != nil {
 		t.Fatal(err)
 	}
-	doc, _, err := core.GetStateDocument(t.Context(), daemonStateScope, cashSweepFeeRatesKind)
+	doc, _, err := core.GetStateDocument(t.Context(), stateio.DaemonStateScope, cashSweepFeeRatesKind)
 	if err != nil {
 		t.Fatal(err)
 	}
 	raw := []byte(`{"EUR|de_bubill":{"fee_per_face":0.0004,"observed_at":"2026-10-23T15:00:00Z"},"USD|us_tbill":{"fee_per_face":-1,"observed_at":"2026-10-23T15:00:00Z"}}`)
-	if _, err := core.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: daemonStateScope, Kind: cashSweepFeeRatesKind, ExpectedRevision: doc.Revision, JSON: raw}); err != nil {
+	if _, err := core.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: cashSweepFeeRatesKind, ExpectedRevision: doc.Revision, JSON: raw}); err != nil {
 		t.Fatal(err)
 	}
 	var reloaded cashSweepFeeMemory

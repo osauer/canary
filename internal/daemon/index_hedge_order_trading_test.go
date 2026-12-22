@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -24,8 +25,8 @@ type hedgeSendRig struct {
 func newHedgeSendRig(t *testing.T, s *Server) *hedgeSendRig {
 	t.Helper()
 	r := &hedgeSendRig{}
-	s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
-		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: s.orderNow()}, brokerStateScope{Account: "DU1234567", Mode: rpc.AccountModePaper}, nil
+	s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
+		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: s.orderNow()}, stateio.BrokerScope{Account: "DU1234567", Mode: rpc.AccountModePaper}, nil
 	}
 	s.testSeams.reduceFillSnapshotForTest = func(ctx context.Context, _ time.Duration) ([]*ibkrlib.RawPosition, error) {
 		pos, err := s.testSeams.reducePositionsForTest(ctx)

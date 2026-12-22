@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/earnings"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -20,11 +21,11 @@ import (
 func TestReviewedTerminalHoldingsSeedConnectorFromExactMatchOnly(t *testing.T) {
 	base := time.Now().UTC()
 	const deadConID = 900201
-	record := earningsTerminalRecord{Contract: earningsTerminalContract{ConID: deadConID, Symbol: "SYNTHDEAD", SecType: "STK"}, Classification: earningsTerminalClassEquityCancelled,
+	record := earnings.TerminalRecord{Contract: earnings.TerminalContract{ConID: deadConID, Symbol: "SYNTHDEAD", SecType: "STK"}, Classification: earnings.TerminalClassEquityCancelled,
 		EffectiveDate: "2026-08-01", VerifiedAt: base.Add(-time.Hour), RevalidateAfter: base.Add(24 * time.Hour)}
 	s := &Server{
 		earningsState: earningsRuntime{
-			earningsTerminal: newTerminalStoreForTest(2, base, record),
+			earningsTerminal: earnings.NewTerminalStoreForTest(2, base, record),
 		},
 	}
 	newConnector := func() *ibkrlib.Connector {
@@ -90,13 +91,13 @@ func TestReviewedTerminalSeedRevalidatesExpiryAndRevocation(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			now := time.Now().UTC()
 			const id = 900901
-			record := earningsTerminalRecord{Contract: earningsTerminalContract{ConID: id, Symbol: "SYNTHDEAD", SecType: "STK"}, Classification: earningsTerminalClassEquityCancelled, EffectiveDate: "2026-08-01", VerifiedAt: now.Add(-3 * time.Hour), RevalidateAfter: now.Add(time.Hour)}
+			record := earnings.TerminalRecord{Contract: earnings.TerminalContract{ConID: id, Symbol: "SYNTHDEAD", SecType: "STK"}, Classification: earnings.TerminalClassEquityCancelled, EffectiveDate: "2026-08-01", VerifiedAt: now.Add(-3 * time.Hour), RevalidateAfter: now.Add(time.Hour)}
 			if mode == "expired" {
 				record.RevalidateAfter = now.Add(-time.Hour)
 			}
 			s := &Server{
 				earningsState: earningsRuntime{
-					earningsTerminal: newTerminalStoreForTest(1, now, record),
+					earningsTerminal: earnings.NewTerminalStoreForTest(1, now, record),
 				},
 			}
 			held := s.markReviewedTerminalStocks([]rpc.PositionView{{Symbol: "SYNTHDEAD", ConID: id, SecType: "STK"}}, now.Add(-2*time.Hour))

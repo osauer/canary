@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -57,7 +58,7 @@ func TestMandateReductionHoldsWhenHoldingLocksCannotBeRead(t *testing.T) {
 	fixture := mandateReductionFixture(t, pos, 1.5, 1000000, mandateReductionOverReadings)
 	e := &proposalEngine{server: s}
 	run := func(previous []rpc.TradeProposal) ([]rpc.TradeProposal, *rpc.TradeProposalMandateStatus) {
-		in := e.mandateReductionInput(t.Context(), defaultProtectionPolicy(), pos, brokerStateScope{})
+		in := e.mandateReductionInput(t.Context(), defaultProtectionPolicy(), pos, stateio.BrokerScope{})
 		in.Result, in.Input, in.EvaluatedAt, in.OverStreak = fixture.Result, fixture.Input, fixture.EvaluatedAt, fixture.OverStreak
 		in.Previous = previous
 		return e.mandateReductionProposals(defaultProtectionPolicy(), rpc.ProtectionPolicyStatus{}, in, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, mandateTestNow)
@@ -66,7 +67,7 @@ func TestMandateReductionHoldsWhenHoldingLocksCannotBeRead(t *testing.T) {
 	if len(prior) == 0 {
 		t.Fatal("precondition: healthy empty lock list must permit a reduction")
 	}
-	if _, err := core.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: daemonStateScope, Kind: stateKindHoldingLocks, JSON: []byte(`{"version":1,"locks":null}`)}); err != nil {
+	if _, err := core.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: stateKindHoldingLocks, JSON: []byte(`{"version":1,"locks":null}`)}); err != nil {
 		t.Fatal(err)
 	}
 	if !core.Health().Ready {
@@ -85,7 +86,7 @@ func TestMandateReductionHoldsWhenHoldingLocksCannotBeRead(t *testing.T) {
 			t.Fatal("standing row remains executable")
 		}
 	}
-	if _, err := core.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: daemonStateScope, Kind: stateKindHoldingLocks, ExpectedRevision: 1, JSON: []byte(`{"version":1,"locks":[]}`)}); err != nil {
+	if _, err := core.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: stateKindHoldingLocks, ExpectedRevision: 1, JSON: []byte(`{"version":1,"locks":[]}`)}); err != nil {
 		t.Fatal(err)
 	}
 	recovered, status := run(prior)

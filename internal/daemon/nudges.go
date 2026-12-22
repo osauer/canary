@@ -14,7 +14,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
@@ -67,7 +69,7 @@ type nudgeStateStore struct {
 	revision int64
 	now      func() time.Time
 	// writeState is a test seam for atomic-write/rename failures. Production
-	// uses writePrivateStateAtomic.
+	// uses stateio.WritePrivateStateAtomic.
 	writeState func(string, []byte) error
 	loaded     bool
 	loadErr    bool
@@ -80,7 +82,7 @@ func (s *Server) installNudgeStateStore() {
 	if s == nil {
 		return
 	}
-	path, err := defaultTradingStatePath(governanceNudgeStateFile)
+	path, err := stateio.DefaultTradingStatePath(governanceNudgeStateFile)
 	if err != nil {
 		s.warnf("governance nudges: resolve state path: %v (durable one-shot facts unavailable)", err)
 	}
@@ -94,7 +96,7 @@ func (st *nudgeStateStore) bindCore(ctx context.Context, core *corestore.Store) 
 	if st == nil || core == nil {
 		return fmt.Errorf("governance nudge SQLite authority is unavailable")
 	}
-	doc, ok, err := core.GetStateDocument(ctx, daemonStateScope, stateKindNudges)
+	doc, ok, err := core.GetStateDocument(ctx, stateio.DaemonStateScope, stateKindNudges)
 	if err != nil {
 		return fmt.Errorf("load governance nudge state from SQLite: %w", err)
 	}
@@ -183,7 +185,7 @@ func (st *nudgeStateStore) persistLocked() error {
 	}
 	if st.core != nil {
 		saved, err := st.core.CompareAndSwapStateDocument(context.Background(), corestore.StateDocumentCAS{
-			ScopeKey: daemonStateScope, Kind: stateKindNudges,
+			ScopeKey: stateio.DaemonStateScope, Kind: stateKindNudges,
 			ExpectedRevision: st.revision, JSON: raw,
 		})
 		if err != nil {
@@ -198,7 +200,7 @@ func (st *nudgeStateStore) persistLocked() error {
 	}
 	writeState := st.writeState
 	if writeState == nil {
-		writeState = writePrivateStateAtomic
+		writeState = stateio.WritePrivateStateAtomic
 	}
 	if err := writeState(st.path, raw); err != nil {
 		st.fault = true
@@ -294,7 +296,7 @@ func (st *nudgeStateStore) shadowObservation(policyIdentity, latchEpisode string
 // incorporation path. The first process-reminder observation creates a coverage watermark
 // and baselines existing rows without creating a historical notification
 // flood. Later content identities become durable one-shot facts.
-func (st *nudgeStateStore) observeConfirmedFlows(snapshot nudgeConfirmedFlowSnapshot) error {
+func (st *nudgeStateStore) observeConfirmedFlows(snapshot riskcapital.NudgeConfirmedFlowSnapshot) error {
 	if st == nil || !snapshot.ProcessReminders || strings.TrimSpace(snapshot.ReportIdentity) == "" {
 		return nil
 	}
@@ -436,15 +438,11 @@ func normalizeOpaqueIdentities(values []string) []string {
 	return out
 }
 
-func opaqueIdentity(domain string, values ...string) string {
-	return stateio.OpaqueIdentity(domain, values...)
-}
-
 func nudgePolicyIdentity(c *risk.Constitution) string {
 	if c == nil {
 		return ""
 	}
-	return opaqueIdentity("risk-policy", c.EffectiveFingerprintKey())
+	return stateio.OpaqueIdentity("risk-policy", c.EffectiveFingerprintKey())
 }
 
 // migratePolicyIdentity preserves an existing shadow counter only when the
@@ -460,7 +458,7 @@ func (st *nudgeStateStore) migratePolicyIdentity(c *risk.Constitution) error {
 	if st.loadErr {
 		return fmt.Errorf("governance nudge persistence is unavailable")
 	}
-	if st.state.Shadow.PolicyIdentity != opaqueIdentity("risk-policy", c.FingerprintKey()) {
+	if st.state.Shadow.PolicyIdentity != stateio.OpaqueIdentity("risk-policy", c.FingerprintKey()) {
 		return nil
 	}
 	st.state.Shadow.PolicyIdentity = nudgePolicyIdentity(c)
@@ -583,7 +581,7 @@ func (s *Server) nudgeAuthorityForPolicy(evaluation riskPolicyEvaluation, now ti
 // capital incorporation. Capital truth remains installed regardless of this
 // advisory check; coverage advances only under current healthy process-reminder evidence
 // and fresh, fully healthy broker-backed statement evidence.
-func (s *Server) observeConfirmedFlows(snapshot nudgeConfirmedFlowSnapshot) {
+func (s *Server) observeConfirmedFlows(snapshot riskcapital.NudgeConfirmedFlowSnapshot) {
 	if s == nil || s.policies.nudges == nil {
 		return
 	}
@@ -606,7 +604,7 @@ func confirmedFlowContentIdentity(row rpc.ReconException) string {
 	if row.AmountBase != nil {
 		amount = strconv.FormatFloat(*row.AmountBase, 'g', -1, 64)
 	}
-	return opaqueIdentity("confirmed-flow", row.LineID, row.Category, row.Type,
+	return stateio.OpaqueIdentity("confirmed-flow", row.LineID, row.Category, row.Type,
 		row.Description, row.ValueDate.UTC().Format(time.RFC3339Nano), amount)
 }
 
@@ -620,7 +618,7 @@ func (s *Server) handleNudgesSnapshot(ctx context.Context, req *rpc.Request) (*r
 			return nil, err
 		}
 	}
-	var shadowInput alertShadowNudgeInput
+	var shadowInput alertshadow.NudgeInput
 	result, err := s.composeNudgesSnapshotContextWithAuthority(ctx, &shadowInput)
 	if err != nil {
 		return nil, err
@@ -645,7 +643,7 @@ func (s *Server) handleNudgesSnapshot(ctx context.Context, req *rpc.Request) (*r
 // source-neutral alert producer. This avoids later independent reads racing a
 // policy reload, persistence fault, or account/mode transition after the
 // snapshot was built.
-func (s *Server) composeNudgesSnapshotContextWithAuthority(ctx context.Context, shadowInput *alertShadowNudgeInput) (rpc.NudgesSnapshotResult, error) {
+func (s *Server) composeNudgesSnapshotContextWithAuthority(ctx context.Context, shadowInput *alertshadow.NudgeInput) (rpc.NudgesSnapshotResult, error) {
 	now := time.Now().UTC()
 	if s != nil && s.now != nil {
 		now = s.now().UTC()
@@ -670,8 +668,8 @@ func (s *Server) composeNudgesSnapshotContextWithAuthority(ctx context.Context, 
 				storeHealth = setHealth(rpc.NudgeInputStatusError, rpc.NudgeHealthReasonEvaluationError)
 			}
 		}
-		scope, _ := newAlertShadowBrokerScope(s.currentBrokerStateScope())
-		*shadowInput = alertShadowNudgeInput{
+		scope, _ := alertshadow.NewBrokerScope(s.currentBrokerStateScope())
+		*shadowInput = alertshadow.NudgeInput{
 			PolicyFingerprint: rpc.Fingerprint{Version: rpc.EffectivePolicyFingerprintVersion, Key: authority.policyIdentity},
 			StoreHealth:       storeHealth,
 			Scope:             scope,

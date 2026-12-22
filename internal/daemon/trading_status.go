@@ -12,6 +12,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/broker"
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/discover"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -448,7 +449,7 @@ func accountMismatchesConnected(configured, connected string) bool {
 	if strings.EqualFold(connected, "All") {
 		return false
 	}
-	if !brokerScopeAccountConcrete(configured) {
+	if !stateio.BrokerScopeAccountConcrete(configured) {
 		return true
 	}
 	if !strings.Contains(connected, ",") {
@@ -470,7 +471,7 @@ func accountMismatchesConnected(configured, connected string) bool {
 		// concrete account. A matching member cannot rehabilitate a malformed
 		// aggregate because that would turn ambiguous session state into write
 		// readiness.
-		if !brokerScopeAccountConcrete(account) {
+		if !stateio.BrokerScopeAccountConcrete(account) {
 			return true
 		}
 		if strings.EqualFold(configured, account) {
@@ -517,7 +518,7 @@ func (s *Server) brokerAccountMode(account string) string {
 
 func accountModeForStatus(port int, account string) string {
 	account = strings.TrimSpace(account)
-	if brokerScopeAccountConcrete(account) {
+	if stateio.BrokerScopeAccountConcrete(account) {
 		if strings.HasPrefix(strings.ToUpper(account), "DU") {
 			return rpc.AccountModePaper
 		}

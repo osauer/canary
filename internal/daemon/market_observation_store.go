@@ -7,15 +7,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
+
 	"github.com/osauer/canary/v4/internal/breadth/spx"
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/earnings"
 	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
-	"time"
 )
-
-const marketAuthorityWriteAttempts = stateio.MarketAuthorityWriteAttempts
 
 // attachCoreMarketAuthority is the single startup switch for every
 // market-observation projection. The Server constructors still build legacy
@@ -73,13 +73,13 @@ func (s *Server) attachCoreMarketAuthority(store *corestore.Store) error {
 		if s.logger != nil {
 			logf, debugf = s.logger.Warnf, s.logger.Debugf
 		}
-		s.earningsState.earnings = newEarningsCacheMemory(logf, debugf)
+		s.earningsState.earnings = earnings.NewCacheMemory(logf, debugf)
 	}
 	if err := s.earningsState.earnings.UseCoreStore(store); err != nil {
 		return fmt.Errorf("attach earnings authority: %w", err)
 	}
 	if s.earningsState.earningsTerminal == nil {
-		s.earningsState.earningsTerminal = newEarningsTerminalStore("")
+		s.earningsState.earningsTerminal = earnings.NewTerminalStore("")
 	}
 	if err := s.earningsState.earningsTerminal.UseCoreStore(context.Background(), store, s.orderNow()); err != nil {
 		return fmt.Errorf("attach earnings terminal authority: %w", err)
@@ -99,27 +99,6 @@ func (s *Server) attachCoreMarketAuthority(store *corestore.Store) error {
 		}
 	}
 	return nil
-}
-
-// loadMarketState reads the current typed market document from daemon.db.
-// Callers validate the domain envelope after this transport-level read.
-func loadMarketState(store *corestore.Store, scopeKey, kind string) ([]byte, bool, error) {
-	return stateio.LoadMarketState(store, scopeKey, kind)
-}
-
-// saveMarketState atomically publishes the current operational document.
-func saveMarketState(store *corestore.Store, scopeKey, stateKind string, input corestore.ObservationInput) error {
-	return stateio.SaveMarketState(store, scopeKey, stateKind, input)
-}
-
-func saveMarketStateContext(ctx context.Context, store *corestore.Store, scopeKey, stateKind string, input corestore.ObservationInput) error {
-	return stateio.SaveMarketStateContext(ctx, store, scopeKey, stateKind, input)
-}
-
-// saveMarketDocument publishes the current document without appending an
-// observation.
-func saveMarketDocument(ctx context.Context, store *corestore.Store, scopeKey, stateKind string, payload []byte) error {
-	return stateio.SaveMarketDocument(ctx, store, scopeKey, stateKind, payload)
 }
 
 // expiryIVCache memoises per-(symbol, expiry) ATM implied-volatility lookups so
@@ -452,7 +431,7 @@ type coreContractCacheAuthority struct {
 }
 
 func (a coreContractCacheAuthority) LoadContractCache() ([]byte, bool, error) {
-	return loadMarketState(a.store, contractAuthorityScope, contractStateKind)
+	return stateio.LoadMarketState(a.store, contractAuthorityScope, contractStateKind)
 }
 
 // SaveContractCache publishes the cache as current state only. It deliberately
@@ -463,5 +442,5 @@ func (a coreContractCacheAuthority) LoadContractCache() ([]byte, bool, error) {
 // re-hashes the ledger before opening the socket, that cost was paid as startup
 // latency. The ledger's prohibitions are in the corestore package doc.
 func (a coreContractCacheAuthority) SaveContractCache(payload []byte, _ time.Time) error {
-	return saveMarketDocument(context.Background(), a.store, contractAuthorityScope, contractStateKind, payload)
+	return stateio.SaveMarketDocument(context.Background(), a.store, contractAuthorityScope, contractStateKind, payload)
 }

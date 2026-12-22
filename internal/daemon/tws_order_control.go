@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -144,7 +145,7 @@ func twsOrderModifyEligible(row rpc.OrderView) bool {
 		(tif == "" || tif == rpc.OrderTIFDay) && row.LimitPrice > 0 && row.Quantity-row.Filled > 1e-9
 }
 
-func twsOrderControlKey(scope brokerStateScope, kind, id string) string {
+func twsOrderControlKey(scope stateio.BrokerScope, kind, id string) string {
 	return strings.Join([]string{twsOrderControlKeyPrefix, scope.KeyAccount(), scope.Mode, kind, id}, ":")
 }
 
@@ -207,7 +208,7 @@ func (s *Server) twsOrderControl(ctx context.Context, action string, p rpc.Order
 	if !avail.Available {
 		return refuse(rpc.TWSOrderControlBlockerOff, "orders placed in TWS cannot be changed from here: "+avail.Status)
 	}
-	scope := recordScope(status.Broker, status.Account, status.Mode)
+	scope := stateio.RecordScope(status.Broker, status.Account, status.Mode)
 	if !brokerScopeConcrete(scope) {
 		return refuse(rpc.TWSOrderControlBlockerGate, "no concrete account and mode; nothing was sent")
 	}
@@ -354,7 +355,7 @@ func refuseTWS(result *rpc.OrderTWSControlResult, blocker rpc.TradingBlocker) *r
 
 // finishTWSOrderControl journals the outcome and, after an accepted paper
 // outcome, records the paper proof the live switch waits for.
-func (s *Server) finishTWSOrderControl(ctx context.Context, scope brokerStateScope, p rpc.OrderTWSControlParams, result *rpc.OrderTWSControlResult) (*rpc.OrderTWSControlResult, error) {
+func (s *Server) finishTWSOrderControl(ctx context.Context, scope stateio.BrokerScope, p rpc.OrderTWSControlParams, result *rpc.OrderTWSControlResult) (*rpc.OrderTWSControlResult, error) {
 	result.AsOf = s.orderNow()
 	if p.RequestID != "" {
 		if err := s.recordTWSOrderControlOutcome(ctx, scope, p.RequestID, twsOrderControlOutcomeRow{
@@ -380,7 +381,7 @@ func (s *Server) finishTWSOrderControl(ctx context.Context, scope brokerStateSco
 // open-order inventory and refuses when the inventory is unavailable, the
 // order is tracked by the journal (then the ordinary path owns it), absent,
 // or different from the reviewed terms.
-func (s *Server) twsOrderControlTarget(ctx context.Context, scope brokerStateScope, p rpc.OrderTWSControlParams) (ibkrlib.TWSOrderControlTarget, rpc.OrderView, *rpc.TradingBlocker) {
+func (s *Server) twsOrderControlTarget(ctx context.Context, scope stateio.BrokerScope, p rpc.OrderTWSControlParams) (ibkrlib.TWSOrderControlTarget, rpc.OrderView, *rpc.TradingBlocker) {
 	views, err := s.loadOrderViewList()
 	if err != nil {
 		return ibkrlib.TWSOrderControlTarget{}, rpc.OrderView{}, &rpc.TradingBlocker{Code: rpc.TWSOrderControlBlockerInventory, Message: "the order journal is unavailable; nothing was sent: " + err.Error()}
@@ -477,7 +478,7 @@ func (s *Server) twsOrderControlEvent(ctx context.Context, key string, out any) 
 	if s.coreStore == nil {
 		return false, errors.New("the request journal is unavailable")
 	}
-	row, ok, err := s.coreStore.GetEvent(ctx, daemonStateScope, key)
+	row, ok, err := s.coreStore.GetEvent(ctx, stateio.DaemonStateScope, key)
 	if err != nil || !ok {
 		return false, err
 	}
@@ -491,7 +492,7 @@ func (s *Server) twsOrderControlEvent(ctx context.Context, key string, out any) 
 // repeat with the same digest answers with the journaled outcome (prior),
 // or an uncertain result when the outcome row is missing; a repeat with
 // another digest is refused.
-func (s *Server) recordTWSOrderControlRequest(ctx context.Context, scope brokerStateScope, action string, p rpc.OrderTWSControlParams, origin string) (prior *rpc.OrderTWSControlResult, refusal *rpc.TradingBlocker, err error) {
+func (s *Server) recordTWSOrderControlRequest(ctx context.Context, scope stateio.BrokerScope, action string, p rpc.OrderTWSControlParams, origin string) (prior *rpc.OrderTWSControlResult, refusal *rpc.TradingBlocker, err error) {
 	if s.coreStore == nil {
 		return nil, nil, errors.New("the request journal is unavailable")
 	}
@@ -529,13 +530,13 @@ func (s *Server) recordTWSOrderControlRequest(ctx context.Context, scope brokerS
 		return nil, nil, err
 	}
 	_, err = s.coreStore.AppendEvents(ctx, []corestore.EventInput{{
-		ScopeKey: daemonStateScope, EventKey: twsOrderControlKey(scope, "request", p.RequestID), Type: twsOrderControlEventType,
+		ScopeKey: stateio.DaemonStateScope, EventKey: twsOrderControlKey(scope, "request", p.RequestID), Type: twsOrderControlEventType,
 		Action: "request", Origin: origin, OccurredAt: s.orderNow(), PayloadJSON: raw,
 	}})
 	return nil, nil, err
 }
 
-func (s *Server) recordTWSOrderControlOutcome(ctx context.Context, scope brokerStateScope, requestID string, out twsOrderControlOutcomeRow) error {
+func (s *Server) recordTWSOrderControlOutcome(ctx context.Context, scope stateio.BrokerScope, requestID string, out twsOrderControlOutcomeRow) error {
 	if s.coreStore == nil {
 		return errors.New("the request journal is unavailable")
 	}
@@ -544,8 +545,8 @@ func (s *Server) recordTWSOrderControlOutcome(ctx context.Context, scope brokerS
 		return err
 	}
 	_, err = s.coreStore.AppendEvents(ctx, []corestore.EventInput{{
-		ScopeKey: daemonStateScope, EventKey: twsOrderControlKey(scope, "outcome", requestID), Type: twsOrderControlEventType,
-		Action: "outcome", Origin: coreEventOriginDaemon, OccurredAt: s.orderNow(), PayloadJSON: raw,
+		ScopeKey: stateio.DaemonStateScope, EventKey: twsOrderControlKey(scope, "outcome", requestID), Type: twsOrderControlEventType,
+		Action: "outcome", Origin: stateio.CoreEventOriginDaemon, OccurredAt: s.orderNow(), PayloadJSON: raw,
 	}})
 	return err
 }

@@ -19,7 +19,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/briefview"
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	edgecore "github.com/osauer/canary/v4/internal/edge"
 	"github.com/osauer/canary/v4/internal/financing"
 	"github.com/osauer/canary/v4/internal/flexstmt"
@@ -638,7 +641,7 @@ func (s *Server) fetchEdgeMarketBars(ctx context.Context, symbol string, lookbac
 func edgeDailyBarsFromHistory(raw []ibkrlib.HistoricalBar, conid int64) ([]edgecore.DailyBar, error) {
 	out := make([]edgecore.DailyBar, 0, len(raw))
 	for _, bar := range raw {
-		label := historyBarSessionDate(bar)
+		label := regimecore.HistoryBarSessionDate(bar)
 		day, parseErr := time.Parse("2006-01-02", label)
 		if parseErr != nil || bar.Close <= 0 {
 			continue
@@ -800,7 +803,7 @@ func edgePublicationStatus(windows map[string]edgecore.Result, fetchFailures int
 	return rpc.EdgeStateCurrent, ""
 }
 
-func edgeStatementsForScope(statements []flexstmt.Statement, scope brokerStateScope) []flexstmt.Statement {
+func edgeStatementsForScope(statements []flexstmt.Statement, scope stateio.BrokerScope) []flexstmt.Statement {
 	out := make([]flexstmt.Statement, 0, len(statements))
 	for _, statement := range statements {
 		if strings.EqualFold(strings.TrimSpace(statement.AccountID), strings.TrimSpace(scope.Account)) {
@@ -810,7 +813,7 @@ func edgeStatementsForScope(statements []flexstmt.Statement, scope brokerStateSc
 	return out
 }
 
-func edgeScopeFingerprint(scope brokerStateScope) string {
+func edgeScopeFingerprint(scope stateio.BrokerScope) string {
 	h := sha256.New()
 	h.Write([]byte("canary.edge.scope.v1"))
 	h.Write([]byte{0})
@@ -842,7 +845,7 @@ type edgeProjectionEvidence struct {
 	Fingerprint string
 }
 
-func (s *Server) loadEdgeProjectionEvidence(ctx context.Context, scope brokerStateScope, scopeFingerprint string) (edgeProjectionEvidence, error) {
+func (s *Server) loadEdgeProjectionEvidence(ctx context.Context, scope stateio.BrokerScope, scopeFingerprint string) (edgeProjectionEvidence, error) {
 	var out edgeProjectionEvidence
 	projectionScope := s.activeStatementProjectionScope()
 	snapshot, err := s.coreStore.LoadStatementProjectionSnapshot(ctx, projectionScope, statementProjectionMaxRows*25, statementProjectionMaxRows)
@@ -864,7 +867,7 @@ func (s *Server) loadEdgeProjectionEvidence(ctx context.Context, scope brokerSta
 	return out, nil
 }
 
-func (s *Server) edgeProjectionFingerprint(ctx context.Context, scope brokerStateScope, scopeFingerprint string) (string, error) {
+func (s *Server) edgeProjectionFingerprint(ctx context.Context, scope stateio.BrokerScope, scopeFingerprint string) (string, error) {
 	evidence, err := s.loadEdgeProjectionEvidence(ctx, scope, scopeFingerprint)
 	if err != nil {
 		return "", err
@@ -872,7 +875,7 @@ func (s *Server) edgeProjectionFingerprint(ctx context.Context, scope brokerStat
 	return evidence.Fingerprint, nil
 }
 
-func edgeProjectionFingerprintSnapshot(snapshot corestore.StatementProjectionSnapshot, scope brokerStateScope, scopeFingerprint string) string {
+func edgeProjectionFingerprintSnapshot(snapshot corestore.StatementProjectionSnapshot, scope stateio.BrokerScope, scopeFingerprint string) string {
 	h := sha256.New()
 	h.Write([]byte("canary.edge.projection.v1"))
 	h.Write([]byte{0})
@@ -906,7 +909,7 @@ func edgeProjectionFingerprintSnapshot(snapshot corestore.StatementProjectionSna
 	return "evidence_" + hex.EncodeToString(h.Sum(nil)[:16])
 }
 
-func edgeStatementsFromProjection(snapshot corestore.StatementProjectionSnapshot, scope brokerStateScope) ([]flexstmt.Statement, error) {
+func edgeStatementsFromProjection(snapshot corestore.StatementProjectionSnapshot, scope stateio.BrokerScope) ([]flexstmt.Statement, error) {
 	account := strings.TrimSpace(scope.Account)
 	statement := flexstmt.Statement{AccountID: account}
 	positionSnapshots := []flexstmt.Statement{}
@@ -1039,7 +1042,7 @@ func edgeStatementsFromProjection(snapshot corestore.StatementProjectionSnapshot
 }
 
 func (s *Server) loadEdgePublication(ctx context.Context) (edgePublication, bool, error) {
-	doc, ok, err := s.coreStore.GetStateDocument(ctx, daemonStateScope, edgePublicationStateKind)
+	doc, ok, err := s.coreStore.GetStateDocument(ctx, stateio.DaemonStateScope, edgePublicationStateKind)
 	if err != nil || !ok {
 		return edgePublication{}, ok, err
 	}
@@ -1063,7 +1066,7 @@ func decodeEdgePublication(raw []byte) (edgePublication, bool, error) {
 }
 
 func (s *Server) edgePublicationHealthState(ctx context.Context) (string, bool, error) {
-	doc, ok, err := s.coreStore.GetStateDocument(ctx, daemonStateScope, edgePublicationStateKind)
+	doc, ok, err := s.coreStore.GetStateDocument(ctx, stateio.DaemonStateScope, edgePublicationStateKind)
 	if err != nil || !ok {
 		return "", ok, err
 	}
@@ -1145,7 +1148,7 @@ func (s *Server) edgeSubsystemHealth() rpc.SubsystemHealth {
 
 func (s *Server) loadEdgeBarCache(ctx context.Context) (edgeBarCache, error) {
 	out := edgeBarCache{Version: edgeBarCacheVersion, Contracts: map[string]edgeBarSeries{}, MarketContext: map[string]edgeBarSeries{}}
-	doc, ok, err := s.coreStore.GetStateDocument(ctx, daemonStateScope, edgeBarCacheStateKind)
+	doc, ok, err := s.coreStore.GetStateDocument(ctx, stateio.DaemonStateScope, edgeBarCacheStateKind)
 	if err != nil || !ok {
 		return out, err
 	}
@@ -1182,7 +1185,7 @@ func (s *Server) saveEdgeBarCache(ctx context.Context, cache edgeBarCache) error
 
 func (s *Server) replaceEdgeStateDocument(ctx context.Context, kind string, raw []byte) error {
 	for range 4 {
-		doc, ok, err := s.coreStore.GetStateDocument(ctx, daemonStateScope, kind)
+		doc, ok, err := s.coreStore.GetStateDocument(ctx, stateio.DaemonStateScope, kind)
 		if err != nil {
 			return err
 		}
@@ -1190,7 +1193,7 @@ func (s *Server) replaceEdgeStateDocument(ctx context.Context, kind string, raw 
 		if ok {
 			expected = doc.Revision
 		}
-		_, err = s.coreStore.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: daemonStateScope, Kind: kind, ExpectedRevision: expected, JSON: raw})
+		_, err = s.coreStore.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: kind, ExpectedRevision: expected, JSON: raw})
 		if err == nil {
 			return nil
 		}
@@ -1496,7 +1499,7 @@ func edgeUnselectedHeadline(result *rpc.EdgeResult) string {
 		largest = selection.LargestActionSample
 	}
 	if largest < edgecore.MinimumPatternSample {
-		return fmt.Sprintf("No repeated %d-session pattern clears the evidence gates: %s, but the largest action and direction group has %d %s; at least %d is required.", result.HorizonSessions, scored, largest, pluralNoun(largest, "observation"), edgecore.MinimumPatternSample)
+		return fmt.Sprintf("No repeated %d-session pattern clears the evidence gates: %s, but the largest action and direction group has %d %s; at least %d is required.", result.HorizonSessions, scored, largest, briefview.PluralNoun(largest, "observation"), edgecore.MinimumPatternSample)
 	}
 	return fmt.Sprintf("No repeated %d-session pattern clears the account-materiality gates: %s and the largest action and direction group has %d observations, but no group reaches %.2f%% of starting equity in total impact and %.2f%% in median impact.", result.HorizonSessions, scored, largest, edgecore.MinimumPatternTotalImpactEquityPct, edgecore.MinimumFindingImpactEquityPct)
 }

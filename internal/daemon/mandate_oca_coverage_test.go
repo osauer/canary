@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/mandate"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkr "github.com/osauer/canary/v4/pkg/ibkr"
@@ -87,7 +88,7 @@ func TestMandateOCACoverageUsesWholeGroup(t *testing.T) {
 			}
 			row := mandateReductionStock("SYNA", 9001, qty, 100)
 			pos := mandateReductionBook(row)
-			scope := brokerStateScope{Account: "synthetic", Mode: rpc.AccountModePaper}
+			scope := stateio.BrokerScope{Account: "synthetic", Mode: rpc.AccountModePaper}
 			var orders []ibkr.OrderLifecycleEvent
 			for id := range 2 {
 				orders = append(orders, ibkr.OrderLifecycleEvent{Type: ibkr.OrderLifecycleEventOpenOrder, OrderID: 100 + id, ConID: 9001, Account: scope.Account, SecType: "STK", Symbol: "SYNA", Action: action, OrderType: "STP", Status: "Submitted", Remaining: 50, TotalQuantity: 50, AuxPrice: price, OcaGroup: "synthetic-group", OcaType: tc.typ})
@@ -99,7 +100,7 @@ func TestMandateOCACoverageUsesWholeGroup(t *testing.T) {
 			for range 2 {
 				s := &Server{
 					testSeams: serverTestSeams{
-						openOrderInventoryForTest: func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+						openOrderInventoryForTest: func(context.Context, bool) (ibkr.OpenOrderSnapshot, stateio.BrokerScope, error) {
 							return ibkr.OpenOrderSnapshot{Complete: true, AsOf: mandateTestNow, Orders: orders}, scope, nil
 						},
 					},

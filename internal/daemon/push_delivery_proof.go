@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
 )
@@ -47,7 +48,7 @@ func (a *pushDeliveryProofAuthority) bindCore(ctx context.Context, core *coresto
 	if a == nil || core == nil {
 		return errors.New("push delivery proof SQLite authority is unavailable")
 	}
-	doc, ok, err := core.GetStateDocument(ctx, daemonStateScope, pushDeliveryProofStateKind)
+	doc, ok, err := core.GetStateDocument(ctx, stateio.DaemonStateScope, pushDeliveryProofStateKind)
 	if err != nil {
 		return fmt.Errorf("load push delivery proof: %w", err)
 	}
@@ -106,7 +107,7 @@ func (a *pushDeliveryProofAuthority) record(ctx context.Context, proof rpc.PushD
 			return rpc.AlertDeliveryProofResult{}, fmt.Errorf("encode push delivery proof: %w", err)
 		}
 		saved, err := a.core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
-			ScopeKey: daemonStateScope, Kind: pushDeliveryProofStateKind, ExpectedRevision: a.revision, JSON: raw,
+			ScopeKey: stateio.DaemonStateScope, Kind: pushDeliveryProofStateKind, ExpectedRevision: a.revision, JSON: raw,
 		})
 		if err != nil {
 			return rpc.AlertDeliveryProofResult{}, fmt.Errorf("persist push delivery proof: %w", err)

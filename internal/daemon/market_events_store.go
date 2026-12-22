@@ -4,17 +4,16 @@
 package daemon
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -174,7 +173,7 @@ func (c *marketEventCache) borrowFeeReceiptAt() time.Time {
 }
 
 func loadMarketEventRegSHO(store *corestore.Store) (marketEventRegSHOEntry, error) {
-	raw, ok, err := loadMarketState(store, marketEventRegSHOScope, marketEventRegSHOStateKind)
+	raw, ok, err := stateio.LoadMarketState(store, marketEventRegSHOScope, marketEventRegSHOStateKind)
 	if err != nil || !ok {
 		return marketEventRegSHOEntry{}, err
 	}
@@ -192,7 +191,7 @@ func loadMarketEventRegSHO(store *corestore.Store) (marketEventRegSHOEntry, erro
 }
 
 func loadMarketEventHalts(store *corestore.Store) (marketEventHaltsEntry, error) {
-	raw, ok, err := loadMarketState(store, marketEventHaltsScope, marketEventHaltsStateKind)
+	raw, ok, err := stateio.LoadMarketState(store, marketEventHaltsScope, marketEventHaltsStateKind)
 	if err != nil || !ok {
 		return marketEventHaltsEntry{}, err
 	}
@@ -210,7 +209,7 @@ func loadMarketEventHalts(store *corestore.Store) (marketEventHaltsEntry, error)
 }
 
 func loadMarketEventBorrowFees(store *corestore.Store) (marketEventBorrowFeesState, int64, error) {
-	for range marketAuthorityWriteAttempts {
+	for range stateio.MarketAuthorityWriteAttempts {
 		doc, ok, err := store.GetStateDocument(context.Background(), marketEventBorrowFeesScope, marketEventBorrowFeesStateKind)
 		if err != nil {
 			return marketEventBorrowFeesState{}, 0, err
@@ -227,7 +226,7 @@ func loadMarketEventBorrowFees(store *corestore.Store) (marketEventBorrowFeesSta
 		switch header.Version {
 		case marketEventStateVersion:
 			var legacy marketEventBorrowFeesStateV1
-			if err := decodeStrictMarketEventJSON(doc.JSON, &legacy); err != nil {
+			if err := stateio.DecodeStrictJSON(doc.JSON, &legacy); err != nil {
 				return marketEventBorrowFeesState{}, 0, fmt.Errorf("decode borrow-fees v1 authority: %w", err)
 			}
 			if err := validateBorrowFeeEntry(legacy.Entry); err != nil {
@@ -255,7 +254,7 @@ func loadMarketEventBorrowFees(store *corestore.Store) (marketEventBorrowFeesSta
 			return cloneBorrowFeesState(state), saved.Revision, nil
 		case marketEventBorrowFeesStateVersionV2, marketEventBorrowFeesStateVersionV3, marketEventBorrowFeesStateVersion:
 			var state marketEventBorrowFeesState
-			if err := decodeStrictMarketEventJSON(doc.JSON, &state); err != nil {
+			if err := stateio.DecodeStrictJSON(doc.JSON, &state); err != nil {
 				return marketEventBorrowFeesState{}, 0, fmt.Errorf("decode borrow-fees v%d authority: %w", header.Version, err)
 			}
 			if state.Version < marketEventBorrowFeesStateVersion && len(state.Dates) > 0 {
@@ -275,11 +274,11 @@ func loadMarketEventBorrowFees(store *corestore.Store) (marketEventBorrowFeesSta
 			return marketEventBorrowFeesState{}, 0, fmt.Errorf("invalid borrow-fees authority version %d", header.Version)
 		}
 	}
-	return marketEventBorrowFeesState{}, 0, fmt.Errorf("migrate borrow-fees authority: %w after %d attempts", corestore.ErrRevisionConflict, marketAuthorityWriteAttempts)
+	return marketEventBorrowFeesState{}, 0, fmt.Errorf("migrate borrow-fees authority: %w after %d attempts", corestore.ErrRevisionConflict, stateio.MarketAuthorityWriteAttempts)
 }
 
 func validateStoredBorrowInventory(store *corestore.Store) error {
-	raw, ok, err := loadMarketState(store, marketEventBorrowInventoryScope, marketEventBorrowInventoryStateKind)
+	raw, ok, err := stateio.LoadMarketState(store, marketEventBorrowInventoryScope, marketEventBorrowInventoryStateKind)
 	if err != nil || !ok {
 		return err
 	}
@@ -409,7 +408,7 @@ func saveMarketEventState(ctx context.Context, store *corestore.Store, scope, st
 	if err != nil {
 		return err
 	}
-	return saveMarketStateContext(ctx, store, scope, stateKind, corestore.ObservationInput{
+	return stateio.SaveMarketStateContext(ctx, store, scope, stateKind, corestore.ObservationInput{
 		ScopeKey: scope, Source: source, Kind: observationKind,
 		ObservedAt: observedAt, ContentType: "application/json",
 		Payload: payload, MetadataJSON: metadata, DecisionEligible: true,
@@ -540,21 +539,6 @@ func cloneBorrowFeeAttempt(in *marketEventBorrowFeeAttempt) *marketEventBorrowFe
 		out.Failure = &failure
 	}
 	return &out
-}
-
-func decodeStrictMarketEventJSON(raw []byte, value any) error {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(value); err != nil {
-		return err
-	}
-	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		if err == nil {
-			return errors.New("multiple JSON values")
-		}
-		return err
-	}
-	return nil
 }
 
 func validateBorrowInventoryState(state marketEventBorrowInventoryState) error {

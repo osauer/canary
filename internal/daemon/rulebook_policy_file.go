@@ -18,6 +18,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 )
 
@@ -54,7 +55,7 @@ func DefaultRulebookPolicyPath() string {
 	if cfg, _, err := config.LoadForDaemon(""); err == nil && cfg != nil {
 		path = cfg.Rulebook.PolicyFilePath()
 	}
-	return expandUserPath(path)
+	return stateio.ExpandUserPath(path)
 }
 
 // EditRulebookPolicy applies key=value assignments and key resets to the
@@ -69,7 +70,7 @@ func DefaultRulebookPolicyPath() string {
 // permissions. Nothing is written when any assignment is unknown or invalid.
 // Retired keys are refused by set and removed by any edit.
 func EditRulebookPolicy(path string, assignments, resets []string, resetAll bool) (RulebookPolicyEdit, error) {
-	path = expandUserPath(strings.TrimSpace(path))
+	path = stateio.ExpandUserPath(strings.TrimSpace(path))
 	if path == "" {
 		path = DefaultRulebookPolicyPath()
 	}

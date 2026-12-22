@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -186,7 +187,7 @@ func TestCashSweepSaleRequiresAnExactFeeBound(t *testing.T) {
 }
 
 func TestCashSweepOutstandingBuysCannotCertifyFeeInclusiveCommitments(t *testing.T) {
-	scope := brokerStateScope{Account: "DU1234567", Mode: "paper"}
+	scope := stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}
 	order := ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, Status: "Submitted", Account: scope.Account,
 		Action: rpc.OrderActionBuy, OrderType: rpc.OrderTypeLMT, SecType: "STK", Currency: "USD", TotalQuantity: 1, Remaining: 1, LimitPrice: 1000}
 	queue := queuedAuthRecord{State: rpc.QueuedAuthArmed, Terms: rpc.QueuedAuthTerms{AccountID: scope.Account, AccountMode: scope.Mode,

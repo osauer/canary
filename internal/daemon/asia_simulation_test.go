@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/briefview"
 	"github.com/osauer/canary/v4/internal/dial"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
@@ -128,14 +129,14 @@ func asiaSimRules(acct *rpc.AccountResult, pos *rpc.PositionsResult, now time.Ti
 // marked unavailable rather than invented.
 func asiaSimBrief(srv *Server, acct *rpc.AccountResult, pos *rpc.PositionsResult, rules *rpc.RulesResult, now time.Time) *rpc.BriefResult {
 	res := &rpc.BriefResult{AsOf: now}
-	cal, calErr := (&Server{}).handleMarketCalendar(&rpc.Request{Params: briefJSON(rpc.MarketCalendarParams{Market: string(briefSessionMarket(pos)), At: now, Days: 1})})
+	cal, calErr := (&Server{}).handleMarketCalendar(&rpc.Request{Params: briefJSON(rpc.MarketCalendarParams{Market: string(briefview.SessionMarket(pos)), At: now, Days: 1})})
 	sessionOpen := calErr != nil || cal == nil || cal.Session.IsOpen
 	notSimulated := errors.New("not part of the simulation")
 	market, _ := composeBriefMarket(now, acct, pos, nil, nil, nil, nil, rpc.StressConcentrationFromRules(rules), rpc.StressNetExposureFromRules(rules),
 		rpc.StressMarginHeadroomFromRules(rules), nil, nil, notSimulated, notSimulated, notSimulated, sessionOpen)
 	calendar := composeBriefCalendar(cal, nil, rules, calErr, notSimulated, sessionOpen)
 	portfolio := srv.composeBriefPortfolio(acct, pos, nil, nil, sessionOpen)
-	unavailable := briefUnavailable(notSimulated.Error())
+	unavailable := briefview.UnavailableState(notSimulated.Error())
 	var riskLimits rpc.BriefRiskSection
 	riskLimits.Capital.BriefRowState, riskLimits.Latch.BriefRowState = unavailable, unavailable
 	var process rpc.BriefProcessSection
@@ -149,7 +150,7 @@ func asiaSimBrief(srv *Server, acct *rpc.AccountResult, pos *rpc.PositionsResult
 	res.Ready = composeBriefReady(market, calendar, riskLimits, portfolio, process, proposals)
 	res.AttentionOrder = briefAttentionOrder(res.Ready, rules)
 	res.BriefFingerprint = briefContentFingerprint(res)
-	res.Narrative = composeBriefNarrative(res)
+	res.Narrative = briefview.ComposeNarrative(res)
 	return res
 }
 

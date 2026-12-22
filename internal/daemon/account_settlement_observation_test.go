@@ -4,10 +4,11 @@
 package daemon
 
 import (
-	"github.com/osauer/canary/v4/internal/broker"
-	"github.com/osauer/canary/v4/internal/rpc"
 	"testing"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/broker"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 func TestAccountSettlementObservationIsDetachedAndRetired(t *testing.T) {

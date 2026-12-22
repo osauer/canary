@@ -10,17 +10,18 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 func TestFundingUsesSamePublicationJoinAtBothEnds(t *testing.T) {
 	now := time.Date(2026, 9, 5, 12, 0, 0, 0, time.UTC)
 	cpDate := now.AddDate(0, 0, -2)
-	deps := &regimeDeps{now: func() time.Time { return now }, officialSeries: func(_ context.Context, id string) ([]regimeSeriesPoint, error) {
-		if id == fredSeriesCP3M {
-			return []regimeSeriesPoint{{Date: cpDate, Value: 4.2}}, nil
+	deps := &regimeDeps{now: func() time.Time { return now }, officialSeries: func(_ context.Context, id string) ([]regimecore.SeriesPoint, error) {
+		if id == regimecore.FREDSeriesCP3M {
+			return []regimecore.SeriesPoint{{Date: cpDate, Value: 4.2}}, nil
 		}
-		return []regimeSeriesPoint{{Date: cpDate, Value: 4.1}, {Date: cpDate.AddDate(0, 0, 1), Value: 5.0}}, nil
+		return []regimecore.SeriesPoint{{Date: cpDate, Value: 4.1}, {Date: cpDate.AddDate(0, 0, 1), Value: 5.0}}, nil
 	}}
 	got := fetchRegimeFundingStress(t.Context(), deps)
 	if got.SpreadBps == nil || math.Abs(*got.SpreadBps-10) > 1e-8 {
@@ -43,10 +44,10 @@ func TestLiveHYGCannotFreshenOldHistory(t *testing.T) {
 	if got.Status != rpc.RegimeStatusStale || !slices.Contains(got.FieldsMissing, "hyg_history_stale") {
 		t.Fatalf("stale baseline promoted by live quote: %+v", got)
 	}
-	if (hygSpyStreaks{}).Fresh(&rpc.RegimeSnapshotResult{HYGSPYDivergence: got}, now) {
+	if (regimecore.HYGSPYStreaks{}).Fresh(&rpc.RegimeSnapshotResult{HYGSPYDivergence: got}, now) {
 		t.Fatal("stale baseline can confirm")
 	}
-	at := hygSPYRowAsOf(now, got)
+	at := regimecore.HYGSPYRowAsOf(now, got)
 	if !at.Time.Before(now.AddDate(0, 0, -9)) {
 		t.Fatal("source summary hid stale baseline")
 	}

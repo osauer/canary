@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkr "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -28,7 +29,7 @@ func TestMandatePremiumCountsWaitingStagedOptionBuys(t *testing.T) {
 	exposure.Book.PremiumAtRiskBase = new(104000.0)
 	judged := *result
 	judged.Exposure = &exposure
-	s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+	s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, stateio.BrokerScope, error) {
 		return ibkr.OpenOrderSnapshot{Complete: true, AsOf: s.orderNow()}, s.currentBrokerStateScope(), nil
 	}
 	scope := s.currentBrokerStateScope()
@@ -116,7 +117,7 @@ func TestMandateBudgetGateHoldsWaitingStagedPremium(t *testing.T) {
 	seedMandateHistory(t, srv, 0)
 	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestLongOptionBook(t, srv, 50), nil }
 	srv.evaluateMandate(t.Context(), false)
-	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, stateio.BrokerScope, error) {
 		return ibkr.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow()}, srv.currentBrokerStateScope(), nil
 	}
 	call := rpc.OrderDraft{Action: rpc.OrderActionBuy, OrderRef: "placed-syna", Quantity: 2, LimitPrice: 8, OrderType: "LMT",
@@ -152,7 +153,7 @@ func TestProtectivePutCountsWaitingStagedOrders(t *testing.T) {
 	seedMandateHistory(t, srv, 0)
 	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestLongOptionBook(t, srv, 60), nil }
 	srv.evaluateMandate(t.Context(), false)
-	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, stateio.BrokerScope, error) {
 		return ibkr.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow()}, srv.currentBrokerStateScope(), nil
 	}
 	srv.orders.orderStaging = &orderStagingStore{}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/config"
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/flexstmt"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -129,7 +130,7 @@ func TestExerciseReconcileRefusesUnconfirmedAndChangedAuthority(t *testing.T) {
 				s.testSeams.stableBrokerEvidenceForTest = func(daemonBrokerEvidenceBinding, func() error) (bool, error) { return false, nil }
 			case "authority-head":
 				s.testSeams.stableBrokerEvidenceForTest = func(_ daemonBrokerEvidenceBinding, commit func() error) (bool, error) {
-					_, err := s.coreStore.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: daemonStateScope, Kind: "concurrent-evidence", JSON: []byte(`{}`)})
+					_, err := s.coreStore.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: "concurrent-evidence", JSON: []byte(`{}`)})
 					if err != nil {
 						t.Fatal(err)
 					}

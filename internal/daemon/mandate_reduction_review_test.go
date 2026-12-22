@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v4/internal/mandate"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -276,8 +277,8 @@ func TestMandateReductionMergeWithAutomaticChannels(t *testing.T) {
 // mandateNoticeKey is the alert episode a record's notice opens.
 func mandateNoticeKey(t *testing.T, rec automaticSubmissionRecord) string {
 	t.Helper()
-	key, err := alertShadowAutomaticEpisodeKey(alertShadowBrokerScopeForTest("DU1234567", "paper"),
-		automaticNoticeKey{Key: rec.Key, Revision: rec.Revision, Episode: rec.Episode, ClockStart: rec.CreatedAt, ClockQuantity: rec.clockQuantity()})
+	key, err := alertshadow.AutomaticEpisodeKey(alertshadow.BrokerScopeForTest("DU1234567", "paper"),
+		alertshadow.AutomaticNotice{Key: rec.Key, Revision: rec.Revision, Episode: rec.Episode, ClockStart: rec.CreatedAt, ClockQuantity: rec.clockQuantity()})
 	if err != nil {
 		t.Fatal(err)
 	}

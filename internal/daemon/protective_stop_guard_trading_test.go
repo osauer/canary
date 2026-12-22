@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -67,8 +68,8 @@ func newStopGuardRigIn(t *testing.T, trading config.Trading, dir, placed string,
 	if seed {
 		seedProtectiveTrailJournalPlacedThrough(t, srv, r.now, placed)
 	}
-	scope := brokerStateScope{Account: "DU1234567", Mode: rpc.AccountModePaper}
-	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+	scope := stateio.BrokerScope{Account: "DU1234567", Mode: rpc.AccountModePaper}
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		var orders []ibkrlib.OrderLifecycleEvent
@@ -82,7 +83,7 @@ func newStopGuardRigIn(t *testing.T, trading config.Trading, dir, placed string,
 		orders = append(orders, r.hand...)
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: r.now, Orders: orders}, scope, nil
 	}
-	srv.testSeams.protectiveStopGuardPositionsForTest = func(context.Context, brokerStateScope) ([]*ibkrlib.RawPosition, bool) {
+	srv.testSeams.protectiveStopGuardPositionsForTest = func(context.Context, stateio.BrokerScope) ([]*ibkrlib.RawPosition, bool) {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		if !r.current {

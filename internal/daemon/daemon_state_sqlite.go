@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
 	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
@@ -15,39 +14,27 @@ import (
 )
 
 const (
-	daemonStateScope          = stateio.DaemonStateScope
 	stateKindPlatformSettings = "platform_settings"
-	stateKindRiskCapital      = stateio.StateKindRiskCapital
+
 	stateKindNudges           = "governance_nudges"
 	stateKindRulesRegimeStage = "rules_regime_stage"
 	stateKindProposalOutcomes = "proposal_outcomes"
 
-	coreEventCapital          = stateio.CoreEventCapital
-	coreEventRiskPolicy       = stateio.CoreEventRiskPolicy
 	coreEventRegimeDecision   = "regime_decision"
 	coreEventStressDecision   = "stress_decision"
 	coreEventRuleTransition   = "rule_transition"
 	coreEventProposalOutcome  = "proposal_outcome"
 	coreEventPlatformSettings = "platform_settings_update"
-	coreEventActionRecord     = stateio.CoreEventActionRecord
-	coreEventActionUpdate     = "update"
-	coreEventOriginDaemon     = stateio.CoreEventOriginDaemon
+
+	coreEventActionUpdate = "update"
 )
-
-func coreEventKey(prefix string, at time.Time, payload []byte, ordinal int) string {
-	return stateio.CoreEventKey(prefix, at, payload, ordinal)
-}
-
-func coreStoreEventKey(ctx context.Context, core *corestore.Store, prefix string, at time.Time, payload []byte, offset int) (string, error) {
-	return stateio.CoreStoreEventKey(ctx, core, prefix, at, payload, offset)
-}
 
 func loadAllCoreEvents(ctx context.Context, core *corestore.Store, eventType string) ([]corestore.EventRecord, error) {
 	var out []corestore.EventRecord
 	var after int64
 	for {
 		page, err := core.LoadEvents(ctx, corestore.EventQuery{
-			ScopeKey: daemonStateScope, Type: eventType, AfterEventSeq: after, Limit: 10000,
+			ScopeKey: stateio.DaemonStateScope, Type: eventType, AfterEventSeq: after, Limit: 10000,
 		})
 		if err != nil {
 			return nil, err

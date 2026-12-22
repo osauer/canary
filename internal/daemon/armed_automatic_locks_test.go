@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -122,7 +123,7 @@ func TestArmedAutomaticLockListRejectsInvalidOptionsBeforeReadingBroker(t *testi
 func TestArmedAutomaticLockValidationIsIndependentOfKeepList(t *testing.T) {
 	s, core, _ := watchlistServer(t)
 	raw := []byte(`{"version":1,"locks":null,"automatic_locks_initialized":true,"automatic_locks":[{"scope":"position","symbol":"SYNA","con_id":9001,"account_id":"synthetic","account_mode":"paper"}]}`)
-	if _, err := core.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: daemonStateScope, Kind: stateKindHoldingLocks, JSON: raw}); err != nil {
+	if _, err := core.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: stateKindHoldingLocks, JSON: raw}); err != nil {
 		t.Fatal(err)
 	}
 	if len(s.automaticLockBlockers(t.Context(), "synthetic", "paper", "SYNA", 9001)) == 0 {
@@ -140,7 +141,7 @@ func TestArmedAutomaticLockValidationIsIndependentOfKeepList(t *testing.T) {
 		t.Fatal("ordinary read accepted an unreadable keep list")
 	}
 	raw = []byte(`{"version":1,"locks":[],"automatic_locks_initialized":true,"automatic_locks":[{"scope":"invalid"}]}`)
-	if _, err := core.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: daemonStateScope, Kind: stateKindHoldingLocks, ExpectedRevision: 1, JSON: raw}); err != nil {
+	if _, err := core.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: stateKindHoldingLocks, ExpectedRevision: 1, JSON: raw}); err != nil {
 		t.Fatal(err)
 	}
 	if got := s.automaticLockBlockers(t.Context(), "synthetic", "paper", "SYNB", 9002); len(got) == 0 || got[0].Code != "automatic_locks_unavailable" {
@@ -209,7 +210,7 @@ func TestArmedAutomaticLockFenceCoversBothAutomaticPaths(t *testing.T) {
 	lock := rpc.AutomaticLock{Scope: "position", Symbol: "SYNA", ConID: 9001, AccountID: "synthetic", AccountMode: "paper"}
 	automaticLockUpdate(t, s, 0, "wire-lock", rpc.AutomaticLocksUpdate{Action: "lock", Lock: &lock})
 	for _, origin := range []string{rpc.OrderOriginDaemonPreAuthorised, rpc.OrderOriginDaemonProtectiveGuard, rpc.OrderOriginDeskAutomatic, rpc.OrderOriginDaemonOwnerQueued, rpc.OrderOriginHumanTTY} {
-		binding := brokerWriteTransactionBinding{origin: origin, scope: brokerStateScope{Account: "synthetic", Mode: "paper"}, riskBound: true, riskDraft: rpc.OrderDraft{Contract: rpc.ContractParams{Symbol: "SYNA", ConID: 9001}}}
+		binding := brokerWriteTransactionBinding{origin: origin, scope: stateio.BrokerScope{Account: "synthetic", Mode: "paper"}, riskBound: true, riskDraft: rpc.OrderDraft{Contract: rpc.ContractParams{Symbol: "SYNA", ConID: 9001}}}
 		blocked := len(s.automaticWireLockBlockers(t.Context(), binding, false)) > 0
 		want := origin != rpc.OrderOriginDaemonOwnerQueued && origin != rpc.OrderOriginHumanTTY
 		if blocked != want {
@@ -259,7 +260,7 @@ func TestArmedAutomaticLockPreservesExistingStopSafetyShrink(t *testing.T) {
 	s, _, _ := watchlistServer(t)
 	lock := rpc.AutomaticLock{Scope: "position", Symbol: "SYNA", ConID: 9001, AccountID: "synthetic", AccountMode: "paper"}
 	automaticLockUpdate(t, s, 0, "shrink-lock", rpc.AutomaticLocksUpdate{Action: "lock", Lock: &lock})
-	binding := brokerWriteTransactionBinding{origin: rpc.OrderOriginDaemonProtectiveGuard, scope: brokerStateScope{Account: "synthetic", Mode: "paper"}, riskBound: true, orderID: 42, orderEndpoint: "synthetic", riskDraft: rpc.OrderDraft{OrderRef: "synthetic-stop", Contract: rpc.ContractParams{Symbol: "SYNA", ConID: 9001}, Quantity: 20}}
+	binding := brokerWriteTransactionBinding{origin: rpc.OrderOriginDaemonProtectiveGuard, scope: stateio.BrokerScope{Account: "synthetic", Mode: "paper"}, riskBound: true, orderID: 42, orderEndpoint: "synthetic", riskDraft: rpc.OrderDraft{OrderRef: "synthetic-stop", Contract: rpc.ContractParams{Symbol: "SYNA", ConID: 9001}, Quantity: 20}}
 	for _, tc := range []struct {
 		name    string
 		grant   protectiveStopGuardWriteGrant
@@ -285,7 +286,7 @@ func TestArmedAutomaticLockPreservesExistingStopSafetyShrink(t *testing.T) {
 
 func TestArmedAutomaticLockAllowsPlannedFullPositionReduction(t *testing.T) {
 	s, _, _ := watchlistServer(t)
-	scope := brokerStateScope{Account: "synthetic", Mode: "paper"}
+	scope := stateio.BrokerScope{Account: "synthetic", Mode: "paper"}
 	lock := rpc.AutomaticLock{Scope: "position", Symbol: "SYNA", ConID: 9001, AccountID: scope.Account, AccountMode: scope.Mode}
 	automaticLockUpdate(t, s, 0, "full-position-shrink-lock", rpc.AutomaticLocksUpdate{Action: "lock", Lock: &lock})
 	view := rpc.OrderView{OrderRef: "synthetic-stop", PreviewTokenID: "synthetic-signed", ReservedOrderID: 42, Account: scope.Account, Mode: scope.Mode,

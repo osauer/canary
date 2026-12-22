@@ -8,10 +8,11 @@ import (
 	"testing"
 
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-func deskExecutionTestServer(t *testing.T) (*Server, brokerStateScope) {
+func deskExecutionTestServer(t *testing.T) (*Server, stateio.BrokerScope) {
 	t.Helper()
 	s, _, _ := cashPolicyServer(t, cashPolicyTestFile)
 	s.cfg = &config.Resolved{Gateway: config.Gateway{Account: "DU1234567"}, Trading: config.Trading{Mode: "paper"}}

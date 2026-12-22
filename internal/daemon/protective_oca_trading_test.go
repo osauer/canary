@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -112,8 +113,8 @@ func newCloseLinkRig(t *testing.T, option bool, stopGroup string) *closeLinkRig 
 	t.Cleanup(func() { _ = srv.orders.decisions.Close() })
 	seedCanarySellStop(t, srv, r.now, option, held, stopGroup)
 	contract := closeLinkContract(option)
-	scope := brokerStateScope{Account: "DU1234567", Mode: rpc.AccountModePaper}
-	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+	scope := stateio.BrokerScope{Account: "DU1234567", Mode: rpc.AccountModePaper}
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		var orders []ibkrlib.OrderLifecycleEvent
@@ -146,7 +147,7 @@ func newCloseLinkRig(t *testing.T, option bool, stopGroup string) *closeLinkRig 
 		orders = append(orders, r.hand...)
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: r.now, Orders: orders}, scope, nil
 	}
-	srv.testSeams.protectiveStopGuardPositionsForTest = func(context.Context, brokerStateScope) ([]*ibkrlib.RawPosition, bool) {
+	srv.testSeams.protectiveStopGuardPositionsForTest = func(context.Context, stateio.BrokerScope) ([]*ibkrlib.RawPosition, bool) {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		return []*ibkrlib.RawPosition{{Account: "DU1234567", Position: r.position,
@@ -702,8 +703,8 @@ func TestStopIsNotChangedForASaleThatCannotBeSent(t *testing.T) {
 		t.Parallel()
 		r := newCloseLinkRig(t, false, "canary-oca-ord-prot")
 		token := r.previewSell(t, 70)
-		r.srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
-			return ibkrlib.OpenOrderSnapshot{}, brokerStateScope{}, errors.New("open orders timed out")
+		r.srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
+			return ibkrlib.OpenOrderSnapshot{}, stateio.BrokerScope{}, errors.New("open orders timed out")
 		}
 		_, err := r.place(t, token)
 		if err == nil || !errors.Is(err, ErrTradingDisabled) || !strings.Contains(err.Error(), "open orders") {

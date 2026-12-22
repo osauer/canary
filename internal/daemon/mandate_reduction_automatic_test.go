@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v4/internal/mandate"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -30,7 +32,7 @@ func (r *automaticTestRig) mandateProposal(row rpc.PositionView, qty, rank, batc
 	p.NeverSkipVeto = true
 	p.Mandate = &rpc.TradeProposalMandate{Rank: rank, BatchRows: batch, Phase: rpc.MandatePhaseRisk, Units: qty,
 		VerdictStatus: mandate.StatusOver, VerdictAt: r.now, VerdictFingerprint: "synthetic", Episode: "mandate-synthetic-1",
-		Lot: 1, Session: mandateSessionDate(r.now)}
+		Lot: 1, Session: riskcapital.MandateSessionDate(r.now)}
 	return p
 }
 
@@ -56,7 +58,7 @@ func TestMandateReductionWaitsForTheHandWhenNotPreAuthorised(t *testing.T) {
 		t.Fatalf("the scheduler tried a row the owner did not pre-authorise: %d attempts", rig.revalidations)
 	}
 	served := rig.engine.Snapshot(false).Proposals[0]
-	if a := served.Automatic; a == nil || a.PreAuthorised || a.Bucket != preAuthorisedBucketMandateReduction || a.State != "" {
+	if a := served.Automatic; a == nil || a.PreAuthorised || a.Bucket != rpc.PreAuthorisedBucketMandateReduction || a.State != "" {
 		t.Fatalf("served automatic = %+v", a)
 	}
 	if !served.AutomaticEligible() || len(mandateHeldBlockers(served)) != 0 {
@@ -74,7 +76,7 @@ func TestMandateReductionLatchedBrakeKeepsTheVeto(t *testing.T) {
 	revision := rig.install(prop)
 	rig.cycle()
 	rec := rig.record(prop.Key, revision)
-	if rec.Bucket != preAuthorisedBucketMandateReduction || rec.State != rpc.TradeProposalAutomaticPending || rec.LatchSkippedWindow || !rec.SubmitAt.Equal(rig.now.Add(30*time.Minute)) {
+	if rec.Bucket != rpc.PreAuthorisedBucketMandateReduction || rec.State != rpc.TradeProposalAutomaticPending || rec.LatchSkippedWindow || !rec.SubmitAt.Equal(rig.now.Add(30*time.Minute)) {
 		t.Fatalf("record under the latch = %+v", rec)
 	}
 	rig.notice(rec)
@@ -84,7 +86,7 @@ func TestMandateReductionLatchedBrakeKeepsTheVeto(t *testing.T) {
 		t.Fatalf("attempted inside the window under the latch: %d", rig.revalidations)
 	}
 	notices := rig.engine.automaticPendingNotices(rig.scope)
-	if len(notices) != 1 || notices[0].Latched || alertProtectionAutomaticPresentationCode(notices[0]) != rpc.AlertPresentationProtectionAutoMandateReduction {
+	if len(notices) != 1 || notices[0].Latched || alertshadow.ProtectionAutomaticPresentationCode(notices[0]) != rpc.AlertPresentationProtectionAutoMandateReduction {
 		t.Fatalf("notices = %+v", notices)
 	}
 	rig.advance(2 * time.Minute)
@@ -121,7 +123,7 @@ func TestMandateReductionHeldRowHoldsItsRecord(t *testing.T) {
 		t.Fatalf("held events = %d, want 1", n)
 	}
 	notices := rig.engine.automaticPendingNotices(rig.scope)
-	if len(notices) != 1 || notices[0].Hold != automaticNoticeHoldMandate || alertProtectionAutomaticPresentationCode(notices[0]) != rpc.AlertPresentationProtectionAutoHeldMandate {
+	if len(notices) != 1 || notices[0].Hold != alertshadow.AutomaticNoticeHoldMandate || alertshadow.ProtectionAutomaticPresentationCode(notices[0]) != rpc.AlertPresentationProtectionAutoHeldMandate {
 		t.Fatalf("held notice = %+v", notices)
 	}
 	served := rig.engine.Snapshot(false).Proposals[0]
@@ -268,18 +270,18 @@ func TestMandateReductionOneRowPerContractWithTheGovernor(t *testing.T) {
 // embedded default, and the scheduler names it for a mandate row only.
 func TestMandateReductionIsAClosedPreAuthorisableBucket(t *testing.T) {
 	t.Parallel()
-	if !validPreAuthorisedBucket(preAuthorisedBucketMandateReduction) || validPreAuthorisedBucket("mandate_reductions") {
+	if !validPreAuthorisedBucket(rpc.PreAuthorisedBucketMandateReduction) || validPreAuthorisedBucket("mandate_reductions") {
 		t.Fatal("vocabulary")
 	}
-	if defaultProtectionPolicy().preAuthorised(preAuthorisedBucketMandateReduction) {
+	if defaultProtectionPolicy().preAuthorised(rpc.PreAuthorisedBucketMandateReduction) {
 		t.Fatal("the embedded default pre-authorises the mandate reduction")
 	}
 	m := writePreAuthPolicy(t, preAuthPolicyTOML(automaticMandateAuthority, 1))
 	read, err := m.loadPolicy()
-	if err != nil || !read.policy.preAuthorised(preAuthorisedBucketMandateReduction) || read.policy.preAuthorised(preAuthorisedBucketBudgetReduction) {
+	if err != nil || !read.policy.preAuthorised(rpc.PreAuthorisedBucketMandateReduction) || read.policy.preAuthorised(rpc.PreAuthorisedBucketBudgetReduction) {
 		t.Fatalf("parsed %+v err %v", read.policy.Authority, err)
 	}
-	if got := automaticBucketFor(rpc.TradeProposal{Bucket: rpc.TradeProposalBucketMandateReduction}); got != preAuthorisedBucketMandateReduction {
+	if got := automaticBucketFor(rpc.TradeProposal{Bucket: rpc.TradeProposalBucketMandateReduction}); got != rpc.PreAuthorisedBucketMandateReduction {
 		t.Fatalf("automatic bucket %q", got)
 	}
 	if _, err := writePreAuthPolicy(t, preAuthPolicyTOML(`pre_authorised = ["mandate"]`, 1)).loadPolicy(); err == nil || !strings.Contains(err.Error(), "mandate_reduction") {
@@ -455,7 +457,7 @@ func TestMandateReductionSendOrderHoldEnds(t *testing.T) {
 		{Key: "worse", Revision: "r1", Bucket: rpc.TradeProposalBucketMandateReduction, Mandate: &rpc.TradeProposalMandate{Rank: 2}},
 	}
 	record := func(key, revision string, state string) automaticSubmissionRecord {
-		return automaticSubmissionRecord{Key: key, Revision: revision, Bucket: preAuthorisedBucketMandateReduction, State: state}
+		return automaticSubmissionRecord{Key: key, Revision: revision, Bucket: rpc.PreAuthorisedBucketMandateReduction, State: state}
 	}
 	for name, tc := range map[string]struct {
 		dueAgo time.Duration

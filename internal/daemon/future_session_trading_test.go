@@ -6,8 +6,9 @@
 package daemon
 
 import (
-	"github.com/osauer/canary/v4/internal/rpc"
 	"testing"
+
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 func TestFutureSessionMustHoldAtSend(t *testing.T) {

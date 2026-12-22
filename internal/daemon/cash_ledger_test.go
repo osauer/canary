@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/ibkrledger"
 )
 
@@ -38,7 +39,7 @@ func TestCashLedgerCacheIsScopedAndDoesNotReviveFailedEvidence(t *testing.T) {
 	defer server.Close()
 	op := ibkrledger.Options{URL: server.URL + "/v1/api"}
 	a := cashLedgerAuthority{}
-	source := accountSnapshotSource{scope: brokerStateScope{Account: "DU1234567", Mode: "paper"}}
+	source := accountSnapshotSource{scope: stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}}
 	clock := func() time.Time { return now }
 	rows, err := a.read(context.Background(), op, source, clock)
 	if err != nil || rows["USD"].Settled != 9000 {

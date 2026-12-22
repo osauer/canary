@@ -22,6 +22,7 @@ import (
 	"github.com/osauer/canary/v4/internal/chainrec"
 	"github.com/osauer/canary/v4/internal/config"
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -442,7 +443,7 @@ type platformTWSOrderControlSettingsData struct {
 }
 
 func defaultPlatformSettingsPath() (string, error) {
-	return defaultTradingStatePath("platform-settings.json")
+	return stateio.DefaultTradingStatePath("platform-settings.json")
 }
 
 func newPlatformSettingsStore(path string) (*platformSettingsStore, error) {
@@ -460,7 +461,7 @@ func (s *platformSettingsStore) bindCore(ctx context.Context, core *corestore.St
 	if s == nil || core == nil {
 		return fmt.Errorf("platform settings SQLite authority is unavailable")
 	}
-	doc, ok, err := core.GetStateDocument(ctx, daemonStateScope, stateKindPlatformSettings)
+	doc, ok, err := core.GetStateDocument(ctx, stateio.DaemonStateScope, stateKindPlatformSettings)
 	if err != nil {
 		return fmt.Errorf("load platform settings from SQLite: %w", err)
 	}
@@ -621,8 +622,8 @@ func (s *platformSettingsStore) updateWithAudit(ctx context.Context, at time.Tim
 		return err
 	}
 	input := corestore.EventInput{
-		ScopeKey:    daemonStateScope,
-		EventKey:    coreEventKey(coreEventPlatformSettings, at, rawEvent, int(event.NewRevision)),
+		ScopeKey:    stateio.DaemonStateScope,
+		EventKey:    stateio.CoreEventKey(coreEventPlatformSettings, at, rawEvent, int(event.NewRevision)),
 		Type:        coreEventPlatformSettings,
 		Action:      coreEventActionUpdate,
 		Origin:      normalizedWriteOrigin(origin),
@@ -630,7 +631,7 @@ func (s *platformSettingsStore) updateWithAudit(ctx context.Context, at time.Tim
 		PayloadJSON: rawEvent,
 	}
 	saved, _, err := s.core.CompareAndSwapStateDocumentWithEvents(ctx, corestore.StateDocumentCAS{
-		ScopeKey: daemonStateScope, Kind: stateKindPlatformSettings,
+		ScopeKey: stateio.DaemonStateScope, Kind: stateKindPlatformSettings,
 		ExpectedRevision: s.revision, JSON: rawState,
 	}, []corestore.EventInput{input})
 	if err != nil {
@@ -714,7 +715,7 @@ func (s *platformSettingsStore) saveLocked(next platformSettingsData) error {
 	}
 	if s.core != nil {
 		saved, err := s.core.CompareAndSwapStateDocument(context.Background(), corestore.StateDocumentCAS{
-			ScopeKey: daemonStateScope, Kind: stateKindPlatformSettings,
+			ScopeKey: stateio.DaemonStateScope, Kind: stateKindPlatformSettings,
 			ExpectedRevision: s.revision, JSON: raw,
 		})
 		if err != nil {
@@ -728,7 +729,7 @@ func (s *platformSettingsStore) saveLocked(next platformSettingsData) error {
 	if err != nil {
 		return err
 	}
-	return writePrivateStateAtomic(s.path, append(pretty, '\n'))
+	return stateio.WritePrivateStateAtomic(s.path, append(pretty, '\n'))
 }
 
 func (s *Server) handleSettingsGet() (*rpc.PlatformSettings, error) {

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -110,7 +111,7 @@ func TestBudgetReductionPerLineThenTotalLargestLossFirst(t *testing.T) {
 	policy := budgetTestPolicy(rpc.BudgetReductionModeShadow, 20, 15)
 	pos := budgetTestBook()
 	engine := &proposalEngine{}
-	rows, st := engine.budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, budgetLatchedInput(), nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, optionExitTestTime())
+	rows, st := engine.budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, budgetLatchedInput(), nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, optionExitTestTime())
 	if st == nil || st.State != rpc.BudgetStateOverBudget || st.ProtectionLegs != 2 || st.IncludedLegs != 3 || st.ExcludedLegs != 0 || st.Rows != 2 ||
 		st.DeclaredRiskCapitalBase == nil || *st.DeclaredRiskCapitalBase != 50000 || st.MeasuredPremiumBase == nil || *st.MeasuredPremiumBase != 28000 ||
 		st.MeasuredPctOfRiskCapital == nil || math.Abs(*st.MeasuredPctOfRiskCapital-56) > 1e-9 || st.TotalExcessBase == nil || *st.TotalExcessBase != 18000 ||
@@ -158,7 +159,7 @@ func TestBudgetReductionPerLineThenTotalLargestLossFirst(t *testing.T) {
 	// Active: the same rows, no blockers, automatically eligible, still never
 	// skipping the veto window.
 	active := budgetTestPolicy(rpc.BudgetReductionModeActive, 20, 15)
-	rows, st = engine.budgetReductionProposals(active, rpc.ProtectionPolicyStatus{}, budgetLatchedInput(), nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, optionExitTestTime())
+	rows, st = engine.budgetReductionProposals(active, rpc.ProtectionPolicyStatus{}, budgetLatchedInput(), nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, optionExitTestTime())
 	if st.Shadow || st.Mode != rpc.BudgetReductionModeActive || len(rows) != 2 {
 		t.Fatalf("active status = %+v rows %d", st, len(rows))
 	}
@@ -180,7 +181,7 @@ func TestBudgetReductionCapArithmeticInWholeContracts(t *testing.T) {
 	// rounds to zero contracts to keep, so the row is a full close.
 	pos := &rpc.PositionsResult{Portfolio: &rpc.PositionsPortfolio{BaseCurrency: "EUR"},
 		Options: []rpc.PositionView{budgetOptionLeg("DDD", 604, "C", 1, 9000, 0)}}
-	rows, st := engine.budgetReductionProposals(budgetTestPolicy(rpc.BudgetReductionModeActive, 40, 15), rpc.ProtectionPolicyStatus{}, budgetLatchedInput(), nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now)
+	rows, st := engine.budgetReductionProposals(budgetTestPolicy(rpc.BudgetReductionModeActive, 40, 15), rpc.ProtectionPolicyStatus{}, budgetLatchedInput(), nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 	if len(rows) != 1 || rows[0].Quantity != 1 || rows[0].PositionEffect != rpc.OrderPositionEffectClose || rows[0].Budget.Cap != "per_line" || rows[0].Budget.ContractsPerLine != 1 || st.State != rpc.BudgetStateOverBudget {
 		t.Fatalf("zero-contract cap did not close: rows %+v status %+v", rows, st)
 	}
@@ -192,13 +193,13 @@ func TestBudgetReductionCapArithmeticInWholeContracts(t *testing.T) {
 			budgetOptionLeg("FFF", 606, "C", 3, 2000, 10),
 		}}
 	// 12,000 measured against a 22% cap (11,000): 1,000 over, one contract of EEE.
-	rows, st = engine.budgetReductionProposals(budgetTestPolicy(rpc.BudgetReductionModeActive, 22, 15), rpc.ProtectionPolicyStatus{}, budgetLatchedInput(), nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now)
+	rows, st = engine.budgetReductionProposals(budgetTestPolicy(rpc.BudgetReductionModeActive, 22, 15), rpc.ProtectionPolicyStatus{}, budgetLatchedInput(), nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 	if len(rows) != 1 || rows[0].Contract.ConID != 605 || rows[0].Quantity != 1 || rows[0].PositionEffect != rpc.OrderPositionEffectReduce ||
 		rows[0].Budget.Cap != "total" || rows[0].Budget.ContractsTotal != 1 || rows[0].Budget.Order != 1 || rows[0].Budget.LineExcessBase != nil || st.TotalExcessBase == nil || *st.TotalExcessBase != 1000 {
 		t.Fatalf("fractional excess rows %+v status %+v", rows, st)
 	}
 	// Within both caps: measured, no rows, within_budget.
-	rows, st = engine.budgetReductionProposals(budgetTestPolicy(rpc.BudgetReductionModeActive, 40, 15), rpc.ProtectionPolicyStatus{}, budgetLatchedInput(), nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now)
+	rows, st = engine.budgetReductionProposals(budgetTestPolicy(rpc.BudgetReductionModeActive, 40, 15), rpc.ProtectionPolicyStatus{}, budgetLatchedInput(), nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 	if len(rows) != 0 || st.State != rpc.BudgetStateWithinBudget || st.MeasuredPremiumBase == nil || *st.MeasuredPremiumBase != 12000 || st.TotalExcessBase != nil {
 		t.Fatalf("within budget: rows %d status %+v", len(rows), st)
 	}
@@ -209,7 +210,7 @@ func TestBudgetReductionCapArithmeticInWholeContracts(t *testing.T) {
 	pol := budgetTestPolicy(rpc.BudgetReductionModeActive, 40, 15)
 	pol.Buckets.BudgetReduction.MaxOrderNotional = 2500
 	pos = &rpc.PositionsResult{Portfolio: &rpc.PositionsPortfolio{BaseCurrency: "EUR"}, Options: []rpc.PositionView{budgetOptionLeg("AAA", 601, "C", 6, 2000, -1000)}}
-	rows, _ = engine.budgetReductionProposals(pol, rpc.ProtectionPolicyStatus{}, budgetLatchedInput(), nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now)
+	rows, _ = engine.budgetReductionProposals(pol, rpc.ProtectionPolicyStatus{}, budgetLatchedInput(), nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 	if len(rows) != 1 || rows[0].Quantity != 1 || rows[0].PositionEffect != rpc.OrderPositionEffectReduce || rows[0].Budget.ContractsPerLine != 3 {
 		t.Fatalf("notional cap rows %+v", rows)
 	}
@@ -248,7 +249,7 @@ func TestBudgetReductionGatesNameWhyNothingIsGenerated(t *testing.T) {
 		}, rpc.BudgetStateCurrencyMismatch},
 	} {
 		t.Run(name, func(t *testing.T) {
-			rows, st := engine.budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, tc.input(), nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now)
+			rows, st := engine.budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, tc.input(), nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 			if len(rows) != 0 || st == nil || st.State != tc.want || st.Reason == "" || st.MeasuredPremiumBase != nil {
 				t.Fatalf("rows %d status %+v, want state %s", len(rows), st, tc.want)
 			}
@@ -257,14 +258,14 @@ func TestBudgetReductionGatesNameWhyNothingIsGenerated(t *testing.T) {
 	// A breached tier without a latch opens the gate too.
 	breached := budgetLatchedInput()
 	breached.Capital.BlockLatched = false
-	if rows, st := engine.budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, breached, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now); len(rows) == 0 || st.State != rpc.BudgetStateOverBudget {
+	if rows, st := engine.budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, breached, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now); len(rows) == 0 || st.State != rpc.BudgetStateOverBudget {
 		t.Fatalf("breached block tier generated nothing: %+v", st)
 	}
 	// A disabled or absent bucket is silent: no rows, no status.
 	for _, disabled := range []*protectionBudgetPolicy{nil, {PremiumAtRiskPctOfRiskCapital: 40, PerLinePctOfRiskCapital: 15}} {
 		off := budgetTestPolicy(rpc.BudgetReductionModeActive, 20, 15)
 		off.Buckets.BudgetReduction = disabled
-		if rows, st := engine.budgetReductionProposals(off, rpc.ProtectionPolicyStatus{}, budgetLatchedInput(), nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now); rows != nil || st != nil {
+		if rows, st := engine.budgetReductionProposals(off, rpc.ProtectionPolicyStatus{}, budgetLatchedInput(), nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now); rows != nil || st != nil {
 			t.Fatalf("disabled bucket produced rows %v status %v", rows, st)
 		}
 	}
@@ -274,7 +275,7 @@ func TestBudgetReductionGatesNameWhyNothingIsGenerated(t *testing.T) {
 	for i := range blind.Options {
 		blind.Options[i].MarketValueBase = nil
 	}
-	if rows, st := engine.budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, budgetLatchedInput(), nil, blind, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now); len(rows) != 0 || st.State != rpc.BudgetStateUnmeasurable || st.ExcludedLegs != 4 || st.ProtectionLegs != 1 {
+	if rows, st := engine.budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, budgetLatchedInput(), nil, blind, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now); len(rows) != 0 || st.State != rpc.BudgetStateUnmeasurable || st.ExcludedLegs != 4 || st.ProtectionLegs != 1 {
 		t.Fatalf("blind book: rows %d status %+v", len(rows), st)
 	}
 }
@@ -288,7 +289,7 @@ func TestBudgetReductionBlockersAndBookIntegration(t *testing.T) {
 	pos.Options[2].Stale = true
 	pos.Strategies = []rpc.PositionStrategy{{Source: rpc.PositionStrategySourceCanary, Legs: []rpc.PositionStrategyLeg{{Contract: rpc.ContractParams{ConID: 602}, Quantity: 4}}}}
 	engine := &proposalEngine{}
-	rows, st := engine.budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, budgetLatchedInput(), nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now)
+	rows, st := engine.budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, budgetLatchedInput(), nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 	if st.IncludedLegs != 3 || len(rows) != 2 {
 		t.Fatalf("rows %d status %+v", len(rows), st)
 	}
@@ -303,7 +304,7 @@ func TestBudgetReductionBlockersAndBookIntegration(t *testing.T) {
 	// output, the status reaches the caller, and a snapshot copy owns them.
 	pos = budgetTestBook()
 	engine.budgetInput = func(*rpc.AccountResult, time.Time) budgetGovernorInput { return budgetLatchedInput() }
-	proposals, _, hedges, status, _, _ := engine.generateBook(context.Background(), policy, rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now)
+	proposals, _, hedges, status, _, _ := engine.generateBook(context.Background(), policy, rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 	if len(proposals) != 2 || status == nil || status.Rows != 2 || len(hedges) != 0 {
 		t.Fatalf("book: %d proposals, %d hedges, status %+v", len(proposals), len(hedges), status)
 	}
@@ -335,7 +336,7 @@ func TestBudgetReductionReevaluatesFromTheCurrentPosition(t *testing.T) {
 	policy := budgetTestPolicy(rpc.BudgetReductionModeActive, 40, 15)
 	for held, want := range map[float64]int{6: 3, 4: 1, 3: 0} {
 		pos := &rpc.PositionsResult{Portfolio: &rpc.PositionsPortfolio{BaseCurrency: "EUR"}, Options: []rpc.PositionView{budgetOptionLeg("AAA", 601, "C", held, 2000, -1000)}}
-		rows, _ := engine.budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, budgetLatchedInput(), nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now)
+		rows, _ := engine.budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, budgetLatchedInput(), nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 		got := 0
 		if len(rows) == 1 {
 			got = rows[0].Quantity
@@ -381,7 +382,7 @@ func TestBudgetReductionReasonStatesTheHeldQuantity(t *testing.T) {
 		t.Helper()
 		policy.Buckets.BudgetReduction.MaxOrderNotional = notional
 		pos := book()
-		rows, _ := (&proposalEngine{}).budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, input, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, optionExitTestTime())
+		rows, _ := (&proposalEngine{}).budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, input, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, optionExitTestTime())
 		assertBudgetRowsReduceOnly(t, rows, pos)
 		if len(rows) != 1 || rows[0].Budget == nil || rows[0].Budget.Cap != "total" || rows[0].Budget.ContractsTotal != 6 {
 			t.Fatalf("rows = %+v", rows)
@@ -413,7 +414,7 @@ func TestBudgetReductionReasonStatesTheHeldQuantity(t *testing.T) {
 			in = budgetGovernorInput{Rulebook: risk.DefaultRulebookPolicy(), RulebookStatus: reviewedRulebookStatus(), NLVBase: new(80000.0), AccountBaseCurrency: "EUR"}
 		}
 		p.Buckets.BudgetReduction.MaxOrderNotional = 100
-		rows, _ := (&proposalEngine{}).budgetReductionProposals(p, rpc.ProtectionPolicyStatus{}, in, nil, budgetTestBook(), rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, optionExitTestTime())
+		rows, _ := (&proposalEngine{}).budgetReductionProposals(p, rpc.ProtectionPolicyStatus{}, in, nil, budgetTestBook(), rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, optionExitTestTime())
 		if len(rows) == 0 {
 			t.Fatalf("%s: no rows", basis)
 		}

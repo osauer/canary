@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -39,17 +40,17 @@ import (
 // cannot establish must therefore stay unknown, never read as clear.
 
 const (
-	riskCapitalStateFile     = "risk-capital-state.json"
-	capitalEventsJournalFile = "capital-events.jsonl"
-	riskPolicyJournalFile    = "risk-policy-journal.jsonl"
-	riskCapitalStateVer      = 1
-	riskCapitalSQLiteDocVer  = 2
+	StateFile            = "risk-capital-state.json"
+	CapitalEventsJournal = "capital-events.jsonl"
+	RiskPolicyJournal    = "risk-policy-journal.jsonl"
+	StateVer             = 1
+	SQLiteDocVer         = 2
 	// riskCapitalDailySampleKeep bounds the per-day equity sample cache
 	// feeding the same-day recon equity check and the backtest replay.
 	riskCapitalDailySampleKeep = 45 * 24 * time.Hour
-	// riskCapitalPersistEvery throttles equity-cache persistence; latch,
+	// PersistEvery throttles equity-cache persistence; latch,
 	// peak, and event writes always persist immediately.
-	riskCapitalPersistEvery = time.Minute
+	PersistEvery            = time.Minute
 	riskCapitalAutoOrigin   = "daemon-auto"
 	riskCapitalScopeVersion = "risk-capital-scope-v1"
 )
@@ -57,7 +58,7 @@ const (
 var errRiskCapitalScopeUnresolved = errors.New("risk capital state requires one concrete account and mode")
 var errLegacyRiskCapitalScopeUnresolved = errors.New("legacy risk capital safety state has no account binding; refusing to assign it to an account")
 
-type riskCapitalStateFileV1 struct {
+type StateFileV1 struct {
 	Broker    string    `json:"broker,omitempty"`
 	Version   int       `json:"version"`
 	GenesisAt time.Time `json:"genesis_at,omitzero"`
@@ -100,14 +101,14 @@ type riskCapitalStateFileV1 struct {
 	AppliedStatementPeakCorrectionIDs []string             `json:"applied_statement_peak_correction_ids,omitempty"`
 	// Mandate is the mandate risk budget's high-water mark and samples
 	// (mandate_capital.go); nil until the constitution carries [mandate].
-	Mandate *mandateCapitalStateV1 `json:"mandate,omitempty"`
+	Mandate *MandateCapitalStateV1 `json:"mandate,omitempty"`
 	// OwnerSleeve is the owner sleeve's drawdown-stop series
 	// (mandate_sleeve_stop.go); nil until the owner writes
 	// [mandate.sleeves] owner_stop_pct.
 	OwnerSleeve *mandateOwnerSleeveStateV1 `json:"mandate_owner_sleeve,omitempty"`
 }
 
-type capitalEventV1 struct {
+type CapitalEventV1 struct {
 	Version     int       `json:"version"`
 	At          time.Time `json:"at"`
 	Type        string    `json:"type"` // deposit | withdrawal | reconcile
@@ -121,14 +122,14 @@ type capitalEventV1 struct {
 	CoverageTo time.Time `json:"coverage_to,omitzero"`
 }
 
-type capitalReconRef struct {
+type CapitalReconRef struct {
 	ReportID   string
 	CoverageTo time.Time
 }
 
 type capitalEventReplay struct {
 	declaredFlowsBase      float64
-	declaredEvents         []capitalEventV1
+	declaredEvents         []CapitalEventV1
 	lastReconciledAt       time.Time
 	lastReconcileReportID  string
 	lastReconcileSource    string
@@ -137,37 +138,37 @@ type capitalEventReplay struct {
 	reconciledReportIDs    map[string]struct{}
 }
 
-// riskCapitalSQLiteDocument is the complete authoritative capital state.
+// SQLiteDocument is the complete authoritative capital state.
 // Capital declarations and governance evidence live with the current facts
 // so a state transition and the evidence explaining it commit under one CAS.
 // The old JSONL files are read only by the explicit cutover importer.
-type riskCapitalSQLiteDocument struct {
-	Version     int                    `json:"version"`
-	State       riskCapitalStateFileV1 `json:"state"`
-	OverrideSeq int                    `json:"override_seq,omitempty"`
+type SQLiteDocument struct {
+	Version     int         `json:"version"`
+	State       StateFileV1 `json:"state"`
+	OverrideSeq int         `json:"override_seq,omitempty"`
 }
 
-type riskCapitalStore struct {
+type Store struct {
 	mu                     sync.Mutex
 	now                    func() time.Time
 	core                   *corestore.Store
-	scope                  brokerStateScope
+	scope                  stateio.BrokerScope
 	scopeKey               string
 	revision               int64
-	committed              riskCapitalSQLiteDocument
-	committedCapitalEvents []capitalEventV1
+	committed              SQLiteDocument
+	committedCapitalEvents []CapitalEventV1
 	pendingEvents          []corestore.EventInput
-	capitalEvents          []capitalEventV1
-	observeConfirmedFlows  func(nudgeConfirmedFlowSnapshot)
+	capitalEvents          []CapitalEventV1
+	observeConfirmedFlows  func(NudgeConfirmedFlowSnapshot)
 	// nudgeCaptureHook is a test-only barrier invoked while mu is held before
 	// the atomic capital-report/latch capture.
 	nudgeCaptureHook func()
 	loaded           bool
-	state            riskCapitalStateFileV1
+	state            StateFileV1
 	// Re-derived from capital-events.jsonl on load, maintained incrementally
 	// afterwards; never trusted from the state file.
 	cumFlowsBase           float64
-	declaredEvents         []capitalEventV1
+	declaredEvents         []CapitalEventV1
 	lastReconciledAt       time.Time
 	lastReconcileReportID  string
 	lastReconcileSource    string
@@ -186,21 +187,21 @@ type riskCapitalStore struct {
 	saveFailed bool
 }
 
-func (st *riskCapitalStore) bindCore(ctx context.Context, core *corestore.Store) error {
+func (st *Store) BindCore(ctx context.Context, core *corestore.Store) error {
 	if st == nil || core == nil {
 		return fmt.Errorf("risk capital SQLite authority is unavailable")
 	}
-	doc, ok, err := core.GetStateDocument(ctx, daemonStateScope, stateKindRiskCapital)
+	doc, ok, err := core.GetStateDocument(ctx, stateio.DaemonStateScope, stateio.StateKindRiskCapital)
 	if err != nil {
 		return fmt.Errorf("load risk capital state from SQLite: %w", err)
 	}
-	persisted := riskCapitalSQLiteDocument{
-		Version: riskCapitalSQLiteDocVer,
-		State:   riskCapitalStateFileV1{Version: riskCapitalStateVer},
+	persisted := SQLiteDocument{
+		Version: SQLiteDocVer,
+		State:   StateFileV1{Version: StateVer},
 	}
 	revision := int64(0)
 	if ok {
-		if err := json.Unmarshal(doc.JSON, &persisted); err != nil || persisted.Version != riskCapitalSQLiteDocVer || persisted.State.Version != riskCapitalStateVer {
+		if err := json.Unmarshal(doc.JSON, &persisted); err != nil || persisted.Version != SQLiteDocVer || persisted.State.Version != StateVer {
 			if err == nil {
 				err = fmt.Errorf("unsupported capital document version %d/state version %d", persisted.Version, persisted.State.Version)
 			}
@@ -210,13 +211,13 @@ func (st *riskCapitalStore) bindCore(ctx context.Context, core *corestore.Store)
 	} else {
 		return fmt.Errorf("risk capital state is missing from SQLite; cutover bootstrap was not completed")
 	}
-	events, err := loadCoreEventsForScope(ctx, core, daemonStateScope, coreEventCapital)
+	events, err := LoadCoreEventsForScope(ctx, core, stateio.DaemonStateScope, stateio.CoreEventCapital)
 	if err != nil {
 		return fmt.Errorf("load capital events from SQLite: %w", err)
 	}
-	capitalEvents := make([]capitalEventV1, 0, len(events))
+	capitalEvents := make([]CapitalEventV1, 0, len(events))
 	for _, event := range events {
-		var capital capitalEventV1
+		var capital CapitalEventV1
 		if err := json.Unmarshal(event.PayloadJSON, &capital); err != nil || capital.Version != 1 {
 			return fmt.Errorf("decode capital event %d from SQLite", event.EventSeq)
 		}
@@ -230,35 +231,35 @@ func (st *riskCapitalStore) bindCore(ctx context.Context, core *corestore.Store)
 	}
 	st.mu.Lock()
 	st.core, st.revision, st.loaded = core, revision, true
-	st.scope, st.scopeKey = brokerStateScope{}, daemonStateScope
+	st.scope, st.scopeKey = stateio.BrokerScope{}, stateio.DaemonStateScope
 	st.legacyHasUnscopedSafety = !brokerScopeConcrete(legacyScope) && riskCapitalAuthorityHasSafetyContinuity(persisted, capitalEvents)
-	st.capitalEvents = append([]capitalEventV1(nil), capitalEvents...)
+	st.capitalEvents = append([]CapitalEventV1(nil), capitalEvents...)
 	st.installSQLiteDocumentLocked(persisted)
 	st.committed = cloneRiskCapitalDocument(persisted)
-	st.committedCapitalEvents = append([]capitalEventV1(nil), capitalEvents...)
+	st.committedCapitalEvents = append([]CapitalEventV1(nil), capitalEvents...)
 	st.mu.Unlock()
 	return nil
 }
 
-func riskCapitalDocumentScope(doc riskCapitalSQLiteDocument) brokerStateScope {
+func riskCapitalDocumentScope(doc SQLiteDocument) stateio.BrokerScope {
 	mode := strings.ToLower(strings.TrimSpace(doc.State.AccountMode))
-	if mode == "" && brokerScopeAccountConcrete(doc.State.AccountID) {
+	if mode == "" && stateio.BrokerScopeAccountConcrete(doc.State.AccountID) {
 		// Account binding predates the mode field. Observe has always accepted
 		// live state only, so this legacy value has one safe interpretation.
 		mode = rpc.AccountModeLive
 	}
-	return recordScope(doc.State.Broker, strings.ToUpper(strings.TrimSpace(doc.State.AccountID)), mode)
+	return stateio.RecordScope(doc.State.Broker, strings.ToUpper(strings.TrimSpace(doc.State.AccountID)), mode)
 }
 
-func riskCapitalScopeKey(scope brokerStateScope) (string, error) {
+func ScopeKey(scope stateio.BrokerScope) (string, error) {
 	if !brokerScopeConcrete(scope) {
 		return "", errRiskCapitalScopeUnresolved
 	}
-	return riskCapitalScopeVersion + ":" + strings.TrimPrefix(opaqueIdentity(riskCapitalScopeVersion,
+	return riskCapitalScopeVersion + ":" + strings.TrimPrefix(stateio.OpaqueIdentity(riskCapitalScopeVersion,
 		strings.ToUpper(strings.TrimSpace(scope.KeyAccount())), strings.ToLower(strings.TrimSpace(scope.Mode))), "sha256:"), nil
 }
 
-func riskCapitalAuthorityHasSafetyContinuity(doc riskCapitalSQLiteDocument, events []capitalEventV1) bool {
+func riskCapitalAuthorityHasSafetyContinuity(doc SQLiteDocument, events []CapitalEventV1) bool {
 	s := doc.State
 	return len(events) > 0 || s.Seeded || s.BlockLatched || s.AdjustedPeakBase != 0 || s.LastEquityBase != 0 ||
 		!s.GenesisAt.IsZero() || !s.PeakAsOf.IsZero() || !s.LastEquityAsOf.IsZero() || len(s.DailyEquity) > 0 || len(s.DailyValuation) > 0 || s.LastValuationReportID != "" ||
@@ -270,12 +271,12 @@ func riskCapitalAuthorityHasSafetyContinuity(doc riskCapitalSQLiteDocument, even
 // into the one account/mode scope named inside that document. The singleton
 // remains immutable compatibility evidence; all later writes use the scoped
 // authority. Existing scoped state always wins, making restart idempotent.
-func migrateLegacyRiskCapitalScope(ctx context.Context, core *corestore.Store, scope brokerStateScope, legacy riskCapitalSQLiteDocument) error {
-	scopeKey, err := riskCapitalScopeKey(scope)
+func migrateLegacyRiskCapitalScope(ctx context.Context, core *corestore.Store, scope stateio.BrokerScope, legacy SQLiteDocument) error {
+	scopeKey, err := ScopeKey(scope)
 	if err != nil {
 		return err
 	}
-	if _, ok, err := core.GetStateDocument(ctx, scopeKey, stateKindRiskCapital); err != nil {
+	if _, ok, err := core.GetStateDocument(ctx, scopeKey, stateio.StateKindRiskCapital); err != nil {
 		return fmt.Errorf("inspect scoped risk capital state: %w", err)
 	} else if ok {
 		return nil
@@ -290,7 +291,7 @@ func migrateLegacyRiskCapitalScope(ctx context.Context, core *corestore.Store, s
 	if err != nil {
 		return err
 	}
-	update := corestore.StateDocumentCAS{ScopeKey: scopeKey, Kind: stateKindRiskCapital, JSON: raw}
+	update := corestore.StateDocumentCAS{ScopeKey: scopeKey, Kind: stateio.StateKindRiskCapital, JSON: raw}
 	if len(inputs) == 0 {
 		_, err = core.CompareAndSwapStateDocument(ctx, update)
 	} else {
@@ -308,20 +309,20 @@ func legacyRiskCapitalEventInputs(ctx context.Context, core *corestore.Store, sc
 		input corestore.EventInput
 	}
 	var all []sequencedInput
-	for _, eventType := range []string{coreEventCapital, coreEventRiskPolicy} {
-		events, err := loadCoreEventsForScope(ctx, core, daemonStateScope, eventType)
+	for _, eventType := range []string{stateio.CoreEventCapital, stateio.CoreEventRiskPolicy} {
+		events, err := LoadCoreEventsForScope(ctx, core, stateio.DaemonStateScope, eventType)
 		if err != nil {
 			return nil, fmt.Errorf("load legacy %s events: %w", eventType, err)
 		}
 		for _, event := range events {
 			input := corestore.EventInput{
 				ScopeKey: scopeKey, EventKey: event.EventKey, Type: event.Type,
-				Action: "scope_migration", Origin: coreEventOriginDaemon,
+				Action: "scope_migration", Origin: stateio.CoreEventOriginDaemon,
 				OccurredAt: event.OccurredAt, PayloadJSON: append([]byte(nil), event.PayloadJSON...),
 			}
 			switch event.Type {
-			case coreEventCapital:
-				var capital capitalEventV1
+			case stateio.CoreEventCapital:
+				var capital CapitalEventV1
 				if err := json.Unmarshal(event.PayloadJSON, &capital); err != nil || capital.Version != 1 {
 					return nil, fmt.Errorf("decode legacy capital event %d", event.EventSeq)
 				}
@@ -329,7 +330,7 @@ func legacyRiskCapitalEventInputs(ctx context.Context, core *corestore.Store, sc
 					Kind: capital.Type, AmountBaseText: strconv.FormatFloat(capital.AmountBase, 'g', -1, 64),
 					EffectiveAt: capital.EffectiveAt.UTC().Format(time.RFC3339Nano), ReportID: capital.ReportID,
 				}
-			case coreEventRiskPolicy:
+			case stateio.CoreEventRiskPolicy:
 				var header struct {
 					Kind              string `json:"kind"`
 					PolicyID          string `json:"policy_id"`
@@ -355,7 +356,7 @@ func legacyRiskCapitalEventInputs(ctx context.Context, core *corestore.Store, sc
 	return out, nil
 }
 
-func loadCoreEventsForScope(ctx context.Context, core *corestore.Store, scopeKey, eventType string) ([]corestore.EventRecord, error) {
+func LoadCoreEventsForScope(ctx context.Context, core *corestore.Store, scopeKey, eventType string) ([]corestore.EventRecord, error) {
 	var out []corestore.EventRecord
 	var after int64
 	for {
@@ -371,28 +372,28 @@ func loadCoreEventsForScope(ctx context.Context, core *corestore.Store, scopeKey
 	}
 }
 
-func cloneRiskCapitalDocument(in riskCapitalSQLiteDocument) riskCapitalSQLiteDocument {
+func cloneRiskCapitalDocument(in SQLiteDocument) SQLiteDocument {
 	raw, err := json.Marshal(in)
 	if err != nil {
-		return riskCapitalSQLiteDocument{Version: riskCapitalSQLiteDocVer, State: riskCapitalStateFileV1{Version: riskCapitalStateVer}}
+		return SQLiteDocument{Version: SQLiteDocVer, State: StateFileV1{Version: StateVer}}
 	}
-	var out riskCapitalSQLiteDocument
+	var out SQLiteDocument
 	if json.Unmarshal(raw, &out) != nil {
-		return riskCapitalSQLiteDocument{Version: riskCapitalSQLiteDocVer, State: riskCapitalStateFileV1{Version: riskCapitalStateVer}}
+		return SQLiteDocument{Version: SQLiteDocVer, State: StateFileV1{Version: StateVer}}
 	}
 	return out
 }
 
-func (st *riskCapitalStore) sqliteDocumentLocked() riskCapitalSQLiteDocument {
-	return riskCapitalSQLiteDocument{
-		Version: riskCapitalSQLiteDocVer, State: st.state,
+func (st *Store) sqliteDocumentLocked() SQLiteDocument {
+	return SQLiteDocument{
+		Version: SQLiteDocVer, State: st.state,
 		OverrideSeq: st.overrideSeq,
 	}
 }
 
-func (st *riskCapitalStore) installSQLiteDocumentLocked(doc riskCapitalSQLiteDocument) {
+func (st *Store) installSQLiteDocumentLocked(doc SQLiteDocument) {
 	st.state = doc.State
-	st.state.Version = riskCapitalStateVer
+	st.state.Version = StateVer
 	if st.state.BlockLatched && st.state.LatchEpisodeSeq == 0 {
 		st.state.LatchEpisodeSeq = 1
 	}
@@ -411,11 +412,11 @@ func (st *riskCapitalStore) installSQLiteDocumentLocked(doc riskCapitalSQLiteDoc
 // selectScopeLocked installs the current document for one explicit account
 // and mode. The mutex makes a scope switch one serialized generation: pending
 // writes from the old account are committed before the new account can load.
-func (st *riskCapitalStore) selectScopeLocked(scope brokerStateScope) error {
+func (st *Store) selectScopeLocked(scope stateio.BrokerScope) error {
 	if st.core == nil {
 		return nil
 	}
-	scopeKey, err := riskCapitalScopeKey(scope)
+	scopeKey, err := ScopeKey(scope)
 	if err != nil {
 		return err
 	}
@@ -425,25 +426,25 @@ func (st *riskCapitalStore) selectScopeLocked(scope brokerStateScope) error {
 	if st.legacyHasUnscopedSafety {
 		return errLegacyRiskCapitalScopeUnresolved
 	}
-	if st.scopeKey != "" && st.scopeKey != daemonStateScope {
+	if st.scopeKey != "" && st.scopeKey != stateio.DaemonStateScope {
 		if err := st.persistLocked(true); err != nil {
 			return fmt.Errorf("commit previous risk capital scope: %w", err)
 		}
 	}
-	doc := riskCapitalSQLiteDocument{
-		Version: riskCapitalSQLiteDocVer,
-		State: riskCapitalStateFileV1{
-			Version: riskCapitalStateVer, Broker: scope.BrokerField(), AccountID: strings.ToUpper(strings.TrimSpace(scope.Account)),
+	doc := SQLiteDocument{
+		Version: SQLiteDocVer,
+		State: StateFileV1{
+			Version: StateVer, Broker: scope.BrokerField(), AccountID: strings.ToUpper(strings.TrimSpace(scope.Account)),
 			AccountMode: strings.ToLower(strings.TrimSpace(scope.Mode)),
 		},
 	}
 	revision := int64(0)
-	persisted, ok, err := st.core.GetStateDocument(context.Background(), scopeKey, stateKindRiskCapital)
+	persisted, ok, err := st.core.GetStateDocument(context.Background(), scopeKey, stateio.StateKindRiskCapital)
 	if err != nil {
 		return fmt.Errorf("load scoped risk capital state: %w", err)
 	}
 	if ok {
-		if err := json.Unmarshal(persisted.JSON, &doc); err != nil || doc.Version != riskCapitalSQLiteDocVer || doc.State.Version != riskCapitalStateVer {
+		if err := json.Unmarshal(persisted.JSON, &doc); err != nil || doc.Version != SQLiteDocVer || doc.State.Version != StateVer {
 			if err == nil {
 				err = fmt.Errorf("unsupported capital document version %d/state version %d", doc.Version, doc.State.Version)
 			}
@@ -455,31 +456,31 @@ func (st *riskCapitalStore) selectScopeLocked(scope brokerStateScope) error {
 		}
 		revision = persisted.Revision
 	}
-	events, err := loadCoreEventsForScope(context.Background(), st.core, scopeKey, coreEventCapital)
+	events, err := LoadCoreEventsForScope(context.Background(), st.core, scopeKey, stateio.CoreEventCapital)
 	if err != nil {
 		return fmt.Errorf("load scoped capital events: %w", err)
 	}
-	capitalEvents := make([]capitalEventV1, 0, len(events))
+	capitalEvents := make([]CapitalEventV1, 0, len(events))
 	for _, event := range events {
-		var capital capitalEventV1
+		var capital CapitalEventV1
 		if err := json.Unmarshal(event.PayloadJSON, &capital); err != nil || capital.Version != 1 {
 			return fmt.Errorf("decode scoped capital event %d", event.EventSeq)
 		}
 		capitalEvents = append(capitalEvents, capital)
 	}
-	st.scope = brokerStateScope{Kind: scope.Kind, Account: strings.ToUpper(strings.TrimSpace(scope.Account)), Mode: strings.ToLower(strings.TrimSpace(scope.Mode))}
+	st.scope = stateio.BrokerScope{Kind: scope.Kind, Account: strings.ToUpper(strings.TrimSpace(scope.Account)), Mode: strings.ToLower(strings.TrimSpace(scope.Mode))}
 	st.scopeKey = scopeKey
 	st.revision = revision
-	st.capitalEvents = append([]capitalEventV1(nil), capitalEvents...)
+	st.capitalEvents = append([]CapitalEventV1(nil), capitalEvents...)
 	st.pendingEvents = nil
 	st.installSQLiteDocumentLocked(doc)
 	st.committed = cloneRiskCapitalDocument(doc)
-	st.committedCapitalEvents = append([]capitalEventV1(nil), capitalEvents...)
+	st.committedCapitalEvents = append([]CapitalEventV1(nil), capitalEvents...)
 	return nil
 }
 
 // appendCapitalEvent journals one declared capital event.
-func (st *riskCapitalStore) appendCapitalEvent(ev capitalEventV1) error {
+func (st *Store) appendCapitalEvent(ev CapitalEventV1) error {
 	if st != nil && st.core != nil {
 		raw, err := json.Marshal(ev)
 		if err != nil {
@@ -488,8 +489,8 @@ func (st *riskCapitalStore) appendCapitalEvent(ev capitalEventV1) error {
 		st.capitalEvents = append(st.capitalEvents, ev)
 		st.pendingEvents = append(st.pendingEvents, corestore.EventInput{
 			ScopeKey: st.scopeKey,
-			EventKey: coreEventKey(coreEventCapital, ev.At, raw, len(st.capitalEvents)),
-			Type:     coreEventCapital, Action: coreEventActionRecord, Origin: coreEventOriginDaemon,
+			EventKey: stateio.CoreEventKey(stateio.CoreEventCapital, ev.At, raw, len(st.capitalEvents)),
+			Type:     stateio.CoreEventCapital, Action: stateio.CoreEventActionRecord, Origin: stateio.CoreEventOriginDaemon,
 			OccurredAt: ev.At, PayloadJSON: raw,
 			Projection: corestore.EventProjection{CapitalEvent: &corestore.CapitalEventProjection{
 				Kind: ev.Type, AmountBaseText: strconv.FormatFloat(ev.AmountBase, 'g', -1, 64),
@@ -501,8 +502,8 @@ func (st *riskCapitalStore) appendCapitalEvent(ev capitalEventV1) error {
 	return appendCapitalEvent(ev)
 }
 
-// appendRiskPolicyJournal journals one governance event.
-func (st *riskCapitalStore) appendRiskPolicyJournal(entry map[string]any) {
+// AppendRiskPolicyJournal journals one governance event.
+func (st *Store) AppendRiskPolicyJournal(entry map[string]any) {
 	if st != nil && st.core != nil {
 		raw, err := json.Marshal(entry)
 		if err == nil {
@@ -523,15 +524,15 @@ func (st *riskCapitalStore) appendRiskPolicyJournal(entry map[string]any) {
 			}
 			st.pendingEvents = append(st.pendingEvents, corestore.EventInput{
 				ScopeKey: st.scopeKey,
-				EventKey: coreEventKey(coreEventRiskPolicy, at, raw, int(st.revision)+len(st.pendingEvents)+1),
-				Type:     coreEventRiskPolicy, Action: coreEventActionRecord, Origin: coreEventOriginDaemon,
+				EventKey: stateio.CoreEventKey(stateio.CoreEventRiskPolicy, at, raw, int(st.revision)+len(st.pendingEvents)+1),
+				Type:     stateio.CoreEventRiskPolicy, Action: stateio.CoreEventActionRecord, Origin: stateio.CoreEventOriginDaemon,
 				OccurredAt: at, PayloadJSON: raw,
 				Projection: corestore.EventProjection{RiskPolicyEvent: &projection},
 			})
 		}
 		return
 	}
-	appendRiskPolicyJournal(entry)
+	AppendRiskPolicyJournal(entry)
 }
 
 func integerAny(value any) (int64, bool) {
@@ -550,20 +551,20 @@ func integerAny(value any) (int64, bool) {
 	}
 }
 
-func (st *riskCapitalStore) loadLocked() {
+func (st *Store) loadLocked() {
 	if st.loaded {
 		return
 	}
 	st.loaded = true
-	if path, err := defaultTradingStatePath(riskCapitalStateFile); err == nil {
+	if path, err := stateio.DefaultTradingStatePath(StateFile); err == nil {
 		if data, err := os.ReadFile(path); err == nil {
-			var f riskCapitalStateFileV1
-			if json.Unmarshal(data, &f) == nil && f.Version == riskCapitalStateVer {
+			var f StateFileV1
+			if json.Unmarshal(data, &f) == nil && f.Version == StateVer {
 				st.state = f
 			}
 		}
 	}
-	st.state.Version = riskCapitalStateVer
+	st.state.Version = StateVer
 	if st.state.BlockLatched && st.state.LatchEpisodeSeq == 0 {
 		// Backward-compatible replay for a latch created before the opaque
 		// episode counter existed. Snapshot reads do not persist this upgrade.
@@ -582,7 +583,7 @@ func (st *riskCapitalStore) loadLocked() {
 }
 
 func replayCapitalEvents() capitalEventReplay {
-	path, err := defaultTradingStatePath(capitalEventsJournalFile)
+	path, err := stateio.DefaultTradingStatePath(CapitalEventsJournal)
 	if err != nil {
 		return capitalEventReplay{reconciledReportIDs: make(map[string]struct{})}
 	}
@@ -590,13 +591,13 @@ func replayCapitalEvents() capitalEventReplay {
 	if err != nil {
 		return capitalEventReplay{reconciledReportIDs: make(map[string]struct{})}
 	}
-	var events []capitalEventV1
+	var events []CapitalEventV1
 	for line := range strings.SplitSeq(string(data), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
 		}
-		var ev capitalEventV1
+		var ev CapitalEventV1
 		if json.Unmarshal([]byte(line), &ev) != nil || ev.Version != 1 {
 			continue
 		}
@@ -605,7 +606,7 @@ func replayCapitalEvents() capitalEventReplay {
 	return replayCapitalEventSlice(events)
 }
 
-func replayCapitalEventSlice(events []capitalEventV1) capitalEventReplay {
+func replayCapitalEventSlice(events []CapitalEventV1) capitalEventReplay {
 	out := capitalEventReplay{reconciledReportIDs: make(map[string]struct{})}
 	for _, ev := range events {
 		switch ev.Type {
@@ -636,10 +637,10 @@ func replayCapitalEventSlice(events []capitalEventV1) capitalEventReplay {
 	return out
 }
 
-func (st *riskCapitalStore) persistLocked(force bool) error {
+func (st *Store) persistLocked(force bool) error {
 	if st.core != nil {
 		// The equity cache (last reading, daily samples) is throttled as
-		// riskCapitalPersistEvery says; latch, peak, tier, scope and event
+		// PersistEvery says; latch, peak, tier, scope and event
 		// writes arrive forced and always commit. Until 2026-12 the throttle
 		// sat below this branch and guarded only the legacy file, so every
 		// account read (the 30 s proposal refresh among them) rewrote the
@@ -648,17 +649,17 @@ func (st *riskCapitalStore) persistLocked(force bool) error {
 		// the first reading of a day is forced by the caller.
 		// A wall-clock step backwards reads as elapsed, so it cannot hold
 		// writes back until the clock catches up.
-		if since := st.now().Sub(st.lastPersistAt); !force && len(st.pendingEvents) == 0 && !st.saveFailed && !st.lastPersistAt.IsZero() && since >= 0 && since < riskCapitalPersistEvery {
+		if since := st.now().Sub(st.lastPersistAt); !force && len(st.pendingEvents) == 0 && !st.saveFailed && !st.lastPersistAt.IsZero() && since >= 0 && since < PersistEvery {
 			return nil
 		}
 		doc := st.sqliteDocumentLocked()
 		raw, err := json.Marshal(doc)
 		if err == nil {
 			var saved corestore.StateDocument
-			if st.scopeKey == "" || st.scopeKey == daemonStateScope {
+			if st.scopeKey == "" || st.scopeKey == stateio.DaemonStateScope {
 				err = errRiskCapitalScopeUnresolved
 			} else {
-				update := corestore.StateDocumentCAS{ScopeKey: st.scopeKey, Kind: stateKindRiskCapital, ExpectedRevision: st.revision, JSON: raw}
+				update := corestore.StateDocumentCAS{ScopeKey: st.scopeKey, Kind: stateio.StateKindRiskCapital, ExpectedRevision: st.revision, JSON: raw}
 				if len(st.pendingEvents) > 0 {
 					saved, _, err = st.core.CompareAndSwapStateDocumentWithEvents(context.Background(), update, st.pendingEvents)
 				} else {
@@ -668,7 +669,7 @@ func (st *riskCapitalStore) persistLocked(force bool) error {
 			if err == nil {
 				st.revision = saved.Revision
 				st.committed = cloneRiskCapitalDocument(doc)
-				st.committedCapitalEvents = append([]capitalEventV1(nil), st.capitalEvents...)
+				st.committedCapitalEvents = append([]CapitalEventV1(nil), st.capitalEvents...)
 				st.pendingEvents = nil
 				st.lastPersistAt = st.now()
 				if st.saveFailed {
@@ -681,7 +682,7 @@ func (st *riskCapitalStore) persistLocked(force bool) error {
 		// The mutex keeps the uncommitted state private; restore the last
 		// committed generation before any caller can observe it.
 		st.installSQLiteDocumentLocked(cloneRiskCapitalDocument(st.committed))
-		st.capitalEvents = append([]capitalEventV1(nil), st.committedCapitalEvents...)
+		st.capitalEvents = append([]CapitalEventV1(nil), st.committedCapitalEvents...)
 		replayed := replayCapitalEventSlice(st.capitalEvents)
 		st.cumFlowsBase = replayed.declaredFlowsBase
 		st.declaredEvents = replayed.declaredEvents
@@ -714,13 +715,13 @@ func (st *riskCapitalStore) persistLocked(force bool) error {
 		return fmt.Errorf("persist risk capital state in SQLite: %w", err)
 	}
 	now := st.now()
-	if !force && now.Sub(st.lastPersistAt) < riskCapitalPersistEvery {
+	if !force && now.Sub(st.lastPersistAt) < PersistEvery {
 		return nil
 	}
 	st.lastPersistAt = now
-	if path, err := defaultTradingStatePath(riskCapitalStateFile); err == nil {
+	if path, err := stateio.DefaultTradingStatePath(StateFile); err == nil {
 		if data, err := json.Marshal(st.state); err == nil {
-			_ = writePrivateStateAtomic(path, data) // best-effort, never fails the hot path
+			_ = stateio.WritePrivateStateAtomic(path, data) // best-effort, never fails the hot path
 		}
 	}
 	return nil
@@ -730,7 +731,7 @@ func (st *riskCapitalStore) persistLocked(force bool) error {
 // brake's own series (equity − flows; the mandate's series counts flows from
 // its start), and when it was set. ok is false without a [mandate] whose
 // series has started, the condition MandateCapitalForScope reads the mark on.
-func (st *riskCapitalStore) mandateBrakeMarkLocked(c *risk.Constitution) (mark float64, asOf time.Time, ok bool) {
+func (st *Store) mandateBrakeMarkLocked(c *risk.Constitution) (mark float64, asOf time.Time, ok bool) {
 	m := st.state.Mandate
 	if c == nil || c.Mandate == nil || m == nil || m.StartedAt != c.Mandate.StartedAt || !m.Seeded {
 		return 0, time.Time{}, false
@@ -741,13 +742,13 @@ func (st *riskCapitalStore) mandateBrakeMarkLocked(c *risk.Constitution) (mark f
 // brakePeakLocked is the adjusted peak the drawdown brake measures the fall
 // from. While a [mandate] is active that is the mandate's confirmed
 // high-water mark, so the brake and the mandate read one drawdown and the
-// rule that confirms a high has one owner (observeMandateLocked). The stored
+// rule that confirms a high has one owner (ObserveMandateLockedForTest). The stored
 // peak, which every single print ratchets, still bounds it from above: a
 // journaled reset, a peak correction or a statement deposit correction that
 // lowered the stored peak under the mark keeps its effect, and the mandate
 // never moves the block earlier than the brake's own peak puts it. Without
 // an active mandate it is the stored peak, as before.
-func (st *riskCapitalStore) brakePeakLocked(c *risk.Constitution) (peak float64, asOf time.Time, fromMandate bool) {
+func (st *Store) brakePeakLocked(c *risk.Constitution) (peak float64, asOf time.Time, fromMandate bool) {
 	if mark, at, ok := st.mandateBrakeMarkLocked(c); ok && st.state.Seeded && mark <= st.state.AdjustedPeakBase {
 		return mark, at, true
 	}
@@ -755,7 +756,7 @@ func (st *riskCapitalStore) brakePeakLocked(c *risk.Constitution) (peak float64,
 }
 
 // runtimeLocked builds the evaluator's view of the state.
-func (st *riskCapitalStore) runtimeLocked(c *risk.Constitution, now time.Time) risk.CapitalRuntime {
+func (st *Store) runtimeLocked(c *risk.Constitution, now time.Time) risk.CapitalRuntime {
 	flows, _, _ := st.effectiveFlowsLocked(c)
 	peak, peakAsOf, _ := st.brakePeakLocked(c)
 	var overrideUntil time.Time
@@ -776,7 +777,7 @@ func (st *riskCapitalStore) runtimeLocked(c *risk.Constitution, now time.Time) r
 	}
 }
 
-func (st *riskCapitalStore) effectiveFlowsLocked(c *risk.Constitution) (effective, statement float64, source string) {
+func (st *Store) effectiveFlowsLocked(c *risk.Constitution) (effective, statement float64, source string) {
 	if c == nil || !c.Semantics().StatementReconciliation {
 		return st.cumFlowsBase, 0, rpc.CapitalFlowSourceDeclared
 	}
@@ -786,10 +787,10 @@ func (st *riskCapitalStore) effectiveFlowsLocked(c *risk.Constitution) (effectiv
 		if effectiveAt.IsZero() {
 			effectiveAt = ev.At
 		}
-		if st.state.Seeded && !st.state.GenesisAt.IsZero() && utcDateBefore(effectiveAt, st.state.GenesisAt) {
+		if st.state.Seeded && !st.state.GenesisAt.IsZero() && UTCDateBefore(effectiveAt, st.state.GenesisAt) {
 			continue
 		}
-		if !st.state.StatementCoverageTo.IsZero() && !utcDateAfter(effectiveAt, st.state.StatementCoverageTo) {
+		if !st.state.StatementCoverageTo.IsZero() && !UTCDateAfter(effectiveAt, st.state.StatementCoverageTo) {
 			continue
 		}
 		if ev.Type == "deposit" {
@@ -806,28 +807,28 @@ func (st *riskCapitalStore) effectiveFlowsLocked(c *risk.Constitution) (effectiv
 // proven account currency at the caller; a latched brake clears on recovery
 // only when that policy also sets drawdown.release = automatic. It returns whether this is the first
 // reading for the day, so the caller can refresh reconciliation evidence.
-func (st *riskCapitalStore) Observe(equityBase float64, asOf time.Time, c *risk.Constitution, scope brokerStateScope, recoveryAllowed bool) bool {
-	return st.ObserveWithPnL(equityBase, mandatePnLReading{}, asOf, c, scope, recoveryAllowed)
+func (st *Store) Observe(equityBase float64, asOf time.Time, c *risk.Constitution, scope stateio.BrokerScope, recoveryAllowed bool) bool {
+	return st.ObserveWithPnL(equityBase, MandatePnLReading{}, asOf, c, scope, recoveryAllowed)
 }
 
 // ObserveWithPnL is Observe with the broker's daily P&L of the same read,
 // which the mandate's flow check sets against the equity move
 // (mandate_capital.go).
-func (st *riskCapitalStore) ObserveWithPnL(equityBase float64, pnl mandatePnLReading, asOf time.Time, c *risk.Constitution, scope brokerStateScope, recoveryAllowed bool) bool {
-	return st.observeWithValuation(equityBase, pnl, asOf, c, scope, recoveryAllowed, nil)
+func (st *Store) ObserveWithPnL(equityBase float64, pnl MandatePnLReading, asOf time.Time, c *risk.Constitution, scope stateio.BrokerScope, recoveryAllowed bool) bool {
+	return st.ObserveWithValuation(equityBase, pnl, asOf, c, scope, recoveryAllowed, nil)
 }
 
-func (st *riskCapitalStore) observeWithValuation(equityBase float64, pnl mandatePnLReading, asOf time.Time, c *risk.Constitution, scope brokerStateScope, recoveryAllowed bool, valuation *rpc.ReconRuntimeValuation) bool {
-	return st.observeWithValuationAndSession(equityBase, pnl, asOf, c, scope, recoveryAllowed, valuation, true)
+func (st *Store) ObserveWithValuation(equityBase float64, pnl MandatePnLReading, asOf time.Time, c *risk.Constitution, scope stateio.BrokerScope, recoveryAllowed bool, valuation *rpc.ReconRuntimeValuation) bool {
+	return st.ObserveWithValuationAndSession(equityBase, pnl, asOf, c, scope, recoveryAllowed, valuation, true)
 }
 
-// observeWithValuationAndSession records an account equity reading and evaluates
+// ObserveWithValuationAndSession records an account equity reading and evaluates
 // the drawdown brake. When optionsOpen is false (US options session closed
 // under 23/5 overnight stock trading), ratcheting high-water marks (drawdown
 // peak and mandate HWM) stay frozen once seeded so mixed overnight marks cannot
 // manufacture a phantom peak, while the drawdown brake latch and automatic
 // release stay live 24/7.
-func (st *riskCapitalStore) observeWithValuationAndSession(equityBase float64, pnl mandatePnLReading, asOf time.Time, c *risk.Constitution, scope brokerStateScope, recoveryAllowed bool, valuation *rpc.ReconRuntimeValuation, optionsOpen bool) bool {
+func (st *Store) ObserveWithValuationAndSession(equityBase float64, pnl MandatePnLReading, asOf time.Time, c *risk.Constitution, scope stateio.BrokerScope, recoveryAllowed bool, valuation *rpc.ReconRuntimeValuation, optionsOpen bool) bool {
 	if st == nil || equityBase <= 0 || math.IsNaN(equityBase) || math.IsInf(equityBase, 0) || asOf.IsZero() {
 		return false
 	}
@@ -865,10 +866,10 @@ func (st *riskCapitalStore) observeWithValuationAndSession(equityBase float64, p
 		st.state.AccountMode = scope.Mode
 		st.state.Broker = scope.BrokerField()
 		force = true
-		st.appendRiskPolicyJournal(map[string]any{
+		st.AppendRiskPolicyJournal(map[string]any{
 			"version": 1, "at": now.UTC(), "kind": "capital_state_scoped",
 			"account": scope.Account, "account_mode": scope.Mode,
-			"policy_fingerprint": constitutionFingerprint(c),
+			"policy_fingerprint": ConstitutionFingerprint(c),
 		})
 	}
 	st.state.LastEquityBase = equityBase
@@ -892,7 +893,7 @@ func (st *riskCapitalStore) observeWithValuationAndSession(equityBase float64, p
 		// (a frame stamped after the read, near midnight) replaces only another
 		// incomplete one; otherwise the day's statement could never compare.
 		if previous, ok := st.state.DailyValuation[dayKey]; !ok || valuation.Reason == "" || previous.Reason != "" {
-			st.state.DailyValuation[dayKey] = cloneReconValuation(*valuation)
+			st.state.DailyValuation[dayKey] = CloneReconValuation(*valuation)
 		}
 	}
 	cutoff := now.UTC().Add(-riskCapitalDailySampleKeep)
@@ -918,11 +919,11 @@ func (st *riskCapitalStore) observeWithValuationAndSession(equityBase float64, p
 		// state that a single bad equity observation (e.g. a reconnect-window
 		// glitch) can poison, and an unexplained jump must be diagnosable
 		// after the fact from the journal alone.
-		st.appendRiskPolicyJournal(map[string]any{
+		st.AppendRiskPolicyJournal(map[string]any{
 			"version": 1, "at": now.UTC(), "kind": "adjusted_peak_advanced",
 			"from_base": st.state.AdjustedPeakBase, "to_base": adjusted,
 			"seed": !st.state.Seeded, "equity_base": equityBase, "equity_as_of": asOf.UTC(),
-			"policy_fingerprint": constitutionFingerprint(c),
+			"policy_fingerprint": ConstitutionFingerprint(c),
 		})
 		st.state.Seeded = true
 		st.state.AdjustedPeakBase = adjusted
@@ -937,7 +938,7 @@ func (st *riskCapitalStore) observeWithValuationAndSession(equityBase float64, p
 			"version": 1, "at": now.UTC(), "kind": "brake_peak_source_changed",
 			"source": "stored", "brake_peak_base": brakePeak, "stored_peak_base": st.state.AdjustedPeakBase,
 			"equity_base": equityBase, "equity_as_of": asOf.UTC(),
-			"policy_fingerprint": constitutionFingerprint(c),
+			"policy_fingerprint": ConstitutionFingerprint(c),
 		}
 		if fromMandate {
 			entry["source"] = "mandate"
@@ -945,7 +946,7 @@ func (st *riskCapitalStore) observeWithValuationAndSession(equityBase float64, p
 		if mark, _, ok := st.mandateBrakeMarkLocked(c); ok {
 			entry["mandate_peak_base"] = mark
 		}
-		st.appendRiskPolicyJournal(entry)
+		st.AppendRiskPolicyJournal(entry)
 		st.state.BrakePeakFromMandate = fromMandate
 		force = true
 	}
@@ -961,13 +962,13 @@ func (st *riskCapitalStore) observeWithValuationAndSession(equityBase float64, p
 		if (recovery.Tier == risk.CapitalTierOK || recovery.Tier == risk.CapitalTierWarn) &&
 			recovery.ConsumedPct != nil && !math.IsNaN(*recovery.ConsumedPct) && !math.IsInf(*recovery.ConsumedPct, 0) &&
 			c.Drawdown.BlockConsumedPct != nil && *recovery.ConsumedPct < *c.Drawdown.BlockConsumedPct {
-			st.appendRiskPolicyJournal(map[string]any{
+			st.AppendRiskPolicyJournal(map[string]any{
 				"version": 1, "at": now.UTC(), "kind": "drawdown_latch_recovered",
 				"latched_at": st.state.LatchedAt, "episode_seq": st.state.LatchEpisodeSeq,
 				"was_provisional": st.state.LatchProvisional, "latch_consumed_pct": st.state.LatchConsumedPct,
 				"consumed_pct": recovery.ConsumedPct, "block_consumed_pct": c.Drawdown.BlockConsumedPct,
 				"equity_as_of": asOf.UTC(), "adjusted_peak_base": runtime.AdjustedPeakBase,
-				"policy_fingerprint": constitutionFingerprint(c),
+				"policy_fingerprint": ConstitutionFingerprint(c),
 			})
 			st.state.BlockLatched, st.state.LatchProvisional = false, false
 			st.state.LatchedAt = time.Time{}
@@ -988,17 +989,17 @@ func (st *riskCapitalStore) observeWithValuationAndSession(equityBase float64, p
 		st.state.LatchProvisional = true
 		st.state.LatchEquityBase = equityBase
 		force = true
-		st.appendRiskPolicyJournal(map[string]any{
+		st.AppendRiskPolicyJournal(map[string]any{
 			"version": 1, "at": now.UTC(), "kind": "drawdown_block_latched",
 			"consumed_pct": *v.ConsumedPct, "enforcement": constitutionEnforcement(c),
 			"provisional":        true,
-			"policy_fingerprint": constitutionFingerprint(c),
+			"policy_fingerprint": ConstitutionFingerprint(c),
 		})
 	}
 	if prev := st.state.LastTier; prev != v.Tier {
-		st.appendRiskPolicyJournal(map[string]any{
+		st.AppendRiskPolicyJournal(map[string]any{
 			"version": 1, "at": now.UTC(), "kind": "capital_tier", "from": prev, "to": v.Tier,
-			"policy_fingerprint": constitutionFingerprint(c),
+			"policy_fingerprint": ConstitutionFingerprint(c),
 		})
 		st.state.LastTier = v.Tier
 		force = true
@@ -1010,7 +1011,7 @@ func (st *riskCapitalStore) observeWithValuationAndSession(equityBase float64, p
 // observationScopeRejectionLocked names why an equity observation may not
 // touch this capital state, or returns "" when it may. Fail closed: an
 // unidentified session is treated exactly like a wrong one.
-func (st *riskCapitalStore) observationScopeRejectionLocked(scope brokerStateScope) string {
+func (st *Store) observationScopeRejectionLocked(scope stateio.BrokerScope) string {
 	if !brokerScopeConcrete(scope) {
 		return "scope_unresolved"
 	}
@@ -1026,7 +1027,7 @@ func (st *riskCapitalStore) observationScopeRejectionLocked(scope brokerStateSco
 // journalScopeRejectionLocked records a refused observation once per
 // (reason, account) per process — loud enough to diagnose, quiet enough that
 // a mis-pinned daemon polling every few seconds cannot flood the journal.
-func (st *riskCapitalStore) journalScopeRejectionLocked(scope brokerStateScope, equityBase float64, asOf time.Time, reason string, c *risk.Constitution, now time.Time) {
+func (st *Store) journalScopeRejectionLocked(scope stateio.BrokerScope, equityBase float64, asOf time.Time, reason string, c *risk.Constitution, now time.Time) {
 	key := reason + "\x00" + strings.ToUpper(scope.Account)
 	if st.scopeRejectionsJournaled == nil {
 		st.scopeRejectionsJournaled = make(map[string]bool)
@@ -1035,11 +1036,11 @@ func (st *riskCapitalStore) journalScopeRejectionLocked(scope brokerStateScope, 
 		return
 	}
 	st.scopeRejectionsJournaled[key] = true
-	st.appendRiskPolicyJournal(map[string]any{
+	st.AppendRiskPolicyJournal(map[string]any{
 		"version": 1, "at": now.UTC(), "kind": "equity_observation_rejected",
 		"reason": reason, "observed_account": scope.Account, "observed_mode": scope.Mode,
 		"bound_account": st.state.AccountID, "equity_base": equityBase, "equity_as_of": asOf.UTC(),
-		"policy_fingerprint": constitutionFingerprint(c),
+		"policy_fingerprint": ConstitutionFingerprint(c),
 	})
 	_ = st.persistLocked(true)
 }
@@ -1049,11 +1050,11 @@ func (st *riskCapitalStore) journalScopeRejectionLocked(scope brokerStateScope, 
 // touches the latch: the latch records a real engagement, and clearing it
 // stays ResetDrawdown's job. Corrections may only lower the peak — higher
 // peaks come exclusively from scoped observations.
-func (st *riskCapitalStore) CorrectPeak(peakBase float64, peakAsOf time.Time, source, reason string, c *risk.Constitution) (float64, error) {
-	return st.CorrectPeakForScope(peakBase, peakAsOf, source, reason, c, brokerStateScope{})
+func (st *Store) CorrectPeak(peakBase float64, peakAsOf time.Time, source, reason string, c *risk.Constitution) (float64, error) {
+	return st.CorrectPeakForScope(peakBase, peakAsOf, source, reason, c, stateio.BrokerScope{})
 }
 
-func (st *riskCapitalStore) CorrectPeakForScope(peakBase float64, peakAsOf time.Time, source, reason string, c *risk.Constitution, scope brokerStateScope) (float64, error) {
+func (st *Store) CorrectPeakForScope(peakBase float64, peakAsOf time.Time, source, reason string, c *risk.Constitution, scope stateio.BrokerScope) (float64, error) {
 	reason = strings.TrimSpace(reason)
 	if reason == "" {
 		return 0, fmt.Errorf("peak correction requires a reason")
@@ -1083,11 +1084,11 @@ func (st *riskCapitalStore) CorrectPeakForScope(peakBase float64, peakAsOf time.
 	} else {
 		st.state.PeakAsOf = now
 	}
-	st.appendRiskPolicyJournal(map[string]any{
+	st.AppendRiskPolicyJournal(map[string]any{
 		"version": 1, "at": now, "kind": "adjusted_peak_corrected",
 		"from_base": from, "to_base": peakBase, "source": source, "reason": reason,
 		"peak_as_of": st.state.PeakAsOf, "latch_untouched": st.state.BlockLatched,
-		"policy_fingerprint": constitutionFingerprint(c),
+		"policy_fingerprint": ConstitutionFingerprint(c),
 	})
 	if err := st.persistLocked(true); err != nil {
 		return 0, err
@@ -1101,36 +1102,36 @@ func (st *riskCapitalStore) CorrectPeakForScope(peakBase float64, peakAsOf time.
 // already in equity, and an inflated peak would overstate drawdown against
 // money that was never earned (never-inflate discipline; the symmetric
 // withdrawal case cannot inflate the peak, so no correction is needed).
-func (st *riskCapitalStore) ApplyCapitalEvent(p rpc.CapitalEventParams, origin string, refs ...*capitalReconRef) (capitalEventV1, error) {
+func (st *Store) ApplyCapitalEvent(p rpc.CapitalEventParams, origin string, refs ...*CapitalReconRef) (CapitalEventV1, error) {
 	return st.ApplyCapitalEventForPolicy(p, origin, nil, refs...)
 }
 
-func (st *riskCapitalStore) ApplyCapitalEventForPolicy(p rpc.CapitalEventParams, origin string, c *risk.Constitution, refs ...*capitalReconRef) (capitalEventV1, error) {
-	return st.ApplyCapitalEventForPolicyScope(p, origin, c, brokerStateScope{}, refs...)
+func (st *Store) ApplyCapitalEventForPolicy(p rpc.CapitalEventParams, origin string, c *risk.Constitution, refs ...*CapitalReconRef) (CapitalEventV1, error) {
+	return st.ApplyCapitalEventForPolicyScope(p, origin, c, stateio.BrokerScope{}, refs...)
 }
 
-func (st *riskCapitalStore) ApplyCapitalEventForPolicyScope(p rpc.CapitalEventParams, origin string, c *risk.Constitution, scope brokerStateScope, refs ...*capitalReconRef) (capitalEventV1, error) {
+func (st *Store) ApplyCapitalEventForPolicyScope(p rpc.CapitalEventParams, origin string, c *risk.Constitution, scope stateio.BrokerScope, refs ...*CapitalReconRef) (CapitalEventV1, error) {
 	typ := strings.ToLower(strings.TrimSpace(p.Type))
 	switch typ {
 	case "deposit", "withdrawal":
 		if p.AmountBase <= 0 {
-			return capitalEventV1{}, fmt.Errorf("capital event amount_base must be positive")
+			return CapitalEventV1{}, fmt.Errorf("capital event amount_base must be positive")
 		}
 	case "reconcile":
 	default:
-		return capitalEventV1{}, fmt.Errorf("capital event type %q is invalid; use deposit, withdrawal, or reconcile", p.Type)
+		return CapitalEventV1{}, fmt.Errorf("capital event type %q is invalid; use deposit, withdrawal, or reconcile", p.Type)
 	}
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	st.loadLocked()
 	if st.core != nil {
 		if err := st.selectScopeLocked(scope); err != nil {
-			return capitalEventV1{}, err
+			return CapitalEventV1{}, err
 		}
 	}
 
 	now := st.now().UTC()
-	ev := capitalEventV1{
+	ev := CapitalEventV1{
 		Version: 1, At: now, Type: typ, AmountBase: p.AmountBase,
 		EffectiveAt: p.EffectiveAt, Note: strings.TrimSpace(p.Note), Origin: origin,
 	}
@@ -1145,7 +1146,7 @@ func (st *riskCapitalStore) ApplyCapitalEventForPolicyScope(p rpc.CapitalEventPa
 		}
 	}
 	if err := st.appendCapitalEvent(ev); err != nil {
-		return capitalEventV1{}, err
+		return CapitalEventV1{}, err
 	}
 	switch ev.Type {
 	case "deposit":
@@ -1178,7 +1179,7 @@ func (st *riskCapitalStore) ApplyCapitalEventForPolicyScope(p rpc.CapitalEventPa
 		}
 	}
 	if err := st.persistLocked(true); err != nil {
-		return capitalEventV1{}, err
+		return CapitalEventV1{}, err
 	}
 	return ev, nil
 }
@@ -1187,33 +1188,33 @@ func (st *riskCapitalStore) ApplyCapitalEventForPolicyScope(p rpc.CapitalEventPa
 // same serialization lock as human capital events. The report id is checked
 // and recorded atomically, so concurrent startup/fetch evaluations cannot
 // append the same pinned report twice.
-func (st *riskCapitalStore) ApplyAutomaticReconcile(reportID string, coverageTo time.Time) (capitalEventV1, bool, error) {
-	return st.ApplyAutomaticReconcileForScope(reportID, coverageTo, brokerStateScope{})
+func (st *Store) ApplyAutomaticReconcile(reportID string, coverageTo time.Time) (CapitalEventV1, bool, error) {
+	return st.ApplyAutomaticReconcileForScope(reportID, coverageTo, stateio.BrokerScope{})
 }
 
-func (st *riskCapitalStore) ApplyAutomaticReconcileForScope(reportID string, coverageTo time.Time, scope brokerStateScope) (capitalEventV1, bool, error) {
+func (st *Store) ApplyAutomaticReconcileForScope(reportID string, coverageTo time.Time, scope stateio.BrokerScope) (CapitalEventV1, bool, error) {
 	reportID = strings.TrimSpace(reportID)
 	if reportID == "" {
-		return capitalEventV1{}, false, fmt.Errorf("automatic reconcile requires a report id")
+		return CapitalEventV1{}, false, fmt.Errorf("automatic reconcile requires a report id")
 	}
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	st.loadLocked()
 	if st.core != nil {
 		if err := st.selectScopeLocked(scope); err != nil {
-			return capitalEventV1{}, false, err
+			return CapitalEventV1{}, false, err
 		}
 	}
 	if _, exists := st.reconciledReportIDs[reportID]; exists {
-		return capitalEventV1{}, false, nil
+		return CapitalEventV1{}, false, nil
 	}
 	now := st.now().UTC()
-	ev := capitalEventV1{
+	ev := CapitalEventV1{
 		Version: 1, At: now, Type: "reconcile", Origin: riskCapitalAutoOrigin,
 		ReportID: reportID, CoverageTo: coverageTo,
 	}
 	if err := st.appendCapitalEvent(ev); err != nil {
-		return capitalEventV1{}, false, err
+		return CapitalEventV1{}, false, err
 	}
 	if st.reconciledReportIDs == nil {
 		st.reconciledReportIDs = make(map[string]struct{})
@@ -1225,29 +1226,29 @@ func (st *riskCapitalStore) ApplyAutomaticReconcileForScope(reportID string, cov
 	st.lastAutoExtendedAt = ev.At
 	st.lastAutoExtendReportID = reportID
 	if err := st.persistLocked(true); err != nil {
-		return capitalEventV1{}, false, err
+		return CapitalEventV1{}, false, err
 	}
 	return ev, true, nil
 }
 
-type statementCapitalSnapshot struct {
-	Scope      brokerStateScope
+type StatementCapitalSnapshot struct {
+	Scope      stateio.BrokerScope
 	FlowsBase  float64
 	CoverageTo time.Time
-	Flows      []reconFlow
+	Flows      []ReconFlow
 	// EquityDayTotals maps calendar days ("2006-01-02") to the broker
 	// statement's official end-of-day equity in base currency, already
 	// filtered to this reconciliation scope. The legacy-latch replay uses
 	// the latch day's row as its engagement-equity reconstruction.
 	EquityDayTotals     map[string]float64
-	NudgeConfirmedFlows nudgeConfirmedFlowSnapshot
+	NudgeConfirmedFlows NudgeConfirmedFlowSnapshot
 }
 
 // IncorporateStatementSnapshotForScope installs one fully healthy
 // reconstruction: statement-authoritative flows and coverage, the one-time R4
 // peak corrections keyed by broker value dates, and — once coverage reaches
 // the latch day — the provisional-latch decision.
-func (st *riskCapitalStore) IncorporateStatementSnapshotForScope(snap statementCapitalSnapshot, c *risk.Constitution) error {
+func (st *Store) IncorporateStatementSnapshotForScope(snap StatementCapitalSnapshot, c *risk.Constitution) error {
 	st.mu.Lock()
 	st.loadLocked()
 	if st.core != nil {
@@ -1271,7 +1272,7 @@ func (st *riskCapitalStore) IncorporateStatementSnapshotForScope(snap statementC
 		}
 		incorporated[flow.ID] = struct{}{}
 		st.state.IncorporatedStatementLineIDs = append(st.state.IncorporatedStatementLineIDs, flow.ID)
-		if activation || flow.AmountBase <= 0 || !st.state.Seeded || st.state.PeakAsOf.IsZero() || utcDateAfter(flow.ValueDate, st.state.PeakAsOf) {
+		if activation || flow.AmountBase <= 0 || !st.state.Seeded || st.state.PeakAsOf.IsZero() || UTCDateAfter(flow.ValueDate, st.state.PeakAsOf) {
 			continue
 		}
 		if _, corrected := applied[flow.ID]; corrected {
@@ -1309,25 +1310,25 @@ func (st *riskCapitalStore) IncorporateStatementSnapshotForScope(snap statementC
 // confirmed. This historical replay freezes engagement equity; independently,
 // With drawdown.release = automatic, Observe releases either stage when
 // verified current drawdown recovers.
-func (st *riskCapitalStore) resolveProvisionalLatchLocked(snap statementCapitalSnapshot, c *risk.Constitution) {
+func (st *Store) resolveProvisionalLatchLocked(snap StatementCapitalSnapshot, c *risk.Constitution) {
 	if !st.state.BlockLatched || !st.state.LatchProvisional || st.state.LatchedAt.IsZero() {
 		return
 	}
-	if snap.CoverageTo.IsZero() || utcDateBefore(snap.CoverageTo, st.state.LatchedAt) {
+	if snap.CoverageTo.IsZero() || UTCDateBefore(snap.CoverageTo, st.state.LatchedAt) {
 		return // the statement window cannot see the latch day yet
 	}
 	now := st.now().UTC()
 	entry := map[string]any{
 		"version": 1, "at": now, "latched_at": st.state.LatchedAt,
 		"latch_consumed_pct": st.state.LatchConsumedPct, "coverage_to": snap.CoverageTo,
-		"policy_fingerprint": constitutionFingerprint(c),
+		"policy_fingerprint": ConstitutionFingerprint(c),
 	}
 	dissolve := false
 	if c != nil && c.Capital.DeclaredRiskCapital != nil && c.Drawdown.BlockConsumedPct != nil && st.state.LatchEquityBase > 0 {
 		flows := 0.0
 		lineIDs := []string{}
 		for _, flow := range snap.Flows {
-			if !utcDateAfter(flow.ValueDate, st.state.LatchedAt) {
+			if !UTCDateAfter(flow.ValueDate, st.state.LatchedAt) {
 				flows += flow.AmountBase
 				lineIDs = append(lineIDs, flow.ID)
 			}
@@ -1354,7 +1355,7 @@ func (st *riskCapitalStore) resolveProvisionalLatchLocked(snap statementCapitalS
 		entry["kind"] = "drawdown_latch_promoted"
 		st.state.LatchProvisional = false
 	}
-	st.appendRiskPolicyJournal(entry)
+	st.AppendRiskPolicyJournal(entry)
 }
 
 // resolveLegacyLatchLocked decides a latch engaged before the two-stage
@@ -1374,11 +1375,11 @@ func (st *riskCapitalStore) resolveProvisionalLatchLocked(snap statementCapitalS
 // would understate the replayed drawdown and dissolve unsafely. A
 // statement-proven withdrawal must release the brake without a human
 // attestation.
-func (st *riskCapitalStore) resolveLegacyLatchLocked(snap statementCapitalSnapshot, c *risk.Constitution) {
+func (st *Store) resolveLegacyLatchLocked(snap StatementCapitalSnapshot, c *risk.Constitution) {
 	if !st.state.BlockLatched || st.state.LatchProvisional || st.state.LatchedAt.IsZero() || st.state.LatchEquityBase > 0 {
 		return
 	}
-	if snap.CoverageTo.IsZero() || utcDateBefore(snap.CoverageTo, st.state.LatchedAt) {
+	if snap.CoverageTo.IsZero() || UTCDateBefore(snap.CoverageTo, st.state.LatchedAt) {
 		return
 	}
 	if c == nil || c.Capital.DeclaredRiskCapital == nil || c.Drawdown.BlockConsumedPct == nil {
@@ -1392,7 +1393,7 @@ func (st *riskCapitalStore) resolveLegacyLatchLocked(snap statementCapitalSnapsh
 	flows := 0.0
 	lineIDs := []string{}
 	for _, flow := range snap.Flows {
-		if !utcDateAfter(flow.ValueDate, st.state.LatchedAt) {
+		if !UTCDateAfter(flow.ValueDate, st.state.LatchedAt) {
 			flows += flow.AmountBase
 			lineIDs = append(lineIDs, flow.ID)
 		}
@@ -1403,14 +1404,14 @@ func (st *riskCapitalStore) resolveLegacyLatchLocked(snap statementCapitalSnapsh
 	if pct >= *c.Drawdown.BlockConsumedPct {
 		return // not explained: the latch stays durable, human path unchanged
 	}
-	st.appendRiskPolicyJournal(map[string]any{
+	st.AppendRiskPolicyJournal(map[string]any{
 		"version": 1, "at": st.now().UTC(), "kind": "drawdown_latch_backfill_dissolved",
 		"latched_at": st.state.LatchedAt, "latch_consumed_pct": st.state.LatchConsumedPct,
 		"coverage_to": snap.CoverageTo, "statement_equity_day": day,
 		"statement_equity_base":         equity,
 		"statement_flows_to_latch_base": flows, "statement_consumed_pct": pct,
 		"statement_line_ids": lineIDs,
-		"policy_fingerprint": constitutionFingerprint(c),
+		"policy_fingerprint": ConstitutionFingerprint(c),
 	})
 	st.state.BlockLatched = false
 	st.state.LatchedAt = time.Time{}
@@ -1418,11 +1419,11 @@ func (st *riskCapitalStore) resolveLegacyLatchLocked(snap statementCapitalSnapsh
 	st.state.LatchEquityBase = 0
 }
 
-func (st *riskCapitalStore) ActivateStatementAuthorityWithoutStatements() {
-	_ = st.ActivateStatementAuthorityWithoutStatementsForScope(brokerStateScope{})
+func (st *Store) ActivateStatementAuthorityWithoutStatements() {
+	_ = st.ActivateStatementAuthorityWithoutStatementsForScope(stateio.BrokerScope{})
 }
 
-func (st *riskCapitalStore) ActivateStatementAuthorityWithoutStatementsForScope(scope brokerStateScope) error {
+func (st *Store) ActivateStatementAuthorityWithoutStatementsForScope(scope stateio.BrokerScope) error {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	st.loadLocked()
@@ -1441,20 +1442,20 @@ func (st *riskCapitalStore) ActivateStatementAuthorityWithoutStatementsForScope(
 // GrantOverride records a one-shot, expiring exception against one named
 // control. The caller has already verified a human origin; this layer
 // enforces the policy's lifetime cap and journals the grant.
-func (st *riskCapitalStore) GrantOverride(p rpc.OverrideParams, c *risk.Constitution) (rpc.OverrideRecord, error) {
-	return st.GrantOverrideForScope(p, c, brokerStateScope{})
+func (st *Store) GrantOverride(p rpc.OverrideParams, c *risk.Constitution) (rpc.OverrideRecord, error) {
+	return st.GrantOverrideForScope(p, c, stateio.BrokerScope{})
 }
 
-func (st *riskCapitalStore) GrantOverrideForScope(p rpc.OverrideParams, c *risk.Constitution, scope brokerStateScope) (rpc.OverrideRecord, error) {
-	rec, _, err := st.grantOverride(p, c, scope, consoleOverrideGrant{})
+func (st *Store) GrantOverrideForScope(p rpc.OverrideParams, c *risk.Constitution, scope stateio.BrokerScope) (rpc.OverrideRecord, error) {
+	rec, _, err := st.grantOverride(p, c, scope, ConsoleOverrideGrant{})
 	return rec, err
 }
 
-// consoleOverrideGrant is the provenance of an override the owner granted on
+// ConsoleOverrideGrant is the provenance of an override the owner granted on
 // the device from Desk's console: the terms Canary prepared, the Desk action
 // and the credential whose signature Canary verified. Zero for a grant from
 // a terminal.
-type consoleOverrideGrant struct {
+type ConsoleOverrideGrant struct {
 	TermsID, DeskActionID, Verified string
 }
 
@@ -1463,15 +1464,15 @@ type consoleOverrideGrant struct {
 // signature over the terms g names. Terms grant once: a retry of the same
 // terms answers with the override they granted (replay true) and grants no
 // second one.
-func (st *riskCapitalStore) GrantConsoleOverrideForScope(p rpc.OverrideParams, c *risk.Constitution, scope brokerStateScope, g consoleOverrideGrant) (rpc.OverrideRecord, bool, error) {
+func (st *Store) GrantConsoleOverrideForScope(p rpc.OverrideParams, c *risk.Constitution, scope stateio.BrokerScope, g ConsoleOverrideGrant) (rpc.OverrideRecord, bool, error) {
 	if g.TermsID == "" || g.Verified == "" {
 		return rpc.OverrideRecord{}, false, fmt.Errorf("a console override needs the terms and the verified device")
 	}
 	return st.grantOverride(p, c, scope, g)
 }
 
-// consoleOverrideByTerms finds the override prepared terms granted, if any.
-func (st *riskCapitalStore) consoleOverrideByTerms(scope brokerStateScope, termsID string) (rpc.OverrideRecord, bool) {
+// ConsoleOverrideByTerms finds the override prepared terms granted, if any.
+func (st *Store) ConsoleOverrideByTerms(scope stateio.BrokerScope, termsID string) (rpc.OverrideRecord, bool) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	st.loadLocked()
@@ -1483,7 +1484,7 @@ func (st *riskCapitalStore) consoleOverrideByTerms(scope brokerStateScope, terms
 	return st.overrideByTermsLocked(termsID)
 }
 
-func (st *riskCapitalStore) overrideByTermsLocked(termsID string) (rpc.OverrideRecord, bool) {
+func (st *Store) overrideByTermsLocked(termsID string) (rpc.OverrideRecord, bool) {
 	for _, o := range st.state.Overrides {
 		if termsID != "" && o.TermsID == termsID {
 			return o, true
@@ -1492,10 +1493,10 @@ func (st *riskCapitalStore) overrideByTermsLocked(termsID string) (rpc.OverrideR
 	return rpc.OverrideRecord{}, false
 }
 
-// validateOverride checks one override against the constitution: a control
+// ValidateOverride checks one override against the constitution: a control
 // that takes a one-shot override, a reason, and hours within
 // override.max_duration_hours. It returns the trimmed control and reason.
-func validateOverride(p rpc.OverrideParams, c *risk.Constitution) (string, string, error) {
+func ValidateOverride(p rpc.OverrideParams, c *risk.Constitution) (string, string, error) {
 	control := strings.TrimSpace(p.Control)
 	reason := strings.TrimSpace(p.Reason)
 	if control == "" || reason == "" {
@@ -1541,8 +1542,8 @@ func validateOverride(p rpc.OverrideParams, c *risk.Constitution) (string, strin
 	return control, reason, nil
 }
 
-func (st *riskCapitalStore) grantOverride(p rpc.OverrideParams, c *risk.Constitution, scope brokerStateScope, g consoleOverrideGrant) (rpc.OverrideRecord, bool, error) {
-	control, reason, err := validateOverride(p, c)
+func (st *Store) grantOverride(p rpc.OverrideParams, c *risk.Constitution, scope stateio.BrokerScope, g ConsoleOverrideGrant) (rpc.OverrideRecord, bool, error) {
+	control, reason, err := ValidateOverride(p, c)
 	if err != nil {
 		return rpc.OverrideRecord{}, false, err
 	}
@@ -1565,7 +1566,7 @@ func (st *riskCapitalStore) grantOverride(p rpc.OverrideParams, c *risk.Constitu
 		Reason:            reason,
 		GrantedAt:         now,
 		ExpiresAt:         now.Add(time.Duration(p.Hours) * time.Hour),
-		PolicyFingerprint: constitutionFingerprint(c),
+		PolicyFingerprint: ConstitutionFingerprint(c),
 		Active:            true,
 	}
 	entry := map[string]any{
@@ -1578,7 +1579,7 @@ func (st *riskCapitalStore) grantOverride(p rpc.OverrideParams, c *risk.Constitu
 		entry["granted_from"], entry["verified"], entry["terms_id"], entry["desk_action_id"] = rec.GrantedFrom, rec.Verified, rec.TermsID, g.DeskActionID
 	}
 	st.state.Overrides = append(st.state.Overrides, rec)
-	st.appendRiskPolicyJournal(entry)
+	st.AppendRiskPolicyJournal(entry)
 	if err := st.persistLocked(true); err != nil {
 		return rpc.OverrideRecord{}, false, err
 	}
@@ -1587,11 +1588,11 @@ func (st *riskCapitalStore) grantOverride(p rpc.OverrideParams, c *risk.Constitu
 
 // ResetDrawdown clears the latch and re-bases the adjusted peak to the
 // current equity reading. Human-only (caller-verified); reason mandatory.
-func (st *riskCapitalStore) ResetDrawdown(reason string, c *risk.Constitution) error {
-	return st.ResetDrawdownForScope(reason, c, brokerStateScope{})
+func (st *Store) ResetDrawdown(reason string, c *risk.Constitution) error {
+	return st.ResetDrawdownForScope(reason, c, stateio.BrokerScope{})
 }
 
-func (st *riskCapitalStore) ResetDrawdownForScope(reason string, c *risk.Constitution, scope brokerStateScope) error {
+func (st *Store) ResetDrawdownForScope(reason string, c *risk.Constitution, scope stateio.BrokerScope) error {
 	reason = strings.TrimSpace(reason)
 	if reason == "" {
 		return fmt.Errorf("drawdown reset requires a reason")
@@ -1618,10 +1619,10 @@ func (st *riskCapitalStore) ResetDrawdownForScope(reason string, c *risk.Constit
 		st.state.PeakAsOf = st.state.LastEquityAsOf
 		st.state.Seeded = true
 	}
-	st.appendRiskPolicyJournal(map[string]any{
+	st.AppendRiskPolicyJournal(map[string]any{
 		"version": 1, "at": now, "kind": "drawdown_reset", "reason": reason,
 		"was_latched": wasLatched, "was_provisional": wasProvisional,
-		"policy_fingerprint": constitutionFingerprint(c),
+		"policy_fingerprint": ConstitutionFingerprint(c),
 	})
 	return st.persistLocked(true)
 }
@@ -1633,7 +1634,7 @@ func (st *riskCapitalStore) ResetDrawdownForScope(reason string, c *risk.Constit
 // whose account or mode differs from the document's adopted binding is served
 // Tier unknown with the binding disclosed, never a drawdown computed from one
 // account's equity against another account's peak (audit A1).
-func (st *riskCapitalStore) Report(c *risk.Constitution, obs *risk.CapitalObservation, scope brokerStateScope) rpc.CapitalStateReport {
+func (st *Store) Report(c *risk.Constitution, obs *risk.CapitalObservation, scope stateio.BrokerScope) rpc.CapitalStateReport {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	st.loadLocked()
@@ -1659,7 +1660,7 @@ func riskCapitalPublicScopeReason(err error) string {
 	}
 }
 
-func (st *riskCapitalStore) unavailableScopeReportLocked(c *risk.Constitution, reason string) rpc.CapitalStateReport {
+func (st *Store) unavailableScopeReportLocked(c *risk.Constitution, reason string) rpc.CapitalStateReport {
 	rep := rpc.CapitalStateReport{
 		Tier: risk.CapitalTierUnknown, Enforcement: constitutionEnforcement(c),
 		BoundAccount: st.state.AccountID, BlockLatched: st.state.BlockLatched,
@@ -1673,7 +1674,7 @@ func (st *riskCapitalStore) unavailableScopeReportLocked(c *risk.Constitution, r
 	return rep
 }
 
-type riskCapitalNudgeSnapshot struct {
+type NudgeSnapshot struct {
 	Report     rpc.CapitalStateReport
 	LatchOpen  bool
 	Episode    string
@@ -1683,20 +1684,20 @@ type riskCapitalNudgeSnapshot struct {
 // NudgeSnapshot captures the policy-derived capital report and latch episode
 // from one state generation. Snapshot composition cannot pair an old capital
 // magnitude with a reset or rearmed latch.
-func (st *riskCapitalStore) NudgeSnapshot(c *risk.Constitution, obs *risk.CapitalObservation) riskCapitalNudgeSnapshot {
-	return st.NudgeSnapshotForScope(c, obs, brokerStateScope{})
+func (st *Store) NudgeSnapshot(c *risk.Constitution, obs *risk.CapitalObservation) NudgeSnapshot {
+	return st.NudgeSnapshotForScope(c, obs, stateio.BrokerScope{})
 }
 
-func (st *riskCapitalStore) NudgeSnapshotForScope(c *risk.Constitution, obs *risk.CapitalObservation, scope brokerStateScope) riskCapitalNudgeSnapshot {
+func (st *Store) NudgeSnapshotForScope(c *risk.Constitution, obs *risk.CapitalObservation, scope stateio.BrokerScope) NudgeSnapshot {
 	if st == nil {
-		return riskCapitalNudgeSnapshot{}
+		return NudgeSnapshot{}
 	}
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	st.loadLocked()
 	if st.core != nil {
 		if err := st.selectScopeLocked(scope); err != nil {
-			return riskCapitalNudgeSnapshot{Report: st.unavailableScopeReportLocked(c, riskCapitalPublicScopeReason(err))}
+			return NudgeSnapshot{Report: st.unavailableScopeReportLocked(c, riskCapitalPublicScopeReason(err))}
 		}
 	}
 	if st.nudgeCaptureHook != nil {
@@ -1706,12 +1707,12 @@ func (st *riskCapitalStore) NudgeSnapshotForScope(c *risk.Constitution, obs *ris
 	// document's own persisted equity with its own peak — self-consistent for
 	// the bound account regardless of the current session. An empty scope is
 	// therefore correct here, not an oversight.
-	report := st.reportLocked(c, obs, brokerStateScope{})
+	report := st.reportLocked(c, obs, stateio.BrokerScope{})
 	open, episode, occurredAt := st.nudgeLatchLocked()
-	return riskCapitalNudgeSnapshot{Report: report, LatchOpen: open, Episode: episode, OccurredAt: occurredAt}
+	return NudgeSnapshot{Report: report, LatchOpen: open, Episode: episode, OccurredAt: occurredAt}
 }
 
-func (st *riskCapitalStore) reportLocked(c *risk.Constitution, obs *risk.CapitalObservation, scope brokerStateScope) rpc.CapitalStateReport {
+func (st *Store) reportLocked(c *risk.Constitution, obs *risk.CapitalObservation, scope stateio.BrokerScope) rpc.CapitalStateReport {
 	now := st.now()
 
 	if reason := st.reportScopeMismatchLocked(scope); reason != "" {
@@ -1829,7 +1830,7 @@ func (st *riskCapitalStore) reportLocked(c *risk.Constitution, obs *risk.Capital
 // pairs the bound account's persisted equity with its own peak, which is
 // self-consistent. The hazard this guards is a resolved session handing a
 // different account's fresh equity to this document's peak (audit A1).
-func (st *riskCapitalStore) reportScopeMismatchLocked(scope brokerStateScope) string {
+func (st *Store) reportScopeMismatchLocked(scope stateio.BrokerScope) string {
 	if st.state.AccountID == "" || !brokerScopeConcrete(scope) {
 		return ""
 	}
@@ -1845,7 +1846,7 @@ func (st *riskCapitalStore) reportScopeMismatchLocked(scope brokerStateScope) st
 // latchConsumedPct discloses the consumed share recorded at latch engagement,
 // so a later data glitch inflating the live consumed percentage cannot
 // retroactively misrepresent why the latch fired.
-func latchConsumedPct(state riskCapitalStateFileV1) *float64 {
+func latchConsumedPct(state StateFileV1) *float64 {
 	if !state.BlockLatched || state.LatchConsumedPct == 0 {
 		return nil
 	}
@@ -1855,11 +1856,11 @@ func latchConsumedPct(state riskCapitalStateFileV1) *float64 {
 
 // ActiveOverrides prunes expired overrides and returns the full record list
 // (active first ordering is the caller's concern; expiry is journaled once).
-func (st *riskCapitalStore) ActiveOverrides() []rpc.OverrideRecord {
-	return st.ActiveOverridesForScope(brokerStateScope{})
+func (st *Store) ActiveOverrides() []rpc.OverrideRecord {
+	return st.ActiveOverridesForScope(stateio.BrokerScope{})
 }
 
-func (st *riskCapitalStore) ActiveOverridesForScope(scope brokerStateScope) []rpc.OverrideRecord {
+func (st *Store) ActiveOverridesForScope(scope stateio.BrokerScope) []rpc.OverrideRecord {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	st.loadLocked()
@@ -1875,7 +1876,7 @@ func (st *riskCapitalStore) ActiveOverridesForScope(scope brokerStateScope) []rp
 		if o.Active && now.After(o.ExpiresAt) {
 			o.Active = false
 			changed = true
-			st.appendRiskPolicyJournal(map[string]any{
+			st.AppendRiskPolicyJournal(map[string]any{
 				"version": 1, "at": now.UTC(), "kind": "override_expired", "id": o.ID, "control": o.Control,
 			})
 		}
@@ -1891,11 +1892,11 @@ func (st *riskCapitalStore) ActiveOverridesForScope(scope brokerStateScope) []rp
 // OverridesSnapshot returns the persisted override rows without expiring or
 // journaling them. Read-only compositions use this instead of ActiveOverrides,
 // whose expiry maintenance is intentionally write-bearing.
-func (st *riskCapitalStore) OverridesSnapshot() []rpc.OverrideRecord {
-	return st.OverridesSnapshotForScope(brokerStateScope{})
+func (st *Store) OverridesSnapshot() []rpc.OverrideRecord {
+	return st.OverridesSnapshotForScope(stateio.BrokerScope{})
 }
 
-func (st *riskCapitalStore) OverridesSnapshotForScope(scope brokerStateScope) []rpc.OverrideRecord {
+func (st *Store) OverridesSnapshotForScope(scope stateio.BrokerScope) []rpc.OverrideRecord {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	st.loadLocked()
@@ -1911,11 +1912,11 @@ func (st *riskCapitalStore) OverridesSnapshotForScope(scope brokerStateScope) []
 
 // UnreconciledClock returns the evaluator's exact deadline projection without
 // mutating runtime state.
-func (st *riskCapitalStore) UnreconciledClock(c *risk.Constitution, now time.Time) risk.UnreconciledClock {
-	return st.UnreconciledClockForScope(c, now, brokerStateScope{})
+func (st *Store) UnreconciledClock(c *risk.Constitution, now time.Time) risk.UnreconciledClock {
+	return st.UnreconciledClockForScope(c, now, stateio.BrokerScope{})
 }
 
-func (st *riskCapitalStore) UnreconciledClockForScope(c *risk.Constitution, now time.Time, scope brokerStateScope) risk.UnreconciledClock {
+func (st *Store) UnreconciledClockForScope(c *risk.Constitution, now time.Time, scope stateio.BrokerScope) risk.UnreconciledClock {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	st.loadLocked()
@@ -1934,11 +1935,11 @@ func (st *riskCapitalStore) UnreconciledClockForScope(c *risk.Constitution, now 
 
 // NudgeLatch returns only an opaque episode identity plus the authoritative
 // open/occurred facts. It never exposes capital values or changes latch state.
-func (st *riskCapitalStore) NudgeLatch() (open bool, episode string, occurredAt time.Time) {
-	return st.NudgeLatchForScope(brokerStateScope{})
+func (st *Store) NudgeLatch() (open bool, episode string, occurredAt time.Time) {
+	return st.NudgeLatchForScope(stateio.BrokerScope{})
 }
 
-func (st *riskCapitalStore) NudgeLatchForScope(scope brokerStateScope) (open bool, episode string, occurredAt time.Time) {
+func (st *Store) NudgeLatchForScope(scope stateio.BrokerScope) (open bool, episode string, occurredAt time.Time) {
 	if st == nil {
 		return false, "", time.Time{}
 	}
@@ -1953,7 +1954,7 @@ func (st *riskCapitalStore) NudgeLatchForScope(scope brokerStateScope) (open boo
 	return st.nudgeLatchLocked()
 }
 
-func (st *riskCapitalStore) nudgeLatchLocked() (open bool, episode string, occurredAt time.Time) {
+func (st *Store) nudgeLatchLocked() (open bool, episode string, occurredAt time.Time) {
 	if !st.state.BlockLatched || st.state.LatchedAt.IsZero() {
 		return false, "", time.Time{}
 	}
@@ -1961,13 +1962,13 @@ func (st *riskCapitalStore) nudgeLatchLocked() (open bool, episode string, occur
 	if sequence == 0 {
 		sequence = 1
 	}
-	return true, opaqueIdentity("drawdown-latch", st.state.LatchedAt.UTC().Format(time.RFC3339Nano), fmt.Sprintf("%d", sequence)), st.state.LatchedAt
+	return true, stateio.OpaqueIdentity("drawdown-latch", st.state.LatchedAt.UTC().Format(time.RFC3339Nano), fmt.Sprintf("%d", sequence)), st.state.LatchedAt
 }
 
 // BrakeEpisodeForScope reports how many times the drawdown brake has engaged
 // and whether it is engaged now. The count only grows, so a mandate confirmed
 // at a lower count predates the latest engagement.
-func (st *riskCapitalStore) BrakeEpisodeForScope(scope brokerStateScope) (episode uint64, engaged bool, err error) {
+func (st *Store) BrakeEpisodeForScope(scope stateio.BrokerScope) (episode uint64, engaged bool, err error) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	st.loadLocked()
@@ -1981,11 +1982,11 @@ func (st *riskCapitalStore) BrakeEpisodeForScope(scope brokerStateScope) (episod
 
 // LastEquity returns the persisted last equity observation for the recon
 // equity-divergence check; zero when never observed.
-func (st *riskCapitalStore) LastEquity() (float64, time.Time) {
-	return st.LastEquityForScope(brokerStateScope{})
+func (st *Store) LastEquity() (float64, time.Time) {
+	return st.LastEquityForScope(stateio.BrokerScope{})
 }
 
-func (st *riskCapitalStore) LastEquityForScope(scope brokerStateScope) (float64, time.Time) {
+func (st *Store) LastEquityForScope(scope stateio.BrokerScope) (float64, time.Time) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	st.loadLocked()
@@ -1998,11 +1999,11 @@ func (st *riskCapitalStore) LastEquityForScope(scope brokerStateScope) (float64,
 }
 
 // DailySample returns the runtime equity sample for one UTC day key.
-func (st *riskCapitalStore) DailySample(day string) (float64, bool) {
-	return st.DailySampleForScope(day, brokerStateScope{})
+func (st *Store) DailySample(day string) (float64, bool) {
+	return st.DailySampleForScope(day, stateio.BrokerScope{})
 }
 
-func (st *riskCapitalStore) DailySampleForScope(day string, scope brokerStateScope) (float64, bool) {
+func (st *Store) DailySampleForScope(day string, scope stateio.BrokerScope) (float64, bool) {
 	if st == nil {
 		return 0, false
 	}
@@ -2018,9 +2019,9 @@ func (st *riskCapitalStore) DailySampleForScope(day string, scope brokerStateSco
 	return equity, ok
 }
 
-// capitalReplayContext is the read-only snapshot the backtest replay and
+// CapitalReplayContext is the read-only snapshot the backtest replay and
 // the statement reconciliation (recon_engine.go) consume.
-type capitalReplayContext struct {
+type CapitalReplayContext struct {
 	GenesisAt        time.Time
 	Seeded           bool
 	AdjustedPeakBase float64
@@ -2033,24 +2034,24 @@ type capitalReplayContext struct {
 
 // ReplayContext returns an isolated copy of the runtime facts used by the
 // capital-ladder backtest.
-func (st *riskCapitalStore) ReplayContext() capitalReplayContext {
-	ctx, _ := st.ReplayContextForScope(brokerStateScope{})
+func (st *Store) ReplayContext() CapitalReplayContext {
+	ctx, _ := st.ReplayContextForScope(stateio.BrokerScope{})
 	return ctx
 }
 
-func (st *riskCapitalStore) ReplayContextForScope(scope brokerStateScope) (capitalReplayContext, error) {
+func (st *Store) ReplayContextForScope(scope stateio.BrokerScope) (CapitalReplayContext, error) {
 	if st == nil {
-		return capitalReplayContext{}, fmt.Errorf("risk capital store is unavailable")
+		return CapitalReplayContext{}, fmt.Errorf("risk capital store is unavailable")
 	}
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	st.loadLocked()
 	if st.core != nil {
 		if err := st.selectScopeLocked(scope); err != nil {
-			return capitalReplayContext{}, err
+			return CapitalReplayContext{}, err
 		}
 	}
-	ctx := capitalReplayContext{
+	ctx := CapitalReplayContext{
 		GenesisAt:        st.state.GenesisAt,
 		Seeded:           st.state.Seeded,
 		AdjustedPeakBase: st.state.AdjustedPeakBase,
@@ -2064,16 +2065,16 @@ func (st *riskCapitalStore) ReplayContextForScope(scope brokerStateScope) (capit
 	}
 	ctx.DailyValuation = make(map[string]rpc.ReconRuntimeValuation, len(st.state.DailyValuation))
 	for day, sample := range st.state.DailyValuation {
-		ctx.DailyValuation[day] = cloneReconValuation(sample)
+		ctx.DailyValuation[day] = CloneReconValuation(sample)
 	}
 	return ctx, nil
 }
 
-func (st *riskCapitalStore) CapitalFlowEventsContext(ctx context.Context, checkpoint func(string) error) ([]capitalEventV1, error) {
-	return st.CapitalFlowEventsContextForScope(ctx, checkpoint, brokerStateScope{})
+func (st *Store) CapitalFlowEventsContext(ctx context.Context, checkpoint func(string) error) ([]CapitalEventV1, error) {
+	return st.CapitalFlowEventsContextForScope(ctx, checkpoint, stateio.BrokerScope{})
 }
 
-func (st *riskCapitalStore) CapitalFlowEventsContextForScope(ctx context.Context, checkpoint func(string) error, scope brokerStateScope) ([]capitalEventV1, error) {
+func (st *Store) CapitalFlowEventsContextForScope(ctx context.Context, checkpoint func(string) error, scope stateio.BrokerScope) ([]CapitalEventV1, error) {
 	if checkpoint != nil {
 		if err := checkpoint("capital_events_start"); err != nil {
 			return nil, err
@@ -2092,7 +2093,7 @@ func (st *riskCapitalStore) CapitalFlowEventsContextForScope(ctx context.Context
 			return nil, err
 		}
 	}
-	out := make([]capitalEventV1, 0, len(st.capitalEvents))
+	out := make([]CapitalEventV1, 0, len(st.capitalEvents))
 	if st.core == nil {
 		// Explicit legacy unit/import helper; a started daemon is core-bound.
 		out = append(out, replayCapitalEvents().declaredEvents...)
@@ -2109,11 +2110,11 @@ func (st *riskCapitalStore) CapitalFlowEventsContextForScope(ctx context.Context
 	return out, nil
 }
 
-func (st *riskCapitalStore) GovernanceEventPayloads(ctx context.Context) ([][]byte, error) {
-	return st.GovernanceEventPayloadsForScope(ctx, brokerStateScope{})
+func (st *Store) GovernanceEventPayloads(ctx context.Context) ([][]byte, error) {
+	return st.GovernanceEventPayloadsForScope(ctx, stateio.BrokerScope{})
 }
 
-func (st *riskCapitalStore) GovernanceEventPayloadsForScope(ctx context.Context, scope brokerStateScope) ([][]byte, error) {
+func (st *Store) GovernanceEventPayloadsForScope(ctx context.Context, scope stateio.BrokerScope) ([][]byte, error) {
 	if st == nil || st.core == nil {
 		return nil, fmt.Errorf("risk governance SQLite authority is unavailable")
 	}
@@ -2123,7 +2124,7 @@ func (st *riskCapitalStore) GovernanceEventPayloadsForScope(ctx context.Context,
 	if err := st.selectScopeLocked(scope); err != nil {
 		return nil, err
 	}
-	events, err := loadCoreEventsForScope(ctx, st.core, st.scopeKey, coreEventRiskPolicy)
+	events, err := LoadCoreEventsForScope(ctx, st.core, st.scopeKey, stateio.CoreEventRiskPolicy)
 	if err != nil {
 		return nil, err
 	}
@@ -2134,11 +2135,11 @@ func (st *riskCapitalStore) GovernanceEventPayloadsForScope(ctx context.Context,
 	return out, nil
 }
 
-func (st *riskCapitalStore) LastAutoExtend() (string, time.Time) {
-	return st.LastAutoExtendForScope(brokerStateScope{})
+func (st *Store) LastAutoExtend() (string, time.Time) {
+	return st.LastAutoExtendForScope(stateio.BrokerScope{})
 }
 
-func (st *riskCapitalStore) LastAutoExtendForScope(scope brokerStateScope) (string, time.Time) {
+func (st *Store) LastAutoExtendForScope(scope stateio.BrokerScope) (string, time.Time) {
 	if st == nil {
 		return "", time.Time{}
 	}
@@ -2153,7 +2154,7 @@ func (st *riskCapitalStore) LastAutoExtendForScope(scope brokerStateScope) (stri
 	return st.lastAutoExtendReportID, st.lastAutoExtendedAt
 }
 
-func (st *riskCapitalStore) EnsureLoaded() {
+func (st *Store) EnsureLoaded() {
 	if st == nil {
 		return
 	}
@@ -2162,7 +2163,7 @@ func (st *riskCapitalStore) EnsureLoaded() {
 	st.loadLocked()
 }
 
-func constitutionFingerprint(c *risk.Constitution) string {
+func ConstitutionFingerprint(c *risk.Constitution) string {
 	if c == nil {
 		return ""
 	}
@@ -2176,12 +2177,12 @@ func constitutionEnforcement(c *risk.Constitution) string {
 	return c.EffectiveBlockEnforcement()
 }
 
-func appendCapitalEvent(ev capitalEventV1) error {
-	path, err := defaultTradingStatePath(capitalEventsJournalFile)
+func appendCapitalEvent(ev CapitalEventV1) error {
+	path, err := stateio.DefaultTradingStatePath(CapitalEventsJournal)
 	if err != nil {
 		return err
 	}
-	if err := ensurePrivateStateDir(path); err != nil {
+	if err := stateio.EnsurePrivateStateDir(path); err != nil {
 		return err
 	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
@@ -2192,16 +2193,16 @@ func appendCapitalEvent(ev capitalEventV1) error {
 	return json.NewEncoder(f).Encode(ev)
 }
 
-// appendRiskPolicyJournal is the legacy file-backed test/import seam. Runtime
-// governance events use the riskCapitalStore method and daemon.db. The payload
+// AppendRiskPolicyJournal is the legacy file-backed test/import seam. Runtime
+// governance events use the Store method and daemon.db. The payload
 // always carries the policy fingerprint so replay can prove which exact policy
 // produced a transition. Best-effort: journaling never fails the caller.
-func appendRiskPolicyJournal(entry map[string]any) {
-	path, err := defaultTradingStatePath(riskPolicyJournalFile)
+func AppendRiskPolicyJournal(entry map[string]any) {
+	path, err := stateio.DefaultTradingStatePath(RiskPolicyJournal)
 	if err != nil {
 		return
 	}
-	if err := ensurePrivateStateDir(path); err != nil {
+	if err := stateio.EnsurePrivateStateDir(path); err != nil {
 		return
 	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
@@ -2212,11 +2213,11 @@ func appendRiskPolicyJournal(entry map[string]any) {
 	_ = json.NewEncoder(f).Encode(entry)
 }
 
-func (st *riskCapitalStore) RecordGovernanceEvent(entry map[string]any) error {
-	return st.RecordGovernanceEventForScope(entry, brokerStateScope{})
+func (st *Store) RecordGovernanceEvent(entry map[string]any) error {
+	return st.RecordGovernanceEventForScope(entry, stateio.BrokerScope{})
 }
 
-func (st *riskCapitalStore) RecordGovernanceEventForScope(entry map[string]any, scope brokerStateScope) error {
+func (st *Store) RecordGovernanceEventForScope(entry map[string]any, scope stateio.BrokerScope) error {
 	if st == nil {
 		return fmt.Errorf("risk capital persistence is unavailable")
 	}
@@ -2228,19 +2229,19 @@ func (st *riskCapitalStore) RecordGovernanceEventForScope(entry map[string]any, 
 			return err
 		}
 	}
-	st.appendRiskPolicyJournal(entry)
+	st.AppendRiskPolicyJournal(entry)
 	return st.persistLocked(true)
 }
 
 // RecordDeskGovernanceEvent keeps accountless policy-manager lifecycle facts
 // in the daemon scope. Account-derived tiers, dismissals, overrides, and
 // capital events use RecordGovernanceEventForScope instead.
-func (st *riskCapitalStore) RecordDeskGovernanceEvent(entry map[string]any) error {
+func (st *Store) RecordDeskGovernanceEvent(entry map[string]any) error {
 	if st == nil {
 		return fmt.Errorf("risk capital persistence is unavailable")
 	}
 	if st.core == nil {
-		appendRiskPolicyJournal(entry)
+		AppendRiskPolicyJournal(entry)
 		return nil
 	}
 	st.mu.Lock()
@@ -2257,7 +2258,7 @@ func (st *riskCapitalStore) RecordDeskGovernanceEvent(entry map[string]any) erro
 	if kind == "" {
 		kind = "governance_event"
 	}
-	key, err := coreStoreEventKey(context.Background(), st.core, coreEventRiskPolicy, at, raw, 0)
+	key, err := stateio.CoreStoreEventKey(context.Background(), st.core, stateio.CoreEventRiskPolicy, at, raw, 0)
 	if err != nil {
 		return err
 	}
@@ -2269,15 +2270,15 @@ func (st *riskCapitalStore) RecordDeskGovernanceEvent(entry map[string]any) erro
 		projection.PolicyVersion = &version
 	}
 	_, err = st.core.AppendEvents(context.Background(), []corestore.EventInput{{
-		ScopeKey: daemonStateScope, EventKey: key, Type: coreEventRiskPolicy,
-		Action: coreEventActionRecord, Origin: coreEventOriginDaemon,
+		ScopeKey: stateio.DaemonStateScope, EventKey: key, Type: stateio.CoreEventRiskPolicy,
+		Action: stateio.CoreEventActionRecord, Origin: stateio.CoreEventOriginDaemon,
 		OccurredAt: at, PayloadJSON: raw,
 		Projection: corestore.EventProjection{RiskPolicyEvent: &projection},
 	}})
 	return err
 }
 
-func (st *riskCapitalStore) warn(format string, args ...any) {
+func (st *Store) warn(format string, args ...any) {
 	if st.warnf != nil {
 		st.warnf(format, args...)
 	}

@@ -13,6 +13,8 @@ import (
 	"time"
 
 	brokerIBKR "github.com/osauer/canary/v4/internal/broker/ibkr"
+	"github.com/osauer/canary/v4/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
@@ -29,7 +31,7 @@ func (s *Server) handlePositionsListCaptured(ctx context.Context, req *rpc.Reque
 	return s.handlePositionsListCapturedForScope(ctx, req, portfolioHealth, s.currentBrokerStateScope())
 }
 
-func (s *Server) handlePositionsListCapturedForScope(ctx context.Context, req *rpc.Request, portfolioHealth *ibkrlib.PortfolioStreamHealth, expectedScope brokerStateScope) (healthResult *rpc.PositionsResult, healthErr error) {
+func (s *Server) handlePositionsListCapturedForScope(ctx context.Context, req *rpc.Request, portfolioHealth *ibkrlib.PortfolioStreamHealth, expectedScope stateio.BrokerScope) (healthResult *rpc.PositionsResult, healthErr error) {
 	var p rpc.PositionsListParams
 	if err := decodeFor(api.PositionsList, req.Params, &p); err != nil {
 		return nil, err
@@ -244,7 +246,7 @@ func (s *Server) handlePositionsListCapturedForScope(ctx context.Context, req *r
 	res.Authority.PortfolioComplete = wantSym == "" && wantType == "" && currentPortfolioAuthority(res.Authority)
 	authorityScope := expectedScope
 	if !sessionOK || !c.SessionCurrent(session) || !sameBrokerScope(expectedScope, s.currentBrokerStateScope()) {
-		authorityScope = brokerStateScope{}
+		authorityScope = stateio.BrokerScope{}
 		res.Authority.Availability = rpc.AccountDataUnavailable
 		res.Authority.Freshness = rpc.AccountDataFreshnessUnknown
 		res.Authority.Reason = rpc.AccountDataReasonSessionChanged
@@ -252,7 +254,7 @@ func (s *Server) handlePositionsListCapturedForScope(ctx context.Context, req *r
 		res.Authority.BrokerReadSession = s.cashSweepReadSession(c, session)
 		s.attachLendingAnnotations(ctx, res, expectedScope)
 		if !c.SessionCurrent(session) || !sameBrokerScope(expectedScope, s.currentBrokerStateScope()) {
-			authorityScope = brokerStateScope{}
+			authorityScope = stateio.BrokerScope{}
 			res.Authority.Availability = rpc.AccountDataUnavailable
 			res.Authority.Freshness = rpc.AccountDataFreshnessUnknown
 			res.Authority.Reason = rpc.AccountDataReasonSessionChanged
@@ -285,19 +287,19 @@ func markPortfolioHold(res *rpc.PositionsResult, c *ibkrlib.Connector, holdFn fu
 	}
 }
 
-func newPositionsResult(scope brokerStateScope, health ibkrlib.PortfolioStreamHealth, completedAt time.Time) *rpc.PositionsResult {
+func newPositionsResult(scope stateio.BrokerScope, health ibkrlib.PortfolioStreamHealth, completedAt time.Time) *rpc.PositionsResult {
 	result := &rpc.PositionsResult{
 		Stocks: []rpc.PositionView{}, Options: []rpc.PositionView{},
 		Authority: positionsResultDataAuthority(scope, health, completedAt.UTC()),
 	}
-	if brokerScopeAccountConcrete(scope.Account) {
+	if stateio.BrokerScopeAccountConcrete(scope.Account) {
 		result.AccountID = strings.TrimSpace(scope.Account)
 	}
 	result.AsOf = positionsResultAuthorityAsOf(scope, health, completedAt.UTC())
 	return result
 }
 
-func positionsResultDataAuthority(scope brokerStateScope, health ibkrlib.PortfolioStreamHealth, completedAt time.Time) *rpc.AccountDataAuthority {
+func positionsResultDataAuthority(scope stateio.BrokerScope, health ibkrlib.PortfolioStreamHealth, completedAt time.Time) *rpc.AccountDataAuthority {
 	status, arm := classifyPortfolioStreamHealthArm(scope, health, completedAt.UTC())
 	authority := &rpc.AccountDataAuthority{
 		Scope:  accountDataScope(scope),
@@ -305,10 +307,10 @@ func positionsResultDataAuthority(scope brokerStateScope, health ibkrlib.Portfol
 		AsOf:   portfolioStreamEvidenceAsOf(health),
 	}
 	switch status {
-	case orderIntegrityHealthCurrent:
+	case alertshadow.OrderIntegrityHealthCurrent:
 		authority.Availability = rpc.AccountDataAvailable
 		authority.Freshness = rpc.AccountDataFreshnessCurrent
-	case orderIntegrityHealthStale:
+	case alertshadow.OrderIntegrityHealthStale:
 		authority.Availability = rpc.AccountDataUnavailable
 		authority.Freshness = rpc.AccountDataFreshnessStale
 	default:
@@ -319,9 +321,9 @@ func positionsResultDataAuthority(scope brokerStateScope, health ibkrlib.Portfol
 	return authority
 }
 
-func accountDataScope(scope brokerStateScope) rpc.AccountDataScope {
+func accountDataScope(scope stateio.BrokerScope) rpc.AccountDataScope {
 	out := rpc.AccountDataScope{Broker: scope.BrokerField(), AccountMode: scope.Mode}
-	if brokerScopeAccountConcrete(scope.Account) {
+	if stateio.BrokerScopeAccountConcrete(scope.Account) {
 		out.AccountID = strings.TrimSpace(scope.Account)
 	}
 	return out
@@ -357,8 +359,8 @@ func positionsAccountDataReason(arm string) rpc.AccountDataReason {
 // unprimed or stale, but a zero timestamp makes that uncertainty explicit to
 // Stress and every other consumer instead of laundering the handler time into
 // a fresh empty-book receipt.
-func positionsResultAuthorityAsOf(scope brokerStateScope, health ibkrlib.PortfolioStreamHealth, completedAt time.Time) time.Time {
-	if classifyPortfolioStreamHealth(scope, health, completedAt.UTC()) != orderIntegrityHealthCurrent {
+func positionsResultAuthorityAsOf(scope stateio.BrokerScope, health ibkrlib.PortfolioStreamHealth, completedAt time.Time) time.Time {
+	if classifyPortfolioStreamHealth(scope, health, completedAt.UTC()) != alertshadow.OrderIntegrityHealthCurrent {
 		return time.Time{}
 	}
 	return portfolioStreamEvidenceAsOf(health)
@@ -634,7 +636,7 @@ func (s *Server) fillDailyPnL(c *ibkrlib.Connector, rows []rpc.PositionView, con
 	if c == nil || len(rows) == 0 {
 		return
 	}
-	if !brokerScopeAccountConcrete(account) {
+	if !stateio.BrokerScopeAccountConcrete(account) {
 		account = ""
 	}
 	for i := range rows {

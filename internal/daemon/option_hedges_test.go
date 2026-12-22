@@ -7,6 +7,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -27,7 +28,7 @@ func TestOptionHedgesAreRecordedBesideProposals(t *testing.T) {
 		Options: []rpc.PositionView{spyPut, testPut, call},
 	}
 	engine := &proposalEngine{}
-	proposals, _, hedges, _, _, _ := engine.generateBook(context.Background(), policy, rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now)
+	proposals, _, hedges, _, _, _ := engine.generateBook(context.Background(), policy, rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 	if len(proposals) != 1 || proposals[0].Contract.ConID != call.ConID {
 		t.Fatalf("a protection leg produced an exit row, or the directional call lost its review: %+v", proposals)
 	}
@@ -45,7 +46,7 @@ func TestOptionHedgesAreRecordedBesideProposals(t *testing.T) {
 		t.Fatalf("covering put misdescribed: %+v", single)
 	}
 	// generate keeps its contract for every existing caller.
-	if again, _ := engine.generate(context.Background(), policy, rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now); len(again) != 1 {
+	if again, _ := engine.generate(context.Background(), policy, rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now); len(again) != 1 {
 		t.Fatalf("generate changed: %+v", again)
 	}
 	// A measured protection role and a closed-market deferral name their evidence.

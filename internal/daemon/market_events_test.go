@@ -10,6 +10,8 @@ import (
 
 	"github.com/osauer/canary/v4/internal/broker"
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -106,7 +108,7 @@ func TestMarketEventBorrowFeeFailurePersistsAcrossRestartAndSuccessSupersedes(t 
 		t.Fatalf("borrow-fee state ok=%v err=%v", ok, err)
 	}
 	var state marketEventBorrowFeesState
-	if err := decodeStrictMarketEventJSON(doc.JSON, &state); err != nil {
+	if err := stateio.DecodeStrictJSON(doc.JSON, &state); err != nil {
 		t.Fatalf("decode recovered state: %v", err)
 	}
 	if state.Version != marketEventBorrowFeesStateVersion || state.LastAttempt == nil || state.LastAttempt.Outcome != marketEventBorrowFeeOutcomeSuccess || state.LastAttempt.Failure != nil {
@@ -135,7 +137,7 @@ func TestGammaQualityRankableCombinedSPYSPX(t *testing.T) {
 		t.Fatalf("rankability = %q, want rankable: %+v", got, combined.Quality)
 	}
 	row := rpc.RegimeGammaZero{Status: rpc.RegimeStatusOK, Envelope: rpc.GammaZeroSPXResult{Status: rpc.GammaZeroStatusReady, Result: combined}}
-	if got := bandForGamma(row); got != "red" {
+	if got := regimecore.BandForGamma(row); got != "red" {
 		t.Fatalf("bandForGamma = %q, want red for rankable short-gamma fixture", got)
 	}
 }
@@ -153,7 +155,7 @@ func TestGammaQualityClosedSessionCachePredatingLastCompletedSessionBlocksRankin
 		t.Fatalf("rankability = %q, want blocked for stale closed-session cache: %+v", got, combined.Quality)
 	}
 	row := rpc.RegimeGammaZero{Status: rpc.RegimeStatusOK, Envelope: rpc.GammaZeroSPXResult{Status: rpc.GammaZeroStatusReady, Result: combined}}
-	if got := bandForGamma(row); got != "" {
+	if got := regimecore.BandForGamma(row); got != "" {
 		t.Fatalf("bandForGamma = %q, want unranked for stale closed-session cache", got)
 	}
 }
@@ -275,11 +277,11 @@ func hygSpyBlindSnapshot(at time.Time) *rpc.RegimeSnapshotResult {
 // market (rpc.regimeLifecycleOutageHidesConfirmation).
 func TestRegimeHeldRedKeepsItsConfirmationLatch(t *testing.T) {
 	ny := newYorkLocation()
-	store := NewStreakStore(t.TempDir())
+	store := regimecore.NewStreakStore(t.TempDir())
 	measured := time.Date(2026, 8, 4, 2, 24, 0, 0, ny)
 	(&Server{}).populateStreaksWithStore(hygSpyRedSnapshot(measured), store)
-	store.Latch(StreakKeyHYGSPY)
-	if !store.Latched(StreakKeyHYGSPY) {
+	store.Latch(regimecore.StreakKeyHYGSPY)
+	if !store.Latched(regimecore.StreakKeyHYGSPY) {
 		t.Fatal("fixture: the red streak did not latch")
 	}
 	policy := (&Server{}).populateStreaksWithStore(hygSpyBlindSnapshot(measured.Add(4*time.Minute)), store)[rpc.RegimeIndicatorHYGSPY]
@@ -287,22 +289,22 @@ func TestRegimeHeldRedKeepsItsConfirmationLatch(t *testing.T) {
 	if !policy.Held || e == nil || e.Eligible || !e.Latched || !slices.Equal(e.Reasons, []string{rpc.RegimeEligibilityInputUnavailable}) {
 		t.Fatalf("held confirmed red: held=%v eligibility=%+v, want not eligible, latched, input_unavailable", policy.Held, e)
 	}
-	if !store.Latched(StreakKeyHYGSPY) {
+	if !store.Latched(regimecore.StreakKeyHYGSPY) {
 		t.Fatal("the hold cleared the latch")
 	}
 }
 
 func TestRegimeBandHeldWhenInputsUnavailable(t *testing.T) {
 	ny := newYorkLocation()
-	store := NewStreakStore(t.TempDir())
+	store := regimecore.NewStreakStore(t.TempDir())
 	measured := time.Date(2026, 8, 4, 2, 24, 0, 0, ny)
 
 	if p := (&Server{}).populateStreaksWithStore(hygSpyRedSnapshot(measured), store)[rpc.RegimeIndicatorHYGSPY]; p.Band != "red" || p.Held {
 		t.Fatalf("live pass: band=%q held=%v, want a computed red", p.Band, p.Held)
 	}
-	latchedBefore := store.Latched(StreakKeyHYGSPY)
+	latchedBefore := store.Latched(regimecore.StreakKeyHYGSPY)
 	sessionsBefore := 0
-	if info := store.Get(StreakKeyHYGSPY); info != nil {
+	if info := store.Get(regimecore.StreakKeyHYGSPY); info != nil {
 		sessionsBefore = info.Sessions
 	}
 
@@ -325,16 +327,16 @@ func TestRegimeBandHeldWhenInputsUnavailable(t *testing.T) {
 	if policy.Eligibility != nil && !latchedBefore {
 		t.Errorf("held band that never confirmed carried eligibility %+v", policy.Eligibility)
 	}
-	if store.Latched(StreakKeyHYGSPY) != latchedBefore {
+	if store.Latched(regimecore.StreakKeyHYGSPY) != latchedBefore {
 		t.Errorf("hold changed the eligibility latch (%v -> %v); memory must not advance confirmation state",
-			latchedBefore, store.Latched(StreakKeyHYGSPY))
+			latchedBefore, store.Latched(regimecore.StreakKeyHYGSPY))
 	}
-	if info := store.Get(StreakKeyHYGSPY); info != nil && info.Sessions != sessionsBefore {
+	if info := store.Get(regimecore.StreakKeyHYGSPY); info != nil && info.Sessions != sessionsBefore {
 		t.Errorf("hold banked a persistence session (%d -> %d); an outage is not evidence of persistence",
 			sessionsBefore, info.Sessions)
 	}
 
-	annotateRegimeMetadata(blind, map[string]regimeRowPolicy{rpc.RegimeIndicatorHYGSPY: policy})
+	regimecore.AnnotateMetadata(blind, map[string]regimecore.RowPolicy{rpc.RegimeIndicatorHYGSPY: policy})
 	got := blind.HYGSPYDivergence.BandReason
 	if !strings.Contains(got, "held from the last measured reading") {
 		t.Errorf("band_reason=%q, want it to disclose the band is held", got)
@@ -397,7 +399,7 @@ func TestRegimeProjectionReceiptIdentityAndGapRejection(t *testing.T) {
 		name            string
 		snapshotRevs    int
 		receiptRevision int64
-		mutateReceipt   func(regimeSnapshotPublication) regimeSnapshotPublication
+		mutateReceipt   func(regimecore.SnapshotPublication) regimecore.SnapshotPublication
 		wantErr         string
 		wantRevision    int64
 	}{
@@ -411,7 +413,7 @@ func TestRegimeProjectionReceiptIdentityAndGapRejection(t *testing.T) {
 			name:            "same revision different fingerprint",
 			snapshotRevs:    3,
 			receiptRevision: 3,
-			mutateReceipt: func(publication regimeSnapshotPublication) regimeSnapshotPublication {
+			mutateReceipt: func(publication regimecore.SnapshotPublication) regimecore.SnapshotPublication {
 				publication.Fingerprint.Key = "sha256:wrong-publication"
 				return publication
 			},
@@ -421,7 +423,7 @@ func TestRegimeProjectionReceiptIdentityAndGapRejection(t *testing.T) {
 			name:            "same revision different publication time",
 			snapshotRevs:    3,
 			receiptRevision: 3,
-			mutateReceipt: func(publication regimeSnapshotPublication) regimeSnapshotPublication {
+			mutateReceipt: func(publication regimecore.SnapshotPublication) regimecore.SnapshotPublication {
 				publication.PublishedAt = publication.PublishedAt.Add(-time.Second)
 				return publication
 			},
@@ -489,11 +491,11 @@ func TestRegimeStreakProjectionSurvivesNotDueFreezeAcrossRestart(t *testing.T) {
 
 	asOf := time.Date(2026, 7, 20, 1, 5, 0, 0, ny)
 	frozenRatio, movedRatio := 0.8632345293811753, 0.8633766233766235
-	prior := StreakEntry{
+	prior := regimecore.StreakEntry{
 		LastBand: "green", SinceDate: "2026-07-15", LastSession: "2026-07-17",
 		Sessions: 3, LastValue: frozenRatio,
 	}
-	previous := regimeSnapshotPublication{
+	previous := regimecore.SnapshotPublication{
 		Revision: 1, PublishedAt: asOf.Add(-time.Hour).UTC(),
 		Fingerprint: rpc.Fingerprint{Version: "test", Key: "prior-publication"},
 	}
@@ -506,12 +508,12 @@ func TestRegimeStreakProjectionSurvivesNotDueFreezeAcrossRestart(t *testing.T) {
 		VIXQuality:      &rpc.Quality{AsOf: asOf, FreshnessClass: rpc.FreshnessFrozen, Confidence: rpc.ConfidenceFirm},
 		VIX3MQuality:    &rpc.Quality{AsOf: asOf, FreshnessClass: rpc.FreshnessFrozen, Confidence: rpc.ConfidenceFirm},
 	}
-	streaks := projectionRecoverySeedStreakStore(t, store, previous, map[string]StreakEntry{StreakKeyVIXTerm: prior})
+	streaks := projectionRecoverySeedStreakStore(t, store, previous, map[string]regimecore.StreakEntry{regimecore.StreakKeyVIXTerm: prior})
 
 	evaluated := streaks.CloneForRegimeEvaluation()
-	annotateRegimeMetadata(snapshot, (&Server{}).populateStreaksWithStore(snapshot, evaluated))
+	regimecore.AnnotateMetadata(snapshot, (&Server{}).populateStreaksWithStore(snapshot, evaluated))
 	snapshot.Fingerprint = rpc.BuildRegimeFingerprint(snapshot)
-	publication := regimeSnapshotPublication{Revision: 2, PublishedAt: asOf.UTC(), Fingerprint: snapshot.Fingerprint}
+	publication := regimecore.SnapshotPublication{Revision: 2, PublishedAt: asOf.UTC(), Fingerprint: snapshot.Fingerprint}
 	plan := regimeProjectionPlan{publication: publication, previous: &previous}
 
 	if class := snapshot.VIXTermStructure.Freshness; class == nil || class.Class != rpc.RegimeFreshnessNotDue {
@@ -524,14 +526,14 @@ func TestRegimeStreakProjectionSurvivesNotDueFreezeAcrossRestart(t *testing.T) {
 		t.Fatalf("commit regime evaluation: %v", err)
 	}
 
-	restarted := NewStreakStore("")
+	restarted := regimecore.NewStreakStore("")
 	if err := restarted.UseCoreStore(store); err != nil {
 		t.Fatal(err)
 	}
 	if err := restarted.ReconcileRegimeProjection(t.Context(), snapshot, plan.streakPlan()); err != nil {
 		t.Fatalf("startup reconcile after a not_due freeze: %v", err)
 	}
-	got, _ := restarted.EntryForTest(StreakKeyVIXTerm)
+	got, _ := restarted.EntryForTest(regimecore.StreakKeyVIXTerm)
 	if !reflect.DeepEqual(got, prior) {
 		t.Fatalf("frozen entry=%+v, want unchanged %+v", got, prior)
 	}
@@ -543,15 +545,15 @@ func TestRegimeStreakProjectionSurvivesNotDueFreezeAcrossRestart(t *testing.T) {
 		Band:   prior.LastBand, Freshness: &rpc.RegimeFreshness{Class: rpc.RegimeFreshnessFresh},
 	}
 	fresh.Fingerprint = rpc.BuildRegimeFingerprint(fresh)
-	freshPublication := regimeSnapshotPublication{Revision: 2, PublishedAt: asOf.UTC(), Fingerprint: fresh.Fingerprint}
+	freshPublication := regimecore.SnapshotPublication{Revision: 2, PublishedAt: asOf.UTC(), Fingerprint: fresh.Fingerprint}
 	stale := projectionRecoverySeedStreakStore(t, openRegimeSnapshotTestStore(t), freshPublication,
-		map[string]StreakEntry{StreakKeyVIXTerm: prior})
+		map[string]regimecore.StreakEntry{regimecore.StreakKeyVIXTerm: prior})
 	// A fresh row never keeps the frozen value: start replaces a stored
 	// value it measures differently and leaves the rest of the streak alone.
 	if err := stale.ReconcileRegimeProjection(t.Context(), fresh, (regimeProjectionPlan{publication: freshPublication}).streakPlan()); err != nil {
 		t.Fatalf("fresh row with a stale stored value: %v", err)
 	}
-	replaced, _ := stale.EntryForTest(StreakKeyVIXTerm)
+	replaced, _ := stale.EntryForTest(regimecore.StreakKeyVIXTerm)
 	want := prior
 	want.LastValue = movedRatio
 	if !reflect.DeepEqual(replaced, want) {
@@ -559,16 +561,16 @@ func TestRegimeStreakProjectionSurvivesNotDueFreezeAcrossRestart(t *testing.T) {
 	}
 }
 
-func projectionRecoveryPersistSnapshot(t *testing.T, store *corestore.Store, snapshot *rpc.RegimeSnapshotResult, revisions int) *regimeSnapshotCache {
+func projectionRecoveryPersistSnapshot(t *testing.T, store *corestore.Store, snapshot *rpc.RegimeSnapshotResult, revisions int) *regimecore.SnapshotCache {
 	t.Helper()
-	raw, _, err := encodeRegimeSnapshotDocument(snapshot)
+	raw, _, err := regimecore.EncodeSnapshotDocument(snapshot)
 	if err != nil {
 		t.Fatalf("encode snapshot: %v", err)
 	}
 	var saved corestore.StateDocument
 	for revision := range revisions {
 		saved, err = store.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{
-			ScopeKey: daemonStateScope, Kind: regimeSnapshotStateKind,
+			ScopeKey: stateio.DaemonStateScope, Kind: regimecore.SnapshotStateKind,
 			ExpectedRevision: int64(revision), JSON: raw,
 		})
 		if err != nil {
@@ -577,7 +579,7 @@ func projectionRecoveryPersistSnapshot(t *testing.T, store *corestore.Store, sna
 	}
 	daemonContext, cancelDaemon := context.WithCancel(context.Background())
 	t.Cleanup(cancelDaemon)
-	cache, err := loadRegimeSnapshotCache(t.Context(), daemonContext, store, regimeSnapshotCacheOptions{
+	cache, err := regimecore.LoadSnapshotCache(t.Context(), daemonContext, store, regimecore.SnapshotCacheOptions{
 		FreshFor: time.Minute, RefreshTimeout: time.Second, FailureRetryAfter: time.Minute,
 		Now: func() time.Time { return saved.UpdatedAt.Add(time.Second) },
 	})
@@ -587,9 +589,9 @@ func projectionRecoveryPersistSnapshot(t *testing.T, store *corestore.Store, sna
 	return cache
 }
 
-func projectionRecoverySeedStreakStore(t *testing.T, store *corestore.Store, publication regimeSnapshotPublication, entries map[string]StreakEntry) *StreakStore {
+func projectionRecoverySeedStreakStore(t *testing.T, store *corestore.Store, publication regimecore.SnapshotPublication, entries map[string]regimecore.StreakEntry) *regimecore.StreakStore {
 	t.Helper()
-	streaks := NewStreakStore("")
+	streaks := regimecore.NewStreakStore("")
 	if err := streaks.UseCoreStore(store); err != nil {
 		t.Fatal(err)
 	}
@@ -599,9 +601,9 @@ func projectionRecoverySeedStreakStore(t *testing.T, store *corestore.Store, pub
 	return streaks
 }
 
-func projectionRecoverySeedExactProjections(t *testing.T, server *Server, snapshot *rpc.RegimeSnapshotResult, publication regimeSnapshotPublication, decisionEvent string) {
+func projectionRecoverySeedExactProjections(t *testing.T, server *Server, snapshot *rpc.RegimeSnapshotResult, publication regimecore.SnapshotPublication, decisionEvent string) {
 	t.Helper()
-	streaks := NewStreakStore("")
+	streaks := regimecore.NewStreakStore("")
 	if err := streaks.UseCoreStore(server.coreStore); err != nil {
 		t.Fatal(err)
 	}
@@ -622,14 +624,14 @@ func projectionRecoverySeedExactProjections(t *testing.T, server *Server, snapsh
 	}
 }
 
-func projectionRecoverySeedRuleProjection(t *testing.T, store *corestore.Store, snapshot *rpc.RegimeSnapshotResult, publication regimeSnapshotPublication) {
+func projectionRecoverySeedRuleProjection(t *testing.T, store *corestore.Store, snapshot *rpc.RegimeSnapshotResult, publication regimecore.SnapshotPublication) {
 	t.Helper()
 	ruleBase := rulesRegimeStageState{Version: rulesRegimeStageStateVer}
 	if publication.Revision > 1 {
 		ruleBase = rulesRegimeStageState{
 			Version: rulesRegimeStageStateVer, Bucket: risk.RegimeBucketCalm,
 			Stage: rpc.LifecycleQuiet, AsOf: publication.PublishedAt.Add(-time.Second),
-			publication: regimeSnapshotPublication{
+			publication: regimecore.SnapshotPublication{
 				Revision: publication.Revision - 1, PublishedAt: publication.PublishedAt.Add(-time.Second),
 				Fingerprint: publication.Fingerprint,
 			},
@@ -641,7 +643,7 @@ func projectionRecoverySeedRuleProjection(t *testing.T, store *corestore.Store, 
 		t.Fatal(err)
 	}
 	if _, err := store.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{
-		ScopeKey: daemonStateScope, Kind: stateKindRulesRegimeStage, JSON: raw,
+		ScopeKey: stateio.DaemonStateScope, Kind: stateKindRulesRegimeStage, JSON: raw,
 	}); err != nil {
 		t.Fatalf("seed exact rule-stage projection: %v", err)
 	}
@@ -789,8 +791,8 @@ func runStressAuthorityTick(t *testing.T, reader *stressAuthorityTestReader) str
 	return line
 }
 
-func stressAuthorityTestScope() brokerStateScope {
-	return brokerStateScope{Account: "DU123", Mode: rpc.AccountModePaper}
+func stressAuthorityTestScope() stateio.BrokerScope {
+	return stateio.BrokerScope{Account: "DU123", Mode: rpc.AccountModePaper}
 }
 
 func stressAuthorityCurrentPortfolioHealth(now time.Time) ibkrlib.PortfolioStreamHealth {

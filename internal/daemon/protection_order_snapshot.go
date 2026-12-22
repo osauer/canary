@@ -9,6 +9,9 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
+
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
@@ -22,7 +25,7 @@ const (
 var errProtectionOrderSnapshotBindingChanged = errors.New("protection open-order snapshot binding changed")
 
 type protectionOrderSnapshotBinding struct {
-	scope          brokerStateScope
+	scope          stateio.BrokerScope
 	connector      *ibkrlib.Connector
 	connectorEpoch uint64
 	session        ibkrlib.ConnectorSessionBinding
@@ -112,7 +115,7 @@ func protectionOrderSnapshotUsable(snapshot ibkrlib.OpenOrderSnapshot, now time.
 	}
 	now = now.UTC()
 	asOf := snapshot.AsOf.UTC()
-	return !asOf.After(now) && now.Sub(asOf) <= protectionOrderSnapshotMaxAge
+	return !asOf.After(now) && now.Sub(asOf) <= alertshadow.ProtectionOrderSnapshotMaxAge
 }
 
 func cloneProtectionOrderSnapshot(snapshot ibkrlib.OpenOrderSnapshot) ibkrlib.OpenOrderSnapshot {

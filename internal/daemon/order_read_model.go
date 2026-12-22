@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/broker"
+	"github.com/osauer/canary/v4/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
@@ -37,7 +39,7 @@ type orderIntegrityEvaluation struct {
 	// for transition logging only; it never reaches a wire contract.
 	StatusArm             string
 	EvidenceAsOf          time.Time
-	Scope                 brokerStateScope
+	Scope                 stateio.BrokerScope
 	Orders                []rpc.OrderView
 	connector             *ibkrlib.Connector
 	connectorEpoch        uint64
@@ -47,12 +49,6 @@ type orderIntegrityEvaluation struct {
 }
 
 type orderIntegrityCachedPositionsRead func(context.Context) ([]*ibkrlib.RawPosition, ibkrlib.PortfolioStreamHealth, error)
-
-const (
-	orderIntegrityHealthCurrent     = "current"
-	orderIntegrityHealthStale       = "stale"
-	orderIntegrityHealthUnavailable = "unavailable"
-)
 
 func (s *Server) handleOrdersOpen(ctx context.Context, req *rpc.Request) (*rpc.OrdersOpenResult, error) {
 	var p rpc.OrdersOpenParams
@@ -304,7 +300,7 @@ func orderHistoryEventLimit(limit int) (int, error) {
 	return limit, nil
 }
 
-func (s *Server) loadScopedOrderHistoryEvents(since, until time.Time, scope brokerStateScope) ([]orderJournalEvent, error) {
+func (s *Server) loadScopedOrderHistoryEvents(since, until time.Time, scope stateio.BrokerScope) ([]orderJournalEvent, error) {
 	if s == nil || s.orders.orderJournal == nil {
 		return nil, fmt.Errorf("%w: order journal is unavailable", ErrTradingDisabled)
 	}
@@ -324,9 +320,9 @@ func (s *Server) loadScopedOrderHistoryEvents(since, until time.Time, scope brok
 	return out, nil
 }
 
-func orderJournalEventMatchesBrokerScope(ev orderJournalEvent, scope brokerStateScope) bool {
+func orderJournalEventMatchesBrokerScope(ev orderJournalEvent, scope stateio.BrokerScope) bool {
 	return brokerScopedAccountMatches(ev.Account, scope) &&
-		brokerScopedModeMatches(ev.Mode, scope.Mode)
+		stateio.BrokerScopedModeMatches(ev.Mode, scope.Mode)
 }
 
 func orderJournalEventInRange(ev orderJournalEvent, since, until time.Time) bool {
@@ -366,7 +362,7 @@ func latestOrderHistoryEventAt(row rpc.OrdersHistoryRow) time.Time {
 	return row.Events[len(row.Events)-1].At
 }
 
-func latestScopedOrderEventAt(views []rpc.OrderView, eventsByKey map[string][]rpc.OrderEvent, scope brokerStateScope) time.Time {
+func latestScopedOrderEventAt(views []rpc.OrderView, eventsByKey map[string][]rpc.OrderEvent, scope stateio.BrokerScope) time.Time {
 	var latest time.Time
 	for _, view := range views {
 		if !orderViewMatchesBrokerScope(view, scope) {
@@ -443,7 +439,7 @@ func (s *Server) loadOrderViewsReconciledWithHealth(ctx context.Context) ([]rpc.
 	}
 	evaluation := s.reconcileOrderViewsFromCachedPositionsBound(ctx, views, s.readOrderIntegrityCachedPositions, binding, bindingOK)
 	if !bindingOK {
-		evaluation.Status = orderIntegrityHealthUnavailable
+		evaluation.Status = alertshadow.OrderIntegrityHealthUnavailable
 		evaluation.StatusArm = "broker_evidence_binding_unavailable"
 	}
 	evaluation.orderJournal = s.orders.orderJournal
@@ -489,7 +485,7 @@ func (s *Server) reconcileOrderViewsFromCachedPositionsBound(ctx context.Context
 	if !bindingOK {
 		scope = s.currentBrokerStateScope()
 	}
-	evaluation := orderIntegrityEvaluation{Status: orderIntegrityHealthUnavailable, StatusArm: "request_context_or_scope_unavailable", Scope: scope, Orders: []rpc.OrderView{}}
+	evaluation := orderIntegrityEvaluation{Status: alertshadow.OrderIntegrityHealthUnavailable, StatusArm: "request_context_or_scope_unavailable", Scope: scope, Orders: []rpc.OrderView{}}
 	if bindingOK {
 		evaluation.connector = binding.connector
 		evaluation.connectorEpoch = binding.connectorEpoch
@@ -524,7 +520,7 @@ func (s *Server) reconcileOrderViewsFromCachedPositionsBound(ctx context.Context
 // orderIntegrityPositionsFromCache projects only the identity fields read by
 // positionViewMatchesOrderView plus quantity. Any non-zero row from another
 // account makes the atomic cache unusable for a scoped negative.
-func orderIntegrityPositionsFromCache(raw []*ibkrlib.RawPosition, scope brokerStateScope, asOf time.Time) (*rpc.PositionsResult, bool) {
+func orderIntegrityPositionsFromCache(raw []*ibkrlib.RawPosition, scope stateio.BrokerScope, asOf time.Time) (*rpc.PositionsResult, bool) {
 	result := &rpc.PositionsResult{AsOf: asOf.UTC(), Stocks: []rpc.PositionView{}, Options: []rpc.PositionView{}}
 	if !cachedPositionsMatchBrokerScope(raw, scope) {
 		return result, false
@@ -552,7 +548,7 @@ func orderIntegrityPositionsFromCache(raw []*ibkrlib.RawPosition, scope brokerSt
 // unattended consumers of the streaming portfolio cache. The connector keeps
 // foreign rows as conflict evidence; a strict consumer must reject the whole
 // projection instead of filtering those rows into an apparently clean book.
-func cachedPositionsMatchBrokerScope(raw []*ibkrlib.RawPosition, scope brokerStateScope) bool {
+func cachedPositionsMatchBrokerScope(raw []*ibkrlib.RawPosition, scope stateio.BrokerScope) bool {
 	if !brokerScopeConcrete(scope) {
 		return false
 	}
@@ -566,7 +562,7 @@ func cachedPositionsMatchBrokerScope(raw []*ibkrlib.RawPosition, scope brokerSta
 
 // positionsMatchBrokerScope is the same boundary for rows read through the
 // broker seam (the positions handler).
-func positionsMatchBrokerScope(positions []broker.Position, scope brokerStateScope) bool {
+func positionsMatchBrokerScope(positions []broker.Position, scope stateio.BrokerScope) bool {
 	if !brokerScopeConcrete(scope) {
 		return false
 	}
@@ -580,7 +576,7 @@ func positionsMatchBrokerScope(positions []broker.Position, scope brokerStateSco
 
 // heldOutsideBrokerScope is the rule both share: a held quantity on an
 // account outside the scope is conflict evidence; a flat row is not.
-func heldOutsideBrokerScope(account string, quantity float64, scope brokerStateScope) bool {
+func heldOutsideBrokerScope(account string, quantity float64, scope stateio.BrokerScope) bool {
 	return quantity != 0 && !brokerScopedAccountMatches(account, scope)
 }
 
@@ -588,7 +584,7 @@ func heldOutsideBrokerScope(account string, quantity float64, scope brokerStateS
 // portfolio projection whose empty result may clear an alert episode. Receipt
 // completion, broker-account match, freshness, and non-future time are all
 // required; cached rows alone are never proof of a current negative.
-func classifyPortfolioStreamHealth(scope brokerStateScope, health ibkrlib.PortfolioStreamHealth, now time.Time) string {
+func classifyPortfolioStreamHealth(scope stateio.BrokerScope, health ibkrlib.PortfolioStreamHealth, now time.Time) string {
 	status, _ := classifyPortfolioStreamHealthArm(scope, health, now)
 	return status
 }
@@ -599,32 +595,32 @@ func classifyPortfolioStreamHealth(scope brokerStateScope, health ibkrlib.Portfo
 // carries no account identity. The positions read maps it to a typed reason
 // (positionsAccountDataReason); the arm string itself never reaches a wire
 // contract.
-func classifyPortfolioStreamHealthArm(scope brokerStateScope, health ibkrlib.PortfolioStreamHealth, now time.Time) (string, string) {
+func classifyPortfolioStreamHealthArm(scope stateio.BrokerScope, health ibkrlib.PortfolioStreamHealth, now time.Time) (string, string) {
 	evidenceAt := health.InitialCompletedAt.UTC()
 	if health.LastUpdateAt.After(evidenceAt) {
 		evidenceAt = health.LastUpdateAt.UTC()
 	}
 	switch {
 	case !health.ScopeConflictAt.IsZero():
-		return orderIntegrityHealthUnavailable, "stream_scope_conflict_latched"
+		return alertshadow.OrderIntegrityHealthUnavailable, "stream_scope_conflict_latched"
 	case !health.InvalidPayloadAt.IsZero():
-		return orderIntegrityHealthUnavailable, "stream_invalid_payload"
+		return alertshadow.OrderIntegrityHealthUnavailable, "stream_invalid_payload"
 	case !brokerScopeConcrete(scope):
-		return orderIntegrityHealthUnavailable, "daemon_scope_not_concrete"
-	case !brokerScopeAccountConcrete(health.Account):
-		return orderIntegrityHealthUnavailable, "stream_account_unbound"
+		return alertshadow.OrderIntegrityHealthUnavailable, "daemon_scope_not_concrete"
+	case !stateio.BrokerScopeAccountConcrete(health.Account):
+		return alertshadow.OrderIntegrityHealthUnavailable, "stream_account_unbound"
 	case !strings.EqualFold(health.Account, scope.Account):
-		return orderIntegrityHealthUnavailable, "stream_account_mismatch"
+		return alertshadow.OrderIntegrityHealthUnavailable, "stream_account_mismatch"
 	case !health.DownloadShortAt.IsZero():
-		return orderIntegrityHealthUnavailable, "download_short_of_gross_position_value"
+		return alertshadow.OrderIntegrityHealthUnavailable, "download_short_of_gross_position_value"
 	case health.InitialCompletedAt.IsZero():
-		return orderIntegrityHealthUnavailable, "initial_download_incomplete"
+		return alertshadow.OrderIntegrityHealthUnavailable, "initial_download_incomplete"
 	case evidenceAt.After(now.UTC()):
-		return orderIntegrityHealthUnavailable, "evidence_time_in_future"
+		return alertshadow.OrderIntegrityHealthUnavailable, "evidence_time_in_future"
 	case now.UTC().Sub(evidenceAt) > portfolioStreamReceiptMaxAge:
-		return orderIntegrityHealthStale, "receipt_stale"
+		return alertshadow.OrderIntegrityHealthStale, "receipt_stale"
 	default:
-		return orderIntegrityHealthCurrent, ""
+		return alertshadow.OrderIntegrityHealthCurrent, ""
 	}
 }
 

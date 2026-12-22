@@ -60,13 +60,13 @@ type regimeHistoryDay struct {
 type regimeReplayInputs struct {
 	days             []regimeHistoryDay
 	hyg, spy         []ibkrlib.HistoricalBar
-	vvix             []regimeSeriesPoint
-	hyOAS, cp, tbill []regimeSeriesPoint
+	vvix             []regimecore.SeriesPoint
+	hyOAS, cp, tbill []regimecore.SeriesPoint
 	fundingLast      int // last row both funding legs reach
 }
 
 // regimeReplaySession is one replayed session: the stage in each series, one
-// letter per indicator in streakIndicators order (see regimeBandLetter), and,
+// letter per indicator in regimecore.StreakIndicators order (see regimeBandLetter), and,
 // for the vote-only series, the headline, the tone and the arms that open a
 // warning.
 type regimeReplaySession struct {
@@ -122,7 +122,7 @@ func TestRegimeHistoryReplay(t *testing.T) {
 		spy[i] = d.spy
 		in.hyg = append(in.hyg, ibkrlib.HistoricalBar{Date: d.date, Close: d.hyg})
 		in.spy = append(in.spy, ibkrlib.HistoricalBar{Date: d.date, Close: d.spy, High: d.spy})
-		in.vvix = append(in.vvix, regimeSeriesPoint{Date: d.day, Value: d.vvix})
+		in.vvix = append(in.vvix, regimecore.SeriesPoint{Date: d.day, Value: d.vvix})
 		if d.cp != nil {
 			lastCP = i
 		}
@@ -134,17 +134,17 @@ func TestRegimeHistoryReplay(t *testing.T) {
 
 	// The streak state lives in the evaluator the daemon itself uses between
 	// publications: the real Tick and Latch, nothing written to disk.
-	streaks := NewStreakStore(t.TempDir()).CloneForRegimeEvaluation()
+	streaks := regimecore.NewStreakStore(t.TempDir()).CloneForRegimeEvaluation()
 	var sessions []regimeReplaySession
 	for i, d := range days {
 		if d.hyOAS != nil {
-			in.hyOAS = append(in.hyOAS, regimeSeriesPoint{Date: d.day, Value: *d.hyOAS})
+			in.hyOAS = append(in.hyOAS, regimecore.SeriesPoint{Date: d.day, Value: *d.hyOAS})
 		}
 		if d.cp != nil {
-			in.cp = append(in.cp, regimeSeriesPoint{Date: d.day, Value: *d.cp})
+			in.cp = append(in.cp, regimecore.SeriesPoint{Date: d.day, Value: *d.cp})
 		}
 		if d.tbill != nil {
-			in.tbill = append(in.tbill, regimeSeriesPoint{Date: d.day, Value: *d.tbill})
+			in.tbill = append(in.tbill, regimecore.SeriesPoint{Date: d.day, Value: *d.tbill})
 		}
 		if i < regimeReplayWarmup {
 			continue
@@ -152,10 +152,10 @@ func TestRegimeHistoryReplay(t *testing.T) {
 		snap := in.snapshot(t.Context(), i, at[i], ownDate[i])
 		snap.TapeSessionState, snap.TapeSessionReason, snap.TapeNextOpen = rpc.TapeSessionFor(snap.AsOf)
 		policies := (&Server{}).populateStreaksWithStore(snap, streaks)
-		for _, ind := range regimecore.Indicators() {
+		for _, ind := range regimecore.StreakIndicators {
 			// A row with a reading must be current at the replay's instant,
 			// or its sessions are not banked and the vote is not the daemon's.
-			status, _, _ := regimeDecisionRowView(snap, ind.Key())
+			status, _, _ := regimecore.DecisionRowView(snap, ind.Key())
 			if p := policies[ind.Key()]; status == rpc.RegimeStatusOK && p.Freshness.Class != rpc.RegimeFreshnessFresh {
 				t.Fatalf("%s: %s has a reading but is %s at the replay instant %s", d.date, ind.Key(), p.Freshness.Class, at[i].Format(time.RFC3339))
 			}
@@ -167,8 +167,8 @@ func TestRegimeHistoryReplay(t *testing.T) {
 		if s.stage[0] == rpc.LifecycleDataQuality && !regimeReplayDarkWitness(vote) {
 			t.Errorf("%s: the vote-only series read data_quality with every stress witness readable, so an input the replay built is not usable", d.date)
 		}
-		for _, ind := range regimecore.Indicators() {
-			_, meta, _ := regimeDecisionRowView(vote, ind.Key())
+		for _, ind := range regimecore.StreakIndicators {
+			_, meta, _ := regimecore.DecisionRowView(vote, ind.Key())
 			s.bands = append(s.bands, regimeBandLetter(meta))
 		}
 		s.headline, s.tone, s.openers = vote.Posture.Label, vote.Posture.Tone, rpc.RegimeWarningOpeners(vote)
@@ -333,7 +333,7 @@ func (in *regimeReplayInputs) snapshot(ctx context.Context, i int, at time.Time,
 	// fetchRegimeVolOfVol: the latest official close and its change over
 	// five observations.
 	snap.VolOfVol = rpc.RegimeVolOfVol{Status: rpc.RegimeStatusOK, Symbol: "VVIX", Last: new(d.vvix), AsOfDate: today}
-	if lagged, ok := laggedSeriesPoint(in.vvix[:i+1], 5); ok && lagged.Value > 0 {
+	if lagged, ok := regimecore.LaggedSeriesPoint(in.vvix[:i+1], 5); ok && lagged.Value > 0 {
 		snap.VolOfVol.Change5D = new((d.vvix - lagged.Value) / lagged.Value * 100)
 	}
 
@@ -351,7 +351,7 @@ func (in *regimeReplayInputs) snapshot(ctx context.Context, i int, at time.Time,
 	snap.CreditSpreads = rpc.RegimeCreditSpreads{Status: rpc.RegimeStatusError, ErrorMessage: regimeReplayNoHistory}
 	if d.hyOAS != nil {
 		snap.CreditSpreads = rpc.RegimeCreditSpreads{Status: rpc.RegimeStatusOK, HYOAS: d.hyOAS, AsOfDate: today}
-		if lagged, ok := laggedSeriesPoint(in.hyOAS, 20); ok {
+		if lagged, ok := regimecore.LaggedSeriesPoint(in.hyOAS, 20); ok {
 			snap.CreditSpreads.HY20DChange = new(*d.hyOAS - lagged.Value)
 		}
 	}
@@ -362,8 +362,8 @@ func (in *regimeReplayInputs) snapshot(ctx context.Context, i int, at time.Time,
 	snap.FundingStress = rpc.RegimeFundingStress{Status: rpc.RegimeStatusError, ErrorMessage: regimeReplayNoHistory}
 	if ownDate && i <= in.fundingLast {
 		snap.FundingStress = fetchRegimeFundingStress(ctx, &regimeDeps{
-			officialSeries: func(_ context.Context, id string) ([]regimeSeriesPoint, error) {
-				if id == fredSeriesCP3M {
+			officialSeries: func(_ context.Context, id string) ([]regimecore.SeriesPoint, error) {
+				if id == regimecore.FREDSeriesCP3M {
 					return in.cp, nil
 				}
 				return in.tbill, nil
@@ -403,23 +403,23 @@ func (in *regimeReplayInputs) snapshot(ctx context.Context, i int, at time.Time,
 // assumption is that a missing input would have added neither a red nor a
 // green: without a cash credit read the credit cluster has no stress witness,
 // and without gamma or breadth a witness has one co-sign fewer.
-func regimeReplayVoteOnly(snap *rpc.RegimeSnapshotResult, policies map[string]regimeRowPolicy) (*rpc.RegimeSnapshotResult, map[string]regimeRowPolicy) {
+func regimeReplayVoteOnly(snap *rpc.RegimeSnapshotResult, policies map[string]regimecore.RowPolicy) (*rpc.RegimeSnapshotResult, map[string]regimecore.RowPolicy) {
 	vote, votePolicies := *snap, maps.Clone(policies)
-	silent := regimeRowPolicy{Freshness: &rpc.RegimeFreshness{Class: rpc.RegimeFreshnessFresh}}
+	silent := regimecore.RowPolicy{Freshness: &rpc.RegimeFreshness{Class: rpc.RegimeFreshnessFresh}}
 	noReading := func(status string) bool {
 		return status != rpc.RegimeStatusOK && status != rpc.RegimeStatusStale
 	}
 	if noReading(vote.CreditSpreads.Status) {
-		vote.CreditSpreads, votePolicies[StreakKeyCredit] = rpc.RegimeCreditSpreads{Status: rpc.RegimeStatusOK}, silent
+		vote.CreditSpreads, votePolicies[regimecore.StreakKeyCredit] = rpc.RegimeCreditSpreads{Status: rpc.RegimeStatusOK}, silent
 	}
 	if noReading(vote.FundingStress.Status) {
-		vote.FundingStress, votePolicies[StreakKeyFunding] = rpc.RegimeFundingStress{Status: rpc.RegimeStatusOK}, silent
+		vote.FundingStress, votePolicies[regimecore.StreakKeyFunding] = rpc.RegimeFundingStress{Status: rpc.RegimeStatusOK}, silent
 	}
 	if noReading(vote.GammaZero.Status) {
-		vote.GammaZero, votePolicies[StreakKeyGammaZero] = rpc.RegimeGammaZero{Status: rpc.RegimeStatusOK}, silent
+		vote.GammaZero, votePolicies[regimecore.StreakKeyGammaZero] = rpc.RegimeGammaZero{Status: rpc.RegimeStatusOK}, silent
 	}
 	if noReading(vote.Breadth.Status) {
-		vote.Breadth, votePolicies[StreakKeyBreadth] = rpc.RegimeBreadth{Status: rpc.RegimeStatusOK}, silent
+		vote.Breadth, votePolicies[regimecore.StreakKeyBreadth] = rpc.RegimeBreadth{Status: rpc.RegimeStatusOK}, silent
 	}
 	return &vote, votePolicies
 }
@@ -428,10 +428,10 @@ func regimeReplayVoteOnly(snap *rpc.RegimeSnapshotResult, policies map[string]re
 // after its policy pass, in the same order, and returns the stage. That
 // function reads the wall clock and a broker connection, so the replay calls
 // what it calls.
-func regimeReplayStage(snap *rpc.RegimeSnapshotResult, policies map[string]regimeRowPolicy) string {
-	annotateRegimeMetadata(snap, policies)
-	snap.Composite = buildRegimeComposite(snap)
-	snap.Summary = buildRegimeSummary(snap)
+func regimeReplayStage(snap *rpc.RegimeSnapshotResult, policies map[string]regimecore.RowPolicy) string {
+	regimecore.AnnotateMetadata(snap, policies)
+	snap.Composite = regimecore.BuildComposite(snap)
+	snap.Summary = regimecore.BuildSummary(snap)
 	snap.DataQuality = regimeSnapshotDataQuality(snap)
 	snap.SourceHealth = rpc.BuildRegimeSourceHealth(snap, snap.AsOf)
 	snap.Lifecycle = rpc.BuildRegimeLifecycle(snap)
@@ -559,7 +559,7 @@ func regimeReplayWindow(b *strings.Builder, name string, spy []float64, sessions
 	})
 
 	fmt.Fprintf(b, "%-18s %8s %7s %13s %7s   (shares of the sessions with a reading)\n", "indicator", "readings", "red", "red+eligible", "yellow")
-	for k, ind := range regimecore.Indicators() {
+	for k, ind := range regimecore.StreakIndicators {
 		var readings, red, eligible, yellow int
 		for _, s := range sessions {
 			switch s.bands[k] {
@@ -607,7 +607,7 @@ func regimeReplayWindow(b *strings.Builder, name string, spy []float64, sessions
 			outcome(seriesName+": "+stage, func(s regimeReplaySession) bool { return s.stage[series] == stage })
 		}
 	}
-	for k, ind := range regimecore.Indicators() {
+	for k, ind := range regimecore.StreakIndicators {
 		outcome(ind.Key()+" red", func(s regimeReplaySession) bool { return s.bands[k] == 'R' || s.bands[k] == 'r' })
 	}
 }
@@ -661,7 +661,7 @@ func regimeReplayRecall(b *strings.Builder, days []regimeHistoryDay, spy []float
 func regimeReplayDaily(b *strings.Builder, days []regimeHistoryDay, sessions []regimeReplaySession) {
 	b.WriteString("\n== daily series ==\n")
 	b.WriteString("served bands: g green, y yellow, r red, R red and eligible to confirm, - no reading; in the order")
-	for _, ind := range regimecore.Indicators() {
+	for _, ind := range regimecore.StreakIndicators {
 		b.WriteString(" " + ind.Key())
 	}
 	fmt.Fprintf(b, "\n%-10s %-16s %-16s %-8s %8s  %s\n", "date", regimeReplaySeries[0], regimeReplaySeries[1], "bands", "SPY", "tone | headline | warning openers")

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/mandate"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
@@ -39,8 +40,8 @@ const (
 	mandateHighConfirm = 5 * time.Minute
 )
 
-// mandateCapitalStateV1 is the mandate's part of riskCapitalStateFileV1.
-type mandateCapitalStateV1 struct {
+// MandateCapitalStateV1 is the mandate's part of StateFileV1.
+type MandateCapitalStateV1 struct {
 	Version int `json:"version"`
 	// StartedAt is the policy's started_at this series counts from; a
 	// different value in the policy starts the series again.
@@ -60,8 +61,8 @@ type mandateCapitalStateV1 struct {
 	// FlowSuspect an equity move flows and the book's P&L do not explain,
 	// which holds the room until a declared or statement flow explains it,
 	// or a statement covering its day is reconciled.
-	Last        *mandateFlowBase    `json:"last_observation,omitempty"`
-	FlowSuspect *mandateFlowSuspect `json:"flow_suspect,omitempty"`
+	Last        *MandateFlowBase    `json:"last_observation,omitempty"`
+	FlowSuspect *MandateFlowSuspect `json:"flow_suspect,omitempty"`
 	// FlowsAtStart is the capital store's effective cumulative flow when the
 	// series was seeded; flows since the start are measured against it.
 	FlowsAtStart float64 `json:"flows_at_start_base"`
@@ -69,8 +70,8 @@ type mandateCapitalStateV1 struct {
 	Daily map[string]float64 `json:"daily_adjusted_equity,omitempty"`
 }
 
-// mandateSessionDate is the New York trading date of a time.
-func mandateSessionDate(at time.Time) string {
+// MandateSessionDate is the New York trading date of a time.
+func MandateSessionDate(at time.Time) string {
 	ny, err := time.LoadLocation("America/New_York")
 	if err != nil {
 		ny = time.UTC
@@ -78,9 +79,9 @@ func mandateSessionDate(at time.Time) string {
 	return at.In(ny).Format(time.DateOnly)
 }
 
-// mandatePnLReading is the broker's daily P&L (account base currency, since
+// MandatePnLReading is the broker's daily P&L (account base currency, since
 // the session's start) read with an equity observation, and that session.
-type mandatePnLReading struct {
+type MandatePnLReading struct {
 	DailyBase *float64
 	Session   string
 	// CashBase is the account's total cash in base currency at the same
@@ -88,7 +89,7 @@ type mandatePnLReading struct {
 	// a mark moves positions. The flow check reads it only at the reading
 	// that would raise a suspicion (mandateFlowCheckLocked).
 	CashBase *float64
-	// PositionsKey fingerprints the book's quantities (mandatePositionsKey)
+	// PositionsKey fingerprints the book's quantities (MandatePositionsKey)
 	// from the portfolio cache when it is current and in scope, else "". A
 	// transfer in kind, a trade, an assignment or an expiry changes it; a
 	// mark does not.
@@ -103,8 +104,8 @@ type mandatePnLReading struct {
 	Fills func(from, to time.Time) ([]rpc.FillQuoteRecord, bool)
 }
 
-// mandateFlowBase is one observation as the flow check keeps it.
-type mandateFlowBase struct {
+// MandateFlowBase is one observation as the flow check keeps it.
+type MandateFlowBase struct {
 	At           time.Time `json:"at"`
 	EquityBase   float64   `json:"equity_base"`
 	FlowsBase    float64   `json:"flows_base"`
@@ -114,14 +115,14 @@ type mandateFlowBase struct {
 	PositionsKey string    `json:"positions_key,omitempty"`
 }
 
-// mandateFlowSuspect is an equity move that neither declared or statement
+// MandateFlowSuspect is an equity move that neither declared or statement
 // flows nor the book's own P&L explain: a cash flow nobody has declared
 // yet. Base is the observation before it; PnLSince the broker's P&L from
 // Base to the latest reading, summed step by step; Unexplained the part of
 // the move from Base that flows and P&L leave over, as last measured.
-type mandateFlowSuspect struct {
+type MandateFlowSuspect struct {
 	At          time.Time       `json:"at"`
-	Base        mandateFlowBase `json:"base"`
+	Base        MandateFlowBase `json:"base"`
 	PnLSince    float64         `json:"pnl_since_base"`
 	Unexplained float64         `json:"unexplained_base"`
 	ThresholdAt float64         `json:"threshold_base"`
@@ -171,21 +172,21 @@ func mandatePnLResetBand(equityBase float64) float64 {
 // new broker day, and so is one in a new session date. Without the figure
 // on the readings it needs, the step counts zero: the whole move is
 // unexplained.
-func mandatePnLStep(last mandateFlowBase, pnl mandatePnLReading, move, band float64) float64 {
+func mandatePnLStep(last MandateFlowBase, pnl MandatePnLReading, move, band float64) float64 {
 	if mandateNumericPnLReset(last, pnl, move, band) {
 		return *pnl.DailyBase
 	}
 	return mandateSessionPnLStep(last, pnl)
 }
 
-func mandateNumericPnLReset(last mandateFlowBase, pnl mandatePnLReading, move, band float64) bool {
+func mandateNumericPnLReset(last MandateFlowBase, pnl MandatePnLReading, move, band float64) bool {
 	return pnl.DailyBase != nil && last.Session == pnl.Session && math.Abs(*pnl.DailyBase) <= band && math.Abs(move-*pnl.DailyBase) <= band
 }
 
 // mandateSessionPnLStep accumulates a held flow's P&L using session evidence,
 // not the near-zero admission heuristic. It closes only the two-deposit
 // clearing hole (#111) and keeps the admission rule (#109).
-func mandateSessionPnLStep(last mandateFlowBase, pnl mandatePnLReading) float64 {
+func mandateSessionPnLStep(last MandateFlowBase, pnl MandatePnLReading) float64 {
 	switch {
 	case pnl.DailyBase == nil:
 		return 0
@@ -215,7 +216,7 @@ func mandateSessionPnLStep(last mandateFlowBase, pnl mandatePnLReading) float64 
 // statements run by: a reading after UTC midnight but before the New York
 // date turns belongs to the trading day still open, and that day's statement
 // covers it.
-func (st *riskCapitalStore) mandateFlowCheckLocked(m *mandateCapitalStateV1, c *risk.Constitution, equityBase float64, pnl mandatePnLReading, asOf time.Time, flows float64, now time.Time) {
+func (st *Store) mandateFlowCheckLocked(m *MandateCapitalStateV1, c *risk.Constitution, equityBase float64, pnl MandatePnLReading, asOf time.Time, flows float64, now time.Time) {
 	threshold := mandateFlowThreshold(equityBase)
 	band := mandatePnLResetBand(equityBase)
 	if s := m.FlowSuspect; s != nil {
@@ -240,7 +241,7 @@ func (st *riskCapitalStore) mandateFlowCheckLocked(m *mandateCapitalStateV1, c *
 		if s.PnLResetAmbiguousAt.After(coverageAt) {
 			coverageAt = s.PnLResetAmbiguousAt
 		}
-		statement := !st.state.StatementCoverageTo.IsZero() && mandateSessionDate(coverageAt) <= st.state.StatementCoverageTo.UTC().Format(time.DateOnly)
+		statement := !st.state.StatementCoverageTo.IsZero() && MandateSessionDate(coverageAt) <= st.state.StatementCoverageTo.UTC().Format(time.DateOnly)
 		// Trades move cash into positions and back: executions that carry
 		// the whole cash and quantity change since the base leave no room
 		// for a flow, whatever the P&L figure says or on which basis.
@@ -248,7 +249,7 @@ func (st *riskCapitalStore) mandateFlowCheckLocked(m *mandateCapitalStateV1, c *
 		var fills int
 		traded := false
 		if !explained && !statement {
-			cashResidual, fills, traded = mandateTradesExplain(s.Base, pnl, asOf, flows, threshold)
+			cashResidual, fills, traded = MandateTradesExplain(s.Base, pnl, asOf, flows, threshold)
 		}
 		if explained || statement || traded {
 			entry := map[string]any{
@@ -256,12 +257,12 @@ func (st *riskCapitalStore) mandateFlowCheckLocked(m *mandateCapitalStateV1, c *
 				"suspected_at": s.At.UTC(), "unexplained_base": s.Unexplained, "equity_base": equityBase, "flows_base": flows, "by_statement": statement && !explained,
 				"by_executions":      traded,
 				"equity_move_base":   moveSince,
-				"policy_fingerprint": constitutionFingerprint(c),
+				"policy_fingerprint": ConstitutionFingerprint(c),
 			}
 			if traded {
 				entry["executions"], entry["cash_residual_base"] = fills, cashResidual
 			}
-			st.appendRiskPolicyJournal(entry)
+			st.AppendRiskPolicyJournal(entry)
 			m.FlowSuspect = nil
 		}
 	} else if m.Last != nil {
@@ -279,10 +280,10 @@ func (st *riskCapitalStore) mandateFlowCheckLocked(m *mandateCapitalStateV1, c *
 			// never a hold (the alternative, holding every such reading until
 			// reconciliation, was declined; mandate-risk-budget.md,
 			// "Undeclared cash flows").
-			st.appendRiskPolicyJournal(map[string]any{
+			st.AppendRiskPolicyJournal(map[string]any{
 				"version": 1, "at": now.UTC(), "kind": "mandate_pnl_basis_jump",
 				"pnl_move_base": step, "equity_move_base": move, "threshold_base": threshold, "equity_base": equityBase, "equity_as_of": asOf.UTC(),
-				"policy_fingerprint": constitutionFingerprint(c),
+				"policy_fingerprint": ConstitutionFingerprint(c),
 			})
 		}
 		if math.Abs(move) > threshold && math.Abs(unexplained) > threshold {
@@ -302,10 +303,10 @@ func (st *riskCapitalStore) mandateFlowCheckLocked(m *mandateCapitalStateV1, c *
 			// figure or a current in-scope positions cache keeps the rule as
 			// it was.
 			if cashMove, known := mandateCashMove(*m.Last, pnl, flows); known && math.Abs(cashMove) <= threshold && mandateQuantitiesUnchanged(*m.Last, pnl) {
-				st.appendRiskPolicyJournal(map[string]any{
+				st.AppendRiskPolicyJournal(map[string]any{
 					"version": 1, "at": now.UTC(), "kind": "mandate_mark_move",
 					"equity_move_base": move, "cash_move_base": cashMove, "pnl_move_base": step, "unexplained_base": unexplained, "threshold_base": threshold, "equity_base": equityBase, "equity_as_of": asOf.UTC(), "positions_key": pnl.PositionsKey,
-					"policy_fingerprint": constitutionFingerprint(c),
+					"policy_fingerprint": ConstitutionFingerprint(c),
 				})
 				m.Last = mandateFlowBaseOf(asOf, equityBase, flows, pnl)
 				return
@@ -316,47 +317,47 @@ func (st *riskCapitalStore) mandateFlowCheckLocked(m *mandateCapitalStateV1, c *
 			// owner's hand trades in TWS while the daemon was away held every
 			// mandate reduction). The executions usually arrive a poll after
 			// the reading; the held branch above clears on them then.
-			if cashResidual, fills, ok := mandateTradesExplain(*m.Last, pnl, asOf, flows, threshold); ok {
-				st.appendRiskPolicyJournal(map[string]any{
+			if cashResidual, fills, ok := MandateTradesExplain(*m.Last, pnl, asOf, flows, threshold); ok {
+				st.AppendRiskPolicyJournal(map[string]any{
 					"version": 1, "at": now.UTC(), "kind": "mandate_trade_move",
 					"equity_move_base": move, "cash_residual_base": cashResidual, "executions": fills, "pnl_move_base": step, "unexplained_base": unexplained, "threshold_base": threshold, "equity_base": equityBase, "equity_as_of": asOf.UTC(),
-					"policy_fingerprint": constitutionFingerprint(c),
+					"policy_fingerprint": ConstitutionFingerprint(c),
 				})
 				m.Last = mandateFlowBaseOf(asOf, equityBase, flows, pnl)
 				return
 			}
-			m.FlowSuspect = &mandateFlowSuspect{At: asOf, Base: *m.Last, PnLSince: step, Unexplained: unexplained, ThresholdAt: threshold, MoveBase: move}
-			st.appendRiskPolicyJournal(map[string]any{
+			m.FlowSuspect = &MandateFlowSuspect{At: asOf, Base: *m.Last, PnLSince: step, Unexplained: unexplained, ThresholdAt: threshold, MoveBase: move}
+			st.AppendRiskPolicyJournal(map[string]any{
 				"version": 1, "at": now.UTC(), "kind": "mandate_flow_suspected",
 				"unexplained_base": unexplained, "pnl_move_base": step, "equity_move_base": move, "pnl_reported": pnl.DailyBase != nil, "threshold_base": threshold,
 				"cash_reported": pnl.CashBase != nil && m.Last.CashBase != nil, "positions_reported": pnl.PositionsKey != "" && m.Last.PositionsKey != "", "positions_changed": pnl.PositionsKey != m.Last.PositionsKey,
 				"equity_base": equityBase, "equity_as_of": asOf.UTC(),
-				"policy_fingerprint": constitutionFingerprint(c),
+				"policy_fingerprint": ConstitutionFingerprint(c),
 			})
 		}
 	}
 	m.Last = mandateFlowBaseOf(asOf, equityBase, flows, pnl)
 }
 
-func mandateFlowBaseOf(asOf time.Time, equityBase, flows float64, pnl mandatePnLReading) *mandateFlowBase {
-	return &mandateFlowBase{At: asOf, EquityBase: equityBase, FlowsBase: flows, DailyPnL: cloneFloat64Ptr(pnl.DailyBase), Session: pnl.Session, CashBase: cloneFloat64Ptr(pnl.CashBase), PositionsKey: pnl.PositionsKey}
+func mandateFlowBaseOf(asOf time.Time, equityBase, flows float64, pnl MandatePnLReading) *MandateFlowBase {
+	return &MandateFlowBase{At: asOf, EquityBase: equityBase, FlowsBase: flows, DailyPnL: cloneFloat64Ptr(pnl.DailyBase), Session: pnl.Session, CashBase: cloneFloat64Ptr(pnl.CashBase), PositionsKey: pnl.PositionsKey}
 }
 
 // mandateQuantitiesUnchanged reports whether both readings fingerprint the
 // book's quantities and the fingerprints agree.
-func mandateQuantitiesUnchanged(last mandateFlowBase, pnl mandatePnLReading) bool {
+func mandateQuantitiesUnchanged(last MandateFlowBase, pnl MandatePnLReading) bool {
 	return last.PositionsKey != "" && pnl.PositionsKey == last.PositionsKey
 }
 
-// mandatePositionsKey fingerprints the quantities of a positions cache:
+// MandatePositionsKey fingerprints the quantities of a positions cache:
 // contract and quantity of every non-flat row, sorted, hashed. Marks,
 // prices and valuations are left out on purpose.
-func mandatePositionsKey(raw []*ibkrlib.RawPosition) string {
-	return mandateQuantitiesKey(mandateQuantities(raw))
+func MandatePositionsKey(raw []*ibkrlib.RawPosition) string {
+	return MandateQuantitiesKey(MandateQuantities(raw))
 }
 
-// mandateQuantities is the quantity of every non-flat row by contract id.
-func mandateQuantities(raw []*ibkrlib.RawPosition) map[int]float64 {
+// MandateQuantities is the quantity of every non-flat row by contract id.
+func MandateQuantities(raw []*ibkrlib.RawPosition) map[int]float64 {
 	out := make(map[int]float64, len(raw))
 	for _, p := range raw {
 		if p == nil || p.Position == 0 {
@@ -367,8 +368,8 @@ func mandateQuantities(raw []*ibkrlib.RawPosition) map[int]float64 {
 	return out
 }
 
-// mandateQuantitiesKey is mandatePositionsKey of a quantities map.
-func mandateQuantitiesKey(qty map[int]float64) string {
+// MandateQuantitiesKey is MandatePositionsKey of a quantities map.
+func MandateQuantitiesKey(qty map[int]float64) string {
 	rows := make([]string, 0, len(qty))
 	for conID, q := range qty {
 		if q == 0 {
@@ -381,7 +382,7 @@ func mandateQuantitiesKey(qty map[int]float64) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-// mandateTradesExplain reports whether the broker's executions between an
+// MandateTradesExplain reports whether the broker's executions between an
 // earlier reading and this one carry the whole change of the book's
 // quantities and, net of declared and statement flows, of its cash: the
 // earlier reading's quantities fingerprint is rebuilt from this reading's
@@ -395,7 +396,7 @@ func mandateQuantitiesKey(qty map[int]float64) string {
 // id, multiplier or FX rate. A transfer in
 // kind, an assignment or an expiry changes quantities no execution carries;
 // a deposit or withdrawal beside a trade leaves its cash in the residual.
-func mandateTradesExplain(base mandateFlowBase, pnl mandatePnLReading, asOf time.Time, flows, threshold float64) (float64, int, bool) {
+func MandateTradesExplain(base MandateFlowBase, pnl MandatePnLReading, asOf time.Time, flows, threshold float64) (float64, int, bool) {
 	if base.CashBase == nil || pnl.CashBase == nil || base.PositionsKey == "" || pnl.PositionsKey == "" || pnl.Quantities == nil || pnl.Fills == nil {
 		return 0, 0, false
 	}
@@ -431,7 +432,7 @@ func mandateTradesExplain(base mandateFlowBase, pnl mandatePnLReading, asOf time
 		// Fractional quantities do not subtract exactly in binary.
 		qty[conID] = math.Round(q*1e8) / 1e8
 	}
-	if mandateQuantitiesKey(qty) != base.PositionsKey {
+	if MandateQuantitiesKey(qty) != base.PositionsKey {
 		return 0, 0, false
 	}
 	residual := *pnl.CashBase - *base.CashBase - (flows - base.FlowsBase) - tradeCash
@@ -447,18 +448,18 @@ func mandateTradesExplain(base mandateFlowBase, pnl mandatePnLReading, asOf time
 // and back, so the figure says something only across one reading interval:
 // the flow check reads it at the reading that would raise a suspicion and
 // never to clear one.
-func mandateCashMove(last mandateFlowBase, pnl mandatePnLReading, flows float64) (float64, bool) {
+func mandateCashMove(last MandateFlowBase, pnl MandatePnLReading, flows float64) (float64, bool) {
 	if last.CashBase == nil || pnl.CashBase == nil {
 		return 0, false
 	}
 	return *pnl.CashBase - *last.CashBase - (flows - last.FlowsBase), true
 }
 
-// observeMandateLocked folds one equity observation into the mandate state.
+// ObserveMandateLockedForTest folds one equity observation into the mandate state.
 // It returns whether the document must persist at once (a start, a new
 // high-water mark, a flow suspicion raised or cleared, or a new ambiguous
 // P&L reset in an existing hold); daily samples
-func (st *riskCapitalStore) observeMandateLocked(c *risk.Constitution, equityBase float64, pnl mandatePnLReading, asOf time.Time, flows float64, now time.Time) bool {
+func (st *Store) ObserveMandateLockedForTest(c *risk.Constitution, equityBase float64, pnl MandatePnLReading, asOf time.Time, flows float64, now time.Time) bool {
 	return st.observeMandateWithSessionLocked(c, equityBase, pnl, asOf, flows, now, true)
 }
 
@@ -466,7 +467,7 @@ func (st *riskCapitalStore) observeMandateLocked(c *risk.Constitution, equityBas
 // When optionsOpen is false (US options closed under 23/5 overnight trading),
 // a seeded mandate high-water mark stays frozen so overnight stock-only marks
 // cannot ratchet it higher.
-func (st *riskCapitalStore) observeMandateWithSessionLocked(c *risk.Constitution, equityBase float64, pnl mandatePnLReading, asOf time.Time, flows float64, now time.Time, optionsOpen bool) bool {
+func (st *Store) observeMandateWithSessionLocked(c *risk.Constitution, equityBase float64, pnl MandatePnLReading, asOf time.Time, flows float64, now time.Time, optionsOpen bool) bool {
 	if c == nil || c.Mandate == nil {
 		return false
 	}
@@ -477,12 +478,12 @@ func (st *riskCapitalStore) observeMandateWithSessionLocked(c *risk.Constitution
 	force := false
 	m := st.state.Mandate
 	if m == nil || m.StartedAt != c.Mandate.StartedAt {
-		m = &mandateCapitalStateV1{Version: mandateCapitalStateVer, StartedAt: c.Mandate.StartedAt, FlowsAtStart: flows}
+		m = &MandateCapitalStateV1{Version: mandateCapitalStateVer, StartedAt: c.Mandate.StartedAt, FlowsAtStart: flows}
 		st.state.Mandate = m
-		st.appendRiskPolicyJournal(map[string]any{
+		st.AppendRiskPolicyJournal(map[string]any{
 			"version": 1, "at": now.UTC(), "kind": "mandate_started", "started_at": c.Mandate.StartedAt,
 			"flows_at_start_base": flows, "equity_base": equityBase, "equity_as_of": asOf.UTC(),
-			"policy_fingerprint": constitutionFingerprint(c),
+			"policy_fingerprint": ConstitutionFingerprint(c),
 		})
 		force = true
 	}
@@ -497,11 +498,11 @@ func (st *riskCapitalStore) observeMandateWithSessionLocked(c *risk.Constitution
 		force = true
 	}
 	advance := func(to float64) {
-		st.appendRiskPolicyJournal(map[string]any{
+		st.AppendRiskPolicyJournal(map[string]any{
 			"version": 1, "at": now.UTC(), "kind": "mandate_hwm_advanced",
 			"from_base": m.HWMAdjustedEquity, "to_base": to, "seed": !m.Seeded,
 			"equity_base": equityBase, "equity_as_of": asOf.UTC(),
-			"policy_fingerprint": constitutionFingerprint(c),
+			"policy_fingerprint": ConstitutionFingerprint(c),
 		})
 		m.Seeded = true
 		m.HWMAdjustedEquity = to
@@ -550,25 +551,25 @@ func (st *riskCapitalStore) observeMandateWithSessionLocked(c *risk.Constitution
 	return force
 }
 
-// mandateRealised is what the policy check reads of the risk base's own
+// MandateRealised is what the policy check reads of the risk base's own
 // history: the realised drawdown and the realised volatility over the last
 // 20 and 60 daily samples, annualised.
-type mandateRealised struct {
+type MandateRealised struct {
 	Samples    int
 	Vol20Pct   *float64
 	Vol60Pct   *float64
 	LastSample string
 }
 
-// mandatePolicyNumbers reads the [mandate] numbers the evaluator needs; a
+// MandatePolicyNumbers reads the [mandate] numbers the evaluator needs; a
 // nil key reads zero, which EvaluateCapital reports as unknown.
-func mandatePolicyNumbers(c *risk.Constitution) mandate.Policy {
+func MandatePolicyNumbers(c *risk.Constitution) mandate.Policy {
 	if c == nil || c.Mandate == nil {
 		return mandate.Policy{}
 	}
 	m := c.Mandate
-	p := mandate.Policy{MaxLossPct: policyCheckDeref(m.MaxLossPct), VolTargetPct: policyCheckDeref(m.VolTargetPct),
-		GapShockPct: policyCheckDeref(m.GapShockPct), IndexGapShockPct: policyCheckDeref(m.IndexGapShockPct), GapRoomPct: policyCheckDeref(m.GapRoomPct)}
+	p := mandate.Policy{MaxLossPct: ValueOrZero(m.MaxLossPct), VolTargetPct: ValueOrZero(m.VolTargetPct),
+		GapShockPct: ValueOrZero(m.GapShockPct), IndexGapShockPct: ValueOrZero(m.IndexGapShockPct), GapRoomPct: ValueOrZero(m.GapRoomPct)}
 	// The fallback binds only once the owner has written every key of
 	// [mandate.iv_fallback]; a half-written table keeps it off.
 	if f := m.IVFallback; f != nil && len(m.IVFallbackUnapprovedKeys()) == 0 {
@@ -584,20 +585,20 @@ func mandatePolicyNumbers(c *risk.Constitution) mandate.Policy {
 // an observation that landed after the caller read its clock (its own
 // account read, or one the store was persisting) is current evidence, not
 // one from the future.
-func (st *riskCapitalStore) MandateCapitalForScope(c *risk.Constitution, scope brokerStateScope, now time.Time) (mandate.Capital, mandateRealised) {
-	policy := mandatePolicyNumbers(c)
+func (st *Store) MandateCapitalForScope(c *risk.Constitution, scope stateio.BrokerScope, now time.Time) (mandate.Capital, MandateRealised) {
+	policy := MandatePolicyNumbers(c)
 	if st == nil || c == nil || c.Mandate == nil {
-		return mandate.EvaluateCapital(policy, mandate.CapitalInput{Now: now}), mandateRealised{}
+		return mandate.EvaluateCapital(policy, mandate.CapitalInput{Now: now}), MandateRealised{}
 	}
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	st.loadLocked()
 	if st.core != nil {
 		if !brokerScopeConcrete(scope) {
-			return mandate.Capital{Reasons: []string{"capital state requires one selected broker account"}}, mandateRealised{}
+			return mandate.Capital{Reasons: []string{"capital state requires one selected broker account"}}, MandateRealised{}
 		}
 		if err := st.selectScopeLocked(scope); err != nil {
-			return mandate.Capital{Reasons: []string{riskCapitalPublicScopeReason(err)}}, mandateRealised{}
+			return mandate.Capital{Reasons: []string{riskCapitalPublicScopeReason(err)}}, MandateRealised{}
 		}
 	}
 	if at := st.now().UTC(); at.After(now) {
@@ -609,7 +610,7 @@ func (st *riskCapitalStore) MandateCapitalForScope(c *risk.Constitution, scope b
 	// scope selected the document above.
 	flows, _, _ := st.effectiveFlowsLocked(c)
 	in := mandate.CapitalInput{BaseCurrency: c.Capital.BaseCurrency, StartedAt: c.Mandate.StartedAt,
-		EquityBase: st.state.LastEquityBase, EquityAsOf: st.state.LastEquityAsOf, TaxReserveBase: policyCheckDeref(c.Mandate.TaxReserveBase), Now: now}
+		EquityBase: st.state.LastEquityBase, EquityAsOf: st.state.LastEquityAsOf, TaxReserveBase: ValueOrZero(c.Mandate.TaxReserveBase), Now: now}
 	if c.Capital.MaxEquityAgeMinutes != nil {
 		in.EquityAgeLimit = time.Duration(*c.Capital.MaxEquityAgeMinutes) * time.Minute
 	}
@@ -624,27 +625,27 @@ func (st *riskCapitalStore) MandateCapitalForScope(c *risk.Constitution, scope b
 		s := m.FlowSuspect
 		capital.Known = false
 		reason := fmt.Sprintf("a cash flow is suspected: an equity move of %s since %s that declared flows and the book's own P&L do not explain; the room is held until the flow is declared (canary policy capital-event) or a statement covering the day is reconciled",
-			mandateMoney(s.Unexplained, in.BaseCurrency), s.At.UTC().Format(time.DateTime))
+			FormatMoney(s.Unexplained, in.BaseCurrency), s.At.UTC().Format(time.DateTime))
 		code := mandate.CapitalHoldFlowSuspected
 		if !s.PnLResetAmbiguousAt.IsZero() {
 			code = mandate.CapitalHoldPnLResetUnresolved
 			reason = fmt.Sprintf("the cash-flow hold raised at %s remains unresolved: daily P&L may have reset at %s; numerical readings and flow declarations alone cannot settle its basis, so a statement covering %s must be reconciled",
-				s.At.UTC().Format(time.DateTime), s.PnLResetAmbiguousAt.UTC().Format(time.DateTime), mandateSessionDate(s.PnLResetAmbiguousAt))
+				s.At.UTC().Format(time.DateTime), s.PnLResetAmbiguousAt.UTC().Format(time.DateTime), MandateSessionDate(s.PnLResetAmbiguousAt))
 		}
 		capital.Reasons = append([]string{reason}, capital.Reasons...)
 		capital.Hold = &mandate.CapitalHold{Code: code, RaisedAt: s.At.UTC(), Reason: reason}
 	}
-	var realised mandateRealised
+	var realised MandateRealised
 	if m != nil && m.StartedAt == c.Mandate.StartedAt {
-		realised = mandateRealisedFrom(m.Daily, in.TaxReserveBase)
+		realised = MandateRealisedFrom(m.Daily, in.TaxReserveBase)
 	}
 	return capital, realised
 }
 
-// mandateRealisedFrom measures the realised volatility of the risk base
+// MandateRealisedFrom measures the realised volatility of the risk base
 // (adjusted equity after the reserve) from the daily samples: the sample
 // standard deviation of daily log-returns over the last n samples, ×√252.
-func mandateRealisedFrom(daily map[string]float64, reserve float64) mandateRealised {
+func MandateRealisedFrom(daily map[string]float64, reserve float64) MandateRealised {
 	days := make([]string, 0, len(daily))
 	for day, v := range daily {
 		if v-reserve > 0 {
@@ -652,7 +653,7 @@ func mandateRealisedFrom(daily map[string]float64, reserve float64) mandateReali
 		}
 	}
 	slices.Sort(days)
-	out := mandateRealised{Samples: len(days)}
+	out := MandateRealised{Samples: len(days)}
 	if len(days) > 0 {
 		out.LastSample = days[len(days)-1]
 	}

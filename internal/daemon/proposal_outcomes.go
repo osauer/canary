@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -63,7 +64,7 @@ type proposalOutcomeMark struct {
 }
 
 func defaultProposalOutcomesPath() (string, error) {
-	return defaultTradingStatePath("trade-proposal-outcomes.jsonl")
+	return stateio.DefaultTradingStatePath("trade-proposal-outcomes.jsonl")
 }
 
 func newProposalOutcomeStore(path string) *proposalOutcomeStore {
@@ -120,13 +121,13 @@ func (s *proposalOutcomeStore) appendMarkLocked(mark proposalOutcomeMark) error 
 		return fmt.Errorf("marshal proposal outcome: %w", err)
 	}
 	if s.core != nil {
-		key, err := coreStoreEventKey(context.Background(), s.core, coreEventProposalOutcome, mark.At, data, 0)
+		key, err := stateio.CoreStoreEventKey(context.Background(), s.core, coreEventProposalOutcome, mark.At, data, 0)
 		if err != nil {
 			return err
 		}
 		if _, err := s.core.AppendEvents(context.Background(), []corestore.EventInput{{
-			ScopeKey: daemonStateScope, EventKey: key, Type: coreEventProposalOutcome,
-			Action: coreEventActionRecord, Origin: coreEventOriginDaemon,
+			ScopeKey: stateio.DaemonStateScope, EventKey: key, Type: coreEventProposalOutcome,
+			Action: stateio.CoreEventActionRecord, Origin: stateio.CoreEventOriginDaemon,
 			OccurredAt: mark.At, PayloadJSON: data,
 			Projection: corestore.EventProjection{ProposalOutcome: &corestore.ProposalOutcomeProjection{
 				ProposalKey: proposalOutcomeSubject(mark), Revision: mark.Revision,
@@ -139,7 +140,7 @@ func (s *proposalOutcomeStore) appendMarkLocked(mark proposalOutcomeMark) error 
 		s.outcomeKeys[identity] = struct{}{}
 		return nil
 	}
-	if err := ensurePrivateStateDir(s.Path); err != nil {
+	if err := stateio.EnsurePrivateStateDir(s.Path); err != nil {
 		return err
 	}
 	data = append(data, '\n')

@@ -7,10 +7,11 @@ package daemon
 
 import (
 	"fmt"
-	"github.com/osauer/canary/v4/internal/rpc"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 func TestIndexHedgeAuthorityPendingSalesCannotPassNeutral(t *testing.T) {

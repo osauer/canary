@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	edgecore "github.com/osauer/canary/v4/internal/edge"
 	"github.com/osauer/canary/v4/internal/flexstmt"
 	"github.com/osauer/canary/v4/internal/rpc"
@@ -45,7 +46,7 @@ type edgeExecutionEvent struct {
 	ev   orderJournalEvent
 }
 
-func (s *Server) edgeProtectionEvidence(ctx context.Context, scope brokerStateScope) ([]orderJournalEvent, []proposalEvent, string) {
+func (s *Server) edgeProtectionEvidence(ctx context.Context, scope stateio.BrokerScope) ([]orderJournalEvent, []proposalEvent, string) {
 	if s == nil || s.coreStore == nil {
 		return nil, nil, ""
 	}
@@ -118,7 +119,7 @@ func (c *edgeProtectionJournal) read(ctx context.Context, store *corestore.Store
 		// record to prove a match is unique.
 		submitted, proposalSeq := slices.Clip(c.submitted), c.proposalSeq
 		for {
-			page, err := store.LoadEvents(ctx, corestore.EventQuery{ScopeKey: daemonStateScope, Type: proposalCoreEventType, AfterEventSeq: proposalSeq, Limit: edgeProtectionPage})
+			page, err := store.LoadEvents(ctx, corestore.EventQuery{ScopeKey: stateio.DaemonStateScope, Type: proposalCoreEventType, AfterEventSeq: proposalSeq, Limit: edgeProtectionPage})
 			if err != nil {
 				return nil, nil, false
 			}
@@ -158,7 +159,7 @@ func (c *edgeProtectionJournal) read(ctx context.Context, store *corestore.Store
 	return events, append([]proposalEvent(nil), c.submitted...), true
 }
 
-func matchEdgeProtectionRecords(scope brokerStateScope, statements []flexstmt.Statement, events []orderJournalEvent, proposals []proposalEvent) map[string]edgecore.ProtectionRecord {
+func matchEdgeProtectionRecords(scope stateio.BrokerScope, statements []flexstmt.Statement, events []orderJournalEvent, proposals []proposalEvent) map[string]edgecore.ProtectionRecord {
 	byExecution := map[string][]orderJournalEvent{}
 	for _, ev := range events {
 		if ev.ExecID != "" && ev.ConID != 0 && orderJournalEventMatchesBrokerScope(ev, scope) {

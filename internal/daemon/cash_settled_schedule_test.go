@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -121,7 +122,7 @@ func TestSettledCashScheduleReachesTheSweep(t *testing.T) {
 func TestCashLedgerPlanningRechecksSettledScheduleAgainstFills(t *testing.T) {
 	now := time.Date(2026, 10, 2, 10, 0, 2, 0, time.UTC)
 	stamp, filledAt := now.Add(-2*time.Second), now.Add(-time.Second)
-	scope := brokerStateScope{Account: "DU1234567", Mode: "paper"}
+	scope := stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}
 	for _, tc := range []struct {
 		name        string
 		twsAt       time.Time
@@ -138,7 +139,7 @@ func TestCashLedgerPlanningRechecksSettledScheduleAgainstFills(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
 			srv.now = func() time.Time { return now }
-			srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+			srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
 				return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: now}, scope, nil
 			}
 			schedule := &rpc.SettledCashSchedule{Status: rpc.SettledCashScheduleAdmitted, ReceivedAt: now, Low: new(52000.0),
@@ -180,7 +181,7 @@ func TestCashLedgerPlanningRechecksSettledScheduleAgainstFills(t *testing.T) {
 func TestCashLedgerPlanningOffsettingFillsRequireCurrentSchedule(t *testing.T) {
 	now := time.Date(2026, 10, 2, 10, 0, 3, 0, time.UTC)
 	oldAt, latestFill := now.Add(-3*time.Second), now.Add(-time.Second)
-	scope := brokerStateScope{Account: "DU1234567", Mode: "paper"}
+	scope := stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}
 	for _, base := range []string{"USD", "EUR"} {
 		for _, tc := range []struct {
 			name       string
@@ -206,7 +207,7 @@ func TestCashLedgerPlanningOffsettingFillsRequireCurrentSchedule(t *testing.T) {
 			t.Run(base+"/"+tc.name, func(t *testing.T) {
 				srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
 				srv.now = func() time.Time { return now }
-				srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+				srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
 					return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: now}, scope, nil
 				}
 				if !tc.noFills {

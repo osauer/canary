@@ -15,6 +15,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
 	"github.com/osauer/canary/v4/internal/daemon/regimecore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -50,13 +51,13 @@ type regimeProjectionReceipt struct {
 // first publication with no receipt). When the receipt already names current,
 // validateOnly forbids every content or metadata repair.
 type regimeProjectionPlan struct {
-	publication      regimeSnapshotPublication
+	publication      regimecore.SnapshotPublication
 	receipt          regimeProjectionReceipt
 	receiptOK        bool
 	validateOnly     bool
 	initial          bool
 	legacyReceipt    bool
-	previous         *regimeSnapshotPublication
+	previous         *regimecore.SnapshotPublication
 	previousDecision string
 }
 
@@ -89,7 +90,7 @@ func (p regimeProjectionPlan) streakPlan() regimecore.StreakProjectionPlan {
 // the authoritative snapshot CAS and its derived projector commits. It runs
 // before the RPC socket is published. Replays are idempotent and the receipt is
 // advanced only after every projector succeeds.
-func (s *Server) reconcileRegimeSnapshotProjections(ctx context.Context, cache *regimeSnapshotCache) error {
+func (s *Server) reconcileRegimeSnapshotProjections(ctx context.Context, cache *regimecore.SnapshotCache) error {
 	publication, snapshot, err := cache.Publication()
 	if err != nil {
 		return err
@@ -131,7 +132,7 @@ func (s *Server) reconcileRegimeSnapshotProjections(ctx context.Context, cache *
 // commitRegimeSnapshotProjections is the normal after-publish barrier. The
 // rule-stage candidate is durable before the decision disposition and receipt,
 // but cannot become the in-memory rulebook latch until both have committed.
-func (s *Server) commitRegimeSnapshotProjections(ctx context.Context, snapshot *rpc.RegimeSnapshotResult, evaluated *StreakStore, publication regimeSnapshotPublication) error {
+func (s *Server) commitRegimeSnapshotProjections(ctx context.Context, snapshot *rpc.RegimeSnapshotResult, evaluated *regimecore.StreakStore, publication regimecore.SnapshotPublication) error {
 	plan, err := s.prepareRegimeProjectionPlan(ctx, publication)
 	if err != nil {
 		return err
@@ -160,12 +161,12 @@ func (s *Server) commitRegimeSnapshotProjections(ctx context.Context, snapshot *
 	return s.publishRulesRegimeStageProjection(ctx, publication)
 }
 
-func (s *Server) regimeProjectionStreakStore() (*StreakStore, error) {
+func (s *Server) regimeProjectionStreakStore() (*regimecore.StreakStore, error) {
 	if s == nil || s.coreStore == nil {
 		return nil, errors.New("regime streak SQLite authority is unavailable")
 	}
 	if s.regime.streaks == nil {
-		streaks := NewStreakStore("")
+		streaks := regimecore.NewStreakStore("")
 		if err := streaks.UseCoreStore(s.coreStore); err != nil {
 			return nil, err
 		}
@@ -174,9 +175,9 @@ func (s *Server) regimeProjectionStreakStore() (*StreakStore, error) {
 	return s.regime.streaks, nil
 }
 
-func (s *Server) prepareRegimeProjectionPlan(ctx context.Context, publication regimeSnapshotPublication) (regimeProjectionPlan, error) {
+func (s *Server) prepareRegimeProjectionPlan(ctx context.Context, publication regimecore.SnapshotPublication) (regimeProjectionPlan, error) {
 	publication.PublishedAt = publication.PublishedAt.UTC()
-	if err := validateRegimeSnapshotPublication(publication); err != nil {
+	if err := regimecore.ValidateSnapshotPublication(publication); err != nil {
 		return regimeProjectionPlan{}, err
 	}
 	plan := regimeProjectionPlan{publication: publication, initial: publication.Revision == 1}
@@ -200,7 +201,7 @@ func (s *Server) prepareRegimeProjectionPlan(ctx context.Context, publication re
 	if receipt.SnapshotRevision > publication.Revision {
 		return regimeProjectionPlan{}, fmt.Errorf("regime projection receipt revision %d is ahead of snapshot revision %d", receipt.SnapshotRevision, publication.Revision)
 	}
-	if exactRegimeSnapshotPublication(publicationFromRegimeProjectionReceipt(receipt), publication) {
+	if regimecore.ExactSnapshotPublication(publicationFromRegimeProjectionReceipt(receipt), publication) {
 		plan.validateOnly = true
 		return plan, nil
 	}
@@ -223,7 +224,7 @@ func (s *Server) loadRegimeProjectionReceipt(ctx context.Context) (regimeProject
 	if s == nil || s.coreStore == nil {
 		return regimeProjectionReceipt{}, false, errors.New("regime projection SQLite authority is unavailable")
 	}
-	doc, ok, err := s.coreStore.GetStateDocument(ctx, daemonStateScope, regimeProjectionReceiptKind)
+	doc, ok, err := s.coreStore.GetStateDocument(ctx, stateio.DaemonStateScope, regimeProjectionReceiptKind)
 	if err != nil || !ok {
 		return regimeProjectionReceipt{}, ok, err
 	}
@@ -234,21 +235,21 @@ func (s *Server) loadRegimeProjectionReceipt(ctx context.Context) (regimeProject
 	return receipt, true, nil
 }
 
-func (s *Server) recordRegimeProjectionReceipt(ctx context.Context, publication regimeSnapshotPublication) error {
+func (s *Server) recordRegimeProjectionReceipt(ctx context.Context, publication regimecore.SnapshotPublication) error {
 	return s.recordRegimeProjectionReceiptWithDecision(ctx, publication, regimeDecisionEventRecorded)
 }
 
-func (s *Server) recordRegimeProjectionReceiptWithDecision(ctx context.Context, publication regimeSnapshotPublication, decisionEvent string) error {
+func (s *Server) recordRegimeProjectionReceiptWithDecision(ctx context.Context, publication regimecore.SnapshotPublication, decisionEvent string) error {
 	if s == nil || s.coreStore == nil {
 		return errors.New("regime projection SQLite authority is unavailable")
 	}
-	if err := validateRegimeSnapshotPublication(publication); err != nil {
+	if err := regimecore.ValidateSnapshotPublication(publication); err != nil {
 		return err
 	}
 	if !validRegimeDecisionEventDisposition(decisionEvent) {
 		return fmt.Errorf("regime projection decision event disposition %q is invalid", decisionEvent)
 	}
-	doc, ok, err := s.coreStore.GetStateDocument(ctx, daemonStateScope, regimeProjectionReceiptKind)
+	doc, ok, err := s.coreStore.GetStateDocument(ctx, stateio.DaemonStateScope, regimeProjectionReceiptKind)
 	if err != nil {
 		return fmt.Errorf("load regime projection receipt for update: %w", err)
 	}
@@ -257,7 +258,7 @@ func (s *Server) recordRegimeProjectionReceiptWithDecision(ctx context.Context, 
 		if err != nil {
 			return fmt.Errorf("decode regime projection receipt for update: %w", err)
 		}
-		if exactRegimeSnapshotPublication(publicationFromRegimeProjectionReceipt(current), publication) {
+		if regimecore.ExactSnapshotPublication(publicationFromRegimeProjectionReceipt(current), publication) {
 			if current.Version == regimeProjectionReceiptVersion && current.DecisionEvent == decisionEvent {
 				return nil
 			}
@@ -269,7 +270,7 @@ func (s *Server) recordRegimeProjectionReceiptWithDecision(ctx context.Context, 
 			return fmt.Errorf("refuse to move regime projection receipt backwards from revision %d to %d", current.SnapshotRevision, publication.Revision)
 		}
 		if current.SnapshotRevision == publication.Revision &&
-			!exactRegimeSnapshotPublication(publicationFromRegimeProjectionReceipt(current), publication) {
+			!regimecore.ExactSnapshotPublication(publicationFromRegimeProjectionReceipt(current), publication) {
 			return fmt.Errorf("refuse to replace divergent regime projection receipt at revision %d", publication.Revision)
 		}
 	}
@@ -287,33 +288,17 @@ func (s *Server) recordRegimeProjectionReceiptWithDecision(ctx context.Context, 
 		expected = doc.Revision
 	}
 	if _, err := s.coreStore.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
-		ScopeKey: daemonStateScope, Kind: regimeProjectionReceiptKind, ExpectedRevision: expected, JSON: raw,
+		ScopeKey: stateio.DaemonStateScope, Kind: regimeProjectionReceiptKind, ExpectedRevision: expected, JSON: raw,
 	}); err != nil {
 		return fmt.Errorf("persist regime projection receipt: %w", err)
 	}
 	return nil
 }
 
-func validateRegimeSnapshotPublication(publication regimeSnapshotPublication) error {
-	if publication.Revision <= 0 || publication.PublishedAt.IsZero() || publication.Fingerprint.Key == "" || publication.Fingerprint.Version == "" {
-		return errors.New("regime snapshot publication identity is incomplete")
-	}
-	return nil
-}
-
-func publicationFromRegimeProjectionReceipt(receipt regimeProjectionReceipt) regimeSnapshotPublication {
-	return regimeSnapshotPublication{
+func publicationFromRegimeProjectionReceipt(receipt regimeProjectionReceipt) regimecore.SnapshotPublication {
+	return regimecore.SnapshotPublication{
 		Revision: receipt.SnapshotRevision, PublishedAt: receipt.SnapshotPublishedAt.UTC(), Fingerprint: receipt.SnapshotFingerprint,
 	}
-}
-
-func hasAnyRegimeSnapshotPublicationIdentity(publication regimeSnapshotPublication) bool {
-	return publication.Revision != 0 || !publication.PublishedAt.IsZero() ||
-		publication.Fingerprint.Version != "" || publication.Fingerprint.Key != ""
-}
-
-func exactRegimeSnapshotPublication(left, right regimeSnapshotPublication) bool {
-	return left.Revision == right.Revision && left.PublishedAt.Equal(right.PublishedAt) && left.Fingerprint == right.Fingerprint
 }
 
 func validRegimeDecisionEventDisposition(disposition string) bool {
@@ -359,17 +344,17 @@ func (s *Server) reconcileRulesRegimeStageProjection(ctx context.Context, snapsh
 	return s.projectRulesRegimeStageExact(ctx, snapshot, plan.publication, plan)
 }
 
-func (s *Server) projectRulesRegimeStageExact(ctx context.Context, snapshot *rpc.RegimeSnapshotResult, publication regimeSnapshotPublication, plan regimeProjectionPlan) error {
+func (s *Server) projectRulesRegimeStageExact(ctx context.Context, snapshot *rpc.RegimeSnapshotResult, publication regimecore.SnapshotPublication, plan regimeProjectionPlan) error {
 	if s == nil || s.coreStore == nil {
 		return errors.New("rules regime stage SQLite authority is unavailable")
 	}
 	if snapshot == nil {
 		return errors.New("rules regime stage snapshot is unavailable")
 	}
-	if !exactRegimeSnapshotPublication(publication, plan.publication) {
+	if !regimecore.ExactSnapshotPublication(publication, plan.publication) {
 		return errors.New("rules regime stage projection plan does not match publication")
 	}
-	doc, ok, err := s.coreStore.GetStateDocument(ctx, daemonStateScope, stateKindRulesRegimeStage)
+	doc, ok, err := s.coreStore.GetStateDocument(ctx, stateio.DaemonStateScope, stateKindRulesRegimeStage)
 	if err != nil {
 		return fmt.Errorf("read rules regime stage projection: %w", err)
 	}
@@ -389,7 +374,7 @@ func (s *Server) projectRulesRegimeStageExact(ctx context.Context, snapshot *rpc
 			return fmt.Errorf("rules regime stage projection revision %d is missing its publication barrier predecessor", publication.Revision)
 		}
 		base := state.previousState()
-		if plan.previous != nil && !exactRegimeSnapshotPublication(base.publication, *plan.previous) {
+		if plan.previous != nil && !regimecore.ExactSnapshotPublication(base.publication, *plan.previous) {
 			return fmt.Errorf("rules regime stage projection predecessor diverges from receipted revision %d", plan.previous.Revision)
 		}
 		expected := projectedRulesRegimeStageState(base, snapshot, publication)
@@ -410,7 +395,7 @@ func (s *Server) projectRulesRegimeStageExact(ctx context.Context, snapshot *rpc
 		expectedRevision = doc.Revision
 	}
 	if _, err := s.coreStore.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
-		ScopeKey: daemonStateScope, Kind: stateKindRulesRegimeStage,
+		ScopeKey: stateio.DaemonStateScope, Kind: stateKindRulesRegimeStage,
 		ExpectedRevision: expectedRevision, JSON: raw,
 	}); err != nil {
 		return fmt.Errorf("write rules regime stage projection: %w", err)
@@ -420,15 +405,15 @@ func (s *Server) projectRulesRegimeStageExact(ctx context.Context, snapshot *rpc
 
 func rulesRegimeProjectionPosition(state rulesRegimeStageState, exists bool, plan regimeProjectionPlan) (regimeProjectionPosition, error) {
 	publication := plan.publication
-	if exists && hasAnyRegimeSnapshotPublicationIdentity(state.publication) {
+	if exists && regimecore.HasAnySnapshotPublicationIdentity(state.publication) {
 		switch {
-		case exactRegimeSnapshotPublication(state.publication, publication):
+		case regimecore.ExactSnapshotPublication(state.publication, publication):
 			return regimeProjectionCurrent, nil
 		case state.publication.Revision > publication.Revision:
 			return 0, fmt.Errorf("rules regime stage projection revision %d is ahead of snapshot revision %d", state.publication.Revision, publication.Revision)
 		case state.publication.Revision == publication.Revision:
 			return 0, fmt.Errorf("rules regime stage projection diverges at snapshot revision %d", publication.Revision)
-		case plan.previous != nil && exactRegimeSnapshotPublication(state.publication, *plan.previous):
+		case plan.previous != nil && regimecore.ExactSnapshotPublication(state.publication, *plan.previous):
 			return regimeProjectionPrevious, nil
 		case plan.previous != nil && state.publication.Revision == plan.previous.Revision:
 			return 0, fmt.Errorf("rules regime stage projection diverges from receipted revision %d", plan.previous.Revision)
@@ -445,7 +430,7 @@ func rulesRegimeProjectionPosition(state rulesRegimeStageState, exists bool, pla
 	return regimeProjectionInitial, nil
 }
 
-func projectedRulesRegimeStageState(base rulesRegimeStageState, snapshot *rpc.RegimeSnapshotResult, publication regimeSnapshotPublication) rulesRegimeStageState {
+func projectedRulesRegimeStageState(base rulesRegimeStageState, snapshot *rpc.RegimeSnapshotResult, publication regimecore.SnapshotPublication) rulesRegimeStageState {
 	base = base.withoutProjectionHistory()
 	next := base
 	next.Version = rulesRegimeStageStateVer
@@ -465,7 +450,7 @@ func projectedRulesRegimeStageState(base rulesRegimeStageState, snapshot *rpc.Re
 	return next
 }
 
-func (s *Server) publishRulesRegimeStageProjection(ctx context.Context, publication regimeSnapshotPublication) error {
+func (s *Server) publishRulesRegimeStageProjection(ctx context.Context, publication regimecore.SnapshotPublication) error {
 	if s == nil || s.coreStore == nil {
 		return errors.New("rules regime stage SQLite authority is unavailable")
 	}
@@ -474,10 +459,10 @@ func (s *Server) publishRulesRegimeStageProjection(ctx context.Context, publicat
 		return fmt.Errorf("load rule-stage publication receipt: %w", err)
 	}
 	if !ok || receipt.Version != regimeProjectionReceiptVersion ||
-		!exactRegimeSnapshotPublication(publicationFromRegimeProjectionReceipt(receipt), publication) {
+		!regimecore.ExactSnapshotPublication(publicationFromRegimeProjectionReceipt(receipt), publication) {
 		return fmt.Errorf("refuse to publish unreceipted rules regime stage revision %d", publication.Revision)
 	}
-	doc, ok, err := s.coreStore.GetStateDocument(ctx, daemonStateScope, stateKindRulesRegimeStage)
+	doc, ok, err := s.coreStore.GetStateDocument(ctx, stateio.DaemonStateScope, stateKindRulesRegimeStage)
 	if err != nil || !ok {
 		if err != nil {
 			return fmt.Errorf("load receipted rules regime stage projection: %w", err)
@@ -488,7 +473,7 @@ func (s *Server) publishRulesRegimeStageProjection(ctx context.Context, publicat
 	if err != nil {
 		return fmt.Errorf("decode receipted rules regime stage projection: %w", err)
 	}
-	if !exactRegimeSnapshotPublication(state.publication, publication) {
+	if !regimecore.ExactSnapshotPublication(state.publication, publication) {
 		return fmt.Errorf("rules regime stage projection does not match receipted snapshot revision %d", publication.Revision)
 	}
 	state = state.withoutProjectionHistory()
@@ -640,7 +625,7 @@ func findRegimeDecisionProjectionEvent(events []corestore.EventRecord, revision 
 	return found, line, count == 1, nil
 }
 
-func validateRegimeDecisionProjectionEvent(event corestore.EventRecord, line regimeDecisionLine, snapshot *rpc.RegimeSnapshotResult, publication regimeSnapshotPublication) error {
+func validateRegimeDecisionProjectionEvent(event corestore.EventRecord, line regimeDecisionLine, snapshot *rpc.RegimeSnapshotResult, publication regimecore.SnapshotPublication) error {
 	wantKey := fmt.Sprintf("%s:snapshot:%020d", coreEventRegimeDecision, publication.Revision)
 	if event.EventKey != wantKey || line.SnapshotRevision != publication.Revision {
 		return fmt.Errorf("regime decision event key/revision mismatch at snapshot revision %d", publication.Revision)
@@ -692,7 +677,7 @@ func validateRegimeDecisionProjectionEvent(event corestore.EventRecord, line reg
 // may skip only while an exact prior event remains inside the hourly heartbeat
 // window; the durable marker then records that the missing revision event is
 // intentional rather than a crash gap.
-func regimeDecisionPublicationCanSkip(events []corestore.EventRecord, publication regimeSnapshotPublication, plan regimeProjectionPlan) (bool, error) {
+func regimeDecisionPublicationCanSkip(events []corestore.EventRecord, publication regimecore.SnapshotPublication, plan regimeProjectionPlan) (bool, error) {
 	if plan.previous == nil || plan.previousDecision == regimeDecisionEventDisabled ||
 		plan.previous.Fingerprint != publication.Fingerprint {
 		return false, nil
@@ -708,7 +693,7 @@ func regimeDecisionPublicationCanSkip(events []corestore.EventRecord, publicatio
 // not accept a same-fingerprint event older than the heartbeat or a loose event
 // tuple: restart recovery must distinguish an intentional skip from missing
 // evidence using only durable state.
-func regimeDecisionSkipAnchorEligible(events []corestore.EventRecord, publication regimeSnapshotPublication) (bool, error) {
+func regimeDecisionSkipAnchorEligible(events []corestore.EventRecord, publication regimecore.SnapshotPublication) (bool, error) {
 	for _, event := range slices.Backward(events) {
 		var line regimeDecisionLine
 		if err := json.Unmarshal(event.PayloadJSON, &line); err != nil {
@@ -732,7 +717,7 @@ func regimeDecisionSkipAnchorEligible(events []corestore.EventRecord, publicatio
 	return false, nil
 }
 
-func validatePriorRegimeDecisionDisposition(events []corestore.EventRecord, publication regimeSnapshotPublication, disposition string) error {
+func validatePriorRegimeDecisionDisposition(events []corestore.EventRecord, publication regimecore.SnapshotPublication, disposition string) error {
 	event, line, ok, err := findRegimeDecisionProjectionEvent(events, publication.Revision)
 	if err != nil {
 		return err
@@ -768,7 +753,7 @@ func validatePriorRegimeDecisionDisposition(events []corestore.EventRecord, publ
 }
 
 func (s *Server) loadRegimeDecisionProjectionState(ctx context.Context) (regimeDecisionProjectionState, bool, corestore.StateDocument, error) {
-	doc, ok, err := s.coreStore.GetStateDocument(ctx, daemonStateScope, regimeDecisionProjectionStateKind)
+	doc, ok, err := s.coreStore.GetStateDocument(ctx, stateio.DaemonStateScope, regimeDecisionProjectionStateKind)
 	if err != nil || !ok {
 		return regimeDecisionProjectionState{}, ok, doc, err
 	}
@@ -791,14 +776,14 @@ func (s *Server) loadRegimeDecisionProjectionState(ctx context.Context) (regimeD
 	if state.Version == regimeDecisionProjectionStatePrevious && state.DecisionEvent == regimeDecisionEventSkippedUnchanged {
 		validDisposition = false
 	}
-	if !validVersion || validateRegimeSnapshotPublication(publication) != nil || !validDisposition {
+	if !validVersion || regimecore.ValidateSnapshotPublication(publication) != nil || !validDisposition {
 		return regimeDecisionProjectionState{}, false, doc, errors.New("decode regime decision projection marker: invalid state")
 	}
 	return state, true, doc, nil
 }
 
-func regimeDecisionProjectionPublication(state regimeDecisionProjectionState) regimeSnapshotPublication {
-	return regimeSnapshotPublication{
+func regimeDecisionProjectionPublication(state regimeDecisionProjectionState) regimecore.SnapshotPublication {
+	return regimecore.SnapshotPublication{
 		Revision: state.SnapshotRevision, PublishedAt: state.SnapshotPublishedAt.UTC(), Fingerprint: state.SnapshotFingerprint,
 	}
 }
@@ -815,13 +800,13 @@ func regimeDecisionProjectionPosition(state regimeDecisionProjectionState, exist
 	}
 	publication := regimeDecisionProjectionPublication(state)
 	switch {
-	case exactRegimeSnapshotPublication(publication, plan.publication):
+	case regimecore.ExactSnapshotPublication(publication, plan.publication):
 		return regimeProjectionCurrent, nil
 	case publication.Revision > plan.publication.Revision:
 		return 0, fmt.Errorf("regime decision projection marker revision %d is ahead of snapshot revision %d", publication.Revision, plan.publication.Revision)
 	case publication.Revision == plan.publication.Revision:
 		return 0, fmt.Errorf("regime decision projection marker diverges at snapshot revision %d", plan.publication.Revision)
-	case plan.previous != nil && exactRegimeSnapshotPublication(publication, *plan.previous):
+	case plan.previous != nil && regimecore.ExactSnapshotPublication(publication, *plan.previous):
 		if state.DecisionEvent != plan.previousDecision {
 			return 0, fmt.Errorf("regime decision projection marker disposition diverges from receipted revision %d", plan.previous.Revision)
 		}
@@ -833,7 +818,7 @@ func regimeDecisionProjectionPosition(state regimeDecisionProjectionState, exist
 	}
 }
 
-func (s *Server) persistRegimeDecisionProjectionState(ctx context.Context, doc corestore.StateDocument, exists bool, publication regimeSnapshotPublication, disposition string) error {
+func (s *Server) persistRegimeDecisionProjectionState(ctx context.Context, doc corestore.StateDocument, exists bool, publication regimecore.SnapshotPublication, disposition string) error {
 	state := regimeDecisionProjectionState{
 		Version: regimeDecisionProjectionStateVersion, SnapshotRevision: publication.Revision,
 		SnapshotPublishedAt: publication.PublishedAt.UTC(), SnapshotFingerprint: publication.Fingerprint,
@@ -848,7 +833,7 @@ func (s *Server) persistRegimeDecisionProjectionState(ctx context.Context, doc c
 		expectedRevision = doc.Revision
 	}
 	if _, err := s.coreStore.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
-		ScopeKey: daemonStateScope, Kind: regimeDecisionProjectionStateKind,
+		ScopeKey: stateio.DaemonStateScope, Kind: regimeDecisionProjectionStateKind,
 		ExpectedRevision: expectedRevision, JSON: raw,
 	}); err != nil {
 		return fmt.Errorf("persist regime decision projection marker: %w", err)

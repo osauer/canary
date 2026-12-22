@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/mandate"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
@@ -47,7 +48,7 @@ func TestReductionUsesRulebookIndexPutClassification(t *testing.T) {
 				}
 			}
 			input := budgetGovernorInput{Rulebook: pol, NLVBase: in.NLVBase, AccountBaseCurrency: "USD"}
-			rows, _ := engine.budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, input, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now)
+			rows, _ := engine.budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, input, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 			if !protective && (premium.Status != risk.RuleStatusAct || len(rows) == 0) {
 				t.Errorf("closed=%t: directional size breach %s has %d reduction proposals", closed, premium.Status, len(rows))
 			}
@@ -82,7 +83,7 @@ func TestReductionUnknownIndexPutIsHeldWithoutCallingItProtection(t *testing.T) 
 	policy := budgetTestPolicy(rpc.BudgetReductionModeActive, 0, 0)
 	policy.Buckets.BudgetReduction.Basis = rpc.BudgetBasisRulebook
 	input := budgetGovernorInput{Rulebook: pol, NLVBase: new(100000.0), AccountBaseCurrency: "USD"}
-	rows, st := (&proposalEngine{}).budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, input, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, optionExitTestTime())
+	rows, st := (&proposalEngine{}).budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, input, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, optionExitTestTime())
 	if len(rows) != 0 || st.ProtectionLegs != 0 || st.ExcludedLegs != 1 {
 		t.Fatalf("unknown role lost: rows=%d status=%+v", len(rows), st)
 	}

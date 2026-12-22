@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -29,23 +30,23 @@ func closedMarketSnapshot(class string) *rpc.RegimeSnapshotResult {
 // failed refresh and stays named as stale.
 func TestClosedMarketFrozenRowsAreNotStale(t *testing.T) {
 	r := closedMarketSnapshot(rpc.RegimeFreshnessNotDue)
-	summary := buildRegimeSummary(r)
+	summary := regimecore.BuildSummary(r)
 	if strings.Contains(summary.PunchLine, "stale") {
 		t.Fatalf("punch line %q calls not-due closes stale", summary.PunchLine)
 	}
-	for _, w := range buildRegimeWarnings(r) {
+	for _, w := range regimecore.BuildWarnings(r) {
 		if w.Code == "vix_term_structure_stale" || w.Code == "usd_jpy_stale" {
 			t.Fatalf("warning %q raised for a not-due close", w.Code)
 		}
 	}
 
 	r = closedMarketSnapshot(rpc.RegimeFreshnessOverdue)
-	summary = buildRegimeSummary(r)
+	summary = regimecore.BuildSummary(r)
 	if !strings.Contains(summary.PunchLine, "volatility term structure and FX carry proxy are ranked from stale data") {
 		t.Fatalf("punch line %q hides an overdue frozen reading", summary.PunchLine)
 	}
 	codes := map[string]bool{}
-	for _, w := range buildRegimeWarnings(r) {
+	for _, w := range regimecore.BuildWarnings(r) {
 		codes[w.Code] = true
 	}
 	if !codes["vix_term_structure_stale"] || !codes["usd_jpy_stale"] {

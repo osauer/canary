@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -63,7 +64,7 @@ func TestCashSweepGermanRequestBoundCandidateAndReview(t *testing.T) {
 		t.Fatal("changed date reused review")
 	}
 	revision := func(p rpc.TradeProposal) string {
-		return proposalRevision(rpc.Fingerprint{Key: "synthetic"}, rpc.TradeProposalSourceFingerprints{}, brokerStateScope{Account: "DU1234567", Mode: "paper"}, []rpc.TradeProposal{p})
+		return proposalRevision(rpc.Fingerprint{Key: "synthetic"}, rpc.TradeProposalSourceFingerprints{}, stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}, []rpc.TradeProposal{p})
 	}
 	before := revision(row)
 	row.CashSweep = rpc.CloneProposalCashSweep(row.CashSweep)

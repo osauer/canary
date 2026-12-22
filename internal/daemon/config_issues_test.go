@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v4/internal/discover"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -72,10 +73,10 @@ func TestDaemonStartsOnAnUnreadableConfigPartAndReportsIt(t *testing.T) {
 	}
 
 	now := time.Now().UTC()
-	facts, _, covered, _ := alertShadowDataHealthFacts(alertShadowDataHealthInput{AsOf: now, GatewayPhase: alertShadowGatewayReady,
+	facts, _, covered, _ := alertshadow.DataHealthFacts(alertshadow.DataHealthInput{AsOf: now, GatewayPhase: alertshadow.GatewayReady,
 		Health: rpc.HealthResult{Connected: true, Subsystems: []rpc.SubsystemHealth{{Name: "storage", Status: "ready"}, sub,
 			{Name: "quote", Status: "ready"}, {Name: "history", Status: "ready"}, {Name: "chain", Status: "ready"}}}})
-	if !covered || len(facts) != 1 || facts[0].Root != "subsystem:config" || alertDataHealthPresentationCode(facts[0].Root) != rpc.AlertPresentationDataHealthConfig {
+	if !covered || len(facts) != 1 || facts[0].Root != "subsystem:config" || alertshadow.DataHealthPresentationCode(facts[0].Root) != rpc.AlertPresentationDataHealthConfig {
 		t.Fatalf("data-health facts = %+v (covered %v), want one config fact", facts, covered)
 	}
 	cancel()

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/discover"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -304,7 +305,7 @@ func TestFillQuoteStoredRecordsAreListedByAccountAndMode(t *testing.T) {
 func TestExecutionVisibilityIsProvenOnceAndKeepsItsTime(t *testing.T) {
 	t.Parallel()
 	rt := &fillQuoteRuntime{records: map[string]fillQuoteStored{}, claimed: map[string]bool{}}
-	scope := brokerStateScope{Account: "DU0000000", Mode: rpc.AccountModePaper}
+	scope := stateio.BrokerScope{Account: "DU0000000", Mode: rpc.AccountModePaper}
 	status := rpc.TradingStatus{Account: scope.Account, Mode: scope.Mode, ClientID: 15}
 	first := time.Date(2026, 10, 18, 11, 35, 0, 0, time.UTC)
 
@@ -328,7 +329,7 @@ func TestExecutionVisibilityIsProvenOnceAndKeepsItsTime(t *testing.T) {
 	if got := executionVisibility(7, rt.pollFor(other)); got.Visibility != rpc.ExecutionVisibilityUnproven || !got.ProvenAt.IsZero() {
 		t.Fatalf("another client id must start unproven: %+v", got)
 	}
-	rt.recordPoll(fillQuotePoll{scope: brokerStateScope{Account: "DU1234567", Mode: rpc.AccountModePaper}, clientID: 15, at: first.Add(2 * time.Minute), complete: true})
+	rt.recordPoll(fillQuotePoll{scope: stateio.BrokerScope{Account: "DU1234567", Mode: rpc.AccountModePaper}, clientID: 15, at: first.Add(2 * time.Minute), complete: true})
 	if got := executionVisibility(15, rt.pollFor(status)); got.Visibility != rpc.ExecutionVisibilityUnproven {
 		t.Fatalf("another account must not inherit the proof: %+v", got)
 	}

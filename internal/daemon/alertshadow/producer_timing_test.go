@@ -16,7 +16,7 @@ import (
 func TestSlowAlertObservationIsNamedWithWaitAndHold(t *testing.T) {
 	var mu sync.Mutex
 	var lines []string
-	c := &alertShadowComposer{warnf: func(format string, args ...any) {
+	c := &Composer{warnf: func(format string, args ...any) {
 		mu.Lock()
 		defer mu.Unlock()
 		lines = append(lines, fmt.Sprintf(format, args...))

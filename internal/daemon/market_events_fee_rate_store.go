@@ -38,7 +38,7 @@ func loadMarketEventFeeRateState(store *corestore.Store, now time.Time) (marketE
 	if err != nil || !ok {
 		return state, 0, err
 	}
-	if err := decodeStrictMarketEventJSON(doc.JSON, &state); err != nil {
+	if err := stateio.DecodeStrictJSON(doc.JSON, &state); err != nil {
 		return marketEventFeeRateState{}, 0, fmt.Errorf("decode TWS borrow-fee authority: %w", err)
 	}
 	if err := validateMarketEventFeeRateState(state, now); err != nil {
@@ -132,7 +132,7 @@ func validateMarketEventFeeRateRecord(key string, record marketEventFeeRateRecor
 		TradingClass: record.Contract.TradingClass, SecIDType: record.Contract.SecIDType, SecID: record.Contract.SecID,
 	}
 	normalized := normalizeFeeRateContract(contract)
-	if !validSHA256Fingerprint(record.ScopeFingerprint) || !validSHA256Fingerprint(record.IdentityFingerprint) || !validSHA256Fingerprint(record.ContractFingerprint) ||
+	if !stateio.ValidSHA256Fingerprint(record.ScopeFingerprint) || !stateio.ValidSHA256Fingerprint(record.IdentityFingerprint) || !stateio.ValidSHA256Fingerprint(record.ContractFingerprint) ||
 		key != record.ScopeFingerprint+":"+record.IdentityFingerprint ||
 		record.IdentityFingerprint != marketEventFeeRateIdentityFingerprint(normalized) ||
 		record.ContractFingerprint != marketEventFeeRateContractFingerprint(normalized) ||
@@ -175,9 +175,5 @@ func validMarketEventFeeRateFailure(failure *rpc.SourceFailure) bool {
 
 func validFeeRateStateKey(key string) bool {
 	parts := strings.Split(key, ":")
-	return len(parts) == 4 && parts[0] == "sha256" && parts[2] == "sha256" && len(parts[1]) == 64 && len(parts[3]) == 64 && validSHA256Fingerprint(parts[0]+":"+parts[1]) && validSHA256Fingerprint(parts[2]+":"+parts[3])
-}
-
-func validSHA256Fingerprint(value string) bool {
-	return stateio.ValidSHA256Fingerprint(value)
+	return len(parts) == 4 && parts[0] == "sha256" && parts[2] == "sha256" && len(parts[1]) == 64 && len(parts[3]) == 64 && stateio.ValidSHA256Fingerprint(parts[0]+":"+parts[1]) && stateio.ValidSHA256Fingerprint(parts[2]+":"+parts[3])
 }

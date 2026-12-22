@@ -17,6 +17,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -63,7 +64,7 @@ func newRulebookPolicyManager(path string, interval time.Duration, now func() ti
 	if interval <= 0 {
 		interval = 30 * time.Second
 	}
-	return &rulebookPolicyManager{path: expandUserPath(strings.TrimSpace(path)), reloadInterval: interval, now: now}
+	return &rulebookPolicyManager{path: stateio.ExpandUserPath(strings.TrimSpace(path)), reloadInterval: interval, now: now}
 }
 
 // rulebookPolicy returns the Rulebook policy in force. A daemon without the

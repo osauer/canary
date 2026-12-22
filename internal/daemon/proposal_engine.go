@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
@@ -33,7 +34,7 @@ type proposalEngine struct {
 	now                    func() time.Time
 	// scope resolves the connected broker session identity. Test seam;
 	// nil falls back to server.currentBrokerStateScope.
-	scope func() brokerStateScope
+	scope func() stateio.BrokerScope
 	// budgetInput resolves the risk constitution and its capital verdict for
 	// the premium budget governor. Test seam; nil reads the daemon's own
 	// risk-policy manager and capital state.
@@ -109,7 +110,7 @@ type proposalEngine struct {
 	// submitting record of this process from one a previous process left.
 	automatic      *automaticSubmissionStore
 	startedAt      time.Time
-	latchedForTest func(brokerStateScope) bool
+	latchedForTest func(stateio.BrokerScope) bool
 	// revalidateForTest replaces the live account/position revalidation
 	// (which needs a gateway) in hermetic tests of the submit path.
 	revalidateForTest func(ctx context.Context, key, revision string) (rpc.TradeProposal, []rpc.TradingBlocker, error)
@@ -819,7 +820,7 @@ func proposalSnapshotContentDigest(snap rpc.TradeProposalSnapshot) ([sha256.Size
 // under the scope resolved at refresh start would persist proposals labeled
 // with one session's identity but built from another's positions. Fail
 // closed with a proposal-free shell instead.
-func (e *proposalEngine) installScoped(snap rpc.TradeProposalSnapshot, scope brokerStateScope, show bool, thetaSuppressions []thetaSuppression) (rpc.TradeProposalSnapshot, error) {
+func (e *proposalEngine) installScoped(snap rpc.TradeProposalSnapshot, scope stateio.BrokerScope, show bool, thetaSuppressions []thetaSuppression) (rpc.TradeProposalSnapshot, error) {
 	if current := e.currentScope(); !sameBrokerScope(current, scope) {
 		shell := emptyProposalSnapshot(snap.AsOf)
 		shell.AutoTrade = snap.AutoTrade

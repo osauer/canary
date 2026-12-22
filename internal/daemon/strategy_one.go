@@ -12,6 +12,7 @@ import (
 	"github.com/osauer/canary/v4/internal/breadth/spx"
 	"github.com/osauer/canary/v4/internal/broker"
 	"github.com/osauer/canary/v4/internal/core"
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -130,7 +131,7 @@ func (s *Server) strategyOneATR(ctx context.Context, reads broker.Reads, sym, la
 	bars, fetched := s.regimeGateBars(ctx, reads, sym, strategyOneATRDays, now)
 	var kept []ibkrlib.HistoricalBar
 	for _, b := range bars {
-		d := historyBarSessionDate(b)
+		d := regimecore.HistoryBarSessionDate(b)
 		if d == "" || d > latest || (d == latest && fetched.Before(settled)) {
 			continue
 		}

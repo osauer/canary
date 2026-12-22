@@ -11,19 +11,6 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// SessionMarket is the exchange calendar the brief reads its session
-// from: the venue holding the largest share of the book's stock and option
-// value among the calendars Canary embeds.
-func SessionMarket(pos *rpc.PositionsResult) marketcal.Market {
-	return briefSessionMarket(pos)
-}
-
-// ListingMarket maps a contract's primary exchange, exchange, and currency
-// to its exchange calendar.
-func ListingMarket(primaryExch, exchange, currency string) marketcal.Market {
-	return listingMarket(primaryExch, exchange, currency)
-}
-
 // VenueMarket maps an IBKR venue code to a Canary market calendar.
 func VenueMarket(venue string) (marketcal.Market, bool) {
 	switch strings.ToUpper(strings.TrimSpace(venue)) {
@@ -48,11 +35,10 @@ func VenueMarket(venue string) (marketcal.Market, bool) {
 	}
 }
 
-func venueMarket(venue string) (marketcal.Market, bool) {
-	return VenueMarket(venue)
-}
-
-func briefSessionMarket(pos *rpc.PositionsResult) marketcal.Market {
+// SessionMarket is the exchange calendar the brief reads its session
+// from: the venue holding the largest share of the book's stock and option
+// value among the calendars Canary embeds.
+func SessionMarket(pos *rpc.PositionsResult) marketcal.Market {
 	if pos == nil {
 		return marketcal.MarketUSEquity
 	}
@@ -62,7 +48,7 @@ func briefSessionMarket(pos *rpc.PositionsResult) marketcal.Market {
 			if !rpc.PositionQuotesAsStock(p) && !strings.EqualFold(p.SecType, rpc.SecTypeOption) && !strings.EqualFold(p.SecType, "OPT") {
 				continue
 			}
-			weights[listingMarket(p.PrimaryExch, p.Exchange, p.Currency)] += positionWeight(p)
+			weights[ListingMarket(p.PrimaryExch, p.Exchange, p.Currency)] += positionWeight(p)
 		}
 	}
 	best, bestWeight := marketcal.MarketUSEquity, weights[marketcal.MarketUSEquity]
@@ -87,13 +73,13 @@ func positionWeight(p rpc.PositionView) float64 {
 	return 1
 }
 
-// listingMarket is venueMarket with the contract currency as the fallback
+// ListingMarket is VenueMarket with the contract currency as the fallback
 // for a row IBKR reports without a listing venue, as option rows often are.
 // Tokyo is TSEJ in IBKR's naming; TSE is Toronto and stays on the US default
 // like every venue without a calendar.
-func listingMarket(primaryExch, exchange, currency string) marketcal.Market {
+func ListingMarket(primaryExch, exchange, currency string) marketcal.Market {
 	for _, venue := range []string{primaryExch, exchange} {
-		if market, ok := venueMarket(venue); ok {
+		if market, ok := VenueMarket(venue); ok {
 			return market
 		}
 	}

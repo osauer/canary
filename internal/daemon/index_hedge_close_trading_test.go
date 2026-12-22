@@ -35,7 +35,7 @@ func TestHedgeClosePreAuthorisedSubmitsAfterTheVeto(t *testing.T) {
 	revision := rig.install(prop)
 	rig.cycle()
 	rec := rig.record(prop.Key, revision)
-	if rec.Bucket != preAuthorisedBucketMandateReduction || rec.LatchSkippedWindow {
+	if rec.Bucket != rpc.PreAuthorisedBucketMandateReduction || rec.LatchSkippedWindow {
 		t.Fatalf("record = %+v", rec)
 	}
 	rig.notice(rec)

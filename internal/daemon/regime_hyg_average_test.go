@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -127,10 +128,10 @@ func TestHYGUnsettledBarNeverMovesTheAverage(t *testing.T) {
 	}
 
 	evening := time.Date(2026, 8, 11, 20, 0, 0, 0, ny) // the session has settled
-	if kept := settledBarsAt(bars, inSession, evening); historyBarSessionDate(kept[len(kept)-1]) != "2026-08-10" {
+	if kept := settledBarsAt(bars, inSession, evening); regimecore.HistoryBarSessionDate(kept[len(kept)-1]) != "2026-08-10" {
 		t.Errorf("a copy fetched mid-session kept its partial bar after the close")
 	}
-	if kept := settledBarsAt(bars, evening, evening); historyBarSessionDate(kept[len(kept)-1]) != "2026-08-11" {
+	if kept := settledBarsAt(bars, evening, evening); regimecore.HistoryBarSessionDate(kept[len(kept)-1]) != "2026-08-11" {
 		t.Errorf("a copy fetched after the settle lost the settled bar")
 	}
 
@@ -155,14 +156,14 @@ func TestHYGBandEntersAndLeavesOnClosesOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	streaks := NewStreakStore(t.TempDir()).CloneForRegimeEvaluation()
+	streaks := regimecore.NewStreakStore(t.TempDir()).CloneForRegimeEvaluation()
 	evaluate := func(day time.Time, now, close, spyClose float64) *rpc.RegimeSnapshotResult {
 		res := &rpc.RegimeSnapshotResult{AsOf: day, HYGSPYDivergence: rpc.RegimeHYGSPYDivergence{
 			Status: rpc.RegimeStatusOK, HYGPrice: new(now), HYGDataType: "live", HYG50DMA: new(40.0),
 			SPYPrice: new(spyClose), SPY52WHigh: new(100.0),
 			HYGClose: new(close), SPYClose: new(spyClose), SPYClose52WHigh: new(100.0), CloseSession: day.AddDate(0, 0, -1).Format("2006-01-02"),
 		}}
-		annotateRegimeMetadata(res, (&Server{}).populateStreaksWithStore(res, streaks))
+		regimecore.AnnotateMetadata(res, (&Server{}).populateStreaksWithStore(res, streaks))
 		return res
 	}
 	day := func(d int) time.Time { return time.Date(2026, 3, d, 12, 0, 0, 0, ny) }

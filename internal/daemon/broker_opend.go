@@ -14,6 +14,7 @@ import (
 	"github.com/osauer/canary/v4/internal/broker"
 	brokerOpenD "github.com/osauer/canary/v4/internal/broker/opend"
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/discover"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/pkg/futu"
@@ -306,7 +307,7 @@ func (s *Server) opendAccountSummary(ctx context.Context) (*rpc.AccountResult, a
 }
 
 // opendPositions serves the positions read from OpenD's position list.
-func (s *Server) opendPositions(ctx context.Context, p rpc.PositionsListParams, portfolioHealth *ibkrlib.PortfolioStreamHealth, expectedScope brokerStateScope) (*rpc.PositionsResult, error) {
+func (s *Server) opendPositions(ctx context.Context, p rpc.PositionsListParams, portfolioHealth *ibkrlib.PortfolioStreamHealth, expectedScope stateio.BrokerScope) (*rpc.PositionsResult, error) {
 	binding, ok := s.opendBroker.opend.Capture()
 	if !ok {
 		return nil, s.sessionUnavailableError()
@@ -416,7 +417,7 @@ func (s *Server) opendPositions(ctx context.Context, p rpc.PositionsListParams, 
 	res.Authority.PortfolioComplete = wantSym == "" && strings.TrimSpace(p.Type) == "" && len(res.NotServed) == 0 && currentPortfolioAuthority(res.Authority)
 	authorityScope := expectedScope
 	if !s.opendBroker.opend.Current(binding) || !sameBrokerScope(expectedScope, s.currentBrokerStateScope()) {
-		authorityScope = brokerStateScope{}
+		authorityScope = stateio.BrokerScope{}
 		res.Authority.Availability = rpc.AccountDataUnavailable
 		res.Authority.Freshness = rpc.AccountDataFreshnessUnknown
 		res.Authority.Reason = rpc.AccountDataReasonSessionChanged

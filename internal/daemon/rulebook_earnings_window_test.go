@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/earnings"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
@@ -31,12 +32,12 @@ func TestAssembleEarningsCarriesTheWindowVerdict(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	cache := newEarningsCacheMemory(nil, nil)
+	cache := earnings.NewCacheMemory(nil, nil)
 	cache.SetClockForTest(func() time.Time { return now })
-	cache.SetSymbolStateForTest("UNDATED", earningsSymbolState{
-		Resolution: earningsResolution{Status: rpc.EarningsStatusNoDatePublished, Reason: rpc.EarningsStatusNoDatePublished},
-		Providers: map[string]earningsProviderState{earningsNasdaqProvider: {
-			LastAttempt: earningsProviderAttempt{Status: rpc.EarningsStatusNoDatePublished, AttemptedAt: now, CompletedAt: now, ParserContractVersion: earningsNasdaqParserContract},
+	cache.SetSymbolStateForTest("UNDATED", earnings.SymbolState{
+		Resolution: earnings.Resolution{Status: rpc.EarningsStatusNoDatePublished, Reason: rpc.EarningsStatusNoDatePublished},
+		Providers: map[string]earnings.ProviderState{earnings.NasdaqProvider: {
+			LastAttempt: earnings.ProviderAttempt{Status: rpc.EarningsStatusNoDatePublished, AttemptedAt: now, CompletedAt: now, ParserContractVersion: earnings.NasdaqParserContract},
 		}},
 		UpdatedAt: now,
 	})

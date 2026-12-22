@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -20,7 +21,7 @@ import (
 // v3.46.2 refusing such a store with "regime decision projection content
 // mismatch". Synthetic values only.
 
-func laterBuildSnapshot(t *testing.T) (*rpc.RegimeSnapshotResult, regimeSnapshotPublication) {
+func laterBuildSnapshot(t *testing.T) (*rpc.RegimeSnapshotResult, regimecore.SnapshotPublication) {
 	t.Helper()
 	asOf := time.Date(2026, 3, 18, 15, 0, 0, 0, time.UTC)
 	snapshot := regimeSnapshotCacheFixture(asOf, "later-build")
@@ -33,21 +34,21 @@ func laterBuildSnapshot(t *testing.T) (*rpc.RegimeSnapshotResult, regimeSnapshot
 		Eligibility: &rpc.RegimeEligibility{Eligible: true, Latched: true},
 	}
 	snapshot.Fingerprint = rpc.BuildRegimeFingerprint(snapshot)
-	return snapshot, regimeSnapshotPublication{Revision: 7, PublishedAt: asOf, Fingerprint: snapshot.Fingerprint}
+	return snapshot, regimecore.SnapshotPublication{Revision: 7, PublishedAt: asOf, Fingerprint: snapshot.Fingerprint}
 }
 
 func TestStartReplacesAStreakValueALaterBuildMeasuredDifferently(t *testing.T) {
 	snapshot, publication := laterBuildSnapshot(t)
 	plan := regimeProjectionPlan{publication: publication}
 	// The later build stored the settled close; this build measures the price.
-	stored := StreakEntry{
+	stored := regimecore.StreakEntry{
 		LastBand: "red", SinceDate: "2026-03-06", LastSession: "2026-03-18",
 		Sessions: 9, LastValue: 41.55, EligibleLatched: true,
 	}
 	store := openRegimeSnapshotTestStore(t)
-	projectionRecoverySeedStreakStore(t, store, publication, map[string]StreakEntry{StreakKeyHYGSPY: stored})
+	projectionRecoverySeedStreakStore(t, store, publication, map[string]regimecore.StreakEntry{regimecore.StreakKeyHYGSPY: stored})
 
-	restarted := NewStreakStore("")
+	restarted := regimecore.NewStreakStore("")
 	if err := restarted.UseCoreStore(store); err != nil {
 		t.Fatal(err)
 	}
@@ -57,14 +58,14 @@ func TestStartReplacesAStreakValueALaterBuildMeasuredDifferently(t *testing.T) {
 	want := stored
 	want.LastValue = 41.20
 	// The replacement is durable: a second start reads it back unchanged.
-	again := NewStreakStore("")
+	again := regimecore.NewStreakStore("")
 	if err := again.UseCoreStore(store); err != nil {
 		t.Fatal(err)
 	}
 	if err := again.ReconcileRegimeProjection(t.Context(), snapshot, plan.streakPlan()); err != nil {
 		t.Fatalf("second start: %v", err)
 	}
-	got, _ := again.EntryForTest(StreakKeyHYGSPY)
+	got, _ := again.EntryForTest(regimecore.StreakKeyHYGSPY)
 	if got != want {
 		t.Fatalf("streak after start %+v, want %+v (only the last value replaced)", got, want)
 	}
@@ -74,7 +75,7 @@ func TestStartReplacesAStreakValueALaterBuildMeasuredDifferently(t *testing.T) {
 	unlatched := stored
 	unlatched.EligibleLatched = false
 	damaged := projectionRecoverySeedStreakStore(t, openRegimeSnapshotTestStore(t), publication,
-		map[string]StreakEntry{StreakKeyHYGSPY: unlatched})
+		map[string]regimecore.StreakEntry{regimecore.StreakKeyHYGSPY: unlatched})
 	err := damaged.ReconcileRegimeProjection(t.Context(), snapshot, plan.streakPlan())
 	if err == nil || !strings.Contains(err.Error(), "content mismatch") {
 		t.Fatalf("stored streak without its latch err=%v, want a content mismatch", err)
@@ -92,9 +93,9 @@ func TestStartAcceptsADecisionLineALaterBuildRendered(t *testing.T) {
 		}, line
 	}
 	closeMeasured := func(line *regimeDecisionLine) {
-		row := line.Indicators[StreakKeyHYGSPY]
+		row := line.Indicators[regimecore.StreakKeyHYGSPY]
 		row.Value = new(41.55)
-		line.Indicators[StreakKeyHYGSPY] = row
+		line.Indicators[regimecore.StreakKeyHYGSPY] = row
 	}
 
 	record, line := event(func(line *regimeDecisionLine) {

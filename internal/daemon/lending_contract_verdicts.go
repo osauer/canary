@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strconv"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 )
 
 // A conID that IBKR stops defining does not come back: a relisting gets a new
@@ -60,7 +62,7 @@ func (s *Server) loadLendingContractVerdicts() {
 	}
 	verdicts := map[int]time.Time{}
 	if s.coreStore != nil {
-		raw, ok, err := loadMarketState(s.coreStore, lendingContractVerdictScope, lendingContractVerdictKind)
+		raw, ok, err := stateio.LoadMarketState(s.coreStore, lendingContractVerdictScope, lendingContractVerdictKind)
 		var doc lendingContractVerdictDoc
 		if err == nil && ok && (json.Unmarshal(raw, &doc) != nil || doc.Version != 1) {
 			err = errors.New("unreadable document")
@@ -103,7 +105,7 @@ func (s *Server) persistLendingContractVerdicts(ctx context.Context, now time.Ti
 	cache.mu.Unlock()
 	raw, err := json.Marshal(doc)
 	if err == nil {
-		err = saveMarketDocument(ctx, s.coreStore, lendingContractVerdictScope, lendingContractVerdictKind, raw)
+		err = stateio.SaveMarketDocument(ctx, s.coreStore, lendingContractVerdictScope, lendingContractVerdictKind, raw)
 	}
 	if err != nil && s.logger != nil {
 		s.logger.Warnf("lending market: recording contract verdicts failed: %v", err)

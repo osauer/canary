@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/mandate"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
@@ -20,7 +22,7 @@ import (
 // its first reading (so the mandate's series and the brake's differ by the
 // flows at the start), then read 300,000, a single higher print of 301,000
 // and, five minutes after that, 300,400.
-func brakeMandateStore(t *testing.T, c *risk.Constitution) (*riskCapitalStore, time.Time) {
+func brakeMandateStore(t *testing.T, c *risk.Constitution) (*riskcapital.Store, time.Time) {
 	t.Helper()
 	st := newTestRiskCapitalStore(t)
 	st.SetNow(func() time.Time { return mandateTestNow })
@@ -35,13 +37,13 @@ func brakeMandateStore(t *testing.T, c *risk.Constitution) (*riskCapitalStore, t
 	return st, at
 }
 
-func brakeMandateDrawdowns(t *testing.T, st *riskCapitalStore, c *risk.Constitution) (brake float64, capital mandate.Capital) {
+func brakeMandateDrawdowns(t *testing.T, st *riskcapital.Store, c *risk.Constitution) (brake float64, capital mandate.Capital) {
 	t.Helper()
 	rep := st.Report(c, nil, testLiveObserveScope)
 	if rep.DrawdownBase == nil {
 		t.Fatalf("the capital report has no drawdown: %+v", rep)
 	}
-	capital, _ = st.MandateCapitalForScope(c, brokerStateScope{}, mandateTestNow)
+	capital, _ = st.MandateCapitalForScope(c, stateio.BrokerScope{}, mandateTestNow)
 	if !capital.Known {
 		t.Fatalf("the mandate's capital is unknown: %v", capital.Reasons)
 	}
@@ -144,7 +146,7 @@ func TestBrakePeakSourceChangeIsJournaled(t *testing.T) {
 // brakeJournalKinds reads the risk policy journal's entries of one kind.
 func brakeJournalKinds(t *testing.T, kind string) []map[string]any {
 	t.Helper()
-	path, err := defaultTradingStatePath(riskPolicyJournalFile)
+	path, err := stateio.DefaultTradingStatePath(riskcapital.RiskPolicyJournal)
 	if err != nil {
 		t.Fatal(err)
 	}

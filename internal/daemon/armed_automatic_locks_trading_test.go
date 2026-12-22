@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -72,14 +73,14 @@ func TestArmedAutomaticLockFullPositionShrinkReachesBroker(t *testing.T) {
 			}
 			original := broker.orders[0]
 			ratchet := original.TrailStopPrice + 0.1
-			rig.server.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+			rig.server.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
 				return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: rig.now, Orders: []ibkrlib.OrderLifecycleEvent{{Type: ibkrlib.OrderLifecycleEventOpenOrder,
 					OrderID: original.OrderID, ClientID: original.ClientID, ClientIDPresent: true, Account: scope.Account, ConID: 101, Symbol: "SYN", SecType: "STK", Currency: "USD",
 					Action: rpc.OrderActionSell, OrderType: original.OrderType, TIF: original.TIF, TriggerMethod: original.TriggerMethod, OutsideRth: original.OutsideRth,
 					TotalQuantity: 100, Remaining: 100 - tc.filled, Filled: tc.filled, TrailStopPrice: ratchet, TrailingPercent: original.TrailingPercent, AuxPrice: original.AuxPrice, Status: "Submitted"}}}, scope, nil
 			}
 			position = tc.position
-			rig.server.testSeams.protectiveStopGuardPositionsForTest = func(context.Context, brokerStateScope) ([]*ibkrlib.RawPosition, bool) {
+			rig.server.testSeams.protectiveStopGuardPositionsForTest = func(context.Context, stateio.BrokerScope) ([]*ibkrlib.RawPosition, bool) {
 				return []*ibkrlib.RawPosition{{Account: scope.Account, Position: position, Contract: ibkrlib.Contract{ConID: 101, Symbol: "SYN", SecType: "STK", Currency: "USD"}}}, true
 			}
 			lock := rpc.AutomaticLock{Scope: "position", Symbol: "SYN", ConID: 101, AccountID: scope.Account, AccountMode: scope.Mode}

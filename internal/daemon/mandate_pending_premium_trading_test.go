@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/mandate"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkr "github.com/osauer/canary/v4/pkg/ibkr"
@@ -26,7 +27,7 @@ func TestMandatePendingPremiumBlocksStackedPlacements(t *testing.T) {
 	s.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 		return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true}, nil
 	}
-	s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+	s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, stateio.BrokerScope, error) {
 		return ibkr.OpenOrderSnapshot{Complete: true, AsOf: s.orderNow()}, s.currentBrokerStateScope(), nil
 	}
 	nextID, sent := 1000, 0
@@ -116,7 +117,7 @@ func TestMandatePendingPremiumNewTimestampDoesNotProveFilledQuantity(t *testing.
 				event.StrategyGroup = &rpc.StrategyOrderDraft{Legs: []rpc.StrategyOrderLeg{{Contract: p.Contract, Ratio: 1, Action: "BUY", Quantity: 5}}}
 			}
 			if kind == "external partial" {
-				s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+				s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, stateio.BrokerScope, error) {
 					return ibkr.OpenOrderSnapshot{Complete: true, AsOf: s.orderNow(), Orders: []ibkr.OrderLifecycleEvent{{Type: ibkr.OrderLifecycleEventOpenOrder, OrderID: 1002, ClientID: 77, ClientIDPresent: true, Account: s.currentBrokerStateScope().Account, Symbol: "SYNA", SecType: "OPT", ConID: 9009, Currency: "EUR", Multiplier: 100, Action: "BUY", OrderType: "LMT", LimitPrice: 8, TotalQuantity: 6, Filled: 5, Remaining: 1, Status: "Submitted"}}}, s.currentBrokerStateScope(), nil
 				}
 			} else if err := s.orders.orderJournal.Append(event); err != nil {

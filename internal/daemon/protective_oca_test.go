@@ -9,11 +9,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
-var ocaTestScope = brokerStateScope{Account: "DU1234567", Mode: rpc.AccountModePaper}
+var ocaTestScope = stateio.BrokerScope{Account: "DU1234567", Mode: rpc.AccountModePaper}
 
 func ocaTestStopView(ref string, orderID int, qty float64, group string, updated time.Time) rpc.OrderView {
 	v := rpc.OrderView{OrderRef: ref, PreviewTokenID: "tok-" + ref, ReservedOrderID: orderID, ClientID: 31, Account: "DU1234567",
@@ -144,7 +145,7 @@ func TestOCAMembershipSurvivesJournalReplay(t *testing.T) {
 	}
 	if view := untrackedOrderView(ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, OrderID: 9, Symbol: "SYW", SecType: "STK",
 		ConID: 910001, Action: rpc.OrderActionSell, OrderType: rpc.OrderTypeTRAIL, TotalQuantity: 70, Remaining: 70, Status: "Submitted",
-		OcaGroup: "owner-group", OcaType: 1}, brokerStateScope{Account: "DU1234567", Mode: rpc.AccountModePaper}, now); view.OCAGroup != "owner-group" || view.OCAType != 1 {
+		OcaGroup: "owner-group", OcaType: 1}, stateio.BrokerScope{Account: "DU1234567", Mode: rpc.AccountModePaper}, now); view.OCAGroup != "owner-group" || view.OCAType != 1 {
 		t.Fatalf("untracked view = %+v, want the hand order's group reported", view)
 	}
 }

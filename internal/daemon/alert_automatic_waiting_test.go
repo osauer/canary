@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -33,7 +34,7 @@ func TestAutomaticWaitingRecordsKeepTheirNoticeOpen(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	notices := func() []automaticNoticeKey {
+	notices := func() []alertshadow.AutomaticNotice {
 		t.Helper()
 		got := rig.engine.automaticPendingNotices(rig.scope)
 		if len(got) != 1 || got[0].Key != prop.Key || got[0].Revision != revision {
@@ -55,12 +56,12 @@ func TestAutomaticWaitingRecordsKeepTheirNoticeOpen(t *testing.T) {
 	}
 	mutate(automaticEventHeld, func(r *automaticSubmissionRecord) { r.HeldAt, r.HoldReason = rig.now, automaticHoldHandOrder })
 	heldHand := notices()
-	if heldHand[0].Hold != automaticNoticeHoldHandOrder {
+	if heldHand[0].Hold != alertshadow.AutomaticNoticeHoldHandOrder {
 		t.Fatalf("hand-order hold notice = %+v", heldHand[0])
 	}
 	mutate(automaticEventHeld, func(r *automaticSubmissionRecord) { r.HoldReason = automaticHoldUnavailable })
 	heldUnverified := notices()
-	if heldUnverified[0].Hold != automaticNoticeHoldUnverified {
+	if heldUnverified[0].Hold != alertshadow.AutomaticNoticeHoldUnverified {
 		t.Fatalf("unverified hold notice = %+v", heldUnverified[0])
 	}
 	mutate(automaticEventSubmitted, func(r *automaticSubmissionRecord) {
@@ -74,21 +75,21 @@ func TestAutomaticWaitingRecordsKeepTheirNoticeOpen(t *testing.T) {
 	// while the copy follows the wait, and only an empty waiting set recovers.
 	store := openAlertRegistryTestStore(t, alertRegistryTestPath(t))
 	defer func() { _ = store.Close() }()
-	registry, err := newAlertEpisodeRegistry(t.Context(), store)
+	registry, err := alertshadow.NewEpisodeRegistry(t.Context(), store)
 	if err != nil {
 		t.Fatal(err)
 	}
-	composer := newAlertShadowComposer(registry)
+	composer := alertshadow.NewComposer(registry)
 	scope := alertShadowTestBrokerScope(t)
 	base := time.Date(2026, 9, 26, 7, 0, 0, 0, time.UTC)
 	clock := base
 	composer.SetNowForTest(func() time.Time { return clock })
-	observe := func(at time.Time, notices ...automaticNoticeKey) *rpc.AlertCandidate {
+	observe := func(at time.Time, notices ...alertshadow.AutomaticNotice) *rpc.AlertCandidate {
 		t.Helper()
 		clock = at.Add(time.Second)
-		snapshot, err := composer.ObserveProtection(t.Context(), alertShadowProtectionInput{
+		snapshot, err := composer.ObserveProtection(t.Context(), alertshadow.ProtectionInput{
 			AsOf: at, EvidenceAsOf: at, OrderSnapshotAsOf: at, OrderSnapshotComplete: true,
-			OrderUniverse: protectionOrderUniverseJournaledAPI, Status: orderIntegrityHealthCurrent, Scope: scope,
+			OrderUniverse: alertshadow.ProtectionOrderUniverseJournaledAPI, Status: alertshadow.OrderIntegrityHealthCurrent, Scope: scope,
 			Summary: rpc.ProtectionCoverageSummary{
 				AsOf: at, Status: "ok", Counts: rpc.ProtectionCoverageCounts{Covered: 1},
 				ByUnderlying: []rpc.ProtectionCoverageRow{{Underlying: "AAA", State: rpc.ProtectionCoverageStateCovered}},
@@ -110,7 +111,7 @@ func TestAutomaticWaitingRecordsKeepTheirNoticeOpen(t *testing.T) {
 		t.Fatalf("pending notice candidate = %+v", open)
 	}
 	for i, step := range []struct {
-		notices []automaticNoticeKey
+		notices []alertshadow.AutomaticNotice
 		code    rpc.AlertPresentationCode
 	}{
 		{deferred, rpc.AlertPresentationProtectionAutoDeferred},

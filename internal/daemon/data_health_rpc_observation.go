@@ -4,9 +4,10 @@
 package daemon
 
 import (
+	"time"
+
 	"github.com/osauer/canary/v4/internal/broker"
 	"github.com/osauer/canary/v4/internal/rpc"
-	"time"
 )
 
 // Capture successful producer authority without issuing a second read. Market

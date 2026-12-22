@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/strategy"
@@ -90,7 +91,7 @@ func TestNoProposalSellsOneLegOfAHeldStrategy(t *testing.T) {
 	}
 	spread = pos.Strategies[0]
 
-	rows, _ := engine.generate(context.Background(), policy, status, acct, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, mandateTestNow)
+	rows, _ := engine.generate(context.Background(), policy, status, acct, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, mandateTestNow)
 	legs := map[int]bool{spreadLongPut: true, spreadShortPut: true}
 	var unit *rpc.TradeProposal
 	buckets := map[string]bool{}
@@ -229,7 +230,7 @@ func TestUnitTrimOfTwoPutLinesIsOneRowInsideThePlan(t *testing.T) {
 	for _, line := range plan.Lines {
 		least = math.Min(least, line.Sell)
 	}
-	rows, _ := engine.generate(context.Background(), policy, status, acct, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, mandateTestNow)
+	rows, _ := engine.generate(context.Background(), policy, status, acct, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, mandateTestNow)
 	units := 0
 	for _, p := range rows {
 		if p.Unit == nil {

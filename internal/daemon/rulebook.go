@@ -17,6 +17,9 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/broker"
+	"github.com/osauer/canary/v4/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v4/internal/daemon/earnings"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
@@ -46,7 +49,7 @@ const (
 )
 
 type rulebookCacheBinding struct {
-	scope          brokerStateScope
+	scope          stateio.BrokerScope
 	connector      *ibkrlib.Connector
 	connectorEpoch uint64
 	broker         ibkrlib.BrokerEvidenceBinding
@@ -677,9 +680,9 @@ func rulebookTapeSourceHealth(includeTape, sessionOpen, positionsHealthy bool, d
 	}
 }
 
-func rulebookAccountSourceHealth(scope brokerStateScope, account *rpc.AccountResult, authority accountSummaryAuthority, dailyPnLDue bool, completedAt time.Time) (risk.SourceState, rpc.SourceHealth) {
+func rulebookAccountSourceHealth(scope stateio.BrokerScope, account *rpc.AccountResult, authority accountSummaryAuthority, dailyPnLDue bool, completedAt time.Time) (risk.SourceState, rpc.SourceHealth) {
 	health := rpc.SourceHealth{Source: "account"}
-	if account == nil || !brokerScopeConcrete(scope) || !brokerScopeAccountConcrete(account.AccountID) ||
+	if account == nil || !brokerScopeConcrete(scope) || !stateio.BrokerScopeAccountConcrete(account.AccountID) ||
 		!strings.EqualFold(strings.TrimSpace(account.AccountID), strings.TrimSpace(scope.Account)) {
 		health.Status = "unavailable"
 		health.Notes = []string{"account snapshot is missing or belongs to another broker account"}
@@ -780,7 +783,7 @@ func rulebookBaseCurrency(raw string) (string, bool) {
 	return currency, true
 }
 
-func rulebookPortfolioSourceHealth(scope brokerStateScope, receipt ibkrlib.PortfolioStreamHealth, now time.Time) (risk.SourceState, rpc.SourceHealth) {
+func rulebookPortfolioSourceHealth(scope stateio.BrokerScope, receipt ibkrlib.PortfolioStreamHealth, now time.Time) (risk.SourceState, rpc.SourceHealth) {
 	evidenceAt := portfolioStreamEvidenceAsOf(receipt)
 	health := rpc.SourceHealth{
 		Source: "positions", AsOf: evidenceAt,
@@ -790,10 +793,10 @@ func rulebookPortfolioSourceHealth(scope brokerStateScope, receipt ibkrlib.Portf
 		health.AgeSeconds = int64(now.UTC().Sub(evidenceAt) / time.Second)
 	}
 	switch classifyPortfolioStreamHealth(scope, receipt, now) {
-	case orderIntegrityHealthCurrent:
+	case alertshadow.OrderIntegrityHealthCurrent:
 		health.Status = rpc.SourceStatusOK
 		return risk.SourceState{Healthy: true}, health
-	case orderIntegrityHealthStale:
+	case alertshadow.OrderIntegrityHealthStale:
 		health.Status = rpc.SourceStatusStale
 		health.Notes = []string{"portfolio stream receipt exceeded its freshness budget"}
 		return risk.SourceState{Reason: "positions_stale"}, health
@@ -834,7 +837,7 @@ func rulesEarningsSourceHealth(infos []rpc.EarningsInfo, now time.Time) (rpc.Sou
 			// degraded. The affected name's rules still read unknown — the
 			// row, not the source, carries the missing-date truth.
 			notes = append(notes, info.Symbol+": "+nonEmptyString(info.Reason, info.Status)+" (vendor definitive; disclosed gap)")
-		} else if info.Reason == earningsReasonSingleSource && !definitive && status == rpc.SourceStatusOK {
+		} else if info.Reason == earnings.ReasonSingleSource && !definitive && status == rpc.SourceStatusOK {
 			status = rpc.SourceStatusPartial
 		}
 		for _, provider := range info.Providers {
@@ -842,13 +845,13 @@ func rulesEarningsSourceHealth(infos []rpc.EarningsInfo, now time.Time) (rpc.Sou
 			// A permanently-unentitled provider is an account notice, never a
 			// source failure: it must neither stamp LastFailure/NextAttempt nor
 			// emit a per-symbol retained-issue note.
-			if earningsProviderUnentitled(provider.Status, failure) {
+			if earnings.ProviderUnentitled(provider.Status, failure) {
 				continue
 			}
 			if failure != nil && (lastFailure == nil || failure.FailedAt.After(lastFailure.FailedAt)) {
 				copyFailure := *failure
 				lastFailure = &copyFailure
-				nextAttempt = cloneTimePointer(provider.NextAttempt)
+				nextAttempt = earnings.CloneTimePointer(provider.NextAttempt)
 			}
 			if (resolved || definitive) && failure != nil {
 				retry := "retry=scheduled"
@@ -867,7 +870,7 @@ func rulesEarningsSourceHealth(infos []rpc.EarningsInfo, now time.Time) (rpc.Sou
 		}(); failure != nil && (lastFailure == nil || failure.FailedAt.After(lastFailure.FailedAt)) {
 			copyFailure := *failure
 			lastFailure = &copyFailure
-			nextAttempt = cloneTimePointer(info.Identity.NextAttempt)
+			nextAttempt = earnings.CloneTimePointer(info.Identity.NextAttempt)
 		}
 		if resolved && info.Identity != nil && info.Identity.NotApplicable && info.Identity.LastFailure != nil {
 			failure := info.Identity.LastFailure
@@ -896,14 +899,14 @@ func earningsSingleSourceDefinitive(info rpc.EarningsInfo) bool {
 	}
 	seenDefinitive := false
 	for _, provider := range info.Providers {
-		if provider.Provider != earningsNasdaqProvider && provider.Provider != earningsWSHProvider {
+		if provider.Provider != earnings.NasdaqProvider && provider.Provider != earnings.WSHProvider {
 			return false
 		}
 		if provider.Status == rpc.EarningsStatusDate || provider.Status == rpc.EarningsStatusNoDatePublished || provider.Status == rpc.EarningsStatusUnsupportedSecurity {
 			seenDefinitive = true
 			continue
 		}
-		if earningsProviderUnentitled(provider.Status, provider.LastFailure) || earningsProviderInfoSustainedFailure(provider) {
+		if earnings.ProviderUnentitled(provider.Status, provider.LastFailure) || earningsProviderInfoSustainedFailure(provider) {
 			continue
 		}
 		return false
@@ -925,7 +928,7 @@ func earningsProviderInfoSustainedFailure(provider rpc.EarningsProviderInfo) boo
 	if provider.NextAttempt == nil || failure.FailedAt.IsZero() {
 		return false
 	}
-	return provider.NextAttempt.Sub(failure.FailedAt) >= sourceRefusalRetryMax
+	return provider.NextAttempt.Sub(failure.FailedAt) >= earnings.SourceRefusalRetryMax
 }
 
 // mapRuleNames converts the positions snapshot into pure rule inputs. The
@@ -1128,23 +1131,6 @@ func rulebookExactStocksBySymbol(pos *rpc.PositionsResult) (map[string]rulebookE
 	return identities, true
 }
 
-// nonIssuerEarningsSecurityType is the closed vocabulary of held security types
-// that have no issuer earnings event at all, returning the canonical spelling so
-// the classification is auditable downstream. Equities and anything unrecognized
-// are excluded: an unknown type is not evidence that earnings do not apply.
-func nonIssuerEarningsSecurityType(secType string) (string, bool) {
-	switch strings.ToUpper(strings.TrimSpace(secType)) {
-	case rpc.SecTypeIndex, "IND":
-		return rpc.SecTypeIndex, true
-	case rpc.SecTypeFuture, "FUT":
-		return rpc.SecTypeFuture, true
-	case "FUND", "BOND", "BILL", "CASH", "CMDTY":
-		return strings.ToUpper(strings.TrimSpace(secType)), true
-	default:
-		return "", false
-	}
-}
-
 func isRulebookStockSecurityType(secType string) bool {
 	switch strings.ToUpper(strings.TrimSpace(secType)) {
 	case "STK", "STOCK", "ETF":
@@ -1242,9 +1228,9 @@ func trimFloat(v float64) string {
 func (s *Server) assembleEarnings(ctx context.Context, names []risk.NameInput, pol risk.RulebookPolicy, cal *marketcal.Calendar, now time.Time, allowRefresh bool) (map[string]risk.EarningsInput, []rpc.EarningsInfo) {
 	loc, _ := time.LoadLocation("America/New_York")
 	overrides := s.rulebookEarningsOverrides()
-	earnings := make(map[string]risk.EarningsInput, len(names))
+	bySymbol := make(map[string]risk.EarningsInput, len(names))
 	infos := make([]rpc.EarningsInfo, 0, len(names))
-	var toFetch []earningsRefreshTarget
+	var toFetch []earnings.RefreshTarget
 	for _, n := range names {
 		sym := strings.ToUpper(n.Symbol)
 		info := rpc.EarningsInfo{Symbol: sym, Source: "unknown", Reason: "not_observed"}
@@ -1260,7 +1246,7 @@ func (s *Server) assembleEarnings(ctx context.Context, names []risk.NameInput, p
 				hasOverride = false
 			}
 		}
-		view, observed := earningsResolutionView{}, false
+		view, observed := earnings.ResolutionView{}, false
 		if s.earningsState.earnings != nil {
 			if len(n.Legs) == 0 {
 				view, observed = s.earningsState.earnings.ResolutionForIdentity(sym, n.StockConID, n.StockSecType)
@@ -1287,12 +1273,12 @@ func (s *Server) assembleEarnings(ctx context.Context, names []risk.NameInput, p
 				info.Reason = terminal.Reason
 			case hasOverride || (observed && (view.Status == rpc.EarningsStatusDate || view.Status == rpc.EarningsStatusConflictingSources)):
 				info.Status = rpc.EarningsStatusConflictingSources
-				info.Reason = earningsTerminalReasonSourceConflict
+				info.Reason = earnings.TerminalReasonSourceConflict
 			default:
 				info.Source = "verified_terminal"
 				info.Status = rpc.EarningsStatusTerminalNonReporting
 				info.Reason = terminal.Reason
-				earnings[sym] = risk.EarningsInput{
+				bySymbol[sym] = risk.EarningsInput{
 					TerminalNonReporting: true,
 					Source:               "verified_terminal",
 					Reason:               terminal.Reason,
@@ -1300,8 +1286,8 @@ func (s *Server) assembleEarnings(ctx context.Context, names []risk.NameInput, p
 				infos = append(infos, info)
 				continue
 			}
-			earnings[sym] = risk.EarningsInput{Source: "verified_terminal", Reason: info.Reason}
-			toFetch = append(toFetch, earningsRefreshTarget{Symbol: sym, ConID: n.StockConID, SecType: n.StockSecType})
+			bySymbol[sym] = risk.EarningsInput{Source: "verified_terminal", Reason: info.Reason}
+			toFetch = append(toFetch, earnings.RefreshTarget{Symbol: sym, ConID: n.StockConID, SecType: n.StockSecType})
 			infos = append(infos, info)
 			continue
 		}
@@ -1309,9 +1295,9 @@ func (s *Server) assembleEarnings(ctx context.Context, names []risk.NameInput, p
 		if hasOverride && observed && view.Identity != nil && view.Identity.NotApplicable {
 			info.Source = "broker_identity"
 			info.Status = rpc.EarningsStatusConflictingSources
-			info.Reason = earningsReasonConflicting
-			earnings[sym] = risk.EarningsInput{Source: "broker_identity", Reason: earningsReasonConflicting}
-			toFetch = append(toFetch, earningsRefreshTarget{Symbol: sym, ConID: n.StockConID, SecType: n.StockSecType})
+			info.Reason = earnings.ReasonConflicting
+			bySymbol[sym] = risk.EarningsInput{Source: "broker_identity", Reason: earnings.ReasonConflicting}
+			toFetch = append(toFetch, earnings.RefreshTarget{Symbol: sym, ConID: n.StockConID, SecType: n.StockSecType})
 			infos = append(infos, info)
 			continue
 		}
@@ -1320,7 +1306,7 @@ func (s *Server) assembleEarnings(ctx context.Context, names []risk.NameInput, p
 			override.Source = "override"
 			override.Reason = "override"
 			override.SessionsUntil = sessionsUntil(cal, now.In(loc), override.Date)
-			earnings[sym] = override
+			bySymbol[sym] = override
 			info.Source = "override"
 			info.Status = rpc.EarningsStatusDate
 			info.Reason = "override"
@@ -1334,7 +1320,7 @@ func (s *Server) assembleEarnings(ctx context.Context, names []risk.NameInput, p
 		// only groups do not carry an underlying stock identity, so recognize the
 		// closed built-in index/fund vocabulary before polling issuer providers.
 		if secType, nonIssuer := rulebookIndexUnderlyingSecurityType(sym); nonIssuer {
-			earnings[sym] = risk.EarningsInput{NonIssuerSecurity: true, Source: "security_type",
+			bySymbol[sym] = risk.EarningsInput{NonIssuerSecurity: true, Source: "security_type",
 				Reason: risk.EarningsReasonNonIssuerSecurity}
 			info.Source = "security_type"
 			info.Status = rpc.EarningsStatusNotApplicable
@@ -1347,8 +1333,8 @@ func (s *Server) assembleEarnings(ctx context.Context, names []risk.NameInput, p
 		// A security type with no issuer cannot have an issuer earnings date, so
 		// no provider is asked and no absence is held against the source. An
 		// operator override still wins: it is handled above.
-		if secType, nonIssuer := nonIssuerEarningsSecurityType(n.UnderlyingSecType); nonIssuer {
-			earnings[sym] = risk.EarningsInput{NonIssuerSecurity: true, Source: "security_type",
+		if secType, nonIssuer := earnings.NonIssuerSecurityType(n.UnderlyingSecType); nonIssuer {
+			bySymbol[sym] = risk.EarningsInput{NonIssuerSecurity: true, Source: "security_type",
 				Reason: risk.EarningsReasonNonIssuerSecurity}
 			info.Source = "security_type"
 			info.Status = rpc.EarningsStatusNotApplicable
@@ -1360,7 +1346,7 @@ func (s *Server) assembleEarnings(ctx context.Context, names []risk.NameInput, p
 
 		if observed {
 			if view.Status == rpc.EarningsStatusNotApplicable {
-				earnings[sym] = risk.EarningsInput{NotApplicable: true, Source: "broker_identity", Reason: earningsReasonBrokerNonIssuer}
+				bySymbol[sym] = risk.EarningsInput{NotApplicable: true, Source: "broker_identity", Reason: earnings.ReasonBrokerNonIssuer}
 				info.Source = "broker_identity"
 			} else if view.Status == rpc.EarningsStatusDate {
 				entry := view.Entry
@@ -1368,7 +1354,7 @@ func (s *Server) assembleEarnings(ctx context.Context, names []risk.NameInput, p
 					e := risk.EarningsInput{Known: true, Date: d, TimeOfDay: entry.TimeOfDay,
 						Estimated: entry.Estimated, Stale: view.Stale, Source: "fetched", Reason: view.Reason,
 						SessionsUntil: sessionsUntil(cal, now.In(loc), d)}
-					earnings[sym] = e
+					bySymbol[sym] = e
 					info.Source = "fetched"
 					info.Date = entry.Date
 					info.TimeOfDay = entry.TimeOfDay
@@ -1379,33 +1365,33 @@ func (s *Server) assembleEarnings(ctx context.Context, names []risk.NameInput, p
 			} else if view.Status == rpc.EarningsStatusReported {
 				// The print is a kept event; the next date is not published.
 				// Known stays false: the rules read unknown, naming the print.
-				e := risk.EarningsInput{Known: false, Source: "fetched", Reason: earningsReasonReported}
+				e := risk.EarningsInput{Known: false, Source: "fetched", Reason: earnings.ReasonReported}
 				if d, err := time.ParseInLocation(time.DateOnly, view.ReportedOn, loc); err == nil {
 					e.ReportedOn = d
 				}
-				earnings[sym] = e
+				bySymbol[sym] = e
 				info.Source = "fetched"
 				info.ReportedOn = view.ReportedOn
 			} else {
-				earnings[sym] = risk.EarningsInput{Known: false, Source: "fetched", Reason: nonEmptyString(view.Reason, view.Status)}
+				bySymbol[sym] = risk.EarningsInput{Known: false, Source: "fetched", Reason: nonEmptyString(view.Reason, view.Status)}
 				if view.Status == rpc.EarningsStatusNoDatePublished || view.Status == rpc.EarningsStatusUnsupportedSecurity {
 					info.Source = "fetched"
 				}
 			}
 		}
-		if _, ok := earnings[sym]; !ok {
-			earnings[sym] = risk.EarningsInput{Known: false, Source: "unknown", Reason: info.Reason}
+		if _, ok := bySymbol[sym]; !ok {
+			bySymbol[sym] = risk.EarningsInput{Known: false, Source: "unknown", Reason: info.Reason}
 		}
 		// Aggregate freshness and provider retry readiness are different
 		// clocks. Always hand non-override names to the cache;
 		// kickRefreshTargets cheaply filters them by each provider's durable
 		// NextAttempt.
-		toFetch = append(toFetch, earningsRefreshTarget{Symbol: sym, ConID: n.StockConID, SecType: n.StockSecType})
+		toFetch = append(toFetch, earnings.RefreshTarget{Symbol: sym, ConID: n.StockConID, SecType: n.StockSecType})
 		infos = append(infos, info)
 	}
 	// Each row carries the rules' own window verdict on its date.
 	for i := range infos {
-		e := earnings[infos[i].Symbol]
+		e := bySymbol[infos[i].Symbol]
 		if infos[i].Date != "" && e.SessionsUntil != nil {
 			infos[i].SessionsUntil = new(*e.SessionsUntil)
 		}
@@ -1415,7 +1401,7 @@ func (s *Server) assembleEarnings(ctx context.Context, names []risk.NameInput, p
 	if allowRefresh && s.earningsState.earnings != nil {
 		s.earningsState.earnings.KickRefreshTargets(context.WithoutCancel(ctx), toFetch)
 	}
-	return earnings, infos
+	return bySymbol, infos
 }
 
 func rulebookIndexUnderlyingSecurityType(symbol string) (string, bool) {
@@ -1668,16 +1654,16 @@ func acceptedRuleTransitionIdentityAuthorities(res *rpc.RulesResult) []ruleTrans
 }
 
 // validRulebookBrokerEarningsAuthority recognizes only the exact public
-// projection emitted by earningsCache. In particular, a retained proof remains
+// projection emitted by earnings.Cache. In particular, a retained proof remains
 // usable only for the cache's five-minute exact-contract retry contract.
 func validRulebookBrokerEarningsAuthority(info rpc.EarningsInfo, asOf time.Time) bool {
 	identity := info.Identity
 	if strings.TrimSpace(info.Symbol) == "" || strings.TrimSpace(info.Symbol) != info.Symbol || info.Stale ||
 		info.Source != "broker_identity" || info.Status != rpc.EarningsStatusNotApplicable || identity == nil ||
 		!identity.NotApplicable || identity.ProofOutcome != rpc.EarningsStatusNotApplicable ||
-		identity.AuthorityRevision <= 0 || !validAlertRegistryFingerprint(identity.AuthorityFingerprint) ||
-		!validOpaqueEarningsIdentityObservationID(identity.ObservationID) ||
-		!validAlertRegistryFingerprint(identity.AuthorityBinding) ||
+		identity.AuthorityRevision <= 0 || !alertshadow.ValidRegistryFingerprint(identity.AuthorityFingerprint) ||
+		!earnings.ValidOpaqueIdentityObservationID(identity.ObservationID) ||
+		!alertshadow.ValidRegistryFingerprint(identity.AuthorityBinding) ||
 		identity.AuthorityBinding != rpc.BuildEarningsIdentityAuthorityBinding(info.Symbol, *identity) || asOf.IsZero() {
 		return false
 	}
@@ -1688,13 +1674,13 @@ func validRulebookBrokerEarningsAuthority(info rpc.EarningsInfo, asOf time.Time)
 	}
 	nextAttempt := identity.NextAttempt.UTC()
 	switch identity.Outcome {
-	case earningsIdentityNotApplicable:
+	case earnings.IdentityNotApplicable:
 		return identity.LastFailure == nil && !proofObservedAt.Before(attemptedAt) &&
-			nextAttempt.Equal(proofObservedAt.Add(earningsFreshWindow))
-	case earningsIdentityUnknown:
+			nextAttempt.Equal(proofObservedAt.Add(earnings.FreshWindow))
+	case earnings.IdentityUnknown:
 		failure := identity.LastFailure
 		if failure == nil || !failure.Retryable || failure.Stage != rpc.SourceFailureStageWSHContractResolve ||
-			!validEarningsSourceFailure(*failure) {
+			!earnings.ValidSourceFailure(*failure) {
 			return false
 		}
 		switch failure.Code {
@@ -1704,7 +1690,7 @@ func validRulebookBrokerEarningsAuthority(info rpc.EarningsInfo, asOf time.Time)
 		}
 		failedAt := failure.FailedAt.UTC()
 		return !failedAt.IsZero() && !failedAt.After(asOf) && !failedAt.Before(attemptedAt) &&
-			!proofObservedAt.After(attemptedAt) && nextAttempt.Equal(failedAt.Add(earningsContractResolutionRetry))
+			!proofObservedAt.After(attemptedAt) && nextAttempt.Equal(failedAt.Add(earnings.ContractResolutionRetry))
 	default:
 		return false
 	}
@@ -1764,12 +1750,12 @@ func validRulebookTerminalEarningsAuthority(info rpc.EarningsInfo, asOf time.Tim
 	if strings.TrimSpace(info.Symbol) == "" || strings.TrimSpace(info.Symbol) != info.Symbol || info.Stale || asOf.IsZero() ||
 		info.Source != "verified_terminal" || info.Status != rpc.EarningsStatusTerminalNonReporting || terminal == nil ||
 		terminal.ContractConID <= 0 || terminal.AuthorityRevision <= 0 ||
-		!validAlertRegistryFingerprint(terminal.AuthorityFingerprint) ||
-		!validAlertRegistryFingerprint(terminal.AuthorityBinding) ||
+		!alertshadow.ValidRegistryFingerprint(terminal.AuthorityFingerprint) ||
+		!alertshadow.ValidRegistryFingerprint(terminal.AuthorityBinding) ||
 		terminal.AuthorityBinding != rpc.BuildEarningsTerminalAuthorityBinding(info.Symbol, *terminal) {
 		return false
 	}
-	if terminal.Classification != earningsTerminalClassEquityCancelled && terminal.Classification != earningsTerminalClassIssuerDissolved {
+	if terminal.Classification != earnings.TerminalClassEquityCancelled && terminal.Classification != earnings.TerminalClassIssuerDissolved {
 		return false
 	}
 	effective, err := time.Parse(time.DateOnly, terminal.EffectiveDate)
@@ -1852,12 +1838,12 @@ func (s *Server) journalRuleTransitionsBound(res *rpc.RulesResult, binding ruleb
 	// live-file swap can never interleave with an append. Line shape,
 	// dedupe, and the 0o644 mode are untouched.
 	s.rules.rulesJournalMu.Lock()
-	path, err := defaultTradingStatePath("rules-decisions.jsonl")
+	path, err := stateio.DefaultTradingStatePath("rules-decisions.jsonl")
 	if err != nil {
 		s.rules.rulesJournalMu.Unlock()
 		return
 	}
-	if err := ensurePrivateStateDir(path); err != nil {
+	if err := stateio.EnsurePrivateStateDir(path); err != nil {
 		s.rules.rulesJournalMu.Unlock()
 		return
 	}

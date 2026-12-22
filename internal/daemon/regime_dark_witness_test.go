@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -53,8 +55,8 @@ func lostTermRow(r *rpc.RegimeSnapshotResult) {
 // warning openers as the summary saw them, before data quality and source
 // health are stamped.
 func assembleRegimeRead(r *rpc.RegimeSnapshotResult) (early []string) {
-	r.Composite = buildRegimeComposite(r)
-	r.Summary = buildRegimeSummary(r)
+	r.Composite = regimecore.BuildComposite(r)
+	r.Summary = regimecore.BuildSummary(r)
 	early = rpc.RegimeWarningOpeners(r)
 	r.DataQuality = regimeSnapshotDataQuality(r)
 	r.SourceHealth = rpc.BuildRegimeSourceHealth(r, r.AsOf)
@@ -151,7 +153,7 @@ func TestRegimeSummaryNamesTheDarkWitnessCause(t *testing.T) {
 	r := coSignRedSnapshot()
 	r.VIXTermStructure = rpc.RegimeVIXTerm{Status: rpc.RegimeStatusError}
 	annotateCurrentRows(r)
-	punch := buildRegimeSummary(r).PunchLine
+	punch := regimecore.BuildSummary(r).PunchLine
 	if !strings.Contains(punch, "ETF credit proxy is weak") ||
 		!strings.Contains(punch, "volatility term structure and dealer gamma are unavailable") || strings.Contains(punch, "Context") {
 		t.Fatalf("punch line %q; want the unavailable term structure and the weak proxy named", punch)
@@ -162,7 +164,7 @@ func TestRegimeSummaryNamesTheDarkWitnessCause(t *testing.T) {
 // no policy pass, and stamps each row current, as the policy pass does for a
 // row read on its cadence. A row without a currency is overdue.
 func annotateCurrentRows(r *rpc.RegimeSnapshotResult) {
-	annotateRegimeMetadata(r, nil)
+	regimecore.AnnotateMetadata(r, nil)
 	for _, meta := range []*rpc.RegimeIndicatorMeta{
 		&r.VIXTermStructure.RegimeIndicatorMeta, &r.VolOfVol.RegimeIndicatorMeta,
 		&r.HYGSPYDivergence.RegimeIndicatorMeta, &r.CreditSpreads.RegimeIndicatorMeta,
@@ -190,7 +192,7 @@ func TestWitnessDarkHoursOnANormalWeek(t *testing.T) {
 		return d.Add(time.Duration(hour)*time.Hour + time.Duration(minute)*time.Minute)
 	}
 	vvix := func(date string, now time.Time) string {
-		return volOfVolCadenceClass(&rpc.RegimeSnapshotResult{VolOfVol: rpc.RegimeVolOfVol{Status: rpc.RegimeStatusOK, AsOfDate: date, Last: new(90.0)}}, now)
+		return regimecore.VolOfVolCadenceClass(&rpc.RegimeSnapshotResult{VolOfVol: rpc.RegimeVolOfVol{Status: rpc.RegimeStatusOK, AsOfDate: date, Last: new(90.0)}}, now)
 	}
 	for _, tc := range []struct {
 		name, date string
@@ -219,7 +221,7 @@ func TestWitnessDarkHoursOnANormalWeek(t *testing.T) {
 			Status: status, VIX: new(16.0), VIX3M: new(18.0), Ratio: new(16.0 / 18.0), VIX3MAnchorVIX: new(16.0),
 			VIXQuality: vix, VIX3MQuality: vix3m, VIX3MCrossCheck: crossCheck,
 		}
-		return vixTermCadenceClass(&rpc.RegimeSnapshotResult{VIXTermStructure: row}, now)
+		return regimecore.VIXTermCadenceClass(&rpc.RegimeSnapshotResult{VIXTermStructure: row}, now)
 	}
 	q := func(asOf time.Time, class string) *rpc.Quality {
 		return &rpc.Quality{AsOf: asOf, FreshnessClass: class, Confidence: rpc.ConfidenceFirm}
@@ -249,7 +251,7 @@ func TestWitnessDarkHoursOnANormalWeek(t *testing.T) {
 	r := currentRegimeRows()
 	r.AsOf = now
 	r.VolOfVol.AsOfDate = "2026-11-13"
-	r.VolOfVol.Freshness = &rpc.RegimeFreshness{Class: volOfVolCadenceClass(r, now), NextDueAt: volOfVolNextDue(r, now)}
+	r.VolOfVol.Freshness = &rpc.RegimeFreshness{Class: regimecore.VolOfVolCadenceClass(r, now), NextDueAt: regimecore.VolOfVolNextDue(r, now)}
 	r.VolOfVol.AsOf = &rpc.RegimeAsOfSummary{Time: at("2026-11-13", 16, 15)}
 	redRow(&r.HYGSPYDivergence.RegimeIndicatorMeta)
 	redRow(&r.Breadth.RegimeIndicatorMeta)
@@ -349,10 +351,10 @@ func TestThreeStandingWitnessesPage(t *testing.T) {
 		assembleRegimeRead(r)
 		return r.Lifecycle
 	}
-	if got := read(3); alertShadowRegimePageRank(got) == 0 {
+	if got := read(3); alertshadow.RegimePageRank(got) == 0 {
 		t.Fatalf("three standing witnesses: stage %s at %s does not page", got.Stage, got.Severity)
 	}
-	if got := read(2); alertShadowRegimePageRank(got) != 0 {
+	if got := read(2); alertshadow.RegimePageRank(got) != 0 {
 		t.Fatalf("two witnesses and a co-sign: stage %s at %s pages", got.Stage, got.Severity)
 	}
 }
@@ -385,7 +387,7 @@ func TestCarriedVIX3MInsideToleranceIsNotADarkWitness(t *testing.T) {
 			r.VIXTermStructure.VIX3M, r.VIXTermStructure.Ratio = nil, nil
 			carryVIXTermFromLastGood(r, &prev, now)
 		}
-		r.VIXTermStructure.Freshness = &rpc.RegimeFreshness{Class: vixTermCadenceClass(r, now)}
+		r.VIXTermStructure.Freshness = &rpc.RegimeFreshness{Class: regimecore.VIXTermCadenceClass(r, now)}
 		assembleRegimeRead(r)
 		return r
 	}

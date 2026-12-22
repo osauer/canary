@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"github.com/osauer/canary/v4/internal/broker"
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -17,13 +18,13 @@ import (
 // about in plain words, as the regime names its missing inputs; any other
 // error, a fault to retry, keeps its own text, as every row always has.
 //
-// Modelled on regimeGapWarnings.
+// Modelled on regimecore.GapWarnings.
 func marketRowError(kind broker.Kind, row rpc.MarketInstrument, err error) string {
 	refusal := brokerRefusal(err)
 	if refusal == nil {
 		return err.Error()
 	}
-	name := brokerDisplayName(kind)
+	name := regimecore.BrokerDisplayName(kind)
 	if right, ok := errors.AsType[*broker.NoQuoteRightError](refusal); ok {
 		return fmt.Sprintf("This %s login has no %s quote right, so %s is missing from this overview.", name, right.Market, row.Name)
 	}

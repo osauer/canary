@@ -8,16 +8,21 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/osauer/canary/v4/internal/daemon/corestore"
-	"github.com/osauer/canary/v4/internal/marketcal"
-	"github.com/osauer/canary/v4/internal/rpc"
-	"github.com/osauer/canary/v4/internal/rpc/api"
 	"math"
 	"os"
 	"sort"
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/daemon/briefview"
+	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/gammastore"
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
+	"github.com/osauer/canary/v4/internal/marketcal"
+	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v4/internal/rpc/api"
 )
 
 // handleGammaZeroSPX returns the current dealer zero-gamma estimate for
@@ -193,8 +198,8 @@ func buildGammaLegDiagnostics(underlying string, legs []legData, spot float64) *
 	}
 	underlying = gammaDiagnosticKey(underlying, "UNKNOWN")
 	for _, leg := range legs {
-		gamma := bsGamma(spot, leg.strike, leg.dte, leg.iv, 0, 0)
-		abs := absGEX(gamma, float64(leg.oi), 100, spot)
+		gamma := gammastore.BSGamma(spot, leg.strike, leg.dte, leg.iv, 0, 0)
+		abs := gammastore.AbsGEX(gamma, float64(leg.oi), 100, spot)
 		counts := gammaLegDiagnosticCounts(leg, gamma, abs)
 
 		out.Total = addGammaLegDiagnosticCounts(out.Total, counts)
@@ -402,73 +407,8 @@ func gammaWeekdayOptionsRegular(now time.Time) bool {
 	return !t.Before(open) && t.Before(closeT)
 }
 
-// gammaOperationalCadence separates process continuity from trading
-// rankability. A prior-session result can be the expected last completed
-// compute before the next options session while remaining context-only for
-// regime confirmation.
-func gammaOperationalCadence(env *rpc.GammaZeroSPXResult, now time.Time) string {
-	if env == nil || env.Result == nil || env.Result.AsOf.IsZero() {
-		return rpc.DataCadenceNoLastGood
-	}
-	completedDate, current, ok := lastCompletedOptionsSession(now)
-	if !ok {
-		return rpc.DataCadenceUnknown
-	}
-	ny, err := time.LoadLocation("America/New_York")
-	if err != nil {
-		return rpc.DataCadenceUnknown
-	}
-	resultDate := env.Result.AsOf.In(ny).Format("2006-01-02")
-	switch {
-	case resultDate < completedDate:
-		return rpc.DataCadenceMissedSession
-	case resultDate > completedDate:
-		return rpc.DataCadenceCurrent
-	case current.IsOpen:
-		return rpc.DataCadenceMissedSession
-	default:
-		return rpc.DataCadenceNotDue
-	}
-}
-
-// gammaPublicationWindow bounds how long after the options open a
-// last-completed-session gamma result may still be the newest that exists.
-// A current-session compute takes about nine minutes; 30 minutes covers a slow
-// open (contention, cold cache, pacing) including one retry, and the served
-// result cannot confirm anything for the whole window, so the only cost of the
-// bound is how long a hung or never-kicked compute stays invisible.
-const gammaPublicationWindow = 30 * time.Minute
-
-// gammaPublicationPending reports whether the served result is the immediately
-// prior completed options session while a current-session compute is in flight
-// inside the bounded window that opens with the session. It mirrors
-// spx.PublicationPending: the typed in-flight marker is required, so a compute
-// that never started — or one that hung past the deadline — is overdue rather
-// than pending.
-func gammaPublicationPending(env *rpc.GammaZeroSPXResult, now time.Time) bool {
-	if env == nil || env.Result == nil || env.Result.AsOf.IsZero() || !env.Refreshing {
-		return false
-	}
-	completedDate, current, ok := lastCompletedOptionsSession(now)
-	if !ok || !current.IsOpen || current.Open.IsZero() {
-		return false
-	}
-	ny, err := time.LoadLocation("America/New_York")
-	if err != nil {
-		return false
-	}
-	if env.Result.AsOf.In(ny).Format("2006-01-02") != completedDate {
-		return false
-	}
-	return !now.Before(current.Open) && now.Before(current.Open.Add(gammaPublicationWindow))
-}
-
-func lastCompletedOptionsSession(now time.Time) (string, marketcal.Session, bool) {
-	return lastCompletedMarketSession(now, marketcal.MarketUSOptions)
-}
-
 func lastCompletedOptionsSessionWindow(now time.Time) (marketcal.Session, marketcal.Session, bool) {
-	return lastCompletedMarketSessionWindow(now, marketcal.MarketUSOptions)
+	return regimecore.LastCompletedMarketSessionWindow(now, marketcal.MarketUSOptions)
 }
 
 // gammaClosedSessionCacheStale is the single authority on whether a cached
@@ -487,43 +427,6 @@ func gammaClosedSessionCacheStaleAt(asOf, now time.Time, completed marketcal.Ses
 		return now.Sub(asOf) > gammaClosedSessionCacheMaxAge
 	}
 	return asOf.Before(completed.Open)
-}
-
-func lastCompletedMarketSession(now time.Time, market marketcal.Market) (string, marketcal.Session, bool) {
-	completed, current, ok := lastCompletedMarketSessionWindow(now, market)
-	return completed.Date, current, ok
-}
-
-// lastCompletedMarketSessionWindow is lastCompletedMarketSession with the
-// completed session's own open/close window, for callers that must compare
-// against the session boundary rather than the calendar date.
-func lastCompletedMarketSessionWindow(now time.Time, market marketcal.Market) (marketcal.Session, marketcal.Session, bool) {
-	if now.IsZero() {
-		now = time.Now()
-	}
-	cal := marketcal.NewWithClock(func() time.Time { return now })
-	current, err := cal.SessionAt(market, now)
-	if err != nil || current.State == marketcal.StateUnknown {
-		return marketcal.Session{}, current, false
-	}
-	loc, err := time.LoadLocation(current.Timezone)
-	if err != nil {
-		return marketcal.Session{}, current, false
-	}
-	local := now.In(loc)
-	for offset := range 10 {
-		day := local.AddDate(0, 0, -offset)
-		at := time.Date(day.Year(), day.Month(), day.Day(), 12, 0, 0, 0, loc)
-		session, sessionErr := cal.SessionAt(market, at)
-		if sessionErr != nil || session.State == marketcal.StateUnknown {
-			return marketcal.Session{}, current, false
-		}
-		if (session.State == marketcal.StateRegular || session.State == marketcal.StateEarlyClose) &&
-			!session.Close.IsZero() && !session.Close.After(now) {
-			return session, current, true
-		}
-	}
-	return marketcal.Session{}, current, false
 }
 
 // SkewCurve is a quadratic fit of implied volatility against
@@ -718,7 +621,7 @@ func skewFitStats(curve SkewCurve, legs []legData, snapshotSpot float64) (r2, re
 // Once daemon authority is attached, beta calibration observations are no
 // longer appended because no production reader consumes them.
 //
-// Lifecycle mirrors gammaZeroStore.Save: appended only on the
+// Lifecycle mirrors gammastore.ZeroStore.Save: appended only on the
 // successful, non-cancelled persist path in spawnJob; runtime attachment makes
 // append a no-op and can never fail a compute.
 type gammaSkewDiagJournal struct {
@@ -747,7 +650,7 @@ func (j *gammaSkewDiagJournal) UseCoreStore(store *corestore.Store) error {
 // the same private state dir as the order journal and proposal
 // outcomes ($XDG_STATE_HOME/ibkr/, default ~/.local/state/ibkr/).
 func gammaSkewDiagDefaultPath() (string, error) {
-	return defaultTradingStatePath("gamma-skew-diagnostics.jsonl")
+	return stateio.DefaultTradingStatePath("gamma-skew-diagnostics.jsonl")
 }
 
 // gammaSkewDiagLine is the v1 journal record. One line per slice: the
@@ -820,7 +723,7 @@ func (j *gammaSkewDiagJournal) appendLegacy(lines []gammaSkewDiagLine) error {
 		buf = append(buf, b...)
 		buf = append(buf, '\n')
 	}
-	if err := ensurePrivateStateDir(j.path); err != nil {
+	if err := stateio.EnsurePrivateStateDir(j.path); err != nil {
 		return err
 	}
 	f, err := os.OpenFile(j.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
@@ -1080,9 +983,9 @@ func gammaIndexStatement(s rpc.GammaIndexSummary) string {
 // level stays on the per-index summary.
 func gammaStatementPrice(v float64) string {
 	if math.Abs(v) >= 1000 {
-		return "$" + briefThousands(v, 0)
+		return "$" + briefview.Thousands(v, 0)
 	}
-	return "$" + briefThousands(v, 2)
+	return "$" + briefview.Thousands(v, 2)
 }
 
 func gammaZeroStatusAndRegime(c *rpc.GammaZeroComputed) (string, string) {

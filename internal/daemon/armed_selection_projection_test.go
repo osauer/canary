@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -48,7 +49,7 @@ func TestArmedSelectionProjectionDistinguishesPlanFromCurrentOrders(t *testing.T
 			}
 			// These are semantic scope assertions, not exact copy/layout: both
 			// displayed projections must identify the full plan and its fill condition.
-			projection := regexp.MustCompile(`(?i)full plan.*` + regexp.QuoteMeta(mandateMoney(afterPlan, "EUR")) + `.*(?:if|once|after) all planned units (?:have )?fill`)
+			projection := regexp.MustCompile(`(?i)full plan.*` + regexp.QuoteMeta(riskcapital.FormatMoney(afterPlan, "EUR")) + `.*(?:if|once|after) all planned units (?:have )?fill`)
 			for surface, text := range map[string]string{"status": st.Reason, "row": p.Reason} {
 				if !projection.MatchString(text) {
 					t.Errorf("%s projection does not bind its amount to the complete plan filling: %s", surface, text)
@@ -58,7 +59,7 @@ func TestArmedSelectionProjectionDistinguishesPlanFromCurrentOrders(t *testing.T
 				t.Errorf("status omits the current capped order count: %s", st.Reason)
 			}
 			details := strings.Join(p.Details, "\n")
-			plannedCut := regexp.MustCompile(fmt.Sprintf(`(?i)planned cut 1 of 1.*(?:if|once|after) all %d planned contracts fill.*%s`, m.Units, regexp.QuoteMeta(mandateMoney(m.LossCutBase, "EUR"))))
+			plannedCut := regexp.MustCompile(fmt.Sprintf(`(?i)planned cut 1 of 1.*(?:if|once|after) all %d planned contracts fill.*%s`, m.Units, regexp.QuoteMeta(riskcapital.FormatMoney(m.LossCutBase, "EUR"))))
 			currentOrder := regexp.MustCompile(fmt.Sprintf(`(?i)current order.*%d of %d planned contracts.*after.*fills.*measures.*remaining`, p.Quantity, m.Units))
 			if !plannedCut.MatchString(details) || !currentOrder.MatchString(details) {
 				t.Errorf("details do not distinguish planned risk removal from the current order and later remeasurement: %s", details)

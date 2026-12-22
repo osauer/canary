@@ -20,6 +20,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
@@ -505,7 +506,7 @@ func (s *Server) cashPolicyReliance(ctx context.Context, c *rpc.CashPolicyConfir
 	case !cashPriorityRequestID.MatchString(c.ConfirmedBy):
 		return nil, time.Time{}, refuse("This save names no save it can rely on.")
 	}
-	event, found, err := s.coreStore.GetEvent(ctx, daemonStateScope, cashPolicyEventKey(c.ConfirmedBy))
+	event, found, err := s.coreStore.GetEvent(ctx, stateio.DaemonStateScope, cashPolicyEventKey(c.ConfirmedBy))
 	if err != nil {
 		return nil, time.Time{}, fmt.Errorf("cash policy receipt unavailable")
 	}
@@ -651,7 +652,7 @@ func (s *Server) applyCashPolicy(ctx context.Context, m *protectionPolicyManager
 	m.fileMu.Lock()
 	defer m.fileMu.Unlock()
 	eventKey := cashPolicyEventKey(in.RequestID)
-	event, found, err := s.coreStore.GetEvent(ctx, daemonStateScope, eventKey)
+	event, found, err := s.coreStore.GetEvent(ctx, stateio.DaemonStateScope, eventKey)
 	if err != nil {
 		return cashPolicyReceipt{}, false, fmt.Errorf("cash policy receipt unavailable")
 	}
@@ -783,7 +784,7 @@ func (s *Server) applyCashPolicy(ctx context.Context, m *protectionPolicyManager
 		receipt.WrittenRevision += "+" + cashPolicyDigest(conData)
 	}
 	raw, _ := json.Marshal(receipt)
-	input := corestore.EventInput{ScopeKey: daemonStateScope, EventKey: eventKey, Type: cashPolicyReceiptType, Action: coreEventActionUpdate,
+	input := corestore.EventInput{ScopeKey: stateio.DaemonStateScope, EventKey: eventKey, Type: cashPolicyReceiptType, Action: coreEventActionUpdate,
 		Origin: rpc.OrderOriginAgent, OccurredAt: now, PayloadJSON: raw}
 	// The files are written: the receipt must not fail on the request's own
 	// deadline, or a retry would find the files moved and no receipt.
@@ -898,7 +899,7 @@ func (s *Server) appendRiskPolicyEvent(ctx context.Context, at time.Time, entry 
 	if err != nil {
 		return err
 	}
-	key, err := coreStoreEventKey(ctx, s.coreStore, coreEventRiskPolicy, at, raw, 0)
+	key, err := stateio.CoreStoreEventKey(ctx, s.coreStore, stateio.CoreEventRiskPolicy, at, raw, 0)
 	if err != nil {
 		return err
 	}
@@ -906,8 +907,8 @@ func (s *Server) appendRiskPolicyEvent(ctx context.Context, at time.Time, entry 
 	version := int64(v)
 	projection := corestore.RiskPolicyEventProjection{Kind: fmt.Sprint(entry["kind"]), PolicyID: fmt.Sprint(entry["policy_id"]),
 		PolicyFingerprint: fmt.Sprint(entry["policy_fingerprint"]), PolicyVersion: &version}
-	_, err = s.coreStore.AppendEvents(ctx, []corestore.EventInput{{ScopeKey: daemonStateScope, EventKey: key, Type: coreEventRiskPolicy,
-		Action: coreEventActionRecord, Origin: coreEventOriginDaemon, OccurredAt: at, PayloadJSON: raw,
+	_, err = s.coreStore.AppendEvents(ctx, []corestore.EventInput{{ScopeKey: stateio.DaemonStateScope, EventKey: key, Type: stateio.CoreEventRiskPolicy,
+		Action: stateio.CoreEventActionRecord, Origin: stateio.CoreEventOriginDaemon, OccurredAt: at, PayloadJSON: raw,
 		Projection: corestore.EventProjection{RiskPolicyEvent: &projection}}})
 	return err
 }
@@ -923,7 +924,7 @@ func (s *Server) cashPolicyRestore(ctx context.Context, r cashPolicyRead, stance
 	if !cashPolicyPresetIsPreset(stance.ID) || s.coreStore == nil || !s.coreStore.Health().Ready {
 		return nil
 	}
-	events, err := s.coreStore.LoadEvents(ctx, corestore.EventQuery{ScopeKey: daemonStateScope, Type: cashPolicyReceiptType, Limit: 10000})
+	events, err := s.coreStore.LoadEvents(ctx, corestore.EventQuery{ScopeKey: stateio.DaemonStateScope, Type: cashPolicyReceiptType, Limit: 10000})
 	if err != nil || len(events) == 0 {
 		return nil
 	}

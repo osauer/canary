@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -44,12 +46,12 @@ type rulesRegimeStageState struct {
 	// with stage age. Custom JSON methods make both durable. A newly staged
 	// projection retains the prior latch until the all-projections receipt is
 	// committed and the in-memory publish barrier opens.
-	publication     regimeSnapshotPublication
+	publication     regimecore.SnapshotPublication
 	previousPresent bool
 	previousBucket  string
 	previousStage   string
 	previousAsOf    time.Time
-	previous        regimeSnapshotPublication
+	previous        regimecore.SnapshotPublication
 }
 
 type rulesRegimeStageStateJSON struct {
@@ -90,12 +92,12 @@ func (state *rulesRegimeStageState) UnmarshalJSON(raw []byte) error {
 	}
 	*state = rulesRegimeStageState{
 		Version: wire.Version, Bucket: wire.Bucket, Stage: wire.Stage, AsOf: wire.AsOf.UTC(),
-		publication: regimeSnapshotPublication{
+		publication: regimecore.SnapshotPublication{
 			Revision: wire.SnapshotRevision, PublishedAt: wire.SnapshotPublishedAt.UTC(), Fingerprint: wire.SnapshotFingerprint,
 		},
 		previousPresent: wire.PreviousPresent, previousBucket: wire.PreviousBucket,
 		previousStage: wire.PreviousStage, previousAsOf: wire.PreviousAsOf.UTC(),
-		previous: regimeSnapshotPublication{
+		previous: regimecore.SnapshotPublication{
 			Revision: wire.PreviousSnapshotRevision, PublishedAt: wire.PreviousSnapshotPublishedAt.UTC(),
 			Fingerprint: wire.PreviousSnapshotFingerprint,
 		},
@@ -125,7 +127,7 @@ func decodeRulesRegimeStageState(raw []byte) (rulesRegimeStageState, error) {
 	if err := json.Unmarshal(raw, &decoded); err != nil {
 		return rulesRegimeStageState{}, err
 	}
-	if !hasAnyRegimeSnapshotPublicationIdentity(decoded.publication) && decoded.Stage != "" {
+	if !regimecore.HasAnySnapshotPublicationIdentity(decoded.publication) && decoded.Stage != "" {
 		decoded.Bucket = bucketRegimeStage(decoded.Stage)
 	}
 	if err := validateRulesRegimeStageState(decoded); err != nil {
@@ -145,14 +147,14 @@ func validateRulesRegimeStageState(state rulesRegimeStageState) error {
 	} else if bucket := bucketRegimeStage(state.Stage); bucket == "" || state.Bucket != bucket {
 		return fmt.Errorf("rules regime stage %q has invalid bucket %q", state.Stage, state.Bucket)
 	}
-	if hasAnyRegimeSnapshotPublicationIdentity(state.publication) {
-		if err := validateRegimeSnapshotPublication(state.publication); err != nil {
+	if regimecore.HasAnySnapshotPublicationIdentity(state.publication) {
+		if err := regimecore.ValidateSnapshotPublication(state.publication); err != nil {
 			return fmt.Errorf("rules regime stage publication: %w", err)
 		}
 	}
 	if !state.previousPresent {
 		if state.previousBucket != "" || state.previousStage != "" || !state.previousAsOf.IsZero() ||
-			hasAnyRegimeSnapshotPublicationIdentity(state.previous) {
+			regimecore.HasAnySnapshotPublicationIdentity(state.previous) {
 			return errors.New("rules regime stage has predecessor data without previous_present")
 		}
 		return nil
@@ -164,8 +166,8 @@ func validateRulesRegimeStageState(state rulesRegimeStageState) error {
 	} else if bucket := bucketRegimeStage(state.previousStage); bucket == "" || state.previousBucket != bucket {
 		return fmt.Errorf("rules regime stage predecessor %q has invalid bucket %q", state.previousStage, state.previousBucket)
 	}
-	if hasAnyRegimeSnapshotPublicationIdentity(state.previous) {
-		if err := validateRegimeSnapshotPublication(state.previous); err != nil {
+	if regimecore.HasAnySnapshotPublicationIdentity(state.previous) {
+		if err := regimecore.ValidateSnapshotPublication(state.previous); err != nil {
 			return fmt.Errorf("rules regime stage predecessor publication: %w", err)
 		}
 		if state.publication.Revision > 0 && state.previous.Revision != state.publication.Revision-1 {
@@ -182,7 +184,7 @@ func (state rulesRegimeStageState) withoutProjectionHistory() rulesRegimeStageSt
 	state.previousBucket = ""
 	state.previousStage = ""
 	state.previousAsOf = time.Time{}
-	state.previous = regimeSnapshotPublication{}
+	state.previous = regimecore.SnapshotPublication{}
 	return state
 }
 
@@ -195,10 +197,10 @@ func (state rulesRegimeStageState) previousState() rulesRegimeStageState {
 
 func equalRulesRegimeStageState(left, right rulesRegimeStageState) bool {
 	return left.Version == right.Version && left.Bucket == right.Bucket && left.Stage == right.Stage &&
-		left.AsOf.Equal(right.AsOf) && exactRegimeSnapshotPublication(left.publication, right.publication) &&
+		left.AsOf.Equal(right.AsOf) && regimecore.ExactSnapshotPublication(left.publication, right.publication) &&
 		left.previousPresent == right.previousPresent && left.previousBucket == right.previousBucket &&
 		left.previousStage == right.previousStage && left.previousAsOf.Equal(right.previousAsOf) &&
-		exactRegimeSnapshotPublication(left.previous, right.previous)
+		regimecore.ExactSnapshotPublication(left.previous, right.previous)
 }
 
 func failClosedRulesRegimeStageState() rulesRegimeStageState {
@@ -212,7 +214,7 @@ func (s *Server) bindRulesRegimeStage(ctx context.Context, core *corestore.Store
 	if s == nil || core == nil {
 		return fmt.Errorf("rules regime stage SQLite authority is unavailable")
 	}
-	doc, ok, err := core.GetStateDocument(ctx, daemonStateScope, stateKindRulesRegimeStage)
+	doc, ok, err := core.GetStateDocument(ctx, stateio.DaemonStateScope, stateKindRulesRegimeStage)
 	if err != nil {
 		return fmt.Errorf("load rules regime stage from SQLite: %w", err)
 	}
@@ -238,12 +240,12 @@ func (s *Server) bindRulesRegimeStage(ctx context.Context, core *corestore.Store
 	if receiptOK {
 		publication := publicationFromRegimeProjectionReceipt(receipt)
 		switch {
-		case exactRegimeSnapshotPublication(state.publication, publication):
+		case regimecore.ExactSnapshotPublication(state.publication, publication):
 			visible = state.withoutProjectionHistory()
-		case state.previousPresent && exactRegimeSnapshotPublication(state.previous, publication):
+		case state.previousPresent && regimecore.ExactSnapshotPublication(state.previous, publication):
 			visible = state.previousState()
 		}
-	} else if !hasAnyRegimeSnapshotPublicationIdentity(state.publication) && state.Stage == "" {
+	} else if !regimecore.HasAnySnapshotPublicationIdentity(state.publication) && state.Stage == "" {
 		visible = rulesRegimeStageState{Version: rulesRegimeStageStateVer}
 	}
 	s.rules.rulesRegimeStageMu.Lock()
@@ -331,7 +333,7 @@ func (s *Server) projectRulesRegimeStageAt(ctx context.Context, res *rpc.RegimeS
 		return nil
 	}
 	if s.coreStore != nil {
-		doc, ok, err := s.coreStore.GetStateDocument(ctx, daemonStateScope, stateKindRulesRegimeStage)
+		doc, ok, err := s.coreStore.GetStateDocument(ctx, stateio.DaemonStateScope, stateKindRulesRegimeStage)
 		if err != nil || !ok {
 			s.rules.rulesRegimeStageMu.Unlock()
 			s.warnf("rules regime stage: SQLite authority read failed: %v", err)
@@ -343,7 +345,7 @@ func (s *Server) projectRulesRegimeStageAt(ctx context.Context, res *rpc.RegimeS
 		raw, err := json.Marshal(st)
 		if err == nil {
 			_, err = s.coreStore.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
-				ScopeKey: daemonStateScope, Kind: stateKindRulesRegimeStage,
+				ScopeKey: stateio.DaemonStateScope, Kind: stateKindRulesRegimeStage,
 				ExpectedRevision: doc.Revision, JSON: raw,
 			})
 		}
@@ -361,9 +363,9 @@ func (s *Server) projectRulesRegimeStageAt(ctx context.Context, res *rpc.RegimeS
 	s.rules.rulesRegimeStage = st
 	s.rules.rulesRegimeStageLoaded = true
 	s.rules.rulesRegimeStageMu.Unlock()
-	if path, err := defaultTradingStatePath(rulesRegimeStageFile); err == nil {
+	if path, err := stateio.DefaultTradingStatePath(rulesRegimeStageFile); err == nil {
 		if data, err := json.Marshal(st); err == nil {
-			_ = writePrivateStateAtomic(path, data)
+			_ = stateio.WritePrivateStateAtomic(path, data)
 		}
 	}
 	return nil
@@ -391,7 +393,7 @@ func (s *Server) rulesRegimeStageSnapshot() rulesRegimeStageState {
 		s.rules.rulesRegimeStageLoaded = true
 		// A started daemon binds this latch eagerly from SQLite. Reaching the
 		// lazy path is confined to legacy unit/import helpers.
-		if path, err := defaultTradingStatePath(rulesRegimeStageFile); err == nil {
+		if path, err := stateio.DefaultTradingStatePath(rulesRegimeStageFile); err == nil {
 			if data, err := os.ReadFile(path); err == nil {
 				var st rulesRegimeStageState
 				if json.Unmarshal(data, &st) == nil && st.Version == rulesRegimeStageStateVer && bucketRegimeStage(st.Stage) != "" {

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkr "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -76,7 +77,7 @@ func TestProtectivePutExternalPendingPurchaseReservesCover(t *testing.T) {
 		return mandateTestLongOptionBook(t, s, 60), nil
 	}
 	s.evaluateMandate(t.Context(), false)
-	s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+	s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, stateio.BrokerScope, error) {
 		scope := s.currentBrokerStateScope()
 		return ibkr.OpenOrderSnapshot{Complete: true, AsOf: s.orderNow(), Orders: []ibkr.OrderLifecycleEvent{{
 			Type: ibkr.OrderLifecycleEventOpenOrder, OrderID: 2001, ClientID: 77, ClientIDPresent: true,
@@ -140,7 +141,7 @@ func TestProtectivePutCoverCommitments(t *testing.T) {
 			case "untrusted replacement":
 				order.OrderRef = draft.OrderRef
 			}
-			s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+			s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, stateio.BrokerScope, error) {
 				if name == "unavailable inventory" {
 					return ibkr.OpenOrderSnapshot{}, scope, errors.New("unavailable")
 				}
@@ -200,7 +201,7 @@ func TestProtectivePutRequiresReflectedFills(t *testing.T) {
 				event.StrategyGroup = &rpc.StrategyOrderDraft{Legs: []rpc.StrategyOrderLeg{{Contract: p.Contract, Ratio: 1, Quantity: 2, Action: "BUY"}}}
 				// Zero remaining after a fully filled broker BAG leaves no pending
 				// reservation. Its typed legs still need the correlated receipt.
-				s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+				s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, stateio.BrokerScope, error) {
 					scope := s.currentBrokerStateScope()
 					return ibkr.OpenOrderSnapshot{Complete: true, AsOf: s.orderNow(), Orders: []ibkr.OrderLifecycleEvent{{
 						Type: ibkr.OrderLifecycleEventOpenOrder, OrderID: 1002, ClientID: event.ClientID, ClientIDPresent: true,
@@ -275,7 +276,7 @@ func TestProtectivePutModificationExcludesOnlyItsOwnReservation(t *testing.T) {
 	if err := s.orders.orderJournal.Append(event); err != nil {
 		t.Fatal(err)
 	}
-	s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+	s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, stateio.BrokerScope, error) {
 		scope := s.currentBrokerStateScope()
 		return ibkr.OpenOrderSnapshot{Complete: true, AsOf: s.orderNow(), Orders: []ibkr.OrderLifecycleEvent{{
 			Type: ibkr.OrderLifecycleEventOpenOrder, OrderID: 1002, ClientID: event.ClientID, ClientIDPresent: true, Account: scope.Account,
@@ -326,7 +327,7 @@ func TestProtectivePutAddRoomUsesCurrentCommitments(t *testing.T) {
 			case "both":
 				orders, want = []ibkr.OrderLifecycleEvent{put, stock}, 1
 			}
-			s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+			s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, stateio.BrokerScope, error) {
 				if name == "inventory unavailable" {
 					return ibkr.OpenOrderSnapshot{}, scope, errors.New("unavailable")
 				}

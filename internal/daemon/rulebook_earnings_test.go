@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/earnings"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
@@ -20,26 +21,26 @@ import (
 func TestAssembleEarningsReadsAKeptPrintAsReported(t *testing.T) {
 	berlin, _ := time.LoadLocation("Europe/Berlin")
 	now := time.Date(2026, 10, 30, 16, 37, 0, 0, berlin)
-	cache := newEarningsCacheMemory(nil, nil)
+	cache := earnings.NewCacheMemory(nil, nil)
 	cache.SetClockForTest(func() time.Time { return now })
-	cache.SetSymbolStateForTest("SYNTH", earningsSymbolState{
-		Resolution: earningsResolution{Status: rpc.EarningsStatusNoDatePublished, Reason: rpc.EarningsStatusNoDatePublished},
-		Providers: map[string]earningsProviderState{earningsNasdaqProvider: {
-			LastAttempt: earningsProviderAttempt{Status: rpc.EarningsStatusNoDatePublished, AttemptedAt: now, CompletedAt: now, ParserContractVersion: earningsNasdaqParserContract},
-			LastGood:    &earningsEntry{Date: "2026-10-29", ObservedAt: now.Add(-48 * time.Hour)},
+	cache.SetSymbolStateForTest("SYNTH", earnings.SymbolState{
+		Resolution: earnings.Resolution{Status: rpc.EarningsStatusNoDatePublished, Reason: rpc.EarningsStatusNoDatePublished},
+		Providers: map[string]earnings.ProviderState{earnings.NasdaqProvider: {
+			LastAttempt: earnings.ProviderAttempt{Status: rpc.EarningsStatusNoDatePublished, AttemptedAt: now, CompletedAt: now, ParserContractVersion: earnings.NasdaqParserContract},
+			LastGood:    &earnings.Entry{Date: "2026-10-29", ObservedAt: now.Add(-48 * time.Hour)},
 		}},
 		UpdatedAt: now,
 	})
-	cache.SetEventsForTest("SYNTH", []earningsEvent{{Date: "2026-10-29", Source: earningsNasdaqProvider, FirstSeen: now.Add(-72 * time.Hour), LastSeen: now.Add(-48 * time.Hour)}})
+	cache.SetEventsForTest("SYNTH", []earnings.Event{{Date: "2026-10-29", Source: earnings.NasdaqProvider, FirstSeen: now.Add(-72 * time.Hour), LastSeen: now.Add(-48 * time.Hour)}})
 	s := &Server{
 		earningsState: earningsRuntime{
 			earnings: cache,
 		},
 	}
 
-	earnings, infos := s.assembleEarnings(t.Context(), []risk.NameInput{{Symbol: "SYNTH"}}, risk.DefaultRulebookPolicy(), nil, now, false)
-	e := earnings["SYNTH"]
-	if e.Known || e.Source != "fetched" || e.Reason != earningsReasonReported || e.ReportedOn.Format(time.DateOnly) != "2026-10-29" {
+	bySymbol, infos := s.assembleEarnings(t.Context(), []risk.NameInput{{Symbol: "SYNTH"}}, risk.DefaultRulebookPolicy(), nil, now, false)
+	e := bySymbol["SYNTH"]
+	if e.Known || e.Source != "fetched" || e.Reason != earnings.ReasonReported || e.ReportedOn.Format(time.DateOnly) != "2026-10-29" {
 		t.Fatalf("rule input = %+v, want an unknown next date reported on 2026-10-29", e)
 	}
 	if len(infos) != 1 || infos[0].Status != rpc.EarningsStatusReported || infos[0].ReportedOn != "2026-10-29" || infos[0].Date != "" || infos[0].Source != "fetched" {
@@ -68,30 +69,30 @@ func TestAssembleEarningsReadsAKeptPrintAsReported(t *testing.T) {
 func TestAssembleEarningsWithEntitledWSHAndRefusingNasdaq(t *testing.T) {
 	now := time.Date(2026, 12, 21, 16, 0, 0, 0, time.UTC)
 	nasdaqOld := time.Date(2026, 12, 16, 16, 0, 0, 0, time.UTC)
-	nasdaqNext := now.Add(sourceRefusalRetryMax)
+	nasdaqNext := now.Add(earnings.SourceRefusalRetryMax)
 	nasdaqFail := &rpc.SourceFailure{
 		Code:      rpc.SourceFailureTransportFailed,
 		Stage:     rpc.SourceFailureStageNasdaqRequest,
 		FailedAt:  now,
 		Retryable: true,
 	}
-	wshNext := now.Add(earningsFreshWindow)
-	wshEntry := earningsEntry{Date: "2027-01-28", TimeOfDay: "amc", ObservedAt: now}
+	wshNext := now.Add(earnings.FreshWindow)
+	wshEntry := earnings.Entry{Date: "2027-01-28", TimeOfDay: "amc", ObservedAt: now}
 
-	cache := newEarningsCacheMemory(nil, nil)
+	cache := earnings.NewCacheMemory(nil, nil)
 	cache.SetClockForTest(func() time.Time { return now })
-	cache.SetSymbolStateForTest("SAME", earningsSymbolState{
-		Resolution: earningsResolution{Status: rpc.EarningsStatusDate, Reason: "consensus", Entry: &earningsEntry{Date: "2027-01-28", TimeOfDay: "amc", ObservedAt: nasdaqOld}, Stale: true},
-		Providers: map[string]earningsProviderState{
-			earningsNasdaqProvider: {
-				LastAttempt: earningsProviderAttempt{
+	cache.SetSymbolStateForTest("SAME", earnings.SymbolState{
+		Resolution: earnings.Resolution{Status: rpc.EarningsStatusDate, Reason: "consensus", Entry: &earnings.Entry{Date: "2027-01-28", TimeOfDay: "amc", ObservedAt: nasdaqOld}, Stale: true},
+		Providers: map[string]earnings.ProviderState{
+			earnings.NasdaqProvider: {
+				LastAttempt: earnings.ProviderAttempt{
 					Status: rpc.EarningsStatusTransportFailure, AttemptedAt: now, CompletedAt: now,
-					NextAttempt: &nasdaqNext, LastFailure: nasdaqFail, ParserContractVersion: earningsNasdaqParserContract,
+					NextAttempt: &nasdaqNext, LastFailure: nasdaqFail, ParserContractVersion: earnings.NasdaqParserContract,
 				},
-				LastGood: &earningsEntry{Date: "2027-01-28", ObservedAt: nasdaqOld},
+				LastGood: &earnings.Entry{Date: "2027-01-28", ObservedAt: nasdaqOld},
 			},
-			earningsWSHProvider: {
-				LastAttempt: earningsProviderAttempt{
+			earnings.WSHProvider: {
+				LastAttempt: earnings.ProviderAttempt{
 					Status: rpc.EarningsStatusDate, Entry: &wshEntry, AttemptedAt: now, CompletedAt: now, NextAttempt: &wshNext,
 				},
 				LastGood: &wshEntry,
@@ -99,37 +100,37 @@ func TestAssembleEarningsWithEntitledWSHAndRefusingNasdaq(t *testing.T) {
 		},
 		UpdatedAt: now,
 	})
-	cache.SetSymbolStateForTest("PRINTED", earningsSymbolState{
-		Resolution: earningsResolution{Status: rpc.EarningsStatusTransportFailure, Reason: rpc.EarningsStatusTransportFailure},
-		Providers: map[string]earningsProviderState{
-			earningsNasdaqProvider: {
-				LastAttempt: earningsProviderAttempt{
+	cache.SetSymbolStateForTest("PRINTED", earnings.SymbolState{
+		Resolution: earnings.Resolution{Status: rpc.EarningsStatusTransportFailure, Reason: rpc.EarningsStatusTransportFailure},
+		Providers: map[string]earnings.ProviderState{
+			earnings.NasdaqProvider: {
+				LastAttempt: earnings.ProviderAttempt{
 					Status: rpc.EarningsStatusTransportFailure, AttemptedAt: now, CompletedAt: now,
-					NextAttempt: &nasdaqNext, LastFailure: nasdaqFail, ParserContractVersion: earningsNasdaqParserContract,
+					NextAttempt: &nasdaqNext, LastFailure: nasdaqFail, ParserContractVersion: earnings.NasdaqParserContract,
 				},
-				LastGood: &earningsEntry{Date: "2026-12-20", ObservedAt: nasdaqOld},
+				LastGood: &earnings.Entry{Date: "2026-12-20", ObservedAt: nasdaqOld},
 			},
-			earningsWSHProvider: {
-				LastAttempt: earningsProviderAttempt{
+			earnings.WSHProvider: {
+				LastAttempt: earnings.ProviderAttempt{
 					Status: rpc.EarningsStatusNoDatePublished, AttemptedAt: now, CompletedAt: now, NextAttempt: &wshNext,
 				},
 			},
 		},
 		UpdatedAt: now,
 	})
-	cache.SetEventsForTest("PRINTED", []earningsEvent{{Date: "2026-12-20", Source: earningsNasdaqProvider, FirstSeen: nasdaqOld, LastSeen: nasdaqOld}})
+	cache.SetEventsForTest("PRINTED", []earnings.Event{{Date: "2026-12-20", Source: earnings.NasdaqProvider, FirstSeen: nasdaqOld, LastSeen: nasdaqOld}})
 
 	s := &Server{earningsState: earningsRuntime{earnings: cache}}
 	names := []risk.NameInput{{Symbol: "SAME"}, {Symbol: "PRINTED"}}
 	cal := marketcal.NewWithClock(func() time.Time { return now })
-	earnings, infos := s.assembleEarnings(t.Context(), names, risk.DefaultRulebookPolicy(), cal, now, false)
+	bySymbol, infos := s.assembleEarnings(t.Context(), names, risk.DefaultRulebookPolicy(), cal, now, false)
 
-	same := earnings["SAME"]
+	same := bySymbol["SAME"]
 	if !same.Known || same.Stale || same.TimeOfDay != "amc" {
 		t.Fatalf("SAME rule input = %+v, want known and non-stale from WSH", same)
 	}
-	printed := earnings["PRINTED"]
-	if printed.Known || printed.Reason != earningsReasonReported || printed.ReportedOn.Format(time.DateOnly) != "2026-12-20" {
+	printed := bySymbol["PRINTED"]
+	if printed.Known || printed.Reason != earnings.ReasonReported || printed.ReportedOn.Format(time.DateOnly) != "2026-12-20" {
 		t.Fatalf("PRINTED rule input = %+v, want reported on 2026-12-20", printed)
 	}
 
@@ -148,8 +149,8 @@ func TestAssembleEarningsWithEntitledWSHAndRefusingNasdaq(t *testing.T) {
 	unentitledInfo := []rpc.EarningsInfo{{
 		Symbol: "SYNA", Source: "fetched", Status: rpc.EarningsStatusTransportFailure, Reason: rpc.EarningsStatusTransportFailure,
 		Providers: []rpc.EarningsProviderInfo{
-			{Provider: earningsNasdaqProvider, Status: rpc.EarningsStatusTransportFailure, AttemptedAt: now, NextAttempt: &nasdaqNext, LastFailure: nasdaqFail},
-			{Provider: earningsWSHProvider, Status: rpc.EarningsStatusTransportFailure, AttemptedAt: unentitledAt, LastFailure: &rpc.SourceFailure{
+			{Provider: earnings.NasdaqProvider, Status: rpc.EarningsStatusTransportFailure, AttemptedAt: now, NextAttempt: &nasdaqNext, LastFailure: nasdaqFail},
+			{Provider: earnings.WSHProvider, Status: rpc.EarningsStatusTransportFailure, AttemptedAt: unentitledAt, LastFailure: &rpc.SourceFailure{
 				Code: rpc.SourceFailureNotEntitled, Stage: rpc.SourceFailureStageWSHMetadata, FailedAt: unentitledAt, Retryable: false,
 			}},
 		},

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -19,7 +20,7 @@ import (
 func TestCashLedgerPlanningUsesConsumptionTimeForReceiptFreshness(t *testing.T) {
 	started := time.Date(2026, 10, 1, 10, 0, 0, 0, time.UTC)
 	consumed := started.Add(2 * time.Second)
-	scope := brokerStateScope{Account: "DU1234567", Mode: "paper"}
+	scope := stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}
 	for _, tc := range []struct {
 		name      string
 		webAt     time.Time
@@ -34,7 +35,7 @@ func TestCashLedgerPlanningUsesConsumptionTimeForReceiptFreshness(t *testing.T) 
 			srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
 			current := started
 			srv.now = func() time.Time { return current }
-			srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+			srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
 				// Account and positions reads have completed; the final broker read
 				// consumes more time before cash is used by the planner.
 				current = consumed
@@ -62,7 +63,7 @@ func TestCashLedgerPlanningUsesConsumptionTimeForReceiptFreshness(t *testing.T) 
 func TestCashLedgerPlanningRechecksFillsAfterAccountRead(t *testing.T) {
 	now := time.Date(2026, 10, 1, 10, 0, 2, 0, time.UTC)
 	stamp, filledAt := now.Add(-2*time.Second), now.Add(-time.Second)
-	scope := brokerStateScope{Account: "DU1234567", Mode: "paper"}
+	scope := stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}
 	for _, tc := range []struct {
 		name         string
 		twsAt, webAt time.Time
@@ -84,7 +85,7 @@ func TestCashLedgerPlanningRechecksFillsAfterAccountRead(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
 			srv.now = func() time.Time { return now }
-			srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+			srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
 				return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: now}, scope, nil
 			}
 			web := &rpc.WebCashObservation{Currency: "USD", Scope: accountDataScope(scope), CashBalance: 60000, SettledCash: 60000, AsOf: tc.webAt}
@@ -122,7 +123,7 @@ func TestCashLedgerPlanningRechecksFillsAfterAccountRead(t *testing.T) {
 }
 
 func TestCashLedgerFillCutoffRejectsMissingOrUnreadableJournal(t *testing.T) {
-	scope := brokerStateScope{Account: "DU1234567", Mode: "paper"}
+	scope := stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}
 	for _, server := range []*Server{nil, {}, {orders: orderRuntime{orderJournal: newOrderJournalStore("")}}} {
 		if at, err := server.cashLedgerFillCutoff(scope); err == nil || !at.IsZero() {
 			t.Fatal("unavailable journal certified a no-fill frontier", at, err)
@@ -135,7 +136,7 @@ func TestCashLedgerFillCutoffRejectsMissingOrUnreadableJournal(t *testing.T) {
 
 func TestCashLedgerFillCutoffRechecksNewFillsAndPersistenceUncertainty(t *testing.T) {
 	now := time.Date(2026, 10, 1, 10, 0, 0, 0, time.UTC)
-	scope := brokerStateScope{Account: "DU1234567", Mode: "paper"}
+	scope := stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}
 	server := &Server{
 		now: func() time.Time { return now },
 		orders: orderRuntime{
@@ -183,7 +184,7 @@ func TestCashLedgerFillCutoffRechecksNewFillsAndPersistenceUncertainty(t *testin
 
 func TestCashLedgerFillCutoffUsesConfirmedScopedIncreasesOnly(t *testing.T) {
 	now := time.Date(2026, 10, 1, 10, 0, 0, 0, time.UTC)
-	scope := brokerStateScope{Account: "DU1234567", Mode: "paper"}
+	scope := stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}
 	view := rpc.OrderView{OrderRef: "synthetic-fill", Account: scope.Account, Mode: scope.Mode, Filled: 3}
 	first, latest := now.Add(-time.Minute), now.Add(-time.Second)
 	event := func(at time.Time, filled float64) rpc.OrderEvent {
@@ -216,7 +217,7 @@ func TestCashLedgerFillCutoffUsesConfirmedScopedIncreasesOnly(t *testing.T) {
 
 func TestCashLedgerFillCutoffRefusesAmbiguousEvidence(t *testing.T) {
 	now := time.Date(2026, 10, 1, 10, 0, 0, 0, time.UTC)
-	scope := brokerStateScope{Account: "DU1234567", Mode: "paper"}
+	scope := stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}
 	for _, scenario := range []string{"unbound-scope", "view-account-missing", "view-mode-missing", "view-mode-unknown", "view-account-aggregate", "event-account-missing", "event-mode-missing", "foreign-event", "unstamped", "future", "missing-events", "bookkeeping-only", "nonfinite", "negative", "cumulative-regression", "uncertain-send", "send-not-acknowledged", "unknown-reconciliation"} {
 		t.Run(scenario, func(t *testing.T) {
 			view := rpc.OrderView{OrderRef: "synthetic-fill", Account: scope.Account, Mode: scope.Mode, Filled: 1}

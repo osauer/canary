@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -231,7 +232,7 @@ func optionExitUnitRoute(unit optionExitUnit) string {
 // rules: the Rulebook loss line on net premium paid, and a profit trail Canary
 // manages itself from the unit's high-water close value, since a broker trail
 // cannot follow a combo.
-func (e *proposalEngine) unitExitProposals(ctx context.Context, policy protectionPolicy, status rpc.ProtectionPolicyStatus, pos *rpc.PositionsResult, sources rpc.TradeProposalSourceFingerprints, marketEvents *rpc.MarketEventsResult, scope brokerStateScope, now time.Time, evidence optionExitBookEvidence, pol risk.RulebookPolicy, units []optionExitUnit, lossExitPct float64) []rpc.TradeProposal {
+func (e *proposalEngine) unitExitProposals(ctx context.Context, policy protectionPolicy, status rpc.ProtectionPolicyStatus, pos *rpc.PositionsResult, sources rpc.TradeProposalSourceFingerprints, marketEvents *rpc.MarketEventsResult, scope stateio.BrokerScope, now time.Time, evidence optionExitBookEvidence, pol risk.RulebookPolicy, units []optionExitUnit, lossExitPct float64) []rpc.TradeProposal {
 	cfg := policy.Buckets.TrailingStop.Options
 	var out []rpc.TradeProposal
 	for _, unit := range units {

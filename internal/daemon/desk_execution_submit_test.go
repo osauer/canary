@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -24,7 +25,7 @@ const deskExecutionTestCapability = "synthetic-private-controller-capability-pha
 // control leave it: scope as given, running under this process, with the
 // controller's hash and preferences. It returns the authorisation the
 // controller would present.
-func installDeskMandate(t *testing.T, s *Server, scope brokerStateScope, armed string, running bool) rpc.DeskAutomaticAuthorization {
+func installDeskMandate(t *testing.T, s *Server, scope stateio.BrokerScope, armed string, running bool) rpc.DeskAutomaticAuthorization {
 	t.Helper()
 	head, err := s.coreStore.AuthorityHead(t.Context())
 	if err != nil {
@@ -256,7 +257,7 @@ func TestDeskAutomaticOriginNeedsAGrant(t *testing.T) {
 	if b := s.brokerWriteOriginBlockers(status, rpc.OrderOriginDeskAutomatic); len(b) != 1 || b[0].Code != "daemon_origin_unauthorised" {
 		t.Fatalf("without a grant: %+v", b)
 	}
-	s.brokerWrites.automaticGrant.Store(&automaticWriteGrant{Key: "k", Revision: "r", Bucket: preAuthorisedBucketTrailingStop})
+	s.brokerWrites.automaticGrant.Store(&automaticWriteGrant{Key: "k", Revision: "r", Bucket: rpc.PreAuthorisedBucketTrailingStop})
 	defer s.brokerWrites.automaticGrant.Store(nil)
 	if b := s.brokerWriteOriginBlockers(status, rpc.OrderOriginDeskAutomatic); len(b) != 1 {
 		t.Fatalf("the scheduler's grant opened the desk origin: %+v", b)

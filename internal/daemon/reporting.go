@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/flexstmt"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
@@ -236,7 +237,7 @@ func (s *Server) handleReportingValidate(ctx context.Context, req *rpc.Request) 
 		return nil, err
 	}
 	queryID := strings.TrimSpace(params.QueryID)
-	tokenPath := expandUserPath(strings.TrimSpace(params.TokenPath))
+	tokenPath := stateio.ExpandUserPath(strings.TrimSpace(params.TokenPath))
 	if !validReportingQueryID(queryID) || !filepath.IsAbs(tokenPath) {
 		return nil, &rpc.Error{Code: rpc.CodeBadRequest, Message: "candidate reporting credentials are invalid"}
 	}
@@ -349,11 +350,11 @@ func populateReportingValidationEvidence(result *rpc.ReportingValidationResult, 
 	}
 }
 
-func validateReportingCandidateAccountScope(statements []flexstmt.Statement, scope brokerStateScope) string {
+func validateReportingCandidateAccountScope(statements []flexstmt.Statement, scope stateio.BrokerScope) string {
 	accounts := make(map[string]struct{})
 	for _, statement := range statements {
 		account := strings.ToUpper(strings.TrimSpace(statement.AccountID))
-		if !brokerScopeAccountConcrete(account) {
+		if !stateio.BrokerScopeAccountConcrete(account) {
 			return rpc.ReportingReasonAccountScopeInvalid
 		}
 		accounts[account] = struct{}{}
@@ -361,7 +362,7 @@ func validateReportingCandidateAccountScope(statements []flexstmt.Statement, sco
 	if len(accounts) != 1 {
 		return rpc.ReportingReasonAccountScopeInvalid
 	}
-	if brokerScopeAccountConcrete(scope.Account) {
+	if stateio.BrokerScopeAccountConcrete(scope.Account) {
 		for account := range accounts {
 			if !strings.EqualFold(account, strings.TrimSpace(scope.Account)) {
 				return rpc.ReportingReasonAccountScopeMismatch
@@ -440,7 +441,7 @@ func reportingTokenFileStatus(path string) (present, private bool) {
 	if path == "" {
 		path = "~/.config/ibkr/flex-token"
 	}
-	info, err := os.Lstat(expandUserPath(path))
+	info, err := os.Lstat(stateio.ExpandUserPath(path))
 	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
 		return false, false
 	}

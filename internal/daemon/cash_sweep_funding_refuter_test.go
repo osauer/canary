@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -112,8 +113,8 @@ func TestFundingRefuterPositiveStrikePutCannotHaveZeroExerciseCash(t *testing.T)
 
 func TestFundingRefuterLiveSourceGapCannotBecomeEmptyBook(t *testing.T) {
 	now := time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC)
-	scope := brokerStateScope{Account: "DU1234567", Mode: "paper"}
-	e := &proposalEngine{scope: func() brokerStateScope { return scope }}
+	scope := stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}
+	e := &proposalEngine{scope: func() stateio.BrokerScope { return scope }}
 	for _, variant := range []string{"nil", "scope", "stale", "future", "ledger", "account_source", "positions_source", "receipt_mismatch", "old_account", "old_positions", "filtered"} {
 		t.Run(variant, func(t *testing.T) {
 			authority := func() *rpc.AccountDataAuthority {

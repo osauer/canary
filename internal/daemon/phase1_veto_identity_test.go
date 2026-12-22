@@ -7,10 +7,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"github.com/osauer/canary/v4/internal/rpc"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 func TestConditionalVetoWireMethodUsesTheCanonicalVetoAndRequiresItsWindow(t *testing.T) {

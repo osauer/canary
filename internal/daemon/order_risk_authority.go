@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -195,8 +197,8 @@ func (e *orderContractLookupTimeoutError) Unwrap() error { return e.cause }
 // incomplete projection refuses here, in plain words, so the held-long exit
 // admission in validateOrderRiskAuthority only ever sees a confirmed
 // position, confirmed through the API.
-func confirmedPositionProjection(scope brokerStateScope, projection ibkrlib.PortfolioProjectionBinding, now time.Time) error {
-	if health := classifyPortfolioStreamHealth(scope, projection.Health, now); health != orderIntegrityHealthCurrent {
+func confirmedPositionProjection(scope stateio.BrokerScope, projection ibkrlib.PortfolioProjectionBinding, now time.Time) error {
+	if health := classifyPortfolioStreamHealth(scope, projection.Health, now); health != alertshadow.OrderIntegrityHealthCurrent {
 		return fmt.Errorf("%w: current account-scoped portfolio evidence is %s; refresh and preview again", ErrTradingDisabled, health)
 	}
 	if !cachedPositionsMatchBrokerScope(projection.Positions, scope) {
@@ -253,7 +255,7 @@ func (s *Server) captureBoundOrderPositionAuthority(ctx context.Context, connect
 	if !ok {
 		return orderPositionAuthority{}, brokerWriteTransactionDriftError()
 	}
-	scope := recordScope(status.Broker, status.Account, status.Mode)
+	scope := stateio.RecordScope(status.Broker, status.Account, status.Mode)
 	if err := confirmedPositionProjection(scope, projection, s.orderNow()); err != nil {
 		return orderPositionAuthority{}, err
 	}
@@ -359,7 +361,7 @@ func (s *Server) captureWireOrderPositionAuthority(binding brokerWriteTransactio
 	if !ok {
 		return orderPositionAuthority{}, brokerWriteTransactionDriftError()
 	}
-	scope := recordScope(status.Broker, status.Account, status.Mode)
+	scope := stateio.RecordScope(status.Broker, status.Account, status.Mode)
 	if err := confirmedPositionProjection(scope, projection, s.orderNow()); err != nil {
 		return orderPositionAuthority{}, err
 	}

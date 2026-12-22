@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/discover"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
@@ -888,7 +889,7 @@ func TestStagingRecordOptionFieldsAreAdditive(t *testing.T) {
 	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: stageReviewOf(t, srv, "SYNTHC").PreviewToken}); err != nil {
 		t.Fatalf("stage stock: %v", err)
 	}
-	doc, ok, err := srv.coreStore.GetStateDocument(t.Context(), daemonStateScope, orderStagingKind)
+	doc, ok, err := srv.coreStore.GetStateDocument(t.Context(), stateio.DaemonStateScope, orderStagingKind)
 	if err != nil || !ok {
 		t.Fatalf("stored document: %v %v", ok, err)
 	}
@@ -1012,7 +1013,7 @@ func TestJournalFollowsATransmittedOptionWithoutATradingTable(t *testing.T) {
 func TestWaitingStagedOrdersFilter(t *testing.T) {
 	srv, _ := newOrderStagingTestServer(t)
 	now := srv.orderNow()
-	scope := brokerStateScope{Account: "DU1234567", Mode: "paper"}
+	scope := stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}
 	rec := func(ref string, mutate func(*rpc.StagedOrder)) rpc.StagedOrder {
 		o := rpc.StagedOrder{OrderRef: ref, Account: "DU1234567", Action: "BUY", Quantity: 1, Symbol: "SYNTH" + ref, Currency: "USD", LimitPrice: 10, StagedAt: now.Add(-time.Hour), State: rpc.StagedOrderWaiting}
 		if mutate != nil {
@@ -1063,7 +1064,7 @@ func TestStockAddCountsWaitingStagedOrders(t *testing.T) {
 		t.Fatalf("a waiting buy without a commission bound counted as known: %+v", c)
 	}
 
-	scope := brokerStateScope{Account: "DU1234567", Mode: "paper"}
+	scope := stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}
 	ledger := map[string]cashSweepLedgerRow{"USD": {ExchangeRate: 1}}
 	syna := rpc.ContractParams{Symbol: "SYNA", SecType: "STK", Currency: "USD", ConID: 101}
 	in := stockAddTestInput()
@@ -1101,7 +1102,7 @@ func TestStockAddCountsWaitingStagedOrders(t *testing.T) {
 func TestTransmittedStagedBuyCountsFromItsRecord(t *testing.T) {
 	srv, _ := newOrderStagingTestServer(t)
 	now := srv.orderNow()
-	scope := brokerStateScope{Account: "DU1234567", Mode: "paper"}
+	scope := stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}
 	rec := rpc.StagedOrder{OrderRef: "s1", OrderID: 5, ClientID: 15, Account: "DU1234567", Action: "BUY", Quantity: 60, Symbol: "SYNB", Currency: "USD",
 		ConID: 102, LimitPrice: 119.5, TIF: "DAY", FeeUpper: new(1.0), StagedAt: now.Add(-time.Hour), State: rpc.StagedOrderTransmitted}
 	working := ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, OrderID: 5, ClientID: 15, ClientIDPresent: true, Account: "DU1234567",
@@ -1284,7 +1285,7 @@ func TestShareSaleKeepsCoverForPendingSoldCalls(t *testing.T) {
 		return pos, nil
 	}
 	inventory := func(orders ...ibkrlib.OrderLifecycleEvent) {
-		srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+		srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
 			return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow(), Orders: orders}, deltaTestScope, nil
 		}
 	}
@@ -1333,7 +1334,7 @@ func coverTestServer(t *testing.T) (*Server, func(n int) error, func(orders ...i
 		return pos, nil
 	}
 	inventory := func(orders ...ibkrlib.OrderLifecycleEvent) {
-		srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+		srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
 			return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow(), Orders: orders}, deltaTestScope, nil
 		}
 	}
@@ -1410,7 +1411,7 @@ func TestCashSweepCountsStagedBuys(t *testing.T) {
 	srv, _ := newOrderStagingTestServer(t)
 	scope := srv.currentBrokerStateScope()
 	inventory := func(orders ...ibkrlib.OrderLifecycleEvent) {
-		srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+		srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
 			return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow(), Orders: orders}, scope, nil
 		}
 	}
@@ -1482,7 +1483,7 @@ func TestReduceRefusedWhileAStagedOrderWaits(t *testing.T) {
 func TestCurrencyLevelingCountsStagedBuys(t *testing.T) {
 	srv, _ := newOrderStagingTestServer(t)
 	scope := srv.currentBrokerStateScope()
-	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow()}, scope, nil
 	}
 	now := srv.orderNow()
@@ -1529,7 +1530,7 @@ func TestReduceAndTrailingStopRespectPendingSoldCalls(t *testing.T) {
 		Right: "C", Expiry: "20301220", Multiplier: 100, Action: "SELL", OrderType: "LMT",
 		LimitPrice: 2.5, TotalQuantity: 1, Remaining: 1, Status: "Submitted",
 	}
-	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow(), Orders: []ibkrlib.OrderLifecycleEvent{workingCall}}, scope, nil
 	}
 	// Single reduce of 100 shares under 1 working sold call: refused.
@@ -1564,7 +1565,7 @@ func TestReduceAndTrailingStopRespectPendingSoldCalls(t *testing.T) {
 	if covered := sharesCoveringShortOptions(coverPos, reduceTestStockRow(100)); covered != 100 {
 		t.Fatalf("covered shares under working sold call = %g, want 100", covered)
 	}
-	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow()}, scope, nil
 	}
 	srv.orders.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{{

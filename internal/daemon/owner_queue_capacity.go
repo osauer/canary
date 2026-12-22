@@ -6,6 +6,7 @@ package daemon
 import (
 	"slices"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -19,7 +20,7 @@ type ownerQueueAdmission struct {
 // Only the current serialized executor can size its exact signed buy. The
 // context identity travels with the preview's evidence into the first-byte
 // binding; a simultaneous manual preview never inherits a global grant.
-func (s *Server) ownerQueueAdmissionCurrent(scope brokerStateScope, a *ownerQueueAdmission) bool {
+func (s *Server) ownerQueueAdmissionCurrent(scope stateio.BrokerScope, a *ownerQueueAdmission) bool {
 	if a == nil || s.engines.tradeProposals == nil {
 		return false
 	}
@@ -34,7 +35,7 @@ func (s *Server) ownerQueueAdmissionCurrent(scope brokerStateScope, a *ownerQueu
 		g.Key == r.Terms.Key && g.Bucket == r.Terms.Bucket
 }
 
-func (s *Server) stockAddQueueRecords(scope brokerStateScope, a *ownerQueueAdmission) []queuedAuthRecord {
+func (s *Server) stockAddQueueRecords(scope stateio.BrokerScope, a *ownerQueueAdmission) []queuedAuthRecord {
 	if s.engines.tradeProposals == nil {
 		return nil
 	}

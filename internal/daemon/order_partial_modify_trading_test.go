@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkr "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -31,7 +32,7 @@ func TestPartialModifyKeepsReviewedRemainingQuantity(t *testing.T) {
 		t.Fatal(err)
 	}
 	original := r.srv.testSeams.openOrderInventoryForTest
-	r.srv.testSeams.openOrderInventoryForTest = func(ctx context.Context, refresh bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+	r.srv.testSeams.openOrderInventoryForTest = func(ctx context.Context, refresh bool) (ibkr.OpenOrderSnapshot, stateio.BrokerScope, error) {
 		snap, scope, err := original(ctx, refresh)
 		for i := range snap.Orders {
 			if snap.Orders[i].OrderID == 1002 {

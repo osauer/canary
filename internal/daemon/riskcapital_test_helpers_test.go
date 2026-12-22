@@ -10,11 +10,13 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-func recoveryStore(t *testing.T) (*riskCapitalStore, *risk.Constitution, *time.Time) {
+func recoveryStore(t *testing.T) (*riskcapital.Store, *risk.Constitution, *time.Time) {
 	t.Helper()
 	now := time.Date(2026, 9, 23, 12, 0, 0, 0, time.UTC)
 	core, err := corestore.Open(t.Context(), corestore.Options{Path: filepath.Join(privateTestDir(t), "daemon.db")})
@@ -22,14 +24,14 @@ func recoveryStore(t *testing.T) (*riskCapitalStore, *risk.Constitution, *time.T
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = core.Close() })
-	raw, err := json.Marshal(riskCapitalSQLiteDocument{Version: riskCapitalSQLiteDocVer, State: riskCapitalStateFileV1{Version: riskCapitalStateVer}})
+	raw, err := json.Marshal(riskcapital.SQLiteDocument{Version: riskcapital.SQLiteDocVer, State: riskcapital.StateFileV1{Version: riskcapital.StateVer}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := core.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: daemonStateScope, Kind: stateKindRiskCapital, JSON: raw}); err != nil {
+	if _, err := core.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: stateio.StateKindRiskCapital, JSON: raw}); err != nil {
 		t.Fatal(err)
 	}
-	st := newRiskCapitalStore(func() time.Time { return now }, nil)
+	st := riskcapital.NewStore(func() time.Time { return now }, nil)
 	if err := st.BindCore(t.Context(), core); err != nil {
 		t.Fatal(err)
 	}
@@ -47,9 +49,9 @@ func recoveryStore(t *testing.T) (*riskCapitalStore, *risk.Constitution, *time.T
 	return st, c, &now
 }
 
-func recoveryEvents(t *testing.T, st *riskCapitalStore) int {
+func recoveryEvents(t *testing.T, st *riskcapital.Store) int {
 	t.Helper()
-	events, err := loadCoreEventsForScope(t.Context(), st.CoreStoreForTest(), st.ScopeKeyForTest(), coreEventRiskPolicy)
+	events, err := riskcapital.LoadCoreEventsForScope(t.Context(), st.CoreStoreForTest(), st.ScopeKeyForTest(), stateio.CoreEventRiskPolicy)
 	if err != nil {
 		t.Fatal(err)
 	}

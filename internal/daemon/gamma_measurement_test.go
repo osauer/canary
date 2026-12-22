@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/gammastore"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -125,7 +126,7 @@ func TestGammaOptionSkewEvidenceBoundaries(t *testing.T) {
 				}
 				for range 60 {
 					mid := (lo + hi) / 2
-					if normCDF(mid) < target {
+					if gammastore.NormCDF(mid) < target {
 						lo = mid
 					} else {
 						hi = mid

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v4/internal/flexstmt"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -101,7 +102,7 @@ func buildReportingPerformance(statements []flexstmt.Statement, now time.Time) r
 	return result
 }
 
-func performanceFlowType(flow reconFlow) string {
+func performanceFlowType(flow riskcapital.ReconFlow) string {
 	switch {
 	case strings.HasPrefix(flow.Type, "Transfer ") && flow.AmountBase < 0:
 		return rpc.PerformanceFlowTransferOut

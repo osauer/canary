@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -141,8 +142,8 @@ func TestSameContractNettingSeesAnOrderCanarySentBeforeTheBrokerListsIt(t *testi
 	// The option exits share the journal check.
 	exit, exitPolicy, exitPos, exitNow := lossExitThetaFixture(t)
 	srv := newOrderReconcileTestServer(t, exitNow)
-	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
-		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: exitNow}, brokerStateScope{Account: "DU1234567", Mode: rpc.AccountModeLive}, nil
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
+		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: exitNow}, stateio.BrokerScope{Account: "DU1234567", Mode: rpc.AccountModeLive}, nil
 	}
 	stagedJournalOrder(t, srv, "synthetic-exit", 42, "TEST", rpc.OrderActionSell, orderSendStateSendAttempted, exitNow.Add(-time.Second))
 	exit.server = srv

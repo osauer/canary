@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/gammastore"
+
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
@@ -61,7 +63,7 @@ const gammaExpiriesFetchTimeout = 45 * time.Second
 // age (selection below re-applies all date/settlement filters against
 // spotAt, so a stale grid cannot resurrect a settled expiry). A
 // successful live fetch is recorded into grids for future outages.
-func buildPickedExpirations(c expiryStrikesClassedFetcher, sym string, spotAt time.Time, expiryCount int, grids *expiryGridStore, log gammaLogf) ([]pickedExpiration, *expiryGridFallbackInfo, error) {
+func buildPickedExpirations(c expiryStrikesClassedFetcher, sym string, spotAt time.Time, expiryCount int, grids *gammastore.ExpiryGridStore, log gammaLogf) ([]pickedExpiration, *expiryGridFallbackInfo, error) {
 	classed, err := c.FetchOptionExpiryStrikesClassed(sym, gammaExpiriesFetchTimeout)
 	var fallbackInfo *expiryGridFallbackInfo
 	if err != nil {
@@ -203,7 +205,7 @@ func classedSPXCandidateSpecs(classed map[string][]ibkrlib.ExpiryClassedStrikes,
 		for _, entry := range entries {
 			// Class-specific settlement cutoff. SPX-class third-Friday
 			// settles at 09:30 ET, but IBKR keys the standard AM monthlies
-			// by their Thursday last-trade date. classSettlementInstant
+			// by their Thursday last-trade date. gammastore.ClassSettlementInstant
 			// normalises that Thursday key to Friday 09:30. SPXW and any
 			// other class settle at 16:00 ET. The 15-minute buffer mirrors
 			// selectExpirations' PM convention for symmetry.
@@ -240,14 +242,14 @@ func classedSPXCandidateSpecs(classed map[string][]ibkrlib.ExpiryClassedStrikes,
 }
 
 func spxGammaDataCutoff(tradingClass string, day time.Time, loc *time.Location) time.Time {
-	settle := classSettlementInstant(tradingClass, day.Year(), day.Month(), day.Day(), loc)
+	settle := gammastore.ClassSettlementInstant(tradingClass, day.Year(), day.Month(), day.Day(), loc)
 	if strings.EqualFold(strings.TrimSpace(tradingClass), "SPXW") {
 		// Expiring SPXW Weeklys/EOM stop trading at 16:00 ET. Non-expiring
 		// SPXW series can trade later, but the same-day 0DTE bucket is no
 		// longer collectable after the expiring series closes.
 		return settle
 	}
-	return settle.Add(classSettlementBuffer)
+	return settle.Add(gammastore.ClassSettlementBuffer)
 }
 
 func spxGammaDataWindowClosed(tradingClass string, nyNow, cutoff time.Time) bool {
@@ -290,7 +292,7 @@ func pickSPXExpirationSlots(candidates []spxExpirySpec, nyNow time.Time, count i
 		return spec.Date == thisFri && !strings.EqualFold(spec.TradingClass, "SPX")
 	})
 	attempt(func(spec spxExpirySpec) bool {
-		return strings.EqualFold(spec.TradingClass, "SPX") && isSPXAMMonthlyLastTradeDate(spec.Date)
+		return strings.EqualFold(spec.TradingClass, "SPX") && gammastore.IsSPXAMMonthlyLastTradeDate(spec.Date)
 	})
 	attempt(func(spec spxExpirySpec) bool {
 		return strings.EqualFold(spec.TradingClass, "SPX") && isSPXAMQuarterlyLastTradeDate(spec.Date)

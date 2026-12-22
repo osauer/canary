@@ -27,7 +27,7 @@ func TestMandateReductionPreAuthorisedSubmitsAfterTheVeto(t *testing.T) {
 	revision := rig.install(prop)
 	rig.cycle()
 	rec := rig.record(prop.Key, revision)
-	if rec.LatchSkippedWindow || rec.Bucket != preAuthorisedBucketMandateReduction {
+	if rec.LatchSkippedWindow || rec.Bucket != rpc.PreAuthorisedBucketMandateReduction {
 		t.Fatalf("record = %+v", rec)
 	}
 	rig.notice(rec)

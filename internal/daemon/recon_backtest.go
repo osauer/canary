@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/flexstmt"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
@@ -148,7 +150,7 @@ func (s *Server) buildReconBacktest() *rpc.ReconBacktestResult {
 		}
 	}
 
-	flows := append([]reconFlow(nil), merged.flows...)
+	flows := append([]riskcapital.ReconFlow(nil), merged.flows...)
 	sort.Slice(flows, func(i, j int) bool {
 		if flows[i].ValueDate.Equal(flows[j].ValueDate) {
 			return flows[i].ID < flows[j].ID
@@ -190,7 +192,7 @@ func (s *Server) buildReconBacktest() *rpc.ReconBacktestResult {
 	return res
 }
 
-func replayPrerequisites(ctx capitalReplayContext, pol *risk.Constitution) []string {
+func replayPrerequisites(ctx riskcapital.CapitalReplayContext, pol *risk.Constitution) []string {
 	var missing []string
 	if !ctx.Seeded {
 		missing = append(missing, "seeded runtime capital state")
@@ -209,7 +211,7 @@ func replayPrerequisites(ctx capitalReplayContext, pol *risk.Constitution) []str
 	return missing
 }
 
-func buildCapitalReplay(merged retainedStatementMerge, ctx capitalReplayContext, warnPct, blockPct, declared float64, warnRuntimeAt time.Time) *rpc.ReconBacktestReplay {
+func buildCapitalReplay(merged retainedStatementMerge, ctx riskcapital.CapitalReplayContext, warnPct, blockPct, declared float64, warnRuntimeAt time.Time) *rpc.ReconBacktestReplay {
 	replay := &rpc.ReconBacktestReplay{
 		Notes: []string{backtestEODNote, backtestGenesisNote},
 	}
@@ -222,7 +224,7 @@ func buildCapitalReplay(merged retainedStatementMerge, ctx capitalReplayContext,
 	}
 	var days []flexstmt.EquityRow
 	for _, row := range merged.equityByDay {
-		if ctx.GenesisAt.IsZero() || !utcDateBefore(row.ReportDate, ctx.GenesisAt) {
+		if ctx.GenesisAt.IsZero() || !riskcapital.UTCDateBefore(row.ReportDate, ctx.GenesisAt) {
 			days = append(days, row)
 		}
 	}
@@ -233,9 +235,9 @@ func buildCapitalReplay(merged retainedStatementMerge, ctx capitalReplayContext,
 		replay.LastDay = days[len(days)-1].ReportDate
 	}
 
-	var eraFlows []reconFlow
+	var eraFlows []riskcapital.ReconFlow
 	for _, flow := range merged.flows {
-		if ctx.GenesisAt.IsZero() || !utcDateBefore(flow.ValueDate, ctx.GenesisAt) {
+		if ctx.GenesisAt.IsZero() || !riskcapital.UTCDateBefore(flow.ValueDate, ctx.GenesisAt) {
 			eraFlows = append(eraFlows, flow)
 		}
 	}
@@ -301,7 +303,7 @@ func buildCapitalReplay(merged retainedStatementMerge, ctx capitalReplayContext,
 }
 
 func earliestCapitalWarnAt() time.Time {
-	path, err := defaultTradingStatePath(riskPolicyJournalFile)
+	path, err := stateio.DefaultTradingStatePath(riskcapital.RiskPolicyJournal)
 	if err != nil {
 		return time.Time{}
 	}
@@ -330,7 +332,7 @@ func earliestCapitalWarnAt() time.Time {
 	return earliest
 }
 
-func (s *Server) earliestCapitalWarnAt(scope brokerStateScope) time.Time {
+func (s *Server) earliestCapitalWarnAt(scope stateio.BrokerScope) time.Time {
 	if s == nil || s.policies.riskCapital == nil || !s.policies.riskCapital.HasCore() {
 		// Legacy unit/import helper only; Start binds core before runtime.
 		return earliestCapitalWarnAt()

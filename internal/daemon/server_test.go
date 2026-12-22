@@ -12,17 +12,20 @@ import (
 
 	"github.com/osauer/canary/v4/internal/config"
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/earnings"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/discover"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 
-	"github.com/osauer/canary/v4/internal/broker"
-	brokerIBKR "github.com/osauer/canary/v4/internal/broker/ibkr"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"math"
+
+	"github.com/osauer/canary/v4/internal/broker"
+	brokerIBKR "github.com/osauer/canary/v4/internal/broker/ibkr"
 
 	"os"
 	"path/filepath"
@@ -102,9 +105,9 @@ func TestWSHProviderAndIdentityContracts(t *testing.T) {
 		outcome string
 		fails   bool
 	}{
-		{&ibkrlib.ContractDetailsLite{ConID: 42, SecType: "STK", StockType: "COMMON"}, earningsIdentityIssuer, false},
-		{&ibkrlib.ContractDetailsLite{ConID: 42, SecType: "STK", StockType: "ETF"}, earningsIdentityNotApplicable, false},
-		{&ibkrlib.ContractDetailsLite{ConID: 43, SecType: "STK", StockType: "COMMON"}, earningsIdentityUnknown, true},
+		{&ibkrlib.ContractDetailsLite{ConID: 42, SecType: "STK", StockType: "COMMON"}, earnings.IdentityIssuer, false},
+		{&ibkrlib.ContractDetailsLite{ConID: 42, SecType: "STK", StockType: "ETF"}, earnings.IdentityNotApplicable, false},
+		{&ibkrlib.ContractDetailsLite{ConID: 43, SecType: "STK", StockType: "COMMON"}, earnings.IdentityUnknown, true},
 	} {
 		got, err := fetchEarningsIdentityFrom(t.Context(), "SYNTH", 42, now, wshContractClient{detail: tc.detail})
 		if got.Outcome != tc.outcome || (err != nil) != tc.fails || (got.Failure != nil) != tc.fails {
@@ -355,7 +358,7 @@ func TestMajorBridgeAcceptsCompletedV2AndRejectsInterruptedV2(t *testing.T) {
 		t.Helper()
 		raw, _ := json.Marshal(map[string]any{"status": status, "created_at": time.Now().UTC()})
 		if _, err := store.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{
-			ScopeKey: daemonStateScope, Kind: legacyCutoverManifestKind, ExpectedRevision: revision, JSON: raw,
+			ScopeKey: stateio.DaemonStateScope, Kind: legacyCutoverManifestKind, ExpectedRevision: revision, JSON: raw,
 		}); err != nil {
 			t.Fatal(err)
 		}

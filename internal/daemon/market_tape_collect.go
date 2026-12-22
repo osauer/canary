@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/markettape"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -22,7 +23,7 @@ func (s *Server) startMarketTapeCollection(ctx context.Context) {
 	if s.coreStore == nil || s.opendBroker.opend != nil {
 		return
 	}
-	if _, err := updateTapeArchiveStatus(ctx, s.coreStore, time.Now(), false); err != nil {
+	if _, err := markettape.UpdateArchiveStatus(ctx, s.coreStore, time.Now(), false); err != nil {
 		s.marketCaches.marketTapeArchiveFailed.Store(true)
 	}
 	s.marketCaches.marketData.loopWG.Go(func() {
@@ -98,7 +99,7 @@ func tapeCollectionDue(lastAttempt, now time.Time) bool {
 	if lastAttempt.IsZero() {
 		return true
 	}
-	sessions, err := tapeArchiveCalendar(now.AddDate(0, 0, -10), 11)
+	sessions, err := markettape.ArchiveCalendar(now.AddDate(0, 0, -10), 11)
 	if err != nil {
 		return false
 	}

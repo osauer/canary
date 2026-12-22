@@ -10,9 +10,9 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// describeMarketTape uses only observations through the selected session. Its
+// Describe uses only observations through the selected session. Its
 // labels describe displayed changes, not fitted signals or execution policy.
-func describeMarketTape(rows []rpc.MarketTapeSession) *rpc.MarketTapeReading {
+func Describe(rows []rpc.MarketTapeSession) *rpc.MarketTapeReading {
 	r := &rpc.MarketTapeReading{
 		Headline: "Price comparison unavailable",
 		Summary:  "We need this day's and the previous day's S&P 500 closing prices.",

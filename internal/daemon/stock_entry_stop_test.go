@@ -4,10 +4,12 @@
 package daemon
 
 import (
-	"github.com/osauer/canary/v4/internal/rpc"
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 	"testing"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
+	"github.com/osauer/canary/v4/internal/rpc"
+	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 func TestProtectedAddScopeCannotFallBackToOrdinaryBuy(t *testing.T) {
@@ -130,7 +132,7 @@ func TestStockStopOpenOrderDoesNotInventStopPrice(t *testing.T) {
 }
 
 func TestAttachedStopsShareOnePositionCapacity(t *testing.T) {
-	scope := brokerStateScope{Account: "synthetic", Mode: "paper"}
+	scope := stateio.BrokerScope{Account: "synthetic", Mode: "paper"}
 	row := func(ref string, id int, linked bool) brokerWorkingOrder {
 		v := rpc.OrderView{OrderRef: ref, ReservedOrderID: id, Account: scope.Account, Mode: scope.Mode, PreviewTokenID: ref, Open: true, ConID: 10001, SecType: "STK", Symbol: "SYNX", Currency: "USD", Action: "SELL", OrderType: "STP", Quantity: 100, Remaining: 100}
 		if linked {
@@ -164,7 +166,7 @@ func TestAttachedStopWhatIfAndSubmitUseCumulativeTotal(t *testing.T) {
 
 func TestAttachedStopCapacityReservesUnseenAndUnprovenOCA(t *testing.T) {
 	c := rpc.ContractParams{ConID: 10001, SecType: "STK", Symbol: "SYNX", Currency: "USD"}
-	scope := brokerStateScope{Account: "synthetic", Mode: "paper"}
+	scope := stateio.BrokerScope{Account: "synthetic", Mode: "paper"}
 	makeRow := func(id int) brokerWorkingOrder {
 		return brokerWorkingOrder{Order: ibkrlib.OrderLifecycleEvent{OrderID: id, OrderRef: "synthetic", ConID: c.ConID, SecType: c.SecType, Symbol: c.Symbol, Currency: c.Currency, Action: "SELL", OrderType: "STP", Remaining: 100, TotalQuantity: 100}, Journal: &rpc.OrderView{Open: true, ReservedOrderID: id, OrderRef: "synthetic", PreviewTokenID: "synthetic", Account: scope.Account, Mode: scope.Mode, EntryState: "active"}}
 	}

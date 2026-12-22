@@ -13,17 +13,18 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/financing"
 	"github.com/osauer/canary/v4/internal/flexstmt"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
 )
 
-func financingEvidenceScope(scope brokerStateScope, projectionScope string) string {
+func financingEvidenceScope(scope stateio.BrokerScope, projectionScope string) string {
 	return edgeScopeFingerprint(scope) + "\x00" + projectionScope
 }
 
-func (s *Server) loadFinancingStatements(ctx context.Context, scope brokerStateScope) ([]flexstmt.Statement, error) {
+func (s *Server) loadFinancingStatements(ctx context.Context, scope stateio.BrokerScope) ([]flexstmt.Statement, error) {
 	if s.coreStore == nil || !brokerScopeConcrete(scope) {
 		return nil, fmt.Errorf("financing authority unavailable")
 	}
@@ -51,7 +52,7 @@ func (s *Server) loadFinancingStatements(ctx context.Context, scope brokerStateS
 	return statements, nil
 }
 
-func (s *Server) attachLendingAnnotations(ctx context.Context, positions *rpc.PositionsResult, scope brokerStateScope) {
+func (s *Server) attachLendingAnnotations(ctx context.Context, positions *rpc.PositionsResult, scope stateio.BrokerScope) {
 	if s.cfg == nil || !s.cfg.Flex.Enabled || !currentPortfolioAuthority(positions.Authority) {
 		return
 	}
@@ -82,7 +83,7 @@ func (s *Server) attachLendingAnnotations(ctx context.Context, positions *rpc.Po
 	}
 }
 
-func (s *Server) financingPeriod(ctx context.Context, scope brokerStateScope, window string) (time.Time, time.Time, string) {
+func (s *Server) financingPeriod(ctx context.Context, scope stateio.BrokerScope, window string) (time.Time, time.Time, string) {
 	to := latestCompletedFlexDate(s.edgeNow())
 	days := 365
 	if window == "90d" {

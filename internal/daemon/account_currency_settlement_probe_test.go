@@ -6,11 +6,12 @@ package daemon
 import (
 	"context"
 	"encoding/json"
-	"github.com/osauer/canary/v4/internal/rpc"
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/rpc"
+	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 func TestCurrencySettlementProbeAdapterDetachedAndNoAuthority(t *testing.T) {

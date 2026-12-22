@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -118,7 +119,7 @@ func TestPushDeliveryProofDiscardsCorruptDocumentWithoutBlockingStart(t *testing
 	core := openAlertRegistryTestStore(t, path)
 	defer func() { _ = core.Close() }()
 	if _, err := core.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{
-		ScopeKey: daemonStateScope, Kind: pushDeliveryProofStateKind, JSON: []byte(`{"version":1,"status":{"proof":{"schema_version":"bogus"},"received_at":"2026-09-26T07:00:00Z"}}`),
+		ScopeKey: stateio.DaemonStateScope, Kind: pushDeliveryProofStateKind, JSON: []byte(`{"version":1,"status":{"proof":{"schema_version":"bogus"},"received_at":"2026-09-26T07:00:00Z"}}`),
 	}); err != nil {
 		t.Fatal(err)
 	}

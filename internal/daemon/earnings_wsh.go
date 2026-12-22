@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/earnings"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -42,13 +43,13 @@ type wshEntitlementClient interface {
 // probeWSHEntitlement is the earnings cache's account check on the optional
 // WSH feed: WSH only with the subscription, and not tried while it is
 // absent.
-func (s *Server) probeWSHEntitlement(ctx context.Context) earningsSecondaryAccess {
+func (s *Server) probeWSHEntitlement(ctx context.Context) earnings.SecondaryAccess {
 	if s == nil {
-		return earningsSecondaryUnknown
+		return earnings.SecondaryUnknown
 	}
 	conn := s.gatewayConnector()
 	if conn == nil {
-		return earningsSecondaryUnknown
+		return earnings.SecondaryUnknown
 	}
 	return probeWSHEntitlementFrom(ctx, conn)
 }
@@ -56,28 +57,28 @@ func (s *Server) probeWSHEntitlement(ctx context.Context) earningsSecondaryAcces
 // probeWSHEntitlementFrom maps the metadata answer: a missing subscription is
 // a definitive no, any answer is a yes, and everything else (no gateway, a
 // timeout, an old protocol) is inconclusive and leaves the per-name path.
-func probeWSHEntitlementFrom(ctx context.Context, client wshEntitlementClient) earningsSecondaryAccess {
+func probeWSHEntitlementFrom(ctx context.Context, client wshEntitlementClient) earnings.SecondaryAccess {
 	if client == nil {
-		return earningsSecondaryUnknown
+		return earnings.SecondaryUnknown
 	}
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	ctx, cancel := context.WithTimeout(ctx, earningsFetchTimeout)
+	ctx, cancel := context.WithTimeout(ctx, earnings.FetchTimeout)
 	defer cancel()
 	err := client.ProbeWSHEntitlement(ctx)
 	if err == nil {
-		return earningsSecondaryEntitled
+		return earnings.SecondaryEntitled
 	}
 	if wshErr, ok := errors.AsType[*ibkrlib.WSHError](err); ok && wshErr != nil && wshErr.Kind == ibkrlib.WSHErrorEntitlementRequired {
-		return earningsSecondaryNotEntitled
+		return earnings.SecondaryNotEntitled
 	}
-	return earningsSecondaryUnknown
+	return earnings.SecondaryUnknown
 }
 
 // fetchEarningsIdentity is an exact contract-details read, deliberately
 // independent from WSH metadata/event entitlement and provider backoff.
-func (s *Server) fetchEarningsIdentity(ctx context.Context, sym string, conID int) (earningsIdentityFetchResult, error) {
+func (s *Server) fetchEarningsIdentity(ctx context.Context, sym string, conID int) (earnings.IdentityFetchResult, error) {
 	now := time.Now().UTC()
 	if s != nil && s.now != nil {
 		now = s.now().UTC()
@@ -88,14 +89,14 @@ func (s *Server) fetchEarningsIdentity(ctx context.Context, sym string, conID in
 	return fetchEarningsIdentityFrom(ctx, sym, conID, now, s.gatewayConnector())
 }
 
-func fetchEarningsIdentityFrom(ctx context.Context, sym string, conID int, now time.Time, client wshStockIdentityClient) (earningsIdentityFetchResult, error) {
+func fetchEarningsIdentityFrom(ctx context.Context, sym string, conID int, now time.Time, client wshStockIdentityClient) (earnings.IdentityFetchResult, error) {
 	if client == nil || conID <= 0 {
 		return earningsIdentityFailure(rpc.SourceFailureGatewayUnavailable, now), errEarningsIdentityRequestFailed
 	}
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	ctx, cancel := context.WithTimeout(ctx, earningsFetchTimeout)
+	ctx, cancel := context.WithTimeout(ctx, earnings.FetchTimeout)
 	defer cancel()
 	detail, err := client.ResolveWSHStockIdentity(ctx, sym, conID)
 	if err != nil {
@@ -121,17 +122,17 @@ func fetchEarningsIdentityFrom(ctx context.Context, sym string, conID int, now t
 	}
 	switch detail.StockType {
 	case "ETF":
-		return earningsIdentityFetchResult{Outcome: earningsIdentityNotApplicable}, nil
+		return earnings.IdentityFetchResult{Outcome: earnings.IdentityNotApplicable}, nil
 	case "COMMON":
-		return earningsIdentityFetchResult{Outcome: earningsIdentityIssuer}, nil
+		return earnings.IdentityFetchResult{Outcome: earnings.IdentityIssuer}, nil
 	default:
-		return earningsIdentityFetchResult{Outcome: earningsIdentityUnknown}, nil
+		return earnings.IdentityFetchResult{Outcome: earnings.IdentityUnknown}, nil
 	}
 }
 
-func earningsIdentityFailure(code string, now time.Time) earningsIdentityFetchResult {
-	return earningsIdentityFetchResult{
-		Outcome:     earningsIdentityUnknown,
+func earningsIdentityFailure(code string, now time.Time) earnings.IdentityFetchResult {
+	return earnings.IdentityFetchResult{
+		Outcome:     earnings.IdentityUnknown,
 		Failure:     &rpc.SourceFailure{Code: code, Stage: rpc.SourceFailureStageWSHContractResolve, FailedAt: now.UTC(), Retryable: true},
 		RetainProof: true,
 	}
@@ -150,26 +151,26 @@ func sanitizedEarningsIdentityError(err error) error {
 // fetchWSHEarningsProvider is the approved secondary-provider hook for the
 // earnings cache. It deliberately projects raw broker JSON and errors into a
 // small typed result before either can reach persistence or RPC.
-func (s *Server) fetchWSHEarningsProvider(ctx context.Context, sym string) (earningsProviderFetchResult, error) {
+func (s *Server) fetchWSHEarningsProvider(ctx context.Context, sym string) (earnings.ProviderFetchResult, error) {
 	now := time.Now().UTC()
 	if s != nil && s.now != nil {
 		now = s.now().UTC()
 	}
 	if s == nil {
-		return transportFailureResult(rpc.SourceFailureGatewayUnavailable, rpc.SourceFailureStageWSHMetadata, true, now), errWSHEarningsGatewayUnavailable
+		return earnings.TransportFailureResult(rpc.SourceFailureGatewayUnavailable, rpc.SourceFailureStageWSHMetadata, true, now), errWSHEarningsGatewayUnavailable
 	}
 	return fetchWSHEarningsProviderFrom(ctx, sym, now, s.gatewayConnector())
 }
 
-func fetchWSHEarningsProviderFrom(ctx context.Context, sym string, now time.Time, client wshEarningsClient) (earningsProviderFetchResult, error) {
+func fetchWSHEarningsProviderFrom(ctx context.Context, sym string, now time.Time, client wshEarningsClient) (earnings.ProviderFetchResult, error) {
 	now = now.UTC()
 	if client == nil {
-		return transportFailureResult(rpc.SourceFailureGatewayUnavailable, rpc.SourceFailureStageWSHMetadata, true, now), errWSHEarningsGatewayUnavailable
+		return earnings.TransportFailureResult(rpc.SourceFailureGatewayUnavailable, rpc.SourceFailureStageWSHMetadata, true, now), errWSHEarningsGatewayUnavailable
 	}
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	ctx, cancel := context.WithTimeout(ctx, earningsFetchTimeout)
+	ctx, cancel := context.WithTimeout(ctx, earnings.FetchTimeout)
 	defer cancel()
 	raw, err := client.FetchWSHEarnings(ctx, sym)
 	if err != nil {
@@ -179,7 +180,7 @@ func fetchWSHEarningsProviderFrom(ctx context.Context, sym string, now time.Time
 	return parseWSHEarningsPayload([]byte(raw), now)
 }
 
-func classifyWSHEarningsError(err error, now time.Time) earningsProviderFetchResult {
+func classifyWSHEarningsError(err error, now time.Time) earnings.ProviderFetchResult {
 	stage := rpc.SourceFailureStageWSHEvent
 	code := rpc.SourceFailureTransportFailed
 	retryable := true
@@ -191,14 +192,14 @@ func classifyWSHEarningsError(err error, now time.Time) earningsProviderFetchRes
 
 	var wshErr *ibkrlib.WSHError
 	if !errors.As(err, &wshErr) || wshErr == nil {
-		return transportFailureResult(code, stage, retryable, now)
+		return earnings.TransportFailureResult(code, stage, retryable, now)
 	}
 	stage = wshFailureStage(wshErr.Operation)
 	switch wshErr.Kind {
 	case ibkrlib.WSHErrorConnectorInactive:
 		code = rpc.SourceFailureContractUnavailable
 	case ibkrlib.WSHErrorUnsupportedSecurity:
-		return earningsProviderFetchResult{Status: rpc.EarningsStatusUnsupportedSecurity}
+		return earnings.ProviderFetchResult{Status: rpc.EarningsStatusUnsupportedSecurity}
 	case ibkrlib.WSHErrorMalformedResponse:
 		status = rpc.EarningsStatusFormatChange
 		code = rpc.SourceFailureInvalidPayload
@@ -231,7 +232,7 @@ func classifyWSHEarningsError(err error, now time.Time) earningsProviderFetchRes
 	default:
 		code = rpc.SourceFailureTransportFailed
 	}
-	return earningsProviderFetchResult{
+	return earnings.ProviderFetchResult{
 		Status: status,
 		Failure: &rpc.SourceFailure{
 			Code:      code,
@@ -276,16 +277,16 @@ type wshEarningsEvent struct {
 // under "events". An empty array is an explicit successful publication with
 // no next date. Any non-empty record must satisfy the allowlisted earnings
 // schema; parser drift never becomes a guessed date.
-func parseWSHEarningsPayload(body []byte, now time.Time) (earningsProviderFetchResult, error) {
+func parseWSHEarningsPayload(body []byte, now time.Time) (earnings.ProviderFetchResult, error) {
 	events, err := decodeWSHEarningsEvents(body)
 	if err != nil {
 		return wshFormatChangeResult(now), errWSHEarningsPayloadInvalid
 	}
 	if len(events) == 0 {
-		return earningsProviderFetchResult{Status: rpc.EarningsStatusNoDatePublished}, nil
+		return earnings.ProviderFetchResult{Status: rpc.EarningsStatusNoDatePublished}, nil
 	}
 
-	today := earningsCalendarDate(now)
+	today := earnings.CalendarDate(now)
 	byDate := make(map[string]wshEarningsEvent)
 	for _, raw := range events {
 		event, err := decodeWSHEarningsEvent(raw)
@@ -310,7 +311,7 @@ func parseWSHEarningsPayload(body []byte, now time.Time) (earningsProviderFetchR
 		byDate[event.Date] = previous
 	}
 	if len(byDate) == 0 {
-		return earningsProviderFetchResult{Status: rpc.EarningsStatusNoDatePublished}, nil
+		return earnings.ProviderFetchResult{Status: rpc.EarningsStatusNoDatePublished}, nil
 	}
 
 	next := ""
@@ -320,9 +321,9 @@ func parseWSHEarningsPayload(body []byte, now time.Time) (earningsProviderFetchR
 		}
 	}
 	event := byDate[next]
-	return earningsProviderFetchResult{
+	return earnings.ProviderFetchResult{
 		Status: rpc.EarningsStatusDate,
-		Entry: earningsEntry{
+		Entry: earnings.Entry{
 			Date:       event.Date,
 			TimeOfDay:  event.TimeOfDay,
 			Estimated:  event.Estimated,
@@ -331,8 +332,8 @@ func parseWSHEarningsPayload(body []byte, now time.Time) (earningsProviderFetchR
 	}, nil
 }
 
-func wshFormatChangeResult(now time.Time) earningsProviderFetchResult {
-	return earningsProviderFetchResult{
+func wshFormatChangeResult(now time.Time) earnings.ProviderFetchResult {
+	return earnings.ProviderFetchResult{
 		Status: rpc.EarningsStatusFormatChange,
 		Failure: &rpc.SourceFailure{
 			Code:      rpc.SourceFailureInvalidPayload,

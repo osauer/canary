@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkr "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -271,7 +272,7 @@ func TestBorrowFeeIrrelevantScopePreservesProviderFailure(t *testing.T) {
 	if primary.RefreshState != rpc.SourceRefreshFetchFailedBackoff {
 		t.Fatalf("fixture did not reach the backoff fallback: %+v", primary)
 	}
-	rows, health := c.borrowFeeCoverage(t.Context(), syntheticBorrowSymbols, nil, func() brokerStateScope { return borrowHealthScope }, now, bulk, primary)
+	rows, health := c.borrowFeeCoverage(t.Context(), syntheticBorrowSymbols, nil, func() stateio.BrokerScope { return borrowHealthScope }, now, bulk, primary)
 	if len(rows) != 0 {
 		t.Fatalf("long-only book produced fee-rate targets: %+v", rows)
 	}

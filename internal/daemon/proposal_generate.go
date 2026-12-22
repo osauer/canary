@@ -13,12 +13,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
-func (e *proposalEngine) generate(ctx context.Context, policy protectionPolicy, status rpc.ProtectionPolicyStatus, acct *rpc.AccountResult, pos *rpc.PositionsResult, sources rpc.TradeProposalSourceFingerprints, marketEvents *rpc.MarketEventsResult, scope brokerStateScope, now time.Time) ([]rpc.TradeProposal, []thetaSuppression) {
+func (e *proposalEngine) generate(ctx context.Context, policy protectionPolicy, status rpc.ProtectionPolicyStatus, acct *rpc.AccountResult, pos *rpc.PositionsResult, sources rpc.TradeProposalSourceFingerprints, marketEvents *rpc.MarketEventsResult, scope stateio.BrokerScope, now time.Time) ([]rpc.TradeProposal, []thetaSuppression) {
 	proposals, suppressions, _, _, _, _ := e.generateBook(ctx, policy, status, acct, pos, sources, marketEvents, scope, now)
 	e.mergeSameContract(proposals)
 	return proposals, suppressions
@@ -31,14 +32,14 @@ func (e *proposalEngine) generate(ctx context.Context, policy protectionPolicy, 
 // bucket is not enabled; the fifth the mandate's forced-reduction status,
 // nil while the constitution carries no [mandate]; the sixth the core
 // sleeve's row status, nil while it carries no [mandate.core].
-func (e *proposalEngine) generateBook(ctx context.Context, policy protectionPolicy, status rpc.ProtectionPolicyStatus, acct *rpc.AccountResult, pos *rpc.PositionsResult, sources rpc.TradeProposalSourceFingerprints, marketEvents *rpc.MarketEventsResult, scope brokerStateScope, now time.Time) ([]rpc.TradeProposal, []thetaSuppression, []rpc.OptionHedge, *rpc.TradeProposalBudgetStatus, *rpc.TradeProposalMandateStatus, *rpc.TradeProposalCoreStatus) {
+func (e *proposalEngine) generateBook(ctx context.Context, policy protectionPolicy, status rpc.ProtectionPolicyStatus, acct *rpc.AccountResult, pos *rpc.PositionsResult, sources rpc.TradeProposalSourceFingerprints, marketEvents *rpc.MarketEventsResult, scope stateio.BrokerScope, now time.Time) ([]rpc.TradeProposal, []thetaSuppression, []rpc.OptionHedge, *rpc.TradeProposalBudgetStatus, *rpc.TradeProposalMandateStatus, *rpc.TradeProposalCoreStatus) {
 	out, suppressions, hedges, budget, mandateStatus, coreStatus, _ := e.generateBookWithStrategies(ctx, policy, status, acct, pos, sources, marketEvents, scope, now)
 	return out, suppressions, hedges, budget, mandateStatus, coreStatus
 }
 
 // generateBookWithStrategies is generateBook with a seventh value: every
 // other register entry's row status, by id (core_rebalance.go).
-func (e *proposalEngine) generateBookWithStrategies(ctx context.Context, policy protectionPolicy, status rpc.ProtectionPolicyStatus, acct *rpc.AccountResult, pos *rpc.PositionsResult, sources rpc.TradeProposalSourceFingerprints, marketEvents *rpc.MarketEventsResult, scope brokerStateScope, now time.Time) ([]rpc.TradeProposal, []thetaSuppression, []rpc.OptionHedge, *rpc.TradeProposalBudgetStatus, *rpc.TradeProposalMandateStatus, *rpc.TradeProposalCoreStatus, []rpc.TradeProposalCoreStatus) {
+func (e *proposalEngine) generateBookWithStrategies(ctx context.Context, policy protectionPolicy, status rpc.ProtectionPolicyStatus, acct *rpc.AccountResult, pos *rpc.PositionsResult, sources rpc.TradeProposalSourceFingerprints, marketEvents *rpc.MarketEventsResult, scope stateio.BrokerScope, now time.Time) ([]rpc.TradeProposal, []thetaSuppression, []rpc.OptionHedge, *rpc.TradeProposalBudgetStatus, *rpc.TradeProposalMandateStatus, *rpc.TradeProposalCoreStatus, []rpc.TradeProposalCoreStatus) {
 	var strategyStatus []rpc.TradeProposalCoreStatus
 	var hedges []rpc.OptionHedge
 	var out []rpc.TradeProposal
@@ -593,7 +594,7 @@ func thetaProposal(policy protectionPolicy, status rpc.ProtectionPolicyStatus, r
 		return p, true, nil
 	}
 
-	intrinsicPerShare := optionIntrinsicPerShare(row.Right, *row.Underlying, row.Strike)
+	intrinsicPerShare := risk.OptionIntrinsicPerShare(row.Right, *row.Underlying, row.Strike)
 	extrinsicPerShare := mark - intrinsicPerShare
 	extrinsicPctOfMark := extrinsicPerShare / mark * 100
 	if extrinsicPerShare <= 0 || extrinsicPctOfMark < policy.Buckets.ThetaHygiene.MinExtrinsicPctOfMark {
@@ -634,19 +635,6 @@ func thetaProposal(policy protectionPolicy, status rpc.ProtectionPolicyStatus, r
 		p.Blockers = []rpc.TradingBlocker{{Code: "wide_spread", Message: fmt.Sprintf("option spread %.1f%% exceeds policy max %.1f%% of mid; the round-trip exit cost likely exceeds the extrinsic this would save", spreadPct, policy.Buckets.ThetaHygiene.MaxSpreadPctOfMid)}}
 	}
 	return p, true, nil
-}
-
-// optionIntrinsicPerShare is the per-share in-the-money amount; 0 for an
-// out-of-the-money option or an unrecognized right.
-func optionIntrinsicPerShare(right string, underlying, strike float64) float64 {
-	switch strings.ToUpper(strings.TrimSpace(right)) {
-	case "C", "CALL":
-		return math.Max(0, underlying-strike)
-	case "P", "PUT":
-		return math.Max(0, strike-underlying)
-	default:
-		return 0
-	}
 }
 
 // optionSpreadPct is the bid/ask spread as a percentage of mid, computed from

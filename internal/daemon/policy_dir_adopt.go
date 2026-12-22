@@ -17,6 +17,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/config"
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 )
 
 // legacyPolicyDir is where the four policy files lived through v3.34.1,
@@ -49,8 +50,8 @@ func legacyPolicyPath(path string) string {
 	if path == "" {
 		return ""
 	}
-	oldDir := filepath.Clean(expandUserPath(legacyPolicyDir))
-	newDir := filepath.Clean(expandUserPath(config.PolicyDir()))
+	oldDir := filepath.Clean(stateio.ExpandUserPath(legacyPolicyDir))
+	newDir := filepath.Clean(stateio.ExpandUserPath(config.PolicyDir()))
 	if oldDir == newDir || filepath.Dir(filepath.Clean(path)) != newDir {
 		return ""
 	}
@@ -180,7 +181,7 @@ type policyDirSettlement struct {
 
 func (s *Server) loadPolicyDirSettlements(ctx context.Context) (map[string]policyDirSettlement, int64, error) {
 	out := map[string]policyDirSettlement{}
-	doc, ok, err := s.coreStore.GetStateDocument(ctx, daemonStateScope, stateKindPolicyDirAdoption)
+	doc, ok, err := s.coreStore.GetStateDocument(ctx, stateio.DaemonStateScope, stateKindPolicyDirAdoption)
 	if err != nil || !ok {
 		return out, 0, err
 	}
@@ -300,7 +301,7 @@ func (s *Server) carryMandateDefaults(ctx context.Context, oldPath, newPath stri
 	}
 	raw, err := json.Marshal(records)
 	if err == nil {
-		_, err = s.coreStore.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: daemonStateScope, Kind: stateKindMandateDefaults, ExpectedRevision: revision, JSON: raw})
+		_, err = s.coreStore.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: stateKindMandateDefaults, ExpectedRevision: revision, JSON: raw})
 	}
 	if err != nil {
 		s.warnf("carry mandate defaults record: %v", err)
@@ -337,7 +338,7 @@ func (s *Server) adoptLegacyPolicyFilesOnStart(set PolicyFileSet) {
 	maps.Copy(settled, outcomes)
 	raw, err := json.Marshal(settled)
 	if err == nil {
-		_, err = s.coreStore.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: daemonStateScope, Kind: stateKindPolicyDirAdoption, ExpectedRevision: revision, JSON: raw})
+		_, err = s.coreStore.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: stateKindPolicyDirAdoption, ExpectedRevision: revision, JSON: raw})
 	}
 	if err != nil {
 		s.warnf("policy directory record not written; the old policy files will be looked at again at the next start: %v", err)

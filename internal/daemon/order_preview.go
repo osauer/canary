@@ -12,10 +12,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/osauer/canary/v4/internal/config"
-	"github.com/osauer/canary/v4/internal/rpc"
-	"github.com/osauer/canary/v4/internal/rpc/api"
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 	"math"
 	"os"
 	"path/filepath"
@@ -23,6 +19,12 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
+	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v4/internal/rpc/api"
+	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 const (
@@ -180,7 +182,7 @@ func loadOrCreateOrderTokenKey(path string) ([]byte, error) {
 		return nil, fmt.Errorf("generate order preview token key: %w", err)
 	}
 	encoded := []byte(base64.RawURLEncoding.EncodeToString(key) + "\n")
-	if err := writePrivateStateAtomic(path, encoded); err != nil {
+	if err := stateio.WritePrivateStateAtomic(path, encoded); err != nil {
 		return nil, fmt.Errorf("write order preview token key: %w", err)
 	}
 	return key, nil

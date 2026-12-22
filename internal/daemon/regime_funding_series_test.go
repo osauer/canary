@@ -46,15 +46,15 @@ func TestRegimeFundingTreasuryLatencyBudget(t *testing.T) {
 	regimecore.SetTreasuryHTTPClientForTest(&client)
 	t.Cleanup(func() { regimecore.SetTreasuryHTTPClientForTest(orig) })
 
-	deps := &regimeDeps{officialSeries: func(ctx context.Context, seriesID string) ([]regimeSeriesPoint, error) {
-		if seriesID == fredSeriesTBill3M {
-			return fetchOfficialRegimeSeries(ctx, seriesID)
+	deps := &regimeDeps{officialSeries: func(ctx context.Context, seriesID string) ([]regimecore.SeriesPoint, error) {
+		if seriesID == regimecore.FREDSeriesTBill3M {
+			return regimecore.FetchOfficialRegimeSeries(ctx, seriesID)
 		}
 		deadline, ok := ctx.Deadline()
 		if !ok || time.Until(deadline) > 12*time.Second {
 			return nil, errors.New("commercial-paper fetch lost its existing deadline")
 		}
-		return []regimeSeriesPoint{{Date: day, Value: 4.3}}, nil
+		return []regimecore.SeriesPoint{{Date: day, Value: 4.3}}, nil
 	}}
 	out := fetchRegimeFundingStress(context.Background(), deps)
 	if out.Status != "ok" || out.SpreadBps == nil {
@@ -76,7 +76,7 @@ func TestRegimeFundingParentDeadlineRemainsBinding(t *testing.T) {
 	parentDeadline, _ := ctx.Deadline()
 	started := make(chan string, 2)
 	stopped := make(chan struct{}, 2)
-	deps := &regimeDeps{officialSeries: func(ctx context.Context, seriesID string) ([]regimeSeriesPoint, error) {
+	deps := &regimeDeps{officialSeries: func(ctx context.Context, seriesID string) ([]regimecore.SeriesPoint, error) {
 		deadline, ok := ctx.Deadline()
 		if !ok || !deadline.Equal(parentDeadline) {
 			t.Errorf("%s did not inherit the shorter parent deadline", seriesID)
@@ -131,7 +131,7 @@ func TestTreasuryBillMonthsAcrossShorterMonths(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := treasuryBillMonths(now); got != tc.want {
+			if got := regimecore.TreasuryBillMonths(now); got != tc.want {
 				t.Fatalf("months = %v, want %v", got, tc.want)
 			}
 		})
@@ -144,7 +144,7 @@ func TestTreasuryBillMonthsAcrossShorterMonths(t *testing.T) {
 // the cache's full fresh window.
 func TestFetchTreasury13WeekBillAllOrError(t *testing.T) {
 	now := time.Now().UTC()
-	months := treasuryBillMonths(now)
+	months := regimecore.TreasuryBillMonths(now)
 	prevMonth, curMonth := months[0], months[1]
 	prevStart, _ := time.Parse("200601", prevMonth)
 	curStart, _ := time.Parse("200601", curMonth)
@@ -174,7 +174,7 @@ func TestFetchTreasury13WeekBillAllOrError(t *testing.T) {
 	t.Cleanup(func() { regimecore.SetTreasuryBillRatesXMLURLForTest(orig) })
 
 	curMonthMode = "ok"
-	points, err := fetchTreasury13WeekBill(context.Background())
+	points, err := regimecore.FetchTreasury13WeekBill(context.Background())
 	if err != nil {
 		t.Fatalf("both months ok: unexpected error %v", err)
 	}
@@ -186,7 +186,7 @@ func TestFetchTreasury13WeekBillAllOrError(t *testing.T) {
 	}
 
 	curMonthMode = "http500"
-	points, err = fetchTreasury13WeekBill(context.Background())
+	points, err = regimecore.FetchTreasury13WeekBill(context.Background())
 	if err == nil {
 		t.Fatalf("current month http500: got %d points and nil error, want error", len(points))
 	}
@@ -198,7 +198,7 @@ func TestFetchTreasury13WeekBillAllOrError(t *testing.T) {
 	// first days of every month; the series then ends with the previous
 	// month's last print rather than failing the read.
 	curMonthMode = "empty"
-	points, err = fetchTreasury13WeekBill(context.Background())
+	points, err = regimecore.FetchTreasury13WeekBill(context.Background())
 	if err != nil {
 		t.Fatalf("empty current month: unexpected error %v", err)
 	}
@@ -209,7 +209,7 @@ func TestFetchTreasury13WeekBillAllOrError(t *testing.T) {
 	// The previous month must still fetch and carry prints: an empty previous
 	// month is a truncated feed, and an empty current month cannot excuse it.
 	prevMonthMode = "empty"
-	if _, err = fetchTreasury13WeekBill(context.Background()); err == nil || !strings.Contains(err.Error(), "month "+prevMonth) {
+	if _, err = regimecore.FetchTreasury13WeekBill(context.Background()); err == nil || !strings.Contains(err.Error(), "month "+prevMonth) {
 		t.Fatalf("empty previous month: err=%v, want an error naming %s", err, prevMonth)
 	}
 }
@@ -220,7 +220,7 @@ func TestFetchTreasury13WeekBillAllOrError(t *testing.T) {
 // quiet while a failure's text repeats, warned 304 times. The same failure
 // must read the same every time: previous month first.
 func TestFetchTreasury13WeekBillSameFailureReadsTheSame(t *testing.T) {
-	months := treasuryBillMonths(time.Now().UTC())
+	months := regimecore.TreasuryBillMonths(time.Now().UTC())
 	prevMonth, curMonth := months[0], months[1]
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("month") == prevMonth {
@@ -233,7 +233,7 @@ func TestFetchTreasury13WeekBillSameFailureReadsTheSame(t *testing.T) {
 	orig := regimecore.SetTreasuryBillRatesXMLURLForTest(func(month string) string { return srv.URL + "?month=" + month })
 	t.Cleanup(func() { regimecore.SetTreasuryBillRatesXMLURLForTest(orig) })
 
-	_, err := fetchTreasury13WeekBill(t.Context())
+	_, err := regimecore.FetchTreasury13WeekBill(t.Context())
 	if err == nil {
 		t.Fatal("both months 404: got nil error")
 	}
@@ -249,19 +249,19 @@ func TestFetchTreasury13WeekBillSameFailureReadsTheSame(t *testing.T) {
 // the caller's read uses the retained series, not the regressed fetch.
 func TestRegimeSeriesCacheRefusesRegression(t *testing.T) {
 	var warned []string
-	cache := newRegimeSeriesCache(t.TempDir(), func(format string, args ...any) {
+	cache := regimecore.NewSeriesCache(t.TempDir(), func(format string, args ...any) {
 		warned = append(warned, fmt.Sprintf(format, args...))
 	})
 	day := func(d int) time.Time { return time.Date(2026, 8, d, 0, 0, 0, 0, time.UTC) }
-	newer := []regimeSeriesPoint{{Date: day(1), Value: 4.0}, {Date: day(11), Value: 4.1}}
-	older := []regimeSeriesPoint{{Date: day(1), Value: 4.0}}
+	newer := []regimecore.SeriesPoint{{Date: day(1), Value: 4.0}, {Date: day(11), Value: 4.1}}
+	older := []regimecore.SeriesPoint{{Date: day(1), Value: 4.0}}
 
 	longAgo := time.Now().Add(-48 * time.Hour)
-	if got := cache.PutForTest("DTB3", newer, longAgo); len(got) != 2 {
+	if got := cache.Put("DTB3", newer, longAgo); len(got) != 2 {
 		t.Fatalf("seed put returned %d points, want 2", len(got))
 	}
 
-	got, err := cache.Fetch(context.Background(), "DTB3", func(context.Context, string) ([]regimeSeriesPoint, error) {
+	got, err := cache.Fetch(context.Background(), "DTB3", func(context.Context, string) ([]regimecore.SeriesPoint, error) {
 		return older, nil
 	})
 	if err != nil {
@@ -276,7 +276,7 @@ func TestRegimeSeriesCacheRefusesRegression(t *testing.T) {
 
 	// The kept entry was re-stamped as freshly fetched: the next read serves
 	// it from the fresh window without invoking the fetcher.
-	got, err = cache.Fetch(context.Background(), "DTB3", func(context.Context, string) ([]regimeSeriesPoint, error) {
+	got, err = cache.Fetch(context.Background(), "DTB3", func(context.Context, string) ([]regimecore.SeriesPoint, error) {
 		return nil, errors.New("fetcher must not run inside the fresh window")
 	})
 	if err != nil || len(got) != 2 {
@@ -301,11 +301,11 @@ func TestRegimeSeriesCacheFlagsBehindCadenceWrite(t *testing.T) {
 	defer srv.Close()
 
 	var warned []string
-	cache := newRegimeSeriesCache(t.TempDir(), func(format string, args ...any) {
+	cache := regimecore.NewSeriesCache(t.TempDir(), func(format string, args ...any) {
 		warned = append(warned, fmt.Sprintf(format, args...))
 	})
-	points, err := cache.Fetch(context.Background(), "BAMLH0A0HYM2", func(ctx context.Context, _ string) ([]regimeSeriesPoint, error) {
-		return fetchCSVSeries(ctx, srv.URL, "BAMLH0A0HYM2", "2006-01-02")
+	points, err := cache.Fetch(context.Background(), "BAMLH0A0HYM2", func(ctx context.Context, _ string) ([]regimecore.SeriesPoint, error) {
+		return regimecore.FetchCSVSeries(ctx, srv.URL, "BAMLH0A0HYM2", "2006-01-02")
 	})
 	if err != nil || len(points) != 2 {
 		t.Fatalf("fetch: len %d err %v, want the short series accepted", len(points), err)
@@ -320,13 +320,13 @@ func TestRegimeSeriesCacheFlagsBehindCadenceWrite(t *testing.T) {
 // silent path is what let a transient upstream failure go undiagnosed.
 func TestRegimeSeriesCacheLogsFallback(t *testing.T) {
 	var warned []string
-	cache := newRegimeSeriesCache(t.TempDir(), func(format string, args ...any) {
+	cache := regimecore.NewSeriesCache(t.TempDir(), func(format string, args ...any) {
 		warned = append(warned, fmt.Sprintf(format, args...))
 	})
-	recent := []regimeSeriesPoint{{Date: time.Now().Add(-24 * time.Hour), Value: 4.0}}
-	cache.PutForTest("DTB3", recent, time.Now().Add(-13*time.Hour)) // outside fresh window, inside fallback age
+	recent := []regimecore.SeriesPoint{{Date: time.Now().Add(-24 * time.Hour), Value: 4.0}}
+	cache.Put("DTB3", recent, time.Now().Add(-13*time.Hour)) // outside fresh window, inside fallback age
 
-	failing := func(context.Context, string) ([]regimeSeriesPoint, error) {
+	failing := func(context.Context, string) ([]regimecore.SeriesPoint, error) {
 		return nil, errors.New("HTTP 500")
 	}
 	if _, err := cache.Fetch(context.Background(), "DTB3", failing); err != nil {

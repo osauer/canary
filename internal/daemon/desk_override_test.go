@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -38,7 +39,7 @@ func deskOverrideConfirmation(t *testing.T, d testDevice, actionID, terms string
 	return rpc.CashPolicyConfirmation{DeskActionID: actionID, Credential: d.credential(), Envelope: string(envelope)}
 }
 
-func deskOverrideServer(t *testing.T) (*Server, *riskCapitalStore, testDevice) {
+func deskOverrideServer(t *testing.T) (*Server, *riskcapital.Store, testDevice) {
 	t.Helper()
 	device := newTestDevice(t, "companion")
 	c := testMandateConstitution()

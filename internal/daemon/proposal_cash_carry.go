@@ -6,6 +6,7 @@ package daemon
 import (
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -21,7 +22,7 @@ import (
 // served snapshot is not a clean one of this session and policy whose cash
 // rows are younger than snapshotMaxAge, the age at which a served row may
 // still be acted on, or when one of them was set aside since.
-func (e *proposalEngine) carriedCashRows(preparing string, status rpc.ProtectionPolicyStatus, scope brokerStateScope, now time.Time) ([]rpc.TradeProposal, *rpc.TradeProposalCashSweepStatus, *rpc.TradeProposalCurrencyLevelingStatus, time.Time, bool) {
+func (e *proposalEngine) carriedCashRows(preparing string, status rpc.ProtectionPolicyStatus, scope stateio.BrokerScope, now time.Time) ([]rpc.TradeProposal, *rpc.TradeProposalCashSweepStatus, *rpc.TradeProposalCurrencyLevelingStatus, time.Time, bool) {
 	none := func() ([]rpc.TradeProposal, *rpc.TradeProposalCashSweepStatus, *rpc.TradeProposalCurrencyLevelingStatus, time.Time, bool) {
 		return nil, nil, nil, time.Time{}, false
 	}
@@ -38,7 +39,7 @@ func (e *proposalEngine) carriedCashRows(preparing string, status rpc.Protection
 		return none()
 	case cashAsOf.IsZero(), age < 0, age > e.snapshotMaxAge():
 		return none()
-	case !sameBrokerScope(recordScope(prev.Broker, prev.AccountID, prev.AccountMode), scope):
+	case !sameBrokerScope(stateio.RecordScope(prev.Broker, prev.AccountID, prev.AccountMode), scope):
 		return none()
 	case prev.PolicyID != status.PolicyID, !sameEffectivePolicy(prev.EffectivePolicyFingerprint, status.EffectiveFingerprint):
 		return none()

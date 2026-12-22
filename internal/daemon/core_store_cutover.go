@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v4/internal/daemon/stateio"
 )
 
@@ -89,19 +90,19 @@ func (s *Server) createAndPublishCoreStore(ctx context.Context) (*corestore.Stor
 	if err := syncCutoverDatabase(tempPath); err != nil {
 		return nil, err
 	}
-	if err := writeAuthorityWatermark(s.storage.coreStorePath+".head", head); err != nil {
+	if err := stateio.WriteAuthorityWatermark(s.storage.coreStorePath+".head", head); err != nil {
 		return nil, fmt.Errorf("publish initial authority watermark: %w", err)
 	}
 	if err := os.Link(tempPath, s.storage.coreStorePath); err != nil {
 		return nil, fmt.Errorf("publish v3 authority without clobber: %w", err)
 	}
-	if err := syncPrivateDirectory(parent); err != nil {
+	if err := stateio.SyncPrivateDirectory(parent); err != nil {
 		return nil, err
 	}
 	if err := os.Remove(tempPath); err != nil {
 		return nil, fmt.Errorf("remove published v3 temporary link: %w", err)
 	}
-	if err := syncPrivateDirectory(parent); err != nil {
+	if err := stateio.SyncPrivateDirectory(parent); err != nil {
 		return nil, err
 	}
 	if err := syncCutoverDatabase(s.storage.coreStorePath); err != nil {
@@ -121,11 +122,11 @@ func rejectUnbridgedFileAuthority() error {
 	}
 	paths := []string{settingsPath}
 	for _, name := range []string{
-		"order-journal.jsonl", "order-preview-key", riskCapitalStateFile,
-		capitalEventsJournalFile, riskPolicyJournalFile, governanceNudgeStateFile,
+		"order-journal.jsonl", "order-preview-key", riskcapital.StateFile,
+		riskcapital.CapitalEventsJournal, riskcapital.RiskPolicyJournal, governanceNudgeStateFile,
 		rulesRegimeStageFile,
 	} {
-		path, err := defaultTradingStatePath(name)
+		path, err := stateio.DefaultTradingStatePath(name)
 		if err != nil {
 			return err
 		}
@@ -148,7 +149,7 @@ func (s *Server) validateMajorBridge(ctx context.Context, store *corestore.Store
 	if !s.storage.productionStateDatabase {
 		return nil
 	}
-	if doc, ok, err := store.GetStateDocument(ctx, daemonStateScope, v3BootstrapKind); err != nil {
+	if doc, ok, err := store.GetStateDocument(ctx, stateio.DaemonStateScope, v3BootstrapKind); err != nil {
 		return err
 	} else if ok {
 		var marker v3Bootstrap
@@ -157,7 +158,7 @@ func (s *Server) validateMajorBridge(ctx context.Context, store *corestore.Store
 		}
 		return nil
 	}
-	doc, ok, err := store.GetStateDocument(ctx, daemonStateScope, legacyCutoverManifestKind)
+	doc, ok, err := store.GetStateDocument(ctx, stateio.DaemonStateScope, legacyCutoverManifestKind)
 	if err != nil {
 		return err
 	}
@@ -182,13 +183,13 @@ func initializeFreshDaemonState(ctx context.Context, core *corestore.Store) erro
 		value any
 	}{
 		{stateKindPlatformSettings, platformSettingsData{Version: platformSettingsDocVersion}},
-		{stateKindRiskCapital, riskCapitalSQLiteDocument{Version: riskCapitalSQLiteDocVer, State: riskCapitalStateFileV1{Version: riskCapitalStateVer}}},
+		{stateio.StateKindRiskCapital, riskcapital.SQLiteDocument{Version: riskcapital.SQLiteDocVer, State: riskcapital.StateFileV1{Version: riskcapital.StateVer}}},
 		{stateKindNudges, nudgeStateFileV1{Version: governanceNudgeStateVersion}},
 		{stateKindRulesRegimeStage, rulesRegimeStageState{Version: rulesRegimeStageStateVer}},
 	}
 	present := 0
 	for _, item := range defaults {
-		if _, ok, err := core.GetStateDocument(ctx, daemonStateScope, item.kind); err != nil {
+		if _, ok, err := core.GetStateDocument(ctx, stateio.DaemonStateScope, item.kind); err != nil {
 			return fmt.Errorf("inspect fresh %s: %w", item.kind, err)
 		} else if ok {
 			present++
@@ -220,7 +221,7 @@ func writeInitialState(ctx context.Context, store *corestore.Store, kind string,
 	if err != nil {
 		return false, err
 	}
-	if _, err := store.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: daemonStateScope, Kind: kind, JSON: raw}); err != nil {
+	if _, err := store.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: kind, JSON: raw}); err != nil {
 		return false, fmt.Errorf("initialize %s: %w", kind, err)
 	}
 	return true, nil
@@ -271,18 +272,10 @@ func syncCutoverDatabase(path string) error {
 			return err
 		}
 	}
-	if err := syncPrivateFile(path); err != nil {
+	if err := stateio.SyncPrivateFile(path); err != nil {
 		return err
 	}
-	return syncPrivateDirectory(filepath.Dir(path))
-}
-
-func syncPrivateFile(path string) error {
-	return stateio.SyncPrivateFile(path)
-}
-
-func syncPrivateDirectory(path string) error {
-	return stateio.SyncPrivateDirectory(path)
+	return stateio.SyncPrivateDirectory(filepath.Dir(path))
 }
 
 func newCoreCutoverID() (string, error) {

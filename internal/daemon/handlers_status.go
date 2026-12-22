@@ -12,6 +12,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/breadth/spx"
 	"github.com/osauer/canary/v4/internal/broker"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
@@ -213,9 +214,9 @@ func (s *Server) statusHealthSnapshot() *rpc.HealthResult {
 	// byte-identical; an unpinned multi-account login serves nothing, which is
 	// honest — there is no account to name. Naming the inventory as well needs a
 	// second field, and nothing on the wire wants one yet.
-	if !brokerScopeAccountConcrete(res.ConnectedAccount) {
+	if !stateio.BrokerScopeAccountConcrete(res.ConnectedAccount) {
 		res.ConnectedAccount = ""
-		if pin := strings.TrimSpace(configuredAccount); brokerScopeAccountConcrete(pin) {
+		if pin := strings.TrimSpace(configuredAccount); stateio.BrokerScopeAccountConcrete(pin) {
 			res.ConnectedAccount = pin
 		}
 	}

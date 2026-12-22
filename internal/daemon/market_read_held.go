@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/broker"
+	"github.com/osauer/canary/v4/internal/daemon/markettape"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -172,7 +173,7 @@ func (s *Server) marketReadHeldLook(ctx context.Context, c rpc.ContractParams) (
 		return broker.BriefQuote{}, 0, 0, err
 	}
 	finite := func(p *float64) float64 {
-		if p != nil && isFinitePrice(*p) {
+		if p != nil && markettape.IsFinitePrice(*p) {
 			return *p
 		}
 		return 0
@@ -194,7 +195,7 @@ func marketReadHeldLine(keys []string, lines map[string]*broker.Quote, c rpc.Con
 	var best *broker.Quote
 	for _, key := range keys {
 		q := lines[key]
-		if q == nil || !marketReadLineIs(key, c) || !(isFinitePrice(q.Last) || isFinitePrice(q.MarkPrice)) || !isFinitePrice(q.Close) {
+		if q == nil || !marketReadLineIs(key, c) || !(markettape.IsFinitePrice(q.Last) || markettape.IsFinitePrice(q.MarkPrice)) || !markettape.IsFinitePrice(q.Close) {
 			continue
 		}
 		if best == nil || q.Timestamp.After(best.Timestamp) {
@@ -319,7 +320,7 @@ func marketReadHeldDay(row *rpc.MarketReadHeldRow, h marketReadHeldSource, now t
 		if _, reason := marketReadIntraday(h.Intraday, h.Symbol, state, now); reason != "" {
 			return false
 		}
-		got := marketReadBars(h.Intraday.Points, session, historyFetchedAt(h.Intraday))
+		got := markettape.ReadBars(h.Intraday.Points, session, historyFetchedAt(h.Intraday))
 		if len(got) == 0 {
 			return false
 		}
@@ -341,7 +342,7 @@ func marketReadHeldDay(row *rpc.MarketReadHeldRow, h marketReadHeldSource, now t
 		}
 	case bars():
 		row.DaySource = "bars"
-	case h.Unquoted == "" && isFinitePrice(h.DayHigh) && isFinitePrice(h.DayLow) && h.DayHigh >= h.DayLow:
+	case h.Unquoted == "" && markettape.IsFinitePrice(h.DayHigh) && markettape.IsFinitePrice(h.DayLow) && h.DayHigh >= h.DayLow:
 		high, low, row.DaySource = h.DayHigh, h.DayLow, "quote"
 	default:
 		row.DayUnavailable = "no regular bars of today retained and the quote has no day high and low"
@@ -369,6 +370,6 @@ func marketReadHeldCut(row *rpc.MarketReadHeldRow, h marketReadHeldSource, now t
 		row.CutUnavailable = reason
 		return
 	}
-	bars := marketReadBars(h.Intraday.Points, session, historyFetchedAt(h.Intraday))
-	row.Cut, row.CutUnavailable = rpc.MarketReadCutOf(bars, session.Open, rpc.MarketReadLookMinutes, marketReadBarMinutes, marketReadHoldBars)
+	bars := markettape.ReadBars(h.Intraday.Points, session, historyFetchedAt(h.Intraday))
+	row.Cut, row.CutUnavailable = rpc.MarketReadCutOf(bars, session.Open, rpc.MarketReadLookMinutes, markettape.ReadBarMinutes, markettape.ReadHoldBars)
 }

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -195,7 +196,7 @@ func TestMandateIndexGapShockKey(t *testing.T) {
 	if raw, _ := json.Marshal(without.Mandate); strings.Contains(string(raw), "index_gap_shock_pct") {
 		t.Fatalf("an absent key enters the fingerprint projection: %s", raw)
 	}
-	if p := mandatePolicyNumbers(without); p.IndexGapShockPct != 0 || p.GapShockPctFor(true) != 25 {
+	if p := riskcapital.MandatePolicyNumbers(without); p.IndexGapShockPct != 0 || p.GapShockPctFor(true) != 25 {
 		t.Fatalf("absent key: %+v", p)
 	}
 	written := strings.Replace(withTable, "policy_version = 6", "policy_version = 7", 1)
@@ -209,7 +210,7 @@ func TestMandateIndexGapShockKey(t *testing.T) {
 	if got.policy.FingerprintKey() == without.FingerprintKey() {
 		t.Fatal("writing index_gap_shock_pct left the fingerprint unchanged")
 	}
-	if p := mandatePolicyNumbers(got.policy); p.GapShockPctFor(true) != 12 || p.GapShockPctFor(false) != 25 {
+	if p := riskcapital.MandatePolicyNumbers(got.policy); p.GapShockPctFor(true) != 12 || p.GapShockPctFor(false) != 25 {
 		t.Fatalf("written key: %+v", p)
 	}
 	if v := mandatePolicyView(got.policy.Mandate); v.IndexGapShockPct == nil || *v.IndexGapShockPct != 12 || len(v.Unapproved) != 0 {

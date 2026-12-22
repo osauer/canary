@@ -11,14 +11,14 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// composeBriefOverview changes reading order, never the underlying verdict.
+// ComposeOverview changes reading order, never the underlying verdict.
 // Coverage groups scopes and statuses, not guessed causes parsed from errors.
-func composeBriefOverview(res *rpc.BriefResult, topics []briefTopic) *rpc.BriefOverview {
+func ComposeOverview(res *rpc.BriefResult, topics []Topic) *rpc.BriefOverview {
 	o := &rpc.BriefOverview{}
-	coverage := append([]briefTopic(nil), topics...)
+	coverage := append([]Topic(nil), topics...)
 	coverage = append(coverage,
-		briefTopic{label: "last session close", state: res.Review.LastSession.BriefRowState},
-		briefTopic{label: "Edge", state: res.Review.Edge.BriefRowState})
+		Topic{label: "last session close", state: res.Review.LastSession.BriefRowState},
+		Topic{label: "Edge", state: res.Review.Edge.BriefRowState})
 	// Attention can coexist with missing measurements in these rows.
 	if res.Review.Rules.Unknown > 0 {
 		for i := range coverage {
@@ -82,11 +82,11 @@ func composeBriefOverview(res *rpc.BriefResult, topics []briefTopic) *rpc.BriefO
 	ready := res.Ready
 	for _, event := range ready.MarketEvents {
 		if event.Kind == "earnings" && event.Status == rpc.BriefStatusAttention {
-			o.Context = append(o.Context, briefOverviewLine("Held-name earnings", fmt.Sprintf("%d names with event context; event details in full brief", event.Count)))
+			o.Context = append(o.Context, OverviewLine("Held-name earnings", fmt.Sprintf("%d names with event context; event details in full brief", event.Count)))
 		}
 	}
 	if ready.Regime.Status == rpc.BriefStatusOK {
-		o.Context = append(o.Context, briefOverviewLine("Market regime", briefRegimeReading(ready.Regime)))
+		o.Context = append(o.Context, OverviewLine("Market regime", briefRegimeReading(ready.Regime)))
 	}
 	if ready.Breadth.Status == rpc.BriefStatusOK {
 		b := ready.Breadth
@@ -98,22 +98,23 @@ func composeBriefOverview(res *rpc.BriefResult, topics []briefTopic) *rpc.BriefO
 			values = append(values, briefPercent(*b.PctAbove200DMA, false)+" above 200-day average")
 		}
 		values = append(values, briefObservedAt(b.AsOf))
-		o.Context = append(o.Context, briefOverviewLine("Breadth", strings.Join(values, " · ")))
+		o.Context = append(o.Context, OverviewLine("Breadth", strings.Join(values, " · ")))
 	}
 	if ready.Gamma.Status == rpc.BriefStatusOK {
-		o.Context = append(o.Context, briefOverviewLine("Dealer gamma", strings.ReplaceAll(ready.Gamma.Regime, "_", " ")+" · "+briefObservedAt(ready.Gamma.AsOf)))
+		o.Context = append(o.Context, OverviewLine("Dealer gamma", strings.ReplaceAll(ready.Gamma.Regime, "_", " ")+" · "+briefObservedAt(ready.Gamma.AsOf)))
 	}
 	if ready.Session.Status == rpc.BriefStatusOK {
 		market := ready.Session.Market
 		if market == "us_equity" {
 			market = "US equities"
 		}
-		o.Context = append(o.Context, briefOverviewLine(market, strings.ReplaceAll(ready.Session.State, "_", " ")))
+		o.Context = append(o.Context, OverviewLine(market, strings.ReplaceAll(ready.Session.State, "_", " ")))
 	}
 	return o
 }
 
-func briefOverviewLine(label, value string) rpc.BriefParagraph {
+// OverviewLine formats a single "label · value" overview paragraph.
+func OverviewLine(label, value string) rpc.BriefParagraph {
 	return rpc.BriefParagraph{Runs: []rpc.BriefRun{{Text: label + " · " + value}}}
 }
 

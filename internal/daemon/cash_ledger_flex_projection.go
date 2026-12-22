@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -22,7 +23,7 @@ var flexCashProjectionCoverageGaps = []string{
 // attachFlexCashProjections makes optional historical settlement evidence
 // useful without converting missing activity into cash authority. This adapter
 // deliberately has no complete-coverage witness: no estimate enters Ledger.
-func (e *proposalEngine) attachFlexCashProjections(ctx context.Context, bucket *protectionCashSweepPolicy, acct *rpc.AccountResult, scope brokerStateScope, in *cashSweepInput) {
+func (e *proposalEngine) attachFlexCashProjections(ctx context.Context, bucket *protectionCashSweepPolicy, acct *rpc.AccountResult, scope stateio.BrokerScope, in *cashSweepInput) {
 	if e == nil || e.server == nil || in == nil || in.LedgerReason != "" || ctx.Err() != nil {
 		return
 	}
@@ -89,7 +90,7 @@ func (e *proposalEngine) attachFlexCashProjections(ctx context.Context, bucket *
 // cashSweepFlexProjection computes diagnostic estimates only. In particular,
 // neither a balanced statement nor an empty local journal proves the absence
 // of hidden offsetting credits/debits or obligations predating the statement.
-func cashSweepFlexProjection(baseline flexCashBaseline, baselineErr error, scope brokerStateScope, ccy string, current cashSweepLedgerRow, known cashSweepSettlement, commitments cashSweepCommitments, reserve float64) *rpc.CashSweepSettlementProjection {
+func cashSweepFlexProjection(baseline flexCashBaseline, baselineErr error, scope stateio.BrokerScope, ccy string, current cashSweepLedgerRow, known cashSweepSettlement, commitments cashSweepCommitments, reserve float64) *rpc.CashSweepSettlementProjection {
 	out := &rpc.CashSweepSettlementProjection{State: "unavailable", Source: "flex_projection", CoverageGaps: slices.Clone(flexCashProjectionCoverageGaps)}
 	if baselineErr != nil {
 		out.Reason = baselineErr.Error()

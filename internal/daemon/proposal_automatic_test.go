@@ -14,7 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -28,7 +30,7 @@ type automaticTestRig struct {
 	now     time.Time
 	engine  *proposalEngine
 	server  *Server
-	scope   brokerStateScope
+	scope   stateio.BrokerScope
 	latched bool
 	// revalidations counts submit-path revalidations; the default build has
 	// no write capability, so every attempt that reaches the write gate is
@@ -64,7 +66,7 @@ func frozenPlatformSettings() *platformSettingsStore {
 // installInventory seams the broker open-order inventory to the rig's
 // synthetic book, read at the rig clock.
 func (r *automaticTestRig) installInventory(srv *Server) {
-	srv.testSeams.openOrderInventoryForTest = func(_ context.Context, fresh bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+	srv.testSeams.openOrderInventoryForTest = func(_ context.Context, fresh bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
 		r.count(&r.inventoryReads)
 		if r.inventoryErr != nil {
 			return ibkrlib.OpenOrderSnapshot{}, r.scope, r.inventoryErr
@@ -88,7 +90,7 @@ func newAutomaticTestRig(t *testing.T, authority string) *automaticTestRig {
 	if err := initializeCleanProposalOpportunityAuthority(ctx, core); err != nil {
 		t.Fatalf("initialize clean authority: %v", err)
 	}
-	rig := &automaticTestRig{t: t, core: core, now: time.Date(2026, 9, 21, 14, 0, 0, 0, time.UTC), scope: brokerStateScope{Account: "DU1234567", Mode: "paper"}}
+	rig := &automaticTestRig{t: t, core: core, now: time.Date(2026, 9, 21, 14, 0, 0, 0, time.UTC), scope: stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}}
 	srv := newTestServer(t)
 	srv.coreStore = core
 	srv.now = func() time.Time { return rig.now }
@@ -109,12 +111,12 @@ func newAutomaticTestRig(t *testing.T, authority string) *automaticTestRig {
 func (r *automaticTestRig) newEngine() *proposalEngine {
 	r.t.Helper()
 	e := &proposalEngine{server: r.server, store: &proposalStore{}, automatic: &automaticSubmissionStore{}, queued: &queuedAuthStore{}, now: r.server.now, ignored: map[string]struct{}{}}
-	e.scope = func() brokerStateScope { return r.scope }
+	e.scope = func() stateio.BrokerScope { return r.scope }
 	e.queuedRefreshForTest = func(context.Context) (rpc.TradeProposalSnapshot, error) {
 		r.count(&r.queuedRefreshes)
 		return e.Snapshot(false), nil
 	}
-	e.latchedForTest = func(brokerStateScope) bool { return r.latched }
+	e.latchedForTest = func(stateio.BrokerScope) bool { return r.latched }
 	e.startedAt = r.now
 	e.revalidateForTest = func(_ context.Context, key, revision string) (rpc.TradeProposal, []rpc.TradingBlocker, error) {
 		r.count(&r.revalidations)
@@ -210,7 +212,7 @@ func (r *automaticTestRig) noRecord(key, revision string) {
 }
 
 func (r *automaticTestRig) notice(rec automaticSubmissionRecord) {
-	r.engine.markAutomaticNoticed(context.Background(), []automaticNoticeKey{{Key: rec.Key, Revision: rec.Revision}}, r.now)
+	r.engine.markAutomaticNoticed(context.Background(), []alertshadow.AutomaticNotice{{Key: rec.Key, Revision: rec.Revision}}, r.now)
 }
 
 // events returns the journaled automatic-submission events of one record,
@@ -324,7 +326,7 @@ func TestAutomaticRecordCreatedWithWindowForPreAuthorisedRow(t *testing.T) {
 	revision := rig.install(prop)
 	rig.cycle()
 	rec := rig.record(prop.Key, revision)
-	if rec.State != rpc.TradeProposalAutomaticPending || rec.Bucket != preAuthorisedBucketTrailingStop {
+	if rec.State != rpc.TradeProposalAutomaticPending || rec.Bucket != rpc.PreAuthorisedBucketTrailingStop {
 		t.Fatalf("record = %+v, want pending trailing_stop", rec)
 	}
 	if !rec.SubmitAt.Equal(rig.now.Add(30*time.Minute)) || rec.LatchSkippedWindow {

@@ -16,6 +16,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/config"
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -35,7 +36,7 @@ func newAutomaticTradingRig(t *testing.T, authority string) *automaticTestRig {
 	}
 	// The preview-token signer runs on the server's fixed clock; the rig
 	// clock starts there and advances from it.
-	rig := &automaticTestRig{t: t, core: srv.coreStore, now: srv.orderNow(), scope: brokerStateScope{Account: "DU1234567", Mode: "paper"}}
+	rig := &automaticTestRig{t: t, core: srv.coreStore, now: srv.orderNow(), scope: stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}}
 	srv.now = func() time.Time { return rig.now }
 	rig.installInventory(srv)
 	srv.policies.protectionPolicies = writePreAuthPolicy(t, preAuthPolicyTOML(authority, 1))
@@ -675,13 +676,13 @@ func TestAutomaticOriginIsAcceptedOnlyUnderAGrantForAListedBucket(t *testing.T) 
 		t.Fatal("daemon origin authorised without a grant")
 	}
 	// A grant for a bucket the policy does not list is refused too.
-	rig.server.brokerWrites.automaticGrant.Store(&automaticWriteGrant{Key: "k", Revision: "r", Bucket: preAuthorisedBucketTrailingStop})
+	rig.server.brokerWrites.automaticGrant.Store(&automaticWriteGrant{Key: "k", Revision: "r", Bucket: rpc.PreAuthorisedBucketTrailingStop})
 	if blockers := rig.server.brokerWriteOriginBlockers(status, rpc.OrderOriginDaemonPreAuthorised); len(blockers) != 1 || blockers[0].Code != "bucket_not_pre_authorised" {
 		t.Fatalf("origin blockers for unlisted bucket = %+v", blockers)
 	}
 	// A grant for the listed bucket passes the origin gate; the other
 	// gates are untouched by the origin.
-	rig.server.brokerWrites.automaticGrant.Store(&automaticWriteGrant{Key: "k", Revision: "r", Bucket: preAuthorisedBucketOptionLossExit, ArmedAt: rig.server.standingAuthorityConfirmedAt(t.Context())})
+	rig.server.brokerWrites.automaticGrant.Store(&automaticWriteGrant{Key: "k", Revision: "r", Bucket: rpc.PreAuthorisedBucketOptionLossExit, ArmedAt: rig.server.standingAuthorityConfirmedAt(t.Context())})
 	if blockers := rig.server.brokerWriteOriginBlockers(status, rpc.OrderOriginDaemonPreAuthorised); len(blockers) != 0 {
 		t.Fatalf("origin blockers for listed bucket = %+v", blockers)
 	}

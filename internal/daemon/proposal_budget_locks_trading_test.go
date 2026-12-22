@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -21,7 +22,7 @@ func TestBudgetHoldingLocksPreventSendAfterNotice(t *testing.T) {
 			rig.now = optionExitTestTime()
 			broker := &brokerCallLog{}
 			broker.install(rig.server)
-			rows, _ := (&proposalEngine{}).budgetReductionProposals(budgetTestPolicy(rpc.BudgetReductionModeActive, 20, 15), rpc.ProtectionPolicyStatus{}, budgetLatchedInput(), nil, budgetTestBook(), rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, rig.now)
+			rows, _ := (&proposalEngine{}).budgetReductionProposals(budgetTestPolicy(rpc.BudgetReductionModeActive, 20, 15), rpc.ProtectionPolicyStatus{}, budgetLatchedInput(), nil, budgetTestBook(), rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, rig.now)
 			prop := budgetRowsByConID(rows)[602]
 			rig.server.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(4, 0, rpc.OrderPositionEffectClose)
 			revision := rig.install(prop)
@@ -33,7 +34,7 @@ func TestBudgetHoldingLocksPreventSendAfterNotice(t *testing.T) {
 					t.Fatal(err)
 				}
 			} else if state == "unreadable" {
-				if _, err := rig.core.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: daemonStateScope, Kind: stateKindHoldingLocks, JSON: []byte(`{"version":1,"locks":null}`)}); err != nil {
+				if _, err := rig.core.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: stateKindHoldingLocks, JSON: []byte(`{"version":1,"locks":null}`)}); err != nil {
 					t.Fatal(err)
 				}
 			}

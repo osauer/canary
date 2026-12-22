@@ -16,6 +16,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/config"
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	edgecore "github.com/osauer/canary/v4/internal/edge"
 	"github.com/osauer/canary/v4/internal/flexstmt"
 	"github.com/osauer/canary/v4/internal/rpc"
@@ -237,7 +238,7 @@ func TestEdgeFlexAcquisitionResumesDurablyOnePacedChunkAtATime(t *testing.T) {
 	if len(scheduled) != 3 {
 		t.Fatalf("scheduled rebuilds=%v want three paced continuations", scheduled)
 	}
-	doc, ok, err := store.GetStateDocument(t.Context(), daemonStateScope, edgeFlexAcquisitionStateKind)
+	doc, ok, err := store.GetStateDocument(t.Context(), stateio.DaemonStateScope, edgeFlexAcquisitionStateKind)
 	if err != nil || !ok {
 		t.Fatalf("load acquisition document: ok=%v err=%v", ok, err)
 	}
@@ -372,7 +373,7 @@ func TestEdgeFlexAcquisitionRestartsWhenCanonicalQueryChanges(t *testing.T) {
 	if fetched[len(fetched)-1] != wantFirst {
 		t.Fatalf("replacement first range=%+v want %+v", fetched[len(fetched)-1], wantFirst)
 	}
-	doc, ok, err := store.GetStateDocument(t.Context(), daemonStateScope, edgeFlexAcquisitionStateKind)
+	doc, ok, err := store.GetStateDocument(t.Context(), stateio.DaemonStateScope, edgeFlexAcquisitionStateKind)
 	if err != nil || !ok {
 		t.Fatalf("load acquisition document: ok=%v err=%v", ok, err)
 	}
@@ -838,7 +839,7 @@ func TestEdgeProjectedEvidenceUsesTheSQLiteRestatementWinner(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv := &Server{coreStore: store}
-	scope := brokerStateScope{Account: "UEDGE1", Mode: rpc.AccountModeLive}
+	scope := stateio.BrokerScope{Account: "UEDGE1", Mode: rpc.AccountModeLive}
 	evidence, err := srv.loadEdgeProjectionEvidence(t.Context(), scope, edgeScopeFingerprint(scope))
 	if err != nil {
 		t.Fatal(err)
@@ -853,7 +854,7 @@ func TestEdgeProjectedEvidenceUsesTheSQLiteRestatementWinner(t *testing.T) {
 
 func TestEdgeStatementsForScopeExcludesSiblingAccounts(t *testing.T) {
 	statements := []flexstmt.Statement{{AccountID: "UEDGE1"}, {AccountID: "uedge2"}, {AccountID: " UEDGE1 "}}
-	got := edgeStatementsForScope(statements, brokerStateScope{Account: "uedge1", Mode: rpc.AccountModeLive})
+	got := edgeStatementsForScope(statements, stateio.BrokerScope{Account: "uedge1", Mode: rpc.AccountModeLive})
 	if len(got) != 2 {
 		t.Fatalf("scoped statements=%+v", got)
 	}

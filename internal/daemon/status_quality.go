@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/breadth/spx"
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -438,7 +439,7 @@ func gammaStatusQuality(env rpc.GammaZeroSPXResult) (rpc.DataQualityHealth, bool
 func gammaStatusQualityAt(env rpc.GammaZeroSPXResult, now time.Time) (rpc.DataQualityHealth, bool) {
 	quality, ok := gammaStatusQualityClassified(env)
 	if ok {
-		quality.CadenceState = gammaOperationalCadence(&env, now)
+		quality.CadenceState = regimecore.GammaOperationalCadence(&env, now)
 	}
 	return quality, ok
 }
@@ -756,21 +757,21 @@ func staleRegimeClusters(r *rpc.RegimeSnapshotResult) []string {
 		rows []regimeClusterQualityRow
 	}{
 		{name: "vol", rows: []regimeClusterQualityRow{
-			{status: r.VIXTermStructure.Status, band: bandForVIX(r.VIXTermStructure)},
-			{status: r.VolOfVol.Status, band: bandForVolOfVol(r.VolOfVol)},
+			{status: r.VIXTermStructure.Status, band: regimecore.BandForVIX(r.VIXTermStructure)},
+			{status: r.VolOfVol.Status, band: regimecore.BandForVolOfVol(r.VolOfVol)},
 		}},
 		{name: "credit", rows: []regimeClusterQualityRow{
-			{status: r.HYGSPYDivergence.Status, band: bandForHYGSPY(r.HYGSPYDivergence)},
-			{status: r.CreditSpreads.Status, band: bandForCreditSpreads(r.CreditSpreads)},
+			{status: r.HYGSPYDivergence.Status, band: regimecore.BandForHYGSPY(r.HYGSPYDivergence)},
+			{status: r.CreditSpreads.Status, band: regimecore.BandForCreditSpreads(r.CreditSpreads)},
 		}},
-		{name: "funding", rows: []regimeClusterQualityRow{{status: r.FundingStress.Status, band: bandForFundingStress(r.FundingStress)}}},
-		{name: "FX", rows: []regimeClusterQualityRow{{status: r.USDJPY.Status, band: bandForUSDJPY(r.USDJPY)}}},
-		{name: "gamma", rows: []regimeClusterQualityRow{{status: r.GammaZero.Status, band: bandForGamma(r.GammaZero)}}},
-		{name: "breadth", rows: []regimeClusterQualityRow{{status: r.Breadth.Status, band: bandForBreadth(r.Breadth)}}},
+		{name: "funding", rows: []regimeClusterQualityRow{{status: r.FundingStress.Status, band: regimecore.BandForFundingStress(r.FundingStress)}}},
+		{name: "FX", rows: []regimeClusterQualityRow{{status: r.USDJPY.Status, band: regimecore.BandForUSDJPY(r.USDJPY)}}},
+		{name: "gamma", rows: []regimeClusterQualityRow{{status: r.GammaZero.Status, band: regimecore.BandForGamma(r.GammaZero)}}},
+		{name: "breadth", rows: []regimeClusterQualityRow{{status: r.Breadth.Status, band: regimecore.BandForBreadth(r.Breadth)}}},
 	}
 	out := []string{}
 	for _, c := range candidates {
-		if regimeClusterScheduled(*r, c.name) {
+		if regimecore.ClusterScheduled(*r, c.name) {
 			continue
 		}
 		if clusterEvidenceIsStale(c.rows) {

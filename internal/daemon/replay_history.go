@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/markettape"
 	edgecore "github.com/osauer/canary/v4/internal/edge"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -327,7 +328,7 @@ func replayHistorySourceOf(result rpc.MarketHistoryResult) replaySource {
 		return src
 	}
 	for _, point := range result.Points {
-		if !isFinitePrice(point.Value) || point.At.IsZero() {
+		if !markettape.IsFinitePrice(point.Value) || point.At.IsZero() {
 			continue
 		}
 		y, m, d := point.At.UTC().Date()
@@ -386,7 +387,7 @@ func (s *Server) loadReplayHistory(ctx context.Context, contract rpc.ContractPar
 	src.asOf = saved.AsOf
 	for _, bar := range saved.Bars {
 		at, err := time.Parse(time.DateOnly, bar.Day)
-		if err != nil || !isFinitePrice(bar.Close) {
+		if err != nil || !markettape.IsFinitePrice(bar.Close) {
 			continue
 		}
 		src.bars[bar.Day] = edgecore.UnderlyingBar{Day: at, Close: bar.Close, High: bar.High, Low: bar.Low}

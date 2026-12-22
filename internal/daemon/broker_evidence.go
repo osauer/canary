@@ -6,17 +6,17 @@ package daemon
 import (
 	"errors"
 	"fmt"
-	"github.com/osauer/canary/v4/internal/broker"
-	"github.com/osauer/canary/v4/internal/daemon/corestore"
-	"github.com/osauer/canary/v4/internal/daemon/stateio"
-	"github.com/osauer/canary/v4/internal/dial"
-	"github.com/osauer/canary/v4/internal/rpc"
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
+
+	"github.com/osauer/canary/v4/internal/broker"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
+	"github.com/osauer/canary/v4/internal/dial"
+	"github.com/osauer/canary/v4/internal/rpc"
+	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 // daemonBrokerEvidenceBinding joins daemon connector publication authority to
@@ -24,7 +24,7 @@ import (
 // evidence for one final commit, never a durable identity or broker-write
 // authorization.
 type daemonBrokerEvidenceBinding struct {
-	scope          brokerStateScope
+	scope          stateio.BrokerScope
 	connector      *ibkrlib.Connector
 	connectorEpoch uint64
 	broker         ibkrlib.BrokerEvidenceBinding
@@ -175,29 +175,6 @@ func (s *Server) withConnectorEvidencePublication(expected, next *ibkrlib.Connec
 	return applied
 }
 
-func loadAuthorityWatermark(path string) (*corestore.AuthorityHead, error) {
-	return stateio.LoadAuthorityWatermark(path)
-}
-
-func writeAuthorityWatermark(path string, head corestore.AuthorityHead) error {
-	return stateio.WriteAuthorityWatermark(path, head)
-}
-
-// brokerStateScope is the identity scoped state binds to.
-type brokerStateScope = stateio.BrokerScope
-
-// recordScope rebuilds a scope from a record body's broker, account and mode. An
-// IBKR body names no broker, and the zero kind reads as IBKR.
-func recordScope(kind, account, mode string) brokerStateScope {
-	return stateio.RecordScope(kind, account, mode)
-}
-
-// scopeFromKeyAccount rebuilds a scope from a key's account field: the field is
-// cut at its first colon when what precedes it is a broker this build knows.
-func scopeFromKeyAccount(field, mode string) brokerStateScope {
-	return stateio.ScopeFromKeyAccount(field, mode)
-}
-
 // statusMode is the account mode a trading status carries: IBKR's derived from
 // its port and account, any other broker's as the session reported it.
 func statusMode(status rpc.TradingStatus) string {
@@ -207,16 +184,11 @@ func statusMode(status rpc.TradingStatus) string {
 	return accountModeForStatus(status.GatewayPort, status.Account)
 }
 
-func (s *Server) currentBrokerStateScope() brokerStateScope {
+func (s *Server) currentBrokerStateScope() stateio.BrokerScope {
 	if s == nil {
-		return brokerStateScope{}
+		return stateio.BrokerScope{}
 	}
-	return scopeOfSeam(s.scopeSource().Scope())
-}
-
-// scopeOfSeam reads the seam's scope; IBKR keeps its zero kind.
-func scopeOfSeam(scope broker.Scope) brokerStateScope {
-	return stateio.ScopeOfSeam(scope)
+	return stateio.ScopeOfSeam(s.scopeSource().Scope())
 }
 
 // scopeSource is the daemon's one source of its scope: the broker instance's.
@@ -230,9 +202,9 @@ func (s *Server) scopeSource() broker.Scoper {
 // scopeFromSnapshot is the scope a caller's own snapshot of the IBKR identity
 // yields, or the broker instance's under any other broker, which has no such
 // snapshot to read.
-func (s *Server) scopeFromSnapshot(configuredAccount, endpointAccount string, port int, connectedAccount string) brokerStateScope {
+func (s *Server) scopeFromSnapshot(configuredAccount, endpointAccount string, port int, connectedAccount string) stateio.BrokerScope {
 	if s != nil && s.opendBroker.opend != nil {
-		return scopeOfSeam(s.opendBroker.opend.Scope())
+		return stateio.ScopeOfSeam(s.opendBroker.opend.Scope())
 	}
 	return brokerStateScopeFromSnapshot(configuredAccount, endpointAccount, port, connectedAccount)
 }
@@ -265,67 +237,40 @@ func (i ibkrScope) Scope() broker.Scope {
 	return broker.Scope{Kind: broker.KindIBKR, Account: scope.Account, Mode: scope.Mode}
 }
 
-func brokerStateScopeFromSnapshot(configuredAccount, endpointAccount string, port int, connectedAccount string) brokerStateScope {
+func brokerStateScopeFromSnapshot(configuredAccount, endpointAccount string, port int, connectedAccount string) stateio.BrokerScope {
 	account := strings.TrimSpace(configuredAccount)
 	if account == "" {
 		account = strings.TrimSpace(endpointAccount)
 	}
-	if !brokerScopeAccountConcrete(account) {
-		if connected := strings.TrimSpace(connectedAccount); brokerScopeAccountConcrete(connected) {
+	if !stateio.BrokerScopeAccountConcrete(account) {
+		if connected := strings.TrimSpace(connectedAccount); stateio.BrokerScopeAccountConcrete(connected) {
 			account = connected
 		}
 	}
-	return brokerStateScope{
+	return stateio.BrokerScope{
 		Account: account,
 		Mode:    accountModeForStatus(port, account),
 	}
 }
 
-func brokerScopeAccountConcrete(account string) bool {
-	return stateio.BrokerScopeAccountConcrete(account)
-}
-
 // brokerScopeConcrete reports whether the scope names one concrete account
 // with a known paper/live mode — the only identity scoped trading state may
 // bind to.
-func brokerScopeConcrete(scope brokerStateScope) bool {
+func brokerScopeConcrete(scope stateio.BrokerScope) bool {
 	return scope.Concrete()
 }
 
-func sameBrokerScope(a, b brokerStateScope) bool {
+func sameBrokerScope(a, b stateio.BrokerScope) bool {
 	return a.Same(b)
 }
 
-func brokerScopedModeMatches(rowMode, scopeMode string) bool {
-	return stateio.BrokerScopedModeMatches(rowMode, scopeMode)
-}
-
-func brokerScopedAccountMatches(rowAccount string, scope brokerStateScope) bool {
+func brokerScopedAccountMatches(rowAccount string, scope stateio.BrokerScope) bool {
 	return scope.AccountMatches(rowAccount)
 }
 
-func orderViewMatchesBrokerScope(view rpc.OrderView, scope brokerStateScope) bool {
+func orderViewMatchesBrokerScope(view rpc.OrderView, scope stateio.BrokerScope) bool {
 	return brokerScopedAccountMatches(view.Account, scope) &&
-		brokerScopedModeMatches(view.Mode, scope.Mode)
-}
-
-func defaultTradingStatePath(filename string) (string, error) {
-	return stateio.DefaultTradingStatePath(filename)
-}
-
-// defaultDaemonDatabasePath delegates to dial so the CLI, which sizes this
-// file to budget how long it waits for the daemon to publish its socket,
-// cannot drift from where the daemon actually opens it.
-func defaultDaemonDatabasePath() (string, error) {
-	return dial.DefaultAuthorityPath()
-}
-
-func ensurePrivateStateDir(path string) error {
-	return stateio.EnsurePrivateStateDir(path)
-}
-
-func writePrivateStateAtomic(path string, data []byte) error {
-	return stateio.WritePrivateStateAtomic(path, data)
+		stateio.BrokerScopedModeMatches(view.Mode, scope.Mode)
 }
 
 // ErrPersistenceInUse means another process owns the daemon state database.

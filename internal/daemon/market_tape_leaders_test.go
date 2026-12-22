@@ -9,13 +9,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/markettape"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 func leaderFixture(t *testing.T) (map[string]map[string]rpc.MarketHistoryPoint, map[string]float64, []marketcal.Session) {
 	t.Helper()
-	calendar, err := tapeArchiveCalendar(time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), 116)
+	calendar, err := markettape.ArchiveCalendar(time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), 116)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,17 +69,17 @@ func TestMarketTapeLeadersGapAndWindowIndependentArchive(t *testing.T) {
 	p, b, c = leaderFixture(t)
 	r = buildTapeLeaders(p, b, c, i-4, i)
 	now := c[i].Close.Add(time.Hour)
-	one, hash1, err := tapeArchiveCapture(rpc.MarketTapeSession{Date: c[i].Date, Leaders: r}, nil, now)
+	one, hash1, err := markettape.ArchiveCapture(rpc.MarketTapeSession{Date: c[i].Date, Leaders: r}, nil, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	two, hash2, err := tapeArchiveCapture(rpc.MarketTapeSession{Date: c[i].Date, Leaders: buildTapeLeaders(p, b, c, i-19, i)}, nil, now.Add(time.Minute))
+	two, hash2, err := markettape.ArchiveCapture(rpc.MarketTapeSession{Date: c[i].Date, Leaders: buildTapeLeaders(p, b, c, i-19, i)}, nil, now.Add(time.Minute))
 	if err != nil || hash1 != hash2 || one.Session.Leaders.Price.WindowChangePct != nil || two.Session.Leaders.Members[0].Price.WindowChangePct != nil {
 		t.Fatal("display window changed durable measurements")
 	}
 	store := tapeArchiveTestStore(t, filepath.Join(privateTestDir(t), "daemon.db"))
 	archiveTapeFixture(t, store, now, one.Session)
-	loaded, _, ok, err := loadTapeDay(t.Context(), store, c[i].Date)
+	loaded, _, ok, err := markettape.LoadDay(t.Context(), store, c[i].Date)
 	if err != nil || !ok || loaded.First.Session.Leaders.Method != tapeLeaderMethod || len(loaded.First.Session.Leaders.Members) != 11 {
 		t.Fatal("basket definition/inputs not retained")
 	}

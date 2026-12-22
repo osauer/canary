@@ -18,6 +18,9 @@ import (
 
 	"github.com/osauer/canary/v4/internal/broker"
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/markettape"
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/mandate"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
@@ -351,7 +354,7 @@ func validMandateSeries(s mandateHistorySeries) error {
 		return errors.New("series shape or clock invalid")
 	}
 	for i := range s.Dates {
-		if _, err := time.Parse(time.DateOnly, s.Dates[i]); err != nil || !isFinitePrice(s.Closes[i]) || i > 0 && s.Dates[i] <= s.Dates[i-1] {
+		if _, err := time.Parse(time.DateOnly, s.Dates[i]); err != nil || !markettape.IsFinitePrice(s.Closes[i]) || i > 0 && s.Dates[i] <= s.Dates[i-1] {
 			return errors.New("series dates or closes invalid")
 		}
 	}
@@ -397,11 +400,11 @@ func mandateLastSessions(now time.Time) (last, previous string, ok bool) {
 // mandateLastSessionsIn returns the dates of the last completed session of
 // a market and the one before it.
 func mandateLastSessionsIn(now time.Time, market marketcal.Market) (last, previous string, ok bool) {
-	session, _, found := lastCompletedMarketSessionWindow(now, market)
+	session, _, found := regimecore.LastCompletedMarketSessionWindow(now, market)
 	if !found {
 		return "", "", false
 	}
-	before, _, foundBefore := lastCompletedMarketSessionWindow(session.Close.Add(-time.Minute), market)
+	before, _, foundBefore := regimecore.LastCompletedMarketSessionWindow(session.Close.Add(-time.Minute), market)
 	if !foundBefore {
 		return session.Date, "", false
 	}
@@ -671,7 +674,7 @@ func (s *Server) loadMandateHistoryRefusals(ctx context.Context) {
 	}
 	records, revision := map[string]mandateHistoryRefusal{}, int64(0)
 	if s.coreStore != nil {
-		doc, ok, err := s.coreStore.GetStateDocument(ctx, daemonStateScope, stateKindMandateHistoryRefusals)
+		doc, ok, err := s.coreStore.GetStateDocument(ctx, stateio.DaemonStateScope, stateKindMandateHistoryRefusals)
 		if err != nil {
 			if s.logger != nil {
 				s.logger.Warnf("mandate history refusals: %v", err)
@@ -713,7 +716,7 @@ func (s *Server) setMandateHistoryRefusal(ctx context.Context, key string, r *ma
 	raw, err := json.Marshal(st.refusals)
 	if err == nil {
 		var doc corestore.StateDocument
-		doc, err = s.coreStore.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: daemonStateScope, Kind: stateKindMandateHistoryRefusals, ExpectedRevision: st.refusalsVersion, JSON: raw})
+		doc, err = s.coreStore.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: stateKindMandateHistoryRefusals, ExpectedRevision: st.refusalsVersion, JSON: raw})
 		if err == nil {
 			st.refusalsVersion = doc.Revision
 		}
@@ -764,7 +767,7 @@ func (s *Server) fetchMandateSeries(ctx context.Context, need mandateHistoryNeed
 	}
 	series := &mandateHistorySeries{Version: mandateHistoryDocVer, Key: need.Key, Contract: res.Contract, FetchedAt: res.AsOf, Source: res.Source, Market: need.Market}
 	for _, p := range res.Points {
-		if !isFinitePrice(p.Value) || math.IsNaN(p.Value) {
+		if !markettape.IsFinitePrice(p.Value) || math.IsNaN(p.Value) {
 			return nil, fmt.Errorf("invalid close on %s", p.At.UTC().Format(time.DateOnly))
 		}
 		day := p.At.UTC().Format(time.DateOnly)

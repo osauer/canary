@@ -20,6 +20,7 @@ import (
 	"github.com/osauer/canary/v4/internal/broker"
 	brokerOpenD "github.com/osauer/canary/v4/internal/broker/opend"
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/discover"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/pkg/futu"
@@ -33,14 +34,14 @@ const (
 )
 
 func TestZeroKindAndIBKRProduceTheSameBytes(t *testing.T) {
-	zero := scopeFamilies(t, brokerStateScope{Account: "DU1234567", Mode: rpc.AccountModePaper})
-	named := scopeFamilies(t, brokerStateScope{Kind: broker.KindIBKR, Account: "DU1234567", Mode: rpc.AccountModePaper})
+	zero := scopeFamilies(t, stateio.BrokerScope{Account: "DU1234567", Mode: rpc.AccountModePaper})
+	named := scopeFamilies(t, stateio.BrokerScope{Kind: broker.KindIBKR, Account: "DU1234567", Mode: rpc.AccountModePaper})
 	for family, bytes := range zero {
 		if named[family] != bytes {
 			t.Errorf("%s: zero kind %s, ibkr %s", family, bytes, named[family])
 		}
 	}
-	if !sameBrokerScope(brokerStateScope{Account: "U1234567", Mode: "live"}, brokerStateScope{Kind: broker.KindIBKR, Account: "U1234567", Mode: "live"}) {
+	if !sameBrokerScope(stateio.BrokerScope{Account: "U1234567", Mode: "live"}, stateio.BrokerScope{Kind: broker.KindIBKR, Account: "U1234567", Mode: "live"}) {
 		t.Fatal("the zero kind must compare equal to ibkr")
 	}
 }
@@ -48,8 +49,8 @@ func TestZeroKindAndIBKRProduceTheSameBytes(t *testing.T) {
 // The same account id under the two brokers never produces the same key,
 // fingerprint or term bytes in any family.
 func TestTheSameAccountIDNeverCollidesAcrossBrokers(t *testing.T) {
-	ibkr := brokerStateScope{Account: "U1234567", Mode: rpc.AccountModeLive}
-	opend := brokerStateScope{Kind: broker.KindOpenD, Account: "U1234567", Mode: rpc.AccountModeLive}
+	ibkr := stateio.BrokerScope{Account: "U1234567", Mode: rpc.AccountModeLive}
+	opend := stateio.BrokerScope{Kind: broker.KindOpenD, Account: "U1234567", Mode: rpc.AccountModeLive}
 	a, b := scopeFamilies(t, ibkr), scopeFamilies(t, opend)
 	if len(a) != len(b) || len(a) == 0 {
 		t.Fatalf("families %d and %d", len(a), len(b))
@@ -75,13 +76,13 @@ func TestTheSameAccountIDNeverCollidesAcrossBrokers(t *testing.T) {
 // its body and from its key; a term carries the Broker field, and an IBKR term's
 // JSON does not change.
 func TestRecordsRebuildTheirScopeFromBodyAndKey(t *testing.T) {
-	opend := brokerStateScope{Kind: broker.KindOpenD, Account: opendTestAccount, Mode: rpc.AccountModePaper}
-	if got := recordScope(opend.BrokerField(), opend.Account, opend.Mode); !sameBrokerScope(got, opend) {
+	opend := stateio.BrokerScope{Kind: broker.KindOpenD, Account: opendTestAccount, Mode: rpc.AccountModePaper}
+	if got := stateio.RecordScope(opend.BrokerField(), opend.Account, opend.Mode); !sameBrokerScope(got, opend) {
 		t.Fatalf("body %+v", got)
 	}
 	frozen := coreScope(opend, 42)
 	parts := strings.SplitN(frozen, "|", 3)
-	if got := scopeFromKeyAccount(parts[0], parts[1]); !sameBrokerScope(got, opend) {
+	if got := stateio.ScopeFromKeyAccount(parts[0], parts[1]); !sameBrokerScope(got, opend) {
 		t.Fatalf("key %+v from %s", got, frozen)
 	}
 	ev := proposalEvent{Broker: opend.BrokerField(), AccountID: opend.Account, AccountMode: opend.Mode}
@@ -94,8 +95,8 @@ func TestRecordsRebuildTheirScopeFromBodyAndKey(t *testing.T) {
 	if coreDecisionEventMatchesScope(proposalEvent{AccountID: opend.Account, AccountMode: opend.Mode}, frozen) {
 		t.Fatal("an IBKR event matched an OpenD scope")
 	}
-	ibkr := brokerStateScope{Account: "DU1234567", Mode: rpc.AccountModePaper}
-	if got := scopeFromKeyAccount(ibkr.Account, ibkr.Mode); !sameBrokerScope(got, ibkr) {
+	ibkr := stateio.BrokerScope{Account: "DU1234567", Mode: rpc.AccountModePaper}
+	if got := stateio.ScopeFromKeyAccount(ibkr.Account, ibkr.Mode); !sameBrokerScope(got, ibkr) {
 		t.Fatalf("IBKR key %+v", got)
 	}
 	if !coreDecisionEventMatchesScope(proposalEvent{AccountID: ibkr.Account, AccountMode: ibkr.Mode}, coreScope(ibkr, 7)) {

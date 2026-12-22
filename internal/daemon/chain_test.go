@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/chainrec"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -127,7 +128,7 @@ func chainTestRows(n int) []rpc.ChainStrike {
 }
 
 func testGate(maxLines int) *chainLineGate {
-	return &chainLineGate{max: maxLines, reserve: chainLineReserve}
+	return &chainLineGate{max: maxLines, reserve: chainrec.LineReserve}
 }
 
 // One leg waits once for its quote, model tick and open interest together and
@@ -220,7 +221,7 @@ func TestChainLegsKeepTheLineReserve(t *testing.T) {
 	if busy != 0 {
 		t.Fatalf("%d legs found no line although lines kept coming free", busy)
 	}
-	if want := f.capacity - f.others - chainLineReserve; f.maxInFlight > want || f.maxInFlight == 0 {
+	if want := f.capacity - f.others - chainrec.LineReserve; f.maxInFlight > want || f.maxInFlight == 0 {
 		t.Fatalf("legs in flight peaked at %d with %d lines above the reserve", f.maxInFlight, want)
 	}
 }
@@ -229,7 +230,7 @@ func TestChainLegsKeepTheLineReserve(t *testing.T) {
 // read, and a chain.fetch would have been refused before it started.
 func TestChainLegsAtTheReserveOpenNothing(t *testing.T) {
 	f := newFakeChainLegs(10*time.Millisecond, 10*time.Millisecond, 10*time.Millisecond)
-	f.others = f.capacity - chainLineReserve
+	f.others = f.capacity - chainrec.LineReserve
 	gate := testGate(chainMaxLines)
 	if !gate.poolAtReserve(f.load) {
 		t.Fatal("pool at the reserve not recognised")

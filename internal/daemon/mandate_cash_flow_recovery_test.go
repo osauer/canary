@@ -5,10 +5,13 @@ package daemon
 
 import (
 	"encoding/json"
-	"github.com/osauer/canary/v4/internal/rpc"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // Synthetic, continuous same-session P&L. A suspicion already exists before
@@ -37,7 +40,7 @@ func TestMandateHeldFlowKeepsSecondDepositAfterPartialDeclaration(t *testing.T) 
 		t.Fatal(err)
 	}
 	observeWithPnL(st, c, 320500, 500, mandateTestNow.Add(-time.Minute))
-	capital, _ := st.MandateCapitalForScope(c, brokerStateScope{}, mandateTestNow)
+	capital, _ := st.MandateCapitalForScope(c, stateio.BrokerScope{}, mandateTestNow)
 	t.Logf("after declaring first deposit only: capital=%+v suspect=%+v; actual unresolved flow=20000", capital, st.StateForTest().Mandate.FlowSuspect)
 	if capital.Known || st.StateForTest().Mandate.FlowSuspect == nil {
 		t.Fatal("near-zero reset inference cleared a real second deposit after only the first was declared")
@@ -55,18 +58,18 @@ func TestMandateHeldFlowKeepsSecondDepositAfterPartialDeclaration(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	var restored mandateCapitalStateV1
+	var restored riskcapital.MandateCapitalStateV1
 	if err := json.Unmarshal(raw, &restored); err != nil {
 		t.Fatal(err)
 	}
 	st.StateForTest().Mandate = &restored
 	observeWithPnL(st, c, 320500, 500, mandateTestNow)
-	if capital, _ := st.MandateCapitalForScope(c, brokerStateScope{}, mandateTestNow); capital.Known || st.StateForTest().Mandate.FlowSuspect == nil || !strings.Contains(strings.Join(capital.Reasons, " "), "flow declarations alone cannot settle") {
+	if capital, _ := st.MandateCapitalForScope(c, stateio.BrokerScope{}, mandateTestNow); capital.Known || st.StateForTest().Mandate.FlowSuspect == nil || !strings.Contains(strings.Join(capital.Reasons, " "), "flow declarations alone cannot settle") {
 		t.Fatalf("ambiguity lost or not explained: %+v", capital)
 	}
 	st.StateForTest().StatementCoverageTo = time.Date(2026, 10, 14, 0, 0, 0, 0, time.UTC)
 	observeWithPnL(st, c, 320500, 500, mandateTestNow)
-	if capital, _ := st.MandateCapitalForScope(c, brokerStateScope{}, mandateTestNow); !capital.Known || st.StateForTest().Mandate.FlowSuspect != nil {
+	if capital, _ := st.MandateCapitalForScope(c, stateio.BrokerScope{}, mandateTestNow); !capital.Known || st.StateForTest().Mandate.FlowSuspect != nil {
 		t.Fatalf("covering statement did not resolve ambiguity: %+v", capital)
 	}
 }
@@ -80,7 +83,7 @@ func TestMandateOffsettingFlowRetainsOwnerAdmissionDecision(t *testing.T) {
 	reconcileNow(t, st)
 	observeWithPnL(st, c, 300000, 0, mandateTestNow.Add(-5*time.Minute))
 	observeWithPnL(st, c, 300000, -20000, mandateTestNow.Add(-time.Minute))
-	got, _ := st.MandateCapitalForScope(c, brokerStateScope{}, mandateTestNow)
+	got, _ := st.MandateCapitalForScope(c, stateio.BrokerScope{}, mandateTestNow)
 	if !got.Known || st.StateForTest().Mandate.FlowSuspect != nil {
 		t.Fatal("restored the declined residual-only admission rule")
 	}
@@ -101,7 +104,7 @@ func TestMandateHeldFlowUsesConfirmedSessionReset(t *testing.T) {
 		t.Fatal(err)
 	}
 	observeWithPnL(st, c, 320500, 500, mandateTestNow)
-	if got, _ := st.MandateCapitalForScope(c, brokerStateScope{}, mandateTestNow); !got.Known {
+	if got, _ := st.MandateCapitalForScope(c, stateio.BrokerScope{}, mandateTestNow); !got.Known {
 		t.Fatalf("declared flow after actual reset held: %+v", got)
 	}
 }
@@ -124,7 +127,7 @@ func TestMandateHeldDepositSurvivesActualBrokerReset(t *testing.T) {
 	// Actual broker P&L reset can precede session-date rollover. There is no
 	// second flow or market gain, and no declaration or covering statement.
 	observeWithPnL(st, c, 320000, 0, now)
-	got, _ := st.MandateCapitalForScope(c, brokerStateScope{}, now)
+	got, _ := st.MandateCapitalForScope(c, stateio.BrokerScope{}, now)
 	t.Logf("actual reset while held: capital=%+v suspect=%+v", got, st.StateForTest().Mandate.FlowSuspect)
 	if got.Known || st.StateForTest().Mandate.FlowSuspect == nil {
 		t.Fatal("real held deposit cleared by actual same-session broker P&L reset")
@@ -143,7 +146,7 @@ func TestMandateHeldAmbiguityPersistsAndRequiresLatestStatement(t *testing.T) {
 	// Monday's real loss does not explain Friday's deposit.
 	observeWithPnL(st, c, 300000, -20000, now.Add(-time.Minute))
 	// Force persistence even inside the ordinary observation throttle.
-	pnl := mandatePnLReading{DailyBase: new(500.0), Session: mandateSessionDate(now)}
+	pnl := riskcapital.MandatePnLReading{DailyBase: new(500.0), Session: riskcapital.MandateSessionDate(now)}
 	force := st.ObserveMandateLockedForTest(c, 300500, pnl, now, 0, now)
 	if !force || st.StateForTest().Mandate.FlowSuspect == nil || !st.StateForTest().Mandate.FlowSuspect.PnLResetAmbiguousAt.Equal(now) {
 		t.Fatalf("new ambiguity not durably marked: force=%v suspect=%+v", force, st.StateForTest().Mandate.FlowSuspect)

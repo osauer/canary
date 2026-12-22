@@ -55,7 +55,7 @@ func (s *Server) handleRegimeSnapshot(ctx context.Context, _ *rpc.Request) (*rpc
 			return nil, err
 		}
 		if view.Snapshot == nil {
-			return nil, regimecore.NewSnapshotCacheUnavailableError(errRegimeSnapshotRefreshIncomplete)
+			return nil, regimecore.NewSnapshotCacheUnavailableError(regimecore.ErrSnapshotRefreshIncomplete)
 		}
 		s.observeRegimeAlertShadow(ctx, view.Snapshot, brokerScope)
 		return view.Snapshot, nil
@@ -67,7 +67,7 @@ func (s *Server) handleRegimeSnapshot(ctx context.Context, _ *rpc.Request) (*rpc
 	// socket.
 	res, complete, afterPublish, err := s.acquireRegimeSnapshot(ctx)
 	if err == nil && complete && afterPublish != nil {
-		err = afterPublish(ctx, regimeSnapshotPublication{PublishedAt: res.AsOf, Fingerprint: res.Fingerprint})
+		err = afterPublish(ctx, regimecore.SnapshotPublication{PublishedAt: res.AsOf, Fingerprint: res.Fingerprint})
 	}
 	if err == nil && res != nil {
 		s.observeRegimeAlertShadow(ctx, res, brokerScope)
@@ -96,7 +96,7 @@ func (s *Server) repairRegimeSnapshotProjections(ctx context.Context) error {
 // classified semantics. It is the only path allowed to tick streaks, latch
 // rulebook state, journal a decision, or update status quality, and it does so
 // only after all eight workers returned before the acquisition deadline.
-func (s *Server) acquireRegimeSnapshot(ctx context.Context) (*rpc.RegimeSnapshotResult, bool, regimeSnapshotAfterPublishFunc, error) {
+func (s *Server) acquireRegimeSnapshot(ctx context.Context) (*rpc.RegimeSnapshotResult, bool, regimecore.SnapshotAfterPublishFunc, error) {
 	reads := s.brokerReads()
 	if reads == nil {
 		return nil, false, nil, s.sessionUnavailableError()
@@ -118,7 +118,7 @@ func (s *Server) acquireRegimeSnapshot(ctx context.Context) (*rpc.RegimeSnapshot
 		func(c context.Context) rpc.RegimeGammaZero {
 			if s.notServedHere(api.GammaZeroSPX.Name) {
 				// The gamma read needs option chains this broker does not serve.
-				deps.gaps.Add(regimeGammaInput, broker.ErrNotSupplied)
+				deps.gaps.Add(regimecore.GammaInput, broker.ErrNotSupplied)
 			}
 			return fetchRegimeGamma(c, s)
 		},
@@ -149,13 +149,13 @@ func (s *Server) acquireRegimeSnapshot(ctx context.Context) (*rpc.RegimeSnapshot
 		evaluatedStreaks = s.regime.streaks.CloneForRegimeEvaluation()
 	}
 	policies := s.populateStreaksWithStore(res, evaluatedStreaks)
-	annotateRegimeMetadata(res, policies)
+	regimecore.AnnotateMetadata(res, policies)
 	// Cluster tallies via the shared rpc combination. The verdict needs
 	// the lifecycle stage (single wording table), so it is assigned after
 	// the lifecycle below.
-	res.Composite = buildRegimeComposite(res)
-	res.Summary = buildRegimeSummary(res)
-	res.WarningDetails = append(buildRegimeWarnings(res), regimeGapWarnings(reads.Kind(), deps.gaps)...)
+	res.Composite = regimecore.BuildComposite(res)
+	res.Summary = regimecore.BuildSummary(res)
+	res.WarningDetails = append(regimecore.BuildWarnings(res), regimecore.GapWarnings(reads.Kind(), deps.gaps)...)
 	res.DataQuality = regimeSnapshotDataQuality(res)
 	res.SourceHealth = rpc.BuildRegimeSourceHealth(res, res.AsOf)
 	res.Lifecycle = rpc.BuildRegimeLifecycle(res)
@@ -163,7 +163,7 @@ func (s *Server) acquireRegimeSnapshot(ctx context.Context) (*rpc.RegimeSnapshot
 	res.Summary.Label = res.Composite.Verdict
 	res.Posture = rpc.BuildRegimePosture(res)
 	res.Fingerprint = rpc.BuildRegimeFingerprint(res)
-	afterPublish := func(publishContext context.Context, publication regimeSnapshotPublication) error {
+	afterPublish := func(publishContext context.Context, publication regimecore.SnapshotPublication) error {
 		if publication.Revision > 0 {
 			return s.commitRegimeSnapshotProjections(publishContext, res, evaluatedStreaks, publication)
 		}
@@ -182,18 +182,16 @@ func (s *Server) acquireRegimeSnapshot(ctx context.Context) (*rpc.RegimeSnapshot
 	return res, true, afterPublish, nil
 }
 
-// regimeRowPolicy is aliased to regimecore.RowPolicy in regimecore_bridge.go.
-
-func (s *Server) populateStreaksWithStore(res *rpc.RegimeSnapshotResult, streaks *StreakStore) map[string]regimeRowPolicy {
-	policies := make(map[string]regimeRowPolicy, len(streakIndicators))
+func (s *Server) populateStreaksWithStore(res *rpc.RegimeSnapshotResult, streaks *regimecore.StreakStore) map[string]regimecore.RowPolicy {
+	policies := make(map[string]regimecore.RowPolicy, len(regimecore.StreakIndicators))
 	if res == nil {
 		return policies
 	}
-	now := nyTime(res.AsOf)
+	now := regimecore.NYTime(res.AsOf)
 	if res.AsOf.IsZero() {
-		now = nyDateNow()
+		now = regimecore.NYDateNow()
 	}
-	for _, ind := range regimecore.Indicators() {
+	for _, ind := range regimecore.StreakIndicators {
 		key := ind.Key()
 		band, value := ind.BandAndValue(res)
 		display := ind.DisplayBand(res)
@@ -216,15 +214,15 @@ func (s *Server) populateStreaksWithStore(res *rpc.RegimeSnapshotResult, streaks
 		}
 		switch key {
 		case rpc.RegimeIndicatorVIXTerm:
-			freshnessClass = vixTermCadenceClass(res, now)
+			freshnessClass = regimecore.VIXTermCadenceClass(res, now)
 		case rpc.RegimeIndicatorVolOfVol:
-			freshnessClass = volOfVolCadenceClass(res, now)
+			freshnessClass = regimecore.VolOfVolCadenceClass(res, now)
 		case rpc.RegimeIndicatorUSDJPY:
-			freshnessClass = usdJpyCadenceClass(res, now)
+			freshnessClass = regimecore.USDJPYCadenceClass(res, now)
 		case rpc.RegimeIndicatorGammaZero:
-			freshnessClass = gammaCadenceClass(res, now)
+			freshnessClass = regimecore.GammaCadenceClass(res, now)
 		case rpc.RegimeIndicatorBreadth:
-			freshnessClass = breadthCadenceClass(res, now)
+			freshnessClass = regimecore.BreadthCadenceClass(res, now)
 		}
 		// A session may only be banked from evidence that is current under the
 		// indicator's own schedule. Persistence is the gate that stops one
@@ -256,7 +254,7 @@ func (s *Server) populateStreaksWithStore(res *rpc.RegimeSnapshotResult, streaks
 			MaxAgeSeconds: rpc.RegimeSourceMaxAgeSeconds(rpc.RegimeIndicatorCluster(key)),
 		}
 		if key == rpc.RegimeIndicatorVolOfVol && freshnessClass == rpc.RegimeFreshnessNotDue {
-			freshness.NextDueAt = volOfVolNextDue(res, now)
+			freshness.NextDueAt = regimecore.VolOfVolNextDue(res, now)
 		}
 		// A reading may change only because the measured thing changed. When
 		// the row's banding inputs are absent — the market is shut, or TWS
@@ -309,7 +307,7 @@ func (s *Server) populateStreaksWithStore(res *rpc.RegimeSnapshotResult, streaks
 			// outage as a calmer market.
 			elig = &rpc.RegimeEligibility{Latched: true, Reasons: []string{rpc.RegimeEligibilityInputUnavailable}}
 		}
-		policies[key] = regimeRowPolicy{Band: display, Eligibility: elig, Freshness: freshness, HeldAt: heldAt, Held: bandHeld, ExitHeld: held}
+		policies[key] = regimecore.RowPolicy{Band: display, Eligibility: elig, Freshness: freshness, HeldAt: heldAt, Held: bandHeld, ExitHeld: held}
 	}
 	return policies
 }
@@ -530,13 +528,13 @@ type regimeDeps struct {
 	// judged by when the cached copy was fetched; nil falls back to history
 	// read as fetched now.
 	settledHistory func(ctx context.Context, sym string, days int) ([]ibkrlib.HistoricalBar, error)
-	officialSeries func(ctx context.Context, seriesID string) ([]regimeSeriesPoint, error)
-	vvixSeries     func(ctx context.Context) ([]regimeSeriesPoint, error)
-	vix3mSeries    func(ctx context.Context) ([]regimeSeriesPoint, error)
+	officialSeries func(ctx context.Context, seriesID string) ([]regimecore.SeriesPoint, error)
+	vvixSeries     func(ctx context.Context) ([]regimecore.SeriesPoint, error)
+	vix3mSeries    func(ctx context.Context) ([]regimecore.SeriesPoint, error)
 	logWarnf       func(format string, args ...any)
 	// gaps collects the inputs the broker does not supply; nil in tests that
 	// build their own deps.
-	gaps *regimeGaps
+	gaps *regimecore.Gaps
 	// now overrides the fetchers' clock reads. Tests pin it so
 	// calendar-keyed behavior (the closed-date day-change pin, the
 	// off-hours banding branch) is deterministic regardless of when the
@@ -556,24 +554,24 @@ func regimeNow(deps *regimeDeps) time.Time {
 // input is named by symbol and kind (regimeInstrument): IBKR reads it by
 // symbol as it always has, and a broker that does not supply the kind answers
 // without a request, which the snapshot marks unsupplied.
-func productionRegimeDeps(reads broker.Reads, sources regimeSources, logWarnf func(format string, args ...any), seriesCache *regimeSeriesCache, historyCache *regimeHistoryCache) *regimeDeps {
+func productionRegimeDeps(reads broker.Reads, sources regimeSources, logWarnf func(format string, args ...any), seriesCache *regimecore.SeriesCache, historyCache *regimecore.HistoryCache) *regimeDeps {
 	officialSeries := sources.official
 	vvixSeries := sources.vvix
 	vix3mSeries := sources.vix3m
 	if seriesCache != nil {
-		officialSeries = func(ctx context.Context, seriesID string) ([]regimeSeriesPoint, error) {
+		officialSeries = func(ctx context.Context, seriesID string) ([]regimecore.SeriesPoint, error) {
 			return seriesCache.Fetch(ctx, seriesID, sources.official)
 		}
 		if sources.vvix != nil {
-			vvixSeries = func(ctx context.Context) ([]regimeSeriesPoint, error) {
-				return seriesCache.Fetch(ctx, "CBOE_VVIX", func(ctx context.Context, _ string) ([]regimeSeriesPoint, error) {
+			vvixSeries = func(ctx context.Context) ([]regimecore.SeriesPoint, error) {
+				return seriesCache.Fetch(ctx, "CBOE_VVIX", func(ctx context.Context, _ string) ([]regimecore.SeriesPoint, error) {
 					return sources.vvix(ctx)
 				})
 			}
 		}
 		if sources.vix3m != nil {
-			vix3mSeries = func(ctx context.Context) ([]regimeSeriesPoint, error) {
-				return seriesCache.Fetch(ctx, "CBOE_VIX3M", func(ctx context.Context, _ string) ([]regimeSeriesPoint, error) {
+			vix3mSeries = func(ctx context.Context) ([]regimecore.SeriesPoint, error) {
+				return seriesCache.Fetch(ctx, "CBOE_VIX3M", func(ctx context.Context, _ string) ([]regimecore.SeriesPoint, error) {
 					return sources.vix3m(ctx)
 				})
 			}
@@ -582,7 +580,7 @@ func productionRegimeDeps(reads broker.Reads, sources regimeSources, logWarnf fu
 	look := func(ctx context.Context, symbol string, fields []string, timeout time.Duration, done func(broker.BriefQuote) bool) (broker.BriefQuote, error) {
 		return reads.BriefQuote(ctx, regimeInstrument(symbol), fields, timeout, done)
 	}
-	gaps := &regimeGaps{}
+	gaps := &regimecore.Gaps{}
 	noted := func(sym string, q snapshotQuote) snapshotQuote {
 		gaps.Add(sym, q.refusal)
 		return q
@@ -624,16 +622,16 @@ func productionRegimeDeps(reads broker.Reads, sources regimeSources, logWarnf fu
 // series (FRED, the Federal Reserve, Treasury) and Cboe's VVIX and VIX3M
 // closes.
 type regimeSources struct {
-	official    func(ctx context.Context, seriesID string) ([]regimeSeriesPoint, error)
-	vvix, vix3m func(ctx context.Context) ([]regimeSeriesPoint, error)
+	official    func(ctx context.Context, seriesID string) ([]regimecore.SeriesPoint, error)
+	vvix, vix3m func(ctx context.Context) ([]regimecore.SeriesPoint, error)
 }
 
 // publicRegimeSources read the public sites; a test daemon swaps in its own
 // through Server.regimeSourcesForTest so no test reaches the network.
 var publicRegimeSources = regimeSources{
-	official: fetchOfficialRegimeSeries,
-	vvix:     fetchCBOEVVIXSeries,
-	vix3m:    fetchCBOEVIX3MSeries,
+	official: regimecore.FetchOfficialRegimeSeries,
+	vvix:     regimecore.FetchCBOEVVIXSeries,
+	vix3m:    regimecore.FetchCBOEVIX3MSeries,
 }
 
 // regimeDailyBars reads a regime input's daily bars through the broker
@@ -755,7 +753,7 @@ func boundedSnapshotCall(ctx context.Context, budget time.Duration, call func() 
 // regimeTapePinLookbackDays is the calendar-day window for the
 // closed-date pin's daily-bar fetch. Two completed sessions need ~4
 // calendar days; 15 rides out holiday clusters, and the window gets its
-// own regimeHistoryCache entry, so closed-date reads cost at most one
+// own regimecore.HistoryCache entry, so closed-date reads cost at most one
 // HMDS call per symbol per cache freshness window.
 const regimeTapePinLookbackDays = 15
 
@@ -823,7 +821,7 @@ func regimeClosedDateTapePin(ctx context.Context, deps *regimeDeps, sym string, 
 	}
 	pin := regimeTapePin{lastDate: dates[0], prevDate: dates[1]}
 	for _, bar := range bars {
-		switch historyBarSessionDate(bar) {
+		switch regimecore.HistoryBarSessionDate(bar) {
 		case pin.lastDate:
 			pin.last = bar.Close
 		case pin.prevDate:
@@ -878,7 +876,7 @@ func fetchOfficialVIX3MClose(ctx context.Context, deps *regimeDeps) officialVIX3
 	if err != nil {
 		return officialVIX3MClose{problem: "Cboe official VIX3M close unavailable: " + err.Error()}
 	}
-	latest, ok := latestSeriesPoint(points)
+	latest, ok := regimecore.LatestSeriesPoint(points)
 	if !ok || latest.Value <= 0 {
 		return officialVIX3MClose{problem: "Cboe official VIX3M file carried no usable observation"}
 	}
@@ -907,7 +905,7 @@ func resolveVIX3MOffWindow(row *rpc.RegimeVIXTerm, official officialVIX3MClose, 
 	if row == nil {
 		return
 	}
-	lastStart, lastEnd, ok := vix3mLastDisseminationWindow(now)
+	lastStart, lastEnd, ok := regimecore.VIX3MLastDisseminationWindow(now)
 	if !ok {
 		// Outside embedded calendar coverage there is no window to date a
 		// close against; the cadence classifier already reads overdue.
@@ -933,7 +931,7 @@ func resolveVIX3MOffWindow(row *rpc.RegimeVIXTerm, official officialVIX3MClose, 
 		switch {
 		case gateway == nil:
 			row.VIX3MCrossCheck = rpc.VIX3MCrossCheckOfficialOnly
-		case math.Abs(*gateway-official.value) <= vix3mCrossSourceTolerance:
+		case math.Abs(*gateway-official.value) <= regimecore.VIX3MCrossSourceTolerance:
 			row.VIX3MCrossCheck = rpc.VIX3MCrossCheckAgree
 		default:
 			row.VIX3MCrossCheck = rpc.VIX3MCrossCheckDisagree
@@ -949,7 +947,7 @@ func resolveVIX3MOffWindow(row *rpc.RegimeVIXTerm, official officialVIX3MClose, 
 // starting at lastStart. Reading the calendar a second before that start makes
 // the session before it the "last completed" one.
 func previousVIX3MSessionDate(lastStart time.Time) string {
-	start, _, ok := vix3mLastDisseminationWindow(lastStart.Add(-time.Second))
+	start, _, ok := regimecore.VIX3MLastDisseminationWindow(lastStart.Add(-time.Second))
 	if !ok {
 		return ""
 	}
@@ -985,16 +983,16 @@ func carryVIXTermFromLastGood(res, prev *rpc.RegimeSnapshotResult, now time.Time
 	if carried.VIX3M == nil || *carried.VIX3M <= 0 || carried.VIX3MQuality == nil {
 		return false
 	}
-	if vix3mDisseminating(nyTime(now)) {
+	if regimecore.VIX3MDisseminating(regimecore.NYTime(now)) {
 		candidate := *row
 		candidate.VIX3M = carried.VIX3M
 		candidate.VIX3MQuality = carried.VIX3MQuality
 		candidate.VIX3MAnchorVIX = carried.VIX3MAnchorVIX
-		if !vix3mCarryWithinTolerance(candidate, nyTime(now)) {
+		if !regimecore.VIX3MCarryWithinTolerance(candidate, regimecore.NYTime(now)) {
 			return false
 		}
 	} else {
-		start, _, ok := vix3mLastDisseminationWindow(now)
+		start, _, ok := regimecore.VIX3MLastDisseminationWindow(now)
 		if !ok || carried.VIX3MQuality.AsOf.Before(start) {
 			return false
 		}
@@ -1026,7 +1024,7 @@ func fetchRegimeVIXTerm(ctx context.Context, deps *regimeDeps) rpc.RegimeVIXTerm
 	// after: serialising it would add its budget to a row that already spends 13s.
 	// The goroutine touches no other dep and does not log — a background failure
 	// is reported once, by this fetcher, after the join.
-	offWindow := !vix3mDisseminating(nyTime(now))
+	offWindow := !regimecore.VIX3MDisseminating(regimecore.NYTime(now))
 	officialCh := make(chan officialVIX3MClose, 1)
 	if offWindow {
 		go func() { officialCh <- fetchOfficialVIX3MClose(ctx, deps) }()
@@ -1077,7 +1075,7 @@ func fetchRegimeVIXTerm(ctx context.Context, deps *regimeDeps) rpc.RegimeVIXTerm
 	vix3mQ := boundedSnapshot(ctx, deps, "VIX3M", 8*time.Second)
 	if vix3mQ.price > 0 {
 		out.VIX3M = new(vix3mQ.price)
-		out.VIX3MQuality = vix3mTickQuality(vix3mQ.observedAt, regimeNow(deps), vix3mQ.dataType)
+		out.VIX3MQuality = regimecore.VIX3MTickQuality(vix3mQ.observedAt, regimeNow(deps), vix3mQ.dataType)
 		out.VIX3MSource = rpc.VIX3MSourceGateway
 	}
 	if offWindow {
@@ -1089,7 +1087,7 @@ func fetchRegimeVIXTerm(ctx context.Context, deps *regimeDeps) rpc.RegimeVIXTerm
 	}
 
 	out.VIX = new(vixQ.price)
-	out.VIXQuality = firmTickQuality(vixQ.observedAt, regimeNow(deps), vixQ.dataType, "VIX tick")
+	out.VIXQuality = regimecore.FirmTickQuality(vixQ.observedAt, regimeNow(deps), vixQ.dataType, "VIX tick")
 	if out.VIX3M == nil {
 		// One arm of the pair is enough to be informative, but the
 		// ratio cannot be computed; surface VIX alone with an
@@ -1154,7 +1152,7 @@ func fetchRegimeVolOfVol(ctx context.Context, deps *regimeDeps) rpc.RegimeVolOfV
 		out.ErrorMessage = "VVIX: " + err.Error()
 		return out
 	}
-	latest, ok := latestSeriesPoint(points)
+	latest, ok := regimecore.LatestSeriesPoint(points)
 	if !ok || latest.Value <= 0 {
 		out.Status = rpc.RegimeStatusError
 		out.ErrorMessage = "VVIX: no usable observation"
@@ -1163,15 +1161,15 @@ func fetchRegimeVolOfVol(ctx context.Context, deps *regimeDeps) rpc.RegimeVolOfV
 	out.Last = new(latest.Value)
 	out.AsOfDate = latest.Date.Format("2006-01-02")
 	out.ValueQuality = officialDailyQuality(latest.Date, "Cboe VVIX daily close")
-	if lagged, ok := laggedSeriesPoint(points, 20); ok && lagged.Value > 0 {
+	if lagged, ok := regimecore.LaggedSeriesPoint(points, 20); ok && lagged.Value > 0 {
 		chg := (latest.Value - lagged.Value) / lagged.Value * 100
 		out.Change20D = &chg
 	}
-	if lagged, ok := laggedSeriesPoint(points, 5); ok && lagged.Value > 0 {
+	if lagged, ok := regimecore.LaggedSeriesPoint(points, 5); ok && lagged.Value > 0 {
 		chg := (latest.Value - lagged.Value) / lagged.Value * 100
 		out.Change5D = &chg
 	}
-	out.Range52W = range52WFromSeries(points, latest.Value, time.Now())
+	out.Range52W = regimecore.Range52WFromSeries(points, latest.Value, time.Now())
 	out.Status = statusForOfficialDaily(latest.Date, time.Now())
 	return out
 }
@@ -1197,7 +1195,7 @@ func fetchRegimeHYGSPY(ctx context.Context, deps *regimeDeps) rpc.RegimeHYGSPYDi
 	if !hygSpotMissing {
 		out.HYGPrice = new(hyg)
 		out.HYGDataType = hygQ.dataType
-		out.HYGQuality = firmTickQuality(hygQ.observedAt, regimeNow(deps), hygQ.dataType, "HYG tick (ARCA)")
+		out.HYGQuality = regimecore.FirmTickQuality(hygQ.observedAt, regimeNow(deps), hygQ.dataType, "HYG tick (ARCA)")
 	}
 
 	// SPY: pull spot + 52-week high in one combined subscribe so tick
@@ -1211,7 +1209,7 @@ func fetchRegimeHYGSPY(ctx context.Context, deps *regimeDeps) rpc.RegimeHYGSPYDi
 	spy, spyPrev, spy52 := spyQ.price, spyQ.prevClose, spyQ.week52High
 	if spy > 0 {
 		out.SPYPrice = new(spy)
-		out.SPYQuality = firmTickQuality(spyQ.observedAt, regimeNow(deps), spyQ.dataType, "SPY tick")
+		out.SPYQuality = regimecore.FirmTickQuality(spyQ.observedAt, regimeNow(deps), spyQ.dataType, "SPY tick")
 	}
 	// SPY day-change anchor. Trading dates: the same tick-9 close the
 	// subscribe captures alongside the price triple, so the dashboard
@@ -1249,7 +1247,7 @@ func fetchRegimeHYGSPY(ctx context.Context, deps *regimeDeps) rpc.RegimeHYGSPYDi
 	scancel()
 	if spy52 > 0 {
 		out.SPY52WHigh = new(spy52)
-		out.SPY52WHighQuality = firmTickQuality(spyQ.observedAt, regimeNow(deps), spyQ.dataType, "SPY tick 165 (Misc Stats)")
+		out.SPY52WHighQuality = regimecore.FirmTickQuality(spyQ.observedAt, regimeNow(deps), spyQ.dataType, "SPY tick 165 (Misc Stats)")
 	} else {
 		// Frozen-mode fallback: in MarketDataType=2 the gateway sends
 		// the price triple as one static snapshot then goes silent —
@@ -1267,8 +1265,8 @@ func fetchRegimeHYGSPY(ctx context.Context, deps *regimeDeps) rpc.RegimeHYGSPYDi
 			hi := maxHigh(spyBars, 252)
 			if hi > 0 {
 				out.SPY52WHigh = new(hi)
-				out.SPY52WHighQuality = derivedQuality(historyBarAsOf(spyBars[len(spyBars)-1], time.Time{}), "SPY 252-session max(High) fallback")
-				if !regimeHistoryCurrent(spyBars, now) {
+				out.SPY52WHighQuality = derivedQuality(regimecore.HistoryBarAsOf(spyBars[len(spyBars)-1], time.Time{}), "SPY 252-session max(High) fallback")
+				if !regimecore.HistoryCurrent(spyBars, now) {
 					out.FieldsMissing = append(out.FieldsMissing, "spy_history_stale")
 				}
 			}
@@ -1289,7 +1287,7 @@ func fetchRegimeHYGSPY(ctx context.Context, deps *regimeDeps) rpc.RegimeHYGSPYDi
 		sma := averageClose(bars, 50)
 		if sma > 0 {
 			out.HYG50DMA = new(sma)
-			out.HYG50DMAQuality = derivedQuality(historyBarAsOf(bars[len(bars)-1], now), "HYG 50-bar SMA")
+			out.HYG50DMAQuality = derivedQuality(regimecore.HistoryBarAsOf(bars[len(bars)-1], now), "HYG 50-bar SMA")
 			out.HYG50DMARun = averageRun(bars, 50)
 		}
 	}
@@ -1305,7 +1303,7 @@ func fetchRegimeHYGSPY(ctx context.Context, deps *regimeDeps) rpc.RegimeHYGSPYDi
 	// keeps its tick: on trading dates the SPY day-change tape fields must
 	// keep reflecting the live tape (closed dates pin those fields to
 	// official closes above).
-	if (out.HYGPrice == nil || !usEquityRTHOpen(now)) && len(bars) > 0 {
+	if (out.HYGPrice == nil || !regimecore.USEquityRTHOpen(now)) && len(bars) > 0 {
 		if c := bars[len(bars)-1].Close; c > 0 {
 			out.HYGPrice = new(c)
 			out.HYGDataType = "close"
@@ -1316,11 +1314,11 @@ func fetchRegimeHYGSPY(ctx context.Context, deps *regimeDeps) rpc.RegimeHYGSPYDi
 				// Off-RTH a subscribe delivering no tick is the expected thin
 				// tape, recorded in FieldsMissing/quality; warning is reserved
 				// for the RTH case, where a dead HYG spot is a real feed fault.
-				if usEquityRTHOpen(now) {
+				if regimecore.USEquityRTHOpen(now) {
 					warnDeps(deps, "regime: HYG spot subscribe delivered no tick; latest official close is serving as banding input")
 				}
 			}
-			out.HYGQuality = derivedQuality(historyBarAsOf(bars[len(bars)-1], now), qualityLabel)
+			out.HYGQuality = derivedQuality(regimecore.HistoryBarAsOf(bars[len(bars)-1], now), qualityLabel)
 		}
 	}
 
@@ -1330,26 +1328,26 @@ func fetchRegimeHYGSPY(ctx context.Context, deps *regimeDeps) rpc.RegimeHYGSPYDi
 	// never banded.
 	if len(bars) > 0 && bars[len(bars)-1].Close > 0 {
 		last := bars[len(bars)-1]
-		out.HYGClose, out.CloseSession = new(last.Close), historyBarSessionDate(last)
+		out.HYGClose, out.CloseSession = new(last.Close), regimecore.HistoryBarSessionDate(last)
 		if out.HYG50DMA != nil {
 			pct := (last.Close - *out.HYG50DMA) / *out.HYG50DMA * 100
 			out.HYGVs50DMAPct = &pct
 		}
-		out.HYGRange52W = range52WFromBars(bars, last.Close, now)
+		out.HYGRange52W = regimecore.Range52WFromBars(bars, last.Close, now)
 		// The range folds the close into its low, so a close at or under the
 		// year's lowest close lands exactly on 0.
 		out.HYGAt52WLow = out.HYGRange52W != nil && out.HYGRange52W.Pos == 0
 	}
 	if spyErr == nil && len(spyBars) >= 252 && out.CloseSession != "" {
 		last := spyBars[len(spyBars)-1]
-		if historyBarSessionDate(last) == out.CloseSession && last.Close > 0 {
+		if regimecore.HistoryBarSessionDate(last) == out.CloseSession && last.Close > 0 {
 			out.SPYClose = new(last.Close)
 			if hi := maxHigh(spyBars, 252); hi > 0 {
 				out.SPYClose52WHigh = new(hi)
 			}
 		}
 	}
-	if out.HYG50DMA != nil && !regimeHistoryCurrent(spyBars, now) && !slices.Contains(out.FieldsMissing, "spy_history_stale") {
+	if out.HYG50DMA != nil && !regimecore.HistoryCurrent(spyBars, now) && !slices.Contains(out.FieldsMissing, "spy_history_stale") {
 		out.FieldsMissing = append(out.FieldsMissing, "spy_history_stale")
 	}
 
@@ -1365,7 +1363,7 @@ func fetchRegimeHYGSPY(ctx context.Context, deps *regimeDeps) rpc.RegimeHYGSPYDi
 	if spyQ.dataType == rpc.MarketDataPrevClose {
 		out.Status = rpc.RegimeStatusStale
 	}
-	if out.HYG50DMA != nil && !regimeHistoryCurrent(bars, now) {
+	if out.HYG50DMA != nil && !regimecore.HistoryCurrent(bars, now) {
 		out.Status = rpc.RegimeStatusStale
 		out.FieldsMissing = append(out.FieldsMissing, "hyg_history_stale")
 	}
@@ -1420,8 +1418,8 @@ func fetchRegimeCreditSpreads(ctx context.Context, deps *regimeDeps) rpc.RegimeC
 		return out
 	}
 	now := time.Now()
-	hy, hyOK := latestSeriesPoint(hyPoints)
-	ig, igOK := latestSeriesPoint(igPoints)
+	hy, hyOK := regimecore.LatestSeriesPoint(hyPoints)
+	ig, igOK := regimecore.LatestSeriesPoint(igPoints)
 	if !hyOK {
 		out.FieldsMissing = append(out.FieldsMissing, "hy_oas")
 	}
@@ -1437,7 +1435,7 @@ func fetchRegimeCreditSpreads(ctx context.Context, deps *regimeDeps) rpc.RegimeC
 		out.HYOAS = new(hy.Value)
 		out.HYOASQuality = officialDailyQuality(hy.Date, "FRED "+fredSeriesHYOAS+" HY OAS")
 		out.AsOfDate = hy.Date.Format("2006-01-02")
-		if lagged, ok := laggedSeriesPoint(hyPoints, 20); ok {
+		if lagged, ok := regimecore.LaggedSeriesPoint(hyPoints, 20); ok {
 			chg := hy.Value - lagged.Value
 			out.HY20DChange = &chg
 		}
@@ -1466,10 +1464,10 @@ func fetchRegimeCreditSpreads(ctx context.Context, deps *regimeDeps) rpc.RegimeC
 	return out
 }
 
-func fetchRegimeSeriesPair(ctx context.Context, deps *regimeDeps, leftID, rightID string, leftBudget, rightBudget time.Duration) ([]regimeSeriesPoint, error, []regimeSeriesPoint, error) {
+func fetchRegimeSeriesPair(ctx context.Context, deps *regimeDeps, leftID, rightID string, leftBudget, rightBudget time.Duration) ([]regimecore.SeriesPoint, error, []regimecore.SeriesPoint, error) {
 	type result struct {
 		id     string
-		points []regimeSeriesPoint
+		points []regimecore.SeriesPoint
 		err    error
 	}
 	ch := make(chan result, 2)
@@ -1482,7 +1480,7 @@ func fetchRegimeSeriesPair(ctx context.Context, deps *regimeDeps, leftID, rightI
 	go fetchOne(leftID, leftBudget)
 	go fetchOne(rightID, rightBudget)
 
-	var leftPoints, rightPoints []regimeSeriesPoint
+	var leftPoints, rightPoints []regimecore.SeriesPoint
 	var leftErr, rightErr error
 	for range 2 {
 		select {
@@ -1505,11 +1503,6 @@ func fetchRegimeSeriesPair(ctx context.Context, deps *regimeDeps, leftID, rightI
 	return leftPoints, leftErr, rightPoints, rightErr
 }
 
-const (
-	fredSeriesCP3M    = "RIFSPPFAAD90NB"
-	fredSeriesTBill3M = "DTB3"
-)
-
 const fundingStressNotes = "Funding stress proxy from the OFR FSI source set: 90-day AA financial commercial paper rate minus 13-week Treasury bill bank-discount rate. The commercial-paper leg comes from the Federal Reserve Commercial Paper Data Download Program; the bill leg comes from U.S. Treasury Daily Treasury Bill Rates. Units are basis points. Bands (funding_cp_tbill_v2): green below 25 bp, or at 25-75 bp without a rise; yellow when at or above 25 bp AND up at least 10 bp over the last five CP publications (amber is a transition, not a resting zone — the calm-level range spans rate regimes, and the v1 static band was amber on 26.6% of calm days in an 11-year replay); red at or above 75 bp regardless of trend. A missing five-publication change holds yellow at level rather than softening the warning. This is a slow daily funding/liquidity check that confirms rather than leads equity-driven stress. Confirmation gate: the 75 bp red level is the depth gate; a fresh red confirms after 1 session."
 
 func fetchRegimeFundingStress(ctx context.Context, deps *regimeDeps) rpc.RegimeFundingStress {
@@ -1522,7 +1515,7 @@ func fetchRegimeFundingStress(ctx context.Context, deps *regimeDeps) rpc.RegimeF
 		out.ErrorMessage = "funding stress: no official funding series fetcher configured"
 		return out
 	}
-	cpPoints, cpErr, tbPoints, tbErr := fetchRegimeSeriesPair(ctx, deps, fredSeriesCP3M, fredSeriesTBill3M, regimeOfficialSeriesBudget, regimeTreasurySeriesBudget)
+	cpPoints, cpErr, tbPoints, tbErr := fetchRegimeSeriesPair(ctx, deps, regimecore.FREDSeriesCP3M, regimecore.FREDSeriesTBill3M, regimeOfficialSeriesBudget, regimeTreasurySeriesBudget)
 	if cpErr != nil || tbErr != nil {
 		out.Status = rpc.RegimeStatusError
 		switch {
@@ -1536,8 +1529,8 @@ func fetchRegimeFundingStress(ctx context.Context, deps *regimeDeps) rpc.RegimeF
 		return out
 	}
 	now := regimeNow(deps)
-	cp, cpOK := latestSeriesPoint(cpPoints)
-	tb, tbOK := latestSeriesPointAtOrBefore(tbPoints, cp.Date, 3)
+	cp, cpOK := regimecore.LatestSeriesPoint(cpPoints)
+	tb, tbOK := regimecore.LatestSeriesPointAtOrBefore(tbPoints, cp.Date, 3)
 	if !cpOK {
 		out.FieldsMissing = append(out.FieldsMissing, "cp_3m_rate")
 	}
@@ -1556,8 +1549,8 @@ func fetchRegimeFundingStress(ctx context.Context, deps *regimeDeps) rpc.RegimeF
 	// Spread five CP publications back, on the sparse leg's own dates with
 	// the newest bill print at or before each one — the same join the
 	// funding_cp_tbill_v2 calibration replay used.
-	if cp5, ok := laggedSeriesPoint(cpPoints, 5); ok {
-		if bill5, ok := latestSeriesPointAtOrBefore(tbPoints, cp5.Date, 3); ok {
+	if cp5, ok := regimecore.LaggedSeriesPoint(cpPoints, 5); ok {
+		if bill5, ok := regimecore.LatestSeriesPointAtOrBefore(tbPoints, cp5.Date, 3); ok {
 			prior := (cp5.Value - bill5.Value) * 100
 			rise := spread - prior
 			out.Change5Bps = &rise
@@ -1617,7 +1610,7 @@ func fetchRegimeUSDJPY(ctx context.Context, deps *regimeDeps) rpc.RegimeUSDJPY {
 		latest := bars[len(bars)-1]
 		if latest.Close > 0 {
 			latestHistoryClose = latest.Close
-			latestHistoryQuality = derivedQuality(historyBarAsOf(latest, now), "USD.JPY latest MIDPOINT daily close fallback")
+			latestHistoryQuality = derivedQuality(regimecore.HistoryBarAsOf(latest, now), "USD.JPY latest MIDPOINT daily close fallback")
 		}
 		// bars are oldest-first; pick the close from 7 trading days
 		// before the most recent close.
@@ -1626,19 +1619,19 @@ func fetchRegimeUSDJPY(ctx context.Context, deps *regimeDeps) rpc.RegimeUSDJPY {
 			c7 := bars[idx].Close
 			if c7 > 0 {
 				out.Close7DAgo = new(c7)
-				out.Close7DAgoQuality = derivedQuality(historyBarAsOf(bars[idx], now), "USD.JPY MIDPOINT bar t-7")
+				out.Close7DAgoQuality = derivedQuality(regimecore.HistoryBarAsOf(bars[idx], now), "USD.JPY MIDPOINT bar t-7")
 			}
 		}
 	}
 
 	if last > 0 {
 		out.Last = new(last)
-		out.LastQuality = firmTickQuality(fx.observedAt, regimeNow(deps), dt, "USD.JPY CASH tick (IDEALPRO)")
+		out.LastQuality = regimecore.FirmTickQuality(fx.observedAt, regimeNow(deps), dt, "USD.JPY CASH tick (IDEALPRO)")
 		out.DataType = dt
 	} else if latestHistoryClose > 0 {
 		out.Last = new(latestHistoryClose)
 		out.LastQuality = latestHistoryQuality
-		out.DataType = regimeFreshnessDailyClose
+		out.DataType = regimecore.FreshnessDailyClose
 	} else {
 		out.Status = rpc.RegimeStatusUnavailable
 		out.ErrorMessage = "USD.JPY: gateway delivered no FX tick and HMDS midpoint fallback was unavailable"
@@ -1650,7 +1643,7 @@ func fetchRegimeUSDJPY(ctx context.Context, deps *regimeDeps) rpc.RegimeUSDJPY {
 		out.WeeklyChange = &chg
 	}
 	if out.Last != nil {
-		out.Range52W = range52WFromBars(bars, *out.Last, now)
+		out.Range52W = regimecore.Range52WFromBars(bars, *out.Last, now)
 	}
 
 	if last > 0 && rpc.IsLiveDataType(dt) {
@@ -1697,7 +1690,7 @@ func fetchRegimeGamma(ctx context.Context, s *Server) rpc.RegimeGammaZero {
 		// observation can exist until Monday. This closes the path where a
 		// 22:19-prior-evening cache confirmed "contemporaneous" stress.
 		if envelope.Result != nil && !envelope.Result.AsOf.IsZero() &&
-			nyTradingSessionKey(nyTime(envelope.Result.AsOf)) != nyTradingSessionKey(nyDateNow()) {
+			regimecore.NYTradingSessionKey(regimecore.NYTime(envelope.Result.AsOf)) != regimecore.NYTradingSessionKey(regimecore.NYDateNow()) {
 			out.Status = rpc.RegimeStatusStale
 		}
 		if envelope.Result != nil {
@@ -1829,7 +1822,7 @@ func statusForOfficialDaily(date time.Time, now time.Time) string {
 	if date.IsZero() {
 		return rpc.RegimeStatusError
 	}
-	if seriesObservationAge(date, now) > 7*24*time.Hour {
+	if regimecore.SeriesObservationAge(date, now) > 7*24*time.Hour {
 		return rpc.RegimeStatusStale
 	}
 	return rpc.RegimeStatusOK
@@ -1853,7 +1846,7 @@ func warnDeps(d *regimeDeps, format string, args ...any) {
 		return
 	}
 	// An input the broker refuses is named in the publication
-	// (regimeGapWarnings), not logged as a fault on every refresh.
+	// (regimecore.GapWarnings), not logged as a fault on every refresh.
 	for _, arg := range args {
 		if err, ok := arg.(error); ok && brokerRefusal(err) != nil {
 			return
@@ -1876,40 +1869,6 @@ func (s *Server) regimeDependencyWarnf(format string, args ...any) {
 	s.logger.Warnf(format, args...)
 }
 
-// firmTickQuality builds a Quality for a value that came directly from
-// a gateway tick. FreshnessClass tracks live vs frozen based on the
-// data-type the gateway labelled the subscription with; Confidence is
-// "firm" because the value is a direct gateway measurement (not
-// computed from history or a model).
-//
-// AsOf carries observedAt, the instant the tick arrived, so a live
-// subscription that has gone quiet reads as a growing age rather than as
-// snapshot-build time. Two inputs are refused rather than served: a zero
-// observedAt, which would otherwise have to be invented, and a stamp ahead of
-// the daemon clock, which is untrusted broker-adjacent data. Both leave AsOf
-// zero, which regimeTickQualityClass reads as unusable — absent provenance
-// keeps the conservative treatment instead of claiming a fresh observation.
-//
-// now must be read when the quality is built, not when the fetcher started: a
-// tick arrives during the several-second subscribe window that follows, so an
-// earlier clock makes every live observation look future-dated and every
-// served as_of collapses to zero.
-func firmTickQuality(observedAt, now time.Time, dataType, source string) *rpc.Quality {
-	cls := rpc.FreshnessLive
-	if !rpc.IsLiveDataType(dataType) {
-		cls = rpc.FreshnessFrozen
-	}
-	if observedAt.After(now) {
-		observedAt = time.Time{}
-	}
-	return &rpc.Quality{
-		AsOf:           observedAt,
-		FreshnessClass: cls,
-		Confidence:     rpc.ConfidenceFirm,
-		Source:         source,
-	}
-}
-
 // derivedQuality builds a Quality for a value computed from historical
 // bars (e.g. a 50-day SMA or a 252-bar max). The freshness class is
 // "derived" because the value reflects the most recent close anchoring
@@ -1922,38 +1881,6 @@ func derivedQuality(at time.Time, source string) *rpc.Quality {
 		Confidence:     rpc.ConfidenceEstimate,
 		Source:         source,
 	}
-}
-
-func historyBarAsOf(bar ibkrlib.HistoricalBar, fallback time.Time) time.Time {
-	if !bar.Time.IsZero() {
-		return bar.Time
-	}
-	raw := strings.TrimSpace(bar.Date)
-	for _, layout := range []string{"2006-01-02", "20060102"} {
-		if t, err := time.ParseInLocation(layout, raw, time.UTC); err == nil {
-			return t
-		}
-	}
-	return fallback
-}
-
-// historyBarSessionDate returns the bar's trading-session date label as
-// YYYY-MM-DD. The HMDS Date string is authoritative (it is the session
-// label as the gateway reported it); the date of bar.Time in its own
-// location is the fallback. No zone conversion happens here — shifting
-// a UTC-midnight stamp into market time would relabel the bar onto the
-// prior NY date. "" means unlabelable.
-func historyBarSessionDate(bar ibkrlib.HistoricalBar) string {
-	raw := strings.TrimSpace(bar.Date)
-	for _, layout := range []string{"2006-01-02", "20060102"} {
-		if t, err := time.ParseInLocation(layout, raw, time.UTC); err == nil {
-			return t.Format("2006-01-02")
-		}
-	}
-	if !bar.Time.IsZero() {
-		return bar.Time.Format("2006-01-02")
-	}
-	return ""
 }
 
 // modelledQuality builds a Quality for a value produced by a model
@@ -2019,7 +1946,7 @@ func averageRun(bars []ibkrlib.HistoricalBar, n int) *rpc.RegimeAverageRun {
 	if start == n-1 {
 		return nil
 	}
-	since, through := historyBarSessionDate(bars[start]), historyBarSessionDate(bars[last])
+	since, through := regimecore.HistoryBarSessionDate(bars[start]), regimecore.HistoryBarSessionDate(bars[last])
 	if since == "" || through == "" {
 		return nil
 	}

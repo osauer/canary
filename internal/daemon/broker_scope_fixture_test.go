@@ -8,6 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/osauer/canary/v4/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -16,7 +19,7 @@ import (
 // table pins every scoped family to the bytes the tree produced before the broker
 // kind entered the scope (recorded at 2928cd46), under a synthetic paper
 // account, and holds the second broker's bytes apart from them.
-func scopeFamilies(t *testing.T, scope brokerStateScope) map[string]string {
+func scopeFamilies(t *testing.T, scope stateio.BrokerScope) map[string]string {
 	t.Helper()
 	must := func(s string, err error) string {
 		t.Helper()
@@ -33,7 +36,7 @@ func scopeFamilies(t *testing.T, scope brokerStateScope) map[string]string {
 		}
 		return string(raw)
 	}
-	alert, err := newAlertShadowBrokerScope(scope)
+	alert, err := alertshadow.NewBrokerScope(scope)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +57,7 @@ func scopeFamilies(t *testing.T, scope brokerStateScope) map[string]string {
 		"proposal revision":    proposalRevisionProjection{Policy: rpc.Fingerprint{}, Account: proposalRevisionAccount(scope), Mode: "paper"}.hash(),
 		"fee rate":             marketEventFeeRateScopeFingerprint(scope),
 		"alert authority":      alert.Authority(),
-		"risk capital":         must(riskCapitalScopeKey(scope)),
+		"risk capital":         must(riskcapital.ScopeKey(scope)),
 		"reconciliation":       reconScopeIdentity(scope),
 		"cash sweep trace":     cashSweepTraceScopeKey(scope),
 		"daily pnl":            dailyPnLScopeSource(scope),
@@ -85,7 +88,7 @@ var ibkrScopeBytes = map[string]string{
 }
 
 func TestIBKRScopeBytesAreUnchanged(t *testing.T) {
-	scope := brokerStateScope{Account: "DU1234567", Mode: rpc.AccountModePaper}
+	scope := stateio.BrokerScope{Account: "DU1234567", Mode: rpc.AccountModePaper}
 	got := scopeFamilies(t, scope)
 	for family, want := range ibkrScopeBytes {
 		if got[family] != want {

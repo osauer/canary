@@ -22,23 +22,24 @@ import (
 	"unicode"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 const (
 	earningsTerminalDocumentVersion   = 1
-	earningsTerminalStateKind         = "earnings_terminal_evidence.current.v1"
+	TerminalStateKind                 = "earnings_terminal_evidence.current.v1"
 	earningsTerminalObservationKind   = "earnings_terminal_evidence.change.v1"
 	earningsTerminalObservationSource = "operator.terminal_evidence"
 	earningsTerminalMaxFileBytes      = 1 << 20
 
 	earningsTerminalReasonIdentityConflict = "terminal_identity_conflict"
 	earningsTerminalReasonEvidenceExpired  = "terminal_evidence_expired"
-	earningsTerminalReasonSourceConflict   = "terminal_evidence_conflict"
+	TerminalReasonSourceConflict           = "terminal_evidence_conflict"
 
-	earningsTerminalClassEquityCancelled = "equity_interests_cancelled"
-	earningsTerminalClassIssuerDissolved = "issuer_dissolved"
+	TerminalClassEquityCancelled = "equity_interests_cancelled"
+	TerminalClassIssuerDissolved = "issuer_dissolved"
 
 	earningsTerminalChangeInitialize = "initialize"
 	earningsTerminalChangeImport     = "import"
@@ -54,7 +55,7 @@ const (
 type earningsTerminalDocument struct {
 	Version    int                         `json:"version"`
 	ReviewedAt time.Time                   `json:"reviewed_at,omitzero"`
-	Contracts  []earningsTerminalRecord    `json:"contracts"`
+	Contracts  []TerminalRecord            `json:"contracts"`
 	Tombstones []earningsTerminalTombstone `json:"tombstones,omitempty"`
 }
 
@@ -62,23 +63,23 @@ type earningsTerminalDocument struct {
 // daemon derives tombstones while committing an import; an operator file
 // cannot author or erase those retained revocation watermarks.
 type earningsTerminalImportDocument struct {
-	Version    int                      `json:"version"`
-	ReviewedAt time.Time                `json:"reviewed_at"`
-	Contracts  []earningsTerminalRecord `json:"contracts"`
+	Version    int              `json:"version"`
+	ReviewedAt time.Time        `json:"reviewed_at"`
+	Contracts  []TerminalRecord `json:"contracts"`
 }
 
-type earningsTerminalRecord struct {
-	Contract        earningsTerminalContract    `json:"contract"`
-	Issuer          string                      `json:"issuer"`
-	CIK             string                      `json:"cik,omitempty"`
-	Classification  string                      `json:"classification"`
-	EffectiveDate   string                      `json:"effective_date"`
-	VerifiedAt      time.Time                   `json:"verified_at"`
-	RevalidateAfter time.Time                   `json:"revalidate_after"`
-	Evidence        []earningsTerminalReference `json:"evidence"`
+type TerminalRecord struct {
+	Contract        TerminalContract    `json:"contract"`
+	Issuer          string              `json:"issuer"`
+	CIK             string              `json:"cik,omitempty"`
+	Classification  string              `json:"classification"`
+	EffectiveDate   string              `json:"effective_date"`
+	VerifiedAt      time.Time           `json:"verified_at"`
+	RevalidateAfter time.Time           `json:"revalidate_after"`
+	Evidence        []TerminalReference `json:"evidence"`
 }
 
-type earningsTerminalContract struct {
+type TerminalContract struct {
 	ConID   int    `json:"con_id"`
 	Symbol  string `json:"symbol"`
 	SecType string `json:"sec_type"`
@@ -89,15 +90,15 @@ type earningsTerminalTombstone struct {
 	RevokedAt time.Time `json:"revoked_at"`
 }
 
-// earningsTerminalReference accepts only a closed primary-source kind plus a
+// TerminalReference accepts only a closed primary-source kind plus a
 // validated HTTPS URL. User-authored prose never enters the served contract.
-type earningsTerminalReference struct {
+type TerminalReference struct {
 	Kind string `json:"kind"`
 	URL  string `json:"url"`
 }
 
 type earningsTerminalStored struct {
-	record      earningsTerminalRecord
+	record      TerminalRecord
 	fingerprint string
 }
 
@@ -124,10 +125,10 @@ type earningsTerminalContractDisposition struct {
 	RevocationWatermark  time.Time `json:"revocation_watermark,omitzero"`
 }
 
-// earningsTerminalStore owns the exact-contract terminal/non-reporting
+// TerminalStore owns the exact-contract terminal/non-reporting
 // authority used by rules 6-8. daemon.db is the live source; an optional
 // operator file is a validated startup import/update, never a runtime fallback.
-type earningsTerminalStore struct {
+type TerminalStore struct {
 	mu         sync.RWMutex
 	importPath string
 	revision   int64
@@ -140,8 +141,8 @@ type earningsTerminalStore struct {
 	importCheckedAt time.Time
 }
 
-func newEarningsTerminalStore(importPath string) *earningsTerminalStore {
-	return &earningsTerminalStore{importPath: strings.TrimSpace(importPath), byConID: map[int]earningsTerminalStored{}}
+func NewTerminalStore(importPath string) *TerminalStore {
+	return &TerminalStore{importPath: strings.TrimSpace(importPath), byConID: map[int]earningsTerminalStored{}}
 }
 
 // UseCoreStore imports a configured operator document transactionally, then
@@ -154,11 +155,11 @@ func newEarningsTerminalStore(importPath string) *earningsTerminalStore {
 // none exists, so rules 6-8 are assessed without any terminal classification
 // rather than passing on its absence, and the import error is kept for the
 // status and rules policy surfaces.
-func (s *earningsTerminalStore) UseCoreStore(ctx context.Context, store *corestore.Store, now time.Time) error {
+func (s *TerminalStore) UseCoreStore(ctx context.Context, store *corestore.Store, now time.Time) error {
 	if s == nil || store == nil {
 		return errors.New("earnings terminal authority is unavailable")
 	}
-	doc, ok, err := store.GetStateDocument(ctx, earningsAuthorityScope, earningsTerminalStateKind)
+	doc, ok, err := store.GetStateDocument(ctx, AuthorityScope, TerminalStateKind)
 	if err != nil {
 		return fmt.Errorf("load earnings terminal authority: %w", err)
 	}
@@ -189,7 +190,7 @@ func (s *earningsTerminalStore) UseCoreStore(ctx context.Context, store *coresto
 	if !ok && (s.importPath == "" || importErr != "") {
 		candidate = earningsTerminalDocument{
 			Version:   earningsTerminalDocumentVersion,
-			Contracts: []earningsTerminalRecord{}, Tombstones: []earningsTerminalTombstone{},
+			Contracts: []TerminalRecord{}, Tombstones: []earningsTerminalTombstone{},
 		}
 		dispositions = nil
 		action = earningsTerminalChangeInitialize
@@ -209,7 +210,7 @@ func (s *earningsTerminalStore) UseCoreStore(ctx context.Context, store *coresto
 	byConID := make(map[int]earningsTerminalStored, len(parsed.Contracts))
 	for _, record := range parsed.Contracts {
 		byConID[record.Contract.ConID] = earningsTerminalStored{
-			record: record, fingerprint: earningsTerminalRecordFingerprint(record),
+			record: record, fingerprint: TerminalRecordFingerprint(record),
 		}
 	}
 	s.mu.Lock()
@@ -229,7 +230,7 @@ func (s *earningsTerminalStore) UseCoreStore(ctx context.Context, store *coresto
 // configured import against the retained authority. Every error it returns is
 // the import's own and leaves the retained authority untouched.
 func prepareEarningsTerminalImport(path string, retained earningsTerminalDocument, hadRetained bool, now time.Time) (earningsTerminalDocument, []earningsTerminalContractDisposition, []byte, error) {
-	imported, err := readEarningsTerminalImport(expandUserPath(path), now)
+	imported, err := readEarningsTerminalImport(stateio.ExpandUserPath(path), now)
 	if err != nil {
 		if !strings.Contains(err.Error(), "configured earnings terminal evidence") {
 			err = fmt.Errorf("configured earnings terminal evidence is invalid: %w", err)
@@ -252,9 +253,9 @@ func prepareEarningsTerminalImport(path string, retained earningsTerminalDocumen
 	return candidate, dispositions, raw, nil
 }
 
-// importStatus reports the authority in force and the configured import's
+// ImportStatus reports the authority in force and the configured import's
 // outcome for the status and rules policy surfaces.
-func (s *earningsTerminalStore) importStatus() rpc.TerminalEvidenceStatus {
+func (s *TerminalStore) ImportStatus() rpc.TerminalEvidenceStatus {
 	if s == nil {
 		return rpc.TerminalEvidenceStatus{Status: rpc.TerminalEvidenceStatusUnavailable, Message: "the terminal-evidence authority is not attached"}
 	}
@@ -364,10 +365,10 @@ func commitEarningsTerminalAuthorityChange(
 		return corestore.StateDocument{}, fmt.Errorf("encode earnings terminal authority observation: %w", err)
 	}
 	saved, _, err := store.CompareAndSwapStateDocumentWithObservations(ctx, corestore.StateDocumentCAS{
-		ScopeKey: earningsAuthorityScope, Kind: earningsTerminalStateKind,
+		ScopeKey: AuthorityScope, Kind: TerminalStateKind,
 		ExpectedRevision: expectedRevision, JSON: newRaw,
 	}, []corestore.ObservationInput{{
-		ScopeKey: earningsAuthorityScope, Source: earningsTerminalObservationSource,
+		ScopeKey: AuthorityScope, Source: earningsTerminalObservationSource,
 		Kind: earningsTerminalObservationKind, ObservedAt: now.UTC(),
 		ContentType: "application/json", Payload: changeRaw, DecisionEligible: true,
 	}})
@@ -380,11 +381,11 @@ func commitEarningsTerminalAuthorityChange(
 func reconcileEarningsTerminalImport(retained, imported earningsTerminalDocument, hadRetained bool) (earningsTerminalDocument, []earningsTerminalContractDisposition, error) {
 	candidate := imported
 	candidate.Tombstones = append([]earningsTerminalTombstone(nil), retained.Tombstones...)
-	oldByConID := make(map[int]earningsTerminalRecord, len(retained.Contracts))
+	oldByConID := make(map[int]TerminalRecord, len(retained.Contracts))
 	for _, record := range retained.Contracts {
 		oldByConID[record.Contract.ConID] = record
 	}
-	newByConID := make(map[int]earningsTerminalRecord, len(imported.Contracts))
+	newByConID := make(map[int]TerminalRecord, len(imported.Contracts))
 	for _, record := range imported.Contracts {
 		newByConID[record.Contract.ConID] = record
 	}
@@ -406,7 +407,7 @@ func reconcileEarningsTerminalImport(retained, imported earningsTerminalDocument
 			tombstones[conID] = tombstone
 			dispositions = append(dispositions, earningsTerminalContractDisposition{
 				ConID: conID, Disposition: earningsTerminalDispositionRevoked,
-				OldRecordFingerprint: earningsTerminalRecordFingerprint(old),
+				OldRecordFingerprint: TerminalRecordFingerprint(old),
 				RevocationWatermark:  tombstone.RevokedAt,
 			})
 		}
@@ -418,10 +419,10 @@ func reconcileEarningsTerminalImport(retained, imported earningsTerminalDocument
 		if wasRevoked && !next.VerifiedAt.After(tombstone.RevokedAt) {
 			return earningsTerminalDocument{}, nil, fmt.Errorf("con_id %d verified_at is not after retained revocation watermark", conID)
 		}
-		nextFingerprint := earningsTerminalRecordFingerprint(next)
+		nextFingerprint := TerminalRecordFingerprint(next)
 		switch {
 		case wasActive:
-			oldFingerprint := earningsTerminalRecordFingerprint(old)
+			oldFingerprint := TerminalRecordFingerprint(old)
 			if nextFingerprint != oldFingerprint {
 				dispositions = append(dispositions, earningsTerminalContractDisposition{
 					ConID: conID, Disposition: earningsTerminalDispositionUpdated,
@@ -480,7 +481,7 @@ func rejectEarningsTerminalRollback(retained, imported earningsTerminalDocument)
 	case imported.ReviewedAt.Equal(retained.ReviewedAt) && earningsTerminalActiveCatalogFingerprint(imported) != earningsTerminalActiveCatalogFingerprint(retained):
 		return errors.New("catalog changed without a newer reviewed_at")
 	}
-	oldByConID := make(map[int]earningsTerminalRecord, len(retained.Contracts))
+	oldByConID := make(map[int]TerminalRecord, len(retained.Contracts))
 	for _, record := range retained.Contracts {
 		oldByConID[record.Contract.ConID] = record
 	}
@@ -492,7 +493,7 @@ func rejectEarningsTerminalRollback(retained, imported earningsTerminalDocument)
 		switch {
 		case next.VerifiedAt.Before(old.VerifiedAt):
 			return fmt.Errorf("con_id %d verified_at precedes retained review", next.Contract.ConID)
-		case next.VerifiedAt.Equal(old.VerifiedAt) && earningsTerminalRecordFingerprint(next) != earningsTerminalRecordFingerprint(old):
+		case next.VerifiedAt.Equal(old.VerifiedAt) && TerminalRecordFingerprint(next) != TerminalRecordFingerprint(old):
 			return fmt.Errorf("con_id %d changed without a newer verified_at", next.Contract.ConID)
 		}
 	}
@@ -513,7 +514,7 @@ func decodeEarningsTerminalDocument(raw []byte, now time.Time) (earningsTerminal
 		return earningsTerminalDocument{}, fmt.Errorf("unsupported version %d", doc.Version)
 	}
 	if doc.Contracts == nil {
-		doc.Contracts = []earningsTerminalRecord{}
+		doc.Contracts = []TerminalRecord{}
 	}
 	if doc.Tombstones == nil {
 		doc.Tombstones = []earningsTerminalTombstone{}
@@ -574,7 +575,7 @@ func ensureJSONEOF(dec *json.Decoder) error {
 	return err
 }
 
-func normalizeAndValidateEarningsTerminalRecord(record *earningsTerminalRecord, reviewedAt, now time.Time) error {
+func normalizeAndValidateEarningsTerminalRecord(record *TerminalRecord, reviewedAt, now time.Time) error {
 	if record.Contract.ConID <= 0 {
 		return errors.New("contract.con_id must be positive")
 	}
@@ -596,7 +597,7 @@ func normalizeAndValidateEarningsTerminalRecord(record *earningsTerminalRecord, 
 		return errors.New("cik must be ten digits and not all zero")
 	}
 	record.Classification = strings.TrimSpace(record.Classification)
-	if !slices.Contains([]string{earningsTerminalClassEquityCancelled, earningsTerminalClassIssuerDissolved}, record.Classification) {
+	if !slices.Contains([]string{TerminalClassEquityCancelled, TerminalClassIssuerDissolved}, record.Classification) {
 		return errors.New("classification is not supported")
 	}
 	effective, err := time.Parse(time.DateOnly, strings.TrimSpace(record.EffectiveDate))
@@ -685,7 +686,7 @@ func validTerminalIssuer(issuer string) bool {
 	return true
 }
 
-func earningsTerminalReferenceMetadata(reference earningsTerminalReference) (authority, document string, err error) {
+func earningsTerminalReferenceMetadata(reference TerminalReference) (authority, document string, err error) {
 	u, err := url.Parse(reference.URL)
 	if err != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" || u.Opaque != "" || u.RawQuery != "" || u.Fragment != "" {
 		return "", "", errors.New("URL must be an uncredentialed HTTPS document URL without query or fragment")
@@ -732,22 +733,22 @@ func earningsTerminalSECReferenceMatchesCIK(referenceURL, cik string) bool {
 	return normalize(pathCIK) == normalize(cik)
 }
 
-type terminalEarningsMatch struct {
+type TerminalMatch struct {
 	Info   rpc.EarningsTerminalInfo
 	Status string
 	Reason string
 }
 
-// terminalEarningsFor returns found=true only when the exact held stock ConID
+// TerminalEarningsFor returns found=true only when the exact held stock ConID
 // exists in SQLite authority. A changed symbol/type for that ConID is an
 // explicit conflict. A same-symbol holding with another ConID follows normal
 // provider resolution; ticker text alone never grants the exception.
-func (s *earningsTerminalStore) terminalEarningsFor(name risk.NameInput, now time.Time) (match terminalEarningsMatch, found bool) {
+func (s *TerminalStore) TerminalEarningsFor(name risk.NameInput, now time.Time) (match TerminalMatch, found bool) {
 	// Position groups do not carry an option leg's exact underlying ConID.
 	// Therefore an exact stock classification may exempt a stock-only holding,
 	// but never option legs that merely share its ticker.
 	if s == nil || name.StockConID <= 0 || len(name.Legs) != 0 {
-		return terminalEarningsMatch{}, false
+		return TerminalMatch{}, false
 	}
 	s.mu.RLock()
 	stored, found := s.byConID[name.StockConID]
@@ -755,7 +756,7 @@ func (s *earningsTerminalStore) terminalEarningsFor(name risk.NameInput, now tim
 	reviewedAt := s.reviewedAt
 	s.mu.RUnlock()
 	if !found {
-		return terminalEarningsMatch{}, false
+		return TerminalMatch{}, false
 	}
 	record := stored.record
 	match.Info = rpc.EarningsTerminalInfo{
@@ -787,7 +788,7 @@ func (s *earningsTerminalStore) terminalEarningsFor(name risk.NameInput, now tim
 	return match, true
 }
 
-func projectEarningsTerminalReferences(in []earningsTerminalReference) []rpc.EarningsEvidenceReference {
+func projectEarningsTerminalReferences(in []TerminalReference) []rpc.EarningsEvidenceReference {
 	out := make([]rpc.EarningsEvidenceReference, 0, len(in))
 	for _, reference := range in {
 		authority, document, err := earningsTerminalReferenceMetadata(reference)
@@ -799,7 +800,7 @@ func projectEarningsTerminalReferences(in []earningsTerminalReference) []rpc.Ear
 	return out
 }
 
-func earningsTerminalRecordFingerprint(record earningsTerminalRecord) string {
+func TerminalRecordFingerprint(record TerminalRecord) string {
 	raw, _ := json.Marshal(record)
 	sum := sha256.Sum256(raw)
 	return "sha256:" + hex.EncodeToString(sum[:])
@@ -814,7 +815,7 @@ func earningsTerminalDocumentFingerprint(doc earningsTerminalDocument) string {
 func earningsTerminalActiveCatalogFingerprint(doc earningsTerminalDocument) string {
 	return earningsTerminalDocumentFingerprint(earningsTerminalDocument{
 		Version: doc.Version, ReviewedAt: doc.ReviewedAt,
-		Contracts:  append([]earningsTerminalRecord(nil), doc.Contracts...),
+		Contracts:  append([]TerminalRecord(nil), doc.Contracts...),
 		Tombstones: []earningsTerminalTombstone{},
 	})
 }

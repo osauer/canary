@@ -12,7 +12,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/briefview"
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/mandate"
 	"github.com/osauer/canary/v4/internal/register"
 	"github.com/osauer/canary/v4/internal/risk"
@@ -71,7 +73,7 @@ func (s *Server) strategyOwnFills(ctx context.Context, id string, conID int) str
 		if ev.Type != "submitted" || ev.Bucket != rpc.TradeProposalBucketStrategyRebalance || ev.Strategy != id || ev.ConID != conID || ev.OrderRef == "" {
 			continue
 		}
-		if !sameBrokerScope(scope, recordScope(ev.Broker, ev.AccountID, ev.AccountMode)) || slices.Contains(refs, ev.OrderRef) {
+		if !sameBrokerScope(scope, stateio.RecordScope(ev.Broker, ev.AccountID, ev.AccountMode)) || slices.Contains(refs, ev.OrderRef) {
 			continue
 		}
 		refs = append(refs, ev.OrderRef)
@@ -320,7 +322,7 @@ func strategyForeignHold(name, sym string, owner float64) string {
 		return ""
 	}
 	return fmt.Sprintf("%g %s of %s are yours (bought by hand, not by %s): they stay in your sleeve, and %s trades only a line it holds alone, so it holds until you sell them",
-		owner, pluralNoun(int(math.Round(owner)), "unit"), sym, name, name)
+		owner, briefview.PluralNoun(int(math.Round(owner)), "unit"), sym, name, name)
 }
 
 // mandateEntryByID is a resolved register entry other than the core by id.

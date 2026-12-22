@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -51,7 +52,7 @@ func (a *dailyPnLObservationAuthority) bindCore(ctx context.Context, core *cores
 	if a == nil || core == nil {
 		return fmt.Errorf("daily P&L observation SQLite authority is unavailable")
 	}
-	doc, ok, err := core.GetStateDocument(ctx, daemonStateScope, dailyPnLObservationStateKind)
+	doc, ok, err := core.GetStateDocument(ctx, stateio.DaemonStateScope, dailyPnLObservationStateKind)
 	if err != nil {
 		return fmt.Errorf("load Daily P&L observation authority: %w", err)
 	}
@@ -66,7 +67,7 @@ func (a *dailyPnLObservationAuthority) bindCore(ctx context.Context, core *cores
 	} else {
 		raw, _ := json.Marshal(state)
 		doc, err = core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
-			ScopeKey: daemonStateScope, Kind: dailyPnLObservationStateKind, JSON: raw,
+			ScopeKey: stateio.DaemonStateScope, Kind: dailyPnLObservationStateKind, JSON: raw,
 		})
 		if err != nil {
 			return fmt.Errorf("initialize Daily P&L observation authority: %w", err)
@@ -185,7 +186,7 @@ func (a *dailyPnLObservationAuthority) persistLocked(ctx context.Context, state 
 		return fmt.Errorf("encode Daily P&L observation authority: %w", err)
 	}
 	saved, err := a.core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
-		ScopeKey: daemonStateScope, Kind: dailyPnLObservationStateKind, ExpectedRevision: a.revision, JSON: raw,
+		ScopeKey: stateio.DaemonStateScope, Kind: dailyPnLObservationStateKind, ExpectedRevision: a.revision, JSON: raw,
 	})
 	if err != nil {
 		return fmt.Errorf("persist Daily P&L observation authority: %w", err)

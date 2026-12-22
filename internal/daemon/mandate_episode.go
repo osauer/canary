@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -76,7 +77,7 @@ func (s *Server) lastMandateEpisodeLocked(ctx context.Context, open string, now 
 		return "", errors.New("mandate episode authority is unavailable")
 	}
 	if !clock.loaded {
-		doc, ok, err := s.coreStore.GetStateDocument(ctx, daemonStateScope, stateKindMandateEpisode)
+		doc, ok, err := s.coreStore.GetStateDocument(ctx, stateio.DaemonStateScope, stateKindMandateEpisode)
 		if err != nil {
 			return "", fmt.Errorf("read mandate episode clock: %w", err)
 		}
@@ -97,7 +98,7 @@ func (s *Server) lastMandateEpisodeLocked(ctx context.Context, open string, now 
 		return clock.doc.Episode, err
 	}
 	saved, err := s.coreStore.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
-		ScopeKey: daemonStateScope, Kind: stateKindMandateEpisode, ExpectedRevision: clock.revision, JSON: raw,
+		ScopeKey: stateio.DaemonStateScope, Kind: stateKindMandateEpisode, ExpectedRevision: clock.revision, JSON: raw,
 	})
 	if err != nil {
 		if _, conflict := errors.AsType[*corestore.RevisionConflictError](err); conflict {

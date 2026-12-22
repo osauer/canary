@@ -6,6 +6,10 @@ package daemon
 import (
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/earnings"
+	"github.com/osauer/canary/v4/internal/daemon/gammastore"
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
+
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
@@ -30,11 +34,11 @@ func (s *Server) installEarningsCache() {
 		s.logger.Warnf("earnings cache: resolve dir: %v (persistence disabled)", err)
 		dir = ""
 	}
-	cache := newEarningsCacheCold(dir, s.logger.Warnf, s.logger.Debugf)
+	cache := earnings.NewCacheCold(dir, s.logger.Warnf, s.logger.Debugf)
 	// The WSH feed comes through the IBKR connector; under OpenD each held name
 	// would warn of a gateway outage on every read.
 	if s.opendBroker.opend == nil {
-		if err := cache.SetSecondaryProvider(earningsWSHProvider, s.fetchWSHEarningsProvider); err != nil {
+		if err := cache.SetSecondaryProvider(earnings.WSHProvider, s.fetchWSHEarningsProvider); err != nil {
 			s.logger.Warnf("earnings cache: install IBKR WSH provider: %v", err)
 		}
 		cache.SetSecondaryEntitlementProbe(s.probeWSHEntitlement)
@@ -55,7 +59,7 @@ func (s *Server) installEarningsTerminalStore() {
 	if s.cfg != nil {
 		path = s.cfg.Rulebook.TerminalEvidenceFile
 	}
-	s.earningsState.earningsTerminal = newEarningsTerminalStore(path)
+	s.earningsState.earningsTerminal = earnings.NewTerminalStore(path)
 }
 
 // installGammaZeroCache replaces the bootstrap in-memory gamma cache
@@ -70,19 +74,19 @@ func (s *Server) installEarningsTerminalStore() {
 // docs/docs/internals/gamma-cache.md for the cost/benefit
 // rationale (cold combined runs can cross the 5-min threshold).
 func (s *Server) installGammaZeroCache() {
-	dir, err := gammaZeroStoreDefaultDir()
+	dir, err := gammastore.ZeroStoreDefaultDir()
 	if err != nil {
 		s.logger.Warnf("gamma cache: resolve dir: %v (persistence disabled)", err)
 		return
 	}
-	s.gamma.zeroGamma = newGammaZeroCacheWithStore(newGammaZeroStore(dir), time.Now(), gammaServerLog{s})
+	s.gamma.zeroGamma = newGammaZeroCacheWithStore(gammastore.NewZeroStore(dir), time.Now(), gammaServerLog{s})
 	if diagPath, diagErr := gammaSkewDiagDefaultPath(); diagErr == nil {
 		s.gamma.zeroGamma.skewDiag = &gammaSkewDiagJournal{path: diagPath}
 	} else {
 		s.logger.Warnf("gamma skew diag: resolve path: %v (journaling disabled)", diagErr)
 	}
-	s.gamma.gammaOI = newGammaOpenInterestStore(dir)
-	s.gamma.gammaGrids = newExpiryGridStore(dir)
+	s.gamma.gammaOI = gammastore.NewOpenInterestStore(dir)
+	s.gamma.gammaGrids = gammastore.NewExpiryGridStore(dir)
 }
 
 // installStreakStore constructs the regime-streak persistence layer.
@@ -91,12 +95,12 @@ func (s *Server) installGammaZeroCache() {
 // the counters). The regime-snapshot path nil-guards before calling
 // Tick so the rest of the row population continues unaffected.
 func (s *Server) installStreakStore() {
-	dir, err := DefaultStreakStoreDir()
+	dir, err := regimecore.DefaultStreakStoreDir()
 	if err != nil {
 		s.logger.Warnf("regime streaks: resolve cache dir: %v (counters disabled)", err)
 		return
 	}
-	s.regime.streaks = NewStreakStore(dir)
+	s.regime.streaks = regimecore.NewStreakStore(dir)
 	if path, err := regimeDecisionsDefaultPath(); err != nil {
 		s.logger.Warnf("regime decisions: resolve state path: %v (journal disabled)", err)
 	} else {
@@ -127,21 +131,21 @@ func (s *Server) installPlatformSettingsStore() {
 }
 
 func (s *Server) installRegimeSeriesCache() {
-	dir, err := regimeSeriesCacheDefaultDir()
+	dir, err := regimecore.SeriesCacheDefaultDir()
 	if err != nil {
 		s.logger.Warnf("regime series cache: resolve dir: %v (persistence disabled)", err)
 		return
 	}
-	s.regime.regimeSeries = newRegimeSeriesCache(dir, s.warnf)
+	s.regime.regimeSeries = regimecore.NewSeriesCache(dir, s.warnf)
 }
 
 func (s *Server) installRegimeHistoryCache() {
-	dir, err := regimeHistoryCacheDefaultDir()
+	dir, err := regimecore.HistoryCacheDefaultDir()
 	if err != nil {
 		s.logger.Warnf("regime history cache: resolve dir: %v (persistence disabled)", err)
 		return
 	}
-	s.regime.regimeHistory = newRegimeHistoryCache(dir, s.warnf)
+	s.regime.regimeHistory = regimecore.NewHistoryCache(dir, s.warnf)
 	s.regime.regimeHistory.SetOpenD(s.opendBroker.opend != nil)
 }
 

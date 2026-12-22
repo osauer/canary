@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -204,7 +205,7 @@ func TestPortfolioPlanNoPolicyNeedsNoBrokerAndRejectsCallerAuthority(t *testing.
 }
 
 func TestPortfolioPlanReadCannotWakeAutomaticExecutor(t *testing.T) {
-	e := &proposalEngine{now: time.Now, kick: make(chan struct{}, 1), mergedAutomatic: map[string]bool{"synthetic": true}, scope: func() brokerStateScope { return brokerStateScope{Account: "SYNTHETIC", Mode: "paper"} }, snapshot: rpc.TradeProposalSnapshot{Kind: rpc.TradeProposalSnapshotKind, AccountID: "SYNTHETIC", AccountMode: "paper", Proposals: []rpc.TradeProposal{{Key: "synthetic", Revision: "r1"}}}}
+	e := &proposalEngine{now: time.Now, kick: make(chan struct{}, 1), mergedAutomatic: map[string]bool{"synthetic": true}, scope: func() stateio.BrokerScope { return stateio.BrokerScope{Account: "SYNTHETIC", Mode: "paper"} }, snapshot: rpc.TradeProposalSnapshot{Kind: rpc.TradeProposalSnapshotKind, AccountID: "SYNTHETIC", AccountMode: "paper", Proposals: []rpc.TradeProposal{{Key: "synthetic", Revision: "r1"}}}}
 	_ = e.snapshotForRead(false, false)
 	if len(e.kick) != 0 {
 		t.Fatal("read-only plan woke the executor")

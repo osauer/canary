@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -161,7 +162,7 @@ func (c *policyCheckContext) capWhere(cp policyCheckCap) string {
 	case cp.assumedBase:
 		return " (read as base currency: no held line shows the order currency)"
 	case cp.ccy != c.base():
-		return fmt.Sprintf(" (%s at %s per %s)", policyCheckMoney(cp.native, cp.ccy), policyCheckNumber(cp.fx), cp.ccy)
+		return fmt.Sprintf(" (%s at %s per %s)", policyCheckMoney(cp.native, cp.ccy), riskcapital.FormatNumber(cp.fx), cp.ccy)
 	}
 	return ""
 }
@@ -236,7 +237,7 @@ func (c *policyCheckContext) bucketCaps() []policyCheckCap {
 	contract := func(bucket string, v float64, kind string) {
 		fx, ccy, known := c.worstFX(kind)
 		out = append(out, policyCheckCap{bucket: bucket, native: v, nativeCcy: ccy, base: v * fx, fx: fx, ccy: ccy, assumedBase: !known, kind: kind,
-			keys: []rpc.PolicyCheckKey{c.protectionKey("buckets."+bucket, "max_order_notional", policyCheckNumber(v)+" (contract currency)")}})
+			keys: []rpc.PolicyCheckKey{c.protectionKey("buckets."+bucket, "max_order_notional", riskcapital.FormatNumber(v)+" (contract currency)")}})
 	}
 	if rr := c.protection.Buckets.RiskReduction; rr.Enabled && rr.MaxOrderNotional > 0 {
 		contract("risk_reduction", rr.MaxOrderNotional, policyCheckKindStock)
@@ -275,7 +276,7 @@ func checkCapAboveTradingMax(c *policyCheckContext) []policyCheckHit {
 			suggestion = fmt.Sprintf("Either declare bills_exempt_from_trading_max_notional = true, which lets bill orders pass the order cap in force up to the sweep's own cap, or bring the cap in force (set by %s) down to %s.", bound, policyCheckMoney(suggest, c.base()))
 			if bound == "max_order_pct_nlv" && c.book != nil {
 				suggestion = fmt.Sprintf("Either declare bills_exempt_from_trading_max_notional = true, which lets bill orders pass the order cap in force up to the sweep's own cap, or lower max_order_pct_nlv to %s and max_order_notional to at most %s.",
-					policyCheckNumber(math.Floor(tradingCap/c.book.NetLiquidation*1000)/10), policyCheckMoney(suggest, c.base()))
+					riskcapital.FormatNumber(math.Floor(tradingCap/c.book.NetLiquidation*1000)/10), policyCheckMoney(suggest, c.base()))
 			}
 		}
 		out = append(out, policyCheckHit{keys: keys,
@@ -377,22 +378,22 @@ func checkWatchActInverted(c *policyCheckContext) []policyCheckHit {
 			continue
 		}
 		keys := []rpc.PolicyCheckKey{c.rulebookKey(pr.low, pr.lowV), c.rulebookKey(pr.high, pr.highV)}
-		msg := fmt.Sprintf("%s (%s) is above %s (%s): the act level fires before the watch level ever warns, so the warning step is lost.", pr.low, policyCheckNumber(pr.lowV), pr.high, policyCheckNumber(pr.highV))
+		msg := fmt.Sprintf("%s (%s) is above %s (%s): the act level fires before the watch level ever warns, so the warning step is lost.", pr.low, riskcapital.FormatNumber(pr.lowV), pr.high, riskcapital.FormatNumber(pr.highV))
 		if pr.below {
-			msg = fmt.Sprintf("%s (%s) is above %s (%s): this measure alarms as it falls, so the act level fires first and the watch level never warns.", pr.low, policyCheckNumber(pr.lowV), pr.high, policyCheckNumber(pr.highV))
+			msg = fmt.Sprintf("%s (%s) is above %s (%s): this measure alarms as it falls, so the act level fires first and the watch level never warns.", pr.low, riskcapital.FormatNumber(pr.lowV), pr.high, riskcapital.FormatNumber(pr.highV))
 		}
 		if strings.HasSuffix(pr.low, "_min_pct") {
-			msg = fmt.Sprintf("%s (%s) is above %s (%s): no hedge size lies inside the band.", pr.low, policyCheckNumber(pr.lowV), pr.high, policyCheckNumber(pr.highV))
+			msg = fmt.Sprintf("%s (%s) is above %s (%s): no hedge size lies inside the band.", pr.low, riskcapital.FormatNumber(pr.lowV), pr.high, riskcapital.FormatNumber(pr.highV))
 		}
 		out = append(out, policyCheckHit{keys: keys, message: msg,
-			suggestion: fmt.Sprintf("Swap them: %s = %s and %s = %s; Canary refuses the file until the order is right.", pr.low, policyCheckNumber(pr.highV), pr.high, policyCheckNumber(pr.lowV))})
+			suggestion: fmt.Sprintf("Swap them: %s = %s and %s = %s; Canary refuses the file until the order is right.", pr.low, riskcapital.FormatNumber(pr.highV), pr.high, riskcapital.FormatNumber(pr.lowV))})
 	}
 	if k := c.constitution; k != nil && k.Drawdown.WarnConsumedPct != nil && k.Drawdown.BlockConsumedPct != nil && *k.Drawdown.WarnConsumedPct > *k.Drawdown.BlockConsumedPct {
 		w, b := *k.Drawdown.WarnConsumedPct, *k.Drawdown.BlockConsumedPct
 		out = append(out, policyCheckHit{
-			keys:       []rpc.PolicyCheckKey{c.constitutionKey("drawdown", "warn_consumed_pct", policyCheckNumber(w)), c.constitutionKey("drawdown", "block_consumed_pct", policyCheckNumber(b))},
-			message:    fmt.Sprintf("The drawdown warn level (%s%% consumed) is above the block level (%s%%): the brake latches before you are ever warned.", policyCheckNumber(w), policyCheckNumber(b)),
-			suggestion: fmt.Sprintf("Swap them: warn_consumed_pct = %s and block_consumed_pct = %s.", policyCheckNumber(b), policyCheckNumber(w))})
+			keys:       []rpc.PolicyCheckKey{c.constitutionKey("drawdown", "warn_consumed_pct", riskcapital.FormatNumber(w)), c.constitutionKey("drawdown", "block_consumed_pct", riskcapital.FormatNumber(b))},
+			message:    fmt.Sprintf("The drawdown warn level (%s%% consumed) is above the block level (%s%%): the brake latches before you are ever warned.", riskcapital.FormatNumber(w), riskcapital.FormatNumber(b)),
+			suggestion: fmt.Sprintf("Swap them: warn_consumed_pct = %s and block_consumed_pct = %s.", riskcapital.FormatNumber(b), riskcapital.FormatNumber(w))})
 	}
 	return out
 }
@@ -436,8 +437,8 @@ func checkRegimeLoosens(c *policyCheckContext) []policyCheckHit {
 			out = append(out, policyCheckHit{
 				keys: []rpc.PolicyCheckKey{c.rulebookKey(calmer.name+"."+m.key, a), c.rulebookKey(worse.name+"."+m.key, b)},
 				message: fmt.Sprintf("%s is %s in [%s] (%s) than in [%s] (%s): the limit loosens as the regime worsens, the opposite of what the regime sets are for.",
-					m.key, dir, worse.name, policyCheckNumber(b), calmer.name, policyCheckNumber(a)),
-				suggestion: fmt.Sprintf("Set [%s].%s to %s %s, the calmer set's value.", worse.name, m.key, want, policyCheckNumber(a))})
+					m.key, dir, worse.name, riskcapital.FormatNumber(b), calmer.name, riskcapital.FormatNumber(a)),
+				suggestion: fmt.Sprintf("Set [%s].%s to %s %s, the calmer set's value.", worse.name, m.key, want, riskcapital.FormatNumber(a))})
 		}
 	}
 	return out
@@ -727,7 +728,7 @@ func checkCashReserveVsNLV(c *policyCheckContext) []policyCheckHit {
 	}
 	if s.ReservePctNLV != nil {
 		reserve = max(reserve, *s.ReservePctNLV/100*nlv)
-		keys = append(keys, c.protectionKey("cash.sweep", "reserve_pct_nlv", policyCheckNumber(*s.ReservePctNLV)))
+		keys = append(keys, c.protectionKey("cash.sweep", "reserve_pct_nlv", riskcapital.FormatNumber(*s.ReservePctNLV)))
 	}
 	kept, baseSeen := 0.0, false
 	for _, ccy := range c.sweepCurrencies() {
@@ -1121,14 +1122,6 @@ func checkSweepBuysWhileBorrowed(c *policyCheckContext) []policyCheckHit {
 		suggestion: "Set no_buy_while_borrowed = true in [cash.sweep] and raise policy_version; repay the debit by converting or depositing (the sweep never converts)."}}
 }
 
-// policyCheckDeref reads an optional policy number; an unwritten key reads 0.
-func policyCheckDeref(v *float64) float64 {
-	if v == nil {
-		return 0
-	}
-	return *v
-}
-
 // checkOrderLimitsMissing reports an [order_limits] table the trading gate
 // cannot use: a key not written, or no constitution at all.
 func checkOrderLimitsMissing(c *policyCheckContext) []policyCheckHit {
@@ -1207,7 +1200,7 @@ func checkRetiredCashInterestKeys(c *policyCheckContext) []policyCheckHit {
 		cfg := s.Currency[ccy]
 		var keys []rpc.PolicyCheckKey
 		if cashSweepCurrencyDefined(c.protectionMD, ccy, "cash_interest_rate_upper") {
-			keys = append(keys, c.sweepCurrencyKey(ccy, "cash_interest_rate_upper", policyCheckNumber(policyCheckDeref(cfg.CashInterestRateUpper))))
+			keys = append(keys, c.sweepCurrencyKey(ccy, "cash_interest_rate_upper", riskcapital.FormatNumber(riskcapital.ValueOrZero(cfg.CashInterestRateUpper))))
 		}
 		if cashSweepCurrencyDefined(c.protectionMD, ccy, "cash_interest_valid_through") {
 			keys = append(keys, c.sweepCurrencyKey(ccy, "cash_interest_valid_through", string(cfg.CashInterestValidThrough)))
@@ -1256,7 +1249,7 @@ func checkLevelingDebitInsideBand(c *policyCheckContext) []policyCheckHit {
 		if debit > *l.TriggerBase {
 			continue
 		}
-		out = append(out, policyCheckHit{keys: []rpc.PolicyCheckKey{c.protectionKey("cash.leveling", "trigger_base", policyCheckNumber(*l.TriggerBase))},
+		out = append(out, policyCheckHit{keys: []rpc.PolicyCheckKey{c.protectionKey("cash.leveling", "trigger_base", riskcapital.FormatNumber(*l.TriggerBase))},
 			message: fmt.Sprintf("%s cash is %s (%s), inside the %s band: leveling does not convert it, so it stays a margin loan and pays debit interest.%s",
 				ccy, policyCheckMoney(cash, ccy), policyCheckMoney(-debit, c.base()), policyCheckMoney(*l.TriggerBase, c.base()), sweepHolds),
 			suggestion: fmt.Sprintf("Convert it yourself, lower trigger_base below %s, or set deliberate_carry = true for %s if you keep it borrowed on purpose.", policyCheckMoney(policyCheckRoundDown(debit), c.base()), ccy)})

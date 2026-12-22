@@ -90,36 +90,16 @@ type protectionPolicyAuthority struct {
 	VetoWindow string `toml:"veto_window" json:"veto_window,omitempty"`
 }
 
-// Pre-authorised bucket identifiers. They name what the owner authorised,
-// not the engine's internal bucket constants: the option profit trail shares
-// the engine's trailing_stop bucket but is its own decision contract.
 const (
-	preAuthorisedBucketTrailingStop      = "trailing_stop"
-	preAuthorisedBucketOptionLossExit    = "option_loss_exit"
-	preAuthorisedBucketOptionProfitTrail = "option_profit_trail"
-	// preAuthorisedBucketBudgetReduction is accepted ahead of the bucket that
-	// generates it (reductions back to budget while the brake is latched);
-	// listing it before that bucket exists authorises nothing.
-	preAuthorisedBucketBudgetReduction = "budget_reduction"
-	// preAuthorisedBucketMandateReduction names the mandate's forced
-	// reduction (internal-docs/design/mandate-risk-budget.md, "Forced
-	// reduction"): absent from the embedded default, so the batch waits for
-	// the owner's hand until the owner lists it. Every row is NeverSkipVeto.
-	preAuthorisedBucketMandateReduction = "mandate_reduction"
-	// preAuthorisedBucketCashSweep names the cash sweep's rows (bill buys
-	// and redemptions) in [cash] pre_authorised; each is NeverSkipVeto and
-	// held to the sweep's order cap in force.
-	preAuthorisedBucketCashSweep = "cash_sweep"
-
 	defaultVetoWindow = 30 * time.Minute
 	minimumVetoWindow = 5 * time.Minute
 )
 
 func validPreAuthorisedBucket(name string) bool {
 	switch name {
-	case preAuthorisedBucketTrailingStop, preAuthorisedBucketOptionLossExit,
-		preAuthorisedBucketOptionProfitTrail, preAuthorisedBucketBudgetReduction,
-		preAuthorisedBucketMandateReduction:
+	case rpc.PreAuthorisedBucketTrailingStop, rpc.PreAuthorisedBucketOptionLossExit,
+		rpc.PreAuthorisedBucketOptionProfitTrail, rpc.PreAuthorisedBucketBudgetReduction,
+		rpc.PreAuthorisedBucketMandateReduction:
 		return true
 	default:
 		return false
@@ -136,7 +116,7 @@ func (a protectionPolicyAuthority) preAuthorised(bucket string) bool {
 // submission under the authority that governs it: [cash] for the cash
 // sweep, [authority] for every protection bucket.
 func (p protectionPolicy) preAuthorised(bucket string) bool {
-	if bucket == preAuthorisedBucketCashSweep {
+	if bucket == rpc.PreAuthorisedBucketCashSweep {
 		return slices.Contains(p.Cash.PreAuthorised, bucket)
 	}
 	return p.Authority.preAuthorised(bucket)
@@ -402,7 +382,7 @@ func newProtectionPolicyManager(path string, hotReload bool, interval time.Durat
 		interval = 30 * time.Second
 	}
 	return &protectionPolicyManager{
-		path:           expandUserPath(strings.TrimSpace(path)),
+		path:           stateio.ExpandUserPath(strings.TrimSpace(path)),
 		hotReload:      hotReload,
 		reloadInterval: interval,
 		now:            now,
@@ -615,13 +595,13 @@ func adoptLegacyCashPolicy(p *protectionPolicy) error {
 		}
 		p.Cash.Sweep, p.Buckets.LegacyCashSweep = legacy, nil
 	}
-	if i := slices.Index(p.Authority.PreAuthorised, preAuthorisedBucketCashSweep); i >= 0 {
+	if i := slices.Index(p.Authority.PreAuthorised, rpc.PreAuthorisedBucketCashSweep); i >= 0 {
 		p.Authority.PreAuthorised = slices.Delete(slices.Clone(p.Authority.PreAuthorised), i, i+1)
 		if len(p.Authority.PreAuthorised) == 0 {
 			p.Authority.PreAuthorised = nil
 		}
-		if !slices.Contains(p.Cash.PreAuthorised, preAuthorisedBucketCashSweep) {
-			p.Cash.PreAuthorised = append(slices.Clone(p.Cash.PreAuthorised), preAuthorisedBucketCashSweep)
+		if !slices.Contains(p.Cash.PreAuthorised, rpc.PreAuthorisedBucketCashSweep) {
+			p.Cash.PreAuthorised = append(slices.Clone(p.Cash.PreAuthorised), rpc.PreAuthorisedBucketCashSweep)
 		}
 	}
 	return nil
@@ -797,7 +777,7 @@ func validateProtectionPolicy(p protectionPolicy) error {
 		}
 	}
 	for i, bucket := range p.Cash.PreAuthorised {
-		if bucket != preAuthorisedBucketCashSweep {
+		if bucket != rpc.PreAuthorisedBucketCashSweep {
 			return fmt.Errorf("protection policy cash.pre_authorised[%d] %q is not a pre-authorisable cash bucket; only cash_sweep can be (currency leveling is approved by you, never pre-authorised)", i, bucket)
 		}
 		if slices.Contains(p.Cash.PreAuthorised[:i], bucket) {
@@ -1109,10 +1089,6 @@ func fingerprintProtectionPolicy(p protectionPolicy) rpc.Fingerprint {
 	raw, _ := json.Marshal(normalized)
 	sum := sha256.Sum256(raw)
 	return rpc.Fingerprint{Version: rpc.ProtectionPolicyFingerprintVersion, Key: "sha256:" + hex.EncodeToString(sum[:])}
-}
-
-func expandUserPath(path string) string {
-	return stateio.ExpandUserPath(path)
 }
 
 func nonEmptyString(v, fallback string) string {

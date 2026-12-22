@@ -9,15 +9,17 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"github.com/osauer/canary/v4/internal/broker"
-	"github.com/osauer/canary/v4/internal/config"
-	"github.com/osauer/canary/v4/internal/daemon/corestore"
-	"github.com/osauer/canary/v4/internal/discover"
-	"github.com/osauer/canary/v4/internal/rpc"
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 	"math"
 	"os"
 	"path/filepath"
+
+	"github.com/osauer/canary/v4/internal/broker"
+	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
+	"github.com/osauer/canary/v4/internal/discover"
+	"github.com/osauer/canary/v4/internal/rpc"
+	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 
 	"strconv"
 	"strings"
@@ -395,8 +397,8 @@ func TestAccountSnapshotAuthorityDoesNotCrossBrokerScope(t *testing.T) {
 		calls.Add(1)
 		return testAccountSnapshot(now, 100), broker.ProvenanceRequest, nil
 	}
-	first := accountSnapshotSource{scope: brokerStateScope{Account: "DU123", Mode: rpc.AccountModePaper}}
-	second := accountSnapshotSource{scope: brokerStateScope{Account: "DU123", Mode: rpc.AccountModeLive}}
+	first := accountSnapshotSource{scope: stateio.BrokerScope{Account: "DU123", Mode: rpc.AccountModePaper}}
+	second := accountSnapshotSource{scope: stateio.BrokerScope{Account: "DU123", Mode: rpc.AccountModeLive}}
 	if _, err := authority.read(t.Context(), t.Context(), first, fetch); err != nil {
 		t.Fatal(err)
 	}

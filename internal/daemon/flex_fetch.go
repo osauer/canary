@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/flexstmt"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -125,14 +126,14 @@ type flexServiceEnvelope struct {
 }
 
 func flexStatementsDirPath() (string, error) {
-	return defaultTradingStatePath(flexStatementsDir)
+	return stateio.DefaultTradingStatePath(flexStatementsDir)
 }
 
 func (st *flexFetchState) bindCore(ctx context.Context, core *corestore.Store) error {
 	if st == nil || core == nil {
 		return fmt.Errorf("flex fetch state SQLite authority is unavailable")
 	}
-	doc, ok, err := core.GetStateDocument(ctx, daemonStateScope, flexFetchStateKind)
+	doc, ok, err := core.GetStateDocument(ctx, stateio.DaemonStateScope, flexFetchStateKind)
 	if err != nil {
 		return fmt.Errorf("load Flex fetch state: %w", err)
 	}
@@ -175,7 +176,7 @@ func (st *flexFetchState) bindCore(ctx context.Context, core *corestore.Store) e
 	} else {
 		raw, _ := json.Marshal(state)
 		doc, err = core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
-			ScopeKey: daemonStateScope, Kind: flexFetchStateKind, JSON: raw,
+			ScopeKey: stateio.DaemonStateScope, Kind: flexFetchStateKind, JSON: raw,
 		})
 		if err != nil {
 			return fmt.Errorf("initialize Flex fetch state: %w", err)
@@ -230,7 +231,7 @@ func (st *flexFetchState) persistLocked(ctx context.Context) error {
 		return err
 	}
 	saved, err := st.core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
-		ScopeKey: daemonStateScope, Kind: flexFetchStateKind,
+		ScopeKey: stateio.DaemonStateScope, Kind: flexFetchStateKind,
 		ExpectedRevision: st.revision, JSON: raw,
 	})
 	if err != nil {
@@ -599,7 +600,7 @@ func (s *Server) fetchFlexDateRangeWithPollAttempts(ctx context.Context, from, t
 // flexBrokerMu through its consumer-specific parse/retain step so active and
 // candidate work cannot interleave on IBKR's shared pacing lane.
 func fetchFlexRawDateRangeWithCredentialsLocked(ctx context.Context, from, to time.Time, pollAttempts int, queryID, tokenPath string) ([]byte, error) {
-	tokenBytes, err := os.ReadFile(expandUserPath(tokenPath))
+	tokenBytes, err := os.ReadFile(stateio.ExpandUserPath(tokenPath))
 	if err != nil {
 		return nil, &flexFetchFailure{reason: rpc.ReconReportReasonTokenMissing, detail: "Flex token is unavailable"}
 	}
@@ -763,7 +764,7 @@ func retainFlexStatementAgainst(ctx context.Context, raw []byte, selection flexE
 		prefix += selection.ActiveQueryFingerprint + "-"
 	}
 	path := filepath.Join(dir, fmt.Sprintf("%s%s-%x.xml", prefix, time.Now().UTC().Format("20060102-150405.000000000"), digest[:6]))
-	if err := writePrivateStateAtomic(path, raw); err != nil {
+	if err := stateio.WritePrivateStateAtomic(path, raw); err != nil {
 		return flexFetchOutcome{}, &flexFetchFailure{reason: rpc.ReconReportReasonStorageFailed, retryable: true, detail: "Flex report could not be retained"}
 	}
 	return flexFetchOutcome{Path: path, CoverageFrom: coverageFrom, CoverageTo: coverageTo, WhenGenerated: generated}, nil

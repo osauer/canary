@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
 )
@@ -106,7 +107,7 @@ func (s *Server) refreshShortInterestIfDue(ctx context.Context) {
 	if err == nil && s.shortInterestPath() != "" {
 		path := s.shortInterestPath()
 		if body, e := json.Marshal(p); e == nil {
-			_ = writePrivateStateAtomic(path, body)
+			_ = stateio.WritePrivateStateAtomic(path, body)
 		}
 	}
 }

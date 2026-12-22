@@ -13,6 +13,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
 	"github.com/osauer/canary/v4/internal/daemon/regimecore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -30,7 +31,7 @@ type regimeDecisionJournal struct {
 }
 
 func regimeDecisionsDefaultPath() (string, error) {
-	return defaultTradingStatePath("regime-decisions.jsonl")
+	return stateio.DefaultTradingStatePath("regime-decisions.jsonl")
 }
 
 const regimeDecisionHeartbeat = time.Hour
@@ -100,7 +101,7 @@ type regimeDecisionIndicator struct {
 	ThresholdsLabel string   `json:"thresholds_label,omitempty"`
 }
 
-func (s *Server) journalRegimeDecisionPublicationContext(ctx context.Context, res *rpc.RegimeSnapshotResult, publication regimeSnapshotPublication) error {
+func (s *Server) journalRegimeDecisionPublicationContext(ctx context.Context, res *rpc.RegimeSnapshotResult, publication regimecore.SnapshotPublication) error {
 	if s == nil || s.regime.regimeDecisions == nil || res == nil {
 		return nil
 	}
@@ -127,7 +128,7 @@ func (s *Server) regimeJournalEnabled() bool {
 // writer-quiescence contract journal rotation relies on (a live-file
 // rename is invisible to an open-per-append writer only while no append
 // is in flight).
-func (j *regimeDecisionJournal) appendPublicationContext(ctx context.Context, now time.Time, res *rpc.RegimeSnapshotResult, publication regimeSnapshotPublication) error {
+func (j *regimeDecisionJournal) appendPublicationContext(ctx context.Context, now time.Time, res *rpc.RegimeSnapshotResult, publication regimecore.SnapshotPublication) error {
 	if j == nil || res == nil {
 		return nil
 	}
@@ -135,7 +136,7 @@ func (j *regimeDecisionJournal) appendPublicationContext(ctx context.Context, no
 	defer j.mu.Unlock()
 	if publication.Revision > 0 {
 		publication.PublishedAt = publication.PublishedAt.UTC()
-		if err := validateRegimeSnapshotPublication(publication); err != nil {
+		if err := regimecore.ValidateSnapshotPublication(publication); err != nil {
 			return err
 		}
 		if res.Fingerprint != publication.Fingerprint {
@@ -159,7 +160,7 @@ func (j *regimeDecisionJournal) appendPublicationContext(ctx context.Context, no
 	}
 	if j.core != nil {
 		indicators := make([]corestore.RegimeIndicatorProjection, 0, len(line.Indicators))
-		for _, indicator := range regimecore.Indicators() {
+		for _, indicator := range regimecore.StreakIndicators {
 			key := indicator.Key()
 			value, ok := line.Indicators[key]
 			if !ok {
@@ -182,7 +183,7 @@ func (j *regimeDecisionJournal) appendPublicationContext(ctx context.Context, no
 			key = fmt.Sprintf("%s:snapshot:%020d", coreEventRegimeDecision, publication.Revision)
 		} else {
 			var err error
-			key, err = coreStoreEventKey(ctx, j.core, coreEventRegimeDecision, now, b, 0)
+			key, err = stateio.CoreStoreEventKey(ctx, j.core, coreEventRegimeDecision, now, b, 0)
 			if err != nil {
 				return err
 			}
@@ -196,8 +197,8 @@ func (j *regimeDecisionJournal) appendPublicationContext(ctx context.Context, no
 			}
 		}
 		_, err = j.core.AppendEvents(ctx, []corestore.EventInput{{
-			ScopeKey: daemonStateScope, EventKey: key, Type: coreEventRegimeDecision,
-			Action: coreEventActionRecord, Origin: coreEventOriginDaemon,
+			ScopeKey: stateio.DaemonStateScope, EventKey: key, Type: coreEventRegimeDecision,
+			Action: stateio.CoreEventActionRecord, Origin: stateio.CoreEventOriginDaemon,
 			OccurredAt: now, PayloadJSON: b, Projection: projection,
 		}})
 		if err != nil {
@@ -208,7 +209,7 @@ func (j *regimeDecisionJournal) appendPublicationContext(ctx context.Context, no
 	}
 	j.lastFingerprint, j.lastWrite = fp, now
 	b = append(b, '\n')
-	if err := ensurePrivateStateDir(j.path); err != nil {
+	if err := stateio.EnsurePrivateStateDir(j.path); err != nil {
 		return err
 	}
 	f, err := os.OpenFile(j.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
@@ -222,12 +223,12 @@ func (j *regimeDecisionJournal) appendPublicationContext(ctx context.Context, no
 	return f.Close()
 }
 
-func buildRegimeDecisionLine(now time.Time, res *rpc.RegimeSnapshotResult, publication regimeSnapshotPublication) regimeDecisionLine {
+func buildRegimeDecisionLine(now time.Time, res *rpc.RegimeSnapshotResult, publication regimecore.SnapshotPublication) regimeDecisionLine {
 	line := regimeDecisionLine{
 		V:                regimeDecisionLineVersion,
 		CurrencyPolicy:   rpc.RegimeCurrencyPolicyVersion,
 		TS:               now,
-		SessionKey:       nyTradingSessionKey(nyTime(now)),
+		SessionKey:       regimecore.NYTradingSessionKey(regimecore.NYTime(now)),
 		Fingerprint:      res.Fingerprint.Key,
 		SnapshotRevision: publication.Revision,
 		TapeSession:      res.TapeSessionState,
@@ -251,11 +252,11 @@ func buildRegimeDecisionLine(now time.Time, res *rpc.RegimeSnapshotResult, publi
 }
 
 func regimeDecisionIndicators(res *rpc.RegimeSnapshotResult) map[string]regimeDecisionIndicator {
-	out := make(map[string]regimeDecisionIndicator, len(streakIndicators))
-	for _, ind := range regimecore.Indicators() {
+	out := make(map[string]regimeDecisionIndicator, len(regimecore.StreakIndicators))
+	for _, ind := range regimecore.StreakIndicators {
 		key := ind.Key()
 		_, value := ind.BandAndValue(res)
-		status, meta, streak := regimeDecisionRowView(res, key)
+		status, meta, streak := regimecore.DecisionRowView(res, key)
 		entry := regimeDecisionIndicator{
 			Status: status,
 			Band:   meta.Band,
@@ -282,27 +283,4 @@ func regimeDecisionIndicators(res *rpc.RegimeSnapshotResult) map[string]regimeDe
 		out[key] = entry
 	}
 	return out
-}
-
-func regimeDecisionRowView(res *rpc.RegimeSnapshotResult, key string) (string, rpc.RegimeIndicatorMeta, *rpc.StreakInfo) {
-	switch key {
-	case StreakKeyVIXTerm:
-		return res.VIXTermStructure.Status, res.VIXTermStructure.RegimeIndicatorMeta, res.VIXTermStructure.Streak
-	case StreakKeyVolOfVol:
-		return res.VolOfVol.Status, res.VolOfVol.RegimeIndicatorMeta, res.VolOfVol.Streak
-	case StreakKeyHYGSPY:
-		return res.HYGSPYDivergence.Status, res.HYGSPYDivergence.RegimeIndicatorMeta, res.HYGSPYDivergence.Streak
-	case StreakKeyCredit:
-		return res.CreditSpreads.Status, res.CreditSpreads.RegimeIndicatorMeta, res.CreditSpreads.Streak
-	case StreakKeyFunding:
-		return res.FundingStress.Status, res.FundingStress.RegimeIndicatorMeta, res.FundingStress.Streak
-	case StreakKeyUSDJPY:
-		return res.USDJPY.Status, res.USDJPY.RegimeIndicatorMeta, res.USDJPY.Streak
-	case StreakKeyGammaZero:
-		return res.GammaZero.Status, res.GammaZero.RegimeIndicatorMeta, res.GammaZero.Streak
-	case StreakKeyBreadth:
-		return res.Breadth.Status, res.Breadth.RegimeIndicatorMeta, res.Breadth.Streak
-	default:
-		return "", rpc.RegimeIndicatorMeta{}, nil
-	}
 }

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/strategy"
@@ -36,7 +37,7 @@ func TestOptionExitGenerationDoesNotLoseUnconfirmedHeldOptions(t *testing.T) {
 			flat.ConID, flat.Quantity = 44, 0
 			pos := &rpc.PositionsResult{Options: []rpc.PositionView{long, short, flat}}
 			engine := &proposalEngine{}
-			proposals, _ := engine.generate(context.Background(), pol, rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now)
+			proposals, _ := engine.generate(context.Background(), pol, rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 			if len(proposals) != 2 {
 				t.Fatalf("held options disappeared: got %d reviews, want 2", len(proposals))
 			}
@@ -69,7 +70,7 @@ func TestOptionExitGenerationDoesNotLoseUnconfirmedHeldOptions(t *testing.T) {
 				t.Fatalf("blocked reviews count as ready protection: %+v", counts)
 			}
 			pol.Buckets.TrailingStop.Options.Enabled = false
-			proposals, _ = engine.generate(context.Background(), pol, rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now)
+			proposals, _ = engine.generate(context.Background(), pol, rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 			if len(proposals) != 0 {
 				t.Fatal("disabled policy generated option work")
 			}
@@ -110,7 +111,7 @@ func TestOptionExitCoverageRetainsEconomicRoleGateForStandaloneStack(t *testing.
 	pos := &rpc.PositionsResult{Options: []rpc.PositionView{first, second}}
 	pos.Strategies, pos.StrategyIssues = strategy.InferPositionStrategies(pos.Options)
 	engine := &proposalEngine{}
-	proposals, _ := engine.generate(context.Background(), pol, rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now)
+	proposals, _ := engine.generate(context.Background(), pol, rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 	if len(pos.Strategies) != 0 || len(pos.StrategyIssues) != 0 {
 		t.Fatalf("a same-direction put stack was grouped: %+v %+v", pos.Strategies, pos.StrategyIssues)
 	}

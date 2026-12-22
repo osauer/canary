@@ -18,6 +18,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/broker"
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -85,7 +86,7 @@ func (a *accountIntradayAuthority) bindCore(ctx context.Context, core *corestore
 	if a == nil || core == nil {
 		return fmt.Errorf("account intraday SQLite authority is unavailable")
 	}
-	doc, ok, err := core.GetStateDocument(ctx, daemonStateScope, accountIntradayStateKind)
+	doc, ok, err := core.GetStateDocument(ctx, stateio.DaemonStateScope, accountIntradayStateKind)
 	if err != nil {
 		return fmt.Errorf("load account intraday authority: %w", err)
 	}
@@ -100,7 +101,7 @@ func (a *accountIntradayAuthority) bindCore(ctx context.Context, core *corestore
 	} else {
 		raw, _ := json.Marshal(state)
 		doc, err = core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
-			ScopeKey: daemonStateScope, Kind: accountIntradayStateKind, JSON: raw,
+			ScopeKey: stateio.DaemonStateScope, Kind: accountIntradayStateKind, JSON: raw,
 		})
 		if err != nil {
 			return fmt.Errorf("initialize account intraday authority: %w", err)
@@ -192,7 +193,7 @@ func (a *accountIntradayAuthority) record(ctx context.Context, sourceKey string,
 		return false, fmt.Errorf("encode account intraday authority: %w", err)
 	}
 	saved, err := a.core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
-		ScopeKey: daemonStateScope, Kind: accountIntradayStateKind, ExpectedRevision: a.revision, JSON: raw,
+		ScopeKey: stateio.DaemonStateScope, Kind: accountIntradayStateKind, ExpectedRevision: a.revision, JSON: raw,
 	})
 	if err != nil {
 		return false, fmt.Errorf("persist account intraday authority: %w", err)
@@ -268,7 +269,7 @@ func accountIntradayWindow(sess marketcal.Session, at time.Time) bool {
 
 // accountIntradaySample admits one account read as a sample for sess, or
 // refuses it. Every guard fails toward a gap.
-func accountIntradaySample(sess marketcal.Session, scope brokerStateScope, snap accountSnapshot) (rpc.AccountIntradayPoint, string, bool) {
+func accountIntradaySample(sess marketcal.Session, scope stateio.BrokerScope, snap accountSnapshot) (rpc.AccountIntradayPoint, string, bool) {
 	raw := snap.raw
 	if raw == nil || snap.provenance != broker.ProvenanceRequest || snap.observedAt.IsZero() ||
 		!sameBrokerScope(snap.source.scope, scope) || raw.NetLiquidation == nil || !accountIntradayValue(*raw.NetLiquidation) ||

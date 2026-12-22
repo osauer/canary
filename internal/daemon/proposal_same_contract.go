@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -544,7 +545,7 @@ func (e *proposalEngine) reductionOrderBlockers(ctx context.Context, p rpc.Trade
 // journal cannot. An acknowledged order is the broker inventory's to show.
 // Without an order journal (a build without trading) nothing is sent, so
 // that reads as none.
-func (e *proposalEngine) sameContractUnacknowledgedOrder(p rpc.TradeProposal, scope brokerStateScope) (rpc.OrderView, bool, error) {
+func (e *proposalEngine) sameContractUnacknowledgedOrder(p rpc.TradeProposal, scope stateio.BrokerScope) (rpc.OrderView, bool, error) {
 	views, err := e.server.loadOrderViewList()
 	if errors.Is(err, ErrTradingDisabled) {
 		return rpc.OrderView{}, false, nil
@@ -584,7 +585,7 @@ func (e *proposalEngine) queuedLiveKeys(proposals []rpc.TradeProposal) map[strin
 // filled orders are not working). The contract id is compared before the
 // security type, so an order listed without one still counts. unknown
 // reports a working order without a contract id that could be p's contract.
-func sameContractWorkingOrder(snapshot ibkrlib.OpenOrderSnapshot, scope brokerStateScope, p rpc.TradeProposal) (match ibkrlib.OrderLifecycleEvent, found, unknown bool) {
+func sameContractWorkingOrder(snapshot ibkrlib.OpenOrderSnapshot, scope stateio.BrokerScope, p rpc.TradeProposal) (match ibkrlib.OrderLifecycleEvent, found, unknown bool) {
 	family := sameContractSecFamily(nonEmptyString(p.Contract.SecType, p.SecType))
 	for _, order := range snapshot.Orders {
 		if !brokerOrderWorking(order) || !strings.EqualFold(order.Action, p.Action) {

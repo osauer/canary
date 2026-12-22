@@ -18,6 +18,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -86,7 +87,7 @@ func PolicyEffectiveFromFiles(configPath string, files []rpc.PolicyFileStatus, l
 	pathFor := func(policy, fallback string) string {
 		for _, f := range files {
 			if f.Policy == policy && f.Path != "" {
-				return expandUserPath(f.Path)
+				return stateio.ExpandUserPath(f.Path)
 			}
 		}
 		return fallback
@@ -139,7 +140,7 @@ func PolicyEffectiveFromFiles(configPath string, files []rpc.PolicyFileStatus, l
 func definedKeysForFiles(files []rpc.PolicyFileStatus) map[string]map[string]bool {
 	out := map[string]map[string]bool{}
 	for _, f := range files {
-		data, err := os.ReadFile(expandUserPath(f.Path))
+		data, err := os.ReadFile(stateio.ExpandUserPath(f.Path))
 		if err != nil {
 			continue
 		}
@@ -176,7 +177,7 @@ func definedTOMLKeys(data []byte) map[string]bool {
 		}
 	}
 	if authority, ok := raw["authority"].(map[string]any); ok {
-		if list, ok := authority["pre_authorised"].([]any); ok && slices.Contains(list, any(preAuthorisedBucketCashSweep)) {
+		if list, ok := authority["pre_authorised"].([]any); ok && slices.Contains(list, any(rpc.PreAuthorisedBucketCashSweep)) {
 			out["cash"], out["cash.pre_authorised"] = true, true
 		}
 	}

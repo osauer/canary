@@ -14,6 +14,9 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/gammastore"
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -51,7 +54,7 @@ func TestGammaSessionRolloverReplacesRetainedBlockedSnapshot(t *testing.T) {
 				t.Fatalf("replacement rankability = %s (%s), want %s", got, env.Result.Quality.RankabilityReason, tc.want)
 			}
 			assertGammaSPXWarnings(t, env.Result, tc.spxWarnings)
-			if got := gammaOperationalCadence(&env, at); got != rpc.DataCadenceCurrent {
+			if got := regimecore.GammaOperationalCadence(&env, at); got != rpc.DataCadenceCurrent {
 				t.Fatalf("cadence after replacement = %s, want current", got)
 			}
 
@@ -179,11 +182,11 @@ func newGammaRolloverRun(t *testing.T, retainedAt, startedAt string) *gammaRollo
 		retainedAt: gammaRolloverNY(t, retainedAt),
 	}
 	retained := hydrateGammaComputed(gammaRolloverResult(r.retainedAt, "unclassified_data_warning"))
-	seed := newGammaZeroStore("")
+	seed := gammastore.NewZeroStore("")
 	if err := seed.UseCoreStore(r.store); err != nil {
 		t.Fatal(err)
 	}
-	if err := seed.Save(rpc.GammaZeroScopeCombined, nySessionKey(r.retainedAt), retained); err != nil {
+	if err := seed.Save(rpc.GammaZeroScopeCombined, stateio.NYSessionKey(r.retainedAt), retained); err != nil {
 		t.Fatal(err)
 	}
 	r.cache = newGammaRolloverCache(t, r.store, gammaRolloverNY(t, startedAt))
@@ -209,10 +212,10 @@ func (r *gammaRolloverRun) assertOvernightNotDue(t *testing.T, value string) {
 		env.Result.Quality.Rankability != rpc.GammaRankabilityBlocked || len(env.Result.Quality.Blockers) != 1 {
 		t.Fatalf("retained fixture is not blocked by its persisted warning: %+v", env.Result.Quality)
 	}
-	if got := gammaOperationalCadence(&env, at); got != rpc.DataCadenceNotDue {
+	if got := regimecore.GammaOperationalCadence(&env, at); got != rpc.DataCadenceNotDue {
 		t.Fatalf("cadence before the options open = %s, want not_due", got)
 	}
-	if got := gammaCadenceClass(gammaRolloverRegime(env), at); got != rpc.RegimeFreshnessNotDue {
+	if got := regimecore.GammaCadenceClass(gammaRolloverRegime(env), at); got != rpc.RegimeFreshnessNotDue {
 		t.Fatalf("regime cadence before the options open = %s, want not_due", got)
 	}
 }
@@ -240,12 +243,12 @@ func (r *gammaRolloverRun) openSession(t *testing.T, value string) *gammaComputa
 	if env.Status != rpc.GammaZeroStatusReady || !env.Refreshing || !env.Result.AsOf.Equal(r.retainedAt) {
 		t.Fatalf("refreshing session open served status=%s refreshing=%v", env.Status, env.Refreshing)
 	}
-	if !gammaPublicationPending(&env, open) || gammaCadenceClass(gammaRolloverRegime(env), open) != rpc.RegimeFreshnessPending {
+	if !regimecore.GammaPublicationPending(&env, open) || regimecore.GammaCadenceClass(gammaRolloverRegime(env), open) != rpc.RegimeFreshnessPending {
 		t.Fatal("in-flight first session refresh is not pending")
 	}
-	late := open.Add(gammaPublicationWindow)
+	late := open.Add(regimecore.GammaPublicationWindow)
 	env = r.cache.snapshotCurrent(rpc.GammaZeroScopeCombined, func() time.Time { return late })
-	if !env.Refreshing || gammaPublicationPending(&env, late) || gammaCadenceClass(gammaRolloverRegime(env), late) != rpc.RegimeFreshnessOverdue {
+	if !env.Refreshing || regimecore.GammaPublicationPending(&env, late) || regimecore.GammaCadenceClass(gammaRolloverRegime(env), late) != rpc.RegimeFreshnessOverdue {
 		t.Fatal("first session refresh stayed pending past the publication window")
 	}
 	return refresh
@@ -346,7 +349,7 @@ func openGammaRolloverStore(t *testing.T) *corestore.Store {
 // constructor followed by the daemon.db attachment.
 func newGammaRolloverCache(t *testing.T, store *corestore.Store, now time.Time) *gammaZeroCache {
 	t.Helper()
-	cache := newGammaZeroCacheWithStore(newGammaZeroStore(""), now, nil)
+	cache := newGammaZeroCacheWithStore(gammastore.NewZeroStore(""), now, nil)
 	if err := cache.UseCoreStore(store); err != nil {
 		t.Fatal(err)
 	}

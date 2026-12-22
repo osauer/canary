@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -164,7 +165,7 @@ func initializeFreshTradingAuthority(ctx context.Context, store *corestore.Store
 }
 
 func defaultOrderJournalPath() (string, error) {
-	return defaultTradingStatePath("order-journal.jsonl")
+	return stateio.DefaultTradingStatePath("order-journal.jsonl")
 }
 
 func newOrderJournalStore(path string) *orderJournalStore {

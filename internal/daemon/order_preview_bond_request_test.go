@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -64,8 +65,8 @@ func newBondRequestRig(t *testing.T) *bondRequestRig {
 		return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true,
 			Margin: &rpc.OrderMarginImpact{Currency: d.Contract.Currency, InitialMarginBefore: &before, InitialMarginAfter: &after, CommissionCurrency: "USD", MaxCommission: new(1.0)}}, nil
 	}
-	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
-		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: rig.now}, brokerStateScope{Account: "DU1234567", Mode: "paper"}, nil
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
+		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: rig.now}, stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}, nil
 	}
 	src := srv.bondEvidenceSupport()
 	src.fetchTreasury = func(_ context.Context, cusip string) ([]treasuryDirectSecurity, error) {
@@ -428,8 +429,8 @@ func TestBondOrderByIdentifierSaleIsAdmittedBesideWorkingSales(t *testing.T) {
 	rig.line(id, "EUR", 8601)
 	working := ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, Account: "DU1234567", ConID: 8601, SecType: "BOND", Currency: "EUR",
 		Action: rpc.OrderActionSell, OrderType: "LMT", TotalQuantity: 40000, Remaining: 40000, LimitPrice: 98.4, Status: "Submitted"}
-	rig.srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
-		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: rig.now, Orders: []ibkrlib.OrderLifecycleEvent{working}}, brokerStateScope{Account: "DU1234567", Mode: "paper"}, nil
+	rig.srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
+		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: rig.now, Orders: []ibkrlib.OrderLifecycleEvent{working}}, stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}, nil
 	}
 	// 50,000 held, 40,000 already working: 20,000 more, and the whole face,
 	// are each at most the held face and admitted.

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/flexstmt"
 )
 
@@ -172,7 +173,7 @@ func currencyLevelingRatesFrom(statements []flexstmt.Statement, toBase func(stri
 // scope: reading the statements reads every retained file.
 type currencyLevelingRatesCache struct {
 	mu      sync.Mutex
-	scope   brokerStateScope
+	scope   stateio.BrokerScope
 	at      time.Time
 	rates   map[string]currencyLevelingRate
 	through string
@@ -181,7 +182,7 @@ type currencyLevelingRatesCache struct {
 
 // currencyLevelingRates returns the measured rates for scope, the latest day
 // they read, and why none are available.
-func (e *proposalEngine) currencyLevelingRates(ctx context.Context, scope brokerStateScope, toBase func(string) (float64, bool), now time.Time) (map[string]currencyLevelingRate, string, string) {
+func (e *proposalEngine) currencyLevelingRates(ctx context.Context, scope stateio.BrokerScope, toBase func(string) (float64, bool), now time.Time) (map[string]currencyLevelingRate, string, string) {
 	if e.levelingRatesForTest != nil {
 		return e.levelingRatesForTest(now)
 	}

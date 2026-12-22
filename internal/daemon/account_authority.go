@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/broker"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -37,7 +38,7 @@ type accountReader interface {
 type accountSnapshotSource struct {
 	reader  accountReader
 	binding broker.SessionBinding
-	scope   brokerStateScope
+	scope   stateio.BrokerScope
 }
 
 func (s accountSnapshotSource) same(other accountSnapshotSource) bool {
@@ -229,7 +230,7 @@ func (s *Server) readAccountSnapshot(ctx context.Context, reader accountReader) 
 	if !reader.Current(binding) || !sameBrokerScope(source.scope, s.currentBrokerStateScope()) {
 		return accountSnapshot{}, ibkrlib.ErrIBKRUnavailable
 	}
-	if result.raw != nil && brokerScopeAccountConcrete(source.scope.Account) &&
+	if result.raw != nil && stateio.BrokerScopeAccountConcrete(source.scope.Account) &&
 		!strings.EqualFold(strings.TrimSpace(result.raw.AccountID), strings.TrimSpace(source.scope.Account)) {
 		return accountSnapshot{}, ibkrlib.ErrAccountSummaryScopeConflict
 	}
@@ -243,7 +244,7 @@ type dailyPnLAuthorityConnector interface {
 }
 
 func maintainDailyPnLAuthority(connector dailyPnLAuthorityConnector, account string, marketOpen bool) {
-	if connector == nil || !brokerScopeAccountConcrete(account) {
+	if connector == nil || !stateio.BrokerScopeAccountConcrete(account) {
 		return
 	}
 	// Ensure the stream exists even if post-connect setup raced account

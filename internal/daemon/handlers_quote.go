@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/broker"
+	"github.com/osauer/canary/v4/internal/daemon/briefview"
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
@@ -380,7 +382,7 @@ func quoteMarketForStockContract(c rpc.ContractParams) marketcal.Market {
 	case "uk", "london", "lse":
 		return marketcal.MarketUKLSE
 	}
-	return listingMarket(c.PrimaryExch, c.Exchange, c.Currency)
+	return briefview.ListingMarket(c.PrimaryExch, c.Exchange, c.Currency)
 }
 
 func quoteSessionMarketForContract(c rpc.ContractParams) (marketcal.Market, bool) {
@@ -723,7 +725,7 @@ func quoteHistoryValidUntil(market marketcal.Market, now time.Time) time.Time {
 	if market == "" {
 		return time.Time{}
 	}
-	last, current, ok := lastCompletedMarketSessionWindow(now, market)
+	last, current, ok := regimecore.LastCompletedMarketSessionWindow(now, market)
 	if !ok {
 		return time.Time{}
 	}

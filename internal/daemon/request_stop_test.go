@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -96,7 +97,7 @@ func TestUnignoredEventReplayClearsIgnoreDurably(t *testing.T) {
 	if err := initializeCleanProposalOpportunityAuthority(ctx, core); err != nil {
 		t.Fatalf("initialize clean authority: %v", err)
 	}
-	scope := brokerStateScope{Account: "DU111", Mode: "paper"}
+	scope := stateio.BrokerScope{Account: "DU111", Mode: "paper"}
 	writer := &proposalEngine{store: &proposalStore{}}
 	if err := writer.bindCore(ctx, core); err != nil {
 		t.Fatalf("bind writer engine: %v", err)

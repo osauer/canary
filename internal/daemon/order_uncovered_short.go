@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -41,7 +42,7 @@ const previewUncoveredShortCode = "uncovered_short_option"
 // that takes cover away counts as filled; open orders that cannot be read ask
 // for a new preview. Positions that are not current, or not this account's,
 // cannot show the cover, and the order waits for a current read.
-func uncoveredShortBlocker(pos *rpc.PositionsResult, scope brokerStateScope, draft rpc.OrderDraft, inv protectiveExitInventory) *rpc.TradingBlocker {
+func uncoveredShortBlocker(pos *rpc.PositionsResult, scope stateio.BrokerScope, draft rpc.OrderDraft, inv protectiveExitInventory) *rpc.TradingBlocker {
 	underlying := normSym(draft.Contract.Symbol)
 	option := strings.EqualFold(strings.TrimSpace(draft.Contract.SecType), "OPT")
 	if draft.StrategyGroup != nil || draft.Quantity <= 0 || draft.Contract.ConID <= 0 || underlying == "" || (!option && !isStockLikeRiskSecType(draft.Contract.SecType)) {
@@ -196,7 +197,7 @@ func (s *Server) uncoveredShortRefusal(ctx context.Context, status rpc.TradingSt
 	if skip {
 		return nil
 	}
-	scope := recordScope(status.Broker, status.Account, status.Mode)
+	scope := stateio.RecordScope(status.Broker, status.Account, status.Mode)
 	// The working orders are read fresh here, at preview and again at the
 	// send; the order being changed is left out of them.
 	var inv protectiveExitInventory
@@ -229,7 +230,7 @@ func (s *Server) uncoveredShortRefusal(ctx context.Context, status rpc.TradingSt
 // held short call does. When symbol is non-empty only that underlying is
 // added; empty adds every underlying. A working sale of a held long call is
 // workingCoverChanges'. Sold puts need no shares and are left out.
-func withPendingSoldCalls(pos *rpc.PositionsResult, symbol string, scope brokerStateScope, orders []ibkrlib.OrderLifecycleEvent, staged []rpc.StagedOrder) *rpc.PositionsResult {
+func withPendingSoldCalls(pos *rpc.PositionsResult, symbol string, scope stateio.BrokerScope, orders []ibkrlib.OrderLifecycleEvent, staged []rpc.StagedOrder) *rpc.PositionsResult {
 	if pos == nil {
 		return pos
 	}
@@ -275,7 +276,7 @@ func withPendingSoldCalls(pos *rpc.PositionsResult, symbol string, scope brokerS
 // populates) the shared open-order read. Fails closed when a connected broker
 // (or open-order test seam) cannot read open orders or when the staging record
 // cannot be read.
-func (s *Server) positionsWithPendingSoldCalls(ctx context.Context, pos *rpc.PositionsResult, scope brokerStateScope, book *protectiveExitBook) (*rpc.PositionsResult, error) {
+func (s *Server) positionsWithPendingSoldCalls(ctx context.Context, pos *rpc.PositionsResult, scope stateio.BrokerScope, book *protectiveExitBook) (*rpc.PositionsResult, error) {
 	if s == nil || pos == nil {
 		return pos, nil
 	}

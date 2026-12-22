@@ -6,11 +6,12 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"testing"
+	"time"
+
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
-	"testing"
-	"time"
 )
 
 func TestRetainedIntradayHistoryUpgrade(t *testing.T) {

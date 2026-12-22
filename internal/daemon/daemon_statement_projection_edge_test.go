@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	edgecore "github.com/osauer/canary/v4/internal/edge"
 	"github.com/osauer/canary/v4/internal/flexstmt"
 )
@@ -91,7 +92,7 @@ func TestProjectedEmptyOpenPositionsSnapshotRetractsOlderAnchor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	statements, err := edgeStatementsFromProjection(corestore.StatementProjectionSnapshot{Records: records, EquityDays: days}, brokerStateScope{Account: account})
+	statements, err := edgeStatementsFromProjection(corestore.StatementProjectionSnapshot{Records: records, EquityDays: days}, stateio.BrokerScope{Account: account})
 	if err != nil {
 		t.Fatal(err)
 	}

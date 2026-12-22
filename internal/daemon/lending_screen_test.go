@@ -4,10 +4,11 @@
 package daemon
 
 import (
-	"github.com/osauer/canary/v4/internal/rpc"
 	"math"
 	"testing"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 func TestLendingScreenRanksFullFeedAndExcludesKnown(t *testing.T) {

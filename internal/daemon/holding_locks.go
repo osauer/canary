@@ -13,6 +13,7 @@ import (
 	"slices"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
 )
@@ -142,7 +143,7 @@ func (s *Server) acceptHoldingLocks(ctx context.Context, requestID string, saved
 		return nil, fmt.Errorf("holding locks durability unavailable")
 	}
 	out := rpc.HoldingLocks{Version: 1, Locks: []rpc.HoldingLock{}, RequestID: requestID, SavedRevision: savedRevision, Replay: replay}
-	err := s.coreStore.WithAcceptedStateDocument(ctx, daemonStateScope, stateKindHoldingLocks, func(doc corestore.StateDocument, found bool) error {
+	err := s.coreStore.WithAcceptedStateDocument(ctx, stateio.DaemonStateScope, stateKindHoldingLocks, func(doc corestore.StateDocument, found bool) error {
 		if found {
 			var data holdingLocksDocument
 			if err := decodeStrictPlatformSettingsJSON(doc.JSON, &data); err != nil || data.Version != 1 || doc.Revision <= 0 {
@@ -199,7 +200,7 @@ func (s *Server) handleHoldingLocksReplace(ctx context.Context, req *rpc.Request
 	requestDigest := hex.EncodeToString(digest[:])
 	idHash := sha256.Sum256([]byte(in.RequestID))
 	eventKey := "holding_locks:" + hex.EncodeToString(idHash[:])
-	event, found, err := s.coreStore.GetEvent(ctx, daemonStateScope, eventKey)
+	event, found, err := s.coreStore.GetEvent(ctx, stateio.DaemonStateScope, eventKey)
 	if err != nil {
 		return nil, fmt.Errorf("holding locks receipt unavailable")
 	}
@@ -254,8 +255,8 @@ func (s *Server) handleHoldingLocksReplace(ctx context.Context, req *rpc.Request
 		revision++
 	}
 	rawReceipt, _ := json.Marshal(holdingLocksReceipt{Version: 1, Request: in, RequestDigest: requestDigest, SavedRevision: revision})
-	input := corestore.EventInput{ScopeKey: daemonStateScope, EventKey: eventKey, Type: holdingLocksReceiptType, Action: coreEventActionUpdate, Origin: rpc.OrderOriginAgent, OccurredAt: s.orderNow().UTC(), PayloadJSON: rawReceipt}
-	cas := corestore.StateDocumentCAS{ScopeKey: daemonStateScope, Kind: stateKindHoldingLocks, ExpectedRevision: current.Revision}
+	input := corestore.EventInput{ScopeKey: stateio.DaemonStateScope, EventKey: eventKey, Type: holdingLocksReceiptType, Action: coreEventActionUpdate, Origin: rpc.OrderOriginAgent, OccurredAt: s.orderNow().UTC(), PayloadJSON: rawReceipt}
+	cas := corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: stateKindHoldingLocks, ExpectedRevision: current.Revision}
 	if changed {
 		cas.JSON, _ = json.Marshal(holdingLocksDocument{Version: 1, Locks: nextLocks, AutomaticLocks: nextAutomatic, AutomaticLocksInitialized: initialized})
 		_, _, err = s.coreStore.CompareAndSwapStateDocumentWithEvents(ctx, cas, []corestore.EventInput{input})

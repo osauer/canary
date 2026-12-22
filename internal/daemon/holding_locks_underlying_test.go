@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/mandate"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -86,7 +87,7 @@ func TestHoldingLockByNameHoldsTheAutomaticSweeps(t *testing.T) {
 	e := &proposalEngine{server: s}
 	book := budgetTestBook()
 	run := func() map[int]rpc.TradeProposal {
-		rows, _ := e.budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, budgetLatchedInput(), nil, book, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, optionExitTestTime())
+		rows, _ := e.budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, budgetLatchedInput(), nil, book, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, optionExitTestTime())
 		return budgetRowsByConID(rows)
 	}
 	policy = budgetTestPolicy(rpc.BudgetReductionModeActive, 20, 15)
@@ -111,7 +112,7 @@ func TestHoldingLockByNameHoldsTheAutomaticSweeps(t *testing.T) {
 func TestHoldingLocksLegacyListFoldsByName(t *testing.T) {
 	s, core, _ := watchlistServer(t)
 	legacy := `{"version":1,"locks":[{"con_id":801,"symbol":"SYNL","role":"core"},{"con_id":802,"symbol":"SYNL","role":"hedge"},{"con_id":899,"symbol":"SYNR","role":"core"}]}`
-	if _, err := core.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: daemonStateScope, Kind: stateKindHoldingLocks, JSON: []byte(legacy)}); err != nil {
+	if _, err := core.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: stateKindHoldingLocks, JSON: []byte(legacy)}); err != nil {
 		t.Fatal(err)
 	}
 	locks, err := s.holdingLocks(t.Context())
@@ -140,7 +141,7 @@ func TestHoldingLocksLegacyListFoldsByName(t *testing.T) {
 	if err != nil || next.Revision != locks.Revision+1 || len(next.Locks) != 1 || next.Locks[0].Symbol != "SYNL" {
 		t.Fatalf("saving a change = %+v err %v", next, err)
 	}
-	doc, found, err := core.GetStateDocument(t.Context(), daemonStateScope, stateKindHoldingLocks)
+	doc, found, err := core.GetStateDocument(t.Context(), stateio.DaemonStateScope, stateKindHoldingLocks)
 	if err != nil || !found || strings.Contains(string(doc.JSON), "801") {
 		t.Fatalf("stored list after a change = %s (found %v err %v), want the folded form", doc.JSON, found, err)
 	}

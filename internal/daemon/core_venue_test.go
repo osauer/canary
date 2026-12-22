@@ -242,7 +242,7 @@ func TestProtectionLeavesTheCoreToTheForcedReduction(t *testing.T) {
 	revision = rig.install(coreStop, otherStop, reduction)
 	rig.cycle()
 	rig.noRecord(coreStop.Key, revision)
-	if rec := rig.record(reduction.Key, revision); rec.State != rpc.TradeProposalAutomaticPending || rec.Bucket != preAuthorisedBucketMandateReduction {
+	if rec := rig.record(reduction.Key, revision); rec.State != rpc.TradeProposalAutomaticPending || rec.Bucket != rpc.PreAuthorisedBucketMandateReduction {
 		t.Fatalf("the forced reduction on the core line: %+v", rec)
 	}
 	for _, p := range rig.engine.Snapshot(false).Proposals {

@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -40,7 +42,7 @@ type stampLoopFeed struct {
 	failProjections bool
 }
 
-func (f *stampLoopFeed) refresh(context.Context) (*rpc.RegimeSnapshotResult, bool, regimeSnapshotAfterPublishFunc, error) {
+func (f *stampLoopFeed) refresh(context.Context) (*rpc.RegimeSnapshotResult, bool, regimecore.SnapshotAfterPublishFunc, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.next == nil {
@@ -50,7 +52,7 @@ func (f *stampLoopFeed) refresh(context.Context) (*rpc.RegimeSnapshotResult, boo
 	f.next = nil
 	if f.failProjections {
 		f.failProjections = false
-		return snapshot, true, func(context.Context, regimeSnapshotPublication) error { return errors.New("projection failed") }, nil
+		return snapshot, true, func(context.Context, regimecore.SnapshotPublication) error { return errors.New("projection failed") }, nil
 	}
 	return snapshot, true, nil, nil
 }
@@ -70,7 +72,7 @@ func stampLoopDaemonAt(t *testing.T, path string, now time.Time) *Server {
 	s := stampTestServer(t, path, &now)
 	daemonContext, stop := context.WithCancel(context.Background())
 	t.Cleanup(stop)
-	cache, err := loadRegimeSnapshotCache(t.Context(), daemonContext, s.coreStore, regimeSnapshotCacheOptions{
+	cache, err := regimecore.LoadSnapshotCache(t.Context(), daemonContext, s.coreStore, regimecore.SnapshotCacheOptions{
 		FreshFor: time.Hour, RefreshTimeout: 5 * time.Second, FailureRetryAfter: time.Millisecond,
 	})
 	if err != nil {
@@ -180,11 +182,11 @@ func stampLoopDaemonHolding(t *testing.T, snapshot *rpc.RegimeSnapshotResult, no
 	t.Helper()
 	path := filepath.Join(privateTestDir(t), "daemon.db")
 	first := stampLoopDaemonAt(t, path, now)
-	raw, _, err := encodeRegimeSnapshotDocument(snapshot)
+	raw, _, err := regimecore.EncodeSnapshotDocument(snapshot)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := first.coreStore.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: daemonStateScope, Kind: regimeSnapshotStateKind, JSON: raw}); err != nil {
+	if _, err := first.coreStore.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: regimecore.SnapshotStateKind, JSON: raw}); err != nil {
 		t.Fatal(err)
 	}
 	if err := first.coreStore.Close(); err != nil {

@@ -18,6 +18,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -100,7 +101,7 @@ func newOpportunityPolicyManager(path string, hotReload bool, interval time.Dura
 		interval = 30 * time.Second
 	}
 	return &opportunityPolicyManager{
-		path:           expandUserPath(strings.TrimSpace(path)),
+		path:           stateio.ExpandUserPath(strings.TrimSpace(path)),
 		hotReload:      hotReload,
 		reloadInterval: interval,
 		now:            now,

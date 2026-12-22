@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -165,7 +166,7 @@ func TestGammaCancelWarnsOnlyWhileTheDaemonLives(t *testing.T) {
 			cache := newGammaZeroCacheWithStore(nil, now, NewLogger(log, "info"))
 			started := make(chan struct{})
 			cache.mu.Lock()
-			job := cache.spawnJob(parent, rpc.GammaZeroScopeCombined, nySessionKey(now), now, 1, func(ctx context.Context, _ *atomic.Int32) (*rpc.GammaZeroComputed, error) {
+			job := cache.spawnJob(parent, rpc.GammaZeroScopeCombined, stateio.NYSessionKey(now), now, 1, func(ctx context.Context, _ *atomic.Int32) (*rpc.GammaZeroComputed, error) {
 				close(started)
 				<-ctx.Done()
 				return nil, ctx.Err()

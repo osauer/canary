@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -67,7 +68,7 @@ func (s *Server) automaticLocks(ctx context.Context) (rpc.HoldingLocks, error) {
 	if s == nil || s.coreStore == nil {
 		return out, fmt.Errorf("automatic locks durability unavailable")
 	}
-	err := s.coreStore.WithAcceptedStateDocument(ctx, daemonStateScope, stateKindHoldingLocks, func(doc corestore.StateDocument, found bool) error {
+	err := s.coreStore.WithAcceptedStateDocument(ctx, stateio.DaemonStateScope, stateKindHoldingLocks, func(doc corestore.StateDocument, found bool) error {
 		out.AsOf = s.orderNow().UTC()
 		if !found {
 			return nil

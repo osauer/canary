@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -93,7 +94,7 @@ type bondFactsInput struct {
 	records     *bondYieldRecords
 	views       []rpc.OrderView
 	events      map[string][]rpc.OrderEvent
-	scope       brokerStateScope
+	scope       stateio.BrokerScope
 	held        []rpc.PositionBond
 	policyISINs []string
 	now         time.Time
@@ -428,10 +429,10 @@ func bondPurchaseLots(in bondFactsInput, b *rpc.PositionBond, row rpc.PositionVi
 		if view.ConID != b.ConID || !strings.EqualFold(strings.TrimSpace(view.Action), "BUY") || !(view.Filled > 0) || !(view.AvgFillPrice > 0) {
 			continue
 		}
-		if !brokerScopedAccountMatches(view.Account, in.scope) || !brokerScopedModeMatches(view.Mode, in.scope.Mode) {
+		if !brokerScopedAccountMatches(view.Account, in.scope) || !stateio.BrokerScopedModeMatches(view.Mode, in.scope.Mode) {
 			continue
 		}
-		if brokerScopeAccountConcrete(view.Account) && brokerScopeAccountConcrete(in.scope.Account) && !strings.EqualFold(strings.TrimSpace(view.Account), strings.TrimSpace(in.scope.Account)) {
+		if stateio.BrokerScopeAccountConcrete(view.Account) && stateio.BrokerScopeAccountConcrete(in.scope.Account) && !strings.EqualFold(strings.TrimSpace(view.Account), strings.TrimSpace(in.scope.Account)) {
 			continue
 		}
 		at := bondFirstFillTime(in.events[orderViewKey(view)], view)
@@ -713,7 +714,7 @@ func (s *Server) bondYieldRecords() *bondYieldRecords {
 	defer r.mu.Unlock()
 	if !r.loaded {
 		r.loaded = true
-		if raw, ok, err := loadMarketState(s.coreStore, bondYieldRecordsScope, bondYieldRecordsKind); err == nil && ok {
+		if raw, ok, err := stateio.LoadMarketState(s.coreStore, bondYieldRecordsScope, bondYieldRecordsKind); err == nil && ok {
 			_ = json.Unmarshal(raw, &r.doc)
 		}
 	}
@@ -814,7 +815,7 @@ func (r *bondYieldRecords) save(ctx context.Context, store *corestore.Store, now
 	if err != nil {
 		return
 	}
-	if saveMarketDocument(ctx, store, bondYieldRecordsScope, bondYieldRecordsKind, raw) == nil {
+	if stateio.SaveMarketDocument(ctx, store, bondYieldRecordsScope, bondYieldRecordsKind, raw) == nil {
 		r.dirty = false
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/broker"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/pkg/futu"
 )
@@ -143,7 +144,7 @@ func (s *Server) brokerLinkBlockerCode() string {
 }
 
 // brokerReconnectAction is the next step for a session with no concrete account.
-func brokerReconnectAction(scope brokerStateScope, then string) string {
+func brokerReconnectAction(scope stateio.BrokerScope, then string) string {
 	if scope.Kind == broker.KindOpenD {
 		return "Check that OpenD is running and logged in, then " + then + "."
 	}

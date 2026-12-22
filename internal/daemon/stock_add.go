@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
@@ -608,7 +609,7 @@ var errStockAddEvidenceMoved = errors.New("account, orders or policy changed whi
 // never its own commitment. It returns the waiting staged orders for the
 // caller's own reading; an unreadable record is an error. Stock-entry
 // admission and the cash sweep's plan read commitments through it.
-func (s *Server) commitmentsWithStaged(orders []ibkrlib.OrderLifecycleEvent, queued []queuedAuthRecord, scope brokerStateScope, events []orderJournalEvent, now time.Time, endpoint, judged string) (cashSweepCommitments, []rpc.StagedOrder, error) {
+func (s *Server) commitmentsWithStaged(orders []ibkrlib.OrderLifecycleEvent, queued []queuedAuthRecord, scope stateio.BrokerScope, events []orderJournalEvent, now time.Time, endpoint, judged string) (cashSweepCommitments, []rpc.StagedOrder, error) {
 	others, fromRecord, otherEvents := s.transmittedStagedBuys(orders, events, scope, now)
 	commitments := cashSweepCommitmentsFrom(others, queued, scope, cashSweepFeeEvidence{Events: otherEvents, Now: now, Endpoint: endpoint})
 	transmittedStagedCommitments(&commitments, fromRecord)
@@ -666,7 +667,7 @@ type stagedWorkingBuy struct {
 // events of the former so their open rows are not read as unreconciled. Any
 // line edited in TWS or transmitted on a later day stays with others, where its
 // fee commitment reads unknown.
-func (s *Server) transmittedStagedBuys(orders []ibkrlib.OrderLifecycleEvent, events []orderJournalEvent, scope brokerStateScope, now time.Time) ([]ibkrlib.OrderLifecycleEvent, []stagedWorkingBuy, []orderJournalEvent) {
+func (s *Server) transmittedStagedBuys(orders []ibkrlib.OrderLifecycleEvent, events []orderJournalEvent, scope stateio.BrokerScope, now time.Time) ([]ibkrlib.OrderLifecycleEvent, []stagedWorkingBuy, []orderJournalEvent) {
 	if s == nil || s.orders.orderStaging == nil || s.orders.orderStaging.unreadableRefusal() != nil {
 		return orders, nil, events
 	}
@@ -703,7 +704,7 @@ func (s *Server) transmittedStagedBuys(orders []ibkrlib.OrderLifecycleEvent, eve
 // A staged line sits editable in TWS before and after Transmit; any edit to
 // quantity, price, order type, TIF, session, algorithm or contract invalidates
 // the recorded commission bound.
-func stagedWorkingOrderMatchesRecord(r rpc.StagedOrder, o ibkrlib.OrderLifecycleEvent, ref string, scope brokerStateScope, now time.Time) bool {
+func stagedWorkingOrderMatchesRecord(r rpc.StagedOrder, o ibkrlib.OrderLifecycleEvent, ref string, scope stateio.BrokerScope, now time.Time) bool {
 	if r.State != rpc.StagedOrderTransmitted || r.FeeUpper == nil || ref == "" || r.OrderRef != ref || r.OrderID != o.OrderID ||
 		!o.ClientIDPresent || r.ClientID != o.ClientID || !strings.EqualFold(r.Account, o.Account) || !strings.EqualFold(r.Account, scope.Account) {
 		return false
@@ -770,7 +771,7 @@ func stagedOrderEvents(staged []rpc.StagedOrder) []ibkrlib.OrderLifecycleEvent {
 	return out
 }
 
-func stockAddPending(in *risk.StockAddInput, orders []ibkrlib.OrderLifecycleEvent, ledger map[string]cashSweepLedgerRow, contract rpc.ContractParams, scope brokerStateScope) error {
+func stockAddPending(in *risk.StockAddInput, orders []ibkrlib.OrderLifecycleEvent, ledger map[string]cashSweepLedgerRow, contract rpc.ContractParams, scope stateio.BrokerScope) error {
 	// Stops must be covered by filled shares, never by another pending buy.
 	held := map[int]float64{}
 	reservedSells := map[int]float64{}
@@ -946,7 +947,7 @@ func stockAddAccountFingerprint(broker *orderPreviewBrokerAuthority) string {
 	return fmt.Sprintf("%x", sha256.Sum256(b))
 }
 
-func (s *Server) stockAddQueuedInstruction(scope brokerStateScope, admissions ...*ownerQueueAdmission) bool {
+func (s *Server) stockAddQueuedInstruction(scope stateio.BrokerScope, admissions ...*ownerQueueAdmission) bool {
 	if s.engines.tradeProposals == nil {
 		return false
 	}

@@ -6,6 +6,7 @@ package daemon
 import (
 	"testing"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/mandate"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -24,8 +25,8 @@ func TestNamedProposalPlanMarksUnavailableMeasurementUnpriced(t *testing.T) {
 					s.engines.mandateVerdicts.set(result, input, at, fp, false, s.captureMandateBookBinding())
 				}
 			}
-			scope := brokerStateScope{Account: "synthetic", Mode: rpc.AccountModePaper}
-			s.engines.tradeProposals = &proposalEngine{server: s, scope: func() brokerStateScope { return scope }, snapshot: rpc.TradeProposalSnapshot{Kind: rpc.TradeProposalSnapshotKind, AccountID: scope.Account, AccountMode: scope.Mode, Proposals: []rpc.TradeProposal{{Key: "rr-SPY", Revision: "r1", State: "generated", Bucket: rpc.TradeProposalBucketRiskReduction, Action: rpc.OrderActionSell, Quantity: 40, Symbol: "SPY", SecType: "STK", OrderType: rpc.OrderTypeLMT, Contract: rpc.ContractParams{ConID: 9101, Symbol: "SPY", SecType: "STK", Currency: "EUR"}}}}}
+			scope := stateio.BrokerScope{Account: "synthetic", Mode: rpc.AccountModePaper}
+			s.engines.tradeProposals = &proposalEngine{server: s, scope: func() stateio.BrokerScope { return scope }, snapshot: rpc.TradeProposalSnapshot{Kind: rpc.TradeProposalSnapshotKind, AccountID: scope.Account, AccountMode: scope.Mode, Proposals: []rpc.TradeProposal{{Key: "rr-SPY", Revision: "r1", State: "generated", Bucket: rpc.TradeProposalBucketRiskReduction, Action: rpc.OrderActionSell, Quantity: 40, Symbol: "SPY", SecType: "STK", OrderType: rpc.OrderTypeLMT, Contract: rpc.ContractParams{ConID: 9101, Symbol: "SPY", SecType: "STK", Currency: "EUR"}}}}}
 			if state == "unpriceable row scenario" {
 				row := &s.engines.tradeProposals.snapshot.Proposals[0]
 				row.Symbol, row.Contract.Symbol, row.Contract.ConID, row.LimitPrice = "SYNNEW", "SYNNEW", 9991, new(20.0)

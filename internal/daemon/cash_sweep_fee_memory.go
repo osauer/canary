@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -71,7 +72,7 @@ func (m *cashSweepFeeMemory) bindCore(ctx context.Context, core *corestore.Store
 }
 
 func loadCashSweepFeeRates(ctx context.Context, core *corestore.Store) (map[string]cashSweepFeeRate, int64, error) {
-	doc, ok, err := core.GetStateDocument(ctx, daemonStateScope, cashSweepFeeRatesKind)
+	doc, ok, err := core.GetStateDocument(ctx, stateio.DaemonStateScope, cashSweepFeeRatesKind)
 	if err != nil || !ok {
 		return map[string]cashSweepFeeRate{}, 0, err
 	}
@@ -109,7 +110,7 @@ func (m *cashSweepFeeMemory) note(ctx context.Context, key string, rate cashSwee
 		if err != nil {
 			return err
 		}
-		doc, err := m.core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: daemonStateScope, Kind: cashSweepFeeRatesKind, ExpectedRevision: m.revision, JSON: raw})
+		doc, err := m.core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: cashSweepFeeRatesKind, ExpectedRevision: m.revision, JSON: raw})
 		if err == nil {
 			m.revision = doc.Revision
 			return nil

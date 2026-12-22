@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/briefview"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -99,7 +100,7 @@ func TestBriefNarrativeMentionsPinsOnlyWhenSignoffMatters(t *testing.T) {
 		BriefRowState: rpc.BriefRowState{Status: rpc.BriefStatusOK, Detail: "1 sibling-policy pin(s) differ from live; sign-off is not required"},
 		Rows:          rows,
 	}}}
-	if got := narrativeText(composeBriefNarrative(informational)); strings.Contains(got, "pin") {
+	if got := narrativeText(briefview.ComposeNarrative(informational)); strings.Contains(got, "pin") {
 		t.Fatalf("informational pins leaked into the narrative: %q", got)
 	}
 
@@ -108,7 +109,7 @@ func TestBriefNarrativeMentionsPinsOnlyWhenSignoffMatters(t *testing.T) {
 		Rows:            rows,
 		SignoffRequired: true,
 	}}}
-	if got := narrativeText(composeBriefNarrative(strict)); !strings.Contains(got, "not match") {
+	if got := narrativeText(briefview.ComposeNarrative(strict)); !strings.Contains(got, "not match") {
 		t.Fatalf("required sign-off drift lost its narrative sentence: %q", got)
 	}
 }

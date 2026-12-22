@@ -4,32 +4,19 @@
 package regimecore
 
 import (
-	"context"
 	"errors"
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/daemon/corestore"
-	"github.com/osauer/canary/v4/internal/daemon/earnings"
-	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 const (
-	daemonStateScope             = stateio.DaemonStateScope
-	fredSeriesCP3M               = "RIFSPPFAAD90NB"
-	fredSeriesTBill3M            = "DTB3"
-	gammaPublicationWindow       = 30 * time.Minute
-	marketAuthorityWriteAttempts = stateio.MarketAuthorityWriteAttempts
-	sourceRefusalRetry           = earnings.SourceRefusalRetry
-	sourceRefusalRetryMax        = earnings.SourceRefusalRetryMax
+	FREDSeriesCP3M    = "RIFSPPFAAD90NB"
+	FREDSeriesTBill3M = "DTB3"
 )
-
-func sourceRefusalBackoff(previousWait time.Duration) time.Duration {
-	return earnings.SourceRefusalBackoff(previousWait)
-}
 
 // RowPolicy is one row's classification + confirmation-policy output:
 // the post-hysteresis band the row serves, plus the eligibility and
@@ -43,21 +30,29 @@ type RowPolicy struct {
 	ExitHeld    bool
 }
 
-type regimeRowPolicy = RowPolicy
-
 func normSym(s string) string {
 	return strings.ToUpper(strings.TrimSpace(s))
 }
 
-func newYorkLocation() *time.Location {
-	return stateio.NYLocation()
-}
-
-func nySessionKey(now time.Time) string {
-	return stateio.NYSessionKey(now)
-}
-
-func firmTickQuality(observedAt, now time.Time, dataType, source string) *rpc.Quality {
+// FirmTickQuality builds a Quality for a value that came directly from
+// a gateway tick. FreshnessClass tracks live vs frozen based on the
+// data-type the gateway labelled the subscription with; Confidence is
+// "firm" because the value is a direct gateway measurement (not
+// computed from history or a model).
+//
+// AsOf carries observedAt, the instant the tick arrived, so a live
+// subscription that has gone quiet reads as a growing age rather than as
+// snapshot-build time. Two inputs are refused rather than served: a zero
+// observedAt, which would otherwise have to be invented, and a stamp ahead of
+// the daemon clock, which is untrusted broker-adjacent data. Both leave AsOf
+// zero, which regimeTickQualityClass reads as unusable — absent provenance
+// keeps the conservative treatment instead of claiming a fresh observation.
+//
+// now must be read when the quality is built, not when the fetcher started: a
+// tick arrives during the several-second subscribe window that follows, so an
+// earlier clock makes every live observation look future-dated and every
+// served as_of collapses to zero.
+func FirmTickQuality(observedAt, now time.Time, dataType, source string) *rpc.Quality {
 	cls := rpc.FreshnessLive
 	if !rpc.IsLiveDataType(dataType) {
 		cls = rpc.FreshnessFrozen
@@ -73,7 +68,7 @@ func firmTickQuality(observedAt, now time.Time, dataType, source string) *rpc.Qu
 	}
 }
 
-func historyBarAsOf(bar ibkrlib.HistoricalBar, fallback time.Time) time.Time {
+func HistoryBarAsOf(bar ibkrlib.HistoricalBar, fallback time.Time) time.Time {
 	if !bar.Time.IsZero() {
 		return bar.Time
 	}
@@ -86,7 +81,13 @@ func historyBarAsOf(bar ibkrlib.HistoricalBar, fallback time.Time) time.Time {
 	return fallback
 }
 
-func historyBarSessionDate(bar ibkrlib.HistoricalBar) string {
+// HistoryBarSessionDate returns the bar's trading-session date label as
+// YYYY-MM-DD. The HMDS Date string is authoritative (it is the session
+// label as the gateway reported it); the date of bar.Time in its own
+// location is the fallback. No zone conversion happens here — shifting
+// a UTC-midnight stamp into market time would relabel the bar onto the
+// prior NY date. "" means unlabelable.
+func HistoryBarSessionDate(bar ibkrlib.HistoricalBar) string {
 	raw := strings.TrimSpace(bar.Date)
 	for _, layout := range []string{"2006-01-02", "20060102"} {
 		if t, err := time.ParseInLocation(layout, raw, time.UTC); err == nil {
@@ -99,11 +100,15 @@ func historyBarSessionDate(bar ibkrlib.HistoricalBar) string {
 	return ""
 }
 
-func gammaOperationalCadence(env *rpc.GammaZeroSPXResult, now time.Time) string {
+// GammaOperationalCadence separates process continuity from trading
+// rankability. A prior-session result can be the expected last completed
+// compute before the next options session while remaining context-only for
+// regime confirmation.
+func GammaOperationalCadence(env *rpc.GammaZeroSPXResult, now time.Time) string {
 	if env == nil || env.Result == nil || env.Result.AsOf.IsZero() {
 		return rpc.DataCadenceNoLastGood
 	}
-	completedDate, current, ok := lastCompletedOptionsSession(now)
+	completedDate, current, ok := LastCompletedOptionsSession(now)
 	if !ok {
 		return rpc.DataCadenceUnknown
 	}
@@ -124,11 +129,25 @@ func gammaOperationalCadence(env *rpc.GammaZeroSPXResult, now time.Time) string 
 	}
 }
 
-func gammaPublicationPending(env *rpc.GammaZeroSPXResult, now time.Time) bool {
+// GammaPublicationWindow bounds how long after the options open a
+// last-completed-session gamma result may still be the newest that exists.
+// A current-session compute takes about nine minutes; 30 minutes covers a slow
+// open (contention, cold cache, pacing) including one retry, and the served
+// result cannot confirm anything for the whole window, so the only cost of the
+// bound is how long a hung or never-kicked compute stays invisible.
+const GammaPublicationWindow = 30 * time.Minute
+
+// GammaPublicationPending reports whether the served result is the immediately
+// prior completed options session while a current-session compute is in flight
+// inside the bounded window that opens with the session. It mirrors
+// spx.PublicationPending: the typed in-flight marker is required, so a compute
+// that never started — or one that hung past the deadline — is overdue rather
+// than pending.
+func GammaPublicationPending(env *rpc.GammaZeroSPXResult, now time.Time) bool {
 	if env == nil || env.Result == nil || env.Result.AsOf.IsZero() || !env.Refreshing {
 		return false
 	}
-	completedDate, current, ok := lastCompletedOptionsSession(now)
+	completedDate, current, ok := LastCompletedOptionsSession(now)
 	if !ok || !current.IsOpen || current.Open.IsZero() {
 		return false
 	}
@@ -139,19 +158,22 @@ func gammaPublicationPending(env *rpc.GammaZeroSPXResult, now time.Time) bool {
 	if env.Result.AsOf.In(ny).Format("2006-01-02") != completedDate {
 		return false
 	}
-	return !now.Before(current.Open) && now.Before(current.Open.Add(gammaPublicationWindow))
+	return !now.Before(current.Open) && now.Before(current.Open.Add(GammaPublicationWindow))
 }
 
-func lastCompletedOptionsSession(now time.Time) (string, marketcal.Session, bool) {
-	return lastCompletedMarketSession(now, marketcal.MarketUSOptions)
+func LastCompletedOptionsSession(now time.Time) (string, marketcal.Session, bool) {
+	return LastCompletedMarketSession(now, marketcal.MarketUSOptions)
 }
 
-func lastCompletedMarketSession(now time.Time, market marketcal.Market) (string, marketcal.Session, bool) {
-	completed, current, ok := lastCompletedMarketSessionWindow(now, market)
+func LastCompletedMarketSession(now time.Time, market marketcal.Market) (string, marketcal.Session, bool) {
+	completed, current, ok := LastCompletedMarketSessionWindow(now, market)
 	return completed.Date, current, ok
 }
 
-func lastCompletedMarketSessionWindow(now time.Time, market marketcal.Market) (marketcal.Session, marketcal.Session, bool) {
+// LastCompletedMarketSessionWindow is LastCompletedMarketSession with the
+// completed session's own open/close window, for callers that must compare
+// against the session boundary rather than the calendar date.
+func LastCompletedMarketSessionWindow(now time.Time, market marketcal.Market) (marketcal.Session, marketcal.Session, bool) {
 	if now.IsZero() {
 		now = time.Now()
 	}
@@ -180,26 +202,14 @@ func lastCompletedMarketSessionWindow(now time.Time, market marketcal.Market) (m
 	return marketcal.Session{}, current, false
 }
 
-func loadMarketState(store *corestore.Store, scopeKey, kind string) ([]byte, bool, error) {
-	return stateio.LoadMarketState(store, scopeKey, kind)
-}
-
-func saveMarketState(store *corestore.Store, scopeKey, stateKind string, input corestore.ObservationInput) error {
-	return stateio.SaveMarketState(store, scopeKey, stateKind, input)
-}
-
-func saveMarketStateContext(ctx context.Context, store *corestore.Store, scopeKey, stateKind string, input corestore.ObservationInput) error {
-	return stateio.SaveMarketStateContext(ctx, store, scopeKey, stateKind, input)
-}
-
-func validateRegimeSnapshotPublication(publication regimeSnapshotPublication) error {
+func ValidateSnapshotPublication(publication SnapshotPublication) error {
 	if publication.Revision <= 0 || publication.PublishedAt.IsZero() || publication.Fingerprint.Key == "" || publication.Fingerprint.Version == "" {
 		return errors.New("regime snapshot publication identity is incomplete")
 	}
 	return nil
 }
 
-func hasAnyRegimeSnapshotPublicationIdentity(publication regimeSnapshotPublication) bool {
+func HasAnySnapshotPublicationIdentity(publication SnapshotPublication) bool {
 	return publication.Revision != 0 || !publication.PublishedAt.IsZero() ||
 		publication.Fingerprint.Version != "" || publication.Fingerprint.Key != ""
 }

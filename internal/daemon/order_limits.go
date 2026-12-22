@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -36,7 +37,7 @@ const orderLimitsNLVRefreshBudget = 4 * time.Second
 // orderLimitsNLVReading is the latest current account reading of net
 // liquidation value, kept for the order cap.
 type orderLimitsNLVReading struct {
-	scope brokerStateScope
+	scope stateio.BrokerScope
 	base  string
 	value float64
 	asOf  time.Time

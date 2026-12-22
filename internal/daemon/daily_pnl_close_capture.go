@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -35,7 +36,7 @@ const dailyPnLCloseCaptureWindow = 10 * time.Minute
 // dailyPnLScopeSource is the broker-scope identity behind the daily P&L
 // observation authority and the close-capture authority. It is persisted only
 // as an opaque fingerprint (dailyPnLObservationSourceKey).
-func dailyPnLScopeSource(scope brokerStateScope) string {
+func dailyPnLScopeSource(scope stateio.BrokerScope) string {
 	return scope.Mode + "|" + strings.TrimSpace(scope.KeyAccount())
 }
 
@@ -76,7 +77,7 @@ func (a *dailyPnLCloseCaptureAuthority) bindCore(ctx context.Context, core *core
 	if a == nil || core == nil {
 		return fmt.Errorf("daily P&L close-capture SQLite authority is unavailable")
 	}
-	doc, ok, err := core.GetStateDocument(ctx, daemonStateScope, dailyPnLCloseCaptureStateKind)
+	doc, ok, err := core.GetStateDocument(ctx, stateio.DaemonStateScope, dailyPnLCloseCaptureStateKind)
 	if err != nil {
 		return fmt.Errorf("load Daily P&L close-capture authority: %w", err)
 	}
@@ -91,7 +92,7 @@ func (a *dailyPnLCloseCaptureAuthority) bindCore(ctx context.Context, core *core
 	} else {
 		raw, _ := json.Marshal(state)
 		doc, err = core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
-			ScopeKey: daemonStateScope, Kind: dailyPnLCloseCaptureStateKind, JSON: raw,
+			ScopeKey: stateio.DaemonStateScope, Kind: dailyPnLCloseCaptureStateKind, JSON: raw,
 		})
 		if err != nil {
 			return fmt.Errorf("initialize Daily P&L close-capture authority: %w", err)
@@ -130,7 +131,7 @@ func (a *dailyPnLCloseCaptureAuthority) capture(ctx context.Context, source stri
 			return fmt.Errorf("encode Daily P&L close-capture authority: %w", err)
 		}
 		saved, err := a.core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
-			ScopeKey: daemonStateScope, Kind: dailyPnLCloseCaptureStateKind, ExpectedRevision: a.revision, JSON: raw,
+			ScopeKey: stateio.DaemonStateScope, Kind: dailyPnLCloseCaptureStateKind, ExpectedRevision: a.revision, JSON: raw,
 		})
 		if err != nil {
 			return fmt.Errorf("persist Daily P&L close-capture authority: %w", err)

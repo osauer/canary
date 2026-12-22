@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
@@ -60,7 +62,7 @@ func (s *Server) handleDeskOverridePrepare(_ context.Context, req *rpc.Request) 
 	if s.policies.riskPolicies == nil || s.policies.riskCapital == nil {
 		return rpc.DeskOverridePrepared{}, errBadRequest("the risk policy is unavailable, so no override can be granted")
 	}
-	control, reason, err := validateOverride(rpc.OverrideParams{Control: in.Control, Reason: in.Reason, Hours: in.Hours}, s.policies.riskPolicies.snapshot().policy)
+	control, reason, err := riskcapital.ValidateOverride(rpc.OverrideParams{Control: in.Control, Reason: in.Reason, Hours: in.Hours}, s.policies.riskPolicies.snapshot().policy)
 	if err != nil {
 		return rpc.DeskOverridePrepared{}, errBadRequest(err.Error())
 	}
@@ -107,11 +109,11 @@ func (s *Server) handleDeskOverrideConfirm(_ context.Context, req *rpc.Request) 
 		return nil, &rpc.Error{Code: rpc.CodeConfirmationUnverifiable, Message: "Canary could not verify your device's confirmation: " + err.Error() + ". No override was granted."}
 	}
 	scope := s.currentBrokerStateScope()
-	if !sameBrokerScope(scope, recordScope(terms.Broker, terms.AccountID, terms.AccountMode)) {
+	if !sameBrokerScope(scope, stateio.RecordScope(terms.Broker, terms.AccountID, terms.AccountMode)) {
 		return nil, errBadRequest("the selected broker account differs from the one the override names; review it again")
 	}
 	p := rpc.OverrideParams{Control: terms.Control, Reason: terms.Reason, Hours: terms.Hours}
-	g := consoleOverrideGrant{TermsID: terms.ID, DeskActionID: in.Confirmation.DeskActionID, Verified: verified}
+	g := riskcapital.ConsoleOverrideGrant{TermsID: terms.ID, DeskActionID: in.Confirmation.DeskActionID, Verified: verified}
 	if now := s.nowUTC(); !now.Before(terms.ConfirmBefore) || terms.ConfirmBefore.After(now.Add(deskOverrideConfirmWindow)) {
 		// A retry of terms that already granted answers with that grant.
 		if rec, ok := s.policies.riskCapital.ConsoleOverrideByTerms(scope, g.TermsID); ok {

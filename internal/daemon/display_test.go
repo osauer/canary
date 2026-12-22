@@ -10,6 +10,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/broker"
 	brokerIBKR "github.com/osauer/canary/v4/internal/broker/ibkr"
+	"github.com/osauer/canary/v4/internal/daemon/earnings"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkr "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -87,11 +88,11 @@ type displayTransport struct{ subscribes, cancels int }
 
 func TestDisplayUniverseHonoursReviewedTerminalStock(t *testing.T) {
 	const deadConID = 900201
-	record := earningsTerminalRecord{Contract: earningsTerminalContract{ConID: deadConID, Symbol: "SYNTHDEAD", SecType: "STK"}, Classification: earningsTerminalClassEquityCancelled,
+	record := earnings.TerminalRecord{Contract: earnings.TerminalContract{ConID: deadConID, Symbol: "SYNTHDEAD", SecType: "STK"}, Classification: earnings.TerminalClassEquityCancelled,
 		EffectiveDate: "2026-08-01", VerifiedAt: terminalImportBase.Add(-time.Hour), RevalidateAfter: terminalImportBase.Add(24 * time.Hour)}
 	s := &Server{
 		earningsState: earningsRuntime{
-			earningsTerminal: newTerminalStoreForTest(2, terminalImportBase, record),
+			earningsTerminal: earnings.NewTerminalStoreForTest(2, terminalImportBase, record),
 		},
 	}
 	stock := ibkr.Contract{ConID: deadConID, Symbol: "SYNTHDEAD", SecType: "STK", Currency: "USD"}

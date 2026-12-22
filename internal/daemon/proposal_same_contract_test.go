@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -23,16 +24,16 @@ import (
 // sameContractInventory seams the broker's complete, current open-order
 // inventory (Server.brokerOpenOrderInventory) to orders in the synthetic
 // account.
-func sameContractInventory(orders ...ibkrlib.OrderLifecycleEvent) func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
-	return func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
-		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: optionExitTestTime(), Orders: orders}, brokerStateScope{Account: "DU1234567", Mode: rpc.AccountModeLive}, nil
+func sameContractInventory(orders ...ibkrlib.OrderLifecycleEvent) func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
+	return func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
+		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: optionExitTestTime(), Orders: orders}, stateio.BrokerScope{Account: "DU1234567", Mode: rpc.AccountModeLive}, nil
 	}
 }
 
 // unavailableInventory is an inventory the broker could not supply complete
 // and current.
-func unavailableInventory(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
-	return ibkrlib.OpenOrderSnapshot{}, brokerStateScope{}, errBrokerOpenOrderInventoryUnavailable
+func unavailableInventory(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
+	return ibkrlib.OpenOrderSnapshot{}, stateio.BrokerScope{}, errBrokerOpenOrderInventoryUnavailable
 }
 
 // workingOrder is an order still working at the broker for qty of conID.
@@ -113,7 +114,7 @@ func budgetThetaFixture(t *testing.T) (*proposalEngine, protectionPolicy, *rpc.P
 
 func generateSameContract(t *testing.T, engine *proposalEngine, policy protectionPolicy, pos *rpc.PositionsResult, now time.Time) []rpc.TradeProposal {
 	t.Helper()
-	rows, _ := engine.generate(context.Background(), policy, rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now)
+	rows, _ := engine.generate(context.Background(), policy, rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 	return rows
 }
 
@@ -263,7 +264,7 @@ func TestSameContractWorkingOrderBlocksReductionRows(t *testing.T) {
 	elsewhere.Account = "DU7654321"
 	untyped := workingOrder(601, "", rpc.OrderActionSell, 5, rpc.OrderTypeLMT)
 	for name, tc := range map[string]struct {
-		inventory func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error)
+		inventory func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error)
 		want      string
 	}{
 		"hand-placed partial sale":    {sameContractInventory(workingOrder(601, "OPT", rpc.OrderActionSell, 1, rpc.OrderTypeLMT)), "existing_reduction_order"},
@@ -428,7 +429,7 @@ func TestSameContractEndedAutomaticRowNeverStrandsTheOthers(t *testing.T) {
 			e.automatic.records = map[string]*automaticSubmissionRecord{}
 		}
 		e.automatic.records[automaticRecordKey(exitKey, "r1")] = &automaticSubmissionRecord{Version: automaticDocumentVersion, Key: exitKey, Revision: "r1",
-			Bucket: preAuthorisedBucketOptionLossExit, State: state, AccountID: rig.scope.Account, AccountMode: rig.scope.Mode}
+			Bucket: rpc.PreAuthorisedBucketOptionLossExit, State: state, AccountID: rig.scope.Account, AccountMode: rig.scope.Mode}
 	}
 	kicked := func() bool {
 		select {

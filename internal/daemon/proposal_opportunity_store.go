@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -51,11 +52,11 @@ func initializeCleanProposalOpportunityAuthority(ctx context.Context, core *core
 	if core == nil {
 		return fmt.Errorf("proposal/opportunity SQLite authority is unavailable")
 	}
-	proposalDoc, proposalExists, err := core.GetStateDocument(ctx, daemonStateScope, proposalStateKind)
+	proposalDoc, proposalExists, err := core.GetStateDocument(ctx, stateio.DaemonStateScope, proposalStateKind)
 	if err != nil {
 		return fmt.Errorf("inspect clean proposal authority: %w", err)
 	}
-	opportunityDoc, opportunityExists, err := core.GetStateDocument(ctx, daemonStateScope, opportunityStateKind)
+	opportunityDoc, opportunityExists, err := core.GetStateDocument(ctx, stateio.DaemonStateScope, opportunityStateKind)
 	if err != nil {
 		return fmt.Errorf("inspect clean opportunity authority: %w", err)
 	}
@@ -123,7 +124,7 @@ func writeCleanAuthorityDocument(ctx context.Context, core *corestore.Store, kin
 		return err
 	}
 	if _, err := core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
-		ScopeKey: daemonStateScope,
+		ScopeKey: stateio.DaemonStateScope,
 		Kind:     kind,
 		JSON:     raw,
 	}); err != nil {
@@ -164,7 +165,7 @@ func (e *proposalEngine) bindCore(ctx context.Context, core *corestore.Store) er
 		if ev.Key == "" {
 			continue
 		}
-		scope := recordScope(ev.Broker, ev.AccountID, ev.AccountMode)
+		scope := stateio.RecordScope(ev.Broker, ev.AccountID, ev.AccountMode)
 		if !brokerScopeConcrete(scope) {
 			continue
 		}
@@ -211,7 +212,7 @@ func (e *opportunityEngine) bindCore(ctx context.Context, core *corestore.Store)
 	ignored := map[string]struct{}{}
 	for _, ev := range events {
 		if ev.Type == "ignored" && ev.Key != "" {
-			scope := recordScope(ev.Broker, ev.AccountID, ev.AccountMode)
+			scope := stateio.RecordScope(ev.Broker, ev.AccountID, ev.AccountMode)
 			if brokerScopeConcrete(scope) {
 				ignored[opportunityIgnoreKey(scope, ev.Key)] = struct{}{}
 			}
@@ -231,7 +232,7 @@ func (s *proposalStore) bindCore(ctx context.Context, core *corestore.Store) (rp
 	if s == nil || core == nil {
 		return rpc.TradeProposalSnapshot{}, nil, errors.New("proposal store is not attached")
 	}
-	doc, ok, err := core.GetStateDocument(ctx, daemonStateScope, proposalStateKind)
+	doc, ok, err := core.GetStateDocument(ctx, stateio.DaemonStateScope, proposalStateKind)
 	if err != nil {
 		return rpc.TradeProposalSnapshot{}, nil, err
 	}
@@ -260,7 +261,7 @@ func (s *opportunityStore) bindCore(ctx context.Context, core *corestore.Store) 
 	if s == nil || core == nil {
 		return rpc.OpportunitySnapshot{}, nil, errors.New("opportunity store is not attached")
 	}
-	doc, ok, err := core.GetStateDocument(ctx, daemonStateScope, opportunityStateKind)
+	doc, ok, err := core.GetStateDocument(ctx, stateio.DaemonStateScope, opportunityStateKind)
 	if err != nil {
 		return rpc.OpportunitySnapshot{}, nil, err
 	}
@@ -377,7 +378,7 @@ func (s *proposalStore) SaveCurrentWithEvents(ctx context.Context, snap rpc.Trad
 	if err != nil {
 		return err
 	}
-	update := corestore.StateDocumentCAS{ScopeKey: daemonStateScope, Kind: proposalStateKind, ExpectedRevision: s.revision, JSON: raw}
+	update := corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: proposalStateKind, ExpectedRevision: s.revision, JSON: raw}
 	var saved corestore.StateDocument
 	if len(inputs) == 0 {
 		saved, err = s.core.CompareAndSwapStateDocument(ctx, update)
@@ -424,7 +425,7 @@ func (s *opportunityStore) SaveCurrentWithEvents(ctx context.Context, snap rpc.O
 	if err != nil {
 		return err
 	}
-	update := corestore.StateDocumentCAS{ScopeKey: daemonStateScope, Kind: opportunityStateKind, ExpectedRevision: s.revision, JSON: raw}
+	update := corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: opportunityStateKind, ExpectedRevision: s.revision, JSON: raw}
 	var saved corestore.StateDocument
 	if len(inputs) == 0 {
 		saved, err = s.core.CompareAndSwapStateDocument(ctx, update)
@@ -449,7 +450,7 @@ func (s *proposalStore) LoadCurrent() (rpc.TradeProposalSnapshot, error) {
 	if core == nil {
 		return rpc.TradeProposalSnapshot{}, errors.New("proposal store is not attached")
 	}
-	doc, ok, err := core.GetStateDocument(context.Background(), daemonStateScope, proposalStateKind)
+	doc, ok, err := core.GetStateDocument(context.Background(), stateio.DaemonStateScope, proposalStateKind)
 	if err != nil {
 		return rpc.TradeProposalSnapshot{}, err
 	}
@@ -571,11 +572,11 @@ func proposalEventInputs(ctx context.Context, core *corestore.Store, events []pr
 		if err != nil {
 			return nil, nil, err
 		}
-		key, err := coreStoreEventKey(ctx, core, "proposal", ev.At, raw, i)
+		key, err := stateio.CoreStoreEventKey(ctx, core, "proposal", ev.At, raw, i)
 		if err != nil {
 			return nil, nil, err
 		}
-		inputs = append(inputs, corestore.EventInput{ScopeKey: daemonStateScope, EventKey: key, Type: proposalCoreEventType, Action: coreEventActionRecord, Origin: coreEventOriginDaemon, OccurredAt: ev.At, PayloadJSON: raw})
+		inputs = append(inputs, corestore.EventInput{ScopeKey: stateio.DaemonStateScope, EventKey: key, Type: proposalCoreEventType, Action: stateio.CoreEventActionRecord, Origin: stateio.CoreEventOriginDaemon, OccurredAt: ev.At, PayloadJSON: raw})
 		normalized = append(normalized, ev)
 	}
 	return inputs, normalized, nil
@@ -601,11 +602,11 @@ func opportunityEventInputs(ctx context.Context, core *corestore.Store, events [
 		if err != nil {
 			return nil, nil, err
 		}
-		key, err := coreStoreEventKey(ctx, core, "opportunity", ev.At, raw, i)
+		key, err := stateio.CoreStoreEventKey(ctx, core, "opportunity", ev.At, raw, i)
 		if err != nil {
 			return nil, nil, err
 		}
-		inputs = append(inputs, corestore.EventInput{ScopeKey: daemonStateScope, EventKey: key, Type: opportunityCoreEventType, Action: coreEventActionRecord, Origin: coreEventOriginDaemon, OccurredAt: ev.At, PayloadJSON: raw})
+		inputs = append(inputs, corestore.EventInput{ScopeKey: stateio.DaemonStateScope, EventKey: key, Type: opportunityCoreEventType, Action: stateio.CoreEventActionRecord, Origin: stateio.CoreEventOriginDaemon, OccurredAt: ev.At, PayloadJSON: raw})
 		normalized = append(normalized, ev)
 	}
 	return inputs, normalized, nil
@@ -661,7 +662,7 @@ func proposalEventValid(ev proposalEvent) bool {
 		return false
 	}
 	if ev.Type == "ignored" || ev.Type == "unignored" {
-		return strings.TrimSpace(ev.Key) != "" && brokerScopeConcrete(recordScope(ev.Broker, ev.AccountID, ev.AccountMode))
+		return strings.TrimSpace(ev.Key) != "" && brokerScopeConcrete(stateio.RecordScope(ev.Broker, ev.AccountID, ev.AccountMode))
 	}
 	return true
 }
@@ -671,7 +672,7 @@ func opportunityEventValid(ev opportunityEvent) bool {
 		return false
 	}
 	if ev.Type == "ignored" {
-		return strings.TrimSpace(ev.Key) != "" && brokerScopeConcrete(recordScope(ev.Broker, ev.AccountID, ev.AccountMode))
+		return strings.TrimSpace(ev.Key) != "" && brokerScopeConcrete(stateio.RecordScope(ev.Broker, ev.AccountID, ev.AccountMode))
 	}
 	return true
 }

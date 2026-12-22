@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -61,7 +62,7 @@ type brokerPermissionStore struct {
 	checked  map[string]time.Time
 }
 
-func brokerPermissionKey(scope brokerStateScope, class string) string {
+func brokerPermissionKey(scope stateio.BrokerScope, class string) string {
 	return scope.KeyAccount() + "|" + scope.Mode + "|" + class
 }
 
@@ -80,7 +81,7 @@ func (p *brokerPermissionStore) bindCore(ctx context.Context, core *corestore.St
 }
 
 func loadBrokerPermissions(ctx context.Context, core *corestore.Store) (map[string]brokerPermissionRecord, int64, error) {
-	doc, ok, err := core.GetStateDocument(ctx, daemonStateScope, brokerPermissionsKind)
+	doc, ok, err := core.GetStateDocument(ctx, stateio.DaemonStateScope, brokerPermissionsKind)
 	if err != nil || !ok {
 		return map[string]brokerPermissionRecord{}, 0, err
 	}
@@ -140,7 +141,7 @@ func brokerPermissionDetail(message string) string {
 // next opening preview reaches the broker again; kept, the denial refused
 // every hedge before the broker, and a check the broker keeps refusing on
 // price could never lift it.
-func (p *brokerPermissionStore) observe(ctx context.Context, scope brokerStateScope, class, source string, w rpc.OrderWhatIfResult, at time.Time) error {
+func (p *brokerPermissionStore) observe(ctx context.Context, scope stateio.BrokerScope, class, source string, w rpc.OrderWhatIfResult, at time.Time) error {
 	if class == "" {
 		return nil
 	}
@@ -181,7 +182,7 @@ func (p *brokerPermissionStore) observe(ctx context.Context, scope brokerStateSc
 		if err != nil {
 			return err
 		}
-		doc, err := p.core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: daemonStateScope, Kind: brokerPermissionsKind, ExpectedRevision: p.revision, JSON: raw})
+		doc, err := p.core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: brokerPermissionsKind, ExpectedRevision: p.revision, JSON: raw})
 		if err == nil {
 			p.revision = doc.Revision
 			return nil
@@ -204,7 +205,7 @@ func (p *brokerPermissionStore) observe(ctx context.Context, scope brokerStateSc
 }
 
 // view lists the scope's states: futures always, another class once seen.
-func (p *brokerPermissionStore) view(scope brokerStateScope) []rpc.BrokerPermission {
+func (p *brokerPermissionStore) view(scope stateio.BrokerScope) []rpc.BrokerPermission {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	var out []rpc.BrokerPermission
@@ -238,7 +239,7 @@ func brokerPermissionView(class string, rec brokerPermissionRecord, ok bool) rpc
 }
 
 // state is one class's state in the scope.
-func (p *brokerPermissionStore) state(scope brokerStateScope, class string) rpc.BrokerPermission {
+func (p *brokerPermissionStore) state(scope stateio.BrokerScope, class string) rpc.BrokerPermission {
 	p.mu.Lock()
 	rec, ok := p.records[brokerPermissionKey(scope, class)]
 	p.mu.Unlock()
@@ -247,7 +248,7 @@ func (p *brokerPermissionStore) state(scope brokerStateScope, class string) rpc.
 
 // due reports whether the daemon should check class now: not yet in this
 // process, or a day after its last check.
-func (p *brokerPermissionStore) due(scope brokerStateScope, class string, now time.Time) bool {
+func (p *brokerPermissionStore) due(scope stateio.BrokerScope, class string, now time.Time) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	last, ok := p.checked[brokerPermissionKey(scope, class)]
@@ -255,11 +256,11 @@ func (p *brokerPermissionStore) due(scope brokerStateScope, class string, now ti
 }
 
 // markRetry makes class due again brokerPermissionRetryAfter from now.
-func (p *brokerPermissionStore) markRetry(scope brokerStateScope, class string, now time.Time) {
+func (p *brokerPermissionStore) markRetry(scope stateio.BrokerScope, class string, now time.Time) {
 	p.markChecked(scope, class, now.Add(brokerPermissionRetryAfter-brokerPermissionCheckEvery))
 }
 
-func (p *brokerPermissionStore) markChecked(scope brokerStateScope, class string, now time.Time) {
+func (p *brokerPermissionStore) markChecked(scope stateio.BrokerScope, class string, now time.Time) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.checked == nil {
@@ -292,7 +293,7 @@ func (s *Server) brokerPermissionBlocker(contract rpc.ContractParams) *rpc.Tradi
 // accepted reduce or close shows nothing: IBKR lets an account close what it
 // holds in a class it may no longer open, so the acceptance cannot show the
 // class enabled.
-func (s *Server) noteBrokerPermissionPreview(ctx context.Context, scope brokerStateScope, draft rpc.OrderDraft, effect string, w rpc.OrderWhatIfResult, at time.Time) {
+func (s *Server) noteBrokerPermissionPreview(ctx context.Context, scope stateio.BrokerScope, draft rpc.OrderDraft, effect string, w rpc.OrderWhatIfResult, at time.Time) {
 	if w.Status == rpc.OrderWhatIfStatusAccepted && (effect == rpc.OrderPositionEffectReduce || effect == rpc.OrderPositionEffectClose) {
 		return
 	}
@@ -309,7 +310,7 @@ func (s *Server) noteBoundBrokerPermissionPreview(ctx context.Context, status rp
 	if brokerPermissionClass(draft.Contract) == "" {
 		return
 	}
-	scope := recordScope(status.Broker, strings.TrimSpace(status.Account), statusMode(status))
+	scope := stateio.RecordScope(status.Broker, strings.TrimSpace(status.Account), statusMode(status))
 	keep := func() error {
 		s.noteBrokerPermissionPreview(ctx, scope, draft, position.Impact.Effect, w, at)
 		return nil
@@ -408,7 +409,7 @@ func (s *Server) checkBrokerPermissions(ctx context.Context, status rpc.TradingS
 		return unanswered("the broker account or session changed before the permission check")
 	}
 	if authority != nil {
-		statusScope := recordScope(status.Broker, strings.TrimSpace(status.Account), statusMode(status))
+		statusScope := stateio.RecordScope(status.Broker, strings.TrimSpace(status.Account), statusMode(status))
 		if authority.connector != checkBinding.connector || authority.connectorEpoch != checkBinding.connectorEpoch || authority.session != checkBinding.session || !sameBrokerScope(scope, statusScope) {
 			return unanswered("the broker account or session changed before the permission check")
 		}

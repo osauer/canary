@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -18,7 +19,7 @@ import (
 func TestRowRevisionStandsWhenAnotherRowMoves(t *testing.T) {
 	now := cashSweepTestNow()
 	policy := cashSweepTestPolicy(rpc.CashSweepModeShadow, 1e9)
-	scope := brokerStateScope{Account: "DU1234567", Mode: "paper"}
+	scope := stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}
 	fp := rpc.Fingerprint{Key: "p"}
 	sources := rpc.TradeProposalSourceFingerprints{Positions: &rpc.Fingerprint{Version: "positions-fp-v1", Key: "sha256:a"}}
 	rows := func(cash float64) []rpc.TradeProposal {
@@ -69,9 +70,9 @@ func TestRowRevisionStandsWhenAnotherRowMoves(t *testing.T) {
 // revision is not a row's, and a missing key is reported as missing.
 func TestCachedProposalResolvesByRowRevision(t *testing.T) {
 	now := cashSweepTestNow()
-	scope := brokerStateScope{Account: "DU1234567", Mode: "paper"}
+	scope := stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}
 	e := &proposalEngine{now: func() time.Time { return now }}
-	e.scope = func() brokerStateScope { return scope }
+	e.scope = func() stateio.BrokerScope { return scope }
 	e.snapshot = rpc.TradeProposalSnapshot{Kind: rpc.TradeProposalSnapshotKind, AsOf: now, Revision: "sha256:list", AccountID: scope.Account, AccountMode: scope.Mode,
 		Proposals: []rpc.TradeProposal{{Key: "trailing_stop:1", Revision: "sha256:row", State: rpc.TradeProposalStateGenerated, Bucket: rpc.TradeProposalBucketTrailingStop, Quantity: 100, PositionEffect: rpc.OrderPositionEffectClose}}}
 	cases := []struct{ key, revision, want string }{

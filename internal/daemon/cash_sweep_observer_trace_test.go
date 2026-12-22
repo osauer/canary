@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -21,7 +22,7 @@ func TestCashSweepPartialObservationTraceKeepsOriginalClocksAndTransitions(t *te
 	t.Cleanup(func() { _ = core.Close() })
 	e := &proposalEngine{store: &proposalStore{core: core}}
 	now := time.Now().UTC()
-	scope := brokerStateScope{Account: "UTEST", Mode: "paper"}
+	scope := stateio.BrokerScope{Account: "UTEST", Mode: "paper"}
 	policy := cashSweepTestPolicy("shadow", 100000)
 	st := rpc.TradeProposalCashSweepStatus{Mode: "shadow", OperationalFunding: &risk.CashSweepOperationalObservation{AsOf: now, Source: "live_partial", State: "partial", AccountReceiptAt: now.Add(-time.Second),
 		Currencies: []risk.CashSweepOperationalCurrency{{Currency: "USD", GrossPrincipal: new(50000.)}}, Obligations: []risk.CashSweepFundingObligation{{ConID: 201, Currency: "USD", GrossPrincipal: new(50000.), QuoteOriginalAt: now.Add(-time.Second)}}}}

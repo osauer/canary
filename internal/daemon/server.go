@@ -211,7 +211,7 @@ func New(opts Options) *Server {
 	if opts.StateDatabasePath != "" {
 		s.storage.coreStorePath = opts.StateDatabasePath
 	} else {
-		s.storage.coreStorePath, s.storage.coreStorePathErr = defaultDaemonDatabasePath()
+		s.storage.coreStorePath, s.storage.coreStorePathErr = dial.DefaultAuthorityPath()
 		s.storage.productionStateDatabase = true
 	}
 	if s.storage.coreStorePathErr == nil {

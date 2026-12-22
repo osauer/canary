@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -120,13 +121,13 @@ func TestAlertComposerNotEvaluatedReasonsFollowAmendment17(t *testing.T) {
 		{risk.RuleRow{ID: risk.RuleHedgeIntegrity, Status: risk.RuleStatusNotEvaluated, Reason: risk.RuleReasonNoLongBook}, true},
 		{risk.RuleRow{ID: risk.RuleHedgeIntegrity, Status: risk.RuleStatusNotEvaluated, Reason: "no_index_protection"}, false},
 	} {
-		if got := alertShadowRulebookSafeNotEvaluated(c.row, rpc.RulesResult{}); got != c.safe {
+		if got := alertshadow.RulebookSafeNotEvaluated(c.row, rpc.RulesResult{}); got != c.safe {
 			t.Errorf("%s/%s (offenders %d): safe = %v, want %v", c.row.ID, c.row.Reason, len(c.row.Offenders), got, c.safe)
 		}
 	}
 
 	now := time.Date(2026, 9, 30, 12, 0, 0, 0, time.UTC)
-	result := rulebookModeTestResult(now)
+	result := alertshadow.RulebookModeTestResult(now)
 	for i := range result.Rules {
 		switch result.Rules[i].ID {
 		case risk.RuleCashSellOnly:
@@ -135,7 +136,7 @@ func TestAlertComposerNotEvaluatedReasonsFollowAmendment17(t *testing.T) {
 			result.Rules[i].Status, result.Rules[i].Reason = risk.RuleStatusWatch, risk.RuleReasonUnhedged
 		}
 	}
-	got := alertShadowMapRulebook(alertShadowBrokerScopeForTest("redacted", "paper"), result, now)
+	got := alertshadow.MapRulebook(alertshadow.BrokerScopeForTest("redacted", "paper"), result, now)
 	if !got.Covered || got.EvidenceHealth != rpc.AlertEvidenceCurrent || len(got.Observations) != 1 ||
 		got.Observations[0].PresentationCode != rpc.AlertPresentationRulebookHedgeIntegrity || got.Observations[0].Severity != rpc.AlertSeverityWatch {
 		t.Fatalf("batch = %+v, want a covered batch with one unhedged watch", got)
@@ -144,8 +145,8 @@ func TestAlertComposerNotEvaluatedReasonsFollowAmendment17(t *testing.T) {
 	// Rules 3 and 15 read regime-banded levels now, so like rules 4 and 12
 	// they rest on the regime stage: a stale stage holds their episodes.
 	for _, id := range []string{risk.RuleCashSellOnly, risk.RuleNetExposure, risk.RuleExtrinsicBudget, risk.RuleHedgeIntegrity} {
-		if !slices.Contains(alertShadowRulebookHealthRelevance[id], "regime_stage") {
-			t.Errorf("%s does not rest on the regime stage: %v", id, alertShadowRulebookHealthRelevance[id])
+		if !slices.Contains(alertshadow.RulebookHealthRelevance[id], "regime_stage") {
+			t.Errorf("%s does not rest on the regime stage: %v", id, alertshadow.RulebookHealthRelevance[id])
 		}
 	}
 	result.Status = "degraded" // the producer stamps degraded with any source not ok
@@ -159,7 +160,7 @@ func TestAlertComposerNotEvaluatedReasonsFollowAmendment17(t *testing.T) {
 			result.InputHealth[i].Status = rpc.SourceStatusStale
 		}
 	}
-	stale := alertShadowMapRulebook(alertShadowBrokerScopeForTest("redacted", "paper"), result, now)
+	stale := alertshadow.MapRulebook(alertshadow.BrokerScopeForTest("redacted", "paper"), result, now)
 	if !slices.Contains(stale.UncoveredRules, risk.RuleCashSellOnly) || !slices.Contains(stale.UncoveredRules, risk.RuleNetExposure) {
 		t.Fatalf("a stale regime stage left rules 3 and 15 covered: %+v", stale.UncoveredRules)
 	}

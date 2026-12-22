@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/briefview"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
@@ -193,7 +194,7 @@ func reduceAdaptiveSupported(contract rpc.ContractParams) bool {
 	if exchange := strings.ToUpper(strings.TrimSpace(contract.Exchange)); exchange != "" && exchange != "SMART" {
 		return false
 	}
-	if market, listed := venueMarket(contract.PrimaryExch); listed && market != marketcal.MarketUSEquity {
+	if market, listed := briefview.VenueMarket(contract.PrimaryExch); listed && market != marketcal.MarketUSEquity {
 		return false
 	}
 	return strings.EqualFold(strings.TrimSpace(contract.Currency), "USD")

@@ -12,11 +12,12 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-func recoveryStore(t *testing.T) (*riskCapitalStore, *risk.Constitution, *time.Time) {
+func recoveryStore(t *testing.T) (*Store, *risk.Constitution, *time.Time) {
 	t.Helper()
 	now := time.Date(2026, 9, 23, 12, 0, 0, 0, time.UTC)
 	core, err := corestore.Open(t.Context(), corestore.Options{Path: filepath.Join(privateTestDir(t), "daemon.db")})
@@ -24,15 +25,15 @@ func recoveryStore(t *testing.T) (*riskCapitalStore, *risk.Constitution, *time.T
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = core.Close() })
-	raw, err := json.Marshal(riskCapitalSQLiteDocument{Version: riskCapitalSQLiteDocVer, State: riskCapitalStateFileV1{Version: riskCapitalStateVer}})
+	raw, err := json.Marshal(SQLiteDocument{Version: SQLiteDocVer, State: StateFileV1{Version: StateVer}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := core.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: daemonStateScope, Kind: stateKindRiskCapital, JSON: raw}); err != nil {
+	if _, err := core.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: stateio.StateKindRiskCapital, JSON: raw}); err != nil {
 		t.Fatal(err)
 	}
-	st := &riskCapitalStore{now: func() time.Time { return now }}
-	if err := st.bindCore(t.Context(), core); err != nil {
+	st := &Store{now: func() time.Time { return now }}
+	if err := st.BindCore(t.Context(), core); err != nil {
 		t.Fatal(err)
 	}
 	c := testConstitutionV3()
@@ -49,9 +50,9 @@ func recoveryStore(t *testing.T) (*riskCapitalStore, *risk.Constitution, *time.T
 	return st, c, &now
 }
 
-func recoveryEvents(t *testing.T, st *riskCapitalStore) int {
+func recoveryEvents(t *testing.T, st *Store) int {
 	t.Helper()
-	events, err := loadCoreEventsForScope(t.Context(), st.core, st.scopeKey, coreEventRiskPolicy)
+	events, err := LoadCoreEventsForScope(t.Context(), st.core, st.scopeKey, stateio.CoreEventRiskPolicy)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +84,7 @@ func TestDrawdownRecoveryPersistsWithoutRebasingAndReengages(t *testing.T) {
 	st, c, now := recoveryStore(t)
 	peakAt, episode := st.state.PeakAsOf, st.state.LatchEpisodeSeq
 	// Confirm the initial loss using the existing statement replay path.
-	if err := st.IncorporateStatementSnapshotForScope(statementCapitalSnapshot{Scope: testLiveObserveScope, CoverageTo: *now}, c); err != nil {
+	if err := st.IncorporateStatementSnapshotForScope(StatementCapitalSnapshot{Scope: testLiveObserveScope, CoverageTo: *now}, c); err != nil {
 		t.Fatal(err)
 	}
 	if st.state.LatchProvisional {
@@ -107,8 +108,8 @@ func TestDrawdownRecoveryPersistsWithoutRebasingAndReengages(t *testing.T) {
 	if recoveryEvents(t, st) != 1 {
 		t.Fatal("recovery was lost or journaled more than once")
 	}
-	restarted := &riskCapitalStore{now: st.now}
-	if err := restarted.bindCore(t.Context(), st.core); err != nil {
+	restarted := &Store{now: st.now}
+	if err := restarted.BindCore(t.Context(), st.core); err != nil {
 		t.Fatal(err)
 	}
 	if rep := restarted.Report(c, nil, testLiveObserveScope); rep.BlockLatched || rep.Tier != risk.CapitalTierWarn {
@@ -168,8 +169,8 @@ func TestDrawdownRecoveryCommitFailureKeepsBrake(t *testing.T) {
 	st, c, now := recoveryStore(t)
 	// Another writer advances the scoped CAS revision after this reader.
 	*now = now.Add(time.Second)
-	other := &riskCapitalStore{now: st.now}
-	if err := other.bindCore(t.Context(), st.core); err != nil {
+	other := &Store{now: st.now}
+	if err := other.BindCore(t.Context(), st.core); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := other.ApplyCapitalEventForPolicyScope(rpc.CapitalEventParams{Type: "reconcile"}, rpc.OrderOriginHumanTTY, c, testLiveObserveScope); err != nil {
@@ -189,7 +190,7 @@ func TestDrawdownRecoveryCommitFailureKeepsBrake(t *testing.T) {
 func TestDrawdownRecoveryKeepsTheBrakeUnlessReleaseIsAutomatic(t *testing.T) {
 	st, c, now := recoveryStore(t)
 	c.Drawdown.Release = ""
-	if err := st.IncorporateStatementSnapshotForScope(statementCapitalSnapshot{Scope: testLiveObserveScope, CoverageTo: *now}, c); err != nil {
+	if err := st.IncorporateStatementSnapshotForScope(StatementCapitalSnapshot{Scope: testLiveObserveScope, CoverageTo: *now}, c); err != nil {
 		t.Fatal(err)
 	}
 	*now = now.Add(time.Minute)

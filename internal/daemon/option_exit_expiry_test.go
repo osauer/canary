@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -45,7 +46,7 @@ func expiryCallFixture(t *testing.T, dte int, underlying, bid, ask float64) (*pr
 
 func generateOptionExits(t *testing.T, engine *proposalEngine, pos *rpc.PositionsResult, now time.Time) []rpc.TradeProposal {
 	t.Helper()
-	proposals, _ := engine.generate(context.Background(), standingOptionExitPolicy(), rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now)
+	proposals, _ := engine.generate(context.Background(), standingOptionExitPolicy(), rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 	return proposals
 }
 
@@ -182,7 +183,7 @@ func TestOptionExitExpiryCloseNeverSellsProtection(t *testing.T) {
 				f.readErr = context.DeadlineExceeded
 			}
 			engine := &proposalEngine{server: withTestOrderLimits(&Server{}), optionExitSource: f, now: func() time.Time { return now }}
-			proposals, _, hedges, _, _, _ := engine.generateBook(context.Background(), standingOptionExitPolicy(), rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now)
+			proposals, _, hedges, _, _, _ := engine.generateBook(context.Background(), standingOptionExitPolicy(), rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 			if tc.close {
 				if len(proposals) != 1 || proposals[0].Bucket != rpc.TradeProposalBucketOptionExpiryClose || len(hedges) != 0 {
 					t.Fatalf("a measured directional put in the money did not qualify: proposals %+v hedges %+v", proposals, hedges)
@@ -251,8 +252,8 @@ func TestOptionExitSingleLegHighWaterCarriesAcrossRefreshes(t *testing.T) {
 	}
 	// The take shares the trail's key but is another order: a review of the
 	// trail can never resolve to the take.
-	if proposalRevision(rpc.Fingerprint{}, rpc.TradeProposalSourceFingerprints{}, brokerStateScope{}, []rpc.TradeProposal{trail}) ==
-		proposalRevision(rpc.Fingerprint{}, rpc.TradeProposalSourceFingerprints{}, brokerStateScope{}, []rpc.TradeProposal{take}) {
+	if proposalRevision(rpc.Fingerprint{}, rpc.TradeProposalSourceFingerprints{}, stateio.BrokerScope{}, []rpc.TradeProposal{trail}) ==
+		proposalRevision(rpc.Fingerprint{}, rpc.TradeProposalSourceFingerprints{}, stateio.BrokerScope{}, []rpc.TradeProposal{take}) {
 		t.Fatal("trail and take share a revision")
 	}
 	preview = approvedOptionExitPreview(take, now)
@@ -281,7 +282,7 @@ func TestUnitExitKeepsItsLossExitBelowTheMinimumDTE(t *testing.T) {
 	}
 	engine, _, pol, pos, now := unitFixture(t, 0.50, 0.55, 0.20, 0.22)
 	nearExpiry(pos, now)
-	proposals, _ := engine.generate(context.Background(), pol, rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now)
+	proposals, _ := engine.generate(context.Background(), pol, rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 	if len(proposals) != 1 || proposals[0].OptionExit.Kind != risk.OptionExitActionLoss || proposals[0].State != rpc.TradeProposalStateGenerated ||
 		len(proposals[0].Blockers) != 0 || proposals[0].OptionExit.DTE != 5 {
 		t.Fatalf("unit loss exit below the floor: %+v", proposals)
@@ -289,7 +290,7 @@ func TestUnitExitKeepsItsLossExitBelowTheMinimumDTE(t *testing.T) {
 
 	engine, _, pol, pos, now = unitFixture(t, 3.50, 3.55, 0.20, 0.22)
 	nearExpiry(pos, now)
-	proposals, _ = engine.generate(context.Background(), pol, rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now)
+	proposals, _ = engine.generate(context.Background(), pol, rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 	if len(proposals) != 1 {
 		t.Fatalf("want one held unit row: %+v", proposals)
 	}
@@ -302,7 +303,7 @@ func TestUnitExitKeepsItsLossExitBelowTheMinimumDTE(t *testing.T) {
 
 	engine, _, pol, pos, now = unitFixture(t, 2.50, 2.55, 0.20, 0.22)
 	nearExpiry(pos, now)
-	if proposals, _ = engine.generate(context.Background(), pol, rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now); len(proposals) != 0 {
+	if proposals, _ = engine.generate(context.Background(), pol, rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now); len(proposals) != 0 {
 		t.Fatalf("a mid-range unit below the floor produced a row: %+v", proposals)
 	}
 }
@@ -311,7 +312,7 @@ func TestUnitExitKeepsItsLossExitBelowTheMinimumDTE(t *testing.T) {
 // option's does when its cost basis changes.
 func TestUnitExitHighWaterResetsOnChangedCost(t *testing.T) {
 	engine, f, pol, pos, now := unitFixture(t, 3.50, 3.55, 0.20, 0.22)
-	armed, _ := engine.generate(context.Background(), pol, rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now)
+	armed, _ := engine.generate(context.Background(), pol, rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 	if len(armed) != 1 || armed[0].Unit == nil || armed[0].Unit.HighWaterPerShare == nil {
 		t.Fatalf("fixture did not arm the unit: %+v", armed)
 	}
@@ -323,13 +324,13 @@ func TestUnitExitHighWaterResetsOnChangedCost(t *testing.T) {
 	engine.snapshot = rpc.TradeProposalSnapshot{Proposals: []rpc.TradeProposal{carried}}
 	// Close 2.50 on 2.00 paid (+25%) sits below the carried stop of 2.80.
 	f.prices[42] = unitQuote(now, 2.72, 2.77)
-	proposals, _ := engine.generate(context.Background(), pol, rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now)
+	proposals, _ := engine.generate(context.Background(), pol, rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 	if len(proposals) != 1 || proposals[0].OptionExit.Kind != optionExitUnitProfitTake {
 		t.Fatalf("the carried unit high water was not applied: %+v", proposals)
 	}
 	unit.CostPerShare = 1.50 // recorded against another net premium paid
 	engine.snapshot = rpc.TradeProposalSnapshot{Proposals: []rpc.TradeProposal{carried}}
-	if proposals, _ = engine.generate(context.Background(), pol, rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now); len(proposals) != 0 {
+	if proposals, _ = engine.generate(context.Background(), pol, rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now); len(proposals) != 0 {
 		t.Fatalf("a changed net premium kept the old high water: %+v", proposals)
 	}
 }

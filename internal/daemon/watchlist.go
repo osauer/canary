@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -142,7 +143,7 @@ func (s *Server) acceptWatchlist(ctx context.Context, requestID string, savedRev
 		return nil, fmt.Errorf("watchlist durability unavailable")
 	}
 	out := rpc.Watchlist{Version: 1, Symbols: []rpc.WatchlistContract{}, RequestID: requestID, SavedRevision: savedRevision, Replay: replay}
-	err := s.coreStore.WithAcceptedStateDocument(ctx, daemonStateScope, stateKindWatchlist, func(doc corestore.StateDocument, found bool) error {
+	err := s.coreStore.WithAcceptedStateDocument(ctx, stateio.DaemonStateScope, stateKindWatchlist, func(doc corestore.StateDocument, found bool) error {
 		if found {
 			var data watchlistDocument
 			if err := decodeStrictPlatformSettingsJSON(doc.JSON, &data); err != nil || data.Version != 1 || doc.Revision <= 0 {
@@ -181,7 +182,7 @@ func (s *Server) handleWatchlistMutation(ctx context.Context, req *rpc.Request) 
 	requestDigest := hex.EncodeToString(digest[:])
 	idHash := sha256.Sum256([]byte(in.RequestID))
 	eventKey := "watchlist:" + hex.EncodeToString(idHash[:])
-	event, found, err := s.coreStore.GetEvent(ctx, daemonStateScope, eventKey)
+	event, found, err := s.coreStore.GetEvent(ctx, stateio.DaemonStateScope, eventKey)
 	if err != nil {
 		return nil, fmt.Errorf("watchlist receipt unavailable")
 	}
@@ -236,8 +237,8 @@ func (s *Server) handleWatchlistMutation(ctx context.Context, req *rpc.Request) 
 		revision++
 	}
 	rawReceipt, _ := json.Marshal(watchlistReceipt{Version: 1, Request: in, RequestDigest: requestDigest, SavedRevision: revision})
-	input := corestore.EventInput{ScopeKey: daemonStateScope, EventKey: eventKey, Type: watchlistReceiptType, Action: coreEventActionUpdate, Origin: rpc.OrderOriginAgent, OccurredAt: s.orderNow().UTC(), PayloadJSON: rawReceipt}
-	cas := corestore.StateDocumentCAS{ScopeKey: daemonStateScope, Kind: stateKindWatchlist, ExpectedRevision: current.Revision}
+	input := corestore.EventInput{ScopeKey: stateio.DaemonStateScope, EventKey: eventKey, Type: watchlistReceiptType, Action: coreEventActionUpdate, Origin: rpc.OrderOriginAgent, OccurredAt: s.orderNow().UTC(), PayloadJSON: rawReceipt}
+	cas := corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: stateKindWatchlist, ExpectedRevision: current.Revision}
 	if changed {
 		cas.JSON, _ = json.Marshal(watchlistDocument{Version: 1, Symbols: next})
 		_, _, err = s.coreStore.CompareAndSwapStateDocumentWithEvents(ctx, cas, []corestore.EventInput{input})

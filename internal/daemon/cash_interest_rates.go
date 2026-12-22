@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/flexstmt"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -49,7 +50,7 @@ type cashInterestTierRow struct {
 // cashInterestTiersCache keeps the parsed tiers for one broker scope.
 type cashInterestTiersCache struct {
 	mu          sync.Mutex
-	scope       brokerStateScope
+	scope       stateio.BrokerScope
 	at          time.Time
 	stale, busy bool
 	rows        []cashInterestTierRow
@@ -89,7 +90,7 @@ func (s *Server) cashInterestTiers(now time.Time) (rows []cashInterestTierRow, s
 	return c.rows, c.sectionSeen, c.reason, c.at
 }
 
-func (s *Server) refreshCashInterestTiers(scope brokerStateScope) {
+func (s *Server) refreshCashInterestTiers(scope stateio.BrokerScope) {
 	parent := context.Background()
 	s.mu.Lock()
 	if s.serverCtx != nil {
@@ -103,7 +104,7 @@ func (s *Server) refreshCashInterestTiers(scope brokerStateScope) {
 
 // readCashInterestTiers reads the retained statements for scope now and
 // replaces the cache; tests call it directly.
-func (s *Server) readCashInterestTiers(ctx context.Context, scope brokerStateScope) {
+func (s *Server) readCashInterestTiers(ctx context.Context, scope stateio.BrokerScope) {
 	c := &s.flex.cashInterest
 	c.mu.Lock()
 	read := c.statements

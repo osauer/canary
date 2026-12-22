@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
 )
@@ -84,7 +85,7 @@ func (s *Server) readStoredDeskAuthority(ctx context.Context) (deskAuthorityReco
 	if s.coreStore == nil {
 		return out, errors.New("automatic authority storage is unavailable")
 	}
-	doc, ok, err := s.coreStore.GetStateDocument(ctx, daemonStateScope, deskAuthorityStateKind)
+	doc, ok, err := s.coreStore.GetStateDocument(ctx, stateio.DaemonStateScope, deskAuthorityStateKind)
 	if err != nil || !ok {
 		return out, err
 	}
@@ -160,7 +161,7 @@ func (s *Server) saveDeskAuthority(ctx context.Context, old int64, next deskAuth
 		return rpc.DeskAuthorityStatus{}, err
 	}
 	eventKey := fmt.Sprintf("desk-authority:%s:%d", next.Terms.ID, next.Generation)
-	_, _, err = s.coreStore.CompareAndSwapStateDocumentWithEvents(ctx, corestore.StateDocumentCAS{ScopeKey: daemonStateScope, Kind: deskAuthorityStateKind, ExpectedRevision: old, JSON: raw}, []corestore.EventInput{{ScopeKey: daemonStateScope, EventKey: eventKey, Type: "desk_authority", Action: coreEventActionRecord, Origin: coreEventOriginDaemon, OccurredAt: s.orderNow(), PayloadJSON: json.RawMessage(fmt.Sprintf(`{"action":%q,"generation":%d,"scope":%q,"running":%t}`, action, next.Generation, next.Scope, next.Running))}})
+	_, _, err = s.coreStore.CompareAndSwapStateDocumentWithEvents(ctx, corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: deskAuthorityStateKind, ExpectedRevision: old, JSON: raw}, []corestore.EventInput{{ScopeKey: stateio.DaemonStateScope, EventKey: eventKey, Type: "desk_authority", Action: stateio.CoreEventActionRecord, Origin: stateio.CoreEventOriginDaemon, OccurredAt: s.orderNow(), PayloadJSON: json.RawMessage(fmt.Sprintf(`{"action":%q,"generation":%d,"scope":%q,"running":%t}`, action, next.Generation, next.Scope, next.Running))}})
 	return next.DeskAuthorityStatus, err
 }
 
@@ -200,7 +201,7 @@ func (s *Server) handleDeskAuthorityConfirm(ctx context.Context, req *rpc.Reques
 		return rpc.DeskAuthorityStatus{}, errBadRequest("authority changed or confirmation expired; review again")
 	}
 	status := s.currentTradingStatus()
-	if !sameBrokerScope(recordScope(status.Broker, status.Account, status.Mode), recordScope(terms.Broker, terms.AccountID, terms.AccountMode)) {
+	if !sameBrokerScope(stateio.RecordScope(status.Broker, status.Account, status.Mode), stateio.RecordScope(terms.Broker, terms.AccountID, terms.AccountMode)) {
 		return rpc.DeskAuthorityStatus{}, errBadRequest("the current account differs from the confirmed mandate")
 	}
 	if s.policies.riskPolicies == nil {

@@ -14,6 +14,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/core"
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	edgecore "github.com/osauer/canary/v4/internal/edge"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/scorecard"
@@ -639,7 +640,7 @@ func (s *Server) appendScorecardDecisions(ctx context.Context, scopeKey string, 
 
 func (s *Server) loadScorecardBarCache(ctx context.Context) (scorecardBarCache, error) {
 	out := scorecardBarCache{Version: scorecardBarsVersion, Names: map[string]scorecardBarSeries{}}
-	doc, ok, err := s.coreStore.GetStateDocument(ctx, daemonStateScope, scorecardBarsStateKind)
+	doc, ok, err := s.coreStore.GetStateDocument(ctx, stateio.DaemonStateScope, scorecardBarsStateKind)
 	if err != nil || !ok {
 		return out, err
 	}
@@ -665,7 +666,7 @@ func (s *Server) saveScorecardBarCache(ctx context.Context, cache scorecardBarCa
 }
 
 func (s *Server) loadScorecardPublication(ctx context.Context) (scorecardPublication, bool, error) {
-	doc, ok, err := s.coreStore.GetStateDocument(ctx, daemonStateScope, scorecardPublicationStateKind)
+	doc, ok, err := s.coreStore.GetStateDocument(ctx, stateio.DaemonStateScope, scorecardPublicationStateKind)
 	if err != nil || !ok {
 		return scorecardPublication{}, ok, err
 	}

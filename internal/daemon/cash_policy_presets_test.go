@@ -21,6 +21,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/config"
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -509,7 +510,7 @@ func TestCashPolicyTwoFileSaveReceiptsAndRestore(t *testing.T) {
 			if snap := s.policies.riskPolicies.snapshot(); snap.policy == nil || snap.policy.PolicyVersion != 8 || *snap.policy.OrderLimits.MaxOptionContracts != 5 || snap.status != rpc.RiskPolicyStatusActive {
 				t.Fatalf("the risk manager did not adopt the save: %+v", snap)
 			}
-			events, err := core.LoadEvents(t.Context(), corestore.EventQuery{ScopeKey: daemonStateScope, Type: coreEventRiskPolicy})
+			events, err := core.LoadEvents(t.Context(), corestore.EventQuery{ScopeKey: stateio.DaemonStateScope, Type: stateio.CoreEventRiskPolicy})
 			if err != nil || len(events) == 0 {
 				t.Fatalf("governance events %v %d", err, len(events))
 			}
@@ -544,7 +545,7 @@ func TestCashPolicyTwoFileSaveReceiptsAndRestore(t *testing.T) {
 				t.Fatalf("restore after Cautious → Balanced %+v %+v", snap.Preset, snap.Restore)
 			}
 			// The receipts carry the stance before and after.
-			ev, found, err := core.GetEvent(t.Context(), daemonStateScope, cashPolicyEventKey("desk-balanced"))
+			ev, found, err := core.GetEvent(t.Context(), stateio.DaemonStateScope, cashPolicyEventKey("desk-balanced"))
 			var receipt cashPolicyReceipt
 			if err != nil || !found || json.Unmarshal(ev.PayloadJSON, &receipt) != nil || receipt.Version != 2 || receipt.PresetBefore != rpc.CashPolicyPresetCautious || receipt.PresetAfter != rpc.CashPolicyPresetBalanced ||
 				receipt.Verified != device.credential() || receipt.Constitution == nil || receipt.Constitution.SavedVersion != 9 || receipt.Constitution.GovernanceEvent != "recorded" || !strings.Contains(receipt.WrittenRevision, "+sha256:") {
@@ -682,7 +683,7 @@ func TestCashPolicyTwoFileWriteFailures(t *testing.T) {
 		if readFile(t, path) != before || !strings.Contains(readFile(t, conPath), "max_option_contracts = 5  # set in Desk") {
 			t.Fatal("the partial save did not stop after the constitution")
 		}
-		ev, found, _ := core.GetEvent(t.Context(), daemonStateScope, cashPolicyEventKey("desk-partial"))
+		ev, found, _ := core.GetEvent(t.Context(), stateio.DaemonStateScope, cashPolicyEventKey("desk-partial"))
 		var receipt cashPolicyReceipt
 		if !found || json.Unmarshal(ev.PayloadJSON, &receipt) != nil || receipt.Partial == nil || receipt.PresetAfter != rpc.CashPolicyPresetCustom || receipt.Constitution == nil || receipt.Backup != "" {
 			t.Fatalf("partial receipt %+v", receipt)

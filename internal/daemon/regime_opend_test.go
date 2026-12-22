@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/broker"
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
 	"github.com/osauer/canary/v4/pkg/futu/futusim"
@@ -70,9 +71,9 @@ func TestOpenDRegimeReadsListedInputsAndRefusesIndicesAndFX(t *testing.T) {
 	// Gamma needs option chains, which OpenD does not serve; the fan-out names
 	// it from the coverage table, as acquireRegimeSnapshot does.
 	if srv.notServedHere(api.GammaZeroSPX.Name) {
-		deps.gaps.Add(regimeGammaInput, broker.ErrNotSupplied)
+		deps.gaps.Add(regimecore.GammaInput, broker.ErrNotSupplied)
 	}
-	warnings := regimeGapWarnings(reads.Kind(), deps.gaps)
+	warnings := regimecore.GapWarnings(reads.Kind(), deps.gaps)
 	var scopes []string
 	for _, w := range warnings {
 		scopes = append(scopes, w.Scope)

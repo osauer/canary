@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -31,7 +32,7 @@ const (
 	deltaTestShortCalls = 7104
 )
 
-var deltaTestScope = brokerStateScope{Account: "DU1234567", Mode: rpc.AccountModePaper}
+var deltaTestScope = stateio.BrokerScope{Account: "DU1234567", Mode: rpc.AccountModePaper}
 
 // deltaTestEvidence is the measurement the gate would read for the book
 // above, built directly.
@@ -388,7 +389,7 @@ func TestOrderPreviewAdmitsADeltaReducingExitAboveTheCaps(t *testing.T) {
 	srv.testSeams.orderPreviewQuote = fixedPreviewQuote(2.4, 2.6)
 	srv.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(-8, 0, rpc.OrderPositionEffectClose)
 	srv.testSeams.orderDeltaPositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return deltaTestPositions(), nil }
-	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow()}, deltaTestScope, nil
 	}
 	limit := 2.5
@@ -412,8 +413,8 @@ func TestOrderPreviewAdmitsADeltaReducingExitAboveTheCaps(t *testing.T) {
 	}
 
 	srv.testSeams.orderDeltaPositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return deltaTestPositions(), nil }
-	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
-		return ibkrlib.OpenOrderSnapshot{}, brokerStateScope{}, errors.New("no snapshot")
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
+		return ibkrlib.OpenOrderSnapshot{}, stateio.BrokerScope{}, errors.New("no snapshot")
 	}
 	_, err = srv.previewOrder(t.Context(), params)
 	blockers = previewFailureBlockers(err)

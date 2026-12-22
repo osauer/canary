@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/stress"
@@ -48,7 +50,7 @@ type stressDecisionJournal struct {
 const legacyStressDecisionsFile = "canary-decisions.jsonl"
 
 func stressDecisionsDefaultPath() (string, error) {
-	return defaultTradingStatePath(legacyStressDecisionsFile)
+	return stateio.DefaultTradingStatePath(legacyStressDecisionsFile)
 }
 
 const (
@@ -159,7 +161,7 @@ func (j *stressDecisionJournal) append(now time.Time, account, accountMode strin
 	line := stressDecisionLine{
 		V:                      1,
 		TS:                     now,
-		SessionKey:             nyTradingSessionKey(nyTime(now)),
+		SessionKey:             regimecore.NYTradingSessionKey(regimecore.NYTime(now)),
 		Fingerprint:            fp,
 		Account:                account,
 		AccountMode:            accountMode,
@@ -192,13 +194,13 @@ func (j *stressDecisionJournal) append(now time.Time, account, accountMode strin
 		return err
 	}
 	if j.core != nil {
-		key, err := coreStoreEventKey(context.Background(), j.core, coreEventStressDecision, now, b, 0)
+		key, err := stateio.CoreStoreEventKey(context.Background(), j.core, coreEventStressDecision, now, b, 0)
 		if err != nil {
 			return err
 		}
 		_, err = j.core.AppendEvents(context.Background(), []corestore.EventInput{{
-			ScopeKey: daemonStateScope, EventKey: key, Type: coreEventStressDecision,
-			Action: coreEventActionRecord, Origin: coreEventOriginDaemon,
+			ScopeKey: stateio.DaemonStateScope, EventKey: key, Type: coreEventStressDecision,
+			Action: stateio.CoreEventActionRecord, Origin: stateio.CoreEventOriginDaemon,
 			OccurredAt: now, PayloadJSON: b,
 			Projection: corestore.EventProjection{StressTransition: &corestore.StressTransitionProjection{
 				Action: line.Action, Severity: string(line.Severity), Direction: string(line.Direction),
@@ -214,7 +216,7 @@ func (j *stressDecisionJournal) append(now time.Time, account, accountMode strin
 	}
 	j.lastFingerprint, j.lastWrite = fp, now
 	b = append(b, '\n')
-	if err := ensurePrivateStateDir(j.path); err != nil {
+	if err := stateio.EnsurePrivateStateDir(j.path); err != nil {
 		return err
 	}
 	f, err := os.OpenFile(j.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)

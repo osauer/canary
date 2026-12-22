@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/core"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
@@ -193,7 +194,7 @@ func (e *proposalEngine) deskSubmitBlockers(prop rpc.TradeProposal, grant *deskE
 // controller running in this process, an armed scope and this account. A
 // mismatch refuses every item with authority_changed before any journaling;
 // the wire guard re-reads the same record under the wire lock.
-func (s *Server) deskAutomaticAuthority(ctx context.Context, in rpc.DeskAutomaticAuthorization, scope brokerStateScope) (deskAuthorityRecord, *rpc.TradingBlocker, error) {
+func (s *Server) deskAutomaticAuthority(ctx context.Context, in rpc.DeskAutomaticAuthorization, scope stateio.BrokerScope) (deskAuthorityRecord, *rpc.TradingBlocker, error) {
 	s.brokerWrites.deskAuthorityMu.RLock()
 	defer s.brokerWrites.deskAuthorityMu.RUnlock()
 	current, err := s.readDeskAuthority(ctx)
@@ -223,7 +224,7 @@ func (s *Server) deskAutomaticAuthority(ctx context.Context, in rpc.DeskAutomati
 	if !current.Running {
 		return refuse("the controller is not confirmed running under this daemon process")
 	}
-	if !sameBrokerScope(recordScope(current.Terms.Broker, current.Terms.AccountID, current.Terms.AccountMode), scope) {
+	if !sameBrokerScope(stateio.RecordScope(current.Terms.Broker, current.Terms.AccountID, current.Terms.AccountMode), scope) {
 		return refuse("the confirmed mandate names another account")
 	}
 	return current, nil, nil
@@ -293,7 +294,7 @@ func deskExecutionRefusal(item rpc.DeskExecutionItem, now time.Time, blockers ..
 // reach the broker, then one attempt through the proposal engine under the
 // grant, then its outcome journaled. A retry of a journaled request answers
 // with that request's receipt and sends nothing.
-func (s *Server) deskExecutionSubmitItem(ctx context.Context, scope brokerStateScope, authority deskAuthorityRecord, item rpc.DeskExecutionItem, priorUnknown *bool, timeoutMs int) (receipt rpc.DeskExecutionReceipt) {
+func (s *Server) deskExecutionSubmitItem(ctx context.Context, scope stateio.BrokerScope, authority deskAuthorityRecord, item rpc.DeskExecutionItem, priorUnknown *bool, timeoutMs int) (receipt rpc.DeskExecutionReceipt) {
 	// Every unknown outcome, including a replay or unreadable journal, fences
 	// later new additions in this batch. Existing receipts still replay.
 	defer func() {

@@ -36,7 +36,7 @@ func cboePendingSnapshot(asOf time.Time, officialDate string) *rpc.RegimeSnapsho
 
 func regimeHealthRows(t *testing.T, r *rpc.RegimeSnapshotResult, now time.Time, lastSuccess time.Time) map[string]rpc.DataSourceHealth {
 	t.Helper()
-	annotateRegimeMetadata(r, (&Server{}).populateStreaksWithStore(r, nil))
+	regimecore.AnnotateMetadata(r, (&Server{}).populateStreaksWithStore(r, nil))
 	r.Fingerprint = rpc.BuildRegimeFingerprint(r)
 	raw, _ := json.Marshal(r)
 	s := &Server{regime: regimeRuntime{regimeSnapshots: regimecore.NewSnapshotCacheForTest(regimecore.SnapshotCacheTestConfig{Raw: raw, Fingerprint: r.Fingerprint, Revision: 1, LastSuccessAt: lastSuccess, FreshFor: time.Hour, Now: func() time.Time { return now }})}}
@@ -127,7 +127,7 @@ func TestRegimeHealthNamesCboePublicationGap(t *testing.T) {
 func TestRegimeWarningsNameCboePublicationGap(t *testing.T) {
 	codes := func(r *rpc.RegimeSnapshotResult) map[string]rpc.RegimeWarning {
 		out := map[string]rpc.RegimeWarning{}
-		for _, w := range buildRegimeWarnings(r) {
+		for _, w := range regimecore.BuildWarnings(r) {
 			out[w.Code] = w
 		}
 		return out
@@ -156,7 +156,7 @@ func TestRegimeWarningsNameCboePublicationGap(t *testing.T) {
 	}
 	stale := cboePendingSnapshot(time.Date(2026, 9, 30, 12, 0, 0, 0, time.UTC), "2026-09-22")
 	stale.VolOfVol.Status = rpc.RegimeStatusStale
-	warnings := buildRegimeWarnings(stale)
+	warnings := regimecore.BuildWarnings(stale)
 	if !slices.ContainsFunc(warnings, func(w rpc.RegimeWarning) bool { return w.Code == "vvix_official_close_pending" }) ||
 		slices.ContainsFunc(warnings, func(w rpc.RegimeWarning) bool {
 			return w.Scope == "vol_of_vol" && strings.Contains(w.Action, "reachable")

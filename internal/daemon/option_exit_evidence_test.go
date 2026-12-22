@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/earnings"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/strategy"
@@ -69,7 +71,7 @@ func newOptionEvidenceFixture() (*optionEvidenceFixture, *rpc.PositionsResult, t
 	row.Symbol, row.LocalSymbol, row.TradingClass, row.Right = "SPY", "SYNTHETIC PUT", "SPY", "P"
 	stock := rpc.PositionView{ConID: 900002, Symbol: "SYNTH", SecType: "STK", Exchange: "SMART", Currency: "USD", Quantity: 10, Mark: 100, AvgCost: 100}
 	pos := &rpc.PositionsResult{Stocks: []rpc.PositionView{stock}, Options: []rpc.PositionView{row}}
-	scope := optionExitBookScope{Scope: brokerStateScope{Account: "U_SYNTHETIC", Mode: rpc.AccountModeLive}, Session: "synthetic-session", SessionEpoch: 3, Generation: 7, BaseCurrency: "USD", Terminal: map[int]rpc.EarningsTerminalInfo{},
+	scope := optionExitBookScope{Scope: stateio.BrokerScope{Account: "U_SYNTHETIC", Mode: rpc.AccountModeLive}, Session: "synthetic-session", SessionEpoch: 3, Generation: 7, BaseCurrency: "USD", Terminal: map[int]rpc.EarningsTerminalInfo{},
 		Health: ibkr.PortfolioStreamHealth{Account: "U_SYNTHETIC", InitialCompletedAt: now, LastUpdateAt: now, ProjectionGeneration: 7}}
 	for _, r := range []rpc.PositionView{stock, row} {
 		c, _ := optionExitContract(r)
@@ -280,7 +282,7 @@ func TestOptionExitWaitingRequiresPositiveClosedSessionDeferral(t *testing.T) {
 func TestOptionExitRevisionBindsRoleScopeButNotReceiptRefresh(t *testing.T) {
 	p := rpc.TradeProposal{Key: "synthetic", Quantity: 2, OptionExit: &rpc.TradeProposalOptionExit{EconomicRole: risk.IndexPutRoleDirectional, EconomicEvidence: &rpc.OptionExitEconomicEvidence{Scope: "scope-a", Fingerprint: "receipt-a"}}}
 	rev := func() string {
-		return proposalRevision(rpc.Fingerprint{}, rpc.TradeProposalSourceFingerprints{}, brokerStateScope{}, []rpc.TradeProposal{p})
+		return proposalRevision(rpc.Fingerprint{}, rpc.TradeProposalSourceFingerprints{}, stateio.BrokerScope{}, []rpc.TradeProposal{p})
 	}
 	first := rev()
 	p.OptionExit.EconomicEvidence.Fingerprint = "receipt-b"
@@ -305,11 +307,11 @@ func TestOptionExitTerminalStockRequiresCurrentExactAuthority(t *testing.T) {
 	if ev := collectOptionExitEvidence(context.Background(), f, pos, risk.DefaultRulebookPolicy(), now, func() time.Time { return now }); ev.Fingerprint != "" {
 		t.Fatal("unexplained omitted stock became zero exposure")
 	}
-	record := earningsTerminalRecord{Contract: earningsTerminalContract{ConID: raw.Contract.ConID, Symbol: raw.Contract.Symbol, SecType: "STK"}, Classification: earningsTerminalClassEquityCancelled,
+	record := earnings.TerminalRecord{Contract: earnings.TerminalContract{ConID: raw.Contract.ConID, Symbol: raw.Contract.Symbol, SecType: "STK"}, Classification: earnings.TerminalClassEquityCancelled,
 		EffectiveDate: "2026-08-01", VerifiedAt: now.Add(-time.Hour), RevalidateAfter: now.Add(24 * time.Hour)}
 	s := &Server{
 		earningsState: earningsRuntime{
-			earningsTerminal: newTerminalStoreForTest(2, now, record),
+			earningsTerminal: earnings.NewTerminalStoreForTest(2, now, record),
 		},
 	}
 	f.scope.Terminal = s.optionExitTerminalEvidence(f.scope.Positions, now)
@@ -327,7 +329,7 @@ func TestOptionExitTerminalStockRequiresCurrentExactAuthority(t *testing.T) {
 			modified := *raw
 			rows[len(rows)-1] = &modified
 			when := now
-			var saved map[int]earningsTerminalRecord
+			var saved map[int]earnings.TerminalRecord
 			defer func() {
 				if saved != nil {
 					s.earningsState.earningsTerminal.RestoreRecordsForTest(saved)
@@ -433,7 +435,7 @@ func TestOptionExitFailedQuoteReadLeadsWithItsCause(t *testing.T) {
 	}
 	engine, f, pol, pos, now := unitFixture(t, 0.50, 0.55, 0.20, 0.22)
 	f.quoteErr = errOptionExitBrokerUnavailable
-	proposals, _ := engine.generate(context.Background(), pol, rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, now)
+	proposals, _ := engine.generate(context.Background(), pol, rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 	if len(proposals) != 1 || len(proposals[0].Blockers) == 0 || proposals[0].Blockers[0].Code != optionQuoteBrokerUnavailable ||
 		!hasTradingBlocker(proposals[0].Blockers, "two_sided_option_quote_required") {
 		t.Fatalf("unit exit hid the failed leg read: %+v", proposals)

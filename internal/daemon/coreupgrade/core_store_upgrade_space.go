@@ -36,10 +36,10 @@ func (e *coreSchemaUpgradeSpaceError) Error() string {
 	}
 	message := fmt.Sprintf(
 		"daemon schema upgrade needs %s free for %s (source footprint %s, available %s); published authority is unchanged",
-		formatStorageBytes(e.RequiredBytes),
+		FormatStorageBytes(e.RequiredBytes),
 		e.Phase,
-		formatStorageBytes(e.SourceBytes),
-		formatStorageBytes(e.AvailableBytes),
+		FormatStorageBytes(e.SourceBytes),
+		FormatStorageBytes(e.AvailableBytes),
 	)
 	if e.Path != "" {
 		message += " at " + e.Path
@@ -57,7 +57,8 @@ func (e *coreSchemaUpgradeSpaceError) Unwrap() error {
 	return e.Cause
 }
 
-func formatStorageBytes(value uint64) string {
+// FormatStorageBytes formats a byte count for operator-facing storage diagnostics.
+func FormatStorageBytes(value uint64) string {
 	const (
 		mib = uint64(1 << 20)
 		gib = uint64(1 << 30)
@@ -68,7 +69,8 @@ func formatStorageBytes(value uint64) string {
 	return fmt.Sprintf("%.1f MiB", float64(value)/float64(mib))
 }
 
-func coreSchemaUpgradeSourceFootprint(path string) (uint64, error) {
+// SourceFootprint returns the on-disk byte footprint of the source authority database.
+func SourceFootprint(path string) (uint64, error) {
 	var total uint64
 	for _, candidate := range []string{path, path + "-wal", path + "-shm", path + "-journal"} {
 		info, err := os.Lstat(candidate)
@@ -125,7 +127,7 @@ func coreSchemaUpgradeNonNegativeStatfsValue[T coreSchemaUpgradeStatfsInteger](v
 }
 
 func ensureCoreSchemaUpgradeSpace(path, phase string, availableProbe func(string) (uint64, error)) error {
-	sourceBytes, err := coreSchemaUpgradeSourceFootprint(path)
+	sourceBytes, err := SourceFootprint(path)
 	if err != nil {
 		return err
 	}
@@ -156,7 +158,7 @@ func coreSchemaUpgradeNoSpaceError(path, phase string, availableProbe func(strin
 	if !errors.Is(cause, syscall.ENOSPC) {
 		return cause
 	}
-	sourceBytes, sizeErr := coreSchemaUpgradeSourceFootprint(path)
+	sourceBytes, sizeErr := SourceFootprint(path)
 	if sizeErr != nil {
 		return errors.Join(cause, sizeErr)
 	}

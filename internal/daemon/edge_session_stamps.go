@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -90,7 +92,7 @@ func usSessionEndedBy(at time.Time) (marketcal.Session, bool) {
 
 func (s *Server) loadEdgeSessionStamps(ctx context.Context) (edgeSessionStampLog, int64, error) {
 	out := edgeSessionStampLog{Version: edgeSessionStampsVersion}
-	doc, ok, err := s.coreStore.GetStateDocument(ctx, daemonStateScope, edgeSessionStampsStateKind)
+	doc, ok, err := s.coreStore.GetStateDocument(ctx, stateio.DaemonStateScope, edgeSessionStampsStateKind)
 	if err != nil || !ok {
 		return out, 0, err
 	}
@@ -111,7 +113,7 @@ func (s *Server) loadEdgeSessionStamps(ctx context.Context) (edgeSessionStampLog
 // lookup and no store access; the one write per session, and each retry of a
 // failed one by the next snapshot of the same evening, is a store read and a
 // compare-and-swap. A failure is warned about once per session.
-func (s *Server) recordEdgeSessionStamp(ctx context.Context, view regimeSnapshotCacheView) {
+func (s *Server) recordEdgeSessionStamp(ctx context.Context, view regimecore.SnapshotCacheView) {
 	if s == nil || s.coreStore == nil || view.Snapshot == nil || view.Snapshot.AsOf.IsZero() || view.Snapshot.Lifecycle.Stage == "" {
 		return
 	}
@@ -180,8 +182,8 @@ func (s *Server) recordHeldEdgeSessionStamp(ctx context.Context) {
 }
 
 func sameNewYorkDay(a, b time.Time) bool {
-	ay, am, ad := nyTime(a).Date()
-	by, bm, bd := nyTime(b).Date()
+	ay, am, ad := regimecore.NYTime(a).Date()
+	by, bm, bd := regimecore.NYTime(b).Date()
 	return ay == by && am == bm && ad == bd
 }
 
@@ -204,7 +206,7 @@ func (s *Server) appendEdgeSessionStamp(ctx context.Context, stamp edgeSessionSt
 		if err != nil {
 			return err
 		}
-		_, err = s.coreStore.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: daemonStateScope, Kind: edgeSessionStampsStateKind, ExpectedRevision: revision, JSON: raw})
+		_, err = s.coreStore.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: edgeSessionStampsStateKind, ExpectedRevision: revision, JSON: raw})
 		if err == nil {
 			return nil
 		}

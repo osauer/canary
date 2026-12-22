@@ -260,7 +260,7 @@ func TestAutomaticDisarmReachesTheWireGate(t *testing.T) {
 	rig := newAutomaticTradingRig(t, automaticTrailingStopAuthority)
 	status := rig.server.currentTradingStatus()
 	rig.armStanding("protect")
-	rig.server.brokerWrites.automaticGrant.Store(&automaticWriteGrant{Key: "k", Revision: "r", Bucket: preAuthorisedBucketTrailingStop, ArmedAt: rig.server.standingAuthorityConfirmedAt(t.Context())})
+	rig.server.brokerWrites.automaticGrant.Store(&automaticWriteGrant{Key: "k", Revision: "r", Bucket: rpc.PreAuthorisedBucketTrailingStop, ArmedAt: rig.server.standingAuthorityConfirmedAt(t.Context())})
 	defer rig.server.brokerWrites.automaticGrant.Store(nil)
 	if got := rig.server.standingAuthorityBlocker(t.Context(), rig.scope.Account, rig.scope.Mode); got != nil {
 		t.Fatalf("armed: %+v", got)

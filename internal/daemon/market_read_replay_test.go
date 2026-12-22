@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/broker"
+	"github.com/osauer/canary/v4/internal/daemon/markettape"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -95,7 +96,7 @@ func TestMarketReadReplay(t *testing.T) {
 		}
 	}) {
 		day, _ := time.ParseInLocation(time.DateOnly, date, ny)
-		sessions, err := tapeArchiveCalendar(day.AddDate(0, 0, -45), 50)
+		sessions, err := markettape.ArchiveCalendar(day.AddDate(0, 0, -45), 50)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -104,7 +105,7 @@ func TestMarketReadReplay(t *testing.T) {
 			continue
 		}
 		session, prior := sessions[i], sessions[i-1]
-		set, step, label := fine, marketReadBar, "5-minute"
+		set, step, label := fine, markettape.ReadBar, "5-minute"
 		if !fineDates[date] {
 			set, step, label = coarse, 30*time.Minute, "COARSE 30-minute"
 		}
@@ -130,7 +131,7 @@ func TestMarketReadReplay(t *testing.T) {
 		baselineDays := map[string]bool{}
 		if spy != nil {
 			for _, p := range spy.Points {
-				if d := p.At.In(ny).Format(time.DateOnly); d < date && marketReadRegular(sessionOn(sessions, d), p.At) {
+				if d := p.At.In(ny).Format(time.DateOnly); d < date && markettape.ReadRegular(sessionOn(sessions, d), p.At) {
 					baselineDays[d] = true
 				}
 			}
@@ -157,7 +158,7 @@ func TestMarketReadReplay(t *testing.T) {
 			// The read serves five-minute bars only and dates a bar's close
 			// at its start plus five minutes. Coarse bars close later: move
 			// every bar-derived close time to the bar's real end.
-			if shift := step - marketReadBar; shift > 0 {
+			if shift := step - markettape.ReadBar; shift > 0 {
 				move := func(at *time.Time) {
 					if !at.IsZero() {
 						*at = at.Add(shift)
@@ -190,7 +191,7 @@ func TestMarketReadReplay(t *testing.T) {
 		}
 		fmt.Fprintf(&summary, "== %s (prior %s) %s bars; baseline sessions recorded: %d\n", date, prior.Date, label, len(baselineDays))
 		moments := map[string]bool{"0945": true, "1030": true, "1200": true, "1400": true, "1555": true}
-		for now := session.Open.Add(marketReadBar); !now.After(session.Close); now = now.Add(marketReadBar) {
+		for now := session.Open.Add(markettape.ReadBar); !now.After(session.Close); now = now.Add(markettape.ReadBar) {
 			hhmm := now.In(ny).Format("1504")
 			r := read(now, false)
 			if moments[hhmm] {

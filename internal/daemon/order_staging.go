@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/discover"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
@@ -59,7 +60,7 @@ func (s *Server) stagingConfig(cfg config.Resolved) config.Resolved {
 		// tie is recorded when the first order is staged, never by a review.
 		account = strings.TrimSpace(s.connectedGatewayAccount())
 	}
-	if !brokerScopeAccountConcrete(account) {
+	if !stateio.BrokerScopeAccountConcrete(account) {
 		return cfg
 	}
 	switch accountModeForStatus(0, account) {
@@ -160,7 +161,7 @@ func (s *Server) stagingAccountRefusal() error {
 func (s *Server) pinStagingAccount(ctx context.Context, origin string, repin bool) error {
 	repin = repin && origin == rpc.OrderOriginHumanTTY
 	account := strings.TrimSpace(s.connectedGatewayAccount())
-	if !brokerScopeAccountConcrete(account) {
+	if !stateio.BrokerScopeAccountConcrete(account) {
 		return fmt.Errorf("%w: staging is not tied to an account yet and TWS has not named one; connect TWS and try again", errStagingRefused)
 	}
 	now := s.orderNow()
@@ -351,7 +352,7 @@ func (s *Server) stageOrder(ctx context.Context, p rpc.OrderStageParams) (*rpc.O
 			// First use: the order that passed every check ties staging to
 			// its account, in the stored step that takes its slot. A request
 			// that stages nothing ties nothing.
-			if !brokerScopeAccountConcrete(record.Account) {
+			if !stateio.BrokerScopeAccountConcrete(record.Account) {
 				return fmt.Errorf("%w: TWS names no single account to tie staging to", errStagingRefused)
 			}
 			d.PinAccount, d.PinnedAt, d.PinnedBy = record.Account, now, record.Origin
@@ -742,13 +743,13 @@ func (s *Server) clearStagedWaiting(ctx context.Context, p rpc.StagingClearParam
 	s.mu.Lock()
 	ep := s.endpoint
 	s.mu.Unlock()
-	scope := brokerStateScope{Account: strings.TrimSpace(s.stagingTradingStatus(ep).Account)}
+	scope := stateio.BrokerScope{Account: strings.TrimSpace(s.stagingTradingStatus(ep).Account)}
 	if _, err := s.orders.orderStaging.update(ctx, func(d *orderStagingData) error {
 		for i, o := range d.Orders {
 			if o.State != rpc.StagedOrderWaiting {
 				continue
 			}
-			if brokerScopeAccountConcrete(scope.Account) && !brokerScopedAccountMatches(o.Account, scope) {
+			if stateio.BrokerScopeAccountConcrete(scope.Account) && !brokerScopedAccountMatches(o.Account, scope) {
 				continue
 			}
 			d.Orders[i].State, d.Orders[i].BrokerStatus, d.Orders[i].SeenAt = rpc.StagedOrderEnded, "cleared by you", now

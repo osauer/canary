@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/chainrec"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	edgecore "github.com/osauer/canary/v4/internal/edge"
 	"github.com/osauer/canary/v4/internal/flexstmt"
 	"github.com/osauer/canary/v4/internal/marketcal"
@@ -251,7 +252,7 @@ func (s *Server) replayHalfSpread() (*float64, int, string) {
 	ep := s.endpoint
 	s.mu.Unlock()
 	status := s.fillQuoteAccountStatus(ep)
-	if s.accounts.fillQuotes == nil || !brokerScopeAccountConcrete(status.Account) {
+	if s.accounts.fillQuotes == nil || !stateio.BrokerScopeAccountConcrete(status.Account) {
 		return nil, 0, none
 	}
 	var pcts []float64

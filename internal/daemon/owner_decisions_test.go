@@ -11,7 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
@@ -29,12 +32,12 @@ func TestAlertEpisodeRegistryIdleHeartbeatAndDuplicateSkipSQLiteWrites(t *testin
 	}
 	defer func() { _ = store.Close() }()
 
-	reg, err := newAlertEpisodeRegistry(ctx, store)
+	reg, err := alertshadow.NewEpisodeRegistry(ctx, store)
 	if err != nil {
 		t.Fatalf("open registry: %v", err)
 	}
 	t0 := time.Date(2026, 12, 9, 15, 0, 0, 0, time.UTC)
-	evalAt := func(at time.Time, active bool) alertEpisodeEvaluation {
+	evalAt := func(at time.Time, active bool) alertshadow.EpisodeEvaluation {
 		if active {
 			return alertRegistryEvaluation(at, alertRegistryCompleteCoverage(at), alertRegistryObservation(t, "idle-cadence", at, true))
 		}
@@ -46,25 +49,25 @@ func TestAlertEpisodeRegistryIdleHeartbeatAndDuplicateSkipSQLiteWrites(t *testin
 	if _, err := reg.Apply(ctx, evalAt(t0, false)); err != nil {
 		t.Fatalf("first Apply: %v", err)
 	}
-	doc1, ok, err := store.GetStateDocument(ctx, daemonStateScope, alertEpisodeRegistryStateKind)
+	doc1, ok, err := store.GetStateDocument(ctx, stateio.DaemonStateScope, alertshadow.EpisodeRegistryStateKind)
 	if err != nil || !ok || doc1.Revision != 1 {
 		t.Fatalf("after first apply: rev=%d ok=%v err=%v", doc1.Revision, ok, err)
 	}
 
 	// Duplicate input must update in-memory metrics without touching SQLite.
-	if err := reg.RecordInputDisposition(ctx, scope, t0.Add(15*time.Second), []rpc.AlertSource{rpc.AlertSourceStress}, alertShadowDispositionDuplicate); err != nil {
+	if err := reg.RecordInputDisposition(ctx, scope, t0.Add(15*time.Second), []rpc.AlertSource{rpc.AlertSourceStress}, alertshadow.DispositionDuplicate); err != nil {
 		t.Fatalf("RecordInputDisposition duplicate: %v", err)
 	}
-	docDup, _, err := store.GetStateDocument(ctx, daemonStateScope, alertEpisodeRegistryStateKind)
+	docDup, _, err := store.GetStateDocument(ctx, stateio.DaemonStateScope, alertshadow.EpisodeRegistryStateKind)
 	if err != nil || docDup.Revision != 1 {
 		t.Fatalf("duplicate disposition wrote SQLite: rev=%d want 1 (err=%v)", docDup.Revision, err)
 	}
 
-	// Unchanged idle heartbeat within alertEpisodeIdlePersistInterval must stay in memory.
+	// Unchanged idle heartbeat within alertshadow.EpisodeIdlePersistInterval must stay in memory.
 	if _, err := reg.Apply(ctx, evalAt(t0.Add(30*time.Second), false)); err != nil {
 		t.Fatalf("idle Apply: %v", err)
 	}
-	docIdle, _, err := store.GetStateDocument(ctx, daemonStateScope, alertEpisodeRegistryStateKind)
+	docIdle, _, err := store.GetStateDocument(ctx, stateio.DaemonStateScope, alertshadow.EpisodeRegistryStateKind)
 	if err != nil || docIdle.Revision != 1 {
 		t.Fatalf("idle heartbeat wrote SQLite: rev=%d want 1 (err=%v)", docIdle.Revision, err)
 	}
@@ -73,16 +76,16 @@ func TestAlertEpisodeRegistryIdleHeartbeatAndDuplicateSkipSQLiteWrites(t *testin
 	if _, err := reg.Apply(ctx, evalAt(t0.Add(45*time.Second), true)); err != nil {
 		t.Fatalf("transition Apply: %v", err)
 	}
-	docOpen, _, err := store.GetStateDocument(ctx, daemonStateScope, alertEpisodeRegistryStateKind)
+	docOpen, _, err := store.GetStateDocument(ctx, stateio.DaemonStateScope, alertshadow.EpisodeRegistryStateKind)
 	if err != nil || docOpen.Revision != 2 {
 		t.Fatalf("episode transition did not persist immediately: rev=%d want 2 (err=%v)", docOpen.Revision, err)
 	}
 
-	// Idle heartbeat after alertEpisodeIdlePersistInterval flushes to SQLite (revision 3).
-	if _, err := reg.Apply(ctx, evalAt(t0.Add(45*time.Second+alertEpisodeIdlePersistInterval), true)); err != nil {
+	// Idle heartbeat after alertshadow.EpisodeIdlePersistInterval flushes to SQLite (revision 3).
+	if _, err := reg.Apply(ctx, evalAt(t0.Add(45*time.Second+alertshadow.EpisodeIdlePersistInterval), true)); err != nil {
 		t.Fatalf("heartbeat flush Apply: %v", err)
 	}
-	docFlush, _, err := store.GetStateDocument(ctx, daemonStateScope, alertEpisodeRegistryStateKind)
+	docFlush, _, err := store.GetStateDocument(ctx, stateio.DaemonStateScope, alertshadow.EpisodeRegistryStateKind)
 	if err != nil || docFlush.Revision != 3 {
 		t.Fatalf("heartbeat interval did not flush: rev=%d want 3 (err=%v)", docFlush.Revision, err)
 	}
@@ -115,7 +118,7 @@ func TestBudgetRulebookNetsDebitSpreadsAndCountsProtectionInTotal(t *testing.T) 
 	// On NLV = 50,000: 20,000 / 50,000 = 40% >= 35% act (whereas without protection it would be 28% < 35%).
 	// And SPRD netted is 6,000 (12% > 10%), NOT un-netted 10,000 (20%).
 	input := budgetGovernorInput{Rulebook: pol, RulebookStatus: reviewedRulebookStatus(), NLVBase: new(50000.0), AccountBaseCurrency: "EUR"}
-	rows, st := (&proposalEngine{}).budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, input, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, optionExitTestTime())
+	rows, st := (&proposalEngine{}).budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, input, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, optionExitTestTime())
 	if st == nil || st.MeasuredPremiumBase == nil || math.Abs(*st.MeasuredPremiumBase-20000) > 1e-6 {
 		t.Fatalf("expected netted+protection total 20000, got %+v", st)
 	}
@@ -141,18 +144,18 @@ func TestOvernightMixedMarkPolicyFreezesPeaksAndBlocksSizingWhileBrakeStaysLive(
 	reconcileNow(t, st)
 
 	// Seed during open options session at 300,000.
-	st.ObserveWithValuationAndSession(300000, mandatePnLReading{}, openTime, c, scope, false, nil, true)
+	st.ObserveWithValuationAndSession(300000, riskcapital.MandatePnLReading{}, openTime, c, scope, false, nil, true)
 	// Confirm a second open reading at 300,000.
 	openTime2 := openTime.Add(10 * time.Minute)
 	st.SetNow(func() time.Time { return openTime2 })
-	st.ObserveWithValuationAndSession(300000, mandatePnLReading{}, openTime2, c, scope, false, nil, true)
+	st.ObserveWithValuationAndSession(300000, riskcapital.MandatePnLReading{}, openTime2, c, scope, false, nil, true)
 
 	// Overnight stock rally to 320,000 while options are closed must NOT advance peak or mandate HWM.
 	st.SetNow(func() time.Time { return nightTime })
-	st.ObserveWithValuationAndSession(320000, mandatePnLReading{}, nightTime, c, scope, false, nil, false)
+	st.ObserveWithValuationAndSession(320000, riskcapital.MandatePnLReading{}, nightTime, c, scope, false, nil, false)
 	nightTime2 := nightTime.Add(10 * time.Minute)
 	st.SetNow(func() time.Time { return nightTime2 })
-	st.ObserveWithValuationAndSession(320000, mandatePnLReading{}, nightTime2, c, scope, false, nil, false)
+	st.ObserveWithValuationAndSession(320000, riskcapital.MandatePnLReading{}, nightTime2, c, scope, false, nil, false)
 	st.LockForTest()
 	peakAfterNight := st.StateForTest().AdjustedPeakBase
 	hwmAfterNight := st.StateForTest().Mandate.HWMAdjustedEquity
@@ -164,7 +167,7 @@ func TestOvernightMixedMarkPolicyFreezesPeaksAndBlocksSizingWhileBrakeStaysLive(
 	// Overnight drop to 150,000 (-50% >= 30% block) MUST still latch the drawdown brake 24/7.
 	nightTime3 := nightTime.Add(20 * time.Minute)
 	st.SetNow(func() time.Time { return nightTime3 })
-	st.ObserveWithValuationAndSession(150000, mandatePnLReading{}, nightTime3, c, scope, false, nil, false)
+	st.ObserveWithValuationAndSession(150000, riskcapital.MandatePnLReading{}, nightTime3, c, scope, false, nil, false)
 	st.LockForTest()
 	latched := st.StateForTest().BlockLatched
 	st.UnlockForTest()
@@ -177,7 +180,7 @@ func TestOvernightMixedMarkPolicyFreezesPeaksAndBlocksSizingWhileBrakeStaysLive(
 	policy.Buckets.BudgetReduction.Basis = rpc.BudgetBasisRulebook
 	pos := budgetTestBook()
 	input := budgetGovernorInput{Rulebook: risk.DefaultRulebookPolicy(), RulebookStatus: reviewedRulebookStatus(), NLVBase: new(100000.0), AccountBaseCurrency: "EUR"}
-	rows, _ := (&proposalEngine{}).budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, input, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, nightTime)
+	rows, _ := (&proposalEngine{}).budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, input, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, nightTime)
 	if len(rows) == 0 {
 		t.Fatal("expected advisory budget rows outside options session")
 	}

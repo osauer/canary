@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -30,7 +31,7 @@ type cashSweepFeeEvidence struct {
 
 // cashSweepWorkingAttempt binds both commission and bond cash obligations
 // to the latest exact send or modification, never an unused preview.
-func cashSweepWorkingAttempt(o ibkrlib.OrderLifecycleEvent, scope brokerStateScope, evidence []cashSweepFeeEvidence) (orderJournalEvent, bool) {
+func cashSweepWorkingAttempt(o ibkrlib.OrderLifecycleEvent, scope stateio.BrokerScope, evidence []cashSweepFeeEvidence) (orderJournalEvent, bool) {
 	if len(evidence) != 1 || evidence[0].Now.IsZero() || o.OrderID <= 0 || o.ConID <= 0 || o.OrderRef == "" || !o.ClientIDPresent || o.WhatIf {
 		return orderJournalEvent{}, false
 	}
@@ -54,7 +55,7 @@ func cashSweepWorkingAttempt(o ibkrlib.OrderLifecycleEvent, scope brokerStateSco
 	return orderJournalEvent{}, false
 }
 
-func cashSweepWorkingFee(o ibkrlib.OrderLifecycleEvent, scope brokerStateScope, evidence []cashSweepFeeEvidence) (float64, bool) {
+func cashSweepWorkingFee(o ibkrlib.OrderLifecycleEvent, scope stateio.BrokerScope, evidence []cashSweepFeeEvidence) (float64, bool) {
 	ev, ok := cashSweepWorkingAttempt(o, scope, evidence)
 	if !ok || ev.FeeUpper == nil || !finiteProtectionOptionPolicyValue(*ev.FeeUpper) || *ev.FeeUpper < 0 || *ev.FeeUpper == math.MaxFloat64 || normCcy(ev.FeeCurrency) != normCcy(o.Currency) || strings.TrimSpace(ev.FeeCurrency) == "" {
 		return 0, false
@@ -67,7 +68,7 @@ func cashSweepWorkingFee(o ibkrlib.OrderLifecycleEvent, scope brokerStateScope, 
 // cashSweepWorkingBondCommitment preserves the signed bond's units and
 // accrued-interest bound. Security type alone never proves a zero coupon.
 // Keep the whole accrued bound after a partial fill, as with the fee bound.
-func cashSweepWorkingBondCommitment(o ibkrlib.OrderLifecycleEvent, scope brokerStateScope, evidence []cashSweepFeeEvidence) (float64, bool) {
+func cashSweepWorkingBondCommitment(o ibkrlib.OrderLifecycleEvent, scope stateio.BrokerScope, evidence []cashSweepFeeEvidence) (float64, bool) {
 	if !cashSweepBondSecType(o.SecType) || o.Action != rpc.OrderActionBuy || (o.OrderType != rpc.OrderTypeLMT && o.OrderType != "STP LMT") {
 		return 0, false
 	}
@@ -101,7 +102,7 @@ func cashSweepWorkingBondCommitment(o ibkrlib.OrderLifecycleEvent, scope brokerS
 
 // An all-client broker snapshot may predate a local send. Its empty inventory
 // cannot erase an unacknowledged or uncertain cash-consuming intent.
-func cashSweepUnacknowledgedBuyGuard(out *cashSweepCommitments, orders []ibkrlib.OrderLifecycleEvent, scope brokerStateScope, evidence cashSweepFeeEvidence) {
+func cashSweepUnacknowledgedBuyGuard(out *cashSweepCommitments, orders []ibkrlib.OrderLifecycleEvent, scope stateio.BrokerScope, evidence cashSweepFeeEvidence) {
 	for _, view := range buildOrderViews(evidence.Events) {
 		if !view.Open || !strings.EqualFold(view.Action, rpc.OrderActionBuy) || !orderViewMatchesBrokerScope(view, scope) || view.Endpoint != evidence.Endpoint {
 			continue

@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v4/internal/mandate"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
@@ -99,7 +100,7 @@ func (c *mandateVerdictCache) set(result *rpc.MandateRiskResult, input *mandate.
 	defer c.mu.Unlock()
 	// A breach reading: the book over or reduce, or the owner sleeve's stop
 	// engaged with risk still to cut (mandate_sleeve_stop.go).
-	breach := result != nil && result.Verdict != nil && (result.Verdict.Status == mandate.StatusOver || result.Verdict.Status == mandate.StatusReduce || mandateStopOver(*result.Verdict))
+	breach := result != nil && result.Verdict != nil && (result.Verdict.Status == mandate.StatusOver || result.Verdict.Status == mandate.StatusReduce || riskcapital.MandateStopOver(*result.Verdict))
 	switch {
 	case !breach || !sameMandateBookSession(c.binding, binding) || (c.overStreak > 0 && fingerprint != c.streakFP):
 		c.overStreak, c.streakAt, c.streakFP = 0, time.Time{}, ""
@@ -321,7 +322,7 @@ func (s *Server) evaluateMandate(ctx context.Context, refreshAccount bool) *rpc.
 	// never older than the equity observation it is judged on.
 	capital, _ := s.policies.riskCapital.MandateCapitalForScope(c, scope, s.nowUTC())
 	now := s.nowUTC()
-	in := mandate.Input{Now: now, BaseCurrency: base, Policy: mandatePolicyNumbers(c), Capital: capital,
+	in := mandate.Input{Now: now, BaseCurrency: base, Policy: riskcapital.MandatePolicyNumbers(c), Capital: capital,
 		Series: map[string]mandate.Series{}, FX: map[string]mandate.Series{}, FXNow: map[string]float64{}}
 	if unapproved := c.Mandate.UnapprovedKeys(); len(unapproved) > 0 {
 		in.Reasons = append(in.Reasons, "mandate keys are unwritten: "+strings.Join(unapproved, ", "))
@@ -444,8 +445,8 @@ func mandatePolicyView(m *risk.ConstitutionMandate) *rpc.MandatePolicyView {
 	if m == nil {
 		return nil
 	}
-	v := &rpc.MandatePolicyView{MaxLossPct: policyCheckDeref(m.MaxLossPct), VolTargetPct: policyCheckDeref(m.VolTargetPct), TaxReserveBase: policyCheckDeref(m.TaxReserveBase),
-		StartedAt: m.StartedAt, GapShockPct: policyCheckDeref(m.GapShockPct), IndexGapShockPct: m.IndexGapShockPct, GapRoomPct: policyCheckDeref(m.GapRoomPct), Unapproved: m.UnapprovedKeys()}
+	v := &rpc.MandatePolicyView{MaxLossPct: riskcapital.ValueOrZero(m.MaxLossPct), VolTargetPct: riskcapital.ValueOrZero(m.VolTargetPct), TaxReserveBase: riskcapital.ValueOrZero(m.TaxReserveBase),
+		StartedAt: m.StartedAt, GapShockPct: riskcapital.ValueOrZero(m.GapShockPct), IndexGapShockPct: m.IndexGapShockPct, GapRoomPct: riskcapital.ValueOrZero(m.GapRoomPct), Unapproved: m.UnapprovedKeys()}
 	if m.Sleeves != nil {
 		v.Sleeves = &rpc.MandateSleevesView{OwnerVolPct: m.Sleeves.OwnerVolPct, CoreVolPct: m.Sleeves.CoreVolPct, OverlayVolPct: m.Sleeves.OverlayVolPct, OwnerStopPct: m.Sleeves.OwnerStopPct}
 	}
@@ -638,7 +639,7 @@ func mandateVolatilityGateView(v *mandate.Verdict, ccy string) *rpc.MandateGateV
 		if why := mandateOverBudgetHolds(v, mandate.SleeveOwner, ccy); why != "" {
 			return &rpc.MandateGateView{RefusesAdditions: true, Reason: mandateStatusSentence(v, ccy) + "; " + why}
 		}
-		if why := mandateOwnerStopHolds(v, mandate.SleeveOwner, ccy); why != "" {
+		if why := riskcapital.MandateOwnerStopHolds(v, mandate.SleeveOwner, ccy); why != "" {
 			return &rpc.MandateGateView{RefusesAdditions: true, Reason: mandateStatusSentence(v, ccy) + "; " + why}
 		}
 		return &rpc.MandateGateView{Reason: mandateStatusSentence(v, ccy) + ", but your sleeve is inside its allocation: an addition that keeps it there passes"}
@@ -646,7 +647,7 @@ func mandateVolatilityGateView(v *mandate.Verdict, ccy string) *rpc.MandateGateV
 		return &rpc.MandateGateView{RefusesAdditions: true, Reason: mandateStatusSentence(v, ccy)}
 	}
 	// Your sleeve's own drawdown stop holds your additions while engaged.
-	if why := mandateOwnerStopHolds(v, mandate.SleeveOwner, ccy); why != "" {
+	if why := riskcapital.MandateOwnerStopHolds(v, mandate.SleeveOwner, ccy); why != "" {
 		return &rpc.MandateGateView{RefusesAdditions: true, Reason: why}
 	}
 	// Within the budget, your additions still stop at your allocation.
@@ -673,10 +674,10 @@ func mandateStatusSentence(v *mandate.Verdict, ccy string) string {
 			parts = append(parts, mandateLossSentence(l, ccy))
 		} else if l == nil && v.Risk != nil {
 			// A verdict kept by an older daemon: the volatility was its headline.
-			parts = append(parts, fmt.Sprintf("the mandate risk %s a year is over the budget %s", mandateMoney(v.Risk.SDAnnualBase, ccy), mandateMoney(v.Capital.BudgetAnnualSD, ccy)))
+			parts = append(parts, fmt.Sprintf("the mandate risk %s a year is over the budget %s", riskcapital.FormatMoney(v.Risk.SDAnnualBase, ccy), riskcapital.FormatMoney(v.Capital.BudgetAnnualSD, ccy)))
 		}
 		if v.Stresses != nil && len(v.Stresses.GapBreaches) > 0 {
-			parts = append(parts, "a gap in "+strings.Join(v.Stresses.GapBreaches, ", ")+" would lose more than the gap cap "+mandateMoney(v.Stresses.GapCapBase, ccy))
+			parts = append(parts, "a gap in "+strings.Join(v.Stresses.GapBreaches, ", ")+" would lose more than the gap cap "+riskcapital.FormatMoney(v.Stresses.GapCapBase, ccy))
 		}
 		if len(parts) == 0 {
 			return "the mandate reads " + v.Status
@@ -691,27 +692,20 @@ func mandateStatusSentence(v *mandate.Verdict, ccy string) string {
 // 20,000 EUR; protection 9,000 EUR is not counted) is over the mandate's
 // loss room 69,000 EUR (203%)".
 func mandateLossSentence(l *mandate.LossMeasure, ccy string) string {
-	parts := fmt.Sprintf("options at today's value %s, stop loss %s", mandateMoney(l.PremiumBase, ccy), mandateMoney(l.StopLossBase, ccy))
+	parts := fmt.Sprintf("options at today's value %s, stop loss %s", riskcapital.FormatMoney(l.PremiumBase, ccy), riskcapital.FormatMoney(l.StopLossBase, ccy))
 	if l.ProtectionExcessBase > 0 {
-		parts += fmt.Sprintf(", of which %s is index puts past the hedge band", mandateMoney(l.ProtectionExcessBase, ccy))
+		parts += fmt.Sprintf(", of which %s is index puts past the hedge band", riskcapital.FormatMoney(l.ProtectionExcessBase, ccy))
 	}
 	if l.ProtectionBase > 0 {
-		parts += fmt.Sprintf("; protection %s is not counted", mandateMoney(l.ProtectionBase, ccy))
+		parts += fmt.Sprintf("; protection %s is not counted", riskcapital.FormatMoney(l.ProtectionBase, ccy))
 	}
-	sentence := fmt.Sprintf("the loss measure %s (%s) is over the mandate's loss room %s", mandateMoney(l.TotalBase, ccy), parts, mandateMoney(l.RoomBase, ccy))
+	sentence := fmt.Sprintf("the loss measure %s (%s) is over the mandate's loss room %s", riskcapital.FormatMoney(l.TotalBase, ccy), parts, riskcapital.FormatMoney(l.RoomBase, ccy))
 	if l.RoomBase > 0 && !math.IsInf(l.RatioToRoom, 0) {
 		sentence += fmt.Sprintf(" (%.0f%%)", l.RatioToRoom*100)
 	} else if !(l.RoomBase > 0) {
 		sentence += " (the loss has reached the mandate's maximum, so no loss room is left)"
 	}
 	return sentence
-}
-
-func mandateMoney(v float64, ccy string) string {
-	if math.IsNaN(v) || math.IsInf(v, 0) {
-		return "unmeasurable"
-	}
-	return policyCheckMoney(math.Round(v), ccy)
 }
 
 // riskAddingOrder is the one classification the drawdown brake and the
@@ -940,7 +934,7 @@ func (s *Server) mandateVolatilityGate(draft rpc.OrderDraft, position rpc.OrderP
 	}
 	// The owner sleeve's drawdown stop: while engaged the sleeve is
 	// reduce-only, inside the budget or over it (mandate_sleeve_stop.go).
-	if why := mandateOwnerStopHolds(result.Verdict, sleeve, ccy); why != "" {
+	if why := riskcapital.MandateOwnerStopHolds(result.Verdict, sleeve, ccy); why != "" {
 		return &rpc.TradingBlocker{Code: mandateBudgetCode, Message: "Mandate budget: " + why + "; this order adds risk." + open,
 			Action: fmt.Sprintf("Reduce or close instead; the stop releases when the sleeve's drawdown is back under %g%%. `canary mandate` has the sleeve's drawdown and high-water mark.", result.Verdict.OwnerStop.ReleasePct)}
 	}
@@ -1011,7 +1005,7 @@ func (s *Server) mandateVolatilityGate(draft rpc.OrderDraft, position rpc.OrderP
 			now = result.Verdict.Loss.TotalBase
 		}
 		return &rpc.TradingBlocker{Code: mandateBudgetCode,
-			Message: fmt.Sprintf("Mandate budget: with this order the loss measure would be %s, over the mandate's loss room %s (now %s).", mandateMoney(l.TotalBase, ccy), mandateMoney(l.RoomBase, ccy), mandateMoney(now, ccy)) + open,
+			Message: fmt.Sprintf("Mandate budget: with this order the loss measure would be %s, over the mandate's loss room %s (now %s).", riskcapital.FormatMoney(l.TotalBase, ccy), riskcapital.FormatMoney(l.RoomBase, ccy), riskcapital.FormatMoney(now, ccy)) + open,
 			Action:  "Size it smaller, or reduce elsewhere first; `canary mandate` has the measurement."}
 	}
 	// The gap caps bind an addition as the budget does: an order that
@@ -1020,7 +1014,7 @@ func (s *Server) mandateVolatilityGate(draft rpc.OrderDraft, position rpc.OrderP
 	// (core-sleeve.md, review B1).
 	if u, ok := mandateGapBreachAdded(result.Verdict, with); ok {
 		return &rpc.TradingBlocker{Code: mandateBudgetCode,
-			Message: fmt.Sprintf("Mandate budget: with this order a %s gap in %s would lose %s, over the gap cap %s.", mandateGapPct(u.GapShockPct), u.Underlying, mandateMoney(u.GapLossBase, ccy), mandateMoney(u.GapCapBase, ccy)) + open,
+			Message: fmt.Sprintf("Mandate budget: with this order a %s gap in %s would lose %s, over the gap cap %s.", mandateGapPct(u.GapShockPct), u.Underlying, riskcapital.FormatMoney(u.GapLossBase, ccy), riskcapital.FormatMoney(u.GapCapBase, ccy)) + open,
 			Action:  "Size it smaller; `canary mandate` has each name's gap against its cap."}
 	}
 	// Allocations sit inside the whole-book limits: an addition also stays inside
@@ -1063,10 +1057,10 @@ func mandateUnpricedOrderGate(draft rpc.OrderDraft, standing *mandate.Verdict, b
 	budget := standing.Capital.BudgetAnnualSD
 	if !overBudget && b.riskAnnual > budget {
 		return refuse(fmt.Sprintf("with this order the risk could reach %s a year, over the budget %s: the option's limit gives no volatility, so it is bounded by %s's full daily moves.",
-			mandateMoney(b.riskAnnual, ccy), mandateMoney(budget, ccy), sym), "Size it smaller, or buy at a limit the volatility can be solved from; `canary mandate` has the measurement.")
+			riskcapital.FormatMoney(b.riskAnnual, ccy), riskcapital.FormatMoney(budget, ccy), sym), "Size it smaller, or buy at a limit the volatility can be solved from; `canary mandate` has the measurement.")
 	}
 	if b.gapLoss > b.gapCap || b.breached {
-		return refuse(fmt.Sprintf("with this order a gap in %s could lose %s (its premium at most on top of the book's %s), over the gap cap %s.", sym, mandateMoney(b.gapLoss, ccy), mandateMoney(b.gapLoss-b.premium, ccy), mandateMoney(b.gapCap, ccy)),
+		return refuse(fmt.Sprintf("with this order a gap in %s could lose %s (its premium at most on top of the book's %s), over the gap cap %s.", sym, riskcapital.FormatMoney(b.gapLoss, ccy), riskcapital.FormatMoney(b.gapLoss-b.premium, ccy), riskcapital.FormatMoney(b.gapCap, ccy)),
 			"Size it smaller; `canary mandate` has each name's gap against its cap.")
 	}
 	if allocation, ok := standing.Allocation(sleeve); ok {

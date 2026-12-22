@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"testing"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 )
 
 // A warned entitlement gap outlives a daemon restart: the retiring
@@ -47,7 +49,7 @@ func TestEntitlementGapsMergeExactSessionKeysOnLoad(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := saveMarketDocument(t.Context(), store, entitlementGapScope, entitlementGapKind, raw); err != nil {
+	if err := stateio.SaveMarketDocument(t.Context(), store, entitlementGapScope, entitlementGapKind, raw); err != nil {
 		t.Fatal(err)
 	}
 	s := &Server{coreStore: store}

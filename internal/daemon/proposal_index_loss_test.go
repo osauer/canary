@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/mandate"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -146,8 +147,8 @@ func TestReducePlanPricesNamedProposals(t *testing.T) {
 	}
 	trail := sell("ts-SYNB", "SYNB", 9102, 200)
 	trail.Bucket, trail.OrderType = rpc.TradeProposalBucketTrailingStop, rpc.OrderTypeTRAIL
-	scope := brokerStateScope{Account: "DU1234567", Mode: rpc.AccountModePaper}
-	s.engines.tradeProposals = &proposalEngine{server: s, scope: func() brokerStateScope { return scope },
+	scope := stateio.BrokerScope{Account: "DU1234567", Mode: rpc.AccountModePaper}
+	s.engines.tradeProposals = &proposalEngine{server: s, scope: func() stateio.BrokerScope { return scope },
 		snapshot: rpc.TradeProposalSnapshot{Kind: rpc.TradeProposalSnapshotKind, Revision: "snap-1", AccountID: scope.Account, AccountMode: scope.Mode,
 			Proposals: []rpc.TradeProposal{sell("rr-SPY", "SPY", 9101, 40), sell("rr-SYNB", "SYNB", 9102, 50), trail}}}
 
@@ -285,8 +286,8 @@ func TestReducePlanOfProposalsScoresAsTheSweep(t *testing.T) {
 	}
 	trail := sell("ts-SPY", rows[0], 100)
 	trail.Bucket, trail.OrderType = rpc.TradeProposalBucketTrailingStop, rpc.OrderTypeTRAIL
-	scope := brokerStateScope{Account: "DU1234567", Mode: rpc.AccountModePaper}
-	s.engines.tradeProposals = &proposalEngine{server: s, scope: func() brokerStateScope { return scope },
+	scope := stateio.BrokerScope{Account: "DU1234567", Mode: rpc.AccountModePaper}
+	s.engines.tradeProposals = &proposalEngine{server: s, scope: func() stateio.BrokerScope { return scope },
 		snapshot: rpc.TradeProposalSnapshot{Kind: rpc.TradeProposalSnapshotKind, Revision: "snap-1", AccountID: scope.Account, AccountMode: scope.Mode,
 			Proposals: []rpc.TradeProposal{sell("rr-SPY", rows[0], 40), sell("ox-SPY", rows[1], 4), trail}}}
 

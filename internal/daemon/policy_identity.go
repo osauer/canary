@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -59,12 +60,12 @@ func retainedPolicyRevision(effective, legacy, previous, previousEffective strin
 	return effective
 }
 
-func proposalPolicyRevision(previous rpc.TradeProposalSnapshot, status rpc.ProtectionPolicyStatus, sources rpc.TradeProposalSourceFingerprints, scope brokerStateScope, rows []rpc.TradeProposal) (string, string) {
+func proposalPolicyRevision(previous rpc.TradeProposalSnapshot, status rpc.ProtectionPolicyStatus, sources rpc.TradeProposalSourceFingerprints, scope stateio.BrokerScope, rows []rpc.TradeProposal) (string, string) {
 	effective := proposalRevision(status.EffectiveFingerprint, sources, scope, rows)
 	legacySources := sources
 	legacySources.EffectiveRulebook = rpc.Fingerprint{}
 	legacy := proposalRevision(status.Fingerprint, legacySources, scope, rows)
-	scoped := previous.Kind == rpc.TradeProposalSnapshotKind && sameBrokerScope(recordScope(previous.Broker, previous.AccountID, previous.AccountMode), scope) && previous.PolicyID == status.PolicyID
+	scoped := previous.Kind == rpc.TradeProposalSnapshotKind && sameBrokerScope(stateio.RecordScope(previous.Broker, previous.AccountID, previous.AccountMode), scope) && previous.PolicyID == status.PolicyID
 	current := scoped && sameEffectivePolicy(previous.EffectivePolicyFingerprint, status.EffectiveFingerprint)
 	exactLegacy := scoped && previous.EffectivePolicyFingerprint.Key == "" && previous.PolicyVersion == status.PolicyVersion && previous.PolicyFingerprint.Key != "" && previous.PolicyFingerprint == status.Fingerprint
 	revision := retainedPolicyRevision(effective, legacy, previous.Revision, previous.EffectiveRevision, current, exactLegacy)
@@ -90,10 +91,10 @@ func hasCashSweepProposal(rows []rpc.TradeProposal) bool {
 	return false
 }
 
-func opportunityPolicyRevision(previous rpc.OpportunitySnapshot, status rpc.OpportunityPolicyStatus, sources rpc.OpportunitySourceFingerprints, scope brokerStateScope, rows []rpc.Opportunity) (string, string) {
+func opportunityPolicyRevision(previous rpc.OpportunitySnapshot, status rpc.OpportunityPolicyStatus, sources rpc.OpportunitySourceFingerprints, scope stateio.BrokerScope, rows []rpc.Opportunity) (string, string) {
 	effective := opportunityRevision(status.EffectiveFingerprint, sources, scope, rows)
 	legacy := opportunityRevision(status.Fingerprint, sources, scope, rows)
-	scoped := previous.Kind == rpc.OpportunitySnapshotKind && sameBrokerScope(recordScope(previous.Broker, previous.AccountID, previous.AccountMode), scope) && previous.PolicyID == status.PolicyID
+	scoped := previous.Kind == rpc.OpportunitySnapshotKind && sameBrokerScope(stateio.RecordScope(previous.Broker, previous.AccountID, previous.AccountMode), scope) && previous.PolicyID == status.PolicyID
 	current := scoped && sameEffectivePolicy(previous.EffectivePolicyFingerprint, status.EffectiveFingerprint)
 	exactLegacy := scoped && previous.EffectivePolicyFingerprint.Key == "" && previous.PolicyVersion == status.PolicyVersion && previous.PolicyFingerprint.Key != "" && previous.PolicyFingerprint == status.Fingerprint
 	return retainedPolicyRevision(effective, legacy, previous.Revision, previous.EffectiveRevision, current, exactLegacy), effective

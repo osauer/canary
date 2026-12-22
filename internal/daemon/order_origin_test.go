@@ -14,6 +14,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/config"
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -49,10 +50,10 @@ func seedOriginOrder(t *testing.T, srv *Server, ref string, reservedID, permID i
 	}
 }
 
-var originTestScope = brokerStateScope{Account: "DU1234567", Mode: "paper"}
+var originTestScope = stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}
 
-func originTestInventory(asOf time.Time, orders ...ibkrlib.OrderLifecycleEvent) func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
-	return func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+func originTestInventory(asOf time.Time, orders ...ibkrlib.OrderLifecycleEvent) func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
+	return func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: asOf, Orders: orders}, originTestScope, nil
 	}
 }
@@ -195,7 +196,7 @@ func TestOrdersReportTheJournaledOriginAndNoneForAHandOrder(t *testing.T) {
 
 	// No complete inventory: the untracked list is unavailable, never an
 	// empty all-clear, and the journaled rows are unaffected.
-	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
 		return ibkrlib.OpenOrderSnapshot{}, originTestScope, errors.New("gateway down")
 	}
 	unavailable, err := srv.handleOrdersOpen(context.Background(), &rpc.Request{})

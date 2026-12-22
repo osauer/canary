@@ -15,60 +15,61 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// regimeSnapshotStateKind is versioned in the authoritative key rather than
+// SnapshotStateKind is versioned in the authoritative key rather than
 // inside the document. The document bytes are exactly one complete
 // RegimeSnapshotResult with response-only AuthorityHealth removed.
-const regimeSnapshotStateKind = "regime_snapshot.current.v1"
+const SnapshotStateKind = "regime_snapshot.current.v1"
 
 var (
-	errRegimeSnapshotRefreshIncomplete = errors.New("regime snapshot refresh was incomplete")
+	ErrSnapshotRefreshIncomplete       = errors.New("regime snapshot refresh was incomplete")
 	errRegimeSnapshotRefreshMissing    = errors.New("regime snapshot refresh function is required")
 	errRegimeSnapshotRefreshSuppressed = errors.New("regime snapshot refresh retry is not due")
 	errRegimeSnapshotProjectionPending = errors.New("regime snapshot projection repair is pending")
 	errRegimeSnapshotClockInvalid      = errors.New("regime snapshot authority clock is behind its last successful commit")
 )
 
-// regimeSnapshotStateStore is deliberately the narrow corestore surface the
+// SnapshotStateStore is deliberately the narrow corestore surface the
 // cache needs. Production passes daemon.db's *corestore.Store; tests can use a
 // faulting adapter without introducing a second persistence authority.
-type regimeSnapshotStateStore interface {
+type SnapshotStateStore interface {
 	GetStateDocument(context.Context, string, string) (corestore.StateDocument, bool, error)
 	CompareAndSwapStateDocument(context.Context, corestore.StateDocumentCAS) (corestore.StateDocument, error)
 }
 
-// regimeSnapshotAfterPublishFunc commits volatile daemon-side state that was
+// SnapshotAfterPublishFunc commits volatile daemon-side state that was
 // staged while composing a candidate (for example streak state, status
 // quality, the rule-stage latch, and decision journals). It runs exactly once,
 // after SQLite and the in-memory last-good have both accepted the candidate,
 // and before cold joiners are released. It never runs on an incomplete or
 // failed refresh.
-type regimeSnapshotPublication struct {
+type SnapshotPublication struct {
 	Revision    int64
 	PublishedAt time.Time
 	Fingerprint rpc.Fingerprint
 }
 
-type regimeSnapshotAfterPublishFunc func(context.Context, regimeSnapshotPublication) error
+type SnapshotAfterPublishFunc func(context.Context, SnapshotPublication) error
 
-// regimeSnapshotRefreshFunc acquires and fully composes one candidate regime
+// SnapshotRefreshFunc acquires and fully composes one candidate regime
 // snapshot. Complete reports orchestration completeness, not whether every
 // upstream row is healthy: a completed fan-out may truthfully contain typed
 // error or unavailable rows. The cache never publishes when Complete is false.
 // The optional afterPublish closure is the only safe place to commit staged
 // daemon-side evidence that must not get ahead of daemon.db authority.
-type regimeSnapshotRefreshFunc func(context.Context) (*rpc.RegimeSnapshotResult, bool, regimeSnapshotAfterPublishFunc, error)
+type SnapshotRefreshFunc func(context.Context) (*rpc.RegimeSnapshotResult, bool, SnapshotAfterPublishFunc, error)
 
-type regimeSnapshotCacheOptions struct {
+type SnapshotCacheOptions struct {
 	// FreshFor is an operational cache window supplied by the daemon. It is
 	// intentionally not defaulted here: choosing it belongs with the existing
 	// regime scheduler/cadence policy at the integration site.
 	FreshFor time.Duration
 	// RefreshTimeout is the upper bound for acquisition plus the authoritative
 	// SQLite compare-and-swap. The refresh context is derived from the daemon
-	// context loadRegimeSnapshotCache receives, never from an observing RPC
+	// context LoadSnapshotCache receives, never from an observing RPC
 	// request.
 	RefreshTimeout time.Duration
 	// FailureRetryAfter is the minimum quiet period after a failed attempt.
@@ -80,29 +81,29 @@ type regimeSnapshotCacheOptions struct {
 	Now func() time.Time
 }
 
-// regimeSnapshotCacheView is an immutable serve projection. Snapshot is a
-// fresh deep copy on every call and carries the same Health value in its
+// SnapshotCacheView is an immutable serve projection. Snapshot is a
+// Fresh deep copy on every call and carries the same Health value in its
 // AuthorityHealth field. Revision and Fingerprint are useful to daemon-local
 // diagnostics and tests; adapters should expose the typed health contract.
-type regimeSnapshotCacheView struct {
+type SnapshotCacheView struct {
 	Snapshot    *rpc.RegimeSnapshotResult
 	Health      rpc.RegimeAuthorityHealth
 	Revision    int64
 	Fingerprint rpc.Fingerprint
 }
 
-// regimeSnapshotCacheUnavailableError distinguishes a cold authority from a
+// SnapshotCacheUnavailable distinguishes a cold authority from a
 // caller timeout or a gateway error. Its public text is deliberately redacted;
 // Unwrap remains available to daemon-local logging and tests.
-type regimeSnapshotCacheUnavailableError struct {
+type SnapshotCacheUnavailable struct {
 	cause error
 }
 
-func (e *regimeSnapshotCacheUnavailableError) Error() string {
+func (e *SnapshotCacheUnavailable) Error() string {
 	return "regime snapshot last-good is unavailable"
 }
 
-func (e *regimeSnapshotCacheUnavailableError) Unwrap() error {
+func (e *SnapshotCacheUnavailable) Unwrap() error {
 	if e == nil {
 		return nil
 	}
@@ -114,13 +115,13 @@ type regimeSnapshotRefresh struct {
 	err  error
 }
 
-// regimeSnapshotCache owns the sole in-process current-regime authority. Raw
+// SnapshotCache owns the sole in-process current-regime authority. Raw
 // canonical JSON, not a shared pointer graph, is the stored representation:
 // ingress cannot retain caller aliases and every egress is a deep copy.
-type regimeSnapshotCache struct {
+type SnapshotCache struct {
 	mu sync.Mutex
 
-	store             regimeSnapshotStateStore
+	store             SnapshotStateStore
 	daemonContext     context.Context
 	freshFor          time.Duration
 	refreshTimeout    time.Duration
@@ -147,16 +148,16 @@ type regimeSnapshotCache struct {
 	projectionRevision int64
 }
 
-// loadRegimeSnapshotCache constructs the cache and strictly hydrates the one
+// LoadSnapshotCache constructs the cache and strictly hydrates the one
 // versioned daemon.db state document. Missing state is a valid cold start.
 // Malformed state is a startup error; this function never consults a legacy
 // file, history table, observation, or alternate state-document kind.
-func loadRegimeSnapshotCache(
+func LoadSnapshotCache(
 	startupContext context.Context,
 	daemonContext context.Context,
-	store regimeSnapshotStateStore,
-	options regimeSnapshotCacheOptions,
-) (*regimeSnapshotCache, error) {
+	store SnapshotStateStore,
+	options SnapshotCacheOptions,
+) (*SnapshotCache, error) {
 	if startupContext == nil {
 		return nil, errors.New("load regime snapshot cache: startup context is required")
 	}
@@ -179,7 +180,7 @@ func loadRegimeSnapshotCache(
 	if now == nil {
 		now = func() time.Time { return time.Now().UTC() }
 	}
-	cache := &regimeSnapshotCache{
+	cache := &SnapshotCache{
 		store:             store,
 		daemonContext:     daemonContext,
 		freshFor:          options.FreshFor,
@@ -189,14 +190,14 @@ func loadRegimeSnapshotCache(
 		failureCode:       rpc.RegimeAuthorityFailureNoLastGood,
 	}
 
-	document, ok, err := store.GetStateDocument(startupContext, daemonStateScope, regimeSnapshotStateKind)
+	document, ok, err := store.GetStateDocument(startupContext, stateio.DaemonStateScope, SnapshotStateKind)
 	if err != nil {
 		return nil, fmt.Errorf("load authoritative regime snapshot: %w", err)
 	}
 	if !ok {
 		return cache, nil
 	}
-	if document.ScopeKey != daemonStateScope || document.Kind != regimeSnapshotStateKind {
+	if document.ScopeKey != stateio.DaemonStateScope || document.Kind != SnapshotStateKind {
 		return nil, errors.New("load authoritative regime snapshot: state-document identity mismatch")
 	}
 	if document.Revision <= 0 {
@@ -205,7 +206,7 @@ func loadRegimeSnapshotCache(
 	if document.UpdatedAt.IsZero() {
 		return nil, errors.New("load authoritative regime snapshot: updated_at is required")
 	}
-	snapshot, err := decodeRegimeSnapshotDocument(document.JSON)
+	snapshot, err := DecodeSnapshotDocument(document.JSON)
 	if err != nil {
 		return nil, fmt.Errorf("load authoritative regime snapshot: %w", err)
 	}
@@ -217,14 +218,14 @@ func loadRegimeSnapshotCache(
 	return cache, nil
 }
 
-// serve returns fresh last-good state immediately, serves stale last-good
+// Serve returns fresh last-good state immediately, serves stale last-good
 // immediately while starting/joining one daemon-owned refresh, and bounded-
 // joins that same refresh when the authority is cold. Cancellation of a warm
 // caller never cancels the refresh.
-func (cache *regimeSnapshotCache) serve(
+func (cache *SnapshotCache) Serve(
 	callerContext context.Context,
-	refresh regimeSnapshotRefreshFunc,
-) (regimeSnapshotCacheView, error) {
+	refresh SnapshotRefreshFunc,
+) (SnapshotCacheView, error) {
 	if callerContext == nil {
 		callerContext = context.Background()
 	}
@@ -236,47 +237,47 @@ func (cache *regimeSnapshotCache) serve(
 		if cache.projectionPending {
 			view, raw := cache.viewStateLocked(now)
 			cache.mu.Unlock()
-			view, viewErr := materializeRegimeSnapshotCacheView(view, raw)
+			view, viewErr := MaterializeSnapshotCacheView(view, raw)
 			if viewErr != nil {
 				return view, viewErr
 			}
-			return view, &regimeSnapshotCacheUnavailableError{cause: errRegimeSnapshotProjectionPending}
+			return view, &SnapshotCacheUnavailable{cause: errRegimeSnapshotProjectionPending}
 		}
 		if cache.isStaleLocked(now) && !cache.clockInvalidLocked(now) && cache.refresh == nil && refresh != nil && cache.daemonContext.Err() == nil && cache.refreshDueLocked(now) {
 			cache.startRefreshLocked(refresh)
 		}
 		view, raw := cache.viewStateLocked(now)
 		cache.mu.Unlock()
-		return materializeRegimeSnapshotCacheView(view, raw)
+		return MaterializeSnapshotCacheView(view, raw)
 	}
 	if refresh == nil {
 		view, raw := cache.viewStateLocked(cache.now())
 		cache.mu.Unlock()
-		view, viewErr := materializeRegimeSnapshotCacheView(view, raw)
+		view, viewErr := MaterializeSnapshotCacheView(view, raw)
 		if viewErr != nil {
 			return view, viewErr
 		}
-		return view, &regimeSnapshotCacheUnavailableError{cause: errRegimeSnapshotRefreshMissing}
+		return view, &SnapshotCacheUnavailable{cause: errRegimeSnapshotRefreshMissing}
 	}
 	job := cache.refresh
 	if job == nil {
 		if err := cache.daemonContext.Err(); err != nil {
 			view, raw := cache.viewStateLocked(cache.now())
 			cache.mu.Unlock()
-			view, viewErr := materializeRegimeSnapshotCacheView(view, raw)
+			view, viewErr := MaterializeSnapshotCacheView(view, raw)
 			if viewErr != nil {
 				return view, viewErr
 			}
-			return view, &regimeSnapshotCacheUnavailableError{cause: err}
+			return view, &SnapshotCacheUnavailable{cause: err}
 		}
 		if !cache.refreshDueLocked(cache.now()) {
 			view, raw := cache.viewStateLocked(cache.now())
 			cache.mu.Unlock()
-			view, viewErr := materializeRegimeSnapshotCacheView(view, raw)
+			view, viewErr := MaterializeSnapshotCacheView(view, raw)
 			if viewErr != nil {
 				return view, viewErr
 			}
-			return view, &regimeSnapshotCacheUnavailableError{cause: errRegimeSnapshotRefreshSuppressed}
+			return view, &SnapshotCacheUnavailable{cause: errRegimeSnapshotRefreshSuppressed}
 		}
 		job = cache.startRefreshLocked(refresh)
 	}
@@ -287,35 +288,35 @@ func (cache *regimeSnapshotCache) serve(
 		cache.mu.Lock()
 		view, raw := cache.viewStateLocked(cache.now())
 		cache.mu.Unlock()
-		view, viewErr := materializeRegimeSnapshotCacheView(view, raw)
+		view, viewErr := MaterializeSnapshotCacheView(view, raw)
 		if viewErr != nil {
 			return view, viewErr
 		}
 		if job.err != nil {
-			return view, &regimeSnapshotCacheUnavailableError{cause: job.err}
+			return view, &SnapshotCacheUnavailable{cause: job.err}
 		}
 		if view.Snapshot == nil {
-			return view, &regimeSnapshotCacheUnavailableError{cause: errors.New("refresh completed without last-good state")}
+			return view, &SnapshotCacheUnavailable{cause: errors.New("refresh completed without last-good state")}
 		}
 		return view, nil
 	case <-callerContext.Done():
-		return regimeSnapshotCacheView{}, callerContext.Err()
+		return SnapshotCacheView{}, callerContext.Err()
 	}
 }
 
-// current is a non-triggering read for daemon-local consumers such as a brief
+// Current is a non-triggering read for daemon-local consumers such as a brief
 // or status projection. It never starts market-data work.
-func (cache *regimeSnapshotCache) current() (regimeSnapshotCacheView, error) {
+func (cache *SnapshotCache) Current() (SnapshotCacheView, error) {
 	cache.mu.Lock()
 	view, raw := cache.viewStateLocked(cache.now())
 	cache.mu.Unlock()
-	return materializeRegimeSnapshotCacheView(view, raw)
+	return MaterializeSnapshotCacheView(view, raw)
 }
 
-// held names the snapshot the cache holds without decoding it: its revision
+// Held names the snapshot the cache holds without decoding it: its revision
 // (zero when it holds none) and whether its projections are still owed. It
 // lets a daemon-local consumer look at each snapshot once.
-func (cache *regimeSnapshotCache) held() (revision int64, projectionPending bool) {
+func (cache *SnapshotCache) Held() (revision int64, projectionPending bool) {
 	if cache == nil {
 		return 0, false
 	}
@@ -327,18 +328,18 @@ func (cache *regimeSnapshotCache) held() (revision int64, projectionPending bool
 	return cache.revision, cache.projectionPending
 }
 
-// refreshing is the allocation-free status hook used by backgroundTasks. It
+// Refreshing is the allocation-free status hook used by backgroundTasks. It
 // intentionally does not decode the (potentially large) regime document.
-func (cache *regimeSnapshotCache) refreshing() bool {
+func (cache *SnapshotCache) Refreshing() bool {
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
 	return cache.refresh != nil
 }
 
-// wait drains the one daemon-owned refresh, if present. Cancellation must be
+// Wait drains the one daemon-owned refresh, if present. Cancellation must be
 // applied to daemonContext before calling wait; serve refuses to admit another
 // refresh after that point, which makes this a stable shutdown barrier.
-func (cache *regimeSnapshotCache) wait() {
+func (cache *SnapshotCache) Wait() {
 	if cache == nil {
 		return
 	}
@@ -350,11 +351,11 @@ func (cache *regimeSnapshotCache) wait() {
 	}
 }
 
-// allowRefreshNow clears only the failed-attempt backoff timestamp. A
+// AllowRefreshNow clears only the failed-attempt backoff timestamp. A
 // successful gateway reconnect can call this once so cold or stale authority
 // retries immediately, while the prior stable failure code and every
 // authoritative byte/revision remain visible until that retry succeeds.
-func (cache *regimeSnapshotCache) allowRefreshNow() {
+func (cache *SnapshotCache) AllowRefreshNow() {
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
 	if cache.failureCode != rpc.RegimeAuthorityFailureNone &&
@@ -363,11 +364,11 @@ func (cache *regimeSnapshotCache) allowRefreshNow() {
 	}
 }
 
-// invalidateForDependencyPublication makes the next scheduler kick due now
+// InvalidateForDependencyPublication makes the next scheduler kick due now
 // without clearing last-good bytes, health, failure detail, or revision. A
 // boolean is sufficient because each refresh reads the latest immutable
 // dependency; repeated publications coalesce while work is in flight.
-func (cache *regimeSnapshotCache) invalidateForDependencyPublication() bool {
+func (cache *SnapshotCache) InvalidateForDependencyPublication() bool {
 	if cache == nil {
 		return false
 	}
@@ -380,7 +381,7 @@ func (cache *regimeSnapshotCache) invalidateForDependencyPublication() bool {
 	return true
 }
 
-// startRefreshAhead starts one daemon-owned refresh before last-good reaches
+// StartRefreshAhead starts one daemon-owned refresh before last-good reaches
 // its hard freshness ceiling, or immediately after a direct dependency
 // publication invalidates the schedule. It never changes health or freshness
 // itself: the retained publication remains fresh until the original deadline
@@ -388,7 +389,7 @@ func (cache *regimeSnapshotCache) invalidateForDependencyPublication() bool {
 // already-stale authority is due immediately. Single-flight, clock, and
 // projection gates remain binding; a new successful dependency may bypass an
 // older failed-attempt quiet period because it is fresh recovery evidence.
-func (cache *regimeSnapshotCache) startRefreshAhead(refresh regimeSnapshotRefreshFunc, ahead time.Duration) bool {
+func (cache *SnapshotCache) StartRefreshAhead(refresh SnapshotRefreshFunc, ahead time.Duration) bool {
 	if cache == nil || refresh == nil || ahead <= 0 {
 		return false
 	}
@@ -413,14 +414,14 @@ func (cache *regimeSnapshotCache) startRefreshAhead(refresh regimeSnapshotRefres
 	return true
 }
 
-func (cache *regimeSnapshotCache) startRefreshLocked(refresh regimeSnapshotRefreshFunc) *regimeSnapshotRefresh {
+func (cache *SnapshotCache) startRefreshLocked(refresh SnapshotRefreshFunc) *regimeSnapshotRefresh {
 	job := &regimeSnapshotRefresh{done: make(chan struct{})}
 	cache.refresh = job
 	go cache.runRefresh(job, refresh)
 	return job
 }
 
-func (cache *regimeSnapshotCache) runRefresh(job *regimeSnapshotRefresh, refresh regimeSnapshotRefreshFunc) {
+func (cache *SnapshotCache) runRefresh(job *regimeSnapshotRefresh, refresh SnapshotRefreshFunc) {
 	var runErr error
 	failureCode := rpc.RegimeAuthorityFailureRefreshFailed
 	defer func() {
@@ -453,7 +454,7 @@ func (cache *regimeSnapshotCache) runRefresh(job *regimeSnapshotRefresh, refresh
 			failureCode = rpc.RegimeAuthorityFailureRefreshTimeout
 		}
 	} else if !complete {
-		runErr = errRegimeSnapshotRefreshIncomplete
+		runErr = ErrSnapshotRefreshIncomplete
 		failureCode = rpc.RegimeAuthorityFailureRefreshIncomplete
 	}
 	if runErr == nil {
@@ -469,7 +470,7 @@ func (cache *regimeSnapshotCache) runRefresh(job *regimeSnapshotRefresh, refresh
 	var raw []byte
 	var fingerprint rpc.Fingerprint
 	if runErr == nil {
-		raw, fingerprint, runErr = encodeRegimeSnapshotDocument(snapshot)
+		raw, fingerprint, runErr = EncodeSnapshotDocument(snapshot)
 		if runErr != nil {
 			failureCode = rpc.RegimeAuthorityFailurePublishFailed
 		}
@@ -484,8 +485,8 @@ func (cache *regimeSnapshotCache) runRefresh(job *regimeSnapshotRefresh, refresh
 		updatedAtFloor := cache.lastSuccessAt
 		cache.mu.Unlock()
 		prepared, casErr := cache.store.CompareAndSwapStateDocument(refreshContext, corestore.StateDocumentCAS{
-			ScopeKey:           daemonStateScope,
-			Kind:               regimeSnapshotStateKind,
+			ScopeKey:           stateio.DaemonStateScope,
+			Kind:               SnapshotStateKind,
 			ExpectedRevision:   expectedRevision,
 			JSON:               raw,
 			UpdatedAtNotBefore: updatedAtFloor,
@@ -510,7 +511,7 @@ func (cache *regimeSnapshotCache) runRefresh(job *regimeSnapshotRefresh, refresh
 	// with a typed unavailable error.
 	var projectionErr error
 	if committed && afterPublish != nil {
-		projectionErr = invokeRegimeSnapshotAfterPublish(refreshContext, regimeSnapshotPublication{
+		projectionErr = invokeRegimeSnapshotAfterPublish(refreshContext, SnapshotPublication{
 			Revision: saved.Revision, PublishedAt: saved.UpdatedAt.UTC(), Fingerprint: fingerprint,
 		}, afterPublish)
 		if projectionErr != nil {
@@ -550,14 +551,14 @@ func (cache *regimeSnapshotCache) runRefresh(job *regimeSnapshotRefresh, refresh
 // recording the external authority-head watermark. The returned error remains
 // visible in both cases, but only exact SQLite readback may authorize in-memory
 // promotion and derived-projection repair.
-func (cache *regimeSnapshotCache) resolveSnapshotCommit(
+func (cache *SnapshotCache) resolveSnapshotCommit(
 	expectedRevision int64,
 	raw []byte,
 	prepared corestore.StateDocument,
 	casErr error,
 ) (corestore.StateDocument, bool, error) {
 	exact := func(document corestore.StateDocument) bool {
-		return document.ScopeKey == daemonStateScope && document.Kind == regimeSnapshotStateKind &&
+		return document.ScopeKey == stateio.DaemonStateScope && document.Kind == SnapshotStateKind &&
 			document.Revision == expectedRevision+1 && !document.UpdatedAt.IsZero() && bytes.Equal(document.JSON, raw)
 	}
 	if casErr == nil && exact(prepared) {
@@ -570,7 +571,7 @@ func (cache *regimeSnapshotCache) resolveSnapshotCommit(
 
 	readContext, cancel := context.WithTimeout(cache.daemonContext, cache.refreshTimeout)
 	defer cancel()
-	persisted, ok, readErr := cache.store.GetStateDocument(readContext, daemonStateScope, regimeSnapshotStateKind)
+	persisted, ok, readErr := cache.store.GetStateDocument(readContext, stateio.DaemonStateScope, SnapshotStateKind)
 	if readErr != nil {
 		return corestore.StateDocument{}, false, errors.Join(cause, fmt.Errorf("resolve regime snapshot commit by readback: %w", readErr))
 	}
@@ -584,7 +585,7 @@ func (cache *regimeSnapshotCache) resolveSnapshotCommit(
 		fmt.Errorf("resolve regime snapshot commit: persisted revision %d does not match expected %d", persisted.Revision, expectedRevision+1))
 }
 
-func (cache *regimeSnapshotCache) projectionFailure() (bool, int64) {
+func (cache *SnapshotCache) ProjectionFailure() (bool, int64) {
 	if cache == nil {
 		return false, 0
 	}
@@ -593,7 +594,7 @@ func (cache *regimeSnapshotCache) projectionFailure() (bool, int64) {
 	return cache.projectionPending, cache.projectionRevision
 }
 
-func (cache *regimeSnapshotCache) markProjectionRepaired(revision int64) error {
+func (cache *SnapshotCache) MarkProjectionRepaired(revision int64) error {
 	if cache == nil {
 		return errors.New("regime snapshot cache is unavailable")
 	}
@@ -612,7 +613,7 @@ func (cache *regimeSnapshotCache) markProjectionRepaired(revision int64) error {
 	return nil
 }
 
-func invokeRegimeSnapshotAfterPublish(ctx context.Context, publication regimeSnapshotPublication, afterPublish regimeSnapshotAfterPublishFunc) (err error) {
+func invokeRegimeSnapshotAfterPublish(ctx context.Context, publication SnapshotPublication, afterPublish SnapshotAfterPublishFunc) (err error) {
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return ctxErr
 	}
@@ -627,9 +628,9 @@ func invokeRegimeSnapshotAfterPublish(ctx context.Context, publication regimeSna
 	return ctx.Err()
 }
 
-func (cache *regimeSnapshotCache) viewStateLocked(now time.Time) (regimeSnapshotCacheView, []byte) {
+func (cache *SnapshotCache) viewStateLocked(now time.Time) (SnapshotCacheView, []byte) {
 	health := cache.healthLocked(now)
-	view := regimeSnapshotCacheView{
+	view := SnapshotCacheView{
 		Health:      health,
 		Revision:    cache.revision,
 		Fingerprint: cache.fingerprint,
@@ -637,13 +638,13 @@ func (cache *regimeSnapshotCache) viewStateLocked(now time.Time) (regimeSnapshot
 	return view, bytes.Clone(cache.raw)
 }
 
-func materializeRegimeSnapshotCacheView(view regimeSnapshotCacheView, raw []byte) (regimeSnapshotCacheView, error) {
+func MaterializeSnapshotCacheView(view SnapshotCacheView, raw []byte) (SnapshotCacheView, error) {
 	if len(raw) == 0 {
 		return view, nil
 	}
-	snapshot, err := decodeRegimeSnapshotDocument(raw)
+	snapshot, err := DecodeSnapshotDocument(raw)
 	if err != nil {
-		return regimeSnapshotCacheView{}, fmt.Errorf("decode in-memory authoritative regime snapshot: %w", err)
+		return SnapshotCacheView{}, fmt.Errorf("decode in-memory authoritative regime snapshot: %w", err)
 	}
 	snapshot.AuthorityHealth = &view.Health
 	// Stamped at serve time with this binary's rules, never persisted.
@@ -652,7 +653,7 @@ func materializeRegimeSnapshotCacheView(view regimeSnapshotCacheView, raw []byte
 	return view, nil
 }
 
-func (cache *regimeSnapshotCache) healthLocked(now time.Time) rpc.RegimeAuthorityHealth {
+func (cache *SnapshotCache) healthLocked(now time.Time) rpc.RegimeAuthorityHealth {
 	refreshing := cache.refresh != nil
 	if len(cache.raw) == 0 {
 		failureCode := cache.failureCode
@@ -692,23 +693,23 @@ func (cache *regimeSnapshotCache) healthLocked(now time.Time) rpc.RegimeAuthorit
 	}
 }
 
-func (cache *regimeSnapshotCache) isStaleLocked(now time.Time) bool {
+func (cache *SnapshotCache) isStaleLocked(now time.Time) bool {
 	return len(cache.raw) != 0 && (cache.fingerprint.Version != rpc.RegimeFingerprintVersion ||
 		cache.clockInvalidLocked(now) || !now.Before(cache.lastSuccessAt.Add(cache.freshFor)))
 }
 
-func (cache *regimeSnapshotCache) clockInvalidLocked(now time.Time) bool {
+func (cache *SnapshotCache) clockInvalidLocked(now time.Time) bool {
 	return len(cache.raw) != 0 && now.Before(cache.lastSuccessAt)
 }
 
-func (cache *regimeSnapshotCache) recoverClockLocked(now time.Time) {
+func (cache *SnapshotCache) recoverClockLocked(now time.Time) {
 	if cache.failureCode == rpc.RegimeAuthorityFailureClockInvalid && !cache.clockInvalidLocked(now) {
 		cache.failureCode = rpc.RegimeAuthorityFailureNone
 		cache.lastAttemptAt = time.Time{}
 	}
 }
 
-func (cache *regimeSnapshotCache) clearFailureBackoff() {
+func (cache *SnapshotCache) ClearFailureBackoff() {
 	if cache == nil {
 		return
 	}
@@ -717,7 +718,7 @@ func (cache *regimeSnapshotCache) clearFailureBackoff() {
 	cache.mu.Unlock()
 }
 
-func (cache *regimeSnapshotCache) refreshDueLocked(now time.Time) bool {
+func (cache *SnapshotCache) refreshDueLocked(now time.Time) bool {
 	if cache.failureCode == rpc.RegimeAuthorityFailureNone ||
 		cache.failureCode == rpc.RegimeAuthorityFailureNoLastGood ||
 		cache.lastAttemptAt.IsZero() {
@@ -726,7 +727,7 @@ func (cache *regimeSnapshotCache) refreshDueLocked(now time.Time) bool {
 	return !now.Before(cache.lastAttemptAt.Add(cache.failureRetryAfter))
 }
 
-func encodeRegimeSnapshotDocument(snapshot *rpc.RegimeSnapshotResult) ([]byte, rpc.Fingerprint, error) {
+func EncodeSnapshotDocument(snapshot *rpc.RegimeSnapshotResult) ([]byte, rpc.Fingerprint, error) {
 	if snapshot == nil {
 		return nil, rpc.Fingerprint{}, errors.New("regime snapshot is nil")
 	}
@@ -754,14 +755,14 @@ func encodeRegimeSnapshotDocument(snapshot *rpc.RegimeSnapshotResult) ([]byte, r
 	return raw, detached.Fingerprint, nil
 }
 
-// decodeRegimeSnapshotDocument reads a stored snapshot. A field this build
+// DecodeSnapshotDocument reads a stored snapshot. A field this build
 // does not know is skipped, not refused: a later build adds fields, and the
 // build before it must still start on that store or an install cannot be
 // rolled back (`json: unknown field "hyg_close"` once refused every start
 // of the previous build). What it knows is still held to the full
 // check below, and the classified state must reproduce the stored
 // fingerprint.
-func decodeRegimeSnapshotDocument(raw []byte) (*rpc.RegimeSnapshotResult, error) {
+func DecodeSnapshotDocument(raw []byte) (*rpc.RegimeSnapshotResult, error) {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	var snapshot rpc.RegimeSnapshotResult
 	if err := decoder.Decode(&snapshot); err != nil {

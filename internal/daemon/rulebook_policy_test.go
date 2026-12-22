@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -217,7 +218,7 @@ func TestBudgetRulebookBasisCutsThePremiumBudgetBackToWatch(t *testing.T) {
 	// 35,000 total Rule 3 premium at risk (protection included, never sold).
 	pos := budgetTestBook()
 	input := budgetGovernorInput{Rulebook: risk.DefaultRulebookPolicy(), RulebookStatus: reviewedRulebookStatus(), NLVBase: new(100000.0), AccountBaseCurrency: "EUR"}
-	rows, st := (&proposalEngine{}).budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, input, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, optionExitTestTime())
+	rows, st := (&proposalEngine{}).budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, input, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, optionExitTestTime())
 	// 35,000 is 35% of 100,000: exactly the calm act level, so the total pass
 	// runs. Line limit 10% = 10,000: AAA sells 1 (2,000 at risk). Back to the
 	// 25% budget is 10,000; remaining 8,000 is covered by BBB (largest loss,
@@ -257,7 +258,7 @@ func TestBudgetRulebookBasisCutsThePremiumBudgetBackToWatch(t *testing.T) {
 	// Above the budget but under its act level: the total pass waits, only
 	// the line limit sells.
 	input.NLVBase = new(100500.0)
-	rows, st = (&proposalEngine{}).budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, input, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, optionExitTestTime())
+	rows, st = (&proposalEngine{}).budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, input, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, optionExitTestTime())
 	if st.State != rpc.BudgetStateOverBudget || st.PremiumExcessBase != nil {
 		t.Fatalf("under the act level: %+v", st)
 	}
@@ -270,7 +271,7 @@ func TestBudgetRulebookBasisCutsThePremiumBudgetBackToWatch(t *testing.T) {
 	// Volatility alone forces no sale: 29.2% under confirmed stress is over the
 	// 15% budget but under the 35% cap, so only the line limit sells.
 	input.NLVBase, input.RegimeStage = new(120000.0), risk.RegimeBucketConfirmed
-	rows, st = (&proposalEngine{}).budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, input, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, optionExitTestTime())
+	rows, st = (&proposalEngine{}).budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, input, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, optionExitTestTime())
 	if st.PremiumBudgetWatchPct != 15 || st.PremiumBudgetActPct != 35 || st.PremiumBudgetSet != "confirmed-stress" || st.PremiumExcessBase != nil {
 		t.Fatalf("confirmed set under the cap: %+v", st)
 	}
@@ -283,7 +284,7 @@ func TestBudgetRulebookBasisCutsThePremiumBudgetBackToWatch(t *testing.T) {
 	// 35% of 100,000 back to 15% is 20,000. Line limit 10,000: AAA 1 (2,000);
 	// BBB (largest loss) sells all 4 (10,000), AAA sells 4 more (8,000).
 	input.NLVBase = new(100000.0)
-	rows, st = (&proposalEngine{}).budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, input, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, optionExitTestTime())
+	rows, st = (&proposalEngine{}).budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, input, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, optionExitTestTime())
 	byID = budgetRowsByConID(rows)
 	if st.PremiumExcessBase == nil || math.Abs(*st.PremiumExcessBase-20000) > 1e-6 || byID[602].Quantity != 4 || byID[601].Quantity != 5 {
 		t.Fatalf("confirmed set at the cap: %+v rows %+v", st, byID)
@@ -293,7 +294,7 @@ func TestBudgetRulebookBasisCutsThePremiumBudgetBackToWatch(t *testing.T) {
 	}
 
 	input.NLVBase = nil
-	if _, st := (&proposalEngine{}).budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, input, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, optionExitTestTime()); st.State != rpc.BudgetStateAccountUnavailable {
+	if _, st := (&proposalEngine{}).budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, input, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, optionExitTestTime()); st.State != rpc.BudgetStateAccountUnavailable {
 		t.Fatalf("no NLV: %+v", st)
 	}
 }
@@ -309,7 +310,7 @@ func TestBudgetRulebookBasisCountsALosingLineAtItsPricePaid(t *testing.T) {
 	rb := risk.DefaultRulebookPolicy()
 	rb.OptionLineActPct = 50
 	input := budgetGovernorInput{Rulebook: rb, RulebookStatus: reviewedRulebookStatus(), NLVBase: new(100000.0), AccountBaseCurrency: "EUR", RegimeStage: risk.RegimeBucketConfirmed}
-	rows, st := (&proposalEngine{}).budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, input, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, optionExitTestTime())
+	rows, st := (&proposalEngine{}).budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, input, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, optionExitTestTime())
 	// 36,000 at risk (price paid, over a 10,000 value) is 36% ≥ 35: back to
 	// 15% is 21,000, which 6 contracts at 3,600 cover; at value it would be
 	// the whole line.
@@ -340,7 +341,7 @@ func TestRulebookCacheRefusesAVerdictFromASupersededPolicy(t *testing.T) {
 			rulebookPolicies: m,
 		},
 	}
-	scope := brokerStateScope{Account: "U_SYNTHETIC", Mode: rpc.AccountModeLive}
+	scope := stateio.BrokerScope{Account: "U_SYNTHETIC", Mode: rpc.AccountModeLive}
 	now := time.Now().UTC()
 	fp := rpc.Fingerprint{Version: rpc.RulebookPolicyFingerprintVersion, Key: risk.DefaultRulebookPolicy().FingerprintKey()}
 	s.rules.lastRules, s.rules.lastRulesAt, s.rules.lastRulesScope = &rpc.RulesResult{AsOf: now, PolicyFingerprint: &fp}, now, scope

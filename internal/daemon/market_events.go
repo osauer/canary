@@ -25,6 +25,8 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/publichttp"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -223,13 +225,13 @@ type marketEventCache struct {
 // names expect no market data and are not expected to report shortable shares.
 type marketEventCanonicalScope struct {
 	symbols, unquoted []string
-	broker            brokerStateScope
+	broker            stateio.BrokerScope
 	derivedAt         time.Time
 }
 
 // rememberCanonicalScope replaces the canonical scope. Symbols must already be
 // normalized.
-func (c *marketEventCache) rememberCanonicalScope(symbols, unquoted []string, broker brokerStateScope) {
+func (c *marketEventCache) rememberCanonicalScope(symbols, unquoted []string, broker stateio.BrokerScope) {
 	now := c.now().UTC()
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -240,7 +242,7 @@ func (c *marketEventCache) rememberCanonicalScope(symbols, unquoted []string, br
 // scope, which applies only while it is recent and names the same broker
 // scope. unquoted lists the requested names the scope knows expect no market
 // data; canonical reports that symbols is exactly the canonical scope.
-func (c *marketEventCache) scopeFor(symbols []string, broker brokerStateScope) (unquoted []string, canonical bool) {
+func (c *marketEventCache) scopeFor(symbols []string, broker stateio.BrokerScope) (unquoted []string, canonical bool) {
 	now := c.now().UTC()
 	c.mu.Lock()
 	scope := c.canonical
@@ -422,7 +424,7 @@ func (s *Server) marketEventsForSymbols(ctx context.Context, symbols []string) r
 	return result
 }
 
-func (c *marketEventCache) snapshot(ctx context.Context, symbols []string, subs *subManager, connector *ibkrlib.Connector, scopeProviders ...func() brokerStateScope) rpc.MarketEventsResult {
+func (c *marketEventCache) snapshot(ctx context.Context, symbols []string, subs *subManager, connector *ibkrlib.Connector, scopeProviders ...func() stateio.BrokerScope) rpc.MarketEventsResult {
 	now := c.now().UTC()
 	symbols = normalizeMarketEventSymbols(symbols)
 	res := rpc.MarketEventsResult{
@@ -473,8 +475,8 @@ func (c *marketEventCache) snapshot(ctx context.Context, symbols []string, subs 
 		}
 	}
 
-	var scopeProvider func() brokerStateScope
-	var broker brokerStateScope
+	var scopeProvider func() stateio.BrokerScope
+	var broker stateio.BrokerScope
 	if len(scopeProviders) > 0 {
 		scopeProvider = scopeProviders[0]
 		broker = scopeProvider()
@@ -853,7 +855,7 @@ func borrowFeesNotDue(cached marketEventBorrowFeeEntry, lastAttempt *marketEvent
 		return marketEventBorrowFeeEntry{}, health, nil
 	}
 	status := rpc.SourceStatusStale
-	if completedDate, _, ok := lastCompletedMarketSession(now, marketcal.MarketUSEquity); ok && !cached.AsOf.IsZero() && !cached.AsOf.After(now) {
+	if completedDate, _, ok := regimecore.LastCompletedMarketSession(now, marketcal.MarketUSEquity); ok && !cached.AsOf.IsZero() && !cached.AsOf.After(now) {
 		ny, err := time.LoadLocation("America/New_York")
 		if err == nil && cached.AsOf.In(ny).Format("2006-01-02") == completedDate {
 			status = rpc.SourceStatusOK

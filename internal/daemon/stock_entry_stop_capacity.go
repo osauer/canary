@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -17,7 +18,7 @@ import (
 // Reserve existing stops first, then older added lots. A reduction affects the
 // newest lot first, independent of broker snapshot ordering. OCA siblings share
 // one capacity claim; independent sales retain their existing commitment.
-func attachedStopCapacity(working []brokerWorkingOrder, target brokerWorkingOrder, contract rpc.ContractParams, scope brokerStateScope, held float64) (float64, bool) {
+func attachedStopCapacity(working []brokerWorkingOrder, target brokerWorkingOrder, contract rpc.ContractParams, scope stateio.BrokerScope, held float64) (float64, bool) {
 	type claim struct {
 		key        string
 		stop, sale float64

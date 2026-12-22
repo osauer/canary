@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -22,7 +23,7 @@ func TestCashSweepTraceDurableDedupeAndReturnTransition(t *testing.T) {
 	engine := &proposalEngine{store: &proposalStore{core: core}}
 	policy := cashSweepTestPolicy(rpc.CashSweepModeShadow, 100000)
 	policy.Cash.Sweep.CurrencyPriority = rpc.CashSweepPriorityUSDFirst
-	scope := brokerStateScope{Account: "UTEST", Mode: "paper"}
+	scope := stateio.BrokerScope{Account: "UTEST", Mode: "paper"}
 	now := time.Now().UTC()
 	status := cashSweepPlanFor(policy, cashSweepTestInput(map[string]float64{"EUR": 10000, "USD": 20000}), now).status
 	appendTrace := func() {
@@ -92,14 +93,14 @@ func TestCashSweepTraceRetainsAllEventsBeyondRecentWindowAndSeparatesScopes(t *t
 	st := rpc.TradeProposalCashSweepStatus{Mode: rpc.CashSweepModeShadow, Currencies: []rpc.TradeProposalCashSweepCurrency{{Currency: "USD", State: "hold", Cash: new(1000.)}}}
 	for i := range 25 {
 		st.Currencies[0].Cash = new(float64(i))
-		if err := e.persistCashSweepTrace(t.Context(), p, rpc.TradeProposalSourceFingerprints{}, brokerStateScope{Account: "UTEST", Mode: "paper"}, time.Now().UTC(), &st); err != nil {
+		if err := e.persistCashSweepTrace(t.Context(), p, rpc.TradeProposalSourceFingerprints{}, stateio.BrokerScope{Account: "UTEST", Mode: "paper"}, time.Now().UTC(), &st); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if len(st.DecisionTrace) != 20 {
 		t.Fatal(len(st.DecisionTrace))
 	}
-	if err := e.persistCashSweepTrace(t.Context(), p, rpc.TradeProposalSourceFingerprints{}, brokerStateScope{Account: "UTEST", Mode: "live"}, time.Now().UTC(), &st); err != nil {
+	if err := e.persistCashSweepTrace(t.Context(), p, rpc.TradeProposalSourceFingerprints{}, stateio.BrokerScope{Account: "UTEST", Mode: "live"}, time.Now().UTC(), &st); err != nil {
 		t.Fatal(err)
 	}
 	if len(st.DecisionTrace) != 1 {
@@ -114,7 +115,7 @@ func TestCashSweepTraceRetainsAllEventsBeyondRecentWindowAndSeparatesScopes(t *t
 func TestCashSweepTraceUnavailableDoesNotPretendRecorded(t *testing.T) {
 	e := &proposalEngine{store: &proposalStore{}}
 	st := rpc.TradeProposalCashSweepStatus{}
-	if err := e.persistCashSweepTrace(t.Context(), cashSweepTestPolicy("shadow", 100000), rpc.TradeProposalSourceFingerprints{}, brokerStateScope{}, time.Now(), &st); err == nil || st.TraceState == "recorded" {
+	if err := e.persistCashSweepTrace(t.Context(), cashSweepTestPolicy("shadow", 100000), rpc.TradeProposalSourceFingerprints{}, stateio.BrokerScope{}, time.Now(), &st); err == nil || st.TraceState == "recorded" {
 		t.Fatal("missing DB accepted")
 	}
 }
@@ -131,7 +132,7 @@ func TestCashSweepTraceOriginalClocksAndScenarioProvenance(t *testing.T) {
 	st := rpc.TradeProposalCashSweepStatus{Mode: "shadow", AccountReceiptAt: now.Add(-time.Second), PositionsReceiptAt: now.Add(-2 * time.Second),
 		FundingAsOf: now.Add(-3 * time.Second), FundingValidUntil: now.Add(time.Minute), ScenarioFingerprint: "synthetic-scenario-v1", PlanningSessionEpoch: 7,
 		Currencies: []rpc.TradeProposalCashSweepCurrency{{Currency: "EUR", State: "hold", WebCashOriginalAsOf: now.Add(-10 * time.Second), SettledSourceKind: "native_web_ledger"}}}
-	scope := brokerStateScope{Account: "UTEST", Mode: "paper"}
+	scope := stateio.BrokerScope{Account: "UTEST", Mode: "paper"}
 	if err := e.persistCashSweepTrace(t.Context(), p, rpc.TradeProposalSourceFingerprints{}, scope, now, &st); err != nil {
 		t.Fatal(err)
 	}

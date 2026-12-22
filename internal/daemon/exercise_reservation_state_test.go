@@ -10,6 +10,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/config"
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -30,7 +31,7 @@ func TestExerciseReservationsSurviveReloadAndOnlyDefinitelyUnsentReleases(t *tes
 	for _, disposition := range []ibkrlib.SendDisposition{ibkrlib.SendDispositionMayHaveWritten, ibkrlib.SendDispositionUnknown, ibkrlib.SendDispositionDefinitelyUnsent} {
 		t.Run(string(disposition), func(t *testing.T) {
 			s := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
-			scope := brokerStateScope{Account: "DU1234567", Mode: rpc.AccountModePaper}
+			scope := stateio.BrokerScope{Account: "DU1234567", Mode: rpc.AccountModePaper}
 			event := orderJournalEvent{At: time.Now(), Type: orderJournalEventSendAttempted, Endpoint: "127.0.0.1:4002", ClientID: 31, Action: rpc.OpportunityActionExercise, Account: scope.Account, Mode: scope.Mode, PreviewTokenID: "token", OrderRef: "request", AttemptID: "attempt", ActionKind: corestore.ActionExercise}
 			if err := s.orders.orderJournal.Append(event); err != nil {
 				t.Fatal(err)
@@ -74,7 +75,7 @@ func TestExerciseReservationsSurviveReloadAndOnlyDefinitelyUnsentReleases(t *tes
 func TestExerciseMalformedResolutionCannotReleaseReservation(t *testing.T) {
 	s := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
 	raw := json.RawMessage(`{"version":1,"resolutions":{"token":{}}}`)
-	if _, err := s.coreStore.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: daemonStateScope, Kind: exerciseResolutionKind, JSON: raw}); err != nil {
+	if _, err := s.coreStore.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: exerciseResolutionKind, JSON: raw}); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := s.exerciseResolutions(t.Context()); err == nil {

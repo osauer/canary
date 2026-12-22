@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
 )
@@ -47,23 +48,23 @@ type deskExecutionOutcomeRow struct {
 	Message  string               `json:"message,omitempty"`
 }
 
-func deskExecutionKey(scope brokerStateScope, kind, id string, suffix ...string) string {
+func deskExecutionKey(scope stateio.BrokerScope, kind, id string, suffix ...string) string {
 	return strings.Join(append([]string{deskExecutionKeyPrefix, scope.KeyAccount(), scope.Mode, kind, id}, suffix...), ":")
 }
 
-func (s *Server) deskExecutionScope() (brokerStateScope, error) {
+func (s *Server) deskExecutionScope() (stateio.BrokerScope, error) {
 	status := s.currentTradingStatus()
 	if status.Account == "" || (status.Mode != rpc.AccountModeLive && status.Mode != rpc.AccountModePaper) {
-		return brokerStateScope{}, errors.New("no current account; Desk execution is unavailable")
+		return stateio.BrokerScope{}, errors.New("no current account; Desk execution is unavailable")
 	}
-	return recordScope(status.Broker, status.Account, status.Mode), nil
+	return stateio.RecordScope(status.Broker, status.Account, status.Mode), nil
 }
 
 func (s *Server) deskExecutionEvent(ctx context.Context, key string, out any) (bool, error) {
 	if s.coreStore == nil {
 		return false, errors.New("the execution journal is unavailable")
 	}
-	row, ok, err := s.coreStore.GetEvent(ctx, daemonStateScope, key)
+	row, ok, err := s.coreStore.GetEvent(ctx, stateio.DaemonStateScope, key)
 	if err != nil || !ok {
 		return false, err
 	}
@@ -79,7 +80,7 @@ func (s *Server) deskExecutionEvent(ctx context.Context, key string, out any) (b
 // blocker when the ID was used with another intent or the episode was
 // already consumed by another request. The check and the append are one
 // step under deskExecutionMu.
-func (s *Server) recordDeskExecutionRequest(ctx context.Context, scope brokerStateScope, item rpc.DeskExecutionItem, authority string) (prior bool, refusal *rpc.TradingBlocker, err error) {
+func (s *Server) recordDeskExecutionRequest(ctx context.Context, scope stateio.BrokerScope, item rpc.DeskExecutionItem, authority string) (prior bool, refusal *rpc.TradingBlocker, err error) {
 	if err := item.Validate(); err != nil {
 		return false, nil, errBadRequest(err.Error())
 	}
@@ -112,15 +113,15 @@ func (s *Server) recordDeskExecutionRequest(ctx context.Context, scope brokerSta
 	}
 	now := s.orderNow()
 	_, err = s.coreStore.AppendEvents(ctx, []corestore.EventInput{
-		{ScopeKey: daemonStateScope, EventKey: deskExecutionKey(scope, "request", item.RequestID), Type: deskExecutionEventType, Action: "request", Origin: coreEventOriginDaemon, OccurredAt: now, PayloadJSON: raw},
-		{ScopeKey: daemonStateScope, EventKey: deskExecutionKey(scope, "episode", item.EpisodeID), Type: deskExecutionEventType, Action: "episode", Origin: coreEventOriginDaemon, OccurredAt: now, PayloadJSON: raw},
+		{ScopeKey: stateio.DaemonStateScope, EventKey: deskExecutionKey(scope, "request", item.RequestID), Type: deskExecutionEventType, Action: "request", Origin: stateio.CoreEventOriginDaemon, OccurredAt: now, PayloadJSON: raw},
+		{ScopeKey: stateio.DaemonStateScope, EventKey: deskExecutionKey(scope, "episode", item.EpisodeID), Type: deskExecutionEventType, Action: "episode", Origin: stateio.CoreEventOriginDaemon, OccurredAt: now, PayloadJSON: raw},
 	})
 	return false, nil, err
 }
 
 // recordDeskExecutionOutcome journals what became of a request. Accepted and
 // refused are final; unknown may later be resolved by either.
-func (s *Server) recordDeskExecutionOutcome(ctx context.Context, scope brokerStateScope, requestID string, out deskExecutionOutcomeRow) error {
+func (s *Server) recordDeskExecutionOutcome(ctx context.Context, scope stateio.BrokerScope, requestID string, out deskExecutionOutcomeRow) error {
 	switch out.Outcome {
 	case rpc.DeskOutcomeAccepted, rpc.DeskOutcomeRefused, rpc.DeskOutcomeUnknown:
 	default:
@@ -130,15 +131,15 @@ func (s *Server) recordDeskExecutionOutcome(ctx context.Context, scope brokerSta
 	if err != nil {
 		return err
 	}
-	_, err = s.coreStore.AppendEvents(ctx, []corestore.EventInput{{ScopeKey: daemonStateScope, EventKey: deskExecutionKey(scope, "outcome", requestID, out.Outcome),
-		Type: deskExecutionEventType, Action: "outcome", Origin: coreEventOriginDaemon, OccurredAt: s.orderNow(), PayloadJSON: raw}})
+	_, err = s.coreStore.AppendEvents(ctx, []corestore.EventInput{{ScopeKey: stateio.DaemonStateScope, EventKey: deskExecutionKey(scope, "outcome", requestID, out.Outcome),
+		Type: deskExecutionEventType, Action: "outcome", Origin: stateio.CoreEventOriginDaemon, OccurredAt: s.orderNow(), PayloadJSON: raw}})
 	return err
 }
 
 // deskExecutionReceipt reads one request's receipt from the journal. A
 // journaled request without a final outcome is unknown: it may have reached
 // the broker.
-func (s *Server) deskExecutionReceipt(ctx context.Context, scope brokerStateScope, requestID string, now time.Time) (rpc.DeskExecutionReceipt, error) {
+func (s *Server) deskExecutionReceipt(ctx context.Context, scope stateio.BrokerScope, requestID string, now time.Time) (rpc.DeskExecutionReceipt, error) {
 	r := rpc.DeskExecutionReceipt{RequestID: requestID, AsOf: now}
 	var req deskExecutionRequestRow
 	found, err := s.deskExecutionEvent(ctx, deskExecutionKey(scope, "request", requestID), &req)

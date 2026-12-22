@@ -4,11 +4,13 @@
 package daemon
 
 import (
-	"github.com/osauer/canary/v4/internal/config"
-	"github.com/osauer/canary/v4/internal/rpc"
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 	"path/filepath"
 	"testing"
+
+	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
+	"github.com/osauer/canary/v4/internal/rpc"
+	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 func TestReportingCostsRequiresConfirmedAccount(t *testing.T) {
@@ -108,8 +110,8 @@ func TestCostsSurviveTradingAuthorityChangesAndReload(t *testing.T) {
 
 func TestCostsPollEvidenceCannotCrossAccountOrClient(t *testing.T) {
 	rt := &fillQuoteRuntime{}
-	a := brokerStateScope{Account: "DU1234567", Mode: "paper"}
-	b := brokerStateScope{Account: "DU7654321", Mode: "paper"}
+	a := stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}
+	b := stateio.BrokerScope{Account: "DU7654321", Mode: "paper"}
 	rt.recordPoll(fillQuotePoll{scope: a, clientID: 15, otherClientsSeen: true})
 	rt.recordPoll(fillQuotePoll{scope: a, clientID: 15, complete: true})
 	if !rt.pollStatus().otherClientsSeen {

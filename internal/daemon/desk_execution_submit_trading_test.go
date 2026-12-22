@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/core"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -132,7 +133,7 @@ func TestDeskExecutionBindingCarriesTheFenceToTheWire(t *testing.T) {
 	fence := deskAuthorityFence{ID: full.ID, Generation: record.Generation, PreferencesHash: record.PreferencesHash, AdaptivePriority: record.AdaptivePriority, Action: "entry", ValidUntil: rig.now.Add(time.Minute)}
 	s.brokerWrites.deskExecutionGrant.Store(&deskExecutionGrant{Key: "k", Revision: "r", Class: rpc.DeskClassAdd, Fence: fence})
 	defer s.brokerWrites.deskExecutionGrant.Store(nil)
-	s.testSeams.orderWriteBindingForTest = func(rpc.TradingStatus) (*ibkrlib.Connector, uint64, ibkrlib.ConnectorSessionBinding, brokerStateScope) {
+	s.testSeams.orderWriteBindingForTest = func(rpc.TradingStatus) (*ibkrlib.Connector, uint64, ibkrlib.ConnectorSessionBinding, stateio.BrokerScope) {
 		return nil, 0, ibkrlib.ConnectorSessionBinding{}, rig.scope
 	}
 	auth, binding, err := s.authorizeBrokerWriteTransaction(rpc.OrderOriginDeskAutomatic, false)

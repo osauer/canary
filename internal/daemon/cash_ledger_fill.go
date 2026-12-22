@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -19,7 +20,7 @@ var errCashLedgerFillUnknown = errors.New("cash ledger fill evidence is unavaila
 // fill. It certifies neither settlement nor complete account-wide activity:
 // offline and unobserved other-client executions remain outside this journal.
 // An absent journal is unknown, including in a build without trading support.
-func (s *Server) cashLedgerFillCutoff(scope brokerStateScope) (time.Time, error) {
+func (s *Server) cashLedgerFillCutoff(scope stateio.BrokerScope) (time.Time, error) {
 	if !brokerScopeConcrete(scope) {
 		return time.Time{}, errCashLedgerFillUnknown
 	}
@@ -41,7 +42,7 @@ func (s *Server) cashLedgerFillCutoff(scope brokerStateScope) (time.Time, error)
 	return cutoff, err
 }
 
-func cashLedgerFillCutoffFrom(views []rpc.OrderView, events map[string][]rpc.OrderEvent, scope brokerStateScope, now time.Time) (time.Time, error) {
+func cashLedgerFillCutoffFrom(views []rpc.OrderView, events map[string][]rpc.OrderEvent, scope stateio.BrokerScope, now time.Time) (time.Time, error) {
 	if !brokerScopeConcrete(scope) || now.IsZero() {
 		return time.Time{}, errCashLedgerFillUnknown
 	}
@@ -49,7 +50,7 @@ func cashLedgerFillCutoffFrom(views []rpc.OrderView, events map[string][]rpc.Ord
 	for _, view := range views {
 		// A positively different account or mode cannot affect this scope. An
 		// unstamped identity with fill or uncertain-send evidence cannot be ignored.
-		if brokerScopeAccountConcrete(view.Account) && !strings.EqualFold(strings.TrimSpace(view.Account), strings.TrimSpace(scope.Account)) ||
+		if stateio.BrokerScopeAccountConcrete(view.Account) && !strings.EqualFold(strings.TrimSpace(view.Account), strings.TrimSpace(scope.Account)) ||
 			(view.Mode == rpc.AccountModePaper || view.Mode == rpc.AccountModeLive) && !strings.EqualFold(strings.TrimSpace(view.Mode), strings.TrimSpace(scope.Mode)) {
 			continue
 		}
@@ -76,7 +77,7 @@ func cashLedgerFillCutoffFrom(views []rpc.OrderView, events map[string][]rpc.Ord
 				}
 				continue
 			}
-			if !brokerScopeConcrete(brokerStateScope{Account: view.Account, Mode: view.Mode}) ||
+			if !brokerScopeConcrete(stateio.BrokerScope{Account: view.Account, Mode: view.Mode}) ||
 				!strings.EqualFold(strings.TrimSpace(event.Account), strings.TrimSpace(scope.Account)) ||
 				!strings.EqualFold(strings.TrimSpace(event.Mode), strings.TrimSpace(scope.Mode)) ||
 				event.At.IsZero() || event.At.After(now) || event.Filled < filled {
@@ -108,7 +109,7 @@ func cashLedgerFillCutoffFrom(views []rpc.OrderView, events map[string][]rpc.Ord
 // Proposal generation reads account cash before positions and working orders.
 // Recheck at consumption, after those reads, so a newly filled buy cannot lose
 // its commitment while retained pre-fill supplemental cash still funds a sweep.
-func (s *Server) cashLedgerValidatePlanning(acct *rpc.AccountResult, scope brokerStateScope, in *cashSweepInput, now time.Time) {
+func (s *Server) cashLedgerValidatePlanning(acct *rpc.AccountResult, scope stateio.BrokerScope, in *cashSweepInput, now time.Time) {
 	if acct == nil || in == nil || in.LedgerReason != "" {
 		return
 	}

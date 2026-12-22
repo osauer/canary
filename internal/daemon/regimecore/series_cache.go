@@ -18,13 +18,15 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/earnings"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 const (
 	regimeSeriesCacheFreshFor       = 12 * time.Hour
 	regimeSeriesCacheMaxFallbackAge = 14 * 24 * time.Hour
-	regimeSeriesStateKind           = "regime_official_series.current.v1"
+	SeriesStateKind                 = "regime_official_series.current.v1"
 	regimeSeriesObservationKind     = "regime_official_series.snapshot.v1"
 	// regimeSeriesMaxObservationLag is how far the newest observation in a
 	// freshly fetched series may trail the fetch time before the write is
@@ -37,18 +39,18 @@ const (
 	// flag names the expectation so either cause surfaces the moment it is
 	// written, not a session later.
 	regimeSeriesMaxObservationLag = 6 * 24 * time.Hour
-	// regimeSeriesRefreshCadence is how long a series may go without an
+	// SeriesRefreshCadence is how long a series may go without an
 	// answer from its publisher before the refusal is a source concern. The
 	// cache re-reads every 12 hours and each series publishes once a business
 	// day, so a day without an answer is two missed reads.
-	regimeSeriesRefreshCadence = 24 * time.Hour
+	SeriesRefreshCadence = 24 * time.Hour
 )
 
-// regimeSeriesCache keeps official daily public-rate series from flapping on
+// SeriesCache keeps official daily public-rate series from flapping on
 // routine regime reads. OAS/funding rows are slow-changing daily data; a
 // recently fetched local copy is preferable to marking the indicator missing
 // because one HTTP request timed out.
-type regimeSeriesCache struct {
+type SeriesCache struct {
 	mu             sync.Mutex
 	dir            string // sealed legacy cache; never used after UseCoreStore
 	authority      *corestore.Store
@@ -87,12 +89,13 @@ type regimeSeriesRefusal struct {
 type regimeSeriesCacheEntry struct {
 	SeriesID  string               `json:"series_id"`
 	FetchedAt time.Time            `json:"fetched_at"`
-	Points    []regimeSeriesPoint  `json:"points"`
+	Points    []SeriesPoint        `json:"points"`
 	Refusal   *regimeSeriesRefusal `json:"refusal,omitempty"`
 }
 
-func newRegimeSeriesCache(dir string, warnf func(format string, args ...any)) *regimeSeriesCache {
-	return &regimeSeriesCache{
+// SeriesCache exported constructors & methods.
+func NewSeriesCache(dir string, warnf func(format string, args ...any)) *SeriesCache {
+	return &SeriesCache{
 		dir:            dir,
 		mem:            map[string]regimeSeriesCacheEntry{},
 		freshFor:       regimeSeriesCacheFreshFor,
@@ -103,16 +106,16 @@ func newRegimeSeriesCache(dir string, warnf func(format string, args ...any)) *r
 	}
 }
 
-func (c *regimeSeriesCache) warn(format string, args ...any) {
+func (c *SeriesCache) warn(format string, args ...any) {
 	if c.warnf != nil {
 		c.warnf(format, args...)
 	}
 }
 
-// noteFailure records a failed fetch, schedules the next one on the shared
-// refusal backoff, and reports whether it repeats the failure already open
+// NoteFailure records a failed fetch, schedules the next one on the shared
+// Refusal backoff, and reports whether it repeats the failure already open
 // for the series (same error text).
-func (c *regimeSeriesCache) noteFailure(seriesID string, err error, now time.Time) (repeat bool) {
+func (c *SeriesCache) NoteFailure(seriesID string, err error, now time.Time) (repeat bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.failures == nil {
@@ -130,8 +133,8 @@ func (c *regimeSeriesCache) noteFailure(seriesID string, err error, now time.Tim
 	}
 	f.text = text
 	f.Attempts++
-	f.Failure = regimeSeriesSourceFailure(err, now)
-	f.NextAttempt = now.Add(sourceRefusalBackoff(previousWait))
+	f.Failure = SeriesSourceFailure(err, now)
+	f.NextAttempt = now.Add(earnings.SourceRefusalBackoff(previousWait))
 	c.failures[seriesID] = f
 	if entry, ok := c.entryLocked(seriesID); ok {
 		refusal := f.regimeSeriesRefusal
@@ -144,7 +147,7 @@ func (c *regimeSeriesCache) noteFailure(seriesID string, err error, now time.Tim
 
 // openFailureLocked returns the open failure of a series: the one this
 // process saw, else the one stored with the retained series before a restart.
-func (c *regimeSeriesCache) openFailureLocked(seriesID string) (regimeSeriesFailure, bool) {
+func (c *SeriesCache) openFailureLocked(seriesID string) (regimeSeriesFailure, bool) {
 	if f, ok := c.failures[seriesID]; ok {
 		return f, true
 	}
@@ -156,7 +159,7 @@ func (c *regimeSeriesCache) openFailureLocked(seriesID string) (regimeSeriesFail
 
 // entryLocked returns the retained series, reading the store on first use.
 // The caller owns the lock and must not mutate the returned points.
-func (c *regimeSeriesCache) entryLocked(seriesID string) (regimeSeriesCacheEntry, bool) {
+func (c *SeriesCache) entryLocked(seriesID string) (regimeSeriesCacheEntry, bool) {
 	if entry, ok := c.mem[seriesID]; ok {
 		return entry, true
 	}
@@ -170,7 +173,7 @@ func (c *regimeSeriesCache) entryLocked(seriesID string) (regimeSeriesCacheEntry
 
 // backingOff reports the open failure of a series whose next attempt is not
 // yet due.
-func (c *regimeSeriesCache) backingOff(seriesID string, now time.Time) (regimeSeriesFailure, bool) {
+func (c *SeriesCache) backingOff(seriesID string, now time.Time) (regimeSeriesFailure, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	f, open := c.openFailureLocked(seriesID)
@@ -178,8 +181,8 @@ func (c *regimeSeriesCache) backingOff(seriesID string, now time.Time) (regimeSe
 }
 
 // clearFailure closes the open failure for a series on a successful fetch.
-// put drops the stored copy with the entry it replaces.
-func (c *regimeSeriesCache) clearFailure(seriesID string) (attempts int, since time.Time, open bool) {
+// Put drops the stored copy with the entry it replaces.
+func (c *SeriesCache) clearFailure(seriesID string) (attempts int, since time.Time, open bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	f, open := c.openFailureLocked(seriesID)
@@ -187,10 +190,10 @@ func (c *regimeSeriesCache) clearFailure(seriesID string) (attempts int, since t
 	return f.Attempts, f.Since, open
 }
 
-// regimeSeriesSourceFailure types a fetch error on the shared source-failure
+// SeriesSourceFailure types a fetch error on the shared source-failure
 // vocabulary. A publisher's HTTP refusal and every transport failure may
 // clear by themselves; an answer that does not parse needs a change.
-func regimeSeriesSourceFailure(err error, at time.Time) rpc.SourceFailure {
+func SeriesSourceFailure(err error, at time.Time) rpc.SourceFailure {
 	f := rpc.SourceFailure{Code: rpc.SourceFailureTransportFailed, Stage: rpc.SourceFailureStagePublicSourceRequest, FailedAt: at, Retryable: true}
 	switch {
 	case errors.Is(err, context.DeadlineExceeded) || isNetTimeout(err):
@@ -217,7 +220,7 @@ func isDNSError(err error) bool {
 }
 
 func isPublicSourceStatus(err error) bool {
-	_, ok := errors.AsType[*publicSourceStatusError](err)
+	_, ok := errors.AsType[*PublicSourceStatusError](err)
 	return ok
 }
 
@@ -227,7 +230,7 @@ func isTransportError(err error) bool {
 	return ok || errors.Is(err, context.Canceled)
 }
 
-func (c *regimeSeriesCache) UseCoreStore(store *corestore.Store) error {
+func (c *SeriesCache) UseCoreStore(store *corestore.Store) error {
 	if c == nil {
 		return fmt.Errorf("regime series cache: nil store")
 	}
@@ -241,7 +244,7 @@ func (c *regimeSeriesCache) UseCoreStore(store *corestore.Store) error {
 	return nil
 }
 
-func regimeSeriesCacheDefaultDir() (string, error) {
+func SeriesCacheDefaultDir() (string, error) {
 	if v := os.Getenv("XDG_CACHE_HOME"); v != "" {
 		return filepath.Join(v, "ibkr", "regime-series"), nil
 	}
@@ -252,7 +255,7 @@ func regimeSeriesCacheDefaultDir() (string, error) {
 	return filepath.Join(home, ".cache", "ibkr", "regime-series"), nil
 }
 
-func (c *regimeSeriesCache) fetch(ctx context.Context, seriesID string, fetcher func(context.Context, string) ([]regimeSeriesPoint, error)) ([]regimeSeriesPoint, error) {
+func (c *SeriesCache) Fetch(ctx context.Context, seriesID string, fetcher func(context.Context, string) ([]SeriesPoint, error)) ([]SeriesPoint, error) {
 	if c == nil {
 		return fetcher(ctx, seriesID)
 	}
@@ -276,7 +279,7 @@ func (c *regimeSeriesCache) fetch(ctx context.Context, seriesID string, fetcher 
 		if attempts, since, open := c.clearFailure(seriesID); open && attempts > 1 {
 			c.warn("official series %s: fetch recovered after %d failed attempts since %s", seriesID, attempts, since.UTC().Format(time.RFC3339))
 		}
-		return c.put(seriesID, points, now), nil
+		return c.Put(seriesID, points, now), nil
 	}
 	// A read the caller gave up on (a daemon stopping mid-fetch) says nothing
 	// about the publisher: it opens no refusal and delays no later read.
@@ -289,10 +292,10 @@ func (c *regimeSeriesCache) fetch(ctx context.Context, seriesID string, fetcher 
 	// The same failure on every attempt is one incident: warn when it opens
 	// or its text changes, stay quiet while it repeats, and bookend the
 	// recovery.
-	repeat := c.noteFailure(seriesID, err, now)
+	repeat := c.NoteFailure(seriesID, err, now)
 	if points, ok := c.cachedUsable(seriesID, now, false); ok {
 		if !repeat {
-			latest, _ := latestSeriesPoint(points)
+			latest, _ := LatestSeriesPoint(points)
 			c.warn("official series %s: fetch failed (%v); serving cached series ending %s (repeats of this failure stay quiet until it changes or recovers)", seriesID, err, latest.Date.Format("2006-01-02"))
 		}
 		return points, nil
@@ -303,7 +306,7 @@ func (c *regimeSeriesCache) fetch(ctx context.Context, seriesID string, fetcher 
 	return nil, err
 }
 
-func (c *regimeSeriesCache) cachedUsable(seriesID string, now time.Time, requireFreshFetch bool) ([]regimeSeriesPoint, bool) {
+func (c *SeriesCache) cachedUsable(seriesID string, now time.Time, requireFreshFetch bool) ([]SeriesPoint, bool) {
 	entry, ok := c.get(seriesID)
 	if !ok || len(entry.Points) == 0 {
 		return nil, false
@@ -317,7 +320,7 @@ func (c *regimeSeriesCache) cachedUsable(seriesID string, now time.Time, require
 	return cloneRegimeSeries(entry.Points), true
 }
 
-func (c *regimeSeriesCache) get(seriesID string) (regimeSeriesCacheEntry, bool) {
+func (c *SeriesCache) get(seriesID string) (regimeSeriesCacheEntry, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	entry, ok := c.entryLocked(seriesID)
@@ -327,7 +330,7 @@ func (c *regimeSeriesCache) get(seriesID string) (regimeSeriesCacheEntry, bool) 
 	return cloneRegimeSeriesEntry(entry), true
 }
 
-// put stores a freshly fetched series and returns the series the cache
+// Put stores a freshly fetched series and returns the series the cache
 // retained, which is what the caller must use for this read. A fetch whose
 // newest observation is older than the stored entry's is refused: an upstream
 // that silently serves truncated content must not replace a better copy and
@@ -335,11 +338,11 @@ func (c *regimeSeriesCache) get(seriesID string) (regimeSeriesCacheEntry, bool) 
 // with the fetch time — upstream was just consulted and had nothing newer, so
 // retrying before the fresh window lapses would only refetch the same
 // regression.
-func (c *regimeSeriesCache) put(seriesID string, points []regimeSeriesPoint, fetchedAt time.Time) []regimeSeriesPoint {
+func (c *SeriesCache) Put(seriesID string, points []SeriesPoint, fetchedAt time.Time) []SeriesPoint {
 	if len(points) == 0 {
 		return nil
 	}
-	candidate, _ := latestSeriesPoint(points)
+	candidate, _ := LatestSeriesPoint(points)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	existing, ok := c.mem[seriesID]
@@ -349,7 +352,7 @@ func (c *regimeSeriesCache) put(seriesID string, points []regimeSeriesPoint, fet
 		}
 	}
 	if ok {
-		if prev, has := latestSeriesPoint(existing.Points); has && prev.Date.After(candidate.Date) {
+		if prev, has := LatestSeriesPoint(existing.Points); has && prev.Date.After(candidate.Date) {
 			c.warn("official series %s: refusing fetched series ending %s; keeping cached series ending %s",
 				seriesID, candidate.Date.Format("2006-01-02"), prev.Date.Format("2006-01-02"))
 			existing.FetchedAt = fetchedAt
@@ -373,12 +376,12 @@ func (c *regimeSeriesCache) put(seriesID string, points []regimeSeriesPoint, fet
 	return cloneRegimeSeries(entry.Points)
 }
 
-func (c *regimeSeriesCache) loadLocked(seriesID string) (regimeSeriesCacheEntry, error) {
+func (c *SeriesCache) loadLocked(seriesID string) (regimeSeriesCacheEntry, error) {
 	var data []byte
 	if c.authority != nil {
 		var ok bool
 		var err error
-		data, ok, err = loadMarketState(c.authority, regimeSeriesAuthorityScope(seriesID), regimeSeriesStateKind)
+		data, ok, err = stateio.LoadMarketState(c.authority, regimeSeriesAuthorityScope(seriesID), SeriesStateKind)
 		if err != nil {
 			return regimeSeriesCacheEntry{}, fmt.Errorf("read official series authority for %s: %w", seriesID, err)
 		}
@@ -402,13 +405,13 @@ func (c *regimeSeriesCache) loadLocked(seriesID string) (regimeSeriesCacheEntry,
 	return entry, nil
 }
 
-func (c *regimeSeriesCache) saveLocked(entry regimeSeriesCacheEntry) error {
+func (c *SeriesCache) saveLocked(entry regimeSeriesCacheEntry) error {
 	if c.authority != nil {
 		payload, err := json.Marshal(entry)
 		if err != nil {
 			return err
 		}
-		latest, _ := latestSeriesPoint(entry.Points)
+		latest, _ := LatestSeriesPoint(entry.Points)
 		metadata, err := json.Marshal(struct {
 			Version    int       `json:"version"`
 			SeriesID   string    `json:"series_id"`
@@ -424,7 +427,7 @@ func (c *regimeSeriesCache) saveLocked(entry regimeSeriesCacheEntry) error {
 			return err
 		}
 		scope := regimeSeriesAuthorityScope(entry.SeriesID)
-		return saveMarketState(c.authority, scope, regimeSeriesStateKind, corestore.ObservationInput{
+		return stateio.SaveMarketState(c.authority, scope, SeriesStateKind, corestore.ObservationInput{
 			ScopeKey: scope, Source: regimeSeriesObservationSource(entry.SeriesID),
 			Kind: regimeSeriesObservationKind, ObservedAt: entry.FetchedAt,
 			ContentType: "application/json", Payload: payload, MetadataJSON: metadata, DecisionEligible: true,
@@ -451,9 +454,9 @@ func regimeSeriesAuthorityScope(seriesID string) string {
 
 func regimeSeriesObservationSource(seriesID string) string {
 	switch seriesID {
-	case fredSeriesCP3M:
+	case FREDSeriesCP3M:
 		return "federal_reserve"
-	case fredSeriesTBill3M:
+	case FREDSeriesTBill3M:
 		return "us_treasury"
 	case "CBOE_VVIX", "CBOE_VIX3M":
 		return "cboe"
@@ -462,7 +465,7 @@ func regimeSeriesObservationSource(seriesID string) string {
 	}
 }
 
-func (c *regimeSeriesCache) path(seriesID string) string {
+func (c *SeriesCache) path(seriesID string) string {
 	return filepath.Join(c.dir, sanitizeRegimeSeriesID(seriesID)+".json")
 }
 
@@ -482,8 +485,8 @@ func sanitizeRegimeSeriesID(seriesID string) string {
 	return b.String()
 }
 
-func latestAge(points []regimeSeriesPoint, now time.Time) time.Duration {
-	latest, ok := latestSeriesPoint(points)
+func latestAge(points []SeriesPoint, now time.Time) time.Duration {
+	latest, ok := LatestSeriesPoint(points)
 	if !ok || latest.Date.IsZero() {
 		return time.Duration(1<<63 - 1)
 	}
@@ -495,15 +498,15 @@ func cloneRegimeSeriesEntry(entry regimeSeriesCacheEntry) regimeSeriesCacheEntry
 	return entry
 }
 
-func cloneRegimeSeries(points []regimeSeriesPoint) []regimeSeriesPoint {
+func cloneRegimeSeries(points []SeriesPoint) []SeriesPoint {
 	if len(points) == 0 {
 		return nil
 	}
 	return slices.Clone(points)
 }
 
-// regimeSeriesPublisher names who publishes a series, as a reader knows it.
-func regimeSeriesPublisher(seriesID string) string {
+// SeriesPublisher names who publishes a series, as a reader knows it.
+func SeriesPublisher(seriesID string) string {
 	switch regimeSeriesObservationSource(seriesID) {
 	case "federal_reserve":
 		return "the Federal Reserve"
@@ -516,7 +519,7 @@ func regimeSeriesPublisher(seriesID string) string {
 	}
 }
 
-// applyRefusal puts an open publisher refusal on the data-health row of the
+// ApplyRefusal puts an open publisher refusal on the data-health row of the
 // indicator the series feed, the way the earnings-date row reports Nasdaq's:
 // inside the refresh cadence the served values are current and the row only
 // names the refusal; past it the row is a source concern. A row that is
@@ -528,12 +531,12 @@ func regimeSeriesPublisher(seriesID string) string {
 // fail-closed, it counts as past the cadence) beats one answered inside it;
 // then a rejection that needs a change to clear beats a retryable one; then
 // the refusal open longest. A series without an open refusal adds nothing.
-func (c *regimeSeriesCache) applyRefusal(row *rpc.DataSourceHealth, now time.Time, seriesIDs ...string) {
+func (c *SeriesCache) ApplyRefusal(row *rpc.DataSourceHealth, now time.Time, seriesIDs ...string) {
 	if c == nil {
 		return
 	}
 	pastCadence := func(lastAnswer time.Time) bool {
-		return lastAnswer.IsZero() || now.Sub(lastAnswer) > regimeSeriesRefreshCadence
+		return lastAnswer.IsZero() || now.Sub(lastAnswer) > SeriesRefreshCadence
 	}
 	moreSevere := func(f regimeSeriesRefusal, lastAnswer time.Time, than regimeSeriesRefusal, thanAnswer time.Time) bool {
 		if a, b := pastCadence(lastAnswer), pastCadence(thanAnswer); a != b {
@@ -560,7 +563,7 @@ func (c *regimeSeriesCache) applyRefusal(row *rpc.DataSourceHealth, now time.Tim
 		if publisher != "" && !moreSevere(f.regimeSeriesRefusal, answered, refused, lastAnswer) {
 			continue
 		}
-		refused, publisher, lastAnswer = f.regimeSeriesRefusal, regimeSeriesPublisher(id), answered
+		refused, publisher, lastAnswer = f.regimeSeriesRefusal, SeriesPublisher(id), answered
 	}
 	c.mu.Unlock()
 	if publisher == "" {

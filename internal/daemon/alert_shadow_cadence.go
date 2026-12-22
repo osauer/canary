@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -114,19 +116,19 @@ func (s *Server) observeNudgesAlertShadowHeartbeat(ctx context.Context) {
 	s.observeNudgesAlertShadowHeartbeatWith(ctx, s.composeNudgesSnapshotContextWithAuthority)
 }
 
-type alertShadowNudgeCompose func(context.Context, *alertShadowNudgeInput) (rpc.NudgesSnapshotResult, error)
+type alertShadowNudgeCompose func(context.Context, *alertshadow.NudgeInput) (rpc.NudgesSnapshotResult, error)
 
 func (s *Server) observeNudgesAlertShadowHeartbeatWith(ctx context.Context, compose alertShadowNudgeCompose) {
 	if s == nil || s.alerts.alertShadow == nil || ctx == nil || ctx.Err() != nil {
 		return
 	}
 	brokerScope := s.currentBrokerStateScope()
-	shadowScope, err := newAlertShadowBrokerScope(brokerScope)
+	shadowScope, err := alertshadow.NewBrokerScope(brokerScope)
 	if err != nil || compose == nil {
 		return
 	}
 	observeCtx, cancel := requestCtx(ctx, rpc.MethodNudgesSnapshot)
-	var input alertShadowNudgeInput
+	var input alertshadow.NudgeInput
 	result, err := compose(observeCtx, &input)
 	readErr := observeCtx.Err()
 	cancel()
@@ -335,7 +337,7 @@ func (s *Server) observeOrderIntegrityAlertShadowHeartbeatWithReadContext(ctx co
 		}
 		arm := orderViewReadArm(err, "order_view_read_failed")
 		evaluation = orderIntegrityEvaluation{
-			AsOf: s.orderNow().UTC(), Status: orderIntegrityHealthUnavailable,
+			AsOf: s.orderNow().UTC(), Status: alertshadow.OrderIntegrityHealthUnavailable,
 			StatusArm: arm,
 			Scope:     scope, Orders: []rpc.OrderView{},
 		}
@@ -360,7 +362,7 @@ func (s *Server) observeOrderIntegrityAlertShadowHeartbeatWithReadContext(ctx co
 	sortOrderViews(orders)
 	evaluation.Orders = orders
 	if s.orders.orderLifecyclePersistenceUncertain.Load() {
-		evaluation.Status = orderIntegrityHealthUnavailable
+		evaluation.Status = alertshadow.OrderIntegrityHealthUnavailable
 		evaluation.StatusArm = "order_lifecycle_persistence_uncertain"
 	}
 	return s.observeOrderIntegrityAlertShadow(ctx, evaluation)
@@ -489,12 +491,12 @@ func (s *Server) observeProtectionAlertShadowHeartbeatOnce(ctx context.Context, 
 		connectedAccount = c.AccountID()
 	}
 	scope := s.scopeFromSnapshot(configuredAccount, ep.Account, port, connectedAccount)
-	shadowScope, err := newAlertShadowBrokerScope(scope)
+	shadowScope, err := alertshadow.NewBrokerScope(scope)
 	if err != nil {
 		return true
 	}
-	input := alertShadowProtectionInput{
-		AsOf: now, Status: orderIntegrityHealthUnavailable, StatusArm: "connector_not_ready", Scope: shadowScope,
+	input := alertshadow.ProtectionInput{
+		AsOf: now, Status: alertshadow.OrderIntegrityHealthUnavailable, StatusArm: "connector_not_ready", Scope: shadowScope,
 		Summary: rpc.ProtectionCoverageSummary{AsOf: now, Status: rpc.ProtectionCoverageStateUnknown},
 	}
 	if s.engines.tradeProposals != nil {
@@ -517,7 +519,7 @@ func (s *Server) observeProtectionAlertShadowHeartbeatOnce(ctx context.Context, 
 	}
 	positions, scoped := protectionHeartbeatPositions(rawPositions, scope, now)
 	if !scoped {
-		input.Status = orderIntegrityHealthUnavailable
+		input.Status = alertshadow.OrderIntegrityHealthUnavailable
 		input.StatusArm = "cached_rows_outside_scope"
 		input.Summary = rpc.ProtectionCoverageSummary{
 			AsOf: now, Status: rpc.ProtectionCoverageStateUnknown,
@@ -541,7 +543,7 @@ func (s *Server) observeProtectionAlertShadowHeartbeatOnce(ctx context.Context, 
 		return false
 	}
 	if snapshotErr != nil || !snapshot.Complete || snapshot.AsOf.IsZero() || snapshot.AsOf.After(now) {
-		input.Status = orderIntegrityHealthUnavailable
+		input.Status = alertshadow.OrderIntegrityHealthUnavailable
 		input.StatusArm = "order_snapshot_unavailable"
 		input.Summary = rpc.ProtectionCoverageSummary{
 			AsOf: now, Status: rpc.ProtectionCoverageStateUnknown,
@@ -553,7 +555,7 @@ func (s *Server) observeProtectionAlertShadowHeartbeatOnce(ctx context.Context, 
 	}
 	input.OrderSnapshotComplete = true
 	input.OrderSnapshotAsOf = snapshot.AsOf.UTC()
-	input.OrderUniverse = protectionOrderUniverseJournaledAPI
+	input.OrderUniverse = alertshadow.ProtectionOrderUniverseJournaledAPI
 	receiptBinding := snapshotBinding
 	receiptBinding.session = snapshot.Session
 	receiptBinding.generation = snapshot.Generation
@@ -569,7 +571,7 @@ func (s *Server) observeProtectionAlertShadowHeartbeatOnce(ctx context.Context, 
 			s.debugf("alert producer: Protection heartbeat journal read transient (%v); rebuilding", orderErr)
 			return false
 		}
-		input.Status = orderIntegrityHealthUnavailable
+		input.Status = alertshadow.OrderIntegrityHealthUnavailable
 		input.StatusArm = orderViewReadArm(orderErr, "order_journal_unavailable")
 		input.Summary = *buildProtectionCoverage(positions, nil, false, "order journal unavailable", now)
 		s.observeProtectionAlertShadow(ctx, input)
@@ -593,7 +595,7 @@ func (s *Server) observeProtectionAlertShadowHeartbeatOnce(ctx context.Context, 
 		}
 	}
 	if protectionHeartbeatIdentityAmbiguous(positions, orders) {
-		input.Status = orderIntegrityHealthUnavailable
+		input.Status = alertshadow.OrderIntegrityHealthUnavailable
 		input.StatusArm = "contract_identity_ambiguous"
 		input.Summary = rpc.ProtectionCoverageSummary{
 			AsOf: now, Status: rpc.ProtectionCoverageStateUnknown,
@@ -779,7 +781,7 @@ func markProtectionSummaryPersistenceUncertain(summary *rpc.ProtectionCoverageSu
 	sortProtectionCoverageRows(summary.ByUnderlying)
 }
 
-func protectionHeartbeatPositions(raw []*ibkrlib.RawPosition, scope brokerStateScope, asOf time.Time) (*rpc.PositionsResult, bool) {
+func protectionHeartbeatPositions(raw []*ibkrlib.RawPosition, scope stateio.BrokerScope, asOf time.Time) (*rpc.PositionsResult, bool) {
 	result := &rpc.PositionsResult{AsOf: asOf.UTC(), Stocks: []rpc.PositionView{}, Options: []rpc.PositionView{}}
 	if !cachedPositionsMatchBrokerScope(raw, scope) {
 		return result, false

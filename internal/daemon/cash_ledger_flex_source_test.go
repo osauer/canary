@@ -14,6 +14,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/config"
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/flexstmt"
 )
 
@@ -25,7 +26,7 @@ func syntheticFlexCashSourceXML(account, from, to, generated, amount string) []b
 	return fmt.Appendf(nil, `<FlexQueryResponse><FlexStatements><FlexStatement accountId="%s" fromDate="%s" toDate="%s" whenGenerated="%s">%s<EquitySummaryInBase><EquitySummaryByReportDateInBase reportDate="%s" total="25000"/></EquitySummaryInBase></FlexStatement></FlexStatements></FlexQueryResponse>`, account, from, to, generated, cash, to)
 }
 
-func flexCashSourceTestServer(t *testing.T) (*Server, brokerStateScope, time.Time) {
+func flexCashSourceTestServer(t *testing.T) (*Server, stateio.BrokerScope, time.Time) {
 	t.Helper()
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	store, err := corestore.Open(t.Context(), corestore.Options{Path: filepath.Join(privateTestDir(t), "daemon.db")})
@@ -140,7 +141,7 @@ func TestFlexCashBaselineConflictingSameEpochReportsHold(t *testing.T) {
 
 func TestFlexCashBaselinePrefersCurrentDailyShapeAndRejectsInvalidRows(t *testing.T) {
 	now := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
-	scope := brokerStateScope{Account: "DU-SYNTHETIC", Mode: "paper"}
+	scope := stateio.BrokerScope{Account: "DU-SYNTHETIC", Mode: "paper"}
 	parse := func(raw []byte) flexCashSourceStatement {
 		t.Helper()
 		sts, err := flexstmt.Parse(raw)

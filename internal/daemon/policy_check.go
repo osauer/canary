@@ -12,13 +12,13 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/BurntSushi/toml"
 
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -561,7 +561,7 @@ func (c *policyCheckContext) tradingCapKey() rpc.PolicyCheckKey {
 func orderCapBoundPhrase(l risk.OrderLimitsInForce) string {
 	switch l.CapBound {
 	case risk.OrderCapBoundPctNLV:
-		return policyCheckNumber(l.PctNLV) + "% of NLV"
+		return riskcapital.FormatNumber(l.PctNLV) + "% of NLV"
 	case risk.OrderCapBoundCeiling:
 		return "the ceiling, max_order_ceiling_base"
 	case risk.OrderCapBoundOverride:
@@ -587,7 +587,7 @@ func (c *policyCheckContext) rulebookKey(key string, value float64) rpc.PolicyCh
 	if set, leaf, ok := strings.Cut(key, "."); ok {
 		name = "[" + set + "]." + leaf
 	}
-	return rpc.PolicyCheckKey{File: file, Key: name, Value: policyCheckNumber(value)}
+	return rpc.PolicyCheckKey{File: file, Key: name, Value: riskcapital.FormatNumber(value)}
 }
 
 // constitutionKey names a constitution key.
@@ -660,7 +660,7 @@ func (c *policyCheckContext) sweepCapBase() (capBase float64, keys []rpc.PolicyC
 		keys = append(keys, c.protectionKey("cash.sweep", "max_order_notional", policyCheckMoney(s.MaxOrderNotional, c.base())))
 	}
 	if pct := s.MaxOrderPctNLV; pct != nil && *pct > 0 {
-		keys = append(keys, c.protectionKey("cash.sweep", "max_order_pct_nlv", policyCheckNumber(*pct)))
+		keys = append(keys, c.protectionKey("cash.sweep", "max_order_pct_nlv", riskcapital.FormatNumber(*pct)))
 		if c.book != nil {
 			capBase = max(capBase, *pct/100*c.book.NetLiquidation)
 		} else {
@@ -710,7 +710,7 @@ func (c *policyCheckContext) sweepMinimum(ccy string) (policyCheckSweepMinimum, 
 		return policyCheckSweepMinimum{}, false
 	}
 	cfg := s.currency(ccy)
-	minOrder, tranche := policyCheckDeref(s.MinOrderNotional), policyCheckDeref(cfg.MinTranche)
+	minOrder, tranche := riskcapital.ValueOrZero(s.MinOrderNotional), riskcapital.ValueOrZero(cfg.MinTranche)
 	m := policyCheckSweepMinimum{fx: fx, binding: "min_order_notional", native: cashSweepMinimum(tranche, minOrder, fx)}
 	if m.native <= 0 {
 		return policyCheckSweepMinimum{}, false
@@ -788,36 +788,12 @@ func CheckPolicy(in PolicyCheckInput) rpc.PolicyCheckReport {
 	return report
 }
 
-// policyCheckNumber renders a number with thousands separators and no
-// trailing zeros.
-func policyCheckNumber(v float64) string {
-	if math.IsNaN(v) || math.IsInf(v, 0) {
-		return strconv.FormatFloat(v, 'f', -1, 64)
-	}
-	digits, frac, _ := strings.Cut(strconv.FormatFloat(math.Abs(v), 'f', 2, 64), ".")
-	frac = strings.TrimRight(frac, "0")
-	var b strings.Builder
-	if v < 0 && (digits != "0" || frac != "") {
-		b.WriteByte('-')
-	}
-	for i, r := range digits {
-		if i > 0 && (len(digits)-i)%3 == 0 {
-			b.WriteByte(',')
-		}
-		b.WriteRune(r)
-	}
-	if frac != "" {
-		b.WriteString("." + frac)
-	}
-	return b.String()
-}
-
 // policyCheckMoney renders an amount with its currency, when known.
 func policyCheckMoney(v float64, ccy string) string {
 	if ccy == "" {
-		return policyCheckNumber(v)
+		return riskcapital.FormatNumber(v)
 	}
-	return policyCheckNumber(v) + " " + ccy
+	return riskcapital.FormatNumber(v) + " " + ccy
 }
 
 // policyCheckStep is the rounding step a suggested amount uses: round
@@ -847,5 +823,5 @@ func policyCheckRoundDown(v float64) float64 {
 
 // policyCheckPct renders a share as a percent with up to two decimals.
 func policyCheckPct(share float64) string {
-	return policyCheckNumber(share*100) + "%"
+	return riskcapital.FormatNumber(share*100) + "%"
 }

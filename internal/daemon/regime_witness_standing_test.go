@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -32,9 +33,9 @@ func TestConfirmedStressHoldsThroughTheTermRowsNotDueWindow(t *testing.T) {
 	for _, d := range days {
 		in.hyg = append(in.hyg, ibkrlib.HistoricalBar{Date: d.date, Close: d.hyg})
 		in.spy = append(in.spy, ibkrlib.HistoricalBar{Date: d.date, Close: d.spy, High: d.spy})
-		in.vvix = append(in.vvix, regimeSeriesPoint{Date: d.day, Value: d.vvix})
+		in.vvix = append(in.vvix, regimecore.SeriesPoint{Date: d.day, Value: d.vvix})
 	}
-	streaks := NewStreakStore(t.TempDir()).CloneForRegimeEvaluation()
+	streaks := regimecore.NewStreakStore(t.TempDir()).CloneForRegimeEvaluation()
 	evaluate := func(snap *rpc.RegimeSnapshotResult) *rpc.RegimeSnapshotResult {
 		snap.TapeSessionState, snap.TapeSessionReason, snap.TapeNextOpen = rpc.TapeSessionFor(snap.AsOf)
 		vote, policies := regimeReplayVoteOnly(snap, (&Server{}).populateStreaksWithStore(snap, streaks))
@@ -42,7 +43,7 @@ func TestConfirmedStressHoldsThroughTheTermRowsNotDueWindow(t *testing.T) {
 		return vote
 	}
 	for j, d := range days[:i+1] {
-		in.hyOAS = append(in.hyOAS, regimeSeriesPoint{Date: d.day, Value: *d.hyOAS})
+		in.hyOAS = append(in.hyOAS, regimecore.SeriesPoint{Date: d.day, Value: *d.hyOAS})
 		if j < 8 {
 			continue
 		}
@@ -136,14 +137,14 @@ func TestServedSnapshotCarriesRowStandings(t *testing.T) {
 	snapshot.HYGSPYDivergence.Band = "red"
 	snapshot.HYGSPYDivergence.Eligibility = &rpc.RegimeEligibility{Eligible: true}
 	snapshot.Fingerprint = rpc.BuildRegimeFingerprint(snapshot)
-	raw, _, err := encodeRegimeSnapshotDocument(snapshot)
+	raw, _, err := regimecore.EncodeSnapshotDocument(snapshot)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(raw), "row_standings") {
 		t.Fatal("the persisted snapshot carries the response-only row standings")
 	}
-	view, err := materializeRegimeSnapshotCacheView(regimeSnapshotCacheView{Health: rpc.RegimeAuthorityHealth{Status: rpc.RegimeAuthorityFresh, LastSuccessAt: &at, LastSuccessAgeSeconds: new(int64(0))}}, raw)
+	view, err := regimecore.MaterializeSnapshotCacheView(regimecore.SnapshotCacheView{Health: rpc.RegimeAuthorityHealth{Status: rpc.RegimeAuthorityFresh, LastSuccessAt: &at, LastSuccessAgeSeconds: new(int64(0))}}, raw)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +195,7 @@ func TestRegimeSummaryReadsServedBandsRowByRow(t *testing.T) {
 	annotateCurrentRows(r)
 	r.VolOfVol.Band = "red" // held by exit hysteresis since a close at 121
 	r.VolOfVol.Eligibility = &rpc.RegimeEligibility{Eligible: true}
-	if got := buildRegimeSummary(r).PunchLine; !strings.HasPrefix(got, "vol-of-vol is stressed; ") {
+	if got := regimecore.BuildSummary(r).PunchLine; !strings.HasPrefix(got, "vol-of-vol is stressed; ") {
 		t.Fatalf("punch line %q; want the held VVIX red named as stressed", got)
 	}
 
@@ -203,7 +204,7 @@ func TestRegimeSummaryReadsServedBandsRowByRow(t *testing.T) {
 	annotateCurrentRows(r)
 	r.CreditSpreads.Eligibility = &rpc.RegimeEligibility{Reasons: []string{"data_overdue"}}
 	r.HYGSPYDivergence.Eligibility = &rpc.RegimeEligibility{Eligible: true}
-	summary := buildRegimeSummary(r)
+	summary := regimecore.BuildSummary(r)
 	if !strings.HasPrefix(summary.PunchLine, "cash credit spreads is stressed; ") ||
 		!strings.HasSuffix(summary.PunchLine, "Context, not a stress reading on its own: ETF credit proxy.") {
 		t.Fatalf("punch line %q; want the cash row stressed and the proxy as context", summary.PunchLine)

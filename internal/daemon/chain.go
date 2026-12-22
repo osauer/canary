@@ -17,6 +17,7 @@ import (
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 
 	"github.com/osauer/canary/v4/internal/chainrec"
+	"github.com/osauer/canary/v4/internal/daemon/gammastore"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
@@ -533,7 +534,7 @@ func annotateRepeatedExpiryIV(symbol string, rows []rpc.ChainExpiry) []rpc.DataW
 //
 //   - every live chain read together holds at most chainMaxLines lines
 //     (liveChainLines, one gate for the daemon);
-//   - no leg opens a line while chainLineReserve or fewer lines are free, and
+//   - no leg opens a line while chainrec.LineReserve or fewer lines are free, and
 //     a chain.fetch that finds the pool at the reserve is refused at once;
 //   - a leg holds its line at most chainLegWindow (chain.expiries'
 //     chainExpiryIVWindow);
@@ -552,10 +553,9 @@ func annotateRepeatedExpiryIV(symbol string, rows []rpc.ChainExpiry) []rpc.DataW
 // and the contract lookup 10 s; legs stop asking for lines a window and a
 // second before the call's deadline (chainLinesDeadline).
 const (
-	chainLineReserve = chainrec.LineReserve
-	chainMaxLines    = 32
-	chainMaxWidth    = 15
-	chainLegWindow   = 3 * time.Second
+	chainMaxLines  = 32
+	chainMaxWidth  = 15
+	chainLegWindow = 3 * time.Second
 	// chainPrewarmTimeout bounds the bulk contract lookup for one expiry.
 	chainPrewarmTimeout = 10 * time.Second
 	// chainLineWaitMax bounds how long a read keeps asking for lines once
@@ -567,7 +567,7 @@ const (
 )
 
 // liveChainLines is the one line gate every live chain read shares.
-var liveChainLines = &chainLineGate{max: chainMaxLines, reserve: chainLineReserve}
+var liveChainLines = &chainLineGate{max: chainMaxLines, reserve: chainrec.LineReserve}
 
 // chainLineGate admits live chain legs to market-data lines: at most max at
 // once across every read, and only while more than reserve lines stay free.
@@ -789,7 +789,7 @@ func (s *Server) handleChainFetch(ctx context.Context, req *rpc.Request) (*rpc.C
 		Spot:         spot.Price,
 		SpotSource:   spot.Source,
 		SpotAsOf:     spot.AsOf,
-		Expiry:       displayExpiry(expiryYMD),
+		Expiry:       gammastore.DisplayExpiry(expiryYMD),
 		DTE:          dte,
 		DataType:     spot.DataType,
 		FeedType:     spot.FeedType,
@@ -1116,7 +1116,7 @@ func selectChainFetchSurface(c *ibkrlib.Connector, symbol, expiryYMD, requestedC
 				}},
 			}, nil
 		}
-		expiryDate := displayExpiry(expiryYMD)
+		expiryDate := gammastore.DisplayExpiry(expiryYMD)
 		entries := normalisedSPXChainEntries(classed[expiryDate], sym)
 		if len(entries) == 0 {
 			return chainFetchSurface{}, errBadRequest(fmt.Sprintf("expiry %s is not listed for %s", expiryDate, sym))
@@ -1143,7 +1143,7 @@ func selectChainFetchSurface(c *ibkrlib.Connector, symbol, expiryYMD, requestedC
 		return out, nil
 	}
 
-	expiryDate := displayExpiry(expiryYMD)
+	expiryDate := gammastore.DisplayExpiry(expiryYMD)
 	classed, err := c.FetchOptionExpiryStrikesClassed(sym, 10*time.Second)
 	if err != nil {
 		step := strikeStep(spot)
@@ -1249,7 +1249,7 @@ func selectSPXChainEntry(entries []ibkrlib.ExpiryClassedStrikes, class string, e
 		loc = time.UTC
 	}
 	if day, parseErr := time.ParseInLocation("2006-01-02", expiryDate, loc); parseErr == nil && now.In(loc).Format("2006-01-02") == expiryDate {
-		spxCutoff := classSettlementInstant("SPX", day.Year(), day.Month(), day.Day(), loc).Add(classSettlementBuffer)
+		spxCutoff := gammastore.ClassSettlementInstant("SPX", day.Year(), day.Month(), day.Day(), loc).Add(gammastore.ClassSettlementBuffer)
 		if now.In(loc).After(spxCutoff) {
 			if entry, ok := spxChainEntryByClass(entries, "SPXW"); ok {
 				return entry, true, nil
@@ -1359,13 +1359,6 @@ func dedupeSortedPositiveFloats(in []float64) []float64 {
 		}
 	}
 	return dst
-}
-
-func displayExpiry(expiryYMD string) string {
-	if len(expiryYMD) == 8 {
-		return expiryYMD[:4] + "-" + expiryYMD[4:6] + "-" + expiryYMD[6:8]
-	}
-	return expiryYMD
 }
 
 // chainLegFields points at one side's fields of a chain row.

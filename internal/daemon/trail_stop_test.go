@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -16,11 +17,11 @@ import (
 // when; a row the read does not show, or a report without a stop, carries
 // none, and a request echoing one back sends only its own terms.
 func TestTrailRowsCarryTheBrokersCurrentStop(t *testing.T) {
-	scope := brokerStateScope{Account: "DU1234567", Mode: "paper"}
+	scope := stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}
 	asOf := time.Date(2026, 11, 24, 15, 0, 0, 0, time.UTC)
 	s := &Server{
 		testSeams: serverTestSeams{
-			openOrderInventoryForTest: func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+			openOrderInventoryForTest: func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
 				return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: asOf, Orders: []ibkrlib.OrderLifecycleEvent{
 					{PermID: 7, ConID: 9001, OrderType: "TRAIL", AuxPrice: 18.5, TrailStopPrice: 288},
 					{PermID: 8, ConID: 9002, OrderType: "TRAIL", AuxPrice: 1},

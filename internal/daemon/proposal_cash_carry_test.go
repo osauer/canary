@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -15,7 +16,7 @@ import (
 // a fresh clean one of this session and policy all compute them.
 func TestCarriedCashRowsOnlyForAnotherRowsPreparation(t *testing.T) {
 	now := time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
-	scope := brokerStateScope{Account: "DU1234567", Mode: "paper"}
+	scope := stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}
 	status := rpc.ProtectionPolicyStatus{PolicyID: "protection", EffectiveFingerprint: rpc.Fingerprint{Version: rpc.EffectivePolicyFingerprintVersion, Key: "sha256:policy"}}
 	served := func() rpc.TradeProposalSnapshot {
 		return rpc.TradeProposalSnapshot{
@@ -49,15 +50,15 @@ func TestCarriedCashRowsOnlyForAnotherRowsPreparation(t *testing.T) {
 	for name, tc := range map[string]struct {
 		key    string
 		status rpc.ProtectionPolicyStatus
-		scope  brokerStateScope
+		scope  stateio.BrokerScope
 		edit   func(*proposalEngine)
 	}{
 		"not a preparation":        {key: ""},
 		"the bill's own":           {key: "bill"},
 		"the conversion's own":     {key: "fx"},
 		"a row the book lacks":     {key: "gone"},
-		"another account":          {key: "stop", scope: brokerStateScope{Account: "DU7654321", Mode: "paper"}},
-		"another mode":             {key: "stop", scope: brokerStateScope{Account: scope.Account, Mode: "live"}},
+		"another account":          {key: "stop", scope: stateio.BrokerScope{Account: "DU7654321", Mode: "paper"}},
+		"another mode":             {key: "stop", scope: stateio.BrokerScope{Account: scope.Account, Mode: "live"}},
 		"an edited policy":         {key: "stop", status: otherPolicy},
 		"cash rows past their age": {key: "stop", edit: func(e *proposalEngine) { e.noteCashAsOf(e.snapshot.AsOf, now.Add(-61*time.Second)) }},
 		"cash rows never computed": {key: "stop", edit: func(e *proposalEngine) { e.cashAsOf = nil }},

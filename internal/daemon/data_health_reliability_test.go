@@ -13,6 +13,7 @@ import (
 	"github.com/osauer/canary/v4/internal/broker"
 	brokerIBKR "github.com/osauer/canary/v4/internal/broker/ibkr"
 	"github.com/osauer/canary/v4/internal/daemon/regimecore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkr "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -159,7 +160,7 @@ func TestDataHealthRestartGapSurvivesOldProducerClock(t *testing.T) {
 	old := now.Add(-time.Hour)
 	records := []dataHealthDiagnostic{{ID: "macro:synthetic", FirstObserved: old.Add(-time.Hour), LastSuccess: old, Transitions: []rpc.DataHealthTransition{{At: old, State: "limited", Reason: "timeout"}}}}
 	raw, _ := json.Marshal(records)
-	if err := saveMarketDocument(t.Context(), s.coreStore, "data-health-diagnostics", dataHealthHistoryKind, raw); err != nil {
+	if err := stateio.SaveMarketDocument(t.Context(), s.coreStore, "data-health-diagnostics", dataHealthHistoryKind, raw); err != nil {
 		t.Fatal(err)
 	}
 	s.loadDataHealthHistory()

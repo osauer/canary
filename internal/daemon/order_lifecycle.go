@@ -4,10 +4,11 @@
 package daemon
 
 import (
-	"github.com/osauer/canary/v4/internal/config"
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/config"
 
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"

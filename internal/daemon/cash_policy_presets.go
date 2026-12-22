@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -222,18 +223,18 @@ func cashPolicyPresetFacts(p cashPolicyPresetDef, b cashPolicyBook, ceiling floa
 	}
 	share := reservePct / 100 * b.nlv
 	if share > reserveFloor {
-		out.ReserveBase, out.ReserveText = share, cashPolicyMoney(share, b.base)+": "+policyCheckNumber(reservePct)+"% of NLV"
+		out.ReserveBase, out.ReserveText = share, cashPolicyMoney(share, b.base)+": "+riskcapital.FormatNumber(reservePct)+"% of NLV"
 	} else {
-		out.ReserveBase, out.ReserveText = reserveFloor, cashPolicyMoney(reserveFloor, b.base)+": the amount, more than "+policyCheckNumber(reservePct)+"% of NLV"
+		out.ReserveBase, out.ReserveText = reserveFloor, cashPolicyMoney(reserveFloor, b.base)+": the amount, more than "+riskcapital.FormatNumber(reservePct)+"% of NLV"
 	}
 	capShare := capPct / 100 * b.nlv
 	switch {
 	case capShare >= ceiling:
 		out.OrderCapBase, out.OrderCapText = ceiling, cashPolicyMoney(ceiling, b.base)+": the ceiling"
 	case capShare <= capFloor:
-		out.OrderCapBase, out.OrderCapText = capFloor, cashPolicyMoney(capFloor, b.base)+": the floor, more than "+policyCheckNumber(capPct)+"% of NLV"
+		out.OrderCapBase, out.OrderCapText = capFloor, cashPolicyMoney(capFloor, b.base)+": the floor, more than "+riskcapital.FormatNumber(capPct)+"% of NLV"
 	default:
-		out.OrderCapBase, out.OrderCapText = capShare, cashPolicyMoney(capShare, b.base)+": "+policyCheckNumber(capPct)+"% of NLV"
+		out.OrderCapBase, out.OrderCapText = capShare, cashPolicyMoney(capShare, b.base)+": "+riskcapital.FormatNumber(capPct)+"% of NLV"
 	}
 	return out
 }

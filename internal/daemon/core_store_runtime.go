@@ -17,6 +17,10 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/coreupgrade"
+	"github.com/osauer/canary/v4/internal/daemon/gammastore"
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -42,7 +46,7 @@ func (s *Server) openCoreStore(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	minimum, err := loadAuthorityWatermark(s.storage.coreStorePath + ".head")
+	minimum, err := stateio.LoadAuthorityWatermark(s.storage.coreStorePath + ".head")
 	if err != nil {
 		lock.Release()
 		return fmt.Errorf("load daemon authority watermark: %w", err)
@@ -64,7 +68,7 @@ func (s *Server) openCoreStore(ctx context.Context) error {
 
 	var store *corestore.Store
 	if existed {
-		upgradePending, pendingErr := coreSchemaUpgradePending(s.storage.coreStorePath)
+		upgradePending, pendingErr := coreupgrade.Pending(s.storage.coreStorePath)
 		if pendingErr != nil {
 			err = pendingErr
 		} else if upgradePending {
@@ -119,7 +123,7 @@ func (s *Server) openCoreStore(ctx context.Context) error {
 	if err != nil {
 		return cleanup(fmt.Errorf("read ready daemon authority head: %w", err))
 	}
-	if err := writeAuthorityWatermark(s.storage.coreStorePath+".head", head); err != nil {
+	if err := stateio.WriteAuthorityWatermark(s.storage.coreStorePath+".head", head); err != nil {
 		return cleanup(err)
 	}
 	return nil
@@ -127,31 +131,31 @@ func (s *Server) openCoreStore(ctx context.Context) error {
 
 func (s *Server) upgradeCoreStoreSchema(ctx context.Context, minimum *corestore.AuthorityHead) (*corestore.AuthorityHead, error) {
 	startedAt := time.Now()
-	sourceBytes, sourceSizeErr := coreSchemaUpgradeSourceFootprint(s.storage.coreStorePath)
+	sourceBytes, sourceSizeErr := coreupgrade.SourceFootprint(s.storage.coreStorePath)
 	if s.logger != nil {
 		if sourceSizeErr == nil {
 			s.logger.Infof(
 				"daemon authority: one-time database schema upgrade starting; preparing and verifying a recoverable candidate from %s of database state before broker connection; do not interrupt",
-				formatStorageBytes(sourceBytes),
+				coreupgrade.FormatStorageBytes(sourceBytes),
 			)
 		} else {
 			s.logger.Infof("daemon authority: one-time database schema upgrade starting; preparing and verifying a recoverable candidate before broker connection; do not interrupt")
 		}
 	}
 
-	updatedMinimum, err := ensureCoreStoreSchemaCurrent(ctx, s.storage.coreStorePath, minimum, s.nowUTC())
+	updatedMinimum, err := coreupgrade.EnsureCurrent(ctx, s.storage.coreStorePath, minimum, s.nowUTC())
 	if err != nil {
 		return nil, err
 	}
 	if s.logger != nil {
 		elapsed := time.Since(startedAt).Round(time.Second)
-		targetBytes, targetSizeErr := coreSchemaUpgradeSourceFootprint(s.storage.coreStorePath)
+		targetBytes, targetSizeErr := coreupgrade.SourceFootprint(s.storage.coreStorePath)
 		if sourceSizeErr == nil && targetSizeErr == nil {
 			s.logger.Infof(
 				"daemon authority: one-time database schema upgrade completed in %s; database %s -> %s; recovery artifacts verified",
 				elapsed,
-				formatStorageBytes(sourceBytes),
-				formatStorageBytes(targetBytes),
+				coreupgrade.FormatStorageBytes(sourceBytes),
+				coreupgrade.FormatStorageBytes(targetBytes),
 			)
 		} else {
 			s.logger.Infof(
@@ -173,7 +177,7 @@ func (s *Server) liveCoreStoreOptions(minimum *corestore.AuthorityHead) corestor
 		Path:        s.storage.coreStorePath,
 		MinimumHead: minimum,
 		CommitObserver: func(head corestore.AuthorityHead) error {
-			return writeAuthorityWatermark(s.storage.coreStorePath+".head", head)
+			return stateio.WriteAuthorityWatermark(s.storage.coreStorePath+".head", head)
 		},
 		HealthObserver: incident.observe,
 	}
@@ -286,13 +290,13 @@ func (s *Server) closeCoreStore() error {
 // again on its own from public and broker sources. Losing one costs a refetch,
 // never an order, a limit, a receipt or a decision record.
 var rebuildableStateKinds = map[string]bool{
-	macroStateKind:            true,
-	corestore.ChartCacheKind:  true,
-	regimeHistoryStateKind:    true,
-	regimeSeriesStateKind:     true,
-	gammaZeroStateKind:        true,
-	expiryGridStateKind:       true,
-	marketEventHaltsStateKind: true,
+	macroStateKind:                 true,
+	corestore.ChartCacheKind:       true,
+	regimecore.HistoryStateKind:    true,
+	regimecore.SeriesStateKind:     true,
+	gammastore.ZeroStateKind:       true,
+	gammastore.ExpiryGridStateKind: true,
+	marketEventHaltsStateKind:      true,
 }
 
 // salvageCoreStore repairs a damaged authority when it lost nothing but

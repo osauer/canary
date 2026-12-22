@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -62,9 +63,9 @@ func (d orderStagingData) clone() orderStagingData {
 // staged on another account (e.g. a prior paper session) are not counted
 // against this account's caps.
 func (d orderStagingData) counts(account string, now time.Time) (waiting, today int) {
-	scope := brokerStateScope{Account: strings.TrimSpace(account)}
+	scope := stateio.BrokerScope{Account: strings.TrimSpace(account)}
 	for _, o := range d.Orders {
-		if brokerScopeAccountConcrete(scope.Account) && !brokerScopedAccountMatches(o.Account, scope) {
+		if stateio.BrokerScopeAccountConcrete(scope.Account) && !brokerScopedAccountMatches(o.Account, scope) {
 			continue
 		}
 		if o.StagedAt.IsZero() || now.Sub(o.StagedAt) >= orderStagingWindow {
@@ -81,8 +82,8 @@ func (d orderStagingData) counts(account string, now time.Time) (waiting, today 
 // ordersForAccount returns the recorded staged orders belonging to account, or
 // every recorded order when account is not concrete.
 func (d orderStagingData) ordersForAccount(account string) []rpc.StagedOrder {
-	scope := brokerStateScope{Account: strings.TrimSpace(account)}
-	if !brokerScopeAccountConcrete(scope.Account) {
+	scope := stateio.BrokerScope{Account: strings.TrimSpace(account)}
+	if !stateio.BrokerScopeAccountConcrete(scope.Account) {
 		return d.Orders
 	}
 	var out []rpc.StagedOrder
@@ -101,9 +102,9 @@ func (d orderStagingData) ordersForAccount(account string) []rpc.StagedOrder {
 // option and a staged stock order on one name share the key
 // (errStagedSameUnderlying).
 func (d orderStagingData) waitingFor(symbol, currency, account string, now time.Time) (rpc.StagedOrder, bool) {
-	scope := brokerStateScope{Account: strings.TrimSpace(account)}
+	scope := stateio.BrokerScope{Account: strings.TrimSpace(account)}
 	for _, o := range d.Orders {
-		if brokerScopeAccountConcrete(scope.Account) && !brokerScopedAccountMatches(o.Account, scope) {
+		if stateio.BrokerScopeAccountConcrete(scope.Account) && !brokerScopedAccountMatches(o.Account, scope) {
 			continue
 		}
 		if o.State == rpc.StagedOrderWaiting && !o.StagedAt.IsZero() && now.Sub(o.StagedAt) < orderStagingWindow &&
@@ -150,7 +151,7 @@ func (m *orderStagingStore) snapshot() orderStagingData {
 }
 
 func loadOrderStaging(ctx context.Context, core *corestore.Store) (orderStagingData, int64, error) {
-	doc, ok, err := core.GetStateDocument(ctx, daemonStateScope, orderStagingKind)
+	doc, ok, err := core.GetStateDocument(ctx, stateio.DaemonStateScope, orderStagingKind)
 	if err != nil || !ok {
 		return orderStagingData{Version: orderStagingDocVersion}, 0, err
 	}
@@ -210,7 +211,7 @@ func (m *orderStagingStore) update(ctx context.Context, change func(*orderStagin
 		if err != nil {
 			return orderStagingData{}, err
 		}
-		doc, err := m.core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: daemonStateScope, Kind: orderStagingKind, ExpectedRevision: m.revision, JSON: raw})
+		doc, err := m.core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: orderStagingKind, ExpectedRevision: m.revision, JSON: raw})
 		if err == nil {
 			m.revision, m.data = doc.Revision, next
 			return next.clone(), nil
@@ -372,7 +373,7 @@ func (s *Server) stagedOrderIDFloor() int {
 // they count a working order. A record for another concrete account is not
 // this book's; one the scope cannot place is returned. An unreadable record
 // is an error: what waits is then unknown, and the caller fails closed.
-func (s *Server) waitingStagedOrders(scope brokerStateScope, exclude string, listed map[string]bool) ([]rpc.StagedOrder, error) {
+func (s *Server) waitingStagedOrders(scope stateio.BrokerScope, exclude string, listed map[string]bool) ([]rpc.StagedOrder, error) {
 	if s == nil || s.orders.orderStaging == nil {
 		return nil, nil
 	}
@@ -389,7 +390,7 @@ func (s *Server) waitingStagedOrders(scope brokerStateScope, exclude string, lis
 		if ref := strings.TrimSpace(o.OrderRef); ref != "" && (ref == exclude || listed[ref]) {
 			continue
 		}
-		if brokerScopeAccountConcrete(scope.Account) && !brokerScopedAccountMatches(o.Account, scope) {
+		if stateio.BrokerScopeAccountConcrete(scope.Account) && !brokerScopedAccountMatches(o.Account, scope) {
 			continue
 		}
 		out = append(out, o)

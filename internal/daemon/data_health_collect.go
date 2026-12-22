@@ -13,6 +13,8 @@ import (
 
 	"github.com/osauer/canary/v4/internal/broker"
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/earnings"
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
@@ -166,7 +168,7 @@ func (s *Server) collectDataHealth(now time.Time) ([]rpc.DataSourceHealth, strin
 		row.Name, row.Provider, row.Kind = spec.name, spec.provider, "market_events"
 		rows = append(rows, row)
 	}
-	rows = append(rows, earningsDataHealth(s.earningsState.earnings, now))
+	rows = append(rows, earnings.DataHealth(s.earningsState.earnings, now))
 	if row := reportingDataHealth(s.handleReportingStatus, now); row != nil {
 		rows = append(rows, *row)
 	}
@@ -174,7 +176,7 @@ func (s *Server) collectDataHealth(now time.Time) ([]rpc.DataSourceHealth, strin
 	// Record only their diagnostic state here; a report never requests a fetch.
 	for i := range rows {
 		row := &rows[i]
-		if row.ID != "broker_connection" && row.ID != "reporting" && row.ID != "regime_publication" && !strings.HasPrefix(row.ID, "macro:") && !strings.HasPrefix(row.ID, "regime:") && !strings.HasPrefix(row.ID, "calendar:") && row.ID != earningsHealthSourceID {
+		if row.ID != "broker_connection" && row.ID != "reporting" && row.ID != "regime_publication" && !strings.HasPrefix(row.ID, "macro:") && !strings.HasPrefix(row.ID, "regime:") && !strings.HasPrefix(row.ID, "calendar:") && row.ID != earnings.HealthSourceID {
 			continue
 		}
 		if row.CheckedAt.IsZero() {
@@ -296,7 +298,7 @@ func (s *Server) regimeDataHealth(now time.Time) []rpc.DataSourceHealth {
 		gammaQuality       *rpc.GammaSignalQuality
 		// pending is set when the row is overdue only because its official
 		// publisher has not yet released the close its schedule requires.
-		pending *regimePublicationPending
+		pending *regimecore.PublicationPending
 	}
 	specs := []indicator{
 		{id: "vix_term", name: "Volatility term-structure data", provider: "IBKR"}, {id: "vvix", name: "Volatility-of-volatility daily series", provider: "Cboe"},
@@ -332,20 +334,20 @@ func (s *Server) regimeDataHealth(now time.Time) []rpc.DataSourceHealth {
 			}
 			// Reuse the producer's pure schedule classifiers at read time. A
 			// cached not_due verdict cannot remain valid after its venue opens.
-			at := nyTime(now)
-			specs[0].cadence = vixTermCadenceClass(r, at)
-			specs[1].cadence = volOfVolCadenceClass(r, at)
-			specs[5].cadence = usdJpyCadenceClass(r, at)
-			specs[6].cadence = gammaCadenceClass(r, at)
-			specs[7].cadence = breadthCadenceClass(r, at)
+			at := regimecore.NYTime(now)
+			specs[0].cadence = regimecore.VIXTermCadenceClass(r, at)
+			specs[1].cadence = regimecore.VolOfVolCadenceClass(r, at)
+			specs[5].cadence = regimecore.USDJPYCadenceClass(r, at)
+			specs[6].cadence = regimecore.GammaCadenceClass(r, at)
+			specs[7].cadence = regimecore.BreadthCadenceClass(r, at)
 			// Name an upstream publication gap only from a current
 			// publication: an older one read the publisher's file too long
 			// ago to say what it holds now.
 			if publicationCurrent {
-				if pending, ok := vixTermPublicationPending(r, at); ok {
+				if pending, ok := regimecore.VIXTermPublicationPending(r, at); ok {
 					specs[0].pending = &pending
 				}
-				if pending, ok := volOfVolPublicationPending(r, at); ok {
+				if pending, ok := regimecore.VolOfVolPublicationPending(r, at); ok {
 					specs[1].pending = &pending
 				}
 			}
@@ -452,7 +454,7 @@ func (s *Server) regimeDataHealth(now time.Time) []rpc.DataSourceHealth {
 			// Cboe's close is read and served only once VIX3M stops
 			// disseminating; in session the row runs on the gateway's ticks
 			// and a refusal of the close says nothing about them.
-			if !vix3mDisseminating(nyTime(now)) {
+			if !regimecore.VIX3MDisseminating(regimecore.NYTime(now)) {
 				s.regime.regimeSeries.ApplyRefusal(&row, now, "CBOE_VIX3M")
 			}
 		case "vvix":
@@ -460,7 +462,7 @@ func (s *Server) regimeDataHealth(now time.Time) []rpc.DataSourceHealth {
 		case "credit":
 			s.regime.regimeSeries.ApplyRefusal(&row, now, fredSeriesHYOAS, fredSeriesIGOAS)
 		case "funding":
-			s.regime.regimeSeries.ApplyRefusal(&row, now, fredSeriesCP3M, fredSeriesTBill3M)
+			s.regime.regimeSeries.ApplyRefusal(&row, now, regimecore.FREDSeriesCP3M, regimecore.FREDSeriesTBill3M)
 		}
 		rows = append(rows, row)
 	}

@@ -7,6 +7,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/osauer/canary/v4/internal/daemon/gammastore"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -21,9 +22,9 @@ func gammaScenarioGEX(legs []legData, spot, snapshotSpot float64, curves map[str
 		if curve, ok := curves[gammaSkewKey(l)]; ok && gammaSkewCurvePositive(curve) {
 			vol = l.iv * curve.IVAtMoneyness(math.Log(l.strike/spot)) / curve.IVAtMoneyness(math.Log(l.strike/snapshotSpot))
 		}
-		g := bsGamma(spot, l.strike, l.dte, vol, 0, 0)
-		net += dealerGEX(g, float64(l.oi), 100, spot, l.isCall)
-		gross += absGEX(g, float64(l.oi), 100, spot)
+		g := gammastore.BSGamma(spot, l.strike, l.dte, vol, 0, 0)
+		net += gammastore.DealerGEX(g, float64(l.oi), 100, spot, l.isCall)
+		gross += gammastore.AbsGEX(g, float64(l.oi), 100, spot)
 	}
 	return net, gross
 }

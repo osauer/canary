@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -71,7 +72,7 @@ func (s *Server) attachRegimeSnapshotAuthority(startupContext, daemonContext con
 		return fmt.Errorf("regime snapshot SQLite authority is unavailable")
 	}
 	freshFor, _, _ := s.regimeSnapshotTiming()
-	cache, err := loadRegimeSnapshotCache(startupContext, daemonContext, s.coreStore, regimeSnapshotCacheOptions{
+	cache, err := regimecore.LoadSnapshotCache(startupContext, daemonContext, s.coreStore, regimecore.SnapshotCacheOptions{
 		FreshFor:          freshFor,
 		RefreshTimeout:    regimeSnapshotRefreshTimeout,
 		FailureRetryAfter: regimeSnapshotFailureRetry,
@@ -212,7 +213,7 @@ func (s *Server) wakeStressEvaluation() {
 // evaluation already in flight finishes first and is then invalidated; one
 // starting later sees the new stage. Interactive reads therefore cannot serve
 // an older cached Rulebook result after the Regime stage becomes visible.
-func (s *Server) publishRulesRegimeStageState(state rulesRegimeStageState, publication regimeSnapshotPublication) {
+func (s *Server) publishRulesRegimeStageState(state rulesRegimeStageState, publication regimecore.SnapshotPublication) {
 	if s == nil {
 		return
 	}
@@ -251,7 +252,7 @@ func (s *Server) publishRulesRegimeStageState(state rulesRegimeStageState, publi
 // claimRegimeConsumerPublication admits each monotonic publication revision at
 // most once. Consumers always read the latest immutable snapshot, so a burst
 // of newer publications may share one buffered wake without losing state.
-func (s *Server) claimRegimeConsumerPublication(publication regimeSnapshotPublication) bool {
+func (s *Server) claimRegimeConsumerPublication(publication regimecore.SnapshotPublication) bool {
 	if s == nil || publication.Revision <= 0 {
 		return false
 	}
@@ -284,7 +285,7 @@ func (s *Server) startRegimeRefreshLoop(ctx context.Context) {
 // writes the Edge session record the held snapshot owes, so a session gets
 // its record from the daemon's own work and not from whoever reads Regime
 // that evening.
-func (s *Server) regimeRefreshLoop(ctx context.Context, pollEvery time.Duration, ready func() bool, refresh regimeSnapshotRefreshFunc) {
+func (s *Server) regimeRefreshLoop(ctx context.Context, pollEvery time.Duration, ready func() bool, refresh regimecore.SnapshotRefreshFunc) {
 	runRegimeRefreshLoop(ctx, s.regime.regimeSnapshots, pollEvery, regimeSnapshotRefreshAhead, s.regimeRefreshWakeChannel(), ready, refresh,
 		func() { s.recordHeldEdgeSessionStamp(ctx) })
 }
@@ -305,12 +306,12 @@ func (s *Server) regimeRefreshGatewayReady() bool {
 
 func runRegimeRefreshLoop(
 	ctx context.Context,
-	cache *regimeSnapshotCache,
+	cache *regimecore.SnapshotCache,
 	pollEvery time.Duration,
 	refreshAhead time.Duration,
 	wake <-chan struct{},
 	ready func() bool,
-	refresh regimeSnapshotRefreshFunc,
+	refresh regimecore.SnapshotRefreshFunc,
 	eachTick func(),
 ) {
 	if ctx == nil || cache == nil || ready == nil || refresh == nil || pollEvery <= 0 || refreshAhead <= 0 {

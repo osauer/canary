@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/markettape"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -29,7 +30,7 @@ func tapeArchiveTestStore(t *testing.T, path string) *corestore.Store {
 
 func archiveTapeFixture(t *testing.T, store *corestore.Store, now time.Time, rows ...rpc.MarketTapeSession) {
 	t.Helper()
-	if _, err := archiveMarketTape(t.Context(), store, &rpc.MarketTapeResult{AsOf: now, Sessions: rows}); err != nil {
+	if _, err := markettape.Archive(t.Context(), store, &rpc.MarketTapeResult{AsOf: now, Sessions: rows}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -42,11 +43,11 @@ func TestMarketTapeArchiveRetainsOriginalCorrectionsAndDeduplicatesClocks(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := archiveMarketTape(t.Context(), store, tape); err != nil {
+	if _, err := markettape.Archive(t.Context(), store, tape); err != nil {
 		t.Fatal(err)
 	}
 	date := tape.Sessions[4].Date
-	original, _, _, err := loadTapeDay(t.Context(), store, date)
+	original, _, _, err := markettape.LoadDay(t.Context(), store, date)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,10 +61,10 @@ func TestMarketTapeArchiveRetainsOriginalCorrectionsAndDeduplicatesClocks(t *tes
 		t.Fatal(err)
 	}
 	tape.Sessions[19].Breadth.Participation.RecordedAt = now.Add(time.Minute)
-	if _, err := archiveMarketTape(t.Context(), store, tape); err != nil {
+	if _, err := markettape.Archive(t.Context(), store, tape); err != nil {
 		t.Fatal(err)
 	}
-	day, _, _, _ := loadTapeDay(t.Context(), store, date)
+	day, _, _, _ := markettape.LoadDay(t.Context(), store, date)
 	if day.Latest.Revision != 1 || !day.Latest.CapturedAt.Equal(now) {
 		t.Fatal("unchanged values were recaptured as new evidence")
 	}
@@ -71,15 +72,15 @@ func TestMarketTapeArchiveRetainsOriginalCorrectionsAndDeduplicatesClocks(t *tes
 	for i, price := range []float64{200, original.First.Session.SPX.Close} {
 		tape.AsOf = now.Add(time.Duration(i+2) * time.Minute)
 		tape.Sessions[19].SPX.Close = price
-		if _, err := archiveMarketTape(t.Context(), store, tape); err != nil {
+		if _, err := markettape.Archive(t.Context(), store, tape); err != nil {
 			t.Fatal(err)
 		}
 	}
-	day, _, _, _ = loadTapeDay(t.Context(), store, date)
+	day, _, _, _ = markettape.LoadDay(t.Context(), store, date)
 	if day.Latest.Revision != 3 || day.First.Session.SPX.Close != original.First.Session.SPX.Close || !day.First.CapturedAt.Equal(now) {
 		t.Fatal("correction overwrote original or revert disappeared")
 	}
-	observations, err := store.ListObservations(t.Context(), corestore.ObservationQuery{ScopeKey: tapeDayScope(date), Kind: tapeSessionKind})
+	observations, err := store.ListObservations(t.Context(), corestore.ObservationQuery{ScopeKey: markettape.DayScope(date), Kind: markettape.SessionKind})
 	if err != nil || len(observations) != 3 {
 		t.Fatalf("immutable revisions: %d %v", len(observations), err)
 	}
@@ -107,7 +108,7 @@ func TestMarketTapeArchiveRetainsOriginalCorrectionsAndDeduplicatesClocks(t *tes
 func TestMarketTapeArchiveSurvivesRollingWindowAndHistoryReadDoesNotWrite(t *testing.T) {
 	store := tapeArchiveTestStore(t, filepath.Join(privateTestDir(t), "daemon.db"))
 	start := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
-	calendar, err := tapeArchiveCalendar(start, 140)
+	calendar, err := markettape.ArchiveCalendar(start, 140)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,12 +118,12 @@ func TestMarketTapeArchiveSurvivesRollingWindowAndHistoryReadDoesNotWrite(t *tes
 	for i, session := range calendar[:80] {
 		archiveTapeFixture(t, store, session.Close.Add(time.Hour), rpc.MarketTapeSession{Date: session.Date, SPX: &rpc.MarketTapePrice{Close: 100 + float64(i)}, QQQ: &rpc.MarketTapePrice{Close: 200 + float64(i)}})
 	}
-	statusBefore, _, err := store.GetStateDocument(t.Context(), tapeArchiveScope, tapeArchiveKind)
+	statusBefore, _, err := store.GetStateDocument(t.Context(), markettape.ArchiveScope, markettape.ArchiveKind)
 	if err != nil {
 		t.Fatal(err)
 	}
 	before := calendar[5].Date
-	got, err := readMarketTapeHistory(t.Context(), store, rpc.MarketTapeParams{Sessions: 5, History: true, Before: before}, calendar[79].Close.Add(time.Hour))
+	got, err := markettape.ReadHistory(t.Context(), store, rpc.MarketTapeParams{Sessions: 5, History: true, Before: before}, calendar[79].Close.Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +133,7 @@ func TestMarketTapeArchiveSurvivesRollingWindowAndHistoryReadDoesNotWrite(t *tes
 	if value := got.History.Rows[0].FollowUps[1].SPXChangePct; value == nil || math.Abs(*value-3) > 1e-9 {
 		t.Fatalf("old forward closes no longer available: %v", value)
 	}
-	statusAfter, _, _ := store.GetStateDocument(t.Context(), tapeArchiveScope, tapeArchiveKind)
+	statusAfter, _, _ := store.GetStateDocument(t.Context(), markettape.ArchiveScope, markettape.ArchiveKind)
 	if statusAfter.Revision != statusBefore.Revision {
 		t.Fatal("history read mutated collection state")
 	}
@@ -146,7 +147,7 @@ func TestMarketTapeFollowUpsUseOfficialDaysAndSeparateWaitingMissingZero(t *test
 		rpc.MarketTapeSession{Date: "2026-09-04", SPX: &rpc.MarketTapePrice{Close: 100}, QQQ: &rpc.MarketTapePrice{Close: 200}},
 		rpc.MarketTapeSession{Date: "2026-09-08", SPX: &rpc.MarketTapePrice{Close: 100}},
 	)
-	got, err := readMarketTapeHistory(t.Context(), store, rpc.MarketTapeParams{Sessions: 5, History: true}, now)
+	got, err := markettape.ReadHistory(t.Context(), store, rpc.MarketTapeParams{Sessions: 5, History: true}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +167,7 @@ func TestMarketTapeFollowUpsUseOfficialDaysAndSeparateWaitingMissingZero(t *test
 	if five := friday.FollowUps[2]; five.Sessions != 5 || five.Date != "2026-09-14" || five.Status != "pending" {
 		t.Fatalf("five-session follow-up skipped the holiday incorrectly: %+v", five)
 	}
-	got, err = readMarketTapeHistory(t.Context(), store, rpc.MarketTapeParams{Sessions: 5, History: true, Before: "2026-09-10"}, now.AddDate(0, 0, 2))
+	got, err = markettape.ReadHistory(t.Context(), store, rpc.MarketTapeParams{Sessions: 5, History: true, Before: "2026-09-10"}, now.AddDate(0, 0, 2))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +178,7 @@ func TestMarketTapeFollowUpsUseOfficialDaysAndSeparateWaitingMissingZero(t *test
 	}
 	// A failed refresh is retained as a version but cannot erase known closes.
 	archiveTapeFixture(t, store, now.Add(time.Minute), rpc.MarketTapeSession{Date: "2026-09-04", Breadth: &rpc.MarketTapeBreadth{PctAbove50DMA: new(40.0)}})
-	day, _, _, err := loadTapeDay(t.Context(), store, "2026-09-04")
+	day, _, _, err := markettape.LoadDay(t.Context(), store, "2026-09-04")
 	if err != nil || day.SPX == nil || day.SPX.Value != 100 || day.SPX.Revision != 1 {
 		t.Fatal("source outage erased the original close")
 	}
@@ -186,18 +187,18 @@ func TestMarketTapeFollowUpsUseOfficialDaysAndSeparateWaitingMissingZero(t *test
 func TestMarketTapeArchiveCaptureTimingAndConcurrentDuplicate(t *testing.T) {
 	store := tapeArchiveTestStore(t, filepath.Join(privateTestDir(t), "daemon.db"))
 	start := time.Date(2026, 9, 24, 10, 0, 0, 0, time.UTC)
-	if _, err := updateTapeArchiveStatus(t.Context(), store, start, false); err != nil {
+	if _, err := markettape.UpdateArchiveStatus(t.Context(), store, start, false); err != nil {
 		t.Fatal(err)
 	}
 	row := rpc.MarketTapeSession{Date: "2026-09-24", SPX: &rpc.MarketTapePrice{Close: 100}}
 	now := time.Date(2026, 9, 24, 21, 0, 0, 0, time.UTC)
 	archiveTapeFixture(t, store, now, row)
-	day, _, _, _ := loadTapeDay(t.Context(), store, row.Date)
+	day, _, _, _ := markettape.LoadDay(t.Context(), store, row.Date)
 	if day.First.Timing != "before_next_open" {
 		t.Fatal("fresh after-close capture incorrectly labelled as reconstructed")
 	}
 	row.SPX.Close = 101
-	capture, hash, err := tapeArchiveCapture(row, nil, now.Add(time.Minute))
+	capture, hash, err := markettape.ArchiveCapture(row, nil, now.Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,25 +206,25 @@ func TestMarketTapeArchiveCaptureTimingAndConcurrentDuplicate(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 3 {
 		wg.Go(func() {
-			if err := saveTapeDay(context.Background(), store, capture, hash); err != nil {
+			if err := markettape.SaveDay(context.Background(), store, capture, hash); err != nil {
 				t.Error(err)
 			}
 		})
 	}
 	wg.Wait()
-	observations, err := store.ListObservations(t.Context(), corestore.ObservationQuery{ScopeKey: tapeDayScope(row.Date)})
+	observations, err := store.ListObservations(t.Context(), corestore.ObservationQuery{ScopeKey: markettape.DayScope(row.Date)})
 	if err != nil || len(observations) != 2 {
 		t.Fatalf("concurrent duplicates: %d %v", len(observations), err)
 	}
 	row.SPX.Close = 102
 	archiveTapeFixture(t, store, now.AddDate(0, 0, 1), row)
-	day, _, _, _ = loadTapeDay(t.Context(), store, row.Date)
+	day, _, _, _ = markettape.LoadDay(t.Context(), store, row.Date)
 	if day.First.Timing != "before_next_open" || day.Latest.Timing != "reconstructed" {
 		t.Fatal("late correction masquerades as known before next open")
 	}
 	// A pre-settle or invented weekend session must not be accepted.
 	for _, bad := range []rpc.MarketTapeResult{{AsOf: now.Add(-50 * time.Minute), Sessions: []rpc.MarketTapeSession{row}}, {AsOf: now.AddDate(0, 0, 3), Sessions: []rpc.MarketTapeSession{{Date: "2026-09-26", SPX: &rpc.MarketTapePrice{Close: 100}}}}} {
-		if _, err := archiveMarketTape(t.Context(), store, &bad); err == nil {
+		if _, err := markettape.Archive(t.Context(), store, &bad); err == nil {
 			t.Fatal("unsettled or non-session row archived")
 		}
 	}

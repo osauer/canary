@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -417,7 +418,7 @@ func TestBorrowFeeFTPFailsOverToSecondEndpoint(t *testing.T) {
 		t.Fatalf("authority ok=%v err=%v", ok, err)
 	}
 	var state marketEventBorrowFeesState
-	if err := decodeStrictMarketEventJSON(doc.JSON, &state); err != nil {
+	if err := stateio.DecodeStrictJSON(doc.JSON, &state); err != nil {
 		t.Fatal(err)
 	}
 	if state.LastAttempt == nil || state.LastAttempt.Outcome != marketEventBorrowFeeOutcomeSuccess || state.LastAttempt.Failure != nil ||

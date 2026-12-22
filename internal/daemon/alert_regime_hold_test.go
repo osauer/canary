@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -82,9 +83,9 @@ func regimeHoldBlind(r *rpc.RegimeSnapshotResult) {
 type regimeHoldRig struct {
 	t        *testing.T
 	path     string
-	scope    alertShadowBrokerScope
+	scope    alertshadow.BrokerScope
 	clock    time.Time
-	composer *alertShadowComposer
+	composer *alertshadow.Composer
 	close    func()
 }
 
@@ -96,11 +97,11 @@ func (r *regimeHoldRig) start() {
 		r.close()
 	}
 	store := openAlertRegistryTestStore(r.t, r.path)
-	registry, err := newAlertEpisodeRegistry(r.t.Context(), store)
+	registry, err := alertshadow.NewEpisodeRegistry(r.t.Context(), store)
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	r.composer = newAlertShadowComposer(registry)
+	r.composer = alertshadow.NewComposer(registry)
 	r.composer.SetNowForTest(func() time.Time { return r.clock })
 	r.close = func() { _ = store.Close() }
 }
@@ -149,9 +150,9 @@ func TestRegimeHoldFixturesReadAsTheirStages(t *testing.T) {
 		{"blind", regimeHoldBlind, rpc.LifecycleDataQuality, 0},
 	} {
 		snap := regimeHoldSnapshot(t, at, tc.change)
-		if snap.Lifecycle.Stage != tc.stage || alertShadowRegimePageRank(snap.Lifecycle) != tc.rank {
+		if snap.Lifecycle.Stage != tc.stage || alertshadow.RegimePageRank(snap.Lifecycle) != tc.rank {
 			t.Fatalf("%s: stage %s severity %s rank %d, want %s rank %d", tc.name, snap.Lifecycle.Stage, snap.Lifecycle.Severity,
-				alertShadowRegimePageRank(snap.Lifecycle), tc.stage, tc.rank)
+				alertshadow.RegimePageRank(snap.Lifecycle), tc.stage, tc.rank)
 		}
 	}
 }

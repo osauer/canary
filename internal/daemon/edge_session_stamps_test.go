@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -27,12 +29,12 @@ func stampTestServer(t *testing.T, path string, now *time.Time) *Server {
 }
 
 // servedSnapshot is a complete Regime snapshot served at the given UTC time.
-func servedSnapshot(at string, stage string, revision int64) regimeSnapshotCacheView {
+func servedSnapshot(at string, stage string, revision int64) regimecore.SnapshotCacheView {
 	asOf, err := time.Parse("2006-01-02 15:04:05", at)
 	if err != nil {
 		panic(err)
 	}
-	return regimeSnapshotCacheView{
+	return regimecore.SnapshotCacheView{
 		Snapshot: &rpc.RegimeSnapshotResult{AsOf: asOf, Lifecycle: rpc.LifecycleState{Stage: stage}},
 		Revision: revision, Fingerprint: rpc.Fingerprint{Version: rpc.RegimeFingerprintVersion, Key: "sha256:test"},
 	}
@@ -208,7 +210,7 @@ func TestEdgeSessionStampLogFromALaterBuildIsLeftAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.recordEdgeSessionStamp(t.Context(), servedSnapshot("2026-11-25 21:00:30", rpc.LifecyclePanic, 1))
-	doc, ok, err := s.coreStore.GetStateDocument(t.Context(), daemonStateScope, edgeSessionStampsStateKind)
+	doc, ok, err := s.coreStore.GetStateDocument(t.Context(), stateio.DaemonStateScope, edgeSessionStampsStateKind)
 	if err != nil || !ok || string(doc.JSON) != string(raw) {
 		t.Fatalf("the later build's log was changed: ok=%v err=%v json=%s", ok, err, doc.JSON)
 	}

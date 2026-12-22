@@ -4,9 +4,10 @@
 package daemon
 
 import (
-	"github.com/osauer/canary/v4/internal/marketcal"
 	"testing"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/marketcal"
 )
 
 func TestMandateHKLastCoveredDayAfterClose(t *testing.T) {

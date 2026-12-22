@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/core"
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/register"
 	"github.com/osauer/canary/v4/internal/risk"
@@ -206,7 +207,7 @@ func TestStrategyTargetNamesAnUnknownCapitalOnce(t *testing.T) {
 	st := srv.policies.riskCapital
 	st.LockForTest()
 	m := st.StateForTest().Mandate
-	m.FlowSuspect = &mandateFlowSuspect{At: mandateTestNow.Add(-time.Minute), Base: mandateFlowBase{At: mandateTestNow.Add(-3 * time.Minute), EquityBase: 280000},
+	m.FlowSuspect = &riskcapital.MandateFlowSuspect{At: mandateTestNow.Add(-time.Minute), Base: riskcapital.MandateFlowBase{At: mandateTestNow.Add(-3 * time.Minute), EquityBase: 280000},
 		Unexplained: 20000, ThresholdAt: 3000, MoveBase: 20000}
 	st.UnlockForTest()
 	res := coreEvaluate(t, srv)

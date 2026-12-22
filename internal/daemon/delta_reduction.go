@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -309,7 +310,7 @@ func indexFutureDeltaBase(row rpc.PositionView, baseCcy string) (base float64, w
 // that cannot be measured leaves the evidence not current, saying which
 // line. The book leaves pol's protection puts out unless the order sells one
 // (the rule above).
-func measureDeltaReduction(pos *rpc.PositionsResult, scope brokerStateScope, draft rpc.OrderDraft, pol risk.RulebookPolicy) deltaReductionEvidence {
+func measureDeltaReduction(pos *rpc.PositionsResult, scope stateio.BrokerScope, draft rpc.OrderDraft, pol risk.RulebookPolicy) deltaReductionEvidence {
 	underlying := strings.ToUpper(strings.TrimSpace(draft.Contract.Symbol))
 	ev := deltaReductionEvidence{Underlying: underlying, Legs: map[int]deltaReductionLeg{}, Cover: deltaCoverage{Shares: map[int]float64{}}}
 	changes := deltaReductionChanges(draft, rpc.OrderPositionImpact{})
@@ -786,7 +787,7 @@ func (s *Server) captureDeltaReductionEvidence(ctx context.Context, status rpc.T
 	if err != nil {
 		return deltaReductionEvidence{Underlying: underlying, Reason: "Canary cannot read the positions right now; preview again"}
 	}
-	return measureDeltaReduction(pos, recordScope(status.Broker, status.Account, status.Mode), draft, s.rulebookPolicy())
+	return measureDeltaReduction(pos, stateio.RecordScope(status.Broker, status.Account, status.Mode), draft, s.rulebookPolicy())
 }
 
 // deltaExitPlan answers the order gate's own question for a planner that
@@ -826,7 +827,7 @@ func (x *deltaExitPlan) measure(row rpc.PositionView, action string, qty int) (d
 		return deltaReductionEvidence{}, nil, false
 	}
 	scope := x.pos.Authority.Scope
-	ev := measureDeltaReduction(x.pos, brokerStateScope{Account: scope.AccountID, Mode: scope.AccountMode}, draft, x.pol)
+	ev := measureDeltaReduction(x.pos, stateio.BrokerScope{Account: scope.AccountID, Mode: scope.AccountMode}, draft, x.pol)
 	if !ev.Current {
 		return ev, nil, false
 	}

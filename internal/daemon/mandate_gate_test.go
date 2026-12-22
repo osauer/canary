@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/mandate"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
@@ -40,12 +42,12 @@ func testMandateConstitution() *risk.Constitution {
 // mandateTestServer is a preview server whose constitution carries the
 // mandate, whose capital store observed one fresh equity reading and whose
 // positions and daily history the test supplies.
-func mandateTestServer(t *testing.T, c *risk.Constitution) (*Server, *riskCapitalStore) {
+func mandateTestServer(t *testing.T, c *risk.Constitution) (*Server, *riskcapital.Store) {
 	t.Helper()
 	srv, st, _, _ := brakeTestServer(t)
 	srv.now = func() time.Time { return mandateTestNow }
 	// Option admission requires a complete current all-client inventory.
-	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, brokerStateScope, error) {
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, stateio.BrokerScope, error) {
 		return ibkr.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow()}, srv.currentBrokerStateScope(), nil
 	}
 	// The broker's independent receipt agrees with the fixture book unless a
@@ -578,7 +580,7 @@ func TestMandateCapitalStateHighWaterMarkAndFlows(t *testing.T) {
 	observeWithPnL(st, c, 312000, 12000, mandateTestNow.Add(-2*24*time.Hour))
 	observeWithPnL(st, c, 310000, 10000, mandateTestNow.Add(-2*24*time.Hour+10*time.Minute))
 	observeWithPnL(st, c, 295000, -15000, mandateTestNow.Add(-time.Minute))
-	capital, realised := st.MandateCapitalForScope(c, brokerStateScope{}, mandateTestNow)
+	capital, realised := st.MandateCapitalForScope(c, stateio.BrokerScope{}, mandateTestNow)
 	if !capital.Known || capital.HWMRiskBase != 240000 || capital.RiskBase != 225000 || capital.DrawdownBase != 15000 || math.Abs(capital.DrawdownPct-6.25) > 1e-9 {
 		t.Fatalf("capital %+v", capital)
 	}
@@ -590,7 +592,7 @@ func TestMandateCapitalStateHighWaterMarkAndFlows(t *testing.T) {
 		t.Fatal(err)
 	}
 	observeWithPnL(st, c, 245000, -15000, mandateTestNow)
-	capital, _ = st.MandateCapitalForScope(c, brokerStateScope{}, mandateTestNow)
+	capital, _ = st.MandateCapitalForScope(c, stateio.BrokerScope{}, mandateTestNow)
 	if !capital.Known || capital.FlowsSinceStart != -50000 || capital.BudgetBase != 190000 || capital.DrawdownBase != 15000 {
 		t.Fatalf("after a withdrawal %+v", capital)
 	}
@@ -598,13 +600,13 @@ func TestMandateCapitalStateHighWaterMarkAndFlows(t *testing.T) {
 	c.Mandate.StartedAt = "2026-10-14"
 	st.SetNow(func() time.Time { return mandateTestNow.Add(time.Minute) })
 	st.Observe(245000, mandateTestNow.Add(time.Minute), c, testLiveObserveScope, true)
-	capital, _ = st.MandateCapitalForScope(c, brokerStateScope{}, mandateTestNow.Add(time.Minute))
+	capital, _ = st.MandateCapitalForScope(c, stateio.BrokerScope{}, mandateTestNow.Add(time.Minute))
 	if !capital.Known || capital.DrawdownBase != 0 || capital.FlowsSinceStart != 0 || capital.BudgetBase != 175000 {
 		t.Fatalf("after a restart %+v", capital)
 	}
 	// Stale equity is unknown, never within.
 	later := mandateTestNow.Add(time.Duration(*c.Capital.MaxEquityAgeMinutes+2) * time.Minute)
-	if capital, _ = st.MandateCapitalForScope(c, brokerStateScope{}, later); capital.Known || !capital.EquityStale {
+	if capital, _ = st.MandateCapitalForScope(c, stateio.BrokerScope{}, later); capital.Known || !capital.EquityStale {
 		t.Fatalf("stale equity %+v", capital)
 	}
 }
@@ -621,7 +623,7 @@ func TestMandateHighWaterMarkIgnoresASingleGlitch(t *testing.T) {
 	observeWithPnL(st, c, 300000, 0, at)
 	mark := func() float64 {
 		t.Helper()
-		capital, _ := st.MandateCapitalForScope(c, brokerStateScope{}, mandateTestNow)
+		capital, _ := st.MandateCapitalForScope(c, stateio.BrokerScope{}, mandateTestNow)
 		return capital.HWMRiskBase
 	}
 	seeded := mark()
@@ -643,20 +645,20 @@ func TestMandateHighWaterMarkIgnoresASingleGlitch(t *testing.T) {
 
 // observeWithPnL is one account read: equity with the broker's daily P&L
 // of the same session.
-func observeWithPnL(st *riskCapitalStore, c *risk.Constitution, equity, pnl float64, at time.Time) {
-	st.ObserveWithPnL(equity, mandatePnLReading{DailyBase: &pnl, Session: mandateSessionDate(at)}, at, c, testLiveObserveScope, true)
+func observeWithPnL(st *riskcapital.Store, c *risk.Constitution, equity, pnl float64, at time.Time) {
+	st.ObserveWithPnL(equity, riskcapital.MandatePnLReading{DailyBase: &pnl, Session: riskcapital.MandateSessionDate(at)}, at, c, testLiveObserveScope, true)
 }
 
 // observeWithPnLCash is observeWithPnL with the broker's total cash and the
 // book's quantities fingerprint on the reading, as the live account read
 // carries them ("" where the portfolio cache is not current).
-func observeWithPnLCash(st *riskCapitalStore, c *risk.Constitution, equity, cash, pnl float64, book string, at time.Time) {
-	st.ObserveWithPnL(equity, mandatePnLReading{DailyBase: &pnl, Session: mandateSessionDate(at), CashBase: &cash, PositionsKey: book}, at, c, testLiveObserveScope, true)
+func observeWithPnLCash(st *riskcapital.Store, c *risk.Constitution, equity, cash, pnl float64, book string, at time.Time) {
+	st.ObserveWithPnL(equity, riskcapital.MandatePnLReading{DailyBase: &pnl, Session: riskcapital.MandateSessionDate(at), CashBase: &cash, PositionsKey: book}, at, c, testLiveObserveScope, true)
 }
 
 // mandateFlowTestStore is a capital store seeded at 300,000 an hour before
 // mandateTestNow, with the helpers the flow tests read it through.
-func mandateFlowTestStore(t *testing.T) (*riskCapitalStore, *risk.Constitution, time.Time, func() mandate.Capital) {
+func mandateFlowTestStore(t *testing.T) (*riskcapital.Store, *risk.Constitution, time.Time, func() mandate.Capital) {
 	t.Helper()
 	st := newTestRiskCapitalStore(t)
 	st.SetNow(func() time.Time { return mandateTestNow })
@@ -666,7 +668,7 @@ func mandateFlowTestStore(t *testing.T) (*riskCapitalStore, *risk.Constitution, 
 	observeWithPnL(st, c, 300000, 0, at)
 	return st, c, at, func() mandate.Capital {
 		t.Helper()
-		got, _ := st.MandateCapitalForScope(c, brokerStateScope{}, mandateTestNow)
+		got, _ := st.MandateCapitalForScope(c, stateio.BrokerScope{}, mandateTestNow)
 		return got
 	}
 }
@@ -719,16 +721,16 @@ func TestMandateUnexplainedEquityMoveHoldsTheRoom(t *testing.T) {
 	})
 	t.Run("a 10% jump without P&L is flagged, a small move is not", func(t *testing.T) {
 		st, c, at, capital := mandateFlowTestStore(t)
-		st.ObserveWithPnL(301500, mandatePnLReading{}, at.Add(5*time.Minute), c, testLiveObserveScope, true)
+		st.ObserveWithPnL(301500, riskcapital.MandatePnLReading{}, at.Add(5*time.Minute), c, testLiveObserveScope, true)
 		if got := capital(); !got.Known {
 			t.Fatalf("a 0.5%% move without P&L held the room: %v", got.Reasons)
 		}
-		st.ObserveWithPnL(331650, mandatePnLReading{}, at.Add(10*time.Minute), c, testLiveObserveScope, true)
+		st.ObserveWithPnL(331650, riskcapital.MandatePnLReading{}, at.Add(10*time.Minute), c, testLiveObserveScope, true)
 		if got := capital(); !suspected(t, got) {
 			t.Fatalf("a 10%% jump without P&L passed: %+v", got)
 		}
 		// Undone by the next reading (a glitch), it clears.
-		st.ObserveWithPnL(301600, mandatePnLReading{}, at.Add(12*time.Minute), c, testLiveObserveScope, true)
+		st.ObserveWithPnL(301600, riskcapital.MandatePnLReading{}, at.Add(12*time.Minute), c, testLiveObserveScope, true)
 		if got := capital(); !got.Known {
 			t.Fatalf("an undone glitch stayed suspect: %v", got.Reasons)
 		}
@@ -769,7 +771,7 @@ func TestMandateUnexplainedEquityMoveHoldsTheRoom(t *testing.T) {
 		next := at.Add(24 * time.Hour)
 		st.SetNow(func() time.Time { return next.Add(time.Minute) })
 		observeWithPnL(st, c, 280000, 100, next)
-		if got, _ := st.MandateCapitalForScope(c, brokerStateScope{}, next.Add(time.Minute)); !suspected(t, got) {
+		if got, _ := st.MandateCapitalForScope(c, stateio.BrokerScope{}, next.Add(time.Minute)); !suspected(t, got) {
 			t.Fatalf("an overnight drop the new session's P&L does not explain passed: %+v", got)
 		}
 	})
@@ -785,10 +787,10 @@ func TestMandateSuspectedFlowMakesTheVerdictUnknown(t *testing.T) {
 		t.Fatalf("baseline verdict %s %v", res.Verdict.Status, res.Verdict.Reasons)
 	}
 	c := srv.policies.riskPolicies.active
-	session := mandateSessionDate(mandateTestNow)
+	session := riskcapital.MandateSessionDate(mandateTestNow)
 	pnl := 100.0
-	st.ObserveWithPnL(300000, mandatePnLReading{DailyBase: &pnl, Session: session}, mandateTestNow.Add(-90*time.Second), c, testLiveObserveScope, true)
-	st.ObserveWithPnL(280000, mandatePnLReading{DailyBase: &pnl, Session: session}, mandateTestNow.Add(-time.Minute), c, testLiveObserveScope, true)
+	st.ObserveWithPnL(300000, riskcapital.MandatePnLReading{DailyBase: &pnl, Session: session}, mandateTestNow.Add(-90*time.Second), c, testLiveObserveScope, true)
+	st.ObserveWithPnL(280000, riskcapital.MandatePnLReading{DailyBase: &pnl, Session: session}, mandateTestNow.Add(-time.Minute), c, testLiveObserveScope, true)
 	res := srv.evaluateMandate(t.Context(), false)
 	if res.Verdict.Status != mandate.StatusUnknown || !slices.ContainsFunc(res.Verdict.Reasons, func(r string) bool { return strings.Contains(r, "a cash flow is suspected") }) {
 		t.Fatalf("verdict under a suspected flow: %s %v", res.Verdict.Status, res.Verdict.Reasons)
@@ -814,7 +816,7 @@ func TestMandateRealisedVolatility(t *testing.T) {
 		}
 		daily[day.AddDate(0, 0, i).Format(time.DateOnly)] = value
 	}
-	r := mandateRealisedFrom(daily, 70000)
+	r := riskcapital.MandateRealisedFrom(daily, 70000)
 	if r.Samples != 70 || r.Vol20Pct == nil || r.Vol60Pct == nil || *r.Vol20Pct < 10 || *r.Vol60Pct < 10 {
 		t.Fatalf("realised %+v", r)
 	}
@@ -1237,10 +1239,10 @@ func TestMandateFlowCheckSurvivesTheBrokerDailyPnLReset(t *testing.T) {
 	}
 	utc := func(day, hour, minute int) time.Time { return time.Date(2026, 10, day, hour, minute, 0, 0, time.UTC) }
 	fridayNight := time.Date(2026, 10, 16, 23, 59, 59, 0, ny)
-	if got := mandateSessionDate(fridayNight); got != "2026-10-16" {
+	if got := riskcapital.MandateSessionDate(fridayNight); got != "2026-10-16" {
 		t.Fatalf("session date of %s = %s", fridayNight, got)
 	}
-	weekend := func(t *testing.T) (*riskCapitalStore, *risk.Constitution, func(time.Time, float64, float64), func(string)) {
+	weekend := func(t *testing.T) (*riskcapital.Store, *risk.Constitution, func(time.Time, float64, float64), func(string)) {
 		t.Helper()
 		clock := utc(15, 14, 0)
 		st := newTestRiskCapitalStore(t)
@@ -1253,7 +1255,7 @@ func TestMandateFlowCheckSurvivesTheBrokerDailyPnLReset(t *testing.T) {
 		}
 		known := func(note string) {
 			t.Helper()
-			if got, _ := st.MandateCapitalForScope(c, brokerStateScope{}, clock); !got.Known {
+			if got, _ := st.MandateCapitalForScope(c, stateio.BrokerScope{}, clock); !got.Known {
 				t.Fatalf("%s: %v", note, got.Reasons)
 			}
 		}
@@ -1276,7 +1278,7 @@ func TestMandateFlowCheckSurvivesTheBrokerDailyPnLReset(t *testing.T) {
 	t.Run("a flow in the same reading is still caught", func(t *testing.T) {
 		st, c, read, _ := weekend(t)
 		read(fridayNight, 234000, 0)
-		got, _ := st.MandateCapitalForScope(c, brokerStateScope{}, fridayNight.Add(time.Second))
+		got, _ := st.MandateCapitalForScope(c, stateio.BrokerScope{}, fridayNight.Add(time.Second))
 		if got.Known || len(got.Reasons) == 0 || !strings.Contains(got.Reasons[0], "a cash flow is suspected") {
 			t.Fatalf("a withdrawal in the reset reading passed: %+v", got)
 		}
@@ -1284,7 +1286,7 @@ func TestMandateFlowCheckSurvivesTheBrokerDailyPnLReset(t *testing.T) {
 	t.Run("the statement for the New York date covers it", func(t *testing.T) {
 		st, c, read, known := weekend(t)
 		read(fridayNight, 234000, 0)
-		if got, _ := st.MandateCapitalForScope(c, brokerStateScope{}, fridayNight.Add(time.Second)); got.Known {
+		if got, _ := st.MandateCapitalForScope(c, stateio.BrokerScope{}, fridayNight.Add(time.Second)); got.Known {
 			t.Fatalf("not suspected: %+v", got)
 		}
 		// Saturday morning's fetch reconciles Friday's statement: its
@@ -1316,15 +1318,15 @@ func TestMandateFlowCheckIgnoresAPnLJumpWhileEquityStandsStill(t *testing.T) {
 	}
 	read(utc(18, 14, 0), 300000, 15000) // Sunday afternoon: the figure still carries Friday's P&L
 	read(utc(18, 17, 54), 300000, 5000) // the daemon reconnects: the figure is a day's P&L lower, the equity unchanged
-	if got, _ := st.MandateCapitalForScope(c, brokerStateScope{}, clock); !got.Known {
+	if got, _ := st.MandateCapitalForScope(c, stateio.BrokerScope{}, clock); !got.Known {
 		t.Fatalf("a P&L jump with the equity unchanged read as a flow: %v", got.Reasons)
 	}
 	read(utc(18, 18, 0), 300000, -5000)
-	if got, _ := st.MandateCapitalForScope(c, brokerStateScope{}, clock); !got.Known {
+	if got, _ := st.MandateCapitalForScope(c, stateio.BrokerScope{}, clock); !got.Known {
 		t.Fatalf("a second jump with the equity unchanged read as a flow: %v", got.Reasons)
 	}
 	read(utc(18, 18, 10), 320000, -5000) // a deposit: the equity moves with no P&L
-	if got, _ := st.MandateCapitalForScope(c, brokerStateScope{}, clock); got.Known || len(got.Reasons) == 0 || !strings.Contains(got.Reasons[0], "a cash flow is suspected") {
+	if got, _ := st.MandateCapitalForScope(c, stateio.BrokerScope{}, clock); got.Known || len(got.Reasons) == 0 || !strings.Contains(got.Reasons[0], "a cash flow is suspected") {
 		t.Fatalf("a deposit passed: %+v", got)
 	}
 }
@@ -1342,7 +1344,7 @@ func TestMandateFlowCheckReadsAMarkMoveWithCashAndQuantitiesUnchangedAsMarks(t *
 	suspected := func(got mandate.Capital) bool {
 		return !got.Known && len(got.Reasons) > 0 && strings.Contains(got.Reasons[0], "a cash flow is suspected")
 	}
-	fresh := func(t *testing.T) (*riskCapitalStore, *risk.Constitution, func(at time.Time, equity, cash, pnl float64, book string), func() mandate.Capital) {
+	fresh := func(t *testing.T) (*riskcapital.Store, *risk.Constitution, func(at time.Time, equity, cash, pnl float64, book string), func() mandate.Capital) {
 		clock := utc(19, 7, 58)
 		st := newTestRiskCapitalStore(t)
 		st.SetNow(func() time.Time { return clock })
@@ -1352,7 +1354,10 @@ func TestMandateFlowCheckReadsAMarkMoveWithCashAndQuantitiesUnchangedAsMarks(t *
 			clock = at.Add(time.Second)
 			observeWithPnLCash(st, c, equity, cash, pnl, book, at)
 		}
-		capital := func() mandate.Capital { got, _ := st.MandateCapitalForScope(c, brokerStateScope{}, clock); return got }
+		capital := func() mandate.Capital {
+			got, _ := st.MandateCapitalForScope(c, stateio.BrokerScope{}, clock)
+			return got
+		}
 		return st, c, read, capital
 	}
 	t.Run("marks", func(t *testing.T) {
@@ -1421,11 +1426,11 @@ func TestMandateRealFlowSuspicionSurvivesTheMarketMovingBack(t *testing.T) {
 	}
 	read(utc(18, 14, 0), 300000, 15000)
 	read(utc(18, 17, 54), 320000, 15000) // a deposit: equity moves, no P&L
-	if got, _ := st.MandateCapitalForScope(c, brokerStateScope{}, clock); got.Known {
+	if got, _ := st.MandateCapitalForScope(c, stateio.BrokerScope{}, clock); got.Known {
 		t.Fatalf("the deposit was not suspected: %+v", got)
 	}
 	read(utc(18, 18, 0), 300000, -5000) // the market gives the same amount back
-	if got, _ := st.MandateCapitalForScope(c, brokerStateScope{}, clock); got.Known {
+	if got, _ := st.MandateCapitalForScope(c, stateio.BrokerScope{}, clock); got.Known {
 		t.Fatalf("a real flow cleared because the market moved the equity back: %+v", got)
 	}
 }

@@ -6,13 +6,14 @@ package daemon
 import (
 	"context"
 	"encoding/json"
-	"github.com/osauer/canary/v4/internal/broker"
-	"github.com/osauer/canary/v4/internal/daemon/regimecore"
-	"github.com/osauer/canary/v4/internal/rpc"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/broker"
+	"github.com/osauer/canary/v4/internal/daemon/regimecore"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 func TestDataHealthUnknownCoverageAndPassiveRead(t *testing.T) {

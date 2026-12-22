@@ -13,6 +13,7 @@ import (
 
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 
+	"github.com/osauer/canary/v4/internal/daemon/briefview"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
@@ -257,7 +258,7 @@ func fetchTechnicalBars(ctx context.Context, c *ibkrlib.Connector, route rpc.Con
 func settledDailyBars(bars []ibkrlib.HistoricalBar, exchange, primary string, now time.Time) []ibkrlib.HistoricalBar {
 	today := now.In(time.FixedZone("UTC+14", 14*60*60)).Format(time.DateOnly)
 	for _, venue := range []string{primary, exchange} {
-		market, ok := venueMarket(venue)
+		market, ok := briefview.VenueMarket(venue)
 		if !ok {
 			continue
 		}

@@ -10,16 +10,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/osauer/canary/v4/internal/config"
-	"github.com/osauer/canary/v4/internal/rpc"
-	"github.com/osauer/canary/v4/internal/rpc/api"
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 	"math"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
+	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v4/internal/rpc/api"
+	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 const opportunityRefreshRetryBase = 30 * time.Second
@@ -439,7 +441,7 @@ func (e *opportunityEngine) refresh(ctx context.Context, show bool) (rpc.Opportu
 	return e.installScoped(snap, scope, show)
 }
 
-func (e *opportunityEngine) installScoped(snap rpc.OpportunitySnapshot, scope brokerStateScope, show bool) (rpc.OpportunitySnapshot, error) {
+func (e *opportunityEngine) installScoped(snap rpc.OpportunitySnapshot, scope stateio.BrokerScope, show bool) (rpc.OpportunitySnapshot, error) {
 	if current := e.currentScope(); !sameBrokerScope(current, scope) {
 		shell := emptyOpportunitySnapshot(snap.AsOf)
 		shell.Status = snap.Status
@@ -457,7 +459,7 @@ func (e *opportunityEngine) installScoped(snap rpc.OpportunitySnapshot, scope br
 	return snap, nil
 }
 
-func (e *opportunityEngine) generate(policy opportunityPolicy, status rpc.OpportunityPolicyStatus, pos *rpc.PositionsResult, sources rpc.OpportunitySourceFingerprints, scope brokerStateScope, now time.Time) []rpc.Opportunity {
+func (e *opportunityEngine) generate(policy opportunityPolicy, status rpc.OpportunityPolicyStatus, pos *rpc.PositionsResult, sources rpc.OpportunitySourceFingerprints, scope stateio.BrokerScope, now time.Time) []rpc.Opportunity {
 	if pos == nil || !policy.Buckets.OptionExercise.Enabled {
 		return nil
 	}
@@ -1062,7 +1064,7 @@ func opportunitySnapshotContentDigest(snap rpc.OpportunitySnapshot) ([sha256.Siz
 // re-adopted from disk because the startup kick races the gateway connect.
 // The transient blockers are merged in so callers still see why the data
 // is stale. Mirrors the proposals engine's guard.
-func (e *opportunityEngine) preserveSnapshotOnRefreshFailure(scope brokerStateScope, status rpc.OpportunityStatus, policyStatus rpc.OpportunityPolicyStatus, blockers []rpc.TradingBlocker, show bool) (rpc.OpportunitySnapshot, bool) {
+func (e *opportunityEngine) preserveSnapshotOnRefreshFailure(scope stateio.BrokerScope, status rpc.OpportunityStatus, policyStatus rpc.OpportunityPolicyStatus, blockers []rpc.TradingBlocker, show bool) (rpc.OpportunitySnapshot, bool) {
 	e.mu.Lock()
 	snap := cloneOpportunitySnapshot(e.snapshot)
 	e.mu.Unlock()
@@ -1073,7 +1075,7 @@ func (e *opportunityEngine) preserveSnapshotOnRefreshFailure(scope brokerStateSc
 	// is only safe when they were generated for the same session: a paper
 	// snapshot preserved through the reconnect blips of a paper→live
 	// switch would resurface paper opportunities under live.
-	if !sameBrokerScope(recordScope(snap.Broker, snap.AccountID, snap.AccountMode), scope) {
+	if !sameBrokerScope(stateio.RecordScope(snap.Broker, snap.AccountID, snap.AccountMode), scope) {
 		if e.server != nil {
 			e.server.warnf("opportunities: dropping preserved snapshot on refresh failure: snapshot scope %q/%q does not match connected session %q/%q", snap.AccountID, snap.AccountMode, scope.Account, scope.Mode)
 		}
@@ -1137,7 +1139,7 @@ func (e *opportunityEngine) replaceSnapshot(snap rpc.OpportunitySnapshot) {
 }
 
 func opportunitySnapshotPersistable(snap rpc.OpportunitySnapshot) bool {
-	return snap.Kind == rpc.OpportunitySnapshotKind && snap.Revision != "" && snap.Revision != "empty" && brokerScopeConcrete(recordScope(snap.Broker, snap.AccountID, snap.AccountMode))
+	return snap.Kind == rpc.OpportunitySnapshotKind && snap.Revision != "" && snap.Revision != "empty" && brokerScopeConcrete(stateio.RecordScope(snap.Broker, snap.AccountID, snap.AccountMode))
 }
 
 func (e *opportunityEngine) appendShownEvents(snap rpc.OpportunitySnapshot) {
@@ -1170,16 +1172,16 @@ func (e *opportunityEngine) appendEvent(ev opportunityEvent) error {
 	return nil
 }
 
-func (e *opportunityEngine) isIgnored(scope brokerStateScope, key string) bool {
+func (e *opportunityEngine) isIgnored(scope stateio.BrokerScope, key string) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	_, ok := e.ignored[opportunityIgnoreKey(scope, key)]
 	return ok
 }
 
-func (e *opportunityEngine) currentScope() brokerStateScope {
+func (e *opportunityEngine) currentScope() stateio.BrokerScope {
 	if e == nil || e.server == nil {
-		return brokerStateScope{}
+		return stateio.BrokerScope{}
 	}
 	return e.server.currentBrokerStateScope()
 }
@@ -1217,7 +1219,7 @@ func opportunityCounts(rows []rpc.Opportunity) rpc.OpportunityCounts {
 	return out
 }
 
-func opportunityRevision(policy rpc.Fingerprint, sources rpc.OpportunitySourceFingerprints, scope brokerStateScope, rows []rpc.Opportunity) string {
+func opportunityRevision(policy rpc.Fingerprint, sources rpc.OpportunitySourceFingerprints, scope stateio.BrokerScope, rows []rpc.Opportunity) string {
 	projection := struct {
 		Policy      rpc.Fingerprint                   `json:"policy"`
 		Account     string                            `json:"account"`
@@ -1247,15 +1249,15 @@ func opportunityKey(bucket string, contract rpc.ContractParams, action string) s
 	return bucket + ":" + hex.EncodeToString(sum[:8])
 }
 
-func opportunityIgnoreKey(scope brokerStateScope, key string) string {
+func opportunityIgnoreKey(scope stateio.BrokerScope, key string) string {
 	return strings.ToUpper(strings.TrimSpace(scope.KeyAccount())) + "|" + strings.ToLower(strings.TrimSpace(scope.Mode)) + "|" + strings.TrimSpace(key)
 }
 
-func opportunityScopeBlockers(snapBroker, snapAccount, snapMode string, scope brokerStateScope) []rpc.TradingBlocker {
+func opportunityScopeBlockers(snapBroker, snapAccount, snapMode string, scope stateio.BrokerScope) []rpc.TradingBlocker {
 	if !brokerScopeConcrete(scope) {
 		return []rpc.TradingBlocker{opportunityScopeUnscopedBlocker(scope)}
 	}
-	if !sameBrokerScope(recordScope(snapBroker, snapAccount, snapMode), scope) {
+	if !sameBrokerScope(stateio.RecordScope(snapBroker, snapAccount, snapMode), scope) {
 		return []rpc.TradingBlocker{{
 			Code:    "opportunity_scope_mismatch",
 			Message: fmt.Sprintf("opportunity snapshot was generated for account %q mode %q but the connected session is account %q mode %q", snapAccount, snapMode, scope.Account, scope.Mode),
@@ -1265,7 +1267,7 @@ func opportunityScopeBlockers(snapBroker, snapAccount, snapMode string, scope br
 	return nil
 }
 
-func opportunityScopeUnscopedBlocker(scope brokerStateScope) rpc.TradingBlocker {
+func opportunityScopeUnscopedBlocker(scope stateio.BrokerScope) rpc.TradingBlocker {
 	return rpc.TradingBlocker{
 		Code:    "opportunity_scope_unavailable",
 		Message: fmt.Sprintf("connected session has no concrete single-account identity (observed account %q mode %q); opportunities are scoped per account and paper/live mode", scope.Account, scope.Mode),

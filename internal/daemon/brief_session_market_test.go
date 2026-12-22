@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/briefview"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -39,7 +40,7 @@ func TestBriefSessionMarketFollowsTheBooksVenue(t *testing.T) {
 		"toronto is not tokyo":     {&rpc.PositionsResult{Stocks: []rpc.PositionView{stockRow("RY", "TSE", "CAD", 10)}}, marketcal.MarketUSEquity},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got := briefSessionMarket(tc.pos); got != tc.want {
+			if got := briefview.SessionMarket(tc.pos); got != tc.want {
 				t.Fatalf("briefSessionMarket = %s, want %s", got, tc.want)
 			}
 		})
@@ -67,7 +68,7 @@ func TestBriefCalendarAtAnAsianMorning(t *testing.T) {
 		{&rpc.PositionsResult{Stocks: []rpc.PositionView{stockRow("7203", "TSEJ", "JPY", 1)}}, true, marketcal.MarketJPTSE},
 		{&rpc.PositionsResult{Stocks: []rpc.PositionView{stockRow("SPY", "ARCA", "USD", 1)}}, false, marketcal.MarketUSEquity},
 	} {
-		market := briefSessionMarket(tc.pos)
+		market := briefview.SessionMarket(tc.pos)
 		if market != tc.want {
 			t.Fatalf("market = %s, want %s", market, tc.want)
 		}

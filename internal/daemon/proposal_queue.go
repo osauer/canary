@@ -21,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
@@ -234,8 +235,8 @@ func decodeQueuedRecord(raw json.RawMessage) (queuedAuthRecord, error) {
 	return loose, nil
 }
 
-func (r queuedAuthRecord) scope() brokerStateScope {
-	return recordScope(r.Terms.Broker, r.Terms.AccountID, r.Terms.AccountMode)
+func (r queuedAuthRecord) scope() stateio.BrokerScope {
+	return stateio.RecordScope(r.Terms.Broker, r.Terms.AccountID, r.Terms.AccountMode)
 }
 
 // waiting reports a record that may still send: armed, or held inside or
@@ -395,7 +396,7 @@ func (s *queuedAuthStore) bindCore(ctx context.Context, core *corestore.Store) e
 	if s == nil || core == nil {
 		return errors.New("queued authorisation store is not attached")
 	}
-	doc, ok, err := core.GetStateDocument(ctx, daemonStateScope, queuedStateKind)
+	doc, ok, err := core.GetStateDocument(ctx, stateio.DaemonStateScope, queuedStateKind)
 	if err != nil {
 		return err
 	}
@@ -522,14 +523,14 @@ func (s *queuedAuthStore) update(ctx context.Context, now time.Time, mutate func
 		if err != nil {
 			return err
 		}
-		eventKey, err := coreStoreEventKey(ctx, s.core, "proposal-queued", ev.At, payload, i)
+		eventKey, err := stateio.CoreStoreEventKey(ctx, s.core, "proposal-queued", ev.At, payload, i)
 		if err != nil {
 			return err
 		}
-		inputs = append(inputs, corestore.EventInput{ScopeKey: daemonStateScope, EventKey: eventKey, Type: queuedCoreEventType, Action: coreEventActionRecord, Origin: coreEventOriginDaemon, OccurredAt: ev.At, PayloadJSON: payload})
+		inputs = append(inputs, corestore.EventInput{ScopeKey: stateio.DaemonStateScope, EventKey: eventKey, Type: queuedCoreEventType, Action: stateio.CoreEventActionRecord, Origin: stateio.CoreEventOriginDaemon, OccurredAt: ev.At, PayloadJSON: payload})
 	}
 	saved, _, err := s.core.CompareAndSwapStateDocumentWithEvents(ctx, corestore.StateDocumentCAS{
-		ScopeKey: daemonStateScope, Kind: queuedStateKind, ExpectedRevision: s.revision, JSON: raw,
+		ScopeKey: stateio.DaemonStateScope, Kind: queuedStateKind, ExpectedRevision: s.revision, JSON: raw,
 	}, inputs)
 	if err != nil {
 		return fmt.Errorf("persist queued authorisation state: %w", err)
@@ -658,7 +659,7 @@ func queuedNotOfferedBlocker(r *rpc.TradeProposalReadiness) rpc.TradingBlocker {
 // queuedTerms fixes the terms of a queued authorisation for prop: the send
 // window in the session the calendar dates next, the bounded limit and the
 // worst price from the row's mark.
-func (e *proposalEngine) queuedTerms(prop rpc.TradeProposal, policy protectionPolicy, status rpc.ProtectionPolicyStatus, quantity int, scope brokerStateScope, now time.Time) (rpc.QueuedAuthTerms, []rpc.TradingBlocker) {
+func (e *proposalEngine) queuedTerms(prop rpc.TradeProposal, policy protectionPolicy, status rpc.ProtectionPolicyStatus, quantity int, scope stateio.BrokerScope, now time.Time) (rpc.QueuedAuthTerms, []rpc.TradingBlocker) {
 	unknown := func(message string) []rpc.TradingBlocker {
 		return []rpc.TradingBlocker{{Code: "queue_session_unknown", Message: message, Action: "Review the proposal when the market is open instead."}}
 	}
@@ -771,14 +772,14 @@ func queuedSpreadLimit(policy protectionPolicy, prop rpc.TradeProposal) float64 
 
 // automaticIntentBlockers refuses a queue while the pre-authorised scheduler
 // may place an order for the same row or the same contract and side.
-func (e *proposalEngine) automaticIntentBlockers(prop rpc.TradeProposal, scope brokerStateScope) []rpc.TradingBlocker {
+func (e *proposalEngine) automaticIntentBlockers(prop rpc.TradeProposal, scope stateio.BrokerScope) []rpc.TradingBlocker {
 	return e.automaticIntentBlockersFor(prop.Key, sameContractSide(prop), scope)
 }
 
 // automaticIntentBlockersFor is automaticIntentBlockers for a key and a
 // contract side; arm re-checks it for the record it arms. It reads the
 // automatic store, so it is never called inside a queued-store update.
-func (e *proposalEngine) automaticIntentBlockersFor(key, side string, scope brokerStateScope) []rpc.TradingBlocker {
+func (e *proposalEngine) automaticIntentBlockersFor(key, side string, scope stateio.BrokerScope) []rpc.TradingBlocker {
 	if e == nil || !e.automatic.attached() {
 		return nil
 	}
@@ -787,7 +788,7 @@ func (e *proposalEngine) automaticIntentBlockersFor(key, side string, scope brok
 		served[row.Key] = row
 	}
 	for _, rec := range e.automatic.list() {
-		if !(rec.waiting() || rec.State == rpc.TradeProposalAutomaticSubmitting) || !sameBrokerScope(recordScope(rec.Broker, rec.AccountID, rec.AccountMode), scope) {
+		if !(rec.waiting() || rec.State == rpc.TradeProposalAutomaticSubmitting) || !sameBrokerScope(stateio.RecordScope(rec.Broker, rec.AccountID, rec.AccountMode), scope) {
 			continue
 		}
 		row, ok := served[rec.Key]
@@ -1243,7 +1244,7 @@ func (e *proposalEngine) decorateQueued(snap *rpc.TradeProposalSnapshot) {
 	if e == nil || snap == nil || !e.queued.attached() {
 		return
 	}
-	scope := recordScope(snap.Broker, snap.AccountID, snap.AccountMode)
+	scope := stateio.RecordScope(snap.Broker, snap.AccountID, snap.AccountMode)
 	if !brokerScopeConcrete(scope) {
 		return
 	}

@@ -6,6 +6,8 @@ package daemon
 import (
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -16,10 +18,10 @@ import (
 type riskPolicyEvaluation struct {
 	manager      riskPolicySnapshot
 	policy       *risk.Constitution
-	scope        brokerStateScope
+	scope        stateio.BrokerScope
 	report       rpc.RiskPolicyResult
 	loadedAt     time.Time
-	capitalNudge riskCapitalNudgeSnapshot
+	capitalNudge riskcapital.NudgeSnapshot
 }
 
 func (s *Server) acceptedRiskPolicy(now time.Time) riskPolicyEvaluation {

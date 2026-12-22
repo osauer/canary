@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -29,7 +30,7 @@ func deltaTradingTestServer(t *testing.T, trading config.Trading, position func(
 		return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true}, nil
 	}
 	srv.testSeams.orderDeltaPositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return deltaTestPositions(), nil }
-	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow()}, deltaTestScope, nil
 	}
 	srv.testSeams.orderReserveBrokerID = func(context.Context) (int, error) { return 1001, nil }
@@ -147,7 +148,7 @@ func TestDeltaReducingExitSeesCanarysOwnOrderInsideTheCacheWindow(t *testing.T) 
 	srv.testSeams.orderPreviewQuote = fixedPreviewQuote(2.4, 2.6)
 	// The cached snapshot completed a second before the first order went out
 	// and is served unchanged to the second preview.
-	srv.testSeams.openOrderInventoryForTest = func(_ context.Context, fresh bool) (ibkrlib.OpenOrderSnapshot, brokerStateScope, error) {
+	srv.testSeams.openOrderInventoryForTest = func(_ context.Context, fresh bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
 		if fresh {
 			t.Fatal("the journal answered, so no fresh broker read may be issued")
 		}

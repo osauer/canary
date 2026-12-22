@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/earnings"
 	"github.com/osauer/canary/v4/internal/discover"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
@@ -40,7 +41,7 @@ func writeTerminalImport(t *testing.T, path string, reviewedAt time.Time, raw []
 				"contract":         map[string]any{"con_id": terminalImportConID, "symbol": "AAA", "sec_type": "STK"},
 				"issuer":           "Synthetic Issuer AAA",
 				"cik":              "0000900001",
-				"classification":   earningsTerminalClassEquityCancelled,
+				"classification":   earnings.TerminalClassEquityCancelled,
 				"effective_date":   verified.Add(-72 * time.Hour).Format(time.DateOnly),
 				"verified_at":      verified,
 				"revalidate_after": verified.Add(180 * 24 * time.Hour),
@@ -76,7 +77,7 @@ func TestTerminalEvidenceBadImportKeepsTheCommittedRevision(t *testing.T) {
 			store := openMarketTestCoreStore(t)
 			path := filepath.Join(t.TempDir(), "terminal-evidence.json")
 			writeTerminalImport(t, path, terminalImportBase, nil)
-			first := newEarningsTerminalStore(path)
+			first := earnings.NewTerminalStore(path)
 			if err := first.UseCoreStore(ctx, store, terminalImportBase.Add(time.Hour)); err != nil {
 				t.Fatalf("valid import: %v", err)
 			}
@@ -86,7 +87,7 @@ func TestTerminalEvidenceBadImportKeepsTheCommittedRevision(t *testing.T) {
 			}
 
 			bad(t, path)
-			restarted := newEarningsTerminalStore(path)
+			restarted := earnings.NewTerminalStore(path)
 			if err := restarted.UseCoreStore(ctx, store, terminalImportBase.Add(2*time.Hour)); err != nil {
 				t.Fatalf("a bad import stopped startup: %v", err)
 			}
@@ -97,7 +98,7 @@ func TestTerminalEvidenceBadImportKeepsTheCommittedRevision(t *testing.T) {
 			if !found || match.Status != rpc.EarningsStatusTerminalNonReporting || match.Info.AuthorityRevision != committed {
 				t.Fatalf("committed evidence not served after a bad import: found %v, %+v", found, match)
 			}
-			doc, ok, err := store.GetStateDocument(ctx, earningsAuthorityScope, earningsTerminalStateKind)
+			doc, ok, err := store.GetStateDocument(ctx, earnings.AuthorityScope, earnings.TerminalStateKind)
 			if err != nil || !ok || doc.Revision != committed {
 				t.Fatalf("daemon.db revision = %d (ok %v, err %v), want %d untouched", doc.Revision, ok, err, committed)
 			}
@@ -119,7 +120,7 @@ func TestTerminalEvidenceMalformedImportWithoutARevisionStartsEmpty(t *testing.T
 	store := openMarketTestCoreStore(t)
 	path := filepath.Join(t.TempDir(), "terminal-evidence.json")
 	writeTerminalImport(t, path, time.Time{}, []byte(`{"version": 1, "reviewed_at": "2026-09-26T08:00:00Z", "contracts": [{"contract": {"con_id": 900001}}]}`))
-	terminal := newEarningsTerminalStore(path)
+	terminal := earnings.NewTerminalStore(path)
 	if err := terminal.UseCoreStore(ctx, store, terminalImportBase); err != nil {
 		t.Fatalf("a malformed import stopped startup: %v", err)
 	}
@@ -229,11 +230,11 @@ func TestDaemonStartIntegrityFailureNamesTheRecoveryDoc(t *testing.T) {
 // ConID, an identity conflict and an expired review are still probed.
 func TestReviewedTerminalStockExpectsNoMarketData(t *testing.T) {
 	const deadConID = 900201
-	record := earningsTerminalRecord{Contract: earningsTerminalContract{ConID: deadConID, Symbol: "SYNTHDEAD", SecType: "STK"}, Classification: earningsTerminalClassEquityCancelled,
+	record := earnings.TerminalRecord{Contract: earnings.TerminalContract{ConID: deadConID, Symbol: "SYNTHDEAD", SecType: "STK"}, Classification: earnings.TerminalClassEquityCancelled,
 		EffectiveDate: "2026-08-01", VerifiedAt: terminalImportBase.Add(-time.Hour), RevalidateAfter: terminalImportBase.Add(24 * time.Hour)}
 	s := &Server{
 		earningsState: earningsRuntime{
-			earningsTerminal: newTerminalStoreForTest(2, terminalImportBase, record),
+			earningsTerminal: earnings.NewTerminalStoreForTest(2, terminalImportBase, record),
 		},
 	}
 	rows := func() []rpc.PositionView {

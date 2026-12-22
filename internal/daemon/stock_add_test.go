@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -161,7 +162,7 @@ func TestStockAddAdmissionRecomputesAllAllowances(t *testing.T) {
 func TestStockAddPendingBuysConsumeRiskAndAllocations(t *testing.T) {
 	in := stockAddTestInput()
 	c := stockAddTestParams().Contract
-	scope := brokerStateScope{Account: "DU0000000", Mode: "paper"}
+	scope := stateio.BrokerScope{Account: "DU0000000", Mode: "paper"}
 	order := ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, Account: scope.Account, Status: "Submitted", Action: "BUY", SecType: "STK", Symbol: c.Symbol, ConID: c.ConID, Currency: "USD", OrderType: "LMT", TotalQuantity: 30, Filled: 10, Remaining: 20, LimitPrice: 100}
 	if err := stockAddPending(&in, []ibkrlib.OrderLifecycleEvent{order}, map[string]cashSweepLedgerRow{"USD": {ExchangeRate: 1}}, c, scope); err != nil {
 		t.Fatal(err)
@@ -226,7 +227,7 @@ func TestStockAddPolicyOptInCannotBeBypassedByGenericPreview(t *testing.T) {
 func TestStockAddStopsCannotUsePendingBuysAsCover(t *testing.T) {
 	in := stockAddTestInput()
 	c := stockAddTestParams().Contract
-	scope := brokerStateScope{Account: "DU0000000", Mode: "paper"}
+	scope := stateio.BrokerScope{Account: "DU0000000", Mode: "paper"}
 	stop := ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, Account: scope.Account, Status: "Submitted", Action: "SELL", SecType: "STK", Symbol: c.Symbol, ConID: c.ConID, Currency: "USD", OrderType: "STP", TotalQuantity: 7, Remaining: 7}
 	buy := stop
 	buy.Action = "BUY"

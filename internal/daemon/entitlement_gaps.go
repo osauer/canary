@@ -9,6 +9,8 @@ import (
 	"errors"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
+
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
@@ -53,7 +55,7 @@ func (s *Server) loadEntitlementGaps() {
 	if loaded || s.coreStore == nil {
 		return
 	}
-	raw, ok, err := loadMarketState(s.coreStore, entitlementGapScope, entitlementGapKind)
+	raw, ok, err := stateio.LoadMarketState(s.coreStore, entitlementGapScope, entitlementGapKind)
 	var doc entitlementGapDoc
 	if err == nil && ok && (json.Unmarshal(raw, &doc) != nil || doc.Version != 1) {
 		err = errors.New("unreadable document")
@@ -87,7 +89,7 @@ func (s *Server) persistEntitlementGaps(memory ibkrlib.MarketDataMemory) {
 	}
 	raw, err := json.Marshal(doc)
 	if err == nil {
-		err = saveMarketDocument(context.Background(), s.coreStore, entitlementGapScope, entitlementGapKind, raw)
+		err = stateio.SaveMarketDocument(context.Background(), s.coreStore, entitlementGapScope, entitlementGapKind, raw)
 	}
 	if err != nil && s.logger != nil {
 		s.logger.Warnf("market data: recording entitlement gaps failed: %v", err)

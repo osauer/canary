@@ -11,12 +11,13 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 func TestCashSweepCommitmentTotalCannotOverflowIntoRedemption(t *testing.T) {
-	scope := brokerStateScope{Account: "DU1234567", Mode: "paper"}
+	scope := stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}
 	order := ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, Status: "Submitted", Account: scope.Account,
 		Action: rpc.OrderActionBuy, SecType: "STK", Currency: "USD", OrderType: "LMT", TotalQuantity: 1, Remaining: 1, LimitPrice: 1e308}
 	queued := queuedAuthRecord{State: rpc.QueuedAuthArmed, Terms: rpc.QueuedAuthTerms{AccountID: scope.Account, AccountMode: scope.Mode, Action: rpc.OrderActionBuy,
@@ -53,7 +54,7 @@ func TestCashSweepCommitmentTotalCannotOverflowIntoRedemption(t *testing.T) {
 // limit. Neither current trigger nor stale limit fields may certify cash
 // available for a sweep.
 func TestCashSweepWorkingBuysRequireAFixedFiniteLimit(t *testing.T) {
-	scope := brokerStateScope{Account: "DU1234567", Mode: "paper"}
+	scope := stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}
 	for _, tc := range []struct {
 		name, orderType  string
 		price, remaining float64
@@ -97,7 +98,7 @@ func TestCashSweepWorkingBuysRequireAFixedFiniteLimit(t *testing.T) {
 // settle. The broker's own settled balance remains usable; an estimate does
 // not make cash eligible for a sweep.
 func TestCashSweepJournalEstimateCannotCertifySettledCash(t *testing.T) {
-	scope := brokerStateScope{Account: "DU1234567", Mode: "paper"}
+	scope := stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}
 	for _, at := range []string{"2026-10-07T09:00:00Z", "2026-10-13T09:00:00Z"} {
 		t.Run(at, func(t *testing.T) {
 			now, err := time.Parse(time.RFC3339, at)

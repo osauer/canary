@@ -12,6 +12,9 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/core"
+	"github.com/osauer/canary/v4/internal/daemon/briefview"
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/register"
 	"github.com/osauer/canary/v4/internal/risk"
@@ -59,7 +62,7 @@ type coreRowInput struct {
 	Contract *coreContract
 	State    register.State
 	ScalePct float64
-	Scope    brokerStateScope
+	Scope    stateio.BrokerScope
 	// ReductionStands says a mandate_reduction row of the core's contract
 	// stands this generation: no core buy beside it. An open breach episode
 	// does not hold buys: a sleeve inside its allocation adds while the
@@ -93,7 +96,7 @@ func (in coreRowInput) name() string {
 
 // resolveCoreInput honours the test seam, else reads the daemon's own core
 // verdict; the mandate's state comes from this generation's rows.
-func (e *proposalEngine) resolveCoreInput(ctx context.Context, scope brokerStateScope, mandateStatus *rpc.TradeProposalMandateStatus, rows []rpc.TradeProposal, now time.Time) coreRowInput {
+func (e *proposalEngine) resolveCoreInput(ctx context.Context, scope stateio.BrokerScope, mandateStatus *rpc.TradeProposalMandateStatus, rows []rpc.TradeProposal, now time.Time) coreRowInput {
 	var in coreRowInput
 	switch {
 	case e != nil && e.coreInput != nil:
@@ -132,7 +135,7 @@ func (s *Server) coreRowInput(ctx context.Context, now time.Time) coreRowInput {
 // generation, by id: the entry's verdict on the kept mandate verdict, its
 // line and its register state, with the mandate's state from this
 // generation's rows. The engine's test seam answers for the server.
-func (e *proposalEngine) resolveStrategyInputs(ctx context.Context, scope brokerStateScope, mandateStatus *rpc.TradeProposalMandateStatus, rows []rpc.TradeProposal, now time.Time) []coreRowInput {
+func (e *proposalEngine) resolveStrategyInputs(ctx context.Context, scope stateio.BrokerScope, mandateStatus *rpc.TradeProposalMandateStatus, rows []rpc.TradeProposal, now time.Time) []coreRowInput {
 	var ins []coreRowInput
 	switch {
 	case e != nil && e.strategyInputs != nil:
@@ -266,7 +269,7 @@ func coreOpenSession(market marketcal.Market, now time.Time) string {
 }
 
 // coreEpisode keys a month's rows: core:<account>:<mode>:<YYYY-MM>.
-func coreEpisode(scope brokerStateScope, decision string) string {
+func coreEpisode(scope stateio.BrokerScope, decision string) string {
 	month := decision
 	if len(decision) >= 7 {
 		month = decision[:7]
@@ -277,7 +280,7 @@ func coreEpisode(scope brokerStateScope, decision string) string {
 // strategyEpisode keys a month's rows of the input's entry: the core's
 // episode, or strategy:<id>:<account>:<mode>:<YYYY-MM> for another entry,
 // so two entries' rows of one month never share an episode.
-func strategyEpisode(in coreRowInput, scope brokerStateScope, decision string) string {
+func strategyEpisode(in coreRowInput, scope stateio.BrokerScope, decision string) string {
 	if in.isCore() {
 		return coreEpisode(scope, decision)
 	}
@@ -287,13 +290,13 @@ func strategyEpisode(in coreRowInput, scope brokerStateScope, decision string) s
 // coreRowTerms builds the order terms of a decision's row: the one builder
 // the live row and the shadow intent share, so a shadow intent carries the
 // terms its live row would (strategy-register.md, section 3).
-func coreRowTerms(k *coreContract, decision string, scope brokerStateScope, now time.Time) rpc.CoreRowTerms {
+func coreRowTerms(k *coreContract, decision string, scope stateio.BrokerScope, now time.Time) rpc.CoreRowTerms {
 	return strategyRowTerms(coreRowInput{}, k, decision, scope, now)
 }
 
 // strategyRowTerms is coreRowTerms for the input's entry: the same terms,
 // under the entry's episode.
-func strategyRowTerms(in coreRowInput, k *coreContract, decision string, scope brokerStateScope, now time.Time) rpc.CoreRowTerms {
+func strategyRowTerms(in coreRowInput, k *coreContract, decision string, scope stateio.BrokerScope, now time.Time) rpc.CoreRowTerms {
 	terms := rpc.CoreRowTerms{OrderType: rpc.OrderTypeLMT, TIF: rpc.OrderTIFDay, Limit: coreLimitRule, Exchange: "SMART", Episode: strategyEpisode(in, scope, decision)}
 	if k != nil {
 		terms.PrimaryExchange = k.PrimaryExch
@@ -539,13 +542,13 @@ func coreRow(policy protectionPolicy, status rpc.ProtectionPolicyStatus, sources
 		confirm = "this row goes to you for review: you confirm it on your device, and the standing mandate never sends it; nothing else sends it, and it is never pre-authorised"
 	}
 	reason := fmt.Sprintf("%s, decision %s (%s, target %s, %s held): %s %s for the %s session, a DAY limit at the live mid; %s",
-		head, d.Decision, trend, pluralNoun(target, "share"), pluralNoun(held, "share"), verb, pluralNoun(plan.Quantity, "share"), plan.Session, plan.Why)
+		head, d.Decision, trend, briefview.PluralNoun(target, "share"), briefview.PluralNoun(held, "share"), verb, briefview.PluralNoun(plan.Quantity, "share"), plan.Session, plan.Why)
 	details := []string{
 		confirm,
 		fmt.Sprintf("the limit is %s; the mandate gate, funding and every other gate re-check the order at preview and submit", coreLimitRule),
 	}
 	if len(plan.Window) > 0 {
-		window := fmt.Sprintf("window %s to %s (%d %s the US also trades)", plan.Window[0], plan.Window[len(plan.Window)-1], len(plan.Window), pluralNoun(len(plan.Window), "session"))
+		window := fmt.Sprintf("window %s to %s (%d %s the US also trades)", plan.Window[0], plan.Window[len(plan.Window)-1], len(plan.Window), briefview.PluralNoun(len(plan.Window), "session"))
 		if plan.Kind == core.ActionSellAll {
 			window += "; a sale to zero continues in the next sessions until the holding is zero"
 		} else {
@@ -556,7 +559,7 @@ func coreRow(policy protectionPolicy, status rpc.ProtectionPolicyStatus, sources
 	if res.Sizing != nil {
 		on := res.Sizing.CurrentOn
 		details = append(details, fmt.Sprintf("target %s: %s%% of %s × room %s ÷ %s volatility, at most %s%%, at scale %s%%; frozen %s, lowered to today's capital",
-			pluralNoun(target, "share"), fmtPct(on.AllocationPct), mandateMoney(on.BudgetBase, k.Currency), fmtPct(on.Room*100), fmtPct(d.Sigma*100), fmtPct(on.MaxValuePct), fmtPct(on.ScalePct), d.FrozenAt.UTC().Format(time.DateTime)))
+			briefview.PluralNoun(target, "share"), fmtPct(on.AllocationPct), riskcapital.FormatMoney(on.BudgetBase, k.Currency), fmtPct(on.Room*100), fmtPct(d.Sigma*100), fmtPct(on.MaxValuePct), fmtPct(on.ScalePct), d.FrozenAt.UTC().Format(time.DateTime)))
 	}
 	if res.Mandate != nil {
 		details = append(details, fmt.Sprintf("sized on the %s mandate verdict of %s, afresh at every generation", res.Mandate.Status, mandateClock(res.Mandate.EvaluatedAt)))
@@ -866,6 +869,6 @@ func coreDecisionEventMatchesScope(ev proposalEvent, scope string) bool {
 		}
 	}
 	parts := strings.SplitN(scope, "|", 3)
-	return len(parts) == 3 && brokerScopeAccountConcrete(scopeFromKeyAccount(parts[0], parts[1]).Account) &&
-		sameBrokerScope(scopeFromKeyAccount(parts[0], parts[1]), recordScope(ev.Broker, ev.AccountID, ev.AccountMode))
+	return len(parts) == 3 && stateio.BrokerScopeAccountConcrete(stateio.ScopeFromKeyAccount(parts[0], parts[1]).Account) &&
+		sameBrokerScope(stateio.ScopeFromKeyAccount(parts[0], parts[1]), stateio.RecordScope(ev.Broker, ev.AccountID, ev.AccountMode))
 }

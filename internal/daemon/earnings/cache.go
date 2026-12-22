@@ -21,11 +21,12 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/publichttp"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-// earningsCache serves per-symbol next-earnings dates for the trading
+// Cache serves per-symbol next-earnings dates for the trading
 // rulebook (rules 6-8). Fetches never run on the snapshot path. Provider
 // attempts, their last-good values, and the aggregate resolution are committed
 // atomically before readers can observe them. Ambiguity is always unknown,
@@ -49,35 +50,35 @@ const (
 	// carry. They move independently.
 	earningsNasdaqParserContractPrevious   = 2
 	earningsNasdaqParserContractFirstExact = 2
-	earningsNasdaqParserContract           = 5
-	earningsFreshWindow                    = 24 * time.Hour
+	NasdaqParserContract                   = 5
+	FreshWindow                            = 24 * time.Hour
 	earningsTTL                            = 45 * 24 * time.Hour
-	earningsFetchTimeout                   = 8 * time.Second
+	FetchTimeout                           = 8 * time.Second
 	// A source that refuses every request is asked half as often after each
 	// refusal, up to a cap; its first answer returns to the daily cadence.
 	// Without it, when Nasdaq's edge refused every request, the daemon asked
 	// again every 15 minutes.
-	earningsFailureRetry         = sourceRefusalRetry
+	earningsFailureRetry         = SourceRefusalRetry
 	earningsAuthorityCommitRetry = time.Minute
 	// A temporary connector-inactive mark is not a provider verdict. Keep its
 	// durable retry inside the connector's bounded 12-hour mark lifetime so a
 	// restart cannot turn that session-local observation into the 45-day
 	// unsupported-security quiet period below.
-	earningsContractResolutionRetry = 5 * time.Minute
+	ContractResolutionRetry = 5 * time.Minute
 	// Format, entitlement, protocol, and other non-retryable provider failures
 	// remain due failures, but one failed read is enough for the daily source
 	// cadence. Their typed outcome and next attempt survive daemon restart.
-	earningsNonRetryableFailureRetry = 24 * time.Hour
-	earningsFetchConcurrency         = 4
-	earningsAuthorityScope           = "market/events/earnings"
+	NonRetryableFailureRetry = 24 * time.Hour
+	earningsFetchConcurrency = 4
+	AuthorityScope           = "market/events/earnings"
 	// Keep the established state kind: a newer payload under the same key makes
 	// older binaries reject the authority instead of silently reading a stale
 	// sibling document.
 	earningsStateKind = "earnings_dates.current.v1"
 
 	earningsProviderObservationKind = "earnings_dates.provider_outcome.v3"
-	earningsNasdaqProvider          = "nasdaq"
-	earningsWSHProvider             = "ibkr_wsh"
+	NasdaqProvider                  = "nasdaq"
+	WSHProvider                     = "ibkr_wsh"
 
 	earningsIdentityObservationVersion = 1
 	earningsIdentityObservationKind    = "earnings_dates.identity_outcome.v1"
@@ -86,26 +87,26 @@ const (
 
 const (
 	earningsReasonConsensus        = "consensus"
-	earningsReasonSingleSource     = "single_source"
+	ReasonSingleSource             = "single_source"
 	earningsReasonRetainedLastGood = "retained_last_good"
-	earningsReasonConflicting      = "conflicting_sources"
+	ReasonConflicting              = "conflicting_sources"
 	earningsReasonDateElapsed      = "date_elapsed"
-	earningsReasonBrokerNonIssuer  = "broker_nonissuer"
-	// earningsReasonReported marks a name whose last published date has
+	ReasonBrokerNonIssuer          = "broker_nonissuer"
+	// ReasonReported marks a name whose last published date has
 	// passed and whose next one is not published yet: the print is a kept
-	// event, never "no date published". earningsReasonDateWithdrawn marks a
+	// event, never "no date published". ReasonDateWithdrawn marks a
 	// future date the provider pulled before the day.
-	earningsReasonReported      = "reported"
-	earningsReasonDateWithdrawn = "date_withdrawn"
+	ReasonReported      = "reported"
+	ReasonDateWithdrawn = "date_withdrawn"
 )
 
 const (
-	earningsIdentityNotApplicable = "not_applicable"
-	earningsIdentityIssuer        = "issuer"
-	earningsIdentityUnknown       = "unknown"
+	IdentityNotApplicable = "not_applicable"
+	IdentityIssuer        = "issuer"
+	IdentityUnknown       = "unknown"
 )
 
-type earningsEntry struct {
+type Entry struct {
 	// Date is the next earnings date, YYYY-MM-DD (ET calendar date).
 	Date string `json:"date"`
 	// TimeOfDay is "amc", "bmo", or "" when the provider did not say.
@@ -118,18 +119,18 @@ type earningsEntry struct {
 // earningsPersistEnvelopeV1 is deliberately pinned for the unpublished JSON
 // cutover importer. Never point it at the live v4 authority.
 type earningsPersistEnvelopeV1 struct {
-	Version int                      `json:"version"`
-	Entries map[string]earningsEntry `json:"entries"`
+	Version int              `json:"version"`
+	Entries map[string]Entry `json:"entries"`
 }
 
 type earningsPersistEnvelope struct {
-	Version int                            `json:"version"`
-	Symbols map[string]earningsSymbolState `json:"symbols"`
+	Version int                    `json:"version"`
+	Symbols map[string]SymbolState `json:"symbols"`
 }
 
-type earningsProviderAttempt struct {
+type ProviderAttempt struct {
 	Status                string             `json:"status"`
-	Entry                 *earningsEntry     `json:"entry,omitempty"`
+	Entry                 *Entry             `json:"entry,omitempty"`
 	AttemptedAt           time.Time          `json:"attempted_at"`
 	CompletedAt           time.Time          `json:"completed_at"`
 	NextAttempt           *time.Time         `json:"next_attempt,omitempty"`
@@ -137,9 +138,9 @@ type earningsProviderAttempt struct {
 	ParserContractVersion int                `json:"parser_contract_version,omitempty"`
 }
 
-type earningsProviderState struct {
-	LastAttempt earningsProviderAttempt `json:"last_attempt"`
-	LastGood    *earningsEntry          `json:"last_good,omitempty"`
+type ProviderState struct {
+	LastAttempt ProviderAttempt `json:"last_attempt"`
+	LastGood    *Entry          `json:"last_good,omitempty"`
 }
 
 // earningsIdentityAttempt is independent broker contract-details evidence.
@@ -174,26 +175,26 @@ type earningsIdentityObservationPayload struct {
 	Attempt earningsIdentityAttempt `json:"attempt"`
 }
 
-// earningsResolution is persisted as the exact cross-provider decision made
+// Resolution is persisted as the exact cross-provider decision made
 // at commit time. Readers re-resolve against the current clock so TTL expiry
 // cannot leave a formerly valid date usable forever.
-type earningsResolution struct {
-	Status string         `json:"status"`
-	Reason string         `json:"reason,omitempty"`
-	Entry  *earningsEntry `json:"entry,omitempty"`
-	Stale  bool           `json:"stale,omitempty"`
+type Resolution struct {
+	Status string `json:"status"`
+	Reason string `json:"reason,omitempty"`
+	Entry  *Entry `json:"entry,omitempty"`
+	Stale  bool   `json:"stale,omitempty"`
 }
 
-type earningsSymbolState struct {
-	Resolution earningsResolution               `json:"resolution"`
-	Providers  map[string]earningsProviderState `json:"providers"`
-	Identity   *earningsIdentityState           `json:"identity,omitempty"`
-	UpdatedAt  time.Time                        `json:"updated_at"`
+type SymbolState struct {
+	Resolution Resolution               `json:"resolution"`
+	Providers  map[string]ProviderState `json:"providers"`
+	Identity   *earningsIdentityState   `json:"identity,omitempty"`
+	UpdatedAt  time.Time                `json:"updated_at"`
 }
 
 type earningsProviderAttemptLegacy struct {
 	Status      string             `json:"status"`
-	Entry       *earningsEntry     `json:"entry,omitempty"`
+	Entry       *Entry             `json:"entry,omitempty"`
 	AttemptedAt time.Time          `json:"attempted_at"`
 	CompletedAt time.Time          `json:"completed_at"`
 	NextAttempt *time.Time         `json:"next_attempt,omitempty"`
@@ -202,14 +203,14 @@ type earningsProviderAttemptLegacy struct {
 
 type earningsProviderStateLegacy struct {
 	LastAttempt earningsProviderAttemptLegacy `json:"last_attempt"`
-	LastGood    *earningsEntry                `json:"last_good,omitempty"`
+	LastGood    *Entry                        `json:"last_good,omitempty"`
 }
 
 // The v2 and v3 state shapes are pinned for strict in-place migration. Keeping
 // separate provider types prevents an older document from smuggling the v4
 // parser-contract field.
 type earningsSymbolStateV2 struct {
-	Resolution earningsResolution                     `json:"resolution"`
+	Resolution Resolution                             `json:"resolution"`
 	Providers  map[string]earningsProviderStateLegacy `json:"providers"`
 	UpdatedAt  time.Time                              `json:"updated_at"`
 }
@@ -220,7 +221,7 @@ type earningsPersistEnvelopeV2 struct {
 }
 
 type earningsSymbolStateV3 struct {
-	Resolution earningsResolution                     `json:"resolution"`
+	Resolution Resolution                             `json:"resolution"`
 	Providers  map[string]earningsProviderStateLegacy `json:"providers"`
 	Identity   *earningsIdentityState                 `json:"identity,omitempty"`
 	UpdatedAt  time.Time                              `json:"updated_at"`
@@ -231,12 +232,12 @@ type earningsPersistEnvelopeV3 struct {
 	Symbols map[string]earningsSymbolStateV3 `json:"symbols"`
 }
 
-// earningsResolutionView is the cache's typed rulebook integration surface.
+// ResolutionView is the cache's typed rulebook integration surface.
 // Provider data is already redacted and ordered deterministically.
-type earningsResolutionView struct {
+type ResolutionView struct {
 	Status string
 	Reason string
-	Entry  earningsEntry
+	Entry  Entry
 	Stale  bool
 	// ReportedOn is the last published date that has passed, YYYY-MM-DD,
 	// when Status is reported; Entry is then empty because no next date is
@@ -246,9 +247,9 @@ type earningsResolutionView struct {
 	Identity   *rpc.EarningsIdentityInfo
 }
 
-// earningsEvent is one published date kept after the day (the daemon.db
+// Event is one published date kept after the day (the daemon.db
 // earnings_events row), so a print the desk knew is never forgotten.
-type earningsEvent struct {
+type Event struct {
 	Date        string
 	Source      string
 	TimeOfDay   string
@@ -258,38 +259,38 @@ type earningsEvent struct {
 	WithdrawnAt *time.Time
 }
 
-type earningsProviderFetchResult struct {
+type ProviderFetchResult struct {
 	Status  string
-	Entry   earningsEntry
+	Entry   Entry
 	Failure *rpc.SourceFailure
 }
 
 // The error return is local-log-only. Implementations must put only stable,
 // allowlisted data in Result; raw upstream text never enters persistence/RPC.
-type earningsProviderFetcher func(context.Context, string) (earningsProviderFetchResult, error)
+type ProviderFetcher func(context.Context, string) (ProviderFetchResult, error)
 
-type earningsIdentityFetchResult struct {
+type IdentityFetchResult struct {
 	Outcome     string
 	Failure     *rpc.SourceFailure
 	RetainProof bool
 }
 
-type earningsIdentityFetcher func(context.Context, string, int) (earningsIdentityFetchResult, error)
+type IdentityFetcher func(context.Context, string, int) (IdentityFetchResult, error)
 
-type earningsRefreshTarget struct {
+type RefreshTarget struct {
 	Symbol  string
 	ConID   int
 	SecType string
 }
 
-type earningsCache struct {
+type Cache struct {
 	mu      sync.Mutex
-	symbols map[string]earningsSymbolState
+	symbols map[string]SymbolState
 	// events keeps every date a provider published, per symbol, after the
 	// day and after the provider stops publishing it. It is read beside the
 	// provider resolution, never folded into it: the persisted resolution
 	// stays the exact cross-provider decision.
-	events   map[string][]earningsEvent
+	events   map[string][]Event
 	inflight map[string]bool
 	store    *earningsStore
 	client   *http.Client
@@ -302,43 +303,43 @@ type earningsCache struct {
 	fetchURL string
 
 	secondaryProvider string
-	secondaryFetch    earningsProviderFetcher
+	secondaryFetch    ProviderFetcher
 	// secondaryProbe checks, once for the account, whether it holds the
 	// secondary feed's subscription. secondaryAccess and secondaryCheckedAt
 	// keep the last verdict (guarded by mu); secondaryProbeMu lets one
 	// refresh check while the others wait for its answer.
-	secondaryProbe     earningsSecondaryProbe
-	secondaryAccess    earningsSecondaryAccess
+	secondaryProbe     SecondaryProbe
+	secondaryAccess    SecondaryAccess
 	secondaryCheckedAt time.Time
 	secondaryProbeMu   sync.Mutex
-	identityFetch      earningsIdentityFetcher
+	identityFetch      IdentityFetcher
 	// authorityRetryNotBefore is an ephemeral publication-failure gate. It
 	// prevents a due provider result from being fetched on every snapshot while
 	// SQLite is unavailable without publishing or changing a durable deadline.
 	authorityRetryNotBefore map[string]time.Time
 }
 
-// newEarningsCacheCold installs the legacy codec without reading it. Server
+// NewCacheCold installs the legacy codec without reading it. Server
 // construction runs before the persistence lock, so production uses this and
 // leaves legacy reads exclusively to the unpublished cutover importer.
-func newEarningsCacheCold(dir string, logf, debugf func(string, ...any)) *earningsCache {
-	c := newEarningsCacheMemory(logf, debugf)
+func NewCacheCold(dir string, logf, debugf func(string, ...any)) *Cache {
+	c := NewCacheMemory(logf, debugf)
 	c.store = &earningsStore{dir: dir}
 	return c
 }
 
-func newEarningsCacheMemory(logf, debugf func(string, ...any)) *earningsCache {
+func NewCacheMemory(logf, debugf func(string, ...any)) *Cache {
 	if logf == nil {
 		logf = func(string, ...any) {}
 	}
 	if debugf == nil {
 		debugf = func(string, ...any) {}
 	}
-	return &earningsCache{
-		symbols:                 map[string]earningsSymbolState{},
-		events:                  map[string][]earningsEvent{},
+	return &Cache{
+		symbols:                 map[string]SymbolState{},
+		events:                  map[string][]Event{},
 		inflight:                map[string]bool{},
-		client:                  &http.Client{Timeout: earningsFetchTimeout},
+		client:                  &http.Client{Timeout: FetchTimeout},
 		logf:                    logf,
 		debugf:                  debugf,
 		clock:                   time.Now,
@@ -347,21 +348,21 @@ func newEarningsCacheMemory(logf, debugf func(string, ...any)) *earningsCache {
 	}
 }
 
-// earningsSecondaryAccess is the account-level verdict on the optional
+// SecondaryAccess is the account-level verdict on the optional
 // secondary feed: whether this account holds the subscription it needs.
-type earningsSecondaryAccess string
+type SecondaryAccess string
 
 const (
-	earningsSecondaryUnknown     earningsSecondaryAccess = ""
-	earningsSecondaryEntitled    earningsSecondaryAccess = "entitled"
-	earningsSecondaryNotEntitled earningsSecondaryAccess = "not_entitled"
+	SecondaryUnknown     SecondaryAccess = ""
+	SecondaryEntitled    SecondaryAccess = "entitled"
+	SecondaryNotEntitled SecondaryAccess = "not_entitled"
 )
 
-type earningsSecondaryProbe func(context.Context) earningsSecondaryAccess
+type SecondaryProbe func(context.Context) SecondaryAccess
 
-// setSecondaryEntitlementProbe installs the account check on the secondary
+// SetSecondaryEntitlementProbe installs the account check on the secondary
 // feed. Without one, the first per-name answer stands in for it.
-func (c *earningsCache) setSecondaryEntitlementProbe(probe earningsSecondaryProbe) {
+func (c *Cache) SetSecondaryEntitlementProbe(probe SecondaryProbe) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.secondaryProbe = probe
@@ -372,7 +373,7 @@ func (c *earningsCache) setSecondaryEntitlementProbe(probe earningsSecondaryProb
 // for one contract-resolution retry; past that the probe runs once, while
 // concurrent refreshes wait for its answer, so a refresh of every held name
 // costs one metadata read.
-func (c *earningsCache) secondaryAccessFor(ctx context.Context) (earningsSecondaryAccess, time.Time) {
+func (c *Cache) secondaryAccessFor(ctx context.Context) (SecondaryAccess, time.Time) {
 	c.secondaryProbeMu.Lock()
 	defer c.secondaryProbeMu.Unlock()
 	c.mu.Lock()
@@ -382,7 +383,7 @@ func (c *earningsCache) secondaryAccessFor(ctx context.Context) (earningsSeconda
 		return access, checkedAt
 	}
 	if probe == nil {
-		return earningsSecondaryUnknown, time.Time{}
+		return SecondaryUnknown, time.Time{}
 	}
 	access = probe(ctx)
 	c.mu.Lock()
@@ -391,13 +392,13 @@ func (c *earningsCache) secondaryAccessFor(ctx context.Context) (earningsSeconda
 	return access, c.secondaryCheckedAt
 }
 
-func earningsSecondaryAccessCurrent(access earningsSecondaryAccess, checkedAt, now time.Time) bool {
+func earningsSecondaryAccessCurrent(access SecondaryAccess, checkedAt, now time.Time) bool {
 	if checkedAt.IsZero() || now.Before(checkedAt) {
 		return false
 	}
-	ttl := earningsNonRetryableFailureRetry
-	if access == earningsSecondaryUnknown {
-		ttl = earningsContractResolutionRetry
+	ttl := NonRetryableFailureRetry
+	if access == SecondaryUnknown {
+		ttl = ContractResolutionRetry
 	}
 	return now.Sub(checkedAt) < ttl
 }
@@ -405,21 +406,21 @@ func earningsSecondaryAccessCurrent(access earningsSecondaryAccess, checkedAt, n
 // noteSecondaryAnswerLocked lets a per-name answer settle the account
 // verdict: not entitled closes the feed for every name, and a provider
 // answer proves the subscription. Failures leave the verdict as it was.
-func (c *earningsCache) noteSecondaryAnswerLocked(attempt earningsProviderAttempt) {
+func (c *Cache) noteSecondaryAnswerLocked(attempt ProviderAttempt) {
 	switch {
-	case earningsProviderUnentitled(attempt.Status, attempt.LastFailure):
-		c.secondaryAccess, c.secondaryCheckedAt = earningsSecondaryNotEntitled, attempt.CompletedAt
+	case ProviderUnentitled(attempt.Status, attempt.LastFailure):
+		c.secondaryAccess, c.secondaryCheckedAt = SecondaryNotEntitled, attempt.CompletedAt
 	case attempt.LastFailure == nil:
-		c.secondaryAccess, c.secondaryCheckedAt = earningsSecondaryEntitled, attempt.CompletedAt
+		c.secondaryAccess, c.secondaryCheckedAt = SecondaryEntitled, attempt.CompletedAt
 	}
 }
 
-// setSecondaryProvider installs the approved independent provider. Production
+// SetSecondaryProvider installs the approved independent provider. Production
 // uses ibkr_wsh; the narrow hook also permits deterministic provider-agreement
 // tests without network or Gateway access.
-func (c *earningsCache) setSecondaryProvider(provider string, fetch earningsProviderFetcher) error {
+func (c *Cache) SetSecondaryProvider(provider string, fetch ProviderFetcher) error {
 	provider = strings.ToLower(strings.TrimSpace(provider))
-	if provider != earningsWSHProvider {
+	if provider != WSHProvider {
 		return fmt.Errorf("unsupported secondary earnings provider %q", provider)
 	}
 	if fetch == nil {
@@ -432,7 +433,7 @@ func (c *earningsCache) setSecondaryProvider(provider string, fetch earningsProv
 	return nil
 }
 
-func (c *earningsCache) setIdentityFetcher(fetch earningsIdentityFetcher) error {
+func (c *Cache) SetIdentityFetcher(fetch IdentityFetcher) error {
 	if fetch == nil {
 		return errors.New("earnings identity fetch is nil")
 	}
@@ -446,7 +447,7 @@ func (c *earningsCache) setIdentityFetcher(fetch earningsIdentityFetcher) error 
 // with the current daemon.db document. Missing state initializes a cold v4
 // document. Failure is returned before the authority pointer or in-memory
 // projection changes.
-func (c *earningsCache) UseCoreStore(store *corestore.Store) error {
+func (c *Cache) UseCoreStore(store *corestore.Store) error {
 	if c == nil {
 		return errors.New("earnings cache: nil cache")
 	}
@@ -510,32 +511,32 @@ func validNasdaqProviderSymbol(sym string) bool {
 	return previousWasAlphaNumeric
 }
 
-// resolution returns sym's aggregate view with no broker identity bound.
-func (c *earningsCache) resolution(sym string) (earningsResolutionView, bool) {
+// Resolution returns sym's aggregate view with no broker identity bound.
+func (c *Cache) Resolution(sym string) (ResolutionView, bool) {
 	return c.resolutionWithIdentity(sym, 0, "")
 }
 
-// resolutionForIdentity projects broker applicability only when it is bound
+// ResolutionForIdentity projects broker applicability only when it is bound
 // to the caller's current exact stock identity. A changed or missing identity
 // invalidates the proof immediately without erasing provider outcomes.
-func (c *earningsCache) resolutionForIdentity(sym string, conID int, secType string) (earningsResolutionView, bool) {
+func (c *Cache) ResolutionForIdentity(sym string, conID int, secType string) (ResolutionView, bool) {
 	return c.resolutionWithIdentity(sym, conID, secType)
 }
 
-func (c *earningsCache) resolutionWithIdentity(sym string, conID int, secType string) (earningsResolutionView, bool) {
+func (c *Cache) resolutionWithIdentity(sym string, conID int, secType string) (ResolutionView, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	sym = strings.ToUpper(strings.TrimSpace(sym))
 	state, ok := c.symbols[sym]
 	if !ok {
-		return earningsResolutionView{}, false
+		return ResolutionView{}, false
 	}
 	identity := state.Identity
 	if !earningsIdentityMatches(identity, conID, secType) {
 		identity = nil
 	}
 	resolved := resolveLiveEarningsState(state.Providers, identity, c.clock())
-	view := earningsResolutionView{Status: resolved.Status, Reason: resolved.Reason, Stale: resolved.Stale}
+	view := ResolutionView{Status: resolved.Status, Reason: resolved.Reason, Stale: resolved.Stale}
 	if resolved.Entry != nil {
 		view.Entry = *resolved.Entry
 	}
@@ -551,12 +552,12 @@ func (c *earningsCache) resolutionWithIdentity(sym string, conID int, secType st
 // a future withdrawal, the latest passed date makes the name reported on
 // that date. Any other resolution stands: a next date, a
 // conflict, a broken feed or an unsupported security is the louder truth.
-func applyEarningsEvents(view *earningsResolutionView, events []earningsEvent, now time.Time) {
+func applyEarningsEvents(view *ResolutionView, events []Event, now time.Time) {
 	if view.Status != rpc.EarningsStatusNoDatePublished {
 		return
 	}
-	today := earningsCalendarDate(now)
-	var reported, withdrawn *earningsEvent
+	today := CalendarDate(now)
+	var reported, withdrawn *Event
 	for i := range events {
 		ev := &events[i]
 		switch {
@@ -575,9 +576,9 @@ func applyEarningsEvents(view *earningsResolutionView, events []earningsEvent, n
 	}
 	switch {
 	case withdrawn != nil:
-		view.Reason = earningsReasonDateWithdrawn
+		view.Reason = ReasonDateWithdrawn
 	case reported != nil:
-		view.Status, view.Reason = rpc.EarningsStatusReported, earningsReasonReported
+		view.Status, view.Reason = rpc.EarningsStatusReported, ReasonReported
 	}
 }
 
@@ -587,8 +588,8 @@ func applyEarningsEvents(view *earningsResolutionView, events []earningsEvent, n
 // withdraws its open future dates. A date on or before today is never
 // withdrawn: the vendor rolling over on the day is the print happening, not
 // the print being cancelled.
-func earningsEventRecords(sym string, completed []earningsCompletedProvider, events []earningsEvent, now time.Time) []corestore.EarningsEventRecord {
-	today := earningsCalendarDate(now)
+func earningsEventRecords(sym string, completed []earningsCompletedProvider, events []Event, now time.Time) []corestore.EarningsEventRecord {
+	today := CalendarDate(now)
 	var records []corestore.EarningsEventRecord
 	for _, item := range completed {
 		attempt := item.attempt
@@ -616,8 +617,8 @@ func earningsEventRecords(sym string, completed []earningsCompletedProvider, eve
 
 // applyEarningsEventRecords returns the symbol's events with the records
 // applied, in the store's order (date, then source).
-func applyEarningsEventRecords(events []earningsEvent, records []corestore.EarningsEventRecord) []earningsEvent {
-	out := append([]earningsEvent(nil), events...)
+func applyEarningsEventRecords(events []Event, records []corestore.EarningsEventRecord) []Event {
+	out := append([]Event(nil), events...)
 	for _, r := range records {
 		index := -1
 		for i, ev := range out {
@@ -634,7 +635,7 @@ func applyEarningsEventRecords(events []earningsEvent, records []corestore.Earni
 		case index >= 0:
 			out[index].TimeOfDay, out[index].Estimated, out[index].LastSeen, out[index].WithdrawnAt = r.TimeOfDay, r.Estimated, r.At, nil
 		default:
-			out = append(out, earningsEvent{Date: r.Date, Source: r.Source, TimeOfDay: r.TimeOfDay, Estimated: r.Estimated, FirstSeen: r.At, LastSeen: r.At})
+			out = append(out, Event{Date: r.Date, Source: r.Source, TimeOfDay: r.TimeOfDay, Estimated: r.Estimated, FirstSeen: r.At, LastSeen: r.At})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -646,9 +647,9 @@ func applyEarningsEventRecords(events []earningsEvent, records []corestore.Earni
 	return out
 }
 
-func (c *earningsCache) kickRefreshTargets(ctx context.Context, targets []earningsRefreshTarget) {
+func (c *Cache) KickRefreshTargets(ctx context.Context, targets []RefreshTarget) {
 	now := c.clock()
-	var todo []earningsRefreshTarget
+	var todo []RefreshTarget
 	c.mu.Lock()
 	for _, target := range targets {
 		sym := strings.ToUpper(strings.TrimSpace(target.Symbol))
@@ -671,15 +672,15 @@ func (c *earningsCache) kickRefreshTargets(ctx context.Context, targets []earnin
 	go c.refresh(context.WithoutCancel(ctx), todo)
 }
 
-func (c *earningsCache) providerNamesLocked() []string {
-	providers := []string{earningsNasdaqProvider}
+func (c *Cache) providerNamesLocked() []string {
+	providers := []string{NasdaqProvider}
 	if c.secondaryFetch != nil && c.secondaryProvider != "" {
 		providers = append(providers, c.secondaryProvider)
 	}
 	return providers
 }
 
-func (c *earningsCache) anyRefreshDueLocked(state earningsSymbolState, target earningsRefreshTarget, now time.Time) bool {
+func (c *Cache) anyRefreshDueLocked(state SymbolState, target RefreshTarget, now time.Time) bool {
 	if retryAt, blocked := c.authorityRetryNotBefore[target.Symbol]; blocked && now.Before(retryAt) {
 		return false
 	}
@@ -691,12 +692,12 @@ func (c *earningsCache) anyRefreshDueLocked(state earningsSymbolState, target ea
 	return c.identityFetch != nil && earningsIdentityTargetValid(target) && earningsIdentityDue(state.Identity, target, now)
 }
 
-func earningsProviderDue(provider string, state earningsProviderState, now time.Time) bool {
-	if provider == earningsNasdaqProvider && state.LastAttempt.Status == rpc.EarningsStatusFormatChange &&
-		state.LastAttempt.ParserContractVersion != earningsNasdaqParserContract {
+func earningsProviderDue(provider string, state ProviderState, now time.Time) bool {
+	if provider == NasdaqProvider && state.LastAttempt.Status == rpc.EarningsStatusFormatChange &&
+		state.LastAttempt.ParserContractVersion != NasdaqParserContract {
 		return true
 	}
-	if provider == earningsNasdaqProvider && state.LastAttempt.Status == rpc.EarningsStatusNoDatePublished &&
+	if provider == NasdaqProvider && state.LastAttempt.Status == rpc.EarningsStatusNoDatePublished &&
 		state.LastAttempt.ParserContractVersion == earningsNasdaqParserContractPrevious {
 		return true
 	}
@@ -718,7 +719,7 @@ func canonicalEarningsIdentitySecType(secType string) string {
 	}
 }
 
-func earningsIdentityTargetValid(target earningsRefreshTarget) bool {
+func earningsIdentityTargetValid(target RefreshTarget) bool {
 	return target.ConID > 0 && canonicalEarningsIdentitySecType(target.SecType) == "STK"
 }
 
@@ -738,7 +739,7 @@ func earningsIdentityProofMatches(state *earningsIdentityState, conID int, secTy
 	return proof.ConID == conID && proof.SecType == "STK"
 }
 
-func earningsIdentityDue(state *earningsIdentityState, target earningsRefreshTarget, now time.Time) bool {
+func earningsIdentityDue(state *earningsIdentityState, target RefreshTarget, now time.Time) bool {
 	if !earningsIdentityTargetValid(target) {
 		return false
 	}
@@ -748,14 +749,14 @@ func earningsIdentityDue(state *earningsIdentityState, target earningsRefreshTar
 	return state.LastAttempt.NextAttempt == nil || !now.Before(*state.LastAttempt.NextAttempt)
 }
 
-func (c *earningsCache) refresh(ctx context.Context, targets []earningsRefreshTarget) {
+func (c *Cache) refresh(ctx context.Context, targets []RefreshTarget) {
 	sem := make(chan struct{}, earningsFetchConcurrency)
 	var wg sync.WaitGroup
 	for _, target := range targets {
 		sem <- struct{}{}
 		wg.Go(func() {
 			defer func() { <-sem }()
-			c.refreshTarget(ctx, target)
+			c.RefreshTarget(ctx, target)
 		})
 	}
 	wg.Wait()
@@ -763,11 +764,11 @@ func (c *earningsCache) refresh(ctx context.Context, targets []earningsRefreshTa
 
 type earningsCompletedProvider struct {
 	provider string
-	attempt  earningsProviderAttempt
+	attempt  ProviderAttempt
 	localErr error
 }
 
-func (c *earningsCache) refreshTarget(ctx context.Context, target earningsRefreshTarget) {
+func (c *Cache) RefreshTarget(ctx context.Context, target RefreshTarget) {
 	sym := strings.ToUpper(strings.TrimSpace(target.Symbol))
 	target.Symbol = sym
 	target.SecType = canonicalEarningsIdentitySecType(target.SecType)
@@ -785,17 +786,17 @@ func (c *earningsCache) refreshTarget(ctx context.Context, target earningsRefres
 			continue
 		}
 		attemptedAt := c.clock()
-		var result earningsProviderFetchResult
+		var result ProviderFetchResult
 		var err error
 		switch provider {
-		case earningsNasdaqProvider:
+		case NasdaqProvider:
 			result, err = c.fetchNasdaqProvider(ctx, sym)
 		case secondaryProvider:
-			if access, checkedAt := c.secondaryAccessFor(ctx); access == earningsSecondaryNotEntitled {
+			if access, checkedAt := c.secondaryAccessFor(ctx); access == SecondaryNotEntitled {
 				// The account holds no subscription, so no request leaves for
 				// this name. It records the account's verdict, which the
-				// resolution reads as a feed that does not exist.
-				result = transportFailureResult(rpc.SourceFailureNotEntitled, rpc.SourceFailureStageWSHMetadata, false, checkedAt)
+				// Resolution reads as a feed that does not exist.
+				result = TransportFailureResult(rpc.SourceFailureNotEntitled, rpc.SourceFailureStageWSHMetadata, false, checkedAt)
 				break
 			}
 			result, err = secondaryFetch(ctx, sym)
@@ -804,7 +805,7 @@ func (c *earningsCache) refreshTarget(ctx context.Context, target earningsRefres
 			c.noteSecondaryAnswerLocked(normalizeEarningsAttempt(provider, sym, result, attemptedAt, completedAt, state.Providers[provider].LastAttempt))
 			c.mu.Unlock()
 		default:
-			result = transportFailureResult(rpc.SourceFailureInvalidPayload, rpc.SourceFailureStageAuthorityPersist, false, c.clock())
+			result = TransportFailureResult(rpc.SourceFailureInvalidPayload, rpc.SourceFailureStageAuthorityPersist, false, c.clock())
 			err = fmt.Errorf("unsupported earnings provider %q", provider)
 		}
 		completedAt := c.clock()
@@ -856,7 +857,7 @@ func (c *earningsCache) refreshTarget(ctx context.Context, target earningsRefres
 		// An unentitled feed is an account-level verdict the brief already
 		// names; the daily retry that only confirms it is not news.
 		previous := state.Providers[item.provider].LastAttempt
-		if earningsProviderUnentitled(previous.Status, previous.LastFailure) && earningsProviderUnentitled(item.attempt.Status, failure) {
+		if ProviderUnentitled(previous.Status, previous.LastFailure) && ProviderUnentitled(item.attempt.Status, failure) {
 			logf = c.debugf
 		}
 		logf("earnings provider %s outcome symbol=%s status=%s code=%s stage=%s retryable=%t", item.provider, sym, item.attempt.Status, failure.Code, failure.Stage, failure.Retryable)
@@ -884,7 +885,7 @@ func (c *earningsCache) refreshTarget(ctx context.Context, target earningsRefres
 		return
 	}
 	candidate, err := c.store.commitBound(context.WithoutCancel(ctx), observations, decisionAt,
-		func(authorityRevision int64, receipts []corestore.ObservationReceipt) (map[string]earningsSymbolState, error) {
+		func(authorityRevision int64, receipts []corestore.ObservationReceipt) (map[string]SymbolState, error) {
 			if authorityRevision > 0 && len(receipts) != len(observations) {
 				return nil, errors.New("earnings observation receipt count mismatch")
 			}
@@ -907,7 +908,7 @@ func (c *earningsCache) refreshTarget(ctx context.Context, target earningsRefres
 			candidate := cloneEarningsSymbols(c.symbols)
 			symbolState := cloneEarningsSymbolState(candidate[sym])
 			if symbolState.Providers == nil {
-				symbolState.Providers = map[string]earningsProviderState{}
+				symbolState.Providers = map[string]ProviderState{}
 			}
 			for _, item := range completed {
 				providerState := symbolState.Providers[item.provider]
@@ -922,7 +923,7 @@ func (c *earningsCache) refreshTarget(ctx context.Context, target earningsRefres
 				identityCopy := *completedIdentity
 				identityState := &earningsIdentityState{LastAttempt: identityCopy}
 				switch {
-				case identityCopy.Outcome == earningsIdentityNotApplicable && identityCopy.LastFailure == nil:
+				case identityCopy.Outcome == IdentityNotApplicable && identityCopy.LastFailure == nil:
 					if identityReceipt == nil {
 						return nil, errors.New("earnings identity observation receipt missing")
 					}
@@ -957,11 +958,11 @@ func (c *earningsCache) refreshTarget(ctx context.Context, target earningsRefres
 	}
 }
 
-func normalizeEarningsAttempt(provider, symbol string, result earningsProviderFetchResult, attemptedAt, completedAt time.Time, previous earningsProviderAttempt) earningsProviderAttempt {
+func normalizeEarningsAttempt(provider, symbol string, result ProviderFetchResult, attemptedAt, completedAt time.Time, previous ProviderAttempt) ProviderAttempt {
 	status := result.Status
 	if !validEarningsProviderStatus(status) {
 		status = rpc.EarningsStatusTransportFailure
-		result.Entry = earningsEntry{}
+		result.Entry = Entry{}
 		result.Failure = &rpc.SourceFailure{Code: rpc.SourceFailureInvalidPayload, Stage: rpc.SourceFailureStageAuthorityPersist, Retryable: false}
 	}
 	if completedAt.Before(attemptedAt) {
@@ -973,20 +974,20 @@ func normalizeEarningsAttempt(provider, symbol string, result earningsProviderFe
 		}
 		if validateEarningsRowShape(symbol, result.Entry) != nil {
 			status = rpc.EarningsStatusFormatChange
-			result.Entry = earningsEntry{}
+			result.Entry = Entry{}
 			result.Failure = &rpc.SourceFailure{Code: rpc.SourceFailureInvalidPayload, Stage: earningsProviderDecodeStage(provider), Retryable: false}
-		} else if result.Entry.Date < earningsCalendarDate(completedAt) {
+		} else if result.Entry.Date < CalendarDate(completedAt) {
 			status = rpc.EarningsStatusNoDatePublished
-			result.Entry = earningsEntry{}
+			result.Entry = Entry{}
 			result.Failure = nil
 		}
 	}
 	if (status == rpc.EarningsStatusFormatChange || status == rpc.EarningsStatusTransportFailure) && result.Failure == nil {
 		result.Failure = &rpc.SourceFailure{Code: rpc.SourceFailureInvalidPayload, Stage: earningsProviderDecodeStage(provider), Retryable: false}
 	}
-	attempt := earningsProviderAttempt{Status: status, AttemptedAt: attemptedAt, CompletedAt: completedAt}
-	if provider == earningsNasdaqProvider {
-		attempt.ParserContractVersion = earningsNasdaqParserContract
+	attempt := ProviderAttempt{Status: status, AttemptedAt: attemptedAt, CompletedAt: completedAt}
+	if provider == NasdaqProvider {
+		attempt.ParserContractVersion = NasdaqParserContract
 	}
 	if status == rpc.EarningsStatusDate {
 		entry := result.Entry
@@ -994,7 +995,7 @@ func normalizeEarningsAttempt(provider, symbol string, result earningsProviderFe
 	} else if result.Failure != nil {
 		failure := *result.Failure
 		failure.FailedAt = completedAt
-		if !validEarningsSourceFailure(failure) {
+		if !ValidSourceFailure(failure) {
 			failure = rpc.SourceFailure{Code: rpc.SourceFailureInvalidPayload, Stage: rpc.SourceFailureStageAuthorityPersist, FailedAt: completedAt, Retryable: false}
 		}
 		attempt.LastFailure = &failure
@@ -1004,13 +1005,13 @@ func normalizeEarningsAttempt(provider, symbol string, result earningsProviderFe
 	return attempt
 }
 
-func normalizeEarningsIdentityAttempt(target earningsRefreshTarget, result earningsIdentityFetchResult, attemptedAt, completedAt time.Time) earningsIdentityAttempt {
+func normalizeEarningsIdentityAttempt(target RefreshTarget, result IdentityFetchResult, attemptedAt, completedAt time.Time) earningsIdentityAttempt {
 	if completedAt.Before(attemptedAt) {
 		completedAt = attemptedAt
 	}
 	outcome := strings.TrimSpace(result.Outcome)
 	if !validEarningsIdentityOutcome(outcome) {
-		outcome = earningsIdentityUnknown
+		outcome = IdentityUnknown
 		result.Failure = &rpc.SourceFailure{Code: rpc.SourceFailureInvalidPayload, Stage: rpc.SourceFailureStageAuthorityPersist, Retryable: false}
 	}
 	attempt := earningsIdentityAttempt{
@@ -1020,22 +1021,22 @@ func normalizeEarningsIdentityAttempt(target earningsRefreshTarget, result earni
 	if result.Failure != nil {
 		failure := *result.Failure
 		failure.FailedAt = completedAt
-		if !validEarningsSourceFailure(failure) {
+		if !ValidSourceFailure(failure) {
 			failure = rpc.SourceFailure{Code: rpc.SourceFailureInvalidPayload, Stage: rpc.SourceFailureStageAuthorityPersist, FailedAt: completedAt, Retryable: false}
 		}
 		attempt.LastFailure = &failure
-		attempt.Outcome = earningsIdentityUnknown
+		attempt.Outcome = IdentityUnknown
 	}
-	next := completedAt.Add(earningsFreshWindow)
+	next := completedAt.Add(FreshWindow)
 	if attempt.LastFailure != nil && attempt.LastFailure.Stage == rpc.SourceFailureStageWSHContractResolve {
-		next = completedAt.Add(earningsContractResolutionRetry)
+		next = completedAt.Add(ContractResolutionRetry)
 	}
 	attempt.NextAttempt = &next
 	return attempt
 }
 
 func earningsProviderDecodeStage(provider string) string {
-	if provider == earningsWSHProvider {
+	if provider == WSHProvider {
 		return rpc.SourceFailureStageWSHDecode
 	}
 	return rpc.SourceFailureStageNasdaqSchema
@@ -1044,20 +1045,20 @@ func earningsProviderDecodeStage(provider string) string {
 // earningsNextAttempt schedules the provider's next read. previous is the
 // stored attempt this one replaces, so the backoff survives a restart and
 // needs no stored field of its own.
-func earningsNextAttempt(status string, failure *rpc.SourceFailure, completedAt time.Time, previous earningsProviderAttempt) time.Time {
+func earningsNextAttempt(status string, failure *rpc.SourceFailure, completedAt time.Time, previous ProviderAttempt) time.Time {
 	switch status {
 	case rpc.EarningsStatusDate, rpc.EarningsStatusNoDatePublished:
-		return completedAt.Add(earningsFreshWindow)
+		return completedAt.Add(FreshWindow)
 	case rpc.EarningsStatusUnsupportedSecurity:
 		return completedAt.Add(earningsTTL)
 	case rpc.EarningsStatusFormatChange:
-		return completedAt.Add(earningsNonRetryableFailureRetry)
+		return completedAt.Add(NonRetryableFailureRetry)
 	case rpc.EarningsStatusTransportFailure:
 		if failure != nil && !failure.Retryable {
-			return completedAt.Add(earningsNonRetryableFailureRetry)
+			return completedAt.Add(NonRetryableFailureRetry)
 		}
 		if failure != nil && failure.Stage == rpc.SourceFailureStageWSHContractResolve {
-			return completedAt.Add(earningsContractResolutionRetry)
+			return completedAt.Add(ContractResolutionRetry)
 		}
 		return completedAt.Add(earningsRefusalBackoff(previous))
 	default:
@@ -1066,15 +1067,15 @@ func earningsNextAttempt(status string, failure *rpc.SourceFailure, completedAt 
 }
 
 // earningsRefusalBackoff doubles the wait after each retryable refusal in a
-// row, on the shared refusal schedule (sourceRefusalBackoff). Any other
+// row, on the shared refusal schedule (SourceRefusalBackoff). Any other
 // previous outcome starts the streak again.
-func earningsRefusalBackoff(previous earningsProviderAttempt) time.Duration {
+func earningsRefusalBackoff(previous ProviderAttempt) time.Duration {
 	failure := previous.LastFailure
 	if previous.Status != rpc.EarningsStatusTransportFailure || failure == nil || !failure.Retryable ||
 		failure.Stage == rpc.SourceFailureStageWSHContractResolve || previous.NextAttempt == nil {
 		return earningsFailureRetry
 	}
-	return sourceRefusalBackoff(previous.NextAttempt.Sub(previous.CompletedAt))
+	return SourceRefusalBackoff(previous.NextAttempt.Sub(previous.CompletedAt))
 }
 
 const nasdaqAnnouncementLead = "Earnings announcement* for "
@@ -1107,19 +1108,19 @@ func providerOutcomeError(status, code, stage string, retryable bool, detail err
 	return &earningsProviderError{status: status, failure: failure, detail: detail}
 }
 
-func (c *earningsCache) fetchNasdaqProvider(ctx context.Context, sym string) (earningsProviderFetchResult, error) {
+func (c *Cache) fetchNasdaqProvider(ctx context.Context, sym string) (ProviderFetchResult, error) {
 	entry, err := c.fetchOne(ctx, sym)
 	if err == nil {
-		return earningsProviderFetchResult{Status: rpc.EarningsStatusDate, Entry: entry}, nil
+		return ProviderFetchResult{Status: rpc.EarningsStatusDate, Entry: entry}, nil
 	}
 	if providerErr, ok := errors.AsType[*earningsProviderError](err); ok {
-		return earningsProviderFetchResult{Status: providerErr.status, Failure: providerErr.failure}, err
+		return ProviderFetchResult{Status: providerErr.status, Failure: providerErr.failure}, err
 	}
-	return transportFailureResult(rpc.SourceFailureTransportFailed, rpc.SourceFailureStageNasdaqRequest, true, c.clock()), err
+	return TransportFailureResult(rpc.SourceFailureTransportFailed, rpc.SourceFailureStageNasdaqRequest, true, c.clock()), err
 }
 
-func transportFailureResult(code, stage string, retryable bool, at time.Time) earningsProviderFetchResult {
-	return earningsProviderFetchResult{
+func TransportFailureResult(code, stage string, retryable bool, at time.Time) ProviderFetchResult {
+	return ProviderFetchResult{
 		Status:  rpc.EarningsStatusTransportFailure,
 		Failure: &rpc.SourceFailure{Code: code, Stage: stage, FailedAt: at, Retryable: retryable},
 	}
@@ -1128,17 +1129,17 @@ func transportFailureResult(code, stage string, retryable bool, at time.Time) ea
 // fetchOne preserves the original focused fetch seam while returning typed
 // provider errors that fetchNasdaqProvider can safely project into
 // persistence.
-func (c *earningsCache) fetchOne(ctx context.Context, sym string) (earningsEntry, error) {
+func (c *Cache) fetchOne(ctx context.Context, sym string) (Entry, error) {
 	providerSymbol := nasdaqSymbol(sym)
 	if providerSymbol == "" {
-		return earningsEntry{}, providerOutcomeError(rpc.EarningsStatusUnsupportedSecurity, "", "", false, errors.New("symbol unsupported by Nasdaq earnings provider"))
+		return Entry{}, providerOutcomeError(rpc.EarningsStatusUnsupportedSecurity, "", "", false, errors.New("symbol unsupported by Nasdaq earnings provider"))
 	}
-	ctx, cancel := context.WithTimeout(ctx, earningsFetchTimeout)
+	ctx, cancel := context.WithTimeout(ctx, FetchTimeout)
 	defer cancel()
 	url := fmt.Sprintf(c.fetchURL, providerSymbol)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return earningsEntry{}, providerOutcomeError(rpc.EarningsStatusTransportFailure, rpc.SourceFailureInvalidPayload, rpc.SourceFailureStageNasdaqRequest, false, err)
+		return Entry{}, providerOutcomeError(rpc.EarningsStatusTransportFailure, rpc.SourceFailureInvalidPayload, rpc.SourceFailureStageNasdaqRequest, false, err)
 	}
 	publichttp.SetUserAgent(req)
 	for k, v := range map[string]string{
@@ -1149,16 +1150,16 @@ func (c *earningsCache) fetchOne(ctx context.Context, sym string) (earningsEntry
 	}
 	resp, err := c.client.Do(req)
 	if err != nil {
-		return earningsEntry{}, providerOutcomeError(rpc.EarningsStatusTransportFailure, rpc.SourceFailureTransportFailed, rpc.SourceFailureStageNasdaqRequest, true, err)
+		return Entry{}, providerOutcomeError(rpc.EarningsStatusTransportFailure, rpc.SourceFailureTransportFailed, rpc.SourceFailureStageNasdaqRequest, true, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		retryable := resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500
-		return earningsEntry{}, providerOutcomeError(rpc.EarningsStatusTransportFailure, rpc.SourceFailureProtocolRejected, rpc.SourceFailureStageNasdaqRequest, retryable, fmt.Errorf("status %d", resp.StatusCode))
+		return Entry{}, providerOutcomeError(rpc.EarningsStatusTransportFailure, rpc.SourceFailureProtocolRejected, rpc.SourceFailureStageNasdaqRequest, retryable, fmt.Errorf("status %d", resp.StatusCode))
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		return earningsEntry{}, providerOutcomeError(rpc.EarningsStatusTransportFailure, rpc.SourceFailureTransportFailed, rpc.SourceFailureStageNasdaqRequest, true, err)
+		return Entry{}, providerOutcomeError(rpc.EarningsStatusTransportFailure, rpc.SourceFailureTransportFailed, rpc.SourceFailureStageNasdaqRequest, true, err)
 	}
 	return parseNasdaqEarnings(body, providerSymbol, c.clock())
 }
@@ -1171,75 +1172,75 @@ func (c *earningsCache) fetchOne(ctx context.Context, sym string) (earningsEntry
 // null, empty, elapsed, or any other announcement is a format change.
 // Top-level status is also authoritative for the explicit data:null
 // unsupported envelope.
-func parseNasdaqEarnings(body []byte, providerSymbol string, now time.Time) (earningsEntry, error) {
+func parseNasdaqEarnings(body []byte, providerSymbol string, now time.Time) (Entry, error) {
 	if !json.Valid(body) {
-		return earningsEntry{}, providerOutcomeError(rpc.EarningsStatusFormatChange, rpc.SourceFailureInvalidPayload, rpc.SourceFailureStageNasdaqDecode, false, errors.New("nasdaq payload is not valid JSON"))
+		return Entry{}, providerOutcomeError(rpc.EarningsStatusFormatChange, rpc.SourceFailureInvalidPayload, rpc.SourceFailureStageNasdaqDecode, false, errors.New("nasdaq payload is not valid JSON"))
 	}
 	top, err := decodeExactAuthorityObject(body, "data", "status")
 	if err != nil {
-		return earningsEntry{}, providerOutcomeError(rpc.EarningsStatusFormatChange, rpc.SourceFailureInvalidPayload, rpc.SourceFailureStageNasdaqSchema, false, errors.New("nasdaq payload has invalid authority fields"))
+		return Entry{}, providerOutcomeError(rpc.EarningsStatusFormatChange, rpc.SourceFailureInvalidPayload, rpc.SourceFailureStageNasdaqSchema, false, errors.New("nasdaq payload has invalid authority fields"))
 	}
 	dataRaw, hasData := top["data"]
 	if !hasData {
-		return earningsEntry{}, providerOutcomeError(rpc.EarningsStatusFormatChange, rpc.SourceFailureInvalidPayload, rpc.SourceFailureStageNasdaqSchema, false, errors.New("nasdaq payload has no explicit data field"))
+		return Entry{}, providerOutcomeError(rpc.EarningsStatusFormatChange, rpc.SourceFailureInvalidPayload, rpc.SourceFailureStageNasdaqSchema, false, errors.New("nasdaq payload has no explicit data field"))
 	}
 	if jsonRawIsNull(dataRaw) {
 		statusRaw, hasStatus := top["status"]
 		if rCode, ok := nasdaqStatusCode(statusRaw); hasStatus && ok && rCode == http.StatusBadRequest {
-			return earningsEntry{}, providerOutcomeError(rpc.EarningsStatusUnsupportedSecurity, "", "", false, errors.New("nasdaq reports unsupported security"))
+			return Entry{}, providerOutcomeError(rpc.EarningsStatusUnsupportedSecurity, "", "", false, errors.New("nasdaq reports unsupported security"))
 		}
-		return earningsEntry{}, providerOutcomeError(rpc.EarningsStatusFormatChange, rpc.SourceFailureInvalidPayload, rpc.SourceFailureStageNasdaqSchema, false, errors.New("nasdaq null data has no supported typed status"))
+		return Entry{}, providerOutcomeError(rpc.EarningsStatusFormatChange, rpc.SourceFailureInvalidPayload, rpc.SourceFailureStageNasdaqSchema, false, errors.New("nasdaq null data has no supported typed status"))
 	}
 	data, err := decodeExactAuthorityObject(dataRaw, "announcement", "status")
 	if err != nil {
-		return earningsEntry{}, providerOutcomeError(rpc.EarningsStatusFormatChange, rpc.SourceFailureInvalidPayload, rpc.SourceFailureStageNasdaqSchema, false, errors.New("nasdaq payload has invalid data object"))
+		return Entry{}, providerOutcomeError(rpc.EarningsStatusFormatChange, rpc.SourceFailureInvalidPayload, rpc.SourceFailureStageNasdaqSchema, false, errors.New("nasdaq payload has invalid data object"))
 	}
 	announcementRaw, hasAnnouncement := data["announcement"]
 	if !hasAnnouncement || jsonRawIsNull(announcementRaw) {
-		return earningsEntry{}, providerOutcomeError(rpc.EarningsStatusFormatChange, rpc.SourceFailureInvalidPayload, rpc.SourceFailureStageNasdaqSchema, false, errors.New("nasdaq announcement is absent"))
+		return Entry{}, providerOutcomeError(rpc.EarningsStatusFormatChange, rpc.SourceFailureInvalidPayload, rpc.SourceFailureStageNasdaqSchema, false, errors.New("nasdaq announcement is absent"))
 	}
 	var announcement string
 	if err := json.Unmarshal(announcementRaw, &announcement); err != nil {
-		return earningsEntry{}, providerOutcomeError(rpc.EarningsStatusFormatChange, rpc.SourceFailureInvalidPayload, rpc.SourceFailureStageNasdaqSchema, false, errors.New("nasdaq announcement has invalid type"))
+		return Entry{}, providerOutcomeError(rpc.EarningsStatusFormatChange, rpc.SourceFailureInvalidPayload, rpc.SourceFailureStageNasdaqSchema, false, errors.New("nasdaq announcement has invalid type"))
 	}
 	if announcement == "" {
-		return earningsEntry{}, providerOutcomeError(rpc.EarningsStatusFormatChange, rpc.SourceFailureInvalidPayload, rpc.SourceFailureStageNasdaqSchema, false, errors.New("nasdaq announcement is empty"))
+		return Entry{}, providerOutcomeError(rpc.EarningsStatusFormatChange, rpc.SourceFailureInvalidPayload, rpc.SourceFailureStageNasdaqSchema, false, errors.New("nasdaq announcement is empty"))
 	}
 	if !validNasdaqProviderSymbol(providerSymbol) {
-		return earningsEntry{}, providerOutcomeError(rpc.EarningsStatusFormatChange, rpc.SourceFailureInvalidPayload, rpc.SourceFailureStageNasdaqSchema, false, errors.New("nasdaq announcement format changed"))
+		return Entry{}, providerOutcomeError(rpc.EarningsStatusFormatChange, rpc.SourceFailureInvalidPayload, rpc.SourceFailureStageNasdaqSchema, false, errors.New("nasdaq announcement format changed"))
 	}
 	if _, hasDataStatus := data["status"]; hasDataStatus {
-		return earningsEntry{}, providerOutcomeError(rpc.EarningsStatusFormatChange, rpc.SourceFailureInvalidPayload, rpc.SourceFailureStageNasdaqSchema, false, errors.New("nasdaq payload has conflicting status authority"))
+		return Entry{}, providerOutcomeError(rpc.EarningsStatusFormatChange, rpc.SourceFailureInvalidPayload, rpc.SourceFailureStageNasdaqSchema, false, errors.New("nasdaq payload has conflicting status authority"))
 	}
 	topStatusRaw, hasTopStatus := top["status"]
 	rCode, ok := nasdaqStatusCode(topStatusRaw)
 	if !hasTopStatus || !ok || rCode != http.StatusOK {
-		return earningsEntry{}, providerOutcomeError(rpc.EarningsStatusFormatChange, rpc.SourceFailureInvalidPayload, rpc.SourceFailureStageNasdaqSchema, false, errors.New("nasdaq payload status is inconsistent with data"))
+		return Entry{}, providerOutcomeError(rpc.EarningsStatusFormatChange, rpc.SourceFailureInvalidPayload, rpc.SourceFailureStageNasdaqSchema, false, errors.New("nasdaq payload status is inconsistent with data"))
 	}
 	prefix, matched := matchNasdaqAnnouncementPrefix(announcement, providerSymbol)
 	if !matched {
-		return earningsEntry{}, providerOutcomeError(rpc.EarningsStatusFormatChange, rpc.SourceFailureInvalidPayload, rpc.SourceFailureStageNasdaqSchema, false, errors.New("nasdaq announcement format changed"))
+		return Entry{}, providerOutcomeError(rpc.EarningsStatusFormatChange, rpc.SourceFailureInvalidPayload, rpc.SourceFailureStageNasdaqSchema, false, errors.New("nasdaq announcement format changed"))
 	}
 	if announcement == prefix+" " {
-		return earningsEntry{}, providerOutcomeError(rpc.EarningsStatusNoDatePublished, "", "", false, errors.New("nasdaq published no earnings date"))
+		return Entry{}, providerOutcomeError(rpc.EarningsStatusNoDatePublished, "", "", false, errors.New("nasdaq published no earnings date"))
 	}
 	dateText, ok := strings.CutPrefix(announcement, prefix+" ")
 	if !ok || dateText == "" {
-		return earningsEntry{}, providerOutcomeError(rpc.EarningsStatusFormatChange, rpc.SourceFailureInvalidPayload, rpc.SourceFailureStageNasdaqSchema, false, errors.New("nasdaq announcement format changed"))
+		return Entry{}, providerOutcomeError(rpc.EarningsStatusFormatChange, rpc.SourceFailureInvalidPayload, rpc.SourceFailureStageNasdaqSchema, false, errors.New("nasdaq announcement format changed"))
 	}
 	t, ok := parseNasdaqAnnouncementDate(dateText)
 	if !ok {
-		return earningsEntry{}, providerOutcomeError(rpc.EarningsStatusFormatChange, rpc.SourceFailureInvalidPayload, rpc.SourceFailureStageNasdaqSchema, false, errors.New("nasdaq announcement date is invalid"))
+		return Entry{}, providerOutcomeError(rpc.EarningsStatusFormatChange, rpc.SourceFailureInvalidPayload, rpc.SourceFailureStageNasdaqSchema, false, errors.New("nasdaq announcement date is invalid"))
 	}
-	if t.Format(time.DateOnly) < earningsCalendarDate(now) {
+	if t.Format(time.DateOnly) < CalendarDate(now) {
 		// The vendor still carries last quarter's date. That is the ordinary gap
 		// between a report and the next date being published — the same fact the
-		// resolution ladder already reads as date_elapsed on a cached entry, not
+		// Resolution ladder already reads as date_elapsed on a cached entry, not
 		// a grammar break. Calling it a format change cost the name a 24-hour
 		// non-retryable lockout and degraded the whole earnings source with it.
-		return earningsEntry{}, providerOutcomeError(rpc.EarningsStatusNoDatePublished, "", "", false, errors.New("nasdaq announcement date has elapsed"))
+		return Entry{}, providerOutcomeError(rpc.EarningsStatusNoDatePublished, "", "", false, errors.New("nasdaq announcement date has elapsed"))
 	}
-	return earningsEntry{Date: t.Format(time.DateOnly), ObservedAt: now}, nil
+	return Entry{Date: t.Format(time.DateOnly), ObservedAt: now}, nil
 }
 
 // matchNasdaqAnnouncementPrefix returns the symbol-bound prefix the
@@ -1428,7 +1429,7 @@ func scanUniqueJSONValue(decoder *json.Decoder) error {
 	}
 }
 
-func earningsCalendarDate(now time.Time) string {
+func CalendarDate(now time.Time) string {
 	loc, err := time.LoadLocation("America/New_York")
 	if err == nil {
 		now = now.In(loc)
@@ -1436,9 +1437,9 @@ func earningsCalendarDate(now time.Time) string {
 	return now.Format(time.DateOnly)
 }
 
-func resolveEarningsProviders(providers map[string]earningsProviderState, now time.Time) earningsResolution {
+func resolveEarningsProviders(providers map[string]ProviderState, now time.Time) Resolution {
 	type candidate struct {
-		entry    earningsEntry
+		entry    Entry
 		retained bool
 	}
 	var candidates []candidate
@@ -1462,7 +1463,7 @@ func resolveEarningsProviders(providers map[string]earningsProviderState, now ti
 		stale := false
 		for _, candidate := range candidates {
 			if candidate.entry.Date != chosen.Date || incompatibleEarningsSessions(candidate.entry.TimeOfDay, chosen.TimeOfDay) {
-				return earningsResolution{Status: rpc.EarningsStatusConflictingSources, Reason: earningsReasonConflicting}
+				return Resolution{Status: rpc.EarningsStatusConflictingSources, Reason: ReasonConflicting}
 			}
 			if chosen.TimeOfDay == "" {
 				chosen.TimeOfDay = candidate.entry.TimeOfDay
@@ -1471,36 +1472,36 @@ func resolveEarningsProviders(providers map[string]earningsProviderState, now ti
 			if candidate.entry.ObservedAt.Before(chosen.ObservedAt) {
 				chosen.ObservedAt = candidate.entry.ObservedAt
 			}
-			stale = stale || candidate.retained || now.Sub(candidate.entry.ObservedAt) > earningsFreshWindow
+			stale = stale || candidate.retained || now.Sub(candidate.entry.ObservedAt) > FreshWindow
 		}
-		reason := earningsReasonSingleSource
+		reason := ReasonSingleSource
 		if len(candidates) > 1 {
 			reason = earningsReasonConsensus
 		} else if candidates[0].retained {
 			reason = earningsReasonRetainedLastGood
 		}
-		return earningsResolution{Status: rpc.EarningsStatusDate, Reason: reason, Entry: &chosen, Stale: stale}
+		return Resolution{Status: rpc.EarningsStatusDate, Reason: reason, Entry: &chosen, Stale: stale}
 	}
 	if status, ok := earningsNasdaqObservedWithoutSecondOpinion(providers); ok {
-		return earningsResolution{Status: status, Reason: status}
+		return Resolution{Status: status, Reason: status}
 	}
 
 	if statuses[rpc.EarningsStatusFormatChange] > 0 {
-		return earningsResolution{Status: rpc.EarningsStatusFormatChange, Reason: rpc.EarningsStatusFormatChange}
+		return Resolution{Status: rpc.EarningsStatusFormatChange, Reason: rpc.EarningsStatusFormatChange}
 	}
 	if statuses[rpc.EarningsStatusTransportFailure] > 0 {
-		return earningsResolution{Status: rpc.EarningsStatusTransportFailure, Reason: rpc.EarningsStatusTransportFailure}
+		return Resolution{Status: rpc.EarningsStatusTransportFailure, Reason: rpc.EarningsStatusTransportFailure}
 	}
 	if statuses[rpc.EarningsStatusUnsupportedSecurity] > 0 {
-		return earningsResolution{Status: rpc.EarningsStatusUnsupportedSecurity, Reason: rpc.EarningsStatusUnsupportedSecurity}
+		return Resolution{Status: rpc.EarningsStatusUnsupportedSecurity, Reason: rpc.EarningsStatusUnsupportedSecurity}
 	}
 	if statuses[rpc.EarningsStatusNoDatePublished] > 0 {
-		return earningsResolution{Status: rpc.EarningsStatusNoDatePublished, Reason: rpc.EarningsStatusNoDatePublished}
+		return Resolution{Status: rpc.EarningsStatusNoDatePublished, Reason: rpc.EarningsStatusNoDatePublished}
 	}
 	if statuses[rpc.EarningsStatusDate] > 0 {
-		return earningsResolution{Status: rpc.EarningsStatusNoDatePublished, Reason: earningsReasonDateElapsed}
+		return Resolution{Status: rpc.EarningsStatusNoDatePublished, Reason: earningsReasonDateElapsed}
 	}
-	return earningsResolution{Status: rpc.EarningsStatusTransportFailure, Reason: rpc.EarningsStatusTransportFailure}
+	return Resolution{Status: rpc.EarningsStatusTransportFailure, Reason: rpc.EarningsStatusTransportFailure}
 }
 
 // earningsNasdaqObservedWithoutSecondOpinion accepts Nasdaq's definitive
@@ -1510,42 +1511,42 @@ func resolveEarningsProviders(providers map[string]earningsProviderState, now ti
 // nonexistent and must not influence any decision. A second source that is
 // merely down still withholds the verdict — a temporary outage of an entitled
 // feed must not be laundered into a definitive answer.
-func earningsNasdaqObservedWithoutSecondOpinion(providers map[string]earningsProviderState) (string, bool) {
-	nasdaq, hasNasdaq := providers[earningsNasdaqProvider]
+func earningsNasdaqObservedWithoutSecondOpinion(providers map[string]ProviderState) (string, bool) {
+	nasdaq, hasNasdaq := providers[NasdaqProvider]
 	if !hasNasdaq || (nasdaq.LastAttempt.Status != rpc.EarningsStatusNoDatePublished &&
 		nasdaq.LastAttempt.Status != rpc.EarningsStatusUnsupportedSecurity) {
 		return "", false
 	}
 	for name, state := range providers {
-		if name == earningsNasdaqProvider {
+		if name == NasdaqProvider {
 			continue
 		}
-		if !earningsProviderUnentitled(state.LastAttempt.Status, state.LastAttempt.LastFailure) {
+		if !ProviderUnentitled(state.LastAttempt.Status, state.LastAttempt.LastFailure) {
 			return "", false
 		}
 	}
 	return nasdaq.LastAttempt.Status, true
 }
 
-// earningsProviderUnentitled reports the one permanently-unusable provider
+// ProviderUnentitled reports the one permanently-unusable provider
 // state: a non-retryable entitlement refusal. This is the single shared
 // definition — the daemon's resolution ladder and the rulebook's source health
 // must agree on what "we do not hold this feed" looks like.
-func earningsProviderUnentitled(status string, failure *rpc.SourceFailure) bool {
+func ProviderUnentitled(status string, failure *rpc.SourceFailure) bool {
 	return status == rpc.EarningsStatusTransportFailure && failure != nil &&
 		failure.Code == rpc.SourceFailureNotEntitled && !failure.Retryable &&
 		(failure.Stage == rpc.SourceFailureStageWSHMetadata || failure.Stage == rpc.SourceFailureStageWSHEvent)
 }
 
-func resolveLiveEarningsState(providers map[string]earningsProviderState, identity *earningsIdentityState, now time.Time) earningsResolution {
+func resolveLiveEarningsState(providers map[string]ProviderState, identity *earningsIdentityState, now time.Time) Resolution {
 	providerResolution := resolveLiveEarningsProviders(providers, now)
 	if !usableEarningsNotApplicable(identity, now) {
 		return providerResolution
 	}
 	if providerResolution.Status == rpc.EarningsStatusDate || providerResolution.Status == rpc.EarningsStatusConflictingSources {
-		return earningsResolution{Status: rpc.EarningsStatusConflictingSources, Reason: earningsReasonConflicting}
+		return Resolution{Status: rpc.EarningsStatusConflictingSources, Reason: ReasonConflicting}
 	}
-	return earningsResolution{Status: rpc.EarningsStatusNotApplicable, Reason: earningsReasonBrokerNonIssuer}
+	return Resolution{Status: rpc.EarningsStatusNotApplicable, Reason: ReasonBrokerNonIssuer}
 }
 
 // resolveLiveEarningsProviders computes the served cross-provider verdict at
@@ -1553,14 +1554,14 @@ func resolveLiveEarningsState(providers map[string]earningsProviderState, identi
 // daemon.db load. A stale (>24h) retained LastGood from a refusing peer may
 // neither mark a live provider's current date stale nor conflict with an
 // updated live date, while a same-day (<=24h) disagreement still fails closed.
-func resolveLiveEarningsProviders(providers map[string]earningsProviderState, now time.Time) earningsResolution {
+func resolveLiveEarningsProviders(providers map[string]ProviderState, now time.Time) Resolution {
 	names := make([]string, 0, len(providers))
 	for name := range providers {
 		names = append(names, name)
 	}
 	sort.Strings(names)
 
-	var live, retained []earningsEntry
+	var live, retained []Entry
 	statuses := map[string]int{}
 	for _, name := range names {
 		state := providers[name]
@@ -1582,7 +1583,7 @@ func resolveLiveEarningsProviders(providers map[string]earningsProviderState, no
 		stale := false
 		for _, entry := range live {
 			if entry.Date != chosen.Date || incompatibleEarningsSessions(entry.TimeOfDay, chosen.TimeOfDay) {
-				return earningsResolution{Status: rpc.EarningsStatusConflictingSources, Reason: earningsReasonConflicting}
+				return Resolution{Status: rpc.EarningsStatusConflictingSources, Reason: ReasonConflicting}
 			}
 			if chosen.TimeOfDay == "" {
 				chosen.TimeOfDay = entry.TimeOfDay
@@ -1591,29 +1592,29 @@ func resolveLiveEarningsProviders(providers map[string]earningsProviderState, no
 			if entry.ObservedAt.Before(chosen.ObservedAt) {
 				chosen.ObservedAt = entry.ObservedAt
 			}
-			stale = stale || now.Sub(entry.ObservedAt) > earningsFreshWindow
+			stale = stale || now.Sub(entry.ObservedAt) > FreshWindow
 		}
 		for _, entry := range retained {
-			if !now.Before(entry.ObservedAt) && now.Sub(entry.ObservedAt) <= earningsFreshWindow {
+			if !now.Before(entry.ObservedAt) && now.Sub(entry.ObservedAt) <= FreshWindow {
 				if entry.Date != chosen.Date || incompatibleEarningsSessions(entry.TimeOfDay, chosen.TimeOfDay) {
-					return earningsResolution{Status: rpc.EarningsStatusConflictingSources, Reason: earningsReasonConflicting}
+					return Resolution{Status: rpc.EarningsStatusConflictingSources, Reason: ReasonConflicting}
 				}
 			}
 		}
-		reason := earningsReasonSingleSource
+		reason := ReasonSingleSource
 		if len(live) > 1 {
 			reason = earningsReasonConsensus
 		}
-		return earningsResolution{Status: rpc.EarningsStatusDate, Reason: reason, Entry: &chosen, Stale: stale}
+		return Resolution{Status: rpc.EarningsStatusDate, Reason: reason, Entry: &chosen, Stale: stale}
 	}
 	if status, ok := earningsLiveDefinitiveWithoutContradiction(providers, names, now); ok {
-		return earningsResolution{Status: status, Reason: status}
+		return Resolution{Status: status, Reason: status}
 	}
 	if len(retained) > 0 {
 		chosen := retained[0]
 		for _, entry := range retained {
 			if entry.Date != chosen.Date || incompatibleEarningsSessions(entry.TimeOfDay, chosen.TimeOfDay) {
-				return earningsResolution{Status: rpc.EarningsStatusConflictingSources, Reason: earningsReasonConflicting}
+				return Resolution{Status: rpc.EarningsStatusConflictingSources, Reason: ReasonConflicting}
 			}
 			if chosen.TimeOfDay == "" {
 				chosen.TimeOfDay = entry.TimeOfDay
@@ -1623,27 +1624,27 @@ func resolveLiveEarningsProviders(providers map[string]earningsProviderState, no
 				chosen.ObservedAt = entry.ObservedAt
 			}
 		}
-		return earningsResolution{Status: rpc.EarningsStatusDate, Reason: earningsReasonRetainedLastGood, Entry: &chosen, Stale: true}
+		return Resolution{Status: rpc.EarningsStatusDate, Reason: earningsReasonRetainedLastGood, Entry: &chosen, Stale: true}
 	}
 	if statuses[rpc.EarningsStatusFormatChange] > 0 {
-		return earningsResolution{Status: rpc.EarningsStatusFormatChange, Reason: rpc.EarningsStatusFormatChange}
+		return Resolution{Status: rpc.EarningsStatusFormatChange, Reason: rpc.EarningsStatusFormatChange}
 	}
 	if statuses[rpc.EarningsStatusTransportFailure] > 0 {
-		return earningsResolution{Status: rpc.EarningsStatusTransportFailure, Reason: rpc.EarningsStatusTransportFailure}
+		return Resolution{Status: rpc.EarningsStatusTransportFailure, Reason: rpc.EarningsStatusTransportFailure}
 	}
 	if statuses[rpc.EarningsStatusUnsupportedSecurity] > 0 {
-		return earningsResolution{Status: rpc.EarningsStatusUnsupportedSecurity, Reason: rpc.EarningsStatusUnsupportedSecurity}
+		return Resolution{Status: rpc.EarningsStatusUnsupportedSecurity, Reason: rpc.EarningsStatusUnsupportedSecurity}
 	}
 	if statuses[rpc.EarningsStatusNoDatePublished] > 0 {
-		return earningsResolution{Status: rpc.EarningsStatusNoDatePublished, Reason: rpc.EarningsStatusNoDatePublished}
+		return Resolution{Status: rpc.EarningsStatusNoDatePublished, Reason: rpc.EarningsStatusNoDatePublished}
 	}
 	if statuses[rpc.EarningsStatusDate] > 0 {
-		return earningsResolution{Status: rpc.EarningsStatusNoDatePublished, Reason: earningsReasonDateElapsed}
+		return Resolution{Status: rpc.EarningsStatusNoDatePublished, Reason: earningsReasonDateElapsed}
 	}
-	return earningsResolution{Status: rpc.EarningsStatusTransportFailure, Reason: rpc.EarningsStatusTransportFailure}
+	return Resolution{Status: rpc.EarningsStatusTransportFailure, Reason: rpc.EarningsStatusTransportFailure}
 }
 
-func earningsLiveDefinitiveWithoutContradiction(providers map[string]earningsProviderState, names []string, now time.Time) (string, bool) {
+func earningsLiveDefinitiveWithoutContradiction(providers map[string]ProviderState, names []string, now time.Time) (string, bool) {
 	verdict := ""
 	for _, name := range names {
 		status := providers[name].LastAttempt.Status
@@ -1663,7 +1664,7 @@ func earningsLiveDefinitiveWithoutContradiction(providers map[string]earningsPro
 		if status == rpc.EarningsStatusNoDatePublished || status == rpc.EarningsStatusUnsupportedSecurity {
 			continue
 		}
-		if earningsProviderUnentitled(status, state.LastAttempt.LastFailure) || earningsProviderSustainedFailure(state, now) {
+		if ProviderUnentitled(status, state.LastAttempt.LastFailure) || earningsProviderSustainedFailure(state, now) {
 			continue
 		}
 		return "", false
@@ -1671,15 +1672,15 @@ func earningsLiveDefinitiveWithoutContradiction(providers map[string]earningsPro
 	return verdict, true
 }
 
-func earningsProviderSustainedFailure(state earningsProviderState, now time.Time) bool {
+func earningsProviderSustainedFailure(state ProviderState, now time.Time) bool {
 	attempt := state.LastAttempt
 	if attempt.Status != rpc.EarningsStatusTransportFailure && attempt.Status != rpc.EarningsStatusFormatChange {
 		return false
 	}
-	if state.LastGood != nil && usableEarningsEntry(*state.LastGood, now) && !now.Before(state.LastGood.ObservedAt) && now.Sub(state.LastGood.ObservedAt) <= earningsFreshWindow {
+	if state.LastGood != nil && usableEarningsEntry(*state.LastGood, now) && !now.Before(state.LastGood.ObservedAt) && now.Sub(state.LastGood.ObservedAt) <= FreshWindow {
 		return false
 	}
-	if state.LastGood != nil && !state.LastGood.ObservedAt.IsZero() && now.Sub(state.LastGood.ObservedAt) > earningsFreshWindow {
+	if state.LastGood != nil && !state.LastGood.ObservedAt.IsZero() && now.Sub(state.LastGood.ObservedAt) > FreshWindow {
 		return true
 	}
 	if attempt.LastFailure == nil {
@@ -1691,18 +1692,18 @@ func earningsProviderSustainedFailure(state earningsProviderState, now time.Time
 	if attempt.NextAttempt == nil || attempt.CompletedAt.IsZero() {
 		return false
 	}
-	return attempt.NextAttempt.Sub(attempt.CompletedAt) >= sourceRefusalRetryMax
+	return attempt.NextAttempt.Sub(attempt.CompletedAt) >= SourceRefusalRetryMax
 }
 
-func resolveEarningsState(providers map[string]earningsProviderState, identity *earningsIdentityState, now time.Time) earningsResolution {
+func resolveEarningsState(providers map[string]ProviderState, identity *earningsIdentityState, now time.Time) Resolution {
 	providerResolution := resolveEarningsProviders(providers, now)
 	if !usableEarningsNotApplicable(identity, now) {
 		return providerResolution
 	}
 	if providerResolution.Status == rpc.EarningsStatusDate || providerResolution.Status == rpc.EarningsStatusConflictingSources {
-		return earningsResolution{Status: rpc.EarningsStatusConflictingSources, Reason: earningsReasonConflicting}
+		return Resolution{Status: rpc.EarningsStatusConflictingSources, Reason: ReasonConflicting}
 	}
-	return earningsResolution{Status: rpc.EarningsStatusNotApplicable, Reason: earningsReasonBrokerNonIssuer}
+	return Resolution{Status: rpc.EarningsStatusNotApplicable, Reason: ReasonBrokerNonIssuer}
 }
 
 func usableEarningsNotApplicable(identity *earningsIdentityState, now time.Time) bool {
@@ -1711,21 +1712,21 @@ func usableEarningsNotApplicable(identity *earningsIdentityState, now time.Time)
 	}
 	proof := identity.LastNotApplicable
 	return proof.ConID > 0 && proof.SecType == "STK" && !proof.ObservedAt.IsZero() && !now.Before(proof.ObservedAt) &&
-		proof.AuthorityRevision > 0 && validAlertRegistryFingerprint(proof.AuthorityFingerprint) && proof.ObservationID > 0
+		proof.AuthorityRevision > 0 && stateio.ValidSHA256Fingerprint(proof.AuthorityFingerprint) && proof.ObservationID > 0
 }
 
-func usableEarningsEntry(entry earningsEntry, now time.Time) bool {
+func usableEarningsEntry(entry Entry, now time.Time) bool {
 	if entry.ObservedAt.IsZero() || now.Before(entry.ObservedAt) || now.Sub(entry.ObservedAt) > earningsTTL {
 		return false
 	}
-	return entry.Date >= earningsCalendarDate(now)
+	return entry.Date >= CalendarDate(now)
 }
 
 func incompatibleEarningsSessions(a, b string) bool {
 	return a != "" && b != "" && a != b
 }
 
-func projectEarningsProviders(providers map[string]earningsProviderState) []rpc.EarningsProviderInfo {
+func projectEarningsProviders(providers map[string]ProviderState) []rpc.EarningsProviderInfo {
 	names := make([]string, 0, len(providers))
 	for provider := range providers {
 		names = append(names, provider)
@@ -1737,7 +1738,7 @@ func projectEarningsProviders(providers map[string]earningsProviderState) []rpc.
 		attempt := state.LastAttempt
 		info := rpc.EarningsProviderInfo{
 			Provider: provider, Status: attempt.Status, AttemptedAt: attempt.AttemptedAt,
-			NextAttempt: cloneTimePointer(attempt.NextAttempt), LastFailure: cloneEarningsSourceFailure(attempt.LastFailure),
+			NextAttempt: CloneTimePointer(attempt.NextAttempt), LastFailure: cloneEarningsSourceFailure(attempt.LastFailure),
 		}
 		if attempt.Entry != nil {
 			info.Date = attempt.Entry.Date
@@ -1760,7 +1761,7 @@ func projectEarningsIdentity(symbol string, identity *earningsIdentityState, now
 	attempt := identity.LastAttempt
 	info := &rpc.EarningsIdentityInfo{
 		Outcome: attempt.Outcome, NotApplicable: usableEarningsNotApplicable(identity, now), AttemptedAt: attempt.AttemptedAt,
-		NextAttempt: cloneTimePointer(attempt.NextAttempt), LastFailure: cloneEarningsSourceFailure(attempt.LastFailure),
+		NextAttempt: CloneTimePointer(attempt.NextAttempt), LastFailure: cloneEarningsSourceFailure(attempt.LastFailure),
 	}
 	if info.NotApplicable {
 		proof := identity.LastNotApplicable
@@ -1787,7 +1788,7 @@ func earningsIdentityObservation(attempt earningsIdentityAttempt) (corestore.Obs
 		return corestore.ObservationInput{}, fmt.Errorf("encode earnings identity metadata: %w", err)
 	}
 	return corestore.ObservationInput{
-		ScopeKey: earningsAuthorityScope, Source: earningsIdentityObservationSource,
+		ScopeKey: AuthorityScope, Source: earningsIdentityObservationSource,
 		Kind: earningsIdentityObservationKind, ObservedAt: attempt.CompletedAt,
 		ContentType: "application/json", Payload: payload, MetadataJSON: metadata, DecisionEligible: true,
 	}, nil
@@ -1798,14 +1799,14 @@ func earningsIdentityDigestFingerprint(digest [sha256.Size]byte) string {
 }
 
 func opaqueEarningsIdentityObservationID(id int64, fingerprint string) string {
-	if id <= 0 || !validAlertRegistryFingerprint(fingerprint) {
+	if id <= 0 || !stateio.ValidSHA256Fingerprint(fingerprint) {
 		return ""
 	}
 	sum := sha256.Sum256(fmt.Appendf(nil, "%s:%d:%s", earningsIdentityObservationKind, id, fingerprint))
 	return "oid:sha256:" + hex.EncodeToString(sum[:])
 }
 
-func validOpaqueEarningsIdentityObservationID(value string) bool {
+func ValidOpaqueIdentityObservationID(value string) bool {
 	const prefix = "oid:sha256:"
 	if !strings.HasPrefix(value, prefix) || len(value) != len(prefix)+sha256.Size*2 {
 		return false
@@ -1828,14 +1829,14 @@ func validEarningsProviderStatus(status string) bool {
 
 func validEarningsIdentityOutcome(outcome string) bool {
 	switch outcome {
-	case earningsIdentityNotApplicable, earningsIdentityIssuer, earningsIdentityUnknown:
+	case IdentityNotApplicable, IdentityIssuer, IdentityUnknown:
 		return true
 	default:
 		return false
 	}
 }
 
-func validEarningsSourceFailure(failure rpc.SourceFailure) bool {
+func ValidSourceFailure(failure rpc.SourceFailure) bool {
 	return rpc.ValidSourceFailure(&failure) && !failure.FailedAt.IsZero()
 }
 
@@ -1847,22 +1848,22 @@ type earningsStore struct {
 	revision  int64
 }
 
-func (s *earningsStore) useCoreStore(store *corestore.Store, now time.Time) (map[string]earningsSymbolState, error) {
+func (s *earningsStore) useCoreStore(store *corestore.Store, now time.Time) (map[string]SymbolState, error) {
 	if s == nil {
 		return nil, errors.New("earnings store: nil store")
 	}
-	doc, ok, err := store.GetStateDocument(context.Background(), earningsAuthorityScope, earningsStateKind)
+	doc, ok, err := store.GetStateDocument(context.Background(), AuthorityScope, earningsStateKind)
 	if err != nil {
 		return nil, fmt.Errorf("read earnings authority: %w", err)
 	}
-	loaded := map[string]earningsSymbolState{}
+	loaded := map[string]SymbolState{}
 	if !ok {
 		raw, err := json.Marshal(earningsPersistEnvelope{Version: earningsPersistVersion, Symbols: loaded})
 		if err != nil {
 			return nil, fmt.Errorf("encode initial earnings authority: %w", err)
 		}
 		doc, err = store.CompareAndSwapStateDocument(context.Background(), corestore.StateDocumentCAS{
-			ScopeKey: earningsAuthorityScope, Kind: earningsStateKind, JSON: raw,
+			ScopeKey: AuthorityScope, Kind: earningsStateKind, JSON: raw,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("initialize earnings authority: %w", err)
@@ -1889,7 +1890,7 @@ func (s *earningsStore) useCoreStore(store *corestore.Store, now time.Time) (map
 				return nil, fmt.Errorf("encode migrated earnings authority: %w", err)
 			}
 			doc, err = store.CompareAndSwapStateDocument(context.Background(), corestore.StateDocumentCAS{
-				ScopeKey: earningsAuthorityScope, Kind: earningsStateKind,
+				ScopeKey: AuthorityScope, Kind: earningsStateKind,
 				ExpectedRevision: doc.Revision, JSON: raw,
 			})
 			if err != nil {
@@ -1905,7 +1906,7 @@ func (s *earningsStore) useCoreStore(store *corestore.Store, now time.Time) (map
 				return nil, fmt.Errorf("encode migrated earnings authority: %w", err)
 			}
 			doc, err = store.CompareAndSwapStateDocument(context.Background(), corestore.StateDocumentCAS{
-				ScopeKey: earningsAuthorityScope, Kind: earningsStateKind,
+				ScopeKey: AuthorityScope, Kind: earningsStateKind,
 				ExpectedRevision: doc.Revision, JSON: raw,
 			})
 			if err != nil {
@@ -1921,7 +1922,7 @@ func (s *earningsStore) useCoreStore(store *corestore.Store, now time.Time) (map
 				return nil, fmt.Errorf("encode migrated earnings authority: %w", err)
 			}
 			doc, err = store.CompareAndSwapStateDocument(context.Background(), corestore.StateDocumentCAS{
-				ScopeKey: earningsAuthorityScope, Kind: earningsStateKind,
+				ScopeKey: AuthorityScope, Kind: earningsStateKind,
 				ExpectedRevision: doc.Revision, JSON: raw,
 			})
 			if err != nil {
@@ -1946,8 +1947,8 @@ func (s *earningsStore) useCoreStore(store *corestore.Store, now time.Time) (map
 
 // loadEvents reads the kept events by symbol from the authority; a cache
 // without one (tests, tools) keeps events in memory only.
-func (s *earningsStore) loadEvents(ctx context.Context) (map[string][]earningsEvent, error) {
-	out := map[string][]earningsEvent{}
+func (s *earningsStore) loadEvents(ctx context.Context) (map[string][]Event, error) {
+	out := map[string][]Event{}
 	if s == nil || s.authority == nil {
 		return out, nil
 	}
@@ -1956,9 +1957,9 @@ func (s *earningsStore) loadEvents(ctx context.Context) (map[string][]earningsEv
 		return nil, fmt.Errorf("read earnings events: %w", err)
 	}
 	for _, row := range rows {
-		out[row.Symbol] = append(out[row.Symbol], earningsEvent{
+		out[row.Symbol] = append(out[row.Symbol], Event{
 			Date: row.Date, Source: row.Source, TimeOfDay: row.TimeOfDay, Estimated: row.Estimated,
-			FirstSeen: row.FirstSeen, LastSeen: row.LastSeen, WithdrawnAt: cloneTimePointer(row.WithdrawnAt),
+			FirstSeen: row.FirstSeen, LastSeen: row.LastSeen, WithdrawnAt: CloneTimePointer(row.WithdrawnAt),
 		})
 	}
 	return out, nil
@@ -1975,8 +1976,8 @@ func (s *earningsStore) commitBound(
 	ctx context.Context,
 	observations []corestore.ObservationInput,
 	now time.Time,
-	build func(authorityRevision int64, receipts []corestore.ObservationReceipt) (map[string]earningsSymbolState, error),
-) (map[string]earningsSymbolState, error) {
+	build func(authorityRevision int64, receipts []corestore.ObservationReceipt) (map[string]SymbolState, error),
+) (map[string]SymbolState, error) {
 	if s == nil {
 		return nil, errors.New("earnings store: nil store")
 	}
@@ -2009,7 +2010,7 @@ func (s *earningsStore) commitBound(
 			return nil, fmt.Errorf("encode earnings authority: %w", err)
 		}
 		saved, err := s.authority.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
-			ScopeKey: earningsAuthorityScope, Kind: earningsStateKind,
+			ScopeKey: AuthorityScope, Kind: earningsStateKind,
 			ExpectedRevision: s.revision, JSON: payload,
 		})
 		if err != nil {
@@ -2019,10 +2020,10 @@ func (s *earningsStore) commitBound(
 		return candidate, nil
 	}
 	update := corestore.StateDocumentCAS{
-		ScopeKey: earningsAuthorityScope, Kind: earningsStateKind,
+		ScopeKey: AuthorityScope, Kind: earningsStateKind,
 		ExpectedRevision: s.revision,
 	}
-	var candidate map[string]earningsSymbolState
+	var candidate map[string]SymbolState
 	saved, _, err := s.authority.CompareAndSwapStateDocumentWithBoundObservations(ctx, update, observations,
 		func(authorityRevision int64, receipts []corestore.ObservationReceipt) ([]byte, error) {
 			var buildErr error
@@ -2046,14 +2047,14 @@ func (s *earningsStore) commitBound(
 	return candidate, nil
 }
 
-func decodeEarningsEnvelopeV1(data []byte, now time.Time, strict bool) (map[string]earningsEntry, error) {
+func decodeEarningsEnvelopeV1(data []byte, now time.Time, strict bool) (map[string]Entry, error) {
 	var env earningsPersistEnvelopeV1
 	var err error
 	if strict {
 		if err := rejectDuplicateJSONKeys(data); err != nil {
 			return nil, fmt.Errorf("decode earnings cache: %w", err)
 		}
-		err = decodeStrictMarketEventJSON(data, &env)
+		err = stateio.DecodeStrictJSON(data, &env)
 	} else {
 		err = json.Unmarshal(data, &env)
 	}
@@ -2069,7 +2070,7 @@ func decodeEarningsEnvelopeV1(data []byte, now time.Time, strict bool) (map[stri
 	if strict && env.Entries == nil {
 		return nil, errors.New("earnings authority has no entries map")
 	}
-	entries := make(map[string]earningsEntry, len(env.Entries))
+	entries := make(map[string]Entry, len(env.Entries))
 	for sym, entry := range env.Entries {
 		if err := validateEarningsRow(sym, entry, now); err != nil {
 			if strict {
@@ -2084,12 +2085,12 @@ func decodeEarningsEnvelopeV1(data []byte, now time.Time, strict bool) (map[stri
 	return entries, nil
 }
 
-func decodeEarningsEnvelopeV2(data []byte, now time.Time) (map[string]earningsSymbolState, error) {
+func decodeEarningsEnvelopeV2(data []byte, now time.Time) (map[string]SymbolState, error) {
 	var env earningsPersistEnvelopeV2
 	if err := rejectDuplicateJSONKeys(data); err != nil {
 		return nil, fmt.Errorf("decode earnings authority: %w", err)
 	}
-	if err := decodeStrictMarketEventJSON(data, &env); err != nil {
+	if err := stateio.DecodeStrictJSON(data, &env); err != nil {
 		return nil, fmt.Errorf("decode earnings authority: %w", err)
 	}
 	if env.Version != earningsPreviousPersistVersion {
@@ -2098,9 +2099,9 @@ func decodeEarningsEnvelopeV2(data []byte, now time.Time) (map[string]earningsSy
 	if env.Symbols == nil {
 		return nil, errors.New("earnings authority has no symbols map")
 	}
-	converted := make(map[string]earningsSymbolState, len(env.Symbols))
+	converted := make(map[string]SymbolState, len(env.Symbols))
 	for symbol, state := range env.Symbols {
-		converted[symbol] = earningsSymbolState{
+		converted[symbol] = SymbolState{
 			Resolution: state.Resolution, Providers: migrateEarningsProviderStates(state.Providers), UpdatedAt: state.UpdatedAt,
 		}
 	}
@@ -2110,12 +2111,12 @@ func decodeEarningsEnvelopeV2(data []byte, now time.Time) (map[string]earningsSy
 	return cloneEarningsSymbols(converted), nil
 }
 
-func decodeEarningsEnvelopeV3(data []byte, now time.Time) (map[string]earningsSymbolState, error) {
+func decodeEarningsEnvelopeV3(data []byte, now time.Time) (map[string]SymbolState, error) {
 	var env earningsPersistEnvelopeV3
 	if err := rejectDuplicateJSONKeys(data); err != nil {
 		return nil, fmt.Errorf("decode earnings authority: %w", err)
 	}
-	if err := decodeStrictMarketEventJSON(data, &env); err != nil {
+	if err := stateio.DecodeStrictJSON(data, &env); err != nil {
 		return nil, fmt.Errorf("decode earnings authority: %w", err)
 	}
 	if env.Version != earningsIdentityPersistVersion {
@@ -2124,9 +2125,9 @@ func decodeEarningsEnvelopeV3(data []byte, now time.Time) (map[string]earningsSy
 	if env.Symbols == nil {
 		return nil, errors.New("earnings authority has no symbols map")
 	}
-	converted := make(map[string]earningsSymbolState, len(env.Symbols))
+	converted := make(map[string]SymbolState, len(env.Symbols))
 	for symbol, state := range env.Symbols {
-		converted[symbol] = earningsSymbolState{
+		converted[symbol] = SymbolState{
 			Resolution: state.Resolution, Providers: migrateEarningsProviderStates(state.Providers),
 			Identity: state.Identity, UpdatedAt: state.UpdatedAt,
 		}
@@ -2137,12 +2138,12 @@ func decodeEarningsEnvelopeV3(data []byte, now time.Time) (map[string]earningsSy
 	return cloneEarningsSymbols(converted), nil
 }
 
-func decodeEarningsEnvelopeV4(data []byte, now time.Time) (map[string]earningsSymbolState, error) {
+func decodeEarningsEnvelopeV4(data []byte, now time.Time) (map[string]SymbolState, error) {
 	var env earningsPersistEnvelope
 	if err := rejectDuplicateJSONKeys(data); err != nil {
 		return nil, fmt.Errorf("decode earnings authority: %w", err)
 	}
-	if err := decodeStrictMarketEventJSON(data, &env); err != nil {
+	if err := stateio.DecodeStrictJSON(data, &env); err != nil {
 		return nil, fmt.Errorf("decode earnings authority: %w", err)
 	}
 	if env.Version != earningsPersistVersion {
@@ -2157,28 +2158,28 @@ func decodeEarningsEnvelopeV4(data []byte, now time.Time) (map[string]earningsSy
 	return cloneEarningsSymbols(env.Symbols), nil
 }
 
-func migrateEarningsProviderStates(legacy map[string]earningsProviderStateLegacy) map[string]earningsProviderState {
+func migrateEarningsProviderStates(legacy map[string]earningsProviderStateLegacy) map[string]ProviderState {
 	if legacy == nil {
 		return nil
 	}
-	providers := make(map[string]earningsProviderState, len(legacy))
+	providers := make(map[string]ProviderState, len(legacy))
 	for provider, state := range legacy {
 		attempt := state.LastAttempt
-		converted := earningsProviderAttempt{
+		converted := ProviderAttempt{
 			Status: attempt.Status, Entry: attempt.Entry, AttemptedAt: attempt.AttemptedAt,
 			CompletedAt: attempt.CompletedAt, NextAttempt: attempt.NextAttempt, LastFailure: attempt.LastFailure,
 		}
-		if provider == earningsNasdaqProvider && attempt.Status == rpc.EarningsStatusFormatChange {
+		if provider == NasdaqProvider && attempt.Status == rpc.EarningsStatusFormatChange {
 			converted.ParserContractVersion = earningsNasdaqParserContractLegacy
 		}
-		providers[provider] = earningsProviderState{LastAttempt: converted, LastGood: state.LastGood}
+		providers[provider] = ProviderState{LastAttempt: converted, LastGood: state.LastGood}
 	}
 	return providers
 }
 
 var errInvalidEarningsIdentityObservation = errors.New("invalid retained earnings identity observation")
 
-func validateEarningsIdentityProofObservations(ctx context.Context, store *corestore.Store, symbols map[string]earningsSymbolState, stateRevision int64) error {
+func validateEarningsIdentityProofObservations(ctx context.Context, store *corestore.Store, symbols map[string]SymbolState, stateRevision int64) error {
 	for _, state := range symbols {
 		if state.Identity == nil || state.Identity.LastNotApplicable == nil {
 			continue
@@ -2188,7 +2189,7 @@ func validateEarningsIdentityProofObservations(ctx context.Context, store *cores
 			return errInvalidEarningsIdentityObservation
 		}
 		observation, found, err := store.ExactDecisionEligibleObservation(ctx, proof.ObservationID,
-			earningsAuthorityScope, earningsIdentityObservationSource, earningsIdentityObservationKind, proof.ObservedAt)
+			AuthorityScope, earningsIdentityObservationSource, earningsIdentityObservationKind, proof.ObservedAt)
 		if err != nil {
 			return fmt.Errorf("%w: authority read failed", errInvalidEarningsIdentityObservation)
 		}
@@ -2201,7 +2202,7 @@ func validateEarningsIdentityProofObservations(ctx context.Context, store *cores
 }
 
 func validEarningsIdentityProofObservation(state earningsIdentityState, proof earningsIdentityProof, observation corestore.Observation) bool {
-	if observation.ID != proof.ObservationID || observation.ScopeKey != earningsAuthorityScope ||
+	if observation.ID != proof.ObservationID || observation.ScopeKey != AuthorityScope ||
 		observation.Source != earningsIdentityObservationSource || observation.Kind != earningsIdentityObservationKind ||
 		observation.ContentType != "application/json" || !observation.DecisionEligible ||
 		!observation.ObservedAt.Equal(proof.ObservedAt) {
@@ -2212,14 +2213,14 @@ func validEarningsIdentityProofObservation(state earningsIdentityState, proof ea
 		return false
 	}
 	var payload earningsIdentityObservationPayload
-	if decodeStrictMarketEventJSON(observation.Payload, &payload) != nil || payload.Version != earningsIdentityObservationVersion {
+	if stateio.DecodeStrictJSON(observation.Payload, &payload) != nil || payload.Version != earningsIdentityObservationVersion {
 		return false
 	}
 	attempt := payload.Attempt
-	if attempt.ConID != proof.ConID || attempt.SecType != "STK" || attempt.Outcome != earningsIdentityNotApplicable ||
+	if attempt.ConID != proof.ConID || attempt.SecType != "STK" || attempt.Outcome != IdentityNotApplicable ||
 		attempt.AttemptedAt.IsZero() || attempt.CompletedAt.IsZero() || attempt.CompletedAt.Before(attempt.AttemptedAt) ||
 		!attempt.CompletedAt.Equal(proof.ObservedAt) || attempt.LastFailure != nil || attempt.NextAttempt == nil ||
-		!attempt.NextAttempt.Equal(attempt.CompletedAt.Add(earningsFreshWindow)) {
+		!attempt.NextAttempt.Equal(attempt.CompletedAt.Add(FreshWindow)) {
 		return false
 	}
 	if state.LastAttempt.LastFailure == nil && !sameEarningsIdentityProofAttempt(state.LastAttempt, attempt) {
@@ -2235,7 +2236,7 @@ func sameEarningsIdentityProofAttempt(a, b earningsIdentityAttempt) bool {
 		a.LastFailure == nil && b.LastFailure == nil
 }
 
-func validateEarningsSymbols(symbols map[string]earningsSymbolState, now time.Time) error {
+func validateEarningsSymbols(symbols map[string]SymbolState, now time.Time) error {
 	for symbol, state := range symbols {
 		canonical := strings.ToUpper(strings.TrimSpace(symbol))
 		if canonical == "" || canonical != symbol || state.Providers == nil || state.UpdatedAt.IsZero() || now.Before(state.UpdatedAt) {
@@ -2260,7 +2261,7 @@ func validateEarningsSymbols(symbols map[string]earningsSymbolState, now time.Ti
 			return errors.New("unresolved earnings state carries a date")
 		}
 		for provider, providerState := range state.Providers {
-			if provider != earningsNasdaqProvider && provider != earningsWSHProvider {
+			if provider != NasdaqProvider && provider != WSHProvider {
 				return errors.New("invalid earnings provider")
 			}
 			if err := validateEarningsProviderState(symbol, provider, providerState, now); err != nil {
@@ -2282,7 +2283,7 @@ func validateEarningsSymbols(symbols map[string]earningsSymbolState, now time.Ti
 	return nil
 }
 
-func legacyWSHNotEntitledAggregate(stored earningsResolution, providers map[string]earningsProviderState, recomputed earningsResolution) bool {
+func legacyWSHNotEntitledAggregate(stored Resolution, providers map[string]ProviderState, recomputed Resolution) bool {
 	observed, exact := earningsNasdaqObservedWithoutSecondOpinion(providers)
 	return stored.Status == rpc.EarningsStatusTransportFailure && stored.Reason == rpc.EarningsStatusTransportFailure &&
 		stored.Entry == nil && !stored.Stale && exact && recomputed.Status == observed &&
@@ -2293,7 +2294,7 @@ func validAggregateEarningsStatus(status string) bool {
 	return validEarningsProviderStatus(status) || status == rpc.EarningsStatusConflictingSources || status == rpc.EarningsStatusNotApplicable
 }
 
-func sameEarningsResolution(a, b earningsResolution) bool {
+func sameEarningsResolution(a, b Resolution) bool {
 	if a.Status != b.Status || a.Reason != b.Reason || a.Stale != b.Stale {
 		return false
 	}
@@ -2303,12 +2304,12 @@ func sameEarningsResolution(a, b earningsResolution) bool {
 	return *a.Entry == *b.Entry
 }
 
-func validateEarningsProviderState(symbol, provider string, state earningsProviderState, now time.Time) error {
+func validateEarningsProviderState(symbol, provider string, state ProviderState, now time.Time) error {
 	attempt := state.LastAttempt
 	if !validEarningsProviderStatus(attempt.Status) || attempt.AttemptedAt.IsZero() || attempt.CompletedAt.IsZero() || attempt.CompletedAt.Before(attempt.AttemptedAt) || now.Before(attempt.CompletedAt) {
 		return errors.New("invalid earnings provider attempt")
 	}
-	if provider == earningsNasdaqProvider {
+	if provider == NasdaqProvider {
 		if !validNasdaqParserContract(attempt.Status, attempt.ParserContractVersion) {
 			return errors.New("invalid earnings Nasdaq parser contract")
 		}
@@ -2326,7 +2327,7 @@ func validateEarningsProviderState(symbol, provider string, state earningsProvid
 		return errors.New("unresolved earnings provider attempt carries a date")
 	}
 	if attempt.Status == rpc.EarningsStatusTransportFailure || attempt.Status == rpc.EarningsStatusFormatChange {
-		if attempt.LastFailure == nil || !validEarningsSourceFailure(*attempt.LastFailure) || !attempt.LastFailure.FailedAt.Equal(attempt.CompletedAt) {
+		if attempt.LastFailure == nil || !ValidSourceFailure(*attempt.LastFailure) || !attempt.LastFailure.FailedAt.Equal(attempt.CompletedAt) {
 			return errors.New("invalid earnings provider failure")
 		}
 	} else if attempt.LastFailure != nil {
@@ -2352,7 +2353,7 @@ func validNasdaqParserContract(status string, version int) bool {
 		// Every exact contract labels its own outcomes coherently, so a
 		// superseded one stays readable; a version this binary never wrote is
 		// not a contract it can vouch for.
-		return version >= earningsNasdaqParserContractFirstExact && version <= earningsNasdaqParserContract
+		return version >= earningsNasdaqParserContractFirstExact && version <= NasdaqParserContract
 	}
 }
 
@@ -2365,16 +2366,16 @@ func validateEarningsIdentityState(state earningsIdentityState, now time.Time) e
 	if attempt.NextAttempt == nil {
 		return errors.New("invalid earnings identity retry")
 	}
-	wantNext := attempt.CompletedAt.Add(earningsFreshWindow)
+	wantNext := attempt.CompletedAt.Add(FreshWindow)
 	if attempt.LastFailure != nil {
-		if attempt.Outcome != earningsIdentityUnknown || !validEarningsSourceFailure(*attempt.LastFailure) ||
+		if attempt.Outcome != IdentityUnknown || !ValidSourceFailure(*attempt.LastFailure) ||
 			!attempt.LastFailure.FailedAt.Equal(attempt.CompletedAt) {
 			return errors.New("invalid earnings identity failure")
 		}
 		if attempt.LastFailure.Stage == rpc.SourceFailureStageWSHContractResolve {
-			wantNext = attempt.CompletedAt.Add(earningsContractResolutionRetry)
+			wantNext = attempt.CompletedAt.Add(ContractResolutionRetry)
 		}
-	} else if attempt.Outcome != earningsIdentityNotApplicable && attempt.Outcome != earningsIdentityIssuer && attempt.Outcome != earningsIdentityUnknown {
+	} else if attempt.Outcome != IdentityNotApplicable && attempt.Outcome != IdentityIssuer && attempt.Outcome != IdentityUnknown {
 		return errors.New("invalid earnings identity outcome")
 	}
 	if !attempt.NextAttempt.Equal(wantNext) {
@@ -2384,22 +2385,22 @@ func validateEarningsIdentityState(state earningsIdentityState, now time.Time) e
 		proof := state.LastNotApplicable
 		if proof.ConID != attempt.ConID || proof.SecType != "STK" || proof.ObservedAt.IsZero() ||
 			now.Before(proof.ObservedAt) || proof.ObservedAt.After(attempt.CompletedAt) || proof.AuthorityRevision <= 0 ||
-			!validAlertRegistryFingerprint(proof.AuthorityFingerprint) || proof.ObservationID <= 0 {
+			!stateio.ValidSHA256Fingerprint(proof.AuthorityFingerprint) || proof.ObservationID <= 0 {
 			return errors.New("invalid earnings identity proof")
 		}
 		if attempt.LastFailure != nil && (attempt.LastFailure.Stage != rpc.SourceFailureStageWSHContractResolve || !attempt.LastFailure.Retryable) {
 			return errors.New("invalid earnings identity proof retention")
 		}
-		if attempt.LastFailure == nil && (attempt.Outcome != earningsIdentityNotApplicable || !proof.ObservedAt.Equal(attempt.CompletedAt)) {
+		if attempt.LastFailure == nil && (attempt.Outcome != IdentityNotApplicable || !proof.ObservedAt.Equal(attempt.CompletedAt)) {
 			return errors.New("invalid earnings identity proof")
 		}
-	} else if attempt.Outcome == earningsIdentityNotApplicable && attempt.LastFailure == nil {
+	} else if attempt.Outcome == IdentityNotApplicable && attempt.LastFailure == nil {
 		return errors.New("missing earnings identity proof")
 	}
 	return nil
 }
 
-func validateEarningsRow(sym string, entry earningsEntry, now time.Time) error {
+func validateEarningsRow(sym string, entry Entry, now time.Time) error {
 	if err := validateEarningsRowShape(sym, entry); err != nil {
 		return err
 	}
@@ -2409,7 +2410,7 @@ func validateEarningsRow(sym string, entry earningsEntry, now time.Time) error {
 	return nil
 }
 
-func validateEarningsRowShape(sym string, entry earningsEntry) error {
+func validateEarningsRowShape(sym string, entry Entry) error {
 	canonical := strings.ToUpper(strings.TrimSpace(sym))
 	if canonical == "" || canonical != sym || nasdaqSymbol(canonical) == "" || entry.ObservedAt.IsZero() {
 		return errors.New("invalid earnings row")
@@ -2427,7 +2428,7 @@ func validateEarningsRowShape(sym string, entry earningsEntry) error {
 }
 
 // save writes only the sealed v1 JSON format used by the cutover importer.
-func (s *earningsStore) save(entries map[string]earningsEntry) error {
+func (s *earningsStore) save(entries map[string]Entry) error {
 	if s.authority != nil {
 		return errors.New("legacy earnings save unavailable after SQLite authority attachment")
 	}
@@ -2462,28 +2463,28 @@ func (s *earningsStore) save(entries map[string]earningsEntry) error {
 	return nil
 }
 
-func migrateEarningsV1(entries map[string]earningsEntry, now time.Time) map[string]earningsSymbolState {
-	symbols := make(map[string]earningsSymbolState, len(entries))
+func migrateEarningsV1(entries map[string]Entry, now time.Time) map[string]SymbolState {
+	symbols := make(map[string]SymbolState, len(entries))
 	for symbol, entry := range entries {
-		next := entry.ObservedAt.Add(earningsFreshWindow)
+		next := entry.ObservedAt.Add(FreshWindow)
 		entryCopy := entry
-		provider := earningsProviderState{
-			LastAttempt: earningsProviderAttempt{
+		provider := ProviderState{
+			LastAttempt: ProviderAttempt{
 				Status: rpc.EarningsStatusDate, Entry: &entryCopy,
 				AttemptedAt: entry.ObservedAt, CompletedAt: entry.ObservedAt, NextAttempt: &next,
 			},
 			LastGood: &entryCopy,
 		}
-		providers := map[string]earningsProviderState{earningsNasdaqProvider: provider}
-		symbols[symbol] = earningsSymbolState{
+		providers := map[string]ProviderState{NasdaqProvider: provider}
+		symbols[symbol] = SymbolState{
 			Resolution: resolveEarningsState(providers, nil, now), Providers: providers, UpdatedAt: now,
 		}
 	}
 	return symbols
 }
 
-func resolvedEarningsEntries(symbols map[string]earningsSymbolState, now time.Time) map[string]earningsEntry {
-	entries := map[string]earningsEntry{}
+func resolvedEarningsEntries(symbols map[string]SymbolState, now time.Time) map[string]Entry {
+	entries := map[string]Entry{}
 	for symbol, state := range symbols {
 		resolution := resolveEarningsState(state.Providers, state.Identity, now)
 		if resolution.Status == rpc.EarningsStatusDate && resolution.Entry != nil {
@@ -2493,32 +2494,32 @@ func resolvedEarningsEntries(symbols map[string]earningsSymbolState, now time.Ti
 	return entries
 }
 
-func cloneEarningsSymbols(in map[string]earningsSymbolState) map[string]earningsSymbolState {
-	out := make(map[string]earningsSymbolState, len(in))
+func cloneEarningsSymbols(in map[string]SymbolState) map[string]SymbolState {
+	out := make(map[string]SymbolState, len(in))
 	for symbol, state := range in {
 		out[symbol] = cloneEarningsSymbolState(state)
 	}
 	return out
 }
 
-func cloneEarningsSymbolState(in earningsSymbolState) earningsSymbolState {
+func cloneEarningsSymbolState(in SymbolState) SymbolState {
 	out := in
 	if in.Resolution.Entry != nil {
 		entry := *in.Resolution.Entry
 		out.Resolution.Entry = &entry
 	}
-	out.Providers = make(map[string]earningsProviderState, len(in.Providers))
+	out.Providers = make(map[string]ProviderState, len(in.Providers))
 	for provider, state := range in.Providers {
 		copyState := state
 		copyState.LastAttempt.Entry = cloneEarningsEntry(state.LastAttempt.Entry)
-		copyState.LastAttempt.NextAttempt = cloneTimePointer(state.LastAttempt.NextAttempt)
+		copyState.LastAttempt.NextAttempt = CloneTimePointer(state.LastAttempt.NextAttempt)
 		copyState.LastAttempt.LastFailure = cloneEarningsSourceFailure(state.LastAttempt.LastFailure)
 		copyState.LastGood = cloneEarningsEntry(state.LastGood)
 		out.Providers[provider] = copyState
 	}
 	if in.Identity != nil {
 		identity := *in.Identity
-		identity.LastAttempt.NextAttempt = cloneTimePointer(in.Identity.LastAttempt.NextAttempt)
+		identity.LastAttempt.NextAttempt = CloneTimePointer(in.Identity.LastAttempt.NextAttempt)
 		identity.LastAttempt.LastFailure = cloneEarningsSourceFailure(in.Identity.LastAttempt.LastFailure)
 		if in.Identity.LastNotApplicable != nil {
 			proof := *in.Identity.LastNotApplicable
@@ -2529,7 +2530,7 @@ func cloneEarningsSymbolState(in earningsSymbolState) earningsSymbolState {
 	return out
 }
 
-func cloneEarningsEntry(entry *earningsEntry) *earningsEntry {
+func cloneEarningsEntry(entry *Entry) *Entry {
 	if entry == nil {
 		return nil
 	}
@@ -2537,7 +2538,7 @@ func cloneEarningsEntry(entry *earningsEntry) *earningsEntry {
 	return &copyEntry
 }
 
-func cloneTimePointer(value *time.Time) *time.Time {
+func CloneTimePointer(value *time.Time) *time.Time {
 	if value == nil {
 		return nil
 	}

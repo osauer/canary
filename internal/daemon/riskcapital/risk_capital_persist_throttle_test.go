@@ -6,6 +6,8 @@ package riskcapital
 import (
 	"testing"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 )
 
 // The equity cache is committed at most once a minute; a forced write (latch,
@@ -15,7 +17,7 @@ func TestRiskCapitalEquityCacheCommitsAtMostOncePerMinute(t *testing.T) {
 	st, _, now := recoveryStore(t)
 	revision := func() int64 {
 		t.Helper()
-		rev, _, ok, err := st.core.StateDocumentDigest(t.Context(), st.scopeKey, stateKindRiskCapital)
+		rev, _, ok, err := st.core.StateDocumentDigest(t.Context(), st.scopeKey, stateio.StateKindRiskCapital)
 		if err != nil || !ok {
 			t.Fatalf("risk capital document: ok=%v err=%v", ok, err)
 		}
@@ -49,7 +51,7 @@ func TestRiskCapitalEquityCacheCommitsAtMostOncePerMinute(t *testing.T) {
 	}
 
 	// Once the minute has passed, a cache-only change commits again.
-	*now = now.Add(riskCapitalPersistEvery + time.Second)
+	*now = now.Add(PersistEvery + time.Second)
 	st.state.LastEquityBase = 242000
 	if err := st.persistLocked(false); err != nil {
 		t.Fatal(err)

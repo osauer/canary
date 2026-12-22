@@ -13,6 +13,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/core"
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -147,11 +148,11 @@ func TestLiveMarksCannotCrossPaperAndLive(t *testing.T) {
 	recordEntryFill(t, srv, "synthetic-live", "synthetic-live-fill", rpc.OrderActionBuy, 100, 100, coreDecisionNow)
 	wantBreach(t, killTrendFund(t, srv, trendFundConID), "the live account beside the paper mark")
 
-	paper, err := liveMarkBindingFor(trendFundID, brokerStateScope{Account: "DU1234567", Mode: rpc.AccountModePaper}, trendFundConID)
+	paper, err := liveMarkBindingFor(trendFundID, stateio.BrokerScope{Account: "DU1234567", Mode: rpc.AccountModePaper}, trendFundConID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	live, err := liveMarkBindingFor(trendFundID, brokerStateScope{Account: "DU1234567", Mode: rpc.AccountModeLive}, trendFundConID)
+	live, err := liveMarkBindingFor(trendFundID, stateio.BrokerScope{Account: "DU1234567", Mode: rpc.AccountModeLive}, trendFundConID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +164,7 @@ func TestLiveMarksCannotCrossPaperAndLive(t *testing.T) {
 	}
 	// A paper mark copied under the live scope is refused, not counted.
 	raw, _ := json.Marshal(liveMark{Version: 2, Strategy: trendFundID, Account: "DU1234567", Mode: rpc.AccountModePaper, ConID: trendFundConID, Session: "2026-08-31", Close: 100, SleeveBudget: 9200})
-	if _, err := srv.coreStore.AppendEvents(t.Context(), []corestore.EventInput{{ScopeKey: live.scopeKey(), EventKey: liveMarkKey(trendFundID, "2026-08-31"), Type: liveMarkType, Action: "mark", Origin: coreEventOriginDaemon, OccurredAt: coreDecisionNow, PayloadJSON: raw}}); err != nil {
+	if _, err := srv.coreStore.AppendEvents(t.Context(), []corestore.EventInput{{ScopeKey: live.scopeKey(), EventKey: liveMarkKey(trendFundID, "2026-08-31"), Type: liveMarkType, Action: "mark", Origin: stateio.CoreEventOriginDaemon, OccurredAt: coreDecisionNow, PayloadJSON: raw}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := srv.liveMarks(t.Context(), live); err == nil || !strings.Contains(err.Error(), "names another account, mode or line") {
@@ -240,7 +241,7 @@ func TestLegacyLiveMarksNeverCount(t *testing.T) {
 	legacy := liveMark{Version: 1, Strategy: trendFundID, Session: "2026-09-30", Close: 80, SleeveBudget: 9200, ScalePct: 25, RecordedAt: coreDecisionNow}
 	raw, _ := json.Marshal(legacy)
 	key := liveMarkKey(trendFundID, legacy.Session)
-	if _, err := srv.coreStore.AppendEvents(t.Context(), []corestore.EventInput{{ScopeKey: legacyLiveMarkScope(trendFundID), EventKey: key, Type: legacyLiveMarkType, Action: "mark", Origin: coreEventOriginDaemon, OccurredAt: coreDecisionNow, PayloadJSON: raw}}); err != nil {
+	if _, err := srv.coreStore.AppendEvents(t.Context(), []corestore.EventInput{{ScopeKey: legacyLiveMarkScope(trendFundID), EventKey: key, Type: legacyLiveMarkType, Action: "mark", Origin: stateio.CoreEventOriginDaemon, OccurredAt: coreDecisionNow, PayloadJSON: raw}}); err != nil {
 		t.Fatal(err)
 	}
 	for _, account := range []string{"DU1234567", "DU7654321"} {

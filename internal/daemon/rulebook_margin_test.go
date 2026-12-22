@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -107,20 +108,20 @@ func TestRulebookMarginInputsReadOnlyReportedFields(t *testing.T) {
 // Rule 19 is a canonical alert row: an act reading opens an episode under
 // rulebook_margin_headroom, and it rests on the account source alone.
 func TestAlertShadowRulebookCarriesMarginHeadroom(t *testing.T) {
-	if n, ok := alertShadowCanonicalRulebookRow(risk.RuleMarginHeadroom); !ok || n != 19 {
+	if n, ok := alertshadow.CanonicalRulebookRow(risk.RuleMarginHeadroom); !ok || n != 19 {
 		t.Fatalf("canonical row = %d %v", n, ok)
 	}
-	if got := alertShadowRulebookHealthRelevance[risk.RuleMarginHeadroom]; !slices.Equal(got, []string{"account"}) {
+	if got := alertshadow.RulebookHealthRelevance[risk.RuleMarginHeadroom]; !slices.Equal(got, []string{"account"}) {
 		t.Fatalf("relevance = %v", got)
 	}
 	now := time.Date(2026, 9, 30, 12, 0, 0, 0, time.UTC)
-	result := rulebookModeTestResult(now)
+	result := alertshadow.RulebookModeTestResult(now)
 	i := slices.IndexFunc(result.Rules, func(r risk.RuleRow) bool { return r.ID == risk.RuleMarginHeadroom })
 	if i < 0 || len(result.Rules) != len(risk.RuleIDs()) {
 		t.Fatalf("canonical rows %d, rule 19 at %d", len(result.Rules), i)
 	}
 	result.Rules[i].Status = risk.RuleStatusAct
-	got := alertShadowMapRulebook(alertShadowBrokerScopeForTest("redacted", "paper"), result, now)
+	got := alertshadow.MapRulebook(alertshadow.BrokerScopeForTest("redacted", "paper"), result, now)
 	if !got.Covered || len(got.Observations) != 1 || got.Observations[0].PresentationCode != rpc.AlertPresentationRulebookMarginHeadroom ||
 		got.Observations[0].Severity != rpc.AlertSeverityAct {
 		t.Fatalf("batch = %+v", got)

@@ -15,6 +15,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/config"
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 )
 
 // mandateDefaultsBase is a complete current constitution with an active
@@ -260,7 +261,7 @@ func TestASecondDefaultsBatchWritesOnlyItsOwnTables(t *testing.T) {
 	}
 	core := openTestCoreStore(t, db)
 	raw, _ := json.Marshal(map[string]time.Time{path: time.Date(2026, 10, 29, 7, 6, 0, 0, time.UTC)})
-	if _, err := core.CompareAndSwapStateDocument(context.Background(), corestore.StateDocumentCAS{ScopeKey: daemonStateScope, Kind: stateKindMandateDefaults, JSON: raw}); err != nil {
+	if _, err := core.CompareAndSwapStateDocument(context.Background(), corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: stateKindMandateDefaults, JSON: raw}); err != nil {
 		t.Fatal(err)
 	}
 	core.Close()

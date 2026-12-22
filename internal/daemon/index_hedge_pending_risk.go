@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v4/internal/mandate"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -181,7 +182,7 @@ func indexHedgeSaleRefusal(before *mandate.Verdict, after mandate.Verdict, ccy s
 	case after.HedgeFallBase() < -mandateReductionEpsilon || fall >= before.Stresses.IndexLossBase-mandateReductionEpsilon:
 		return &hedgeSaleBar{"index_hedge_past_neutral", "pass neutral or not reduce the loss in the index fall"}
 	case rise > max(0, before.Stresses.IndexRiseLossBase)+mandateReductionEpsilon:
-		return &hedgeSaleBar{"index_hedge_rise_loss", fmt.Sprintf("lose %s in a %g%% index rise", mandateMoney(rise, ccy), mandate.IndexShockPct)}
+		return &hedgeSaleBar{"index_hedge_rise_loss", fmt.Sprintf("lose %s in a %g%% index rise", riskcapital.FormatMoney(rise, ccy), mandate.IndexShockPct)}
 	}
 	return nil
 }

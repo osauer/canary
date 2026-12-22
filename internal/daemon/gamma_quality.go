@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -85,7 +86,7 @@ func buildGammaSignalQuality(c *rpc.GammaZeroComputed, now time.Time) rpc.GammaS
 	}
 	q.AsOf = c.AsOf
 	q.SessionKey = gammaQualitySessionKey(c.AsOf)
-	q.CurrentSessionKey = nySessionKey(now)
+	q.CurrentSessionKey = stateio.NYSessionKey(now)
 	q.Coverage = gammaQualityCoverage(c)
 	if !c.AsOf.IsZero() && now.After(c.AsOf) {
 		q.AgeSeconds = int64(now.Sub(c.AsOf).Seconds())
@@ -674,7 +675,7 @@ func gammaQualitySessionKey(t time.Time) string {
 	if t.IsZero() {
 		return ""
 	}
-	return nySessionKey(t)
+	return stateio.NYSessionKey(t)
 }
 
 func gammaSignUsable(sign string) bool {

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -21,7 +22,7 @@ func TestBudgetHoldingLocksRetainExposureAndSelectUnlockedLines(t *testing.T) {
 				policy, input, book, locked = budgetPlanPolicy(rpc.BudgetReductionModeActive, 1e9), budgetPlanInput(), budgetPlanBook(), 701
 			}
 			run := func() ([]rpc.TradeProposal, *rpc.TradeProposalBudgetStatus) {
-				return e.budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, input, nil, book, rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, optionExitTestTime())
+				return e.budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, input, nil, book, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, optionExitTestTime())
 			}
 			before, statusBefore := run()
 			if _, ok := budgetRowsByConID(before)[locked]; !ok {
@@ -56,11 +57,11 @@ func TestBudgetHoldingLocksRetainExposureAndSelectUnlockedLines(t *testing.T) {
 
 func TestBudgetHoldingLocksUnreadableFailsClosed(t *testing.T) {
 	s, core, _ := watchlistServer(t)
-	if _, err := core.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: daemonStateScope, Kind: stateKindHoldingLocks, JSON: []byte(`{"version":1,"locks":null}`)}); err != nil {
+	if _, err := core.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: stateKindHoldingLocks, JSON: []byte(`{"version":1,"locks":null}`)}); err != nil {
 		t.Fatal(err)
 	}
 	e := &proposalEngine{server: s}
-	rows, status := e.budgetReductionProposals(budgetTestPolicy(rpc.BudgetReductionModeActive, 20, 15), rpc.ProtectionPolicyStatus{}, budgetLatchedInput(), nil, budgetTestBook(), rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, optionExitTestTime())
+	rows, status := e.budgetReductionProposals(budgetTestPolicy(rpc.BudgetReductionModeActive, 20, 15), rpc.ProtectionPolicyStatus{}, budgetLatchedInput(), nil, budgetTestBook(), rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, optionExitTestTime())
 	if len(rows) != 0 || len(status.Plan) != 0 || len(status.Candidates) != 0 || !strings.Contains(status.Reason, "locked holdings") {
 		t.Fatalf("unreadable keep list did not hold budget sweep: rows=%d status=%+v", len(rows), status)
 	}
@@ -78,14 +79,14 @@ func TestBudgetHoldingLocksAutomaticAdmissionAndRevalidation(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			rig := newAutomaticTestRig(t, `pre_authorised = ["budget_reduction", "trailing_stop"]`)
 			rig.server.coreStore = rig.core
-			rows, _ := (&proposalEngine{}).budgetReductionProposals(budgetTestPolicy(rpc.BudgetReductionModeActive, 20, 15), rpc.ProtectionPolicyStatus{}, budgetLatchedInput(), nil, budgetTestBook(), rpc.TradeProposalSourceFingerprints{}, nil, brokerStateScope{}, rig.now)
+			rows, _ := (&proposalEngine{}).budgetReductionProposals(budgetTestPolicy(rpc.BudgetReductionModeActive, 20, 15), rpc.ProtectionPolicyStatus{}, budgetLatchedInput(), nil, budgetTestBook(), rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, rig.now)
 			prop := rows[0]
 			revision := rig.install(prop)
 			rig.cycle()
 			rec := rig.record(prop.Key, revision)
 			rig.notice(rec)
 			prop.Revision = revision
-			rig.server.brokerWrites.automaticGrant.Store(&automaticWriteGrant{Key: prop.Key, Revision: revision, Bucket: preAuthorisedBucketBudgetReduction, Quantity: prop.Quantity})
+			rig.server.brokerWrites.automaticGrant.Store(&automaticWriteGrant{Key: prop.Key, Revision: revision, Bucket: rpc.PreAuthorisedBucketBudgetReduction, Quantity: prop.Quantity})
 			defer rig.server.brokerWrites.automaticGrant.Store(nil)
 			if blockers := rig.engine.automaticSubmitBlockers(prop); len(blockers) != 0 {
 				t.Fatalf("precondition: unlocked budget refused: %+v", blockers)
@@ -93,7 +94,7 @@ func TestBudgetHoldingLocksAutomaticAdmissionAndRevalidation(t *testing.T) {
 			wantCode := "holding_locked"
 			if unreadable {
 				wantCode = "holding_locks_unavailable"
-				if _, err := rig.core.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: daemonStateScope, Kind: stateKindHoldingLocks, JSON: []byte(`{"version":1,"locks":null}`)}); err != nil {
+				if _, err := rig.core.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: stateKindHoldingLocks, JSON: []byte(`{"version":1,"locks":null}`)}); err != nil {
 					t.Fatal(err)
 				}
 			} else if _, err := replaceHoldingLocks(t, rig.server, []rpc.HoldingLock{{ConID: prop.Contract.ConID, Symbol: "SYN", Role: rpc.HoldingLockRoleCore}}, 0, "budget-after-notice"); err != nil {
@@ -107,7 +108,7 @@ func TestBudgetHoldingLocksAutomaticAdmissionAndRevalidation(t *testing.T) {
 			}
 			protective := rig.stopProposal()
 			protective.Contract.ConID = prop.Contract.ConID
-			if rig.engine.automaticBucket(protective) != preAuthorisedBucketTrailingStop {
+			if rig.engine.automaticBucket(protective) != rpc.PreAuthorisedBucketTrailingStop {
 				t.Error("budget lock changed protective stop authority")
 			}
 			rig.engine.reconcileAutomatic(t.Context())

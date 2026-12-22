@@ -16,6 +16,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/broker"
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
@@ -331,7 +332,7 @@ func (s *fxRateStore) useCoreStore(store *corestore.Store, now time.Time) (map[s
 	if s == nil {
 		return nil, errors.New("fx rate store: nil store")
 	}
-	raw, ok, err := loadMarketState(store, fxAuthorityScope, fxStateKind)
+	raw, ok, err := stateio.LoadMarketState(store, fxAuthorityScope, fxStateKind)
 	if err != nil {
 		return nil, fmt.Errorf("read FX authority: %w", err)
 	}
@@ -415,7 +416,7 @@ func (s *fxRateStore) save(rates map[string]fxCachedRate) error {
 		if err != nil {
 			return fmt.Errorf("encode FX metadata: %w", err)
 		}
-		return saveMarketState(s.authority, fxAuthorityScope, fxStateKind, corestore.ObservationInput{
+		return stateio.SaveMarketState(s.authority, fxAuthorityScope, fxStateKind, corestore.ObservationInput{
 			ScopeKey: fxAuthorityScope, Source: fxObservationSource, Kind: fxObservationKind,
 			ObservedAt: observedAt, ContentType: "application/json", Payload: payload, MetadataJSON: metadata, DecisionEligible: true,
 		})

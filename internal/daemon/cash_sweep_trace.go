@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -25,7 +26,7 @@ type cashSweepTraceState struct {
 	Recent []rpc.CashSweepDecisionTrace `json:"recent"`
 }
 
-func (e *proposalEngine) persistCashSweepTrace(ctx context.Context, policy protectionPolicy, sources rpc.TradeProposalSourceFingerprints, scope brokerStateScope, now time.Time, st *rpc.TradeProposalCashSweepStatus) error {
+func (e *proposalEngine) persistCashSweepTrace(ctx context.Context, policy protectionPolicy, sources rpc.TradeProposalSourceFingerprints, scope stateio.BrokerScope, now time.Time, st *rpc.TradeProposalCashSweepStatus) error {
 	if e == nil || e.store == nil {
 		return errors.New("sweep SQLite authority unavailable")
 	}
@@ -128,7 +129,7 @@ func (e *proposalEngine) persistCashSweepTrace(ctx context.Context, policy prote
 }
 
 // cashSweepTraceScopeKey is the state document key of one scope's trace.
-func cashSweepTraceScopeKey(scope brokerStateScope) string {
+func cashSweepTraceScopeKey(scope stateio.BrokerScope) string {
 	scopeHash := sha256.Sum256([]byte(scope.KeyAccount() + "|" + scope.Mode))
 	return "cash_sweep:" + hex.EncodeToString(scopeHash[:])
 }

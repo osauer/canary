@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/flexstmt"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
@@ -134,7 +135,7 @@ func (s *Server) handleOpportunitiesExercises(ctx context.Context) (*rpc.Exercis
 	return out, nil
 }
 
-func (s *Server) exercisePositionsReflected(ctx context.Context, scope brokerStateScope, record pendingExerciseRecord) (daemonBrokerEvidenceBinding, error) {
+func (s *Server) exercisePositionsReflected(ctx context.Context, scope stateio.BrokerScope, record pendingExerciseRecord) (daemonBrokerEvidenceBinding, error) {
 	binding, ok := s.captureOrderIntegrityEvidenceBinding()
 	if !ok && s.testSeams.reduceFillSnapshotForTest != nil && s.testSeams.stableBrokerEvidenceForTest != nil {
 		binding.scope, ok = scope, true
@@ -180,7 +181,7 @@ func (s *Server) handleOpportunitiesReconcileExercise(ctx context.Context, req *
 		return nil, err
 	}
 	for _, resolved := range resolutions.Resolutions {
-		if resolved.RequestRef == p.RequestRef && sameBrokerScope(recordScope(resolved.Broker, resolved.Account, resolved.Mode), scope) {
+		if resolved.RequestRef == p.RequestRef && sameBrokerScope(stateio.RecordScope(resolved.Broker, resolved.Account, resolved.Mode), scope) {
 			if resolved.Revision != p.Revision || resolved.EvidenceID != p.EvidenceID {
 				return nil, errBadRequest("exercise was resolved with different evidence or revision")
 			}
@@ -234,7 +235,7 @@ func (s *Server) handleOpportunitiesReconcileExercise(ctx context.Context, req *
 	}
 	receipt, _ := json.Marshal(resolution)
 	committed, err := s.withStableBrokerEvidence(binding, func() error {
-		_, _, persistErr := s.coreStore.CompareAndSwapStateDocumentWithEvents(ctx, corestore.StateDocumentCAS{ScopeKey: daemonStateScope, Kind: exerciseResolutionKind, ExpectedRevision: revision, ExpectedHead: &snapshot.Head, JSON: raw}, []corestore.EventInput{{ScopeKey: daemonStateScope, EventKey: "exercise-resolved:" + selected.Event.PreviewTokenID, Type: "exercise_resolved", Action: coreEventActionUpdate, Origin: rpc.OrderOriginHumanTTY, OccurredAt: resolution.At, PayloadJSON: receipt}})
+		_, _, persistErr := s.coreStore.CompareAndSwapStateDocumentWithEvents(ctx, corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: exerciseResolutionKind, ExpectedRevision: revision, ExpectedHead: &snapshot.Head, JSON: raw}, []corestore.EventInput{{ScopeKey: stateio.DaemonStateScope, EventKey: "exercise-resolved:" + selected.Event.PreviewTokenID, Type: "exercise_resolved", Action: coreEventActionUpdate, Origin: rpc.OrderOriginHumanTTY, OccurredAt: resolution.At, PayloadJSON: receipt}})
 		return persistErr
 	})
 	if !committed && err == nil {
