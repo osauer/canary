@@ -461,8 +461,12 @@ func TestSimulatedTWSStagedStockBuyCountsInStockEntryAdmission(t *testing.T) {
 	if before.Quantity <= 0 || before.Cash == nil || before.Cash.Committed != 0 {
 		t.Fatalf("SYNA before anything waits: %d, cash %+v, blockers %+v", before.Quantity, before.Cash, before.Blockers)
 	}
-	// Stage 60 SYNB under the book's room: an Add review without warnings.
-	const qty, limit = 60, 119.50 // under the bid: once transmitted it works, unfilled
+	// Stage 30 SYNB under the book's room: an Add review without warnings.
+	// The index put is 30 to 32 percent of the 30,000 gross long, by weekday;
+	// 3,600 more dilutes it to 26.8 at the least. Sixty shares took it to 24.2
+	// to 25.8, across the band's floor of 25, and the review warned on some
+	// weekdays.
+	const qty, limit = 30, 119.50 // under the bid: once transmitted it works, unfilled
 	l := limit
 	review, rerr := dispatchJSON[rpc.OrderPreviewResult](t, d.srv, rpc.MethodOrderPreview, rpc.OrderPreviewParams{Stage: true, Action: "BUY",
 		Contract: rpc.ContractParams{Symbol: "SYNB", SecType: "STK", Exchange: "SMART", Currency: "USD"}, Quantity: qty,
@@ -483,7 +487,7 @@ func TestSimulatedTWSStagedStockBuyCountsInStockEntryAdmission(t *testing.T) {
 	if after.Cash == nil || after.Cash.Committed < qty*limit || after.Quantity >= before.Quantity {
 		t.Fatalf("SYNA beside a waiting staged SYNB buy: %d (was %d), cash %+v; the waiting buy was not counted", after.Quantity, before.Quantity, after.Cash)
 	}
-	t.Logf("SYNA --max: %d alone, %d beside 60 waiting SYNB (committed %.2f)", before.Quantity, after.Quantity, after.Cash.Committed)
+	t.Logf("SYNA --max: %d alone, %d beside %d waiting SYNB (committed %.2f)", before.Quantity, after.Quantity, qty, after.Cash.Committed)
 	// The person transmits it. It works at the broker now, an order Canary
 	// did not send, so no journal send attempt carries its commission bound;
 	// the staging record does, and the next Add counts the working buy once,

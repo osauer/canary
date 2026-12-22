@@ -54,5 +54,10 @@ func TestIndexProtectionInsideTheCalmBandOnEveryHour(t *testing.T) {
 		if ratio < band.HedgeBandMinPct || ratio > band.HedgeBandMaxPct {
 			t.Errorf("%s (%s): protection %.1f%% of gross long, outside %v-%v (put %s)", now.Format(time.DateTime), now.Weekday(), ratio, band.HedgeBandMinPct, band.HedgeBandMaxPct, put.Expiry)
 		}
+		// The staging scenario buys 3,600 of stock on this book and expects a
+		// review without warnings, so the diluted protection stays inside too.
+		if diluted := 100 * short / (shares.Quantity*long.Price + 3600); diluted < band.HedgeBandMinPct {
+			t.Errorf("%s (%s): protection %.1f%% of gross long after a 3,600 buy, under %v", now.Format(time.DateTime), now.Weekday(), diluted, band.HedgeBandMinPct)
+		}
 	}
 }
