@@ -75,7 +75,7 @@ func (s *Server) mandateStatusSince(ctx context.Context, status string, at time.
 	previous := clock.doc
 	clock.doc = mandateStatusDocV1{Version: mandateStatusDocVer, Status: status, Since: at.UTC()}
 	if previous.Status != "" && s.policies.riskCapital != nil {
-		s.policies.riskCapital.AppendRiskPolicyJournal(map[string]any{
+		s.policies.riskCapital.QueueGovernanceEvent(map[string]any{
 			"version": 1, "at": at.UTC(), "kind": "mandate_status_changed",
 			"from": previous.Status, "to": status, "held_seconds": int64(at.Sub(previous.Since) / time.Second),
 		})

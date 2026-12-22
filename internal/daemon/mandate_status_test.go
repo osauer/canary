@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -76,5 +77,54 @@ func TestMandateVerdictCarriesStatusSince(t *testing.T) {
 	res = srv.evaluateMandate(t.Context(), false)
 	if res.Verdict.Status != mandate.StatusUnknown || !res.StatusSince.Equal(later) {
 		t.Fatalf("unknown verdict since %s, want %s (%s)", res.StatusSince, later, res.Verdict.Status)
+	}
+}
+
+// A status change is journaled beside whatever else the capital store is
+// recording. An entry written while another commit is in flight must neither
+// race it nor be dropped with the batch that commit clears.
+func TestMandateStatusChangesSurviveConcurrentGovernanceWrites(t *testing.T) {
+	store, _, now := recoveryStore(t)
+	core, at := store.CoreStoreForTest(), *now
+	scope := testLiveObserveScope
+	record := func(i int) {
+		if err := store.RecordGovernanceEventForScope(map[string]any{"version": 1, "at": at, "kind": "other", "n": i}, scope); err != nil {
+			t.Error(err)
+		}
+	}
+	record(-1) // selects the scope
+	s := &Server{coreStore: core, logger: NewLogger(&bytes.Buffer{}, "error")}
+	s.policies.riskCapital = store
+	s.mandateStatusSince(t.Context(), mandate.StatusWithin, at)
+
+	const changes = 40
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for i := range changes {
+			record(i)
+		}
+	})
+	for i := range changes {
+		status := mandate.StatusUnknown
+		if i%2 == 1 {
+			status = mandate.StatusWithin
+		}
+		s.mandateStatusSince(t.Context(), status, at.Add(time.Duration(i+1)*time.Minute))
+	}
+	wg.Wait()
+	record(changes) // commits anything still queued
+
+	payloads, err := store.GovernanceEventPayloadsForScope(t.Context(), scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := 0
+	for _, raw := range payloads {
+		if bytes.Contains(raw, []byte("mandate_status_changed")) {
+			kept++
+		}
+	}
+	if kept != changes {
+		t.Fatalf("%d of %d status changes reached the journal", kept, changes)
 	}
 }

@@ -152,7 +152,7 @@ type SQLiteDocument struct {
 }
 
 // Store is the runtime authority for capital facts. Its methods lock for
-// themselves, except AppendRiskPolicyJournal, whose caller holds the lock.
+// themselves.
 type Store struct {
 	mu                     sync.Mutex
 	now                    func() time.Time
@@ -513,8 +513,20 @@ func (st *Store) appendCapitalEvent(ev CapitalEventV1) error {
 	return appendCapitalEvent(ev)
 }
 
-// AppendRiskPolicyJournal journals one governance event.
-func (st *Store) AppendRiskPolicyJournal(entry map[string]any) {
+// QueueGovernanceEvent journals one governance fact with the store's next
+// commit. Use RecordGovernanceEventForScope for an act that must be durable
+// before the caller continues.
+func (st *Store) QueueGovernanceEvent(entry map[string]any) {
+	if st == nil {
+		return
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	st.appendPolicyJournalLocked(entry)
+}
+
+// appendPolicyJournalLocked queues one governance event; the caller holds mu.
+func (st *Store) appendPolicyJournalLocked(entry map[string]any) {
 	if st != nil && st.core != nil {
 		raw, err := json.Marshal(entry)
 		if err == nil {
@@ -879,7 +891,7 @@ func (st *Store) ObserveWithValuationAndSession(equityBase float64, pnl MandateP
 		st.state.AccountMode = scope.Mode
 		st.state.Broker = scope.BrokerField()
 		force = true
-		st.AppendRiskPolicyJournal(map[string]any{
+		st.appendPolicyJournalLocked(map[string]any{
 			"version": 1, "at": now.UTC(), "kind": "capital_state_scoped",
 			"account": scope.Account, "account_mode": scope.Mode,
 			"policy_fingerprint": ConstitutionFingerprint(c),
@@ -932,7 +944,7 @@ func (st *Store) ObserveWithValuationAndSession(equityBase float64, pnl MandateP
 		// state that a single bad equity observation (e.g. a reconnect-window
 		// glitch) can poison, and an unexplained jump must be diagnosable
 		// after the fact from the journal alone.
-		st.AppendRiskPolicyJournal(map[string]any{
+		st.appendPolicyJournalLocked(map[string]any{
 			"version": 1, "at": now.UTC(), "kind": "adjusted_peak_advanced",
 			"from_base": st.state.AdjustedPeakBase, "to_base": adjusted,
 			"seed": !st.state.Seeded, "equity_base": equityBase, "equity_as_of": asOf.UTC(),
@@ -959,7 +971,7 @@ func (st *Store) ObserveWithValuationAndSession(equityBase float64, pnl MandateP
 		if mark, _, ok := st.mandateBrakeMarkLocked(c); ok {
 			entry["mandate_peak_base"] = mark
 		}
-		st.AppendRiskPolicyJournal(entry)
+		st.appendPolicyJournalLocked(entry)
 		st.state.BrakePeakFromMandate = fromMandate
 		force = true
 	}
@@ -975,7 +987,7 @@ func (st *Store) ObserveWithValuationAndSession(equityBase float64, pnl MandateP
 		if (recovery.Tier == risk.CapitalTierOK || recovery.Tier == risk.CapitalTierWarn) &&
 			recovery.ConsumedPct != nil && !math.IsNaN(*recovery.ConsumedPct) && !math.IsInf(*recovery.ConsumedPct, 0) &&
 			c.Drawdown.BlockConsumedPct != nil && *recovery.ConsumedPct < *c.Drawdown.BlockConsumedPct {
-			st.AppendRiskPolicyJournal(map[string]any{
+			st.appendPolicyJournalLocked(map[string]any{
 				"version": 1, "at": now.UTC(), "kind": "drawdown_latch_recovered",
 				"latched_at": st.state.LatchedAt, "episode_seq": st.state.LatchEpisodeSeq,
 				"was_provisional": st.state.LatchProvisional, "latch_consumed_pct": st.state.LatchConsumedPct,
@@ -1002,7 +1014,7 @@ func (st *Store) ObserveWithValuationAndSession(equityBase float64, pnl MandateP
 		st.state.LatchProvisional = true
 		st.state.LatchEquityBase = equityBase
 		force = true
-		st.AppendRiskPolicyJournal(map[string]any{
+		st.appendPolicyJournalLocked(map[string]any{
 			"version": 1, "at": now.UTC(), "kind": "drawdown_block_latched",
 			"consumed_pct": *v.ConsumedPct, "enforcement": constitutionEnforcement(c),
 			"provisional":        true,
@@ -1010,7 +1022,7 @@ func (st *Store) ObserveWithValuationAndSession(equityBase float64, pnl MandateP
 		})
 	}
 	if prev := st.state.LastTier; prev != v.Tier {
-		st.AppendRiskPolicyJournal(map[string]any{
+		st.appendPolicyJournalLocked(map[string]any{
 			"version": 1, "at": now.UTC(), "kind": "capital_tier", "from": prev, "to": v.Tier,
 			"policy_fingerprint": ConstitutionFingerprint(c),
 		})
@@ -1049,7 +1061,7 @@ func (st *Store) journalScopeRejectionLocked(scope stateio.BrokerScope, equityBa
 		return
 	}
 	st.scopeRejectionsJournaled[key] = true
-	st.AppendRiskPolicyJournal(map[string]any{
+	st.appendPolicyJournalLocked(map[string]any{
 		"version": 1, "at": now.UTC(), "kind": "equity_observation_rejected",
 		"reason": reason, "observed_account": scope.Account, "observed_mode": scope.Mode,
 		"bound_account": st.state.AccountID, "equity_base": equityBase, "equity_as_of": asOf.UTC(),
@@ -1100,7 +1112,7 @@ func (st *Store) CorrectPeakForScope(peakBase float64, peakAsOf time.Time, sourc
 	} else {
 		st.state.PeakAsOf = now
 	}
-	st.AppendRiskPolicyJournal(map[string]any{
+	st.appendPolicyJournalLocked(map[string]any{
 		"version": 1, "at": now, "kind": "adjusted_peak_corrected",
 		"from_base": from, "to_base": peakBase, "source": source, "reason": reason,
 		"peak_as_of": st.state.PeakAsOf, "latch_untouched": st.state.BlockLatched,
@@ -1380,7 +1392,7 @@ func (st *Store) resolveProvisionalLatchLocked(snap StatementCapitalSnapshot, c 
 		entry["kind"] = "drawdown_latch_promoted"
 		st.state.LatchProvisional = false
 	}
-	st.AppendRiskPolicyJournal(entry)
+	st.appendPolicyJournalLocked(entry)
 }
 
 // resolveLegacyLatchLocked decides a latch engaged before the two-stage
@@ -1429,7 +1441,7 @@ func (st *Store) resolveLegacyLatchLocked(snap StatementCapitalSnapshot, c *risk
 	if pct >= *c.Drawdown.BlockConsumedPct {
 		return // not explained: the latch stays durable, human path unchanged
 	}
-	st.AppendRiskPolicyJournal(map[string]any{
+	st.appendPolicyJournalLocked(map[string]any{
 		"version": 1, "at": st.now().UTC(), "kind": "drawdown_latch_backfill_dissolved",
 		"latched_at": st.state.LatchedAt, "latch_consumed_pct": st.state.LatchConsumedPct,
 		"coverage_to": snap.CoverageTo, "statement_equity_day": day,
@@ -1609,7 +1621,7 @@ func (st *Store) grantOverride(p rpc.OverrideParams, c *risk.Constitution, scope
 		entry["granted_from"], entry["verified"], entry["terms_id"], entry["desk_action_id"] = rec.GrantedFrom, rec.Verified, rec.TermsID, g.DeskActionID
 	}
 	st.state.Overrides = append(st.state.Overrides, rec)
-	st.AppendRiskPolicyJournal(entry)
+	st.appendPolicyJournalLocked(entry)
 	if err := st.persistLocked(true); err != nil {
 		return rpc.OverrideRecord{}, false, err
 	}
@@ -1650,7 +1662,7 @@ func (st *Store) ResetDrawdownForScope(reason string, c *risk.Constitution, scop
 		st.state.PeakAsOf = st.state.LastEquityAsOf
 		st.state.Seeded = true
 	}
-	st.AppendRiskPolicyJournal(map[string]any{
+	st.appendPolicyJournalLocked(map[string]any{
 		"version": 1, "at": now, "kind": "drawdown_reset", "reason": reason,
 		"was_latched": wasLatched, "was_provisional": wasProvisional,
 		"policy_fingerprint": ConstitutionFingerprint(c),
@@ -1912,7 +1924,7 @@ func (st *Store) ActiveOverridesForScope(scope stateio.BrokerScope) []rpc.Overri
 		if o.Active && now.After(o.ExpiresAt) {
 			o.Active = false
 			changed = true
-			st.AppendRiskPolicyJournal(map[string]any{
+			st.appendPolicyJournalLocked(map[string]any{
 				"version": 1, "at": now.UTC(), "kind": "override_expired", "id": o.ID, "control": o.Control,
 			})
 		}
@@ -2292,7 +2304,7 @@ func (st *Store) RecordGovernanceEventForScope(entry map[string]any, scope state
 			return err
 		}
 	}
-	st.AppendRiskPolicyJournal(entry)
+	st.appendPolicyJournalLocked(entry)
 	return st.persistLocked(true)
 }
 

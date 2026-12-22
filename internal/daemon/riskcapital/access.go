@@ -179,7 +179,7 @@ func (st *Store) RetainReconValuation(rep *rpc.ReconResult, scope stateio.Broker
 	if st.state.LastValuationReportID == rep.ReportID {
 		return nil
 	}
-	st.AppendRiskPolicyJournal(map[string]any{"version": 1, "kind": "recon_valuation_evaluated", "at": st.now().UTC(), "report_id": rep.ReportID, "equity": rep.Equity})
+	st.appendPolicyJournalLocked(map[string]any{"version": 1, "kind": "recon_valuation_evaluated", "at": st.now().UTC(), "report_id": rep.ReportID, "equity": rep.Equity})
 	st.state.LastValuationReportID = rep.ReportID
 	return st.persistLocked(true)
 }

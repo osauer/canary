@@ -192,7 +192,7 @@ func (st *Store) ObserveOwnerSleeveStop(c *risk.Constitution, scope stateio.Brok
 		m = &mandateOwnerSleeveStateV1{Version: mandateOwnerSleeveStateVer, StartedAt: c.Mandate.StartedAt, Seeded: true,
 			HWMAdjusted: book.HWMAdjustedEquity, HWMAsOf: book.HWMAsOf, Marks: marks, LastAt: now}
 		st.state.OwnerSleeve = m
-		st.AppendRiskPolicyJournal(map[string]any{
+		st.appendPolicyJournalLocked(map[string]any{
 			"version": 1, "at": now.UTC(), "kind": "mandate_owner_stop_started", "started_at": m.StartedAt, "stop_pct": stopPct,
 			"hwm_adjusted_base": m.HWMAdjusted, "machine_legs": len(marks), "policy_fingerprint": ConstitutionFingerprint(c),
 		})
@@ -211,7 +211,7 @@ func (st *Store) ObserveOwnerSleeveStop(c *risk.Constitution, scope stateio.Brok
 		m.PendingHigh = math.Min(m.PendingHigh, adjusted)
 	default:
 		to := math.Min(m.PendingHigh, adjusted)
-		st.AppendRiskPolicyJournal(map[string]any{
+		st.appendPolicyJournalLocked(map[string]any{
 			"version": 1, "at": now.UTC(), "kind": "mandate_owner_hwm_advanced", "from_base": m.HWMAdjusted, "to_base": to,
 			"machine_pnl_base": m.MachinePnL, "policy_fingerprint": ConstitutionFingerprint(c),
 		})
@@ -238,13 +238,13 @@ func (st *Store) ObserveOwnerSleeveStop(c *risk.Constitution, scope stateio.Brok
 	case !engaged && out.DrawdownPct >= stopPct:
 		use := MandateOwnerUse(v)
 		m.EngagedAt, m.UseAtStop, m.TargetUse, m.Held = now, use, mandate.SleeveStopHalf*use, false
-		st.AppendRiskPolicyJournal(map[string]any{
+		st.appendPolicyJournalLocked(map[string]any{
 			"version": 1, "at": now.UTC(), "kind": "mandate_owner_stop_engaged", "drawdown_pct": out.DrawdownPct, "stop_pct": stopPct, "release_pct": out.ReleasePct,
 			"hwm_risk_base": hwmRisk, "risk_base": out.RiskBase, "use_base": use, "target_use_base": m.TargetUse, "policy_fingerprint": ConstitutionFingerprint(c),
 		})
 		force = true
 	case engaged && out.DrawdownPct < out.ReleasePct:
-		st.AppendRiskPolicyJournal(map[string]any{
+		st.appendPolicyJournalLocked(map[string]any{
 			"version": 1, "at": now.UTC(), "kind": "mandate_owner_stop_released", "drawdown_pct": out.DrawdownPct, "stop_pct": stopPct, "release_pct": out.ReleasePct,
 			"engaged_at": m.EngagedAt.UTC(), "use_at_stop_base": m.UseAtStop, "target_use_base": m.TargetUse, "held": m.Held, "policy_fingerprint": ConstitutionFingerprint(c),
 		})
@@ -252,7 +252,7 @@ func (st *Store) ObserveOwnerSleeveStop(c *risk.Constitution, scope stateio.Brok
 		force = true
 	case engaged && out.DrawdownPct < stopPct && !m.Held:
 		m.Held = true
-		st.AppendRiskPolicyJournal(map[string]any{
+		st.appendPolicyJournalLocked(map[string]any{
 			"version": 1, "at": now.UTC(), "kind": "mandate_owner_stop_held", "drawdown_pct": out.DrawdownPct, "stop_pct": stopPct, "release_pct": out.ReleasePct,
 			"engaged_at": m.EngagedAt.UTC(), "use_at_stop_base": m.UseAtStop, "target_use_base": m.TargetUse, "policy_fingerprint": ConstitutionFingerprint(c),
 		})

@@ -262,7 +262,7 @@ func (st *Store) mandateFlowCheckLocked(m *MandateCapitalStateV1, c *risk.Consti
 			if traded {
 				entry["executions"], entry["cash_residual_base"] = fills, cashResidual
 			}
-			st.AppendRiskPolicyJournal(entry)
+			st.appendPolicyJournalLocked(entry)
 			m.FlowSuspect = nil
 		}
 	} else if m.Last != nil {
@@ -280,7 +280,7 @@ func (st *Store) mandateFlowCheckLocked(m *MandateCapitalStateV1, c *risk.Consti
 			// never a hold (the alternative, holding every such reading until
 			// reconciliation, was declined; mandate-risk-budget.md,
 			// "Undeclared cash flows").
-			st.AppendRiskPolicyJournal(map[string]any{
+			st.appendPolicyJournalLocked(map[string]any{
 				"version": 1, "at": now.UTC(), "kind": "mandate_pnl_basis_jump",
 				"pnl_move_base": step, "equity_move_base": move, "threshold_base": threshold, "equity_base": equityBase, "equity_as_of": asOf.UTC(),
 				"policy_fingerprint": ConstitutionFingerprint(c),
@@ -303,7 +303,7 @@ func (st *Store) mandateFlowCheckLocked(m *MandateCapitalStateV1, c *risk.Consti
 			// figure or a current in-scope positions cache keeps the rule as
 			// it was.
 			if cashMove, known := mandateCashMove(*m.Last, pnl, flows); known && math.Abs(cashMove) <= threshold && mandateQuantitiesUnchanged(*m.Last, pnl) {
-				st.AppendRiskPolicyJournal(map[string]any{
+				st.appendPolicyJournalLocked(map[string]any{
 					"version": 1, "at": now.UTC(), "kind": "mandate_mark_move",
 					"equity_move_base": move, "cash_move_base": cashMove, "pnl_move_base": step, "unexplained_base": unexplained, "threshold_base": threshold, "equity_base": equityBase, "equity_as_of": asOf.UTC(), "positions_key": pnl.PositionsKey,
 					"policy_fingerprint": ConstitutionFingerprint(c),
@@ -318,7 +318,7 @@ func (st *Store) mandateFlowCheckLocked(m *MandateCapitalStateV1, c *risk.Consti
 			// mandate reduction). The executions usually arrive a poll after
 			// the reading; the held branch above clears on them then.
 			if cashResidual, fills, ok := MandateTradesExplain(*m.Last, pnl, asOf, flows, threshold); ok {
-				st.AppendRiskPolicyJournal(map[string]any{
+				st.appendPolicyJournalLocked(map[string]any{
 					"version": 1, "at": now.UTC(), "kind": "mandate_trade_move",
 					"equity_move_base": move, "cash_residual_base": cashResidual, "executions": fills, "pnl_move_base": step, "unexplained_base": unexplained, "threshold_base": threshold, "equity_base": equityBase, "equity_as_of": asOf.UTC(),
 					"policy_fingerprint": ConstitutionFingerprint(c),
@@ -327,7 +327,7 @@ func (st *Store) mandateFlowCheckLocked(m *MandateCapitalStateV1, c *risk.Consti
 				return
 			}
 			m.FlowSuspect = &MandateFlowSuspect{At: asOf, Base: *m.Last, PnLSince: step, Unexplained: unexplained, ThresholdAt: threshold, MoveBase: move}
-			st.AppendRiskPolicyJournal(map[string]any{
+			st.appendPolicyJournalLocked(map[string]any{
 				"version": 1, "at": now.UTC(), "kind": "mandate_flow_suspected",
 				"unexplained_base": unexplained, "pnl_move_base": step, "equity_move_base": move, "pnl_reported": pnl.DailyBase != nil, "threshold_base": threshold,
 				"cash_reported": pnl.CashBase != nil && m.Last.CashBase != nil, "positions_reported": pnl.PositionsKey != "" && m.Last.PositionsKey != "", "positions_changed": pnl.PositionsKey != m.Last.PositionsKey,
@@ -480,7 +480,7 @@ func (st *Store) observeMandateWithSessionLocked(c *risk.Constitution, equityBas
 	if m == nil || m.StartedAt != c.Mandate.StartedAt {
 		m = &MandateCapitalStateV1{Version: mandateCapitalStateVer, StartedAt: c.Mandate.StartedAt, FlowsAtStart: flows}
 		st.state.Mandate = m
-		st.AppendRiskPolicyJournal(map[string]any{
+		st.appendPolicyJournalLocked(map[string]any{
 			"version": 1, "at": now.UTC(), "kind": "mandate_started", "started_at": c.Mandate.StartedAt,
 			"flows_at_start_base": flows, "equity_base": equityBase, "equity_as_of": asOf.UTC(),
 			"policy_fingerprint": ConstitutionFingerprint(c),
@@ -498,7 +498,7 @@ func (st *Store) observeMandateWithSessionLocked(c *risk.Constitution, equityBas
 		force = true
 	}
 	advance := func(to float64) {
-		st.AppendRiskPolicyJournal(map[string]any{
+		st.appendPolicyJournalLocked(map[string]any{
 			"version": 1, "at": now.UTC(), "kind": "mandate_hwm_advanced",
 			"from_base": m.HWMAdjustedEquity, "to_base": to, "seed": !m.Seeded,
 			"equity_base": equityBase, "equity_as_of": asOf.UTC(),
