@@ -11,10 +11,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/mandate"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
+	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 // The index hedge's order path (internal-docs/design/index-hedge.md). A
@@ -253,6 +255,31 @@ func (s *Server) indexHedgeCommitments(ctx context.Context, draft rpc.OrderDraft
 	if err != nil || !sameBrokerScope(scope, before.scope) || !protectionOrderSnapshotUsable(snapshot, s.orderNow()) {
 		return hedgeCommitments{}, fmt.Errorf("complete current hedge order inventory is unavailable")
 	}
+	journal, err := s.hedgeJournalInventory(before)
+	if err != nil {
+		return hedgeCommitments{}, err
+	}
+	read := &hedgeCommitmentRead{draftRef: draft.OrderRef, scope: scope, snapshot: snapshot, journal: journal, seen: map[int]bool{},
+		out: hedgeCommitments{filled: map[int]rpc.ContractParams{}, orders: before}}
+	if err := read.addWorkingOrders(); err != nil {
+		return hedgeCommitments{}, err
+	}
+	if err := read.addTerminalFills(); err != nil {
+		return hedgeCommitments{}, err
+	}
+	if err := read.addJournalOnly(); err != nil {
+		return hedgeCommitments{}, err
+	}
+	if !s.reduceFillBindingCurrent(before) {
+		return hedgeCommitments{}, fmt.Errorf("hedge order evidence changed during admission")
+	}
+	return read.out, nil
+}
+
+// hedgeJournalInventory reads Canary's own order rows at the exact frontier
+// the broker's orders were read at: under the connector's evidence barrier,
+// or not at all.
+func (s *Server) hedgeJournalInventory(before protectionOrderSnapshotBinding) (journalInventory, error) {
 	var journal journalInventory
 	loaded := false
 	load := func() bool { var ok bool; journal, ok = s.journalOrderViewsForInventory(); return ok }
@@ -265,154 +292,84 @@ func (s *Server) indexHedgeCommitments(ctx context.Context, draft rpc.OrderDraft
 		loaded = load()
 	}
 	if !loaded {
-		return hedgeCommitments{}, fmt.Errorf("durable hedge commitments changed or are unavailable")
+		return journalInventory{}, fmt.Errorf("durable hedge commitments changed or are unavailable")
 	}
+	return journal, nil
+}
 
-	var pending []mandate.Leg
-	var lineSales []hedgeLineSale
-	filled := map[int]rpc.ContractParams{}
-	addContract := func(c rpc.ContractParams, action string, remaining, fill, price float64) error {
-		if strings.TrimSpace(c.SecType) == "" && normSym(c.Symbol) == "MES" {
-			return fmt.Errorf("a Micro S&P commitment has unknown security type")
-		}
-		if !strings.EqualFold(c.SecType, "FUT") {
-			return nil
-		}
-		if normSym(c.Symbol) != "MES" {
-			if normSym(c.Symbol) == "" {
-				return fmt.Errorf("a future commitment has unknown identity")
-			}
-			return nil
-		}
-		if c.ConID <= 0 || !isIndexFutureContract(c) || c.Multiplier <= 0 {
-			return fmt.Errorf("a Micro S&P commitment has incomplete contract identity")
-		}
-		if math.IsNaN(fill) || math.IsInf(fill, 0) || fill < 0 {
-			return fmt.Errorf("a Micro S&P commitment has unknown fill quantity")
-		}
-		if fill > 0 {
-			filled[c.ConID] = c
-		}
-		if remaining != 0 && !strings.EqualFold(action, rpc.OrderActionSell) && !strings.EqualFold(action, rpc.OrderActionBuy) {
-			return fmt.Errorf("a Micro S&P commitment has unknown direction")
-		}
-		if !strings.EqualFold(action, rpc.OrderActionSell) || remaining == 0 {
-			return nil
-		}
-		if !positiveFinite(remaining) || !positiveFinite(price) {
-			return fmt.Errorf("a Micro S&P sale has unmeasured remaining quantity or price")
-		}
-		pending = append(pending, mandate.Leg{ID: mandateConLegID(c.ConID), Symbol: c.LocalSymbol, Underlying: mandate.MicroSP500Future, Kind: mandate.KindStock, Quantity: -remaining, Multiplier: float64(c.Multiplier), Currency: normCcy(c.Currency), Spot: price})
-		return nil
-	}
-	add := func(view rpc.OrderView, remaining float64, legs map[int]rpc.StrategyOrderLeg) error {
-		if view.OrderRef != "" && view.OrderRef == draft.OrderRef {
-			return nil
-		}
-		relevant := strings.EqualFold(view.SecType, "BAG") || normSym(view.Symbol) == "MES" && (strings.EqualFold(view.SecType, "FUT") || strings.TrimSpace(view.SecType) == "")
-		if relevant && strings.EqualFold(view.Status, "Filled") && !(view.Filled > 0) {
-			return fmt.Errorf("a completed hedge commitment has unknown fill quantity")
-		}
-		allFilled := view.Quantity > 0 && view.Filled >= view.Quantity
-		if relevant && view.Open && !positiveFinite(remaining) && !allFilled {
-			return fmt.Errorf("a working hedge commitment has unknown remaining quantity")
-		}
-		if strings.EqualFold(view.SecType, "BAG") {
-			if len(legs) == 0 {
-				return fmt.Errorf("a combination has unknown hedge commitments")
-			}
-			for _, leg := range legs {
-				if strings.TrimSpace(leg.Contract.SecType) == "" {
-					return fmt.Errorf("a combination has unknown leg identity")
-				}
-				if !strings.EqualFold(leg.Contract.SecType, "FUT") {
-					if view.Open && !allFilled {
-						// A leg's direction and ratio are its own (journal
-						// lineage), so it is read as the competing-order count
-						// reads it, not from the combo's parent.
-						units := remaining * math.Abs(float64(leg.Ratio))
-						if sale, ok := workingLineSale(leg.Contract.ConID, leg.Contract.Symbol, leg.Action, view.OrderType, units, view.Trail != nil); ok {
-							lineSales = append(lineSales, sale)
-						}
-					}
-					continue
-				}
-				// A combo's net limit does not establish a future leg's
-				// valuation. Refuse instead of inferring the leg's direction
-				// from the BAG parent action or signed ratio.
-				if remaining > 0 && (normSym(leg.Contract.Symbol) == "MES" || normSym(leg.Contract.Symbol) == "") {
-					return fmt.Errorf("a working future combination has unmeasured hedge commitments")
-				}
-				if err := addContract(leg.Contract, leg.Action, 0, view.Filled, 0); err != nil {
-					return err
-				}
-			}
-			return nil
-		}
-		if view.Open && !allFilled && !strings.EqualFold(view.SecType, "FUT") {
-			if sale, ok := workingLineSale(view.ConID, view.Symbol, view.Action, view.OrderType, remaining, view.Trail != nil); ok {
-				lineSales = append(lineSales, sale)
-			}
-		}
-		c := rpc.ContractParams{ConID: view.ConID, Symbol: view.Symbol, SecType: view.SecType, Currency: view.Currency, Multiplier: view.Multiplier, Exchange: view.Exchange, Expiry: view.Expiry, LocalSymbol: view.LocalSymbol, TradingClass: view.TradingClass}
-		price := view.LimitPrice
-		if view.OrderType != rpc.OrderTypeLMT && view.OrderType != "STP LMT" {
-			price = 0
-		}
-		return addContract(c, view.Action, remaining, view.Filled, price)
-	}
-	// Broker order IDs are client-local. Only authenticated journal
-	// lineage can supply a BAG's typed legs; an ID-only fallback could
-	// borrow another client's combo and incorrectly prove it harmless.
-	legsOf := func(view *rpc.OrderView) map[int]rpc.StrategyOrderLeg {
-		if view == nil || view.OrderRef == "" || view.PreviewTokenID == "" {
-			return nil
-		}
-		return journal.legsByRef[view.OrderRef]
-	}
-	seen := map[int]bool{}
-	for _, row := range brokerWorkingOrders(snapshot, journal.views, scope) {
-		view := untrackedOrderView(row.Order, scope, snapshot.AsOf)
+// hedgeCommitmentRead is one count of the account's orders for the hedge:
+// the broker's snapshot, Canary's journal at the same frontier, which journal
+// rows (by index) a working broker order already counted, and the totals so
+// far. draftRef is the hedge under admission, which never counts against
+// itself.
+type hedgeCommitmentRead struct {
+	draftRef string
+	scope    stateio.BrokerScope
+	snapshot ibkrlib.OpenOrderSnapshot
+	journal  journalInventory
+	seen     map[int]bool
+	out      hedgeCommitments
+}
+
+// addWorkingOrders counts every order working at the broker, whichever
+// client placed it, at the larger of the fills the broker and the journal
+// know. A future order whose terms differ from its journal row is refused:
+// a modification is still on its way.
+func (h *hedgeCommitmentRead) addWorkingOrders() error {
+	for _, row := range brokerWorkingOrders(h.snapshot, h.journal.views, h.scope) {
+		view := untrackedOrderView(row.Order, h.scope, h.snapshot.AsOf)
 		if row.Journal != nil {
 			view.OrderRef = row.Journal.OrderRef
 			view.Filled = max(view.Filled, row.Journal.Filled)
 			if (strings.EqualFold(view.SecType, "FUT") || strings.EqualFold(view.SecType, "BAG")) && (view.Quantity != row.Journal.Quantity || view.Action != row.Journal.Action || view.LimitPrice != row.Journal.LimitPrice) {
-				return hedgeCommitments{}, fmt.Errorf("a modified future commitment is not reconciled")
+				return fmt.Errorf("a modified future commitment is not reconciled")
 			}
 		}
 		remaining := brokerOrderRemaining(row.Order)
 		if view.Filled > 0 && view.Quantity > 0 {
 			remaining = min(remaining, max(0, view.Quantity-view.Filled))
 		}
-		if err := add(view, remaining, legsOf(row.Journal)); err != nil {
-			return hedgeCommitments{}, err
+		if err := h.addOrder(view, remaining, h.legsOf(row.Journal)); err != nil {
+			return err
 		}
-		for i := range journal.views {
-			if row.Journal == &journal.views[i] {
-				seen[i] = true
+		for i := range h.journal.views {
+			if row.Journal == &h.journal.views[i] {
+				h.seen[i] = true
 			}
 		}
 	}
-	// Retained terminal broker rows can carry a fill not yet in positions.
-	for _, row := range snapshot.Orders {
-		if row.Filled <= 0 && !strings.EqualFold(row.Status, "Filled") || row.WhatIf || brokerOrderWorking(row) || (row.Account != "" && !strings.EqualFold(row.Account, scope.Account)) {
+	return nil
+}
+
+// addTerminalFills counts the fills of terminal rows the snapshot still
+// retains: such a fill may not be in positions yet.
+func (h *hedgeCommitmentRead) addTerminalFills() error {
+	for _, row := range h.snapshot.Orders {
+		if row.Filled <= 0 && !strings.EqualFold(row.Status, "Filled") || row.WhatIf || brokerOrderWorking(row) || (row.Account != "" && !strings.EqualFold(row.Account, h.scope.Account)) {
 			continue
 		}
-		view := untrackedOrderView(row, scope, snapshot.AsOf)
+		view := untrackedOrderView(row, h.scope, h.snapshot.AsOf)
 		view.Open = false
 		var matched *rpc.OrderView
-		for i := range journal.views {
-			if orderViewMatchesBrokerScope(journal.views[i], scope) && openOrderSnapshotEventMatches(row, journal.views[i]) {
-				matched = &journal.views[i]
+		for i := range h.journal.views {
+			if orderViewMatchesBrokerScope(h.journal.views[i], h.scope) && openOrderSnapshotEventMatches(row, h.journal.views[i]) {
+				matched = &h.journal.views[i]
 				break
 			}
 		}
-		if err := add(view, 0, legsOf(matched)); err != nil {
-			return hedgeCommitments{}, err
+		if err := h.addOrder(view, 0, h.legsOf(matched)); err != nil {
+			return err
 		}
 	}
-	for i, view := range journal.views {
-		if seen[i] || !orderViewMatchesBrokerScope(view, scope) || view.ReservedOrderID <= 0 && view.PermID <= 0 {
+	return nil
+}
+
+// addJournalOnly counts the journal rows no working broker order matched:
+// open ones at their remaining quantity, because their write may still reach
+// the broker, and ended ones for what they filled.
+func (h *hedgeCommitmentRead) addJournalOnly() error {
+	for i, view := range h.journal.views {
+		if h.seen[i] || !orderViewMatchesBrokerScope(view, h.scope) || view.ReservedOrderID <= 0 && view.PermID <= 0 {
 			continue
 		}
 		remaining := 0.0
@@ -421,87 +378,147 @@ func (s *Server) indexHedgeCommitments(ctx context.Context, draft rpc.OrderDraft
 		} else if view.Filled <= 0 && !strings.EqualFold(view.Status, "Filled") {
 			continue
 		}
-		if err := add(view, remaining, legsOf(&view)); err != nil {
-			return hedgeCommitments{}, err
+		if err := h.addOrder(view, remaining, h.legsOf(&view)); err != nil {
+			return err
 		}
 	}
-	if !s.reduceFillBindingCurrent(before) {
-		return hedgeCommitments{}, fmt.Errorf("hedge order evidence changed during admission")
-	}
-	return hedgeCommitments{pending: pending, lineSales: lineSales, filled: filled, orders: before}, nil
+	return nil
 }
 
+// legsOf is the typed legs of the combo a journal row placed, or nil. Broker
+// order IDs are client-local. Only authenticated journal lineage can supply
+// a BAG's typed legs; an ID-only fallback could borrow another client's
+// combo and incorrectly prove it harmless.
+func (h *hedgeCommitmentRead) legsOf(view *rpc.OrderView) map[int]rpc.StrategyOrderLeg {
+	if view == nil || view.OrderRef == "" || view.PreviewTokenID == "" {
+		return nil
+	}
+	return h.journal.legsByRef[view.OrderRef]
+}
+
+// addOrder counts one order with the quantity it may still trade. An order
+// that could commit the hedge and whose fill or remaining quantity is
+// unknown is refused, never read as zero.
+func (h *hedgeCommitmentRead) addOrder(view rpc.OrderView, remaining float64, legs map[int]rpc.StrategyOrderLeg) error {
+	if view.OrderRef != "" && view.OrderRef == h.draftRef {
+		return nil
+	}
+	relevant := strings.EqualFold(view.SecType, "BAG") || normSym(view.Symbol) == "MES" && (strings.EqualFold(view.SecType, "FUT") || strings.TrimSpace(view.SecType) == "")
+	if relevant && strings.EqualFold(view.Status, "Filled") && !(view.Filled > 0) {
+		return fmt.Errorf("a completed hedge commitment has unknown fill quantity")
+	}
+	allFilled := view.Quantity > 0 && view.Filled >= view.Quantity
+	if relevant && view.Open && !positiveFinite(remaining) && !allFilled {
+		return fmt.Errorf("a working hedge commitment has unknown remaining quantity")
+	}
+	if strings.EqualFold(view.SecType, "BAG") {
+		return h.addCombination(view, remaining, legs, allFilled)
+	}
+	if view.Open && !allFilled && !strings.EqualFold(view.SecType, "FUT") {
+		if sale, ok := workingLineSale(view.ConID, view.Symbol, view.Action, view.OrderType, remaining, view.Trail != nil); ok {
+			h.out.lineSales = append(h.out.lineSales, sale)
+		}
+	}
+	c := rpc.ContractParams{ConID: view.ConID, Symbol: view.Symbol, SecType: view.SecType, Currency: view.Currency, Multiplier: view.Multiplier, Exchange: view.Exchange, Expiry: view.Expiry, LocalSymbol: view.LocalSymbol, TradingClass: view.TradingClass}
+	price := view.LimitPrice
+	if view.OrderType != rpc.OrderTypeLMT && view.OrderType != "STP LMT" {
+		price = 0
+	}
+	return h.addFuture(c, view.Action, remaining, view.Filled, price)
+}
+
+// addCombination counts a combo by its legs: a sale of another line for the
+// book the hedge is measured on, a future leg for what it filled. A combo
+// whose legs are not known is refused, and so is one still working that
+// carries the hedge's future.
+func (h *hedgeCommitmentRead) addCombination(view rpc.OrderView, remaining float64, legs map[int]rpc.StrategyOrderLeg, allFilled bool) error {
+	if len(legs) == 0 {
+		return fmt.Errorf("a combination has unknown hedge commitments")
+	}
+	for _, leg := range legs {
+		if strings.TrimSpace(leg.Contract.SecType) == "" {
+			return fmt.Errorf("a combination has unknown leg identity")
+		}
+		if !strings.EqualFold(leg.Contract.SecType, "FUT") {
+			if view.Open && !allFilled {
+				// A leg's direction and ratio are its own (journal
+				// lineage), so it is read as the competing-order count
+				// reads it, not from the combo's parent.
+				units := remaining * math.Abs(float64(leg.Ratio))
+				if sale, ok := workingLineSale(leg.Contract.ConID, leg.Contract.Symbol, leg.Action, view.OrderType, units, view.Trail != nil); ok {
+					h.out.lineSales = append(h.out.lineSales, sale)
+				}
+			}
+			continue
+		}
+		// A combo's net limit does not establish a future leg's
+		// valuation. Refuse instead of inferring the leg's direction
+		// from the BAG parent action or signed ratio.
+		if remaining > 0 && (normSym(leg.Contract.Symbol) == "MES" || normSym(leg.Contract.Symbol) == "") {
+			return fmt.Errorf("a working future combination has unmeasured hedge commitments")
+		}
+		if err := h.addFuture(leg.Contract, leg.Action, 0, view.Filled, 0); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// addFuture counts one order of a future: its fill, so positions must show
+// it, and an unfilled sale as a short still to come. Any other contract, and
+// any other named future, commits nothing; a Micro S&P order whose identity,
+// direction, fill, quantity or price is unknown is refused.
+func (h *hedgeCommitmentRead) addFuture(c rpc.ContractParams, action string, remaining, fill, price float64) error {
+	if strings.TrimSpace(c.SecType) == "" && normSym(c.Symbol) == "MES" {
+		return fmt.Errorf("a Micro S&P commitment has unknown security type")
+	}
+	if !strings.EqualFold(c.SecType, "FUT") {
+		return nil
+	}
+	if normSym(c.Symbol) != "MES" {
+		if normSym(c.Symbol) == "" {
+			return fmt.Errorf("a future commitment has unknown identity")
+		}
+		return nil
+	}
+	if c.ConID <= 0 || !isIndexFutureContract(c) || c.Multiplier <= 0 {
+		return fmt.Errorf("a Micro S&P commitment has incomplete contract identity")
+	}
+	if math.IsNaN(fill) || math.IsInf(fill, 0) || fill < 0 {
+		return fmt.Errorf("a Micro S&P commitment has unknown fill quantity")
+	}
+	if fill > 0 {
+		h.out.filled[c.ConID] = c
+	}
+	if remaining != 0 && !strings.EqualFold(action, rpc.OrderActionSell) && !strings.EqualFold(action, rpc.OrderActionBuy) {
+		return fmt.Errorf("a Micro S&P commitment has unknown direction")
+	}
+	if !strings.EqualFold(action, rpc.OrderActionSell) || remaining == 0 {
+		return nil
+	}
+	if !positiveFinite(remaining) || !positiveFinite(price) {
+		return fmt.Errorf("a Micro S&P sale has unmeasured remaining quantity or price")
+	}
+	h.out.pending = append(h.out.pending, mandate.Leg{ID: mandateConLegID(c.ConID), Symbol: c.LocalSymbol, Underlying: mandate.MicroSP500Future, Kind: mandate.KindStock, Quantity: -remaining, Multiplier: float64(c.Multiplier), Currency: normCcy(c.Currency), Spot: price})
+	return nil
+}
+
+// prepareIndexHedgeAuthority binds one hedge sale to the whole account: the
+// orders that already commit it, the positions of every month, and the
+// mandate's book. It refuses until positions, book and a completed positions
+// receipt agree with every fill, so no capacity is counted from an older
+// quantity.
 func (s *Server) prepareIndexHedgeAuthority(ctx context.Context, binding brokerWriteTransactionBinding, draft rpc.OrderDraft, generation uint64) (*indexHedgeAuthority, error) {
 	commitments, err := s.indexHedgeCommitments(ctx, draft)
 	if err != nil {
 		return nil, err
 	}
 	filled, orders := commitments.filled, commitments.orders
-	held := map[int]reduceHeldPosition{}
-	book := map[int]reduceHeldPosition{}
-	addHeld := func(c rpc.ContractParams, q float64) error {
-		if strings.EqualFold(strings.TrimSpace(c.SecType), "CASH") {
-			return nil
-		}
-		c.SecType = positionWireSecType(c.SecType)
-		// These classes are explicitly outside the equity mandate model;
-		// broker bond face units must not be compared to RPC face amounts.
-		if c.SecType == "BOND" || c.SecType == "BILL" || c.SecType == "CASH" {
-			return nil
-		}
-		if c.ConID <= 0 || math.IsNaN(q) || math.IsInf(q, 0) {
-			return fmt.Errorf("the hedge's portfolio quantity identity is unknown")
-		}
-		if _, ok := book[c.ConID]; ok {
-			return fmt.Errorf("the hedge's portfolio contract is duplicated")
-		}
-		book[c.ConID] = reduceHeldPosition{c, q}
-		if !strings.EqualFold(c.SecType, "FUT") || normSym(c.Symbol) != "MES" {
-			return nil
-		}
-
-		if c.ConID <= 0 || !isIndexFutureContract(c) || c.Multiplier <= 0 || math.IsNaN(q) || math.IsInf(q, 0) {
-			return fmt.Errorf("held Micro S&P identity or quantity is unknown")
-		}
-		if _, ok := held[c.ConID]; ok {
-			return fmt.Errorf("held Micro S&P contract is duplicated")
-		}
-		held[c.ConID] = reduceHeldPosition{c, q}
-		return nil
+	positions, err := s.hedgePositionsFor(ctx, binding, generation)
+	if err != nil {
+		return nil, err
 	}
-	if binding.testOnly && s.testSeams.reducePositionsForTest != nil {
-		pos, err := s.testSeams.reducePositionsForTest(ctx)
-		if err != nil || pos == nil {
-			return nil, fmt.Errorf("whole-book hedge positions unavailable")
-		}
-		for _, rows := range [][]rpc.PositionView{pos.Stocks, pos.Options} {
-			for _, row := range rows {
-				if err := addHeld(proposalContractFromPosition(row, row.SecType), row.Quantity); err != nil {
-					return nil, err
-				}
-			}
-		}
-	} else {
-		if binding.connector == nil {
-			return nil, brokerWriteTransactionDriftError()
-		}
-		projection, ok := binding.connector.CapturePortfolioProjectionForSession(binding.session)
-		if !ok || projection.Generation != generation {
-			return nil, brokerWriteTransactionDriftError()
-		}
-		if err := confirmedPositionProjection(binding.scope, projection, s.orderNow()); err != nil {
-			return nil, err
-		}
-		for _, row := range projection.Positions {
-			if row == nil {
-				continue
-			}
-			c := row.Contract
-			if err := addHeld(rpc.ContractParams{ConID: c.ConID, Symbol: c.Symbol, SecType: c.SecType, Currency: c.Currency, Multiplier: c.Multiplier, Exchange: c.Exchange, Expiry: c.Expiry, LocalSymbol: c.LocalSymbol, TradingClass: c.TradingClass}, row.Position); err != nil {
-				return nil, err
-			}
-		}
-	}
+	held := positions.futures
 	out := &indexHedgeAuthority{pending: commitments.pending, lineSales: commitments.lineSales, orders: orders}
 	for _, row := range held {
 		if row.quantity < 0 {
@@ -513,37 +530,137 @@ func (s *Server) prepareIndexHedgeAuthority(ctx context.Context, binding brokerW
 			held[id] = reduceHeldPosition{c, 0}
 		}
 	}
+	if err := s.hedgeModelMatches(positions.book); err != nil {
+		return nil, err
+	}
+	receipt, err := s.orderFillPositionsReceipt(ctx, orders, 0)
+	if err != nil {
+		return nil, err
+	}
+	if err := hedgeReceiptMatches(receipt, orders.scope.Account, positions, filled); err != nil {
+		return nil, err
+	}
+	if err := s.validateIndexHedgeAuthority(out, draft, s.orderLimitsInForce(binding.riskBaseCurrency)); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// hedgePositions is the account's held contracts by id: book is every line
+// the equity mandate models, futures the hedge's own months among them.
+type hedgePositions struct {
+	futures map[int]reduceHeldPosition
+	book    map[int]reduceHeldPosition
+}
+
+// add files one held line. Cash and bonds are explicitly outside the equity
+// mandate model, and broker bond face units must not be compared to RPC face
+// amounts, so they are left out; an unknown identity or quantity, and a
+// contract seen twice, is refused.
+func (h *hedgePositions) add(c rpc.ContractParams, q float64) error {
+	if strings.EqualFold(strings.TrimSpace(c.SecType), "CASH") {
+		return nil
+	}
+	c.SecType = positionWireSecType(c.SecType)
+	if c.SecType == "BOND" || c.SecType == "BILL" || c.SecType == "CASH" {
+		return nil
+	}
+	if c.ConID <= 0 || math.IsNaN(q) || math.IsInf(q, 0) {
+		return fmt.Errorf("the hedge's portfolio quantity identity is unknown")
+	}
+	if _, ok := h.book[c.ConID]; ok {
+		return fmt.Errorf("the hedge's portfolio contract is duplicated")
+	}
+	h.book[c.ConID] = reduceHeldPosition{c, q}
+	if !strings.EqualFold(c.SecType, "FUT") || normSym(c.Symbol) != "MES" {
+		return nil
+	}
+	if c.ConID <= 0 || !isIndexFutureContract(c) || c.Multiplier <= 0 || math.IsNaN(q) || math.IsInf(q, 0) {
+		return fmt.Errorf("held Micro S&P identity or quantity is unknown")
+	}
+	if _, ok := h.futures[c.ConID]; ok {
+		return fmt.Errorf("held Micro S&P contract is duplicated")
+	}
+	h.futures[c.ConID] = reduceHeldPosition{c, q}
+	return nil
+}
+
+// hedgePositionsFor reads every held line from the projection of the exact
+// session and generation the order is bound to.
+func (s *Server) hedgePositionsFor(ctx context.Context, binding brokerWriteTransactionBinding, generation uint64) (*hedgePositions, error) {
+	held := &hedgePositions{futures: map[int]reduceHeldPosition{}, book: map[int]reduceHeldPosition{}}
+	if binding.testOnly && s.testSeams.reducePositionsForTest != nil {
+		pos, err := s.testSeams.reducePositionsForTest(ctx)
+		if err != nil || pos == nil {
+			return nil, fmt.Errorf("whole-book hedge positions unavailable")
+		}
+		for _, rows := range [][]rpc.PositionView{pos.Stocks, pos.Options} {
+			for _, row := range rows {
+				if err := held.add(proposalContractFromPosition(row, row.SecType), row.Quantity); err != nil {
+					return nil, err
+				}
+			}
+		}
+		return held, nil
+	}
+	if binding.connector == nil {
+		return nil, brokerWriteTransactionDriftError()
+	}
+	projection, ok := binding.connector.CapturePortfolioProjectionForSession(binding.session)
+	if !ok || projection.Generation != generation {
+		return nil, brokerWriteTransactionDriftError()
+	}
+	if err := confirmedPositionProjection(binding.scope, projection, s.orderNow()); err != nil {
+		return nil, err
+	}
+	for _, row := range projection.Positions {
+		if row == nil {
+			continue
+		}
+		c := row.Contract
+		if err := held.add(rpc.ContractParams{ConID: c.ConID, Symbol: c.Symbol, SecType: c.SecType, Currency: c.Currency, Multiplier: c.Multiplier, Exchange: c.Exchange, Expiry: c.Expiry, LocalSymbol: c.LocalSymbol, TradingClass: c.TradingClass}, row.Position); err != nil {
+			return nil, err
+		}
+	}
+	return held, nil
+}
+
+// hedgeModelMatches holds the mandate's book, which sizes the hedge, to the
+// positions held now.
+func (s *Server) hedgeModelMatches(book map[int]reduceHeldPosition) error {
 	input, _, why := s.mandateCurrentInput()
 	if input == nil {
-		return nil, fmt.Errorf("the hedge's mandate book is unavailable: %s", why)
+		return fmt.Errorf("the hedge's mandate book is unavailable: %s", why)
 	}
 	modeled := map[int]float64{}
 	for _, leg := range input.Legs {
 		id, ok := strings.CutPrefix(leg.ID, "con:")
 		conID, err := strconv.Atoi(id)
 		if !ok || err != nil || conID <= 0 {
-			return nil, fmt.Errorf("a modeled hedge-book line has no exact contract identity")
+			return fmt.Errorf("a modeled hedge-book line has no exact contract identity")
 		}
 		modeled[conID] += leg.Quantity
 	}
 	for id, q := range modeled {
 		if math.Abs(book[id].quantity-q) > 1e-9 {
-			return nil, fmt.Errorf("the hedge's modeled holdings differ from the current portfolio")
+			return fmt.Errorf("the hedge's modeled holdings differ from the current portfolio")
 		}
 	}
-	receipt, err := s.orderFillPositionsReceipt(ctx, orders, 0)
-	if err != nil {
-		return nil, err
-	}
+	return nil
+}
+
+// hedgeReceiptMatches holds the held book, and every future with a fill, to
+// the account's lines in a completed broker positions receipt.
+func hedgeReceiptMatches(receipt []*ibkrlib.RawPosition, account string, held *hedgePositions, filled map[int]rpc.ContractParams) error {
 	received := map[int]float64{}
 	for _, row := range receipt {
 		if row == nil {
 			continue
 		}
 		if strings.TrimSpace(row.Account) == "" && row.Position != 0 {
-			return nil, fmt.Errorf("the hedge's positions receipt has unknown account scope")
+			return fmt.Errorf("the hedge's positions receipt has unknown account scope")
 		}
-		if !strings.EqualFold(row.Account, orders.scope.Account) {
+		if !strings.EqualFold(row.Account, account) {
 			continue
 		}
 		c := row.Contract
@@ -555,34 +672,30 @@ func (s *Server) prepareIndexHedgeAuthority(ctx context.Context, binding brokerW
 			continue
 		}
 		if c.ConID <= 0 || math.IsNaN(row.Position) || math.IsInf(row.Position, 0) {
-			return nil, fmt.Errorf("the hedge's broker positions receipt has unknown identity or quantity")
+			return fmt.Errorf("the hedge's broker positions receipt has unknown identity or quantity")
 		}
 		if _, ok := received[c.ConID]; ok {
-			return nil, fmt.Errorf("the hedge's broker positions receipt has duplicate contracts")
+			return fmt.Errorf("the hedge's broker positions receipt has duplicate contracts")
 		}
-		if prior, ok := book[c.ConID]; ok && sec != "" && !riskSecTypeConsistent(prior.contract.SecType, sec) {
-			return nil, fmt.Errorf("the hedge's broker positions receipt has conflicting identity")
+		if prior, ok := held.book[c.ConID]; ok && sec != "" && !riskSecTypeConsistent(prior.contract.SecType, sec) {
+			return fmt.Errorf("the hedge's broker positions receipt has conflicting identity")
 		}
 		received[c.ConID] = row.Position
-		if math.Abs(book[c.ConID].quantity-row.Position) > 1e-9 {
-			return nil, fmt.Errorf("the hedge's held book has not caught up with broker fills; refresh positions")
+		if math.Abs(held.book[c.ConID].quantity-row.Position) > 1e-9 {
+			return fmt.Errorf("the hedge's held book has not caught up with broker fills; refresh positions")
 		}
 	}
-	for id, row := range book {
+	for id, row := range held.book {
 		if math.Abs(received[id]-row.quantity) > 1e-9 {
-			return nil, fmt.Errorf("the hedge's held book has not caught up with broker fills; refresh positions")
+			return fmt.Errorf("the hedge's held book has not caught up with broker fills; refresh positions")
 		}
 	}
 	for id := range filled {
-		if math.Abs(received[id]-held[id].quantity) > 1e-9 {
-			return nil, fmt.Errorf("the hedge's held quantity has not caught up with broker fills; refresh positions")
+		if math.Abs(received[id]-held.futures[id].quantity) > 1e-9 {
+			return fmt.Errorf("the hedge's held quantity has not caught up with broker fills; refresh positions")
 		}
 	}
-
-	if err := s.validateIndexHedgeAuthority(out, draft, s.orderLimitsInForce(binding.riskBaseCurrency)); err != nil {
-		return nil, err
-	}
-	return out, nil
+	return nil
 }
 
 func (s *Server) validateIndexHedgeAuthority(a *indexHedgeAuthority, draft rpc.OrderDraft, limits risk.OrderLimitsInForce) error {

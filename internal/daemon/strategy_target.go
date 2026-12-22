@@ -10,8 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -502,12 +500,36 @@ func (s *Server) evaluateCoreTarget(ctx context.Context, now time.Time) *rpc.Cor
 // decision lacks holds, and every hold is named.
 func (s *Server) evaluateStrategyTarget(ctx context.Context, now time.Time, r register.Resolved) *rpc.StrategyTargetResult {
 	c := s.policies.riskPolicies.snapshot().policy
-	e := r.Entry
-	isCore := e.Form == risk.StrategyFormCore
-	if isCore && (c == nil || c.Mandate == nil || c.Mandate.Core == nil) {
+	if r.Entry.Form == risk.StrategyFormCore && (c == nil || c.Mandate == nil || c.Mandate.Core == nil) {
 		return coreInactiveResult(now, c)
 	}
-	name := strategyName(e)
+	t := s.newStrategyTargetRun(ctx, now, c, r)
+	strategyTargetPolicyHolds(t)
+	s.strategyTargetContract(t)
+	s.strategyTargetSeries(ctx, t)
+	s.strategyTargetDecision(ctx, t, s.strategyTargetMeasuredLine(ctx, t))
+	// The decision's close is the traded line's own when the month was
+	// measured on another class.
+	t.sizeSig = t.sig
+	if t.res.Decision != nil && t.res.Decision.TradedClose > 0 {
+		t.sizeSig.Close = t.res.Decision.TradedClose
+	}
+	s.strategyTargetMandate(t)
+	s.strategyTargetHolding(ctx, t)
+	s.strategyTargetSize(ctx, t)
+	if t.res.Kill == nil && !t.killUnreadable {
+		s.strategyTargetKill(ctx, t, killMark{}) // nothing was sized: the kill rule is measured all the same
+	}
+	s.strategyTargetAct(t)
+	return s.coreFinish(ctx, t.res, t.contract, r)
+}
+
+// newStrategyTargetRun starts an entry's evaluation with a result that names
+// the entry, its rule, its policy and its stage, on hold until a stage says
+// otherwise.
+func (s *Server) newStrategyTargetRun(ctx context.Context, now time.Time, c *risk.Constitution, r register.Resolved) *strategyTargetRun {
+	e := r.Entry
+	isCore := e.Form == risk.StrategyFormCore
 	ruleID, specID := e.Rule, ""
 	if r.Rule != nil {
 		ruleID, specID = r.Rule.ID, r.Rule.SpecID
@@ -524,423 +546,54 @@ func (s *Server) evaluateStrategyTarget(ctx context.Context, now time.Time, r re
 	if isCore {
 		res.Rule, res.SpecID, res.SpecHash = core.RuleID, core.SpecID, core.SpecHash
 	}
-	hold := func(reason string) { res.Reasons = append(res.Reasons, reason) }
 	res.Stage = &rpc.CoreStageView{Written: e.Stage, State: string(r.State), ReservedPct: r.ReservedPct, SpecHashCited: e.SpecHash != "", Notes: r.Notes}
 	res.Shadow = s.shadowView(ctx, e.ID, r.State)
-	if isCore {
-		// The core's holds in its own words, as since phase 1; the register
-		// resolves the same facts for every other entry.
-		p := c.Mandate.Core
-		if keys := c.Mandate.CoreUnapprovedKeys(); len(keys) > 0 {
-			hold("core keys are unwritten: " + strings.Join(keys, ", "))
+	return &strategyTargetRun{now: now, policy: c, r: r, isCore: isCore, name: strategyName(e), inst: inst, res: res}
+}
+
+// strategyTargetKill is the kill rule's drawdown test, on a live entry's own
+// fills (the core's holding) or in shadow on the paper sleeve, with this
+// reading marked when it is not recorded yet. A breached bound, a missing
+// bound on a live entry and marks that cannot be read each hold.
+func (s *Server) strategyTargetKill(ctx context.Context, t *strategyTargetRun, mark killMark) {
+	r, res, name := t.r, t.res, t.name
+	on := "the shadow record"
+	if r.State == register.StateLive && t.contract != nil {
+		// A live entry keeps no shadow record: its own fills are the
+		// measure, and the core's sleeve is its line's holding marked
+		// at each decision (strategy_kill_live.go).
+		kill, err := s.strategyKillLive(ctx, r, mark, t.contract.ConID)
+		switch {
+		case errors.Is(err, errLiveMarkScopeUnresolved):
+			// Marks belong to one account and mode: without them
+			// resolved nothing is measured, and the entry holds.
+			t.killUnreadable = true
+			t.hold(fmt.Sprintf("kill rule: %s, so the drawdown of %s cannot be measured: buys stop until the account resolves", errLiveMarkScopeUnresolved, name))
+			return
+		case err != nil:
+			// A kill rule that cannot be measured is no kill rule:
+			// the entry holds until the marks read.
+			t.killUnreadable = true
+			t.hold(fmt.Sprintf("kill rule: the marks of %s cannot be read, so its drawdown cannot be measured: buys stop until the mark is repaired (%v)", name, err))
+			return
 		}
-		if p.Rule != "" && p.Rule != core.RuleID {
-			hold(fmt.Sprintf("the policy names rule %q; this daemon carries %s", p.Rule, core.RuleID))
-		}
-		if p.SpecHash != "" && p.SpecHash != core.SpecHash {
-			hold(fmt.Sprintf("the policy cites spec_hash %s; %s implements %s", p.SpecHash, core.RuleID, core.SpecHash))
-		}
-		if p.Stage == risk.StageLive && p.SpecHash == "" {
-			hold("mandate.core.spec_hash is unwritten: the core goes live only with the lab spec it implements cited")
-		}
-		if p.ISIN != "" && p.ISIN != core.ISIN {
-			hold(fmt.Sprintf("the policy pins ISIN %s; %s is compiled for %s (%s)", p.ISIN, core.RuleID, core.ISIN, core.Symbol))
-		}
-		if p.Currency != "" && p.Currency != core.Currency {
-			hold(fmt.Sprintf("the policy names currency %s; %s is %s", p.Currency, core.Symbol, core.Currency))
+		res.Kill, on = kill, "its own fills"
+		if t.isCore {
+			on = "its holding"
 		}
 	} else {
-		for _, reason := range r.Reasons {
-			hold(reason)
-		}
+		res.Kill = s.strategyKill(ctx, r, mark)
 	}
-	if base := normCcy(c.Capital.BaseCurrency); isCore && base != core.Currency {
-		hold(fmt.Sprintf("the account base currency %s is not %s: the core is funded and measured in %s only", nonEmptyString(base, "(unwritten)"), core.Currency, core.Currency))
-	} else if !isCore && inst.Currency != "" && base != inst.Currency {
-		hold(fmt.Sprintf("the account base currency %s is not %s: %s trades in %s, and the rule sizes and funds in the base currency only", nonEmptyString(base, "(unwritten)"), inst.Currency, name, inst.Currency))
-	}
-
-	// The contract IBKR lists under the ISIN (core_resolve.go).
-	var contract *coreContract
-	if inst.ISIN != "" {
-		var pinHold, lookupErr string
-		var asked bool
-		contract, pinHold, lookupErr, asked = s.instrumentPinState(inst)
-		switch {
-		case contract != nil:
-			res.Instrument = &rpc.CoreInstrument{Symbol: contract.Symbol, ISIN: contract.ISIN, ConID: contract.ConID, Exchange: contract.PrimaryExch, Currency: contract.Currency, Resolved: true,
-				LocalSymbol: contract.LocalSymbol, TradingClass: contract.TradingClass, Calendar: string(contract.Market), CalendarLabel: marketcal.Label(contract.Market), ResolvedAt: contract.At}
-		case pinHold != "":
-			hold(pinHold)
-		case lookupErr != "":
-			hold(fmt.Sprintf("%s's contract is not resolved: IBKR gave no answer for %s in %s (%s); the desk asks again on the background lane", name, inst.ISIN, inst.Currency, lookupErr))
-		case !asked:
-			hold(fmt.Sprintf("%s's contract is not resolved yet: the desk asks IBKR for %s in %s on the background lane", name, inst.ISIN, inst.Currency))
-		}
-	}
-	var latest string
-	sym, venue := res.Instrument.Symbol, ""
-	if contract != nil {
-		venue = nonEmptyString(marketcal.Label(contract.Market), contract.PrimaryExch)
-		var next, why string
-		latest, next, why = coreDecisionDays(now, contract.Market)
-		res.NextDecision = next
-		if why != "" {
-			hold(why)
-		}
-	}
-
-	// The instrument's own series.
-	var series *mandateHistorySeries
-	if contract != nil {
-		need := instrumentSeriesNeed(seriesKeyFor(r, contract.ConID), contract)
-		series = s.mandateHistoryForNeed(ctx, need)
-		candidate := series
-		if candidate == nil {
-			candidate = s.mandateHistorySeries(ctx, need.Key)
-		}
-		ev := &rpc.CoreEvidence{SeriesKey: need.Key, Missing: series == nil, Calendar: string(contract.Market)}
-		if candidate != nil {
-			ev.Closes, ev.LastClose, ev.FetchedAt, ev.Source, ev.Stale = len(candidate.Closes), candidate.Dates[len(candidate.Dates)-1], candidate.FetchedAt, candidate.Source, mandateSeriesStale(candidate, now)
-		}
-		refused := ""
-		if ev.ReadError, ev.ReadErrorAt = s.mandateSeriesFailure(bindMandateHistoryNeed(need).Key); ev.ReadError != "" {
-			refused = fmt.Sprintf("the last read of %s failed at %s UTC: %s", contract.label(), ev.ReadErrorAt.UTC().Format(time.DateTime), ev.ReadError)
-			if _, ok := s.mandateHistoryRefusalFor(ctx, bindMandateHistoryNeed(need).Key); ok {
-				refused += "; IBKR serves neither live nor delayed bars for it without the exchange's market data subscription; add it at IBKR, and Canary reads it at the next trading session"
-			}
-		}
-		res.Evidence = ev
-		switch {
-		case candidate == nil && refused != "":
-			hold(fmt.Sprintf("no %s daily history: %s", sym, refused))
-		case candidate == nil:
-			hold(fmt.Sprintf("no %s daily history yet; the desk reads it on %s on the background lane", sym, contract.PrimaryExch))
-		case candidate.Market != contract.Market:
-			hold(fmt.Sprintf("the kept %s history was read for the %s calendar, not %s; the desk reads it again on %s", sym, nonEmptyString(string(candidate.Market), "Xetra"), venue, contract.PrimaryExch))
-			series = nil
-		case candidate.Contract.ConID > 0 && candidate.Contract.ConID != contract.ConID:
-			hold(fmt.Sprintf("the series' contract %d is not %s's contract %d", candidate.Contract.ConID, name, contract.ConID))
-		case !mandateHistoryContractMatches(candidate.Contract, need.Contract):
-			hold(fmt.Sprintf("the kept %s history does not match its resolved contract identity; the desk reads it again", sym))
-			series = nil
-		case ev.Stale && refused != "":
-			hold(fmt.Sprintf("the %s daily history is stale: last close %s on the %s calendar; %s", sym, ev.LastClose, venue, refused))
-		case ev.Stale:
-			hold(fmt.Sprintf("the %s daily history is stale: last close %s on the %s calendar", sym, ev.LastClose, venue))
-		}
-	}
-
-	// The month's decision under the entry's filter: the core's compiled
-	// one whatever its holds, as since phase 1, so a held month is still
-	// measured and recorded as a hold; an entry's from its key.
-	trendID := e.Signal
-	if isCore {
-		trendID = core.TrendSMA10.ID
-	}
-	trend, trendOK := core.FindTrend(trendID)
-	var sig core.Signal
-	var window core.Window
-	// What the month is measured on: the traded line's own closes, or,
-	// while they do not fill the window, the entry's signal series, another
-	// share class of the fund (strategy_signal.go). Nothing falls back: a
-	// signal series that cannot be read holds the entry, named.
-	var mDates []string
-	var mCloses []float64
-	mMarket, mLatest, mSym, mVenue, mLabel := marketcal.Market(""), latest, sym, venue, digestLabel(r)
-	var mContract *coreContract
-	if series != nil && contract != nil {
-		mDates, mCloses, mMarket, mContract = series.Dates, series.Closes, contract.Market, contract
-	}
-	useSignal := false
-	if !isCore && r.Signal.ISIN != "" && contract != nil && latest != "" {
-		own := strategyOwnSessions(series, latest, now, contract.Market)
-		ev := &rpc.CoreSignalEvidence{ISIN: r.Signal.ISIN, Currency: r.Signal.Currency, MeasuredIn: r.SignalIn, OwnSessions: own}
-		// A month frozen on the signal series keeps it: the line's own
-		// closes take over at the next decision, never inside a month whose
-		// two calendars end on different days.
-		stay := false
-		if f := s.coreFrozen(ctx, frozenScopeFor(r, s.currentBrokerStateScope(), contract.ConID)); f != nil && f.Measure == "signal" && len(f.Decision) >= 7 && len(latest) >= 7 && f.Decision[:7] == latest[:7] {
-			stay = true
-		}
-		if own < core.WindowCloses || stay {
-			m, holds := s.strategySignalMeasure(ctx, r, name, now)
-			for _, h := range holds {
-				hold(h)
-			}
-			mDates, mCloses = nil, nil
-			if m != nil {
-				ev = m.Evidence
-				ev.OwnSessions = own
-				sLatest, sNext, why := coreDecisionDays(now, m.Market)
-				if why != "" {
-					hold(why)
-				}
-				useSignal = true
-				mDates, mCloses, mMarket, mContract, mLatest = m.Dates, m.Closes, m.Market, m.Contract, sLatest
-				mSym, mVenue, mLabel = m.Contract.Symbol, nonEmptyString(marketcal.Label(m.Market), m.Contract.PrimaryExch), mLabel+m.Label
-				res.NextDecision = sNext
-			}
-		}
-		if res.Evidence != nil {
-			res.Evidence.Signal = ev
-		}
-	}
-	if len(mDates) > 0 && mLatest != "" && trendOK {
-		sessions, off := coreCalendar(mDates, mLatest, now, mMarket)
-		for _, d := range off {
-			hold(fmt.Sprintf("the %s history carries a bar on %s, when %s was closed", mSym, d, mVenue))
-		}
-		if mDates[len(mDates)-1] < mLatest {
-			hold(fmt.Sprintf("the decision waits for %s's close of %s", mSym, mLatest))
-		} else {
-			sig, window = core.MeasureWith(trend, mLabel, sessions, mDates, mCloses, mLatest)
-			if sig.Status != core.StatusOK {
-				hold(fmt.Sprintf("no decision for %s: %s", mLatest, sig.Reason))
-			} else {
-				// The data guard corroborates a jump on the instrument's
-				// returns proxy where the mandate has one; without one a
-				// jump holds for review.
-				proxy := mandate.ReturnsSeriesFor(mContract.Symbol, mContract.Currency, mContract.ISIN)
-				if proxy == mContract.Symbol {
-					proxy = ""
-				}
-				index := core.Series{}
-				if proxy != "" {
-					if spy := s.mandateHistoryForNeed(ctx, mandateIndexHistoryNeed()); spy != nil && proxy == mandate.IndexSymbol {
-						index = core.Series{Dates: spy.Dates, Closes: spy.Closes}
-					}
-				}
-				for _, g := range core.GuardWith(sig, window, index, proxy) {
-					hold(g)
-				}
-			}
-			res.Decision = &rpc.CoreDecision{Signal: sig}
-			if useSignal {
-				// Sized, limit-checked and marked on the traded line's own
-				// close on or before the decision day.
-				res.Decision.SignalFrom = fmt.Sprintf("%s (%s) in %s", mSym, r.Signal.ISIN, nonEmptyString(r.SignalIn, r.Signal.Currency))
-				// The traded line's close of its own last session on or
-				// before the decision day, never an older one.
-				want := strategyLastSessionOnOrBefore(sig.Decision, contract.Market, now)
-				if c, d, ok := strategyLineCloseOn(series, sig.Decision); ok && d == want {
-					res.Decision.TradedClose = c
-				} else {
-					hold(fmt.Sprintf("the decision waits for %s's close of %s to size the target on", sym, nonEmptyString(want, sig.Decision)))
-				}
-			}
-		}
-	}
-	// sizeSig is the signal the target is sized on: the decision's close is
-	// the traded line's own when the month was measured on another class.
-	sizeSig := sig
-	if res.Decision != nil && res.Decision.TradedClose > 0 {
-		sizeSig.Close = res.Decision.TradedClose
-	}
-
-	// The mandate: capital for the size, the book for the holding and the
-	// headroom.
-	result, input, at, fp := s.currentMandateVerdict()
-	var verdict *mandate.Verdict
 	switch {
-	case result == nil || result.Verdict == nil || input == nil || fp != c.FingerprintKey():
-		hold("no mandate verdict has been measured for the policy in force")
-	default:
-		verdict = result.Verdict
-		res.Mandate = &rpc.CoreMandateView{BaseCurrency: verdict.BaseCurrency, Status: verdict.Status, EvaluatedAt: at, BudgetAnnualSD: verdict.Capital.BudgetAnnualSD}
-		if verdict.Risk != nil {
-			res.Mandate.RiskAnnualSD = verdict.Risk.SDAnnualBase
-		}
-		if !verdict.Capital.Known {
-			hold("the mandate's capital is unknown: " + strings.Join(verdict.Capital.Reasons, "; "))
-		}
-		if verdict.Status == mandate.StatusUnknown {
-			// mandate.Evaluate copies an unknown capital's reasons into the
-			// verdict's, so a reason the capital hold already names is not
-			// said twice.
-			why := "no reason given"
-			for _, reason := range verdict.Reasons {
-				if verdict.Capital.Known || !slices.Contains(verdict.Capital.Reasons, reason) {
-					why = reason
-					break
-				}
-			}
-			if verdict.Capital.Known || why != "no reason given" {
-				hold("the mandate verdict is unknown, so the holding cannot be confirmed: " + why)
-			}
-		}
-		if age := now.Sub(at); age > mandateVerdictMaxAge {
-			hold(fmt.Sprintf("the mandate verdict is %s old", formatQuoteAge(age)))
-		}
+	case res.Kill == nil:
+	case res.Kill.Breached:
+		t.hold(fmt.Sprintf("kill rule: the drawdown on %s is %.2f K, past the bound %g K: buys stop; suspend %s with stage = \"suspended\"", on, res.Kill.DrawdownK, *res.Kill.MaxDrawdownK, name))
+	case res.Kill.MaxDrawdownK == nil && r.State == register.StateLive:
+		// A live entry without a bound has a kill rule that cannot
+		// fire: it holds, as any unwritten key holds, until the owner
+		// writes the bound (strategy-evaluator.md §3).
+		t.hold(fmt.Sprintf("kill rule: kill_drawdown_k is unwritten in [%s], so the kill rule cannot fire: buys stop until the bound is written", register.Table(r.Entry)))
 	}
-
-	// The holding: every unit of the core's contract is the core's, and any
-	// other line of the fund holds the core; a later entry's holding is what
-	// the placement puts in its sleeve: the units its own fills left
-	// (strategy_placement.go). While the owner holds units of the line too,
-	// the entry holds, naming them: it trades only a line it holds alone.
-	held, price, priceSource := 0, 0.0, ""
-	if input != nil && contract != nil && !isCore && strategyReserves(e) {
-		if s.strategyOwnFills(ctx, e.ID, contract.ConID).Unread {
-			hold("the order journal could not be read, so " + name + "'s own units of its line are not known; it holds until the journal reads")
-		} else if why := strategyForeignHold(name, sym, strategyOwnerUnitsInBook(input, contract.ConID)); why != "" {
-			hold(why)
-		}
-	}
-	if input != nil && contract != nil {
-		id := mandateConLegID(contract.ConID)
-		qty := 0.0
-		for _, l := range input.Legs {
-			if l.ID == id && l.Spot > 0 {
-				price, priceSource = l.Spot, "mark"
-			}
-			switch {
-			case isCore && l.ID == id:
-				qty += l.Quantity
-			case isCore && (input.LineISINs[l.ID] == contract.ISIN || (l.Underlying == core.Symbol || l.Underlying == contract.Symbol) && normCcy(l.Currency) == contract.Currency):
-				hold(fmt.Sprintf("a second line of the fund (%s) is held under %s; the core counts only %s", l.Symbol, l.ID, contract.label()))
-			}
-		}
-		if !isCore {
-			qty = strategyUnitsInBook(input, e.Sleeve, contract.ConID)
-		}
-		if qty < 0 {
-			hold(fmt.Sprintf("the book is short %s; %s never shorts", sym, name))
-		}
-		held = int(math.Max(0, math.Floor(qty)))
-	}
-	if price <= 0 && series != nil {
-		price, priceSource = series.Closes[len(series.Closes)-1], "close"
-	}
-	res.Holding = &rpc.CoreHolding{Shares: held, Price: price, ValueBase: float64(held) * price, PriceSource: priceSource}
-
-	// The kill rule's drawdown test, on a live entry's own fills (the core's
-	// holding) or in shadow on the paper sleeve, with this reading marked
-	// when it is not recorded yet; past the bound the strategy holds before
-	// the month can be frozen.
-	killUnreadable := false
-	killOf := func(mark killMark) {
-		on := "the shadow record"
-		if r.State == register.StateLive && contract != nil {
-			// A live entry keeps no shadow record: its own fills are the
-			// measure, and the core's sleeve is its line's holding marked
-			// at each decision (strategy_kill_live.go).
-			kill, err := s.strategyKillLive(ctx, r, mark, contract.ConID)
-			switch {
-			case errors.Is(err, errLiveMarkScopeUnresolved):
-				// Marks belong to one account and mode: without them
-				// resolved nothing is measured, and the entry holds.
-				killUnreadable = true
-				hold(fmt.Sprintf("kill rule: %s, so the drawdown of %s cannot be measured: buys stop until the account resolves", errLiveMarkScopeUnresolved, name))
-				return
-			case err != nil:
-				// A kill rule that cannot be measured is no kill rule:
-				// the entry holds until the marks read (refuter round 3).
-				killUnreadable = true
-				hold(fmt.Sprintf("kill rule: the marks of %s cannot be read, so its drawdown cannot be measured: buys stop until the mark is repaired (%v)", name, err))
-				return
-			}
-			res.Kill, on = kill, "its own fills"
-			if isCore {
-				on = "its holding"
-			}
-		} else {
-			res.Kill = s.strategyKill(ctx, r, mark)
-		}
-		switch {
-		case res.Kill == nil:
-		case res.Kill.Breached:
-			hold(fmt.Sprintf("kill rule: the drawdown on %s is %.2f K, past the bound %g K: buys stop; suspend %s with stage = \"suspended\"", on, res.Kill.DrawdownK, *res.Kill.MaxDrawdownK, name))
-		case res.Kill.MaxDrawdownK == nil && r.State == register.StateLive:
-			// A live entry without a bound has a kill rule that cannot
-			// fire: it holds, as any unwritten key holds, until the owner
-			// writes the bound (strategy-evaluator.md §3).
-			hold(fmt.Sprintf("kill rule: kill_drawdown_k is unwritten in [%s], so the kill rule cannot fire: buys stop until the bound is written", register.Table(r.Entry)))
-		}
-	}
-
-	// The size: frozen at the decision, lowered to today's capital.
-	sizable := e.ScalePct != nil && e.AllocationPct != nil && e.MaxValuePct != nil
-	if isCore {
-		sizable = len(c.Mandate.CoreUnapprovedKeys()) == 0
-	}
-	if sig.Status == core.StatusOK && verdict != nil && verdict.Capital.Known && sizable && contract != nil {
-		on := core.Sizing{AllocationPct: *e.AllocationPct, ScalePct: *e.ScalePct, MaxValuePct: *e.MaxValuePct, BudgetBase: verdict.Capital.BudgetBase, Room: verdict.Capital.Room}
-		current := core.SizeTarget(sizeSig, on)
-		killOf(killMark{session: sig.Decision, close: sizeSig.Close, sleeveBudget: current.SleeveBudget, scalePct: on.ScalePct, units: float64(held)})
-		scope := frozenScopeFor(r, s.currentBrokerStateScope(), contract.ConID)
-		frozen := s.coreFrozen(ctx, scope)
-		switch {
-		case frozen != nil && frozen.Decision == sig.Decision && frozen.Digest != sig.Digest:
-			hold(fmt.Sprintf("core_target_drift: the closes behind %s's decision read differently than when it was frozen at %s; the month holds for review", sig.Decision, frozen.FrozenAt.UTC().Format(time.DateTime)))
-			res.Decision = &rpc.CoreDecision{Signal: frozen.Signal, FrozenAt: frozen.FrozenAt, Drift: true}
-		case frozen != nil && frozen.Decision == sig.Decision:
-			res.Decision.FrozenAt = frozen.FrozenAt
-		case len(res.Reasons) == 0:
-			frozen = &coreFrozenTarget{Version: coreTargetDocVer, Scope: scope, Decision: sig.Decision, Digest: sig.Digest, FrozenAt: now, Signal: sig, On: on, Size: current}
-			if res.Decision.SignalFrom != "" {
-				frozen.Measure = "signal"
-			}
-			if err := s.freezeCore(ctx, frozen); err != nil && s.logger != nil {
-				s.logger.Warnf("%s target %s: frozen in memory, the database save failed: %v", e.ID, sig.Decision, err)
-			}
-			res.Decision.FrozenAt = now
-		default:
-			frozen = nil // a month is frozen only on a clean reading
-		}
-		if frozen != nil && frozen.Decision == sig.Decision {
-			target := min(frozen.Size.TargetShares, current.TargetShares)
-			res.Sizing = &rpc.CoreSizingView{Frozen: frozen.Size, FrozenOn: frozen.On, Current: current, CurrentOn: on, Target: target, TargetBase: float64(target) * price}
-		}
-	}
-
-	if res.Kill == nil && !killUnreadable {
-		killOf(killMark{})
-	}
-
-	if len(res.Reasons) > 0 {
-		res.Action = &core.Decision{Kind: core.ActionHold, Why: name + " holds: buys stop, and a sale the rule wants goes to you for review"}
-		return s.coreFinish(ctx, res, contract, r)
-	}
-	if res.Sizing == nil {
-		res.Action = &core.Decision{Kind: core.ActionHold, Why: "no target is sized"}
-		return s.coreFinish(ctx, res, contract, r)
-	}
-
-	// The action, with a buy cut to the mandate's headroom.
-	in := core.DecideInput{Target: res.Sizing.Target, TrendOn: sig.TrendOn, Held: held, Price: price, BandPct: r.Terms.BandPct, MinOrderBase: r.Terms.MinOrderBase, Holdable: held}
-	if !isCore {
-		in.Symbol, in.Name = sym, name
-	}
-	// The buy is judged by the entry's own sleeve as the order gate judges
-	// an order (mandateVerdictHolds): a book over budget holds it only while
-	// its sleeve is over its allocation or at the maximum loss; an unknown
-	// verdict holds it; within the budget it passes.
-	why, overBudget := mandateVerdictHolds(verdict, e.Sleeve, verdict.BaseCurrency)
-	switch {
-	case why != "":
-		in.BuyBlocked = why
-	case r.State != register.StateLive:
-		// The allocation is reserved only while the strategy is live
-		// (strategy-register.md, section 2); in shadow it sends nothing.
-		in.BuyBlocked = name + " runs in " + string(r.State) + " and sends no orders, so it reserves no allocation"
-	default:
-		if want := res.Sizing.Target - held; want > 0 && price > 0 {
-			book := input
-			if !isCore {
-				// The entry's fund measured on its own closes while the book
-				// keeps none, as the shadow record's hypothetical book is.
-				book = s.withStrategySeries(input, r, contract)
-			}
-			add := core.Headroom(want, func(q int) bool { return strategyHeadroomFits(book, contract, e.Sleeve, q, price, verdict, overBudget) })
-			in.Holdable = held + add
-			res.Sizing.Holdable = &in.Holdable
-		}
-	}
-	d := core.Decide(in)
-	res.Action = &d
-	res.Status = rpc.CoreStatusReady
-	return s.coreFinish(ctx, res, contract, r)
 }
 
 // digestLabel names what a frozen month was decided under: the core's

@@ -1283,7 +1283,61 @@ func mergeOrderJournalContractIntoView(view *rpc.OrderView, ev orderJournalEvent
 	}
 }
 
+// mergeOrderJournalEventIntoView folds one event into an order's row. An
+// event changes only what it reports: an empty or zero field keeps what the
+// row already says, but for the few that a broker's report also clears.
+// Whether a broker error leaves a working order standing is judged on the
+// row as it was, before its state is merged.
 func mergeOrderJournalEventIntoView(view *rpc.OrderView, ev orderJournalEvent) {
+	mergeOrderJournalLinksIntoView(view, ev)
+	preserveWorkingOrderOnBrokerError := brokerErrorShouldPreserveWorkingOrder(*view, ev)
+	brokerErrorLifecycleStatus := ""
+	if ev.Type == orderJournalEventBrokerError {
+		brokerErrorLifecycleStatus = mapBrokerErrorLifecycleStatus(ev.ErrorCode, ev.Status)
+	}
+	mergeOrderJournalIdentityIntoView(view, ev)
+	// A combination's contract is the BAG it was sent as: once the row is
+	// one, no later callback renames it. Older journals hold acknowledgements
+	// and statuses stamped with a leg's contract.
+	if !orderViewIsCombination(*view) {
+		mergeOrderJournalContractIntoView(view, ev)
+	}
+	mergeOrderJournalTermsIntoView(view, ev)
+	if ev.Deactivated != nil {
+		view.Deactivated = cloneBoolPtr(ev.Deactivated)
+	}
+	if ev.Status != "" && !preserveWorkingOrderOnBrokerError &&
+		(ev.Type != orderJournalEventBrokerError || orderLifecycleStatusIsTerminal(brokerErrorLifecycleStatus)) {
+		view.Status = ev.Status
+	}
+	mergeOrderJournalProgressIntoView(view, ev)
+	if ev.Type == orderJournalEventBrokerError {
+		mergeOrderJournalBrokerErrorIntoView(view, ev, preserveWorkingOrderOnBrokerError, brokerErrorLifecycleStatus)
+	} else {
+		view.LastErrorCode = 0
+		if ev.SendState != "" {
+			view.SendState = ev.SendState
+		}
+	}
+	if ev.Message != "" {
+		view.LastMessage = ev.Message
+	} else if (ev.Type == orderJournalEventBrokerAcknowledged || ev.Type == orderJournalEventStatusUpdated) && view.LastMessage == orderSendAwaitingBrokerMessage {
+		// The broker's own evidence arrived; the send's wait is over.
+		view.LastMessage = ""
+	}
+	// buildOrderViews receives authoritative event_seq order. The last
+	// inserted event wins even when its broker timestamp moves backwards.
+	view.LastEvent = ev.Type
+	if !ev.At.IsZero() {
+		view.UpdatedAt = ev.At
+	}
+}
+
+// mergeOrderJournalLinksIntoView merges what ties the order to others: its
+// attached stop or its entry, the broker's parent, and the strategy group it
+// was sent as. The first event to name a stop, entry or group keeps it; the
+// broker's parent and the stop price follow the latest event.
+func mergeOrderJournalLinksIntoView(view *rpc.OrderView, ev orderJournalEvent) {
 	if view.AttachedStop == nil && ev.AttachedStop != nil {
 		view.AttachedStop = new(*ev.AttachedStop)
 	}
@@ -1299,11 +1353,12 @@ func mergeOrderJournalEventIntoView(view *rpc.OrderView, ev orderJournalEvent) {
 	if view.Combination == nil && ev.StrategyGroup != nil {
 		view.Combination = orderCombinationFromGroup(ev.StrategyGroup)
 	}
-	preserveWorkingOrderOnBrokerError := brokerErrorShouldPreserveWorkingOrder(*view, ev)
-	brokerErrorLifecycleStatus := ""
-	if ev.Type == orderJournalEventBrokerError {
-		brokerErrorLifecycleStatus = mapBrokerErrorLifecycleStatus(ev.ErrorCode, ev.Status)
-	}
+}
+
+// mergeOrderJournalIdentityIntoView merges which order the row is and where
+// it was sent. Its reference, preview token and origin are the first ones
+// journaled; the broker's ids and route follow the latest event.
+func mergeOrderJournalIdentityIntoView(view *rpc.OrderView, ev orderJournalEvent) {
 	if view.OrderRef == "" {
 		view.OrderRef = ev.OrderRef
 	}
@@ -1343,12 +1398,11 @@ func mergeOrderJournalEventIntoView(view *rpc.OrderView, ev orderJournalEvent) {
 	if ev.BypassPreview {
 		view.BypassPreview = true
 	}
-	// A combination's contract is the BAG it was sent as: once the row is
-	// one, no later callback renames it. Older journals
-	// hold acknowledgements and statuses stamped with a leg's contract.
-	if !orderViewIsCombination(*view) {
-		mergeOrderJournalContractIntoView(view, ev)
-	}
+}
+
+// mergeOrderJournalTermsIntoView merges the order's own terms: side, type,
+// quantity, prices, routing algorithm and group.
+func mergeOrderJournalTermsIntoView(view *rpc.OrderView, ev orderJournalEvent) {
 	if ev.Action != "" {
 		view.Action = ev.Action
 	}
@@ -1391,13 +1445,11 @@ func mergeOrderJournalEventIntoView(view *rpc.OrderView, ev orderJournalEvent) {
 	if ev.OCAGroup != "" {
 		view.OCAGroup, view.OCAType = ev.OCAGroup, ev.OCAType
 	}
-	if ev.Deactivated != nil {
-		view.Deactivated = cloneBoolPtr(ev.Deactivated)
-	}
-	if ev.Status != "" && !preserveWorkingOrderOnBrokerError &&
-		(ev.Type != orderJournalEventBrokerError || orderLifecycleStatusIsTerminal(brokerErrorLifecycleStatus)) {
-		view.Status = ev.Status
-	}
+}
+
+// mergeOrderJournalProgressIntoView merges fills, the remaining quantity and
+// why the broker holds the order.
+func mergeOrderJournalProgressIntoView(view *rpc.OrderView, ev orderJournalEvent) {
 	if ev.Filled != 0 {
 		view.Filled = ev.Filled
 	}
@@ -1416,38 +1468,25 @@ func mergeOrderJournalEventIntoView(view *rpc.OrderView, ev orderJournalEvent) {
 	if ev.MktCapPrice != 0 {
 		view.MktCapPrice = ev.MktCapPrice
 	}
-	if ev.Type == orderJournalEventBrokerError {
-		view.LastErrorCode = ev.ErrorCode
-		switch {
-		case preserveWorkingOrderOnBrokerError &&
-			brokerErrorLifecycleStatus == rpc.OrderLifecycleUnknownReconcileRequired &&
-			view.SendState == orderSendStateBrokerAcknowledged:
-			// Nonterminal noise after a modify/cancel attempt does not erase
-			// the last broker-confirmed state of the working order.
-		case preserveWorkingOrderOnBrokerError:
-			view.SendState = orderSendStateUncertainSend
-		case orderLifecycleStatusIsTerminal(brokerErrorLifecycleStatus):
-			view.SendState = orderSendStateTerminal
-		default:
-			view.SendState = orderSendStateUncertainSend
-		}
-	} else {
-		view.LastErrorCode = 0
-		if ev.SendState != "" {
-			view.SendState = ev.SendState
-		}
-	}
-	if ev.Message != "" {
-		view.LastMessage = ev.Message
-	} else if (ev.Type == orderJournalEventBrokerAcknowledged || ev.Type == orderJournalEventStatusUpdated) && view.LastMessage == orderSendAwaitingBrokerMessage {
-		// The broker's own evidence arrived; the send's wait is over.
-		view.LastMessage = ""
-	}
-	// buildOrderViews receives authoritative event_seq order. The last
-	// inserted event wins even when its broker timestamp moves backwards.
-	view.LastEvent = ev.Type
-	if !ev.At.IsZero() {
-		view.UpdatedAt = ev.At
+}
+
+// mergeOrderJournalBrokerErrorIntoView records a broker error's code and
+// what it leaves the send as: ended when the error is terminal, unchanged
+// when it is noise on an order the broker had acknowledged, else uncertain.
+func mergeOrderJournalBrokerErrorIntoView(view *rpc.OrderView, ev orderJournalEvent, preserveWorking bool, lifecycleStatus string) {
+	view.LastErrorCode = ev.ErrorCode
+	switch {
+	case preserveWorking &&
+		lifecycleStatus == rpc.OrderLifecycleUnknownReconcileRequired &&
+		view.SendState == orderSendStateBrokerAcknowledged:
+		// Nonterminal noise after a modify/cancel attempt does not erase
+		// the last broker-confirmed state of the working order.
+	case preserveWorking:
+		view.SendState = orderSendStateUncertainSend
+	case orderLifecycleStatusIsTerminal(lifecycleStatus):
+		view.SendState = orderSendStateTerminal
+	default:
+		view.SendState = orderSendStateUncertainSend
 	}
 }
 

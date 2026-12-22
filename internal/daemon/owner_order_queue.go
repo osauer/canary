@@ -5,12 +5,9 @@ package daemon
 
 import (
 	"context"
-	"crypto/sha256"
-	"errors"
 	"fmt"
 	"math"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/osauer/canary/v4/internal/rpc"
@@ -99,221 +96,39 @@ func ownerQueueProblem(t rpc.QueuedAuthTerms) string {
 // prepareOwnerQueue resolves broker identity and position before producing
 // signed terms. It does not mint a preview token or transmit an order.
 func (e *proposalEngine) prepareOwnerQueue(ctx context.Context, p rpc.TradeProposalQueuePrepareParams) (out rpc.TradeProposalQueuePrepareResult, err error) {
-	now, s := e.clock(), e.server
-	out.AsOf = now
-	block := func(code, message string) (rpc.TradeProposalQueuePrepareResult, error) {
-		out.Blockers = preparedBlocker(code, message)
+	r := &ownerQueueRun{p: p, now: e.clock()}
+	out.AsOf = r.now
+	if out.Blockers = e.ownerQueueAuthority(r); len(out.Blockers) > 0 {
 		return out, nil
 	}
-	if !e.queued.attached() || s == nil || s.policies.protectionPolicies == nil {
-		return block("queue_unavailable", "Queued authorisations are unavailable.")
+	if out.Blockers, err = e.ownerQueueOrder(ctx, r, &out); err != nil || len(out.Blockers) > 0 {
+		return out, err
 	}
-	scope := e.currentScope()
-	if !brokerScopeConcrete(scope) || p.AccountID != scope.Account || p.AccountMode != scope.Mode {
-		return block("queued_scope_mismatch", "Confirm the connected account and mode before queueing.")
+	if out.Blockers = e.server.ownerQueueContract(ctx, r); len(out.Blockers) > 0 {
+		return out, nil
 	}
-	if s.tradingFrozen() {
-		return block(rpc.ReadinessTradingFrozen, tradingFrozenBlockerMessage)
+	if out.Blockers = e.server.ownerQueueWaits(r); len(out.Blockers) > 0 {
+		return out, nil
 	}
-	var order rpc.OrderPreviewParams
-	var prop rpc.TradeProposal
-	if p.Order != nil {
-		if p.Key != "" || p.Revision != "" || p.Quantity != 0 {
-			return block("queue_request_invalid", "Choose an exact order or a proposal, not both.")
-		}
-		order = *p.Order
-		if order.ReplaceID != "" || order.BondOrder != nil || order.Source != "" {
-			return block("queue_request_invalid", "This queue supports a new stock or single-leg option order only.")
-		}
-	} else {
-		var blockers []rpc.TradingBlocker
-		prop, blockers, err = e.resolveForPreparation(ctx, p.Key, p.Revision)
-		if err != nil || len(blockers) > 0 {
-			out.Blockers = blockers
-			return out, err
-		}
-		if prop.Shadow {
-			out.Blockers = shadowProposalBlockers(prop)
-			return out, nil
-		}
-		// A held mandate row waits for a verdict; nobody queues it either.
-		if blockers := mandateHeldBlockers(prop); len(blockers) > 0 {
-			out.Blockers = blockers
-			return out, nil
-		}
-		// The core's row is sent in session at the live mid, inside its
-		// window (core-sleeve.md, "Window and order terms"): a queue to the
-		// open would cap it at the row's reference price, the series' last
-		// close, and a higher open would leave it unsent, and the queue's
-		// terms carry none of the row's typed buy exception. Its readiness
-		// already says it is not queueable; this is the same answer here.
-		if prop.Bucket == rpc.TradeProposalBucketCoreRebalance {
-			return block("queue_bucket_not_queueable", "The core's row is sent in session at the live mid, inside its window; review it while its exchange is open.")
-		}
-		if prop.Bucket == rpc.TradeProposalBucketStrategyRebalance {
-			return block("queue_bucket_not_queueable", "A strategy's row is sent in session at the live mid, inside its window, as the core's is; review it while its exchange is open.")
-		}
-		out.Proposal = &prop
-		quantity := prop.Quantity
-		if p.Quantity < 0 || p.Quantity > prop.Quantity {
-			return block("queue_quantity", "The exact quantity must fit the proposal.")
-		}
-		if p.Quantity > 0 {
-			quantity = p.Quantity
-		}
-		order = proposalOrderPreviewParams(prop, quantity, 0)
-		if p.WorstPrice == 0 && prop.LimitPrice != nil {
-			p.WorstPrice = *prop.LimitPrice
-		}
+	if out.Blockers = e.server.ownerQueuePosition(ctx, r); len(out.Blockers) > 0 {
+		return out, nil
 	}
-	if order.AttachedStop != nil {
-		return block("protected_add_queue_unsupported", "Entry and attached stop require an immediate exact review; this pair cannot be queued.")
+	if out.Blockers = e.ownerQueueTerms(ctx, r); len(out.Blockers) > 0 {
+		return out, nil
 	}
-	order.Action = strings.ToUpper(strings.TrimSpace(order.Action))
-	order.OrderType = strings.ToUpper(strings.TrimSpace(order.OrderType))
-	if order.OrderType == "" {
-		order.OrderType = rpc.OrderTypeLMT
-	}
-	if order.TIF == "" {
-		order.TIF = rpc.OrderTIFDay
-	}
-	if order.Contract.ConID <= 0 || !slices.Contains([]string{"STK", "OPT"}, order.Contract.SecType) || order.Quantity <= 0 {
-		return block("queue_contract_inexact", "Choose an exact contract and positive quantity.")
-	}
-	authority, err := s.captureOrderPreviewBrokerAuthority()
-	if err != nil {
-		return block(rpc.ReadinessBrokerUnavailable, "Broker identity could not be verified.")
-	}
-	contract, err := s.resolvePreviewOrderContract(ctx, authority, order.Contract, previewMinTickTimeout)
-	if err != nil {
-		return block(previewContractUnresolvedCode, err.Error())
-	}
-	if !p.FullPosition {
-		market, known := quoteSessionMarketForContract(contract)
-		session, ok := s.previewSession(market, now)
-		if !known || !ok {
-			return block("queue_session_unknown", "The current exchange session cannot be verified.")
-		}
-		offset, _ := s.readinessOpeningOffset(market, prop.Bucket, now)
-		if session.IsOpen && !now.Before(session.Open.Add(offset)) {
-			return block("queue_not_offered", "The market is ready; place the order now.")
-		}
-	}
-	position, err := s.capturePreviewOrderPositionAuthority(ctx, s.currentTradingStatus(), contract, order.Action, order.Quantity)
-	if err != nil {
-		return block(previewPositionUnavailableCode, err.Error())
-	}
-	// An order the owner wrote is hand-placed whether it is sent now or at
-	// the open: the cover rule answers before anything is signed. Protection
-	// armed on the full position trails every share held, whatever the row
-	// it was armed from proposed, so it is judged on the whole line: refused at
-	// arming; one already armed is left.
-	if p.Order != nil || p.FullPosition {
-		draft := rpc.OrderDraft{Action: order.Action, Contract: contract, Quantity: order.Quantity}
-		if p.FullPosition {
-			draft.Quantity = max(draft.Quantity, int(position.Impact.Before))
-		}
-		if err := s.uncoveredShortRefusal(ctx, s.currentTradingStatus(), draft, position.Impact, true, orderPreviewReplaceTarget{}); err != nil {
-			if r, ok := errors.AsType[*previewRefusal](err); ok && len(r.blockers) > 0 {
-				out.Blockers = r.blockers
-				return out, nil
-			}
-			return block(previewUncoveredShortCode, err.Error())
-		}
-	}
-	policy, status := s.policies.protectionPolicies.Active()
-	bound := p.WorstPrice
-	if bound == 0 && order.LimitPrice != nil {
-		bound = *order.LimitPrice
-	}
-	prop.Contract, prop.Action, prop.Quantity, prop.PositionQuantity, prop.PositionEffect = contract, order.Action, order.Quantity, position.Impact.Before, position.Impact.Effect
-	prop.Revision, prop.CreatedAt = nonEmptyString(prop.Revision, "owner"), now
-	prop.LimitPrice = &bound
-	if prop.Key == "" {
-		prop.Key = fmt.Sprintf("owner:%d:%s", contract.ConID, order.Action)
-		prop.Bucket = "owner_order"
-	}
-	var terms rpc.QueuedAuthTerms
-	if p.FullPosition {
-		if s.hasAttachedStockStop(contract) {
-			return block("attached_stop_overlap", "An added-lot stop already exists; review its protection before creating a full-position mandate.")
-		}
-		if order.Action != "SELL" || contract.SecType != "STK" || !isTrailOrderType(order.OrderType) || position.Impact.Before < 1 || math.Trunc(position.Impact.Before) != position.Impact.Before {
-			return block("queue_protection_invalid", "Full-position trailing protection requires whole long stock shares.")
-		}
-		if order.Trail == nil || !positiveFinite(order.Trail.InitialStopPrice) {
-			return block("queue_stop_missing", "The exact trail and starting stop are required.")
-		}
-		market, ok := quoteSessionMarketForContract(contract)
-		if !ok {
-			return block("queue_session_unknown", "The contract market could not be identified.")
-		}
-		terms = rpc.QueuedAuthTerms{Version: 2, Broker: scope.BrokerField(), AccountID: scope.Account, AccountMode: scope.Mode, Key: prop.Key, Bucket: prop.Bucket, RevisionAtQueue: prop.Revision, Contract: contract, Action: order.Action, PositionEffect: "close", PositionQuantity: position.Impact.Before, MaxQuantity: int(position.Impact.Before), Style: "broker_trail", Currency: contract.Currency, Market: string(market), NotBefore: now, ArmDeadline: now.Add(queuedArmWindow), TIF: order.TIF, PolicyFingerprint: status.EffectiveFingerprint}
-	} else {
-		var blockers []rpc.TradingBlocker
-		terms, blockers = e.queuedTerms(prop, policy, status, order.Quantity, scope, now)
-		if len(blockers) > 0 {
-			out.Blockers = blockers
-			return out, nil
-		}
-		terms.Version, terms.Style, terms.Concession, terms.WorstPrice = 2, "midpoint_bounded", 0, bound
-	}
-	terms.OwnerOrder = &rpc.QueuedOwnerOrder{OrderType: order.OrderType, Trail: cloneTrailSpec(order.Trail), TriggerMethod: order.TriggerMethod, OutsideRTH: order.OutsideRTH, FullPosition: p.FullPosition, Add: order.Action == "BUY" && contract.SecType == "STK" && position.Impact.Before >= 0}
-	if !p.FullPosition {
-		terms.OwnerOrder.AdaptivePriority = queuedOwnerAdaptivePriority(contract)
-	}
-	if terms.OwnerOrder.Add {
-		// The owner signs the Add warnings the plan review shows, priced at the
-		// signed cap. A plan that cannot be computed now carries none, so any
-		// warning at the send stops it, as before.
-		if plan, err := s.planStockAdd(ctx, rpc.AddParams{Contract: contract, LimitPrice: bound, Quantity: order.Quantity}); err == nil && len(plan.Blockers) == 0 {
-			terms.OwnerOrder.AddWarnings = slices.Clone(plan.Warnings)
-		}
-	}
-	if problem := ownerQueueProblem(terms); problem != "" {
-		return block("queue_terms_invalid", problem)
-	}
-	if blockers := e.automaticIntentBlockers(prop, scope); len(blockers) > 0 {
+	if blockers := e.automaticIntentBlockers(r.prop, r.scope); len(blockers) > 0 {
 		out.Blockers = blockers
 		return out, nil
 	}
-	id, reference, err := mintQueuedReference()
-	if err != nil {
+	rec, reference, blockers, err := e.ownerQueueStore(ctx, r)
+	if err != nil || len(blockers) > 0 {
+		out.Blockers = blockers
 		return out, err
-	}
-	terms.QueueID = id
-	digest, err := queuedTermsDigest(terms)
-	if err != nil {
-		return out, err
-	}
-	rec := &queuedAuthRecord{Version: queuedDocumentVersion, ReferenceHash: sha256.Sum256([]byte(reference)), Terms: terms, TermsDigest: digest, ContractSide: sameContractSide(prop), CreatedAt: now.UTC()}
-	var refused bool
-	err = e.queued.update(ctx, now, func(records map[string]*queuedAuthRecord) []queuedAuthEvent {
-		for _, other := range records {
-			if other.ContractSide == rec.ContractSide && sameBrokerScope(other.scope(), scope) && (other.liveIntent() || other.State == rpc.QueuedAuthSent) {
-				refused = true
-				return nil
-			}
-		}
-		var events []queuedAuthEvent
-		for _, other := range records {
-			if other.ContractSide == rec.ContractSide && sameBrokerScope(other.scope(), scope) && other.State == rpc.QueuedAuthPrepared {
-				events = append(events, other.resolve(queuedEventCancelled, rpc.QueuedAuthCancelled, queuedReasonSuperseded, "replaced before confirmation", now))
-			}
-		}
-		records[id] = rec
-		return append(events, rec.transition(queuedEventPrepared, rpc.QueuedAuthPrepared, now))
-	})
-	if err != nil {
-		return out, err
-	}
-	if refused {
-		return block("queued_intent_exists", "An order for this contract and side is already queued or working.")
 	}
 	view := rec.view()
 	out.Accepted, out.QueuedRef, out.Queue = true, reference, &view
-	out.Readiness = e.classifyReadiness(prop, nil, true, nil)
-	if p.FullPosition && out.Readiness.Code == rpc.ReadinessOpeningWindow {
+	out.Readiness = e.classifyReadiness(r.prop, nil, true, nil)
+	if r.p.FullPosition && out.Readiness.Code == rpc.ReadinessOpeningWindow {
 		out.Readiness.Code = rpc.ReadinessReady
 	}
 	return out, nil

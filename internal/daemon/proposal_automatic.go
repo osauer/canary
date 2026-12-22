@@ -636,175 +636,242 @@ func (e *proposalEngine) reconcileAutomatic(ctx context.Context) {
 		// generation before creating or superseding anything from it.
 		return
 	}
-	now := e.clock()
-	scope := e.currentScope()
-	policy, policyOK, disarmed := e.automaticPolicyAuthority()
-	armedAt := e.server.standingAuthorityConfirmedAt(ctx)
-	latched := brokerScopeConcrete(scope) && e.automaticLatched(scope)
-	window := policy.Authority.vetoWindow()
+	r := e.automaticReconcileInputs(ctx, snap)
+	err := e.automatic.update(ctx, func(records map[string]*automaticSubmissionRecord) []automaticSubmissionEvent {
+		events := e.automaticSupersedeStale(ctx, r, records)
+		if !r.policyOK || !brokerScopeConcrete(r.scope) {
+			return events
+		}
+		return append(events, e.automaticCreateDue(r, records)...)
+	})
+	if err != nil && e.server != nil {
+		e.server.warnf("pre-authorised protection: reconcile records: %v", err)
+	}
+}
+
+// automaticReconcile is what one reconcile judges records by, all of it read
+// before the record lock.
+type automaticReconcile struct {
+	snap     rpc.TradeProposalSnapshot
+	now      time.Time
+	scope    stateio.BrokerScope
+	policy   protectionPolicy
+	policyOK bool
+	// disarmed is why the policy's standing authority is not armed; armedAt
+	// is when it last was.
+	disarmed *rpc.TradingBlocker
+	armedAt  time.Time
+	latched  bool
+	window   time.Duration
+	// baseline is the hand orders already working, when baselineKnown says
+	// they were read.
+	baseline      []string
+	baselineKnown bool
+	// present is the snapshot's rows by key, queued the keys an owner's
+	// queued authorisation covers, ignored the scoped keys the owner ignored,
+	// disabled whether the owner's config switched the proposals off.
+	present  map[string]rpc.TradeProposal
+	queued   map[string]bool
+	ignored  map[string]bool
+	disabled bool
+}
+
+// automaticReconcileInputs reads the policy, the broker's working orders and
+// the live queued authorisations for one reconcile.
+func (e *proposalEngine) automaticReconcileInputs(ctx context.Context, snap rpc.TradeProposalSnapshot) *automaticReconcile {
+	r := &automaticReconcile{snap: snap, now: e.clock(), scope: e.currentScope()}
+	r.policy, r.policyOK, r.disarmed = e.automaticPolicyAuthority()
+	r.armedAt = e.server.standingAuthorityConfirmedAt(ctx)
+	r.latched = brokerScopeConcrete(r.scope) && e.automaticLatched(r.scope)
+	r.window = r.policy.Authority.vetoWindow()
 	// A record about to be created captures the hand orders already working:
 	// the settling rule never holds a record behind an order that stood,
 	// unmodified, before the record existed. The broker is read outside the
 	// record lock and only when a record will be created.
-	var baseline []string
-	baselineKnown := false
-	if policyOK && brokerScopeConcrete(scope) && e.automaticWillCreate(snap, policy) {
-		if book := e.automaticSettlingBook(ctx, scope, false); book.ok {
-			baseline, baselineKnown = book.marks(), true
+	if r.policyOK && brokerScopeConcrete(r.scope) && e.automaticWillCreate(r.snap, r.policy) {
+		if book := e.automaticSettlingBook(ctx, r.scope, false); book.ok {
+			r.baseline, r.baselineKnown = book.marks(), true
 		}
 	}
-	present := make(map[string]rpc.TradeProposal, len(snap.Proposals))
-	for _, prop := range snap.Proposals {
-		present[prop.Key] = prop
+	r.present = make(map[string]rpc.TradeProposal, len(r.snap.Proposals))
+	for _, prop := range r.snap.Proposals {
+		r.present[prop.Key] = prop
 	}
 	// Rows whose contract and side carry a live queued authorisation: it is
 	// the one order Canary sends for them, so none gets a record, the queued
 	// row's own key included, and a waiting one is superseded. Read before the
 	// record lock, since the queue's arm check reads records under its own.
-	queued := e.queuedLiveKeys(snap.Proposals)
+	r.queued = e.queuedLiveKeys(r.snap.Proposals)
 	// A row the owner ignored leaves the set by the owner's act: its record
 	// passes no clock on (CarryClock).
 	// So do the rows of a snapshot the owner's config switched off.
-	ignored := map[string]bool{}
+	r.ignored = map[string]bool{}
 	e.mu.Lock()
 	for k := range e.ignored {
-		ignored[k] = true
+		r.ignored[k] = true
 	}
 	e.mu.Unlock()
-	disabled := slices.ContainsFunc(snap.Blockers, func(b rpc.TradingBlocker) bool { return b.Code == "proposals_disabled" })
-	err := e.automatic.update(ctx, func(records map[string]*automaticSubmissionRecord) []automaticSubmissionEvent {
-		var events []automaticSubmissionEvent
-		for _, rec := range records {
-			if !rec.waiting() {
-				continue
-			}
-			prop, ok := present[rec.Key]
-			lockBlockers := append(e.budgetHoldingLockBlockers(ctx, prop), e.automaticLockBlockers(ctx, prop)...)
-			reason, carry := "", false
-			switch {
-			case disarmed != nil:
-				// Disarming ends the veto clock with the authority: arming
-				// again starts a full window, whatever else happened to the row.
-				reason = disarmed.Message
-			case !rec.ArmedAt.Equal(armedAt):
-				reason = "armed again since this veto clock started; a new window starts"
-			case !ok:
-				reason, carry = "proposal disappeared from the current set", !disabled && !ignored[scopedIgnoreKey(scope, rec.Key)]
-			case prop.Revision != rec.Revision && rec.Episode != "" && prop.Mandate != nil && prop.Mandate.Episode == rec.Episode:
-				reason, carry = automaticEpisodeResizedReason, true
-			case prop.Revision != rec.Revision:
-				reason = "proposal revision changed; a new window starts for the new revision"
-			case !proposalUnblocked(snap, prop):
-				reason, carry = proposalBlockedReason(snap, prop), true
-			case len(lockBlockers) > 0:
-				reason = lockBlockers[0].Message
-			case queued[rec.Key]:
-				reason = automaticQueuedReason
-			case rec.Bucket != rpc.PreAuthorisedBucketMandateReduction && e.coreLine(prop):
-				reason = e.automaticExcludedReason(prop)
-			case policyOK && !policy.preAuthorised(rec.Bucket):
-				reason = "bucket is no longer pre-authorised by the active policy"
-			case !policyOK:
-				reason = "protection policy is not active"
-			}
-			if reason == "" {
-				continue
-			}
-			rec.State = rpc.TradeProposalAutomaticSuperseded
-			rec.Reason = reason
-			rec.ResolvedAt = now
-			rec.CarryClock = carry && rec.Episode != ""
-			events = append(events, automaticSubmissionEvent{At: now, Type: automaticEventSuperseded, Key: rec.Key, Revision: rec.Revision, Bucket: rec.Bucket, State: rec.State, AccountID: rec.AccountID, AccountMode: rec.AccountMode, Reason: reason})
+	r.disabled = slices.ContainsFunc(r.snap.Blockers, func(b rpc.TradingBlocker) bool { return b.Code == "proposals_disabled" })
+	return r
+}
+
+// automaticSupersedeStale ends every waiting record its row no longer
+// supports. It runs under the record lock.
+func (e *proposalEngine) automaticSupersedeStale(ctx context.Context, r *automaticReconcile, records map[string]*automaticSubmissionRecord) []automaticSubmissionEvent {
+	var events []automaticSubmissionEvent
+	for _, rec := range records {
+		if !rec.waiting() {
+			continue
 		}
-		if !policyOK || !brokerScopeConcrete(scope) {
-			return events
+		reason, carry := e.automaticSupersedeReason(ctx, r, rec)
+		if reason == "" {
+			continue
 		}
-		for _, prop := range snap.Proposals {
-			bucket := e.automaticBucket(prop)
-			if !policy.preAuthorised(bucket) || !proposalUnblocked(snap, prop) || queued[prop.Key] {
-				continue
-			}
-			existing, exists := records[automaticRecordKey(prop.Key, prop.Revision)]
-			recovering := exists && automaticRecoverableFailure(*existing)
-			if exists && !automaticRecordReplaceable(*existing) {
-				// One record per key and revision: a veto, an outcome or a
-				// failure with possible broker contact hold until the revision
-				// changes. A superseded record does not: it ended because the
-				// row was gone, blocked
-				// or carried another revision, and the row is back unblocked
-				// at this one, so it gets a fresh record (its episode clock
-				// inherited below). Without this, a revision that changed
-				// and changed back left every row without a record
-				// (once the whole reduction batch, three times).
-				continue
-			}
-			rec := &automaticSubmissionRecord{
-				Version: automaticDocumentVersion, Key: prop.Key, Revision: prop.Revision, Bucket: bucket, EngineBucket: prop.Bucket,
-				Symbol: prop.Symbol, SecType: prop.SecType, Action: prop.Action, Quantity: prop.Quantity,
-				Broker: snap.Broker, AccountID: snap.AccountID, AccountMode: snap.AccountMode, State: rpc.TradeProposalAutomaticPending,
-				VetoWindow: window.String(), ArmedAt: armedAt, CreatedAt: now, SubmitAt: now.Add(window),
-				SettlingBaseline: slices.Clone(baseline), SettlingBaselineKnown: baselineKnown,
-			}
-			// A reduction to budget is a discretionary-scale action, not a
-			// stop: the governor and the mandate's forced reduction mark their
-			// rows NeverSkipVeto and they wait the full window even under the
-			// latched brake.
-			// Restoring a formerly terminal, provably unsent failure is a new
-			// veto opportunity. It always receives a new notice and full
-			// window, including when the drawdown brake is now latched.
-			if latched && !prop.NeverSkipVeto && !recovering {
-				rec.LatchSkippedWindow = true
-				rec.SubmitAt = now
-			}
-			// A mandate row re-sized within its breach keeps the veto clock of
-			// the record it replaces, which never reached the broker, while
-			// its size stays within one lot above the size that clock (and its
-			// notice) was started for; a larger growth gets a fresh notice and
-			// a full window, re-noticed once per such growth, not per verdict.
-			// So does a row back after it dropped out, was blocked or was
-			// refused at send because it moved on (CarryClock).
-			// A line the owner vetoed in this breach gets no record again in it.
-			if prop.Mandate != nil && prop.Mandate.Episode != "" {
-				rec.Episode, rec.ClockQuantity = prop.Mandate.Episode, prop.Quantity
-				if prior := automaticEpisodePrior(records, prop.Key, rec.Episode); prior != nil {
-					if prior.State == rpc.TradeProposalAutomaticVetoed {
-						continue
-					}
-					if !recovering && prior.State == rpc.TradeProposalAutomaticSuperseded && (prior.CarryClock || prior.Reason == automaticEpisodeResizedReason) &&
-						!prior.ResolvedAt.Before(armedAt) && prop.Quantity <= prior.clockQuantity()+max(1, prop.Mandate.Lot) {
-						rec.CreatedAt, rec.SubmitAt, rec.NoticedAt = prior.CreatedAt, prior.SubmitAt, prior.NoticedAt
-						// The owner cannot veto a row out of the set: the
-						// clock pauses for the part of the gap its window was
-						// still running, so the usable veto time stays the
-						// whole window and a blip of seconds costs seconds.
-						// Same start and notice: the alert episode re-opens.
-						if (prior.CarryClock || prior.Reason == automaticEpisodeResizedReason) && prior.ResolvedAt.Before(prior.SubmitAt) && now.After(prior.ResolvedAt) {
-							rec.SubmitAt = prior.SubmitAt.Add(now.Sub(prior.ResolvedAt))
-						}
-						// The pause keeps the whole window usable, never more:
-						// a clock past its window (a session wait
-						// carried into the pause, 62 minutes after the row came
-						// back) would let newer rows beat it.
-						if latest := now.Add(window); rec.SubmitAt.After(latest) {
-							rec.SubmitAt = latest
-						}
-						rec.SettlingBaseline, rec.SettlingBaselineKnown = slices.Clone(prior.SettlingBaseline), prior.SettlingBaselineKnown
-						rec.ClockQuantity = prior.clockQuantity()
-					}
-				}
-			}
-			// A row whose order prices off the regular session submits no
-			// earlier than the open plus the opening offset: the due time is
-			// max(notice + veto window, open + offset).
-			rec.SubmitAt = e.automaticSessionDue(prop, rec.SubmitAt)
-			records[automaticRecordKey(rec.Key, rec.Revision)] = rec
-			events = append(events, automaticSubmissionEvent{At: now, Type: automaticEventCreated, Key: rec.Key, Revision: rec.Revision, Bucket: rec.Bucket, State: rec.State, AccountID: rec.AccountID, AccountMode: rec.AccountMode, SubmitAt: rec.SubmitAt, Reason: automaticCreatedReason(rec)})
-		}
-		return events
-	})
-	if err != nil && e.server != nil {
-		e.server.warnf("pre-authorised protection: reconcile records: %v", err)
+		rec.State = rpc.TradeProposalAutomaticSuperseded
+		rec.Reason = reason
+		rec.ResolvedAt = r.now
+		rec.CarryClock = carry && rec.Episode != ""
+		events = append(events, automaticSubmissionEvent{At: r.now, Type: automaticEventSuperseded, Key: rec.Key, Revision: rec.Revision, Bucket: rec.Bucket, State: rec.State, AccountID: rec.AccountID, AccountMode: rec.AccountMode, Reason: reason})
 	}
+	return events
+}
+
+// automaticSupersedeReason is why a waiting record ends, "" while it stands;
+// the first that applies is the one the owner reads. carry says the row may
+// come back in its mandate episode with the veto clock it had.
+func (e *proposalEngine) automaticSupersedeReason(ctx context.Context, r *automaticReconcile, rec *automaticSubmissionRecord) (reason string, carry bool) {
+	prop, ok := r.present[rec.Key]
+	lockBlockers := append(e.budgetHoldingLockBlockers(ctx, prop), e.automaticLockBlockers(ctx, prop)...)
+	switch {
+	case r.disarmed != nil:
+		// Disarming ends the veto clock with the authority: arming again
+		// starts a full window, whatever else happened to the row.
+		reason = r.disarmed.Message
+	case !rec.ArmedAt.Equal(r.armedAt):
+		reason = "armed again since this veto clock started; a new window starts"
+	case !ok:
+		reason, carry = "proposal disappeared from the current set", !r.disabled && !r.ignored[scopedIgnoreKey(r.scope, rec.Key)]
+	case prop.Revision != rec.Revision && rec.Episode != "" && prop.Mandate != nil && prop.Mandate.Episode == rec.Episode:
+		reason, carry = automaticEpisodeResizedReason, true
+	case prop.Revision != rec.Revision:
+		reason = "proposal revision changed; a new window starts for the new revision"
+	case !proposalUnblocked(r.snap, prop):
+		reason, carry = proposalBlockedReason(r.snap, prop), true
+	case len(lockBlockers) > 0:
+		reason = lockBlockers[0].Message
+	case r.queued[rec.Key]:
+		reason = automaticQueuedReason
+	case rec.Bucket != rpc.PreAuthorisedBucketMandateReduction && e.coreLine(prop):
+		reason = e.automaticExcludedReason(prop)
+	case r.policyOK && !r.policy.preAuthorised(rec.Bucket):
+		reason = "bucket is no longer pre-authorised by the active policy"
+	case !r.policyOK:
+		reason = "protection policy is not active"
+	}
+	return reason, carry
+}
+
+// automaticCreateDue gives every unblocked pre-authorised row without a
+// record for its key and revision one, with its window already set. It runs
+// under the record lock.
+func (e *proposalEngine) automaticCreateDue(r *automaticReconcile, records map[string]*automaticSubmissionRecord) []automaticSubmissionEvent {
+	var events []automaticSubmissionEvent
+	for _, prop := range r.snap.Proposals {
+		bucket := e.automaticBucket(prop)
+		if !r.policy.preAuthorised(bucket) || !proposalUnblocked(r.snap, prop) || r.queued[prop.Key] {
+			continue
+		}
+		existing, exists := records[automaticRecordKey(prop.Key, prop.Revision)]
+		recovering := exists && automaticRecoverableFailure(*existing)
+		if exists && !automaticRecordReplaceable(*existing) {
+			// One record per key and revision: a veto, an outcome or a
+			// failure with possible broker contact hold until the revision
+			// changes. A superseded record does not: it ended because the row
+			// was gone, blocked or carried another revision, and the row is
+			// back unblocked at this one, so it gets a fresh record (its
+			// episode clock inherited below). Without this, a revision that
+			// changed and changed back left every row without a record.
+			continue
+		}
+		rec := r.newRecord(prop, bucket)
+		// A reduction to budget is a discretionary-scale action, not a
+		// stop: the governor and the mandate's forced reduction mark their
+		// rows NeverSkipVeto and they wait the full window even under the
+		// latched brake.
+		// Restoring a formerly terminal, provably unsent failure is a new
+		// veto opportunity. It always receives a new notice and full
+		// window, including when the drawdown brake is now latched.
+		if r.latched && !prop.NeverSkipVeto && !recovering {
+			rec.LatchSkippedWindow = true
+			rec.SubmitAt = r.now
+		}
+		if !r.followEpisode(records, prop, rec, recovering) {
+			continue
+		}
+		// A row whose order prices off the regular session submits no
+		// earlier than the open plus the opening offset: the due time is
+		// max(notice + veto window, open + offset).
+		rec.SubmitAt = e.automaticSessionDue(prop, rec.SubmitAt)
+		records[automaticRecordKey(rec.Key, rec.Revision)] = rec
+		events = append(events, automaticSubmissionEvent{At: r.now, Type: automaticEventCreated, Key: rec.Key, Revision: rec.Revision, Bucket: rec.Bucket, State: rec.State, AccountID: rec.AccountID, AccountMode: rec.AccountMode, SubmitAt: rec.SubmitAt, Reason: automaticCreatedReason(rec)})
+	}
+	return events
+}
+
+// newRecord is a row's record with a full veto window from now.
+func (r *automaticReconcile) newRecord(prop rpc.TradeProposal, bucket string) *automaticSubmissionRecord {
+	return &automaticSubmissionRecord{
+		Version: automaticDocumentVersion, Key: prop.Key, Revision: prop.Revision, Bucket: bucket, EngineBucket: prop.Bucket,
+		Symbol: prop.Symbol, SecType: prop.SecType, Action: prop.Action, Quantity: prop.Quantity,
+		Broker: r.snap.Broker, AccountID: r.snap.AccountID, AccountMode: r.snap.AccountMode, State: rpc.TradeProposalAutomaticPending,
+		VetoWindow: r.window.String(), ArmedAt: r.armedAt, CreatedAt: r.now, SubmitAt: r.now.Add(r.window),
+		SettlingBaseline: slices.Clone(r.baseline), SettlingBaselineKnown: r.baselineKnown,
+	}
+}
+
+// followEpisode ties a mandate row's record to its breach, and reports false
+// when the row gets none: a line the owner vetoed in this breach gets no
+// record again in it.
+//
+// A mandate row re-sized within its breach keeps the veto clock of the
+// record it replaces, which never reached the broker, while its size stays
+// within one lot above the size that clock (and its notice) was started for;
+// a larger growth gets a fresh notice and a full window, re-noticed once per
+// such growth, not per verdict. A row back after it dropped out, was blocked
+// or was refused at send because it moved on keeps its clock the same way
+// (CarryClock).
+func (r *automaticReconcile) followEpisode(records map[string]*automaticSubmissionRecord, prop rpc.TradeProposal, rec *automaticSubmissionRecord, recovering bool) bool {
+	if prop.Mandate == nil || prop.Mandate.Episode == "" {
+		return true
+	}
+	rec.Episode, rec.ClockQuantity = prop.Mandate.Episode, prop.Quantity
+	prior := automaticEpisodePrior(records, prop.Key, rec.Episode)
+	if prior == nil {
+		return true
+	}
+	if prior.State == rpc.TradeProposalAutomaticVetoed {
+		return false
+	}
+	if !recovering && prior.State == rpc.TradeProposalAutomaticSuperseded && (prior.CarryClock || prior.Reason == automaticEpisodeResizedReason) &&
+		!prior.ResolvedAt.Before(r.armedAt) && prop.Quantity <= prior.clockQuantity()+max(1, prop.Mandate.Lot) {
+		rec.CreatedAt, rec.SubmitAt, rec.NoticedAt = prior.CreatedAt, prior.SubmitAt, prior.NoticedAt
+		// The owner cannot veto a row out of the set: the clock pauses for
+		// the part of the gap its window was still running, so the usable
+		// veto time stays the whole window and a blip of seconds costs
+		// seconds. Same start and notice: the alert episode re-opens.
+		if (prior.CarryClock || prior.Reason == automaticEpisodeResizedReason) && prior.ResolvedAt.Before(prior.SubmitAt) && r.now.After(prior.ResolvedAt) {
+			rec.SubmitAt = prior.SubmitAt.Add(r.now.Sub(prior.ResolvedAt))
+		}
+		// The pause keeps the whole window usable, never more: a clock past
+		// its window (a session wait carried into the pause) would let newer
+		// rows beat it.
+		if latest := r.now.Add(r.window); rec.SubmitAt.After(latest) {
+			rec.SubmitAt = latest
+		}
+		rec.SettlingBaseline, rec.SettlingBaselineKnown = slices.Clone(prior.SettlingBaseline), prior.SettlingBaselineKnown
+		rec.ClockQuantity = prior.clockQuantity()
+	}
+	return true
 }
 
 // automaticEpisodePrior is the latest record of key in a mandate breach

@@ -14,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -231,222 +230,310 @@ func optionExitUnitRoute(unit optionExitUnit) string {
 // unitExitProposals evaluates every unit with the approved long-premium exit
 // rules: the Rulebook loss line on net premium paid, and a profit trail Canary
 // manages itself from the unit's high-water close value, since a broker trail
-// cannot follow a combo.
-func (e *proposalEngine) unitExitProposals(ctx context.Context, policy protectionPolicy, status rpc.ProtectionPolicyStatus, pos *rpc.PositionsResult, sources rpc.TradeProposalSourceFingerprints, marketEvents *rpc.MarketEventsResult, scope stateio.BrokerScope, now time.Time, evidence optionExitBookEvidence, pol risk.RulebookPolicy, units []optionExitUnit, lossExitPct float64) []rpc.TradeProposal {
-	cfg := policy.Buckets.TrailingStop.Options
+// cannot follow a combo. A unit held as a hedge raises nothing, and neither
+// does one no rule applies to yet.
+func (e *proposalEngine) unitExitProposals(ctx context.Context, in proposalBookInputs, book optionExitBook) []rpc.TradeProposal {
 	var out []rpc.TradeProposal
-	for _, unit := range units {
-		if hedge, _ := e.optionExitUnitHedge(unit, pos, pol, evidence); hedge {
+	for _, unit := range book.units {
+		if hedge, _ := e.optionExitUnitHedge(unit, in.pos, book.rulebook, book.evidence); hedge {
 			continue
 		}
-		type blocker struct{ code, message string }
-		var blockers []blocker
-		netDebit, currency := 0.0, ""
-		for _, leg := range unit.legs {
-			row := leg.row
-			if row.Multiplier != 100 {
-				blockers = append(blockers, blocker{"unit_standard_multiplier_required", "unit exits cover standard 100-multiplier legs only; an adjusted contract needs review"})
-			}
-			if row.AvgCost <= 0 || math.IsNaN(row.AvgCost) || math.IsInf(row.AvgCost, 0) {
-				blockers = append(blockers, blocker{"option_cost_basis_unavailable", optionExitBlockerMessage("option_cost_basis_unavailable", cfg)})
-			}
-			netDebit += float64(leg.ratio) * row.AvgCost
-			legCurrency := strings.ToUpper(strings.TrimSpace(nonEmptyString(row.Currency, "USD")))
-			if currency == "" {
-				currency = legCurrency
-			} else if currency != legCurrency {
-				blockers = append(blockers, blocker{"unit_single_currency_required", "unit legs do not share one currency"})
-			}
+		x := &optionUnitExit{unit: unit, cfg: in.policy.Buckets.TrailingStop.Options, lossExitPct: book.rulebook.ExitActLossPct}
+		x.costBasis()
+		e.optionUnitQuotes(ctx, x, in.now, book.evidence.Closed)
+		x.quoteBlockers()
+		x.contract = rpc.ContractParams{Symbol: unit.underlying, SecType: "BAG", Exchange: "SMART", Currency: nonEmptyString(x.currency, "USD"), LocalSymbol: unit.id}
+		key := proposalKey(rpc.TradeProposalBucketStrategyExit, x.contract, rpc.OrderActionSell)
+		if len(x.blockers) == 0 {
+			x.decide(e.unitHighWater(key))
 		}
-		if len(blockers) == 0 && netDebit <= 0 {
-			blockers = append(blockers, blocker{"unit_long_premium_required", "the approved exit rules cover units that paid net premium; a net-credit or zero-cost unit needs its own review"})
+		p, ok := x.proposal(in, key)
+		if !ok {
+			continue
 		}
-		costPerShare := netDebit / 100
-		closeValue, openValue := 0.0, 0.0
-		live, fresh, twoSided := true, true, true
-		sessionOpen := optionSessionOpen(now)
-		minDTE := math.MaxInt
-		legs := make([]rpc.TradeProposalUnitLeg, 0, len(unit.legs))
-		positionValue := 0.0
-		quoteFailure := ""
-		for _, leg := range unit.legs {
-			row := optionExitWithoutQuote(leg.row)
-			if !evidence.Closed && len(blockers) == 0 {
-				var failure string
-				row, failure = e.optionExitExactQuote(ctx, leg.row)
-				quoteFailure = cmp.Or(quoteFailure, failure)
-			}
-			if row.SessionContext != nil {
-				sessionOpen = row.SessionContext.IsOpen
-			}
-			live = live && rpc.IsLiveDataType(row.DataType)
-			fresh = fresh && !row.Stale && !row.PriceAt.IsZero()
-			dte := optionExitDTE(row, now)
-			minDTE = min(minDTE, dte)
-			positionValue += leg.row.MarketValue
-			unitLeg := rpc.TradeProposalUnitLeg{Contract: proposalContractFromPosition(leg.row, "OPT"), Quantity: leg.row.Quantity, Ratio: leg.ratio, AvgCost: leg.row.AvgCost, DTE: dte}
-			if row.OptionBid == nil || row.OptionAsk == nil || *row.OptionBid <= 0 || *row.OptionAsk <= 0 || *row.OptionAsk < *row.OptionBid {
-				twoSided = false
-			} else {
-				unitLeg.Bid, unitLeg.Ask = cloneFloat64Ptr(row.OptionBid), cloneFloat64Ptr(row.OptionAsk)
-				ratio := math.Abs(float64(leg.ratio))
-				if leg.ratio > 0 {
-					closeValue += ratio * *row.OptionBid
-					openValue += ratio * *row.OptionAsk
-				} else {
-					closeValue -= ratio * *row.OptionAsk
-					openValue -= ratio * *row.OptionBid
-				}
-			}
-			legs = append(legs, unitLeg)
-		}
-		if len(blockers) == 0 {
-			if quoteFailure != "" {
-				blockers = append(blockers, blocker{quoteFailure, optionExitBlockerMessage(quoteFailure, cfg)})
-			}
-			if !live {
-				blockers = append(blockers, blocker{"live_option_quote_required", optionExitBlockerMessage("live_option_quote_required", cfg)})
-			}
-			if !fresh {
-				blockers = append(blockers, blocker{"fresh_option_quote_required", optionExitBlockerMessage("fresh_option_quote_required", cfg)})
-			}
-			if !sessionOpen {
-				blockers = append(blockers, blocker{"option_rth_closed", optionExitBlockerMessage("option_rth_closed", cfg)})
-			}
-			if !twoSided {
-				blockers = append(blockers, blocker{"two_sided_option_quote_required", optionExitBlockerMessage("two_sided_option_quote_required", cfg)})
-			}
-			// The loss exit applies up to and including expiry day; the profit
-			// trail's floor is checked where it would otherwise apply. An
-			// unknown or passed expiry supports no exit.
-			if minDTE < 0 {
-				blockers = append(blockers, blocker{"option_exit_min_dte", optionExitBlockerMessage("option_exit_min_dte", cfg)})
-			}
-		}
-		spread := openValue - closeValue
-		if len(blockers) == 0 && twoSided {
-			if mid := (openValue + closeValue) / 2; mid > 0 && spread/mid*100 > cfg.MaxSpreadPctOfMid {
-				blockers = append(blockers, blocker{"option_spread_too_wide", optionExitBlockerMessage("option_spread_too_wide", cfg)})
-			}
-		}
-		contract := rpc.ContractParams{Symbol: unit.underlying, SecType: "BAG", Exchange: "SMART", Currency: nonEmptyString(currency, "USD"), LocalSymbol: unit.id}
-		key := proposalKey(rpc.TradeProposalBucketStrategyExit, contract, rpc.OrderActionSell)
-		action, returnPct := "", 0.0
-		var highWater, trailStop *float64
-		var armedDetail string
-		held := false
-		if len(blockers) == 0 {
-			returnPct = (closeValue/costPerShare - 1) * 100
-			// An armed trail stays armed: the high water carried from the last
-			// published row keeps it live after the value retraces below the
-			// arming line, exactly as a broker-held trail would. A changed net
-			// premium or unit count resets it.
-			carried := e.unitHighWater(key).Current(costPerShare, float64(unit.units))
-			switch {
-			case returnPct <= -lossExitPct:
-				action = risk.OptionExitActionLoss
-			case returnPct < cfg.ProfitArmGainPct && carried <= 0:
-				// Eligible, no threshold reached.
-			case minDTE < cfg.MinDTE:
-				// The profit trail keeps its floor; the loss exit still applies.
-				held = true
-				blockers = append(blockers, blocker{"option_exit_min_dte", optionExitBlockerMessage("option_exit_min_dte", cfg)})
-			default:
-				hwm := math.Max(closeValue, carried)
-				trail := math.Max(hwm*cfg.DefaultPct/100, math.Max(cfg.MinTrailAbs, cfg.SpreadMultiple*spread))
-				stop := hwm - trail
-				highWater, trailStop = cloneFloat64Ptr(&hwm), cloneFloat64Ptr(&stop)
-				lockPct := (stop/costPerShare - 1) * 100
-				if closeValue <= stop+1e-9 && lockPct+1e-9 >= cfg.LockedGainPct {
-					action = optionExitUnitProfitTake
-				} else {
-					armedDetail = fmt.Sprintf("profit trail armed: unit gained %.1f%% versus net premium paid; Canary proposes the close when its net close value falls to %.2f %s per share (high water %.2f, trail %.2f) while keeping at least %.1f%% over cost", returnPct, stop, contract.Currency, hwm, trail, cfg.LockedGainPct)
-				}
-			}
-		}
-		reason := "unit exit needs review; fresh leg quotes or cost evidence are incomplete"
-		switch action {
-		case risk.OptionExitActionLoss:
-			reason = fmt.Sprintf("net close value at fresh leg quotes is %.1f%% below net premium paid; Rulebook exits the whole unit at %.1f%% loss", math.Abs(returnPct), lossExitPct)
-		case optionExitUnitProfitTake:
-			reason = fmt.Sprintf("unit gained %.1f%% versus net premium paid and retraced from its high-water close value; profit trail closes the whole unit", returnPct)
-		default:
-			switch {
-			case held:
-				reason = fmt.Sprintf("unit is %+.1f%% versus net premium paid; its profit trail needs at least %d DTE (%d left) while the loss exit still applies until expiry", returnPct, cfg.MinDTE, minDTE)
-			case armedDetail != "":
-				reason = "unit profit trail armed; no exit threshold reached"
-			}
-		}
-		p := rpc.TradeProposal{Key: key, State: rpc.TradeProposalStateGenerated, Bucket: rpc.TradeProposalBucketStrategyExit, Symbol: unit.underlying, SecType: "BAG", Action: rpc.OrderActionSell, Quantity: unit.units, MaxQuantity: unit.units, PositionQuantity: float64(unit.units), PositionEffect: rpc.OrderPositionEffectClose, OrderType: rpc.OrderTypeLMT, TIF: rpc.OrderTIFDay, Contract: contract, Reason: reason, PolicyID: policy.PolicyID, PolicyVersion: policy.PolicyVersion, PolicyFingerprint: status.Fingerprint, SourceFingerprints: sources, CreatedAt: now,
-			Score:                     math.Abs(positionValue),
-			PositionMarketValue:       positionValue,
-			PositionDayChangeCurrency: contract.Currency}
-		if twoSided {
-			p.Notional = math.Abs(closeValue) * float64(unit.units) * 100
-		}
-		p.OptionExit = &rpc.TradeProposalOptionExit{
-			Kind: nonEmptyString(action, "review"), Intent: "directional", EconomicRole: risk.IndexPutRoleDirectional, ExitManagement: optionExitUnitExitManagement,
-			DTE: minDTE, MinDTE: cfg.MinDTE, LossExitPct: lossExitPct, ProfitArmGainPct: cfg.ProfitArmGainPct,
-			LockedGainPct: cfg.LockedGainPct, ProfitTrailPct: cfg.DefaultPct, MinTrailPct: cfg.MinPct, MaxTrailPct: cfg.MaxPct,
-			MaxSpreadPctOfMid: cfg.MaxSpreadPctOfMid, MinTrailAbs: cfg.MinTrailAbs, SpreadMultiple: cfg.SpreadMultiple, Method: optionExitUnitMethod,
-		}
-		if minDTE == math.MaxInt {
-			p.OptionExit.DTE = -1
-		}
-		if costPerShare > 0 {
-			p.OptionExit.CostBasisPremium = cloneFloat64Ptr(&costPerShare)
-		}
-		p.Unit = &rpc.TradeProposalUnit{StrategyID: unit.id, StrategyRevision: unit.revision, Underlying: unit.underlying, Kind: unit.kind, Name: unit.name, Source: unit.source, Units: unit.units, Legs: legs, NetDebitPerUnit: netDebit, CostPerShare: costPerShare, HighWaterPerShare: highWater, ProfitTrailStop: trailStop, ComboRoute: unit.comboRoute, Route: optionExitUnitRoute(unit)}
-		if !unit.comboRoute {
-			p.Unit.StrategyID, p.Unit.StrategyRevision = "", 0
-		}
-		if twoSided {
-			p.OptionExit.ReferencePrice = cloneFloat64Ptr(&closeValue)
-			p.Unit.CloseValuePerShare = cloneFloat64Ptr(&closeValue)
-			if action != "" || held {
-				p.OptionExit.ReturnPct = cloneFloat64Ptr(&returnPct)
-			}
-		}
-		p.Details = append(p.Details, optionExitUnitLegsDetail(unit, contract.Currency),
-			fmt.Sprintf("net premium paid per unit %.2f %s (%.2f per share); the unit is evaluated as one position, no leg alone", netDebit, contract.Currency, costPerShare))
-		if twoSided {
-			p.Details = append(p.Details, fmt.Sprintf("net close value at fresh leg quotes %.2f %s per share (long legs at bid, short legs at ask); spread %.2f", closeValue, contract.Currency, spread))
-		}
-		if armedDetail != "" {
-			p.Details = append(p.Details, armedDetail)
-		}
-		if action == risk.OptionExitActionLoss {
-			p.Details = append(p.Details, fmt.Sprintf("rulebook_loss_exit=%.1f%% from net premium paid on fresh leg quotes", lossExitPct), "order=one DAY combo close at the net close value; may remain unfilled; no resting loss stop and no overnight loss guarantee")
-		}
-		if action == optionExitUnitProfitTake {
-			p.Details = append(p.Details, fmt.Sprintf("profit_arm=+%.1f%% trail=%.1f%% of high water, locked_gain>=+%.1f%%; Canary manages this trail itself because a broker trail cannot follow a combo", cfg.ProfitArmGainPct, cfg.DefaultPct, cfg.LockedGainPct))
-		}
-		p.Details = append(p.Details, p.Unit.Route)
-		for _, b := range blockers {
-			optionExitBlock(&p, b.code, b.message)
-		}
-		if action == "" {
-			switch {
-			case armedDetail != "":
-				optionExitBlock(&p, "unit_profit_trail_armed", armedDetail)
-			case held:
-				// Measured and held back by the trail's floor, which the row
-				// names; the evidence is complete.
-			case len(blockers) == 0:
-				// Eligible, no threshold reached: no row, like a standalone leg.
-				continue
-			default:
-				optionExitBlock(&p, "option_exit_measurement_unavailable", "unit exit evidence is incomplete; no threshold or order may be inferred")
-			}
-		}
-		setOptionExitReadiness(&p, evidence.Closed)
-		applyMarketEventFlagsToProposal(&p, marketEvents)
-		if !e.isIgnored(scope, p.Key) {
+		setOptionExitReadiness(&p, book.evidence.Closed)
+		applyMarketEventFlagsToProposal(&p, in.marketEvents)
+		if !e.isIgnored(in.scope, p.Key) {
 			out = append(out, p)
 		}
 	}
 	return out
+}
+
+// optionUnitExit is one unit while its exit is judged: what it cost, what
+// closing it is worth at the legs' own quotes, and which rule applies.
+type optionUnitExit struct {
+	unit        optionExitUnit
+	cfg         protectionTrailOptionPolicy
+	lossExitPct float64
+	// blockers are what keeps the unit from being judged or closed, in the
+	// order found. Once a stage found one, the later stages look for no more.
+	blockers []rpc.TradingBlocker
+
+	netDebit     float64
+	currency     string
+	costPerShare float64
+
+	legs          []rpc.TradeProposalUnitLeg
+	positionValue float64
+	closeValue    float64
+	openValue     float64
+	spread        float64
+	live          bool
+	fresh         bool
+	twoSided      bool
+	sessionOpen   bool
+	minDTE        int
+	quoteFailure  string
+	contract      rpc.ContractParams
+
+	// action is the exit that applies, "" for none. held says the profit
+	// trail would apply but is below its days floor; armedDetail describes a
+	// trail that is armed and not yet reached.
+	action      string
+	returnPct   float64
+	highWater   *float64
+	trailStop   *float64
+	armedDetail string
+	held        bool
+}
+
+func (x *optionUnitExit) block(code, message string) {
+	x.blockers = append(x.blockers, rpc.TradingBlocker{Code: code, Message: message})
+}
+
+// blockRule adds a blocker in the exit policy's own words.
+func (x *optionUnitExit) blockRule(code string) { x.block(code, optionExitBlockerMessage(code, x.cfg)) }
+
+// costBasis adds up the net premium paid for one unit. The exit rules cover
+// standard contracts in one currency that paid net premium; anything else
+// blocks.
+func (x *optionUnitExit) costBasis() {
+	for _, leg := range x.unit.legs {
+		row := leg.row
+		if row.Multiplier != 100 {
+			x.block("unit_standard_multiplier_required", "unit exits cover standard 100-multiplier legs only; an adjusted contract needs review")
+		}
+		if row.AvgCost <= 0 || math.IsNaN(row.AvgCost) || math.IsInf(row.AvgCost, 0) {
+			x.blockRule("option_cost_basis_unavailable")
+		}
+		x.netDebit += float64(leg.ratio) * row.AvgCost
+		legCurrency := strings.ToUpper(strings.TrimSpace(nonEmptyString(row.Currency, "USD")))
+		if x.currency == "" {
+			x.currency = legCurrency
+		} else if x.currency != legCurrency {
+			x.block("unit_single_currency_required", "unit legs do not share one currency")
+		}
+	}
+	if len(x.blockers) == 0 && x.netDebit <= 0 {
+		x.block("unit_long_premium_required", "the approved exit rules cover units that paid net premium; a net-credit or zero-cost unit needs its own review")
+	}
+	x.costPerShare = x.netDebit / 100
+}
+
+// optionUnitQuotes values the unit at each leg's exact quote: a long leg
+// closes at its bid, a short leg at its ask. A closed market or a unit
+// already blocked asks the broker for no quote.
+func (e *proposalEngine) optionUnitQuotes(ctx context.Context, x *optionUnitExit, now time.Time, closed bool) {
+	x.live, x.fresh, x.twoSided = true, true, true
+	x.sessionOpen = optionSessionOpen(now)
+	x.minDTE = math.MaxInt
+	x.legs = make([]rpc.TradeProposalUnitLeg, 0, len(x.unit.legs))
+	for _, leg := range x.unit.legs {
+		row := optionExitWithoutQuote(leg.row)
+		if !closed && len(x.blockers) == 0 {
+			var failure string
+			row, failure = e.optionExitExactQuote(ctx, leg.row)
+			x.quoteFailure = cmp.Or(x.quoteFailure, failure)
+		}
+		if row.SessionContext != nil {
+			x.sessionOpen = row.SessionContext.IsOpen
+		}
+		x.live = x.live && rpc.IsLiveDataType(row.DataType)
+		x.fresh = x.fresh && !row.Stale && !row.PriceAt.IsZero()
+		dte := optionExitDTE(row, now)
+		x.minDTE = min(x.minDTE, dte)
+		x.positionValue += leg.row.MarketValue
+		unitLeg := rpc.TradeProposalUnitLeg{Contract: proposalContractFromPosition(leg.row, "OPT"), Quantity: leg.row.Quantity, Ratio: leg.ratio, AvgCost: leg.row.AvgCost, DTE: dte}
+		if row.OptionBid == nil || row.OptionAsk == nil || *row.OptionBid <= 0 || *row.OptionAsk <= 0 || *row.OptionAsk < *row.OptionBid {
+			x.twoSided = false
+		} else {
+			unitLeg.Bid, unitLeg.Ask = cloneFloat64Ptr(row.OptionBid), cloneFloat64Ptr(row.OptionAsk)
+			ratio := math.Abs(float64(leg.ratio))
+			if leg.ratio > 0 {
+				x.closeValue += ratio * *row.OptionBid
+				x.openValue += ratio * *row.OptionAsk
+			} else {
+				x.closeValue -= ratio * *row.OptionAsk
+				x.openValue -= ratio * *row.OptionBid
+			}
+		}
+		x.legs = append(x.legs, unitLeg)
+	}
+	x.spread = x.openValue - x.closeValue
+}
+
+// quoteBlockers names what the quotes leave unproven, only on a unit whose
+// cost is known: live, fresh, in session, two-sided, not past expiry, and
+// inside the spread limit.
+func (x *optionUnitExit) quoteBlockers() {
+	if len(x.blockers) == 0 {
+		if x.quoteFailure != "" {
+			x.blockRule(x.quoteFailure)
+		}
+		if !x.live {
+			x.blockRule("live_option_quote_required")
+		}
+		if !x.fresh {
+			x.blockRule("fresh_option_quote_required")
+		}
+		if !x.sessionOpen {
+			x.blockRule("option_rth_closed")
+		}
+		if !x.twoSided {
+			x.blockRule("two_sided_option_quote_required")
+		}
+		// The loss exit applies up to and including expiry day; the profit
+		// trail's floor is checked where it would otherwise apply. An
+		// unknown or passed expiry supports no exit.
+		if x.minDTE < 0 {
+			x.blockRule("option_exit_min_dte")
+		}
+	}
+	if len(x.blockers) == 0 && x.twoSided {
+		if mid := (x.openValue + x.closeValue) / 2; mid > 0 && x.spread/mid*100 > x.cfg.MaxSpreadPctOfMid {
+			x.blockRule("option_spread_too_wide")
+		}
+	}
+}
+
+// decide applies the exit rules to a unit nothing blocks: the loss exit
+// first, then the profit trail from the unit's high water, which previous
+// carries over from its last published row.
+func (x *optionUnitExit) decide(previous risk.OptionExitHighWater) {
+	x.returnPct = (x.closeValue/x.costPerShare - 1) * 100
+	// An armed trail stays armed: the high water carried from the last
+	// published row keeps it live after the value retraces below the arming
+	// line, exactly as a broker-held trail would. A changed net premium or
+	// unit count resets it.
+	carried := previous.Current(x.costPerShare, float64(x.unit.units))
+	switch {
+	case x.returnPct <= -x.lossExitPct:
+		x.action = risk.OptionExitActionLoss
+	case x.returnPct < x.cfg.ProfitArmGainPct && carried <= 0:
+		// Eligible, no threshold reached.
+	case x.minDTE < x.cfg.MinDTE:
+		// The profit trail keeps its floor; the loss exit still applies.
+		x.held = true
+		x.blockRule("option_exit_min_dte")
+	default:
+		hwm := math.Max(x.closeValue, carried)
+		trail := math.Max(hwm*x.cfg.DefaultPct/100, math.Max(x.cfg.MinTrailAbs, x.cfg.SpreadMultiple*x.spread))
+		stop := hwm - trail
+		x.highWater, x.trailStop = cloneFloat64Ptr(&hwm), cloneFloat64Ptr(&stop)
+		lockPct := (stop/x.costPerShare - 1) * 100
+		if x.closeValue <= stop+1e-9 && lockPct+1e-9 >= x.cfg.LockedGainPct {
+			x.action = optionExitUnitProfitTake
+		} else {
+			x.armedDetail = fmt.Sprintf("profit trail armed: unit gained %.1f%% versus net premium paid; Canary proposes the close when its net close value falls to %.2f %s per share (high water %.2f, trail %.2f) while keeping at least %.1f%% over cost", x.returnPct, stop, x.contract.Currency, hwm, trail, x.cfg.LockedGainPct)
+		}
+	}
+}
+
+// reason is the row's one-line reason.
+func (x *optionUnitExit) reason() string {
+	switch {
+	case x.action == risk.OptionExitActionLoss:
+		return fmt.Sprintf("net close value at fresh leg quotes is %.1f%% below net premium paid; Rulebook exits the whole unit at %.1f%% loss", math.Abs(x.returnPct), x.lossExitPct)
+	case x.action == optionExitUnitProfitTake:
+		return fmt.Sprintf("unit gained %.1f%% versus net premium paid and retraced from its high-water close value; profit trail closes the whole unit", x.returnPct)
+	case x.held:
+		return fmt.Sprintf("unit is %+.1f%% versus net premium paid; its profit trail needs at least %d DTE (%d left) while the loss exit still applies until expiry", x.returnPct, x.cfg.MinDTE, x.minDTE)
+	case x.armedDetail != "":
+		return "unit profit trail armed; no exit threshold reached"
+	}
+	return "unit exit needs review; fresh leg quotes or cost evidence are incomplete"
+}
+
+// proposal writes the unit's row: an exit, or the review work a blocked or
+// armed unit leaves. No row when every measurement is complete and no
+// threshold is reached.
+func (x *optionUnitExit) proposal(in proposalBookInputs, key string) (rpc.TradeProposal, bool) {
+	unit := x.unit
+	p := rpc.TradeProposal{Key: key, State: rpc.TradeProposalStateGenerated, Bucket: rpc.TradeProposalBucketStrategyExit, Symbol: unit.underlying, SecType: "BAG", Action: rpc.OrderActionSell, Quantity: unit.units, MaxQuantity: unit.units, PositionQuantity: float64(unit.units), PositionEffect: rpc.OrderPositionEffectClose, OrderType: rpc.OrderTypeLMT, TIF: rpc.OrderTIFDay, Contract: x.contract, Reason: x.reason(), PolicyID: in.policy.PolicyID, PolicyVersion: in.policy.PolicyVersion, PolicyFingerprint: in.status.Fingerprint, SourceFingerprints: in.sources, CreatedAt: in.now,
+		Score:                     math.Abs(x.positionValue),
+		PositionMarketValue:       x.positionValue,
+		PositionDayChangeCurrency: x.contract.Currency}
+	if x.twoSided {
+		p.Notional = math.Abs(x.closeValue) * float64(unit.units) * 100
+	}
+	x.describe(&p)
+	x.details(&p)
+	for _, b := range x.blockers {
+		optionExitBlock(&p, b.Code, b.Message)
+	}
+	if x.action == "" {
+		switch {
+		case x.armedDetail != "":
+			optionExitBlock(&p, "unit_profit_trail_armed", x.armedDetail)
+		case x.held:
+			// Measured and held back by the trail's floor, which the row
+			// names; the evidence is complete.
+		case len(x.blockers) == 0:
+			// Eligible, no threshold reached: no row, like a standalone leg.
+			return rpc.TradeProposal{}, false
+		default:
+			optionExitBlock(&p, "option_exit_measurement_unavailable", "unit exit evidence is incomplete; no threshold or order may be inferred")
+		}
+	}
+	return p, true
+}
+
+// describe attaches the exit's rule values and the unit's own measurements.
+func (x *optionUnitExit) describe(p *rpc.TradeProposal) {
+	unit, cfg := x.unit, x.cfg
+	p.OptionExit = &rpc.TradeProposalOptionExit{
+		Kind: nonEmptyString(x.action, "review"), Intent: "directional", EconomicRole: risk.IndexPutRoleDirectional, ExitManagement: optionExitUnitExitManagement,
+		DTE: x.minDTE, MinDTE: cfg.MinDTE, LossExitPct: x.lossExitPct, ProfitArmGainPct: cfg.ProfitArmGainPct,
+		LockedGainPct: cfg.LockedGainPct, ProfitTrailPct: cfg.DefaultPct, MinTrailPct: cfg.MinPct, MaxTrailPct: cfg.MaxPct,
+		MaxSpreadPctOfMid: cfg.MaxSpreadPctOfMid, MinTrailAbs: cfg.MinTrailAbs, SpreadMultiple: cfg.SpreadMultiple, Method: optionExitUnitMethod,
+	}
+	if x.minDTE == math.MaxInt {
+		p.OptionExit.DTE = -1
+	}
+	if x.costPerShare > 0 {
+		p.OptionExit.CostBasisPremium = cloneFloat64Ptr(&x.costPerShare)
+	}
+	p.Unit = &rpc.TradeProposalUnit{StrategyID: unit.id, StrategyRevision: unit.revision, Underlying: unit.underlying, Kind: unit.kind, Name: unit.name, Source: unit.source, Units: unit.units, Legs: x.legs, NetDebitPerUnit: x.netDebit, CostPerShare: x.costPerShare, HighWaterPerShare: x.highWater, ProfitTrailStop: x.trailStop, ComboRoute: unit.comboRoute, Route: optionExitUnitRoute(unit)}
+	if !unit.comboRoute {
+		p.Unit.StrategyID, p.Unit.StrategyRevision = "", 0
+	}
+	if x.twoSided {
+		p.OptionExit.ReferencePrice = cloneFloat64Ptr(&x.closeValue)
+		p.Unit.CloseValuePerShare = cloneFloat64Ptr(&x.closeValue)
+		if x.action != "" || x.held {
+			p.OptionExit.ReturnPct = cloneFloat64Ptr(&x.returnPct)
+		}
+	}
+}
+
+// details writes the row's evidence lines, the route to close it last.
+func (x *optionUnitExit) details(p *rpc.TradeProposal) {
+	p.Details = append(p.Details, optionExitUnitLegsDetail(x.unit, x.contract.Currency),
+		fmt.Sprintf("net premium paid per unit %.2f %s (%.2f per share); the unit is evaluated as one position, no leg alone", x.netDebit, x.contract.Currency, x.costPerShare))
+	if x.twoSided {
+		p.Details = append(p.Details, fmt.Sprintf("net close value at fresh leg quotes %.2f %s per share (long legs at bid, short legs at ask); spread %.2f", x.closeValue, x.contract.Currency, x.spread))
+	}
+	if x.armedDetail != "" {
+		p.Details = append(p.Details, x.armedDetail)
+	}
+	if x.action == risk.OptionExitActionLoss {
+		p.Details = append(p.Details, fmt.Sprintf("rulebook_loss_exit=%.1f%% from net premium paid on fresh leg quotes", x.lossExitPct), "order=one DAY combo close at the net close value; may remain unfilled; no resting loss stop and no overnight loss guarantee")
+	}
+	if x.action == optionExitUnitProfitTake {
+		p.Details = append(p.Details, fmt.Sprintf("profit_arm=+%.1f%% trail=%.1f%% of high water, locked_gain>=+%.1f%%; Canary manages this trail itself because a broker trail cannot follow a combo", x.cfg.ProfitArmGainPct, x.cfg.DefaultPct, x.cfg.LockedGainPct))
+	}
+	p.Details = append(p.Details, p.Unit.Route)
 }
 
 func optionExitUnitLegsDetail(unit optionExitUnit, currency string) string {
