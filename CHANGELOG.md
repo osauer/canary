@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
+## v4.4.1 — 2026-12-22 21:23 CET
+
+### What's new
+
+- This release tidies the repository and changes nothing in how Canary works: commands, trading rules, limits, stored data and order checks are the same as in v4.4.0. If you still run an older version and use remote access, update for the security fix in v4.4.0.
+
+### Changed
+
+- The example portfolio for the simulator (`canary-sim -book`) is now `pkg/ibkr/twssim/testdata/example-book.json`; its contents are the same. An unused moomoo OpenD message definition is gone, and three contributor pages and diagrams no longer mention tools that are not in the repository.
+
 ## v4.4.0 — 2026-12-22 19:56 CET
 
 ### What's new
