@@ -135,6 +135,20 @@ func marketHistoryInUse(item marketHistoryInterest, now time.Time) bool {
 	return now.Sub(item.Until.Add(-marketHistoryInterestFor)) < marketHistoryInUseFor
 }
 
+// marketHistoryWaiting reports whether a series being read has waited more
+// than two ticks for its turn, so the worker is behind. A series backing off
+// after a failure is not waiting for the history budget.
+func (s *Server) marketHistoryWaiting(now time.Time) bool {
+	s.marketCaches.marketData.mu.Lock()
+	defer s.marketCaches.marketData.mu.Unlock()
+	for _, item := range s.marketCaches.marketData.interest {
+		if marketHistoryInUse(item, now) && !now.Before(item.RetryAt) && now.Sub(item.TriedAt) > 2*marketHistoryRefreshTick {
+			return true
+		}
+	}
+	return false
+}
+
 // nextMarketHistoryRefresh picks, among the followed series not taken up
 // within the last tick and not backing off, one being read ahead of the
 // rest, and within each the one taken up longest ago; it marks it taken up.

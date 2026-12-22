@@ -24,6 +24,12 @@ const lendingMarketCapacity = 30000
 const lendingMarketPendingPerFamily = 150
 const lendingMarketLifetime = 5 * time.Minute
 
+// lendingHistoryYield spaces the worker's history reads while a chart being
+// read waits. Both draw on the broker's sixty history reads per ten minutes,
+// and a restart leaves every lending name unread, so an equal share would
+// hold charts on old bars until the whole screen is read.
+const lendingHistoryYield = time.Minute
+
 type lendingMarketEntry struct {
 	contract       rpc.ContractParams
 	until, retry   time.Time
@@ -47,6 +53,10 @@ type lendingMarketCache struct {
 	entries       map[string]lendingMarketEntry
 	lastFamily    string
 	foregroundRun int
+	// historyAt is the last history read's start; historyHeld leaves entries
+	// that need one unselected. See lendingHistoryYield.
+	historyAt   time.Time
+	historyHeld bool
 	// verdicts holds, per conID, when IBKR answered that it does not know the
 	// contract; nil until loadLendingContractVerdicts has run.
 	verdicts map[int]time.Time
@@ -240,7 +250,7 @@ func selectLendingMarket(cache *lendingMarketCache, now time.Time, lastDay strin
 				if focused {
 					owner = e.focusFamily
 				}
-				if owner != family || focused != foreground || !lendingMarketDue(e, now, lastDay) {
+				if owner != family || focused != foreground || !lendingMarketDue(e, now, lastDay) || cache.historyHeld && lendingReadsHistory(e, now, lastDay) {
 					continue
 				}
 				better := symbol == ""
@@ -308,8 +318,14 @@ func (s *Server) refreshLendingMarketOnce(ctx context.Context, read lendingMarke
 	s.loadLendingContractVerdicts()
 	now := s.now().UTC()
 	cache := &s.marketCaches.lendingMarket
+	waiting := s.marketHistoryWaiting(now)
+	lastDay := lendingCompletedSession(now)
 	cache.mu.Lock()
-	symbol, selected := selectLendingMarket(cache, now, lendingCompletedSession(now))
+	cache.historyHeld = waiting && now.Sub(cache.historyAt) < lendingHistoryYield
+	symbol, selected := selectLendingMarket(cache, now, lastDay)
+	if symbol != "" && lendingReadsHistory(selected, now, lastDay) {
+		cache.historyAt = now
+	}
 	verdictUntil, disowned := cache.verdictUntil(selected.contract.ConID, now)
 	cache.mu.Unlock()
 	if symbol == "" {
@@ -440,7 +456,7 @@ func (s *Server) readLendingMarketContext(ctx context.Context, e lendingMarketEn
 	phaseOne := now.Before(e.focusUntil) && !e.pricePhaseDone
 	daily := e.daily
 	var historyErr error
-	if phaseOne || lendingNeedsHistory(e, now, lendingCompletedSession(now)) {
+	if lendingReadsHistory(e, now, lendingCompletedSession(now)) {
 		rangeName := "1Y"
 		readCtx := ctx
 		cancel := func() {}
@@ -471,6 +487,12 @@ func (s *Server) readLendingMarketContext(ctx context.Context, e lendingMarketEn
 
 func lendingIdentityUnavailable(c rpc.ContractParams, now time.Time) rpc.LendingMarketRow {
 	return rpc.LendingMarketRow{Symbol: c.Symbol, Contract: c, Status: "unavailable", CheckedAt: now, ValidUntil: now.Add(lendingMarketLifetime), Detail: "Exact USD stock identity could not be resolved."}
+}
+
+// lendingReadsHistory reports whether reading the entry now asks the broker's
+// history service: its first price read, or missing completed-session fields.
+func lendingReadsHistory(e lendingMarketEntry, now time.Time, lastDay string) bool {
+	return now.Before(e.focusUntil) && !e.pricePhaseDone || lendingNeedsHistory(e, now, lastDay)
 }
 
 func lendingNeedsHistory(e lendingMarketEntry, now time.Time, lastDay string) bool {
