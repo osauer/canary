@@ -8,11 +8,10 @@ import (
 	"testing"
 	"time"
 
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
-
 	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/mandate"
 	"github.com/osauer/canary/v4/internal/rpc"
+	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 func TestMandateKeptInputRejectsChangedBrokerIdentity(t *testing.T) {

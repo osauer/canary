@@ -11,8 +11,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/loglevel"
 	"github.com/osauer/hyperserve/v2"
+
+	"github.com/osauer/canary/v4/internal/loglevel"
 )
 
 func TestSendSSEPreservesFlushErrorThroughLogging(t *testing.T) {

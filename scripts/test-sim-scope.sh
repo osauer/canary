@@ -49,7 +49,9 @@ changed)
 	echo "$hits"
 	;;
 check)
-	writers=$(git ls-files --cached --others --exclude-standard -- '*.go' | grep -v '_test\.go$' | xargs grep -lE "$writes" || true)
+	writers=$(git ls-files --cached --others --exclude-standard -- '*.go' | grep -v '_test\.go$' |
+		while IFS= read -r f; do [ -e "$f" ] && printf '%s\n' "$f"; done |
+		xargs grep -lE "$writes" || true)
 	[ -n "$writers" ] || { echo "test-sim-scope: no file sends the broker anything; the write pattern is wrong" >&2; exit 1; }
 	outside=
 	for f in $writers; do in_scope "$f" || outside="$outside $f"; done

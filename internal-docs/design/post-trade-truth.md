@@ -94,11 +94,11 @@ The tolerances live only in the operator's `risk-policy.toml`, under
 business days and the maximum statement age. Fetch retry and backoff are code
 constants.
 
-Flows confirmed by a statement are the authoritative `cumFlows` input (the
+Flows confirmed by a statement are the authoritative `cumFlowsBase` input (the
 running total of money moved in and out of the account). Declarations stand
 in for them after the statement's coverage ends (`effectiveFlowsLocked`).
 This holds under statement reconciliation: a schema 2 policy file, or a
-schema 1 file at `policy_version` 3 or later. On an older file, `cumFlows`
+schema 1 file at `policy_version` 3 or later. On an older file, `cumFlowsBase`
 is the declared flows alone. The reconcile clock counts the
 days since the last reconciliation, against the limit
 `capital.max_unreconciled_days`

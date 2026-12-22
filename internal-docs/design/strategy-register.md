@@ -179,9 +179,11 @@ write by its origin, and it denies by default.
 | `owner` | the protection control, the collection off switches, every preference | a human terminal or the owner's paired device |
 | `collection` | `chains.recorder.symbols` | any origin; market-data reads only |
 
-The Claude Code hook (`claude-plugin/hooks/canary-pre-tool-use.sh`) carries a
-copy of the collection list, and Claude Code leaves settings writes to it. The
-hook passes a settings write only when every key it sets is on that list.
+The Claude Code hook (`claude-plugin/hooks/canary-pre-tool-use.sh`) delegates to
+`canary internal-hook pre-tool-use` (`internal/agentguard`), which reads the
+collection keys from `rpc.SettingsKeys()`, and Claude Code leaves settings
+writes to it. The hook passes a settings write only when every key it sets is
+in the `collection` class.
 `.codex/rules/canary.rules` refuses every settings write. Either way, the daemon
 is the guard. Data purchases are not settings, and they stay the owner's.
 

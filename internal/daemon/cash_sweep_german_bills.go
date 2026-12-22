@@ -13,9 +13,10 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/net/html"
+
 	"github.com/osauer/canary/v4/internal/publichttp"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
-	"golang.org/x/net/html"
 )
 
 const germanBillFactsheetBase = "https://www.deutsche-finanzagentur.de/bundeswertpapiere/factsheet/isin/"

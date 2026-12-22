@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/gammastore"
-
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 

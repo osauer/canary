@@ -7,7 +7,8 @@
 #   curl -fsSL https://raw.githubusercontent.com/osauer/canary/main/install.sh | sh
 #
 # Detects your OS/arch, downloads the matching pre-built tarball from the
-# latest GitHub release, verifies the SHA-256 checksum, installs the binary
+# latest GitHub release, verifies the PGP signature and SHA-256 checksum,
+# and installs the canonical `canary` binary into ~/.local/bin.
 
 set -eu
 
@@ -86,9 +87,10 @@ esac
 info "Latest version:    $BOLD$VERSION$RESET"
 
 # --- download tarball + checksums into a scratch dir ------------------------
-# first Canary-named release exists. The latest release at that boundary is
-# exactly v2.3.1 and publishes only the pre-rename archive shape. Accept that
-# is deliberately not a general legacy-asset fallback.
+# Bootstrap bridge before the first Canary-named release exists: the latest
+# release at that boundary was exactly v2.3.1, which published only the
+# pre-rename archive shape. Accept that exact version only; this is
+# deliberately not a general legacy-asset fallback.
 archive_product="canary"
 archive_binary="canary"
 if [ "$VERSION" = "v2.3.1" ]; then
@@ -199,6 +201,7 @@ if [ -s "$tmp/SHA256SUMS.asc" ]; then
 	else
 		step "Verifying PGP signature on SHA256SUMS..."
 		# Fetch the release-signing public key from the tagged source tree, then
+		# verify its pinned fingerprint before checking SHA256SUMS.asc.
 		mkdir -p "$tmp/gnupg" && chmod 700 "$tmp/gnupg"
         if ! curl -fsSL -o "$tmp/release-key.asc" "$KEY_URL"; then
             fail "could not fetch release-signing key for $VERSION"
@@ -262,7 +265,9 @@ mkdir -p "$INSTALL_DIR"
 canonical="$INSTALL_DIR/canary"
 pre_upgrade="$INSTALL_DIR/ibkr"
 # The pre-rename installer allowed an arbitrary IBKR_INSTALL_DIR. If that old
+# `ibkr` binary sits in a different directory on PATH, installing here would
 # leave two forward-incompatible binaries able to address the same daemon
+# state, so refuse split installations unless CANARY_INSTALL_DIR targets it.
 legacy_on_path=$(command -v ibkr 2>/dev/null || true)
 case "$legacy_on_path" in
 	"")

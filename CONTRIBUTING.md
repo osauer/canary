@@ -38,8 +38,10 @@ closed-source product built around this code. That is why the agreement
 exists. If you are not comfortable with it, say so on the issue; some changes
 can be described instead of contributed.
 
-A signature is recorded as your GitHub username and a timestamp on the
-`cla-signatures` branch. Nothing else is collected.
+A signature is recorded on the `cla-signatures` branch as your GitHub username
+and numeric user ID, the pull request number, the signing comment identifier
+and text, and a timestamp. No email address, real name or IP address is
+collected.
 
 ## Checks
 

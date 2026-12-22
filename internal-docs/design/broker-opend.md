@@ -273,7 +273,6 @@ Still waiting for the owner:
   `RegimeCurrencyBlankFloor` it publishes under "Market state undefined — data
   incomplete".
 - OpenD labels: the source count, "Not on OpenD", breadth and the stress card.
-- The handbook's "Broker seam" edit (public writing).
 - A permanent second daemon.
 - The Futu book as a sleeve or as its own mandate.
 - One freeze, mode switch and device key, or two.

@@ -10,9 +10,8 @@ import (
 	"sync"
 	"time"
 
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
-
 	"github.com/osauer/canary/v4/internal/rpc"
+	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 // A lane whose Gateway has held history unanswered for answerPathRedialAfter

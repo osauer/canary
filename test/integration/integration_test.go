@@ -66,32 +66,38 @@ func parseIntegrationTestMode(raw string) (integrationTestMode, error) {
 }
 
 func TestMain(m *testing.M) {
+	os.Exit(runTestMain(m))
+}
+
+func runTestMain(m *testing.M) int {
 	mode, err := parseIntegrationTestMode(os.Getenv(integrationModeEnv))
 	if err != nil {
 		_, _ = os.Stderr.WriteString("integration: " + err.Error() + "\n")
-		os.Exit(2)
+		return 2
 	}
 
 	cli, err := buildBin()
 	if err != nil {
 		_, _ = os.Stderr.WriteString("integration: build failed: " + err.Error() + "\n")
-		os.Exit(2)
+		return 2
 	}
 	sharedCLI = cli
+	cleanupCLI := func() { _ = os.RemoveAll(filepath.Dir(cli)) }
+	defer cleanupCLI()
 
 	startReaper(cli)
 
 	if mode == integrationModeHermetic {
-		os.Exit(m.Run())
+		return m.Run()
 	}
 
 	if !probeGatewayReachable() {
 		if mode == integrationModeLive {
 			_, _ = os.Stderr.WriteString("integration: live mode requires a reachable IB Gateway\n")
-			os.Exit(1)
+			return 1
 		}
 		sharedSkipped = true
-		os.Exit(m.Run())
+		return m.Run()
 	}
 	socketPath, stop, err := launchSharedDaemon(cli)
 	if err != nil {
@@ -100,13 +106,13 @@ func TestMain(m *testing.M) {
 			if stop != nil {
 				stop()
 			}
-			os.Exit(1)
+			return 1
 		}
 		sharedSkipped = true
 		if stop != nil {
 			stop()
 		}
-		os.Exit(m.Run())
+		return m.Run()
 	}
 	sharedSocket = socketPath
 	sharedStop = stop
@@ -116,7 +122,7 @@ func TestMain(m *testing.M) {
 		if mode == integrationModeLive {
 			_, _ = os.Stderr.WriteString(message + "\n")
 			stop()
-			os.Exit(1)
+			return 1
 		}
 		_, _ = os.Stderr.WriteString(message + "; skipping optional live tests.\n")
 		sharedSkipped = true
@@ -129,12 +135,13 @@ func TestMain(m *testing.M) {
 		if sharedStop != nil {
 			sharedStop()
 		}
+		cleanupCLI()
 		os.Exit(130)
 	}()
 
 	code := m.Run()
 	stop()
-	os.Exit(code)
+	return code
 }
 
 func daemonReachedGateway(socketPath string) bool {
@@ -220,6 +227,7 @@ func buildBin() (string, error) {
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
+		_ = os.RemoveAll(dir)
 		return "", err
 	}
 	return out, nil

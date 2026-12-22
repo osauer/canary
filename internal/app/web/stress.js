@@ -141,6 +141,8 @@ function renderRulesTileState(rules, order) {
 
 
 // The note builders return five independent degradation notices; joining them
+// into one paragraph is what made them unreadable. Each keeps its own block,
+// behind an info affordance so the ranked rule chips keep the strip.
 function renderRulesNotes(parts, attention) {
   const trigger = $("stressRulesNotesToggle");
   const list = $("stressRulesNotesList");
@@ -512,6 +514,13 @@ function stressExplanationCards(stress, snap = state.snapshot || {}) {
 }
 
 // The Stress window: served severity as the caption, served action and the
+// portfolio cushion as the figure. The full served summary stays one hover
+// (and one tap into the detail panel) away rather than crowding the tile.
+//
+// When the served transport says the stress payload is stale or unavailable
+// the window goes dead instead of lamping a severity nobody measured: the
+// retained last-good reading stays, stamped with the served time it was last
+// good, and the caption names the fault in the daemon's own word.
 function renderStressStatus(stress, snap = state.snapshot || {}) {
   const fault = sourceTransportFault(snap, "stress");
   applyTileSeverity($("stressHero"), fault ? "stale" : String(stress.severity || "").toLowerCase());
@@ -539,6 +548,12 @@ function renderStressStatus(stress, snap = state.snapshot || {}) {
 
 
 // The figure names the served binding driver: primary_drivers is the daemon's
+// own severity-ranked list, and the first driver with a typed reading in the
+// portfolio summary wins. A driver this map cannot read (market-side, or one
+// the payload serves no number for) falls through to the margin cushion, the
+// tile's long-standing default — so an exposure-driven verdict is no longer
+// captioned by the healthiest metric on the book. Exposure readings carry no
+// trip point because the payload serves none.
 function stressHeroFigure(stress = {}) {
   return stressLeadDriverFigure(stress) || stressCushionFigure(stress);
 }
@@ -595,7 +610,9 @@ function staleFigure(reading, asOf) {
 
 
 // sourceTransportFault reads the app snapshot's served per-source transport
+// record: state/reason say whether the retained payload is current, stale or
 // unavailable. The lamp-test stamp names exactly these faults, so a window
+// derived from this cannot contradict the stamp above it.
 function sourceTransportFault(snap = {}, name) {
   const meta = snap.sources?.[name];
   if (!meta) return null;
@@ -634,6 +651,7 @@ function stressStageLabel(stress) {
 
 
 // First sentence or semicolon-clause of a summary, with terminal punctuation
+// normalized to a period.
 function firstClause(text) {
   const s = String(text || "").trim();
   const m = s.match(/^[^.;]*[.;]/);
@@ -737,6 +755,7 @@ function marketExplanation(stress) {
     }
     if (stressGovernedHold(stress)) {
       // Served fact, not reinterpretation: stage confirmed_stress with
+      // governed severity watch is the governor's own verdict, and this card
       // must agree with the amber Regime panel above it.
       return {
         label: "Market",
@@ -758,7 +777,10 @@ function marketExplanation(stress) {
   };
   const verdict = cleanDetail(posture.label || stress.market?.regime_verdict);
   // Trust the server's posture.tone outright — same pattern renderMarketWeather
+  // uses for the Regime panel's own weather chip. This card used to escalate
   // to "warn" locally whenever it saw a data gap, which is exactly the kind
+  // of client-side reinterpretation that let closed-session gamma staleness
+  // read amber here even when the canonical posture read normal.
   const tone = regimePostureDetailTone(posture);
   const hasGaps = marketHasDataGaps(stress.market || {}) ||
     ["blocked", "degraded", "failed", "partial", "warming"].includes(String(posture.readiness || "").toLowerCase()) ||
@@ -848,6 +870,8 @@ function renderStressTimestamp(stress) {
 
 
 // The Market & Portfolio head shows two freshness spans (regime + stress).
+// When both render the same text, showing the pair reads as a stutter
+// ("now · now"), so collapse to the regime span alone.
 function reconcileSignalPanelTimes() {
   const regime = $("regimeAsOf");
   const stress = $("stressAsOf");
@@ -855,6 +879,7 @@ function reconcileSignalPanelTimes() {
   const duplicate = regime.textContent === stress.textContent;
   stress.hidden = stress.hidden || duplicate;
   // The separator only earns ink when both sides render text (quiet-when-
+  // fresh can blank either side independently).
   const sep = stress.parentElement?.querySelector(".panel-time-sep");
   if (sep) sep.hidden = duplicate || regime.hidden || stress.hidden || !regime.textContent;
 }
@@ -967,6 +992,7 @@ function marketQuoteSourceLine(quote, marketQuotes, fallback) {
   const uniqueParts = [...new Set(parts)];
   // A healthy live quote is the default state; naming the source 6× across
   // the rail is noise. The label only appears when there is no quote yet;
+  // degraded states (stale/frozen/delayed) keep their explicit words.
   if (uniqueParts.length === 0 && !quote) uniqueParts.push(fallback || "Quote pending");
   const at = quoteTimestamp(quote) || (delayed ? "" : marketQuotes?.as_of);
   if (delayed && !at) uniqueParts.push("quote time unknown");
@@ -1024,6 +1050,9 @@ function renderRegimePanel(snap) {
     : "";
   renderLampTest(snap, stress, assessment);
   // marketRegimeMix now lives in the expanded detail deck and shows only the
+  // governed-severity note (a real policy downgrade disclosure) — not a
+  // repeat of the freshness badge or the itemized data-gap list, both of
+  // which already have their own home (regimeAsOf and regimeQualityRemarks).
   const governedNote = regimeGovernedNote(snap, market);
   const mixNote = $("marketRegimeMix");
   mixNote.hidden = !governedNote;
@@ -1040,6 +1069,8 @@ function renderRegimePanel(snap) {
 
 
 // Severity ranking for the annunciator lamps. Only the daemon's own severity
+// words appear here; the rank exists so the master can light on the worst
+// SERVED verdict rather than inventing one.
 const SEVERITY_RANK = { observe: 1, watch: 2, act: 3, urgent: 4 };
 
 function severityRank(value) {
@@ -1052,7 +1083,10 @@ function worstSeverity(...values) {
 
 
 // masterSeverity is the worst severity the daemon serves across the two
+// verdicts this panel shows — portfolio stress and the regime posture. A
+// master annunciator that stayed dark while a subordinate window was lit
 // would be a lie, so the master takes the maximum; it never derives a
+// severity of its own.
 function masterSeverity(snap = {}, stress = {}) {
   const regime = snap.regime || {};
   return String(worstSeverity(
@@ -1100,6 +1134,8 @@ function masterSubline(snap = {}, stress = {}) {
       : [action === "--" ? "" : action, severity.toLowerCase() === action.toLowerCase() ? "" : severity];
   // Every cluster the daemon ranks now has a window, so this clause fires
   // only for a red the panel genuinely cannot show: a cluster name the served
+  // list carries that no window covers. The mechanism stays because the
+  // daemon's cluster set is its own to extend, and a red with nowhere to
   // appear must still be named rather than silently dropped.
   const reds = offPanelRedClusters(stress);
   if (reds.length > 0) parts.push(`${reds.length} red: ${reds.join(", ")}`);
@@ -1133,6 +1169,8 @@ function masterDataQualityDecision(snap = {}, stress = {}, action = "", dark = [
 
 
 // offPanelRedClusters lists served red cluster names that no window on this
+// panel covers. Names matched by a window are already lit there; naming them
+// again in the subline would be the master repeating what the panel says.
 function offPanelRedClusters(stress = {}) {
   return (stress.market?.red_cluster_names || []).filter((name) => {
     const key = String(name || "").trim().toLowerCase();
@@ -1142,6 +1180,7 @@ function offPanelRedClusters(stress = {}) {
 
 
 // The lamp test is the panel's own self-report: how many served feeds are
+// healthy, and which ones are not. The count covers the daemon's regime and
 // stress source-health entries (the instrument's feeds); app-transport
 // failures are named as faults but never silently change the feed count.
 function renderLampTest(snap = {}, stress = {}, assessment = "") {
@@ -1185,7 +1224,9 @@ function lampTestSources(snap = {}, stress = {}) {
   const ok = summary?.current ?? 0;
   const total = summary?.required ?? 0;
   // App-transport failures arrive two ways: a served error string, or a served
+  // state of stale/unavailable with no error at all (how stress, regime, rules
   // and brief report a failed poll). Reading only the first left a dead window
+  // sitting under a silent stamp, so both are named here.
   for (const [name, meta] of Object.entries(snap.sources || {})) {
     const transport = String(meta?.state || "").trim().toLowerCase();
     if (!meta?.error && transport !== "unavailable" && transport !== "stale") continue;
@@ -1207,6 +1248,11 @@ function snapshotSourceName(name) {
 
 
 // The six regime windows, in fixed positions — one per cluster the daemon
+// ranks (rpc.RegimeClusterNames). Nothing here is reordered by severity: an
+// instrument that moves cannot be read by muscle memory, and the lamps
+// already say which window needs attention. The first four keep the positions
+// they have always had; Funding and FX are appended rather than interleaved so
+// no window a reader already knows changes seat.
 const REGIME_CLUSTERS = [
   { key: "breadth", legend: "Breadth", sources: ["breadth"], match: ["breadth"] },
   { key: "vol", legend: "Volatility", sources: ["vol", "volatility"], match: ["vix", "vol"] },
@@ -1255,6 +1301,7 @@ function regimeClusterTile(cluster, snap = {}, stress = {}) {
   summary.append(bar, legend, cap);
   tile.append(summary, fig);
   // Third line: the served trip anchor, engraved beneath the reading so the
+  // figure is read against its own trigger. A window whose lead indicator
   // serves no trip stays figure-only — this renderer never supplies a cutoff.
   const trip = clusterTrip(lead, band);
   if (trip) {
@@ -1279,6 +1326,9 @@ function regimeClusterTile(cluster, snap = {}, stress = {}) {
 
 
 // The trip anchor is served text: the daemon's own compact trigger wording
+// for this indicator, or — for dealer gamma, whose trigger is a crossing —
+// the served spot/γ-zero pair. A dead window shows none: a trigger printed
+// beside a reading nobody trusts would imply the comparison still holds.
 function clusterTrip(lead = {}, band = "") {
   if (band === "stale") return "";
   const trip = cleanDetail(lead.trip);
@@ -1287,7 +1337,13 @@ function clusterTrip(lead = {}, band = "") {
 
 
 // The caption is served text: the indicator's own worded comment, falling
+// back to its reading and then to the served band word. Nothing is composed
+// from the numbers here — a caption this renderer wrote would be analysis
 // the daemon never published.
+//
+// A dead window is the exception: a served comment describing a reading the
+// daemon no longer trusts would read as a live verdict, so the caption states
+// the fault and its served reason word instead.
 function clusterCaption(lead = {}, band = "", fault = null) {
   if (band === "stale") return faultCaption(fault);
   for (const source of [lead.comment, lead.reading]) {
@@ -1299,6 +1355,7 @@ function clusterCaption(lead = {}, band = "", fault = null) {
 
 
 // The caption is one clause of served text, without the sentence punctuation
+// that a caps annunciator legend would carry as visual noise.
 function leadingClause(value) {
   const text = firstClause(humanizeStalenessSeconds(cleanDetail(value))).replace(/[.;,]+$/, "").trim();
   return text === "--" ? "" : text;
@@ -1307,6 +1364,7 @@ function leadingClause(value) {
 function clusterFigure(lead = {}, band = "", fault = null) {
   const reading = humanizeStalenessSeconds(cleanDetail(lead.reading));
   // Dead window: keep the last-good figure and stamp it with the served
+  // as-of, so the number stays available without pretending to be current.
   if (band === "stale") return staleFigure(reading, lead.as_of || fault?.asOf);
   if (reading !== "--") return reading;
   return "Reading pending";
@@ -1315,6 +1373,7 @@ function clusterFigure(lead = {}, band = "", fault = null) {
 
 // The daemon's own data-quality cluster lists, each with the word it puts on
 // the window when the cluster is named in it. The word is the daemon's, never
+// this renderer's.
 const CLUSTER_FAULT_LISTS = [
   ["stale_clusters", "stale"],
   ["degraded_clusters", "degraded"],
@@ -1326,6 +1385,8 @@ const CLUSTER_FAULT_LISTS = [
 
 // clusterFault is the served reason a window cannot be read: the stress
 // market summary's data-quality lists first, then the per-cluster source
+// health the lamp-test stamp counts. Both are served; nothing is timed here,
+// so there is no client-side staleness threshold to drift from the daemon's.
 function clusterFault(cluster, snap = {}, stress = {}) {
   const market = stress.market || {};
   for (const [field, word] of CLUSTER_FAULT_LISTS) {
@@ -1337,6 +1398,7 @@ function clusterFault(cluster, snap = {}, stress = {}) {
 
 // The served source-health rows for this cluster's inputs, deduplicated the
 // same way the lamp-test stamp deduplicates them (first served row per source
+// name wins) so the window and the stamp read the same evidence.
 function clusterSourceRows(cluster, snap = {}, stress = {}) {
   const rows = new Map();
   for (const source of [...(snap.regime?.source_health || []), ...(stress.source_health || [])]) {
@@ -1350,6 +1412,7 @@ function clusterSourceRows(cluster, snap = {}, stress = {}) {
 
 // A source is faulted whenever its served status is anything but ok — exactly
 // the predicate lampTestSources counts. Reading the same field twice is what
+// keeps a dead window from ever sitting under a stamp that says all lit.
 function clusterSourceFault(cluster, snap = {}, stress = {}) {
   for (const source of clusterSourceRows(cluster, snap, stress)) {
     const status = String(source?.status || "").trim().toLowerCase();
@@ -1365,6 +1428,7 @@ function clusterSourceAsOf(cluster, snap = {}, stress = {}) {
 
 
 // The band is the daemon's own cluster verdict, in served-authority order:
+// the regime lifecycle's per-cluster evidence, then the stress market
 // summary's cluster-name lists, and only then the worst served indicator
 // status inside the cluster. Served data-quality wins over all of them — a
 // window whose input is stale must read as a dead window, not as calm.
@@ -1399,6 +1463,8 @@ function clusterIndicators(cluster, stress = {}) {
 
 
 // The lead indicator is the worst-reading window inside the cluster: the one
+// whose evidence explains why the cluster lamp is lit. Ties keep served
+// order.
 function clusterLeadIndicator(cluster, stress = {}) {
   const indicators = clusterIndicators(cluster, stress);
   let lead = indicators[0] || {};
@@ -1443,6 +1509,7 @@ function bandRank(band) {
 // Regime authority health is response/cache metadata, not market evidence.
 // The SPA therefore preserves the daemon-authored verdict and changes only
 // its data-quality treatment when either the authority or the app transport
+// says that the retained result is stale or unavailable.
 function regimeAuthorityView(snap = {}) {
   const health = snap.regime?.authority_health || {};
   const source = snap.sources?.regime || {};
@@ -1562,6 +1629,10 @@ function renderRegimeAuthorityTimestamp(snap = {}, fallbackTimestamp = null) {
 
 // The stale-badge threshold derives from the SERVED per-cluster staleness
 // policy (regime.source_health[].max_age_seconds) — same no-hardcoded-twins
+// pattern as renderProtectionTimestamp. The timestamp shown is the freshest
+// indicator read, so its budget is the tightest served max-age, floored at
+// 60 minutes so an intraday tick lull doesn't flap the badge. Fallback when
+// no policy is served: the historical 60m.
 function regimeStaleBudgetMinutes(snap) {
   const entries = snap.regime?.source_health || [];
   let tightest = null;
@@ -1577,7 +1648,9 @@ function regimeStaleBudgetMinutes(snap) {
 
 
 // regimeGovernedNote surfaces the confirmation-policy detail: provisional
+// (visible-but-unconfirmed) stress signals and any severity-governor caps,
 // so the panel never shows an unqualified red while the engine itself is
+// withholding confirmation.
 function regimeGovernedNote(snap, market, compact = false) {
   const parts = [];
   const { provisional: unconfirmed, context } = unconfirmedMarketReds(market || {});
@@ -1619,6 +1692,8 @@ function marketSourceIssueLabels(snap = {}) {
   };
 
   // A refused subscription is the cause behind the vaguer per-symbol quote
+  // error, so it is named first and the symbol's "quote unavailable" line is
+  // dropped: two lines about one symbol read as two separate faults.
   const refused = marketAccessBySymbol(snap);
   for (const label of refused.values()) add(label);
 
@@ -1646,7 +1721,10 @@ function marketSourceIssueLabels(snap = {}) {
 }
 
 // marketAccessBySymbol maps each symbol the gateway is currently refusing
+// market data for to its display label, from status.market_data_access.
+//
 // This is an observation with a retry window, not a record of the account's
+// entitlements: nothing here disables a panel or hides a value, a symbol
 // nothing asked for never appears, and a data-farm outage can list a symbol
 // the account does hold. Panels holding a cached result keep rendering it.
 function marketAccessBySymbol(snap = {}) {
@@ -1662,6 +1740,7 @@ function marketAccessBySymbol(snap = {}) {
 // marketAccessReasonLabel renders the daemon's typed reason. The broker's own
 // free text never reaches the wire, so the code is the only classification
 // input, and 354 — the account is not subscribed — is the one a user can act
+// on directly.
 function marketAccessReasonLabel(row = {}) {
   if (row.fallback_data_type === "delayed" || row.fallback_data_type === "delayed-frozen") {
     const kind = row.fallback_data_type === "delayed-frozen" ? "delayed last-session data" : "delayed data";
@@ -1985,6 +2064,9 @@ function gatewayDataStatus(snap = {}) {
     String(subsystem.status || "").toLowerCase() === "ready"
   );
   // A refused subscription leaves the socket connected and the quote
+  // subsystem ready, so the unqualified "live quotes OK" was true of the
+  // link and wrong about the data. Name the symbols instead of dropping
+  // the reading — everything else on the feed is still fine.
   const refused = [...marketAccessBySymbol(snap).values()];
   const qualify = (reading) => refused.length === 0 ? reading : `${reading}; ${humanList(refused, 2)}`;
   if (status.connected && quoteReady && mode.includes("paper")) return qualify("Paper gateway live quotes OK");
@@ -2110,6 +2192,7 @@ function indicatorAsOfLabel(value) {
 
 
 // Daemon staleness estimates arrive as raw seconds ("est 68519s"); render
+// them as approximate human durations.
 function humanizeStalenessSeconds(text) {
   return String(text).replace(/\b(\d{3,})s\b/g, (all, secs) => {
     const s = Number(secs);

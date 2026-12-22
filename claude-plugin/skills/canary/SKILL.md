@@ -184,7 +184,7 @@ browser use is read-only.
   brief's regime and stress rows are a summary, not these assessments. The
   retired regime and stress history and force-refresh controls do not exist.
 - `canary calendar --json` (`market`: `us`, `us-options`, `de`, `uk`, `jp`,
-  `hk`): official sessions, holidays and early closes. Keep the market
+  `hk`, `sg`, `au`, `cn`): official sessions, holidays and early closes. Keep the market
   timezone, source, coverage bounds and the returned times, including
   windows that exclude a lunch break. `unknown` is not closed and cannot
   supply a schedule. It is not an economic-release calendar, and scheduling

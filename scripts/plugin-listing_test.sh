@@ -166,7 +166,7 @@ while IFS= read -r script; do
 		fail "$rel reads like an environment dump: $hit"
 	done < <(grep -nE '^[^#]*((^|[[:space:]|;&(])(printenv|env|set)[[:space:]]*([|;)]|$)|[|][[:space:]]*(printenv|env|set)([[:space:]]|$)|export[[:space:]]+-p)' "$script" | grep -vE '^[0-9]+:[[:space:]]*#' || true)
 	case "$rel" in
-	claude-plugin/hooks/*)
+	hooks/*)
 		head -1 "$script" | grep -q 'env' && fail "$rel starts with an env shebang; hooks.json runs it with bash"
 		;;
 	esac

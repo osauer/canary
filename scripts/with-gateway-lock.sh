@@ -2,11 +2,19 @@
 # Copyright (c) 2026 Oliver Sauer
 # SPDX-License-Identifier: MIT
 
+# with-gateway-lock.sh — serialize live gateway tests across processes.
+# Integration suites, wire smoke, and release smokes each spawn daemons against
+# the same local TWS/IB Gateway session and would collide on client IDs if run
+# side by side.
+#   IBKR_GATEWAY_LOCK_FILE — lock path (default $TMPDIR/ibkr-gateway.lock)
+#   IBKR_GATEWAY_LOCK_WAIT — wait budget in seconds (default 900, sized for a
+#                            worst-case off-hours release smoke)
 #
-# wire smoke, and release smokes each spawn daemons against the same
-#                            sized for a worst-case off-hours release smoke)
-#     fd the shell already holds. perl exiting does NOT release the lock:
-#     hold the lock after the gate finishes. The lock lifetime is exactly
+# Perl acquires flock(2) on fd 9, an open file description the shell already
+# holds. Perl exiting does NOT release the lock, and background children that
+# inherit fd 9 are closed or reaped by the caller so nothing holds the lock
+# after the gate finishes. The lock lifetime is exactly the wrapped command's
+# process lifetime (`exec "$@"`).
 set -euo pipefail
 
 if [[ $# -lt 1 ]]; then

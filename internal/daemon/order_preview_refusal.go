@@ -9,10 +9,9 @@ import (
 	"strings"
 	"time"
 
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
-
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
+	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 // Typed order-preview refusal codes. A preview that fails before a token is

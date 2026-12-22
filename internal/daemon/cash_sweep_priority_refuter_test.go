@@ -8,13 +8,11 @@ import (
 	"math"
 	"path/filepath"
 	"sync"
-	"time"
-
 	"testing"
+	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
 	"github.com/osauer/canary/v4/internal/daemon/stateio"
-
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 

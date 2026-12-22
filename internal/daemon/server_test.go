@@ -6,27 +6,12 @@ package daemon
 import (
 	"bytes"
 	"context"
-
 	"encoding/json"
 	"errors"
-
-	"github.com/osauer/canary/v4/internal/config"
-	"github.com/osauer/canary/v4/internal/daemon/corestore"
-	"github.com/osauer/canary/v4/internal/daemon/earnings"
-	"github.com/osauer/canary/v4/internal/daemon/stateio"
-	"github.com/osauer/canary/v4/internal/discover"
-	"github.com/osauer/canary/v4/internal/marketcal"
-	"github.com/osauer/canary/v4/internal/rpc"
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
-
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"math"
-
-	"github.com/osauer/canary/v4/internal/broker"
-	brokerIBKR "github.com/osauer/canary/v4/internal/broker/ibkr"
-
 	"os"
 	"path/filepath"
 	"strconv"
@@ -35,6 +20,17 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/broker"
+	brokerIBKR "github.com/osauer/canary/v4/internal/broker/ibkr"
+	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/daemon/earnings"
+	"github.com/osauer/canary/v4/internal/daemon/stateio"
+	"github.com/osauer/canary/v4/internal/discover"
+	"github.com/osauer/canary/v4/internal/marketcal"
+	"github.com/osauer/canary/v4/internal/rpc"
+	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 func shortTempDir(t *testing.T) string {

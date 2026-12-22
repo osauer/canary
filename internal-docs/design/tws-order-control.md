@@ -41,7 +41,7 @@ a short client-0 session for each request. The RPC methods are
 - Only the daemon writes `paper_proven_at`, after the first accepted paper
   request.
 
-The runbook is "Paper proof" in `docs/docs/operate/orders.md`.
+The runbook is "Orders placed in TWS" in `docs/docs/operate/orders.md`.
 
 ## Gates
 

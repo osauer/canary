@@ -228,7 +228,9 @@ assert_no_old_name "$pre_upgrade"
 }
 
 # An old custom installation that remains on PATH must not survive beside a
+# new default-path install. The installer refuses to delete an executable
 # outside its selected transaction root, so it fails with the exact safe
+# CANARY_INSTALL_DIR override to migrate in place.
 custom_legacy="$test_root/custom-legacy/bin"
 split_target="$test_root/split-target/bin"
 split_output="$test_root/split-target.err"
@@ -257,6 +259,7 @@ unset CANARY_INSTALL_TEST_PATH_PREFIX
 
 # Relative PATH entries must resolve to the same physical comparison. Otherwise
 # a caller launched from beside an old custom installation could still publish
+# a split second binary.
 relative_legacy="$test_root/relative-legacy/bin"
 relative_target="$test_root/relative-target/bin"
 relative_output="$test_root/relative-target.err"

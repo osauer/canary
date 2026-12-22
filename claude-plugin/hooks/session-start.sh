@@ -44,6 +44,7 @@ plg_mm=$(printf '%s' "$plugin_semver" | awk -F. 'NF>=2 {print $1 "." $2}')
 
 # Bail if either side didn't yield a parseable major.minor (e.g. binary built
 # without a tag in scope and reports `dev`). Better to stay silent than warn
+# falsely on a local development build.
 { [ -z "$bin_mm" ] || [ -z "$plg_mm" ]; } && exit 0
 [ "$bin_mm" = "$plg_mm" ] && exit 0
 

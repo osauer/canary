@@ -210,7 +210,7 @@ These four rules need each issuer's next earnings date.
     revision stays, and the error shows on `canary status`.
   - A current record also stops quote probing of that stock.
 
-  Schema and validation: `internal/daemon/earnings_terminal.go`.
+  Schema and validation: `internal/daemon/earnings/terminal.go`.
 
 ## One definition per measure
 

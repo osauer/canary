@@ -124,6 +124,7 @@ if [ -n "$message_id_hits" ]; then
 fi
 
 # 4) No compiled executables in the index (Mach-O / ELF magic). A stray
+#    `go build` or test binary must never land in git; PNGs, WebPs, fonts
 #    and other checked-in assets pass — only executable container magic
 #    fails. Size-gated so the magic sniff touches a handful of staged
 #    blobs; one cat-file sizes them all.

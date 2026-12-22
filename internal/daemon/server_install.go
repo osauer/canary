@@ -9,7 +9,6 @@ import (
 	"github.com/osauer/canary/v4/internal/daemon/earnings"
 	"github.com/osauer/canary/v4/internal/daemon/gammastore"
 	"github.com/osauer/canary/v4/internal/daemon/regimecore"
-
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 

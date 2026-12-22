@@ -7,6 +7,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
 
 	"github.com/osauer/canary/v4/internal/broker"
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
@@ -15,15 +22,6 @@ import (
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
-
-	"os"
-	"path/filepath"
-	"reflect"
-	"slices"
-	"strings"
-
-	"testing"
-	"time"
 )
 
 func openMarketTestCoreStore(t *testing.T) *corestore.Store {

@@ -61,7 +61,7 @@ reduction, which runs whenever the risk policy has a `[mandate]` table.
 |---|---|
 | `trailing_stop` | A broker-side trailing stop on a stock or ETF. It is a DAY order unless you set `tif = "GTC"` under `[buckets.trailing_stop]`; a DAY stop expires at the close and does not cover the overnight gap. The proposal states which you get. |
 | `option_loss_exit` | A full DAY limit close of a standalone long option once its loss on premium paid reaches the Rulebook's loss line. It is not a resting stop: it may stay unfilled while the loss grows. |
-| `option_profit_trail` | A DAY trailing limit on a standalone long option after the Rulebook's gain line. |
+| `option_profit_trail` | A DAY trailing limit on a standalone long option once its gain reaches `profit_arm_gain_pct` under `[buckets.trailing_stop.options]` in the protection policy. |
 | `option_expiry_close` | A DAY limit close of an in-the-money standalone long option near expiry, so nothing is exercised by accident. Never pre-authorised. |
 | `theta_hygiene` | Closing an option whose remaining value is mostly time value. |
 | `risk_reduction` | Trimming an issuer whose worst-case loss reached the Rulebook's act level back to its watch level, and selling index puts that have outgrown the book back to the top of the hedge band. |

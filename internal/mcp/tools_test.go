@@ -11,11 +11,10 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"time"
-
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/osauer/canary/v4/internal/cli"
 	"github.com/osauer/canary/v4/internal/dial"

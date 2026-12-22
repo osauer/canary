@@ -10,10 +10,9 @@ import (
 	"testing"
 	"time"
 
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
-
 	"github.com/osauer/canary/v4/internal/breadth/spx"
 	"github.com/osauer/canary/v4/internal/rpc"
+	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
 // A stalled lane is redialled once it has been stalled for ten minutes (owner

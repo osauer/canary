@@ -6,7 +6,6 @@ package integration
 import (
 	"encoding/json"
 	"errors"
-
 	"io"
 	"net"
 	"os"

@@ -84,8 +84,8 @@ No number in this table is calibrated. The code is the copy that counts:
 
 - Bands are published from `regimeThresholdTexts`, and gates from
   `regimeGates`, both in `internal/rpc/history_index.go`.
-- The red exits are the `exitHoldsRed` methods in
-  `internal/daemon/regime_indicators.go`.
+- The red exits are the `ExitHoldsRed` methods in
+  `internal/daemon/regimecore/indicators.go`.
 
 | Row | Role | Threshold set | Red | Sessions / minimum depth / day-one depth | Leaves red |
 |---|---|---|---|---|---|
@@ -246,7 +246,7 @@ The history replay behind Part 8 does not meet this.
 
 The vote, row roles, gates, published band texts and headline wording each
 have one copy, in `internal/rpc`. The band classifiers are in
-`internal/daemon/regime_streaks.go`. The CLI, the stress read, the app and
+`internal/daemon/regimecore/streaks.go`. The CLI, the stress read, the app and
 MCP render served values. `internal/regimerows` repeats the band levels for
 its raw fallback (Part 1).
 
@@ -344,7 +344,7 @@ band, or is past its age bound (`regimeRowDark`).
 - **A reading not yet published is not dark.** VVIX's next close is due at
   09:30 New York the morning after the next options session
   (`volOfVolDue`). VIX3M has `vix3mOpenGrace` from 09:31 to print
-  (`internal/daemon/regime_indicators.go`).
+  (`internal/daemon/regimecore/indicators.go`).
 
 ## Open
 

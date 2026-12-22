@@ -11,10 +11,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-
 	"os"
 	"path/filepath"
-
 	"strings"
 	"sync"
 	"sync/atomic"

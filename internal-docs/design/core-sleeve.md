@@ -124,8 +124,8 @@ blocked, so nobody sends it.
 
 Canary computes the rule, the target, the quantity and the limit
 (`internal/core`, `core.target`), and it builds the row. The owner (A) or
-Desk's controller (B) decides to send it. Desk and Torok never supply a size or
-a price.
+Desk's controller (B) decides to send it. Desk never supplies a size or a
+price.
 
 `core_rebalance` is never pre-authorisable. Pre-authorising it would arm
 risk-adding buys with a policy line instead of the device-confirmed mandate.

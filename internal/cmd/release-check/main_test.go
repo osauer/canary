@@ -256,3 +256,45 @@ func TestCheckManifestLocksteps(t *testing.T) {
 		t.Error("checkNPMVersion skew unexpectedly passed")
 	}
 }
+
+func TestCheckSourceImportGroups(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		src  string
+		ok   bool
+	}{
+		{
+			name: "canonical std third-party canary",
+			src:  "package p\n\nimport (\n\t\"fmt\"\n\n\t\"github.com/BurntSushi/toml\"\n\n\t\"github.com/osauer/canary/v4/internal/rpc\"\n)\n",
+			ok:   true,
+		},
+		{
+			name: "trailing blank side-effect group allowed",
+			src:  "package p\n\nimport (\n\t\"fmt\"\n\n\t\"github.com/osauer/canary/v4/internal/rpc\"\n\n\t// Driver registration.\n\t_ \"modernc.org/sqlite\"\n)\n",
+			ok:   true,
+		},
+		{
+			name: "mixed third-party and canary rejected",
+			src:  "package p\n\nimport (\n\t\"fmt\"\n\n\t\"github.com/BurntSushi/toml\"\n\t\"github.com/osauer/canary/v4/internal/rpc\"\n)\n",
+			ok:   false,
+		},
+		{
+			name: "split std group rejected",
+			src:  "package p\n\nimport (\n\t\"context\"\n\n\t\"fmt\"\n)\n",
+			ok:   false,
+		},
+		{
+			name: "inverted group order rejected",
+			src:  "package p\n\nimport (\n\t\"github.com/BurntSushi/toml\"\n\n\t\"fmt\"\n)\n",
+			ok:   false,
+		},
+	} {
+		reason, err := checkSourceImportGroups("sample.go", []byte(tc.src))
+		if err != nil {
+			t.Fatalf("%s: unexpected parse error: %v", tc.name, err)
+		}
+		if gotOK := reason == ""; gotOK != tc.ok {
+			t.Errorf("%s: ok=%v (reason=%q), want %v", tc.name, gotOK, reason, tc.ok)
+		}
+	}
+}

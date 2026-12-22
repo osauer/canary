@@ -16,9 +16,10 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/mod/semver"
+
 	"github.com/osauer/canary/v4/internal/productidentity"
 	"github.com/osauer/canary/v4/internal/xdgcache"
-	"golang.org/x/mod/semver"
 )
 
 // GitHubReleasesURL lists published releases so an installed major can remain

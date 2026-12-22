@@ -83,8 +83,9 @@ A clean report extends the reconcile clock by itself. It must have no
 unresolved line, be newer than `max_report_age_days`, and its equity must
 agree with Canary's own account reading within `max_equity_divergence_pct`
 at the same prices and FX rates. When that fails, `canary recon status` says
-why and the clock stays where it was. For a report with exceptions that you
-accept, sign it off:
+why and the clock stays where it was. Once every unresolved line has been
+declared or dismissed with a reason, you can sign off a resolved report whose
+equity check could not auto-extend:
 
 ```sh
 canary policy capital-event reconcile --report REPORT_ID

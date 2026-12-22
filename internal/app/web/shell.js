@@ -338,7 +338,12 @@ function marketSessionLabel(calendar) {
 }
 
 // closureWord is the served reason a closed market is closed, in the chip's
+// short register: "Weekend", "Thanksgiving Day", "Outside Embedded Official
+// Calendar Coverage". A countdown alone cannot distinguish a weekend from a
+// holiday from a coverage gap, so the state word is chip text now rather than
 // title-only. The word is the calendar's; the fallback fires only when the
+// calendar served no reason at all. Long official reasons are truncated by
+// the chip's own ellipsis, and the full text stays in its title.
 function closureWord(session, fallback) {
   const reason = cleanDetail(session?.reason);
   return reason === "--" ? fallback : labelize(reason);
@@ -346,7 +351,10 @@ function closureWord(session, fallback) {
 
 
 // Session chip register: "RTH · closes 3:59:04" while the market trades,
+// "Weekend · opens in 1d 0:16:32" or "opens in 17:12:05" otherwise. The chip
+// carries the market code itself (the #marketSelect control), so the phrase
 // never repeats it, and a missing countdown degrades to the phase word rather
+// than printing "opens in --".
 function marketStatusPhrase(phase, verb, countdown) {
   const timing = countdown ? `${verb} ${countdown}` : "";
   return [phase, timing].filter(Boolean).join(" · ") || "closed";

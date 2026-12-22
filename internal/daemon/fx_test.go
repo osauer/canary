@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/config"
-
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
 	"github.com/osauer/canary/v4/internal/flexstmt"
 	"github.com/osauer/canary/v4/internal/rpc"

@@ -437,6 +437,7 @@ gofmt-check: ## Verify tracked / non-gitignored Go files are gofmt'd
 		echo "fix with: make fmt"; \
 		exit 1; \
 	fi
+	@go run ./internal/cmd/release-check go-imports
 
 # The Go analysers below take their package list from go-tracked-packages.sh:
 # what `go list` matches, minus gitignored directories such as tmp/ probes,
@@ -492,7 +493,7 @@ govulncheck-check: ## Scan both product builds, developer tools and docs generat
 # via parity-check) catch the prose-drift class `claude plugin validate`
 # doesn't see (it checks the JSON, not SKILL.md).
 plugin-check: ## Validate plugin/marketplace manifests with `claude plugin validate --strict`
-	@command -v claude >/dev/null 2>&1 || { echo "claude CLI not on PATH; install Claude Code or skip with: make check plugin-check= "; exit 1; }
+	@command -v claude >/dev/null 2>&1 || { echo "claude CLI not on PATH; install Claude Code or skip with: make check CHECK_DEPS='parity-check $(CHECK_TEST_LEGS)'"; exit 1; }
 	claude plugin validate --strict .
 	claude plugin validate --strict claude-plugin
 	@out=$$(claude plugin tag claude-plugin --dry-run --force 2>&1) || { \
@@ -701,8 +702,11 @@ refresh-fund-sectors: ## Refresh internal/daemon/fund_sectors_data.go (SPY secto
 	go run ./internal/cmd/refresh-fund-sectors
 
 fmt: ## Apply gofmt -w to every tracked / non-gitignored .go file
-	@# Same scope as `make check` so `make fmt && make check` is idempotent.
-	git ls-files --cached --others --exclude-standard '*.go' | xargs gofmt -w
+	@# Same scope as `make check` so `make fmt && make check` is idempotent,
+	@# skipping tracked paths deleted in the working tree.
+	@git ls-files --cached --others --exclude-standard '*.go' | \
+		while IFS= read -r f; do [ -e "$$f" ] && printf '%s\n' "$$f"; done | \
+		xargs gofmt -w
 
 # Library tests. The pkg/ibkr suite is fully hermetic — a captured wire
 # fixture (testdata/wire) plus net.Pipe-driven handshake tests; no live
@@ -1649,5 +1653,5 @@ _release-run:
 	@echo "  bin/canary version"
 	@echo "  test ! -e bin/ibkr && test ! -L bin/ibkr"
 	@echo "  gh release view $(RELEASE_VERSION) --repo github.com/osauer/canary --json assets -q '.assets[].name'"
-	@plugin_name=$$(sed -n 's/^[[:space:]]*\"name\":[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p' claude-plugin/.claude-plugin/plugin.json | head -n1); \
+	@plugin_name=$$(sed -n 's/^[[:space:]]*"name":[[:space:]]*"\([^"]*\)".*/\1/p' claude-plugin/.claude-plugin/plugin.json | head -n1); \
 	echo "  gh api repos/osauer/canary/git/refs/tags/$$plugin_name--$(RELEASE_VERSION) --jq '.object.sha'"

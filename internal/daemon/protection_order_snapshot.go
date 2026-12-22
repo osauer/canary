@@ -11,7 +11,6 @@ import (
 
 	"github.com/osauer/canary/v4/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v4/internal/daemon/stateio"
-
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 

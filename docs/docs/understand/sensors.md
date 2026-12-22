@@ -117,8 +117,9 @@ market.
   `Market state undefined — data incomplete`.
 - A witness that cannot be read while another row is yellow or red gives
   `early_warning`, never a calm stage: what cannot be read is assumed to be
-  the worst. One case reads calmer: confirmed stress that rests on the
-  VIX/VIX3M row reads `early_warning` while that row cannot be read.
+  the worst. Confirmed stress never reads calmer under a broken witness: if the
+  witness it rests on cannot be read, the stage is blanked to `data_quality`
+  and the latch holds.
 - A reading that is not published yet is not unreadable. VVIX holds its last
   close until 09:30 New York on the morning after the next session. The
   VIX/VIX3M row holds the prior VIX3M close for five minutes from 09:31.

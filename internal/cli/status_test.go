@@ -8,13 +8,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-
 	"strings"
-
-	"github.com/osauer/canary/v4/internal/rpc"
-
 	"testing"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 func TestStatusAccountIDPrefersPinOverManagedAccountsAggregate(t *testing.T) {

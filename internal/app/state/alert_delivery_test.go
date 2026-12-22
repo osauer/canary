@@ -12,11 +12,10 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-
-	"github.com/osauer/canary/v4/internal/rpc"
-
 	"testing"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 var defaultTestAlertAuthorityScope = func() string {

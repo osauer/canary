@@ -2,17 +2,21 @@
 # Copyright (c) 2026 Oliver Sauer
 # SPDX-License-Identifier: MIT
 
-#
+# wire-smoke.sh — end-to-end live TWS/Gateway wire-capture smoke checking
 # protocol-level invariants.
 # This is the single retained gateway/wire smoke used by ordinary and manually
 # invoked release verification targets.
-#     test/integration so `make release` works on a laptop without IBKR
+#
+# Environment knobs:
+#   IBKR_TEST_HOST / PORT   — gateway endpoint (default 127.0.0.1, probed ports;
+#                             a missing gateway skips like test/integration so
+#                             `make smoke` works on a laptop without IBKR running)
 #   CANARY_SMOKE_STRICT     — 1 = FAIL on no-gateway instead of SKIP (release path)
-#   CANARY_SMOKE_FAST       — 1 = stop after boot + quote + account (~15s inner-loop
+#   CANARY_SMOKE_FAST       — 1 = stop after boot + quote + account (~15s inner-loop)
 #   SPX_EXPECTED_REACHABLE  — 1 (default in `make smoke`) = the SPX daemon probe
 #                             must return real SPX data; banner-seen FAILS the run.
 #                             0 = banner-seen is a clean skip (CI / accounts without
-#                             regression between releases (design §11.2).
+#                             CBOE market data), while any silent drop still fails.
 set -euo pipefail
 
 kill_daemon_from_lockfile() {
@@ -93,6 +97,7 @@ PER_CMD_TIMEOUT="${CANARY_SMOKE_TIMEOUT:-60}"
 # laptop without paper-account IBKR access must still pass. The release
 # path overrides via CANARY_SMOKE_STRICT=1 to FAIL on no-gateway, so a
 # release can't silently bypass the wire gate. The probe uses bash's
+# built-in /dev/tcp so no netcat variant is required.
 STRICT="${CANARY_SMOKE_STRICT:-0}"
 GATEWAY_PORT="${IBKR_TEST_PORT:-}"
 if [[ -n "$GATEWAY_PORT" ]]; then
@@ -149,14 +154,20 @@ breadth_client_id = $BREADTH_CLIENT_ID
 tls = false
 EOF
 
+mkdir -p "$SMOKE_DIR/home" "$SMOKE_DIR/config" "$SMOKE_DIR/state" "$SMOKE_DIR/cache" "$SMOKE_DIR/data" "$SMOKE_DIR/run"
+chmod 700 "$SMOKE_DIR/home" "$SMOKE_DIR/run"
+export HOME="$SMOKE_DIR/home"
 export CANARY_SOCKET="$SOCKET"
 export CANARY_LOG="$LOG"
 export CANARY_CONFIG="$CONFIG"
-# Isolated trading state: marks, journals, and tokens must not touch the
-# operator's state (state shared with the operator failed the v1.15.0
-# release smoke).
+# Isolated trading state and XDG roots: policy ensure, marks, journals, and
+# tokens must not touch the operator's live configuration or state (state shared
+# with the operator failed the v1.15.0 release smoke).
+export XDG_CONFIG_HOME="$SMOKE_DIR/config"
 export XDG_STATE_HOME="$SMOKE_DIR/state"
 export XDG_CACHE_HOME="$SMOKE_DIR/cache"
+export XDG_DATA_HOME="$SMOKE_DIR/data"
+export XDG_RUNTIME_DIR="$SMOKE_DIR/run"
 export IBKR_WIRE_INTERCEPTOR=1
 export IBKR_WIRE_LOG_PATH="$WIRE_LOG"
 export IBKR_WIRE_RING_SIZE=4096
@@ -166,6 +177,7 @@ cleanup() {
     kill_daemon_from_lockfile "$LOCK"
     # On failure, surface the daemon log tail and the last few wire
     # frames — the failure-mode is in the wire data, not in the CLI's
+    # exit code alone.
     if [[ $code -ne 0 ]]; then
         if [[ -r "$LOG" ]]; then
             echo ""
@@ -184,11 +196,12 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 # Normal local smoke runs use a unique client ID and leave the user's daemon
+# untouched unless CANARY_SMOKE_STOP_EXISTING=1 is explicitly requested.
 if [[ "${CANARY_SMOKE_STOP_EXISTING:-0}" == "1" ]]; then
     stop_existing_daemons wire-smoke
 fi
 
-# Run a CLI command with a deadline; on failure, print the command +
+# Run a CLI command with a deadline, capturing combined output and exit status.
 run_cli() {
     local label="$1"
     shift
@@ -208,7 +221,9 @@ run_probe() {
 }
 
 # Run one named wire-assert check against the whole JSONL. Per-command
-# at boot (SPY for the regime path, ARCA contract lookups, etc.), so
+# log slicing would miss frames the daemon emitted asynchronously at boot
+# (SPY for the regime path, ARCA contract lookups, etc.), so checks inspect
+# the cumulative session log.
 assert_wire() {
     local check="$1"
     local envelope="${2:-}"

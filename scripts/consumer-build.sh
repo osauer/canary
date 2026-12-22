@@ -38,7 +38,9 @@ cleanup() {
 trap cleanup EXIT HUP INT TERM
 
 mkdir -p "$work/src" "$work/consumer"
-git -C "$repo_root" archive --format=tar "$ref" | tar -x -C "$work/src"
+git -C "$repo_root" archive --format=tar -o "$work/src.tar" "$ref"
+tar -xf "$work/src.tar" -C "$work/src"
+rm -f "$work/src.tar"
 
 fail=0
 declared="$(awk '/^module / { print $2; exit }' "$work/src/go.mod")"

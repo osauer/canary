@@ -18,7 +18,7 @@ func main() {
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: release-check <line|latest|major|origin|source|tag|site-sync|payload-inventory|changelog-public|changelog-entry|github-state|prune-drafts|go-deps|tag-file|render-notes|auth-preflight|with-tag|upload-assets|hydrate-assets|github-release|retry-transport|registry-server|registry-verify-first|registry-publish|homebrew-tap|public-self-update|plugin-version|registry-version|hook-version|npm-version> [args...]")
+		fmt.Fprintln(stderr, "usage: release-check <line|latest|major|origin|source|tag|site-sync|payload-inventory|changelog-public|changelog-entry|github-state|prune-drafts|go-deps|go-imports|tag-file|render-notes|auth-preflight|with-tag|upload-assets|hydrate-assets|github-release|retry-transport|registry-server|registry-verify-first|registry-publish|homebrew-tap|public-self-update|plugin-version|registry-version|hook-version|npm-version> [args...]")
 		return 2
 	}
 	sub, rest := args[0], args[1:]
@@ -51,6 +51,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		code, err = cmdPruneDrafts(rest, stdout)
 	case "go-deps":
 		code, err = cmdGoDeps(rest, stdout)
+	case "go-imports":
+		code, err = cmdGoImports(rest, stdout)
 	case "tag-file":
 		code, err = cmdTagFile(rest, stdout)
 	case "render-notes":

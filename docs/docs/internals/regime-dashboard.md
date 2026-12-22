@@ -157,9 +157,9 @@ class of its rows.
   only a cadence-only block is excused. While gamma is `pending` readiness
   stays `ready` with the pending row disclosed.
 - The other fixed numbers are defined in code: gamma's 30-minute grace
-  in `gammaPublicationWindow` (`internal/daemon/gamma_handler.go`), the VIX3M
+  in `GammaPublicationWindow` (`internal/daemon/regimecore/helpers.go`), the VIX3M
   carry's 1% and 15 minutes in `vix3mCarryMaxVIXMovePct` and
-  `vix3mCarryMaxAge` (`internal/daemon/regime_indicators.go`).
+  `vix3mCarryMaxAge` (`internal/daemon/regimecore/indicators.go`).
 
 ## Confirmation eligibility and severity governance
 

@@ -5,6 +5,7 @@
 #
 # build-mcpb.sh - assemble the release MCP Bundle from the native tarballs.
 # Called by `make release-mcpb` after `make release-binaries` has produced
+# the signed per-platform read-only archives in <dist-dir>.
 
 set -euo pipefail
 
@@ -44,19 +45,21 @@ mkdir -p "$stage/server/bin"
 install -m 0644 "$repo_root/internal/app/web/icon-512.png" "$stage/icon.png"
 install -m 0644 "$repo_root/LICENSE" "$stage/LICENSE"
 
+extract_target_binary() {
+    local target="$1" tarball="$2" tmp
+    tmp="$(mktemp -d)"
+    trap 'rm -rf "$tmp"' RETURN
+    tar -xzf "$tarball" -C "$tmp" "canary-${version}-${target}/canary"
+    install -m 0755 "$tmp/canary-${version}-${target}/canary" "$stage/server/bin/canary-${target}"
+}
+
 for target in $targets; do
     tarball="${dist_dir}/canary-${version}-${target}.tar.gz"
     if [[ ! -f "$tarball" ]]; then
         echo "build-mcpb: missing release tarball: $tarball" >&2
         exit 1
     fi
-
-    tmp="$(mktemp -d)"
-    trap 'rm -rf "$tmp"' RETURN
-    tar -xzf "$tarball" -C "$tmp" "canary-${version}-${target}/canary"
-    install -m 0755 "$tmp/canary-${version}-${target}/canary" "$stage/server/bin/canary-${target}"
-    rm -rf "$tmp"
-    trap - RETURN
+    extract_target_binary "$target" "$tarball"
 done
 
 cat > "$stage/server/canary" <<'SH'

@@ -9,7 +9,6 @@ import (
 
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
-
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
