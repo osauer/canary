@@ -423,250 +423,256 @@ func (s *Service) PollOnce(ctx context.Context) Snapshot {
 	defer s.pollMu.Unlock()
 	now := s.now().UTC()
 	s.mu.Lock()
-	snap := cloneSnapshot(s.snapshot)
-	if snap.Sources == nil {
-		snap.Sources = map[string]SourceMeta{}
+	p := &pollRun{s: s, now: now, snap: cloneSnapshot(s.snapshot), errs: []SourceError{}}
+	if p.snap.Sources == nil {
+		p.snap.Sources = map[string]SourceMeta{}
 	}
 	pollStress := s.nextStress.IsZero() || !now.Before(s.nextStress)
 	pollNudges := s.nextNudges.IsZero() || !now.Before(s.nextNudges)
 	s.mu.Unlock()
 
-	var events []Event
-	errors := []SourceError{}
-
-	if status, err := s.client.Status(ctx); err != nil {
-		errors = append(errors, sourceErr("status", err, now))
-		snap.Sources["status"] = sourceUnavailable(snap.Sources["status"], now)
-	} else {
-		snap.Status = status
-		snap.Sources["status"] = sourceCurrent(now)
-		if s.changed("status", status) {
-			events = append(events, Event{Type: "status", Data: status})
-		}
+	p.readBrokerState(ctx)
+	if len(p.events) > 0 {
+		p.snap = s.publishSnapshot(now, p.snap, p.errs, p.events)
+		p.events = nil
 	}
-	if calendar, err := s.client.MarketCalendar(ctx); err != nil {
-		errors = append(errors, sourceErr("calendar", err, now))
-		snap.Sources["calendar"] = sourceUnavailable(snap.Sources["calendar"], now)
-	} else {
-		snap.Calendar = calendar
-		snap.Sources["calendar"] = sourceCurrent(now)
-		if s.changed("calendar", calendar) {
-			events = append(events, Event{Type: "market_calendar", Data: calendar})
-		}
-	}
-	if account, err := s.client.Account(ctx); err != nil {
-		errors = append(errors, sourceErr("account", err, now))
-		snap.Sources["account"] = sourceUnavailable(snap.Sources["account"], now)
-	} else if account == nil {
-		errors = append(errors, sourceErr("account", errAccountResultUnavailable, now))
-		snap.Sources["account"] = sourceUnavailableWithReason(snap.Sources["account"], now, SourceReasonProducerUnavailable)
-	} else {
-		snap.Account = account
-		snap.Sources["account"] = sourceCurrent(now)
-		if s.changed("account", account) {
-			events = append(events, Event{Type: "account", Data: account})
-		}
-	}
-	if positions, err := s.client.Positions(ctx); err != nil {
-		errors = append(errors, sourceErr("positions", err, now))
-		snap.Sources["positions"] = sourceUnavailable(snap.Sources["positions"], now)
-	} else if positions == nil {
-		errors = append(errors, sourceErr("positions", errPositionsResultUnavailable, now))
-		snap.Sources["positions"] = sourceUnavailableWithReason(snap.Sources["positions"], now, SourceReasonProducerUnavailable)
-	} else {
-		snap.Positions = positions
-		snap.Sources["positions"] = sourceCurrent(now)
-		if s.changed("positions", positions) {
-			events = append(events, Event{Type: "positions", Data: positions})
-		}
-	}
-	if len(events) > 0 {
-		snap = s.publishSnapshot(now, snap, errors, events)
-		events = nil
-	}
-	if symbols, _ := rpc.MarketEventScope(snap.Positions); len(symbols) > 0 {
-		if marketEvents, err := s.client.MarketEvents(ctx, rpc.MarketEventsParams{Symbols: symbols}); err != nil {
-			errors = append(errors, sourceErr("market_events", err, now))
-			snap.Sources["market_events"] = sourceUnavailable(snap.Sources["market_events"], now)
-		} else {
-			snap.MarketEvents = marketEvents
-			snap.Sources["market_events"] = sourceCurrent(now)
-			if s.changed("market_events", marketEvents) {
-				events = append(events, Event{Type: "market_events", Data: marketEvents})
-			}
-		}
-	}
-	if quotes, err := s.marketQuotes(ctx, now, snap.Positions); err != nil {
-		errors = append(errors, sourceErr("market_quotes", err, now))
-		snap.Sources["market_quotes"] = sourceUnavailable(snap.Sources["market_quotes"], now)
-		if quotes != nil {
-			snap.Quotes = quotes
-			if s.changed("market_quotes", snap.Quotes) {
-				events = append(events, Event{Type: "market_quotes", Data: snap.Quotes})
-			}
-		}
-	} else {
-		snap.Quotes = quotes
-		snap.Sources["market_quotes"] = sourceCurrent(now)
-		if s.changed("market_quotes", snap.Quotes) {
-			events = append(events, Event{Type: "market_quotes", Data: snap.Quotes})
-		}
-	}
-	if trading, err := s.client.TradingStatus(ctx); err != nil {
-		errors = append(errors, sourceErr("trading", err, now))
-		snap.Sources["trading"] = sourceUnavailable(snap.Sources["trading"], now)
-	} else {
-		snap.Trading = trading
-		snap.Sources["trading"] = sourceCurrent(now)
-		if s.changed("trading", trading) {
-			events = append(events, Event{Type: "trading", Data: trading})
-		}
-	}
-	if autoTrade, err := s.client.AutoTradeStatus(ctx); err != nil {
-		errors = append(errors, sourceErr("auto_trade", err, now))
-		snap.Sources["auto_trade"] = sourceUnavailable(snap.Sources["auto_trade"], now)
-	} else {
-		snap.AutoTrade = autoTrade
-		snap.Sources["auto_trade"] = sourceCurrent(now)
-		if s.changed("auto_trade", autoTrade) {
-			events = append(events, Event{Type: "auto_trade", Data: autoTrade})
-		}
-	}
-	if proposals, err := s.client.TradeProposalsSnapshot(ctx, rpc.TradeProposalSnapshotParams{}); err != nil {
-		errors = append(errors, sourceErr("proposals", err, now))
-		snap.Sources["proposals"] = sourceUnavailable(snap.Sources["proposals"], now)
-	} else {
-		snap.Proposals = proposals
-		snap.Sources["proposals"] = sourceCurrent(now)
-		if s.changed("proposals", proposals) {
-			events = append(events, Event{Type: "proposals", Data: proposals})
-		}
-	}
-	if opportunities, err := s.client.OpportunitiesSnapshot(ctx, rpc.OpportunitySnapshotParams{}); err != nil {
-		errors = append(errors, sourceErr("opportunities", err, now))
-		snap.Sources["opportunities"] = sourceUnavailable(snap.Sources["opportunities"], now)
-	} else {
-		snap.Opportunities = opportunities
-		snap.Sources["opportunities"] = sourceCurrent(now)
-		if s.changed("opportunities", opportunities) {
-			events = append(events, Event{Type: "opportunities", Data: opportunities})
-		}
-	}
-	if settings, err := s.client.Settings(ctx); err != nil {
-		errors = append(errors, sourceErr("settings", err, now))
-		snap.Sources["settings"] = sourceUnavailable(snap.Sources["settings"], now)
-	} else {
-		snap.Settings = settings
-		snap.Sources["settings"] = sourceCurrent(now)
-		if s.changed("settings", settings) {
-			events = append(events, Event{Type: "settings", Data: settings})
-		}
-	}
+	p.readMarketState(ctx)
+	p.readTradingState(ctx)
 	if pollNudges {
-		if nudges, err := s.client.NudgesSnapshot(ctx); err != nil {
-			snap.Sources["nudges"] = sourceUnavailable(snap.Sources["nudges"], now)
-		} else if nudges == nil {
-			snap.Sources["nudges"] = sourceUnavailable(snap.Sources["nudges"], now)
-		} else {
-			nudges.SourceHealth = rpc.NormalizeNudgeSourceHealth(nudges.SourceHealth, len(nudges.Candidates))
-			snap.Nudges = nudges
-			snap.Sources["nudges"] = sourceCurrent(now)
-			if s.changed("nudges", nudges) {
-				events = append(events, Event{Type: "nudges", Data: projectPublicNudges(nudges)})
-			}
-		}
+		p.readNudges(ctx)
 		s.mu.Lock()
 		s.nextNudges = now.Add(nudgesPollEvery)
 		s.mu.Unlock()
 	}
 	if pollStress {
-		stress, regime, err := s.client.StressWithRegime(ctx)
-		if err != nil || stress == nil || regime == nil {
-			snap.Sources["stress"] = sourceUnavailable(snap.Sources["stress"], now)
-			snap.Sources["regime"] = sourceUnavailable(snap.Sources["regime"], now)
-			switch {
-			case err != nil:
-				errors = append(errors, sourceErr("stress", err, now))
-				if strings.HasPrefix(err.Error(), "regime:") {
-					errors = append(errors, sourceErr("regime", err, now))
-				}
-			default:
-				if stress == nil {
-					errors = append(errors, sourceErr("stress", errStressResultUnavailable, now))
-				}
-				if regime == nil {
-					errors = append(errors, sourceErr("regime", errRegimeResultUnavailable, now))
-				}
-			}
-		} else {
-			snap.Regime = regime
-			snap.Sources["regime"] = regimeSourceMeta(snap.Sources["regime"], now, regime)
-			if s.changed("regime", regime) {
-				events = append(events, Event{Type: "regime", Data: regime})
-			}
-			snap.Stress = stress
-			snap.Sources["stress"] = sourceCurrent(now)
-			if s.changed("stress", stress) {
-				events = append(events, Event{Type: "stress", Data: stress})
-			}
-		}
-		// Rules ride the stress cadence: same inputs (positions/account),
-		// same daily-discipline freshness needs, no extra poll knob. Observe
-		// them before reading the source-neutral snapshot so the snapshot
-		// includes this cycle's complete unfiltered Rulebook evaluation.
-		if rules, err := s.client.Rules(ctx); err != nil {
-			errors = append(errors, sourceErr("rules", err, now))
-			snap.Sources["rules"] = sourceUnavailable(snap.Sources["rules"], now)
-		} else if rules == nil {
-			errors = append(errors, sourceErr("rules", errRulesResultUnavailable, now))
-			snap.Sources["rules"] = sourceUnavailable(snap.Sources["rules"], now)
-		} else {
-			snap.Rules = rules
-			snap.Sources["rules"] = sourceCurrent(now)
-			if s.changed("rules", rules) {
-				events = append(events, Event{Type: "rules", Data: rules})
-			}
-		}
-		// The daemon observes Order Integrity from this same read. The app does
-		// not run a parallel order-mismatch watch; the composed candidate
-		// snapshot below is the only alert input.
-		_, _ = s.client.OrdersOpen(ctx, rpc.OrdersOpenParams{})
-		// Stress, Rulebook, and Order Integrity have now all observed this
-		// cycle. Read their composed source-neutral snapshot without a second
-		// broker evaluation or a full-cycle lag.
-		if alertClient, ok := s.client.(alertCandidateClient); ok {
-			alertSnapshot, source, err := s.pollAlertCandidates(ctx, alertClient, now)
-			snap.AlertCandidates = alertSnapshot
-			snap.Sources["alert_candidates"] = source
-			if err != nil {
-				errorSource := "alert_candidates"
-				if isAlertDeliveryDispatchError(err) {
-					errorSource = "alert_delivery"
-				}
-				errors = append(errors, sourceErr(errorSource, err, now))
-			}
-		}
-		// The brief composes stress and other daily-discipline inputs, so it
-		// shares this one-minute cadence instead of the five-second app poll.
-		if brief, err := s.client.Brief(ctx); err != nil {
-			errors = append(errors, sourceErr("brief", err, now))
-			snap.Sources["brief"] = sourceUnavailable(snap.Sources["brief"], now)
-		} else if brief == nil {
-			errors = append(errors, sourceErr("brief", errBriefResultUnavailable, now))
-			snap.Sources["brief"] = sourceUnavailable(snap.Sources["brief"], now)
-		} else {
-			snap.Brief = brief
-			snap.Sources["brief"] = sourceCurrent(now)
-			if s.changed("brief", brief) {
-				events = append(events, Event{Type: "brief", Data: brief})
-			}
-		}
+		p.readDailyDiscipline(ctx)
 		s.mu.Lock()
 		s.nextStress = now.Add(s.stressEvery)
 		s.mu.Unlock()
 	}
 
-	return s.publishSnapshot(now, snap, errors, events)
+	return s.publishSnapshot(now, p.snap, p.errs, p.events)
+}
+
+// pollRun is one refresh in progress: the snapshot being updated, and the
+// failures and change events it will be published with.
+type pollRun struct {
+	s      *Service
+	now    time.Time
+	snap   Snapshot
+	errs   []SourceError
+	events []Event
+}
+
+// failed reports a source that could not be read. The snapshot keeps its last
+// value and the time of its last success.
+func (p *pollRun) failed(source string, err error) {
+	p.failedWithReason(source, err, SourceReasonTransportUnavailable)
+}
+
+func (p *pollRun) failedWithReason(source string, err error, reason string) {
+	p.errs = append(p.errs, sourceErr(source, err, p.now))
+	p.snap.Sources[source] = sourceUnavailableWithReason(p.snap.Sources[source], p.now, reason)
+}
+
+// current marks a source as read in this refresh and queues an event when its
+// value changed.
+func (p *pollRun) current(source, eventType string, value any) {
+	p.snap.Sources[source] = sourceCurrent(p.now)
+	p.changed(source, eventType, value)
+}
+
+func (p *pollRun) changed(source, eventType string, value any) {
+	if p.s.changed(source, value) {
+		p.events = append(p.events, Event{Type: eventType, Data: value})
+	}
+}
+
+// readBrokerState reads the daemon's status, the market calendar, the account
+// and the positions. These are published before the slower reads that follow.
+func (p *pollRun) readBrokerState(ctx context.Context) {
+	client := p.s.client
+	if status, err := client.Status(ctx); err != nil {
+		p.failed("status", err)
+	} else {
+		p.snap.Status = status
+		p.current("status", "status", status)
+	}
+	if calendar, err := client.MarketCalendar(ctx); err != nil {
+		p.failed("calendar", err)
+	} else {
+		p.snap.Calendar = calendar
+		p.current("calendar", "market_calendar", calendar)
+	}
+	if account, err := client.Account(ctx); err != nil {
+		p.failed("account", err)
+	} else if account == nil {
+		p.failedWithReason("account", errAccountResultUnavailable, SourceReasonProducerUnavailable)
+	} else {
+		p.snap.Account = account
+		p.current("account", "account", account)
+	}
+	if positions, err := client.Positions(ctx); err != nil {
+		p.failed("positions", err)
+	} else if positions == nil {
+		p.failedWithReason("positions", errPositionsResultUnavailable, SourceReasonProducerUnavailable)
+	} else {
+		p.snap.Positions = positions
+		p.current("positions", "positions", positions)
+	}
+}
+
+// readMarketState reads the events and quotes for the symbols held. Quotes
+// that arrived are kept even when some of the reads failed.
+func (p *pollRun) readMarketState(ctx context.Context) {
+	if symbols, _ := rpc.MarketEventScope(p.snap.Positions); len(symbols) > 0 {
+		if marketEvents, err := p.s.client.MarketEvents(ctx, rpc.MarketEventsParams{Symbols: symbols}); err != nil {
+			p.failed("market_events", err)
+		} else {
+			p.snap.MarketEvents = marketEvents
+			p.current("market_events", "market_events", marketEvents)
+		}
+	}
+	if quotes, err := p.s.marketQuotes(ctx, p.now, p.snap.Positions); err != nil {
+		p.failed("market_quotes", err)
+		if quotes != nil {
+			p.snap.Quotes = quotes
+			p.changed("market_quotes", "market_quotes", quotes)
+		}
+	} else {
+		p.snap.Quotes = quotes
+		p.current("market_quotes", "market_quotes", quotes)
+	}
+}
+
+// readTradingState reads the trading gate, the automatic controller, the
+// proposals, the opportunities and the platform settings.
+func (p *pollRun) readTradingState(ctx context.Context) {
+	client := p.s.client
+	if trading, err := client.TradingStatus(ctx); err != nil {
+		p.failed("trading", err)
+	} else {
+		p.snap.Trading = trading
+		p.current("trading", "trading", trading)
+	}
+	if autoTrade, err := client.AutoTradeStatus(ctx); err != nil {
+		p.failed("auto_trade", err)
+	} else {
+		p.snap.AutoTrade = autoTrade
+		p.current("auto_trade", "auto_trade", autoTrade)
+	}
+	if proposals, err := client.TradeProposalsSnapshot(ctx, rpc.TradeProposalSnapshotParams{}); err != nil {
+		p.failed("proposals", err)
+	} else {
+		p.snap.Proposals = proposals
+		p.current("proposals", "proposals", proposals)
+	}
+	if opportunities, err := client.OpportunitiesSnapshot(ctx, rpc.OpportunitySnapshotParams{}); err != nil {
+		p.failed("opportunities", err)
+	} else {
+		p.snap.Opportunities = opportunities
+		p.current("opportunities", "opportunities", opportunities)
+	}
+	if settings, err := client.Settings(ctx); err != nil {
+		p.failed("settings", err)
+	} else {
+		p.snap.Settings = settings
+		p.current("settings", "settings", settings)
+	}
+}
+
+// readNudges reads the nudges. A failure shows in the source state only, and
+// the event carries the public projection.
+func (p *pollRun) readNudges(ctx context.Context) {
+	nudges, err := p.s.client.NudgesSnapshot(ctx)
+	if err != nil || nudges == nil {
+		p.snap.Sources["nudges"] = sourceUnavailable(p.snap.Sources["nudges"], p.now)
+		return
+	}
+	nudges.SourceHealth = rpc.NormalizeNudgeSourceHealth(nudges.SourceHealth, len(nudges.Candidates))
+	p.snap.Nudges = nudges
+	p.snap.Sources["nudges"] = sourceCurrent(p.now)
+	if p.s.changed("nudges", nudges) {
+		p.events = append(p.events, Event{Type: "nudges", Data: projectPublicNudges(nudges)})
+	}
+}
+
+// readDailyDiscipline reads what the one-minute cadence covers. The order of
+// the reads matters: the daemon composes the alert candidates from the stress,
+// rules and open orders it has just evaluated.
+func (p *pollRun) readDailyDiscipline(ctx context.Context) {
+	p.readStressAndRegime(ctx)
+	// Rules ride the stress cadence: same inputs (positions/account),
+	// same daily-discipline freshness needs, no extra poll knob. Observe
+	// them before reading the source-neutral snapshot so the snapshot
+	// includes this cycle's complete unfiltered Rulebook evaluation.
+	if rules, err := p.s.client.Rules(ctx); err != nil {
+		p.failed("rules", err)
+	} else if rules == nil {
+		p.failed("rules", errRulesResultUnavailable)
+	} else {
+		p.snap.Rules = rules
+		p.current("rules", "rules", rules)
+	}
+	// The daemon observes Order Integrity from this same read. The app does
+	// not run a parallel order-mismatch watch; the composed candidate
+	// snapshot below is the only alert input.
+	_, _ = p.s.client.OrdersOpen(ctx, rpc.OrdersOpenParams{})
+	// Stress, Rulebook, and Order Integrity have now all observed this
+	// cycle. Read their composed source-neutral snapshot without a second
+	// broker evaluation or a full-cycle lag.
+	if alertClient, ok := p.s.client.(alertCandidateClient); ok {
+		alertSnapshot, source, err := p.s.pollAlertCandidates(ctx, alertClient, p.now)
+		p.snap.AlertCandidates = alertSnapshot
+		p.snap.Sources["alert_candidates"] = source
+		if err != nil {
+			errorSource := "alert_candidates"
+			if isAlertDeliveryDispatchError(err) {
+				errorSource = "alert_delivery"
+			}
+			p.errs = append(p.errs, sourceErr(errorSource, err, p.now))
+		}
+	}
+	// The brief composes stress and other daily-discipline inputs, so it
+	// shares this one-minute cadence instead of the five-second app poll.
+	if brief, err := p.s.client.Brief(ctx); err != nil {
+		p.failed("brief", err)
+	} else if brief == nil {
+		p.failed("brief", errBriefResultUnavailable)
+	} else {
+		p.snap.Brief = brief
+		p.current("brief", "brief", brief)
+	}
+}
+
+// readStressAndRegime reads the stress result with the regime it was computed
+// under. The two are updated together or not at all; the errors name the one
+// that failed where that is known.
+func (p *pollRun) readStressAndRegime(ctx context.Context) {
+	stress, regime, err := p.s.client.StressWithRegime(ctx)
+	if err == nil && stress != nil && regime != nil {
+		p.snap.Regime = regime
+		p.snap.Sources["regime"] = regimeSourceMeta(p.snap.Sources["regime"], p.now, regime)
+		p.changed("regime", "regime", regime)
+		p.snap.Stress = stress
+		p.current("stress", "stress", stress)
+		return
+	}
+	p.snap.Sources["stress"] = sourceUnavailable(p.snap.Sources["stress"], p.now)
+	p.snap.Sources["regime"] = sourceUnavailable(p.snap.Sources["regime"], p.now)
+	if err != nil {
+		p.errs = append(p.errs, sourceErr("stress", err, p.now))
+		if strings.HasPrefix(err.Error(), "regime:") {
+			p.errs = append(p.errs, sourceErr("regime", err, p.now))
+		}
+		return
+	}
+	if stress == nil {
+		p.errs = append(p.errs, sourceErr("stress", errStressResultUnavailable, p.now))
+	}
+	if regime == nil {
+		p.errs = append(p.errs, sourceErr("regime", errRegimeResultUnavailable, p.now))
+	}
 }
 
 func (s *Service) pollAlertCandidates(ctx context.Context, client alertCandidateClient, now time.Time) (*rpc.AlertCandidateSnapshot, SourceMeta, error) {
