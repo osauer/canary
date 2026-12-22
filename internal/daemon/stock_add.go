@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/stateio"
-	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
@@ -400,6 +399,9 @@ func stockAddFunding(bucket *protectionCashSweepPolicy, ledger map[string]cashSw
 	return cash, nil
 }
 
+// stockAddEvidence collects everything an Add is sized on, all of it current
+// at one moment: errStockAddEvidenceMoved when it changed while it was being
+// collected.
 func (s *Server) stockAddEvidence(ctx context.Context, p rpc.AddParams) (stockAddEvidence, error) {
 	admission, _ := ctx.Value(ownerQueueAdmissionKey{}).(*ownerQueueAdmission)
 	if admission != nil && (admission.ConID != p.Contract.ConID || admission.Quantity != p.Quantity || p.LimitPrice > admission.Cap) {
@@ -411,182 +413,31 @@ func (s *Server) stockAddEvidence(ctx context.Context, p rpc.AddParams) (stockAd
 		return ev, err
 	}
 	ev := stockAddEvidence{queueAdmission: admission}
-	mgr := s.policies.riskPolicies.snapshot()
-	if mgr.policy == nil {
-		return ev, &stockAddProblem{kind: "policy", message: "the existing risk policy is unavailable"}
+	r := &stockAddReads{p: p}
+	if err := s.stockAddReadPolicies(r); err != nil {
+		return ev, err
 	}
-	if mgr.status != rpc.RiskPolicyStatusActive || mgr.review == rpc.PolicyReviewUnreviewed {
-		return ev, &stockAddProblem{kind: "policy", message: "the risk policy must be current and owner-reviewed"}
+	if err := s.stockAddReadInstrument(ctx, r, &ev); err != nil {
+		return ev, err
 	}
-	pol, polStatus := s.activeRulebookPolicy()
-	if polStatus.Review == rpc.PolicyReviewUnreviewed || polStatus.Status != "active" {
-		return ev, &stockAddProblem{kind: "policy", message: "the Rulebook policy must be current and owner-reviewed"}
+	if err := s.stockAddReadPortfolio(ctx, r, &ev); err != nil {
+		return ev, err
 	}
-	cashPolicy, cashStatus := s.policies.protectionPolicies.Active()
-	if cashStatus.Status != "active" || cashStatus.Review == rpc.PolicyReviewUnreviewed {
-		return ev, &stockAddProblem{kind: "policy", message: "the cash reserve policy must be current and owner-reviewed"}
+	if err := s.stockAddReadCash(ctx, r, &ev); err != nil {
+		return ev, err
 	}
-	broker, err := s.captureOrderPreviewBrokerAuthority()
+	if err := s.stockAddReadCommitments(ctx, r, &ev); err != nil {
+		return ev, err
+	}
+	input, err := s.stockAddReadRules(ctx, r, ev.contract)
 	if err != nil {
 		return ev, err
 	}
-	if broker == nil {
-		return ev, fmt.Errorf("current broker session unavailable")
-	}
-	ev.broker = broker
-	contract, lot, err := s.resolvePreviewOrderContractLot(ctx, broker, p.Contract, previewMinTickTimeout)
-	if err != nil {
-		return ev, err
-	}
-	ev.lot = lot
-	if contract.SecType != "STK" || contract.ConID <= 0 || contract.Symbol != p.Contract.Symbol || contract.Currency != p.Contract.Currency || (p.Contract.ConID > 0 && contract.ConID != p.Contract.ConID) {
-		return ev, fmt.Errorf("resolved stock identity differs from the selected instrument")
-	}
-	ev.contract = contract
-	account, ok := stockAddAccountMarkFrom(broker.connector.AccountSummaryRaw())
-	if !ok {
-		return ev, fmt.Errorf("current account cash and margin evidence unavailable")
-	}
-	ev.account = account
-	acct, aa, err := s.buildAccountSummaryWithAuthority(ctx, false)
-	if err != nil {
-		return ev, err
-	}
-	var health ibkrlib.PortfolioStreamHealth
-	scope := s.currentBrokerStateScope()
-	pos, err := s.handlePositionsListCapturedForScope(ctx, &rpc.Request{}, &health, scope)
-	if err != nil {
-		return ev, err
-	}
-	now := s.orderNow()
-	if acct == nil || pos == nil || !currentPortfolioAuthority(acct.Authority) || !currentPortfolioAuthority(pos.Authority) || !pos.Authority.PortfolioComplete || acct.Authority.Scope != pos.Authority.Scope || acct.Authority.BrokerReadSession != pos.Authority.BrokerReadSession || proposalPositionsUnprimed(pos, acct, health) {
-		return ev, fmt.Errorf("a complete same-session account and position read is required")
-	}
-	base, ledger, why := cashSweepLedgerAt(acct, now)
-	if why != "" {
-		return ev, fmt.Errorf("%s", why)
-	}
-	bucket := cashPolicy.Cash.Sweep
-	borrow := bucket.buyStockOnBorrowedCurrency()
-	absent, err := stockAddNativeCash(borrow, base, ledger, contract.Currency)
-	if err != nil {
-		return ev, err
-	}
-	if bucket == nil || bucket.ReserveFloorBase == nil || bucket.ReservePctNLV == nil || bucket.NoBuyWhileBorrowed == nil {
-		return ev, &stockAddProblem{kind: "policy", message: "account cash reserve is unapproved"}
-	}
-	if !aa.NetLiquidationAvailable || !aa.BaseCurrencyAvailable || !aa.ExcessLiquidityAvailable || acct.NetLiquidation <= 0 {
-		return ev, fmt.Errorf("net liquidation, base currency and margin headroom must be measured")
-	}
-	borrowing := cashSweepBorrowingFor(bucket, cashSweepInput{Ledger: ledger}, slices.Sorted(maps.Keys(ledger)))
-	// With borrowing allowed, a debit no longer holds the add by itself: the
-	// funding below counts it against the other currencies' cash. Unknown cash
-	// still holds.
-	if stockAddBorrowingHolds(borrow, borrowing) {
-		return ev, fmt.Errorf("the approved cash policy holds new purchases while any currency is borrowed or unknown")
-	}
-	n, err := s.captureOrderNotionalAuthority(ctx, broker, p.LimitPrice, contract.Currency, base, orderPreviewDefaultWait)
-	if err != nil {
-		return ev, err
-	}
-	if absent {
-		if !positiveFinite(n.BasePerContract) {
-			return ev, fmt.Errorf("native settled cash is unavailable for %s", contract.Currency)
-		}
-		ledger = maps.Clone(ledger)
-		ledger[contract.Currency] = cashSweepLedgerRow{Observed: true, Settled: new(0.), ExchangeRate: n.BasePerContract}
-	}
-	reserve := max(*bucket.ReserveFloorBase, acct.NetLiquidation*(*bucket.ReservePctNLV)/100)
-	inventory, orderScope, err := s.brokerOpenOrderInventory(ctx, true)
-	if err != nil {
-		return ev, err
-	}
-	if !sameBrokerScope(scope, orderScope) {
-		return ev, fmt.Errorf("orders belong to another account session")
-	}
-	events, err := s.orders.orderJournal.LoadEvents(0)
-	if err != nil {
-		return ev, err
-	}
-	queued := s.stockAddQueueRecords(scope, admission)
-	for _, q := range queued {
-		if q.liveIntent() && sameBrokerScope(q.scope(), scope) {
-			return ev, fmt.Errorf("an armed queued instruction must resolve before an equity Add can be sized")
-		}
-	}
-	// A staged buy a person transmitted works at the broker with no journal
-	// send attempt to carry its commission bound; its staging record does.
-	// Those buys are counted here from the record's bound, and the rest as
-	// before; a transmitted record without a bound stays with the rest and
-	// holds the Add, as a working buy of unknown fee does.
-	judged, _ := ctx.Value(stockAddJudgedRefKey{}).(string)
-	commitments, staged, err := s.commitmentsWithStaged(inventory.Orders, queued, scope, events, now, s.currentTradingStatus().Endpoint, judged)
-	if err != nil {
-		return ev, fmt.Errorf("%v, so pending purchases are unknown", err)
-	}
-	if !commitments.Known || len(commitments.Unknown) > 0 {
-		return ev, fmt.Errorf("all purchase commitments and their fee bounds must be known across currencies")
-	}
-	committedBase := 0.
-	for ccy, amount := range commitments.ByCurrency {
-		rate := ledger[ccy].ExchangeRate
-		if !positiveFinite(rate) {
-			return ev, fmt.Errorf("a committed currency has no measured conversion")
-		}
-		committedBase += amount * rate
-	}
-	cash, err := stockAddFunding(bucket, ledger, commitments, contract.Currency, reserve, n.BasePerContract, p)
-	if err != nil {
-		return ev, err
-	}
-	input := risk.StockAddInput{Policy: mgr.policy.PositionAdd, Manual: p.Quantity > 0, Symbol: contract.Symbol, ConID: contract.ConID, Price: p.LimitPrice, FX: n.BasePerContract, Requested: p.Quantity, FreeCash: cash.Spendable, Cash: cash, PendingCostBase: committedBase, Rulebook: pol,
-		Rules: risk.RuleInputs{AsOf: now, BaseCurrency: base, Positions: risk.SourceState{Healthy: true}, Account: risk.SourceState{Healthy: true}, NLVBase: new(acct.NetLiquidation), RiskCapital: s.rulebookRiskCapital(acct, nil, base, now), Names: mapRuleNames(pos, pol, base)}}
-	input.Rules.NonBaseNLVBase, input.Rules.NonBaseCurrencies = nonBaseExposure(acct, pos)
-	input.Rules.ExcessLiquidityBase, input.Rules.LookAheadExcessLiquidityBase, input.Rules.InitialMarginBase, input.Rules.MaintenanceMarginBase = rulebookMarginInputs(acct, aa)
-	if input.Rules.ExcessLiquidityBase != nil {
-		input.Rules.ExcessLiquidityBase = new(*input.Rules.ExcessLiquidityBase - committedBase)
-	}
-	if input.Rules.LookAheadExcessLiquidityBase != nil {
-		input.Rules.LookAheadExcessLiquidityBase = new(*input.Rules.LookAheadExcessLiquidityBase - committedBase)
-	}
-	if st, carried := s.rulebookRegimeStage(pol, now); st.Bucket != "" && !carried {
-		input.Rules.RegimeStage = st.Bucket
-		input.Rules.RegimeStageAsOf = st.AsOf
-		input.Rules.RegimeStageCarried = carried
-	} else {
-		return ev, fmt.Errorf("current regime evidence is unavailable")
-	}
-	capital := s.policies.riskCapital.Report(mgr.policy, &risk.CapitalObservation{EquityBase: acct.NetLiquidation, AsOf: acct.AsOf}, scope)
-	if (!input.Manual && capital.Tier != risk.CapitalTierOK) || capital.EquityStale || capital.ReconcileStale {
-		return ev, fmt.Errorf("capital policy is not ready for new risk: %s", capital.Tier)
-	}
-	limits := s.orderLimitsInForceForPreview(ctx, base)
-	if !limits.Complete {
-		return ev, fmt.Errorf("per-order limits are incomplete")
-	}
-	input.OrderCapBase = limits.CapBase
-	if err := stockAddHeldStocks(&input, pos, contract, base); err != nil {
-		return ev, err
-	}
-	if err := stockAddPending(&input, append(slices.Clone(inventory.Orders), stagedOrderEvents(staged)...), ledger, contract, scope); err != nil {
-		return ev, err
-	}
-	// Use the same earnings-aware option economics and liquidity evidence as
-	// the Rulebook. No provider refresh or model recommendation is triggered.
-	if !slices.ContainsFunc(input.Rules.Names, func(n risk.NameInput) bool { return n.Symbol == contract.Symbol }) {
-		input.Rules.Names = append(input.Rules.Names, risk.NameInput{Symbol: contract.Symbol, StockConID: contract.ConID, StockSecType: "STK", UnderlyingSecType: "STK", ExposureBaseComplete: true})
-	}
-	s.attachRulebookLiquidity(ctx, input.Rules.Names, pos, now, false)
-	input.Rules.Earnings, _ = s.assembleEarnings(ctx, input.Rules.Names, pol, marketcal.New(), now, false)
-	if e := input.Rules.Earnings[contract.Symbol]; e.TerminalNonReporting {
-		return ev, fmt.Errorf("this instrument is terminal and cannot receive new investment")
-	}
-	input.Rules.Names = rulebookEconomicNames(input.Rules.Names, input.Rules.Earnings)
 	ev.input = input
-	ev.ordersGeneration = inventory.Generation
-	ev.ordersMark = stockAddOrderMark(inventory.Orders, contract.ConID, scope)
-	ev.portfolioGeneration = health.ProjectionGeneration
-	ev.review = rpc.AddReview{RegimeStage: input.Rules.RegimeStage, RegimeAsOf: input.Rules.RegimeStageAsOf, PolicyFingerprint: mgr.policy.FingerprintKey(), RulebookFingerprint: pol.FingerprintKey(), CashPolicyFingerprint: fingerprintProtectionPolicy(cashPolicy).Key, AsOf: now}
+	ev.ordersGeneration = r.inventory.Generation
+	ev.ordersMark = stockAddOrderMark(r.inventory.Orders, ev.contract.ConID, r.scope)
+	ev.portfolioGeneration = r.health.ProjectionGeneration
+	ev.review = rpc.AddReview{RegimeStage: input.Rules.RegimeStage, RegimeAsOf: input.Rules.RegimeStageAsOf, PolicyFingerprint: r.riskPolicy.policy.FingerprintKey(), RulebookFingerprint: r.rulebook.FingerprintKey(), CashPolicyFingerprint: fingerprintProtectionPolicy(r.cashPolicy).Key, AsOf: r.now}
 	if !s.stockAddEvidenceCurrent(ctx, &ev) {
 		return ev, errStockAddEvidenceMoved
 	}
