@@ -1378,85 +1378,120 @@ func mandateOrderLeg(draft rpc.OrderDraft, in *mandate.Input) (mandate.Leg, bool
 			underlyingSpot = series.Closes[len(series.Closes)-1]
 		}
 	}
+	line := mandateOrderLine{id: id, sym: sym, ccy: ccy, qty: qty, held: held, underlyingSpot: underlyingSpot}
 	switch strings.ToUpper(draft.Contract.SecType) {
 	case "STK", "ETF":
-		spot := underlyingSpot
-		if held != nil && held.Kind == mandate.KindStock {
-			spot = held.Spot
-		}
-		if spot <= 0 {
-			spot = draft.LimitPrice
-		}
-		if spot <= 0 || qty == 0 {
-			return mandate.Leg{}, false
-		}
-		if id == "" {
-			id = "order:" + sym
-		}
-		if held != nil {
-			id = held.ID
-		}
-		return mandate.Leg{ID: id, Symbol: sym, Underlying: sym, Kind: mandate.KindStock, Quantity: qty, Multiplier: 1, Currency: ccy, Spot: spot}, true
+		return line.stockLeg(draft)
 	case "OPT":
-		// A buy's premium at its limit is the loss it adds (contracts ×
-		// multiplier × limit, in base currency); a sale adds none.
-		premium := 0.0
-		if qty > 0 && draft.LimitPrice > 0 {
-			mult := float64(draft.Contract.Multiplier)
-			if mult <= 0 {
-				mult = 100
-			}
-			fx := 1.0
-			if ccy != "" && ccy != strings.ToUpper(in.BaseCurrency) {
-				fx = in.FXNow[ccy]
-			}
-			premium = draft.LimitPrice * mult * fx
-		}
-		if held != nil && held.Kind == mandate.KindOption && held.IV != nil {
-			leg := *held
-			leg.Quantity, leg.LossPerUnitBase, leg.LossUnknown = qty, premium, ""
-			return leg, true
-		}
-		right := strings.ToUpper(strings.TrimSpace(draft.Contract.Right))
+		return line.optionLeg(draft, in)
+	case "FUT":
+		return line.indexFutureLeg(draft)
+	}
+	return mandate.Leg{}, false
+}
+
+// mandateOrderLine is an order's place in the kept book: its leg id (empty
+// without a contract id), its signed quantity, the held leg of the same
+// contract and the underlying's spot, zero when neither is known.
+type mandateOrderLine struct {
+	id, sym, ccy   string
+	qty            float64
+	held           *mandate.Leg
+	underlyingSpot float64
+}
+
+// stockLeg prices a stock or ETF order at the held line's spot, else the
+// underlying's, else the order's limit.
+func (o mandateOrderLine) stockLeg(draft rpc.OrderDraft) (mandate.Leg, bool) {
+	spot := o.underlyingSpot
+	if o.held != nil && o.held.Kind == mandate.KindStock {
+		spot = o.held.Spot
+	}
+	if spot <= 0 {
+		spot = draft.LimitPrice
+	}
+	if spot <= 0 || o.qty == 0 {
+		return mandate.Leg{}, false
+	}
+	id := o.id
+	if id == "" {
+		id = "order:" + o.sym
+	}
+	if o.held != nil {
+		id = o.held.ID
+	}
+	return mandate.Leg{ID: id, Symbol: o.sym, Underlying: o.sym, Kind: mandate.KindStock, Quantity: o.qty, Multiplier: 1, Currency: o.ccy, Spot: spot}, true
+}
+
+// optionLeg prices an option order at the held contract's terms and IV, else
+// at the volatility its limit implies on the underlying's spot.
+func (o mandateOrderLine) optionLeg(draft rpc.OrderDraft, in *mandate.Input) (mandate.Leg, bool) {
+	premium := o.premiumPerUnitBase(draft, in)
+	if o.held != nil && o.held.Kind == mandate.KindOption && o.held.IV != nil {
+		leg := *o.held
+		leg.Quantity, leg.LossPerUnitBase, leg.LossUnknown = o.qty, premium, ""
+		return leg, true
+	}
+	right := strings.ToUpper(strings.TrimSpace(draft.Contract.Right))
+	mult := float64(draft.Contract.Multiplier)
+	if mult <= 0 {
+		mult = 100
+	}
+	t := mandateYearsToExpiry(draft.Contract.Expiry, in.Now)
+	if o.underlyingSpot <= 0 || draft.Contract.Strike <= 0 || (right != "C" && right != "P") || draft.LimitPrice <= 0 || t <= 0 || o.qty == 0 {
+		return mandate.Leg{}, false
+	}
+	iv, ok := mandate.ImpliedVolatility(right == "C", draft.LimitPrice, o.underlyingSpot, draft.Contract.Strike, t)
+	if !ok {
+		return mandate.Leg{}, false
+	}
+	id := o.id
+	if id == "" {
+		id = fmt.Sprintf("order:%s:%s:%g:%s", o.sym, draft.Contract.Expiry, draft.Contract.Strike, right)
+	}
+	return mandate.Leg{ID: id, Symbol: fmt.Sprintf("%s %s %g %s", o.sym, draft.Contract.Expiry, draft.Contract.Strike, right), Underlying: o.sym, Kind: mandate.KindOption,
+		Quantity: o.qty, Multiplier: mult, Currency: o.ccy, Spot: o.underlyingSpot, Right: right, Strike: draft.Contract.Strike, TimeToExpiryYears: t, IV: &iv, LossPerUnitBase: premium}, true
+}
+
+// premiumPerUnitBase is a buy's premium at its limit, the loss each contract
+// adds (multiplier × limit, in base currency); a sale adds none.
+func (o mandateOrderLine) premiumPerUnitBase(draft rpc.OrderDraft, in *mandate.Input) float64 {
+	premium := 0.0
+	if o.qty > 0 && draft.LimitPrice > 0 {
 		mult := float64(draft.Contract.Multiplier)
 		if mult <= 0 {
 			mult = 100
 		}
-		t := mandateYearsToExpiry(draft.Contract.Expiry, in.Now)
-		if underlyingSpot <= 0 || draft.Contract.Strike <= 0 || (right != "C" && right != "P") || draft.LimitPrice <= 0 || t <= 0 || qty == 0 {
-			return mandate.Leg{}, false
+		fx := 1.0
+		if o.ccy != "" && o.ccy != strings.ToUpper(in.BaseCurrency) {
+			fx = in.FXNow[o.ccy]
 		}
-		iv, ok := mandate.ImpliedVolatility(right == "C", draft.LimitPrice, underlyingSpot, draft.Contract.Strike, t)
-		if !ok {
-			return mandate.Leg{}, false
-		}
-		if id == "" {
-			id = fmt.Sprintf("order:%s:%s:%g:%s", sym, draft.Contract.Expiry, draft.Contract.Strike, right)
-		}
-		return mandate.Leg{ID: id, Symbol: fmt.Sprintf("%s %s %g %s", sym, draft.Contract.Expiry, draft.Contract.Strike, right), Underlying: sym, Kind: mandate.KindOption,
-			Quantity: qty, Multiplier: mult, Currency: ccy, Spot: underlyingSpot, Right: right, Strike: draft.Contract.Strike, TimeToExpiryYears: t, IV: &iv, LossPerUnitBase: premium}, true
-	case "FUT":
-		// The index future is the mandate's own linear index line (MES FUT),
-		// at its multiplier and the held contract's mark, else the order's
-		// limit; no other future is priced.
-		mult := float64(draft.Contract.Multiplier)
-		spot := draft.LimitPrice
-		if held != nil && mandate.IsIndexFuture(*held) && held.Spot > 0 {
-			spot = held.Spot
-		}
-		if !isIndexFutureContract(draft.Contract) || mult <= 0 || spot <= 0 || qty == 0 {
-			return mandate.Leg{}, false
-		}
-		if id == "" {
-			id = "order:" + mandate.MicroSP500Future
-		}
-		if held != nil {
-			id = held.ID
-		}
-		return mandate.Leg{ID: id, Symbol: nonEmptyString(draft.Contract.LocalSymbol, "MES "+draft.Contract.Expiry), Underlying: mandate.MicroSP500Future, Kind: mandate.KindStock,
-			Quantity: qty, Multiplier: mult, Currency: ccy, Spot: spot}, true
+		premium = draft.LimitPrice * mult * fx
 	}
-	return mandate.Leg{}, false
+	return premium
+}
+
+// indexFutureLeg prices the mandate's own linear index line (MES FUT) at its
+// multiplier and the held contract's mark, else the order's limit; no other
+// future is priced.
+func (o mandateOrderLine) indexFutureLeg(draft rpc.OrderDraft) (mandate.Leg, bool) {
+	mult := float64(draft.Contract.Multiplier)
+	spot := draft.LimitPrice
+	if o.held != nil && mandate.IsIndexFuture(*o.held) && o.held.Spot > 0 {
+		spot = o.held.Spot
+	}
+	if !isIndexFutureContract(draft.Contract) || mult <= 0 || spot <= 0 || o.qty == 0 {
+		return mandate.Leg{}, false
+	}
+	id := o.id
+	if id == "" {
+		id = "order:" + mandate.MicroSP500Future
+	}
+	if o.held != nil {
+		id = o.held.ID
+	}
+	return mandate.Leg{ID: id, Symbol: nonEmptyString(draft.Contract.LocalSymbol, "MES "+draft.Contract.Expiry), Underlying: mandate.MicroSP500Future, Kind: mandate.KindStock,
+		Quantity: o.qty, Multiplier: mult, Currency: o.ccy, Spot: spot}, true
 }
 
 // mandateOrderUnderlying is the mandate's underlying key of an order's
