@@ -892,27 +892,7 @@ func (c *Connector) fetchContractDetailsSymbolWire(symbol string, timeout time.D
 	c.logDebug("Contract details fetch start reqID=%d symbol=%s secType=%s exch=%s primary=%s currency=%s", reqID, symbol, contract.SecType, contract.Exchange, contract.PrimaryExch, contract.Currency)
 
 	// Register temporary handlers
-	dataHandlerID := c.conn.RegisterHandler(msgContractData, func(fields []string) {
-		if lite, ok := parseContractDetailsLite(fields, reqID, serverVersion); ok {
-			select {
-			case detailsCh <- *lite:
-			case <-stopCh:
-			}
-		}
-	})
-
-	endHandlerID := c.conn.RegisterHandler(msgContractDataEnd, func(fields []string) {
-		if len(fields) < 3 {
-			return
-		}
-		rid, _ := strconv.Atoi(safeGet(fields, 2))
-		if rid == reqID {
-			select {
-			case doneCh <- struct{}{}:
-			default:
-			}
-		}
-	})
+	dataHandlerID, endHandlerID := c.conn.registerContractDetailsHandlers(reqID, serverVersion, detailsCh, doneCh, stopCh)
 
 	req, releaseReq := c.registerContractDetailsRequest(reqID, resolutionKeyForSecType(symbol, secType))
 	defer releaseReq()
@@ -978,6 +958,34 @@ func (c *Connector) fetchContractDetailsSymbolWire(symbol string, timeout time.D
 	}
 }
 
+// registerContractDetailsHandlers feeds the details of one request into
+// details and marks done at the broker's end message. Closing stop releases the
+// connection reader once nobody drains details. The caller unregisters both
+// handlers.
+func (c *Connection) registerContractDetailsHandlers(reqID, serverVersion int, details chan<- ContractDetailsLite, done chan<- struct{}, stop <-chan struct{}) (dataHandlerID, endHandlerID uint64) {
+	dataHandlerID = c.RegisterHandler(msgContractData, func(fields []string) {
+		if lite, ok := parseContractDetailsLite(fields, reqID, serverVersion); ok {
+			select {
+			case details <- *lite:
+			case <-stop:
+			}
+		}
+	})
+	endHandlerID = c.RegisterHandler(msgContractDataEnd, func(fields []string) {
+		if len(fields) < 3 {
+			return
+		}
+		rid, _ := strconv.Atoi(safeGet(fields, 2))
+		if rid == reqID {
+			select {
+			case done <- struct{}{}:
+			default:
+			}
+		}
+	})
+	return dataHandlerID, endHandlerID
+}
+
 // resolutionKeyForSecType returns the key a definition rejection for this
 // request should count against, or "" for derivative probes whose rejections
 // are routine rather than evidence: option fan-outs request strike supersets
@@ -1035,27 +1043,7 @@ func (c *Connector) fetchContractDetailsForContractWire(contract Contract, key s
 	c.logDebug("Routed contract details fetch start reqID=%d key=%s secType=%s exch=%s primary=%s currency=%s",
 		reqID, key, lookup.SecType, lookup.Exchange, lookup.PrimaryExch, lookup.Currency)
 
-	dataHandlerID := c.conn.RegisterHandler(msgContractData, func(fields []string) {
-		if lite, ok := parseContractDetailsLite(fields, reqID, serverVersion); ok {
-			select {
-			case detailsCh <- *lite:
-			case <-stopCh:
-			}
-		}
-	})
-
-	endHandlerID := c.conn.RegisterHandler(msgContractDataEnd, func(fields []string) {
-		if len(fields) < 3 {
-			return
-		}
-		rid, _ := strconv.Atoi(safeGet(fields, 2))
-		if rid == reqID {
-			select {
-			case doneCh <- struct{}{}:
-			default:
-			}
-		}
-	})
+	dataHandlerID, endHandlerID := c.conn.registerContractDetailsHandlers(reqID, serverVersion, detailsCh, doneCh, stopCh)
 
 	req, releaseReq := c.registerContractDetailsRequest(reqID, resolutionKeyForSecType(key, contract.SecType))
 	defer releaseReq()

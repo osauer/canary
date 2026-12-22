@@ -580,22 +580,7 @@ func parseOrderWhatIfOpenOrder(fields []string, orderID, serverVersion int) (Ord
 	}
 	brokerStatus := strings.TrimSpace(orderEventField(fields, idx+1))
 	margin, rejectReason := parseOrderWhatIfMargin(fields, idx+2, serverVersion)
-	status := OrderWhatIfStatusAccepted
-	message := ""
-	if orderWhatIfRejectedStatus(brokerStatus) || rejectReason != "" {
-		status = OrderWhatIfStatusRejected
-		message = rejectReason
-		if message == "" {
-			message = fmt.Sprintf("broker WhatIf status is %s", brokerStatus)
-		}
-	}
-	return OrderWhatIfResult{
-		OrderID:      orderID,
-		Status:       status,
-		BrokerStatus: brokerStatus,
-		Message:      message,
-		Margin:       margin,
-	}, true
+	return orderWhatIfResultFor(orderID, brokerStatus, rejectReason, margin), true
 }
 
 func parseOrderWhatIfOpenOrderProto(fields []string, orderID int) (OrderWhatIfResult, bool) {
@@ -624,6 +609,12 @@ func parseOrderWhatIfOpenOrderProto(fields []string, orderID int) (OrderWhatIfRe
 		Currency:                strings.TrimSpace(summaryFieldValue(fields, "marginCurrency=")),
 		WarningText:             strings.TrimSpace(summaryFieldValue(fields, "warningText=")),
 	}
+	return orderWhatIfResultFor(orderID, brokerStatus, rejectReason, margin), true
+}
+
+// orderWhatIfResultFor judges one answer: a rejecting status or a stated
+// reason is a rejection, whatever the margin figures say.
+func orderWhatIfResultFor(orderID int, brokerStatus, rejectReason string, margin OrderWhatIfMargin) OrderWhatIfResult {
 	status := OrderWhatIfStatusAccepted
 	message := ""
 	if orderWhatIfRejectedStatus(brokerStatus) || rejectReason != "" {
@@ -639,7 +630,7 @@ func parseOrderWhatIfOpenOrderProto(fields []string, orderID int) (OrderWhatIfRe
 		BrokerStatus: brokerStatus,
 		Message:      message,
 		Margin:       margin,
-	}, true
+	}
 }
 
 func findOrderWhatIfStateIndex(fields []string) int {
