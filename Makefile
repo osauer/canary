@@ -449,23 +449,26 @@ vet-check: ## Run go vet (both default and trading-tag builds)
 		go vet -tags trading $$pkgs_trading & pid2=$$!; \
 		st=0; wait $$pid1 || st=1; wait $$pid2 || st=1; exit $$st
 
-# Merge build results so helpers used only by trading are not falsely marked
-# unused in the read-only build. Analysis and merge failures both remain fatal.
-# Staticcheck stores source paths even with trimpath. Scope its cache to this
-# invocation so results from another worktree cannot break the variant merge.
 deadcode-check: ## Fail on functions outside test files that no shipped command reaches
 	@./scripts/check-deadcode.sh
 
+# Merge build results so helpers used only by trading are not falsely marked
+# unused in the read-only build. Analysis and merge failures both remain fatal.
+# Staticcheck stores source paths even with trimpath, and results from another
+# worktree break the variant merge. The cache therefore lives in this
+# worktree's own Git directory: repeat runs reuse it, no other worktree reads
+# it, and `git worktree remove` deletes it. Each build has its own: running
+# side by side they would overwrite each other's entries and reuse nothing.
 staticcheck-check: ## Run and merge staticcheck for default and trading builds
 	@set -e; \
 		dir=$$(mktemp -d "$${TMPDIR:-/tmp}/canary-staticcheck.XXXXXX"); \
 		trap 'rm -rf "$$dir"' EXIT HUP INT TERM; \
-		export STATICCHECK_CACHE="$$dir/cache"; \
+		cache="$$(git rev-parse --absolute-git-dir)/staticcheck-cache"; \
 		tool=$$(go -C tools tool -n staticcheck); \
 		pkgs_default=$$(./scripts/go-tracked-packages.sh ./...); \
 		pkgs_trading=$$(./scripts/go-tracked-packages.sh -tags trading ./...); \
-		"$$tool" -f binary $$pkgs_default > "$$dir/default" & pid1=$$!; \
-		"$$tool" -f binary -tags trading $$pkgs_trading > "$$dir/trading" & pid2=$$!; \
+		STATICCHECK_CACHE="$$cache/default" "$$tool" -f binary $$pkgs_default > "$$dir/default" & pid1=$$!; \
+		STATICCHECK_CACHE="$$cache/trading" "$$tool" -f binary -tags trading $$pkgs_trading > "$$dir/trading" & pid2=$$!; \
 		st=0; wait $$pid1 || st=1; wait $$pid2 || st=1; \
 		[ "$$st" -eq 0 ] || exit $$st; \
 		"$$tool" -merge "$$dir/default" "$$dir/trading"
