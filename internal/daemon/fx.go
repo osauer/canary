@@ -549,11 +549,6 @@ func (b *fxBackoff) succeed() (int, string) {
 	return failures, reason
 }
 
-// fxLockoutWait is the wait after IBKR answers 1025, too many failed
-// attempts: asking again soon can only add to the count, and the backfill is
-// never urgent.
-const fxLockoutWait = 6 * time.Hour
-
 // fxFailureWait adjusts the backfill's wait after one failure. A failure no
 // retry can cure (an expired or invalid token, a service switched off) parks
 // the worker until the owner's backfill or a daemon restart, which a new token
@@ -567,7 +562,7 @@ func fxFailureWait(err error, delay time.Duration) (parked bool, wait time.Durat
 	case !failure.retryable:
 		return true, 0
 	case failure.brokerCode == flexCodeTooManyFailures:
-		return false, max(delay, fxLockoutWait)
+		return false, max(delay, flexLockoutWait)
 	}
 	return false, delay
 }

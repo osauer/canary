@@ -472,7 +472,7 @@ func (s *Server) runFlexFetch(ctx context.Context, operationCancel context.Cance
 			// loop's own cadence, not the download's.
 			st.state.NextAttempt = finished.UTC().Add(flexCheckInterval)
 		default:
-			st.state.NextAttempt = finished.UTC().Add(flexRetryAfterFail)
+			st.state.NextAttempt = finished.UTC().Add(flexCheckRetryWait(st.state.LastBrokerCode, finished))
 		}
 		// The daemon logs at WARN; a failed check at INFO left no line. The detail is the failure's redacted one.
 		detail := ""
@@ -930,6 +930,20 @@ func flexEnvelopeFailure(code string) error {
 // lockout that a new token does not lift. The service also answers it during
 // its Saturday maintenance (flexSaturdayMaintenance).
 const flexCodeTooManyFailures = "1025"
+
+// flexLockoutWait is the wait after IBKR answers 1025, too many failed
+// attempts: asking again soon can only add to the count.
+const flexLockoutWait = 6 * time.Hour
+
+// flexCheckRetryWait is the statement check's wait after a failed attempt. On
+// a Saturday 1025 is the service's maintenance, which ends within hours, so
+// the check keeps its ordinary pace.
+func flexCheckRetryWait(brokerCode string, at time.Time) time.Duration {
+	if brokerCode == flexCodeTooManyFailures && !flexSaturdayMaintenance(at) {
+		return flexLockoutWait
+	}
+	return flexRetryAfterFail
+}
 
 func normalizeFlexBrokerCode(code string) string {
 	code = strings.TrimSpace(code)

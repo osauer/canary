@@ -598,7 +598,7 @@ func TestFXBackfillStopsWhereNoRetryCanHelp(t *testing.T) {
 		wait   time.Duration
 	}{
 		{"1011", true, 0}, {"1012", true, 0}, {"1013", true, 0}, {"1015", true, 0},
-		{"1025", false, fxLockoutWait},
+		{"1025", false, flexLockoutWait},
 		{"1009", false, delay}, {"1018", false, delay}, {"1021", false, delay},
 	} {
 		if parked, wait := fxFailureWait(flexEnvelopeFailure(tc.code), delay); parked != tc.parked || wait != tc.wait {

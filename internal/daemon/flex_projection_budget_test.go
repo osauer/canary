@@ -95,3 +95,35 @@ func TestFXBackfillBacksOffAndWarnsOnChange(t *testing.T) {
 		t.Fatalf("after recovery: delay %s changed %v, want a fresh start", d, changed)
 	}
 }
+
+// The daily statement check once asked again half an hour after IBKR's
+// lockout, each request adding to the count that keeps the lockout on.
+func TestFlexCheckWaitsOutALockout(t *testing.T) {
+	for _, tc := range []struct {
+		name, code string
+		now        time.Time
+		wait       time.Duration
+	}{
+		{"lockout", "1025", berlinTestTime(t, 2026, 9, 22, 9, 0), 6 * time.Hour},
+		{"Saturday maintenance", "1025", berlinTestTime(t, 2026, 9, 26, 9, 0), flexRetryAfterFail},
+		{"busy", "1009", berlinTestTime(t, 2026, 9, 22, 9, 0), flexRetryAfterFail},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			now := tc.now
+			s, _ := newFlexScheduleTestServer(t, &now)
+			s.testSeams.flexFetchOnceFn = func(context.Context, time.Time) (flexFetchOutcome, error) {
+				return flexFetchOutcome{}, flexEnvelopeFailure(tc.code)
+			}
+			if !s.startFlexFetch(t.Context(), true) {
+				t.Fatal("the check did not start")
+			}
+			s.flex.flexFetch.wg.Wait()
+			s.flex.flexFetch.mu.Lock()
+			next := s.flex.flexFetch.state.NextAttempt
+			s.flex.flexFetch.mu.Unlock()
+			if got := next.Sub(tc.now); got != tc.wait {
+				t.Fatalf("next attempt after %s, want %s", got, tc.wait)
+			}
+		})
+	}
+}
