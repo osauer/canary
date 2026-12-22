@@ -468,6 +468,8 @@ func accountResult(ev evidence, asOf time.Time, days int, base string, coverage 
 	return &AccountResult{BaseCurrency: strings.ToUpper(strings.TrimSpace(base)), RequestedFrom: requested, ActualFrom: startDay, ActualTo: endDay, StartingEquityBase: start, EndingEquityBase: end, ExternalFlowsBase: flows, ProfitLossBase: end - start - flows, Definition: "ending equity - starting equity - statement-confirmed external flows"}
 }
 
+// groupTrades joins the executions of one order, contract, side and day into
+// one trade, in execution order. An execution without an order id stands alone.
 func groupTrades(trades []flexstmt.Trade, baseCurrency string, fxRates []flexstmt.FXRate) []groupedTrade {
 	groups := map[string][]flexstmt.Trade{}
 	for _, trade := range trades {
@@ -490,101 +492,7 @@ func groupTrades(trades []flexstmt.Trade, baseCurrency string, fxRates []flexstm
 	sort.Strings(keys)
 	out := make([]groupedTrade, 0, len(keys))
 	for _, key := range keys {
-		rows := groups[key]
-		sort.Slice(rows, func(i, j int) bool { return rows[i].RecordID < rows[j].RecordID })
-		first := rows[0]
-		g := groupedTrade{key: key, account: first.AccountID, conid: first.ConID, symbol: first.Symbol, assetClass: first.AssetClass, currency: first.Currency, side: strings.ToUpper(first.Side), executedAt: first.ExecutedAt, queryComplete: true,
-			underlyingConID: first.UnderlyingConID, underlyingSymbol: first.UnderlyingSymbol, closePrice: cloneFloat(first.ClosePrice)}
-		var weighted, weight, costs, executionNotional float64
-		notionalKnown := true
-		haveCost := true
-		var multiplier *float64
-		for _, row := range rows {
-			g.recordIDs = append(g.recordIDs, row.RecordID)
-			if row.ExecutionID != "" {
-				g.executionIDs = append(g.executionIDs, row.ExecutionID)
-			}
-			if row.OrderID != "" && !slices.Contains(g.orderIDs, row.OrderID) {
-				g.orderIDs = append(g.orderIDs, row.OrderID)
-			}
-			if g.brokerOrderID == "" {
-				g.brokerOrderID = row.BrokerOrderID
-			}
-			if row.TradeID != "" && !slices.Contains(g.tradeIDs, row.TradeID) {
-				g.tradeIDs = append(g.tradeIDs, row.TradeID)
-			}
-			executionFX := baseConversionFX(row.Currency, baseCurrency, row.ExecutedAt, row.FXRateToBase, fxRates)
-			if g.executionFX == nil && executionFX != nil {
-				g.executionFX = cloneFloat(executionFX)
-			}
-			if row.Quantity == nil || row.Price == nil || row.Multiplier == nil || executionFX == nil || *row.Price <= 0 || *row.Multiplier <= 0 {
-				notionalKnown = false
-			} else {
-				executionNotional += math.Abs(*row.Quantity) * *row.Price * *row.Multiplier * *executionFX
-			}
-			if row.ExecutedAt.After(g.executedAt) {
-				g.executedAt = row.ExecutedAt
-			}
-			if day := tradeStatementDay(row); day.After(g.statementDay) {
-				g.statementDay = day
-			}
-			if row.Quantity != nil {
-				q := math.Abs(*row.Quantity)
-				signed := q
-				if strings.EqualFold(row.Side, "SELL") {
-					signed = -q
-				} else if !strings.EqualFold(row.Side, "BUY") {
-					signed = *row.Quantity
-				}
-				g.delta += signed
-				if row.Price != nil {
-					weighted += q * *row.Price
-					weight += q
-				}
-			}
-			if row.Quantity == nil || row.Price == nil || row.Multiplier == nil || row.Commission == nil || row.Taxes == nil || row.LevelOfDetail == "" || row.AssetClass == "" || row.Currency == "" ||
-				(!strings.EqualFold(row.Side, "BUY") && !strings.EqualFold(row.Side, "SELL")) ||
-				!strings.EqualFold(row.AssetClass, first.AssetClass) || !strings.EqualFold(row.Currency, first.Currency) || row.Symbol != first.Symbol {
-				g.queryComplete = false
-			}
-			if row.Multiplier != nil {
-				if multiplier == nil {
-					value := *row.Multiplier
-					multiplier = &value
-				} else if !almostEqual(*multiplier, *row.Multiplier) {
-					multiplier = nil
-				}
-			}
-			if row.Commission == nil || row.Taxes == nil {
-				haveCost = false
-			} else {
-				tradeFX := baseConversionFX(row.Currency, baseCurrency, row.ExecutedAt, row.FXRateToBase, fxRates)
-				commissionCurrency := firstNonEmpty(row.CommissionCurrency, row.Currency)
-				commissionFX := baseConversionFX(commissionCurrency, baseCurrency, row.ExecutedAt, nil, fxRates)
-				if strings.EqualFold(commissionCurrency, row.Currency) {
-					commissionFX = tradeFX
-				}
-				if tradeFX == nil || commissionFX == nil {
-					haveCost = false
-					g.costFXMissing = true
-				} else {
-					costs += math.Abs(*row.Commission) * *commissionFX
-					costs += math.Abs(*row.Taxes) * *tradeFX
-				}
-			}
-		}
-		if weight > 0 {
-			value := weighted / weight
-			g.vwap = &value
-		}
-		g.multiplier = multiplier
-		if haveCost {
-			g.directCostsBase = &costs
-		}
-		if notionalKnown {
-			g.executionNotionalBase = &executionNotional
-		}
-		out = append(out, g)
+		out = append(out, newGroupedTrade(key, groups[key], baseCurrency, fxRates))
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if !out[i].executedAt.Equal(out[j].executedAt) {
@@ -593,6 +501,137 @@ func groupTrades(trades []flexstmt.Trade, baseCurrency string, fxRates []flexstm
 		return out[i].key < out[j].key
 	})
 	return out
+}
+
+// newGroupedTrade adds up one group's executions in record order. A total one
+// execution cannot support is left out, never estimated from the others.
+func newGroupedTrade(key string, rows []flexstmt.Trade, baseCurrency string, fxRates []flexstmt.FXRate) groupedTrade {
+	sort.Slice(rows, func(i, j int) bool { return rows[i].RecordID < rows[j].RecordID })
+	first := rows[0]
+	g := groupedTrade{key: key, account: first.AccountID, conid: first.ConID, symbol: first.Symbol, assetClass: first.AssetClass, currency: first.Currency, side: strings.ToUpper(first.Side), executedAt: first.ExecutedAt, queryComplete: true,
+		underlyingConID: first.UnderlyingConID, underlyingSymbol: first.UnderlyingSymbol, closePrice: cloneFloat(first.ClosePrice)}
+	totals := groupedTradeTotals{notionalKnown: true, haveCost: true}
+	for _, row := range rows {
+		g.addReferences(row)
+		executionFX := baseConversionFX(row.Currency, baseCurrency, row.ExecutedAt, row.FXRateToBase, fxRates)
+		if g.executionFX == nil && executionFX != nil {
+			g.executionFX = cloneFloat(executionFX)
+		}
+		totals.addNotional(row, executionFX)
+		if row.Quantity != nil {
+			q := math.Abs(*row.Quantity)
+			signed := q
+			if strings.EqualFold(row.Side, "SELL") {
+				signed = -q
+			} else if !strings.EqualFold(row.Side, "BUY") {
+				signed = *row.Quantity
+			}
+			g.delta += signed
+			if row.Price != nil {
+				totals.weighted += q * *row.Price
+				totals.weight += q
+			}
+		}
+		if !groupedTradeRowComplete(row, first) {
+			g.queryComplete = false
+		}
+		if row.Multiplier != nil {
+			if g.multiplier == nil {
+				g.multiplier = cloneFloat(row.Multiplier)
+			} else if !almostEqual(*g.multiplier, *row.Multiplier) {
+				g.multiplier = nil
+			}
+		}
+		if fxMissing := totals.addCosts(row, baseCurrency, fxRates); fxMissing {
+			g.costFXMissing = true
+		}
+	}
+	if totals.weight > 0 {
+		g.vwap = new(totals.weighted / totals.weight)
+	}
+	if totals.haveCost {
+		g.directCostsBase = &totals.costs
+	}
+	if totals.notionalKnown {
+		g.executionNotionalBase = &totals.notional
+	}
+	return g
+}
+
+// groupedTradeTotals is a group's running money, and whether every execution
+// so far supported each total.
+type groupedTradeTotals struct {
+	// weighted is the sum of quantity times price, weight of quantity.
+	weighted, weight        float64
+	costs, notional         float64
+	haveCost, notionalKnown bool
+}
+
+// addReferences collects one execution's identities and the latest time and
+// statement day.
+func (g *groupedTrade) addReferences(row flexstmt.Trade) {
+	g.recordIDs = append(g.recordIDs, row.RecordID)
+	if row.ExecutionID != "" {
+		g.executionIDs = append(g.executionIDs, row.ExecutionID)
+	}
+	if row.OrderID != "" && !slices.Contains(g.orderIDs, row.OrderID) {
+		g.orderIDs = append(g.orderIDs, row.OrderID)
+	}
+	if g.brokerOrderID == "" {
+		g.brokerOrderID = row.BrokerOrderID
+	}
+	if row.TradeID != "" && !slices.Contains(g.tradeIDs, row.TradeID) {
+		g.tradeIDs = append(g.tradeIDs, row.TradeID)
+	}
+	if row.ExecutedAt.After(g.executedAt) {
+		g.executedAt = row.ExecutedAt
+	}
+	if day := tradeStatementDay(row); day.After(g.statementDay) {
+		g.statementDay = day
+	}
+}
+
+// addNotional adds one execution's base value, or marks the total unknown.
+func (t *groupedTradeTotals) addNotional(row flexstmt.Trade, executionFX *float64) {
+	if row.Quantity == nil || row.Price == nil || row.Multiplier == nil || executionFX == nil || *row.Price <= 0 || *row.Multiplier <= 0 {
+		t.notionalKnown = false
+	} else {
+		t.notional += math.Abs(*row.Quantity) * *row.Price * *row.Multiplier * *executionFX
+	}
+}
+
+// addCosts adds one execution's commission and taxes in the base currency, or
+// marks the total unknown. It reports whether a conversion rate was missing.
+func (t *groupedTradeTotals) addCosts(row flexstmt.Trade, baseCurrency string, fxRates []flexstmt.FXRate) (fxMissing bool) {
+	if row.Commission == nil || row.Taxes == nil {
+		t.haveCost = false
+		return false
+	}
+	tradeFX := baseConversionFX(row.Currency, baseCurrency, row.ExecutedAt, row.FXRateToBase, fxRates)
+	commissionCurrency := firstNonEmpty(row.CommissionCurrency, row.Currency)
+	commissionFX := baseConversionFX(commissionCurrency, baseCurrency, row.ExecutedAt, nil, fxRates)
+	if strings.EqualFold(commissionCurrency, row.Currency) {
+		commissionFX = tradeFX
+	}
+	if tradeFX == nil || commissionFX == nil {
+		t.haveCost = false
+		return true
+	}
+	t.costs += math.Abs(*row.Commission) * *commissionFX
+	t.costs += math.Abs(*row.Taxes) * *tradeFX
+	return false
+}
+
+// groupedTradeRowComplete reports whether an execution carries every queried
+// column and names the same instrument and currency as the group's first.
+func groupedTradeRowComplete(row, first flexstmt.Trade) bool {
+	if row.Quantity == nil || row.Price == nil || row.Multiplier == nil || row.Commission == nil || row.Taxes == nil || row.LevelOfDetail == "" || row.AssetClass == "" || row.Currency == "" {
+		return false
+	}
+	if !strings.EqualFold(row.Side, "BUY") && !strings.EqualFold(row.Side, "SELL") {
+		return false
+	}
+	return strings.EqualFold(row.AssetClass, first.AssetClass) && strings.EqualFold(row.Currency, first.Currency) && row.Symbol == first.Symbol
 }
 
 func buildMutations(groups []groupedTrade, ev evidence) []mutation {

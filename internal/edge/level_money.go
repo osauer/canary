@@ -97,36 +97,55 @@ func NewLevelOptionBook(statements []flexstmt.Statement, chain []RecordedOptionM
 	if err != nil {
 		return b
 	}
-	instruments := map[int64]flexstmt.Instrument{}
+	instruments := levelOptInstruments{}
 	for _, item := range ev.instruments {
 		instruments[item.ConID] = item
 	}
-	// call returns the contract of a long-call row, and its underlying.
-	call := func(conid int64, underlying string, mult *float64) (levelOptContract, string, bool) {
-		inst, ok := instruments[conid]
-		if !ok || optionPutCall(inst.PutCall) != "call" || inst.Strike == nil || *inst.Strike <= 0 || optionExpiry(inst.Expiry) == "" {
-			return levelOptContract{}, "", false
-		}
-		m := 100.0
-		for _, v := range []*float64{inst.Multiplier, mult} {
-			if v != nil && *v > 0 {
-				m = *v
-			}
-		}
-		symbol := strings.ToUpper(firstNonEmpty(inst.UnderlyingSymbol, underlying))
-		return levelOptContract{conid: conid, symbol: symbol, strike: *inst.Strike, expiry: optionExpiry(inst.Expiry), weight: m}, symbol, symbol != ""
+	lifecycle := levelLifecycleTrades(ev)
+	// The statement's mark, a trade's closing price and a recorder quote are
+	// recorded in this order: the first price of a contract and day stays.
+	b.addSnapshots(statements, instruments)
+	b.addFills(ev.trades, instruments, lifecycle)
+	b.addTradeCloses(ev.trades, lifecycle)
+	b.addQuotes(chain)
+	return b
+}
+
+// levelOptInstruments is the statements' instruments by contract id.
+type levelOptInstruments map[int64]flexstmt.Instrument
+
+// call returns the contract of a long-call row, and its underlying.
+func (instruments levelOptInstruments) call(conid int64, underlying string, mult *float64) (levelOptContract, string, bool) {
+	inst, ok := instruments[conid]
+	if !ok || optionPutCall(inst.PutCall) != "call" || inst.Strike == nil || *inst.Strike <= 0 || optionExpiry(inst.Expiry) == "" {
+		return levelOptContract{}, "", false
 	}
-	set := func(conid int64, day string, price float64) {
-		if price < 0 || math.IsNaN(price) || math.IsInf(price, 0) {
-			return
-		}
-		if b.marks[conid] == nil {
-			b.marks[conid] = map[string]float64{}
-		}
-		if _, ok := b.marks[conid][day]; !ok {
-			b.marks[conid][day] = price
+	m := 100.0
+	for _, v := range []*float64{inst.Multiplier, mult} {
+		if v != nil && *v > 0 {
+			m = *v
 		}
 	}
+	symbol := strings.ToUpper(firstNonEmpty(inst.UnderlyingSymbol, underlying))
+	return levelOptContract{conid: conid, symbol: symbol, strike: *inst.Strike, expiry: optionExpiry(inst.Expiry), weight: m}, symbol, symbol != ""
+}
+
+// setMark records a contract's price on a day unless one is recorded already.
+func (b *LevelOptionBook) setMark(conid int64, day string, price float64) {
+	if price < 0 || math.IsNaN(price) || math.IsInf(price, 0) {
+		return
+	}
+	if b.marks[conid] == nil {
+		b.marks[conid] = map[string]float64{}
+	}
+	if _, ok := b.marks[conid][day]; !ok {
+		b.marks[conid][day] = price
+	}
+}
+
+// addSnapshots takes each statement day's option quantities and marks, and
+// the calls held long at its close.
+func (b *LevelOptionBook) addSnapshots(statements []flexstmt.Statement, instruments levelOptInstruments) {
 	for day, rows := range replaySnapshots(statements) {
 		b.stated[day] = map[int64]float64{}
 		for _, row := range rows {
@@ -141,9 +160,9 @@ func NewLevelOptionBook(statements []flexstmt.Statement, chain []RecordedOptionM
 				b.stated[day][row.ConID] += *row.Quantity * m
 			}
 			if row.MarkPrice != nil {
-				set(row.ConID, day, *row.MarkPrice)
+				b.setMark(row.ConID, day, *row.MarkPrice)
 			}
-			c, symbol, ok := call(row.ConID, row.UnderlyingSymbol, row.Multiplier)
+			c, symbol, ok := instruments.call(row.ConID, row.UnderlyingSymbol, row.Multiplier)
 			if !ok || row.Quantity == nil || *row.Quantity <= 0 {
 				continue
 			}
@@ -155,9 +174,11 @@ func NewLevelOptionBook(statements []flexstmt.Statement, chain []RecordedOptionM
 			b.held[day][symbol] = append(b.held[day][symbol], c)
 		}
 	}
-	// The statement's execution rows only, as the exit replay reads them; a
-	// trade that an option event names is the contract's expiry, exercise or
-	// assignment, not an order of his.
+}
+
+// levelLifecycleTrades returns the keys of the trades that an option event
+// names: the contract's expiry, exercise or assignment, not an order of his.
+func levelLifecycleTrades(ev evidence) map[string]bool {
 	executed, lifecycle := map[string]bool{}, map[string]bool{}
 	for _, trade := range ev.trades {
 		if trade.TradeID != "" {
@@ -169,14 +190,20 @@ func NewLevelOptionBook(statements []flexstmt.Statement, chain []RecordedOptionM
 			lifecycle[key] = true
 		}
 	}
-	for _, trade := range ev.trades {
+	return lifecycle
+}
+
+// addFills takes the call executions by underlying and day: the statement's
+// execution rows only, as the exit replay reads them.
+func (b *LevelOptionBook) addFills(trades []flexstmt.Trade, instruments levelOptInstruments, lifecycle map[string]bool) {
+	for _, trade := range trades {
 		if !strings.EqualFold(trade.AssetClass, "OPT") || trade.Quantity == nil || trade.Price == nil || *trade.Price < 0 {
 			continue
 		}
 		if trade.LevelOfDetail != "" && trade.LevelOfDetail != "EXECUTION" && trade.LevelOfDetail != "EXECUTIONS" {
 			continue
 		}
-		c, symbol, ok := call(trade.ConID, trade.UnderlyingSymbol, trade.Multiplier)
+		c, symbol, ok := instruments.call(trade.ConID, trade.UnderlyingSymbol, trade.Multiplier)
 		if !ok {
 			continue
 		}
@@ -197,14 +224,24 @@ func NewLevelOptionBook(statements []flexstmt.Statement, chain []RecordedOptionM
 			opening:   strings.Contains(strings.ToUpper(trade.OpenClose), "O"),
 			lifecycle: trade.TradeID != "" && lifecycle[lifecycleTradeKey(trade.ConID, trade.TradeID)]})
 	}
-	for _, trade := range ev.trades {
+}
+
+// addTradeCloses records the closing price a trade row states for a known
+// call. An expiry, exercise or assignment states no market price.
+func (b *LevelOptionBook) addTradeCloses(trades []flexstmt.Trade, lifecycle map[string]bool) {
+	for _, trade := range trades {
 		if trade.TradeID != "" && lifecycle[lifecycleTradeKey(trade.ConID, trade.TradeID)] {
 			continue
 		}
 		if _, ok := b.meta[trade.ConID]; ok && trade.ClosePrice != nil && *trade.ClosePrice > 0 {
-			set(trade.ConID, dayKey(tradeStatementDay(trade)), *trade.ClosePrice)
+			b.setMark(trade.ConID, dayKey(tradeStatementDay(trade)), *trade.ClosePrice)
 		}
 	}
+}
+
+// addQuotes records the mid of each usable recorder quote for a known call,
+// matched by contract id or else by its terms.
+func (b *LevelOptionBook) addQuotes(chain []RecordedOptionMark) {
 	byIdentity := map[string]int64{}
 	for conid, c := range b.meta {
 		byIdentity[replayIdentity(c.symbol, c.expiry, c.strike, "C")] = conid
@@ -220,9 +257,8 @@ func NewLevelOptionBook(statements []flexstmt.Statement, chain []RecordedOptionM
 				continue
 			}
 		}
-		set(conid, dayKey(q.Day), (q.Bid+q.Ask)/2)
+		b.setMark(conid, dayKey(q.Day), (q.Bid+q.Ask)/2)
 	}
-	return b
 }
 
 // day returns the long calls held on a stock at the prior session's close

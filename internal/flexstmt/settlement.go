@@ -91,7 +91,41 @@ func parseCashBalances(ctx context.Context, data []byte, statements []Statement)
 	}
 }
 
+// parseStatementCashBalances appends the statement's native cash balances to
+// st. It returns the first reason the cash report cannot be trusted; the
+// balances appended before a refusal are the caller's to discard.
 func parseStatementCashBalances(raw xmlCashStatement, st *Statement, namespace string) string {
+	if reason := cashReportScopeError(raw, st, namespace); reason != "" {
+		return reason
+	}
+	seen := map[string]bool{}
+	for _, rawRow := range raw.Reports[0].Rows {
+		if rawRow.XMLName.Space != "" {
+			return "cash_report_ambiguous_section"
+		}
+		row, ok := settlementAttributes(rawRow.Attr)
+		if !ok {
+			return "cash_report_ambiguous_attributes"
+		}
+		// Aggregated base-currency translation is not a native cash balance.
+		if row["currency"] == "BASE_SUMMARY" || row["currency"] == "BASE" {
+			continue
+		}
+		balance, reason := cashReportBalance(row, st, seen)
+		if reason != "" {
+			return reason
+		}
+		st.CashBalances = append(st.CashBalances, balance)
+	}
+	if len(st.CashBalances) == 0 {
+		return "cash_report_native_balances_missing"
+	}
+	return ""
+}
+
+// cashReportScopeError returns why the statement's one cash report does not
+// cover the whole of st's account, or "".
+func cashReportScopeError(raw xmlCashStatement, st *Statement, namespace string) string {
 	if len(raw.Reports) == 0 {
 		return "cash_report_missing"
 	}
@@ -111,76 +145,74 @@ func parseStatementCashBalances(raw xmlCashStatement, st *Statement, namespace s
 			return "cash_report_ambiguous_segments"
 		}
 	}
-	for _, scope := range []map[string]string{parent, container} {
-		for field, expected := range map[string]time.Time{"fromDate": st.FromDate, "toDate": st.ToDate, "reportDate": st.ToDate, "whenGenerated": st.WhenGenerated} {
-			if rawDate, exists := scope[field]; exists {
-				date, err := parseFlexDate(rawDate)
-				if err != nil || !date.Equal(expected) {
-					return "cash_report_invalid_dates"
-				}
+	if !cashReportPeriodAgrees(parent, st) || !cashReportPeriodAgrees(container, st) || !settlementPeriodValid(st) {
+		return "cash_report_invalid_dates"
+	}
+	return ""
+}
+
+// cashReportPeriodAgrees reports whether every date scope states is st's own.
+func cashReportPeriodAgrees(scope map[string]string, st *Statement) bool {
+	for field, expected := range map[string]time.Time{"fromDate": st.FromDate, "toDate": st.ToDate, "reportDate": st.ToDate, "whenGenerated": st.WhenGenerated} {
+		if rawDate, exists := scope[field]; exists {
+			date, err := parseFlexDate(rawDate)
+			if err != nil || !date.Equal(expected) {
+				return false
 			}
 		}
 	}
-	if !settlementDay(st.FromDate) || !settlementDay(st.ToDate) || st.FromDate.After(st.ToDate) || st.WhenGenerated.Before(st.ToDate) {
-		return "cash_report_invalid_dates"
+	return true
+}
+
+// settlementPeriodValid reports whether st covers whole days in order and was
+// generated no earlier than its last one.
+func settlementPeriodValid(st *Statement) bool {
+	return settlementDay(st.FromDate) && settlementDay(st.ToDate) && !st.FromDate.After(st.ToDate) && !st.WhenGenerated.Before(st.ToDate)
+}
+
+// cashReportBalance reads one native currency's row, which must be st's
+// account and exact period and the currency's only one. It marks the currency
+// in seen, and returns the first reason the row is refused.
+func cashReportBalance(row map[string]string, st *Statement, seen map[string]bool) (CashBalance, string) {
+	ccy := row["currency"]
+	if !settlementCurrency(ccy) || row["accountId"] != st.AccountID || strings.TrimSpace(row["accountId"]) != row["accountId"] || row["model"] != "" {
+		return CashBalance{}, "cash_report_invalid_scope"
 	}
-	seen := map[string]bool{}
-	for _, rawRow := range raw.Reports[0].Rows {
-		if rawRow.XMLName.Space != "" {
-			return "cash_report_ambiguous_section"
-		}
-		row, ok := settlementAttributes(rawRow.Attr)
-		if !ok {
-			return "cash_report_ambiguous_attributes"
-		}
-		ccy := row["currency"]
-		// Aggregated base-currency translation is not a native cash balance.
-		if ccy == "BASE_SUMMARY" || ccy == "BASE" {
-			continue
-		}
-		if !settlementCurrency(ccy) || row["accountId"] != st.AccountID || strings.TrimSpace(row["accountId"]) != row["accountId"] || row["model"] != "" {
-			return "cash_report_invalid_scope"
-		}
-		if row["accountSegment"] != "" && row["accountSegment"] != "ALL" {
-			return "cash_report_ambiguous_segments"
-		}
-		if row["segment"] != "" && row["segment"] != "ALL" {
-			return "cash_report_ambiguous_segments"
-		}
-		if seen[ccy] {
-			return "cash_report_duplicate_currency"
-		}
-		seen[ccy] = true
-		from, e1 := parseFlexDate(row["fromDate"])
-		to, e2 := parseFlexDate(row["toDate"])
-		// Native CashReportCurrency exports may omit reportDate. Bind that
-		// absent field to the row's exact period end, which is checked against
-		// the parent below. An explicitly supplied value must still validate;
-		// empty, malformed or conflicting values cannot use this fallback.
-		report, e3 := to, e2
-		if reportDate, supplied := row["reportDate"]; supplied {
-			report, e3 = parseFlexDate(reportDate)
-		}
-		if e1 != nil || e2 != nil || e3 != nil || !from.Equal(st.FromDate) || !to.Equal(st.ToDate) || !report.Equal(st.ToDate) || !settlementDay(from) || !settlementDay(to) || !settlementDay(report) {
-			return "cash_report_invalid_dates"
-		}
-		cash, cashErr := settlementAmount(row["endingCash"])
-		settled, settledErr := settlementAmount(row["endingSettledCash"])
-		if cashErr != "" {
-			return cashErr
-		}
-		if settledErr != "" {
-			return settledErr
-		}
-		if !settlementSegmentsAgree(row) {
-			return "cash_report_ambiguous_segments"
-		}
-		st.CashBalances = append(st.CashBalances, CashBalance{AccountID: st.AccountID, Currency: ccy, FromDate: from, ToDate: to, ReportDate: report, EndingCash: &cash, EndingSettledCash: &settled})
+	if row["accountSegment"] != "" && row["accountSegment"] != "ALL" {
+		return CashBalance{}, "cash_report_ambiguous_segments"
 	}
-	if len(st.CashBalances) == 0 {
-		return "cash_report_native_balances_missing"
+	if row["segment"] != "" && row["segment"] != "ALL" {
+		return CashBalance{}, "cash_report_ambiguous_segments"
 	}
-	return ""
+	if seen[ccy] {
+		return CashBalance{}, "cash_report_duplicate_currency"
+	}
+	seen[ccy] = true
+	from, e1 := parseFlexDate(row["fromDate"])
+	to, e2 := parseFlexDate(row["toDate"])
+	// Native CashReportCurrency exports may omit reportDate. Bind that
+	// absent field to the row's exact period end, which is checked against
+	// the parent below. An explicitly supplied value must still validate;
+	// empty, malformed or conflicting values cannot use this fallback.
+	report, e3 := to, e2
+	if reportDate, supplied := row["reportDate"]; supplied {
+		report, e3 = parseFlexDate(reportDate)
+	}
+	if e1 != nil || e2 != nil || e3 != nil || !from.Equal(st.FromDate) || !to.Equal(st.ToDate) || !report.Equal(st.ToDate) || !settlementDay(from) || !settlementDay(to) || !settlementDay(report) {
+		return CashBalance{}, "cash_report_invalid_dates"
+	}
+	cash, cashErr := settlementAmount(row["endingCash"])
+	settled, settledErr := settlementAmount(row["endingSettledCash"])
+	if cashErr != "" {
+		return CashBalance{}, cashErr
+	}
+	if settledErr != "" {
+		return CashBalance{}, settledErr
+	}
+	if !settlementSegmentsAgree(row) {
+		return CashBalance{}, "cash_report_ambiguous_segments"
+	}
+	return CashBalance{AccountID: st.AccountID, Currency: ccy, FromDate: from, ToDate: to, ReportDate: report, EndingCash: &cash, EndingSettledCash: &settled}, ""
 }
 
 func settlementAttributes(attrs []xml.Attr) (map[string]string, bool) {

@@ -31,19 +31,79 @@ func (s *Store) ReplaceStatementProjection(ctx context.Context, scopeKey string,
 	if err := validateKey("scope key", scopeKey, 512); err != nil {
 		return err
 	}
+	fileByKey, err := statementInventory(scopeKey, files)
+	if err != nil {
+		return err
+	}
+	if err := validateStatementDayWinners(scopeKey, days, fileByKey); err != nil {
+		return err
+	}
+	if err := validateStatementRecordWinners(scopeKey, records, fileByKey); err != nil {
+		return err
+	}
+	// A caller that has no separate all-version inventory can preserve the
+	// former behavior by passing nil. The daemon projection passes every typed
+	// row from every retained XML source here, including rows that lost the
+	// deterministic current-winner comparison.
+	if recordVersions == nil {
+		recordVersions = records
+	}
+	if err := validateStatementRecordVersions(scopeKey, recordVersions, fileByKey); err != nil {
+		return err
+	}
+	projection := newStatementProjection(scopeKey, files, fileByKey, days, records, recordVersions)
+	return s.criticalMutation(ctx, func(tx *sql.Tx) error {
+		now := time.Now().UTC()
+		stamp := formatTime(now)
+		if err := projection.appendFileVersionsTx(ctx, tx, stamp); err != nil {
+			return err
+		}
+		// A year-to-date report repeats every unchanged row, so nearly all
+		// offered versions are already held. One statement per offered row
+		// kept the writer lock for 20 to 40 s on 463 retained files, with
+		// alert commits and the order journal waiting behind it. Each table's
+		// held identities are read once and only rows outside them reach an
+		// insert, whose own NOT EXISTS check stays the authority.
+		if err := projection.appendDayVersionsTx(ctx, tx, stamp); err != nil {
+			return err
+		}
+		if err := projection.appendRecordVersionsTx(ctx, tx, stamp); err != nil {
+			return err
+		}
+		if err := projection.appendMetadataVersionsTx(ctx, tx, stamp); err != nil {
+			return err
+		}
+		// These are current projections only. Reconciling them never touches
+		// the immutable version tables above.
+		if err := projection.reconcileCurrentTablesTx(ctx, tx, stamp); err != nil {
+			return err
+		}
+		_, err := advanceHeadTx(ctx, tx, 0, now)
+		return err
+	})
+}
+
+// statementInventory returns the valid files of scopeKey by their unique key.
+func statementInventory(scopeKey string, files []StatementFileRecord) (map[string]StatementFileRecord, error) {
 	fileByKey := make(map[string]StatementFileRecord, len(files))
 	for i := range files {
 		if files[i].ScopeKey != "" && files[i].ScopeKey != scopeKey {
-			return errorsf("statement file scope mismatch")
+			return nil, errorsf("statement file scope mismatch")
 		}
 		if err := validateStatementFile(files[i]); err != nil {
-			return err
+			return nil, err
 		}
 		if _, duplicate := fileByKey[files[i].FileKey]; duplicate {
-			return errorsf("duplicate statement file key")
+			return nil, errorsf("duplicate statement file key")
 		}
 		fileByKey[files[i].FileKey] = files[i]
 	}
+	return fileByKey, nil
+}
+
+// validateStatementDayWinners checks that each account and day has one valid
+// winner, taken from a file of the inventory.
+func validateStatementDayWinners(scopeKey string, days []StatementEquityDayRecord, fileByKey map[string]StatementFileRecord) error {
 	winners := make(map[string]struct{}, len(days))
 	for i := range days {
 		if days[i].ScopeKey != "" && days[i].ScopeKey != scopeKey {
@@ -65,6 +125,12 @@ func (s *Store) ReplaceStatementProjection(ctx context.Context, scopeKey string,
 		}
 		winners[winnerKey] = struct{}{}
 	}
+	return nil
+}
+
+// validateStatementRecordWinners checks that each kind and record key has one
+// valid winner, taken from a file of the inventory.
+func validateStatementRecordWinners(scopeKey string, records []StatementRecord, fileByKey map[string]StatementFileRecord) error {
 	recordWinners := make(map[string]struct{}, len(records))
 	for i := range records {
 		if records[i].ScopeKey != "" && records[i].ScopeKey != scopeKey {
@@ -86,13 +152,12 @@ func (s *Store) ReplaceStatementProjection(ctx context.Context, scopeKey string,
 		}
 		recordWinners[winnerKey] = struct{}{}
 	}
-	// A caller that has no separate all-version inventory can preserve the
-	// former behavior by passing nil. The daemon projection passes every typed
-	// row from every retained XML source here, including rows that lost the
-	// deterministic current-winner comparison.
-	if recordVersions == nil {
-		recordVersions = records
-	}
+	return nil
+}
+
+// validateStatementRecordVersions checks every offered copy of a record. A
+// record may repeat across files.
+func validateStatementRecordVersions(scopeKey string, recordVersions []StatementRecord, fileByKey map[string]StatementFileRecord) error {
 	for i := range recordVersions {
 		if recordVersions[i].ScopeKey != "" && recordVersions[i].ScopeKey != scopeKey {
 			return errorsf("statement record-version scope mismatch")
@@ -108,7 +173,30 @@ func (s *Store) ReplaceStatementProjection(ctx context.Context, scopeKey string,
 			return errorsf("statement record-version file digest does not match inventory")
 		}
 	}
-	currentRecords, currentMetadata := partitionStatementMetadata(records)
+	return nil
+}
+
+// statementProjection is one validated replacement of a scope's statement
+// rows: the current winners, every version offered, and each version's
+// identity.
+type statementProjection struct {
+	scopeKey  string
+	files     []StatementFileRecord
+	fileByKey map[string]StatementFileRecord
+	// days are both the current winners and the offered versions.
+	days                            []StatementEquityDayRecord
+	currentRecords, currentMetadata []StatementRecord
+	versionRecords, versionMetadata []StatementRecord
+	// The offers are in the order of days, versionRecords and versionMetadata.
+	dayOffers, recordOffers, metadataOffers []offeredVersion
+}
+
+// newStatementProjection orders and hashes the offered versions. It runs
+// before the writer lock is taken: a year-to-date report repeats every
+// unchanged row, and the retained files offer about a million.
+func newStatementProjection(scopeKey string, files []StatementFileRecord, fileByKey map[string]StatementFileRecord, days []StatementEquityDayRecord, records, recordVersions []StatementRecord) *statementProjection {
+	p := &statementProjection{scopeKey: scopeKey, files: files, fileByKey: fileByKey, days: days}
+	p.currentRecords, p.currentMetadata = partitionStatementMetadata(records)
 	// Offer the copies oldest report first, so the first-seen insert below
 	// keeps the earliest report's copy whatever order the caller used.
 	byReport := func(a, b StatementRecord) int {
@@ -117,150 +205,161 @@ func (s *Store) ReplaceStatementProjection(ctx context.Context, scopeKey string,
 		}
 		return strings.Compare(a.StatementFileKey, b.StatementFileKey)
 	}
-	versionRecords, versionMetadata := partitionStatementMetadata(slices.SortedStableFunc(slices.Values(recordVersions), byReport))
-	// Hashed here, before the writer lock: a year-to-date report repeats
-	// every unchanged row, and the retained files offer about a million.
-	dayOffers := make([]offeredVersion, len(days))
+	p.versionRecords, p.versionMetadata = partitionStatementMetadata(slices.SortedStableFunc(slices.Values(recordVersions), byReport))
+	p.dayOffers = make([]offeredVersion, len(days))
 	for i, day := range days {
-		dayOffers[i] = offerVersion(day.RawJSON, day.AccountKey, day.Day, day.EquityBaseText)
+		p.dayOffers[i] = offerVersion(day.RawJSON, day.AccountKey, day.Day, day.EquityBaseText)
 	}
-	recordOffers := make([]offeredVersion, len(versionRecords))
-	for i, record := range versionRecords {
-		recordOffers[i] = offerVersion(record.RawJSON, record.Kind, record.RecordKey, record.AccountKey, formatTime(record.EffectiveAt))
+	p.recordOffers = make([]offeredVersion, len(p.versionRecords))
+	for i, record := range p.versionRecords {
+		p.recordOffers[i] = offerVersion(record.RawJSON, record.Kind, record.RecordKey, record.AccountKey, formatTime(record.EffectiveAt))
 	}
-	metadataOffers := make([]offeredVersion, len(versionMetadata))
-	for i, record := range versionMetadata {
-		metadataOffers[i] = offerVersion(record.RawJSON, record.RecordKey, record.AccountKey, formatTime(record.EffectiveAt))
+	p.metadataOffers = make([]offeredVersion, len(p.versionMetadata))
+	for i, record := range p.versionMetadata {
+		p.metadataOffers[i] = offerVersion(record.RawJSON, record.RecordKey, record.AccountKey, formatTime(record.EffectiveAt))
 	}
-	return s.criticalMutation(ctx, func(tx *sql.Tx) error {
-		now := time.Now().UTC()
-		stamp := formatTime(now)
-		for _, file := range files {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO statement_file_versions
+	return p
+}
+
+// appendFileVersionsTx keeps each file version the inventory names.
+func (p *statementProjection) appendFileVersionsTx(ctx context.Context, tx *sql.Tx, stamp string) error {
+	for _, file := range p.files {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO statement_file_versions
 (scope_key,file_key,sha256,size_bytes,status,statement_generated_at,ingested_at,recorded_at)
-VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(scope_key,file_key,sha256) DO NOTHING`, scopeKey, file.FileKey, file.SHA256[:], file.SizeBytes, file.Status, nullableTime(file.StatementGeneratedAt), nullableTime(file.IngestedAt), stamp); err != nil {
-				return fmt.Errorf("append statement file version: %w", err)
-			}
+VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(scope_key,file_key,sha256) DO NOTHING`, p.scopeKey, file.FileKey, file.SHA256[:], file.SizeBytes, file.Status, nullableTime(file.StatementGeneratedAt), nullableTime(file.IngestedAt), stamp); err != nil {
+			return fmt.Errorf("append statement file version: %w", err)
 		}
-		// A year-to-date report repeats every unchanged row, so nearly all
-		// offered versions are already held. One statement per offered row
-		// kept the writer lock for 20 to 40 s on 463 retained files, with
-		// alert commits and the order journal waiting behind it. Each table's
-		// held identities are read once and only rows outside them reach an
-		// insert, whose own NOT EXISTS check stays the authority.
-		heldDays, err := heldVersionsTx(ctx, tx, scopeKey, statementVersionDedupTables[0])
-		if err != nil {
-			return err
+	}
+	return nil
+}
+
+// appendDayVersionsTx keeps each equity day whose content is new.
+func (p *statementProjection) appendDayVersionsTx(ctx context.Context, tx *sql.Tx, stamp string) error {
+	heldDays, err := heldVersionsTx(ctx, tx, p.scopeKey, statementVersionDedupTables[0])
+	if err != nil {
+		return err
+	}
+	for i, day := range p.days {
+		file := p.fileByKey[day.StatementFileKey]
+		rawDigest := p.dayOffers[i].raw
+		if heldDays.holds(p.dayOffers[i].identity) {
+			continue
 		}
-		for i, day := range days {
-			file := fileByKey[day.StatementFileKey]
-			rawDigest := dayOffers[i].raw
-			if heldDays.holds(dayOffers[i].identity) {
-				continue
-			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO statement_equity_day_versions
+		if _, err := tx.ExecContext(ctx, `INSERT INTO statement_equity_day_versions
 (scope_key,account_key,day,equity_base_text,statement_file_key,statement_file_sha256,generated_at,raw_json,raw_sha256,recorded_at)
 SELECT ?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM statement_equity_day_versions
  WHERE scope_key=? AND account_key=? AND day=? AND equity_base_text=? AND raw_sha256=?)`,
-				scopeKey, day.AccountKey, day.Day, day.EquityBaseText, day.StatementFileKey, file.SHA256[:], formatTime(day.GeneratedAt), day.RawJSON, rawDigest[:], stamp,
-				scopeKey, day.AccountKey, day.Day, day.EquityBaseText, rawDigest[:]); err != nil {
-				return fmt.Errorf("append statement equity-day version: %w", err)
-			}
+			p.scopeKey, day.AccountKey, day.Day, day.EquityBaseText, day.StatementFileKey, file.SHA256[:], formatTime(day.GeneratedAt), day.RawJSON, rawDigest[:], stamp,
+			p.scopeKey, day.AccountKey, day.Day, day.EquityBaseText, rawDigest[:]); err != nil {
+			return fmt.Errorf("append statement equity-day version: %w", err)
 		}
-		heldRecords, err := heldVersionsTx(ctx, tx, scopeKey, statementVersionDedupTables[1])
-		if err != nil {
-			return err
+	}
+	return nil
+}
+
+// appendRecordVersionsTx keeps each typed record whose content is new.
+func (p *statementProjection) appendRecordVersionsTx(ctx context.Context, tx *sql.Tx, stamp string) error {
+	heldRecords, err := heldVersionsTx(ctx, tx, p.scopeKey, statementVersionDedupTables[1])
+	if err != nil {
+		return err
+	}
+	for i, record := range p.versionRecords {
+		file := p.fileByKey[record.StatementFileKey]
+		rawDigest := p.recordOffers[i].raw
+		if heldRecords.holds(p.recordOffers[i].identity) {
+			continue
 		}
-		for i, record := range versionRecords {
-			file := fileByKey[record.StatementFileKey]
-			rawDigest := recordOffers[i].raw
-			if heldRecords.holds(recordOffers[i].identity) {
-				continue
-			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO statement_record_versions
+		if _, err := tx.ExecContext(ctx, `INSERT INTO statement_record_versions
 (scope_key,record_kind,record_key,account_key,effective_at,statement_file_key,statement_file_sha256,generated_at,raw_json,raw_sha256,recorded_at)
 SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM statement_record_versions
  WHERE scope_key=? AND record_kind=? AND record_key=? AND account_key=? AND effective_at=? AND raw_sha256=?)`,
-				scopeKey, record.Kind, record.RecordKey, record.AccountKey, formatTime(record.EffectiveAt), record.StatementFileKey, file.SHA256[:], formatTime(record.GeneratedAt), record.RawJSON, rawDigest[:], stamp,
-				scopeKey, record.Kind, record.RecordKey, record.AccountKey, formatTime(record.EffectiveAt), rawDigest[:]); err != nil {
-				return fmt.Errorf("append statement record version: %w", err)
-			}
+			p.scopeKey, record.Kind, record.RecordKey, record.AccountKey, formatTime(record.EffectiveAt), record.StatementFileKey, file.SHA256[:], formatTime(record.GeneratedAt), record.RawJSON, rawDigest[:], stamp,
+			p.scopeKey, record.Kind, record.RecordKey, record.AccountKey, formatTime(record.EffectiveAt), rawDigest[:]); err != nil {
+			return fmt.Errorf("append statement record version: %w", err)
 		}
-		heldMetadata, err := heldVersionsTx(ctx, tx, scopeKey, statementVersionDedupTables[2])
-		if err != nil {
-			return err
+	}
+	return nil
+}
+
+// appendMetadataVersionsTx keeps each statement header whose content is new.
+func (p *statementProjection) appendMetadataVersionsTx(ctx context.Context, tx *sql.Tx, stamp string) error {
+	heldMetadata, err := heldVersionsTx(ctx, tx, p.scopeKey, statementVersionDedupTables[2])
+	if err != nil {
+		return err
+	}
+	for i, record := range p.versionMetadata {
+		file := p.fileByKey[record.StatementFileKey]
+		rawDigest := p.metadataOffers[i].raw
+		if heldMetadata.holds(p.metadataOffers[i].identity) {
+			continue
 		}
-		for i, record := range versionMetadata {
-			file := fileByKey[record.StatementFileKey]
-			rawDigest := metadataOffers[i].raw
-			if heldMetadata.holds(metadataOffers[i].identity) {
-				continue
-			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO statement_metadata_versions
+		if _, err := tx.ExecContext(ctx, `INSERT INTO statement_metadata_versions
 (scope_key,record_key,account_key,effective_at,statement_file_key,statement_file_sha256,generated_at,raw_json,raw_sha256,recorded_at)
 SELECT ?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM statement_metadata_versions
  WHERE scope_key=? AND record_key=? AND account_key=? AND effective_at=? AND raw_sha256=?)`,
-				scopeKey, record.RecordKey, record.AccountKey, formatTime(record.EffectiveAt), record.StatementFileKey, file.SHA256[:], formatTime(record.GeneratedAt), record.RawJSON, rawDigest[:], stamp,
-				scopeKey, record.RecordKey, record.AccountKey, formatTime(record.EffectiveAt), rawDigest[:]); err != nil {
-				return fmt.Errorf("append statement metadata version: %w", err)
-			}
+			p.scopeKey, record.RecordKey, record.AccountKey, formatTime(record.EffectiveAt), record.StatementFileKey, file.SHA256[:], formatTime(record.GeneratedAt), record.RawJSON, rawDigest[:], stamp,
+			p.scopeKey, record.RecordKey, record.AccountKey, formatTime(record.EffectiveAt), rawDigest[:]); err != nil {
+			return fmt.Errorf("append statement metadata version: %w", err)
 		}
-		// These are current projections only. Reconciling them never touches
-		// the immutable version tables above.
-		fileRows := make([]currentRow, 0, len(files))
-		for _, file := range files {
-			fileRows = append(fileRows, currentRow{key: []any{file.FileKey},
-				values: []any{file.SizeBytes, file.SHA256[:], file.Status, nullableTime(file.StatementGeneratedAt), nullableTime(file.IngestedAt)}})
-		}
-		dayRows := make([]currentRow, 0, len(days))
-		for _, day := range days {
-			file := fileByKey[day.StatementFileKey]
-			dayRows = append(dayRows, currentRow{key: []any{day.AccountKey, day.Day},
-				values: []any{day.EquityBaseText, day.StatementFileKey, file.SHA256[:], formatTime(day.GeneratedAt), day.RawJSON}})
-		}
-		recordRows := make([]currentRow, 0, len(currentRecords))
-		for _, record := range currentRecords {
-			file := fileByKey[record.StatementFileKey]
-			recordRows = append(recordRows, currentRow{key: []any{record.Kind, record.RecordKey},
-				values: []any{record.AccountKey, formatTime(record.EffectiveAt), record.StatementFileKey, file.SHA256[:], formatTime(record.GeneratedAt), record.RawJSON}})
-		}
-		metadataRows := make([]currentRow, 0, len(currentMetadata))
-		for _, record := range currentMetadata {
-			file := fileByKey[record.StatementFileKey]
-			metadataRows = append(metadataRows, currentRow{key: []any{record.RecordKey},
-				values: []any{record.AccountKey, formatTime(record.EffectiveAt), record.StatementFileKey, file.SHA256[:], formatTime(record.GeneratedAt), record.RawJSON}})
-		}
-		children := []struct {
-			table currentTable
-			rows  []currentRow
-		}{
-			{statementEquityDaysTable, dayRows},
-			{statementRecordsTable, recordRows},
-			{statementMetadataTable, metadataRows},
-		}
-		// Foreign keys hold after every statement: a row whose file version
-		// leaves the inventory is deleted first and written back once the new
-		// version exists. A row moving to another retained file is updated.
-		inventory := make(map[string]bool, len(files))
-		for _, file := range files {
-			inventory[encodeCurrentValues([]any{file.FileKey, file.SHA256[:]})] = true
-		}
-		for _, child := range children {
-			if err := retractCurrentTx(ctx, tx, scopeKey, child.table, inventory); err != nil {
-				return err
-			}
-		}
-		if err := reconcileCurrentTx(ctx, tx, scopeKey, statementFilesTable, fileRows, stamp); err != nil {
+	}
+	return nil
+}
+
+// reconcileCurrentTablesTx makes the current inventory, equity days, records
+// and metadata equal the projection's winners.
+func (p *statementProjection) reconcileCurrentTablesTx(ctx context.Context, tx *sql.Tx, stamp string) error {
+	fileRows := make([]currentRow, 0, len(p.files))
+	for _, file := range p.files {
+		fileRows = append(fileRows, currentRow{key: []any{file.FileKey},
+			values: []any{file.SizeBytes, file.SHA256[:], file.Status, nullableTime(file.StatementGeneratedAt), nullableTime(file.IngestedAt)}})
+	}
+	dayRows := make([]currentRow, 0, len(p.days))
+	for _, day := range p.days {
+		file := p.fileByKey[day.StatementFileKey]
+		dayRows = append(dayRows, currentRow{key: []any{day.AccountKey, day.Day},
+			values: []any{day.EquityBaseText, day.StatementFileKey, file.SHA256[:], formatTime(day.GeneratedAt), day.RawJSON}})
+	}
+	recordRows := make([]currentRow, 0, len(p.currentRecords))
+	for _, record := range p.currentRecords {
+		file := p.fileByKey[record.StatementFileKey]
+		recordRows = append(recordRows, currentRow{key: []any{record.Kind, record.RecordKey},
+			values: []any{record.AccountKey, formatTime(record.EffectiveAt), record.StatementFileKey, file.SHA256[:], formatTime(record.GeneratedAt), record.RawJSON}})
+	}
+	metadataRows := make([]currentRow, 0, len(p.currentMetadata))
+	for _, record := range p.currentMetadata {
+		file := p.fileByKey[record.StatementFileKey]
+		metadataRows = append(metadataRows, currentRow{key: []any{record.RecordKey},
+			values: []any{record.AccountKey, formatTime(record.EffectiveAt), record.StatementFileKey, file.SHA256[:], formatTime(record.GeneratedAt), record.RawJSON}})
+	}
+	children := []struct {
+		table currentTable
+		rows  []currentRow
+	}{
+		{statementEquityDaysTable, dayRows},
+		{statementRecordsTable, recordRows},
+		{statementMetadataTable, metadataRows},
+	}
+	// Foreign keys hold after every statement: a row whose file version
+	// leaves the inventory is deleted first and written back once the new
+	// version exists. A row moving to another retained file is updated.
+	inventory := make(map[string]bool, len(p.files))
+	for _, file := range p.files {
+		inventory[encodeCurrentValues([]any{file.FileKey, file.SHA256[:]})] = true
+	}
+	for _, child := range children {
+		if err := retractCurrentTx(ctx, tx, p.scopeKey, child.table, inventory); err != nil {
 			return err
 		}
-		for _, child := range children {
-			if err := reconcileCurrentTx(ctx, tx, scopeKey, child.table, child.rows, stamp); err != nil {
-				return err
-			}
-		}
-		_, err = advanceHeadTx(ctx, tx, 0, now)
+	}
+	if err := reconcileCurrentTx(ctx, tx, p.scopeKey, statementFilesTable, fileRows, stamp); err != nil {
 		return err
-	})
+	}
+	for _, child := range children {
+		if err := reconcileCurrentTx(ctx, tx, p.scopeKey, child.table, child.rows, stamp); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // heldVersions is the set of content identities one version table holds for

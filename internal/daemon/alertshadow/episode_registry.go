@@ -1298,6 +1298,9 @@ func validateAlertEpisodeObservation(observation EpisodeObservation, coverage rp
 	return nil
 }
 
+// validateAlertEpisodeRegistryDocument refuses a registry the daemon could not
+// have written: every scope, source state, cursor and episode must be valid,
+// in canonical order and no later than the document itself.
 func validateAlertEpisodeRegistryDocument(document alertEpisodeRegistryDocument, inactiveLimit int) error {
 	if document.Version != alertEpisodeRegistryDocumentVersion {
 		return errors.New("invalid alert episode registry version")
@@ -1309,13 +1312,8 @@ func validateAlertEpisodeRegistryDocument(document alertEpisodeRegistryDocument,
 		return errors.New("alert episode registry requires scopes")
 	}
 	if document.LegacyUnscoped != nil {
-		legacy := document.LegacyUnscoped
-		if legacy.MigratedAt.IsZero() || legacy.MigratedAt.After(document.UpdatedAt) || !ValidRegistryFingerprint(legacy.Fingerprint) || len(legacy.Document) == 0 {
-			return errors.New("alert episode registry legacy unscoped evidence is invalid")
-		}
-		digest := sha256.Sum256(legacy.Document)
-		if legacy.Fingerprint != "sha256:"+hex.EncodeToString(digest[:]) {
-			return errors.New("alert episode registry legacy unscoped fingerprint mismatch")
+		if err := validateAlertEpisodeLegacyUnscoped(*document.LegacyUnscoped, document.UpdatedAt); err != nil {
+			return err
 		}
 	}
 	seenOccurrences := make(map[string]struct{})
@@ -1329,104 +1327,141 @@ func validateAlertEpisodeRegistryDocument(document alertEpisodeRegistryDocument,
 			return errors.New("alert episode registry scopes are not canonical")
 		}
 		previousScope = scopeDocument.AuthorityScope
-		if scopeDocument.AsOf.IsZero() || scopeDocument.AsOf.After(document.UpdatedAt) {
-			return fmt.Errorf("invalid alert episode registry scope timestamp at %d", scopeIndex)
+		if err := validateAlertEpisodeScopeState(scopeIndex, scopeDocument, document.UpdatedAt); err != nil {
+			return err
 		}
-		if err := scopeDocument.Coverage.Validate(); err != nil {
-			return fmt.Errorf("invalid alert episode registry scope coverage %d: %w", scopeIndex, err)
-		}
-		if scopeDocument.Coverage.AsOf.After(scopeDocument.AsOf) ||
-			(scopeDocument.Coverage.Freshness == rpc.AlertCoverageCurrent && !scopeDocument.Coverage.AsOf.Equal(scopeDocument.AsOf)) {
-			return fmt.Errorf("invalid alert episode registry scope coverage timestamp at %d", scopeIndex)
-		}
-		if scopeDocument.SourceStates == nil || scopeDocument.Episodes == nil {
-			return fmt.Errorf("alert episode registry scope %d requires source states and episodes", scopeIndex)
-		}
-		previousSource := rpc.AlertSource("")
-		for _, sourceState := range scopeDocument.SourceStates {
-			if previousSource != "" && sourceState.Source <= previousSource {
-				return errors.New("alert episode registry source states are not canonical")
-			}
-			previousSource = sourceState.Source
-			if err := validateAlertEpisodeSourceState(sourceState, scopeDocument.Coverage.ExpectedSources, scopeDocument.AsOf); err != nil {
-				return fmt.Errorf("invalid alert episode registry source state: %w", err)
-			}
-		}
-		if err := validateAlertShadowInputCursorOptional(scopeDocument.Cursors.Stress); err != nil {
-			return fmt.Errorf("invalid alert episode registry Stress cursor: %w", err)
-		}
-		if err := validateAlertShadowInputCursorOptional(scopeDocument.Cursors.Nudges); err != nil {
-			return fmt.Errorf("invalid alert episode registry Nudge cursor: %w", err)
-		}
-		if err := validateAlertShadowInputCursorOptional(scopeDocument.Cursors.Regime); err != nil {
-			return fmt.Errorf("invalid alert episode registry Regime cursor: %w", err)
-		}
-		if err := validateAlertShadowInputCursorOptional(scopeDocument.Cursors.Rulebook); err != nil {
-			return fmt.Errorf("invalid alert episode registry Rulebook cursor: %w", err)
-		}
-		if err := validateAlertShadowInputCursorOptional(scopeDocument.Cursors.Protection); err != nil {
-			return fmt.Errorf("invalid alert episode registry Protection cursor: %w", err)
-		}
-		if err := validateAlertShadowInputCursorOptional(scopeDocument.Cursors.OrderIntegrity); err != nil {
-			return fmt.Errorf("invalid alert episode registry Order Integrity cursor: %w", err)
-		}
-		if err := validateAlertShadowInputCursorOptional(scopeDocument.Cursors.DataHealth); err != nil {
-			return fmt.Errorf("invalid alert episode registry Data Health cursor: %w", err)
-		}
-		if err := validateAlertShadowDurableMetrics(scopeDocument.Metrics, document.UpdatedAt); err != nil {
-			return fmt.Errorf("invalid alert episode registry commissioning metrics: %w", err)
-		}
-		seenEpisodes := make(map[string]struct{}, len(scopeDocument.Episodes))
-		inactive := 0
-		previousKey := ""
-		for recordIndex, record := range scopeDocument.Episodes {
-			if record.AuthorityScope != scopeDocument.AuthorityScope {
-				return fmt.Errorf("alert episode registry record %d has wrong authority scope", recordIndex)
-			}
-			if previousKey != "" && record.EpisodeKey <= previousKey {
-				return errors.New("alert episode registry episodes are not canonical")
-			}
-			previousKey = record.EpisodeKey
-			candidate := alertCandidateFromRecord(record)
-			if err := rpc.ValidateAlertCandidate(candidate); err != nil {
-				return fmt.Errorf("invalid alert episode registry record %d: %w", recordIndex, err)
-			}
-			if record.ObservedAt.After(scopeDocument.AsOf) {
-				return fmt.Errorf("alert episode registry record %d is after scoped as_of", recordIndex)
-			}
-			if _, duplicate := seenEpisodes[record.EpisodeKey]; duplicate {
-				return errors.New("alert episode registry contains duplicate episode")
-			}
-			seenEpisodes[record.EpisodeKey] = struct{}{}
-			if _, duplicate := seenOccurrences[record.OccurrenceKey]; duplicate {
-				return errors.New("alert episode registry contains duplicate occurrence")
-			}
-			seenOccurrences[record.OccurrenceKey] = struct{}{}
-			if !ValidRegistryFingerprint(record.PolicyFingerprint) || !ValidRegistryFingerprint(record.LastObservationFingerprint) {
-				return fmt.Errorf("invalid alert episode registry audit fingerprint at record %d", recordIndex)
-			}
-			if record.LastEscalationFingerprint != "" && !ValidRegistryFingerprint(record.LastEscalationFingerprint) {
-				return fmt.Errorf("invalid alert episode registry escalation fingerprint at record %d", recordIndex)
-			}
-			if !risk.ValidAlertCode(record.ProducerDecisionReason) || !risk.ValidAlertCode(record.RegistryDecisionReason) {
-				return fmt.Errorf("invalid alert episode registry decision reason at record %d", recordIndex)
-			}
-			if record.LastSourceObservedAt.IsZero() || record.LastSourceObservedAt.After(scopeDocument.AsOf) {
-				return fmt.Errorf("invalid alert episode registry source timestamp at record %d", recordIndex)
-			}
-			if record.State == rpc.AlertEpisodeRecovered {
-				inactive++
-			} else if record.EmitRecovered {
-				return fmt.Errorf("active alert episode registry record %d emits recovery", recordIndex)
-			}
-		}
-		if inactive > inactiveLimit {
-			return errors.New("alert episode registry inactive history exceeds bound")
+		if err := validateAlertEpisodeScopeRecords(scopeDocument, seenOccurrences, inactiveLimit); err != nil {
+			return err
 		}
 		totalEpisodes += len(scopeDocument.Episodes)
 	}
 	if document.NextOccurrenceSequence < uint64(totalEpisodes) {
 		return errors.New("alert episode registry occurrence sequence regressed")
+	}
+	return nil
+}
+
+// validateAlertEpisodeLegacyUnscoped checks that the evidence kept from
+// before scopes existed is still the bytes its digest names.
+func validateAlertEpisodeLegacyUnscoped(legacy alertEpisodeLegacyUnscoped, updatedAt time.Time) error {
+	if legacy.MigratedAt.IsZero() || legacy.MigratedAt.After(updatedAt) || !ValidRegistryFingerprint(legacy.Fingerprint) || len(legacy.Document) == 0 {
+		return errors.New("alert episode registry legacy unscoped evidence is invalid")
+	}
+	digest := sha256.Sum256(legacy.Document)
+	if legacy.Fingerprint != "sha256:"+hex.EncodeToString(digest[:]) {
+		return errors.New("alert episode registry legacy unscoped fingerprint mismatch")
+	}
+	return nil
+}
+
+// validateAlertEpisodeScopeState checks everything a scope holds besides its
+// episodes: its time and coverage, the source states, the input cursors and
+// the commissioning metrics.
+func validateAlertEpisodeScopeState(scopeIndex int, scopeDocument alertEpisodeRegistryScopeDocument, updatedAt time.Time) error {
+	if scopeDocument.AsOf.IsZero() || scopeDocument.AsOf.After(updatedAt) {
+		return fmt.Errorf("invalid alert episode registry scope timestamp at %d", scopeIndex)
+	}
+	if err := scopeDocument.Coverage.Validate(); err != nil {
+		return fmt.Errorf("invalid alert episode registry scope coverage %d: %w", scopeIndex, err)
+	}
+	if scopeDocument.Coverage.AsOf.After(scopeDocument.AsOf) ||
+		(scopeDocument.Coverage.Freshness == rpc.AlertCoverageCurrent && !scopeDocument.Coverage.AsOf.Equal(scopeDocument.AsOf)) {
+		return fmt.Errorf("invalid alert episode registry scope coverage timestamp at %d", scopeIndex)
+	}
+	if scopeDocument.SourceStates == nil || scopeDocument.Episodes == nil {
+		return fmt.Errorf("alert episode registry scope %d requires source states and episodes", scopeIndex)
+	}
+	previousSource := rpc.AlertSource("")
+	for _, sourceState := range scopeDocument.SourceStates {
+		if previousSource != "" && sourceState.Source <= previousSource {
+			return errors.New("alert episode registry source states are not canonical")
+		}
+		previousSource = sourceState.Source
+		if err := validateAlertEpisodeSourceState(sourceState, scopeDocument.Coverage.ExpectedSources, scopeDocument.AsOf); err != nil {
+			return fmt.Errorf("invalid alert episode registry source state: %w", err)
+		}
+	}
+	for _, input := range []struct {
+		name   string
+		cursor alertShadowInputCursor
+	}{
+		{"Stress", scopeDocument.Cursors.Stress},
+		{"Nudge", scopeDocument.Cursors.Nudges},
+		{"Regime", scopeDocument.Cursors.Regime},
+		{"Rulebook", scopeDocument.Cursors.Rulebook},
+		{"Protection", scopeDocument.Cursors.Protection},
+		{"Order Integrity", scopeDocument.Cursors.OrderIntegrity},
+		{"Data Health", scopeDocument.Cursors.DataHealth},
+	} {
+		if err := validateAlertShadowInputCursorOptional(input.cursor); err != nil {
+			return fmt.Errorf("invalid alert episode registry %s cursor: %w", input.name, err)
+		}
+	}
+	if err := validateAlertShadowDurableMetrics(scopeDocument.Metrics, updatedAt); err != nil {
+		return fmt.Errorf("invalid alert episode registry commissioning metrics: %w", err)
+	}
+	return nil
+}
+
+// validateAlertEpisodeScopeRecords checks a scope's episodes in order and
+// bounds its recovered history. Occurrences are unique across all scopes, so
+// it adds this scope's to seenOccurrences.
+func validateAlertEpisodeScopeRecords(scopeDocument alertEpisodeRegistryScopeDocument, seenOccurrences map[string]struct{}, inactiveLimit int) error {
+	seenEpisodes := make(map[string]struct{}, len(scopeDocument.Episodes))
+	inactive := 0
+	previousKey := ""
+	for recordIndex, record := range scopeDocument.Episodes {
+		if record.AuthorityScope != scopeDocument.AuthorityScope {
+			return fmt.Errorf("alert episode registry record %d has wrong authority scope", recordIndex)
+		}
+		if previousKey != "" && record.EpisodeKey <= previousKey {
+			return errors.New("alert episode registry episodes are not canonical")
+		}
+		previousKey = record.EpisodeKey
+		candidate := alertCandidateFromRecord(record)
+		if err := rpc.ValidateAlertCandidate(candidate); err != nil {
+			return fmt.Errorf("invalid alert episode registry record %d: %w", recordIndex, err)
+		}
+		if record.ObservedAt.After(scopeDocument.AsOf) {
+			return fmt.Errorf("alert episode registry record %d is after scoped as_of", recordIndex)
+		}
+		if _, duplicate := seenEpisodes[record.EpisodeKey]; duplicate {
+			return errors.New("alert episode registry contains duplicate episode")
+		}
+		seenEpisodes[record.EpisodeKey] = struct{}{}
+		if _, duplicate := seenOccurrences[record.OccurrenceKey]; duplicate {
+			return errors.New("alert episode registry contains duplicate occurrence")
+		}
+		seenOccurrences[record.OccurrenceKey] = struct{}{}
+		if err := validateAlertEpisodeRecordAudit(recordIndex, record, scopeDocument.AsOf); err != nil {
+			return err
+		}
+		if record.State == rpc.AlertEpisodeRecovered {
+			inactive++
+		} else if record.EmitRecovered {
+			return fmt.Errorf("active alert episode registry record %d emits recovery", recordIndex)
+		}
+	}
+	if inactive > inactiveLimit {
+		return errors.New("alert episode registry inactive history exceeds bound")
+	}
+	return nil
+}
+
+// validateAlertEpisodeRecordAudit checks the fields that explain an episode's
+// last decision: its digests, reasons and source time.
+func validateAlertEpisodeRecordAudit(recordIndex int, record alertEpisodeRegistryRecord, scopeAsOf time.Time) error {
+	if !ValidRegistryFingerprint(record.PolicyFingerprint) || !ValidRegistryFingerprint(record.LastObservationFingerprint) {
+		return fmt.Errorf("invalid alert episode registry audit fingerprint at record %d", recordIndex)
+	}
+	if record.LastEscalationFingerprint != "" && !ValidRegistryFingerprint(record.LastEscalationFingerprint) {
+		return fmt.Errorf("invalid alert episode registry escalation fingerprint at record %d", recordIndex)
+	}
+	if !risk.ValidAlertCode(record.ProducerDecisionReason) || !risk.ValidAlertCode(record.RegistryDecisionReason) {
+		return fmt.Errorf("invalid alert episode registry decision reason at record %d", recordIndex)
+	}
+	if record.LastSourceObservedAt.IsZero() || record.LastSourceObservedAt.After(scopeAsOf) {
+		return fmt.Errorf("invalid alert episode registry source timestamp at record %d", recordIndex)
 	}
 	return nil
 }
