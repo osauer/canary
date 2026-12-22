@@ -779,29 +779,10 @@ func computeGammaZeroFor(
 	log.Infof("gamma.kickoff underlying=%s workers=%d expiry_count=%d strike_width_pct=%.2f sweep_range_pct=%.2f",
 		sym, params.WorkerCount, params.ExpiryCount, params.StrikeWidthPct, params.SweepRangePct)
 
-	// 1. Underlying spot snapshot.
-	// 23/5 mixed-mark policy:
-	// when a forced gamma run executes while the US options session is shut,
-	// prefer the last options-session spot held by Canary so spot and frozen
-	// closed-session volatilities align to the same session.
 	progress.Store(2)
-	var spot float64
-	var dataType string
-	var spotErr error
-	if !optionSessionOpen(startWall) {
-		if closedSpot := gammaClosedSessionSpotFromContext(ctx); closedSpot > 0 {
-			spot = closedSpot
-			dataType = "frozen"
-		}
-	}
-	if spot <= 0 {
-		spot, dataType, spotErr = snapshotUnderlyingForGamma(ctx, c, sym, 5*time.Second)
-	}
-	if spot <= 0 {
-		return nil, gammaSpotUnavailableError(sym, spotErr)
-	}
-	if !isAcceptableDataType(dataType) {
-		return nil, fmt.Errorf("zero-gamma: %s spot is %s; refusing to compute on stale data", sym, dataType)
+	spot, dataType, err := gammaComputeSpot(ctx, c, sym, startWall)
+	if err != nil {
+		return nil, err
 	}
 	spotAt := now()
 
@@ -831,38 +812,8 @@ func computeGammaZeroFor(
 	}
 	progress.Store(10)
 
-	// 4. Build the per-expiry strike grids, ordered ATM-outward.
-	//
-	// Iteration order matters: secDefOptParams returns a dedupe SUPERSET
-	// of strikes across exchanges, so the strike list contains
-	// candidates that don't exist as listed contracts on every expiry
-	// (especially far-OTM strikes that exist only for select events).
-	// Far-OTM legs also rarely have IV ticks flowing pre-market — the
-	// model-computation engine only fires for actively-quoted strikes.
-	// Processing strikes nearest-ATM first means the compute hits
-	// liquid, listed strikes quickly and accumulates legs while the
-	// worker pool drains the long tail of dead candidates in the
-	// background. With the empirical 5 % throttle threshold, this also
-	// avoids a worst-case where the first 50 attempts are all far-OTM
-	// failures and the compute aborts before ever reaching ATM.
-	var jobs []gammaLegSpec
 	collection := newGammaCollectionDiagnostics(sym, picked)
-	strikeBudgetCapped := false
-	for _, p := range picked {
-		strikes := filterStrikesAroundSpot(p.strikes, spot, params.StrikeWidthPct)
-		ordered := sortStrikesATMOutward(strikes, spot)
-		strikeCapped := false
-		if capped, ok := capStrikesATMOutward(ordered, maxGammaStrikesPerExpiry); ok {
-			ordered = capped
-			strikeBudgetCapped = true
-			strikeCapped = true
-		}
-		collection.noteStrikeSelection(p, len(strikes), len(ordered), strikeCapped, maxGammaStrikesPerExpiry)
-		for _, k := range ordered {
-			jobs = append(jobs, gammaLegSpec{expiryYMD: p.expiryYMD, expiryDate: p.date, strike: k, right: "C", tradingClass: p.tradingClass})
-			jobs = append(jobs, gammaLegSpec{expiryYMD: p.expiryYMD, expiryDate: p.date, strike: k, right: "P", tradingClass: p.tradingClass})
-		}
-	}
+	jobs, strikeBudgetCapped := gammaStrikeJobs(picked, spot, params.StrikeWidthPct, collection)
 	if len(jobs) == 0 {
 		return nil, fmt.Errorf("zero-gamma: no %s strikes within ±%.0f%% of spot %.2f",
 			sym, params.StrikeWidthPct*100, spot)
@@ -931,17 +882,6 @@ func computeGammaZeroFor(
 	// range falls back to sticky-IV for that class and expiry alone —
 	// surfaced as a "skew_fallback:CLASS:YYYYMMDD" warning.
 	skewByExpiry, skewFitQuality, skewFallbacks := buildSkewCurves(legs, spot)
-	// Partition legs into the v3 three-bucket horizon split:
-	//   0DTE   — DTE strictly inside one calendar day (the 09:30/16:00
-	//            settlement instant has not yet passed;
-	//            buildPickedExpirations already filters past-settlement
-	//            same-day listings).
-	//   1to7   — 0 < DTE ≤ 7 days (overnight through end-of-week).
-	//   term   — DTE > 7 days (monthly OPEX and quarterly horizons).
-	//
-	// Each bucket runs its own sweep; the regime row uses bucket
-	// agreement/divergence to surface horizon signal.
-	var zeroDTELegs, oneToSevenLegs, termLegs []legData
 	// At-spot aggregate: Σ |Γ_i| × OI_i × multiplier × spot² over all
 	// legs, sign-agnostic by construction. v3 fix (B1): derive the
 	// per-leg gamma via Black-Scholes from the captured IV at snapshot
@@ -978,28 +918,13 @@ func computeGammaZeroFor(
 			len(legs), len(gexLegs), gammaMinPricedLegs, gammaMinGEXLegs, formatGammaLegDiagnostics(legDiagnostics))
 	}
 
-	for _, l := range gexLegs {
-		calendarDTE, calendarOK := gammaCalendarDTE(l.expiryYMD, l.tradingClass, spotAt)
-		switch {
-		case calendarOK && calendarDTE <= 0:
-			zeroDTELegs = append(zeroDTELegs, l)
-		case calendarOK && calendarDTE <= 7:
-			oneToSevenLegs = append(oneToSevenLegs, l)
-		case calendarOK:
-			termLegs = append(termLegs, l)
-		case l.dte < zeroDTECutoffYears:
-			zeroDTELegs = append(zeroDTELegs, l)
-		case l.dte <= nearDTECutoffYears:
-			oneToSevenLegs = append(oneToSevenLegs, l)
-		default:
-			termLegs = append(termLegs, l)
-		}
-	}
-
+	// Each horizon runs its own sweep; the regime row uses their agreement or
+	// divergence to surface horizon signal.
+	zeroDTE, oneToSeven, term := partitionGammaLegs(gexLegs, spotAt)
 	profile := sweepProfile(gexLegs, spot, params.SweepRangePct, skewByExpiry)
-	profile0DTE := sweepProfile(zeroDTELegs, spot, params.SweepRangePct, skewByExpiry)
-	profile1to7 := sweepProfile(oneToSevenLegs, spot, params.SweepRangePct, skewByExpiry)
-	profileTerm := sweepProfile(termLegs, spot, params.SweepRangePct, skewByExpiry)
+	zeroDTE.sweep(spot, params.SweepRangePct, skewByExpiry)
+	oneToSeven.sweep(spot, params.SweepRangePct, skewByExpiry)
+	term.sweep(spot, params.SweepRangePct, skewByExpiry)
 	progress.Store(90)
 
 	// 8. Zero crossings: combined + 0DTE + 1-7 + term.
@@ -1009,9 +934,9 @@ func computeGammaZeroFor(
 		v := (spot - *zg) / *zg * 100
 		gapPct = &v
 	}
-	zg0DTE, sign0DTE := findZeroCrossing(profile0DTE, spot)
-	zg1to7, sign1to7 := findZeroCrossing(profile1to7, spot)
-	zgTerm, signTerm := findZeroCrossing(profileTerm, spot)
+	zeroDTE.findCrossing(spot)
+	oneToSeven.findCrossing(spot)
+	term.findCrossing(spot)
 
 	// 9. Top strikes by magnitude.
 	topStrikes := rankTopStrikesByAbsGEX(gexLegs, spot, topStrikesK, sym)
@@ -1028,45 +953,8 @@ func computeGammaZeroFor(
 		return nil, err
 	}
 
-	// Warnings. Ordered "throttled" first because it explains why
-	// coverage is low, not the other way around.
-	var warnings []string
-	if stats.throttled {
-		warnings = append(warnings, "throttled")
-	}
-	if gammaOIMissingCount(legDiagnostics) > 0 {
-		warnings = append(warnings, "oi_missing")
-	}
-	if strikeBudgetCapped {
-		warnings = append(warnings, "strike_budget_capped")
-	}
-	if gridFallback != nil {
-		// Provenance disclosure: legs were enumerated from a cached
-		// expiry grid because the live secdef fetch failed. The legs
-		// themselves still priced live — quality gates decide how much
-		// the grid's age matters (gamma_quality.go, expiries_stale).
-		warnings = append(warnings, fmt.Sprintf("expiries_stale:%dd", gridFallback.staleDays(spotAt)))
-	}
-	if zg == nil {
-		warnings = append(warnings, "no_crossing_in_window")
-	}
-	if len(zeroDTELegs) == 0 {
-		warnings = append(warnings, "0dte_no_legs")
-	}
-	if len(oneToSevenLegs) == 0 {
-		warnings = append(warnings, "1to7_no_legs")
-	}
-	if len(termLegs) == 0 {
-		warnings = append(warnings, "term_no_legs")
-	}
-	// Surface per-expiry skew-fit fallbacks so a renderer can show
-	// "skew curve fell back to sticky-IV for 20260620" rather than
-	// silently using the legacy recipe for that expiry. Each fallback
-	// class and expiry contributes one warning of the form
-	// "skew_fallback:CLASS:YYYYMMDD".
-	for _, expYMD := range skewFallbacks {
-		warnings = append(warnings, "skew_fallback:"+expYMD)
-	}
+	warnings := gammaCollectionWarnings(stats.throttled, legDiagnostics, strikeBudgetCapped, gridFallback, spotAt)
+	warnings = append(warnings, gammaProfileWarnings(zg, zeroDTE, oneToSeven, term, skewFallbacks)...)
 
 	derivedCount := stats.derivedIVs
 	if derivedCount > 0 && derivedCount == len(legs) {
@@ -1074,21 +962,6 @@ func computeGammaZeroFor(
 		// renderer, since the resulting flip level reflects prior-
 		// session prices rather than live model ticks.
 		warnings = append(warnings, "all_iv_derived")
-	}
-
-	// Empty-bucket sign normalisation. findZeroCrossing returns
-	// "no_data" on empty/single-point profiles; surface that as
-	// the explicit "no_data" sign on the row so the consumer can
-	// distinguish "no crossing but the sweep had legs" (positive /
-	// negative) from "no legs to sweep" (no_data).
-	if len(zeroDTELegs) == 0 {
-		sign0DTE = "no_data"
-	}
-	if len(oneToSevenLegs) == 0 {
-		sign1to7 = "no_data"
-	}
-	if len(termLegs) == 0 {
-		signTerm = "no_data"
 	}
 
 	skewModel := ""
@@ -1114,21 +987,21 @@ func computeGammaZeroFor(
 		Profile:                 profile,
 		ProfileMetrics:          gammaProfileMetrics(gexLegs, spot, skewByExpiry, profile),
 		OptionSkews:             gammaOptionSkews(legs, spot),
-		ProfileMetrics0DTE:      gammaProfileMetrics(zeroDTELegs, spot, skewByExpiry, profile0DTE),
-		ProfileMetrics1to7:      gammaProfileMetrics(oneToSevenLegs, spot, skewByExpiry, profile1to7),
-		ProfileMetricsTerm:      gammaProfileMetrics(termLegs, spot, skewByExpiry, profileTerm),
-		ZeroGamma0DTE:           zg0DTE,
-		Profile0DTE:             profile0DTE,
-		GammaSign0DTE:           sign0DTE,
-		LegCount0DTE:            len(zeroDTELegs),
-		ZeroGamma1to7:           zg1to7,
-		Profile1to7:             profile1to7,
-		GammaSign1to7:           sign1to7,
-		LegCount1to7:            len(oneToSevenLegs),
-		ZeroGammaTerm:           zgTerm,
-		ProfileTerm:             profileTerm,
-		GammaSignTerm:           signTerm,
-		LegCountTerm:            len(termLegs),
+		ProfileMetrics0DTE:      gammaProfileMetrics(zeroDTE.legs, spot, skewByExpiry, zeroDTE.profile),
+		ProfileMetrics1to7:      gammaProfileMetrics(oneToSeven.legs, spot, skewByExpiry, oneToSeven.profile),
+		ProfileMetricsTerm:      gammaProfileMetrics(term.legs, spot, skewByExpiry, term.profile),
+		ZeroGamma0DTE:           zeroDTE.zeroGamma,
+		Profile0DTE:             zeroDTE.profile,
+		GammaSign0DTE:           zeroDTE.sign,
+		LegCount0DTE:            len(zeroDTE.legs),
+		ZeroGamma1to7:           oneToSeven.zeroGamma,
+		Profile1to7:             oneToSeven.profile,
+		GammaSign1to7:           oneToSeven.sign,
+		LegCount1to7:            len(oneToSeven.legs),
+		ZeroGammaTerm:           term.zeroGamma,
+		ProfileTerm:             term.profile,
+		GammaSignTerm:           term.sign,
+		LegCountTerm:            len(term.legs),
 		SkewModel:               skewModel,
 		SkewFitQuality:          skewFitQuality,
 		GammaTotalAbs:           gammaTotalAbs,
@@ -1167,16 +1040,186 @@ func computeGammaZeroFor(
 	if err := validateGammaComputed(res); err != nil {
 		return nil, err
 	}
-	if len(liveOIUpdates) > 0 && oiStore != nil {
-		// Persist only after the compute is accepted. A rejected low-coverage
-		// or no-GEX refresh must not mutate the carried-forward OI state.
-		if err := oiStore.SaveMerged(liveOIUpdates); err != nil {
-			log.Warnf("gamma.oi_store.save live_updates=%d err=%v", len(liveOIUpdates), err)
-		} else {
-			log.Infof("gamma.oi_store.save live_updates=%d", len(liveOIUpdates))
+	saveGammaOIUpdates(oiStore, liveOIUpdates, log)
+	return hydrateGammaComputed(res), nil
+}
+
+// gammaComputeSpot is the spot the compute is anchored on, with its data type.
+// 23/5 mixed-mark policy:
+// when a forced gamma run executes while the US options session is shut,
+// prefer the last options-session spot held by Canary so spot and frozen
+// closed-session volatilities align to the same session.
+func gammaComputeSpot(ctx context.Context, c *ibkrlib.Connector, sym string, startWall time.Time) (float64, string, error) {
+	var spot float64
+	var dataType string
+	var spotErr error
+	if !optionSessionOpen(startWall) {
+		if closedSpot := gammaClosedSessionSpotFromContext(ctx); closedSpot > 0 {
+			spot = closedSpot
+			dataType = "frozen"
 		}
 	}
-	return hydrateGammaComputed(res), nil
+	if spot <= 0 {
+		spot, dataType, spotErr = snapshotUnderlyingForGamma(ctx, c, sym, 5*time.Second)
+	}
+	if spot <= 0 {
+		return 0, "", gammaSpotUnavailableError(sym, spotErr)
+	}
+	if !isAcceptableDataType(dataType) {
+		return 0, "", fmt.Errorf("zero-gamma: %s spot is %s; refusing to compute on stale data", sym, dataType)
+	}
+	return spot, dataType, nil
+}
+
+// gammaStrikeJobs builds the per-expiry strike grids, ordered ATM-outward, and
+// reports whether the strike budget cut any of them.
+//
+// Iteration order matters: secDefOptParams returns a dedupe SUPERSET
+// of strikes across exchanges, so the strike list contains
+// candidates that don't exist as listed contracts on every expiry
+// (especially far-OTM strikes that exist only for select events).
+// Far-OTM legs also rarely have IV ticks flowing pre-market — the
+// model-computation engine only fires for actively-quoted strikes.
+// Processing strikes nearest-ATM first means the compute hits
+// liquid, listed strikes quickly and accumulates legs while the
+// worker pool drains the long tail of dead candidates in the
+// background. With the empirical 5 % throttle threshold, this also
+// avoids a worst-case where the first 50 attempts are all far-OTM
+// failures and the compute aborts before ever reaching ATM.
+func gammaStrikeJobs(picked []pickedExpiration, spot, strikeWidthPct float64, collection *gammaCollectionDiagnostics) (jobs []gammaLegSpec, strikeBudgetCapped bool) {
+	for _, p := range picked {
+		strikes := filterStrikesAroundSpot(p.strikes, spot, strikeWidthPct)
+		ordered := sortStrikesATMOutward(strikes, spot)
+		strikeCapped := false
+		if capped, ok := capStrikesATMOutward(ordered, maxGammaStrikesPerExpiry); ok {
+			ordered = capped
+			strikeBudgetCapped = true
+			strikeCapped = true
+		}
+		collection.noteStrikeSelection(p, len(strikes), len(ordered), strikeCapped, maxGammaStrikesPerExpiry)
+		for _, k := range ordered {
+			jobs = append(jobs, gammaLegSpec{expiryYMD: p.expiryYMD, expiryDate: p.date, strike: k, right: "C", tradingClass: p.tradingClass})
+			jobs = append(jobs, gammaLegSpec{expiryYMD: p.expiryYMD, expiryDate: p.date, strike: k, right: "P", tradingClass: p.tradingClass})
+		}
+	}
+	return jobs, strikeBudgetCapped
+}
+
+// gammaHorizon is one expiry horizon's legs with its own swept profile, zero
+// crossing and sign.
+type gammaHorizon struct {
+	legs      []legData
+	profile   []rpc.GammaProfilePoint
+	zeroGamma *float64
+	sign      string
+}
+
+// partitionGammaLegs splits the legs by horizon:
+//
+//	0DTE  DTE strictly inside one calendar day (the 09:30/16:00 settlement
+//	      instant has not yet passed; buildPickedExpirations already filters
+//	      past-settlement same-day listings).
+//	1to7  0 < DTE ≤ 7 days (overnight through end-of-week).
+//	term  DTE > 7 days (monthly OPEX and quarterly horizons).
+func partitionGammaLegs(legs []legData, spotAt time.Time) (zeroDTE, oneToSeven, term gammaHorizon) {
+	for _, l := range legs {
+		calendarDTE, calendarOK := gammaCalendarDTE(l.expiryYMD, l.tradingClass, spotAt)
+		switch {
+		case calendarOK && calendarDTE <= 0:
+			zeroDTE.legs = append(zeroDTE.legs, l)
+		case calendarOK && calendarDTE <= 7:
+			oneToSeven.legs = append(oneToSeven.legs, l)
+		case calendarOK:
+			term.legs = append(term.legs, l)
+		case l.dte < zeroDTECutoffYears:
+			zeroDTE.legs = append(zeroDTE.legs, l)
+		case l.dte <= nearDTECutoffYears:
+			oneToSeven.legs = append(oneToSeven.legs, l)
+		default:
+			term.legs = append(term.legs, l)
+		}
+	}
+	return zeroDTE, oneToSeven, term
+}
+
+// sweep builds the horizon's gamma profile over the scenario spots.
+func (h *gammaHorizon) sweep(spot, rangePct float64, skewByExpiry map[string]SkewCurve) {
+	h.profile = sweepProfile(h.legs, spot, rangePct, skewByExpiry)
+}
+
+// findCrossing sets the horizon's zero crossing and sign. Without legs the
+// sign is "no_data", so the consumer can distinguish "no crossing but the
+// sweep had legs" (positive / negative) from "no legs to sweep".
+func (h *gammaHorizon) findCrossing(spot float64) {
+	h.zeroGamma, h.sign = findZeroCrossing(h.profile, spot)
+	if len(h.legs) == 0 {
+		h.sign = "no_data"
+	}
+}
+
+// gammaCollectionWarnings names what limited the legs collected. "throttled"
+// comes first because it explains why coverage is low, not the other way
+// around.
+func gammaCollectionWarnings(throttled bool, legDiagnostics *rpc.GammaLegDiagnostics, strikeBudgetCapped bool, gridFallback *expiryGridFallbackInfo, spotAt time.Time) []string {
+	var warnings []string
+	if throttled {
+		warnings = append(warnings, "throttled")
+	}
+	if gammaOIMissingCount(legDiagnostics) > 0 {
+		warnings = append(warnings, "oi_missing")
+	}
+	if strikeBudgetCapped {
+		warnings = append(warnings, "strike_budget_capped")
+	}
+	if gridFallback != nil {
+		// Provenance disclosure: legs were enumerated from a cached
+		// expiry grid because the live secdef fetch failed. The legs
+		// themselves still priced live — quality gates decide how much
+		// the grid's age matters (gamma_quality.go, expiries_stale).
+		warnings = append(warnings, fmt.Sprintf("expiries_stale:%dd", gridFallback.staleDays(spotAt)))
+	}
+	return warnings
+}
+
+// gammaProfileWarnings names what the swept profiles lack: a crossing in the
+// window, legs in a horizon, or a skew curve of their own.
+func gammaProfileWarnings(zeroGamma *float64, zeroDTE, oneToSeven, term gammaHorizon, skewFallbacks []string) []string {
+	var warnings []string
+	if zeroGamma == nil {
+		warnings = append(warnings, "no_crossing_in_window")
+	}
+	if len(zeroDTE.legs) == 0 {
+		warnings = append(warnings, "0dte_no_legs")
+	}
+	if len(oneToSeven.legs) == 0 {
+		warnings = append(warnings, "1to7_no_legs")
+	}
+	if len(term.legs) == 0 {
+		warnings = append(warnings, "term_no_legs")
+	}
+	// Surface per-expiry skew-fit fallbacks so a renderer can show
+	// "skew curve fell back to sticky-IV for 20260620" rather than
+	// silently using the legacy recipe for that expiry. Each fallback
+	// class and expiry contributes one warning of the form
+	// "skew_fallback:CLASS:YYYYMMDD".
+	for _, expYMD := range skewFallbacks {
+		warnings = append(warnings, "skew_fallback:"+expYMD)
+	}
+	return warnings
+}
+
+// saveGammaOIUpdates persists the live open interest a compute landed. It runs
+// only after the compute is accepted: a rejected low-coverage or no-GEX
+// refresh must not mutate the carried-forward OI state.
+func saveGammaOIUpdates(oiStore *gammastore.OpenInterestStore, liveOIUpdates map[string]gammastore.OIRecord, log gammaLogf) {
+	if len(liveOIUpdates) == 0 || oiStore == nil {
+		return
+	}
+	if err := oiStore.SaveMerged(liveOIUpdates); err != nil {
+		log.Warnf("gamma.oi_store.save live_updates=%d err=%v", len(liveOIUpdates), err)
+	} else {
+		log.Infof("gamma.oi_store.save live_updates=%d", len(liveOIUpdates))
+	}
 }
 
 // gammaAbortKey names an underlying's compute-abort failure streak.

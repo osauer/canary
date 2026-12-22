@@ -649,25 +649,15 @@ func (s *Server) composeNudgesSnapshotContextWithAuthority(ctx context.Context, 
 		now = s.now().UTC()
 	}
 	result := rpc.NudgesSnapshotResult{AsOf: now, Candidates: []rpc.NudgeCandidate{}}
-	setHealth := func(status, reason string) rpc.NudgeInputHealth {
-		return rpc.NudgeInputHealth{Status: status, Reason: reason, AsOf: now}
-	}
-	unavailable := setHealth(rpc.NudgeInputStatusUnavailable, rpc.NudgeHealthReasonSourceUnavailable)
+	unavailable := nudgeHealthAt(now, rpc.NudgeInputStatusUnavailable, rpc.NudgeHealthReasonSourceUnavailable)
 	result.SourceHealth = rpc.NudgeSourceHealth{
 		Policy: unavailable, Reconciliation: unavailable, Capital: unavailable,
 		Pins: unavailable, Cadence: unavailable,
-		ConfirmedFlow: setHealth(rpc.NudgeInputStatusUnavailable, rpc.NudgeHealthReasonCoverageUnavailable),
+		ConfirmedFlow: nudgeHealthAt(now, rpc.NudgeInputStatusUnavailable, rpc.NudgeHealthReasonCoverageUnavailable),
 	}
 	authority := s.currentNudgeAuthority(now)
 	if shadowInput != nil {
-		storeHealth := setHealth(rpc.NudgeInputStatusUnavailable, rpc.NudgeHealthReasonSourceUnavailable)
-		if s != nil && s.policies.nudges != nil {
-			if s.policies.nudges.healthOK() {
-				storeHealth = setHealth(rpc.NudgeInputStatusOK, rpc.NudgeHealthReasonNone)
-			} else {
-				storeHealth = setHealth(rpc.NudgeInputStatusError, rpc.NudgeHealthReasonEvaluationError)
-			}
-		}
+		storeHealth := s.nudgeStoreHealth(now)
 		scope, _ := alertshadow.NewBrokerScope(s.currentBrokerStateScope())
 		*shadowInput = alertshadow.NudgeInput{
 			PolicyFingerprint: rpc.Fingerprint{Version: rpc.EffectivePolicyFingerprintVersion, Key: authority.policyIdentity},
@@ -677,43 +667,8 @@ func (s *Server) composeNudgesSnapshotContextWithAuthority(ctx context.Context, 
 	}
 	result.SourceHealth.Policy = authority.policyHealth
 	if authority.policyHealth.Status == rpc.NudgeInputStatusInactive {
-		inactive := setHealth(rpc.NudgeInputStatusInactive, rpc.NudgeHealthReasonProcessRemindersNotEnabled)
-		result.SourceHealth.Cadence = inactive
-		result.SourceHealth.ConfirmedFlow = inactive
-		if authority.pinsReadable {
-			result.SourceHealth.Pins = setHealth(rpc.NudgeInputStatusOK, rpc.NudgeHealthReasonNone)
-		}
-		capital := authority.report.Capital
-		if s.policies.riskCapital != nil {
-			switch {
-			case capital.Tier == risk.CapitalTierUnapproved:
-				result.SourceHealth.Capital = setHealth(rpc.NudgeInputStatusUnapproved, rpc.NudgeHealthReasonPolicyUnapproved)
-			case capital.EquityAsOf.IsZero():
-				result.SourceHealth.Capital = unavailable
-			case capital.EquityStale:
-				result.SourceHealth.Capital = setHealth(rpc.NudgeInputStatusStale, rpc.NudgeHealthReasonEvidenceStale)
-			default:
-				result.SourceHealth.Capital = setHealth(rpc.NudgeInputStatusOK, rpc.NudgeHealthReasonNone)
-			}
-			report, err := s.buildReconReportContext(ctx)
-			if err != nil {
-				return rpc.NudgesSnapshotResult{}, err
-			}
-			result.Reconciliation = &report.Automation
-			switch report.Status {
-			case rpc.ReconStatusActive:
-				if reconReportStale(authority.policy, report, now) {
-					result.SourceHealth.Reconciliation = setHealth(rpc.NudgeInputStatusStale, rpc.NudgeHealthReasonEvidenceStale)
-				} else {
-					result.SourceHealth.Reconciliation = setHealth(rpc.NudgeInputStatusOK, rpc.NudgeHealthReasonNone)
-				}
-			case rpc.ReconStatusUnapproved:
-				result.SourceHealth.Reconciliation = setHealth(rpc.NudgeInputStatusUnapproved, rpc.NudgeHealthReasonPolicyUnapproved)
-			case rpc.ReconStatusUnavailable:
-				result.SourceHealth.Reconciliation = unavailable
-			default:
-				result.SourceHealth.Reconciliation = setHealth(rpc.NudgeInputStatusError, rpc.NudgeHealthReasonEvaluationError)
-			}
+		if err := s.composeInactiveNudges(ctx, &result, authority, now); err != nil {
+			return rpc.NudgesSnapshotResult{}, err
 		}
 		return result, nil
 	}
@@ -721,77 +676,17 @@ func (s *Server) composeNudgesSnapshotContextWithAuthority(ctx context.Context, 
 		return result, nil
 	}
 	policy := authority.policy
-	inventory := authority.report.Inventory
-	var mismatches []risk.NudgePinMismatch
-	for _, pin := range inventory {
-		switch pin.Status {
-		case "match":
-		case "drift":
-			mismatches = append(mismatches, risk.NudgePinMismatch{
-				Policy: pin.Policy, PinnedID: pin.PinnedID, PinnedVersion: pin.PinnedVersion,
-				LiveID: pin.LiveID, LiveVersion: pin.LiveVersion,
-			})
-		}
-	}
-	if authority.pinsReadable {
-		result.SourceHealth.Pins = setHealth(rpc.NudgeInputStatusOK, rpc.NudgeHealthReasonNone)
-	} else {
-		result.SourceHealth.Pins = setHealth(rpc.NudgeInputStatusUnavailable, rpc.NudgeHealthReasonSourceUnavailable)
-	}
-	if authority.pinsReadable && policy.SignoffRequired() {
-		if candidate := risk.EvaluatePolicyDrift(mismatches, stableNudgeTime(authority.loadedAt, now)); candidate != nil {
-			result.Candidates = append(result.Candidates, rpcNudgeCandidate(candidate))
-		}
-	}
-
-	policyIdentity := authority.policyIdentity
+	composeNudgePins(&result, authority, now)
 	switch {
 	case !policy.Semantics().ProcessReminders:
-		result.SourceHealth.Cadence = setHealth(rpc.NudgeInputStatusInactive, rpc.NudgeHealthReasonProcessRemindersNotEnabled)
+		result.SourceHealth.Cadence = nudgeHealthAt(now, rpc.NudgeInputStatusInactive, rpc.NudgeHealthReasonProcessRemindersNotEnabled)
 	case !authority.cadenceEligible:
-		result.SourceHealth.Cadence = setHealth(rpc.NudgeInputStatusUnapproved, rpc.NudgeHealthReasonCadenceUnapproved)
+		result.SourceHealth.Cadence = nudgeHealthAt(now, rpc.NudgeInputStatusUnapproved, rpc.NudgeHealthReasonCadenceUnapproved)
 	default:
-		result.SourceHealth.Cadence = setHealth(rpc.NudgeInputStatusOK, rpc.NudgeHealthReasonNone)
+		result.SourceHealth.Cadence = nudgeHealthAt(now, rpc.NudgeInputStatusOK, rpc.NudgeHealthReasonNone)
 	}
-
-	capital := authority.report.Capital
 	if s.policies.riskCapital != nil {
-		switch {
-		case capital.Tier == risk.CapitalTierUnapproved:
-			result.SourceHealth.Capital = setHealth(rpc.NudgeInputStatusUnapproved, rpc.NudgeHealthReasonPolicyUnapproved)
-		case capital.EquityAsOf.IsZero():
-			result.SourceHealth.Capital = unavailable
-		case capital.EquityStale:
-			result.SourceHealth.Capital = setHealth(rpc.NudgeInputStatusStale, rpc.NudgeHealthReasonEvidenceStale)
-		default:
-			result.SourceHealth.Capital = setHealth(rpc.NudgeInputStatusOK, rpc.NudgeHealthReasonNone)
-		}
-		latchOpen, latchEpisode, latchedAt := authority.capitalNudge.LatchOpen, authority.capitalNudge.Episode, authority.capitalNudge.OccurredAt
-		if candidate := risk.EvaluateDrawdownLatched(latchEpisode, latchOpen, latchedAt); candidate != nil {
-			result.Candidates = append(result.Candidates, rpcNudgeCandidate(candidate))
-			if result.Context == nil {
-				result.Context = &rpc.NudgeSnapshotContext{}
-			}
-			result.Context.Drawdown = &rpc.NudgeDrawdownSummary{Tier: rpc.NudgeDrawdownTierBlock, ConsumedPct: capital.ConsumedPct}
-		}
-		if s.policies.nudges != nil {
-			if candidate, count := s.policies.nudges.shadowObservation(policyIdentity, latchEpisode, latchOpen); candidate != nil {
-				result.Candidates = append(result.Candidates, rpcNudgeCandidate(candidate))
-				if result.Context == nil {
-					result.Context = &rpc.NudgeSnapshotContext{}
-				}
-				result.Context.Shadow = &rpc.NudgeShadowSummary{Count: count}
-			}
-		}
-		clock := s.policies.riskCapital.UnreconciledClockForScope(policy, now, authority.scope)
-		if authority.cadenceEligible && clock.Approved && !clock.Deadline.IsZero() {
-			if candidate := risk.EvaluateReconcileDue(risk.ReconcileDueInput{
-				Now: now, Deadline: clock.Deadline,
-				WarningDays: new(policy.Cadence.ResolvedReconcileWarningDays()),
-			}); candidate != nil {
-				result.Candidates = append(result.Candidates, rpcNudgeCandidate(candidate))
-			}
-		}
+		s.composeNudgeCapital(&result, authority, now)
 	}
 
 	var report *rpc.ReconResult
@@ -808,54 +703,14 @@ func (s *Server) composeNudgesSnapshotContextWithAuthority(ctx context.Context, 
 		for _, row := range report.Confirmed {
 			currentConfirmed = append(currentConfirmed, confirmedFlowContentIdentity(row))
 		}
-		switch report.Status {
-		case rpc.ReconStatusActive:
-			if reconReportStale(policy, report, now) {
-				result.SourceHealth.Reconciliation = setHealth(rpc.NudgeInputStatusStale, rpc.NudgeHealthReasonEvidenceStale)
-			} else {
-				result.SourceHealth.Reconciliation = setHealth(rpc.NudgeInputStatusOK, rpc.NudgeHealthReasonNone)
-			}
-		case rpc.ReconStatusUnapproved:
-			result.SourceHealth.Reconciliation = setHealth(rpc.NudgeInputStatusUnapproved, rpc.NudgeHealthReasonPolicyUnapproved)
-		case rpc.ReconStatusUnavailable:
-			result.SourceHealth.Reconciliation = unavailable
-		default:
-			result.SourceHealth.Reconciliation = setHealth(rpc.NudgeInputStatusError, rpc.NudgeHealthReasonEvaluationError)
-		}
+		result.SourceHealth.Reconciliation = nudgeReconciliationHealth(policy, report, now)
 		unresolved, occurredAt := reconcileNudgeIdentities(report)
 		if candidate := risk.EvaluateReconcileException(unresolved, occurredAt); candidate != nil {
 			result.Candidates = append(result.Candidates, rpcNudgeCandidate(candidate))
 		}
 	}
-
-	if !authority.confirmedFlowEligible {
-		result.SourceHealth.ConfirmedFlow = setHealth(rpc.NudgeInputStatusInactive, rpc.NudgeHealthReasonProcessRemindersNotEnabled)
-	} else if s.policies.nudges != nil && s.policies.nudges.healthOK() {
-		coverage, _, established, err := s.policies.nudges.confirmedSnapshotContext(ctx, currentConfirmed)
-		if err != nil {
-			return rpc.NudgesSnapshotResult{}, err
-		}
-		if established {
-			result.ConfirmedFlowCoverage = coverage
-			switch {
-			case report == nil || report.Status == rpc.ReconStatusUnavailable:
-				result.SourceHealth.ConfirmedFlow = setHealth(rpc.NudgeInputStatusUnavailable, rpc.NudgeHealthReasonSourceUnavailable)
-			case report.Status != rpc.ReconStatusActive:
-				result.SourceHealth.ConfirmedFlow = setHealth(rpc.NudgeInputStatusError, rpc.NudgeHealthReasonEvaluationError)
-			case reconReportStale(policy, report, now):
-				result.SourceHealth.ConfirmedFlow = setHealth(rpc.NudgeInputStatusStale, rpc.NudgeHealthReasonEvidenceStale)
-			default:
-				// Statement-confirmed cash movements emit NO candidate: the
-				// statement is the confirmation, the capital state has already
-				// credited the flow, and the journal remembers it permanently.
-				// The daily brief's capital-events row carries the awareness.
-				// Nothing the authority already
-				// proved may stand as a pending confirmation, however briefly.
-				result.SourceHealth.ConfirmedFlow = setHealth(rpc.NudgeInputStatusOK, rpc.NudgeHealthReasonNone)
-			}
-		}
-	} else if s.policies.nudges != nil {
-		result.SourceHealth.ConfirmedFlow = setHealth(rpc.NudgeInputStatusError, rpc.NudgeHealthReasonEvaluationError)
+	if err := s.composeNudgeConfirmedFlow(ctx, &result, authority, report, currentConfirmed); err != nil {
+		return rpc.NudgesSnapshotResult{}, err
 	}
 
 	monthly := s.governanceMonthlyPulseForAuthority(authority, policy, report, now)
@@ -873,6 +728,175 @@ func (s *Server) composeNudgesSnapshotContextWithAuthority(ctx context.Context, 
 		return rpc.NudgesSnapshotResult{}, err
 	}
 	return result, nil
+}
+
+// nudgeHealthAt is one input's health row as of the composition's instant.
+func nudgeHealthAt(now time.Time, status, reason string) rpc.NudgeInputHealth {
+	return rpc.NudgeInputHealth{Status: status, Reason: reason, AsOf: now}
+}
+
+// nudgeStoreHealth is the health of the nudge store itself.
+func (s *Server) nudgeStoreHealth(now time.Time) rpc.NudgeInputHealth {
+	if s == nil || s.policies.nudges == nil {
+		return nudgeHealthAt(now, rpc.NudgeInputStatusUnavailable, rpc.NudgeHealthReasonSourceUnavailable)
+	}
+	if s.policies.nudges.healthOK() {
+		return nudgeHealthAt(now, rpc.NudgeInputStatusOK, rpc.NudgeHealthReasonNone)
+	}
+	return nudgeHealthAt(now, rpc.NudgeInputStatusError, rpc.NudgeHealthReasonEvaluationError)
+}
+
+// nudgeCapitalHealth grades the capital evidence: an unapproved policy first,
+// then an equity reading that is missing or stale.
+func nudgeCapitalHealth(capital rpc.CapitalStateReport, now time.Time) rpc.NudgeInputHealth {
+	switch {
+	case capital.Tier == risk.CapitalTierUnapproved:
+		return nudgeHealthAt(now, rpc.NudgeInputStatusUnapproved, rpc.NudgeHealthReasonPolicyUnapproved)
+	case capital.EquityAsOf.IsZero():
+		return nudgeHealthAt(now, rpc.NudgeInputStatusUnavailable, rpc.NudgeHealthReasonSourceUnavailable)
+	case capital.EquityStale:
+		return nudgeHealthAt(now, rpc.NudgeInputStatusStale, rpc.NudgeHealthReasonEvidenceStale)
+	default:
+		return nudgeHealthAt(now, rpc.NudgeInputStatusOK, rpc.NudgeHealthReasonNone)
+	}
+}
+
+// nudgeReconciliationHealth grades the reconciliation report by its status
+// and, while active, by the age of its statement.
+func nudgeReconciliationHealth(policy *risk.Constitution, report *rpc.ReconResult, now time.Time) rpc.NudgeInputHealth {
+	switch report.Status {
+	case rpc.ReconStatusActive:
+		if reconReportStale(policy, report, now) {
+			return nudgeHealthAt(now, rpc.NudgeInputStatusStale, rpc.NudgeHealthReasonEvidenceStale)
+		}
+		return nudgeHealthAt(now, rpc.NudgeInputStatusOK, rpc.NudgeHealthReasonNone)
+	case rpc.ReconStatusUnapproved:
+		return nudgeHealthAt(now, rpc.NudgeInputStatusUnapproved, rpc.NudgeHealthReasonPolicyUnapproved)
+	case rpc.ReconStatusUnavailable:
+		return nudgeHealthAt(now, rpc.NudgeInputStatusUnavailable, rpc.NudgeHealthReasonSourceUnavailable)
+	default:
+		return nudgeHealthAt(now, rpc.NudgeInputStatusError, rpc.NudgeHealthReasonEvaluationError)
+	}
+}
+
+// composeInactiveNudges fills the source health while the policy's process
+// reminders are off. No candidate is raised; the capital and reconciliation
+// evidence is still reported.
+func (s *Server) composeInactiveNudges(ctx context.Context, result *rpc.NudgesSnapshotResult, authority nudgeAuthorityState, now time.Time) error {
+	inactive := nudgeHealthAt(now, rpc.NudgeInputStatusInactive, rpc.NudgeHealthReasonProcessRemindersNotEnabled)
+	result.SourceHealth.Cadence = inactive
+	result.SourceHealth.ConfirmedFlow = inactive
+	if authority.pinsReadable {
+		result.SourceHealth.Pins = nudgeHealthAt(now, rpc.NudgeInputStatusOK, rpc.NudgeHealthReasonNone)
+	}
+	if s.policies.riskCapital == nil {
+		return nil
+	}
+	result.SourceHealth.Capital = nudgeCapitalHealth(authority.report.Capital, now)
+	report, err := s.buildReconReportContext(ctx)
+	if err != nil {
+		return err
+	}
+	result.Reconciliation = &report.Automation
+	result.SourceHealth.Reconciliation = nudgeReconciliationHealth(authority.policy, report, now)
+	return nil
+}
+
+// composeNudgePins raises the policy-drift candidate when a pinned policy
+// differs from the live one and the policy requires sign-off.
+func composeNudgePins(result *rpc.NudgesSnapshotResult, authority nudgeAuthorityState, now time.Time) {
+	inventory := authority.report.Inventory
+	var mismatches []risk.NudgePinMismatch
+	for _, pin := range inventory {
+		switch pin.Status {
+		case "match":
+		case "drift":
+			mismatches = append(mismatches, risk.NudgePinMismatch{
+				Policy: pin.Policy, PinnedID: pin.PinnedID, PinnedVersion: pin.PinnedVersion,
+				LiveID: pin.LiveID, LiveVersion: pin.LiveVersion,
+			})
+		}
+	}
+	if authority.pinsReadable {
+		result.SourceHealth.Pins = nudgeHealthAt(now, rpc.NudgeInputStatusOK, rpc.NudgeHealthReasonNone)
+	} else {
+		result.SourceHealth.Pins = nudgeHealthAt(now, rpc.NudgeInputStatusUnavailable, rpc.NudgeHealthReasonSourceUnavailable)
+	}
+	if authority.pinsReadable && authority.policy.SignoffRequired() {
+		if candidate := risk.EvaluatePolicyDrift(mismatches, stableNudgeTime(authority.loadedAt, now)); candidate != nil {
+			result.Candidates = append(result.Candidates, rpcNudgeCandidate(candidate))
+		}
+	}
+}
+
+// composeNudgeCapital grades the capital evidence and raises the candidates
+// that rest on it: the drawdown latch, the shadow observation and a
+// reconciliation coming due.
+func (s *Server) composeNudgeCapital(result *rpc.NudgesSnapshotResult, authority nudgeAuthorityState, now time.Time) {
+	policy, capital := authority.policy, authority.report.Capital
+	result.SourceHealth.Capital = nudgeCapitalHealth(capital, now)
+	latchOpen, latchEpisode, latchedAt := authority.capitalNudge.LatchOpen, authority.capitalNudge.Episode, authority.capitalNudge.OccurredAt
+	if candidate := risk.EvaluateDrawdownLatched(latchEpisode, latchOpen, latchedAt); candidate != nil {
+		result.Candidates = append(result.Candidates, rpcNudgeCandidate(candidate))
+		if result.Context == nil {
+			result.Context = &rpc.NudgeSnapshotContext{}
+		}
+		result.Context.Drawdown = &rpc.NudgeDrawdownSummary{Tier: rpc.NudgeDrawdownTierBlock, ConsumedPct: capital.ConsumedPct}
+	}
+	if s.policies.nudges != nil {
+		if candidate, count := s.policies.nudges.shadowObservation(authority.policyIdentity, latchEpisode, latchOpen); candidate != nil {
+			result.Candidates = append(result.Candidates, rpcNudgeCandidate(candidate))
+			if result.Context == nil {
+				result.Context = &rpc.NudgeSnapshotContext{}
+			}
+			result.Context.Shadow = &rpc.NudgeShadowSummary{Count: count}
+		}
+	}
+	clock := s.policies.riskCapital.UnreconciledClockForScope(policy, now, authority.scope)
+	if authority.cadenceEligible && clock.Approved && !clock.Deadline.IsZero() {
+		if candidate := risk.EvaluateReconcileDue(risk.ReconcileDueInput{
+			Now: now, Deadline: clock.Deadline,
+			WarningDays: new(policy.Cadence.ResolvedReconcileWarningDays()),
+		}); candidate != nil {
+			result.Candidates = append(result.Candidates, rpcNudgeCandidate(candidate))
+		}
+	}
+}
+
+// composeNudgeConfirmedFlow grades the coverage of confirmed cash movements
+// against the reconciliation report they come from.
+func (s *Server) composeNudgeConfirmedFlow(ctx context.Context, result *rpc.NudgesSnapshotResult, authority nudgeAuthorityState, report *rpc.ReconResult, currentConfirmed []string) error {
+	policy, now := authority.policy, result.AsOf
+	if !authority.confirmedFlowEligible {
+		result.SourceHealth.ConfirmedFlow = nudgeHealthAt(now, rpc.NudgeInputStatusInactive, rpc.NudgeHealthReasonProcessRemindersNotEnabled)
+	} else if s.policies.nudges != nil && s.policies.nudges.healthOK() {
+		coverage, _, established, err := s.policies.nudges.confirmedSnapshotContext(ctx, currentConfirmed)
+		if err != nil {
+			return err
+		}
+		if established {
+			result.ConfirmedFlowCoverage = coverage
+			switch {
+			case report == nil || report.Status == rpc.ReconStatusUnavailable:
+				result.SourceHealth.ConfirmedFlow = nudgeHealthAt(now, rpc.NudgeInputStatusUnavailable, rpc.NudgeHealthReasonSourceUnavailable)
+			case report.Status != rpc.ReconStatusActive:
+				result.SourceHealth.ConfirmedFlow = nudgeHealthAt(now, rpc.NudgeInputStatusError, rpc.NudgeHealthReasonEvaluationError)
+			case reconReportStale(policy, report, now):
+				result.SourceHealth.ConfirmedFlow = nudgeHealthAt(now, rpc.NudgeInputStatusStale, rpc.NudgeHealthReasonEvidenceStale)
+			default:
+				// Statement-confirmed cash movements emit NO candidate: the
+				// statement is the confirmation, the capital state has already
+				// credited the flow, and the journal remembers it permanently.
+				// The daily brief's capital-events row carries the awareness.
+				// Nothing the authority already
+				// proved may stand as a pending confirmation, however briefly.
+				result.SourceHealth.ConfirmedFlow = nudgeHealthAt(now, rpc.NudgeInputStatusOK, rpc.NudgeHealthReasonNone)
+			}
+		}
+	} else if s.policies.nudges != nil {
+		result.SourceHealth.ConfirmedFlow = nudgeHealthAt(now, rpc.NudgeInputStatusError, rpc.NudgeHealthReasonEvaluationError)
+	}
+	return nil
 }
 
 func stableNudgeTime(preferred, fallback time.Time) time.Time {
