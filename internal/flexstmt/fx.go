@@ -138,6 +138,9 @@ func readInterestEvidence(raw fxRawStatement, st Statement, f *FXSnapshot) {
 	read(raw.Cash, "endingSettledCash", f.SettledEnd)
 }
 
+// buildFXSnapshot proves st's native currency book into f, one native section
+// at a time. It returns the first reason the day cannot be certified, leaving
+// in f what was read until then.
 func buildFXSnapshot(raw fxRawStatement, st Statement, f *FXSnapshot) error {
 	if raw.NAV == nil || raw.Cash == nil || raw.Positions == nil || raw.Interest == nil || raw.Trades == nil || raw.CashTransactions == nil || raw.Transfers == nil || raw.CorporateActions == nil {
 		return fmt.Errorf("daily_fx_sections_missing")
@@ -150,18 +153,74 @@ func buildFXSnapshot(raw fxRawStatement, st Statement, f *FXSnapshot) error {
 	if len(raw.CorporateActions.Rows) != 0 {
 		return fmt.Errorf("corporate_action_requires_review")
 	}
-	checkRow := func(row fxNode) error {
-		if a := row.text("accountId"); a != "" && a != st.AccountID {
-			return fmt.Errorf("fx_account_scope_mismatch")
-		}
-		if row.text("model") != "" {
-			return fmt.Errorf("fx_model_scope_unsupported")
-		}
-		return nil
+	proof := &fxBookProof{raw: raw, st: &st, f: f, loans: map[string]float64{}, positionTotals: map[string]float64{}, ledger: map[string]float64{}}
+	if err := proof.readNAV(); err != nil {
+		return err
 	}
+	if err := proof.readRates(); err != nil {
+		return err
+	}
+	if err := proof.readCashAndInterest(); err != nil {
+		return err
+	}
+	if err := proof.readLoans(); err != nil {
+		return err
+	}
+	if err := proof.readCollateral(); err != nil {
+		return err
+	}
+	if err := proof.readPositions(); err != nil {
+		return err
+	}
+	if err := proof.readTrades(); err != nil {
+		return err
+	}
+	if err := proof.readCashEvents(); err != nil {
+		return err
+	}
+	if err := proof.reconcileCash(); err != nil {
+		return err
+	}
+	if err := proof.reconcileNAVComponents(); err != nil {
+		return err
+	}
+	return proof.reconcileBook()
+}
+
+// fxBookProof is one day's native currency book while its sections are read
+// and reconciled. Each step relies on the ones before it: the base currency
+// comes from the NAV, translated values from the rates, and the closing
+// checks from everything read.
+type fxBookProof struct {
+	raw fxRawStatement
+	st  *Statement
+	f   *FXSnapshot
+	// loans is the native collateral owed back on open loans, by currency.
+	loans map[string]float64
+	// positionTotals is the base value of the open positions by asset category.
+	positionTotals map[string]float64
+	// ledger is the day's explained cash movement by currency.
+	ledger map[string]float64
+}
+
+// checkRow refuses a row of another account or of an advisor model.
+func (p *fxBookProof) checkRow(row fxNode) error {
+	if a := row.text("accountId"); a != "" && a != p.st.AccountID {
+		return fmt.Errorf("fx_account_scope_mismatch")
+	}
+	if row.text("model") != "" {
+		return fmt.Errorf("fx_model_scope_unsupported")
+	}
+	return nil
+}
+
+// readNAV takes the day's net asset value, its base currency and the latest
+// earlier reporting day. All three must be present.
+func (p *fxBookProof) readNAV() error {
+	f := p.f
 	seenNAV := map[string]bool{}
-	for _, row := range raw.NAV.Rows {
-		if err := checkRow(row); err != nil {
+	for _, row := range p.raw.NAV.Rows {
+		if err := p.checkRow(row); err != nil {
 			return err
 		}
 		if seenNAV[row.text("reportDate")] {
@@ -187,57 +246,36 @@ func buildFXSnapshot(raw fxRawStatement, st Statement, f *FXSnapshot) error {
 	if f.BaseCurrency == "" || f.PreviousDay == "" {
 		return fmt.Errorf("nav_currency_or_boundary_missing")
 	}
+	return nil
+}
+
+// readRates takes the day's rates to the base currency and refuses two
+// different rates for one currency.
+func (p *fxBookProof) readRates() error {
+	f := p.f
 	f.Rates[f.BaseCurrency] = 1
-	for _, rate := range st.FXRates {
-		if rate.ToCurrency == f.BaseCurrency && rate.Date.Equal(st.ToDate) && rate.Rate != nil && *rate.Rate > 0 {
+	for _, rate := range p.st.FXRates {
+		if rate.ToCurrency == f.BaseCurrency && rate.Date.Equal(p.st.ToDate) && rate.Rate != nil && *rate.Rate > 0 {
 			if old, ok := f.Rates[rate.FromCurrency]; ok && math.Abs(old-*rate.Rate) > 1e-12 {
 				return fmt.Errorf("conflicting_daily_fx_rate")
 			}
 			f.Rates[rate.FromCurrency] = *rate.Rate
 		}
 	}
-	addBalance := func(section *fxSection, startKey, endKey string, starts, ends map[string]float64) error {
-		seen := map[string]bool{}
-		for _, row := range section.Rows {
-			if err := checkRow(row); err != nil {
-				return err
-			}
-			c := strings.ToUpper(row.text("currency"))
-			if c == "BASE_SUMMARY" {
-				continue
-			}
-			if c == "" || seen[c] {
-				return fmt.Errorf("fx_duplicate_or_missing_currency")
-			}
-			seen[c] = true
-			from, e1 := parseFlexDate(row.text("fromDate"))
-			to, e2 := parseFlexDate(row.text("toDate"))
-			if e1 != nil || e2 != nil || !from.Equal(st.ToDate) || !to.Equal(st.ToDate) {
-				return fmt.Errorf("fx_balance_date_mismatch")
-			}
-			a, e1 := row.number(startKey)
-			b, e2 := row.number(endKey)
-			if e1 != nil || e2 != nil {
-				return fmt.Errorf("fx_balance_value_missing")
-			}
-			starts[c], ends[c] = a, b
-			f.Book[c] += b
-			if c != f.BaseCurrency && b != 0 {
-				f.ClosingForeign = true
-			}
-			if c != f.BaseCurrency && (a != 0 || b != 0) {
-				f.Foreign = true
-			}
-		}
-		return nil
-	}
-	if err := addBalance(raw.Cash, "startingCash", "endingCash", f.CashStart, f.CashEnd); err != nil {
+	return nil
+}
+
+// readCashAndInterest books the cash and accrual balances, proves each
+// accrual movement, and requires at least one native cash balance.
+func (p *fxBookProof) readCashAndInterest() error {
+	f := p.f
+	if err := p.addBalance(p.raw.Cash, "startingCash", "endingCash", f.CashStart, f.CashEnd); err != nil {
 		return err
 	}
-	if err := addBalance(raw.Interest, "startingAccrualBalance", "endingAccrualBalance", f.InterestStart, f.InterestEnd); err != nil {
+	if err := p.addBalance(p.raw.Interest, "startingAccrualBalance", "endingAccrualBalance", f.InterestStart, f.InterestEnd); err != nil {
 		return err
 	}
-	for _, row := range raw.Interest.Rows {
+	for _, row := range p.raw.Interest.Rows {
 		if row.text("currency") == "BASE_SUMMARY" {
 			continue
 		}
@@ -252,37 +290,88 @@ func buildFXSnapshot(raw fxRawStatement, st Statement, f *FXSnapshot) error {
 	if len(f.CashEnd) == 0 {
 		return fmt.Errorf("native_cash_balances_missing")
 	}
-	// Lending collateral is an asset with a matching return obligation.
-	// Prove the pair in each native currency; a zero base sum alone is unsafe.
-	loans := map[string]float64{}
-	if raw.Lending != nil {
-		seen := map[string]bool{}
-		for _, row := range raw.Lending.Rows {
-			if err := checkRow(row); err != nil {
-				return err
-			}
-			d, err := parseFlexDate(row.text("date"))
-			if err != nil || !d.Equal(st.ToDate) {
-				return fmt.Errorf("lending_date_mismatch")
-			}
-			id := row.text("slbTransactionId")
-			if id == "" || seen[id] {
-				return fmt.Errorf("lending_identity_missing_or_duplicate")
-			}
-			seen[id] = true
-			if typ := row.text("type"); typ != "ManagedLoan" && typ != "DirectLoan" {
-				return fmt.Errorf("native_borrow_requires_review")
-			}
-			c := row.text("currency")
-			amount, e1 := row.number("collateralAmount")
-			quantity, e2 := row.number("quantity")
-			if c == "" || e1 != nil || e2 != nil || amount <= 0 || quantity >= 0 {
-				return fmt.Errorf("native_lending_units_missing")
-			}
-			loans[c] += amount
+	return nil
+}
+
+// addBalance books one section's opening and closing balance per native
+// currency; each currency appears once and covers exactly the day.
+func (p *fxBookProof) addBalance(section *fxSection, startKey, endKey string, starts, ends map[string]float64) error {
+	f := p.f
+	seen := map[string]bool{}
+	for _, row := range section.Rows {
+		if err := p.checkRow(row); err != nil {
+			return err
+		}
+		c := strings.ToUpper(row.text("currency"))
+		if c == "BASE_SUMMARY" {
+			continue
+		}
+		if c == "" || seen[c] {
+			return fmt.Errorf("fx_duplicate_or_missing_currency")
+		}
+		seen[c] = true
+		from, e1 := parseFlexDate(row.text("fromDate"))
+		to, e2 := parseFlexDate(row.text("toDate"))
+		if e1 != nil || e2 != nil || !from.Equal(p.st.ToDate) || !to.Equal(p.st.ToDate) {
+			return fmt.Errorf("fx_balance_date_mismatch")
+		}
+		a, e1 := row.number(startKey)
+		b, e2 := row.number(endKey)
+		if e1 != nil || e2 != nil {
+			return fmt.Errorf("fx_balance_value_missing")
+		}
+		starts[c], ends[c] = a, b
+		f.Book[c] += b
+		if c != f.BaseCurrency && b != 0 {
+			f.ClosingForeign = true
+		}
+		if c != f.BaseCurrency && (a != 0 || b != 0) {
+			f.Foreign = true
 		}
 	}
-	for _, row := range raw.Cash.Rows {
+	return nil
+}
+
+// readLoans totals the collateral of the open loans per native currency.
+// Lending collateral is an asset with a matching return obligation: the pair
+// is proved in each native currency, a zero base sum alone is unsafe.
+func (p *fxBookProof) readLoans() error {
+	if p.raw.Lending == nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	for _, row := range p.raw.Lending.Rows {
+		if err := p.checkRow(row); err != nil {
+			return err
+		}
+		d, err := parseFlexDate(row.text("date"))
+		if err != nil || !d.Equal(p.st.ToDate) {
+			return fmt.Errorf("lending_date_mismatch")
+		}
+		id := row.text("slbTransactionId")
+		if id == "" || seen[id] {
+			return fmt.Errorf("lending_identity_missing_or_duplicate")
+		}
+		seen[id] = true
+		if typ := row.text("type"); typ != "ManagedLoan" && typ != "DirectLoan" {
+			return fmt.Errorf("native_borrow_requires_review")
+		}
+		c := row.text("currency")
+		amount, e1 := row.number("collateralAmount")
+		quantity, e2 := row.number("quantity")
+		if c == "" || e1 != nil || e2 != nil || amount <= 0 || quantity >= 0 {
+			return fmt.Errorf("native_lending_units_missing")
+		}
+		p.loans[c] += amount
+	}
+	return nil
+}
+
+// readCollateral books each currency's cash collateral net of the loans it
+// secures and refuses collateral or loans without their counterpart.
+func (p *fxBookProof) readCollateral() error {
+	f := p.f
+	for _, row := range p.raw.Cash.Rows {
 		c := row.text("currency")
 		if c == "BASE_SUMMARY" {
 			continue
@@ -296,14 +385,14 @@ func buildFXSnapshot(raw fxRawStatement, st Statement, f *FXSnapshot) error {
 		if a < 0 || b < 0 || math.Abs(b-a-movement) > .02 {
 			return fmt.Errorf("native_collateral_movement_does_not_reconcile")
 		}
-		if (a != 0 || b != 0) && raw.Lending == nil {
+		if (a != 0 || b != 0) && p.raw.Lending == nil {
 			return fmt.Errorf("native_lending_section_missing")
 		}
-		if math.Abs(b-loans[c]) > .02 {
+		if math.Abs(b-p.loans[c]) > .02 {
 			return fmt.Errorf("native_lending_collateral_pair_does_not_reconcile")
 		}
 		f.CollateralStart[c], f.CollateralEnd[c] = a, b
-		f.Book[c] += b - loans[c]
+		f.Book[c] += b - p.loans[c]
 		if c != f.BaseCurrency && (a != 0 || b != 0) {
 			f.Foreign = true
 		}
@@ -311,15 +400,21 @@ func buildFXSnapshot(raw fxRawStatement, st Statement, f *FXSnapshot) error {
 			f.ClosingForeign = true
 		}
 	}
-	for c, amount := range loans {
+	for c, amount := range p.loans {
 		if _, ok := f.CollateralEnd[c]; !ok && amount != 0 {
 			return fmt.Errorf("lending_collateral_currency_missing")
 		}
 	}
-	positionTotals := map[string]float64{}
+	return nil
+}
+
+// readPositions books each open position's native value, which must equal
+// its quantity, multiplier and mark.
+func (p *fxBookProof) readPositions() error {
+	f := p.f
 	seenPositions := map[string]bool{}
-	for _, row := range raw.Positions.Rows {
-		if err := checkRow(row); err != nil {
+	for _, row := range p.raw.Positions.Rows {
+		if err := p.checkRow(row); err != nil {
 			return err
 		}
 		if strings.ToUpper(row.text("levelOfDetail")) != "SUMMARY" {
@@ -329,7 +424,7 @@ func buildFXSnapshot(raw fxRawStatement, st Statement, f *FXSnapshot) error {
 			return fmt.Errorf("native_position_category_requires_review")
 		}
 		day, err := parseFlexDate(row.text("reportDate"))
-		if err != nil || !day.Equal(st.ToDate) {
+		if err != nil || !day.Equal(p.st.ToDate) {
 			return fmt.Errorf("position_date_mismatch")
 		}
 		id := row.text("conid")
@@ -344,21 +439,26 @@ func buildFXSnapshot(raw fxRawStatement, st Statement, f *FXSnapshot) error {
 		}
 		q, e1 := row.number("position")
 		m, e2 := row.number("multiplier")
-		p, e3 := row.number("markPrice")
-		if e1 != nil || e2 != nil || e3 != nil || m <= 0 || math.Abs(v-q*m*p) > .02 {
+		mark, e3 := row.number("markPrice")
+		if e1 != nil || e2 != nil || e3 != nil || m <= 0 || math.Abs(v-q*m*mark) > .02 {
 			return fmt.Errorf("position_value_does_not_reconcile")
 		}
-		positionTotals[row.text("assetCategory")] += v * f.Rates[c]
+		p.positionTotals[row.text("assetCategory")] += v * f.Rates[c]
 		f.Book[c] += v
 		if c != f.BaseCurrency && q != 0 {
 			f.ClosingForeign = true
 			f.Foreign = true
 		}
 	}
-	ledger := map[string]float64{}
+	return nil
+}
+
+// readTrades adds each execution's proceeds, taxes and commission to the
+// ledger, and a currency conversion's bought side with them.
+func (p *fxBookProof) readTrades() error {
 	seenTrades := map[string]bool{}
-	for _, row := range raw.Trades.Rows {
-		if err := checkRow(row); err != nil {
+	for _, row := range p.raw.Trades.Rows {
+		if err := p.checkRow(row); err != nil {
 			return err
 		}
 		if strings.ToUpper(row.text("levelOfDetail")) != "EXECUTION" {
@@ -370,7 +470,7 @@ func buildFXSnapshot(raw fxRawStatement, st Statement, f *FXSnapshot) error {
 		}
 		seenTrades[id] = true
 		day, err := parseFlexDate(row.text("reportDate"))
-		if err != nil || !day.Equal(st.ToDate) {
+		if err != nil || !day.Equal(p.st.ToDate) {
 			return fmt.Errorf("trade_date_mismatch")
 		}
 		proceeds, ep := row.number("proceeds")
@@ -381,36 +481,52 @@ func buildFXSnapshot(raw fxRawStatement, st Statement, f *FXSnapshot) error {
 		if ep != nil || et != nil || ec != nil || c == "" || cc == "" {
 			return fmt.Errorf("trade_cash_units_missing")
 		}
-		ledger[c] += proceeds + taxes
-		ledger[cc] += commission
-		if c != f.BaseCurrency {
-			f.Foreign = true
+		p.ledger[c] += proceeds + taxes
+		p.ledger[cc] += commission
+		if c != p.f.BaseCurrency {
+			p.f.Foreign = true
 		}
 		if row.text("assetCategory") != "CASH" {
 			continue
 		}
-		pair := strings.Split(row.text("symbol"), ".")
-		q, e1 := row.number("quantity")
-		p, e2 := row.number("proceeds")
-		price, e3 := row.number("tradePrice")
-		tax, e4 := row.number("taxes")
-		if len(pair) != 2 || pair[1] != row.text("currency") || e1 != nil || e2 != nil || e3 != nil || e4 != nil || tax != 0 || math.Abs(p+q*price) > .02 {
-			return fmt.Errorf("fx_conversion_units_unproved")
-		}
-		ledger[pair[0]] += q
-		f.Conversion[pair[0]] += q
-		f.Conversion[pair[1]] += p
-		if q != 0 {
-			f.Foreign = true
+		if err := p.addConversion(row); err != nil {
+			return err
 		}
 	}
+	return nil
+}
+
+// addConversion books both sides of one currency trade. Its pair, quantity,
+// price and proceeds must agree and it carries no tax.
+func (p *fxBookProof) addConversion(row fxNode) error {
+	pair := strings.Split(row.text("symbol"), ".")
+	q, e1 := row.number("quantity")
+	proceeds, e2 := row.number("proceeds")
+	price, e3 := row.number("tradePrice")
+	tax, e4 := row.number("taxes")
+	if len(pair) != 2 || pair[1] != row.text("currency") || e1 != nil || e2 != nil || e3 != nil || e4 != nil || tax != 0 || math.Abs(proceeds+q*price) > .02 {
+		return fmt.Errorf("fx_conversion_units_unproved")
+	}
+	p.ledger[pair[0]] += q
+	p.f.Conversion[pair[0]] += q
+	p.f.Conversion[pair[1]] += proceeds
+	if q != 0 {
+		p.f.Foreign = true
+	}
+	return nil
+}
+
+// readCashEvents adds each classified cash event to the ledger, and a
+// deposit or withdrawal to the external flows at its own stated rate.
+func (p *fxBookProof) readCashEvents() error {
+	f := p.f
 	seenCash := map[string]bool{}
-	for _, row := range raw.CashTransactions.Rows {
-		if err := checkRow(row); err != nil {
+	for _, row := range p.raw.CashTransactions.Rows {
+		if err := p.checkRow(row); err != nil {
 			return err
 		}
 		day, err := parseFlexDate(row.text("reportDate"))
-		if err != nil || !day.Equal(st.ToDate) {
+		if err != nil || !day.Equal(p.st.ToDate) {
 			return fmt.Errorf("cash_event_date_mismatch")
 		}
 		id := row.text("transactionID")
@@ -423,7 +539,7 @@ func buildFXSnapshot(raw fxRawStatement, st Statement, f *FXSnapshot) error {
 		if c == "" || ea != nil {
 			return fmt.Errorf("cash_event_units_missing")
 		}
-		ledger[c] += a
+		p.ledger[c] += a
 		typ := row.text("type")
 		if typ != "Deposits/Withdrawals" && !knownNonFlowTypes[typ] {
 			return fmt.Errorf("unclassified_cash_event")
@@ -441,7 +557,14 @@ func buildFXSnapshot(raw fxRawStatement, st Statement, f *FXSnapshot) error {
 			f.Foreign = true
 		}
 	}
-	for _, row := range raw.Cash.Rows {
+	return nil
+}
+
+// reconcileCash proves every currency's cash movement from the ledger and
+// refuses a ledger currency without a cash balance.
+func (p *fxBookProof) reconcileCash() error {
+	f := p.f
+	for _, row := range p.raw.Cash.Rows {
 		c := row.text("currency")
 		if c == "BASE_SUMMARY" {
 			continue
@@ -450,19 +573,26 @@ func buildFXSnapshot(raw fxRawStatement, st Statement, f *FXSnapshot) error {
 		if err != nil {
 			return fmt.Errorf("cash_sales_tax_missing")
 		}
-		if math.Abs(f.CashEnd[c]-f.CashStart[c]-ledger[c]-tax) > .02 {
+		if math.Abs(f.CashEnd[c]-f.CashStart[c]-p.ledger[c]-tax) > .02 {
 			return fmt.Errorf("native_cash_movement_does_not_reconcile")
 		}
-		delete(ledger, c)
+		delete(p.ledger, c)
 	}
-	for _, v := range ledger {
+	for _, v := range p.ledger {
 		if math.Abs(v) > .02 {
 			return fmt.Errorf("cash_ledger_currency_missing")
 		}
 	}
-	for _, row := range raw.NAV.Rows {
+	return nil
+}
+
+// reconcileNAVComponents proves each component of the day's NAV from the
+// native book and refuses a day that holds a component the book cannot read.
+func (p *fxBookProof) reconcileNAVComponents() error {
+	f, positionTotals := p.f, p.positionTotals
+	for _, row := range p.raw.NAV.Rows {
 		d, _ := parseFlexDate(row.text("reportDate"))
-		if !d.Equal(st.ToDate) {
+		if !d.Equal(p.st.ToDate) {
 			continue
 		}
 		for _, key := range []string{"ipoSubscription", "slbDirectSecuritiesBorrowed", "commodities", "notes", "dividendAccruals", "liteSurchargeAccruals", "cgtWithholdingAccruals", "incentiveCouponAccruals", "brokerFeesAccrualsComponent", "eventContractInterestAccruals", "marginFinancingChargeAccruals", "softDollars", "forexCfdUnrealizedPl", "cfdUnrealizedPl", "physDel", "crypto", "bondInterestAccrualsComponent", "fdicInsuredAccountInterestAccrualsComponent"} {
@@ -478,7 +608,7 @@ func buildFXSnapshot(raw fxRawStatement, st Statement, f *FXSnapshot) error {
 		for c, amount := range f.CollateralEnd {
 			checks["slbCashCollateral"] += amount * f.Rates[c]
 		}
-		for c, amount := range loans {
+		for c, amount := range p.loans {
 			checks["slbDirectSecuritiesLent"] -= amount * f.Rates[c]
 		}
 		for c, v := range f.CashEnd {
@@ -494,6 +624,13 @@ func buildFXSnapshot(raw fxRawStatement, st Statement, f *FXSnapshot) error {
 			}
 		}
 	}
+	return nil
+}
+
+// reconcileBook proves that the whole native book, translated at the day's
+// rates, is the reported NAV.
+func (p *fxBookProof) reconcileBook() error {
+	f := p.f
 	translated := 0.0
 	for c, b := range f.Book {
 		x, ok := f.Rates[c]
