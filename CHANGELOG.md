@@ -2,6 +2,25 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
+## v4.4.0 — 2026-12-22 14:15 CET
+
+### What's new
+
+- You can now see how much room is left before a limit, in JSON output. A rule that reports one measured value shows `remaining_room`, the distance to its next limit (negative once past the last one), and `consumed_pct` where the limit is a maximum. Some rules show it only once a limit is reached. The brief and the risk policy report show the distance to the drawdown warning and block levels, in percentage points and for the block level also in money. Missing or partial readings get no figure. No limit changed.
+- The decision scorecard now shows what an option result would look like by luck alone, next to how far the stock moved compared with what the option price implied. The average option result also says how many separate groups of trades its range rests on; with fewer than two, no range is printed.
+- Go programs that use `pkg/canary` can be told when something changed with `SubscribeRevisions` instead of polling, and can read market, planning, lending and short-interest data without starting a CLI process. The client can now also change the watchlist and the holding locks. No new call sends an order, but changing holding locks can change which automatic orders are allowed.
+
+### Fixed
+
+- About one queued order in 64 could not be cancelled or looked up by its ID, because the ID began with a dash and the command line read it as an option; the order stayed queued and could still be sent. New IDs never begin with a dash. This affects every release since v3.14.0. For an order queued before this version, put `--` before the ID or cancel all queued orders. Nothing you relied on changed.
+- Earnings dates from IBKR were marked out of date or in conflict with an old Nasdaq date while Nasdaq refused requests. Accounts entitled to IBKR's calendar now keep using its dates, and the refusal is still shown (#149). If IBKR then reports no date for a company, that answer is accepted, so an earnings rule can be assessed where it was unknown. Other accounts still depend on Nasdaq.
+- The currency-history download kept retrying an expired Flex token until IBKR refused all Flex requests, even with a new token. It now stops until you restart Canary or start the download yourself. After IBKR's code 1025 (too many failed attempts), automatic Flex requests wait six hours, and the setup and status texts tell you to wait.
+
+### Changed
+
+- Option results in the scorecard are measured from one market close to another, for the option and the stock alike: from the close on the entry day to the last close of the period, or the last one before an earlier exit. Part of the reading used to start at the fill price, so earlier option figures are not comparable. Without a statement price for the entry day the result is unknown. After the upgrade the scorecard is rebuilt and shows as incomplete until that finishes.
+- The scorecard now prints how many weeks are still ahead before a result can be judged (`weeks_remaining` in JSON). It used to print the whole span, including weeks already counted.
+
 ## v4.3.1 — 2026-12-21 13:10 CET
 
 ### What's new
