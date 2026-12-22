@@ -4,9 +4,10 @@
 package cli
 
 import (
-	"github.com/osauer/canary/v4/internal/rpc"
 	"strings"
 	"testing"
+
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 func TestUnprovenExecutionVisibilityDoesNotClaimOwnOnly(t *testing.T) {

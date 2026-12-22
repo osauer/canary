@@ -7,9 +7,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"github.com/osauer/canary/v4/internal/rpc"
 	"strings"
 	"testing"
+
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 type statusExitConn struct{ connected bool }

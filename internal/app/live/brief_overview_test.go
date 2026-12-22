@@ -4,8 +4,9 @@
 package live
 
 import (
-	"github.com/osauer/canary/v4/internal/rpc"
 	"testing"
+
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 func TestBriefOverviewSnapshotCloneDoesNotAliasServedRuns(t *testing.T) {

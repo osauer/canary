@@ -6,9 +6,10 @@ package stress
 import (
 	"context"
 	"fmt"
+	"time"
+
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
-	"time"
 )
 
 // FetchStress reads the daemon's portfolio Stress assessment. The daemon

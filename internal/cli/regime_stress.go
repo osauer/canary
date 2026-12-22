@@ -7,9 +7,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/osauer/canary/v4/internal/risk"
 	"slices"
 	"strings"
+
+	"github.com/osauer/canary/v4/internal/risk"
 
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"

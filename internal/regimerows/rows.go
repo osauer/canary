@@ -11,9 +11,10 @@ package regimerows
 
 import (
 	"fmt"
-	"github.com/osauer/canary/v4/internal/rpc"
 	"strings"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // Spec thresholds, baked from docs/docs/internals/regime-dashboard.md, that

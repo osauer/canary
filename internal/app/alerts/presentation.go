@@ -4,8 +4,9 @@
 package alerts
 
 import (
-	"github.com/osauer/canary/v4/internal/rpc"
 	"strings"
+
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // Presentation is fixed app-authored copy selected only by the daemon's

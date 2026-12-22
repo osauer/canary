@@ -5,6 +5,7 @@ package daemonclient
 
 import (
 	"context"
+
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
 )

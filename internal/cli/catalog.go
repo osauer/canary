@@ -4,8 +4,9 @@
 package cli
 
 import (
-	"github.com/osauer/canary/v4/internal/rpc"
 	"slices"
+
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // GuardClass describes whether a command is read-only, changes local state, or

@@ -5,8 +5,9 @@ package cli
 
 import (
 	"bytes"
-	"github.com/osauer/canary/v4/internal/rpc"
 	"testing"
+
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 func TestCurrencySettlementProbeExplicitOneShotJSON(t *testing.T) {

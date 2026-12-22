@@ -4,10 +4,11 @@
 package apphttp
 
 import (
-	"github.com/osauer/canary/v4/internal/app/daemonclient"
-	"github.com/osauer/canary/v4/internal/rpc"
 	nethttp "net/http"
 	"strconv"
+
+	"github.com/osauer/canary/v4/internal/app/daemonclient"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 func (h *handler) handleDataHealth(w nethttp.ResponseWriter, r *nethttp.Request) {

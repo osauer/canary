@@ -4,10 +4,11 @@
 package apphttp
 
 import (
-	"github.com/osauer/canary/v4/internal/app/state"
-	"github.com/osauer/canary/v4/internal/rpc"
 	nethttp "net/http"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/app/state"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // App status route and schema constants define the local operator contract.

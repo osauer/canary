@@ -9,8 +9,9 @@ import (
 	"encoding/json"
 	"errors"
 
-	"github.com/osauer/canary/v4/internal/rpc"
 	"strings"
+
+	"github.com/osauer/canary/v4/internal/rpc"
 
 	"testing"
 	"time"

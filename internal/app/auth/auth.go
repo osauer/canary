@@ -21,12 +21,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/osauer/canary/v4/internal/app/state"
 	"maps"
 	"math/big"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/app/state"
 )
 
 // SessionTTL is the lifetime of an in-memory bearer session minted after

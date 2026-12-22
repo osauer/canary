@@ -7,8 +7,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"github.com/osauer/canary/v4/internal/rpc"
 	"testing"
+
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 type shortInterestConn struct {

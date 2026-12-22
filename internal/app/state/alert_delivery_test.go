@@ -7,12 +7,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"github.com/osauer/canary/v4/internal/rpc"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
+
+	"github.com/osauer/canary/v4/internal/rpc"
 
 	"testing"
 	"time"

@@ -6,9 +6,10 @@ package cli
 import (
 	"context"
 	"fmt"
+	"strings"
+
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
-	"strings"
 )
 
 func runShortInterest(ctx context.Context, env *Env, args []string) int {

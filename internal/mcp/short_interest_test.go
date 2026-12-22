@@ -5,9 +5,10 @@ package mcp
 
 import (
 	"encoding/json"
-	"github.com/osauer/canary/v4/internal/rpc"
 	"reflect"
 	"testing"
+
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 func TestShortInterestToolReadOnlyAndScope(t *testing.T) {

@@ -6,6 +6,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+
 	"github.com/osauer/canary/v4/internal/dial"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"

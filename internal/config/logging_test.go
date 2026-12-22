@@ -4,12 +4,13 @@
 package config
 
 import (
-	"github.com/osauer/canary/v4/internal/marketcal"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/marketcal"
 )
 
 func TestGatewayLoggingConfig(t *testing.T) {

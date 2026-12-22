@@ -8,11 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
+
 	"github.com/osauer/canary/v4/internal/dial"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
 	"github.com/osauer/canary/v4/internal/stress"
-	"time"
 )
 
 // Client is the app host's typed daemon capability surface. Implementations

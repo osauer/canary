@@ -13,12 +13,13 @@ import (
 	"reflect"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/cli"
-	"github.com/osauer/canary/v4/internal/dial"
-	"github.com/osauer/canary/v4/internal/rpc"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/osauer/canary/v4/internal/cli"
+	"github.com/osauer/canary/v4/internal/dial"
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 func TestParity(t *testing.T) {
