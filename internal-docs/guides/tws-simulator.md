@@ -154,7 +154,7 @@ from a live read belongs in an untracked temp file, never in Git.
 - A stock the default catalogue already lists (SPY, SYNB) takes the
   catalogue's `con_id`.
 
-For an example, see `pkg/ibkr/twssim/testdata/owner-mix-book.json` (SYN*
+For an example, see `pkg/ibkr/twssim/testdata/example-book.json` (SYN*
 tickers, invented figures).
 
 ## Turnkey showcase demo

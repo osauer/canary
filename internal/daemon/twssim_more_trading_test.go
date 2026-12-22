@@ -111,11 +111,11 @@ func TestSimulatedTWSHandOrderOnAPenceLineIsRefused(t *testing.T) {
 	}
 }
 
-// The example book (owner's asset mix, with a defunct zero-value line on
-// DOLLR4LOT and option rows reporting AMEX): the vertical is grouped at 15
-// units and a unit is previewed.
-func TestSimulatedTWSOwnerMixBook(t *testing.T) {
-	book, err := twssim.LoadBook("../../pkg/ibkr/twssim/testdata/owner-mix-book.json")
+// The example book, with a defunct zero-value line on DOLLR4LOT and option
+// rows reporting AMEX: the vertical is grouped at 15 units and a unit is
+// previewed.
+func TestSimulatedTWSExampleBook(t *testing.T) {
+	book, err := twssim.LoadBook("../../pkg/ibkr/twssim/testdata/example-book.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,13 +132,12 @@ func TestSimulatedTWSOwnerMixBook(t *testing.T) {
 	// The connector marks a symbol inactive only after two such answers in
 	// ten minutes (pkg/ibkr/connector.go:1327-1328), and a fresh session
 	// probes it once, so here it is not yet classified terminal
-	// (handlers.go:813) and the add is held on it; the live book's row is
-	// classified. The answer is recorded for the report.
+	// (handlers.go:813) and the add is held on it.
 	plan := d.plan(synaAdd)
-	t.Logf("stock add on the owner mix: quantity %d, blockers %+v", plan.Quantity, plan.Blockers)
+	t.Logf("stock add on the example book: quantity %d, blockers %+v", plan.Quantity, plan.Blockers)
 	pv, rerr := d.strategyPreview(st, "add", 1, new(8.0))
 	if rerr != nil || !pv.TokenMinted {
-		t.Fatalf("strategy add on the owner mix: %+v", rerr)
+		t.Fatalf("strategy add on the example book: %+v", rerr)
 	}
 }
 

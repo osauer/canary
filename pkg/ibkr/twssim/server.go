@@ -688,7 +688,7 @@ func contractDetailsFields(reqID int, in Instrument) []string {
 }
 
 // optionPositionExchange is the exchange a held option's portfolio row
-// names, as real TWS does (the owner's rows read AMEX); orders route SMART.
+// names, as real TWS does; orders route SMART.
 const optionPositionExchange = "AMEX"
 
 // optionParams answers reqSecDefOptParams: one row of the underlying's

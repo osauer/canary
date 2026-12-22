@@ -271,7 +271,7 @@ func IndexProtectedBook(now time.Time) *Book {
 }
 
 // OptionsBook is [Default] with option chains on SYNA and SYNB and an
-// owner-like option book beside the 100 SYNA shares: three long SYNA calls
+// option book beside the 100 SYNA shares: three long SYNA calls
 // over two expiries, a long SYNA put the shares cover, and a bear put spread
 // on SYNB, 15 units (long the 120 put, short the 110 put, one expiry) that the daemon
 // groups as a strategy. Every figure is invented.

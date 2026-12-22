@@ -31,7 +31,7 @@ func setSessions(t *testing.T, optionsOpen bool) {
 	}
 }
 
-// optionDesk is a simulated desk on the owner-like option book, sessions
+// optionDesk is a simulated desk on the default option book, sessions
 // open unless closed.
 func optionDesk(t *testing.T, book *twssim.Book, optionsOpen bool) (*simDesk, []string) {
 	t.Helper()

@@ -12,8 +12,8 @@ import (
 
 // The committed example book loads: six long calls, two puts and the SYNB
 // bear put spread beside 100 SYNA shares.
-func TestOwnerMixBookLoads(t *testing.T) {
-	b, err := LoadBook("testdata/owner-mix-book.json")
+func TestExampleBookLoads(t *testing.T) {
+	b, err := LoadBook("testdata/example-book.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +38,7 @@ func TestOwnerMixBookLoads(t *testing.T) {
 
 // The loader refuses a real-looking account and any unknown field.
 func TestBookFileIsStrict(t *testing.T) {
-	raw, err := os.ReadFile("testdata/owner-mix-book.json")
+	raw, err := os.ReadFile("testdata/example-book.json")
 	if err != nil {
 		t.Fatal(err)
 	}

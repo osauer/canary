@@ -64,7 +64,7 @@ func strategyLegBlocked(p rpc.TradeProposal) bool {
 	return false
 }
 
-// Seen on a live book: while 15 long puts were held against 15 short puts of
+// While 15 long puts were held against 15 short puts of
 // the same expiry, the protection trim offered a sendable sale of 5 of the
 // long puts alone. A held strategy trades as whole units: the trim proposes
 // units of the spread, and no row of any bucket is a sendable single-leg
