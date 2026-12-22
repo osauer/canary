@@ -2878,24 +2878,16 @@ func stressMarketEventSourceIssues(pos rpc.PositionsResult, events rpc.MarketEve
 
 func stressHasShortStockExposure(pos rpc.PositionsResult) bool {
 	for _, stock := range pos.Stocks {
-		if stressPositionIsStock(stock) && stock.Quantity < 0 {
+		if stock.IsStock() && stock.Quantity < 0 {
 			return true
 		}
 	}
 	for _, group := range pos.ByUnderlying {
-		if group.Stock != nil && stressPositionIsStock(*group.Stock) && group.Stock.Quantity < 0 {
+		if group.Stock != nil && group.Stock.IsStock() && group.Stock.Quantity < 0 {
 			return true
 		}
 	}
 	return false
-}
-
-func stressPositionIsStock(position rpc.PositionView) bool {
-	secType := strings.ToUpper(strings.TrimSpace(position.SecType))
-	// Empty is retained as a compatibility-safe legacy stock projection. Live
-	// rows carry STOCK; explicit FUT, IND, or OPTION rows never make stock-borrow
-	// evidence decision-relevant.
-	return secType == "" || secType == rpc.SecTypeStock || secType == "STK" || secType == "ETF"
 }
 
 func stressMarketEventBorrowSource(source string) bool {
@@ -2961,7 +2953,7 @@ func stressMarketEventHealthRank(status string) int {
 }
 
 func stressSourceStale(asOf, now time.Time) bool {
-	return !asOf.IsZero() && stressSourceAgeSeconds(now, asOf) > stressSourceMaxAgeSeconds(now)
+	return !asOf.IsZero() && rpc.SourceAgeSeconds(now, asOf) > stressSourceMaxAgeSeconds(now)
 }
 
 // stressMarketEventHealthStale honors the producer-authored per-source age
@@ -3384,7 +3376,7 @@ func stressInputHealthConfidence(inputHealth string) string {
 
 func stressTimedSourceHealth(source string, asOf, now time.Time, fp rpc.Fingerprint, status, confidence string) rpc.SourceHealth {
 	maxAge := stressSourceMaxAgeSeconds(now)
-	age := stressSourceAgeSeconds(now, asOf)
+	age := rpc.SourceAgeSeconds(now, asOf)
 	if !asOf.IsZero() && age > maxAge && status == rpc.RegimeStatusOK {
 		status = rpc.RegimeStatusStale
 	}
@@ -3467,7 +3459,7 @@ func stressAccountSourceStatus(acct rpc.AccountResult, now time.Time) string {
 		}
 		return rpc.SourceStatusDegraded
 	}
-	if stressSourceAgeSeconds(now, acct.AsOf) > stressSourceMaxAgeSeconds(now) {
+	if rpc.SourceAgeSeconds(now, acct.AsOf) > stressSourceMaxAgeSeconds(now) {
 		return rpc.RegimeStatusStale
 	}
 	return rpc.RegimeStatusOK
@@ -3526,7 +3518,7 @@ func stressPositionsSourceStatus(pos rpc.PositionsResult, now time.Time) string 
 	if pos.AsOf.IsZero() {
 		return "partial"
 	}
-	if stressSourceAgeSeconds(now, pos.AsOf) > stressSourceMaxAgeSeconds(now) {
+	if rpc.SourceAgeSeconds(now, pos.AsOf) > stressSourceMaxAgeSeconds(now) {
 		return rpc.RegimeStatusStale
 	}
 	return rpc.RegimeStatusOK
@@ -3537,17 +3529,6 @@ func stressPositionsSourceConfidence(pos rpc.PositionsResult) string {
 		return "medium-low"
 	}
 	return "high"
-}
-
-func stressSourceAgeSeconds(now, asOf time.Time) int64 {
-	if now.IsZero() || asOf.IsZero() {
-		return 0
-	}
-	age := now.Sub(asOf)
-	if age < 0 {
-		return 0
-	}
-	return int64(age.Seconds())
 }
 
 func stressSourceMaxAgeSeconds(now time.Time) int64 {
@@ -3988,7 +3969,7 @@ func nonEmpty(s, fallback string) string {
 }
 
 func formatMoneyCcy(v float64, ccy string) string {
-	prefix := moneyPrefix(ccy)
+	prefix := MoneyPrefix(ccy)
 	if v == 0 {
 		return prefix + "        —"
 	}
@@ -4008,7 +3989,10 @@ func formatMoneyCcy(v float64, ccy string) string {
 	return out
 }
 
-func moneyPrefix(ccy string) string {
+// MoneyPrefix returns what stands before an amount in currency ccy: the symbol
+// for the handful that have a common one, the ISO code for the rest, the
+// dollar sign when ccy is empty. It always ends in a space.
+func MoneyPrefix(ccy string) string {
 	switch strings.ToUpper(strings.TrimSpace(ccy)) {
 	case "", "USD":
 		return "$ "

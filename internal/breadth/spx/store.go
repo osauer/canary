@@ -340,12 +340,5 @@ func (s *Store) writeAtomic(name string, v any) error {
 // a deterministic path should construct NewStore directly with
 // t.TempDir() rather than relying on this function.
 func DefaultDir() (string, error) {
-	if v := os.Getenv("XDG_CACHE_HOME"); v != "" {
-		return filepath.Join(v, "ibkr", "breadth-spx"), nil
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", fmt.Errorf("resolve user home: %w", err)
-	}
-	return filepath.Join(home, ".cache", "ibkr", "breadth-spx"), nil
+	return xdgcache.CacheDir("breadth-spx")
 }

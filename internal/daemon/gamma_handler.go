@@ -741,7 +741,7 @@ func gammaSkewDiagLines(now time.Time, scope, sessionKey string, c *rpc.GammaZer
 	if c == nil {
 		return nil
 	}
-	lines := []gammaSkewDiagLine{gammaSkewDiagLineFor(now, scope, sessionKey, gammaQualityScope(c), c)}
+	lines := []gammaSkewDiagLine{gammaSkewDiagLineFor(now, scope, sessionKey, gammaUnderlyingLabel(c), c)}
 	for _, key := range []string{"SPX", "SPY"} {
 		if sub := c.PerIndex[key]; sub != nil {
 			lines = append(lines, gammaSkewDiagLineFor(now, scope, sessionKey, key, sub))

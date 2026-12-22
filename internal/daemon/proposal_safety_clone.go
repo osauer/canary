@@ -160,7 +160,7 @@ func proposalPreviewSafetyBlockers(prop rpc.TradeProposal, preview *rpc.OrderPre
 	for _, b := range cashSweepEconomicsBlockers(prop, preview) {
 		add(b.Code, b.Message, b.Action)
 	}
-	if !proposalSupportedOrderType(preview.Draft.OrderType) {
+	if !supportedOrderType(preview.Draft.OrderType) {
 		add("unsupported_order_type", fmt.Sprintf("proposal order type %q is not supported", preview.Draft.OrderType), "Refresh proposals and preview a supported close/reduce order.")
 	}
 	previewTIF := strings.ToUpper(strings.TrimSpace(preview.Draft.TIF))
@@ -354,15 +354,6 @@ func floatPtrEqual(a, b *float64) bool {
 
 func floatEqual(a, b float64) bool {
 	return math.Abs(a-b) < 1e-9
-}
-
-func proposalSupportedOrderType(orderType string) bool {
-	switch strings.ToUpper(strings.TrimSpace(orderType)) {
-	case rpc.OrderTypeLMT, rpc.OrderTypeTRAIL, rpc.OrderTypeTRAILLIMIT:
-		return true
-	default:
-		return false
-	}
 }
 
 func isTrailOrderType(orderType string) bool {

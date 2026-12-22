@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/marketcal"
 	ibkr "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
@@ -83,11 +84,7 @@ func (a *addContractCache) currentLocked(c *ibkr.Connector, now time.Time) {
 }
 
 func addTradingDate(now time.Time) string {
-	loc, err := time.LoadLocation("America/New_York")
-	if err != nil {
-		return now.UTC().Format("20060102")
-	}
-	return now.In(loc).Format("20060102")
+	return now.In(marketcal.NewYork()).Format("20060102")
 }
 
 // addResolveContract is c.ResolveOrderContractForSession for discovery,

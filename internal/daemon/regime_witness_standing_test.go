@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/regimecore"
+	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -72,7 +73,7 @@ func TestConfirmedStressHoldsThroughTheTermRowsNotDueWindow(t *testing.T) {
 		snap.Breadth.Envelope.SessionKey = days[i].date
 		return evaluate(snap)
 	}
-	ny := newYorkLocation()
+	ny := marketcal.NewYork()
 	session := time.Date(days[i].day.Year(), days[i].day.Month(), days[i].day.Day(), 0, 0, 0, 0, ny)
 
 	// At the next open VIX ticks from 09:31 and VIX3M still holds session

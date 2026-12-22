@@ -167,24 +167,10 @@ func proposalSnapshotPersistable(snap rpc.TradeProposalSnapshot) bool {
 }
 
 func sameProposalPolicy(snap rpc.TradeProposalSnapshot, status rpc.ProtectionPolicyStatus) bool {
-	if snap.EffectivePolicyFingerprint.Key != "" || status.EffectiveFingerprint.Key != "" {
-		if snap.EffectivePolicyFingerprint.Key != "" {
-			return snap.PolicyID == status.PolicyID && sameEffectivePolicy(snap.EffectivePolicyFingerprint, status.EffectiveFingerprint)
-		}
-		// A legacy snapshot may be reused only against its exact validated provenance.
-		return snap.PolicyID == status.PolicyID && snap.PolicyVersion == status.PolicyVersion && snap.PolicyFingerprint.Key != "" && snap.PolicyFingerprint == status.Fingerprint
-	}
-
-	if snap.PolicyID != "" && status.PolicyID != "" && snap.PolicyID != status.PolicyID {
-		return false
-	}
-	if snap.PolicyVersion != 0 && status.PolicyVersion != 0 && snap.PolicyVersion != status.PolicyVersion {
-		return false
-	}
-	if snap.PolicyFingerprint.Key != "" && status.Fingerprint.Key != "" && snap.PolicyFingerprint.Key != status.Fingerprint.Key {
-		return false
-	}
-	return true
+	return samePolicyIdentity(
+		policyIdentity{snap.PolicyID, snap.PolicyVersion, snap.PolicyFingerprint, snap.EffectivePolicyFingerprint},
+		policyIdentity{status.PolicyID, status.PolicyVersion, status.Fingerprint, status.EffectiveFingerprint},
+	)
 }
 
 func (e *proposalEngine) appendShownEvents(snap rpc.TradeProposalSnapshot) {

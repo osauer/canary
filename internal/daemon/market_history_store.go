@@ -167,14 +167,14 @@ func historyRequestStart(p rpc.MarketHistoryParams, now time.Time) time.Time {
 			day := last.Date
 			opens := current.Open
 			if p.Contract.SecType == "STK" && !opens.IsZero() {
-				loc, _ := time.LoadLocation("America/New_York")
+				loc := marketcal.NewYork()
 				d := opens.In(loc)
 				opens = time.Date(d.Year(), d.Month(), d.Day(), 4, 0, 0, 0, loc)
 			}
 			if !opens.IsZero() && !now.Before(opens) {
 				day = current.Date
 			}
-			loc, _ := time.LoadLocation("America/New_York")
+			loc := marketcal.NewYork()
 			start, _ := time.ParseInLocation("2006-01-02", day, loc)
 			return start
 		}
@@ -298,7 +298,7 @@ func historyRefreshDue(saved *storedMarketHistory, p rpc.MarketHistoryParams, no
 		if ok {
 			finished, opens := last.Close, current.Open
 			if r.Contract.SecType == "STK" {
-				loc, _ := time.LoadLocation("America/New_York")
+				loc := marketcal.NewYork()
 				d := finished.In(loc)
 				finished = time.Date(d.Year(), d.Month(), d.Day(), 20, 15, 0, 0, loc)
 				if !opens.IsZero() {
@@ -700,7 +700,7 @@ func mergeMarketHistory(key string, old *storedMarketHistory, fresh rpc.MarketHi
 		// metadata remains explicit; missing dates are never called sessions.
 		loc := time.UTC
 		if usChartCalendar(fresh.Contract) {
-			loc, _ = time.LoadLocation("America/New_York")
+			loc = marketcal.NewYork()
 		}
 		dates, prev, start := 0, "", 0
 		for i, a := range slices.Backward(all) {
@@ -792,7 +792,7 @@ func historyMissingSessions(r rpc.MarketHistoryResult, start, now time.Time) int
 	for _, p := range r.Points {
 		observed[p.At.UTC().Format("2006-01-02")] = true
 	}
-	loc, _ := time.LoadLocation("America/New_York")
+	loc := marketcal.NewYork()
 	cal := marketcal.NewWithClock(func() time.Time { return now })
 	day := time.Date(start.Year(), start.Month(), start.Day(), 12, 0, 0, 0, loc)
 	missing := 0

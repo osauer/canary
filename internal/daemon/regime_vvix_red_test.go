@@ -18,7 +18,7 @@ import (
 // from 2026-01-05 with a calm reading on every row the history replay builds.
 func calmRegimeSessions(t *testing.T, n int) []regimeHistoryDay {
 	t.Helper()
-	cal, ny := marketcal.New(), newYorkLocation()
+	cal, ny := marketcal.New(), marketcal.NewYork()
 	var days []regimeHistoryDay
 	for day := time.Date(2026, 1, 5, 0, 0, 0, 0, time.UTC); len(days) < n; day = day.AddDate(0, 0, 1) {
 		noon := time.Date(day.Year(), day.Month(), day.Day(), 12, 0, 0, 0, ny)

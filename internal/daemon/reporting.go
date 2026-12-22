@@ -238,7 +238,7 @@ func (s *Server) handleReportingValidate(ctx context.Context, req *rpc.Request) 
 	}
 	queryID := strings.TrimSpace(params.QueryID)
 	tokenPath := stateio.ExpandUserPath(strings.TrimSpace(params.TokenPath))
-	if !validReportingQueryID(queryID) || !filepath.IsAbs(tokenPath) {
+	if !flexstmt.ValidQueryID(queryID) || !filepath.IsAbs(tokenPath) {
 		return nil, &rpc.Error{Code: rpc.CodeBadRequest, Message: "candidate reporting credentials are invalid"}
 	}
 	info, err := os.Lstat(tokenPath)
@@ -378,18 +378,6 @@ func validateReportingCandidateAccountScope(statements []flexstmt.Statement, sco
 		}
 	}
 	return ""
-}
-
-func validReportingQueryID(value string) bool {
-	if len(value) == 0 || len(value) > 32 {
-		return false
-	}
-	for i := range len(value) {
-		if value[i] < '0' || value[i] > '9' {
-			return false
-		}
-	}
-	return true
 }
 
 func reportingOptionalSections(statements []flexstmt.Statement) []rpc.ReportingOptionalSection {

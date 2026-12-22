@@ -890,27 +890,20 @@ func briefBorrowFeeRelevant(pos *rpc.PositionsResult, posErr error) *bool {
 	}
 	relevant := false
 	for _, stock := range pos.Stocks {
-		if briefPositionIsStock(stock) && stock.Quantity < 0 {
+		if stock.IsStock() && stock.Quantity < 0 {
 			relevant = true
 			break
 		}
 	}
 	if !relevant {
 		for _, group := range pos.ByUnderlying {
-			if group.Stock != nil && briefPositionIsStock(*group.Stock) && group.Stock.Quantity < 0 {
+			if group.Stock != nil && group.Stock.IsStock() && group.Stock.Quantity < 0 {
 				relevant = true
 				break
 			}
 		}
 	}
 	return &relevant
-}
-
-func briefPositionIsStock(position rpc.PositionView) bool {
-	secType := strings.ToUpper(strings.TrimSpace(position.SecType))
-	// Empty is a legacy stock projection. Explicit non-stock security types
-	// cannot make the stock-borrow fee source decision-relevant.
-	return secType == "" || secType == rpc.SecTypeStock || secType == "STK" || secType == "ETF"
 }
 
 // briefEventKindHealth maps one brief event kind to its own source-health rows

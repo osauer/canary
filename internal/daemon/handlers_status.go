@@ -773,10 +773,7 @@ func daysUntil(expiryYMD string) int {
 }
 
 func daysUntilFrom(expiryYMD string, now time.Time) int {
-	ny, err := time.LoadLocation("America/New_York")
-	if err != nil {
-		ny = time.UTC
-	}
+	ny := marketcal.NewYork()
 	t, err := time.ParseInLocation("20060102", expiryYMD, ny)
 	if err != nil {
 		return 0

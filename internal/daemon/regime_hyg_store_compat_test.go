@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/regimecore"
+	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -20,7 +21,7 @@ import (
 // must derive the same content from that snapshot. An install once failed
 // exactly here. Synthetic prices only.
 func TestRegimeStartsOnAStoreWrittenBeforeClosesOnly(t *testing.T) {
-	ny := newYorkLocation()
+	ny := marketcal.NewYork()
 	asOf := time.Date(2026, 3, 18, 11, 0, 0, 0, ny)
 	price, average := 41.20, 41.75
 	store := openRegimeSnapshotTestStore(t)

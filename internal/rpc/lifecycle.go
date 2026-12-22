@@ -941,7 +941,7 @@ func BuildRegimeSourceHealth(r *RegimeSnapshotResult, now time.Time) []SourceHea
 			Source:               row.name,
 			Status:               status,
 			AsOf:                 asOf,
-			AgeSeconds:           sourceAgeSeconds(now, asOf),
+			AgeSeconds:           SourceAgeSeconds(now, asOf),
 			MaxAgeSeconds:        RegimeSourceMaxAgeSeconds(row.name),
 			Confidence:           regimeSourceConfidence(status),
 			FingerprintStability: FingerprintStabilitySemanticBuckets,
@@ -1716,7 +1716,9 @@ func weakestRegimeAsOf(values []RegimeAsOfSummary) time.Time {
 	return oldest
 }
 
-func sourceAgeSeconds(now, asOf time.Time) int64 {
+// SourceAgeSeconds returns the whole seconds from asOf to now. It returns 0
+// when either time is missing or asOf lies in the future.
+func SourceAgeSeconds(now, asOf time.Time) int64 {
 	if now.IsZero() || asOf.IsZero() {
 		return 0
 	}

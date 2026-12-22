@@ -1308,6 +1308,12 @@ type GammaZeroComputed struct {
 	RegimeAgreement string `json:"regime_agreement,omitempty"`
 }
 
+// ExplicitlyRankable reports whether the reading's own quality record says it
+// may rank a regime. A missing reading or a missing record does not.
+func (c *GammaZeroComputed) ExplicitlyRankable() bool {
+	return c != nil && c.Quality != nil && c.Quality.Rankability == GammaRankabilityRankable
+}
+
 // GammaZeroSPXResult is the envelope returned by MethodGammaZeroSPX.
 // Always carries a Status; Result is populated when Status is "ready".
 // The split (envelope vs computed payload) keeps the wire stable while
@@ -2409,6 +2415,14 @@ type PositionView struct {
 	// market. Absent while the stock's last trade is in the regular session
 	// (Mark is then the value) and when no current stock price was read.
 	AtStockPrice *OptionValueAtStock `json:"at_stock_price,omitempty"`
+}
+
+// IsStock reports whether the row is a stock or ETF. A row without a security
+// type is a stock from before rows carried one; an explicit future, index or
+// option row never makes stock-borrow evidence relevant to a decision.
+func (p PositionView) IsStock() bool {
+	secType := strings.ToUpper(strings.TrimSpace(p.SecType))
+	return secType == "" || secType == SecTypeStock || secType == "STK" || secType == "ETF"
 }
 
 // OptionValueAtStock is a model value of one held option at an off-hours

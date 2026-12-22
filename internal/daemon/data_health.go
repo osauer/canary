@@ -56,10 +56,6 @@ type dataHealthState struct {
 	historyProbedAt             time.Time
 }
 
-func unknownDataSource(id, name, provider, kind string, affects ...string) rpc.DataSourceHealth {
-	return rpc.DataSourceHealth{ID: id, Name: name, Provider: provider, Kind: kind, Required: true, State: "unknown", Receiving: "Not checked", Affects: affects, Action: "Awaiting producer observation"}
-}
-
 func (s *Server) recordDataHealth(row rpc.DataSourceHealth, session broker.Session, binding broker.SessionBinding, bound bool) {
 	if row.ID == "" || instrumentHealthID(row.ID) {
 		return
@@ -226,7 +222,7 @@ func (s *Server) observeQuoteHealth(contract rpc.ContractParams, q *rpc.Quote, e
 }
 
 func projectSourceHealth(id, name, provider, kind string, health rpc.SourceHealth, now time.Time, affects ...string) rpc.DataSourceHealth {
-	row := unknownDataSource(id, name, provider, kind, affects...)
+	row := rpc.UnknownDataSource(id, name, provider, kind, affects...)
 	row.CheckedAt, row.SourceAt = now, health.AsOf
 	row.SourceTimeKind = "producer_observation"
 	row.ValidUntil = now.Add(dataHealthObservationValidity)

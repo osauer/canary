@@ -703,7 +703,7 @@ func gammaOIMissingSummaryClass(c *rpc.GammaZeroComputed, inheritedAsOf time.Tim
 			}
 			scope := strings.ToUpper(strings.TrimSpace(w.Scope))
 			if scope == "" {
-				scope = strings.ToUpper(gammaStatusQualityScope(c))
+				scope = strings.ToUpper(gammaUnderlyingLabel(c))
 			}
 			if scope == "SPX" {
 				return "spx"
@@ -735,20 +735,6 @@ func gammaOIMissingSummaryClass(c *rpc.GammaZeroComputed, inheritedAsOf time.Tim
 		}
 	}
 	return best
-}
-
-func gammaStatusQualityScope(c *rpc.GammaZeroComputed) string {
-	if c == nil {
-		return ""
-	}
-	switch c.Scope {
-	case rpc.GammaZeroScopeSPX:
-		return "SPX"
-	case rpc.GammaZeroScopeCombined:
-		return "SPY+SPX"
-	default:
-		return "SPY"
-	}
 }
 
 func staleRegimeClusters(r *rpc.RegimeSnapshotResult) []string {

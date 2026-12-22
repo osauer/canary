@@ -161,13 +161,7 @@ func (c *expiryIVCache) put(symbol, expiry string, e expiryIVEntry, now time.Tim
 // any other hour            →  4 h   (IV is approximately static; caching
 //
 //	hard avoids burning slots overnight)
-var expiryIVNYZone = func() *time.Location {
-	loc, err := time.LoadLocation("America/New_York")
-	if err != nil {
-		return time.UTC
-	}
-	return loc
-}()
+var expiryIVNYZone = marketcal.NewYork()
 
 func expiryIVTTL(now time.Time) time.Duration {
 	local := now.In(expiryIVNYZone)

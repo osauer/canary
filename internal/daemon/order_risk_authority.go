@@ -753,7 +753,7 @@ func validateOrderRiskAuthority(limits risk.OrderLimitsInForce, draft rpc.OrderD
 	// narrower stock-only admission. The order cap above and every other gate
 	// still apply.
 	switch {
-	case isStockLikeRiskSecType(draft.Contract.SecType) && stockShortOrFlip(position.Effect) && !limits.AllowStockShort:
+	case isStockLikeSecType(draft.Contract.SecType) && stockShortOrFlip(position.Effect) && !limits.AllowStockShort:
 		return fmt.Errorf("stock short/flip requires [order_limits].allow_stock_short = true")
 	case strings.EqualFold(draft.Contract.SecType, "OPT") && optionSellToOpen(draft.Action, position.Effect) && !limits.AllowOptionSellToOpen:
 		return fmt.Errorf("option sell-to-open requires [order_limits].allow_option_sell_to_open = true")
@@ -795,7 +795,7 @@ func validateStrategyReductionDraft(draft rpc.OrderDraft, position rpc.OrderPosi
 	return nil
 }
 
-func isStockLikeRiskSecType(secType string) bool {
+func isStockLikeSecType(secType string) bool {
 	switch strings.ToUpper(strings.TrimSpace(secType)) {
 	case "STK", "STOCK", "ETF":
 		return true

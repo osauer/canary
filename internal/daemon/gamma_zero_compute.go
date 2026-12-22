@@ -16,6 +16,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/daemon/gammastore"
 	"github.com/osauer/canary/v4/internal/logepisode"
+	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -1826,7 +1827,7 @@ func isAcceptableDataType(dt string) bool {
 }
 
 func selectExpirationCandidates(strikes map[string][]float64, tradingClass string, now time.Time) []string {
-	loc := newYorkLocation()
+	loc := marketcal.NewYork()
 	nyNow := now.In(loc)
 	today := nyNow.Format("2006-01-02")
 	settlementCutoff := gammastore.ClassSettlementInstant(tradingClass, nyNow.Year(), nyNow.Month(), nyNow.Day(), loc).Add(gammastore.ClassSettlementBuffer)
@@ -2329,10 +2330,7 @@ func gammaOIForLegResult(
 // gamma. The aggregate is dollar-significant — third-Friday SPX gamma
 // dominates the day-of-expiry book.
 func dteYears(expiryYMD, tradingClass string, now time.Time) float64 {
-	loc, err := time.LoadLocation("America/New_York")
-	if err != nil {
-		loc = time.UTC
-	}
+	loc := marketcal.NewYork()
 	day, err := time.ParseInLocation("20060102", expiryYMD, loc)
 	if err != nil {
 		return 0
@@ -2346,7 +2344,7 @@ func dteYears(expiryYMD, tradingClass string, now time.Time) float64 {
 }
 
 func gammaCalendarDTE(expiryYMD, tradingClass string, now time.Time) (int, bool) {
-	loc := newYorkLocation()
+	loc := marketcal.NewYork()
 	day, err := time.ParseInLocation("20060102", expiryYMD, loc)
 	if err != nil {
 		return 0, false

@@ -884,10 +884,7 @@ func borrowFeesFallback(cached marketEventBorrowFeeEntry, now time.Time, failure
 }
 
 func fetchLatestNasdaqRegSHO(ctx context.Context, now time.Time) (marketEventRegSHOEntry, error) {
-	ny, err := time.LoadLocation("America/New_York")
-	if err != nil {
-		ny = time.UTC
-	}
+	ny := marketcal.NewYork()
 	base := now.In(ny)
 	var lastErr error
 	for daysBack := range 8 {
@@ -1292,10 +1289,7 @@ func cloneBorrowFeeTimePtr(in *time.Time) *time.Time {
 
 func parseIBKRBorrowFeeAsOf(rawDate, rawTime string) time.Time {
 	raw := strings.TrimSpace(rawDate) + " " + strings.TrimSpace(rawTime)
-	ny, err := time.LoadLocation("America/New_York")
-	if err != nil {
-		ny = time.UTC
-	}
+	ny := marketcal.NewYork()
 	if t, err := time.ParseInLocation("2006.01.02 15:04:05", raw, ny); err == nil {
 		return t.UTC()
 	}
@@ -1568,10 +1562,7 @@ func parseNasdaqHaltTime(rawDate, rawTime string) time.Time {
 	if rawDate == "" || rawTime == "" {
 		return time.Time{}
 	}
-	ny, err := time.LoadLocation("America/New_York")
-	if err != nil {
-		ny = time.UTC
-	}
+	ny := marketcal.NewYork()
 	for _, layout := range []string{"01/02/2006 15:04:05.000", "01/02/2006 15:04:05"} {
 		if t, err := time.ParseInLocation(layout, rawDate+" "+rawTime, ny); err == nil {
 			return t.UTC()

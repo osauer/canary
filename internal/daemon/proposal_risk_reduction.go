@@ -90,7 +90,7 @@ func riskReductionRow(pos *rpc.PositionsResult, plan risk.IssuerTrimPlan) (rpc.P
 	found := false
 	if plan.Stock {
 		for _, row := range pos.Stocks {
-			if strings.EqualFold(strings.TrimSpace(row.Symbol), plan.Symbol) && isRulebookStockSecurityType(row.SecType) &&
+			if strings.EqualFold(strings.TrimSpace(row.Symbol), plan.Symbol) && isStockLikeSecType(row.SecType) &&
 				row.Quantity != 0 && (!found || math.Abs(row.Quantity) > math.Abs(best.Quantity)) {
 				best, found = row, true
 			}

@@ -935,7 +935,7 @@ func earningsProviderInfoSustainedFailure(provider rpc.EarningsProviderInfo) boo
 // exposure figure is the same DollarDeltaBase the Stress read uses — one
 // aggregation, several bars.
 func mapRuleNames(pos *rpc.PositionsResult, pol risk.RulebookPolicy, baseCcy string) []risk.NameInput {
-	loc, _ := time.LoadLocation("America/New_York")
+	loc := marketcal.NewYork()
 	today := time.Now().In(loc)
 	exactStocks, stocksAuthoritative := rulebookExactStocksBySymbol(pos)
 	stockLines := rulebookStockLines(pos, baseCcy)
@@ -1111,7 +1111,7 @@ func rulebookExactStocksBySymbol(pos *rpc.PositionsResult) (map[string]rulebookE
 	for _, stock := range pos.Stocks {
 		symbol := strings.ToUpper(strings.TrimSpace(stock.Symbol))
 		secType := strings.ToUpper(strings.TrimSpace(stock.SecType))
-		if symbol == "" || stock.ConID <= 0 || !isRulebookStockSecurityType(secType) {
+		if symbol == "" || stock.ConID <= 0 || !isStockLikeSecType(secType) {
 			if symbol != "" {
 				identity := identities[symbol]
 				identity.ambiguous = true
@@ -1131,17 +1131,8 @@ func rulebookExactStocksBySymbol(pos *rpc.PositionsResult) (map[string]rulebookE
 	return identities, true
 }
 
-func isRulebookStockSecurityType(secType string) bool {
-	switch strings.ToUpper(strings.TrimSpace(secType)) {
-	case "STK", "STOCK", "ETF":
-		return true
-	default:
-		return false
-	}
-}
-
 func sameRulebookStockSecurityType(got, want string) bool {
-	return isRulebookStockSecurityType(got) && isRulebookStockSecurityType(want)
+	return isStockLikeSecType(got) && isStockLikeSecType(want)
 }
 
 func legDesc(o rpc.PositionView) string {
@@ -1226,7 +1217,7 @@ func trimFloat(v float64) string {
 // a date on the same exact cancelled contract is an explicit conflict. An
 // override whose date has passed is set aside and disclosed instead.
 func (s *Server) assembleEarnings(ctx context.Context, names []risk.NameInput, pol risk.RulebookPolicy, cal *marketcal.Calendar, now time.Time, allowRefresh bool) (map[string]risk.EarningsInput, []rpc.EarningsInfo) {
-	loc, _ := time.LoadLocation("America/New_York")
+	loc := marketcal.NewYork()
 	overrides := s.rulebookEarningsOverrides()
 	bySymbol := make(map[string]risk.EarningsInput, len(names))
 	infos := make([]rpc.EarningsInfo, 0, len(names))
@@ -2053,7 +2044,7 @@ func rulebookPreviewWarnings(res *rpc.RulesResult, draft rpc.OrderDraft, positio
 // security type do not count.
 func draftSellsShortOnMargin(draft rpc.OrderDraft, position rpc.OrderPositionImpact) bool {
 	if !strings.EqualFold(draft.Action, rpc.OrderActionSell) ||
-		!(isStockLikeRiskSecType(draft.Contract.SecType) || strings.EqualFold(draft.Contract.SecType, "OPT")) {
+		!(isStockLikeSecType(draft.Contract.SecType) || strings.EqualFold(draft.Contract.SecType, "OPT")) {
 		return false
 	}
 	switch position.Effect {

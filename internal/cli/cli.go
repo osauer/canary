@@ -21,6 +21,7 @@ import (
 	"github.com/osauer/canary/v4/internal/dial"
 	"github.com/osauer/canary/v4/internal/productidentity"
 	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v4/internal/stress"
 )
 
 // DaemonConn is the CLI's typed daemon-call surface. *dial.Conn implements
@@ -453,7 +454,7 @@ func failUnexpectedArgs(env *Env, fs *commandFlagSet) int {
 // prefix for everything else, each followed by one space. Empty currency
 // falls back to "$", the USD default.
 func formatMoneyCcy(v float64, ccy string) string {
-	prefix := moneyPrefix(ccy)
+	prefix := stress.MoneyPrefix(ccy)
 	if v == 0 {
 		// Em-dash placeholder; width matches the legacy "$         —"
 		// when prefix is "$ " (length 2) so existing tables don't shift.
@@ -502,25 +503,6 @@ func formatMoneyBare(v float64) string {
 		return "-" + out
 	}
 	return out
-}
-
-// moneyPrefix maps an ISO currency code to a short prefix suitable for
-// inline money rendering. Symbols for the handful of currencies that
-// have one; the ISO code itself for everything else. Always ends in a
-// space so callers can concatenate cleanly without extra glue.
-func moneyPrefix(ccy string) string {
-	switch strings.ToUpper(strings.TrimSpace(ccy)) {
-	case "", "USD":
-		return "$ "
-	case "EUR":
-		return "€ "
-	case "GBP":
-		return "£ "
-	case "JPY":
-		return "¥ "
-	default:
-		return strings.ToUpper(strings.TrimSpace(ccy)) + " "
-	}
 }
 
 func groupThousands(s string) string {
@@ -638,7 +620,7 @@ func (e *Env) formatPnLCcyRight(v float64, ccy string, width int) string {
 // The em-dash for "no data" is reserved for nil pointers handled by
 // the *Ptr* wrappers.
 func formatMoneyCcyForPnL(v float64, ccy string) string {
-	prefix := moneyPrefix(ccy)
+	prefix := stress.MoneyPrefix(ccy)
 	neg := v < 0
 	abs := v
 	if neg {

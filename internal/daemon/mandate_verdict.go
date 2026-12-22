@@ -17,6 +17,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v4/internal/mandate"
+	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
@@ -581,10 +582,7 @@ func mandateLegID(row rpc.PositionView) string {
 // mandateYearsToExpiry measures to the close of the expiry day in New York;
 // an unreadable expiry reads zero, so the leg prices at intrinsic.
 func mandateYearsToExpiry(expiryYMD string, now time.Time) float64 {
-	ny, err := time.LoadLocation("America/New_York")
-	if err != nil {
-		ny = time.UTC
-	}
+	ny := marketcal.NewYork()
 	day, err := time.ParseInLocation("20060102", strings.TrimSpace(expiryYMD), ny)
 	if err != nil {
 		return 0

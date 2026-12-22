@@ -61,18 +61,6 @@ const belowThresholdRetryDelay = 12 * time.Minute
 // reconnect-shaped recoveries do not wait even this long.
 const transportRetryDelay = 60 * time.Second
 
-// nyLocation returns the America/New_York time.Location, falling back
-// to UTC if the zoneinfo database isn't available on this host. The
-// fallback degrades cadence (a daemon on a UTC-only container would
-// run at 16:35 UTC, which is mid-US-session) but never blocks the
-// scheduler from running.
-func nyLocation() *time.Location {
-	if loc, err := time.LoadLocation("America/New_York"); err == nil {
-		return loc
-	}
-	return time.UTC
-}
-
 // nextRefreshAt returns the next US-equity session close plus the
 // settlement pad. Weekends, holidays, and known early closes come
 // from the embedded official calendar so the scheduler does not wake
@@ -95,7 +83,7 @@ func nextRefreshAt(now time.Time) time.Time {
 }
 
 func fallbackNextRefreshAt(now time.Time) time.Time {
-	loc := nyLocation()
+	loc := marketcal.NewYork()
 	localNow := now.In(loc)
 	candidate := time.Date(
 		localNow.Year(), localNow.Month(), localNow.Day(),
@@ -123,7 +111,7 @@ func CompletedSessionKey(now time.Time) string {
 }
 
 func completedSessionKeyFromCalendar(now time.Time) (string, bool) {
-	loc := nyLocation()
+	loc := marketcal.NewYork()
 	localNow := now.In(loc)
 	cal := marketcal.NewWithClock(func() time.Time { return now })
 	for daysBack := range calendarLookbackSessions {
@@ -143,7 +131,7 @@ func completedSessionKeyFromCalendar(now time.Time) (string, bool) {
 }
 
 func fallbackCompletedSessionKey(now time.Time) string {
-	loc := nyLocation()
+	loc := marketcal.NewYork()
 	localNow := now.In(loc)
 	candidate := time.Date(
 		localNow.Year(), localNow.Month(), localNow.Day(),
@@ -165,7 +153,7 @@ func sessionRefreshAt(sessionKey string) (time.Time, bool) {
 		return breadthRefreshAt(res.Session), true
 	}
 
-	loc := nyLocation()
+	loc := marketcal.NewYork()
 	day, err := time.ParseInLocation("2006-01-02", sessionKey, loc)
 	if err != nil {
 		return time.Time{}, false

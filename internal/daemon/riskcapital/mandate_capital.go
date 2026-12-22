@@ -16,6 +16,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/mandate"
+	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -72,10 +73,7 @@ type MandateCapitalStateV1 struct {
 
 // MandateSessionDate is the New York trading date of a time.
 func MandateSessionDate(at time.Time) string {
-	ny, err := time.LoadLocation("America/New_York")
-	if err != nil {
-		ny = time.UTC
-	}
+	ny := marketcal.NewYork()
 	return at.In(ny).Format(time.DateOnly)
 }
 

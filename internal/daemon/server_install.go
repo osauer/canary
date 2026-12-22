@@ -9,6 +9,7 @@ import (
 	"github.com/osauer/canary/v4/internal/daemon/earnings"
 	"github.com/osauer/canary/v4/internal/daemon/gammastore"
 	"github.com/osauer/canary/v4/internal/daemon/regimecore"
+	"github.com/osauer/canary/v4/internal/xdgcache"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
@@ -17,7 +18,7 @@ import (
 // importer may read legacy JSON. Start later attaches daemon.db and loads its
 // current FX projection.
 func (s *Server) installFXRateCache() {
-	dir, err := fxRateStoreDefaultDir()
+	dir, err := xdgcache.Root()
 	if err != nil {
 		s.logger.Warnf("fx rate cache: resolve dir: %v (persistence disabled)", err)
 		return
@@ -28,7 +29,7 @@ func (s *Server) installFXRateCache() {
 // installEarningsCache installs the legacy codec path cold for the same
 // pre-lock reason as installFXRateCache. Start replaces it with daemon.db.
 func (s *Server) installEarningsCache() {
-	dir, err := fxRateStoreDefaultDir()
+	dir, err := xdgcache.Root()
 	if err != nil {
 		s.logger.Warnf("earnings cache: resolve dir: %v (persistence disabled)", err)
 		dir = ""
@@ -94,7 +95,7 @@ func (s *Server) installGammaZeroCache() {
 // the counters). The regime-snapshot path nil-guards before calling
 // Tick so the rest of the row population continues unaffected.
 func (s *Server) installStreakStore() {
-	dir, err := regimecore.DefaultStreakStoreDir()
+	dir, err := xdgcache.Root()
 	if err != nil {
 		s.logger.Warnf("regime streaks: resolve cache dir: %v (counters disabled)", err)
 		return

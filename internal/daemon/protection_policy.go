@@ -928,7 +928,7 @@ func validateTrailAssetPolicy(prefix string, p protectionTrailAssetPolicy) error
 	if !p.Enabled {
 		return nil
 	}
-	if !supportedTrailOrderType(p.OrderType) {
+	if !isTrailOrderType(p.OrderType) {
 		return fmt.Errorf("%s.order_type must be TRAIL or TRAIL LIMIT", prefix)
 	}
 	if p.DefaultPct <= 0 || p.MinPct <= 0 || p.MaxPct <= 0 || p.MinPct > p.DefaultPct || p.DefaultPct > p.MaxPct {
@@ -1034,15 +1034,6 @@ func (p protectionTrailPolicy) effectiveTIF() string {
 		return rpc.OrderTIFGTC
 	}
 	return rpc.OrderTIFDay
-}
-
-func supportedTrailOrderType(orderType string) bool {
-	switch strings.ToUpper(strings.TrimSpace(orderType)) {
-	case rpc.OrderTypeTRAIL, rpc.OrderTypeTRAILLIMIT:
-		return true
-	default:
-		return false
-	}
 }
 
 func protectionPolicyStatus(p protectionPolicy, status, source, message string, at time.Time) rpc.ProtectionPolicyStatus {

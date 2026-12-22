@@ -1243,10 +1243,7 @@ func selectSPXChainEntry(entries []ibkrlib.ExpiryClassedStrikes, class string, e
 		return entries[0], false, nil
 	}
 
-	loc, err := time.LoadLocation("America/New_York")
-	if err != nil {
-		loc = time.UTC
-	}
+	loc := marketcal.NewYork()
 	if day, parseErr := time.ParseInLocation("2006-01-02", expiryDate, loc); parseErr == nil && now.In(loc).Format("2006-01-02") == expiryDate {
 		spxCutoff := gammastore.ClassSettlementInstant("SPX", day.Year(), day.Month(), day.Day(), loc).Add(gammastore.ClassSettlementBuffer)
 		if now.In(loc).After(spxCutoff) {

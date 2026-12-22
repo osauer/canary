@@ -12,6 +12,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/mandate"
+	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -101,7 +102,7 @@ func mandateNetSpreadLosses(legs []mandate.Leg, rows []rpc.PositionView, base st
 	for i, l := range legs {
 		byID[l.ID] = i
 	}
-	ny, _ := time.LoadLocation("America/New_York")
+	ny := marketcal.NewYork()
 	byName := map[string][]int{}
 	inputs := make([]risk.LegInput, len(rows))
 	for i, row := range rows {

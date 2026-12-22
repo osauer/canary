@@ -138,7 +138,7 @@ func nasdaqRefusalPrefix(h earningsProviderHealth) string {
 // entitled IBKR Wall Street Horizon subscription is answering for every
 // followed name.
 func DataHealth(cache *Cache, now time.Time) rpc.DataSourceHealth {
-	row := unknownDataSource(HealthSourceID, "Earnings dates", "Nasdaq", "public_source", "Earnings rule and entry checks")
+	row := rpc.UnknownDataSource(HealthSourceID, "Earnings dates", "Nasdaq", "public_source", "Earnings rule and entry checks")
 	row.CheckedAt, row.ValidUntil = now, now.Add(time.Minute)
 	row.Action = "Canary refreshes this source automatically"
 	if cache == nil {

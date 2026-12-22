@@ -32,7 +32,7 @@ func newChainRecorderTestServer(t *testing.T) *Server {
 
 func newYork(t *testing.T, value string) time.Time {
 	t.Helper()
-	at, err := time.ParseInLocation("2006-01-02 15:04", value, newYorkLocation())
+	at, err := time.ParseInLocation("2006-01-02 15:04", value, marketcal.NewYork())
 	if err != nil {
 		t.Fatal(err)
 	}

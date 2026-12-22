@@ -14,6 +14,7 @@ import (
 	"time"
 
 	brokerIBKR "github.com/osauer/canary/v4/internal/broker/ibkr"
+	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
 	ibkr "github.com/osauer/canary/v4/pkg/ibkr"
@@ -236,7 +237,7 @@ func setupOptionContract(c ibkr.Contract) rpc.ContractParams {
 }
 
 func setupOptionExpiries(listing map[string][]ibkr.ExpiryClassedStrikes, now time.Time) ([]rpc.SetupOptionExpiry, bool) {
-	loc, _ := time.LoadLocation("America/New_York")
+	loc := marketcal.NewYork()
 	today := now.In(loc).Format("20060102")
 	dates := []string{}
 	for date := range listing {

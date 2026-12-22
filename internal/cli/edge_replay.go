@@ -15,6 +15,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
+	"github.com/osauer/canary/v4/internal/stress"
 )
 
 // runEdgeReplay is `canary edge replay`: the daemon replays long-option exit
@@ -275,7 +276,7 @@ func edgeReplayHistoryReasonText(reason string) string {
 
 // edgeReplayWhole is a peak value in whole currency units.
 func edgeReplayWhole(v float64, ccy string) string {
-	return moneyPrefix(ccy) + groupThousands(strconv.FormatFloat(math.Round(v), 'f', 0, 64))
+	return stress.MoneyPrefix(ccy) + groupThousands(strconv.FormatFloat(math.Round(v), 'f', 0, 64))
 }
 
 // renderEdgeReplayNames compares the sets name by name on recorded prices.

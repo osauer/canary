@@ -270,12 +270,5 @@ func (s *ZeroStore) Save(scope, sessionKey string, r *rpc.GammaZeroComputed) err
 // which on a real OS user account doesn't happen. Tests should
 // construct NewZeroStore directly with t.TempDir().
 func ZeroStoreDefaultDir() (string, error) {
-	if v := os.Getenv("XDG_CACHE_HOME"); v != "" {
-		return filepath.Join(v, "ibkr", "gamma-zero"), nil
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", fmt.Errorf("resolve user home: %w", err)
-	}
-	return filepath.Join(home, ".cache", "ibkr", "gamma-zero"), nil
+	return xdgcache.CacheDir("gamma-zero")
 }

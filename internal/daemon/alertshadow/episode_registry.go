@@ -19,6 +19,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
 	"github.com/osauer/canary/v4/internal/daemon/stateio"
+	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -1237,7 +1238,7 @@ func validateAlertEpisodeSourceState(state alertEpisodeRegistrySourceState, expe
 	if !alertCoverageContains(expected, state.Source) {
 		return errors.New("alert episode source state is outside expected coverage")
 	}
-	if !validAlertDecisionCode(state.Status) || !validAlertDecisionCode(state.Reason) {
+	if !risk.ValidAlertCode(state.Status) || !risk.ValidAlertCode(state.Reason) {
 		return errors.New("alert episode source state has invalid status or reason")
 	}
 	if state.InputAsOf.IsZero() || state.ObservedAt.IsZero() || state.EvidenceAsOf.IsZero() || state.FreshUntil.IsZero() {
@@ -1291,7 +1292,7 @@ func validateAlertEpisodeObservation(observation EpisodeObservation, coverage rp
 	if observation.EscalationFingerprint != "" && !ValidRegistryFingerprint(observation.EscalationFingerprint) {
 		return errors.New("observation escalation fingerprint is invalid")
 	}
-	if !validAlertDecisionCode(observation.ProducerDecisionReason) {
+	if !risk.ValidAlertCode(observation.ProducerDecisionReason) {
 		return errors.New("observation producer decision reason is invalid")
 	}
 	return nil
@@ -1407,7 +1408,7 @@ func validateAlertEpisodeRegistryDocument(document alertEpisodeRegistryDocument,
 			if record.LastEscalationFingerprint != "" && !ValidRegistryFingerprint(record.LastEscalationFingerprint) {
 				return fmt.Errorf("invalid alert episode registry escalation fingerprint at record %d", recordIndex)
 			}
-			if !validAlertDecisionCode(record.ProducerDecisionReason) || !validAlertDecisionCode(record.RegistryDecisionReason) {
+			if !risk.ValidAlertCode(record.ProducerDecisionReason) || !risk.ValidAlertCode(record.RegistryDecisionReason) {
 				return fmt.Errorf("invalid alert episode registry decision reason at record %d", recordIndex)
 			}
 			if record.LastSourceObservedAt.IsZero() || record.LastSourceObservedAt.After(scopeDocument.AsOf) {
@@ -1483,19 +1484,6 @@ func alertEpisodeObservationFingerprint(observation EpisodeObservation) (string,
 // fingerprint.
 func ValidRegistryFingerprint(value string) bool {
 	return stateio.ValidSHA256Fingerprint(value)
-}
-
-func validAlertDecisionCode(value string) bool {
-	if len(value) == 0 || len(value) > 64 || value[0] < 'a' || value[0] > 'z' {
-		return false
-	}
-	for i := 1; i < len(value); i++ {
-		c := value[i]
-		if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '_' {
-			return false
-		}
-	}
-	return true
 }
 
 func cloneAlertCoverage(in rpc.AlertCoverage) rpc.AlertCoverage {
@@ -1732,7 +1720,7 @@ func validateAlertShadowDurableMetrics(metrics alertShadowDurableMetrics, docume
 	if !metrics.AsOf.IsZero() && metrics.AsOf.After(documentAsOf) {
 		return errors.New("commissioning metrics timestamp is after document")
 	}
-	if metrics.LastErrorCode != "" && !validAlertDecisionCode(metrics.LastErrorCode) {
+	if metrics.LastErrorCode != "" && !risk.ValidAlertCode(metrics.LastErrorCode) {
 		return errors.New("commissioning metrics last error code is invalid")
 	}
 	for i, row := range metrics.Sources {

@@ -21,6 +21,7 @@ import (
 	"github.com/osauer/canary/v4/internal/daemon/earnings"
 	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v4/internal/xdgcache"
 )
 
 const (
@@ -248,14 +249,7 @@ func (c *SeriesCache) UseCoreStore(store *corestore.Store) error {
 
 // SeriesCacheDefaultDir is the legacy cache directory.
 func SeriesCacheDefaultDir() (string, error) {
-	if v := os.Getenv("XDG_CACHE_HOME"); v != "" {
-		return filepath.Join(v, "ibkr", "regime-series"), nil
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", fmt.Errorf("resolve user home: %w", err)
-	}
-	return filepath.Join(home, ".cache", "ibkr", "regime-series"), nil
+	return xdgcache.CacheDir("regime-series")
 }
 
 // Fetch returns the cached series while it is fresh, otherwise calls fetcher.

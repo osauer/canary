@@ -865,7 +865,7 @@ func normalizePreviewStrategy(strategy string, limit *float64) string {
 	return strategy
 }
 
-func previewSupportedOrderType(orderType string) bool {
+func supportedOrderType(orderType string) bool {
 	switch strings.ToUpper(strings.TrimSpace(orderType)) {
 	case rpc.OrderTypeLMT, rpc.OrderTypeTRAIL, rpc.OrderTypeTRAILLIMIT:
 		return true

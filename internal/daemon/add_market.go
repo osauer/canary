@@ -467,7 +467,7 @@ func compareDistance(a, b, spot float64) int {
 	return 0
 }
 func addHorizonExpiry(expiries []rpc.SetupOptionExpiry, target, minDTE, maxDTE int, now time.Time) (string, int) {
-	loc, _ := time.LoadLocation("America/New_York")
+	loc := marketcal.NewYork()
 	day := now.In(loc).Format("20060102")
 	today, _ := time.Parse("20060102", day)
 	best, dte, distance := "", 0, 10000

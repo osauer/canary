@@ -264,7 +264,7 @@ func loadRegimeHistory(t *testing.T, path string) []regimeHistoryDay {
 // that kept theirs.
 func regimeReplayInstants(t *testing.T, days []regimeHistoryDay) (at []time.Time, ownDate []bool) {
 	t.Helper()
-	ny := newYorkLocation()
+	ny := marketcal.NewYork()
 	cal := marketcal.New()
 	noon := func(day time.Time) time.Time {
 		return time.Date(day.Year(), day.Month(), day.Day(), 12, 0, 0, 0, ny)

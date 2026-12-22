@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/breadth/spx"
-	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -629,7 +628,7 @@ func volOfVolDue(date string, now time.Time) (time.Time, bool) {
 	if !ok {
 		return time.Time{}, false
 	}
-	closed := session.Close.In(stateio.NYLocation())
+	closed := session.Close.In(marketcal.NewYork())
 	return time.Date(closed.Year(), closed.Month(), closed.Day()+1, 9, 30, 0, 0, closed.Location()), true
 }
 

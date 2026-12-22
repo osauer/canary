@@ -499,7 +499,7 @@ func (source AlertSourceCoverage) Validate(snapshotAsOf time.Time) error {
 	if !validAlertSource(source.Source) {
 		return errors.New("invalid alert source coverage source")
 	}
-	if !validAlertCode(source.Status) || !validAlertCode(source.Reason) {
+	if !ValidAlertCode(source.Status) || !ValidAlertCode(source.Reason) {
 		return errors.New("invalid alert source coverage status or reason")
 	}
 	if !validAlertEvidenceHealth(source.EvidenceHealth) {
@@ -950,7 +950,10 @@ func validAlertCoverageFreshness(value AlertCoverageFreshness) bool {
 	return value == AlertCoverageCurrent || value == AlertCoverageStale || value == AlertCoverageUnknown
 }
 
-func validAlertCode(value string) bool {
+// ValidAlertCode reports whether value is a machine code an alert may carry: a
+// lower-case letter followed by lower-case letters, digits or underscores, at
+// most 64 characters.
+func ValidAlertCode(value string) bool {
 	if len(value) == 0 || len(value) > 64 || value[0] < 'a' || value[0] > 'z' {
 		return false
 	}

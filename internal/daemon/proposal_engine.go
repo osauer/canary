@@ -6,7 +6,6 @@ package daemon
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"slices"
 	"strings"
 	"sync"
@@ -809,11 +808,7 @@ func (e *proposalEngine) refreshFor(ctx context.Context, show bool, preparing st
 
 func proposalSnapshotContentDigest(snap rpc.TradeProposalSnapshot) ([sha256.Size]byte, bool) {
 	snap.AsOf = time.Time{}
-	raw, err := json.Marshal(snap)
-	if err != nil {
-		return [sha256.Size]byte{}, false
-	}
-	return sha256.Sum256(raw), true
+	return jsonContentDigest(snap)
 }
 
 // installScoped re-resolves the broker scope immediately before publishing a

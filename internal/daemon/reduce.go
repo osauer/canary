@@ -266,7 +266,7 @@ func reduceTargetRowWithCover(pos, coverPos *rpc.PositionsResult, conID int, sym
 		return row, []rpc.TradingBlocker{*b}
 	}
 	row.Quantity = line
-	if isStockLikeRiskSecType(row.SecType) {
+	if isStockLikeSecType(row.SecType) {
 		if coverPos == nil {
 			coverPos = pos
 		}

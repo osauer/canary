@@ -330,7 +330,7 @@ func gammaQualitySingleGates(q *rpc.GammaSignalQuality, c *rpc.GammaZeroComputed
 	if cov.OIObservedPct < threshold {
 		status := rpc.GammaQualityGateBlock
 		reason := fmt.Sprintf("OI observed on %.1f%% of priced legs; need %.0f%%", cov.OIObservedPct, threshold)
-		if gammaQualityScope(c) == "SPY" && gammaClassifySession(c.AsOf) != rpc.SessionRTH && cov.GEXLegs >= gammaMinGEXLegs {
+		if gammaUnderlyingLabel(c) == "SPY" && gammaClassifySession(c.AsOf) != rpc.SessionRTH && cov.GEXLegs >= gammaMinGEXLegs {
 			status = rpc.GammaQualityGateContext
 			reason += " for rankability; sparse SPY OI can occur outside regular option hours"
 		}
@@ -432,7 +432,7 @@ func gammaQualityWarningGates(q *rpc.GammaSignalQuality, c *rpc.GammaZeroCompute
 		case code == "all_iv_derived":
 			gammaQualityAddGate(q, "model_source", rpc.GammaQualityGateBlock, "no gateway model IV ticks landed; all IVs were derived from quotes/closes")
 		case code == "oi_missing":
-			scope := gammaQualityScope(c)
+			scope := gammaUnderlyingLabel(c)
 			if scope == "SPX" {
 				if q.Coverage.OIObservedPct >= gammaMinSPXOIObservedPct {
 					gammaQualityAddGate(q, "oi_missing", rpc.GammaQualityGatePass, "SPX OI missing was within coverage tolerance")
@@ -443,13 +443,13 @@ func gammaQualityWarningGates(q *rpc.GammaSignalQuality, c *rpc.GammaZeroCompute
 		case strings.HasPrefix(code, "refresh_failed:"):
 			gammaQualityAddGate(q, "refresh_state", rpc.GammaQualityGateBlock, "latest refresh failed: "+strings.TrimPrefix(code, "refresh_failed:"))
 		case strings.HasPrefix(code, "spx_unavailable:"):
-			if gammaQualityScope(c) == "SPY" {
+			if gammaUnderlyingLabel(c) == "SPY" {
 				gammaQualityAddGate(q, rpc.GammaQualityGateSPXCoverage, rpc.GammaQualityGateContext, "SPX option chain unavailable; using SPY proxy: "+strings.TrimPrefix(code, "spx_unavailable:"))
 			} else {
 				gammaQualityAddGate(q, rpc.GammaQualityGateSPXCoverage, rpc.GammaQualityGateBlock, "SPX option chain unavailable: "+strings.TrimPrefix(code, "spx_unavailable:"))
 			}
 		case strings.HasPrefix(code, "spy_unavailable:"):
-			if gammaQualityScope(c) == "SPX" {
+			if gammaUnderlyingLabel(c) == "SPX" {
 				gammaQualityAddGate(q, "spy_coverage", rpc.GammaQualityGatePass, "SPY option chain unavailable; SPX canonical signal remains usable: "+strings.TrimPrefix(code, "spy_unavailable:"))
 			} else {
 				gammaQualityAddGate(q, "spy_coverage", rpc.GammaQualityGateContext, "SPY option chain unavailable: "+strings.TrimPrefix(code, "spy_unavailable:"))
@@ -641,7 +641,7 @@ func gammaQualityAddGate(q *rpc.GammaSignalQuality, name, status, reason string)
 }
 
 func gammaOIObservedThreshold(c *rpc.GammaZeroComputed) float64 {
-	switch gammaQualityScope(c) {
+	switch gammaUnderlyingLabel(c) {
 	case "SPX":
 		return gammaMinSPXOIObservedPct
 	case "SPY":
@@ -651,24 +651,10 @@ func gammaOIObservedThreshold(c *rpc.GammaZeroComputed) float64 {
 }
 
 func gammaPreferredSkewThreshold(c *rpc.GammaZeroComputed) float64 {
-	if gammaQualityScope(c) == "SPY" {
+	if gammaUnderlyingLabel(c) == "SPY" {
 		return gammaPreferredSPYSkewRSquared
 	}
 	return gammaPreferredSkewRSquared
-}
-
-func gammaQualityScope(c *rpc.GammaZeroComputed) string {
-	if c == nil {
-		return ""
-	}
-	switch c.Scope {
-	case rpc.GammaZeroScopeSPX:
-		return "SPX"
-	case rpc.GammaZeroScopeCombined:
-		return "SPY+SPX"
-	default:
-		return "SPY"
-	}
 }
 
 func gammaQualitySessionKey(t time.Time) string {

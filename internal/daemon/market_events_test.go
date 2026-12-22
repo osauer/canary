@@ -19,6 +19,7 @@ import (
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
 	"github.com/osauer/canary/v4/internal/daemon/regimecore"
 	"github.com/osauer/canary/v4/internal/daemon/stateio"
+	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -274,7 +275,7 @@ func hygSpyBlindSnapshot(at time.Time) *rpc.RegimeSnapshotResult {
 // lifecycle reads it to tell a confirmation the outage hid from a calmer
 // market (rpc.regimeLifecycleOutageHidesConfirmation).
 func TestRegimeHeldRedKeepsItsConfirmationLatch(t *testing.T) {
-	ny := newYorkLocation()
+	ny := marketcal.NewYork()
 	store := regimecore.NewStreakStore(t.TempDir())
 	measured := time.Date(2026, 8, 4, 2, 24, 0, 0, ny)
 	(&Server{}).populateStreaksWithStore(hygSpyRedSnapshot(measured), store)
@@ -293,7 +294,7 @@ func TestRegimeHeldRedKeepsItsConfirmationLatch(t *testing.T) {
 }
 
 func TestRegimeBandHeldWhenInputsUnavailable(t *testing.T) {
-	ny := newYorkLocation()
+	ny := marketcal.NewYork()
 	store := regimecore.NewStreakStore(t.TempDir())
 	measured := time.Date(2026, 8, 4, 2, 24, 0, 0, ny)
 
@@ -485,7 +486,7 @@ func TestRegimeProjectionReceiptIdentityAndGapRejection(t *testing.T) {
 }
 
 func TestRegimeStreakProjectionSurvivesNotDueFreezeAcrossRestart(t *testing.T) {
-	ny := newYorkLocation()
+	ny := marketcal.NewYork()
 
 	asOf := time.Date(2026, 7, 20, 1, 5, 0, 0, ny)
 	frozenRatio, movedRatio := 0.8632345293811753, 0.8633766233766235

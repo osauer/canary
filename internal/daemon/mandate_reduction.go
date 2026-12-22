@@ -1678,10 +1678,7 @@ func mandateLegGapLoss(in mandate.Input, leg mandate.Leg, qty, gapShockPct float
 // and including the expiry day; zero on the expiry day itself. False when
 // the expiry cannot be read.
 func mandateSessionsToExpiry(expiryYMD string, now time.Time) (int, bool) {
-	ny, err := time.LoadLocation("America/New_York")
-	if err != nil {
-		ny = time.UTC
-	}
+	ny := marketcal.NewYork()
 	day, err := time.ParseInLocation("20060102", strings.TrimSpace(expiryYMD), ny)
 	if err != nil {
 		return 0, false

@@ -112,7 +112,7 @@ type protectiveStopGuardState struct {
 // stop or trail on a stock, ETF or option.
 func protectiveStopGuardOrder(order ibkrlib.OrderLifecycleEvent) bool {
 	secType := strings.TrimSpace(order.SecType)
-	if secType != "" && !isStockLikeRiskSecType(secType) && !strings.EqualFold(secType, "OPT") {
+	if secType != "" && !isStockLikeSecType(secType) && !strings.EqualFold(secType, "OPT") {
 		return false
 	}
 	return strings.EqualFold(strings.TrimSpace(order.Action), rpc.OrderActionSell) && isProtectiveStopOrderType(order.OrderType)

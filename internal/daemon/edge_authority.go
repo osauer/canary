@@ -26,6 +26,7 @@ import (
 	edgecore "github.com/osauer/canary/v4/internal/edge"
 	"github.com/osauer/canary/v4/internal/financing"
 	"github.com/osauer/canary/v4/internal/flexstmt"
+	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -477,7 +478,7 @@ const edgeOptionCloseReadHour, edgeOptionCloseReadMinute = 16, 20
 // skipped: a read on such an evening costs one request per live contract and
 // returns what is already stored.
 func edgeLastOptionCloseRead(now time.Time) time.Time {
-	local := now.In(newYorkLocation())
+	local := now.In(marketcal.NewYork())
 	at := time.Date(local.Year(), local.Month(), local.Day(), edgeOptionCloseReadHour, edgeOptionCloseReadMinute, 0, 0, local.Location())
 	if at.After(local) {
 		at = at.AddDate(0, 0, -1)
@@ -667,7 +668,7 @@ func edgeContracts(statements []flexstmt.Statement, from, now time.Time) []edgeC
 	// An option is listed through its expiry day in New York: its last
 	// bar forms at that day's close, which UTC's date leaves three hours
 	// later.
-	today := now.In(newYorkLocation()).Format("2006-01-02")
+	today := now.In(marketcal.NewYork()).Format("2006-01-02")
 	for _, statement := range statements {
 		for _, trade := range statement.Trades {
 			if trade.ConID == 0 || trade.ExecutedAt.Before(from) {

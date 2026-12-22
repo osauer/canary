@@ -58,7 +58,7 @@ func rulebookStockLines(pos *rpc.PositionsResult, baseCcy string) map[string]rul
 	}
 	sums := map[string]*agg{}
 	for _, p := range pos.Stocks {
-		if p.Quantity == 0 || !isRulebookStockSecurityType(p.SecType) {
+		if p.Quantity == 0 || !isStockLikeSecType(p.SecType) {
 			continue
 		}
 		sym := strings.ToUpper(strings.TrimSpace(p.Symbol))
@@ -169,7 +169,7 @@ func (s *Server) attachRulebookLiquidity(ctx context.Context, names []risk.NameI
 	options := map[string]rpc.PositionView{}
 	if pos != nil {
 		for _, p := range pos.Stocks {
-			if sym := strings.ToUpper(strings.TrimSpace(p.Symbol)); sym != "" && isRulebookStockSecurityType(p.SecType) {
+			if sym := strings.ToUpper(strings.TrimSpace(p.Symbol)); sym != "" && isStockLikeSecType(p.SecType) {
 				if _, seen := stocks[sym]; !seen {
 					stocks[sym] = p
 				}

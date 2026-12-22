@@ -13,6 +13,7 @@ import (
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
 	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	edgecore "github.com/osauer/canary/v4/internal/edge"
+	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -206,7 +207,7 @@ func TestAnUnreadableForwardTestRegistryIsNotAnEmptyList(t *testing.T) {
 // The fifth US session after a decision is counted on the official
 // calendar: Thanksgiving is no session and the day after it is a half day.
 func TestEdgeForwardFifthSessionFollowsTheCalendar(t *testing.T) {
-	ny := edgeNewYork()
+	ny := marketcal.NewYork()
 	fifth := edgeFifthSessionCloses()
 	at, ok := fifth(time.Date(2026, 11, 23, 11, 0, 0, 0, ny))
 	if want := time.Date(2026, 12, 1, 16, 0, 0, 0, ny); !ok || !at.Equal(want) {
@@ -225,7 +226,7 @@ func TestEdgeForwardFifthSessionFollowsTheCalendar(t *testing.T) {
 // latest record.
 // A rule not registered has no sample: absent, not zero.
 func TestEdgeForwardTestsAreCountedFromTheReview(t *testing.T) {
-	ny := edgeNewYork()
+	ny := marketcal.NewYork()
 	registered := time.Date(2026, 11, 2, 9, 0, 0, 0, ny) // a Monday
 	now := time.Date(2026, 12, 18, 18, 0, 0, 0, ny)      // after the close
 	s := forwardTestServer(t, filepath.Join(privateTestDir(t), "daemon.db"), &now)

@@ -12,6 +12,7 @@ import (
 
 	edgecore "github.com/osauer/canary/v4/internal/edge"
 	"github.com/osauer/canary/v4/internal/flexstmt"
+	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -237,7 +238,7 @@ func TestEdgeOptionReadsStopWhenTheFirstThreeAllFail(t *testing.T) {
 // close has to be read the evening it forms. The worker wakes for it twenty
 // minutes after the New York close.
 func TestEdgeOptionSeriesIsDueAfterEachUSClose(t *testing.T) {
-	ny := newYorkLocation()
+	ny := marketcal.NewYork()
 	morning := time.Date(2026, 11, 19, 8, 27, 0, 0, time.UTC).Add(-time.Hour) // read at 02:27 New York
 	series := edgeBarSeries{Option: true, FetchedAt: morning}
 	for name, tc := range map[string]struct {
@@ -271,7 +272,7 @@ func TestEdgeOptionSeriesIsDueAfterEachUSClose(t *testing.T) {
 // more; after that a refresh is one request of 30 sessions, due after each
 // US close.
 func TestEdgeOptionRefreshPlan(t *testing.T) {
-	ny := newYorkLocation()
+	ny := marketcal.NewYork()
 	evening := time.Date(2026, 11, 19, 23, 0, 0, 0, ny)
 	morning := time.Date(2026, 11, 19, 3, 0, 0, 0, ny)
 	for name, tc := range map[string]struct {

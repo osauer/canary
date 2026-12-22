@@ -17,6 +17,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
 	"github.com/osauer/canary/v4/internal/daemon/stateio"
+	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/xdgcache"
 )
 
@@ -250,7 +251,7 @@ func ValidCarriedOI(rec OIRecord, now time.Time) bool {
 	if expiryYMD == "" {
 		return false
 	}
-	loc := stateio.NYLocation()
+	loc := marketcal.NewYork()
 	day, err := time.ParseInLocation("20060102", expiryYMD, loc)
 	if err != nil {
 		return false

@@ -6,6 +6,8 @@ package spx
 import (
 	"testing"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/marketcal"
 )
 
 // When the broker comes back mid-session with the previous day's refresh still
@@ -16,7 +18,7 @@ import (
 // session is trading must publish the last completed session: the forming
 // daily bar is not a close.
 func TestEngineCatchUpDuringNextSessionPublishesCompletedSession(t *testing.T) {
-	ny := nyLocation()
+	ny := marketcal.NewYork()
 	now := time.Date(2026, 12, 4, 11, 0, 0, 0, ny) // Friday, mid-session
 	today := time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC)
 	members := []string{"A", "B", "C", "D", "E"}

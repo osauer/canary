@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/broker"
+	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -17,7 +18,7 @@ import (
 // weekend or holiday, or outside 04:00 to 20:00 New York time) a stale or
 // failing halts feed is not due; during trading hours it is still a concern.
 func TestTradingHaltsFeedIsNotDueWhileUSMarketsAreClosed(t *testing.T) {
-	ny := newYorkLocation()
+	ny := marketcal.NewYork()
 	for _, tc := range []struct {
 		name string
 		at   time.Time

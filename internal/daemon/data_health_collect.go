@@ -62,7 +62,7 @@ func (s *Server) collectDataHealth(now time.Time) ([]rpc.DataSourceHealth, strin
 	if connected {
 		scope = "current"
 	}
-	connection := unknownDataSource("broker_connection", "Broker connection", "IBKR", "connection", "Broker-supplied data")
+	connection := rpc.UnknownDataSource("broker_connection", "Broker connection", "IBKR", "connection", "Broker-supplied data")
 	connection.CheckedAt, connection.ValidUntil = now, now.Add(dataHealthObservationValidity)
 	if connected {
 		connection.State, connection.Receiving = "current", "Connected"
@@ -78,14 +78,14 @@ func (s *Server) collectDataHealth(now time.Time) ([]rpc.DataSourceHealth, strin
 	historyUnavailable := s.marketCaches.dataHealth.historyUnavailable
 	s.marketCaches.dataHealth.mu.Unlock()
 	if historyUnavailable {
-		row := unknownDataSource("diagnostic_history", "Source history", "Canary", "diagnostics", "Health chronology")
+		row := rpc.UnknownDataSource("diagnostic_history", "Source history", "Canary", "diagnostics", "Health chronology")
 		row.Detail = "Diagnostic history could not be retained; current producer observations remain separate."
 		rows = append(rows, row)
 	}
 	for id, name := range map[string]string{"account": "Account fields", "positions": "Position and valuation data"} {
 		row, ok := s.observedDataHealth(id, now)
 		if !ok {
-			row = unknownDataSource(id, name, "IBKR", "account_data", "Portfolio display and assessments")
+			row = rpc.UnknownDataSource(id, name, "IBKR", "account_data", "Portfolio display and assessments")
 		}
 		if row.Name == "" {
 			row.Name, row.Provider, row.Kind = name, "IBKR", "account_data"
@@ -108,7 +108,7 @@ func (s *Server) collectDataHealth(now time.Time) ([]rpc.DataSourceHealth, strin
 	}
 	macroFailures := s.macroSourceFailures()
 	for _, source := range s.handleMacroSnapshot().Sources {
-		row := unknownDataSource("macro:"+source.ID, source.Name, "Official public source", "public_source", "Macro calendar and publications")
+		row := rpc.UnknownDataSource("macro:"+source.ID, source.Name, "Official public source", "public_source", "Macro calendar and publications")
 		row.CheckedAt, row.ReceivedAt, row.ValidUntil, row.NextAttempt = source.LastAttempt, source.LastSuccess, source.ValidUntil, source.NextAttempt
 		row.LastSuccess = source.LastSuccess
 		row.Availability = source.Availability
@@ -160,7 +160,7 @@ func (s *Server) collectDataHealth(now time.Time) ([]rpc.DataSourceHealth, strin
 		id := "events:" + spec.id
 		row, ok := s.observedDataHealth(id, now)
 		if !ok {
-			row = unknownDataSource(id, spec.name, spec.provider, "market_events", "Market-event assessment")
+			row = rpc.UnknownDataSource(id, spec.name, spec.provider, "market_events", "Market-event assessment")
 		}
 		if row.Name == "" {
 			row.Required = true
@@ -203,7 +203,7 @@ func reportingDataHealth(read func(context.Context) (*rpc.ReportingStatusResult,
 	if err != nil || report == nil {
 		return nil
 	}
-	row := unknownDataSource("reporting", "Broker statements", "IBKR Flex", "reporting", "Reconciliation", "Performance review")
+	row := rpc.UnknownDataSource("reporting", "Broker statements", "IBKR Flex", "reporting", "Reconciliation", "Performance review")
 	row.CheckedAt, row.ReceivedAt, row.SourceAt = report.Broker.LastAttempt, report.Broker.LastSuccess, report.Evidence.CoverageTo
 	row.SourceTimeKind, row.NextAttempt, row.Action, row.Detail = "coverage_end", report.Broker.NextAttempt, report.Action, report.Reason
 	switch report.State {
@@ -306,7 +306,7 @@ func (s *Server) regimeDataHealth(now time.Time) []rpc.DataSourceHealth {
 		{id: "funding", name: "Funding rates", provider: "Federal Reserve / New York Fed"}, {id: "fx", name: "Foreign-exchange data", provider: "IBKR"},
 		{id: "gamma", name: "Option prices, Greeks and open interest", provider: "IBKR · Canary gamma"}, {id: "breadth", name: "S&P 500 membership and breadth", provider: "Canary breadth"},
 	}
-	publication := unknownDataSource("regime_publication", "Regime publication", "Canary", "analytics_publication", "Regime assessment")
+	publication := rpc.UnknownDataSource("regime_publication", "Regime publication", "Canary", "analytics_publication", "Regime assessment")
 	publicationCurrent := false
 	if s.regime.regimeSnapshots != nil {
 		if view, err := s.regime.regimeSnapshots.Current(); err == nil && view.Snapshot != nil {
@@ -355,7 +355,7 @@ func (s *Server) regimeDataHealth(now time.Time) []rpc.DataSourceHealth {
 	}
 	rows := []rpc.DataSourceHealth{publication}
 	for _, spec := range specs {
-		row := unknownDataSource("regime:"+spec.id, spec.name, spec.provider, "analytics_input", "Regime assessment")
+		row := rpc.UnknownDataSource("regime:"+spec.id, spec.name, spec.provider, "analytics_input", "Regime assessment")
 		m := spec.meta
 		if m.AsOf != nil {
 			row.SourceAt, row.SourceDate, row.Receiving = m.AsOf.Time, m.AsOf.Date, m.AsOf.Label
@@ -680,7 +680,7 @@ func (s *Server) observeDisplayDataHealth(snapshot ibkr.DisplaySnapshot, holds [
 func (s *Server) calendarDataHealth(now time.Time) []rpc.DataSourceHealth {
 	var rows []rpc.DataSourceHealth
 	for _, market := range []string{"us", "us-options", "de", "uk", "jp", "hk"} {
-		row := unknownDataSource("calendar:"+market, market+" sessions", "Official exchange calendar", "calendar", "Session timing")
+		row := rpc.UnknownDataSource("calendar:"+market, market+" sessions", "Official exchange calendar", "calendar", "Session timing")
 		raw, _ := json.Marshal(rpc.MarketCalendarParams{Market: market, At: now, Days: 7})
 		result, err := s.handleMarketCalendar(&rpc.Request{Params: raw})
 		row.CheckedAt = now

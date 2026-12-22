@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/gammastore"
+	"github.com/osauer/canary/v4/internal/marketcal"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
@@ -83,7 +84,7 @@ func buildPickedExpirations(c expiryStrikesClassedFetcher, sym string, spotAt ti
 
 	if sym == "SPX" {
 		candidates := classedSPXCandidateSpecs(classed, spotAt)
-		specs := pickSPXExpirationSlots(candidates, spotAt.In(newYorkLocation()), expiryCount)
+		specs := pickSPXExpirationSlots(candidates, spotAt.In(marketcal.NewYork()), expiryCount)
 		expiryCapTruncated := expiryCount > 0 && len(candidates) > len(specs)
 		out := make([]pickedExpiration, 0, len(specs))
 		for _, s := range specs {
@@ -131,7 +132,7 @@ func pickDefaultClassedExpirations(sym string, classed map[string][]ibkrlib.Expi
 		return nil
 	}
 	candidates := selectExpirationCandidates(selectedStrikes, "", spotAt)
-	pickedDates := pickExpirationSlots(candidates, spotAt.In(newYorkLocation()), expiryCount)
+	pickedDates := pickExpirationSlots(candidates, spotAt.In(marketcal.NewYork()), expiryCount)
 	expiryCapTruncated := expiryCount > 0 && len(candidates) > len(pickedDates)
 	out := make([]pickedExpiration, 0, len(pickedDates))
 	for _, d := range pickedDates {
@@ -183,19 +184,8 @@ type spxExpirySpec struct {
 	Strikes      []float64
 }
 
-func newYorkLocation() *time.Location {
-	loc, err := time.LoadLocation("America/New_York")
-	if err != nil {
-		return time.UTC
-	}
-	return loc
-}
-
 func classedSPXCandidateSpecs(classed map[string][]ibkrlib.ExpiryClassedStrikes, now time.Time) []spxExpirySpec {
-	loc, err := time.LoadLocation("America/New_York")
-	if err != nil {
-		loc = time.UTC
-	}
+	loc := marketcal.NewYork()
 	nyNow := now.In(loc)
 	today := nyNow.Format("2006-01-02")
 

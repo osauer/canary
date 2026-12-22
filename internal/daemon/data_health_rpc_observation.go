@@ -34,7 +34,7 @@ func (s *Server) observeAccountRPC(value any, session broker.Session, binding br
 	if authority == nil || session == nil || !session.Current(binding) {
 		return
 	}
-	row := unknownDataSource(id, name, "IBKR", "account_data", "Portfolio display and assessments")
+	row := rpc.UnknownDataSource(id, name, "IBKR", "account_data", "Portfolio display and assessments")
 	now := s.orderNow()
 	row.CheckedAt, row.ReceivedAt, row.ValidUntil = now, authority.AsOf, now.Add(time.Minute)
 	row.Detail = string(authority.Reason)

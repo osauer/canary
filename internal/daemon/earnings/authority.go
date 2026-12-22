@@ -11,10 +11,6 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-func unknownDataSource(id, name, provider, kind string, affects ...string) rpc.DataSourceHealth {
-	return rpc.DataSourceHealth{ID: id, Name: name, Provider: provider, Kind: kind, Required: true, State: "unknown", Receiving: "Not checked", Affects: affects, Action: "Awaiting producer observation"}
-}
-
 // NonIssuerSecurityType reports whether a security type represents a non-issuer
 // instrument that does not publish corporate earnings.
 func NonIssuerSecurityType(secType string) (string, bool) {

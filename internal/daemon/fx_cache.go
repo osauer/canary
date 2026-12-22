@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -433,21 +432,4 @@ func latestFXRateTime(rates map[string]fxCachedRate) time.Time {
 		}
 	}
 	return latest
-}
-
-// fxRateStoreDefaultDir resolves the shared daemon cache root
-// ($XDG_CACHE_HOME/ibkr/, falling back to $HOME/.cache/ibkr/), matching
-// the streak and contract stores so all daemon caches live together.
-// Errors only when neither XDG_CACHE_HOME nor HOME is set, which on a
-// real OS user account doesn't happen; tests construct newFXRateStore
-// directly with t.TempDir().
-func fxRateStoreDefaultDir() (string, error) {
-	if v := os.Getenv("XDG_CACHE_HOME"); v != "" {
-		return filepath.Join(v, "ibkr"), nil
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", fmt.Errorf("resolve user home: %w", err)
-	}
-	return filepath.Join(home, ".cache", "ibkr"), nil
 }

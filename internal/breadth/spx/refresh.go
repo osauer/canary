@@ -8,6 +8,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/marketcal"
 )
 
 // RefreshState reflects the current health of the members-list
@@ -350,7 +352,7 @@ func (r *Refresher) needsCatchup() bool {
 // aren't skipped: an unchanged Wikipedia page returns a no-op fetch
 // (handled in fetchAndSwap's "unchanged" branch).
 func (r *Refresher) nextTickWait() time.Duration {
-	loc := nyLocation()
+	loc := marketcal.NewYork()
 	now := r.clock().In(loc)
 	target := time.Date(now.Year(), now.Month(), now.Day(), 2, 30, 0, 0, loc)
 	if !target.After(now) {

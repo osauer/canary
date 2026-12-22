@@ -11,6 +11,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v4/internal/daemon/regimecore"
+	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -183,7 +184,7 @@ func annotateCurrentRows(r *rpc.RegimeSnapshotResult) {
 // no VIX3M tick after the grace, a carried tick past 15 minutes, an
 // off-window leg nothing vouches for.
 func TestWitnessDarkHoursOnANormalWeek(t *testing.T) {
-	ny := newYorkLocation()
+	ny := marketcal.NewYork()
 	at := func(day string, hour, minute int) time.Time {
 		d, err := time.ParseInLocation("2006-01-02", day, ny)
 		if err != nil {
@@ -366,7 +367,7 @@ func TestThreeStandingWitnessesPage(t *testing.T) {
 // from calm to early warning for one refresh. A carry past the tolerance is
 // refused, the row stays in error, and the warning shows as before.
 func TestCarriedVIX3MInsideToleranceIsNotADarkWitness(t *testing.T) {
-	ny := newYorkLocation()
+	ny := marketcal.NewYork()
 	now := time.Date(2026, 11, 17, 10, 0, 0, 0, ny)
 	build := func(carriedFor time.Duration) *rpc.RegimeSnapshotResult {
 		r := currentRegimeRows()

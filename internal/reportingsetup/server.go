@@ -303,7 +303,7 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 	req.Token = ""
 	defer clear(tokenBytes)
 
-	if !validQueryID(queryID) {
+	if !flexstmt.ValidQueryID(queryID) {
 		writeJSON(w, http.StatusBadRequest, connectResponse{
 			Status:  "error",
 			Title:   "Query ID must be numbers only",
@@ -459,18 +459,6 @@ func validationIssues(res *rpc.ReportingValidationResult) []string {
 		}
 	}
 	return out
-}
-
-func validQueryID(value string) bool {
-	if len(value) == 0 || len(value) > 32 {
-		return false
-	}
-	for i := range len(value) {
-		if value[i] < '0' || value[i] > '9' {
-			return false
-		}
-	}
-	return true
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

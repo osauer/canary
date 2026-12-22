@@ -21,6 +21,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/broker"
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -283,18 +284,9 @@ func ValidSHA256Fingerprint(value string) bool {
 	return true
 }
 
-// NYLocation returns the America/New_York location, falling back to UTC.
-func NYLocation() *time.Location {
-	loc, err := time.LoadLocation("America/New_York")
-	if err != nil {
-		return time.UTC
-	}
-	return loc
-}
-
 // NYSessionKey returns the YYYY-MM-DD date string for now in America/New_York.
 func NYSessionKey(now time.Time) string {
-	return now.In(NYLocation()).Format("2006-01-02")
+	return now.In(marketcal.NewYork()).Format("2006-01-02")
 }
 
 // LoadMarketState reads a state document's JSON payload from daemon.db.

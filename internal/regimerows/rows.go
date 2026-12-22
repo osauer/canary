@@ -516,7 +516,7 @@ func rowGammaOK(now time.Time, row Row, r rpc.RegimeGammaZero) Row {
 		row.StateNote = "envelope missing payload"
 		return row
 	}
-	gammaRankable := gammaRowExplicitlyRankable(c)
+	gammaRankable := c.ExplicitlyRankable()
 	row.Reason = rowGammaInitialReason(c, gammaRankable)
 	// Gamma's two scalars are always modelled (zero_gamma via the BS
 	// sweep) or derived (|Γ|·OI sum from observed OI+IV); the row will
@@ -685,7 +685,7 @@ func regimeGammaCombinedReason(c *rpc.GammaZeroComputed, band Band) string {
 }
 
 func rankableGammaCombinedRegimeBand(c *rpc.GammaZeroComputed) Band {
-	if !gammaRowExplicitlyRankable(c) {
+	if !c.ExplicitlyRankable() {
 		return BandUnranked
 	}
 	type weightedBand struct {
@@ -695,7 +695,7 @@ func rankableGammaCombinedRegimeBand(c *rpc.GammaZeroComputed) Band {
 	var bands []weightedBand
 	for _, key := range []string{"SPY", "SPX"} {
 		sub := c.PerIndex[key]
-		if !gammaRowExplicitlyRankable(sub) {
+		if !sub.ExplicitlyRankable() {
 			continue
 		}
 		b := gammaSingleRegimeBand(sub)
@@ -743,10 +743,6 @@ func gammaSingleRegimeBand(c *rpc.GammaZeroComputed) Band {
 	default:
 		return BandUnranked
 	}
-}
-
-func gammaRowExplicitlyRankable(c *rpc.GammaZeroComputed) bool {
-	return c != nil && c.Quality != nil && c.Quality.Rankability == rpc.GammaRankabilityRankable
 }
 
 func regimeGammaQualityReason(q *rpc.GammaSignalQuality) string {

@@ -1450,7 +1450,7 @@ func fetchRegimeCreditSpreads(ctx context.Context, deps *regimeDeps) rpc.RegimeC
 	if hyOK && igOK {
 		spread := hy.Value - ig.Value
 		out.HYIGSpread = &spread
-		out.SpreadQuality = officialDerivedQuality(minTime(hy.Date, ig.Date), "HY OAS minus IG OAS")
+		out.SpreadQuality = officialDailyQuality(minTime(hy.Date, ig.Date), "HY OAS minus IG OAS")
 	}
 	if hyOK && igOK && hy.Date.Format("2006-01-02") != ig.Date.Format("2006-01-02") {
 		out.FieldsMissing = append(out.FieldsMissing, "series_date_mismatch")
@@ -1560,7 +1560,7 @@ func fetchRegimeFundingStress(ctx context.Context, deps *regimeDeps) rpc.RegimeF
 	out.AsOfDate = asOf.Format("2006-01-02")
 	out.CP3MQuality = officialDailyQuality(cp.Date, "Federal Reserve Commercial Paper DDP RIFSPPFAAD90_N.B")
 	out.TBill3MQuality = officialDailyQuality(tb.Date, "U.S. Treasury Daily Treasury Bill Rates 13-week bank discount")
-	out.SpreadQuality = officialDerivedQuality(asOf, "90-day AA financial CP minus 13-week Treasury bill")
+	out.SpreadQuality = officialDailyQuality(asOf, "90-day AA financial CP minus 13-week Treasury bill")
 	if cp.Date.Format("2006-01-02") != tb.Date.Format("2006-01-02") {
 		out.FieldsMissing = append(out.FieldsMissing, "series_date_mismatch")
 	}
@@ -1801,15 +1801,6 @@ func breadthEnvelopeStale(envelope *rpc.BreadthSPXResult, now time.Time) bool {
 // Helpers shared across the per-indicator fetchers.
 
 func officialDailyQuality(date time.Time, source string) *rpc.Quality {
-	return &rpc.Quality{
-		AsOf:           date,
-		FreshnessClass: rpc.FreshnessDerived,
-		Confidence:     rpc.ConfidenceFirm,
-		Source:         source,
-	}
-}
-
-func officialDerivedQuality(date time.Time, source string) *rpc.Quality {
 	return &rpc.Quality{
 		AsOf:           date,
 		FreshnessClass: rpc.FreshnessDerived,

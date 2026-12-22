@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
 )
@@ -117,13 +118,7 @@ func chainCSVRecord(r rpc.ChainRecordedRow) []string {
 		f(r.UnderlyingPrice), r.ModelSource, r.Feed, t(r.RequestedAt), t(r.ObservedAt), t(r.QuoteReceivedAt), t(r.LastTradeAt)}
 }
 
-var chainsNewYork = func() *time.Location {
-	loc, err := time.LoadLocation("America/New_York")
-	if err != nil {
-		return time.UTC
-	}
-	return loc
-}()
+var chainsNewYork = marketcal.NewYork()
 
 func chainsClock(t time.Time) string {
 	if t.IsZero() {

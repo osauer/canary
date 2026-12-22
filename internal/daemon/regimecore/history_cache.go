@@ -16,6 +16,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
 	"github.com/osauer/canary/v4/internal/daemon/stateio"
+	"github.com/osauer/canary/v4/internal/xdgcache"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
 
@@ -83,14 +84,7 @@ func (c *HistoryCache) UseCoreStore(store *corestore.Store) error {
 
 // HistoryCacheDefaultDir is the legacy cache directory.
 func HistoryCacheDefaultDir() (string, error) {
-	if v := os.Getenv("XDG_CACHE_HOME"); v != "" {
-		return filepath.Join(v, "ibkr", "regime-history"), nil
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", fmt.Errorf("resolve user home: %w", err)
-	}
-	return filepath.Join(home, ".cache", "ibkr", "regime-history"), nil
+	return xdgcache.CacheDir("regime-history")
 }
 
 // Fetch returns fresh cached bars or calls fetcher. A failed or thin answer

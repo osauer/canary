@@ -263,7 +263,7 @@ func (s *Server) previewOrderTerms(pv *orderPreviewRun) error {
 		pv.orderType = rpc.OrderTypeLMT
 	}
 	pv.fixedChild = pv.scope == rpc.OrderTokenScopeModify && pv.orderType == "STP" && pv.replaceView.EntryLink != nil && pv.replaceView.EntryState == "active"
-	if !previewSupportedOrderType(pv.orderType) && !pv.fixedChild {
+	if !supportedOrderType(pv.orderType) && !pv.fixedChild {
 		return errBadRequest("order preview supports LMT, TRAIL, and TRAIL LIMIT orders only")
 	}
 	if pv.p.AdaptivePriority != "" && (pv.orderType != rpc.OrderTypeLMT || !slices.Contains([]string{"Normal", "Patient", "Urgent"}, pv.p.AdaptivePriority)) {

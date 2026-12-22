@@ -145,7 +145,7 @@ func TestRegimeSeriesRefusalShowsOnDataHealthRow(t *testing.T) {
 		cache.Put(id, []regimecore.SeriesPoint{{Date: time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC), Value: 3.71}}, lastAnswer)
 	}
 	currentRow := func() rpc.DataSourceHealth {
-		row := unknownDataSource("regime:credit", "Credit spreads", "FRED", "analytics_input", "Regime assessment")
+		row := rpc.UnknownDataSource("regime:credit", "Credit spreads", "FRED", "analytics_input", "Regime assessment")
 		row.State, row.Receiving, row.Action = "current", "2d old", "Managed by the existing analytics producer"
 		return row
 	}
@@ -290,7 +290,7 @@ func TestRegimeSeriesRefusalRowShowsTheMoreSevereSibling(t *testing.T) {
 	forbidden := regimecore.NewPublicSourceStatusError("https://fred.example/graph", "403 Forbidden")
 	unparsable := errors.New("CSV missing date or BAMLH0A0HYM2 column")
 	currentRow := func() rpc.DataSourceHealth {
-		row := unknownDataSource("regime:credit", "Credit spreads", "FRED", "analytics_input", "Regime assessment")
+		row := rpc.UnknownDataSource("regime:credit", "Credit spreads", "FRED", "analytics_input", "Regime assessment")
 		row.State, row.Receiving, row.Action = "current", "2d old", "Managed by the existing analytics producer"
 		return row
 	}

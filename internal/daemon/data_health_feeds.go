@@ -28,7 +28,7 @@ func feedSource(id string) rpc.DataSourceHealth {
 	if id == historySourceID {
 		name, kind, affects = "IBKR historical data", "history", "Price history"
 	}
-	row := unknownDataSource(id, name, "IBKR", kind, affects)
+	row := rpc.UnknownDataSource(id, name, "IBKR", kind, affects)
 	row.Detail = "Service availability does not establish coverage or suitability for any individual instrument. See its quote or chart for that evidence."
 	row.Action = "Managed by Canary's existing data producer"
 	return row

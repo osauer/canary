@@ -213,7 +213,7 @@ func markEdgeForwardTestsNotCounted(tests []rpc.EdgeForwardTest) {
 // review's.
 func (s *Server) countEdgeForwardTests(ctx context.Context, tests []rpc.EdgeForwardTest, evidence edgeForwardEvidence) {
 	markEdgeForwardTestsNotCounted(tests)
-	zone := edgeNewYork()
+	zone := marketcal.NewYork()
 	asOf := evidence.result.AsOf
 	stamps := map[string]edgeSessionStamp{}
 	var latest *edgeSessionStamp
@@ -274,7 +274,7 @@ func rpcEdgeForwardSample(in edgecore.ForwardSample, asOf time.Time, protectionK
 		out.Months = append(out.Months, rpc.EdgeForwardMonth{Month: m.Month, Final: m.Final})
 	}
 	if in.Expected != nil {
-		out.Expected = &rpc.EdgeForwardExpected{Date: in.Expected.Date.In(edgeNewYork()).Format(time.DateOnly), Basis: in.Expected.Basis, BeyondWindow: in.Expected.BeyondWindow}
+		out.Expected = &rpc.EdgeForwardExpected{Date: in.Expected.Date.In(marketcal.NewYork()).Format(time.DateOnly), Basis: in.Expected.Basis, BeyondWindow: in.Expected.BeyondWindow}
 	}
 	return out
 }
@@ -316,13 +316,6 @@ func edgeForwardToday(id string, latest *edgeSessionStamp, now time.Time) *rpc.E
 	out.Group = edgecore.ForwardGroupNotSorted
 	out.PremiumBudgetActPct, out.PremiumBudgetSet = cloneAmount(latest.PremiumBudgetActPct), latest.PremiumBudgetSet
 	return out
-}
-
-func edgeNewYork() *time.Location {
-	if loc, err := time.LoadLocation("America/New_York"); err == nil {
-		return loc
-	}
-	return time.UTC
 }
 
 // edgeFifthSessionCloses returns the close of the fifth US session after a

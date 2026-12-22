@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/markettape"
+	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -631,7 +632,7 @@ func overlayLendingQuote(out rpc.LendingMarketRow, c rpc.ContractParams, q *rpc.
 		}
 		if q.Volume != nil && *q.Volume >= 0 {
 			out.Volume = q.Volume
-			loc, _ := time.LoadLocation("America/New_York")
+			loc := marketcal.NewYork()
 			out.VolumeDate = q.TradeAt.In(loc).Format(time.DateOnly)
 		}
 	}

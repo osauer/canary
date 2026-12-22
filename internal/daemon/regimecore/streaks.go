@@ -591,7 +591,7 @@ func classifyUSDJPYBand(weeklyChange *float64) string {
 }
 
 func classifyGammaComputedBand(c *rpc.GammaZeroComputed) string {
-	if !gammaComputedExplicitlyRankable(c) {
+	if !c.ExplicitlyRankable() {
 		return ""
 	}
 	if c.Scope == rpc.GammaZeroScopeCombined && len(c.PerIndex) > 0 {
@@ -608,12 +608,8 @@ func classifyGammaComputedBand(c *rpc.GammaZeroComputed) string {
 	return ""
 }
 
-func gammaComputedExplicitlyRankable(c *rpc.GammaZeroComputed) bool {
-	return c != nil && c.Quality != nil && c.Quality.Rankability == rpc.GammaRankabilityRankable
-}
-
 func combineGammaComputedBands(c *rpc.GammaZeroComputed) string {
-	if !gammaComputedExplicitlyRankable(c) {
+	if !c.ExplicitlyRankable() {
 		return ""
 	}
 	type weightedBand struct {
@@ -689,38 +685,18 @@ func classifyBreadthBand(value float64) string {
 	}
 }
 
-// DefaultStreakStoreDir returns the on-disk cache root for the streak
-// store. Matches the layout used by the contract store and breadth
-// engine ($XDG_CACHE_HOME/ibkr/) so all daemon caches live together.
-func DefaultStreakStoreDir() (string, error) {
-	if v := os.Getenv("XDG_CACHE_HOME"); v != "" {
-		return filepath.Join(v, "ibkr"), nil
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", fmt.Errorf("resolve user home: %w", err)
-	}
-	return filepath.Join(home, ".cache", "ibkr"), nil
-}
-
 // NYDateNow returns time.Now() interpreted in NY local time. Mirrors
 // the breadth engine's stateio.NYSessionKey helper but returns the full time
 // value so callers can ask for both the session key (date portion) and
 // other date arithmetic from the same source.
 func NYDateNow() time.Time {
 	now := time.Now()
-	if loc, err := time.LoadLocation("America/New_York"); err == nil {
-		return now.In(loc)
-	}
-	return now.UTC()
+	return now.In(marketcal.NewYork())
 }
 
 // NYTime converts a timestamp to NY local time (UTC fallback).
 func NYTime(t time.Time) time.Time {
-	if loc, err := time.LoadLocation("America/New_York"); err == nil {
-		return t.In(loc)
-	}
-	return t.UTC()
+	return t.In(marketcal.NewYork())
 }
 
 // USEquityRTHOpen reports whether the regular US cash-equity session is open

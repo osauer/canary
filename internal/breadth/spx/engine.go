@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/marketcal"
 )
 
 // windowCheckpointBatchSize bounds how much successful fan-out work a daemon
@@ -901,10 +903,7 @@ func mergeBars(w ConstituentWindow, bars []Bar, symbol string) ConstituentWindow
 // should agree on "what session am I in?" for the same wall-clock
 // time. Falls back to UTC date if the zone fails to load.
 func nySessionKey(now time.Time) string {
-	if loc, err := time.LoadLocation("America/New_York"); err == nil {
-		return now.In(loc).Format("2006-01-02")
-	}
-	return now.UTC().Format("2006-01-02")
+	return now.In(marketcal.NewYork()).Format("2006-01-02")
 }
 
 // ownedOutage reports a failure whose connection outage the caller's

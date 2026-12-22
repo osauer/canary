@@ -184,3 +184,9 @@ type DataHealthConcern struct {
 	State    string `json:"state"`
 	Label    string `json:"label"`
 }
+
+// UnknownDataSource returns the row of a required source that no producer has
+// reported on yet.
+func UnknownDataSource(id, name, provider, kind string, affects ...string) DataSourceHealth {
+	return DataSourceHealth{ID: id, Name: name, Provider: provider, Kind: kind, Required: true, State: "unknown", Receiving: "Not checked", Affects: affects, Action: "Awaiting producer observation"}
+}

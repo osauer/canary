@@ -134,24 +134,31 @@ func (l *Lock) Release() error {
 	return nil
 }
 
-// CacheDir returns the daemon's on-disk cache root for sub, resolving
-// $XDG_CACHE_HOME first and falling back to $HOME/.cache when XDG isn't
-// set (the XDG spec's documented default). sub is the per-feature
-// subdirectory ("spx-members", "update", "gamma-zero" etc.) — kept as a
-// required argument so call sites read self-documentingly and the
-// shared root is never returned by accident.
+// Root returns the daemon's on-disk cache root: $XDG_CACHE_HOME/ibkr, or
+// $HOME/.cache/ibkr when XDG_CACHE_HOME is unset (the XDG spec's documented
+// default). Stores that keep a single file live directly in it; a feature with
+// a directory of its own uses CacheDir.
 //
-// Returns an error only when both XDG_CACHE_HOME and HOME are unset,
-// which on a real OS user account doesn't happen. Tests should pass
-// t.TempDir() directly to whichever helper needs a cache path rather
-// than relying on this function.
-func CacheDir(sub string) (string, error) {
+// It returns an error only when both XDG_CACHE_HOME and HOME are unset, which
+// on a real OS user account doesn't happen. Tests should pass t.TempDir()
+// directly to whichever helper needs a cache path.
+func Root() (string, error) {
 	if v := os.Getenv("XDG_CACHE_HOME"); v != "" {
-		return filepath.Join(v, "ibkr", sub), nil
+		return filepath.Join(v, "ibkr"), nil
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", fmt.Errorf("resolve user home: %w", err)
 	}
-	return filepath.Join(home, ".cache", "ibkr", sub), nil
+	return filepath.Join(home, ".cache", "ibkr"), nil
+}
+
+// CacheDir returns the directory of one feature ("spx-members", "update",
+// "gamma-zero" etc.) under Root.
+func CacheDir(sub string) (string, error) {
+	root, err := Root()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(root, sub), nil
 }
