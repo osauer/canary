@@ -51,9 +51,9 @@ func TestBrokerErrorProjectionAcrossSubsystemErrors(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			var be *BrokerError
-			if !errors.As(tc.err, &be) {
-				t.Fatalf("errors.As(%T, *BrokerError) = false", tc.err)
+			be, ok := errors.AsType[*BrokerError](tc.err)
+			if !ok {
+				t.Fatalf("errors.AsType[*BrokerError](%T) = false", tc.err)
 			}
 			if be.Code != tc.wantCode {
 				t.Fatalf("BrokerError.Code = %d, want %d", be.Code, tc.wantCode)
@@ -64,8 +64,7 @@ func TestBrokerErrorProjectionAcrossSubsystemErrors(t *testing.T) {
 		})
 	}
 
-	var be *BrokerError
-	if errors.As(&WSHError{Kind: WSHErrorTimeout, Operation: "metadata"}, &be) {
+	if be, ok := errors.AsType[*BrokerError](&WSHError{Kind: WSHErrorTimeout, Operation: "metadata"}); ok {
 		t.Fatalf("WSHError without broker code should not match *BrokerError, got %+v", be)
 	}
 }
