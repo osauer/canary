@@ -1,7 +1,7 @@
-diff --git a/internal/app/state/alert_delivery.go b/internal/app/state/alert_delivery.go
---- a/internal/app/state/alert_delivery.go
-+++ b/internal/app/state/alert_delivery.go
-@@ -749,15 +749,7 @@
+diff --git a/internal/app/state/alert_delivery_ingest.go b/internal/app/state/alert_delivery_ingest.go
+--- a/internal/app/state/alert_delivery_ingest.go
++++ b/internal/app/state/alert_delivery_ingest.go
+@@ -384,15 +384,7 @@
  			current.EndedAt = candidate.StateChangedAt
  			current.EndReason = AlertDeliveryEndSuperseded
  		default:
