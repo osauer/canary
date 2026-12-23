@@ -4,6 +4,10 @@
 package alerts
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -26,7 +30,8 @@ func TestActionablePresentationsUseShortHumanCopy(t *testing.T) {
 		{rpc.AlertPresentationRulebookLossBudget, "Issuer loss against risk capital", "against your risk capital"},
 		{rpc.AlertPresentationRulebookMarginHeadroom, "Margin headroom", "Excess liquidity is below its Rulebook level"},
 		{rpc.AlertPresentationRulebookOptionLinePremium, "Premium at risk", "One option position"},
-		{rpc.AlertPresentationRulebookCatalystCoverage, "Earnings timing", "expires before the next earnings announcement"},
+		{rpc.AlertPresentationRulebookCatalystCoverage, "Earnings timing", "or may expire, before the next earnings announcement"},
+		{rpc.AlertPresentationRulebookEarningsPremium, "Premium at risk near earnings", "is, or may be, close to earnings"},
 		{rpc.AlertPresentationRulebookHedgeIntegrity, "Index protection size", "missing or outside its Rulebook sizing range"},
 		{rpc.AlertPresentationRulebookCashSellOnly, "Premium budget", "option buys are held"},
 		{rpc.AlertPresentationRulebookFXExposure, "Foreign-currency exposure", "above its Rulebook level"},
@@ -44,6 +49,38 @@ func TestActionablePresentationsUseShortHumanCopy(t *testing.T) {
 				t.Fatalf("presentation contains navigation boilerplate: %q", got.Body)
 			}
 		})
+	}
+}
+
+// A code without copy is refused at delivery and shows as "Alert unavailable"
+// in the inbox, so the warning never reaches the phone.
+func TestEveryAlertCodeHasCopy(t *testing.T) {
+	t.Parallel()
+	file, err := parser.ParseFile(token.NewFileSet(), "../../risk/alert_candidate.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	codes := 0
+	ast.Inspect(file, func(n ast.Node) bool {
+		spec, ok := n.(*ast.ValueSpec)
+		if !ok || len(spec.Values) != 1 {
+			return true
+		}
+		if kind, ok := spec.Type.(*ast.Ident); !ok || kind.Name != "AlertPresentationCode" {
+			return true
+		}
+		value, err := strconv.Unquote(spec.Values[0].(*ast.BasicLit).Value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		codes++
+		if _, ok := PresentationFor(rpc.AlertPresentationCode(value), rpc.AlertEpisodeOpen); !ok {
+			t.Errorf("%s has no title and body", value)
+		}
+		return true
+	})
+	if codes < 20 {
+		t.Fatalf("read %d alert codes, want the whole list", codes)
 	}
 }
 

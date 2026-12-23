@@ -13,7 +13,7 @@ function earningsSymbol(value) {
 // Cross-link live held-name catalyst evidence to the rules that govern it.
 // Display-only: the daemon's typed status and rule verdict stay authoritative.
 function unknownEventRuleNote(rules = {}) {
-  const governing = { catalyst_coverage: true, earnings_size_freeze: true, overwrite_earnings: true };
+  const governing = { catalyst_coverage: true, earnings_size_freeze: true, overwrite_earnings: true, earnings_premium_freeze: true };
   const unknownRules = (rules.rules || [])
     .filter((rule) => governing[rule.id] && rule.status === "unknown" && (rule.mode || "alert") === "alert")
     .map((rule) => (rule.number ? `rule ${rule.number} (${rule.title || earningsLabel(rule.id)})` : earningsLabel(rule.id)));

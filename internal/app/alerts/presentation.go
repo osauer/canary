@@ -17,6 +17,8 @@ type Presentation struct {
 	Body  string `json:"body"`
 }
 
+// The earnings rules also warn on an expected date, so their copy covers a date
+// that is not announced.
 var presentations = map[rpc.AlertPresentationCode]Presentation{
 	rpc.AlertPresentationPortfolioStress:                  {Title: "Portfolio risk", Body: "Portfolio exposure is at a watch or action level."},
 	rpc.AlertPresentationMarginCushion:                    {Title: "Margin cushion", Body: "The account margin cushion is below its safety threshold."},
@@ -26,9 +28,10 @@ var presentations = map[rpc.AlertPresentationCode]Presentation{
 	rpc.AlertPresentationRulebookCashSellOnly:             {Title: "Premium budget", Body: "Long option premium at risk is at or above the Rulebook budget; option buys are held until it is back under budget."},
 	rpc.AlertPresentationRulebookExtrinsicBudget:          {Title: "Option time value at risk", Body: "The amount paid for time remaining in long options is above the Rulebook budget."},
 	rpc.AlertPresentationRulebookExpiryRunway:             {Title: "Option nearing expiry", Body: "A long option is inside the Rulebook expiry window."},
-	rpc.AlertPresentationRulebookCatalystCoverage:         {Title: "Earnings timing", Body: "An option expires before the next earnings announcement."},
-	rpc.AlertPresentationRulebookOverwriteEarnings:        {Title: "Short option through earnings", Body: "A short option remains open through the next earnings announcement."},
-	rpc.AlertPresentationRulebookEarningsSizeFreeze:       {Title: "Position size near earnings", Body: "A position on an issuer at its Rulebook watch level is near earnings."},
+	rpc.AlertPresentationRulebookCatalystCoverage:         {Title: "Earnings timing", Body: "An option expires, or may expire, before the next earnings announcement."},
+	rpc.AlertPresentationRulebookOverwriteEarnings:        {Title: "Short option through earnings", Body: "A short option stays, or may stay, open through the next earnings announcement."},
+	rpc.AlertPresentationRulebookEarningsSizeFreeze:       {Title: "Position size near earnings", Body: "A position on an issuer at its Rulebook watch level is, or may be, near earnings."},
+	rpc.AlertPresentationRulebookEarningsPremium:          {Title: "Premium at risk near earnings", Body: "A held name with long option premium at risk is, or may be, close to earnings."},
 	rpc.AlertPresentationRulebookRedOnGreen:               {Title: "Holding falls while market rises", Body: "A held stock is falling while the broad market rises."},
 	rpc.AlertPresentationRulebookWinnerTrim:               {Title: "Large winner today", Body: "A large holding is above its daily gain level."},
 	rpc.AlertPresentationRulebookGreenDayAction:           {Title: "Positive day with urgent risks", Body: "The account is positive today while an urgent Rulebook item remains open."},

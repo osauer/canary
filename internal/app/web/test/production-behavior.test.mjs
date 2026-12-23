@@ -972,6 +972,7 @@ test("Alerts uses current occurrences as the sole nudge representation", () => {
 test("alert taps resolve to exact evidence targets", () => {
   assert.deepEqual(alertInbox.alertEvidenceTarget({ presentation_code: "rulebook_hedge_integrity" }), { kind: "rule", id: "hedge_integrity" });
   assert.deepEqual(alertInbox.alertEvidenceTarget({ presentation_code: "rulebook_catalyst_coverage" }), { kind: "rule", id: "catalyst_coverage" });
+  assert.deepEqual(alertInbox.alertEvidenceTarget({ presentation_code: "rulebook_earnings_premium_freeze" }), { kind: "rule", id: "earnings_premium_freeze" });
   assert.deepEqual(alertInbox.alertEvidenceTarget({ presentation_code: "regime_market_stress" }), { kind: "regime" });
   assert.deepEqual(alertInbox.alertEvidenceTarget({ presentation_code: "data_health_regime" }), { kind: "regime" });
   assert.deepEqual(alertInbox.alertEvidenceTarget({ presentation_code: "portfolio_stress" }), { kind: "stress" });

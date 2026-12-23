@@ -481,6 +481,7 @@ const RULE_ALERT_TARGETS = {
   rulebook_catalyst_coverage: "catalyst_coverage",
   rulebook_overwrite_earnings: "overwrite_earnings",
   rulebook_earnings_size_freeze: "earnings_size_freeze",
+  rulebook_earnings_premium_freeze: "earnings_premium_freeze",
   rulebook_red_on_green: "red_on_green",
   rulebook_winner_trim: "winner_trim",
   rulebook_green_day_action: "green_day_action",
