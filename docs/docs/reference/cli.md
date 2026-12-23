@@ -658,7 +658,7 @@ canary edge levels [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--every-session] [--da
 canary edge tests [RULE] [--all] [--json]
 ```
 
-Subcommands: `replay`, `tests`.
+Subcommands: `replay`, `tests`, `levels`.
 
 **Flags**
 
@@ -676,6 +676,8 @@ Subcommands: `replay`, `tests`.
 | `--from` | yes | - |
 | `--to` | yes | - |
 | `--rules` | yes | - |
+| `--every-session` | no | - |
+| `--days` | no | - |
 | `--all` | no | - |
 | `--json` | no | - |
 
@@ -1157,6 +1159,7 @@ canary order tws-modify PERM_ID --quantity N --limit PRICE [--terms JSON] [--req
 | `--trigger-method` | yes | `1`, `2`, `3`, `4`, `7`, `8` |
 | `--tif` | yes | `DAY`, `GTC` |
 | `--outside-rth` | no | - |
+| `--accept-add-warnings` | no | - |
 | `--replace-order` | yes | - |
 | `--timeout` | yes | - |
 | `--market` | yes | `us`, `de`, `uk` |
@@ -1218,7 +1221,7 @@ canary mcp
 
 | Flag | Takes a value | Allowed values |
 |------|---------------|----------------|
-| `--profile` | yes | `full`, `monitor` |
+| `--profile` | yes | `full`, `desk`, `monitor` |
 
 ## `canary daemon`
 
