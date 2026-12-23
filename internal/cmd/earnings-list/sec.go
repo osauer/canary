@@ -35,7 +35,6 @@ var listedExchanges = map[string]bool{"NYSE": true, "Nasdaq": true}
 // company is one registrant from SEC's ticker map.
 type company struct {
 	cik      int
-	name     string
 	symbols  []string
 	exchange string
 }
@@ -91,7 +90,6 @@ func tickerMap(ctx context.Context) ([]company, error) {
 			continue
 		}
 		cik, _ := row[0].(float64)
-		name, _ := row[1].(string)
 		ticker, _ := row[2].(string)
 		exchange, _ := row[3].(string)
 		if cik <= 0 || ticker == "" || !listedExchanges[exchange] {
@@ -99,7 +97,7 @@ func tickerMap(ctx context.Context) ([]company, error) {
 		}
 		entry, ok := byCIK[int(cik)]
 		if !ok {
-			entry = &company{cik: int(cik), name: name, exchange: exchange}
+			entry = &company{cik: int(cik), exchange: exchange}
 			byCIK[int(cik)] = entry
 			order = append(order, int(cik))
 		}

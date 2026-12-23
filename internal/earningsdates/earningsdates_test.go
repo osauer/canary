@@ -5,6 +5,7 @@ package earningsdates
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 )
@@ -145,21 +146,39 @@ func TestMeasuredNeedsEightRecentEstimatesInsideTheGuard(t *testing.T) {
 	}
 }
 
-func TestFilingIsPublishedAsAnArray(t *testing.T) {
-	in := filing(Form8K, "2026-11-02", "2026-11-02", "2026-11-02T21:30:23Z", "0000320193-26-000024")
+func TestReleaseIsPublishedAsAnArray(t *testing.T) {
+	in := Release{PeriodEnd: day("2026-09-27"), Date: day("2026-10-30"), TimeOfDay: "amc", ReportForm: Form10K, Accession: "0000320193-26-000024"}
 	encoded, err := json.Marshal(in)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(encoded) != `["8-K","2026-11-02","2026-11-02","2026-11-02T21:30:23Z","0000320193-26-000024"]` {
+	if string(encoded) != `["2026-09-27","2026-10-30","amc","10-K","0000320193-26-000024"]` {
 		t.Fatalf("encoded = %s", encoded)
 	}
-	var out Filing
-	if err := json.Unmarshal(encoded, &out); err != nil || out != in {
+	var out Release
+	if err := json.Unmarshal(encoded, &out); err != nil || !out.same(in) {
 		t.Fatalf("round trip = %+v, %v", out, err)
 	}
-	if err := json.Unmarshal([]byte(`["8-K","2026-11-02"]`), &out); err == nil {
-		t.Fatal("a short row must be refused")
+	for _, bad := range []string{`["2026-09-27","2026-10-30"]`, `["2026-09-27","soon","","10-Q","a"]`} {
+		if err := json.Unmarshal([]byte(bad), &out); err == nil {
+			t.Errorf("%s: accepted", bad)
+		}
+	}
+}
+
+func TestScoresJudgeEachReleaseAgainstLastYear(t *testing.T) {
+	releases := []Release{
+		{PeriodEnd: day("2025-03-31"), Date: day("2025-04-24"), ReportForm: Form10Q},
+		{PeriodEnd: day("2025-06-30"), Date: day("2025-07-24"), ReportForm: Form10Q},
+		{PeriodEnd: day("2026-03-31"), Date: day("2026-04-24"), ReportForm: Form10Q},
+	}
+	scores := Scores(releases, "Large accelerated filer", Weekdays)
+	if len(scores) != 1 || scores[0].Release.PeriodEnd != day("2026-03-31") {
+		t.Fatalf("scores = %+v, want only the quarter with a release a year before", scores)
+	}
+	// 364 days after 2025-04-24 is 2026-04-23; the release came a session later.
+	if scores[0].Miss != 1 || !scores[0].Window.Estimate.Equal(day("2026-04-23")) {
+		t.Fatalf("score = %+v, want a one-session miss against 2026-04-23", scores[0])
 	}
 }
 
@@ -172,15 +191,18 @@ func TestKeptForms(t *testing.T) {
 	}
 }
 
+func release(periodEnd, date, accession string) Release {
+	return Release{PeriodEnd: day(periodEnd), Date: day(date), ReportForm: Form10Q, Accession: accession}
+}
+
 func testList() *List {
 	return &List{
 		SchemaVersion:  SchemaVersion,
 		BuiltAt:        day("2026-12-19"),
 		FilingsThrough: "2026-12-18",
-		HistoryFrom:    "2023-09-01",
 		Companies: []Company{
-			{CIK: 1, Symbols: []string{"A"}, Filings: []Filing{filing(Form8K, "2026-11-02", "", "", "a1"), filing(Form10Q, "2026-11-03", "2026-09-30", "", "a2")}},
-			{CIK: 2, Symbols: []string{"B"}, Filings: []Filing{filing(Form8K, "2026-11-02", "", "", "b1")}},
+			{CIK: 1, Symbols: []string{"A"}, Releases: []Release{release("2026-06-30", "2026-08-01", "a1"), release("2026-09-30", "2026-11-02", "a2")}},
+			{CIK: 2, Symbols: []string{"B"}, Releases: []Release{release("2026-09-30", "2026-11-02", "b1")}},
 		},
 	}
 }
@@ -191,12 +213,20 @@ func TestCheckRefusesAListThatCannotBeRead(t *testing.T) {
 		t.Fatalf("a good list is refused: %v", err)
 	}
 	for name, spoil := range map[string]func(*List){
-		"another schema":       func(l *List) { l.SchemaVersion = 2 },
-		"built in the future":  func(l *List) { l.BuiltAt = now.Add(48 * time.Hour) },
-		"companies unordered":  func(l *List) { l.Companies[0].CIK = 3 },
-		"filing after through": func(l *List) { l.Companies[1].Filings[0].Filed = "2026-12-20" },
-		"filings unordered":    func(l *List) { l.Companies[0].Filings[1].Filed = "2026-11-01" },
-		"no symbol":            func(l *List) { l.Companies[1].Symbols = nil },
+		"another schema":        func(l *List) { l.SchemaVersion = 2 },
+		"built in the future":   func(l *List) { l.BuiltAt = now.Add(48 * time.Hour) },
+		"companies unordered":   func(l *List) { l.Companies[0].CIK = 3 },
+		"release after through": func(l *List) { l.Companies[1].Releases[0].Date = day("2026-12-20") },
+		"releases unordered":    func(l *List) { l.Companies[0].Releases[1].PeriodEnd = day("2026-06-30") },
+		"no accession":          func(l *List) { l.Companies[1].Releases[0].Accession = "" },
+		"no report form":        func(l *List) { l.Companies[1].Releases[0].ReportForm = Form8K },
+		"unknown time of day":   func(l *List) { l.Companies[1].Releases[0].TimeOfDay = "noon" },
+		"too many releases": func(l *List) {
+			for i := range PublishedReleases {
+				l.Companies[1].Releases = append(l.Companies[1].Releases, release(fmt.Sprintf("2027-%02d-28", i+1), "2026-12-01", "more"))
+			}
+		},
+		"no symbol": func(l *List) { l.Companies[1].Symbols = nil },
 	} {
 		list := testList()
 		spoil(list)
@@ -209,25 +239,41 @@ func TestCheckRefusesAListThatCannotBeRead(t *testing.T) {
 func TestCompareCountsWhatTheNewListLost(t *testing.T) {
 	previous := testList()
 	next := testList()
-	next.Companies[0].Filings = next.Companies[0].Filings[1:]
-	next.Companies[1].Filings[0].Report = "2026-11-01"
+	next.Companies[0].Releases = next.Companies[0].Releases[1:]
+	next.Companies[1].Releases[0].Date = day("2026-11-01")
 	got := Compare(previous, next)
-	if got != (Comparison{Previous: 2, Remaining: 2, LostFiling: 2, Dropped: 2}) {
-		t.Fatalf("comparison = %+v: a missing and a changed filing both count", got)
+	if got != (Comparison{Previous: 2, Remaining: 2, LostRelease: 2, Dropped: 2}) {
+		t.Fatalf("comparison = %+v: a missing and a changed release both count", got)
 	}
 	if err := got.Acceptable(); err == nil {
-		t.Fatal("every company losing a filing must be refused")
-	}
-
-	next = testList()
-	next.HistoryFrom = "2026-11-03"
-	if got := Compare(previous, next); got.Dropped != 0 {
-		t.Fatalf("filings older than the new history must not count as lost: %+v", got)
+		t.Fatal("every company losing a release must be refused")
 	}
 
 	next = testList()
 	next.Companies = next.Companies[:1]
 	if err := Compare(previous, next).Acceptable(); err == nil {
 		t.Fatal("half the companies gone must be refused")
+	}
+}
+
+func TestCompareLetsANewReleasePushTheOldestOut(t *testing.T) {
+	quarters := []string{"2025-06-30", "2025-09-30", "2025-12-31", "2026-03-31", "2026-06-30", "2026-09-30"}
+	full := func(from int) []Release {
+		var out []Release
+		for i, end := range quarters[from : from+PublishedReleases] {
+			out = append(out, release(end, end, fmt.Sprint(from+i)))
+		}
+		return out
+	}
+	previous, next := testList(), testList()
+	previous.Companies[0].Releases = full(0)
+	next.Companies[0].Releases = full(1)
+	if got := Compare(previous, next); got.Dropped != 0 {
+		t.Fatalf("the oldest release leaving a full list is not lost: %+v", got)
+	}
+	// Four left: nothing pushed the two oldest out, so both count as lost.
+	next.Companies[0].Releases = full(1)[1:]
+	if got := Compare(previous, next); got.Dropped != 2 {
+		t.Fatalf("a list short of %d releases cannot have pushed one out: %+v", PublishedReleases, got)
 	}
 }

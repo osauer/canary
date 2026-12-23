@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-// Earnings-list builds the published list of SEC filings that Canary's
-// earnings windows are computed from, and measures those windows.
+// Earnings-list builds the published list of earnings releases that
+// Canary's earnings windows are computed from, and measures those windows.
 //
 //	earnings-list build -out FILE [-refresh] [-archive FILE]
 //	earnings-list backtest [-archive FILE]
@@ -11,8 +11,9 @@
 // job's memory. Without -refresh it writes that list back unchanged, and
 // builds a new one only when the site has none. With -refresh it downloads
 // SEC EDGAR's nightly archive of every filer when it is newer than the
-// published list, keeps the filings of every company SEC lists on NYSE or
-// Nasdaq, compares the result with the published list, and writes it. When
+// published list, pairs the filings of every company SEC lists on NYSE or
+// Nasdaq into releases, keeps each company's latest, compares the result
+// with the published list, and writes it. When
 // the new list lost more than the job's limits allow, it writes the
 // published list back and exits non-zero.
 //

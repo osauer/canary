@@ -154,28 +154,23 @@ func scoreCompany(g *groupStats, read filer) {
 
 	var misses []int
 	released := false
-	for i, r := range releases {
+	for _, score := range earningsdates.Scores(releases, read.category, earningsdates.Weekdays) {
+		r := score.Release
 		if r.Date.Before(historyFrom) {
 			continue
 		}
-		lastYear, ok := earningsdates.LastYear(releases[:i], r.PeriodEnd)
-		if !ok {
-			continue
-		}
-		window := earningsdates.NewWindow(lastYear, read.category, earningsdates.Weekdays)
-		miss := earningsdates.SessionsBetween(window.Estimate, r.Date, earningsdates.Weekdays)
 		measured := earningsdates.Measured(misses)
-		misses = append(misses, miss)
+		misses = append(misses, score.Miss)
 		if r.Date.Before(targetsFrom) {
 			continue
 		}
 		released = true
 		g.add(quarter{
 			year:     r.Date.Year(),
-			miss:     miss,
+			miss:     score.Miss,
 			measured: measured,
-			early:    r.Date.Before(window.Opens) || r.Date.After(r.ReportFiled),
-			late:     r.Date.After(window.Ends),
+			early:    r.Date.Before(score.Window.Opens) || r.Date.After(r.ReportFiled),
+			late:     r.Date.After(score.Window.Ends),
 		})
 	}
 	if released {

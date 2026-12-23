@@ -84,7 +84,8 @@ func newFixtureSEC(t *testing.T) *fixtureSEC {
 }
 
 // fixtureArchive holds every fixture company with one release and one
-// quarterly report, and company 1 with an older page.
+// quarterly report, and company 1 with five more quarters and two old
+// 8-Ks on an older page.
 func fixtureArchive(t *testing.T) []byte {
 	t.Helper()
 	var buffer bytes.Buffer
@@ -102,15 +103,24 @@ func fixtureArchive(t *testing.T) []byte {
 		key := fmt.Sprintf("CIK%010d", cik)
 		files := []map[string]string{}
 		if cik == 1 {
-			files = append(files, map[string]string{"name": key + "-submissions-001.json", "filingTo": "2024-02-01"})
-			write(key+"-submissions-001.json", map[string][]string{
-				"accessionNumber":    {"old-8k", "ancient-8k"},
-				"filingDate":         {"2024-02-01", "2015-02-01"},
-				"reportDate":         {"2024-02-01", "2015-02-01"},
-				"acceptanceDateTime": {"2024-02-01T21:30:00.000Z", "2015-02-01T21:30:00.000Z"},
-				"form":               {"8-K", "8-K"},
-				"items":              {"2.02,9.01", "2.02"},
-			})
+			files = append(files, map[string]string{"name": key + "-submissions-001.json", "filingTo": "2026-07-24"})
+			page := map[string][]string{}
+			row := func(accession, filed, report, form, items string) {
+				for field, value := range map[string]string{"accessionNumber": accession, "filingDate": filed, "reportDate": report,
+					"acceptanceDateTime": filed + "T11:00:00.000Z", "form": form, "items": items} {
+					page[field] = append(page[field], value)
+				}
+			}
+			for i, q := range [][3]string{
+				{"2025-06-30", "2025-07-24", "10-Q"}, {"2025-09-30", "2025-10-23", "10-Q"}, {"2025-12-31", "2026-01-29", "10-K"},
+				{"2026-03-31", "2026-04-23", "10-Q"}, {"2026-06-30", "2026-07-23", "10-Q"},
+			} {
+				row(fmt.Sprintf("old-8k-%d", i), q[1], q[1], "8-K", "2.02,9.01")
+				reported, _ := time.Parse(time.DateOnly, q[1])
+				row(fmt.Sprintf("old-report-%d", i), reported.AddDate(0, 0, 1).Format(time.DateOnly), q[0], q[2], "")
+			}
+			row("ancient-8k", "2015-02-01", "2015-02-01", "8-K", "2.02")
+			write(key+"-submissions-001.json", page)
 		}
 		write(key+".json", map[string]any{
 			"category": "Large accelerated filer",
@@ -156,15 +166,19 @@ func TestBuildWritesEveryListedCompany(t *testing.T) {
 	if len(list.Companies) != fixtureCompanies {
 		t.Fatalf("companies = %d, want %d: the OTC company is left out, every listed one is in", len(list.Companies), fixtureCompanies)
 	}
-	if list.FilingsThrough != "2026-12-18" || list.HistoryFrom != "2023-09-01" || !list.ArchiveModified.Equal(fixtureModified) {
-		t.Fatalf("header = %s through, %s from, %s modified", list.FilingsThrough, list.HistoryFrom, list.ArchiveModified)
+	if list.FilingsThrough != "2026-12-18" || !list.ArchiveModified.Equal(fixtureModified) {
+		t.Fatalf("header = %s through, %s modified", list.FilingsThrough, list.ArchiveModified)
 	}
 	first := list.Companies[0]
-	if first.CIK != 1 || len(first.Filings) != 3 {
-		t.Fatalf("company 1 = %+v: want the 8-K from its older page, its release and its report, and nothing from before history_from", first)
+	if first.CIK != 1 || len(first.Releases) != earningsdates.PublishedReleases || first.Releases[0].PeriodEnd.Format(time.DateOnly) != "2025-09-30" {
+		t.Fatalf("company 1 = %+v: want its latest %d of six releases", first, earningsdates.PublishedReleases)
 	}
-	if got := first.Filings[2]; got.Accepted != "2026-11-03T13:05:15Z" || got.Form != earningsdates.Form10Q {
-		t.Fatalf("latest filing = %+v", got)
+	latest := first.Releases[len(first.Releases)-1]
+	if latest.Date.Format(time.DateOnly) != "2026-11-02" || latest.TimeOfDay != "amc" || latest.ReportForm != earningsdates.Form10Q || latest.Accession != "1-8k" {
+		t.Fatalf("latest release = %+v", latest)
+	}
+	if other := list.Companies[1]; len(other.Releases) != 1 || other.Measured {
+		t.Fatalf("company 2 = %+v: want its one release, not measured", other)
 	}
 	if sec.identities.Load() != sec.secRequests.Load() {
 		t.Fatalf("%d of %d requests to SEC carried the job's identity", sec.identities.Load(), sec.secRequests.Load())
@@ -196,20 +210,21 @@ func TestBuildCarriesThePublishedListForwardWithoutAskingSEC(t *testing.T) {
 	}
 }
 
-// publishedWithExtraFilings returns the published list with one filing SEC
-// does not list added to the first n companies.
-func publishedWithExtraFilings(t *testing.T, raw []byte, n int) []byte {
+// publishedWithExtraReleases returns the published list with one release
+// SEC does not list added to n companies, starting with the second.
+func publishedWithExtraReleases(t *testing.T, raw []byte, n int) []byte {
 	t.Helper()
 	var list earningsdates.List
 	if err := json.Unmarshal(raw, &list); err != nil {
 		t.Fatal(err)
 	}
 	list.ArchiveModified = fixtureModified.Add(-24 * time.Hour)
-	for i := range n {
-		list.Companies[i].Filings = append(list.Companies[i].Filings, earningsdates.Filing{
-			Form: earningsdates.Form8K, Filed: "2026-08-01", Report: "2026-08-01", Accepted: "2026-08-01T20:00:00Z", Accession: fmt.Sprintf("withdrawn-%d", i),
-		})
-		earningsdates.SortFilings(list.Companies[i].Filings)
+	for i := 1; i <= n; i++ {
+		withdrawn := earningsdates.Release{
+			PeriodEnd: time.Date(2026, 6, 30, 0, 0, 0, 0, time.UTC), Date: time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC),
+			ReportForm: earningsdates.Form10Q, Accession: fmt.Sprintf("withdrawn-%d", i),
+		}
+		list.Companies[i].Releases = append([]earningsdates.Release{withdrawn}, list.Companies[i].Releases...)
 	}
 	encoded, err := json.Marshal(list)
 	if err != nil {
@@ -226,12 +241,13 @@ func TestBuildRefusesAListThatLostHistory(t *testing.T) {
 	}
 	_, built := readList(t, out)
 
-	// 2% of companies hold a filing the archive no longer has: a faulty run,
-	// not a withdrawal. The published list must stay and the run must fail.
-	sec.published = publishedWithExtraFilings(t, built, fixtureCompanies/50)
+	// 2% of companies hold a release the archive no longer has: a faulty
+	// run, not a withdrawal. The published list must stay and the run must
+	// fail.
+	sec.published = publishedWithExtraReleases(t, built, fixtureCompanies/50)
 	err := build(t.Context(), io.Discard, out, refreshList, "", fixtureNow)
-	if err == nil || !strings.Contains(err.Error(), "lost a filing") {
-		t.Fatalf("err = %v, want the run refused for lost filings", err)
+	if err == nil || !strings.Contains(err.Error(), "lost a release") {
+		t.Fatalf("err = %v, want the run refused for lost releases", err)
 	}
 	if _, got := readList(t, out); !bytes.Equal(bytes.TrimSpace(got), sec.published) {
 		t.Fatal("a refused run must leave the published list as the output")
@@ -242,18 +258,18 @@ func TestBuildRefusesAListThatLostHistory(t *testing.T) {
 	if err := build(t.Context(), io.Discard, out, replaceList, "", fixtureNow); err != nil {
 		t.Fatalf("replace must publish the new list: %v", err)
 	}
-	if list, _ := readList(t, out); len(list.Companies[0].Filings) != 3 || list.DroppedFilings != fixtureCompanies/50 {
-		t.Fatalf("replace wrote %d filings for company 1, %d dropped", len(list.Companies[0].Filings), list.DroppedFilings)
+	if list, _ := readList(t, out); len(list.Companies[1].Releases) != 1 || list.DroppedReleases != fixtureCompanies/50 {
+		t.Fatalf("replace wrote %d releases for company 2, %d dropped", len(list.Companies[1].Releases), list.DroppedReleases)
 	}
 
-	// One withdrawn filing is SEC's correction: the new list is published and
-	// counts it.
-	sec.published = publishedWithExtraFilings(t, built, 1)
+	// One withdrawn release is SEC's correction: the new list is published
+	// and counts it.
+	sec.published = publishedWithExtraReleases(t, built, 1)
 	if err := build(t.Context(), io.Discard, out, refreshList, "", fixtureNow); err != nil {
-		t.Fatalf("one withdrawn filing must not stop the list: %v", err)
+		t.Fatalf("one withdrawn release must not stop the list: %v", err)
 	}
-	if list, _ := readList(t, out); list.DroppedFilings != 1 || len(list.Companies[0].Filings) != 3 {
-		t.Fatalf("dropped = %d, company 1 filings = %d; want the withdrawn filing gone and counted", list.DroppedFilings, len(list.Companies[0].Filings))
+	if list, _ := readList(t, out); list.DroppedReleases != 1 || len(list.Companies[1].Releases) != 1 {
+		t.Fatalf("dropped = %d, company 2 releases = %d; want the withdrawn release gone and counted", list.DroppedReleases, len(list.Companies[1].Releases))
 	}
 }
 

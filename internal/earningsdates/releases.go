@@ -4,21 +4,23 @@
 package earningsdates
 
 import (
+	"encoding/json"
+	"fmt"
 	"slices"
 	"time"
 	_ "time/tzdata" // New York's rules resolve without the host's zone files
 )
 
 // Release is one fiscal period's earnings release, paired with the
-// periodic report that closed the period.
+// periodic report that closed the period. It is published as a five-element
+// array: period end, release date, time of day, report form, accession
+// number. ReportFiled is not published.
 type Release struct {
 	// PeriodEnd is the last day of the fiscal period, from the report.
 	PeriodEnd time.Time
 	// Date is the day the results came out: the 8-K's report date when it
 	// is zero to four days before the filing date, else the filing date.
 	Date time.Time
-	// Filed is the 8-K's filing date.
-	Filed time.Time
 	// TimeOfDay is "bmo" before the New York open, "amc" from the close,
 	// and empty otherwise or when the acceptance time is unknown.
 	TimeOfDay string
@@ -27,8 +29,41 @@ type Release struct {
 	// ReportForm is the form of the periodic report: 10-Q, 10-K, 10-QT or
 	// 10-KT.
 	ReportForm string
-	// ReportFiled is the day the periodic report was filed.
+	// ReportFiled is the day the periodic report was filed; the backtest
+	// reads it, the list does not carry it.
 	ReportFiled time.Time
+}
+
+// MarshalJSON writes the release as its five-element array.
+func (r Release) MarshalJSON() ([]byte, error) {
+	return json.Marshal([5]string{r.PeriodEnd.Format(time.DateOnly), r.Date.Format(time.DateOnly), r.TimeOfDay, r.ReportForm, r.Accession})
+}
+
+// UnmarshalJSON reads the five-element array.
+func (r *Release) UnmarshalJSON(data []byte) error {
+	var row []string
+	if err := json.Unmarshal(data, &row); err != nil {
+		return err
+	}
+	if len(row) != 5 {
+		return fmt.Errorf("release has %d fields, want 5", len(row))
+	}
+	periodEnd, err := ParseDate(row[0])
+	if err != nil {
+		return fmt.Errorf("release period end: %w", err)
+	}
+	date, err := ParseDate(row[1])
+	if err != nil {
+		return fmt.Errorf("release date: %w", err)
+	}
+	*r = Release{PeriodEnd: periodEnd, Date: date, TimeOfDay: row[2], ReportForm: row[3], Accession: row[4]}
+	return nil
+}
+
+// same reports whether two releases publish the same fields.
+func (r Release) same(other Release) bool {
+	return r.PeriodEnd.Equal(other.PeriodEnd) && r.Date.Equal(other.Date) && r.TimeOfDay == other.TimeOfDay &&
+		r.ReportForm == other.ReportForm && r.Accession == other.Accession
 }
 
 // pairingSlack is how long after its periodic report an 8-K may still be
@@ -88,7 +123,6 @@ func Releases(filings []Filing) []Release {
 		out = append(out, Release{
 			PeriodEnd:   periodEnd,
 			Date:        releaseDate(*pick, filed),
-			Filed:       filed,
 			TimeOfDay:   timeOfDay(pick.Accepted),
 			Accession:   pick.Accession,
 			ReportForm:  report.Form,

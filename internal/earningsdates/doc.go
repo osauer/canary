@@ -4,11 +4,13 @@
 // Package earningsdates turns a company's SEC filings into its past
 // earnings releases and the window in which the next one is expected.
 //
-// The filings come from one published list, built each weekday from SEC
-// EDGAR's nightly archive by internal/cmd/earnings-list; no daemon contacts
-// SEC. The list holds filings only. Pairing them into releases, the
-// estimate, the window and the eligibility test all live here, so the job,
-// the backtest and the daemon share one implementation.
+// One published list carries every NYSE and Nasdaq company's latest
+// releases, built each weekday from SEC EDGAR's nightly archive by
+// internal/cmd/earnings-list; no daemon contacts SEC. The job pairs the
+// filings into releases and judges whether each company is measured; the
+// daemon builds the window from the list. Pairing, the estimate, the
+// window and the measured test all live here, so the job, the backtest and
+// the daemon share one implementation.
 //
 // A release is an 8-K carrying item 2.02, one per fiscal period, paired
 // with the 10-Q or 10-K that closes the period. The estimate for a quarter

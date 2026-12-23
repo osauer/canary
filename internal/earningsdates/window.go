@@ -161,6 +161,30 @@ func NewWindow(lastYear Release, category string, session IsSession) Window {
 	}
 }
 
+// Score is one past release judged against the window built from the
+// release a year before it.
+type Score struct {
+	Release Release
+	Window  Window
+	// Miss is the release date minus the estimate, in sessions.
+	Miss int
+}
+
+// Scores judges every release that has one for the same fiscal quarter a
+// year before it, in the order of releases.
+func Scores(releases []Release, category string, session IsSession) []Score {
+	var out []Score
+	for i, release := range releases {
+		lastYear, ok := LastYear(releases[:i], release.PeriodEnd)
+		if !ok {
+			continue
+		}
+		window := NewWindow(lastYear, category, session)
+		out = append(out, Score{Release: release, Window: window, Miss: SessionsBetween(window.Estimate, release.Date, session)})
+	}
+	return out
+}
+
 // Measured reports whether a company's recent estimates qualify its window
 // as measured: at least ScoredQuarters past misses, the latest
 // ScoredQuarters of them all within Guard sessions. misses are ordered

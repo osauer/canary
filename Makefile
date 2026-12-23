@@ -704,19 +704,19 @@ pages-coverage: ## Write pkg/ibkr's and pkg/futu's coverage reports and badge JS
 		echo "pages-coverage: pkg/$$pkg $$pct -> dist/pages/coverage/"; \
 	done
 
-# The earnings filings list the daemon's earnings windows are computed from
+# The earnings releases list the daemon's earnings windows are computed from
 # (internal/earningsdates). Runs after pages-build, in
 # the deploy workflow only, so a pull request never contacts SEC. A push
 # carries the published list forward; a scheduled run refreshes it from
 # SEC's nightly archive.
-earnings-list: ## Refresh the earnings filings list from SEC's nightly archive into dist/pages/data
-	@go run ./internal/cmd/earnings-list build -refresh -out dist/pages/data/earnings-filings.v1.json
+earnings-list: ## Refresh the earnings releases list from SEC's nightly archive into dist/pages/data
+	@go run ./internal/cmd/earnings-list build -refresh -out dist/pages/data/earnings-releases.v1.json
 
-earnings-list-carry: ## Copy the published earnings filings list into dist/pages/data without contacting SEC
-	@go run ./internal/cmd/earnings-list build -out dist/pages/data/earnings-filings.v1.json
+earnings-list-carry: ## Copy the published earnings releases list into dist/pages/data without contacting SEC
+	@go run ./internal/cmd/earnings-list build -out dist/pages/data/earnings-releases.v1.json
 
-earnings-list-replace: ## Refresh the earnings filings list and publish it even when it lost history (manual repair)
-	@go run ./internal/cmd/earnings-list build -refresh -replace -out dist/pages/data/earnings-filings.v1.json
+earnings-list-replace: ## Refresh the earnings releases list and publish it even when it lost history (manual repair)
+	@go run ./internal/cmd/earnings-list build -refresh -replace -out dist/pages/data/earnings-releases.v1.json
 
 earnings-backtest: ## Measure the earnings windows against the bar on SEC's archive (downloads 1.6 GB)
 	@go run ./internal/cmd/earnings-list backtest

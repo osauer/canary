@@ -3,7 +3,7 @@ name: pages deploy
 on:
   push:
     branches: [main]
-  # The earnings filings list is rebuilt from SEC's nightly archive, which
+  # The earnings releases list is rebuilt from SEC's nightly archive, which
   # SEC rewrites around 06:00 UTC: Tuesday to Saturday, so each run covers
   # the business day before. The second run is a retry and keeps the list
   # when the archive is no newer.
@@ -48,7 +48,7 @@ jobs:
       # it; when the refresh fails, the run ends red before the deploy and
       # the site keeps the list it has. A manual run with replace publishes
       # a list the check refused.
-      - name: Earnings filings list
+      - name: Earnings releases list
         timeout-minutes: 10
         continue-on-error: ${{ github.event_name == 'push' }}
         env:

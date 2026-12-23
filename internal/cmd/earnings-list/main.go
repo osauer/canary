@@ -23,11 +23,6 @@ import (
 // can serve it locally.
 var publishedURL = "https://osauer.dev/canary/" + earningsdates.ListPath
 
-// historyQuarters is how far back the list keeps filings: four quarters
-// give last year's release, eight more give the regularity test, one more
-// is margin.
-const historyQuarters = 13
-
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
@@ -176,8 +171,7 @@ func build(ctx context.Context, stdout io.Writer, out string, mode buildMode, ar
 	}
 	defer source.Close()
 
-	historyFrom := time.Date(now.Year(), now.Month()-3*historyQuarters, 1, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
-	next, missing, err := assemble(source, companies, historyFrom)
+	next, missing, err := assemble(source, companies)
 	if err != nil {
 		return err
 	}
@@ -189,9 +183,9 @@ func build(ctx context.Context, stdout io.Writer, out string, mode buildMode, ar
 
 	if published != nil {
 		comparison := earningsdates.Compare(published, next)
-		next.DroppedFilings = comparison.Dropped
-		fmt.Fprintf(stdout, "earnings-list: against the published list: %d of %d companies remain, %d lost a filing, %d filings dropped\n",
-			comparison.Remaining, comparison.Previous, comparison.LostFiling, comparison.Dropped)
+		next.DroppedReleases = comparison.Dropped
+		fmt.Fprintf(stdout, "earnings-list: against the published list: %d of %d companies remain, %d lost a release, %d releases dropped\n",
+			comparison.Remaining, comparison.Previous, comparison.LostRelease, comparison.Dropped)
 		if err := comparison.Acceptable(); err != nil && mode == replaceList {
 			fmt.Fprintf(stdout, "earnings-list: replacing the published list although %v\n", err)
 		} else if err != nil {
@@ -206,26 +200,30 @@ func build(ctx context.Context, stdout io.Writer, out string, mode buildMode, ar
 	if err != nil {
 		return err
 	}
-	filings := 0
+	releases, measured := 0, 0
 	for _, c := range next.Companies {
-		filings += len(c.Filings)
+		releases += len(c.Releases)
+		if c.Measured {
+			measured++
+		}
 	}
-	fmt.Fprintf(stdout, "earnings-list: %d companies (%d not in SEC's archive), %d filings since %s, through %s, archive of %s, %d bytes\n",
-		len(next.Companies), missing, filings, next.HistoryFrom, next.FilingsThrough, modified.Format(time.RFC3339), len(encoded))
+	fmt.Fprintf(stdout, "earnings-list: %d companies (%d not in SEC's archive, %d measured), %d releases, filings through %s, archive of %s, %d bytes\n",
+		len(next.Companies), missing, measured, releases, next.FilingsThrough, modified.Format(time.RFC3339), len(encoded))
 	return writeFile(out, encoded)
 }
 
-// assemble reads every company from the archive. A company the ticker map
-// lists and the archive lacks is counted and left out.
-func assemble(source *archive, companies []company, historyFrom string) (*earningsdates.List, int, error) {
+// assemble reads every company's whole history from the archive, judges
+// whether it is measured, and keeps its latest
+// releases. A company the ticker map lists and the archive lacks is counted
+// and left out.
+func assemble(source *archive, companies []company) (*earningsdates.List, int, error) {
 	list := &earningsdates.List{
 		SchemaVersion: earningsdates.SchemaVersion,
-		HistoryFrom:   historyFrom,
 		Source:        earningsdates.Source,
 	}
 	missing := 0
 	for _, c := range companies {
-		read, err := source.read(c.cik, historyFrom)
+		read, err := source.read(c.cik, "")
 		if errors.Is(err, errNotInArchive) {
 			missing++
 			continue
@@ -234,18 +232,23 @@ func assemble(source *archive, companies []company, historyFrom string) (*earnin
 			return nil, 0, err
 		}
 		list.FilingsThrough = max(list.FilingsThrough, read.newest)
-		filings := read.filings
-		if filings == nil {
-			filings = []earningsdates.Filing{}
+		releases := earningsdates.Releases(read.filings)
+		var misses []int
+		for _, score := range earningsdates.Scores(releases, read.category, earningsdates.Weekdays) {
+			misses = append(misses, score.Miss)
+		}
+		latest := releases[max(0, len(releases)-earningsdates.PublishedReleases):]
+		if latest == nil {
+			latest = []earningsdates.Release{}
 		}
 		list.Companies = append(list.Companies, earningsdates.Company{
 			CIK:           c.cik,
-			Name:          c.name,
 			Symbols:       c.symbols,
 			Exchange:      c.exchange,
 			Category:      read.category,
 			ForeignIssuer: read.foreign,
-			Filings:       filings,
+			Measured:      earningsdates.Measured(misses),
+			Releases:      latest,
 		})
 	}
 	sortCompanies(list.Companies)
