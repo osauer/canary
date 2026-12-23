@@ -47,9 +47,9 @@ func (s *Server) installEarningsCache() {
 		s.logger.Warnf("earnings cache: install broker identity reader: %v", err)
 	}
 	releases := earnings.NewReleaseList(dir, s.logger.Warnf)
-	if s.sim.simulator {
-		// A simulated daemon asks no public earnings site; the loopback
-		// discard port refuses at once.
+	if s.storage.disableMacroSources {
+		// A simulated or offline daemon asks no public earnings site; the
+		// loopback discard port refuses at once.
 		cache.SetFetchURL(simulatorOfflineURL + "/%s")
 		releases.SetURL(simulatorOfflineURL)
 	}
