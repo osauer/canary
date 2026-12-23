@@ -54,6 +54,9 @@ type Env struct {
 	// re-syscall stat() per value. Defaults to false in tests (Stdout is
 	// usually a *bytes.Buffer), keeping golden-substring assertions stable.
 	Color bool
+	// jsonErrors is set by Run when the invocation asks for --json before "--",
+	// so fail() emits a machine-readable JSON error envelope on Stderr.
+	jsonErrors bool
 }
 
 // CommandFunc is the signature implemented by every subcommand handler.
@@ -78,7 +81,25 @@ func Run(ctx context.Context, env *Env, cmd string, args []string) int {
 		PrintUsage(env.Stderr)
 		return 2
 	}
-	return c.Fn(ctx, env, hoistFlagsForCommand(c.Name, args))
+	hoisted := hoistFlagsForCommand(c.Name, args)
+	if env != nil && hasJSONFlag(hoisted) {
+		cloned := *env
+		cloned.jsonErrors = true
+		env = &cloned
+	}
+	return c.Fn(ctx, env, hoisted)
+}
+
+func hasJSONFlag(args []string) bool {
+	for _, a := range args {
+		if a == "--" {
+			return false
+		}
+		if a == "--json" || a == "-json" || a == "--json=true" || a == "-json=true" {
+			return true
+		}
+	}
+	return false
 }
 
 // parseExit converts a *flag.FlagSet.Parse error into a process exit code.
@@ -420,8 +441,27 @@ func printJSONTo(env *Env, out io.Writer, obj any) int {
 // hint line is appended pointing the user at `canary status`. The hint
 // covers both common cases — a missing/down gateway AND a freshly-spawned
 // daemon whose handshake hasn't completed — without being prescriptive.
+type jsonErrorEnvelope struct {
+	Error string `json:"error"`
+	Code  string `json:"code,omitempty"`
+	Hint  string `json:"hint,omitempty"`
+}
+
 func fail(env *Env, format string, args ...any) int {
 	msg := fmt.Sprintf(format, args...)
+	if env != nil && env.jsonErrors {
+		envelope := jsonErrorEnvelope{Error: msg}
+		if isGatewayUnavailable(msg) {
+			envelope.Code = "gateway_unavailable"
+			gateway := "start IB Gateway"
+			if strings.Contains(msg, "OpenD") {
+				gateway = "start OpenD and log in"
+			}
+			envelope.Hint = fmt.Sprintf("run `%s status` to see whether the daemon is still connecting or the gateway is down (%s; details are in %s)", productidentity.Executable, gateway, dial.DisplayPath(dial.DefaultLogPath()))
+		}
+		_ = json.NewEncoder(env.Stderr).Encode(envelope)
+		return 1
+	}
 	fmt.Fprintf(env.Stderr, "%s: %s\n", productidentity.Executable, msg)
 	if isGatewayUnavailable(msg) {
 		fmt.Fprintf(env.Stderr, "  hint: run `%s status` to see whether the daemon is still\n", productidentity.Executable)
