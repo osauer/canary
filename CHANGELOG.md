@@ -17,7 +17,7 @@ All notable changes to this project are documented here. The project adheres to 
 - A new Wall Street Horizon subscription could go unnoticed for up to a day. Canary now asks IBKR again every hour.
 - The rules and the data health report could show an old earnings error for a holding that no longer reports earnings.
 - In the app, open rows closed and the keyboard focus was lost about once a second. Panels are now redrawn only when there is new data. If the connection drops, figures that get old are marked stale as before.
-- An alert from rule 20, premium at risk near earnings, never reached the phone and showed as "Alert unavailable" in the app. It now has its own text. The other earnings alerts now also say when an event only may happen, because the date can be an expected one.
+- An alert from rule 20, premium at risk near earnings, had no text, so it could not be sent to the phone and the app would show "Alert unavailable". It now has one. The other earnings alerts say "or may", because the date can be an expected one.
 - `canary edge levels --days` stopped with "flag provided but not defined" instead of printing one line per stock and day.
 - On the command line, words placed after `--` were still read as options.
 - `canary edge levels` could print a result although some of the broker statements behind it could not be read. It now reports the error.
