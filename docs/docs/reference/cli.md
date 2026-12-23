@@ -847,6 +847,7 @@ canary policy ensure [--dry-run|--apply-plan FILE] [--config PATH] [--json]
 | `--dry-run` | no | - |
 | `--apply-plan` | yes | - |
 | `--config` | yes | - |
+| `--socket` | yes | - |
 | `--offline` | no | - |
 | `--json` | no | - |
 

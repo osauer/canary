@@ -153,7 +153,7 @@ func hoistFlagsForCommand(cmdName string, in []string) []string {
 			flags = append(flags, a)
 			// Detect "--flag value" (value on next token) vs "--flag=value".
 			if !strings.Contains(a, "=") && i+1 < len(in) && (!strings.HasPrefix(in[i+1], "-") || in[i+1] == "-") {
-				if isValueFlagForCommand(cmdName, strings.TrimLeft(a, "-")) {
+				if isValueFlag(cmdName, a) {
 					skipNext = true
 				}
 			}
@@ -164,26 +164,25 @@ func hoistFlagsForCommand(cmdName string, in []string) []string {
 	return append(flags, positional...)
 }
 
-func isValueFlag(name string) bool {
-	return isValueFlagForCommand("", name)
-}
-
-func isValueFlagForCommand(cmdName, name string) bool {
-	name = strings.TrimLeft(name, "-")
-	if i := strings.IndexByte(name, '='); i >= 0 {
-		name = name[:i]
-	}
+// isValueFlag reports whether cmdName's flag takes a value. A flag means
+// different things to different commands (--days is a bool on edge and a number
+// on calendar), so the command's own catalog entry decides; a flag missing from
+// it is judged by any command that lists it.
+func isValueFlag(cmdName, name string) bool {
+	name, _, _ = strings.Cut(strings.TrimLeft(name, "-"), "=")
+	elsewhere := false
 	for _, cmd := range Catalog() {
-		if cmdName != "" && cmd.Name != cmdName {
-			continue
-		}
 		for _, f := range cmd.Flags {
-			if f.Name == name && f.TakesValue {
-				return true
+			if f.Name != name {
+				continue
 			}
+			if cmd.Name == cmdName {
+				return f.TakesValue
+			}
+			elsewhere = elsewhere || f.TakesValue
 		}
 	}
-	return false
+	return elsewhere
 }
 
 func outputColumns(w io.Writer) int {

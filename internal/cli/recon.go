@@ -27,7 +27,7 @@ func runRecon(ctx context.Context, env *Env, args []string) int {
 		return 0
 	}
 	sub := "show"
-	if idx := firstPositionalIndex(args); idx >= 0 {
+	if idx := firstPositionalIndex("recon", args); idx >= 0 {
 		sub = args[idx]
 		args = append(append([]string{}, args[:idx]...), args[idx+1:]...)
 	}

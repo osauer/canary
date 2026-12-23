@@ -14,10 +14,10 @@ import (
 )
 
 func runMarket(ctx context.Context, env *Env, args []string) int {
-	if idx := firstPositionalIndex(args); idx >= 0 && args[idx] == "tape" {
+	if idx := firstPositionalIndex("market", args); idx >= 0 && args[idx] == "tape" {
 		return runMarketTape(ctx, env, append(append([]string{}, args[:idx]...), args[idx+1:]...))
 	}
-	if idx := firstPositionalIndex(args); idx >= 0 && args[idx] == "read" {
+	if idx := firstPositionalIndex("market", args); idx >= 0 && args[idx] == "read" {
 		return runMarketRead(ctx, env, append(append([]string{}, args[:idx]...), args[idx+1:]...))
 	}
 	fs := flagSet(env, "market")

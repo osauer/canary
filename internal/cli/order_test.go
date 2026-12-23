@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -158,6 +159,25 @@ func TestHoistFlagsCommandScopedAndTerminator(t *testing.T) {
 	wantTerm := []string{"preview", "--", "--json", "AAPL"}
 	if strings.Join(gotTerm, "\x00") != strings.Join(wantTerm, "\x00") {
 		t.Fatalf("terminator hoistFlags = %#v, want %#v", gotTerm, wantTerm)
+	}
+}
+
+// A flag's value stays with its flag, and a bool flag does not swallow the
+// action after it, both when the flags move forward and when the command then
+// looks for its action. --days is a bool on edge and takes a value on calendar.
+func TestActionIsFoundBesideTheCommandsOwnFlags(t *testing.T) {
+	t.Parallel()
+	args := hoistFlagsForCommand("edge", []string{"levels", "--days"})
+	if rest, ok := edgeSubaction(args, "levels"); !ok || !slices.Equal(rest, []string{"--days"}) {
+		t.Errorf("edge levels --days: action found=%v rest=%q", ok, rest)
+	}
+	args = hoistFlagsForCommand("edge", []string{"--from", "levels"})
+	if _, ok := edgeSubaction(args, "levels"); ok {
+		t.Error("edge --from levels: the flag's value was read as the action")
+	}
+	got := hoistFlagsForCommand("policy", []string{"ensure", "--dry-run", "--socket", "/run/canary.sock"})
+	if want := []string{"--dry-run", "--socket", "/run/canary.sock", "ensure"}; !slices.Equal(got, want) {
+		t.Errorf("policy ensure --socket: %q, want %q", got, want)
 	}
 }
 

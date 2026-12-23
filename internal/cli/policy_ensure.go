@@ -23,7 +23,7 @@ import (
 // The install path runs "canary policy ensure" before any daemon exists.
 func RunPolicyLocal(ctx context.Context, env *Env, args []string) int {
 	sub := ""
-	if idx := firstPositionalIndex(args); idx >= 0 {
+	if idx := firstPositionalIndex("policy", args); idx >= 0 {
 		sub = args[idx]
 		args = append(append([]string{}, args[:idx]...), args[idx+1:]...)
 	}
@@ -48,7 +48,7 @@ func RunPolicyLocal(ctx context.Context, env *Env, args []string) int {
 // PolicyLocalSubcommand reports whether args name a policy subcommand that
 // runs without the daemon: default, ensure, and check --offline.
 func PolicyLocalSubcommand(args []string) bool {
-	idx := firstPositionalIndex(args)
+	idx := firstPositionalIndex("policy", args)
 	if idx < 0 {
 		return false
 	}

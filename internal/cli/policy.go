@@ -28,7 +28,7 @@ func runPolicy(ctx context.Context, env *Env, args []string) int {
 		return 0
 	}
 	sub := "show"
-	if idx := firstPositionalIndex(args); idx >= 0 {
+	if idx := firstPositionalIndex("policy", args); idx >= 0 {
 		sub = args[idx]
 		args = append(append([]string{}, args[:idx]...), args[idx+1:]...)
 	}
@@ -215,14 +215,14 @@ func printPolicyActionUsage(env *Env, action string) int {
 }
 
 // firstPositionalIndex finds the first non-flag token, skipping the values
-// of catalog-known value flags. Needed because Run() hoists flags before
+// of cmdName's value flags. Needed because Run() hoists flags before
 // positionals, so a subcommand can arrive after its own flags
 // (settingsSubcommandIndex precedent).
-func firstPositionalIndex(args []string) int {
+func firstPositionalIndex(cmdName string, args []string) int {
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		if strings.HasPrefix(arg, "-") {
-			if isValueFlag(arg) && !strings.Contains(arg, "=") {
+			if isValueFlag(cmdName, arg) && !strings.Contains(arg, "=") {
 				i++
 			}
 			continue

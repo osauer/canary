@@ -46,7 +46,7 @@ func sellOnlyLine(res rpc.RulesResult) string {
 func runRules(ctx context.Context, env *Env, args []string) int {
 	// The dispatcher hoists flags ahead of positionals, so the subcommand
 	// can follow its own flags.
-	if idx := firstPositionalIndex(args); idx >= 0 && args[idx] == "policy" {
+	if idx := firstPositionalIndex("rules", args); idx >= 0 && args[idx] == "policy" {
 		return runRulesPolicy(ctx, env, append(append([]string{}, args[:idx]...), args[idx+1:]...))
 	}
 	if slicesContains(args, "history") {

@@ -21,7 +21,7 @@ import (
 // adopts an edited file on its next reload; the edit validates it first with
 // the same parser, so an invalid value is refused before anything is written.
 func runRulesPolicy(ctx context.Context, env *Env, args []string) int {
-	if idx := firstPositionalIndex(args); idx >= 0 && (args[idx] == "set" || args[idx] == "reset") {
+	if idx := firstPositionalIndex("rules", args); idx >= 0 && (args[idx] == "set" || args[idx] == "reset") {
 		return runRulesPolicyEdit(env, args[idx], append(append([]string{}, args[:idx]...), args[idx+1:]...))
 	}
 	fs := flagSet(env, "rules policy")

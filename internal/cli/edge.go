@@ -21,7 +21,7 @@ import (
 
 func runEdge(ctx context.Context, env *Env, args []string) int {
 	// Flags arrive hoisted ahead of positionals, so the subcommand is last.
-	if n := len(args); n > 0 && args[n-1] == "replay" && (n == 1 || !isValueFlag(args[n-2]) || strings.Contains(args[n-2], "=")) {
+	if n := len(args); n > 0 && args[n-1] == "replay" && (n == 1 || !isValueFlag("edge", args[n-2]) || strings.Contains(args[n-2], "=")) {
 		return runEdgeReplay(ctx, env, args[:n-1])
 	}
 	if rest, ok := edgeSubaction(args, "levels"); ok {
@@ -85,7 +85,7 @@ func runEdge(ctx context.Context, env *Env, args []string) int {
 func edgeSubaction(args []string, name string) ([]string, bool) {
 	n := len(args)
 	for _, i := range []int{n - 1, n - 2} {
-		if i < 0 || args[i] != name || i > 0 && isValueFlag(args[i-1]) && !strings.Contains(args[i-1], "=") {
+		if i < 0 || args[i] != name || i > 0 && isValueFlag("edge", args[i-1]) && !strings.Contains(args[i-1], "=") {
 			continue
 		}
 		if i == n-2 && strings.HasPrefix(args[n-1], "-") {

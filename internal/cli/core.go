@@ -19,7 +19,7 @@ import (
 // would take, and while the core is live its pending row and the last
 // decision. The daemon evaluates; this renders and changes nothing.
 func runCore(ctx context.Context, env *Env, args []string) int {
-	if idx := firstPositionalIndex(args); idx >= 0 && args[idx] == "resolve" {
+	if idx := firstPositionalIndex("core", args); idx >= 0 && args[idx] == "resolve" {
 		return runCoreResolve(ctx, env, append(append([]string{}, args[:idx]...), args[idx+1:]...))
 	}
 	fs := flagSet(env, "core")

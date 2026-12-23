@@ -20,7 +20,7 @@ func runAdd(ctx context.Context, env *Env, args []string) int {
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		if strings.HasPrefix(arg, "-") {
-			if !strings.Contains(arg, "=") && isValueFlag(arg) && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+			if !strings.Contains(arg, "=") && isValueFlag("add", arg) && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
 				i++
 			}
 			continue

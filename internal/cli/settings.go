@@ -42,7 +42,7 @@ func settingsSubcommandIndex(args []string) int {
 			if before, _, ok := strings.Cut(name, "="); ok {
 				name = before
 			}
-			if isValueFlag(name) && !strings.Contains(arg, "=") {
+			if isValueFlag("settings", name) && !strings.Contains(arg, "=") {
 				i++
 			}
 			continue
