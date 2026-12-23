@@ -9,7 +9,11 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-const HealthSourceID = "earnings:nasdaq"
+const (
+	HealthSourceID = "earnings:nasdaq"
+	// ReleaseListSourceID is the row of the published list of past releases.
+	ReleaseListSourceID = "earnings:release_list"
+)
 
 // earningsProviderHealth summarises one provider across every followed name.
 type earningsProviderHealth struct {
@@ -136,8 +140,61 @@ func nasdaqRefusalPrefix(h earningsProviderHealth) string {
 // daily, so a refusal inside that cadence leaves what is served current and
 // only names the refusal; past it the row is a source concern unless an
 // entitled IBKR Wall Street Horizon subscription is answering for every
-// followed name.
-func DataHealth(cache *Cache, now time.Time) rpc.DataSourceHealth {
+// followed name. A row that stays a concern says when the published list
+// gives held names an expected window instead: that is less than a date.
+func DataHealth(cache *Cache, releases *ReleaseList, now time.Time) rpc.DataSourceHealth {
+	row := providerHealth(cache, now)
+	if releases == nil || len(row.ProblemIDs) == 0 {
+		return row
+	}
+	list := releases.health()
+	if list.expected == 0 {
+		return row
+	}
+	row.State, row.Availability = "limited", "limited"
+	row.Receiving = "Published dates missing · using expected dates from SEC filings"
+	row.Detail += ". " + list.coverage()
+	return row
+}
+
+// ReleaseListHealth is the row of the published list of past releases. The
+// list is needed only while a held US name has no current published date.
+func ReleaseListHealth(releases *ReleaseList, now time.Time) rpc.DataSourceHealth {
+	row := rpc.UnknownDataSource(ReleaseListSourceID, "Expected earnings dates", "SEC filings", "public_source", "Earnings rules without a published date")
+	row.CheckedAt, row.ValidUntil = now, now.Add(time.Minute)
+	row.Action = "Canary asks for the list again automatically"
+	var list releaseListHealth
+	if releases != nil {
+		list = releases.health()
+	}
+	if list.wanted == 0 {
+		row.State, row.Receiving, row.Availability, row.Required = "not_due", "Not needed; published dates are used", "unknown", false
+		return row
+	}
+	row.ReceivedAt, row.NextAttempt = list.builtAt, list.next
+	switch {
+	case !list.present && !list.failed:
+		row.State, row.Receiving, row.Availability = "not_due", "First list on its way", "unknown"
+		return row
+	case !list.usable:
+		row.State, row.Receiving, row.Availability = "unavailable", "No list yet", "unavailable"
+		if list.present {
+			row.Receiving = "List too old to use"
+		}
+		row.ProblemIDs = []string{row.ID}
+		return row
+	}
+	row.Availability = "available"
+	row.Detail = list.coverage() + ". It can raise a watch, never a pass"
+	row.State, row.Receiving = "current", "Filings through "+list.filingsThrough
+	if list.overdue {
+		row.State, row.Receiving = "limited", "Filings through "+list.filingsThrough+" · no newer list"
+		row.ProblemIDs = []string{row.ID}
+	}
+	return row
+}
+
+func providerHealth(cache *Cache, now time.Time) rpc.DataSourceHealth {
 	row := rpc.UnknownDataSource(HealthSourceID, "Earnings dates", "Nasdaq", "public_source", "Earnings rule and entry checks")
 	row.CheckedAt, row.ValidUntil = now, now.Add(time.Minute)
 	row.Action = "Canary refreshes this source automatically"

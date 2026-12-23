@@ -293,6 +293,44 @@ type EarningsInput struct {
 	// Reason is a stable typed explanation for unknown/stale evidence. It is
 	// disclosure only and never turns absence into a pass.
 	Reason string
+	// Expected is the window the next report is expected in when there is no
+	// usable date. Known stays false beside it: an estimate may put an earnings
+	// rule at watch, never at pass or act, and credits no hedge.
+	Expected *ExpectedEarnings
+}
+
+// ExpectedEarnings is a window for a name's next report, estimated from its
+// past ones.
+type ExpectedEarnings struct {
+	Around, From, To time.Time // ET calendar dates
+	// SessionsUntilOpen counts the US equity sessions from today to From as
+	// EarningsInput.SessionsUntil counts to a date; zero once the window is
+	// open and nil when they cannot be counted.
+	SessionsUntilOpen *int
+	// Overdue is true when the filings read go past To without the report.
+	Overdue bool
+	// Irregular is true when the company's past reports do not keep to a
+	// regular date.
+	Irregular bool
+}
+
+// words describes the window in a phrase that stays the same from day to day
+// while the window does.
+func (x ExpectedEarnings) words() string {
+	out := fmt.Sprintf("expected around %s, between %s and %s, from past reports; not announced",
+		x.Around.Format("Jan 2"), x.From.Format("Jan 2"), x.To.Format("Jan 2"))
+	if x.Overdue {
+		out = fmt.Sprintf("expected by %s, no report on file yet", x.To.Format("Jan 2"))
+	}
+	if x.Irregular {
+		out += "; its report dates vary"
+	}
+	return out
+}
+
+// near reports whether the window is open or opens within the given sessions.
+func (x *ExpectedEarnings) near(sessions int) bool {
+	return x != nil && x.SessionsUntilOpen != nil && *x.SessionsUntilOpen <= sessions
 }
 
 // LegInput is one option leg of a name.
@@ -359,6 +397,10 @@ type NameInput struct {
 	// recognize the types that have no issuer earnings. Empty for option-only
 	// groups, which carry no such row and therefore no typed classification.
 	UnderlyingSecType string
+	// USListed is true for a holding quoted in USD on a US venue. A source keyed
+	// by US ticker may be read only then: the same letters name another company
+	// on another exchange.
+	USListed bool
 	// ExposureBase = stock + Σ delta×contracts×multiplier×spot, base ccy.
 	ExposureBase float64
 	// ExposureBaseComplete reports whether ExposureBase covers every leg the
@@ -1364,7 +1406,7 @@ func (c *ruleContext) catalystCoverage() RuleRow {
 	if g := c.portfolioGate(row.ID, row.Number, row.Title); g != nil {
 		return *g
 	}
-	var offenders, unknowns []RuleOffender
+	var offenders, expected, unknowns []RuleOffender
 	var app earningsApplicability
 	earningsDrove := false
 	assessed := 0
@@ -1377,6 +1419,10 @@ func (c *ruleContext) catalystCoverage() RuleRow {
 			continue
 		}
 		if e, ok := c.earningsFor(n.Symbol); !ok {
+			if possible := expectedCatalystOffenders(n, e.Expected); len(possible) > 0 {
+				expected = append(expected, possible...)
+				continue
+			}
 			// Unknown ordinary issuers are unresolved before option relevance.
 			// Absence of a long option is not evidence that earnings do not
 			// apply to the held name.
@@ -1436,16 +1482,21 @@ func (c *ruleContext) catalystCoverage() RuleRow {
 		}
 	}
 	sortOffenders(offenders)
-	row.Offenders = offenders
+	sortOffenders(expected)
+	row.Offenders = slices.Concat(offenders, expected)
 	row.Exempt = app.exempt
-	for _, o := range offenders {
+	for _, o := range row.Offenders {
 		row.ImpactBase += o.ImpactBase
 	}
 	switch {
 	case len(offenders) > 0:
 		row.Status = RuleStatusWatch
 		row.Evidence = fmt.Sprintf("%s %s before the next earnings announcement.", countNoun(len(offenders), "out-of-the-money long option"), agree(len(offenders), "expires", "expire"))
-		row.Offenders = append(offenders, unknowns...)
+		row.Offenders = append(row.Offenders, unknowns...)
+	case len(expected) > 0:
+		row.Status = RuleStatusWatch
+		row.Evidence = fmt.Sprintf("%s may expire before the next earnings announcement, whose date is expected but not published.", countNoun(len(expected), "out-of-the-money long option"))
+		row.Offenders = append(row.Offenders, unknowns...)
 	case len(unknowns) > 0:
 		row.Status = RuleStatusUnknown
 		row.Reason = "underlying_unavailable"
@@ -1477,7 +1528,7 @@ func (c *ruleContext) overwriteEarnings() RuleRow {
 	if g := c.portfolioGate(row.ID, row.Number, row.Title); g != nil {
 		return *g
 	}
-	var actOffenders, watchOffenders, unknowns []RuleOffender
+	var actOffenders, watchOffenders, expected, unknowns []RuleOffender
 	var app earningsApplicability
 	assessed := 0
 	for _, n := range c.in.Names {
@@ -1488,6 +1539,10 @@ func (c *ruleContext) overwriteEarnings() RuleRow {
 			continue
 		}
 		if e, ok := c.earningsFor(n.Symbol); !ok {
+			if possible := expectedOverwriteOffenders(n, e.Expected); len(possible) > 0 {
+				expected = append(expected, possible...)
+				continue
+			}
 			// Resolve ordinary issuer applicability before short-option
 			// relevance so a stock-only name cannot pass by omission.
 			unknowns = append(unknowns, unresolvedIssuerEarningsOffender(n.Symbol, e))
@@ -1576,7 +1631,8 @@ func (c *ruleContext) overwriteEarnings() RuleRow {
 	}
 	sortOffenders(actOffenders)
 	sortOffenders(watchOffenders)
-	offenders := append(actOffenders, watchOffenders...)
+	sortOffenders(expected)
+	offenders := slices.Concat(actOffenders, watchOffenders, expected)
 	row.Offenders = offenders
 	row.Exempt = app.exempt
 	for _, o := range offenders {
@@ -1590,6 +1646,10 @@ func (c *ruleContext) overwriteEarnings() RuleRow {
 	case len(watchOffenders) > 0:
 		row.Status = RuleStatusWatch
 		row.Evidence = fmt.Sprintf("%s %s open through the next earnings announcement.", countNoun(len(watchOffenders), "short option position"), agree(len(watchOffenders), "remains", "remain"))
+		row.Offenders = append(offenders, unknowns...)
+	case len(expected) > 0:
+		row.Status = RuleStatusWatch
+		row.Evidence = fmt.Sprintf("%s may be open through the next earnings announcement, whose date is expected but not published.", countNoun(len(expected), "short option position"))
 		row.Offenders = append(offenders, unknowns...)
 	case len(unknowns) > 0:
 		row.Status = RuleStatusUnknown
@@ -1619,7 +1679,7 @@ func (c *ruleContext) earningsSizeFreeze() RuleRow {
 	}
 	freeze := c.pol.EarningsFreezeSessions
 	row.Threshold = new(float64(freeze))
-	var offenders, unknowns []RuleOffender
+	var offenders, expected, unknowns []RuleOffender
 	var app earningsApplicability
 	assessed := 0
 	for _, n := range c.in.Names {
@@ -1630,6 +1690,13 @@ func (c *ruleContext) earningsSizeFreeze() RuleRow {
 			continue
 		}
 		if e, ok := c.earningsFor(n.Symbol); !ok {
+			if issuer, found := c.issuerFor(n.Symbol); found && e.Expected.near(freeze) &&
+				(issuer.status == RuleStatusWatch || issuer.status == RuleStatusAct) {
+				expected = append(expected, RuleOffender{Symbol: n.Symbol, ImpactBase: issuer.exposure.WorstCaseLossBase,
+					Note: fmt.Sprintf("issuer %s can lose %.1f%% of NLV at worst, earnings %s",
+						issuer.exposure.Issuer, round1(issuer.exposure.WorstCaseLossPct), e.Expected.words())})
+				continue
+			}
 			// Resolve ordinary issuer applicability before the size threshold.
 			// A small holding is not proof that issuer earnings do not apply.
 			unknowns = append(unknowns, unresolvedIssuerEarningsOffender(n.Symbol, e))
@@ -1671,16 +1738,21 @@ func (c *ruleContext) earningsSizeFreeze() RuleRow {
 		}
 	}
 	sortOffenders(offenders)
-	row.Offenders = offenders
+	sortOffenders(expected)
+	row.Offenders = slices.Concat(offenders, expected)
 	row.Exempt = app.exempt
-	for _, o := range offenders {
+	for _, o := range row.Offenders {
 		row.ImpactBase += o.ImpactBase
 	}
 	switch {
 	case len(offenders) > 0:
 		row.Status = RuleStatusAct
 		row.Evidence = fmt.Sprintf("%d position(s) on an issuer at or above rule 1's watch level are within %d trading sessions of earnings.", len(offenders), freeze)
-		row.Offenders = append(offenders, unknowns...)
+		row.Offenders = append(row.Offenders, unknowns...)
+	case len(expected) > 0:
+		row.Status = RuleStatusWatch
+		row.Evidence = fmt.Sprintf("%d position(s) on an issuer at or above rule 1's watch level may be within %d trading sessions of earnings, whose date is expected but not published.", len(expected), freeze)
+		row.Offenders = append(row.Offenders, unknowns...)
 	case len(unknowns) > 0:
 		row.Status = RuleStatusUnknown
 		row.Reason = "earnings_unknown"
@@ -1712,7 +1784,7 @@ func (c *ruleContext) earningsPremiumFreeze() RuleRow {
 	}
 	freeze := c.pol.EarningsFreezeSessions
 	row.Threshold = new(float64(freeze))
-	var offenders, unknowns []RuleOffender
+	var offenders, expected, unknowns []RuleOffender
 	var app earningsApplicability
 	assessed, withPremium := 0, 0
 	for _, n := range c.in.Names {
@@ -1742,7 +1814,16 @@ func (c *ruleContext) earningsPremiumFreeze() RuleRow {
 			}
 			continue
 		}
+		size := fmt.Sprintf("%.1f%% of NLV", round1(pct(premium, c.nlv)))
+		if !measured {
+			size = "at least " + size + ", a leg unmeasured"
+		}
 		e, ok := c.earningsFor(n.Symbol)
+		if !ok && e.Expected.near(freeze) {
+			expected = append(expected, RuleOffender{Symbol: n.Symbol, ImpactBase: premium,
+				Note: fmt.Sprintf("%s with %s of premium at risk, earnings %s", countNoun(legs, "long option position"), size, e.Expected.words())})
+			continue
+		}
 		if !ok {
 			unknowns = append(unknowns, RuleOffender{Symbol: n.Symbol, ImpactBase: premium,
 				Note: "premium at risk with earnings date " + earningsGapWord(e)})
@@ -1756,25 +1837,28 @@ func (c *ruleContext) earningsPremiumFreeze() RuleRow {
 		if EarningsWindow(e, freeze) != EarningsWindowInside {
 			continue
 		}
-		size := fmt.Sprintf("%.1f%% of NLV", round1(pct(premium, c.nlv)))
-		if !measured {
-			size = "at least " + size + ", a leg unmeasured"
-		}
 		offenders = append(offenders, RuleOffender{Symbol: n.Symbol, Observed: float64(*e.SessionsUntil), ImpactBase: premium,
 			Note: fmt.Sprintf("%s with %s of premium at risk, earnings %s%s in %d session(s)",
 				countNoun(legs, "long option position"), size, e.Date.Format("Jan 2"), estNote(e), *e.SessionsUntil)})
 	}
 	sortOffenders(offenders)
+	sortOffenders(expected)
+	row.Offenders = slices.Concat(offenders, expected)
 	row.Exempt = app.exempt
-	for _, o := range offenders {
+	for _, o := range row.Offenders {
 		row.ImpactBase += o.ImpactBase
 	}
 	switch {
 	case len(offenders) > 0:
 		row.Status = RuleStatusAct
-		row.Offenders = append(offenders, unknowns...)
+		row.Offenders = append(row.Offenders, unknowns...)
 		row.Evidence = fmt.Sprintf("%s %s premium at risk within %d trading sessions of earnings.",
 			countNoun(len(offenders), "held name"), agree(len(offenders), "carries", "carry"), freeze)
+	case len(expected) > 0:
+		row.Status = RuleStatusWatch
+		row.Offenders = append(row.Offenders, unknowns...)
+		row.Evidence = fmt.Sprintf("%s %s premium at risk and may be within %d trading sessions of earnings, whose date is expected but not published.",
+			countNoun(len(expected), "held name"), agree(len(expected), "carries", "carry"), freeze)
 	case len(unknowns) > 0:
 		row.Status = RuleStatusUnknown
 		row.Reason = "earnings_unknown"
@@ -2354,6 +2438,41 @@ func (c *ruleContext) offSessionGreeksNote(row *RuleRow) {
 	row.Notes = append(row.Notes, "off-session: option greeks pause outside the regular session; this unknown is expected to fill at the open")
 }
 
+// expectedCatalystOffenders is rule 6 on a name without a usable date: its
+// out-of-the-money long options that expire before the expected window ends,
+// so possibly before the report.
+func expectedCatalystOffenders(n NameInput, x *ExpectedEarnings) []RuleOffender {
+	if x == nil || x.Overdue {
+		return nil
+	}
+	var out []RuleOffender
+	for _, l := range n.Legs {
+		if l.Quantity <= 0 || l.Underlying == nil || OptionIntrinsicPerShare(l.Right, *l.Underlying, l.Strike) > 0 || dateOnly(l.Expiry).After(dateOnly(x.To)) {
+			continue
+		}
+		out = append(out, RuleOffender{Symbol: n.Symbol, Leg: l.Desc, Observed: float64(l.DTE), ImpactBase: math.Abs(l.MarketValueBase),
+			Note: fmt.Sprintf("expires %s, earnings %s", l.Expiry.Format("Jan 2"), x.words())})
+	}
+	return out
+}
+
+// expectedOverwriteOffenders is rule 7 on a name without a usable date: its
+// short options still open when the expected window opens.
+func expectedOverwriteOffenders(n NameInput, x *ExpectedEarnings) []RuleOffender {
+	if x == nil {
+		return nil
+	}
+	var out []RuleOffender
+	for _, l := range n.Legs {
+		if l.Quantity >= 0 || dateOnly(l.Expiry).Before(dateOnly(x.From)) {
+			continue
+		}
+		out = append(out, RuleOffender{Symbol: n.Symbol, Leg: l.Desc, ImpactBase: math.Abs(l.MarketValueBase),
+			Note: "short with earnings " + x.words()})
+	}
+	return out
+}
+
 // expiresBeforeCatalyst: rule 6 — an OTM long that dies before its name's
 // earnings gap. AMC on expiry day: the option expires at the close, the gap
 // happens after → dies before the catalyst → true. BMO on expiry day: the
@@ -2468,6 +2587,9 @@ func sortOffenders(o []RuleOffender) {
 }
 
 func earningsGapWord(e EarningsInput) string {
+	if e.Expected != nil {
+		return e.Expected.words()
+	}
 	if e.Known && e.Stale {
 		return "stale (" + earningsReasonWords(e.Reason) + ")"
 	}

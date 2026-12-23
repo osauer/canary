@@ -103,6 +103,7 @@ each fails independently of the gateway.
 | High-yield and investment-grade credit spreads | FRED | The credit-spread row. |
 | Commercial paper and T-bill rates | Federal Reserve, US Treasury | The funding row. |
 | Reg SHO threshold list, trade halts, earnings dates | Nasdaq | Market events and the earnings rules. |
+| Past earnings reports of every NYSE and Nasdaq company | The project website, built each weekday from SEC filings | The expected date of a held name's next earnings while no source gives a published one. |
 | Short-stock availability file | IBKR's public FTP host | Borrowing fees. |
 | Short interest | FINRA | The short-interest screen. |
 | S&P 500 constituents and sectors | Wikipedia | Breadth and sector allocation. |

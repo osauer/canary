@@ -246,7 +246,7 @@ func writeRulesEarnings(out io.Writer, res *rpc.RulesResult, shownRows []risk.Ru
 	if len(res.Earnings) == 0 {
 		return
 	}
-	var unresolved, terminal, nonissuer, byType, byTypeSymbols []string
+	var unresolved, expected, terminal, nonissuer, byType, byTypeSymbols []string
 	for _, e := range res.Earnings {
 		switch {
 		// A security-type classification is weaker authority than a
@@ -262,6 +262,8 @@ func writeRulesEarnings(out io.Writer, res *rpc.RulesResult, shownRows []risk.Ru
 				review = "; review by " + e.Terminal.RevalidateAfter.Format("2006-01-02")
 			}
 			terminal = append(terminal, fmt.Sprintf("%s (terminal/non-reporting%s)", e.Symbol, review))
+		case e.Expected != nil:
+			expected = append(expected, fmt.Sprintf("%s %s", e.Symbol, expectedEarningsLabel(*e.Expected)))
 		case e.Source == "unknown" || e.Status != "" && e.Status != rpc.EarningsStatusDate:
 			unresolved = append(unresolved, fmt.Sprintf("%s (%s)", e.Symbol, earningsOutcomeLabel(e)))
 		}
@@ -275,12 +277,20 @@ func writeRulesEarnings(out io.Writer, res *rpc.RulesResult, shownRows []risk.Ru
 	if len(byType) > 0 && !exemptionsShown(shownRows, byTypeSymbols) {
 		writeRuleLines(out, "", "  ", "Issuer earnings not applicable by security type: "+strings.Join(byType, ", ")+".", width)
 	}
+	if len(expected) > 0 {
+		writeRuleLines(out, "", "  ", fmt.Sprintf("Earnings expected, not announced: %s. Estimated from past SEC filings; rules 6-8 and 20 can read watch on them, never pass.",
+			strings.Join(expected, "; ")), width)
+	}
 	if len(unresolved) > 0 {
 		writeRuleLines(out, "", "  ", fmt.Sprintf("Earnings unresolved: %s — rules 6-8 and 20 stay unknown, never pass.",
 			strings.Join(unresolved, ", ")), width)
 	}
 	if wshEntitlementNotice(res) {
-		writeRuleLines(out, "", "  ", "Earnings source notice: the optional Wall Street Horizon earnings feed is unavailable because this account lacks the WSH research subscription. Nasdaq remains active; names without a usable date stay unknown, never pass.", width)
+		fallback := "Nasdaq remains active; names without a usable date stay unknown, never pass."
+		if len(expected) > 0 {
+			fallback = "Nasdaq gives no current date either, so Canary uses expected dates from past SEC filings."
+		}
+		writeRuleLines(out, "", "  ", "Earnings source notice: the optional Wall Street Horizon earnings feed is unavailable because this account lacks the WSH research subscription. "+fallback, width)
 	}
 }
 
@@ -360,7 +370,51 @@ func wshEntitlementNotice(res *rpc.RulesResult) bool {
 	return false
 }
 
+// expectedEarningsLabel is an estimated window in a list of names.
+func expectedEarningsLabel(x rpc.EarningsExpected) string {
+	short := func(day string) string {
+		at, err := time.Parse(time.DateOnly, day)
+		if err != nil {
+			return day
+		}
+		return at.Format("2 Jan")
+	}
+	label := fmt.Sprintf("around %s (%s to %s)", short(x.Date), short(x.From), short(x.To))
+	if x.Overdue {
+		label = "expected by " + short(x.To) + ", nothing filed by " + short(x.FilingsThrough)
+	}
+	if x.Irregular {
+		label += ", dates vary"
+	}
+	return label
+}
+
 func earningsOutcomeLabel(e rpc.EarningsInfo) string {
+	label := earningsStatusLabel(e)
+	if gap := expectedGapLabel(e.ExpectedGap); gap != "" {
+		label += "; " + gap
+	}
+	return label
+}
+
+// expectedGapLabel says why past filings give a name no expected date.
+func expectedGapLabel(gap string) string {
+	switch gap {
+	case "no_list":
+		return "no list of past filings yet"
+	case "not_listed":
+		return "not on NYSE or Nasdaq in SEC's list"
+	case "foreign_issuer":
+		return "files with SEC as a foreign company, without quarterly reports"
+	case "no_release":
+		return "no earnings release on file with SEC"
+	case "no_last_year":
+		return "no report a year ago to estimate from"
+	}
+	return ""
+}
+
+func earningsStatusLabel(e rpc.EarningsInfo) string {
 	if e.Status == rpc.EarningsStatusReported && e.ReportedOn != "" {
 		return "reported on " + e.ReportedOn + "; next date not yet published"
 	}

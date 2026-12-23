@@ -149,12 +149,12 @@ func TestEarningsDataHealthRow(t *testing.T) {
 	now := start
 	cache.clock = func() time.Time { return now }
 
-	if row := DataHealth(cache, now); row.State != "not_due" || !row.Required || row.ID != HealthSourceID {
+	if row := DataHealth(cache, nil, now); row.State != "not_due" || !row.Required || row.ID != HealthSourceID {
 		t.Fatalf("no refresh yet: %+v, want a required not_due row", row)
 	}
 
 	cache.RefreshTarget(context.Background(), RefreshTarget{Symbol: "SYNTH"})
-	row := DataHealth(cache, now)
+	row := DataHealth(cache, nil, now)
 	if row.State != "current" || !row.ReceivedAt.Equal(start) || row.Failure != nil {
 		t.Fatalf("after an answer: %+v, want current received at %s", row, start)
 	}
@@ -162,14 +162,14 @@ func TestEarningsDataHealthRow(t *testing.T) {
 	refuse.Store(true)
 	now = start.Add(FreshWindow)
 	cache.RefreshTarget(context.Background(), RefreshTarget{Symbol: "SYNTH"})
-	row = DataHealth(cache, now)
+	row = DataHealth(cache, nil, now)
 	if row.State != "current" || len(row.ProblemIDs) != 0 || row.Detail == "" {
 		t.Fatalf("refused within the daily cadence: %+v, want current with the refusal in the detail", row)
 	}
 
 	now = start.Add(FreshWindow + earningsFailureRetry)
 	cache.RefreshTarget(context.Background(), RefreshTarget{Symbol: "SYNTH"})
-	row = DataHealth(cache, now)
+	row = DataHealth(cache, nil, now)
 	if row.State != "limited" || len(row.ProblemIDs) != 1 || row.Failure == nil || row.Failure.Code != rpc.SourceFailureTransportFailed || row.NextAttempt.IsZero() {
 		t.Fatalf("refused past the daily cadence: %+v, want limited with the failure and next attempt", row)
 	}
@@ -178,7 +178,7 @@ func TestEarningsDataHealthRow(t *testing.T) {
 	fresh.fetchURL = cache.fetchURL
 	fresh.clock = cache.clock
 	fresh.RefreshTarget(context.Background(), RefreshTarget{Symbol: "SYNTH"})
-	if row := DataHealth(fresh, now); row.State != "unavailable" || len(row.ProblemIDs) != 1 {
+	if row := DataHealth(fresh, nil, now); row.State != "unavailable" || len(row.ProblemIDs) != 1 {
 		t.Fatalf("never answered: %+v, want unavailable", row)
 	}
 }
@@ -227,7 +227,7 @@ func TestEarningsDataHealthUsesEntitledWSHDuringNasdaqRefusal(t *testing.T) {
 	cache.RefreshTarget(context.Background(), RefreshTarget{Symbol: "SYNTH"})
 	cache.RefreshTarget(context.Background(), RefreshTarget{Symbol: "PRINTED"})
 
-	row := DataHealth(cache, now)
+	row := DataHealth(cache, nil, now)
 	if row.State != "limited" || row.Provider != "Nasdaq" || len(row.ProblemIDs) != 1 {
 		t.Fatalf("unentitled WSH + refusing Nasdaq: %+v, want limited Nasdaq row", row)
 	}
@@ -246,7 +246,7 @@ func TestEarningsDataHealthUsesEntitledWSHDuringNasdaqRefusal(t *testing.T) {
 	cache.RefreshTarget(context.Background(), RefreshTarget{Symbol: "SYNTH"})
 	cache.RefreshTarget(context.Background(), RefreshTarget{Symbol: "PRINTED"})
 
-	row = DataHealth(cache, now)
+	row = DataHealth(cache, nil, now)
 	if row.State != "current" || row.Provider != "IBKR WSH" || row.Availability != "available" || len(row.ProblemIDs) != 0 || row.Failure != nil {
 		t.Fatalf("entitled WSH answering for all names while Nasdaq refuses: %+v, want current IBKR WSH row with no problems", row)
 	}
@@ -257,7 +257,7 @@ func TestEarningsDataHealthUsesEntitledWSHDuringNasdaqRefusal(t *testing.T) {
 	// Negative check: a symbol failing on BOTH feeds past the daily cadence must fail closed.
 	failBroken = true
 	cache.RefreshTarget(context.Background(), RefreshTarget{Symbol: "BROKEN"})
-	row = DataHealth(cache, now)
+	row = DataHealth(cache, nil, now)
 	if row.State == "current" || len(row.ProblemIDs) != 1 || row.Failure == nil {
 		t.Fatalf("symbol failing on both WSH and Nasdaq: %+v, want non-current with problem and failure", row)
 	}

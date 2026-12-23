@@ -174,6 +174,33 @@ func TestRulesEarningsLinesAskForNoHandTypedDate(t *testing.T) {
 	}
 }
 
+// An expected window is named as an estimate, apart from the names with
+// nothing at all, and the WSH notice says what is used instead.
+func TestRulesEarningsLinesNameExpectedWindows(t *testing.T) {
+	unentitled := []rpc.EarningsProviderInfo{{Provider: "ibkr_wsh", Status: rpc.EarningsStatusTransportFailure,
+		LastFailure: &rpc.SourceFailure{Code: rpc.SourceFailureNotEntitled, Stage: rpc.SourceFailureStageWSHMetadata}}}
+	expected := rpc.EarningsExpected{Date: "2027-01-27", From: "2027-01-12", To: "2027-03-01", FilingsThrough: "2027-03-09"}
+	late := expected
+	late.Overdue, late.Irregular = true, true
+	var out bytes.Buffer
+	writeRulesEarnings(&out, &rpc.RulesResult{Earnings: []rpc.EarningsInfo{
+		{Symbol: "SYNTHA", Source: "fetched", Status: rpc.EarningsStatusDate, Date: "2027-01-28", Stale: true, Expected: &expected, Providers: unentitled},
+		{Symbol: "SYNTHB", Source: "unknown", Status: rpc.EarningsStatusTransportFailure, Expected: &late},
+		{Symbol: "SYNTHF", Source: "unknown", Status: rpc.EarningsStatusTransportFailure, ExpectedGap: "foreign_issuer"},
+	}}, nil, 0)
+	text := out.String()
+	for _, want := range []string{
+		"Earnings expected, not announced: SYNTHA around 27 Jan (12 Jan to 1 Mar); SYNTHB expected by 1 Mar, nothing filed by 9 Mar, dates vary.",
+		"can read watch on them, never pass",
+		"Earnings unresolved: SYNTHF (provider transport failed; files with SEC as a foreign company, without quarterly reports)",
+		"so Canary uses expected dates from past SEC filings.",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in:\n%s", want, text)
+		}
+	}
+}
+
 func TestEarningsOutcomeLabelNamesAKeptPrint(t *testing.T) {
 	reported := rpc.EarningsInfo{Symbol: "SYNTH", Status: rpc.EarningsStatusReported, Reason: "reported", ReportedOn: "2026-10-29"}
 	if got := earningsOutcomeLabel(reported); got != "reported on 2026-10-29; next date not yet published" {

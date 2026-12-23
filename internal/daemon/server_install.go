@@ -46,12 +46,14 @@ func (s *Server) installEarningsCache() {
 	if err := cache.SetIdentityFetcher(s.fetchEarningsIdentity); err != nil {
 		s.logger.Warnf("earnings cache: install broker identity reader: %v", err)
 	}
+	releases := earnings.NewReleaseList(dir, s.logger.Warnf)
 	if s.sim.simulator {
 		// A simulated daemon asks no public earnings site; the loopback
 		// discard port refuses at once.
 		cache.SetFetchURL(simulatorOfflineURL + "/%s")
+		releases.SetURL(simulatorOfflineURL)
 	}
-	s.earningsState.earnings = cache
+	s.earningsState.earnings, s.earningsState.releases = cache, releases
 }
 
 func (s *Server) installEarningsTerminalStore() {

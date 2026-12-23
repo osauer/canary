@@ -701,6 +701,9 @@ type earningsRuntime struct {
 	// earnings backs the trading rulebook's catalyst rules (6-8); LKG cache,
 	// async refresh only — never fetched on a snapshot or preview path.
 	earnings *earnings.Cache
+	// releases reads the published list of past releases: the expected window
+	// of a name without a current published date. Async refresh only, too.
+	releases *earnings.ReleaseList
 	// earningsTerminal is exact-contract, provenance-bound terminal issuer
 	// evidence loaded from daemon.db. An optional operator file can update the
 	// SQLite authority at startup; symbol text alone never grants an exemption.

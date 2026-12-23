@@ -168,7 +168,8 @@ func (s *Server) collectDataHealth(now time.Time) ([]rpc.DataSourceHealth, strin
 		row.Name, row.Provider, row.Kind = spec.name, spec.provider, "market_events"
 		rows = append(rows, row)
 	}
-	rows = append(rows, earnings.DataHealth(s.earningsState.earnings, now))
+	rows = append(rows, earnings.DataHealth(s.earningsState.earnings, s.earningsState.releases, now),
+		earnings.ReleaseListHealth(s.earningsState.releases, now))
 	if row := reportingDataHealth(s.handleReportingStatus, now); row != nil {
 		rows = append(rows, *row)
 	}
@@ -176,7 +177,7 @@ func (s *Server) collectDataHealth(now time.Time) ([]rpc.DataSourceHealth, strin
 	// Record only their diagnostic state here; a report never requests a fetch.
 	for i := range rows {
 		row := &rows[i]
-		if row.ID != "broker_connection" && row.ID != "reporting" && row.ID != "regime_publication" && !strings.HasPrefix(row.ID, "macro:") && !strings.HasPrefix(row.ID, "regime:") && !strings.HasPrefix(row.ID, "calendar:") && row.ID != earnings.HealthSourceID {
+		if row.ID != "broker_connection" && row.ID != "reporting" && row.ID != "regime_publication" && !strings.HasPrefix(row.ID, "macro:") && !strings.HasPrefix(row.ID, "regime:") && !strings.HasPrefix(row.ID, "calendar:") && row.ID != earnings.HealthSourceID && row.ID != earnings.ReleaseListSourceID {
 			continue
 		}
 		if row.CheckedAt.IsZero() {

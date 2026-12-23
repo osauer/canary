@@ -97,7 +97,7 @@ confirmed.
 | 5 | `expiry_runway` | long option days to expiry, unless ≥ 0.70 delta in the money or protection | watch ≤ 14; act ≤ 7 | alert |
 | 6 | `catalyst_coverage` | out-of-the-money long option expiring before the next earnings | expiry before earnings | track |
 | 7 | `overwrite_earnings` | short option spanning earnings; short-put assignment ≥ 10% NLV a line or ≥ 20% a name escalates | see earnings rules | alert |
-| 8 | `earnings_size_freeze` | name within 3 US sessions of earnings while its issuer is at rule 1's watch | ≤ 3 sessions | track |
+| 8 | `earnings_size_freeze` | name within 3 US sessions of earnings while its issuer is at rule 1's watch | ≤ 3 sessions; watch near an expected window | track |
 | 9 | `red_on_green` | stock down ≥ 1.5% on the day while SPY is up ≥ 0.5% | US session only | off |
 | 10 | `winner_trim` | stock up ≥ 4% on the day with exposure ≥ 15% NLV | US session only | off |
 | 11 | `green_day_action` | positive daily P&L while an act-level rule is open | `info` only | off |
@@ -109,7 +109,7 @@ confirmed.
 | 17 | `cluster_stress` | loss when an owner-declared cluster falls 30% together / NLV; never acts | watch ≥ 15 | track |
 | 18 | `loss_budget` | one issuer's worst-case loss / effective risk capital; never acts | watch ≥ 100 | alert |
 | 19 | `margin_headroom` | broker excess liquidity / NLV, the worse of current and look-ahead | watch < 30; act < 15; equality passes | alert |
-| 20 | `earnings_premium_freeze` | any long option premium on a name within `earnings_freeze_sessions` of earnings | ≤ 3 sessions; acts | alert |
+| 20 | `earnings_premium_freeze` | any long option premium on a name within `earnings_freeze_sessions` of earnings | ≤ 3 sessions; acts; watch near an expected window | alert |
 
 - **Reported limit (amendment 13).** `threshold` is the act band on an act
   row and the watch band otherwise. It is chosen in one place, after
@@ -176,6 +176,24 @@ These four rules need each issuer's next earnings date.
   marks a live answer from the other source stale nor conflicts with an
   updated live date. Parsers are strict: an ambiguity is a typed unknown,
   never a guessed date.
+- **Expected window.** A US-listed name with no current date from either
+  source carries a window estimated from its past releases
+  (`internal/earningsdates`), read from the published list
+  (`internal/daemon/earnings/releases.go`). It is a layer over the resolution,
+  not a provider: nothing about it is stored in `daemon.db`, and a published
+  date always replaces it.
+  - It may turn an earnings rule from `unknown` to `watch`. It never yields
+    `pass` or `act`, and `EarningsInput.Known` stays false beside it, so rule 1
+    credits no hedge on it. Letting a window clear a rule is a policy change.
+  - Rules 8 and 20 watch from `earnings_freeze_sessions` before the window
+    opens; rule 7 on a short option that outlives the opening; rule 6 on an
+    out-of-the-money long option that expires before the window ends.
+  - Sources that disagree, a withdrawn date and every exemption stand
+    unchanged. A name whose published date passed inside the window has
+    reported, so the window is dropped.
+  - The list is fetched once a day, only while a name needs it. A file that
+    fails its checks never replaces the one held; past 45 days a list is not
+    used.
 - **Date history.** Every published date is kept as an `earnings_events` row
   and never deleted. A provider that still shows a passed date answers
   `no_date_published` for that fetch (amendment 8). The name then reads
@@ -324,7 +342,8 @@ rule in force today.
 22. An earnings override before the current US Eastern day is treated as
     absent.
 23. No surface asks for a hand-typed earnings date. WSH is consulted only
-    with the subscription.
+    with the subscription. Without a current date from it or from Nasdaq, an
+    expected window may raise a watch (see Earnings rules).
 24. Hedge credit follows expiry. A long option that earns hedge credit
     offsets stock and the short options that expire no later than it. It
     never offsets a short option that expires later. An unknown expiry on

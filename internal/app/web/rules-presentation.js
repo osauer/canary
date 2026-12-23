@@ -48,9 +48,11 @@ function wshEntitlementNotice(rules = {}) {
     return provider?.provider === "ibkr_wsh" && failure?.code === "not_entitled" &&
       (failure?.stage === "wsh_metadata" || failure?.stage === "wsh_event") && failure?.retryable === false;
   }));
-  return unavailable
-    ? "The optional Wall Street Horizon earnings feed is unavailable because this account lacks the WSH research subscription. Nasdaq remains active; names without a usable date stay unknown, never pass."
-    : "";
+  if (!unavailable) return "";
+  const fallback = earnings.some((entry) => entry?.expected)
+    ? "Names without a published date use an expected one from past SEC filings, which can raise a watch but never a pass."
+    : "Nasdaq remains active; names without a usable date stay unknown, never pass.";
+  return `The optional Wall Street Horizon earnings feed is unavailable because this account lacks the WSH research subscription. ${fallback}`;
 }
 
 export { earningsApplicabilitySummary, earningsHealthNotes, ruleStatusLabel, rulesCountSummary, wshEntitlementNotice };

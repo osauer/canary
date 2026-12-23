@@ -58,7 +58,8 @@ second daemon authority or silently abandoning safety state. It is an internal
 continuity contract, not the product or command name.
 
 - daemon logs under `~/.local/state/ibkr/` by default
-- updater and transport scratch under `~/.cache/ibkr/`; daemon business state,
+- updater and transport scratch, and the downloaded list of past earnings
+  reports, under `~/.cache/ibkr/`; daemon business state,
   market observations, membership, regime, breadth, and gamma authority live in
   `daemon.db` or refreshable memory rather than cache files
 - optional user configuration under `~/.config/ibkr/config.toml` and policy
@@ -90,6 +91,13 @@ socket, or to OpenD. The project makes these additional outbound connections:
   account identifiers, quantities, balances, cost basis, or P&L. The
   subscription-gated Wall Street Horizon corroboration path remains inside the
   configured IBKR connection.
+- While a held US name has no current earnings date from those sources, the
+  daemon downloads one file a day from the project website
+  (`osauer.dev/canary/`, hosted on GitHub Pages): past earnings reports of
+  every NYSE and Nasdaq company, built from SEC filings. Everyone downloads
+  the same file and names are matched locally, so the request shows the host
+  that an address runs Canary, never which names it follows. Canary does not
+  contact the SEC.
 - Market-event refreshes download Nasdaq Reg SHO and trading-halt feeds and
   IBKR's public short-stock inventory. Those are whole-market files or feeds;
   held symbols are matched locally and are not sent as query parameters.

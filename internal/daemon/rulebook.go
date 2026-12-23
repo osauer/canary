@@ -20,6 +20,7 @@ import (
 	"github.com/osauer/canary/v4/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v4/internal/daemon/earnings"
 	"github.com/osauer/canary/v4/internal/daemon/stateio"
+	"github.com/osauer/canary/v4/internal/earningsdates"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
@@ -256,6 +257,9 @@ func cloneRulesResult(in *rpc.RulesResult) *rpc.RulesResult {
 				value := *in.Earnings[i].Providers[j].LastFailure
 				provider.LastFailure = &value
 			}
+		}
+		if in.Earnings[i].Expected != nil {
+			out.Earnings[i].Expected = new(*in.Earnings[i].Expected)
 		}
 		if in.Earnings[i].SessionsUntil != nil {
 			out.Earnings[i].SessionsUntil = new(*in.Earnings[i].SessionsUntil)
@@ -825,9 +829,19 @@ func rulesEarningsSourceHealth(infos []rpc.EarningsInfo, now time.Time) (rpc.Sou
 		resolved := info.Status == rpc.EarningsStatusDate || info.Status == rpc.EarningsStatusTerminalNonReporting || info.Status == rpc.EarningsStatusNotApplicable
 		definitive := earningsSingleSourceDefinitive(info)
 		if info.Source == "unknown" || info.Stale || (!resolved && !((info.Status == rpc.EarningsStatusNoDatePublished || info.Status == rpc.EarningsStatusReported || info.Status == rpc.EarningsStatusUnsupportedSecurity) && definitive)) {
-			status = rpc.SourceStatusDegraded
 			degraded = true
-			notes = append(notes, info.Symbol+": "+nonEmptyString(info.Reason, nonEmptyString(info.Status, "not_observed")))
+			note := info.Symbol + ": " + nonEmptyString(info.Reason, nonEmptyString(info.Status, "not_observed"))
+			if x := info.Expected; x != nil {
+				// An expected window is part of the answer: the rules can
+				// warn on it, and still have no date to pass on.
+				note += fmt.Sprintf(" (expected %s to %s, from SEC filings)", x.From, x.To)
+				if status == rpc.SourceStatusOK {
+					status = rpc.SourceStatusPartial
+				}
+			} else {
+				status = rpc.SourceStatusDegraded
+			}
+			notes = append(notes, note)
 		} else if !resolved && definitive {
 			// Policy: the primary vendor's definitive
 			// no-date or unsupported verdict is accepted, and an unentitled
@@ -937,6 +951,29 @@ func earningsProviderInfoSustainedFailure(provider rpc.EarningsProviderInfo) boo
 	return provider.NextAttempt.Sub(failure.FailedAt) >= earnings.SourceRefusalRetryMax
 }
 
+// rulebookUSListed reports whether a group is quoted in USD on a US venue. A
+// venue the broker did not name counts as one; a named one must be.
+func rulebookUSListed(g rpc.PositionGroup) bool {
+	row := g.Stock
+	if row == nil {
+		if len(g.Options) == 0 {
+			return false
+		}
+		row = &g.Options[0]
+	}
+	if !strings.EqualFold(row.Currency, "USD") {
+		return false
+	}
+	if !row.IsStock() {
+		return true
+	}
+	switch strings.ToUpper(strings.TrimSpace(row.PrimaryExch)) {
+	case "", "NYSE", "NASDAQ", "ISLAND", "ARCA", "AMEX", "BATS", "IEX":
+		return true
+	}
+	return false
+}
+
 // mapRuleNames converts the positions snapshot into pure rule inputs. The
 // exposure figure is the same DollarDeltaBase the Stress read uses — one
 // aggregation, several bars.
@@ -964,6 +1001,7 @@ func mapRuleNames(pos *rpc.PositionsResult, pol risk.RulebookPolicy, baseCcy str
 			// exists to recognize the non-equity types, which that gate rejects.
 			n.UnderlyingSecType = g.Stock.SecType
 		}
+		n.USListed = rulebookUSListed(g)
 		// ExposureBaseComplete guards rule 1's lower bound: the group sum
 		// excludes legs the aggregator couldn't price (delta without spot,
 		// markless stock, missing FX) — a bound seeded from a partial sum
@@ -1228,6 +1266,7 @@ func (s *Server) assembleEarnings(ctx context.Context, names []risk.NameInput, p
 	bySymbol := make(map[string]risk.EarningsInput, len(names))
 	infos := make([]rpc.EarningsInfo, 0, len(names))
 	var toFetch []earnings.RefreshTarget
+	withWindow, wantWindow := 0, 0
 	for _, n := range names {
 		sym := strings.ToUpper(n.Symbol)
 		info := rpc.EarningsInfo{Symbol: sym, Source: "unknown", Reason: "not_observed"}
@@ -1372,6 +1411,15 @@ func (s *Server) assembleEarnings(ctx context.Context, names []risk.NameInput, p
 		if _, ok := bySymbol[sym]; !ok {
 			bySymbol[sym] = risk.EarningsInput{Known: false, Source: "unknown", Reason: info.Reason}
 		}
+		if s.earningsState.releases != nil && n.USListed && view.WantsExpected() {
+			wantWindow++
+			e := bySymbol[sym]
+			e.Expected, info.Expected, info.ExpectedGap = s.expectedEarnings(sym, view.ReportedOn, cal, now.In(loc))
+			bySymbol[sym] = e
+			if e.Expected != nil {
+				withWindow++
+			}
+		}
 		// Aggregate freshness and provider retry readiness are different
 		// clocks. Always hand non-override names to the cache;
 		// kickRefreshTargets cheaply filters them by each provider's durable
@@ -1391,7 +1439,60 @@ func (s *Server) assembleEarnings(ctx context.Context, names []risk.NameInput, p
 	if allowRefresh && s.earningsState.earnings != nil {
 		s.earningsState.earnings.KickRefreshTargets(context.WithoutCancel(ctx), toFetch)
 	}
+	if allowRefresh && s.earningsState.releases != nil {
+		s.earningsState.releases.NoteBook(withWindow, wantWindow)
+		if wantWindow > 0 {
+			s.earningsState.releases.Kick(ctx)
+		}
+	}
 	return bySymbol, infos
+}
+
+// expectedEarnings is a US-listed name's window from the published list of
+// past releases, for the rules and for the row that shows it. reportedOn is
+// the last published date that has passed: once it falls inside the window
+// that quarter has reported, and the list has yet to receive the filing.
+func (s *Server) expectedEarnings(sym, reportedOn string, cal *marketcal.Calendar, today time.Time) (*risk.ExpectedEarnings, *rpc.EarningsExpected, string) {
+	window, gap := s.earningsState.releases.Expected(sym, usEquitySession(cal))
+	if gap != "" {
+		return nil, nil, string(gap)
+	}
+	from, to := window.Opens.Format(time.DateOnly), window.Ends.Format(time.DateOnly)
+	if reportedOn >= from {
+		return nil, nil, ""
+	}
+	eastern := func(day time.Time) time.Time {
+		return time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, today.Location())
+	}
+	day := today.Format(time.DateOnly)
+	x := &risk.ExpectedEarnings{Around: eastern(window.Estimate), From: eastern(window.Opens), To: eastern(window.Ends),
+		Overdue: window.FilingsThrough > to, Irregular: window.Irregular}
+	if day >= from {
+		x.SessionsUntilOpen = new(0)
+	} else {
+		x.SessionsUntilOpen = sessionsUntil(cal, today, x.From)
+	}
+	return x, &rpc.EarningsExpected{Date: window.Estimate.Format(time.DateOnly), From: from, To: to, Open: day >= from,
+		Overdue: x.Overdue, Irregular: x.Irregular, Source: rpc.EarningsExpectedSourceSECFilings, FilingsThrough: window.FilingsThrough}, ""
+}
+
+// usEquitySession tells whether a date is a US equity session, by weekday
+// where the calendar does not reach.
+func usEquitySession(cal *marketcal.Calendar) earningsdates.IsSession {
+	return func(day time.Time) bool {
+		at := time.Date(day.Year(), day.Month(), day.Day(), 16, 30, 0, 0, marketcal.NewYork())
+		session, err := cal.SessionAt(marketcal.MarketUSEquity, at)
+		if err != nil {
+			return earningsdates.Weekdays(day)
+		}
+		switch session.State {
+		case marketcal.StateRegular, marketcal.StateEarlyClose:
+			return true
+		case marketcal.StateUnknown:
+			return earningsdates.Weekdays(day)
+		}
+		return false
+	}
 }
 
 func rulebookIndexUnderlyingSecurityType(symbol string) (string, bool) {
@@ -1923,7 +2024,11 @@ func rulebookPreviewWarnings(res *rpc.RulesResult, draft rpc.OrderDraft, positio
 		out = append(out, warn(r, "Portfolio extrinsic already exceeds its budget; buying options adds nightly decay."))
 	}
 	if r, ok := breached(risk.RuleEarningsSizeFreeze); ok && offends(r) {
-		out = append(out, warn(r, fmt.Sprintf("%s is oversized inside its pre-earnings freeze window; adding is the opposite of at-size.", sym)))
+		where := "inside its pre-earnings freeze window"
+		if r.Status == risk.RuleStatusWatch {
+			where = "and may be inside its pre-earnings freeze window; the date is expected, not published"
+		}
+		out = append(out, warn(r, fmt.Sprintf("%s is oversized %s; adding is the opposite of at-size.", sym, where)))
 	}
 	if r, ok := breached(risk.RuleEarningsPremiumFreeze); ok && isBuy && isOption && offends(r) {
 		out = append(out, warn(r, fmt.Sprintf("%s carries option premium at risk inside the pre-earnings window or without a current earnings date; this buy adds premium into the print.", sym)))

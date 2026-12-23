@@ -32,7 +32,7 @@ policy `rulebook-v5`; a default is not a limit you approved.
 | 17 | Cluster falling together | Every issuer in a cluster you declare falls 30% together. Watch when the cluster loses 15%. Never acts. Not evaluated until you declare a cluster. | Track |
 | 18 | Issuer loss against risk capital | Rule 1's loss against effective risk capital. Watch at 100% of it. Never acts. Unknown until the risk policy carries the capital numbers. | Alert |
 | 19 | Margin headroom | The broker's excess liquidity, or its look-ahead figure when that is lower. It reads downward: watch below 30%, act below 15%, and a reading exactly at a level passes. Unknown without excess liquidity or NLV. | Alert |
-| 20 | Premium at risk near earnings | Any long option premium on a held name within three sessions of its earnings date. Unknown, never pass, when the date is unknown, old, withdrawn or past with no next date. | Alert |
+| 20 | Premium at risk near earnings | Any long option premium on a held name within three sessions of its earnings date. Unknown, never pass, when the date is unknown, old, withdrawn or past with no next date; watch while an expected date is near. | Alert |
 
 Modes: `alert` rules can raise alerts, `track` rules are shown without
 alerting, `off` rules are not evaluated. Rules 16 to 18 only watch: they
@@ -114,6 +114,28 @@ lines you list under `issuer_groups`. Canary has no issuer data, so an
 unlisted symbol is its own issuer. The worst case values every leg at zero,
 at every strike, at today's price and at a 100% rise (`takeover_gap_pct`).
 Index options and options on other underlyings give an issuer no credit.
+
+## Expected earnings dates
+
+Companies usually report on much the same weekday each year. While neither
+Wall Street Horizon nor Nasdaq gives a current date for a US name, Canary
+estimates one from the company's own past reports, as filed with the SEC:
+
+- The estimate is last year's report for the same fiscal quarter plus 52
+  weeks. The window opens ten trading sessions before it. It ends ten sessions
+  after it, or at the legal deadline for the quarterly or annual report when
+  that is later, and stays open until that report is filed.
+- It is not an announcement. Rules 6, 7, 8 and 20 can read `watch` on it and
+  say so. They never pass or act on it, and it credits no hedge. Outside the
+  window they stay `unknown` and name the expected date.
+- `canary rules` lists the names with an expected date. A row says "dates
+  vary" when the company's past reports do not keep to a pattern.
+- A name has no expected date when it is not listed on NYSE or Nasdaq, files
+  with the SEC as a foreign company, or has no report from a year ago. The
+  row says which.
+
+A published date always replaces the estimate. `canary data health` shows
+which source is in use and how recent the filings are.
 
 ## A rule that cannot see does not pass
 

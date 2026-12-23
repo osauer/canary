@@ -2087,11 +2087,43 @@ type EarningsInfo struct {
 	// pre-earnings window (policy earnings_freeze_sessions): inside or
 	// outside. Absent when the date is unknown or stale: no verdict, never
 	// outside. Rules 8 and 20 apply the same test.
-	Window    string                 `json:"window,omitempty"`
-	Providers []EarningsProviderInfo `json:"providers,omitempty"`
-	Identity  *EarningsIdentityInfo  `json:"identity,omitempty"`
-	Terminal  *EarningsTerminalInfo  `json:"terminal,omitempty"`
+	Window string `json:"window,omitempty"`
+	// Expected is where the next report is expected while no provider gives a
+	// current date, estimated from past reports. It can put an earnings rule at
+	// watch, never at pass or act.
+	Expected *EarningsExpected `json:"expected,omitempty"`
+	// ExpectedGap says why a name without a current date has no expected
+	// window: no_list, not_listed (on NYSE or Nasdaq), foreign_issuer,
+	// no_release or no_last_year (no release for the quarter a year ago).
+	ExpectedGap string                 `json:"expected_gap,omitempty"`
+	Providers   []EarningsProviderInfo `json:"providers,omitempty"`
+	Identity    *EarningsIdentityInfo  `json:"identity,omitempty"`
+	Terminal    *EarningsTerminalInfo  `json:"terminal,omitempty"`
 }
+
+// EarningsExpected is an estimated window for a name's next report, never an
+// announced date. Dates are US Eastern, YYYY-MM-DD.
+type EarningsExpected struct {
+	// Date is the middle of the estimate: last year's report for the same
+	// fiscal quarter plus 52 weeks.
+	Date string `json:"date"`
+	From string `json:"from"`
+	To   string `json:"to"`
+	// Open is true from From until the company's report is on file.
+	Open bool `json:"open,omitempty"`
+	// Overdue is true when the filings read go past To without the report.
+	Overdue bool `json:"overdue,omitempty"`
+	// Irregular is true when the company's past reports do not keep to a
+	// regular date.
+	Irregular bool `json:"irregular,omitempty"`
+	// Source is sec_filings.
+	Source string `json:"source"`
+	// FilingsThrough is the newest filing date the estimate has seen.
+	FilingsThrough string `json:"filings_through"`
+}
+
+// EarningsExpectedSourceSECFilings names the source of an expected window.
+const EarningsExpectedSourceSECFilings = "sec_filings"
 
 // Earnings statuses are the closed aggregate/provider outcome vocabulary.
 const (

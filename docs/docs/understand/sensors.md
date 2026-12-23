@@ -196,7 +196,9 @@ The daemon evaluates the rules in [The rulebook](rulebook.md) every minute.
 - Outside the US equity session the daily P&L rule is `not_evaluated`; the
   other rules still evaluate.
 - Earnings dates are fresh for 24 hours, kept for up to 45 days, and retried
-  15 minutes after a failed fetch.
+  15 minutes after a failed fetch. While a US name has no current date, its
+  row can carry an expected window instead
+  ([Expected earnings dates](rulebook.md#expected-earnings-dates)).
 - An order preview may carry rule warnings from this result. A preview
   without a warning is not evidence that the input was healthy.
 

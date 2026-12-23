@@ -867,6 +867,10 @@ func briefWSHEntitlementNotice(rules *rpc.RulesResult) string {
 	if rules == nil {
 		return ""
 	}
+	fallback := "Nasdaq remains active; names without a usable date stay unknown, never pass"
+	if slices.ContainsFunc(rules.Earnings, func(e rpc.EarningsInfo) bool { return e.Expected != nil }) {
+		fallback = "names without a published date use an expected one from past SEC filings, which can raise a watch but never a pass"
+	}
 	for _, info := range rules.Earnings {
 		for _, provider := range info.Providers {
 			failure := provider.LastFailure
@@ -875,7 +879,7 @@ func briefWSHEntitlementNotice(rules *rpc.RulesResult) string {
 				(failure.Stage != rpc.SourceFailureStageWSHMetadata && failure.Stage != rpc.SourceFailureStageWSHEvent) {
 				continue
 			}
-			return "optional Wall Street Horizon earnings feed unavailable because this account lacks the WSH research subscription; Nasdaq remains active; names without a usable date stay unknown, never pass"
+			return "optional Wall Street Horizon earnings feed unavailable because this account lacks the WSH research subscription; " + fallback
 		}
 	}
 	return ""
@@ -978,6 +982,10 @@ func briefUnresolvedEarnings(rules *rpc.RulesResult) []string {
 	var unresolved []string
 	for _, row := range rules.Earnings {
 		if row.Status == rpc.EarningsStatusNotApplicable || row.Status == rpc.EarningsStatusTerminalNonReporting {
+			continue
+		}
+		if x := row.Expected; x != nil {
+			unresolved = append(unresolved, strings.ToUpper(row.Symbol)+" (expected "+x.From+" to "+x.To+", not announced)")
 			continue
 		}
 		if row.Date != "" && row.Source != "unknown" && (row.Status == "" || row.Status == rpc.EarningsStatusDate) {

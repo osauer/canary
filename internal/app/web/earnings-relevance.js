@@ -20,13 +20,15 @@ function unknownEventRuleNote(rules = {}) {
   if (unknownRules.length === 0) return "";
 
   const upcoming = (rules.earnings || [])
-    .filter((entry) => entry.date && entry.source !== "unknown")
+    .filter((entry) => entry.date && entry.source !== "unknown" && !entry.expected)
     .sort((a, b) => String(a.date).localeCompare(String(b.date)))
     .map((entry) => `${earningsSymbol(entry.symbol)} ${entry.date}`);
   const unresolved = (rules.earnings || [])
     .filter((entry) => entry.status !== "not_applicable" && entry.status !== "terminal_non_reporting")
-    .filter((entry) => !entry.date || entry.source === "unknown" || (entry.status && entry.status !== "date"))
-    .map((entry) => `${earningsSymbol(entry.symbol)} (${earningsLabel(entry.reason || entry.status)})`);
+    .filter((entry) => entry.expected || !entry.date || entry.source === "unknown" || (entry.status && entry.status !== "date"))
+    .map((entry) => `${earningsSymbol(entry.symbol)} (${entry.expected
+      ? `expected ${entry.expected.from} to ${entry.expected.to}, not announced`
+      : earningsLabel(entry.reason || entry.status)})`);
   if (unresolved.length > 0) {
     const knownContext = upcoming.length > 0 ? `; other dates ahead: ${upcoming.join(" · ")}` : "";
     return `Earnings dates need attention: ${unresolved.join(" · ")}${knownContext}. ${unknownRules.join(" and ")} ${unknownRules.length === 1 ? "is" : "are"} waiting for those dates.`;

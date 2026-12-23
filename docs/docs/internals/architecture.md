@@ -145,6 +145,7 @@ The daemon protocol and MCP differ on purpose; only MCP is JSON-RPC 2.0.
 | IBKR Web API cash ledger (optional) | Per-currency cash and settled balances from an already authenticated session. It starts no session and sends no order; see [Settlement evidence](../operate/cash-ledger.md). |
 | IBKR short-stock availability (FTP) | Borrow availability and fee rates. |
 | Nasdaq | An earnings-date input, Reg SHO threshold list, trade halts and LULD pauses. |
+| Project website | Past earnings releases of every NYSE and Nasdaq company (`data/earnings-releases.v1.json`), one file a day while a held name has no published date. `internal/cmd/earnings-list` builds it from SEC filings in the site's deploy workflow; the daemon keeps the last accepted copy in its cache directory. |
 | FRED, Cboe, Federal Reserve, US Treasury | Regime and rates series. Cboe's VIX3M close also checks the broker's reading. |
 | TreasuryDirect, German Finance Agency | Bill listings and issuer evidence for the cash sweep. Requests carry no account data. |
 | Wikipedia S&P 500 list | Breadth membership and sectors, over an embedded baseline. |
