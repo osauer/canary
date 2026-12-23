@@ -87,6 +87,19 @@ func (e *WSHError) Unwrap() error {
 	return e.cause
 }
 
+// As projects a WSH broker-code rejection onto [*BrokerError].
+func (e *WSHError) As(target any) bool {
+	if e == nil || e.Code == 0 {
+		return false
+	}
+	dst, ok := target.(**BrokerError)
+	if !ok {
+		return false
+	}
+	*dst = &BrokerError{Code: e.Code, Category: string(e.Kind), Err: e}
+	return true
+}
+
 // WSHEarningsResult pairs WSH event JSON with an optional exact broker stock
 // identity. StockIdentity is nil unless a fresh positive-ConID contract-details
 // row matched the requested ConID, stock security type, and symbol.

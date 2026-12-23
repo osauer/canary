@@ -429,6 +429,19 @@ func (e *ContractDetailsRejection) Is(target error) bool {
 	return target == ErrContractNoDefinition && e.Code == 200 && strings.Contains(strings.ToUpper(e.Message), "NO SECURITY DEFINITION")
 }
 
+// As projects the bond contract-details rejection onto [*BrokerError].
+func (e *ContractDetailsRejection) As(target any) bool {
+	if e == nil || e.Code == 0 {
+		return false
+	}
+	dst, ok := target.(**BrokerError)
+	if !ok {
+		return false
+	}
+	*dst = &BrokerError{Code: e.Code, Message: e.Message, Err: e}
+	return true
+}
+
 // brokerNoticeLine keeps a gateway notice's text readable on one line:
 // control characters and runs of white space become one space, and the text
 // is cut at 200 characters.

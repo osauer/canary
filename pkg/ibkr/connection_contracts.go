@@ -476,6 +476,19 @@ func (e *ContractDetailsRequestError) Error() string {
 	return fmt.Sprintf("contract details request failed (IBKR %d)", e.Code)
 }
 
+// As projects the contract-details broker rejection onto [*BrokerError].
+func (e *ContractDetailsRequestError) As(target any) bool {
+	if e == nil || e.Code == 0 {
+		return false
+	}
+	dst, ok := target.(**BrokerError)
+	if !ok {
+		return false
+	}
+	*dst = &BrokerError{Code: e.Code, Err: e}
+	return true
+}
+
 // PrewarmOptionChainResult reports per-expiry outcome of a bulk prewarm:
 // the number of contracts cached and the round-trip duration. Useful for
 // the daemon-side caller to surface in logs.

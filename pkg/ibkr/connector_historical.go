@@ -121,6 +121,25 @@ func (e *HistoricalRequestError) Is(target error) bool {
 	return target == ErrContractNoDefinition && (e.Code == 200 || historicalUnknownContract(e))
 }
 
+// As projects the historical broker rejection onto [*BrokerError].
+func (e *HistoricalRequestError) As(target any) bool {
+	if e == nil || e.Code == 0 {
+		return false
+	}
+	dst, ok := target.(**BrokerError)
+	if !ok {
+		return false
+	}
+	*dst = &BrokerError{
+		Code:       e.Code,
+		Message:    e.Message,
+		Category:   e.Category,
+		RetryAfter: e.RetryAfter,
+		Err:        e,
+	}
+	return true
+}
+
 // historicalUnknownContract reports IBKR's code 162 "Unknown contract": the
 // history service no longer knows the contract, the same verdict as a code
 // 200 (seen with WHLR, asked six times every five minutes as a route
