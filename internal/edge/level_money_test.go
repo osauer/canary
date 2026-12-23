@@ -22,7 +22,11 @@ func levelMoneyBook(t *testing.T, more func(*replayBook)) *LevelOptionBook {
 	if more != nil {
 		more(b)
 	}
-	return NewLevelOptionBook(b.statements(), b.chain)
+	book, err := NewLevelOptionBook(b.statements(), b.chain)
+	if err != nil {
+		t.Fatalf("NewLevelOptionBook: %v", err)
+	}
+	return book
 }
 
 // levelMoneyPrice is the model's price of the TESTA call at the look (97).
@@ -93,12 +97,15 @@ func TestLevelMoneyValuesEachResultOnTheCallsHeldAndSaysWhatIsRecorded(t *testin
 
 	// A call marked 4.00 under its intrinsic value of 5: no volatility
 	// explains the price, so the day is not priced from it.
-	under := NewLevelOptionBook(func() *replayBook {
+	under, err := NewLevelOptionBook(func() *replayBook {
 		b := newReplayBook(t, "USD")
 		b.option(1, "TESTA", "C", 100, "2026-06-19")
 		b.held("2026-03-09", position(1, 3, 4, 1200))
 		return b
 	}().statements(), nil)
+	if err != nil {
+		t.Fatalf("NewLevelOptionBook: %v", err)
+	}
 	d = levelMoneyOne(t, day, under, nil)
 	if held, _ = levelResult(&d.Look, rpc.EdgeLevelsVersionHeld, ""); held.Option != nil {
 		t.Fatalf("a price no volatility explains was priced: %+v", held.Option)
@@ -363,7 +370,11 @@ func levelExpiryBook(t *testing.T, expiry string, mark float64) *LevelOptionBook
 	b := newReplayBook(t, "USD")
 	b.option(1, "TESTA", "C", 100, expiry)
 	b.held("2026-03-09", position(1, 3, mark, 100*mark))
-	return NewLevelOptionBook(b.statements(), b.chain)
+	book, err := NewLevelOptionBook(b.statements(), b.chain)
+	if err != nil {
+		t.Fatalf("NewLevelOptionBook: %v", err)
+	}
+	return book
 }
 
 func TestLevelMoneyACallOnOrAfterItsExpiryIsWorthItsIntrinsicValueAtTheExpiryClose(t *testing.T) {

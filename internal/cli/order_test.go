@@ -131,10 +131,33 @@ func TestPreviewCLIOrderTypeAndTrailDraftSummary(t *testing.T) {
 
 func TestHoistFlagsKeepsReplaceOrderValue(t *testing.T) {
 	t.Parallel()
-	got := hoistFlags([]string{"preview", "--replace-order", "6", "--market", "de", "buy", "MBG", "1"})
+	got := hoistFlagsForCommand("order", []string{"preview", "--replace-order", "6", "--market", "de", "buy", "MBG", "1"})
 	want := []string{"--replace-order", "6", "--market", "de", "preview", "buy", "MBG", "1"}
 	if strings.Join(got, "\x00") != strings.Join(want, "\x00") {
 		t.Fatalf("hoistFlags = %#v, want %#v", got, want)
+	}
+}
+
+func TestHoistFlagsCommandScopedAndTerminator(t *testing.T) {
+	t.Parallel()
+	// --days is a bool on `edge` and a value flag on `calendar`.
+	gotEdge := hoistFlagsForCommand("edge", []string{"levels", "--days", "extra"})
+	wantEdge := []string{"--days", "levels", "extra"}
+	if strings.Join(gotEdge, "\x00") != strings.Join(wantEdge, "\x00") {
+		t.Fatalf("edge hoistFlags = %#v, want %#v", gotEdge, wantEdge)
+	}
+
+	gotCal := hoistFlagsForCommand("calendar", []string{"--days", "14", "extra"})
+	wantCal := []string{"--days", "14", "extra"}
+	if strings.Join(gotCal, "\x00") != strings.Join(wantCal, "\x00") {
+		t.Fatalf("calendar hoistFlags = %#v, want %#v", gotCal, wantCal)
+	}
+
+	// `--` stops flag hoisting so trailing tokens stay untouched.
+	gotTerm := hoistFlagsForCommand("order", []string{"preview", "--", "--json", "AAPL"})
+	wantTerm := []string{"preview", "--", "--json", "AAPL"}
+	if strings.Join(gotTerm, "\x00") != strings.Join(wantTerm, "\x00") {
+		t.Fatalf("terminator hoistFlags = %#v, want %#v", gotTerm, wantTerm)
 	}
 }
 

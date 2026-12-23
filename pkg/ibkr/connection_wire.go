@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"math"
 	"net"
 	"runtime/debug"
@@ -1138,7 +1137,7 @@ func (c *Connection) logOutgoingMessageHex(msg []byte) {
 		hexStr.WriteString(fmt.Sprintf("... (%d more bytes)", len(msg)-dumpLen))
 	}
 
-	log.Printf("[WIRE OUT] msgType=%d len=%d nullAfterType=%v\n                %s",
+	wireLogger.Debugf("[WIRE OUT] msgType=%d len=%d nullAfterType=%v\n                %s",
 		msgType, len(msg), hasNullAfterType, hexStr.String())
 }
 

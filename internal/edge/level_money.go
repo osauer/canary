@@ -91,12 +91,12 @@ type LevelOptionBook struct {
 }
 
 // NewLevelOptionBook reads the statements and the recorder's quotes.
-func NewLevelOptionBook(statements []flexstmt.Statement, chain []RecordedOptionMark) *LevelOptionBook {
-	b := &LevelOptionBook{held: map[string]map[string][]levelOptContract{}, marks: map[int64]map[string]float64{}, fills: map[string]map[string][]levelOptFill{}, meta: map[int64]levelOptContract{}, stated: map[string]map[int64]float64{}}
+func NewLevelOptionBook(statements []flexstmt.Statement, chain []RecordedOptionMark) (*LevelOptionBook, error) {
 	ev, err := collectEvidence(statements)
 	if err != nil {
-		return b
+		return nil, err
 	}
+	b := &LevelOptionBook{held: map[string]map[string][]levelOptContract{}, marks: map[int64]map[string]float64{}, fills: map[string]map[string][]levelOptFill{}, meta: map[int64]levelOptContract{}, stated: map[string]map[int64]float64{}}
 	instruments := levelOptInstruments{}
 	for _, item := range ev.instruments {
 		instruments[item.ConID] = item
@@ -108,7 +108,7 @@ func NewLevelOptionBook(statements []flexstmt.Statement, chain []RecordedOptionM
 	b.addFills(ev.trades, instruments, lifecycle)
 	b.addTradeCloses(ev.trades, lifecycle)
 	b.addQuotes(chain)
-	return b
+	return b, nil
 }
 
 // levelOptInstruments is the statements' instruments by contract id.

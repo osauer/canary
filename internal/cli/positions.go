@@ -855,7 +855,7 @@ func (e *Env) formatDayChange(money, pct *float64, ccy string, w int) string {
 		moneyStr = "+" + moneyStr
 	}
 	s := fmt.Sprintf("%s (%+.2f%%)", moneyStr, *pct)
-	if pad := w - len(s); pad > 0 {
+	if pad := w - visibleLen(s); pad > 0 {
 		s += strings.Repeat(" ", pad)
 	}
 	return e.colorBySign(*money, s, signPnL)

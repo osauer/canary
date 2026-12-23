@@ -46,10 +46,13 @@ func TestLevelOptionBookEvidencePrecedence(t *testing.T) {
 	quote := func(conid int64, date string, bid, ask float64) RecordedOptionMark {
 		return RecordedOptionMark{ConID: conid, Underlying: "testa", Expiry: "2026-06-19", Strike: 100, Right: "c", Day: day(date), Bid: bid, Ask: ask}
 	}
-	b := NewLevelOptionBook([]flexstmt.Statement{st}, []RecordedOptionMark{
+	b, err := NewLevelOptionBook([]flexstmt.Statement{st}, []RecordedOptionMark{
 		quote(1, "2026-03-10", 7, 8), quote(0, "2026-03-11", 3, 4), quote(1, "2026-03-11", 5, 6),
 		quote(1, "2026-03-12", 0, 4), quote(1, "2026-03-13", 4, 3), {ConID: 77, Underlying: "OTHER", Expiry: "2026-06-19", Strike: 1, Right: "C", Day: day("2026-03-11"), Bid: 1, Ask: 2},
 	})
+	if err != nil {
+		t.Fatalf("NewLevelOptionBook: %v", err)
+	}
 	if want := map[int64]map[string]float64{
 		1: {"2026-03-09": 9, "2026-03-10": 4.2, "2026-03-11": 3.5},
 		2: {"2026-03-09": 1},

@@ -78,7 +78,7 @@ func Run(ctx context.Context, env *Env, cmd string, args []string) int {
 		PrintUsage(env.Stderr)
 		return 2
 	}
-	return c.Fn(ctx, env, hoistFlags(args))
+	return c.Fn(ctx, env, hoistFlagsForCommand(c.Name, args))
 }
 
 // parseExit converts a *flag.FlagSet.Parse error into a process exit code.
@@ -132,10 +132,11 @@ func printCommandUsage(env *Env, name string) int {
 	return 0
 }
 
-// hoistFlags moves -flag and --flag tokens (and their values, if separate)
-// to the front of the slice while preserving relative order on each side.
-// Long-form `--flag=value` is treated as a single token.
-func hoistFlags(in []string) []string {
+// hoistFlagsForCommand moves -flag and --flag tokens (and their values, if
+// separate) to the front of the slice while preserving relative order on each
+// side. Long-form `--flag=value` is treated as a single token, and `--` ends
+// flag hoisting so trailing tokens stay untouched.
+func hoistFlagsForCommand(cmdName string, in []string) []string {
 	flags, positional := []string{}, []string{}
 	skipNext := false
 	for i, a := range in {
@@ -144,14 +145,15 @@ func hoistFlags(in []string) []string {
 			flags = append(flags, a)
 			continue
 		}
+		if a == "--" {
+			positional = append(positional, in[i:]...)
+			break
+		}
 		if len(a) > 1 && a[0] == '-' {
 			flags = append(flags, a)
 			// Detect "--flag value" (value on next token) vs "--flag=value".
 			if !strings.Contains(a, "=") && i+1 < len(in) && (!strings.HasPrefix(in[i+1], "-") || in[i+1] == "-") {
-				// Heuristic: only treat next as value if the flag is one of the
-				// known value-taking flags. False positives are tolerable since
-				// runQuote's positional parser re-checks shape.
-				if isValueFlag(strings.TrimLeft(a, "-")) {
+				if isValueFlagForCommand(cmdName, strings.TrimLeft(a, "-")) {
 					skipNext = true
 				}
 			}
@@ -163,11 +165,18 @@ func hoistFlags(in []string) []string {
 }
 
 func isValueFlag(name string) bool {
+	return isValueFlagForCommand("", name)
+}
+
+func isValueFlagForCommand(cmdName, name string) bool {
 	name = strings.TrimLeft(name, "-")
 	if i := strings.IndexByte(name, '='); i >= 0 {
 		name = name[:i]
 	}
 	for _, cmd := range Catalog() {
+		if cmdName != "" && cmd.Name != cmdName {
+			continue
+		}
 		for _, f := range cmd.Flags {
 			if f.Name == name && f.TakesValue {
 				return true
@@ -596,7 +605,7 @@ const (
 // magnitudes ("€ 5,968.85" vs "€ 992,841.68") reads as a single column.
 func (e *Env) formatMoneyNegCcyRight(v float64, ccy string, w int) string {
 	s := formatMoneyCcy(v, ccy)
-	if pad := w - len(s); pad > 0 {
+	if pad := w - visibleLen(s); pad > 0 {
 		s = strings.Repeat(" ", pad) + s
 	}
 	return e.colorBySign(v, s, signNeg)
@@ -608,7 +617,7 @@ func (e *Env) formatMoneyNegCcyRight(v float64, ccy string, w int) string {
 // non-USD accounts. Width counts visible cells of the full prefix+value.
 func (e *Env) formatPnLCcyRight(v float64, ccy string, width int) string {
 	s := formatMoneyCcyForPnL(v, ccy)
-	if pad := width - len(s); pad > 0 {
+	if pad := width - visibleLen(s); pad > 0 {
 		s = strings.Repeat(" ", pad) + s
 	}
 	return e.colorBySign(v, s, signPnL)

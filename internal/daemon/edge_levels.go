@@ -226,7 +226,11 @@ func (s *Server) handleEdgeLevels(ctx context.Context, req *rpc.Request) (*rpc.E
 		// The calls he held, their recorded prices and his own trades: the
 		// replay in money. An every-session run has no held calls to price.
 		first, last := parseLevelDay(sample[0].Session.Prior), parseLevelDay(sample[len(sample)-1].Session.Date).AddDate(0, 0, 3*levelHorizonSessions)
-		in.Book = edgecore.NewLevelOptionBook(statements, s.replayChainMarks(ctx, symbols, first, last))
+		book, err := edgecore.NewLevelOptionBook(statements, s.replayChainMarks(ctx, symbols, first, last))
+		if err != nil {
+			return nil, fmt.Errorf("level option book: %w", err)
+		}
+		in.Book = book
 	}
 	days := levelReplayDays{held: held, daily: daily, dailyPending: dailyPending, barsFailed: s.edge.levelFill.barsFailed}
 	in.Days, result.Pending = days.of(sample, recorded, in.Index, common)

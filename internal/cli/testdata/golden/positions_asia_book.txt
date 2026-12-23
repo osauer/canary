@@ -25,8 +25,8 @@ Positions by underlying
   \x1b[1mD05\x1b[0m
   Stock                     1000 sh   SGD 41.10   SGD 43.75  \x1b[31m-SGD 250.00 (-0.57%)\x1b[0m    SGD 43,750.00  \x1b[32m SGD 2,650.00\x1b[0m
   \x1b[1m7203\x1b[0m
-  Stock                      300 sh     ¥ 2,810     ¥ 2,955  \x1b[31m-¥ 9,000 (-1.01%)\x1b[0m           ¥ 886,500   \x1b[32m    ¥ 43,500\x1b[0m
-  2026-12-11 P 2800.00         1 ct        ¥ 62        ¥ 48  \x1b[31mΔ-0.22\x1b[0m \x1b[2mΓ —\x1b[0m \x1b[2mΘ —\x1b[0m \x1b[2mν —\x1b[0m            ¥ 4,800   \x1b[31m    -¥ 1,400\x1b[0m
-  \x1b[2m─── Total\x1b[0m                                                                              ¥ 891,300   \x1b[32m    ¥ 42,100\x1b[0m
+  Stock                      300 sh     ¥ 2,810     ¥ 2,955  \x1b[31m-¥ 9,000 (-1.01%)\x1b[0m           ¥ 886,500  \x1b[32m     ¥ 43,500\x1b[0m
+  2026-12-11 P 2800.00         1 ct        ¥ 62        ¥ 48  \x1b[31mΔ-0.22\x1b[0m \x1b[2mΓ —\x1b[0m \x1b[2mΘ —\x1b[0m \x1b[2mν —\x1b[0m            ¥ 4,800  \x1b[31m     -¥ 1,400\x1b[0m
+  \x1b[2m─── Total\x1b[0m                                                                              ¥ 891,300  \x1b[32m     ¥ 42,100\x1b[0m
 
   3 underlyings  ·  as of 14:00:00 TZ

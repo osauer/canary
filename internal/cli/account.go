@@ -256,7 +256,7 @@ func (e *Env) formatAccountMoneyRight(v float64, ccy string, w int, available, t
 		return e.formatMoneyNegCcyRight(v, ccy, w)
 	}
 	s := formatMoneyCcyForPnL(v, ccy)
-	if pad := w - len(s); pad > 0 {
+	if pad := w - visibleLen(s); pad > 0 {
 		s = strings.Repeat(" ", pad) + s
 	}
 	return e.colorBySign(v, s, signNeg)
@@ -273,7 +273,7 @@ func (e *Env) formatAccountSignedMoneyRight(v float64, ccy string, w int, availa
 	if v > 0 {
 		s = "+" + s
 	}
-	if pad := w - len(s); pad > 0 {
+	if pad := w - visibleLen(s); pad > 0 {
 		s = strings.Repeat(" ", pad) + s
 	}
 	return e.colorBySign(v, s, signPnL)
@@ -337,7 +337,7 @@ func (e *Env) formatSignedMoneyRight(v float64, ccy string, w int) string {
 	if v > 0 {
 		s = "+" + s
 	}
-	if pad := w - len(s); pad > 0 {
+	if pad := w - visibleLen(s); pad > 0 {
 		s = strings.Repeat(" ", pad) + s
 	}
 	return e.colorBySign(v, s, signPnL)
