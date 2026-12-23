@@ -106,10 +106,11 @@ func fundsRequest(header *trdcommon.TrdHeader, firm string, refresh bool) *trdge
 	return &trdgetfunds.Request{C2S: c2s}
 }
 
-// Funds reads the pinned account's funds, in the currency of its first
-// authorised market. Without refresh OpenD answers from its own cache, which
-// its server keeps current; that read costs no pacing. With refresh it asks
-// its server and spends one request of the 30-second window.
+// Funds reads the pinned account's funds, requesting the currency of the
+// account's firm (falling back to the first authorised market's currency when
+// the firm is unmapped in simulation). Without refresh OpenD answers from its
+// own cache, which its server keeps current; that read costs no pacing. With
+// refresh it asks its server and spends one request of the 30-second window.
 func (c *Connector) Funds(ctx context.Context, refresh bool) (Funds, error) {
 	conn, headers, err := c.tradeHeaders()
 	if err != nil {

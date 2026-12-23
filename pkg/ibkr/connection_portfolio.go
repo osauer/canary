@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"maps"
 	"math"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -354,7 +353,27 @@ func samePortfolioStructure(existing, next *RawPosition) bool {
 func sameContractIdentity(a, b Contract) bool {
 	a = normalizedContractIdentity(a)
 	b = normalizedContractIdentity(b)
-	return reflect.DeepEqual(a, b)
+	if a.ConID != b.ConID ||
+		a.Symbol != b.Symbol ||
+		a.SecType != b.SecType ||
+		a.Expiry != b.Expiry ||
+		a.Strike != b.Strike ||
+		a.Right != b.Right ||
+		a.Multiplier != b.Multiplier ||
+		a.Exchange != b.Exchange ||
+		a.PrimaryExch != b.PrimaryExch ||
+		a.Currency != b.Currency ||
+		a.LocalSymbol != b.LocalSymbol ||
+		a.TradingClass != b.TradingClass ||
+		a.SecIDType != b.SecIDType ||
+		a.SecID != b.SecID ||
+		!slices.Equal(a.ComboLegs, b.ComboLegs) {
+		return false
+	}
+	if a.BondRules == nil || b.BondRules == nil {
+		return a.BondRules == b.BondRules
+	}
+	return *a.BondRules == *b.BondRules
 }
 
 func (c *Connection) lockEvidenceChange() func() {

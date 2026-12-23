@@ -7,7 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math/rand"
+	"math/rand/v2"
 	"strconv"
 	"strings"
 	"time"
@@ -898,7 +898,7 @@ func (c *Connection) settleMarketDataCancel(msg []byte, reqID int, epoch uint64)
 			}
 			wait = min(2*wait, marketDataCancelRetryMax)
 			// Up to a quarter more, so they do not all come due at once.
-			timer.Reset(wait + time.Duration(rand.Int63n(int64(wait/4)+1)))
+			timer.Reset(wait + time.Duration(rand.Int64N(int64(wait/4)+1)))
 		}
 	}()
 }

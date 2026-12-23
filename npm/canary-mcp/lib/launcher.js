@@ -107,7 +107,10 @@ export function verifyCachedInstallation(
   }
 }
 
-async function fetchBytes(fetchImpl, url, timeoutMs, label) {
+const MAX_METADATA_BYTES = 1024 * 1024;
+const MAX_TARBALL_BYTES = 128 * 1024 * 1024;
+
+async function fetchBytes(fetchImpl, url, timeoutMs, label, maxBytes = MAX_TARBALL_BYTES) {
   const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
     ? AbortSignal.timeout(timeoutMs)
     : undefined;
@@ -116,8 +119,38 @@ async function fetchBytes(fetchImpl, url, timeoutMs, label) {
     const status = response ? `${response.status} ${response.statusText || ''}`.trim() : 'no response';
     throw new Error(`Failed to fetch ${label} (${url}): HTTP ${status}`);
   }
-  const arrayBuffer = await response.arrayBuffer();
-  const bytes = Buffer.from(arrayBuffer);
+  const declaredLen = response.headers && typeof response.headers.get === 'function'
+    ? Number(response.headers.get('content-length'))
+    : NaN;
+  if (Number.isFinite(declaredLen) && declaredLen > maxBytes) {
+    throw new Error(`Fetched ${label} (${url}) exceeds ${maxBytes} bytes`);
+  }
+  let bytes;
+  if (response.body && typeof response.body.getReader === 'function') {
+    const reader = response.body.getReader();
+    const chunks = [];
+    let total = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > maxBytes) {
+          throw new Error(`Fetched ${label} (${url}) exceeds ${maxBytes} bytes`);
+        }
+        chunks.push(Buffer.from(value));
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    bytes = Buffer.concat(chunks, total);
+  } else {
+    const arrayBuffer = await response.arrayBuffer();
+    if (arrayBuffer.byteLength > maxBytes) {
+      throw new Error(`Fetched ${label} (${url}) exceeds ${maxBytes} bytes`);
+    }
+    bytes = Buffer.from(arrayBuffer);
+  }
   if (bytes.length === 0) {
     throw new Error(`Fetched ${label} (${url}) is empty`);
   }
@@ -171,15 +204,15 @@ export async function ensureBinary(options = {}) {
   stderr.write(`canary-mcp: downloading and verifying ${urls.assetName}...\n`);
 
   const [sumsBytes, sigBytes] = await Promise.all([
-    fetchBytes(fetchImpl, urls.sumsUrl, METADATA_FETCH_TIMEOUT_MS, 'SHA256SUMS'),
-    fetchBytes(fetchImpl, urls.sigUrl, METADATA_FETCH_TIMEOUT_MS, 'SHA256SUMS.ed25519'),
+    fetchBytes(fetchImpl, urls.sumsUrl, METADATA_FETCH_TIMEOUT_MS, 'SHA256SUMS', MAX_METADATA_BYTES),
+    fetchBytes(fetchImpl, urls.sigUrl, METADATA_FETCH_TIMEOUT_MS, 'SHA256SUMS.ed25519', MAX_METADATA_BYTES),
   ]);
 
   // Verify the Ed25519 signature BEFORE trusting or parsing SHA256SUMS.
   verifyEd25519Signature(sumsBytes, sigBytes, publicKeyPem);
 
   const expectedTarballSha256 = parseChecksumForAsset(sumsBytes, urls.assetName);
-  const tarballBytes = await fetchBytes(fetchImpl, urls.tarballUrl, TARBALL_FETCH_TIMEOUT_MS, urls.assetName);
+  const tarballBytes = await fetchBytes(fetchImpl, urls.tarballUrl, TARBALL_FETCH_TIMEOUT_MS, urls.assetName, MAX_TARBALL_BYTES);
 
   // Verify the tarball SHA-256 BEFORE decompressing or extracting anything.
   verifyBufferSha256(tarballBytes, expectedTarballSha256, urls.assetName);

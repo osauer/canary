@@ -12,7 +12,7 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"math/rand"
+	"math/rand/v2"
 	"net"
 	"os"
 	"strconv"
@@ -65,8 +65,10 @@ var (
 	// errNoNextValidID marks a START_API the Gateway answered without
 	// nextValidId; SessionStartFailure reports it.
 	errNoNextValidID = errors.New("nextValidId not received during startup")
-	// errClientIDInUse marks the IBKR code-326 client-ID collision.
-	errClientIDInUse = errors.New("IBKR: client ID already in use")
+	// ErrClientIDInUse marks the IBKR code-326 client-ID collision. Test with
+	// errors.Is.
+	ErrClientIDInUse = errors.New("IBKR: client ID already in use")
+	errClientIDInUse = ErrClientIDInUse
 	// ErrRejectedBeforeHandshake marks a connect attempt the listener ended
 	// before the API handshake exchanged a byte: the TCP connection was
 	// accepted and then closed or reset — at the dial, at the first socket
