@@ -53,7 +53,7 @@ in the root `AGENTS.md`. `design/broker-coverage.md` is generated from
 | [cash-sweep](design/cash-sweep.md) | Moving idle cash into bills in the same currency, and back |
 | [currency-leveling](design/currency-leveling.md) | Currency conversions that repay a borrowed currency |
 | [post-trade-truth](design/post-trade-truth.md) | Broker statements as the final word, and reconciling declared capital |
-| [fx-contribution](fx-contribution.md) | How much of the account's change came from currency moves, and the Flex query it needs |
+| [fx-contribution](design/fx-contribution.md) | How much of the account's change came from currency moves, and the Flex query it needs |
 | [platform-settings](design/platform-settings.md) | Runtime settings: who owns them and who may change which key |
 | [broker-coverage](design/broker-coverage.md) | What IBKR and OpenD each supply (generated) |
 | [broker-opend](design/broker-opend.md) | Reading a Futu or moomoo account through OpenD, Futu's local gateway; trading through it is not built |

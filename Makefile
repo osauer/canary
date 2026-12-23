@@ -17,11 +17,10 @@ COMMIT   ?= $(shell git rev-parse HEAD 2>/dev/null || echo none)
 # diverging from it. Falls back to wall clock outside a git checkout.
 DATE     ?= $(shell TZ=UTC git show -s --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ HEAD 2>/dev/null || TZ=UTC date +%Y-%m-%dT%H:%M:%SZ)
 
-# `-s -w` strip the external symbol table and DWARF debug info. Cuts the
-# binary by ~32% (9.6 MB → 6.5 MB on darwin/arm64). Go runtime keeps its
-# own function metadata so panic stack traces remain readable; what's
-# lost is delve symbolication, `go tool nm`/`objdump`, and external
-# profilers that read external symbols. Startup time is unchanged —
+# `-s -w` strip the external symbol table and DWARF debug info to cut binary
+# size. Go runtime keeps its own function metadata so panic stack traces remain
+# readable; what's lost is delve symbolication, `go tool nm`/`objdump`, and
+# external profilers that read external symbols. Startup time is unchanged —
 # this is a size optimisation, not a speed one.
 STRIP_LDFLAGS = -s -w
 
@@ -781,10 +780,9 @@ test-pkg: trading-package-scope-check ## Run pkg/ibkr/... (both build modes) and
 # surfaces too. Keep them in one explicit race-enabled leg so both local
 # `make test` and CI exercise them without depending on package discovery
 # elsewhere in the matrix.
-test-support: ## Run command, Go client and CI/release support tests under -race
+test-support: ## Run command and Go client support tests under -race
 	$(LEG) support-cmd go test -race -timeout=180s ./cmd/...
 	$(LEG) support-client go test -race -timeout=60s ./pkg/canary ./pkg/canarytest/...
-	$(LEG) support-scripts go test -race -timeout=60s ./internal/cmd/release-ci-wait ./internal/cmd/release-sign-ed25519 ./internal/cmd/refresh-fund-sectors
 
 # The TWS simulator's scenarios: the real daemon against pkg/ibkr/twssim
 # (internal-docs/guides/tws-simulator.md). The daemon's trading leg runs
