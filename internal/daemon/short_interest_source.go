@@ -20,7 +20,7 @@ import (
 
 	"golang.org/x/net/html"
 
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 const shortInterestIndexURL = "https://www.finra.org/finra-data/browse-catalog/equity-short-interest/files"

@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/config"
-	"github.com/osauer/canary/v4/internal/marketcal"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/marketcal"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // An order's session gate reads the listing's own calendar. Every listing Canary

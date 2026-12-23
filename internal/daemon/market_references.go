@@ -3,7 +3,7 @@
 
 package daemon
 
-import "github.com/osauer/canary/v4/internal/rpc"
+import "github.com/osauer/canary/v5/internal/rpc"
 
 // marketReferences is shared by acquisition and required-feed coverage. A
 // failed resolution must retain the reference instead of shrinking the catalogue.

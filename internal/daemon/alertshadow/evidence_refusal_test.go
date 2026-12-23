@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/risk"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/risk"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 var evidenceTestNow = time.Date(2026, 8, 10, 12, 0, 0, 0, time.UTC)

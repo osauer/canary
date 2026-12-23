@@ -12,8 +12,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/procinfo"
-	"github.com/osauer/canary/v4/internal/xdgcache"
+	"github.com/osauer/canary/v5/internal/procinfo"
+	"github.com/osauer/canary/v5/internal/xdgcache"
 )
 
 // Only the daemon opens daemon.db with SQLite. The store keeps the log's index

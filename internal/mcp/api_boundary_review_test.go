@@ -11,7 +11,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/dial"
+	"github.com/osauer/canary/v5/internal/dial"
 )
 
 func TestAPIBoundaryTradingToolCallsNeverDial(t *testing.T) {

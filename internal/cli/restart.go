@@ -19,13 +19,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/app"
-	"github.com/osauer/canary/v4/internal/dial"
-	"github.com/osauer/canary/v4/internal/procinfo"
-	"github.com/osauer/canary/v4/internal/productidentity"
-	"github.com/osauer/canary/v4/internal/rpc"
-	"github.com/osauer/canary/v4/internal/rpc/api"
-	"github.com/osauer/canary/v4/internal/update"
+	"github.com/osauer/canary/v5/internal/app"
+	"github.com/osauer/canary/v5/internal/dial"
+	"github.com/osauer/canary/v5/internal/procinfo"
+	"github.com/osauer/canary/v5/internal/productidentity"
+	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc/api"
+	"github.com/osauer/canary/v5/internal/update"
 )
 
 const restartDefaultTimeout = 15 * time.Second

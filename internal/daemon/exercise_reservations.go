@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/daemon/corestore"
-	"github.com/osauer/canary/v4/internal/daemon/stateio"
-	"github.com/osauer/canary/v4/internal/rpc"
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/rpc"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 // This metadata commits with the exercise attempt and token consumption. A

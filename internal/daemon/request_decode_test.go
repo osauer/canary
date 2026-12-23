@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // Every dispatched method is declared in package api, and every declaration

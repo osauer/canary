@@ -12,13 +12,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/daemon/briefview"
-	"github.com/osauer/canary/v4/internal/daemon/corestore"
-	"github.com/osauer/canary/v4/internal/daemon/stateio"
-	"github.com/osauer/canary/v4/internal/mandate"
-	"github.com/osauer/canary/v4/internal/register"
-	"github.com/osauer/canary/v4/internal/risk"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/daemon/briefview"
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/mandate"
+	"github.com/osauer/canary/v5/internal/register"
+	"github.com/osauer/canary/v5/internal/risk"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // Placement for the register's other entries (internal-docs/design/

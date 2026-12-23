@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/config"
+	"github.com/osauer/canary/v5/internal/config"
 )
 
 // The option that keeps a daemon off public sites covers the earnings release list,

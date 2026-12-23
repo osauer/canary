@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/config"
-	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
 )
 
 func healthJournalFixture(t *testing.T) (*Server, orderJournalEvent) {

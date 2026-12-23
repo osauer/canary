@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/rpc"
-	"github.com/osauer/canary/v4/pkg/futu/futusim"
+	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/pkg/futu/futusim"
 )
 
 // With OpenD up, no method says the broker is down. A read that needs the IBKR

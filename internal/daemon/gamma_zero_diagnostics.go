@@ -9,10 +9,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/daemon/gammastore"
-	"github.com/osauer/canary/v4/internal/logepisode"
-	"github.com/osauer/canary/v4/internal/rpc"
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
+	"github.com/osauer/canary/v5/internal/daemon/gammastore"
+	"github.com/osauer/canary/v5/internal/logepisode"
+	"github.com/osauer/canary/v5/internal/rpc"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 // gammaLogger is the minimal logging surface computeGammaZeroFor uses to

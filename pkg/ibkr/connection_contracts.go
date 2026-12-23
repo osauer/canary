@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/osauer/canary/v4/pkg/ibkr/internal/logging"
+	"github.com/osauer/canary/v5/pkg/ibkr/internal/logging"
 )
 
 // RequestContractDetails sends a request to retrieve contract details for a contract.

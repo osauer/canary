@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	edgecore "github.com/osauer/canary/v4/internal/edge"
-	"github.com/osauer/canary/v4/internal/rpc"
+	edgecore "github.com/osauer/canary/v5/internal/edge"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // Synthetic forward-test replies. The tests and their facts are the shipped

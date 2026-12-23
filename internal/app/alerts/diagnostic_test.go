@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/app/state"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/app/state"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 func TestDiagnosticPushTravelsTheJournalButNeverCountsAsAnAlert(t *testing.T) {

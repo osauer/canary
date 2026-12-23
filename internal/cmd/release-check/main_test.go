@@ -51,7 +51,7 @@ func TestDecideLatest(t *testing.T) {
 func TestCheckMajor(t *testing.T) {
 	dir := t.TempDir()
 	gomod := filepath.Join(dir, "go.mod")
-	if err := os.WriteFile(gomod, []byte("module github.com/osauer/canary/v4\n\ngo 1.27.5\n"), 0o644); err != nil {
+	if err := os.WriteFile(gomod, []byte("module github.com/osauer/canary/v5\n\ngo 1.27.5\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := checkMajor("v4.0.3", gomod); err != nil {
@@ -265,17 +265,17 @@ func TestCheckSourceImportGroups(t *testing.T) {
 	}{
 		{
 			name: "canonical std third-party canary",
-			src:  "package p\n\nimport (\n\t\"fmt\"\n\n\t\"github.com/BurntSushi/toml\"\n\n\t\"github.com/osauer/canary/v4/internal/rpc\"\n)\n",
+			src:  "package p\n\nimport (\n\t\"fmt\"\n\n\t\"github.com/BurntSushi/toml\"\n\n\t\"github.com/osauer/canary/v5/internal/rpc\"\n)\n",
 			ok:   true,
 		},
 		{
 			name: "trailing blank side-effect group allowed",
-			src:  "package p\n\nimport (\n\t\"fmt\"\n\n\t\"github.com/osauer/canary/v4/internal/rpc\"\n\n\t// Driver registration.\n\t_ \"modernc.org/sqlite\"\n)\n",
+			src:  "package p\n\nimport (\n\t\"fmt\"\n\n\t\"github.com/osauer/canary/v5/internal/rpc\"\n\n\t// Driver registration.\n\t_ \"modernc.org/sqlite\"\n)\n",
 			ok:   true,
 		},
 		{
 			name: "mixed third-party and canary rejected",
-			src:  "package p\n\nimport (\n\t\"fmt\"\n\n\t\"github.com/BurntSushi/toml\"\n\t\"github.com/osauer/canary/v4/internal/rpc\"\n)\n",
+			src:  "package p\n\nimport (\n\t\"fmt\"\n\n\t\"github.com/BurntSushi/toml\"\n\t\"github.com/osauer/canary/v5/internal/rpc\"\n)\n",
 			ok:   false,
 		},
 		{

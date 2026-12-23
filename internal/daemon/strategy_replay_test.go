@@ -15,10 +15,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/core"
-	"github.com/osauer/canary/v4/internal/marketcal"
-	"github.com/osauer/canary/v4/internal/register"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/core"
+	"github.com/osauer/canary/v5/internal/marketcal"
+	"github.com/osauer/canary/v5/internal/register"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // The strategy replay (strategy-evaluator.md §9), witnessed on the core:

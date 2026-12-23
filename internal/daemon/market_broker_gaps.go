@@ -7,9 +7,9 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/osauer/canary/v4/internal/broker"
-	"github.com/osauer/canary/v4/internal/daemon/regimecore"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/broker"
+	"github.com/osauer/canary/v5/internal/daemon/regimecore"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // marketRowError is the text a market overview row carries when its read

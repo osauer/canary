@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/discover"
+	"github.com/osauer/canary/v5/internal/discover"
 )
 
 // No daemon test shells out to ps: the package-wide process query reports

@@ -7,9 +7,9 @@ import (
 	"os"
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/daemon/stateio"
-	"github.com/osauer/canary/v4/internal/risk"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/risk"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 var testLiveObserveScope = stateio.BrokerScope{Account: "U111", Mode: rpc.AccountModeLive}

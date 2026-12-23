@@ -9,9 +9,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/rpc"
-	"github.com/osauer/canary/v4/internal/rpc/api"
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
+	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc/api"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 func gatewayAPIHealth() *rpc.GatewayAPIHealth {

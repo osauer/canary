@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/daemon/stateio"
 )
 
 // The equity cache is committed at most once a minute; a forced write (latch,

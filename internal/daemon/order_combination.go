@@ -6,9 +6,9 @@ package daemon
 import (
 	"strings"
 
-	"github.com/osauer/canary/v4/internal/rpc"
-	positionstrategy "github.com/osauer/canary/v4/internal/strategy"
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
+	"github.com/osauer/canary/v5/internal/rpc"
+	positionstrategy "github.com/osauer/canary/v5/internal/strategy"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 // orderCombinationFromGroup is what a strategy order Canary placed trades,

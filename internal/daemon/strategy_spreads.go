@@ -13,11 +13,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/broker"
-	brokerIBKR "github.com/osauer/canary/v4/internal/broker/ibkr"
-	"github.com/osauer/canary/v4/internal/rpc"
-	"github.com/osauer/canary/v4/internal/rpc/api"
-	ibkr "github.com/osauer/canary/v4/pkg/ibkr"
+	"github.com/osauer/canary/v5/internal/broker"
+	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
+	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc/api"
+	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 // The sold strikes `strategy.spreads` reads beyond the bought option: the

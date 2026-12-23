@@ -24,14 +24,14 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/daemon/corestore"
-	"github.com/osauer/canary/v4/internal/daemon/regimecore"
-	"github.com/osauer/canary/v4/internal/daemon/stateio"
-	"github.com/osauer/canary/v4/internal/marketcal"
-	"github.com/osauer/canary/v4/internal/publichttp"
-	"github.com/osauer/canary/v4/internal/rpc"
-	"github.com/osauer/canary/v4/internal/rpc/api"
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/regimecore"
+	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/marketcal"
+	"github.com/osauer/canary/v5/internal/publichttp"
+	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc/api"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 const (

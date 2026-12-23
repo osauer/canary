@@ -8,7 +8,7 @@ import (
 	"math"
 	"time"
 
-	"github.com/osauer/canary/v4/pkg/canaryrpc"
+	"github.com/osauer/canary/v5/pkg/canaryrpc"
 )
 
 // MethodSetupsOptions discovers standard calls without preparing an order.

@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
-	"github.com/osauer/canary/v4/internal/mandate"
+	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
+	"github.com/osauer/canary/v5/internal/mandate"
 )
 
 // The capital hold is served typed: flow_suspected while it can still clear

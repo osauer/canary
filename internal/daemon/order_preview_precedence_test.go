@@ -12,11 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/config"
-	"github.com/osauer/canary/v4/internal/daemon/stateio"
-	"github.com/osauer/canary/v4/internal/marketcal"
-	"github.com/osauer/canary/v4/internal/rpc"
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
+	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/marketcal"
+	"github.com/osauer/canary/v5/internal/rpc"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 // The tests in this file pin the order in which an order preview works: which

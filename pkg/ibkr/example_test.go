@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/osauer/canary/v4/pkg/ibkr"
-	"github.com/osauer/canary/v4/pkg/ibkr/twssim"
+	"github.com/osauer/canary/v5/pkg/ibkr"
+	"github.com/osauer/canary/v5/pkg/ibkr/twssim"
 )
 
 func ExampleNewConnector() {

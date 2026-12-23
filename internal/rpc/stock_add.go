@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/risk"
-	"github.com/osauer/canary/v4/pkg/canaryrpc"
+	"github.com/osauer/canary/v5/internal/risk"
+	"github.com/osauer/canary/v5/pkg/canaryrpc"
 )
 
 // Stock-add methods share the existing exact-order execution path. Planning

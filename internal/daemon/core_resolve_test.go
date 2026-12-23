@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/core"
-	"github.com/osauer/canary/v4/internal/marketcal"
-	"github.com/osauer/canary/v4/internal/rpc"
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
+	"github.com/osauer/canary/v5/internal/core"
+	"github.com/osauer/canary/v5/internal/marketcal"
+	"github.com/osauer/canary/v5/internal/rpc"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 // coreFakeListings is a fake broker lookup: it records every request and

@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // A refresh that never returns must not hold the refresh slot for the rest of

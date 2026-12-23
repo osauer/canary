@@ -18,7 +18,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/osauer/canary/v4/internal/productidentity"
+	"github.com/osauer/canary/v5/internal/productidentity"
 )
 
 // appLaunchAgentLabel matches the pre-rename LaunchAgent. It is intentionally

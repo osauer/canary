@@ -14,8 +14,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/osauer/canary/v4/internal/discover"
-	"github.com/osauer/canary/v4/pkg/ibkr/twssim"
+	"github.com/osauer/canary/v5/internal/discover"
+	"github.com/osauer/canary/v5/pkg/ibkr/twssim"
 )
 
 func main() {

@@ -11,10 +11,10 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/osauer/canary/v4/internal/config"
-	"github.com/osauer/canary/v4/internal/daemon/corestore"
-	"github.com/osauer/canary/v4/internal/rpc"
-	ibkr "github.com/osauer/canary/v4/pkg/ibkr"
+	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/rpc"
+	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 func (s *Server) placeProtectedStockAdd(ctx context.Context, p rpc.OrderPlaceParams, payload orderPreviewTokenPayload, binding brokerWriteTransactionBinding, status rpc.TradingStatus) (*rpc.OrderPlaceResult, error) {

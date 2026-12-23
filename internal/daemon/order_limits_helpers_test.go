@@ -6,9 +6,9 @@ package daemon
 import (
 	"time"
 
-	"github.com/osauer/canary/v4/internal/config"
-	"github.com/osauer/canary/v4/internal/risk"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/risk"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // testOrderLimitsTable is a complete [order_limits] table: the given floor,

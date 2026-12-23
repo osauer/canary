@@ -6,7 +6,7 @@ package regime
 import (
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // The HYG proxy is a co-sign: alone, its red reads yellow in the cluster

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // A stock stop is sized on the shares that cover no short option. Sold on a

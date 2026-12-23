@@ -13,8 +13,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/dial"
-	"github.com/osauer/canary/v4/internal/feedback"
+	"github.com/osauer/canary/v5/internal/dial"
+	"github.com/osauer/canary/v5/internal/feedback"
 )
 
 // canary_feedback answers without a daemon: the server passes a nil

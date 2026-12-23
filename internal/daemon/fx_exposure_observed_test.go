@@ -6,8 +6,8 @@ package daemon
 import (
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/broker"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/broker"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // Rule 14 (fx_exposure) sums the net liquidation held outside the base

@@ -9,8 +9,8 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/osauer/canary/v4/internal/feedback"
-	"github.com/osauer/canary/v4/internal/productidentity"
+	"github.com/osauer/canary/v5/internal/feedback"
+	"github.com/osauer/canary/v5/internal/productidentity"
 )
 
 // runFeedback composes the redacted diagnostic report and prints it with

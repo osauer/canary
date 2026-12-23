@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/daemon/gammastore"
-	"github.com/osauer/canary/v4/internal/marketcal"
-	"github.com/osauer/canary/v4/internal/rpc"
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
+	"github.com/osauer/canary/v5/internal/daemon/gammastore"
+	"github.com/osauer/canary/v5/internal/marketcal"
+	"github.com/osauer/canary/v5/internal/rpc"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 // gammaStrikeJobs builds the per-expiry strike grids, ordered ATM-outward, and

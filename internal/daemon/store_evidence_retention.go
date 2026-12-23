@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/daemon/coreupgrade"
+	"github.com/osauer/canary/v5/internal/daemon/coreupgrade"
 )
 
 // The daemon's own copies of daemon.db (about as

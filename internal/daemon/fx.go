@@ -12,9 +12,9 @@ import (
 	"sort"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/daemon/corestore"
-	"github.com/osauer/canary/v4/internal/flexstmt"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/flexstmt"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 const fxMethod = "closing_native_book_v1"

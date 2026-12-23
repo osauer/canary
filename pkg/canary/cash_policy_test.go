@@ -12,9 +12,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/osauer/canary/v4/pkg/canary"
-	"github.com/osauer/canary/v4/pkg/canarytest"
-	"github.com/osauer/canary/v4/pkg/canarytest/policyfile"
+	"github.com/osauer/canary/v5/pkg/canary"
+	"github.com/osauer/canary/v5/pkg/canarytest"
+	"github.com/osauer/canary/v5/pkg/canarytest/policyfile"
 )
 
 func TestCashPolicyClientKeepsTypesAndCodesAndStaysOutOfTheCatalogue(t *testing.T) {

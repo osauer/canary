@@ -14,12 +14,12 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/chainrec"
-	"github.com/osauer/canary/v4/internal/marketcal"
-	"github.com/osauer/canary/v4/internal/register"
-	"github.com/osauer/canary/v4/internal/rpc"
-	"github.com/osauer/canary/v4/internal/rpc/api"
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
+	"github.com/osauer/canary/v5/internal/chainrec"
+	"github.com/osauer/canary/v5/internal/marketcal"
+	"github.com/osauer/canary/v5/internal/register"
+	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc/api"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 // The option-chain recorder (contract: the chainrec package doc) runs unless

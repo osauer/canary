@@ -13,8 +13,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/daemon/corestore"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // KickRefreshTargets starts a background refresh of the targets that are due.

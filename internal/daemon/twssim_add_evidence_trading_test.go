@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/pkg/ibkr/twssim"
+	"github.com/osauer/canary/v5/pkg/ibkr/twssim"
 )
 
 // An Add plan is sized while other clients' order frames for other contracts

@@ -18,8 +18,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/osauer/canary/v4/internal/core"
-	"github.com/osauer/canary/v4/internal/risk"
+	"github.com/osauer/canary/v5/internal/core"
+	"github.com/osauer/canary/v5/internal/risk"
 )
 
 // Form says which policy form a rule runs in: the core's [mandate.core], or

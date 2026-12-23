@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/daemon/earnings"
-	"github.com/osauer/canary/v4/internal/marketcal"
-	"github.com/osauer/canary/v4/internal/risk"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/daemon/earnings"
+	"github.com/osauer/canary/v5/internal/marketcal"
+	"github.com/osauer/canary/v5/internal/risk"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // After a print the vendor answers "no date" until it publishes the next

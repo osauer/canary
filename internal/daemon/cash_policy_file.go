@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/daemon/corestore"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // CashPolicyFile answers the cash policy methods (policy.cash.get, check and

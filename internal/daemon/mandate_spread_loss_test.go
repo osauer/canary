@@ -7,8 +7,8 @@ import (
 	"math"
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/mandate"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/mandate"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 func mandateSpreadRow(conID int, qty, mark, avgCost, strike float64, right string) rpc.PositionView {

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/daemon/regimecore"
+	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 )
 
 // vvix_daily_v3: amber is a transition (level AND 5-session rise), never a

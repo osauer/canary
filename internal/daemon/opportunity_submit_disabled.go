@@ -9,7 +9,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 func (s *Server) submitOptionExercise(ctx context.Context, _ orderPreviewTokenPayload, _ rpc.Opportunity, _ int, _ string) error {

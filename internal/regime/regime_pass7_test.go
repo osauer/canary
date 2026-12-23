@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // The blanking floor counts the clusters whose stress witness is dark, not a

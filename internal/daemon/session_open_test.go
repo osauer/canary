@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/marketcal"
+	"github.com/osauer/canary/v5/internal/marketcal"
 )
 
 // A backend-link loss must warn per event whenever ANY supported market is in

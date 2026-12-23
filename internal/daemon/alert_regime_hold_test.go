@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/daemon/alertshadow"
-	"github.com/osauer/canary/v4/internal/regime"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v5/internal/regime"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // regimeHoldSnapshot is a regime snapshot the alert producer accepts: eight

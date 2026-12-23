@@ -9,7 +9,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/app/relay"
+	"github.com/osauer/canary/v5/internal/app/relay"
 )
 
 func newPreviewGrantHandler(t *testing.T) http.Handler {

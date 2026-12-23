@@ -15,7 +15,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // The push journal is the app's durable per-notice record of every Web Push

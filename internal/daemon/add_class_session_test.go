@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	ibkr "github.com/osauer/canary/v4/pkg/ibkr"
+	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 // The options calendar closes at 16:15 New York, the late close of SPY-style

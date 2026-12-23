@@ -6,7 +6,7 @@ package regime
 import (
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // threeWitnessesRed is VVIX 130, funding at 75 bp and HY OAS at 5.5, each an

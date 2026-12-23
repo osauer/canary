@@ -7,8 +7,8 @@ import (
 	"math"
 	"strings"
 
-	"github.com/osauer/canary/v4/internal/marketcal"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/marketcal"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // VenueMarket maps an IBKR venue code to a Canary market calendar.

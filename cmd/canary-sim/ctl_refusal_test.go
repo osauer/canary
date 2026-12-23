@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/pkg/ibkr/twssim"
+	"github.com/osauer/canary/v5/pkg/ibkr/twssim"
 )
 
 // A control command that cannot be applied says why; a holding set and

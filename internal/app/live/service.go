@@ -17,9 +17,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/app/daemonclient"
-	"github.com/osauer/canary/v4/internal/app/state"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/app/daemonclient"
+	"github.com/osauer/canary/v5/internal/app/state"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 type alertCandidateClient interface {

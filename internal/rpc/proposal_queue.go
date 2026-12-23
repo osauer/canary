@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/risk"
+	"github.com/osauer/canary/v5/internal/risk"
 )
 
 // Queued-authorisation methods carry one owner-signed reduction to the next

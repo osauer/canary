@@ -21,9 +21,9 @@ import (
 
 	"github.com/BurntSushi/toml"
 
-	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
-	"github.com/osauer/canary/v4/internal/risk"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
+	"github.com/osauer/canary/v5/internal/risk"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // cashPolicyEdit is one change a draft makes: the key in scope, the value

@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/edge"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/edge"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // Input is everything Evaluate needs; the daemon assembles it from the

@@ -8,7 +8,7 @@ package daemon
 import (
 	"context"
 
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 func (s *Server) proposalPlaceOrder(context.Context, rpc.OrderPlaceParams) (*rpc.OrderPlaceResult, error) {

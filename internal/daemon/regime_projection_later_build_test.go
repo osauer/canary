@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/daemon/corestore"
-	"github.com/osauer/canary/v4/internal/daemon/regimecore"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/regimecore"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // A daemon rolled back onto a store a later build wrote must start. A later

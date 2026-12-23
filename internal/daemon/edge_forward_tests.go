@@ -10,12 +10,12 @@ import (
 	"maps"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/daemon/corestore"
-	"github.com/osauer/canary/v4/internal/daemon/regimecore"
-	"github.com/osauer/canary/v4/internal/daemon/stateio"
-	edgecore "github.com/osauer/canary/v4/internal/edge"
-	"github.com/osauer/canary/v4/internal/marketcal"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/regimecore"
+	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	edgecore "github.com/osauer/canary/v5/internal/edge"
+	"github.com/osauer/canary/v5/internal/marketcal"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 const (

@@ -7,8 +7,8 @@
 package qotgetsubinfo
 
 import (
-	_ "github.com/osauer/canary/v4/pkg/futu/internal/pb/common"
-	qot_common "github.com/osauer/canary/v4/pkg/futu/internal/pb/qot_common"
+	_ "github.com/osauer/canary/v5/pkg/futu/internal/pb/common"
+	qot_common "github.com/osauer/canary/v5/pkg/futu/internal/pb/qot_common"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	reflect "reflect"

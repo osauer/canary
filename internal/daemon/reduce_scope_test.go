@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/mandate"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/mandate"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // A book of longs and long index puts large enough to make it net short. The

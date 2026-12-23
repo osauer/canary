@@ -16,7 +16,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/earningsdates"
+	"github.com/osauer/canary/v5/internal/earningsdates"
 )
 
 // publishedURL is where the site serves the list; a variable so the tests

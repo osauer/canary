@@ -6,9 +6,9 @@ package daemon
 import (
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/daemon/stateio"
-	"github.com/osauer/canary/v4/internal/mandate"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/mandate"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 func TestNamedProposalPlanMarksUnavailableMeasurementUnpriced(t *testing.T) {

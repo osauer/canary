@@ -15,7 +15,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
-	"github.com/osauer/canary/v4/internal/discover"
+	"github.com/osauer/canary/v5/internal/discover"
 )
 
 // CashLedger configures a supplemental broker cash source. It is disabled

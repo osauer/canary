@@ -22,8 +22,8 @@ import (
 
 	"github.com/BurntSushi/toml"
 
-	"github.com/osauer/canary/v4/internal/daemon/stateio"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 const protectionPolicyKind = "canary.protection_policy"

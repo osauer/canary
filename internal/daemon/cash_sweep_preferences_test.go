@@ -14,9 +14,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/daemon/corestore"
-	"github.com/osauer/canary/v4/internal/daemon/stateio"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 const oldCashPreferenceSettings = `{"version":3,"trading_control_generation":9,"display":{"date_format":"eu"},"features":{"rulebook":{"enabled":false,"earnings_overrides":{"SYNTH":"2026-10-02"}}},"trading":{"freeze":true,"max_notional":300},"regime":{},"stress":{},"history":{}}`

@@ -6,8 +6,8 @@ package daemon
 import (
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/mandate"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/mandate"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // keepMandateEvaluationAt keeps a verdict of pos whose loss measure reads

@@ -7,7 +7,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/core"
+	"github.com/osauer/canary/v5/internal/core"
 )
 
 // MethodStrategyOne serves strategy one's screen (rule

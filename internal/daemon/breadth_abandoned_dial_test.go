@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/discover"
-	"github.com/osauer/canary/v4/pkg/ibkr/twssim"
+	"github.com/osauer/canary/v5/internal/discover"
+	"github.com/osauer/canary/v5/pkg/ibkr/twssim"
 )
 
 // When this Mac lost IPv4 and TWS its link to IBKR, a bulk-lane dial took

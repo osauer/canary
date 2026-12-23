@@ -11,7 +11,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/osauer/canary/v4/pkg/futu"
+	"github.com/osauer/canary/v5/pkg/futu"
 )
 
 // Direction says which way a recorded frame travelled, as the simulator sees

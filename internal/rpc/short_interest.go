@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v4/pkg/canaryrpc"
+	"github.com/osauer/canary/v5/pkg/canaryrpc"
 )
 
 // MethodShortInterestScreen reads the cached FINRA equity short-interest screen.

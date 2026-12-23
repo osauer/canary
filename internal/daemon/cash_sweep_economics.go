@@ -8,8 +8,8 @@ import (
 	"math"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/risk"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/risk"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // cashSweepMinimum is the smallest buy in a currency's own unit: the base

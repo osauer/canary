@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/earningsdates"
+	"github.com/osauer/canary/v5/internal/earningsdates"
 )
 
 // identity is the job's name and contact for SEC, which refuses a client

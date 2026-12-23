@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/daemon/coreupgrade"
+	"github.com/osauer/canary/v5/internal/daemon/coreupgrade"
 )
 
 func writeEvidenceFile(t *testing.T, path string) {

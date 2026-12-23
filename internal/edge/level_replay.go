@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/flexstmt"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/flexstmt"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // The level replay (edge.levels): the owner's level rule for a losing call,

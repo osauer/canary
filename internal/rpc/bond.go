@@ -6,7 +6,7 @@ package rpc
 import (
 	"time"
 
-	"github.com/osauer/canary/v4/pkg/canaryrpc"
+	"github.com/osauer/canary/v5/pkg/canaryrpc"
 )
 
 // MethodMarketBond resolves one bond or bill by ISIN or CUSIP and reads one

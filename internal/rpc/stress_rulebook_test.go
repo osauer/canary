@@ -6,7 +6,7 @@ package rpc
 import (
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/risk"
+	"github.com/osauer/canary/v5/internal/risk"
 )
 
 // The stress read's net exposure is a projection of Rulebook rule 15

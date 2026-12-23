@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/daemon/earnings"
-	"github.com/osauer/canary/v4/internal/risk"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/daemon/earnings"
+	"github.com/osauer/canary/v5/internal/risk"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 func MapRulebook(scope BrokerScope, result rpc.RulesResult, observedAt time.Time) SourceBatch {

@@ -6,7 +6,7 @@ package strategy
 import (
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 func shapeLeg(conID int, expiry, right string, strike, quantity float64) rpc.PositionView {

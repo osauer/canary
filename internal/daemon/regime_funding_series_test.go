@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/daemon/regimecore"
+	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 )
 
 type fundingRoundTripFunc func(*http.Request) (*http.Response, error)

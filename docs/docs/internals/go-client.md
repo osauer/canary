@@ -2,32 +2,32 @@
 
 Updated: 2026-12-20 10:33 CET
 
-The Go module `github.com/osauer/canary/v4` provides two ways to integrate an Interactive Brokers (IBKR) session from Go:
+The Go module `github.com/osauer/canary/v5` provides two ways to integrate an Interactive Brokers (IBKR) session from Go:
 
 1. **`pkg/ibkr`** — a clean-room Go client for the TWS and IB Gateway TCP wire protocol (pure Go, MIT licensed, no CGo, no vendor SDK, no redistributed IBKR code).
 2. **`package canary`** — a typed local Unix-socket client that reads a running Canary daemon.
 
 Both ship with in-process test servers (`pkg/ibkr/twssim` and `pkg/canarytest`) so `go test -race` suites run without a live broker session, credentials or network access.
 
-## Packages in `github.com/osauer/canary/v4`
+## Packages in `github.com/osauer/canary/v5`
 
 | Import path | Role |
 |---|---|
-| `github.com/osauer/canary/v4/pkg/ibkr` | Clean-room Go TWS/IB Gateway wire-protocol client (`Connector` and low-level `Connection`). Wire transport only — no policy, authorisation or order journal. |
-| `github.com/osauer/canary/v4/pkg/ibkr/twssim` | Loopback TCP TWS simulator speaking server version 203. Answers handshakes, account streams, positions, contract lookups, quotes, option chains, daily bars, WhatIf previews, single-leg and `BAG` orders, and scripted broker faults. |
-| `github.com/osauer/canary/v4/pkg/futu` | Clean-room read-only Go client for Futu's OpenD gateway (moomoo / Futu accounts). No order-write methods. |
-| `github.com/osauer/canary/v4/pkg/futu/futusim` | Loopback OpenD simulator for hermetic `go test -race` suites against `pkg/futu`. |
-| `github.com/osauer/canary/v4/pkg/canary` | Go client (`package canary`) for a running local Canary daemon over Unix socket, exposing both the untyped read catalogue (`Call`) and typed Desk console methods. |
-| `github.com/osauer/canary/v4/pkg/canaryrpc` | Request and result types of the daemon methods `package canary` calls. The daemon checks the same types, so a value means the same on both sides of the socket. The types grant no authority. |
-| `github.com/osauer/canary/v4/pkg/canarytest` | Fake Canary daemon on a temporary Unix socket (`canarytest.Serve(t)`) for unit tests of Go applications built on `package canary`. |
-| `github.com/osauer/canary/v4/pkg/canarytest/policyfile` | Test helper for writing valid risk-policy TOML fixtures in Go client test suites. |
+| `github.com/osauer/canary/v5/pkg/ibkr` | Clean-room Go TWS/IB Gateway wire-protocol client (`Connector` and low-level `Connection`). Wire transport only — no policy, authorisation or order journal. |
+| `github.com/osauer/canary/v5/pkg/ibkr/twssim` | Loopback TCP TWS simulator speaking server version 203. Answers handshakes, account streams, positions, contract lookups, quotes, option chains, daily bars, WhatIf previews, single-leg and `BAG` orders, and scripted broker faults. |
+| `github.com/osauer/canary/v5/pkg/futu` | Clean-room read-only Go client for Futu's OpenD gateway (moomoo / Futu accounts). No order-write methods. |
+| `github.com/osauer/canary/v5/pkg/futu/futusim` | Loopback OpenD simulator for hermetic `go test -race` suites against `pkg/futu`. |
+| `github.com/osauer/canary/v5/pkg/canary` | Go client (`package canary`) for a running local Canary daemon over Unix socket, exposing both the untyped read catalogue (`Call`) and typed Desk console methods. |
+| `github.com/osauer/canary/v5/pkg/canaryrpc` | Request and result types of the daemon methods `package canary` calls. The daemon checks the same types, so a value means the same on both sides of the socket. The types grant no authority. |
+| `github.com/osauer/canary/v5/pkg/canarytest` | Fake Canary daemon on a temporary Unix socket (`canarytest.Serve(t)`) for unit tests of Go applications built on `package canary`. |
+| `github.com/osauer/canary/v5/pkg/canarytest/policyfile` | Test helper for writing valid risk-policy TOML fixtures in Go client test suites. |
 
 ## Install
 
 Every Canary release tag is a direct Go module version: on `/v4` from `v4.0.0`, on `/v3` for every v3 release from `v3.38.0`, and `/v2` ended at `v2.8.5`:
 
 ```sh
-go get github.com/osauer/canary/v4@latest
+go get github.com/osauer/canary/v5@latest
 ```
 
 When using the `pkg/canary` daemon client, match the module version to `canary version` on the host.
@@ -42,7 +42,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/osauer/canary/v4/pkg/ibkr"
+	"github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 func run(ctx context.Context) error {
@@ -104,10 +104,10 @@ func TestAccountSummaryAgainstSim(t *testing.T) {
 
 ## 3. Query a running Canary daemon (`package canary`)
 
-Import `github.com/osauer/canary/v4/pkg/canary`; the request and result types it exchanges are declared in `pkg/canaryrpc`.
+Import `github.com/osauer/canary/v5/pkg/canary`; the request and result types it exchanges are declared in `pkg/canaryrpc`.
 
 ```go
-import "github.com/osauer/canary/v4/pkg/canary"
+import "github.com/osauer/canary/v5/pkg/canary"
 
 client := canary.New(canary.Options{})
 raw, err := client.Call(ctx, "canary_brief", nil)
@@ -143,8 +143,8 @@ Go callers generally choose between three patterns when connecting to Trader Wor
 
 ## References
 
-- `pkg/ibkr` on pkg.go.dev: https://pkg.go.dev/github.com/osauer/canary/v4/pkg/ibkr
-- `pkg/ibkr/twssim` on pkg.go.dev: https://pkg.go.dev/github.com/osauer/canary/v4/pkg/ibkr/twssim
+- `pkg/ibkr` on pkg.go.dev: https://pkg.go.dev/github.com/osauer/canary/v5/pkg/ibkr
+- `pkg/ibkr/twssim` on pkg.go.dev: https://pkg.go.dev/github.com/osauer/canary/v5/pkg/ibkr/twssim
 - Architecture: https://osauer.dev/canary/docs/internals/architecture.html
 - TWS wire protocol (what `pkg/ibkr` covers and its order and exercise gates): https://osauer.dev/canary/docs/internals/protocol.html
 - Connect an MCP host: https://osauer.dev/canary/docs/start/hosts.html

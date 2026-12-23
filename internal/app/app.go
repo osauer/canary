@@ -16,15 +16,15 @@ import (
 
 	hyperserve "github.com/osauer/hyperserve/v2"
 
-	"github.com/osauer/canary/v4/internal/app/alerts"
-	apphttp "github.com/osauer/canary/v4/internal/app/apphttp"
-	"github.com/osauer/canary/v4/internal/app/auth"
-	"github.com/osauer/canary/v4/internal/app/daemonclient"
-	"github.com/osauer/canary/v4/internal/app/live"
-	"github.com/osauer/canary/v4/internal/app/push"
-	"github.com/osauer/canary/v4/internal/app/relay"
-	"github.com/osauer/canary/v4/internal/app/state"
-	"github.com/osauer/canary/v4/internal/xdgcache"
+	"github.com/osauer/canary/v5/internal/app/alerts"
+	apphttp "github.com/osauer/canary/v5/internal/app/apphttp"
+	"github.com/osauer/canary/v5/internal/app/auth"
+	"github.com/osauer/canary/v5/internal/app/daemonclient"
+	"github.com/osauer/canary/v5/internal/app/live"
+	"github.com/osauer/canary/v5/internal/app/push"
+	"github.com/osauer/canary/v5/internal/app/relay"
+	"github.com/osauer/canary/v5/internal/app/state"
+	"github.com/osauer/canary/v5/internal/xdgcache"
 )
 
 // App is one configured Canary app-host process. New acquires exclusive

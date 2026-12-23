@@ -8,8 +8,8 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/osauer/canary/v4/pkg/canary"
-	"github.com/osauer/canary/v4/pkg/canarytest"
+	"github.com/osauer/canary/v5/pkg/canary"
+	"github.com/osauer/canary/v5/pkg/canarytest"
 )
 
 // A test of a program built on the client serves the daemon methods it

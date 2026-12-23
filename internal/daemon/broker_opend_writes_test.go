@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/config"
-	"github.com/osauer/canary/v4/internal/rpc"
-	"github.com/osauer/canary/v4/pkg/futu"
-	"github.com/osauer/canary/v4/pkg/futu/futusim"
+	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/pkg/futu"
+	"github.com/osauer/canary/v5/pkg/futu/futusim"
 )
 
 // An OpenD daemon takes no broker write in this build, whatever its trading mode

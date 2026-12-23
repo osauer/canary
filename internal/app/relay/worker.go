@@ -22,7 +22,7 @@ import (
 
 	"github.com/osauer/hyperserve/v2/websocket"
 
-	"github.com/osauer/canary/v4/internal/app/web"
+	"github.com/osauer/canary/v5/internal/app/web"
 )
 
 // DefaultWorkerURL is the public relay origin used when WorkerOptions.BaseURL

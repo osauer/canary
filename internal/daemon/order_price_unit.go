@@ -6,7 +6,7 @@ package daemon
 import (
 	"fmt"
 
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 // The broker quotes some lines in a fraction of their currency: a London

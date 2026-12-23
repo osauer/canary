@@ -6,8 +6,8 @@ package daemon
 import (
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/config"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // The verdict is the one word `canary status` ends in. Each defect must reach

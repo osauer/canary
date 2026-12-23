@@ -6,7 +6,7 @@ package daemon
 import (
 	"time"
 
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 // Bounded connection diagnostics: an outage logs one warning, a reminder

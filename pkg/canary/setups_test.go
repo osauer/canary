@@ -8,8 +8,8 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/osauer/canary/v4/pkg/canary"
-	"github.com/osauer/canary/v4/pkg/canarytest"
+	"github.com/osauer/canary/v5/pkg/canary"
+	"github.com/osauer/canary/v5/pkg/canarytest"
 )
 
 func TestSetupClientPreservesIdentityWithoutPolicyAuthority(t *testing.T) {

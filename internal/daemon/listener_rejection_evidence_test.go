@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/discover"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/discover"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // The typed evidence behind the phase travels with the status while the

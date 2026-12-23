@@ -6,7 +6,7 @@ package daemon
 import (
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/daemon/stateio"
 )
 
 // A market document saved again with the same bytes is not rewritten: no new

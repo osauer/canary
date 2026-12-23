@@ -7,7 +7,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/osauer/canary/v4/pkg/canaryrpc"
+	"github.com/osauer/canary/v5/pkg/canaryrpc"
 )
 
 // MethodMarketTape reads an aligned, retrospective broad-market tape.

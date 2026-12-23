@@ -8,7 +8,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // Payment calendars are distinct from stock exchanges and bond trading hours.

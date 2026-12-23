@@ -8,8 +8,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/mandate"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/mandate"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // mandateReductionFuture is a held Micro S&P future in USD, two contracts

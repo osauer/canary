@@ -21,10 +21,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/daemon/corestore"
-	"github.com/osauer/canary/v4/internal/daemon/stateio"
-	"github.com/osauer/canary/v4/internal/flexstmt"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/flexstmt"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // Daily IBKR Flex statement ingestion (internal-docs/design/post-trade-truth.md).

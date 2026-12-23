@@ -16,16 +16,16 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/broker"
-	"github.com/osauer/canary/v4/internal/daemon/alertshadow"
-	"github.com/osauer/canary/v4/internal/daemon/earnings"
-	"github.com/osauer/canary/v4/internal/daemon/stateio"
-	"github.com/osauer/canary/v4/internal/earningsdates"
-	"github.com/osauer/canary/v4/internal/marketcal"
-	"github.com/osauer/canary/v4/internal/risk"
-	"github.com/osauer/canary/v4/internal/rpc"
-	"github.com/osauer/canary/v4/internal/rpc/api"
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
+	"github.com/osauer/canary/v5/internal/broker"
+	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v5/internal/daemon/earnings"
+	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/earningsdates"
+	"github.com/osauer/canary/v5/internal/marketcal"
+	"github.com/osauer/canary/v5/internal/risk"
+	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc/api"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 // Trading rulebook assembly (internal-docs/design/trading-rulebook.md). The pure

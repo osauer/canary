@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/osauer/canary/v4/pkg/canary"
-	"github.com/osauer/canary/v4/pkg/canarytest"
+	"github.com/osauer/canary/v5/pkg/canary"
+	"github.com/osauer/canary/v5/pkg/canarytest"
 )
 
 // The authority methods reach the daemon by name with their exact payloads,

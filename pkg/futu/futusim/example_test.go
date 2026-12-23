@@ -6,7 +6,7 @@ package futusim_test
 import (
 	"fmt"
 
-	"github.com/osauer/canary/v4/pkg/futu/futusim"
+	"github.com/osauer/canary/v5/pkg/futu/futusim"
 )
 
 // The default book is synthetic: its accounts and figures are made up and

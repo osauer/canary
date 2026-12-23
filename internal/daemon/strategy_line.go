@@ -9,9 +9,9 @@ import (
 	"math"
 	"strings"
 
-	brokerIBKR "github.com/osauer/canary/v4/internal/broker/ibkr"
-	"github.com/osauer/canary/v4/internal/rpc"
-	positionstrategy "github.com/osauer/canary/v4/internal/strategy"
+	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
+	"github.com/osauer/canary/v5/internal/rpc"
+	positionstrategy "github.com/osauer/canary/v5/internal/strategy"
 )
 
 // A single-option line can share its contract with a strategy group: a call

@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/rpc"
-	"github.com/osauer/canary/v4/pkg/ibkr/twssim"
+	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/pkg/ibkr/twssim"
 )
 
 // U1. A hand-placed sale of the bought put of the SYNB bear put spread,

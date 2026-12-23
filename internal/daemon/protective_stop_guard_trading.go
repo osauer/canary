@@ -11,8 +11,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/osauer/canary/v4/internal/daemon/corestore"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // protectiveStopGuardWrite performs one settled guard step through the

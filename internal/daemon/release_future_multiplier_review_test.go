@@ -6,7 +6,7 @@ package daemon
 import (
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/mandate"
+	"github.com/osauer/canary/v5/internal/mandate"
 )
 
 func TestReviewHeldFutureMissingMultiplierUnknown(t *testing.T) {

@@ -4,8 +4,8 @@
 package canary
 
 import (
-	"github.com/osauer/canary/v4/internal/rpc"
-	"github.com/osauer/canary/v4/pkg/canaryrpc"
+	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/pkg/canaryrpc"
 )
 
 // FXResult is the cached completed-day FX attribution returned by

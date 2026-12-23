@@ -12,14 +12,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/broker"
-	brokerIBKR "github.com/osauer/canary/v4/internal/broker/ibkr"
-	"github.com/osauer/canary/v4/internal/config"
-	"github.com/osauer/canary/v4/internal/daemon/corestore"
-	"github.com/osauer/canary/v4/internal/dial"
-	"github.com/osauer/canary/v4/internal/discover"
-	"github.com/osauer/canary/v4/internal/marketcal"
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
+	"github.com/osauer/canary/v5/internal/broker"
+	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
+	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/dial"
+	"github.com/osauer/canary/v5/internal/discover"
+	"github.com/osauer/canary/v5/internal/marketcal"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 // maxFrameBytes caps each newline-delimited JSON-RPC request the daemon will

@@ -7,7 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // policyIdentity names the policy a snapshot was built under, or the one in

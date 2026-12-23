@@ -21,7 +21,7 @@ After this page Canary is installed, connected to your own IB Gateway or TWS ses
 | Homebrew | `brew install osauer/tap/canary` | You manage macOS or Linux CLI binaries with Homebrew. Installs the standard binary (never `canary-trading`), verified by SHA-256. |
 | npx (MCP hosts) | `npx -y @osauer/canary-mcp` | You configure a stdio MCP host directly with Node 20 or newer. Downloads, Ed25519-verifies and caches the standard binary (never `canary-trading`) on macOS, Linux and WSL. |
 | Release tarball | Download `canary-vX.Y.Z-<os>-<arch>.tar.gz` from the [latest release](https://github.com/osauer/canary/releases/latest) and verify it against `SHA256SUMS` | You verify downloads by hand. |
-| Go source build | `go install github.com/osauer/canary/v4/cmd/canary@latest` | You want the CLI built from source. It is unsigned and cannot send orders. |
+| Go source build | `go install github.com/osauer/canary/v5/cmd/canary@latest` | You want the CLI built from source. It is unsigned and cannot send orders. |
 
 The shell installer needs `gpg`. It downloads the release and its signature, checks the signature against the release key with fingerprint `D98426D48FED85EFA33904694D922A4F922B7D7D`, checks the SHA-256 checksum, and stops on any mismatch. It installs to `~/.local/bin`, or to `CANARY_INSTALL_DIR` when you set it, and adds that directory to your shell's `PATH` if it is missing. Open a new terminal afterwards.
 

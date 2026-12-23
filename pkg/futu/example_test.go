@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/osauer/canary/v4/pkg/futu"
-	"github.com/osauer/canary/v4/pkg/futu/futusim"
+	"github.com/osauer/canary/v5/pkg/futu"
+	"github.com/osauer/canary/v5/pkg/futu/futusim"
 )
 
 // A connector reads the synthetic OpenD over the real wire, as it reads a

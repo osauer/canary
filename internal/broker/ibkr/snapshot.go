@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/broker"
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
+	"github.com/osauer/canary/v5/internal/broker"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 // pollCadence is how often a brief look reads the line, as the daemon's

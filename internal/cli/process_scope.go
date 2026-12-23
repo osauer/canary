@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/procinfo"
+	"github.com/osauer/canary/v5/internal/procinfo"
 )
 
 // processScope contains only path identity, never credentials or broker data.

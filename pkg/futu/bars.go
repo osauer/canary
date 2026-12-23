@@ -8,10 +8,10 @@ import (
 	"fmt"
 	"time"
 
-	qotcommon "github.com/osauer/canary/v4/pkg/futu/internal/pb/qot_common"
-	qotgetkl "github.com/osauer/canary/v4/pkg/futu/internal/pb/qot_getkl"
-	qotrequesthistorykl "github.com/osauer/canary/v4/pkg/futu/internal/pb/qot_requesthistorykl"
-	qotsub "github.com/osauer/canary/v4/pkg/futu/internal/pb/qot_sub"
+	qotcommon "github.com/osauer/canary/v5/pkg/futu/internal/pb/qot_common"
+	qotgetkl "github.com/osauer/canary/v5/pkg/futu/internal/pb/qot_getkl"
+	qotrequesthistorykl "github.com/osauer/canary/v5/pkg/futu/internal/pb/qot_requesthistorykl"
+	qotsub "github.com/osauer/canary/v5/pkg/futu/internal/pb/qot_sub"
 )
 
 // BarPeriod is a candle's length.

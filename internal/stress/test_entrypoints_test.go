@@ -3,7 +3,7 @@
 
 package stress
 
-import "github.com/osauer/canary/v4/internal/rpc"
+import "github.com/osauer/canary/v5/internal/rpc"
 
 // Short forms of production entry points that only tests call. They live
 // here so the shipped package holds nothing production cannot reach.

@@ -26,7 +26,7 @@
 //
 // Before v4.0.0 this package was the module root, imported as
 // github.com/osauer/canary/v3; from v4.0.0 it is
-// github.com/osauer/canary/v4/pkg/canary, with the same names, and its
+// github.com/osauer/canary/v5/pkg/canary, with the same names, and its
 // request and result types are declared in pkg/canaryrpc. The handbook's
 // releases page,
 // https://osauer.dev/canary/docs/reference/releases.html#moving-a-go-program-from-v3-to-v4,

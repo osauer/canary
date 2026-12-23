@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/risk"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/risk"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // Every limit an owner can set must show on the screen they read: a key that

@@ -11,8 +11,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/dial"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/dial"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 func TestBriefToolPreservesRegimeEvidence(t *testing.T) {

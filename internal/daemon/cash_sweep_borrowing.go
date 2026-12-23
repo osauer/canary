@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/osauer/canary/v4/internal/daemon/briefview"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/daemon/briefview"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // No bill buys while any currency is borrowed. The sweep judges each currency

@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/marketcal"
+	"github.com/osauer/canary/v5/internal/marketcal"
 )
 
 // RefreshState reflects the current health of the members-list

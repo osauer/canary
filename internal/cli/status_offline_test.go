@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/discover"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/discover"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // offlineHealth is a disconnected daemon snapshot with the daemon's own

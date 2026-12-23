@@ -8,9 +8,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/daemon/gammastore"
-	"github.com/osauer/canary/v4/internal/marketcal"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/daemon/gammastore"
+	"github.com/osauer/canary/v5/internal/marketcal"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // A held option is last priced when its own market closed, while its stock

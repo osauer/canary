@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/dial"
-	"github.com/osauer/canary/v4/internal/procinfo"
-	"github.com/osauer/canary/v4/internal/productidentity"
+	"github.com/osauer/canary/v5/internal/dial"
+	"github.com/osauer/canary/v5/internal/procinfo"
+	"github.com/osauer/canary/v5/internal/productidentity"
 )
 
 // TestLooksLikeProductDaemon models a host on which only the Mac mini's Desk

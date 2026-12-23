@@ -6,7 +6,7 @@ package cli
 import (
 	"time"
 
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // The reduce goldens are a synthetic book: SYNA 100 shares and a SYNB call,

@@ -7,8 +7,8 @@ import (
 	"context"
 	"strings"
 
-	"github.com/osauer/canary/v4/internal/config"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // BrokerWriteConfirmation carries a paired user's account/mode affirmation.

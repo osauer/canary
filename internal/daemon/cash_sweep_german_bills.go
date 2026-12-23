@@ -15,8 +15,8 @@ import (
 
 	"golang.org/x/net/html"
 
-	"github.com/osauer/canary/v4/internal/publichttp"
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
+	"github.com/osauer/canary/v5/internal/publichttp"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 const germanBillFactsheetBase = "https://www.deutsche-finanzagentur.de/bundeswertpapiere/factsheet/isin/"

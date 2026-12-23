@@ -13,11 +13,11 @@ import (
 	"strings"
 	"time"
 
-	brokerIBKR "github.com/osauer/canary/v4/internal/broker/ibkr"
-	"github.com/osauer/canary/v4/internal/marketcal"
-	"github.com/osauer/canary/v4/internal/rpc"
-	"github.com/osauer/canary/v4/internal/rpc/api"
-	ibkr "github.com/osauer/canary/v4/pkg/ibkr"
+	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
+	"github.com/osauer/canary/v5/internal/marketcal"
+	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc/api"
+	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 // Standard-call discovery for a setup: owner-selected reads, not

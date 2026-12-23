@@ -10,9 +10,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/osauer/canary/v4/internal/daemon/riskcapital"
-	"github.com/osauer/canary/v4/internal/risk"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
+	"github.com/osauer/canary/v5/internal/risk"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // Risk presets: Cautious, Balanced and Aggressive size five keys across two

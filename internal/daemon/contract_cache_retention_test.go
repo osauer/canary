@@ -15,10 +15,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/config"
-	"github.com/osauer/canary/v4/internal/daemon/corestore"
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
-	"github.com/osauer/canary/v4/pkg/ibkr/twssim"
+	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
+	"github.com/osauer/canary/v5/pkg/ibkr/twssim"
 )
 
 func TestContractCacheRetainsOnlyNonexpiredOptionsInDaemonAuthority(t *testing.T) {

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/daemon/earnings"
+	"github.com/osauer/canary/v5/internal/daemon/earnings"
 )
 
 // A fetch failure that repeats on every attempt is one incident: the first

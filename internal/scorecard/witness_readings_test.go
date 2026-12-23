@@ -12,7 +12,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // The witness tests: what the option readings say of a book whose truth is

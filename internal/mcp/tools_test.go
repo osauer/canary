@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/cli"
-	"github.com/osauer/canary/v4/internal/dial"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/cli"
+	"github.com/osauer/canary/v5/internal/dial"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 func TestParity(t *testing.T) {

@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/flexstmt"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/flexstmt"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 type reportingCLIConn struct {

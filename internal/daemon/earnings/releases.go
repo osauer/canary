@@ -16,10 +16,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/earningsdates"
-	"github.com/osauer/canary/v4/internal/publichttp"
-	"github.com/osauer/canary/v4/internal/rpc"
-	"github.com/osauer/canary/v4/internal/xdgcache"
+	"github.com/osauer/canary/v5/internal/earningsdates"
+	"github.com/osauer/canary/v5/internal/publichttp"
+	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/xdgcache"
 )
 
 const (

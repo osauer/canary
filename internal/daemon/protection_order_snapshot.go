@@ -9,9 +9,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/daemon/alertshadow"
-	"github.com/osauer/canary/v4/internal/daemon/stateio"
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
+	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 const (

@@ -8,7 +8,7 @@ package daemon
 import (
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // A reviewed basket never sells a line the owner locked after the review:

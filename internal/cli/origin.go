@@ -7,7 +7,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // DetectWriteOrigin classifies this process for broker-write authorization.

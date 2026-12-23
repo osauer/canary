@@ -15,7 +15,7 @@ package api
 import (
 	"encoding/json"
 
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // The daemon's methods, in the order its dispatch serves them.

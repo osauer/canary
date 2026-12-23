@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
 )
 
 func TestWarnfJoinsOpenAuthorityIncidentAtDebug(t *testing.T) {

@@ -9,7 +9,7 @@ import (
 	"math/rand/v2"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/edge"
+	"github.com/osauer/canary/v5/internal/edge"
 )
 
 // The known-answer witness: synthetic option books with a planted truth, run

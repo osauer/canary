@@ -7,9 +7,9 @@ import (
 	"context"
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/daemon/stateio"
-	"github.com/osauer/canary/v4/internal/rpc"
-	brokerlib "github.com/osauer/canary/v4/pkg/ibkr"
+	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/rpc"
+	brokerlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 // journalWorkingStrategyOrder records a strategy order as sent and working,

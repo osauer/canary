@@ -7,7 +7,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/osauer/canary/v4/pkg/canaryrpc"
+	"github.com/osauer/canary/v5/pkg/canaryrpc"
 )
 
 // Currency leveling (internal-docs/design/currency-leveling.md). A currency

@@ -9,7 +9,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/osauer/canary/v4/pkg/canaryrpc"
+	"github.com/osauer/canary/v5/pkg/canaryrpc"
 )
 
 // MethodLendingMarket reads bounded, asynchronously refreshed stock context.

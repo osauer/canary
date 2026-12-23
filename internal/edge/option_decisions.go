@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/flexstmt"
+	"github.com/osauer/canary/v5/internal/flexstmt"
 )
 
 // States, reference prices and no-reading reasons of a PositionOutcome.

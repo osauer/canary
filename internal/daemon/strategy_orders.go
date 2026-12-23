@@ -12,11 +12,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/config"
-	"github.com/osauer/canary/v4/internal/risk"
-	"github.com/osauer/canary/v4/internal/rpc"
-	"github.com/osauer/canary/v4/internal/rpc/api"
-	positionstrategy "github.com/osauer/canary/v4/internal/strategy"
+	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/risk"
+	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc/api"
+	positionstrategy "github.com/osauer/canary/v5/internal/strategy"
 )
 
 // Strategy group orders. The grouping and who owns it are in the strategy

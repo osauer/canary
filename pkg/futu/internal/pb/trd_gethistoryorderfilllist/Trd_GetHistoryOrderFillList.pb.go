@@ -7,8 +7,8 @@
 package trdgethistoryorderfilllist
 
 import (
-	_ "github.com/osauer/canary/v4/pkg/futu/internal/pb/common"
-	trd_common "github.com/osauer/canary/v4/pkg/futu/internal/pb/trd_common"
+	_ "github.com/osauer/canary/v5/pkg/futu/internal/pb/common"
+	trd_common "github.com/osauer/canary/v5/pkg/futu/internal/pb/trd_common"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	reflect "reflect"

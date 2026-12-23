@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/dial"
-	"github.com/osauer/canary/v4/internal/rpc"
-	"github.com/osauer/canary/v4/pkg/ibkr/twssim"
+	"github.com/osauer/canary/v5/internal/dial"
+	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/pkg/ibkr/twssim"
 )
 
 // Quotes and account figures move many times a second. The revision stream

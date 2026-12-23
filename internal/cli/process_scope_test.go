@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/procinfo"
+	"github.com/osauer/canary/v5/internal/procinfo"
 )
 
 func TestAppArgvRetainsBoundariesAndRejectsWrappers(t *testing.T) {

@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // Seams for tests in other packages. Production code never calls them.

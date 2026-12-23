@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/breadth/spx"
-	"github.com/osauer/canary/v4/internal/marketcal"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/breadth/spx"
+	"github.com/osauer/canary/v5/internal/marketcal"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // StreakIndicator is the per-indicator surface populateStreaks iterates.

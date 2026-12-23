@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/breadth/spx"
-	"github.com/osauer/canary/v4/internal/config"
-	"github.com/osauer/canary/v4/internal/discover"
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
+	"github.com/osauer/canary/v5/internal/breadth/spx"
+	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/discover"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 // installBreadthEngine builds the SPX 50-DMA breadth engine and

@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/rpc"
-	ibkr "github.com/osauer/canary/v4/pkg/ibkr"
+	"github.com/osauer/canary/v5/internal/rpc"
+	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 // The hedge's admission needs positions, the mandate's book and the broker's

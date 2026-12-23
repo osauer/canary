@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/mandate"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/mandate"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // Canary's own proposals are priced for the index fall the way a planned

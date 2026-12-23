@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/breadth/spx"
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
+	"github.com/osauer/canary/v5/internal/breadth/spx"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 // breadthFetcher adapts the daemon's gateway connector to the

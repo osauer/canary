@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/osauer/canary/v4/pkg/canaryrpc"
+	"github.com/osauer/canary/v5/pkg/canaryrpc"
 )
 
 // StockAddAdmissionV1 names the complete, separately approved stock-entry contract.

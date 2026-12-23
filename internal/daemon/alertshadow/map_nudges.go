@@ -9,8 +9,8 @@ import (
 	"sort"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/risk"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/risk"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 func alertShadowMapNudges(input NudgeInput, observedAt time.Time) (map[rpc.AlertSource]SourceBatch, map[rpc.AlertSource]uint64, error) {

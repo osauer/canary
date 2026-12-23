@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/financing"
-	"github.com/osauer/canary/v4/internal/flexstmt"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/financing"
+	"github.com/osauer/canary/v5/internal/flexstmt"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 func TestLendingToolPreservesNetFeesAndReadOnlyBounds(t *testing.T) {

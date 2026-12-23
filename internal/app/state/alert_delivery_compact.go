@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 func (s *Store) CompactAlertDelivery(now time.Time) error {

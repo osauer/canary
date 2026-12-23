@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/osauer/canary/v4/internal/cli"
+	"github.com/osauer/canary/v5/internal/cli"
 )
 
 // AgentCommandTier classifies how an agent session meets each command or

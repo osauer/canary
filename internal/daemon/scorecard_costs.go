@@ -7,9 +7,9 @@ import (
 	"math"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/breadth/spx"
-	"github.com/osauer/canary/v4/internal/rpc"
-	"github.com/osauer/canary/v4/internal/scorecard"
+	"github.com/osauer/canary/v5/internal/breadth/spx"
+	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/scorecard"
 )
 
 // scorecardFillQuoteTolerance bounds the time match between a statement

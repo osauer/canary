@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/app/daemonclient"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/app/daemonclient"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // refreshClient answers every read of one refresh the same way (a value, a

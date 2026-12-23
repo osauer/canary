@@ -6,7 +6,7 @@ package rpc
 import (
 	"time"
 
-	"github.com/osauer/canary/v4/pkg/canaryrpc"
+	"github.com/osauer/canary/v5/pkg/canaryrpc"
 )
 
 // Opportunity method names and allowlisted policy, snapshot, action, state,

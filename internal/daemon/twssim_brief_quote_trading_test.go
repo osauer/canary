@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/broker"
-	brokerIBKR "github.com/osauer/canary/v4/internal/broker/ibkr"
-	"github.com/osauer/canary/v4/pkg/ibkr/twssim"
+	"github.com/osauer/canary/v5/internal/broker"
+	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
+	"github.com/osauer/canary/v5/pkg/ibkr/twssim"
 )
 
 // briefQuoteLines are the request IDs of the quote lines the client opened

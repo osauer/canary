@@ -7,7 +7,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/core"
+	"github.com/osauer/canary/v5/internal/core"
 )
 
 // MethodCoreTarget serves the daemon-owned core sleeve target: the month's

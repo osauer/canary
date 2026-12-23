@@ -3,7 +3,7 @@
 
 package rpc
 
-import "github.com/osauer/canary/v4/pkg/canaryrpc"
+import "github.com/osauer/canary/v5/pkg/canaryrpc"
 
 // Desk authority is a broker-enforced delegation, not a CLI strategy engine.
 // Desk owns deterministic signals and operating preferences. Canary owns

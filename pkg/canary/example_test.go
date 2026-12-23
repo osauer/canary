@@ -6,7 +6,7 @@ package canary_test
 import (
 	"fmt"
 
-	"github.com/osauer/canary/v4/pkg/canary"
+	"github.com/osauer/canary/v5/pkg/canary"
 )
 
 // The catalogue is the one canary mcp serves; a program finds a tool's

@@ -9,12 +9,12 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/breadth/spx"
-	"github.com/osauer/canary/v4/internal/daemon/corestore"
-	"github.com/osauer/canary/v4/internal/daemon/earnings"
-	"github.com/osauer/canary/v4/internal/daemon/stateio"
-	"github.com/osauer/canary/v4/internal/marketcal"
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
+	"github.com/osauer/canary/v5/internal/breadth/spx"
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/earnings"
+	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/marketcal"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 // attachCoreMarketAuthority is the single startup switch for every

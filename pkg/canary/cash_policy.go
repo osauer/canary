@@ -6,9 +6,9 @@ package canary
 import (
 	"context"
 
-	"github.com/osauer/canary/v4/internal/rpc"
-	"github.com/osauer/canary/v4/internal/rpc/api"
-	"github.com/osauer/canary/v4/pkg/canaryrpc"
+	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc/api"
+	"github.com/osauer/canary/v5/pkg/canaryrpc"
 )
 
 // CashPolicySnapshot is the cash management settings as the daemon reads

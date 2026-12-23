@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
 )
 
 // Seams for tests in other packages. Production code never calls them.

@@ -7,8 +7,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/mandate"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/mandate"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // The mandate's kept input carries the Rulebook's hedge list, so every later

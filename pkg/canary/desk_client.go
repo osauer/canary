@@ -9,9 +9,9 @@ import (
 	"errors"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/rpc"
-	"github.com/osauer/canary/v4/internal/rpc/api"
-	"github.com/osauer/canary/v4/pkg/canaryrpc"
+	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc/api"
+	"github.com/osauer/canary/v5/pkg/canaryrpc"
 )
 
 // AccountDataScope names one concrete broker account and its paper/live mode.

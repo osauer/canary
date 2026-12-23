@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/flexstmt"
+	"github.com/osauer/canary/v5/internal/flexstmt"
 )
 
 func optionDecisionResult(t *testing.T, deltas []float64, markers []string, prices []float64, final float64, mark *float64) Result {

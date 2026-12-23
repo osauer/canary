@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/risk"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/risk"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // The reserve and order sizing: reserve = the largest of reserve_floor_base,

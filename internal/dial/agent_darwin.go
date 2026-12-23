@@ -24,7 +24,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/productidentity"
+	"github.com/osauer/canary/v5/internal/productidentity"
 )
 
 // macOS ends every process in an app's coalition when the app quits and may

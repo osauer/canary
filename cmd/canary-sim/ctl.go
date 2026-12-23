@@ -16,8 +16,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/marketcal"
-	"github.com/osauer/canary/v4/pkg/ibkr/twssim"
+	"github.com/osauer/canary/v5/internal/marketcal"
+	"github.com/osauer/canary/v5/pkg/ibkr/twssim"
 )
 
 // The control channel: a Unix socket ctl.sock in the stack directory, one

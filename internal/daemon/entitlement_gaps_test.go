@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/daemon/stateio"
 )
 
 // A warned entitlement gap outlives a daemon restart: the retiring

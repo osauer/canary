@@ -7,7 +7,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 func TestStockAddQuantityDependentFees(t *testing.T) {

@@ -7,7 +7,7 @@ import (
 	nethttp "net/http"
 	"strings"
 
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 type strategySubmitRequest struct {

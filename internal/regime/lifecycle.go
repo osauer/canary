@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // BuildLifecycle classifies broad-market-only regime evidence into the

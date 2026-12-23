@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // Describe uses only observations through the selected session. Its

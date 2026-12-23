@@ -11,9 +11,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/app/push"
-	"github.com/osauer/canary/v4/internal/app/state"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/app/push"
+	"github.com/osauer/canary/v5/internal/app/state"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // Dispatcher is the sole app-side alert delivery owner. Its mutex keeps the

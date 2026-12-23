@@ -7,8 +7,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/breadth/spx"
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
+	"github.com/osauer/canary/v5/internal/breadth/spx"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 func TestBreadthRecoveryOnlyPermitsHistoricalFarmWarnings(t *testing.T) {

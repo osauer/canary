@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/osauer/canary/v4/pkg/canaryrpc"
+	"github.com/osauer/canary/v5/pkg/canaryrpc"
 )
 
 // Desk execution is the one daemon path through which Desk sends several

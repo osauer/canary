@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/broker"
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
+	"github.com/osauer/canary/v5/internal/broker"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 // daemonContracts is one contract per security type the daemon subscribes,

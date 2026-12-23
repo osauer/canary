@@ -13,8 +13,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/osauer/canary/v4/internal/daemon"
-	"github.com/osauer/canary/v4/internal/dial"
+	"github.com/osauer/canary/v5/internal/daemon"
+	"github.com/osauer/canary/v5/internal/dial"
 )
 
 // RunPolicyLocal runs the policy subcommands that need no daemon: default

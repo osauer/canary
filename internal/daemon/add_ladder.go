@@ -9,8 +9,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/rpc"
-	ibkr "github.com/osauer/canary/v4/pkg/ibkr"
+	"github.com/osauer/canary/v5/internal/rpc"
+	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 // The strike ladder lists this many listed strikes of one expiry around the

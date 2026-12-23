@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // Seven source dates, each with the latest rate and minimum rate actually

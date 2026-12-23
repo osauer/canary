@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/pkg/ibkr/internal/logging"
+	"github.com/osauer/canary/v5/pkg/ibkr/internal/logging"
 )
 
 // TestHandleTickSizeIgnoresStaleReqID verifies that a late size tick carrying a

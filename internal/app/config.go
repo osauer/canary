@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/dial"
+	"github.com/osauer/canary/v5/internal/dial"
 )
 
 // Default app-host settings cover the LAN-capable listen address, pairing

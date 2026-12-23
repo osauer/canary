@@ -3,7 +3,7 @@
 
 package rpc
 
-import "github.com/osauer/canary/v4/pkg/canaryrpc"
+import "github.com/osauer/canary/v5/pkg/canaryrpc"
 
 // PlatformCashSweepSettings exposes the effective ordering preference.
 type PlatformCashSweepSettings struct {

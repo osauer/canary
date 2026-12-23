@@ -7,8 +7,8 @@ import (
 	"math"
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/rpc"
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
+	"github.com/osauer/canary/v5/internal/rpc"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 func portfolioRow(t *testing.T, r *rpc.PortfolioSnapshotResult, table string, name string) rpc.PortfolioAllocation {

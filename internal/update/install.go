@@ -22,8 +22,8 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/osauer/canary/v4/internal/productidentity"
-	"github.com/osauer/canary/v4/internal/xdgcache"
+	"github.com/osauer/canary/v5/internal/productidentity"
+	"github.com/osauer/canary/v5/internal/xdgcache"
 )
 
 // ErrInstallInProgress signals that another "canary update" already holds

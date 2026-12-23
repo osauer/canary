@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/breadth/spx"
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
+	"github.com/osauer/canary/v5/internal/breadth/spx"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 // TWS's 23:45 restart lands inside the breadth refresh that starts at 22:35.

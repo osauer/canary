@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/regime"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/regime"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // Composite building: the tally every wire consumer reads instead of

@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/daemon/regimecore"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/daemon/regimecore"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // docgen:env CANARY_SIM_REGIME_FRESH_FOR | Override regime snapshot cache freshness in canary-sim (simulator only; ignored by production daemons)

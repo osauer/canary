@@ -8,9 +8,9 @@ import (
 	"slices"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/daemon/markettape"
-	"github.com/osauer/canary/v4/internal/rpc"
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
+	"github.com/osauer/canary/v5/internal/daemon/markettape"
+	"github.com/osauer/canary/v5/internal/rpc"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 // Catch up on startup, then capture every ten minutes from close+15m through

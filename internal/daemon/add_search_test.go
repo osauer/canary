@@ -11,10 +11,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/broker"
-	"github.com/osauer/canary/v4/internal/config"
-	"github.com/osauer/canary/v4/internal/rpc"
-	ibkr "github.com/osauer/canary/v4/pkg/ibkr"
+	"github.com/osauer/canary/v5/internal/broker"
+	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/rpc"
+	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 func addSearchTestServer(t *testing.T, samples []broker.Listing, err error) *Server {

@@ -13,8 +13,8 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/osauer/canary/v4/internal/procinfo"
-	"github.com/osauer/canary/v4/internal/productidentity"
+	"github.com/osauer/canary/v5/internal/procinfo"
+	"github.com/osauer/canary/v5/internal/productidentity"
 )
 
 // LockPath returns the canonical instance-lock path co-located with the

@@ -20,8 +20,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/productidentity"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/productidentity"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // ErrSocketMissing indicates the daemon is not reachable: either the socket

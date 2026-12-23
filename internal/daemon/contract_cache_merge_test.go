@@ -6,7 +6,7 @@ package daemon
 import (
 	"testing"
 
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 // One lane replaced a retired identity while the other still held the copy

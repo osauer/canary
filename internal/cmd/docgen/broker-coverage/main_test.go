@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/daemon"
+	"github.com/osauer/canary/v5/internal/daemon"
 )
 
 // The page lists every input and every capability with its methods.

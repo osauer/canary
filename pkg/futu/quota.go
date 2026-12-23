@@ -7,8 +7,8 @@ import (
 	"context"
 	"time"
 
-	qotgetsubinfo "github.com/osauer/canary/v4/pkg/futu/internal/pb/qot_getsubinfo"
-	qotrequesthistoryklquota "github.com/osauer/canary/v4/pkg/futu/internal/pb/qot_requesthistoryklquota"
+	qotgetsubinfo "github.com/osauer/canary/v5/pkg/futu/internal/pb/qot_getsubinfo"
+	qotrequesthistoryklquota "github.com/osauer/canary/v5/pkg/futu/internal/pb/qot_requesthistoryklquota"
 )
 
 // Load is OpenD's quota as this client last read it. Every figure is OpenD's

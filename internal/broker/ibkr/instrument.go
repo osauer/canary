@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/broker"
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
+	"github.com/osauer/canary/v5/internal/broker"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 // Instrument maps an IBKR contract onto the neutral identity. The ConID

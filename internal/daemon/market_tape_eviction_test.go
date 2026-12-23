@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/daemon/markettape"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/daemon/markettape"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // tapeBrokerFixture answers every tape history read with synthetic daily bars

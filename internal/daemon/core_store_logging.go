@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/daemon/corestore"
-	"github.com/osauer/canary/v4/internal/logepisode"
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/logepisode"
 )
 
 // authorityIncident is the single warning owner for a fail-closed authority

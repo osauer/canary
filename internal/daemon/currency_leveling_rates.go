@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/daemon/stateio"
-	"github.com/osauer/canary/v4/internal/flexstmt"
+	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/flexstmt"
 )
 
 // Interest rates for currency leveling (internal-docs/design/currency-leveling.md,

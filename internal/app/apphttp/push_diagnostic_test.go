@@ -8,9 +8,9 @@ import (
 	"net/http"
 	"testing"
 
-	appalerts "github.com/osauer/canary/v4/internal/app/alerts"
-	"github.com/osauer/canary/v4/internal/app/relay"
-	"github.com/osauer/canary/v4/internal/app/state"
+	appalerts "github.com/osauer/canary/v5/internal/app/alerts"
+	"github.com/osauer/canary/v5/internal/app/relay"
+	"github.com/osauer/canary/v5/internal/app/state"
 )
 
 func TestDiagnosticPushRouteIsLocalControlAndTheSafeTestNamesItsNotice(t *testing.T) {

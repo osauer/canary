@@ -19,7 +19,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/publichttp"
+	"github.com/osauer/canary/v5/internal/publichttp"
 )
 
 // SeriesPoint is one dated observation of a public series.

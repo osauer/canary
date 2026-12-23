@@ -6,7 +6,7 @@ package daemon
 import (
 	"math"
 
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // projectReducePortfolioReview only annotates the already-sized net preview

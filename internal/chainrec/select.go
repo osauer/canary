@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/marketcal"
+	"github.com/osauer/canary/v5/internal/marketcal"
 )
 
 // TradingDays answers whether a US equity date is a trading session. known is

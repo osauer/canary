@@ -12,9 +12,9 @@ import (
 	"slices"
 	"time"
 
-	appalerts "github.com/osauer/canary/v4/internal/app/alerts"
-	"github.com/osauer/canary/v4/internal/app/state"
-	"github.com/osauer/canary/v4/internal/rpc"
+	appalerts "github.com/osauer/canary/v5/internal/app/alerts"
+	"github.com/osauer/canary/v5/internal/app/state"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 const (

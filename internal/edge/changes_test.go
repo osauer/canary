@@ -6,7 +6,7 @@ package edge
 import (
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/flexstmt"
+	"github.com/osauer/canary/v5/internal/flexstmt"
 )
 
 // The scorecard's ledger must describe the same decisions Edge classifies:

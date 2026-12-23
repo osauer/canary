@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/risk"
+	"github.com/osauer/canary/v5/internal/risk"
 )
 
 // `canary rules` shows each offender's own band and, for rule 1, what was

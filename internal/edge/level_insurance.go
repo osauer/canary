@@ -7,7 +7,7 @@ import (
 	"math"
 	"slices"
 
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // levelInsuranceVersions are the versions whose cut is read as insurance.

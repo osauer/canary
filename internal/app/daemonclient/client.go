@@ -10,10 +10,10 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/dial"
-	"github.com/osauer/canary/v4/internal/rpc"
-	"github.com/osauer/canary/v4/internal/rpc/api"
-	"github.com/osauer/canary/v4/internal/stress"
+	"github.com/osauer/canary/v5/internal/dial"
+	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc/api"
+	"github.com/osauer/canary/v5/internal/stress"
 )
 
 // Client is the app host's typed daemon capability surface. Implementations

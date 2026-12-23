@@ -7,8 +7,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/broker"
-	"github.com/osauer/canary/v4/internal/setups"
+	"github.com/osauer/canary/v5/internal/broker"
+	"github.com/osauer/canary/v5/internal/setups"
 )
 
 // setupCurrentBars is the latest current-session read of one contract. A

@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/productidentity"
-	"github.com/osauer/canary/v4/internal/update"
+	"github.com/osauer/canary/v5/internal/productidentity"
+	"github.com/osauer/canary/v5/internal/update"
 )
 
 // installWithSpaces creates a stand-in executable under a directory whose

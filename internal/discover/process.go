@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/osauer/canary/v4/internal/procinfo"
+	"github.com/osauer/canary/v5/internal/procinfo"
 )
 
 // IBKRApp identifies which Interactive Brokers desktop app — if any — is

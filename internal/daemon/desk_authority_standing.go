@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // Standing authority for the daemon's own sends: Canary must not sell by

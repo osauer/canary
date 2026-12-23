@@ -6,8 +6,8 @@ package daemon
 import (
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/risk"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/risk"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // The Rulebook's legs carry each option's listed class, which the pair rules

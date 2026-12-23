@@ -12,10 +12,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/daemon"
-	"github.com/osauer/canary/v4/internal/dial"
-	"github.com/osauer/canary/v4/internal/risk"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/daemon"
+	"github.com/osauer/canary/v5/internal/dial"
+	"github.com/osauer/canary/v5/internal/risk"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // isolatePolicyHome points HOME and the config lookup at a fresh directory.

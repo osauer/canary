@@ -16,7 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
 )
 
 // HashRegularFile opens path, verifies it is still the expected regular file,

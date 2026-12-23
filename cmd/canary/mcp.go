@@ -14,9 +14,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/dial"
-	"github.com/osauer/canary/v4/internal/mcp"
-	"github.com/osauer/canary/v4/internal/productidentity"
+	"github.com/osauer/canary/v5/internal/dial"
+	"github.com/osauer/canary/v5/internal/mcp"
+	"github.com/osauer/canary/v5/internal/productidentity"
 )
 
 const (

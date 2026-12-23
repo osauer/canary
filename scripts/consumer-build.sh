@@ -11,7 +11,7 @@
 # Environment:
 #   CONSUMER_REF       commit to export (default HEAD)
 #   CONSUMER_MODULE    module path the consumer requires
-#                      (default github.com/osauer/canary/v4)
+#                      (default github.com/osauer/canary/v5)
 #   CONSUMER_PACKAGES  package directories to import, "." for the module
 #                      root (default: the 8 public packages under pkg/)
 #
@@ -22,7 +22,7 @@ set -euo pipefail
 
 repo_root="$(git rev-parse --show-toplevel)"
 ref="${CONSUMER_REF:-HEAD}"
-module="${CONSUMER_MODULE:-github.com/osauer/canary/v4}"
+module="${CONSUMER_MODULE:-github.com/osauer/canary/v5}"
 if [ -n "${CONSUMER_PACKAGES:-}" ]; then
 	packages="$CONSUMER_PACKAGES"
 else

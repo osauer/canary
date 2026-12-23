@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/osauer/canary/v4/pkg/ibkr/internal/logging"
+	"github.com/osauer/canary/v5/pkg/ibkr/internal/logging"
 )
 
 var rateLimiterLogger = logging.Component("IBKR RateLimiter")

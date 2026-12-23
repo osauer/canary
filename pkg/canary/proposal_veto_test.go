@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/pkg/canary"
-	"github.com/osauer/canary/v4/pkg/canarytest"
+	"github.com/osauer/canary/v5/pkg/canary"
+	"github.com/osauer/canary/v5/pkg/canarytest"
 )
 
 func TestVetoProposalForwardsTheNotificationWindow(t *testing.T) {

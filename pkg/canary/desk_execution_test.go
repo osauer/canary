@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	canary "github.com/osauer/canary/v4/pkg/canary"
-	"github.com/osauer/canary/v4/pkg/canarytest"
+	canary "github.com/osauer/canary/v5/pkg/canary"
+	"github.com/osauer/canary/v5/pkg/canarytest"
 )
 
 // The Go client reaches desk.execution.submit privately, outside the MCP

@@ -14,7 +14,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/osauer/canary/v4/internal/agentguard"
+	"github.com/osauer/canary/v5/internal/agentguard"
 )
 
 func main() {

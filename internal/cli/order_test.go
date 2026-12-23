@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/dial"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/dial"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // `canary order --help` prints the command's help rather than failing as an

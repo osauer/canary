@@ -8,7 +8,7 @@ import (
 	"maps"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // The optional v4 ledger extension commissions each source independently. Old

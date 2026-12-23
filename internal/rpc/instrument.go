@@ -6,7 +6,7 @@ package rpc
 import (
 	"strings"
 
-	"github.com/osauer/canary/v4/pkg/canaryrpc"
+	"github.com/osauer/canary/v5/pkg/canaryrpc"
 )
 
 // Broker names on an InstrumentID, as HealthResult.Broker gives them.

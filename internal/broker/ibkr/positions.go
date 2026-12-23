@@ -4,8 +4,8 @@
 package ibkr
 
 import (
-	"github.com/osauer/canary/v4/internal/broker"
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
+	"github.com/osauer/canary/v5/internal/broker"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 // Position maps one cached portfolio row onto the neutral position; its

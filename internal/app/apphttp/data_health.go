@@ -7,8 +7,8 @@ import (
 	nethttp "net/http"
 	"strconv"
 
-	"github.com/osauer/canary/v4/internal/app/daemonclient"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/app/daemonclient"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 func (h *handler) handleDataHealth(w nethttp.ResponseWriter, r *nethttp.Request) {

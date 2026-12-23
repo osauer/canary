@@ -20,7 +20,7 @@
 
 set -eu
 
-module=github.com/osauer/canary/v4
+module=github.com/osauer/canary/v5
 pb=pkg/futu/internal/pb
 
 fail() {

@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/cli"
-	"github.com/osauer/canary/v4/internal/productidentity"
+	"github.com/osauer/canary/v5/internal/cli"
+	"github.com/osauer/canary/v5/internal/productidentity"
 )
 
 // versionInfo is the wire+text shape returned by collectVersionInfo.

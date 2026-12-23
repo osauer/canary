@@ -53,7 +53,7 @@ import (
 )
 
 const (
-	apiPath  = "github.com/osauer/canary/v4/internal/rpc/api"
+	apiPath  = "github.com/osauer/canary/v5/internal/rpc/api"
 	listPath = "internal/daemon/testdata/direct-ibkr-reads.txt"
 )
 
@@ -321,7 +321,7 @@ func reachable(graph *callgraph.Graph, roots []*ssa.Function, stops map[*ssa.Fun
 	return out
 }
 
-const modulePath = "github.com/osauer/canary/v4"
+const modulePath = "github.com/osauer/canary/v5"
 
 // wireGuardSend and wireGuardParam name the connector's send and its guard
 // parameter: the order-write path installs a wire guard there

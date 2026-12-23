@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/redact"
+	"github.com/osauer/canary/v5/internal/redact"
 )
 
 const (

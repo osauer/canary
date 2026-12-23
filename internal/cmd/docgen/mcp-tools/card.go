@@ -11,7 +11,7 @@ import (
 	"os"
 	"slices"
 
-	"github.com/osauer/canary/v4/internal/mcp"
+	"github.com/osauer/canary/v5/internal/mcp"
 )
 
 type serverCard struct {

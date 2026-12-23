@@ -9,9 +9,9 @@ import (
 	"errors"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/app/push"
-	"github.com/osauer/canary/v4/internal/app/state"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/app/push"
+	"github.com/osauer/canary/v5/internal/app/state"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // SetAlertMode serializes a notification-mode change with confirmation and

@@ -15,9 +15,9 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/osauer/canary/v4/internal/redact"
-	"github.com/osauer/canary/v4/internal/rpc"
-	"github.com/osauer/canary/v4/internal/rpc/api"
+	"github.com/osauer/canary/v5/internal/redact"
+	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc/api"
 )
 
 // Conn is the daemon read surface the collector needs; *dial.Conn and the

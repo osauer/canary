@@ -14,7 +14,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/cli"
+	"github.com/osauer/canary/v5/internal/cli"
 )
 
 // hookExempt names the confirm-class commands the Claude hook lets through

@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/earningsdates"
+	"github.com/osauer/canary/v5/internal/earningsdates"
 )
 
 const fixtureCompanies = 1200

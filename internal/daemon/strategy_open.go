@@ -6,8 +6,8 @@ package daemon
 import (
 	"strings"
 
-	"github.com/osauer/canary/v4/internal/rpc"
-	positionstrategy "github.com/osauer/canary/v4/internal/strategy"
+	"github.com/osauer/canary/v5/internal/rpc"
+	positionstrategy "github.com/osauer/canary/v5/internal/strategy"
 )
 
 // strategyOpenBlockerCode marks a preview refused because the order is not a

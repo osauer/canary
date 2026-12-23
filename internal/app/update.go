@@ -15,8 +15,8 @@ import (
 	"syscall"
 	"time"
 
-	apphttp "github.com/osauer/canary/v4/internal/app/apphttp"
-	selfupdate "github.com/osauer/canary/v4/internal/update"
+	apphttp "github.com/osauer/canary/v5/internal/app/apphttp"
+	selfupdate "github.com/osauer/canary/v5/internal/update"
 )
 
 const (

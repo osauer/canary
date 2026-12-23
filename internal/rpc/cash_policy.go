@@ -3,7 +3,7 @@
 
 package rpc
 
-import "github.com/osauer/canary/v4/pkg/canaryrpc"
+import "github.com/osauer/canary/v5/pkg/canaryrpc"
 
 // Cash policy settings: the owner's cash management settings in the
 // protection policy file ([cash.leveling] and [cash.sweep]), read, checked and

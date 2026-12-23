@@ -14,11 +14,11 @@ import (
 	"time"
 	_ "time/tzdata" // Standalone binaries must work without system timezone packages.
 
-	"github.com/osauer/canary/v4/internal/agentguard"
-	"github.com/osauer/canary/v4/internal/cli"
-	"github.com/osauer/canary/v4/internal/dial"
-	"github.com/osauer/canary/v4/internal/productidentity"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/agentguard"
+	"github.com/osauer/canary/v5/internal/cli"
+	"github.com/osauer/canary/v5/internal/dial"
+	"github.com/osauer/canary/v5/internal/productidentity"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 var (

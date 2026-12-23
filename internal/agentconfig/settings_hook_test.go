@@ -7,8 +7,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/agentguard"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/agentguard"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // The compiled hook reads collection-class keys directly from rpc.SettingsKeys

@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	edgecore "github.com/osauer/canary/v4/internal/edge"
-	"github.com/osauer/canary/v4/internal/rpc"
+	edgecore "github.com/osauer/canary/v5/internal/edge"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // Every option row is reachable: pages of any size walk one canonical order

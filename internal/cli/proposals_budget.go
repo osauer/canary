@@ -8,7 +8,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // budgetPlanIndent aligns the governor's candidates and plan under the value

@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // riskTone only styles a served classification; it never classifies a value.

@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/edge"
-	"github.com/osauer/canary/v4/internal/flexstmt"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/edge"
+	"github.com/osauer/canary/v5/internal/flexstmt"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 func TestImpliedVolRoundTrip(t *testing.T) {

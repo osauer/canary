@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 func renderCashSweepEconomicsAdvice(env *Env, out io.Writer, advice *rpc.CashSweepEconomics) {

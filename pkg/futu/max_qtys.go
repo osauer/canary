@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"strings"
 
-	trdcommon "github.com/osauer/canary/v4/pkg/futu/internal/pb/trd_common"
-	trdgetmaxtrdqtys "github.com/osauer/canary/v4/pkg/futu/internal/pb/trd_getmaxtrdqtys"
+	trdcommon "github.com/osauer/canary/v5/pkg/futu/internal/pb/trd_common"
+	trdgetmaxtrdqtys "github.com/osauer/canary/v5/pkg/futu/internal/pb/trd_getmaxtrdqtys"
 )
 
 // MaxQuantities is what OpenD says the pinned account could trade of one

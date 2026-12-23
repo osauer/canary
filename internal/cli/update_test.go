@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	selfupdate "github.com/osauer/canary/v4/internal/update"
+	selfupdate "github.com/osauer/canary/v5/internal/update"
 )
 
 func TestRunUpdateCoreRefusesDevelopmentBuildAndStableDowngrades(t *testing.T) {

@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/risk"
-	"github.com/osauer/canary/v4/pkg/canaryrpc"
+	"github.com/osauer/canary/v5/internal/risk"
+	"github.com/osauer/canary/v5/pkg/canaryrpc"
 )
 
 // Brief constants define the daemon methods and the bounded status, kind,

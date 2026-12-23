@@ -6,7 +6,7 @@ package ibkr
 import (
 	"testing"
 
-	"github.com/osauer/canary/v4/pkg/ibkr/twssim"
+	"github.com/osauer/canary/v5/pkg/ibkr/twssim"
 )
 
 // Canary's placeOrder encoder read back by the broker's own field table

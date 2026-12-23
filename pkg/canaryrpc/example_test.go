@@ -6,7 +6,7 @@ package canaryrpc_test
 import (
 	"fmt"
 
-	"github.com/osauer/canary/v4/pkg/canaryrpc"
+	"github.com/osauer/canary/v5/pkg/canaryrpc"
 )
 
 // An item of a Desk execution names exactly one source, a proposal or an

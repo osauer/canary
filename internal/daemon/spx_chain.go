@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/daemon/gammastore"
-	"github.com/osauer/canary/v4/internal/marketcal"
-	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
+	"github.com/osauer/canary/v5/internal/daemon/gammastore"
+	"github.com/osauer/canary/v5/internal/marketcal"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 // pickedExpiration carries one (date, trading-class, strikes) tuple

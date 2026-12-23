@@ -6,7 +6,7 @@ package ibkr
 import (
 	"log/slog"
 
-	"github.com/osauer/canary/v4/pkg/ibkr/internal/logging"
+	"github.com/osauer/canary/v5/pkg/ibkr/internal/logging"
 )
 
 // SetLogger installs a custom slog.Logger as the sink for all messages

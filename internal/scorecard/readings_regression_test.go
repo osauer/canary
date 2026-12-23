@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/edge"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/edge"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // One regression per defect found in the option readings on 2026-12-19.

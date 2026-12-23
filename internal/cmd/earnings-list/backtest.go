@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/breadth/spx"
-	"github.com/osauer/canary/v4/internal/earningsdates"
+	"github.com/osauer/canary/v5/internal/breadth/spx"
+	"github.com/osauer/canary/v5/internal/earningsdates"
 )
 
 // The bar a group's windows must pass before they could clear a rule. Each

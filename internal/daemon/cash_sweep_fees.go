@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // cashSweepFeeUpper uses only the exact draft's accepted broker WhatIf.

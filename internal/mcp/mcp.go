@@ -15,8 +15,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/dial"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/dial"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // ProtocolVersion is the MCP spec revision we advertise. 2025-03-26 is the

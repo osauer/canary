@@ -20,8 +20,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/osauer/canary/v4/internal/cli"
-	"github.com/osauer/canary/v4/internal/mcp"
+	"github.com/osauer/canary/v5/internal/cli"
+	"github.com/osauer/canary/v5/internal/mcp"
 )
 
 const defaultOutput = "docs/docs/reference/cli.md"

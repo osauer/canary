@@ -3,7 +3,7 @@
 
 package rpc
 
-import "github.com/osauer/canary/v4/pkg/canaryrpc"
+import "github.com/osauer/canary/v5/pkg/canaryrpc"
 
 // The owner's one-click mandate override from Desk's console.
 // policy.override stays

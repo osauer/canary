@@ -7,7 +7,7 @@ import (
 	"math"
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // The bucket cap uses the draft's bill units and limit, not a displayed

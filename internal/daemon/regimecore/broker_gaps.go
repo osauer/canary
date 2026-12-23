@@ -11,8 +11,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/osauer/canary/v4/internal/broker"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/broker"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // Gaps collects, during one fan-out, the regime inputs the broker

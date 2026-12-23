@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/risk"
+	"github.com/osauer/canary/v5/internal/risk"
 )
 
 // The order scenarios buy the 60-day call `add market` offers, whose delta

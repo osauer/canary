@@ -8,7 +8,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/marketcal"
+	"github.com/osauer/canary/v5/internal/marketcal"
 )
 
 // GatewayLogMarkets resolves the configured operating baseline. Empty means

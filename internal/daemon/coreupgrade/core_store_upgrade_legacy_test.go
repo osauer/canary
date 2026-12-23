@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/osauer/canary/v4/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
 )
 
 // A complete schema-4 authority can skip releases and upgrade directly to

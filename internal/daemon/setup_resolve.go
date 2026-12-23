@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/osauer/canary/v4/internal/broker"
+	"github.com/osauer/canary/v5/internal/broker"
 )
 
 // setupResolver is the broker surface for exact underlying identity.

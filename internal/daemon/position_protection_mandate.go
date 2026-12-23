@@ -7,8 +7,8 @@ import (
 	"context"
 	"math"
 
-	"github.com/osauer/canary/v4/internal/daemon/stateio"
-	"github.com/osauer/canary/v4/internal/rpc"
+	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // A mandate belongs to one owner-signed queue and its resulting broker order.
