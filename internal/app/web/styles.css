@@ -7260,10 +7260,15 @@ body:has(#alertsPanel[data-state="unknown"]) #alertAuthorityState {
   color: var(--pd-caption);
   font-size: 14px;
   line-height: 1.5;
+  padding: 16px;
+  background: var(--pd-tile-face);
+  border-radius: 16px;
 }
 
 .sync-strip {
   margin: 14px 0;
+  border-top: 1px solid var(--pd-hairline);
+  padding-top: 6px;
 }
 
 .sync-details {
@@ -7271,15 +7276,15 @@ body:has(#alertsPanel[data-state="unknown"]) #alertAuthorityState {
 }
 
 .sync-details > summary {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 12px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 12px;
+  gap: 4px 12px;
+  padding: 10px 0;
   list-style: none;
   min-height: 44px;
   color: var(--pd-caption);
   cursor: pointer;
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .sync-details > summary::-webkit-details-marker {
@@ -7288,7 +7293,27 @@ body:has(#alertsPanel[data-state="unknown"]) #alertAuthorityState {
 
 .sync-details > summary::after {
   content: "›";
-  font-size: 18px;
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: center;
+  font-size: 22px;
+}
+
+.sync-details[open] > summary::after {
+  transform: rotate(90deg);
+}
+
+.sync-details__title {
+  grid-column: 1;
+  color: var(--pd-readout);
+}
+
+.sync-details__health {
+  grid-column: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 13px;
 }
 
 .sync-strip:not(.sync-strip--degraded) .sync-details:not([open]) .sync-details__health {
@@ -7300,7 +7325,7 @@ body:has(#alertsPanel[data-state="unknown"]) #alertAuthorityState {
   flex-wrap: wrap;
   gap: 8px;
   padding: 0 0 12px;
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .sync-strip .sync-strip__time {
@@ -7339,17 +7364,6 @@ body:has(#alertsPanel[data-state="unknown"]) #alertAuthorityState {
 
 .sync-strip .sync-strip__version {
   color: var(--pd-caption);
-}
-
-@media (max-width: 360px) {
-  .underlying-book__head {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 142px;
-  }
-
-  .positions-sort select {
-    width: 142px;
-  }
 }
 
 /* Outcomes are comparable at a glance; benchmark evidence opens with the row. */
@@ -7393,7 +7407,6 @@ body:has(#alertsPanel[data-state="unknown"]) #alertAuthorityState {
 .alert-log .pd-alert:last-child { border-bottom: 0; }
 .alert-log .pd-alert > .pd-tile__bar { top: 16px; left: 0; right: auto; width: 3px; height: 24px; }
 .alerts-delivery-settings { display: block; min-height: 44px; padding: 0; border: 0; background: transparent; color: var(--pd-advisory); font-size: 14px; text-align: left; }
-.alerts-panel[data-state="unknown"] .empty-row { padding: 16px; background: var(--pd-tile-face); border-radius: 16px; }
 
 /* Shared gutters and a single label/status/chevron grammar for diagnostics. */
 #alertsPanel { padding: 0; }
@@ -7405,12 +7418,6 @@ body:has(#alertsPanel[data-state="unknown"]) #alertAuthorityState {
 #lampTestStamp { grid-column: 1; }
 #lampTestStamp .pd-stale-note { display: block; margin-top: 2px; }
 .pd-lamptest__stamp::after { content: "›"; grid-column: 2; grid-row: 1 / span 2; align-self: center; font-size: 22px; }
-.sync-strip { border-top: 1px solid var(--pd-hairline); padding-top: 6px; }
-.sync-details > summary { display: grid; grid-template-columns: minmax(0, 1fr) 12px; gap: 4px 12px; padding: 10px 0; font-size: 14px; }
-.sync-details__title { grid-column: 1; color: var(--pd-readout); }
-.sync-details__health { grid-column: 1; display: flex; flex-wrap: wrap; gap: 8px; font-size: 13px; }
-.sync-details > summary::after { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-size: 22px; }
-.sync-details[open] > summary::after { transform: rotate(90deg); }
 .edge-finding strong.is-private { font-size: 13px; letter-spacing: 0.06em; }
 
 #alertsPanel[data-state="unknown"]:has(#alertCount[hidden]) {
@@ -7432,12 +7439,20 @@ body:has(#alertsPanel[data-state="unknown"]) #alertAuthorityState {
 
 .workspace-heading__overline .panel-time,
 .panel-head .panel-time,
-.underlying-pnl-basis,
-.sync-details__body {
+.underlying-pnl-basis {
   font-size: 13px;
 }
 
 @media (max-width: 360px) {
+  .underlying-book__head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 142px;
+  }
+
+  .positions-sort select {
+    width: 142px;
+  }
+
   .underlying-row__summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .underlying-row__identity { grid-column: 1; padding-right: 20px; }
   .underlying-row__metric--quote { grid-column: 2; grid-row: 1; }
