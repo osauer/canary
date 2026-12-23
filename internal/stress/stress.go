@@ -22,13 +22,6 @@ var stressPolicy = risk.DefaultPolicy()
 
 const heldStressLimit = 5
 
-const (
-	stressEstablishedRegimeFingerprintVersion       = "regime-fp-v1"
-	stressEstablishedMarketEventsFingerprintVersion = "market-events-fp-v1"
-	stressEstablishedPolicyFingerprintVersion       = "canary-policy-fp-v1"
-	stressEstablishedOverallRowTitle                = "Portfolio canary"
-)
-
 // StressInput is the shared typed input contract defined by package rpc.
 type StressInput = rpc.StressInput
 
@@ -62,31 +55,18 @@ func ComputeStress(in StressInput) StressResult {
 	if now.IsZero() {
 		now = time.Now()
 	}
-	res := computeStress(in, now, stressSourceIssues(in, now), false)
-	established := computeStress(in, now, stressEstablishedSourceIssues(in, now), true)
-	projection := stressEstablishedAlertProjection(established)
-	res.EstablishedAlertProjection = &projection
-	return res
+	return computeStress(in, now, stressSourceIssues(in, now))
 }
 
-// computeStress owns the one Stress decision implementation. The established
-// mode freezes only the source-interpretation and source-health behavior that
-// existed at ad5b77b; account, positions, market clusters, Regime data quality,
-// and every underlying risk calculation continue through the same producer.
-func computeStress(in StressInput, now time.Time, sourceIssues []stressSourceIssue, established bool) StressResult {
+// computeStress owns the one Stress decision implementation.
+func computeStress(in StressInput, now time.Time, sourceIssues []stressSourceIssue) StressResult {
 	accountFingerprint := rpc.BuildAccountFingerprint(&in.Account)
 	positionsFingerprint := rpc.BuildPositionsFingerprint(&in.Positions, in.Account.NetLiquidation)
 	regimeFingerprint := in.Regime.Fingerprint
 	if regimeFingerprint.Key == "" {
 		regimeFingerprint = rpc.BuildRegimeFingerprint(&in.Regime)
 	}
-	if established {
-		regimeFingerprint = stressEstablishedRegimeFingerprint(in.Regime)
-	}
 	marketEventsFingerprint := stressRelevantMarketEventsFingerprint(in.Positions, in.MarketEvents)
-	if established {
-		marketEventsFingerprint = stressEstablishedMarketEventsFingerprint(in.MarketEvents)
-	}
 	sourceAsOf := StressSourceAsOf{Account: in.Account.AsOf, Positions: in.Positions.AsOf, Regime: in.Regime.AsOf, MarketEvents: in.MarketEvents.AsOf}
 	sourceFingerprints := StressSourceFingerprints{Account: &accountFingerprint, Positions: &positionsFingerprint, Regime: &regimeFingerprint}
 	if marketEventsFingerprint.Key != "" {
@@ -123,11 +103,7 @@ func computeStress(in StressInput, now time.Time, sourceIssues []stressSourceIss
 	}
 	res.Signals = stressSignals(res.Portfolio, in.Positions, res.Market, in.Regime)
 	res.Signals = stressApplySourceBlocks(res.Signals, sourceIssues)
-	if established {
-		res.Signals = append(res.Signals, stressEstablishedSourceDataQualitySignals(sourceIssues)...)
-	} else {
-		res.Signals = append(res.Signals, stressSourceDataQualitySignals(sourceIssues)...)
-	}
+	res.Signals = append(res.Signals, stressSourceDataQualitySignals(sourceIssues)...)
 	res.MarketConfirmation = stressMarketConfirmation(res.Market)
 	res.PortfolioFit = stressPortfolioFit(res.Portfolio, res.Signals)
 	res.PortfolioAlertRelevant = new(stressPortfolioAlertRelevant(&res))
@@ -141,12 +117,8 @@ func computeStress(in StressInput, now time.Time, sourceIssues []stressSourceIss
 	overall := stressOverallRow(res.Direction, res.Severity, res.Summary, res.Market, res.Portfolio)
 	res.Rows = append([]StressRow{overall}, rows...)
 	res.Warnings = stressWarnings(res.Market, in.Regime, now)
-	if established {
-		res.SourceHealth = stressEstablishedSourceHealth(in, now, accountFingerprint, positionsFingerprint, regimeFingerprint, marketEventsFingerprint, res.InputHealth, res.Market)
-	} else {
-		res.Warnings = append(res.Warnings, stressMarketEventWarnings(sourceIssues)...)
-		res.SourceHealth = stressSourceHealth(in, now, accountFingerprint, positionsFingerprint, regimeFingerprint, marketEventsFingerprint, res.InputHealth, res.Market)
-	}
+	res.Warnings = append(res.Warnings, stressMarketEventWarnings(sourceIssues)...)
+	res.SourceHealth = stressSourceHealth(in, now, accountFingerprint, positionsFingerprint, regimeFingerprint, marketEventsFingerprint, res.InputHealth, res.Market)
 	res.Fingerprint = rpc.BuildStressFingerprint(&res)
 	return res
 }
@@ -200,57 +172,6 @@ func stressRelevantMarketEventsFingerprint(pos rpc.PositionsResult, events rpc.M
 	return rpc.BuildMarketEventsFingerprint(&filtered)
 }
 
-// stressEstablishedMarketEventsFingerprint keeps the exact pre-v2
-// MarketEvents source projection used by established delivery. New typed
-// failure details are stripped, but every v1 source-health bucket remains;
-// changing that projection under the same v1 label would break dedupe and
-// recovery continuity.
-func stressEstablishedMarketEventsFingerprint(events rpc.MarketEventsResult) rpc.Fingerprint {
-	if !stressHasMarketEventsInput(events) {
-		return rpc.Fingerprint{}
-	}
-	if events.Fingerprint.Key != "" && len(events.BorrowFeeCoverage) == 0 && !stressSourceHealthHasTypedFailure(events.SourceHealth) {
-		fingerprint := events.Fingerprint
-		fingerprint.Version = stressEstablishedMarketEventsFingerprintVersion
-		return fingerprint
-	}
-	filtered := events
-	filtered.Fingerprint = rpc.Fingerprint{}
-	filtered.BorrowFeeCoverage = nil
-	filtered.SourceHealth = slices.Clone(filtered.SourceHealth)
-	for i := range filtered.SourceHealth {
-		filtered.SourceHealth[i].LastFailure = nil
-	}
-	fingerprint := rpc.BuildMarketEventsFingerprint(&filtered)
-	fingerprint.Version = stressEstablishedMarketEventsFingerprintVersion
-	return fingerprint
-}
-
-func stressEstablishedRegimeFingerprint(regime rpc.RegimeSnapshotResult) rpc.Fingerprint {
-	if regime.Fingerprint.Key != "" && !stressSourceHealthHasTypedFailure(regime.SourceHealth) {
-		fingerprint := regime.Fingerprint
-		fingerprint.Version = stressEstablishedRegimeFingerprintVersion
-		return fingerprint
-	}
-	regime.Fingerprint = rpc.Fingerprint{}
-	regime.SourceHealth = slices.Clone(regime.SourceHealth)
-	for i := range regime.SourceHealth {
-		regime.SourceHealth[i].LastFailure = nil
-	}
-	fingerprint := rpc.BuildRegimeFingerprint(&regime)
-	fingerprint.Version = stressEstablishedRegimeFingerprintVersion
-	return fingerprint
-}
-
-func stressSourceHealthHasTypedFailure(health []rpc.SourceHealth) bool {
-	for _, source := range health {
-		if source.LastFailure != nil {
-			return true
-		}
-	}
-	return false
-}
-
 func stressRelevantMarketEvents(pos rpc.PositionsResult, events rpc.MarketEventsResult) rpc.MarketEventsResult {
 	if stressHasShortStockExposure(pos) {
 		return events
@@ -264,45 +185,6 @@ func stressRelevantMarketEvents(pos rpc.PositionsResult, events rpc.MarketEvents
 		return stressMarketEventBorrowSource(stressMarketEventSourceName(warning.Scope + " " + warning.Code))
 	})
 	return filtered
-}
-
-func stressEstablishedAlertProjection(result StressResult) rpc.EstablishedAlertProjection {
-	portfolioRelevant := result.PortfolioAlertRelevant != nil && *result.PortfolioAlertRelevant
-	actionEligible := severityRankAtLeast(result.Severity, risk.SeverityAct) ||
-		result.Action == stressActionDefend ||
-		result.Action == stressActionRebalance ||
-		result.Action == stressActionConfirmInputs
-	occurrenceEligible := portfolioRelevant &&
-		(severityRankAtLeast(result.Severity, risk.SeverityWatch) || actionEligible)
-	return rpc.EstablishedAlertProjection{
-		SchemaVersion:        rpc.EstablishedAlertProjectionSchemaVersion,
-		CanonicalFingerprint: stressEstablishedAlertFingerprint(result),
-		OccurrenceEligible:   occurrenceEligible,
-		ActOnlyEligible:      occurrenceEligible && actionEligible,
-		Action:               result.Action,
-		MarketConfirmation:   result.MarketConfirmation,
-		Severity:             result.Severity,
-		PortfolioRelevant:    portfolioRelevant,
-	}
-}
-
-// stressEstablishedAlertFingerprint retains the exact semantic projection
-// hashed before the sensor rename. The current Stress result remains wholly
-// Stress-labelled; only this compatibility copy restores the two renamed
-// values that participate in the frozen key.
-func stressEstablishedAlertFingerprint(result StressResult) rpc.Fingerprint {
-	compatibility := result
-	compatibility.PolicyFingerprint.Version = stressEstablishedPolicyFingerprintVersion
-	compatibility.Rows = slices.Clone(result.Rows)
-	if len(compatibility.Rows) > 0 {
-		// computeStress always prepends the producer-owned overall row.
-		compatibility.Rows[0].Title = stressEstablishedOverallRowTitle
-	}
-	fingerprint := rpc.BuildStressFingerprint(&compatibility)
-	return rpc.Fingerprint{
-		Version: rpc.EstablishedStressFingerprintVersion,
-		Key:     fingerprint.Key,
-	}
 }
 
 // summarizeStressPortfolioWith summarizes the book and attaches the
@@ -2721,25 +2603,6 @@ func stressSourceIssues(in StressInput, now time.Time) []stressSourceIssue {
 	return issues
 }
 
-// stressEstablishedSourceIssues is the exact ad5b77b source-decision
-// boundary. In particular, a missing account timestamp, Regime authority
-// health, and MarketEvents required-source health were not delivery inputs.
-// Keep this frozen unless the operator explicitly approves a new established
-// Stress paging policy.
-func stressEstablishedSourceIssues(in StressInput, now time.Time) []stressSourceIssue {
-	issues := []stressSourceIssue{}
-	if stressSourceStale(in.Account.AsOf, now) {
-		issues = append(issues, stressSourceIssue{Source: "account", Status: rpc.RegimeStatusStale, Reason: "account snapshot stale"})
-	}
-	switch {
-	case in.Positions.AsOf.IsZero() && in.Account.NetLiquidation > 0:
-		issues = append(issues, stressSourceIssue{Source: "positions", Status: rpc.RegimeStatusUnavailable, Reason: "positions snapshot never fetched"})
-	case stressSourceStale(in.Positions.AsOf, now):
-		issues = append(issues, stressSourceIssue{Source: "positions", Status: rpc.RegimeStatusStale, Reason: "positions snapshot stale"})
-	}
-	return issues
-}
-
 func stressRegimeAuthorityIssue(regime rpc.RegimeSnapshotResult) (stressSourceIssue, bool) {
 	if regime.AuthorityHealth == nil {
 		return stressSourceIssue{}, false
@@ -3075,30 +2938,6 @@ func stressSourceDataQualitySignals(issues []stressSourceIssue) []risk.Signal {
 	}}
 }
 
-// stressEstablishedSourceDataQualitySignals preserves the exact classified
-// signal fields hashed by the established Stress compatibility projection.
-func stressEstablishedSourceDataQualitySignals(issues []stressSourceIssue) []risk.Signal {
-	if len(issues) == 0 {
-		return nil
-	}
-	blockedBy := []string{}
-	for _, issue := range issues {
-		blockedBy = appendUniqueString(blockedBy, issue.Source)
-	}
-	observed := float64(len(blockedBy))
-	return []risk.Signal{{
-		ID:               risk.SignalRiskDataDegraded,
-		Direction:        risk.DirectionDataQuality,
-		Severity:         risk.SeverityWatch,
-		Metric:           "stale_sources",
-		Observed:         &observed,
-		Evidence:         "stale sources: " + strings.Join(blockedBy, ","),
-		Confidence:       "medium-low",
-		ConfidenceImpact: "requires fresh account/position source before acting on dependent signals",
-		BlockedBy:        blockedBy,
-	}}
-}
-
 func signalSeverityRank(s risk.SignalSeverity) int {
 	switch s {
 	case risk.SeverityUrgent:
@@ -3250,73 +3089,6 @@ func stressRegimeWarningCluster(w rpc.RegimeWarning) string {
 	default:
 		return ""
 	}
-}
-
-// stressEstablishedSourceHealth preserves the exact ad5b77b source-health
-// projection that participates in the established Stress fingerprint. New authority and
-// required-source interpretations stay on the main Stress result only.
-func stressEstablishedSourceHealth(in StressInput, now time.Time, accountFP, positionsFP, regimeFP, marketEventsFP rpc.Fingerprint, inputHealth string, m StressMarketSummary) []rpc.SourceHealth {
-	out := []rpc.SourceHealth{
-		stressAccountSourceHealth(in.Account, now, accountFP),
-		stressTimedSourceHealth("positions", in.Positions.AsOf, now, positionsFP, stressPositionsSourceStatus(in.Positions, now), stressPositionsSourceConfidence(in.Positions)),
-		stressEstablishedRegimeSourceHealth(in.Regime.AsOf, now, regimeFP, stressInputHealthConfidence(inputHealth), m),
-	}
-	if stressHasMarketEventsInput(in.MarketEvents) {
-		out = append(out, stressEstablishedMarketEventsSourceHealth(in.Positions, in.MarketEvents, now, marketEventsFP))
-	}
-	return out
-}
-
-func stressEstablishedRegimeSourceHealth(asOf, now time.Time, fp rpc.Fingerprint, dataConfidence string, m StressMarketSummary) rpc.SourceHealth {
-	status := rpc.RegimeStatusOK
-	notes := []string{}
-	if len(m.StaleClusters) > 0 {
-		notes = append(notes, "stale clusters: "+strings.Join(m.StaleClusters, ","))
-	}
-	if len(m.DegradedClusters) > 0 {
-		notes = append(notes, "degraded clusters: "+strings.Join(m.DegradedClusters, ","))
-	}
-	if len(m.PartialClusters) > 0 || len(m.AmbiguousClusters) > 0 {
-		notes = append(notes, stressAmbiguityEvidence(m))
-	}
-	switch {
-	case len(m.PartialClusters) > 0 || len(m.AmbiguousClusters) > 0:
-		status = "partial"
-	case len(m.DegradedClusters) > 0:
-		status = "degraded"
-	case len(m.StaleClusters) > 0:
-		status = rpc.RegimeStatusStale
-	}
-	health := stressTimedSourceHealth("regime", asOf, now, fp, status, dataConfidence)
-	health.Notes = notes
-	return health
-}
-
-func stressEstablishedMarketEventsSourceHealth(pos rpc.PositionsResult, events rpc.MarketEventsResult, now time.Time, fp rpc.Fingerprint) rpc.SourceHealth {
-	events = stressRelevantMarketEvents(pos, events)
-	status := rpc.RegimeStatusOK
-	confidence := "medium"
-	notes := []string{}
-	if len(events.Flags) > 0 {
-		notes = append(notes, fmt.Sprintf("%d active/recent market-event flags", len(events.Flags)))
-	}
-	if len(events.WarningDetails) > 0 {
-		status = "degraded"
-		confidence = "medium-low"
-		notes = append(notes, "one or more market-event sources are unavailable")
-	}
-	for _, health := range events.SourceHealth {
-		switch health.Status {
-		case rpc.SourceStatusUnknown, rpc.SourceStatusStale, rpc.SourceStatusDegraded, rpc.RegimeStatusError, rpc.RegimeStatusUnavailable:
-			if status == rpc.RegimeStatusOK {
-				status = "degraded"
-				confidence = "medium-low"
-			}
-		}
-	}
-	health := stressTimedSourceHealth("market_events", events.AsOf, now, fp, status, confidence)
-	health.Notes = notes
-	return health
 }
 
 func stressSourceHealth(in StressInput, now time.Time, accountFP, positionsFP, regimeFP, marketEventsFP rpc.Fingerprint, inputHealth string, m StressMarketSummary) []rpc.SourceHealth {

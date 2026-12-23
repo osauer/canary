@@ -501,27 +501,32 @@ func TestHYGSPYIndicatorShowsGapAndProvisionalConfirmation(t *testing.T) {
 // coincidence, with one arm ("degraded") unreachable.
 func TestStressMarketEventsSourceHealthEscalatesOnStaleSource(t *testing.T) {
 	t.Parallel()
+	pos := rpc.PositionsResult{Stocks: []rpc.PositionView{{Symbol: "AAPL", Quantity: 100}}}
 	for _, status := range []string{rpc.SourceStatusUnknown, rpc.SourceStatusStale, rpc.SourceStatusDegraded} {
 		events := rpc.MarketEventsResult{
-			AsOf: stressTestNow.Add(-time.Minute),
-			SourceHealth: []rpc.SourceHealth{{
-				Source: "market_events",
-				Status: status,
-				AsOf:   stressTestNow.Add(-time.Minute),
-			}},
+			AsOf:    stressTestNow.Add(-time.Minute),
+			Symbols: []string{"AAPL"},
+			SourceHealth: []rpc.SourceHealth{
+				{Source: "reg_sho_threshold", Status: status, AsOf: stressTestNow.Add(-time.Minute)},
+				{Source: "trading_halts", Status: rpc.SourceStatusOK, AsOf: stressTestNow.Add(-time.Minute)},
+			},
 		}
-		health := stressEstablishedMarketEventsSourceHealth(rpc.PositionsResult{}, events, stressTestNow, rpc.Fingerprint{})
-		if health.Status != "degraded" {
-			t.Fatalf("source status %q: market_events health = %q, want degraded", status, health.Status)
+		health := stressMarketEventsSourceHealth(pos, events, stressTestNow, rpc.Fingerprint{})
+		if health.Status == rpc.SourceStatusOK {
+			t.Fatalf("source status %q: market_events health = %q, want escalated non-ok status", status, health.Status)
 		}
 	}
 
-	healthy := stressEstablishedMarketEventsSourceHealth(rpc.PositionsResult{}, rpc.MarketEventsResult{
-		AsOf:         stressTestNow.Add(-time.Minute),
-		SourceHealth: []rpc.SourceHealth{{Source: "market_events", Status: rpc.SourceStatusOK, AsOf: stressTestNow.Add(-time.Minute)}},
+	healthy := stressMarketEventsSourceHealth(pos, rpc.MarketEventsResult{
+		AsOf:    stressTestNow.Add(-time.Minute),
+		Symbols: []string{"AAPL"},
+		SourceHealth: []rpc.SourceHealth{
+			{Source: "reg_sho_threshold", Status: rpc.SourceStatusOK, AsOf: stressTestNow.Add(-time.Minute)},
+			{Source: "trading_halts", Status: rpc.SourceStatusOK, AsOf: stressTestNow.Add(-time.Minute)},
+		},
 	}, stressTestNow, rpc.Fingerprint{})
-	if healthy.Status != rpc.RegimeStatusOK {
-		t.Fatalf("healthy source: market_events health = %q, want ok", healthy.Status)
+	if healthy.Status != rpc.SourceStatusOK {
+		t.Fatalf("healthy source: market_events health = %q, want %q", healthy.Status, rpc.SourceStatusOK)
 	}
 }
 

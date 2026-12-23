@@ -97,7 +97,7 @@ bucket, prose and rendering order must never move the key.
 |---|---|---|
 | `regime.snapshot` | `regime-fp-v2` | Bands and statuses, cluster counts, lifecycle stage, severity and readiness, warning codes, source-health buckets, typed failure codes. A nested `lifecycle.fingerprint` changes only on a lifecycle transition. |
 | `market_events.snapshot` | `market-events-fp-v3` | Requested symbols, flag categories and statuses, source-health buckets, and the borrow-fee coverage identity. |
-| `stress.snapshot` | `stress-fp-v2` | Policy, action, market confirmation, portfolio fit, input health, severity, drivers, and the account, positions, regime and market-event source fingerprints. `established_alert_projection` keeps `stress-fp-v1` so alert delivery stays continuous. |
+| `stress.snapshot` | `stress-fp-v2` | Policy, action, market confirmation, portfolio fit, input health, severity, drivers, and the account, positions, regime and market-event source fingerprints. |
 | `rules.snapshot` | `rulebook-fp-v8` | The active rulebook model, not its verdicts: it changes when a rule or threshold changes. Each journaled transition records it as `policy_fingerprint`. |
 
 ## Market events
