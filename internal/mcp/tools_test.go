@@ -683,3 +683,25 @@ func TestInstrumentSchemaIsAdditive(t *testing.T) {
 		}
 	}
 }
+
+// A profile that names a tool which does not exist would offer fewer tools
+// than it lists, and nothing would say so.
+func TestProfilesNameOnlyToolsThatExist(t *testing.T) {
+	for _, profile := range []Profile{ProfileMonitor, ProfileDesk} {
+		names := profileToolNames(profile)
+		if len(names) == 0 {
+			t.Errorf("%s: no tools", profile)
+		}
+		for _, name := range names {
+			tool, ok := lookupTool(name)
+			if !ok {
+				t.Errorf("%s: %s is not a tool", profile, name)
+			} else if tool.ReadOnlyHint != nil && !*tool.ReadOnlyHint {
+				t.Errorf("%s: %s is not read-only", profile, name)
+			}
+		}
+		if got := len((&Server{profile: profile}).visibleTools()); got != len(names) {
+			t.Errorf("%s offers %d tools, names %d", profile, got, len(names))
+		}
+	}
+}

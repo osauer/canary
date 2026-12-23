@@ -703,19 +703,26 @@ func lookupTool(name string) (Tool, bool) {
 	return Tool{}, false
 }
 
-func (s *Server) visibleTools() []Tool {
-	var names []string
-	switch s.profile {
+// profileToolNames lists the tools a reduced profile offers; nil means all.
+func profileToolNames(profile Profile) []string {
+	switch profile {
 	case ProfileMonitor:
-		names = []string{"canary_brief", "canary_status"}
+		return []string{"canary_brief", "canary_status"}
 	case ProfileDesk:
-		names = []string{
+		return []string{
 			"canary_brief", "canary_status", "canary_account", "canary_positions",
-			"canary_portfolio", "canary_quote", "canary_regime", "canary_rules",
-			"canary_stress", "canary_orders", "canary_proposals", "canary_opportunities",
+			"canary_portfolio", "canary_market", "canary_regime", "canary_rules",
+			"canary_stress", "canary_orders_open", "canary_proposals", "canary_opportunities",
 			"canary_edge", "canary_data_health",
 		}
 	default:
+		return nil
+	}
+}
+
+func (s *Server) visibleTools() []Tool {
+	names := profileToolNames(s.profile)
+	if names == nil {
 		return Tools
 	}
 	out := make([]Tool, 0, len(names))

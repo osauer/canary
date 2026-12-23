@@ -52,13 +52,17 @@ In `canary_rules`, a rule without clean inputs is `unknown`, never `pass`.
 When `policy_status.review` is `unreviewed`, the limits are Canary's defaults
 that you have not reviewed, not numbers you approved.
 
-## Monitor profile
+## Smaller tool sets
 
 ```sh
 canary mcp --profile monitor
+canary mcp --profile desk
 ```
 
-This low-token profile exposes only `canary_brief` and `canary_status`.
+`monitor` uses the fewest tokens and offers only `canary_brief` and
+`canary_status`. `desk` offers 14 read-only tools for daily questions about the
+account, positions, market, rules, stress, open orders and proposals. Without
+`--profile` the assistant gets every tool.
 
 ## What an agent cannot do
 
