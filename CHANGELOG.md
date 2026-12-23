@@ -2,6 +2,39 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
+## v4.5.0 — 2026-12-23 20:35 CET
+
+### What's new
+
+- Canary now shows when a company is expected to report if no source gives a current date. Nasdaq refuses automated readers and IBKR's Wall Street Horizon calendar needs a paid subscription; without either, four trading rules could only read unknown (#149). For a US-listed holding without a current date, Canary takes the day the company announced the same quarter last year, adds 52 weeks and shows a window from about two weeks before to at least two weeks after. The window is marked as expected, not announced, and a published date always replaces it. Some companies get none, such as foreign companies without quarterly reports and recent listings.
+- An expected date can only warn. It can move rules 6, 7, 8 and 20 from unknown to watch, never to pass or act, and it does not let an option count as protection. An order preview can carry the same warning. No limit changed.
+- The past announcements come from SEC filings, in one file on the project website that is rebuilt from Tuesday to Saturday with the previous day's filings. While a holding needs it, Canary downloads the whole file about once a day and looks up your holdings on your own machine, so the request does not say what you hold. `canary rules` and the app show the expected dates; `canary data health` shows how recent the file is.
+- `canary mcp --profile desk` offers an AI assistant 14 read-only tools for the account, positions, market, rules, stress, open orders and proposals. It is smaller than the default set and larger than `monitor`, which has two tools.
+- An AI assistant can now run up to four read-only Canary tools at the same time; before, they ran one after another. Tools that change something still run one at a time. The list of tools it has to load is about 30% smaller.
+
+### Fixed
+
+- A new Wall Street Horizon subscription could go unnoticed for up to a day. Canary now asks IBKR again every hour.
+- The rules and the data health report could show an old earnings error for a holding that no longer reports earnings.
+- In the app, open rows closed and the keyboard focus was lost about once a second. Panels are now redrawn only when there is new data. If the connection drops, figures that get old are marked stale as before.
+- An alert from rule 20, premium at risk near earnings, never reached the phone and showed as "Alert unavailable" in the app. It now has its own text. The other earnings alerts now also say when an event only may happen, because the date can be an expected one.
+- `canary edge levels --days` stopped with "flag provided but not defined" instead of printing one line per stock and day.
+- On the command line, words placed after `--` were still read as options.
+- `canary edge levels` could print a result although some of the broker statements behind it could not be read. It now reports the error.
+- Columns with amounts in currencies such as the euro or yen were out of line in the terminal.
+- With moomoo OpenD, a new holding could stay on slower snapshot prices when two updates ran at the same moment.
+- When Canary stopped, background work could still be running while its database closed. It now waits for that work first.
+
+### Security
+
+- The relay behind remote access (`canary app --remote`) let anyone who knew your relay address replace the key your Mac connects with, and so take your Mac's place at that address. The relay now refuses this. The hosted relay already runs the fix, whichever version you use. If you run your own relay, deploy it again.
+
+### Changed
+
+- `canary stress --json` no longer contains `established_alert_projection`, a second copy of the result that Canary no longer used. A script that reads it can use the main fields instead.
+- The `npx @osauer/canary-mcp` launcher stops a download larger than 128 MB.
+- Go programs can test for a client ID that is already in use with `ibkr.ErrClientIDInUse`.
+
 ## v4.4.1 — 2026-12-22 21:23 CET
 
 ### What's new
