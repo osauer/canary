@@ -386,3 +386,106 @@ test("malformed percent-encoding in route cookie fails closed without throwing U
   }), env);
   assert.equal(res.status, 400);
 });
+
+test("external requests to /internal/register cannot reach or overwrite a route token", async () => {
+  const { env, sessions } = fakeEnv();
+  const first = await worker.fetch(new Request("https://relay.example/api/register", { method: "POST" }), env);
+  assert.equal(first.status, 200);
+  const route = await first.json();
+  const originalToken = route.connector_token;
+
+  for (const request of [
+    new Request(`https://relay.example/internal/register?remote=${encodeURIComponent(route.route_id)}`, {
+      method: "POST",
+      body: JSON.stringify({ token: "attacker", expires_at: "2099-01-01T00:00:00Z", resume: false }),
+    }),
+    new Request(`https://relay.example/internal/register?remote=${encodeURIComponent(route.route_id)}`, {
+      method: "POST",
+      body: JSON.stringify({ token: "attacker", expires_at: "2099-01-01T00:00:00Z", resume: true }),
+    }),
+    new Request("https://relay.example/internal/register", {
+      method: "POST",
+      headers: { Cookie: `ibkr_remote_route=${route.route_id}` },
+      body: JSON.stringify({ token: "attacker", expires_at: "2099-01-01T00:00:00Z", resume: false }),
+    }),
+  ]) {
+    const res = await worker.fetch(request, env);
+    assert.equal(res.status, 404);
+  }
+
+  const session = sessions.get(route.route_id);
+  assert.equal(await session.state.storage.get("connector_token"), originalToken);
+});
+
+test("RelaySession refuses token overwrite even when resume is false", async () => {
+  const state = fakeState({
+    connector_token: "good-token",
+    expires_at: new Date(Date.now() + DAY_MS).toISOString(),
+  });
+  const session = new RelaySession(state, {});
+  const res = await session.fetch(new Request("https://relay.example/internal/register", {
+    method: "POST",
+    body: JSON.stringify({
+      token: "attacker-token",
+      expires_at: "2099-01-01T00:00:00Z",
+      resume: false,
+    }),
+  }));
+  assert.equal(res.status, 401);
+  assert.equal(state.data.get("connector_token"), "good-token");
+});
+
+test("forward rejects request bodies exceeding the 1 MiB ceiling", async () => {
+  const state = fakeState({
+    connector_token: "tok",
+    expires_at: new Date(Date.now() + DAY_MS).toISOString(),
+  });
+  const session = new RelaySession(state, {});
+  session.connector = { send() { assert.fail("oversized body must not be sent"); }, close() {} };
+  const oversized = new Uint8Array(1024 * 1024 + 1);
+  const res = await session.fetch(new Request("https://relay.example/api/upload", {
+    method: "POST",
+    body: oversized,
+  }));
+  assert.equal(res.status, 413);
+});
+
+test("recovery page includes CSP and validates stored route id before redirect", async () => {
+  const { env } = fakeEnv();
+  const res = await worker.fetch(new Request("https://relay.example/", {
+    headers: { Accept: "text/html" },
+  }), env);
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("Content-Security-Policy") || "", /default-src 'none'/);
+  const html = await res.text();
+  assert.match(html, /\^r_\[A-Za-z0-9_-\]\{16,128\}\$/);
+});
+
+test("concurrent connector chunks flush in order before response_end closes the stream", async () => {
+  const state = fakeState({ expires_at: new Date(Date.now() + DAY_MS).toISOString() });
+  const session = new RelaySession(state, {});
+  const frames = [];
+  session.connector = {
+    send(raw) {
+      frames.push(JSON.parse(raw));
+    },
+    close() {},
+  };
+  const forwarded = session.fetch(new Request("https://relay.example/api/bootstrap"));
+  await waitFor(() => session.inflight.size === 1);
+  const id = frames[0].id;
+  await session.handleConnectorMessage(JSON.stringify({
+    type: "response_start",
+    id,
+    status: 200,
+    headers: { "content-type": ["text/plain"] },
+  }));
+  const response = await forwarded;
+  const bodyPromise = response.text();
+  // Fire two chunks and end without awaiting between them.
+  const p1 = session.handleConnectorMessage(JSON.stringify({ type: "response_chunk", id, body: btoa("hello ") }));
+  const p2 = session.handleConnectorMessage(JSON.stringify({ type: "response_chunk", id, body: btoa("world") }));
+  const p3 = session.handleConnectorMessage(JSON.stringify({ type: "response_end", id }));
+  await Promise.all([p1, p2, p3]);
+  assert.equal(await bodyPromise, "hello world");
+});

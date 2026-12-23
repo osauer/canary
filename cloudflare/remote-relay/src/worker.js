@@ -11,6 +11,7 @@ const ROUTE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 // local device authentication, so it uses the browser's 400-day maximum age.
 const ROUTE_COOKIE_MAX_AGE_S = 400 * 24 * 60 * 60;
 const ROUTE_ID_RE = /^r_[A-Za-z0-9_-]{16,128}$/;
+const MAX_FORWARD_BODY_BYTES = 1024 * 1024;
 
 export default {
   async fetch(request, env) {
@@ -18,7 +19,11 @@ export default {
     if (url.pathname === "/healthz") {
       return json({ ok: true, service: "ibkr-remote-relay" });
     }
-    if (url.pathname === "/api/register" && request.method === "POST") {
+    if (url.pathname === "/internal" || url.pathname.startsWith("/internal/")) {
+      return json({ error: "not found" }, 404);
+    }
+    if (url.pathname === "/api/register") {
+      if (request.method !== "POST") return json({ error: "method not allowed" }, 405);
       return registerRoute(request, env);
     }
     if (url.pathname === "/api/connect") {
@@ -65,7 +70,11 @@ function wantsHTML(request) {
 function htmlPage(body, status = 200) {
   return new Response(body, {
     status,
-    headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    },
   });
 }
 
@@ -78,7 +87,7 @@ function recoveryPage() {
 <p id="msg">Reconnecting to your Mac…</p>
 <script>
   const route = localStorage.getItem("ibkrRemoteRoute");
-  if (route) {
+  if (route && /^r_[A-Za-z0-9_-]{16,128}$/.test(route)) {
     location.replace("/?remote=" + encodeURIComponent(route));
   } else {
     document.getElementById("msg").textContent =
@@ -114,9 +123,20 @@ export class RelaySession {
   async fetch(request) {
     const url = new URL(request.url);
     if (url.pathname === "/internal/register" && request.method === "POST") {
-      const body = await request.json();
+      let body;
+      try {
+        body = await request.json();
+      } catch {
+        return json({ error: "invalid register payload" }, 400);
+      }
+      if (!body || typeof body.token !== "string" || body.token.length === 0 ||
+          typeof body.expires_at !== "string" || !Number.isFinite(Date.parse(body.expires_at))) {
+        return json({ error: "invalid register payload" }, 400);
+      }
       const existing = await this.state.storage.get(CONNECTOR_TOKEN_KEY);
-      if (body.resume && existing && !tokensEqual(existing, body.token)) {
+      // Never overwrite an already-registered route token without proving it,
+      // regardless of whether the caller set resume=true or resume=false.
+      if (existing && !tokensEqual(existing, body.token)) {
         return json({ error: "unauthorized route resume" }, 401);
       }
       // A token-matched resume always revives the route, even past its expiry;
@@ -164,7 +184,8 @@ export class RelaySession {
     if (!this.connector) return json({ error: "Mac relay connector offline" }, 503);
     if (request.signal?.aborted) return json({ error: "client disconnected" }, 499);
     const id = crypto.randomUUID();
-    const body = await request.arrayBuffer();
+    const body = await readBoundedBody(request, MAX_FORWARD_BODY_BYTES);
+    if (body === null) return json({ error: "request body too large" }, 413);
     if (request.signal?.aborted) return json({ error: "client disconnected" }, 499);
     const { readable, writable } = new TransformStream();
     const writer = writable.getWriter();
@@ -177,6 +198,7 @@ export class RelaySession {
         resolve,
         readable,
         writer,
+        writeChain: Promise.resolve(),
         started: false,
         sent: false,
         connector,
@@ -193,7 +215,7 @@ export class RelaySession {
         method: request.method,
         path: requestPath(request.url),
         headers: headerMap(request.headers),
-        body: bytesToBase64(new Uint8Array(body)),
+        body: bytesToBase64(body),
       }));
       const pending = this.inflight.get(id);
       if (pending) pending.sent = true;
@@ -227,21 +249,28 @@ export class RelaySession {
     }
     if (frame.type === "response_chunk") {
       if (!pending.started) return;
-      try {
-        await pending.writer.write(base64ToBytes(frame.body || ""));
-      } catch {
-        // The phone may have disconnected while this write was pending.
-      }
+      const chunk = base64ToBytes(frame.body || "");
+      pending.writeChain = pending.writeChain.then(async () => {
+        try {
+          await pending.writer.write(chunk);
+        } catch {
+          // The phone may have disconnected while this write was pending.
+        }
+      });
+      await pending.writeChain;
       return;
     }
     if (frame.type === "response_end") {
       const finished = this.takeInflight(frame.id);
       if (!finished) return;
-      try {
-        await finished.writer.close();
-      } catch {
-        // A concurrent phone disconnect already aborted the stream.
-      }
+      finished.writeChain = finished.writeChain.then(async () => {
+        try {
+          await finished.writer.close();
+        } catch {
+          // A concurrent phone disconnect already aborted the stream.
+        }
+      });
+      await finished.writeChain;
       return;
     }
     if (frame.type === "response_error") {
@@ -255,11 +284,14 @@ export class RelaySession {
           headers: { "Content-Type": "application/json" },
         }));
       } else {
-        try {
-          await failed.writer.abort(frame.error || "relay error");
-        } catch {
-          // A concurrent phone disconnect already aborted the stream.
-        }
+        failed.writeChain = failed.writeChain.then(async () => {
+          try {
+            await failed.writer.abort(frame.error || "relay error");
+          } catch {
+            // A concurrent phone disconnect already aborted the stream.
+          }
+        });
+        await failed.writeChain;
       }
     }
   }
@@ -363,6 +395,36 @@ function json(body, status = 200) {
     status,
     headers: { "Content-Type": "application/json" },
   });
+}
+
+async function readBoundedBody(request, maxBytes) {
+  const declared = Number(request.headers.get("Content-Length") || "");
+  if (Number.isFinite(declared) && declared > maxBytes) return null;
+  if (!request.body) return new Uint8Array(0);
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
 }
 
 function requestPath(rawURL) {
