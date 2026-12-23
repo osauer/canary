@@ -119,7 +119,7 @@ function setRegimeStressExpansion(which, open) {
     state.stressDetailOpen = open;
   }
   renderRegimePanel(state.snapshot || {});
-  renderStressDetail(state.snapshot?.stress || {});
+  renderStressDetail(state.snapshot?.stress || {}, state.snapshot || {});
   if (open) {
     $(which === "regime" ? "regimeDetailPanel" : "stressDetailPanel")?.scrollIntoView({ block: "nearest" });
   }
@@ -166,7 +166,7 @@ function setAccountOverviewExpansion(open) {
 
 function setProtectionExpansion(open) {
   state.protectionOpen = Boolean(open);
-  renderProtectionPanel(state.snapshot?.proposals || {}, state.snapshot?.auto_trade || {});
+  renderProtectionPanel(state.snapshot?.proposals || {}, state.snapshot?.auto_trade || {}, state.snapshot?.market_events || {});
 }
 
 function setOpportunitiesExpansion(open) {

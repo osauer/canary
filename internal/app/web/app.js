@@ -125,24 +125,18 @@ async function main() {
   if (params.has("tab") || params.has("notice")) history.replaceState({}, "", location.pathname || "/");
   resetViewportScroll();
   setupMarketSelect();
-  setupBottomTabs();
   setupLiveRefreshLoop();
 }
 
 function setupLiveRefreshLoop() {
   setInterval(() => {
+    if (typeof document !== "undefined" && document.hidden) return;
     const snap = state.snapshot || {};
     renderTopbar(snap);
     renderSyncStrip(snap);
-    // The brief re-renders on every SSE event; re-rendering it on the 1s
-    // tick as well replaced its topic buttons mid-tap for no fresher data.
-    if (state.snapshot) {
-      renderAccountPanel(snap.account || {}, snap.positions || {}, snap.stress || {});
-      renderUnderlyings(snap.positions || {}, snap.account || {}, snap.market_events || {});
-      renderPortfolioRisk(snap.positions || {}, snap.account || {});
-      renderProtectionPanel(snap.proposals || {}, snap.auto_trade || {}, snap.market_events || {});
-      renderOpportunitiesPanel(snap.opportunities || {});
-    }
+    // All data panels re-render via renderAll() on SSE snapshot/quote updates
+    // and user toggles; rebuilding them every second tore down open rows,
+    // inspectors, and focus mid-interaction with no fresher data.
     if (state.authenticated && state.activeTab === "orders") {
       void refreshOpenOrders({ minIntervalMs: ACTIVE_ORDERS_REFRESH_MS });
     }

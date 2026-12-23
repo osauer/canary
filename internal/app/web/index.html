@@ -11,7 +11,7 @@
     <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
     <link rel="apple-touch-icon" href="/icon-192.png">
     <link rel="manifest" href="/manifest.webmanifest">
-    <link rel="stylesheet" href="/styles.css?v=ios-20260905">
+    <link rel="stylesheet" href="/styles.css">
   </head>
   <body>
     <main class="shell">
@@ -930,14 +930,14 @@
         </div>
       </dialog>
 
-      <nav class="bottom-tabs" id="bottomTabs" aria-label="Primary" hidden>
-        <button class="bottom-tab" id="tabMonitor" type="button" data-tab="monitor" aria-selected="true">
+      <nav class="bottom-tabs" id="bottomTabs" role="tablist" aria-label="Primary" hidden>
+        <button class="bottom-tab" id="tabMonitor" type="button" role="tab" data-tab="monitor" aria-selected="true">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M4 13h3l2-6 4 10 2-5h5"></path>
           </svg>
           <span>Monitor</span>
         </button>
-        <button class="bottom-tab" id="tabPositions" type="button" data-tab="positions" aria-selected="false">
+        <button class="bottom-tab" id="tabPositions" type="button" role="tab" data-tab="positions" aria-selected="false">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M4 7h16"></path>
             <path d="M4 12h16"></path>
@@ -948,14 +948,14 @@
           </svg>
           <span>Positions</span>
         </button>
-        <button class="bottom-tab" id="tabEdge" type="button" data-tab="edge" aria-selected="false">
+        <button class="bottom-tab" id="tabEdge" type="button" role="tab" data-tab="edge" aria-selected="false">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M4 18 9 12l3 3 8-9"></path>
             <path d="M15 6h5v5"></path>
           </svg>
           <span>Edge</span>
         </button>
-        <button class="bottom-tab" id="tabAlerts" type="button" data-tab="alerts" aria-selected="false" aria-label="Alerts, no unread alerts">
+        <button class="bottom-tab" id="tabAlerts" type="button" role="tab" data-tab="alerts" aria-selected="false" aria-label="Alerts, no unread alerts">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M6.5 10.5a5.5 5.5 0 0 1 11 0c0 5 2 5.5 2 7H4.5c0-1.5 2-2 2-7Z"></path>
             <path d="M10 20a2.3 2.3 0 0 0 4 0"></path>
@@ -963,7 +963,7 @@
           <b class="bottom-tab__badge" id="alertUnreadBadge" aria-hidden="true" hidden></b>
           <span>Alerts</span>
         </button>
-        <button class="bottom-tab" id="tabOrders" type="button" data-tab="orders" aria-selected="false">
+        <button class="bottom-tab" id="tabOrders" type="button" role="tab" data-tab="orders" aria-selected="false">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M5 7h14"></path>
             <path d="M5 12h14"></path>
