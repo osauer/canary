@@ -120,12 +120,18 @@ func TestRulesEarningsSourceHealthQuietsUnentitledProvider(t *testing.T) {
 	unentitled := &rpc.SourceFailure{Code: rpc.SourceFailureNotEntitled, Stage: rpc.SourceFailureStageWSHMetadata, FailedAt: failedAt, Retryable: false}
 	transport := &rpc.SourceFailure{Code: rpc.SourceFailureTransportFailed, Stage: rpc.SourceFailureStageWSHContractResolve, FailedAt: failedAt.Add(-time.Hour), Retryable: true}
 	rejected := &rpc.SourceFailure{Code: rpc.SourceFailureProtocolRejected, Stage: rpc.SourceFailureStageWSHDecode, FailedAt: failedAt.Add(-2 * time.Hour), Retryable: false}
+	// Left from when the name still reported; no provider is asked about it
+	// any more. It is the newest failure here, so it would lead the source.
+	elapsed := &rpc.SourceFailure{Code: rpc.SourceFailureTimeout, Stage: rpc.SourceFailureStageWSHEvent, FailedAt: failedAt.Add(time.Hour), Retryable: true}
 
 	infos := []rpc.EarningsInfo{
 		{Symbol: "SPY", Status: rpc.EarningsStatusNotApplicable, Providers: []rpc.EarningsProviderInfo{
 			{Provider: "ibkr_wsh", Status: rpc.EarningsStatusTransportFailure, LastFailure: unentitled},
 		}},
 		{Symbol: "SYNTHQ", Status: rpc.EarningsStatusTerminalNonReporting, Providers: []rpc.EarningsProviderInfo{
+			{Provider: "ibkr_wsh", Status: rpc.EarningsStatusTransportFailure, LastFailure: elapsed},
+		}},
+		{Symbol: "BBB", Status: rpc.EarningsStatusDate, Providers: []rpc.EarningsProviderInfo{
 			{Provider: "ibkr_wsh", Status: rpc.EarningsStatusTransportFailure, LastFailure: transport},
 		}},
 		{Symbol: "AAA", Status: rpc.EarningsStatusDate, Providers: []rpc.EarningsProviderInfo{
@@ -145,6 +151,9 @@ func TestRulesEarningsSourceHealthQuietsUnentitledProvider(t *testing.T) {
 	}
 	if !strings.Contains(notes, "code=protocol_rejected stage=wsh_decode retry=daily") {
 		t.Errorf("non-retryable failure must disclose the daily cadence, not retry=scheduled: %q", notes)
+	}
+	if strings.Contains(notes, "code=timeout") || health.LastFailure == nil || health.LastFailure.Code != rpc.SourceFailureTransportFailed {
+		t.Errorf("a name with no earnings to expect must not report an old provider failure: notes %q, last failure %+v", notes, health.LastFailure)
 	}
 }
 

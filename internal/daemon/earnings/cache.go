@@ -60,8 +60,12 @@ const (
 	// remain due failures, but one failed read is enough for the daily source
 	// cadence. Their typed outcome and next attempt survive daemon restart.
 	NonRetryableFailureRetry = 24 * time.Hour
-	earningsFetchConcurrency = 4
-	AuthorityScope           = "market/events/earnings"
+	// A subscription added after a not-entitled answer must not wait for the
+	// daily retry, so the account is asked again hourly: one metadata read,
+	// however many names are followed.
+	secondaryEntitlementRecheck = time.Hour
+	earningsFetchConcurrency    = 4
+	AuthorityScope              = "market/events/earnings"
 	// Keep the established state kind: a newer payload under the same key makes
 	// older binaries reject the authority instead of silently reading a stale
 	// sibling document.
@@ -320,7 +324,9 @@ type Cache struct {
 	secondaryAccess    SecondaryAccess
 	secondaryCheckedAt time.Time
 	secondaryProbeMu   sync.Mutex
-	identityFetch      IdentityFetcher
+	// secondaryRechecking marks a background account check in flight.
+	secondaryRechecking bool
+	identityFetch       IdentityFetcher
 	// authorityRetryNotBefore is an ephemeral publication-failure gate. It
 	// prevents a due provider result from being fetched on every snapshot while
 	// SQLite is unavailable without publishing or changing a durable deadline.
@@ -380,8 +386,9 @@ func (c *Cache) SetSecondaryEntitlementProbe(probe SecondaryProbe) {
 }
 
 // secondaryAccessFor returns the account's verdict on the secondary feed and
-// when it was reached. A verdict holds for a day and an inconclusive check
-// for one contract-resolution retry; past that the probe runs once, while
+// when it was reached. A subscription holds for a day, its absence for an
+// hour and an inconclusive check for one contract-resolution retry; past that
+// the probe runs once, while
 // concurrent refreshes wait for its answer, so a refresh of every held name
 // costs one metadata read.
 func (c *Cache) secondaryAccessFor(ctx context.Context) (SecondaryAccess, time.Time) {
@@ -408,8 +415,11 @@ func earningsSecondaryAccessCurrent(access SecondaryAccess, checkedAt, now time.
 		return false
 	}
 	ttl := NonRetryableFailureRetry
-	if access == SecondaryUnknown {
+	switch access {
+	case SecondaryUnknown:
 		ttl = ContractResolutionRetry
+	case SecondaryNotEntitled:
+		ttl = secondaryEntitlementRecheck
 	}
 	return now.Sub(checkedAt) < ttl
 }
@@ -658,6 +668,3 @@ func applyEarningsEventRecords(events []Event, records []corestore.EarningsEvent
 	})
 	return out
 }
-
-// KickRefreshTargets starts a background refresh of the targets that are due.
-// A symbol already being fetched is skipped.

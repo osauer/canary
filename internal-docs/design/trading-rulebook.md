@@ -169,7 +169,8 @@ These four rules need each issuer's next earnings date.
   stale, conflicting or withdrawn dates never pass.
 - **Sources.** Nasdaq is the primary source. The IBKR Wall Street Horizon
   (WSH) feed is consulted only when the account holds the subscription,
-  which is probed once at startup and then daily. When published dates
+  which is checked once for the account at startup, daily while it is held
+  and hourly while it is not. When published dates
   differ, the result is `conflicting_sources`; a retained prior date from a
   source that has stopped answering past the daily refresh window neither
   marks a live answer from the other source stale nor conflicts with an

@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -16,10 +17,13 @@ import (
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
+// KickRefreshTargets starts a background refresh of the targets that are due.
+// A symbol already being fetched is skipped.
 func (c *Cache) KickRefreshTargets(ctx context.Context, targets []RefreshTarget) {
 	now := c.clock()
 	var todo []RefreshTarget
 	c.mu.Lock()
+	c.kickSecondaryRecheckLocked(ctx, targets, now)
 	for _, target := range targets {
 		sym := strings.ToUpper(strings.TrimSpace(target.Symbol))
 		if sym == "" || c.inflight[sym] {
@@ -54,11 +58,44 @@ func (c *Cache) anyRefreshDueLocked(state SymbolState, target RefreshTarget, now
 		return false
 	}
 	for _, provider := range c.providerNamesLocked() {
-		if earningsProviderDue(provider, state.Providers[provider], now) {
+		if c.providerDueLocked(provider, state.Providers[provider], now) {
 			return true
 		}
 	}
 	return c.identityFetch != nil && earningsIdentityTargetValid(target) && earningsIdentityDue(state.Identity, target, now)
+}
+
+// kickSecondaryRecheckLocked asks once in the background whether the account
+// now holds the secondary feed, while a followed name still carries a
+// not-entitled answer and the account's last verdict has expired.
+func (c *Cache) kickSecondaryRecheckLocked(ctx context.Context, targets []RefreshTarget, now time.Time) {
+	if c.secondaryProbe == nil || c.secondaryRechecking || earningsSecondaryAccessCurrent(c.secondaryAccess, c.secondaryCheckedAt, now) {
+		return
+	}
+	for _, target := range targets {
+		last := c.symbols[strings.ToUpper(strings.TrimSpace(target.Symbol))].Providers[c.secondaryProvider].LastAttempt
+		if !ProviderUnentitled(last.Status, last.LastFailure) {
+			continue
+		}
+		c.secondaryRechecking = true
+		go func() {
+			c.secondaryAccessFor(context.WithoutCancel(ctx))
+			c.mu.Lock()
+			c.secondaryRechecking = false
+			c.mu.Unlock()
+		}()
+		return
+	}
+}
+
+// providerDueLocked is earningsProviderDue, except that a name's not-entitled
+// answer is out of date as soon as the account proves it holds the feed.
+func (c *Cache) providerDueLocked(provider string, state ProviderState, now time.Time) bool {
+	if provider == c.secondaryProvider && c.secondaryAccess == SecondaryEntitled &&
+		ProviderUnentitled(state.LastAttempt.Status, state.LastAttempt.LastFailure) {
+		return true
+	}
+	return earningsProviderDue(provider, state, now)
 }
 
 func earningsProviderDue(provider string, state ProviderState, now time.Time) bool {
@@ -150,13 +187,13 @@ func (c *Cache) RefreshTarget(ctx context.Context, target RefreshTarget) {
 	providers := c.providerNamesLocked()
 	secondaryProvider, secondaryFetch := c.secondaryProvider, c.secondaryFetch
 	identityFetch := c.identityFetch
+	providers = slices.DeleteFunc(providers, func(provider string) bool {
+		return !c.providerDueLocked(provider, state.Providers[provider], now)
+	})
 	c.mu.Unlock()
 
 	var completed []earningsCompletedProvider
 	for _, provider := range providers {
-		if !earningsProviderDue(provider, state.Providers[provider], now) {
-			continue
-		}
 		attemptedAt := c.clock()
 		var result ProviderFetchResult
 		var err error

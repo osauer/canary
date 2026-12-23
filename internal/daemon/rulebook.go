@@ -840,7 +840,13 @@ func rulesEarningsSourceHealth(infos []rpc.EarningsInfo, now time.Time) (rpc.Sou
 		} else if info.Reason == earnings.ReasonSingleSource && !definitive && status == rpc.SourceStatusOK {
 			status = rpc.SourceStatusPartial
 		}
-		for _, provider := range info.Providers {
+		providers := info.Providers
+		if info.Status == rpc.EarningsStatusTerminalNonReporting || info.Status == rpc.EarningsStatusNotApplicable {
+			// No date is expected for an exempt name, so what a provider last
+			// said about it is history, not an input issue.
+			providers = nil
+		}
+		for _, provider := range providers {
 			failure := provider.LastFailure
 			// A permanently-unentitled provider is an account notice, never a
 			// source failure: it must neither stamp LastFailure/NextAttempt nor
