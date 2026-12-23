@@ -284,6 +284,105 @@ func TestStartOpensSocketBeforeGatewayHandshake(t *testing.T) {
 	srv.Stop()
 }
 
+// startForReconnect starts a daemon on the gateway config and reports when it
+// serves; stop cancels it and waits for Start to return.
+func startForReconnect(t *testing.T, gateway config.Gateway) (srv *Server, serving <-chan struct{}, stop func()) {
+	t.Helper()
+	dir := shortTempDir(t)
+	cfg := &config.Resolved{Gateway: gateway}
+	cfg.Daemon.SetIdleTimeout(0)
+	srv = New(Options{
+		Config: cfg, SocketPath: filepath.Join(dir, "ibkrd.sock"), Version: "test",
+		Logger: NewLogger(&bytes.Buffer{}, "error"), StateDatabasePath: filepath.Join(dir, "daemon.db"),
+		DisableMacroSources: true,
+	})
+	srv.gateway.attempterFactory = func(discover.Endpoint) connectAttempter {
+		return &fakeAttempter{blockUntilCtxDone: true}
+	}
+	served := make(chan struct{})
+	srv.testSeams.initialAcceptLoopStartedForTest = func() { close(served) }
+	ctx, cancel := context.WithCancel(context.Background())
+	returned := make(chan struct{})
+	go func() {
+		defer close(returned)
+		if err := srv.Start(ctx); err != nil && ctx.Err() == nil {
+			t.Errorf("Start: %v", err)
+		}
+	}()
+	return srv, served, func() {
+		cancel()
+		select {
+		case <-returned:
+		case <-time.After(30 * time.Second):
+			t.Error("Start did not return after cancellation")
+		}
+	}
+}
+
+// A read that asks for the gateway while Start still attaches its authorities waits
+// for the initial attempt. A reconnect of its own would read state Start is writing
+// and open a second session under the same client ID.
+func TestReadsDuringStartNeverConnectAlongsideTheInitialAttempt(t *testing.T) {
+	srv, serving, stop := startForReconnect(t, config.Gateway{Host: "127.0.0.1", Port: new(4002), ClientID: new(99), TLS: new(false)})
+	defer stop()
+	deadline := time.After(30 * time.Second)
+	for {
+		if srv.triggerReconnect() {
+			t.Fatal("a read during Start began a reconnect alongside the initial attempt")
+		}
+		select {
+		case <-serving:
+			return
+		case <-deadline:
+			t.Fatal("daemon did not start")
+		default:
+		}
+	}
+}
+
+// awaitReconnectEnd stops the daemon and waits for the reconnect in flight, which
+// reads discover.Probe and which Start does not wait for.
+func awaitReconnectEnd(t *testing.T, srv *Server, stop func()) {
+	t.Helper()
+	stop()
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		if !srv.gatewayDialPending() {
+			return
+		}
+	}
+	t.Fatal("the reconnect did not end with the daemon")
+}
+
+// With no gateway at start there is no initial attempt, so nothing keeps its place:
+// a read afterwards looks for the gateway again.
+func TestStartWithoutAGatewayLeavesReconnectAvailable(t *testing.T) {
+	oldProbe := discover.Probe
+	discover.Probe = func(context.Context, string, int, time.Duration) (discover.ProbeVerdict, error) {
+		return discover.ProbeNoListener, errors.New("synthetic: nothing listens")
+	}
+	defer func() { discover.Probe = oldProbe }()
+	srv, serving, stop := startForReconnect(t, config.Gateway{Host: "127.0.0.1", ClientID: new(99)})
+	defer stop()
+	select {
+	case <-serving:
+	case <-time.After(30 * time.Second):
+		t.Fatal("daemon did not start")
+	}
+	// A daemon read loop may be the one that reconnects, so the attempt is what
+	// counts, not which caller began it.
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		srv.triggerReconnect()
+		srv.mu.Lock()
+		attempted := !srv.gateway.lastReconnectAttemptAt.IsZero()
+		srv.mu.Unlock()
+		if attempted {
+			awaitReconnectEnd(t, srv, stop)
+			return
+		}
+	}
+	t.Fatal("the initial attempt's place outlived a failed discovery, so the daemon can never reconnect")
+}
+
 type fakeAttempter struct {
 	account           string
 	backend           ibkrlib.BackendLinkReport

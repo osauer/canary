@@ -338,6 +338,12 @@ func (s *Server) Start(ctx context.Context) error {
 	s.mu.Lock()
 	s.serverCtx = serverCtx
 	s.serverCancel = serverCancel
+	// Claim the initial connect attempt together with the context, because the
+	// context is what lets triggerReconnect run. Claimed any later, a read
+	// arriving while Start still attaches its authorities starts reconnectFlow
+	// against half-built state, and the initial attempt then opens a second
+	// session under the same client ID.
+	s.gateway.connectInFlight = s.opendBroker.opend == nil
 	s.mu.Unlock()
 	s.startGatewaySchedule(serverCtx)
 	if err := s.attachRegimeSnapshotAuthority(ctx, serverCtx); err != nil {
@@ -361,6 +367,10 @@ func (s *Server) Start(ctx context.Context) error {
 	s.endpoint = ep
 	if derr != nil {
 		s.gateway.lastConnectError = derr.Error()
+		// No initial attempt follows a failed discovery, so its claim ends
+		// here: the next read may rediscover, and the failure is logged below
+		// as an outage rather than as a dial still pending.
+		s.gateway.connectInFlight = false
 	}
 	s.mu.Unlock()
 	if derr != nil {
@@ -389,21 +399,12 @@ func (s *Server) Start(ctx context.Context) error {
 	s.evaluateRiskPolicyV3Reconciliation()
 	s.prunePolicyBackupsAfterStart()
 	s.pruneStoreEvidenceAfterStart()
-	// Skip the connect goroutine when discovery already failed — there's
-	// nothing to connect to. The socket is still up so `canary status`
+	// The connect goroutine below is skipped when discovery already failed:
+	// there's nothing to connect to. The socket is still up so `canary status`
 	// renders the discovery error, and the next request will trigger a
-	// rediscover. Claim the initial attempt before exposing the accept loop:
-	// an immediately queued status request otherwise sees no ready connector
-	// and no attempt in flight, starts reconnectFlow, and races the initial
-	// handshake with a second socket using the same client ID.
-	if derr == nil && s.opendBroker.opend == nil {
-		s.mu.Lock()
-		s.gateway.connectInFlight = true
-		s.mu.Unlock()
-	}
-	// The canonical Rulebook refresh may immediately need the gateway. Start
-	// all daemon-owned read loops only after the initial connect slot is claimed
-	// so that read-side demand cannot launch reconnectFlow alongside cold start.
+	// rediscover. Otherwise the claim taken with serverCtx still stands, so
+	// neither the read loops started here nor a queued status request can
+	// launch reconnectFlow alongside the initial handshake.
 	s.startMacroSources(serverCtx)
 	s.startCashSweepBillUniverse(serverCtx)
 	s.startRegimeRefreshLoop(serverCtx)
