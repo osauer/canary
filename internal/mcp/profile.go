@@ -14,6 +14,7 @@ type Profile string
 // Supported MCP capability profiles.
 const (
 	ProfileFull    Profile = "full"
+	ProfileDesk    Profile = "desk"
 	ProfileMonitor Profile = "monitor"
 )
 
@@ -23,9 +24,11 @@ func ParseProfile(raw string) (Profile, error) {
 	switch Profile(raw) {
 	case "", ProfileFull:
 		return ProfileFull, nil
+	case ProfileDesk:
+		return ProfileDesk, nil
 	case ProfileMonitor:
 		return ProfileMonitor, nil
 	default:
-		return "", fmt.Errorf("profile must be one of full, monitor (got %q)", raw)
+		return "", fmt.Errorf("profile must be one of full, desk, monitor (got %q)", raw)
 	}
 }

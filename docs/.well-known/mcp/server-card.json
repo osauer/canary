@@ -99,6 +99,10 @@
           "currency",
           "limit_price"
         ]
+      },
+      "annotations": {
+        "title": "Canary Stock Add Plan",
+        "readOnlyHint": true
       }
     },
     {
@@ -117,6 +121,10 @@
         "required": [
           "query"
         ]
+      },
+      "annotations": {
+        "title": "Canary Listing Search",
+        "readOnlyHint": true
       }
     },
     {
@@ -160,6 +168,10 @@
         "required": [
           "symbol"
         ]
+      },
+      "annotations": {
+        "title": "Canary Option Expiries",
+        "readOnlyHint": true
       }
     },
     {
@@ -205,6 +217,10 @@
           "symbol",
           "expiry"
         ]
+      },
+      "annotations": {
+        "title": "Canary Live Option Chain",
+        "readOnlyHint": true
       }
     },
     {
@@ -213,6 +229,10 @@
       "inputSchema": {
         "type": "object",
         "properties": {}
+      },
+      "annotations": {
+        "title": "Canary Portfolio Plan",
+        "readOnlyHint": true
       }
     },
     {
@@ -221,6 +241,10 @@
       "inputSchema": {
         "type": "object",
         "properties": {}
+      },
+      "annotations": {
+        "title": "Canary Account Intraday Value",
+        "readOnlyHint": true
       }
     },
     {
@@ -293,6 +317,10 @@
             "description": "Sort direction, default desc"
           }
         }
+      },
+      "annotations": {
+        "title": "Canary US Equity Short Interest",
+        "readOnlyHint": true
       }
     },
     {
@@ -317,6 +345,10 @@
             "description": "Report revision from the first page; omit to begin a current report. Expired revisions require restarting pagination."
           }
         }
+      },
+      "annotations": {
+        "title": "Canary Data Health",
+        "readOnlyHint": true
       }
     },
     {
@@ -340,6 +372,10 @@
             "description": "Where the defect showed: cli, mcp (this connection; the default), app (the paired app) or install (installing or updating)."
           }
         }
+      },
+      "annotations": {
+        "title": "Canary Bug Report Link",
+        "readOnlyHint": true
       }
     },
     {
@@ -348,6 +384,10 @@
       "inputSchema": {
         "type": "object",
         "properties": {}
+      },
+      "annotations": {
+        "title": "Canary Required Data Check",
+        "readOnlyHint": true
       }
     },
     {
@@ -356,6 +396,10 @@
       "inputSchema": {
         "type": "object",
         "properties": {}
+      },
+      "annotations": {
+        "title": "Canary Portfolio Composition",
+        "readOnlyHint": true
       }
     },
     {
@@ -364,6 +408,10 @@
       "inputSchema": {
         "type": "object",
         "properties": {}
+      },
+      "annotations": {
+        "title": "Canary Reconciliation Status",
+        "readOnlyHint": true
       }
     },
     {
@@ -381,6 +429,10 @@
             "description": "optional ISIN (12 characters) or CUSIP (9) of one bond or bill to resolve and quote read-only; omit for the market snapshot"
           }
         }
+      },
+      "annotations": {
+        "title": "Canary Market Quotes",
+        "readOnlyHint": true
       }
     },
     {
@@ -475,6 +527,10 @@
           "contract",
           "range"
         ]
+      },
+      "annotations": {
+        "title": "Canary Price History",
+        "readOnlyHint": true
       }
     },
     {
@@ -498,6 +554,10 @@
             "description": "Number of completed US equity sessions to align; default 20, maximum 60 per page. Missing observations remain null."
           }
         }
+      },
+      "annotations": {
+        "title": "Canary Market Tape",
+        "readOnlyHint": true
       }
     },
     {
@@ -506,6 +566,10 @@
       "inputSchema": {
         "type": "object",
         "properties": {}
+      },
+      "annotations": {
+        "title": "Canary Market Read",
+        "readOnlyHint": true
       }
     },
     {
@@ -514,6 +578,10 @@
       "inputSchema": {
         "type": "object",
         "properties": {}
+      },
+      "annotations": {
+        "title": "Canary Status",
+        "readOnlyHint": true
       }
     },
     {
@@ -522,6 +590,10 @@
       "inputSchema": {
         "type": "object",
         "properties": {}
+      },
+      "annotations": {
+        "title": "Canary Trading Status",
+        "readOnlyHint": true
       }
     },
     {
@@ -530,6 +602,10 @@
       "inputSchema": {
         "type": "object",
         "properties": {}
+      },
+      "annotations": {
+        "title": "Canary Platform Settings",
+        "readOnlyHint": true
       }
     },
     {
@@ -538,6 +614,10 @@
       "inputSchema": {
         "type": "object",
         "properties": {}
+      },
+      "annotations": {
+        "title": "Canary Open Orders",
+        "readOnlyHint": true
       }
     },
     {
@@ -567,6 +647,10 @@
             "description": "optional upper boundary as RFC3339 timestamp, or YYYY-MM-DD UTC date to include that whole UTC day; default is now"
           }
         }
+      },
+      "annotations": {
+        "title": "Canary Order History",
+        "readOnlyHint": true
       }
     },
     {
@@ -583,6 +667,10 @@
         "required": [
           "id"
         ]
+      },
+      "annotations": {
+        "title": "Canary Order Status",
+        "readOnlyHint": true
       }
     },
     {
@@ -591,11 +679,15 @@
       "inputSchema": {
         "type": "object",
         "properties": {}
+      },
+      "annotations": {
+        "title": "Canary Account",
+        "readOnlyHint": true
       }
     },
     {
       "name": "canary_positions",
-      "description": "Read held positions and exposure. The `authority` block identifies one concrete account and mode with availability, freshness, and typed reason; stale or unavailable empty rows do not prove an empty book. `not_served` lists holdings Canary cannot analyse through this broker, each at the value the broker reports, unconverted and not checked by Canary. Exposure and limits exclude them, and while the list has any entry `authority.portfolio_complete` is false. Held bonds and bills stay in `stocks` with their valuation (sec_type BILL or BOND); the `bonds` section classifies each by `con_id` as `bill`, `bond` or `unresolved` (with a `reason`) and adds maturity, days to maturity, coupon, ISIN/CUSIP and currency, and where it can be measured the issuer and issuer class, yield, modified duration and, in the account base, value, DV01 and `rate_shock_loss_base` (the loss if yields rise one point), else `risk_unmeasured` saying why. `bond_risk` sums them: bonds and the one-point loss as % of NLV, by currency and issuer, the non-government share, and the lines not in the sums. Each classified line's `facts`, in its own currency and per 100 of face, state the price it trades at (`price` with `price_source` bid or mark; bid, ask, mark, the prior `close` and the quote clock), its yield on a named `yield_basis` (simple actual/360 for EUR bills, actual/365 for USD, GBP and CAD bills, yield to maturity for coupon bonds; the broker's yield ticks are not used), the change since the prior close in basis points with that close's date, the value change for +25 and -25 bp and `dv01` as a model estimate, `face_value` and `pays_at_maturity`, the `purchase` (date and price from Canary's order journal, else the broker's average cost without a date, `source` saying which) and `pnl`: the clean gain since purchase with `carry`, `rates` and `spread` that sum to `total`; the spread reads a BTF against the nearest Bubill `benchmark` and is `spread_unavailable` with the reason until a benchmark yield is on record. Every missing fact is absent with a `*_unavailable` reason, never zero. Measurement only: no bond limit judges these yet. Before the open and after the close a held US option carries `at_stock_price`: a model `value` per share at the price its stock last traded then (`stock_price`, `stock_price_at`, `stock_phase` pre_market or post_market), with `change` against the mark, `change_money_ccy` for the line, the `model` and the `iv` used, or `unavailable` saying why; it is an estimate, not a quote: the volatility is solved from the option's last price at the stock's regular close where both are known (the `model` then says calibrated) and held there, so `change` is the stock's move and the time passed, and it is absent in the regular session, where the mark is the value.",
+      "description": "Read held stock, option, and bond/bill positions with exposure, protection coverage, and an `authority` block identifying one concrete account and mode (availability, freshness, typed reason; stale or unavailable empty rows never prove an empty book). `not_served` lists holdings Canary cannot analyse through this broker (excluded from exposure/limits; sets `authority.portfolio_complete=false`). `bonds` and `bond_risk` report bill/bond classifications, yields, DV01, and +100 bp shock loss; extended-hours options include model estimates in `at_stock_price`. Missing facts are absent with a reason, never zero. Use `view=risk` for compact aggregates and flagged legs, `canary_account` for balances/margin, or `canary_brief` for the daily summary.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -620,6 +712,10 @@
             "description": "response shape: full returns existing stocks/options/by_underlying detail plus protection_coverage; risk returns compact portfolio aggregates, top exposures, option-health counts, protection coverage, and flagged option legs"
           }
         }
+      },
+      "annotations": {
+        "title": "Canary Positions",
+        "readOnlyHint": true
       }
     },
     {
@@ -628,6 +724,10 @@
       "inputSchema": {
         "type": "object",
         "properties": {}
+      },
+      "annotations": {
+        "title": "Canary Option Strategies",
+        "readOnlyHint": true
       }
     },
     {
@@ -681,6 +781,10 @@
         "required": [
           "symbols"
         ]
+      },
+      "annotations": {
+        "title": "Canary Technical Screen",
+        "readOnlyHint": true
       }
     },
     {
@@ -723,6 +827,10 @@
             "description": "optional US stock or ETF symbol, market us only: adds broker_hours, the hours the broker's own contract record lists for it (every tradable window, and the regular ones), to hold against the calendar. Needs the broker connection; a gap is reported as unavailable with a reason. Omit for the calendar alone"
           }
         }
+      },
+      "annotations": {
+        "title": "Canary Market Calendar",
+        "readOnlyHint": true
       }
     },
     {
@@ -740,6 +848,10 @@
             "description": "inclusive source-local YYYY-MM-DD; supply with window_end, at most 31 days; omitted window uses yesterday through next week"
           }
         }
+      },
+      "annotations": {
+        "title": "Canary Economic Calendar and Official News",
+        "readOnlyHint": true
       }
     },
     {
@@ -761,6 +873,10 @@
             "description": "full (default) retains detailed evidence; monitor uses the shared compact dashboard projection. monitor cannot include gamma profile arrays."
           }
         }
+      },
+      "annotations": {
+        "title": "Canary Market Regime",
+        "readOnlyHint": true
       }
     },
     {
@@ -769,11 +885,15 @@
       "inputSchema": {
         "type": "object",
         "properties": {}
+      },
+      "annotations": {
+        "title": "Canary Portfolio Stress",
+        "readOnlyHint": true
       }
     },
     {
       "name": "canary_mandate",
-      "description": "Read the daemon's mandate verdict: the loss measure (every bought option at today's value, what it can still lose, plus the cash loss to the stop of every share line a working stop or trail covers; a hedge-listed long put is protection, its value in `verdict.loss.protection_base` beside the measure and not in it, except the contracts rule 12's hedge trim names once the puts pass the over-hedge line, which count at today's value and are named in `verdict.loss.protection_excess_base`; with no long book left every such put counts, and one without delta, price or exchange rate makes the verdict unknown) against the mandate's loss room, which is `max_loss_pct` of the high-water mark of the risk base (equity after the tax reserve, cash-flow adjusted) times the room left under the maximum loss. `verdict.loss` carries the measure (`total_base`, `premium_base`, `stop_loss_base`, `room_base`, `ratio_to_room`, the names with `unstopped` share lines, which count nothing). The book's ex-ante volatility (historical simulation with full revaluation of every leg, currency moves included) stays computed against the volatility budget (`vol_target_pct` times the budget base times room) as the sizing input of the sleeve allocations and the 1-day swing, no longer the headline. `verdict.status` is within, reduce or unknown (reduce when the loss measure is over the loss room or a gap cap is breached; `over` is no longer produced); `verdict.reasons` names every missing or stale input (the verdict is unknown, never within, without them); a name held only long whose daily history holds fewer than 253 closes is not simulated: `verdict.short_history` names it (`underlying`, `lines`, `closes`, `closes_needed`, `charged_base`), its whole value counts as lost in every scenario and in both index stresses, it takes the one-name gap like any name, and its `verdict.legs` and `verdict.underlyings` rows carry `short_history` with no measured contribution or beta; any short line on such a name keeps the verdict unknown; `verdict.underlyings` and `verdict.legs` carry Euler risk contributions that sum to 100%, betas to SPY and each name's gap loss against its gap cap; `verdict.stresses` the index fall, equal-sized rise and gap breaches, and `index_gap` the one index gap every broad-index line takes together, a held index future netting against the funds it hedges (each broad-index row carries the group's net gap figures); a held index future contributes `verdict.loss.index_hedge_base`, its loss in the adverse index shock when no effective full stop bounds it. Optional `[mandate.iv_fallback]` policy permits mark-implied volatility with uncertainty bands: `verdict.iv_fallback` reports its tier, legs and range; `verdict.iv_fallback.legs` reports `source` and, when supplied by the position data, `as_of`; an absent clock is not a current-quote claim. Missing policy or excessive uncertainty keeps the verdict unknown; `evidence` the clocks of the equity, positions and every daily series; `gate.refuses_additions` whether risk-adding stock and ETF orders are refused right now (`mandate_budget` on an order preview: the loss measure over the loss room, a gap breach, a sleeve over its allocation, or the verdict unknown); `gate.options` the same for option buys, which the premium limits gate instead (`mandate_premium` refuses a buy that would take one name's premium at risk past `option_name_act_pct` of NLV or the book's past the premium budget's act level, protection premium included; `gate.options.warning` carries the loss-room or volatility judgement an option buy passes with); `gate.override` the owner's active one-shot override of `mandate.vol_target_pct` with its reason and expiry, while one lifts the volatility gate and the premium limits for the owner's own orders; a put bought to protect shares held is a hedge entry the gates never refuse; `exposure` the book through the greeks for the operator to watch, per underlying and in total: net delta in money, the same through each name's beta (`delta_beta_base`), gamma per 1% move, theta a day, vega a point, each name's share of the risk and beta, and the premium at risk against its cap (`premium_cap_base`, `premium_room_base`, `premium_over`), a figure that cannot be measured absent with its reason in `unknown`, never zero; `reduction` the forced reduction back under the loss room, cheapest relief first (the most of the loss measure removed per unit of market value given up, so a deep out-of-the-money option is cut before a dated one and both before shares), and sent nearest expiry first, options before shares, the cheaper relief first within one expiry (phase `premium`; `loss_base`, `loss_room_base`, `loss_target_base`, `projected_loss_base`, each order's `loss_base` and `loss_cut_base`; its `state`: watching until a second scheduled verdict at least five minutes later confirms the breach, reducing, held while no fresh verdict of the book as held confirms the sizing, within once the standing rows were withdrawn), whether `mandate_reduction` is `pre_authorised`, how many rows are `pending` and the `veto_until` time, and its `orders` in dispatch order. `regime_gate` is the regime gate: `state` on, half or off and the `scale_pct` it gives the machine strategies that read it (100, the policy's `half_scale_pct`, 0; off means no new entries and no adds, open positions left to their stops), from three `readings` on the latest settled US close: `trend` (SPY's close above the mean of itself and the nine month-end closes before it, the trend-sma10m filter read daily), `breadth` (the share of S\u0026P 500 stocks above their 50-day average, above `breadth_min_pct`) and `credit` (HYG's close above its 50-day average); each reading flips only after `confirm_closes` consecutive closes agree (`pending` while the latest close disagrees), and one older than `stale_after_sessions` sessions, or missing, counts off with its `reason`; the numbers are `[mandate.regime_gate]`. `register` lists each machine strategy of the strategy register (the core first): its rule and whether the policy cites its lab spec, its stage as written and as this build runs it (shadow, live, suspended or hold), the part of its risk allocation it reserves, why it holds and the data its rule collects. `verdict.owner_stop`, present when `[mandate.sleeves] owner_stop_pct` is written, is the owner sleeve's own drawdown stop: the sleeve's fall from its high-water mark, whether the stop is `engaged` (the sleeve then adds nothing and the reduction cuts it to `target_use_base`, half its risk at the stop, pinned until the drawdown is back under `release_pct`, five points under the stop) and whether risk is still `over` that target. `active` is false while the constitution carries no [mandate] table. Use it for 'can I add risk', 'what is driving the risk' or 'why was my order refused with mandate_budget'; use canary_stress for the broader stress findings and canary_policy_check for the mandate keys and the realised figures. Read-only; it places no order and changes no limit; refresh=true reads the account and positions again first.",
+      "description": "Read the daemon's mandate risk-budget verdict (`within`, `reduce`, or `unknown`; `active=false` when no `[mandate]` table is configured). Compares the book's loss measure (long option value plus share stop-loss risk, with hedge-listed puts separated in `verdict.loss.protection_base`) against `room_base`, plus Euler risk contributions, index/gap stresses, `gate` (whether risk-adding stock/option orders are refused under `mandate_budget` / `mandate_premium`), `exposure` greeks, `reduction` plan, `regime_gate` (`on`/`half`/`off`), `register` of machine strategies, and `verdict.owner_stop`. Missing or stale inputs keep the verdict `unknown` with reasons. Use for 'can I add risk', 'what drives risk', or 'why was an order refused with mandate_budget'; use `canary_stress` for broader stress findings and `canary_policy_check` for policy keys. Read-only; `refresh=true` re-reads account and positions first.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -782,11 +902,15 @@
             "description": "when true, the daemon reads the account and positions again before judging; false (the default) serves a verdict younger than thirty seconds as it is"
           }
         }
+      },
+      "annotations": {
+        "title": "Canary Mandate Risk Budget",
+        "readOnlyHint": true
       }
     },
     {
       "name": "canary_core",
-      "description": "Read the daemon's core sleeve target: the mandate's rule-based share in one broad index fund (rule `core-ibcf-v1`, the fund IE00B3ZW0K18 in EUR; `instrument` is the contract IBKR lists under that ISIN, its primary exchange and the calendar it is judged on), a beta allocation the owner chose with a drawdown filter, not an edge claim. `decision` is the month's reading at the last session of the month on that calendar: the close against its 10-month average (`trend_on`), the EWMA, 252-day and floor volatilities and which one binds, frozen at its first evaluation (`frozen_at`; `drift` when the same window's closes later read differently). `sizing` is the target in shares and money, frozen at the decision and lowered to today's capital, and `holdable` the largest holding the mandate's headroom admits (the book at most at 95% of the budget and the core's gap at most at 95% of its cap). `holding` is that contract's confirmed shares; `action` is what the rule would do at the next window (buy, sell, sell_all, wait, none or hold) with its reason, the band test and the minimum order. `stage` is the core's entry in the strategy register: its stage as written and as this build runs it, and the part of its allocation it reserves; while the core runs in shadow, `shadow` is its paper position on the production code and its newest records (each month's decision, the intent for the next session with the order terms its row would carry, and its simulated fill at that session's close), research evidence that is never sent. While the core is live, `row` is its pending core_rebalance proposal (key, action, quantity, the session it is for, its state, blockers and readiness, and the terms: a DAY limit at the live mid for the first five sessions after the decision that the US also trades) and `last_decision` the last month decided live with what became of its row (served, sent with the order reference, or the latest refusal). The owner can confirm each row through the prepared-proposal path, or an authorized controller can submit it under the device-confirmed standing mandate; buys require Fully armed scope and all daemon gates are re-checked. Installing this release does not arm the controller. Reading this tool never submits an order. `status` is ready, hold (with `reasons`: an unresolved or ambiguous contract, a missing, stale or refused series read, unwritten keys, an unknown mandate verdict) or inactive while the constitution carries no [mandate.core]. Use it for 'what is the core doing', 'why did the core not buy', 'is a core row pending' or 'what will the core trade at month-end'; use canary_mandate for the whole book's risk budget and canary_proposals for orders waiting for approval. Reading changes nothing: `read_only` is true while the core is not live; refresh=true measures the mandate again first.",
+      "description": "Read the daemon's core sleeve target (`core-ibcf-v1`, EUR index fund with monthly trend/vol filter): `decision`, `sizing`, `holdable`, confirmed `holding`, next-window `action`, register `stage`, `shadow` paper record, live `row` (`core_rebalance` proposal), `last_decision`, and `status` (`ready`, `hold` with `reasons`, or `inactive`). Live rows confirm via the prepared-proposal path or an authorized controller under the device-confirmed standing mandate (buys require Fully armed scope; installing a release never arms the controller). Reading this tool never submits an order. Use for core sleeve status or month-end targets; use `canary_mandate` for whole-book risk and `canary_proposals` for pending approvals.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -795,11 +919,15 @@
             "description": "when true, the daemon reads the account and positions and measures the mandate again before deciding; false (the default) uses a mandate verdict younger than thirty seconds"
           }
         }
+      },
+      "annotations": {
+        "title": "Canary Core Sleeve Target",
+        "readOnlyHint": true
       }
     },
     {
       "name": "canary_strategy",
-      "description": "Read the daemon's target for one machine strategy of the strategy register by its id (`id`: \"core\" for the core sleeve, else the `[mandate.strategies.\u003cid\u003e]` table's key; `canary_mandate` lists them). It is the same verdict shape as canary_core for any entry: `rule` (the compiled rule, `timed-holding-v1` for an entry the owner parameterises), `signal` (the trend filter from the library, `trend-sma10m`), `spec_hash` (the lab spec the entry cites), `sleeve`, `instrument` (the fund by ISIN and currency as IBKR lists it), `decision` (with `signal_from` and `traded_close` while the month is measured on the fund's older share class because the traded line's own closes do not fill the window; `evidence.signal` shows that series and when the line's own closes take over), `sizing` against the sleeve's risk allocation, `holding` (the units its own fills left on its line; your units of the line hold it, named, and a hand buy of a live entry's line is refused), `action`, `stage` and `kill` (the kill rule's drawdown in units of the sleeve's capital at its stage (`scale_pct`: its allocation over the 15% floor, times the scale), on its own fills while live (`source`: own_fills) or on the shadow record, against `kill_drawdown_k`; past it the strategy holds and the owner suspends it; a live entry without a written bound holds). While the entry is live (`read_only=false`), `row` is its pending month's row (a `strategy_rebalance` proposal, or `core_rebalance` for the core: key, action, quantity, the session it is for, its state, blockers and readiness, and the terms: a DAY limit at the live mid for the first five sessions after the decision that the US also trades, due fifteen minutes after the US cash open) and `last_decision` the last month decided live with what became of its row. The row is sent only on the owner's device confirmation through the gated proposal path or by an authorized controller under the device-confirmed standing mandate (buys require Fully armed scope and the register the mandate was armed under); Canary's gates re-check it at every point it passes. Installing this release does not arm the controller. `status` is ready, hold (with `reasons`: an unwritten key, a filter the library lacks, a currency other than the account's base, an unresolved contract, a missing or stale series, an unknown mandate verdict, units of its line it did not buy, the kill bound) or inactive. Not the option combos of canary_strategies. Reading this tool never submits an order. refresh=true measures the mandate again first.",
+      "description": "Read the daemon's target for one registered machine strategy by `id` (`\"core\"` or a `[mandate.strategies.\u003cid\u003e]` key; list IDs via `canary_mandate`). Returns `rule`, `signal`, `instrument`, `decision`, `sizing`, `holding`, `action`, `stage`, `kill` drawdown check, live `row` (`strategy_rebalance` / `core_rebalance`), `last_decision`, and `status` (`ready`, `hold` with `reasons`, or `inactive`). Live rows confirm via the gated proposal path or an authorized controller under the device-confirmed standing mandate (buys require Fully armed scope; installing a release never arms the controller). Not for option combos (use `canary_strategies`). Reading this tool never submits an order.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -815,6 +943,10 @@
         "required": [
           "id"
         ]
+      },
+      "annotations": {
+        "title": "Canary Registered Strategy Target",
+        "readOnlyHint": true
       }
     },
     {
@@ -823,6 +955,10 @@
       "inputSchema": {
         "type": "object",
         "properties": {}
+      },
+      "annotations": {
+        "title": "Canary Strategy One Screen",
+        "readOnlyHint": true
       }
     },
     {
@@ -831,6 +967,10 @@
       "inputSchema": {
         "type": "object",
         "properties": {}
+      },
+      "annotations": {
+        "title": "Canary Daily Brief",
+        "readOnlyHint": true
       }
     },
     {
@@ -839,6 +979,10 @@
       "inputSchema": {
         "type": "object",
         "properties": {}
+      },
+      "annotations": {
+        "title": "Canary Broker Reporting Status",
+        "readOnlyHint": true
       }
     },
     {
@@ -847,6 +991,11 @@
       "inputSchema": {
         "type": "object",
         "properties": {}
+      },
+      "annotations": {
+        "title": "Open Canary IBKR Statement Setup",
+        "readOnlyHint": false,
+        "destructiveHint": false
       }
     },
     {
@@ -931,6 +1080,11 @@
           "quantity",
           "limit_price"
         ]
+      },
+      "annotations": {
+        "title": "Stage an Order in TWS for the User to Transmit",
+        "readOnlyHint": false,
+        "destructiveHint": false
       }
     },
     {
@@ -949,6 +1103,11 @@
             "description": "status (default) reads; on or off switches staging, only at the user's request."
           }
         }
+      },
+      "annotations": {
+        "title": "Canary Order Staging: Status and Switch",
+        "readOnlyHint": false,
+        "destructiveHint": false
       }
     },
     {
@@ -957,6 +1116,10 @@
       "inputSchema": {
         "type": "object",
         "properties": {}
+      },
+      "annotations": {
+        "title": "Canary FX Contribution",
+        "readOnlyHint": true
       }
     },
     {
@@ -965,6 +1128,10 @@
       "inputSchema": {
         "type": "object",
         "properties": {}
+      },
+      "annotations": {
+        "title": "Canary Statement Performance Series",
+        "readOnlyHint": true
       }
     },
     {
@@ -978,11 +1145,15 @@
             "description": "optional calendar month YYYY-MM in UTC; omitted returns every retained fill"
           }
         }
+      },
+      "annotations": {
+        "title": "Canary Execution Costs",
+        "readOnlyHint": true
       }
     },
     {
       "name": "canary_edge",
-      "description": "Call with no arguments after canary_brief for an automatic one-year review of historical decision price outcomes: action/direction coverage, comparisons of the same decisions at different horizons, monthly consistency, concentration, and exact local protection provenance when available. SPY, QQQ, DIA, and VIX supply informational context. Options separately report option lifecycle coverage, proven flat-to-flat exact-contract positions, broker-reported realized option episodes, and the latest dated open option snapshot; these scopes overlap and must not be added. Use a returned change_id or returned option_id for broker-fact details; completed position cycles are already expanded in options.cycles, each with closed_by (trade, expiry, exercise or assignment; after an exercise or assignment the P/L is the option leg's only). options.decisions reads every option decision against its own flat-to-flat position from broker executions: for an open or add, the average price the position's contracts were closed at (contracts still held at the latest statement mark) against the price paid; for a trim or exit, the price taken against the position's average entry price, with later_exit comparing the price taken with what the contracts closed afterwards fetched. Entry rows and sale rows describe the same money and must not be added; money figures are before costs. A stock or ETF decision has a verdict (helped, hurt, no_difference or none with a reason) from its five-session score after costs and from nothing else: verdicts.counts by asset class; verdict money is per decision and must not be totalled. An option decision has no verdict (none, reason graded_by_position). Its closed position carries the one grade: options.cycles.cycles[].grade is made_money, lost_money or flat by the sign of the broker's realized result, or none with grade_reason (after an exercise or assignment, or with an incomplete result), and options.cycles counts them in made_money, lost_money, flat and ungraded; an expiry is how a position closed, not a decision. verdicts.recent lists the 20 newest decisions of every class; an option row carries position, whose result_pct states a fact about the fill (against later closes for an open or add, against average entry price for a trim or exit) and is not a grade. An option's 1, 5 and 20-session scores are price readings only, and each score's close_source says what its close rests on: statement_mark (the broker's statement value while the contract was held) or closing_quote (the session's last bid/ask midpoint, read after the contract left the account; a quote, not a traded price). Never present what an option's price did after a sale as a verdict on that sale. forward_tests lists rules registered on this install before the results they will be read on, each with its text, rule_hash and registered_at; only decisions executed after registered_at belong to a rule's sample (a change_id detail names them in forward_tests). Each test also carries its question, informs (buy, hold, sell), condition (the fact checkable at the moment of a trade; empty means it conditions on nothing), unit, needs, needs_group and groups, and state: collecting or full while a count is served, or not_counted with not_counted_reason (not_registered, no_review). sample is the count from the 365-day review: test with final and waiting units by group (not_sorted where this version does not work out the grouping fact, cannot_sort where no record exists), sent_by_protection on a sale test while protection evidence is current (how many counted units Canary's protection sent; information only, every sale counts), months, expected with its basis, can_fill with cannot_fill (group_not_worked_out, beyond_window), waiting_units and not_counted, and today for a buy now. An absent sample is not a count of zero. Canary does not answer the tests (answers_built is false): report the counts and dates, never a result for them. When forward_tests_unavailable is set the registry could not be consulted for this reply: forward_tests is then empty without meaning that nothing is registered, so ask again instead of reporting none. A change_id detail also carries prior_session and decision_session: what Canary recorded once, at the official close of the US session before the decision's New York date and of the decision's own session, namely regime_stage as Regime served it then and premium_budget_act_pct, the Rulebook's premium budget act level in percent of net liquidation with its regime set; a session with missing not_recorded has no record and must never be filled in from today's canary_regime or policy. The option lists return 20 rows by default; their counts and known totals always cover every row, and option_offset with option_limit pages them, following next_offset until it is absent. Do not use for current risk, order decisions, forecasting, or causal claims. Do not infer skill, strategy win rates, trade intent, or risk effectiveness. Use canary_brief for current portfolio risk and canary_positions for current holdings. Read-only; parameters select retained evidence and cannot refresh data. IBKR only; on OpenD the result reports `not_applicable`.",
+      "description": "Call with no arguments after canary_brief for an automatic one-year review of historical decision outcomes from Flex statements: stock/ETF five-session verdicts (`helped`, `hurt`, `no_difference`, or `none`), option lifecycle coverage (`options.cycles`, `options.decisions`, broker-reported realized option episodes, and latest dated open option snapshot—overlapping scopes that must not be added; never total per-decision verdict money or treat post-sale option price moves as a verdict), and registered `forward_tests` counts (`answers_built=false`; absent sample is not zero). Pass a returned `change_id` or returned option_id for broker-fact details, or `option_offset`/`option_limit` to page option lists. Do not use for current risk, order decisions, forecasting, or causal claims; use canary_brief for current risk and canary_positions for holdings. Read-only; cannot refresh data. IBKR only; on OpenD the result reports `not_applicable`.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1029,6 +1200,10 @@
             "description": "optional review override; default 365d"
           }
         }
+      },
+      "annotations": {
+        "title": "Canary Edge Decision Review",
+        "readOnlyHint": true
       }
     },
     {
@@ -1048,6 +1223,10 @@
             "description": "optional sleeve name, lower case, for example owner; omitted returns every sleeve"
           }
         }
+      },
+      "annotations": {
+        "title": "Canary Decision Scorecard",
+        "readOnlyHint": true
       }
     },
     {
@@ -1069,6 +1248,10 @@
         "required": [
           "symbols"
         ]
+      },
+      "annotations": {
+        "title": "Canary Lending Stock Context",
+        "readOnlyHint": true
       }
     },
     {
@@ -1136,6 +1319,10 @@
             "description": "Sort direction, default desc; symbol breaks numeric ties."
           }
         }
+      },
+      "annotations": {
+        "title": "Canary US Borrow-Fee Discovery",
+        "readOnlyHint": true
       }
     },
     {
@@ -1158,6 +1345,10 @@
         "required": [
           "symbols"
         ]
+      },
+      "annotations": {
+        "title": "Canary Indicative Borrowing Rates",
+        "readOnlyHint": true
       }
     },
     {
@@ -1202,6 +1393,10 @@
             "description": "Edge period; default 365d unless paired explicit equity dates are supplied"
           }
         }
+      },
+      "annotations": {
+        "title": "Canary Stock Lending Fees",
+        "readOnlyHint": true
       }
     },
     {
@@ -1215,6 +1410,10 @@
             "description": "optional underlying symbol (case-insensitive) to narrow per-rule offender lists; an issuer group holding the symbol is kept; portfolio verdicts are unaffected"
           }
         }
+      },
+      "annotations": {
+        "title": "Canary Trading Rulebook",
+        "readOnlyHint": true
       }
     },
     {
@@ -1223,11 +1422,15 @@
       "inputSchema": {
         "type": "object",
         "properties": {}
+      },
+      "annotations": {
+        "title": "Canary Policy Plausibility Check",
+        "readOnlyHint": true
       }
     },
     {
       "name": "canary_proposals",
-      "description": "Read-only proposals: protection candidates for existing positions and, when enabled, cash sweep and currency leveling rows. Proposal index comparisons report both fall and rise; absent measurements retain their reasons. For CLI portfolio planning, use `canary proposals reduce --portfolio --plan` to compare both directions, loss measure against room and quoted trading costs. The index-hedge plan uses `--mode hedge`; a plan is not submission authority. Protection candidates are stops, option loss exits and profit trails, closes of in-the-money long options near expiry (`option_expiry_close`), and premium-budget reductions; while the risk constitution carries [mandate], `mandate_reduction` rows cut the book back under the mandate's loss room (two consecutive scheduled reduce verdicts), cheapest relief first (the most of the loss measure removed per unit of market value given up, so a deep out-of-the-money option is cut before a dated one and both before shares), and sent nearest expiry first, options before shares, the cheaper relief first within one expiry, each with a `mandate` block (`rank`, `batch_rows`, `phase` expiry/gap/premium/stop, `contribution_pct`, `loss_base` and `loss_cut_base`, `units` of the whole cut, the verdict it was sized on, its breach `episode`, `held` with `hold_reason` while no fresh verdict confirms it) and the snapshot's `mandate_reduction` status, whose `plan` lists every cut with this cycle's `quantity` and, where the order caps hold it lower, why it `waits`. The batch is sized afresh at every verdict; it never buys back a short option, never sells the shares that cover one (a covered position needs the owner's hand, and the status names it), never cuts shares below what the long options on them deliver at exercise, and never sells protection, a hedge-listed long put included whatever it measures as. Rule 12's hedge trim, a risk_reduction row, offers the sale of index puts past the over-hedge line back to the hedge band's top for the owner's confirmation; no sale of a hedge-listed put is ever pre-authorised. A pre-authorised bucket acts only while Protection or Fully armed stands: with nothing armed no row is pre-authorised, `auto_trade.pre_authorised` is empty and `auto_trade.pre_authorised_disarmed` names what the policy lists, so those rows wait for the owner. Pre-authorised rows carry `automatic`, `shadow` and `never_skip_veto`; governor rows carry a `budget` block whose `basis` is declared_risk_capital or rulebook (the Rulebook's premium budget and per-position limit). The `budget_reduction` status lists up to three `candidates` (ranked by open Rulebook rules relieved, then time value, then unrealised loss, each with a one-line `why`) and the whole `plan` (every order, with the `cycle` it can go in when `max_order_notional` holds it back); under basis rulebook, `rulebook_review` (reviewed, unreviewed, no_file, drift or error) names the review state of the Rulebook limits; it is advisory, and the configured mode alone decides shadow. A blocked option exit names why: `option_quote_broker_unavailable` or `option_quote_request_failed` when no quote could be read, otherwise the unmet quote, session or evidence requirement. When several buckets would sell the same exact contract, one row carries every reason under `covers`; the rows it stands for are blocked `covered_by_proposal` and name it in `covered_by`, while a pre-authorised row Canary still places stays live and is listed with `automatic: true`. A row carrying `queued` is covered by the owner's queued authorisation for the open (Canary sends it itself inside its window): it is neither a candidate nor ready to act, and `counts.queued` counts such rows. It can refresh discovery but cannot preview, submit, place, modify, cancel, or transmit an order. Not for option exercise: use canary_opportunities. When the owner enabled the cash sweep, `cash_sweep` reports per currency the cash (the lower of trade-date cash and broker-observed per-currency settled cash, named in `settled_cash_source`; without that observation it holds at settlement_unknown, and the order journal's estimate cannot authorise a sweep), commitments, free cash above `keep_cash`, cash equivalents, `cash_like` (cash plus equivalents when both are known) and a `state` (invest, redeem, hold, no_instrument, an unknown posture such as settlement_unknown or needs_your_number, or universe_unavailable / instrument_unresolved when no bill could be named, with `evidence`); `tax_reviewed` false is advisory only. Each invest row's `cash_interest` is the broker's credit rate its benefit estimate forgoes, read from the Flex statement's Interest Details (Tiers) section (`available` with the annual decimal `rate`, `tier` and `value_date`, or `unavailable` with the `reason`, when the estimate reads unavailable); it is never an entered or assumed number. Its rows (bucket `cash_sweep`, each with a `cash_sweep` block) buy or sell same-currency bills as limit DAY orders of the bill's own security type (BILL for a US bill, BILL or BOND for the others) and never convert: an invest row names its resolved `bill` (ISIN or CUSIP, maturity, quoted price per 100 of face, `min_size`, `size_increment`, `min_tick`), its `quantity` in the bill's order unit (`quantity_unit` face_1000 or face_1), `face_value` and `estimated_cost`; a redemption sells a held bill in the position's unit; each row names the `session` its order fills in. A row is blocked only by what stops the order: `fresh_bill_quote_required` (stale quote or mark), `bill_contract_rules_unavailable` or `below_minimum_increment` (a redemption the bill's size grid cannot fit), `bill_unit_mismatch` (a preview's broker WhatIf initial-margin change divided by the order's value at the assumed unit fell outside 0.005 to 1.2; buys of that bill instrument wait until a preview checks clean); a shadow row carries `shadow_mode`. Active rows are ordinary proposals the owner previews and approves (or pre-authorises with `cash_sweep`), always after the full veto window. When the owner enabled currency leveling, `currency_leveling` reports per currency the trade-date cash, its value in base, its `role` (loan or payer), the `loan_rate` or `cash_rate` measured from the broker's daily statements, and a `state` (convert, pays, in_band, deliberate_carry, hold with a reason, or cash_unavailable), with `trigger_base`, `cushion_base`, `max_slippage_bp`, `payback_days`, the order cap in force, `rates_through` and its `bundles` (one per loan: the row `keys` in send order, a `revision`, `saving_base` and `cost_base`); its rows (bucket `currency_leveling`, each with a `currency_leveling` block naming the borrowed `currency`, the paying `funding_currency`, the IDEALPRO `pair`, `cash`, `target`, `allotment`, `received`, `spent`, both rates, `bundle_id`, `leg` and `legs`) repay a currency whose cash is negative beyond the band, back between zero and the cushion and never more, from currencies whose cash earns less than the loan costs, as CASH limit DAY orders on the pairs' exact contracts that the owner approves per repayment; leveling is never pre-authorised, and its preview refuses `conversion_beyond_target`, `conversion_funding_short`, `conversion_terms_drift`, `conversion_already_working`, `conversion_bundle_needs_one_approval` or `fx_spread_beyond_bound`.",
+      "description": "Read-only protection, mandate-reduction, budget-reduction, cash-sweep, and currency-leveling proposals for existing positions. Reports proposal rows, blockers, `covers`/`covered_by` deduplication, `queued` authorisations, `auto_trade` pre-authorisation state, `mandate_reduction` and `budget_reduction` plans, `cash_sweep` same-currency bill invest/redeem rows, and `currency_leveling` FX repayment bundles. For CLI portfolio planning use `canary proposals reduce --portfolio --plan` (or `--mode hedge` for the index hedge); a plan is not submission authority. Can refresh discovery (`refresh=true`) but cannot preview, submit, place, modify, cancel, or transmit an order. Not for option exercise: use `canary_opportunities`.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1240,6 +1443,10 @@
             "description": "when true, records a shown audit event for returned proposal rows"
           }
         }
+      },
+      "annotations": {
+        "title": "Canary Protection Proposals",
+        "readOnlyHint": true
       }
     },
     {
@@ -1257,6 +1464,10 @@
             "description": "when true, records a shown audit event for returned opportunity rows"
           }
         }
+      },
+      "annotations": {
+        "title": "Canary Opportunities",
+        "readOnlyHint": true
       }
     }
   ],

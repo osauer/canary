@@ -28,10 +28,33 @@ type serverCard struct {
 	Keywords        json.RawMessage `json:"keywords"`
 }
 
+type cardToolAnnotations struct {
+	Title           string `json:"title,omitempty"`
+	ReadOnlyHint    bool   `json:"readOnlyHint"`
+	DestructiveHint *bool  `json:"destructiveHint,omitempty"`
+}
+
 type cardTool struct {
-	Name        string          `json:"name"`
-	Description string          `json:"description"`
-	InputSchema json.RawMessage `json:"inputSchema"`
+	Name        string              `json:"name"`
+	Description string              `json:"description"`
+	InputSchema json.RawMessage     `json:"inputSchema"`
+	Annotations cardToolAnnotations `json:"annotations"`
+}
+
+func cardAnnotationsFor(tool mcp.Tool) cardToolAnnotations {
+	readOnly := true
+	if tool.ReadOnlyHint != nil {
+		readOnly = *tool.ReadOnlyHint
+	}
+	var destructive *bool
+	if !readOnly {
+		destructive = tool.DestructiveHint
+	}
+	return cardToolAnnotations{
+		Title:           tool.Title,
+		ReadOnlyHint:    readOnly,
+		DestructiveHint: destructive,
+	}
 }
 
 type versionOnly struct {
@@ -50,7 +73,12 @@ func runServerCard(cardPath, canonicalPath string, write bool) error {
 	if write {
 		card.Tools = make([]cardTool, 0, len(mcp.Tools))
 		for _, tool := range mcp.Tools {
-			card.Tools = append(card.Tools, cardTool{Name: tool.Name, Description: tool.Description, InputSchema: tool.JSONSchema})
+			card.Tools = append(card.Tools, cardTool{
+				Name:        tool.Name,
+				Description: tool.Description,
+				InputSchema: tool.JSONSchema,
+				Annotations: cardAnnotationsFor(tool),
+			})
 		}
 		body, err := json.MarshalIndent(card, "", "  ")
 		if err != nil {
@@ -112,6 +140,15 @@ func cardToolProblems(card []cardTool, tools []mcp.Tool) []string {
 		}
 		if !cardJSONEqual(got.InputSchema, tool.JSONSchema) {
 			problems = append(problems, fmt.Sprintf("input schema for %q differs from runtime registry", tool.Name))
+		}
+		wantAnn := cardAnnotationsFor(tool)
+		gotDestructive := got.Annotations.DestructiveHint != nil && *got.Annotations.DestructiveHint
+		wantDestructive := wantAnn.DestructiveHint != nil && *wantAnn.DestructiveHint
+		if got.Annotations.Title != wantAnn.Title ||
+			got.Annotations.ReadOnlyHint != wantAnn.ReadOnlyHint ||
+			(got.Annotations.DestructiveHint == nil) != (wantAnn.DestructiveHint == nil) ||
+			gotDestructive != wantDestructive {
+			problems = append(problems, fmt.Sprintf("annotations for %q differ from runtime registry", tool.Name))
 		}
 		delete(actual, tool.Name)
 	}

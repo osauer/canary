@@ -40,6 +40,9 @@ type Server struct {
 	// probe answers a DaemonOptional tool: it connects to a daemon that is
 	// already serving and never starts one.
 	probe func(context.Context) (*dial.Conn, error)
+	// mutateMu serializes non-read-only MCP tools (staging, reporting setup)
+	// while read-only tools execute concurrently across the worker pool.
+	mutateMu sync.Mutex
 }
 
 // NewServer wires the MCP server to an optional daemon connection and the
@@ -113,28 +116,36 @@ func (s *Server) ServeWithOptions(ctx context.Context, in io.Reader, out io.Writ
 		ctx     context.Context
 		cancel  context.CancelFunc
 	}
-	// One worker and one queued request bound both daemon work and response
-	// buffers, including when the host stops reading stdout.
-	queue := make(chan queuedCall, 1)
-	finished := make(chan string, 2)
+	// Bounded concurrency for tool calls: up to mcpToolWorkers read-only calls
+	// execute in parallel while non-read-only calls serialize behind mutateMu.
+	// Total active + queued calls stay capped at mcpMaxPending so a silent
+	// stdout or runaway host cannot grow memory without bound.
+	const (
+		mcpToolWorkers = 4
+		mcpMaxPending  = 8
+	)
+	queue := make(chan queuedCall, mcpMaxPending-mcpToolWorkers)
+	finished := make(chan string, mcpMaxPending)
 	pending := make(map[string]context.CancelFunc)
 	var calls sync.WaitGroup
-	calls.Go(func() {
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case call := <-queue:
-				s.handleToolsCall(call.ctx, call.request.ID, call.request.Params)
-				call.cancel()
+	for range mcpToolWorkers {
+		calls.Go(func() {
+			for {
 				select {
-				case finished <- string(call.request.ID):
 				case <-ctx.Done():
 					return
+				case call := <-queue:
+					s.handleToolsCall(call.ctx, call.request.ID, call.request.Params)
+					call.cancel()
+					select {
+					case finished <- string(call.request.ID):
+					case <-ctx.Done():
+						return
+					}
 				}
 			}
-		}
-	})
+		})
+	}
 	defer func() {
 		cancel()
 		for _, cancelCall := range pending {
@@ -245,7 +256,7 @@ func (s *Server) ServeWithOptions(ctx context.Context, in io.Reader, out io.Writ
 						delete(pending, <-finished)
 					}
 					id := string(request.ID)
-					if pending[id] != nil || len(pending) >= 2 {
+					if pending[id] != nil || len(pending) >= mcpMaxPending {
 						s.writeError(request.ID, -32000, "tool call queue is full or request ID is already active; cancel or wait")
 						continue
 					}
@@ -462,6 +473,10 @@ func (s *Server) handleToolsCall(ctx context.Context, id, params json.RawMessage
 		}
 		s.writeError(id, codeMethodNotFound, "unknown tool: "+p.Name)
 		return
+	}
+	if tool.ReadOnlyHint != nil && !*tool.ReadOnlyHint {
+		s.mutateMu.Lock()
+		defer s.mutateMu.Unlock()
 	}
 	timeout := mcpToolCallTimeout(p.Name, p.Arguments)
 	conn, closeConn, err := s.dialForTool(ctx, tool)
@@ -689,10 +704,20 @@ func lookupTool(name string) (Tool, bool) {
 }
 
 func (s *Server) visibleTools() []Tool {
-	if s.profile != ProfileMonitor {
+	var names []string
+	switch s.profile {
+	case ProfileMonitor:
+		names = []string{"canary_brief", "canary_status"}
+	case ProfileDesk:
+		names = []string{
+			"canary_brief", "canary_status", "canary_account", "canary_positions",
+			"canary_portfolio", "canary_quote", "canary_regime", "canary_rules",
+			"canary_stress", "canary_orders", "canary_proposals", "canary_opportunities",
+			"canary_edge", "canary_data_health",
+		}
+	default:
 		return Tools
 	}
-	names := []string{"canary_brief", "canary_status"}
 	out := make([]Tool, 0, len(names))
 	for _, name := range names {
 		if tool, ok := lookupTool(name); ok {

@@ -25,7 +25,7 @@ func TestMCPPingCancelAndShutdownWhileDaemonUnavailable(t *testing.T) {
 	defer output.Close()
 	defer receive.Close()
 	s := NewServer(nil, "test")
-	entered := make(chan struct{}, 1)
+	entered := make(chan struct{}, 8)
 	s.SetContextDialer(func(ctx context.Context) (*dial.Conn, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -36,7 +36,7 @@ func TestMCPPingCancelAndShutdownWhileDaemonUnavailable(t *testing.T) {
 	})
 	done := make(chan error, 1)
 	go func() { done <- s.ServeWithOptions(ctx, input, receive, ServeOptions{}) }()
-	responses := make(chan rpcResponse, 10)
+	responses := make(chan rpcResponse, 16)
 	go func() {
 		scanner := bufio.NewScanner(output)
 		for scanner.Scan() {
@@ -62,34 +62,40 @@ func TestMCPPingCancelAndShutdownWhileDaemonUnavailable(t *testing.T) {
 			return rpcResponse{}
 		}
 	}
-	sendLine(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"canary_status","arguments":{}}}`)
-	select {
-	case <-entered:
-	case <-time.After(time.Second):
-		t.Fatal("tool not started")
+	// Four parallel read-only tool calls should all enter concurrently.
+	for _, id := range []int{1, 11, 12, 13} {
+		sendLine(fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"canary_status","arguments":{}}}`, id))
+	}
+	for range 4 {
+		select {
+		case <-entered:
+		case <-time.After(time.Second):
+			t.Fatal("parallel read-only tool call did not start")
+		}
 	}
 	sendLine(`{"jsonrpc":"2.0","id":2,"method":"ping"}`)
 	if p := next(); string(p.ID) != "2" || p.Error != nil {
 		t.Fatalf("ping: %+v", p)
 	}
-	sendLine(`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"canary_status","arguments":{}}}`)
+	// Fill the remaining 4 queued slots (total 8 pending), then verify the 9th fails closed.
+	for _, id := range []int{3, 14, 15, 16} {
+		sendLine(fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"canary_status","arguments":{}}}`, id))
+	}
 	sendLine(`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"canary_status","arguments":{}}}`)
 	if p := next(); string(p.ID) != "4" || p.Error == nil {
 		t.Fatalf("unbounded call admitted: %+v", p)
 	}
-	sendLine(`{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":3}}`)
-	sendLine(`{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}`)
-	if p := next(); string(p.ID) != "1" {
-		t.Fatalf("cancel result: %+v", p)
+	for _, id := range []int{3, 14, 15, 16, 1, 11, 12, 13} {
+		sendLine(fmt.Sprintf(`{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":%d}}`, id))
 	}
-	if p := next(); string(p.ID) != "3" {
-		t.Fatalf("queued cancel result: %+v", p)
+	for range 8 {
+		_ = next()
 	}
 	sendLine(`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"canary_status","arguments":{}}}`)
 	select {
 	case <-entered:
 	case <-time.After(time.Second):
-		t.Fatal("second tool not started")
+		t.Fatal("post-cancel tool not started")
 	}
 	sendLine(`{"jsonrpc":"2.0","id":7,"method":"shutdown"}`)
 	select {
