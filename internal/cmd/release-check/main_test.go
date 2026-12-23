@@ -54,14 +54,14 @@ func TestCheckMajor(t *testing.T) {
 	if err := os.WriteFile(gomod, []byte("module github.com/osauer/canary/v5\n\ngo 1.27.5\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := checkMajor("v4.0.3", gomod); err != nil {
-		t.Errorf("v4.0.3 against /v4 failed: %v", err)
+	if err := checkMajor("v5.0.0", gomod); err != nil {
+		t.Errorf("v5.0.0 against /v5 failed: %v", err)
 	}
-	if err := checkMajor("v3.57.2", gomod); err == nil {
-		t.Error("v3.57.2 against /v4 unexpectedly passed")
+	if err := checkMajor("v4.0.3", gomod); err == nil {
+		t.Error("v4.0.3 against /v5 unexpectedly passed")
 	}
-	if err := checkMajor("v5.0.0", gomod); err == nil {
-		t.Error("v5.0.0 against /v4 unexpectedly passed")
+	if err := checkMajor("v6.0.0", gomod); err == nil {
+		t.Error("v6.0.0 against /v5 unexpectedly passed")
 	}
 }
 

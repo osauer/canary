@@ -91,7 +91,7 @@ func TestRenderReleaseNotesContracts(t *testing.T) {
 		{"v2.8.4", "github.com/osauer/canary/v2/cmd/canary@v2.8.4", ""},
 		{"v3.0.0", "public Go module remains on its maintained v2 line", "github.com/osauer/canary/v2/cmd/canary@v3."},
 		{"v3.38.0", "go get github.com/osauer/canary/v3@v3.38.0", ""},
-		{"v4.0.0", "go get github.com/osauer/canary/v5@v4.0.0", ""},
+		{"v4.0.0", "go get github.com/osauer/canary/v4@v4.0.0", ""},
 	}
 	for _, tc := range cases {
 		out, err := renderReleaseNotes(tc.version, string(changelogBytes), tmpl)
