@@ -116,7 +116,7 @@ MCP_REGISTRY_AUTO_LOGIN ?= 1
 MCP_REGISTRY_LOGIN_METHOD ?= github
 STORE_COMPAT_PREVIOUS ?=
 
-.PHONY: help test-sim test-sim-scoped test-sim-scope-check store-compat-check ci-gate-scope-check broker-reach-check opend-sim futu-proto-check futu-proto-regen regression-spine-check regression-spine-contract-check build install _install-built restart-daemon uninstall test test-pkg test-support test-internal test-daemon test-daemon-default test-daemon-trading test-integration test-integration-live trading-package-scope-check clean install-plugin install-plugin-refresh install-skill uninstall-skill all check check-fast commit-check go-dependencies-check consumer-listing-check consumer-build-check listing-image-check gofmt-check vet-check staticcheck-check deadcode-check govulncheck-check fmt app-check app-syntax-check app-render-check remote-relay-check npm-mcp-check release-packaging-check app-refresh app-refresh-smoke app-smoke app-smoke-read-only release _release-run _release-publish release-resume _release-resume-run release-binaries release-mcpb release-checksums release-payload-inventory-check release-registry-server registry-login homebrew-tap-update release-auth-preflight release-origin-check release-ci-wait _release-ci-wait-historical release-main-candidate-check release-controller-source-check release-source-mode-check release-tag-candidate-check release-plugin-tag-candidate-check release-github-candidate-check release-github-assets registry-publish registry-publish-verify-first release-site-check smoke smoke-build smoke-only smoke-fast version plugin-check plugin-listing-check parity-check modernize modernize-check docs-regen docs-check refresh-spx-members refresh-fund-sectors hook-version-check registry-version-check changelog-check changelog-lint changelog-lint-historical docs-html-check pages-build pages-coverage account-data-check hook-behavior-check agent-config-check
+.PHONY: help test-sim test-sim-scoped test-sim-scope-check store-compat-check ci-gate-scope-check broker-reach-check opend-sim futu-proto-check futu-proto-regen regression-spine-check regression-spine-contract-check build install _install-built restart-daemon uninstall test test-pkg test-support test-internal test-daemon test-daemon-default test-daemon-trading test-integration test-integration-live trading-package-scope-check clean install-plugin install-plugin-refresh install-skill uninstall-skill all check check-fast commit-check go-dependencies-check consumer-listing-check consumer-build-check listing-image-check gofmt-check vet-check staticcheck-check deadcode-check govulncheck-check fmt app-check app-syntax-check app-render-check remote-relay-check npm-mcp-check release-packaging-check app-refresh app-refresh-smoke app-smoke app-smoke-read-only release _release-run _release-publish release-resume _release-resume-run release-binaries release-mcpb release-checksums release-payload-inventory-check release-registry-server registry-login homebrew-tap-update release-auth-preflight release-origin-check release-ci-wait _release-ci-wait-historical release-main-candidate-check release-controller-source-check release-source-mode-check release-tag-candidate-check release-plugin-tag-candidate-check release-github-candidate-check release-github-assets registry-publish registry-publish-verify-first release-site-check smoke smoke-build smoke-only smoke-fast version plugin-check plugin-listing-check parity-check modernize modernize-check docs-regen docs-check refresh-spx-members refresh-fund-sectors hook-version-check registry-version-check changelog-check changelog-lint changelog-lint-historical docs-html-check tracked-media-check pages-build pages-coverage account-data-check hook-behavior-check agent-config-check
 
 help: ## List available targets
 	@awk 'BEGIN {FS = ":.*##"; print "Available targets (default: help):\n"} \
@@ -359,7 +359,7 @@ CI_ONLY_TARGETS = app-render-check regression-spine-check futu-proto-regen listi
 CHECK_DEPS ?= plugin-check parity-check $(CHECK_TEST_LEGS)
 CHECK_JOBS ?= 8
 CHECK_TARGETS = $(CHECK_DEPS) ci-gate-scope-check hook-version-check registry-version-check agent-config-check regression-spine-contract-check go-dependencies-check broker-reach-check deadcode-check futu-proto-check modernize-check docs-check docs-html-check changelog-check account-data-check release-packaging-check app-check remote-relay-check npm-mcp-check gofmt-check vet-check staticcheck-check govulncheck-check
-CHECK_TARGETS += plugin-listing-check test-sim-scope-check consumer-listing-check
+CHECK_TARGETS += plugin-listing-check test-sim-scope-check consumer-listing-check tracked-media-check
 CHECK_MAKEFLAGS = $(if $(filter 0,$(MAKELEVEL)),-j$(CHECK_JOBS),)
 check: ## agent config/hooks + Go docs/format/vet/staticcheck/vulns + modernize/plugin/parity/docs/changelog/account/app checks + CI's Go test legs, then the simulator tier when the order path changed (binding pre-commit gate)
 	./scripts/with-gate-lock.sh check $(LEG) check $(MAKE) $(CHECK_MAKEFLAGS) $(CHECK_TARGETS)
@@ -655,6 +655,14 @@ PAGES_DIST_DIR ?= dist/pages
 docs-html-check: ## Build and verify the complete Pages artifact
 	@go -C tools/docs-html test ./...
 	@$(MAKE) pages-build PAGES_DIST_DIR="$(PAGES_DIST_DIR)"
+
+tracked-media-check: ## Refuse tracked audio/video binaries in Git (host films externally under media.osauer.dev)
+	@bad="$$(git ls-files | grep -iE '\.(mp4|mov|m4v|webm|mkv|avi|mp3|wav|m4a|ogg|flac)$$' || true)"; \
+	if [ -n "$$bad" ]; then \
+		echo "tracked-media-check: audio/video media files must not be committed to Git:" >&2; \
+		printf '%s\n' "$$bad" >&2; \
+		exit 1; \
+	fi
 
 pages-build: ## Build the deployable Pages artifact from tracked sources
 	@rm -rf "$(PAGES_DIST_DIR)"
