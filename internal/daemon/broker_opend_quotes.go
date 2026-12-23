@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/osauer/canary/v4/internal/broker"
 	"github.com/osauer/canary/v4/internal/rpc"
@@ -24,6 +25,10 @@ var opendRegimeCodes = []string{"US.SPY", "US.QQQ", "US.HYG"}
 // configure: the book comes first and the regime after it, recomputed from the
 // current book on every refresh, and OpenD's own quota says how far that reaches.
 type opendLineBudget struct {
+	// refresh admits one refreshLines at a time; see lockRefresh.
+	refreshOnce sync.Once
+	refresh     chan struct{}
+
 	mu     sync.Mutex
 	wanted map[string]bool
 	// reason is why the last refresh could not give a wanted name its line.
@@ -32,6 +37,19 @@ type opendLineBudget struct {
 	quotes, snapshots int
 	// refusedMarkets are the markets that read was refused for want of a right.
 	refusedMarkets []string
+}
+
+// lockRefresh waits for the line refresh in progress, or for the caller's own
+// deadline: a request to OpenD ends only with its context, so a waiter must not
+// inherit the holder's. The returned func ends the refresh.
+func (b *opendLineBudget) lockRefresh(ctx context.Context) (func(), error) {
+	b.refreshOnce.Do(func() { b.refresh = make(chan struct{}, 1) })
+	select {
+	case b.refresh <- struct{}{}:
+		return func() { <-b.refresh }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 // allowed reports whether an ad hoc stream may take a line for the code.
@@ -86,6 +104,14 @@ func (b *opendLineBudget) recordMarks(quotes, snapshots int) {
 	b.quotes, b.snapshots = quotes, snapshots
 }
 
+// lineSession is the OpenD session a refresh moves lines on.
+type lineSession interface {
+	RefreshLoad(ctx context.Context) (futu.Load, error)
+	Lines() map[string]time.Time
+	Subscribe(ctx context.Context, codes ...string) (futu.SessionBinding, error)
+	Unsubscribe(ctx context.Context, codes ...string) error
+}
+
 // orderedLineWants is the book first, the regime after it, each name once.
 func orderedLineWants(held []string) []string {
 	out := make([]string, 0, len(held)+len(opendRegimeCodes))
@@ -97,14 +123,27 @@ func orderedLineWants(held []string) []string {
 	return out
 }
 
-// refreshOpenDLines moves the session's lines toward the book. OpenD's quota says
+// refreshOpenDLines moves this daemon's lines toward the book.
+func (s *Server) refreshOpenDLines(ctx context.Context, held []string) {
+	s.opendBroker.opendBudget.refreshLines(ctx, s.opendBroker.opend.Connector(), held, s.logger)
+}
+
+// refreshLines moves the session's lines toward the book. OpenD's quota says
 // how many lines it can hold, counting what this session already has, since another
 // client on the same OpenD spends the same quota. A line outside the reach is
 // released, and one still inside its minimum hold waits for the next refresh, so a
 // new holding always takes a line within a minute of arriving. A refused subscribe
 // is the name's snapshot delivery, not a failure.
-func (s *Server) refreshOpenDLines(ctx context.Context, held []string) {
-	conn := s.opendBroker.opend.Connector()
+//
+// Refreshes run one at a time. Each plans from the lines it read, so with two at
+// once the older plan could retake a line the newer one had just released, and
+// spend the quota the new holding needed.
+func (b *opendLineBudget) refreshLines(ctx context.Context, conn lineSession, held []string, logger *Logger) {
+	done, err := b.lockRefresh(ctx)
+	if err != nil {
+		return
+	}
+	defer done()
 	load, err := conn.RefreshLoad(ctx)
 	if err != nil {
 		return
@@ -116,7 +155,7 @@ func (s *Server) refreshOpenDLines(ctx context.Context, held []string) {
 	for code := range lines {
 		if !slices.Contains(reach, code) {
 			if err := conn.Unsubscribe(ctx, code); err != nil && !errors.Is(err, futu.ErrSubscriptionHeld) {
-				s.logger.Debugf("opend: release %s: %v", code, err)
+				logger.Debugf("opend: release %s: %v", code, err)
 			}
 		}
 	}
@@ -134,11 +173,11 @@ func (s *Server) refreshOpenDLines(ctx context.Context, held []string) {
 				break
 			}
 			if !errors.Is(err, futu.ErrPaced) {
-				s.logger.Debugf("opend: line for %s: %v", code, err)
+				logger.Debugf("opend: line for %s: %v", code, err)
 			}
 		}
 	}
-	s.opendBroker.opendBudget.record(reach, reason)
+	b.record(reach, reason)
 }
 
 // opendMarks prices held names: a streaming line where one exists, else one

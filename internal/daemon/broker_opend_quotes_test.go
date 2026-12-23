@@ -4,9 +4,11 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -82,6 +84,99 @@ func TestLinesGoToTheBookThenTheRegimeAndTheRestAreSnapshots(t *testing.T) {
 	if _, ok := lines["US.QQQ"]; ok {
 		t.Fatalf("the regime name kept its line over a holding: %v", lines)
 	}
+}
+
+// beforeLine runs a step in the middle of a refresh: after it released the lines out
+// of reach, before it takes the named one.
+type beforeLine struct {
+	*futu.Connector
+	code string
+	step func()
+}
+
+func (s beforeLine) Subscribe(ctx context.Context, codes ...string) (futu.SessionBinding, error) {
+	if slices.Contains(codes, s.code) {
+		s.step()
+	}
+	return s.Connector.Subscribe(ctx, codes...)
+}
+
+// A positions read that still carries the old book, arriving between the release that
+// makes room for a new holding and the holding's own line, never takes that room.
+func TestAnOverlappingRefreshLeavesTheNewHoldingItsLine(t *testing.T) {
+	book := bookOfNames(t, 3, 5)
+	sim := futusim.Start(t, futusim.Options{Book: book})
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	// The session alone, without the daemon's own reads, so the test places both
+	// refreshes.
+	conn := futu.NewConnector(futu.Config{
+		Addr: sim.Addr(), Account: 1000001, ClientID: "canary-test", ClientVersion: 333, Now: book.Clock.Now,
+	})
+	logger := NewLogger(&bytes.Buffer{}, "error")
+	var budget opendLineBudget
+	conn.Start(ctx)
+	defer conn.Stop()
+	for !conn.IsReady() {
+		if ctx.Err() != nil {
+			t.Fatalf("no ready session: %+v", conn.Health())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	held := []string{"HK.00001", "HK.00002", "HK.00003"}
+	budget.refreshLines(ctx, conn, held, logger)
+	if lines := conn.Lines(); len(lines) != 5 || lines["US.QQQ"].IsZero() {
+		t.Fatalf("the book and the regime do not fill the quota: %v", lines)
+	}
+	book.Clock.Advance(futu.SubscriptionMinimumHold)
+
+	overlapped := make(chan struct{})
+	overlap := func() {
+		go func() {
+			defer close(overlapped)
+			budget.refreshLines(ctx, conn, held, logger)
+		}()
+		// An overlapping refresh would finish here; one that waits its turn does
+		// not, and the holding's line goes first.
+		select {
+		case <-overlapped:
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+	budget.refreshLines(ctx, beforeLine{conn, "US.HYG", overlap}, append(slices.Clone(held), "US.SPY", "US.HYG"), logger)
+	select {
+	case <-overlapped:
+	case <-ctx.Done():
+		t.Fatal("no second refresh overlapped the first")
+	}
+	lines := conn.Lines()
+	if lines["US.HYG"].IsZero() {
+		t.Fatalf("an overlapping refresh took the new holding's line: %v", lines)
+	}
+	if !lines["US.QQQ"].IsZero() {
+		t.Fatalf("the regime name kept its line over a holding: %v", lines)
+	}
+}
+
+// A refresh waiting for another gives up at its own deadline, so a stalled OpenD
+// holds each reader no longer than that reader allowed.
+func TestARefreshWaitsNoLongerThanItsOwnDeadline(t *testing.T) {
+	var budget opendLineBudget
+	done, err := budget.lockRefresh(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	expired, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := budget.lockRefresh(expired); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a second refresh ran, or waited past its deadline: %v", err)
+	}
+	done()
+	if done, err = budget.lockRefresh(t.Context()); err != nil {
+		t.Fatalf("the finished refresh still holds its place: %v", err)
+	}
+	done()
 }
 
 // A release inside the minimum hold leaves the line; the next refresh past the hold
