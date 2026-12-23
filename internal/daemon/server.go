@@ -78,10 +78,14 @@ type Server struct {
 	// short-lived request ctx that triggered the rediscover.
 	serverCtx    context.Context
 	serverCancel context.CancelFunc
-	idleTimer    *time.Timer
-	idleStop     chan struct{}
-	activeConns  int
-	coreStore    *corestore.Store
+	// bgWG tracks every daemon-lifetime background worker launched from Start
+	// (and its helpers) so stopServerContextAndWait drains them before
+	// closeCoreStore closes SQLite.
+	bgWG        sync.WaitGroup
+	idleTimer   *time.Timer
+	idleStop    chan struct{}
+	activeConns int
+	coreStore   *corestore.Store
 	// shutdownStarted is Options.ShutdownStarted.
 	shutdownStarted func()
 	// connectorEpoch changes whenever the daemon publishes or removes the
@@ -311,11 +315,12 @@ func (s *Server) Start(ctx context.Context) error {
 	// bound: the managers' rereads journal status transitions, and a journal
 	// write before binding would land in the sealed pre-SQLite files.
 	s.ensurePolicyFilesOnStart()
-	defer func() {
-		if err := s.closeCoreStore(); err != nil {
-			s.warnf("close daemon authority: %v", err)
-		}
-	}()
+	// One idempotent teardown sequence serves every Start() exit path (idle
+	// shutdown, context cancellation, startup error after lock+store bind, or
+	// panic) and matches Stop() identically: close listener & streams, drain
+	// all serverCtx workers, flush contract cache, tear down connectors, drain
+	// setup coverage, close SQLite, and release the instance lock.
+	defer s.Stop()
 
 	// Discovery is fast: no probe at all when port+tls are pinned, and
 	// 200ms-per-port TCP probes when not. We do this synchronously before
@@ -324,7 +329,7 @@ func (s *Server) Start(ctx context.Context) error {
 	// user left port unpinned AND no IBKR ports respond — we still bring
 	// the socket up so `canary status` can render the verdict.
 	// Derive a cancellable child of the caller's ctx for background
-	// goroutines (reconnect, watchdog). The deferred cancel below ensures
+	// goroutines (reconnect, watchdog). The deferred Stop below ensures
 	// any reconnect goroutine launched late by a handler unwinds promptly
 	// once Start returns — including the idle-shutdown path where the
 	// caller ctx itself isn't cancelled.
@@ -334,21 +339,11 @@ func (s *Server) Start(ctx context.Context) error {
 	s.serverCtx = serverCtx
 	s.serverCancel = serverCancel
 	s.mu.Unlock()
-	// Unwind in Stop()'s order on any Start() exit: drain serverCtx goroutines
-	// first, flush the final contract cache while the connectors are still
-	// published, tear both connectors down, and only then let closeCoreStore's
-	// earlier defer close SQLite.
-	defer s.stopConnector()
-	defer s.stopBreadthConnector()
-	defer s.saveContractCache()
-	defer s.stopServerContextAndWait()
 	s.startGatewaySchedule(serverCtx)
 	if err := s.attachRegimeSnapshotAuthority(ctx, serverCtx); err != nil {
-		s.releaseLock()
 		return fmt.Errorf("attach regime snapshot authority: %w", err)
 	}
 	if err := s.attachAlertShadowAuthority(ctx); err != nil {
-		s.releaseLock()
 		return fmt.Errorf("attach alert registry authority: %w", err)
 	}
 
@@ -383,14 +378,8 @@ func (s *Server) Start(ctx context.Context) error {
 	// candidate endpoint gets its own attempter, and s.connector is set
 	// to whichever one lands Connected first.
 	if err := s.openSocket(); err != nil {
-		s.releaseLock()
 		return err
 	}
-	// closeListener is the load-bearing handoff for both clean and panic
-	// shutdown paths: idempotent, mu-guarded, unlinks the socket file via
-	// UnixListener.Close. The defer here is the safety net for a panic in
-	// acceptLoop's spawn or the idle watcher itself.
-	defer s.closeListener()
 
 	s.startedAt = time.Now()
 	// A lifecycle marker (internal/loglevel): it reaches the log at any level,
@@ -430,41 +419,41 @@ func (s *Server) Start(ctx context.Context) error {
 	s.startDataHealthChecks(serverCtx)
 	s.startOutsideOpenerWatch(serverCtx)
 	s.startDataRetentionLoop(serverCtx)
-	go s.runCoreStoreRecoveryLoop(serverCtx)
-	go s.runAccountPnLAuthorityLoop(serverCtx)
-	go s.runAccountIntradayLoop(serverCtx)
-	go s.runAnswerPathSupervisor(serverCtx)
+	s.bgWG.Go(func() { s.runCoreStoreRecoveryLoop(serverCtx) })
+	s.bgWG.Go(func() { s.runAccountPnLAuthorityLoop(serverCtx) })
+	s.bgWG.Go(func() { s.runAccountIntradayLoop(serverCtx) })
+	s.bgWG.Go(func() { s.runAnswerPathSupervisor(serverCtx) })
 	go s.acceptLoop(ctx, s.listener)
 	if s.testSeams.initialAcceptLoopStartedForTest != nil {
 		s.testSeams.initialAcceptLoopStartedForTest()
 	}
 	if s.opendBroker.opend != nil {
-		go s.runOpenDSession(serverCtx)
+		s.bgWG.Go(func() { s.runOpenDSession(serverCtx) })
 	} else if derr == nil {
-		go s.runConnectAttempt(serverCtx, ep)
+		s.bgWG.Go(func() { s.runConnectAttempt(serverCtx, ep) })
 	}
 	if s.policies.protectionPolicies != nil {
-		go s.policies.protectionPolicies.Run(serverCtx, s.logger.Infof)
+		s.bgWG.Go(func() { s.policies.protectionPolicies.Run(serverCtx, s.logger.Infof) })
 	}
 	if s.policies.rulebookPolicies != nil {
-		go s.policies.rulebookPolicies.Run(serverCtx, s.logger.Infof)
+		s.bgWG.Go(func() { s.policies.rulebookPolicies.Run(serverCtx, s.logger.Infof) })
 	}
 	if s.policies.opportunityPolicies != nil {
-		go s.policies.opportunityPolicies.Run(serverCtx, s.logger.Infof)
+		s.bgWG.Go(func() { s.policies.opportunityPolicies.Run(serverCtx, s.logger.Infof) })
 	}
 	if s.policies.riskPolicies != nil {
-		go s.policies.riskPolicies.Run(serverCtx, s.logger.Infof)
+		s.bgWG.Go(func() { s.policies.riskPolicies.Run(serverCtx, s.logger.Infof) })
 	}
-	go s.runFlexFetchLoop(serverCtx)
-	go s.runSetupMarkoutLoop(serverCtx)
-	go s.runFillQuoteLoop(serverCtx)
+	s.bgWG.Go(func() { s.runFlexFetchLoop(serverCtx) })
+	s.bgWG.Go(func() { s.runSetupMarkoutLoop(serverCtx) })
+	s.bgWG.Go(func() { s.runFillQuoteLoop(serverCtx) })
 	s.startEdgeWorker(serverCtx)
 	s.startScorecardWorker(serverCtx)
 	s.startFXWorker(serverCtx)
 	s.startStressEvaluationLoop(serverCtx)
 	if s.engines.tradeProposals != nil {
 		s.engines.proposalsStarted.Do(func() {
-			go s.engines.tradeProposals.Run(serverCtx)
+			s.bgWG.Go(func() { s.engines.tradeProposals.Run(serverCtx) })
 			if s.sim.simulator {
 				// An advance of the simulated clock ends the executor's
 				// wall-clock wait at once (simulation.go).
@@ -475,7 +464,7 @@ func (s *Server) Start(ctx context.Context) error {
 	}
 	if s.engines.opportunities != nil {
 		s.engines.opportunitiesStarted.Do(func() {
-			go s.engines.opportunities.Run(serverCtx)
+			s.bgWG.Go(func() { s.engines.opportunities.Run(serverCtx) })
 		})
 	}
 	// Breadth scheduler launches from postConnectSetup behind a

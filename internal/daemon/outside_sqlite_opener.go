@@ -48,7 +48,7 @@ func (s *Server) startOutsideOpenerWatch(ctx context.Context) {
 		return
 	}
 	s.removeRetiredMoneyFile()
-	go func() {
+	s.bgWG.Go(func() {
 		ticker := time.NewTicker(outsideOpenerCheckEvery)
 		defer ticker.Stop()
 		for {
@@ -59,7 +59,7 @@ func (s *Server) startOutsideOpenerWatch(ctx context.Context) {
 			case <-ticker.C:
 			}
 		}
-	}()
+	})
 }
 
 // removeRetiredMoneyFile deletes the live book's money figures that builds

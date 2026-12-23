@@ -298,11 +298,17 @@ func (c *Connector) runSession(ctx context.Context) error {
 	}
 	conn := newConnection(nc, c.pacer, nil)
 	conn.onPush = func(frame Frame) { c.handlePush(conn, frame) }
-	go conn.serve()
-	defer conn.close(&SessionEndError{Reason: EndSocket})
+	sessionCtx, sessionCancel := context.WithCancel(ctx)
+	var sessionWG sync.WaitGroup
+	sessionWG.Go(conn.serve)
+	defer func() {
+		sessionCancel()
+		conn.close(&SessionEndError{Reason: EndSocket})
+		sessionWG.Wait()
+	}()
 
 	c.setPhase(PhaseHandshake)
-	handshakeCtx, cancel := context.WithTimeout(ctx, c.cfg.HandshakeTimeout)
+	handshakeCtx, cancel := context.WithTimeout(sessionCtx, c.cfg.HandshakeTimeout)
 	info, err := handshake(handshakeCtx, conn, c.cfg)
 	cancel()
 	if err != nil {
@@ -328,10 +334,15 @@ func (c *Connector) runSession(ctx context.Context) error {
 	c.scope = scope{}
 	c.accountPushed = false
 	c.mu.Unlock()
-	defer c.endSession(conn)
+	defer func() {
+		sessionCancel()
+		conn.close(&SessionEndError{Reason: EndSocket})
+		sessionWG.Wait()
+		c.endSession(conn)
+	}()
 
-	c.startRefresh(ctx, conn)
-	return c.maintain(ctx, conn, info.KeepAliveInterval)
+	c.startRefresh(sessionCtx, conn, &sessionWG)
+	return c.maintain(sessionCtx, conn, info.KeepAliveInterval, &sessionWG)
 }
 
 // endSession takes the session down; nothing it bound is current after this.
@@ -352,7 +363,7 @@ func (c *Connector) endSession(conn *connection) {
 // maintain keeps the session: a keep-alive every interval, the session
 // dropped when no frame arrived for two intervals, and the state and scope
 // read again while the session is not ready or when OpenD pushed a change.
-func (c *Connector) maintain(ctx context.Context, conn *connection, interval time.Duration) error {
+func (c *Connector) maintain(ctx context.Context, conn *connection, interval time.Duration, wg *sync.WaitGroup) error {
 	if interval <= 0 {
 		interval = 10 * time.Second
 	}
@@ -377,10 +388,10 @@ func (c *Connector) maintain(ctx context.Context, conn *connection, interval tim
 				return classifyEnd(err)
 			}
 			if !c.IsReady() {
-				c.startRefresh(ctx, conn)
+				c.startRefresh(ctx, conn, wg)
 			}
 		case <-c.refresh:
-			c.startRefresh(ctx, conn)
+			c.startRefresh(ctx, conn, wg)
 		}
 	}
 }
@@ -388,12 +399,12 @@ func (c *Connector) maintain(ctx context.Context, conn *connection, interval tim
 // startRefresh runs one refresh beside the heartbeat, so a silent OpenD cannot
 // hold the loop past its two intervals. A request during a refresh runs once more
 // after it: what OpenD pushed may postdate what the running one already read.
-func (c *Connector) startRefresh(ctx context.Context, conn *connection) {
+func (c *Connector) startRefresh(ctx context.Context, conn *connection, wg *sync.WaitGroup) {
 	c.refreshAgain.Store(true)
 	if !c.refreshing.CompareAndSwap(false, true) {
 		return
 	}
-	go func() {
+	wg.Go(func() {
 		for {
 			for c.refreshAgain.Swap(false) {
 				c.refreshSession(ctx, conn)
@@ -403,7 +414,7 @@ func (c *Connector) startRefresh(ctx context.Context, conn *connection) {
 				return
 			}
 		}
-	}()
+	})
 }
 
 // refreshSession reads the state and the account list. A failure leaves the

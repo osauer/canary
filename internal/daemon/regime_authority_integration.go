@@ -119,6 +119,7 @@ func (s *Server) stopServerContextAndWait() {
 	s.flex.flexFetch.stopAndWait()
 	s.edge.edgeWorkerWG.Wait()
 	s.edge.scorecardWorkerWG.Wait()
+	s.bgWG.Wait()
 }
 
 // regimeRefreshWakeChannel returns the daemon-lifetime, capacity-one wake

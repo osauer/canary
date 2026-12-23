@@ -387,7 +387,7 @@ func (s *Server) startFXWorker(ctx context.Context) {
 	wake := s.flex.fxWake
 	s.flex.fxReason = ""
 	s.flex.fxMu.Unlock()
-	go func() {
+	s.bgWG.Go(func() {
 		attempted := map[string]bool{}
 		// Set by the owner's backfill, until that round has nothing left.
 		retryUnusable := false
@@ -489,7 +489,7 @@ func (s *Server) startFXWorker(ctx context.Context) {
 				backoff.failures = 0
 			}
 		}
-	}()
+	})
 }
 
 // fxBackfillDates lists the days whose single-day report the worker should

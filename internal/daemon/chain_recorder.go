@@ -116,7 +116,7 @@ func (s *Server) closeChainRecorderStore() {
 // startChainRecorder runs the schedule loop. Each tick reads the setting;
 // nothing else happens while the recorder is off.
 func (s *Server) startChainRecorder(ctx context.Context) {
-	go func() {
+	s.bgWG.Go(func() {
 		defer s.closeChainRecorderStore()
 		ticker := time.NewTicker(chainRecorderTick)
 		defer ticker.Stop()
@@ -128,7 +128,7 @@ func (s *Server) startChainRecorder(ctx context.Context) {
 			case <-ticker.C:
 			}
 		}
-	}()
+	})
 }
 
 // maybeRunChainRecorder starts the session's run when the recorder is on,
