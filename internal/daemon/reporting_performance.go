@@ -187,7 +187,7 @@ func performanceYearToDate(statements []flexstmt.Statement, base string, now, co
 	return out
 }
 
-func performanceTradeKey(trade flexstmt.Trade) string {
+func performanceTradeKey(trade *flexstmt.Trade) string {
 	switch {
 	case trade.RecordID != "":
 		return trade.RecordID

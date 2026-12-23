@@ -287,12 +287,12 @@ func holidayWeekStatement(venue string) flexstmt.Statement {
 	st.Equity = []flexstmt.EquityRow{{ReportDate: day("2026-09-01"), TotalBase: 10000}, {ReportDate: day("2026-12-10"), TotalBase: 10000}}
 	st.Cash, st.FXRates = nil, nil
 	for i := range 45 {
-		st.FXRates = append(st.FXRates, flexstmt.FXRate{RecordID: fmt.Sprint("fx", i), Date: day("2026-11-01").AddDate(0, 0, i), FromCurrency: "USD", ToCurrency: "EUR", Rate: new(.9)})
+		st.FXRates = append(st.FXRates, &flexstmt.FXRate{RecordID: fmt.Sprint("fx", i), Date: day("2026-11-01").AddDate(0, 0, i), FromCurrency: "USD", ToCurrency: "EUR", Rate: new(.9)})
 	}
 	opt := func(id, executed, side, marker string, pnl float64) flexstmt.Trade {
 		return flexstmt.Trade{RecordID: id, AccountID: "U", ConID: 456, Symbol: "SYN CALL", AssetClass: "OPT", Currency: "USD", FXRateToBase: new(.9), OrderID: id, ExecutionID: id, ExecutedAt: dayTime(executed, 16), Side: side, OpenClose: marker, Quantity: new(float64(2)), Price: new(float64(5)), Multiplier: new(float64(100)), Commission: new(float64(-1)), Taxes: new(float64(0)), RealizedPNL: new(pnl), LevelOfDetail: "EXECUTION"}
 	}
-	st.Trades = []flexstmt.Trade{opt("buy", "2026-11-16", "BUY", "O", 0), opt("sale", "2026-11-20", "SELL", "C", 10)}
+	st.Trades = []*flexstmt.Trade{new(opt("buy", "2026-11-16", "BUY", "O", 0)), new(opt("sale", "2026-11-20", "SELL", "C", 10))}
 	st.Positions = []flexstmt.OpenPosition{{RecordID: "end", AccountID: "U", ConID: 456, AssetClass: "OPT", ReportDate: day("2026-12-10"), Quantity: new(float64(0))}}
 	if venue != "" {
 		st.Instruments = []flexstmt.Instrument{{RecordID: "i456", ConID: 456, Symbol: "SYN CALL", UnderlyingSymbol: "SYN", AssetClass: "OPT", Currency: "USD", ListingExchange: venue, ReportDate: day("2026-12-10")}}

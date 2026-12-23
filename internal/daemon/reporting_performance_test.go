@@ -23,7 +23,7 @@ func performanceDay(day string) time.Time {
 func TestReportingPerformanceMergesRestatementsAndCountsEachLineOnce(t *testing.T) {
 	older := flexstmt.Statement{
 		AccountID: "DUPERF1", FromDate: performanceDay("2025-12-29"), ToDate: performanceDay("2026-01-06"), WhenGenerated: performanceDay("2026-01-07"),
-		FXRates: []flexstmt.FXRate{{FromCurrency: "USD", ToCurrency: "EUR", Rate: new(0.9)}},
+		FXRates: []*flexstmt.FXRate{{FromCurrency: "USD", ToCurrency: "EUR", Rate: new(0.9)}},
 		Equity: []flexstmt.EquityRow{
 			{ReportDate: performanceDay("2025-12-31"), TotalBase: 100000},
 			{ReportDate: performanceDay("2026-01-02"), TotalBase: 101000},
@@ -39,7 +39,7 @@ func TestReportingPerformanceMergesRestatementsAndCountsEachLineOnce(t *testing.
 		Transfers: []flexstmt.Transfer{
 			{ID: "xfer-1", Direction: "OUT", AmountBase: new(float64(2000)), Date: performanceDay("2026-01-06")},
 		},
-		Trades: []flexstmt.Trade{
+		Trades: []*flexstmt.Trade{
 			{RecordID: "t-old", Currency: "EUR", ReportDate: performanceDay("2025-12-30"), RealizedPNL: new(float64(999)), LevelOfDetail: "EXECUTION"},
 			{RecordID: "t-1", Currency: "USD", FXRateToBase: new(0.9), ReportDate: performanceDay("2026-01-02"), RealizedPNL: new(float64(200)), Commission: new(float64(-2)), LevelOfDetail: "EXECUTION"},
 			{RecordID: "t-1-lot", Currency: "USD", FXRateToBase: new(0.9), ReportDate: performanceDay("2026-01-02"), RealizedPNL: new(float64(200)), LevelOfDetail: "CLOSED_LOT"},

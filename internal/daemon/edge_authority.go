@@ -1025,7 +1025,7 @@ func edgeStatementsFromProjection(snapshot corestore.StatementProjectionSnapshot
 				return nil, fmt.Errorf("decode Edge trade projection: %w", err)
 			}
 			item.AccountID = account
-			statement.Trades = append(statement.Trades, item)
+			statement.Trades = append(statement.Trades, &item)
 		case corestore.StatementRecordInstrument:
 			var item flexstmt.Instrument
 			if err := json.Unmarshal(record.RawJSON, &item); err != nil {
@@ -1072,7 +1072,7 @@ func edgeStatementsFromProjection(snapshot corestore.StatementProjectionSnapshot
 			if err := json.Unmarshal(record.RawJSON, &item); err != nil {
 				return nil, fmt.Errorf("decode Edge FX projection: %w", err)
 			}
-			statement.FXRates = append(statement.FXRates, item)
+			statement.FXRates = append(statement.FXRates, &item)
 		default:
 			return nil, fmt.Errorf("unsupported Edge statement projection kind %q", record.Kind)
 		}

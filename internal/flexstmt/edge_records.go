@@ -400,7 +400,7 @@ func parseTrades(raw xmlEdgeStatement, st *Statement) error {
 		} else {
 			trade.RecordID = brokerRecordID("trade", strconv.FormatInt(trade.ConID, 10), trade.ExecutedAt.Format(time.RFC3339Nano), trade.Side, floatText(trade.Quantity), floatText(trade.Price))
 		}
-		st.Trades = append(st.Trades, trade)
+		st.Trades = append(st.Trades, &trade)
 	}
 	return nil
 }
@@ -560,7 +560,7 @@ func parseFXRates(raw xmlEdgeStatement, st *Statement) error {
 		}
 		item := FXRate{Date: date, FromCurrency: upper(v.FromCurrency), ToCurrency: upper(v.ToCurrency), Rate: rate}
 		item.RecordID = brokerRecordID("fx-rate", item.Date.Format(time.RFC3339Nano), item.FromCurrency, item.ToCurrency)
-		st.FXRates = append(st.FXRates, item)
+		st.FXRates = append(st.FXRates, &item)
 	}
 	return nil
 }

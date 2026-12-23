@@ -93,7 +93,7 @@ func cycleTestStatement(deltas []float64, markers []string, final float64) flexs
 			pnl = 10
 		}
 		id := fmt.Sprint(i)
-		st.Trades = append(st.Trades, flexstmt.Trade{RecordID: id, AccountID: "U", ConID: 456, Symbol: "SYN CALL", AssetClass: "OPT", Currency: "EUR", OrderID: id, ExecutionID: id, ExecutedAt: day("2026-01-05").AddDate(0, 0, i), Side: side, OpenClose: markers[i], Quantity: &delta, Price: new(float64(2)), Multiplier: new(float64(100)), Commission: new(float64(-1)), Taxes: new(float64(0)), RealizedPNL: &pnl, LevelOfDetail: "EXECUTION"})
+		st.Trades = append(st.Trades, &flexstmt.Trade{RecordID: id, AccountID: "U", ConID: 456, Symbol: "SYN CALL", AssetClass: "OPT", Currency: "EUR", OrderID: id, ExecutionID: id, ExecutedAt: day("2026-01-05").AddDate(0, 0, i), Side: side, OpenClose: markers[i], Quantity: &delta, Price: new(float64(2)), Multiplier: new(float64(100)), Commission: new(float64(-1)), Taxes: new(float64(0)), RealizedPNL: &pnl, LevelOfDetail: "EXECUTION"})
 	}
 	return st
 }
@@ -109,16 +109,16 @@ func TestLastStatementDayExecutionsAreInTheWindow(t *testing.T) {
 	st.Trades = append(st.Trades,
 		// Opened inside the window, closed on the last statement day at
 		// 15:00 New York (20:00Z).
-		opt("open-456", 456, dayTime("2026-01-20", 15), "2026-01-20", "BUY", "O", 0),
-		opt("close-456", 456, dayTime("2026-02-01", 20), "2026-02-01", "SELL", "C", 40),
+		new(opt("open-456", 456, dayTime("2026-01-20", 15), "2026-01-20", "BUY", "O", 0)),
+		new(opt("close-456", 456, dayTime("2026-02-01", 20), "2026-02-01", "SELL", "C", 40)),
 		// An overnight-session fill: 21:00 New York on the prior calendar
 		// day, reported on the last statement day.
-		opt("open-457", 457, dayTime("2026-01-21", 15), "2026-01-21", "BUY", "O", 0),
-		opt("close-457", 457, dayTime("2026-02-01", 2), "2026-02-01", "SELL", "C", 5),
+		new(opt("open-457", 457, dayTime("2026-01-21", 15), "2026-01-21", "BUY", "O", 0)),
+		new(opt("close-457", 457, dayTime("2026-02-01", 2), "2026-02-01", "SELL", "C", 5)),
 		// Reported the day after the statement: never inside this window.
-		opt("open-458", 458, dayTime("2026-01-22", 15), "2026-01-22", "BUY", "O", 0),
-		opt("close-458", 458, dayTime("2026-02-02", 15), "2026-02-02", "SELL", "C", 99),
-		flexstmt.Trade{RecordID: "stock-last-day", AccountID: "U", ConID: 123, Symbol: "SYNX", AssetClass: "STK", Currency: "USD", FXRateToBase: new(.9), OrderID: "o-last", ExecutionID: "e-last", ExecutedAt: dayTime("2026-02-01", 18), ReportDate: day("2026-02-01"), Side: "BUY", Quantity: new(float64(5)), Price: new(float64(100)), Multiplier: new(float64(1)), Commission: new(float64(-1)), Taxes: new(float64(0)), LevelOfDetail: "EXECUTION"},
+		new(opt("open-458", 458, dayTime("2026-01-22", 15), "2026-01-22", "BUY", "O", 0)),
+		new(opt("close-458", 458, dayTime("2026-02-02", 15), "2026-02-02", "SELL", "C", 99)),
+		&flexstmt.Trade{RecordID: "stock-last-day", AccountID: "U", ConID: 123, Symbol: "SYNX", AssetClass: "STK", Currency: "USD", FXRateToBase: new(.9), OrderID: "o-last", ExecutionID: "e-last", ExecutedAt: dayTime("2026-02-01", 18), ReportDate: day("2026-02-01"), Side: "BUY", Quantity: new(float64(5)), Price: new(float64(100)), Multiplier: new(float64(1)), Commission: new(float64(-1)), Taxes: new(float64(0)), LevelOfDetail: "EXECUTION"},
 	)
 	st.Positions[0].Quantity = new(float64(15))
 	st.Positions = append(st.Positions,
@@ -183,8 +183,8 @@ func TestLifecycleClosedOptionCyclesAreCompleted(t *testing.T) {
 				return flexstmt.Trade{RecordID: id, AccountID: "U", ConID: 456, Symbol: "SYNX 260116C00100000", AssetClass: "OPT", Currency: "EUR", TradeID: "t-" + id, OrderID: id, ExecutionID: id, ExecutedAt: at, ReportDate: dayStart(at), Side: side, OpenClose: marker, Quantity: new(float64(1)), Price: new(float64(2)), Multiplier: new(float64(100)), Commission: new(float64(-1)), Taxes: new(float64(0)), RealizedPNL: new(pnl), LevelOfDetail: "EXECUTION"}
 			}
 			st.Trades = append(st.Trades,
-				trade("open", tc.openSide, "O", dayTime("2026-01-06", 15), 0),
-				trade("book", closeSide, "C", dayTime("2026-01-16", 21), tc.pnl),
+				new(trade("open", tc.openSide, "O", dayTime("2026-01-06", 15), 0)),
+				new(trade("book", closeSide, "C", dayTime("2026-01-16", 21), tc.pnl)),
 			)
 			st.Trades[2].Price = new(float64(0))
 			st.OptionEvents = []flexstmt.OptionEvent{{RecordID: "eae", AccountID: "U", ConID: 456, Symbol: "SYNX 260116C00100000", AssetClass: "OPT", Currency: "EUR", Date: day("2026-01-16"), TransactionType: strings.ToUpper(tc.eventType), Quantity: new(quantity), RealizedPNL: new(tc.pnl), TradeID: "t-book"}}

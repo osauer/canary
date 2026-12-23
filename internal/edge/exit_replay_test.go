@@ -74,7 +74,7 @@ func (b *replayBook) trade(conid int64, day string, n, price, commission float64
 			trade.UnderlyingSymbol = inst.UnderlyingSymbol
 		}
 	}
-	b.main.Trades = append(b.main.Trades, trade)
+	b.main.Trades = append(b.main.Trades, new(trade))
 }
 
 // held records the owner's position on a statement day; an empty call is an
@@ -99,7 +99,7 @@ func (b *replayBook) nlv(day string, total float64) {
 }
 
 func (b *replayBook) rate(day string, usdToBase float64) {
-	b.main.FXRates = append(b.main.FXRates, flexstmt.FXRate{RecordID: "fx-" + day, Date: replayDay(day), FromCurrency: "USD", ToCurrency: b.base, Rate: new(usdToBase)})
+	b.main.FXRates = append(b.main.FXRates, &flexstmt.FXRate{RecordID: "fx-" + day, Date: replayDay(day), FromCurrency: "USD", ToCurrency: b.base, Rate: new(usdToBase)})
 }
 
 func (b *replayBook) quote(conid int64, day string, bid, ask float64) {

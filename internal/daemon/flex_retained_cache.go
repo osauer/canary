@@ -23,6 +23,9 @@ type retainedFlexCache struct {
 	once sync.Once
 	gate chan struct{}
 	rows map[string]retainedFlexEntry
+	// shared is nil until the next parse once a file has been dropped, so rows
+	// that only the dropped file stated are released with it.
+	shared *flexSharedRows
 }
 
 type retainedFlexEntry struct {
@@ -64,9 +67,29 @@ func (c *retainedFlexCache) retainFiles(names []string) {
 	}
 	for name := range c.rows {
 		if !selected[name] {
-			delete(c.rows, name)
+			c.drop(name)
 		}
 	}
+}
+
+func (c *retainedFlexCache) drop(name string) {
+	if _, ok := c.rows[name]; ok {
+		delete(c.rows, name)
+		c.shared = nil
+	}
+}
+
+func (c *retainedFlexCache) retain(name string, digest [sha256.Size]byte, statements []flexstmt.Statement) retainedFlexEntry {
+	if c.shared == nil {
+		c.shared = newFlexSharedRows()
+		for _, entry := range c.rows {
+			c.shared.share(entry.statements)
+		}
+	}
+	c.shared.share(statements)
+	entry := retainedFlexEntry{digest: digest, statements: statements}
+	c.rows[name] = entry
+	return entry
 }
 
 func (c *retainedFlexCache) lock(ctx context.Context) error {
@@ -95,13 +118,12 @@ func (c *retainedFlexCache) parseLocked(ctx context.Context, files []statementPr
 		}
 		entry, ok := c.rows[file.name]
 		if !ok || entry.digest != file.digest {
-			delete(c.rows, file.name)
+			c.drop(file.name)
 			rows, err := flexstmt.ParseContext(ctx, file.data)
 			if err != nil {
 				return nil, err
 			}
-			entry = retainedFlexEntry{digest: file.digest, statements: rows}
-			c.rows[file.name] = entry
+			entry = c.retain(file.name, file.digest, rows)
 		}
 		files[i].statements = entry.statements
 		out = append(out, entry.statements...)
@@ -150,7 +172,7 @@ func (c *retainedFlexCache) read(ctx context.Context, path string, buffer []byte
 	if entry, ok := c.rows[name]; ok && entry.digest == digest {
 		return entry, ctx.Err()
 	}
-	delete(c.rows, name)
+	c.drop(name)
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return empty, err
 	}
@@ -165,7 +187,5 @@ func (c *retainedFlexCache) read(ctx context.Context, path string, buffer []byte
 	if err != nil {
 		return empty, err
 	}
-	entry := retainedFlexEntry{digest: digest, statements: statements}
-	c.rows[name] = entry
-	return entry, nil
+	return c.retain(name, digest, statements), nil
 }
