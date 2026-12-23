@@ -1,0 +1,1492 @@
+/* ---- Briefing: the narrative register ----
+   The composed brief is prose, not a table: placards separate the movements,
+   the lead carries display weight, paragraphs run at reading size, and the
+   coda sits under a hairline. Roles come from the daemon: figures take
+   readout ink, watch and act take the 60% tints — so nothing here decides
+   tone; it only renders the tone that was served. */
+.brief-sections--narrative {
+  display: block;
+}
+
+.brief-sections--narrative .pd-placard:first-child {
+  margin-top: 0;
+}
+
+.pd-chip {
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding: 2px 7px;
+  border: 1px solid var(--pd-border);
+  border-radius: 4px;
+  color: var(--pd-dim);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.pd-chip--watch {
+  border-color: rgba(255, 180, 59, 0.35);
+  color: var(--pd-watch-tint);
+}
+
+.pd-chip--act {
+  border-color: rgba(255, 79, 68, 0.4);
+  color: var(--pd-act-tint);
+}
+
+/* Running prose is measured, not stretched: past roughly 70 characters a line
+   costs the eye its return sweep. The phone shell is already narrower than the
+   cap, so this changes nothing there and only bounds the wide desktop shell. */
+.pd-brf-lead {
+  max-width: 62ch;
+  padding: 4px 2px 6px;
+  overflow-wrap: anywhere;
+  color: var(--pd-readout);
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.pd-brf-para {
+  max-width: 68ch;
+  margin: 0 2px 11px;
+  overflow-wrap: anywhere;
+  color: var(--pd-prose);
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+/* A figure keeps readout ink and never lamps; a tinted clause keeps its tint
+   through its own figures, so a watch number is not read as neutral. */
+.pd-fig {
+  color: var(--pd-readout);
+  font-weight: 600;
+}
+
+.pd-wtint {
+  color: var(--pd-watch-tint);
+}
+
+.pd-atint {
+  color: var(--pd-act-tint);
+}
+
+.pd-brf-coda {
+  max-width: 68ch;
+  margin: 4px 2px 0;
+  padding-top: 9px;
+  border-top: 1px solid var(--pd-hairline);
+  overflow-wrap: anywhere;
+  color: var(--pd-caption);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.brief-section {
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  background: var(--surface-soft);
+}
+
+.brief-section__head,
+.brief-row__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.brief-section__head h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.2;
+}
+
+.brief-section__icon {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.brief-section__detail,
+.brief-row__value,
+.brief-row__detail,
+.brief-empty {
+  overflow-wrap: anywhere;
+}
+
+.brief-section__detail {
+  margin: 4px 0 8px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.brief-rows {
+  display: grid;
+  gap: 6px;
+}
+
+.brief-row {
+  min-width: 0;
+  padding: 8px;
+  border-left: 3px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.brief-row.brief-status--attention {
+  border-left-color: var(--orange);
+  background: rgba(255, 138, 59, 0.05);
+}
+
+.brief-row.brief-status--degraded {
+  border-left-color: var(--amber);
+}
+
+.brief-row.brief-status--unavailable {
+  border-left-color: var(--red);
+}
+
+.brief-row--nested {
+  margin-left: 8px;
+}
+
+.brief-row__head b {
+  min-width: 0;
+  font-size: 12px;
+}
+
+.brief-status {
+  flex: 0 0 auto;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(120, 132, 150, 0.1);
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 760;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.brief-status--ok {
+  background: rgba(75, 208, 122, 0.1);
+  color: var(--pd-money-up);
+}
+
+.brief-status--attention {
+  background: rgba(255, 138, 59, 0.16);
+  color: var(--pd-watch-tint);
+}
+
+.brief-status--degraded {
+  background: rgba(255, 180, 59, 0.14);
+  color: var(--pd-watch-tint);
+}
+
+.brief-status--unavailable {
+  background: rgba(255, 79, 68, 0.1);
+  color: var(--red);
+}
+
+.brief-row__value {
+  margin: 5px 0 0;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+}
+
+.brief-row__detail {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.brief-empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.panel-title-with-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.panel-title-with-icon svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.85;
+}
+
+.panel-chevron {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  margin-left: auto;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0;
+}
+
+.panel-chevron::after {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-top: 2px solid currentColor;
+  border-right: 2px solid currentColor;
+  transform: rotate(45deg);
+}
+
+.panel-chevron[aria-expanded="true"]::after {
+  transform: rotate(135deg);
+}
+
+.signal-panel {
+  display: grid;
+  gap: 0;
+  min-height: 150px;
+  padding: 13px;
+  border-top: 3px solid var(--line);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.signal-panel .panel-head {
+  margin-bottom: 0;
+}
+
+.signal-panel .panel-time {
+  margin-left: auto;
+}
+
+.signal-panel :where(.detail-panel, .regime-detail-panel) {
+  cursor: auto;
+}
+
+.signal-panel :where(button, a, input, select, textarea, label) {
+  cursor: pointer;
+}
+
+/* The combined Regime+Stress card is one panel with two independently-toned
+   halves — the outer article stays a neutral frame (each half carries its
+   own accent-bar color below) and isn't itself one click target. */
+.signal-panel--combined {
+  order: 0;
+  border-top-width: 1px;
+  cursor: default;
+  touch-action: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.panel-time-group {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  margin-left: auto;
+}
+
+.panel-time-group .panel-time {
+  margin-left: 0;
+}
+
+.panel-time-sep {
+  color: var(--muted-2);
+  font-size: 10px;
+}
+
+/* ---- Panel Dark instruments: the annunciator tile grammar ----
+   A tile is a machined face with fixed geometry: engraved legend, caps state
+   caption, readout figure. Severity lives in the lamp bar and the wash; the
+   figure never lamps, so a red number still reads as a number. */
+.pd-tile {
+  position: relative;
+  overflow: hidden;
+  min-width: 0;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--pd-tile-face);
+  box-shadow: none;
+}
+
+.pd-tile__bar {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 3px;
+}
+
+.pd-tile--watch .pd-tile__bar {
+  background: var(--pd-caution);
+}
+
+.pd-tile--act .pd-tile__bar {
+  background: var(--pd-warning);
+}
+
+.pd-tile--info .pd-tile__bar {
+  background: var(--pd-advisory);
+}
+
+/* Nominal: a window the daemon measured and called healthy. The bar carries
+   the full accent, at the same weight as caution and warning, so "measured
+   and healthy" is a lit lamp rather than a dark slot. */
+.pd-tile--ok .pd-tile__bar {
+  background: var(--pd-nominal);
+}
+
+/* Washes composite over a warm dark base so red stays red and amber amber. */
+.pd-tile--watch {
+  background: #28241d;
+}
+
+.pd-tile--act {
+  background: #2b1e20;
+}
+
+.pd-tile--info {
+  background: #1d242e;
+}
+
+/* Nominal takes the quietest wash in the family — a healthy read is never a
+   call to action, and six lit windows on a calm day must not shout — while
+   the bar above keeps the full accent so the state still reads at a glance.
+   The green is --pd-nominal (#4bd07a), spelled out here because every wash in
+   this family composites raw rgba over its own warm or cool base. */
+.pd-tile--ok {
+  background: #1d2521;
+}
+
+/* Readout class: a flush face with no relief and no lamp slot. */
+.pd-tile--readout {
+  background: var(--pd-readout-face);
+  box-shadow: none;
+}
+
+/* A lamped readout (the Net $ Delta tile under a delta-family stress
+   driver) keeps its flush face but takes the severity wash; without these
+   the readout background wins the tie and the tint never shows. */
+.pd-tile--readout.pd-tile--watch {
+  background: linear-gradient(180deg, rgba(255, 180, 59, 0.14), rgba(255, 180, 59, 0.04) 55%), #21201b;
+}
+
+.pd-tile--readout.pd-tile--act {
+  background: linear-gradient(180deg, rgba(255, 79, 68, 0.15), rgba(255, 79, 68, 0.045) 55%), #231c1b;
+}
+
+/* Dead window: a darker face, no severity tint, last-good figure. */
+.pd-tile--stale {
+  background: #1b1b1e;
+  box-shadow: none;
+}
+
+.pd-tile__legend {
+  display: block;
+  color: var(--pd-engraved);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 1.2;
+  text-transform: none;
+}
+
+.pd-tile__cap {
+  display: block;
+  overflow: visible;
+  margin-top: 5px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+  color: var(--pd-caption);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.3;
+  text-transform: none;
+}
+
+.pd-tile--watch .pd-tile__cap {
+  color: var(--pd-watch-tint);
+}
+
+.pd-tile--act .pd-tile__cap {
+  color: var(--pd-act-tint);
+}
+
+.pd-tile--info .pd-tile__cap {
+  color: var(--pd-advisory);
+}
+
+.pd-tile--ok .pd-tile__cap {
+  color: var(--pd-ok-tint);
+}
+
+.pd-tile--stale .pd-tile__cap {
+  color: var(--pd-caption);
+}
+
+.pd-tile__fig {
+  display: -webkit-box;
+  overflow: hidden;
+  margin-top: 4px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+  color: var(--pd-readout);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+}
+
+.pd-tile--stale .pd-tile__fig {
+  color: var(--pd-caption);
+}
+
+.pd-tile__dot {
+  position: absolute;
+  top: 9px;
+  right: 10px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--pd-advisory);
+}
+
+/* The master retains the served posture and all source qualifications. */
+.pd-master {
+  min-height: 54px;
+  margin: 0;
+  padding: 18px 18px 16px;
+  border-radius: 18px;
+}
+
+.pd-master__legend {
+  display: block;
+  overflow-wrap: anywhere;
+  color: var(--pd-master-legend);
+  font-size: 25px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+  text-shadow: none;
+  text-transform: none;
+}
+
+.pd-master.pd-tile--watch .pd-master__legend {
+  color: #e6c68e;
+  text-shadow: none;
+}
+
+.pd-master.pd-tile--act .pd-master__legend {
+  color: var(--pd-warning);
+  text-shadow: none;
+}
+
+.pd-master__sub {
+  display: block;
+  overflow: visible;
+  margin: 8px 0 0;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+  color: var(--pd-subtext);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+/* Lamp-test stamp: the panel's self-report, engraved and never loud. */
+.pd-lamptest {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 2px;
+  color: var(--pd-caption);
+  font-size: 12px;
+  letter-spacing: 0;
+  line-height: 1.5;
+  text-transform: none;
+}
+
+.pd-lamptest b {
+  color: var(--pd-nominal);
+  font-weight: 600;
+}
+
+.pd-lamptest .pd-hold {
+  color: var(--pd-plate-quiet);
+  white-space: nowrap;
+}
+
+/* The stamp is also the way in: the line that reports source health opens the
+   detail that explains it. It stays engraved — an affordance, not a control.
+   A form control does not inherit letter-spacing, line-height or casing (the
+   UA resets them to initial), so the engraved register is restated here or
+   the stamp drops out of the panel's typography the moment it becomes a
+   button. */
+.pd-lamptest__stamp {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  letter-spacing: inherit;
+  line-height: inherit;
+  text-align: left;
+  text-transform: inherit;
+  min-height: 44px;
+  flex: 1;
+}
+
+.pd-dimcount {
+  color: var(--pd-engraved);
+  font-weight: 600;
+}
+
+.pd-stale-note {
+  color: var(--pd-watch-tint);
+  font-weight: 600;
+}
+
+.pd-placard {
+  margin: 12px 2px 4px;
+  color: var(--pd-strip-value);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.pd-placard--row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pd-placard--row .signal-half__toggle {
+  margin-left: auto;
+}
+
+/* A placard count is a readout, not a legend: engraved caps on the left, the
+   figure right-set in readout ink. */
+.pd-placard--row b {
+  margin-left: auto;
+  color: var(--pd-caption);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.pd-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.pd-grid .pd-tile {
+  min-height: 78px;
+}
+
+/* Fixed market-condition order; each row discloses its own evidence. */
+.regime-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  background: var(--pd-tile-face);
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+/* Readable rows preserve the complete reading, trigger and as-of detail. */
+.regime-grid .pd-tile {
+  min-height: 0;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  border-bottom: 1px solid var(--pd-hairline);
+}
+
+.regime-grid .pd-tile__legend {
+  font-size: 15px;
+  letter-spacing: 0;
+  color: var(--pd-readout);
+}
+
+.regime-grid .pd-tile__cap {
+  margin-top: 5px;
+  -webkit-line-clamp: 1;
+  font-size: 14px;
+  letter-spacing: -0.01em;
+  display: block;
+  overflow: visible;
+  margin: 0;
+  font-weight: 500;
+  text-align: right;
+}
+
+.regime-grid .pd-tile__fig {
+  margin-top: 5px;
+  -webkit-line-clamp: 2;
+  font-size: 14px;
+  display: block;
+  margin: 0;
+  padding: 0 16px 10px 32px;
+}
+
+/* The trip anchor: the served trigger, engraved beneath the reading so the
+   figure is read against it. Engraved ink, never a lamp — a trigger is not a
+   severity. */
+.pd-tile__trip {
+  display: block;
+  overflow: hidden;
+  margin-top: 2px;
+  color: var(--pd-engraved);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.delta-tile__lead {
+  margin-top: 6px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.delta-tile__sub {
+  color: var(--ink-2);
+  font-size: 12px;
+}
+
+/* The Stress window stacks two served lines inside its figure, so the tile's
+   two-line clamp would fight the inner grid; the lines clamp themselves. */
+.stress-hero .pd-tile__fig {
+  display: block;
+}
+
+/* Movers row: names left, money in the 60% tints, residual clause last. */
+.pd-movers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-bottom: 20px;
+  padding: 5px 2px 0;
+  font-size: 14px;
+}
+
+.pd-movers b {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 0;
+  font-weight: 500;
+}
+
+.pd-movers span {
+  color: var(--pd-engraved);
+  font-weight: 400;
+}
+
+.pd-movers i {
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+.pd-movers i.ok {
+  color: var(--pd-money-up);
+}
+
+.pd-movers i.risk {
+  color: var(--pd-money-down);
+}
+
+.pd-movers i.is-private {
+  color: var(--pd-engraved);
+}
+
+/* Each detail column expands in place directly under its own section
+   (regime under the regime grid, desk under the desk grid), sharing one
+   8px rhythm with the grid gap above it. */
+.signal-detail-col {
+  margin-top: 8px;
+}
+
+.signal-half__toggle {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-left: auto;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--pd-advisory);
+  font-size: 13px;
+  font-weight: 720;
+  line-height: 1;
+}
+
+.signal-half__toggle[aria-expanded="true"] {
+  background: var(--surface);
+  color: var(--ink-2);
+}
+
+.severity-pill {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 720;
+  line-height: 1;
+}
+
+/* The Rules window is a desk tile; the ranked breach chips and their
+   affordances sit in a strip beneath the grid. The tile reserves room on the
+   right for the advisory dot an info-only day lights. */
+.stress-rules {
+  padding-right: 20px;
+}
+
+.stress-rules__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.stress-rules__strip {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.stress-rules__strip-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.stress-rules__brief {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.stress-rules__brief:empty {
+  display: none;
+}
+
+/* Tinted register: a chip discloses a rule state, so it carries the 60% tint
+   and a hairline border. Full saturation stays in lamp bars and dots. */
+.stress-rules__pill {
+  border-color: var(--pd-border);
+  background: transparent;
+  color: var(--pd-engraved);
+}
+
+.stress-rules__pill.risk {
+  border-color: rgba(255, 79, 68, 0.4);
+  background: transparent;
+  color: var(--pd-act-tint);
+}
+
+.stress-rules__pill.warn {
+  border-color: rgba(255, 180, 59, 0.35);
+  background: transparent;
+  color: var(--pd-watch-tint);
+}
+
+.stress-rules__notes-trigger {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 5px;
+  min-height: 24px;
+  padding: 2px 10px 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 720;
+  line-height: 1;
+}
+
+.stress-rules__notes-trigger--attention {
+  border-color: rgba(255, 180, 59, 0.35);
+  background: rgba(255, 180, 59, 0.1);
+  color: var(--pd-watch-tint);
+}
+
+.app-dialog {
+  width: min(420px, calc(100vw - 32px));
+  max-height: min(70vh, 560px);
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+/* Only when open: a bare `display` here would defeat the UA `display: none`
+   that keeps a closed dialog hidden. */
+.app-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.app-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.62);
+}
+
+.app-dialog__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.app-dialog__head b {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13px;
+}
+
+/* Shared action roles: blue advances a flow, neutral supports it. Status
+   colors remain reserved for broker state, market moves, and warnings. */
+.app-button,
+.app-dialog__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--control-height);
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: var(--surface-soft);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.app-button.app-button--primary {
+  background: var(--action-fill);
+  color: var(--action-ink);
+}
+
+.app-button.app-button--secondary {
+  border-color: var(--line);
+  background: var(--surface-soft);
+  color: var(--ink);
+}
+
+.app-button.app-button--quiet {
+  background: transparent;
+  color: var(--muted);
+}
+
+.app-dialog__close {
+  flex: 0 0 auto;
+  border-radius: var(--radius-pill);
+}
+
+.app-dialog__close.app-button--icon {
+  width: var(--control-height);
+  padding: 0;
+  font-size: 28px;
+  font-weight: 400;
+}
+
+.app-button:focus-visible,
+.app-dialog__close:focus-visible,
+.protection-sheet summary:focus-visible,
+.protection-trim-route:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 3px;
+}
+
+.app-button:active:not(:disabled),
+.app-dialog__close:active {
+  filter: brightness(1.15);
+}
+
+.app-button.app-button:disabled {
+  border-color: transparent;
+  background: var(--surface-soft);
+  color: var(--muted);
+  opacity: 1;
+  filter: none;
+  cursor: not-allowed;
+}
+
+.app-dialog__body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  padding: 12px 14px 14px;
+}
+
+/* Note-sheet paragraphs only. A dialog that seats whole sections (the
+   lamp-test detail) keeps each section's own register ink, including the
+   error tint on an action status line. */
+.app-dialog__body > p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+
+/* The lamp-test detail carries the whole source register plus delivery and
+   the report check, so it is allowed more of the screen than a note sheet. */
+.app-dialog--lamptest {
+  max-height: min(84vh, 720px);
+}
+
+.app-dialog--lamptest .pd-placard:first-child {
+  margin-top: 0;
+}
+
+.app-dialog--lamptest .app-dialog__head {
+  padding: 8px 16px;
+}
+
+.app-dialog--lamptest .app-dialog__head b {
+  font-size: 17px;
+}
+
+.app-dialog--lamptest .app-dialog__close {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--pd-advisory);
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.stress-rules-detail {
+  margin-top: 8px;
+}
+
+.stress-rules__offenders {
+  margin: 6px 0 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+
+.detail-panel--dark {
+  padding: 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  background: var(--surface-soft);
+}
+
+.open-order-row button:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
+.held-stress {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid rgba(255, 180, 59, 0.22);
+  border-radius: 8px;
+  background: rgba(255, 180, 59, 0.08);
+}
+
+.held-stress__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.held-stress__head span {
+  color: var(--pd-watch-tint);
+  font-size: 10px;
+  font-weight: 780;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.held-stress__head b {
+  min-width: 0;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 620;
+  line-height: 1.3;
+  text-align: right;
+}
+
+.held-stress__list {
+  display: grid;
+  gap: 8px;
+}
+
+.held-stress-row {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.held-stress-row.risk {
+  border-color: rgba(255, 79, 68, 0.32);
+}
+
+.held-stress-row.warn {
+  border-color: rgba(255, 180, 59, 0.32);
+}
+
+.held-stress-row b {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.held-stress-row p {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.held-stress-row__reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.held-stress-row__reasons span {
+  padding: 3px 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 680;
+}
+
+.detail-panel,
+.detail-grid,
+.detail-list,
+.regime-detail-panel,
+.portfolio-detail-panel,
+.portfolio-summary,
+.alerts-body {
+  display: grid;
+  gap: 10px;
+}
+
+.detail-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.detail-card,
+.detail-fact,
+.driver-row,
+.indicator-row,
+.metric-row {
+  min-width: 0;
+  padding: 11px;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  background: var(--surface-soft);
+}
+
+.detail-panel--dark .detail-card,
+.detail-panel--dark .driver-row {
+  border-color: var(--line-soft);
+  background: var(--surface);
+}
+
+.detail-panel--dark .detail-card.risk {
+  border-color: rgba(255, 79, 68, 0.22);
+  background: var(--red-soft);
+}
+
+.detail-panel--dark .detail-card.warn {
+  border-color: rgba(255, 180, 59, 0.3);
+  background: rgba(255, 180, 59, 0.1);
+}
+
+.detail-panel--dark .detail-card.ok {
+  border-color: rgba(0, 138, 34, 0.22);
+  background: var(--green-soft);
+}
+
+.detail-fact.risk {
+  border-color: rgba(255, 79, 68, 0.22);
+  background: var(--red-soft);
+}
+
+.detail-fact.warn {
+  border-color: rgba(255, 180, 59, 0.3);
+  background: rgba(255, 180, 59, 0.08);
+}
+
+.detail-fact.ok {
+  border-color: rgba(0, 138, 34, 0.22);
+  background: var(--green-soft);
+}
+
+.detail-panel--dark .detail-card.neutral {
+  border-color: var(--line-soft);
+  background: var(--surface);
+}
+
+.detail-panel--dark .driver-row.risk {
+  border-color: rgba(255, 79, 68, 0.22);
+  background: var(--red-soft);
+}
+
+.detail-panel--dark .driver-row.warn {
+  border-color: rgba(255, 180, 59, 0.3);
+  background: rgba(255, 180, 59, 0.08);
+}
+
+.detail-panel--dark .driver-row.neutral {
+  border-color: var(--line-soft);
+  background: var(--surface);
+}
+
+.detail-card span,
+.detail-fact span,
+.driver-row span {
+  display: block;
+  margin-bottom: 5px;
+  color: var(--muted-2);
+  font-size: 10px;
+  font-weight: 780;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.detail-panel--dark .detail-card span,
+.detail-panel--dark .driver-row span {
+  color: var(--muted-2);
+}
+
+.detail-card b,
+.detail-fact b,
+.driver-row b {
+  display: block;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.detail-panel--dark .detail-card b,
+.detail-panel--dark .driver-row b {
+  color: var(--ink);
+}
+
+.detail-card p,
+.detail-fact p,
+.driver-row p {
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.protection-coverage-ledger {
+  display: grid;
+  gap: 0;
+  margin-top: 9px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.protection-coverage-ledger__row {
+  min-width: 0;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.protection-coverage-ledger__head {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.detail-fact .protection-coverage-ledger span {
+  display: inline;
+  margin: 0;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.detail-fact .protection-coverage-ledger__symbol {
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 780;
+}
+
+.detail-fact .protection-coverage-ledger__state {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 760;
+}
+
+.protection-coverage-ledger__row--covered .protection-coverage-ledger__state {
+  color: var(--pd-money-up);
+}
+
+.protection-coverage-ledger__row--partial .protection-coverage-ledger__state,
+.protection-coverage-ledger__row--unprotected .protection-coverage-ledger__state,
+.protection-coverage-ledger__row--orphaned_order .protection-coverage-ledger__state,
+.protection-coverage-ledger__row--reconcile_required .protection-coverage-ledger__state {
+  color: var(--red);
+}
+
+.protection-coverage-ledger__row--unknown .protection-coverage-ledger__state {
+  color: var(--orange);
+}
+
+.protection-coverage-ledger__meta,
+.protection-coverage-ledger__more {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.protection-coverage-ledger__more {
+  padding-top: 7px;
+  font-weight: 650;
+}
+
+.detail-panel--dark .detail-card p,
+.detail-panel--dark .driver-row p {
+  color: var(--muted);
+}
+
+.exposure-composition > span {
+  display: block;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 780;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.market-change {
+  display: inline-flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-top: 0;
+  color: var(--muted-2);
+  font-size: 11px;
+  font-weight: 620;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.market-change.signed.ok {
+  color: var(--market-green);
+}
+
+.market-change.signed.risk {
+  color: var(--market-red);
+}
+
+.market-change.signed.neutral {
+  color: var(--muted);
+}
+
+.market-change.is-empty {
+  display: none;
+}
+
+.regime-detail-panel {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.regime-governed-note {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-style: normal;
+  line-height: 1.35;
+}
+
+.indicator-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+}
+
+.indicator-status {
+  width: 9px;
+  height: 9px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: var(--muted-2);
+}
+
+.indicator-status.green {
+  background: var(--green);
+}
+
+.indicator-status.amber,
+.indicator-status.context {
+  background: var(--amber);
+}
+
+.indicator-status.red {
+  background: var(--red);
+}
+
+.indicator-body {
+  min-width: 0;
+}
+
+.indicator-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+
+.indicator-head b {
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.indicator-head span,
+.indicator-row p,
+.indicator-row small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.stress-hero__copy {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  min-width: 0;
+}
+
+.stress-hero__copy b {
+  color: var(--pd-readout);
+  font-weight: 600;
+}
+
+/* The cushion line carries a reading and its served trip, so its digits align
+   like every other figure on the panel. */
+.stress-hero__copy p {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 0;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--pd-caption);
+  font-size: 12px;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  font-weight: 460;
+  line-height: 1.3;
+}
+
+.account-panel .panel-head {
+  margin-bottom: 14px;
+}
+
+/* Account readout strip: the same register as the quote strip above it, one
+   shared hairline between them and one below. Not a card. */
+.account-panel {
+  display: grid;
+  gap: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 8px 0 0;
+  border: 0;
+  border-bottom: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  order: 0;
+}
+
+.account-panel__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0;
+}
+
+.account-panel__freshness {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--muted-2);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-overflow: ellipsis;
+  text-transform: none;
+  white-space: nowrap;
+}
+
+.icon-button,
+.account-privacy-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--pd-caption);
+}
+

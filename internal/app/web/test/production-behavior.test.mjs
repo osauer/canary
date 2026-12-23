@@ -363,7 +363,9 @@ test("embedded app asset graph pins disk, go:embed, and static imports with nega
 
 test("header market selector keeps the compact US options label and fixed narrow control", async () => {
 	const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
-	const css = await readFile(new URL("../styles.css", import.meta.url), "utf8");
+	const stylesDir = new URL("../styles/", import.meta.url);
+	const cssNames = (await readdir(stylesDir)).filter((name) => name.endsWith(".css")).sort();
+	const css = (await Promise.all(cssNames.map((name) => readFile(new URL(name, stylesDir), "utf8")))).join("\n");
 	assert.match(html, /<option value="us-options">US opt\.<\/option>/);
 	assert.match(css, /\.market-strip__selector select\s*\{[^}]*width:\s*50px;[^}]*max-width:\s*50px;/s);
 });

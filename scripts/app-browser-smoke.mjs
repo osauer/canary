@@ -7,7 +7,7 @@ import { withEdgeLearning } from "../internal/app/web/test/edge-learning-fixture
 import { marketTapeFixture } from "../internal/app/web/test/market-tape-fixture.mjs";
 import { lendingFixture, lendingPositionFixture } from "../internal/app/web/test/lending-fixture.mjs";
 
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { extname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createPairingSession, launchBrowser, loadPlaywright, parseArgs } from "./lib-app-browser.mjs";
@@ -564,7 +564,15 @@ async function runRound4SyntheticSmoke() {
     try {
       const relative = requestPath === "/" ? "index.html" : requestPath.slice(1);
       if (!/^[A-Za-z0-9._/-]+$/.test(relative) || relative.includes("..")) throw new Error("invalid path");
-      const body = await readFile(resolve(staticRoot, relative));
+      let body;
+      if (relative === "styles.css") {
+        const stylesDir = resolve(staticRoot, "styles");
+        const names = (await readdir(stylesDir)).filter((name) => name.endsWith(".css")).sort();
+        const parts = await Promise.all(names.map((name) => readFile(resolve(stylesDir, name), "utf8")));
+        body = Buffer.from(parts.join("\n"), "utf8");
+      } else {
+        body = await readFile(resolve(staticRoot, relative));
+      }
       return route.fulfill({ status: 200, contentType: staticTypes[extname(relative)] || "application/octet-stream", body, headers: { "Cache-Control": "no-store" } });
     } catch {
       return route.fulfill({ status: 404, contentType: "text/plain", body: "not found" });

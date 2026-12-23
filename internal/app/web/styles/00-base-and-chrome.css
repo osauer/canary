@@ -1,0 +1,1528 @@
+/* Copyright (c) 2026 Oliver Sauer
+   SPDX-License-Identifier: MIT */
+
+/* Native dark surfaces. Color follows served severity; financial gains and
+   losses retain their separate, quieter tints. */
+:root {
+  --pd-ground: #0c0c0e;
+  --pd-tile-top: #1c1c1f;
+  --pd-tile-bottom: #1c1c1f;
+  --pd-tile-face: #1c1c1f;
+  --pd-readout-face: #252528;
+  --pd-engraved: #a0a0a8;
+  --pd-readout: #f2f2f7;
+  --pd-strip-value: #e1e1e6;
+  --pd-caption: #a4a4ac;
+  --pd-subtext: #b3b3bc;
+  --pd-master-legend: #a7b0bf;
+  /* Running prose sits between the readout ink and the captions: bright
+     enough to read a paragraph, quiet enough that figures still lead. */
+  --pd-prose: #b3b3bc;
+  --pd-plate: #4a515e;
+  --pd-plate-quiet: #3b424e;
+  /* Unlit legend ink: the engraved word on a lamp that is not burning. */
+  --pd-unlit: #353c48;
+  --pd-caution: #ffb43b;
+  --pd-warning: #ff4f44;
+  --pd-advisory: #6fb3ff;
+  --pd-nominal: #4bd07a;
+  --pd-watch-tint: #d3b285;
+  --pd-act-tint: #d9938f;
+  /* The caption tint for a measured-healthy lamp, at the same muted weight as
+     the watch and act tints so nominal reads as a state, not as an alarm. */
+  --pd-ok-tint: #8fbf9f;
+  --pd-money-up: #8fbf9f;
+  --pd-money-down: #d9938f;
+  --pd-hairline: #2c2c30;
+  --pd-border: #353539;
+  --pd-dim: #8b8b94;
+  --pd-chip: #2a2f38;
+  --pd-tabbar: #151517;
+  color-scheme: dark;
+  --bg: var(--pd-ground);
+  --surface: var(--pd-tile-top);
+  --surface-soft: var(--pd-readout-face);
+  --ink: var(--pd-readout);
+  --ink-2: #c6cbd4;
+  --muted: var(--pd-engraved);
+  --muted-2: var(--pd-dim);
+  --line: var(--pd-hairline);
+  --line-soft: #1a1f26;
+  --dark: #171b21;
+  --dark-2: #101216;
+  --dark-line: rgba(255, 255, 255, 0.09);
+  --blue: var(--pd-advisory);
+  --blue-soft: rgba(111, 179, 255, 0.12);
+  --red: var(--pd-warning);
+  --red-soft: rgba(255, 79, 68, 0.12);
+  --green: var(--pd-nominal);
+  --green-soft: rgba(75, 208, 122, 0.12);
+  --market-blue: var(--pd-engraved);
+  --market-red: var(--pd-money-down);
+  --market-green: var(--pd-money-up);
+  --market-amber: var(--pd-watch-tint);
+  --market-divider: var(--pd-hairline);
+  --amber: var(--pd-caution);
+  --orange: #ff8a3b;
+  --shadow: 0 10px 26px rgba(0, 0, 0, 0.5);
+  --shadow-soft: 0 4px 14px rgba(0, 0, 0, 0.34);
+  --radius-card: 16px;
+  --radius-control: 10px;
+  --radius-pill: 999px;
+  --action-fill: #0a66d8;
+  --action-ink: #ffffff;
+  --control-height: 44px;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+.market-tape { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 14px; }
+.market-tape summary { cursor: pointer; min-height: 44px; color: var(--ink); font-size: 14px; }
+.market-tape > summary > span { display: block; margin: 6px 0 0 16px; color: var(--muted); font-size: 12px; }
+.market-tape__toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; }
+.market-tape__toolbar label { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.market-tape__toolbar select, .market-tape__toolbar button { min-height: 44px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-soft); color: var(--ink); padding: 8px 12px; font: inherit; }
+.market-tape p { font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.market-tape__muted { color: var(--muted); }
+.market-tape__plot { margin: 22px 0 0; }
+.market-tape__plot figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; margin-bottom: 10px; font-size: 12px; color: var(--ink-2); }
+.market-tape__legend { display: flex; gap: 14px; font-size: 11px; }
+.market-tape__series-0 { color: var(--blue); }
+.market-tape__series-1 { color: var(--pd-watch-tint); }
+.market-tape__plot-frame { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 4px; }
+.market-tape__scale { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; color: var(--muted); font-size: 11px; padding: 0 3px 0 0; }
+.market-tape__svg { width: 100%; height: 120px; overflow: hidden; }
+.market-tape__line { fill: none; stroke: currentColor; stroke-width: 1.7px; vector-effect: non-scaling-stroke; }
+.market-tape__bar, .market-tape__dot { fill: currentColor; }
+.market-tape__bar { opacity: .8; }
+.market-tape__baseline { stroke: var(--line); vector-effect: non-scaling-stroke; }
+.market-tape__cursor { stroke: var(--muted); stroke-dasharray: 3 4; vector-effect: non-scaling-stroke; }
+.market-tape__dates { display: flex; justify-content: space-between; padding-left: 52px; margin-top: 8px; color: var(--muted); font-size: 11px; }
+.market-tape__session-label { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; margin-top: 20px; font-size: 12px; }
+#marketTapeSession { display: block; width: 100%; min-height: 44px; margin: 4px 0; accent-color: var(--blue); }
+.market-tape__values { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.market-tape__value { display: flex; flex-direction: column; gap: 5px; padding: 12px 0; border-top: 1px solid var(--line); min-width: 0; }
+.market-tape__value > span { color: var(--muted); font-size: 12px; }
+.market-tape__value > strong { font-size: 20px; font-weight: 550; }
+.market-tape__value > small { color: var(--muted); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.market-tape__evidence { margin-top: 12px; }
+.market-tape__evidence summary { font-size: 12px; }
+.market-tape__evidence ul { margin: 0 0 12px; padding-left: 18px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.market-tape__evidence li { margin-bottom: 10px; }
+.market-tape__evidence p { margin: 4px 0; }
+.market-tape__reading { padding: 14px; background: var(--surface-soft); border: 1px solid var(--line); border-radius: 8px; }
+.market-tape__reading h3 { margin: 0; font-size: 16px; line-height: 1.4; }
+.market-tape__reading dl { font-size: 12px; line-height: 1.5; }
+.market-tape__reading dt { margin-top: 12px; font-weight: 600; }
+.market-tape__reading dd { margin: 4px 0 12px; color: var(--muted); overflow-wrap: anywhere; }
+@media (max-width: 480px) { .market-tape__values { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+html {
+  height: 100%;
+  background: var(--bg);
+  overflow: hidden;
+}
+
+body {
+  margin: 0;
+  height: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+  text-rendering: optimizeLegibility;
+}
+
+button,
+summary {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.sr-only {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  margin: -1px;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+:where(button, summary, .alert-row):focus-visible {
+  outline: 2px solid rgba(111, 179, 255, 0.36);
+  outline-offset: 3px;
+}
+
+.shell {
+  --shell-pad-x: 20px;
+  --bottom-tab-safe: 0px;
+  --bottom-tabs-space: 86px;
+  position: fixed;
+  top: 0;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 853px);
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  margin: 0;
+  padding: max(8px, env(safe-area-inset-top)) var(--shell-pad-x) 0;
+  overflow: clip;
+  overscroll-behavior: none;
+  transform: translateX(-50%);
+}
+
+.app-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding-bottom: calc(var(--bottom-tabs-space) + var(--bottom-tab-safe));
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Identity and controls above the market session. */
+.app-header {
+  display: grid;
+  align-items: center;
+  gap: 0 6px;
+  padding: 0 0 10px;
+  grid-template-columns: minmax(0, 1fr) auto 44px 44px;
+}
+
+.brand-block {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 7px;
+}
+
+.brand-mark {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  display: block;
+}
+
+.brand-copy {
+  min-width: 0;
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+h1 {
+  display: flex;
+  align-items: baseline;
+  gap: 3px;
+  color: var(--pd-readout);
+  font-size: 17px;
+  font-weight: 650;
+  line-height: 1.1;
+  letter-spacing: -0.025em;
+  text-transform: none;
+}
+
+/* The calendar control and official session state share one line. */
+.session-chip {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow: visible;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  color: var(--pd-engraved);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+  white-space: nowrap;
+  grid-column: 1 / -1;
+  grid-row: 2;
+  justify-self: start;
+  min-height: 36px;
+}
+
+/* Account dataplate: stamped identity, never a control. */
+.app-dataplate {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--pd-engraved);
+  font-family: inherit;
+  font-size: 11px;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+
+/* The account id truncates before the mode does: which environment this is
+   must never be the part that falls off the plate. */
+.app-dataplate b {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 400;
+  text-overflow: ellipsis;
+}
+
+.app-dataplate .trading-env-pill {
+  flex: 0 0 auto;
+}
+
+.app-dataplate .trading-env-pill::before {
+  margin-right: 4px;
+  content: "·";
+}
+
+.app-settings-button {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--pd-dim);
+}
+
+.app-settings-button svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.55;
+}
+
+.app-settings-button.active {
+  background: var(--pd-readout-face);
+  color: var(--pd-readout);
+}
+
+h1 sub {
+  bottom: auto;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 760;
+  line-height: 1;
+  letter-spacing: 0.08em;
+  transform: translateY(0.3em);
+}
+
+h2 {
+  font-size: 24px;
+  line-height: 1;
+}
+
+p {
+  color: var(--muted);
+  line-height: 1.38;
+}
+
+/* Three aligned market quotes, with source qualifications below each price. */
+.market-strip {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+  margin: 0;
+  padding: 4px 0 20px;
+  border-top: 0;
+  border-bottom: 1px solid var(--pd-hairline);
+  color: var(--ink-2);
+}
+
+.market-strip__side {
+  min-width: 0;
+}
+
+.market-strip__pulse {
+  display: none;
+}
+
+.market-strip__selector {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.market-strip__selector select {
+	width: 50px;
+	max-width: 50px;
+  min-height: 36px;
+  padding: 0 11px 0 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 1.1;
+  appearance: none;
+}
+
+.market-strip__selector svg {
+  position: absolute;
+  right: 0;
+  width: 9px;
+  height: 9px;
+  fill: none;
+  pointer-events: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2.4;
+}
+
+.market-strip__phase {
+  overflow: hidden;
+  min-width: 0;
+  max-width: 100%;
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  letter-spacing: inherit;
+  text-overflow: ellipsis;
+  text-transform: none;
+  white-space: nowrap;
+}
+
+.market-strip__phase::before {
+  margin-right: 4px;
+  content: "·";
+}
+
+/* The close/open countdown is a first-order desk fact: brighter and bolder
+   than the chip text around it, ticking in place on tabular digits. */
+.session-countdown {
+  color: var(--pd-readout);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.market-strip__quotes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: auto auto auto auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  scrollbar-width: none;
+}
+
+.market-strip__quotes::-webkit-scrollbar {
+  display: none;
+}
+
+.market-quote-cell {
+  display: grid;
+  grid-template-rows: subgrid;
+  grid-row: span 4;
+  align-content: start;
+  gap: 4px;
+  min-width: 0;
+  padding: 0 8px;
+  border-left: 0;
+}
+
+.market-quote-cell__head {
+  min-width: 0;
+}
+
+.market-quote-cell__value {
+  display: flex;
+  flex-direction: column;
+  align-items: baseline;
+  gap: 0 5px;
+  min-width: 0;
+}
+
+.market-quote-cell b {
+  overflow: hidden;
+  color: var(--pd-strip-value);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.015em;
+  line-height: 1.18;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.market-quote-cell strong {
+  color: var(--pd-strip-value);
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.market-quote-cell small {
+  overflow: visible;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 470;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: normal;
+}
+
+.market-quote-cell__source {
+  display: contents;
+}
+
+.market-quote-cell__source > span {
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.market-quote-cell__source > span:first-child { padding-top: 4px; }
+.market-quote-cell__time { color: var(--pd-caption); }
+
+.market-quote-cell__source.error {
+  color: var(--pd-watch-tint);
+}
+
+.market-quote-cell__source.error::before {
+  content: none;
+}
+
+/* A quote delta reports direction, not stress: positive is green and negative
+   is red for every symbol, including VIX. The annunciators below retain sole
+   authority over whether the market posture is calm or turbulent. */
+.market-quote-cell .market-change {
+  color: var(--pd-engraved);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.market-quote-cell .market-change.signed.ok {
+  color: var(--market-green);
+}
+
+.market-quote-cell .market-change.signed.risk {
+  color: var(--market-red);
+}
+
+.market-quote-cell--missing strong,
+.market-quote-cell--missing .market-change {
+  color: var(--muted-2);
+}
+
+.market-quote-cell--error {
+  background: transparent;
+}
+
+.market-strip__side {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.status-banner {
+  overflow: hidden;
+  max-width: 190px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 520;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status-banner.market-open {
+  color: var(--pd-money-up);
+}
+
+.status-banner.market-warn {
+  color: var(--pd-watch-tint);
+}
+
+.status-banner.market-closed {
+  color: var(--muted);
+}
+
+.status-dot {
+  position: relative;
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--line);
+}
+
+.status-dot::before {
+  position: absolute;
+  inset: 2px;
+  border-radius: 50%;
+  background: var(--amber);
+  content: "";
+}
+
+.status-dot.ok::before {
+  background: var(--green);
+}
+
+.status-dot.risk::before {
+  background: var(--red);
+}
+
+.banner-stack,
+.tab-panels,
+.dashboard {
+  display: grid;
+  gap: 14px;
+}
+
+.tab-panel {
+  min-width: 0;
+}
+
+.tab-panel--alerts,
+.tab-panel--edge,
+.tab-panel--positions,
+.tab-panel--orders,
+.tab-panel--settings {
+  display: grid;
+  gap: 8px;
+}
+
+.tab-panel--settings {
+  min-height: 0;
+}
+
+/* Tab bar: opaque, flush to the bottom edge, same register as the panel. It
+   stays shell-positioned (absolute) rather than viewport-fixed. */
+.bottom-tabs {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 20;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0;
+  min-height: 70px;
+  margin: 0;
+  padding: 6px 8px calc(10px + var(--bottom-tab-safe));
+  border: 0;
+  border-top: 1px solid var(--pd-hairline);
+  border-radius: 0;
+  background: rgba(21, 21, 23, 0.94);
+  box-shadow: none;
+  color: var(--pd-dim);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+}
+
+/* Scrolling text dissolves into the bar instead of being sliced by it. */
+.bottom-tabs::before {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 0;
+  background: none;
+  content: "";
+  pointer-events: none;
+}
+
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  .shell {
+    --bottom-tab-safe: env(safe-area-inset-bottom);
+  }
+}
+
+.bottom-tab {
+  position: relative;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 5px;
+  min-width: 0;
+  min-height: 50px;
+  padding: 5px 2px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--pd-caption);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 1.1;
+  text-transform: none;
+}
+
+/* Count chip. It follows the loudest ACTIVE alert: amber for watch, red only
+   for act, dark numeral on both; a neutral chip when severity says nothing. */
+.bottom-tab__badge {
+  position: absolute;
+  top: 0;
+  left: calc(50% + 4px);
+  min-width: 16px;
+  padding: 1px 5px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--pd-chip);
+  color: #9aa1ae;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0;
+  line-height: 1.3;
+  text-align: center;
+}
+
+.bottom-tab__badge--watch {
+  background: var(--pd-caution);
+  color: #16181c;
+}
+
+.bottom-tab__badge--act {
+  background: var(--pd-warning);
+  color: #16181c;
+}
+
+.bottom-tab svg {
+  width: 25px;
+  height: 25px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.7;
+}
+
+.bottom-tab.active {
+  background: transparent;
+  color: var(--pd-advisory);
+}
+
+.bottom-tab.active::after {
+  position: absolute;
+  top: 0;
+  left: calc(50% - 9px);
+  width: 18px;
+  height: 2px;
+  background: var(--pd-readout);
+  content: none;
+}
+
+.bottom-tab:disabled {
+  cursor: not-allowed;
+  opacity: 0.42;
+}
+
+.banner-stack {
+  width: 100%;
+  margin: 4px 0 12px;
+}
+
+.source-banner {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr);
+  gap: 8px 12px;
+  align-items: baseline;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid #603a3d;
+  border-radius: var(--radius-card);
+  background: #302123;
+  color: #fff;
+  box-shadow: none;
+}
+
+.source-banner span {
+  min-width: 0;
+  color: var(--pd-act-tint);
+  font-size: 11px;
+  font-weight: 780;
+  letter-spacing: 0;
+  line-height: 1.2;
+  text-transform: none;
+  white-space: nowrap;
+}
+
+.source-banner b {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--pd-readout);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+.source-inline {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 180, 59, 0.18);
+  border-radius: 8px;
+  background: rgba(255, 180, 59, 0.08);
+}
+
+.source-inline span {
+  color: var(--pd-watch-tint);
+  font-size: 10px;
+  font-weight: 760;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.source-inline b {
+  overflow-wrap: anywhere;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+/* Base coat for every panel the later packages have not restructured yet: a
+   machined tile face with the annunciator's relief, so the whole app reads as
+   one instrument instead of half a theme. */
+.pairing,
+.panel {
+  min-width: 0;
+  max-width: 100%;
+  border: 0;
+  border-radius: var(--radius-card);
+  background: var(--pd-tile-face);
+  box-shadow: none;
+}
+
+.pairing__body,
+.panel {
+  padding: 15px;
+}
+
+.pairing__body {
+  display: grid;
+  gap: 14px;
+}
+
+.pairing p {
+  margin-top: 7px;
+  font-size: 14px;
+}
+
+.settings-panel {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+
+/* Edge is a review instrument, not another dashboard. Its hierarchy stays
+   fixed: automatic decision pattern, concrete findings and their calculation
+   trail, account result, broker-actual options, then evidence disclosure. */
+
+.edge-status {
+  min-height: 0;
+  padding: 0 3px;
+  color: var(--pd-caption);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.edge-status:empty {
+  display: none;
+}
+
+.edge-status--busy,
+.edge-status--watch {
+  color: var(--pd-watch-tint);
+}
+
+.edge-status--risk {
+  color: var(--pd-act-tint);
+}
+
+.edge-setup {
+  display: grid;
+  gap: 12px;
+  border-color: rgba(255, 180, 59, 0.22);
+}
+
+.edge-setup ol {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding-left: 22px;
+  color: var(--pd-prose);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.edge-setup > small {
+  color: var(--pd-plate);
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 9px;
+}
+
+#edgeSetupMissing {
+  color: var(--pd-watch-tint);
+  overflow-wrap: anywhere;
+}
+
+.edge-results {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.edge-impact,
+.edge-findings-panel,
+.edge-change-panel,
+.edge-account,
+.edge-options,
+.edge-option-detail-panel,
+.edge-method {
+  grid-column: 1 / -1;
+}
+
+.edge-account__value {
+  display: block;
+  margin: 14px 0 8px;
+  color: var(--pd-readout);
+  font-size: clamp(28px, 6vw, 40px);
+  font-weight: 710;
+  letter-spacing: -0.035em;
+  line-height: 1;
+}
+
+.edge-account__value.ok,
+.edge-matrix__cell b.ok,
+.edge-finding strong.ok,
+.edge-change-score strong.ok,
+.edge-option-row__value.ok,
+.edge-option-leg__values .ok {
+  color: var(--pd-money-up);
+}
+
+.edge-account__value.risk,
+.edge-matrix__cell b.risk,
+.edge-finding strong.risk,
+.edge-change-score strong.risk,
+.edge-option-row__value.risk,
+.edge-option-leg__values .risk {
+  color: var(--pd-money-down);
+}
+
+.edge-account p,
+.edge-options__note,
+.edge-option-coverage,
+.edge-option-scope__summary {
+  color: var(--pd-caption);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.edge-headline {
+  margin: 8px 0 14px;
+  color: var(--pd-readout);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.025em;
+}
+
+.lending-income {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-soft);
+}
+.lending-income > summary,
+.lending-fee > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  cursor: pointer;
+  color: var(--pd-readout);
+  font-size: 12px;
+  list-style: none;
+}
+.lending-income summary::-webkit-details-marker,
+.lending-fee summary::-webkit-details-marker { display: none; }
+.lending-income > summary::before,
+.lending-fee > summary::before { content: "+"; color: var(--pd-dim); }
+.lending-income[open] > summary::before,
+.lending-fee[open] > summary::before { content: "−"; }
+.lending-income > summary > span,
+.lending-fee > summary > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.lending-income summary > strong { flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.lending-fees__head,
+.position-lending { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.lending-fees__head { margin-top: 18px; color: var(--pd-readout); font-size: 12px; }
+.lending-fees__head > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.lending-income button { min-height: 44px; padding: 5px 10px; border: 1px solid var(--pd-border); border-radius: 7px; background: var(--pd-readout-face); color: var(--pd-strip-value); font: inherit; font-size: 11px; cursor: pointer; }
+.lending-fee { border-top: 1px solid var(--line-soft); }
+.lending-fee p { padding: 0 0 10px; overflow-wrap: anywhere; }
+.lending-position-label { color: var(--pd-advisory) !important; font-size: 10px; white-space: normal !important; }
+.position-lending { padding-top: 10px; border-top: 1px solid var(--line-soft); }
+.position-lending p { flex: 1 1 240px; margin: 0; color: var(--pd-caption); font-size: 11px; line-height: 1.45; }
+.lending-income summary:focus-visible { outline: 2px solid var(--pd-advisory); outline-offset: 3px; border-radius: 4px; }
+
+.edge-market-context {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: -5px 0 13px;
+}
+
+.edge-market-context:empty {
+  display: none;
+}
+
+.edge-market-context span {
+  padding: 5px 7px;
+  border: 1px solid var(--pd-hairline);
+  border-radius: 4px;
+  color: var(--pd-caption);
+  font-size: 10px;
+  line-height: 1.2;
+}
+
+.edge-matrix {
+  min-width: 0;
+  overflow-x: auto;
+  border-top: 1px solid var(--pd-hairline);
+}
+
+.edge-matrix__row {
+  display: grid;
+  grid-template-columns: minmax(74px, 0.7fr) repeat(3, minmax(128px, 1fr));
+  min-width: 470px;
+  border-bottom: 1px solid var(--pd-hairline);
+}
+
+.edge-matrix__cell {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  padding: 10px 8px;
+  border-left: 1px solid var(--pd-hairline);
+  color: var(--pd-engraved);
+  font-size: 10px;
+}
+
+.edge-matrix__cell:first-child {
+  border-left: 0;
+  color: var(--pd-strip-value);
+  font-weight: 700;
+}
+
+.edge-matrix__row--head .edge-matrix__cell {
+  padding-top: 7px;
+  padding-bottom: 7px;
+  color: var(--pd-dim);
+  font-size: 8.5px;
+  font-weight: 760;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.edge-matrix__cell--highlight {
+  background: rgba(111, 179, 255, 0.055);
+}
+
+.edge-matrix__cell b {
+  color: var(--pd-strip-value);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.edge-matrix__cell small {
+  overflow: hidden;
+  color: var(--pd-engraved);
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.edge-findings,
+.edge-option-list {
+  display: grid;
+  margin-top: 8px;
+}
+
+.edge-finding,
+.edge-option-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  min-width: 0;
+  padding: 10px 2px;
+  border-top: 1px solid var(--pd-hairline);
+}
+
+.edge-finding,
+.edge-option-row {
+  width: 100%;
+  border-right: 0;
+  border-bottom: 0;
+  border-left: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.edge-finding:hover,
+.edge-finding[aria-expanded="true"],
+.edge-option-row:hover,
+.edge-option-row[aria-expanded="true"] {
+  background: rgba(111, 179, 255, 0.06);
+}
+
+.edge-finding:focus-visible,
+.edge-option-row:focus-visible {
+  outline: 1px solid var(--pd-advisory);
+  outline-offset: 2px;
+}
+
+.edge-finding:first-child,
+.edge-option-row:first-child {
+  border-top: 0;
+}
+
+.edge-finding > div,
+.edge-option-row > div:first-child {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.edge-finding b,
+.edge-option-row b {
+  overflow: hidden;
+  color: var(--pd-strip-value);
+  font-size: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.edge-finding small,
+.edge-option-row small {
+  color: var(--pd-engraved);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.edge-finding strong {
+  color: var(--pd-readout);
+  font-size: 17px;
+  white-space: nowrap;
+}
+
+.edge-change-panel {
+  border-color: rgba(111, 179, 255, 0.2);
+}
+
+.edge-change__meta {
+  margin: 9px 0 11px;
+  color: var(--pd-caption);
+  font-size: 10.5px;
+}
+
+.edge-change__facts {
+  display: grid;
+  grid-template-columns: minmax(105px, auto) minmax(0, 1fr);
+  gap: 7px 13px;
+  margin: 0;
+}
+
+.edge-change__facts dt,
+.edge-change__facts dd {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+
+.edge-change__facts dt {
+  color: var(--pd-engraved);
+  font-weight: 710;
+}
+
+.edge-change__facts dd {
+  color: var(--pd-strip-value);
+}
+
+.edge-change__facts dd.is-private,
+.edge-change-score strong.is-private,
+.edge-change-score small.is-private {
+  letter-spacing: 0.1em;
+}
+
+.edge-change__scores {
+  display: grid;
+  margin-top: 12px;
+  border-top: 1px solid var(--pd-hairline);
+}
+
+.edge-change-score {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 2px;
+  border-bottom: 1px solid var(--pd-hairline);
+}
+
+.edge-change-score > div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.edge-change-score b {
+  color: var(--pd-strip-value);
+  font-size: 11px;
+}
+
+.edge-change-score small {
+  color: var(--pd-engraved);
+  font-size: 9.5px;
+}
+
+.edge-change-score strong {
+  color: var(--pd-readout);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.edge-options__note {
+  margin: 8px 0 2px;
+}
+
+.edge-option-coverage {
+  margin: 8px 0 0;
+  padding: 8px 0 10px;
+  border-bottom: 1px solid var(--pd-hairline);
+}
+
+.edge-option-scopes {
+  display: grid;
+  gap: 14px;
+  margin-top: 11px;
+}
+
+.edge-option-scope {
+  min-width: 0;
+}
+
+.edge-option-scope + .edge-option-scope {
+  padding-top: 13px;
+  border-top: 1px solid var(--pd-hairline);
+}
+
+.edge-option-scope__head {
+  display: flex;
+  gap: 9px;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.edge-option-scope__head strong {
+  color: var(--pd-strip-value);
+  font-size: 11.5px;
+}
+
+.edge-option-scope__head span {
+  color: var(--pd-dim);
+  font-size: 9px;
+}
+
+.edge-option-scope__summary {
+  margin: 5px 0 2px;
+}
+
+.edge-option-row__value {
+  color: var(--pd-readout);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.edge-option-detail-panel {
+  border-color: rgba(111, 179, 255, 0.2);
+}
+
+.edge-option-detail__meta {
+  margin: 9px 0 11px;
+  color: var(--pd-caption);
+  font-size: 10.5px;
+}
+
+.edge-option-detail__legs {
+  display: grid;
+  margin-top: 12px;
+  border-top: 1px solid var(--pd-hairline);
+}
+
+.edge-option-leg {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 2px;
+  border-bottom: 1px solid var(--pd-hairline);
+}
+
+.edge-option-leg > div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.edge-option-leg b {
+  overflow: hidden;
+  color: var(--pd-strip-value);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.edge-option-leg small,
+.edge-option-leg__values {
+  color: var(--pd-engraved);
+  font-size: 9.5px;
+}
+
+.edge-option-leg__values {
+  text-align: right;
+}
+
+.edge-option-leg__values strong {
+  color: var(--pd-readout);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.edge-method {
+  padding: 0;
+}
+
+.edge-method > summary {
+  padding: 15px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.edge-method > summary::-webkit-details-marker {
+  display: none;
+}
+
+.edge-method__body {
+  display: grid;
+  gap: 13px;
+  padding: 0 15px 15px;
+  border-top: 1px solid var(--pd-hairline);
+}
+
+.edge-method__body > div {
+  display: grid;
+  gap: 5px;
+  padding-top: 12px;
+}
+
+.edge-method__body p,
+.edge-method__body dd,
+.edge-method__body dt {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
+.edge-method__body dl {
+  display: grid;
+  grid-template-columns: minmax(76px, auto) minmax(0, 1fr);
+  gap: 7px 12px;
+  margin: 0;
+}
+
+.edge-method__body dt {
+  color: var(--pd-engraved);
+  font-weight: 710;
+}
+
+.edge-method__body dd {
+  color: var(--pd-prose);
+}
+
+.edge-method__body > p:last-child {
+  color: var(--pd-caption);
+}
+
+/* The back panel is a stack of engraved banks: a placard names the bank, the
+   bank carries its rows. No bank is a card with a shadow of its own. */
+.settings-stack {
+  display: grid;
+  gap: 0;
+}
+
+.settings-stack > .pd-placard:first-child {
+  margin-top: 0;
+}
+
+.toggle-switch {
+  position: relative;
+  display: inline-flex;
+  width: 50px;
+  height: 30px;
+  flex: 0 0 auto;
+}
+
+.toggle-switch input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.toggle-switch span {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-pill);
+  background: var(--line);
+  transition: background 0.16s ease;
+}
+
+.toggle-switch span::after {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--pd-strip-value);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+  content: "";
+  transition: transform 0.16s ease;
+}
+
+.toggle-switch input:checked + span {
+  background: var(--blue);
+}
+
+.toggle-switch input:checked + span::after {
+  transform: translateX(20px);
+}
+
+.toggle-switch input:disabled + span {
+  opacity: 0.55;
+}
+
+.pairing button {
+  min-height: 42px;
+  border: 1px solid #323947;
+  border-radius: var(--radius-control);
+  background: var(--dark);
+  color: var(--pd-readout);
+  font-size: 14px;
+  font-weight: 720;
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  margin-bottom: 13px;
+  color: var(--ink);
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1.3;
+  text-transform: none;
+}
+
+.panel-head > span:first-child {
+  min-width: 0;
+}
+
+.panel-head .panel-time {
+  margin-left: auto;
+  color: var(--muted-2);
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* Staleness is a fault, not market severity: stale stamps carry the fault
+   register's watch tint (the lamp-test "dark" treatment), never the act-red
+   lamp color - an aged timestamp must read as a dead feed, not an alarm. */
+.panel-head .panel-time.stale {
+  color: var(--pd-watch-tint);
+}
+
+/* When the account freshness stamp goes stale it inherits the weight the
+   account id used to carry (staleness outranks identity): a demoted 12px id
+   sits quiet while a heavier tinted stamp pulls the eye. */
+.account-panel__freshness.stale {
+  color: var(--pd-watch-tint);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.brief-panel {
+  display: grid;
+  order: 3;
+  gap: 0;
+  grid-column: 1 / -1;
+  padding: 0;
+}
+
+.brief-panel .panel-head {
+  margin-bottom: 0;
+}
+
+.brief-source {
+  margin-top: 0;
+}
+
+.brief-sections {
+  display: grid;
+  gap: 8px;
+}
+

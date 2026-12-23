@@ -4,6 +4,7 @@
 package apphttp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -104,7 +105,7 @@ func Register(deps Dependencies) {
 	for _, name := range web.EmbeddedJavaScriptFileNames() {
 		srv.GET("/"+name, h.serveStatic)
 	}
-	srv.GET("/styles.css", h.serveStatic)
+	srv.GET("/styles.css", h.serveStyles)
 	srv.GET("/icon-192.png", h.serveStatic)
 	srv.GET("/icon-512.png", h.serveStatic)
 	srv.GET("/favicon-16.png", h.serveStatic)
@@ -184,6 +185,12 @@ func (h *handler) serveIndex(w nethttp.ResponseWriter, r *nethttp.Request) {
 func (h *handler) serveStatic(w nethttp.ResponseWriter, r *nethttp.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
 	h.web.ServeHTTP(w, r)
+}
+
+func (h *handler) serveStyles(w nethttp.ResponseWriter, r *nethttp.Request) {
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Content-Type", "text/css; charset=utf-8")
+	nethttp.ServeContent(w, r, "styles.css", time.Time{}, bytes.NewReader(web.StylesCSS()))
 }
 
 func (h *handler) serveIcon(w nethttp.ResponseWriter, r *nethttp.Request) {
