@@ -1278,7 +1278,7 @@ func TestHandPlacedStagedRefusalScopes(t *testing.T) {
 func TestShareSaleKeepsCoverForPendingSoldCalls(t *testing.T) {
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
 	status := srv.tradingStatus(srv.endpoint)
-	srv.testSeams.positionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
+	srv.testSeams.orderDeltaPositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
 		pos := deltaTestPositions()
 		pos.Stocks = []rpc.PositionView{{Symbol: "SYNB", SecType: rpc.SecTypeStock, ConID: deltaTestStock, Currency: "EUR", Quantity: 100, Multiplier: 1}}
 		pos.Options = nil
@@ -1327,7 +1327,7 @@ func coverTestServer(t *testing.T) (*Server, func(n int) error, func(orders ...i
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
 	status := srv.tradingStatus(srv.endpoint)
 	srv.orders.orderStaging = &orderStagingStore{}
-	srv.testSeams.positionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
+	srv.testSeams.orderDeltaPositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
 		pos := deltaTestPositions()
 		pos.Stocks = []rpc.PositionView{{Symbol: "SYNB", SecType: rpc.SecTypeStock, ConID: deltaTestStock, Currency: "EUR", Quantity: 100, Multiplier: 1}}
 		pos.Options = nil

@@ -324,8 +324,8 @@ func (s *Server) positionsWithPendingSoldCalls(ctx context.Context, pos *rpc.Pos
 func (s *Server) coverPositions(ctx context.Context) (pos *rpc.PositionsResult, skip bool) {
 	var err error
 	switch {
-	case s.testSeams.positionsForTest != nil:
-		pos, err = s.testSeams.positionsForTest(ctx)
+	case s.testSeams.orderDeltaPositionsForTest != nil:
+		pos, err = s.testSeams.orderDeltaPositionsForTest(ctx)
 	case s.hasOrderPreviewBrokerTestSeam():
 		return nil, true
 	default:

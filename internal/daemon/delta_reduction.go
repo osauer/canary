@@ -779,8 +779,8 @@ func (s *Server) captureDeltaReductionEvidence(ctx context.Context, status rpc.T
 	defer cancel()
 	var pos *rpc.PositionsResult
 	var err error
-	if s.testSeams.positionsForTest != nil {
-		pos, err = s.testSeams.positionsForTest(readCtx)
+	if s.testSeams.orderDeltaPositionsForTest != nil {
+		pos, err = s.testSeams.orderDeltaPositionsForTest(readCtx)
 	} else {
 		pos, err = s.handlePositionsList(readCtx, &rpc.Request{})
 	}

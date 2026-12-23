@@ -388,7 +388,7 @@ func TestOrderPreviewAdmitsADeltaReducingExitAboveTheCaps(t *testing.T) {
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
 	srv.testSeams.orderPreviewQuote = fixedPreviewQuote(2.4, 2.6)
 	srv.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(-8, 0, rpc.OrderPositionEffectClose)
-	srv.testSeams.positionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return deltaTestPositions(), nil }
+	srv.testSeams.orderDeltaPositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return deltaTestPositions(), nil }
 	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow()}, deltaTestScope, nil
 	}
@@ -403,7 +403,7 @@ func TestOrderPreviewAdmitsADeltaReducingExitAboveTheCaps(t *testing.T) {
 		t.Fatalf("preview = open_close %q quantity %d notional %.2f, want C 8 2000.00", res.Draft.OpenClose, res.Draft.Quantity, res.Notional)
 	}
 
-	srv.testSeams.positionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return nil, errors.New("gateway unavailable") }
+	srv.testSeams.orderDeltaPositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return nil, errors.New("gateway unavailable") }
 	_, err = srv.previewOrder(t.Context(), params)
 	blockers := previewFailureBlockers(err)
 	if err == nil || len(blockers) != 1 || blockers[0].Code != previewRiskLimitCode ||
@@ -412,7 +412,7 @@ func TestOrderPreviewAdmitsADeltaReducingExitAboveTheCaps(t *testing.T) {
 		t.Fatalf("preview err %v blockers %+v, want order_risk_limit naming the cap and the failed read in plain words", err, blockers)
 	}
 
-	srv.testSeams.positionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return deltaTestPositions(), nil }
+	srv.testSeams.orderDeltaPositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return deltaTestPositions(), nil }
 	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
 		return ibkrlib.OpenOrderSnapshot{}, stateio.BrokerScope{}, errors.New("no snapshot")
 	}

@@ -132,6 +132,9 @@ type serverTestSeams struct {
 	orderBondDetailsForTest func(context.Context, int, string) ([]ibkrlib.BondContractDetails, error)
 	// orderBondLookupForTest replaces the preview's bond lookup by identifier.
 	orderBondLookupForTest func(context.Context, ibkrlib.BondContractRequest) ([]ibkrlib.BondContractDetails, error)
+	// orderDeltaPositionsForTest replaces the positions read the
+	// delta-reducing exit exemption and uncovered-short cover rule judge on.
+	orderDeltaPositionsForTest func(context.Context) (*rpc.PositionsResult, error)
 	// Synthetic exact-position receipts and lifecycle frontiers for fill-lag tests.
 	reduceFillSnapshotForTest   func(context.Context, time.Duration) ([]*ibkrlib.RawPosition, error)
 	reduceFillGenerationForTest func() uint64
