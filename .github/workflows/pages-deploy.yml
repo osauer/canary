@@ -3,7 +3,21 @@ name: pages deploy
 on:
   push:
     branches: [main]
+  # The earnings filings list is rebuilt from SEC's nightly archive, which
+  # SEC rewrites around 06:00 UTC: Tuesday to Saturday, so each run covers
+  # the business day before. The second run is a retry and keeps the list
+  # when the archive is no newer.
+  schedule:
+    - cron: "30 9 * * 2-6"
+    - cron: "30 13 * * 2-6"
+  workflow_dispatch:
+    inputs:
+      replace:
+        description: "Publish the refreshed earnings list even when it lost history against the published one"
+        type: boolean
+        default: false
 
+# Runs queue behind each other; none cancels another.
 concurrency:
   group: pages-deploy
   cancel-in-progress: false
@@ -29,6 +43,23 @@ jobs:
           cache: true
       - name: Build Pages artifact
         run: make pages-build pages-coverage
+      # A push carries the published earnings list forward, never contacts
+      # SEC and never stops the deploy. A scheduled or manual run refreshes
+      # it; when the refresh fails, the run ends red before the deploy and
+      # the site keeps the list it has. A manual run with replace publishes
+      # a list the check refused.
+      - name: Earnings filings list
+        timeout-minutes: 10
+        continue-on-error: ${{ github.event_name == 'push' }}
+        env:
+          EVENT: ${{ github.event_name }}
+          REPLACE: ${{ inputs.replace }}
+        run: |
+          case "$EVENT" in
+          push) make earnings-list-carry ;;
+          workflow_dispatch) if [ "$REPLACE" = "true" ]; then make earnings-list-replace; else make earnings-list; fi ;;
+          *) make earnings-list ;;
+          esac
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: dist/pages
@@ -50,6 +81,7 @@ jobs:
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
 
       - name: Notify IndexNow
+        if: github.event_name == 'push'
         continue-on-error: true
         run: |
           python3 - <<'PY'

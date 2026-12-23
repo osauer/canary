@@ -116,7 +116,7 @@ MCP_REGISTRY_AUTO_LOGIN ?= 1
 MCP_REGISTRY_LOGIN_METHOD ?= github
 STORE_COMPAT_PREVIOUS ?=
 
-.PHONY: help test-sim test-sim-scoped test-sim-scope-check store-compat-check ci-gate-scope-check broker-reach-check opend-sim futu-proto-check futu-proto-regen regression-spine-check regression-spine-contract-check build install _install-built restart-daemon uninstall test test-pkg test-support test-internal test-daemon test-daemon-default test-daemon-trading test-integration test-integration-live trading-package-scope-check clean install-plugin install-plugin-refresh install-skill uninstall-skill all check check-fast commit-check go-dependencies-check consumer-listing-check consumer-build-check listing-image-check gofmt-check vet-check staticcheck-check deadcode-check govulncheck-check fmt app-check app-syntax-check app-render-check remote-relay-check npm-mcp-check release-packaging-check app-refresh app-refresh-smoke app-smoke app-smoke-read-only release _release-run _release-publish release-resume _release-resume-run release-binaries release-mcpb release-checksums release-payload-inventory-check release-registry-server registry-login homebrew-tap-update release-auth-preflight release-origin-check release-ci-wait _release-ci-wait-historical release-main-candidate-check release-controller-source-check release-source-mode-check release-tag-candidate-check release-plugin-tag-candidate-check release-github-candidate-check release-github-assets registry-publish registry-publish-verify-first release-site-check smoke smoke-build smoke-only smoke-fast version plugin-check plugin-listing-check parity-check modernize modernize-check docs-regen docs-check refresh-spx-members refresh-fund-sectors hook-version-check registry-version-check changelog-check changelog-lint changelog-lint-historical docs-html-check tracked-media-check pages-build pages-coverage account-data-check hook-behavior-check agent-config-check
+.PHONY: help test-sim test-sim-scoped test-sim-scope-check store-compat-check ci-gate-scope-check broker-reach-check opend-sim futu-proto-check futu-proto-regen regression-spine-check regression-spine-contract-check build install _install-built restart-daemon uninstall test test-pkg test-support test-internal test-daemon test-daemon-default test-daemon-trading test-integration test-integration-live trading-package-scope-check clean install-plugin install-plugin-refresh install-skill uninstall-skill all check check-fast commit-check go-dependencies-check consumer-listing-check consumer-build-check listing-image-check gofmt-check vet-check staticcheck-check deadcode-check govulncheck-check fmt app-check app-syntax-check app-render-check remote-relay-check npm-mcp-check release-packaging-check app-refresh app-refresh-smoke app-smoke app-smoke-read-only release _release-run _release-publish release-resume _release-resume-run release-binaries release-mcpb release-checksums release-payload-inventory-check release-registry-server registry-login homebrew-tap-update release-auth-preflight release-origin-check release-ci-wait _release-ci-wait-historical release-main-candidate-check release-controller-source-check release-source-mode-check release-tag-candidate-check release-plugin-tag-candidate-check release-github-candidate-check release-github-assets registry-publish registry-publish-verify-first release-site-check smoke smoke-build smoke-only smoke-fast version plugin-check plugin-listing-check parity-check modernize modernize-check docs-regen docs-check refresh-spx-members refresh-fund-sectors hook-version-check registry-version-check changelog-check changelog-lint changelog-lint-historical docs-html-check tracked-media-check pages-build pages-coverage earnings-list earnings-list-carry earnings-list-replace earnings-backtest account-data-check hook-behavior-check agent-config-check
 
 help: ## List available targets
 	@awk 'BEGIN {FS = ":.*##"; print "Available targets (default: help):\n"} \
@@ -694,6 +694,23 @@ pages-coverage: ## Write pkg/ibkr's and pkg/futu's coverage reports and badge JS
 		printf '{"schemaVersion":1,"label":"pkg/%s coverage","message":"%s","color":"%s"}\n' "$$pkg" "$$pct" "$$color" > dist/pages/coverage/pkg-$$pkg.json; \
 		echo "pages-coverage: pkg/$$pkg $$pct -> dist/pages/coverage/"; \
 	done
+
+# The earnings filings list the daemon's earnings windows are computed from
+# (internal/earningsdates). Runs after pages-build, in
+# the deploy workflow only, so a pull request never contacts SEC. A push
+# carries the published list forward; a scheduled run refreshes it from
+# SEC's nightly archive.
+earnings-list: ## Refresh the earnings filings list from SEC's nightly archive into dist/pages/data
+	@go run ./internal/cmd/earnings-list build -refresh -out dist/pages/data/earnings-filings.v1.json
+
+earnings-list-carry: ## Copy the published earnings filings list into dist/pages/data without contacting SEC
+	@go run ./internal/cmd/earnings-list build -out dist/pages/data/earnings-filings.v1.json
+
+earnings-list-replace: ## Refresh the earnings filings list and publish it even when it lost history (manual repair)
+	@go run ./internal/cmd/earnings-list build -refresh -replace -out dist/pages/data/earnings-filings.v1.json
+
+earnings-backtest: ## Measure the earnings windows against the bar on SEC's archive (downloads 1.6 GB)
+	@go run ./internal/cmd/earnings-list backtest
 
 # Pull the current S&P-500 membership list from Wikipedia and rewrite
 # internal/breadth/spx/members_data.go. Invoked by `make release` so a
