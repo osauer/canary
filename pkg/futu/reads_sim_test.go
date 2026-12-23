@@ -522,10 +522,12 @@ func TestTradeReadsRefuseWithoutAScope(t *testing.T) {
 	if _, err := c.Fills(bg, false); !errors.Is(err, futu.ErrNoScope) {
 		t.Fatalf("fills: %v", err)
 	}
-	if _, err := c.HistoryOrders(bg, "2026-11-01 00:00:00", "2026-11-05 00:00:00"); !errors.Is(err, futu.ErrNoScope) {
+	nov1 := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	nov5 := time.Date(2026, 11, 5, 0, 0, 0, 0, time.UTC)
+	if _, err := c.HistoryOrders(bg, nov1, nov5); !errors.Is(err, futu.ErrNoScope) {
 		t.Fatalf("history orders: %v", err)
 	}
-	if _, err := c.HistoryFills(bg, "2026-11-01 00:00:00", "2026-11-05 00:00:00"); !errors.Is(err, futu.ErrNoScope) {
+	if _, err := c.HistoryFills(bg, nov1, nov5); !errors.Is(err, futu.ErrNoScope) {
 		t.Fatalf("history fills: %v", err)
 	}
 	if _, err := c.MaxQuantities(bg, "HK.00700", 1); !errors.Is(err, futu.ErrNoScope) {
@@ -613,7 +615,8 @@ func TestOrdersFillsAndTheirPushes(t *testing.T) {
 		t.Fatalf("fills %+v %v", fillRows, err)
 	}
 
-	from, to := "2026-11-01 00:00:00", "2026-11-05 00:00:00"
+	from := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	to := time.Date(2026, 11, 5, 0, 0, 0, 0, time.UTC)
 	past, err := c.HistoryOrders(bg, from, to)
 	if err != nil || len(past) != 2 {
 		t.Fatalf("history orders %+v %v", past, err)
@@ -622,10 +625,12 @@ func TestOrdersFillsAndTheirPushes(t *testing.T) {
 	if err != nil || len(pastFills) != 1 {
 		t.Fatalf("history fills %+v %v", pastFills, err)
 	}
-	if before, err := c.HistoryOrders(bg, "2020-01-01 00:00:00", "2020-01-02 00:00:00"); err != nil || len(before) != 0 {
+	jan1 := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	jan2 := time.Date(2020, 1, 2, 0, 0, 0, 0, time.UTC)
+	if before, err := c.HistoryOrders(bg, jan1, jan2); err != nil || len(before) != 0 {
 		t.Fatalf("orders outside the window %+v %v", before, err)
 	}
-	if before, err := c.HistoryFills(bg, "2020-01-01 00:00:00", "2020-01-02 00:00:00"); err != nil || len(before) != 0 {
+	if before, err := c.HistoryFills(bg, jan1, jan2); err != nil || len(before) != 0 {
 		t.Fatalf("fills outside the window %+v %v", before, err)
 	}
 

@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -181,20 +182,28 @@ func (c *Connector) Fills(ctx context.Context, refresh bool) ([]Fill, error) {
 	return out, nil
 }
 
-// HistoryOrders reads past orders between two times, in OpenD's own
-// "yyyy-MM-dd HH:mm:ss" form, across every authorised market.
-func (c *Connector) HistoryOrders(ctx context.Context, from, to string) ([]Order, error) {
+func formatHistoryTime(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.Format(time.DateTime)
+}
+
+// HistoryOrders reads past orders between two times across every authorised
+// market, formatting non-zero bounds in OpenD's "yyyy-MM-dd HH:mm:ss" form.
+func (c *Connector) HistoryOrders(ctx context.Context, from, to time.Time) ([]Order, error) {
 	conn, headers, err := c.tradeHeaders()
 	if err != nil {
 		return nil, err
 	}
+	beginStr, endStr := formatHistoryTime(from), formatHistoryTime(to)
 	var out []Order
 	seen := make(map[uint64]bool)
 	for _, header := range headers {
 		var resp trdgethistoryorderlist.Response
 		req := &trdgethistoryorderlist.Request{C2S: &trdgethistoryorderlist.C2S{
 			Header:           header,
-			FilterConditions: &trdcommon.TrdFilterConditions{BeginTime: new(from), EndTime: new(to)},
+			FilterConditions: &trdcommon.TrdFilterConditions{BeginTime: new(beginStr), EndTime: new(endStr)},
 		}}
 		if err := conn.request(ctx, ProtoTrdGetHistoryOrderList, req, &resp); err != nil {
 			return nil, err
@@ -211,18 +220,19 @@ func (c *Connector) HistoryOrders(ctx context.Context, from, to string) ([]Order
 
 // HistoryFills reads past fills between two times, as [Connector.HistoryOrders]
 // does orders.
-func (c *Connector) HistoryFills(ctx context.Context, from, to string) ([]Fill, error) {
+func (c *Connector) HistoryFills(ctx context.Context, from, to time.Time) ([]Fill, error) {
 	conn, headers, err := c.tradeHeaders()
 	if err != nil {
 		return nil, err
 	}
+	beginStr, endStr := formatHistoryTime(from), formatHistoryTime(to)
 	var out []Fill
 	seen := make(map[uint64]bool)
 	for _, header := range headers {
 		var resp trdgethistoryorderfilllist.Response
 		req := &trdgethistoryorderfilllist.Request{C2S: &trdgethistoryorderfilllist.C2S{
 			Header:           header,
-			FilterConditions: &trdcommon.TrdFilterConditions{BeginTime: new(from), EndTime: new(to)},
+			FilterConditions: &trdcommon.TrdFilterConditions{BeginTime: new(beginStr), EndTime: new(endStr)},
 		}}
 		if err := conn.request(ctx, ProtoTrdGetHistoryFillList, req, &resp); err != nil {
 			return nil, err
