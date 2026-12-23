@@ -1,14 +1,16 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package rpc
+package regime
 
 import (
 	"slices"
 	"testing"
+
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
-func coSignsRed(r *RegimeSnapshotResult) {
+func coSignsRed(r *rpc.RegimeSnapshotResult) {
 	red(&r.HYGSPYDivergence.RegimeIndicatorMeta, true)
 	red(&r.USDJPY.RegimeIndicatorMeta, true)
 	red(&r.GammaZero.RegimeIndicatorMeta, true)
@@ -19,14 +21,14 @@ func coSignsRed(r *RegimeSnapshotResult) {
 // witness raises beside a weak co-sign (rpc.RegimeWarningWitnessUnavailable).
 const regimeWitnessUnavailable = "witness_unavailable"
 
-func coSignsYellow(r *RegimeSnapshotResult) {
+func coSignsYellow(r *rpc.RegimeSnapshotResult) {
 	r.HYGSPYDivergence.Band, r.Breadth.Band, r.USDJPY.Band = "yellow", "yellow", "yellow"
 }
 
-func termRowLost(r *RegimeSnapshotResult) {
+func termRowLost(r *rpc.RegimeSnapshotResult) {
 	// VIX3M without a tick: the row errors and its last band is held green.
-	r.VIXTermStructure.Status = RegimeStatusError
-	r.VIXTermStructure.Freshness = &RegimeFreshness{Class: RegimeFreshnessOverdue}
+	r.VIXTermStructure.Status = rpc.RegimeStatusError
+	r.VIXTermStructure.Freshness = &rpc.RegimeFreshness{Class: rpc.RegimeFreshnessOverdue}
 	r.VIXTermStructure.Ratio = nil
 }
 
@@ -41,45 +43,45 @@ func TestRegimeDarkWitnessBesideAWeakCoSignIsAnEarlyWarning(t *testing.T) {
 	const watch = "Watch: one unconfirmed stress signal"
 	for _, tc := range []struct {
 		name         string
-		shape        func(r *RegimeSnapshotResult)
+		shape        func(r *rpc.RegimeSnapshotResult)
 		stage, label string
 		tone         string
 		opener       bool
 	}{
-		{"term row lost, VVIX green; proxy, breadth and yen yellow; SPY -1.4%", func(r *RegimeSnapshotResult) {
+		{"term row lost, VVIX green; proxy, breadth and yen yellow; SPY -1.4%", func(r *rpc.RegimeSnapshotResult) {
 			termRowLost(r)
 			coSignsYellow(r)
 			r.HYGSPYDivergence.SPYChangePct = new(-1.4)
-		}, LifecycleEarlyWarning, watch, RegimeToneWatch, true},
-		{"term row lost; proxy, breadth and yen red; SPY -1.4%", func(r *RegimeSnapshotResult) {
+		}, rpc.LifecycleEarlyWarning, watch, rpc.RegimeToneWatch, true},
+		{"term row lost; proxy, breadth and yen red; SPY -1.4%", func(r *rpc.RegimeSnapshotResult) {
 			termRowLost(r)
 			red(&r.HYGSPYDivergence.RegimeIndicatorMeta, true)
 			red(&r.Breadth.RegimeIndicatorMeta, true)
 			red(&r.USDJPY.RegimeIndicatorMeta, true)
 			r.HYGSPYDivergence.SPYChangePct = new(-1.4)
-		}, LifecycleEarlyWarning, watch, RegimeToneWatch, true},
-		{"cash credit unavailable; proxy red", func(r *RegimeSnapshotResult) {
+		}, rpc.LifecycleEarlyWarning, watch, rpc.RegimeToneWatch, true},
+		{"cash credit unavailable; proxy red", func(r *rpc.RegimeSnapshotResult) {
 			red(&r.HYGSPYDivergence.RegimeIndicatorMeta, true)
-			r.CreditSpreads = RegimeCreditSpreads{Status: RegimeStatusUnavailable}
-		}, LifecycleEarlyWarning, watch, RegimeToneWatch, true},
-		{"funding overdue; breadth yellow", func(r *RegimeSnapshotResult) {
+			r.CreditSpreads = rpc.RegimeCreditSpreads{Status: rpc.RegimeStatusUnavailable}
+		}, rpc.LifecycleEarlyWarning, watch, rpc.RegimeToneWatch, true},
+		{"funding overdue; breadth yellow", func(r *rpc.RegimeSnapshotResult) {
 			r.Breadth.Band = "yellow"
-			r.FundingStress.Status = RegimeStatusStale
-			r.FundingStress.Freshness = &RegimeFreshness{Class: RegimeFreshnessOverdue}
-		}, LifecycleEarlyWarning, watch, RegimeToneWatch, true},
-		{"VVIX unavailable; proxy red on a strong rebound", func(r *RegimeSnapshotResult) {
+			r.FundingStress.Status = rpc.RegimeStatusStale
+			r.FundingStress.Freshness = &rpc.RegimeFreshness{Class: rpc.RegimeFreshnessOverdue}
+		}, rpc.LifecycleEarlyWarning, watch, rpc.RegimeToneWatch, true},
+		{"VVIX unavailable; proxy red on a strong rebound", func(r *rpc.RegimeSnapshotResult) {
 			red(&r.HYGSPYDivergence.RegimeIndicatorMeta, true)
-			r.VolOfVol = RegimeVolOfVol{Status: RegimeStatusUnavailable}
+			r.VolOfVol = rpc.RegimeVolOfVol{Status: rpc.RegimeStatusUnavailable}
 			r.HYGSPYDivergence.SPYChangePct, r.VIXTermStructure.VIXChangePct = new(1.6), new(-11.0)
-		}, LifecycleEarlyWarning, watch, RegimeToneWatch, true},
-		{"control: every witness current and green, four co-signs red", coSignsRed, LifecycleQuiet, "Normal regime", RegimeToneNormal, false},
-		{"control: term row lost, every co-sign green", termRowLost, LifecycleQuiet, "Normal regime", RegimeToneDataQuality, false},
-		{"control: term row on its typed not-due schedule after the close; proxy red", func(r *RegimeSnapshotResult) {
+		}, rpc.LifecycleEarlyWarning, watch, rpc.RegimeToneWatch, true},
+		{"control: every witness current and green, four co-signs red", coSignsRed, rpc.LifecycleQuiet, "Normal regime", rpc.RegimeToneNormal, false},
+		{"control: term row lost, every co-sign green", termRowLost, rpc.LifecycleQuiet, "Normal regime", rpc.RegimeToneDataQuality, false},
+		{"control: term row on its typed not-due schedule after the close; proxy red", func(r *rpc.RegimeSnapshotResult) {
 			red(&r.HYGSPYDivergence.RegimeIndicatorMeta, true)
-			r.VIXTermStructure.Status = RegimeStatusStale
-			r.VIXTermStructure.Freshness = &RegimeFreshness{Class: RegimeFreshnessNotDue}
-			r.VolOfVol.Freshness = &RegimeFreshness{Class: RegimeFreshnessNotDue}
-		}, LifecycleQuiet, "Normal regime", RegimeToneNormal, false},
+			r.VIXTermStructure.Status = rpc.RegimeStatusStale
+			r.VIXTermStructure.Freshness = &rpc.RegimeFreshness{Class: rpc.RegimeFreshnessNotDue}
+			r.VolOfVol.Freshness = &rpc.RegimeFreshness{Class: rpc.RegimeFreshnessNotDue}
+		}, rpc.LifecycleQuiet, "Normal regime", rpc.RegimeToneNormal, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := calmRegime()
@@ -89,8 +91,8 @@ func TestRegimeDarkWitnessBesideAWeakCoSignIsAnEarlyWarning(t *testing.T) {
 				t.Fatalf("stage %s, headline %q, tone %s (readiness %s); want %s, %q, %s",
 					posture.Stage, posture.Label, posture.Tone, posture.Readiness, tc.stage, tc.label, tc.tone)
 			}
-			if got := slices.Contains(RegimeWarningOpeners(r), regimeWitnessUnavailable); got != tc.opener {
-				t.Fatalf("openers %v; want %s listed: %v", RegimeWarningOpeners(r), regimeWitnessUnavailable, tc.opener)
+			if got := slices.Contains(WarningOpeners(r), regimeWitnessUnavailable); got != tc.opener {
+				t.Fatalf("openers %v; want %s listed: %v", WarningOpeners(r), regimeWitnessUnavailable, tc.opener)
 			}
 		})
 	}
@@ -102,9 +104,9 @@ func TestRegimeDarkWitnessBesideAWeakCoSignIsAnEarlyWarning(t *testing.T) {
 func TestRegimeTwoDarkClustersStillBlankTheRead(t *testing.T) {
 	r := calmRegime()
 	termRowLost(r)
-	r.CreditSpreads = RegimeCreditSpreads{Status: RegimeStatusUnavailable}
+	r.CreditSpreads = rpc.RegimeCreditSpreads{Status: rpc.RegimeStatusUnavailable}
 	red(&r.HYGSPYDivergence.RegimeIndicatorMeta, true)
-	if posture := regimePosture(r); posture.Stage != LifecycleDataQuality || posture.Label != "Market state undefined — data incomplete" {
+	if posture := regimePosture(r); posture.Stage != rpc.LifecycleDataQuality || posture.Label != "Market state undefined — data incomplete" {
 		t.Fatalf("stage %s, headline %q; want data_quality under the data-incomplete headline", posture.Stage, posture.Label)
 	}
 }
@@ -115,20 +117,20 @@ func TestRegimeTwoDarkClustersStillBlankTheRead(t *testing.T) {
 // evidence still drops it.
 func TestRegimeWitnessStaysEligibleThroughItsNotDueWindow(t *testing.T) {
 	eligible := func(indicator, class string, latched bool) bool {
-		got := EvaluateRegimeEligibility(RegimeEligibilityInput{
+		got := rpc.EvaluateRegimeEligibility(rpc.RegimeEligibilityInput{
 			Indicator: indicator, Band: "red", Depth: new(1.06), StreakSessions: 2,
 			Fresh: false, FreshnessClass: class, Latched: latched,
 		})
 		return got != nil && got.Eligible
 	}
-	if !eligible(RegimeIndicatorVIXTerm, RegimeFreshnessNotDue, true) {
+	if !eligible(rpc.RegimeIndicatorVIXTerm, rpc.RegimeFreshnessNotDue, true) {
 		t.Error("a latched term inversion on its not-due schedule lost its eligibility")
 	}
-	if eligible(RegimeIndicatorVIXTerm, RegimeFreshnessNotDue, false) {
+	if eligible(rpc.RegimeIndicatorVIXTerm, rpc.RegimeFreshnessNotDue, false) {
 		t.Error("a term inversion that was never eligible became eligible off its window")
 	}
-	for _, class := range []string{RegimeFreshnessOverdue, RegimeFreshnessStale, RegimeFreshnessPending} {
-		if eligible(RegimeIndicatorVIXTerm, class, true) {
+	for _, class := range []string{rpc.RegimeFreshnessOverdue, rpc.RegimeFreshnessStale, rpc.RegimeFreshnessPending} {
+		if eligible(rpc.RegimeIndicatorVIXTerm, class, true) {
 			t.Errorf("a latched term inversion stayed eligible while %s", class)
 		}
 	}
@@ -136,10 +138,10 @@ func TestRegimeWitnessStaysEligibleThroughItsNotDueWindow(t *testing.T) {
 	// the day's first compute is not due, and that gap must not drop a
 	// confirmed stress. Whether it confirms still depends on a standing
 	// witness beside it.
-	if !eligible(RegimeIndicatorGammaZero, RegimeFreshnessNotDue, true) {
+	if !eligible(rpc.RegimeIndicatorGammaZero, rpc.RegimeFreshnessNotDue, true) {
 		t.Error("a latched gamma red on its not-due schedule lost its eligibility")
 	}
-	if eligible(RegimeIndicatorGammaZero, RegimeFreshnessNotDue, false) || eligible(RegimeIndicatorGammaZero, RegimeFreshnessOverdue, true) || eligible(RegimeIndicatorGammaZero, RegimeFreshnessPending, true) {
+	if eligible(rpc.RegimeIndicatorGammaZero, rpc.RegimeFreshnessNotDue, false) || eligible(rpc.RegimeIndicatorGammaZero, rpc.RegimeFreshnessOverdue, true) || eligible(rpc.RegimeIndicatorGammaZero, rpc.RegimeFreshnessPending, true) {
 		t.Error("a gamma red that was never eligible, or is overdue or pending, became eligible")
 	}
 }
@@ -156,10 +158,10 @@ func TestRegimeEligibleWitnessStandsWhateverTheTape(t *testing.T) {
 		red(&r.Breadth.RegimeIndicatorMeta, true)
 		red(&r.USDJPY.RegimeIndicatorMeta, true)
 		r.HYGSPYDivergence.SPYChangePct = new(spy)
-		return regimeVote(r).Stage, BuildRegimeClusterBands(r).EligibleRedCount()
+		return regimeVote(r).Stage, BuildClusterBands(r).EligibleRedCount()
 	}
 	for _, spy := range []float64{0, -0.99, -1.0} {
-		if got, reds := stage(spy); got != LifecycleConfirmedStress || reds != 4 {
+		if got, reds := stage(spy); got != rpc.LifecycleConfirmedStress || reds != 4 {
 			t.Errorf("held VVIX red, eligible, with three eligible co-signs and SPY %+.2f%%: stage %s with %d eligible reds; want confirmed_stress with 4", spy, got, reds)
 		}
 	}
@@ -170,9 +172,9 @@ func TestRegimeEligibleWitnessStandsWhateverTheTape(t *testing.T) {
 func TestRegimeCashWideningIsJudgedByTheCashRow(t *testing.T) {
 	r := calmRegime()
 	r.CreditSpreads.Band, r.CreditSpreads.HY20DChange = "yellow", new(0.7)
-	r.HYGSPYDivergence.RegimeIndicatorMeta = RegimeIndicatorMeta{}
-	r.HYGSPYDivergence.Status = RegimeStatusUnavailable
-	if got := regimeVote(r); got.Stage != LifecycleEarlyWarning {
+	r.HYGSPYDivergence.RegimeIndicatorMeta = rpc.RegimeIndicatorMeta{}
+	r.HYGSPYDivergence.Status = rpc.RegimeStatusUnavailable
+	if got := regimeVote(r); got.Stage != rpc.LifecycleEarlyWarning {
 		t.Fatalf("cash widening with the proxy row unavailable: stage %s (readiness %s), want early_warning", got.Stage, got.Readiness)
 	}
 }
@@ -185,7 +187,7 @@ func TestRegimeTapeConfirmationNamesTheTape(t *testing.T) {
 	coSignsRed(r)
 	r.HYGSPYDivergence.SPYChangePct = new(-4.5)
 	got := regimeVote(r)
-	if got.Stage != LifecycleConfirmedStress || got.Severity != "act" || !slices.Equal(got.ConfirmedBy, []string{"tape"}) || len(got.Suppressed) != 4 {
+	if got.Stage != rpc.LifecycleConfirmedStress || got.Severity != "act" || !slices.Equal(got.ConfirmedBy, []string{"tape"}) || len(got.Suppressed) != 4 {
 		t.Fatalf("stage %s, severity %s, confirmed_by %v, suppressed %v; want confirmed_stress at act, confirmed by the tape, four co-signs suppressed",
 			got.Stage, got.Severity, got.ConfirmedBy, got.Suppressed)
 	}
@@ -210,17 +212,17 @@ func TestRegimeConfirmedStressDoesNotRestOnCoSignsWhenItsWitnessIsBroken(t *test
 	r := calmRegime()
 	red(&r.VIXTermStructure.RegimeIndicatorMeta, true)
 	r.VIXTermStructure.Eligibility.Latched = true
-	r.VIXTermStructure.Status = RegimeStatusStale
-	r.VIXTermStructure.Freshness = &RegimeFreshness{Class: RegimeFreshnessNotDue}
-	r.VolOfVol = RegimeVolOfVol{Status: RegimeStatusUnavailable}
+	r.VIXTermStructure.Status = rpc.RegimeStatusStale
+	r.VIXTermStructure.Freshness = &rpc.RegimeFreshness{Class: rpc.RegimeFreshnessNotDue}
+	r.VolOfVol = rpc.RegimeVolOfVol{Status: rpc.RegimeStatusUnavailable}
 	red(&r.HYGSPYDivergence.RegimeIndicatorMeta, true)
 	red(&r.Breadth.RegimeIndicatorMeta, true)
-	if got := regimeVote(r); got.Stage != LifecycleConfirmedStress || got.Severity != "watch" {
+	if got := regimeVote(r); got.Stage != rpc.LifecycleConfirmedStress || got.Severity != "watch" {
 		t.Fatalf("stage %s at %s (readiness %s, governors %+v), want confirmed_stress at watch", got.Stage, got.Severity, got.Readiness, got.Governors)
 	}
 
-	r.VIXTermStructure.Freshness = &RegimeFreshness{Class: RegimeFreshnessOverdue}
-	if got := regimeVote(r); got.Stage != LifecycleDataQuality {
+	r.VIXTermStructure.Freshness = &rpc.RegimeFreshness{Class: rpc.RegimeFreshnessOverdue}
+	if got := regimeVote(r); got.Stage != rpc.LifecycleDataQuality {
 		t.Fatalf("with the term row overdue: stage %s, want data_quality", got.Stage)
 	}
 }
@@ -232,22 +234,22 @@ func TestRegimeConfirmedStressDoesNotRestOnCoSignsWhenItsWitnessIsBroken(t *test
 func TestRegimeDarkWitnessReadsTheRowsOwnDefects(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
-		shape func(r *RegimeSnapshotResult)
+		shape func(r *rpc.RegimeSnapshotResult)
 	}{
-		{"term row without VIX3M, band unranked", func(r *RegimeSnapshotResult) {
+		{"term row without VIX3M, band unranked", func(r *rpc.RegimeSnapshotResult) {
 			r.VIXTermStructure.Band, r.VIXTermStructure.Ratio = "", nil
 			r.VIXTermStructure.FieldsMissing = []string{"vix3m"}
 		}},
-		{"funding typed fresh, eight days old", func(r *RegimeSnapshotResult) {
-			r.FundingStress.AsOf = &RegimeAsOfSummary{Time: r.AsOf.AddDate(0, 0, -8)}
+		{"funding typed fresh, eight days old", func(r *rpc.RegimeSnapshotResult) {
+			r.FundingStress.AsOf = &rpc.RegimeAsOfSummary{Time: r.AsOf.AddDate(0, 0, -8)}
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := calmRegime()
 			tc.shape(r)
 			red(&r.HYGSPYDivergence.RegimeIndicatorMeta, true)
-			if got := regimeVote(r); got.Stage != LifecycleEarlyWarning || !slices.Contains(RegimeWarningOpeners(r), regimeWitnessUnavailable) {
-				t.Fatalf("stage %s (readiness %s), openers %v; want early_warning opened by the unavailable witness", got.Stage, got.Readiness, RegimeWarningOpeners(r))
+			if got := regimeVote(r); got.Stage != rpc.LifecycleEarlyWarning || !slices.Contains(WarningOpeners(r), regimeWitnessUnavailable) {
+				t.Fatalf("stage %s (readiness %s), openers %v; want early_warning opened by the unavailable witness", got.Stage, got.Readiness, WarningOpeners(r))
 			}
 		})
 	}
@@ -257,48 +259,48 @@ func TestRegimeDarkWitnessReadsTheRowsOwnDefects(t *testing.T) {
 // current witness red: the cash red stands with the proxy row unavailable,
 // and VVIX at 125 stands with the term row in error.
 func TestRegimeWitnessIsJudgedByItsOwnRow(t *testing.T) {
-	proxyLost := func(r *RegimeSnapshotResult) {
-		r.HYGSPYDivergence = RegimeHYGSPYDivergence{Status: RegimeStatusUnavailable}
+	proxyLost := func(r *rpc.RegimeSnapshotResult) {
+		r.HYGSPYDivergence = rpc.RegimeHYGSPYDivergence{Status: rpc.RegimeStatusUnavailable}
 	}
-	cashRed := func(r *RegimeSnapshotResult) {
+	cashRed := func(r *rpc.RegimeSnapshotResult) {
 		red(&r.CreditSpreads.RegimeIndicatorMeta, true)
 		r.CreditSpreads.HYOAS = new(5.8)
 	}
 	for _, tc := range []struct {
 		name   string
-		shape  func(r *RegimeSnapshotResult)
+		shape  func(r *rpc.RegimeSnapshotResult)
 		stage  string
 		opener string
 	}{
-		{"cash red, proxy row unavailable", func(r *RegimeSnapshotResult) {
+		{"cash red, proxy row unavailable", func(r *rpc.RegimeSnapshotResult) {
 			cashRed(r)
 			proxyLost(r)
-		}, LifecycleEarlyWarning, RegimeWarningEligibleRed},
-		{"term row in error, VVIX 125", func(r *RegimeSnapshotResult) {
+		}, rpc.LifecycleEarlyWarning, rpc.RegimeWarningEligibleRed},
+		{"term row in error, VVIX 125", func(r *rpc.RegimeSnapshotResult) {
 			termRowLost(r)
 			red(&r.VolOfVol.RegimeIndicatorMeta, true)
 			r.VolOfVol.Last = new(125.0)
-		}, LifecycleEarlyWarning, RegimeWarningEligibleRed},
-		{"term row in error, VVIX 125, proxy and breadth red", func(r *RegimeSnapshotResult) {
+		}, rpc.LifecycleEarlyWarning, rpc.RegimeWarningEligibleRed},
+		{"term row in error, VVIX 125, proxy and breadth red", func(r *rpc.RegimeSnapshotResult) {
 			termRowLost(r)
 			red(&r.VolOfVol.RegimeIndicatorMeta, true)
 			r.VolOfVol.Last = new(125.0)
 			red(&r.HYGSPYDivergence.RegimeIndicatorMeta, true)
 			red(&r.Breadth.RegimeIndicatorMeta, true)
-		}, LifecycleConfirmedStress, RegimeWarningEligibleRed},
-		{"cash red and funding red, proxy row unavailable", func(r *RegimeSnapshotResult) {
+		}, rpc.LifecycleConfirmedStress, rpc.RegimeWarningEligibleRed},
+		{"cash red and funding red, proxy row unavailable", func(r *rpc.RegimeSnapshotResult) {
 			cashRed(r)
 			red(&r.FundingStress.RegimeIndicatorMeta, true)
 			proxyLost(r)
-		}, LifecycleConfirmedStress, RegimeWarningEligibleRed},
+		}, rpc.LifecycleConfirmedStress, rpc.RegimeWarningEligibleRed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := calmRegime()
 			tc.shape(r)
 			got := regimeVote(r)
-			if got.Stage != tc.stage || !slices.Contains(RegimeWarningOpeners(r), tc.opener) {
+			if got.Stage != tc.stage || !slices.Contains(WarningOpeners(r), tc.opener) {
 				t.Fatalf("stage %s (readiness %s, confirmed_by %v), openers %v; want %s opened by %s",
-					got.Stage, got.Readiness, got.ConfirmedBy, RegimeWarningOpeners(r), tc.stage, tc.opener)
+					got.Stage, got.Readiness, got.ConfirmedBy, WarningOpeners(r), tc.stage, tc.opener)
 			}
 		})
 	}
@@ -308,7 +310,7 @@ func TestRegimeWitnessIsJudgedByItsOwnRow(t *testing.T) {
 // print, three eligible reds are confirmed stress, confirmed by those
 // clusters at the act grade; on a print dated today they are panic.
 func TestRegimePanicNeedsACurrentTape(t *testing.T) {
-	shape := func(current bool) *RegimeSnapshotResult {
+	shape := func(current bool) *rpc.RegimeSnapshotResult {
 		r := calmRegime()
 		red(&r.VIXTermStructure.RegimeIndicatorMeta, true)
 		red(&r.FundingStress.RegimeIndicatorMeta, true)
@@ -317,20 +319,20 @@ func TestRegimePanicNeedsACurrentTape(t *testing.T) {
 		// The proxy row the SPY print rides on is stale, an input defect, so
 		// the stage must survive on current evidence. The print itself is
 		// judged by its own currency.
-		r.HYGSPYDivergence.Status = RegimeStatusStale
-		r.HYGSPYDivergence.Freshness = &RegimeFreshness{Class: RegimeFreshnessStale}
+		r.HYGSPYDivergence.Status = rpc.RegimeStatusStale
+		r.HYGSPYDivergence.Freshness = &rpc.RegimeFreshness{Class: rpc.RegimeFreshnessStale}
 		if !current {
 			r.HYGSPYDivergence.SPYQuality.AsOf = r.AsOf.AddDate(0, 0, -1) // a prior session's print
 		}
 		return r
 	}
 	got := regimeVote(shape(false))
-	if got.Stage != LifecycleConfirmedStress || got.Severity != "act" || !slices.Equal(got.ConfirmedBy, []string{"vol", "funding", "breadth"}) {
+	if got.Stage != rpc.LifecycleConfirmedStress || got.Severity != "act" || !slices.Equal(got.ConfirmedBy, []string{"vol", "funding", "breadth"}) {
 		t.Fatalf("tape not current: stage %s, severity %s, confirmed_by %v; want confirmed_stress at act, confirmed by vol, funding and breadth",
 			got.Stage, got.Severity, got.ConfirmedBy)
 	}
 
-	if got := regimeVote(shape(true)); got.Stage != LifecyclePanic {
+	if got := regimeVote(shape(true)); got.Stage != rpc.LifecyclePanic {
 		t.Fatalf("tape current: stage %s, want panic", got.Stage)
 	}
 }

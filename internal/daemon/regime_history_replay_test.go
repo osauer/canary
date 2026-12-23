@@ -18,6 +18,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/daemon/regimecore"
 	"github.com/osauer/canary/v4/internal/marketcal"
+	"github.com/osauer/canary/v4/internal/regime"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -171,7 +172,7 @@ func TestRegimeHistoryReplay(t *testing.T) {
 			_, meta, _ := regimecore.DecisionRowView(vote, ind.Key())
 			s.bands = append(s.bands, regimeBandLetter(meta))
 		}
-		s.headline, s.tone, s.openers = vote.Posture.Label, vote.Posture.Tone, rpc.RegimeWarningOpeners(vote)
+		s.headline, s.tone, s.openers = vote.Posture.Label, vote.Posture.Tone, regime.WarningOpeners(vote)
 		sessions = append(sessions, s)
 	}
 
@@ -433,10 +434,10 @@ func regimeReplayStage(snap *rpc.RegimeSnapshotResult, policies map[string]regim
 	snap.Composite = regimecore.BuildComposite(snap)
 	snap.Summary = regimecore.BuildSummary(snap)
 	snap.DataQuality = regimeSnapshotDataQuality(snap)
-	snap.SourceHealth = rpc.BuildRegimeSourceHealth(snap, snap.AsOf)
-	snap.Lifecycle = rpc.BuildRegimeLifecycle(snap)
-	snap.Composite.Verdict = rpc.RegimeHeadline(snap.Composite, snap.Lifecycle.Stage)
-	snap.Posture = rpc.BuildRegimePosture(snap)
+	snap.SourceHealth = regime.BuildSourceHealth(snap, snap.AsOf)
+	snap.Lifecycle = regime.BuildLifecycle(snap)
+	snap.Composite.Verdict = regime.Headline(snap.Composite, snap.Lifecycle.Stage)
+	snap.Posture = regime.BuildPosture(snap)
 	return snap.Lifecycle.Stage
 }
 

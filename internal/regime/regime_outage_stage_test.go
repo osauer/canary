@@ -1,23 +1,25 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package rpc
+package regime
 
 import (
 	"testing"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // heldRed is a row whose banding input went dark: status error, cadence
 // overdue, its last red band held from memory. confirmed marks a red that
 // had confirmed before the input went dark (the daemon's latch).
-func heldRed(meta *RegimeIndicatorMeta, status *string, confirmed bool) {
-	*status = RegimeStatusError
+func heldRed(meta *rpc.RegimeIndicatorMeta, status *string, confirmed bool) {
+	*status = rpc.RegimeStatusError
 	meta.Band = "red"
-	meta.Freshness = &RegimeFreshness{Class: RegimeFreshnessOverdue}
+	meta.Freshness = &rpc.RegimeFreshness{Class: rpc.RegimeFreshnessOverdue}
 	meta.Eligibility = nil
 	if confirmed {
-		meta.Eligibility = &RegimeEligibility{Eligible: false, Latched: true, Reasons: []string{RegimeEligibilityInputUnavailable}}
+		meta.Eligibility = &rpc.RegimeEligibility{Eligible: false, Latched: true, Reasons: []string{rpc.RegimeEligibilityInputUnavailable}}
 	}
 }
 
@@ -31,7 +33,7 @@ func heldRed(meta *RegimeIndicatorMeta, status *string, confirmed bool) {
 // latch. A held red that never confirmed hides nothing and leaves the
 // dark-witness early warning as it was.
 func TestRegimeOutageNeverReadsCalmerThanTheConfirmationItHid(t *testing.T) {
-	outage := func(confirmed bool) *RegimeSnapshotResult {
+	outage := func(confirmed bool) *rpc.RegimeSnapshotResult {
 		r := calmRegime()
 		red(&r.VolOfVol.RegimeIndicatorMeta, true)
 		heldRed(&r.VIXTermStructure.RegimeIndicatorMeta, &r.VIXTermStructure.Status, confirmed)
@@ -42,10 +44,10 @@ func TestRegimeOutageNeverReadsCalmerThanTheConfirmationItHid(t *testing.T) {
 		r.Breadth.Band = "yellow"
 		return r
 	}
-	if got := regimeVote(outage(true)); got.Stage != LifecycleDataQuality || len(got.ConfirmedBy) != 0 {
+	if got := regimeVote(outage(true)); got.Stage != rpc.LifecycleDataQuality || len(got.ConfirmedBy) != 0 {
 		t.Fatalf("outage that hid a confirmation reads %s (confirmed by %v), want data_quality", got.Stage, got.ConfirmedBy)
 	}
-	if got := regimeVote(outage(false)); got.Stage != LifecycleEarlyWarning {
+	if got := regimeVote(outage(false)); got.Stage != rpc.LifecycleEarlyWarning {
 		t.Fatalf("outage of reds that never confirmed reads %s, want early_warning", got.Stage)
 	}
 
@@ -55,18 +57,18 @@ func TestRegimeOutageNeverReadsCalmerThanTheConfirmationItHid(t *testing.T) {
 	red(&restored.HYGSPYDivergence.RegimeIndicatorMeta, true)
 	red(&restored.GammaZero.RegimeIndicatorMeta, false)
 	restored.Breadth.Band = "yellow"
-	if got := regimeVote(restored); got.Stage != LifecycleConfirmedStress {
+	if got := regimeVote(restored); got.Stage != rpc.LifecycleConfirmedStress {
 		t.Fatalf("inputs back read %s, want confirmed_stress", got.Stage)
 	}
 }
 
 // latchedOverdue is a red served frozen past its window: it still bands, its
 // currency blocks confirmation, and the latch it earned rides along.
-func latchedOverdue(meta *RegimeIndicatorMeta, status *string) {
-	*status = RegimeStatusStale
+func latchedOverdue(meta *rpc.RegimeIndicatorMeta, status *string) {
+	*status = rpc.RegimeStatusStale
 	meta.Band = "red"
-	meta.Freshness = &RegimeFreshness{Class: RegimeFreshnessOverdue}
-	meta.Eligibility = &RegimeEligibility{Latched: true, Reasons: []string{"data_overdue"}}
+	meta.Freshness = &rpc.RegimeFreshness{Class: rpc.RegimeFreshnessOverdue}
+	meta.Eligibility = &rpc.RegimeEligibility{Latched: true, Reasons: []string{"data_overdue"}}
 }
 
 // The counterfactual re-reads the snapshot under the witness and co-sign
@@ -74,32 +76,32 @@ func latchedOverdue(meta *RegimeIndicatorMeta, status *string) {
 func TestRegimeOutageCounterfactualKeepsTheWitnessRules(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
-		shape func(r *RegimeSnapshotResult)
+		shape func(r *rpc.RegimeSnapshotResult)
 		want  string
 	}{
-		{"sole witness dark beside a live confirming proxy", func(r *RegimeSnapshotResult) {
+		{"sole witness dark beside a live confirming proxy", func(r *rpc.RegimeSnapshotResult) {
 			heldRed(&r.VIXTermStructure.RegimeIndicatorMeta, &r.VIXTermStructure.Status, true)
 			r.VIXTermStructure.Ratio, r.VIXTermStructure.VIX, r.VIXTermStructure.VIXQuality = nil, nil, nil
 			red(&r.HYGSPYDivergence.RegimeIndicatorMeta, true)
-		}, LifecycleDataQuality},
-		{"latched co-signs dark with no witness ever standing", func(r *RegimeSnapshotResult) {
+		}, rpc.LifecycleDataQuality},
+		{"latched co-signs dark with no witness ever standing", func(r *rpc.RegimeSnapshotResult) {
 			heldRed(&r.HYGSPYDivergence.RegimeIndicatorMeta, &r.HYGSPYDivergence.Status, true)
 			r.HYGSPYDivergence.SPYChangePct, r.HYGSPYDivergence.SPYQuality = nil, nil
 			heldRed(&r.USDJPY.RegimeIndicatorMeta, &r.USDJPY.Status, true)
-			r.FundingStress = RegimeFundingStress{Status: RegimeStatusError}
+			r.FundingStress = rpc.RegimeFundingStress{Status: rpc.RegimeStatusError}
 			r.Breadth.Band = "yellow"
-		}, LifecycleEarlyWarning},
-		{"latched proxy dark beside a live VIX spike", func(r *RegimeSnapshotResult) {
+		}, rpc.LifecycleEarlyWarning},
+		{"latched proxy dark beside a live VIX spike", func(r *rpc.RegimeSnapshotResult) {
 			heldRed(&r.HYGSPYDivergence.RegimeIndicatorMeta, &r.HYGSPYDivergence.Status, true)
 			r.VIXTermStructure.VIXChangePct = new(22.0)
-		}, LifecycleEarlyWarning},
-		{"frozen past the window instead of missing", func(r *RegimeSnapshotResult) {
+		}, rpc.LifecycleEarlyWarning},
+		{"frozen past the window instead of missing", func(r *rpc.RegimeSnapshotResult) {
 			red(&r.VolOfVol.RegimeIndicatorMeta, true)
 			latchedOverdue(&r.VIXTermStructure.RegimeIndicatorMeta, &r.VIXTermStructure.Status)
 			latchedOverdue(&r.HYGSPYDivergence.RegimeIndicatorMeta, &r.HYGSPYDivergence.Status)
 			red(&r.GammaZero.RegimeIndicatorMeta, false)
 			r.Breadth.Band = "yellow"
-		}, LifecycleDataQuality},
+		}, rpc.LifecycleDataQuality},
 	} {
 		r := calmRegime()
 		tc.shape(r)
@@ -113,7 +115,7 @@ func TestRegimeOutageCounterfactualKeepsTheWitnessRules(t *testing.T) {
 // A red whose currency blocks confirmation keeps the latch it earned on the
 // eligibility it serves, so the lifecycle can see the confirmation it hides.
 func TestRegimeEligibilityCarriesTheLatchThroughACurrencyGap(t *testing.T) {
-	got := EvaluateRegimeEligibility(RegimeEligibilityInput{Indicator: RegimeIndicatorHYGSPY, Band: "red", StreakSessions: 3, FreshnessClass: RegimeFreshnessOverdue, Latched: true})
+	got := rpc.EvaluateRegimeEligibility(rpc.RegimeEligibilityInput{Indicator: rpc.RegimeIndicatorHYGSPY, Band: "red", StreakSessions: 3, FreshnessClass: rpc.RegimeFreshnessOverdue, Latched: true})
 	if got == nil || got.Eligible || !got.Latched {
 		t.Fatalf("overdue latched red: %+v, want not eligible and latched", got)
 	}
@@ -127,21 +129,21 @@ func TestRegimeEligibilityCarriesTheLatchThroughACurrencyGap(t *testing.T) {
 // Rulebook until the next reading. A not-due red that never confirmed
 // confirms nothing.
 func TestRegimeScheduleNeverReadsCalmerThanTheConfirmationItHid(t *testing.T) {
-	paused := func(latched bool) *RegimeSnapshotResult {
+	paused := func(latched bool) *rpc.RegimeSnapshotResult {
 		r := calmRegime()
 		red(&r.VolOfVol.RegimeIndicatorMeta, true)
-		r.USDJPY.Status = RegimeStatusStale
+		r.USDJPY.Status = rpc.RegimeStatusStale
 		r.USDJPY.Band = "red"
-		r.USDJPY.Freshness = &RegimeFreshness{Class: RegimeFreshnessNotDue}
-		r.USDJPY.Eligibility = EvaluateRegimeEligibility(RegimeEligibilityInput{
-			Indicator: RegimeIndicatorUSDJPY, Band: "red", FreshnessClass: RegimeFreshnessNotDue, Latched: latched,
+		r.USDJPY.Freshness = &rpc.RegimeFreshness{Class: rpc.RegimeFreshnessNotDue}
+		r.USDJPY.Eligibility = rpc.EvaluateRegimeEligibility(rpc.RegimeEligibilityInput{
+			Indicator: rpc.RegimeIndicatorUSDJPY, Band: "red", FreshnessClass: rpc.RegimeFreshnessNotDue, Latched: latched,
 		})
 		return r
 	}
-	if got := regimeVote(paused(true)); got.Stage != LifecycleConfirmedStress {
+	if got := regimeVote(paused(true)); got.Stage != rpc.LifecycleConfirmedStress {
 		t.Fatalf("a confirmation that is only not due reads %s, want confirmed_stress", got.Stage)
 	}
-	if got := regimeVote(paused(false)); got.Stage != LifecycleEarlyWarning {
+	if got := regimeVote(paused(false)); got.Stage != rpc.LifecycleEarlyWarning {
 		t.Fatalf("a not-due red that never confirmed reads %s, want early_warning", got.Stage)
 	}
 }
@@ -151,24 +153,24 @@ func TestRegimeScheduleNeverReadsCalmerThanTheConfirmationItHid(t *testing.T) {
 // USD/JPY also counted, the severity cap for a confirming cluster that is
 // not strictly current muted act to watch, and only act pages.
 func TestRegimeHeldConfirmationDoesNotLowerSeverity(t *testing.T) {
-	shape := func(withFX bool) *RegimeSnapshotResult {
+	shape := func(withFX bool) *rpc.RegimeSnapshotResult {
 		r := calmRegime()
 		red(&r.VolOfVol.RegimeIndicatorMeta, true)
 		red(&r.FundingStress.RegimeIndicatorMeta, true)
 		if withFX {
-			r.USDJPY.Status = RegimeStatusStale
+			r.USDJPY.Status = rpc.RegimeStatusStale
 			r.USDJPY.Band = "red"
 			r.USDJPY.Last = new(150.0)
-			r.USDJPY.Freshness = &RegimeFreshness{Class: RegimeFreshnessNotDue}
-			r.USDJPY.AsOf = &RegimeAsOfSummary{Time: r.AsOf.Add(-time.Hour)}
-			r.USDJPY.Eligibility = EvaluateRegimeEligibility(RegimeEligibilityInput{
-				Indicator: RegimeIndicatorUSDJPY, Band: "red", FreshnessClass: RegimeFreshnessNotDue, Latched: true,
+			r.USDJPY.Freshness = &rpc.RegimeFreshness{Class: rpc.RegimeFreshnessNotDue}
+			r.USDJPY.AsOf = &rpc.RegimeAsOfSummary{Time: r.AsOf.Add(-time.Hour)}
+			r.USDJPY.Eligibility = rpc.EvaluateRegimeEligibility(rpc.RegimeEligibilityInput{
+				Indicator: rpc.RegimeIndicatorUSDJPY, Band: "red", FreshnessClass: rpc.RegimeFreshnessNotDue, Latched: true,
 			})
 		}
 		return r
 	}
 	without, with := regimeVote(shape(false)), regimeVote(shape(true))
-	if without.Stage != LifecycleConfirmedStress || with.Stage != LifecycleConfirmedStress {
+	if without.Stage != rpc.LifecycleConfirmedStress || with.Stage != rpc.LifecycleConfirmedStress {
 		t.Fatalf("fixture: stages %s and %s, want confirmed_stress", without.Stage, with.Stage)
 	}
 	if severityRank(with.Severity) < severityRank(without.Severity) {

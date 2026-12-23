@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/regime"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -24,12 +25,12 @@ func stressAfterVote(shape func(r *rpc.RegimeSnapshotResult)) (rpc.RegimeSnapsho
 	r.HYGSPYDivergence.SPYQuality = &rpc.Quality{AsOf: stressTestNow, FreshnessClass: rpc.FreshnessLive}
 	r.VIXTermStructure.VIXChangePct = new(0.0)
 	shape(&r)
-	r.SourceHealth = rpc.BuildRegimeSourceHealth(&r, r.AsOf)
+	r.SourceHealth = regime.BuildSourceHealth(&r, r.AsOf)
 	r.Composite = rpc.RegimeComposite{}
-	rpc.ApplyRegimeClusterTallies(&r.Composite, rpc.BuildRegimeClusterBands(&r))
-	r.Lifecycle = rpc.BuildRegimeLifecycle(&r)
-	r.Composite.Verdict = rpc.RegimeHeadline(r.Composite, r.Lifecycle.Stage)
-	r.Posture = rpc.BuildRegimePosture(&r)
+	regime.ApplyClusterTallies(&r.Composite, regime.BuildClusterBands(&r))
+	r.Lifecycle = regime.BuildLifecycle(&r)
+	r.Composite.Verdict = regime.Headline(r.Composite, r.Lifecycle.Stage)
+	r.Posture = regime.BuildPosture(&r)
 	return r, ComputeStress(StressInput{Account: baseStressAccount(), Positions: freshStressPositions(), Regime: r, Now: stressTestNow})
 }
 

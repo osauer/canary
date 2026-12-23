@@ -16,6 +16,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/daemon/corestore"
 	"github.com/osauer/canary/v4/internal/daemon/stateio"
+	"github.com/osauer/canary/v4/internal/regime"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -658,7 +659,7 @@ func MaterializeSnapshotCacheView(view SnapshotCacheView, raw []byte) (SnapshotC
 	}
 	snapshot.AuthorityHealth = &view.Health
 	// Stamped at serve time with this binary's rules, never persisted.
-	snapshot.RowStandings = rpc.RegimeRowStandings(snapshot)
+	snapshot.RowStandings = regime.RowStandings(snapshot)
 	view.Snapshot = snapshot
 	return view, nil
 }

@@ -10,6 +10,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/daemon/regimecore"
 	"github.com/osauer/canary/v4/internal/marketcal"
+	"github.com/osauer/canary/v4/internal/regime"
 	"github.com/osauer/canary/v4/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
 )
@@ -92,7 +93,7 @@ func TestVVIXRedLineAt120(t *testing.T) {
 		return regimeVotes(t, days, first)
 	}
 	read := timeline(false)
-	openers := func(i int) []string { return rpc.RegimeWarningOpeners(read[i]) }
+	openers := func(i int) []string { return regime.WarningOpeners(read[i]) }
 
 	// The baseline has to be quiet, or "opens no warning by itself" says nothing.
 	if r := read[13]; r.Lifecycle.Stage != rpc.LifecycleQuiet || len(openers(13)) != 0 ||

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/regime"
 	"github.com/osauer/canary/v4/internal/regimerows"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -16,7 +17,7 @@ import (
 func summarizeStressMarket(r rpc.RegimeSnapshotResult, now time.Time) StressMarketSummary {
 	posture := r.Posture
 	if posture.Label == "" && posture.Tone == "" {
-		posture = rpc.BuildRegimePosture(&r)
+		posture = regime.BuildPosture(&r)
 	}
 	out := StressMarketSummary{
 		RegimeVerdict: r.Composite.Verdict,
@@ -35,7 +36,7 @@ func summarizeStressMarket(r rpc.RegimeSnapshotResult, now time.Time) StressMark
 	// previously recomputed this from raw bands (a third policy copy) and
 	// confirmed "market stress" on two marginal reds — a false positive on
 	// the surface the user actually watches.
-	cb := rpc.BuildRegimeClusterBands(&r)
+	cb := regime.BuildClusterBands(&r)
 	clusterBands := map[string]string{}
 	for i, name := range rpc.RegimeClusterNames {
 		clusterBands[name] = cb.Confirmed[i]
@@ -100,7 +101,7 @@ func summarizeStressMarket(r rpc.RegimeSnapshotResult, now time.Time) StressMark
 	slices.Sort(out.UnconfirmedRedClusterNames)
 	// The regime's own list of what opens a market warning decides which of
 	// those reds is a warning (stressUnconfirmedSignals).
-	out.WarningOpeners = rpc.RegimeWarningOpeners(&r)
+	out.WarningOpeners = regime.WarningOpeners(&r)
 	slices.Sort(out.AmbiguousClusters)
 	slices.Sort(out.PartialClusters)
 	slices.Sort(out.ComputingClusters)
@@ -118,7 +119,7 @@ func summarizeStressMarket(r rpc.RegimeSnapshotResult, now time.Time) StressMark
 
 func stressMarketContextClusters(r rpc.RegimeSnapshotResult, now time.Time) map[string]bool {
 	out := map[string]bool{}
-	if _, scheduled := rpc.RegimeClusterScheduledContext(r, "gamma"); scheduled || stressGammaContextOnly(r.GammaZero) {
+	if _, scheduled := regime.ClusterScheduledContext(r, "gamma"); scheduled || stressGammaContextOnly(r.GammaZero) {
 		out["gamma"] = true
 	}
 	if stressVolClosedSessionContext(r, now) {
@@ -146,7 +147,7 @@ func stressMarketIndicators(r rpc.RegimeSnapshotResult, now time.Time) []StressM
 	contextClusters := stressMarketContextClusters(r, now)
 	// What each red row is worth, decided once by the shared combination
 	// from the served bands.
-	cb := rpc.BuildRegimeClusterBands(&r)
+	cb := regime.BuildClusterBands(&r)
 	rows := []struct {
 		indicator   string
 		cluster     string
@@ -372,7 +373,7 @@ func stressGammaDegraded(r rpc.RegimeSnapshotResult) bool {
 	case rpc.GammaRankabilityContextOnly:
 		return !stressGammaContextOnly(g)
 	default:
-		return !rpc.RegimeClusterCadenceOnlyDegraded(r, "gamma")
+		return !regime.ClusterCadenceOnlyDegraded(r, "gamma")
 	}
 }
 

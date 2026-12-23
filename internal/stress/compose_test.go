@@ -90,8 +90,9 @@ func TestOnlyTheDaemonEvaluates(t *testing.T) {
 	root := filepath.Join("..", "..")
 	evaluators := map[string]map[string]bool{
 		"stress": {"Compose": true, "ComputeStress": true},
-		"rpc": {"BuildRegimeClusterBands": true, "BuildRegimePosture": true, "BuildRegimeLifecycle": true,
-			"RegimeHeadline": true, "CompactPositionsRisk": true},
+		"regime": {"BuildClusterBands": true, "BuildPosture": true, "BuildLifecycle": true,
+			"BuildSourceHealth": true, "Headline": true},
+		"rpc":       {"CompactPositionsRisk": true},
 		"scorecard": {"Evaluate": true, "BuildLedger": true, "PosteriorAbove": true, "EValue": true, "ImpliedVol": true},
 		"edge":      {"PositionChanges": true},
 		"mandate":   {"Evaluate": true, "EvaluateCapital": true, "WithLeg": true},
@@ -100,6 +101,7 @@ func TestOnlyTheDaemonEvaluates(t *testing.T) {
 	}
 	allowed := map[string]bool{
 		filepath.Join("internal", "daemon"):    true,
+		filepath.Join("internal", "regime"):    true,
 		filepath.Join("internal", "stress"):    true,
 		filepath.Join("internal", "rpc"):       true,
 		filepath.Join("internal", "scorecard"): true,

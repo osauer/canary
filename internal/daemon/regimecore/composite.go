@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/regime"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -37,7 +38,7 @@ const verdictFloor = 3
 // AnnotateMetadata) and fills the cluster counts through the shared
 // rpc combination — the single copy of rescue/eligibility policy. Verdict is
 // intentionally left empty here: the unified headline needs the lifecycle
-// stage, so the handler assigns it via rpc.RegimeHeadline after
+// stage, so the handler assigns it via regime.Headline after
 // BuildRegimeLifecycle runs.
 func BuildComposite(r *rpc.RegimeSnapshotResult) rpc.RegimeComposite {
 	if r == nil {
@@ -69,7 +70,7 @@ func BuildComposite(r *rpc.RegimeSnapshotResult) rpc.RegimeComposite {
 			c.UnrankedCount++
 		}
 	}
-	rpc.ApplyRegimeClusterTallies(&c, rpc.BuildRegimeClusterBands(r))
+	regime.ApplyClusterTallies(&c, regime.BuildClusterBands(r))
 	return c
 }
 
@@ -128,8 +129,8 @@ func regimeEvidenceRows(r *rpc.RegimeSnapshotResult) []regimeEvidenceRow {
 	if r == nil {
 		return nil
 	}
-	cb := rpc.BuildRegimeClusterBands(r)
-	openers := rpc.RegimeWarningOpeners(r)
+	cb := regime.BuildClusterBands(r)
+	openers := regime.WarningOpeners(r)
 	darkWitness := slices.Contains(openers, rpc.RegimeWarningWitnessUnavailable)
 	// served words a usable row by the band the daemon serves, which holds a
 	// red through its exit hysteresis, so the summary agrees with the
@@ -338,7 +339,7 @@ func joinHuman(parts []string) string {
 // window. Neither is a source warning: the row's freshness class and the
 // source's refresh state already carry the state.
 func ClusterScheduled(r rpc.RegimeSnapshotResult, cluster string) bool {
-	_, ok := rpc.RegimeClusterScheduledContext(r, cluster)
+	_, ok := regime.ClusterScheduledContext(r, cluster)
 	return ok
 }
 

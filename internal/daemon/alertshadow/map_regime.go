@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/stateio"
+	"github.com/osauer/canary/v4/internal/regime"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -102,7 +103,7 @@ func alertShadowMapRegime(scope BrokerScope, result rpc.RegimeSnapshotResult, ob
 func RegimeEvidence(result rpc.RegimeSnapshotResult, observedAt time.Time) (valid, covered bool, health rpc.AlertEvidenceHealth, reason string, evidenceAsOf time.Time, lifecycle rpc.LifecycleState) {
 	if result.AsOf.IsZero() || result.AsOf.After(observedAt) || result.Fingerprint.Version != rpc.RegimeFingerprintVersion ||
 		!ValidRegistryFingerprint(result.Fingerprint.Key) || result.Fingerprint != rpc.BuildRegimeFingerprint(&result) ||
-		result.Lifecycle.Fingerprint != rpc.BuildLifecycleFingerprint(result.Lifecycle) {
+		result.Lifecycle.Fingerprint != regime.BuildLifecycleFingerprint(result.Lifecycle) {
 		return false, false, rpc.AlertEvidenceError, ReasonEvidenceFingerprintInvalid, time.Time{}, rpc.LifecycleState{}
 	}
 	classifiedAtPublication := result
@@ -113,7 +114,7 @@ func RegimeEvidence(result rpc.RegimeSnapshotResult, observedAt time.Time) (vali
 			source.AgeSeconds = int64(result.AsOf.Sub(source.AsOf).Seconds())
 		}
 	}
-	expectedLifecycle := rpc.BuildRegimeLifecycle(&classifiedAtPublication)
+	expectedLifecycle := regime.BuildLifecycle(&classifiedAtPublication)
 	if expectedLifecycle.Fingerprint != result.Lifecycle.Fingerprint {
 		return false, false, rpc.AlertEvidenceError, alertShadowReasonSnapshotInvalid, time.Time{}, rpc.LifecycleState{}
 	}
@@ -180,7 +181,7 @@ func RegimeEvidence(result rpc.RegimeSnapshotResult, observedAt time.Time) (vali
 	if len(seen) != len(alertShadowRegimeRequiredSources) {
 		return false, false, rpc.AlertEvidenceError, alertShadowReasonSourceHealthError, evidenceAsOf, rpc.LifecycleState{}
 	}
-	lifecycle = rpc.BuildRegimeLifecycle(&classifiedNow)
+	lifecycle = regime.BuildLifecycle(&classifiedNow)
 
 	switch lifecycle.Readiness {
 	case "ready":
@@ -217,7 +218,7 @@ func alertShadowRegimeSourceEvidence(result rpc.RegimeSnapshotResult, name strin
 		if source.RefreshState == rpc.SourceRefreshPending {
 			class = rpc.RegimeFreshnessPending
 		}
-		if derived, scheduled := rpc.RegimeClusterScheduledContext(result, name); scheduled && derived == class {
+		if derived, scheduled := regime.ClusterScheduledContext(result, name); scheduled && derived == class {
 			switch source.Status {
 			case rpc.SourceStatusOK, rpc.SourceStatusStale:
 				return rpc.AlertEvidenceCurrent, alertShadowReasonCurrent, true

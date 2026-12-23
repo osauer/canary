@@ -1,28 +1,30 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package rpc
+package regime
 
 import (
 	"testing"
 	"time"
+
+	"github.com/osauer/canary/v4/internal/rpc"
 )
 
 // spyPrint sets the SPY day change and the print it rides on.
-func spyPrint(r *RegimeSnapshotResult, pct float64, class string, at time.Time) {
+func spyPrint(r *rpc.RegimeSnapshotResult, pct float64, class string, at time.Time) {
 	r.HYGSPYDivergence.SPYChangePct = new(pct)
-	r.HYGSPYDivergence.SPYQuality = &Quality{AsOf: at, FreshnessClass: class}
+	r.HYGSPYDivergence.SPYQuality = &rpc.Quality{AsOf: at, FreshnessClass: class}
 }
 
 // latchedTermRed is a term inversion that stood in its window and now
 // stands on its valid typed not-due schedule, the evening after.
-func latchedTermRed(r *RegimeSnapshotResult) {
+func latchedTermRed(r *rpc.RegimeSnapshotResult) {
 	red(&r.VIXTermStructure.RegimeIndicatorMeta, true)
 	r.VIXTermStructure.Eligibility.Latched = true
-	r.VIXTermStructure.Status = RegimeStatusStale
-	r.VIXTermStructure.Freshness = &RegimeFreshness{Class: RegimeFreshnessNotDue}
-	r.VIXTermStructure.VIX3MCrossCheck = VIX3MCrossCheckAgree
-	r.VIXTermStructure.VIXQuality = &Quality{AsOf: r.AsOf, FreshnessClass: FreshnessFrozen}
+	r.VIXTermStructure.Status = rpc.RegimeStatusStale
+	r.VIXTermStructure.Freshness = &rpc.RegimeFreshness{Class: rpc.RegimeFreshnessNotDue}
+	r.VIXTermStructure.VIX3MCrossCheck = rpc.VIX3MCrossCheckAgree
+	r.VIXTermStructure.VIXQuality = &rpc.Quality{AsOf: r.AsOf, FreshnessClass: rpc.FreshnessFrozen}
 }
 
 // Scheduled evidence is current evidence. On a crash-day evening the SPY
@@ -32,24 +34,26 @@ func latchedTermRed(r *RegimeSnapshotResult) {
 func TestRegimeCrashDayEveningReadsItsOwnTape(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
-		impaired func(r *RegimeSnapshotResult)
+		impaired func(r *rpc.RegimeSnapshotResult)
 	}{
-		{"every other input current", func(*RegimeSnapshotResult) {}},
-		{"breadth overdue", func(r *RegimeSnapshotResult) {
-			r.Breadth.Status = RegimeStatusStale
-			r.Breadth.Freshness = &RegimeFreshness{Class: RegimeFreshnessOverdue}
+		{"every other input current", func(*rpc.RegimeSnapshotResult) {}},
+		{"breadth overdue", func(r *rpc.RegimeSnapshotResult) {
+			r.Breadth.Status = rpc.RegimeStatusStale
+			r.Breadth.Freshness = &rpc.RegimeFreshness{Class: rpc.RegimeFreshnessOverdue}
 		}},
-		{"funding in error", func(r *RegimeSnapshotResult) { r.FundingStress = RegimeFundingStress{Status: RegimeStatusError} }},
+		{"funding in error", func(r *rpc.RegimeSnapshotResult) {
+			r.FundingStress = rpc.RegimeFundingStress{Status: rpc.RegimeStatusError}
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := calmRegime()
-			spyPrint(r, -7.5, FreshnessFrozen, r.AsOf)
+			spyPrint(r, -7.5, rpc.FreshnessFrozen, r.AsOf)
 			latchedTermRed(r)
 			red(&r.VolOfVol.RegimeIndicatorMeta, true)
 			r.VolOfVol.Last = new(150.0)
 			r.HYGSPYDivergence.Band, r.Breadth.Band = "yellow", "yellow"
 			tc.impaired(r)
-			if got := regimeVote(r); got.Stage != LifecyclePanic || got.Severity != "urgent" {
+			if got := regimeVote(r); got.Stage != rpc.LifecyclePanic || got.Severity != "urgent" {
 				t.Fatalf("stage %s at %s (readiness %s, governors %+v); want panic at urgent", got.Stage, got.Severity, got.Readiness, got.Governors)
 			}
 		})
@@ -62,10 +66,12 @@ func TestRegimeCrashDayEveningReadsItsOwnTape(t *testing.T) {
 func TestRegimeLatchedTermInversionHoldsBesideAnUnrelatedError(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
-		error func(r *RegimeSnapshotResult)
+		error func(r *rpc.RegimeSnapshotResult)
 	}{
-		{"yen row in error", func(r *RegimeSnapshotResult) { r.USDJPY = RegimeUSDJPY{Status: RegimeStatusError} }},
-		{"funding in error", func(r *RegimeSnapshotResult) { r.FundingStress = RegimeFundingStress{Status: RegimeStatusError} }},
+		{"yen row in error", func(r *rpc.RegimeSnapshotResult) { r.USDJPY = rpc.RegimeUSDJPY{Status: rpc.RegimeStatusError} }},
+		{"funding in error", func(r *rpc.RegimeSnapshotResult) {
+			r.FundingStress = rpc.RegimeFundingStress{Status: rpc.RegimeStatusError}
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := calmRegime()
@@ -73,7 +79,7 @@ func TestRegimeLatchedTermInversionHoldsBesideAnUnrelatedError(t *testing.T) {
 			red(&r.HYGSPYDivergence.RegimeIndicatorMeta, true)
 			red(&r.Breadth.RegimeIndicatorMeta, true)
 			tc.error(r)
-			if got := regimeVote(r); got.Stage != LifecycleConfirmedStress {
+			if got := regimeVote(r); got.Stage != rpc.LifecycleConfirmedStress {
 				t.Fatalf("stage %s (readiness %s, governors %+v); want confirmed_stress", got.Stage, got.Readiness, got.Governors)
 			}
 		})
@@ -84,8 +90,8 @@ func TestRegimeLatchedTermInversionHoldsBesideAnUnrelatedError(t *testing.T) {
 // yesterday does not pick panic.
 func TestRegimePriorSessionSPYPrintIsNotTheTape(t *testing.T) {
 	r := calmRegime()
-	spyPrint(r, -7.5, FreshnessFrozen, r.AsOf.AddDate(0, 0, -1))
-	if got := regimeVote(r); got.Stage == LifecyclePanic || got.Stage == LifecycleConfirmedStress {
+	spyPrint(r, -7.5, rpc.FreshnessFrozen, r.AsOf.AddDate(0, 0, -1))
+	if got := regimeVote(r); got.Stage == rpc.LifecyclePanic || got.Stage == rpc.LifecycleConfirmedStress {
 		t.Fatalf("stage %s on yesterday's print; want no stress stage from the tape", got.Stage)
 	}
 }
@@ -94,11 +100,11 @@ func TestRegimePriorSessionSPYPrintIsNotTheTape(t *testing.T) {
 // two-cluster blanking floor, as the severity governor already exempts it.
 func TestRegimeCrashPanicIsExemptFromTheBlankFloor(t *testing.T) {
 	r := calmRegime()
-	spyPrint(r, -7.5, FreshnessLive, r.AsOf)
-	r.CreditSpreads = RegimeCreditSpreads{Status: RegimeStatusUnavailable}
-	r.Breadth.Status = RegimeStatusStale
-	r.Breadth.Freshness = &RegimeFreshness{Class: RegimeFreshnessOverdue}
-	if got := regimeVote(r); got.Stage != LifecyclePanic {
+	spyPrint(r, -7.5, rpc.FreshnessLive, r.AsOf)
+	r.CreditSpreads = rpc.RegimeCreditSpreads{Status: rpc.RegimeStatusUnavailable}
+	r.Breadth.Status = rpc.RegimeStatusStale
+	r.Breadth.Freshness = &rpc.RegimeFreshness{Class: rpc.RegimeFreshnessOverdue}
+	if got := regimeVote(r); got.Stage != rpc.LifecyclePanic {
 		t.Fatalf("stage %s (readiness %s); want panic", got.Stage, got.Readiness)
 	}
 }

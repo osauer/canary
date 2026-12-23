@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/regimecore"
+	"github.com/osauer/canary/v4/internal/regime"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -70,7 +71,7 @@ func TestVVIXHolidayContextPropagatesWithoutConfirming(t *testing.T) {
 	}
 	assertVol := func(want string) {
 		t.Helper()
-		for _, source := range rpc.BuildRegimeSourceHealth(res, now) {
+		for _, source := range regime.BuildSourceHealth(res, now) {
 			if source.Source == "vol" {
 				if source.Status != want || (want == rpc.SourceStatusOK && source.RefreshState != rpc.SourceRefreshNotDue) {
 					t.Fatalf("vol source=%+v, want %s", source, want)
@@ -84,13 +85,13 @@ func TestVVIXHolidayContextPropagatesWithoutConfirming(t *testing.T) {
 	if res.VolOfVol.Freshness.NextDueAt == nil {
 		t.Fatal("scheduled context lacks a publication deadline")
 	}
-	for _, source := range rpc.BuildRegimeSourceHealth(res, *res.VolOfVol.Freshness.NextDueAt) {
+	for _, source := range regime.BuildSourceHealth(res, *res.VolOfVol.Freshness.NextDueAt) {
 		if source.Source == "vol" && source.Status == rpc.SourceStatusOK {
 			t.Fatal("retained snapshot stayed healthy at the next publication boundary")
 		}
 	}
 	res.VIXTermStructure.Status = rpc.RegimeStatusOK
-	for _, source := range rpc.BuildRegimeSourceHealth(res, *res.VolOfVol.Freshness.NextDueAt) {
+	for _, source := range regime.BuildSourceHealth(res, *res.VolOfVol.Freshness.NextDueAt) {
 		if source.Source == "vol" && source.Status == rpc.SourceStatusOK {
 			t.Fatal("retained OK rows hid the expired publication deadline")
 		}

@@ -18,6 +18,7 @@ import (
 	brokerIBKR "github.com/osauer/canary/v4/internal/broker/ibkr"
 	"github.com/osauer/canary/v4/internal/daemon/regimecore"
 	"github.com/osauer/canary/v4/internal/marketcal"
+	"github.com/osauer/canary/v4/internal/regime"
 	"github.com/osauer/canary/v4/internal/rpc"
 	"github.com/osauer/canary/v4/internal/rpc/api"
 	ibkrlib "github.com/osauer/canary/v4/pkg/ibkr"
@@ -157,11 +158,11 @@ func (s *Server) acquireRegimeSnapshot(ctx context.Context) (*rpc.RegimeSnapshot
 	res.Summary = regimecore.BuildSummary(res)
 	res.WarningDetails = append(regimecore.BuildWarnings(res), regimecore.GapWarnings(reads.Kind(), deps.gaps)...)
 	res.DataQuality = regimeSnapshotDataQuality(res)
-	res.SourceHealth = rpc.BuildRegimeSourceHealth(res, res.AsOf)
-	res.Lifecycle = rpc.BuildRegimeLifecycle(res)
-	res.Composite.Verdict = rpc.RegimeHeadline(res.Composite, res.Lifecycle.Stage)
+	res.SourceHealth = regime.BuildSourceHealth(res, res.AsOf)
+	res.Lifecycle = regime.BuildLifecycle(res)
+	res.Composite.Verdict = regime.Headline(res.Composite, res.Lifecycle.Stage)
 	res.Summary.Label = res.Composite.Verdict
-	res.Posture = rpc.BuildRegimePosture(res)
+	res.Posture = regime.BuildPosture(res)
 	res.Fingerprint = rpc.BuildRegimeFingerprint(res)
 	afterPublish := func(publishContext context.Context, publication regimecore.SnapshotPublication) error {
 		if publication.Revision > 0 {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/osauer/canary/v4/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v4/internal/daemon/regimecore"
+	"github.com/osauer/canary/v4/internal/regime"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -69,7 +70,7 @@ func TestRetainedSnapshotFromThePreviousLifecycleVersion(t *testing.T) {
 	retained := func(version string) rpc.RegimeSnapshotResult {
 		snapshot := regimeSnapshotCacheFixture(at, "retained")
 		snapshot.Lifecycle = rpc.LifecycleState{Stage: rpc.LifecycleEarlyWarning, Scope: "market", Severity: "watch", Readiness: "ready", Unconfirmed: []string{"credit"}}
-		snapshot.Lifecycle.Fingerprint = rpc.BuildLifecycleFingerprint(snapshot.Lifecycle)
+		snapshot.Lifecycle.Fingerprint = regime.BuildLifecycleFingerprint(snapshot.Lifecycle)
 		snapshot.Lifecycle.Fingerprint.Version = version
 		snapshot.Fingerprint = rpc.BuildRegimeFingerprint(snapshot)
 		return *snapshot
@@ -85,7 +86,7 @@ func TestRetainedSnapshotFromThePreviousLifecycleVersion(t *testing.T) {
 	if valid, _, _, reason, _, _ := alertshadow.RegimeEvidence(old, at.Add(time.Minute)); valid || reason != alertshadow.ReasonEvidenceFingerprintInvalid {
 		t.Fatalf("lifecycle-fp-v2 snapshot as alert evidence: valid=%v reason=%q, want refused as %q", valid, reason, alertshadow.ReasonEvidenceFingerprintInvalid)
 	}
-	current := retained(rpc.BuildLifecycleFingerprint(rpc.LifecycleState{}).Version)
+	current := retained(regime.BuildLifecycleFingerprint(rpc.LifecycleState{}).Version)
 	if _, _, _, reason, _, _ := alertshadow.RegimeEvidence(current, at.Add(time.Minute)); reason == alertshadow.ReasonEvidenceFingerprintInvalid {
 		t.Fatal("a snapshot stamped with the current lifecycle version is refused for its fingerprint")
 	}
@@ -98,7 +99,7 @@ func TestRegimeSummaryNamesTheCashWidening(t *testing.T) {
 	r.CreditSpreads.HYOAS, r.CreditSpreads.HY20DChange = new(3.6), new(0.62)
 	annotateCurrentRows(r)
 	r.CreditSpreads.Freshness = &rpc.RegimeFreshness{Class: rpc.RegimeFreshnessFresh}
-	if openers := rpc.RegimeWarningOpeners(r); !slices.Contains(openers, rpc.RegimeWarningCashWidening) {
+	if openers := regime.WarningOpeners(r); !slices.Contains(openers, rpc.RegimeWarningCashWidening) {
 		t.Fatalf("the fixture's cash row does not open a warning: %v", openers)
 	}
 	summary := regimecore.BuildSummary(r)

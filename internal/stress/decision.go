@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v4/internal/regime"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -69,13 +70,13 @@ func stressClusterWarning(m StressMarketSummary) bool {
 
 // stressUnconfirmedSignals lists what a surface may name beside the confirmed
 // reds, in cluster order with the cash widening last, row by row from the
-// shared combination (rpc.RegimeRowStandings). A stress witness the regime
+// shared combination (regime.RowStandings). A stress witness the regime
 // names as provisional warns without confirming. A co-sign red beside a
 // standing witness waits on its own gate. A co-sign red with no witness
 // standing is context, also inside a credit cluster whose cash row is the
 // red that warns. Each carries the reader's name of the row that is red.
 func stressUnconfirmedSignals(r rpc.RegimeSnapshotResult, m StressMarketSummary) []rpc.StressUnconfirmedSignal {
-	standings := rpc.RegimeRowStandings(&r)
+	standings := regime.RowStandings(&r)
 	var out []rpc.StressUnconfirmedSignal
 	for _, cluster := range rpc.RegimeClusterNames {
 		if !slices.Contains(m.UnconfirmedRedClusterNames, cluster) {
@@ -113,7 +114,7 @@ func stressUnconfirmedSignals(r rpc.RegimeSnapshotResult, m StressMarketSummary)
 		// What a dark-witness warning rests on, in row order: the witness
 		// nobody can read, and every co-sign at yellow or red, also one the
 		// list names as context above.
-		unavailable, weak := rpc.RegimeDarkWitnessCause(&r)
+		unavailable, weak := regime.DarkWitnessCause(&r)
 		for _, row := range standings {
 			role := ""
 			switch {

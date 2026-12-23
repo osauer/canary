@@ -12,6 +12,7 @@ import (
 	"github.com/osauer/canary/v4/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v4/internal/daemon/regimecore"
 	"github.com/osauer/canary/v4/internal/marketcal"
+	"github.com/osauer/canary/v4/internal/regime"
 	"github.com/osauer/canary/v4/internal/risk"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
@@ -58,13 +59,13 @@ func lostTermRow(r *rpc.RegimeSnapshotResult) {
 func assembleRegimeRead(r *rpc.RegimeSnapshotResult) (early []string) {
 	r.Composite = regimecore.BuildComposite(r)
 	r.Summary = regimecore.BuildSummary(r)
-	early = rpc.RegimeWarningOpeners(r)
+	early = regime.WarningOpeners(r)
 	r.DataQuality = regimeSnapshotDataQuality(r)
-	r.SourceHealth = rpc.BuildRegimeSourceHealth(r, r.AsOf)
-	r.Lifecycle = rpc.BuildRegimeLifecycle(r)
-	r.Composite.Verdict = rpc.RegimeHeadline(r.Composite, r.Lifecycle.Stage)
+	r.SourceHealth = regime.BuildSourceHealth(r, r.AsOf)
+	r.Lifecycle = regime.BuildLifecycle(r)
+	r.Composite.Verdict = regime.Headline(r.Composite, r.Lifecycle.Stage)
 	r.Summary.Label = r.Composite.Verdict
-	r.Posture = rpc.BuildRegimePosture(r)
+	r.Posture = regime.BuildPosture(r)
 	return early
 }
 
@@ -141,7 +142,7 @@ func TestDarkWitnessWarningMovesTheRulebookBucket(t *testing.T) {
 				t.Fatalf("stage %s (readiness %s), bucket %q; want %s, bucket %q",
 					r.Lifecycle.Stage, r.Lifecycle.Readiness, bucketRegimeStage(r.Lifecycle.Stage), tc.stage, tc.bucket)
 			}
-			if late := rpc.RegimeWarningOpeners(r); !slices.Equal(early, late) {
+			if late := regime.WarningOpeners(r); !slices.Equal(early, late) {
 				t.Fatalf("openers %v before source health, %v after; want one list", early, late)
 			}
 		})
@@ -261,8 +262,8 @@ func TestWitnessDarkHoursOnANormalWeek(t *testing.T) {
 	}
 	r.HYGSPYDivergence.SPYQuality.AsOf = now
 	assembleRegimeRead(r)
-	if r.Lifecycle.Stage != rpc.LifecycleQuiet || slices.Contains(rpc.RegimeWarningOpeners(r), rpc.RegimeWarningWitnessUnavailable) {
-		t.Fatalf("Monday 19:30 with Friday's VVIX close (%s): stage %s, openers %v; want quiet", r.VolOfVol.Freshness.Class, r.Lifecycle.Stage, rpc.RegimeWarningOpeners(r))
+	if r.Lifecycle.Stage != rpc.LifecycleQuiet || slices.Contains(regime.WarningOpeners(r), rpc.RegimeWarningWitnessUnavailable) {
+		t.Fatalf("Monday 19:30 with Friday's VVIX close (%s): stage %s, openers %v; want quiet", r.VolOfVol.Freshness.Class, r.Lifecycle.Stage, regime.WarningOpeners(r))
 	}
 }
 
@@ -403,7 +404,7 @@ func TestCarriedVIX3MInsideToleranceIsNotADarkWitness(t *testing.T) {
 		t.Fatalf("a 10-minute carry reads %s, want stale; the test proves nothing", class)
 	}
 	if carried.Lifecycle.Stage != rpc.LifecycleQuiet || carried.Composite.Verdict != "Normal regime" || bucketRegimeStage(carried.Lifecycle.Stage) != "calm" {
-		t.Fatalf("a 10-minute carry reads stage %s, headline %q, bucket %q, openers %v; want the calm read it carries", carried.Lifecycle.Stage, carried.Composite.Verdict, bucketRegimeStage(carried.Lifecycle.Stage), rpc.RegimeWarningOpeners(carried))
+		t.Fatalf("a 10-minute carry reads stage %s, headline %q, bucket %q, openers %v; want the calm read it carries", carried.Lifecycle.Stage, carried.Composite.Verdict, bucketRegimeStage(carried.Lifecycle.Stage), regime.WarningOpeners(carried))
 	}
 	if carried.Lifecycle.Readiness == "ready" {
 		t.Fatal("a carried reading no longer degrades readiness")
@@ -413,7 +414,7 @@ func TestCarriedVIX3MInsideToleranceIsNotADarkWitness(t *testing.T) {
 	if lost.VIXTermStructure.Status != rpc.RegimeStatusError {
 		t.Fatalf("a 20-minute carry was accepted: status %s", lost.VIXTermStructure.Status)
 	}
-	if lost.Lifecycle.Stage != rpc.LifecycleEarlyWarning || !slices.Contains(rpc.RegimeWarningOpeners(lost), "witness_unavailable") {
-		t.Fatalf("a term row lost past its tolerance reads stage %s, openers %v; want the dark-witness warning", lost.Lifecycle.Stage, rpc.RegimeWarningOpeners(lost))
+	if lost.Lifecycle.Stage != rpc.LifecycleEarlyWarning || !slices.Contains(regime.WarningOpeners(lost), "witness_unavailable") {
+		t.Fatalf("a term row lost past its tolerance reads stage %s, openers %v; want the dark-witness warning", lost.Lifecycle.Stage, regime.WarningOpeners(lost))
 	}
 }

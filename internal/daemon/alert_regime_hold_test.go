@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v4/internal/regime"
 	"github.com/osauer/canary/v4/internal/rpc"
 )
 
@@ -48,9 +49,9 @@ func regimeHoldSnapshot(t *testing.T, at time.Time, change func(*rpc.RegimeSnaps
 	if change != nil {
 		change(r)
 	}
-	r.SourceHealth = rpc.BuildRegimeSourceHealth(r, at)
-	r.Lifecycle = rpc.BuildRegimeLifecycle(r)
-	r.Lifecycle.Fingerprint = rpc.BuildLifecycleFingerprint(r.Lifecycle)
+	r.SourceHealth = regime.BuildSourceHealth(r, at)
+	r.Lifecycle = regime.BuildLifecycle(r)
+	r.Lifecycle.Fingerprint = regime.BuildLifecycleFingerprint(r.Lifecycle)
 	r.Fingerprint = rpc.BuildRegimeFingerprint(r)
 	r.AuthorityHealth = &rpc.RegimeAuthorityHealth{Status: rpc.RegimeAuthorityFresh, LastSuccessAt: &at, LastSuccessAgeSeconds: new(int64(0))}
 	return *r
