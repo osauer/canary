@@ -183,7 +183,7 @@ func wiredNoticeConnector(t *testing.T) (*Connector, *Connection, uint64) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { c.invalidateUnstampedConnectorObservations(conn) })
-	conn.SetSystemNoticeHandlerAtEpochWithPostAction(func(note *systemNotification, alias reqAliasEntry, epoch uint64) func() {
+	conn.setSystemNoticeHandlerAtEpochWithPostAction(func(note *systemNotification, alias reqAliasEntry, epoch uint64) func() {
 		return c.processSystemNoticeFrom(ConnectorSessionBinding{connector: c, connection: conn, epoch: epoch}, alias, note)
 	})
 	conn.setNoticeLogContext(c.noticeLogContext())

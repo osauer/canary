@@ -55,7 +55,7 @@ func TestBrokerPacingCircuitUsesReceiptsNotSocketWrites(t *testing.T) {
 	for range 5 {
 		c.processErrorMessageAtEpoch([]string{"4", "2", "-1", "100", "synthetic pacing error"}, epoch)
 		// Successful local writes are not acknowledgements from the broker.
-		if err := c.rateLimiter.executeRequest(&RateLimitedRequest{Context: t.Context(), SendFunc: func(context.Context) error { return nil }}); err != nil {
+		if err := c.rateLimiter.executeRequest(&rateLimitedRequest{Context: t.Context(), SendFunc: func(context.Context) error { return nil }}); err != nil {
 			t.Fatal(err)
 		}
 	}

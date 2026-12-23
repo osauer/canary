@@ -306,8 +306,6 @@ type Connector struct {
 // A nil BaseConfig uses [DefaultConfig]. PreferredClientID falls back first to
 // BaseConfig.ClientID and then to 1. [NewConnector] copies both config values.
 type ConnectorConfig struct {
-	// Deprecated: ServiceName is retained for v2 source compatibility and has no effect.
-	ServiceName       string
 	PreferredClientID int
 	BaseConfig        *ConnectionConfig
 	// OpenOrderSnapshotTimeout bounds the wait for an open-order snapshot's
@@ -1148,7 +1146,7 @@ func (c *Connector) registerHandlers(conn *Connection) {
 
 	// Register system notification handler (msgID 204) for farm status changes
 	conn.RegisterHandler(204, func(fields []string) {})
-	conn.SetSystemNoticeHandlerAtEpochWithPostAction(func(note *systemNotification, alias reqAliasEntry, epoch uint64) func() {
+	conn.setSystemNoticeHandlerAtEpochWithPostAction(func(note *systemNotification, alias reqAliasEntry, epoch uint64) func() {
 		return c.processSystemNoticeFrom(ConnectorSessionBinding{connector: c, connection: conn, epoch: epoch}, alias, note)
 	})
 	conn.setNoticeLogContext(c.noticeLogContext())

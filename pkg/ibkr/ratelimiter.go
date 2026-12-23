@@ -32,7 +32,7 @@ type RateLimiter struct {
 	backgroundHistorical *Semaphore
 
 	// Queue for pacing requests
-	requestQueue chan *RateLimitedRequest
+	requestQueue chan *rateLimitedRequest
 
 	// Metrics
 	metrics   *RateLimiterMetrics
@@ -74,9 +74,9 @@ type RateLimiterMetrics struct {
 	ConsecutiveErrors    int
 }
 
-// RateLimitedRequest wraps a scheduler-owned request with rate-limit metadata.
+// rateLimitedRequest wraps a scheduler-owned request with rate-limit metadata.
 // It remains exported for v2 source compatibility.
-type RateLimitedRequest struct {
+type rateLimitedRequest struct {
 	Type       RequestType
 	Priority   RequestPriority
 	Context    context.Context
@@ -372,7 +372,7 @@ func NewRateLimiter(ctx context.Context) *RateLimiter {
 		backgroundHistorical: NewSemaphore(backgroundHistoricalSlots),
 
 		// Request queue with buffer
-		requestQueue: make(chan *RateLimitedRequest, 1000),
+		requestQueue: make(chan *rateLimitedRequest, 1000),
 
 		metrics:          &RateLimiterMetrics{},
 		ctx:              ctx,
@@ -475,7 +475,7 @@ func (rl *RateLimiter) SubmitWithRetriesContextFunc(ctx context.Context, reqType
 
 	requestCtx, cancelRequest := context.WithCancel(ctx)
 	defer cancelRequest()
-	req := &RateLimitedRequest{
+	req := &rateLimitedRequest{
 		Type:       reqType,
 		Priority:   effectivePriority(ctx, reqType),
 		Context:    requestCtx,
@@ -564,7 +564,7 @@ func (rl *RateLimiter) processRequests() {
 // processRequests loop body so per-request goroutines have a clean
 // completion-and-retry boundary. Always closes the request out via
 // req.ResultChan unless the request is re-queued for retry.
-func (rl *RateLimiter) dispatch(req *RateLimitedRequest) {
+func (rl *RateLimiter) dispatch(req *rateLimitedRequest) {
 	defer rl.wg.Done()
 
 	err := rl.executeRequest(req)
@@ -610,7 +610,7 @@ func (rl *RateLimiter) dispatch(req *RateLimitedRequest) {
 }
 
 // executeRequest executes a single request with appropriate rate limiting
-func (rl *RateLimiter) executeRequest(req *RateLimitedRequest) error {
+func (rl *RateLimiter) executeRequest(req *rateLimitedRequest) error {
 	rl.incrementTotal()
 
 	ctx, cancel := rl.executionContext(req)
@@ -667,7 +667,7 @@ func (rl *RateLimiter) executeRequest(req *RateLimitedRequest) error {
 	return req.SendFunc(ctx)
 }
 
-func (rl *RateLimiter) executionContext(req *RateLimitedRequest) (context.Context, context.CancelFunc) {
+func (rl *RateLimiter) executionContext(req *rateLimitedRequest) (context.Context, context.CancelFunc) {
 	base := req.Context
 	if base == nil {
 		base = context.Background()
@@ -680,7 +680,7 @@ func (rl *RateLimiter) executionContext(req *RateLimitedRequest) (context.Contex
 	}
 }
 
-func (rl *RateLimiter) shouldRetry(req *RateLimitedRequest, err error) bool {
+func (rl *RateLimiter) shouldRetry(req *rateLimitedRequest, err error) bool {
 	if err == nil || req.Retries >= req.MaxRetries {
 		return false
 	}

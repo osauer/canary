@@ -289,7 +289,7 @@ func (s *twsOrderControlSession) attach(conn *Connection) {
 		s.offer(twsOrderControlAnswer{event: OrderLifecycleEvent{Type: OrderLifecycleEventError, OrderID: id}, code: code, msg: strings.TrimSpace(fields[4])})
 	})
 	// Protocol-buffer notices carry the same id, code and message.
-	conn.SetSystemNoticeHandler(func(note *systemNotification, _ reqAliasEntry) {
+	conn.setSystemNoticeHandler(func(note *systemNotification, _ reqAliasEntry) {
 		if note == nil {
 			return
 		}

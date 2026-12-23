@@ -60,26 +60,24 @@ func (c *Connection) lookupReqAlias(reqID int) (reqAliasEntry, bool) {
 	return alias, ok
 }
 
-// SetSystemNoticeHandler is retained for v2 source compatibility. Its private
-// parameter types mean callers outside this package can only clear the handler.
-func (c *Connection) SetSystemNoticeHandler(handler func(note *systemNotification, alias reqAliasEntry)) {
+// setSystemNoticeHandler installs an internal notice callback.
+func (c *Connection) setSystemNoticeHandler(handler func(note *systemNotification, alias reqAliasEntry)) {
 	if handler == nil {
-		c.SetSystemNoticeHandlerAtEpoch(nil)
+		c.setSystemNoticeHandlerAtEpoch(nil)
 		return
 	}
-	c.SetSystemNoticeHandlerAtEpoch(func(note *systemNotification, alias reqAliasEntry, _ uint64) {
+	c.setSystemNoticeHandlerAtEpoch(func(note *systemNotification, alias reqAliasEntry, _ uint64) {
 		handler(note, alias)
 	})
 }
 
-// SetSystemNoticeHandlerAtEpoch is retained for v2 source compatibility. Its
-// private parameter types mean callers outside this package can only clear it.
-func (c *Connection) SetSystemNoticeHandlerAtEpoch(handler func(note *systemNotification, alias reqAliasEntry, epoch uint64)) {
+// setSystemNoticeHandlerAtEpoch installs an epoch-scoped internal notice callback.
+func (c *Connection) setSystemNoticeHandlerAtEpoch(handler func(note *systemNotification, alias reqAliasEntry, epoch uint64)) {
 	if handler == nil {
-		c.SetSystemNoticeHandlerAtEpochWithPostAction(nil)
+		c.setSystemNoticeHandlerAtEpochWithPostAction(nil)
 		return
 	}
-	c.SetSystemNoticeHandlerAtEpochWithPostAction(func(note *systemNotification, alias reqAliasEntry, epoch uint64) func() {
+	c.setSystemNoticeHandlerAtEpochWithPostAction(func(note *systemNotification, alias reqAliasEntry, epoch uint64) func() {
 		handler(note, alias, epoch)
 		return nil
 	})
@@ -132,11 +130,10 @@ func (c *Connection) takeSuppressedDefinitionMisses() uint64 {
 	return c.suppressedDefinitionMisses.Swap(0)
 }
 
-// SetSystemNoticeHandlerAtEpochWithPostAction installs the Connector-owned
+// setSystemNoticeHandlerAtEpochWithPostAction installs the Connector-owned
 // callback. Its action runs after the inbound lock is released, avoiding a
-// reconnect deadlock. External callers can only pass nil because its parameter
-// types are private; the export remains for v2 source compatibility.
-func (c *Connection) SetSystemNoticeHandlerAtEpochWithPostAction(handler func(note *systemNotification, alias reqAliasEntry, epoch uint64) func()) {
+// reconnect deadlock.
+func (c *Connection) setSystemNoticeHandlerAtEpochWithPostAction(handler func(note *systemNotification, alias reqAliasEntry, epoch uint64) func()) {
 	c.systemNoticeMu.Lock()
 	c.systemNoticeHandler = handler
 	c.systemNoticeMu.Unlock()
