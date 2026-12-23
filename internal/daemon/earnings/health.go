@@ -46,6 +46,14 @@ func earningsAnswered(status string) bool {
 	return false
 }
 
+// stillFollowed reports an attempt of a name that is still asked about: a
+// followed name is asked again when its next attempt is due, so one that
+// stayed due for a day belongs to a name no longer held or no longer
+// reporting.
+func stillFollowed(attempt ProviderAttempt, now time.Time) bool {
+	return !attempt.AttemptedAt.IsZero() && (attempt.NextAttempt == nil || now.Sub(*attempt.NextAttempt) <= FreshWindow)
+}
+
 func observeProviderAttempt(h *earningsProviderHealth, ps ProviderState, now time.Time) time.Time {
 	h.attempts++
 	if ps.LastAttempt.CompletedAt.After(h.lastAttempt.CompletedAt) {
@@ -84,7 +92,7 @@ func (c *Cache) healthSummary(now time.Time) earningsHealthSummary {
 		var symLastAnswer time.Time
 		var symFailure *ProviderAttempt
 
-		if ns, ok := state.Providers[NasdaqProvider]; ok && !ns.LastAttempt.AttemptedAt.IsZero() {
+		if ns, ok := state.Providers[NasdaqProvider]; ok && stillFollowed(ns.LastAttempt, now) {
 			symAttempted = true
 			ans := observeProviderAttempt(&s.nasdaq, ns, now)
 			if ans.After(symLastAnswer) {
@@ -97,7 +105,7 @@ func (c *Cache) healthSummary(now time.Time) earningsHealthSummary {
 				symFailure = &attempt
 			}
 		}
-		if ws, ok := state.Providers[WSHProvider]; ok && !ws.LastAttempt.AttemptedAt.IsZero() &&
+		if ws, ok := state.Providers[WSHProvider]; ok && stillFollowed(ws.LastAttempt, now) &&
 			!ProviderUnentitled(ws.LastAttempt.Status, ws.LastAttempt.LastFailure) {
 			symAttempted = true
 			s.wshEntitledAttempts++

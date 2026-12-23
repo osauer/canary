@@ -262,3 +262,34 @@ func TestEarningsDataHealthUsesEntitledWSHDuringNasdaqRefusal(t *testing.T) {
 		t.Fatalf("symbol failing on both WSH and Nasdaq: %+v, want non-current with problem and failure", row)
 	}
 }
+
+// A name no longer followed keeps its last attempt for good. The row speaks
+// for the names still asked about, so an old failure of a holding that stopped
+// reporting must not say that a feed the account does not hold has failed.
+func TestEarningsDataHealthIgnoresNamesNoLongerFollowed(t *testing.T) {
+	now := time.Date(2026, 12, 23, 16, 0, 0, 0, time.UTC)
+	attempt := func(at, next time.Time, code, stage string, retryable bool) ProviderState {
+		return ProviderState{LastAttempt: ProviderAttempt{Status: rpc.EarningsStatusTransportFailure, AttemptedAt: at, CompletedAt: at, NextAttempt: &next,
+			LastFailure: &rpc.SourceFailure{Code: code, Stage: stage, FailedAt: at, Retryable: retryable}}}
+	}
+	july := now.AddDate(0, -5, 0)
+	cache := NewCacheMemory(nil, nil)
+	cache.secondaryProvider, cache.secondaryFetch = WSHProvider, func(context.Context, string) (ProviderFetchResult, error) { return ProviderFetchResult{}, nil }
+	cache.symbols = map[string]SymbolState{
+		"HELD": {Providers: map[string]ProviderState{
+			NasdaqProvider: attempt(now.Add(-time.Hour), now.Add(3*time.Hour), rpc.SourceFailureTransportFailed, rpc.SourceFailureStageNasdaqRequest, true),
+			WSHProvider:    attempt(now.Add(-time.Hour), now.Add(23*time.Hour), rpc.SourceFailureNotEntitled, rpc.SourceFailureStageWSHMetadata, false),
+		}},
+		"GONE": {Providers: map[string]ProviderState{
+			WSHProvider: attempt(july, july.Add(ContractResolutionRetry), rpc.SourceFailureTransportFailed, rpc.SourceFailureStageWSHContractResolve, true),
+		}},
+	}
+	row := DataHealth(cache, nil, now)
+	if row.Provider != "Nasdaq" || strings.Contains(row.Detail, "Horizon refresh") || !strings.Contains(row.Action, "Wall Street Horizon") {
+		t.Fatalf("row = %+v, want Nasdaq's refusal alone, with the subscription as the way out", row)
+	}
+	delete(cache.symbols, "HELD")
+	if row := DataHealth(cache, nil, now); row.State != "not_due" {
+		t.Fatalf("no followed name left: %+v, want not due", row)
+	}
+}
