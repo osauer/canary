@@ -12,7 +12,7 @@ import "time"
 // verification scrape compares against $SPXA50R daily, so drift here
 // shows up as a divergence in verify.log within one trading day of any
 // reconstitution.
-var sp500AsOf = time.Date(2026, time.December, 11, 0, 0, 0, 0, time.UTC)
+var sp500AsOf = time.Date(2026, time.December, 23, 0, 0, 0, 0, time.UTC)
 
 // sp500Members is the S&P-500 constituent list pulled from Wikipedia
 // and rewritten by `make refresh-spx-members` on every release.
@@ -57,7 +57,6 @@ var sp500Members = []string{
 	"APO",
 	"APP",
 	"APTV",
-	"ARE",
 	"ARES",
 	"ATO",
 	"AVGO",
@@ -299,6 +298,7 @@ var sp500Members = []string{
 	"LITE",
 	"LLY",
 	"LMT",
+	"LNG",
 	"LNT",
 	"LOW",
 	"LRCX",
@@ -325,7 +325,6 @@ var sp500Members = []string{
 	"MMM",
 	"MNST",
 	"MO",
-	"MOS",
 	"MPC",
 	"MPWR",
 	"MRK",
@@ -409,6 +408,7 @@ var sp500Members = []string{
 	"RKT",
 	"RL",
 	"RMD",
+	"ROIV",
 	"ROK",
 	"ROL",
 	"ROP",
