@@ -42,7 +42,7 @@ func coreLondonServer(t *testing.T, pos *rpc.PositionsResult, series bool) *Serv
 			t.Fatal(err)
 		}
 	}
-	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return pos, nil }
+	srv.testSeams.positionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return pos, nil }
 	coreAnswer(t, srv, coreTestLondonListing())
 	return srv
 }
@@ -110,7 +110,7 @@ func TestCoreHoldNamesTheRefusedRead(t *testing.T) {
 	srv := coreLondonServer(t, mandateTestPositions(100), false)
 	k := srv.coreContractInUse()
 	refusal := errors.New("No security definition has been found for the request")
-	srv.testSeams.mandateHistoryFetchForTest = func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
+	srv.testSeams.marketHistoryFetchForTest = func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
 		return nil, refusal
 	}
 	if srv.readMandateSeries(t.Context(), coreSeriesNeed(k), mandateTestNow) {
@@ -126,7 +126,7 @@ func TestCoreHoldNamesTheRefusedRead(t *testing.T) {
 	}
 	// A down gateway leaves the refusal standing; a read that succeeds
 	// clears it.
-	srv.testSeams.mandateHistoryFetchForTest = func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
+	srv.testSeams.marketHistoryFetchForTest = func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
 		return nil, ibkrlib.ErrIBKRUnavailable
 	}
 	srv.readMandateSeries(t.Context(), coreSeriesNeed(k), mandateTestNow.Add(time.Minute))
@@ -134,7 +134,7 @@ func TestCoreHoldNamesTheRefusedRead(t *testing.T) {
 		t.Fatalf("after a down gateway: %q at %s", err, at)
 	}
 	dates := coreTestDatesOn(t, marketcal.MarketUKLSE)
-	srv.testSeams.mandateHistoryFetchForTest = func(_ context.Context, p rpc.MarketHistoryParams, _ int, _ time.Time) (*rpc.MarketHistoryResult, error) {
+	srv.testSeams.marketHistoryFetchForTest = func(_ context.Context, p rpc.MarketHistoryParams, _ int, _ time.Time) (*rpc.MarketHistoryResult, error) {
 		out := &rpc.MarketHistoryResult{Interval: "1 day", AsOf: mandateTestNow, Source: "test", Contract: p.Contract}
 		for i, d := range dates[len(dates)-5:] {
 			day, _ := time.Parse(time.DateOnly, d)

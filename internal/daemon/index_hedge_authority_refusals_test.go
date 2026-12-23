@@ -53,7 +53,7 @@ func TestIndexHedgeAuthorityRefusesDisagreeingBooks(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := hedgeOrderServer(t, 25, stock)
-			s.testSeams.reducePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
+			s.testSeams.positionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
 				return &rpc.PositionsResult{Stocks: tc.positions}, nil
 			}
 			s.testSeams.reduceFillSnapshotForTest = func(context.Context, time.Duration) ([]*ibkr.RawPosition, error) { return tc.receipt, nil }

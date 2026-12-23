@@ -51,7 +51,7 @@ func hedgeOrderServer(t *testing.T, maxContracts int, rows ...rpc.PositionView) 
 	}
 	pos := mandateReductionBook(rows...)
 	pos.Authority = reduceTestPortfolio(nil, nil).Authority
-	s.testSeams.reducePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return pos, nil }
+	s.testSeams.positionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return pos, nil }
 	s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, stateio.BrokerScope, error) {
 		return ibkr.OpenOrderSnapshot{Complete: true, AsOf: s.orderNow()}, s.currentBrokerStateScope(), nil
 	}

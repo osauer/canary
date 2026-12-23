@@ -67,7 +67,7 @@ func TestRetainedIntradayHistoryUpgrade(t *testing.T) {
 					t.Fatal("sanitization overwrote original observation")
 				}
 				reads := 0
-				srv.testSeams.mandateHistoryFetchForTest = func(_ context.Context, p rpc.MarketHistoryParams, _ int, at time.Time) (*rpc.MarketHistoryResult, error) {
+				srv.testSeams.marketHistoryFetchForTest = func(_ context.Context, p rpc.MarketHistoryParams, _ int, at time.Time) (*rpc.MarketHistoryResult, error) {
 					reads++
 					day, _ := time.Parse(time.DateOnly, tc.day)
 					return &rpc.MarketHistoryResult{Contract: p.Contract, Interval: "1 day", AsOf: at, Source: "synthetic", Points: []rpc.MarketHistoryPoint{{At: day, Value: 120}}}, nil

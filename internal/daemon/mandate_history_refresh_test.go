@@ -20,7 +20,7 @@ func TestMandateHistoryBudgetAdvancesWithCompletedVenueSession(t *testing.T) {
 				now := time.Date(2026, 10, 16, 22, 0, 0, 0, time.UTC)
 				srv := &Server{now: func() time.Time { return now }}
 				reads := 0
-				srv.testSeams.mandateHistoryFetchForTest = func(_ context.Context, p rpc.MarketHistoryParams, _ int, at time.Time) (*rpc.MarketHistoryResult, error) {
+				srv.testSeams.marketHistoryFetchForTest = func(_ context.Context, p rpc.MarketHistoryParams, _ int, at time.Time) (*rpc.MarketHistoryResult, error) {
 					reads++
 					if fail {
 						return nil, errors.New("synthetic unavailable")

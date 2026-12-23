@@ -219,9 +219,6 @@ func (s *Server) clearOrderPersistenceUncertainty(failureStart uint64) {
 	if s.orders.orderLifecyclePersistenceFailures.Load() != failureStart {
 		return
 	}
-	if s.testSeams.orderReconcileBeforeLatchClear != nil {
-		s.testSeams.orderReconcileBeforeLatchClear()
-	}
 	s.orders.orderLifecyclePersistenceUncertain.Store(false)
 	// A callback failure publishes generation first, then the latch. If
 	// it raced the clear above, the generation recheck restores the latch;

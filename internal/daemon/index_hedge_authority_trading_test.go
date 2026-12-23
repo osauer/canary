@@ -38,7 +38,7 @@ func TestIndexHedgeAuthorityDirectPlaceCountsOtherHeldMonths(t *testing.T) {
 	s := hedgeOrderServer(t, 25, mandateReductionStock("SPY", 9101, 3000, 50))
 	r := newHedgeSendRig(t, s)
 	token := hedgeAuthorityToken(t, s)
-	pos, _ := s.testSeams.reducePositionsForTest(t.Context())
+	pos, _ := s.testSeams.positionsForTest(t.Context())
 	pos.Stocks = append(pos.Stocks, mandateReductionFuture(hedgeTestConID+1, -25, 6000))
 	_, err := s.placeOrder(t.Context(), rpc.OrderPlaceParams{PreviewToken: token})
 	if err == nil || len(r.sends()) != 0 || !strings.Contains(err.Error(), "whole-book") {
@@ -144,7 +144,7 @@ func TestIndexHedgeAuthorityPendingBuyDoesNotReleaseHeldCapacity(t *testing.T) {
 	s := hedgeOrderServer(t, 25, mandateReductionStock("SPY", 9101, 3000, 50))
 	r := newHedgeSendRig(t, s)
 	token := hedgeAuthorityToken(t, s)
-	pos, _ := s.testSeams.reducePositionsForTest(t.Context())
+	pos, _ := s.testSeams.positionsForTest(t.Context())
 	pos.Stocks = append(pos.Stocks, mandateReductionFuture(hedgeTestConID+1, -25, 6000))
 	s.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkr.OpenOrderSnapshot, stateio.BrokerScope, error) {
 		scope := s.currentBrokerStateScope()

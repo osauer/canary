@@ -271,9 +271,6 @@ func (s *Server) observeProtectionAlertShadowStable(ctx context.Context, binding
 		return true
 	}
 	s.noteProtectionEvidenceArm(input)
-	if s.testSeams.protectionBeforeCommit != nil {
-		s.testSeams.protectionBeforeCommit()
-	}
 	committed, err := s.withCheckedBrokerAndOrderEvidence(binding, orderJournal, orderHead, func() error {
 		return s.commitProtectionAlertShadow(ctx, input)
 	})
@@ -314,9 +311,6 @@ func (s *Server) observeOrderIntegrityAlertShadow(ctx context.Context, input ord
 			s.warnf("alert producer: Order Integrity observation failed: %v", err)
 		}
 		return true
-	}
-	if s.testSeams.orderIntegrityBeforeCommit != nil {
-		s.testSeams.orderIntegrityBeforeCommit()
 	}
 	committed, err := s.withCheckedBrokerAndOrderEvidence(daemonBrokerEvidenceBinding{
 		scope: input.Scope, connector: input.connector, connectorEpoch: input.connectorEpoch,
@@ -566,9 +560,6 @@ func (s *Server) finishDataHealthAlertShadowWorker() {
 }
 
 func (s *Server) applyDataHealthAlertShadow(ctx context.Context, input alertshadow.DataHealthInput) error {
-	if s.testSeams.dataHealthObserveTest != nil {
-		return s.testSeams.dataHealthObserveTest(ctx, input)
-	}
 	_, err := s.alerts.alertShadow.ObserveDataHealth(ctx, input)
 	return err
 }

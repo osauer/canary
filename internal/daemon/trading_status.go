@@ -227,9 +227,6 @@ func (s *Server) tradingStatusFor(ep discover.Endpoint, includeWriteProjection, 
 }
 
 func (s *Server) orderBrokerWritesEnabled() bool {
-	if s != nil && s.testSeams.orderWritesEnabled != nil {
-		return s.testSeams.orderWritesEnabled()
-	}
 	return orderWritesAvailable
 }
 

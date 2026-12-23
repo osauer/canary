@@ -39,7 +39,7 @@ func emptyOpenOrderInventory(s *Server) {
 func TestUncoveredStrategyAddMeetsThePremiumLimits(t *testing.T) {
 	srv, _ := mandateTestServer(t, testMandateConstitution())
 	seedMandateHistory(t, srv, 0)
-	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
+	srv.testSeams.positionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
 		return strategyAddBook(srv, mandateTestLongOptionBook(t, srv, 18)), nil
 	}
 	srv.evaluateMandate(t.Context(), false)
@@ -78,7 +78,7 @@ func TestUncoveredStrategyAddMeetsThePremiumLimits(t *testing.T) {
 func TestWorkingStrategyOrderKeepsTheProtectivePutOpen(t *testing.T) {
 	s, _ := mandateTestServer(t, testMandateConstitution())
 	seedMandateHistory(t, s, 0)
-	s.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
+	s.testSeams.positionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
 		return mandateTestLongOptionBook(t, s, 60), nil
 	}
 	s.evaluateMandate(t.Context(), false)

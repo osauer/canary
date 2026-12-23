@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v4/internal/broker"
-	"github.com/osauer/canary/v4/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v4/internal/daemon/stateio"
 	"github.com/osauer/canary/v4/internal/marketcal"
 	"github.com/osauer/canary/v4/internal/rpc"
@@ -37,9 +36,6 @@ type serverTestSeams struct {
 	// reports (validateReportedOwnOrder) in tests whose broker is faked
 	// below the connector.
 	brokerOrderReportsForTest *brokerOrderReports
-	// orderLifecycleRegisterAfterCapture is a deterministic test seam for a
-	// registration delayed across same-pointer Connector republication.
-	orderLifecycleRegisterAfterCapture func()
 	// orderLifecycleSessionCurrentForTest lets daemon tests isolate publication
 	// identity from pkg/ibkr's intentionally opaque socket receipt.
 	orderLifecycleSessionCurrentForTest func(*ibkrlib.Connector, ibkrlib.ConnectorSessionBinding) bool
@@ -54,8 +50,6 @@ type serverTestSeams struct {
 	saleWaitsFn func(time.Time) bool
 	// portfolioHoldFn replaces Connector.PortfolioHold in tests.
 	portfolioHoldFn func(*ibkrlib.Connector) (ibkrlib.PortfolioHold, bool)
-	// backendLinkFn replaces Connector.BackendLink in tests of the same.
-	backendLinkFn func(*ibkrlib.Connector) ibkrlib.BackendLinkReport
 	// orderSnapshotFn is the open-order snapshot seam for the reconcile
 	// sweep; nil resolves to the live connector's SnapshotOpenOrders.
 	orderSnapshotFn       func(context.Context) (ibkrlib.OpenOrderSnapshot, error)
@@ -79,40 +73,30 @@ type serverTestSeams struct {
 	protectiveOCAConfirmWaitForTest time.Duration
 	// Test-only final-boundary seams. Production leaves these nil. They run
 	// after evidence assembly and immediately before the stable commit/CAS.
-	orderReconcileBeforeCommit     func()
-	orderReconcileBeforeLatchClear func()
-	protectionBeforeCommit         func()
-	orderIntegrityBeforeCommit     func()
-	stableBrokerEvidenceForTest    func(daemonBrokerEvidenceBinding, func() error) (bool, error)
+	orderReconcileBeforeCommit  func()
+	stableBrokerEvidenceForTest func(daemonBrokerEvidenceBinding, func() error) (bool, error)
 	// liveMarkFillsForTest replaces the journals' own fills a live entry's
 	// kill mark is written with (strategy_kill_live.go). Tests only.
 	liveMarkFillsForTest func() strategyFills
 	// coreListingsForTest replaces the broker's listing lookup behind
 	// core.resolve and the core's contract pin.
 	coreListingsForTest func(context.Context, ibkrlib.ListingRequest) ([]ibkrlib.Listing, *ibkrlib.BondLookupTrace, error)
-	// mandateHistoryFetchForTest replaces the broker history read and
-	// mandatePositionsForTest the positions read behind the mandate.
-	mandateHistoryFetchForTest func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error)
 	// mandateBreachForTest replaces the proposals snapshot as the source of
 	// the mandate reduction's state and open episode (mandate_episode.go).
-	mandateBreachForTest    func() (state, episode string)
-	mandatePositionsForTest func(context.Context) (*rpc.PositionsResult, error)
+	mandateBreachForTest func() (state, episode string)
+	// positionsForTest replaces the positions read behind mandate, market.read,
+	// delta-reduction, and reduce/sweep paths. Tests only.
+	positionsForTest func(context.Context) (*rpc.PositionsResult, error)
 	// marketHistoryFetchForTest replaces the broker read behind the shared
-	// bounded history request (market_cache.go). Tests only.
+	// bounded history request (market_cache.go) and mandate/core history reads.
 	marketHistoryFetchForTest func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error)
 	// marketReadLookForTest replaces every quote look of market.read: an
 	// index or share line, or a futures root, for which it also names the
 	// dated contract.
 	marketReadLookForTest func(context.Context, rpc.ContractParams) (broker.BriefQuote, string, error)
-	// marketReadPositionsForTest replaces the positions read behind
-	// market.read's held block. Tests only.
-	marketReadPositionsForTest func(context.Context) (*rpc.PositionsResult, error)
 	// replayHistoryFetchForTest replaces the broker history read behind the
 	// Edge replay (replay_history.go) and stands in for an online gateway.
 	replayHistoryFetchForTest func(context.Context, rpc.MarketHistoryParams) (*rpc.MarketHistoryResult, error)
-	// Test-only deterministic seams. Production leaves all nil.
-	nudgeScanCheckpoint   func(string)
-	shadowBookkeepingHook func()
 	// Test-only seams for the broker fetch and retained-statement projection.
 	// Production leaves both nil and uses the concrete implementations.
 	flexFetchOnceFn          func(context.Context, time.Time) (flexFetchOutcome, error)
@@ -142,23 +126,16 @@ type serverTestSeams struct {
 	orderPreviewPositionImpact    func(context.Context, rpc.ContractParams, string, int) (rpc.OrderPositionImpact, error)
 	orderRiskAuthorityForTest     func(context.Context, rpc.TradingStatus, rpc.ContractParams, string, int) (orderPositionAuthority, error)
 	orderFXRateForTest            func(context.Context, string, string, time.Duration) (float64, time.Time, error)
-	reconFXQuoteForTest           reconFXFetch
 	orderContractResolverForTest  func(context.Context, rpc.ContractParams, time.Duration) (rpc.ContractParams, error)
 	// addSearchForTest answers the broker's listing search.
 	addSearchForTest        func(context.Context, string) ([]broker.Listing, error)
 	orderBondDetailsForTest func(context.Context, int, string) ([]ibkrlib.BondContractDetails, error)
 	// orderBondLookupForTest replaces the preview's bond lookup by identifier.
 	orderBondLookupForTest func(context.Context, ibkrlib.BondContractRequest) ([]ibkrlib.BondContractDetails, error)
-	// orderDeltaPositionsForTest replaces the positions read the
-	// delta-reducing exit exemption measures its underlying from.
-	orderDeltaPositionsForTest func(context.Context) (*rpc.PositionsResult, error)
 	// Synthetic exact-position receipts and lifecycle frontiers for fill-lag tests.
 	reduceFillSnapshotForTest   func(context.Context, time.Duration) ([]*ibkrlib.RawPosition, error)
 	reduceFillGenerationForTest func() uint64
 
-	// reducePositionsForTest replaces the positions read behind a reduce
-	// preview, sweep and tokened submit (reducePositions).
-	reducePositionsForTest func(context.Context) (*rpc.PositionsResult, error)
 	// heldOptionRowsForTest replaces the option rows an exit plan reads its
 	// line from (heldOptionRows).
 	heldOptionRowsForTest func(symbol string) ([]rpc.PositionView, error)
@@ -173,7 +150,6 @@ type serverTestSeams struct {
 	// (reduceLegQuote).
 	reduceLegQuoteForTest    func(context.Context, rpc.ContractParams) (*rpc.Quote, error)
 	orderPreviewWhatIf       func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error)
-	orderWritesEnabled       func() bool
 	gatewayReadyForTrading   func() bool
 	gatewayAccountForTrading func() string
 	orderReserveBrokerID     func(context.Context) (int, error)
@@ -194,7 +170,6 @@ type serverTestSeams struct {
 	// stressEvaluationSourceReaderForTest exercises the real evaluator against
 	// typed source receipts without constructing a broker wire session.
 	stressEvaluationSourceReaderForTest stressEvaluationSourceReader
-	dataHealthObserveTest               func(context.Context, alertshadow.DataHealthInput) error
 	// revisionBookCheckForTest observes each book comparison of the revision
 	// stream.
 	revisionBookCheckForTest func()

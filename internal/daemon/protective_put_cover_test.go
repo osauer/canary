@@ -21,7 +21,7 @@ func protectivePutTestServer(t *testing.T) (*Server, rpc.OrderPreviewParams) {
 	t.Helper()
 	s, _ := mandateTestServer(t, testMandateConstitution())
 	seedMandateHistory(t, s, 0)
-	s.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
+	s.testSeams.positionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
 		return mandateTestLongOptionBook(t, s, 60), nil
 	}
 	s.evaluateMandate(t.Context(), false)
@@ -38,7 +38,7 @@ func protectivePutTestServer(t *testing.T) (*Server, rpc.OrderPreviewParams) {
 func TestProtectivePutPendingPurchaseReservesCover(t *testing.T) {
 	s, _ := mandateTestServer(t, testMandateConstitution())
 	seedMandateHistory(t, s, 0)
-	s.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
+	s.testSeams.positionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
 		return mandateTestLongOptionBook(t, s, 60), nil
 	}
 	s.evaluateMandate(t.Context(), false)
@@ -73,7 +73,7 @@ func TestProtectivePutPendingPurchaseReservesCover(t *testing.T) {
 func TestProtectivePutExternalPendingPurchaseReservesCover(t *testing.T) {
 	s, _ := mandateTestServer(t, testMandateConstitution())
 	seedMandateHistory(t, s, 0)
-	s.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
+	s.testSeams.positionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
 		return mandateTestLongOptionBook(t, s, 60), nil
 	}
 	s.evaluateMandate(t.Context(), false)

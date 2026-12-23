@@ -312,12 +312,12 @@ func reduceAllowanceFor(limits *risk.ConstitutionOrderLimits, row rpc.PositionVi
 }
 
 // reducePositions is the one positions read behind a reduce preview, sweep
-// and tokened submit; tests replace it through reducePositionsForTest.
+// and tokened submit; tests replace it through positionsForTest.
 func (s *Server) reducePositions(ctx context.Context) (*rpc.PositionsResult, error) {
 	var pos *rpc.PositionsResult
 	var err error
-	if s.testSeams.reducePositionsForTest != nil {
-		pos, err = s.testSeams.reducePositionsForTest(ctx)
+	if s.testSeams.positionsForTest != nil {
+		pos, err = s.testSeams.positionsForTest(ctx)
 	} else {
 		pos, err = s.handlePositionsList(ctx, &rpc.Request{})
 	}

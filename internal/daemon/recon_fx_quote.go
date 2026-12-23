@@ -130,9 +130,6 @@ func (s *Server) fetchReconFXQuote(ctx context.Context, currency, base string) (
 }
 
 func (s *Server) readReconFXQuote(ctx context.Context, currency, base string) (reconFXQuote, error) {
-	if s.testSeams.reconFXQuoteForTest != nil {
-		return s.testSeams.reconFXQuoteForTest(ctx, currency, base)
-	}
 	s.mu.Lock()
 	connector := s.connector
 	s.mu.Unlock()

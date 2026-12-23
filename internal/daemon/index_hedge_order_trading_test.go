@@ -29,7 +29,7 @@ func newHedgeSendRig(t *testing.T, s *Server) *hedgeSendRig {
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: s.orderNow()}, stateio.BrokerScope{Account: "DU1234567", Mode: rpc.AccountModePaper}, nil
 	}
 	s.testSeams.reduceFillSnapshotForTest = func(ctx context.Context, _ time.Duration) ([]*ibkrlib.RawPosition, error) {
-		pos, err := s.testSeams.reducePositionsForTest(ctx)
+		pos, err := s.testSeams.positionsForTest(ctx)
 		if err != nil {
 			return nil, err
 		}

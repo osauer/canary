@@ -589,8 +589,8 @@ func (h *hedgePositions) add(c rpc.ContractParams, q float64) error {
 // session and generation the order is bound to.
 func (s *Server) hedgePositionsFor(ctx context.Context, binding brokerWriteTransactionBinding, generation uint64) (*hedgePositions, error) {
 	held := &hedgePositions{futures: map[int]reduceHeldPosition{}, book: map[int]reduceHeldPosition{}}
-	if binding.testOnly && s.testSeams.reducePositionsForTest != nil {
-		pos, err := s.testSeams.reducePositionsForTest(ctx)
+	if binding.testOnly && s.testSeams.positionsForTest != nil {
+		pos, err := s.testSeams.positionsForTest(ctx)
 		if err != nil || pos == nil {
 			return nil, fmt.Errorf("whole-book hedge positions unavailable")
 		}

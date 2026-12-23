@@ -29,7 +29,7 @@ func deltaTradingTestServer(t *testing.T, trading config.Trading, position func(
 	srv.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 		return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true}, nil
 	}
-	srv.testSeams.orderDeltaPositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return deltaTestPositions(), nil }
+	srv.testSeams.positionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return deltaTestPositions(), nil }
 	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: srv.orderNow()}, deltaTestScope, nil
 	}
@@ -64,7 +64,7 @@ func TestDeltaReducingExitThroughAdmissionAndTheWireGuard(t *testing.T) {
 			t.Fatalf("preview: %v", err)
 		}
 		reads := 0
-		srv.testSeams.orderDeltaPositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { reads++; return deltaTestPositions(), nil }
+		srv.testSeams.positionsForTest = func(context.Context) (*rpc.PositionsResult, error) { reads++; return deltaTestPositions(), nil }
 		place, err := srv.placeOrder(t.Context(), rpc.OrderPlaceParams{PreviewToken: res.PreviewToken})
 		if err != nil || !place.Accepted {
 			t.Fatalf("place: %+v %v, want the buy-to-close of 8 contracts above the 5-contract cap accepted", place, err)
@@ -87,7 +87,7 @@ func TestDeltaReducingExitThroughAdmissionAndTheWireGuard(t *testing.T) {
 		// The stock was sold by hand: the options alone net −9,600, so buying
 		// back the short puts removes their +38,400 and leaves −48,000: the
 		// absolute delta rises.
-		srv.testSeams.orderDeltaPositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
+		srv.testSeams.positionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
 			pos := deltaTestPositions()
 			pos.Stocks = pos.Stocks[1:]
 			return pos, nil
@@ -113,7 +113,7 @@ func TestDeltaReducingExitThroughAdmissionAndTheWireGuard(t *testing.T) {
 			t.Fatalf("cap in force = %+v, want 12,000 EUR", l)
 		}
 		reads := 0
-		srv.testSeams.orderDeltaPositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { reads++; return deltaTestPositions(), nil }
+		srv.testSeams.positionsForTest = func(context.Context) (*rpc.PositionsResult, error) { reads++; return deltaTestPositions(), nil }
 		limit := 75.0
 		res, err := srv.previewOrder(t.Context(), rpc.OrderPreviewParams{Action: "sell", Quantity: 150, LimitPrice: &limit,
 			Contract: rpc.ContractParams{ConID: deltaTestStock, Symbol: "SYNB", SecType: "STK", Currency: "EUR"}})

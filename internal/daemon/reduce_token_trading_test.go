@@ -345,7 +345,7 @@ func TestReduceSaleJoinsCanarysOwnStopOCAGroup(t *testing.T) {
 	r := newCloseLinkRig(t, false, "canary-oca-ord-prot")
 	contract := closeLinkContract(false)
 	pos := reduceTestPortfolio([]rpc.PositionView{{Symbol: contract.Symbol, SecType: "STK", ConID: contract.ConID, Currency: "USD", Exchange: "SMART", Quantity: 70, Mark: 100}}, nil)
-	r.srv.testSeams.reducePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return pos, nil }
+	r.srv.testSeams.positionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return pos, nil }
 	preview, err := r.srv.tradeProposalReducePreview(t.Context(), rpc.TradeProposalReduceParams{ConID: contract.ConID, Percent: 50})
 	if err != nil || !preview.Accepted || preview.PreviewToken == "" || preview.Terms.Quantity != 35 {
 		t.Fatalf("preview = %+v %v, want a 35-share reduction of 70 with a token", preview, err)

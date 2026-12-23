@@ -247,7 +247,7 @@ func TestMarketReadHoldingsFollowThePositions(t *testing.T) {
 	}
 	positions := syntheticPositions(symbols...)
 	positions.ByUnderlying = append(positions.ByUnderlying, positions.ByUnderlying[0])
-	s := &Server{testSeams: serverTestSeams{marketReadPositionsForTest: func(context.Context) (*rpc.PositionsResult, error) { return positions, nil }}}
+	s := &Server{testSeams: serverTestSeams{positionsForTest: func(context.Context) (*rpc.PositionsResult, error) { return positions, nil }}}
 	got, truncated, reason := s.marketReadHoldings(t.Context())
 	if len(got) != marketReadHeldCap || !truncated || reason != "" || got[0].Contract.Symbol != "HLDA" || got[0].Contract.ConID != 9000 {
 		t.Fatalf("holdings %d truncated %v reason %q", len(got), truncated, reason)
@@ -256,7 +256,7 @@ func TestMarketReadHoldingsFollowThePositions(t *testing.T) {
 	if _, _, reason := s.marketReadHoldings(t.Context()); reason == "" {
 		t.Fatal("stale positions served")
 	}
-	s.testSeams.marketReadPositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return nil, context.DeadlineExceeded }
+	s.testSeams.positionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return nil, context.DeadlineExceeded }
 	if _, _, reason := s.marketReadHoldings(t.Context()); reason != "positions not readable" {
 		t.Fatalf("unreadable positions: %q", reason)
 	}
@@ -330,7 +330,7 @@ func TestMarketReadHeldQuotesThatNeverAnswerStayInsideTheBudget(t *testing.T) {
 	s := &Server{
 		now: func() time.Time { return now },
 		testSeams: serverTestSeams{
-			marketReadPositionsForTest: func(context.Context) (*rpc.PositionsResult, error) { return syntheticPositions(symbols...), nil },
+			positionsForTest: func(context.Context) (*rpc.PositionsResult, error) { return syntheticPositions(symbols...), nil },
 			marketReadLookForTest: func(ctx context.Context, c rpc.ContractParams) (broker.BriefQuote, string, error) {
 				if !strings.HasPrefix(c.Symbol, "HLD") {
 					return broker.BriefQuote{Last: 50, Close: 49, Open: 49.5}, "", nil
@@ -376,7 +376,7 @@ func TestMarketReadHeldPositionsThatNeverAnswerStayInsideTheBudget(t *testing.T)
 	s := &Server{
 		now: func() time.Time { return now },
 		testSeams: serverTestSeams{
-			marketReadPositionsForTest: func(context.Context) (*rpc.PositionsResult, error) {
+			positionsForTest: func(context.Context) (*rpc.PositionsResult, error) {
 				<-release
 				return nil, context.DeadlineExceeded
 			},

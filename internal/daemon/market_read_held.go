@@ -51,8 +51,8 @@ type marketReadHolding struct {
 func (s *Server) marketReadHoldings(ctx context.Context) ([]marketReadHolding, bool, string) {
 	var positions *rpc.PositionsResult
 	var err error
-	if s.testSeams.marketReadPositionsForTest != nil {
-		positions, err = s.testSeams.marketReadPositionsForTest(ctx)
+	if s.testSeams.positionsForTest != nil {
+		positions, err = s.testSeams.positionsForTest(ctx)
 	} else {
 		positions, err = s.handlePositionsList(ctx, &rpc.Request{Params: json.RawMessage(`{}`)})
 	}

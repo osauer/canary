@@ -20,7 +20,7 @@ import (
 func TestMandateWireGuardRefusesAdditionsOverBudget(t *testing.T) {
 	srv, _ := mandateTestServer(t, testMandateConstitution())
 	seedMandateHistory(t, srv, 0)
-	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestPositions(3000), nil }
+	srv.testSeams.positionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestPositions(3000), nil }
 	if res := srv.evaluateMandate(t.Context(), false); res.Verdict.Status != mandate.StatusReduce {
 		t.Fatalf("verdict %s %v", res.Verdict.Status, res.Verdict.Reasons)
 	}

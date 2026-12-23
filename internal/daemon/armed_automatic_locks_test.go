@@ -34,7 +34,7 @@ func TestArmedAutomaticLockAcknowledgementNeedsNoBrokerObservation(t *testing.T)
 		t.Fatal(err)
 	}
 	reads := 0
-	s.testSeams.reducePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
+	s.testSeams.positionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
 		reads++
 		return nil, fmt.Errorf("synthetic broker not responding")
 	}
@@ -81,7 +81,7 @@ func TestArmedAutomaticLockListNeedsNoBrokerObservation(t *testing.T) {
 	lock := rpc.AutomaticLock{Scope: "position", Symbol: "SYNA", ConID: 9001, AccountID: "synthetic", AccountMode: "paper"}
 	accepted := automaticLockUpdate(t, s, kept.Revision, "synthetic-lock-for-read", rpc.AutomaticLocksUpdate{Action: "lock", Lock: &lock})
 	reads := 0
-	s.testSeams.reducePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
+	s.testSeams.positionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
 		reads++
 		return &rpc.PositionsResult{Stocks: []rpc.PositionView{{Symbol: "SYNB", ConID: 9002}}}, nil
 	}
@@ -108,7 +108,7 @@ func TestArmedAutomaticLockListRejectsInvalidOptionsBeforeReadingBroker(t *testi
 		t.Fatal(err)
 	}
 	reads := 0
-	s.testSeams.reducePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
+	s.testSeams.positionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
 		reads++
 		return nil, fmt.Errorf("synthetic broker unavailable")
 	}

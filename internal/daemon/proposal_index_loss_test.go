@@ -278,7 +278,7 @@ func TestReducePlanOfProposalsScoresAsTheSweep(t *testing.T) {
 	rows := scoreBook()
 	pos := mandateReductionBook(rows...)
 	s := indexLossServer(t, pos)
-	s.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return pos, nil }
+	s.testSeams.positionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return pos, nil }
 	sell := func(key string, row rpc.PositionView, qty int) rpc.TradeProposal {
 		return rpc.TradeProposal{Key: key, Revision: "r1", State: "generated", Bucket: rpc.TradeProposalBucketRiskReduction, Action: rpc.OrderActionSell, Quantity: qty,
 			Symbol: row.Symbol, SecType: positionWireSecType(row.SecType), OrderType: rpc.OrderTypeLMT,

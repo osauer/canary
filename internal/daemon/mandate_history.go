@@ -743,8 +743,8 @@ func (s *Server) fetchMandateSeries(ctx context.Context, need mandateHistoryNeed
 		return nil, errors.New("history identity is ambiguous")
 	}
 	fetch := s.fetchMarketHistoryDays
-	if s.testSeams.mandateHistoryFetchForTest != nil {
-		fetch = s.testSeams.mandateHistoryFetchForTest
+	if s.testSeams.marketHistoryFetchForTest != nil {
+		fetch = s.testSeams.marketHistoryFetchForTest
 	}
 	res, err := fetch(ctx, rpc.MarketHistoryParams{Contract: need.Contract, Range: "5Y"}, -mandateHistoryFetchDays, now)
 	if err != nil {
@@ -793,8 +793,8 @@ func (s *Server) fetchMandateSeries(ctx context.Context, need mandateHistoryNeed
 func (s *Server) mandatePositions(ctx context.Context) (*rpc.PositionsResult, error) {
 	readCtx, cancel := requestCtx(ctx, rpc.MethodPositionsList)
 	defer cancel()
-	if s.testSeams.mandatePositionsForTest != nil {
-		return s.testSeams.mandatePositionsForTest(readCtx)
+	if s.testSeams.positionsForTest != nil {
+		return s.testSeams.positionsForTest(readCtx)
 	}
 	return s.handlePositionsList(readCtx, &rpc.Request{})
 }

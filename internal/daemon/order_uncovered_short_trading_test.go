@@ -43,7 +43,7 @@ func TestAHandPlacedSaleOfASpreadsLongLegIsRefused(t *testing.T) {
 	rig := func(t *testing.T, short float64) (*Server, func() int) {
 		srv, sent := deltaTradingTestServer(t, config.Trading{Mode: config.TradingModePaper}, fixedPreviewPosition(2, 0, rpc.OrderPositionEffectClose))
 		srv.testSeams.orderPreviewQuote = fixedPreviewQuote(2.4, 2.6)
-		srv.testSeams.orderDeltaPositionsForTest = spread(short)
+		srv.testSeams.positionsForTest = spread(short)
 		return srv, func() int { return len(*sent) }
 	}
 	hand := params
@@ -74,7 +74,7 @@ func TestAHandPlacedSaleOfASpreadsLongLegIsRefused(t *testing.T) {
 		if err != nil {
 			t.Fatalf("preview with nothing sold against the puts: %v", err)
 		}
-		srv.testSeams.orderDeltaPositionsForTest = spread(-2)
+		srv.testSeams.positionsForTest = spread(-2)
 		_, err = srv.placeOrder(t.Context(), rpc.OrderPlaceParams{PreviewToken: res.PreviewToken})
 		if err == nil || !strings.Contains(err.Error(), "would leave 2 short puts on SYNB uncovered") || sent() != 0 {
 			t.Fatalf("send = %v with %d broker sends, want the refusal and nothing sent", err, sent())
@@ -83,7 +83,7 @@ func TestAHandPlacedSaleOfASpreadsLongLegIsRefused(t *testing.T) {
 	// Only an order that can take cover away waits on the positions list.
 	t.Run("unreadable positions hold the sale and never a purchase", func(t *testing.T) {
 		srv, _ := rig(t, -2)
-		srv.testSeams.orderDeltaPositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return nil, errors.New("gateway unavailable") }
+		srv.testSeams.positionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return nil, errors.New("gateway unavailable") }
 		if _, err := srv.previewOrder(t.Context(), hand); err == nil || !strings.Contains(err.Error(), "preview again") {
 			t.Fatalf("sale with positions unreadable: %v, want it to wait for a new preview", err)
 		}

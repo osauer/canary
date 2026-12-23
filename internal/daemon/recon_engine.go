@@ -261,10 +261,7 @@ func reconScopeIdentity(scope stateio.BrokerScope) string {
 	return stateio.OpaqueIdentity("reconciliation-scope-v1", strings.ToUpper(strings.TrimSpace(scope.KeyAccount())), strings.ToLower(strings.TrimSpace(scope.Mode)))
 }
 
-func (s *Server) nudgeScanCheck(ctx context.Context, stage string) error {
-	if s != nil && s.testSeams.nudgeScanCheckpoint != nil {
-		s.testSeams.nudgeScanCheckpoint(stage)
-	}
+func (s *Server) nudgeScanCheck(ctx context.Context, _ string) error {
 	return ctx.Err()
 }
 

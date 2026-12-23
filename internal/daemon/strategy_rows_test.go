@@ -239,7 +239,7 @@ func TestStrategyRowOnTheDecisionDayBesideTheCore(t *testing.T) {
 // withPositions swaps the book the mandate reads and measures it again.
 func withPositions(t *testing.T, srv *Server, pos *rpc.PositionsResult) *mandate.Input {
 	t.Helper()
-	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return pos, nil }
+	srv.testSeams.positionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return pos, nil }
 	measure(t, srv)
 	_, input, _, _ := srv.engines.mandateVerdicts.current()
 	return input
@@ -582,7 +582,7 @@ func TestStrategyMeasuresOnItsSignalSeriesUntilItsOwnFillsTheWindow(t *testing.T
 	// line has).
 	recordEntryFill(t, srv, "synthetic-signal-1", "exec-signal-1", rpc.OrderActionBuy, 50, ownClose, coreDecisionNow.Add(-time.Hour))
 	held := withSYNF(mandateTestPositions(100), 50, ownClose)
-	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return held, nil }
+	srv.testSeams.positionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return held, nil }
 	verdict := srv.evaluateMandate(t.Context(), false)
 	if verdict.Verdict == nil || verdict.Verdict.Status == mandate.StatusUnknown ||
 		!slices.ContainsFunc(verdict.Evidence.Series, func(e rpc.MandateSeriesEvidence) bool {

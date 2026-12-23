@@ -151,7 +151,7 @@ func coreTestServer(t *testing.T, c *risk.Constitution, pos *rpc.PositionsResult
 	if err := srv.saveMandateSeries(t.Context(), coreTestSeries(t, drift)); err != nil {
 		t.Fatal(err)
 	}
-	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return pos, nil }
+	srv.testSeams.positionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return pos, nil }
 	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: mandateTestNow}, srv.currentBrokerStateScope(), nil
 	}
@@ -397,7 +397,7 @@ func TestCoreTargetHolds(t *testing.T) {
 		{"second line", func(_ *risk.Constitution, s *Server) {
 			pos := withIBCF(mandateTestPositions(100), 5, 100)
 			pos.Stocks[len(pos.Stocks)-1].ConID = 9032
-			s.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return pos, nil }
+			s.testSeams.positionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return pos, nil }
 		}, "a second line of the fund (IBCF) is held under con:9032"},
 	}
 	for _, tc := range cases {

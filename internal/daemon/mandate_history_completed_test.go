@@ -16,7 +16,7 @@ func TestMandateRefreshesIntradayBarAfterClose(t *testing.T) {
 	now := time.Date(2026, 10, 19, 15, 0, 0, 0, time.UTC)
 	srv := &Server{now: func() time.Time { return now }}
 	reads := 0
-	srv.testSeams.mandateHistoryFetchForTest = func(_ context.Context, p rpc.MarketHistoryParams, _ int, at time.Time) (*rpc.MarketHistoryResult, error) {
+	srv.testSeams.marketHistoryFetchForTest = func(_ context.Context, p rpc.MarketHistoryParams, _ int, at time.Time) (*rpc.MarketHistoryResult, error) {
 		reads++
 		value := 100.0
 		if at.Hour() >= 21 {

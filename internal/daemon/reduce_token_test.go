@@ -42,7 +42,7 @@ func newReducePreviewTestServer(t *testing.T, rows ...rpc.PositionView) (*Server
 		}
 	}
 	pos := reduceTestPortfolio(stocks, options)
-	srv.testSeams.reducePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return pos, nil }
+	srv.testSeams.positionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return pos, nil }
 	srv.testSeams.orderPreviewQuote = func(_ context.Context, c rpc.ContractParams, _ time.Duration) (rpc.OrderQuoteSnapshot, error) {
 		bid, ask := 24.9, 25.1
 		if c.SecType == "OPT" {

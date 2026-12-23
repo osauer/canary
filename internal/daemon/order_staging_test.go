@@ -1278,7 +1278,7 @@ func TestHandPlacedStagedRefusalScopes(t *testing.T) {
 func TestShareSaleKeepsCoverForPendingSoldCalls(t *testing.T) {
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
 	status := srv.tradingStatus(srv.endpoint)
-	srv.testSeams.orderDeltaPositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
+	srv.testSeams.positionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
 		pos := deltaTestPositions()
 		pos.Stocks = []rpc.PositionView{{Symbol: "SYNB", SecType: rpc.SecTypeStock, ConID: deltaTestStock, Currency: "EUR", Quantity: 100, Multiplier: 1}}
 		pos.Options = nil
@@ -1327,7 +1327,7 @@ func coverTestServer(t *testing.T) (*Server, func(n int) error, func(orders ...i
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
 	status := srv.tradingStatus(srv.endpoint)
 	srv.orders.orderStaging = &orderStagingStore{}
-	srv.testSeams.orderDeltaPositionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
+	srv.testSeams.positionsForTest = func(context.Context) (*rpc.PositionsResult, error) {
 		pos := deltaTestPositions()
 		pos.Stocks = []rpc.PositionView{{Symbol: "SYNB", SecType: rpc.SecTypeStock, ConID: deltaTestStock, Currency: "EUR", Quantity: 100, Multiplier: 1}}
 		pos.Options = nil
@@ -1542,7 +1542,7 @@ func TestReduceAndTrailingStopRespectPendingSoldCalls(t *testing.T) {
 	other := reduceTestStockRow(100)
 	other.ConID, other.Symbol = 7777, "SYNO"
 	pos := reduceTestPortfolio([]rpc.PositionView{reduceTestStockRow(100), other}, nil)
-	srv.testSeams.reducePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return pos, nil }
+	srv.testSeams.positionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return pos, nil }
 	for _, mode := range []string{rpc.ReduceModeNet, rpc.ReduceModeLongs} {
 		pRes := &rpc.TradeProposalReducePortfolioResult{}
 		cands, blockers := srv.reducePortfolioSelect(t.Context(), rpc.TradeProposalReducePortfolioParams{Mode: mode, Percent: 50}, pos, pRes)

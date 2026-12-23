@@ -157,7 +157,7 @@ func TestCoreRowIsServedInsideItsAllocationWhileTheBookIsOverBudget(t *testing.T
 		t.Fatalf("recorded decision %+v", d)
 	}
 	// The verdict unknown: the core holds, and no row is served.
-	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return nil, errors.New("positions unavailable") }
+	srv.testSeams.positionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return nil, errors.New("positions unavailable") }
 	if res := srv.evaluateMandate(t.Context(), false); res.Verdict == nil || res.Verdict.Status != mandate.StatusUnknown {
 		t.Fatalf("verdict %+v, want unknown", res.Verdict)
 	}

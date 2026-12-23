@@ -211,11 +211,10 @@ func (s *Server) redialPoisonedOpenOrderSnapshot(c *ibkrlib.Connector, now time.
 	if s.gatewayLogRequired(since, now) {
 		logf = s.warnf
 	}
-	linkFn := (*ibkrlib.Connector).BackendLink
-	if s.testSeams.backendLinkFn != nil {
-		linkFn = s.testSeams.backendLinkFn
+	link := c.BackendLink()
+	if s.testSeams.backendLink != nil {
+		link = s.testSeams.backendLink()
 	}
-	link := linkFn(c)
 	// Read before the lane's lock: the queued and pre-authorised stores have
 	// their own.
 	waitsFn := s.saleWaitsOnOpenOrders
@@ -339,11 +338,11 @@ func (s *Server) redialHeldPortfolio(c *ibkrlib.Connector, now time.Time) {
 	if !held || now.Sub(hold.Since) < portfolioHoldRedialAfter {
 		return
 	}
-	linkFn := (*ibkrlib.Connector).BackendLink
-	if s.testSeams.backendLinkFn != nil {
-		linkFn = s.testSeams.backendLinkFn
+	link := c.BackendLink()
+	if s.testSeams.backendLink != nil {
+		link = s.testSeams.backendLink()
 	}
-	if link := linkFn(c); link.Down || link.Broken {
+	if link.Down || link.Broken {
 		return
 	}
 	s.gateway.answerPath.mu.Lock()

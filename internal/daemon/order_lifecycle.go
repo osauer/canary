@@ -28,9 +28,6 @@ func (s *Server) registerOrderLifecycleJournal(c *ibkrlib.Connector) {
 	}
 	connectorEpoch := s.connectorEpoch
 	s.mu.Unlock()
-	if s.testSeams.orderLifecycleRegisterAfterCapture != nil {
-		s.testSeams.orderLifecycleRegisterAfterCapture()
-	}
 
 	s.orders.orderLifecycleHandlersMu.Lock()
 	s.mu.Lock()

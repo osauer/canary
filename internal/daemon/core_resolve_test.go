@@ -116,7 +116,7 @@ func TestCoreContractFromIBKRsRecordForTheISIN(t *testing.T) {
 		t.Fatalf("need %+v", need)
 	}
 	var got rpc.MarketHistoryParams
-	srv.testSeams.mandateHistoryFetchForTest = func(_ context.Context, p rpc.MarketHistoryParams, _ int, _ time.Time) (*rpc.MarketHistoryResult, error) {
+	srv.testSeams.marketHistoryFetchForTest = func(_ context.Context, p rpc.MarketHistoryParams, _ int, _ time.Time) (*rpc.MarketHistoryResult, error) {
 		got = p
 		return nil, errors.New("synthetic stop")
 	}

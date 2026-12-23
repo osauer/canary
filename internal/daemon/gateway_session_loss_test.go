@@ -642,7 +642,7 @@ func TestPoisonedOpenOrderSnapshotWaitsForTheBackendLink(t *testing.T) {
 	s.gateway.answerPath.mu.Unlock()
 
 	link := ibkrlib.BackendLinkReport{Down: true, ChangedAt: now.Add(-time.Minute)}
-	s.testSeams.backendLinkFn = func(*ibkrlib.Connector) ibkrlib.BackendLinkReport { return link }
+	s.testSeams.backendLink = func() ibkrlib.BackendLinkReport { return link }
 	mark := len(out.String())
 	s.redialPoisonedOpenOrderSnapshot(c, now)
 	s.redialPoisonedOpenOrderSnapshot(c, now.Add(30*time.Second))
@@ -694,7 +694,7 @@ func TestPoisonedOpenOrderSnapshotOnASessionDialledDuringTheOutage(t *testing.T)
 	s.gateway.answerPath.mu.Unlock()
 
 	link := ibkrlib.BackendLinkReport{Broken: true}
-	s.testSeams.backendLinkFn = func(*ibkrlib.Connector) ibkrlib.BackendLinkReport { return link }
+	s.testSeams.backendLink = func() ibkrlib.BackendLinkReport { return link }
 	mark := len(out.String())
 	s.redialPoisonedOpenOrderSnapshot(c, now)
 	time.Sleep(50 * time.Millisecond)
@@ -903,9 +903,9 @@ func TestHeldPortfolioRedialsThePrimarySession(t *testing.T) {
 	}
 
 	s.redialHeldPortfolio(old, now.Add(portfolioHoldRedialAfter-time.Second))
-	s.testSeams.backendLinkFn = func(*ibkrlib.Connector) ibkrlib.BackendLinkReport { return ibkrlib.BackendLinkReport{Down: true} }
+	s.testSeams.backendLink = func() ibkrlib.BackendLinkReport { return ibkrlib.BackendLinkReport{Down: true} }
 	s.redialHeldPortfolio(old, now.Add(portfolioHoldRedialAfter))
-	s.testSeams.backendLinkFn = nil
+	s.testSeams.backendLink = nil
 	s.brokerWrites.brokerWriteMu.Lock()
 	s.redialHeldPortfolio(old, now.Add(portfolioHoldRedialAfter))
 	s.brokerWrites.brokerWriteMu.Unlock()

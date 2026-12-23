@@ -11,7 +11,7 @@ import (
 // serverTestSeamsMaxFields is a shrink-only ratchet on the number of test-only
 // hook fields compiled into production Server. Lower this ceiling whenever a
 // seam is replaced by constructor-injected collaborator interfaces; never raise it.
-const serverTestSeamsMaxFields = 81
+const serverTestSeamsMaxFields = 67
 
 func TestServerTestSeamsRatchet(t *testing.T) {
 	t.Parallel()

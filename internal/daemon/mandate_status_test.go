@@ -58,7 +58,7 @@ func TestMandateStatusClockHoldsAcrossRestarts(t *testing.T) {
 func TestMandateVerdictCarriesStatusSince(t *testing.T) {
 	srv, st := mandateTestServer(t, testMandateConstitution())
 	seedMandateHistory(t, srv, 0)
-	srv.testSeams.mandatePositionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestPositions(1000), nil }
+	srv.testSeams.positionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return mandateTestPositions(1000), nil }
 	res := srv.evaluateMandate(t.Context(), false)
 	if res.Verdict.Status != mandate.StatusWithin || !res.StatusSince.Equal(mandateTestNow) {
 		t.Fatalf("first verdict %s since %s", res.Verdict.Status, res.StatusSince)
