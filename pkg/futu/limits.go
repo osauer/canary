@@ -78,10 +78,10 @@ const (
 	window = 30 * time.Second
 )
 
-// Limits is the pacing table, one source for the client's [Pacer] and the
+// defaultLimits is the pacing table, one source for the client's [Pacer] and the
 // simulator's enforcement. Every protocol the client sends has a row, so
 // that "no documented limit" is a recorded reading and not an omission.
-var Limits = []Limit{
+var defaultLimits = []Limit{
 	{ProtoID: ProtoInitConnect, Name: "InitConnect", Source: "https://openapi.futunn.com/futu-api-doc/en/quick/opend-base.html", Read: "2026-11-04"},
 	{ProtoID: ProtoGetGlobalState, Name: "GetGlobalState", Source: docIntro + "authority.html", Read: "2026-11-04"},
 	{ProtoID: ProtoKeepAlive, Name: "KeepAlive", Source: docIntro + "authority.html", Read: "2026-11-04"},
@@ -118,16 +118,28 @@ const (
 	HistoryQuotaWindow = 7 * 24 * time.Hour
 )
 
-// SubscriptionQuotaTiers are the subscription quotas OpenD grants by
+// DefaultLimits returns a copy of the pacing table, one source for the
+// client's [Pacer] and the simulator's enforcement.
+func DefaultLimits() []Limit {
+	return append([]Limit(nil), defaultLimits...)
+}
+
+// subscriptionQuotaTiers are the subscription quotas OpenD grants by
 // account tier, lowest tier first; the historical candlestick quota has
 // the same tiers (authority.html, read 2026-11-04). The quota is OpenD-wide
 // across every connection, so the client learns its spend from OpenD and
 // never from this table.
-var SubscriptionQuotaTiers = []int{100, 300, 1000, 2000}
+var subscriptionQuotaTiers = []int{100, 300, 1000, 2000}
+
+// SubscriptionQuotaTiers returns a copy of the OpenD subscription quota tiers,
+// lowest tier first.
+func SubscriptionQuotaTiers() []int {
+	return append([]int(nil), subscriptionQuotaTiers...)
+}
 
 // LimitFor returns the table row for a protocol.
 func LimitFor(protoID uint32) (Limit, bool) {
-	for _, l := range Limits {
+	for _, l := range defaultLimits {
 		if l.ProtoID == protoID {
 			return l, true
 		}

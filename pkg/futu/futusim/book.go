@@ -303,10 +303,10 @@ func Parse(raw []byte) (*Book, error) {
 		return nil, errors.New("futusim: book: clock missing")
 	}
 	if f.SubscriptionQuota == 0 {
-		f.SubscriptionQuota = futu.SubscriptionQuotaTiers[0]
+		f.SubscriptionQuota = futu.SubscriptionQuotaTiers()[0]
 	}
 	if f.HistoryQuota == 0 {
-		f.HistoryQuota = futu.SubscriptionQuotaTiers[0]
+		f.HistoryQuota = futu.SubscriptionQuotaTiers()[0]
 	}
 	b := &Book{
 		Clock:             NewClock(f.Clock),

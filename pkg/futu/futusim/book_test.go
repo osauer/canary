@@ -260,7 +260,7 @@ func TestOrdersFillAgainstTheWalkAndBookIntoPositionsAndCash(t *testing.T) {
 // one-minute hold and the seven-day history window.
 func TestQuotasFollowTheDocumentedRules(t *testing.T) {
 	b := Default()
-	if b.SubscriptionQuota() != futu.SubscriptionQuotaTiers[0] || b.HistoryQuota() != futu.SubscriptionQuotaTiers[0] {
+	if b.SubscriptionQuota() != futu.SubscriptionQuotaTiers()[0] || b.HistoryQuota() != futu.SubscriptionQuotaTiers()[0] {
 		t.Fatalf("quotas %d %d", b.SubscriptionQuota(), b.HistoryQuota())
 	}
 	small, err := Parse([]byte(`{"clock":"2026-11-04T01:30:00Z","subscription_quota":2,"history_quota":1,

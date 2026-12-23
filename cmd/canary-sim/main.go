@@ -81,7 +81,7 @@ func checkIsolation(s stack, operator []string, host string, port int) error {
 	if host != "127.0.0.1" && host != "::1" && host != "localhost" {
 		problems = append(problems, fmt.Sprintf("broker host %s is not loopback", host))
 	}
-	if port <= 0 || slices.Contains(discover.StandardPorts, port) || slices.Contains(twssim.LiveAPIPorts, port) {
+	if port <= 0 || slices.Contains(discover.StandardPorts, port) || slices.Contains(twssim.LiveAPIPorts(), port) {
 		problems = append(problems, fmt.Sprintf("broker port %d is not the simulator's own", port))
 	}
 	if len(problems) > 0 {

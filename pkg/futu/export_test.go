@@ -95,5 +95,9 @@ func FixtureRequest(name string, serial uint32, now time.Time) []byte {
 	if err != nil {
 		panic(err)
 	}
-	return EncodeFrame(Frame{ProtoID: protoID, Serial: serial, Body: body})
+	raw, err := EncodeFrame(Frame{ProtoID: protoID, Serial: serial, Body: body})
+	if err != nil {
+		panic(err)
+	}
+	return raw
 }

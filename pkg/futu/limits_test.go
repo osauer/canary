@@ -14,7 +14,7 @@ import (
 // rows carry the 30-second window; no row names the trade unlock.
 func TestLimitsTableIsSourcedAndComplete(t *testing.T) {
 	seen := map[uint32]bool{}
-	for _, l := range Limits {
+	for _, l := range DefaultLimits() {
 		if l.Name == "" || !strings.HasPrefix(l.Source, "https://openapi.futunn.com/futu-api-doc/en/") || l.Read == "" {
 			t.Errorf("row %d lacks a name, page or read date: %+v", l.ProtoID, l)
 		}
@@ -52,7 +52,7 @@ func TestLimitsTableIsSourcedAndComplete(t *testing.T) {
 	if _, ok := LimitFor(2005); ok {
 		t.Error("LimitFor knows the trade unlock")
 	}
-	if SubscriptionMinimumHold != time.Minute || HistoryQuotaWindow != 7*24*time.Hour || SubscriptionQuotaTiers[0] != 100 {
+	if SubscriptionMinimumHold != time.Minute || HistoryQuotaWindow != 7*24*time.Hour || SubscriptionQuotaTiers()[0] != 100 {
 		t.Fatal("documented quota rules changed")
 	}
 }

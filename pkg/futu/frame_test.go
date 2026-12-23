@@ -15,7 +15,10 @@ import (
 
 func TestFrameRoundTripsThroughTheHeader(t *testing.T) {
 	body := []byte("not a protobuf, but any bytes round-trip")
-	raw := EncodeFrame(Frame{ProtoID: ProtoQotGetBasicQot, Serial: 42, Body: body})
+	raw, err := EncodeFrame(Frame{ProtoID: ProtoQotGetBasicQot, Serial: 42, Body: body})
+	if err != nil {
+		t.Fatalf("EncodeFrame: %v", err)
+	}
 	if len(raw) != HeaderSize+len(body) {
 		t.Fatalf("encoded length %d, want %d", len(raw), HeaderSize+len(body))
 	}
@@ -56,7 +59,10 @@ func TestFrameRoundTripsThroughTheHeader(t *testing.T) {
 // Every malformed header is an ErrFrame; a short read is an unexpected EOF
 // and a clean close before any byte is a plain EOF.
 func TestReadFrameRefusesEveryMalformedHeader(t *testing.T) {
-	good := EncodeFrame(Frame{ProtoID: ProtoNotify, Serial: 1, Body: []byte("body")})
+	good, err := EncodeFrame(Frame{ProtoID: ProtoNotify, Serial: 1, Body: []byte("body")})
+	if err != nil {
+		t.Fatalf("EncodeFrame: %v", err)
+	}
 	mutate := func(f func(raw []byte)) []byte {
 		raw := bytes.Clone(good)
 		f(raw)
@@ -111,10 +117,7 @@ func TestWriteFrameRefusesABodyAboveTheCap(t *testing.T) {
 }
 
 func TestEncodeFrameRefusesABodyAboveTheCap(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Fatal("a body above the cap was encoded")
-		}
-	}()
-	EncodeFrame(Frame{ProtoID: ProtoQotSub, Body: make([]byte, MaxBodySize+1)})
+	if _, err := EncodeFrame(Frame{ProtoID: ProtoQotSub, Body: make([]byte, MaxBodySize+1)}); !errors.Is(err, ErrFrame) {
+		t.Fatalf("oversized body: err %v, want %v", err, ErrFrame)
+	}
 }

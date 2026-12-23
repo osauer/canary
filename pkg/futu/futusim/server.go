@@ -13,7 +13,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"testing"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -159,10 +158,19 @@ func Listen(opts Options) (*Server, error) {
 	return s, nil
 }
 
+// TestingT is the minimal test-runner surface [Start] needs, avoiding a
+// production import of package testing.
+type TestingT interface {
+	Helper()
+	Errorf(format string, args ...any)
+	Fatal(args ...any)
+	Cleanup(func())
+}
+
 // Start runs a server for one test: a failure to bind fails the test, the
 // server closes with the test, and a frame the simulator must never receive
 // fails it too.
-func Start(t testing.TB, opts Options) *Server {
+func Start(t TestingT, opts Options) *Server {
 	t.Helper()
 	if opts.OnForbidden == nil {
 		opts.OnForbidden = func(reason string) { t.Errorf("futusim: %s", reason) }

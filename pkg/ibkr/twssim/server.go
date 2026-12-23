@@ -14,7 +14,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"testing"
 	"time"
 	_ "time/tzdata" // the bars settle on the New York close on any host
 )
@@ -143,9 +142,17 @@ func Listen(opts Options) (*Server, error) {
 	return s, nil
 }
 
+// TestingT is the minimal test-runner surface [Start] needs, avoiding a
+// production import of package testing.
+type TestingT interface {
+	Helper()
+	Fatal(args ...any)
+	Cleanup(func())
+}
+
 // Start is [Listen] for a test: it fails the test on error and closes the
 // simulator at cleanup.
-func Start(tb testing.TB, opts Options) *Server {
+func Start(tb TestingT, opts Options) *Server {
 	tb.Helper()
 	s, err := Listen(opts)
 	if err != nil {
@@ -155,10 +162,14 @@ func Start(tb testing.TB, opts Options) *Server {
 	return s
 }
 
-// LiveAPIPorts are the ports TWS and IB Gateway listen on for live and paper
-// API clients. The simulator never listens there, and a harness pointed at
-// one refuses to start.
-var LiveAPIPorts = []int{4001, 4002, 7496, 7497}
+var liveAPIPorts = []int{4001, 4002, 7496, 7497}
+
+// LiveAPIPorts returns a copy of the ports TWS and IB Gateway listen on for
+// live and paper API clients. The simulator never listens there, and a harness
+// pointed at one refuses to start.
+func LiveAPIPorts() []int {
+	return append([]int(nil), liveAPIPorts...)
+}
 
 // CheckLoopbackListen refuses an address that is not loopback or that names
 // one of [LiveAPIPorts].
@@ -170,7 +181,7 @@ func CheckLoopbackListen(addr string) error {
 	if ip := net.ParseIP(host); host != "localhost" && (ip == nil || !ip.IsLoopback()) {
 		return fmt.Errorf("twssim: listen %q: the simulator serves loopback only", addr)
 	}
-	if port, err := strconv.Atoi(portText); err == nil && slices.Contains(LiveAPIPorts, port) {
+	if port, err := strconv.Atoi(portText); err == nil && slices.Contains(liveAPIPorts, port) {
 		return fmt.Errorf("twssim: listen %q: %d is an IBKR API port", addr, port)
 	}
 	return nil

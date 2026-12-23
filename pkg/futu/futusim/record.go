@@ -41,7 +41,8 @@ type Recorder struct {
 func (r *Recorder) Add(direction Direction, frame futu.Frame) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.steps = append(r.steps, Step{Direction: direction, Raw: futu.EncodeFrame(frame)})
+	raw, _ := futu.EncodeFrame(frame)
+	r.steps = append(r.steps, Step{Direction: direction, Raw: raw})
 }
 
 // Steps is everything recorded so far.

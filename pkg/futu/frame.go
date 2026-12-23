@@ -54,11 +54,10 @@ type Frame struct {
 }
 
 // EncodeFrame renders the frame as header plus body, ready for the socket.
-// A body above [MaxBodySize] is no frame this client may send, and EncodeFrame
-// panics on one: [WriteFrame] refuses such a body with an error first.
-func EncodeFrame(f Frame) []byte {
+// A body above [MaxBodySize] is refused with [ErrFrame].
+func EncodeFrame(f Frame) ([]byte, error) {
 	if len(f.Body) > MaxBodySize {
-		panic(fmt.Sprintf("futu: body of %d bytes exceeds %d", len(f.Body), MaxBodySize))
+		return nil, fmt.Errorf("%w: body of %d bytes exceeds %d", ErrFrame, len(f.Body), MaxBodySize)
 	}
 	out := make([]byte, HeaderSize+len(f.Body))
 	copy(out, headerFlag[:])
@@ -70,15 +69,16 @@ func EncodeFrame(f Frame) []byte {
 	sum := sha1.Sum(f.Body)
 	copy(out[16:], sum[:])
 	copy(out[HeaderSize:], f.Body)
-	return out
+	return out, nil
 }
 
 // WriteFrame encodes the frame and writes it whole.
 func WriteFrame(w io.Writer, f Frame) error {
-	if len(f.Body) > MaxBodySize {
-		return fmt.Errorf("%w: body of %d bytes exceeds %d", ErrFrame, len(f.Body), MaxBodySize)
+	raw, err := EncodeFrame(f)
+	if err != nil {
+		return err
 	}
-	_, err := w.Write(EncodeFrame(f))
+	_, err = w.Write(raw)
 	return err
 }
 
