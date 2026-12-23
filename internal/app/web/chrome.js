@@ -4,13 +4,13 @@
 import { handleAttentionContextChange } from "./alert-inbox.js";
 import { refreshEdge } from "./edge.js";
 import { renderRulesCard, renderStressDetail, renderRegimePanel } from "./stress.js";
-import { renderOpportunitiesPanel } from "./opportunities.js";
+import { renderOpportunitiesPanel, renderOpportunitiesTimestamp } from "./opportunities.js";
 import { setPortfolioExpansion } from "./portfolio.js";
-import { renderProtectionPanel, renderProtectionDerisk } from "./protection.js";
+import { renderProtectionDerisk, renderProtectionPanel, renderProtectionTimestamp } from "./protection.js";
 import { renderAll } from "./render-runtime.js";
 import { $ } from "./shared.js";
 import { normalizedTab, state } from "./state.js";
-import { renderAccountPanel } from "./underlyings.js";
+import { renderAccountFreshness, renderAccountPanel, renderPositionsFreshness } from "./underlyings.js";
 
 function setupBottomTabs() {
   const tabs = $("bottomTabs");
@@ -215,4 +215,18 @@ function setRulesSheetOpen(open) {
   setSheetOpen("rulesSheet", open);
 }
 
-export { ensureRegimeStressExpansion, handleAccountPanelTap, handleOpportunitiesPanelTap, handlePortfolioPanelTap, panelTapIgnored, renderTabs, resetViewportScroll, setAccountOverviewExpansion, setAccountValueVisible, setActiveTab, setOpportunitiesExpansion, setProtectionExpansion, setProtectionSheetOpen, setPortfolioTrimSheetOpen, setRegimeStressExpansion, setRulesSheetOpen, setSheetOpen, setupBottomTabs, sheetElement, syncAccountPrivacyState };
+// renderPanelAges marks a panel stale once its data is old, also when no event
+// arrives to redraw it: a phone that lost the connection would otherwise keep
+// showing old money as current. It touches the age labels only, so open rows
+// and focus stay.
+function renderPanelAges(snap = {}) {
+  const sources = snap.sources || {};
+  renderAccountFreshness(snap.account || {}, sources.account || {});
+  for (const id of ["positionsAsOf", "underlyingBookFreshness"]) {
+    renderPositionsFreshness($(id), snap.positions || {}, sources.positions || {});
+  }
+  renderProtectionTimestamp(snap.proposals || {});
+  renderOpportunitiesTimestamp(snap.opportunities || {});
+}
+
+export { ensureRegimeStressExpansion, handleAccountPanelTap, handleOpportunitiesPanelTap, handlePortfolioPanelTap, panelTapIgnored, renderPanelAges, renderTabs, resetViewportScroll, setAccountOverviewExpansion, setAccountValueVisible, setActiveTab, setOpportunitiesExpansion, setPortfolioTrimSheetOpen, setProtectionExpansion, setProtectionSheetOpen, setRegimeStressExpansion, setRulesSheetOpen, setSheetOpen, setupBottomTabs, sheetElement, syncAccountPrivacyState };

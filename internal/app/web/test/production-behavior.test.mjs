@@ -2389,3 +2389,35 @@ test("order result strings name the process of the daemon's broker", () => {
     state.broker = previous;
   }
 });
+
+test("panels turn stale with the clock alone, without being redrawn", () => {
+  const saved = { snapshot: state.snapshot, now: Date.now };
+  const asOf = "2099-01-05T12:00:00Z";
+  const authority = { availability: "available", freshness: "current", as_of: asOf, source: "account_updates", account_id: "U1234567", mode: "paper" };
+  state.snapshot = {
+    account: { as_of: asOf, authority }, positions: { as_of: asOf, authority },
+    proposals: { as_of: asOf }, opportunities: { as_of: asOf },
+    sources: { account: { state: "current" }, positions: { state: "current" } },
+  };
+  const labels = ["accountAsOf", "positionsAsOf", "underlyingBookFreshness", "protectionAsOf", "opportunitiesAsOf"].map((id) => shared.$(id));
+  const rows = shared.$("protectionRows");
+  const openRow = new FakeElement("div");
+  rows.replaceChildren(openRow);
+  try {
+    Date.now = () => Date.parse(asOf) + 30_000;
+    chrome.renderPanelAges(state.snapshot);
+    for (const el of labels) assert.equal(el.classList.contains("stale"), false, el.textContent);
+    Date.now = () => Date.parse(asOf) + 20 * 60_000;
+    chrome.renderPanelAges(state.snapshot);
+    for (const el of labels) {
+      assert.equal(el.classList.contains("stale"), true, el.textContent);
+      assert.equal(el.hidden, false);
+      assert.match(el.textContent, /20m old/);
+    }
+    assert.equal(rows.children[0], openRow);
+  } finally {
+    Date.now = saved.now;
+    state.snapshot = saved.snapshot;
+    rows.replaceChildren();
+  }
+});

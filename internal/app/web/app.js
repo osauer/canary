@@ -10,7 +10,7 @@ import { refreshEdge, renderEdge } from "./edge.js";
 import { setupFinancing, showLendingFees } from "./financing.js";
 import { setupMarketTape } from "./market-tape.js";
 import { renderStressDetail, renderStressStatus, renderStressTimestamp, renderMarketContext, renderRegimePanel, renderRulesCard } from "./stress.js";
-import { ensureRegimeStressExpansion, handleAccountPanelTap, handleOpportunitiesPanelTap, handlePortfolioPanelTap, renderTabs, resetViewportScroll, setAccountOverviewExpansion, setAccountValueVisible, setActiveTab, setOpportunitiesExpansion, setProtectionSheetOpen, setPortfolioTrimSheetOpen, setRegimeStressExpansion, setRulesSheetOpen, setupBottomTabs, syncAccountPrivacyState } from "./chrome.js";
+import { ensureRegimeStressExpansion, handleAccountPanelTap, handleOpportunitiesPanelTap, handlePortfolioPanelTap, renderPanelAges, renderTabs, resetViewportScroll, setAccountOverviewExpansion, setAccountValueVisible, setActiveTab, setOpportunitiesExpansion, setProtectionSheetOpen, setPortfolioTrimSheetOpen, setRegimeStressExpansion, setRulesSheetOpen, setupBottomTabs, syncAccountPrivacyState } from "./chrome.js";
 import { bootstrap, bootstrapWithRetry, refreshBootstrapIfSSEUnavailable, showPairing } from "./lifecycle.js";
 import { refreshOpportunities, renderOpportunitiesPanel } from "./opportunities.js";
 import { ACTIVE_ORDERS_REFRESH_MS, refreshOpenOrders, renderOpenOrders } from "./orders.js";
@@ -134,9 +134,10 @@ function setupLiveRefreshLoop() {
     const snap = state.snapshot || {};
     renderTopbar(snap);
     renderSyncStrip(snap);
-    // All data panels re-render via renderAll() on SSE snapshot/quote updates
-    // and user toggles; rebuilding them every second tore down open rows,
-    // inspectors, and focus mid-interaction with no fresher data.
+    // Data panels re-render via renderAll() on SSE updates and user toggles;
+    // rebuilding them every second tore down open rows and focus. Only their
+    // age labels depend on the clock.
+    if (state.snapshot) renderPanelAges(snap);
     if (state.authenticated && state.activeTab === "orders") {
       void refreshOpenOrders({ minIntervalMs: ACTIVE_ORDERS_REFRESH_MS });
     }
