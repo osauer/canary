@@ -251,12 +251,12 @@ func heldOptionUnderlyings(positions []*ibkrlib.RawPosition) []string {
 	return out
 }
 
-func (b *chainRecorderBroker) ListedExpiries(_ context.Context, symbol string) ([]chainrec.ListedExpiry, error) {
+func (b *chainRecorderBroker) ListedExpiries(ctx context.Context, symbol string) ([]chainrec.ListedExpiry, error) {
 	c, err := b.conn()
 	if err != nil {
 		return nil, err
 	}
-	classed, err := c.FetchOptionExpiryStrikesClassed(symbol, ibkrpoll.ExpiriesFetchTimeout)
+	classed, err := c.FetchOptionExpiryStrikesClassedContext(ctx, symbol, ibkrpoll.ExpiriesFetchTimeout)
 	if err != nil {
 		return nil, err
 	}

@@ -4,6 +4,7 @@
 package gammazero
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"strings"
@@ -32,7 +33,7 @@ type pickedExpiration struct {
 // buildPickedExpirations needs; an interface so the grid-fallback path
 // is testable without a live gateway.
 type expiryStrikesClassedFetcher interface {
-	FetchOptionExpiryStrikesClassed(symbol string, timeout time.Duration) (map[string][]ibkrlib.ExpiryClassedStrikes, error)
+	FetchOptionExpiryStrikesClassedContext(ctx context.Context, symbol string, timeout time.Duration) (map[string][]ibkrlib.ExpiryClassedStrikes, error)
 }
 
 // buildPickedExpirations enumerates the expirations + strikes to compute
@@ -51,10 +52,14 @@ type expiryStrikesClassedFetcher interface {
 // is used instead and the non-nil expiryGridFallbackInfo reports its
 // age (selection below re-applies all date/settlement filters against
 // spotAt, so a stale grid cannot resurrect a settled expiry). A
-// successful live fetch is recorded into grids for future outages.
-func buildPickedExpirations(c expiryStrikesClassedFetcher, sym string, spotAt time.Time, expiryCount int, grids *gammastore.ExpiryGridStore, log gammaLogf) ([]pickedExpiration, *expiryGridFallbackInfo, error) {
-	classed, err := c.FetchOptionExpiryStrikesClassed(sym, ibkrpoll.ExpiriesFetchTimeout)
+// successful live fetch is recorded into grids for future outages. A cancelled
+// ctx ends the fetch and is no reason to fall back.
+func buildPickedExpirations(ctx context.Context, c expiryStrikesClassedFetcher, sym string, spotAt time.Time, expiryCount int, grids *gammastore.ExpiryGridStore, log gammaLogf) ([]pickedExpiration, *expiryGridFallbackInfo, error) {
+	classed, err := c.FetchOptionExpiryStrikesClassedContext(ctx, sym, ibkrpoll.ExpiriesFetchTimeout)
 	var fallbackInfo *expiryGridFallbackInfo
+	if ctx.Err() != nil {
+		return nil, nil, ctx.Err()
+	}
 	if err != nil {
 		cached, asOf, ok := grids.Fallback(sym, spotAt)
 		if !ok {

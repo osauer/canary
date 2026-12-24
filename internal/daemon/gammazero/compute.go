@@ -411,7 +411,7 @@ func computeGammaZeroFor(
 	// existing merged-across-classes path; tradingClass on each leg is
 	// just the symbol.
 	progress.Store(5)
-	picked, gridFallback, err := buildPickedExpirations(c, sym, spotAt, params.ExpiryCount, grids, log)
+	picked, gridFallback, err := buildPickedExpirations(ctx, c, sym, spotAt, params.ExpiryCount, grids, log)
 	if err != nil {
 		return nil, fmt.Errorf("zero-gamma: fetch %s expiries: %w", sym, err)
 	}

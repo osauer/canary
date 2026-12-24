@@ -643,7 +643,7 @@ func cachedDetailCanRoute(detail ContractDetailsLite, requested Contract) bool {
 	return detail.ValidExchanges != "" || requested.Exchange == "" || strings.EqualFold(requested.Exchange, "SMART")
 }
 
-func (c *Connector) prepareContract(symbol string, fetchTimeout time.Duration, asyncWarm bool) (Contract, bool) {
+func (c *Connector) prepareContract(ctx context.Context, symbol string, fetchTimeout time.Duration, asyncWarm bool) (Contract, bool) {
 	start := time.Now()
 	upper := strings.ToUpper(symbol)
 	secType, exchange, currency, primary := classifySymbol(upper)
@@ -687,9 +687,9 @@ func (c *Connector) prepareContract(symbol string, fetchTimeout time.Duration, a
 	if !hasDetail && fetchTimeout > 0 && c.conn != nil && c.conn.IsConnected() {
 		fetch := c.fetchContractDetails
 		if fetch == nil {
-			fetch = c.FetchContractDetails
+			fetch = c.fetchContractDetailsForSymbol
 		}
-		if details, err := fetch(upper, fetchTimeout); err == nil && len(details) > 0 {
+		if details, err := fetch(ctx, upper, fetchTimeout); err == nil && len(details) > 0 {
 			detail := details[0]
 			c.contractMu.Lock()
 			c.contractCache[upper] = detail
@@ -699,7 +699,7 @@ func (c *Connector) prepareContract(symbol string, fetchTimeout time.Duration, a
 		}
 	}
 
-	if !hasDetail && asyncWarm {
+	if !hasDetail && asyncWarm && ctx.Err() == nil {
 		go c.asyncWarmContractDetails(upper, fetchTimeout)
 	}
 
@@ -710,15 +710,21 @@ func (c *Connector) prepareContract(symbol string, fetchTimeout time.Duration, a
 	return contract, hasDetail
 }
 
-func (c *Connector) waitForContractDetails(symbol string, base Contract, detailsReady bool) (Contract, bool) {
+func (c *Connector) waitForContractDetails(ctx context.Context, symbol string, base Contract, detailsReady bool) (Contract, bool) {
 	upper := strings.ToUpper(symbol)
 	if (detailsReady && base.ConID != 0) || base.Symbol == "" {
 		return base, detailsReady || base.ConID != 0
 	}
 	deadline := time.Now().Add(contractHydrationWait)
 	contract := base
+	poll := time.NewTicker(contractHydrationPoll)
+	defer poll.Stop()
 	for contract.ConID == 0 && time.Now().Before(deadline) {
-		time.Sleep(contractHydrationPoll)
+		select {
+		case <-ctx.Done():
+			return contract, detailsReady
+		case <-poll.C:
+		}
 		c.contractMu.RLock()
 		detail, ok := c.contractCache[upper]
 		c.contractMu.RUnlock()
@@ -833,6 +839,12 @@ func (c *Connector) recordRetiredContractLocked(key string, conID int) {
 // resolve independently. On timeout it returns any rows already received
 // together with [ErrContractDetailsTimeout].
 func (c *Connector) FetchContractDetails(symbol string, timeout time.Duration) ([]ContractDetailsLite, error) {
+	return c.fetchContractDetailsForSymbol(context.Background(), symbol, timeout)
+}
+
+// fetchContractDetailsForSymbol is FetchContractDetails for a caller that may
+// be cancelled. A shared request goes on for its other callers and the cache.
+func (c *Connector) fetchContractDetailsForSymbol(ctx context.Context, symbol string, timeout time.Duration) ([]ContractDetailsLite, error) {
 	symbol = strings.ToUpper(strings.TrimSpace(symbol))
 	if symbol == "" {
 		return nil, fmt.Errorf("symbol is required")
@@ -849,7 +861,7 @@ func (c *Connector) FetchContractDetails(symbol string, timeout time.Duration) (
 		c.logDebug("Contract details fetch suppressed for %s (%v)", symbol, missErr)
 		return nil, missErr
 	}
-	details, err := c.coalesceContractDetails("symbol\x00"+symbol, timeout, func(wireTimeout time.Duration, observe func([]ContractDetailsLite)) ([]ContractDetailsLite, error) {
+	details, err := c.coalesceContractDetails(ctx, "symbol\x00"+symbol, timeout, func(wireTimeout time.Duration, observe func([]ContractDetailsLite)) ([]ContractDetailsLite, error) {
 		return c.fetchContractDetailsSymbolWire(symbol, wireTimeout, observe)
 	})
 	switch {
@@ -1013,7 +1025,7 @@ func (c *Connector) fetchContractDetailsForContract(contract Contract, timeout t
 		timeout = 12 * time.Second
 	}
 	flightKey := "contract\x00" + contractDetailsFlightKey(contract)
-	return c.coalesceContractDetails(flightKey, timeout, func(wireTimeout time.Duration, observe func([]ContractDetailsLite)) ([]ContractDetailsLite, error) {
+	return c.coalesceContractDetails(context.Background(), flightKey, timeout, func(wireTimeout time.Duration, observe func([]ContractDetailsLite)) ([]ContractDetailsLite, error) {
 		return c.fetchContractDetailsForContractWire(contract, key, wireTimeout, observe)
 	})
 }
@@ -1107,7 +1119,7 @@ const contractDetailsSharedWireMinimum = 30 * time.Second
 // their own wait budget and timing out never cancels the leader; the flight may
 // still populate the contract cache or deliver a terminal broker answer to
 // callers whose budgets remain open.
-func (c *Connector) coalesceContractDetails(key string, timeout time.Duration, fetch func(time.Duration, func([]ContractDetailsLite)) ([]ContractDetailsLite, error)) ([]ContractDetailsLite, error) {
+func (c *Connector) coalesceContractDetails(ctx context.Context, key string, timeout time.Duration, fetch func(time.Duration, func([]ContractDetailsLite)) ([]ContractDetailsLite, error)) ([]ContractDetailsLite, error) {
 	c.contractDetailsFlightMu.Lock()
 	if c.contractDetailsFlights == nil {
 		c.contractDetailsFlights = make(map[string]*contractDetailsFlight)
@@ -1116,7 +1128,7 @@ func (c *Connector) coalesceContractDetails(key string, timeout time.Duration, f
 	if flight != nil {
 		flight.waiters++
 		c.contractDetailsFlightMu.Unlock()
-		return c.waitForContractDetailsFlight(flight, timeout)
+		return c.waitForContractDetailsFlight(ctx, flight, timeout)
 	}
 	flight = &contractDetailsFlight{done: make(chan struct{}), waiters: 1}
 	c.contractDetailsFlights[key] = flight
@@ -1136,10 +1148,10 @@ func (c *Connector) coalesceContractDetails(key string, timeout time.Duration, f
 		close(flight.done)
 		c.contractDetailsFlightMu.Unlock()
 	}()
-	return c.waitForContractDetailsFlight(flight, timeout)
+	return c.waitForContractDetailsFlight(ctx, flight, timeout)
 }
 
-func (c *Connector) waitForContractDetailsFlight(flight *contractDetailsFlight, timeout time.Duration) ([]ContractDetailsLite, error) {
+func (c *Connector) waitForContractDetailsFlight(ctx context.Context, flight *contractDetailsFlight, timeout time.Duration) ([]ContractDetailsLite, error) {
 	select {
 	case <-flight.done:
 		return cloneContractDetails(flight.results), flight.err
@@ -1153,6 +1165,8 @@ func (c *Connector) waitForContractDetailsFlight(flight *contractDetailsFlight, 
 	select {
 	case <-flight.done:
 		return cloneContractDetails(flight.results), flight.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	case <-timer.C:
 		return c.contractDetailsFlightPartial(flight), ErrContractDetailsTimeout
 	}
@@ -1281,7 +1295,7 @@ func (c *Connector) deferContractDetailsCleanup(symbol string, reqID int, detail
 	}()
 }
 
-func (c *Connector) ensureContractDetails(symbol string, timeout time.Duration) (*ContractDetailsLite, error) {
+func (c *Connector) ensureContractDetails(ctx context.Context, symbol string, timeout time.Duration) (*ContractDetailsLite, error) {
 	symbol = strings.ToUpper(symbol)
 	if _, inactive := c.inactiveReason(symbol); inactive {
 		return nil, ErrSymbolInactive
@@ -1296,9 +1310,9 @@ func (c *Connector) ensureContractDetails(symbol string, timeout time.Duration) 
 
 	fetch := c.fetchContractDetails
 	if fetch == nil {
-		fetch = c.FetchContractDetails
+		fetch = c.fetchContractDetailsForSymbol
 	}
-	details, err := fetch(symbol, timeout)
+	details, err := fetch(ctx, symbol, timeout)
 	if err != nil {
 		return nil, err
 	}
@@ -1323,11 +1337,7 @@ func (c *Connector) cachedContractDetail(symbol string) *ContractDetailsLite {
 	return nil
 }
 
-func (c *Connector) awaitContractDetail(symbol string, wait time.Duration) *ContractDetailsLite {
-	return c.awaitContractDetailCtx(context.Background(), symbol, wait)
-}
-
-func (c *Connector) awaitContractDetailCtx(ctx context.Context, symbol string, wait time.Duration) *ContractDetailsLite {
+func (c *Connector) awaitContractDetail(ctx context.Context, symbol string, wait time.Duration) *ContractDetailsLite {
 	if wait <= 0 {
 		return nil
 	}

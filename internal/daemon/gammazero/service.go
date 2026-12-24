@@ -134,8 +134,21 @@ func (s *Service) Start(ctx context.Context) {
 	s.startOnce.Do(func() {
 		context.AfterFunc(ctx, s.cancel)
 		s.kick("startup")
-		go s.refreshLoop()
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.goLocked(s.refreshLoop)
 	})
+}
+
+// Wait ends the refresh loop and every compute and returns once their
+// goroutines have. The daemon calls it before it closes the store they write
+// to. Nothing starts after it; calling it again is harmless.
+func (s *Service) Wait() {
+	s.cancel()
+	s.mu.Lock()
+	s.closed = true
+	s.mu.Unlock()
+	s.wg.Wait()
 }
 
 const gammaRefreshPollInterval = time.Minute

@@ -80,3 +80,26 @@ func TestGammaStartContextEndsAComputeAskedForBeforeStart(t *testing.T) {
 		}
 	})
 }
+
+// After Wait the store may be closed, so a read that still arrives must not
+// start a compute. It is answered as a cancelled one.
+func TestGammaNothingStartsAfterWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		deps := testDeps(&gammaCaptureLog{})
+		deps.HoldUnderlying = func(context.Context, string) (func(), error) {
+			t.Error("a compute ran after Wait")
+			return func() {}, nil
+		}
+		s := New("", deps)
+		s.Start(t.Context())
+		s.Wait()
+		s.Wait()
+		env, err := s.Read(t.Context(), nil, rpc.GammaZeroSPXParams{Force: true, WaitMs: 1000})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if env.Status != rpc.GammaZeroStatusError || s.IsComputing() {
+			t.Fatalf("a read after Wait: status=%s computing=%v, want an error and no compute", env.Status, s.IsComputing())
+		}
+	})
+}

@@ -97,7 +97,7 @@ func (c *Connector) fetchFrontFutureDetails(binding ConnectorSessionBinding, con
 	// Generic contract flights are not session keyed. Never join a request
 	// started before reconnect while establishing this session's identity.
 	key := fmt.Sprintf("front_future\x00%p\x00%d\x00%s", binding.connection, binding.epoch, contractDetailsFlightKey(contract))
-	return c.coalesceContractDetails(key, timeout, func(budget time.Duration, observe func([]ContractDetailsLite)) ([]ContractDetailsLite, error) {
+	return c.coalesceContractDetails(context.Background(), key, timeout, func(budget time.Duration, observe func([]ContractDetailsLite)) ([]ContractDetailsLite, error) {
 		if !c.SessionCurrent(binding) {
 			return nil, ErrSessionChanged
 		}

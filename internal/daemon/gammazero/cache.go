@@ -94,6 +94,21 @@ type gammaZeroCache struct {
 	// evaluates against — the same instant the pre-lazy eager load used.
 	loadOnce sync.Once
 	loadNow  time.Time
+
+	// wg counts every goroutine the cache and the service start. closed, set
+	// by Service.Wait, refuses new ones, so none is added while it waits.
+	wg     sync.WaitGroup
+	closed bool
+}
+
+// goLocked runs fn on a goroutine Service.Wait waits for, and reports false
+// without running it once Wait has been called. Caller must hold c.mu.
+func (c *gammaZeroCache) goLocked(fn func()) bool {
+	if c.closed {
+		return false
+	}
+	c.wg.Go(fn)
+	return true
 }
 
 const gammaColdCacheAction = "Check `canary status --json` during the next regular U.S. options session; an off-hours forced recompute is an internal diagnostic."
@@ -809,7 +824,7 @@ func (c *gammaZeroCache) force(parent context.Context, scope string, now time.Ti
 }
 
 func (c *gammaZeroCache) promoteRefreshOnDone(scope, key string, job *gammaComputation) {
-	go func() {
+	c.goLocked(func() {
 		<-job.done
 		c.mu.Lock()
 		defer c.mu.Unlock()
@@ -823,7 +838,7 @@ func (c *gammaZeroCache) promoteRefreshOnDone(scope, key string, job *gammaCompu
 			slot.rememberError(job)
 		}
 		slot.refresh = nil
-	}()
+	})
 }
 
 // spawnJob allocates a fresh computation and launches its background
@@ -850,7 +865,7 @@ func (c *gammaZeroCache) spawnJob(parent context.Context, scope, key string, now
 	}
 	wallStartedAt := time.Now()
 
-	go func() {
+	started := c.goLocked(func() {
 		// Publication notification runs after done closes, so downstream readers
 		// can observe Status=ready, and after outcome accounting has reset the
 		// retry streak. It remains outside the cache lock while calling daemon
@@ -930,7 +945,13 @@ func (c *gammaZeroCache) spawnJob(parent context.Context, scope, key string, now
 		// deterministic. This is deliberately after persistence/journaling: a
 		// successful result earns its full quiet period only once it is publishable.
 		job.completedAt = now.Add(time.Since(wallStartedAt))
-	}()
+	})
+	if !started {
+		// The daemon is stopping: the job ends as a cancelled one would.
+		cancel()
+		job.err = context.Canceled
+		close(job.done)
+	}
 
 	return job
 }

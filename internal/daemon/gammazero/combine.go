@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -601,8 +602,10 @@ func (s *Service) runUnderlyingPhaseOnce(
 
 	innerProg := &atomic.Int32{}
 	stopProgress := make(chan struct{})
+	var reporter sync.WaitGroup
+	defer reporter.Wait()
 	defer close(stopProgress)
-	go func() {
+	reporter.Go(func() {
 		t := time.NewTicker(200 * time.Millisecond)
 		defer t.Stop()
 		for {
@@ -622,7 +625,7 @@ func (s *Service) runUnderlyingPhaseOnce(
 				}
 			}
 		}
-	}()
+	})
 
 	stopping := func() bool { return s.ctx.Err() != nil }
 	// 23/5 mixed-mark policy:

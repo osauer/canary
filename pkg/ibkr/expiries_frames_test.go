@@ -4,6 +4,7 @@
 package ibkr
 
 import (
+	"context"
 	"errors"
 	"reflect"
 	"strconv"
@@ -154,7 +155,7 @@ func TestFetchOptionExpiriesRefusesBeforeTheWire(t *testing.T) {
 		t.Fatalf("inactive symbol = %v, want ErrSymbolInactive", err)
 	}
 	lookupErr := errors.New("synthetic lookup failure")
-	c.fetchContractDetails = func(string, time.Duration) ([]ContractDetailsLite, error) { return nil, lookupErr }
+	c.fetchContractDetails = func(context.Context, string, time.Duration) ([]ContractDetailsLite, error) { return nil, lookupErr }
 	if _, err := c.FetchOptionExpiries("SYNX", 200*time.Millisecond); !errors.Is(err, lookupErr) {
 		t.Fatalf("unidentified underlying = %v, want the lookup failure", err)
 	}
