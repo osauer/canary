@@ -8,9 +8,12 @@ import (
 	"io"
 )
 
-// A process parses one report at a time. Waiters can cancel without allocating
-// a second full XML object graph; health/status never enter this gate.
-var parseSlot = make(chan struct{}, 1)
+// MaxParallelParses is how many reports a process parses at a time. It bounds
+// how many full XML object graphs are in memory; further callers wait without
+// allocating one, and can cancel. Health and status never enter this gate.
+const MaxParallelParses = 4
+
+var parseSlot = make(chan struct{}, MaxParallelParses)
 
 type contextReader struct {
 	ctx    context.Context

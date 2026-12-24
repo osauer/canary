@@ -12,8 +12,10 @@ import (
 )
 
 func TestParseContextCancelsWhileWaitingForParser(t *testing.T) {
-	parseSlot <- struct{}{}
-	defer func() { <-parseSlot }()
+	for range MaxParallelParses {
+		parseSlot <- struct{}{}
+		defer func() { <-parseSlot }()
+	}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() { _, err := ParseContext(ctx, []byte("<FlexQueryResponse/>")); done <- err }()

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 
 	"github.com/osauer/canary/v4/internal/flexstmt"
 )
@@ -111,24 +112,75 @@ func (c *retainedFlexCache) parseLocked(ctx context.Context, files []statementPr
 		names[i] = file.name
 	}
 	c.retainFiles(names)
+	var missing []statementProjectionFile
+	for _, file := range files {
+		if entry, ok := c.rows[file.name]; !ok || entry.digest != file.digest {
+			c.drop(file.name)
+			missing = append(missing, file)
+		}
+	}
+	if err := c.parseMissing(ctx, missing); err != nil {
+		return nil, err
+	}
 	var out []flexstmt.Statement
 	for i, file := range files {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		entry, ok := c.rows[file.name]
-		if !ok || entry.digest != file.digest {
-			c.drop(file.name)
-			rows, err := flexstmt.ParseContext(ctx, file.data)
-			if err != nil {
-				return nil, err
-			}
-			entry = c.retain(file.name, file.digest, rows)
-		}
-		files[i].statements = entry.statements
-		out = append(out, entry.statements...)
+		files[i].statements = c.rows[file.name].statements
+		out = append(out, files[i].statements...)
 	}
 	return out, nil
+}
+
+// parseMissing parses and retains files, several at a time: the daemon serves
+// nothing until its start has read every report. It keeps what it parsed when
+// one fails, and returns the error of the first file that did.
+func (c *retainedFlexCache) parseMissing(ctx context.Context, files []statementProjectionFile) error {
+	type parsed struct {
+		index      int
+		statements []flexstmt.Statement
+		err        error
+	}
+	results := make(chan parsed)
+	var next atomic.Int64
+	var failed atomic.Bool
+	var workers sync.WaitGroup
+	for range min(flexstmt.MaxParallelParses, len(files)) {
+		workers.Go(func() {
+			// Files are taken in order, so every file before one that failed
+			// has been taken too, and its own failure is not missed.
+			for !failed.Load() {
+				i := int(next.Add(1)) - 1
+				if i >= len(files) {
+					return
+				}
+				data, err := files[i].load()
+				var statements []flexstmt.Statement
+				if err == nil {
+					statements, err = flexstmt.ParseContext(ctx, data)
+				}
+				if err != nil {
+					failed.Store(true)
+				}
+				results <- parsed{i, statements, err}
+			}
+		})
+	}
+	go func() {
+		workers.Wait()
+		close(results)
+	}()
+	first := parsed{index: len(files)}
+	for result := range results {
+		switch {
+		case result.err == nil:
+			c.retain(files[result.index].name, files[result.index].digest, result.statements)
+		case result.index < first.index:
+			first = result
+		}
+	}
+	return first.err
 }
 
 func (c *retainedFlexCache) read(ctx context.Context, path string, buffer []byte) (retainedFlexEntry, error) {
