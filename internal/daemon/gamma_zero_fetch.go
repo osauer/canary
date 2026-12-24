@@ -14,6 +14,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/gammastore"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -289,7 +290,7 @@ func gammaComputeSpot(ctx context.Context, c *ibkrlib.Connector, sym string, sta
 	var spot float64
 	var dataType string
 	var spotErr error
-	if !optionSessionOpen(startWall) {
+	if !marketcal.USOptionsOpen(startWall) {
 		if closedSpot := gammaClosedSessionSpotFromContext(ctx); closedSpot > 0 {
 			spot = closedSpot
 			dataType = "frozen"

@@ -248,16 +248,6 @@ func filterStrikesAroundSpot(strikes []float64, spot, widthPct float64) []float6
 	return out
 }
 
-// compactExpiry converts YYYY-MM-DD to YYYYMMDD — the format
-// SubscribeOption (via resolveOptionContract) and the rest of the
-// option-subscription path expect.
-func compactExpiry(date string) string {
-	if len(date) == 10 && date[4] == '-' && date[7] == '-' {
-		return date[:4] + date[5:7] + date[8:10]
-	}
-	return date // best-effort
-}
-
 func gammaPrewarmKey(tradingClass, expiryYMD string) string {
 	return strings.ToUpper(strings.TrimSpace(tradingClass)) + "|" + strings.TrimSpace(expiryYMD)
 }

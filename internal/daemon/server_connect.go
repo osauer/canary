@@ -851,7 +851,7 @@ func (s *Server) runGammaRefreshLoop(ctx context.Context) {
 			return
 		case <-ticker.C:
 		}
-		if gammaClassifySession(time.Now()) == rpc.SessionClosed {
+		if !marketcal.USOptionsOpen(time.Now()) {
 			continue
 		}
 		s.kickZeroGamma(ctx, "scheduler")

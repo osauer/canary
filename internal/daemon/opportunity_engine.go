@@ -19,6 +19,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -479,7 +480,7 @@ func optionExerciseOpportunity(policy opportunityPolicy, status rpc.OpportunityP
 	addBlocker := func(code, message, action string) {
 		opp.Blockers = appendTradingBlockerOnce(opp.Blockers, rpc.TradingBlocker{Code: code, Message: message, Action: action})
 	}
-	if policyBucket.RequireRTH && !optionSessionOpen(now) {
+	if policyBucket.RequireRTH && !marketcal.USOptionsOpen(now) {
 		addBlocker("options_rth_required", "option exercise opportunities require regular U.S. options trading hours in this policy", "Refresh opportunities during regular U.S. options trading hours (09:30-16:15 ET on trading days).")
 	}
 	if policyBucket.RequireAmericanStyle && !opportunityLooksAmericanEquityOption(row, stock) {

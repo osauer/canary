@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/chainrec"
+	"github.com/osauer/canary/v5/internal/daemon/gammastore"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/register"
@@ -261,7 +262,7 @@ func (b *chainRecorderBroker) ListedExpiries(_ context.Context, symbol string) (
 	}
 	var out []chainrec.ListedExpiry
 	for date, entries := range classed {
-		for _, e := range normalisedSPXChainEntries(entries, symbol) {
+		for _, e := range gammastore.NormalisedClassStrikes(entries, symbol) {
 			out = append(out, chainrec.ListedExpiry{Date: date, TradingClass: e.TradingClass, Strikes: e.Strikes})
 		}
 	}
@@ -287,7 +288,7 @@ func (b *chainRecorderBroker) Prepare(ctx context.Context, symbol, tradingClass 
 	}
 	ymds := make([]string, 0, len(expiries))
 	for _, e := range expiries {
-		ymds = append(ymds, compactExpiry(e))
+		ymds = append(ymds, gammastore.CompactExpiry(e))
 	}
 	// The gamma fan-out's rule: a complete resolution, or a failure that
 	// rules out resolving contracts one by one, proves listing from the
@@ -297,7 +298,7 @@ func (b *chainRecorderBroker) Prepare(ctx context.Context, symbol, tradingClass 
 		proven[r.Expiry] = (r.Err == nil && r.Dropped == 0) || r.Dropped > 0 || gammaPrewarmFailureBlocksFallback(r.Err)
 	}
 	return func(expiry string, strike float64, right string) (bool, bool) {
-		ymd := compactExpiry(expiry)
+		ymd := gammastore.CompactExpiry(expiry)
 		if !proven[ymd] {
 			return false, false
 		}

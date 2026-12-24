@@ -101,7 +101,7 @@ func (s *Server) handleChainExpiries(ctx context.Context, req *rpc.Request) (*rp
 	if !p.AllExpiries && len(work) > defaultExpiryIVCap {
 		work = work[:defaultExpiryIVCap]
 	}
-	if p.RequireLiveIV && !optionSessionOpen(time.Now()) {
+	if p.RequireLiveIV && !marketcal.USOptionsOpen(time.Now()) {
 		for _, e := range expiries {
 			res.Expiries = append(res.Expiries, rpc.ChainExpiry{
 				Date:      e,
@@ -1117,7 +1117,7 @@ func selectChainFetchSurface(c *ibkrlib.Connector, symbol, expiryYMD, requestedC
 			}, nil
 		}
 		expiryDate := gammastore.DisplayExpiry(expiryYMD)
-		entries := normalisedSPXChainEntries(classed[expiryDate], sym)
+		entries := gammastore.NormalisedClassStrikes(classed[expiryDate], sym)
 		if len(entries) == 0 {
 			return chainFetchSurface{}, errBadRequest(fmt.Sprintf("expiry %s is not listed for %s", expiryDate, sym))
 		}
@@ -1162,7 +1162,7 @@ func selectChainFetchSurface(c *ibkrlib.Connector, symbol, expiryYMD, requestedC
 		}, nil
 	}
 
-	entries := normalisedSPXChainEntries(classed[expiryDate], sym)
+	entries := gammastore.NormalisedClassStrikes(classed[expiryDate], sym)
 	if len(entries) == 0 {
 		return chainFetchSurface{}, errBadRequest(fmt.Sprintf("expiry %s is not listed for %s", expiryDate, sym))
 	}
@@ -1197,38 +1197,8 @@ func selectDefaultChainEntry(symbol string, entries []ibkrlib.ExpiryClassedStrik
 		}
 		return ibkrlib.ExpiryClassedStrikes{}, false, errBadRequest(fmt.Sprintf("trading_class %s is not listed for %s expiry %s; available classes: %s", class, symbol, expiryDate, strings.Join(spxChainClasses(entries), ", ")))
 	}
-	if entry, ok := spxChainEntryByClass(entries, class); ok {
-		return entry, false, nil
-	}
-	if entry, ok := spxChainEntryByClass(entries, symbol); ok {
-		return entry, false, nil
-	}
-	if len(entries) == 1 {
-		return entries[0], false, nil
-	}
-	return entries[0], true, nil
-}
-
-func normalisedSPXChainEntries(entries []ibkrlib.ExpiryClassedStrikes, fallbackClass string) []ibkrlib.ExpiryClassedStrikes {
-	out := make([]ibkrlib.ExpiryClassedStrikes, 0, len(entries))
-	for _, entry := range entries {
-		class := strings.ToUpper(strings.TrimSpace(entry.TradingClass))
-		if class == "" {
-			class = fallbackClass
-		}
-		strikes := dedupeSortedPositiveFloats(entry.Strikes)
-		if len(strikes) == 0 {
-			continue
-		}
-		out = append(out, ibkrlib.ExpiryClassedStrikes{
-			TradingClass: class,
-			Strikes:      strikes,
-		})
-	}
-	slices.SortFunc(out, func(a, b ibkrlib.ExpiryClassedStrikes) int {
-		return strings.Compare(a.TradingClass, b.TradingClass)
-	})
-	return out
+	entry, auto := gammastore.DefaultClassStrikes(entries, class, symbol)
+	return entry, auto, nil
 }
 
 func selectSPXChainEntry(entries []ibkrlib.ExpiryClassedStrikes, class string, explicit bool, expiryDate string, now time.Time) (ibkrlib.ExpiryClassedStrikes, bool, error) {
@@ -1248,27 +1218,18 @@ func selectSPXChainEntry(entries []ibkrlib.ExpiryClassedStrikes, class string, e
 	if day, parseErr := time.ParseInLocation("2006-01-02", expiryDate, loc); parseErr == nil && now.In(loc).Format("2006-01-02") == expiryDate {
 		spxCutoff := gammastore.ClassSettlementInstant("SPX", day.Year(), day.Month(), day.Day(), loc).Add(gammastore.ClassSettlementBuffer)
 		if now.In(loc).After(spxCutoff) {
-			if entry, ok := spxChainEntryByClass(entries, "SPXW"); ok {
+			if entry, ok := gammastore.ClassStrikes(entries, "SPXW"); ok {
 				return entry, true, nil
 			}
 		}
 	}
-	if entry, ok := spxChainEntryByClass(entries, "SPX"); ok {
+	if entry, ok := gammastore.ClassStrikes(entries, "SPX"); ok {
 		return entry, true, nil
 	}
-	if entry, ok := spxChainEntryByClass(entries, "SPXW"); ok {
+	if entry, ok := gammastore.ClassStrikes(entries, "SPXW"); ok {
 		return entry, true, nil
 	}
 	return entries[0], true, nil
-}
-
-func spxChainEntryByClass(entries []ibkrlib.ExpiryClassedStrikes, class string) (ibkrlib.ExpiryClassedStrikes, bool) {
-	for _, entry := range entries {
-		if entry.TradingClass == class {
-			return entry, true
-		}
-	}
-	return ibkrlib.ExpiryClassedStrikes{}, false
 }
 
 func spxChainClasses(entries []ibkrlib.ExpiryClassedStrikes) []string {
@@ -1305,7 +1266,7 @@ func chainRowsFromListedStrikes(strikes []float64, spot float64, width int) []rp
 // nearest centre (fewer at the edge of the listing, made up on the other
 // side). is_atm marks the strike nearest spot, when it is in the window.
 func chainRowsAroundStrike(strikes []float64, spot, centre float64, width int) []rpc.ChainStrike {
-	clean := dedupeSortedPositiveFloats(strikes)
+	clean := gammastore.SortedStrikes(strikes)
 	if len(clean) == 0 {
 		return nil
 	}
@@ -1336,26 +1297,6 @@ func closestStrikeIndex(strikes []float64, spot float64) int {
 		}
 	}
 	return best
-}
-
-func dedupeSortedPositiveFloats(in []float64) []float64 {
-	out := make([]float64, 0, len(in))
-	for _, v := range in {
-		if v > 0 {
-			out = append(out, v)
-		}
-	}
-	if len(out) == 0 {
-		return nil
-	}
-	slices.Sort(out)
-	dst := out[:0]
-	for _, v := range out {
-		if len(dst) == 0 || dst[len(dst)-1] != v {
-			dst = append(dst, v)
-		}
-	}
-	return dst
 }
 
 // chainLegFields points at one side's fields of a chain row.

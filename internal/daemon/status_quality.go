@@ -12,6 +12,7 @@ import (
 	"github.com/osauer/canary/v5/internal/breadth/spx"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -709,7 +710,7 @@ func gammaOIMissingSummaryClass(c *rpc.GammaZeroComputed, inheritedAsOf time.Tim
 			if scope == "SPX" {
 				return "spx"
 			}
-			if gammaClassifySession(asOf) == rpc.SessionRTH {
+			if marketcal.USOptionsOpen(asOf) {
 				return "rth"
 			}
 			if scope == "SPY" {

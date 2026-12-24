@@ -90,7 +90,7 @@ func buildPickedExpirations(c expiryStrikesClassedFetcher, sym string, spotAt ti
 		for _, s := range specs {
 			out = append(out, pickedExpiration{
 				date:         s.Date,
-				expiryYMD:    compactExpiry(s.Date),
+				expiryYMD:    gammastore.CompactExpiry(s.Date),
 				tradingClass: s.TradingClass,
 				strikes:      s.Strikes,
 				capTruncated: expiryCapTruncated,
@@ -103,7 +103,7 @@ func buildPickedExpirations(c expiryStrikesClassedFetcher, sym string, spotAt ti
 	// sibling classes on a date, and merging them creates false jobs that
 	// later fall into per-leg contract-detail resolution. That waterfall is
 	// exactly what trips the gateway pacing guard. The default selector
-	// mirrors the live chain read (selectChainFetchSurface): prefer the
+	// mirrors the live chain read (gammastore.DefaultClassStrikes): prefer the
 	// symbol class when present, otherwise
 	// use the only/first listed class for that date.
 	out := pickDefaultClassedExpirations(sym, classed, spotAt, expiryCount)
@@ -117,14 +117,11 @@ func pickDefaultClassedExpirations(sym string, classed map[string][]ibkrlib.Expi
 	selected := make(map[string]ibkrlib.ExpiryClassedStrikes, len(classed))
 	selectedStrikes := make(map[string][]float64, len(classed))
 	for date, entries := range classed {
-		normalised := normalisedSPXChainEntries(entries, sym)
+		normalised := gammastore.NormalisedClassStrikes(entries, sym)
 		if len(normalised) == 0 {
 			continue
 		}
-		entry, _, err := selectDefaultChainEntry(sym, normalised, sym, false, date)
-		if err != nil {
-			continue
-		}
+		entry, _ := gammastore.DefaultClassStrikes(normalised, sym, sym)
 		selected[date] = entry
 		selectedStrikes[date] = entry.Strikes
 	}
@@ -142,7 +139,7 @@ func pickDefaultClassedExpirations(sym string, classed map[string][]ibkrlib.Expi
 		}
 		out = append(out, pickedExpiration{
 			date:         d,
-			expiryYMD:    compactExpiry(d),
+			expiryYMD:    gammastore.CompactExpiry(d),
 			tradingClass: entry.TradingClass,
 			strikes:      entry.Strikes,
 			capTruncated: expiryCapTruncated,

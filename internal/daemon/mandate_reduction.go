@@ -16,6 +16,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -499,7 +500,7 @@ func (r *mandateReductionPass) cutRows() ([]rpc.TradeProposal, int) {
 		// 23/5 mixed-mark policy:
 		// outside the US options session, option rows are unmarked and cannot
 		// serve as a fresh quote for automated reduction sizing.
-		optionClosed := optionOnUSOptionsCalendar(c.row) && !optionSessionOpen(r.now)
+		optionClosed := optionOnUSOptionsCalendar(c.row) && !marketcal.USOptionsOpen(r.now)
 		staleOption := (c.row.Stale || optionClosed) && strings.EqualFold(positionWireSecType(c.row.SecType), "OPT")
 		if !staleOption {
 			// A row blocked here is not sent, so the later rows are judged

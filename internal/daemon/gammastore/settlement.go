@@ -30,6 +30,16 @@ func DisplayExpiry(expiryYMD string) string {
 	return expiryYMD
 }
 
+// CompactExpiry converts YYYY-MM-DD to YYYYMMDD — the format
+// SubscribeOption (via resolveOptionContract) and the rest of the
+// option-subscription path expect.
+func CompactExpiry(date string) string {
+	if len(date) == 10 && date[4] == '-' && date[7] == '-' {
+		return date[:4] + date[5:7] + date[8:10]
+	}
+	return date // best-effort
+}
+
 // IsThirdFridayDate reports whether a YYYY-MM-DD string is the 3rd
 // Friday of its month. 3rd Fridays fall on days 15-21 — the only
 // Friday in that span each month. Used by the monthly anchor.

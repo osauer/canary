@@ -299,7 +299,7 @@ func (s *Server) observeAccountCapital(ctx context.Context, read accountSummaryR
 	// 23/5 mixed-mark policy:
 	// advance ratcheting peaks only while the US options session is open;
 	// the drawdown brake latch itself remains live 24/7.
-	if firstDailyObservation := s.policies.riskCapital.ObserveWithValuationAndSession(res.NetLiquidation, pnl, res.AsOf, pol, scope, recoveryAllowed, valuation, optionSessionOpen(res.AsOf)); firstDailyObservation {
+	if firstDailyObservation := s.policies.riskCapital.ObserveWithValuationAndSession(res.NetLiquidation, pnl, res.AsOf, pol, scope, recoveryAllowed, valuation, marketcal.USOptionsOpen(res.AsOf)); firstDailyObservation {
 		// Re-evaluate when today's first runtime account observation arrives.
 		s.evaluateRiskPolicyV3Reconciliation()
 	}

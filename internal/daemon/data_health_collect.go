@@ -442,7 +442,7 @@ func applyRegimeFreshness(row *rpc.DataSourceHealth, source regimeHealthSource, 
 		// on this row only: RegimeFreshness.NextDueAt is the daily-close
 		// boundary that lifecycle and history evaluate.
 		if source.id == "gamma" {
-			if next, ok := optionSessionNextOpen(now); ok {
+			if next, ok := marketcal.USOptionsNextOpen(now); ok {
 				row.NextAttempt = next
 			}
 		}

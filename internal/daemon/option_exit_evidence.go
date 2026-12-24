@@ -445,7 +445,7 @@ func collectOptionExitEvidence(ctx context.Context, src optionExitEvidenceSource
 		}
 	}
 	completed := clock()
-	if ctx.Err() != nil || completed.Sub(started) > optionExitEvidenceBudget || !optionSessionOpen(completed) || !src.current(scope) {
+	if ctx.Err() != nil || completed.Sub(started) > optionExitEvidenceBudget || !marketcal.USOptionsOpen(completed) || !src.current(scope) {
 		return fail("portfolio_scope_invalid")
 	}
 	fillBaseValues(measured.Stocks, scope.BaseCurrency)

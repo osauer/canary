@@ -350,65 +350,16 @@ func gammaDiagnosticKey(value, fallback string) string {
 	return strings.ToUpper(value)
 }
 
-// optionSessionOpen reports whether the official U.S. listed-options session
-// is open at now. marketcal is the authority — holidays, early closes, and the
-// 16:15 close included — and only outside its embedded coverage does the
-// clock-only weekday fallback apply. Policy blockers and eligibility gates
-// must use this, not rpc.IsOptionRTH: that helper is holiday-blind by
-// documented contract and is kept for display cadence only.
-func optionSessionOpen(now time.Time) bool {
-	if now.IsZero() {
-		now = time.Now()
-	}
-	cal := marketcal.NewWithClock(func() time.Time { return now })
-	session, err := cal.SessionAt(marketcal.MarketUSOptions, now)
-	if err == nil && session.State != marketcal.StateUnknown {
-		return session.IsOpen
-	}
-	return gammaWeekdayOptionsRegular(now)
-}
-
-// optionSessionNextOpen returns the next official U.S. listed-options session
-// open after now from marketcal. It reports false while the session is open
-// and outside the calendar's embedded coverage: a clock-only guess would name
-// holidays as due times.
-func optionSessionNextOpen(now time.Time) (time.Time, bool) {
-	cal := marketcal.NewWithClock(func() time.Time { return now })
-	session, err := cal.SessionAt(marketcal.MarketUSOptions, now)
-	if err != nil || session.NextOpen == nil {
-		return time.Time{}, false
-	}
-	return *session.NextOpen, true
-}
-
 // gammaClassifySession classifies the option-data surface used by dealer
 // gamma, not the underlying ETF quote session. The compute needs option OI,
 // IV/model ticks, and classed SPX/SPXW contracts; outside the official regular
 // U.S. listed-options session a non-force refresh is not expected to improve a
 // good last-known snapshot reliably.
 func gammaClassifySession(now time.Time) rpc.SessionClass {
-	if optionSessionOpen(now) {
+	if marketcal.USOptionsOpen(now) {
 		return rpc.SessionRTH
 	}
 	return rpc.SessionClosed
-}
-
-func gammaWeekdayOptionsRegular(now time.Time) bool {
-	ny, err := time.LoadLocation("America/New_York")
-	if err != nil {
-		return true
-	}
-	t := now.In(ny)
-	if t.Weekday() == time.Saturday || t.Weekday() == time.Sunday {
-		return false
-	}
-	open := time.Date(t.Year(), t.Month(), t.Day(), 9, 30, 0, 0, ny)
-	closeT := time.Date(t.Year(), t.Month(), t.Day(), 16, 15, 0, 0, ny)
-	return !t.Before(open) && t.Before(closeT)
-}
-
-func lastCompletedOptionsSessionWindow(now time.Time) (marketcal.Session, marketcal.Session, bool) {
-	return regimecore.LastCompletedMarketSessionWindow(now, marketcal.MarketUSOptions)
 }
 
 // gammaClosedSessionCacheStale is the single authority on whether a cached
@@ -418,7 +369,7 @@ func lastCompletedOptionsSessionWindow(now time.Time) (marketcal.Session, market
 // the calendar cannot vouch for the window, the 24h wall clock is the
 // fallback bound.
 func gammaClosedSessionCacheStale(asOf, now time.Time) bool {
-	completed, _, ok := lastCompletedOptionsSessionWindow(now)
+	completed, _, ok := regimecore.LastCompletedMarketSessionWindow(now, marketcal.MarketUSOptions)
 	return gammaClosedSessionCacheStaleAt(asOf, now, completed, ok && !completed.Open.IsZero())
 }
 

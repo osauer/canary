@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -654,7 +655,7 @@ func runUnderlyingPhaseOnce(
 	// the last options-session price Canary holds so spot and closed-session
 	// volatilities come from the same session rather than a live night stock print.
 	if s != nil {
-		if now := s.now(); !optionSessionOpen(now) {
+		if now := s.now(); !marketcal.USOptionsOpen(now) {
 			if closedSpot := s.lastOptionsSessionSpot(underlying, now); closedSpot > 0 {
 				bgCtx = withGammaClosedSessionSpot(bgCtx, closedSpot)
 			}

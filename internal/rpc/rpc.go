@@ -128,8 +128,8 @@ func IsLiveDataType(dt string) bool {
 // session.
 //
 // Display cadence only — never use this for policy blockers or eligibility
-// gates. Those must go through a marketcal-backed authority (the daemon's
-// optionSessionOpen), which models holidays, early closes, and the 16:15
+// gates. Those must go through the calendar-backed authority
+// (marketcal.USOptionsOpen), which models holidays, early closes, and the 16:15
 // options close, and falls back to the weekday clock only outside the
 // calendar's embedded coverage.
 //

@@ -15,6 +15,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -210,7 +211,7 @@ func positionBaseRate(p rpc.PositionView, baseCcy string) (float64, bool) {
 }
 
 func flagClosedOptionSession(options []rpc.PositionView, now time.Time) {
-	if len(options) == 0 || optionSessionOpen(now) {
+	if len(options) == 0 || marketcal.USOptionsOpen(now) {
 		return
 	}
 	for i := range options {
