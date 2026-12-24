@@ -3,7 +3,7 @@
   "name": "io.github.osauer/canary",
   "title": "Canary IBKR MCP",
   "description": "Interactive Brokers (IBKR) MCP: daily brief, regime, gamma, stress, risk limits, TWS order staging.",
-  "version": "4.5.0",
+  "version": "4.6.0",
   "websiteUrl": "https://osauer.dev/canary/",
   "repository": {
     "url": "https://github.com/osauer/canary",

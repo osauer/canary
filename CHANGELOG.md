@@ -2,6 +2,21 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
+## v4.6.0 — 2026-12-24 08:05 CET
+
+### What's new
+
+- Go programs that use the `pkg/ibkr` library can send a short stock sale with a buy stop attached. The library does not check that shares can be borrowed or what they cost. IBKR starts the stop only once the sale has filled completely, so a partly filled short has no working stop. The `canary` command, the app and the AI assistant tools still open no short positions. This has been tested against the simulator only, not with a live order.
+- The simulator for Go programs now handles short positions, shares to borrow, the borrow fee and margin. It refuses an order that the account's margin cannot carry.
+
+### Fixed
+
+- If IBKR refused a change to a working order, or its cancellation, Canary could show the order as rejected and closed although it was still working at IBKR. The order now stays open and is marked for checking until IBKR reports its state. Nothing you relied on changed.
+- If IBKR answered a new order with an error very quickly, Canary could show the order as still being submitted. It is now marked for checking. Nothing you relied on changed.
+- Memory use could jump by gigabytes when a new broker statement arrived, and grew with the number of statements kept. Rows that several statements repeat are now kept in memory once. What is stored has not changed.
+- Accounts with a long order history used much more memory than needed, and each full read of that history was slow. Repeated order messages are now kept once, and only new ones are read.
+- The `pkg/ibkr` library treated a short sale that was waiting for shares to borrow as rejected, although IBKR could still fill it. It now keeps following the order.
+
 ## v4.5.0 — 2026-12-23 20:35 CET
 
 ### What's new

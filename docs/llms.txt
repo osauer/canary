@@ -1,6 +1,6 @@
 # Canary — Interactive Brokers (IBKR) MCP Server, Risk-Desk CLI & Go TWS API
 
-Updated: 2026-12-23 20:35 CET. Current release: v4.5.0.
+Updated: 2026-12-24 08:05 CET. Current release: v4.6.0.
 
 ## 1. What it does
 
@@ -83,6 +83,12 @@ Local Go daemon, stdio MCP server (`canary mcp`), JSON CLI (`canary`), paired ap
 - File reproducible bugs at https://github.com/osauer/canary/issues/new/choose, private gateway/account reports at https://osauer.dev/canary/feedback/#private, and security disclosures per https://github.com/osauer/canary/blob/main/SECURITY.md.
 
 ## Recent releases
+
+Version 4.6 keeps a working order open when IBKR refuses a change to it, uses
+much less memory for broker statements and order history, and lets Go programs
+that use `pkg/ibkr` send a short stock sale with a buy stop attached. The
+simulator now handles short positions, borrowing and margin. The CLI, the app
+and the MCP tools still open no short positions.
 
 Version 4.5 shows, for most US-listed holdings without a current earnings date,
 when the next results are expected, estimated from past SEC filings. An
