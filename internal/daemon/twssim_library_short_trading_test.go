@@ -40,7 +40,13 @@ type libClient struct {
 func startLibClient(t *testing.T, opts twssim.Options) *libClient {
 	t.Helper()
 	requireSimTier(t)
-	c := &libClient{t: t, sim: startSim(t, opts)}
+	return libClientOn(t, startSim(t, opts))
+}
+
+// libClientOn is a library client on a simulated broker already running.
+func libClientOn(t *testing.T, sim *twssim.Server) *libClient {
+	t.Helper()
+	c := &libClient{t: t, sim: sim}
 	cfg := ibkr.DefaultConfig()
 	cfg.Host, cfg.Port, cfg.ClientID, cfg.Account = "127.0.0.1", c.sim.Port(), libClientID, twssim.DefaultAccount
 	cfg.UseTLS, cfg.EnableTLSFallback, cfg.AutoReconnect = false, false, false

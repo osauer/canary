@@ -6,6 +6,9 @@ in the S&P changes the book's value by about zero. The code is in
 `internal/daemon/index_hedge_*.go`; this page also covers how the mandate
 treats a future.
 
+The simulator tier drives the hedge from plan to buy-back
+(`twssim_index_hedge_trading_test.go`); no hedge has been sent live.
+
 Placing a hedge needs two things: `[mandate.index_hedge] max_contracts` in
 `risk-policy.toml`, and the futures permission at IBKR. A working cut is a
 sale of a held long line that is already working at the broker. Proof

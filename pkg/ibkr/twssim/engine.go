@@ -63,6 +63,10 @@ type refusal struct {
 // order-staging.md).
 func checkOrder(o PlaceOrder, in Instrument) (refusal, bool) {
 	switch {
+	case isFuture(in) && in.Defunct:
+		return refusal{200, noSecurityDefinition}, false
+	case isFuture(in) && o.Quantity != math.Trunc(o.Quantity):
+		return refusal{codeRejected, "Order rejected - reason:The order size must be a whole number of contracts."}, false
 	case !slices.Contains(ibkrOrderTypes, o.OrderType):
 		return refusal{codeUnsupportedType, "Unsupported order type for this exchange and security type."}, false
 	case !slices.Contains(modelledOrderTypes, o.OrderType):

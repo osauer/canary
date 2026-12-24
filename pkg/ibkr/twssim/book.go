@@ -17,7 +17,7 @@ import (
 type Instrument struct {
 	ConID        int
 	Symbol       string
-	SecType      string // STK, IND, CASH or OPT
+	SecType      string // STK, IND, CASH, OPT or FUT
 	Exchange     string // the routing exchange the broker quotes, SMART for stock
 	PrimaryExch  string
 	Currency     string
@@ -41,7 +41,8 @@ type Instrument struct {
 	// Bid and Ask, when set, are quoted as they are instead of from Spread.
 	Bid, Ask float64
 	// An option's expiry (YYYYMMDD), strike, right (C or P), multiplier and
-	// underlying; zero for other contracts (a zero multiplier counts as 1).
+	// underlying; a future has the expiry and the multiplier. Zero for other
+	// contracts (a zero multiplier counts as 1).
 	Expiry     string
 	Strike     float64
 	Right      string
@@ -85,6 +86,9 @@ type Position struct {
 	ConID    int
 	Quantity float64
 	AvgCost  float64
+	// settled is the face value of one futures contract up to which its gain
+	// is in the cash (SettleFutures); its average cost until then.
+	settled float64
 }
 
 // Order is one order the broker holds, as the client sent it and as the
@@ -153,6 +157,7 @@ type Book struct {
 	instr   map[int]*Instrument
 	orders  map[int]*Order // by order id
 	borrow  map[int]Borrow // by contract id
+	margin  map[int]Margin // by contract id, where a test set one
 	execs   []Execution
 	permID  int
 	execSeq int
@@ -173,7 +178,7 @@ func NewBook(account, base string) *Book {
 	return &Book{
 		account: account, base: base,
 		cash: map[string]float64{base: 0}, fx: map[string]float64{base: 1},
-		pos: map[int]*Position{}, instr: map[int]*Instrument{}, orders: map[int]*Order{}, borrow: map[int]Borrow{},
+		pos: map[int]*Position{}, instr: map[int]*Instrument{}, orders: map[int]*Order{}, borrow: map[int]Borrow{}, margin: map[int]Margin{},
 		permID: 1_000_000, feePerShare: 0.005, feeMin: 1,
 	}
 }
@@ -350,7 +355,7 @@ func (b *Book) SetPosition(conID int, quantity, avgCost float64) {
 		delete(b.pos, conID)
 		return
 	}
-	b.pos[conID] = &Position{ConID: conID, Quantity: quantity, AvgCost: avgCost}
+	b.pos[conID] = &Position{ConID: conID, Quantity: quantity, AvgCost: avgCost, settled: avgCost}
 }
 
 // SetPrice moves a contract's last price.
@@ -496,7 +501,7 @@ func (b *Book) lookupContract(q contractQuery) []Instrument {
 			continue
 		case q.secType != "" && !strings.EqualFold(in.SecType, q.secType):
 			continue
-		case q.secType == "" && in.SecType == "OPT":
+		case q.secType == "" && (in.SecType == "OPT" || isFuture(*in)):
 			continue
 		case q.currency != "" && !strings.EqualFold(in.Currency, q.currency):
 			continue
@@ -543,8 +548,9 @@ func roundTo(v, tick float64) float64 {
 type accountFigures struct {
 	stockValue  map[string]float64 // native stock market value per currency
 	optionValue map[string]float64 // native option market value per currency
-	gross       float64            // base, long and short alike
-	net         float64            // base, short lines negative
+	futuresPNL  map[string]float64 // native open gain of futures per currency
+	gross       float64            // base, long and short alike, without futures
+	net         float64            // base, short lines negative, futures at their open gain
 	cashBase    float64
 	nlv         float64
 	unrealized  float64
@@ -553,16 +559,16 @@ type accountFigures struct {
 }
 
 // The simulated account is a margin account: 25 percent of a line's value,
-// 30 percent for short stock, as maintenance and initial margin alike
-// (assumed; IBKR's per-instrument rates and higher initial rates are not
-// modelled).
+// 30 percent for short stock, as maintenance and initial margin alike unless
+// SetMargin gives a contract its own rates (assumed; IBKR's are per
+// instrument, with higher initial rates).
 const (
 	marginRate      = 0.25
 	shortMarginRate = 0.30
 )
 
 func (b *Book) figuresLocked() accountFigures {
-	f := accountFigures{stockValue: map[string]float64{}, optionValue: map[string]float64{}}
+	f := accountFigures{stockValue: map[string]float64{}, optionValue: map[string]float64{}, futuresPNL: map[string]float64{}}
 	for ccy, amount := range b.cash {
 		f.cashBase += amount * b.fx[ccy]
 	}
@@ -572,6 +578,14 @@ func (b *Book) figuresLocked() accountFigures {
 			continue
 		}
 		value := p.Quantity * in.Price * multiplier(*in)
+		if isFuture(*in) {
+			open := value - p.settled*p.Quantity
+			f.futuresPNL[in.Currency] += open
+			f.net += open * b.fx[in.Currency]
+			f.unrealized += (value - p.AvgCost*p.Quantity) * b.fx[in.Currency]
+			b.addMarginLocked(&f, *in, value)
+			continue
+		}
 		if in.SecType == "OPT" {
 			f.optionValue[in.Currency] += value
 		} else {
@@ -579,11 +593,10 @@ func (b *Book) figuresLocked() accountFigures {
 		}
 		f.gross += math.Abs(value) * b.fx[in.Currency]
 		f.net += value * b.fx[in.Currency]
-		f.initMargin += marginOf(*in, value) * b.fx[in.Currency]
+		b.addMarginLocked(&f, *in, value)
 		f.unrealized += (value - p.AvgCost*p.Quantity) * b.fx[in.Currency]
 	}
 	f.nlv = f.cashBase + f.net
-	f.maintMargn = f.initMargin
 	return f
 }
 
@@ -623,7 +636,8 @@ func (b *Book) accountValuesLocked() []accountValue {
 			accountValue{"ExchangeRate", num(b.fx[ccy]), ccy},
 			accountValue{"StockMarketValue", num2(f.stockValue[ccy]), ccy},
 			accountValue{"OptionMarketValue", num2(f.optionValue[ccy]), ccy},
-			accountValue{"NetLiquidationByCurrency", num2(b.cash[ccy] + f.stockValue[ccy] + f.optionValue[ccy]), ccy},
+			accountValue{"FuturesPNL", num2(f.futuresPNL[ccy]), ccy},
+			accountValue{"NetLiquidationByCurrency", num2(b.cash[ccy] + f.stockValue[ccy] + f.optionValue[ccy] + f.futuresPNL[ccy]), ccy},
 		)
 	}
 	rows = append(rows,
@@ -663,7 +677,8 @@ func (b *Book) summaryRowsLocked(tags []string) []accountValue {
 				accountValue{"$LEDGER-ExchangeRate", num(b.fx[ccy]), ccy},
 				accountValue{"$LEDGER-StockMarketValue", num2(f.stockValue[ccy]), ccy},
 				accountValue{"$LEDGER-OptionMarketValue", num2(f.optionValue[ccy]), ccy},
-				accountValue{"$LEDGER-NetLiquidationByCurrency", num2(b.cash[ccy] + f.stockValue[ccy] + f.optionValue[ccy]), ccy},
+				accountValue{"$LEDGER-FuturesPNL", num2(f.futuresPNL[ccy]), ccy},
+				accountValue{"$LEDGER-NetLiquidationByCurrency", num2(b.cash[ccy] + f.stockValue[ccy] + f.optionValue[ccy] + f.futuresPNL[ccy]), ccy},
 			)
 		}
 	}
@@ -715,11 +730,17 @@ type whatIf struct {
 	commissionCcy, marginCcy              string
 	// noFee leaves the commission figures out of the answer.
 	noFee bool
+	// warning is the broker's text beside an accepted preview.
+	warning string
 }
 
 // fee is the commission of a fill: per share for stock (capped at one
-// percent of value), 0.65 per contract for options, at least feeMin.
+// percent of value), 0.65 per contract for options, at least feeMin;
+// futureFee per contract for a future.
 func (b *Book) fee(in Instrument, shares, price float64) float64 {
+	if isFuture(in) {
+		return math.Round(shares*futureFee*100) / 100
+	}
 	if in.SecType == "OPT" || in.SecType == "BAG" {
 		return math.Round(max(b.feeMin, shares*0.65)*100) / 100
 	}
@@ -748,10 +769,12 @@ func (b *Book) whatIfLocked(o PlaceOrder, in Instrument) whatIf {
 	case held*signed > 0:
 		value = held*in.Price + signed*price
 	}
-	moved := (marginOf(in, value*multiplier(in)) - marginOf(in, held*in.Price*multiplier(in))) * b.fx[in.Currency]
+	initAfter, maintAfter := b.marginLocked(in, value*multiplier(in))
+	initHeld, maintHeld := b.marginLocked(in, held*in.Price*multiplier(in))
+	rate := b.fx[in.Currency]
 	return whatIf{
 		initBefore: f.initMargin, maintBefore: f.maintMargn, equityBefore: f.nlv,
-		initAfter: f.initMargin + moved, maintAfter: f.maintMargn + moved, equityAfter: f.nlv - fee*b.fx[in.Currency],
+		initAfter: f.initMargin + (initAfter-initHeld)*rate, maintAfter: f.maintMargn + (maintAfter-maintHeld)*rate, equityAfter: f.nlv - fee*b.fx[in.Currency],
 		commission: fee, commissionCcy: in.Currency, marginCcy: b.base,
 	}
 }
@@ -773,12 +796,18 @@ func (b *Book) fillLocked(order *Order, in Instrument, shares, price float64, no
 		signed, side = -shares, "SLD"
 	}
 	fee := b.fee(in, shares, price)
-	b.cash[in.Currency] -= signed*price*multiplier(in) + fee
 	p := b.pos[in.ConID]
 	if p == nil {
 		p = &Position{ConID: in.ConID}
 		b.pos[in.ConID] = p
 	}
+	if isFuture(in) {
+		b.cash[in.Currency] += futureSettles(p.Quantity, p.settled, signed, price*multiplier(in)) - fee
+		p.settled = moveAverage(p.Quantity, p.settled, signed, price*multiplier(in))
+	} else {
+		b.cash[in.Currency] -= signed*price*multiplier(in) + fee
+	}
+	b.drawBorrowLocked(in, p.Quantity, signed)
 	p.AvgCost = moveAverage(p.Quantity, p.AvgCost, signed, price*multiplier(in))
 	// A line a fill takes flat stays as a zero row for the session: TWS keeps
 	// sending updatePortfolio and position callbacks with position 0 for it

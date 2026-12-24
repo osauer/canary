@@ -49,6 +49,13 @@
 //	a cancelled parent leaves its child waiting, or takes   assumed (option);
 //	  it along (ChildOnParentCancel)                          IBKR's pages do
 //	                                                          not say
+//	a future: a fill moves only its commission; the open    contract terms from
+//	  gain counts as FuturesPNL and EndDay settles it in      CME's pages; the
+//	  cash; margin 10% of face value; whole contracts;        rest assumed
+//	  its own session, open until SetSession closes it;
+//	  ExpireFuture settles and delists it
+//	a contract's own initial and maintenance margin         a test's choice
+//	  (Book.SetMargin) in place of the flat rates
 //	a short larger than the shares to borrow (Book.         404 and "locate" from
 //	  SetBorrow) held: 404, status Inactive with whyHeld      IBKR's message codes
 //	  "locate", listed open, worked once LocateShares         and API pages; the
@@ -59,8 +66,10 @@
 //	  FEE_RATE history one flat bar a session, percent a      from IBKR's tick
 //	  year; none of it for a stock without a borrow set       page; the unit
 //	                                                          assumed
-//	a fill does not draw down the shares to borrow, and no  not modelled
-//	  borrow fee, interest or dividend is charged
+//	a fill that shorts uses up the shares to borrow, one    assumed
+//	  that covers gives them back; a WhatIf beyond them is
+//	  accepted with a warning
+//	no borrow fee, interest or dividend is charged          not modelled
 //	transmit=false order held, unanswered, until a child    assumed
 //	  with transmit=true transmits the pair
 //	transmit=false order in no open-order read; listed as   observed (paper);
@@ -161,7 +170,7 @@
 //	a held startup (HoldStartup): 2110 at once, the burst   assumed
 //	  after the hold; the client id taken meanwhile
 //	BUY orders, parentId with transmit false, BAG orders,   never sent live
-//	  short sales and their BUY STP and BUY TRAIL
+//	  futures, short sales and their BUY STP and BUY TRAIL
 //
 // Live-proven by past fills on the real account, so modelled from fact: STK
 // SELL TRAIL GTC with openClose C and trigger method 2, and OPT SELL LMT DAY

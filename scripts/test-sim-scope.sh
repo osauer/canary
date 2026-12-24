@@ -31,7 +31,7 @@ in_scope() {
 	internal/daemon/order_* | internal/daemon/*_trading.go | internal/daemon/*executor*) ;;
 	internal/daemon/proposal_* | internal/daemon/owner_* | internal/daemon/stock_entry_stop*) ;;
 	internal/daemon/*_order.go | internal/daemon/*_orders.go | internal/daemon/desk_execution*) ;;
-	internal/daemon/protective_* | internal/daemon/mandate_cut_step* | internal/daemon/reduce.go) ;;
+	internal/daemon/protective_* | internal/daemon/mandate_cut_step* | internal/daemon/reduce.go | internal/daemon/reduce_hedge.go | internal/daemon/index_hedge_*) ;;
 	internal/daemon/request_stop.go | internal/daemon/strategy_placement.go | internal/daemon/tws_order_control.go) ;;
 	*) return 1 ;;
 	esac

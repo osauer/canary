@@ -123,7 +123,7 @@ func startManagedStack(opts stackOptions) (*managedStack, error) {
 	case opts.preset == "showcase":
 		book = twssim.ShowcaseBook(now)
 	default:
-		book = twssim.Default()
+		book = twssim.FuturesBook(now)
 	}
 
 	sim, err := twssim.Listen(twssim.Options{Listen: opts.listen, Book: book, Recorder: &twssim.Recorder{Sink: frames}})

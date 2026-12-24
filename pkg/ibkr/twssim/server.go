@@ -48,8 +48,9 @@ type Options struct {
 	ChildOnPartialExpiry string
 	// ChildOnParentCancel says what a cancel of a parent does with its
 	// children: nothing (the default: they stay, waiting on a parent that
-	// will never fill), or ChildCancelled. IBKR's API pages do not say, so a
-	// client should come out right under both.
+	// will never fill), or ChildCancelled. Neither has been observed at the
+	// broker and IBKR's API pages do not say, so a client should come out
+	// right under both.
 	ChildOnParentCancel string
 	// WhatIfDelay holds each WhatIf answer back this long, as a broker's
 	// margin simulation takes time (IBKR answers in about 50 to 150 ms).
@@ -558,10 +559,14 @@ func (s *Server) accountFrames(withRows bool) [][]byte {
 		in, p := r.in, r.pos
 		value := p.Quantity * in.Price * multiplier(in)
 		unreal := value - p.AvgCost*p.Quantity
-		strike, mult, exch := "0", "", in.PrimaryExch
-		if in.SecType == "OPT" {
+		_, strike, _, mult := contractTerms(in)
+		exch := in.PrimaryExch
+		switch {
+		case in.SecType == "OPT":
 			// TWS reports a held option on a concrete exchange; its route is SMART.
-			strike, mult, exch = num(in.Strike), num(multiplier(in)), optionPositionExchange
+			exch = optionPositionExchange
+		case isFuture(in):
+			exch = in.Exchange
 		}
 		out = append(out, textMessage(msgPortfolioValue, "8", itoa(in.ConID), in.Symbol, in.SecType, in.Expiry, strike, in.Right, mult, exch, in.Currency, in.LocalSymbol, in.TradingClass,
 			num(p.Quantity), num(in.Price), num2(value), num(p.AvgCost), num2(unreal), "0", b.Account()))
@@ -601,7 +606,7 @@ func (ss *session) pnlSingle(reqID, conID int) {
 		ss.text(msgPnLSingle, itoa(reqID), "0", "0", "0", "0", "0")
 		return
 	}
-	ss.text(msgPnLSingle, itoa(reqID), num(p.Quantity), "0", num2((in.Price-p.AvgCost)*p.Quantity), "0", num2(p.Quantity*in.Price))
+	ss.text(msgPnLSingle, itoa(reqID), num(p.Quantity), "0", num2((in.Price*multiplier(*in)-p.AvgCost)*p.Quantity), "0", num2(p.Quantity*in.Price*multiplier(*in)))
 }
 
 func (ss *session) positions() {
@@ -611,7 +616,8 @@ func (ss *session) positions() {
 	b.mu.Unlock()
 	var out [][]byte
 	for _, r := range rows {
-		out = append(out, textMessage(msgPosition, "3", b.Account(), itoa(r.in.ConID), r.in.Symbol, r.in.SecType, "", "0", "", "", r.in.Exchange, r.in.Currency, r.in.LocalSymbol, r.in.TradingClass, num(r.pos.Quantity), num(r.pos.AvgCost)))
+		expiry, strike, right, mult := contractTerms(r.in)
+		out = append(out, textMessage(msgPosition, "3", b.Account(), itoa(r.in.ConID), r.in.Symbol, r.in.SecType, expiry, strike, right, mult, r.in.Exchange, r.in.Currency, r.in.LocalSymbol, r.in.TradingClass, num(r.pos.Quantity), num(r.pos.AvgCost)))
 	}
 	out = append(out, textMessage(msgPositionEnd, "1"))
 	ss.send(out...)
@@ -633,11 +639,8 @@ func (ss *session) positionsMulti(reqID int, account, model string) {
 	if strings.EqualFold(account, b.Account()) && model == "" {
 		for _, r := range rows {
 			in := r.in
-			strike, multiplier := "0", ""
-			if in.SecType == "OPT" {
-				strike, multiplier = num(in.Strike), num(max(in.Multiplier, 1))
-			}
-			out = append(out, textMessage(msgPositionMulti, "1", id, b.Account(), itoa(in.ConID), in.Symbol, in.SecType, in.Expiry, strike, in.Right, multiplier,
+			expiry, strike, right, mult := contractTerms(in)
+			out = append(out, textMessage(msgPositionMulti, "1", id, b.Account(), itoa(in.ConID), in.Symbol, in.SecType, expiry, strike, right, mult,
 				in.Exchange, in.Currency, in.LocalSymbol, in.TradingClass, num(r.pos.Quantity), num(r.pos.AvgCost), ""))
 		}
 	}
@@ -700,6 +703,9 @@ func contractDetailsFields(reqID int, in Instrument) []string {
 	if in.SecType == "OPT" {
 		strike, mult, under, underType, month = num(in.Strike), num(multiplier(in)), itoa(in.UnderConID), "STK", in.Expiry[:6]
 		orderTypes = "LMT,MKT,STP,STPLMT,REL,COMBO"
+	}
+	if isFuture(in) {
+		mult, underType, month = num(multiplier(in)), "IND", in.Expiry[:6]
 	}
 	return []string{itoa(reqID), in.Symbol, in.SecType, in.Expiry, in.Expiry, strike, in.Right, in.Exchange, in.Currency, in.LocalSymbol, in.TradingClass, in.TradingClass, itoa(in.ConID), num(in.MinTick), mult, orderTypes, valid, itoa(max(in.PriceMagnifier, 1)), under, in.LongName, in.PrimaryExch, month, "", "", "", timeZoneOf(in), "", "", "", "0", "0", "1", underSym, underType, rules, in.Expiry, stockType, num(in.lot()), num(in.lot()), num(in.lot()), "0"}
 }
@@ -995,6 +1001,9 @@ func contractProto(in Instrument, exchange string) []byte {
 	if in.SecType == "OPT" {
 		w = w.str(4, in.Expiry).double(5, in.Strike).str(6, in.Right).double(7, multiplier(in))
 	}
+	if isFuture(in) {
+		w = w.str(4, in.Expiry).double(7, multiplier(in))
+	}
 	return w.str(8, exchange).str(9, in.PrimaryExch).str(10, in.Currency).str(11, in.LocalSymbol).str(12, in.TradingClass)
 }
 
@@ -1057,7 +1066,7 @@ func openOrderFrame(o Order, in Instrument, account string, w *whatIf) []byte {
 		if !w.noFee {
 			state = state.str(14, w.commissionCcy)
 		}
-		state = state.str(15, w.marginCcy)
+		state = state.str(15, w.marginCcy).str(28, w.warning)
 	}
 	var body protoWriter
 	body = body.varint(1, int64(o.OrderID)).bytes(2, contract).bytes(3, order).bytes(4, state)
