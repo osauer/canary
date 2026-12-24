@@ -56,10 +56,11 @@ const (
 	alertShadowDispositionStale        = "stale"
 	alertShadowDispositionEquivocation = "equivocation"
 
-	// EpisodeIdlePersistInterval bounds SQLite writes when alert shadow
-	// loops produce unchanged idle heartbeats. Episode transitions and source
-	// state changes persist immediately; idle heartbeat timestamps and duplicate
-	// counters stay in memory and flush on this slower cadence.
+	// EpisodeIdlePersistInterval bounds SQLite writes while evaluations only
+	// repeat what the registry already holds. Material changes
+	// (alertEpisodeDocumentsMateriallyEqual) persist immediately; the clocks,
+	// cursors and counters of a repeat stay in memory and flush on this slower
+	// cadence, so a crash may lose up to one interval of them.
 	EpisodeIdlePersistInterval = 5 * time.Minute
 )
 
@@ -261,11 +262,16 @@ func newAlertEpisodeRegistryWithInactiveLimit(ctx context.Context, core *coresto
 }
 
 // Apply evaluates one already-classified producer batch and atomically persists
-// the current registry when the batch produced a decision, changed the document
-// materially, or the idle persist interval has elapsed; otherwise the change
-// stays in memory until the next write. The registry document contains the
-// operational lifecycle and commissioning counters; beta transition events
-// were an unbounded duplicate with no operational reader.
+// the current registry when the batch changed the document materially or the
+// idle persist interval has elapsed; otherwise the change stays in memory until
+// the next write. The registry document contains the operational lifecycle and
+// commissioning counters; beta transition events were an unbounded duplicate
+// with no operational reader.
+//
+// Every transition is written with its own source time. The refusal of
+// out-of-order observations therefore survives a crash for everything before
+// the last transition, and what was applied after it repeats the stored state:
+// applying it again changes nothing.
 func (r *EpisodeRegistry) Apply(ctx context.Context, evaluation EpisodeEvaluation) (rpc.AlertCandidateSnapshot, error) {
 	if r == nil || r.core == nil {
 		return rpc.AlertCandidateSnapshot{}, errors.New("alert episode registry is unavailable")
@@ -277,12 +283,11 @@ func (r *EpisodeRegistry) Apply(ctx context.Context, evaluation EpisodeEvaluatio
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for range alertEpisodeRegistryCASAttempts {
-		next, decisions, err := applyAlertEpisodeEvaluation(r.document, evaluation, r.inactiveLimit)
+		next, _, err := applyAlertEpisodeEvaluation(r.document, evaluation, r.inactiveLimit)
 		if err != nil {
 			return rpc.AlertCandidateSnapshot{}, err
 		}
 		needsPersist := r.revision == 0 ||
-			len(decisions) > 0 ||
 			r.lastPersistedAt.IsZero() ||
 			evaluation.AsOf.Before(r.lastPersistedAt) ||
 			evaluation.AsOf.Sub(r.lastPersistedAt) >= EpisodeIdlePersistInterval ||
@@ -567,7 +572,9 @@ func (r *EpisodeRegistry) reload(ctx context.Context) error {
 
 // alertEpisodeDocumentsMateriallyEqual reports whether two registry documents
 // carry identical durable state (scopes, coverage posture, source statuses, and
-// episode records), ignoring volatile idle-heartbeat timestamps and counters.
+// episode records). Observation clocks, input cursors and counters are not
+// material, and neither is LastObservationFingerprint, which hashes those
+// clocks: each field it covers besides them is compared here by itself.
 func alertEpisodeDocumentsMateriallyEqual(a, b alertEpisodeRegistryDocument) bool {
 	if a.Version != b.Version || a.NextOccurrenceSequence != b.NextOccurrenceSequence || len(a.Scopes) != len(b.Scopes) {
 		return false
@@ -598,7 +605,7 @@ func alertEpisodeDocumentsMateriallyEqual(a, b alertEpisodeRegistryDocument) boo
 				ea.EvidenceHealth != eb.EvidenceHealth || ea.Destination != eb.Destination ||
 				!ea.StateChangedAt.Equal(eb.StateChangedAt) || ea.PolicyFingerprint != eb.PolicyFingerprint ||
 				ea.ProducerDecisionReason != eb.ProducerDecisionReason || ea.RegistryDecisionReason != eb.RegistryDecisionReason ||
-				ea.LastObservationFingerprint != eb.LastObservationFingerprint || ea.LastEscalationFingerprint != eb.LastEscalationFingerprint ||
+				ea.LastEscalationFingerprint != eb.LastEscalationFingerprint ||
 				ea.EmitRecovered != eb.EmitRecovered {
 				return false
 			}
