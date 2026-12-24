@@ -20,6 +20,7 @@ type AgentCommandTier string
 const (
 	TierReadAllow      AgentCommandTier = "read-allow"
 	TierLocalLifecycle AgentCommandTier = "local-lifecycle"
+	TierLocalPrompt    AgentCommandTier = "local-prompt"
 	TierStagingPrompt  AgentCommandTier = "staging-prompt"
 	TierBrokerPrompt   AgentCommandTier = "broker-prompt"
 	TierHumanForbidden AgentCommandTier = "human-forbidden"
@@ -55,6 +56,8 @@ func ClassifyCatalogCommand(noun, sub string, guard cli.GuardClass) (AgentComman
 		"policy default", "policy ensure",
 		"proposals veto":
 		return TierLocalLifecycle, nil
+	case "app devices prune":
+		return TierLocalPrompt, nil
 	case "version":
 		return TierReadAllow, nil
 	}
@@ -67,8 +70,9 @@ func ClassifyCatalogCommand(noun, sub string, guard cli.GuardClass) (AgentComman
 // ClaudeReadAllowPatterns derives the exact Claude Code `permissions.allow`
 // and SKILL.md `allowed-tools` Bash patterns from cli.Catalog().
 // Commands that carry write subcommands emit explicit read-only subcommand
-// patterns (and `rules` emits exact flag patterns so `Bash(canary rules*)`
-// can never allow `canary rules policy set|reset`).
+// patterns. `rules` and `app devices` emit exact ones, because a write stands
+// below the same words: `Bash(canary rules*)` would allow `canary rules policy
+// set|reset`, and `Bash(canary app devices*)` would allow `prune`.
 func ClaudeReadAllowPatterns() ([]string, error) {
 	var out []string
 	for _, spec := range cli.Catalog() {
@@ -123,6 +127,10 @@ func ClaudeReadAllowPatterns() ([]string, error) {
 			// when a preview calls the broker, matching existing skill posture.
 			if (spec.Name == "order" || spec.Name == "proposals" || spec.Name == "opportunities") &&
 				(sub.Name == "preview" || sub.Name == "prepare" || sub.Name == "prepare-bundle") {
+				continue
+			}
+			if spec.Name == "app" && sub.Name == "devices" {
+				out = append(out, "Bash(canary app devices)", "Bash(canary app devices --json)")
 				continue
 			}
 			out = append(out, fmt.Sprintf("Bash(canary %s %s*)", spec.Name, sub.Name))
@@ -501,6 +509,17 @@ prefix_rule(
 		quoteStarlarkList(subs("opportunities", TierBrokerPrompt)),
 		quoteStarlarkList(subs("staging", TierStagingPrompt)),
 	)
+
+	sb.WriteString(`
+prefix_rule(
+    pattern = ["canary", "app", "devices", "prune"],
+    decision = "prompt",
+    justification = "Pruning revokes paired phone grants on the local app host; require a current-turn user decision.",
+    match = [
+        "canary app devices prune --keep-days 30 --json",
+    ],
+)
+`)
 
 	policyForbidden := subs("policy", TierHumanForbidden)
 	slices.Sort(policyForbidden)

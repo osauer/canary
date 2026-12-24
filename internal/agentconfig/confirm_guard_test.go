@@ -24,6 +24,7 @@ import (
 // catalogue, so a confirm-class command added later fails here until someone
 // decides how agents meet it.
 var hookExempt = map[string]string{
+	"app devices prune":                "revokes idle phone grants on the local app host and reaches no broker: the skill does not pre-approve it, so Claude Code asks, and the Codex rules prompt",
 	"opportunities reconcile-exercise": "human terminal only: the CLI refuses every other origin",
 	"policy capital-event":             "human terminal only: the daemon accepts policy writes from human origins only",
 	"policy correct-peak":              "human terminal only: the daemon accepts policy writes from human origins only",
@@ -246,6 +247,63 @@ func TestConfirmCommandsPromptInCodex(t *testing.T) {
 		}
 		if got.Decision != "forbidden" {
 			t.Errorf("Codex decides %q for Rulebook policy edit %q; want forbidden", got.Decision, line)
+		}
+	}
+}
+
+// allowedTools reads the Bash patterns the plugin's skill and the example
+// settings approve ahead of time.
+func allowedTools(t *testing.T) map[string][]string {
+	t.Helper()
+	skill, err := os.ReadFile(repoPath("claude-plugin", "skills", "canary", "SKILL.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string][]string{}
+	for line := range strings.SplitSeq(string(skill), "\n") {
+		if pattern, ok := strings.CutPrefix(line, "  - Bash("); ok {
+			out["SKILL.md"] = append(out["SKILL.md"], strings.TrimSuffix(pattern, ")"))
+		}
+	}
+	raw, err := os.ReadFile(repoPath("examples", "canary.settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var settings struct {
+		Permissions struct {
+			Allow []string `json:"allow"`
+		} `json:"permissions"`
+	}
+	if err := json.Unmarshal(raw, &settings); err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range settings.Permissions.Allow {
+		if pattern, ok := strings.CutPrefix(entry, "Bash("); ok {
+			out["canary.settings.json"] = append(out["canary.settings.json"], strings.TrimSuffix(pattern, ")"))
+		}
+	}
+	return out
+}
+
+// A pattern ending in * approves every command that starts with it, so a
+// read's pattern must not run on into a write below the same words.
+func TestNoPreApprovalCoversAConfirmCommand(t *testing.T) {
+	lines := slices.Clone(ownerPolicyWrites)
+	for _, c := range confirmCommands() {
+		lines = append(lines, "canary "+c)
+	}
+	approved := allowedTools(t)
+	if len(approved) != 2 {
+		t.Fatalf("read the approvals of %d files, want 2", len(approved))
+	}
+	for source, patterns := range approved {
+		for _, pattern := range patterns {
+			prefix, open := strings.CutSuffix(pattern, "*")
+			for _, line := range lines {
+				if line == pattern || open && strings.HasPrefix(line, prefix) {
+					t.Errorf("%s approves %q ahead of time through Bash(%s)", source, line, pattern)
+				}
+			}
 		}
 	}
 }

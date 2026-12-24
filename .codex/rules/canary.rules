@@ -206,6 +206,15 @@ prefix_rule(
 )
 
 prefix_rule(
+    pattern = ["canary", "app", "devices", "prune"],
+    decision = "prompt",
+    justification = "Pruning revokes paired phone grants on the local app host; require a current-turn user decision.",
+    match = [
+        "canary app devices prune --keep-days 30 --json",
+    ],
+)
+
+prefix_rule(
     pattern = ["canary", "restart"],
     decision = "allow",
     justification = "The repo requires a CLI restart after installing daemon/CLI changes.",

@@ -1192,6 +1192,7 @@ canary app pair
 | `pair` | `local` |
 | `serve` | `local` |
 | `devices` | `read-only` |
+| `devices prune` | `confirm` |
 | `status` | `read-only` |
 | `push-test` | `local` |
 | `restart` | `confirm` |
