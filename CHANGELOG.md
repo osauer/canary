@@ -6,15 +6,17 @@ All notable changes to this project are documented here. The project adheres to 
 
 ### What's new
 
-- Go programs that use the `pkg/ibkr` library can send a short stock sale with a buy stop attached. The library does not check that shares can be borrowed or what they cost. IBKR starts the stop only once the sale has filled completely, so a partly filled short has no working stop. The `canary` command, the app and the AI assistant tools still open no short positions. This has been tested against the simulator only, not with a live order.
-- The simulator for Go programs now handles short positions, shares to borrow, the borrow fee and margin. It refuses an order that the account's margin cannot carry.
+- Go programs built with `-tags trading` can use the `pkg/ibkr` library to send a day limit short sale of a stock with a buy stop above it. The library does not check that the account is flat, that shares can be borrowed or what they cost. By IBKR's documentation the stop starts only once the sale has filled completely, so a partly filled short has no working stop. This has been tested against the simulator only, not with a live order.
+- This release adds no short selling to the `canary` command, the app or the AI assistant tools. They open a short only where your own order limits already allow it, which is off by default.
+- The `pkg/ibkr/twssim` simulator now handles futures. It lists the micro index futures MES, MNQ and M2K, needs margin instead of the full price, settles gains into cash at the end of the day, and can expire a contract. Canary's index hedge has been run against it from plan to buy-back; it had never been tested this way before. No hedge has been sent to a live account.
+- The simulator also handles short positions, the shares left to borrow, the borrow fee as a figure to read, and margin. It refuses an order that the account's margin cannot carry, and a test can set the margin of one contract. It does not charge borrow fees, interest or dividends.
 
 ### Fixed
 
-- If IBKR refused a change to a working order, or its cancellation, Canary could show the order as rejected and closed although it was still working at IBKR. The order now stays open and is marked for checking until IBKR reports its state. Nothing you relied on changed.
-- If IBKR answered a new order with an error very quickly, Canary could show the order as still being submitted. It is now marked for checking. Nothing you relied on changed.
-- Memory use could jump by gigabytes when a new broker statement arrived, and grew with the number of statements kept. Rows that several statements repeat are now kept in memory once. What is stored has not changed.
-- Accounts with a long order history used much more memory than needed, and each full read of that history was slow. Repeated order messages are now kept once, and only new ones are read.
+- If IBKR refused a change to a working order, or its cancellation, Canary could show the order as rejected and closed although it was still working at IBKR. The order now stays open and is shown as `unknown_reconcile_required` until IBKR reports its state. Until then Canary cannot change or cancel it; use TWS if it is urgent.
+- If IBKR very quickly answered a new order with an error that does not end it, Canary could show the order as pending. It is now shown as `unknown_reconcile_required`.
+- Memory use could jump by gigabytes when a new broker statement arrived, and grew with the number of statements kept. Trades and exchange rates that several statements repeat are now kept in memory once. What is stored has not changed.
+- Accounts with a long order history used much more memory than needed, and every full read of that history was slow. Identical order updates are now held in memory once, and each read loads only new ones. What is stored has not changed.
 - The `pkg/ibkr` library treated a short sale that was waiting for shares to borrow as rejected, although IBKR could still fill it. It now keeps following the order.
 
 ## v4.5.0 — 2026-12-23 20:35 CET

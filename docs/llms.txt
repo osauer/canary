@@ -84,11 +84,11 @@ Local Go daemon, stdio MCP server (`canary mcp`), JSON CLI (`canary`), paired ap
 
 ## Recent releases
 
-Version 4.6 keeps a working order open when IBKR refuses a change to it, uses
-much less memory for broker statements and order history, and lets Go programs
-that use `pkg/ibkr` send a short stock sale with a buy stop attached. The
-simulator now handles short positions, borrowing and margin. The CLI, the app
-and the MCP tools still open no short positions.
+Version 4.6 keeps a working order open when IBKR refuses a change to it and
+uses much less memory for broker statements and order history. Go programs that
+use `pkg/ibkr` can send a short stock sale with a buy stop attached. The
+simulator `twssim` now handles futures, short positions, borrowing and margin.
+The release adds no short selling to the CLI, the app or the MCP tools.
 
 Version 4.5 shows, for most US-listed holdings without a current earnings date,
 when the next results are expected, estimated from past SEC filings. An
