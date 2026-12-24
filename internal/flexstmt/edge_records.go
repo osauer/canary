@@ -316,15 +316,15 @@ func (v *xmlFXRate) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 	return d.Skip()
 }
 
-func parseEdgeRecords(ctx context.Context, data []byte, statements []Statement) error {
+func parseEdgeRecords(ctx context.Context, report document, statements []Statement) error {
 	var doc xmlEdgeResponse
-	if err := unmarshalContext(ctx, data, &doc); err != nil {
+	if err := report.unmarshal(ctx, &doc); err != nil {
 		return fmt.Errorf("parse edge flex records: %w", err)
 	}
 	if len(doc.Statements) != len(statements) {
 		return fmt.Errorf("edge flex statement count mismatch")
 	}
-	coverage, optionalCoverage, err := inspectCoverage(ctx, data)
+	coverage, optionalCoverage, err := inspectCoverage(ctx, report)
 	if err != nil {
 		return err
 	}
@@ -565,7 +565,7 @@ func parseFXRates(raw xmlEdgeStatement, st *Statement) error {
 	return nil
 }
 
-func inspectCoverage(ctx context.Context, data []byte) ([]SectionCoverage, []SectionCoverage, error) {
+func inspectCoverage(ctx context.Context, report document) ([]SectionCoverage, []SectionCoverage, error) {
 	manifest := CanonicalQueryManifest()
 	optional := OptionalQueryManifest()
 	total := len(manifest) + len(optional)
@@ -587,7 +587,7 @@ func inspectCoverage(ctx context.Context, data []byte) ([]SectionCoverage, []Sec
 	for i := range observed {
 		observed[i] = make(map[string]struct{})
 	}
-	dec := xml.NewDecoder(contextReader{ctx, strings.NewReader(string(data))})
+	dec := report.decoder(ctx)
 	for {
 		tok, err := dec.Token()
 		if err != nil {

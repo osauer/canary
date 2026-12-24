@@ -70,7 +70,7 @@ type financingNode struct {
 
 func (n financingNode) text(key string) string { return (fxNode{Attrs: n.Attrs}).text(key) }
 
-func parseFinancing(ctx context.Context, data []byte, statements []Statement) {
+func parseFinancing(ctx context.Context, report document, statements []Statement) {
 	var doc struct {
 		Statements []struct {
 			Loans      *financingSection `xml:"SLBOpenContracts"`
@@ -79,7 +79,7 @@ func parseFinancing(ctx context.Context, data []byte, statements []Statement) {
 			Equity     *financingSection `xml:"EquitySummaryInBase"`
 		} `xml:"FlexStatements>FlexStatement"`
 	}
-	if unmarshalContext(ctx, data, &doc) != nil || len(doc.Statements) != len(statements) {
+	if report.unmarshal(ctx, &doc) != nil || len(doc.Statements) != len(statements) {
 		return
 	}
 	for i, raw := range doc.Statements {

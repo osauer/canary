@@ -4,6 +4,7 @@
 package flexstmt
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -189,16 +190,15 @@ func ParseContext(ctx context.Context, data []byte) ([]Statement, error) {
 		return nil, ctx.Err()
 	}
 	defer func() { <-parseSlot }()
-	return parseContext(ctx, data)
+	return parseDocument(ctx, lexDocument(ctx, data))
 }
 
-func parseContext(ctx context.Context, data []byte) ([]Statement, error) {
-	trimmed := strings.TrimSpace(string(data))
-	if strings.Contains(trimmed, "<FlexStatementResponse") {
+func parseDocument(ctx context.Context, report document) ([]Statement, error) {
+	if bytes.Contains(report.data, []byte("<FlexStatementResponse")) {
 		return nil, fmt.Errorf("flex service envelope, not a statement (fetch not complete or errored)")
 	}
 	var doc xmlFlexQueryResponse
-	if err := unmarshalContext(ctx, data, &doc); err != nil {
+	if err := report.unmarshal(ctx, &doc); err != nil {
 		return nil, fmt.Errorf("parse flex statement: %w", err)
 	}
 	if len(doc.Statements) == 0 {
@@ -305,13 +305,13 @@ func parseContext(ctx context.Context, data []byte) ([]Statement, error) {
 		}
 		out = append(out, st)
 	}
-	if err := parseEdgeRecords(ctx, data, out); err != nil {
+	if err := parseEdgeRecords(ctx, report, out); err != nil {
 		return nil, err
 	}
-	parseCashBalances(ctx, data, out)
-	parseFXSnapshots(ctx, data, out)
-	parseFinancing(ctx, data, out)
-	parseInterestTiers(ctx, data, out)
+	parseCashBalances(ctx, report, out)
+	parseFXSnapshots(ctx, report, out)
+	parseFinancing(ctx, report, out)
+	parseInterestTiers(ctx, report, out)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

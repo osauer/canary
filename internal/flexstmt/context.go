@@ -4,9 +4,7 @@
 package flexstmt
 
 import (
-	"bytes"
 	"context"
-	"encoding/xml"
 	"io"
 )
 
@@ -24,7 +22,4 @@ func (r contextReader) Read(p []byte) (int, error) {
 		return 0, err
 	}
 	return r.reader.Read(p)
-}
-func unmarshalContext(ctx context.Context, data []byte, out any) error {
-	return xml.NewDecoder(contextReader{ctx, bytes.NewReader(data)}).Decode(out)
 }
