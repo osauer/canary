@@ -17,6 +17,8 @@ var (
 	// errBrokerSessionChanged: the broker session a review or an order was
 	// bound to ended.
 	errBrokerSessionChanged = ibkrlib.ErrSessionChanged
+	// errOrderWritesNotBuilt: this build has no order writes at all.
+	errOrderWritesNotBuilt = errors.New("order writes are not in this build")
 	// errPreviewTokenExpired: the reviewed order is past its time.
 	errPreviewTokenExpired = errors.New("order preview token expired")
 	// errOrderJournalAbsent: this daemon keeps no order journal, so it has
@@ -73,20 +75,23 @@ func refusalDetail(code string, err error) (reason string, blockers []rpc.Tradin
 	} else if refused, ok := errors.AsType[*tradingRefusal](err); ok {
 		blockers = refused.blockers
 	}
+	blockers = append([]rpc.TradingBlocker(nil), blockers...)
+	if code == rpc.CodeTradingDisabled && errors.Is(err, errTradingFrozen) {
+		// A freeze set during admission also raises the changed-controls gate.
+		return tradingFrozenBlockerCode, blockers
+	}
 	if len(blockers) > 0 {
-		return blockers[0].Code, append([]rpc.TradingBlocker(nil), blockers...)
+		return blockers[0].Code, blockers
 	}
 	if code != rpc.CodeTradingDisabled {
 		return "", nil
 	}
 	switch {
-	case errors.Is(err, errTradingFrozen):
-		return tradingFrozenBlockerCode, nil
 	case errors.Is(err, errBrokerSessionChanged):
 		return previewBrokerSessionChangedCode, nil
 	case errors.Is(err, errPreviewTokenExpired):
 		return refusalReasonTokenExpired, nil
-	case err == ErrTradingDisabled:
+	case err == ErrTradingDisabled, errors.Is(err, errOrderWritesNotBuilt):
 		return refusalReasonTradingDisabled, nil
 	}
 	return refusalReasonRefused, nil

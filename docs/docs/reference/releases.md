@@ -137,7 +137,7 @@ tool names, configuration, policy files and stored state keep their names and
 places. [Updating](../start/updating.md#moving-to-a-new-major-version) has the
 steps, and the way back to v4.6.2.
 
-Three things can affect a script or an AI assistant:
+These changes can affect a script or an AI assistant:
 
 - **Account amounts can be `null`.** `canary account --json` and the MCP tool
   `canary_account` wrote `0` for an amount IBKR did not send. They now write
@@ -150,6 +150,16 @@ Three things can affect a script or an AI assistant:
 - **MCP tools refuse arguments they do not document.** Unknown arguments were
   ignored; a misspelt `review_only` therefore staged the order. The refusal
   names the argument and the accepted ones.
+
+- **A refused change leaves the order open.** Where v4 could show a working
+  order as `rejected` after IBKR refused a change to it, v5 shows
+  `unknown_reconcile_required` until IBKR reports the order's state.
+- **Raising a TWS order is held to your limits.** `canary order tws-modify`
+  can now be refused with `order_risk_limit` when the change raises the value
+  left to fill.
+- **The app's local controls want a local address.** A script that calls the
+  app host itself, for example to start a pairing, must address it as
+  `localhost` or by IP address, not by the machine's name.
 
 ### Go programs
 

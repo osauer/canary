@@ -18,7 +18,8 @@ const orderWritesAvailable = false
 // errStandardBuildWrite is the refusal of every direct order write in the
 // standard build. Preview stays available; the token it mints cannot be
 // submitted from this build.
-var errStandardBuildWrite = fmt.Errorf("%w: order writes are unavailable in this standard build; previews work, and placing, changing or cancelling an order needs the trading build", ErrTradingDisabled)
+var errStandardBuildWrite error = &tradingRefusal{cause: errOrderWritesNotBuilt,
+	err: fmt.Errorf("%w: order writes are unavailable in this standard build; previews work, and placing, changing or cancelling an order needs the trading build", ErrTradingDisabled)}
 
 func (s *Server) handleOrderPlace(_ context.Context, _ *rpc.Request) (*rpc.OrderPlaceResult, error) {
 	return nil, errStandardBuildWrite

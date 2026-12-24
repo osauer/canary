@@ -28,6 +28,7 @@ func TestARefusalNamesItsReason(t *testing.T) {
 		{"gates", tradingBlockersError(gates), rpc.CodeTradingDisabled, "account_mismatch", 2},
 		{"gates, wrapped", fmt.Errorf("place: %w", tradingBlockersError(gates)), rpc.CodeTradingDisabled, "account_mismatch", 2},
 		{"freeze", tradingBlockersError(frozen), rpc.CodeTradingDisabled, tradingFrozenBlockerCode, 1},
+		{"freeze during admission", tradingBlockersError([]rpc.TradingBlocker{{Code: tradingControlsChangedBlockerCode, Message: "controls changed"}, frozen[0]}), rpc.CodeTradingDisabled, tradingFrozenBlockerCode, 2},
 		{"freeze at the wire", fmt.Errorf("%w: %w", ErrTradingDisabled, errTradingFrozen), rpc.CodeTradingDisabled, tradingFrozenBlockerCode, 0},
 		{"session changed", brokerSessionChangedError("during contract resolution"), rpc.CodeTradingDisabled, "broker_session_changed", 0},
 		{"session changed in the library", keepSessionChange(fmt.Errorf("%w: exact contract resolution failed", ErrTradingDisabled), fmt.Errorf("%w before contract resolution", ibkrlib.ErrSessionChanged)), rpc.CodeTradingDisabled, "broker_session_changed", 0},

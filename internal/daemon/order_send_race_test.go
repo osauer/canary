@@ -152,8 +152,12 @@ func TestAChangeRefusedAfterItsEchoKeepsTheOrderOpen(t *testing.T) {
 	change := []orderJournalEvent{review[0], review[1], event(orderJournalEventModifyRequested, "b", corestore.ActionModify, 60, 51), event(orderJournalEventSendCompleted, "b", corestore.ActionModify, 60, 51)}
 	unsent := event(orderJournalEventSendError, "b", corestore.ActionModify, 60, 51)
 	unsent.SendDisposition = ibkrlib.SendDispositionDefinitelyUnsent
+	early := status("Submitted") // a fill reported before the change is answered
+	early.Filled, early.Remaining = 10, 90
 	partial := status("Submitted")
 	partial.Filled, partial.Remaining = 10, 50
+	second := []orderJournalEvent{event(orderJournalEventModifyRequested, "c", corestore.ActionModify, 40, 52), event(orderJournalEventSendCompleted, "c", corestore.ActionModify, 40, 52)}
+	cancel := []orderJournalEvent{event(orderJournalEventCancelRequested, "d", corestore.ActionCancel, 0, 0), event(orderJournalEventSendCompleted, "d", corestore.ActionCancel, 0, 0)}
 
 	for _, tc := range []struct {
 		name      string
@@ -165,7 +169,9 @@ func TestAChangeRefusedAfterItsEchoKeepsTheOrderOpen(t *testing.T) {
 	}{
 		{"echo then refusal", slices.Concat(place, change, []orderJournalEvent{working(60, 51), refused}), true, rpc.OrderLifecycleUnknownReconcileRequired, 50, 100},
 		{"repeated refusal", slices.Concat(place, change, []orderJournalEvent{working(60, 51), refused, refused}), true, rpc.OrderLifecycleUnknownReconcileRequired, 50, 100},
-		{"a fill in between stays", slices.Concat(place, change, []orderJournalEvent{working(60, 51), partial, refused}), true, rpc.OrderLifecycleUnknownReconcileRequired, 50, 90},
+		{"a fill in between stays", slices.Concat(place, change, []orderJournalEvent{early, refused}), true, rpc.OrderLifecycleUnknownReconcileRequired, 50, 90},
+		{"two changes, both refused", slices.Concat(place, change, second, []orderJournalEvent{refused, refused}), true, rpc.OrderLifecycleUnknownReconcileRequired, 50, 100},
+		{"never working, a cancel sent", slices.Concat(place[:2], []orderJournalEvent{status("PendingSubmit")}, cancel, []orderJournalEvent{ownRefusal}), false, rpc.OrderLifecycleRejected, 50, 0},
 		{"then reported working", slices.Concat(place, change, []orderJournalEvent{working(60, 51), refused, working(100, 50)}), true, rpc.OrderLifecycleSubmitted, 50, 100},
 		{"then cancelled", slices.Concat(place, change, []orderJournalEvent{working(60, 51), refused, status("Cancelled")}), false, rpc.OrderLifecycleCancelled, 50, 100},
 		{"then no longer listed", slices.Concat(place, change, []orderJournalEvent{working(60, 51), refused, event(orderJournalEventReconciledAbsent, "", "", 0, 0)}), false, rpc.OrderLifecycleClosedReconciled, 50, 100},
@@ -195,5 +201,33 @@ func TestAChangeRefusedAfterItsEchoKeepsTheOrderOpen(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Once an order has filled on a change's repeated terms the change is in
+// force: a rejection that arrives later leaves the order to check, on those
+// terms.
+func TestAFilledChangeIsNotUndoneByALateRejection(t *testing.T) {
+	t.Parallel()
+	base := time.Date(2026, 12, 1, 15, 0, 0, 0, time.UTC)
+	event := func(kind, attempt string, action corestore.ActionKind, quantity, limit float64) orderJournalEvent {
+		return orderJournalEvent{Type: kind, OrderRef: "ref1", ReservedOrderID: 42, ClientID: 15, Account: "U1234567", Endpoint: "127.0.0.1:4001", Mode: "live",
+			Symbol: "SYNA", SecType: "STK", ConID: 900001, Action: "BUY", OrderType: "LMT", TIF: "GTC", Quantity: quantity, LimitPrice: limit, AttemptID: attempt, ActionKind: action}
+	}
+	working := func(limit, filled float64) orderJournalEvent {
+		e := event(orderJournalEventBrokerAcknowledged, "", "", 100, limit)
+		e.Status, e.Filled, e.Remaining, e.SendState = "Submitted", filled, 100-filled, orderSendStateBrokerAcknowledged
+		return e
+	}
+	refused := event(orderJournalEventBrokerError, "", "", 0, 0)
+	refused.ErrorCode, refused.Status = 201, "Rejected"
+	events := []orderJournalEvent{event(orderJournalEventSendAttempted, "a", corestore.ActionPlace, 100, 50), event(orderJournalEventSendCompleted, "a", corestore.ActionPlace, 100, 50), working(50, 0),
+		event(orderJournalEventModifyRequested, "b", corestore.ActionModify, 100, 60), event(orderJournalEventSendCompleted, "b", corestore.ActionModify, 100, 60), working(60, 0), working(60, 20), refused}
+	for i := range events {
+		events[i].At = base.Add(time.Duration(i) * time.Second)
+	}
+	v := buildOrderViews(events)[0]
+	if !v.Open || v.LifecycleStatus != rpc.OrderLifecycleUnknownReconcileRequired || v.LimitPrice != 60 || v.Filled != 20 || v.Remaining != 80 {
+		t.Fatalf("open=%v %s limit %g filled %g remaining %g; want open, to check, 60, 20, 80", v.Open, v.LifecycleStatus, v.LimitPrice, v.Filled, v.Remaining)
 	}
 }

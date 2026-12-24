@@ -54,6 +54,7 @@ type orderAttemptFold struct {
 	uncertain  bool
 	unsent     bool // proven never to have reached the broker
 	refused    bool // answered by a broker rejection
+	taken      bool // the order filled after the broker repeated the change's terms
 }
 
 type orderViewFold struct {
@@ -176,7 +177,7 @@ func (f *orderViewFold) merge(ev orderJournalEvent) {
 		// order needs a check and stays open, on the terms it had before the
 		// change, for what the broker says next.
 		terms := f.view
-		if attempt.action == corestore.ActionModify && !attempt.refused {
+		if attempt.action == corestore.ActionModify && !attempt.refused && !attempt.taken {
 			terms = attempt.before
 		}
 		f.view.LastEvent = attempt.intent.Type
@@ -186,6 +187,11 @@ func (f *orderViewFold) merge(ev orderJournalEvent) {
 		f.last = ev
 		attempt.resolved, attempt.refused = true, true
 		return
+	}
+	if ev.Filled > f.view.Filled {
+		for _, attempt := range f.attempts {
+			attempt.taken = attempt.taken || attempt.action == corestore.ActionModify && attempt.resolved && !attempt.refused
+		}
 	}
 	mergeOrderJournalEventIntoView(&f.view, ev)
 	f.last = ev
@@ -201,8 +207,14 @@ func (f *orderViewFold) merge(ev orderJournalEvent) {
 		}
 		return
 	}
-	if ev.Type == orderJournalEventBrokerAcknowledged || ev.Type == orderJournalEventStatusUpdated {
+	switch {
+	case ev.Type == orderJournalEventBrokerAcknowledged:
 		f.worked = true
+	case ev.Type == orderJournalEventStatusUpdated:
+		switch mapOrderJournalLifecycleStatus(ev) {
+		case rpc.OrderLifecyclePreSubmitted, rpc.OrderLifecycleSubmitted, rpc.OrderLifecyclePartiallyFilled:
+			f.worked = true
+		}
 	}
 	if ev.Type == orderJournalEventBrokerAcknowledged {
 		f.resolveAttempts(corestore.ActionPlace)
@@ -215,11 +227,12 @@ func (f *orderViewFold) merge(ev orderJournalEvent) {
 }
 
 // refusedChange returns the change or cancel a broker rejection answers: the
-// latest one sent for an order the broker had reported working. The broker can
-// repeat a change's new terms in an openOrder and refuse it afterwards, so an
-// acknowledged change counts too. A rejection code alone never ends such an
-// order; a final status, a cancellation or its absence from the broker's list
-// of open orders does. Any other rejection is the order's own.
+// latest one still unanswered for an order the broker had reported working,
+// else the latest one sent. The broker can repeat a change's new terms in an
+// openOrder and refuse it afterwards, so an acknowledged change counts too. A
+// rejection code alone never ends such an order; a final status, a
+// cancellation or its absence from the broker's list of open orders does. Any
+// other rejection is the order's own.
 func (f *orderViewFold) refusedChange(ev orderJournalEvent) *orderAttemptFold {
 	if !f.worked || ev.Type != orderJournalEventBrokerError || mapBrokerErrorLifecycleStatus(ev.ErrorCode, ev.Status) != rpc.OrderLifecycleRejected {
 		return nil
@@ -228,7 +241,10 @@ func (f *orderViewFold) refusedChange(ev orderJournalEvent) *orderAttemptFold {
 	for _, attempt := range f.attempts {
 		switch attempt.action {
 		case corestore.ActionModify, corestore.ActionCancel, corestore.ActionSmokeCleanup:
-			if !attempt.unsent && (latest == nil || attempt.seq > latest.seq) {
+			if attempt.unsent {
+				continue
+			}
+			if latest == nil || attempt.resolved != latest.resolved && !attempt.resolved || attempt.resolved == latest.resolved && attempt.seq > latest.seq {
 				latest = attempt
 			}
 		}
@@ -254,6 +270,12 @@ func (f *orderViewFold) resolveMatchingModifyAttempt(ack orderJournalEvent) {
 		}
 		attempt.resolved = true
 		attempt.uncertain = false
+		// A change sent before this one no longer waits for an answer.
+		for _, earlier := range f.attempts {
+			if earlier.action == corestore.ActionModify && earlier.seq < attempt.seq {
+				earlier.resolved, earlier.uncertain = true, false
+			}
+		}
 	}
 }
 
