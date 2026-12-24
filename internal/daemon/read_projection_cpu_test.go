@@ -18,6 +18,7 @@ import (
 func uncachedOrderReadAllocations(t *testing.T, s *Server) float64 {
 	t.Helper()
 	return testing.AllocsPerRun(1, func() {
+		s.orders.orderJournal.history = orderJournalHistory{}
 		events, err := s.orders.orderJournal.LoadEvents(0)
 		if err != nil {
 			t.Fatal(err)

@@ -59,6 +59,9 @@ type orderJournalStore struct {
 	// commit outside it; ordinary journal writers take the read side.
 	evidenceMu sync.RWMutex
 	authority  *corestore.Store
+
+	historyMu sync.Mutex
+	history   orderJournalHistory
 }
 
 type orderJournalEvent struct {
@@ -304,57 +307,75 @@ func (s *orderJournalStore) AuthorityHead() (corestore.AuthorityHead, error) {
 	return store.AuthorityHead(context.Background())
 }
 
+// LoadEvents returns the latest limit order events, or all of them for 0, in
+// order. The caller owns the slice; what an event points to is shared with
+// other readers and is never edited.
 func (s *orderJournalStore) LoadEvents(limit int) ([]orderJournalEvent, error) {
-	events, _, err := s.loadEventsAfter(0)
+	history, err := s.readHistory(context.Background())
 	if err != nil {
 		return nil, err
 	}
-	if limit > 0 && len(events) > limit {
-		events = append([]orderJournalEvent(nil), events[len(events)-limit:]...)
+	rows := history.rows
+	if limit > 0 && len(rows) > limit {
+		rows = rows[len(rows)-limit:]
 	}
-	return events, nil
+	return journalEventsOf(rows), nil
 }
 
-// loadEventsAfter decodes the order events after event sequence after, in
-// order, and returns the last sequence read (after itself when none).
-func (s *orderJournalStore) loadEventsAfter(after int64) ([]orderJournalEvent, int64, error) {
-	events := []orderJournalEvent{}
-	last, err := s.eachEventAfter(after, func(ev orderJournalEvent) { events = append(events, ev) })
-	if err != nil {
-		return nil, last, err
-	}
-	return events, last, nil
+// orderJournalHistory is the order events decoded so far from one store and
+// authority epoch.
+type orderJournalHistory struct {
+	store *corestore.Store
+	epoch string
+	rows  []timedRow[orderJournalEvent]
+	seq   int64
+	// origin is made anew whenever the events are decoded from the start, so a
+	// reader that folded some of them can tell a longer history from another.
+	origin *historyOrigin
 }
 
-// eachEventAfter hands take every order event after event sequence after, in
-// order, and returns the last sequence read (after itself when none). It
-// decodes one page at a time, so a long journal is never in memory as stored
-// rows; on an error take may have seen part of it.
-func (s *orderJournalStore) eachEventAfter(after int64, take func(orderJournalEvent)) (int64, error) {
+// historyOrigin has a size, so no two origins share an address.
+type historyOrigin struct{ _ byte }
+
+// readHistory returns every order event the store holds now. The journal is
+// append-only within an authority epoch, so each read asks the store for the
+// events after the last one it decoded, and decodes only those.
+func (s *orderJournalStore) readHistory(ctx context.Context) (orderJournalHistory, error) {
 	store, err := s.coreStore()
 	if err != nil {
-		return after, err
+		return orderJournalHistory{}, err
 	}
+	s.historyMu.Lock()
+	defer s.historyMu.Unlock()
+	head, err := store.AuthorityHead(ctx)
+	if err != nil {
+		return orderJournalHistory{}, fmt.Errorf("read order authority head: %w", err)
+	}
+	next := s.history
+	if next.store != store || next.epoch != head.AuthorityEpoch || head.LastEventSeq < next.seq {
+		next = orderJournalHistory{store: store, epoch: head.AuthorityEpoch, origin: new(historyOrigin)}
+	}
+	// One page at a time, so a long journal is never in memory as stored rows.
 	const pageSize = 2_000
 	for {
-		page, err := store.LoadOrderEvents(context.Background(), corestore.OrderQuery{AfterEventSeq: after, Limit: pageSize})
+		page, err := store.LoadOrderEvents(ctx, corestore.OrderQuery{AfterEventSeq: next.seq, Limit: pageSize})
 		if err != nil {
-			return after, fmt.Errorf("load authoritative order events: %w", err)
+			return orderJournalHistory{}, fmt.Errorf("load authoritative order events: %w", err)
 		}
 		for _, record := range page {
 			ev, err := decodeCoreOrderEvent(record)
 			if err != nil {
-				return after, err
+				return orderJournalHistory{}, err
 			}
-			take(ev)
-		}
-		if len(page) > 0 {
-			after = page[len(page)-1].EventSeq
+			next.rows = appendJournalRow(next.rows, ev)
+			next.seq = record.EventSeq
 		}
 		if len(page) < pageSize {
-			return after, nil
+			break
 		}
 	}
+	s.history = next
+	return next, nil
 }
 
 // StagePreTransmit atomically consumes the global preview-token tombstone (if

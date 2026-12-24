@@ -4,6 +4,7 @@
 package daemon
 
 import (
+	"path/filepath"
 	"reflect"
 	"runtime"
 	"testing"
@@ -88,5 +89,60 @@ func TestRepeatedOrderRowsReadBackExactly(t *testing.T) {
 		if again := byKey.events(key); !reflect.DeepEqual(again, want) {
 			t.Fatal("one reader's edit reached the retained events")
 		}
+	}
+}
+
+// Orders, proposals and commitments each ask for the whole journal. Every one
+// of those reads once decoded it from the database again.
+func TestWholeJournalReadsDecodeOnlyWhatIsNew(t *testing.T) {
+	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
+	journal := srv.orders.orderJournal
+	events := repeatedOrderJournal(1000)
+	if err := journal.AppendAll(events); err != nil {
+		t.Fatal(err)
+	}
+	read := func(want int) []orderJournalEvent {
+		t.Helper()
+		got, err := journal.LoadEvents(0)
+		if err != nil || len(got) != want {
+			t.Fatalf("read %d events, want %d: %v", len(got), want, err)
+		}
+		return got
+	}
+	first := read(len(events))
+	if warm := testing.AllocsPerRun(3, func() { read(len(events)) }); warm > float64(len(events)) {
+		t.Fatalf("an unchanged journal of %d events costs %.0f allocations to read again", len(events), warm)
+	}
+
+	// An appended event is in the very next read, and a reader's own slice is
+	// not the retained journal.
+	first[1].Status = "edited"
+	last := events[len(events)-1]
+	last.At, last.Status, last.Filled = last.At.Add(time.Second), "Filled", 10
+	if err := journal.Append(last); err != nil {
+		t.Fatal(err)
+	}
+	again := read(len(events) + 1)
+	if again[1].Status != "Submitted" || again[len(again)-1].Status != "Filled" {
+		t.Fatalf("after an append: event 1 %q, newest %q", again[1].Status, again[len(again)-1].Status)
+	}
+	if tail, err := journal.LoadEvents(2); err != nil || len(tail) != 2 || tail[1].Status != "Filled" {
+		t.Fatalf("the latest two events: %+v, %v", tail, err)
+	}
+
+	// Another database is another journal, and a closed one is not readable.
+	other := openTestCoreStore(t, filepath.Join(privateTestDir(t), "daemon.db"))
+	if err := journal.UseCoreStore(other); err != nil {
+		t.Fatal(err)
+	}
+	read(0)
+	if views, _, err := srv.loadOrderViews(); err != nil || len(views) != 0 {
+		t.Fatalf("an empty journal shows %d orders: %v", len(views), err)
+	}
+	if err := other.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := journal.LoadEvents(0); err == nil {
+		t.Fatal("a journal whose database is closed still reads")
 	}
 }
