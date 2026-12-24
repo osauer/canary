@@ -13,6 +13,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -215,7 +216,7 @@ func buildRegimeDecisionLine(now time.Time, res *rpc.RegimeSnapshotResult, publi
 		V:                regimeDecisionLineVersion,
 		CurrencyPolicy:   rpc.RegimeCurrencyPolicyVersion,
 		TS:               now,
-		SessionKey:       regimecore.NYTradingSessionKey(regimecore.NYTime(now)),
+		SessionKey:       regimecore.NYTradingSessionKey(marketcal.NYTime(now)),
 		Fingerprint:      res.Fingerprint.Key,
 		SnapshotRevision: publication.Revision,
 		TapeSession:      res.TapeSessionState,

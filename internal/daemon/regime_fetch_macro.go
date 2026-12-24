@@ -12,6 +12,7 @@ import (
 	"github.com/osauer/canary/v5/internal/breadth/spx"
 	"github.com/osauer/canary/v5/internal/daemon/gammazero"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -322,7 +323,7 @@ func fetchRegimeGamma(ctx context.Context, s *Server) rpc.RegimeGammaZero {
 		// observation can exist until Monday. This closes the path where a
 		// 22:19-prior-evening cache confirmed "contemporaneous" stress.
 		if envelope.Result != nil && !envelope.Result.AsOf.IsZero() &&
-			regimecore.NYTradingSessionKey(regimecore.NYTime(envelope.Result.AsOf)) != regimecore.NYTradingSessionKey(regimecore.NYDateNow()) {
+			regimecore.NYTradingSessionKey(marketcal.NYTime(envelope.Result.AsOf)) != regimecore.NYTradingSessionKey(regimecore.NYDateNow()) {
 			out.Status = rpc.RegimeStatusStale
 		}
 		if envelope.Result != nil {

@@ -18,7 +18,6 @@ import (
 	"unicode"
 
 	"github.com/osauer/canary/v5/internal/daemon/markettape"
-	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -162,7 +161,7 @@ func validHistoryRange(open, high, low, close float64) bool {
 
 func historyRequestStart(p rpc.MarketHistoryParams, now time.Time) time.Time {
 	if p.Range == "1D" && usChartCalendar(p.Contract) {
-		last, current, ok := regimecore.LastCompletedMarketSessionWindow(now, marketcal.MarketUSEquity)
+		last, current, ok := marketcal.LastCompletedSession(now, marketcal.MarketUSEquity)
 		if ok {
 			day := last.Date
 			opens := current.Open
@@ -288,13 +287,13 @@ func historyRefreshDue(saved *storedMarketHistory, p rpc.MarketHistoryParams, no
 		}
 	}
 	if usChartCalendar(r.Contract) && r.Interval == "1 day" {
-		last, current, ok := regimecore.LastCompletedMarketSessionWindow(now.Add(-15*time.Minute), marketcal.MarketUSEquity)
+		last, current, ok := marketcal.LastCompletedSession(now.Add(-15*time.Minute), marketcal.MarketUSEquity)
 		if ok && !current.IsOpen && r.AsOf.After(last.Close.Add(15*time.Minute)) && r.End.Format("2006-01-02") >= last.Date {
 			return false
 		}
 	}
 	if usChartCalendar(r.Contract) && r.Interval != "1 day" {
-		last, current, ok := regimecore.LastCompletedMarketSessionWindow(now, marketcal.MarketUSEquity)
+		last, current, ok := marketcal.LastCompletedSession(now, marketcal.MarketUSEquity)
 		if ok {
 			finished, opens := last.Close, current.Open
 			if r.Contract.SecType == "STK" {

@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -175,7 +174,7 @@ func gammaQualityClosedSessionFreshnessGate(q *rpc.GammaSignalQuality, c *rpc.Ga
 		gammaQualityAddGate(q, rpc.GammaQualityGateFreshness, rpc.GammaQualityGateBlock, "compute timestamp is in the future")
 		return
 	}
-	completed, current, ok := regimecore.LastCompletedMarketSessionWindow(now, marketcal.MarketUSOptions)
+	completed, current, ok := marketcal.LastCompletedSession(now, marketcal.MarketUSOptions)
 	calendarVouched := ok && !completed.Open.IsZero()
 	if calendarVouched && current.NextOpen != nil && current.NextOpen.After(c.AsOf) {
 		q.MaxAgeSeconds = int64(current.NextOpen.Sub(c.AsOf).Seconds())

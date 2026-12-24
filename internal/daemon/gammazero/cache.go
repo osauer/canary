@@ -16,8 +16,8 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/gammastore"
-	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -1130,7 +1130,7 @@ func (c *gammaZeroCache) snapshotForScope(scope string, g *gammaComputation, now
 				env.ColdReasonCode = "closed_session_last_attempt_failed"
 				env.ColdReason = fmt.Sprintf(
 					"the last gamma attempt failed at %s and the regular U.S. options session is closed, so no automatic retry runs until it reopens",
-					regimecore.NYTime(started).Format("2006-01-02 15:04 MST"))
+					marketcal.NYTime(started).Format("2006-01-02 15:04 MST"))
 				env.ColdAction = gammaColdCacheAction
 			}
 			return env

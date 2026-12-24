@@ -363,7 +363,7 @@ func (s *Server) regimePublicationHealth(now time.Time, sources []regimeHealthSo
 	}
 	// Reuse the producer's pure schedule classifiers at read time. A
 	// cached not_due verdict cannot remain valid after its venue opens.
-	at := regimecore.NYTime(now)
+	at := marketcal.NYTime(now)
 	sources[0].cadence = regimecore.VIXTermCadenceClass(r, at)
 	sources[1].cadence = regimecore.VolOfVolCadenceClass(r, at)
 	sources[5].cadence = regimecore.USDJPYCadenceClass(r, at)
@@ -511,7 +511,7 @@ func (s *Server) applyRegimeSeriesRefusal(row *rpc.DataSourceHealth, id string, 
 		// Cboe's close is read and served only once VIX3M stops
 		// disseminating; in session the row runs on the gateway's ticks
 		// and a refusal of the close says nothing about them.
-		if !regimecore.VIX3MDisseminating(regimecore.NYTime(now)) {
+		if !regimecore.VIX3MDisseminating(marketcal.NYTime(now)) {
 			s.regime.regimeSeries.ApplyRefusal(row, now, "CBOE_VIX3M")
 		}
 	case "vvix":

@@ -28,3 +28,8 @@ func NewYork() *time.Location {
 	newYork.Store(loc)
 	return loc
 }
+
+// NYTime converts a timestamp to NY local time (UTC fallback).
+func NYTime(t time.Time) time.Time {
+	return t.In(NewYork())
+}

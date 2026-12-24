@@ -184,7 +184,7 @@ func (s *Server) populateStreaksWithStore(res *rpc.RegimeSnapshotResult, streaks
 	if res == nil {
 		return policies
 	}
-	now := regimecore.NYTime(res.AsOf)
+	now := marketcal.NYTime(res.AsOf)
 	if res.AsOf.IsZero() {
 		now = regimecore.NYDateNow()
 	}

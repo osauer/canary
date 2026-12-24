@@ -16,7 +16,6 @@ import (
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
-	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
@@ -726,7 +725,7 @@ func quoteHistoryValidUntil(market marketcal.Market, now time.Time) time.Time {
 	if market == "" {
 		return time.Time{}
 	}
-	last, current, ok := regimecore.LastCompletedMarketSessionWindow(now, market)
+	last, current, ok := marketcal.LastCompletedSession(now, market)
 	if !ok {
 		return time.Time{}
 	}

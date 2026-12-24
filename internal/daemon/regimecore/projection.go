@@ -10,6 +10,7 @@ import (
 	"maps"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -241,7 +242,7 @@ func streakEntriesDifferOnlyInLastValue(stored, derived map[string]StreakEntry) 
 
 func projectedRegimeStreakEntries(current map[string]StreakEntry, snapshot *rpc.RegimeSnapshotResult, publication SnapshotPublication) (map[string]StreakEntry, error) {
 	next := cloneStreakEntries(current)
-	lastSession := NYTradingSessionKey(NYTime(snapshot.AsOf))
+	lastSession := NYTradingSessionKey(marketcal.NYTime(snapshot.AsOf))
 	for _, indicator := range StreakIndicators {
 		key := indicator.Key()
 		_, meta, streak := DecisionRowView(snapshot, key)

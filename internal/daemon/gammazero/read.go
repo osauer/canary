@@ -18,7 +18,6 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/gammastore"
-	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -357,7 +356,7 @@ func gammaClassifySession(now time.Time) rpc.SessionClass {
 // the calendar cannot vouch for the window, the 24h wall clock is the
 // fallback bound.
 func gammaClosedSessionCacheStale(asOf, now time.Time) bool {
-	completed, _, ok := regimecore.LastCompletedMarketSessionWindow(now, marketcal.MarketUSOptions)
+	completed, _, ok := marketcal.LastCompletedSession(now, marketcal.MarketUSOptions)
 	return gammaClosedSessionCacheStaleAt(asOf, now, completed, ok && !completed.Open.IsZero())
 }
 
