@@ -1,5 +1,13 @@
 {
   "permissions": {
+    "ask": [
+      "mcp__canary__canary_staging_order",
+      "mcp__canary__canary_staging",
+      "mcp__Canary__canary_staging_order",
+      "mcp__Canary__canary_staging",
+      "mcp__plugin_canary_canary__canary_staging_order",
+      "mcp__plugin_canary_canary__canary_staging"
+    ],
     "deny": [
       "Bash(git reset --hard *)",
       "Bash(git clean *)",

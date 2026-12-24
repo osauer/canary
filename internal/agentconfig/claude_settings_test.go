@@ -13,12 +13,13 @@ import (
 )
 
 // Claude Code reads .claude/settings.json. It is kept small on purpose:
-// the broker hook, the git commands that would destroy another session's
-// work, and nothing else. Broker writes are
+// the broker hook, a prompt before the two staging tools, the git commands
+// that would destroy another session's work, and nothing else. Broker writes are
 // bounded by the daemon's own gates and the hook, not by prefix rules.
 
 type claudeSettings struct {
 	Permissions struct {
+		Ask  []string `json:"ask"`
 		Deny []string `json:"deny"`
 	} `json:"permissions"`
 	Hooks map[string][]struct {
@@ -83,6 +84,21 @@ func TestCodexHookSendsOutputToStderr(t *testing.T) {
 		}
 	}
 	t.Fatal(".codex/hooks/canary-pre-tool-use.sh does not exec the broker hook")
+}
+
+// Staging writes to TWS and needs the owner's instruction in the current
+// turn, so Claude Code asks before either staging tool runs, as Codex does. A
+// rule names the server as the host registered it: "canary" from the setup
+// commands, "Canary" from the desktop extension, and the plugin's own.
+func TestClaudeAsksBeforeStaging(t *testing.T) {
+	s := loadClaudeSettings(t)
+	for _, server := range []string{"canary", "Canary", "plugin_canary_canary"} {
+		for _, tool := range []string{"canary_staging_order", "canary_staging"} {
+			if rule := "mcp__" + server + "__" + tool; !slices.Contains(s.Permissions.Ask, rule) {
+				t.Errorf("ask list lacks %q", rule)
+			}
+		}
+	}
 }
 
 // Several sessions share this checkout, so a command that throws away
