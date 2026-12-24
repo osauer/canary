@@ -4,7 +4,6 @@
 package gammazero
 
 import (
-	"errors"
 	"math"
 	"sort"
 	"strings"
@@ -13,7 +12,6 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/gammastore"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
-	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 // gammaStrikeJobs builds the per-expiry strike grids, ordered ATM-outward, and
@@ -265,27 +263,4 @@ func keepGammaJobAfterPrewarm(prewarmComplete, cached, fallbackBlocked bool) boo
 		return cached
 	}
 	return true
-}
-
-// PrewarmFailureBlocksFallback reports whether a failed bulk resolution also
-// rules out resolving that expiry's contracts one by one: the per-leg resolver
-// would only wait out the same refusal again for every leg.
-func PrewarmFailureBlocksFallback(err error) bool {
-	if err == nil {
-		return false
-	}
-	lower := strings.ToLower(err.Error())
-	if strings.Contains(lower, "timeout") || strings.Contains(lower, "deadline") {
-		return true
-	}
-	// A broker rejection closes fallback like the timeout it now replaces: the
-	// per-leg resolver retries the same routes without observing rejections,
-	// so each uncached leg would wait out every route timeout.
-	if _, ok := errors.AsType[*ibkrlib.ContractDetailsRequestError](err); ok {
-		return true
-	}
-	if ClassifyLegFailure(err) != LegFailureContractMissing {
-		return false
-	}
-	return strings.Contains(lower, "returned zero contract details")
 }

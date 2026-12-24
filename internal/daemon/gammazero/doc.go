@@ -10,7 +10,6 @@
 // and persists through gammastore. The daemon binds it with Deps, starts it
 // after the first handshake and stops it by cancelling its lifetime context.
 //
-// The chain recorder reuses the fan-out's reading of a refused option line
-// (ClassifyLegFailure). The method is in docs/docs/internals/regime-
-// dashboard.md, the cache's rules in docs/docs/internals/gamma-cache.md.
+// The method is in docs/docs/internals/regime-dashboard.md, the cache's rules
+// in docs/docs/internals/gamma-cache.md.
 package gammazero

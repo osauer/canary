@@ -3,9 +3,9 @@
 
 // Package ibkrpoll reads the IBKR connector's market-data cache for callers
 // that need an answer within a budget: the poll loop, the typed broker
-// rejection that ends it early, the bounded fan-out over many contracts and
-// the names of the gateway's data types. The daemon and its subpackages share
-// it; it holds no state and opens no subscription.
+// rejection that ends it early, the bounded fan-out over many contracts, the
+// names of the gateway's data types and what refused an option line. The daemon
+// and its subpackages share it; it holds no state and opens no subscription.
 package ibkrpoll
 
 import (

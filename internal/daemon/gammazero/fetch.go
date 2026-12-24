@@ -110,8 +110,8 @@ func productionLegFetcher(
 		//
 		// An entitlement refusal is not a throttle signal either; every
 		// other classified failure (pacing, farm, rejection) counts as one.
-		failure := ClassifyLegFailure(err)
-		throttle := failure != LegFailureContractMissing && failure != LegFailureEntitlement
+		failure := ibkrpoll.ClassifyLegFailure(err)
+		throttle := failure != ibkrpoll.LegFailureContractMissing && failure != ibkrpoll.LegFailureEntitlement
 		return legResult{Throttle: throttle, Failure: failure}
 	}
 	defer func() { _ = releaseOption() }()
@@ -122,7 +122,7 @@ func productionLegFetcher(
 		oi:     func() (int64, bool) { return optionOpenInterest(c, key) },
 	})
 	if err != nil {
-		return legResult{Failure: ClassifyLegFailure(err)}
+		return legResult{Failure: ibkrpoll.ClassifyLegFailure(err)}
 	}
 	if inputs.OK {
 		return inputs
@@ -131,7 +131,7 @@ func productionLegFetcher(
 		// A quote/previous-close inversion has no typed source clock. Using it
 		// beside a delayed spot would recreate the exact mixed-time input this
 		// fallback is designed to prevent, so delayed runs require tick 83.
-		return legResult{Failure: LegFailureTimeout}
+		return legResult{Failure: ibkrpoll.LegFailureTimeout}
 	}
 	// Stage 2: BS-IV fallback when model tick never arrived.
 	// Back-solve σ from the option's bid/ask mid or prior-session close.
@@ -147,7 +147,7 @@ func productionLegFetcher(
 	}
 	fallback := bsIVFallback(snapshotSpot, snapshotAt, expiryYMD, tradingClass, strike, right, inputs.OI, inputs.OIObserved, price, ivSource)
 	if !fallback.OK {
-		fallback.Failure = LegFailureTimeout
+		fallback.Failure = ibkrpoll.LegFailureTimeout
 	}
 	return fallback
 }
@@ -160,57 +160,6 @@ func gammaOptionModelDataTypeCompatible(spotDataType string, optionDataType int)
 		return optionDataType != ibkrlib.OptionModelDataTypeDelayed
 	default:
 		return false
-	}
-}
-
-// ClassifyLegFailure names what refused an option line: one of the LegFailure
-// values, or a farm fault or another rejection. Empty for a nil error.
-func ClassifyLegFailure(err error) string {
-	if err == nil {
-		return ""
-	}
-	if rej, ok := errors.AsType[*ibkrpoll.SubscriptionRejectedError](err); ok {
-		return classifyGammaRejectionCode(rej.Rejection.Code, rej.Rejection.Message)
-	}
-	if rejection, ok := errors.AsType[*ibkrlib.ContractDetailsRequestError](err); ok {
-		return classifyGammaRejectionCode(rejection.Code, "")
-	}
-	msg := strings.ToLower(err.Error())
-	switch {
-	case strings.Contains(msg, "contract details unavailable"), strings.Contains(msg, "no security definition"):
-		return LegFailureContractMissing
-	case strings.Contains(msg, "returned zero contract details"):
-		return LegFailureContractMissing
-	case strings.Contains(msg, "354"), strings.Contains(msg, "entitlement"), strings.Contains(msg, "not subscribed"):
-		return LegFailureEntitlement
-	case strings.Contains(msg, "pacing"), strings.Contains(msg, "rate"):
-		return LegFailurePacing
-	case strings.Contains(msg, "farm"):
-		return legFailureFarm
-	case strings.Contains(msg, "timeout"), strings.Contains(msg, "deadline"):
-		return LegFailureTimeout
-	default:
-		return legFailureSubscriptionRejected
-	}
-}
-
-func classifyGammaRejectionCode(code int, message string) string {
-	msg := strings.ToLower(message)
-	switch code {
-	case 200, 320, 321, 322:
-		return LegFailureContractMissing
-	case 354, 10197:
-		return LegFailureEntitlement
-	}
-	switch {
-	case strings.Contains(msg, "pacing"), strings.Contains(msg, "rate"):
-		return LegFailurePacing
-	case strings.Contains(msg, "farm"):
-		return legFailureFarm
-	case strings.Contains(msg, "timeout"), strings.Contains(msg, "deadline"):
-		return LegFailureTimeout
-	default:
-		return legFailureSubscriptionRejected
 	}
 }
 
@@ -387,7 +336,7 @@ func prewarmGammaContracts(
 		for _, r := range prewarmResults {
 			key := gammaPrewarmKey(class, r.Expiry)
 			prewarmComplete[key] = r.Err == nil && r.Dropped == 0
-			prewarmBlocksFallback[key] = r.Dropped > 0 || PrewarmFailureBlocksFallback(r.Err)
+			prewarmBlocksFallback[key] = r.Dropped > 0 || ibkrpoll.PrewarmFailureBlocksFallback(r.Err)
 			collection.notePrewarm(class, r.Expiry, r.Listed, r.Dropped, r.Err)
 			if r.Err != nil {
 				log.Debugf("gamma.prewarm class=%s expiry=%s listed=%d cached=%d dropped=%d elapsed=%s err=%v",
@@ -446,7 +395,7 @@ func prewarmGammaContracts(
 				incompletePrewarmKept++
 			}
 		} else {
-			collection.noteFailure(j, LegFailureContractMissing)
+			collection.noteFailure(j, ibkrpoll.LegFailureContractMissing)
 		}
 	}
 	jobs = filteredJobs
@@ -585,7 +534,7 @@ func (f *gammaLegFanout) run(ctx context.Context, jobs []gammaLegSpec) ([]legDat
 			// Belt-and-suspenders: skip legs whose DTE/IV degenerate
 			// after fetch (in flight expiry rollover, or a partial OI
 			// tick that snuck past the fetcher's gate).
-			f.collection.noteFailure(j, LegFailureTimeout)
+			f.collection.noteFailure(j, ibkrpoll.LegFailureTimeout)
 			return
 		}
 		ivSource := gammaIVSource(r)

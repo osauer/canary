@@ -271,16 +271,6 @@ type legResult struct {
 	Failure    string
 }
 
-// What refused an option line, as ClassifyLegFailure reads it.
-const (
-	LegFailureContractMissing      = "contract_missing"
-	LegFailureTimeout              = "timeout"
-	LegFailurePacing               = "pacing"
-	legFailureFarm                 = "farm"
-	LegFailureEntitlement          = "entitlement"
-	legFailureSubscriptionRejected = "subscription_reject"
-)
-
 const (
 	gammaIVSourceModelTick      = "model_tick"
 	gammaIVSourceLiveMid        = "derived_live_mid"
@@ -410,7 +400,7 @@ func computeGammaZeroFor(
 
 	// 2. Expirations + strikes. The secDefOptParams response is large
 	// and streams in over tens of seconds for SPX — see
-	// ExpiriesFetchTimeout for the measured budget rationale. A
+	// ibkrpoll.ExpiriesFetchTimeout for the measured budget rationale. A
 	// failed live fetch falls back to the persisted expiry grid when a
 	// recent one exists (expiries_stale warning discloses the age).
 	//

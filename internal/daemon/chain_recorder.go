@@ -16,7 +16,6 @@ import (
 
 	"github.com/osauer/canary/v5/internal/chainrec"
 	"github.com/osauer/canary/v5/internal/daemon/gammastore"
-	"github.com/osauer/canary/v5/internal/daemon/gammazero"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/register"
@@ -257,7 +256,7 @@ func (b *chainRecorderBroker) ListedExpiries(_ context.Context, symbol string) (
 	if err != nil {
 		return nil, err
 	}
-	classed, err := c.FetchOptionExpiryStrikesClassed(symbol, gammazero.ExpiriesFetchTimeout)
+	classed, err := c.FetchOptionExpiryStrikesClassed(symbol, ibkrpoll.ExpiriesFetchTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -296,7 +295,7 @@ func (b *chainRecorderBroker) Prepare(ctx context.Context, symbol, tradingClass 
 	// cache; any other failure leaves listing unknown and the strike kept.
 	proven := map[string]bool{}
 	for _, r := range c.PrewarmOptionChain(ibkrlib.WithRequestPriority(ctx, ibkrlib.PriorityBackground), symbol, ymds, tradingClass, 30*time.Second) {
-		proven[r.Expiry] = (r.Err == nil && r.Dropped == 0) || r.Dropped > 0 || gammazero.PrewarmFailureBlocksFallback(r.Err)
+		proven[r.Expiry] = (r.Err == nil && r.Dropped == 0) || r.Dropped > 0 || ibkrpoll.PrewarmFailureBlocksFallback(r.Err)
 	}
 	return func(expiry string, strike float64, right string) (bool, bool) {
 		ymd := gammastore.CompactExpiry(expiry)
@@ -397,14 +396,14 @@ func chainRecorderFailureStatus(err error) string {
 	if errors.Is(err, ibkrlib.ErrIBKRUnavailable) {
 		return chainrec.StatusUnavailable
 	}
-	switch gammazero.ClassifyLegFailure(err) {
-	case gammazero.LegFailureContractMissing:
+	switch ibkrpoll.ClassifyLegFailure(err) {
+	case ibkrpoll.LegFailureContractMissing:
 		return chainrec.StatusNoContract
-	case gammazero.LegFailureEntitlement:
+	case ibkrpoll.LegFailureEntitlement:
 		return chainrec.StatusEntitlement
-	case gammazero.LegFailurePacing:
+	case ibkrpoll.LegFailurePacing:
 		return chainrec.StatusPacing
-	case gammazero.LegFailureTimeout:
+	case ibkrpoll.LegFailureTimeout:
 		return chainrec.StatusTimeout
 	default:
 		return chainrec.StatusRejected

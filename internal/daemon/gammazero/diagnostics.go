@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/gammastore"
+	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/logepisode"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -182,17 +183,17 @@ func (d *gammaCollectionDiagnostics) notePrewarm(tradingClass, expiryYMD string,
 	if err == nil {
 		return
 	}
-	switch ClassifyLegFailure(err) {
-	case LegFailureTimeout:
+	switch ibkrpoll.ClassifyLegFailure(err) {
+	case ibkrpoll.LegFailureTimeout:
 		row.Timeouts++
-	case LegFailurePacing:
+	case ibkrpoll.LegFailurePacing:
 		row.PacingErrors++
-	case legFailureFarm:
+	case ibkrpoll.LegFailureFarm:
 		row.FarmErrors++
-	case LegFailureEntitlement:
+	case ibkrpoll.LegFailureEntitlement:
 		row.EntitlementErrors++
-	case LegFailureContractMissing:
-		if PrewarmFailureBlocksFallback(err) {
+	case ibkrpoll.LegFailureContractMissing:
+		if ibkrpoll.PrewarmFailureBlocksFallback(err) {
 			return
 		}
 		row.ContractMissingLegs++
@@ -264,15 +265,15 @@ func (d *gammaCollectionDiagnostics) noteFailure(j gammaLegSpec, failure string)
 		return
 	}
 	switch failure {
-	case LegFailureContractMissing:
+	case ibkrpoll.LegFailureContractMissing:
 		row.ContractMissingLegs++
-	case LegFailureTimeout, "":
+	case ibkrpoll.LegFailureTimeout, "":
 		row.Timeouts++
-	case LegFailurePacing:
+	case ibkrpoll.LegFailurePacing:
 		row.PacingErrors++
-	case legFailureFarm:
+	case ibkrpoll.LegFailureFarm:
 		row.FarmErrors++
-	case LegFailureEntitlement:
+	case ibkrpoll.LegFailureEntitlement:
 		row.EntitlementErrors++
 	default:
 		row.SubscriptionRejects++

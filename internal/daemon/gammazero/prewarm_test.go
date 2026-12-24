@@ -8,20 +8,9 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
-
-func TestGammaPrewarmRetainsTypedRejectionClassification(t *testing.T) {
-	for _, tc := range []struct {
-		code int
-		want string
-	}{{200, LegFailureContractMissing}, {321, LegFailureContractMissing}, {354, LegFailureEntitlement}} {
-		err := fmt.Errorf("route attempts exhausted: %w", &ibkrlib.ContractDetailsRequestError{Code: tc.code})
-		if got := ClassifyLegFailure(err); got != tc.want {
-			t.Fatalf("code %d: %s, want %s", tc.code, got, tc.want)
-		}
-	}
-}
 
 // Per-leg resolution asks the same routes without observing rejections, so an
 // uncached leg of a rejected expiry would wait out every route timeout and count
@@ -31,12 +20,12 @@ func TestGammaPrewarmRejectionBlocksPerLegFallback(t *testing.T) {
 		rejection := &ibkrlib.ContractDetailsRequestError{Code: code}
 		// The shape prewarmOneExpiry returns once every route is rejected.
 		err := fmt.Errorf("prewarm SYNTH 20991016 class=SYNTH route attempts SMART[0s: %v],CBOE[0s: %v]: %w", rejection, rejection, rejection)
-		blocked := PrewarmFailureBlocksFallback(err)
+		blocked := ibkrpoll.PrewarmFailureBlocksFallback(err)
 		if !blocked || keepGammaJobAfterPrewarm(false, false, blocked) || !keepGammaJobAfterPrewarm(false, true, blocked) {
 			t.Fatalf("code %d: blocked=%v; uncached legs must drop, cached legs stay", code, blocked)
 		}
 	}
-	if PrewarmFailureBlocksFallback(errors.New("prewarm SYNTH 20991016 class=SYNTH: pacing violation")) {
+	if ibkrpoll.PrewarmFailureBlocksFallback(errors.New("prewarm SYNTH 20991016 class=SYNTH: pacing violation")) {
 		t.Fatal("an untyped pacing failure blocked per-leg fallback")
 	}
 }

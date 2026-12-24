@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/gammastore"
+	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -34,18 +35,6 @@ type expiryStrikesClassedFetcher interface {
 	FetchOptionExpiryStrikesClassed(symbol string, timeout time.Duration) (map[string][]ibkrlib.ExpiryClassedStrikes, error)
 }
 
-// ExpiriesFetchTimeout bounds the reqSecDefOptParams round trip.
-// The SPX classed response (~36 dates × SPX+SPXW × thousands of
-// strikes) streams in over tens of seconds under a sluggish sec-def
-// farm — measured pre-market: 30.3 s end to end via `ibkr
-// chain SPX`, which runs the same call under MethodChainExpiries' 50 s
-// unary budget and succeeded while the gamma path's previous 30 s
-// timeout expired ~0.3 s short and reported "SPX skipped" for the
-// session. 45 s keeps headroom inside the compute while staying under
-// the chain handler's budget; a genuinely dead farm now falls back to
-// the persisted expiry grid instead of burning the wait every retry.
-const ExpiriesFetchTimeout = 45 * time.Second
-
 // buildPickedExpirations enumerates the expirations + strikes to compute
 // over. For sym=="SPX" it walks the classed enumeration (SPX-AM monthlies
 // + SPXW-PM weeklies) under per-class settlement cutoffs. For everything
@@ -64,7 +53,7 @@ const ExpiriesFetchTimeout = 45 * time.Second
 // spotAt, so a stale grid cannot resurrect a settled expiry). A
 // successful live fetch is recorded into grids for future outages.
 func buildPickedExpirations(c expiryStrikesClassedFetcher, sym string, spotAt time.Time, expiryCount int, grids *gammastore.ExpiryGridStore, log gammaLogf) ([]pickedExpiration, *expiryGridFallbackInfo, error) {
-	classed, err := c.FetchOptionExpiryStrikesClassed(sym, ExpiriesFetchTimeout)
+	classed, err := c.FetchOptionExpiryStrikesClassed(sym, ibkrpoll.ExpiriesFetchTimeout)
 	var fallbackInfo *expiryGridFallbackInfo
 	if err != nil {
 		cached, asOf, ok := grids.Fallback(sym, spotAt)
