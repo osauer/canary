@@ -516,6 +516,11 @@ func (c *Connector) CancelPaperOrderForSessionGuarded(ctx context.Context, bindi
 	return nil
 }
 
+// whyHeldLocate is the hold reason of a short sale waiting for shares to
+// borrow (error 404). The broker reports it Inactive, as it does a rejected
+// order, but it can still fill or be cancelled, so it stays tracked.
+const whyHeldLocate = "locate"
+
 // handleOrderStatus processes order status updates
 func (c *Connector) handleOrderStatus(fields []string) {
 	if len(fields) < 3 {
@@ -593,6 +598,9 @@ func (c *Connector) handleOrderStatus(fields []string) {
 	}
 	order.UpdatedAt = time.Now()
 	order.Status = mapIBOrderStatus(status, filledQty, remainingQty)
+	if strings.EqualFold(status, "Inactive") && strings.EqualFold(strings.TrimSpace(whyHeld), whyHeldLocate) {
+		order.Status = OrderStatusPending
+	}
 	if whyHeld != "" {
 		order.Reason = whyHeld
 	}

@@ -11,6 +11,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"strconv"
 	"testing"
 )
 
@@ -155,5 +156,33 @@ func TestShortStockEntryStopKeepsToItsSide(t *testing.T) {
 	if parent.action != "SELL" || parent.orderType != "LMT" || parent.lmtPrice != 80 || parent.transmit ||
 		child.action != "BUY" || child.orderType != "STP" || child.auxPrice != 84 || child.tif != "GTC" || child.parentID != a || !child.transmit {
 		t.Fatalf("unexpected pair %+v %+v", parent, child)
+	}
+}
+
+// A short held while shares are located reads Inactive but is still open: a
+// later rejection reaches the client. An Inactive order without that reason
+// has ended and is forgotten.
+func TestHeldShortStaysTracked(t *testing.T) {
+	for whyHeld, want := range map[string]int{"locate": 1, "": 0} {
+		_, c, _, _, gate := newQueuedInstructionReconnectFixture(t)
+		session, _ := c.CaptureSession()
+		a, _ := c.ReserveOrderIDForSession(session)
+		b, _ := c.ReserveOrderIDForSession(session)
+		if err := c.SubmitPaperShortStockEntryStopForSessionGuarded(t.Context(), session, gate, &Contract{ConID: 10001, Symbol: "SYNX", SecType: "STK", Exchange: "SMART", Currency: "USD"},
+			&RawOrder{OrderID: a, ClientID: gate.ClientID, Account: gate.Account, OrderRef: "held-entry", Action: "SELL", OrderType: "LMT", LmtPrice: 80, TotalQty: 10, TIF: "DAY"}, b, "held-stop", 84, nil); err != nil {
+			t.Fatal(err)
+		}
+		rejections := 0
+		c.RegisterOrderLifecycleHandler(func(ev OrderLifecycleEvent) {
+			if ev.OrderID == a && ev.ErrorCode == 201 {
+				rejections++
+			}
+		})
+		id := strconv.Itoa(a)
+		c.handleOrderStatus([]string{"3", "protobuf", "orderId=" + id, "status=Inactive", "filled=0", "remaining=10", "whyHeld=" + whyHeld})
+		c.notifyOrderErrorLifecycleUnderBarrier(session, a, 201, "Order rejected", "")
+		if rejections != want {
+			t.Fatalf("whyHeld %q: %d rejections heard, want %d", whyHeld, rejections, want)
+		}
 	}
 }
