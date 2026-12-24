@@ -257,7 +257,7 @@ func statementProjectionInventoryMatches(recorded []corestore.StatementFileRecor
 func buildStatementProjection(files []statementProjectionFile, ingestedAt time.Time, queryFingerprint string) ([]corestore.StatementFileRecord, []corestore.StatementEquityDayRecord, []corestore.StatementRecord, []corestore.StatementRecord, error) {
 	fileRecords := make([]corestore.StatementFileRecord, 0, len(files))
 	dayCandidates := make(map[string][]corestore.StatementEquityDayRecord)
-	recordVersions := []corestore.StatementRecord{}
+	rows := newStatementRowVersions()
 	for _, file := range files {
 		var latestGenerated time.Time
 		for _, statement := range file.statements {
@@ -281,7 +281,7 @@ func buildStatementProjection(files []statementProjectionFile, ingestedAt time.T
 					GeneratedAt: generated, RawJSON: raw,
 				})
 			}
-			if err := addStatementTypedRecords(&recordVersions, file, statement, queryFingerprint); err != nil {
+			if err := addStatementTypedRecords(rows, file, statement, queryFingerprint); err != nil {
 				return nil, nil, nil, nil, err
 			}
 		}
@@ -299,26 +299,7 @@ func buildStatementProjection(files []statementProjectionFile, ingestedAt time.T
 			func(a, b corestore.StatementEquityDayRecord) bool { return a.GeneratedAt.After(b.GeneratedAt) },
 			func(a, b corestore.StatementEquityDayRecord) bool { return bytes.Equal(a.RawJSON, b.RawJSON) }))
 	}
-	recordCandidates := make(map[string][]corestore.StatementRecord)
-	for _, version := range recordVersions {
-		key := version.Kind + "\x00" + version.RecordKey
-		recordCandidates[key] = append(recordCandidates[key], version)
-	}
-	records := make([]corestore.StatementRecord, 0, len(recordCandidates))
-	for _, key := range slices.Sorted(maps.Keys(recordCandidates)) {
-		records = append(records, statementCurrentSource(recordCandidates[key],
-			func(a, b corestore.StatementRecord) bool {
-				return a.GeneratedAt.After(b.GeneratedAt) || (a.GeneratedAt.Equal(b.GeneratedAt) && strings.Compare(hexDigest(a.StatementFileSHA256), hexDigest(b.StatementFileSHA256)) > 0)
-			},
-			func(a, b corestore.StatementRecord) bool {
-				// Metadata is the per-report receipt: Edge acquisition,
-				// reporting and financing read its generation as the proof of
-				// a fresh report, so it always follows the newest file.
-				return a.Kind != corestore.StatementRecordMetadata &&
-					a.EffectiveAt.Equal(b.EffectiveAt) && bytes.Equal(a.RawJSON, b.RawJSON)
-			}))
-	}
-	return fileRecords, days, records, recordVersions, nil
+	return fileRecords, days, rows.current(), rows.versions(), nil
 }
 
 // statementCurrentSource picks one key's current row. The newest generation
@@ -346,25 +327,14 @@ func statementCurrentSource[T any](candidates []T, newer func(a, b T) bool, same
 	return ordered[source]
 }
 
-func addStatementTypedRecords(versions *[]corestore.StatementRecord, file statementProjectionFile, statement flexstmt.Statement, queryFingerprint string) error {
-	generated := statement.WhenGenerated.UTC()
+func addStatementTypedRecords(rows *statementRowVersions, file statementProjectionFile, statement flexstmt.Statement, queryFingerprint string) error {
 	account := statement.AccountID
+	report := &statementRowReport{generated: statement.WhenGenerated.UTC(), fileKey: file.name, fileDigest: file.digest}
 	add := func(kind, recordKey string, effectiveAt time.Time, payload any) error {
 		if effectiveAt.IsZero() {
 			effectiveAt = statement.ToDate
 		}
-		raw, err := json.Marshal(payload)
-		if err != nil {
-			return fmt.Errorf("encode %s statement record: %w", kind, err)
-		}
-		projectionKey := statementProjectionRecordKey(account, recordKey)
-		candidate := corestore.StatementRecord{
-			Kind: kind, RecordKey: projectionKey, AccountKey: account,
-			EffectiveAt: effectiveAt.UTC(), StatementFileKey: file.name, StatementFileSHA256: file.digest,
-			GeneratedAt: generated, RawJSON: raw,
-		}
-		*versions = append(*versions, candidate)
-		return nil
+		return rows.add(report, kind, account, recordKey, effectiveAt, payload)
 	}
 	metadataKey := "statement:" + statement.FromDate.UTC().Format(time.DateOnly) + ":" + statement.ToDate.UTC().Format(time.DateOnly)
 	positionSnapshot := []flexstmt.OpenPosition(nil)
@@ -381,7 +351,7 @@ func addStatementTypedRecords(versions *[]corestore.StatementRecord, file statem
 		return err
 	}
 	for _, item := range statement.Trades {
-		if err := add(corestore.StatementRecordTrade, item.RecordID, item.ExecutedAt, item); err != nil {
+		if err := rows.addShared(report, corestore.StatementRecordTrade, account, item.RecordID, item.ExecutedAt, statement.ToDate, item); err != nil {
 			return err
 		}
 	}
@@ -416,7 +386,7 @@ func addStatementTypedRecords(versions *[]corestore.StatementRecord, file statem
 		}
 	}
 	for _, item := range statement.FXRates {
-		if err := add(corestore.StatementRecordFXRate, item.RecordID, item.Date, item); err != nil {
+		if err := rows.addShared(report, corestore.StatementRecordFXRate, account, item.RecordID, item.Date, statement.ToDate, item); err != nil {
 			return err
 		}
 	}
