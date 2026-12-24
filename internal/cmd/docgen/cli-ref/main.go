@@ -176,6 +176,8 @@ func render(specs []cli.CommandSpec) string {
 	out.WriteString("|-------|---------|\n")
 	out.WriteString("| `error` | The message a person would read, without the program's name. Its wording can change; decide on `code`. |\n")
 	fmt.Fprintf(out, "| `code` | A stable code: `%s` for a command line that could not be read, `%s` for a daemon that could not be reached or started, otherwise the code the daemon gave its refusal, such as `gateway_unavailable`, `timeout` or `trading_disabled`. Absent when the failure has none. |\n", cli.CodeUsage, cli.CodeDaemonUnavailable)
+	out.WriteString("| `reason` | Why, within `code`: for a refused order the code of the first gate that refused it, or a reason of its own such as `preview_token_expired`, `broker_session_changed` or `order_refused`. Absent when `code` says it all. |\n")
+	out.WriteString("| `blockers` | The gates that refused an order, each with a `code`, a `message` and sometimes an `action`. |\n")
 	out.WriteString("| `hint` | What to run next, when there is something to run. |\n\n")
 	out.WriteString("A line that carries `warning` instead is not a failure: for example a CLI and a daemon of different versions. ")
 	out.WriteString("The exit status is 0 for success, 1 for a failure at run time and 2 for a command line that could not be read. ")

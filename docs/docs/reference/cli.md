@@ -24,6 +24,8 @@ With `--json`, standard error holds JSON objects only, one per line, and a comma
 |-------|---------|
 | `error` | The message a person would read, without the program's name. Its wording can change; decide on `code`. |
 | `code` | A stable code: `usage` for a command line that could not be read, `daemon_unavailable` for a daemon that could not be reached or started, otherwise the code the daemon gave its refusal, such as `gateway_unavailable`, `timeout` or `trading_disabled`. Absent when the failure has none. |
+| `reason` | Why, within `code`: for a refused order the code of the first gate that refused it, or a reason of its own such as `preview_token_expired`, `broker_session_changed` or `order_refused`. Absent when `code` says it all. |
+| `blockers` | The gates that refused an order, each with a `code`, a `message` and sometimes an `action`. |
 | `hint` | What to run next, when there is something to run. |
 
 A line that carries `warning` instead is not a failure: for example a CLI and a daemon of different versions. The exit status is 0 for success, 1 for a failure at run time and 2 for a command line that could not be read. `canary restart` and `canary stop` can also print, on standard output, the result of the stages that ran before a later one failed. A command whose result is itself bad news prints that result and exits 1 without an `error` line, as `canary status` does while the gateway is not connected. `canary app` and its subcommands still report failures as text.

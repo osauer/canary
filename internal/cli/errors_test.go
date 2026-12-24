@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io"
 	"testing"
+
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // restart and stop write what went wrong as prose, several lines of it. With
@@ -63,5 +65,24 @@ func TestReportsBeforeTheCommandRuns(t *testing.T) {
 	ReportWarning(&stderr, "account", nil, "versions differ")
 	if stderr.String() != "canary: warning: versions differ\n" {
 		t.Errorf("plain warning: %q", stderr.String())
+	}
+}
+
+// A refusal's reason and gates reach a script beside its code.
+func TestJSONErrorsCarryTheRefusal(t *testing.T) {
+	var stderr bytes.Buffer
+	env := (&Env{Stderr: &stderr}).forArgs("account", []string{"--json"})
+	refused := &rpc.Error{Code: rpc.CodeTradingDisabled, Message: "trading disabled: wrong account", Reason: "account_mismatch",
+		Blockers: []rpc.TradingBlocker{{Code: "account_mismatch", Message: "wrong account", Action: "log in to the pinned account"}}}
+	if exit := fail(env, "account: %v", fmt.Errorf("call: %w", refused)); exit != 1 {
+		t.Fatalf("exit = %d", exit)
+	}
+	got := stderrObjects(t, stderr.String())
+	if len(got) != 1 || got[0]["code"] != rpc.CodeTradingDisabled || got[0]["reason"] != "account_mismatch" {
+		t.Fatalf("error = %q", stderr.String())
+	}
+	blockers, _ := got[0]["blockers"].([]any)
+	if len(blockers) != 1 || blockers[0].(map[string]any)["action"] != "log in to the pinned account" {
+		t.Fatalf("blockers = %q", stderr.String())
 	}
 }

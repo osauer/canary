@@ -35,6 +35,10 @@ type jsonErrorEnvelope struct {
 	Error string `json:"error"`
 	// Code is stable and typed; absent when the failure has none.
 	Code string `json:"code,omitempty"`
+	// Reason says why within Code, such as preview_token_expired.
+	Reason string `json:"reason,omitempty"`
+	// Blockers are the daemon's gates that refused.
+	Blockers []rpc.TradingBlocker `json:"blockers,omitempty"`
 	// Hint says what to run next.
 	Hint string `json:"hint,omitempty"`
 }
@@ -42,7 +46,7 @@ type jsonErrorEnvelope struct {
 // addDaemonError copies the typed fields of the daemon's refusal beside the
 // message. A field added to rpc.Error is passed on here and nowhere else.
 func (e *jsonErrorEnvelope) addDaemonError(err *rpc.Error) {
-	e.Code = err.Code
+	e.Code, e.Reason, e.Blockers = err.Code, err.Reason, err.Blockers
 }
 
 // jsonWarning is a line on standard error that does not mean failure.
