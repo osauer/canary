@@ -72,6 +72,7 @@ func TestSimulatedTWSStagedOrderWaitsForAPersonsTransmit(t *testing.T) {
 	if rerr != nil || !staged.Staged || staged.Order.OrderID <= 0 {
 		t.Fatalf("order.stage: %+v %+v", rerr, staged)
 	}
+	d.waitFor("one order held at the broker", 5*time.Second, func() bool { return len(d.sim.HeldOrders()) == 1 })
 	sent := d.realPlaces()
 	if len(sent) != 1 || sent[0].Transmit || sent[0].OrderID != staged.Order.OrderID || sent[0].OrderRef != staged.Order.OrderRef {
 		t.Fatalf("frames at the broker = %+v, want one held order", sent)
@@ -282,6 +283,7 @@ func TestSimulatedTWSStagedOptionWaitsForAPersonsTransmit(t *testing.T) {
 			t.Fatalf("fields the broker drops: %v", f.IgnoredByBroker)
 		}
 	}
+	d.waitFor("one order held at the broker", 5*time.Second, func() bool { return len(d.sim.HeldOrders()) == 1 })
 	if held := d.sim.HeldOrders(); len(held) != 1 || held[0].OrderID != staged.Order.OrderID {
 		t.Fatalf("held at the broker = %+v", held)
 	}
@@ -478,6 +480,7 @@ func TestSimulatedTWSStagedStockBuyCountsInStockEntryAdmission(t *testing.T) {
 	if rerr != nil || !staged.Staged {
 		t.Fatalf("staging SYNB: %+v", rerr)
 	}
+	d.waitFor("one order held at the broker", 5*time.Second, func() bool { return len(d.sim.HeldOrders()) == 1 })
 	if held := d.sim.HeldOrders(); len(held) != 1 {
 		t.Fatalf("held at the broker = %+v", held)
 	}
