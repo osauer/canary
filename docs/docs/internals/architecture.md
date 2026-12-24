@@ -105,7 +105,9 @@ and [Trading Policy](../understand/policy.md) says who decides each control.
   from an earlier connector generation is never current.
 - Writes are not on the seam. The order path calls the concrete
   `*ibkr.Connector` inside the daemon's write transaction.
-- Only `internal/daemon` and the two adapters import a broker client.
+- Only `internal/daemon`, its subpackages and the two adapters import a broker
+  client; `gammastore`, `regimecore` and `riskcapital` use its types and hold
+  no connection.
   `internal/rpc` contracts still carry IBKR identifiers such as ConIDs.
 - Under `opend` the daemon dials OpenD and no IBKR port, and refuses every
   broker write. [moomoo and Futu through OpenD](../start/moomoo-opend.md) says

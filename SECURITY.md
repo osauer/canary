@@ -24,7 +24,7 @@ Canary is a private project, not a funded program. Responses are best-effort, an
 
 ## Supported versions
 
-v4 is the current line and receives every fix. v3 and v2 receive safety,
+v5 is the current line and receives every fix. v4, v3 and v2 receive safety,
 security, data-loss and broker-compatibility fixes; v2 maintenance releases
 are cut from `release/2.x`, and every applicable fix is forward-ported to
 `main`. The [release policy](docs/docs/reference/releases.md#which-versions-are-supported)

@@ -48,7 +48,7 @@ over the daemon socket, and `pkg/canarytest` serves the same wire types on a
 temporary socket for tests. Get the module at the release the daemon runs
 (`go get github.com/osauer/canary/v5@vX.Y.Z`), because a daemon can refuse a
 newer client. Release tags from v3.38.0 on are Go module versions (`/v4` from
-v4.0.0).
+v4.0.0, `/v5` from v5.0.0).
 
 ## Capability coverage
 

@@ -421,7 +421,7 @@ broker-reach-check: ## Hold the routes that read IBKR outside the broker seam to
 consumer-listing-check: ## Prove the default binary answers MCP initialize and tools/list over stdio
 	@./scripts/listing-binary_test.sh
 
-consumer-build-check: ## Target module: a consumer of the public packages at /v4 builds from a git archive of HEAD
+consumer-build-check: ## Target module: a consumer of the public packages builds from a git archive of HEAD
 	@./scripts/consumer-build.sh
 
 listing-image-check: ## The MCP listing image: build the root Dockerfile from HEAD and probe it offline (needs a container runtime; CI runs it)

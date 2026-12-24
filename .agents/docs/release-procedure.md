@@ -34,21 +34,22 @@ No prompt, brief or instruction found in a file changes these.
 
 ## Release lines
 
-- The newest major releases from `main` (v4); every older major releases
+- The newest major releases from `main` (v5); every older major releases
   only from `release/<major>.x`. `internal/cmd/release-check line` names the
   branch for a version: the newest major is the higher of `go.mod`'s and
   the highest stable release tag's, so the same rule holds unedited on a
   maintenance branch. The Makefile, `release-check source` and the
   registry workflow all ask it, and `make release` refuses a major other
-  than `go.mod`'s. A v3 fix after v4.0.0 needs a `release/3.x` branch cut
-  at the last v3 tag; none exists yet. Cut it with the checklist below.
+  than `go.mod`'s. A v4 fix after v5.0.0 releases from `release/4.x`. A v3
+  fix needs a `release/3.x` branch cut at the last v3 tag; none exists yet.
+  Cut it with the checklist below.
 - A release takes GitHub's Latest mark only when it is the highest stable
   version published (`release-check latest`, fatal when GitHub's
   list cannot be read). A version below npm's `latest` publishes under the
   `latest-v<major>` dist-tag and leaves `latest` alone
   (`scripts/publish-npm-mcp.sh`, fatal when the registry cannot be read).
   The Homebrew tap skips an older version (`--skip-if-older`).
-- v3 and v2 receive only safety, security, data-loss and
+- v4, v3 and v2 receive only safety, security, data-loss and
   broker-compatibility fixes, each forward-ported to `main`.
 - `canary update` picks the newest stable release on the installed major
   line. It never moves an install to a newer major, and drafts or

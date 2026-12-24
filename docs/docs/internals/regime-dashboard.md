@@ -286,7 +286,7 @@ Stages are tested in this order; the first match wins.
 The tape can confirm stress while every red is a co-sign; `confirmed_by` then
 names `tape`.
 
-The headline comes from one table (`rpc.RegimeHeadline`) that every surface
+The headline comes from one table (`regime.Headline`) that every surface
 renders. The first matching row wins.
 
 | Condition | Headline |

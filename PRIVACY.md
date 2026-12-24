@@ -84,6 +84,8 @@ socket, or to OpenD. The project makes these additional outbound connections:
   to install or update. The paired app also checks GitHub Releases after app
   bootstrap, cached for six hours, so it can show a newer stable version. These
   requests disclose release/platform metadata, not broker account data.
+- The npm launcher (`npx @osauer/canary-mcp`) downloads Canary's release from
+  GitHub on its first run at each version. npm itself contacts its registry.
 - The rulebook's automatic earnings refresh queries Nasdaq once per held or
   requested underlying that needs current evidence. Each request discloses the
   normalized ticker symbol, so a third party can infer that the name is being
@@ -168,6 +170,7 @@ To remove local runtime state, quit MCP clients, stop the daemon, and delete the
 canary stop
 canary daemon --remove-agent   # macOS only: removes the launchd agent file
 rm -rf ~/.cache/ibkr
+rm -rf ~/.cache/canary-npm       # only if you used the npm launcher
 rm -rf ~/.local/state/ibkr
 ```
 

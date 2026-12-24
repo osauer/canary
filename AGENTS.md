@@ -115,7 +115,7 @@ sessions' worktrees alone. Scratch and backups live outside the checkout.
 
 - Release only with `make release RELEASE_VERSION=vX.Y.Z` or `make
   release-resume`, following the [release procedure](.agents/docs/release-procedure.md),
-  which also covers the v3 line. Never bypass a gate, publish a tag or release
+  which also covers the older lines. Never bypass a gate, publish a tag or release
   directly, or touch the order path in a release.
 - Review every outgoing commit in the shared tree. Verify publication
   separately from runtime health.

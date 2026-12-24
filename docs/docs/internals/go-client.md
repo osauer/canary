@@ -24,7 +24,7 @@ Both ship with in-process test servers (`pkg/ibkr/twssim` and `pkg/canarytest`) 
 
 ## Install
 
-Every Canary release tag is a direct Go module version: on `/v4` from `v4.0.0`, on `/v3` for every v3 release from `v3.38.0`, and `/v2` ended at `v2.8.5`:
+Every Canary release tag is a direct Go module version: on `/v5` from `v5.0.0`, on `/v4` for every v4 release, on `/v3` for every v3 release from `v3.38.0`, and `/v2` ended at `v2.8.5`:
 
 ```sh
 go get github.com/osauer/canary/v5@latest

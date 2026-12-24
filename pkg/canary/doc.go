@@ -25,11 +25,10 @@
 // other, and a Client holds nothing between calls.
 //
 // Before v4.0.0 this package was the module root, imported as
-// github.com/osauer/canary/v3; from v4.0.0 it is
-// github.com/osauer/canary/v5/pkg/canary, with the same names, and its
-// request and result types are declared in pkg/canaryrpc. The handbook's
-// releases page,
-// https://osauer.dev/canary/docs/reference/releases.html#moving-a-go-program-from-v3-to-v4,
-// lists every v3 import path with its v4 one and the command that rewrites a
-// program's imports.
+// github.com/osauer/canary/v3. In v4 it was
+// github.com/osauer/canary/v4/pkg/canary, and from v5.0.0 it is
+// github.com/osauer/canary/v5/pkg/canary, with its request and result types in
+// pkg/canaryrpc. The handbook's releases page,
+// https://osauer.dev/canary/docs/reference/releases.html, says what changed at
+// each step and has the command that rewrites a program's imports.
 package canary

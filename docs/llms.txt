@@ -35,7 +35,7 @@ Local Go daemon, stdio MCP server (`canary mcp`), JSON CLI (`canary`), paired ap
   ```
   Or point `command` at the installed binary path (`/ABSOLUTE/PATH/TO/canary`) with `"args": ["mcp"]`.
 - **IBKR Activity Flex statements (for reconciliation, Edge, FX and lending fees):** run `canary setup reporting` (or call `canary_reporting_setup` from Claude) to open a local `127.0.0.1` setup page so tokens never pass through chat.
-- **Go module (`/v4` from v4.0.0, `/v3` for v3.38.0 and later v3 releases; tags match daemon versions):**
+- **Go module (`/v5` from v5.0.0, `/v4` for v4 releases, `/v3` for v3.38.0 and later v3 releases; tags match daemon versions):**
   ```sh
   go get github.com/osauer/canary/v5@latest
   ```
@@ -127,7 +127,7 @@ Internal daemon subsystems (`briefview`, `earnings`, `alertshadow`, and
 `regimecore`) are separated into dedicated packages under `internal/daemon/`
 while keeping trading rules, limits, SQLite storage, and order checks unchanged.
 
-Version 4.0 moves the Go module to `github.com/osauer/canary/v5` and the
+Version 4.0 moves the Go module to `github.com/osauer/canary/v4` and the
 daemon client to `pkg/canary`, with its request and result types in
 `pkg/canaryrpc`. The CLI, the MCP server, the app and the Claude Code plugin
 work as before, and configuration, policy files and state stay where they

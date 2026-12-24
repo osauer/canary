@@ -132,7 +132,7 @@ and skips a leg with no crossing.
 
 The stage triggers and the headline table are in regime-dashboard.md,
 "Composite logic". The code is `BuildRegimeLifecycle` and
-`rpc.RegimeHeadline`. `rpc.RegimeWarningOpeners` names what opened a
+`regime.Headline`. `regime.WarningOpeners` names what opened a
 warning. These rules are not visible in the tables:
 
 - **Tape needs a trading date.** SPY and VIX day-change prints freeze on

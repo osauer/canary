@@ -150,7 +150,7 @@ confirmed.
 - **Rule 12's trim.** Past the over-hedge line, the risk-reduction bucket
   offers a sale of index puts back to the band top: nearest expiry first, in
   whole contracts, for the owner to confirm on the device
-  (`risk.PlanHedgeTrim`). Every unattended sale of a hedge-listed put stays
+  (`risk.AssessHedgeTrim`). Every unattended sale of a hedge-listed put stays
   refused, by the pre-authorised scheduler in every bucket and by Desk's
   standing mandate. A sale of the same put asking the same or less folds into
   the trim card at the larger size, never the sum.

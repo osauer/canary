@@ -113,7 +113,7 @@ blocked, so nobody sends it.
   against the owner. No market order and no repricing. A buy whose limit is
   more than 10% from the decision close holds
   (`core_limit_far_from_decision_close`). A sale's limit is not checked.
-- **Price guard** (`core.Guard`). A daily move beyond ±8% needs SPY's
+- **Price guard** (`core.GuardWith`). A daily move beyond ±8% needs SPY's
   corroboration, or the month holds. A volatility estimate outside 5% to 100%
   holds too.
 - **No owner queue.** A queue to the open would cap the row at the last close.

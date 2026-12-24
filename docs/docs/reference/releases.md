@@ -59,7 +59,7 @@ The normal install paths land on the standard build:
 - `canary update` matches that exact filename, so it cannot install a trading
   build over your binary.
 - The MCP Bundles are assembled from the standard tarballs' binaries.
-- `go install github.com/osauer/canary/v4/cmd/canary@latest` builds an
+- `go install github.com/osauer/canary/v5/cmd/canary@latest` builds an
   unsigned, unstamped standard build from source, without the trading
   capability.
 
@@ -123,11 +123,71 @@ Releases follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 One number versions the signed binaries, the MCP Bundle, the plugin, the app,
 the CLI and the MCP surface. From v3.38.0 it is also the version of the Go
 module: `github.com/osauer/canary/v3` for every v3 release from v3.38.0,
-`github.com/osauer/canary/v4` from v4.0.0. The `/v2` module path ends at v2.8.5.
+`github.com/osauer/canary/v4` for every v4 release and
+`github.com/osauer/canary/v5` from v5.0.0. The `/v2` module path ends at v2.8.5.
 
 `canary version` prints the version, commit, build date and runtime, and a
 `Trust` row saying whether the binary is a stamped release build or compiled
 locally.
+
+## Moving from v4 to v5
+
+The installed program moves without changes from you: commands, flags, MCP
+tool names, configuration, policy files and stored state keep their names and
+places. [Updating](../start/updating.md#moving-to-a-new-major-version) has the
+steps, and the way back to v4.6.2.
+
+Three things can affect a script or an AI assistant:
+
+- **Account amounts can be `null`.** `canary account --json` and the MCP tool
+  `canary_account` wrote `0` for an amount IBKR did not send. They now write
+  `null`; a real zero is still `0`.
+- **Errors under `--json` are JSON.** A command run with `--json` writes a
+  failure as one JSON object on stderr, usage errors included. The exit codes
+  are what they were: 1 for a failure, 2 for wrong usage.
+- **MCP tools refuse arguments they do not document.** Unknown arguments were
+  ignored; a misspelt `review_only` therefore staged the order. The refusal
+  names the argument and the accepted ones.
+
+### Go programs
+
+v5.0.0 moves the Go module to `github.com/osauer/canary/v5`. Every package
+keeps its place below that path. From the program's module root:
+
+```sh
+git ls-files -z '*.go' | xargs -0 perl -pi -e 's{github\.com/osauer/canary/v4/}{github.com/osauer/canary/v5/}g'
+go get github.com/osauer/canary/v5@v5.0.0
+go mod tidy
+```
+
+A daemon can refuse a newer client, so move the installed binary first and
+keep the module at the version `canary version` prints.
+
+These declarations changed, and the compiler finds each use:
+
+| Package | v4 | v5 |
+| --- | --- | --- |
+| `pkg/ibkr` | `ConnectorConfig.ServiceName` | removed; it had no effect |
+| `pkg/ibkr` | `RateLimitedRequest`, `Connection.SetSystemNoticeHandler`, `SetSystemNoticeHandlerAtEpoch`, `SetSystemNoticeHandlerAtEpochWithPostAction` | removed; no other package could use them |
+| `pkg/ibkr/twssim` | variable `LiveAPIPorts` | function `LiveAPIPorts()`, which returns a copy |
+| `pkg/ibkr/twssim`, `pkg/futu/futusim` | `Start(testing.TB, …)` | `Start(TestingT, …)`; a `*testing.T` or `*testing.B` still fits |
+| `pkg/futu` | variables `Limits`, `SubscriptionQuotaTiers` | functions `DefaultLimits()`, `SubscriptionQuotaTiers()`, which return copies |
+| `pkg/futu` | `EncodeFrame(Frame) []byte`, which panicked on a body that is too large | `EncodeFrame(Frame) ([]byte, error)` |
+| `pkg/futu` | `HistoryOrders` and `HistoryFills` with string times | `time.Time` bounds |
+
+Some behaviour changed without a new declaration:
+
+- **Paper orders need a paper login.** The `pkg/ibkr` methods that take a
+  `PaperOrderGate` now also check the accounts the connected login reports.
+  They send nothing unless all of them are paper accounts and the gate names
+  one of them.
+- **Refusals carry a reason.** `canary.Error` has the new fields `Reason` and
+  `Blockers`. `CodeTradingDisabled` still marks every refused order; `Reason`
+  says why, for example `preview_token_expired`.
+- **Broker errors share one form.** `errors.As` with a `*ibkr.BrokerError`
+  reads the code and message of a refused history, contract-details or
+  calendar request. `ibkr.ErrSessionChanged` marks a request whose broker
+  session ended before it finished.
 
 ## Moving a Go program from v3 to v4
 
@@ -236,7 +296,7 @@ the account afterwards.
 
 ## Which versions are supported
 
-v4 is the current line. v3 and v2 receive safety, security, data-loss and
+v5 is the current line. v4, v3 and v2 receive safety, security, data-loss and
 broker-compatibility fixes. `canary update` selects the newest stable release
 on the installed major version and never moves an install to a newer major
 version; [Updating](../start/updating.md#moving-to-a-new-major-version)

@@ -18,8 +18,7 @@ as the installed one and never crosses to the next major version by itself;
 see [Moving to a new major version](#moving-to-a-new-major-version). It
 verifies the release's signature and checksum against a key built into your
 current binary and refuses a release that fails; there is no flag to skip the
-check. The old binary is not kept: there is no rollback to a previous
-version, because state migrations only go forward.
+check. The old binary is not kept.
 
 | Situation | What to do |
 | --- | --- |
@@ -60,8 +59,18 @@ already have. When a newer major version is out, both say so.
 
 Before you move, read the new version's
 [release notes](https://github.com/osauer/canary/releases) for anything the
-move needs. There is no way back to the previous version afterwards, because
-state migrations only go forward.
+move needs. A release that changes the format of the stored state cannot be
+undone, because an older version does not open the newer format; the daemon
+refuses it rather than misread it. The release notes say when a release does
+that.
+
+Version 5.0 does not. It keeps the stored state of v4.6.2, and v4.6.2 opens
+what 5.0 has written. To go back, download and verify the
+`canary-v4.6.2-<os>-<arch>.tar.gz` archive as
+[Verifying a download](../reference/releases.md#verifying-a-download)
+describes, replace the `canary` binary with the one inside, and run
+`canary restart`. The installer always fetches the newest release, so it
+cannot do this.
 
 To move, install Canary again the same way you first installed it. With the
 shell installer, which always installs the newest release:
@@ -76,8 +85,14 @@ they are. With Homebrew, run `brew upgrade canary` instead. For the other ways
 to install, see [Install and first run](install.md#pick-an-install-path).
 Afterwards `canary version` shows the installed build.
 
-A Go program that imports Canary changes its import paths at v4: see
-[Moving a Go program from v3 to v4](../reference/releases.md#moving-a-go-program-from-v3-to-v4).
+The npm launcher (`npx @osauer/canary-mcp`) runs the Canary of its own version
+and moves to a new major version by itself, unless your AI host's
+configuration names one, for example `@osauer/canary-mcp@4`. Scripts and AI
+assistants that read Canary's JSON should read
+[Moving from v4 to v5](../reference/releases.md#moving-from-v4-to-v5), which
+also covers Go programs. From v3, read
+[Moving a Go program from v3 to v4](../reference/releases.md#moving-a-go-program-from-v3-to-v4)
+first.
 
 ## Restarting local processes: `canary restart`
 
