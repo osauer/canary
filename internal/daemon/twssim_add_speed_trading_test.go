@@ -6,6 +6,7 @@
 package daemon
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -18,10 +19,16 @@ import (
 // of the one to three seconds a horizon the broker has taken.
 const addSpeedDefinitionDelay = time.Second
 
-// addLookups counts the contract and option-chain lookups the daemon sent.
+// addLookups counts the contract and option-chain lookups the daemon sent for
+// the stock under test; its market overview looks up others all the while.
 func addLookups(d *simDesk) int {
-	counts := d.sim.Recorder().Counts()
-	return counts["reqContractDetails"] + counts["reqSecDefOptParams"]
+	n := 0
+	for _, f := range d.sim.Recorder().Frames() {
+		if (f.Name == "reqContractDetails" || f.Name == "reqSecDefOptParams") && slices.Contains(f.Fields, "SYNA") {
+			n++
+		}
+	}
+	return n
 }
 
 // addRowsFound reports whether a discovery answered with a contract in every
@@ -58,13 +65,7 @@ func TestSimulatedTWSAddDiscoverySpeed(t *testing.T) {
 			began := time.Now()
 			first := d.market("C")
 			firstTook := time.Since(began)
-			// Lookups the first discovery did not wait for may still be going out.
 			lookups := addLookups(d)
-			for quiet := time.Now(); time.Since(quiet) < 500*time.Millisecond; time.Sleep(20 * time.Millisecond) {
-				if n := addLookups(d); n != lookups {
-					lookups, quiet = n, time.Now()
-				}
-			}
 			began = time.Now()
 			second := d.market("C")
 			secondTook := time.Since(began)
