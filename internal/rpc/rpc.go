@@ -2715,10 +2715,9 @@ type UnderlyingExposure struct {
 // the passive stream diagnostic classifies recognized TradingType-S values.
 // LookAhead* fields project the post-overnight-margin-cycle state — useful
 // to spot "fine now, blown by tonight" cases on portfolio-margin books.
-// Legacy scalar fields remain float64 for wire compatibility. Authority.Fields
-// is the source of truth for whether each one was observed: an available field
-// with value zero is a genuine zero, while an unavailable field's numeric zero
-// is only the Go zero value and must render as missing.
+// Authority.Fields says which amounts the broker sent. In JSON an amount it did
+// not send is null ([AccountResult.MarshalJSON]); in Go its float64 is zero, so
+// read Authority.Fields before a zero is taken for an amount.
 //
 // DailyPnL / PnLUnrealizedTotal / PnLRealizedTotal are populated from
 // the gateway's reqPnL stream (TWS msg 94). DailyPnL is start-of-

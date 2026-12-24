@@ -59,7 +59,7 @@ func summarizeStressPortfolio(acct rpc.AccountResult, pos rpc.PositionsResult, m
 		// Margin headroom is Rulebook rule 19's reading, attached by
 		// summarizeStressPortfolioWith; the broker's look-ahead figure stays
 		// as context only.
-		out.LookAheadCushionPct = stressLookAheadCushionPct(acct)
+		out.LookAheadCushionPct = rpc.AccountLookAheadCushionPct(acct)
 		if acct.GrossPositionValue > 0 {
 			pct := acct.GrossPositionValue / acct.NetLiquidation * 100
 			out.GrossExposurePctNLV = &pct
@@ -528,18 +528,4 @@ func stressUniqueFlags(flags []string, values ...string) []string {
 		flags = appendUniqueString(flags, value)
 	}
 	return flags
-}
-
-func stressLookAheadCushionPct(acct rpc.AccountResult) *float64 {
-	if acct.NetLiquidation <= 0 {
-		return nil
-	}
-	switch {
-	case acct.LookAheadExcess != 0:
-		return new(acct.LookAheadExcess / acct.NetLiquidation * 100)
-	case acct.LookAheadMaintMargin > 0 || acct.LookAheadInitMargin > 0 || acct.LookAheadAvailable < 0:
-		return new(0.0)
-	default:
-		return nil
-	}
 }

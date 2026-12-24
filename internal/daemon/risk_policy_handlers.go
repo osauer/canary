@@ -62,6 +62,9 @@ func (s *Server) handleRiskPolicySnapshot(ctx context.Context, _ *rpc.Request) (
 		!strings.EqualFold(mgr.policy.Capital.BaseCurrency, acct.BaseCurrency):
 		health = append(health, rpc.SourceHealth{Source: "account", Status: "mismatch",
 			Notes: []string{fmt.Sprintf("account base currency %s does not match capital.base_currency %s; the observation is unusable for capital math", acct.BaseCurrency, mgr.policy.Capital.BaseCurrency)}})
+	case acct.Authority != nil && acct.Authority.Fields != nil && !acct.Authority.Fields.NetLiquidation:
+		health = append(health, rpc.SourceHealth{Source: "account", Status: "unavailable",
+			Notes: []string{"the broker did not send net liquidation", "serving the persisted last equity observation, if any"}})
 	default:
 		obs = &risk.CapitalObservation{EquityBase: acct.NetLiquidation, AsOf: acct.AsOf}
 		health = append(health, rpc.SourceHealth{Source: "account", Status: "ok", AsOf: acct.AsOf})

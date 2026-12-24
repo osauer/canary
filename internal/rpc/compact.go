@@ -958,10 +958,10 @@ func BuildAccountFingerprint(a *AccountResult) Fingerprint {
 		HasMarginContext:  accountHasMarginContext(*a),
 		HasNetLiquidation: a.NetLiquidation > 0,
 	}
-	if cushion := accountCushionPct(*a); cushion != nil {
+	if cushion := AccountCushionPct(*a); cushion != nil {
 		projection.MarginCushion = riskBucket(*cushion, accountFingerprintCushionUrgentPct, accountFingerprintCushionActPct, accountFingerprintCushionWatchPct, true)
 	}
-	if cushion := accountLookAheadCushionPct(*a); cushion != nil {
+	if cushion := AccountLookAheadCushionPct(*a); cushion != nil {
 		projection.LookAheadCushion = riskBucket(*cushion, accountFingerprintCushionUrgentPct, accountFingerprintCushionActPct, accountFingerprintCushionWatchPct, true)
 	}
 	if a.NetLiquidation > 0 && a.GrossPositionValue > 0 {
@@ -1495,41 +1495,6 @@ func fingerprintFloat(v *float64) string {
 		return ""
 	}
 	return strconv.FormatFloat(*v, 'g', -1, 64)
-}
-
-func accountCushionPct(a AccountResult) *float64 {
-	if a.NetLiquidation <= 0 {
-		return nil
-	}
-	switch {
-	case a.Cushion != 0:
-		v := a.Cushion * 100
-		return &v
-	case a.ExcessLiquidity != 0:
-		v := a.ExcessLiquidity / a.NetLiquidation * 100
-		return &v
-	case accountHasMarginContext(a):
-		v := 0.0
-		return &v
-	default:
-		return nil
-	}
-}
-
-func accountLookAheadCushionPct(a AccountResult) *float64 {
-	if a.NetLiquidation <= 0 {
-		return nil
-	}
-	switch {
-	case a.LookAheadExcess != 0:
-		v := a.LookAheadExcess / a.NetLiquidation * 100
-		return &v
-	case a.LookAheadMaintMargin > 0 || a.LookAheadInitMargin > 0 || a.LookAheadAvailable < 0:
-		v := 0.0
-		return &v
-	default:
-		return nil
-	}
 }
 
 func accountHasMarginContext(a AccountResult) bool {
