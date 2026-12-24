@@ -285,15 +285,15 @@ func orderJournalEventIsTerminal(ev orderJournalEvent) bool {
 	return ev.SendState == orderSendStateTerminal
 }
 
-func buildOrderEventsByKey(events []orderJournalEvent) map[string][]rpc.OrderEvent {
+func buildOrderEventsByKey(events []orderJournalEvent) orderEventRows {
 	aliases := orderJournalKeyAliases(events)
-	out := map[string][]rpc.OrderEvent{}
+	out := orderEventRows{}
 	for _, ev := range events {
 		key := orderJournalCanonicalKey(ev, aliases)
 		if key == "" {
 			continue
 		}
-		out[key] = append(out[key], orderEventFromJournal(ev))
+		out[key] = appendOrderEventRow(out[key], ev)
 	}
 	// Input is authoritative event_seq order. Do not reorder callbacks by
 	// their untrusted broker timestamp: clock regressions must not rewrite the

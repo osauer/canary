@@ -318,33 +318,43 @@ func (s *orderJournalStore) LoadEvents(limit int) ([]orderJournalEvent, error) {
 // loadEventsAfter decodes the order events after event sequence after, in
 // order, and returns the last sequence read (after itself when none).
 func (s *orderJournalStore) loadEventsAfter(after int64) ([]orderJournalEvent, int64, error) {
+	events := []orderJournalEvent{}
+	last, err := s.eachEventAfter(after, func(ev orderJournalEvent) { events = append(events, ev) })
+	if err != nil {
+		return nil, last, err
+	}
+	return events, last, nil
+}
+
+// eachEventAfter hands take every order event after event sequence after, in
+// order, and returns the last sequence read (after itself when none). It
+// decodes one page at a time, so a long journal is never in memory as stored
+// rows; on an error take may have seen part of it.
+func (s *orderJournalStore) eachEventAfter(after int64, take func(orderJournalEvent)) (int64, error) {
 	store, err := s.coreStore()
 	if err != nil {
-		return nil, after, err
+		return after, err
 	}
-	var records []corestore.OrderEventRecord
+	const pageSize = 2_000
 	for {
-		page, err := store.LoadOrderEvents(context.Background(), corestore.OrderQuery{AfterEventSeq: after, Limit: 10_000})
+		page, err := store.LoadOrderEvents(context.Background(), corestore.OrderQuery{AfterEventSeq: after, Limit: pageSize})
 		if err != nil {
-			return nil, after, fmt.Errorf("load authoritative order events: %w", err)
+			return after, fmt.Errorf("load authoritative order events: %w", err)
 		}
-		records = append(records, page...)
+		for _, record := range page {
+			ev, err := decodeCoreOrderEvent(record)
+			if err != nil {
+				return after, err
+			}
+			take(ev)
+		}
 		if len(page) > 0 {
 			after = page[len(page)-1].EventSeq
 		}
-		if len(page) < 10_000 {
-			break
+		if len(page) < pageSize {
+			return after, nil
 		}
 	}
-	events := make([]orderJournalEvent, 0, len(records))
-	for _, record := range records {
-		ev, err := decodeCoreOrderEvent(record)
-		if err != nil {
-			return nil, after, err
-		}
-		events = append(events, ev)
-	}
-	return events, after, nil
 }
 
 // StagePreTransmit atomically consumes the global preview-token tombstone (if
