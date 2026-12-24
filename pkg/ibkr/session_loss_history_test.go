@@ -67,3 +67,26 @@ func TestOutboundSessionEndedIsUnavailable(t *testing.T) {
 		t.Fatalf("errOutboundSessionEnded (%v) must match ErrIBKRUnavailable", errOutboundSessionEnded)
 	}
 }
+
+// A request still queued, or not answered, when the session ends is an
+// unavailable connection, and never proof that a send was not written.
+func TestAStoppedRateLimiterIsUnavailable(t *testing.T) {
+	rl := NewRateLimiter(t.Context())
+	started, release := make(chan struct{}), make(chan struct{})
+	result := make(chan error, 1)
+	go func() {
+		result <- rl.Submit(RequestTypeGeneral, func() error { close(started); <-release; return nil })
+	}()
+	<-started
+	stopped := make(chan struct{})
+	go func() { rl.Stop(); close(stopped) }()
+	err := <-result
+	close(release)
+	<-stopped
+	if !errors.Is(err, ErrIBKRUnavailable) || SendDispositionOf(err) != SendDispositionUnknown {
+		t.Fatalf("a request under way at the stop: %v, disposition %v; want unavailable and unknown", err, SendDispositionOf(err))
+	}
+	if err := rl.Submit(RequestTypeGeneral, func() error { return nil }); !errors.Is(err, ErrIBKRUnavailable) {
+		t.Fatalf("a request after the stop: %v, want unavailable", err)
+	}
+}

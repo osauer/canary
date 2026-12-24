@@ -489,7 +489,7 @@ func (rl *RateLimiter) SubmitWithRetriesContextFunc(ctx context.Context, reqType
 	// returns immediately instead of racing the send.
 	select {
 	case <-rl.ctx.Done():
-		return fmt.Errorf("rate limiter stopped")
+		return errRateLimiterStopped
 	case <-ctx.Done():
 		return ctx.Err()
 	default:
@@ -518,12 +518,12 @@ func (rl *RateLimiter) SubmitWithRetriesContextFunc(ctx context.Context, reqType
 			return ctx.Err()
 		case <-rl.ctx.Done():
 			cancelRequest()
-			return fmt.Errorf("rate limiter stopped")
+			return errRateLimiterStopped
 		}
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-rl.ctx.Done():
-		return fmt.Errorf("rate limiter stopped")
+		return errRateLimiterStopped
 	default:
 		// Queue is full
 		rl.incrementRejected()
@@ -588,7 +588,7 @@ func (rl *RateLimiter) dispatch(req *RateLimitedRequest) {
 				req.ResultChan <- ctx.Err()
 				return
 			case <-rl.ctx.Done():
-				req.ResultChan <- fmt.Errorf("rate limiter stopped")
+				req.ResultChan <- errRateLimiterStopped
 				return
 			}
 			select {
@@ -597,7 +597,7 @@ func (rl *RateLimiter) dispatch(req *RateLimitedRequest) {
 			case <-ctx.Done():
 				req.ResultChan <- ctx.Err()
 			case <-rl.ctx.Done():
-				req.ResultChan <- fmt.Errorf("rate limiter stopped")
+				req.ResultChan <- errRateLimiterStopped
 			default:
 				// Queue full, give up
 				req.ResultChan <- fmt.Errorf("retry failed: queue full")
