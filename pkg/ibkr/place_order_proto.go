@@ -321,8 +321,9 @@ func validatePlaceOrderProtoSupported(order *IBKROrder) error {
 }
 
 // validatePlaceOrderKind admits the instruments and order types the frame
-// supports. A fixed stop is only the releasing sell child of a stock entry,
-// and only a fixed stop has a parent.
+// supports. A fixed stop is only the releasing child of a stock entry, a sell
+// under a buy or a buy over a sale (submitStockEntryStop pairs the sides), and
+// only a fixed stop has a parent.
 func validatePlaceOrderKind(order *IBKROrder, secType, orderType string) error {
 	if secType != "STK" && secType != "ETF" && secType != "OPT" && secType != "BAG" && secType != "CASH" && secType != "FUT" && !IsBillOrBond(secType) {
 		return unsupportedPlaceOrderProtoValue("secType", order.SecType, "STK/ETF/OPT/BAG/BILL/BOND/CASH/FUT only")
@@ -330,7 +331,7 @@ func validatePlaceOrderKind(order *IBKROrder, secType, orderType string) error {
 	if orderType != "LMT" && orderType != "TRAIL" && orderType != "TRAIL LIMIT" && orderType != "STP" {
 		return unsupportedPlaceOrderProtoValue("orderType", order.OrderType, "LMT/TRAIL/TRAIL LIMIT only")
 	}
-	if orderType == "STP" && (secType != "STK" || order.ParentID <= 0 || order.Action != "SELL" || order.TIF != "GTC" || order.TriggerMethod != 2 || order.OutsideRth || (!order.Transmit && !order.WhatIf)) {
+	if orderType == "STP" && (secType != "STK" || order.ParentID <= 0 || order.TIF != "GTC" || order.TriggerMethod != 2 || order.OutsideRth || (!order.Transmit && !order.WhatIf)) {
 		return fmt.Errorf("fixed stop is supported only as an attached regular-session stock child")
 	}
 	if order.ParentID != 0 && orderType != "STP" {

@@ -46,6 +46,11 @@ type Options struct {
 	// parent that filled in part: ChildCancelled (the default) or
 	// ChildResized.
 	ChildOnPartialExpiry string
+	// ChildOnParentCancel says what a cancel of a parent does with its
+	// children: nothing (the default: they stay, waiting on a parent that
+	// will never fill), or ChildCancelled. IBKR's API pages do not say, so a
+	// client should come out right under both.
+	ChildOnParentCancel string
 	// WhatIfDelay holds each WhatIf answer back this long, as a broker's
 	// margin simulation takes time (IBKR answers in about 50 to 150 ms).
 	WhatIfDelay time.Duration
@@ -72,6 +77,7 @@ type Server struct {
 	every              time.Duration
 	rejectAttached     bool
 	childOnExpiry      string
+	childOnCancel      string
 	whatIfDelay        time.Duration
 	definitionDelay    time.Duration
 	rejectLegOpenClose bool
@@ -115,7 +121,7 @@ func Listen(opts Options) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{ln: ln, book: opts.Book, now: opts.Now, rec: opts.Recorder, every: opts.AccountTimeEvery, rejectAttached: opts.RejectAttachedOrders, childOnExpiry: opts.ChildOnPartialExpiry, whatIfDelay: opts.WhatIfDelay, definitionDelay: opts.DefinitionDelay, rejectLegOpenClose: opts.RejectLegOpenClose, closed: map[string]bool{}, done: make(chan struct{}), nextID: 1}
+	s := &Server{ln: ln, book: opts.Book, now: opts.Now, rec: opts.Recorder, every: opts.AccountTimeEvery, rejectAttached: opts.RejectAttachedOrders, childOnExpiry: opts.ChildOnPartialExpiry, childOnCancel: opts.ChildOnParentCancel, whatIfDelay: opts.WhatIfDelay, definitionDelay: opts.DefinitionDelay, rejectLegOpenClose: opts.RejectLegOpenClose, closed: map[string]bool{}, done: make(chan struct{}), nextID: 1}
 	if s.book == nil {
 		s.book = Default()
 	}
@@ -752,6 +758,8 @@ const (
 	tickLow52Week  = 19
 	tickHigh52Week = 20
 	tickAvgVolume  = 21
+	// tickShortableShares answers generic tick 236.
+	tickShortableShares = 89
 )
 
 func (ss *session) marketData(reqID int, cq contractQuery, genericTicks string, snapshot bool) {
@@ -824,6 +832,12 @@ func (ss *session) marketData(reqID int, cq contractQuery, genericTicks string, 
 		}
 		size(tickAvgVolume, 1_000_000)
 	}
+	// Generic tick 236: how hard the stock is to borrow (46) and the shares
+	// to borrow (89), for a contract whose borrow is set.
+	if br, ok := ss.srv.book.borrowOf(found[0].ConID); ok && slices.Contains(strings.Split(genericTicks, ","), "236") {
+		out = append(out, textMessage(msgTickGeneric, "6", id, "46", itoa(br.difficulty())))
+		size(tickShortableShares, br.Shares)
+	}
 	if snapshot {
 		out = append(out, textMessage(msgTickSnapshotEnd, "1", id))
 	}
@@ -850,6 +864,14 @@ func (ss *session) history(fs []string) {
 		}
 	}
 	bars := dailyBars(in, ss.srv.now(), durationDays(duration))
+	if slices.Contains(fs, "FEE_RATE") {
+		br, ok := ss.srv.book.borrowOf(in.ConID)
+		if !ok {
+			ss.fail(reqID, 162, "Historical Market Data Service error message:HMDS query returned no data")
+			return
+		}
+		bars = feeRateBars(bars, br.FeeRate)
+	}
 	fields := []string{itoa(reqID), itoa(len(bars))}
 	for _, b := range bars {
 		fields = append(fields, b.date.Format("20060102"), num(b.open), num(b.high), num(b.low), num(b.close), "1000000", num(b.close), "1000")
@@ -1046,6 +1068,9 @@ func orderStatusFrame(o Order, lastFill float64) []byte {
 	var w protoWriter
 	w = w.varint(1, int64(o.OrderID)).str(2, o.Status).str(3, num(o.Filled)).str(4, num(o.Remaining())).double(5, o.AvgPrice).varint(6, int64(o.PermID))
 	w = w.varint(7, int64(o.ParentID)).double(8, lastFill).varint(9, int64(o.ClientID))
+	if o.locating {
+		w = w.str(10, "locate") // whyHeld: shares for a short are being located
+	}
 	return protoMessage(msgOrderStatus, w)
 }
 
@@ -1083,7 +1108,7 @@ func (ss *session) openOrders(all bool) {
 	b := ss.srv.book
 	var out [][]byte
 	for _, o := range b.Orders() {
-		if !o.Working() || (!all && o.ClientID != ss.clientID) {
+		if !o.Working() && !o.locating || (!all && o.ClientID != ss.clientID) {
 			continue
 		}
 		out = append(out, openOrderFrame(o, ss.srv.instrumentOf(o.PlaceOrder), b.Account(), nil), orderStatusFrame(o, 0))

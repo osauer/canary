@@ -221,25 +221,20 @@ func (ss *session) place(o PlaceOrder) {
 		if hook != nil {
 			hook()
 		}
+		b.mu.Lock()
+		w := b.whatIfFor(o, in)
+		b.mu.Unlock()
 		if f, ok := s.takeFault(o); ok && f.Kind == FaultWhatIfReject {
-			ss.fail(o.OrderID, codeOr(f.Code, 201), nonEmpty(f.Message, "Order rejected - reason:YOUR ORDER IS NOT ACCEPTED. IN ORDER TO OBTAIN THE DESIRED POSITION YOUR EQUITY WITH LOAN VALUE MUST EXCEED THE INITIAL MARGIN"))
+			ss.fail(o.OrderID, codeOr(f.Code, 201), nonEmpty(f.Message, insufficientMargin))
 			return
 		} else if ok {
-			b.mu.Lock()
-			w := b.whatIfLocked(o, in)
-			b.mu.Unlock()
 			w.noFee = true
-			order := Order{PlaceOrder: o, Status: "PreSubmitted"}
-			order.ClientID = ss.clientID
-			ss.send(openOrderFrame(order, in, b.Account(), &w))
+		} else if r, refused, _ := b.checkCarry(o, in, w); refused {
+			// A short that would wait for shares is previewed as accepted
+			// (assumed: IBKR documents 404 for a placed order only).
+			ss.fail(o.OrderID, r.code, r.message)
 			return
 		}
-		b.mu.Lock()
-		w := b.whatIfLocked(o, in)
-		if o.SecType == "BAG" {
-			w = b.bagWhatIfLocked(o, in)
-		}
-		b.mu.Unlock()
 		order := Order{PlaceOrder: o, Status: "PreSubmitted"}
 		order.ClientID = ss.clientID
 		ss.send(openOrderFrame(order, in, b.Account(), &w))
@@ -338,6 +333,21 @@ func (s *Server) transmit(o PlaceOrder, fault Fault, faulted bool) bool {
 			s.store(o, "Submitted")
 			return true
 		}
+	}
+	b.mu.Lock()
+	w := b.whatIfFor(o, in)
+	b.mu.Unlock()
+	r, refused, locate := b.checkCarry(o, in, w)
+	if refused || locate {
+		order := s.store(o, "Inactive")
+		if refused {
+			s.failTo(o.ClientID, o.OrderID, r.code, r.message)
+		} else {
+			order = s.setLocating(o.OrderID)
+			s.failTo(o.ClientID, o.OrderID, codeSharesNotLocated, sharesNotLocated)
+		}
+		s.tell(o.ClientID, openOrderFrame(order, in, b.Account(), nil), orderStatusFrame(order, 0))
+		return locate
 	}
 	status := "Submitted"
 	parentWorking := false
@@ -520,10 +530,10 @@ func (s *Server) endOrder(id int, status string) (Order, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	o := b.orders[id]
-	if o == nil || (!o.Working() && o.Status != "Untransmitted") {
+	if o == nil || !o.open() {
 		return Order{}, false
 	}
-	o.Status = status
+	o.Status, o.locating = status, false
 	return *o, true
 }
 
@@ -548,7 +558,7 @@ func (s *Server) EndDay() {
 	}
 	b := s.book
 	for _, o := range b.Orders() {
-		if o.TIF != "DAY" || !o.Working() {
+		if o.TIF != "DAY" || !o.Working() && !o.locating {
 			continue
 		}
 		ended, ok := s.endOrder(o.OrderID, "Cancelled")

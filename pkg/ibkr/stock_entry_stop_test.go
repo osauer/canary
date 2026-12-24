@@ -111,3 +111,49 @@ func TestStockEntryStopPartialTransportIsUncertainAndNeverRetried(t *testing.T) 
 		t.Fatal("uncertain pair retried")
 	}
 }
+
+// The two entries keep to their own side: a buy with its sell stop below, a
+// short sale with its buy stop above, and nothing crossed over.
+func TestShortStockEntryStopKeepsToItsSide(t *testing.T) {
+	_, c, socket, _, gate := newQueuedInstructionReconnectFixture(t)
+	session, _ := c.CaptureSession()
+	a, _ := c.ReserveOrderIDForSession(session)
+	b, _ := c.ReserveOrderIDForSession(session)
+	contract := &Contract{ConID: 10001, Symbol: "SYNX", SecType: "STK", Exchange: "SMART", Currency: "USD"}
+	entry := func(action string) *RawOrder {
+		return &RawOrder{OrderID: a, ClientID: gate.ClientID, Account: gate.Account, OrderRef: "short-entry", Action: action, OrderType: "LMT", LmtPrice: 80, TotalQty: 10, TIF: "DAY"}
+	}
+	type send func(context.Context, ConnectorSessionBinding, PaperOrderGate, *Contract, *RawOrder, int, string, float64, func() error) error
+	for name, tc := range map[string]struct {
+		send   send
+		action string
+		stop   float64
+	}{
+		"short with its stop below":  {c.SubmitPaperShortStockEntryStopForSessionGuarded, "SELL", 76},
+		"short with its stop at it":  {c.SubmitPaperShortStockEntryStopForSessionGuarded, "SELL", 80},
+		"buy sent as a short":        {c.SubmitPaperShortStockEntryStopForSessionGuarded, "BUY", 84},
+		"short sent as a long entry": {c.SubmitPaperStockEntryStopForSessionGuarded, "SELL", 84},
+		"long with its stop above":   {c.SubmitPaperStockEntryStopForSessionGuarded, "BUY", 84},
+	} {
+		if err := tc.send(t.Context(), session, gate, contract, entry(tc.action), b, "short-stop", tc.stop, nil); err == nil || SendDispositionOf(err) != SendDispositionDefinitelyUnsent || len(socket.Bytes()) != 0 {
+			t.Fatalf("%s: %v, %d bytes written", name, err, len(socket.Bytes()))
+		}
+	}
+	if err := c.SubmitPaperShortStockEntryStopForSessionGuarded(t.Context(), session, gate, contract, entry("SELL"), b, "short-stop", 84, nil); err != nil {
+		t.Fatal(err)
+	}
+	data := socket.Bytes()
+	first := 4 + int(binary.BigEndian.Uint32(data[:4]))
+	parent, err := parsePlaceOrderProtoSummary(data[8:first])
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, err := parsePlaceOrderProtoSummary(data[first+8:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parent.action != "SELL" || parent.orderType != "LMT" || parent.lmtPrice != 80 || parent.transmit ||
+		child.action != "BUY" || child.orderType != "STP" || child.auxPrice != 84 || child.tif != "GTC" || child.parentID != a || !child.transmit {
+		t.Fatalf("unexpected pair %+v %+v", parent, child)
+	}
+}

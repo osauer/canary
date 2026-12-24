@@ -95,6 +95,7 @@ const (
 	msgSecDefOpt             = 75
 	msgSecDefOptEnd          = 76
 	msgTickOptionComputation = 21
+	msgTickGeneric           = 45
 	msgSymbolSamples         = 79
 	msgHeadTimestamp         = 88
 	msgMarketRule            = 93

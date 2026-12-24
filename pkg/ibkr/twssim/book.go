@@ -99,6 +99,9 @@ type Order struct {
 	// elected marks a stop the market has reached (workStops); routed, one
 	// at the exchange in the pass that elected it.
 	elected, routed bool
+	// locating marks a short held, Inactive, while the broker looks for
+	// shares to borrow (LocateShares).
+	locating bool
 }
 
 // Remaining is the quantity not yet filled.
@@ -110,6 +113,10 @@ func (o Order) Remaining() float64 { return max(0, o.Quantity-o.Filled) }
 func (o Order) Working() bool {
 	return o.Status == "PreSubmitted" || o.Status == "Submitted" || o.Status == "PendingCancel"
 }
+
+// open reports whether the broker still holds the order, at the exchange or
+// waiting: it can be cancelled and modified.
+func (o Order) open() bool { return o.Working() || o.Status == "Untransmitted" || o.locating }
 
 // Execution is one fill.
 type Execution struct {
@@ -145,6 +152,7 @@ type Book struct {
 	pos     map[int]*Position
 	instr   map[int]*Instrument
 	orders  map[int]*Order // by order id
+	borrow  map[int]Borrow // by contract id
 	execs   []Execution
 	permID  int
 	execSeq int
@@ -165,7 +173,7 @@ func NewBook(account, base string) *Book {
 	return &Book{
 		account: account, base: base,
 		cash: map[string]float64{base: 0}, fx: map[string]float64{base: 1},
-		pos: map[int]*Position{}, instr: map[int]*Instrument{}, orders: map[int]*Order{},
+		pos: map[int]*Position{}, instr: map[int]*Instrument{}, orders: map[int]*Order{}, borrow: map[int]Borrow{},
 		permID: 1_000_000, feePerShare: 0.005, feeMin: 1,
 	}
 }
@@ -535,7 +543,8 @@ func roundTo(v, tick float64) float64 {
 type accountFigures struct {
 	stockValue  map[string]float64 // native stock market value per currency
 	optionValue map[string]float64 // native option market value per currency
-	gross       float64            // base
+	gross       float64            // base, long and short alike
+	net         float64            // base, short lines negative
 	cashBase    float64
 	nlv         float64
 	unrealized  float64
@@ -543,10 +552,14 @@ type accountFigures struct {
 	maintMargn  float64
 }
 
-// The simulated account is a Reg T margin account: 25 percent maintenance
-// and initial margin on long stock (assumed; IBKR's per-instrument rates
-// are not modelled).
-const marginRate = 0.25
+// The simulated account is a margin account: 25 percent of a line's value,
+// 30 percent for short stock, as maintenance and initial margin alike
+// (assumed; IBKR's per-instrument rates and higher initial rates are not
+// modelled).
+const (
+	marginRate      = 0.25
+	shortMarginRate = 0.30
+)
 
 func (b *Book) figuresLocked() accountFigures {
 	f := accountFigures{stockValue: map[string]float64{}, optionValue: map[string]float64{}}
@@ -565,11 +578,12 @@ func (b *Book) figuresLocked() accountFigures {
 			f.stockValue[in.Currency] += value
 		}
 		f.gross += math.Abs(value) * b.fx[in.Currency]
+		f.net += value * b.fx[in.Currency]
+		f.initMargin += marginOf(*in, value) * b.fx[in.Currency]
 		f.unrealized += (value - p.AvgCost*p.Quantity) * b.fx[in.Currency]
 	}
-	f.nlv = f.cashBase + f.gross
-	f.initMargin = f.gross * marginRate
-	f.maintMargn = f.gross * marginRate
+	f.nlv = f.cashBase + f.net
+	f.maintMargn = f.initMargin
 	return f
 }
 
@@ -718,16 +732,26 @@ func (b *Book) whatIfLocked(o PlaceOrder, in Instrument) whatIf {
 	if price <= 0 {
 		price = in.Price
 	}
-	notionalBase := o.Quantity * price * multiplier(in) * b.fx[in.Currency]
 	fee := b.fee(in, o.Quantity, price)
-	sign := 1.0
-	if o.Action == "SELL" {
-		sign = -1
+	// The line's margin moves with its size, the shares the order adds at
+	// the order's price and the shares already held at the market.
+	held := 0.0
+	if p := b.pos[in.ConID]; p != nil {
+		held = p.Quantity
 	}
-	afterGross := max(0, f.gross+sign*notionalBase)
+	signed := b.signedRemainingLocked(o)
+	after := held + signed
+	value := after * in.Price
+	switch {
+	case held*after < 0 || held == 0:
+		value = after * price
+	case held*signed > 0:
+		value = held*in.Price + signed*price
+	}
+	moved := (marginOf(in, value*multiplier(in)) - marginOf(in, held*in.Price*multiplier(in))) * b.fx[in.Currency]
 	return whatIf{
 		initBefore: f.initMargin, maintBefore: f.maintMargn, equityBefore: f.nlv,
-		initAfter: afterGross * marginRate, maintAfter: afterGross * marginRate, equityAfter: f.nlv - fee*b.fx[in.Currency],
+		initAfter: f.initMargin + moved, maintAfter: f.maintMargn + moved, equityAfter: f.nlv - fee*b.fx[in.Currency],
 		commission: fee, commissionCcy: in.Currency, marginCcy: b.base,
 	}
 }
@@ -755,9 +779,7 @@ func (b *Book) fillLocked(order *Order, in Instrument, shares, price float64, no
 		p = &Position{ConID: in.ConID}
 		b.pos[in.ConID] = p
 	}
-	if (p.Quantity >= 0) == (signed > 0) && p.Quantity+signed != 0 {
-		p.AvgCost = (p.AvgCost*math.Abs(p.Quantity) + price*multiplier(in)*shares) / (math.Abs(p.Quantity) + shares)
-	}
+	p.AvgCost = moveAverage(p.Quantity, p.AvgCost, signed, price*multiplier(in))
 	// A line a fill takes flat stays as a zero row for the session: TWS keeps
 	// sending updatePortfolio and position callbacks with position 0 for it
 	// (assumed from the official client's callbacks, which carry closed

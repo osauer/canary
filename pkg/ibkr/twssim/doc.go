@@ -35,9 +35,32 @@
 //	fill sequence: execDetails, openOrder, orderStatus,     assumed
 //	  commissionReport, then account and portfolio push
 //	WhatIf answer: openOrder only, status PreSubmitted,     assumed
-//	  margin 25% of gross, commission min(max(1, 0.005/sh),
-//	  1% notional) as commission, min and max
-//	child order (parentId) waits PreSubmitted, then works   assumed
+//	  margin 25% of a line's value (30% for short stock),
+//	  initial and maintenance alike, commission min(max(1,
+//	  0.005/sh), 1% notional) as commission, min and max
+//	an order that raises the initial margin above the       assumed
+//	  equity refused with 201, on WhatIf and on place; a
+//	  currency conversion and an attached child are not
+//	  checked
+//	child order (parentId) waits PreSubmitted until its     IBKR's order pages:
+//	  parent has filled whole, then works                     active once the
+//	                                                          parent is
+//	                                                          completely filled
+//	a cancelled parent leaves its child waiting, or takes   assumed (option);
+//	  it along (ChildOnParentCancel)                          IBKR's pages do
+//	                                                          not say
+//	a short larger than the shares to borrow (Book.         404 and "locate" from
+//	  SetBorrow) held: 404, status Inactive with whyHeld      IBKR's message codes
+//	  "locate", listed open, worked once LocateShares         and API pages; the
+//	  finds them                                              rest assumed
+//	a stock that cannot be borrowed (Borrow.NotShortable):  assumed
+//	  201 on WhatIf and on place
+//	generic tick 236: 46 (difficulty) and 89 (shares);      tick ids and bands
+//	  FEE_RATE history one flat bar a session, percent a      from IBKR's tick
+//	  year; none of it for a stock without a borrow set       page; the unit
+//	                                                          assumed
+//	a fill does not draw down the shares to borrow, and no  not modelled
+//	  borrow fee, interest or dividend is charged
 //	transmit=false order held, unanswered, until a child    assumed
 //	  with transmit=true transmits the pair
 //	transmit=false order in no open-order read; listed as   observed (paper);
@@ -137,7 +160,8 @@
 //	  or 0.01%, contract id 905000 + the pair's place
 //	a held startup (HoldStartup): 2110 at once, the burst   assumed
 //	  after the hold; the client id taken meanwhile
-//	BUY orders, parentId with transmit false, BAG orders    never sent live
+//	BUY orders, parentId with transmit false, BAG orders,   never sent live
+//	  short sales and their BUY STP and BUY TRAIL
 //
 // Live-proven by past fills on the real account, so modelled from fact: STK
 // SELL TRAIL GTC with openClose C and trigger method 2, and OPT SELL LMT DAY
