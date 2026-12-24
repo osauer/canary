@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package gammazero
 
 import (
 	"context"
@@ -994,11 +994,11 @@ func (c *gammaZeroCache) noteJobOutcome(job *gammaComputation, cancelled bool) {
 	slot.lastFailAt = time.Time{}
 }
 
-// resetRetryBackoff zeroes every slot's failure streak. Called on
+// ResetRetryBackoff zeroes every slot's failure streak. Called on
 // gateway (re)connect: farm outages end with a reconnect handshake, so
 // the first attempt after one shouldn't sit out a 15-minute escalated
 // quiet period earned against the dead connection.
-func (c *gammaZeroCache) resetRetryBackoff() {
+func (c *gammaZeroCache) ResetRetryBackoff() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, slot := range c.slots {
@@ -1059,7 +1059,8 @@ func (c *gammaZeroCache) snapshotCombinedSlice(scope string, nowFn func() time.T
 	return env, true
 }
 
-func (c *gammaZeroCache) snapshotCurrent(scope string, nowFn func() time.Time) rpc.GammaZeroSPXResult {
+// Snapshot returns what scope serves now without starting a compute.
+func (c *gammaZeroCache) Snapshot(scope string, nowFn func() time.Time) rpc.GammaZeroSPXResult {
 	c.ensureLoaded()
 	c.mu.Lock()
 	slot := c.slots[scope]

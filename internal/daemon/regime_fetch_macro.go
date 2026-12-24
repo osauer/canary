@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/breadth/spx"
+	"github.com/osauer/canary/v5/internal/daemon/gammazero"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -340,10 +341,10 @@ func fetchRegimeGamma(ctx context.Context, s *Server) rpc.RegimeGammaZero {
 			if r := envelope.Result; r.DerivedIVLegs > 0 && r.DerivedIVLegs == r.PricedLegCount {
 				source = r.Method + " · BS-IV from option quote/close fallback"
 			}
-			out.ZeroGammaQuality = modelledQuality(gammaInputAsOf(envelope.Result), source)
+			out.ZeroGammaQuality = modelledQuality(gammazero.InputAsOf(envelope.Result), source)
 			out.GammaTotalAbsQuality = derivedQuality(envelope.Result.AsOf, "BS-sweep |Γ|·OI·spot²")
 			if envelope.Result.Scope != rpc.GammaZeroScopeCombined {
-				out.HorizonAgreement = classifyHorizonAgreement(envelope.Result)
+				out.HorizonAgreement = gammazero.HorizonAgreement(envelope.Result)
 			}
 		}
 	case rpc.GammaZeroStatusComputing:

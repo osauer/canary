@@ -6,7 +6,7 @@ The dealer-gamma compute fans out across the SPY and SPX option chains and can
 take several minutes. Its result is valid for one New York trading session, so
 the daemon keeps it in `daemon.db` and a restart during the day does not
 repeat the compute. This page is for someone changing the gamma store
-(`internal/daemon/gammastore/gamma_zero_store.go`, `internal/daemon/gamma_zero_cache.go`).
+(`internal/daemon/gammastore/gamma_zero_store.go`, `internal/daemon/gammazero/cache.go`).
 [Concepts](../understand/concepts.md) explains what the numbers mean.
 
 ## What is stored

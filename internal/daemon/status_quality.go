@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/breadth/spx"
+	"github.com/osauer/canary/v5/internal/daemon/gammazero"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -30,7 +31,7 @@ const (
 func (s *Server) statusDataQuality() []rpc.DataQualityHealth {
 	out := []rpc.DataQualityHealth{}
 	if s.gamma != nil {
-		if q, ok := gammaStatusQuality(s.gamma.snapshotCurrent(rpc.GammaZeroScopeCombined, time.Now)); ok {
+		if q, ok := gammaStatusQuality(s.gamma.Snapshot(rpc.GammaZeroScopeCombined, time.Now)); ok {
 			out = append(out, q)
 		}
 	}
@@ -553,7 +554,7 @@ func gammaStatusRankabilityReason(c *rpc.GammaZeroComputed) string {
 	if !ok {
 		return reason
 	}
-	if gammaQualityHasBlocker(&spx, "derived_iv_share") || gammaQualityHasBlocker(&spx, "model_source") {
+	if gammazero.QualityHasBlocker(&spx, "derived_iv_share") || gammazero.QualityHasBlocker(&spx, "model_source") {
 		if spx.Coverage.DerivedIVPct > 0 {
 			return "spx_coverage: SPX model source blocked: " + formatStatusPct(spx.Coverage.DerivedIVPct) + " of priced legs used derived IV"
 		}
@@ -608,7 +609,7 @@ func gammaOnlySPYUnavailable(c *rpc.GammaZeroComputed) bool {
 		return false
 	}
 	seenSPYUnavailable := false
-	for _, rawCode := range gammaWarningCodes(c) {
+	for _, rawCode := range gammazero.WarningCodes(c) {
 		code := strings.ToLower(strings.TrimSpace(rawCode))
 		if code == "" || code == "no_crossing_in_window" || code == "strike_budget_capped" {
 			continue
@@ -705,7 +706,7 @@ func gammaOIMissingSummaryClass(c *rpc.GammaZeroComputed, inheritedAsOf time.Tim
 			}
 			scope := strings.ToUpper(strings.TrimSpace(w.Scope))
 			if scope == "" {
-				scope = strings.ToUpper(gammaUnderlyingLabel(c))
+				scope = strings.ToUpper(gammazero.UnderlyingLabel(c))
 			}
 			if scope == "SPX" {
 				return "spx"

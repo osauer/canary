@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package gammazero
 
 import (
 	"errors"
@@ -51,7 +51,7 @@ func gammaStrikeJobs(picked []pickedExpiration, spot, strikeWidthPct float64, co
 }
 
 // normalizeGammaParams fills in defaults for unset fields. Mirrors the
-// pattern handleChainFetch uses for its own param defaults — keeps the
+// pattern the daemon's handleChainFetch uses for its own param defaults — keeps the
 // wire-shape contract liberal.
 func normalizeGammaParams(p rpc.GammaZeroParams) rpc.GammaZeroParams {
 	if p.ExpiryCount <= 0 {
@@ -267,7 +267,10 @@ func keepGammaJobAfterPrewarm(prewarmComplete, cached, fallbackBlocked bool) boo
 	return true
 }
 
-func gammaPrewarmFailureBlocksFallback(err error) bool {
+// PrewarmFailureBlocksFallback reports whether a failed bulk resolution also
+// rules out resolving that expiry's contracts one by one: the per-leg resolver
+// would only wait out the same refusal again for every leg.
+func PrewarmFailureBlocksFallback(err error) bool {
 	if err == nil {
 		return false
 	}
@@ -281,7 +284,7 @@ func gammaPrewarmFailureBlocksFallback(err error) bool {
 	if _, ok := errors.AsType[*ibkrlib.ContractDetailsRequestError](err); ok {
 		return true
 	}
-	if classifyGammaLegFailure(err) != gammaLegFailureContractMissing {
+	if ClassifyLegFailure(err) != LegFailureContractMissing {
 		return false
 	}
 	return strings.Contains(lower, "returned zero contract details")

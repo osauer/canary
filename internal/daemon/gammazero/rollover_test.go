@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package gammazero
 
 import (
 	"context"
@@ -46,7 +46,7 @@ func TestGammaSessionRolloverReplacesRetainedBlockedSnapshot(t *testing.T) {
 			r.awaitPublication(t, refresh)
 
 			at := gammaRolloverNY(t, "2026-09-24 09:45")
-			env := r.cache.snapshotCurrent(rpc.GammaZeroScopeCombined, func() time.Time { return at })
+			env := r.cache.Snapshot(rpc.GammaZeroScopeCombined, func() time.Time { return at })
 			if env.Status != rpc.GammaZeroStatusReady || env.Refreshing || !env.Result.AsOf.Equal(publishedAt) {
 				t.Fatalf("session refresh did not replace the retained snapshot: status=%s refreshing=%v as_of=%s", env.Status, env.Refreshing, env.Result.AsOf)
 			}
@@ -59,7 +59,7 @@ func TestGammaSessionRolloverReplacesRetainedBlockedSnapshot(t *testing.T) {
 			}
 
 			restarted := newGammaRolloverCache(t, r.store, at)
-			reloaded := restarted.snapshotCurrent(rpc.GammaZeroScopeCombined, func() time.Time { return at })
+			reloaded := restarted.Snapshot(rpc.GammaZeroScopeCombined, func() time.Time { return at })
 			if reloaded.Status != rpc.GammaZeroStatusReady || !reloaded.Result.AsOf.Equal(publishedAt) {
 				t.Fatalf("restart reloaded status=%s as_of=%v, want the %s replacement", reloaded.Status, reloaded.Result.AsOf, publishedAt)
 			}
@@ -93,7 +93,7 @@ func TestGammaSessionRolloverFailedRefreshKeepsRetainedSnapshot(t *testing.T) {
 		if job := r.refreshJob(); job != nil {
 			t.Fatalf("refresh failed at %s was retried inside its backoff at %s", step.failedAt, step.quiet)
 		}
-		env := r.cache.snapshotCurrent(rpc.GammaZeroScopeCombined, func() time.Time { return quiet })
+		env := r.cache.Snapshot(rpc.GammaZeroScopeCombined, func() time.Time { return quiet })
 		if env.Status != rpc.GammaZeroStatusReady || !env.Result.AsOf.Equal(r.retainedAt) {
 			t.Fatalf("failed refresh replaced the retained snapshot: status=%s as_of=%v", env.Status, env.Result.AsOf)
 		}
@@ -115,7 +115,7 @@ func TestGammaSessionRolloverFailedRefreshKeepsRetainedSnapshot(t *testing.T) {
 	if r.refreshJob() != nil {
 		t.Fatal("third failure did not escalate the backoff past one minute")
 	}
-	r.cache.resetRetryBackoff()
+	r.cache.ResetRetryBackoff()
 	r.tick(t, reconnect)
 	if refresh = r.refreshJob(); refresh == nil {
 		t.Fatal("reconnect did not reset the gamma retry backoff")
@@ -129,7 +129,7 @@ func TestGammaSessionRolloverFailedRefreshKeepsRetainedSnapshot(t *testing.T) {
 	r.compute.finish(t, gammaRolloverResult(publishedAt), nil)
 	r.awaitPublication(t, refresh)
 	at := gammaRolloverNY(t, "2026-09-24 09:45")
-	env := r.cache.snapshotCurrent(rpc.GammaZeroScopeCombined, func() time.Time { return at })
+	env := r.cache.Snapshot(rpc.GammaZeroScopeCombined, func() time.Time { return at })
 	if !env.Result.AsOf.Equal(publishedAt) || slices.ContainsFunc(env.Result.Warnings, func(code string) bool {
 		return strings.HasPrefix(code, "refresh_failed:")
 	}) {
@@ -204,7 +204,7 @@ func (r *gammaRolloverRun) assertOvernightNotDue(t *testing.T, value string) {
 	if fresh || job == nil || job.result == nil || !job.result.AsOf.Equal(r.retainedAt) || r.refreshJob() != nil {
 		t.Fatalf("closed session did not serve the retained snapshot without computing: fresh=%v refresh=%v", fresh, r.refreshJob() != nil)
 	}
-	env := r.cache.snapshotCurrent(rpc.GammaZeroScopeCombined, func() time.Time { return at })
+	env := r.cache.Snapshot(rpc.GammaZeroScopeCombined, func() time.Time { return at })
 	if env.Status != rpc.GammaZeroStatusReady || env.Refreshing || !env.Result.AsOf.Equal(r.retainedAt) {
 		t.Fatalf("retained snapshot not served: status=%s refreshing=%v", env.Status, env.Refreshing)
 	}
@@ -239,7 +239,7 @@ func (r *gammaRolloverRun) openSession(t *testing.T, value string) *gammaComputa
 		t.Fatal("a second tick started another refresh while one was in flight")
 	}
 
-	env := r.cache.snapshotCurrent(rpc.GammaZeroScopeCombined, func() time.Time { return open })
+	env := r.cache.Snapshot(rpc.GammaZeroScopeCombined, func() time.Time { return open })
 	if env.Status != rpc.GammaZeroStatusReady || !env.Refreshing || !env.Result.AsOf.Equal(r.retainedAt) {
 		t.Fatalf("refreshing session open served status=%s refreshing=%v", env.Status, env.Refreshing)
 	}
@@ -247,7 +247,7 @@ func (r *gammaRolloverRun) openSession(t *testing.T, value string) *gammaComputa
 		t.Fatal("in-flight first session refresh is not pending")
 	}
 	late := open.Add(regimecore.GammaPublicationWindow)
-	env = r.cache.snapshotCurrent(rpc.GammaZeroScopeCombined, func() time.Time { return late })
+	env = r.cache.Snapshot(rpc.GammaZeroScopeCombined, func() time.Time { return late })
 	if !env.Refreshing || regimecore.GammaPublicationPending(&env, late) || regimecore.GammaCadenceClass(gammaRolloverRegime(env), late) != rpc.RegimeFreshnessOverdue {
 		t.Fatal("first session refresh stayed pending past the publication window")
 	}

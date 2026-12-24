@@ -22,6 +22,7 @@ import (
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/gammazero"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/discover"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -44,7 +45,7 @@ func newTestServer(t *testing.T) *Server {
 		},
 	}
 	s.installSubs()
-	s.gamma = newGammaService("", s.gammaDeps())
+	s.gamma = gammazero.New("", s.gammaDeps())
 	return s
 }
 

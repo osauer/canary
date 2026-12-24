@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package gammazero
 
 import (
 	"math"
@@ -16,11 +16,11 @@ func gammaSkewKey(l legData) string { return l.tradingClass + ":" + l.expiryYMD 
 // gammaScenarioGEX preserves each observed IV anchor as the smile moves.
 // At the original spot both signed and gross measurements therefore use the
 // same observed IVs. A fit does not silently replace the original observation.
-func gammaScenarioGEX(legs []legData, spot, snapshotSpot float64, curves map[string]SkewCurve) (net, gross float64) {
+func gammaScenarioGEX(legs []legData, spot, snapshotSpot float64, curves map[string]skewCurve) (net, gross float64) {
 	for _, l := range legs {
 		vol := l.iv
 		if curve, ok := curves[gammaSkewKey(l)]; ok && gammaSkewCurvePositive(curve) {
-			vol = l.iv * curve.IVAtMoneyness(math.Log(l.strike/spot)) / curve.IVAtMoneyness(math.Log(l.strike/snapshotSpot))
+			vol = l.iv * curve.ivAtMoneyness(math.Log(l.strike/spot)) / curve.ivAtMoneyness(math.Log(l.strike/snapshotSpot))
 		}
 		g := gammastore.BSGamma(spot, l.strike, l.dte, vol, 0, 0)
 		net += gammastore.DealerGEX(g, float64(l.oi), 100, spot, l.isCall)
@@ -31,7 +31,7 @@ func gammaScenarioGEX(legs []legData, spot, snapshotSpot float64, curves map[str
 
 // Reject an invalid quadratic for the whole expiry, never switch recipes at
 // one scenario price: such a discontinuity can fabricate a zero crossing.
-func gammaSkewCurvePositive(curve SkewCurve) bool {
+func gammaSkewCurvePositive(curve skewCurve) bool {
 	if !curve.ok {
 		return false
 	}
@@ -43,7 +43,7 @@ func gammaSkewCurvePositive(curve SkewCurve) bool {
 		}
 	}
 	for _, m := range points {
-		v := curve.IVAtMoneyness(m)
+		v := curve.ivAtMoneyness(m)
 		if v <= 0 || math.IsNaN(v) || math.IsInf(v, 0) {
 			return false
 		}
@@ -54,7 +54,7 @@ func gammaSkewCurvePositive(curve SkewCurve) bool {
 // gammaSweep includes exact spot and strikes. Narrow near-expiry kernels get
 // additional nodes around their own volatility width; bracketed sign changes
 // are then bisected. This is CPU-only: the broker request budget is unchanged.
-func gammaSweep(legs []legData, spot, width float64, curves map[string]SkewCurve) []rpc.GammaProfilePoint {
+func gammaSweep(legs []legData, spot, width float64, curves map[string]skewCurve) []rpc.GammaProfilePoint {
 	if len(legs) == 0 || spot <= 0 || width <= 0 || width >= 1 {
 		return nil
 	}
@@ -133,7 +133,7 @@ func gammaCrossings(profile []rpc.GammaProfilePoint) []float64 {
 	return roots
 }
 
-func gammaProfileMetrics(legs []legData, spot float64, curves map[string]SkewCurve, profile []rpc.GammaProfilePoint) *rpc.GammaProfileMetrics {
+func gammaProfileMetrics(legs []legData, spot float64, curves map[string]skewCurve, profile []rpc.GammaProfilePoint) *rpc.GammaProfileMetrics {
 	net, gross := gammaScenarioGEX(legs, spot, spot, curves)
 	if gross <= 0 || math.IsNaN(net) || math.IsInf(net, 0) {
 		return nil

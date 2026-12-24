@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package gammazero
 
 import (
 	"fmt"
@@ -92,7 +92,9 @@ func gammaIVAtDelta(points []gammaDeltaIV, target float64) (*float64, []float64)
 	return nil, nil
 }
 
-func buildGammaInsight(c *rpc.GammaZeroComputed) *rpc.GammaInsight {
+// BuildInsight derives the reader-facing reading of one index's result: its
+// regime, horizons and option skew. Nil for a result it cannot read.
+func BuildInsight(c *rpc.GammaZeroComputed) *rpc.GammaInsight {
 	if c == nil || c.Scope == rpc.GammaZeroScopeCombined || c.SpotUnderlying <= 0 {
 		return nil
 	}
@@ -106,7 +108,7 @@ func buildGammaInsight(c *rpc.GammaZeroComputed) *rpc.GammaInsight {
 		PositioningAssumption: "OI model: calls positive, puts negative; gross gamma measures sampled convexity, not observed dealer hedges.",
 		DirectionalInference:  "Bullish/bearish positioning is unknown: open interest does not identify owners, trade direction or intraday 0DTE inventory.",
 		SkewInterpretation:    "25-delta skew unavailable: no fully bracketed 7–60 day expiry with eligible observed IV on both sides.",
-		HorizonAgreement:      classifyHorizonAgreement(c),
+		HorizonAgreement:      HorizonAgreement(c),
 	}
 	if c.Quality != nil {
 		i.Rankability, i.RankabilityReason = c.Quality.Rankability, c.Quality.RankabilityReason
@@ -183,7 +185,7 @@ func buildGammaInsight(c *rpc.GammaZeroComputed) *rpc.GammaInsight {
 	return i
 }
 
-// classifyHorizonAgreement compares the gamma compute's three
+// HorizonAgreement compares the gamma compute's three
 // horizon-bucketed regimes (0DTE, 1-7, term) and names how they relate.
 // A bucket's regime comes from rpc.GammaMeasuredRegime: the sign of gamma
 // exposure at spot when the bucket carries profile metrics, otherwise its
@@ -210,7 +212,7 @@ func buildGammaInsight(c *rpc.GammaZeroComputed) *rpc.GammaInsight {
 //	"1to7_only"            only the 1-7 bucket has a usable regime
 //	"term_only"            only the term bucket has a usable regime
 //	""                     no bucket has a usable regime
-func classifyHorizonAgreement(c *rpc.GammaZeroComputed) string {
+func HorizonAgreement(c *rpc.GammaZeroComputed) string {
 	if c == nil || c.SpotUnderlying <= 0 {
 		return ""
 	}

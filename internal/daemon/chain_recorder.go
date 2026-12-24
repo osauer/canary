@@ -16,6 +16,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/chainrec"
 	"github.com/osauer/canary/v5/internal/daemon/gammastore"
+	"github.com/osauer/canary/v5/internal/daemon/gammazero"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/register"
@@ -256,7 +257,7 @@ func (b *chainRecorderBroker) ListedExpiries(_ context.Context, symbol string) (
 	if err != nil {
 		return nil, err
 	}
-	classed, err := c.FetchOptionExpiryStrikesClassed(symbol, gammaExpiriesFetchTimeout)
+	classed, err := c.FetchOptionExpiryStrikesClassed(symbol, gammazero.ExpiriesFetchTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -295,7 +296,7 @@ func (b *chainRecorderBroker) Prepare(ctx context.Context, symbol, tradingClass 
 	// cache; any other failure leaves listing unknown and the strike kept.
 	proven := map[string]bool{}
 	for _, r := range c.PrewarmOptionChain(ibkrlib.WithRequestPriority(ctx, ibkrlib.PriorityBackground), symbol, ymds, tradingClass, 30*time.Second) {
-		proven[r.Expiry] = (r.Err == nil && r.Dropped == 0) || r.Dropped > 0 || gammaPrewarmFailureBlocksFallback(r.Err)
+		proven[r.Expiry] = (r.Err == nil && r.Dropped == 0) || r.Dropped > 0 || gammazero.PrewarmFailureBlocksFallback(r.Err)
 	}
 	return func(expiry string, strike float64, right string) (bool, bool) {
 		ymd := gammastore.CompactExpiry(expiry)
@@ -323,7 +324,7 @@ func (b *chainRecorderBroker) Quote(ctx context.Context, k chainrec.Contract, wi
 	if err != nil {
 		return chainrec.Quote{}, chainrec.Fail(chainrec.StatusUnavailable, err)
 	}
-	if gammaBackendLinkDown(c) {
+	if c.BackendLink().Down {
 		return chainrec.Quote{}, chainrec.Fail(chainrec.StatusUnavailable, errors.New("TWS lost its IBKR backend link"))
 	}
 	ctx = ibkrlib.WithRequestPriority(ctx, ibkrlib.PriorityBackground)
@@ -396,14 +397,14 @@ func chainRecorderFailureStatus(err error) string {
 	if errors.Is(err, ibkrlib.ErrIBKRUnavailable) {
 		return chainrec.StatusUnavailable
 	}
-	switch classifyGammaLegFailure(err) {
-	case gammaLegFailureContractMissing:
+	switch gammazero.ClassifyLegFailure(err) {
+	case gammazero.LegFailureContractMissing:
 		return chainrec.StatusNoContract
-	case gammaLegFailureEntitlement:
+	case gammazero.LegFailureEntitlement:
 		return chainrec.StatusEntitlement
-	case gammaLegFailurePacing:
+	case gammazero.LegFailurePacing:
 		return chainrec.StatusPacing
-	case gammaLegFailureTimeout:
+	case gammazero.LegFailureTimeout:
 		return chainrec.StatusTimeout
 	default:
 		return chainrec.StatusRejected

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/gammastore"
+	"github.com/osauer/canary/v5/internal/daemon/gammazero"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -22,12 +23,12 @@ func (s *Server) installGamma() {
 	if err != nil {
 		s.logger.Warnf("gamma cache: resolve dir: %v (persistence disabled)", err)
 	}
-	s.gamma = newGammaService(dir, s.gammaDeps())
+	s.gamma = gammazero.New(dir, s.gammaDeps())
 }
 
 // gammaDeps binds the zero-gamma service to this daemon.
-func (s *Server) gammaDeps() gammaDeps {
-	return gammaDeps{
+func (s *Server) gammaDeps() gammazero.Deps {
+	return gammazero.Deps{
 		Lifetime: func() context.Context {
 			s.mu.Lock()
 			defer s.mu.Unlock()

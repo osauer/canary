@@ -1,6 +1,6 @@
-diff --git a/internal/daemon/gamma_handler.go b/internal/daemon/gamma_handler.go
---- a/internal/daemon/gamma_handler.go
-+++ b/internal/daemon/gamma_handler.go
+diff --git a/internal/daemon/gammazero/read.go b/internal/daemon/gammazero/read.go
+--- a/internal/daemon/gammazero/read.go
++++ b/internal/daemon/gammazero/read.go
 @@ -1260,11 +1260,6 @@
  		d.Severity = "data_quality"
  		d.Message = "The retained gamma snapshot failed validation."

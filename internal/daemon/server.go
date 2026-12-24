@@ -16,6 +16,7 @@ import (
 	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/gammazero"
 	"github.com/osauer/canary/v5/internal/dial"
 	"github.com/osauer/canary/v5/internal/discover"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -105,7 +106,7 @@ type Server struct {
 	testSeams serverTestSeams
 	// gamma serves the dealer zero-gamma result and runs its compute; the
 	// daemon builds it in installGamma and starts it after the first handshake.
-	gamma *gammaService
+	gamma *gammazero.Service
 	// Domain runtime sub-structs (defined in server_state.go).
 	breadthLane breadthRuntime
 	alerts      alertRuntime

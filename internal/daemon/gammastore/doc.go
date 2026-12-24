@@ -6,5 +6,5 @@
 // from the last observation. It also owns the Black-Scholes arithmetic the
 // compute uses, the settlement clock that decides whether stored open interest
 // still applies and the reading of a classed expiry grid that the compute and
-// the chain reads share. The compute itself is in the daemon.
+// the chain reads share. The compute itself is in gammazero.
 package gammastore

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package gammazero
 
 import (
 	"context"
@@ -110,11 +110,11 @@ func TestGammaCombinedSkipsSPXAfterBackendLinkLoss(t *testing.T) {
 	var phases []string
 	old := runGammaUnderlyingPhase
 	t.Cleanup(func() { runGammaUnderlyingPhase = old })
-	runGammaUnderlyingPhase = func(_ *gammaService, _ context.Context, _ *ibkrlib.Connector, underlying string, _ rpc.GammaZeroParams, _ *atomic.Int32, _ int32) (*rpc.GammaZeroComputed, error) {
+	runGammaUnderlyingPhase = func(_ *Service, _ context.Context, _ *ibkrlib.Connector, underlying string, _ rpc.GammaZeroParams, _ *atomic.Int32, _ int32) (*rpc.GammaZeroComputed, error) {
 		phases = append(phases, underlying)
 		return nil, errGammaBackendLinkDown
 	}
-	_, err := newGammaService("", testGammaDeps(t, &gammaCaptureLog{})).computeGammaCombined(t.Context(), nil, rpc.GammaZeroParams{}, &atomic.Int32{})
+	_, err := New("", testDeps(t, &gammaCaptureLog{})).computeGammaCombined(t.Context(), nil, rpc.GammaZeroParams{}, &atomic.Int32{})
 	if !errors.Is(err, errGammaBackendLinkDown) {
 		t.Fatalf("err = %v, want errGammaBackendLinkDown", err)
 	}

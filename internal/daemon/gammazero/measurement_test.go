@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package gammazero
 
 import (
 	"math"
@@ -52,7 +52,7 @@ func TestGammaCrossingsAreNearestGenuineTransitions(t *testing.T) {
 
 func TestGammaRejectsNonpositiveSmileWithoutFabricatedRoot(t *testing.T) {
 	legs := []legData{{strike: 100, dte: .1, iv: .1, oi: 10, isCall: true, tradingClass: "SPX", expiryYMD: "20260918"}, {strike: 100, dte: .1, iv: .3, oi: 1, tradingClass: "SPX", expiryYMD: "20260918"}}
-	curves := map[string]SkewCurve{"SPX:20260918": {A: .2, B: 2, ok: true, mLo: -.2, mHi: .2}}
+	curves := map[string]skewCurve{"SPX:20260918": {A: .2, B: 2, ok: true, mLo: -.2, mHi: .2}}
 	if gammaSkewCurvePositive(curves["SPX:20260918"]) {
 		t.Fatal("negative fitted IV admitted")
 	}
@@ -90,7 +90,7 @@ func TestGammaSkewSeparatesClassesAndPreservesWarningScope(t *testing.T) {
 		if strings.HasPrefix(key, "SPXW:") {
 			want = .4
 		}
-		if math.Abs(curve.IVAtMoneyness(0)-want) > 1e-10 {
+		if math.Abs(curve.ivAtMoneyness(0)-want) > 1e-10 {
 			t.Fatal("mixed class IVs")
 		}
 	}
@@ -158,10 +158,10 @@ func TestGammaBalancedAndPartialHorizonsRemainMeasured(t *testing.T) {
 	if status != "none_in_window" || regime != "transition_gamma" || perIndexRegime(c) != "transition-gamma" {
 		t.Fatal("balanced signed model became no data")
 	}
-	if got := classifyHorizonAgreement(c); got != "agree:partial_long" {
+	if got := HorizonAgreement(c); got != "agree:partial_long" {
 		t.Fatalf("partial agreement = %s", got)
 	}
-	if got := buildGammaInsight(c); got.Regime != "transition_gamma" || got.Horizons[0].Regime != "unavailable" {
+	if got := BuildInsight(c); got.Regime != "transition_gamma" || got.Horizons[0].Regime != "unavailable" {
 		t.Fatal("missing horizon hidden")
 	}
 }

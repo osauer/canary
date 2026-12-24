@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package gammazero
 
 import (
 	"errors"
@@ -15,9 +15,9 @@ func TestGammaPrewarmRetainsTypedRejectionClassification(t *testing.T) {
 	for _, tc := range []struct {
 		code int
 		want string
-	}{{200, gammaLegFailureContractMissing}, {321, gammaLegFailureContractMissing}, {354, gammaLegFailureEntitlement}} {
+	}{{200, LegFailureContractMissing}, {321, LegFailureContractMissing}, {354, LegFailureEntitlement}} {
 		err := fmt.Errorf("route attempts exhausted: %w", &ibkrlib.ContractDetailsRequestError{Code: tc.code})
-		if got := classifyGammaLegFailure(err); got != tc.want {
+		if got := ClassifyLegFailure(err); got != tc.want {
 			t.Fatalf("code %d: %s, want %s", tc.code, got, tc.want)
 		}
 	}
@@ -31,12 +31,12 @@ func TestGammaPrewarmRejectionBlocksPerLegFallback(t *testing.T) {
 		rejection := &ibkrlib.ContractDetailsRequestError{Code: code}
 		// The shape prewarmOneExpiry returns once every route is rejected.
 		err := fmt.Errorf("prewarm SYNTH 20991016 class=SYNTH route attempts SMART[0s: %v],CBOE[0s: %v]: %w", rejection, rejection, rejection)
-		blocked := gammaPrewarmFailureBlocksFallback(err)
+		blocked := PrewarmFailureBlocksFallback(err)
 		if !blocked || keepGammaJobAfterPrewarm(false, false, blocked) || !keepGammaJobAfterPrewarm(false, true, blocked) {
 			t.Fatalf("code %d: blocked=%v; uncached legs must drop, cached legs stay", code, blocked)
 		}
 	}
-	if gammaPrewarmFailureBlocksFallback(errors.New("prewarm SYNTH 20991016 class=SYNTH: pacing violation")) {
+	if PrewarmFailureBlocksFallback(errors.New("prewarm SYNTH 20991016 class=SYNTH: pacing violation")) {
 		t.Fatal("an untyped pacing failure blocked per-leg fallback")
 	}
 }

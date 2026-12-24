@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package gammazero
 
 import (
 	"context"
@@ -17,9 +17,9 @@ import (
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
-// gammaDeps is what the service needs from the daemon that runs it. Every
+// Deps is what the service needs from the daemon that runs it. Every
 // function is required and is called when it is needed, never at construction.
-type gammaDeps struct {
+type Deps struct {
 	// Lifetime returns the context every compute runs under, nil before the
 	// daemon has started. Cancelling it stops the service.
 	Lifetime func() context.Context
@@ -44,12 +44,12 @@ type gammaDeps struct {
 	Infof, Warnf, Debugf func(format string, args ...any)
 }
 
-// gammaService serves the dealer zero-gamma result and runs the compute behind
+// Service serves the dealer zero-gamma result and runs the compute behind
 // it. The embedded cache decides when a compute is due and holds the results;
 // the service runs the fan-out against the gateway.
-type gammaService struct {
+type Service struct {
 	*gammaZeroCache
-	deps gammaDeps
+	deps Deps
 	// openInterest persists per-contract option open interest observed by the
 	// collector. Missing OI refreshes never write through this store; only
 	// live tick-101 observations update it, so pre-market/RTH recalcs can
@@ -63,7 +63,7 @@ type gammaService struct {
 	startOnce sync.Once
 }
 
-// newGammaService returns a service that persists under dir until UseCoreStore
+// New returns a service that persists under dir until UseCoreStore
 // attaches daemon.db. With an empty dir it keeps results in memory only and
 // carries neither open interest nor expiry grids between computes.
 //
@@ -73,8 +73,8 @@ type gammaService struct {
 // is served as last-good context. See docs/docs/internals/gamma-cache.md for
 // the cost/benefit rationale (cold combined runs can cross the 5-min
 // threshold).
-func newGammaService(dir string, deps gammaDeps) *gammaService {
-	s := &gammaService{deps: deps}
+func New(dir string, deps Deps) *Service {
+	s := &Service{deps: deps}
 	log := &gammaStreakLog{deps: deps}
 	if dir == "" {
 		s.gammaZeroCache = newGammaZeroCacheWithStore(nil, time.Now(), log)
@@ -94,7 +94,7 @@ func newGammaService(dir string, deps gammaDeps) *gammaService {
 
 // UseCoreStore makes daemon.db the only authority for results, open interest
 // and expiry grids. The daemon calls it before the first read.
-func (s *gammaService) UseCoreStore(store *corestore.Store) error {
+func (s *Service) UseCoreStore(store *corestore.Store) error {
 	if err := s.useCoreStore(store); err != nil {
 		return fmt.Errorf("attach gamma authority: %w", err)
 	}
@@ -121,7 +121,7 @@ func (s *gammaService) UseCoreStore(store *corestore.Store) error {
 // or 60-historical/10-min budgets. Gamma can prewarm concurrently
 // with breadth's cold-start refresh and still finish in its normal
 // ~20 s wall-clock.
-func (s *gammaService) Start(ctx context.Context) {
+func (s *Service) Start(ctx context.Context) {
 	s.startOnce.Do(func() {
 		s.kick(ctx, "startup")
 		go s.refreshLoop(ctx)
@@ -133,7 +133,7 @@ const gammaRefreshPollInterval = time.Minute
 // refreshLoop wakes at a short cadence but delegates actual compute decisions
 // to the cache's session-aware soft TTL, so it does not duplicate in-flight
 // forced/user computations.
-func (s *gammaService) refreshLoop(ctx context.Context) {
+func (s *Service) refreshLoop(ctx context.Context) {
 	ticker := time.NewTicker(gammaRefreshPollInterval)
 	defer ticker.Stop()
 	for {
@@ -154,7 +154,7 @@ func (s *gammaService) refreshLoop(ctx context.Context) {
 // leg fetcher) so a scheduled result and a user-triggered one are
 // interchangeable from the cache's perspective. Without a connector it does
 // nothing; the next kick or user-triggered read computes instead.
-func (s *gammaService) kick(ctx context.Context, caller string) {
+func (s *Service) kick(ctx context.Context, caller string) {
 	c := s.deps.Connector(caller)
 	if c == nil {
 		return

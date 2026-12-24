@@ -22,6 +22,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/gammastore"
+	"github.com/osauer/canary/v5/internal/daemon/gammazero"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/discover"
@@ -1197,7 +1198,7 @@ func TestBriefGammaSnapshotServesCurrentCompletedResult(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := &Server{now: func() time.Time { return now }}
-	s.gamma = newGammaService(dir, s.gammaDeps())
+	s.gamma = gammazero.New(dir, s.gammaDeps())
 
 	got := s.briefGammaSnapshot()
 	if got == nil || got.Status != rpc.GammaZeroStatusReady || got.Result == nil || !got.Result.AsOf.Equal(asOf) {

@@ -626,7 +626,7 @@ func (s *Server) postConnectSetup(a connectAttempter, ep discover.Endpoint) {
 		s.marketCaches.marketEvents.clearShortableAbsence()
 	}
 	if s.gamma != nil {
-		s.gamma.resetRetryBackoff()
+		s.gamma.ResetRetryBackoff()
 	}
 	if s.regime.regimeSnapshots != nil {
 		s.regime.regimeSnapshots.AllowRefreshNow()

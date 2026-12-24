@@ -1,11 +1,12 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package gammazero
 
 import (
 	"context"
 	"fmt"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -34,10 +35,10 @@ func (l *gammaCaptureLog) joined() string {
 	return strings.Join(l.lines, "\n")
 }
 
-// testGammaDeps stands in for a daemon without a gateway: nothing is held, no
+// testDeps stands in for a daemon without a gateway: nothing is held, no
 // outage is open and log receives every line.
-func testGammaDeps(t *testing.T, log *gammaCaptureLog) gammaDeps {
-	return gammaDeps{
+func testDeps(t *testing.T, log *gammaCaptureLog) Deps {
+	return Deps{
 		Lifetime:  t.Context,
 		Now:       time.Now,
 		Connector: func(string) *ibkrlib.Connector { return nil },
@@ -51,4 +52,13 @@ func testGammaDeps(t *testing.T, log *gammaCaptureLog) gammaDeps {
 		Warnf:      log.Warnf,
 		Debugf:     log.Debugf,
 	}
+}
+
+func privateTestDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return dir
 }

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package gammazero
 
 import (
 	"context"
@@ -130,11 +130,11 @@ func combineGammaResults(spy, spx *rpc.GammaZeroComputed) *rpc.GammaZeroComputed
 	return out
 }
 
-// gammaInputAsOf returns the oldest spot observation the model was built on.
+// InputAsOf returns the oldest spot observation the model was built on.
 // SPY and SPX compute serially, so the result is published minutes after its
 // inputs were sampled; ageing the freshness badge from completion time hides
 // that gap and understates how stale the published level really is.
-func gammaInputAsOf(c *rpc.GammaZeroComputed) time.Time {
+func InputAsOf(c *rpc.GammaZeroComputed) time.Time {
 	if c == nil {
 		return time.Time{}
 	}
@@ -277,7 +277,7 @@ func dedupeStrings(in []string) []string {
 // runGammaUnderlyingPhase is a package seam over runUnderlyingPhase so
 // computeGammaCombined's abort-vs-degrade decision is testable without a
 // live connector (same pattern as fetchIBKRBorrowFees).
-var runGammaUnderlyingPhase = (*gammaService).runUnderlyingPhase
+var runGammaUnderlyingPhase = (*Service).runUnderlyingPhase
 
 // computeGammaCombined runs SPY then SPX serially under separate
 // underlying-holds and combines the two halves into one envelope.
@@ -306,7 +306,7 @@ var runGammaUnderlyingPhase = (*gammaService).runUnderlyingPhase
 // cancelled the SPX phase mid-fetch, the SPY-only context_only result was
 // persisted, and every daemon start the next day reloaded it as 5/6-ranked
 // regime evidence.
-func (s *gammaService) computeGammaCombined(
+func (s *Service) computeGammaCombined(
 	bgCtx context.Context,
 	c *ibkrlib.Connector,
 	params rpc.GammaZeroParams,
@@ -510,7 +510,7 @@ const gammaDelayedFallbackSubscribeBudget = 30 * time.Second
 // retry of that full cycle. Progress baseline is the starting %
 // (0 for SPY phase, 50 for SPX phase) so the existing 0-100 atomic
 // reports cleanly across both halves.
-func (s *gammaService) runUnderlyingPhase(
+func (s *Service) runUnderlyingPhase(
 	bgCtx context.Context,
 	c *ibkrlib.Connector,
 	underlying string,
@@ -585,7 +585,7 @@ func shouldRetryGammaWithDelayed(err error, at time.Time) bool {
 	return false
 }
 
-func (s *gammaService) runUnderlyingPhaseOnce(
+func (s *Service) runUnderlyingPhaseOnce(
 	bgCtx context.Context,
 	c *ibkrlib.Connector,
 	underlying string,
@@ -643,13 +643,13 @@ func (s *gammaService) runUnderlyingPhaseOnce(
 // lastOptionsSessionSpot is the last underlying price of an options session
 // Canary holds: the served result's spot, else the previous close. Zero when
 // it holds neither.
-func (s *gammaService) lastOptionsSessionSpot(underlying string, now time.Time) float64 {
+func (s *Service) lastOptionsSessionSpot(underlying string, now time.Time) float64 {
 	sym := normSym(underlying)
 	scope := strings.ToLower(sym)
 	if env, ok := s.snapshotCombinedSlice(scope, func() time.Time { return now }); ok && env.Result != nil && env.Result.SpotUnderlying > 0 {
 		return env.Result.SpotUnderlying
 	}
-	if own := s.snapshotCurrent(scope, func() time.Time { return now }); own.Result != nil && own.Result.SpotUnderlying > 0 {
+	if own := s.Snapshot(scope, func() time.Time { return now }); own.Result != nil && own.Result.SpotUnderlying > 0 {
 		return own.Result.SpotUnderlying
 	}
 	return s.deps.PrevClose(sym, now)

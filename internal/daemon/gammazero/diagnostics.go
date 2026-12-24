@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package gammazero
 
 import (
 	"fmt"
@@ -82,7 +82,7 @@ func (g gammaLogf) recovered(key string) {
 // outage's symptom: OutageOwns logs it at debug and it opens no streak.
 // Dependents of an owned outage log through the owner.
 type gammaStreakLog struct {
-	deps gammaDeps
+	deps Deps
 	// streaks holds one failure streak per log key (string to
 	// *logepisode.State).
 	streaks sync.Map
@@ -182,17 +182,17 @@ func (d *gammaCollectionDiagnostics) notePrewarm(tradingClass, expiryYMD string,
 	if err == nil {
 		return
 	}
-	switch classifyGammaLegFailure(err) {
-	case gammaLegFailureTimeout:
+	switch ClassifyLegFailure(err) {
+	case LegFailureTimeout:
 		row.Timeouts++
-	case gammaLegFailurePacing:
+	case LegFailurePacing:
 		row.PacingErrors++
-	case gammaLegFailureFarm:
+	case legFailureFarm:
 		row.FarmErrors++
-	case gammaLegFailureEntitlement:
+	case LegFailureEntitlement:
 		row.EntitlementErrors++
-	case gammaLegFailureContractMissing:
-		if gammaPrewarmFailureBlocksFallback(err) {
+	case LegFailureContractMissing:
+		if PrewarmFailureBlocksFallback(err) {
 			return
 		}
 		row.ContractMissingLegs++
@@ -264,15 +264,15 @@ func (d *gammaCollectionDiagnostics) noteFailure(j gammaLegSpec, failure string)
 		return
 	}
 	switch failure {
-	case gammaLegFailureContractMissing:
+	case LegFailureContractMissing:
 		row.ContractMissingLegs++
-	case gammaLegFailureTimeout, "":
+	case LegFailureTimeout, "":
 		row.Timeouts++
-	case gammaLegFailurePacing:
+	case LegFailurePacing:
 		row.PacingErrors++
-	case gammaLegFailureFarm:
+	case legFailureFarm:
 		row.FarmErrors++
-	case gammaLegFailureEntitlement:
+	case LegFailureEntitlement:
 		row.EntitlementErrors++
 	default:
 		row.SubscriptionRejects++

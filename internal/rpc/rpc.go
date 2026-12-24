@@ -1158,9 +1158,9 @@ type GammaZeroComputed struct {
 	// "no_crossing_in_window", "spxw_partial_oi", "throttled",
 	// "all_iv_derived". Empty when the computation was clean. It is not
 	// serialized; wire consumers read WarningDetails instead.
-	// Runs whose leg coverage falls below the MinLegCoverageFraction
+	// Runs whose leg coverage falls below the compute's minimum
 	// persist threshold are surfaced as Status="error" with no
-	// Result, not as a warning — see gamma_zero_compute's coverage
+	// Result, not as a warning — see the compute's coverage
 	// gate (mirror of breadth's MinCoverageFraction=0.80 pattern).
 	Warnings []string `json:"-"`
 	// WarningDetails is the serialized warning surface: scoped,

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package gammazero
 
 import (
 	"context"
@@ -24,7 +24,7 @@ func TestGammaPrewarmFailureStreakWarnsOnce(t *testing.T) {
 	now := time.Date(2026, 10, 12, 14, 0, 0, 0, time.UTC)
 	outage := false
 	var owned []string
-	deps := testGammaDeps(t, buf)
+	deps := testDeps(t, buf)
 	deps.Now = func() time.Time { return now }
 	deps.OutageOwns = func(detail string) bool {
 		if outage {
@@ -32,7 +32,7 @@ func TestGammaPrewarmFailureStreakWarnsOnce(t *testing.T) {
 		}
 		return outage
 	}
-	log := gammaLogf{inner: newGammaService("", deps).log}
+	log := gammaLogf{inner: New("", deps).log}
 	expiries := []string{"20261016", "20261019", "20261020", "20261021", "20261022", "20261023"}
 	cause := errors.New("IBKR 200 on contract details")
 	warns := func() []string {
@@ -84,10 +84,10 @@ func TestGammaPrewarmFailureStreakWarnsOnce(t *testing.T) {
 // once, not once per retry.
 func TestGammaCombineSPYUnavailableWarnsOncePerStreak(t *testing.T) {
 	buf := &gammaCaptureLog{}
-	s := newGammaService("", testGammaDeps(t, buf))
+	s := New("", testDeps(t, buf))
 	old := runGammaUnderlyingPhase
 	t.Cleanup(func() { runGammaUnderlyingPhase = old })
-	runGammaUnderlyingPhase = func(_ *gammaService, _ context.Context, _ *ibkrlib.Connector, underlying string, _ rpc.GammaZeroParams, _ *atomic.Int32, _ int32) (*rpc.GammaZeroComputed, error) {
+	runGammaUnderlyingPhase = func(_ *Service, _ context.Context, _ *ibkrlib.Connector, underlying string, _ rpc.GammaZeroParams, _ *atomic.Int32, _ int32) (*rpc.GammaZeroComputed, error) {
 		return nil, errors.New("zero-gamma: synthetic " + underlying + " chain refused")
 	}
 	for range 4 {
