@@ -9,10 +9,20 @@ import (
 	"time"
 )
 
-// BrokerError is the unified error view for IBKR broker-code rejections across
-// historical, contract-details, bond, and WSH requests. Callers can inspect
-// any broker-code error with errors.As(err, &be) without switching on every
-// per-subsystem error struct.
+// BrokerError is one view of the errors that carry an IBKR code, so a caller
+// can use errors.As(err, &be) instead of switching on each type. It covers
+// [HistoricalRequestError], [ContractDetailsRequestError],
+// [ContractDetailsRejection] (alone or inside a [BondLookupError]), [WSHError]
+// when it has a code, and [MarketDataAbsenceError]. BrokerError.Err holds the
+// original.
+//
+// It does not cover every refusal by the broker. An order rejection is not an
+// error of the call that sent the order: it arrives later as an
+// [OrderLifecycleEvent] with ErrorCode, and [RunTWSOrderControl] reports its
+// code in [TWSOrderControlReceipt]. A [SubscriptionRejection] is a value on a
+// subscription's channel. A contract lookup outside the types above reports
+// [ErrContractNoDefinition], a [ContractResolutionMissError] that matches it,
+// or an error that names the code in its text only.
 type BrokerError struct {
 	Code       int
 	Message    string

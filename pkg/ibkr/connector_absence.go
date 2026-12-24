@@ -139,6 +139,19 @@ func (e *MarketDataAbsenceError) Error() string {
 		e.Key, e.Code, e.ObservedAt.Format("15:04:05"), e.RetryAt.Format("15:04:05"))
 }
 
+// As projects the refusal that suppresses the request onto [*BrokerError].
+func (e *MarketDataAbsenceError) As(target any) bool {
+	if e == nil || e.Code == 0 {
+		return false
+	}
+	dst, ok := target.(**BrokerError)
+	if !ok {
+		return false
+	}
+	*dst = &BrokerError{Code: e.Code, Message: e.Message, Err: e}
+	return true
+}
+
 func (c *Connector) absenceClock() time.Time {
 	if c.absenceNow != nil {
 		return c.absenceNow()

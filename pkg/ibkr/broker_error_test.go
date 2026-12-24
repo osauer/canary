@@ -42,6 +42,17 @@ func TestBrokerErrorProjectionAcrossSubsystemErrors(t *testing.T) {
 			wantCode: 10276,
 		},
 		{
+			name:     "suppressed market data request",
+			err:      &MarketDataAbsenceError{Key: "SYNX", Code: 354, Message: "Requested market data is not subscribed"},
+			wantCode: 354,
+		},
+		{
+			name:     "bond lookup with a rejected form",
+			err:      &BondLookupError{Request: "isin", Attempts: []BondLookupAttempt{{Form: "isin"}, {Form: "cusip", Code: 200, Message: "No security definition has been found"}}},
+			wantCode: 200,
+			wantSent: ErrContractNoDefinition,
+		},
+		{
 			name:     "direct broker error client id in use",
 			err:      &BrokerError{Code: 326, Message: "client id in use"},
 			wantCode: 326,

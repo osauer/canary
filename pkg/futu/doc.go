@@ -9,7 +9,7 @@
 // The package is built in the shape of the TWS client in pkg/ibkr. At the
 // bottom are the 44-byte frame ([EncodeFrame], [ReadFrame]), the typed errors
 // ([Error], [ErrFrame], [ErrPaced], [ErrServerVersion]) and the pacing table
-// ([Limits], [Pacer]) that keeps the client inside OpenD's documented
+// ([DefaultLimits], [Pacer]) that keeps the client inside OpenD's documented
 // per-interface frequency limits before OpenD would refuse a request. A
 // connection owns one socket, the handshake, serial numbers, framing and
 // message dispatch. The [Connector] on top owns its lifecycle and the

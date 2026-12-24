@@ -75,7 +75,6 @@ type RateLimiterMetrics struct {
 }
 
 // rateLimitedRequest wraps a scheduler-owned request with rate-limit metadata.
-// It remains exported for v2 source compatibility.
 type rateLimitedRequest struct {
 	Type       RequestType
 	Priority   RequestPriority

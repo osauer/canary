@@ -9,7 +9,7 @@ import (
 )
 
 // OpenD protocol ids this client speaks, from the public client's ProtoId
-// table (confirmed against each interface page named in [Limits]). There is
+// table (confirmed against each interface page named in [DefaultLimits]). There is
 // no constant for the trade unlock (2005): no encoder for it exists.
 const (
 	ProtoInitConnect            uint32 = 1001
@@ -147,7 +147,7 @@ func LimitFor(protoID uint32) (Limit, bool) {
 	return Limit{}, false
 }
 
-// Pacer admits requests under [Limits] with a sliding window per protocol,
+// Pacer admits requests under [DefaultLimits] with a sliding window per protocol,
 // so the client never sends the request OpenD would refuse. A protocol
 // without a documented frequency limit is always admitted. One Pacer serves
 // one connection and is safe for concurrent use.
@@ -157,7 +157,7 @@ type Pacer struct {
 	sent map[uint32][]time.Time
 }
 
-// NewPacer builds a pacer over [Limits] on the given clock (nil for the
+// NewPacer builds a pacer over [DefaultLimits] on the given clock (nil for the
 // wall clock).
 func NewPacer(now func() time.Time) *Pacer {
 	if now == nil {
