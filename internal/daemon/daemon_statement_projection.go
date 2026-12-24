@@ -32,11 +32,28 @@ const (
 )
 
 type statementProjectionFile struct {
-	name       string
-	size       int64
-	digest     [sha256.Size]byte
+	name   string
+	size   int64
+	digest [sha256.Size]byte
+	// data is the report where the caller already holds it; otherwise parsing
+	// loads path, one file at a time per parser, and checks it against digest.
+	path       string
 	data       []byte
 	statements []flexstmt.Statement
+}
+
+func (f statementProjectionFile) load() ([]byte, error) {
+	if f.data != nil {
+		return f.data, nil
+	}
+	data, err := os.ReadFile(f.path)
+	if err != nil {
+		return nil, fmt.Errorf("read statement %q: %w", f.name, err)
+	}
+	if sha256.Sum256(data) != f.digest {
+		return nil, fmt.Errorf("statement %q changed while reading", f.name)
+	}
+	return data, nil
 }
 
 type statementEquityProjectionPayload struct {
@@ -75,7 +92,7 @@ func (s *Server) refreshStatementProjection(ctx context.Context) error {
 		return err
 	}
 	defer func() { <-s.flex.retainedFlex.gate }()
-	files, err := readStatementProjectionFiles(ctx, selection, &s.flex.retainedFlex)
+	files, err := readStatementProjectionFiles(ctx, selection)
 	if err != nil {
 		return err
 	}
@@ -108,11 +125,11 @@ func (s *Server) statementProjectionNow() time.Time {
 	return time.Now().UTC()
 }
 
-// readStatementProjectionFiles reads the selected regular, non-symlink files.
-// cache must be locked through parsing: unchanged XML can be omitted only while
-// its matching parsed entry cannot be replaced by another reader. All consumers,
-// including ingestion, use this path so a refresh cannot bypass warm reuse.
-func readStatementProjectionFiles(ctx context.Context, selection flexEvidenceSelection, cache *retainedFlexCache) ([]statementProjectionFile, error) {
+// readStatementProjectionFiles fingerprints the selected regular, non-symlink
+// files. Parsing reuses the cached entry of a file whose fingerprint it knows
+// and loads any other. All consumers, including ingestion, use this path so a
+// refresh cannot bypass warm reuse.
+func readStatementProjectionFiles(ctx context.Context, selection flexEvidenceSelection) ([]statementProjectionFile, error) {
 	dir, err := flexStatementsDirPath()
 	if err != nil {
 		return nil, err
@@ -178,7 +195,7 @@ func readStatementProjectionFiles(ctx context.Context, selection flexEvidenceSel
 			}
 			return nil, fmt.Errorf("inspect opened statement %q: %w", name, statErr)
 		}
-		data, size, digest, readErr := readStatementProjectionData(ctx, f, name, cache, buffer)
+		size, digest, readErr := fingerprintStatement(ctx, f, buffer)
 		afterRead, afterStatErr := f.Stat()
 		if readErr == nil {
 			readErr = afterStatErr
@@ -196,22 +213,22 @@ func readStatementProjectionFiles(ctx context.Context, selection flexEvidenceSel
 			return nil, fmt.Errorf("statement %q changed while reading", name)
 		}
 		files = append(files, statementProjectionFile{
-			name: name, size: size, digest: digest, data: data,
+			name: name, size: size, digest: digest, path: path,
 		})
 	}
 	return files, nil
 }
 
-// Hash every byte on every read, including same-size/same-time restatements.
-// Reuse only the parser output; file identity and accepted inventory remain
-// checked by the caller. Changed evidence still supplies exact bytes to parse.
-func readStatementProjectionData(ctx context.Context, f *os.File, name string, cache *retainedFlexCache, buffer []byte) ([]byte, int64, [sha256.Size]byte, error) {
+// fingerprintStatement hashes every byte on every read, including same-size and
+// same-time restatements. It keeps none of them: a file the cache has parsed is
+// not needed again, and parsing loads any other when its turn comes.
+func fingerprintStatement(ctx context.Context, f *os.File, buffer []byte) (int64, [sha256.Size]byte, error) {
 	h := sha256.New()
 	var size int64
 	var digest [sha256.Size]byte
 	for {
 		if err := ctx.Err(); err != nil {
-			return nil, 0, digest, err
+			return 0, digest, err
 		}
 		n, err := f.Read(buffer)
 		size += int64(n)
@@ -220,21 +237,11 @@ func readStatementProjectionData(ctx context.Context, f *os.File, name string, c
 			break
 		}
 		if err != nil {
-			return nil, 0, digest, err
+			return 0, digest, err
 		}
 	}
 	h.Sum(digest[:0])
-	if entry, ok := cache.rows[name]; ok && entry.digest == digest {
-		return nil, size, digest, ctx.Err()
-	}
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return nil, 0, digest, err
-	}
-	data, err := io.ReadAll(f)
-	if err == nil && (int64(len(data)) != size || sha256.Sum256(data) != digest) {
-		err = fmt.Errorf("statement source changed while reading")
-	}
-	return data, size, digest, err
+	return size, digest, nil
 }
 
 func statementProjectionInventoryMatches(recorded []corestore.StatementFileRecord, files []statementProjectionFile) bool {

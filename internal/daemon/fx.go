@@ -48,7 +48,7 @@ func (s *Server) fxStatements(ctx context.Context) ([]flexstmt.Statement, error)
 		return nil, err
 	}
 	defer func() { <-s.flex.retainedFlex.gate }()
-	files, err := readStatementProjectionFiles(ctx, selection, &s.flex.retainedFlex)
+	files, err := readStatementProjectionFiles(ctx, selection)
 	if err != nil || !statementProjectionInventoryMatches(recorded, files) {
 		return nil, errFXInventoryChanged
 	}

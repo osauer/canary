@@ -70,7 +70,7 @@ func (s *Server) flexSettledCashBaseline(scope stateio.BrokerScope, now time.Tim
 		return fail("Flex cash baseline read exceeded its budget")
 	}
 	defer func() { <-s.flex.retainedFlex.gate }()
-	files, err := readStatementProjectionFiles(ctx, selection, &s.flex.retainedFlex)
+	files, err := readStatementProjectionFiles(ctx, selection)
 	if err != nil || !statementProjectionInventoryMatches(recorded, files) {
 		return fail("Flex statement bytes do not match accepted active-query evidence")
 	}
