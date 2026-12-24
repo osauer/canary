@@ -837,3 +837,60 @@ func stressAuthorityHealthyMarketEvents(now time.Time, symbols ...string) *rpc.M
 		},
 	}
 }
+
+// IBKR's file carries its own time and can lag. A file already old when it
+// arrives is not asked for again by every reader: the next download waits as
+// after a failure, across a restart too, and the fees stay as old as they are.
+// A file that arrived fresh is asked for again as soon as it ages.
+func TestBorrowFeeFileOldOnArrivalIsNotDownloadedByEveryReader(t *testing.T) {
+	open := time.Date(2026, 6, 8, 16, 0, 0, 0, time.UTC)
+	orig := fetchIBKRBorrowFees
+	t.Cleanup(func() { fetchIBKRBorrowFees = orig })
+	for _, tc := range []struct {
+		name  string
+		lag   time.Duration // how old the file is when it arrives
+		again time.Duration // when the next download is due after it
+	}{
+		{"old on arrival", marketEventsBorrowFeeFreshFor + 5*time.Minute, marketEventsBorrowFeeRetryAfter},
+		{"stamped in the future", -time.Hour, marketEventsBorrowFeeRetryAfter},
+		{"fresh on arrival", 10 * time.Minute, marketEventsBorrowFeeFreshFor - 10*time.Minute + time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			authority := openMarketTestCoreStore(t)
+			now, downloads := open, 0
+			fetchIBKRBorrowFees = func(context.Context, string) (marketEventBorrowFeeEntry, error) {
+				downloads++
+				return marketEventBorrowFeeEntry{AsOf: now.Add(-tc.lag), SourceURL: "ftp://ftp3.interactivebrokers.com/usa.txt",
+					Symbols: map[string]marketEventBorrowFeeRecord{"SYNA": {Symbol: "SYNA", FeeRate: 65, Available: 1500}}}, nil
+			}
+			cache := newMarketEventCache(func() time.Time { return now })
+			if err := cache.UseCoreStore(authority); err != nil {
+				t.Fatal(err)
+			}
+			_, first, err := cache.loadBorrowFees(t.Context())
+			if err != nil || downloads != 1 {
+				t.Fatalf("first read: %d downloads, %v", downloads, err)
+			}
+			for elapsed := 20 * time.Second; elapsed < tc.again; elapsed += 20 * time.Second {
+				now = open.Add(elapsed)
+				if elapsed == 2*time.Minute {
+					cache = newMarketEventCache(func() time.Time { return now })
+					if err := cache.UseCoreStore(authority); err != nil {
+						t.Fatal(err)
+					}
+				}
+				entry, health, err := cache.loadBorrowFees(t.Context())
+				if err != nil || downloads != 1 || len(entry.Symbols) != 1 {
+					t.Fatalf("%s later: %d downloads, %d symbols, %v; want the first file still served", elapsed, downloads, len(entry.Symbols), err)
+				}
+				if health.Status != first.Status || borrowFeeFTPPolicyUsable(health) != borrowFeeFTPPolicyUsable(first) {
+					t.Fatalf("%s later: %+v, want it judged as on arrival (%+v)", elapsed, health, first)
+				}
+			}
+			now = open.Add(tc.again)
+			if _, _, err := cache.loadBorrowFees(t.Context()); err != nil || downloads != 2 {
+				t.Fatalf("after %s: %d downloads, %v; want the second", tc.again, downloads, err)
+			}
+		})
+	}
+}

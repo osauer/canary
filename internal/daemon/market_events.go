@@ -697,8 +697,12 @@ func (c *marketEventCache) loadBorrowFees(ctx context.Context) (marketEventBorro
 	}
 	if borrowFeeEntryFresh(cached, now) {
 		c.mu.Unlock()
-		health := marketEventSourceHealth("borrow_fee", rpc.SourceStatusOK, cached.AsOf, now, marketEventsBorrowFeeMaxAge, "medium", borrowFeeEntryNotes(cached, "IBKR short-stock availability fee rate"))
-		health.RefreshState = rpc.SourceRefreshCurrent
+		return cached, borrowFeeDeliveredHealth(cached, now), nil
+	}
+	if next := borrowFeeOldFileRetryAt(cached, lastAttempt); now.Before(next) {
+		c.mu.Unlock()
+		health := borrowFeeDeliveredHealth(cached, now)
+		health.NextAttempt = &next
 		return cached, health, nil
 	}
 	if lastAttempt != nil && lastAttempt.Outcome == marketEventBorrowFeeOutcomeFailure && lastAttempt.NextAttempt != nil && now.Before(*lastAttempt.NextAttempt) {
@@ -747,15 +751,35 @@ func (c *marketEventCache) loadBorrowFees(ctx context.Context) (marketEventBorro
 		return entry, health, fallbackErr
 	}
 	c.logBorrowFeeRecovery(lastAttempt, entry)
-	status := rpc.SourceStatusOK
-	confidence := "medium"
+	health := borrowFeeDeliveredHealth(entry, now)
+	if next := borrowFeeOldFileRetryAt(entry, &marketEventBorrowFeeAttempt{Outcome: marketEventBorrowFeeOutcomeSuccess, CompletedAt: completedAt}); now.Before(next) {
+		health.NextAttempt = &next
+	}
+	return entry, health, nil
+}
+
+// borrowFeeDeliveredHealth is the health of a file IBKR delivered, by the
+// file's own time.
+func borrowFeeDeliveredHealth(entry marketEventBorrowFeeEntry, now time.Time) rpc.SourceHealth {
+	status, confidence := rpc.SourceStatusOK, "medium"
 	if !borrowFeeEntryFresh(entry, now) {
-		status = rpc.SourceStatusStale
-		confidence = "medium-low"
+		status, confidence = rpc.SourceStatusStale, "medium-low"
 	}
 	health := marketEventSourceHealth("borrow_fee", status, entry.AsOf, now, marketEventsBorrowFeeMaxAge, confidence, borrowFeeEntryNotes(entry, "IBKR short-stock availability fee rate"))
 	health.RefreshState = rpc.SourceRefreshCurrent
-	return entry, health, nil
+	return health
+}
+
+// borrowFeeOldFileRetryAt is when to ask IBKR again after it delivered a file
+// that was not fresh when it arrived; zero when the last delivery was fresh.
+// Such a file never becomes fresh, so without a wait every reader would
+// download and store the whole of it again. A file that was fresh on arrival
+// is asked for as soon as it ages.
+func borrowFeeOldFileRetryAt(entry marketEventBorrowFeeEntry, last *marketEventBorrowFeeAttempt) time.Time {
+	if last == nil || last.Outcome != marketEventBorrowFeeOutcomeSuccess || borrowFeeEntryFresh(entry, last.CompletedAt) {
+		return time.Time{}
+	}
+	return last.CompletedAt.Add(marketEventsBorrowFeeRetryAfter).UTC()
 }
 
 func (c *marketEventCache) canceledBorrowFeeRefresh(err error, now time.Time) (marketEventBorrowFeeEntry, rpc.SourceHealth, error) {

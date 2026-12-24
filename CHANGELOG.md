@@ -28,6 +28,7 @@ All notable changes to this project are documented here. The project adheres to 
 - An AI assistant that misspelt `review_only` staged the order it was only asked to review. Nothing went to the market, because a staged order waits in TWS until you transmit it. The call is now refused.
 - If IBKR sent the look-ahead margin but not the look-ahead excess liquidity, Canary could show a margin cushion of 0% that nobody had measured. It now shows none.
 - The stress history recorded a change several hundred times a day although nothing had changed, because two parts of Canary read the rules differently. One part now records it.
+- When IBKR's file of borrow fees was behind, Canary downloaded the whole file again every 20 to 30 seconds and wrote about 10 MB to disk each time. It now waits 15 minutes before it asks again. Fees from an old file are still marked as old.
 - The Claude Code plugin blocked every shell command in a folder with "canary" in its path when no `canary` program was installed.
 
 ### Security
