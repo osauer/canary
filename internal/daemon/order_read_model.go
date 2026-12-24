@@ -6,6 +6,7 @@ package daemon
 import (
 	"context"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -201,7 +202,7 @@ func (s *Server) handleOrderStatus(ctx context.Context, req *rpc.Request) (*rpc.
 				}
 			}
 		}
-		events := append([]rpc.OrderEvent{}, eventsByKey[orderViewKey(view)]...)
+		events := append([]rpc.OrderEvent{}, eventsByKey.events(orderViewKey(view))...)
 		lastLocalEventAt := latestOrderEventAt(events)
 		rows := []rpc.OrderView{view}
 		if child != nil {
@@ -303,12 +304,12 @@ func (s *Server) loadScopedOrderHistoryEvents(since, until time.Time, scope stat
 	}
 	// daemon.db is the sole authority. The exact Go predicates remain the
 	// semantics-defining range/scope filter over event_seq-ordered rows.
-	events, err := s.orders.orderJournal.LoadEvents(0)
+	history, err := s.orders.orderJournal.readHistory(context.Background())
 	if err != nil {
 		return nil, err
 	}
-	out := make([]orderJournalEvent, 0, len(events))
-	for _, ev := range events {
+	var out []orderJournalEvent
+	for ev := range orderJournalRows(history.rows).all() {
 		if !orderJournalEventMatchesBrokerScope(ev, scope) || !orderJournalEventInRange(ev, since, until) {
 			continue
 		}
@@ -359,13 +360,13 @@ func latestOrderHistoryEventAt(row rpc.OrdersHistoryRow) time.Time {
 	return row.Events[len(row.Events)-1].At
 }
 
-func latestScopedOrderEventAt(views []rpc.OrderView, eventsByKey map[string][]rpc.OrderEvent, scope stateio.BrokerScope) time.Time {
+func latestScopedOrderEventAt(views []rpc.OrderView, eventsByKey orderEventRows, scope stateio.BrokerScope) time.Time {
 	var latest time.Time
 	for _, view := range views {
 		if !orderViewMatchesBrokerScope(view, scope) {
 			continue
 		}
-		if at := latestOrderEventAt(eventsByKey[orderViewKey(view)]); at.After(latest) {
+		if at := eventsByKey.latestAt(orderViewKey(view)); at.After(latest) {
 			latest = at
 		}
 	}
@@ -407,20 +408,22 @@ func (s *Server) loadOrderViewList() ([]rpc.OrderView, error) {
 	return projection.viewsAt(s.orderNow()), nil
 }
 
-func (s *Server) loadOrderViews() ([]rpc.OrderView, map[string][]rpc.OrderEvent, error) {
+// loadOrderViews returns every order as of now, which the caller owns, and
+// each order's events, which it shares with other readers.
+func (s *Server) loadOrderViews() ([]rpc.OrderView, orderEventRows, error) {
 	projection, err := s.loadOrderReadProjection()
 	if err != nil {
 		return nil, nil, err
 	}
-	return projection.viewsAt(s.orderNow()), projection.eventsByKey.all(), nil
+	return projection.viewsAt(s.orderNow()), maps.Clone(projection.eventsByKey), nil
 }
 
-func (s *Server) loadOrderViewsReconciled(ctx context.Context) ([]rpc.OrderView, map[string][]rpc.OrderEvent, error) {
+func (s *Server) loadOrderViewsReconciled(ctx context.Context) ([]rpc.OrderView, orderEventRows, error) {
 	views, eventsByKey, _, err := s.loadOrderViewsReconciledWithHealth(ctx)
 	return views, eventsByKey, err
 }
 
-func (s *Server) loadOrderViewsReconciledWithHealth(ctx context.Context) ([]rpc.OrderView, map[string][]rpc.OrderEvent, orderIntegrityEvaluation, error) {
+func (s *Server) loadOrderViewsReconciledWithHealth(ctx context.Context) ([]rpc.OrderView, orderEventRows, orderIntegrityEvaluation, error) {
 	binding, bindingOK := s.captureOrderIntegrityEvidenceBinding()
 	views, eventsByKey, head, err := s.loadOrderViewsAtStableHead()
 	if err != nil {

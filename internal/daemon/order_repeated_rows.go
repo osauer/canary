@@ -4,6 +4,7 @@
 package daemon
 
 import (
+	"iter"
 	"reflect"
 	"time"
 
@@ -47,6 +48,32 @@ func journalEventOf(row timedRow[orderJournalEvent]) orderJournalEvent {
 	return ev
 }
 
+// orderJournalRows is a read-only view of the retained order journal: every
+// reader shares the rows, and an event is put together only as it is read.
+type orderJournalRows []timedRow[orderJournalEvent]
+
+// all yields the events in order. What an event points to is shared.
+func (r orderJournalRows) all() iter.Seq[orderJournalEvent] {
+	return func(yield func(orderJournalEvent) bool) {
+		for _, row := range r {
+			if !yield(journalEventOf(row)) {
+				return
+			}
+		}
+	}
+}
+
+// backward yields the events from the latest to the first.
+func (r orderJournalRows) backward() iter.Seq[orderJournalEvent] {
+	return func(yield func(orderJournalEvent) bool) {
+		for i := len(r) - 1; i >= 0; i-- {
+			if !yield(journalEventOf(r[i])) {
+				return
+			}
+		}
+	}
+}
+
 // journalEventsOf is the rows as the events they were made of. The caller
 // owns the slice; what an event points to is shared.
 func journalEventsOf(rows []timedRow[orderJournalEvent]) []orderJournalEvent {
@@ -81,11 +108,25 @@ func (r orderEventRows) events(key string) []rpc.OrderEvent {
 	return out
 }
 
-// all returns every order's events, which the caller owns.
-func (r orderEventRows) all() map[string][]rpc.OrderEvent {
-	out := make(map[string][]rpc.OrderEvent, len(r))
-	for key := range r {
-		out[key] = r.events(key)
+// of yields one order's events in order. What an event points to is shared
+// and never edited.
+func (r orderEventRows) of(key string) iter.Seq[rpc.OrderEvent] {
+	return func(yield func(rpc.OrderEvent) bool) {
+		for _, row := range r[key] {
+			ev := *row.body
+			ev.At = row.at
+			if !yield(ev) {
+				return
+			}
+		}
 	}
-	return out
+}
+
+// latestAt is when the order's last event happened, zero without one.
+func (r orderEventRows) latestAt(key string) time.Time {
+	rows := r[key]
+	if len(rows) == 0 {
+		return time.Time{}
+	}
+	return rows[len(rows)-1].at
 }

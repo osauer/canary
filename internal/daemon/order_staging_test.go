@@ -1110,13 +1110,13 @@ func TestTransmittedStagedBuyCountsFromItsRecord(t *testing.T) {
 		AlgoKnown: true, TotalQuantity: 60, Filled: 20, Remaining: 40, Status: "Submitted"}
 	other := working
 	other.OrderID, other.OrderRef, other.Symbol, other.ConID = 9, "hand", "SYNC", 103
-	events := []orderJournalEvent{{OrderRef: "s1"}, {OrderRef: "hand"}}
-	split := func(r rpc.StagedOrder, o ibkrlib.OrderLifecycleEvent) ([]ibkrlib.OrderLifecycleEvent, []stagedWorkingBuy, []orderJournalEvent) {
+	events := journalRowsOf(orderJournalEvent{OrderRef: "s1"}, orderJournalEvent{OrderRef: "hand"})
+	split := func(r rpc.StagedOrder, o ibkrlib.OrderLifecycleEvent) ([]ibkrlib.OrderLifecycleEvent, []stagedWorkingBuy, orderJournalRows) {
 		srv.orders.orderStaging = &orderStagingStore{data: orderStagingData{Version: orderStagingDocVersion, Orders: []rpc.StagedOrder{r}}}
 		return srv.transmittedStagedBuys([]ibkrlib.OrderLifecycleEvent{o, other}, events, scope, now)
 	}
 	rest, matched, kept := split(rec, working)
-	if len(rest) != 1 || rest[0].OrderRef != "hand" || len(matched) != 1 || len(kept) != 1 || kept[0].OrderRef != "hand" {
+	if len(rest) != 1 || rest[0].OrderRef != "hand" || len(matched) != 1 || len(kept) != 1 || kept[0].body.OrderRef != "hand" {
 		t.Fatalf("split = rest %+v, matched %+v, events %+v", rest, matched, kept)
 	}
 	c := cashSweepCommitments{Known: true, Unknown: map[string]string{}, ByCurrency: map[string]float64{}}

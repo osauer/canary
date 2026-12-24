@@ -5,6 +5,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"sync"
@@ -33,6 +34,7 @@ type orderReadCache struct {
 }
 
 type orderReadProjection struct {
+	rows        orderJournalRows
 	views       []rpc.OrderView
 	eventsByKey orderEventRows
 	lastEvent   string
@@ -96,7 +98,7 @@ func (s *Server) loadOrderReadProjection() (*orderReadProjection, error) {
 				next = newOrderReadState(journalEventsOf(history.rows))
 			}
 			c.state, c.folded, c.origin = next, len(history.rows), history.origin
-			c.projection = &orderReadProjection{views: next.views, eventsByKey: next.eventsBy}
+			c.projection = &orderReadProjection{rows: history.rows, views: next.views, eventsByKey: next.eventsBy}
 			if len(history.rows) > 0 {
 				last := journalEventOf(history.rows[len(history.rows)-1])
 				if !last.At.IsZero() {
@@ -126,12 +128,45 @@ func orderReadHistoryUnchanged(ctx context.Context, store *corestore.Store, befo
 // Returned views and trailing-stop terms belong to the caller. The retained
 // fold and its event map are immutable, including across broker reconciliation.
 func (p *orderReadProjection) viewsAt(now time.Time) []rpc.OrderView {
+	views := p.journaledViews()
+	inferDayOrderExpiry(views, p.eventsByKey, now)
+	return views
+}
+
+// journaledViews is what the journal alone says of each order, without the
+// inference that an old DAY order has expired. Checks that decide whether an
+// order may be sent read this: an inferred expiry is no broker evidence.
+func (p *orderReadProjection) journaledViews() []rpc.OrderView {
 	views := slices.Clone(p.views)
 	for i := range views {
 		views[i].Trail = cloneTrailSpec(views[i].Trail)
 	}
-	inferDayOrderExpiry(views, p.eventsByKey, now)
 	return views
+}
+
+// orderJournalRead is the order journal at one frontier: its events, and the
+// orders they fold into.
+type orderJournalRead struct {
+	rows  orderJournalRows
+	views []rpc.OrderView
+}
+
+// readOrderJournal reads the journal for a check that decides on an order. It
+// shares the kept fold; while other writers keep the store's head moving it
+// folds the events itself rather than fail.
+func (s *Server) readOrderJournal() (orderJournalRead, error) {
+	projection, err := s.loadOrderReadProjection()
+	if errors.Is(err, errOrderJournalHeadUnstable) {
+		history, err := s.orders.orderJournal.readHistory(context.Background())
+		if err != nil {
+			return orderJournalRead{}, err
+		}
+		return orderJournalRead{rows: history.rows, views: buildOrderViews(journalEventsOf(history.rows))}, nil
+	}
+	if err != nil {
+		return orderJournalRead{}, err
+	}
+	return orderJournalRead{rows: projection.rows, views: projection.journaledViews()}, nil
 }
 
 func (s *Server) orderHealthSnapshot() ([]rpc.OrderView, string, error) {

@@ -5,7 +5,6 @@ package daemon
 
 import (
 	"math"
-	"slices"
 	"strings"
 	"time"
 
@@ -24,7 +23,9 @@ func attachOrderFeeBound(ev *orderJournalEvent, whatIf rpc.OrderWhatIfResult) {
 }
 
 type cashSweepFeeEvidence struct {
-	Events   []orderJournalEvent
+	Events orderJournalRows
+	// Views are the orders Events fold into; nil folds them on use.
+	Views    []rpc.OrderView
 	Now      time.Time
 	Endpoint string
 }
@@ -38,7 +39,7 @@ func cashSweepWorkingAttempt(o ibkrlib.OrderLifecycleEvent, scope stateio.Broker
 	e := evidence[0]
 	// Examine the latest attempted place/modify for this identity, including a
 	// failed/ambiguous modify. Never fall back to an older matching fee bound.
-	for _, ev := range slices.Backward(e.Events) {
+	for ev := range e.Events.backward() {
 		if ev.ReservedOrderID != o.OrderID || ev.ClientID != o.ClientID || ev.Account != scope.Account || ev.Mode != scope.Mode || ev.Endpoint != e.Endpoint || ev.OrderRef != o.OrderRef {
 			continue
 		}
@@ -103,7 +104,11 @@ func cashSweepWorkingBondCommitment(o ibkrlib.OrderLifecycleEvent, scope stateio
 // An all-client broker snapshot may predate a local send. Its empty inventory
 // cannot erase an unacknowledged or uncertain cash-consuming intent.
 func cashSweepUnacknowledgedBuyGuard(out *cashSweepCommitments, orders []ibkrlib.OrderLifecycleEvent, scope stateio.BrokerScope, evidence cashSweepFeeEvidence) {
-	for _, view := range buildOrderViews(evidence.Events) {
+	views := evidence.Views
+	if views == nil {
+		views = buildOrderViews(journalEventsOf(evidence.Events))
+	}
+	for _, view := range views {
 		if !view.Open || !strings.EqualFold(view.Action, rpc.OrderActionBuy) || !orderViewMatchesBrokerScope(view, scope) || view.Endpoint != evidence.Endpoint {
 			continue
 		}

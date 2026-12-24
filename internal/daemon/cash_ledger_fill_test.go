@@ -195,7 +195,7 @@ func TestCashLedgerFillCutoffUsesConfirmedScopedIncreasesOnly(t *testing.T) {
 	foreign.OrderRef, foreign.Account = "foreign-fill", "DU7654321"
 	foreignEvent := event(now, 100)
 	foreignEvent.Account = foreign.Account
-	got, err := cashLedgerFillCutoffFrom([]rpc.OrderView{view, foreign}, map[string][]rpc.OrderEvent{orderViewKey(view): events, orderViewKey(foreign): {foreignEvent}}, scope, now)
+	got, err := cashLedgerFillCutoffFrom([]rpc.OrderView{view, foreign}, orderRowsOf(map[string][]rpc.OrderEvent{orderViewKey(view): events, orderViewKey(foreign): {foreignEvent}}), scope, now)
 	if err != nil || !got.Equal(latest) {
 		t.Fatal("duplicate/bookkeeping/foreign receipt moved the fill frontier", got, err)
 	}
@@ -203,14 +203,14 @@ func TestCashLedgerFillCutoffUsesConfirmedScopedIncreasesOnly(t *testing.T) {
 	// quantity. Replayed execution IDs still cannot move the frontier.
 	events = append(events, event(now, 3))
 	events[len(events)-1].ExecID = "synthetic-execution-correction"
-	if got, err := cashLedgerFillCutoffFrom([]rpc.OrderView{view}, map[string][]rpc.OrderEvent{orderViewKey(view): events}, scope, now); err != nil || !got.Equal(now) {
+	if got, err := cashLedgerFillCutoffFrom([]rpc.OrderView{view}, orderRowsOf(map[string][]rpc.OrderEvent{orderViewKey(view): events}), scope, now); err != nil || !got.Equal(now) {
 		t.Fatal("new execution correction did not invalidate earlier cash", got, err)
 	}
 	// Receipt clock regression cannot certify whether retained cash preceded
 	// a later inserted fill. Hold instead of weakening the frontier.
 	view.Filled = 4
 	events = append(events, event(first.Add(time.Second), 4))
-	if got, err := cashLedgerFillCutoffFrom([]rpc.OrderView{view}, map[string][]rpc.OrderEvent{orderViewKey(view): events}, scope, now); err == nil || !got.IsZero() {
+	if got, err := cashLedgerFillCutoffFrom([]rpc.OrderView{view}, orderRowsOf(map[string][]rpc.OrderEvent{orderViewKey(view): events}), scope, now); err == nil || !got.IsZero() {
 		t.Fatal("clock regression certified old cash", got, err)
 	}
 }
@@ -263,7 +263,7 @@ func TestCashLedgerFillCutoffRefusesAmbiguousEvidence(t *testing.T) {
 			case "unknown-reconciliation":
 				view.LifecycleStatus = rpc.OrderLifecycleUnknownReconcileRequired
 			}
-			if at, err := cashLedgerFillCutoffFrom([]rpc.OrderView{view}, map[string][]rpc.OrderEvent{orderViewKey(view): events}, selected, now); err == nil || !at.IsZero() {
+			if at, err := cashLedgerFillCutoffFrom([]rpc.OrderView{view}, orderRowsOf(map[string][]rpc.OrderEvent{orderViewKey(view): events}), selected, now); err == nil || !at.IsZero() {
 				t.Fatal("ambiguous evidence certified old cash", at, err)
 			}
 		})

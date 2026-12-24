@@ -9,7 +9,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
@@ -163,6 +162,11 @@ func (s *Server) withdrawUnprotectedEntry(ctx context.Context, parent rpc.OrderV
 
 // orderEventsCancelRequested reports whether the read model's events for the
 // order hold a cancel request.
-func orderEventsCancelRequested(events map[string][]rpc.OrderEvent, view rpc.OrderView) bool {
-	return slices.ContainsFunc(events[orderViewKey(view)], func(e rpc.OrderEvent) bool { return e.Type == orderJournalEventCancelRequested })
+func orderEventsCancelRequested(events orderEventRows, view rpc.OrderView) bool {
+	for _, row := range events[orderViewKey(view)] {
+		if row.body.Type == orderJournalEventCancelRequested {
+			return true
+		}
+	}
+	return false
 }

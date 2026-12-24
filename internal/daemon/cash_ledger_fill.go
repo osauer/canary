@@ -42,7 +42,7 @@ func (s *Server) cashLedgerFillCutoff(scope stateio.BrokerScope) (time.Time, err
 	return cutoff, err
 }
 
-func cashLedgerFillCutoffFrom(views []rpc.OrderView, events map[string][]rpc.OrderEvent, scope stateio.BrokerScope, now time.Time) (time.Time, error) {
+func cashLedgerFillCutoffFrom(views []rpc.OrderView, events orderEventRows, scope stateio.BrokerScope, now time.Time) (time.Time, error) {
 	if !brokerScopeConcrete(scope) || now.IsZero() {
 		return time.Time{}, errCashLedgerFillUnknown
 	}
@@ -62,7 +62,7 @@ func cashLedgerFillCutoffFrom(views []rpc.OrderView, events map[string][]rpc.Ord
 		filled := 0.0
 		var receipt time.Time
 		executions := map[string]bool{}
-		for _, event := range events[orderViewKey(view)] {
+		for event := range events.of(orderViewKey(view)) {
 			if math.IsNaN(event.Filled) || math.IsInf(event.Filled, 0) || event.Filled < 0 {
 				return time.Time{}, errCashLedgerFillUnknown
 			}

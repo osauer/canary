@@ -777,7 +777,7 @@ func TestCashSweepSettlementFromJournal(t *testing.T) {
 		orderViewKey(views[1]): {{At: now.Add(-time.Hour), Filled: 2, AvgFillPrice: 1.5}},
 		orderViewKey(views[2]): {{At: since.Add(-2 * time.Hour), Filled: 5, AvgFillPrice: 20}},
 	}
-	got := cashSweepSettlementFrom(views, events, scope, since)
+	got := cashSweepSettlementFrom(views, orderRowsOf(events), scope, since)
 	// USD sale: cumulative 30×110 − 10×100 = 2,300 inside the window.
 	if !got.Known || math.Abs(got.SaleProceeds["USD"]-2300) > 1e-9 || math.Abs(got.PurchaseCosts["USD"]-300) > 1e-9 || got.SaleProceeds["EUR"] != 0 || len(got.Unknown) != 0 {
 		t.Fatalf("settlement = %+v", got)
@@ -787,14 +787,14 @@ func TestCashSweepSettlementFromJournal(t *testing.T) {
 	views = append(views, view("d", "BUY", "BOND", "CHF", 0), view("e", "BUY", "CASH", "USD", 0))
 	events[orderViewKey(views[3])] = []rpc.OrderEvent{{At: now, Filled: 1, AvgFillPrice: 99}}
 	events[orderViewKey(views[4])] = []rpc.OrderEvent{{At: now, Filled: 1000, AvgFillPrice: 1.1}}
-	got = cashSweepSettlementFrom(views, events, scope, since)
+	got = cashSweepSettlementFrom(views, orderRowsOf(events), scope, since)
 	if got.Unknown["CHF"] == "" || got.Unknown[""] == "" {
 		t.Fatalf("unknown = %+v", got.Unknown)
 	}
 	// Another account's fills do not count.
 	other := view("f", "SELL", "STK", "USD", 0)
 	other.Account = "DU7654321"
-	got = cashSweepSettlementFrom([]rpc.OrderView{other}, map[string][]rpc.OrderEvent{orderViewKey(other): {{At: now, Filled: 1, AvgFillPrice: 1}}}, scope, since)
+	got = cashSweepSettlementFrom([]rpc.OrderView{other}, orderRowsOf(map[string][]rpc.OrderEvent{orderViewKey(other): {{At: now, Filled: 1, AvgFillPrice: 1}}}), scope, since)
 	if got.SaleProceeds["USD"] != 0 {
 		t.Fatalf("another account's fill counted: %+v", got)
 	}

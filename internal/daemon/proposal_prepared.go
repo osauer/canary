@@ -243,7 +243,7 @@ func (e *proposalEngine) preparedStatus(ctx context.Context, record preparedProp
 		if view.OrderRef != p.Draft.OrderRef || !orderViewMatchesBrokerScope(view, scope) || view.Endpoint != p.Endpoint || view.ClientID != p.ClientID {
 			continue
 		}
-		events := append([]rpc.OrderEvent(nil), eventsByKey[orderViewKey(view)]...)
+		events := eventsByKey.events(orderViewKey(view))
 		out.Order.Found, out.Order.Order, out.Order.Events = true, view, events
 		out.Order.LastLocalEventAt = latestOrderEventAt(events)
 		break

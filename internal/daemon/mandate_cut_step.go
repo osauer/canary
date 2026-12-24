@@ -254,9 +254,9 @@ func (e *proposalEngine) mandateCutSnapshotUnconfirmed(snap rpc.TradeProposalSna
 // did not issue. The order is then the owner's and keeps the limit it was
 // given. A change made in TWS itself leaves
 // no such event and is not seen here.
-func mandateCutChangedByHand(events map[string][]rpc.OrderEvent, orderRef string) bool {
-	for _, rows := range events {
-		for _, ev := range rows {
+func mandateCutChangedByHand(events orderEventRows, orderRef string) bool {
+	for key := range events {
+		for ev := range events.of(key) {
 			if ev.OrderRef == orderRef && ev.Type == orderJournalEventModifyRequested && ev.Origin != rpc.OrderOriginDaemonPreAuthorised {
 				return true
 			}

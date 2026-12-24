@@ -24,7 +24,7 @@ func syntheticWorkingBondCommitment() (stateio.BrokerScope, ibkrlib.OrderLifecyc
 	event.Bond = &rpc.OrderBondTerms{Instrument: rpc.OrderBondInstrumentByIdentifier,
 		QuantityUnit: rpc.BondQuantityUnitFace1, FacePerUnit: 1, PriceConvention: rpc.BondPriceConventionPer100,
 		FaceValue: 40000, Coupon: new(5.0), AccruedBound: 2000}
-	evidence.Events = []orderJournalEvent{event}
+	evidence.Events = journalRowsOf(event)
 	return scope, order, event, evidence
 }
 
@@ -46,7 +46,7 @@ func TestCashCommitmentBondSurvivesRestartAndPartialFill(t *testing.T) {
 	if len(events) != 1 || events[0].Bond == nil || events[0].Bond.Coupon == nil || *events[0].Bond.Coupon != 5 || events[0].Bond.AccruedBound != 2000 {
 		t.Fatalf("restart lost the signed bond's cash obligation: %+v", events)
 	}
-	evidence.Events = events
+	evidence.Events = journalRowsOf(events...)
 	order.Filled, order.Remaining = 20000, 20000
 	orders := []ibkrlib.OrderLifecycleEvent{order}
 	sweep := cashSweepCommitmentsFrom(orders, nil, scope, evidence)
@@ -64,7 +64,7 @@ func TestCashCommitmentBondUsesSignedUSDUnits(t *testing.T) {
 	event.Currency, event.FeeCurrency, event.Quantity, event.LimitPrice = "USD", "USD", 10, 99.5
 	event.Bond.QuantityUnit, event.Bond.FacePerUnit, event.Bond.FaceValue = rpc.BondQuantityUnitFace1000, 1000, 10000
 	event.Bond.Coupon, event.Bond.AccruedBound = new(0.0), 0
-	evidence.Events = []orderJournalEvent{event}
+	evidence.Events = journalRowsOf(event)
 	orders := []ibkrlib.OrderLifecycleEvent{order}
 	sweep := cashSweepCommitmentsFrom(orders, nil, scope, evidence)
 	leveling, unknown := currencyLevelingCommitted(orders, nil, scope, evidence)
@@ -102,9 +102,9 @@ func TestCashCommitmentBondPreservesPlannerFunding(t *testing.T) {
 func TestCashCommitmentBondRequiresExactDurableTerms(t *testing.T) {
 	for name, change := range map[string]func(*ibkrlib.OrderLifecycleEvent, *cashSweepFeeEvidence){
 		"manual order": func(_ *ibkrlib.OrderLifecycleEvent, e *cashSweepFeeEvidence) { e.Events = nil },
-		"legacy send":  func(_ *ibkrlib.OrderLifecycleEvent, e *cashSweepFeeEvidence) { e.Events[0].Bond = nil },
+		"legacy send":  func(_ *ibkrlib.OrderLifecycleEvent, e *cashSweepFeeEvidence) { e.Events[0].body.Bond = nil },
 		"unused preview": func(_ *ibkrlib.OrderLifecycleEvent, e *cashSweepFeeEvidence) {
-			e.Events[0].Type = orderJournalEventPreviewed
+			e.Events[0].body.Type = orderJournalEventPreviewed
 		},
 		"changed quantity":    func(o *ibkrlib.OrderLifecycleEvent, _ *cashSweepFeeEvidence) { o.TotalQuantity++ },
 		"changed limit":       func(o *ibkrlib.OrderLifecycleEvent, _ *cashSweepFeeEvidence) { o.LimitPrice++ },
@@ -113,21 +113,29 @@ func TestCashCommitmentBondRequiresExactDurableTerms(t *testing.T) {
 		"different reference": func(o *ibkrlib.OrderLifecycleEvent, _ *cashSweepFeeEvidence) { o.OrderRef += "-other" },
 		"old day":             func(_ *ibkrlib.OrderLifecycleEvent, e *cashSweepFeeEvidence) { e.Now = e.Now.AddDate(0, 0, 1) },
 		"other endpoint":      func(_ *ibkrlib.OrderLifecycleEvent, e *cashSweepFeeEvidence) { e.Endpoint = "127.0.0.1:4002" },
-		"missing coupon":      func(_ *ibkrlib.OrderLifecycleEvent, e *cashSweepFeeEvidence) { e.Events[0].Bond.Coupon = nil },
+		"missing coupon":      func(_ *ibkrlib.OrderLifecycleEvent, e *cashSweepFeeEvidence) { e.Events[0].body.Bond.Coupon = nil },
 		"nonfinite coupon": func(_ *ibkrlib.OrderLifecycleEvent, e *cashSweepFeeEvidence) {
-			e.Events[0].Bond.Coupon = new(math.NaN())
+			e.Events[0].body.Bond.Coupon = new(math.NaN())
 		},
-		"negative coupon":      func(_ *ibkrlib.OrderLifecycleEvent, e *cashSweepFeeEvidence) { e.Events[0].Bond.Coupon = new(-1.0) },
-		"short interest bound": func(_ *ibkrlib.OrderLifecycleEvent, e *cashSweepFeeEvidence) { e.Events[0].Bond.AccruedBound = 1000 },
+		"negative coupon": func(_ *ibkrlib.OrderLifecycleEvent, e *cashSweepFeeEvidence) {
+			e.Events[0].body.Bond.Coupon = new(-1.0)
+		},
+		"short interest bound": func(_ *ibkrlib.OrderLifecycleEvent, e *cashSweepFeeEvidence) {
+			e.Events[0].body.Bond.AccruedBound = 1000
+		},
 		"nonfinite interest": func(_ *ibkrlib.OrderLifecycleEvent, e *cashSweepFeeEvidence) {
-			e.Events[0].Bond.AccruedBound = math.Inf(1)
+			e.Events[0].body.Bond.AccruedBound = math.Inf(1)
 		},
-		"wrong face convention":  func(_ *ibkrlib.OrderLifecycleEvent, e *cashSweepFeeEvidence) { e.Events[0].Bond.FacePerUnit = 1000 },
-		"unsupported instrument": func(_ *ibkrlib.OrderLifecycleEvent, e *cashSweepFeeEvidence) { e.Events[0].Bond.Instrument = "unknown" },
+		"wrong face convention": func(_ *ibkrlib.OrderLifecycleEvent, e *cashSweepFeeEvidence) {
+			e.Events[0].body.Bond.FacePerUnit = 1000
+		},
+		"unsupported instrument": func(_ *ibkrlib.OrderLifecycleEvent, e *cashSweepFeeEvidence) {
+			e.Events[0].body.Bond.Instrument = "unknown"
+		},
 		"newer modify lost terms": func(_ *ibkrlib.OrderLifecycleEvent, e *cashSweepFeeEvidence) {
-			latest := e.Events[0]
+			latest := journalEventOf(e.Events[0])
 			latest.Type, latest.Bond = orderJournalEventModifyRequested, nil
-			e.Events = append(e.Events, latest)
+			e.Events = append(e.Events, journalRowsOf(latest)...)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -154,10 +162,10 @@ func TestCashCommitmentBondRequiresExactDurableTerms(t *testing.T) {
 
 func TestCashCommitmentBondZeroCouponBillAndFeeIndependence(t *testing.T) {
 	scope, order, _, evidence := syntheticWorkingBondCommitment()
-	order.SecType, evidence.Events[0].SecType = "BILL", "BILL"
+	order.SecType, evidence.Events[0].body.SecType = "BILL", "BILL"
 	// A Bubill counts in bonds of 1,000 EUR face: 40,000 of face is 40 units.
-	order.TotalQuantity, order.Remaining, evidence.Events[0].Quantity = 40, 40, 40
-	bond := evidence.Events[0].Bond
+	order.TotalQuantity, order.Remaining, evidence.Events[0].body.Quantity = 40, 40, 40
+	bond := evidence.Events[0].body.Bond
 	bond.Instrument, bond.Coupon, bond.AccruedBound = cashSweepInstrumentDEBubill, nil, 0
 	bond.QuantityUnit, bond.FacePerUnit = rpc.BondQuantityUnitFace1000, 1000
 	orders := []ibkrlib.OrderLifecycleEvent{order}
@@ -168,7 +176,7 @@ func TestCashCommitmentBondZeroCouponBillAndFeeIndependence(t *testing.T) {
 	}
 	// Leveling deliberately treats commission separately from the bond's
 	// principal and accrued interest; its existing contract needs no fee proof.
-	evidence.Events[0].FeeUpper = nil
+	evidence.Events[0].body.FeeUpper = nil
 	leveling, unknown = currencyLevelingCommitted(orders, nil, scope, evidence)
 	if len(unknown) != 0 || leveling["EUR"] != 40000 {
 		t.Fatalf("missing commission erased proven bond principal: %v %v", leveling, unknown)

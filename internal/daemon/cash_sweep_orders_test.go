@@ -249,7 +249,7 @@ func TestCashSweepValuesBondOrdersAndFills(t *testing.T) {
 		orderViewKey(views[0]): {{At: now, Filled: 2, AvgFillPrice: 99.5}},
 		orderViewKey(views[1]): {{At: now, Filled: 3000, AvgFillPrice: 99.9}},
 	}
-	settled := cashSweepSettlementFrom(views, events, scope, since)
+	settled := cashSweepSettlementFrom(views, orderRowsOf(events), scope, since)
 	if len(settled.Unknown) != 0 || math.Abs(settled.SaleProceeds["USD"]-1990) > 1e-9 || math.Abs(settled.EquivalentSales["USD"]-1990) > 1e-9 ||
 		math.Abs(settled.PurchaseCosts["CAD"]-2997) > 1e-9 || settled.EquivalentSales["CAD"] != 0 {
 		t.Fatalf("settlement = %+v", settled)

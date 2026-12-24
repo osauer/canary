@@ -65,7 +65,7 @@ func heldPutCoverIn(input *mandate.Input, symbol, currency string) (shares, cove
 // currentMandateCommitments is the already-prepared all-client receipt and
 // durable journal. Caller-supplied broker OrderRef text never establishes a
 // replacement identity; only the authenticated journal match can supply it.
-func (s *Server) currentMandateCommitments() (ibkr.OpenOrderSnapshot, journalInventory, []orderJournalEvent, error) {
+func (s *Server) currentMandateCommitments() (ibkr.OpenOrderSnapshot, journalInventory, orderJournalRows, error) {
 	scope := s.currentBrokerStateScope()
 	var snapshot ibkr.OpenOrderSnapshot
 	if s.testSeams.openOrderInventoryForTest != nil {
@@ -86,11 +86,11 @@ func (s *Server) currentMandateCommitments() (ibkr.OpenOrderSnapshot, journalInv
 	if !protectionOrderSnapshotUsable(snapshot, s.orderNow()) || s.orders.orderJournal == nil {
 		return snapshot, journalInventory{}, nil, fmt.Errorf("current broker or durable purchase commitments are unavailable")
 	}
-	events, err := s.orders.orderJournal.LoadEvents(0)
+	journal, err := s.readOrderJournal()
 	if err != nil {
 		return snapshot, journalInventory{}, nil, fmt.Errorf("durable purchase commitments are unavailable")
 	}
-	return snapshot, journalOrderInventoryFromEvents(events), events, nil
+	return snapshot, journalOrderInventoryFrom(journal), journal.rows, nil
 }
 
 // pendingPutCover reserves every remaining put buy and share sale, including

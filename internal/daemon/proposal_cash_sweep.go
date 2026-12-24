@@ -1303,7 +1303,7 @@ func (e *proposalEngine) cashSweepSettlement(scope stateio.BrokerScope, now time
 // fill it cannot attribute to one currency (no currency, a conversion) or
 // cannot value (a bond in a currency without a bill convention) makes that
 // currency unknown.
-func cashSweepSettlementFrom(views []rpc.OrderView, eventsByKey map[string][]rpc.OrderEvent, scope stateio.BrokerScope, since time.Time) cashSweepSettlement {
+func cashSweepSettlementFrom(views []rpc.OrderView, eventsByKey orderEventRows, scope stateio.BrokerScope, since time.Time) cashSweepSettlement {
 	out := cashSweepSettlement{Known: true, Since: since, Unknown: map[string]string{},
 		SaleProceeds: map[string]float64{}, PurchaseCosts: map[string]float64{}, EquivalentSales: map[string]float64{}}
 	for _, view := range views {
@@ -1313,7 +1313,7 @@ func cashSweepSettlementFrom(views []rpc.OrderView, eventsByKey map[string][]rpc
 		ccy := normCcy(view.Currency)
 		secType := strings.ToUpper(strings.TrimSpace(view.SecType))
 		filled, cost := 0.0, 0.0
-		for _, ev := range eventsByKey[orderViewKey(view)] {
+		for ev := range eventsByKey.of(orderViewKey(view)) {
 			if ev.Filled <= filled+1e-9 {
 				continue
 			}
@@ -1403,7 +1403,7 @@ func (e *proposalEngine) cashSweepCommitments(ctx context.Context, scope stateio
 	if err != nil || !sameBrokerScope(snapScope, scope) {
 		return cashSweepCommitments{Reason: "complete, current open-order inventory from every client is unavailable, so committed cash is unknown"}
 	}
-	events, err := e.server.orders.orderJournal.LoadEvents(0)
+	journal, err := e.server.readOrderJournal()
 	if err != nil {
 		return cashSweepCommitments{Reason: "durable commission evidence is unavailable, so fee-inclusive commitments are unknown"}
 	}
@@ -1412,7 +1412,7 @@ func (e *proposalEngine) cashSweepCommitments(ctx context.Context, scope stateio
 	e.server.mu.Unlock()
 	endpoint := e.server.tradingStatus(ep).Endpoint
 	// Staged buys commit cash as working ones do (commitmentsWithStaged).
-	commitments, _, err := e.server.commitmentsWithStaged(snapshot.Orders, e.queued.list(), scope, events, e.clock(), endpoint, "")
+	commitments, _, err := e.server.commitmentsWithStaged(snapshot.Orders, e.queued.list(), scope, journal, e.clock(), endpoint, "")
 	if err != nil {
 		return cashSweepCommitments{Reason: "the record of orders Canary staged in TWS cannot be read, so committed cash is unknown"}
 	}

@@ -356,7 +356,7 @@ func (s *Server) mandatePendingPremium(draft rpc.OrderDraft, input *mandate.Inpu
 	if err != nil {
 		return nil, err
 	}
-	fills := mandatePremiumFillClock(events)
+	fills := mandatePremiumFillClock(journalEventsOf(events))
 	tally := mandatePremiumTally{draftRef: draft.OrderRef, input: input, exposure: exposure, base: base, bySymbol: map[string]float64{}}
 	seen := map[int]bool{}
 	for _, row := range brokerWorkingOrders(snapshot, journal.views, scope) {

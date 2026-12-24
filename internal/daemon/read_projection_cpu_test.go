@@ -58,7 +58,7 @@ func TestOrderReadProjectionReturnsOwnedViewsAndEvents(t *testing.T) {
 		t.Fatalf("trailing order: %+v err=%v", views, err)
 	}
 	key := orderViewKey(views[0])
-	rows := events[key]
+	rows := events.events(key)
 	if len(rows) == 0 || rows[len(rows)-1].Trail == nil {
 		t.Fatal("missing trailing event")
 	}
@@ -70,7 +70,7 @@ func TestOrderReadProjectionReturnsOwnedViewsAndEvents(t *testing.T) {
 	if err != nil || len(again) != 1 || !again[0].Open || *again[0].Trail.TrailingPercent != 1 {
 		t.Fatalf("caller mutated retained order view: %+v err=%v", again, err)
 	}
-	rows = byKey[key]
+	rows = byKey.events(key)
 	if len(rows) == 0 || *rows[len(rows)-1].Trail.TrailingPercent != 1 {
 		t.Fatal("caller mutated retained event map or trailing terms")
 	}

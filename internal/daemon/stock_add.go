@@ -460,11 +460,15 @@ var errStockAddEvidenceMoved = errors.New("account, orders or policy changed whi
 // never its own commitment. It returns the waiting staged orders for the
 // caller's own reading; an unreadable record is an error. Stock-entry
 // admission and the cash sweep's plan read commitments through it.
-func (s *Server) commitmentsWithStaged(orders []ibkrlib.OrderLifecycleEvent, queued []queuedAuthRecord, scope stateio.BrokerScope, events []orderJournalEvent, now time.Time, endpoint, judged string) (cashSweepCommitments, []rpc.StagedOrder, error) {
-	others, fromRecord, otherEvents := s.transmittedStagedBuys(orders, events, scope, now)
-	commitments := cashSweepCommitmentsFrom(others, queued, scope, cashSweepFeeEvidence{Events: otherEvents, Now: now, Endpoint: endpoint})
+func (s *Server) commitmentsWithStaged(orders []ibkrlib.OrderLifecycleEvent, queued []queuedAuthRecord, scope stateio.BrokerScope, journal orderJournalRead, now time.Time, endpoint, judged string) (cashSweepCommitments, []rpc.StagedOrder, error) {
+	others, fromRecord, otherEvents := s.transmittedStagedBuys(orders, journal.rows, scope, now)
+	evidence := cashSweepFeeEvidence{Events: otherEvents, Now: now, Endpoint: endpoint}
+	if len(fromRecord) == 0 {
+		evidence.Views = journal.views // no event was left out
+	}
+	commitments := cashSweepCommitmentsFrom(others, queued, scope, evidence)
 	transmittedStagedCommitments(&commitments, fromRecord)
-	staged, err := s.waitingStagedOrders(scope, judged, stagedOrderListedRefs(orders, buildOrderViews(events)))
+	staged, err := s.waitingStagedOrders(scope, judged, stagedOrderListedRefs(orders, journal.views))
 	if err != nil {
 		return cashSweepCommitments{}, nil, err
 	}
@@ -518,7 +522,7 @@ type stagedWorkingBuy struct {
 // events of the former so their open rows are not read as unreconciled. Any
 // line edited in TWS or transmitted on a later day stays with others, where its
 // fee commitment reads unknown.
-func (s *Server) transmittedStagedBuys(orders []ibkrlib.OrderLifecycleEvent, events []orderJournalEvent, scope stateio.BrokerScope, now time.Time) ([]ibkrlib.OrderLifecycleEvent, []stagedWorkingBuy, []orderJournalEvent) {
+func (s *Server) transmittedStagedBuys(orders []ibkrlib.OrderLifecycleEvent, events orderJournalRows, scope stateio.BrokerScope, now time.Time) ([]ibkrlib.OrderLifecycleEvent, []stagedWorkingBuy, orderJournalRows) {
 	if s == nil || s.orders.orderStaging == nil || s.orders.orderStaging.unreadableRefusal() != nil {
 		return orders, nil, events
 	}
@@ -541,9 +545,9 @@ func (s *Server) transmittedStagedBuys(orders []ibkrlib.OrderLifecycleEvent, eve
 	if len(matched) == 0 {
 		return orders, nil, events
 	}
-	kept := make([]orderJournalEvent, 0, len(events))
+	kept := make(orderJournalRows, 0, len(events))
 	for _, ev := range events {
-		if !refs[strings.TrimSpace(ev.OrderRef)] {
+		if !refs[strings.TrimSpace(ev.body.OrderRef)] {
 			kept = append(kept, ev)
 		}
 	}

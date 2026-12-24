@@ -6,6 +6,7 @@ package daemon
 import (
 	"math"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -173,7 +174,7 @@ func TestCashSweepFeeBoundSurvivesSQLiteRestartAndPartialFill(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	evidence.Events = events
+	evidence.Events = journalRowsOf(events...)
 	got := cashSweepCommitmentsFrom([]ibkrlib.OrderLifecycleEvent{o}, nil, scope, evidence)
 	if len(got.Unknown) != 0 || got.ByCurrency["USD"] != 610 {
 		t.Fatalf("restart lost whole commission or counted filled principal: %+v", got)
@@ -191,18 +192,18 @@ func TestCashSweepFeeBoundSurvivesSQLiteRestartAndPartialFill(t *testing.T) {
 		"unused preview": func(_ *ibkrlib.OrderLifecycleEvent, e *cashSweepFeeEvidence) {
 			v := ev
 			v.Type = orderJournalEventPreviewed
-			e.Events = []orderJournalEvent{v}
+			e.Events = journalRowsOf(v)
 		},
 		"unbounded newer modify": func(_ *ibkrlib.OrderLifecycleEvent, e *cashSweepFeeEvidence) {
 			v := ev
 			v.Type = orderJournalEventModifyRequested
 			v.FeeUpper = nil
-			e.Events = append(e.Events, v)
+			e.Events = append(e.Events, journalRowsOf(v)...)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			order, proof := o, evidence
-			proof.Events = append([]orderJournalEvent(nil), evidence.Events...)
+			proof.Events = slices.Clone(evidence.Events)
 			change(&order, &proof)
 			got := cashSweepCommitmentsFrom([]ibkrlib.OrderLifecycleEvent{order}, nil, scope, proof)
 			if len(got.Unknown) == 0 {
@@ -214,7 +215,7 @@ func TestCashSweepFeeBoundSurvivesSQLiteRestartAndPartialFill(t *testing.T) {
 
 func TestCashSweepUnacknowledgedBuyCannotDisappearFromCommitments(t *testing.T) {
 	scope, _, ev, evidence := syntheticWorkingBuyFee()
-	evidence.Events = []orderJournalEvent{ev}
+	evidence.Events = journalRowsOf(ev)
 	got := cashSweepCommitmentsFrom(nil, nil, scope, evidence)
 	if got.Unknown[""] == "" {
 		t.Fatal("empty inventory erased a local buy before broker acknowledgement")

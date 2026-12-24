@@ -269,9 +269,9 @@ func orderReconcileUnacknowledgedCandidate(v rpc.OrderView, now time.Time) bool 
 // request budget.
 const orderJournalHeadSettle = 25 * time.Millisecond
 
-func (s *Server) loadOrderViewsAtStableHead() ([]rpc.OrderView, map[string][]rpc.OrderEvent, int64, error) {
+func (s *Server) loadOrderViewsAtStableHead() ([]rpc.OrderView, orderEventRows, int64, error) {
 	var views []rpc.OrderView
-	var eventsByKey map[string][]rpc.OrderEvent
+	var eventsByKey orderEventRows
 	head, err := s.readAtStableOrderHead(func() (err error) {
 		views, eventsByKey, err = s.loadOrderViews()
 		return err

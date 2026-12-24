@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"testing"
 	"time"
 
@@ -73,17 +74,29 @@ func TestRepeatedOrderRowsReadBackExactly(t *testing.T) {
 		t.Fatal("journal rows do not read back as the events they were made of")
 	}
 	byKey := buildOrderEventsByKey(events)
-	read := byKey.all()
-	if len(read) != 1 {
-		t.Fatalf("%d orders, want 1", len(read))
+	if len(byKey) != 1 {
+		t.Fatalf("%d orders, want 1", len(byKey))
 	}
-	for key, got := range read {
+	shared := orderJournalRows(rows)
+	if got := slices.Collect(shared.all()); !reflect.DeepEqual(got, events) {
+		t.Fatal("the shared rows do not read forward as the events")
+	}
+	reversed := slices.Collect(shared.backward())
+	slices.Reverse(reversed)
+	if !reflect.DeepEqual(reversed, events) {
+		t.Fatal("the shared rows do not read backward as the events")
+	}
+	for key := range byKey {
+		got := byKey.events(key)
 		want := make([]rpc.OrderEvent, len(events))
 		for i, ev := range events {
 			want[i] = orderEventFromJournal(ev)
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Fatal("an order's events do not read back exactly")
+		}
+		if one := slices.Collect(byKey.of(key)); !reflect.DeepEqual(one, want) || !byKey.latestAt(key).Equal(want[len(want)-1].At) {
+			t.Fatal("an order's shared events do not read as its own")
 		}
 		got[1].Trail.InitialStopPrice, got[1].Status = 1, "edited"
 		if again := byKey.events(key); !reflect.DeepEqual(again, want) {
@@ -144,5 +157,72 @@ func TestWholeJournalReadsDecodeOnlyWhatIsNew(t *testing.T) {
 	}
 	if _, err := journal.LoadEvents(0); err == nil {
 		t.Fatal("a journal whose database is closed still reads")
+	}
+}
+
+// A read of an unchanged journal costs its orders, not its events: the
+// frequent readers once copied the whole history each time.
+func TestOrderReadsDoNotCopyTheHistory(t *testing.T) {
+	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
+	events := repeatedOrderJournal(20_000)
+	if err := srv.orders.orderJournal.AppendAll(events); err != nil {
+		t.Fatal(err)
+	}
+	// One copied event is several hundred bytes.
+	limit := int64(len(events)) * 10
+	for name, read := range map[string]func() error{
+		"orders and events": func() error { _, _, err := srv.loadOrderViews(); return err },
+		"order checks":      func() error { _, err := srv.readOrderJournal(); return err },
+		"open orders":       func() error { _, ok := srv.journalOrderViewsForInventory(); return okError(ok) },
+		"integrity": func() error {
+			_, _, _, err := srv.loadOrderViewsReconciledWithHealth(t.Context())
+			return err
+		},
+	} {
+		if err := read(); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		cost := testing.Benchmark(func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				_ = read()
+			}
+		}).AllocedBytesPerOp()
+		if cost > limit {
+			t.Errorf("%s: %d bytes for an unchanged journal of %d events, want at most %d", name, cost, len(events), limit)
+		}
+	}
+}
+
+func okError(ok bool) error {
+	if !ok {
+		return errOrderJournalAbsent
+	}
+	return nil
+}
+
+// Checks that decide on an order read what the journal says. Display infers
+// that an old DAY order has expired; that inference never frees shares, cash
+// or a strategy for another order.
+func TestOrderChecksDoNotReadAnInferredExpiry(t *testing.T) {
+	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
+	placed := srv.orderNow().AddDate(0, 0, -7)
+	ev := orderJournalEvent{At: placed, Version: orderJournalFileVersion, Type: orderJournalEventBrokerAcknowledged, OrderRef: "old-day", ReservedOrderID: 77, ClientID: 31, Account: "DU1234567",
+		Endpoint: "127.0.0.1:4002", Mode: "paper", Symbol: "SYNA", SecType: "STK", ConID: 900001, Exchange: "SMART", Currency: "USD", Action: "SELL", OrderType: "LMT", TIF: "DAY", Quantity: 10,
+		Remaining: 10, LimitPrice: 50, Status: "Submitted", SendState: orderSendStateBrokerAcknowledged}
+	if err := srv.orders.orderJournal.Append(ev); err != nil {
+		t.Fatal(err)
+	}
+	shown, _, err := srv.loadOrderViews()
+	if err != nil || len(shown) != 1 || shown[0].Open {
+		t.Fatalf("display of a week-old DAY order: %+v, %v; want it inferred closed", shown, err)
+	}
+	journal, err := srv.readOrderJournal()
+	if err != nil || len(journal.views) != 1 || !journal.views[0].Open || len(journal.rows) != 1 {
+		t.Fatalf("order checks read %+v, %v; want the order still open", journal.views, err)
+	}
+	inventory, ok := srv.journalOrderViewsForInventory()
+	if !ok || len(inventory.views) != 1 || !inventory.views[0].Open {
+		t.Fatalf("the inventory reads %+v; want the order still open", inventory.views)
 	}
 }

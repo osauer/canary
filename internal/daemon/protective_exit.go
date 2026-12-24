@@ -373,24 +373,23 @@ func protectiveExitInventoryFromSnapshot(snapshot ibkrlib.OpenOrderSnapshot, jou
 
 // journalOrderViewsForInventory reads Canary's own order rows for the
 // competing-order count, with the legs of each combo it placed; false when
-// the journal cannot be read. It folds the whole journal, as every other
-// order read does (there is no bounded open-orders read model to serve it).
+// the journal cannot be read.
 func (s *Server) journalOrderViewsForInventory() (journalInventory, bool) {
 	if s == nil || s.orders.orderJournal == nil {
 		return journalInventory{}, false
 	}
-	events, err := s.orders.orderJournal.LoadEvents(0)
+	journal, err := s.readOrderJournal()
 	if err != nil {
 		return journalInventory{}, false
 	}
-	return journalOrderInventoryFromEvents(events), true
+	return journalOrderInventoryFrom(journal), true
 }
 
-// journalOrderInventoryFromEvents folds one captured journal event set so
-// inventory consumers can derive related evidence from that same frontier.
-func journalOrderInventoryFromEvents(events []orderJournalEvent) journalInventory {
-	j := journalInventory{views: buildOrderViews(events), legsByRef: map[string]map[int]rpc.StrategyOrderLeg{}, legsByOrderID: map[int]map[int]rpc.StrategyOrderLeg{}}
-	for _, event := range events {
+// journalOrderInventoryFrom takes one journal read, so inventory consumers can
+// derive related evidence from that same frontier.
+func journalOrderInventoryFrom(journal orderJournalRead) journalInventory {
+	j := journalInventory{views: journal.views, legsByRef: map[string]map[int]rpc.StrategyOrderLeg{}, legsByOrderID: map[int]map[int]rpc.StrategyOrderLeg{}}
+	for event := range journal.rows.all() {
 		if event.StrategyGroup == nil || len(event.StrategyGroup.Legs) == 0 {
 			continue
 		}

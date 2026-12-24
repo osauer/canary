@@ -858,13 +858,13 @@ func (s *Server) bindPreviewOrderRiskAuthority(ctx context.Context, binding *bro
 }
 
 func (s *Server) ensureNoOtherOpenStrategyOrder(status rpc.TradingStatus, strategyID, currentOrderRef string) error {
-	events, err := s.orders.orderJournal.LoadEvents(0)
+	journal, err := s.readOrderJournal()
 	if err != nil {
 		return fmt.Errorf("%w: current order history is unavailable: %v", ErrTradingDisabled, err)
 	}
 	strategyByRef := make(map[string]string)
 	strategyByOrderID := make(map[int]string)
-	for _, event := range events {
+	for event := range journal.rows.all() {
 		if event.StrategyGroup == nil || event.StrategyGroup.StrategyID == "" {
 			continue
 		}
@@ -875,7 +875,7 @@ func (s *Server) ensureNoOtherOpenStrategyOrder(status rpc.TradingStatus, strate
 			strategyByOrderID[event.ReservedOrderID] = event.StrategyGroup.StrategyID
 		}
 	}
-	for _, view := range buildOrderViews(events) {
+	for _, view := range journal.views {
 		if !view.Open || !strings.EqualFold(strings.TrimSpace(view.Account), strings.TrimSpace(status.Account)) || !strings.EqualFold(strings.TrimSpace(view.Mode), strings.TrimSpace(status.Mode)) {
 			continue
 		}

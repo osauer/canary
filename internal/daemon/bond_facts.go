@@ -93,7 +93,7 @@ type bondFactsInput struct {
 	dir         *bondDirectory
 	records     *bondYieldRecords
 	views       []rpc.OrderView
-	events      map[string][]rpc.OrderEvent
+	events      orderEventRows
 	scope       stateio.BrokerScope
 	held        []rpc.PositionBond
 	policyISINs []string
@@ -102,7 +102,7 @@ type bondFactsInput struct {
 
 // bondFactsOrderViews loads the journal's order views once per read; a
 // journal that cannot be read leaves purchases to the broker's cost.
-func (s *Server) bondFactsOrderViews() ([]rpc.OrderView, map[string][]rpc.OrderEvent) {
+func (s *Server) bondFactsOrderViews() ([]rpc.OrderView, orderEventRows) {
 	if s.orders.orderJournal == nil {
 		return nil, nil
 	}
@@ -435,7 +435,7 @@ func bondPurchaseLots(in bondFactsInput, b *rpc.PositionBond, row rpc.PositionVi
 		if stateio.BrokerScopeAccountConcrete(view.Account) && stateio.BrokerScopeAccountConcrete(in.scope.Account) && !strings.EqualFold(strings.TrimSpace(view.Account), strings.TrimSpace(in.scope.Account)) {
 			continue
 		}
-		at := bondFirstFillTime(in.events[orderViewKey(view)], view)
+		at := bondFirstFillTime(in.events.events(orderViewKey(view)), view)
 		if at.IsZero() || at.After(in.now) {
 			continue
 		}

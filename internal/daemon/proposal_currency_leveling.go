@@ -774,7 +774,7 @@ func (e *proposalEngine) currencyLevelingInput(ctx context.Context, acct *rpc.Ac
 		return in
 	}
 	in.Working = currencyLevelingWorkingFrom(snapshot.Orders, scope)
-	events, err := e.server.orders.orderJournal.LoadEvents(0)
+	journal, err := e.server.readOrderJournal()
 	if err != nil {
 		in.CommittedUnknown = map[string]string{"": "durable working-order evidence is unavailable, so committed cash is unknown"}
 		return in
@@ -783,13 +783,13 @@ func (e *proposalEngine) currencyLevelingInput(ctx context.Context, acct *rpc.Ac
 	ep := e.server.endpoint
 	e.server.mu.Unlock()
 	endpoint := e.server.tradingStatus(ep).Endpoint
-	staged, serr := e.server.waitingStagedOrders(scope, "", stagedOrderListedRefs(snapshot.Orders, buildOrderViews(events)))
+	staged, serr := e.server.waitingStagedOrders(scope, "", stagedOrderListedRefs(snapshot.Orders, journal.views))
 	if serr != nil {
 		in.CommittedUnknown = map[string]string{"": "the record of orders Canary staged in TWS cannot be read, so committed cash is unknown"}
 		return in
 	}
 	in.Committed, in.CommittedUnknown = currencyLevelingCommitted(snapshot.Orders, e.queued.list(), scope,
-		cashSweepFeeEvidence{Events: events, Now: now, Endpoint: endpoint})
+		cashSweepFeeEvidence{Events: journal.rows, Views: journal.views, Now: now, Endpoint: endpoint})
 	addStagedLevelingCommitments(in.Committed, in.CommittedUnknown, staged)
 	return in
 }

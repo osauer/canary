@@ -82,7 +82,7 @@ func (s *Server) pendingExercises(ctx context.Context, scope stateio.BrokerScope
 	if s == nil || s.orders.orderJournal == nil || !brokerScopeConcrete(scope) {
 		return nil, fmt.Errorf("exercise reservation authority unavailable")
 	}
-	events, err := s.orders.orderJournal.LoadEvents(0)
+	history, err := s.orders.orderJournal.readHistory(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +91,7 @@ func (s *Server) pendingExercises(ctx context.Context, scope stateio.BrokerScope
 		return nil, err
 	}
 	pending := map[string]orderJournalEvent{}
-	for _, event := range events {
+	for event := range orderJournalRows(history.rows).all() {
 		if (event.ActionKind != corestore.ActionExercise && event.Action != rpc.OpportunityActionExercise) || !strings.EqualFold(event.Account, scope.Account) || !strings.EqualFold(event.Mode, scope.Mode) {
 			continue
 		}

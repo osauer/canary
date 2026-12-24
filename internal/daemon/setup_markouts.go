@@ -363,14 +363,14 @@ func (s *Server) rescanSetupMarkoutFills(ctx context.Context) {
 	if rt == nil || s.orders.orderJournal == nil {
 		return
 	}
-	events, err := s.orders.orderJournal.LoadEvents(0)
+	history, err := s.orders.orderJournal.readHistory(ctx)
 	if err != nil {
 		rt.rescan.Store(true)
 		s.warnf("setup markout journal rescan: %v", err)
 		return
 	}
 	since := rt.store.trackingSince()
-	for _, ev := range events {
+	for ev := range orderJournalRows(history.rows).all() {
 		if ctx.Err() != nil {
 			return
 		}

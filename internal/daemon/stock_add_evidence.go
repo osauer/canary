@@ -181,7 +181,7 @@ func (s *Server) stockAddReadCommitments(ctx context.Context, r *stockAddReads, 
 	if !sameBrokerScope(r.scope, orderScope) {
 		return fmt.Errorf("orders belong to another account session")
 	}
-	events, err := s.orders.orderJournal.LoadEvents(0)
+	journal, err := s.readOrderJournal()
 	if err != nil {
 		return err
 	}
@@ -197,7 +197,7 @@ func (s *Server) stockAddReadCommitments(ctx context.Context, r *stockAddReads, 
 	// before; a transmitted record without a bound stays with the rest and
 	// holds the Add, as a working buy of unknown fee does.
 	judged, _ := ctx.Value(stockAddJudgedRefKey{}).(string)
-	commitments, staged, err := s.commitmentsWithStaged(inventory.Orders, queued, r.scope, events, r.now, s.currentTradingStatus().Endpoint, judged)
+	commitments, staged, err := s.commitmentsWithStaged(inventory.Orders, queued, r.scope, journal, r.now, s.currentTradingStatus().Endpoint, judged)
 	if err != nil {
 		return fmt.Errorf("%v, so pending purchases are unknown", err)
 	}

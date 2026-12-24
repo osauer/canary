@@ -221,7 +221,7 @@ func (e *proposalEngine) automaticSettlingBook(ctx context.Context, scope statei
 		}
 		hand := automaticHandOrder{Mark: automaticOrderMark(order.Order), Order: order.Order}
 		if order.Journal != nil {
-			hand.RequestedAt = latestOrderRequestAt(eventsByKey[orderViewKey(*order.Journal)])
+			hand.RequestedAt = latestOrderRequestAt(eventsByKey.events(orderViewKey(*order.Journal)))
 		}
 		book.hand = append(book.hand, hand)
 	}
