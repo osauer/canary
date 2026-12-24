@@ -4,11 +4,8 @@
 package mcp
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
-	"io"
 
 	"github.com/osauer/canary/v5/internal/dial"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -29,13 +26,8 @@ func stockAddTool() Tool {
 				ConID      int              `json:"con_id"`
 				Instrument rpc.InstrumentID `json:"instrument"`
 			}
-			d := json.NewDecoder(bytes.NewReader(args))
-			d.DisallowUnknownFields()
-			if err := d.Decode(&a); err != nil {
+			if err := unmarshalArgs(args, &a); err != nil {
 				return nil, err
-			}
-			if d.Decode(new(any)) != io.EOF {
-				return nil, fmt.Errorf("one Add argument object is required")
 			}
 			p, err := rpc.NormalizeAddParams(rpc.AddParams{Contract: rpc.ContractParams{Symbol: a.Symbol, Currency: a.Currency, SecType: "STK", Exchange: "SMART", ConID: a.ConID, Instrument: a.Instrument}, LimitPrice: a.LimitPrice, Quantity: a.Quantity, Max: a.Max})
 			if err != nil {

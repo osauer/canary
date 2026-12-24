@@ -4,11 +4,9 @@
 package mcp
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"strings"
 	"time"
 
@@ -54,7 +52,7 @@ func chainsExpiriesTool() Tool {
 				MaxDTE        int    `json:"max_dte"`
 				TargetDTE     int    `json:"target_dte"`
 			}
-			if err := decodeStrict(args, &a, "chain expiries"); err != nil {
+			if err := unmarshalArgs(args, &a); err != nil {
 				return nil, err
 			}
 			p := rpc.ChainExpiriesParams{Symbol: strings.ToUpper(strings.TrimSpace(a.Symbol)), WithIV: a.WithIV == nil || *a.WithIV, AllExpiries: a.AllExpiries, RequireLiveIV: a.RequireLiveIV, MinDTE: a.MinDTE, MaxDTE: a.MaxDTE, TargetDTE: a.TargetDTE}
@@ -85,7 +83,7 @@ func chainsLiveTool() Tool {
 				CenterStrike *float64 `json:"center_strike"`
 				TradingClass string   `json:"trading_class"`
 			}
-			if err := decodeStrict(args, &a, "live chain"); err != nil {
+			if err := unmarshalArgs(args, &a); err != nil {
 				return nil, err
 			}
 			p := rpc.ChainFetchParams{Symbol: strings.ToUpper(strings.TrimSpace(a.Symbol)), Width: chainsLiveDefaultWidth, Side: strings.ToLower(strings.TrimSpace(a.Side)), TradingClass: strings.ToUpper(strings.TrimSpace(a.TradingClass))}
@@ -126,21 +124,4 @@ func chainExpiryArg(s string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("expiry must be a date as YYYY-MM-DD or YYYYMMDD, got %q", s)
-}
-
-// decodeStrict decodes one argument object and refuses unknown fields, so a
-// misspelt parameter is an error rather than a silent default.
-func decodeStrict(args json.RawMessage, dst any, what string) error {
-	if len(bytes.TrimSpace(args)) == 0 || string(bytes.TrimSpace(args)) == "null" {
-		args = json.RawMessage(`{}`)
-	}
-	d := json.NewDecoder(bytes.NewReader(args))
-	d.DisallowUnknownFields()
-	if err := d.Decode(dst); err != nil {
-		return fmt.Errorf("invalid %s arguments: %w", what, err)
-	}
-	if d.Decode(new(any)) != io.EOF {
-		return fmt.Errorf("one %s argument object is required", what)
-	}
-	return nil
 }

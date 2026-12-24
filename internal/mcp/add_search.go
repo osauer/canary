@@ -4,11 +4,9 @@
 package mcp
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"strings"
 
 	"github.com/osauer/canary/v5/internal/dial"
@@ -24,13 +22,8 @@ func addSearchTool() Tool {
 			var a struct {
 				Query string `json:"query"`
 			}
-			d := json.NewDecoder(bytes.NewReader(args))
-			d.DisallowUnknownFields()
-			if err := d.Decode(&a); err != nil {
+			if err := unmarshalArgs(args, &a); err != nil {
 				return nil, err
-			}
-			if d.Decode(new(any)) != io.EOF {
-				return nil, fmt.Errorf("one search argument object is required")
 			}
 			if strings.TrimSpace(a.Query) == "" {
 				return nil, fmt.Errorf("query is required: a ticker or company name")

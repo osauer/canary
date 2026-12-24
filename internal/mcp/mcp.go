@@ -474,6 +474,11 @@ func (s *Server) handleToolsCall(ctx context.Context, id, params json.RawMessage
 		s.writeError(id, codeMethodNotFound, "unknown tool: "+p.Name)
 		return
 	}
+	// Before the daemon is dialled: a misspelt argument starts nothing.
+	if err := checkArguments(tool.JSONSchema, p.Arguments); err != nil {
+		s.writeToolError(id, err)
+		return
+	}
 	if tool.ReadOnlyHint != nil && !*tool.ReadOnlyHint {
 		s.mutateMu.Lock()
 		defer s.mutateMu.Unlock()

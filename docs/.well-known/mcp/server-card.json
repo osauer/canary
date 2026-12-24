@@ -72,7 +72,8 @@
             "required": [
               "broker",
               "id"
-            ]
+            ],
+            "additionalProperties": false
           },
           "limit_price": {
             "type": "number",
@@ -98,7 +99,8 @@
           "symbol",
           "currency",
           "limit_price"
-        ]
+        ],
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Stock Add Plan",
@@ -120,7 +122,8 @@
         },
         "required": [
           "query"
-        ]
+        ],
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Listing Search",
@@ -167,7 +170,8 @@
         },
         "required": [
           "symbol"
-        ]
+        ],
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Option Expiries",
@@ -216,7 +220,8 @@
         "required": [
           "symbol",
           "expiry"
-        ]
+        ],
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Live Option Chain",
@@ -228,7 +233,8 @@
       "description": "Read the next portfolio action under an explicit owner-approved target-band mandate. Canary combines current holdings and the accepted watchlist, applies target bands, entry regimes and priority, and considers existing reductions and protection before sizing one stock addition. Returns hold or cannot-evaluate reasons, desired quantities separately from the checked next order, source evidence and unassigned stocks. Recalculate after each broker outcome; later candidates have no reserved allowance and projected sale proceeds are not spendable cash. Takes no caller-supplied holdings, targets, limits or authority. Read-only; may request bounded broker WhatIf fee and margin checks, but never refreshes the proposal executor, mints an order token, reserves cash or submits. Use canary_portfolio for composition and canary_add for one selected stock's sizing. Not autonomous trading or support for new option, bond or short positions.",
       "inputSchema": {
         "type": "object",
-        "properties": {}
+        "properties": {},
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Portfolio Plan",
@@ -240,7 +246,8 @@
       "description": "Read how the account's net liquidation moved through the current and the previous US-equity regular session, as the daemon recorded it: one broker account read per five-minute bucket from the open, in the account base currency, with today's calendar session so a session not yet open reads apart from a closed day. A bucket with no admissible read has no point and is a gap, never a carried value; opening_value is present only when the first bucket was recorded. Use canary_account for the current figures and Day P\u0026L, canary_reporting_performance for statement returns. Display evidence only: no valuation clock from the broker, no history before recording began, and no effect on any decision or order.",
       "inputSchema": {
         "type": "object",
-        "properties": {}
+        "properties": {},
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Account Intraday Value",
@@ -316,7 +323,8 @@
             ],
             "description": "Sort direction, default desc"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary US Equity Short Interest",
@@ -344,7 +352,8 @@
             "type": "string",
             "description": "Report revision from the first page; omit to begin a current report. Expired revisions require restarting pagination."
           }
-        }
+        },
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Data Health",
@@ -371,7 +380,8 @@
             ],
             "description": "Where the defect showed: cli, mcp (this connection; the default), app (the paired app) or install (installing or updating)."
           }
-        }
+        },
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Bug Report Link",
@@ -383,7 +393,8 @@
       "description": "Request or inspect a coalesced bounded check of required data sources using reference quote probes, not a holdings inventory. Counts describe sources, not instruments. Reuses Canary subscriptions and existing retry windows; history, options and public sources keep their producer schedules. Returns queued/running or completed coverage; it cannot purchase subscriptions or repair access. Use canary_data_health for the passive canonical report. Does not place orders, change settings or restart the gateway.",
       "inputSchema": {
         "type": "object",
-        "properties": {}
+        "properties": {},
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Required Data Check",
@@ -395,7 +406,8 @@
       "description": "Read current portfolio composition in account base currency: signed market value by asset class and by GICS sector as a share of net liquidation. Options count at premium value under their underlying; the embedded index funds (SPY, QQQ, IWM) spread over published sector weights with their as-of dates; other funds pool without look-through. Holdings the broker no longer quotes or marks at zero are excluded and counted. Cost basis uses broker average cost including the option multiplier. This is allocation, not directional risk, a return percentage, or statement performance.",
       "inputSchema": {
         "type": "object",
-        "properties": {}
+        "properties": {},
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Portfolio Composition",
@@ -407,7 +419,8 @@
       "description": "Read redacted automatic statement acquisition and capital-flow/equity reconciliation status. Acquisition health is separate from evaluation. This does not prove complete broker order or fill visibility and performs no refresh, reconciliation acknowledgement, or broker action. IBKR only; on OpenD the result reports `not_applicable`.",
       "inputSchema": {
         "type": "object",
-        "properties": {}
+        "properties": {},
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Reconciliation Status",
@@ -428,7 +441,8 @@
             "type": "string",
             "description": "optional ISIN (12 characters) or CUSIP (9) of one bond or bill to resolve and quote read-only; omit for the market snapshot"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Market Quotes",
@@ -484,7 +498,8 @@
                 "required": [
                   "broker",
                   "id"
-                ]
+                ],
+                "additionalProperties": false
               },
               "primary_exchange": {
                 "type": "string"
@@ -500,6 +515,18 @@
               },
               "expiry": {
                 "type": "string"
+              },
+              "market": {
+                "type": "string"
+              },
+              "strike": {
+                "type": "number"
+              },
+              "right": {
+                "type": "string"
+              },
+              "min_tick": {
+                "type": "number"
               }
             },
             "required": [
@@ -507,7 +534,8 @@
               "sec_type",
               "exchange",
               "currency"
-            ]
+            ],
+            "additionalProperties": false
           },
           "range": {
             "type": "string",
@@ -526,7 +554,8 @@
         "required": [
           "contract",
           "range"
-        ]
+        ],
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Price History",
@@ -553,7 +582,8 @@
             "maximum": 60,
             "description": "Number of completed US equity sessions to align; default 20, maximum 60 per page. Missing observations remain null."
           }
-        }
+        },
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Market Tape",
@@ -565,7 +595,8 @@
       "description": "Read today's US stock session against yesterday's: S\u0026P 500 vs prior high/low with 5-minute bars, SPY volume vs prior sessions, VIX vs 25 and prior close, top leaders, Nasdaq-100 `relative` comparison, pre-market `indicated`/`indications` from ES/NQ futures, `tags` \u0026 `tag_events` (conditions held for two 5-minute closes; stale bars marked `bars_stale` draw no tags), and up to 12 `held` underlyings (symbols only, with session high/low/mid and `cut` low tracking). Unmeasured values are absent with a reason, never zero. Use `canary_market_tape` for completed-session history, `canary_regime` for the risk regime, or `canary_market_history` for one instrument's chart. Read-only and descriptive; no forecast or order effect.",
       "inputSchema": {
         "type": "object",
-        "properties": {}
+        "properties": {},
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Market Read",
@@ -577,7 +608,8 @@
       "description": "Read daemon, gateway, storage, and source health, plus execution visibility and MCP client activation guidance. Execution visibility remains unproven until a fill from TWS or another API client is observed; executions.action gives configuration guidance. After an MCPB upgrade and host relaunch, check mcp_client.activation_required; run its restart_command yourself in a terminal only when provided, then recheck. Different or unverified daemon build capabilities require the matching installation. This tool never restarts anything. Each register strategy appears under `strategies` with its stage and its month's row as the proposal engine last served it, or why none stands. Use for connectivity or degraded-input diagnosis; use canary_brief for the desk decision surface.",
       "inputSchema": {
         "type": "object",
-        "properties": {}
+        "properties": {},
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Status",
@@ -589,7 +621,8 @@
       "description": "Read local broker-write readiness, pinned context, freeze state, the order cap in force (`order_limits`), and blockers. `broker_permissions` reports the account's trading permission per product class as IBKR's own previews showed it: futures always, unknown with the reason until a check could run (the daemon checks them at each start and then daily, once a preview is possible, with a preview of one Micro E-mini S\u0026P 500 contract that sends no order), options, stocks and bonds once a preview has shown them; each row's `state` is enabled, not_enabled or unknown, with `checked_at`, `source` and the broker's `detail`. An opening or increasing order in a not_enabled class is refused with `broker_permission_not_enabled`; closing orders are not. Use it for 'can Canary trade', 'why was my order refused for permission' or 'is the index hedge allowed'; use canary_status for daemon and gateway health. It only reports readiness and does not place, modify, or cancel orders.",
       "inputSchema": {
         "type": "object",
-        "properties": {}
+        "properties": {},
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Trading Status",
@@ -601,7 +634,8 @@
       "description": "Read platform settings and observed data quality. This tool cannot change settings or authorize a broker action.",
       "inputSchema": {
         "type": "object",
-        "properties": {}
+        "properties": {},
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Platform Settings",
@@ -613,7 +647,8 @@
       "description": "Read-only current-context order lifecycle view: journaled open orders, each with the origin that placed it (agent, human-tty, human-paired-device, daemon-preauthorised or daemon-owner-queued), and under `untracked` the orders working at the broker that Canary never placed, such as hand orders in TWS, which carry no origin. Trust an empty `untracked` only when `untracked_status` is current. Use canary_orders_history for past orders. It does not place, modify, cancel, or transmit orders and is not a broker statement.",
       "inputSchema": {
         "type": "object",
-        "properties": {}
+        "properties": {},
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Open Orders",
@@ -646,7 +681,8 @@
             "type": "string",
             "description": "optional upper boundary as RFC3339 timestamp, or YYYY-MM-DD UTC date to include that whole UTC day; default is now"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Order History",
@@ -666,7 +702,8 @@
         },
         "required": [
           "id"
-        ]
+        ],
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Order Status",
@@ -678,7 +715,8 @@
       "description": "Read account financials. The `authority` block identifies one concrete account and mode with availability, freshness, typed reason, and field presence; missing is never zero. Each `currency_exposure` row and the `base_currency_ledger` carry `interest`: the broker's own credit and debit rate on that currency's cash from the Flex statement's Interest Details (Tiers) section (`source` flex_interest_tiers, `read_at`), each side `available` with the annual decimal `rate` on the tier the current balance's top unit falls in, that `tier`, every `tiers` row, the broker's `value_date` and `generated_at`, or `unavailable` with the `reason` and `last_value_date` (no row for the side, no statement with the section, or a value date older than two business days); never zero for unknown.",
       "inputSchema": {
         "type": "object",
-        "properties": {}
+        "properties": {},
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Account",
@@ -711,7 +749,8 @@
             ],
             "description": "response shape: full returns existing stocks/options/by_underlying detail plus protection_coverage; risk returns compact portfolio aggregates, top exposures, option-health counts, protection coverage, and flagged option legs"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Positions",
@@ -723,7 +762,8 @@
       "description": "Read how Canary groups currently held option legs into proportional strategies and which legs still need review. The `authority` block is the positions read's: one concrete account and mode with availability, freshness, and typed reason. When availability is unavailable, an empty `strategies` list does not mean no strategies are held; report the reason, and treat strategies a stale read still lists as context, not current holdings. Use canary_positions for the full book. This tool cannot preview, submit, place, modify, cancel, or transmit an order.",
       "inputSchema": {
         "type": "object",
-        "properties": {}
+        "properties": {},
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Option Strategies",
@@ -780,7 +820,8 @@
         },
         "required": [
           "symbols"
-        ]
+        ],
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Technical Screen",
@@ -826,7 +867,8 @@
             "type": "string",
             "description": "optional US stock or ETF symbol, market us only: adds broker_hours, the hours the broker's own contract record lists for it (every tradable window, and the regular ones), to hold against the calendar. Needs the broker connection; a gap is reported as unavailable with a reason. Omit for the calendar alone"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Market Calendar",
@@ -847,7 +889,8 @@
             "type": "string",
             "description": "inclusive source-local YYYY-MM-DD; supply with window_end, at most 31 days; omitted window uses yesterday through next week"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Economic Calendar and Official News",
@@ -872,7 +915,8 @@
             ],
             "description": "full (default) retains detailed evidence; monitor uses the shared compact dashboard projection. monitor cannot include gamma profile arrays."
           }
-        }
+        },
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Market Regime",
@@ -884,7 +928,8 @@
       "description": "Read the full current portfolio-stress assessment: margin, P\u0026L and tape shocks, exposure, concentration, protection coverage, held-name and options risk, market indicators, and source health. Use after canary_brief or for an explicit portfolio-risk question; use canary_regime for the detailed broad-market dashboard. Preserves the same shared assessment used by the app. Missing inputs cannot become healthy zero values. Advisory and read-only; cannot preview or submit orders or change limits.",
       "inputSchema": {
         "type": "object",
-        "properties": {}
+        "properties": {},
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Portfolio Stress",
@@ -901,7 +946,8 @@
             "type": "boolean",
             "description": "when true, the daemon reads the account and positions again before judging; false (the default) serves a verdict younger than thirty seconds as it is"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Mandate Risk Budget",
@@ -918,7 +964,8 @@
             "type": "boolean",
             "description": "when true, the daemon reads the account and positions and measures the mandate again before deciding; false (the default) uses a mandate verdict younger than thirty seconds"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Core Sleeve Target",
@@ -942,7 +989,8 @@
         },
         "required": [
           "id"
-        ]
+        ],
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Registered Strategy Target",
@@ -954,7 +1002,8 @@
       "description": "Read strategy one's screen (`strong-names-v1` over S\u0026P 500 constituents on the latest settled US close): `numbers` (filter rules), `watch` (top-20 rising-trend watch list, `leading` top 8, `departures`), `entries` (3–12% dip plans with ATR stop, sizing, `gate_state`, and allocation-scaled `units`), `held` add/exit rules, `undated` count, and `status` (`hold` with `reason` when unable to run). Read-only: proposes, previews, and sends nothing.",
       "inputSchema": {
         "type": "object",
-        "properties": {}
+        "properties": {},
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Strategy One Screen",
@@ -966,7 +1015,8 @@
       "description": "Start here for the daemon's current desk summary: regime stage and verdict, portfolio-stress summary, breadth coverage, modeled gamma response and expiry horizons, and observed 25-delta option skew. Preserve freshness, rankability, source warnings and unavailable values. Take severity order from Canary: `attention_order` lists what needs attention (drawdown tier, latch, rules at act, then other attention rows) and `ready.ranked` orders every Ready row; never re-sort them. Gamma models potential amplification or damping; open interest does not prove bullish/bearish intent or dealer inventory, and put-call skew is relative option pricing, not a forecast. Use canary_regime for all market indicators and confirmation details, canary_stress for full portfolio-risk evidence, canary_status to diagnose degraded sources and canary_edge for retrospective decision outcomes; drill into canary_positions or canary_account only when the brief points there. Read-only; never acknowledges the brief or writes to the journal.",
       "inputSchema": {
         "type": "object",
-        "properties": {}
+        "properties": {},
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Daily Brief",
@@ -978,7 +1028,8 @@
       "description": "Read shared IBKR statement-reporting setup, broker reachability, backfill state, absent sections, present-empty sections, optional section coverage, and proven missing fields for Recon, performance, FX and Edge. When setup or token renewal is needed, offer to call `canary_reporting_setup` to open the local browser setup window (no Terminal needed), or fall back to `mcp_setup.setup_command` in a terminal; no host restart is needed afterwards, and never ask the user to paste a Flex token or account ID into chat. Read-only; returns no Query ID or token and cannot validate candidates, refresh reports, or change setup. IBKR only; on OpenD the result reports `not_applicable`.",
       "inputSchema": {
         "type": "object",
-        "properties": {}
+        "properties": {},
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Broker Reporting Status",
@@ -990,7 +1041,8 @@
       "description": "Open Canary's private local browser setup window (127.0.0.1) so the user can connect or renew their IBKR Activity Flex statement in three guided steps without touching Terminal. Use when the user asks to set up, connect, fix, or renew IBKR reporting/statements, or after canary_reporting, canary_edge, canary_reporting_performance, canary_reporting_fx, or canary_recon_status reports `mcp_setup` needing setup and the user wants to proceed. Do NOT call just to check status (use canary_reporting instead), do NOT call silently without user intent, and NEVER ask the user to paste a Flex token, Query ID, or account ID into chat. Accepts no parameters and writes no config or broker state itself. When the user submits in the browser, Canary saves the credentials locally and restarts its daemon, so reads may fail briefly until it is back; no Claude Desktop restart is needed.",
       "inputSchema": {
         "type": "object",
-        "properties": {}
+        "properties": {},
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Open Canary IBKR Statement Setup",
@@ -1079,7 +1131,8 @@
           "symbol",
           "quantity",
           "limit_price"
-        ]
+        ],
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Stage an Order in TWS for the User to Transmit",
@@ -1102,7 +1155,8 @@
             ],
             "description": "status (default) reads; on or off switches staging, only at the user's request."
           }
-        }
+        },
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Order Staging: Status and Switch",
@@ -1115,7 +1169,8 @@
       "description": "Read completed daily FX valuation contribution for investments, currency cash and native accrued interest, in the portfolio base currency. Use for the effect of exchange rates over Day, week-to-date, month-to-date and YTD. Returns ascending daily contributions, reconciled period totals, explicit missing dates and acquisition progress. Null/absent money is unavailable evidence, never zero; no_exposure means no gross foreign exposure throughout a complete period. Uses closing native values, including price/income interaction and actual conversion principal correction. Does not report asset performance, realised currency tax lots or live intraday P\u0026L. Use canary_reporting_performance for portfolio performance facts and canary_account for live P\u0026L. Read-only cached evidence: cannot start backfill, alter configuration or transmit orders. IBKR only; on OpenD the result reports `not_applicable`.",
       "inputSchema": {
         "type": "object",
-        "properties": {}
+        "properties": {},
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary FX Contribution",
@@ -1127,7 +1182,8 @@
       "description": "Read the retained IBKR statement equity series in the account base currency (one close per report date), dated external capital flows (deposits, withdrawals, position transfers in and out), statement coverage, and year-to-date sums of FIFO realised trading P\u0026L, commissions, dividends, interest, withholding tax and fees, so that a consumer can compute cash-flow-adjusted (time-weighted) performance, drawdowns and a benchmark comparison itself. A missing report date is a gap, never interpolated; nothing is annualised or compared here. Use canary_account for live net liquidation and today's P\u0026L, canary_reporting for statement setup and broker reachability, and canary_recon_status for capital-flow reconciliation verdicts. Read-only; returns no account identity, computes no return figure, and cannot refresh statements. IBKR only; on OpenD the result reports `not_applicable`.",
       "inputSchema": {
         "type": "object",
-        "properties": {}
+        "properties": {},
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Statement Performance Series",
@@ -1144,7 +1200,8 @@
             "type": "string",
             "description": "optional calendar month YYYY-MM in UTC; omitted returns every retained fill"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Execution Costs",
@@ -1199,7 +1256,8 @@
             ],
             "description": "optional review override; default 365d"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Edge Decision Review",
@@ -1222,7 +1280,8 @@
             "type": "string",
             "description": "optional sleeve name, lower case, for example owner; omitted returns every sleeve"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Decision Scorecard",
@@ -1247,7 +1306,8 @@
         },
         "required": [
           "symbols"
-        ]
+        ],
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Lending Stock Context",
@@ -1318,7 +1378,8 @@
             ],
             "description": "Sort direction, default desc; symbol breaks numeric ties."
           }
-        }
+        },
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary US Borrow-Fee Discovery",
@@ -1344,7 +1405,8 @@
         },
         "required": [
           "symbols"
-        ]
+        ],
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Indicative Borrowing Rates",
@@ -1392,7 +1454,8 @@
             ],
             "description": "Edge period; default 365d unless paired explicit equity dates are supplied"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Stock Lending Fees",
@@ -1409,7 +1472,8 @@
             "type": "string",
             "description": "optional underlying symbol (case-insensitive) to narrow per-rule offender lists; an issuer group holding the symbol is kept; portfolio verdicts are unaffected"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Trading Rulebook",
@@ -1421,7 +1485,8 @@
       "description": "Read the plausibility check of the owner's config.toml and policy files: values read against each other, across files and against the live book. Use it for 'do my limits make sense', 'why is a ready proposal refused at the trading gate' or before suggesting a policy edit. Each finding carries `severity` (error: an order path that can never work or a contradiction, such as a bucket's max_order_notional above the order cap in force of the risk constitution's [order_limits], a missing [order_limits] key, or a watch level above its act level; warn: implausible against the book or the economics, such as a per-order cap under 2% or over 50% of NLV, a cash reserve under 2% of NLV, or a sweep minimum whose interest does not cover the commission; info: unreviewed defaults and dates about to end), `keys` (file, key, value), a one-sentence `message` and a `suggestion` with its reasoning. `skipped` names the checks that did not run (no live account, no positions); `assumptions` names every number assumed because no key carries it. Use canary_rules for the verdicts against those limits. Read-only: it never changes a limit; the owner edits the files.",
       "inputSchema": {
         "type": "object",
-        "properties": {}
+        "properties": {},
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Policy Plausibility Check",
@@ -1442,7 +1507,8 @@
             "type": "boolean",
             "description": "when true, records a shown audit event for returned proposal rows"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Protection Proposals",
@@ -1463,7 +1529,8 @@
             "type": "boolean",
             "description": "when true, records a shown audit event for returned opportunity rows"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "annotations": {
         "title": "Canary Opportunities",
