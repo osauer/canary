@@ -14,6 +14,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -176,7 +177,7 @@ func (s *Server) cashLikeByCurrency(acct *rpc.AccountResult, pos *rpc.PositionsR
 	return cashLikeRows(bucket, acct, pos, positionsCurrent)
 }
 
-func cashLikeRows(bucket *CashSweep, acct *rpc.AccountResult, pos *rpc.PositionsResult, positionsCurrent bool) ([]rpc.BriefCashCurrency, string, bool) {
+func cashLikeRows(bucket *policyfiles.CashSweep, acct *rpc.AccountResult, pos *rpc.PositionsResult, positionsCurrent bool) ([]rpc.BriefCashCurrency, string, bool) {
 	var in cashSweepInput
 	cashSweepReadCash(&in, bucket, acct, pos, time.Now().UTC())
 	if in.LedgerReason != "" {
@@ -241,7 +242,7 @@ func (s *Server) rulebookCashLike(acct *rpc.AccountResult, pos *rpc.PositionsRes
 // cashSweepNeedsYourNumber lists, for canary policy status, what an enabled
 // cash sweep still needs from the owner. An absent or disabled sweep is
 // opt-in and asks for nothing.
-func cashSweepNeedsYourNumber(p *CashSweep) []string {
+func cashSweepNeedsYourNumber(p *policyfiles.CashSweep) []string {
 	if !p.On() {
 		return nil
 	}

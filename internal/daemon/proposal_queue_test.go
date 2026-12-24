@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -716,8 +717,8 @@ func TestPreAuthorisedDueWaitsForTheOpenPlusOffset(t *testing.T) {
 	stop.Key = proposalKey(stop.Bucket, stop.Contract, stop.Action)
 	revision := rig.install(prop, stop)
 	rig.cycle()
-	if rec := rig.record(stop.Key, revision); !rec.SubmitAt.Equal(rig.now.Add(DefaultVetoWindow)) {
-		t.Fatalf("seeded stop submit at %s, want its plain window %s", rec.SubmitAt, rig.now.Add(DefaultVetoWindow))
+	if rec := rig.record(stop.Key, revision); !rec.SubmitAt.Equal(rig.now.Add(policyfiles.DefaultVetoWindow)) {
+		t.Fatalf("seeded stop submit at %s, want its plain window %s", rec.SubmitAt, rig.now.Add(policyfiles.DefaultVetoWindow))
 	}
 	rec := rig.record(prop.Key, revision)
 	if want := time.Date(2026, 9, 28, 13, 35, 0, 0, time.UTC); !rec.SubmitAt.Equal(want) {

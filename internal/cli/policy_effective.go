@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/osauer/canary/v5/internal/daemon"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
 )
@@ -50,7 +50,7 @@ func policyEffectiveFor(ctx context.Context, env *Env, res *rpc.RiskPolicyResult
 	if err := rpc.Call(ctx, env.Conn, api.SettingsGet, rpc.NoParams{}, &got); err == nil {
 		settings = &got
 	}
-	return daemon.EffectiveViewFromFiles("", res.Files, res.Limits, settings)
+	return policyfiles.EffectiveViewFromFiles("", res.Files, res.Limits, settings)
 }
 
 // filterPolicyEffective keeps the sections, or the groups within them, that

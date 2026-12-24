@@ -8,15 +8,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // addSpreadRule is the sold-strike rule in force and its source: the
 // policy's [add].spread when written and valid, else Canary's default.
 func (s *Server) addSpreadRule() rpc.StrategySpreadRule {
-	p, source := DefaultAddSpread(), rpc.StrategySpreadRuleDefault
+	p, source := policyfiles.DefaultAddSpread(), rpc.StrategySpreadRuleDefault
 	if s != nil && s.policies.opportunityPolicies != nil {
-		if active, _ := s.policies.opportunityPolicies.Active(); active.Add.Spread != nil && ValidateAddSpread(*active.Add.Spread) == nil {
+		if active, _ := s.policies.opportunityPolicies.Active(); active.Add.Spread != nil && policyfiles.ValidateAddSpread(*active.Add.Spread) == nil {
 			p, source = *active.Add.Spread, rpc.StrategySpreadRulePolicy
 		}
 	}
@@ -26,13 +27,13 @@ func (s *Server) addSpreadRule() rpc.StrategySpreadRule {
 // addSide is one side of the picker as the policy in force sets it.
 type addSide struct {
 	right    string // C or P
-	horizons []AddHorizon
+	horizons []policyfiles.AddHorizon
 }
 
 func (s *Server) addSide(right string) addSide {
-	p := DefaultAddHorizons()
+	p := policyfiles.DefaultAddHorizons()
 	if s != nil && s.policies.opportunityPolicies != nil {
-		if active, _ := s.policies.opportunityPolicies.Active(); ValidateAddHorizons(active.Add) == nil {
+		if active, _ := s.policies.opportunityPolicies.Active(); policyfiles.ValidateAddHorizons(active.Add) == nil {
 			p = active.Add
 		}
 	}

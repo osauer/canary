@@ -6,6 +6,7 @@ package daemon
 import (
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -41,7 +42,7 @@ func (e *proposalEngine) carriedCashRows(preparing string, status rpc.Protection
 		return none()
 	case !sameBrokerScope(stateio.RecordScope(prev.Broker, prev.AccountID, prev.AccountMode), scope):
 		return none()
-	case prev.PolicyID != status.PolicyID, !SameEffective(prev.EffectivePolicyFingerprint, status.EffectiveFingerprint):
+	case prev.PolicyID != status.PolicyID, !policyfiles.SameEffective(prev.EffectivePolicyFingerprint, status.EffectiveFingerprint):
 		return none()
 	}
 	var rows []rpc.TradeProposal

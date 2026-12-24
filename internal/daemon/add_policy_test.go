@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -17,7 +18,7 @@ import (
 // the owner.
 func ownedAddBand(t *testing.T) string {
 	t.Helper()
-	file := string(OpportunityTemplate("v0"))
+	file := string(policyfiles.OpportunityTemplate("v0"))
 	owned := strings.Replace(file, "{ days = 90, dte = [76, 105], delta = [0.20, 0.30], target = 0.25 }", "{ days = 90, dte = [76, 105], delta = [0.15, 0.25], target = 0.20 }", 1)
 	if owned == file {
 		t.Fatal("the template carries no 90-day put band to edit")
@@ -49,7 +50,7 @@ func TestAddUsesTheBandsOfThePolicyFile(t *testing.T) {
 
 // A band the file lists but Add cannot use leaves Add on Canary's bands.
 func TestAnUnusableAddBandKeepsTheDefaults(t *testing.T) {
-	bad := strings.Replace(string(OpportunityTemplate("v0")), "delta = [0.30, 0.40], target = 0.35", "delta = [0.40, 0.30], target = 0.35", 1)
+	bad := strings.Replace(string(policyfiles.OpportunityTemplate("v0")), "delta = [0.30, 0.40], target = 0.35", "delta = [0.40, 0.30], target = 0.35", 1)
 	path := filepath.Join(privateTestDir(t), "opportunity-policy.toml")
 	if err := os.WriteFile(path, []byte(bad), 0o600); err != nil {
 		t.Fatal(err)

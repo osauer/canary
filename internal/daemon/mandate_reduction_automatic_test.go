@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -270,7 +271,7 @@ func TestMandateReductionOneRowPerContractWithTheGovernor(t *testing.T) {
 // embedded default, and the scheduler names it for a mandate row only.
 func TestMandateReductionIsAClosedPreAuthorisableBucket(t *testing.T) {
 	t.Parallel()
-	if DefaultProtection().PreAuthorises(rpc.PreAuthorisedBucketMandateReduction) {
+	if policyfiles.DefaultProtection().PreAuthorises(rpc.PreAuthorisedBucketMandateReduction) {
 		t.Fatal("the embedded default pre-authorises the mandate reduction")
 	}
 	m := writePreAuthPolicy(t, preAuthPolicyTOML(automaticMandateAuthority, 1))

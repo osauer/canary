@@ -8,6 +8,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -110,7 +111,7 @@ func cashSweepEconomicsAdvisory(prop rpc.TradeProposal, preview *rpc.OrderPrevie
 	// The cash interest forgone is the broker's own credit rate on this
 	// currency (cash_interest_rates.go); without it the estimate makes no
 	// claim and never assumes a number.
-	cashRate, rateReason := UsableCashRate(s.CashInterest, s.Currency)
+	cashRate, rateReason := policyfiles.UsableCashRate(s.CashInterest, s.Currency)
 	if cashRate == nil {
 		out.Message = "Incremental benefit is unavailable: rate unavailable (" + rateReason + "). This is advisory."
 		return out

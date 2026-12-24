@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -22,7 +23,7 @@ import (
 
 // generateBookWithStrategies is generateBook with a seventh value: every
 // other register entry's row status, by id (core_rebalance.go).
-func (e *proposalEngine) generateBookWithStrategies(ctx context.Context, policy Protection, status rpc.ProtectionPolicyStatus, acct *rpc.AccountResult, pos *rpc.PositionsResult, sources rpc.TradeProposalSourceFingerprints, marketEvents *rpc.MarketEventsResult, scope stateio.BrokerScope, now time.Time) ([]rpc.TradeProposal, []thetaSuppression, []rpc.OptionHedge, *rpc.TradeProposalBudgetStatus, *rpc.TradeProposalMandateStatus, *rpc.TradeProposalCoreStatus, []rpc.TradeProposalCoreStatus) {
+func (e *proposalEngine) generateBookWithStrategies(ctx context.Context, policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, acct *rpc.AccountResult, pos *rpc.PositionsResult, sources rpc.TradeProposalSourceFingerprints, marketEvents *rpc.MarketEventsResult, scope stateio.BrokerScope, now time.Time) ([]rpc.TradeProposal, []thetaSuppression, []rpc.OptionHedge, *rpc.TradeProposalBudgetStatus, *rpc.TradeProposalMandateStatus, *rpc.TradeProposalCoreStatus, []rpc.TradeProposalCoreStatus) {
 	in := proposalBookInputs{policy: policy, status: status, acct: acct, pos: pos, sources: sources, marketEvents: marketEvents, scope: scope, now: now}
 	var strategyStatus []rpc.TradeProposalCoreStatus
 	var hedges []rpc.OptionHedge
@@ -83,7 +84,7 @@ func (e *proposalEngine) generateBookWithStrategies(ctx context.Context, policy 
 // protection policy in force and one read of the account, its positions and
 // the market's events. No generator changes it.
 type proposalBookInputs struct {
-	policy       Protection
+	policy       policyfiles.Protection
 	status       rpc.ProtectionPolicyStatus
 	acct         *rpc.AccountResult
 	pos          *rpc.PositionsResult
@@ -184,7 +185,7 @@ func (e *proposalEngine) stockStopRows(ctx context.Context, in proposalBookInput
 // underlying and so exit as one unit, and one measurement of the whole book.
 type optionExitBook struct {
 	rulebook    risk.RulebookPolicy
-	intents     map[int]DirectionalIntent
+	intents     map[int]policyfiles.DirectionalIntent
 	legs        map[int]bool
 	ambiguous   map[string]bool
 	units       []optionExitUnit
@@ -335,7 +336,7 @@ func (e *proposalEngine) optionExitLegProposal(ctx context.Context, in proposalB
 
 // explain writes on the row what the option is held for and on whose word,
 // which evidence it was judged on, and how its exit is managed.
-func (leg optionExitLeg) explain(p *rpc.TradeProposal, cfg TrailOption, intent DirectionalIntent, quoteFailure string, now time.Time) {
+func (leg optionExitLeg) explain(p *rpc.TradeProposal, cfg policyfiles.TrailOption, intent policyfiles.DirectionalIntent, quoteFailure string, now time.Time) {
 	directional := leg.purpose == "directional"
 	p.OptionExit.Intent = leg.purpose
 	if leg.measuredDirectional {
@@ -452,7 +453,7 @@ func (e *proposalEngine) marketEventsSnapshot(ctx context.Context, pos *rpc.Posi
 	return &res
 }
 
-func (e *proposalEngine) stockTrailSizing(ctx context.Context, cfg TrailAsset, row rpc.PositionView, now time.Time) *rpc.TradeProposalTrailSizing {
+func (e *proposalEngine) stockTrailSizing(ctx context.Context, cfg policyfiles.TrailAsset, row rpc.PositionView, now time.Time) *rpc.TradeProposalTrailSizing {
 	reference, source, refAt := trailingStopReference(row, trailActionForPosition(row.Quantity))
 	vol := e.stockTrailVolatility(ctx, row, now)
 	return buildStockTrailSizing(cfg, row, reference, source, refAt, vol, now)
@@ -542,7 +543,7 @@ func stockTrailVolatilityKey(row rpc.PositionView) string {
 	}, ":")
 }
 
-func buildStockTrailSizing(cfg TrailAsset, row rpc.PositionView, reference float64, source string, refAt time.Time, vol stockTrailVolatility, now time.Time) *rpc.TradeProposalTrailSizing {
+func buildStockTrailSizing(cfg policyfiles.TrailAsset, row rpc.PositionView, reference float64, source string, refAt time.Time, vol stockTrailVolatility, now time.Time) *rpc.TradeProposalTrailSizing {
 	fallbackPct := cfg.FallbackPct
 	if fallbackPct <= 0 {
 		fallbackPct = 10
@@ -649,7 +650,7 @@ type thetaSuppression struct {
 // blocker) or a suppression record to journal. Theta only erodes EXTRINSIC
 // (time) value, so the materiality test is the extrinsic share of the premium —
 // not absolute dollar theta, which merely scales with position size and price.
-func thetaProposal(policy Protection, status rpc.ProtectionPolicyStatus, row rpc.PositionView, sources rpc.TradeProposalSourceFingerprints, now time.Time) (rpc.TradeProposal, bool, *thetaSuppression) {
+func thetaProposal(policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, row rpc.PositionView, sources rpc.TradeProposalSourceFingerprints, now time.Time) (rpc.TradeProposal, bool, *thetaSuppression) {
 	if !strings.EqualFold(row.SecType, "OPTION") && !strings.EqualFold(row.SecType, "OPT") || row.Quantity == 0 || row.Theta == nil {
 		return rpc.TradeProposal{}, false, nil
 	}
@@ -753,7 +754,7 @@ func optionSpreadPct(row rpc.PositionView) (float64, bool) {
 // short option.
 const stockStopCoverCode = "shares_cover_short_options"
 
-func trailingStopStockProposal(policy Protection, status rpc.ProtectionPolicyStatus, row rpc.PositionView, sources rpc.TradeProposalSourceFingerprints, now time.Time, stockProtectionEnabled bool, minTick float64, covering float64, sizingInput ...*rpc.TradeProposalTrailSizing) (rpc.TradeProposal, bool) {
+func trailingStopStockProposal(policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, row rpc.PositionView, sources rpc.TradeProposalSourceFingerprints, now time.Time, stockProtectionEnabled bool, minTick float64, covering float64, sizingInput ...*rpc.TradeProposalTrailSizing) (rpc.TradeProposal, bool) {
 	secType := strings.ToUpper(strings.TrimSpace(row.SecType))
 	if secType != rpc.SecTypeStock && secType != "STK" && secType != "ETF" || row.Quantity == 0 {
 		return rpc.TradeProposal{}, false
@@ -852,7 +853,7 @@ func firstStockTrailSizing(in []*rpc.TradeProposalTrailSizing) *rpc.TradeProposa
 // closes; the profit trail is a DAY TRAIL LIMIT measured from its high water;
 // anything unmeasured or held back is a blocked review row. The Rulebook
 // supplies the loss line and the expiry act level.
-func optionExitProposal(policy Protection, status rpc.ProtectionPolicyStatus, row rpc.PositionView, sources rpc.TradeProposalSourceFingerprints, now time.Time, decision risk.OptionExitDecision, economicRole string, minTick float64, rulebook risk.RulebookPolicy) (rpc.TradeProposal, bool) {
+func optionExitProposal(policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, row rpc.PositionView, sources rpc.TradeProposalSourceFingerprints, now time.Time, decision risk.OptionExitDecision, economicRole string, minTick float64, rulebook risk.RulebookPolicy) (rpc.TradeProposal, bool) {
 	if !strings.EqualFold(row.SecType, "OPTION") && !strings.EqualFold(row.SecType, "OPT") || row.Quantity == 0 {
 		return rpc.TradeProposal{}, false
 	}
@@ -1004,7 +1005,7 @@ func optionExitProposal(policy Protection, status rpc.ProtectionPolicyStatus, ro
 // optionExitHeldReason explains a measured row that a later rule holds back:
 // the profit trail below its DTE floor, or an expiry window whose moneyness
 // cannot be read.
-func optionExitHeldReason(decision risk.OptionExitDecision, cfg TrailOption, dte int) string {
+func optionExitHeldReason(decision risk.OptionExitDecision, cfg policyfiles.TrailOption, dte int) string {
 	switch {
 	case slices.Contains(decision.Blockers, "option_expiry_underlying_unavailable"):
 		return fmt.Sprintf("option is %d days from expiry and its underlying price is unavailable; Canary cannot tell whether it is in the money", dte)
@@ -1162,8 +1163,8 @@ func optionTrailReference(row rpc.PositionView, action string) (reference float6
 	return *row.OptionBid, spreadAbs, true
 }
 
-func directionalOptionIntents(cfg TrailOption) map[int]DirectionalIntent {
-	out := make(map[int]DirectionalIntent, len(cfg.DirectionalIntents))
+func directionalOptionIntents(cfg policyfiles.TrailOption) map[int]policyfiles.DirectionalIntent {
+	out := make(map[int]policyfiles.DirectionalIntent, len(cfg.DirectionalIntents))
 	for _, intent := range cfg.DirectionalIntents {
 		if intent.ConID > 0 {
 			out[intent.ConID] = intent
@@ -1175,7 +1176,7 @@ func directionalOptionIntents(cfg TrailOption) map[int]DirectionalIntent {
 // optionExitPurpose applies standing policy only to an ordinary, ungrouped
 // contract with no exact override. An expired override remains an exception;
 // defaults cannot silently renew it or dissolve a strategy.
-func optionExitPurpose(cfg TrailOption, row rpc.PositionView, pos *rpc.PositionsResult, legs map[int]bool, ambiguous map[string]bool, pol risk.RulebookPolicy, now time.Time) string {
+func optionExitPurpose(cfg policyfiles.TrailOption, row rpc.PositionView, pos *rpc.PositionsResult, legs map[int]bool, ambiguous map[string]bool, pol risk.RulebookPolicy, now time.Time) string {
 	for _, intent := range cfg.DirectionalIntents {
 		if intent.ConID == row.ConID && row.ConID > 0 {
 			return optionExitIntentState(cfg, row.ConID, now)
@@ -1227,7 +1228,7 @@ func optionExitBookQuantitiesValid(pos *rpc.PositionsResult) bool {
 // exact contracts have current operator declarations. Group exposure is unchanged.
 // A strategy of one option leg (a call written against shares) is a name for
 // the position, not a unit: its call stays a contract of its own here.
-func optionExitStrategyScope(pos *rpc.PositionsResult, intents map[int]DirectionalIntent, now time.Time) (map[int]bool, map[string]bool) {
+func optionExitStrategyScope(pos *rpc.PositionsResult, intents map[int]policyfiles.DirectionalIntent, now time.Time) (map[int]bool, map[string]bool) {
 	legs := make(map[int]bool)
 	ambiguous := make(map[string]bool)
 	if pos == nil {
@@ -1269,7 +1270,7 @@ func optionExitStrategyScope(pos *rpc.PositionsResult, intents map[int]Direction
 	return legs, ambiguous
 }
 
-func optionExitIndependentInferredPair(strategy rpc.PositionStrategy, intents map[int]DirectionalIntent, now time.Time) bool {
+func optionExitIndependentInferredPair(strategy rpc.PositionStrategy, intents map[int]policyfiles.DirectionalIntent, now time.Time) bool {
 	if strategy.Source != rpc.PositionStrategySourceInferred || strategy.Status != rpc.PositionStrategyStatusCurrent ||
 		strategy.GuaranteedCombo || len(strategy.Legs) != 2 {
 		return false
@@ -1361,7 +1362,7 @@ func (e *proposalEngine) optionExitExactQuote(ctx context.Context, row rpc.Posit
 // leadWithQuoteReadFailure puts the reason no quote was read ahead of every
 // other blocker. The quote requirements it leaves unmet stay in the payload
 // for adapters that classify on them.
-func leadWithQuoteReadFailure(p *rpc.TradeProposal, code string, cfg TrailOption) {
+func leadWithQuoteReadFailure(p *rpc.TradeProposal, code string, cfg policyfiles.TrailOption) {
 	if p == nil || code == "" {
 		return
 	}
@@ -1397,7 +1398,7 @@ type optionExitRowContext struct {
 	highWater      risk.OptionExitHighWater
 }
 
-func evaluateOptionExitRow(cfg TrailOption, row rpc.PositionView, now time.Time, rc optionExitRowContext) risk.OptionExitDecision {
+func evaluateOptionExitRow(cfg policyfiles.TrailOption, row rpc.PositionView, now time.Time, rc optionExitRowContext) risk.OptionExitDecision {
 	dte := optionExitDTE(row, now)
 	sessionOpen := optionSessionOpen(now)
 	if row.SessionContext != nil {
@@ -1460,7 +1461,7 @@ func optionExitDTE(row rpc.PositionView, now time.Time) int {
 	return -1
 }
 
-func optionExitIntentState(cfg TrailOption, conID int, now time.Time) string {
+func optionExitIntentState(cfg policyfiles.TrailOption, conID int, now time.Time) string {
 	for _, intent := range cfg.DirectionalIntents {
 		if intent.ConID == conID && conID > 0 && !now.Before(intent.ApprovedAt) && now.Before(intent.ExpiresAt) {
 			return "directional"
@@ -1511,7 +1512,7 @@ func optionExitBlockerAction(code string) string {
 	}
 }
 
-func optionExitBlockerMessage(code string, cfg TrailOption) string {
+func optionExitBlockerMessage(code string, cfg policyfiles.TrailOption) string {
 	switch code {
 	case "exact_contract_required":
 		return "option exits require a positive exact broker contract id"
@@ -1558,7 +1559,7 @@ func optionExitBlockerMessage(code string, cfg TrailOption) string {
 	}
 }
 
-func optionTrailSelectedBy(cfg TrailOption, decision risk.OptionExitDecision) string {
+func optionTrailSelectedBy(cfg policyfiles.TrailOption, decision risk.OptionExitDecision) string {
 	const eps = 1e-9
 	reference := decision.HighWater
 	if !positiveFinite(reference) {
@@ -1607,7 +1608,7 @@ func positionWireSecType(raw string) string {
 	}
 }
 
-func baseProposal(policy Protection, status rpc.ProtectionPolicyStatus, sources rpc.TradeProposalSourceFingerprints, now time.Time, bucket string, row rpc.PositionView, action string, qty int, effect string, reason string) rpc.TradeProposal {
+func baseProposal(policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, sources rpc.TradeProposalSourceFingerprints, now time.Time, bucket string, row rpc.PositionView, action string, qty int, effect string, reason string) rpc.TradeProposal {
 	secType := positionWireSecType(row.SecType)
 	contract := proposalContractFromPosition(row, secType)
 	maxQuantity := 0

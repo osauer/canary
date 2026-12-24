@@ -11,6 +11,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -57,7 +58,7 @@ func hedgeTrimBook(long float64) (*rpc.AccountResult, *rpc.PositionsResult) {
 // to hedges" still stand for every unattended sale).
 func TestHedgeTrimOffersTheSaleBackToTheBandTop(t *testing.T) {
 	engine := &proposalEngine{server: &Server{}}
-	policy := DefaultProtection()
+	policy := policyfiles.DefaultProtection()
 	policy.Buckets.RiskReduction.MaxOrderNotional = 1e9
 	_, status := (*protectionPolicyManager)(nil).Active()
 	trims := func(long float64, edit func(*rpc.PositionsResult)) []rpc.TradeProposal {
@@ -131,7 +132,7 @@ func TestHedgeTrimOffersTheSaleBackToTheBandTop(t *testing.T) {
 // protection.
 func TestHedgeTrimRowsFollowTheOrderGate(t *testing.T) {
 	pol := risk.DefaultRulebookPolicy()
-	policy := DefaultProtection()
+	policy := policyfiles.DefaultProtection()
 	_, status := (*protectionPolicyManager)(nil).Active()
 	_, pos := hedgeTrimBook(50000)
 	hedge := pol.HedgeSymbols[0]

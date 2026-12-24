@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
@@ -279,7 +280,7 @@ func (s *Server) addDiscoveryRows(ctx context.Context, m addMarketRead, expiries
 
 // addHorizonRow finds one horizon's contract. A horizon without an eligible
 // expiry, or whose inventory could not be read, answers with why.
-func (s *Server) addHorizonRow(ctx context.Context, m addMarketRead, h AddHorizon, expiries []rpc.SetupOptionExpiry, spot *float64, stockIV float64) (row rpc.AddCallCandidate, timing string) {
+func (s *Server) addHorizonRow(ctx context.Context, m addMarketRead, h policyfiles.AddHorizon, expiries []rpc.SetupOptionExpiry, spot *float64, stockIV float64) (row rpc.AddCallCandidate, timing string) {
 	target := h.Days
 	date, dte := addHorizonExpiry(expiries, target, h.DTE[0], h.DTE[1], time.Now())
 	row = rpc.AddCallCandidate{Horizon: target, DTE: dte, Unavailable: "No eligible " + m.side.noun()}

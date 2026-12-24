@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -185,7 +186,7 @@ func TestMandateIndexGapShockKey(t *testing.T) {
 	if got := m.snapshot(); got.status != rpc.RiskPolicyStatusError || got.policy != good || !strings.Contains(got.message, "index_gap_shock_pct") {
 		t.Fatalf("zero index gap: %s %q", got.status, got.message)
 	}
-	if !strings.Contains(string(ConstitutionTemplate("test")), "# index_gap_shock_pct = 12.0") {
+	if !strings.Contains(string(policyfiles.ConstitutionTemplate("test")), "# index_gap_shock_pct = 12.0") {
 		t.Fatal("the template lacks index_gap_shock_pct")
 	}
 }
@@ -284,7 +285,7 @@ func TestMandateCoreTable(t *testing.T) {
 	if all := strings.Join(got.policy.UnapprovedKeys(), " "); strings.Contains(all, "mandate.core") {
 		t.Fatalf("core keys in the constitution's approval list: %s", all)
 	}
-	if !strings.Contains(string(ConstitutionTemplate("test")), "# [mandate.core]") {
+	if !strings.Contains(string(policyfiles.ConstitutionTemplate("test")), "# [mandate.core]") {
 		t.Fatal("the template lacks [mandate.core]")
 	}
 	// The table may name only the fund and its currency: con_id and

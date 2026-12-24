@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -333,7 +334,7 @@ func bondClassOf(line ibkrlib.BondContractDetails) string {
 	maturity, okMaturity := line.MaturityDate()
 	issue, okIssue := line.IssueDateValue()
 	if okMaturity && okIssue {
-		if days := int(math.Round(maturity.Sub(issue).Hours() / 24)); days > 0 && days <= SweepMaturityCeilingDays {
+		if days := int(math.Round(maturity.Sub(issue).Hours() / 24)); days > 0 && days <= policyfiles.SweepMaturityCeilingDays {
 			return rpc.BondClassBill
 		}
 		return rpc.BondClassBond

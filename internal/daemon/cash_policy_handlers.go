@@ -20,6 +20,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -57,9 +58,9 @@ type cashPolicyRead struct {
 	state    string
 	message  string
 	legacy   bool
-	file     Protection
+	file     policyfiles.Protection
 	defined  map[string]bool
-	inForce  Protection
+	inForce  policyfiles.Protection
 	con      cashPolicyConstitutionRead
 }
 
@@ -154,16 +155,16 @@ func (s *Server) readProtectionFile() (cashPolicyRead, error) {
 		return r, nil
 	}
 	r.data, r.revision = data, cashPolicyDigest(data)
-	p, _, err := ParseProtection(data)
+	p, _, err := policyfiles.ParseProtection(data)
 	if err != nil {
 		r.state, r.message = rpc.CashPolicyFileRefused, err.Error()
 		return r, nil
 	}
 	var raw map[string]any
 	md, _ := toml.Decode(string(data), &raw)
-	r.file, r.defined, r.legacy = p, DefinedKeys(data), md.IsDefined("buckets", "cash_sweep")
+	r.file, r.defined, r.legacy = p, policyfiles.DefinedKeys(data), md.IsDefined("buckets", "cash_sweep")
 	switch {
-	case p.PolicyVersion == active.PolicyVersion && SameEffective(EffectiveProtectionFingerprint(p), EffectiveProtectionFingerprint(active)):
+	case p.PolicyVersion == active.PolicyVersion && policyfiles.SameEffective(policyfiles.EffectiveProtectionFingerprint(p), policyfiles.EffectiveProtectionFingerprint(active)):
 		r.state = rpc.CashPolicyFileOK
 	case p.PolicyVersion > active.PolicyVersion || !m.adoptedFromFile():
 		r.state = rpc.CashPolicyFileAhead
@@ -200,7 +201,7 @@ func (s *Server) readConstitutionFile() cashPolicyConstitutionRead {
 		c.state, c.message = rpc.CashPolicyFileRefused, err.Error()
 		return c
 	}
-	c.file, c.defined = parsed, DefinedKeys(data)
+	c.file, c.defined = parsed, policyfiles.DefinedKeys(data)
 	within := ", within " + cashPolicyDuration(snap.reloadInterval)
 	switch {
 	case snap.policy == nil:
@@ -258,13 +259,13 @@ func (s *Server) cashPolicyBook(ctx context.Context) cashPolicyBook {
 		// Holdings are classified by the sweep policy in force, as the
 		// planner does; a failed positions read leaves them out, as there.
 		pos, _ := s.handlePositionsList(ctx, &rpc.Request{})
-		var bucket *CashSweep
+		var bucket *policyfiles.CashSweep
 		if m := s.policies.protectionPolicies; m != nil {
 			active, _ := m.Active()
 			bucket = active.Cash.Sweep
 		}
 		cashSweepReadCash(&b.sweep, bucket, acct, pos, now)
-		b.base, b.ledgerReason, b.check = b.sweep.BaseCurrency, b.sweep.LedgerReason, CheckBookFrom(acct, pos)
+		b.base, b.ledgerReason, b.check = b.sweep.BaseCurrency, b.sweep.LedgerReason, policyfiles.CheckBookFrom(acct, pos)
 		for ccy, row := range b.sweep.Ledger {
 			if row.Observed {
 				b.cash[ccy] = row.TradeDate
@@ -304,10 +305,10 @@ func (s *Server) cashPolicyBook(ctx context.Context) cashPolicyBook {
 // file: the configured ones. Without a configuration it names the protection
 // file and the constitution the managers read, and never falls back to the
 // default paths.
-func (s *Server) cashPolicyFileSet(path string) FileSet {
-	set := FileSet{Protection: path}
+func (s *Server) cashPolicyFileSet(path string) policyfiles.FileSet {
+	set := policyfiles.FileSet{Protection: path}
 	if s.cfg != nil {
-		set = FileSetFor(s.cfg)
+		set = policyfiles.FileSetFor(s.cfg)
 		set.Protection = path
 	}
 	if m := s.policies.riskPolicies; m != nil && strings.TrimSpace(m.path) != "" {
@@ -323,7 +324,7 @@ func (s *Server) cashPolicyFindingsFor(path string, data, conData []byte, b cash
 	if data == nil {
 		return []rpc.CashPolicyFinding{}
 	}
-	in := CheckInput{Now: b.at, Files: s.cashPolicyFileSet(path), ProtectionData: data, ConstitutionData: conData, Book: b.check}
+	in := policyfiles.CheckInput{Now: b.at, Files: s.cashPolicyFileSet(path), ProtectionData: data, ConstitutionData: conData, Book: b.check}
 	if s.cfg != nil {
 		in.Trading = s.effectiveTradingConfig()
 	}
@@ -331,7 +332,7 @@ func (s *Server) cashPolicyFindingsFor(path string, data, conData []byte, b cash
 	if in.Book == nil {
 		in.BookSkipped = "the account could not be read"
 	}
-	return cashPolicyFindings(Check(in))
+	return cashPolicyFindings(policyfiles.Check(in))
 }
 
 // cashPolicySnapshot assembles policy.cash.get's answer from one read.
@@ -367,7 +368,7 @@ func (s *Server) cashPolicySnapshot(ctx context.Context, r cashPolicyRead) rpc.C
 		limits := s.orderLimitsInForce(b.base)
 		out.Sections.OrderLimits = rpc.CashPolicySection{Present: limits.Complete, Fact: "Order cap in force: " + limits.Summary + "."}
 		if !limits.Complete {
-			out.Sections.OrderLimits.Fact = Sentence(limits.Summary) + "."
+			out.Sections.OrderLimits.Fact = policyfiles.Sentence(limits.Summary) + "."
 		}
 		keys, message := cashPolicyDeviceKeys(r.con.inForce)
 		device := &rpc.CashPolicyDevice{Verifiable: []string{}, Message: message}
@@ -734,13 +735,13 @@ func (s *Server) applyCashPolicy(ctx context.Context, m *protectionPolicyManager
 			return cashPolicyReceipt{}, false, fmt.Errorf("the saved risk policy file would not say what the changes mean (%v); nothing written", err)
 		}
 	}
-	var cashAfter Protection
+	var cashAfter policyfiles.Protection
 	if len(cash) > 0 {
 		cashOut, err = editCashPolicyFile(r.data, cash, r.file.PolicyVersion, note)
 		if err != nil {
 			return cashPolicyReceipt{}, false, err
 		}
-		cashAfter, _, err = ParseProtection(cashOut)
+		cashAfter, _, err = policyfiles.ParseProtection(cashOut)
 		if err != nil {
 			return cashPolicyReceipt{}, false, fmt.Errorf("the saved file would not parse; nothing written: %w", err)
 		}
@@ -755,7 +756,7 @@ func (s *Server) applyCashPolicy(ctx context.Context, m *protectionPolicyManager
 		if err != nil {
 			return cashPolicyReceipt{}, false, fmt.Errorf("backup before saving the risk policy file: %w; nothing written", err)
 		}
-		if err := WritePrivate(r.con.path, conOut); err != nil {
+		if err := policyfiles.WritePrivate(r.con.path, conOut); err != nil {
 			return cashPolicyReceipt{}, false, fmt.Errorf("write %s: %w; nothing written", r.con.path, err)
 		}
 		s.policies.riskPolicies.reloadHeld()
@@ -808,7 +809,7 @@ func (s *Server) writeCashPolicyHalf(m *protectionPolicyManager, r cashPolicyRea
 	if err != nil {
 		return fmt.Errorf("backup before saving: %w", err)
 	}
-	if err := WritePrivate(r.path, out); err != nil {
+	if err := policyfiles.WritePrivate(r.path, out); err != nil {
 		return fmt.Errorf("write %s: %w", r.path, err)
 	}
 	m.reloadHeld()
@@ -984,7 +985,7 @@ func writeCashPolicyBackup(path string, data []byte, now time.Time) (string, err
 		if i > 0 {
 			backup += fmt.Sprintf("-%d", i+1)
 		}
-		err := WritePrivateExclusive(backup, data)
+		err := policyfiles.WritePrivateExclusive(backup, data)
 		if err == nil {
 			return backup, nil
 		}

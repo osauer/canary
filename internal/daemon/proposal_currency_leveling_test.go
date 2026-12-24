@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -19,8 +20,8 @@ import (
 // 5.6 / 3.6, GBP 5.5 / 3.5, JPY 1.6 / 0.0.
 
 // levelingPolicy is the table at the values policy ensure writes, enabled.
-func levelingPolicy() *CurrencyLeveling {
-	p := defaultCurrencyLevelingPolicy()
+func levelingPolicy() *policyfiles.CurrencyLeveling {
+	p := policyfiles.DefaultProtection().Cash.Leveling
 	p.Enabled = true
 	return p
 }
@@ -175,7 +176,7 @@ func TestCurrencyLevelingWorkedExample(t *testing.T) {
 		t.Fatalf("EUR = %+v, want it to pay", eur)
 	}
 	resolved := levelingResolved(*bundle)
-	row := currencyLevelingRow(Protection{Cash: CashManagement{Leveling: levelingPolicy()}}, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{},
+	row := currencyLevelingRow(policyfiles.Protection{Cash: policyfiles.CashManagement{Leveling: levelingPolicy()}}, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{},
 		time.Date(2026, 10, 5, 19, 28, 0, 0, time.UTC), plan.status, resolved, resolved.legs[0])
 	if want := "Convert 17,219 EUR into about 20,146 USD: USD cash is −20,000 USD, a margin loan beyond the 10,000 EUR band; this brings it to about +146 USD"; row.Reason != want {
 		t.Fatalf("reason = %q\nwant      %q", row.Reason, want)
@@ -216,13 +217,13 @@ func TestCurrencyLevelingTriggerBand(t *testing.T) {
 
 func TestCurrencyLevelingDeliberateCarry(t *testing.T) {
 	p := levelingPolicy()
-	p.Currency = map[string]LevelingCurrency{"USD": {DeliberateCarry: true}}
+	p.Currency = map[string]policyfiles.LevelingCurrency{"USD": {DeliberateCarry: true}}
 	plan := currencyLevelingPlanFor(p, levelingInput(-20000, 60000))
 	if c := levelingStatus(t, plan, "USD"); c.State != rpc.CurrencyLevelingStateDeliberateCarry || len(plan.bundles) != 0 {
 		t.Fatalf("USD = %+v, want deliberate_carry and no conversion", c)
 	}
 	// A carried currency never pays either.
-	p.Currency = map[string]LevelingCurrency{"EUR": {DeliberateCarry: true}}
+	p.Currency = map[string]policyfiles.LevelingCurrency{"EUR": {DeliberateCarry: true}}
 	plan = currencyLevelingPlanFor(p, levelingInput(-20000, 60000))
 	if c := levelingStatus(t, plan, "USD"); c.State != rpc.CurrencyLevelingStateHold || len(plan.bundles) != 0 || !strings.Contains(c.Reason, "never borrows") {
 		t.Fatalf("USD with EUR carried = %+v, want hold: nothing may pay", c)
@@ -503,9 +504,9 @@ func TestCurrencyLevelingUnpairedPayer(t *testing.T) {
 }
 
 func TestCurrencyLevelingNeedsEveryNumber(t *testing.T) {
-	for _, edit := range []func(*CurrencyLeveling){
-		func(p *CurrencyLeveling) { p.CushionBase = nil },
-		func(p *CurrencyLeveling) { p.PaybackDays = nil },
+	for _, edit := range []func(*policyfiles.CurrencyLeveling){
+		func(p *policyfiles.CurrencyLeveling) { p.CushionBase = nil },
+		func(p *policyfiles.CurrencyLeveling) { p.PaybackDays = nil },
 	} {
 		p := levelingPolicy()
 		edit(p)

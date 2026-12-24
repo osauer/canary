@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -29,7 +30,7 @@ import (
 // marked SettledOnly. A listed currency whose cash cannot be read is unknown;
 // a currency the ledger does not list carries no balance. The cash settings
 // fact reads this same test (cashPolicyBorrowedFact).
-func cashSweepBorrowingFor(bucket *CashSweep, in cashSweepInput, ccys []string) *rpc.CashSweepBorrowing {
+func cashSweepBorrowingFor(bucket *policyfiles.CashSweep, in cashSweepInput, ccys []string) *rpc.CashSweepBorrowing {
 	out := &rpc.CashSweepBorrowing{State: rpc.CashSweepBorrowingClear, ToleranceUnits: rpc.CashSweepBorrowedToleranceUnits}
 	if bucket != nil && bucket.NoBuyWhileBorrowed != nil {
 		out.NoBuyWhileBorrowed = new(*bucket.NoBuyWhileBorrowed)
@@ -75,7 +76,7 @@ func cashSweepBorrowingFor(bucket *CashSweep, in cashSweepInput, ccys []string) 
 func cashSweepBorrowingWords(b *rpc.CashSweepBorrowing) (string, string) {
 	var borrowed, debitCcys []string
 	for _, c := range b.Borrowed {
-		borrowed = append(borrowed, fmt.Sprintf("%s is borrowed: %s", c.Currency, SignedMoney(c.Cash, c.Currency)))
+		borrowed = append(borrowed, fmt.Sprintf("%s is borrowed: %s", c.Currency, policyfiles.SignedMoney(c.Cash, c.Currency)))
 		debitCcys = append(debitCcys, c.Currency)
 	}
 	var unknown []string

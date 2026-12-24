@@ -14,12 +14,13 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
-func standingOptionExitPolicy() Protection {
+func standingOptionExitPolicy() policyfiles.Protection {
 	p := enabledOptionExitPolicy()
 	p.Buckets.ThetaHygiene.Enabled = false
 	p.Buckets.RiskReduction.Enabled = false
@@ -31,33 +32,33 @@ func standingOptionExitPolicy() Protection {
 }
 
 func TestOptionExitStandingPurposePreservesExceptions(t *testing.T) {
-	for name, change := range map[string]func(*Protection, *rpc.PositionsResult){
-		"expired override": func(p *Protection, _ *rpc.PositionsResult) {
-			p.Buckets.TrailingStop.Options.DirectionalIntents = []DirectionalIntent{{ConID: 42, ApprovedAt: optionExitTestTime().Add(-time.Hour), ExpiresAt: optionExitTestTime()}}
+	for name, change := range map[string]func(*policyfiles.Protection, *rpc.PositionsResult){
+		"expired override": func(p *policyfiles.Protection, _ *rpc.PositionsResult) {
+			p.Buckets.TrailingStop.Options.DirectionalIntents = []policyfiles.DirectionalIntent{{ConID: 42, ApprovedAt: optionExitTestTime().Add(-time.Hour), ExpiresAt: optionExitTestTime()}}
 		},
-		"future override": func(p *Protection, _ *rpc.PositionsResult) {
-			p.Buckets.TrailingStop.Options.DirectionalIntents = []DirectionalIntent{{ConID: 42, ApprovedAt: optionExitTestTime().Add(time.Hour), ExpiresAt: optionExitTestTime().Add(2 * time.Hour)}}
+		"future override": func(p *policyfiles.Protection, _ *rpc.PositionsResult) {
+			p.Buckets.TrailingStop.Options.DirectionalIntents = []policyfiles.DirectionalIntent{{ConID: 42, ApprovedAt: optionExitTestTime().Add(time.Hour), ExpiresAt: optionExitTestTime().Add(2 * time.Hour)}}
 		},
-		"confirmed strategy": func(_ *Protection, pos *rpc.PositionsResult) {
+		"confirmed strategy": func(_ *policyfiles.Protection, pos *rpc.PositionsResult) {
 			pos.Strategies = []rpc.PositionStrategy{{Source: rpc.PositionStrategySourceCanary, Legs: []rpc.PositionStrategyLeg{{Contract: rpc.ContractParams{ConID: 42}}}}}
 		},
-		"inferred strategy": func(_ *Protection, pos *rpc.PositionsResult) {
+		"inferred strategy": func(_ *policyfiles.Protection, pos *rpc.PositionsResult) {
 			pos.Strategies = []rpc.PositionStrategy{{Source: rpc.PositionStrategySourceInferred, Legs: []rpc.PositionStrategyLeg{{Contract: rpc.ContractParams{ConID: 42}}}}}
 		},
-		"ambiguous strategy": func(_ *Protection, pos *rpc.PositionsResult) {
+		"ambiguous strategy": func(_ *policyfiles.Protection, pos *rpc.PositionsResult) {
 			pos.StrategyIssues = []rpc.StrategyGroupingIssue{{Underlying: "TEST"}}
 		},
-		"invalid book": func(_ *Protection, pos *rpc.PositionsResult) {
+		"invalid book": func(_ *policyfiles.Protection, pos *rpc.PositionsResult) {
 			pos.Stocks = []rpc.PositionView{{Symbol: "OTHER", Quantity: math.NaN()}}
 		},
-		"adjusted contract": func(_ *Protection, pos *rpc.PositionsResult) { pos.Options[0].Multiplier = 10 },
-		"missing identity":  func(_ *Protection, pos *rpc.PositionsResult) { pos.Options[0].ConID = 0 },
-		"short call":        func(_ *Protection, pos *rpc.PositionsResult) { pos.Options[0].Quantity = -1 },
-		"fractional call":   func(_ *Protection, pos *rpc.PositionsResult) { pos.Options[0].Quantity = 1.5 },
-		"disabled default": func(p *Protection, _ *rpc.PositionsResult) {
+		"adjusted contract": func(_ *policyfiles.Protection, pos *rpc.PositionsResult) { pos.Options[0].Multiplier = 10 },
+		"missing identity":  func(_ *policyfiles.Protection, pos *rpc.PositionsResult) { pos.Options[0].ConID = 0 },
+		"short call":        func(_ *policyfiles.Protection, pos *rpc.PositionsResult) { pos.Options[0].Quantity = -1 },
+		"fractional call":   func(_ *policyfiles.Protection, pos *rpc.PositionsResult) { pos.Options[0].Quantity = 1.5 },
+		"disabled default": func(p *policyfiles.Protection, _ *rpc.PositionsResult) {
 			p.Buckets.TrailingStop.Options.DefaultLongCallsDirectional = false
 		},
-		"disabled default, ordinary put": func(p *Protection, pos *rpc.PositionsResult) {
+		"disabled default, ordinary put": func(p *policyfiles.Protection, pos *rpc.PositionsResult) {
 			p.Buckets.TrailingStop.Options.DefaultLongCallsDirectional = false
 			pos.Options[0].Right = "P"
 		},
@@ -213,15 +214,15 @@ func TestOptionExitStandingPolicyFingerprintAndExactOverride(t *testing.T) {
 	}
 	p := old
 	p.Buckets.TrailingStop.Options.DefaultLongCallsDirectional = true
-	if ProtectionFingerprint(p) == ProtectionFingerprint(old) {
+	if policyfiles.ProtectionFingerprint(p) == policyfiles.ProtectionFingerprint(old) {
 		t.Fatal("standing call policy not fingerprinted")
 	}
 	p = old
 	p.Buckets.TrailingStop.Options.DefaultIndexPutsProtection = true
-	if ProtectionFingerprint(p) == ProtectionFingerprint(old) {
+	if policyfiles.ProtectionFingerprint(p) == policyfiles.ProtectionFingerprint(old) {
 		t.Fatal("standing hedge policy not fingerprinted")
 	}
-	var cfg TrailOption
+	var cfg policyfiles.TrailOption
 	if _, err := toml.Decode("default_long_calls_directional = true\ndefault_index_puts_protection = true", &cfg); err != nil || !cfg.DefaultLongCallsDirectional || !cfg.DefaultIndexPutsProtection {
 		t.Fatal("policy does not decode defaults")
 	}
@@ -241,7 +242,7 @@ func TestOptionExitPreviewPurposeFollowsTheRowsRule(t *testing.T) {
 	row := optionExitTestRow()
 	row.Symbol, row.Right = pol.HedgeSymbols[0], "P"
 	pos := &rpc.PositionsResult{Options: []rpc.PositionView{row}}
-	stands := func(cfg TrailOption, conID int) bool {
+	stands := func(cfg policyfiles.TrailOption, conID int) bool {
 		return optionExitPurposeStandsAtPreview(cfg, conID, pos, nil, nil, pol, now)
 	}
 	standing := standingOptionExitPolicy().Buckets.TrailingStop.Options
@@ -252,7 +253,7 @@ func TestOptionExitPreviewPurposeFollowsTheRowsRule(t *testing.T) {
 		t.Fatal("a put under the standing default was refused for want of a declaration")
 	}
 	declared := standing
-	declared.DirectionalIntents = []DirectionalIntent{{ConID: row.ConID, Reason: "synthetic", ApprovedAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour)}}
+	declared.DirectionalIntents = []policyfiles.DirectionalIntent{{ConID: row.ConID, Reason: "synthetic", ApprovedAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour)}}
 	if !stands(declared, row.ConID) {
 		t.Fatal("a current declaration was refused")
 	}

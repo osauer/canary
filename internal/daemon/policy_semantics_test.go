@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -84,7 +85,7 @@ func TestRiskPolicyCosmeticAdoptionAndMaterialDrift(t *testing.T) {
 
 func TestOpportunityCosmeticEditsPreserveSnapshotAndRemovedFileRetainsSettings(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "opportunity.toml")
-	text := string(OpportunityTemplate("test"))
+	text := string(policyfiles.OpportunityTemplate("test"))
 	writePolicyTestFile(t, path, text)
 	m := newOpportunityPolicyManager(path, true, time.Second, time.Now)
 	m.reload()
@@ -103,7 +104,7 @@ func TestOpportunityCosmeticEditsPreserveSnapshotAndRemovedFileRetainsSettings(t
 	}
 	m.reload()
 	held, st := m.Active()
-	if st.Status != rpc.OpportunityPolicyStatusDrift || !SameEffective(EffectiveOpportunityFingerprint(held), status.EffectiveFingerprint) {
+	if st.Status != rpc.OpportunityPolicyStatusDrift || !policyfiles.SameEffective(policyfiles.EffectiveOpportunityFingerprint(held), status.EffectiveFingerprint) {
 		t.Fatal("removed file replaced active settings")
 	}
 }
@@ -152,7 +153,7 @@ func TestDrawdownRecoveryDoesNotDependOnReminderRevision(t *testing.T) {
 }
 
 func TestLegacyPolicyRevisionReuseRequiresExactScopedEvidence(t *testing.T) {
-	policy := DefaultProtection()
+	policy := policyfiles.DefaultProtection()
 	status := protectionPolicyStatus(policy, rpc.ProtectionPolicyStatusActive, "file", "", time.Now())
 	scope := stateio.BrokerScope{Account: "SYNTHETIC", Mode: rpc.AccountModePaper}
 	rows := []rpc.TradeProposal{{Key: "synthetic", Quantity: 1, PositionEffect: "protect"}}
@@ -187,8 +188,8 @@ func TestLegacyPolicyRevisionReuseRequiresExactScopedEvidence(t *testing.T) {
 			case "grant":
 				changed := policy
 				changed.Authority.PreAuthorised = []string{rpc.PreAuthorisedBucketTrailingStop}
-				current.EffectiveFingerprint = EffectiveProtectionFingerprint(changed)
-				current.Fingerprint = ProtectionFingerprint(changed)
+				current.EffectiveFingerprint = policyfiles.EffectiveProtectionFingerprint(changed)
+				current.Fingerprint = policyfiles.ProtectionFingerprint(changed)
 			}
 			got, effective := proposalPolicyRevision(previous, current, currentSources, scope, rows)
 			if got == legacy || got != effective {
@@ -199,7 +200,7 @@ func TestLegacyPolicyRevisionReuseRequiresExactScopedEvidence(t *testing.T) {
 }
 
 func TestLegacyOpportunityRevisionSurvivesCosmeticEditButNotChangedEvidence(t *testing.T) {
-	policy := DefaultOpportunity()
+	policy := policyfiles.DefaultOpportunity()
 	policy.Kind, policy.SchemaVersion = "ibkr.opportunity_policy", 1
 	status := opportunityPolicyStatus(policy, rpc.OpportunityPolicyStatusActive, "file", "", time.Now())
 	scope := stateio.BrokerScope{Account: "SYNTHETIC", Mode: rpc.AccountModePaper}
@@ -220,7 +221,7 @@ func TestLegacyOpportunityRevisionSurvivesCosmeticEditButNotChangedEvidence(t *t
 	if err := json.Unmarshal(raw, &restored); err != nil {
 		t.Fatal(err)
 	}
-	policy.Kind, policy.SchemaVersion, policy.PolicyVersion, policy.Profile = OpportunityKind, 2, 50, "display label"
+	policy.Kind, policy.SchemaVersion, policy.PolicyVersion, policy.Profile = policyfiles.OpportunityKind, 2, 50, "display label"
 	status = opportunityPolicyStatus(policy, rpc.OpportunityPolicyStatusActive, "file", "", time.Now())
 	if got, _ := opportunityPolicyRevision(restored, status, sources, scope, rows); got != legacy {
 		t.Fatal("cosmetic edit or restart invalidated the opportunity")

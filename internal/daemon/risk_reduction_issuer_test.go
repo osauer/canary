@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -31,7 +32,7 @@ func issuerTestBook(shares float64) (*rpc.AccountResult, *rpc.PositionsResult) {
 func TestRiskReductionTrimsIssuerBackToTheWatchLevel(t *testing.T) {
 	now := time.Date(2026, 9, 26, 15, 0, 0, 0, time.UTC)
 	engine := &proposalEngine{server: &Server{}}
-	policy := DefaultProtection()
+	policy := policyfiles.DefaultProtection()
 	policy.Buckets.RiskReduction.MaxOrderNotional = 1e9
 	_, status := (*protectionPolicyManager)(nil).Active()
 

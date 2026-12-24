@@ -6,6 +6,7 @@ package daemon
 import (
 	"slices"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -15,8 +16,8 @@ func (s *Server) policyEffectiveView(files []rpc.PolicyFileStatus, limits []risk
 	if s == nil {
 		return nil
 	}
-	limits = append(slices.Clone(limits), OrderCapInForceLimit(s.orderLimitsInForce("")))
-	in := EffectiveInputs{Origin: "daemon", Files: files, Limits: limits}
+	limits = append(slices.Clone(limits), policyfiles.OrderCapInForceLimit(s.orderLimitsInForce("")))
+	in := policyfiles.EffectiveInputs{Origin: "daemon", Files: files, Limits: limits}
 	in.Rulebook, _ = s.activeRulebookPolicy()
 	if s.policies.protectionPolicies != nil {
 		p, _ := s.policies.protectionPolicies.Active()
@@ -36,5 +37,5 @@ func (s *Server) policyEffectiveView(files []rpc.PolicyFileStatus, limits []risk
 		ObservedAt:      s.orderNow(),
 	})
 	in.Settings = &settings
-	return EffectiveView(in)
+	return policyfiles.EffectiveView(in)
 }

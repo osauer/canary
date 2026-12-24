@@ -16,6 +16,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -677,7 +678,7 @@ func (e *proposalEngine) revalidateOptionExitEconomics(ctx context.Context, prop
 // exit card whose preview was always refused. An expired or future
 // declaration still stops the exit, as it stops the row, and a contract no
 // longer held admits nothing.
-func optionExitPurposeStandsAtPreview(cfg TrailOption, conID int, pos *rpc.PositionsResult, legs map[int]bool, ambiguous map[string]bool, pol risk.RulebookPolicy, now time.Time) bool {
+func optionExitPurposeStandsAtPreview(cfg policyfiles.TrailOption, conID int, pos *rpc.PositionsResult, legs map[int]bool, ambiguous map[string]bool, pol risk.RulebookPolicy, now time.Time) bool {
 	if pos == nil || conID <= 0 {
 		return false
 	}

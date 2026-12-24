@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -26,7 +27,7 @@ func cashSweepHeldMaturity(src cashSweepBillSource, lines []ibkrlib.BondContract
 	source, at := rpc.CashSweepMaturitySourceBroker, time.Time{}
 	var candidate cashSweepBillCandidate
 	if !hasDate {
-		if src == nil || bondLineInstrument(line) != SweepUSTBill || line.SecType != ibkrlib.SecTypeBill || normCcy(line.Currency) != "USD" {
+		if src == nil || bondLineInstrument(line) != policyfiles.SweepUSTBill || line.SecType != ibkrlib.SecTypeBill || normCcy(line.Currency) != "USD" {
 			return "", "", at, fmt.Errorf("the held bill has no broker maturity or supported public source")
 		}
 		bills, fetchedAt, reason := src.usBills(now)
@@ -49,7 +50,7 @@ func cashSweepHeldMaturity(src cashSweepBillSource, lines []ibkrlib.BondContract
 			return "", "", at, fmt.Errorf("the held CUSIP is absent from TreasuryDirect's issued bill list")
 		}
 		at = fetchedAt.UTC()
-		candidate = cashSweepBillCandidate{id: line.CUSIP(), instrument: SweepUSTBill,
+		candidate = cashSweepBillCandidate{id: line.CUSIP(), instrument: policyfiles.SweepUSTBill,
 			source: rpc.CashSweepBillSourceTreasuryDirect, maturity: maturity, publicFetchedAt: at}
 		source = rpc.CashSweepMaturitySourceTreasuryDirect
 	}

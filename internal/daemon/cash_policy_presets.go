@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -25,7 +26,7 @@ import (
 // Balanced without a save.
 //
 // Balanced is Canary's defaults by construction: it reads the sweep's written
-// defaults (SweepWrittenDefaults) and the compiled order-limit values
+// defaults (policyfiles.SweepWrittenDefaults) and the compiled order-limit values
 // (order_limits_policy_file.go) rather than copying them, and a test holds
 // the equality against the owner's numbers.
 //
@@ -80,7 +81,7 @@ func cashPolicyPresetTables() []cashPolicyPresetTable {
 		{id: rpc.CashPolicyPresetBalanced, label: "Balanced", explainer: "Canary's defaults for these sizes.",
 			values: map[string]any{
 				"cash.sweep.reserve_floor_base": cashPolicyWritten["cash.sweep.reserve_floor_base"], "cash.sweep.reserve_pct_nlv": cashPolicyWritten["cash.sweep.reserve_pct_nlv"],
-				"order_limits.max_order_floor_base": OrderLimitsWriteFloorBase, "order_limits.max_order_pct_nlv": OrderLimitsWritePctNLV, "order_limits.max_option_contracts": OrderLimitsWriteOptionQty,
+				"order_limits.max_order_floor_base": policyfiles.OrderLimitsWriteFloorBase, "order_limits.max_order_pct_nlv": policyfiles.OrderLimitsWritePctNLV, "order_limits.max_option_contracts": policyfiles.OrderLimitsWriteOptionQty,
 			}},
 		{id: rpc.CashPolicyPresetAggressive, label: "Aggressive", explainer: "Less cash in reserve, higher caps on new orders.",
 			values: map[string]any{
@@ -182,14 +183,14 @@ func cashPolicyJoinNotes(parts []string) string {
 	if len(kept) == 0 {
 		return ""
 	}
-	return Sentence(strings.Join(kept, "; ")) + "."
+	return policyfiles.Sentence(strings.Join(kept, "; ")) + "."
 }
 
 // cashPolicyPresetOptions lists the current table with what each preset
 // comes to at today's NLV, under the file's ceiling (the compiled one when
 // the file writes none).
 func cashPolicyPresetOptions(st cashPolicyState, b cashPolicyBook) []rpc.CashPolicyPresetOption {
-	ceiling := OrderLimitsWriteCeilingBase
+	ceiling := policyfiles.OrderLimitsWriteCeilingBase
 	if st.c != nil && st.c.OrderLimits != nil && st.c.OrderLimits.MaxOrderCeilingBase != nil && *st.c.OrderLimits.MaxOrderCeilingBase > 0 {
 		ceiling = *st.c.OrderLimits.MaxOrderCeilingBase
 	}
@@ -217,24 +218,24 @@ func cashPolicyPresetFacts(p cashPolicyPresetDef, b cashPolicyBook, ceiling floa
 	if b.nlv <= 0 {
 		out.NLVUnknown = true
 		out.ReserveBase, out.OrderCapBase = reserveFloor, min(ceiling, capFloor)
-		out.ReserveText = WholeMoney(out.ReserveBase, b.base) + " at least; NLV is unknown now"
-		out.OrderCapText = WholeMoney(out.OrderCapBase, b.base) + ": the floor, which applies while NLV is unknown"
+		out.ReserveText = policyfiles.WholeMoney(out.ReserveBase, b.base) + " at least; NLV is unknown now"
+		out.OrderCapText = policyfiles.WholeMoney(out.OrderCapBase, b.base) + ": the floor, which applies while NLV is unknown"
 		return out
 	}
 	share := reservePct / 100 * b.nlv
 	if share > reserveFloor {
-		out.ReserveBase, out.ReserveText = share, WholeMoney(share, b.base)+": "+riskcapital.FormatNumber(reservePct)+"% of NLV"
+		out.ReserveBase, out.ReserveText = share, policyfiles.WholeMoney(share, b.base)+": "+riskcapital.FormatNumber(reservePct)+"% of NLV"
 	} else {
-		out.ReserveBase, out.ReserveText = reserveFloor, WholeMoney(reserveFloor, b.base)+": the amount, more than "+riskcapital.FormatNumber(reservePct)+"% of NLV"
+		out.ReserveBase, out.ReserveText = reserveFloor, policyfiles.WholeMoney(reserveFloor, b.base)+": the amount, more than "+riskcapital.FormatNumber(reservePct)+"% of NLV"
 	}
 	capShare := capPct / 100 * b.nlv
 	switch {
 	case capShare >= ceiling:
-		out.OrderCapBase, out.OrderCapText = ceiling, WholeMoney(ceiling, b.base)+": the ceiling"
+		out.OrderCapBase, out.OrderCapText = ceiling, policyfiles.WholeMoney(ceiling, b.base)+": the ceiling"
 	case capShare <= capFloor:
-		out.OrderCapBase, out.OrderCapText = capFloor, WholeMoney(capFloor, b.base)+": the floor, more than "+riskcapital.FormatNumber(capPct)+"% of NLV"
+		out.OrderCapBase, out.OrderCapText = capFloor, policyfiles.WholeMoney(capFloor, b.base)+": the floor, more than "+riskcapital.FormatNumber(capPct)+"% of NLV"
 	default:
-		out.OrderCapBase, out.OrderCapText = capShare, WholeMoney(capShare, b.base)+": "+riskcapital.FormatNumber(capPct)+"% of NLV"
+		out.OrderCapBase, out.OrderCapText = capShare, policyfiles.WholeMoney(capShare, b.base)+": "+riskcapital.FormatNumber(capPct)+"% of NLV"
 	}
 	return out
 }

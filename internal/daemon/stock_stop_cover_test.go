@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -46,7 +47,7 @@ func TestAStockStopLeavesOutSharesThatCoverAShortOption(t *testing.T) {
 			if covering != tc.covering {
 				t.Fatalf("covering shares = %g, want %g", covering, tc.covering)
 			}
-			p, ok := trailingStopStockProposal(DefaultProtection(), rpc.ProtectionPolicyStatus{}, row, rpc.TradeProposalSourceFingerprints{}, time.Now().UTC(), true, 0.01, covering)
+			p, ok := trailingStopStockProposal(policyfiles.DefaultProtection(), rpc.ProtectionPolicyStatus{}, row, rpc.TradeProposalSourceFingerprints{}, time.Now().UTC(), true, 0.01, covering)
 			if !ok {
 				t.Fatal("no row: a covered line must still show why it has no stop")
 			}

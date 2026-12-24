@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -233,7 +234,7 @@ func TestMandateReductionAtTheMaximumLoss(t *testing.T) {
 func TestMandateReductionMergeWithAutomaticChannels(t *testing.T) {
 	t.Parallel()
 	row := mandateReductionStock("SYNA", 9001, 3000, 100)
-	policy := DefaultProtection()
+	policy := policyfiles.DefaultProtection()
 	build := func(bucket string, qty int) rpc.TradeProposal {
 		p := baseProposal(policy, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, mandateTestNow, bucket, row, rpc.OrderActionSell, qty, rpc.OrderPositionEffectReduce, bucket)
 		if bucket == rpc.TradeProposalBucketTrailingStop {

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -114,7 +115,7 @@ func validatePreviewFXParams(p rpc.OrderPreviewParams, replace bool) error {
 		return errBadRequest("order preview admits CASH only for a currency_leveling proposal row; preview it with `canary proposals preview`")
 	case replace:
 		return errBadRequest("a working conversion cannot be modified through preview; cancel it and preview the row again")
-	case !positiveFinite(p.FX.MaxSlippageBP) || p.FX.MaxSlippageBP > LevelingMaxSlippageBP:
+	case !positiveFinite(p.FX.MaxSlippageBP) || p.FX.MaxSlippageBP > policyfiles.LevelingMaxSlippageBP:
 		return errBadRequest("the conversion's slippage bound is missing or out of range")
 	case !strings.EqualFold(nonEmptyString(strings.TrimSpace(p.OrderType), rpc.OrderTypeLMT), rpc.OrderTypeLMT):
 		return errBadRequest("a conversion is a limit order")
@@ -265,7 +266,7 @@ func currencyLevelingReduceException(prop rpc.TradeProposal) (currencyLevelingEx
 		// A conversion repays a negative balance and must bring something
 		// in; one of several may stop short of zero, the bundle does not.
 		return none, false
-	case !positiveFinite(b.ExchangeRate) || !positiveFinite(b.MaxSlippageBP) || b.MaxSlippageBP > LevelingMaxSlippageBP:
+	case !positiveFinite(b.ExchangeRate) || !positiveFinite(b.MaxSlippageBP) || b.MaxSlippageBP > policyfiles.LevelingMaxSlippageBP:
 		return none, false
 	case b.Target > b.CushionBase/b.ExchangeRate+cashSweepMoneyEpsilon:
 		// A share of the target never reaches past the policy cushion.

@@ -9,29 +9,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
-func (p *CashSweep) reserveDesignEnabled() bool {
-	return p != nil && (p.CurrencyPriority != "" || p.ReserveCushionEUR != nil)
-}
-
-func (p *CashSweep) effectiveCurrencyPriority() string {
-	if p == nil || !p.reserveDesignEnabled() {
-		return ""
-	}
-	if p.CurrencyPriority != "" {
-		return p.CurrencyPriority
-	}
-	return rpc.CashSweepPriorityUSDFirst
-}
-
-func applyCashSweepReservePolicy(p *CashSweep, in *cashSweepInput, st *rpc.TradeProposalCashSweepStatus, now time.Time) {
-	if !p.reserveDesignEnabled() {
+func applyCashSweepReservePolicy(p *policyfiles.CashSweep, in *cashSweepInput, st *rpc.TradeProposalCashSweepStatus, now time.Time) {
+	if !p.ReserveDesign() {
 		return
 	}
-	st.CurrencyPriority = p.effectiveCurrencyPriority()
+	st.CurrencyPriority = p.EffectiveCurrencyPriority()
 	cushion := 10000.0
 	if p.ReserveCushionEUR != nil {
 		cushion = *p.ReserveCushionEUR
@@ -96,8 +83,8 @@ func orderCashSweepCurrenciesByPriority(mode string, plan *cashSweepPlan) {
 // enforceCashSweepFundedReserves protects the whole additional cushion with
 // actual native settled money. A not-yet-settled sale or an earmark in another
 // currency cannot justify any new investment. Existing redemption gates remain.
-func enforceCashSweepFundedReserves(p *CashSweep, plan *cashSweepPlan) {
-	if !p.reserveDesignEnabled() || plan.status.ReserveState != "ready" {
+func enforceCashSweepFundedReserves(p *policyfiles.CashSweep, plan *cashSweepPlan) {
+	if !p.ReserveDesign() || plan.status.ReserveState != "ready" {
 		return
 	}
 	var gaps []string

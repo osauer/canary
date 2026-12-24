@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -22,11 +23,11 @@ func (s *Server) policyFileStatuses(mgr riskPolicySnapshot) []rpc.PolicyFileStat
 	if s == nil {
 		return nil
 	}
-	set := FileSetFor(s.cfg)
+	set := policyfiles.FileSetFor(s.cfg)
 	done, all := s.mandateDefaultsDone(set.Constitution)
 	set.WriteMandateDefaults, set.MandateDefaultsDone = !all, done
-	dry := map[string]FileAction{}
-	for _, a := range EnsureFiles(set, EnsureOptions{DryRun: true, Release: s.version, LegacyDirDecided: true}) {
+	dry := map[string]policyfiles.FileAction{}
+	for _, a := range policyfiles.EnsureFiles(set, policyfiles.EnsureOptions{DryRun: true, Release: s.version, LegacyDirDecided: true}) {
 		dry[a.Policy] = a
 	}
 	// A file kept beside a different one from before v3.35.0 says so on its row.
@@ -44,11 +45,11 @@ func (s *Server) policyFileStatuses(mgr riskPolicySnapshot) []rpc.PolicyFileStat
 			return row
 		}
 		switch a.Action {
-		case ActionWouldCreate:
+		case policyfiles.ActionWouldCreate:
 			row.Notes = append(row.Notes, "no file yet: the next daemon start writes Canary's defaults (or run `canary policy ensure`)")
-		case ActionWouldMigrate:
+		case policyfiles.ActionWouldMigrate:
 			row.Notes = append(row.Notes, "reviewable migration available (not applied on startup): "+strings.Join(a.Changes, "; "))
-		case ActionUnreadable, ActionFailed:
+		case policyfiles.ActionUnreadable, policyfiles.ActionFailed:
 			row.Notes = append(row.Notes, "cannot be read: "+a.Error+"; the policy in force stays")
 		}
 		row.Notes = append(row.Notes, a.Notes...)
@@ -57,7 +58,7 @@ func (s *Server) policyFileStatuses(mgr riskPolicySnapshot) []rpc.PolicyFileStat
 	var out []rpc.PolicyFileStatus
 
 	rb, rbStatus := s.activeRulebookPolicy()
-	row := rpc.PolicyFileStatus{Policy: FileRulebook, Path: nonEmptyString(rbStatus.Path, set.Rulebook), Status: rbStatus.Status,
+	row := rpc.PolicyFileStatus{Policy: policyfiles.FileRulebook, Path: nonEmptyString(rbStatus.Path, set.Rulebook), Status: rbStatus.Status,
 		Review: rbStatus.Review, PolicyID: rb.ID, PolicyVersion: strconv.Itoa(rb.Version)}
 	if rbStatus.Message != "" {
 		row.Notes = append(row.Notes, rbStatus.Message)
@@ -75,7 +76,7 @@ func (s *Server) policyFileStatuses(mgr riskPolicySnapshot) []rpc.PolicyFileStat
 
 	if s.policies.protectionPolicies != nil {
 		p, st := s.policies.protectionPolicies.Active()
-		row := rpc.PolicyFileStatus{Policy: FileProtection, Path: nonEmptyString(st.Path, set.Protection), Status: st.Status,
+		row := rpc.PolicyFileStatus{Policy: policyfiles.FileProtection, Path: nonEmptyString(st.Path, set.Protection), Status: st.Status,
 			Review: st.Review, PolicyID: p.PolicyID, PolicyVersion: strconv.Itoa(p.PolicyVersion)}
 		if st.Message != "" {
 			row.Notes = append(row.Notes, st.Message)
@@ -101,7 +102,7 @@ func (s *Server) policyFileStatuses(mgr riskPolicySnapshot) []rpc.PolicyFileStat
 
 	if s.policies.opportunityPolicies != nil {
 		p, st := s.policies.opportunityPolicies.Active()
-		row := rpc.PolicyFileStatus{Policy: FileOpportunity, Path: nonEmptyString(st.Path, set.Opportunity), Status: st.Status,
+		row := rpc.PolicyFileStatus{Policy: policyfiles.FileOpportunity, Path: nonEmptyString(st.Path, set.Opportunity), Status: st.Status,
 			Review: st.Review, PolicyID: p.PolicyID, PolicyVersion: strconv.Itoa(p.PolicyVersion)}
 		if st.Message != "" {
 			row.Notes = append(row.Notes, st.Message)
@@ -109,7 +110,7 @@ func (s *Server) policyFileStatuses(mgr riskPolicySnapshot) []rpc.PolicyFileStat
 		out = append(out, withDry(row))
 	}
 
-	row = rpc.PolicyFileStatus{Policy: FileConstitution, Path: nonEmptyString(mgr.path, set.Constitution), Status: mgr.status, Review: mgr.review}
+	row = rpc.PolicyFileStatus{Policy: policyfiles.FileConstitution, Path: nonEmptyString(mgr.path, set.Constitution), Status: mgr.status, Review: mgr.review}
 	if mgr.message != "" {
 		row.Notes = append(row.Notes, mgr.message)
 	}
@@ -138,7 +139,7 @@ func (s *Server) policyFileStatuses(mgr riskPolicySnapshot) []rpc.PolicyFileStat
 // currencyLevelingNeedsYourNumber lists, for canary policy status, what an
 // enabled table still needs from the owner. An absent or disabled table asks
 // for nothing.
-func currencyLevelingNeedsYourNumber(p *CurrencyLeveling) []string {
+func currencyLevelingNeedsYourNumber(p *policyfiles.CurrencyLeveling) []string {
 	if missing := p.MissingNumbers(); len(missing) > 0 {
 		return []string{"currency leveling: holds until you write " + strings.Join(missing, ", ") + " in [cash.leveling]"}
 	}

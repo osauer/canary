@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
@@ -359,7 +360,7 @@ func (e *opportunityEngine) installScoped(snap rpc.OpportunitySnapshot, scope st
 	return snap, nil
 }
 
-func (e *opportunityEngine) generate(policy Opportunity, status rpc.OpportunityPolicyStatus, pos *rpc.PositionsResult, sources rpc.OpportunitySourceFingerprints, scope stateio.BrokerScope, now time.Time) []rpc.Opportunity {
+func (e *opportunityEngine) generate(policy policyfiles.Opportunity, status rpc.OpportunityPolicyStatus, pos *rpc.PositionsResult, sources rpc.OpportunitySourceFingerprints, scope stateio.BrokerScope, now time.Time) []rpc.Opportunity {
 	if pos == nil || !policy.Buckets.OptionExercise.Enabled {
 		return nil
 	}
@@ -408,7 +409,7 @@ func opportunityCoverageByUnderlying(summary *rpc.ProtectionCoverageSummary) map
 	return out
 }
 
-func optionExerciseOpportunity(policy Opportunity, status rpc.OpportunityPolicyStatus, row, stock rpc.PositionView, sources rpc.OpportunitySourceFingerprints, now time.Time, coverageRows ...rpc.ProtectionCoverageRow) (rpc.Opportunity, bool) {
+func optionExerciseOpportunity(policy policyfiles.Opportunity, status rpc.OpportunityPolicyStatus, row, stock rpc.PositionView, sources rpc.OpportunitySourceFingerprints, now time.Time, coverageRows ...rpc.ProtectionCoverageRow) (rpc.Opportunity, bool) {
 	if !strings.EqualFold(positionWireSecType(row.SecType), "OPT") || row.Quantity <= 0 {
 		return rpc.Opportunity{}, false
 	}

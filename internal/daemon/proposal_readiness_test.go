@@ -22,6 +22,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -464,7 +465,7 @@ func TestStressOpenDoublesTheOptionsOpeningOffset(t *testing.T) {
 			// same offset.
 			srv.now = func() time.Time { return fixtureCEST1519 }
 			governor.LimitPrice = new(2.10)
-			terms, blockers := engine.queuedTerms(governor, Protection{}, rpc.ProtectionPolicyStatus{}, 0, stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}, fixtureCEST1519)
+			terms, blockers := engine.queuedTerms(governor, policyfiles.Protection{}, rpc.ProtectionPolicyStatus{}, 0, stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}, fixtureCEST1519)
 			if len(blockers) != 0 || !terms.NotBefore.Equal(send) || !terms.NotAfter.Equal(send.Add(queuedSendWindow)) || engine.queuedStressOpen(terms) != c.stress {
 				t.Fatalf("queued terms %s–%s blockers %+v", terms.NotBefore, terms.NotAfter, blockers)
 			}
@@ -545,7 +546,7 @@ func TestStressOpenHoldsOnlyDiscretionaryRows(t *testing.T) {
 				// held row.
 				srv.now = func() time.Time { return fixtureCEST1519 }
 				prop.LimitPrice = new(2.10)
-				terms, blockers := engine.queuedTerms(prop, Protection{}, rpc.ProtectionPolicyStatus{}, 0, stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}, fixtureCEST1519)
+				terms, blockers := engine.queuedTerms(prop, policyfiles.Protection{}, rpc.ProtectionPolicyStatus{}, 0, stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}, fixtureCEST1519)
 				if len(blockers) != 0 || !terms.NotBefore.Equal(send) || engine.queuedStressOpen(terms) != held {
 					t.Fatalf("queued terms from %s (stress open %v), blockers %+v", terms.NotBefore, engine.queuedStressOpen(terms), blockers)
 				}

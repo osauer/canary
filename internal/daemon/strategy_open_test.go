@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -278,15 +279,15 @@ func TestStrategyOpenHedgeEntryOverTheLossRoom(t *testing.T) {
 // The policy template writes the sold-strike rule, and a file carrying it
 // is the rule in force; a file without it serves Canary's default, marked.
 func TestAddSpreadRuleSource(t *testing.T) {
-	data := OpportunityTemplate("v0.0.0-test")
-	p, err := ParseOpportunity(data)
-	if err != nil || p.Add.Spread == nil || *p.Add.Spread != DefaultAddSpread() {
+	data := policyfiles.OpportunityTemplate("v0.0.0-test")
+	p, err := policyfiles.ParseOpportunity(data)
+	if err != nil || p.Add.Spread == nil || *p.Add.Spread != policyfiles.DefaultAddSpread() {
 		t.Fatalf("template spread %+v, %v", p.Add.Spread, err)
 	}
 	if got := (*Server)(nil).addSpreadRule(); got.Source != rpc.StrategySpreadRuleDefault || got.ShortDeltaRatio != 0.5 {
 		t.Fatalf("no policy: %+v", got)
 	}
-	if err := ValidateAddSpread(AddSpread{ShortDeltaRatio: 1.2}); err == nil {
+	if err := policyfiles.ValidateAddSpread(policyfiles.AddSpread{ShortDeltaRatio: 1.2}); err == nil {
 		t.Fatal("a ratio of 1.2 passed")
 	}
 }

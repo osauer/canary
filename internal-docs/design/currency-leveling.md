@@ -9,8 +9,9 @@ Leveling is off by default. Its broker assumptions A1 to A7 are
 `proof pending: first live conversion`.
 
 Code: `internal/daemon/proposal_currency_leveling*.go`,
-`currency_leveling_*.go` and `internal/rpc/currency_leveling.go`. Authority
-and policy rules are in the root [AGENTS.md](../../AGENTS.md).
+`currency_leveling_*.go`, `policyfiles/currency_leveling.go` (the settings)
+and `internal/rpc/currency_leveling.go`. Authority and policy rules are in the
+root [AGENTS.md](../../AGENTS.md).
 
 ## Contract
 
@@ -100,7 +101,7 @@ a conversion is refused if it could:
 The settings are in `[cash.leveling]` of the protection policy file, under
 the `[cash]` authority. Values are read from the file only.
 `canary policy ensure` writes the table, switched off, or fills in the
-missing numbers (`currencyLevelingWrittenDefaults`). It then raises
+missing numbers (`policyfiles.LevelingWrittenDefaults`). It then raises
 `policy_version`.
 
 | Key | Written | Meaning |

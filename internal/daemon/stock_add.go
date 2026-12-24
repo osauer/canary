@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -332,7 +333,7 @@ func stockAddWhatIfMargin(in risk.StockAddInput, w rpc.OrderWhatIfResult, quanti
 // Spendable and never lets the account's cash in base fall below the
 // reserve. A debit counts against the other currencies' cash; a debit
 // currency, or the selected one, with no float written keeps none.
-func stockAddCashFunding(bucket *CashSweep, ledger map[string]cashSweepLedgerRow, commitments cashSweepCommitments, currency string, reserve, rate float64, borrow bool) (*risk.StockAddCash, error) {
+func stockAddCashFunding(bucket *policyfiles.CashSweep, ledger map[string]cashSweepLedgerRow, commitments cashSweepCommitments, currency string, reserve, rate float64, borrow bool) (*risk.StockAddCash, error) {
 	out := &risk.StockAddCash{AccountReserveBase: reserve}
 	for _, ccy := range slices.Sorted(maps.Keys(ledger)) {
 		row := ledger[ccy]
@@ -388,7 +389,7 @@ func stockAddBorrowingHolds(borrow bool, b *rpc.CashSweepBorrowing) bool {
 // purchase the currency's own cash cannot pay without going negative may
 // borrow it (buy_stock_on_borrowed_currency); the plan then warns with the
 // amount. Every other add, and every maximum, keeps the native rule.
-func stockAddFunding(bucket *CashSweep, ledger map[string]cashSweepLedgerRow, commitments cashSweepCommitments, currency string, reserve, rate float64, p rpc.AddParams) (*risk.StockAddCash, error) {
+func stockAddFunding(bucket *policyfiles.CashSweep, ledger map[string]cashSweepLedgerRow, commitments cashSweepCommitments, currency string, reserve, rate float64, p rpc.AddParams) (*risk.StockAddCash, error) {
 	borrow := bucket.StockBuysMayBorrow()
 	cash, err := stockAddCashFunding(bucket, ledger, commitments, currency, reserve, rate, borrow)
 	if err != nil {
@@ -438,7 +439,7 @@ func (s *Server) stockAddEvidence(ctx context.Context, p rpc.AddParams) (stockAd
 	ev.ordersGeneration = r.inventory.Generation
 	ev.ordersMark = stockAddOrderMark(r.inventory.Orders, ev.contract.ConID, r.scope)
 	ev.portfolioGeneration = r.health.ProjectionGeneration
-	ev.review = rpc.AddReview{RegimeStage: input.Rules.RegimeStage, RegimeAsOf: input.Rules.RegimeStageAsOf, PolicyFingerprint: r.riskPolicy.policy.FingerprintKey(), RulebookFingerprint: r.rulebook.FingerprintKey(), CashPolicyFingerprint: ProtectionFingerprint(r.cashPolicy).Key, AsOf: r.now}
+	ev.review = rpc.AddReview{RegimeStage: input.Rules.RegimeStage, RegimeAsOf: input.Rules.RegimeStageAsOf, PolicyFingerprint: r.riskPolicy.policy.FingerprintKey(), RulebookFingerprint: r.rulebook.FingerprintKey(), CashPolicyFingerprint: policyfiles.ProtectionFingerprint(r.cashPolicy).Key, AsOf: r.now}
 	if !s.stockAddEvidenceCurrent(ctx, &ev) {
 		return ev, errStockAddEvidenceMoved
 	}
@@ -734,7 +735,7 @@ func (s *Server) stockAddPolicyCurrent(review rpc.AddReview) bool {
 			return false
 		}
 	}
-	return mgr.policy != nil && mgr.status == rpc.RiskPolicyStatusActive && mgr.review != rpc.PolicyReviewUnreviewed && status.Status == "active" && status.Review != rpc.PolicyReviewUnreviewed && cs.Status == "active" && cs.Review != rpc.PolicyReviewUnreviewed && mgr.policy.FingerprintKey() == review.PolicyFingerprint && pol.FingerprintKey() == review.RulebookFingerprint && ProtectionFingerprint(cash).Key == review.CashPolicyFingerprint
+	return mgr.policy != nil && mgr.status == rpc.RiskPolicyStatusActive && mgr.review != rpc.PolicyReviewUnreviewed && status.Status == "active" && status.Review != rpc.PolicyReviewUnreviewed && cs.Status == "active" && cs.Review != rpc.PolicyReviewUnreviewed && mgr.policy.FingerprintKey() == review.PolicyFingerprint && pol.FingerprintKey() == review.RulebookFingerprint && policyfiles.ProtectionFingerprint(cash).Key == review.CashPolicyFingerprint
 }
 
 func (s *Server) stockAddRequired(draft rpc.OrderDraft, position rpc.OrderPositionImpact) bool {

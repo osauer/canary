@@ -10,6 +10,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -28,7 +29,7 @@ type stockAddReads struct {
 	p          rpc.AddParams
 	riskPolicy riskPolicySnapshot
 	rulebook   risk.RulebookPolicy
-	cashPolicy Protection
+	cashPolicy policyfiles.Protection
 
 	scope         stateio.BrokerScope
 	now           time.Time

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -30,12 +31,11 @@ func optionExitTestRow() rpc.PositionView {
 	}
 }
 
-func enabledOptionExitPolicy() Protection {
-	pol := DefaultProtection()
+func enabledOptionExitPolicy() policyfiles.Protection {
+	pol := policyfiles.DefaultProtection()
 	pol.PolicyVersion = 5
 	pol.Buckets.TrailingStop.Options.Enabled = true
-	pol.Buckets.TrailingStop.Options.limitOffsetExplicit = true
-	pol.Buckets.TrailingStop.Options.DirectionalIntents = []DirectionalIntent{{
+	pol.Buckets.TrailingStop.Options.DirectionalIntents = []policyfiles.DirectionalIntent{{
 		ConID: 42, Reason: "standalone directional option",
 		ApprovedAt: optionExitTestTime().Add(-time.Hour), ExpiresAt: optionExitTestTime().Add(24 * time.Hour),
 	}}

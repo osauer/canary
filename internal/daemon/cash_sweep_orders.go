@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -171,7 +172,7 @@ func cashSweepRedeemUnits(want, limit int, rules ibkrlib.BondOrderRules) (int, s
 // carries (rpc.OrderPreviewParams.Bond); nil for anything else.
 func cashSweepOrderTerms(prop rpc.TradeProposal) *rpc.OrderBondTerms {
 	s := prop.CashSweep
-	if prop.Bucket != rpc.TradeProposalBucketCashSweep || s == nil || !ibkrlib.IsBillOrBond(prop.Contract.SecType) || !SweepIsBill(s.Instrument) {
+	if prop.Bucket != rpc.TradeProposalBucketCashSweep || s == nil || !ibkrlib.IsBillOrBond(prop.Contract.SecType) || !policyfiles.SweepIsBill(s.Instrument) {
 		return nil
 	}
 	conv := cashSweepInstrumentConventions[s.Instrument]
@@ -181,7 +182,7 @@ func cashSweepOrderTerms(prop rpc.TradeProposal) *rpc.OrderBondTerms {
 		terms.Maturity, terms.MaturitySource, terms.CUSIP, terms.ISIN = b.Maturity, b.MaturitySource, b.CUSIP, b.ISIN
 		terms.ResolutionSource = b.ResolutionSource
 	}
-	if s.Sizing != nil && s.Sizing.TradingMaxNotionalExempt && positiveFinite(s.MaxOrderNotionalBase) && SweepInstrumentAllowed(s.Instrument, s.Currency) {
+	if s.Sizing != nil && s.Sizing.TradingMaxNotionalExempt && positiveFinite(s.MaxOrderNotionalBase) && policyfiles.SweepInstrumentAllowed(s.Instrument, s.Currency) {
 		terms.TradingCapExemptUpToBase = s.MaxOrderNotionalBase
 	}
 	return terms
@@ -218,7 +219,7 @@ func cashSweepOpenException(prop rpc.TradeProposal) (closeReduceOnlyException, b
 		return none, false
 	case prop.PositionEffect != rpc.OrderPositionEffectOpen && prop.PositionEffect != rpc.OrderPositionEffectIncrease:
 		return none, false
-	case !SweepIsBill(s.Instrument) || !SweepInstrumentAllowed(s.Instrument, s.Currency):
+	case !policyfiles.SweepIsBill(s.Instrument) || !policyfiles.SweepInstrumentAllowed(s.Instrument, s.Currency):
 		return none, false
 	case s.Currency == "" || normCcy(prop.Contract.Currency) != s.Currency:
 		return none, false
@@ -281,7 +282,7 @@ func cashSweepPreviewNotionalBlockers(prop rpc.TradeProposal, preview *rpc.Order
 	}
 	s := prop.CashSweep
 	if s == nil || preview == nil || preview.Draft.Bond == nil ||
-		!SweepIsBill(s.Instrument) || !ibkrlib.IsBillOrBond(preview.Draft.Contract.SecType) {
+		!policyfiles.SweepIsBill(s.Instrument) || !ibkrlib.IsBillOrBond(preview.Draft.Contract.SecType) {
 		return cashSweepNotionalBlockers(0, 0, 0)
 	}
 	d := preview.Draft
@@ -317,7 +318,7 @@ func cashSweepBondAdmitted(prop rpc.TradeProposal, preview *rpc.OrderPreviewResu
 	if preview == nil || prop.Bucket != rpc.TradeProposalBucketCashSweep || s == nil ||
 		!ibkrlib.IsBillOrBond(prop.SecType) || !ibkrlib.IsBillOrBond(preview.Draft.Contract.SecType) ||
 		prop.Contract.ConID <= 0 || preview.Draft.Contract.ConID != prop.Contract.ConID || preview.Draft.Bond == nil ||
-		preview.Draft.Bond.Instrument != s.Instrument || !SweepIsBill(s.Instrument) {
+		preview.Draft.Bond.Instrument != s.Instrument || !policyfiles.SweepIsBill(s.Instrument) {
 		return false
 	}
 	switch s.Side {
@@ -326,7 +327,7 @@ func cashSweepBondAdmitted(prop rpc.TradeProposal, preview *rpc.OrderPreviewResu
 		return ok
 	case rpc.CashSweepSideRedeem:
 		return strings.EqualFold(prop.Action, rpc.OrderActionSell) && s.QuantityUnit == rpc.CashSweepQuantityPosition &&
-			normCcy(prop.Contract.Currency) == s.Currency && SweepInstrumentAllowed(s.Instrument, s.Currency)
+			normCcy(prop.Contract.Currency) == s.Currency && policyfiles.SweepInstrumentAllowed(s.Instrument, s.Currency)
 	}
 	return false
 }
@@ -459,7 +460,7 @@ func cashSweepTradingCapExempt(draft rpc.OrderDraft, position rpc.OrderPositionI
 	if b == nil || draft.StrategyGroup != nil || !positiveFinite(b.TradingCapExemptUpToBase) {
 		return false
 	}
-	if !ibkrlib.IsBillOrBond(draft.Contract.SecType) || !SweepIsBill(b.Instrument) || !SweepInstrumentAllowed(b.Instrument, normCcy(draft.Contract.Currency)) {
+	if !ibkrlib.IsBillOrBond(draft.Contract.SecType) || !policyfiles.SweepIsBill(b.Instrument) || !policyfiles.SweepInstrumentAllowed(b.Instrument, normCcy(draft.Contract.Currency)) {
 		return false
 	}
 	switch strings.ToUpper(strings.TrimSpace(draft.Action)) {

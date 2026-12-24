@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -85,10 +86,10 @@ func budgetPlanInput() budgetGovernorInput {
 // reviewedRulebookStatus is an owner file in force, read cleanly, without
 // Canary's review marker: the one review state that adds no advisory line.
 func reviewedRulebookStatus() rpc.RulebookPolicyStatus {
-	return rpc.RulebookPolicyStatus{Status: rpc.RulebookPolicyStatusActive, Source: RulebookSourceFile}
+	return rpc.RulebookPolicyStatus{Status: rpc.RulebookPolicyStatusActive, Source: policyfiles.RulebookSourceFile}
 }
 
-func budgetPlanPolicy(mode string, maxOrderNotional float64) Protection {
+func budgetPlanPolicy(mode string, maxOrderNotional float64) policyfiles.Protection {
 	p := budgetTestPolicy(mode, 0, 0)
 	p.Buckets.BudgetReduction.Basis = rpc.BudgetBasisRulebook
 	p.Buckets.BudgetReduction.MaxOrderNotional = maxOrderNotional
@@ -214,7 +215,7 @@ func TestBudgetFollowsTheModeInEveryRulebookReviewState(t *testing.T) {
 		t.Fatalf("bare engine review = %q", review)
 	}
 	// Canary's template, still marked unreviewed.
-	writeRulebookTestFile(t, path, UnreviewedMarker+"\npolicy_id = \"synthetic\"\npolicy_version = 1\nfx_exposure_watch_pct = 70\n")
+	writeRulebookTestFile(t, path, policyfiles.UnreviewedMarker+"\npolicy_id = \"synthetic\"\npolicy_version = 1\nfx_exposure_watch_pct = 70\n")
 	m.reload()
 	check(t, m, rpc.BudgetRulebookUnreviewed, "Rulebook limits: Canary's defaults, not yet reviewed")
 	// Reviewed: the marker line deleted.
@@ -242,7 +243,7 @@ func TestBudgetFollowsTheModeInEveryRulebookReviewState(t *testing.T) {
 func TestBudgetGovernorInputReadsTheReviewAndTheHeldRulebookResult(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	m, path, _ := rulebookTestManager(t)
-	writeRulebookTestFile(t, path, UnreviewedMarker+"\npolicy_id = \"synthetic\"\npolicy_version = 1\n")
+	writeRulebookTestFile(t, path, policyfiles.UnreviewedMarker+"\npolicy_id = \"synthetic\"\npolicy_version = 1\n")
 	m.reload()
 	now := time.Date(2026, 9, 30, 14, 0, 0, 0, time.UTC)
 	port := 7497

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -322,7 +323,7 @@ func (e *proposalEngine) exitPlanTerms(ctx context.Context, r *exitPlanPrepareRu
 
 // recordTerms are the terms both records of the plan share, for the sale
 // prop describes.
-func (r *exitPlanPrepareRun) recordTerms(prop rpc.TradeProposal, role string, policy Protection, status rpc.ProtectionPolicyStatus, planID string) rpc.QueuedAuthTerms {
+func (r *exitPlanPrepareRun) recordTerms(prop rpc.TradeProposal, role string, policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, planID string) rpc.QueuedAuthTerms {
 	var startIn *int
 	if r.plan.StartInMinutes != nil {
 		startIn = new(*r.plan.StartInMinutes)

@@ -28,7 +28,7 @@ pending: the first live hedge sized beside a working cut.
 - When the policy file has a written `[mandate]`, daemon start writes
   `[mandate.index_hedge] max_contracts = 25` and `[mandate.iv_fallback]`
   into it once, with a higher `policy_version`
-  (`mandate_defaults_policy_file.go`). A table the owner wrote is kept. A
+  (`policyfiles/mandate_defaults.go`). A table the owner wrote is kept. A
   table deleted afterwards stays deleted.
 - IBKR offers no way to read the futures permission. The daemon learns it
   from a WhatIf of one contract at each start and then daily. A WhatIf is

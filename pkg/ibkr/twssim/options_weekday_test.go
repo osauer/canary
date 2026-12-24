@@ -12,7 +12,7 @@ import (
 
 // The order scenarios buy the 60-day call `add market` offers, whose delta
 // must lie in the daemon's default 60-day call band (0.25 to 0.40,
-// defaultOpportunityAddPolicy). The simulated expiries move with the weekday,
+// policyfiles.DefaultAddHorizons). The simulated expiries move with the weekday,
 // so the chain must hold such a call on every day of the week.
 func TestSimulatedChainOffersASixtyDayCallOnEveryWeekday(t *testing.T) {
 	start := time.Date(2026, 12, 14, 15, 0, 0, 0, time.UTC)

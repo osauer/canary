@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/core"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -87,7 +88,7 @@ func liveTrendTarget(t *testing.T, srv *Server) *rpc.StrategyTargetResult {
 // bucket and every other entry's status.
 func strategyGeneration(t *testing.T, srv *Server, engine *proposalEngine, pos *rpc.PositionsResult) (coreRows, entryRows []rpc.TradeProposal, st []rpc.TradeProposalCoreStatus) {
 	t.Helper()
-	rows, _, _, _, _, _, st := engine.generateBookWithStrategies(t.Context(), DefaultProtection(), rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, srv.currentBrokerStateScope(), srv.now())
+	rows, _, _, _, _, _, st := engine.generateBookWithStrategies(t.Context(), policyfiles.DefaultProtection(), rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, srv.currentBrokerStateScope(), srv.now())
 	for _, p := range rows {
 		switch p.Bucket {
 		case rpc.TradeProposalBucketCoreRebalance:

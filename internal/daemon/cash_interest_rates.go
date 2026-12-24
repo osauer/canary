@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -386,9 +387,9 @@ func cashInterestCreditSide(rates *rpc.CashInterestRates, ccy string) *rpc.CashI
 
 // cashInterestWords is one line about a side for a row's details.
 func cashInterestWords(side *rpc.CashInterestSide, ccy string) string {
-	rate, reason := UsableCashRate(side, ccy)
+	rate, reason := policyfiles.UsableCashRate(side, ccy)
 	if rate == nil {
 		return "cash rate unavailable: " + reason
 	}
-	return fmt.Sprintf("cash rate %s a year (broker, tier %s, value date %s)", PercentText(*rate), side.Tier, side.ValueDate)
+	return fmt.Sprintf("cash rate %s a year (broker, tier %s, value date %s)", policyfiles.PercentText(*rate), side.Tier, side.ValueDate)
 }

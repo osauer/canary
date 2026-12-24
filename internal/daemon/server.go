@@ -143,7 +143,7 @@ type Options struct {
 	// ConfigIssues names the parts of config.toml the daemon could not read;
 	// each runs on Canary's default and is reported, never fatal.
 	ConfigIssues []config.Issue
-	// EnsureFiles writes missing policy files from Canary's templates
+	// policyfiles.EnsureFiles writes missing policy files from Canary's templates
 	// and migrates existing ones in place once the instance lock is held.
 	// Only the real daemon entry point sets it, so a test server never
 	// touches a home directory.

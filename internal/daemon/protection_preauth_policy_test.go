@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -64,7 +65,7 @@ func TestPreAuthorisedPolicyParsesListAndWindow(t *testing.T) {
 
 func TestPreAuthorisedPolicyDefaultsToNothingAndThirtyMinutes(t *testing.T) {
 	t.Parallel()
-	policy := DefaultProtection()
+	policy := policyfiles.DefaultProtection()
 	if len(policy.Authority.PreAuthorised) != 0 {
 		t.Fatalf("embedded default pre-authorises %v", policy.Authority.PreAuthorised)
 	}

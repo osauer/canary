@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -57,7 +58,7 @@ type automaticReconcile struct {
 	snap     rpc.TradeProposalSnapshot
 	now      time.Time
 	scope    stateio.BrokerScope
-	policy   Protection
+	policy   policyfiles.Protection
 	policyOK bool
 	// disarmed is why the policy's standing authority is not armed; armedAt
 	// is when it last was.
@@ -294,7 +295,7 @@ func automaticEpisodePrior(records map[string]*automaticSubmissionRecord, key, e
 // automaticWillCreate reports whether reconcileAutomatic is about to create a
 // record: an unblocked proposal in a pre-authorised bucket with no record for
 // its key and revision yet.
-func (e *proposalEngine) automaticWillCreate(snap rpc.TradeProposalSnapshot, policy Protection) bool {
+func (e *proposalEngine) automaticWillCreate(snap rpc.TradeProposalSnapshot, policy policyfiles.Protection) bool {
 	queued := e.queuedLiveKeys(snap.Proposals)
 	for _, prop := range snap.Proposals {
 		if !policy.PreAuthorises(e.automaticBucket(prop)) || !proposalUnblocked(snap, prop) || queued[prop.Key] {

@@ -14,6 +14,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/register"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -57,7 +58,7 @@ func (s *Server) installRiskPolicyManager() {
 	if s == nil {
 		return
 	}
-	m := newRiskPolicyManager(DefaultConstitutionPath(), 30*time.Second, s.now)
+	m := newRiskPolicyManager(policyfiles.DefaultConstitutionPath(), 30*time.Second, s.now)
 	m.onTransition = func(prev, next string, c *risk.Constitution) {
 		s.journalRiskPolicyTransition(prev, next, c)
 		if next == rpc.RiskPolicyStatusActive {
@@ -236,7 +237,7 @@ func (m *riskPolicyManager) loadPolicy() (*risk.Constitution, string, error) {
 	if err := validateRegisterBuild(&c); err != nil {
 		return nil, "", err
 	}
-	return &c, FileReview(data), nil
+	return &c, policyfiles.FileReview(data), nil
 }
 
 // validateRegisterBuild refuses a constitution that writes a register entry

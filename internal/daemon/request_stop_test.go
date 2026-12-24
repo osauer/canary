@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -24,7 +25,7 @@ func TestRequestStopKeyMatchesGeneratedTrailingStopKey(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			policy := DefaultProtection()
+			policy := policyfiles.DefaultProtection()
 			prop, ok := trailingStopStockProposal(policy, rpc.ProtectionPolicyStatus{}, row, rpc.TradeProposalSourceFingerprints{}, time.Now().UTC(), true, 0.01, 0)
 			if !ok {
 				t.Fatalf("expected a trailing-stop proposal for %+v", row)

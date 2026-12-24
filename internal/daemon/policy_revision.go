@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -29,7 +30,7 @@ func proposalPolicyRevision(previous rpc.TradeProposalSnapshot, status rpc.Prote
 	legacySources.EffectiveRulebook = rpc.Fingerprint{}
 	legacy := proposalRevision(status.Fingerprint, legacySources, scope, rows)
 	scoped := previous.Kind == rpc.TradeProposalSnapshotKind && sameBrokerScope(stateio.RecordScope(previous.Broker, previous.AccountID, previous.AccountMode), scope) && previous.PolicyID == status.PolicyID
-	current := scoped && SameEffective(previous.EffectivePolicyFingerprint, status.EffectiveFingerprint)
+	current := scoped && policyfiles.SameEffective(previous.EffectivePolicyFingerprint, status.EffectiveFingerprint)
 	exactLegacy := scoped && previous.EffectivePolicyFingerprint.Key == "" && previous.PolicyVersion == status.PolicyVersion && previous.PolicyFingerprint.Key != "" && previous.PolicyFingerprint == status.Fingerprint
 	revision := retainedPolicyRevision(effective, legacy, previous.Revision, previous.EffectiveRevision, current, exactLegacy)
 	if scoped && previous.Revision != "" && previous.EffectiveRevision != effective && revision != previous.Revision &&
@@ -58,7 +59,7 @@ func opportunityPolicyRevision(previous rpc.OpportunitySnapshot, status rpc.Oppo
 	effective := opportunityRevision(status.EffectiveFingerprint, sources, scope, rows)
 	legacy := opportunityRevision(status.Fingerprint, sources, scope, rows)
 	scoped := previous.Kind == rpc.OpportunitySnapshotKind && sameBrokerScope(stateio.RecordScope(previous.Broker, previous.AccountID, previous.AccountMode), scope) && previous.PolicyID == status.PolicyID
-	current := scoped && SameEffective(previous.EffectivePolicyFingerprint, status.EffectiveFingerprint)
+	current := scoped && policyfiles.SameEffective(previous.EffectivePolicyFingerprint, status.EffectiveFingerprint)
 	exactLegacy := scoped && previous.EffectivePolicyFingerprint.Key == "" && previous.PolicyVersion == status.PolicyVersion && previous.PolicyFingerprint.Key != "" && previous.PolicyFingerprint == status.Fingerprint
 	return retainedPolicyRevision(effective, legacy, previous.Revision, previous.EffectiveRevision, current, exactLegacy), effective
 }

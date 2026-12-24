@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -89,7 +90,7 @@ func (e *proposalEngine) rulebookPolicy() risk.RulebookPolicy {
 func (s *Server) activeRulebookPolicy() (risk.RulebookPolicy, rpc.RulebookPolicyStatus) {
 	if s == nil || s.policies.rulebookPolicies == nil {
 		p := risk.DefaultRulebookPolicy()
-		return p, rulebookPolicyStatusFor(p, rpc.RulebookPolicyStatusDefault, RulebookSourceDefault, "", nil, time.Time{})
+		return p, rulebookPolicyStatusFor(p, rpc.RulebookPolicyStatusDefault, policyfiles.RulebookSourceDefault, "", nil, time.Time{})
 	}
 	return s.policies.rulebookPolicies.Active()
 }
@@ -124,14 +125,14 @@ func (m *rulebookPolicyManager) ownerFileUnreadable() bool {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.status.Status == rpc.RulebookPolicyStatusError && m.status.Source == RulebookSourceDefault
+	return m.status.Status == rpc.RulebookPolicyStatusError && m.status.Source == policyfiles.RulebookSourceDefault
 }
 
 // Active returns the policy in force and its status. Both are copies.
 func (m *rulebookPolicyManager) Active() (risk.RulebookPolicy, rpc.RulebookPolicyStatus) {
 	if m == nil {
 		p := risk.DefaultRulebookPolicy()
-		return p, rulebookPolicyStatusFor(p, rpc.RulebookPolicyStatusDefault, RulebookSourceDefault, "", nil, time.Time{})
+		return p, rulebookPolicyStatusFor(p, rpc.RulebookPolicyStatusDefault, policyfiles.RulebookSourceDefault, "", nil, time.Time{})
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -153,7 +154,7 @@ func (m *rulebookPolicyManager) reload() {
 	if m.now != nil {
 		now = m.now().UTC()
 	}
-	read, err := LoadRulebook(m.path)
+	read, err := policyfiles.LoadRulebook(m.path)
 
 	m.mu.Lock()
 	prev := m.status
@@ -165,21 +166,21 @@ func (m *rulebookPolicyManager) reload() {
 		}
 		m.status = rulebookPolicyStatusFor(m.active, rpc.RulebookPolicyStatusError, m.status.Source, m.path, m.status.Overrides, now)
 		if m.status.Source == "" {
-			m.status.Source = RulebookSourceDefault
+			m.status.Source = policyfiles.RulebookSourceDefault
 		}
 		m.status.Message = err.Error() + "; the previous policy stays in force"
-		if m.status.Source == RulebookSourceDefault {
+		if m.status.Source == policyfiles.RulebookSourceDefault {
 			m.status.Message = err.Error() + "; only the compiled baseline is in force, so option buys are refused until the file reads"
 		}
 	case !m.loaded:
 		m.adopt(read, now)
 		prev = rpc.RulebookPolicyStatus{}
-	case read.Source == RulebookSourceDefault && m.status.Source == RulebookSourceFile:
+	case read.Source == policyfiles.RulebookSourceDefault && m.status.Source == policyfiles.RulebookSourceFile:
 		// A removed file does not silently loosen or tighten the limits in
 		// force: the owner restarts the daemon to return to the baseline.
-		m.status = rulebookPolicyStatusFor(m.active, rpc.RulebookPolicyStatusDrift, RulebookSourceFile, m.path, m.status.Overrides, now)
+		m.status = rulebookPolicyStatusFor(m.active, rpc.RulebookPolicyStatusDrift, policyfiles.RulebookSourceFile, m.path, m.status.Overrides, now)
 		m.status.Message = "the policy file was removed; restart the daemon to return to the compiled baseline"
-	case read.Source == RulebookSourceFile && m.status.Source == RulebookSourceDefault,
+	case read.Source == policyfiles.RulebookSourceFile && m.status.Source == policyfiles.RulebookSourceDefault,
 		read.Policy.Version > m.active.Version:
 		// The first file replaces the baseline whatever its version; later
 		// edits need a higher policy_version.
@@ -187,12 +188,12 @@ func (m *rulebookPolicyManager) reload() {
 	case read.Policy.Version == m.active.Version && read.Policy.EffectiveFingerprintKey() == m.active.EffectiveFingerprintKey():
 		m.active = read.Policy
 		st := rulebookPolicyStatusFor(m.active, rpc.RulebookPolicyStatusActive, read.Source, m.path, read.Overrides, now)
-		if read.Source == RulebookSourceDefault {
+		if read.Source == policyfiles.RulebookSourceDefault {
 			st.Status = rpc.RulebookPolicyStatusDefault
 		}
 		st.LoadedAt = m.status.LoadedAt
 		st.Message = retiredRulebookKeysNote(read.Retired)
-		st.Diagnostics = RetiredRulebookDiagnostics(read.Retired)
+		st.Diagnostics = policyfiles.RetiredRulebookDiagnostics(read.Retired)
 		st.Missing, st.Review = slices.Clone(read.Missing), read.Review
 		m.status = st
 	default:
@@ -209,23 +210,23 @@ func (m *rulebookPolicyManager) reload() {
 }
 
 // adopt puts a validated policy in force. The caller holds m.mu.
-func (m *rulebookPolicyManager) adopt(read RulebookRead, now time.Time) {
+func (m *rulebookPolicyManager) adopt(read policyfiles.RulebookRead, now time.Time) {
 	m.active, m.loaded = read.Policy, true
 	status := rpc.RulebookPolicyStatusActive
-	if read.Source == RulebookSourceDefault {
+	if read.Source == policyfiles.RulebookSourceDefault {
 		status = rpc.RulebookPolicyStatusDefault
 	}
 	m.status = rulebookPolicyStatusFor(read.Policy, status, read.Source, m.path, read.Overrides, now)
 	m.status.LoadedAt = now
 	m.status.Message = retiredRulebookKeysNote(read.Retired)
-	m.status.Diagnostics = RetiredRulebookDiagnostics(read.Retired)
+	m.status.Diagnostics = policyfiles.RetiredRulebookDiagnostics(read.Retired)
 	m.status.Missing, m.status.Review = slices.Clone(read.Missing), read.Review
 }
 
 // retiredRulebookKeysNote is the status note for the retired keys a file
 // carries, or "" when it carries none.
 func retiredRulebookKeysNote(keys []string) string {
-	return policyDiagnosticsMessage(RetiredRulebookDiagnostics(keys))
+	return policyDiagnosticsMessage(policyfiles.RetiredRulebookDiagnostics(keys))
 }
 
 func rulebookPolicyStatusFor(p risk.RulebookPolicy, status, source, path string, overrides []string, now time.Time) rpc.RulebookPolicyStatus {

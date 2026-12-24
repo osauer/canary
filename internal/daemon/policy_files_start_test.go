@@ -17,6 +17,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -28,9 +29,9 @@ func TestEnsurePolicyFilesFreshInstallUnderHome(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", "")
-	set := FileSetFor(nil)
+	set := policyfiles.FileSetFor(nil)
 	policies := filepath.Join(home, ".config", "ibkr", "policies")
-	want := FileSet{
+	want := policyfiles.FileSet{
 		Rulebook:     filepath.Join(policies, "rulebook-policy.toml"),
 		Protection:   filepath.Join(policies, "protection-policy.toml"),
 		Opportunity:  filepath.Join(policies, "opportunity-policy.toml"),
@@ -40,17 +41,17 @@ func TestEnsurePolicyFilesFreshInstallUnderHome(t *testing.T) {
 		t.Fatalf("default paths = %+v, want %+v", set, want)
 	}
 	now := time.Date(2026, 9, 26, 12, 0, 0, 0, time.UTC)
-	first := ensureActions(EnsureFiles(set, EnsureOptions{Release: "v9.9.9", Now: now}))
-	for _, name := range []string{FileRulebook, FileProtection, FileOpportunity, FileConstitution} {
+	first := ensureActions(policyfiles.EnsureFiles(set, policyfiles.EnsureOptions{Release: "v9.9.9", Now: now}))
+	for _, name := range []string{policyfiles.FileRulebook, policyfiles.FileProtection, policyfiles.FileOpportunity, policyfiles.FileConstitution} {
 		a := first[name]
-		if a.Action != ActionCreated || a.Error != "" {
+		if a.Action != policyfiles.ActionCreated || a.Error != "" {
 			t.Fatalf("%s: %+v", name, a)
 		}
 		info, err := os.Stat(a.Path)
 		if err != nil || info.Mode().Perm() != 0o600 {
 			t.Fatalf("%s mode %v err %v", name, info.Mode().Perm(), err)
 		}
-		if data := readPolicyTestFile(t, a.Path); FileReview(data) != rpc.PolicyReviewUnreviewed || !bytes.Equal(data, templateFor(name, "v9.9.9")) {
+		if data := readPolicyTestFile(t, a.Path); policyfiles.FileReview(data) != rpc.PolicyReviewUnreviewed || !bytes.Equal(data, templateFor(name, "v9.9.9")) {
 			t.Fatalf("%s is not the template:\n%s", name, data)
 		}
 	}
@@ -61,8 +62,8 @@ func TestEnsurePolicyFilesFreshInstallUnderHome(t *testing.T) {
 	for name, a := range first {
 		before[name] = readPolicyTestFile(t, a.Path)
 	}
-	for name, a := range ensureActions(EnsureFiles(set, EnsureOptions{Release: "v9.9.10", Now: now.Add(time.Hour)})) {
-		if a.Action != ActionUnchanged || len(a.Notes) != 0 || !bytes.Equal(readPolicyTestFile(t, a.Path), before[name]) {
+	for name, a := range ensureActions(policyfiles.EnsureFiles(set, policyfiles.EnsureOptions{Release: "v9.9.10", Now: now.Add(time.Hour)})) {
+		if a.Action != policyfiles.ActionUnchanged || len(a.Notes) != 0 || !bytes.Equal(readPolicyTestFile(t, a.Path), before[name]) {
 			t.Fatalf("second start touched %s: %+v", name, a)
 		}
 	}
@@ -72,7 +73,7 @@ func TestEnsurePolicyFilesFreshInstallUnderHome(t *testing.T) {
 	// The managers read what was written as the owner's file, unreviewed.
 	m := newRulebookPolicyManager(set.Rulebook, time.Minute, time.Now)
 	m.reload()
-	if _, st := m.Active(); st.Status != rpc.RulebookPolicyStatusActive || st.Source != RulebookSourceFile || st.Review != rpc.PolicyReviewUnreviewed || len(st.Missing) != 0 {
+	if _, st := m.Active(); st.Status != rpc.RulebookPolicyStatusActive || st.Source != policyfiles.RulebookSourceFile || st.Review != rpc.PolicyReviewUnreviewed || len(st.Missing) != 0 {
 		t.Fatalf("rulebook manager reads %+v", st)
 	}
 	pm := newProtectionPolicyManager(set.Protection, false, time.Minute, time.Now)
@@ -94,10 +95,10 @@ func TestEnsurePolicyFilesLeavesABrokenFileAlone(t *testing.T) {
 	broken := "kind = \"ibkr.protection_policy\"\npolicy_version = [oops\n"
 	writePolicyTestFile(t, set.Protection, broken)
 	writePolicyTestFile(t, set.Rulebook, "single_name_watch_pct = 55.0\nsingle_name_act_pct = 50.0\n")
-	got := ensureActions(EnsureFiles(set, EnsureOptions{Release: "v9.9.9"}))
-	for _, name := range []string{FileProtection, FileRulebook} {
+	got := ensureActions(policyfiles.EnsureFiles(set, policyfiles.EnsureOptions{Release: "v9.9.9"}))
+	for _, name := range []string{policyfiles.FileProtection, policyfiles.FileRulebook} {
 		a := got[name]
-		if a.Action != ActionUnreadable || a.Error == "" || !slices.ContainsFunc(a.Notes, func(n string) bool { return strings.Contains(n, "left untouched") }) {
+		if a.Action != policyfiles.ActionUnreadable || a.Error == "" || !slices.ContainsFunc(a.Notes, func(n string) bool { return strings.Contains(n, "left untouched") }) {
 			t.Fatalf("%s: %+v", name, a)
 		}
 	}
@@ -107,7 +108,7 @@ func TestEnsurePolicyFilesLeavesABrokenFileAlone(t *testing.T) {
 	if backups, _ := filepath.Glob(filepath.Join(filepath.Dir(set.Protection), "*.bak-*")); len(backups) != 0 {
 		t.Fatalf("a broken file was backed up as if migrated: %v", backups)
 	}
-	if got[FileOpportunity].Action != ActionCreated || got[FileConstitution].Action != ActionCreated {
+	if got[policyfiles.FileOpportunity].Action != policyfiles.ActionCreated || got[policyfiles.FileConstitution].Action != policyfiles.ActionCreated {
 		t.Fatalf("a broken sibling stopped the others: %+v", got)
 	}
 	// The protection manager keeps proposing on the embedded default and
@@ -159,7 +160,7 @@ func TestEnsurePolicyFilesOnStartReloadsTheManagers(t *testing.T) {
 		t.Fatalf("opportunity after start: %+v", st)
 	}
 	constitution := filepath.Join(home, ".config", "ibkr", "policies", "risk-policy.toml")
-	if data := readPolicyTestFile(t, constitution); FileReview(data) != rpc.PolicyReviewUnreviewed {
+	if data := readPolicyTestFile(t, constitution); policyfiles.FileReview(data) != rpc.PolicyReviewUnreviewed {
 		t.Fatal("constitution template not written under HOME")
 	}
 	if !strings.Contains(logs.String(), "policy file rulebook: created "+set.Rulebook) {
@@ -197,31 +198,31 @@ func TestPolicyFileStatusesNameReviewAndMissingNumbers(t *testing.T) {
 			opportunityPolicies: newOpportunityPolicyManager(set.Opportunity, false, time.Minute, time.Now),
 		},
 	}
-	EnsureFiles(FileSet{Rulebook: set.Rulebook, Protection: set.Protection, Opportunity: set.Opportunity, Constitution: filepath.Join(home, ".config", "ibkr", "policies", "risk-policy.toml")}, EnsureOptions{Release: "v9.9.9"})
+	policyfiles.EnsureFiles(policyfiles.FileSet{Rulebook: set.Rulebook, Protection: set.Protection, Opportunity: set.Opportunity, Constitution: filepath.Join(home, ".config", "ibkr", "policies", "risk-policy.toml")}, policyfiles.EnsureOptions{Release: "v9.9.9"})
 	s.policies.protectionPolicies.reload()
 	s.policies.rulebookPolicies.reload()
 	s.policies.opportunityPolicies.reload()
-	rm := newRiskPolicyManager(DefaultConstitutionPath(), time.Minute, time.Now)
+	rm := newRiskPolicyManager(policyfiles.DefaultConstitutionPath(), time.Minute, time.Now)
 	rm.reload()
 	rows := map[string]rpc.PolicyFileStatus{}
 	for _, row := range s.policyFileStatuses(rm.snapshot()) {
 		rows[row.Policy] = row
 	}
-	for _, name := range []string{FileRulebook, FileProtection, FileOpportunity, FileConstitution} {
+	for _, name := range []string{policyfiles.FileRulebook, policyfiles.FileProtection, policyfiles.FileOpportunity, policyfiles.FileConstitution} {
 		if rows[name].Review != rpc.PolicyReviewUnreviewed {
 			t.Fatalf("%s row = %+v", name, rows[name])
 		}
 	}
-	joined := strings.Join(rows[FileProtection].NeedsYourNumber, " | ")
+	joined := strings.Join(rows[policyfiles.FileProtection].NeedsYourNumber, " | ")
 	if !strings.Contains(joined, "automatic submission") || !strings.Contains(joined, "premium budget governor") {
 		t.Fatalf("protection needs = %s", joined)
 	}
-	joined = strings.Join(rows[FileConstitution].NeedsYourNumber, " | ")
+	joined = strings.Join(rows[policyfiles.FileConstitution].NeedsYourNumber, " | ")
 	if !strings.Contains(joined, "capital.declared_risk_capital") || !strings.Contains(joined, "automatic brake release") {
 		t.Fatalf("constitution needs = %s", joined)
 	}
-	if !slices.Contains(rows[FileRulebook].Notes, "no issuer groups declared: every symbol is its own issuer") {
-		t.Fatalf("rulebook notes = %v", rows[FileRulebook].Notes)
+	if !slices.Contains(rows[policyfiles.FileRulebook].Notes, "no issuer groups declared: every symbol is its own issuer") {
+		t.Fatalf("rulebook notes = %v", rows[policyfiles.FileRulebook].Notes)
 	}
 }
 
@@ -309,7 +310,7 @@ func TestADeletedHedgeTableStaysDeletedAcrossStarts(t *testing.T) {
 			}
 			// `canary policy ensure` has no daemon record: its plan never
 			// proposes the defaults, so --apply-plan cannot write them back.
-			for _, a := range EnsureFiles(FileSet{Constitution: path}, EnsureOptions{DryRun: true, Release: "v9.9.9"}) {
+			for _, a := range policyfiles.EnsureFiles(policyfiles.FileSet{Constitution: path}, policyfiles.EnsureOptions{DryRun: true, Release: "v9.9.9"}) {
 				if strings.Contains(strings.Join(a.Changes, "\n"), "[mandate.") {
 					t.Fatalf("the CLI plan proposes the deleted table: %q", a.Changes)
 				}

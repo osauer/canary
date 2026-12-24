@@ -21,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -659,7 +660,7 @@ func queuedNotOfferedBlocker(r *rpc.TradeProposalReadiness) rpc.TradingBlocker {
 // queuedTerms fixes the terms of a queued authorisation for prop: the send
 // window in the session the calendar dates next, the bounded limit and the
 // worst price from the row's mark.
-func (e *proposalEngine) queuedTerms(prop rpc.TradeProposal, policy Protection, status rpc.ProtectionPolicyStatus, quantity int, scope stateio.BrokerScope, now time.Time) (rpc.QueuedAuthTerms, []rpc.TradingBlocker) {
+func (e *proposalEngine) queuedTerms(prop rpc.TradeProposal, policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, quantity int, scope stateio.BrokerScope, now time.Time) (rpc.QueuedAuthTerms, []rpc.TradingBlocker) {
 	unknown := func(message string) []rpc.TradingBlocker {
 		return []rpc.TradingBlocker{{Code: "queue_session_unknown", Message: message, Action: "Review the proposal when the market is open instead."}}
 	}
@@ -754,7 +755,7 @@ func queuedPriceTick(contract rpc.ContractParams, price float64) float64 {
 // queuedSpreadLimit is the policy's spread limit for the row: theta
 // hygiene's own for its options, the option trail's for other options (25%),
 // the stock trail's for stocks and ETFs (2%).
-func queuedSpreadLimit(policy Protection, prop rpc.TradeProposal) float64 {
+func queuedSpreadLimit(policy policyfiles.Protection, prop rpc.TradeProposal) float64 {
 	if strings.EqualFold(strings.TrimSpace(prop.Contract.SecType), "OPT") {
 		if prop.Bucket == rpc.TradeProposalBucketThetaHygiene && policy.Buckets.ThetaHygiene.MaxSpreadPctOfMid > 0 {
 			return policy.Buckets.ThetaHygiene.MaxSpreadPctOfMid

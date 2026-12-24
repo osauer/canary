@@ -16,15 +16,16 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 )
 
 // What a daemon start does with the policy files: it settles files left in
 // the directory used before v3.35.0, writes missing files, migrates existing
-// ones after a backup and prunes old backups. It needs the daemon's config,
-// its managers and the records it keeps in daemon.db; reading and writing the
-// files themselves needs none of these.
+// ones after a backup and prunes old backups. Package policyfiles reads and
+// writes the files; what is here needs the daemon's config, its managers and
+// the records it keeps in daemon.db.
 
 const (
 	stateKindPolicyDirAdoption = "policy_dir_adoption"
@@ -42,14 +43,14 @@ func (s *Server) ensurePolicyFilesOnStart() {
 	if s == nil || !s.policies.ensurePolicyFiles {
 		return
 	}
-	set := FileSetFor(s.cfg)
+	set := policyfiles.FileSetFor(s.cfg)
 	// Adoption comes first: the ensure step then migrates the adopted files
 	// like any other, and the mandate-defaults record read below is the one
 	// carried over with the risk policy.
 	s.adoptLegacyPolicyFilesOnStart(set)
 	done, all := s.mandateDefaultsDone(set.Constitution)
 	set.WriteMandateDefaults, set.MandateDefaultsDone = !all, done
-	actions := EnsureFiles(set, EnsureOptions{Release: s.version, ApplyMigrations: true, LegacyDirDecided: true})
+	actions := policyfiles.EnsureFiles(set, policyfiles.EnsureOptions{Release: s.version, ApplyMigrations: true, LegacyDirDecided: true})
 	if set.WriteMandateDefaults {
 		s.recordMandateDefaults(set.Constitution, actions)
 	}
@@ -65,9 +66,9 @@ func (s *Server) ensurePolicyFilesOnStart() {
 			line += "; error: " + a.Error
 		}
 		switch a.Action {
-		case ActionFailed, ActionUnreadable:
+		case policyfiles.ActionFailed, policyfiles.ActionUnreadable:
 			s.warnf("%s", line)
-		case ActionUnchanged:
+		case policyfiles.ActionUnchanged:
 			s.logger.Debugf("%s", line)
 		default:
 			s.logger.Infof("%s", line)
@@ -102,7 +103,7 @@ func (s *Server) ensurePolicyFilesOnStart() {
 // daemon has activated the default; an edited file's fingerprint is its own.
 // One of the two files is enough: until v3.35.0 all four defaults lived in
 // the one directory.
-func (s *Server) legacyPolicyDirIsOurs(ctx context.Context, set FileSet) bool {
+func (s *Server) legacyPolicyDirIsOurs(ctx context.Context, set policyfiles.FileSet) bool {
 	if s == nil || s.coreStore == nil {
 		return false
 	}
@@ -132,18 +133,18 @@ func (s *Server) legacyPolicyDirIsOurs(ctx context.Context, set FileSet) bool {
 		return c.FingerprintKey(), true
 	}
 	rulebook := func(data []byte) (string, bool) {
-		read, err := ParseRulebook(data)
+		read, err := policyfiles.ParseRulebook(data)
 		if err != nil {
 			return "", false
 		}
 		return read.Policy.FingerprintKey(), true
 	}
-	return seen("policy_status", LegacyPath(set.Constitution), constitution, ConstitutionTemplateFrom(s.version, set.OrderGateSource, set.OrderGateSourceRead)) ||
-		seen("rulebook_policy_status", LegacyPath(set.Rulebook), rulebook, RulebookTemplate(s.version))
+	return seen("policy_status", policyfiles.LegacyPath(set.Constitution), constitution, policyfiles.ConstitutionTemplateFrom(s.version, set.OrderGateSource, set.OrderGateSourceRead)) ||
+		seen("rulebook_policy_status", policyfiles.LegacyPath(set.Rulebook), rulebook, policyfiles.RulebookTemplate(s.version))
 }
 
-func (s *Server) loadPolicyDirSettlements(ctx context.Context) (map[string]DirSettlement, int64, error) {
-	out := map[string]DirSettlement{}
+func (s *Server) loadPolicyDirSettlements(ctx context.Context) (map[string]policyfiles.DirSettlement, int64, error) {
+	out := map[string]policyfiles.DirSettlement{}
 	doc, ok, err := s.coreStore.GetStateDocument(ctx, stateio.DaemonStateScope, stateKindPolicyDirAdoption)
 	if err != nil || !ok {
 		return out, 0, err
@@ -170,8 +171,8 @@ func (s *Server) carryMandateDefaults(ctx context.Context, oldPath, newPath stri
 		return
 	}
 	changed := false
-	for _, batch := range MandateDefaultBatchKeys() {
-		from, to := MandateDefaultsRecordKey(oldPath, batch), MandateDefaultsRecordKey(newPath, batch)
+	for _, batch := range policyfiles.MandateDefaultBatchKeys() {
+		from, to := policyfiles.MandateDefaultsRecordKey(oldPath, batch), policyfiles.MandateDefaultsRecordKey(newPath, batch)
 		switch at, ok := records[from]; {
 		case ok && !at.IsZero():
 			if !records[to].Equal(at) {
@@ -200,7 +201,7 @@ func (s *Server) carryMandateDefaults(ctx context.Context, oldPath, newPath stri
 // adopted files are what it migrates. Each file is settled once and the
 // outcome recorded; a failure to read or write the record settles nothing,
 // so no file is changed without a record that it was.
-func (s *Server) adoptLegacyPolicyFilesOnStart(set FileSet) {
+func (s *Server) adoptLegacyPolicyFilesOnStart(set policyfiles.FileSet) {
 	if s == nil || s.coreStore == nil {
 		return
 	}
@@ -212,7 +213,7 @@ func (s *Server) adoptLegacyPolicyFilesOnStart(set FileSet) {
 	}
 	pending := false
 	for _, path := range []string{set.Rulebook, set.Protection, set.Opportunity, set.Constitution} {
-		if _, done := settled[path]; !done && LegacyPath(path) != "" {
+		if _, done := settled[path]; !done && policyfiles.LegacyPath(path) != "" {
 			pending = true
 		}
 	}
@@ -222,7 +223,7 @@ func (s *Server) adoptLegacyPolicyFilesOnStart(set FileSet) {
 	// The files are settled, then the record is written. If that write
 	// fails the next start looks again and finds each adopted file equal to
 	// its twin, which it records as the same.
-	actions, outcomes := AdoptLegacyFiles(set, s.version, time.Now(), settled)
+	actions, outcomes := policyfiles.AdoptLegacyFiles(set, s.version, time.Now(), settled)
 	maps.Copy(settled, outcomes)
 	raw, err := json.Marshal(settled)
 	if err == nil {
@@ -232,7 +233,7 @@ func (s *Server) adoptLegacyPolicyFilesOnStart(set FileSet) {
 		s.warnf("policy directory record not written; the old policy files will be looked at again at the next start: %v", err)
 	}
 	for _, a := range actions {
-		if a.Action == ActionUnchanged && len(a.Notes) == 0 {
+		if a.Action == policyfiles.ActionUnchanged && len(a.Notes) == 0 {
 			continue // identical files: settled, nothing to say
 		}
 		line := fmt.Sprintf("policy file %s: %s %s", a.Policy, a.Action, a.Path)
@@ -248,8 +249,8 @@ func (s *Server) adoptLegacyPolicyFilesOnStart(set FileSet) {
 		// Said once, at the start that settled it: limits came back into
 		// force, or two files disagree.
 		s.warnf("%s", line)
-		if a.Policy == FileConstitution && a.Action == ActionAdopted {
-			s.carryMandateDefaults(ctx, LegacyPath(set.Constitution), set.Constitution)
+		if a.Policy == policyfiles.FileConstitution && a.Action == policyfiles.ActionAdopted {
+			s.carryMandateDefaults(ctx, policyfiles.LegacyPath(set.Constitution), set.Constitution)
 		}
 	}
 }
@@ -288,24 +289,24 @@ func (s *Server) mandateDefaultsDone(path string) (done []string, all bool) {
 		s.warnf("mandate defaults record unreadable, nothing written: %v", err)
 		return nil, true
 	}
-	for _, batch := range MandateDefaultBatchKeys() {
-		if !records[MandateDefaultsRecordKey(path, batch)].IsZero() {
+	for _, batch := range policyfiles.MandateDefaultBatchKeys() {
+		if !records[policyfiles.MandateDefaultsRecordKey(path, batch)].IsZero() {
 			done = append(done, batch)
 		}
 	}
-	return done, len(done) == len(MandateDefaultBatchKeys())
+	return done, len(done) == len(policyfiles.MandateDefaultBatchKeys())
 }
 
 // recordMandateDefaults records every batch for the constitution at path
 // once daemon start has seen it with an active [mandate] and its ensure step
 // did not fail: from then on each batch was either written or found
 // written. A batch recorded before keeps its first time.
-func (s *Server) recordMandateDefaults(path string, actions []FileAction) {
+func (s *Server) recordMandateDefaults(path string, actions []policyfiles.FileAction) {
 	if s.coreStore == nil || path == "" {
 		return
 	}
 	for _, a := range actions {
-		if a.Policy == FileConstitution && (a.Action == ActionFailed || a.Action == ActionUnreadable) {
+		if a.Policy == policyfiles.FileConstitution && (a.Action == policyfiles.ActionFailed || a.Action == policyfiles.ActionUnreadable) {
 			return
 		}
 	}
@@ -314,7 +315,7 @@ func (s *Server) recordMandateDefaults(path string, actions []FileAction) {
 		return
 	}
 	var c risk.Constitution
-	if _, err := toml.Decode(string(data), &c); err != nil || c.Mandate == nil || ParseTOMLDoc(data).HeaderLine("mandate") < 0 {
+	if _, err := toml.Decode(string(data), &c); err != nil || c.Mandate == nil || policyfiles.ParseTOMLDoc(data).HeaderLine("mandate") < 0 {
 		return
 	}
 	ctx := context.Background()
@@ -323,8 +324,8 @@ func (s *Server) recordMandateDefaults(path string, actions []FileAction) {
 		s.warnf("record mandate defaults: %v", err)
 		return
 	}
-	for _, batch := range MandateDefaultBatchKeys() {
-		if key := MandateDefaultsRecordKey(path, batch); records[key].IsZero() {
+	for _, batch := range policyfiles.MandateDefaultBatchKeys() {
+		if key := policyfiles.MandateDefaultsRecordKey(path, batch); records[key].IsZero() {
 			records[key] = time.Now().UTC()
 		}
 	}
@@ -358,12 +359,12 @@ func (s *Server) prunePolicyBackupsAfterStart() {
 	if s == nil || !s.policies.ensurePolicyFiles {
 		return
 	}
-	set := FileSetFor(s.cfg)
+	set := policyfiles.FileSetFor(s.cfg)
 	now := time.Now()
 	var removed int
 	var bytes int64
 	for _, path := range []string{set.Rulebook, set.Protection, set.Opportunity, set.Constitution} {
-		n, b, err := PruneBackups(path, now)
+		n, b, err := policyfiles.PruneBackups(path, now)
 		removed += n
 		bytes += b
 		if err != nil {
@@ -374,7 +375,7 @@ func (s *Server) prunePolicyBackupsAfterStart() {
 		return
 	}
 	s.logger.Infof("policy backups: removed %d older than %d days (%s); the newest %d of each file and every younger backup stay",
-		removed, int(BackupMaxAge.Hours()/24), formatBackupBytes(bytes), BackupKeep)
+		removed, int(policyfiles.BackupMaxAge.Hours()/24), formatBackupBytes(bytes), policyfiles.BackupKeep)
 }
 
 func formatBackupBytes(n int64) string {

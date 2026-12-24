@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/osauer/canary/v5/internal/daemon"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/dial"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -54,19 +54,19 @@ func TestPolicyEnsureWritesMissingFilesWithoutADaemon(t *testing.T) {
 	}
 	for _, name := range []string{"rulebook-policy.toml", "protection-policy.toml", "opportunity-policy.toml", "risk-policy.toml"} {
 		data, err := os.ReadFile(filepath.Join(policies, name))
-		if err != nil || !strings.HasPrefix(string(data), daemon.UnreviewedMarker+"\n") || !strings.Contains(string(data), "Canary v9.9.9 wrote this") {
+		if err != nil || !strings.HasPrefix(string(data), policyfiles.UnreviewedMarker+"\n") || !strings.Contains(string(data), "Canary v9.9.9 wrote this") {
 			t.Fatalf("%s: %v\n%s", name, err, data)
 		}
 	}
 	out, _, code = run("ensure", "--json")
 	var res struct {
-		Actions []daemon.FileAction `json:"actions"`
+		Actions []policyfiles.FileAction `json:"actions"`
 	}
 	if code != 0 || json.Unmarshal([]byte(out), &res) != nil || len(res.Actions) != 4 {
 		t.Fatalf("json rerun exit %d:\n%s", code, out)
 	}
 	for _, a := range res.Actions {
-		if a.Action != daemon.ActionUnchanged {
+		if a.Action != policyfiles.ActionUnchanged {
 			t.Fatalf("rerun changed %+v", a)
 		}
 	}

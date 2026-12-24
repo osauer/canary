@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -377,7 +378,7 @@ func (e *proposalEngine) restartAutomaticClock(ctx context.Context, prop rpc.Tra
 	now := e.clock()
 	window, err := time.ParseDuration(rec.VetoWindow)
 	if err != nil || window <= 0 {
-		window = DefaultVetoWindow
+		window = policyfiles.DefaultVetoWindow
 	}
 	due := e.automaticSessionDue(prop, now.Add(window))
 	err = e.automatic.update(ctx, func(records map[string]*automaticSubmissionRecord) []automaticSubmissionEvent {

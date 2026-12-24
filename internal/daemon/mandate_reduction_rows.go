@@ -14,6 +14,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -100,7 +101,7 @@ func mandateCycleQuantity(c *mandateCut, in mandateReductionInput, base string) 
 // mandateReductionRow builds one row of the batch: a reduce-only order of
 // qty on the leg this cycle, with the arithmetic and the verdict it was
 // sized on. Every row is NeverSkipVeto.
-func (e *proposalEngine) mandateReductionRow(policy Protection, status rpc.ProtectionPolicyStatus, sources rpc.TradeProposalSourceFingerprints, now time.Time, in mandateReductionInput, st *rpc.TradeProposalMandateStatus, batch mandateBatch, c *mandateCut, qty int, waits, ccy string) rpc.TradeProposal {
+func (e *proposalEngine) mandateReductionRow(policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, sources rpc.TradeProposalSourceFingerprints, now time.Time, in mandateReductionInput, st *rpc.TradeProposalMandateStatus, batch mandateBatch, c *mandateCut, qty int, waits, ccy string) rpc.TradeProposal {
 	row := c.row
 	action := mandateAction(row)
 	effect := rpc.OrderPositionEffectReduce

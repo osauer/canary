@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -122,7 +123,7 @@ type currencyLevelingPlan struct {
 
 // currencyLevelingPlanner carries one generation's arithmetic.
 type currencyLevelingPlanner struct {
-	bucket                 *CurrencyLeveling
+	bucket                 *policyfiles.CurrencyLeveling
 	in                     currencyLevelingInput
 	base                   string
 	st                     *rpc.TradeProposalCurrencyLevelingStatus
@@ -135,7 +136,7 @@ type currencyLevelingPlanner struct {
 
 // currencyLevelingPlanFor plans every ledger currency. It generates no
 // proposals; rows carry the pair, not yet its contract id.
-func currencyLevelingPlanFor(bucket *CurrencyLeveling, in currencyLevelingInput) currencyLevelingPlan {
+func currencyLevelingPlanFor(bucket *policyfiles.CurrencyLeveling, in currencyLevelingInput) currencyLevelingPlan {
 	base := normCcy(in.BaseCurrency)
 	plan := currencyLevelingPlan{status: rpc.TradeProposalCurrencyLevelingStatus{
 		BaseCurrency: base, BalanceSource: rpc.CurrencyLevelingBalanceTradeDate, NeedsYourNumber: bucket.MissingNumbers(),
@@ -628,7 +629,7 @@ func currencyLevelingMoney(v float64, ccy string, signed bool) string {
 
 // currencyLevelingProposals plans and builds the bucket's rows; nil while
 // the table is absent or disabled.
-func (e *proposalEngine) currencyLevelingProposals(ctx context.Context, policy Protection, status rpc.ProtectionPolicyStatus, acct *rpc.AccountResult, sources rpc.TradeProposalSourceFingerprints, scope stateio.BrokerScope, now time.Time) ([]rpc.TradeProposal, *rpc.TradeProposalCurrencyLevelingStatus) {
+func (e *proposalEngine) currencyLevelingProposals(ctx context.Context, policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, acct *rpc.AccountResult, sources rpc.TradeProposalSourceFingerprints, scope stateio.BrokerScope, now time.Time) ([]rpc.TradeProposal, *rpc.TradeProposalCurrencyLevelingStatus) {
 	bucket := policy.Cash.Leveling
 	if !bucket.On() || e.underOpenD() {
 		return nil, nil
@@ -685,7 +686,7 @@ func currencyLevelingBundleEntry(rows []rpc.TradeProposal) rpc.TradeProposalCurr
 // currencyLevelingResolvedPlan plans, resolves every planned pair to its
 // exact contract and plans again without a pair that does not resolve, until
 // every conversion names its contract. Bundle ids bind the contract ids.
-func (e *proposalEngine) currencyLevelingResolvedPlan(ctx context.Context, bucket *CurrencyLeveling, in currencyLevelingInput) currencyLevelingPlan {
+func (e *proposalEngine) currencyLevelingResolvedPlan(ctx context.Context, bucket *policyfiles.CurrencyLeveling, in currencyLevelingInput) currencyLevelingPlan {
 	in.Unpaired = maps.Clone(in.Unpaired)
 	if in.Unpaired == nil {
 		in.Unpaired = map[string]string{}
@@ -964,7 +965,7 @@ func addStagedLevelingCommitments(committed map[string]float64, unknown map[stri
 
 // currencyLevelingRow builds one conversion proposal on the pair's exact
 // contract.
-func currencyLevelingRow(policy Protection, status rpc.ProtectionPolicyStatus, sources rpc.TradeProposalSourceFingerprints, now time.Time, st rpc.TradeProposalCurrencyLevelingStatus, bundle currencyLevelingBundle, leg currencyLevelingLeg) rpc.TradeProposal {
+func currencyLevelingRow(policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, sources rpc.TradeProposalSourceFingerprints, now time.Time, st rpc.TradeProposalCurrencyLevelingStatus, bundle currencyLevelingBundle, leg currencyLevelingLeg) rpc.TradeProposal {
 	b := rpc.CloneProposalCurrencyLeveling(leg.block)
 	base := st.BaseCurrency
 	received := 0.0

@@ -14,6 +14,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -86,10 +87,10 @@ var cashPolicySpecs = []cashPolicySpec{
 		help: "A repaid currency ends between zero and this; a currency that pays keeps this much.", min: new(0.0),
 		absent: rpc.CashPolicySourceNotWritten, more: cashPolicyRises},
 	{section: rpc.CashPolicySectionLeveling, leaf: "max_slippage_bp", label: "Limit from the mid", typ: rpc.CashPolicyTypeNumber, unit: rpc.CashPolicyUnitBP,
-		help: "The conversion's limit sits at most this far from the live mid; a wider market is not traded.", min: new(0.0), exclusive: true, max: new(LevelingMaxSlippageBP),
+		help: "The conversion's limit sits at most this far from the live mid; a wider market is not traded.", min: new(0.0), exclusive: true, max: new(policyfiles.LevelingMaxSlippageBP),
 		absent: rpc.CashPolicySourceNotWritten, more: cashPolicyRises},
 	{section: rpc.CashPolicySectionLeveling, leaf: "payback_days", label: "Pays back within", typ: rpc.CashPolicyTypeInteger, unit: rpc.CashPolicyUnitDays,
-		help: "A conversion must save more interest than its worst-case cost within this many days.", min: new(1.0), max: new(float64(LevelingMaxPaybackDays)),
+		help: "A conversion must save more interest than its worst-case cost within this many days.", min: new(1.0), max: new(float64(policyfiles.LevelingMaxPaybackDays)),
 		absent: rpc.CashPolicySourceNotWritten, more: cashPolicyRises},
 	{section: rpc.CashPolicySectionLeveling, leaf: "deliberate_carry", perCurrency: true, label: "Keep borrowed on purpose", typ: rpc.CashPolicyTypeBool,
 		help:   "Leveling never repays this currency and never spends it.",
@@ -153,7 +154,7 @@ var cashPolicySpecs = []cashPolicySpec{
 // limits; c is nil while no constitution manager runs, and the order limits
 // are then out of scope.
 type cashPolicyState struct {
-	p Protection
+	p policyfiles.Protection
 	c *risk.Constitution
 }
 
@@ -185,11 +186,11 @@ func cashPolicyNumber(v any) (float64, bool) {
 }
 
 // cashPolicyWritten is the value Canary writes for each key: policy
-// ensure's written defaults (LevelingWrittenDefaults,
-// SweepWrittenDefaults), read once from their TOML literals.
+// ensure's written defaults (policyfiles.LevelingWrittenDefaults,
+// policyfiles.SweepWrittenDefaults), read once from their TOML literals.
 var cashPolicyWritten = func() map[string]any {
 	out := map[string]any{}
-	for prefix, list := range map[string][]WrittenDefault{"cash.leveling.": LevelingWrittenDefaults, "cash.sweep.": SweepWrittenDefaults} {
+	for prefix, list := range map[string][]policyfiles.WrittenDefault{"cash.leveling.": policyfiles.LevelingWrittenDefaults, "cash.sweep.": policyfiles.SweepWrittenDefaults} {
 		for _, d := range list {
 			var probe struct{ V any }
 			if _, err := toml.Decode("V = "+d.Value, &probe); err != nil {
@@ -469,7 +470,7 @@ type cashPolicyBook struct {
 	tiersReason string
 	tiersReadAt time.Time
 	leveling    *rpc.TradeProposalCurrencyLevelingStatus
-	check       *CheckBook
+	check       *policyfiles.CheckBook
 }
 
 // borrowed lists the currencies whose trade-date cash is negative by more
@@ -500,7 +501,7 @@ func (b cashPolicyBook) base0(ccy string) float64 {
 // currencies lists the rows: every ledger currency and every currency with a
 // table in the file, base currency first. Without a ledger, Canary's display
 // currencies stand in so deliberate_carry stays reachable.
-func (b cashPolicyBook) currencies(p Protection) []string {
+func (b cashPolicyBook) currencies(p policyfiles.Protection) []string {
 	set := map[string]bool{}
 	for ccy := range b.cash {
 		set[ccy] = true
@@ -516,7 +517,7 @@ func (b cashPolicyBook) currencies(p Protection) []string {
 		}
 	}
 	if len(b.cash) == 0 {
-		for _, ccy := range LevelingDisplayCurrencies {
+		for _, ccy := range policyfiles.LevelingDisplayCurrencies {
 			set[ccy] = true
 		}
 	}
@@ -577,17 +578,17 @@ func cashPolicyDefinedIn(st cashPolicyState) func(string) bool {
 // cashPolicyFacts works out the line beside each setting and each section's
 // header lines from p (the file, or a draft) and the book. A missing input
 // gives Canary's sentence saying why.
-func cashPolicyFacts(p Protection, b cashPolicyBook) (map[string]string, rpc.CashPolicySections) {
+func cashPolicyFacts(p policyfiles.Protection, b cashPolicyBook) (map[string]string, rpc.CashPolicySections) {
 	facts := map[string]string{}
 	var sections rpc.CashPolicySections
-	money := func(v float64) string { return WholeMoney(v, b.base) }
+	money := func(v float64) string { return policyfiles.WholeMoney(v, b.base) }
 
 	lev := sections.Leveling
 	switch {
 	case b.ratesThrough != "":
 		lev.Fact = "Leveling measures its own rates from the broker's statements, to " + cashPolicyDay(b.ratesThrough) + "; the rates shown are the broker's."
 	case b.ratesReason != "":
-		lev.Fact = Sentence(b.ratesReason) + ", so leveling would wait."
+		lev.Fact = policyfiles.Sentence(b.ratesReason) + ", so leveling would wait."
 	}
 	lev.Authority = "You approve each repayment; it is never sent on its own."
 	if b.orderCapReason == "" && b.orderCap > 0 {
@@ -599,7 +600,7 @@ func cashPolicyFacts(p Protection, b cashPolicyBook) (map[string]string, rpc.Cas
 
 	l := p.Cash.Leveling
 	if l == nil {
-		l = &CurrencyLeveling{}
+		l = &policyfiles.CurrencyLeveling{}
 	}
 	shown := b.levelingShown()
 	if l.TriggerBase != nil {
@@ -628,7 +629,7 @@ func cashPolicyFacts(p Protection, b cashPolicyBook) (map[string]string, rpc.Cas
 
 	s := p.Cash.Sweep
 	if s == nil {
-		s = &CashSweep{}
+		s = &policyfiles.CashSweep{}
 	}
 	if reserve := cashPolicyReserveFact(s, b); reserve != "" {
 		facts["cash.sweep.reserve_floor_base"], facts["cash.sweep.reserve_pct_nlv"] = reserve, reserve
@@ -655,7 +656,7 @@ func cashPolicyFacts(p Protection, b cashPolicyBook) (map[string]string, rpc.Cas
 // and a currency whose cash cannot be read, or that holds an equivalent
 // without a ledger row, holds the buys too. An unavailable ledger and the
 // rule switched off keep their own sentences.
-func cashPolicyBorrowedFact(s *CashSweep, b cashPolicyBook) string {
+func cashPolicyBorrowedFact(s *policyfiles.CashSweep, b cashPolicyBook) string {
 	if b.ledgerReason != "" {
 		return "Whether a currency is borrowed is unknown now: " + b.ledgerReason + "."
 	}
@@ -673,14 +674,14 @@ func cashPolicyBorrowedFact(s *CashSweep, b cashPolicyBook) string {
 	switch borrowing.State {
 	case rpc.CashSweepBorrowingBorrowed:
 		if off {
-			return JoinAnd(ccys) + cashPolicyIsAre(ccys) + " borrowed now; bill buys go ahead."
+			return policyfiles.JoinAnd(ccys) + cashPolicyIsAre(ccys) + " borrowed now; bill buys go ahead."
 		}
 		var parts []string
 		if len(ccys) > 0 {
-			parts = append(parts, JoinAnd(ccys)+cashPolicyIsAre(ccys)+" borrowed")
+			parts = append(parts, policyfiles.JoinAnd(ccys)+cashPolicyIsAre(ccys)+" borrowed")
 		}
 		if len(settled) > 0 {
-			parts = append(parts, JoinAnd(settled)+cashPolicyIsAre(settled)+" borrowed on settled cash")
+			parts = append(parts, policyfiles.JoinAnd(settled)+cashPolicyIsAre(settled)+" borrowed on settled cash")
 		}
 		return "Bill buys paused: " + strings.Join(parts, "; ") + "."
 	case rpc.CashSweepBorrowingUnknown:
@@ -688,9 +689,9 @@ func cashPolicyBorrowedFact(s *CashSweep, b cashPolicyBook) string {
 			ccys = append(ccys, c.Currency)
 		}
 		if off {
-			return JoinAnd(ccys) + " cash can't be read; bill buys go ahead."
+			return policyfiles.JoinAnd(ccys) + " cash can't be read; bill buys go ahead."
 		}
-		return "Bill buys paused: " + JoinAnd(ccys) + " cash can't be read."
+		return "Bill buys paused: " + policyfiles.JoinAnd(ccys) + " cash can't be read."
 	}
 	return "No currency is borrowed now."
 }
@@ -728,7 +729,7 @@ func (b cashPolicyBook) levelingShown() []string {
 
 // cashPolicyBandFact states the band in the currencies shown and which loans
 // are beyond it now.
-func cashPolicyBandFact(band float64, b cashPolicyBook, shown []string, l *CurrencyLeveling) string {
+func cashPolicyBandFact(band float64, b cashPolicyBook, shown []string, l *policyfiles.CurrencyLeveling) string {
 	var parts []string
 	for _, ccy := range shown {
 		parts = append(parts, cashPolicyApprox(band/b.fx[ccy])+" "+ccy)
@@ -751,12 +752,12 @@ func cashPolicyBandFact(band float64, b cashPolicyBook, shown []string, l *Curre
 		case owed > band:
 			beyond = append(beyond, ccy)
 		default:
-			inside = append(inside, WholeMoney(-b.cash[ccy], ccy))
+			inside = append(inside, policyfiles.WholeMoney(-b.cash[ccy], ccy))
 		}
 	}
 	switch {
 	case len(beyond) > 0:
-		text += " " + JoinAnd(beyond) + cashPolicyIsAre(beyond) + " borrowed beyond it now."
+		text += " " + policyfiles.JoinAnd(beyond) + cashPolicyIsAre(beyond) + " borrowed beyond it now."
 	case len(inside) > 0:
 		text += " Borrowed inside the band now: " + strings.Join(inside, ", ") + "; leveling leaves it."
 	default:
@@ -766,43 +767,43 @@ func cashPolicyBandFact(band float64, b cashPolicyBook, shown []string, l *Curre
 }
 
 // cashPolicyReserveFact states the reserve at today's NLV.
-func cashPolicyReserveFact(s *CashSweep, b cashPolicyBook) string {
+func cashPolicyReserveFact(s *policyfiles.CashSweep, b cashPolicyBook) string {
 	if s.ReserveFloorBase == nil && s.ReservePctNLV == nil {
 		return ""
 	}
 	floor, pct := riskcapital.ValueOrZero(s.ReserveFloorBase), riskcapital.ValueOrZero(s.ReservePctNLV)
 	if b.nlv <= 0 {
-		return "At least " + WholeMoney(floor, b.base) + "; NLV is unknown now."
+		return "At least " + policyfiles.WholeMoney(floor, b.base) + "; NLV is unknown now."
 	}
 	share := pct / 100 * b.nlv
 	if share > floor {
-		return "Now " + WholeMoney(share, b.base) + ": " + riskcapital.FormatNumber(pct) + "% of NLV."
+		return "Now " + policyfiles.WholeMoney(share, b.base) + ": " + riskcapital.FormatNumber(pct) + "% of NLV."
 	}
-	return "Now " + WholeMoney(floor, b.base) + ": the amount above, more than " + riskcapital.FormatNumber(pct) + "% of NLV."
+	return "Now " + policyfiles.WholeMoney(floor, b.base) + ": the amount above, more than " + riskcapital.FormatNumber(pct) + "% of NLV."
 }
 
 // cashPolicyOrderFact states the order range at today's NLV.
-func cashPolicyOrderFact(s *CashSweep, b cashPolicyBook) string {
+func cashPolicyOrderFact(s *policyfiles.CashSweep, b cashPolicyBook) string {
 	if s.MaxOrderNotional <= 0 {
 		return ""
 	}
 	top := s.MaxOrderNotional
 	if pct := riskcapital.ValueOrZero(s.MaxOrderPctNLV); pct > 0 {
 		if b.nlv <= 0 {
-			return "At most " + WholeMoney(top, b.base) + " per order, more as NLV grows; NLV is unknown now."
+			return "At most " + policyfiles.WholeMoney(top, b.base) + " per order, more as NLV grows; NLV is unknown now."
 		}
 		top = max(top, pct/100*b.nlv)
 	}
 	if s.MinOrderNotional == nil {
-		return "Now at most " + WholeMoney(top, b.base) + " per order."
+		return "Now at most " + policyfiles.WholeMoney(top, b.base) + " per order."
 	}
-	return "Now " + riskcapital.FormatNumber(math.Round(*s.MinOrderNotional)) + " to " + WholeMoney(top, b.base) + " per order."
+	return "Now " + riskcapital.FormatNumber(math.Round(*s.MinOrderNotional)) + " to " + policyfiles.WholeMoney(top, b.base) + " per order."
 }
 
 // cashPolicyCurrencyRows lists each currency's cash, pair, the broker's own
 // rates on it and what the sweep buys in it. through is the latest value
 // date among the rates shown.
-func cashPolicyCurrencyRows(p Protection, b cashPolicyBook, currencies []string) (rows []rpc.CashPolicyCurrency, through string) {
+func cashPolicyCurrencyRows(p policyfiles.Protection, b cashPolicyBook, currencies []string) (rows []rpc.CashPolicyCurrency, through string) {
 	rows = make([]rpc.CashPolicyCurrency, 0, len(currencies))
 	for _, ccy := range currencies {
 		row := rpc.CashPolicyCurrency{Currency: ccy, Buys: cashPolicyBuys(p.Cash.Sweep.ForCurrency(ccy))}
@@ -829,23 +830,23 @@ func cashPolicyRateSide(side rpc.CashInterestSide) (rate *float64, through, reas
 }
 
 // cashPolicyBuys summarises what the sweep may buy in a currency.
-func cashPolicyBuys(c SweepCurrency) string {
-	if len(c.Instruments) == 0 || slices.Equal(c.Instruments, []string{SweepNone}) {
+func cashPolicyBuys(c policyfiles.SweepCurrency) string {
+	if len(c.Instruments) == 0 || slices.Equal(c.Instruments, []string{policyfiles.SweepNone}) {
 		return "Kept as cash"
 	}
-	names := map[string]string{SweepUSTBill: "US Treasury bills", SweepDEBubill: "Bubills", SweepFRBTF: "BTFs",
-		SweepUKTBill: "UK Treasury bills", SweepCATBill: "Canadian Treasury bills"}
+	names := map[string]string{policyfiles.SweepUSTBill: "US Treasury bills", policyfiles.SweepDEBubill: "Bubills", policyfiles.SweepFRBTF: "BTFs",
+		policyfiles.SweepUKTBill: "UK Treasury bills", policyfiles.SweepCATBill: "Canadian Treasury bills"}
 	var parts []string
 	listed := false
 	for _, instrument := range c.Instruments {
-		if instrument == SweepETF {
+		if instrument == policyfiles.SweepETF {
 			parts = append(parts, "the ETF "+nonEmptyString(c.ETFSymbol, "(no symbol in the file)"))
 			continue
 		}
 		parts = append(parts, names[instrument])
-		listed = listed || instrument != SweepUSTBill
+		listed = listed || instrument != policyfiles.SweepUSTBill
 	}
-	text := JoinAnd(parts)
+	text := policyfiles.JoinAnd(parts)
 	if listed {
 		switch n := len(c.ISINs); n {
 		case 0:
@@ -856,7 +857,7 @@ func cashPolicyBuys(c SweepCurrency) string {
 			text += " · " + strconv.Itoa(n) + " bills listed"
 		}
 	}
-	if c.Fallback == SweepETF {
+	if c.Fallback == policyfiles.SweepETF {
 		text += " · ETF fallback " + nonEmptyString(c.ETFSymbol, "(no symbol in the file)")
 	}
 	return text
@@ -936,7 +937,7 @@ func cashPolicyDuration(d time.Duration) string {
 	case d%time.Minute == 0:
 		return unit(int(d/time.Minute), "minute")
 	default:
-		return DurationText(d)
+		return policyfiles.DurationText(d)
 	}
 }
 

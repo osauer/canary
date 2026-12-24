@@ -7,6 +7,7 @@ import (
 	"math"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -16,7 +17,7 @@ func TestCashSweepPreviewCapUsesActualUnitsPriceAndPinnedFX(t *testing.T) {
 	for _, side := range []string{rpc.CashSweepSideInvest, rpc.CashSweepSideRedeem} {
 		t.Run(side, func(t *testing.T) {
 			prop := rpc.TradeProposal{Bucket: rpc.TradeProposalBucketCashSweep, Contract: rpc.ContractParams{SecType: "BILL", Currency: "USD"}, CashSweep: &rpc.TradeProposalCashSweep{
-				Side: side, Currency: "USD", Instrument: SweepUSTBill, ExchangeRate: 0.9, MaxOrderNotionalBase: 1800,
+				Side: side, Currency: "USD", Instrument: policyfiles.SweepUSTBill, ExchangeRate: 0.9, MaxOrderNotionalBase: 1800,
 			}}
 			preview := &rpc.OrderPreviewResult{Notional: 1, NotionalBase: 1, Draft: rpc.OrderDraft{
 				Contract: rpc.ContractParams{SecType: "BILL", Currency: "USD"}, Quantity: 2, LimitPrice: 100, Bond: cashSweepOrderTerms(prop),
@@ -51,7 +52,7 @@ func TestCashSweepPreviewCapFailsClosedWithoutFiniteTerms(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			prop := rpc.TradeProposal{Bucket: rpc.TradeProposalBucketCashSweep, Contract: rpc.ContractParams{SecType: "BILL", Currency: "USD"}, CashSweep: &rpc.TradeProposalCashSweep{
-				Side: rpc.CashSweepSideRedeem, Currency: "USD", Instrument: SweepUSTBill, ExchangeRate: 0.9, MaxOrderNotionalBase: 1800,
+				Side: rpc.CashSweepSideRedeem, Currency: "USD", Instrument: policyfiles.SweepUSTBill, ExchangeRate: 0.9, MaxOrderNotionalBase: 1800,
 			}}
 			preview := &rpc.OrderPreviewResult{Draft: rpc.OrderDraft{Contract: rpc.ContractParams{SecType: "BILL", Currency: "USD"}, Quantity: 1,
 				LimitPrice: 100, Bond: cashSweepOrderTerms(prop)}}

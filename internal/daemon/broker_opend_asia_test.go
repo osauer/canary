@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/pkg/futu/futusim"
 )
@@ -213,9 +214,9 @@ func TestSweepAndLevellingDoNotRunUnderOpenD(t *testing.T) {
 	srv, stop := startOpenDServer(t, sim, "")
 	defer stop()
 	waitOpenDReady(t, srv)
-	policy := DefaultProtection()
-	policy.Cash.Sweep = &CashSweep{Enabled: true}
-	policy.Cash.Leveling = &CurrencyLeveling{Enabled: true}
+	policy := policyfiles.DefaultProtection()
+	policy.Cash.Sweep = &policyfiles.CashSweep{Enabled: true}
+	policy.Cash.Leveling = &policyfiles.CurrencyLeveling{Enabled: true}
 	engine := &proposalEngine{server: srv}
 	ctx := t.Context()
 	if rows, status := engine.cashSweepProposals(ctx, policy, rpc.ProtectionPolicyStatus{}, nil, nil, rpc.TradeProposalSourceFingerprints{}, srv.currentBrokerStateScope(), time.Now()); rows != nil || status != nil {
