@@ -208,3 +208,42 @@ func TestSimulatedTWSRefusedChangeKeepsTheOrderOpen(t *testing.T) {
 	}
 	d.waitStatus(sale.OrderRef, func(v rpc.OrderView) bool { return !v.Open && v.LifecycleStatus == rpc.OrderLifecycleCancelled })
 }
+
+// The broker repeats the new price in an openOrder, then refuses it with 201
+// and keeps the sale working on its old price (assumed broker behaviour). The
+// record goes back to the old price and stays open and cancellable.
+func TestSimulatedTWSChangeRefusedAfterItsEchoKeepsTheOrderOpen(t *testing.T) {
+	d := startSimDesk(t, twssim.Options{}, true)
+	limit, higher := 60.0, 61.0
+	terms := rpc.OrderPreviewParams{Action: "SELL", Contract: synaContract, Quantity: 40, OrderType: "LMT", LimitPrice: &limit, Strategy: "explicit-limit", TIF: "DAY"}
+	sale := d.previewPlace(terms)
+	d.waitStatus(sale.OrderRef, func(v rpc.OrderView) bool { return v.Status == "Submitted" && v.Remaining == 40 })
+
+	terms.LimitPrice, terms.ReplaceID = &higher, sale.OrderRef
+	preview, rerr := dispatchJSON[rpc.OrderPreviewResult](t, d.srv, rpc.MethodOrderPreview, terms)
+	if rerr != nil || preview.PreviewToken == "" {
+		t.Fatalf("preview of the change: %+v %+v", rerr, preview)
+	}
+	d.sim.ArmFault(twssim.Fault{Kind: twssim.FaultRejectAfterAck})
+	if _, rerr := dispatchJSON[rpc.OrderModifyResult](t, d.srv, rpc.MethodOrderModify, rpc.OrderModifyParams{ID: sale.OrderRef, PreviewToken: preview.PreviewToken, Origin: rpc.OrderOriginAgent}); rerr != nil {
+		t.Fatalf("order.modify: %+v", rerr)
+	}
+	v := d.waitStatus(sale.OrderRef, func(v rpc.OrderView) bool { return v.LastErrorCode == 201 })
+	if o := brokerOrder(t, d.sim, sale.ReservedOrderID); !o.Working() || o.LimitPrice != limit {
+		t.Fatalf("the sale at the broker after the refusal: %+v", o)
+	}
+	if !v.Open || v.LifecycleStatus != rpc.OrderLifecycleUnknownReconcileRequired || v.LimitPrice != limit {
+		t.Fatalf("the record of a sale the broker still works: %s", orderLine(v))
+	}
+	if _, _, err := d.srv.brokerOpenOrderInventory(t.Context(), true); err != nil {
+		t.Fatalf("open orders: %v", err)
+	}
+	v = d.waitStatus(sale.OrderRef, func(v rpc.OrderView) bool { return v.LifecycleStatus == rpc.OrderLifecycleSubmitted })
+	if !v.Open || v.LimitPrice != limit || !v.CancelEligible {
+		t.Fatalf("the record once the broker listed its open orders: %s at %g", orderLine(v), v.LimitPrice)
+	}
+	if _, rerr := dispatchJSON[rpc.OrderCancelResult](t, d.srv, rpc.MethodOrderCancel, rpc.OrderCancelParams{ID: sale.OrderRef, Origin: rpc.OrderOriginAgent}); rerr != nil {
+		t.Fatalf("order.cancel: %+v", rerr)
+	}
+	d.waitStatus(sale.OrderRef, func(v rpc.OrderView) bool { return !v.Open && v.LifecycleStatus == rpc.OrderLifecycleCancelled })
+}

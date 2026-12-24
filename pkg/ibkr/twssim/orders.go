@@ -62,7 +62,9 @@ const (
 	// its parent held untransmitted at the broker.
 	FaultRejectChild = "reject-child"
 	// FaultRejectAfterAck acknowledges the order Submitted, then rejects it
-	// with Code (default 201) and an Inactive status.
+	// with Code (default 201) and an Inactive status. A change to a working
+	// order is refused the same way after its new terms are acknowledged; the
+	// order keeps working on its old ones, and no status says so.
 	FaultRejectAfterAck = "reject-after-ack"
 	// FaultPreSubmitted acknowledges the order PreSubmitted and holds it.
 	FaultPreSubmitted = "presubmitted"
@@ -370,11 +372,19 @@ func (s *Server) transmit(o PlaceOrder, fault Fault, faulted bool) bool {
 	case faulted && fault.Kind == FaultPreSubmitted:
 		status = "PreSubmitted"
 	}
+	prior, changes := s.order(o.OrderID)
 	order := s.store(o, status)
 	s.tell(o.ClientID, openOrderFrame(order, in, b.Account(), nil), orderStatusFrame(order, 0))
 	if faulted {
 		switch fault.Kind {
 		case FaultRejectAfterAck:
+			if changes && prior.Working() {
+				b.mu.Lock()
+				b.orders[o.OrderID] = &prior
+				b.mu.Unlock()
+				s.failTo(o.ClientID, o.OrderID, codeOr(fault.Code, 201), nonEmpty(fault.Message, "Order rejected - reason:twssim refuses this change after acknowledging it"))
+				return true
+			}
 			s.setStatus(o.OrderID, "Inactive")
 			order, _ = s.order(o.OrderID)
 			if ss != nil {

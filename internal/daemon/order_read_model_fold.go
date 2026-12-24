@@ -48,9 +48,12 @@ type orderAttemptFold struct {
 	intent     orderJournalEvent
 	before     rpc.OrderView
 	beforeLast orderJournalEvent
+	seq        int // the attempt's place among the order's attempts
 	completed  bool
 	resolved   bool
 	uncertain  bool
+	unsent     bool // proven never to have reached the broker
+	refused    bool // answered by a broker rejection
 }
 
 type orderViewFold struct {
@@ -59,6 +62,7 @@ type orderViewFold struct {
 	attempts           map[string]*orderAttemptFold
 	terminal           bool
 	definitiveTerminal bool
+	worked             bool // the broker has reported the order working
 }
 
 func (f *orderViewFold) merge(ev orderJournalEvent) {
@@ -93,8 +97,18 @@ func (f *orderViewFold) merge(ev orderJournalEvent) {
 		return
 	}
 
+	if len(f.attempts) > 0 && (ev.Type == orderJournalEventPreviewed || ev.Type == orderJournalEventTokenConfirmed) {
+		// Reviewing a change sends nothing: an order already sent keeps its
+		// terms until the change is requested.
+		terms := f.view
+		mergeOrderJournalEventIntoView(&f.view, ev)
+		restoreOrderTerms(&f.view, terms)
+		f.last = ev
+		return
+	}
+
 	if orderJournalEventStartsAttempt(ev) {
-		attempt := &orderAttemptFold{action: ev.ActionKind, intent: ev, before: f.view, beforeLast: f.last}
+		attempt := &orderAttemptFold{action: ev.ActionKind, intent: ev, before: f.view, beforeLast: f.last, seq: len(f.attempts)}
 		f.attempts[ev.AttemptID] = attempt
 		mergeOrderJournalEventIntoView(&f.view, ev)
 		f.last = ev
@@ -106,7 +120,7 @@ func (f *orderViewFold) merge(ev orderJournalEvent) {
 		if attempt == nil {
 			// A typed outcome without its staged half is corrupted/incomplete
 			// evidence. Keep it conservative instead of guessing an action.
-			attempt = &orderAttemptFold{action: ev.ActionKind, before: f.view, beforeLast: f.last, uncertain: true}
+			attempt = &orderAttemptFold{action: ev.ActionKind, before: f.view, beforeLast: f.last, seq: len(f.attempts), uncertain: true}
 			f.attempts[ev.AttemptID] = attempt
 		}
 		if attempt.action != ev.ActionKind {
@@ -131,7 +145,7 @@ func (f *orderViewFold) merge(ev orderJournalEvent) {
 		}
 		switch ev.SendDisposition {
 		case ibkrlib.SendDispositionDefinitelyUnsent:
-			attempt.resolved = true
+			attempt.resolved, attempt.unsent = true, true
 			if attempt.action == corestore.ActionPlace || attempt.action == corestore.ActionExercise {
 				mergeOrderJournalEventIntoView(&f.view, ev)
 				f.view.SendState = orderSendStateTerminal
@@ -159,11 +173,18 @@ func (f *orderViewFold) merge(ev orderJournalEvent) {
 
 	if attempt := f.refusedChange(ev); attempt != nil {
 		// The broker refused a change or a cancel, not the working order. The
-		// order needs a check and stays open for what the broker says next.
+		// order needs a check and stays open, on the terms it had before the
+		// change, for what the broker says next.
+		terms := f.view
+		if attempt.action == corestore.ActionModify && !attempt.refused {
+			terms = attempt.before
+		}
 		f.view.LastEvent = attempt.intent.Type
 		mergeOrderJournalEventIntoView(&f.view, ev)
+		// The journaled error can carry the refused terms.
+		restoreOrderTerms(&f.view, terms)
 		f.last = ev
-		attempt.resolved = true
+		attempt.resolved, attempt.refused = true, true
 		return
 	}
 	mergeOrderJournalEventIntoView(&f.view, ev)
@@ -180,6 +201,9 @@ func (f *orderViewFold) merge(ev orderJournalEvent) {
 		}
 		return
 	}
+	if ev.Type == orderJournalEventBrokerAcknowledged || ev.Type == orderJournalEventStatusUpdated {
+		f.worked = true
+	}
 	if ev.Type == orderJournalEventBrokerAcknowledged {
 		f.resolveAttempts(corestore.ActionPlace)
 		f.resolveMatchingModifyAttempt(ev)
@@ -190,26 +214,37 @@ func (f *orderViewFold) merge(ev orderJournalEvent) {
 	}
 }
 
-// refusedChange returns the change or cancel a broker rejection answers: one
-// under way on an order the broker had acknowledged, the latest when there are
-// several. Any other rejection is the order's own.
+// refusedChange returns the change or cancel a broker rejection answers: the
+// latest one sent for an order the broker had reported working. The broker can
+// repeat a change's new terms in an openOrder and refuse it afterwards, so an
+// acknowledged change counts too. A rejection code alone never ends such an
+// order; a final status, a cancellation or its absence from the broker's list
+// of open orders does. Any other rejection is the order's own.
 func (f *orderViewFold) refusedChange(ev orderJournalEvent) *orderAttemptFold {
-	if ev.Type != orderJournalEventBrokerError || mapBrokerErrorLifecycleStatus(ev.ErrorCode, ev.Status) != rpc.OrderLifecycleRejected {
+	if !f.worked || ev.Type != orderJournalEventBrokerError || mapBrokerErrorLifecycleStatus(ev.ErrorCode, ev.Status) != rpc.OrderLifecycleRejected {
 		return nil
 	}
 	var latest *orderAttemptFold
 	for _, attempt := range f.attempts {
 		switch attempt.action {
 		case corestore.ActionModify, corestore.ActionCancel, corestore.ActionSmokeCleanup:
-			if attempt.resolved || attempt.before.SendState != orderSendStateBrokerAcknowledged {
-				continue
-			}
-			if latest == nil || attempt.intent.At.After(latest.intent.At) || attempt.intent.At.Equal(latest.intent.At) && attempt.intent.AttemptID > latest.intent.AttemptID {
+			if !attempt.unsent && (latest == nil || attempt.seq > latest.seq) {
 				latest = attempt
 			}
 		}
 	}
 	return latest
+}
+
+// restoreOrderTerms puts back an order's terms after an event that named terms
+// the order does not have. Fills that arrived in between stay.
+func restoreOrderTerms(view *rpc.OrderView, before rpc.OrderView) {
+	view.OrderType, view.TIF, view.OpenClose = before.OrderType, before.TIF, before.OpenClose
+	view.Quantity, view.LimitPrice, view.FixedStopPrice = before.Quantity, before.LimitPrice, before.FixedStopPrice
+	view.Trail = cloneTrailSpec(before.Trail)
+	view.TriggerMethod, view.OutsideRTH = before.TriggerMethod, before.OutsideRTH
+	view.AdaptivePriority, view.AlgoStrategy, view.AlgoKnown = before.AdaptivePriority, before.AlgoStrategy, before.AlgoKnown
+	view.Remaining = max(0, before.Remaining-(view.Filled-before.Filled))
 }
 
 func (f *orderViewFold) resolveMatchingModifyAttempt(ack orderJournalEvent) {

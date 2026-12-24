@@ -5,11 +5,13 @@ package daemon
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/rpc"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 // The broker can answer before the local send returns, so its error is
@@ -117,5 +119,81 @@ func TestARefusedChangeDoesNotCloseTheWorkingOrder(t *testing.T) {
 	refused.ErrorCode, refused.Status = 201, "Rejected"
 	if got := read(t, event(orderJournalEventSendAttempted, "a", corestore.ActionPlace), event(orderJournalEventSendCompleted, "a", corestore.ActionPlace), refused); got.Open || got.LifecycleStatus != rpc.OrderLifecycleRejected {
 		t.Fatalf("a refused new order: open=%v %s, want closed, rejected", got.Open, got.LifecycleStatus)
+	}
+}
+
+// The broker can repeat a change's new terms in an openOrder and refuse the
+// change afterwards. The order it had reported working stays open on its old
+// terms, however often the refusal is repeated, and ends only on the broker's
+// final status. A rejection with no change sent ends the order.
+func TestAChangeRefusedAfterItsEchoKeepsTheOrderOpen(t *testing.T) {
+	t.Parallel()
+	base := time.Date(2026, 12, 1, 15, 0, 0, 0, time.UTC)
+	event := func(kind, attempt string, action corestore.ActionKind, quantity, limit float64) orderJournalEvent {
+		return orderJournalEvent{Type: kind, OrderRef: "ref1", ReservedOrderID: 42, ClientID: 15, Account: "U1234567", Endpoint: "127.0.0.1:4001", Mode: "live",
+			Symbol: "SYNA", SecType: "STK", ConID: 900001, Action: "SELL", OrderType: "LMT", TIF: "GTC", Quantity: quantity, LimitPrice: limit, AttemptID: attempt, ActionKind: action}
+	}
+	working := func(quantity, limit float64) orderJournalEvent {
+		e := event(orderJournalEventBrokerAcknowledged, "", "", quantity, limit)
+		e.Status, e.Remaining, e.SendState = "Submitted", quantity, orderSendStateBrokerAcknowledged
+		return e
+	}
+	status := func(name string) orderJournalEvent {
+		e := event(orderJournalEventStatusUpdated, "", "", 0, 0)
+		e.Status = name
+		return e
+	}
+	refused := event(orderJournalEventBrokerError, "", "", 60, 51) // a rejection may name the terms it refuses
+	refused.ErrorCode, refused.Status, refused.Message = 201, "Rejected", "broker error"
+	ownRefusal := refused
+	ownRefusal.Quantity, ownRefusal.LimitPrice = 100, 50
+	place := []orderJournalEvent{event(orderJournalEventSendAttempted, "a", corestore.ActionPlace, 100, 50), event(orderJournalEventSendCompleted, "a", corestore.ActionPlace, 100, 50), working(100, 50)}
+	review := []orderJournalEvent{event(orderJournalEventPreviewed, "", corestore.ActionPlace, 60, 51), event(orderJournalEventTokenConfirmed, "", corestore.ActionModify, 60, 51)}
+	change := []orderJournalEvent{review[0], review[1], event(orderJournalEventModifyRequested, "b", corestore.ActionModify, 60, 51), event(orderJournalEventSendCompleted, "b", corestore.ActionModify, 60, 51)}
+	unsent := event(orderJournalEventSendError, "b", corestore.ActionModify, 60, 51)
+	unsent.SendDisposition = ibkrlib.SendDispositionDefinitelyUnsent
+	partial := status("Submitted")
+	partial.Filled, partial.Remaining = 10, 50
+
+	for _, tc := range []struct {
+		name      string
+		events    []orderJournalEvent
+		open      bool
+		lifecycle string
+		limit     float64
+		remaining float64
+	}{
+		{"echo then refusal", slices.Concat(place, change, []orderJournalEvent{working(60, 51), refused}), true, rpc.OrderLifecycleUnknownReconcileRequired, 50, 100},
+		{"repeated refusal", slices.Concat(place, change, []orderJournalEvent{working(60, 51), refused, refused}), true, rpc.OrderLifecycleUnknownReconcileRequired, 50, 100},
+		{"a fill in between stays", slices.Concat(place, change, []orderJournalEvent{working(60, 51), partial, refused}), true, rpc.OrderLifecycleUnknownReconcileRequired, 50, 90},
+		{"then reported working", slices.Concat(place, change, []orderJournalEvent{working(60, 51), refused, working(100, 50)}), true, rpc.OrderLifecycleSubmitted, 50, 100},
+		{"then cancelled", slices.Concat(place, change, []orderJournalEvent{working(60, 51), refused, status("Cancelled")}), false, rpc.OrderLifecycleCancelled, 50, 100},
+		{"then no longer listed", slices.Concat(place, change, []orderJournalEvent{working(60, 51), refused, event(orderJournalEventReconciledAbsent, "", "", 0, 0)}), false, rpc.OrderLifecycleClosedReconciled, 50, 100},
+		{"a status before the next openOrder", slices.Concat(place, change, []orderJournalEvent{refused, status("Submitted")}), true, rpc.OrderLifecycleSubmitted, 50, 100},
+		{"no change sent", slices.Concat(place, []orderJournalEvent{ownRefusal}), false, rpc.OrderLifecycleRejected, 50, 100},
+		{"only reviewed", slices.Concat(place, review), true, rpc.OrderLifecycleSubmitted, 50, 100},
+		{"never left", slices.Concat(place, change[:3], []orderJournalEvent{unsent}), true, rpc.OrderLifecycleSubmitted, 50, 100},
+		{"the change never left", slices.Concat(place, change[:3], []orderJournalEvent{unsent, ownRefusal}), false, rpc.OrderLifecycleRejected, 50, 100},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			state := newOrderReadState(nil)
+			for i := range tc.events {
+				tc.events[i].At = base.Add(time.Duration(i) * time.Second)
+				next, ok := state.apply(tc.events[i : i+1])
+				if !ok {
+					next = newOrderReadState(tc.events[:i+1])
+				}
+				state = next
+			}
+			for how, views := range map[string][]rpc.OrderView{"whole": buildOrderViews(tc.events), "appended": state.views} {
+				if len(views) != 1 {
+					t.Fatalf("%s: %d orders, want 1", how, len(views))
+				}
+				v := views[0]
+				if v.Open != tc.open || v.LifecycleStatus != tc.lifecycle || v.LimitPrice != tc.limit || v.Quantity != 100 || v.Remaining != tc.remaining {
+					t.Errorf("%s: open=%v %s limit %g quantity %g remaining %g; want open=%v %s %g 100 %g", how, v.Open, v.LifecycleStatus, v.LimitPrice, v.Quantity, v.Remaining, tc.open, tc.lifecycle, tc.limit, tc.remaining)
+				}
+			}
+		})
 	}
 }
