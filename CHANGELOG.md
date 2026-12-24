@@ -2,6 +2,21 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
+## v4.6.3 — 2026-12-24 22:10 CET
+
+### What's new
+
+- This release closes two security gaps. If you use the paired app (`canary app`), or if your own Go program sends paper orders through `pkg/ibkr`, update now. Restart the app after the update.
+
+### Security
+
+- A web page open in a browser on the machine that runs `canary app` could reach the app's local controls, start a pairing and so pair a device of its own. A page served from another port of the same machine could also act with an existing pairing, order actions included. This affects every release since v1.7.0, the first with the app. The local controls now answer only requests addressed to `localhost` or the machine's own IP address that do not come from another website's page, and every other route that changes something refuses requests from another site or port. After the update, look through your paired devices with `canary app devices`. If one is not yours, stop the app, move its folder (`~/.local/state/ibkr/app`) away and start it again: that removes every device and the app's alert settings, and you pair your own phone anew. A script that calls these controls by the machine's name must use `localhost` or an IP address.
+- The paper-order methods of the Go library `pkg/ibkr` relied on the account name the calling program gave. Connected to a live login, they could send a live order, also in a build without trading. They now check which accounts the login holds and send nothing unless all of them are paper accounts and the named one is among them. This affects every release since v1.7.0. Canary's own daemon checks the connected account separately and was not affected.
+
+### Fixed
+
+- The daemon wrote about 10 MB to a temporary file two or three times a minute when it read its record of past proposals. It no longer does. What is stored has not changed.
+
 ## v4.6.2 — 2026-12-24 10:15 CET
 
 ### What's new
