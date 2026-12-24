@@ -115,7 +115,7 @@ func (s *Server) handleOrdersHistory(_ context.Context, req *rpc.Request) (*rpc.
 		if !orderViewMatchesBrokerScope(view, scope) {
 			continue
 		}
-		events := eventsByKey[orderViewKey(view)]
+		events := eventsByKey.events(orderViewKey(view))
 		if len(events) == 0 {
 			continue
 		}
@@ -412,15 +412,7 @@ func (s *Server) loadOrderViews() ([]rpc.OrderView, map[string][]rpc.OrderEvent,
 	if err != nil {
 		return nil, nil, err
 	}
-	events := make(map[string][]rpc.OrderEvent, len(projection.eventsByKey))
-	for key, retained := range projection.eventsByKey {
-		rows := slices.Clone(retained)
-		for i := range rows {
-			rows[i].Trail = cloneTrailSpec(rows[i].Trail)
-		}
-		events[key] = rows
-	}
-	return projection.viewsAt(s.orderNow()), events, nil
+	return projection.viewsAt(s.orderNow()), projection.eventsByKey.all(), nil
 }
 
 func (s *Server) loadOrderViewsReconciled(ctx context.Context) ([]rpc.OrderView, map[string][]rpc.OrderEvent, error) {
@@ -831,7 +823,7 @@ func positionViewMatchesOrderView(row rpc.PositionView, view rpc.OrderView) bool
 // for the next snapshot sweep, and works even while disconnected. The state
 // is local calendar inference, never broker-confirmed: rows are closed for
 // display and duplicate-suppression but stay cancel-ineligible.
-func inferDayOrderExpiry(views []rpc.OrderView, eventsByKey map[string][]rpc.OrderEvent, now time.Time) {
+func inferDayOrderExpiry(views []rpc.OrderView, eventsByKey orderEventRows, now time.Time) {
 	cal := marketcal.New()
 	for i := range views {
 		view := &views[i]
@@ -858,10 +850,10 @@ func inferDayOrderExpiry(views []rpc.OrderView, eventsByKey map[string][]rpc.Ord
 	}
 }
 
-func orderViewPlacedAt(view rpc.OrderView, eventsByKey map[string][]rpc.OrderEvent) time.Time {
+func orderViewPlacedAt(view rpc.OrderView, eventsByKey orderEventRows) time.Time {
 	if view.OrderRef != "" {
 		if events := eventsByKey["ref:"+view.OrderRef]; len(events) > 0 {
-			return events[0].At
+			return events[0].at
 		}
 	}
 	return view.UpdatedAt

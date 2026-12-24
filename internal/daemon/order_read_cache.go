@@ -26,7 +26,7 @@ type orderReadCache struct {
 	// and authority epoch the cache read them in: a newer journal decodes
 	// only what was appended since, never the whole journal again (a broker
 	// order frame appends one event and the next frame reads the journal).
-	events    []orderJournalEvent
+	events    []timedRow[orderJournalEvent]
 	eventsSeq int64
 	epoch     string
 	// state is the fold of events, kept so appended events fold into their
@@ -36,7 +36,7 @@ type orderReadCache struct {
 
 type orderReadProjection struct {
 	views       []rpc.OrderView
-	eventsByKey map[string][]rpc.OrderEvent
+	eventsByKey orderEventRows
 	lastEvent   string
 }
 
@@ -68,7 +68,7 @@ func (s *Server) loadOrderReadProjection() (*orderReadProjection, error) {
 			}
 		}
 		if !reuse {
-			var events, added []orderJournalEvent
+			var added []orderJournalEvent
 			incremental := c.store == store && c.epoch == before.AuthorityEpoch && c.events != nil && c.state != nil
 			if incremental {
 				// The journal is append-only within one authority epoch.
@@ -77,15 +77,19 @@ func (s *Server) loadOrderReadProjection() (*orderReadProjection, error) {
 				if err != nil {
 					return nil, err
 				}
-				events = append(c.events, added...)
-				c.events, c.eventsSeq = events, seq
+				for _, ev := range added {
+					c.events = appendJournalRow(c.events, ev)
+				}
+				c.eventsSeq = seq
 			} else {
-				all, seq, err := s.orders.orderJournal.loadEventsAfter(0)
+				rows := []timedRow[orderJournalEvent]{}
+				seq, err := s.orders.orderJournal.eachEventAfter(0, func(ev orderJournalEvent) {
+					rows = appendJournalRow(rows, ev)
+				})
 				if err != nil {
 					return nil, err
 				}
-				events = all
-				c.events, c.eventsSeq, c.epoch = all, seq, before.AuthorityEpoch
+				c.events, c.eventsSeq, c.epoch = rows, seq, before.AuthorityEpoch
 			}
 			after, err := store.AuthorityHead(ctx)
 			if err != nil {
@@ -110,12 +114,12 @@ func (s *Server) loadOrderReadProjection() (*orderReadProjection, error) {
 				next, ok = c.state.apply(added)
 			}
 			if !ok {
-				next = newOrderReadState(events)
+				next = newOrderReadState(journalEventsOf(c.events))
 			}
 			c.state = next
 			c.projection = &orderReadProjection{views: next.views, eventsByKey: next.eventsBy}
-			if len(events) > 0 {
-				last := events[len(events)-1]
+			if len(c.events) > 0 {
+				last := journalEventOf(c.events[len(c.events)-1])
 				if !last.At.IsZero() {
 					c.projection.lastEvent = fmt.Sprintf("%s %s at %s", last.Type, orderJournalEventLabel(last), last.At.Format(time.RFC3339))
 				}

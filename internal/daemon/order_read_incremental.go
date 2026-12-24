@@ -32,7 +32,7 @@ type orderReadState struct {
 	byKey      map[string]int
 	linked     map[string]bool
 	views      []rpc.OrderView
-	eventsBy   map[string][]rpc.OrderEvent
+	eventsBy   orderEventRows
 	// copied marks the folds an apply has copied for itself.
 	copied map[string]bool
 }
@@ -184,7 +184,7 @@ func (st *orderReadState) apply(added []orderJournalEvent) (*orderReadState, boo
 			return nil, false
 		}
 		touched[key] = true
-		next.eventsBy[key] = append(slices.Clip(next.eventsBy[key]), orderEventFromJournal(ev))
+		next.eventsBy[key] = appendOrderEventRow(slices.Clip(next.eventsBy[key]), ev)
 		pending := next.foldFor(key)
 		pending.merge(ev)
 	}
