@@ -1809,6 +1809,10 @@ func (c *Connection) withTransport(allowDuringPause bool, fn func() error) error
 // behind a paused transport.
 var errOutboundSessionEnded = fmt.Errorf("%w: broker session ended while the send waited for the transport", ErrIBKRUnavailable)
 
+// errRateLimiterStopped ends a request whose session ended before its result.
+// It says nothing about whether a send was written (SendDispositionOf does).
+var errRateLimiterStopped = fmt.Errorf("%w: rate limiter stopped", ErrIBKRUnavailable)
+
 // withSessionTransport is withTransport for a send admitted while the
 // outbound session generation was admitted's. A paused transport resumes
 // only when this Connection reconnects, and the daemon redials on a new
