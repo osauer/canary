@@ -17,7 +17,28 @@ if [[ -z "$payload" ]]; then
   exit 0
 fi
 
-# Fast path: if the raw JSON payload cannot spell or glob-expand to `canary` or
+# The host names the working directory and the transcript file beside the tool
+# input. Neither runs anything, so a directory named after the product must not
+# count as a mention of the CLI. Take the payload's leading plain members one
+# by one and leave out those two; the first object, array or escaped string
+# (the tool input at the latest) ends the walk, and everything from there on is
+# judged as it stands.
+member_re='^[[:space:]]*"([^"\]*)"[[:space:]]*:[[:space:]]*("[^"\]*"|[-+.0-9A-Za-z]+)[[:space:]]*,'
+judged="$payload"
+if [[ "$payload" =~ ^[[:space:]]*\{ ]]; then
+  judged=''
+  rest="${payload:${#BASH_REMATCH[0]}}"
+  while [[ "$rest" =~ $member_re ]]; do
+    rest="${rest:${#BASH_REMATCH[0]}}"
+    case "${BASH_REMATCH[1]}" in
+      cwd | transcript_path) ;;
+      *) judged+="${BASH_REMATCH[0]}" ;;
+    esac
+  done
+  judged+="$rest"
+fi
+
+# Fast path: if what is left cannot spell or glob-expand to `canary` or
 # `ibkr` (including JSON-escaped newlines `\n` or `\uXXXX`) and contains no
 # ANSI-C `$'` string, no Canary command can run.
 g='([][\\"'\''*{},'$'\n'']|\\[nrt])*'
@@ -32,7 +53,7 @@ for cli_name in canary ibkr; do
   done
   reach_re+="${reach_re:+|}$part"
 done
-if [[ ! "$payload" =~ $reach_re && "$payload" != *"\$'"* && "$payload" != *'\u'* ]]; then
+if [[ ! "$judged" =~ $reach_re && "$judged" != *"\$'"* && "$judged" != *'\u'* ]]; then
   exit 0
 fi
 

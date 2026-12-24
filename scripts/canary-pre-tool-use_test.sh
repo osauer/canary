@@ -88,7 +88,51 @@ run_case() {
       return
     fi
   fi
+  # Every refused command stays refused where no binary is installed, in the
+  # payload a host sends from a directory named after the product.
+  if [[ "$want" == 2 && -n "$bare_home" ]]; then
+    bare_hook "$(host_payload "$(printf '%s' "$cmd" | jq -Rs .)")"
+    if [[ "$bare_got" != 2 ]]; then
+      echo "FAIL $name: exit $bare_got without a binary, want 2 (cmd: ${cmd:0:120})" >&2
+      fails=$((fails + 1))
+      return
+    fi
+  fi
   echo "ok   $name"
+}
+
+# The bare rows run the shim on a machine without a Canary binary. The two
+# system paths it also looks in cannot be hidden, so there they are skipped.
+bare_home="$work/bare-home"
+mkdir -p "$bare_home"
+if [[ -x /opt/homebrew/bin/canary || -x /usr/local/bin/canary ]]; then
+  echo "note: a system-wide canary is installed; the rows without a binary are skipped"
+  bare_home=""
+fi
+
+# host_payload COMMAND_JSON is a PreToolUse payload as a host sends it from a
+# checkout named after the product.
+host_payload() {
+  printf '%s' '{"session_id":"s","transcript_path":"/home/dev/.agent/projects/-home-dev-canary/s.jsonl","cwd":"/home/dev/canary","permission_mode":"default","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":'"$1"',"description":"x"},"tool_use_id":"t"}'
+}
+
+# bare_hook PAYLOAD sets bare_got to the hook's exit code with no binary.
+bare_hook() {
+  printf '%s' "$1" | env -i HOME="$bare_home" PATH=/usr/bin:/bin bash "$hook" >/dev/null 2>"$work/stderr-bare"
+  bare_got=$?
+}
+
+# run_bare_case NAME WANT PAYLOAD feeds a raw tool payload with no binary.
+run_bare_case() {
+  [[ -n "$bare_home" ]] || return 0
+  bare_hook "$3"
+  if [[ "$bare_got" != "$2" ]]; then
+    echo "FAIL $1: exit $bare_got without a binary, want $2 (payload: ${3:0:160})" >&2
+    sed 's/^/  stderr: /' "$work/stderr-bare" >&2
+    fails=$((fails + 1))
+    return
+  fi
+  echo "ok   $1"
 }
 
 # run_payload_case NAME WANT PAYLOAD feeds a raw tool payload.
@@ -467,6 +511,29 @@ run_payload_case payload-argv-shell-read 0 '{"tool_input":{"command":["bash","-l
 run_payload_case payload-argv-shell-composed 2 '{"tool_input":{"command":["/bin/zsh","-c","canary staging off; true"]}}'
 run_payload_case payload-argv-write 2 '{"tool_input":{"command":["canary","settings","set","trading.freeze=false"]}}'
 run_payload_case payload-other 0 '{"tool_input":{"command":"ls -la"}}'
+
+# Without a binary the shim refuses what may reach the CLI, judged by the tool
+# input: the directory and the transcript a host names beside it run nothing.
+run_bare_case bare-ls-in-canary 0 "$(host_payload '"ls -la"')"
+run_bare_case bare-make-in-canary 0 "$(host_payload '"make build"')"
+run_bare_case bare-spaced-members 0 '{ "cwd" : "/home/dev/canary" , "transcript_path" : "/x/canary/y.jsonl", "tool_input" : { "command" : "ls" } }'
+run_bare_case bare-canary-read 2 "$(host_payload '"canary status --json"')"
+run_bare_case bare-canary-path 2 "$(host_payload '"/home/dev/canary/bin/canary status"')"
+run_bare_case bare-glob 2 "$(host_payload '"/home/dev/bin/can?ry status"')"
+run_bare_case bare-bracket 2 "$(host_payload '"/home/dev/bin/[c]anary status"')"
+run_bare_case bare-split-quotes 2 "$(host_payload '"ca\"na\"ry status"')"
+run_bare_case bare-line-continuation 2 "$(host_payload '"can\\\nary status"')"
+run_bare_case bare-unicode-escape 2 "$(host_payload '"\u0063anary status"')"
+run_bare_case bare-ansi-c 2 "$(host_payload '"$'"'"'\\x63anary'"'"' status"')"
+# Text inside the command that imitates the two members is still command text.
+run_bare_case bare-forged-member 2 "$(host_payload '"echo \"cwd\":\"canary status\""')"
+run_bare_case bare-forged-member-shell 2 '{"tool_input":{"command":"x=\"cwd\": \"; canary status; \""},"cwd":"/x"}'
+# A member of that name inside the tool input belongs to the tool.
+run_bare_case bare-tool-input-cwd 2 '{"cwd":"/x","tool_input":{"cwd":"canary","command":"ls"}}'
+run_payload_case payload-tool-input-cwd-only 2 '{"cwd":"/home/dev/canary","tool_input":{"cwd":"canary daemon wipe"}}'
+# A payload the shim cannot take apart is judged whole.
+run_bare_case bare-malformed 2 '{"cwd":"/x","tool_input":{"command":"canary order status'
+run_bare_case bare-escaped-key 2 '{"\u0063wd":"/home/dev/canary","tool_input":{"command":"ls"}}'
 
 # A command line too long to judge in time is refused when it names the CLI;
 # the scan is linear, so a long line that does not stays fast.
