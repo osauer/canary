@@ -183,28 +183,23 @@ func (c *Connector) Fills(ctx context.Context, refresh bool) ([]Fill, error) {
 	return out, nil
 }
 
-// marketZones is the time zone of each trade market that has one. The markets
-// left out (the general futures market, crypto, event contracts) trade in no
-// single zone.
+// marketZones is the time zone of each trade market whose own is known. Futures
+// markets, simulated ones included, crypto and event contracts are left out.
 var marketZones = map[trdcommon.TrdMarket]string{
-	trdcommon.TrdMarket_TrdMarket_HK:                  "Asia/Hong_Kong",
-	trdcommon.TrdMarket_TrdMarket_US:                  "America/New_York",
-	trdcommon.TrdMarket_TrdMarket_CN:                  "Asia/Shanghai",
-	trdcommon.TrdMarket_TrdMarket_HKCC:                "Asia/Shanghai",
-	trdcommon.TrdMarket_TrdMarket_SG:                  "Asia/Singapore",
-	trdcommon.TrdMarket_TrdMarket_AU:                  "Australia/Sydney",
-	trdcommon.TrdMarket_TrdMarket_JP:                  "Asia/Tokyo",
-	trdcommon.TrdMarket_TrdMarket_MY:                  "Asia/Kuala_Lumpur",
-	trdcommon.TrdMarket_TrdMarket_CA:                  "America/Toronto",
-	trdcommon.TrdMarket_TrdMarket_Futures_Simulate_HK: "Asia/Hong_Kong",
-	trdcommon.TrdMarket_TrdMarket_Futures_Simulate_US: "America/New_York",
-	trdcommon.TrdMarket_TrdMarket_Futures_Simulate_SG: "Asia/Singapore",
-	trdcommon.TrdMarket_TrdMarket_Futures_Simulate_JP: "Asia/Tokyo",
-	trdcommon.TrdMarket_TrdMarket_HK_Fund:             "Asia/Hong_Kong",
-	trdcommon.TrdMarket_TrdMarket_US_Fund:             "America/New_York",
-	trdcommon.TrdMarket_TrdMarket_SG_Fund:             "Asia/Singapore",
-	trdcommon.TrdMarket_TrdMarket_MY_Fund:             "Asia/Kuala_Lumpur",
-	trdcommon.TrdMarket_TrdMarket_JP_Fund:             "Asia/Tokyo",
+	trdcommon.TrdMarket_TrdMarket_HK:      "Asia/Hong_Kong",
+	trdcommon.TrdMarket_TrdMarket_US:      "America/New_York",
+	trdcommon.TrdMarket_TrdMarket_CN:      "Asia/Shanghai",
+	trdcommon.TrdMarket_TrdMarket_HKCC:    "Asia/Shanghai",
+	trdcommon.TrdMarket_TrdMarket_SG:      "Asia/Singapore",
+	trdcommon.TrdMarket_TrdMarket_AU:      "Australia/Sydney",
+	trdcommon.TrdMarket_TrdMarket_JP:      "Asia/Tokyo",
+	trdcommon.TrdMarket_TrdMarket_MY:      "Asia/Kuala_Lumpur",
+	trdcommon.TrdMarket_TrdMarket_CA:      "America/Toronto",
+	trdcommon.TrdMarket_TrdMarket_HK_Fund: "Asia/Hong_Kong",
+	trdcommon.TrdMarket_TrdMarket_US_Fund: "America/New_York",
+	trdcommon.TrdMarket_TrdMarket_SG_Fund: "Asia/Singapore",
+	trdcommon.TrdMarket_TrdMarket_MY_Fund: "Asia/Kuala_Lumpur",
+	trdcommon.TrdMarket_TrdMarket_JP_Fund: "Asia/Tokyo",
 }
 
 // historyWindows is the window between two instants for each header, in the

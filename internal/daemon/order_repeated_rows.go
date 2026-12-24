@@ -6,6 +6,7 @@ package daemon
 import (
 	"iter"
 	"reflect"
+	"slices"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -66,8 +67,8 @@ func (r orderJournalRows) all() iter.Seq[orderJournalEvent] {
 // backward yields the events from the latest to the first.
 func (r orderJournalRows) backward() iter.Seq[orderJournalEvent] {
 	return func(yield func(orderJournalEvent) bool) {
-		for i := len(r) - 1; i >= 0; i-- {
-			if !yield(journalEventOf(r[i])) {
+		for _, row := range slices.Backward(r) {
+			if !yield(journalEventOf(row)) {
 				return
 			}
 		}

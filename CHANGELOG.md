@@ -17,6 +17,7 @@ All notable changes to this project are documented here. The project adheres to 
 - An account amount that IBKR did not send is `null` in `canary account --json` and in the MCP tool `canary_account`; it was `0`. A real zero is still `0`.
 - MCP tools refuse an argument they do not document and name the ones they accept; before, they ignored it.
 - Raising an order you entered in TWS with `canary order tws-modify` must now pass your order limits, the drawdown brake and the mandate, like an order placed through Canary; before, only the quantity was limited. A change that keeps or lowers the value left to fill is not affected.
+- In a staging review (`canary_staging_order`), the broker's own words, such as the reason it gives for refusing an order, are now under `untrusted_broker_text`; they were inside `what_if`. Canary's own warnings and the figures stay where they were.
 - `canary app devices prune` now asks for confirmation when an AI coding assistant runs it, because it removes paired phones.
 - The Go module is `github.com/osauer/canary/v5`. Some declarations in `pkg/ibkr`, `pkg/futu` and the two simulators changed; the page above has the list.
 

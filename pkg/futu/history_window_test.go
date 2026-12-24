@@ -23,7 +23,7 @@ func TestHistoryWindowsNeedAKnownZone(t *testing.T) {
 			t.Errorf("%s: %v", market, err)
 		}
 	}
-	for _, market := range []trdcommon.TrdMarket{trdcommon.TrdMarket_TrdMarket_Futures, trdcommon.TrdMarket_TrdMarket_Crypto, 9999} {
+	for _, market := range []trdcommon.TrdMarket{trdcommon.TrdMarket_TrdMarket_Futures, trdcommon.TrdMarket_TrdMarket_Futures_Simulate_US, trdcommon.TrdMarket_TrdMarket_Crypto, 9999} {
 		if _, err := historyWindows(header(market), at, time.Time{}); err == nil || !strings.Contains(err.Error(), "time zone") {
 			t.Errorf("%s: err = %v, want a time zone refusal", market, err)
 		}

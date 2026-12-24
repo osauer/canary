@@ -16,8 +16,7 @@ import (
 func TestAnAccountAmountTheBrokerDidNotSendIsNull(t *testing.T) {
 	typ, fields := reflect.TypeFor[AccountResult](), reflect.TypeFor[AccountFieldAvailability]()
 	amounts := 0
-	for i := range typ.NumField() {
-		f := typ.Field(i)
+	for f := range typ.Fields() {
 		if f.Type.Kind() != reflect.Float64 {
 			continue
 		}
