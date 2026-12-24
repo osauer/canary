@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
+## v4.6.2 — 2026-12-24 10:15 CET
+
+### What's new
+
+- Canary starts much faster if you have set up IBKR's Flex reports and collected many of them. Every start reads all stored reports before Canary answers, and that step now takes a fraction of the time and needs less memory. What is read from the reports has not changed.
+
+### Fixed
+
+- The daemon's start grew slower with every Flex report it kept, and could take most of a minute with several hundred reports stored.
+
 ## v4.6.1 — 2026-12-24 09:10 CET
 
 ### What's new
