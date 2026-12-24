@@ -2,6 +2,38 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
+## v5.0.0 — 2026-12-24 13:30 CET
+
+### What's new
+
+- Version 5 closes gaps in how Canary tracks, limits and explains orders, and uses less memory and disk. Commands, configuration, policy files and stored state stay as they are, and you can go back to v4.6.2. [Moving from v4 to v5](https://osauer.dev/canary/docs/reference/releases.html#moving-from-v4-to-v5) lists what can affect a script, an AI assistant or a Go program.
+- A refused order now says why in a form a program can read. Beside the message there is a reason, such as `preview_token_expired` or `broker_session_changed`, and the list of checks that refused it. The code `trading_disabled` stays.
+- With `--json`, every failure is one JSON object on standard error: wrong flags, an unknown command and a daemon that cannot be reached included. Only `canary app` still reports failures as text. The exit codes are unchanged.
+- The daemon uses less memory and writes less to disk. Readers of the order history share it instead of copying it, alert records are saved when an alert changes and otherwise every five minutes, and a start no longer holds the whole decision history in memory. Nothing stored was removed.
+- An AI assistant asks for the Model Context Protocol version it speaks, 2025-03-26 or 2025-06-18, and gets it. Tool descriptions say more clearly which of two similar tools to use, and the `desk` profile gets instructions for the tools it has.
+
+### Changed
+
+- An account amount that IBKR did not send is `null` in `canary account --json` and in the MCP tool `canary_account`; it was `0`. A real zero is still `0`.
+- MCP tools refuse an argument they do not document and name the ones they accept; before, they ignored it.
+- Raising an order you entered in TWS with `canary order tws-modify` must now pass your order limits, the drawdown brake and the mandate, like an order placed through Canary; before, only the quantity was limited. A change that keeps or lowers the value left to fill is not affected.
+- `canary app devices prune` now asks for confirmation when an AI coding assistant runs it, because it removes paired phones.
+- The Go module is `github.com/osauer/canary/v5`. Some declarations in `pkg/ibkr`, `pkg/futu` and the two simulators changed; the page above has the list.
+
+### Fixed
+
+- If IBKR confirmed a change to a working order and then refused it, Canary could show the order as rejected and closed although it was still working. It then left the list of open orders and could not be cancelled from Canary. The order now stays open on its old terms and is shown as `unknown_reconcile_required` until IBKR reports its state.
+- Previewing a change to a working order showed the new price and quantity as if they were already in force. The order now keeps its terms until the change is sent.
+- An AI assistant that misspelt `review_only` staged the order it was only asked to review. Nothing went to the market, because a staged order waits in TWS until you transmit it. The call is now refused.
+- If IBKR sent the look-ahead margin but not the look-ahead excess liquidity, Canary could show a margin cushion of 0% that nobody had measured. It now shows none.
+- The stress history recorded a change several hundred times a day although nothing had changed, because two parts of Canary read the rules differently. One part now records it.
+- The Claude Code plugin blocked every shell command in a folder with "canary" in its path when no `canary` program was installed.
+
+### Security
+
+- The paired app's controls that need no paired phone, among them starting a pairing, now answer only requests addressed to `localhost` or the machine's own IP address that do not come from another website's page. Every other route that changes something, orders included, refuses requests from another site or port too. If you run `canary app`, install this version and restart the app.
+- The paper-order methods of the Go library `pkg/ibkr` now check which accounts the connected login holds and send nothing unless all of them are paper accounts. Before, they relied on the account name the calling program gave. Canary itself checks the connected account separately and was not affected.
+
 ## v4.6.2 — 2026-12-24 10:15 CET
 
 ### What's new

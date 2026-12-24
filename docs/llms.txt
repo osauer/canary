@@ -84,6 +84,14 @@ Local Go daemon, stdio MCP server (`canary mcp`), JSON CLI (`canary`), paired ap
 
 ## Recent releases
 
+Version 5.0 keeps a working order open when IBKR confirms a change and then
+refuses it, holds a raised TWS order to the order limits, and gives every
+refusal a reason a program can read. MCP tools refuse arguments they do not
+document, account amounts IBKR did not send are `null`, and every failure
+under `--json` is JSON. The daemon uses less memory and writes less to disk.
+The Go module is `github.com/osauer/canary/v5`; configuration, policy files
+and stored state stay as they are, and v4.6.2 can open what 5.0 wrote.
+
 Version 4.6 keeps a working order open when IBKR refuses a change to it and
 uses much less memory for broker statements and order history. Go programs that
 use `pkg/ibkr` can send a short stock sale with a buy stop attached. The

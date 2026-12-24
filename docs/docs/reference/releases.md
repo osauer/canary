@@ -143,8 +143,10 @@ Three things can affect a script or an AI assistant:
   `canary_account` wrote `0` for an amount IBKR did not send. They now write
   `null`; a real zero is still `0`.
 - **Errors under `--json` are JSON.** A command run with `--json` writes a
-  failure as one JSON object on stderr, usage errors included. The exit codes
-  are what they were: 1 for a failure, 2 for wrong usage.
+  failure as one JSON object on stderr, usage errors included; only
+  `canary app` still reports failures as text. The exit codes are what they
+  were: 1 for a failure, 2 for wrong usage.
+  [Failures with `--json`](cli.md#failures-with---json) lists the fields.
 - **MCP tools refuse arguments they do not document.** Unknown arguments were
   ignored; a misspelt `review_only` therefore staged the order. The refusal
   names the argument and the accepted ones.
