@@ -143,7 +143,8 @@ func TestJSONRequestBodyLimitReturnsPayloadTooLarge(t *testing.T) {
 	t.Parallel()
 	handler := newTestHandler(t).Handler()
 	body := `{"public_url":"` + strings.Repeat("a", int(maxJSONRequestBytes)) + `"}`
-	req := httptest.NewRequest(http.MethodPost, "/api/pairing/sessions", strings.NewReader(body))
+	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8765/api/pairing/sessions", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
 	req.ContentLength = -1 // Exercise the streaming limit, not only the length precheck.
 	req.RemoteAddr = "127.0.0.1:12345"
 	res := httptest.NewRecorder()
@@ -161,17 +162,6 @@ func TestJSONRequestBodyLimitReturnsPayloadTooLarge(t *testing.T) {
 func TestLocalMacControlRoutesRejectRelayForwardedHeaders(t *testing.T) {
 	t.Parallel()
 	handler := newTestHandler(t).Handler()
-	routes := []struct {
-		method string
-		path   string
-		body   string
-	}{
-		{http.MethodPost, "/api/pairing/sessions", `{}`},
-		{http.MethodGet, "/api/devices", ``},
-		{http.MethodPost, "/api/devices/prune", `{"keep_days":7}`},
-		{http.MethodGet, "/api/app-status", ``},
-		{http.MethodPost, "/api/push/diagnostic", `{}`},
-	}
 	headers := []struct {
 		key   string
 		value string
@@ -180,9 +170,10 @@ func TestLocalMacControlRoutesRejectRelayForwardedHeaders(t *testing.T) {
 		{"X-Forwarded-Host", "remote.example"},
 		{"X-Forwarded-For", "203.0.113.9"},
 	}
-	for _, route := range routes {
+	for _, route := range localOnlyRoutes {
 		for _, hdr := range headers {
-			req := httptest.NewRequest(route.method, route.path, strings.NewReader(route.body))
+			req := httptest.NewRequest(route.method, "http://127.0.0.1:8765"+route.path, strings.NewReader(route.body))
+			req.Header.Set("Content-Type", "application/json")
 			req.RemoteAddr = "127.0.0.1:12345"
 			req.Header.Set(hdr.key, hdr.value)
 			res := httptest.NewRecorder()
@@ -614,7 +605,8 @@ func newTestHandlerWithDependencies(t *testing.T, fakeClient daemonclient.Client
 
 func routeSessionCookie(t *testing.T, handler http.Handler) *http.Cookie {
 	t.Helper()
-	pairReq := httptest.NewRequest(http.MethodPost, "/api/pairing/sessions", bytes.NewReader([]byte("{}")))
+	pairReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8765/api/pairing/sessions", bytes.NewReader([]byte("{}")))
+	pairReq.Header.Set("Content-Type", "application/json")
 	pairReq.RemoteAddr = "127.0.0.1:12345"
 	pairRes := httptest.NewRecorder()
 	handler.ServeHTTP(pairRes, pairReq)

@@ -109,9 +109,13 @@ locally-running IB Gateway or TWS over loopback. `canary app`, the server the
 paired phone app talks to, is a separate process that runs only if you start it
 or install it with `canary setup app`, and it does listen on the network: plain HTTP on every network interface at port 8765 by
 default, so that a phone on the same network can reach it. Its data routes
-answer only a paired device, and pairing can only be started from the machine
-it runs on. Any device on the network can still reach
-the port, and the traffic is not encrypted: anyone who can observe that network
+answer only a paired device. Starting a pairing, listing or pruning devices,
+reading the app's status and sending a test push need no paired device, so they
+answer only on the machine it runs on, and only when asked at `localhost` or
+one of its IP addresses, never at another host name. No route that changes
+anything accepts a request from another website's page, including one served
+from another port of the same machine. Any device on the network can still
+reach the port, and the traffic is not encrypted: anyone who can observe that network
 can read the account data it carries and reuse a paired session. Run it only on
 a network you trust. `canary app --addr
 127.0.0.1:8765` (or `CANARY_APP_ADDR`) keeps it to the machine itself, at the

@@ -1,6 +1,6 @@
 # Architecture
 
-Updated: 2026-12-22 15:27 CET
+Updated: 2026-12-24 13:00 CET
 
 `canary` runs on your machine and connects to one Interactive Brokers TWS or IB
 Gateway session. This page maps the processes, the packages, the data flows,
@@ -207,10 +207,12 @@ MCP speaks stdio. It serves through HyperServe
 (`github.com/osauer/hyperserve/v2`), with routes registered in
 `internal/app/apphttp/routes.go`: static assets, pairing and auth, the
 authenticated API, and the `/api/events` stream. Handlers read app stores, the
-live snapshot or typed daemon calls and decide no policy. With remote access
-on, pairing, auth, session validation and the forwarding allowlist stay on the
-local machine; the relay carries transport state only and refuses to forward
-the local `/api/app-status` diagnostic.
+live snapshot or typed daemon calls and decide no policy. The two gates in
+`requestorigin.go` decide which requests a browser page may cause: `localOnly`
+for control from this machine, `fromOwnPage` for every other route that changes
+state. With remote access on, pairing, auth, session validation and the
+forwarding allowlist stay on the local machine; the relay carries transport
+state only and refuses to forward the routes behind `localOnly`.
 
 ## Observability
 

@@ -12,7 +12,6 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
-	"net"
 	nethttp "net/http"
 	"net/url"
 	"strconv"
@@ -69,7 +68,7 @@ type handler struct {
 	deps        Dependencies
 	web         nethttp.Handler
 	readHosts   []string
-	readOrigins []string
+	crossOrigin *nethttp.CrossOriginProtection
 }
 
 type contextKey string
@@ -82,12 +81,9 @@ const (
 // Register installs the embedded SPA, pairing, authenticated read, settings,
 // preview, and paired-device action routes on deps.Server.
 func Register(deps Dependencies) {
-	h := &handler{deps: deps}
+	h := &handler{deps: deps, crossOrigin: newCrossOriginProtection(deps.PublicURL)}
 	if deps.PreviewReadGrant {
 		h.readHosts = previewReadHosts(deps.Addr)
-		for _, host := range h.readHosts {
-			h.readOrigins = append(h.readOrigins, "http://"+host)
-		}
 	}
 	sub, err := fs.Sub(web.Files, ".")
 	if err != nil {
@@ -113,13 +109,18 @@ func Register(deps Dependencies) {
 	srv.GET("/favicon-64.png", h.serveStatic)
 	srv.GET("/favicon.ico", h.serveIcon)
 
-	srv.POST("/api/pairing/sessions", h.handleStartPairing)
-	srv.GET("/api/devices", h.handleDevicesList)
-	srv.POST("/api/devices/prune", h.handleDevicesPrune)
-	srv.GET(AppStatusPath, h.handleAppStatus)
-	srv.POST("/api/pairing/complete", h.handleCompletePairing)
-	srv.POST("/api/auth/challenge", h.handleAuthChallenge)
-	srv.POST("/api/auth/session", h.handleAuthSession)
+	// Local-Mac control needs no paired device. The relay refuses to forward
+	// these paths too (forwardableAppPath).
+	srv.POST("/api/pairing/sessions", h.localOnly("pairing sessions can only be created from the local Mac", h.handleStartPairing))
+	srv.GET("/api/devices", h.localOnly("device management is local-Mac only", h.handleDevicesList))
+	srv.POST("/api/devices/prune", h.localOnly("device management is local-Mac only", h.handleDevicesPrune))
+	srv.GET(AppStatusPath, h.localOnly("app status is local-Mac only", h.handleAppStatus))
+	srv.POST(PushDiagnosticPath, h.localOnly("diagnostic push is local-Mac only", h.handleLocalPushDiagnostic))
+
+	// A device signs in from anywhere; the pairing code or its key is the proof.
+	srv.POST("/api/pairing/complete", h.fromOwnPage(h.handleCompletePairing))
+	srv.POST("/api/auth/challenge", h.fromOwnPage(h.handleAuthChallenge))
+	srv.POST("/api/auth/session", h.fromOwnPage(h.handleAuthSession))
 
 	srv.GET("/api/bootstrap", h.requireRead(h.handleBootstrap))
 	srv.GET("/api/data/health", h.requireRead(h.handleDataHealth))
@@ -167,7 +168,6 @@ func Register(deps Dependencies) {
 	srv.DELETE("/api/push/{id}", h.requireAuth(h.handlePushDelete))
 	srv.POST("/api/push/test", h.requireAuth(h.handleSafePushTest))
 	srv.POST(PushAckPath, h.requireAuth(h.handlePushAck))
-	srv.POST(PushDiagnosticPath, h.handleLocalPushDiagnostic)
 }
 
 func (h *handler) serveIndex(w nethttp.ResponseWriter, r *nethttp.Request) {
@@ -199,10 +199,6 @@ func (h *handler) serveIcon(w nethttp.ResponseWriter, r *nethttp.Request) {
 }
 
 func (h *handler) handleStartPairing(w nethttp.ResponseWriter, r *nethttp.Request) {
-	if !isDirectLocalMacRequest(r) {
-		writeError(w, nethttp.StatusForbidden, "pairing sessions can only be created from the local Mac")
-		return
-	}
 	publicURL := h.deps.PublicURL
 	var req struct {
 		PublicURL string `json:"public_url"`
@@ -242,15 +238,7 @@ type deviceSummary struct {
 	CookieCredCount int       `json:"cookie_credentials"`
 }
 
-// handleDevicesList and handleDevicesPrune are local-Mac management
-// surfaces, like pairing-session creation: the relay refuses to forward
-// them (forwardableAppPath), because relay-forwarded requests reach this
-// process from 127.0.0.1 and would otherwise pass the local gate.
 func (h *handler) handleDevicesList(w nethttp.ResponseWriter, r *nethttp.Request) {
-	if !isDirectLocalMacRequest(r) {
-		writeError(w, nethttp.StatusForbidden, "device management is local-Mac only")
-		return
-	}
 	grants := h.deps.Store.Devices()
 	devices := make([]deviceSummary, 0, len(grants))
 	for _, d := range grants {
@@ -267,10 +255,6 @@ func (h *handler) handleDevicesList(w nethttp.ResponseWriter, r *nethttp.Request
 }
 
 func (h *handler) handleDevicesPrune(w nethttp.ResponseWriter, r *nethttp.Request) {
-	if !isDirectLocalMacRequest(r) {
-		writeError(w, nethttp.StatusForbidden, "device management is local-Mac only")
-		return
-	}
 	var req struct {
 		KeepDays int `json:"keep_days"`
 	}
@@ -797,15 +781,16 @@ func (h *handler) handleSafePushTest(w nethttp.ResponseWriter, r *nethttp.Reques
 	writeJSON(w, SafePushTestResult{State: result.State, PushServiceAccepted: result.Accepted, NoticeID: result.NoticeID})
 }
 
+// requireAuth serves next to a paired device, asked by Canary's own page.
 func (h *handler) requireAuth(next nethttp.HandlerFunc) nethttp.HandlerFunc {
-	return func(w nethttp.ResponseWriter, r *nethttp.Request) {
+	return h.fromOwnPage(func(w nethttp.ResponseWriter, r *nethttp.Request) {
 		sess, ok := h.authenticatedSession(w, r)
 		if !ok {
 			writeError(w, nethttp.StatusUnauthorized, "unauthorized")
 			return
 		}
 		next(w, r.WithContext(context.WithValue(r.Context(), sessionKey, sess)))
-	}
+	})
 }
 
 // requireRead protects GET read routes: a paired-device session as in
@@ -1017,66 +1002,4 @@ func setDeviceCookie(w nethttp.ResponseWriter, r *nethttp.Request, value string)
 
 func requestIsHTTPS(r *nethttp.Request) bool {
 	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
-}
-
-type interfaceAddrsFunc func() ([]net.Addr, error)
-
-func isDirectLocalMacRequest(r *nethttp.Request) bool {
-	if r == nil || hasForwardedOriginHeader(r.Header) {
-		return false
-	}
-	return isLocalMac(r.RemoteAddr)
-}
-
-func hasForwardedOriginHeader(h nethttp.Header) bool {
-	for _, k := range []string{"X-Forwarded-Proto", "X-Forwarded-Host", "X-Forwarded-For", "Forwarded"} {
-		if len(h.Values(k)) > 0 {
-			return true
-		}
-	}
-	return false
-}
-
-func isLocalMac(remote string) bool {
-	return isLocalMacWithAddrs(remote, net.InterfaceAddrs)
-}
-
-func isLocalMacWithAddrs(remote string, addrs interfaceAddrsFunc) bool {
-	host, _, err := net.SplitHostPort(remote)
-	if err != nil {
-		return false
-	}
-	ip := net.ParseIP(host)
-	if ip == nil {
-		return false
-	}
-	if ip.IsLoopback() {
-		return true
-	}
-	return isLocalInterfaceIP(ip, addrs)
-}
-
-func isLocalInterfaceIP(ip net.IP, addrs interfaceAddrsFunc) bool {
-	if addrs == nil {
-		return false
-	}
-	items, err := addrs()
-	if err != nil {
-		return false
-	}
-	for _, item := range items {
-		var local net.IP
-		switch v := item.(type) {
-		case *net.IPNet:
-			local = v.IP
-		case *net.IPAddr:
-			local = v.IP
-		default:
-			continue
-		}
-		if local != nil && local.Equal(ip) {
-			return true
-		}
-	}
-	return false
 }

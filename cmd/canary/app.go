@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -99,13 +100,24 @@ func runAppStatus(args []string) int {
 	return 0
 }
 
+// doLocalAppRequest sends a local-control request to the app host. The host
+// answers those only at localhost or one of this machine's addresses, so a
+// listen address given by name keeps its connection and is asked for as
+// localhost.
+func doLocalAppRequest(req *http.Request) (*http.Response, error) {
+	if net.ParseIP(req.URL.Hostname()) == nil {
+		req.Host = "localhost"
+	}
+	return http.DefaultClient.Do(req)
+}
+
 func fetchAppStatus(ctx context.Context, addr string) (apphttp.AppStatusDTO, error) {
 	baseURL := "http://" + mobileapp.LoopbackAddrForLocalConnect(addr)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+apphttp.AppStatusPath, nil)
 	if err != nil {
 		return apphttp.AppStatusDTO{}, err
 	}
-	res, err := http.DefaultClient.Do(req)
+	res, err := doLocalAppRequest(req)
 	if err != nil {
 		return apphttp.AppStatusDTO{}, fmt.Errorf("connect to local app host at %s: %w (start it with `%s app`)", baseURL, err, productidentity.Executable)
 	}
@@ -236,7 +248,7 @@ func postAppPushDiagnostic(ctx context.Context, addr string) (appalerts.Diagnost
 		return appalerts.DiagnosticResult{}, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	res, err := http.DefaultClient.Do(req)
+	res, err := doLocalAppRequest(req)
 	if err != nil {
 		return appalerts.DiagnosticResult{}, fmt.Errorf("connect to local app host at %s: %w (start it with `%s app`)", baseURL, err, productidentity.Executable)
 	}
@@ -536,7 +548,7 @@ func runAppDevices(args []string) int {
 		fmt.Fprintf(os.Stderr, "%s app devices: %v\n", productidentity.Executable, err)
 		return 1
 	}
-	res, err := http.DefaultClient.Do(req)
+	res, err := doLocalAppRequest(req)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "%s app devices: connect to local app host at %s: %v (start it with `%s app`)\n", productidentity.Executable, baseURL, err, productidentity.Executable)
 		return 1
@@ -618,7 +630,7 @@ func createPairingSession(addr, publicURL string) (auth.PairingSession, error) {
 		return auth.PairingSession{}, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	res, err := http.DefaultClient.Do(req)
+	res, err := doLocalAppRequest(req)
 	if err != nil {
 		return auth.PairingSession{}, fmt.Errorf("connect to local app host at %s: %w (start it with `%s app`)", baseURL, err, productidentity.Executable)
 	}

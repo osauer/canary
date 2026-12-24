@@ -1,6 +1,6 @@
 # The paired app
 
-Updated: 2026-12-06 09:53 CET
+Updated: 2026-12-24 13:00 CET
 
 After this page Canary runs on your phone, you have proved that a
 notification reaches it, and you know how to reach it away from home.
@@ -30,6 +30,9 @@ lasting secret; after pairing, the browser keeps a device credential.
   with `--addr 127.0.0.1:8765` if a phone must pair.
 - To pair a browser on the Mac itself:
   `canary app pair --public-url http://127.0.0.1:8765`.
+- `canary app pair`, `devices`, `status` and `push-test` work only on the Mac.
+  A script that calls their routes itself must use `localhost` or the Mac's IP
+  address, not its name, and send its body as `application/json`.
 
 A paired device stays paired when `canary app` restarts. The app asks for a
 fresh QR code only when the Mac has rejected the device.

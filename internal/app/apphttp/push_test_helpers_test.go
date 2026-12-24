@@ -23,7 +23,7 @@ func (routePushSender) Send(_ context.Context, sub state.PushSubscription, _ sta
 
 func pushRouteRequest(t *testing.T, handler http.Handler, method, path, body string, cookie *http.Cookie, remote string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(method, path, bytes.NewReader([]byte(body)))
+	req := httptest.NewRequest(method, "http://127.0.0.1:8765"+path, bytes.NewReader([]byte(body)))
 	req.Header.Set("Content-Type", "application/json")
 	if cookie != nil {
 		req.AddCookie(cookie)
