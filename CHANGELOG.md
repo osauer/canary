@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
+## v4.6.1 — 2026-12-24 09:10 CET
+
+### What's new
+
+- If another program, or you in TWS, already has a buy order working that would close a short stock position, Canary no longer proposes a second one. This matters if a program of your own trades shorts in the same account as Canary.
+
+### Fixed
+
+- Canary proposed its own buy stop for a short stock position although a buy order placed outside Canary already covered it. Had both filled, you would have bought back too many shares and ended up holding the stock. The stop now waits while such an order covers the short, and also while IBKR's open orders cannot be read. It is offered again within about a minute once the other order is gone. Shares you own were already protected this way; nothing you relied on changed.
+
 ## v4.6.0 — 2026-12-24 08:05 CET
 
 ### What's new
