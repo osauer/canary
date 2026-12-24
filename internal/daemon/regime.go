@@ -680,7 +680,7 @@ func regimeInstrument(symbol string) broker.Instrument {
 //     errors so a slow leg surfaced cleanly.
 //   - v0.27.9 added this wrapper because the inner pkg/ibkr.acquireMarketDataSlot
 //     used Connection.ctx, not the caller's ctx — a fetcher that hit slot
-//     exhaustion would block past its 5s budget (the inner pollUntil never
+//     exhaustion would block past its 5s budget (the inner ibkrpoll.Until never
 //     ran because SubscribeMarketData never returned) and only bail at the
 //     orchestrator's 45s handler ctx. The wrapper races deps.snapshot in a
 //     goroutine and returns zeros after budget+1s regardless of inner ctx

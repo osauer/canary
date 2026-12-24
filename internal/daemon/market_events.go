@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -51,7 +52,7 @@ const (
 	// marketEventsBorrowPollWorkers bounds the concurrent shortable-tick
 	// polls. Each worker is a passive tick-wait on one held market-data
 	// subscription, so 8 in flight is negligible against the gateway's
-	// slot pool; runBounded caps workers at len(symbols) for small books.
+	// slot pool; ibkrpoll.RunBounded caps workers at len(symbols) for small books.
 	// Sequential polling made every Stress run pay symbols ×
 	// marketEventsBorrowPollBudget for books whose names never deliver
 	// tick 236 (observed: 3 EUR names → +7.5 s per run, and the proposal
@@ -1716,7 +1717,7 @@ func (c *marketEventCache) connectorInventoryTransport(subs *subManager, connect
 				return nil, err
 			}
 			defer release()
-			err = pollMarketData(probeCtx, connector, sym, time.Now().Add(marketEventsBorrowPollBudget), func(md *ibkrlib.MarketData) bool {
+			err = ibkrpoll.MarketData(probeCtx, connector, sym, time.Now().Add(marketEventsBorrowPollBudget), func(md *ibkrlib.MarketData) bool {
 				return marketEventInventoryReceiptCurrent(md, c.now().UTC())
 			})
 			return peek(sym), err

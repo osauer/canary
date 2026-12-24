@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -298,7 +299,7 @@ func runAddSnapshotScenario(t *testing.T, scenario string) {
 		binding, _ := c.CaptureSession()
 		call := rpc.ContractParams{ConID: 10110, Symbol: "SYNTH", SecType: "OPT", Exchange: "SMART", Currency: "USD", Expiry: expiry, Strike: 110, Right: "C", Multiplier: 100, TradingClass: "SYNTH"}
 		_, sizes, err := s.exactSessionContractQuoteModel(ctx, s.setupQuoteAuthority(c, binding), call, setupQuoteBudget, true, true, true)
-		if err != nil || sizes.Model == nil || sizes.Model.Delta == nil || marketDataTypeName(sizes.Model.DataType) != rpc.MarketDataLive {
+		if err != nil || sizes.Model == nil || sizes.Model.Delta == nil || ibkrpoll.DataTypeName(sizes.Model.DataType) != rpc.MarketDataLive {
 			t.Fatalf("model computed before the feed notice ended the read unclassified: err=%v model=%+v", err, sizes.Model)
 		}
 		return

@@ -14,6 +14,7 @@ import (
 	"github.com/osauer/canary/v5/internal/broker"
 	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -451,7 +452,7 @@ func waitForAccountDailyPnL(ctx context.Context, reader accountDailyPnLReader, d
 	}
 	var snap ibkrlib.AccountDailyPnL
 	var ok bool
-	_ = pollUntil(ctx, deadline, func() bool {
+	_ = ibkrpoll.Until(ctx, deadline, func() bool {
 		snap, ok = reader.AccountDailyPnL()
 		return ok && snap.DailyPnL != nil
 	})

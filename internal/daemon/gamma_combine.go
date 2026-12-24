@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -591,7 +592,7 @@ func shouldRetryGammaWithDelayed(err error, at time.Time) bool {
 	if absent, ok := errors.AsType[*ibkrlib.MarketDataAbsenceError](err); ok {
 		return absent.Code == 354
 	}
-	if rejected, ok := errors.AsType[*SubscriptionRejectedError](err); ok {
+	if rejected, ok := errors.AsType[*ibkrpoll.SubscriptionRejectedError](err); ok {
 		return rejected.Rejection.Code == 354
 	}
 	return false

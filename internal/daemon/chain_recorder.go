@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/chainrec"
+	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/register"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -334,7 +335,7 @@ func (b *chainRecorderBroker) Quote(ctx context.Context, k chainrec.Contract, wi
 		return chainrec.Quote{}, chainrec.Fail(chainRecorderFailureStatus(err), err)
 	}
 	defer func() { _ = release() }()
-	err = pollUntilWithReject(ctx, q.RequestedAt.Add(window), c.SubscriptionRejectCh(key), key, func() bool {
+	err = ibkrpoll.UntilWithReject(ctx, q.RequestedAt.Add(window), c.SubscriptionRejectCh(key), key, func() bool {
 		readChainRecorderQuote(c, key, &q)
 		return q.Bid != nil && q.Ask != nil && q.IV != nil && q.OpenInterest != nil
 	})
@@ -359,7 +360,7 @@ func readChainRecorderQuote(c *ibkrlib.Connector, key string, q *chainrec.Quote)
 		if md.OpenIntObserved {
 			q.OpenInterest = new(md.OpenInt)
 		}
-		q.Feed = marketDataTypeName(md.FeedType)
+		q.Feed = ibkrpoll.DataTypeName(md.FeedType)
 		q.QuoteReceivedAt = md.BidAt
 		if md.AskAt.After(q.QuoteReceivedAt) {
 			q.QuoteReceivedAt = md.AskAt

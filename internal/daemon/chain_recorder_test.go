@@ -17,6 +17,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/chainrec"
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -225,8 +226,8 @@ func TestChainRecorderFailureStatus(t *testing.T) {
 		want string
 	}{
 		{ibkrlib.ErrIBKRUnavailable, chainrec.StatusUnavailable},
-		{&SubscriptionRejectedError{Rejection: ibkrlib.SubscriptionRejection{Code: 354}}, chainrec.StatusEntitlement},
-		{&SubscriptionRejectedError{Rejection: ibkrlib.SubscriptionRejection{Code: 200}}, chainrec.StatusNoContract},
+		{&ibkrpoll.SubscriptionRejectedError{Rejection: ibkrlib.SubscriptionRejection{Code: 354}}, chainrec.StatusEntitlement},
+		{&ibkrpoll.SubscriptionRejectedError{Rejection: ibkrlib.SubscriptionRejection{Code: 200}}, chainrec.StatusNoContract},
 		{errors.New("rate limiter circuit breaker open until 2026-10-14T15:40:00Z"), chainrec.StatusPacing},
 		{errors.New("request timeout after 30s"), chainrec.StatusTimeout},
 		{errors.New("broker said no"), chainrec.StatusRejected},

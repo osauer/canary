@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/gammastore"
+	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -165,7 +166,7 @@ func classifyGammaLegFailure(err error) string {
 	if err == nil {
 		return ""
 	}
-	if rej, ok := errors.AsType[*SubscriptionRejectedError](err); ok {
+	if rej, ok := errors.AsType[*ibkrpoll.SubscriptionRejectedError](err); ok {
 		return classifyGammaRejectionCode(rej.Rejection.Code, rej.Rejection.Message)
 	}
 	if rejection, ok := errors.AsType[*ibkrlib.ContractDetailsRequestError](err); ok {
@@ -550,7 +551,7 @@ func (f *gammaLegFanout) run(ctx context.Context, jobs []gammaLegSpec) ([]legDat
 	})
 	defer abortTimer.Stop()
 
-	runBounded(jobs, f.workers, func(j gammaLegSpec) {
+	ibkrpoll.RunBounded(jobs, f.workers, func(j gammaLegSpec) {
 		if ctx.Err() != nil || throttledAbort.Load() || earlyAbort.Load() || backendAbort.Load() {
 			return
 		}
@@ -753,10 +754,10 @@ func snapshotUnderlyingForGamma(ctx context.Context, c *ibkrlib.Connector, sym s
 	}
 	sym = normSym(sym)
 	var quote ibkrlib.MarketData
-	pollErr = pollMarketData(ctx, c, sym, time.Now().Add(timeout), func(d *ibkrlib.MarketData) bool {
+	pollErr = ibkrpoll.MarketData(ctx, c, sym, time.Now().Add(timeout), func(d *ibkrlib.MarketData) bool {
 		quote = *d
 		if dataType == "" && gammaSpotFromQuote(quote) > 0 {
-			dataType = marketDataTypeName(c.MarketDataTypeForSymbol(sym))
+			dataType = ibkrpoll.DataTypeName(c.MarketDataTypeForSymbol(sym))
 		}
 		return d.Bid > 0 || d.Ask > 0 || d.Last > 0 || d.MarkPrice > 0
 	})
@@ -820,7 +821,7 @@ func (e *gammaSpotError) Unwrap() error { return e.cause }
 // gammaSpotUnavailableError explains why the underlying spot step found no
 // usable price. The generic "no live tick" wording is true of a budget
 // timeout and equally true of an account that is simply not subscribed to
-// the index — and only the second one is the user's to fix. pollMarketData
+// the index — and only the second one is the user's to fix. ibkrpoll.MarketData
 // already aborts within milliseconds on a terminal gateway rejection
 // (200/321/354/10197), so when that is what happened the code belongs in
 // the phase error instead of being discarded.
@@ -830,7 +831,7 @@ func (e *gammaSpotError) Unwrap() error { return e.cause }
 // summarizeGammaPhaseFailure, whose digit matching a foreign message could
 // silently retarget. The typed code carries the meaning on its own.
 func gammaSpotUnavailableError(sym string, pollErr error) error {
-	if rejected, ok := errors.AsType[*SubscriptionRejectedError](pollErr); ok {
+	if rejected, ok := errors.AsType[*ibkrpoll.SubscriptionRejectedError](pollErr); ok {
 		// 354 — "Requested market data is not subscribed", the one
 		// terminal code the account holder can act on directly.
 		if rejected.Rejection.Code == 354 {

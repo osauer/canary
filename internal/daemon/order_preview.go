@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -1225,7 +1226,7 @@ func (s *Server) readExactContractQuote(ctx context.Context, c *ibkrlib.Connecto
 	q := out.q
 	sidesReady := false
 	var model *ibkrlib.OptionRiskMeasurement
-	if err := pollMarketData(quoteCtx, c, key, started.Add(timeout), func(data *ibkrlib.MarketData) bool {
+	if err := ibkrpoll.MarketData(quoteCtx, c, key, started.Add(timeout), func(data *ibkrlib.MarketData) bool {
 		fillQuoteMarketData(q, data)
 		if data != nil && data.LastPriceTickAt.After(out.priceTickAt) {
 			out.priceTickAt = data.LastPriceTickAt

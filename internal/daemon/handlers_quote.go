@@ -15,6 +15,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
+	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -119,7 +120,7 @@ func (s *Server) handleQuoteSnapshot(ctx context.Context, req *rpc.Request) (res
 
 	var burst quoteBurst
 	pollStarted := time.Now()
-	if err := pollMarketData(ctx, c, pollKey, pollStarted.Add(timeout), func(d *ibkrlib.MarketData) bool {
+	if err := ibkrpoll.MarketData(ctx, c, pollKey, pollStarted.Add(timeout), func(d *ibkrlib.MarketData) bool {
 		fillQuoteMarketData(q, d)
 		labelQuoteCurrency(q, d)
 		priced := q.Bid != nil || q.Ask != nil || q.Last != nil
@@ -149,7 +150,7 @@ func (s *Server) handleQuoteSnapshot(ctx context.Context, req *rpc.Request) (res
 					return nil, ibkrlib.ErrSymbolInactive
 				}
 			}
-		case IsSubscriptionRejected(err):
+		case ibkrpoll.IsSubscriptionRejected(err):
 			// Terminal gateway rejection (354/200): this is the
 			// once-per-absence-window honest probe. Fall through to the
 			// same shell + historical-fallback shape a quiet timeout
@@ -337,7 +338,7 @@ func (s *Server) handleOptionQuoteSnapshot(ctx context.Context, c *ibkrlib.Conne
 		IVStatus: "unavailable",
 		AsOf:     time.Now(),
 	}
-	if err := pollUntilWithReject(ctx, time.Now().Add(timeout), c.SubscriptionRejectCh(key), key, func() bool {
+	if err := ibkrpoll.UntilWithReject(ctx, time.Now().Add(timeout), c.SubscriptionRejectCh(key), key, func() bool {
 		if d, ok := c.MarketDataSnapshot()[key]; ok {
 			fillQuoteMarketData(q, d)
 		}
@@ -353,14 +354,14 @@ func (s *Server) handleOptionQuoteSnapshot(ctx context.Context, c *ibkrlib.Conne
 			q.IVStatus = "model"
 		}
 		if q.DataType == "" {
-			q.DataType = marketDataTypeName(c.MarketDataTypeForSymbol(key))
+			q.DataType = ibkrpoll.DataTypeName(c.MarketDataTypeForSymbol(key))
 		}
 		return q.Bid != nil || q.Ask != nil || q.Last != nil || q.PrevClose != nil || q.IV != nil
 	}); err != nil && err != context.DeadlineExceeded {
 		// A terminal gateway rejection degrades to the same decorated
 		// shell a quiet timeout produces (no fabricated values, stale
 		// reason carries the rejection) — mirrors the stock path.
-		if !IsSubscriptionRejected(err) {
+		if !ibkrpoll.IsSubscriptionRejected(err) {
 			return nil, err
 		}
 		q.Stale = true
@@ -1631,27 +1632,8 @@ func computeQuoteChange(price, prevClose *float64) (*float64, *float64) {
 	return &chg, &pct
 }
 
-// marketDataTypeName maps the gateway's numeric data-type notice
-// (1=RealTime, 2=Frozen, 3=Delayed, 4=DelayedFrozen) to a stable
-// lower-case string used on the wire and in the CLI badge. Empty for
-// unknown so callers can omit the field via omitempty.
-func marketDataTypeName(t int) string {
-	switch t {
-	case 1:
-		return rpc.MarketDataLive
-	case 2:
-		return rpc.MarketDataFrozen
-	case 3:
-		return rpc.MarketDataDelayed
-	case 4:
-		return rpc.MarketDataDelayedFrozen
-	default:
-		return ""
-	}
-}
-
 func quoteDataTypeName(notice int, hasCurrentPrice, hasFallbackPrice bool) string {
-	dt := marketDataTypeName(notice)
+	dt := ibkrpoll.DataTypeName(notice)
 	if hasCurrentPrice {
 		if dt != "" {
 			return dt

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/breadth/spx"
+	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -853,7 +854,7 @@ func statusMarketDataAccess(absences []ibkrlib.MarketDataAbsenceError) []rpc.Mar
 			continue
 		}
 		out = append(out, rpc.MarketDataAccessHealth{
-			FallbackDataType:   marketDataTypeName(absence.FallbackDataType),
+			FallbackDataType:   ibkrpoll.DataTypeName(absence.FallbackDataType),
 			FallbackReceivedAt: absence.FallbackReceivedAt,
 			RouteKey:           key,
 			Symbol:             routeKeySymbol(key),

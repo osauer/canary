@@ -16,6 +16,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/chainrec"
 	"github.com/osauer/canary/v5/internal/daemon/gammastore"
+	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
@@ -626,7 +627,7 @@ func (g *chainLineGate) admit(ctx context.Context, load chainLineLoad, deadline 
 			break
 		}
 		if tick == nil {
-			tick = time.NewTicker(pollCadence)
+			tick = time.NewTicker(ibkrpoll.Cadence)
 		}
 		select {
 		case <-ctx.Done():
@@ -667,7 +668,7 @@ func (t *chainLineTicket) release() {
 // in flight as the gate admits. A job that gets no line before deadline, or
 // before ctx ends, goes to busy instead.
 func runChainLines[T any](ctx context.Context, gate *chainLineGate, load chainLineLoad, deadline time.Time, jobs []T, fn func(T, *chainLineTicket), busy func(T)) {
-	runBounded(jobs, gate.max, func(j T) {
+	ibkrpoll.RunBounded(jobs, gate.max, func(j T) {
 		ticket, ok := gate.admit(ctx, load, deadline)
 		if !ok {
 			busy(j)
@@ -1431,11 +1432,11 @@ func fillOptionLeg(ctx context.Context, r chainLegReader, ticket *chainLineTicke
 	defer func() { _ = releaseOption() }()
 
 	var obs chainLegObservation
-	err = pollUntilWithReject(ctx, time.Now().Add(window), r.SubscriptionRejectCh(key), key, func() bool {
+	err = ibkrpoll.UntilWithReject(ctx, time.Now().Add(window), r.SubscriptionRejectCh(key), key, func() bool {
 		obs.read(r, key)
 		return obs.complete()
 	})
-	if IsSubscriptionRejected(err) {
+	if ibkrpoll.IsSubscriptionRejected(err) {
 		setOptionLegUnavailable(row, right, "subscribe_error")
 		return
 	}

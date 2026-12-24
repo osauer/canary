@@ -10,6 +10,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -53,7 +54,7 @@ func (c *marketEventCache) readBorrowInventory(ctx context.Context, symbols, unq
 	now := c.now().UTC()
 	c.retireBorrowReceipts(binding, now)
 	probes, jobs, skipped := c.recallBorrowReceipts(symbols, now, peek)
-	runBounded(jobs, marketEventsBorrowPollWorkers, func(i int) {
+	ibkrpoll.RunBounded(jobs, marketEventsBorrowPollWorkers, func(i int) {
 		if ctx.Err() != nil || !current() {
 			return
 		}
@@ -70,7 +71,7 @@ func (c *marketEventCache) readBorrowInventory(ctx context.Context, symbols, unq
 		}
 		// Cancellation, a subscription setup failure or a reconnect did not
 		// complete a missing-tick observation and cannot suppress later work.
-		if errors.Is(err, context.DeadlineExceeded) || IsSubscriptionRejected(err) {
+		if errors.Is(err, context.DeadlineExceeded) || ibkrpoll.IsSubscriptionRejected(err) {
 			c.rememberShortableAbsent(symbols[i], at, binding)
 		}
 	})

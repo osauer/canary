@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
+	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
@@ -109,7 +110,7 @@ func (s *Server) handleTechnical(ctx context.Context, req *rpc.Request) (*rpc.Te
 		}
 		jobs = append(jobs, job{idx: i, sym: sym})
 	}
-	runBounded(jobs, technicalWorkers, func(j job) {
+	ibkrpoll.RunBounded(jobs, technicalWorkers, func(j job) {
 		if ctx.Err() != nil {
 			return
 		}

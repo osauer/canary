@@ -14,6 +14,7 @@ import (
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
+	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -712,7 +713,7 @@ func (s *Server) observeDisplayDataHealth(snapshot ibkr.DisplaySnapshot, holds [
 		if md == nil {
 			continue
 		}
-		q := &rpc.Quote{Contract: displayContract(hold.item.contract), AsOf: now, DataType: marketDataTypeName(md.FeedType)}
+		q := &rpc.Quote{Contract: displayContract(hold.item.contract), AsOf: now, DataType: ibkrpoll.DataTypeName(md.FeedType)}
 		fillQuoteMarketData(q, md)
 		switch {
 		case q.Last != nil:
