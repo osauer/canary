@@ -1,6 +1,6 @@
 # Go Interactive Brokers TWS API library (`pkg/ibkr` & `twssim`)
 
-Updated: 2026-12-20 10:33 CET
+Updated: 2026-12-24 13:10 CET
 
 The Go module `github.com/osauer/canary/v5` provides two ways to integrate an Interactive Brokers (IBKR) session from Go:
 
@@ -40,10 +40,17 @@ package main
 import (
 	"context"
 	"fmt"
+	"log"
 	"time"
 
 	"github.com/osauer/canary/v5/pkg/ibkr"
 )
+
+func main() {
+	if err := run(context.Background()); err != nil {
+		log.Fatal(err)
+	}
+}
 
 func run(ctx context.Context) error {
 	cfg := ibkr.DefaultConfig()
@@ -57,13 +64,18 @@ func run(ctx context.Context) error {
 	if err := conn.Start(ctx); err != nil {
 		return err
 	}
-	defer conn.Stop()
+	defer func() { _ = conn.Stop() }()
 
 	summary, err := conn.RequestAccountSummary(ctx, 5*time.Second)
 	if err != nil {
 		return err
 	}
-	fmt.Println(summary.AccountID, summary.NetLiquidation)
+	// A figure the broker did not send is nil, not zero.
+	if summary.NetLiquidation == nil {
+		fmt.Println(summary.AccountID, "net liquidation not reported")
+		return nil
+	}
+	fmt.Printf("%s %.2f %s\n", summary.AccountID, *summary.NetLiquidation, summary.BaseCurrency)
 	return nil
 }
 ```
@@ -88,7 +100,7 @@ func TestAccountSummaryAgainstSim(t *testing.T) {
 	if err := conn.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(conn.Stop)
+	t.Cleanup(func() { _ = conn.Stop() })
 
 	summary, err := conn.RequestAccountSummary(ctx, 3*time.Second)
 	if err != nil {
@@ -119,7 +131,11 @@ fmt.Printf("%s\n", raw)
 
 ## Order-write boundary in `pkg/ibkr`
 
-In default builds (without `-tags trading`), unrestricted order-entry methods (`Connector.SubmitOrder`, `Connection.PlaceOrder`, `CancelOrder`, `ExerciseOptions`) return `ibkr.ErrTradingDisabled` before writing a frame. Building with `-tags trading` enables those raw transport methods; WhatIf previews and `PaperOrderGate`-checked paper methods compile in both modes. Direct library callers must implement their own confirmation, risk limits, freeze and journaling controls, or route through the gated Canary daemon (see [Gated orders and the trading build](../operate/orders.md)).
+In default builds (without `-tags trading`), unrestricted order-entry methods (`Connector.SubmitOrder`, `Connection.PlaceOrder`, `CancelOrder`, `ExerciseOptions`) return `ibkr.ErrTradingDisabled` before writing a frame. Building with `-tags trading` enables those raw transport methods; WhatIf previews and the paper methods (`SubmitPaperOrder`, `PlacePaperOrder`, `CancelPaperOrder` and their session-bound forms) work in both modes.
+
+A paper method takes a `PaperOrderGate`, which names a paper account and the connection. Before it writes, and again at the write itself, it checks the account list the broker sent on the connected session: the list must have arrived, every account on it must be a `DU` paper account, and the gate's account must be among them. Otherwise the call returns an error whose `SendDispositionOf` is `definitely_unsent`. A single order that names no account is sent for the gate's account; an entry with its attached stop must name it. An order that names another account is refused. A cancel carries no account, so it is checked by the list alone. A login that lists an advisor's `DF` account is refused. To test against `twssim`, whose default account has a live-style code, call `SetAccount("DU1234567")` on its book before you connect.
+
+The gate does not replace an authority boundary. Direct library callers must implement their own confirmation, risk limits, freeze and journaling controls, or route through the gated Canary daemon (see [Gated orders and the trading build](../operate/orders.md)).
 
 ## How `pkg/ibkr` compares with other Go IBKR libraries
 
@@ -129,7 +145,7 @@ Go callers generally choose between three patterns when connecting to Trader Wor
 |---|---|---|---|
 | API & concurrency model | Callback methods on an `EWrapper` interface; caller correlates request IDs and end markers across goroutines. | `context.Context` calls and Go channels hiding request ID bookkeeping. | `Connector` request/stream helpers with lifecycle and reconnects over a low-level framed `Connection`. |
 | In-process broker testing | None built in; tests mock your own wrapper or require a live paper Gateway. | None built in; tests mock at the application boundary or dial a live Gateway. | `pkg/ibkr/twssim` runs a loopback TWS v203 server in `go test -race`, validates `placeOrder` against the IB Gateway 10.50 protobuf schema, records wire frames and injects scripted faults. |
-| Order-write boundary in default `go build` | Unrestricted `PlaceOrder` and `CancelOrder` compiled into every binary. | Unrestricted order-placement methods compiled into every binary. | Default builds return `ibkr.ErrTradingDisabled` on raw writes unless built with `-tags trading`; WhatIf previews and `PaperOrderGate`-checked paper calls work in both modes. |
+| Order-write boundary in default `go build` | Unrestricted `PlaceOrder` and `CancelOrder` compiled into every binary. | Unrestricted order-placement methods compiled into every binary. | Default builds return `ibkr.ErrTradingDisabled` on raw writes unless built with `-tags trading`; WhatIf previews work in both modes, and so do paper calls, which require a login the broker lists as paper. |
 | Wire framing & domain surface | Broad 1:1 coverage of legacy TWS opcodes, including market scanners and financial-advisor messages. | Core account, contract, quote and order subset for standalone bots. | Server v203 protobuf order framing, built-in request pacing limiter, multi-currency cash and settlement probes, bonds, multi-leg `BAG` combos, WSH event frames and silent-by-default `log/slog`. |
 | Sharing one broker session across tools | One TCP socket and TWS client ID per Go process. | One TCP socket and TWS client ID per Go process. | Direct TCP via `pkg/ibkr`, or shared local Unix-socket reads via `package canary` (tested against `canarytest.Serve(t)`) without burning a second TWS client ID. |
 | When it fits best | Translating existing Python or C++ `EWrapper` code 1:1, or calling legacy TWS opcodes that Canary does not model. | Small single-process Go programs wanting a lightweight context/channel client with unrestricted order calls. | Go risk, market-data and execution tooling that needs deterministic wire-level CI tests, a compile-time write gate or shared access to a local Canary daemon. |
