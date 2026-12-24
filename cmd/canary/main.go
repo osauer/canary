@@ -33,12 +33,11 @@ var (
 )
 
 func main() {
+	args := os.Args[1:]
 	if err := retiredProductEnvError(os.LookupEnv); err != nil {
-		fmt.Fprintf(os.Stderr, "%s: %v\n", productidentity.Executable, err)
-		os.Exit(2)
+		os.Exit(cli.ReportFailure(os.Stderr, "", args, cli.CodeUsage, err))
 	}
 	runtimeVersion := effectiveVersion()
-	args := os.Args[1:]
 	if len(args) == 0 {
 		cli.PrintUsage(os.Stdout)
 		return
@@ -161,8 +160,7 @@ func main() {
 		conn, err = dial.AutospawnAndConnect(socketPath)
 	}
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "%s: %v\n", productidentity.Executable, err)
-		os.Exit(1)
+		os.Exit(cli.ReportFailure(os.Stderr, cmd, rest, cli.CodeDaemonUnavailable, err))
 	}
 	defer conn.Close()
 
@@ -172,7 +170,9 @@ func main() {
 	// only output is a stderr warning if the daemon was built from a
 	// different revision than this CLI binary.
 	if cmd != "status" {
-		warnIfDaemonVersionMismatch(socketPath, runtimeVersion)
+		if msg := daemonVersionMismatch(socketPath, runtimeVersion); msg != "" {
+			cli.ReportWarning(os.Stderr, cmd, rest, msg)
+		}
 	}
 
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -351,29 +351,27 @@ func parseDurationOr(raw string, fallback time.Duration) time.Duration {
 	return d
 }
 
-// warnIfDaemonVersionMismatch uses a separate connection so a response that
-// arrives after its timeout cannot be mistaken for the user's command result.
-func warnIfDaemonVersionMismatch(socketPath, cliVersion string) {
+// daemonVersionMismatch returns the warning for a daemon built from another
+// version than this CLI, or "". It uses a separate connection so a response
+// that arrives after its timeout cannot be mistaken for the user's command
+// result.
+func daemonVersionMismatch(socketPath, cliVersion string) string {
 	if cliVersion == "" || cliVersion == "dev" {
-		return
+		return ""
 	}
 	conn, err := dial.Connect(socketPath)
 	if err != nil {
-		return
+		return ""
 	}
 	defer conn.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 1*time.Second)
 	defer cancel()
 	daemonVersion, err := conn.DaemonVersion(ctx)
-	if err != nil || daemonVersion == "" || daemonVersion == "dev" {
-		return
+	if err != nil || daemonVersion == "" || daemonVersion == "dev" || daemonVersion == cliVersion {
+		return ""
 	}
-	if daemonVersion == cliVersion {
-		return
-	}
-	fmt.Fprintf(os.Stderr,
-		"%s: warning: CLI version %s does not match daemon version %s — run `%s restart` to pick up the new binary.\n",
-		productidentity.Executable, cliVersion, daemonVersion, productidentity.Executable)
+	return fmt.Sprintf("CLI version %s does not match daemon version %s — run `%s restart` to pick up the new binary.",
+		cliVersion, daemonVersion, productidentity.Executable)
 }
 
 // isStreamingInvocation reports whether the CLI invocation will hold the

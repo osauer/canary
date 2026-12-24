@@ -33,7 +33,7 @@ func runPolicyCheck(ctx context.Context, env *Env, args []string) int {
 	}
 	in, cfgErr := daemon.PolicyCheckInputFromConfigFile(*configPath)
 	if cfgErr != nil {
-		fmt.Fprintf(env.Stderr, "policy check: config unreadable (%v); using the default policy paths\n", cfgErr)
+		env.warn(fmt.Sprintf("policy check: config unreadable (%v); using the default policy paths", cfgErr))
 	}
 	in.Now = time.Now()
 	switch {

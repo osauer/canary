@@ -7,9 +7,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"strings"
 	"testing"
+
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 type failingDaemonConn struct{ err error }
@@ -26,7 +27,7 @@ func TestFailEmitsJSONEnvelopeWhenJSONFlagIsSet(t *testing.T) {
 	env := &Env{
 		Stdout: &stdout,
 		Stderr: &stderr,
-		Conn:   failingDaemonConn{err: errors.New("gateway_unavailable: not connected")},
+		Conn:   failingDaemonConn{err: &rpc.Error{Code: rpc.CodeGatewayUnavailable, Message: "not connected"}},
 	}
 	code := Run(t.Context(), env, "account", []string{"--json"})
 	if code != 1 {

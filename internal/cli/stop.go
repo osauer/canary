@@ -118,7 +118,7 @@ func RunStop(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 		out:     stdout,
 		err:     stderr,
 	}
-	env := &Env{Stdout: stdout, Stderr: stderr}
+	env := (&Env{Stdout: stdout, Stderr: stderr}).forArgs("stop", args)
 	fs := flagSet(env, "stop")
 	fs.BoolVar(&opts.jsonOut, "json", false, "emit machine-readable stop result")
 	fs.BoolVar(&opts.force, "force", false, "send SIGKILL if graceful SIGTERM does not stop the target process before --timeout")
@@ -133,13 +133,15 @@ func RunStop(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 		return failUnexpectedArgs(env, fs)
 	}
 	if opts.timeout <= 0 {
-		fmt.Fprintf(stderr, "%s stop: --timeout must be positive\n", productidentity.Executable)
-		return 2
+		return failUsage(env, "stop", nil, "--timeout must be positive")
 	}
 	if !opts.app && !opts.daemon {
 		opts.app, opts.daemon = true, true
 	}
-	return runStopCore(ctx, &opts, productionStopDeps())
+	return env.runProse(func(stderr io.Writer) int {
+		opts.err = stderr
+		return runStopCore(ctx, &opts, productionStopDeps())
+	})
 }
 
 func productionStopDeps() stopDeps {

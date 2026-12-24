@@ -79,7 +79,7 @@ func RunUpdate(ctx context.Context, args []string, version string, stdin io.Read
 // immediately (flag parse failure, --help, a stray argument, or --restart
 // with --no-restart).
 func parseUpdateFlags(args []string, opts *updateOptions, stdout, stderr io.Writer) (int, bool) {
-	env := &Env{Stdout: stdout, Stderr: stderr}
+	env := (&Env{Stdout: stdout, Stderr: stderr}).forArgs("update", args)
 	fs := flagSet(env, "update")
 	fs.BoolVar(&opts.check, "check", false, "dry-run: report what would change, do not install")
 	fs.BoolVar(&opts.force, "force", false, "install latest even if same version as current (corrupt-binary recovery)")

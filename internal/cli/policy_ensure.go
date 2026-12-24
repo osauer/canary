@@ -22,6 +22,7 @@ import (
 // and check --offline (the file-only plausibility read).
 // The install path runs "canary policy ensure" before any daemon exists.
 func RunPolicyLocal(ctx context.Context, env *Env, args []string) int {
+	env = env.forArgs("policy", args)
 	sub := ""
 	if idx := firstPositionalIndex("policy", args); idx >= 0 {
 		sub = args[idx]
@@ -162,7 +163,7 @@ func runPolicyEnsure(_ context.Context, env *Env, args []string) int {
 		return code
 	}
 	if cfgErr != nil {
-		fmt.Fprintf(env.Stderr, "policy ensure: config unreadable (%v); using the default policy paths\n", cfgErr)
+		env.warn(fmt.Sprintf("policy ensure: config unreadable (%v); using the default policy paths", cfgErr))
 	}
 	for _, a := range actions {
 		fmt.Fprintf(env.Stdout, "%-12s %-13s %s\n", a.Policy, strings.ReplaceAll(a.Action, "_", " "), a.Path)

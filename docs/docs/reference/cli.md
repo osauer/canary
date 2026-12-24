@@ -12,6 +12,22 @@ The guard column says what a command does: `read-only` reads and prints, `local`
 
 The group column is the heading a command appears under in `canary --help`: Desk is the account, its positions, orders and risk; Markets is broad-market regime and named-symbol technical evidence; System is running Canary itself. It is a reading aid for a long command list and says nothing about what a command may do — that is the guard.
 
+## Failures with `--json`
+
+With `--json`, standard error holds JSON objects only, one per line, and a command that could not run leaves standard output empty. The line that carries `error` is the failure:
+
+```json
+{"error":"account: timeout: the gateway did not answer","code":"timeout"}
+```
+
+| Field | Meaning |
+|-------|---------|
+| `error` | The message a person would read, without the program's name. Its wording can change; decide on `code`. |
+| `code` | A stable code: `usage` for a command line that could not be read, `daemon_unavailable` for a daemon that could not be reached or started, otherwise the code the daemon gave its refusal, such as `gateway_unavailable`, `timeout` or `trading_disabled`. Absent when the failure has none. |
+| `hint` | What to run next, when there is something to run. |
+
+A line that carries `warning` instead is not a failure: for example a CLI and a daemon of different versions. The exit status is 0 for success, 1 for a failure at run time and 2 for a command line that could not be read. `canary restart` and `canary stop` can also print, on standard output, the result of the stages that ran before a later one failed. A command whose result is itself bad news prints that result and exits 1 without an `error` line, as `canary status` does while the gateway is not connected. `canary app` and its subcommands still report failures as text.
+
 ## Command summary
 
 | Command | Group | Summary | Guard | MCP tool |

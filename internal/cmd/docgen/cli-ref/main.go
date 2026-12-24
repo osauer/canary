@@ -169,6 +169,18 @@ func render(specs []cli.CommandSpec) string {
 	out.WriteString("The group column is the heading a command appears under in `canary --help`: Desk is the account, its positions, orders and risk; Markets is broad-market regime and named-symbol technical evidence; System is running Canary itself. ")
 	out.WriteString("It is a reading aid for a long command list and says nothing about what a command may do — that is the guard.\n\n")
 
+	out.WriteString("## Failures with `--json`\n\n")
+	out.WriteString("With `--json`, standard error holds JSON objects only, one per line, and a command that could not run leaves standard output empty. The line that carries `error` is the failure:\n\n")
+	out.WriteString("```json\n{\"error\":\"account: timeout: the gateway did not answer\",\"code\":\"timeout\"}\n```\n\n")
+	out.WriteString("| Field | Meaning |\n")
+	out.WriteString("|-------|---------|\n")
+	out.WriteString("| `error` | The message a person would read, without the program's name. Its wording can change; decide on `code`. |\n")
+	fmt.Fprintf(out, "| `code` | A stable code: `%s` for a command line that could not be read, `%s` for a daemon that could not be reached or started, otherwise the code the daemon gave its refusal, such as `gateway_unavailable`, `timeout` or `trading_disabled`. Absent when the failure has none. |\n", cli.CodeUsage, cli.CodeDaemonUnavailable)
+	out.WriteString("| `hint` | What to run next, when there is something to run. |\n\n")
+	out.WriteString("A line that carries `warning` instead is not a failure: for example a CLI and a daemon of different versions. ")
+	out.WriteString("The exit status is 0 for success, 1 for a failure at run time and 2 for a command line that could not be read. ")
+	out.WriteString("`canary restart` and `canary stop` can also print, on standard output, the result of the stages that ran before a later one failed. A command whose result is itself bad news prints that result and exits 1 without an `error` line, as `canary status` does while the gateway is not connected. `canary app` and its subcommands still report failures as text.\n\n")
+
 	out.WriteString("## Command summary\n\n")
 	out.WriteString("| Command | Group | Summary | Guard | MCP tool |\n")
 	out.WriteString("|---------|-------|---------|-------|----------|\n")

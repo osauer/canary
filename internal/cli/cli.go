@@ -18,7 +18,6 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/osauer/canary/v5/internal/dial"
 	"github.com/osauer/canary/v5/internal/productidentity"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/stress"
@@ -54,8 +53,8 @@ type Env struct {
 	// re-syscall stat() per value. Defaults to false in tests (Stdout is
 	// usually a *bytes.Buffer), keeping golden-substring assertions stable.
 	Color bool
-	// jsonErrors is set by Run when the invocation asks for --json before "--",
-	// so fail() emits a machine-readable JSON error envelope on Stderr.
+	// jsonErrors is set by forArgs when the invocation asks for --json before
+	// "--": every failure is then one JSON object on Stderr (errors.go).
 	jsonErrors bool
 }
 
@@ -75,19 +74,12 @@ type CommandFunc func(ctx context.Context, env *Env, args []string) int
 // not just the bare hint, so a user who typo'd or guessed wrong sees the
 // real list of verbs immediately. Pattern matches git/kubectl/gh.
 func Run(ctx context.Context, env *Env, cmd string, args []string) int {
+	env = env.forArgs(cmd, args)
 	c, ok := lookupCommand(cmd)
 	if !ok || c.Fn == nil {
-		fmt.Fprintf(env.Stderr, "%s: unknown subcommand %q\n\n", productidentity.Executable, cmd)
-		PrintUsage(env.Stderr)
-		return 2
+		return failUsage(env, "", func() { PrintUsage(env.Stderr) }, "unknown subcommand %q", cmd)
 	}
-	hoisted := hoistFlagsForCommand(c.Name, args)
-	if env != nil && hasJSONFlag(hoisted) {
-		cloned := *env
-		cloned.jsonErrors = true
-		env = &cloned
-	}
-	return c.Fn(ctx, env, hoisted)
+	return c.Fn(ctx, env, hoistFlagsForCommand(c.Name, args))
 }
 
 func hasJSONFlag(args []string) bool {
@@ -95,7 +87,11 @@ func hasJSONFlag(args []string) bool {
 		if a == "--" {
 			return false
 		}
-		if a == "--json" || a == "-json" || a == "--json=true" || a == "-json=true" {
+		name, value, given := strings.Cut(a, "=")
+		if name != "--json" && name != "-json" {
+			continue
+		}
+		if on, err := strconv.ParseBool(value); !given || err == nil && on {
 			return true
 		}
 	}
@@ -398,24 +394,49 @@ func describedFlagSet(env *Env, name, summary, usage string) *commandFlagSet {
 	fs.SetOutput(env.Stderr)
 	fs.Usage = func() { renderCommandHelp(env, fs, name, summary, usage) }
 
-	return &commandFlagSet{FlagSet: fs, helpOnly: env.HelpOnly}
+	return &commandFlagSet{FlagSet: fs, env: env}
 }
 
 type commandFlagSet struct {
 	*flag.FlagSet
-	helpOnly bool
+	env *Env
 }
 
+// command is the command words the flag set belongs to, without the program.
+func (fs *commandFlagSet) command() string {
+	return strings.TrimPrefix(fs.Name(), productidentity.Executable+" ")
+}
+
+// Parse reports a flag error the way the invocation asked for: the flag
+// package's own line and the usage, or with --json one JSON object. Help that
+// was asked for is printed either way.
 func (fs *commandFlagSet) Parse(args []string) error {
-	if err := fs.FlagSet.Parse(args); err != nil {
-		return err
+	usage := fs.Usage
+	if fs.env.jsonErrors {
+		fs.SetOutput(io.Discard)
+		fs.Usage = func() {}
+		defer func() {
+			fs.SetOutput(fs.env.Stderr)
+			fs.Usage = usage
+		}()
 	}
-	if fs.helpOnly {
-		err := errors.New("help flag was consumed as an argument; use --help by itself")
-		fmt.Fprintln(fs.Output(), err)
-		return err
+	err := fs.FlagSet.Parse(args)
+	misread := err == nil && fs.env.HelpOnly
+	if misread {
+		err = errors.New("help flag was consumed as an argument; use --help by itself")
 	}
-	return nil
+	switch {
+	case err == nil:
+	case !fs.env.jsonErrors:
+		if misread {
+			fmt.Fprintln(fs.Output(), err)
+		}
+	case errors.Is(err, flag.ErrHelp):
+		usage()
+	default:
+		failUsage(fs.env, fs.command(), nil, "%v", err)
+	}
+	return err
 }
 
 // printJSON writes obj as indented JSON, returning a non-zero exit code if
@@ -430,71 +451,9 @@ func printJSONTo(env *Env, out io.Writer, obj any) int {
 	enc := json.NewEncoder(out)
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(obj); err != nil {
-		fmt.Fprintf(env.Stderr, "%s: encode json: %v\n", productidentity.Executable, err)
-		return 1
+		return fail(env, "encode json: %v", err)
 	}
 	return 0
-}
-
-// fail writes a friendly error line and returns code 1. If the underlying
-// message looks like a gateway-unavailable error from the daemon, an extra
-// hint line is appended pointing the user at `canary status`. The hint
-// covers both common cases — a missing/down gateway AND a freshly-spawned
-// daemon whose handshake hasn't completed — without being prescriptive.
-type jsonErrorEnvelope struct {
-	Error string `json:"error"`
-	Code  string `json:"code,omitempty"`
-	Hint  string `json:"hint,omitempty"`
-}
-
-func fail(env *Env, format string, args ...any) int {
-	msg := fmt.Sprintf(format, args...)
-	if env != nil && env.jsonErrors {
-		envelope := jsonErrorEnvelope{Error: msg}
-		if isGatewayUnavailable(msg) {
-			envelope.Code = "gateway_unavailable"
-			gateway := "start IB Gateway"
-			if strings.Contains(msg, "OpenD") {
-				gateway = "start OpenD and log in"
-			}
-			envelope.Hint = fmt.Sprintf("run `%s status` to see whether the daemon is still connecting or the gateway is down (%s; details are in %s)", productidentity.Executable, gateway, dial.DisplayPath(dial.DefaultLogPath()))
-		}
-		_ = json.NewEncoder(env.Stderr).Encode(envelope)
-		return 1
-	}
-	fmt.Fprintf(env.Stderr, "%s: %s\n", productidentity.Executable, msg)
-	if isGatewayUnavailable(msg) {
-		fmt.Fprintf(env.Stderr, "  hint: run `%s status` to see whether the daemon is still\n", productidentity.Executable)
-		fmt.Fprintln(env.Stderr, "        connecting (retry in a few seconds) or the gateway is")
-		gateway := "start IB Gateway"
-		if strings.Contains(msg, "OpenD") {
-			gateway = "start OpenD and log in"
-		}
-		fmt.Fprintf(env.Stderr, "        down (%s; details are in %s).\n", gateway, dial.DisplayPath(dial.DefaultLogPath()))
-	}
-	return 1
-}
-
-// isGatewayUnavailable matches the error.Code prefix the daemon emits for
-// CodeGatewayUnavailable. Kept loose because the message arrives flattened.
-func isGatewayUnavailable(msg string) bool {
-	return strings.Contains(msg, "gateway_unavailable")
-}
-
-// failUnexpectedArgs rejects a stray positional argument with the command's
-// usage on top of the error line, suggesting the "--" spelling when the
-// argument names a defined flag — `canary restart app` should teach `--app`,
-// not dead-end. Returns 2, the usage-error exit shared with parseExit.
-func failUnexpectedArgs(env *Env, fs *commandFlagSet) int {
-	arg := fs.Arg(0)
-	fmt.Fprintf(env.Stderr, "%s: unexpected argument %q", fs.Name(), arg)
-	if name := strings.TrimLeft(arg, "-"); name != "" && fs.Lookup(name) != nil {
-		fmt.Fprintf(env.Stderr, " (did you mean --%s?)", name)
-	}
-	fmt.Fprintln(env.Stderr)
-	fmt.Fprintln(env.Stderr)
-	fs.Usage()
-	return 2
 }
 
 // formatMoneyCcy renders a money amount with the right currency prefix.

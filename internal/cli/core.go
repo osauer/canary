@@ -382,9 +382,7 @@ func runStrategy(ctx context.Context, env *Env, args []string) int {
 	}
 	if *replay {
 		if fs.NArg() != 3 {
-			fmt.Fprintln(env.Stderr, "canary strategy --replay: a strategy ID, FROM and TO (YYYY-MM-DD) are required")
-			fs.Usage()
-			return 2
+			return failUsage(env, "strategy --replay", fs.Usage, "a strategy ID, FROM and TO (YYYY-MM-DD) are required")
 		}
 		res, err := rpc.FetchStrategyReplay(ctx, env.Conn, fs.Arg(0), fs.Arg(1), fs.Arg(2))
 		if err != nil {
@@ -397,9 +395,7 @@ func runStrategy(ctx context.Context, env *Env, args []string) int {
 		return 0
 	}
 	if fs.NArg() != 1 {
-		fmt.Fprintln(env.Stderr, "canary strategy: exactly one strategy ID is required")
-		fs.Usage()
-		return 2
+		return failUsage(env, "strategy", fs.Usage, "exactly one strategy ID is required")
 	}
 	res, err := rpc.FetchStrategyTarget(ctx, env.Conn, fs.Arg(0), *refresh)
 	if err != nil {

@@ -74,7 +74,7 @@ func TestSlowVersionProbeDoesNotConsumeCommandResponse(t *testing.T) {
 			return json.NewEncoder(actual).Encode(rpc.Response{ID: req.ID, Ok: true, Result: json.RawMessage(`{"history":{"rows":[]}}`)})
 		}()
 	}()
-	warnIfDaemonVersionMismatch(path, "test-cli")
+	daemonVersionMismatch(path, "test-cli")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	var result rpc.MarketTapeResult

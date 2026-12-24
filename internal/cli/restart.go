@@ -163,7 +163,7 @@ func RunRestart(ctx context.Context, args []string, stdout, stderr io.Writer) in
 		out:     stdout,
 		err:     stderr,
 	}
-	env := &Env{Stdout: stdout, Stderr: stderr}
+	env := (&Env{Stdout: stdout, Stderr: stderr}).forArgs("restart", args)
 	fs := flagSet(env, "restart")
 	fs.BoolVar(&opts.jsonOut, "json", false, "emit machine-readable restart result")
 	fs.BoolVar(&opts.force, "force", false, "send SIGKILL if graceful SIGTERM does not stop the target process before --timeout")
@@ -186,19 +186,20 @@ func RunRestart(ctx context.Context, args []string, stdout, stderr io.Writer) in
 		return failUnexpectedArgs(env, fs)
 	}
 	if !opts.app && (opts.appAddrSet || opts.appPublicURLSet || opts.appRemoteSet || opts.appRemoteURLSet || opts.appStateDirSet) {
-		fmt.Fprintf(stderr, "%s restart: --addr, --public-url, --remote, --remote-url, and --state-dir require --app\n", productidentity.Executable)
-		return 2
+		return failUsage(env, "restart", nil, "--addr, --public-url, --remote, --remote-url, and --state-dir require --app")
 	}
 	if opts.timeout <= 0 {
-		fmt.Fprintf(stderr, "%s restart: --timeout must be positive\n", productidentity.Executable)
-		return 2
+		return failUsage(env, "restart", nil, "--timeout must be positive")
 	}
 
-	appDeps := productionAppRestartDeps()
-	if opts.app {
-		return runRestartAppCore(ctx, &opts, appDeps)
-	}
-	return runRestartAllCore(ctx, &opts, productionDaemonRestartDeps(), appDeps)
+	return env.runProse(func(stderr io.Writer) int {
+		opts.err = stderr
+		appDeps := productionAppRestartDeps()
+		if opts.app {
+			return runRestartAppCore(ctx, &opts, appDeps)
+		}
+		return runRestartAllCore(ctx, &opts, productionDaemonRestartDeps(), appDeps)
+	})
 }
 
 func productionDaemonRestartDeps() restartDeps {
