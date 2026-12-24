@@ -7,7 +7,6 @@ import (
 	"math"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/gammastore"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -149,32 +148,6 @@ func TestGammaOptionSkewEvidenceBoundaries(t *testing.T) {
 		rows = gammaOptionSkews(legs, 100)
 		if rows[0].SkewVolPoints != nil || rows[0].Reason != "put_25_delta_bracket_missing" {
 			t.Fatal("prior-close IV counted as observed comparable skew")
-		}
-	}
-}
-
-func TestBriefGammaClassificationAndQuality(t *testing.T) {
-	now := time.Date(2026, 9, 4, 18, 0, 0, 0, time.UTC)
-	for _, test := range []struct {
-		scope, sign string
-		zero        *float64
-		net         float64
-		want        string
-	}{
-		{"spx", "", new(100.0), -10, "short_gamma"},
-		{"spx", "positive", nil, 10, "long_gamma"},
-		{"spy", "negative", nil, -10, "short_gamma"},
-	} {
-		c := &rpc.GammaZeroComputed{Scope: test.scope, AsOf: now, SpotUnderlying: 106, ZeroGamma: test.zero, GammaSign: test.sign, ProfileMetrics: &rpc.GammaProfileMetrics{GEXAtSpot: test.net}, Quality: &rpc.GammaSignalQuality{Rankability: rpc.GammaRankabilityRankable}}
-		if c.ZeroGamma != nil {
-			c.GapPct = new(6.0)
-		}
-		row := composeBriefGamma(&rpc.GammaZeroSPXResult{Status: rpc.GammaZeroStatusReady, Result: c}, true, now)
-		if row.Regime != test.want || row.Insight == nil || row.Underlying != strings.ToUpper(test.scope) {
-			t.Fatalf("misclassified brief: %+v", row)
-		}
-		if test.scope == "spy" && row.Status != rpc.BriefStatusDegraded {
-			t.Fatal("SPY proxy presented as canonical")
 		}
 	}
 }

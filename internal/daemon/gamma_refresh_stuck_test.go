@@ -6,9 +6,7 @@ package daemon
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -96,7 +94,7 @@ func TestGammaStuckRefreshIsAbandonedAndRetried(t *testing.T) {
 // slot's current one, not a refresh, and the budget of 54c272c8 did not reach
 // it: stuck, it read "computing" until a restart or the next session.
 func TestGammaStuckFirstComputeIsAbandonedAndReplaced(t *testing.T) {
-	cache := newGammaZeroCache()
+	cache := newGammaZeroCacheWithStore(nil, time.Now(), nil)
 	logs := &gammaCaptureLog{}
 	cache.log = logs
 	hang := make(chan struct{})
@@ -183,22 +181,4 @@ func TestGammaAbandonedRefreshIsReportedAndItsLateReturnKeepsTheBackoff(t *testi
 	if calls.Load() != 1 {
 		t.Fatalf("a new refresh started inside the backoff after the late return (compute calls = %d)", calls.Load())
 	}
-}
-
-type gammaCaptureLog struct {
-	mu    sync.Mutex
-	lines []string
-}
-
-func (l *gammaCaptureLog) Infof(f string, a ...any) { l.add(f, a) }
-func (l *gammaCaptureLog) Warnf(f string, a ...any) { l.add(f, a) }
-func (l *gammaCaptureLog) add(f string, a []any) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.lines = append(l.lines, fmt.Sprintf(f, a...))
-}
-func (l *gammaCaptureLog) joined() string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return strings.Join(l.lines, "\n")
 }

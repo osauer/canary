@@ -29,8 +29,8 @@ const (
 
 func (s *Server) statusDataQuality() []rpc.DataQualityHealth {
 	out := []rpc.DataQualityHealth{}
-	if s.gamma.zeroGamma != nil {
-		if q, ok := gammaStatusQuality(s.gamma.zeroGamma.snapshotCurrent(rpc.GammaZeroScopeCombined, time.Now)); ok {
+	if s.gamma != nil {
+		if q, ok := gammaStatusQuality(s.gamma.snapshotCurrent(rpc.GammaZeroScopeCombined, time.Now)); ok {
 			out = append(out, q)
 		}
 	}

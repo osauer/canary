@@ -277,7 +277,7 @@ func dedupeStrings(in []string) []string {
 // runGammaUnderlyingPhase is a package seam over runUnderlyingPhase so
 // computeGammaCombined's abort-vs-degrade decision is testable without a
 // live connector (same pattern as fetchIBKRBorrowFees).
-var runGammaUnderlyingPhase = runUnderlyingPhase
+var runGammaUnderlyingPhase = (*gammaService).runUnderlyingPhase
 
 // computeGammaCombined runs SPY then SPX serially under separate
 // underlying-holds and combines the two halves into one envelope.
@@ -306,30 +306,26 @@ var runGammaUnderlyingPhase = runUnderlyingPhase
 // cancelled the SPX phase mid-fetch, the SPY-only context_only result was
 // persisted, and every daemon start the next day reloaded it as 5/6-ranked
 // regime evidence.
-func computeGammaCombined(
+func (s *gammaService) computeGammaCombined(
 	bgCtx context.Context,
-	s *Server,
 	c *ibkrlib.Connector,
 	params rpc.GammaZeroParams,
 	prog *atomic.Int32,
 ) (*rpc.GammaZeroComputed, error) {
-	spyRes, err := runGammaUnderlyingPhase(bgCtx, s, c, "SPY", params, prog, 0)
+	log := gammaLogf{inner: s.log}
+	spyRes, err := runGammaUnderlyingPhase(s, bgCtx, c, "SPY", params, prog, 0)
 	if err != nil {
 		// A backend-link loss fails SPX the same way; do not open an SPX
 		// underlying hold or option fan-out the backend will never register.
 		if bgCtx.Err() != nil || errors.Is(err, errGammaBackendLinkDown) {
 			return nil, fmt.Errorf("zero-gamma: SPY phase: %w", err)
 		}
-		if s != nil {
-			gammaServerLog{s}.gammaFailuref("gamma.combine.spy_unavailable", "gamma.combine.spy_unavailable err=%v (trying SPX-only)", err)
-		}
-		spxRes, spxErr := runGammaUnderlyingPhase(bgCtx, s, c, "SPX", params, prog, 50)
+		log.failuref("gamma.combine.spy_unavailable", "gamma.combine.spy_unavailable err=%v (trying SPX-only)", err)
+		spxRes, spxErr := runGammaUnderlyingPhase(s, bgCtx, c, "SPX", params, prog, 50)
 		if spxErr != nil {
 			return nil, fmt.Errorf("zero-gamma: SPY phase: %w; SPX phase: %w", err, spxErr)
 		}
-		if s != nil {
-			gammaServerLog{s}.gammaRecovered("gamma.combine.spx_unavailable")
-		}
+		log.recovered("gamma.combine.spx_unavailable")
 		if ok, reason := gammaOneSidedFallbackUsableForCombined(spxRes, time.Now()); !ok {
 			return spxRes, fmt.Errorf("zero-gamma: SPY phase: %w; SPX fallback not usable: %s", err, reason)
 		}
@@ -337,17 +333,13 @@ func computeGammaCombined(
 		return hydrateGammaComputed(spxRes), nil
 	}
 
-	if s != nil {
-		gammaServerLog{s}.gammaRecovered("gamma.combine.spy_unavailable")
-	}
-	spxRes, spxErr := runGammaUnderlyingPhase(bgCtx, s, c, "SPX", params, prog, 50)
+	log.recovered("gamma.combine.spy_unavailable")
+	spxRes, spxErr := runGammaUnderlyingPhase(s, bgCtx, c, "SPX", params, prog, 50)
 	if spxErr != nil {
 		if bgCtx.Err() != nil {
 			return nil, fmt.Errorf("zero-gamma: SPX phase: %w", spxErr)
 		}
-		if s != nil {
-			gammaServerLog{s}.gammaFailuref("gamma.combine.spx_unavailable", "gamma.combine.spx_unavailable err=%v (degrading to SPY-only)", spxErr)
-		}
+		log.failuref("gamma.combine.spx_unavailable", "gamma.combine.spx_unavailable err=%v (degrading to SPY-only)", spxErr)
 		if ok, reason := gammaOneSidedFallbackUsableForCombined(spyRes, time.Now()); !ok {
 			return spyRes, fmt.Errorf("zero-gamma: SPX phase: %w; SPY fallback not usable: %s", spxErr, reason)
 		}
@@ -355,9 +347,7 @@ func computeGammaCombined(
 		return hydrateGammaComputed(spyRes), nil
 	}
 
-	if s != nil {
-		gammaServerLog{s}.gammaRecovered("gamma.combine.spx_unavailable")
-	}
+	log.recovered("gamma.combine.spx_unavailable")
 	combined := combineGammaResults(spyRes, spxRes)
 	if combined == nil {
 		return nil, fmt.Errorf("zero-gamma: combine produced nil result")
@@ -520,18 +510,14 @@ const gammaDelayedFallbackSubscribeBudget = 30 * time.Second
 // retry of that full cycle. Progress baseline is the starting %
 // (0 for SPY phase, 50 for SPX phase) so the existing 0-100 atomic
 // reports cleanly across both halves.
-func runUnderlyingPhase(
+func (s *gammaService) runUnderlyingPhase(
 	bgCtx context.Context,
-	s *Server,
 	c *ibkrlib.Connector,
 	underlying string,
 	params rpc.GammaZeroParams,
 	prog *atomic.Int32,
 	progressBase int32,
 ) (*rpc.GammaZeroComputed, error) {
-	if s == nil {
-		return nil, fmt.Errorf("server is nil")
-	}
 	// Checked before the underlying hold: that hold is itself a market-data
 	// request the backend would not register while the link is down.
 	if gammaBackendLinkDown(c) {
@@ -543,7 +529,7 @@ func runUnderlyingPhase(
 	// Ride the connector's background pacing lane so an interactive read
 	// arriving mid-fan-out is not queued behind it.
 	bgCtx = ibkrlib.WithRequestPriority(bgCtx, ibkrlib.PriorityBackground)
-	result, err := runUnderlyingPhaseOnce(bgCtx, s, c, underlying, params, prog, progressBase)
+	result, err := s.runUnderlyingPhaseOnce(bgCtx, c, underlying, params, prog, progressBase)
 	if err == nil || !shouldRetryGammaWithDelayed(err, time.Now()) {
 		return result, err
 	}
@@ -573,7 +559,7 @@ func runUnderlyingPhase(
 	}
 	defer releaseMode()
 	prog.Store(progressBase)
-	result, retryErr := runUnderlyingPhaseOnce(bgCtx, s, c, underlying, params, prog, progressBase)
+	result, retryErr := s.runUnderlyingPhaseOnce(bgCtx, c, underlying, params, prog, progressBase)
 	if retryErr != nil {
 		return result, fmt.Errorf("zero-gamma: %s delayed fallback after IBKR 354 failed: %w", underlying, retryErr)
 	}
@@ -599,16 +585,15 @@ func shouldRetryGammaWithDelayed(err error, at time.Time) bool {
 	return false
 }
 
-func runUnderlyingPhaseOnce(
+func (s *gammaService) runUnderlyingPhaseOnce(
 	bgCtx context.Context,
-	s *Server,
 	c *ibkrlib.Connector,
 	underlying string,
 	params rpc.GammaZeroParams,
 	prog *atomic.Int32,
 	progressBase int32,
 ) (*rpc.GammaZeroComputed, error) {
-	release, err := s.marketCaches.subs.Hold(bgCtx, underlying)
+	release, err := s.deps.HoldUnderlying(bgCtx, underlying)
 	if err != nil {
 		return nil, fmt.Errorf("hold %s underlying: %w", underlying, err)
 	}
@@ -639,51 +624,35 @@ func runUnderlyingPhaseOnce(
 		}
 	}()
 
-	var logger gammaLogger
 	var stopping func() bool
-	if s != nil {
-		logger = gammaServerLog{s}
-		s.mu.Lock()
-		serverCtx := s.serverCtx
-		s.mu.Unlock()
-		if serverCtx != nil {
-			stopping = func() bool { return serverCtx.Err() != nil }
-		}
+	if lifetime := s.deps.Lifetime(); lifetime != nil {
+		stopping = func() bool { return lifetime.Err() != nil }
 	}
 	// 23/5 mixed-mark policy:
 	// when a forced gamma run executes with US options closed, anchor spot on
 	// the last options-session price Canary holds so spot and closed-session
 	// volatilities come from the same session rather than a live night stock print.
-	if s != nil {
-		if now := s.now(); !marketcal.USOptionsOpen(now) {
-			if closedSpot := s.lastOptionsSessionSpot(underlying, now); closedSpot > 0 {
-				bgCtx = withGammaClosedSessionSpot(bgCtx, closedSpot)
-			}
+	if now := s.deps.Now(); !marketcal.USOptionsOpen(now) {
+		if closedSpot := s.lastOptionsSessionSpot(underlying, now); closedSpot > 0 {
+			bgCtx = withGammaClosedSessionSpot(bgCtx, closedSpot)
 		}
 	}
-	return computeGammaZeroFor(bgCtx, c, underlying, params, productionLegFetcher, time.Now, innerProg, logger, stopping, s.gamma.gammaOI, s.gamma.gammaGrids)
+	return computeGammaZeroFor(bgCtx, c, underlying, params, productionLegFetcher, time.Now, innerProg, s.log, stopping, s.openInterest, s.grids)
 }
 
-func (s *Server) lastOptionsSessionSpot(underlying string, now time.Time) float64 {
-	if s == nil {
-		return 0
-	}
+// lastOptionsSessionSpot is the last underlying price of an options session
+// Canary holds: the served result's spot, else the previous close. Zero when
+// it holds neither.
+func (s *gammaService) lastOptionsSessionSpot(underlying string, now time.Time) float64 {
 	sym := normSym(underlying)
 	scope := strings.ToLower(sym)
-	if s.gamma.zeroGamma != nil {
-		if env, ok := s.gamma.zeroGamma.snapshotCombinedSlice(scope, func() time.Time { return now }); ok && env.Result != nil && env.Result.SpotUnderlying > 0 {
-			return env.Result.SpotUnderlying
-		}
-		if own := s.gamma.zeroGamma.snapshotCurrent(scope, func() time.Time { return now }); own.Result != nil && own.Result.SpotUnderlying > 0 {
-			return own.Result.SpotUnderlying
-		}
+	if env, ok := s.snapshotCombinedSlice(scope, func() time.Time { return now }); ok && env.Result != nil && env.Result.SpotUnderlying > 0 {
+		return env.Result.SpotUnderlying
 	}
-	if s.marketCaches.prevCloses != nil {
-		if entry, ok := s.marketCaches.prevCloses.get(sym, now); ok && entry.value > 0 {
-			return entry.value
-		}
+	if own := s.snapshotCurrent(scope, func() time.Time { return now }); own.Result != nil && own.Result.SpotUnderlying > 0 {
+		return own.Result.SpotUnderlying
 	}
-	return 0
+	return s.deps.PrevClose(sym, now)
 }
 
 // gammaScopeForRequest maps the requested scope onto the actual

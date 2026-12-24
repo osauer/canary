@@ -71,7 +71,4 @@ func TestGammaPrimaryStatementIsAShortFigureLine(t *testing.T) {
 			}
 		})
 	}
-	if !strings.Contains(gammaNotes, "price scales differ") {
-		t.Fatal("the gamma row's notes no longer explain why SPY and SPX keep separate levels")
-	}
 }

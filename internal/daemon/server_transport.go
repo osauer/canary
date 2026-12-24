@@ -422,7 +422,7 @@ func (s *Server) backgroundTasks() []rpc.BackgroundTaskStatus {
 	if s.breadthLane.breadth != nil && s.breadthLane.breadth.IsBusy() {
 		tasks = append(tasks, rpc.BackgroundTaskStatus{Name: "breadth-spx", Status: "computing"})
 	}
-	if s.gamma.zeroGamma != nil && s.gamma.zeroGamma.IsComputing() {
+	if s.gamma != nil && s.gamma.IsComputing() {
 		tasks = append(tasks, rpc.BackgroundTaskStatus{Name: "gamma-zero", Status: "computing"})
 	}
 	if s.regime.regimePrewarming.Load() {

@@ -37,9 +37,6 @@ func newTestServer(t *testing.T) *Server {
 		version:  "test",
 		streams:  map[string]context.CancelFunc{},
 		logger:   NewLogger(&bytes.Buffer{}, "error"),
-		gamma: gammaRuntime{
-			zeroGamma: newGammaZeroCache(),
-		},
 		marketCaches: marketCacheRuntime{
 			expiryIVs:      newExpiryIVCache(),
 			quoteLiquidity: newQuoteLiquidityCache(),
@@ -47,6 +44,7 @@ func newTestServer(t *testing.T) *Server {
 		},
 	}
 	s.installSubs()
+	s.gamma = newGammaService("", s.gammaDeps())
 	return s
 }
 

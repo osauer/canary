@@ -228,3 +228,11 @@ func TestRowNotesFollowTheRoleList(t *testing.T) {
 		}
 	}
 }
+
+// The gamma statement prints figures only, so why SPY and SPX keep separate
+// levels is said in the row's notes.
+func TestGammaNotesExplainTheSeparateLevels(t *testing.T) {
+	if !strings.Contains(gammaNotes, "price scales differ") {
+		t.Fatal("the gamma row's notes no longer explain why SPY and SPX keep separate levels")
+	}
+}

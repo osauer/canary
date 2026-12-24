@@ -14,6 +14,7 @@ import (
 	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -57,14 +58,14 @@ func TestGammaHealthNotDueCarriesNextOptionsOpen(t *testing.T) {
 		{name: "labor_day_weekend", at: "2026-09-05 12:00", retainedAt: "2026-09-04 16:05", want: "2026-09-08 09:30"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			now := gammaRolloverNY(t, tc.at)
+			now := newYorkMinute(t, tc.at)
 			r := &rpc.RegimeSnapshotResult{AsOf: now}
 			r.VIXTermStructure.Status, r.VolOfVol.Status = "unavailable", "unavailable"
 			r.HYGSPYDivergence.Status, r.CreditSpreads.Status, r.FundingStress.Status = "unavailable", "unavailable", "unavailable"
 			r.USDJPY.Status, r.Breadth.Status, r.GammaZero.Status = "unavailable", "unavailable", rpc.RegimeStatusStale
 			r.GammaZero.Freshness = &rpc.RegimeFreshness{Class: rpc.RegimeFreshnessNotDue}
 			r.GammaZero.Envelope = rpc.GammaZeroSPXResult{Status: rpc.GammaZeroStatusReady, Result: &rpc.GammaZeroComputed{
-				AsOf: gammaRolloverNY(t, tc.retainedAt), Quality: &rpc.GammaSignalQuality{Rankability: rpc.GammaRankabilityBlocked},
+				AsOf: newYorkMinute(t, tc.retainedAt), Quality: &rpc.GammaSignalQuality{Rankability: rpc.GammaRankabilityBlocked},
 			}}
 			r.Fingerprint = rpc.BuildRegimeFingerprint(r)
 			raw, _ := json.Marshal(r)
@@ -72,7 +73,7 @@ func TestGammaHealthNotDueCarriesNextOptionsOpen(t *testing.T) {
 			if _, err := s.regime.regimeSnapshots.Current(); err != nil {
 				t.Fatalf("invalid fixture: %v", err)
 			}
-			want := gammaRolloverNY(t, tc.want)
+			want := newYorkMinute(t, tc.want)
 			for _, row := range s.regimeDataHealth(now) {
 				if row.ID != "regime:gamma" {
 					continue
@@ -285,4 +286,13 @@ func TestDataHealthGammaUsabilityRequiresCurrentPublicationAndInput(t *testing.T
 			}
 		})
 	}
+}
+
+func newYorkMinute(t *testing.T, value string) time.Time {
+	t.Helper()
+	at, err := time.ParseInLocation("2006-01-02 15:04", value, marketcal.NewYork())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return at
 }

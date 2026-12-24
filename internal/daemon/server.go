@@ -103,8 +103,10 @@ type Server struct {
 	// testSeams quarantines all daemon test-only hooks and injection seams.
 	// Production always leaves every field zero/nil.
 	testSeams serverTestSeams
+	// gamma serves the dealer zero-gamma result and runs its compute; the
+	// daemon builds it in installGamma and starts it after the first handshake.
+	gamma *gammaService
 	// Domain runtime sub-structs (defined in server_state.go).
-	gamma       gammaRuntime
 	breadthLane breadthRuntime
 	alerts      alertRuntime
 	edge        edgeRuntime
@@ -184,9 +186,6 @@ func New(opts Options) *Server {
 		streams:         map[string]context.CancelFunc{},
 		idleStop:        make(chan struct{}),
 		logger:          opts.Logger,
-		gamma: gammaRuntime{
-			zeroGamma: newGammaZeroCache(),
-		},
 		policies: policyRuntime{
 			configIssues:      append([]config.Issue(nil), opts.ConfigIssues...),
 			configIssuesAt:    time.Now().UTC(),
@@ -245,13 +244,10 @@ func New(opts Options) *Server {
 	s.installMarketEventCache()
 	s.installRegimeSeriesCache()
 	s.installRegimeHistoryCache()
-	s.installGammaZeroCache()
+	s.installGamma()
 	s.installFXRateCache()
 	s.installEarningsCache()
 	s.installEarningsTerminalStore()
-	if s.gamma.zeroGamma != nil {
-		s.gamma.zeroGamma.setPublicationCallback(s.handleGammaPublication)
-	}
 	return s
 }
 

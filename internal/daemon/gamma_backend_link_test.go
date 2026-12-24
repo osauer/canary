@@ -4,7 +4,6 @@
 package daemon
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"strings"
@@ -111,11 +110,11 @@ func TestGammaCombinedSkipsSPXAfterBackendLinkLoss(t *testing.T) {
 	var phases []string
 	old := runGammaUnderlyingPhase
 	t.Cleanup(func() { runGammaUnderlyingPhase = old })
-	runGammaUnderlyingPhase = func(_ context.Context, _ *Server, _ *ibkrlib.Connector, underlying string, _ rpc.GammaZeroParams, _ *atomic.Int32, _ int32) (*rpc.GammaZeroComputed, error) {
+	runGammaUnderlyingPhase = func(_ *gammaService, _ context.Context, _ *ibkrlib.Connector, underlying string, _ rpc.GammaZeroParams, _ *atomic.Int32, _ int32) (*rpc.GammaZeroComputed, error) {
 		phases = append(phases, underlying)
 		return nil, errGammaBackendLinkDown
 	}
-	_, err := computeGammaCombined(t.Context(), &Server{}, nil, rpc.GammaZeroParams{}, &atomic.Int32{})
+	_, err := newGammaService("", testGammaDeps(t, &gammaCaptureLog{})).computeGammaCombined(t.Context(), nil, rpc.GammaZeroParams{}, &atomic.Int32{})
 	if !errors.Is(err, errGammaBackendLinkDown) {
 		t.Fatalf("err = %v, want errGammaBackendLinkDown", err)
 	}
@@ -143,7 +142,7 @@ func TestGammaCancelWarnsOnlyWhileTheDaemonLives(t *testing.T) {
 		{"forced recompute supersedes the job", false},
 	} {
 		t.Run(tc.name+"/fan-out", func(t *testing.T) {
-			log := &bytes.Buffer{}
+			log := &gammaCaptureLog{}
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			fetch := func(context.Context, *ibkrlib.Connector, string, string, string, float64, string, float64, time.Time, string) legResult {
@@ -151,19 +150,19 @@ func TestGammaCancelWarnsOnlyWhileTheDaemonLives(t *testing.T) {
 				return legResult{OK: true, IV: 0.2, Gamma: 0.001, OI: 10, OIObserved: true, IVSource: gammaIVSourceModelTick}
 			}
 			fan := newGammaTestFanout(fetch, func() bool { return false })
-			fan.log = gammaLogf{inner: NewLogger(log, "info")}
+			fan.log = gammaLogf{inner: log}
 			fan.stopping = func() bool { return tc.shutdown }
 			if _, _, _, err := fan.run(ctx, gammaTestJobs(8)); !errors.Is(err, context.Canceled) {
 				t.Fatalf("err = %v, want context.Canceled", err)
 			}
-			assertGammaCancelLine(t, log.String(), "gamma.abort reason=ctx_cancelled", tc.shutdown)
+			assertGammaCancelLine(t, log.joined(), "gamma.abort reason=ctx_cancelled", tc.shutdown)
 		})
 		t.Run(tc.name+"/compute job", func(t *testing.T) {
-			log := &bytes.Buffer{}
+			log := &gammaCaptureLog{}
 			parent, stop := context.WithCancel(t.Context())
 			defer stop()
 			now := time.Now()
-			cache := newGammaZeroCacheWithStore(nil, now, NewLogger(log, "info"))
+			cache := newGammaZeroCacheWithStore(nil, now, log)
 			started := make(chan struct{})
 			cache.mu.Lock()
 			job := cache.spawnJob(parent, rpc.GammaZeroScopeCombined, stateio.NYSessionKey(now), now, 1, func(ctx context.Context, _ *atomic.Int32) (*rpc.GammaZeroComputed, error) {
@@ -179,7 +178,7 @@ func TestGammaCancelWarnsOnlyWhileTheDaemonLives(t *testing.T) {
 				job.cancel()
 			}
 			<-job.done
-			assertGammaCancelLine(t, log.String(), "gamma compute: scope="+rpc.GammaZeroScopeCombined+" failed: context canceled", tc.shutdown)
+			assertGammaCancelLine(t, log.joined(), "gamma compute: scope="+rpc.GammaZeroScopeCombined+" failed: context canceled", tc.shutdown)
 		})
 	}
 }

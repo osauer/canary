@@ -10,14 +10,12 @@ import (
 	"io"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/discover"
 	"github.com/osauer/canary/v5/internal/marketcal"
-	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
@@ -627,8 +625,8 @@ func (s *Server) postConnectSetup(a connectAttempter, ep discover.Endpoint) {
 	if s.marketCaches.marketEvents != nil {
 		s.marketCaches.marketEvents.clearShortableAbsence()
 	}
-	if s.gamma.zeroGamma != nil {
-		s.gamma.zeroGamma.resetRetryBackoff()
+	if s.gamma != nil {
+		s.gamma.resetRetryBackoff()
 	}
 	if s.regime.regimeSnapshots != nil {
 		s.regime.regimeSnapshots.AllowRefreshNow()
@@ -776,16 +774,11 @@ func (s *Server) postConnectSetup(a connectAttempter, ep discover.Endpoint) {
 		})
 	}
 
-	// Prewarm dealer zero-gamma for the first brief/rulebook/app consumer.
-	// The Once gates the initial kick; kickOrJoin only acquires the in-flight
-	// compute synchronously and does not wait for completion.
-	if s.gamma.zeroGamma != nil && s.serverCtx != nil {
-		s.gamma.gammaStarted.Do(func() {
-			s.prewarmZeroGamma(s.serverCtx)
-		})
-		s.gamma.gammaRefreshStarted.Do(func() {
-			go s.runGammaRefreshLoop(s.serverCtx)
-		})
+	// Prewarm dealer zero-gamma for the first brief/rulebook/app consumer and
+	// keep it fresh. Start acts on the first session only and does not wait
+	// for the compute.
+	if s.gamma != nil && s.serverCtx != nil {
+		s.gamma.Start(s.serverCtx)
 	}
 	// Kick the proposal engine for an immediate refresh now that the
 	// session is handshaken and RequestAccountUpdates (above) has started
@@ -815,73 +808,6 @@ func (s *Server) postConnectSetup(a connectAttempter, ep discover.Endpoint) {
 	// have been requested; a later Regime publication supplies another
 	// coalesced wake after market authority advances.
 	s.wakeStressEvaluation()
-}
-
-// prewarmZeroGamma kicks the first dealer zero-gamma compute of a
-// daemon's lifetime so the first regime snapshot or gamma.zero_spx read
-// doesn't block on the cold compute. Mirrors handleGammaZeroSPX's
-// compute closure construction (connector + normalized default params
-// + production leg fetcher) so the prewarm result and a subsequent
-// user-triggered compute are interchangeable from the cache's
-// perspective.
-//
-// No sequencing against breadth: with breadth running on a dedicated
-// bulk-historical client (separate clientID, separate rate-limit
-// budget), the two fan-outs no longer share the primary's 40-msg/sec
-// or 60-historical/10-min budgets. Gamma can prewarm concurrently
-// with breadth's cold-start refresh and still finish in its normal
-// ~20 s wall-clock.
-//
-// Returns silently on connector unavailability — postConnectSetup
-// runs after handshake so the connector is normally ready, but a
-// race against immediate disconnect shouldn't crash startup. The
-// next user-triggered kickOrJoin will kick the compute instead.
-func (s *Server) prewarmZeroGamma(ctx context.Context) {
-	s.kickZeroGamma(ctx, "startup")
-}
-
-const gammaRefreshPollInterval = time.Minute
-
-func (s *Server) runGammaRefreshLoop(ctx context.Context) {
-	ticker := time.NewTicker(gammaRefreshPollInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
-		if !marketcal.USOptionsOpen(time.Now()) {
-			continue
-		}
-		s.kickZeroGamma(ctx, "scheduler")
-	}
-}
-
-func (s *Server) kickZeroGamma(ctx context.Context, caller string) {
-	c := s.gatewayConnector()
-	if c == nil {
-		if !s.logGatewayDependency("gamma gateway connector unavailable, skipping compute") {
-			s.logger.Warnf("gamma %s: gateway connector unavailable, skipping compute", caller)
-		}
-		return
-	}
-	params := normalizeGammaParams(rpc.GammaZeroParams{})
-	// Startup prewarm builds the canonical combined cache so the first
-	// user-driven gamma.zero_spx read (default scope) hits ready instead of
-	// kicking another multi-minute fan-out. computeGammaCombined holds
-	// SPY then SPX serially via runUnderlyingPhase, and degrades to
-	// SPY-only with a structured warning when SPX is unreachable (or to
-	// SPX-only when SPY is) — the same path the handler uses for
-	// scope="spy+spx". Refcounted
-	// Holds via subManager so a concurrent regime snapshot on either
-	// symbol is safe.
-	compute := func(bgCtx context.Context, prog *atomic.Int32) (*rpc.GammaZeroComputed, error) {
-		return computeGammaCombined(bgCtx, s, c, params, prog)
-	}
-	if _, fresh := s.gamma.zeroGamma.kickOrJoin(ctx, rpc.GammaZeroScopeCombined, time.Now(), computeETA, compute); fresh {
-		s.logger.Infof("gamma %s: kicked compute (scope=combined)", caller)
-	}
 }
 
 // regimeSymbolSeed is the static fallback used by prewarmRegimeSymbols

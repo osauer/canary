@@ -29,17 +29,11 @@ func (s *Server) attachCoreMarketAuthority(store *corestore.Store) error {
 	if store == nil {
 		return errors.New("attach market authority: nil corestore")
 	}
-	if s.gamma.zeroGamma == nil || s.gamma.gammaOI == nil || s.gamma.gammaGrids == nil || s.regime.regimeHistory == nil || s.regime.regimeSeries == nil || s.regime.streaks == nil || s.breadthLane.breadth == nil {
+	if s.gamma == nil || s.regime.regimeHistory == nil || s.regime.regimeSeries == nil || s.regime.streaks == nil || s.breadthLane.breadth == nil {
 		return errors.New("attach market authority: market stores are not installed")
 	}
-	if err := s.gamma.zeroGamma.UseCoreStore(store); err != nil {
-		return fmt.Errorf("attach gamma authority: %w", err)
-	}
-	if err := s.gamma.gammaOI.UseCoreStore(store); err != nil {
-		return fmt.Errorf("attach gamma OI authority: %w", err)
-	}
-	if err := s.gamma.gammaGrids.UseCoreStore(store); err != nil {
-		return fmt.Errorf("attach gamma expiry-grid authority: %w", err)
+	if err := s.gamma.UseCoreStore(store); err != nil {
+		return err
 	}
 	if err := s.regime.regimeHistory.UseCoreStore(store); err != nil {
 		return fmt.Errorf("attach regime HMDS authority: %w", err)

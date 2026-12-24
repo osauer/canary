@@ -350,7 +350,7 @@ func openGammaRolloverStore(t *testing.T) *corestore.Store {
 func newGammaRolloverCache(t *testing.T, store *corestore.Store, now time.Time) *gammaZeroCache {
 	t.Helper()
 	cache := newGammaZeroCacheWithStore(gammastore.NewZeroStore(""), now, nil)
-	if err := cache.UseCoreStore(store); err != nil {
+	if err := cache.useCoreStore(store); err != nil {
 		t.Fatal(err)
 	}
 	return cache

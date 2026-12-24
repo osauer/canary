@@ -18,7 +18,7 @@ import (
 // gammaLogger is the minimal logging surface computeGammaZeroFor uses to
 // emit kickoff / progress / abort lines. Defined as an interface so tests
 // can drive the compute with a no-op recorder; production passes the
-// daemon's *Logger. Nil is accepted and treated as no-op.
+// service's gammaStreakLog. Nil is accepted and treated as no-op.
 type gammaLogger interface {
 	Infof(format string, args ...any)
 	Warnf(format string, args ...any)
@@ -48,7 +48,7 @@ func (g gammaLogf) Debugf(format string, args ...any) {
 }
 
 // gammaStreakSink is the optional failure-streak surface of a gammaLogger.
-// The daemon's gammaServerLog implements it; a plain logger warns on every
+// The service's gammaStreakLog implements it; a plain logger warns on every
 // failure, as before.
 type gammaStreakSink interface {
 	gammaFailuref(key, format string, args ...any)
@@ -71,7 +71,7 @@ func (g gammaLogf) recovered(key string) {
 	}
 }
 
-// gammaServerLog is the daemon's gamma logger. The gamma refresh retries a
+// gammaStreakLog is the service's logger. The gamma refresh retries a
 // failed compute every gammaErrorRetryTTL (escalating), and each attempt
 // repeated its whole block of prewarm, combine and abort warnings (42
 // prewarm lines in one day were 7 runs of 6 expiries). A failure streak
@@ -79,57 +79,43 @@ func (g gammaLogf) recovered(key string) {
 // expiry count folded in, with the error that names the cause); repeats log
 // at debug, and the first success writes one WARN that pairs the opening
 // line. A failure during an incident the gateway outage owner holds is that
-// outage's symptom: it logs at debug through logGatewayDependency and opens
-// no streak. Dependents of an owned outage log through the owner.
-type gammaServerLog struct{ s *Server }
-
-func (g gammaServerLog) Infof(format string, args ...any) {
-	if g.s.logger != nil {
-		g.s.logger.Infof(format, args...)
-	}
+// outage's symptom: OutageOwns logs it at debug and it opens no streak.
+// Dependents of an owned outage log through the owner.
+type gammaStreakLog struct {
+	deps gammaDeps
+	// streaks holds one failure streak per log key (string to
+	// *logepisode.State).
+	streaks sync.Map
 }
 
-func (g gammaServerLog) Warnf(format string, args ...any) {
-	if g.s.logger != nil {
-		g.s.logger.Warnf(format, args...)
-	}
-}
+func (l *gammaStreakLog) Infof(format string, args ...any)  { l.deps.Infof(format, args...) }
+func (l *gammaStreakLog) Warnf(format string, args ...any)  { l.deps.Warnf(format, args...) }
+func (l *gammaStreakLog) Debugf(format string, args ...any) { l.deps.Debugf(format, args...) }
 
-func (g gammaServerLog) Debugf(format string, args ...any) {
-	if g.s.logger != nil {
-		g.s.logger.Debugf(format, args...)
-	}
-}
-
-func (g gammaServerLog) gammaFailuref(key, format string, args ...any) {
-	s := g.s
-	if s.logGatewayDependency(fmt.Sprintf(format, args...)) {
+func (l *gammaStreakLog) gammaFailuref(key, format string, args ...any) {
+	if l.deps.OutageOwns(fmt.Sprintf(format, args...)) {
 		return
 	}
-	v, _ := s.gamma.gammaStreaks.LoadOrStore(key, &logepisode.State{})
+	v, _ := l.streaks.LoadOrStore(key, &logepisode.State{})
 	// Observe's fifteen-minute reminder is not used: a streak warns once.
-	_, count, _ := v.(*logepisode.State).Observe(s.gatewayLogClock())
-	if s.logger == nil {
-		return
-	}
+	_, count, _ := v.(*logepisode.State).Observe(l.deps.Now())
 	if count == 1 {
-		s.logger.Warnf(format+" (repeats stay in debug logs until %s recovers)", append(args, key)...)
+		l.deps.Warnf(format+" (repeats stay in debug logs until %s recovers)", append(args, key)...)
 		return
 	}
-	s.logger.Debugf(format+" (failure %d of this streak)", append(args, count)...)
+	l.deps.Debugf(format+" (failure %d of this streak)", append(args, count)...)
 }
 
-func (g gammaServerLog) gammaRecovered(key string) {
-	s := g.s
-	v, ok := s.gamma.gammaStreaks.Load(key)
+func (l *gammaStreakLog) gammaRecovered(key string) {
+	v, ok := l.streaks.Load(key)
 	if !ok {
 		return
 	}
-	count, age := v.(*logepisode.State).Recover(s.gatewayLogClock())
-	if count == 0 || s.logger == nil {
+	count, age := v.(*logepisode.State).Recover(l.deps.Now())
+	if count == 0 {
 		return
 	}
-	s.logger.Warnf("%s recovered after %d failed attempts over %s", key, count, age.Round(time.Second))
+	l.deps.Warnf("%s recovered after %d failed attempts over %s", key, count, age.Round(time.Second))
 }
 
 type gammaCollectionDiagnostics struct {

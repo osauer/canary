@@ -5,7 +5,6 @@ package daemon
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"io"
 	"strings"
@@ -21,14 +20,14 @@ func TestGammaGatewayDependencyKeepsStandaloneFailuresVisible(t *testing.T) {
 		t.Run(level, func(t *testing.T) {
 			var buf bytes.Buffer
 			s := &Server{logger: NewLogger(&buf, level)}
-			s.kickZeroGamma(context.Background(), "scheduler")
+			s.gammaConnector("scheduler")
 			if strings.Count(buf.String(), "level=WARN") != 1 {
 				t.Fatal("standalone gamma failure must warn")
 			}
 			buf.Reset()
 			s.logGatewayUnavailable("synthetic outage")
 			for range 60 {
-				s.kickZeroGamma(context.Background(), "scheduler")
+				s.gammaConnector("scheduler")
 			}
 			if strings.Count(buf.String(), "level=WARN") != 1 {
 				t.Fatal("gamma duplicated an open gateway warning")
@@ -41,7 +40,7 @@ func TestGammaGatewayDependencyKeepsStandaloneFailuresVisible(t *testing.T) {
 				t.Fatal("gamma observations missing from incident summary")
 			}
 			buf.Reset()
-			s.kickZeroGamma(context.Background(), "scheduler")
+			s.gammaConnector("scheduler")
 			if strings.Count(buf.String(), "level=WARN") != 1 {
 				t.Fatal("gamma failure hidden after gateway recovery")
 			}
@@ -61,7 +60,7 @@ func TestGatewayDependencyJoinsBackendLinkOutage(t *testing.T) {
 	saved := &storedMarketHistory{}
 	saved.Result.End = time.Now()
 	for range 60 {
-		s.kickZeroGamma(context.Background(), "scheduler")
+		s.gammaConnector("scheduler")
 		s.logMarketHistoryFallback(rpc.MarketHistoryParams{}, saved, ibkrlib.ErrIBKRUnavailable)
 	}
 	if strings.Contains(buf.String(), "level=WARN") {
@@ -77,9 +76,33 @@ func TestGatewayDependencyJoinsBackendLinkOutage(t *testing.T) {
 	}
 	down = false
 	buf.Reset()
-	s.kickZeroGamma(context.Background(), "scheduler")
+	s.gammaConnector("scheduler")
 	if strings.Count(buf.String(), "level=WARN") != 1 {
 		t.Fatal("standalone gamma failure hidden after the link restored")
+	}
+}
+
+// The gamma service hands its failures to the daemon's outage owner. A failure
+// while the backend link is down is the outage's symptom and stays in debug;
+// once the restore has settled a failure is the service's own to warn about.
+func TestGammaFailuresJoinTheBackendLinkOutage(t *testing.T) {
+	var buf bytes.Buffer
+	now := time.Date(2026, 10, 12, 14, 0, 0, 0, time.UTC)
+	link := ibkrlib.BackendLinkReport{}
+	s := &Server{logger: NewLogger(&buf, "debug"), now: func() time.Time { return now }}
+	s.testSeams.backendLink = func() ibkrlib.BackendLinkReport { return link }
+	owns := s.gammaDeps().OutageOwns
+	if owns("gamma.prewarm failed") {
+		t.Fatal("a failure with no outage open was suppressed")
+	}
+	link = ibkrlib.BackendLinkReport{Down: true, ChangedAt: now}
+	if !owns("gamma.prewarm failed") || strings.Contains(buf.String(), "level=WARN") || !strings.Contains(buf.String(), "gamma.prewarm failed") {
+		t.Fatalf("a failure inside the outage did not join it at debug:\n%s", buf.String())
+	}
+	link = ibkrlib.BackendLinkReport{ChangedAt: now}
+	now = now.Add(2 * ibkrlib.BackendRestoreSettle)
+	if owns("gamma.prewarm failed") {
+		t.Fatal("a failure after the settled restore was suppressed")
 	}
 }
 
@@ -126,7 +149,7 @@ func BenchmarkSuppressedGammaGatewayDiagnostic(b *testing.B) {
 	s.logGatewayUnavailable("synthetic unavailable")
 	b.ReportAllocs()
 	for b.Loop() {
-		s.kickZeroGamma(context.Background(), "scheduler")
+		s.gammaConnector("scheduler")
 	}
 }
 

@@ -22,10 +22,10 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
-	"github.com/osauer/canary/v5/internal/rpc/api"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
-// handleGammaZeroSPX returns the current dealer zero-gamma estimate for
+// Read returns the current dealer zero-gamma estimate for
 // SPX (the dealer-gamma row of the risk-regime dashboard). The compute is
 // heavy (multi-minute fan-out across hundreds of option legs) and runs on a
 // daemon-internal goroutine. The RPC always returns within budget: it
@@ -52,17 +52,7 @@ import (
 // Methodology lives in docs/docs/internals/regime-dashboard.md. The result
 // envelope's Method field carries gammaMethodToken; renderers can deep-link
 // to the disclosure.
-func (s *Server) handleGammaZeroSPX(ctx context.Context, req *rpc.Request) (*rpc.GammaZeroSPXResult, error) {
-	var p rpc.GammaZeroSPXParams
-	if err := decodeFor(api.GammaZeroSPX, req.Params, &p); err != nil {
-		return nil, err
-	}
-
-	c := s.gatewayConnector()
-	if c == nil {
-		return nil, s.gatewayUnavailableError()
-	}
-
+func (s *gammaService) Read(ctx context.Context, c *ibkrlib.Connector, p rpc.GammaZeroSPXParams) (*rpc.GammaZeroSPXResult, error) {
 	// Scope: which underlying(s) to compute. Empty defaults to combined
 	// (the canonical headline post-step-7). Single-underlying paths
 	// (scope spy or spx) first reuse the combined cache's
@@ -77,8 +67,8 @@ func (s *Server) handleGammaZeroSPX(ctx context.Context, req *rpc.Request) (*rpc
 
 	if !p.Force {
 		now := time.Now()
-		if env, ok := s.gamma.zeroGamma.snapshotCombinedSlice(scope, func() time.Time { return now }); ok {
-			own := s.gamma.zeroGamma.snapshotCurrent(scope, func() time.Time { return now })
+		if env, ok := s.snapshotCombinedSlice(scope, func() time.Time { return now }); ok {
+			own := s.snapshotCurrent(scope, func() time.Time { return now })
 			if preferOwnGammaSnapshot(env, own) {
 				return &own, nil
 			}
@@ -88,11 +78,9 @@ func (s *Server) handleGammaZeroSPX(ctx context.Context, req *rpc.Request) (*rpc
 
 	// Background ctx for the compute goroutine — independent of the
 	// per-RPC ctx because the compute outlives any single client call.
-	// serverCtx is set on Start and matches the daemon's lifetime, so
-	// daemon shutdown cancels the compute cleanly.
-	s.mu.Lock()
-	parent := s.serverCtx
-	s.mu.Unlock()
+	// Lifetime is the daemon's own context, so daemon shutdown cancels the
+	// compute cleanly.
+	parent := s.deps.Lifetime()
 	if parent == nil {
 		parent = context.Background()
 	}
@@ -120,19 +108,19 @@ func (s *Server) handleGammaZeroSPX(ctx context.Context, req *rpc.Request) (*rpc
 	compute := func(bgCtx context.Context, prog *atomic.Int32) (*rpc.GammaZeroComputed, error) {
 		switch scope {
 		case rpc.GammaZeroScopeCombined:
-			return computeGammaCombined(bgCtx, s, c, params, prog)
+			return s.computeGammaCombined(bgCtx, c, params, prog)
 		case rpc.GammaZeroScopeSPX:
-			return runUnderlyingPhase(bgCtx, s, c, "SPX", params, prog, 0)
+			return s.runUnderlyingPhase(bgCtx, c, "SPX", params, prog, 0)
 		default: // GammaZeroScopeSPY
-			return runUnderlyingPhase(bgCtx, s, c, "SPY", params, prog, 0)
+			return s.runUnderlyingPhase(bgCtx, c, "SPY", params, prog, 0)
 		}
 	}
 
 	var job *gammaComputation
 	if p.Force {
-		job = s.gamma.zeroGamma.force(parent, scope, time.Now(), computeETA, compute)
+		job = s.force(parent, scope, time.Now(), computeETA, compute)
 	} else {
-		job, _ = s.gamma.zeroGamma.kickOrJoin(parent, scope, time.Now(), computeETA, compute)
+		job, _ = s.kickOrJoin(parent, scope, time.Now(), computeETA, compute)
 	}
 
 	// kickOrJoin returns (nil, false) when the session is closed and no
@@ -157,7 +145,7 @@ func (s *Server) handleGammaZeroSPX(ctx context.Context, req *rpc.Request) (*rpc
 		}
 	}
 
-	env := s.gamma.zeroGamma.snapshotForScope(scope, job, time.Now)
+	env := s.snapshotForScope(scope, job, time.Now)
 	return &env, nil
 }
 

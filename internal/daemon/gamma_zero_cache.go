@@ -318,10 +318,6 @@ func (g *gammaComputation) successfulAt() time.Time {
 	return g.startedAt
 }
 
-func newGammaZeroCache() *gammaZeroCache {
-	return &gammaZeroCache{}
-}
-
 // setPublicationCallback installs the daemon-owned successful-publication
 // hook. Production calls this before the server starts; the lock also keeps
 // narrow concurrency tests race-free.
@@ -537,7 +533,7 @@ func gammaProfileAllZero(profile []rpc.GammaProfilePoint) bool {
 }
 
 // IsComputing reports whether a gamma compute is currently in flight.
-// Used by Server.isBusy() so the daemon's idle watcher doesn't shut
+// Used by the daemon's busy check so the daemon's idle watcher doesn't shut
 // down while a multi-minute compute is still running (a fresh
 // `canary regime` call kicks gamma and returns immediately; the user
 // can walk away and the compute should still complete). Safe for
@@ -878,7 +874,7 @@ func (c *gammaZeroCache) spawnJob(parent context.Context, scope, key string, now
 			}
 		}()
 		res, err := compute(bgCtx, &job.progress)
-		// One failure streak per scope; see gammaServerLog.
+		// One failure streak per scope; see gammaStreakLog.
 		streak := "gamma compute scope=" + scope
 		if err != nil {
 			job.err = err
@@ -1720,9 +1716,9 @@ func gammaProgressStage(scope string, progress int32) string {
 	}
 }
 
-// UseCoreStore attaches both the served gamma snapshot store and the skew
+// useCoreStore attaches both the served gamma snapshot store and the skew
 // diagnostics stream without relying on legacy path resolution.
-func (c *gammaZeroCache) UseCoreStore(store *corestore.Store) error {
+func (c *gammaZeroCache) useCoreStore(store *corestore.Store) error {
 	if c == nil {
 		return errors.New("gamma cache: nil cache")
 	}
