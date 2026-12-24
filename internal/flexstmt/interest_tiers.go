@@ -34,13 +34,13 @@ type InterestTiersStatement struct {
 	Rows    []InterestTier
 }
 
-func parseInterestTiers(ctx context.Context, data []byte, statements []Statement) {
+func parseInterestTiers(ctx context.Context, report document, statements []Statement) {
 	var doc struct {
 		Statements []struct {
 			Tiers *financingSection `xml:"TierInterestDetails"`
 		} `xml:"FlexStatements>FlexStatement"`
 	}
-	if unmarshalContext(ctx, data, &doc) != nil || len(doc.Statements) != len(statements) {
+	if report.unmarshal(ctx, &doc) != nil || len(doc.Statements) != len(statements) {
 		return
 	}
 	for i, raw := range doc.Statements {

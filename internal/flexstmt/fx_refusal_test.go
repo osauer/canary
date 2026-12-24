@@ -38,7 +38,7 @@ func fxSnapshotOf(t *testing.T, source string) *FXSnapshot {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parseFXSnapshots(t.Context(), []byte(source), rows)
+	parseFXSnapshots(t.Context(), document{data: []byte(source)}, rows)
 	if len(rows) != 1 || rows[0].FX == nil {
 		t.Fatal("no FX snapshot")
 	}
