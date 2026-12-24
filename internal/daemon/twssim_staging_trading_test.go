@@ -41,7 +41,7 @@ func TestSimulatedTWSStagedOrderWaitsForAPersonsTransmit(t *testing.T) {
 		return res
 	}
 	stage := func(token string) (rpc.OrderStageResult, *rpc.Error) {
-		return dispatchJSON[rpc.OrderStageResult](t, d.srv, rpc.MethodOrderStage, rpc.OrderStageParams{PreviewToken: token, Origin: rpc.OrderOriginAgent})
+		return d.stage(rpc.OrderStageParams{PreviewToken: token, Origin: rpc.OrderOriginAgent})
 	}
 	status := func() rpc.StagingStatus {
 		t.Helper()
@@ -227,7 +227,7 @@ func TestSimulatedTWSStagedOptionWaitsForAPersonsTransmit(t *testing.T) {
 		return res
 	}
 	stage := func(token string) (rpc.OrderStageResult, *rpc.Error) {
-		return dispatchJSON[rpc.OrderStageResult](t, d.srv, rpc.MethodOrderStage, rpc.OrderStageParams{PreviewToken: token, Origin: rpc.OrderOriginAgent})
+		return d.stage(rpc.OrderStageParams{PreviewToken: token, Origin: rpc.OrderOriginAgent})
 	}
 	status := func() rpc.StagingStatus {
 		t.Helper()
@@ -476,7 +476,7 @@ func TestSimulatedTWSStagedStockBuyCountsInStockEntryAdmission(t *testing.T) {
 	if rerr != nil || !review.SubmitEligible || review.Draft.Add == nil {
 		t.Fatalf("staging review of SYNB under stock-entry admission: %+v, add %+v", rerr, review.Draft.Add)
 	}
-	staged, rerr := dispatchJSON[rpc.OrderStageResult](t, d.srv, rpc.MethodOrderStage, rpc.OrderStageParams{PreviewToken: review.PreviewToken, Origin: rpc.OrderOriginAgent})
+	staged, rerr := d.stage(rpc.OrderStageParams{PreviewToken: review.PreviewToken, Origin: rpc.OrderOriginAgent})
 	if rerr != nil || !staged.Staged {
 		t.Fatalf("staging SYNB: %+v", rerr)
 	}
@@ -560,7 +560,7 @@ func TestSimulatedTWSStagedLineHoldsStrategyAndReduce(t *testing.T) {
 		if rerr != nil || !review.SubmitEligible {
 			t.Fatalf("staging review of %s: %+v", symbol, rerr)
 		}
-		staged, rerr := dispatchJSON[rpc.OrderStageResult](t, d.srv, rpc.MethodOrderStage, rpc.OrderStageParams{PreviewToken: review.PreviewToken, Origin: rpc.OrderOriginAgent})
+		staged, rerr := d.stage(rpc.OrderStageParams{PreviewToken: review.PreviewToken, Origin: rpc.OrderOriginAgent})
 		if rerr != nil || !staged.Staged {
 			t.Fatalf("staging %s: %+v", symbol, rerr)
 		}
@@ -602,4 +602,15 @@ func TestSimulatedTWSStagedLineHoldsStrategyAndReduce(t *testing.T) {
 		pv, rerr := d.openPreview(long, short, 1, &limit)
 		return rerr == nil && pv.SubmitEligible
 	})
+}
+
+// stage sends a staged order and waits until the simulator has read it: the
+// call returns once the frame is written.
+func (d *simDesk) stage(p rpc.OrderStageParams) (rpc.OrderStageResult, *rpc.Error) {
+	d.t.Helper()
+	res, rerr := dispatchJSON[rpc.OrderStageResult](d.t, d.srv, rpc.MethodOrderStage, p)
+	if rerr == nil && res.Staged {
+		d.settleOnTheWire(res.Order.OrderRef)
+	}
+	return res, rerr
 }
