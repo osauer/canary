@@ -29,8 +29,8 @@ const (
 // answers no borrow data (no tick 46 or 89, no FEE_RATE history) and shorts
 // without a check.
 type Borrow struct {
-	// Shares is the count tick 89 reports. A short larger than it is held.
-	// A fill does not draw it down.
+	// Shares is the count tick 89 reports. A short larger than it is held. A
+	// fill that shorts draws it down, one that covers gives it back (assumed).
 	Shares float64
 	// FeeRate is the yearly fee in percent that FEE_RATE history serves.
 	FeeRate float64
@@ -138,13 +138,58 @@ func (b *Book) checkCarry(o PlaceOrder, in Instrument, w whatIf) (r refusal, ref
 	return refusal{}, false, opensShort && known && toBorrow > br.Shares
 }
 
-// marginOf is the margin a line of this signed value needs, initial and
-// maintenance alike.
-func marginOf(in Instrument, value float64) float64 {
-	if value < 0 && in.SecType == "STK" {
-		return -value * shortMarginRate
+// Margin is a contract's own margin rates, as fractions of its face value,
+// long and short alike.
+type Margin struct{ Initial, Maintenance float64 }
+
+// SetMargin gives a listed contract its own margin rates in place of the flat
+// ones. Orders are refused on the initial rate; the account's ExcessLiquidity
+// rests on the maintenance rate.
+func (b *Book) SetMargin(conID int, m Margin) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	switch {
+	case b.instr[conID] == nil:
+		return fmt.Errorf("twssim: contract %d is not listed", conID)
+	case !(m.Maintenance > 0) || !(m.Initial >= m.Maintenance) || math.IsInf(m.Initial, 0):
+		return fmt.Errorf("twssim: margin of contract %d: initial %g must be at least maintenance %g, both above zero", conID, m.Initial, m.Maintenance)
 	}
-	return math.Abs(value) * marginRate
+	b.margin[conID] = m
+	return nil
+}
+
+// marginLocked is the initial and maintenance margin a line of this signed
+// value needs.
+func (b *Book) marginLocked(in Instrument, value float64) (initial, maintenance float64) {
+	size := math.Abs(value)
+	if m, ok := b.margin[in.ConID]; ok {
+		return size * m.Initial, size * m.Maintenance
+	}
+	rate := marginRate
+	switch {
+	case isFuture(in):
+		rate = futureMarginRate
+	case value < 0 && in.SecType == "STK":
+		rate = shortMarginRate
+	}
+	return size * rate, size * rate
+}
+
+func (b *Book) addMarginLocked(f *accountFigures, in Instrument, value float64) {
+	initial, maintenance := b.marginLocked(in, value)
+	f.initMargin += initial * b.fx[in.Currency]
+	f.maintMargn += maintenance * b.fx[in.Currency]
+}
+
+// drawBorrowLocked moves the shares left to borrow of a stock by what a fill
+// of signed shares on a holding of held adds to or takes off its short.
+func (b *Book) drawBorrowLocked(in Instrument, held, signed float64) {
+	br, known := b.borrow[in.ConID]
+	if !known {
+		return
+	}
+	br.Shares = max(0, br.Shares-(max(0, -(held+signed))-max(0, -held)))
+	b.borrow[in.ConID] = br
 }
 
 // moveAverage is the average cost of a line after a fill: a fill that opens

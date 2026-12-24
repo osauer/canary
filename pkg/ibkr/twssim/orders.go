@@ -28,6 +28,9 @@ const (
 	MarketDEXetra   = "de_xetra"
 	MarketUKLSE     = "uk_lse"
 	MarketHKHKEX    = "hk_hkex"
+	// MarketUSFutures is the futures' own session. The daemon's calendar has
+	// no market of these hours, so only SetSession closes it.
+	MarketUSFutures = "us_futures"
 )
 
 // marketOf is the exchange session an instrument trades in.
@@ -35,6 +38,8 @@ func marketOf(in Instrument) string {
 	switch {
 	case in.SecType == "OPT":
 		return MarketUSOptions
+	case isFuture(in):
+		return MarketUSFutures
 	case in.Currency == "EUR":
 		return MarketDEXetra
 	case in.Currency == "GBP":
@@ -229,11 +234,14 @@ func (ss *session) place(o PlaceOrder) {
 			return
 		} else if ok {
 			w.noFee = true
-		} else if r, refused, _ := b.checkCarry(o, in, w); refused {
-			// A short that would wait for shares is previewed as accepted
-			// (assumed: IBKR documents 404 for a placed order only).
+		} else if r, refused, locate := b.checkCarry(o, in, w); refused {
 			ss.fail(o.OrderID, r.code, r.message)
 			return
+		} else if locate {
+			// A short that would wait for shares is previewed as accepted,
+			// with a warning (assumed: IBKR documents 404 for a placed
+			// order only).
+			w.warning = sharesNotLocated
 		}
 		order := Order{PlaceOrder: o, Status: "PreSubmitted"}
 		order.ClientID = ss.clientID
@@ -557,6 +565,12 @@ func (s *Server) EndDay() {
 		return
 	}
 	b := s.book
+	defer func() {
+		b.mu.Lock()
+		b.settleFuturesLocked()
+		b.mu.Unlock()
+		s.pushAccount()
+	}()
 	for _, o := range b.Orders() {
 		if o.TIF != "DAY" || !o.Working() && !o.locating {
 			continue

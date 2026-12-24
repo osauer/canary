@@ -41,7 +41,10 @@ type BookFile struct {
 // today (UTC), so a committed example never expires; quantity 0 lists the
 // contract without holding it (an option's underlying, say). Options name their
 // underlying's contract id, right, strike, expiry (YYYYMMDD), multiplier and
-// trading class; a stock leaves them empty.
+// trading class; a stock leaves them empty. A future (FUT) is a micro index
+// future of [MicroIndexFutures] by symbol, its month given as "+Nq": the Nth
+// quarterly after the front one. Its contract is the simulator's own, and
+// avg_cost is one contract's face value.
 type BookPosition struct {
 	ConID           int     `json:"con_id"`
 	Symbol          string  `json:"symbol"`
@@ -135,7 +138,19 @@ func ParseBook(raw []byte) (*Book, error) {
 			remap[p.ConID] = id
 		}
 	}
+	b.ListMicroFutures(time.Now())
 	for i, p := range f.Positions {
+		if strings.EqualFold(p.SecType, "FUT") {
+			month, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(p.Expiry, "+"), "q"))
+			id, listed := b.FutureConID(p.Symbol, month)
+			if err != nil || p.Expiry != fmt.Sprintf("+%dq", month) || !listed || p.Last <= 0 || p.Quantity != math.Trunc(p.Quantity) {
+				return nil, fmt.Errorf("twssim: book: future position %d needs a micro index future's symbol, expiry +0q to +%dq, last and whole contracts", i, listedQuarters-1)
+			}
+			b.SetPrice(id, p.Last)
+			b.SetPosition(id, p.Quantity, p.AvgCost)
+			currencies = append(currencies, "USD")
+			continue
+		}
 		if id, ok := remap[p.ConID]; ok && strings.EqualFold(p.SecType, "STK") {
 			p.ConID = id
 		}
@@ -159,7 +174,7 @@ func ParseBook(raw []byte) (*Book, error) {
 		case in.SecType == "OPT" && (in.UnderConID <= 0 || (in.Right != "C" && in.Right != "P") || in.Strike <= 0 || len(in.Expiry) != 8 || in.Multiplier <= 0 || in.TradingClass == ""):
 			return nil, fmt.Errorf("twssim: book: option position %d needs underlying_con_id, right, strike, expiry, multiplier and trading_class", i)
 		case in.SecType != "STK" && in.SecType != "OPT":
-			return nil, fmt.Errorf("twssim: book: position %d: sec_type %q (STK or OPT)", i, p.SecType)
+			return nil, fmt.Errorf("twssim: book: position %d: sec_type %q (STK, OPT or FUT)", i, p.SecType)
 		}
 		if in.SecType == "OPT" {
 			in.LocalSymbol = fmt.Sprintf("%-6s%s%s%08d", in.Symbol, in.Expiry[2:], in.Right, int(in.Strike*1000+0.5))

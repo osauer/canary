@@ -239,6 +239,29 @@ calendar:
   `HeldOrders` lists what waits untransmitted, which no client read reports
   ([order staging](../design/order-staging.md)).
 
+### Futures
+
+`canary-sim` and `twssim.FuturesBook` list the next four quarterly months of
+the micro index futures MES, MNQ and M2K, at invented prices. A book file holds
+one as `"sec_type": "FUT"` with its symbol and the month as `"+0q"` (the front
+one) to `"+3q"`.
+
+- A fill moves no cash but the commission. The open gain counts in the
+  account's value as `FuturesPNL`, and `EndDay` (`ctl endday`) settles it into
+  cash without moving that value.
+- Margin is 10% of face value, long and short alike, unless `Book.SetMargin`
+  sets the contract's own.
+- Futures trade in their own session, `us_futures`, open until `SetSession`
+  closes it, so one can fill while the stock market is shut.
+- Orders are for whole contracts.
+- `Server.ExpireFuture` settles a contract at a price, ends its orders and
+  removes it, so a client can be driven through a roll or a missed one. Nothing
+  expires by itself.
+
+`twssim_index_hedge_trading_test.go` drives the daemon's index hedge from plan
+to buy-back, its refusals, and a hedge the library alone sells and rolls. No
+futures order has been sent to a live broker.
+
 ### Short stock and margin
 
 A sale larger than the holding opens a short. `Book.SetBorrow` says what the
@@ -257,7 +280,13 @@ shorts unchecked.
 - An order that would raise the initial margin above the account's equity is
   refused with 201. One that lowers the margin never is.
 
-The daemon opens no shorts. `twssim_library_short_trading_test.go` drives
+`Book.SetMargin` gives one contract its own initial and maintenance rates. A
+fill that shorts uses up the shares to borrow, one that covers gives them back,
+and a WhatIf for more than are left is accepted with a warning. No borrow fee,
+interest or dividend is charged.
+
+The daemon opens a stock short only where `[order_limits] allow_stock_short`
+admits it, which is off by default. `twssim_library_short_trading_test.go` drives
 `pkg/ibkr` alone: the entry with its stop, a cancelled and a partly filled
 entry, a cover, the borrow read and the margin check. No short sale, BUY stop
 or BUY trail has been sent live, so each is `proof pending: first live order`.
