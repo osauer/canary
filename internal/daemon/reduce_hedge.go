@@ -30,9 +30,6 @@ import (
 // the next quarterly before the front one's last week begins.
 const hedgeRollWindow = 7 * 24 * time.Hour
 
-// hedgeFutureSymbol is the hedge's contract root on CME.
-const hedgeFutureSymbol = "MES"
-
 // reduceHedgeFuture reads the front Micro S&P future outside its expiry
 // week and its quote.
 func (s *Server) reduceHedgeFuture(ctx context.Context) (rpc.ContractParams, *rpc.Quote, error) {

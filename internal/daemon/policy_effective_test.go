@@ -74,7 +74,6 @@ func syntheticEffectiveView(t *testing.T) *rpc.PolicyEffectiveView {
 		origin: "daemon", files: files, limits: risk.ConstitutionLimits(nil),
 		rulebook: risk.DefaultRulebookPolicy(), protection: &protection, opportunity: &opportunity,
 		trading: config.Trading{Mode: "paper", MaxNotional: new(8000.0), MaxOptionContracts: new(3), AllowStockShort: new(true), AllowOptionSellToOpen: new(false)}, settings: settings,
-		definedByKey: definedKeysForFiles(files),
 	}
 	return buildPolicyEffectiveView(in)
 }

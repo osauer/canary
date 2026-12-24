@@ -12,16 +12,6 @@ import (
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
-// cashSweepMinimum is the smallest buy in a currency's own unit: the base
-// min_order_notional at the ledger rate, raised by a retired min_tranche the
-// file still writes.
-func cashSweepMinimum(tranche, minOrderBase, rate float64) float64 {
-	if minOrderBase > 0 && positiveFinite(rate) {
-		return max(tranche, minOrderBase/rate)
-	}
-	return tranche
-}
-
 // Keep actual order safety separate from the advisory benefit estimate.
 // The whole-order floor applies to the gross reviewed value on either side;
 // fees remain cash debits, rather than permission to resize the order.

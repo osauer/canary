@@ -131,13 +131,3 @@ func cashSweepHoldBorrowedBuys(plan *cashSweepPlan) {
 		cp.status.Reason = b.Message + "; without the hold: " + cp.status.Reason
 	}
 }
-
-// cashSweepSignedMoney is an amount with thousands separators and a true
-// minus sign, for example "−20,000 USD".
-func cashSweepSignedMoney(v float64, ccy string) string {
-	text := briefview.Thousands(v, 0)
-	if rest, ok := strings.CutPrefix(text, "-"); ok {
-		text = "−" + rest
-	}
-	return strings.TrimSpace(text + " " + ccy)
-}

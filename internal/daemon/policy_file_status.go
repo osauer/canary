@@ -134,3 +134,13 @@ func (s *Server) policyFileStatuses(mgr riskPolicySnapshot) []rpc.PolicyFileStat
 	out = append(out, withDry(row))
 	return out
 }
+
+// currencyLevelingNeedsYourNumber lists, for canary policy status, what an
+// enabled table still needs from the owner. An absent or disabled table asks
+// for nothing.
+func currencyLevelingNeedsYourNumber(p *protectionCurrencyLevelingPolicy) []string {
+	if missing := p.missingNumbers(); len(missing) > 0 {
+		return []string{"currency leveling: holds until you write " + strings.Join(missing, ", ") + " in [cash.leveling]"}
+	}
+	return nil
+}

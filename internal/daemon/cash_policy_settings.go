@@ -901,12 +901,6 @@ func cashPolicyFindings(report rpc.PolicyCheckReport) []rpc.CashPolicyFinding {
 	return out
 }
 
-// cashPolicyMoney is a whole amount with thousands separators and its
-// currency.
-func cashPolicyMoney(v float64, ccy string) string {
-	return strings.TrimSpace(riskcapital.FormatNumber(math.Round(v)) + " " + ccy)
-}
-
 // cashPolicyApprox rounds an amount converted at the ledger rate: to tens
 // below 1,000, to hundreds above.
 func cashPolicyApprox(v float64) string {
@@ -944,22 +938,6 @@ func cashPolicyDuration(d time.Duration) string {
 	default:
 		return shortDuration(d)
 	}
-}
-
-// cashPolicyList joins names: "USD", "USD and GBP", "USD, GBP and CAD".
-func cashPolicyList(names []string) string {
-	return cashPolicyJoin(names, "and")
-}
-
-// cashPolicyJoin joins names with a conjunction: "EUR, GBP or CAD".
-func cashPolicyJoin(names []string, conjunction string) string {
-	switch len(names) {
-	case 0:
-		return ""
-	case 1:
-		return names[0]
-	}
-	return strings.Join(names[:len(names)-1], ", ") + " " + conjunction + " " + names[len(names)-1]
 }
 
 func cashPolicyIsAre(names []string) string {

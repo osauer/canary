@@ -4,7 +4,6 @@
 package daemon
 
 import (
-	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -159,72 +158,12 @@ func cashSweepBondConvention(secType, ccy string) (cashSweepInstrumentConvention
 // (A5): the bill unit before EUR bills were proven to count in thousands.
 var cashSweepBondFacePerUnit = map[string]float64{"USD": 1000, "EUR": 1, "GBP": 1, "CAD": 1}
 
-// cashSweepISINCountryInstrument maps an ISIN's issuer country to the bill
-// instrument of that country. It identifies an owner-listed ISIN's
-// instrument and a held bill's issuer; the country prefix is an assumption
-// the post-install proof checks (a zero-coupon line of another issuer in the
-// same country would read as that country's bill).
-var cashSweepISINCountryInstrument = map[string]string{
-	"US": cashSweepInstrumentUSTBill,
-	"DE": cashSweepInstrumentDEBubill,
-	"FR": cashSweepInstrumentFRBTF,
-	"GB": cashSweepInstrumentUKTBill,
-	"CA": cashSweepInstrumentCATBill,
-}
-
 // usTreasuryBillCUSIPPrefixes are the CUSIP issuer numbers the US Treasury
 // has issued bills under. A CUSIP outside them is not a T-bill.
 var usTreasuryBillCUSIPPrefixes = []string{"912794", "912795", "912796", "912797"}
 
 func usTreasuryBillCUSIP(cusip string) bool {
 	return slices.ContainsFunc(usTreasuryBillCUSIPPrefixes, func(p string) bool { return strings.HasPrefix(cusip, p) })
-}
-
-// cashSweepMaxISINs bounds an owner's list: each entry costs one contract
-// lookup per day.
-const cashSweepMaxISINs = 24
-
-// validateCashSweepISINs checks a currency's isins: well-formed ISINs with a
-// valid check digit, each belonging to a bill instrument the currency
-// declares, listed once. USD bills come from TreasuryDirect, so a USD list
-// is refused rather than silently ignored.
-func validateCashSweepISINs(prefix, ccy string, c protectionCashSweepCurrency) error {
-	if len(c.ISINs) == 0 {
-		return nil
-	}
-	if ccy == "USD" {
-		return fmt.Errorf("%s.isins: USD bills come from TreasuryDirect's outstanding list; remove isins", prefix)
-	}
-	if len(c.ISINs) > cashSweepMaxISINs {
-		return fmt.Errorf("%s.isins lists %d; at most %d", prefix, len(c.ISINs), cashSweepMaxISINs)
-	}
-	for i, isin := range c.ISINs {
-		if !ibkrlib.ValidISIN(isin) {
-			return fmt.Errorf("%s.isins[%d] %q is not an ISIN (12 characters in capitals with a valid check digit)", prefix, i, isin)
-		}
-		instrument := cashSweepISINCountryInstrument[isin[:2]]
-		if instrument == "" || cashSweepBillCurrency[instrument] != ccy || !slices.Contains(c.Instruments, instrument) {
-			return fmt.Errorf("%s.isins[%d] %q is not a bill of an instrument declared for %s (%s)", prefix, i, isin, ccy, strings.Join(cashSweepDeclaredBills(c), ", "))
-		}
-		if slices.Contains(c.ISINs[:i], isin) {
-			return fmt.Errorf("%s.isins lists %q twice", prefix, isin)
-		}
-	}
-	return nil
-}
-
-// cashSweepDeclaredBills lists the bill instruments a currency declares.
-func cashSweepDeclaredBills(c protectionCashSweepCurrency) []string {
-	var out []string
-	for _, instrument := range c.Instruments {
-		if cashSweepIsBill(instrument) {
-			out = append(out, instrument)
-		}
-	}
-	if len(out) == 0 {
-		return []string{"no bill instrument"}
-	}
-	return out
 }
 
 // cashSweepHeldBillInstrument names the vocabulary instrument a classified

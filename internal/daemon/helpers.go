@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"sync"
 	"time"
@@ -158,4 +159,15 @@ func runBounded[T any](jobs []T, workers int, fn func(T)) {
 		})
 	}
 	wg.Wait()
+}
+
+func finiteProtectionOptionPolicyValue(value float64) bool {
+	return !math.IsNaN(value) && !math.IsInf(value, 0)
+}
+
+func nonEmptyString(v, fallback string) string {
+	if strings.TrimSpace(v) != "" {
+		return v
+	}
+	return fallback
 }

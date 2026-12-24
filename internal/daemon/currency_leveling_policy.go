@@ -215,16 +215,6 @@ func currencyLevelingMaterialisationPreserves(before, after *protectionCurrencyL
 	return true
 }
 
-// currencyLevelingNeedsYourNumber lists, for canary policy status, what an
-// enabled table still needs from the owner. An absent or disabled table asks
-// for nothing.
-func currencyLevelingNeedsYourNumber(p *protectionCurrencyLevelingPolicy) []string {
-	if missing := p.missingNumbers(); len(missing) > 0 {
-		return []string{"currency leveling: holds until you write " + strings.Join(missing, ", ") + " in [cash.leveling]"}
-	}
-	return nil
-}
-
 // currencyLevelingDisplayCurrencies are printed by policy show even when the
 // file has no table for them, so the deliberate_carry key stays visible.
 var currencyLevelingDisplayCurrencies = []string{"EUR", "USD"}

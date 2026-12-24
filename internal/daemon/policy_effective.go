@@ -12,8 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/BurntSushi/toml"
 
@@ -35,47 +33,18 @@ import (
 // keys each file sets, config.toml's [trading] (its mode, and the retired
 // order gates it may still carry) and the runtime settings view.
 type policyEffectiveInputs struct {
-	origin       string
-	files        []rpc.PolicyFileStatus
-	limits       []risk.ConstitutionLimit
-	rulebook     risk.RulebookPolicy
-	protection   *protectionPolicy
-	opportunity  *opportunityPolicy
-	trading      config.Trading
-	settings     *rpc.PlatformSettings
+	origin      string
+	files       []rpc.PolicyFileStatus
+	limits      []risk.ConstitutionLimit
+	rulebook    risk.RulebookPolicy
+	protection  *protectionPolicy
+	opportunity *opportunityPolicy
+	trading     config.Trading
+	settings    *rpc.PlatformSettings
+	// definedByKey is read from files when the view is built.
 	definedByKey map[string]map[string]bool
 	// notes carries per-file read errors when the CLI reads the files.
 	notes map[string][]string
-}
-
-// policyEffectiveView assembles the view from the policies in force.
-func (s *Server) policyEffectiveView(files []rpc.PolicyFileStatus, limits []risk.ConstitutionLimit) *rpc.PolicyEffectiveView {
-	if s == nil {
-		return nil
-	}
-	limits = append(slices.Clone(limits), orderCapInForceLimit(s.orderLimitsInForce("")))
-	in := policyEffectiveInputs{origin: "daemon", files: files, limits: limits}
-	in.rulebook, _ = s.activeRulebookPolicy()
-	if s.policies.protectionPolicies != nil {
-		p, _ := s.policies.protectionPolicies.Active()
-		in.protection = &p
-	}
-	if s.policies.opportunityPolicies != nil {
-		p, _ := s.policies.opportunityPolicies.Active()
-		in.opportunity = &p
-	}
-	if s.cfg != nil {
-		in.trading = s.cfg.Trading
-	}
-	health := s.statusHealthSnapshot()
-	settings := s.platformSettingsSnapshot(&platformSettingsObserved{
-		DataQuality:     health.DataQuality,
-		MarketDataReady: platformHealthMarketDataReady(health),
-		ObservedAt:      s.orderNow(),
-	})
-	in.settings = &settings
-	in.definedByKey = definedKeysForFiles(files)
-	return buildPolicyEffectiveView(in)
 }
 
 // PolicyEffectiveFromFiles assembles the view by reading the policy files
@@ -132,7 +101,6 @@ func PolicyEffectiveFromFiles(configPath string, files []rpc.PolicyFileStatus, l
 		}
 		in.files = files
 	}
-	in.definedByKey = definedKeysForFiles(files)
 	return buildPolicyEffectiveView(in)
 }
 
@@ -185,6 +153,7 @@ func definedTOMLKeys(data []byte) map[string]bool {
 }
 
 func buildPolicyEffectiveView(in policyEffectiveInputs) *rpc.PolicyEffectiveView {
+	in.definedByKey = definedKeysForFiles(in.files)
 	view := &rpc.PolicyEffectiveView{Origin: in.origin}
 	view.Sections = append(view.Sections, constitutionSection(in))
 	view.Sections = append(view.Sections, rulebookSection(in))
@@ -961,50 +930,6 @@ func formatPolicyNumber(f float64) string {
 		return intPart + "." + frac
 	}
 	return intPart
-}
-
-func shortDuration(d time.Duration) string {
-	s := d.String()
-	s = strings.TrimSuffix(s, "0s")
-	if strings.HasSuffix(s, "h0m") {
-		s = strings.TrimSuffix(s, "0m")
-	}
-	if s == "" {
-		return "0s"
-	}
-	return s
-}
-
-// sentenceOpeners are the words after a dropped "is"/"are" that start an
-// English phrase rather than a value vocabulary.
-var sentenceOpeners = map[string]bool{"the": true, "a": true, "an": true, "one": true, "how": true, "rule": true,
-	"rule's": true, "retired": true, "unsupported": true, "legacy": true, "time-bounded": true, "a,": true}
-
-// sentence capitalises a help fragment ("watches at or above…") so it reads
-// as a sentence under its key.
-func sentence(s string) string {
-	s = strings.TrimSpace(s)
-	// "PolicyID is the required identity…" loses its subject to the help
-	// table; under the key the verb alone reads better dropped.
-	for _, verb := range []string{"is ", "are "} {
-		rest, ok := strings.CutPrefix(s, verb)
-		if !ok || rest == "" {
-			continue
-		}
-		// A value vocabulary ("etf or none: …") keeps its lower case; an
-		// English opening is capitalised as usual.
-		word, _, _ := strings.Cut(rest, " ")
-		if !sentenceOpeners[word] {
-			return rest
-		}
-		s = rest
-		break
-	}
-	r, size := utf8.DecodeRuneInString(s)
-	if size == 0 {
-		return s
-	}
-	return string(unicode.ToUpper(r)) + s[size:]
 }
 
 // cashSweepSizingKeys are the sweep numbers read from the file only: a

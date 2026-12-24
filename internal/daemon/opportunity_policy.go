@@ -4,21 +4,16 @@
 package daemon
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"math"
-	"os"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/BurntSushi/toml"
 
-	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -69,168 +64,6 @@ type opportunityOptionExercisePolicy struct {
 	AllowNoOptionBid bool `toml:"allow_no_option_bid" json:"allow_no_option_bid"`
 	// RequireAmericanStyle requires the current USD stock/ETF heuristic when true (Canary default true). This is not verified contract-style evidence; failing the heuristic blocks eligibility.
 	RequireAmericanStyle bool `toml:"require_american_style" json:"require_american_style"`
-}
-
-type opportunityPolicyManager struct {
-	mu              sync.Mutex
-	path            string
-	hotReload       bool
-	reloadInterval  time.Duration
-	now             func() time.Time
-	active          opportunityPolicy
-	status          rpc.OpportunityPolicyStatus
-	lastFingerprint rpc.Fingerprint
-	// fileAdopted says the policy in force came from a valid read of the
-	// file; until then the next valid file is adopted whatever its version,
-	// so a file repaired after a broken start is not held back as drift.
-	fileAdopted bool
-}
-
-func (s *Server) installOpportunityPolicyManager() {
-	if s == nil || s.cfg == nil {
-		return
-	}
-	cfg := s.cfg.Opportunities.WithDefaults()
-	pm := newOpportunityPolicyManager(cfg.PolicyFile, cfg.HotReloadEnabled(), cfg.ReloadIntervalDuration(), s.now)
-	pm.reload()
-	s.policies.opportunityPolicies = pm
-}
-
-func newOpportunityPolicyManager(path string, hotReload bool, interval time.Duration, now func() time.Time) *opportunityPolicyManager {
-	if interval <= 0 {
-		interval = 30 * time.Second
-	}
-	return &opportunityPolicyManager{
-		path:           stateio.ExpandUserPath(strings.TrimSpace(path)),
-		hotReload:      hotReload,
-		reloadInterval: interval,
-		now:            now,
-	}
-}
-
-func (m *opportunityPolicyManager) Run(ctx context.Context, logf func(string, ...any)) {
-	if m == nil || !m.hotReload {
-		return
-	}
-	t := time.NewTicker(m.reloadInterval)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-			before := m.Status()
-			m.reload()
-			after := m.Status()
-			if logf != nil && before.Status != after.Status {
-				logf("opportunity policy status changed: %s -> %s", before.Status, after.Status)
-			}
-		}
-	}
-}
-
-func (m *opportunityPolicyManager) Active() (opportunityPolicy, rpc.OpportunityPolicyStatus) {
-	if m == nil {
-		p := defaultOpportunityPolicy()
-		return p, opportunityPolicyStatus(p, rpc.OpportunityPolicyStatusDefault, "", "", time.Now().UTC())
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.active, m.status
-}
-
-func (m *opportunityPolicyManager) Status() rpc.OpportunityPolicyStatus {
-	_, st := m.Active()
-	return st
-}
-
-func (m *opportunityPolicyManager) reload() {
-	if m == nil {
-		return
-	}
-	now := time.Now().UTC()
-	if m.now != nil {
-		now = m.now().UTC()
-	}
-	policy, source, review, err := m.loadPolicy()
-	if err != nil {
-		m.mu.Lock()
-		defer m.mu.Unlock()
-		if m.active.PolicyID == "" {
-			m.active = defaultOpportunityPolicy()
-			m.lastFingerprint = fingerprintOpportunityPolicy(m.active)
-		}
-		st := opportunityPolicyStatus(m.active, rpc.OpportunityPolicyStatusError, source, err.Error(), now)
-		st.Path = m.path
-		st.Review = m.status.Review
-		m.status = st
-		return
-	}
-	fp := fingerprintOpportunityPolicy(policy)
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.active.PolicyID == "" || !m.fileAdopted {
-		m.active = policy
-		statusKind := rpc.OpportunityPolicyStatusActive
-		if source == "embedded-default" {
-			statusKind = rpc.OpportunityPolicyStatusDefault
-		}
-		st := opportunityPolicyStatus(policy, statusKind, source, "", now)
-		st.Path = m.path
-		st.Review = review
-		m.status = st
-		m.lastFingerprint = fp
-		m.fileAdopted = source == "file"
-		return
-	}
-
-	switch {
-	case source != "file":
-		st := opportunityPolicyStatus(m.active, rpc.OpportunityPolicyStatusDrift, "file", "policy file removed; last loaded settings stay in force", now)
-		st.Path, st.Review = m.path, m.status.Review
-		m.status = st
-	case policy.PolicyVersion > m.active.PolicyVersion:
-		m.active = policy
-		st := opportunityPolicyStatus(policy, rpc.OpportunityPolicyStatusActive, source, "", now)
-		st.Path = m.path
-		st.Review = review
-		m.status = st
-		m.lastFingerprint = fp
-	case policy.PolicyVersion == m.active.PolicyVersion && sameEffectivePolicy(effectiveOpportunityPolicy(policy), effectiveOpportunityPolicy(m.active)):
-		m.active, m.lastFingerprint = policy, fp
-		st := opportunityPolicyStatus(m.active, m.status.Status, source, "", now)
-		if st.Status == "" || st.Status == rpc.OpportunityPolicyStatusDrift || st.Status == rpc.OpportunityPolicyStatusError {
-			st.Status = rpc.OpportunityPolicyStatusActive
-		}
-		st.Path = m.path
-		st.Review = review
-		m.status = st
-	case policy.PolicyVersion <= m.active.PolicyVersion && fp.Key != m.lastFingerprint.Key:
-		st := opportunityPolicyStatus(m.active, rpc.OpportunityPolicyStatusDrift, source, "policy file changed without a higher policy_version", now)
-		st.Path = m.path
-		m.status = st
-	}
-}
-
-func (m *opportunityPolicyManager) loadPolicy() (opportunityPolicy, string, string, error) {
-	if m == nil || strings.TrimSpace(m.path) == "" {
-		p := defaultOpportunityPolicy()
-		return p, "embedded-default", "", validateOpportunityPolicy(p)
-	}
-	data, err := os.ReadFile(m.path)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			p := defaultOpportunityPolicy()
-			return p, "embedded-default", "", validateOpportunityPolicy(p)
-		}
-		return opportunityPolicy{}, "file", "", fmt.Errorf("read opportunity policy %s: %w", m.path, err)
-	}
-	p, err := parseOpportunityPolicy(data)
-	if err != nil {
-		return opportunityPolicy{}, "file", "", fmt.Errorf("opportunity policy %s: %w", m.path, err)
-	}
-	return p, "file", policyFileReview(data), nil
 }
 
 // parseOpportunityPolicy decodes and validates an opportunity policy file,
@@ -373,35 +206,6 @@ func (p opportunityOptionExercisePolicy) maxQuoteAgeDuration() (time.Duration, e
 		return 0, fmt.Errorf("option_exercise.max_quote_age must be positive")
 	}
 	return d, nil
-}
-
-func opportunityPolicyStatus(p opportunityPolicy, status, source, message string, at time.Time) rpc.OpportunityPolicyStatus {
-	fp := fingerprintOpportunityPolicy(p)
-	st := rpc.OpportunityPolicyStatus{
-		Kind:                 opportunityPolicyKind,
-		Status:               status,
-		PolicyID:             p.PolicyID,
-		PolicyVersion:        p.PolicyVersion,
-		Profile:              p.Profile,
-		Fingerprint:          fp,
-		EffectiveFingerprint: effectiveOpportunityPolicy(p),
-		Diagnostics:          p.diagnostics,
-		Source:               source,
-		LoadedAt:             at,
-		LastCheckedAt:        at,
-		Message:              message,
-	}
-	if status == rpc.OpportunityPolicyStatusDrift || status == rpc.OpportunityPolicyStatusError {
-		st.Blockers = []rpc.TradingBlocker{{
-			Code:    "opportunity_policy_" + status,
-			Message: nonEmptyString(message, "opportunity policy is not safe for exercise preview or submit"),
-			Action:  "Fix the opportunity policy file and bump policy_version before preview or submit.",
-		}}
-	}
-	if st.Message == "" {
-		st.Message = policyDiagnosticsMessage(p.diagnostics)
-	}
-	return st
 }
 
 func fingerprintOpportunityPolicy(p opportunityPolicy) rpc.Fingerprint {

@@ -193,21 +193,6 @@ func fillBaseValues(rows []rpc.PositionView, baseCcy string) {
 	}
 }
 
-func positionBaseRate(p rpc.PositionView, baseCcy string) (float64, bool) {
-	baseCcy = normCcy(baseCcy)
-	ccy := normCcy(p.Currency)
-	if baseCcy == "" || ccy == "" {
-		return 0, false
-	}
-	if ccy == baseCcy {
-		return 1, true
-	}
-	if p.FXRate != nil && *p.FXRate > 0 {
-		return *p.FXRate, true
-	}
-	return 0, false
-}
-
 func flagClosedOptionSession(options []rpc.PositionView, now time.Time) {
 	if len(options) == 0 || optionSessionOpen(now) {
 		return
@@ -254,11 +239,6 @@ func flagOptionMarkOutsideBidAsk(options []rpc.PositionView) {
 		})
 	}
 }
-
-// zeroValueStockPositionCode marks a stock row whose quote probe left it with
-// zero mark and zero market value: stale as a quote, but a known zero to the
-// delta-reducing exit measurement (deltaLegBase).
-const zeroValueStockPositionCode = "zero_value_stock_position"
 
 // flagZeroValueStockPositions marks stock rows whose quote probe left them
 // with zero marks and no quote fields as stale, adding one
@@ -816,19 +796,6 @@ func trackAggregateCurrency(current *string, mixed *bool, ccy string) {
 	}
 }
 
-// optionMultiplier returns the contract multiplier used to scale a
-// per-option Greek into a share-equivalent quantity. PositionView.Multiplier
-// comes from the broker's portfolio row and covers standard equity options
-// (100), minis (10) and index options (sometimes 50 or 1000). It falls back
-// to 100 only when the row carried no positive value. Without the fallback a
-// missing multiplier would erase option exposure.
-func optionMultiplier(p rpc.PositionView) int {
-	if p.Multiplier > 0 {
-		return p.Multiplier
-	}
-	return 100
-}
-
 // groupByUnderlying produces one PositionGroup per underlying symbol present
 // in stock and option rows; other security types do not anchor an equity group.
 func groupByUnderlying(stocks, options []rpc.PositionView, baseCcy string, netLiquidationBase *float64) []rpc.PositionGroup {
@@ -987,36 +954,6 @@ func finalizePositionGroup(g *rpc.PositionGroup, stockRows []rpc.PositionView, b
 		}
 		g.GroupDollarDeltaBase = dollarDeltaBase.ptr()
 	}
-}
-
-func positionDollarDelta(row rpc.PositionView, isOption bool) (float64, bool) {
-	if isOption {
-		if row.Delta == nil {
-			return 0, false
-		}
-		spot := 0.0
-		if row.Underlying != nil && *row.Underlying > 0 {
-			spot = *row.Underlying
-		} else if row.PrevClose != nil && *row.PrevClose > 0 {
-			spot = *row.PrevClose
-		}
-		if spot <= 0 {
-			return 0, false
-		}
-		return *row.Delta * row.Quantity * float64(optionMultiplier(row)) * spot, true
-	}
-	if row.Mark <= 0 {
-		return 0, false
-	}
-	if positionIsFuture(row) {
-		// A future's dollar delta is its contract value: quantity × price ×
-		// multiplier (the index hedge).
-		if row.Multiplier <= 0 {
-			return 0, false
-		}
-		return row.Quantity * row.Mark * float64(row.Multiplier), true
-	}
-	return row.Quantity * row.Mark, true
 }
 
 func addPortfolioBaseContext(p *rpc.PositionsPortfolio, groups []rpc.PositionGroup, baseCcy string, netLiquidationBase *float64) {

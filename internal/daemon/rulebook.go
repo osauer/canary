@@ -1179,10 +1179,6 @@ func sameRulebookStockSecurityType(got, want string) bool {
 	return isStockLikeSecType(got) && isStockLikeSecType(want)
 }
 
-func legDesc(o rpc.PositionView) string {
-	return fmt.Sprintf("%s %s %s %s", o.Symbol, o.Expiry, o.Right, trimFloat(o.Strike))
-}
-
 // nonBaseExposure sums base-normalized NLV held outside the account's base
 // currency (rule 14). nil = unavailable: an empty currency report is only
 // trusted as "base-only" when the positions snapshot corroborates it —

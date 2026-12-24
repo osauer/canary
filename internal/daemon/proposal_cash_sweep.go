@@ -726,26 +726,6 @@ func cashSweepOnStep(amount, step float64, up bool) float64 {
 	return math.Floor(amount/step+1e-9) * step
 }
 
-// cashSweepPlannable lists the declared instruments the sweep can plan with:
-// none never, the ETF only once its symbol and exchange are written.
-func cashSweepPlannable(cfg protectionCashSweepCurrency) []string {
-	var out []string
-	for _, instrument := range cfg.Instruments {
-		switch {
-		case instrument == cashSweepInstrumentNone:
-		case instrument == cashSweepInstrumentETF && len(cfg.missingNumbers()) > 0:
-		default:
-			out = append(out, instrument)
-		}
-	}
-	return out
-}
-
-func cashSweepIsBill(instrument string) bool {
-	_, ok := cashSweepBillCurrency[instrument]
-	return ok
-}
-
 // cashSweepUnknownReason names why an input cannot vouch for ccy, or "".
 func cashSweepUnknownReason(known bool, reason string, unknown map[string]string, ccy string) string {
 	if !known {

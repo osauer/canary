@@ -4,20 +4,12 @@
 package daemon
 
 import (
-	"context"
-	"encoding/json"
 	"fmt"
-	"os"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
-	"github.com/BurntSushi/toml"
-
-	"github.com/osauer/canary/v5/internal/daemon/corestore"
-	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 )
 
@@ -53,8 +45,6 @@ import (
 const (
 	mandateDefaultsSource = "Canary's mandate default"
 	mandateDefaultsNote   = "mandate defaults of 2026-10-29 written once"
-
-	stateKindMandateDefaults = "mandate_defaults"
 )
 
 type mandateDefaultTable struct {
@@ -84,6 +74,16 @@ var mandateDefaultBatches = []mandateDefaultsBatch{
 	{"2026-11-17", "Canary's mandate default, unfilled cut steps", "mandate defaults of 2026-11-17 written once", []mandateDefaultTable{
 		{table: "mandate.reduction", keys: [][2]string{{"unfilled_step_after_minutes", "10"}, {"unfilled_steps", "2"}}, into: true},
 	}},
+}
+
+// mandateDefaultBatchKeys names every batch of mandate defaults, in the order
+// they are written.
+func mandateDefaultBatchKeys() []string {
+	keys := make([]string, len(mandateDefaultBatches))
+	for i, b := range mandateDefaultBatches {
+		keys[i] = b.key
+	}
+	return keys
 }
 
 // mandateDefaultsRecordKey is the batch's key in the daemon's record.
@@ -267,79 +267,4 @@ func mandateDefaultsPreserved(before, after *risk.ConstitutionMandate) bool {
 // unwritten before may be written.
 func writtenKept[T comparable](before, after *T) bool {
 	return before == nil || after != nil && *before == *after
-}
-
-// mandateDefaultsDone reads the daemon's record of which default batches
-// the constitution at path already had, and whether it had all of them. An
-// unreadable record counts as all done: writing the hedge table hands out a
-// permission, so a doubt keeps it unwritten. A server without the SQLite
-// authority (a test server) has no record and relies on the file's notes.
-func (s *Server) mandateDefaultsDone(path string) (done []string, all bool) {
-	if s.coreStore == nil || path == "" {
-		return nil, false
-	}
-	records, _, err := loadMandateDefaults(context.Background(), s.coreStore)
-	if err != nil {
-		s.warnf("mandate defaults record unreadable, nothing written: %v", err)
-		return nil, true
-	}
-	for _, b := range mandateDefaultBatches {
-		if !records[mandateDefaultsRecordKey(path, b.key)].IsZero() {
-			done = append(done, b.key)
-		}
-	}
-	return done, len(done) == len(mandateDefaultBatches)
-}
-
-// recordMandateDefaults records every batch for the constitution at path
-// once daemon start has seen it with an active [mandate] and its ensure step
-// did not fail: from then on each batch was either written or found
-// written. A batch recorded before keeps its first time.
-func (s *Server) recordMandateDefaults(path string, actions []PolicyFileAction) {
-	if s.coreStore == nil || path == "" {
-		return
-	}
-	for _, a := range actions {
-		if a.Policy == PolicyFileConstitution && (a.Action == PolicyFileFailed || a.Action == PolicyFileUnreadable) {
-			return
-		}
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return
-	}
-	var c risk.Constitution
-	if _, err := toml.Decode(string(data), &c); err != nil || c.Mandate == nil || parseTOMLDoc(data).headerLine("mandate") < 0 {
-		return
-	}
-	ctx := context.Background()
-	records, revision, err := loadMandateDefaults(ctx, s.coreStore)
-	if err != nil {
-		s.warnf("record mandate defaults: %v", err)
-		return
-	}
-	for _, b := range mandateDefaultBatches {
-		if key := mandateDefaultsRecordKey(path, b.key); records[key].IsZero() {
-			records[key] = time.Now().UTC()
-		}
-	}
-	raw, err := json.Marshal(records)
-	if err == nil {
-		_, err = s.coreStore.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: stateKindMandateDefaults, ExpectedRevision: revision, JSON: raw})
-	}
-	if err != nil {
-		s.warnf("record mandate defaults: %v", err)
-	}
-}
-
-func loadMandateDefaults(ctx context.Context, core *corestore.Store) (map[string]time.Time, int64, error) {
-	doc, ok, err := core.GetStateDocument(ctx, stateio.DaemonStateScope, stateKindMandateDefaults)
-	if err != nil || !ok {
-		return map[string]time.Time{}, 0, err
-	}
-	records := map[string]time.Time{}
-	if err := json.Unmarshal(doc.JSON, &records); err != nil {
-		return nil, 0, fmt.Errorf("decode mandate defaults record: %w", err)
-	}
-	return records, doc.Revision, nil
 }

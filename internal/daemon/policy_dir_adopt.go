@@ -5,18 +5,14 @@ package daemon
 
 import (
 	"bytes"
-	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
-	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 )
 
@@ -104,58 +100,6 @@ func stripTOMLComment(line string) string {
 	return line
 }
 
-// legacyPolicyDirIsOurs says whether this daemon's own record shows it ran on
-// the policy files now sitting in the old directory. Only then are they
-// adopted. A second daemon given its own config root, which is what the
-// directory move was for, has no such record and must not inherit another
-// daemon's limits or its permission to send orders.
-//
-// The record is the journal of risk-policy status events: every risk policy
-// and Rulebook policy the daemon activated, by fingerprint. A fingerprint
-// equal to that of Canary's own default proves nothing, because every fresh
-// daemon has activated the default; an edited file's fingerprint is its own.
-// One of the two files is enough: until v3.35.0 all four defaults lived in
-// the one directory.
-func (s *Server) legacyPolicyDirIsOurs(ctx context.Context, set PolicyFileSet) bool {
-	if s == nil || s.coreStore == nil {
-		return false
-	}
-	seen := func(kind, legacy string, fingerprint func([]byte) (string, bool), template []byte) bool {
-		if legacy == "" {
-			return false
-		}
-		data, err := os.ReadFile(legacy)
-		if err != nil {
-			return false
-		}
-		fp, ok := fingerprint(data)
-		if !ok {
-			return false
-		}
-		if def, ok := fingerprint(template); ok && def == fp {
-			return false
-		}
-		found, err := s.coreStore.RiskPolicyFingerprintSeen(ctx, kind, fp)
-		return err == nil && found
-	}
-	constitution := func(data []byte) (string, bool) {
-		c, err := parseConstitutionFile(data)
-		if err != nil || c == nil {
-			return "", false
-		}
-		return c.FingerprintKey(), true
-	}
-	rulebook := func(data []byte) (string, bool) {
-		read, err := parseRulebookPolicy(data)
-		if err != nil {
-			return "", false
-		}
-		return read.policy.FingerprintKey(), true
-	}
-	return seen("policy_status", legacyPolicyPath(set.Constitution), constitution, constitutionPolicyTemplateFrom(s.version, set.OrderGateSource, set.OrderGateSourceRead)) ||
-		seen("rulebook_policy_status", legacyPolicyPath(set.Rulebook), rulebook, RulebookPolicyTemplate(s.version))
-}
-
 // Outcomes of settling one policy file against its twin in the old directory.
 const (
 	policyDirAdopted         = "adopted"          // nothing was at the new place
@@ -163,8 +107,6 @@ const (
 	policyDirSame            = "same"             // the two files were identical
 	policyDirKeptBoth        = "kept_both"        // both carried settings of the owner's
 )
-
-const stateKindPolicyDirAdoption = "policy_dir_adoption"
 
 // policyDirSettlement records that a policy file was settled against its
 // twin in the old directory, once. From then on the old file is never read
@@ -179,19 +121,19 @@ type policyDirSettlement struct {
 	At           time.Time `json:"at"`
 }
 
-func (s *Server) loadPolicyDirSettlements(ctx context.Context) (map[string]policyDirSettlement, int64, error) {
-	out := map[string]policyDirSettlement{}
-	doc, ok, err := s.coreStore.GetStateDocument(ctx, stateio.DaemonStateScope, stateKindPolicyDirAdoption)
-	if err != nil || !ok {
-		return out, 0, err
-	}
-	if err := json.Unmarshal(doc.JSON, &out); err != nil {
-		return nil, 0, fmt.Errorf("decode policy directory record: %w", err)
-	}
-	return out, doc.Revision, nil
-}
-
 const policyDirKeptBothNote = "this file is in use; a different one from before v3.35.0 is at %s and is not read. Both carry settings of yours, so Canary replaces neither: copy what you want to keep into this file"
+
+// standingNote is what policy show says about a file kept beside a different
+// one in the old directory for as long as that old file is there, else "".
+func (s policyDirSettlement) standingNote() string {
+	if s.Outcome != policyDirKeptBoth {
+		return ""
+	}
+	if _, err := os.Stat(s.Legacy); err != nil {
+		return ""
+	}
+	return fmt.Sprintf(policyDirKeptBothNote, s.Legacy)
+}
 
 // adoptLegacyPolicyFiles settles each policy file that has a twin in the old
 // directory and is not in settled yet, and returns what it did with the
@@ -264,127 +206,4 @@ func adoptLegacyPolicyFiles(set PolicyFileSet, release string, now time.Time, se
 		}
 	}
 	return out, outcomes
-}
-
-// carryMandateDefaults gives the adopted risk policy the record its original
-// had. The record says which default batches a file at a path has had, and
-// the start-up migration writes the others. Without it the adopted copy
-// would count as never seen: a table the owner deleted on purpose would be
-// written again. The new path gets exactly the old path's record, no more,
-// so a batch the old file never had is still written.
-func (s *Server) carryMandateDefaults(ctx context.Context, oldPath, newPath string) {
-	if s == nil || s.coreStore == nil || oldPath == "" || newPath == "" || oldPath == newPath {
-		return
-	}
-	records, revision, err := loadMandateDefaults(ctx, s.coreStore)
-	if err != nil {
-		s.warnf("carry mandate defaults record: %v", err)
-		return
-	}
-	changed := false
-	for _, b := range mandateDefaultBatches {
-		from, to := mandateDefaultsRecordKey(oldPath, b.key), mandateDefaultsRecordKey(newPath, b.key)
-		switch at, ok := records[from]; {
-		case ok && !at.IsZero():
-			if !records[to].Equal(at) {
-				records[to], changed = at, true
-			}
-		default:
-			if _, had := records[to]; had {
-				delete(records, to)
-				changed = true
-			}
-		}
-	}
-	if !changed {
-		return
-	}
-	raw, err := json.Marshal(records)
-	if err == nil {
-		_, err = s.coreStore.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: stateKindMandateDefaults, ExpectedRevision: revision, JSON: raw})
-	}
-	if err != nil {
-		s.warnf("carry mandate defaults record: %v", err)
-	}
-}
-
-// adoptLegacyPolicyFilesOnStart runs before the ensure step, so that the
-// adopted files are what it migrates. Each file is settled once and the
-// outcome recorded; a failure to read or write the record settles nothing,
-// so no file is changed without a record that it was.
-func (s *Server) adoptLegacyPolicyFilesOnStart(set PolicyFileSet) {
-	if s == nil || s.coreStore == nil {
-		return
-	}
-	ctx := context.Background()
-	settled, revision, err := s.loadPolicyDirSettlements(ctx)
-	if err != nil {
-		s.warnf("policy directory record unreadable, old policy files left alone: %v", err)
-		return
-	}
-	pending := false
-	for _, path := range []string{set.Rulebook, set.Protection, set.Opportunity, set.Constitution} {
-		if _, done := settled[path]; !done && legacyPolicyPath(path) != "" {
-			pending = true
-		}
-	}
-	if !pending || !s.legacyPolicyDirIsOurs(ctx, set) {
-		return
-	}
-	// The files are settled, then the record is written. If that write
-	// fails the next start looks again and finds each adopted file equal to
-	// its twin, which it records as the same.
-	actions, outcomes := adoptLegacyPolicyFiles(set, s.version, time.Now(), settled)
-	maps.Copy(settled, outcomes)
-	raw, err := json.Marshal(settled)
-	if err == nil {
-		_, err = s.coreStore.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: stateKindPolicyDirAdoption, ExpectedRevision: revision, JSON: raw})
-	}
-	if err != nil {
-		s.warnf("policy directory record not written; the old policy files will be looked at again at the next start: %v", err)
-	}
-	for _, a := range actions {
-		if a.Action == PolicyFileUnchanged && len(a.Notes) == 0 {
-			continue // identical files: settled, nothing to say
-		}
-		line := fmt.Sprintf("policy file %s: %s %s", a.Policy, a.Action, a.Path)
-		if a.Backup != "" {
-			line += " (backup " + a.Backup + ")"
-		}
-		if a.Error != "" {
-			line += "; error: " + a.Error
-		}
-		if len(a.Notes) > 0 {
-			line += "; " + strings.Join(a.Notes, "; ")
-		}
-		// Said once, at the start that settled it: limits came back into
-		// force, or two files disagree.
-		s.warnf("%s", line)
-		if a.Policy == PolicyFileConstitution && a.Action == PolicyFileAdopted {
-			s.carryMandateDefaults(ctx, legacyPolicyPath(set.Constitution), set.Constitution)
-		}
-	}
-}
-
-// policyDirNotes are the standing notes for `canary policy show --explain`:
-// a file kept beside a different one in the old directory says so for as
-// long as that old file is there.
-func (s *Server) policyDirNotes(ctx context.Context) map[string]string {
-	out := map[string]string{}
-	if s == nil || s.coreStore == nil {
-		return out
-	}
-	settled, _, err := s.loadPolicyDirSettlements(ctx)
-	if err != nil {
-		return out
-	}
-	for path, settlement := range settled {
-		if settlement.Outcome != policyDirKeptBoth {
-			continue
-		}
-		if _, err := os.Stat(settlement.Legacy); err == nil {
-			out[path] = fmt.Sprintf(policyDirKeptBothNote, settlement.Legacy)
-		}
-	}
-	return out
 }

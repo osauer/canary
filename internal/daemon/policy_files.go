@@ -1565,61 +1565,8 @@ func parseConstitutionPolicy(data []byte) error {
 	return c.Validate()
 }
 
-// ensurePolicyFilesOnStart runs the ensure step once per daemon start, logs
-// every action, and makes the file managers reread what it wrote. It writes
-// missing files and applies each existing file's migration after a backup, so
-// an upgrade needs no plan. Start
-// calls it after the SQLite authority is bound, because a reread journals
-// status transitions. A failure is logged and never stops the daemon: an
-// absent or broken file never blocks exits, trims or reads.
-func (s *Server) ensurePolicyFilesOnStart() {
-	if s == nil || !s.policies.ensurePolicyFiles {
-		return
-	}
-	set := PolicyFileSetFor(s.cfg)
-	// Adoption comes first: the ensure step then migrates the adopted files
-	// like any other, and the mandate-defaults record read below is the one
-	// carried over with the risk policy.
-	s.adoptLegacyPolicyFilesOnStart(set)
-	done, all := s.mandateDefaultsDone(set.Constitution)
-	set.WriteMandateDefaults, set.MandateDefaultsDone = !all, done
-	actions := EnsurePolicyFiles(set, EnsureOptions{Release: s.version, ApplyMigrations: true, LegacyDirDecided: true})
-	if set.WriteMandateDefaults {
-		s.recordMandateDefaults(set.Constitution, actions)
-	}
-	for _, a := range actions {
-		line := fmt.Sprintf("policy file %s: %s %s", a.Policy, a.Action, a.Path)
-		if a.Backup != "" {
-			line += " (backup " + a.Backup + ")"
-		}
-		if len(a.Changes) > 0 {
-			line += "; " + strings.Join(a.Changes, "; ")
-		}
-		if a.Error != "" {
-			line += "; error: " + a.Error
-		}
-		switch a.Action {
-		case PolicyFileFailed, PolicyFileUnreadable:
-			s.warnf("%s", line)
-		case PolicyFileUnchanged:
-			s.logger.Debugf("%s", line)
-		default:
-			s.logger.Infof("%s", line)
-		}
-		for _, n := range a.Notes {
-			s.logger.Infof("policy file %s: %s", a.Policy, n)
-		}
-	}
-	if s.policies.protectionPolicies != nil {
-		s.policies.protectionPolicies.reload()
-	}
-	if s.policies.rulebookPolicies != nil {
-		s.policies.rulebookPolicies.reload()
-	}
-	if s.policies.opportunityPolicies != nil {
-		s.policies.opportunityPolicies.reload()
-	}
-	if s.policies.riskPolicies != nil {
-		s.policies.riskPolicies.reload()
-	}
-}
+// riskPolicyDefaultPath is where the operator's risk constitution lives.
+// Deliberately not a config key in v1: the constitution is the authority
+// over risk numbers, and making its own location configurable before the
+// surface has burned in just adds a second thing to audit.
+func riskPolicyDefaultPath() string { return config.PolicyDir() + "/risk-policy.toml" }

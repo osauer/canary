@@ -75,7 +75,7 @@ func uncoveredShortBlocker(pos *rpc.PositionsResult, scope stateio.BrokerScope, 
 	}
 	// Every other working order on the name that takes cover away counts as
 	// filled; the order is judged on what it adds to that.
-	pending, working, told := cover.workingCoverChanges(underlying, inv)
+	pending, working, told := workingCoverChanges(cover, underlying, inv)
 	if !told {
 		return wait("it cannot read every open order on " + underlying)
 	}

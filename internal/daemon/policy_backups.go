@@ -5,7 +5,6 @@ package daemon
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -100,42 +99,4 @@ func prunePolicyBackups(path string, now time.Time) (removed int, bytes int64, e
 		bytes += b.size
 	}
 	return removed, bytes, errors.Join(errs...)
-}
-
-// prunePolicyBackupsAfterStart runs the retention rule for every policy file
-// once the daemon is serving. It runs after the serving marker on purpose: a
-// start that fails keeps every backup it might need. Only the daemon that
-// materialises the policy files (ensurePolicyFiles) prunes them, so there is
-// exactly one writer, the same one that made the backups.
-func (s *Server) prunePolicyBackupsAfterStart() {
-	if s == nil || !s.policies.ensurePolicyFiles {
-		return
-	}
-	set := PolicyFileSetFor(s.cfg)
-	now := time.Now()
-	var removed int
-	var bytes int64
-	for _, path := range []string{set.Rulebook, set.Protection, set.Opportunity, set.Constitution} {
-		n, b, err := prunePolicyBackups(path, now)
-		removed += n
-		bytes += b
-		if err != nil {
-			s.warnf("policy backups: %s: %v", filepath.Base(path), err)
-		}
-	}
-	if removed == 0 {
-		return
-	}
-	s.logger.Infof("policy backups: removed %d older than %d days (%s); the newest %d of each file and every younger backup stay",
-		removed, int(policyBackupMaxAge.Hours()/24), formatBackupBytes(bytes), policyBackupKeep)
-}
-
-func formatBackupBytes(n int64) string {
-	switch {
-	case n >= 1<<20:
-		return fmt.Sprintf("%.1f MB", float64(n)/float64(1<<20))
-	case n >= 1<<10:
-		return fmt.Sprintf("%d KB", n>>10)
-	}
-	return fmt.Sprintf("%d B", n)
 }

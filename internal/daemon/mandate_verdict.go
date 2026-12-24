@@ -524,30 +524,6 @@ func mandateLegsFromPositions(pos *rpc.PositionsResult, base string, now time.Ti
 	return legs, notModelled, fxNow, reasons
 }
 
-// positionIsFuture reports a held futures row, as the positions spell it.
-func positionIsFuture(row rpc.PositionView) bool {
-	switch strings.ToUpper(strings.TrimSpace(row.SecType)) {
-	case rpc.SecTypeFuture, "FUT":
-		return true
-	}
-	return false
-}
-
-// positionIsIndexFuture reports a held Micro E-mini S&P 500 future: the
-// hedge's contract root in USD. Any other future stays unmodelled.
-func positionIsIndexFuture(row rpc.PositionView) bool {
-	return positionIsFuture(row) && normSym(row.Symbol) == hedgeFutureSymbol && normCcy(row.Currency) == "USD"
-}
-
-// mandateFutureSymbol names a future's line as the owner knows it: its
-// local symbol (MESZ6), else root and month.
-func mandateFutureSymbol(row rpc.PositionView) string {
-	if sym := strings.ToUpper(strings.TrimSpace(row.LocalSymbol)); sym != "" {
-		return sym
-	}
-	return strings.TrimSpace(normSym(row.Symbol) + " " + row.Expiry)
-}
-
 // mandateFallbackIV prices an option the position row carries no volatility
 // for at the volatility its own mark implies, tagged as such with the mark's
 // time. Before a session's first
