@@ -142,7 +142,11 @@ func TestStartShutdownFlushesContractCacheBeforeStoppingConnectors(t *testing.T)
 			t.Fatalf("Start exited early: %v", err)
 		default:
 		}
-		if conn = srv.gatewayConnector(); conn != nil {
+		// The connector is ready before the daemon has taken the handshake as
+		// done, and a cancel in between drops the candidate with its cache.
+		// The account subscription is sent once it is kept.
+		if sim.Recorder().Counts()["reqAccountUpdates"] > 0 {
+			conn = srv.gatewayConnector()
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
