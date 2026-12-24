@@ -119,6 +119,12 @@ func (f *orderViewFold) merge(ev orderJournalEvent) {
 		}
 		if ev.Type == orderJournalEventSendCompleted {
 			attempt.completed = true
+			if f.last.Type == orderJournalEventBrokerError && (attempt.action == corestore.ActionPlace || attempt.action == corestore.ActionExercise) {
+				// The broker answered this send before the local call
+				// returned. The return says only that the bytes were written,
+				// so the broker's error stays the order's latest word.
+				return
+			}
 			mergeOrderJournalEventIntoView(&f.view, ev)
 			f.last = ev
 			return
