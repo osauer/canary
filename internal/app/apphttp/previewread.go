@@ -15,11 +15,11 @@ import (
 // browsers, so the preview pane renders without a pairing round-trip. The
 // grant is deliberately narrow and fails closed:
 //
-//   - loopback peer only, and never the wider isLocalMac interface set;
+//   - loopback peer only, and never the machine's other interfaces;
 //   - exact Host match against the bound loopback address, which also
 //     excludes relay-forwarded traffic (the relay rewrites Host to the
 //     public origin) and DNS-rebinding hosts;
-//   - no foreign Origin header;
+//   - no sign of another page (sameOriginOrNoPage);
 //   - GET/HEAD only, and only on routes registered through requireRead.
 //
 // Mutating routes always require a paired device, so a granted browser can
@@ -52,8 +52,5 @@ func (h *handler) previewReadGranted(r *nethttp.Request) bool {
 	if !slices.Contains(h.readHosts, strings.ToLower(strings.TrimSpace(r.Host))) {
 		return false
 	}
-	if origin := r.Header.Get("Origin"); origin != "" && !slices.Contains(h.readOrigins, strings.ToLower(origin)) {
-		return false
-	}
-	return true
+	return sameOriginOrNoPage(r)
 }
