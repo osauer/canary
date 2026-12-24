@@ -47,7 +47,7 @@ func coreRowServer(t *testing.T, c *risk.Constitution, pos *rpc.PositionsResult,
 // coreRows generates one proposal set and returns the core's rows and status.
 func coreRows(t *testing.T, srv *Server, engine *proposalEngine, pos *rpc.PositionsResult) ([]rpc.TradeProposal, *rpc.TradeProposalCoreStatus) {
 	t.Helper()
-	rows, _, _, _, _, st := engine.generateBook(t.Context(), defaultProtectionPolicy(), rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, srv.currentBrokerStateScope(), srv.now())
+	rows, _, _, _, _, st := engine.generateBook(t.Context(), DefaultProtection(), rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, srv.currentBrokerStateScope(), srv.now())
 	var out []rpc.TradeProposal
 	for _, p := range rows {
 		if p.Bucket == rpc.TradeProposalBucketCoreRebalance {
@@ -209,7 +209,7 @@ func TestCoreRowServesBuysBlockedBesideReductionsAndWorkingOrders(t *testing.T) 
 	} {
 		in := base
 		tc.edit(&in)
-		got, st := engine.coreRebalanceProposals(t.Context(), defaultProtectionPolicy(), rpc.ProtectionPolicyStatus{}, in, rpc.TradeProposalSourceFingerprints{}, srv.now())
+		got, st := engine.coreRebalanceProposals(t.Context(), DefaultProtection(), rpc.ProtectionPolicyStatus{}, in, rpc.TradeProposalSourceFingerprints{}, srv.now())
 		if len(got) != 1 || got[0].State != rpc.TradeProposalStateBlocked || !slices.ContainsFunc(got[0].Blockers, func(b rpc.TradingBlocker) bool { return b.Code == tc.code }) || !st.Served {
 			t.Fatalf("%s: rows %+v status %+v, want the buy served blocked with %s", tc.name, got, st, tc.code)
 		}

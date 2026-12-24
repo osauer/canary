@@ -59,7 +59,7 @@ func TestPrunePolicyBackupsKeepsNewestFiveAndEverythingYoung(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	removed, bytes, err := prunePolicyBackups(policy, now)
+	removed, bytes, err := PruneBackups(policy, now)
 	if err != nil {
 		t.Fatalf("prune: %v", err)
 	}
@@ -89,7 +89,7 @@ func TestPrunePolicyBackupsKeepsNewestFiveAndEverythingYoung(t *testing.T) {
 		t.Fatal("the policy file itself was removed")
 	}
 	// A second pass finds nothing more to do.
-	if removed, _, err := prunePolicyBackups(policy, now); err != nil || removed != 0 {
+	if removed, _, err := PruneBackups(policy, now); err != nil || removed != 0 {
 		t.Fatalf("second prune: removed %d err %v", removed, err)
 	}
 }
@@ -104,10 +104,10 @@ func TestPrunePolicyBackupsLeavesFewOldBackupsAndMissingDirs(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if removed, _, err := prunePolicyBackups(policy, now); err != nil || removed != 0 {
+	if removed, _, err := PruneBackups(policy, now); err != nil || removed != 0 {
 		t.Fatalf("four old backups are under the keep count: removed %d err %v", removed, err)
 	}
-	if removed, _, err := prunePolicyBackups(filepath.Join(dir, "missing", "x.toml"), now); err != nil || removed != 0 {
+	if removed, _, err := PruneBackups(filepath.Join(dir, "missing", "x.toml"), now); err != nil || removed != 0 {
 		t.Fatalf("missing dir: removed %d err %v", removed, err)
 	}
 }

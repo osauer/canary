@@ -47,22 +47,22 @@ func TestCashSweepRouteForPrefersThePolicyAndNeedsNoDate(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
 		ccy          string
-		cfg          protectionCashSweepCurrency
+		cfg          SweepCurrency
 		at           time.Time
 		wantExchange string
 		wantDays     int
 		wantSource   string
 		wantReason   string
 	}{
-		{"fresh install or upgraded file", "USD", protectionCashSweepCurrency{}, at, "SMART", 1, rpc.CashSweepSettlementSourceDefault, ""},
-		{"EUR default", "EUR", protectionCashSweepCurrency{}, at, "SMART", 2, rpc.CashSweepSettlementSourceDefault, ""},
-		{"EUR trade day is Berlin's", "EUR", protectionCashSweepCurrency{}, time.Date(2027, 10, 10, 23, 30, 0, 0, time.UTC), "SMART", 1, rpc.CashSweepSettlementSourceDefault, ""},
-		{"full override", "USD", protectionCashSweepCurrency{SettlementExchange: "SMART", SettlementDays: new(3)}, at, "SMART", 3, rpc.CashSweepSettlementSourcePolicy, ""},
-		{"lag override keeps the default exchange", "USD", protectionCashSweepCurrency{SettlementDays: new(2)}, at, "SMART", 2, rpc.CashSweepSettlementSourcePolicy, ""},
-		{"exchange override keeps the default lag", "EUR", protectionCashSweepCurrency{SettlementExchange: "IBIS"}, at, "IBIS", 2, rpc.CashSweepSettlementSourceDefault, ""},
-		{"an owner end date still ends the route", "USD", protectionCashSweepCurrency{SettlementValidThrough: "2026-10-01"}, at, "SMART", 1, rpc.CashSweepSettlementSourceDefault, "settlement_valid_through has passed"},
-		{"an owner end date in the future", "USD", protectionCashSweepCurrency{SettlementValidThrough: "2026-10-02"}, at, "SMART", 1, rpc.CashSweepSettlementSourceDefault, ""},
-		{"no calendar, no route", "GBP", protectionCashSweepCurrency{}, at, "", 0, rpc.CashSweepSettlementSourcePolicy, "no verified payment calendar"},
+		{"fresh install or upgraded file", "USD", SweepCurrency{}, at, "SMART", 1, rpc.CashSweepSettlementSourceDefault, ""},
+		{"EUR default", "EUR", SweepCurrency{}, at, "SMART", 2, rpc.CashSweepSettlementSourceDefault, ""},
+		{"EUR trade day is Berlin's", "EUR", SweepCurrency{}, time.Date(2027, 10, 10, 23, 30, 0, 0, time.UTC), "SMART", 1, rpc.CashSweepSettlementSourceDefault, ""},
+		{"full override", "USD", SweepCurrency{SettlementExchange: "SMART", SettlementDays: new(3)}, at, "SMART", 3, rpc.CashSweepSettlementSourcePolicy, ""},
+		{"lag override keeps the default exchange", "USD", SweepCurrency{SettlementDays: new(2)}, at, "SMART", 2, rpc.CashSweepSettlementSourcePolicy, ""},
+		{"exchange override keeps the default lag", "EUR", SweepCurrency{SettlementExchange: "IBIS"}, at, "IBIS", 2, rpc.CashSweepSettlementSourceDefault, ""},
+		{"an owner end date still ends the route", "USD", SweepCurrency{SettlementValidThrough: "2026-10-01"}, at, "SMART", 1, rpc.CashSweepSettlementSourceDefault, "settlement_valid_through has passed"},
+		{"an owner end date in the future", "USD", SweepCurrency{SettlementValidThrough: "2026-10-02"}, at, "SMART", 1, rpc.CashSweepSettlementSourceDefault, ""},
+		{"no calendar, no route", "GBP", SweepCurrency{}, at, "", 0, rpc.CashSweepSettlementSourcePolicy, "no verified payment calendar"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := cashSweepRouteFor(tc.ccy, tc.cfg, tc.at)
@@ -76,7 +76,7 @@ func TestCashSweepRouteForPrefersThePolicyAndNeedsNoDate(t *testing.T) {
 			}
 		})
 	}
-	if r := cashSweepRouteFor("USD", protectionCashSweepCurrency{SettlementDays: new(1)}, time.Time{}); r.exchange != "" || r.days == nil {
+	if r := cashSweepRouteFor("USD", SweepCurrency{SettlementDays: new(1)}, time.Time{}); r.exchange != "" || r.days == nil {
 		t.Fatalf("an unknown clock invented a default exchange: %+v", r)
 	}
 }
@@ -87,7 +87,7 @@ func TestCashSweepRouteForPrefersThePolicyAndNeedsNoDate(t *testing.T) {
 // that has passed, still holds.
 func TestCashSweepRowsWithoutSettlementLinesUseTheDefaultRoute(t *testing.T) {
 	now := cashSweepTestNow()
-	row := func(mutate func(*protectionCashSweepCurrency)) rpc.TradeProposal {
+	row := func(mutate func(*SweepCurrency)) rpc.TradeProposal {
 		policy := cashSweepTestPolicy(rpc.CashSweepModeActive, 1e9)
 		usd := policy.Cash.Sweep.Currency["USD"]
 		usd.SettlementDays, usd.SettlementExchange, usd.SettlementValidThrough = nil, "", ""
@@ -108,10 +108,10 @@ func TestCashSweepRowsWithoutSettlementLinesUseTheDefaultRoute(t *testing.T) {
 		hasTradingBlocker(cashSweepCurrentEvidenceBlockers(got, now), "cash_sweep_settlement_calendar_unknown") {
 		t.Fatalf("the default route held the row: %+v / %+v", got.Contract, got.Blockers)
 	}
-	if b := cashSweepCurrentEvidenceBlockers(row(func(c *protectionCashSweepCurrency) { c.SettlementExchange = "IBIS" }), now); !hasTradingBlocker(b, "cash_sweep_settlement_calendar_unknown") {
+	if b := cashSweepCurrentEvidenceBlockers(row(func(c *SweepCurrency) { c.SettlementExchange = "IBIS" }), now); !hasTradingBlocker(b, "cash_sweep_settlement_calendar_unknown") {
 		t.Fatalf("an override naming another exchange was accepted: %v", b)
 	}
-	if b := cashSweepCurrentEvidenceBlockers(row(func(c *protectionCashSweepCurrency) { c.SettlementValidThrough = "2026-09-29" }), now); !hasTradingBlocker(b, "cash_sweep_settlement_calendar_unknown") {
+	if b := cashSweepCurrentEvidenceBlockers(row(func(c *SweepCurrency) { c.SettlementValidThrough = "2026-09-29" }), now); !hasTradingBlocker(b, "cash_sweep_settlement_calendar_unknown") {
 		t.Fatalf("a passed owner end date was ignored: %v", b)
 	}
 }

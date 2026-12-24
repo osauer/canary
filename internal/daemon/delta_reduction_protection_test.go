@@ -197,7 +197,7 @@ func TestMandateCycleQuantityFollowsTheOrderGate(t *testing.T) {
 func TestPolicyCheckExitLeavesProtectionOutOfTheBook(t *testing.T) {
 	t.Parallel()
 	pol := risk.DefaultRulebookPolicy()
-	book := PolicyCheckBookFrom(&rpc.AccountResult{BaseCurrency: "EUR", NetLiquidation: 240000, AsOf: mandateTestNow}, protectionTestBook())
+	book := CheckBookFrom(&rpc.AccountResult{BaseCurrency: "EUR", NetLiquidation: 240000, AsOf: mandateTestNow}, protectionTestBook())
 	if book == nil || len(book.Positions) != 3 {
 		t.Fatalf("book = %+v", book)
 	}

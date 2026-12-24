@@ -58,10 +58,10 @@ func TestMandateReductionHoldsWhenHoldingLocksCannotBeRead(t *testing.T) {
 	fixture := mandateReductionFixture(t, pos, 1.5, 1000000, mandateReductionOverReadings)
 	e := &proposalEngine{server: s}
 	run := func(previous []rpc.TradeProposal) ([]rpc.TradeProposal, *rpc.TradeProposalMandateStatus) {
-		in := e.mandateReductionInput(t.Context(), defaultProtectionPolicy(), pos, stateio.BrokerScope{})
+		in := e.mandateReductionInput(t.Context(), DefaultProtection(), pos, stateio.BrokerScope{})
 		in.Result, in.Input, in.EvaluatedAt, in.OverStreak = fixture.Result, fixture.Input, fixture.EvaluatedAt, fixture.OverStreak
 		in.Previous = previous
-		return e.mandateReductionProposals(defaultProtectionPolicy(), rpc.ProtectionPolicyStatus{}, in, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, mandateTestNow)
+		return e.mandateReductionProposals(DefaultProtection(), rpc.ProtectionPolicyStatus{}, in, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, mandateTestNow)
 	}
 	prior, _ := run(nil)
 	if len(prior) == 0 {

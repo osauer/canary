@@ -36,25 +36,25 @@ import (
 
 // Policy file names, as reported by the ensure step and the explain surface.
 const (
-	PolicyFileRulebook     = "rulebook"
-	PolicyFileProtection   = "protection"
-	PolicyFileOpportunity  = "opportunity"
-	PolicyFileConstitution = "constitution"
+	FileRulebook     = "rulebook"
+	FileProtection   = "protection"
+	FileOpportunity  = "opportunity"
+	FileConstitution = "constitution"
 )
 
 // Ensure actions.
 const (
-	PolicyFileCreated      = "created"
-	PolicyFileMigrated     = "migrated"
-	PolicyFileUnchanged    = "unchanged"
-	PolicyFileUnreadable   = "unreadable"
-	PolicyFileFailed       = "failed"
-	PolicyFileWouldCreate  = "would_create"
-	PolicyFileWouldMigrate = "would_migrate"
+	ActionCreated      = "created"
+	ActionMigrated     = "migrated"
+	ActionUnchanged    = "unchanged"
+	ActionUnreadable   = "unreadable"
+	ActionFailed       = "failed"
+	ActionWouldCreate  = "would_create"
+	ActionWouldMigrate = "would_migrate"
 )
 
-// PolicyFileAction is what one ensure step did, or would do, to one file.
-type PolicyFileAction struct {
+// FileAction is what one ensure step did, or would do, to one file.
+type FileAction struct {
 	BeforeSHA256 string `json:"before_sha256,omitempty"`
 	AfterSHA256  string `json:"after_sha256,omitempty"`
 	Diff         string `json:"diff,omitempty"`
@@ -72,9 +72,9 @@ type PolicyFileAction struct {
 	Error string   `json:"error,omitempty"`
 }
 
-// PolicyFileSet is the path of every policy file one ensure step covers,
+// FileSet is the path of every policy file one ensure step covers,
 // resolved exactly as the daemon's managers resolve them.
-type PolicyFileSet struct {
+type FileSet struct {
 	Rulebook     string
 	Protection   string
 	Opportunity  string
@@ -96,14 +96,14 @@ type PolicyFileSet struct {
 	MandateDefaultsDone []string
 }
 
-// PolicyFileSetFor resolves the policy paths from a daemon config; nil means
+// FileSetFor resolves the policy paths from a daemon config; nil means
 // every default.
-func PolicyFileSetFor(cfg *config.Resolved) PolicyFileSet {
-	set := PolicyFileSet{
+func FileSetFor(cfg *config.Resolved) FileSet {
+	set := FileSet{
 		Rulebook:     config.DefaultRulebookPolicyFile(),
 		Protection:   config.AutoTrade{}.WithDefaults().PolicyFile,
 		Opportunity:  config.Opportunities{}.WithDefaults().PolicyFile,
-		Constitution: riskPolicyDefaultPath(),
+		Constitution: DefaultConstitutionPath(),
 	}
 	if cfg != nil {
 		set.Rulebook = cfg.Rulebook.PolicyFilePath()
@@ -118,21 +118,21 @@ func PolicyFileSetFor(cfg *config.Resolved) PolicyFileSet {
 	return set
 }
 
-// PolicyFileSetFromConfigFile loads the config the daemon would load and
+// FileSetFromConfigFile loads the config the daemon would load and
 // resolves the policy paths from it, reading them the way the daemon does: a
 // part that cannot be read keeps its default path. Config whose account pins
 // cannot be read falls back to the default paths, so the ensure step never
 // blocks on it.
-func PolicyFileSetFromConfigFile(path string) (PolicyFileSet, error) {
+func FileSetFromConfigFile(path string) (FileSet, error) {
 	cfg, _, err := config.LoadForDaemon(path)
 	if err != nil {
-		return PolicyFileSetFor(nil), err
+		return FileSetFor(nil), err
 	}
 	resolved, err := cfg.Resolve()
 	if err != nil {
-		return PolicyFileSetFor(nil), err
+		return FileSetFor(nil), err
 	}
-	return PolicyFileSetFor(resolved), nil
+	return FileSetFor(resolved), nil
 }
 
 // EnsureOptions tunes one ensure step.
@@ -143,7 +143,7 @@ type EnsureOptions struct {
 	// DryRun reports what would change without writing anything.
 	DryRun bool
 	// Approved contains exact file digests from a reviewed dry-run plan.
-	Approved map[string]PolicyMigrationApproval
+	Approved map[string]MigrationApproval
 	// ApplyMigrations applies each file's own migration, with a backup, as
 	// daemon start does: an upgrade writes the defaults a release adds and
 	// the daemon reads them from the file, so nobody runs a plan first.
@@ -165,12 +165,12 @@ type policyFileKind struct {
 	migrate  func(data []byte, release string) (out []byte, changes, notes []string, err error)
 }
 
-// EnsurePolicyFiles writes every missing policy file from its template and
+// EnsureFiles writes every missing policy file from its template and
 // previews conversions of existing files; it applies one with exact reviewed
 // hashes, or with ApplyMigrations at daemon start. It never replaces owner
 // settings or touches a file it cannot read: an unreadable file keeps the policy
 // in force and is reported, not replaced.
-func EnsurePolicyFiles(set PolicyFileSet, opts EnsureOptions) []PolicyFileAction {
+func EnsureFiles(set FileSet, opts EnsureOptions) []FileAction {
 	if opts.Now.IsZero() {
 		opts.Now = time.Now()
 	}
@@ -179,11 +179,11 @@ func EnsurePolicyFiles(set PolicyFileSet, opts EnsureOptions) []PolicyFileAction
 		release = "this release"
 	}
 	kinds := []policyFileKind{
-		{PolicyFileRulebook, set.Rulebook, RulebookPolicyTemplate, func(b []byte) error { _, err := parseRulebookPolicy(b); return err }, migrateRulebookPolicyFile},
-		{PolicyFileProtection, set.Protection, ProtectionPolicyTemplate, func(b []byte) error { _, _, err := parseProtectionPolicy(b); return err }, migrateProtectionPolicyFile},
-		{PolicyFileOpportunity, set.Opportunity, OpportunityPolicyTemplate, func(b []byte) error { _, err := parseOpportunityPolicy(b); return err }, migrateOpportunityPolicyFile},
-		{PolicyFileConstitution, set.Constitution, func(release string) []byte {
-			return constitutionPolicyTemplateFrom(release, set.OrderGateSource, set.OrderGateSourceRead)
+		{FileRulebook, set.Rulebook, RulebookTemplate, func(b []byte) error { _, err := ParseRulebook(b); return err }, migrateRulebookPolicyFile},
+		{FileProtection, set.Protection, ProtectionTemplate, func(b []byte) error { _, _, err := ParseProtection(b); return err }, migrateProtectionPolicyFile},
+		{FileOpportunity, set.Opportunity, OpportunityTemplate, func(b []byte) error { _, err := ParseOpportunity(b); return err }, migrateOpportunityPolicyFile},
+		{FileConstitution, set.Constitution, func(release string) []byte {
+			return ConstitutionTemplateFrom(release, set.OrderGateSource, set.OrderGateSourceRead)
 		}, parseConstitutionPolicy, migrateConstitutionPolicyFileFrom(set.OrderGateSource, set.OrderGateSourceRead, set.WriteMandateDefaults, set.MandateDefaultsDone...)},
 	}
 	// Validate the whole reviewed set before any write. Applying a plan never
@@ -195,11 +195,11 @@ func EnsurePolicyFiles(set PolicyFileSet, opts EnsureOptions) []PolicyFileAction
 		for name, approval := range opts.Approved {
 			i := slices.IndexFunc(kinds, func(k policyFileKind) bool { return k.name == name })
 			if i < 0 || kinds[i].path == "" || approval.Path != kinds[i].path {
-				return []PolicyFileAction{{Policy: name, Path: approval.Path, Action: PolicyFileFailed, Error: "reviewed plan does not match the configured policy paths"}}
+				return []FileAction{{Policy: name, Path: approval.Path, Action: ActionFailed, Error: "reviewed plan does not match the configured policy paths"}}
 			}
 			preview := ensurePolicyFile(kinds[i], release, EnsureOptions{DryRun: true})
-			if preview.Action != PolicyFileWouldMigrate || approval.BeforeSHA256 != preview.BeforeSHA256 || approval.AfterSHA256 != preview.AfterSHA256 {
-				return []PolicyFileAction{{Policy: name, Path: approval.Path, Action: PolicyFileFailed, Error: "file or proposed conversion changed since review; regenerate the plan"}}
+			if preview.Action != ActionWouldMigrate || approval.BeforeSHA256 != preview.BeforeSHA256 || approval.AfterSHA256 != preview.AfterSHA256 {
+				return []FileAction{{Policy: name, Path: approval.Path, Action: ActionFailed, Error: "file or proposed conversion changed since review; regenerate the plan"}}
 			}
 		}
 		for _, k := range kinds {
@@ -209,7 +209,7 @@ func EnsurePolicyFiles(set PolicyFileSet, opts EnsureOptions) []PolicyFileAction
 		}
 		kinds = selected
 	}
-	var out []PolicyFileAction
+	var out []FileAction
 	for _, k := range kinds {
 		if k.path == "" {
 			continue
@@ -219,96 +219,96 @@ func EnsurePolicyFiles(set PolicyFileSet, opts EnsureOptions) []PolicyFileAction
 	return out
 }
 
-func ensurePolicyFile(k policyFileKind, release string, opts EnsureOptions) PolicyFileAction {
-	act := PolicyFileAction{Policy: k.name, Path: k.path}
+func ensurePolicyFile(k policyFileKind, release string, opts EnsureOptions) FileAction {
+	act := FileAction{Policy: k.name, Path: k.path}
 	data, err := os.ReadFile(k.path)
 	approval, approved := opts.Approved[k.name]
 	if approved && (err != nil || approval.Path != k.path || approval.BeforeSHA256 != policyFileDigest(data)) {
-		act.Action, act.Error = PolicyFileFailed, "file changed since review; nothing written"
+		act.Action, act.Error = ActionFailed, "file changed since review; nothing written"
 		return act
 	}
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		if legacy := legacyPolicyPath(k.path); legacy != "" && !opts.LegacyDirDecided {
+		if legacy := LegacyPath(k.path); legacy != "" && !opts.LegacyDirDecided {
 			// Writing Canary's defaults here would put them in force in
 			// place of the limits in the old directory. Only the daemon can
 			// tell whether those are this install's, so it decides at start.
-			act.Action = PolicyFileLeftToDaemon
+			act.Action = ActionLeftToDaemon
 			act.Notes = append(act.Notes, "no file written: one exists at "+legacy+" from before v3.35.0; the daemon adopts it at its next start if its record shows this install used it, and writes Canary's defaults otherwise")
 			return act
 		}
 		if opts.DryRun {
-			act.Action = PolicyFileWouldCreate
+			act.Action = ActionWouldCreate
 			return act
 		}
-		if err := writePrivateFileExclusive(k.path, k.template(release)); err != nil {
+		if err := WritePrivateExclusive(k.path, k.template(release)); err != nil {
 			if errors.Is(err, os.ErrExist) {
 				// Another writer won the race; its file stands.
-				act.Action = PolicyFileUnchanged
+				act.Action = ActionUnchanged
 				return act
 			}
-			act.Action, act.Error = PolicyFileFailed, err.Error()
+			act.Action, act.Error = ActionFailed, err.Error()
 			return act
 		}
-		act.Action = PolicyFileCreated
+		act.Action = ActionCreated
 		return act
 	case err != nil:
-		act.Action, act.Error = PolicyFileUnreadable, err.Error()
+		act.Action, act.Error = ActionUnreadable, err.Error()
 		act.Notes = append(act.Notes, "left untouched; the policy in force stays until the file reads again")
 		return act
 	}
 	if err := k.parse(data); err != nil {
-		act.Action, act.Error = PolicyFileUnreadable, err.Error()
+		act.Action, act.Error = ActionUnreadable, err.Error()
 		act.Notes = append(act.Notes, "left untouched; the policy in force stays until you fix the file")
 		return act
 	}
 	if k.migrate == nil {
-		act.Action = PolicyFileUnchanged
+		act.Action = ActionUnchanged
 		return act
 	}
 	migrated, changes, notes, err := previewPolicyFileMigration(k, data, release)
 	act.Notes = append(act.Notes, notes...)
 	if err != nil {
-		act.Action, act.Error = PolicyFileFailed, err.Error()
+		act.Action, act.Error = ActionFailed, err.Error()
 		act.Notes = append(act.Notes, "left untouched; migration refused")
 		return act
 	}
 	if len(changes) == 0 || bytes.Equal(migrated, data) {
-		act.Action = PolicyFileUnchanged
+		act.Action = ActionUnchanged
 		return act
 	}
 	act.Changes = changes
 	act.BeforeSHA256, act.AfterSHA256 = policyFileDigest(data), policyFileDigest(migrated)
 	act.Diff = policyFileDiff(k.path, data, migrated)
 	if !approved && opts.ApplyMigrations && !opts.DryRun {
-		approval, approved = PolicyMigrationApproval{Path: k.path, BeforeSHA256: act.BeforeSHA256, AfterSHA256: act.AfterSHA256}, true
+		approval, approved = MigrationApproval{Path: k.path, BeforeSHA256: act.BeforeSHA256, AfterSHA256: act.AfterSHA256}, true
 	}
 	if opts.DryRun || !approved {
-		act.Action = PolicyFileWouldMigrate
+		act.Action = ActionWouldMigrate
 		act.Notes = append(act.Notes, "the daemon applies this at its next start, after backing the file up; policy ensure --apply-plan FILE applies a reviewed plan now")
 		return act
 	}
 
 	if approval.Path != k.path || approval.BeforeSHA256 != act.BeforeSHA256 || approval.AfterSHA256 != act.AfterSHA256 {
-		act.Action, act.Error = PolicyFileFailed, "file or proposed conversion changed since review; regenerate the plan"
+		act.Action, act.Error = ActionFailed, "file or proposed conversion changed since review; regenerate the plan"
 		return act
 	}
 	current, err := os.ReadFile(k.path)
 	if err != nil || !bytes.Equal(current, data) {
-		act.Action, act.Error = PolicyFileFailed, "file changed during conversion; nothing written"
+		act.Action, act.Error = ActionFailed, "file changed during conversion; nothing written"
 		return act
 	}
 	backup := fmt.Sprintf("%s.bak-%s-%s", k.path, sanitizeReleaseLabel(release), opts.Now.UTC().Format("20060102T150405Z"))
-	if err := writePrivateFileExclusive(backup, data); err != nil {
-		act.Action, act.Error = PolicyFileFailed, "backup: "+err.Error()
+	if err := WritePrivateExclusive(backup, data); err != nil {
+		act.Action, act.Error = ActionFailed, "backup: "+err.Error()
 		return act
 	}
 	act.Backup = backup
-	if err := writePrivateFile(k.path, migrated); err != nil {
-		act.Action, act.Error = PolicyFileFailed, err.Error()
+	if err := WritePrivate(k.path, migrated); err != nil {
+		act.Action, act.Error = ActionFailed, err.Error()
 		return act
 	}
-	act.Action = PolicyFileMigrated
+	act.Action = ActionMigrated
 	return act
 }
 
@@ -326,10 +326,10 @@ func sanitizeReleaseLabel(release string) string {
 	return b.String()
 }
 
-// writePrivateFileExclusive creates path with owner-only permissions and
+// WritePrivateExclusive creates path with owner-only permissions and
 // fails with os.ErrExist when it already exists, so a template or backup can
 // never replace a file.
-func writePrivateFileExclusive(path string, data []byte) error {
+func WritePrivateExclusive(path string, data []byte) error {
 	if err := os.MkdirAll(dirOf(path), 0o700); err != nil {
 		return err
 	}
@@ -361,7 +361,7 @@ func dirOf(path string) string {
 // the file. holdsValues says whether the file carries Canary's recommended
 // values (every policy but the constitution, which holds placeholders only).
 func policyTemplateHeader(b *strings.Builder, title, release string, holdsValues bool, body ...string) {
-	b.WriteString(PolicyUnreviewedMarker + "\n")
+	b.WriteString(UnreviewedMarker + "\n")
 	fmt.Fprintf(b, "# %s\n", title)
 	who := "Canary"
 	if release = strings.TrimSpace(release); release != "" {
@@ -386,8 +386,8 @@ func policyTemplateHeader(b *strings.Builder, title, release string, holdsValues
 	b.WriteString("# policy_id is stable identity. The review marker is a label, never trading approval.\n\n")
 }
 
-// tomlFloat renders a float as TOML keeps it a float: 30 is written 30.0.
-func tomlFloat(v float64) string {
+// TOMLFloat renders a float as TOML keeps it a float: 30 is written 30.0.
+func TOMLFloat(v float64) string {
 	s := strconv.FormatFloat(v, 'f', -1, 64)
 	if !strings.ContainsAny(s, ".eE") {
 		s += ".0"
@@ -398,7 +398,7 @@ func tomlFloat(v float64) string {
 func tomlValueText(v any) string {
 	switch x := v.(type) {
 	case float64:
-		return tomlFloat(x)
+		return TOMLFloat(x)
 	case int:
 		return strconv.Itoa(x)
 	case bool:
@@ -529,9 +529,9 @@ func rulebookTemplateKeySet() []string {
 	return append(out, "issuer_groups", "clusters")
 }
 
-// RulebookPolicyTemplate renders Canary's Rulebook defaults as a complete,
+// RulebookTemplate renders Canary's Rulebook defaults as a complete,
 // commented owner file.
-func RulebookPolicyTemplate(release string) []byte {
+func RulebookTemplate(release string) []byte {
 	p := risk.DefaultRulebookPolicy()
 	values := rulebookPolicyValues(p)
 	var b strings.Builder
@@ -574,7 +574,7 @@ func RulebookPolicyTemplate(release string) []byte {
 		fmt.Fprintf(&b, "\n# %s\n[%s]\n", notes[set.name], set.name)
 		for _, field := range rulebookRegimeKeys {
 			writePolicyComment(&b, rulebookPolicyHelp[set.name+"."+field.key])
-			fmt.Fprintf(&b, "%s = %s\n", field.key, tomlFloat(field.value(set.t)))
+			fmt.Fprintf(&b, "%s = %s\n", field.key, TOMLFloat(field.value(set.t)))
 		}
 	}
 	b.WriteString(rulebookGroupsTemplate)
@@ -605,10 +605,10 @@ var rulebookRecommendations = []struct {
 	note func(yours any) string
 }{
 	{"single_name_watch_pct", func(yours any) string {
-		return fmt.Sprintf("single_name_watch_pct now bounds the worst-case loss on one issuer with every leg netted (before amendment 15 it bounded stock-equivalent delta): Canary now recommends %s; yours is %s", tomlFloat(risk.DefaultRulebookPolicy().SingleNameWatchPct), tomlLiteral(yours))
+		return fmt.Sprintf("single_name_watch_pct now bounds the worst-case loss on one issuer with every leg netted (before amendment 15 it bounded stock-equivalent delta): Canary now recommends %s; yours is %s", TOMLFloat(risk.DefaultRulebookPolicy().SingleNameWatchPct), tomlLiteral(yours))
 	}},
 	{"single_name_act_pct", func(yours any) string {
-		return fmt.Sprintf("single_name_act_pct now caps the worst-case loss on one issuer with every leg netted (before amendment 15 it capped stock-equivalent delta): Canary now recommends %s; yours is %s", tomlFloat(risk.DefaultRulebookPolicy().SingleNameActPct), tomlLiteral(yours))
+		return fmt.Sprintf("single_name_act_pct now caps the worst-case loss on one issuer with every leg netted (before amendment 15 it capped stock-equivalent delta): Canary now recommends %s; yours is %s", TOMLFloat(risk.DefaultRulebookPolicy().SingleNameActPct), tomlLiteral(yours))
 	}},
 }
 
@@ -618,7 +618,7 @@ var rulebookRecommendations = []struct {
 // as its default, and a retired key was ignored); the migration verifies
 // that, so no policy_version bump is needed or made.
 func migrateRulebookPolicyFile(data []byte, release string) ([]byte, []string, []string, error) {
-	before, err := parseRulebookPolicy(data)
+	before, err := ParseRulebook(data)
 	if err != nil {
 		return data, nil, nil, err
 	}
@@ -632,7 +632,7 @@ func migrateRulebookPolicyFile(data []byte, release string) ([]byte, []string, [
 		defined[k.String()] = true
 	}
 	flat := flattenTOMLMap(raw)
-	doc := parseTOMLDoc(data)
+	doc := ParseTOMLDoc(data)
 	var changes, notes []string
 	added := func(key string) {
 		changes = append(changes, "added "+key+" at Canary's default")
@@ -650,7 +650,7 @@ func migrateRulebookPolicyFile(data []byte, release string) ([]byte, []string, [
 		if defined["modes."+id] {
 			continue
 		}
-		if !defined["modes"] || doc.headerLine("modes") >= 0 {
+		if !defined["modes"] || doc.HeaderLine("modes") >= 0 {
 			doc.insert("modes", []string{fmt.Sprintf("%s = %q  # added by Canary %s at its default", id, p.ModeFor(id), release)})
 			added("modes." + id)
 		} else {
@@ -663,11 +663,11 @@ func migrateRulebookPolicyFile(data []byte, release string) ([]byte, []string, [
 			if defined[full] {
 				continue
 			}
-			if defined[set.name] && doc.headerLine(set.name) < 0 {
+			if defined[set.name] && doc.HeaderLine(set.name) < 0 {
 				notes = append(notes, full+" is not in the file and follows Canary's default; the table is not a ["+set.name+"] section, so it was not edited")
 				continue
 			}
-			doc.insert(set.name, []string{fmt.Sprintf("%s = %s  # added by Canary %s at its default", kv.key, tomlFloat(kv.value(set.t)), release)})
+			doc.insert(set.name, []string{fmt.Sprintf("%s = %s  # added by Canary %s at its default", kv.key, TOMLFloat(kv.value(set.t)), release)})
 			added(full)
 		}
 	}
@@ -708,12 +708,12 @@ func migrateRulebookPolicyFile(data []byte, release string) ([]byte, []string, [
 			notes = append(notes, r.note(yours))
 		}
 	}
-	out := doc.bytes()
-	after, err := parseRulebookPolicy(out)
+	out := doc.Bytes()
+	after, err := ParseRulebook(out)
 	if err != nil {
 		return data, nil, notes, fmt.Errorf("migrated file does not parse: %w", err)
 	}
-	if before.policy.EffectiveFingerprintKey() != after.policy.EffectiveFingerprintKey() {
+	if before.Policy.EffectiveFingerprintKey() != after.Policy.EffectiveFingerprintKey() {
 		return data, nil, notes, fmt.Errorf("migration would change the policy in force; nothing written")
 	}
 	slices.Sort(changes)
@@ -728,13 +728,13 @@ func migrateRulebookPolicyFile(data []byte, release string) ([]byte, []string, [
 // [buckets.cash_sweep] tables become [cash.sweep], and cash_sweep in
 // [authority] pre_authorised becomes a [cash] pre_authorised entry, which
 // changes no setting. Into an existing [cash.sweep] section it writes each
-// missing sizing number at the owner-approved value (cashSweepWrittenDefaults)
+// missing sizing number at the owner-approved value (SweepWrittenDefaults)
 // and raises policy_version, because the sweep reads those numbers from the
 // file only; every value the file already writes is kept. A file without
 // [cash] confirmation_window gets 10 minutes, with policy_version raised the
 // same way.
 func migrateProtectionPolicyFile(data []byte, release string) ([]byte, []string, []string, error) {
-	before, _, err := parseProtectionPolicy(data)
+	before, _, err := ParseProtection(data)
 	if err != nil {
 		return data, nil, nil, err
 	}
@@ -743,34 +743,34 @@ func migrateProtectionPolicyFile(data []byte, release string) ([]byte, []string,
 	if err != nil {
 		return data, nil, nil, err
 	}
-	doc := parseTOMLDoc(data)
+	doc := ParseTOMLDoc(data)
 	var changes, notes []string
 	moved, movedNotes := moveLegacyCashTables(doc, md, raw, release)
 	changes, notes = append(changes, moved...), append(notes, movedNotes...)
 	if len(moved) > 0 {
 		// What follows writes at the new place: read the moved document.
 		raw = nil
-		if md, err = toml.Decode(string(doc.bytes()), &raw); err != nil {
+		if md, err = toml.Decode(string(doc.Bytes()), &raw); err != nil {
 			return data, nil, notes, fmt.Errorf("moved file does not parse: %w", err)
 		}
 	}
 	flat := flattenTOMLMap(raw)
 	materialised := false
 	if md.IsDefined("cash", "sweep") {
-		var missing []cashSweepWrittenDefault
-		for _, d := range cashSweepWrittenDefaults {
-			if !md.IsDefined("cash", "sweep", d.key) {
+		var missing []WrittenDefault
+		for _, d := range SweepWrittenDefaults {
+			if !md.IsDefined("cash", "sweep", d.Key) {
 				missing = append(missing, d)
 			}
 		}
 		switch {
 		case len(missing) == 0:
-		case doc.headerLine("cash.sweep") < 0:
+		case doc.HeaderLine("cash.sweep") < 0:
 			notes = append(notes, "[cash.sweep] is not a plain section, so its missing sizing numbers were not written; the sweep holds until you write them")
 		default:
 			for _, d := range missing {
-				doc.insert("cash.sweep", []string{fmt.Sprintf("%s = %s  # written by Canary %s; the sweep reads it from this file only", d.key, d.value, release)})
-				changes = append(changes, fmt.Sprintf("added cash.sweep.%s = %s", d.key, d.value))
+				doc.insert("cash.sweep", []string{fmt.Sprintf("%s = %s  # written by Canary %s; the sweep reads it from this file only", d.Key, d.Value, release)})
+				changes = append(changes, fmt.Sprintf("added cash.sweep.%s = %s", d.Key, d.Value))
 			}
 			materialised = true
 		}
@@ -812,18 +812,18 @@ func migrateProtectionPolicyFile(data []byte, release string) ([]byte, []string,
 		changes = append(changes, "commented out retired "+key)
 		if key == "buckets.risk_reduction.single_name_target_pct_nlv" {
 			notes = append(notes, fmt.Sprintf("the risk-reduction trim now goes back to the Rulebook's issuer watch level: Canary now recommends %s (single_name_watch_pct, on worst-case loss); yours was %s (on market value) and is kept only as a comment",
-				tomlFloat(risk.DefaultRulebookPolicy().SingleNameWatchPct), tomlLiteral(yours)))
+				TOMLFloat(risk.DefaultRulebookPolicy().SingleNameWatchPct), tomlLiteral(yours)))
 		}
 	}
 	if len(changes) == 0 {
 		return data, nil, notes, nil
 	}
-	out := doc.bytes()
-	after, _, err := parseProtectionPolicy(out)
+	out := doc.Bytes()
+	after, _, err := ParseProtection(out)
 	if err != nil {
 		return data, nil, notes, fmt.Errorf("migrated file does not parse: %w", err)
 	}
-	if !materialised && fingerprintProtectionPolicy(before).Key != fingerprintProtectionPolicy(after).Key {
+	if !materialised && ProtectionFingerprint(before).Key != ProtectionFingerprint(after).Key {
 		return data, nil, notes, fmt.Errorf("migration would change the policy in force; nothing written")
 	}
 	if materialised && !protectionMaterialisationPreserves(before, after) {
@@ -860,11 +860,11 @@ var optionExitWrittenDefaults = []struct{ key, value, why string }{
 	{"stock_trail_range_multiple", "2.5", "exit when the stock closes this many 20-day average true ranges below its highest close since entry"},
 }
 
-func materialiseOptionExitDefaults(doc *tomlDoc, md toml.MetaData, release string) (changes, notes []string) {
+func materialiseOptionExitDefaults(doc *TOMLDoc, md toml.MetaData, release string) (changes, notes []string) {
 	if !md.IsDefined("buckets", "trailing_stop", "options") {
 		return nil, nil
 	}
-	if doc.headerLine("buckets.trailing_stop.options") < 0 {
+	if doc.HeaderLine("buckets.trailing_stop.options") < 0 {
 		return nil, []string{"[buckets.trailing_stop.options] is not a plain section, so the harvest and stock-trail numbers were not written; their defaults apply"}
 	}
 	for _, d := range optionExitWrittenDefaults {
@@ -880,7 +880,7 @@ func materialiseOptionExitDefaults(doc *tomlDoc, md toml.MetaData, release strin
 	return changes, notes
 }
 
-func materialiseCashConfirmationWindow(doc *tomlDoc, md toml.MetaData, release string) (changes, notes []string) {
+func materialiseCashConfirmationWindow(doc *TOMLDoc, md toml.MetaData, release string) (changes, notes []string) {
 	if md.IsDefined("cash", "confirmation_window") {
 		return nil, nil
 	}
@@ -888,7 +888,7 @@ func materialiseCashConfirmationWindow(doc *tomlDoc, md toml.MetaData, release s
 		return nil, []string{"[cash] is not a plain section, so confirmation_window was not written; every cash settings save from Desk asks your device until you write it"}
 	}
 	lines := cashConfirmationWindowLines(release)
-	if doc.headerLine("cash") >= 0 {
+	if doc.HeaderLine("cash") >= 0 {
 		doc.insert("cash", lines)
 		return []string{"added cash.confirmation_window = " + strconv.Quote(cashConfirmationWindowWritten)}, nil
 	}
@@ -919,9 +919,9 @@ func materialiseCashConfirmationWindow(doc *tomlDoc, md toml.MetaData, release s
 // places the same way), so policy_version stays. A legacy table written as
 // dotted keys or an inline table is left in place with a note; it still
 // reads.
-func moveLegacyCashTables(doc *tomlDoc, md toml.MetaData, raw map[string]any, release string) (changes, notes []string) {
+func moveLegacyCashTables(doc *TOMLDoc, md toml.MetaData, raw map[string]any, release string) (changes, notes []string) {
 	if md.IsDefined("buckets", "cash_sweep") {
-		if doc.headerLine("buckets.cash_sweep") >= 0 && doc.renameTable("buckets.cash_sweep", "cash.sweep") {
+		if doc.HeaderLine("buckets.cash_sweep") >= 0 && doc.renameTable("buckets.cash_sweep", "cash.sweep") {
 			changes = append(changes, "moved [buckets.cash_sweep] to [cash.sweep]: cash management has its own section")
 		} else {
 			notes = append(notes, "[buckets.cash_sweep] is not a plain section, so it was not moved to [cash.sweep]; it still reads, and you can move it by hand")
@@ -971,7 +971,7 @@ func moveLegacyCashTables(doc *tomlDoc, md toml.MetaData, raw map[string]any, re
 // [cash] confirmation_window cleared: a conversion that only writes missing
 // numbers keeps it, and protectionMaterialisationPreserves checks those key by
 // key.
-func protectionMaterialisationKey(p protectionPolicy) string {
+func protectionMaterialisationKey(p Protection) string {
 	p.Cash.Leveling, p.Cash.ConfirmationWindow = nil, ""
 	if c := p.Cash.Sweep; c != nil {
 		cleared := *c
@@ -980,14 +980,14 @@ func protectionMaterialisationKey(p protectionPolicy) string {
 		cleared.NoBuyWhileBorrowed, cleared.OrderStepBase = nil, nil
 		p.Cash.Sweep = &cleared
 	}
-	return effectiveProtectionPolicy(p).Key
+	return EffectiveProtectionFingerprint(p).Key
 }
 
 // protectionMaterialisationPreserves reports whether after differs from
 // before only by cash sweep sizing numbers before did not write, the
 // currency leveling keys policy ensure writes and the confirmation_window
 // Canary writes where there was none.
-func protectionMaterialisationPreserves(before, after protectionPolicy) bool {
+func protectionMaterialisationPreserves(before, after Protection) bool {
 	if protectionMaterialisationKey(before) != protectionMaterialisationKey(after) ||
 		!currencyLevelingMaterialisationPreserves(before.Cash.Leveling, after.Cash.Leveling) {
 		return false
@@ -1016,12 +1016,12 @@ func protectionMaterialisationPreserves(before, after protectionPolicy) bool {
 	return true
 }
 
-// ProtectionPolicyTemplate renders Canary's protection defaults as a complete
+// ProtectionTemplate renders Canary's protection defaults as a complete
 // owner file. Automatic submission (pre_authorised) and the premium budget
 // governor's caps as a share of risk capital are commented placeholders: they
 // are the owner's to decide, and each feature stays off until written.
-func ProtectionPolicyTemplate(release string) []byte {
-	p := defaultProtectionPolicy()
+func ProtectionTemplate(release string) []byte {
+	p := DefaultProtection()
 	t, se, o := p.Buckets.ThetaHygiene, p.Buckets.TrailingStop.StockETF, p.Buckets.TrailingStop.Options
 	var b strings.Builder
 	policyTemplateHeader(&b, "Protection policy: the reduce-only proposals Canary stages for you.", release, true,
@@ -1030,7 +1030,7 @@ func ProtectionPolicyTemplate(release string) []byte {
 		"every 30 seconds). A broken or drifted file never blocks an exit or a trim:",
 		"the policy in force keeps proposing, and only automatic submission pauses.",
 		"Canary's current defaults: canary policy default protection")
-	fmt.Fprintf(&b, "kind = %q\nschema_version = 1\npolicy_id = %q\npolicy_version = %d\nprofile = %q\n\n", protectionPolicyKind, p.PolicyID, p.PolicyVersion, p.Profile)
+	fmt.Fprintf(&b, "kind = %q\nschema_version = 1\npolicy_id = %q\npolicy_version = %d\nprofile = %q\n\n", ProtectionKind, p.PolicyID, p.PolicyVersion, p.Profile)
 	b.WriteString(`[authority]
 # Proposals only reduce or close positions; both keys are fixed in this schema.
 close_reduce_only = true
@@ -1099,13 +1099,13 @@ allow_short_profit_trail = %t
 # directional_intents = [
 #   { con_id = 0, reason = "why", approved_at = 2026-01-01T00:00:00Z, expires_at = 2026-02-01T00:00:00Z, independent_exit = true },
 # ]
-`, t.Enabled, t.MaxDTE, tomlFloat(t.MinAbsThetaPerDay), tomlFloat(t.MinExtrinsicPctOfMark), tomlFloat(t.MaxSpreadPctOfMid),
-		p.Buckets.RiskReduction.Enabled, tomlFloat(p.Buckets.RiskReduction.MaxOrderNotional),
+`, t.Enabled, t.MaxDTE, TOMLFloat(t.MinAbsThetaPerDay), TOMLFloat(t.MinExtrinsicPctOfMark), TOMLFloat(t.MaxSpreadPctOfMid),
+		p.Buckets.RiskReduction.Enabled, TOMLFloat(p.Buckets.RiskReduction.MaxOrderNotional),
 		p.Buckets.TrailingStop.Enabled,
-		se.Enabled, se.OrderType, tomlFloat(se.DefaultPct), tomlFloat(se.FallbackPct), tomlFloat(se.MinPct), tomlFloat(se.MaxPct), tomlFloat(se.MaxSpreadPctOfMid),
-		o.Enabled, o.DefaultLongCallsDirectional, o.DefaultIndexPutsProtection, o.MinDTE, tomlFloat(o.ProfitArmGainPct), tomlFloat(o.LockedGainPct), o.TIF, o.OrderType,
-		tomlFloat(o.DefaultPct), tomlFloat(o.MinPct), tomlFloat(o.MaxPct), tomlFloat(o.MaxSpreadPctOfMid), tomlFloat(o.MinTrailAbs), tomlFloat(o.RecoverCostGainPct), tomlFloat(o.StockTrailRangeMultiple), tomlFloat(o.SpreadMultiple), o.AllowShortProfitTrail,
-		tomlFloat(o.LimitOffsetAbs))
+		se.Enabled, se.OrderType, TOMLFloat(se.DefaultPct), TOMLFloat(se.FallbackPct), TOMLFloat(se.MinPct), TOMLFloat(se.MaxPct), TOMLFloat(se.MaxSpreadPctOfMid),
+		o.Enabled, o.DefaultLongCallsDirectional, o.DefaultIndexPutsProtection, o.MinDTE, TOMLFloat(o.ProfitArmGainPct), TOMLFloat(o.LockedGainPct), o.TIF, o.OrderType,
+		TOMLFloat(o.DefaultPct), TOMLFloat(o.MinPct), TOMLFloat(o.MaxPct), TOMLFloat(o.MaxSpreadPctOfMid), TOMLFloat(o.MinTrailAbs), TOMLFloat(o.RecoverCostGainPct), TOMLFloat(o.StockTrailRangeMultiple), TOMLFloat(o.SpreadMultiple), o.AllowShortProfitTrail,
+		TOMLFloat(o.LimitOffsetAbs))
 	b.WriteString(`
 # Premium budget governor: cuts long option premium back to a share of the
 # constitution's declared risk capital while the drawdown brake is latched.
@@ -1138,13 +1138,13 @@ allow_short_profit_trail = %t
 // writeCashSweepTemplate appends the cash sweep as a commented placeholder:
 // the sweep is the owner's to switch on, so the file Canary writes leaves it
 // off. The sizing lines show the values the ensure step writes into an enabled
-// table (cashSweepWrittenDefaults); the EUR block shows the compiled
+// table (SweepWrittenDefaults); the EUR block shows the compiled
 // instrument defaults and the owner-approved example fallback ETF (O3).
 func writeCashSweepTemplate(b *strings.Builder) {
-	eur := defaultCashSweepCurrency("EUR")
+	eur := DefaultSweepCurrency("EUR")
 	written := map[string]string{}
-	for _, d := range cashSweepWrittenDefaults {
-		written[d.key] = d.value
+	for _, d := range SweepWrittenDefaults {
+		written[d.Key] = d.Value
 	}
 	fmt.Fprintf(b, `
 # Cash sweep: keeps a reserve as cash and puts the rest into bills of the same
@@ -1214,10 +1214,10 @@ func writeCashSweepTemplate(b *strings.Builder) {
 		written["bills_exempt_from_trading_max_notional"], written["no_buy_while_borrowed"], eur.Instruments[0], eur.Instruments[1], eur.Fallback, written["keep_cash"], eur.MinMaturityDays, eur.MaxMaturityDays, eur.LadderRungs)
 }
 
-// OpportunityPolicyTemplate renders Canary's option-exercise defaults as a
+// OpportunityTemplate renders Canary's option-exercise defaults as a
 // complete owner file.
-func OpportunityPolicyTemplate(release string) []byte {
-	p := defaultOpportunityPolicy()
+func OpportunityTemplate(release string) []byte {
+	p := DefaultOpportunity()
 	e := p.Buckets.OptionExercise
 	var b strings.Builder
 	policyTemplateHeader(&b, "Opportunity policy: early option-exercise candidates.", release, true,
@@ -1226,7 +1226,7 @@ func OpportunityPolicyTemplate(release string) []byte {
 		"automatic exercise. Every submission still needs permission and broker checks.",
 		"An invalid file retains the last good policy but pauses dependent exercise.",
 		"Schema 2 requires each real setting when enabled. Values below are Canary defaults.")
-	fmt.Fprintf(&b, "kind = %q\nschema_version = 2\npolicy_id = %q\npolicy_version = %d\n\n[buckets.option_exercise]\n", opportunityPolicyKind, p.PolicyID, p.PolicyVersion)
+	fmt.Fprintf(&b, "kind = %q\nschema_version = 2\npolicy_id = %q\npolicy_version = %d\n\n[buckets.option_exercise]\n", OpportunityKind, p.PolicyID, p.PolicyVersion)
 	for _, row := range []struct {
 		key   string
 		value any
@@ -1254,22 +1254,22 @@ func writePolicyComment(b *strings.Builder, text string) {
 	b.WriteString(line + "\n")
 }
 
-// ConstitutionPolicyTemplate renders the risk constitution skeleton with the
+// ConstitutionTemplate renders the risk constitution skeleton with the
 // compiled order limits; ensure writes it from config.toml [trading] through
-// constitutionPolicyTemplateFrom.
-func ConstitutionPolicyTemplate(release string) []byte {
-	return constitutionPolicyTemplateFrom(release, config.Trading{}, false)
+// ConstitutionTemplateFrom.
+func ConstitutionTemplate(release string) []byte {
+	return ConstitutionTemplateFrom(release, config.Trading{}, false)
 }
 
-// constitutionPolicyTemplateFrom renders the risk constitution skeleton. It
+// ConstitutionTemplateFrom renders the risk constitution skeleton. It
 // keeps "no embedded default" for capital: every capital number and the
 // automatic brake release are commented placeholders, so each control reads
 // unapproved and its feature reports that it needs your number until you
 // write one. [order_limits] carries values: src, config.toml [trading] as
 // written, else the compiled ones. It is written at the constitution schema
 // that accepts every key it lists.
-func constitutionPolicyTemplateFrom(release string, src config.Trading, srcRead bool) []byte {
-	rb, pp, sp := risk.DefaultRulebookPolicy(), defaultProtectionPolicy(), risk.DefaultPolicy()
+func ConstitutionTemplateFrom(release string, src config.Trading, srcRead bool) []byte {
+	rb, pp, sp := risk.DefaultRulebookPolicy(), DefaultProtection(), risk.DefaultPolicy()
 	var b strings.Builder
 	policyTemplateHeader(&b, "Risk constitution: your capital numbers. Canary has no default for any of them.", release, false,
 		"",
@@ -1565,8 +1565,8 @@ func parseConstitutionPolicy(data []byte) error {
 	return c.Validate()
 }
 
-// riskPolicyDefaultPath is where the operator's risk constitution lives.
+// DefaultConstitutionPath is where the operator's risk constitution lives.
 // Deliberately not a config key in v1: the constitution is the authority
 // over risk numbers, and making its own location configurable before the
 // surface has burned in just adds a second thing to audit.
-func riskPolicyDefaultPath() string { return config.PolicyDir() + "/risk-policy.toml" }
+func DefaultConstitutionPath() string { return config.PolicyDir() + "/risk-policy.toml" }

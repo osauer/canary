@@ -101,7 +101,7 @@ reads one of these instead: `cash_unavailable`, `settlement_unknown`,
 
 | Decision | Where it lives |
 |---|---|
-| S1 instruments, S2 bucket and authority, S3 band numbers, S4 reserve accounting, S5 assumptions and tax, S6 phases. | `protectionCashSweepPolicy` |
+| S1 instruments, S2 bucket and authority, S3 band numbers, S4 reserve accounting, S5 assumptions and tax, S6 phases. | `CashSweep` |
 | O1: the typed buy exception above. O2: `min_maturity_days` is 28, and rungs are spread evenly up to `max_maturity_days`. O3: the EUR ETF fallback has no default symbol. O5: `max_order_notional` has no default. O6: `keep_cash` is 5,000 per currency; there is no compiled default, and `policy ensure` writes it. O7: a USD balance as FX exposure is out of scope. | `defaultCashSweepCurrency`, `cashSweepWrittenDefaults`, `missingNumbers` |
 | P1 (replaces O4): the owner's approval is the last line, so the tax review is advisory. An unset `tax_reviewed_at` adds a detail line and blocks nothing. Writing `mode = "active"` and `cash_sweep` under `pre_authorised` stays the owner's job. | `cashSweepRow` |
 | The unit check against the broker (A9). | `cash_sweep_orders.go` |

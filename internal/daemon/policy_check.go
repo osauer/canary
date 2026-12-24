@@ -36,8 +36,8 @@ import (
 // each. A new rule is one entry: an id, a severity, a category, whether it
 // needs the live book, and a function that returns its hits.
 
-// PolicyCheckBook is the live account the book checks measure against.
-type PolicyCheckBook struct {
+// CheckBook is the live account the book checks measure against.
+type CheckBook struct {
 	BaseCurrency   string
 	NetLiquidation float64
 	AsOf           time.Time
@@ -52,7 +52,7 @@ type PolicyCheckBook struct {
 	CashInterest map[string]*rpc.CashInterestSide
 	// Positions is nil when the positions read failed; PositionsKnown says
 	// whether an empty list means "no positions".
-	Positions      []PolicyCheckPosition
+	Positions      []CheckPosition
 	PositionsKnown bool
 	// UnmeasuredLines names, in plain words, the held lines that are neither
 	// stock, ETF nor option and carry delta Canary does not measure (futures
@@ -65,8 +65,8 @@ type PolicyCheckBook struct {
 	IndexFutureDeltaBase float64
 }
 
-// PolicyCheckPosition is one held line, measured in base currency.
-type PolicyCheckPosition struct {
+// CheckPosition is one held line, measured in base currency.
+type CheckPosition struct {
 	// Kind is stock (stocks and ETFs) or option; other lines are not read.
 	Kind            string
 	Currency        string
@@ -100,7 +100,7 @@ type PolicyCheckPosition struct {
 // in the gate's own words. As at the gate, the book leaves pol's protection
 // puts out unless the line is one of them (delta_reduction.go). The
 // working-order inventory, a point-in-time matter, is not part of the check.
-func (b *PolicyCheckBook) exitLowersAbsoluteDelta(p PolicyCheckPosition, units float64, pol risk.RulebookPolicy) (lowers, known bool, why string) {
+func (b *CheckBook) exitLowersAbsoluteDelta(p CheckPosition, units float64, pol risk.RulebookPolicy) (lowers, known bool, why string) {
 	const unmeasured = "its delta, or that of another line in the book, cannot be measured"
 	if b == nil || p.Underlying == "" || p.ConID <= 0 || p.Quantity == 0 || units <= 0 {
 		return false, false, unmeasured
@@ -108,7 +108,7 @@ func (b *PolicyCheckBook) exitLowersAbsoluteDelta(p PolicyCheckPosition, units f
 	if len(b.UnmeasuredLines) > 0 {
 		return false, false, b.UnmeasuredLines[0]
 	}
-	protection := func(q PolicyCheckPosition) bool {
+	protection := func(q CheckPosition) bool {
 		return q.Kind == policyCheckKindOption && q.Quantity > 0 && q.Right == "P" && pol.IsHedgeSymbol(q.Underlying)
 	}
 	sellsProtection := protection(p)
@@ -161,14 +161,14 @@ const (
 	policyCheckKindOption = "option"
 )
 
-// PolicyCheckBookFrom builds the book from the account and positions reads.
+// CheckBookFrom builds the book from the account and positions reads.
 // A nil or zero-NLV account yields nil: the book checks are skipped.
-func PolicyCheckBookFrom(acct *rpc.AccountResult, pos *rpc.PositionsResult) *PolicyCheckBook {
+func CheckBookFrom(acct *rpc.AccountResult, pos *rpc.PositionsResult) *CheckBook {
 	if acct == nil || !positiveFinite(acct.NetLiquidation) || strings.TrimSpace(acct.BaseCurrency) == "" {
 		return nil
 	}
 	base := strings.ToUpper(strings.TrimSpace(acct.BaseCurrency))
-	b := &PolicyCheckBook{BaseCurrency: base, NetLiquidation: acct.NetLiquidation, AsOf: acct.AsOf,
+	b := &CheckBook{BaseCurrency: base, NetLiquidation: acct.NetLiquidation, AsOf: acct.AsOf,
 		Cash: map[string]float64{}, FXToBase: map[string]float64{base: 1}, CashInterest: map[string]*rpc.CashInterestSide{}}
 	if l := acct.BaseCurrencyLedger; l != nil {
 		if l.CashObserved {
@@ -231,7 +231,7 @@ func PolicyCheckBookFrom(acct *rpc.AccountResult, pos *rpc.PositionsResult) *Pol
 			default:
 				continue
 			}
-			p := PolicyCheckPosition{Kind: kind, Currency: ccy, Quantity: row.Quantity, MarketValueBase: mv, ConID: row.ConID, Underlying: strings.ToUpper(strings.TrimSpace(row.Symbol))}
+			p := CheckPosition{Kind: kind, Currency: ccy, Quantity: row.Quantity, MarketValueBase: mv, ConID: row.ConID, Underlying: strings.ToUpper(strings.TrimSpace(row.Symbol))}
 			if kind == policyCheckKindOption {
 				p.Right, p.Expiry, p.Multiplier = strings.ToUpper(strings.TrimSpace(row.Right)), strings.TrimSpace(row.Expiry), bookdelta.OptionMultiplier(row)
 			}
@@ -254,10 +254,10 @@ func policyCheckPositionKind(secType string) string {
 	return ""
 }
 
-// PolicyCheckInput is everything one check reads besides the policy files.
-type PolicyCheckInput struct {
+// CheckInput is everything one check reads besides the policy files.
+type CheckInput struct {
 	Now   time.Time
-	Files PolicyFileSet
+	Files FileSet
 	// ConfigPath is the config.toml the trading mode came from.
 	ConfigPath string
 	// Trading is config.toml's [trading] as written: the mode, and the
@@ -267,7 +267,7 @@ type PolicyCheckInput struct {
 	// when the daemon reports one; the cap in force is then the ceiling.
 	OrderCapOverride *risk.OrderLimitsOverride
 	// Book is the live account; nil skips every book check, for BookSkipped.
-	Book        *PolicyCheckBook
+	Book        *CheckBook
 	BookSkipped string
 	// FileStatus is the daemon's status per policy file (active, drift,
 	// error); nil when no daemon answered.
@@ -282,13 +282,13 @@ type PolicyCheckInput struct {
 	// figures of the risk base (mandate_capital.go); nil when no daemon
 	// answered or the constitution carries no [mandate] table, which skips
 	// the realised checks.
-	Mandate *PolicyCheckMandate
+	Mandate *CheckMandate
 }
 
-// PolicyCheckMandate is what the realised mandate checks read: the
+// CheckMandate is what the realised mandate checks read: the
 // drawdown and room the daemon measured, and the realised volatility of the
 // risk base over its last 20 and 60 daily samples, annualised in percent.
-type PolicyCheckMandate struct {
+type CheckMandate struct {
 	Known        bool
 	Reason       string
 	DrawdownPct  float64
@@ -301,7 +301,7 @@ type PolicyCheckMandate struct {
 
 // View is the mandate figures as policy.snapshot carries them to a CLI
 // that runs the check itself.
-func (m *PolicyCheckMandate) View() *rpc.MandateRealisedView {
+func (m *CheckMandate) View() *rpc.MandateRealisedView {
 	if m == nil {
 		return nil
 	}
@@ -309,24 +309,24 @@ func (m *PolicyCheckMandate) View() *rpc.MandateRealisedView {
 		Vol20Pct: m.Vol20Pct, Vol60Pct: m.Vol60Pct, BaseCurrency: m.BaseCurrency}
 }
 
-// PolicyCheckMandateFromView reads the figures a daemon's policy.snapshot
+// CheckMandateFromView reads the figures a daemon's policy.snapshot
 // reported; nil when it reported none (a daemon from before the field).
-func PolicyCheckMandateFromView(v *rpc.MandateRealisedView) *PolicyCheckMandate {
+func CheckMandateFromView(v *rpc.MandateRealisedView) *CheckMandate {
 	if v == nil {
 		return nil
 	}
-	return &PolicyCheckMandate{Known: v.Known, Reason: v.Reason, DrawdownPct: v.DrawdownPct, Room: v.Room, Samples: v.Samples,
+	return &CheckMandate{Known: v.Known, Reason: v.Reason, DrawdownPct: v.DrawdownPct, Room: v.Room, Samples: v.Samples,
 		Vol20Pct: v.Vol20Pct, Vol60Pct: v.Vol60Pct, BaseCurrency: v.BaseCurrency}
 }
 
-// PolicyCheckInputFromConfigFile reads config.toml the way the daemon does
+// CheckInputFromConfigFile reads config.toml the way the daemon does
 // and resolves the policy paths and the trading mode from it, for a check
 // that runs without a daemon.
-func PolicyCheckInputFromConfigFile(path string) (PolicyCheckInput, error) {
+func CheckInputFromConfigFile(path string) (CheckInput, error) {
 	if strings.TrimSpace(path) == "" {
 		path = config.DefaultPath()
 	}
-	in := PolicyCheckInput{ConfigPath: path, Trading: config.Trading{}.WithDefaults(), Files: PolicyFileSetFor(nil)}
+	in := CheckInput{ConfigPath: path, Trading: config.Trading{}.WithDefaults(), Files: FileSetFor(nil)}
 	cfg, _, err := config.LoadForDaemon(path)
 	if err != nil {
 		return in, err
@@ -336,7 +336,7 @@ func PolicyCheckInputFromConfigFile(path string) (PolicyCheckInput, error) {
 	if err != nil {
 		return in, err
 	}
-	in.Files = PolicyFileSetFor(resolved)
+	in.Files = FileSetFor(resolved)
 	return in, nil
 }
 
@@ -372,7 +372,7 @@ func readPolicyCheckSource(policy, path string) policyCheckSource {
 	case err != nil:
 		src.state, src.refused = policyCheckFileUnreadable, err.Error()
 	default:
-		src.state, src.data, src.review = policyCheckFileRead, data, policyFileReview(data)
+		src.state, src.data, src.review = policyCheckFileRead, data, FileReview(data)
 	}
 	return src
 }
@@ -392,7 +392,7 @@ type policyCheckContext struct {
 	rulebookDefined map[string]bool
 
 	protectionSrc policyCheckSource
-	protection    protectionPolicy
+	protection    Protection
 	protectionMD  *toml.MetaData
 
 	opportunitySrc policyCheckSource
@@ -400,14 +400,14 @@ type policyCheckContext struct {
 	constitutionSrc policyCheckSource
 	constitution    *risk.Constitution
 
-	book        *PolicyCheckBook
-	mandate     *PolicyCheckMandate
+	book        *CheckBook
+	mandate     *CheckMandate
 	fileStatus  map[string]string
 	skipped     []string
 	assumptions []string
 }
 
-func newPolicyCheckContext(in PolicyCheckInput) *policyCheckContext {
+func newPolicyCheckContext(in CheckInput) *policyCheckContext {
 	c := &policyCheckContext{now: in.Now, trading: in.Trading.WithDefaults(), orderCapOverride: in.OrderCapOverride,
 		config: cmp.Or(filepath.Base(in.ConfigPath), "config.toml"), book: in.Book, mandate: in.Mandate, fileStatus: in.FileStatus}
 	if c.now.IsZero() {
@@ -417,10 +417,10 @@ func newPolicyCheckContext(in PolicyCheckInput) *policyCheckContext {
 		c.config = "config.toml"
 	}
 
-	c.rulebookSrc = readPolicyCheckSource(PolicyFileRulebook, in.Files.Rulebook)
+	c.rulebookSrc = readPolicyCheckSource(FileRulebook, in.Files.Rulebook)
 	c.rulebook, c.rulebookDefined = risk.DefaultRulebookPolicy(), map[string]bool{}
 	if c.rulebookSrc.state == policyCheckFileRead {
-		if _, err := parseRulebookPolicy(c.rulebookSrc.data); err != nil {
+		if _, err := ParseRulebook(c.rulebookSrc.data); err != nil {
 			c.rulebookSrc.refused = err.Error()
 		}
 		p := risk.DefaultRulebookPolicy()
@@ -435,17 +435,17 @@ func newPolicyCheckContext(in PolicyCheckInput) *policyCheckContext {
 		}
 	}
 
-	c.protectionSrc = readPolicyCheckSource(PolicyFileProtection, in.Files.Protection)
+	c.protectionSrc = readPolicyCheckSource(FileProtection, in.Files.Protection)
 	if in.ProtectionData != nil {
-		c.protectionSrc = policyCheckSource{policy: PolicyFileProtection, path: in.Files.Protection, label: filepath.Base(in.Files.Protection),
-			state: policyCheckFileRead, data: in.ProtectionData, review: policyFileReview(in.ProtectionData)}
+		c.protectionSrc = policyCheckSource{policy: FileProtection, path: in.Files.Protection, label: filepath.Base(in.Files.Protection),
+			state: policyCheckFileRead, data: in.ProtectionData, review: FileReview(in.ProtectionData)}
 	}
-	c.protection = defaultProtectionPolicy()
+	c.protection = DefaultProtection()
 	if c.protectionSrc.state == policyCheckFileRead {
-		if _, _, err := parseProtectionPolicy(c.protectionSrc.data); err != nil {
+		if _, _, err := ParseProtection(c.protectionSrc.data); err != nil {
 			c.protectionSrc.refused = err.Error()
 		}
-		var p protectionPolicy
+		var p Protection
 		md, err := toml.Decode(string(c.protectionSrc.data), &p)
 		if err == nil {
 			applyProtectionPolicyDefaults(&p, &md)
@@ -456,17 +456,17 @@ func newPolicyCheckContext(in PolicyCheckInput) *policyCheckContext {
 		}
 	}
 
-	c.opportunitySrc = readPolicyCheckSource(PolicyFileOpportunity, in.Files.Opportunity)
+	c.opportunitySrc = readPolicyCheckSource(FileOpportunity, in.Files.Opportunity)
 	if c.opportunitySrc.state == policyCheckFileRead {
-		if _, err := parseOpportunityPolicy(c.opportunitySrc.data); err != nil {
+		if _, err := ParseOpportunity(c.opportunitySrc.data); err != nil {
 			c.opportunitySrc.refused = err.Error()
 		}
 	}
 
-	c.constitutionSrc = readPolicyCheckSource(PolicyFileConstitution, in.Files.Constitution)
+	c.constitutionSrc = readPolicyCheckSource(FileConstitution, in.Files.Constitution)
 	if in.ConstitutionData != nil {
-		c.constitutionSrc = policyCheckSource{policy: PolicyFileConstitution, path: in.Files.Constitution, label: filepath.Base(in.Files.Constitution),
-			state: policyCheckFileRead, data: in.ConstitutionData, review: policyFileReview(in.ConstitutionData)}
+		c.constitutionSrc = policyCheckSource{policy: FileConstitution, path: in.Files.Constitution, label: filepath.Base(in.Files.Constitution),
+			state: policyCheckFileRead, data: in.ConstitutionData, review: FileReview(in.ConstitutionData)}
 	}
 	if c.constitutionSrc.state == policyCheckFileRead {
 		if err := parseConstitutionPolicy(c.constitutionSrc.data); err != nil {
@@ -597,8 +597,8 @@ func (c *policyCheckContext) constitutionKey(table, key, value string) rpc.Polic
 }
 
 // sweep returns the cash sweep table when it is present and enabled.
-func (c *policyCheckContext) sweep() *protectionCashSweepPolicy {
-	if s := c.protection.Cash.Sweep; s.enabled() {
+func (c *policyCheckContext) sweep() *CashSweep {
+	if s := c.protection.Cash.Sweep; s.On() {
 		return s
 	}
 	return nil
@@ -628,8 +628,8 @@ func (c *policyCheckContext) sweepCurrencies() []string {
 	}
 	var out []string
 	for _, ccy := range slices.Sorted(maps.Keys(set)) {
-		cfg := s.currency(ccy)
-		if len(cfg.Instruments) == 1 && cfg.Instruments[0] == cashSweepInstrumentNone {
+		cfg := s.ForCurrency(ccy)
+		if len(cfg.Instruments) == 1 && cfg.Instruments[0] == SweepNone {
 			continue
 		}
 		out = append(out, ccy)
@@ -682,7 +682,7 @@ func (c *policyCheckContext) sweepCapBound(capBase float64) string {
 // sweepExempt reports whether the owner declared bill orders exempt from
 // the order cap in force, up to the sweep's own cap in force.
 func (c *policyCheckContext) sweepExempt() bool {
-	return c.sweep().billsExempt()
+	return c.sweep().BillsExempt()
 }
 
 // policyCheckSweepMinimum is a currency's smallest sweep buy as the sweep
@@ -710,9 +710,9 @@ func (c *policyCheckContext) sweepMinimum(ccy string) (policyCheckSweepMinimum, 
 		c.skip(fmt.Sprintf("the %s sweep minimum: no %s rate without a live account", ccy, ccy))
 		return policyCheckSweepMinimum{}, false
 	}
-	cfg := s.currency(ccy)
+	cfg := s.ForCurrency(ccy)
 	minOrder, tranche := riskcapital.ValueOrZero(s.MinOrderNotional), riskcapital.ValueOrZero(cfg.MinTranche)
-	m := policyCheckSweepMinimum{fx: fx, binding: "min_order_notional", native: cashSweepMinimum(tranche, minOrder, fx)}
+	m := policyCheckSweepMinimum{fx: fx, binding: "min_order_notional", native: SweepMinimum(tranche, minOrder, fx)}
 	if m.native <= 0 {
 		return policyCheckSweepMinimum{}, false
 	}
@@ -729,8 +729,8 @@ func (c *policyCheckContext) sweepMinimum(ccy string) (policyCheckSweepMinimum, 
 	return m, true
 }
 
-// CheckPolicy runs the whole catalogue and returns the report.
-func CheckPolicy(in PolicyCheckInput) rpc.PolicyCheckReport {
+// Check runs the whole catalogue and returns the report.
+func Check(in CheckInput) rpc.PolicyCheckReport {
 	c := newPolicyCheckContext(in)
 	if c.book == nil {
 		c.skip("every check against the live book: " + cmp.Or(in.BookSkipped, "no live account"))
@@ -822,22 +822,22 @@ func policyCheckRoundDown(v float64) float64 {
 	return math.Floor(v/step) * step
 }
 
-// policyCheckPct renders a share as a percent with up to two decimals.
-func policyCheckPct(share float64) string {
+// PercentText renders a share as a percent with up to two decimals.
+func PercentText(share float64) string {
 	return riskcapital.FormatNumber(share*100) + "%"
 }
 
-// cashInterestRate is the usable annual decimal rate of a side, or why there
+// UsableCashRate is the usable annual decimal rate of a side, or why there
 // is none. A negative broker rate is real but the benefit estimate does not
 // model it.
-func cashInterestRate(side *rpc.CashInterestSide, ccy string) (*float64, string) {
+func UsableCashRate(side *rpc.CashInterestSide, ccy string) (*float64, string) {
 	switch {
 	case side == nil:
 		return nil, fmt.Sprintf("the broker's %s rates were not read with the account", ccy)
 	case side.State != rpc.CashInterestStateAvailable || side.Rate == nil || !finiteProtectionOptionPolicyValue(*side.Rate):
 		return nil, nonEmptyString(side.Reason, fmt.Sprintf("the broker's %s cash rate is unavailable", ccy))
 	case *side.Rate < 0:
-		return nil, fmt.Sprintf("the broker's %s cash rate is negative (%s a year, value date %s); the benefit estimate does not model a negative rate", ccy, policyCheckPct(*side.Rate), side.ValueDate)
+		return nil, fmt.Sprintf("the broker's %s cash rate is negative (%s a year, value date %s); the benefit estimate does not model a negative rate", ccy, PercentText(*side.Rate), side.ValueDate)
 	}
 	return new(*side.Rate), ""
 }

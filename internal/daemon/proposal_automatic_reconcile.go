@@ -57,7 +57,7 @@ type automaticReconcile struct {
 	snap     rpc.TradeProposalSnapshot
 	now      time.Time
 	scope    stateio.BrokerScope
-	policy   protectionPolicy
+	policy   Protection
 	policyOK bool
 	// disarmed is why the policy's standing authority is not armed; armedAt
 	// is when it last was.
@@ -85,7 +85,7 @@ func (e *proposalEngine) automaticReconcileInputs(ctx context.Context, snap rpc.
 	r.policy, r.policyOK, r.disarmed = e.automaticPolicyAuthority()
 	r.armedAt = e.server.standingAuthorityConfirmedAt(ctx)
 	r.latched = brokerScopeConcrete(r.scope) && e.automaticLatched(r.scope)
-	r.window = r.policy.Authority.vetoWindow()
+	r.window = r.policy.Authority.VetoDuration()
 	// A record about to be created captures the hand orders already working:
 	// the settling rule never holds a record behind an order that stood,
 	// unmodified, before the record existed. The broker is read outside the
@@ -165,7 +165,7 @@ func (e *proposalEngine) automaticSupersedeReason(ctx context.Context, r *automa
 		reason = automaticQueuedReason
 	case rec.Bucket != rpc.PreAuthorisedBucketMandateReduction && e.coreLine(prop):
 		reason = e.automaticExcludedReason(prop)
-	case r.policyOK && !r.policy.preAuthorised(rec.Bucket):
+	case r.policyOK && !r.policy.PreAuthorises(rec.Bucket):
 		reason = "bucket is no longer pre-authorised by the active policy"
 	case !r.policyOK:
 		reason = "protection policy is not active"
@@ -180,7 +180,7 @@ func (e *proposalEngine) automaticCreateDue(r *automaticReconcile, records map[s
 	var events []automaticSubmissionEvent
 	for _, prop := range r.snap.Proposals {
 		bucket := e.automaticBucket(prop)
-		if !r.policy.preAuthorised(bucket) || !proposalUnblocked(r.snap, prop) || r.queued[prop.Key] {
+		if !r.policy.PreAuthorises(bucket) || !proposalUnblocked(r.snap, prop) || r.queued[prop.Key] {
 			continue
 		}
 		existing, exists := records[automaticRecordKey(prop.Key, prop.Revision)]
@@ -294,10 +294,10 @@ func automaticEpisodePrior(records map[string]*automaticSubmissionRecord, key, e
 // automaticWillCreate reports whether reconcileAutomatic is about to create a
 // record: an unblocked proposal in a pre-authorised bucket with no record for
 // its key and revision yet.
-func (e *proposalEngine) automaticWillCreate(snap rpc.TradeProposalSnapshot, policy protectionPolicy) bool {
+func (e *proposalEngine) automaticWillCreate(snap rpc.TradeProposalSnapshot, policy Protection) bool {
 	queued := e.queuedLiveKeys(snap.Proposals)
 	for _, prop := range snap.Proposals {
-		if !policy.preAuthorised(e.automaticBucket(prop)) || !proposalUnblocked(snap, prop) || queued[prop.Key] {
+		if !policy.PreAuthorises(e.automaticBucket(prop)) || !proposalUnblocked(snap, prop) || queued[prop.Key] {
 			continue
 		}
 		if existing, exists := e.automatic.get(prop.Key, prop.Revision); !exists || automaticRecordReplaceable(existing) {

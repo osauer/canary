@@ -50,7 +50,7 @@ func (e *proposalEngine) issuerConcentrationInputs(ctx context.Context, acct *rp
 // Cost-ranked alternatives (rolls, collars, trims spread across legs) are a
 // later step; each issuer gets one reduce-only order on the leg that loses
 // most at its worst price.
-func (e *proposalEngine) riskReductionProposals(ctx context.Context, policy protectionPolicy, status rpc.ProtectionPolicyStatus, acct *rpc.AccountResult, pos *rpc.PositionsResult, sources rpc.TradeProposalSourceFingerprints, now time.Time) []rpc.TradeProposal {
+func (e *proposalEngine) riskReductionProposals(ctx context.Context, policy Protection, status rpc.ProtectionPolicyStatus, acct *rpc.AccountResult, pos *rpc.PositionsResult, sources rpc.TradeProposalSourceFingerprints, now time.Time) []rpc.TradeProposal {
 	in, pol, ok := e.issuerConcentrationInputs(ctx, acct, pos, now)
 	if !ok {
 		return nil
@@ -109,7 +109,7 @@ func riskReductionRow(pos *rpc.PositionsResult, plan risk.IssuerTrimPlan) (rpc.P
 // riskReductionProposal turns one issuer trim plan into a reduce-only order
 // on the leg the plan reduces, capped by max_order_notional; the remainder
 // waits for the next cycle.
-func riskReductionProposal(policy protectionPolicy, status rpc.ProtectionPolicyStatus, plan risk.IssuerTrimPlan, row rpc.PositionView, nlv float64, baseCcy string, sources rpc.TradeProposalSourceFingerprints, now time.Time) (rpc.TradeProposal, bool) {
+func riskReductionProposal(policy Protection, status rpc.ProtectionPolicyStatus, plan risk.IssuerTrimPlan, row rpc.PositionView, nlv float64, baseCcy string, sources rpc.TradeProposalSourceFingerprints, now time.Time) (rpc.TradeProposal, bool) {
 	if row.Symbol == "" || row.Quantity == 0 || !proposalSupportedSecType(row.SecType) || !positiveFinite(nlv) {
 		return rpc.TradeProposal{}, false
 	}

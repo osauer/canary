@@ -13,7 +13,7 @@ import (
 // a second run changes nothing, and a file without them reads the defaults.
 func TestOptionExitHarvestAndStockTrailDefaultsAreWritten(t *testing.T) {
 	file := cashPolicyTestFile + "\n[buckets.trailing_stop.options]\nenabled = false\nmin_dte = 14\n"
-	before, _, err := parseProtectionPolicy([]byte(file))
+	before, _, err := ParseProtection([]byte(file))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestOptionExitHarvestAndStockTrailDefaultsAreWritten(t *testing.T) {
 		t.Fatalf("an owner's value was rewritten (%v):\n%s", err, out)
 	}
 	bad := strings.Replace(file, "min_dte = 14\n", "min_dte = 14\nstock_trail_range_multiple = 0\n", 1)
-	if _, _, err := parseProtectionPolicy([]byte(bad)); err == nil {
+	if _, _, err := ParseProtection([]byte(bad)); err == nil {
 		t.Fatal("a zero stock-trail multiple was accepted")
 	}
 }

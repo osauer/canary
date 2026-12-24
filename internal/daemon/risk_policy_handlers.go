@@ -100,13 +100,13 @@ const policyCheckPositionsTimeout = 5 * time.Second
 // or the daemon has no capital store. The daemon's own check reads it, and
 // policy.snapshot carries it to the CLI's check (`canary policy check`
 // reads the files itself and asks the daemon for what only it measures).
-func (s *Server) policyCheckMandate(now time.Time) *PolicyCheckMandate {
+func (s *Server) policyCheckMandate(now time.Time) *CheckMandate {
 	c := s.policies.riskPolicies.snapshot().policy
 	if !c.MandateActive() || s.policies.riskCapital == nil {
 		return nil
 	}
 	capital, realised := s.policies.riskCapital.MandateCapitalForScope(c, s.currentBrokerStateScope(), now)
-	return &PolicyCheckMandate{Known: capital.Known, Reason: strings.Join(capital.Reasons, "; "), DrawdownPct: capital.DrawdownPct, Room: capital.Room,
+	return &CheckMandate{Known: capital.Known, Reason: strings.Join(capital.Reasons, "; "), DrawdownPct: capital.DrawdownPct, Room: capital.Room,
 		Samples: realised.Samples, Vol20Pct: realised.Vol20Pct, Vol60Pct: realised.Vol60Pct, BaseCurrency: capital.BaseCurrency}
 }
 
@@ -114,8 +114,8 @@ func (s *Server) policyCheckMandate(now time.Time) *PolicyCheckMandate {
 // the policy paths, config.toml's [trading], an active floor override,
 // the account the snapshot already read, a bounded positions read, each
 // policy manager's status for version drift and the mandate's figures.
-func (s *Server) policyCheckReport(ctx context.Context, now time.Time, acct *rpc.AccountResult, files []rpc.PolicyFileStatus, mandate *PolicyCheckMandate) rpc.PolicyCheckReport {
-	in := PolicyCheckInput{Now: now, Files: PolicyFileSetFor(s.cfg), Trading: s.effectiveTradingConfig(),
+func (s *Server) policyCheckReport(ctx context.Context, now time.Time, acct *rpc.AccountResult, files []rpc.PolicyFileStatus, mandate *CheckMandate) rpc.PolicyCheckReport {
+	in := CheckInput{Now: now, Files: FileSetFor(s.cfg), Trading: s.effectiveTradingConfig(),
 		OrderCapOverride: s.orderLimitsFloorOverride(s.nowUTC()), FileStatus: map[string]string{}, Mandate: mandate}
 	for _, f := range files {
 		in.FileStatus[f.Policy] = f.Status
@@ -129,12 +129,12 @@ func (s *Server) policyCheckReport(ctx context.Context, now time.Time, acct *rpc
 		if err != nil {
 			pos = nil
 		}
-		in.Book = PolicyCheckBookFrom(acct, pos)
+		in.Book = CheckBookFrom(acct, pos)
 		if in.Book == nil {
 			in.BookSkipped = "the account reported no net liquidation value"
 		}
 	}
-	return CheckPolicy(in)
+	return Check(in)
 }
 
 // riskPolicyInventory compares the constitution's sibling-policy pins with

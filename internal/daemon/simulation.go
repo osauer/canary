@@ -167,12 +167,12 @@ func WriteSimulatorPolicies(dir, base string) error {
 	risk[0] = slices.Clone(risk[0])
 	risk[0][1] = fmt.Sprintf(risk[0][1], base)
 	files := map[string]string{
-		"risk-policy.toml":       withPolicyKeys(string(ConstitutionPolicyTemplate("simulator")), risk),
-		"rulebook-policy.toml":   withSimulatorHedgeSymbol(string(RulebookPolicyTemplate("simulator"))),
-		"protection-policy.toml": withPolicyKeys(string(ProtectionPolicyTemplate("simulator")), simulatorCashKeys),
+		"risk-policy.toml":       withPolicyKeys(string(ConstitutionTemplate("simulator")), risk),
+		"rulebook-policy.toml":   withSimulatorHedgeSymbol(string(RulebookTemplate("simulator"))),
+		"protection-policy.toml": withPolicyKeys(string(ProtectionTemplate("simulator")), simulatorCashKeys),
 	}
 	for name, body := range files {
-		reviewed := strings.Replace(body, PolicyUnreviewedMarker+"\n", "", 1)
+		reviewed := strings.Replace(body, UnreviewedMarker+"\n", "", 1)
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(reviewed), 0o600); err != nil {
 			return err
 		}

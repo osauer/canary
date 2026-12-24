@@ -21,7 +21,7 @@ import (
 // before the rule existed, at Canary's defaults, without moving the policy
 // in force or the owner's values.
 func TestRulebookMarginHeadroomTemplateAndMigration(t *testing.T) {
-	template := string(RulebookPolicyTemplate("v9.9.9"))
+	template := string(RulebookTemplate("v9.9.9"))
 	for _, want := range []string{"# Rule 19 — margin headroom (broker excess liquidity)", "\nmargin_headroom_watch_pct = 30.0\n", "\nmargin_headroom_act_pct = 15.0\n",
 		"\nmargin_headroom = \"alert\"\n", "Rule 19 reads downward"} {
 		if !strings.Contains(template, want) {
@@ -41,9 +41,9 @@ func TestRulebookMarginHeadroomTemplateAndMigration(t *testing.T) {
 		lines = append(lines, line)
 	}
 	old := []byte(strings.Join(lines, "\n"))
-	before, err := parseRulebookPolicy(old)
-	if err != nil || !slices.Equal(slices.Sorted(slices.Values(before.missing)), []string{"margin_headroom_act_pct", "margin_headroom_watch_pct", "modes.margin_headroom"}) {
-		t.Fatalf("older file: err %v missing %v", err, before.missing)
+	before, err := ParseRulebook(old)
+	if err != nil || !slices.Equal(slices.Sorted(slices.Values(before.Missing)), []string{"margin_headroom_act_pct", "margin_headroom_watch_pct", "modes.margin_headroom"}) {
+		t.Fatalf("older file: err %v missing %v", err, before.Missing)
 	}
 	out, changes, _, err := migrateRulebookPolicyFile(old, "v9.9.9")
 	if err != nil {
@@ -52,11 +52,11 @@ func TestRulebookMarginHeadroomTemplateAndMigration(t *testing.T) {
 	if !slices.Equal(changes, []string{"added margin_headroom_act_pct at Canary's default", "added margin_headroom_watch_pct at Canary's default", "added modes.margin_headroom at Canary's default"}) {
 		t.Fatalf("changes = %v", changes)
 	}
-	after, err := parseRulebookPolicy(out)
-	if err != nil || len(after.missing) != 0 || after.policy.EffectiveFingerprintKey() != before.policy.EffectiveFingerprintKey() ||
-		after.policy.MarginHeadroomWatchPct != 30 || after.policy.MarginHeadroomActPct != 15 || after.policy.ModeFor(risk.RuleMarginHeadroom) != risk.RuleModeAlert ||
-		after.policy.FXExposureWatchPct != 70 || after.policy.Version != before.policy.Version || policyFileReview(out) != "" {
-		t.Fatalf("migrated: err %v missing %v policy %+v", err, after.missing, after.policy)
+	after, err := ParseRulebook(out)
+	if err != nil || len(after.Missing) != 0 || after.Policy.EffectiveFingerprintKey() != before.Policy.EffectiveFingerprintKey() ||
+		after.Policy.MarginHeadroomWatchPct != 30 || after.Policy.MarginHeadroomActPct != 15 || after.Policy.ModeFor(risk.RuleMarginHeadroom) != risk.RuleModeAlert ||
+		after.Policy.FXExposureWatchPct != 70 || after.Policy.Version != before.Policy.Version || FileReview(out) != "" {
+		t.Fatalf("migrated: err %v missing %v policy %+v", err, after.Missing, after.Policy)
 	}
 	if !strings.Contains(string(out), "fx_exposure_watch_pct = 70.0  # mine") {
 		t.Fatalf("the owner's line was lost:\n%s", out)
@@ -68,11 +68,11 @@ func TestRulebookMarginHeadroomTemplateAndMigration(t *testing.T) {
 func TestEditRulebookPolicyValidatesMarginHeadroom(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "policies", "rulebook-policy.toml")
 	for _, bad := range [][]string{{"margin_headroom_act_pct=35"}, {"margin_headroom_watch_pct=101"}, {"margin_headroom_act_pct=-1"}, {"margin_headroom_watch_pct=10"}} {
-		if _, err := EditRulebookPolicy(path, bad, nil, false); err == nil {
+		if _, err := EditRulebook(path, bad, nil, false); err == nil {
 			t.Fatalf("%v accepted", bad)
 		}
 	}
-	edit, err := EditRulebookPolicy(path, []string{"margin_headroom_watch_pct=40", "margin_headroom_act_pct=20"}, nil, false)
+	edit, err := EditRulebook(path, []string{"margin_headroom_watch_pct=40", "margin_headroom_act_pct=20"}, nil, false)
 	if err != nil || !slices.Equal(edit.Differs, []string{"margin_headroom_act_pct", "margin_headroom_watch_pct"}) {
 		t.Fatalf("edit = %+v err %v", edit, err)
 	}

@@ -213,9 +213,9 @@ func TestSweepAndLevellingDoNotRunUnderOpenD(t *testing.T) {
 	srv, stop := startOpenDServer(t, sim, "")
 	defer stop()
 	waitOpenDReady(t, srv)
-	policy := defaultProtectionPolicy()
-	policy.Cash.Sweep = &protectionCashSweepPolicy{Enabled: true}
-	policy.Cash.Leveling = &protectionCurrencyLevelingPolicy{Enabled: true}
+	policy := DefaultProtection()
+	policy.Cash.Sweep = &CashSweep{Enabled: true}
+	policy.Cash.Leveling = &CurrencyLeveling{Enabled: true}
 	engine := &proposalEngine{server: srv}
 	ctx := t.Context()
 	if rows, status := engine.cashSweepProposals(ctx, policy, rpc.ProtectionPolicyStatus{}, nil, nil, rpc.TradeProposalSourceFingerprints{}, srv.currentBrokerStateScope(), time.Now()); rows != nil || status != nil {

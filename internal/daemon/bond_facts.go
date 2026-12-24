@@ -53,7 +53,7 @@ const (
 // yield is compared against: a BTF against the Bubill nearest in maturity.
 // US bills are the USD benchmark and the Bubill the EUR one; UK and
 // Canadian bills have no benchmark defined.
-var bondBenchmarkInstrument = map[string]string{cashSweepInstrumentFRBTF: cashSweepInstrumentDEBubill}
+var bondBenchmarkInstrument = map[string]string{SweepFRBTF: SweepDEBubill}
 
 // bondCurrencyZone is the calendar zone of a currency's bills when the
 // instrument's own session is unknown.
@@ -124,7 +124,7 @@ func (s *Server) bondFactsPolicyISINs() []string {
 	if bucket == nil {
 		return nil
 	}
-	return slices.Clone(bucket.currency("EUR").ISINs)
+	return slices.Clone(bucket.ForCurrency("EUR").ISINs)
 }
 
 // bondFactsFor states one line's facts.
@@ -514,9 +514,9 @@ func bondBenchmarkStaticReason(class, instrument string) string {
 		return "no benchmark is read for a coupon bond"
 	case instrument == "":
 		return "the bill is not one Canary knows a benchmark for"
-	case instrument == cashSweepInstrumentUSTBill:
+	case instrument == SweepUSTBill:
 		return "US Treasury bills are the USD benchmark; spread does not apply"
-	case instrument == cashSweepInstrumentDEBubill:
+	case instrument == SweepDEBubill:
 		return "Bubills are the EUR benchmark; spread does not apply"
 	case !ok:
 		return fmt.Sprintf("no benchmark instrument is defined for %s", instrument)
@@ -534,7 +534,7 @@ func bondBenchmarkFor(ctx context.Context, in bondFactsInput, b *rpc.PositionBon
 	}
 	benchInstrument := bondBenchmarkInstrument[instrument]
 	conv := cashSweepInstrumentConventions[benchInstrument]
-	ccy := cashSweepBillCurrency[benchInstrument]
+	ccy := SweepBillCurrency[benchInstrument]
 	type candidate struct {
 		line ibkrlib.BondContractDetails
 		gap  time.Duration

@@ -74,7 +74,7 @@ func TestExerciseOfAStrategyLegIsHeld(t *testing.T) {
 	generate := func(options ...rpc.PositionView) []rpc.Opportunity {
 		s, issues := strategy.InferStrategies([]rpc.PositionView{stock}, options)
 		pos := &rpc.PositionsResult{Stocks: []rpc.PositionView{stock}, Options: options, Strategies: s, StrategyIssues: issues}
-		return (&opportunityEngine{}).generate(defaultOpportunityPolicy(), rpc.OpportunityPolicyStatus{}, pos, rpc.OpportunitySourceFingerprints{}, stateio.BrokerScope{}, now)
+		return (&opportunityEngine{}).generate(DefaultOpportunity(), rpc.OpportunityPolicyStatus{}, pos, rpc.OpportunitySourceFingerprints{}, stateio.BrokerScope{}, now)
 	}
 	alone := generate(put)
 	if len(alone) != 1 || alone[0].State == rpc.OpportunityStateBlocked {

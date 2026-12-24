@@ -31,7 +31,7 @@ const synthCABill = "CA000ZZZZZZ0"
 // rung's target and quoted live with its ask at price. A plan the bill's
 // grid cannot size comes back without a side.
 func cashSweepTestResolve(cp cashSweepCurrencyPlan, price float64, now time.Time) cashSweepCurrencyPlan {
-	if cp.side != rpc.CashSweepSideInvest || !cashSweepIsBill(cp.instrument) {
+	if cp.side != rpc.CashSweepSideInvest || !SweepIsBill(cp.instrument) {
 		return cp
 	}
 	ccy := cp.status.Currency
@@ -71,7 +71,7 @@ var (
 // higher of par and the quote so neither its face nor its cost passes the
 // planned amount; a redemption rounds up onto the grid within the position.
 func TestCashSweepSizingOnTheBillsGrid(t *testing.T) {
-	us, eur := cashSweepInstrumentConventions[cashSweepInstrumentUSTBill], cashSweepInstrumentConventions[cashSweepInstrumentDEBubill]
+	us, eur := cashSweepInstrumentConventions[SweepUSTBill], cashSweepInstrumentConventions[SweepDEBubill]
 	for _, tc := range []struct {
 		name   string
 		amount float64
@@ -124,16 +124,16 @@ func TestCashSweepSizingOnTheBillsGrid(t *testing.T) {
 // cannot authorize execution. Broker windows expire after the last named day.
 func TestCashSweepBondSessions(t *testing.T) {
 	wed := cashSweepTestNow()
-	if s := cashSweepBondSession(nil, cashSweepInstrumentUSTBill, wed); s != nil {
+	if s := cashSweepBondSession(nil, SweepUSTBill, wed); s != nil {
 		t.Fatalf("missing hours gained a session: %+v", s)
 	}
-	if _, known := bondSessionAt(cashSweepAssumedSession(cashSweepInstrumentUSTBill, wed), wed); known {
+	if _, known := bondSessionAt(cashSweepAssumedSession(SweepUSTBill, wed), wed); known {
 		t.Fatal("assumed hours supplied authority")
 	}
 	line := synthBondLine(7101, synthCUSIP35, "USD", cashSweepDay(wed).AddDate(0, 0, 35))
 	line.LiquidHours = "20260930:0800-1500"
 	line.TimeZoneID = "America/New_York"
-	s := cashSweepBondSession(&line, cashSweepInstrumentUSTBill, wed)
+	s := cashSweepBondSession(&line, SweepUSTBill, wed)
 	if s == nil || s.Source != rpc.BondSessionSourceLiquidHours || len(s.Windows) != 1 || !s.Windows[0].Close.Equal(time.Date(2026, 9, 30, 19, 0, 0, 0, time.UTC)) {
 		t.Fatalf("broker hours: %+v", s)
 	}
@@ -144,7 +144,7 @@ func TestCashSweepBondSessions(t *testing.T) {
 		t.Fatal("expired hours remained authoritative")
 	}
 	line.LiquidHours = "20260930:9-15"
-	if s := cashSweepBondSession(&line, cashSweepInstrumentUSTBill, wed); s != nil {
+	if s := cashSweepBondSession(&line, SweepUSTBill, wed); s != nil {
 		t.Fatal("malformed hours gained assumed authority")
 	}
 }
@@ -156,7 +156,7 @@ func eurRedeemInput(face float64) cashSweepInput {
 	in := cashSweepTestInput(map[string]float64{"EUR": 3000})
 	in.Holdings["EUR"] = []cashSweepHolding{{
 		Row:        rpc.PositionView{Symbol: "SYNTHB", SecType: "BOND", ConID: 7401, Currency: "EUR", Quantity: face / 1000, MarketValue: face * 0.995},
-		Instrument: cashSweepInstrumentDEBubill, Maturity: cashSweepDay(cashSweepTestNow()).AddDate(0, 0, 60), FaceValue: face, MarketValue: face * 0.995,
+		Instrument: SweepDEBubill, Maturity: cashSweepDay(cashSweepTestNow()).AddDate(0, 0, 60), FaceValue: face, MarketValue: face * 0.995,
 	}}
 	return in
 }
@@ -212,7 +212,7 @@ func TestCashSweepRedemptionOnTheBillsGrid(t *testing.T) {
 	// 3,500 (EUR base) holds the sale to 3 units at 995, which the grid
 	// rounds down to 2; the next cycle sells the rest.
 	capped := cashSweepTestPolicy(rpc.CashSweepModeActive, 3500)
-	setSweepCcy(capped.Cash.Sweep, "EUR", func(c *protectionCashSweepCurrency) { c.KeepCash = new(10000.0) })
+	setSweepCcy(capped.Cash.Sweep, "EUR", func(c *SweepCurrency) { c.KeepCash = new(10000.0) })
 	plan, byCcy := planAndResolve(t, capped, eurRedeemInput(10000), held)
 	eur := byCcy["EUR"]
 	p = cashSweepRow(capped, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, now, plan, eur)
@@ -295,16 +295,16 @@ func TestCashSweepPreAuthorisedVocabulary(t *testing.T) {
 	}
 	m := writePreAuthPolicy(t, preAuthPolicyTOML(`pre_authorised = ["cash_sweep"]`, 1))
 	read, err := m.loadPolicy()
-	if err != nil || !read.policy.preAuthorised("cash_sweep") || slices.Contains(read.policy.Authority.PreAuthorised, "cash_sweep") ||
+	if err != nil || !read.policy.PreAuthorises("cash_sweep") || slices.Contains(read.policy.Authority.PreAuthorised, "cash_sweep") ||
 		!slices.Equal(read.policy.Cash.PreAuthorised, []string{"cash_sweep"}) {
 		t.Fatalf("legacy listing: authority %+v cash %+v err %v", read.policy.Authority, read.policy.Cash.PreAuthorised, err)
 	}
 	m = writePreAuthPolicy(t, preAuthPolicyTOML("pre_authorised = [\"trailing_stop\"]\n\n[cash]\npre_authorised = [\"cash_sweep\"]", 1))
-	if read, err = m.loadPolicy(); err != nil || !read.policy.preAuthorised("cash_sweep") || !read.policy.preAuthorised("trailing_stop") {
+	if read, err = m.loadPolicy(); err != nil || !read.policy.PreAuthorises("cash_sweep") || !read.policy.PreAuthorises("trailing_stop") {
 		t.Fatalf("[cash] listing: authority %+v cash %+v err %v", read.policy.Authority, read.policy.Cash.PreAuthorised, err)
 	}
 	for _, bad := range []string{"currency_leveling", "trailing_stop"} {
-		if _, _, err := parseProtectionPolicy([]byte(pcProtectionHead + "\n[cash]\npre_authorised = [\"" + bad + "\"]\n")); err == nil {
+		if _, _, err := ParseProtection([]byte(pcProtectionHead + "\n[cash]\npre_authorised = [\"" + bad + "\"]\n")); err == nil {
 			t.Fatalf("[cash] pre_authorised accepted %q", bad)
 		}
 	}
@@ -407,7 +407,7 @@ func TestCashSweepBondPreview(t *testing.T) {
 		d.LimitPrice != 99.6 || d.Action != rpc.OrderActionBuy || d.OutsideRTH || d.Strategy != rpc.OrderStrategyPatientLimit || d.OpenClose != "O" {
 		t.Fatalf("draft = %+v", d)
 	}
-	if b := d.Bond; b == nil || b.Instrument != cashSweepInstrumentUSTBill || b.FacePerUnit != 1000 || b.QuantityUnit != rpc.BondQuantityUnitFace1000 ||
+	if b := d.Bond; b == nil || b.Instrument != SweepUSTBill || b.FacePerUnit != 1000 || b.QuantityUnit != rpc.BondQuantityUnitFace1000 ||
 		b.MinTick != 0.0001 || b.MinSize != 1 || b.SizeIncrement != 1 || b.FaceValue != 55000 {
 		t.Fatalf("bond terms = %+v", d.Bond)
 	}
@@ -567,7 +567,7 @@ func TestCashSweepBillUnitMismatch(t *testing.T) {
 		t.Fatalf("latched row = %+v", row.Blockers)
 	}
 	other := row
-	other.CashSweep = &rpc.TradeProposalCashSweep{Side: rpc.CashSweepSideInvest, Currency: "EUR", Instrument: cashSweepInstrumentDEBubill}
+	other.CashSweep = &rpc.TradeProposalCashSweep{Side: rpc.CashSweepSideInvest, Currency: "EUR", Instrument: SweepDEBubill}
 	other.Blockers = nil
 	if rig.engine.applyBillUnitLatch(&other); len(other.Blockers) != 0 {
 		t.Fatal("the latch blocked another instrument")
@@ -624,7 +624,7 @@ func TestCashSweepBillUnitMismatch(t *testing.T) {
 	}
 	// A redemption's quantity is the broker's own position count: unchecked.
 	redeem := rig.row
-	redeem.CashSweep = &rpc.TradeProposalCashSweep{Side: rpc.CashSweepSideRedeem, Currency: "USD", Instrument: cashSweepInstrumentUSTBill}
+	redeem.CashSweep = &rpc.TradeProposalCashSweep{Side: rpc.CashSweepSideRedeem, Currency: "USD", Instrument: SweepUSTBill}
 	if _, _, checked := cashSweepBillUnitCheck(redeem, &rpc.OrderPreviewResult{Draft: rig.drafts[0], WhatIf: rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted}}); checked {
 		t.Fatal("a redemption was unit-checked")
 	}

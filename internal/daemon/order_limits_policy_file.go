@@ -29,10 +29,10 @@ import (
 // the owner applies a preset; only a file that lacks the key, or a new file,
 // gets these.
 const (
-	orderLimitsWriteFloorBase   = 10000.0
-	orderLimitsWritePctNLV      = 10.0
-	orderLimitsWriteCeilingBase = 100000.0
-	orderLimitsWriteOptionQty   = 10
+	OrderLimitsWriteFloorBase   = 10000.0
+	OrderLimitsWritePctNLV      = 10.0
+	OrderLimitsWriteCeilingBase = 100000.0
+	OrderLimitsWriteOptionQty   = 10
 	// orderLimitsWriteBondMaturityYears is the owner's answer to decision B2
 	// of internal-docs/design/bond-orders.md: the longest maturity a bond or
 	// bill buy may have.
@@ -70,15 +70,15 @@ func orderLimitsWriteValues(src config.Trading, srcRead bool) []orderLimitsWrite
 	reduceDecided := decided
 	stagedDecided := decided
 
-	floor, floorFrom := orderLimitsWriteFloorBase, fmt.Sprintf(compiled, "max_notional")
+	floor, floorFrom := OrderLimitsWriteFloorBase, fmt.Sprintf(compiled, "max_notional")
 	if v := src.MaxNotional; v != nil && *v > 0 && !math.IsInf(*v, 0) && !math.IsNaN(*v) {
 		floor, floorFrom = *v, fmt.Sprintf(fromConfig, "max_notional")
 	}
-	ceiling, ceilingFrom := orderLimitsWriteCeilingBase, decided
+	ceiling, ceilingFrom := OrderLimitsWriteCeilingBase, decided
 	if floor > ceiling {
 		ceiling, ceilingFrom = floor, decided+", raised to the floor so the floor never exceeds it"
 	}
-	option, optionFrom := orderLimitsWriteOptionQty, fmt.Sprintf(compiled, "max_option_contracts")
+	option, optionFrom := OrderLimitsWriteOptionQty, fmt.Sprintf(compiled, "max_option_contracts")
 	if v := src.MaxOptionContracts; v != nil && *v > 0 {
 		option, optionFrom = *v, fmt.Sprintf(fromConfig, "max_option_contracts")
 	}
@@ -91,15 +91,15 @@ func orderLimitsWriteValues(src config.Trading, srcRead bool) []orderLimitsWrite
 		sto, stoFrom = *v, fmt.Sprintf(fromConfig, "allow_option_sell_to_open")
 	}
 	return []orderLimitsWriteValue{
-		{risk.OrderLimitMaxOrderFloorBase, tomlFloat(floor), floorFrom},
-		{risk.OrderLimitMaxOrderPctNLV, tomlFloat(orderLimitsWritePctNLV), pctDecided},
-		{risk.OrderLimitMaxOrderCeilingBase, tomlFloat(ceiling), ceilingFrom},
+		{risk.OrderLimitMaxOrderFloorBase, TOMLFloat(floor), floorFrom},
+		{risk.OrderLimitMaxOrderPctNLV, TOMLFloat(OrderLimitsWritePctNLV), pctDecided},
+		{risk.OrderLimitMaxOrderCeilingBase, TOMLFloat(ceiling), ceilingFrom},
 		{risk.OrderLimitMaxOptionContracts, strconv.Itoa(option), optionFrom},
 		{risk.OrderLimitAllowStockShort, strconv.FormatBool(short), shortFrom},
 		{risk.OrderLimitAllowOptionSellToOpen, strconv.FormatBool(sto), stoFrom},
 		{risk.OrderLimitMaxBondMaturityYears, strconv.Itoa(orderLimitsWriteBondMaturityYears), bondDecided},
-		{risk.OrderLimitReduceAllowancePct, tomlFloat(orderLimitsWriteReduceAllowancePct), reduceDecided},
-		{risk.OrderLimitReduceOptionAllowance, tomlFloat(orderLimitsWriteReduceOptionAllowancePct), reduceDecided},
+		{risk.OrderLimitReduceAllowancePct, TOMLFloat(orderLimitsWriteReduceAllowancePct), reduceDecided},
+		{risk.OrderLimitReduceOptionAllowance, TOMLFloat(orderLimitsWriteReduceOptionAllowancePct), reduceDecided},
 		{risk.OrderLimitMaxStagedWaiting, strconv.Itoa(orderLimitsWriteStagedWaiting), stagedDecided},
 		{risk.OrderLimitMaxStagedPerDay, strconv.Itoa(orderLimitsWriteStagedPerDay), stagedDecided},
 	}
@@ -138,7 +138,7 @@ func orderLimitsTemplateBlock(src config.Trading, srcRead bool) string {
 // migrateConstitutionOrderLimits writes every [order_limits] key the file
 // does not write, never changing one it does, and raises policy_version so
 // the risk-policy manager adopts the revision. It returns the change lines.
-func migrateConstitutionOrderLimits(doc *tomlDoc, c risk.Constitution, src config.Trading, srcRead bool) []string {
+func migrateConstitutionOrderLimits(doc *TOMLDoc, c risk.Constitution, src config.Trading, srcRead bool) []string {
 	missing := map[string]bool{}
 	for _, k := range c.OrderLimits.MissingKeys() {
 		missing[strings.TrimPrefix(k, risk.OrderLimitsTable+".")] = true
@@ -146,7 +146,7 @@ func migrateConstitutionOrderLimits(doc *tomlDoc, c risk.Constitution, src confi
 	if len(missing) == 0 {
 		return nil
 	}
-	if doc.headerLine(risk.OrderLimitsTable) < 0 {
+	if doc.HeaderLine(risk.OrderLimitsTable) < 0 {
 		if n := len(doc.lines); n > 0 && strings.TrimSpace(doc.lines[n-1]) != "" {
 			doc.lines = append(doc.lines, "")
 		}

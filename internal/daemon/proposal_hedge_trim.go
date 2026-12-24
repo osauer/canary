@@ -43,7 +43,7 @@ import (
 // measure counts.
 
 // hedgeTrimProposals offers rule 12's trim on the book as read.
-func (e *proposalEngine) hedgeTrimProposals(ctx context.Context, policy protectionPolicy, status rpc.ProtectionPolicyStatus, acct *rpc.AccountResult, pos *rpc.PositionsResult, sources rpc.TradeProposalSourceFingerprints, now time.Time) []rpc.TradeProposal {
+func (e *proposalEngine) hedgeTrimProposals(ctx context.Context, policy Protection, status rpc.ProtectionPolicyStatus, acct *rpc.AccountResult, pos *rpc.PositionsResult, sources rpc.TradeProposalSourceFingerprints, now time.Time) []rpc.TradeProposal {
 	plan, pol, base, ok := e.hedgeTrimPlan(ctx, acct, pos, now)
 	if !ok {
 		return nil
@@ -137,7 +137,7 @@ func mandateMarkProtectionExcess(legs []mandate.Leg, pos *rpc.PositionsResult, p
 // option contract cap unless the order gate would pass the sale). A sale of
 // protection is judged against the whole book, and each row against the book
 // as the rows before it leave it.
-func hedgeTrimRows(policy protectionPolicy, status rpc.ProtectionPolicyStatus, sources rpc.TradeProposalSourceFingerprints, now time.Time, pos *rpc.PositionsResult, pol risk.RulebookPolicy, plan risk.HedgeTrimPlan, sizing mandateReductionInput, baseCcy string) []rpc.TradeProposal {
+func hedgeTrimRows(policy Protection, status rpc.ProtectionPolicyStatus, sources rpc.TradeProposalSourceFingerprints, now time.Time, pos *rpc.PositionsResult, pol risk.RulebookPolicy, plan risk.HedgeTrimPlan, sizing mandateReductionInput, baseCcy string) []rpc.TradeProposal {
 	lead := fmt.Sprintf("index protection is %.0f%% of the long book, past the %s%% over-hedge line (%s× the %s%% band top)",
 		plan.RatioPct, rulebookLimitText(plan.ActPct), rulebookLimitText(pol.OverhedgeMultiple), rulebookLimitText(plan.TopPct))
 	inStrategy, _ := optionExitStrategyScope(pos, directionalOptionIntents(policy.Buckets.TrailingStop.Options), now)
@@ -206,7 +206,7 @@ func hedgeTrimRows(policy protectionPolicy, status rpc.ProtectionPolicyStatus, s
 // planSell is what the plan sells of each put line: a unit sells every
 // bought hedge put of the strategy, so the units are held to the line the
 // plan sells least of, and a put line the plan keeps allows none.
-func hedgeTrimUnitRow(policy protectionPolicy, status rpc.ProtectionPolicyStatus, sources rpc.TradeProposalSourceFingerprints, now time.Time, pos *rpc.PositionsResult, pol risk.RulebookPolicy, plan risk.HedgeTrimPlan, planSell map[int]int, row rpc.PositionView, cut, full int, lead string, sizing mandateReductionInput, baseCcy string) (rpc.TradeProposal, bool) {
+func hedgeTrimUnitRow(policy Protection, status rpc.ProtectionPolicyStatus, sources rpc.TradeProposalSourceFingerprints, now time.Time, pos *rpc.PositionsResult, pol risk.RulebookPolicy, plan risk.HedgeTrimPlan, planSell map[int]int, row rpc.PositionView, cut, full int, lead string, sizing mandateReductionInput, baseCcy string) (rpc.TradeProposal, bool) {
 	s, ok := routableStrategyOfLeg(pos, row.ConID)
 	if !ok {
 		return rpc.TradeProposal{}, false

@@ -306,21 +306,21 @@ func TestEnsureMigratesOrderLimitsWithBackupAndVersionBump(t *testing.T) {
 	if err := os.WriteFile(path, []byte(orderLimitsMigrationConstitution), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	set := PolicyFileSet{Constitution: path, OrderGateSource: config.Trading{MaxNotional: new(10000.0)}, OrderGateSourceRead: true}
+	set := FileSet{Constitution: path, OrderGateSource: config.Trading{MaxNotional: new(10000.0)}, OrderGateSourceRead: true}
 	before := newRiskPolicyManager(path, time.Second, nil)
 	before.reload()
 	if l := risk.EvaluateOrderLimits(before.snapshot().policy.OrderLimits, "EUR", risk.OrderLimitsNLV{}, nil, ""); l.Complete {
 		t.Fatal("fixture already has order limits")
 	}
-	dry := EnsurePolicyFiles(set, EnsureOptions{Release: "test", DryRun: true})
-	if len(dry) != 1 || dry[0].Action != PolicyFileWouldMigrate || !strings.Contains(dry[0].Diff, "+[order_limits]") {
+	dry := EnsureFiles(set, EnsureOptions{Release: "test", DryRun: true})
+	if len(dry) != 1 || dry[0].Action != ActionWouldMigrate || !strings.Contains(dry[0].Diff, "+[order_limits]") {
 		t.Fatalf("dry run = %+v", dry)
 	}
 	if data, _ := os.ReadFile(path); string(data) != orderLimitsMigrationConstitution {
 		t.Fatal("the dry run wrote the file")
 	}
 	applied := applyReviewedTestConversions(t, set, EnsureOptions{Release: "test", Now: time.Date(2026, 10, 5, 18, 0, 0, 0, time.UTC)})
-	if len(applied) != 1 || applied[0].Action != PolicyFileMigrated || applied[0].Backup == "" {
+	if len(applied) != 1 || applied[0].Action != ActionMigrated || applied[0].Backup == "" {
 		t.Fatalf("apply = %+v", applied)
 	}
 	if backup, err := os.ReadFile(applied[0].Backup); err != nil || string(backup) != orderLimitsMigrationConstitution {
@@ -331,7 +331,7 @@ func TestEnsureMigratesOrderLimitsWithBackupAndVersionBump(t *testing.T) {
 	if snap.status != rpc.RiskPolicyStatusActive || snap.policy.PolicyVersion != 6 || len(snap.policy.OrderLimits.MissingKeys()) != 0 {
 		t.Fatalf("after migration status %s version %d limits %+v", snap.status, snap.policy.PolicyVersion, snap.policy.OrderLimits)
 	}
-	if again := EnsurePolicyFiles(set, EnsureOptions{Release: "test", DryRun: true}); again[0].Action != PolicyFileUnchanged {
+	if again := EnsureFiles(set, EnsureOptions{Release: "test", DryRun: true}); again[0].Action != ActionUnchanged {
 		t.Fatalf("second dry run = %+v", again)
 	}
 }
@@ -343,20 +343,20 @@ func TestDaemonStartWritesTheDefaultsAnUpgradeLacks(t *testing.T) {
 	dir := t.TempDir()
 	constitution := filepath.Join(dir, "risk-policy.toml")
 	protection := filepath.Join(dir, "protection-policy.toml")
-	sweep := string(ProtectionPolicyTemplate("test")) + "\n[buckets.cash_sweep]\nenabled = true\nmode = \"shadow\"\nmax_order_notional = 20000.0\nmin_order_notional = 10000.0\n"
+	sweep := string(ProtectionTemplate("test")) + "\n[buckets.cash_sweep]\nenabled = true\nmode = \"shadow\"\nmax_order_notional = 20000.0\nmin_order_notional = 10000.0\n"
 	for path, data := range map[string]string{constitution: orderLimitsMigrationConstitution, protection: sweep} {
 		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	set := PolicyFileSet{Constitution: constitution, Protection: protection, OrderGateSource: config.Trading{MaxNotional: new(10000.0)}, OrderGateSourceRead: true}
+	set := FileSet{Constitution: constitution, Protection: protection, OrderGateSource: config.Trading{MaxNotional: new(10000.0)}, OrderGateSourceRead: true}
 	start := EnsureOptions{Release: "test", Now: time.Date(2026, 10, 6, 6, 0, 0, 0, time.UTC), ApplyMigrations: true}
 
-	if dry := EnsurePolicyFiles(set, EnsureOptions{Release: "test", DryRun: true, ApplyMigrations: true}); len(dry) != 2 || dry[0].Action != PolicyFileWouldMigrate || dry[1].Action != PolicyFileWouldMigrate {
+	if dry := EnsureFiles(set, EnsureOptions{Release: "test", DryRun: true, ApplyMigrations: true}); len(dry) != 2 || dry[0].Action != ActionWouldMigrate || dry[1].Action != ActionWouldMigrate {
 		t.Fatalf("a dry run must write nothing: %+v", dry)
 	}
-	for _, a := range EnsurePolicyFiles(set, start) {
-		if a.Action != PolicyFileMigrated || a.Backup == "" {
+	for _, a := range EnsureFiles(set, start) {
+		if a.Action != ActionMigrated || a.Backup == "" {
 			t.Fatalf("start = %+v", a)
 		}
 	}
@@ -368,8 +368,8 @@ func TestDaemonStartWritesTheDefaultsAnUpgradeLacks(t *testing.T) {
 	if data, _ := os.ReadFile(protection); !strings.Contains(string(data), "no_buy_while_borrowed = true") {
 		t.Fatal("the enabled sweep did not gain its new keys")
 	}
-	for _, a := range EnsurePolicyFiles(set, start) {
-		if a.Action != PolicyFileUnchanged {
+	for _, a := range EnsureFiles(set, start) {
+		if a.Action != ActionUnchanged {
 			t.Fatalf("second start = %+v", a)
 		}
 	}
@@ -378,7 +378,7 @@ func TestDaemonStartWritesTheDefaultsAnUpgradeLacks(t *testing.T) {
 // A missing constitution is written with the order limits filled in from
 // config.toml, so a fresh install trades within today's gates.
 func TestConstitutionTemplateCarriesOrderLimits(t *testing.T) {
-	c := decodeTestConstitution(t, constitutionPolicyTemplateFrom("test", config.Trading{MaxNotional: new(7000.0)}, true))
+	c := decodeTestConstitution(t, ConstitutionTemplateFrom("test", config.Trading{MaxNotional: new(7000.0)}, true))
 	if o := c.OrderLimits; o == nil || len(o.MissingKeys()) != 0 || *o.MaxOrderFloorBase != 7000 || *o.MaxOrderPctNLV != 10 || *o.MaxOrderCeilingBase != 100000 {
 		t.Fatalf("template order limits = %+v", c.OrderLimits)
 	}

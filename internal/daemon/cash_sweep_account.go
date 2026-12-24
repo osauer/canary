@@ -170,13 +170,13 @@ func (s *Server) cashLikeByCurrency(acct *rpc.AccountResult, pos *rpc.PositionsR
 	}
 	policy, _ := s.policies.protectionPolicies.Active()
 	bucket := policy.Cash.Sweep
-	if !bucket.enabled() {
+	if !bucket.On() {
 		return nil, "", false
 	}
 	return cashLikeRows(bucket, acct, pos, positionsCurrent)
 }
 
-func cashLikeRows(bucket *protectionCashSweepPolicy, acct *rpc.AccountResult, pos *rpc.PositionsResult, positionsCurrent bool) ([]rpc.BriefCashCurrency, string, bool) {
+func cashLikeRows(bucket *CashSweep, acct *rpc.AccountResult, pos *rpc.PositionsResult, positionsCurrent bool) ([]rpc.BriefCashCurrency, string, bool) {
 	var in cashSweepInput
 	cashSweepReadCash(&in, bucket, acct, pos, time.Now().UTC())
 	if in.LedgerReason != "" {
@@ -241,19 +241,19 @@ func (s *Server) rulebookCashLike(acct *rpc.AccountResult, pos *rpc.PositionsRes
 // cashSweepNeedsYourNumber lists, for canary policy status, what an enabled
 // cash sweep still needs from the owner. An absent or disabled sweep is
 // opt-in and asks for nothing.
-func cashSweepNeedsYourNumber(p *protectionCashSweepPolicy) []string {
-	if !p.enabled() {
+func cashSweepNeedsYourNumber(p *CashSweep) []string {
+	if !p.On() {
 		return nil
 	}
 	var out []string
-	if missing := p.missingNumbers(); len(missing) > 0 {
+	if missing := p.MissingNumbers(); len(missing) > 0 {
 		out = append(out, "cash sweep: holds until you write "+strings.Join(missing, ", ")+" in [cash.sweep]")
 	}
 	if p.KeepCash == nil {
 		out = append(out, "cash sweep: a currency without its own keep_cash holds until you write keep_cash in [cash.sweep]")
 	}
 	for _, ccy := range slices.Sorted(maps.Keys(p.Currency)) {
-		if missing := p.Currency[ccy].missingNumbers(); len(missing) > 0 {
+		if missing := p.Currency[ccy].MissingNumbers(); len(missing) > 0 {
 			out = append(out, fmt.Sprintf("cash sweep: the %s ETF needs %s in [cash.sweep.currency.%s]", ccy, strings.Join(missing, ", "), ccy))
 		}
 	}

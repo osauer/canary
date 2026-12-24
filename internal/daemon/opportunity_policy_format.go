@@ -14,7 +14,7 @@ import (
 
 // Presence is checked before defaults: schema 1 preserves historical omissions;
 // schema 2 requires the operator to see every setting of an enabled detector.
-func opportunityPolicyPresence(p *opportunityPolicy, md toml.MetaData) error {
+func opportunityPolicyPresence(p *Opportunity, md toml.MetaData) error {
 	for _, entry := range []struct{ key, meaning string }{
 		{"profile", "legacy label only; selects no preset and has no effect on permission"},
 		{"authority.exercise_reduce_only", "retired; code always requires close/reduce-only exercise"},

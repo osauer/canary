@@ -16,26 +16,26 @@ import (
 // effect at the next reload.
 type opportunityAddPolicy struct {
 	// Calls are the call horizons Add offers (Canary default 14, 30, 60 and 120 days). Each picks the expiry nearest `days` within `dte` and the listed call whose live delta lies in `delta`, nearest `target`.
-	Calls []addHorizonPolicy `toml:"calls" json:"calls"`
+	Calls []AddHorizon `toml:"calls" json:"calls"`
 	// Puts are the protective put horizons Add offers (Canary default 30, 60, 90 and 120 days), on the same terms; put deltas are written without their sign.
-	Puts []addHorizonPolicy `toml:"puts" json:"puts"`
+	Puts []AddHorizon `toml:"puts" json:"puts"`
 	// Spread is the sold strike `canary strategies spreads` proposes for a debit vertical (Canary default: delta nearest 0.5 of the bought option's, saving at least 0.25 of its premium, at least 0.5 one-sigma moves to expiry beyond the price). It picks a suggestion only.
-	Spread *addSpreadPolicy `toml:"spread" json:"spread,omitempty"`
+	Spread *AddSpread `toml:"spread" json:"spread,omitempty"`
 }
 
-// addSpreadPolicy is the default sold strike of a debit vertical. Among the
+// AddSpread is the default sold strike of a debit vertical. Among the
 // listed strikes of the bought option's expiry beyond it, those whose
 // midpoint takes back at least MinSaving of the bought option's and that sit
 // at least CapExpectedMoves one-sigma moves to expiry beyond the
 // underlying's price qualify; of those, the one whose delta is nearest
 // ShortDeltaRatio times the bought option's is proposed.
-type addSpreadPolicy struct {
+type AddSpread struct {
 	ShortDeltaRatio  float64 `toml:"short_delta_ratio" json:"short_delta_ratio"`
 	MinSaving        float64 `toml:"min_saving" json:"min_saving"`
 	CapExpectedMoves float64 `toml:"cap_expected_moves" json:"cap_expected_moves"`
 }
 
-// defaultAddSpreadPolicy is Canary's compiled default for the sold strike,
+// DefaultAddSpread is Canary's compiled default for the sold strike,
 // proposed with the open operation: half the bought option's delta, a common
 // trader's cap, which on a 30% single-stock chain and on index puts near 15%
 // volatility sits past half a one-sigma move and takes back about a third of
@@ -43,18 +43,21 @@ type addSpreadPolicy struct {
 // keep a sold strike that saves under a quarter, or caps the gain inside
 // half the move, from being proposed. A file without [add].spread uses it,
 // marked canary_default; Canary never writes it into an existing file.
-func defaultAddSpreadPolicy() addSpreadPolicy {
-	return addSpreadPolicy{ShortDeltaRatio: 0.5, MinSaving: 0.25, CapExpectedMoves: 0.5}
+func DefaultAddSpread() AddSpread {
+	return AddSpread{ShortDeltaRatio: 0.5, MinSaving: 0.25, CapExpectedMoves: 0.5}
 }
 
-func validateAddSpreadPolicy(p addSpreadPolicy) error {
+// ValidateAddSpread refuses a sold-strike rule outside its ranges.
+func ValidateAddSpread(p AddSpread) error {
 	if !(p.ShortDeltaRatio > 0 && p.ShortDeltaRatio < 1) || !(p.MinSaving >= 0 && p.MinSaving < 1) || !(p.CapExpectedMoves >= 0 && p.CapExpectedMoves <= 5) {
 		return fmt.Errorf("add.spread needs 0 < short_delta_ratio < 1, 0 <= min_saving < 1 and 0 <= cap_expected_moves <= 5")
 	}
 	return nil
 }
 
-type addHorizonPolicy struct {
+// AddHorizon is one horizon Add offers: the expiry nearest Days within DTE and
+// the contract whose delta, without its sign, lies in Delta nearest Target.
+type AddHorizon struct {
 	Days   int       `toml:"days" json:"days"`
 	DTE    []int     `toml:"dte" json:"dte"`
 	Delta  []float64 `toml:"delta" json:"delta"`
@@ -65,25 +68,27 @@ type addHorizonPolicy struct {
 // all at once (addHorizonSlots) and a refresh carries at most this many.
 const addHorizonLimit = 4
 
-// defaultOpportunityAddPolicy holds the bands Add used before they moved to
+// DefaultAddHorizons holds the bands Add used before they moved to
 // policy. Calls: max 0.5 for 30 days, 0.4 for 60 and 120 days; 14 days
 // keeps 0.50–0.70; floors 0.15 under each cap; target the cap, at the money
 // for 14 days. Puts: the protective put recommendation, nearer the money for
 // the shorter horizons.
-func defaultOpportunityAddPolicy() opportunityAddPolicy {
-	h := func(days, minDTE, maxDTE int, lo, hi, target float64) addHorizonPolicy {
-		return addHorizonPolicy{Days: days, DTE: []int{minDTE, maxDTE}, Delta: []float64{lo, hi}, Target: target}
+func DefaultAddHorizons() opportunityAddPolicy {
+	h := func(days, minDTE, maxDTE int, lo, hi, target float64) AddHorizon {
+		return AddHorizon{Days: days, DTE: []int{minDTE, maxDTE}, Delta: []float64{lo, hi}, Target: target}
 	}
 	return opportunityAddPolicy{
-		Calls: []addHorizonPolicy{h(14, 8, 21, .5, .7, .5), h(30, 22, 45, .35, .5, .5), h(60, 46, 90, .25, .4, .4), h(120, 91, 150, .25, .4, .4)},
-		Puts:  []addHorizonPolicy{h(30, 22, 45, .3, .4, .35), h(60, 46, 75, .25, .35, .3), h(90, 76, 105, .2, .3, .25), h(120, 106, 150, .2, .3, .25)},
+		Calls: []AddHorizon{h(14, 8, 21, .5, .7, .5), h(30, 22, 45, .35, .5, .5), h(60, 46, 90, .25, .4, .4), h(120, 91, 150, .25, .4, .4)},
+		Puts:  []AddHorizon{h(30, 22, 45, .3, .4, .35), h(60, 46, 75, .25, .35, .3), h(90, 76, 105, .2, .3, .25), h(120, 106, 150, .2, .3, .25)},
 	}
 }
 
-func validateOpportunityAddPolicy(p opportunityAddPolicy) error {
+// ValidateAddHorizons refuses a side with no horizon, too many, or one whose
+// dte or delta band is malformed or overlaps the one before.
+func ValidateAddHorizons(p opportunityAddPolicy) error {
 	for _, side := range []struct {
 		name     string
-		horizons []addHorizonPolicy
+		horizons []AddHorizon
 	}{{"calls", p.Calls}, {"puts", p.Puts}} {
 		if len(side.horizons) == 0 || len(side.horizons) > addHorizonLimit {
 			return fmt.Errorf("add.%s must list one to %d horizons", side.name, addHorizonLimit)
@@ -112,7 +117,7 @@ func validateOpportunityAddPolicy(p opportunityAddPolicy) error {
 }
 
 // addHorizonsText writes one side's list as the policy file carries it.
-func addHorizonsText(key string, horizons []addHorizonPolicy) []string {
+func addHorizonsText(key string, horizons []AddHorizon) []string {
 	lines := []string{key + " = ["}
 	for _, h := range horizons {
 		lines = append(lines, fmt.Sprintf("  { days = %d, dte = [%d, %d], delta = [%s, %s], target = %s },",
@@ -125,7 +130,7 @@ func addDeltaText(v float64) string { return fmt.Sprintf("%.2f", v) }
 
 // addPolicyTableLines is the [add] table a policy file without one receives.
 func addPolicyTableLines(release string) []string {
-	p := defaultOpportunityAddPolicy()
+	p := DefaultAddHorizons()
 	lines := []string{
 		"[add]",
 		"# The contracts Add offers, written by Canary " + release + " with its defaults.",
@@ -136,11 +141,11 @@ func addPolicyTableLines(release string) []string {
 	}
 	lines = append(lines, addHorizonsText("calls", p.Calls)...)
 	lines = append(lines, addHorizonsText("puts", p.Puts)...)
-	return append(lines, addSpreadText(defaultAddSpreadPolicy())...)
+	return append(lines, addSpreadText(DefaultAddSpread())...)
 }
 
 // addSpreadText writes the sold-strike rule as the policy file carries it.
-func addSpreadText(p addSpreadPolicy) []string {
+func addSpreadText(p AddSpread) []string {
 	return []string{
 		"# A debit vertical's proposed sold strike: delta nearest short_delta_ratio",
 		"# of the bought option's, among strikes saving at least min_saving of its",

@@ -25,7 +25,7 @@ type policyCheckHit struct {
 	suggestion string
 	// screen is the sentence a settings screen shows in place of message and
 	// suggestion where those name file keys or cents: the screen's labels,
-	// whole units (cashPolicyMoney), what the owner can do there. Empty when
+	// whole units (WholeMoney), what the owner can do there. Empty when
 	// the message serves as it is.
 	screen string
 }
@@ -233,7 +233,7 @@ func (c *policyCheckContext) bucketCaps() []policyCheckCap {
 	if rr := c.protection.Buckets.RiskReduction; rr.Enabled && rr.MaxOrderNotional > 0 {
 		contract("risk_reduction", rr.MaxOrderNotional, policyCheckKindStock)
 	}
-	if b := c.protection.Buckets.BudgetReduction; b.enabled() && b.MaxOrderNotional > 0 {
+	if b := c.protection.Buckets.BudgetReduction; b.On() && b.MaxOrderNotional > 0 {
 		contract("budget_reduction", b.MaxOrderNotional, policyCheckKindOption)
 	}
 	if capBase, keys, ok := c.sweepCapBase(); ok {
@@ -442,14 +442,14 @@ func checkOrderEntryOff(c *policyCheckContext) []policyCheckHit {
 	// what and fixes build the screen's sentence for the cash rows: the
 	// orders that can never be placed and what the screen offers against it.
 	var active, what, fixes []string
-	if s := c.sweep(); s != nil && s.effectiveMode() == rpc.CashSweepModeActive {
+	if s := c.sweep(); s != nil && s.EffectiveMode() == rpc.CashSweepModeActive {
 		active = append(active, "[cash.sweep].mode = active")
 		what, fixes = append(what, "sweep orders"), append(fixes, "set Orders to Observe only")
 	}
-	if b := c.protection.Buckets.BudgetReduction; b.enabled() && b.effectiveMode() == rpc.BudgetReductionModeActive {
+	if b := c.protection.Buckets.BudgetReduction; b.On() && b.EffectiveMode() == rpc.BudgetReductionModeActive {
 		active = append(active, "[buckets.budget_reduction].mode = active")
 	}
-	if l := c.protection.Cash.Leveling; l.enabled() {
+	if l := c.protection.Cash.Leveling; l.On() {
 		active = append(active, "[cash.leveling].enabled = true")
 		what, fixes = append(what, "leveling repayments"), append(fixes, "switch Currency leveling off")
 	}
@@ -473,8 +473,8 @@ func checkOrderEntryOff(c *policyCheckContext) []policyCheckHit {
 	}
 	screen := ""
 	if len(what) > 0 {
-		fix := cashPolicyList(fixes)
-		screen = "Order entry is off in Canary, so " + cashPolicyList(what) + " can never be placed. " + strings.ToUpper(fix[:1]) + fix[1:] + ", or turn order entry on."
+		fix := JoinAnd(fixes)
+		screen = "Order entry is off in Canary, so " + JoinAnd(what) + " can never be placed. " + strings.ToUpper(fix[:1]) + fix[1:] + ", or turn order entry on."
 	}
 	return []policyCheckHit{{keys: keys,
 		message:    fmt.Sprintf("Order entry is %s, yet %s: those rows are listed as ready and can never be placed.", c.trading.Mode, strings.Join(active, " and ")),
@@ -575,7 +575,7 @@ func checkCapFXHeadroom(c *policyCheckContext) []policyCheckHit {
 		}
 		out = append(out, policyCheckHit{keys: append(slices.Clone(cp.keys), c.tradingCapKey()),
 			message: fmt.Sprintf("[buckets.%s] caps one order at %s, within %s of the order cap in force of %s; the bucket %s while the gate converts at the session quote, so an FX move of that size refuses an order sized at the cap.",
-				cp.bucket, policyCheckMoney(cp.base, c.base()), policyCheckPct(policyCheckFXHeadroom), policyCheckMoney(tradingCap, c.base()), how),
+				cp.bucket, policyCheckMoney(cp.base, c.base()), PercentText(policyCheckFXHeadroom), policyCheckMoney(tradingCap, c.base()), how),
 			suggestion: fmt.Sprintf("Set the cap to %s, at most 97%% of the order cap in force in the order's currency rounded down, which leaves room for a 3%% FX move.", policyCheckMoney(policyCheckRoundDown(tradingCap*0.97/cp.fx), cp.nativeCcy))})
 	}
 	return out
@@ -616,12 +616,12 @@ func checkOrderCapVsNLV(c *policyCheckContext) []policyCheckHit {
 			}
 			out = append(out, policyCheckHit{keys: r.keys,
 				message: fmt.Sprintf("%s caps one order at %s, %s of NLV (%s): %s takes %d orders, each waiting its own cycle and approval%s.",
-					r.label, policyCheckMoney(r.base, base), policyCheckPct(share), policyCheckMoney(nlv, base), what, int(math.Ceil(0.10*nlv/r.base)), tail),
+					r.label, policyCheckMoney(r.base, base), PercentText(share), policyCheckMoney(nlv, base), what, int(math.Ceil(0.10*nlv/r.base)), tail),
 				suggestion: fmt.Sprintf("About %s (5%% of NLV, no more than the trading cap), so %s fits in two orders.", policyCheckMoney(policyCheckRoundDown(want/r.fx), r.ccy), fits)})
 		case share > policyCheckHugeShareNLV:
 			out = append(out, policyCheckHit{keys: r.keys,
 				message: fmt.Sprintf("%s caps one order at %s, %s of NLV (%s): a single order may move more than half the book.",
-					r.label, policyCheckMoney(r.base, base), policyCheckPct(share), policyCheckMoney(nlv, base)),
+					r.label, policyCheckMoney(r.base, base), PercentText(share), policyCheckMoney(nlv, base)),
 				suggestion: fmt.Sprintf("About %s (a quarter of NLV), which keeps one order material without letting it move half the book.", policyCheckMoney(policyCheckRoundDown(0.25*nlv/r.fx), r.ccy))})
 		}
 	}
@@ -669,7 +669,7 @@ func checkOrderCapSplits(c *policyCheckContext) []policyCheckHit {
 				"[buckets.risk_reduction]", "a trim from the issuer act level back to watch", trim, cp.base, cp.fx, cp.nativeCcy)
 		case "budget_reduction":
 			b := c.protection.Buckets.BudgetReduction
-			if b.basis() != rpc.BudgetBasisRulebook {
+			if b.EffectiveBasis() != rpc.BudgetBasisRulebook {
 				continue
 			}
 			t := c.rulebook.RegimeCalm
@@ -724,7 +724,7 @@ func checkCashReserveVsNLV(c *policyCheckContext) []policyCheckHit {
 	kept, baseSeen := 0.0, false
 	for _, ccy := range c.sweepCurrencies() {
 		fx, ok := c.fx(ccy)
-		kc, written := s.keepCash(ccy)
+		kc, written := s.KeepCashFor(ccy)
 		if !ok {
 			continue
 		}
@@ -756,11 +756,11 @@ func checkCashReserveVsNLV(c *policyCheckContext) []policyCheckHit {
 			suggestion = fmt.Sprintf("Set reserve_pct_nlv to at least 2 (%s at today's NLV), so the reserve follows the book instead of a fixed amount.", policyCheckMoney(policyCheckRoundUp(policyCheckTinyShareNLV*nlv), base))
 		}
 		return []policyCheckHit{{keys: keys,
-			message:    fmt.Sprintf("Together %s %s, %s of NLV (%s): a margin call, an assignment or a settling buy can need more cash than that before a bill matures.", how, policyCheckMoney(kept, base), policyCheckPct(share), policyCheckMoney(nlv, base)),
+			message:    fmt.Sprintf("Together %s %s, %s of NLV (%s): a margin call, an assignment or a settling buy can need more cash than that before a bill matures.", how, policyCheckMoney(kept, base), PercentText(share), policyCheckMoney(nlv, base)),
 			suggestion: suggestion}}
 	case share > policyCheckHugeShareNLV:
 		return []policyCheckHit{{keys: keys,
-			message:    fmt.Sprintf("Together %s %s, %s of NLV (%s): the sweep can hardly put any idle cash to work.", how, policyCheckMoney(kept, base), policyCheckPct(share), policyCheckMoney(nlv, base)),
+			message:    fmt.Sprintf("Together %s %s, %s of NLV (%s): the sweep can hardly put any idle cash to work.", how, policyCheckMoney(kept, base), PercentText(share), policyCheckMoney(nlv, base)),
 			suggestion: fmt.Sprintf("About %s (10%% of NLV) is a common working reserve; reserve_pct_nlv = 10 keeps it in step with the book.", policyCheckMoney(policyCheckRoundUp(0.10*nlv), base))}}
 	}
 	return nil
@@ -810,7 +810,7 @@ func checkProtectedFloor(c *policyCheckContext) []policyCheckHit {
 	keys = append(keys, c.constitutionKey("capital", "declared_risk_capital", policyCheckMoney(*declared, base)))
 	return []policyCheckHit{{keys: keys,
 		message: fmt.Sprintf("Only %s of the declared risk capital %s sits above the protected floor, so every loss limit measures against the smaller figure: the drawdown ladder trips after a loss %s smaller than the declaration suggests.",
-			policyCheckMoney(above, base), policyCheckMoney(*declared, base), policyCheckPct(1 - above / *declared)),
+			policyCheckMoney(above, base), policyCheckMoney(*declared, base), PercentText(1 - above / *declared)),
 		suggestion: fmt.Sprintf("Set declared_risk_capital to %s (equity less the floor), or lower protected_floor to %s.", policyCheckMoney(policyCheckRoundDown(above), base), policyCheckMoney(policyCheckRoundDown(equity-*declared), base))}}
 }
 
@@ -828,7 +828,7 @@ func checkDeclaredRisk(c *policyCheckContext) []policyCheckHit {
 			suggestion: fmt.Sprintf("At most %s (a quarter of NLV) unless you mean to risk more.", policyCheckMoney(policyCheckRoundDown(0.25*nlv), base))}}
 	case share < policyCheckTinyShareNLV:
 		return []policyCheckHit{{keys: keys,
-			message:    fmt.Sprintf("Declared risk capital %s is %s of NLV: ordinary daily moves consume the budget, so the drawdown warning and brake trip on noise.", policyCheckMoney(*declared, base), policyCheckPct(share)),
+			message:    fmt.Sprintf("Declared risk capital %s is %s of NLV: ordinary daily moves consume the budget, so the drawdown warning and brake trip on noise.", policyCheckMoney(*declared, base), PercentText(share)),
 			suggestion: fmt.Sprintf("At least %s (5%% of NLV).", policyCheckMoney(policyCheckRoundUp(0.05*nlv), base))}}
 	}
 	return nil
@@ -841,8 +841,8 @@ func checkSweepEconomics(c *policyCheckContext) []policyCheckHit {
 	}
 	var out []policyCheckHit
 	for _, ccy := range c.sweepCurrencies() {
-		cfg := s.currency(ccy)
-		if !slices.ContainsFunc(cfg.Instruments, func(i string) bool { return cashSweepBillCurrency[i] == ccy }) {
+		cfg := s.ForCurrency(ccy)
+		if !slices.ContainsFunc(cfg.Instruments, func(i string) bool { return SweepBillCurrency[i] == ccy }) {
 			continue
 		}
 		a, ok := policyCheckBillAssumptions[ccy]
@@ -860,13 +860,13 @@ func checkSweepEconomics(c *policyCheckContext) []policyCheckHit {
 		// The cash rate is the broker's own, read with the account; without
 		// it the check makes no claim and assumes nothing.
 		side := c.book.CashInterest[ccy]
-		rate, rateReason := cashInterestRate(side, ccy)
+		rate, rateReason := UsableCashRate(side, ccy)
 		if rate == nil {
 			c.skip(fmt.Sprintf("the %s sweep economics: rate unavailable (%s)", ccy, rateReason))
 			continue
 		}
 		cashRate := *rate
-		keys = append(keys, rpc.PolicyCheckKey{File: "broker statements (Flex Interest Details (Tiers))", Key: ccy + " cash rate, value date " + side.ValueDate, Value: policyCheckPct(cashRate) + " a year"})
+		keys = append(keys, rpc.PolicyCheckKey{File: "broker statements (Flex Interest Details (Tiers))", Key: ccy + " cash rate, value date " + side.ValueDate, Value: PercentText(cashRate) + " a year"})
 		net := a.yield - cashRate
 		days := float64(cfg.MinMaturityDays)
 		threshold := a.minCommission
@@ -897,7 +897,7 @@ func checkSweepEconomics(c *policyCheckContext) []policyCheckHit {
 		}
 		out = append(out, policyCheckHit{keys: keys,
 			message: fmt.Sprintf("The smallest %s sweep buy, %s (%s, from %s) in a %d-day bill, earns about %s over cash: an assumed bill yield of %s a year less the broker's %s cash rate of %s (value date %s), less than the assumed %s commission: the smallest bill buy the sweep places loses money.",
-				ccy, policyCheckMoney(minNative, ccy), policyCheckMoney(m.base, c.base()), m.binding, cfg.MinMaturityDays, policyCheckMoney(interest, ccy), policyCheckPct(a.yield), ccy, policyCheckPct(cashRate), side.ValueDate, policyCheckMoney(commission, ccy)),
+				ccy, policyCheckMoney(minNative, ccy), policyCheckMoney(m.base, c.base()), m.binding, cfg.MinMaturityDays, policyCheckMoney(interest, ccy), PercentText(a.yield), ccy, PercentText(cashRate), side.ValueDate, policyCheckMoney(commission, ccy)),
 			suggestion: suggestion})
 	}
 	return out
@@ -967,7 +967,7 @@ func checkFileUnreviewed(c *policyCheckContext) []policyCheckHit {
 			continue
 		}
 		msg := fmt.Sprintf("%s still says \"Canary defaults, not yet reviewed\": every surface reports its limits as Canary's, not yours.", src.label)
-		if src.policy == PolicyFileRulebook {
+		if src.policy == FileRulebook {
 			changed := rulebookValuesChanged(c.rulebook)
 			if len(changed) > 0 {
 				verb := "differ"
@@ -1011,7 +1011,7 @@ func checkCompiledDefaults(c *policyCheckContext) []policyCheckHit {
 	}
 	// A sweep number missing from the file holds the sweep; the ensure step
 	// at daemon start writes it.
-	if missing := s.missingNumbers(); len(missing) > 0 {
+	if missing := s.MissingNumbers(); len(missing) > 0 {
 		var keys []rpc.PolicyCheckKey
 		for _, key := range missing {
 			keys = append(keys, c.protectionKey("cash.sweep", key, "not written"))
@@ -1043,7 +1043,7 @@ func checkSweepExempt(c *policyCheckContext) []policyCheckHit {
 		// delta-reducing stock or ETF sale passes the order cap too, so only
 		// orders that open or add keep it (delta_reduction.go).
 		message: fmt.Sprintf("The sweep's cap in force of %s is above the order cap in force of %s. That is intended: bills may pass the order cap up to the sweep's cap, while orders that open or add, the fallback ETF buy and conversions keep it.", policyCheckMoney(math.Round(capBase), c.base()), policyCheckMoney(math.Round(tradingCap), c.base())),
-		screen:  fmt.Sprintf("Bill orders may go up to %s; all other sweep and leveling orders stay within the %s order cap.", cashPolicyMoney(capBase, c.base()), cashPolicyMoney(tradingCap, c.base()))}}
+		screen:  fmt.Sprintf("Bill orders may go up to %s; all other sweep and leveling orders stay within the %s order cap.", WholeMoney(capBase, c.base()), WholeMoney(tradingCap, c.base()))}}
 }
 
 // checkSweepNothingToBuy reports an enabled sweep with a currency that has
@@ -1063,14 +1063,14 @@ func checkSweepNothingToBuy(c *policyCheckContext) []policyCheckHit {
 	var gaps, tables []string
 	etf := false
 	for _, ccy := range c.sweepCurrencies() {
-		cfg := s.currency(ccy)
-		plannable := cashSweepPlannable(cfg)
-		if len(plannable) == 0 || !cashSweepIsBill(plannable[0]) || plannable[0] == cashSweepInstrumentUSTBill || len(cfg.ISINs) > 0 {
+		cfg := s.ForCurrency(ccy)
+		plannable := SweepPlannable(cfg)
+		if len(plannable) == 0 || !SweepIsBill(plannable[0]) || plannable[0] == SweepUSTBill || len(cfg.ISINs) > 0 {
 			continue
 		}
 		gaps, tables = append(gaps, ccy), append(tables, "[cash.sweep.currency."+ccy+"]")
 		keys = append(keys, c.sweepCurrencyKey(ccy, "isins", "none listed"))
-		etf = etf || slices.ContainsFunc(plannable, func(i string) bool { return !cashSweepIsBill(i) }) || (cfg.Fallback == cashSweepInstrumentETF && len(cfg.missingNumbers()) == 0)
+		etf = etf || slices.ContainsFunc(plannable, func(i string) bool { return !SweepIsBill(i) }) || (cfg.Fallback == SweepETF && len(cfg.MissingNumbers()) == 0)
 	}
 	if len(gaps) == 0 {
 		return nil
@@ -1086,9 +1086,9 @@ func checkSweepNothingToBuy(c *policyCheckContext) []policyCheckHit {
 	}
 	return []policyCheckHit{{keys: keys,
 		message: fmt.Sprintf("[cash.sweep] is enabled, but %s %s nothing to buy: no isins are listed in %s%s, so the sweep reads universe_unavailable there and the cash above the float stays cash.",
-			cashPolicyList(gaps), has, cashPolicyJoin(tables, "or"), noETF),
+			JoinAnd(gaps), has, joinWith(tables, "or"), noETF),
 		suggestion: "List the bills the sweep may buy in isins (DE… de_bubill and FR… fr_btf for EUR, GB… uk_tbill for GBP, CA… ca_tbill for CAD), or set instruments = [\"none\"] for a currency you keep as cash on purpose.",
-		screen:     fmt.Sprintf("Nothing to buy in %s: the policy file lists no bills%s for %s%s, so %s %s in cash.", cashPolicyJoin(gaps, "or"), screenETF, them, screenWhy, they, stay)}}
+		screen:     fmt.Sprintf("Nothing to buy in %s: the policy file lists no bills%s for %s%s, so %s %s in cash.", joinWith(gaps, "or"), screenETF, them, screenWhy, they, stay)}}
 }
 
 // checkSweepBuysWhileBorrowed reports a sweep allowed to buy bills while a
@@ -1102,7 +1102,7 @@ func checkSweepBuysWhileBorrowed(c *policyCheckContext) []policyCheckHit {
 	var borrowed []string
 	for _, ccy := range slices.Sorted(maps.Keys(c.book.Cash)) {
 		if cash := c.book.Cash[ccy]; finiteProtectionOptionPolicyValue(cash) && cash < -rpc.CashSweepBorrowedToleranceUnits {
-			borrowed = append(borrowed, cashSweepSignedMoney(cash, ccy))
+			borrowed = append(borrowed, SignedMoney(cash, ccy))
 		}
 	}
 	if len(borrowed) == 0 {
@@ -1222,18 +1222,18 @@ func policyCheckKeyNames(keys []rpc.PolicyCheckKey) string {
 // unit, nothing is proposed to clear it.
 func checkLevelingDebitInsideBand(c *policyCheckContext) []policyCheckHit {
 	l := c.protection.Cash.Leveling
-	if !l.enabled() || l.TriggerBase == nil || c.book == nil {
+	if !l.On() || l.TriggerBase == nil || c.book == nil {
 		return nil
 	}
 	sweepHolds := ""
-	if s := c.sweep(); s.enabled() && s.noBuyWhileBorrowed() {
+	if s := c.sweep(); s.On() && s.HoldsBuysWhileBorrowed() {
 		sweepHolds = " Meanwhile no_buy_while_borrowed holds the sweep's bill buys."
 	}
 	var out []policyCheckHit
 	for _, ccy := range slices.Sorted(maps.Keys(c.book.Cash)) {
 		cash := c.book.Cash[ccy]
 		rate, ok := c.fx(ccy)
-		if !ok || l.deliberateCarry(ccy) || !finiteProtectionOptionPolicyValue(cash) || cash >= -rpc.CashSweepBorrowedToleranceUnits {
+		if !ok || l.CarriesDeliberately(ccy) || !finiteProtectionOptionPolicyValue(cash) || cash >= -rpc.CashSweepBorrowedToleranceUnits {
 			continue
 		}
 		debit := -cash * rate
@@ -1257,9 +1257,9 @@ func checkMandateKeys(c *policyCheckContext) []policyCheckHit {
 	m := k.Mandate
 	var hits []policyCheckHit
 	if m.MaxLossPct != nil && m.VolTargetPct != nil && *m.VolTargetPct > *m.MaxLossPct {
-		hits = append(hits, policyCheckHit{keys: []rpc.PolicyCheckKey{c.constitutionKey("mandate", "vol_target_pct", policyCheckPct(*m.VolTargetPct/100)), c.constitutionKey("mandate", "max_loss_pct", policyCheckPct(*m.MaxLossPct/100))},
-			message:    fmt.Sprintf("The volatility target %s a year is above the maximum loss %s: one ordinary year of the budgeted volatility can lose more than the mandate tolerates.", policyCheckPct(*m.VolTargetPct/100), policyCheckPct(*m.MaxLossPct/100)),
-			suggestion: fmt.Sprintf("Set vol_target_pct to %s (half the maximum loss).", policyCheckPct(*m.MaxLossPct/200))})
+		hits = append(hits, policyCheckHit{keys: []rpc.PolicyCheckKey{c.constitutionKey("mandate", "vol_target_pct", PercentText(*m.VolTargetPct/100)), c.constitutionKey("mandate", "max_loss_pct", PercentText(*m.MaxLossPct/100))},
+			message:    fmt.Sprintf("The volatility target %s a year is above the maximum loss %s: one ordinary year of the budgeted volatility can lose more than the mandate tolerates.", PercentText(*m.VolTargetPct/100), PercentText(*m.MaxLossPct/100)),
+			suggestion: fmt.Sprintf("Set vol_target_pct to %s (half the maximum loss).", PercentText(*m.MaxLossPct/200))})
 	}
 	if m.Sleeves != nil && m.VolTargetPct != nil {
 		for _, sl := range []struct {
@@ -1267,8 +1267,8 @@ func checkMandateKeys(c *policyCheckContext) []policyCheckHit {
 			v   *float64
 		}{{"owner_vol_pct", m.Sleeves.OwnerVolPct}, {"core_vol_pct", m.Sleeves.CoreVolPct}, {"overlay_vol_pct", m.Sleeves.OverlayVolPct}} {
 			if sl.v != nil && *sl.v > *m.VolTargetPct {
-				hits = append(hits, policyCheckHit{keys: []rpc.PolicyCheckKey{c.constitutionKey("mandate.sleeves", sl.key, policyCheckPct(*sl.v/100)), c.constitutionKey("mandate", "vol_target_pct", policyCheckPct(*m.VolTargetPct/100))},
-					message:    fmt.Sprintf("The sleeve share %s = %s is above the whole book's volatility target %s, so that sleeve alone could use more than the budget.", sl.key, policyCheckPct(*sl.v/100), policyCheckPct(*m.VolTargetPct/100)),
+				hits = append(hits, policyCheckHit{keys: []rpc.PolicyCheckKey{c.constitutionKey("mandate.sleeves", sl.key, PercentText(*sl.v/100)), c.constitutionKey("mandate", "vol_target_pct", PercentText(*m.VolTargetPct/100))},
+					message:    fmt.Sprintf("The sleeve share %s = %s is above the whole book's volatility target %s, so that sleeve alone could use more than the budget.", sl.key, PercentText(*sl.v/100), PercentText(*m.VolTargetPct/100)),
 					suggestion: "Set the sleeve at or below vol_target_pct."})
 			}
 		}
@@ -1305,7 +1305,7 @@ func checkMandateRealisedDrawdown(c *policyCheckContext) []policyCheckHit {
 		return nil
 	}
 	maxLoss := *k.Mandate.MaxLossPct
-	keys := []rpc.PolicyCheckKey{c.constitutionKey("mandate", "max_loss_pct", policyCheckPct(maxLoss/100))}
+	keys := []rpc.PolicyCheckKey{c.constitutionKey("mandate", "max_loss_pct", PercentText(maxLoss/100))}
 	if !c.mandate.Known {
 		return []policyCheckHit{{keys: keys,
 			message:    "The mandate's capital state cannot be measured: " + nonEmptyString(c.mandate.Reason, "no reason given") + ". While it cannot, the verdict reads unknown and every risk-adding order is refused.",
@@ -1314,10 +1314,10 @@ func checkMandateRealisedDrawdown(c *policyCheckContext) []policyCheckHit {
 	if c.mandate.DrawdownPct < maxLoss/2 {
 		return nil
 	}
-	keys = append(keys, rpc.PolicyCheckKey{File: "daemon state", Key: "mandate drawdown", Value: policyCheckPct(c.mandate.DrawdownPct / 100)})
+	keys = append(keys, rpc.PolicyCheckKey{File: "daemon state", Key: "mandate drawdown", Value: PercentText(c.mandate.DrawdownPct / 100)})
 	return []policyCheckHit{{keys: keys,
 		message: fmt.Sprintf("The risk base is %s below its high-water mark, %s of the mandate's maximum loss %s: the room left is %s, so the volatility budget is %s of its full size.",
-			policyCheckPct(c.mandate.DrawdownPct/100), policyCheckPct(c.mandate.DrawdownPct/maxLoss), policyCheckPct(maxLoss/100), policyCheckPct(c.mandate.Room), policyCheckPct(c.mandate.Room)),
+			PercentText(c.mandate.DrawdownPct/100), PercentText(c.mandate.DrawdownPct/maxLoss), PercentText(maxLoss/100), PercentText(c.mandate.Room), PercentText(c.mandate.Room)),
 		suggestion: "No key to change: the budget shrinks with the room by design. Reduce exposure, or decide a new start if the loss has been accepted."}}
 }
 
@@ -1340,16 +1340,16 @@ func checkMandateRealisedVolatility(c *policyCheckContext) []policyCheckHit {
 		if w.v == nil {
 			continue
 		}
-		keys = append(keys, rpc.PolicyCheckKey{File: "daemon state", Key: fmt.Sprintf("realised volatility (%d days)", w.days), Value: policyCheckPct(*w.v / 100)})
+		keys = append(keys, rpc.PolicyCheckKey{File: "daemon state", Key: fmt.Sprintf("realised volatility (%d days)", w.days), Value: PercentText(*w.v / 100)})
 		if *w.v > limit {
-			over = append(over, fmt.Sprintf("%s over %d days", policyCheckPct(*w.v/100), w.days))
+			over = append(over, fmt.Sprintf("%s over %d days", PercentText(*w.v/100), w.days))
 		}
 	}
 	if len(over) == 0 {
 		return nil
 	}
-	keys = append(keys, c.constitutionKey("mandate", "vol_target_pct", policyCheckPct(target/100)))
+	keys = append(keys, c.constitutionKey("mandate", "vol_target_pct", PercentText(target/100)))
 	return []policyCheckHit{{keys: keys,
-		message:    fmt.Sprintf("The risk base's realised volatility (%s, annualised) is above 1.25 times the target %s: the book has been moving more than the budget allows for, whatever the ex-ante measure says.", strings.Join(over, ", "), policyCheckPct(target/100)),
+		message:    fmt.Sprintf("The risk base's realised volatility (%s, annualised) is above 1.25 times the target %s: the book has been moving more than the budget allows for, whatever the ex-ante measure says.", strings.Join(over, ", "), PercentText(target/100)),
 		suggestion: "Reduce exposure until the realised figure is inside the target, or revise the target with a higher policy_version."}}
 }

@@ -10,13 +10,13 @@ import (
 	"strings"
 )
 
-// tomlDoc is a line-preserving view of a policy file. Canary edits the files
+// TOMLDoc is a line-preserving view of a policy file. Canary edits the files
 // the owner reads and annotates, so it changes only the lines it must and
 // keeps every comment and every other value byte for byte. It understands
 // the subset Canary's policy files use: [table] and [a.b] headers, bare
 // key = value lines, and arrays that may span lines. Inline tables and
 // dotted keys are left alone; an edit that needs one is refused.
-type tomlDoc struct {
+type TOMLDoc struct {
 	lines []string
 }
 
@@ -25,16 +25,18 @@ var (
 	tomlKeyRe    = regexp.MustCompile(`^\s*("(?:[^"\\]|\\.)*"|[A-Za-z0-9_\-]+)\s*=`)
 )
 
-func parseTOMLDoc(data []byte) *tomlDoc {
+// ParseTOMLDoc splits a file into its lines for editing in place.
+func ParseTOMLDoc(data []byte) *TOMLDoc {
 	text := strings.ReplaceAll(string(data), "\r\n", "\n")
 	text = strings.TrimSuffix(text, "\n")
 	if text == "" {
-		return &tomlDoc{}
+		return &TOMLDoc{}
 	}
-	return &tomlDoc{lines: strings.Split(text, "\n")}
+	return &TOMLDoc{lines: strings.Split(text, "\n")}
 }
 
-func (d *tomlDoc) bytes() []byte {
+// Bytes is the document as edited, ending in one newline.
+func (d *TOMLDoc) Bytes() []byte {
 	return []byte(strings.Join(d.lines, "\n") + "\n")
 }
 
@@ -47,7 +49,7 @@ type tomlKeySpan struct {
 }
 
 // spans lists every bare key = value in the document with its table.
-func (d *tomlDoc) spans() []tomlKeySpan {
+func (d *TOMLDoc) spans() []tomlKeySpan {
 	var out []tomlKeySpan
 	table := ""
 	for i := 0; i < len(d.lines); i++ {
@@ -101,7 +103,7 @@ func tomlStripComment(s string) string {
 }
 
 // find returns the span of table.key, or false.
-func (d *tomlDoc) find(table, key string) (tomlKeySpan, bool) {
+func (d *TOMLDoc) find(table, key string) (tomlKeySpan, bool) {
 	for _, s := range d.spans() {
 		if s.table == table && s.key == key {
 			return s, true
@@ -110,8 +112,8 @@ func (d *tomlDoc) find(table, key string) (tomlKeySpan, bool) {
 	return tomlKeySpan{}, false
 }
 
-// headerLine returns the index of [table], or -1.
-func (d *tomlDoc) headerLine(table string) int {
+// HeaderLine returns the index of [table], or -1.
+func (d *TOMLDoc) HeaderLine(table string) int {
 	for i, line := range d.lines {
 		if m := tomlHeaderRe.FindStringSubmatch(line); m != nil && m[1] == table {
 			return i
@@ -121,7 +123,7 @@ func (d *tomlDoc) headerLine(table string) int {
 }
 
 // firstHeaderLine returns the index of the first table header, or len.
-func (d *tomlDoc) firstHeaderLine() int {
+func (d *TOMLDoc) firstHeaderLine() int {
 	for i, line := range d.lines {
 		if tomlHeaderRe.MatchString(line) {
 			return i
@@ -132,7 +134,7 @@ func (d *tomlDoc) firstHeaderLine() int {
 
 // set replaces table.key's value in place, keeping a trailing comment on a
 // single-line value, or inserts the key when it is absent.
-func (d *tomlDoc) set(table, key, value string, comment []string) {
+func (d *TOMLDoc) set(table, key, value string, comment []string) {
 	if s, ok := d.find(table, key); ok {
 		line := d.lines[s.start]
 		trailing := ""
@@ -153,7 +155,7 @@ func (d *tomlDoc) set(table, key, value string, comment []string) {
 // insert adds lines at the end of table's key block (before trailing blank
 // or comment lines ahead of the next header), creating the table at the end
 // of the file when it is missing. Top-level lines go before the first table.
-func (d *tomlDoc) insert(table string, lines []string) {
+func (d *TOMLDoc) insert(table string, lines []string) {
 	if table == "" {
 		at := d.firstHeaderLine()
 		for at > 0 && strings.TrimSpace(d.lines[at-1]) == "" {
@@ -162,7 +164,7 @@ func (d *tomlDoc) insert(table string, lines []string) {
 		d.lines = append(d.lines[:at], append(append([]string{}, lines...), d.lines[at:]...)...)
 		return
 	}
-	header := d.headerLine(table)
+	header := d.HeaderLine(table)
 	if header < 0 {
 		if len(d.lines) > 0 && strings.TrimSpace(d.lines[len(d.lines)-1]) != "" {
 			d.lines = append(d.lines, "")
@@ -184,7 +186,7 @@ func (d *tomlDoc) insert(table string, lines []string) {
 // and [to.sub], keeping indentation and a trailing comment; it reports
 // whether any header changed. Keys move with their headers, so values and
 // comments stay byte for byte.
-func (d *tomlDoc) renameTable(from, to string) bool {
+func (d *TOMLDoc) renameTable(from, to string) bool {
 	changed := false
 	for i, line := range d.lines {
 		m := tomlHeaderRe.FindStringSubmatch(line)
@@ -203,7 +205,7 @@ func (d *tomlDoc) renameTable(from, to string) bool {
 }
 
 // commentOut turns table.key's lines into comments with a note.
-func (d *tomlDoc) commentOut(table, key, note string) bool {
+func (d *TOMLDoc) commentOut(table, key, note string) bool {
 	s, ok := d.find(table, key)
 	if !ok {
 		return false
@@ -215,8 +217,8 @@ func (d *tomlDoc) commentOut(table, key, note string) bool {
 	return true
 }
 
-// remove deletes table.key's lines.
-func (d *tomlDoc) remove(table, key string) bool {
+// Remove deletes table.key's lines.
+func (d *TOMLDoc) Remove(table, key string) bool {
 	s, ok := d.find(table, key)
 	if !ok {
 		return false
@@ -227,7 +229,7 @@ func (d *tomlDoc) remove(table, key string) bool {
 
 // valueText returns table.key's value as written, without its comment, and
 // its trailing comment ("# …"), for a single-line value.
-func (d *tomlDoc) valueText(s tomlKeySpan) (value, comment string) {
+func (d *TOMLDoc) valueText(s tomlKeySpan) (value, comment string) {
 	line := d.lines[s.start]
 	rest := line[strings.Index(line, "=")+1:]
 	stripped := tomlStripComment(rest)
@@ -237,14 +239,14 @@ func (d *tomlDoc) valueText(s tomlKeySpan) (value, comment string) {
 	return strings.TrimSpace(stripped), comment
 }
 
-// setNoted writes table.key = value and records why: a trailing comment
+// SetNoted writes table.key = value and records why: a trailing comment
 // that Canary wrote (canaryWrote) is replaced by note, an owner's trailing
 // comment stays and note goes on its own line above the key (replacing a
 // note Canary put there before for the same key), and a key the table
 // lacks is added with note as its trailing comment. An empty note writes the
 // value alone and keeps the line's comment. It returns the value the line
 // held before, as written, and whether the key was there.
-func (d *tomlDoc) setNoted(table, key, value string, note func(was string, present bool) string) (was string, present bool) {
+func (d *TOMLDoc) SetNoted(table, key, value string, note func(was string, present bool) string) (was string, present bool) {
 	s, ok := d.find(table, key)
 	if !ok {
 		line := tomlBareKey(key) + " = " + value
@@ -279,9 +281,9 @@ func (d *tomlDoc) setNoted(table, key, value string, note func(was string, prese
 	return was, true
 }
 
-// removeNoted replaces table.key's lines with one comment line naming the
+// RemoveNoted replaces table.key's lines with one comment line naming the
 // removal, the value it held and the owner's own trailing comment, if any.
-func (d *tomlDoc) removeNoted(table, key string, note func(was string) string) bool {
+func (d *TOMLDoc) RemoveNoted(table, key string, note func(was string) string) bool {
 	s, ok := d.find(table, key)
 	if !ok {
 		return false
@@ -309,11 +311,11 @@ func canaryWrote(comment string) bool {
 	return false
 }
 
-// addTable writes an empty [table] after its family: after the last table
+// AddTable writes an empty [table] after its family: after the last table
 // named for its nearest ancestor that the file has (a.b.c goes after the
 // last [a.b] or [a.b.*] table, else the last [a] or [a.*]), else at the end
 // of the file. A blank line separates it from its neighbours.
-func (d *tomlDoc) addTable(table string) {
+func (d *TOMLDoc) AddTable(table string) {
 	at := len(d.lines)
 	for parent := table; ; {
 		i := strings.LastIndex(parent, ".")

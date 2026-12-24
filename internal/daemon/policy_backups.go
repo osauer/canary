@@ -19,8 +19,8 @@ import (
 // recognised by the label and UTC stamp Canary's writers put in its name;
 // copies the owner made by hand are never touched, stamped or not.
 const (
-	policyBackupKeep   = 5
-	policyBackupMaxAge = 30 * 24 * time.Hour
+	BackupKeep   = 5
+	BackupMaxAge = 30 * 24 * time.Hour
 )
 
 // policyBackupName matches what follows `<file>.bak-` in a name Canary's
@@ -77,18 +77,18 @@ func listPolicyBackups(path string) ([]policyBackup, error) {
 	return backups, nil
 }
 
-// prunePolicyBackups removes the backups beside path that fall outside the
+// PruneBackups removes the backups beside path that fall outside the
 // retention rule and reports how many went and their size. The newest
-// policyBackupKeep always stay, as does anything younger than
-// policyBackupMaxAge, so a backup written at this start is never a candidate.
-func prunePolicyBackups(path string, now time.Time) (removed int, bytes int64, err error) {
+// BackupKeep always stay, as does anything younger than
+// BackupMaxAge, so a backup written at this start is never a candidate.
+func PruneBackups(path string, now time.Time) (removed int, bytes int64, err error) {
 	backups, err := listPolicyBackups(path)
 	if err != nil {
 		return 0, 0, err
 	}
 	var errs []error
 	for i, b := range backups {
-		if i < policyBackupKeep || now.Sub(b.stamp) <= policyBackupMaxAge {
+		if i < BackupKeep || now.Sub(b.stamp) <= BackupMaxAge {
 			continue
 		}
 		if rmErr := os.Remove(b.path); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {

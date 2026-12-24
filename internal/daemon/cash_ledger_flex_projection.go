@@ -23,7 +23,7 @@ var flexCashProjectionCoverageGaps = []string{
 // attachFlexCashProjections makes optional historical settlement evidence
 // useful without converting missing activity into cash authority. This adapter
 // deliberately has no complete-coverage witness: no estimate enters Ledger.
-func (e *proposalEngine) attachFlexCashProjections(ctx context.Context, bucket *protectionCashSweepPolicy, acct *rpc.AccountResult, scope stateio.BrokerScope, in *cashSweepInput) {
+func (e *proposalEngine) attachFlexCashProjections(ctx context.Context, bucket *CashSweep, acct *rpc.AccountResult, scope stateio.BrokerScope, in *cashSweepInput) {
 	if e == nil || e.server == nil || in == nil || in.LedgerReason != "" || ctx.Err() != nil {
 		return
 	}
@@ -161,7 +161,7 @@ func flexCashProjectionEvidence(p *rpc.CashSweepSettlementProjection) []string {
 
 // cashSweepKeepOrZero is ccy's written keep_cash, 0 while none is written
 // (the currency then holds at needs_your_number).
-func cashSweepKeepOrZero(bucket *protectionCashSweepPolicy, ccy string) float64 {
-	keep, _ := bucket.keepCash(ccy)
+func cashSweepKeepOrZero(bucket *CashSweep, ccy string) float64 {
+	keep, _ := bucket.KeepCashFor(ccy)
 	return keep
 }

@@ -264,7 +264,7 @@ func (e *proposalEngine) unitExitProposals(ctx context.Context, in proposalBookI
 // closing it is worth at the legs' own quotes, and which rule applies.
 type optionUnitExit struct {
 	unit        optionExitUnit
-	cfg         protectionTrailOptionPolicy
+	cfg         TrailOption
 	lossExitPct float64
 	// blockers are what keeps the unit from being judged or closed, in the
 	// order found. Once a stage found one, the later stages look for no more.

@@ -386,9 +386,9 @@ func cashInterestCreditSide(rates *rpc.CashInterestRates, ccy string) *rpc.CashI
 
 // cashInterestWords is one line about a side for a row's details.
 func cashInterestWords(side *rpc.CashInterestSide, ccy string) string {
-	rate, reason := cashInterestRate(side, ccy)
+	rate, reason := UsableCashRate(side, ccy)
 	if rate == nil {
 		return "cash rate unavailable: " + reason
 	}
-	return fmt.Sprintf("cash rate %s a year (broker, tier %s, value date %s)", policyCheckPct(*rate), side.Tier, side.ValueDate)
+	return fmt.Sprintf("cash rate %s a year (broker, tier %s, value date %s)", PercentText(*rate), side.Tier, side.ValueDate)
 }

@@ -68,7 +68,7 @@ var structSources = []structSource{
 	},
 	{
 		Path:    "internal/daemon/protection_policy.go",
-		Root:    "protectionPolicy",
+		Root:    "Protection",
 		Heading: "Protection policy file",
 		Intro: "Loaded from the path in `[auto_trade].policy_file` (default `~/.config/ibkr/policies/protection-policy.toml`). " +
 			"The installer and each daemon start write it from Canary's defaults when it is missing (`canary policy default protection` prints the same file), headed `Canary defaults, not yet reviewed`; automatic submission and the budget governor's caps are commented placeholders for your decision. An existing file gains the keys a release adds at the next daemon start, after an exact backup; `canary policy ensure --dry-run` previews the change. " +
@@ -88,7 +88,7 @@ var structSources = []structSource{
 	},
 	{
 		Path:    "internal/daemon/opportunity_policy.go",
-		Root:    "opportunityPolicy",
+		Root:    "Opportunity",
 		Heading: "Opportunity policy file",
 		Intro: "Loaded from the path in `[opportunities].policy_file` (default `~/.config/ibkr/policies/opportunity-policy.toml`). " +
 			"Same envelope, reload discipline and materialization as the protection policy, except that valid `[add]` picker-band edits apply on reload without a higher `policy_version`; `canary policy default opportunity` prints Canary's defaults. " +
@@ -245,7 +245,7 @@ func parseStructRows(path, root string) ([]tomlField, error) {
 			full := commentText(f.Doc)
 			help := strings.TrimPrefix(full, f.Names[0].Name+" ")
 			doc := firstSentence(full)
-			if root == "RulebookPolicy" || root == "opportunityPolicy" {
+			if root == "RulebookPolicy" || root == "Opportunity" {
 				doc = full
 			}
 			rows = append(rows, tomlField{
@@ -686,9 +686,9 @@ func renderPolicyHelp(tables [][]tomlField) string {
 		switch source.Root {
 		case "RulebookPolicy":
 			name = "rulebookPolicyHelp"
-		case "opportunityPolicy":
+		case "Opportunity":
 			name = "opportunityPolicyHelp"
-		case "protectionPolicy":
+		case "Protection":
 			name = "protectionPolicyHelp"
 		case "Config":
 			name, prefix = "tradingConfigHelp", "trading."

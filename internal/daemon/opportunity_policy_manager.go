@@ -22,7 +22,7 @@ type opportunityPolicyManager struct {
 	hotReload       bool
 	reloadInterval  time.Duration
 	now             func() time.Time
-	active          opportunityPolicy
+	active          Opportunity
 	status          rpc.OpportunityPolicyStatus
 	lastFingerprint rpc.Fingerprint
 	// fileAdopted says the policy in force came from a valid read of the
@@ -74,9 +74,9 @@ func (m *opportunityPolicyManager) Run(ctx context.Context, logf func(string, ..
 	}
 }
 
-func (m *opportunityPolicyManager) Active() (opportunityPolicy, rpc.OpportunityPolicyStatus) {
+func (m *opportunityPolicyManager) Active() (Opportunity, rpc.OpportunityPolicyStatus) {
 	if m == nil {
-		p := defaultOpportunityPolicy()
+		p := DefaultOpportunity()
 		return p, opportunityPolicyStatus(p, rpc.OpportunityPolicyStatusDefault, "", "", time.Now().UTC())
 	}
 	m.mu.Lock()
@@ -102,8 +102,8 @@ func (m *opportunityPolicyManager) reload() {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		if m.active.PolicyID == "" {
-			m.active = defaultOpportunityPolicy()
-			m.lastFingerprint = fingerprintOpportunityPolicy(m.active)
+			m.active = DefaultOpportunity()
+			m.lastFingerprint = OpportunityFingerprint(m.active)
 		}
 		st := opportunityPolicyStatus(m.active, rpc.OpportunityPolicyStatusError, source, err.Error(), now)
 		st.Path = m.path
@@ -111,7 +111,7 @@ func (m *opportunityPolicyManager) reload() {
 		m.status = st
 		return
 	}
-	fp := fingerprintOpportunityPolicy(policy)
+	fp := OpportunityFingerprint(policy)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -142,7 +142,7 @@ func (m *opportunityPolicyManager) reload() {
 		st.Review = review
 		m.status = st
 		m.lastFingerprint = fp
-	case policy.PolicyVersion == m.active.PolicyVersion && sameEffectivePolicy(effectiveOpportunityPolicy(policy), effectiveOpportunityPolicy(m.active)):
+	case policy.PolicyVersion == m.active.PolicyVersion && SameEffective(EffectiveOpportunityFingerprint(policy), EffectiveOpportunityFingerprint(m.active)):
 		m.active, m.lastFingerprint = policy, fp
 		st := opportunityPolicyStatus(m.active, m.status.Status, source, "", now)
 		if st.Status == "" || st.Status == rpc.OpportunityPolicyStatusDrift || st.Status == rpc.OpportunityPolicyStatusError {
@@ -158,37 +158,37 @@ func (m *opportunityPolicyManager) reload() {
 	}
 }
 
-func (m *opportunityPolicyManager) loadPolicy() (opportunityPolicy, string, string, error) {
+func (m *opportunityPolicyManager) loadPolicy() (Opportunity, string, string, error) {
 	if m == nil || strings.TrimSpace(m.path) == "" {
-		p := defaultOpportunityPolicy()
-		return p, "embedded-default", "", validateOpportunityPolicy(p)
+		p := DefaultOpportunity()
+		return p, "embedded-default", "", ValidateOpportunity(p)
 	}
 	data, err := os.ReadFile(m.path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			p := defaultOpportunityPolicy()
-			return p, "embedded-default", "", validateOpportunityPolicy(p)
+			p := DefaultOpportunity()
+			return p, "embedded-default", "", ValidateOpportunity(p)
 		}
-		return opportunityPolicy{}, "file", "", fmt.Errorf("read opportunity policy %s: %w", m.path, err)
+		return Opportunity{}, "file", "", fmt.Errorf("read opportunity policy %s: %w", m.path, err)
 	}
-	p, err := parseOpportunityPolicy(data)
+	p, err := ParseOpportunity(data)
 	if err != nil {
-		return opportunityPolicy{}, "file", "", fmt.Errorf("opportunity policy %s: %w", m.path, err)
+		return Opportunity{}, "file", "", fmt.Errorf("opportunity policy %s: %w", m.path, err)
 	}
-	return p, "file", policyFileReview(data), nil
+	return p, "file", FileReview(data), nil
 }
 
-func opportunityPolicyStatus(p opportunityPolicy, status, source, message string, at time.Time) rpc.OpportunityPolicyStatus {
-	fp := fingerprintOpportunityPolicy(p)
+func opportunityPolicyStatus(p Opportunity, status, source, message string, at time.Time) rpc.OpportunityPolicyStatus {
+	fp := OpportunityFingerprint(p)
 	st := rpc.OpportunityPolicyStatus{
-		Kind:                 opportunityPolicyKind,
+		Kind:                 OpportunityKind,
 		Status:               status,
 		PolicyID:             p.PolicyID,
 		PolicyVersion:        p.PolicyVersion,
 		Profile:              p.Profile,
 		Fingerprint:          fp,
-		EffectiveFingerprint: effectiveOpportunityPolicy(p),
-		Diagnostics:          p.diagnostics,
+		EffectiveFingerprint: EffectiveOpportunityFingerprint(p),
+		Diagnostics:          p.Diagnostics(),
 		Source:               source,
 		LoadedAt:             at,
 		LastCheckedAt:        at,
@@ -202,7 +202,7 @@ func opportunityPolicyStatus(p opportunityPolicy, status, source, message string
 		}}
 	}
 	if st.Message == "" {
-		st.Message = policyDiagnosticsMessage(p.diagnostics)
+		st.Message = policyDiagnosticsMessage(p.Diagnostics())
 	}
 	return st
 }

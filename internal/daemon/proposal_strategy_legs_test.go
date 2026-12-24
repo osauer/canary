@@ -71,7 +71,7 @@ func strategyLegBlocked(p rpc.TradeProposal) bool {
 // order for one of its legs.
 func TestNoProposalSellsOneLegOfAHeldStrategy(t *testing.T) {
 	engine := &proposalEngine{server: withTestOrderLimits(&Server{})}
-	policy := defaultProtectionPolicy()
+	policy := DefaultProtection()
 	policy.Buckets.RiskReduction.MaxOrderNotional = 1e9
 	_, status := (*protectionPolicyManager)(nil).Active()
 	acct, pos, spread := strategyLegBook(t)
@@ -159,7 +159,7 @@ func TestEveryBucketHoldsAStrategyLeg(t *testing.T) {
 	// A contract outside every strategy keeps its row as it was.
 	free := row(rpc.TradeProposalBucketThetaHygiene, rpc.OrderActionSell, hedgeTrimCalls, 200)
 	rows = append(rows, free)
-	holdStrategyLegs(rows, pos, defaultProtectionPolicy(), time.Time{})
+	holdStrategyLegs(rows, pos, DefaultProtection(), time.Time{})
 	for _, p := range rows[:len(rows)-1] {
 		if !strategyLegBlocked(p) {
 			t.Errorf("%s %s of a spread leg stayed sendable: state %s", p.Bucket, p.Action, p.State)
@@ -175,7 +175,7 @@ func TestEveryBucketHoldsAStrategyLeg(t *testing.T) {
 		Legs:  []rpc.PositionStrategyLeg{{Contract: rpc.ContractParams{ConID: hedgeTrimCalls}, Quantity: -2, Ratio: -1}},
 		Stock: &rpc.PositionStrategyLeg{Contract: rpc.ContractParams{ConID: 77, SecType: "STK"}, Quantity: 200, Ratio: 100}}}}
 	call := []rpc.TradeProposal{row(rpc.TradeProposalBucketThetaHygiene, rpc.OrderActionBuy, hedgeTrimCalls, 200)}
-	holdStrategyLegs(call, covered, defaultProtectionPolicy(), time.Time{})
+	holdStrategyLegs(call, covered, DefaultProtection(), time.Time{})
 	if call[0].State != rpc.TradeProposalStateGenerated || len(call[0].Blockers) != 0 {
 		t.Fatalf("a covered call's call was held as a strategy leg: %+v", call[0].Blockers)
 	}
@@ -201,7 +201,7 @@ func TestEveryBucketHoldsAStrategyLeg(t *testing.T) {
 // the caps allowed, sold more protection than the band top asked for.
 func TestUnitTrimOfTwoPutLinesIsOneRowInsideThePlan(t *testing.T) {
 	engine := &proposalEngine{server: &Server{}}
-	policy := defaultProtectionPolicy()
+	policy := DefaultProtection()
 	policy.Buckets.RiskReduction.MaxOrderNotional = 1e9
 	_, status := (*protectionPolicyManager)(nil).Active()
 	acct, pos := hedgeTrimBook(30000)

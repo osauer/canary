@@ -253,7 +253,7 @@ func TestOwnerQueueBuyAndAddUseFreshCapacity(t *testing.T) {
 					copy := in
 					copy.Requested = p.Quantity
 					copy.Price = p.LimitPrice
-					return stockAddEvidence{input: copy, contract: p.Contract, review: rpc.AddReview{PolicyFingerprint: s.policies.riskPolicies.active.FingerprintKey(), RulebookFingerprint: in.Rulebook.FingerprintKey(), CashPolicyFingerprint: fingerprintProtectionPolicy(s.policies.protectionPolicies.active).Key, AsOf: s.orderNow()}}, nil
+					return stockAddEvidence{input: copy, contract: p.Contract, review: rpc.AddReview{PolicyFingerprint: s.policies.riskPolicies.active.FingerprintKey(), RulebookFingerprint: in.Rulebook.FingerprintKey(), CashPolicyFingerprint: ProtectionFingerprint(s.policies.protectionPolicies.active).Key, AsOf: s.orderNow()}}, nil
 				}
 				s.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 					return stockAddTestWhatIf(5), nil

@@ -87,7 +87,7 @@ func liveTrendTarget(t *testing.T, srv *Server) *rpc.StrategyTargetResult {
 // bucket and every other entry's status.
 func strategyGeneration(t *testing.T, srv *Server, engine *proposalEngine, pos *rpc.PositionsResult) (coreRows, entryRows []rpc.TradeProposal, st []rpc.TradeProposalCoreStatus) {
 	t.Helper()
-	rows, _, _, _, _, _, st := engine.generateBookWithStrategies(t.Context(), defaultProtectionPolicy(), rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, srv.currentBrokerStateScope(), srv.now())
+	rows, _, _, _, _, _, st := engine.generateBookWithStrategies(t.Context(), DefaultProtection(), rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, srv.currentBrokerStateScope(), srv.now())
 	for _, p := range rows {
 		switch p.Bucket {
 		case rpc.TradeProposalBucketCoreRebalance:

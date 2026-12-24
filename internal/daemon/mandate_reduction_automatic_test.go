@@ -273,12 +273,12 @@ func TestMandateReductionIsAClosedPreAuthorisableBucket(t *testing.T) {
 	if !validPreAuthorisedBucket(rpc.PreAuthorisedBucketMandateReduction) || validPreAuthorisedBucket("mandate_reductions") {
 		t.Fatal("vocabulary")
 	}
-	if defaultProtectionPolicy().preAuthorised(rpc.PreAuthorisedBucketMandateReduction) {
+	if DefaultProtection().PreAuthorises(rpc.PreAuthorisedBucketMandateReduction) {
 		t.Fatal("the embedded default pre-authorises the mandate reduction")
 	}
 	m := writePreAuthPolicy(t, preAuthPolicyTOML(automaticMandateAuthority, 1))
 	read, err := m.loadPolicy()
-	if err != nil || !read.policy.preAuthorised(rpc.PreAuthorisedBucketMandateReduction) || read.policy.preAuthorised(rpc.PreAuthorisedBucketBudgetReduction) {
+	if err != nil || !read.policy.PreAuthorises(rpc.PreAuthorisedBucketMandateReduction) || read.policy.PreAuthorises(rpc.PreAuthorisedBucketBudgetReduction) {
 		t.Fatalf("parsed %+v err %v", read.policy.Authority, err)
 	}
 	if got := automaticBucketFor(rpc.TradeProposal{Bucket: rpc.TradeProposalBucketMandateReduction}); got != rpc.PreAuthorisedBucketMandateReduction {

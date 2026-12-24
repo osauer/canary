@@ -57,7 +57,7 @@ func hedgeTrimBook(long float64) (*rpc.AccountResult, *rpc.PositionsResult) {
 // to hedges" still stand for every unattended sale).
 func TestHedgeTrimOffersTheSaleBackToTheBandTop(t *testing.T) {
 	engine := &proposalEngine{server: &Server{}}
-	policy := defaultProtectionPolicy()
+	policy := DefaultProtection()
 	policy.Buckets.RiskReduction.MaxOrderNotional = 1e9
 	_, status := (*protectionPolicyManager)(nil).Active()
 	trims := func(long float64, edit func(*rpc.PositionsResult)) []rpc.TradeProposal {
@@ -131,7 +131,7 @@ func TestHedgeTrimOffersTheSaleBackToTheBandTop(t *testing.T) {
 // protection.
 func TestHedgeTrimRowsFollowTheOrderGate(t *testing.T) {
 	pol := risk.DefaultRulebookPolicy()
-	policy := defaultProtectionPolicy()
+	policy := DefaultProtection()
 	_, status := (*protectionPolicyManager)(nil).Active()
 	_, pos := hedgeTrimBook(50000)
 	hedge := pol.HedgeSymbols[0]

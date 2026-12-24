@@ -32,12 +32,12 @@ func optionExitTestRow() rpc.PositionView {
 	}
 }
 
-func enabledOptionExitPolicy() protectionPolicy {
-	pol := defaultProtectionPolicy()
+func enabledOptionExitPolicy() Protection {
+	pol := DefaultProtection()
 	pol.PolicyVersion = 5
 	pol.Buckets.TrailingStop.Options.Enabled = true
 	pol.Buckets.TrailingStop.Options.limitOffsetExplicit = true
-	pol.Buckets.TrailingStop.Options.DirectionalIntents = []protectionOptionDirectionalIntent{{
+	pol.Buckets.TrailingStop.Options.DirectionalIntents = []DirectionalIntent{{
 		ConID: 42, Reason: "standalone directional option",
 		ApprovedAt: optionExitTestTime().Add(-time.Hour), ExpiresAt: optionExitTestTime().Add(24 * time.Hour),
 	}}
@@ -164,27 +164,27 @@ func TestOptionExitProposalApprovedLossIsPatientLimit(t *testing.T) {
 
 func TestValidateOptionExitPolicyRequiresExactSortedIntentAndDAY(t *testing.T) {
 	pol := enabledOptionExitPolicy()
-	if err := validateProtectionPolicy(pol); err != nil {
+	if err := ValidateProtection(pol); err != nil {
 		t.Fatalf("approved policy: %v", err)
 	}
 
-	pol.Buckets.TrailingStop.Options.DirectionalIntents = []protectionOptionDirectionalIntent{
+	pol.Buckets.TrailingStop.Options.DirectionalIntents = []DirectionalIntent{
 		{ConID: 42, Reason: "first", ApprovedAt: optionExitTestTime().Add(-time.Hour), ExpiresAt: optionExitTestTime().Add(time.Hour)},
 		{ConID: 41, Reason: "second", ApprovedAt: optionExitTestTime().Add(-time.Hour), ExpiresAt: optionExitTestTime().Add(time.Hour)},
 	}
-	if err := validateProtectionPolicy(pol); err == nil {
+	if err := ValidateProtection(pol); err == nil {
 		t.Fatal("expected unsorted exact-contract intent to fail")
 	}
 
 	pol = enabledOptionExitPolicy()
 	pol.Buckets.TrailingStop.Options.TIF = rpc.OrderTIFGTC
-	if err := validateProtectionPolicy(pol); err == nil {
+	if err := ValidateProtection(pol); err == nil {
 		t.Fatal("expected option GTC trail to fail")
 	}
 
 	pol = enabledOptionExitPolicy()
 	pol.Buckets.TrailingStop.Options.OrderType = rpc.OrderTypeTRAIL
-	if err := validateProtectionPolicy(pol); err == nil {
+	if err := ValidateProtection(pol); err == nil {
 		t.Fatal("expected option TRAIL market trigger to fail")
 	}
 }
@@ -192,7 +192,7 @@ func TestValidateOptionExitPolicyRequiresExactSortedIntentAndDAY(t *testing.T) {
 func TestValidateOptionExitPolicyRefusesImplicitLimitOffsetOnActivation(t *testing.T) {
 	pol := enabledOptionExitPolicy()
 	pol.Buckets.TrailingStop.Options.limitOffsetExplicit = false
-	if err := validateProtectionPolicy(pol); err == nil {
+	if err := ValidateProtection(pol); err == nil {
 		t.Fatal("enabled option exits inherited an unapproved dormant limit offset")
 	}
 }
@@ -210,7 +210,7 @@ func TestValidateOptionExitPolicyRejectsTOMLNonFiniteValues(t *testing.T) {
 		}
 		pol := enabledOptionExitPolicy()
 		pol.Buckets.TrailingStop.Options.ProfitArmGainPct = fixture.Value
-		if err := validateProtectionPolicy(pol); err == nil {
+		if err := ValidateProtection(pol); err == nil {
 			t.Fatalf("policy accepted %q", raw)
 		}
 	}

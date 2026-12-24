@@ -58,7 +58,7 @@ isins = ["DE0000000017", "DE0000000025", "DE0000000033", "DE0000000041", "DE0000
 	settings.Trading.Limits.MaxNotional = rpc.SettingsFloat{Value: 5000, Source: rpc.SettingsSourcePolicy, Access: "read"}
 	limits := risk.ConstitutionLimits(nil)
 	return rpc.RiskPolicyResult{Status: "absent", Limits: limits, Files: files,
-		Effective: daemon.PolicyEffectiveFromFiles(cfg, files, limits, settings)}
+		Effective: daemon.EffectiveViewFromFiles(cfg, files, limits, settings)}
 }
 
 func runPolicyShowFor(t *testing.T, res rpc.RiskPolicyResult, args ...string) string {

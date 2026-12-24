@@ -119,7 +119,7 @@ type mandateReductionInput struct {
 // resolveMandateInput honours the test seam, else reads the daemon's own
 // verdict cache, order caps and working orders; the standing rows, the
 // episode and the ignore check come from the engine unless the seam set them.
-func (e *proposalEngine) resolveMandateInput(ctx context.Context, policy protectionPolicy, pos *rpc.PositionsResult, scope stateio.BrokerScope, now time.Time) mandateReductionInput {
+func (e *proposalEngine) resolveMandateInput(ctx context.Context, policy Protection, pos *rpc.PositionsResult, scope stateio.BrokerScope, now time.Time) mandateReductionInput {
 	var in mandateReductionInput
 	if e != nil && e.mandateInput != nil {
 		in = e.mandateInput(now)
@@ -140,7 +140,7 @@ func (e *proposalEngine) resolveMandateInput(ctx context.Context, policy protect
 // mandateReductionInput reads the kept verdict for the policy in force, the
 // order caps and the broker's working orders. A daemon without the
 // risk-policy manager reads inactive.
-func (e *proposalEngine) mandateReductionInput(ctx context.Context, policy protectionPolicy, pos *rpc.PositionsResult, scope stateio.BrokerScope) mandateReductionInput {
+func (e *proposalEngine) mandateReductionInput(ctx context.Context, policy Protection, pos *rpc.PositionsResult, scope stateio.BrokerScope) mandateReductionInput {
 	in := mandateReductionInput{MaxOrderNotional: policy.Buckets.RiskReduction.MaxOrderNotional}
 	if e == nil || e.server == nil || e.server.policies.riskPolicies == nil {
 		return in
@@ -277,7 +277,7 @@ type mandateBatch struct {
 // held, and withdraws them once the risk is back within budget. It returns
 // no status while the constitution carries no [mandate]: nothing changes
 // anywhere.
-func (e *proposalEngine) mandateReductionProposals(policy protectionPolicy, status rpc.ProtectionPolicyStatus, in mandateReductionInput, acct *rpc.AccountResult, pos *rpc.PositionsResult, sources rpc.TradeProposalSourceFingerprints, marketEvents *rpc.MarketEventsResult, now time.Time) ([]rpc.TradeProposal, *rpc.TradeProposalMandateStatus) {
+func (e *proposalEngine) mandateReductionProposals(policy Protection, status rpc.ProtectionPolicyStatus, in mandateReductionInput, acct *rpc.AccountResult, pos *rpc.PositionsResult, sources rpc.TradeProposalSourceFingerprints, marketEvents *rpc.MarketEventsResult, now time.Time) ([]rpc.TradeProposal, *rpc.TradeProposalMandateStatus) {
 	if !in.Active || pos == nil {
 		return nil, nil
 	}
@@ -330,7 +330,7 @@ func (e *proposalEngine) mandateReductionProposals(policy protectionPolicy, stat
 // the status it fills in, the verdict it acts on and the batch it sized.
 type mandateReductionPass struct {
 	engine       *proposalEngine
-	policy       protectionPolicy
+	policy       Protection
 	status       rpc.ProtectionPolicyStatus
 	in           mandateReductionInput
 	acct         *rpc.AccountResult
@@ -701,7 +701,7 @@ func mandateHedgeExcess(book mandate.Input, leg mandate.Leg, held int) (int, flo
 // mandateHedgeCloseRow is the buy-back as a row of the batch: same bucket and
 // veto as a cut, rank 0 so it keeps its own clock, neither waiting behind the
 // cuts nor holding them (mandateWaitsForBetterRank).
-func (e *proposalEngine) mandateHedgeCloseRow(policy protectionPolicy, status rpc.ProtectionPolicyStatus, sources rpc.TradeProposalSourceFingerprints, now time.Time, in mandateReductionInput, st *rpc.TradeProposalMandateStatus, batch mandateBatch, c mandateHedgeClose, ccy string) rpc.TradeProposal {
+func (e *proposalEngine) mandateHedgeCloseRow(policy Protection, status rpc.ProtectionPolicyStatus, sources rpc.TradeProposalSourceFingerprints, now time.Time, in mandateReductionInput, st *rpc.TradeProposalMandateStatus, batch mandateBatch, c mandateHedgeClose, ccy string) rpc.TradeProposal {
 	v := in.Result.Verdict
 	effect := rpc.OrderPositionEffectReduce
 	if c.qty == c.full {
@@ -833,7 +833,7 @@ func mandateStandingRows(previous []rpc.TradeProposal) []rpc.TradeProposal {
 // effect (so its revision and its veto window stand) and says why it waits.
 // A row whose position moved since it was sized is dropped; a fresh verdict
 // sizes again. Without a standing batch nothing is proposed.
-func (e *proposalEngine) mandateHeldRows(policy protectionPolicy, status rpc.ProtectionPolicyStatus, standing []rpc.TradeProposal, acct *rpc.AccountResult, pos *rpc.PositionsResult, sources rpc.TradeProposalSourceFingerprints, marketEvents *rpc.MarketEventsResult, now time.Time, st *rpc.TradeProposalMandateStatus, why string) ([]rpc.TradeProposal, *rpc.TradeProposalMandateStatus) {
+func (e *proposalEngine) mandateHeldRows(policy Protection, status rpc.ProtectionPolicyStatus, standing []rpc.TradeProposal, acct *rpc.AccountResult, pos *rpc.PositionsResult, sources rpc.TradeProposalSourceFingerprints, marketEvents *rpc.MarketEventsResult, now time.Time, st *rpc.TradeProposalMandateStatus, why string) ([]rpc.TradeProposal, *rpc.TradeProposalMandateStatus) {
 	if len(standing) == 0 {
 		return nil, st
 	}
@@ -961,7 +961,7 @@ func mandateMergedLegs(legs []mandate.Leg) []mandate.Leg {
 // (netting would hold the row for as long as it works). leftOut names what
 // was left out and why; covered names each covered position the batch
 // leaves to the owner.
-func (e *proposalEngine) mandateCandidates(policy protectionPolicy, in mandateReductionInput, pos *rpc.PositionsResult, now time.Time) (map[string]*mandateCut, []string, []string) {
+func (e *proposalEngine) mandateCandidates(policy Protection, in mandateReductionInput, pos *rpc.PositionsResult, now time.Time) (map[string]*mandateCut, []string, []string) {
 	rows := mandatePositionRows(pos)
 	cfg := policy.Buckets.TrailingStop.Options
 	unitLegs, ambiguous := optionExitStrategyScope(pos, directionalOptionIntents(cfg), now)

@@ -74,7 +74,7 @@ func TestMandateReductionUSSessionBlockSparesNonUSOptions(t *testing.T) {
 		// The verdict's book is the fixture's; only the row the reduction
 		// reads for the order changes its venue.
 		pos.Options[0].Currency, pos.Options[0].Exchange, pos.Options[0].Stale = tc.currency, tc.exchange, tc.stale
-		rows, st := (&proposalEngine{}).mandateReductionProposals(defaultProtectionPolicy(), rpc.ProtectionPolicyStatus{}, in, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, europeanMorning)
+		rows, st := (&proposalEngine{}).mandateReductionProposals(DefaultProtection(), rpc.ProtectionPolicyStatus{}, in, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, europeanMorning)
 		opt, ok := mandateRowFor(rows, 9005)
 		if !ok {
 			t.Fatalf("%s: no option row (status %+v)", tc.name, st)

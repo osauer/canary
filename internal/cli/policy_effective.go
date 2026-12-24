@@ -50,7 +50,7 @@ func policyEffectiveFor(ctx context.Context, env *Env, res *rpc.RiskPolicyResult
 	if err := rpc.Call(ctx, env.Conn, api.SettingsGet, rpc.NoParams{}, &got); err == nil {
 		settings = &got
 	}
-	return daemon.PolicyEffectiveFromFiles("", res.Files, res.Limits, settings)
+	return daemon.EffectiveViewFromFiles("", res.Files, res.Limits, settings)
 }
 
 // filterPolicyEffective keeps the sections, or the groups within them, that

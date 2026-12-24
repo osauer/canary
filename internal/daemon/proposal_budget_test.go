@@ -21,11 +21,11 @@ import (
 // bucket stays at the embedded default (disabled, no standing
 // classification), which is the state a desk that never enabled option exits
 // runs in — the governor must still find protection legs.
-func budgetTestPolicy(mode string, totalPct, perLinePct float64) protectionPolicy {
-	p := defaultProtectionPolicy()
+func budgetTestPolicy(mode string, totalPct, perLinePct float64) Protection {
+	p := DefaultProtection()
 	p.PolicyVersion = 9
 	p.Buckets.ThetaHygiene.Enabled, p.Buckets.RiskReduction.Enabled, p.Buckets.TrailingStop.Enabled = false, false, false
-	p.Buckets.BudgetReduction = &protectionBudgetPolicy{Enabled: true, Mode: mode, PremiumAtRiskPctOfRiskCapital: totalPct, PerLinePctOfRiskCapital: perLinePct, MaxOrderNotional: 1e9}
+	p.Buckets.BudgetReduction = &BudgetReduction{Enabled: true, Mode: mode, PremiumAtRiskPctOfRiskCapital: totalPct, PerLinePctOfRiskCapital: perLinePct, MaxOrderNotional: 1e9}
 	return p
 }
 
@@ -262,7 +262,7 @@ func TestBudgetReductionGatesNameWhyNothingIsGenerated(t *testing.T) {
 		t.Fatalf("breached block tier generated nothing: %+v", st)
 	}
 	// A disabled or absent bucket is silent: no rows, no status.
-	for _, disabled := range []*protectionBudgetPolicy{nil, {PremiumAtRiskPctOfRiskCapital: 40, PerLinePctOfRiskCapital: 15}} {
+	for _, disabled := range []*BudgetReduction{nil, {PremiumAtRiskPctOfRiskCapital: 40, PerLinePctOfRiskCapital: 15}} {
 		off := budgetTestPolicy(rpc.BudgetReductionModeActive, 20, 15)
 		off.Buckets.BudgetReduction = disabled
 		if rows, st := engine.budgetReductionProposals(off, rpc.ProtectionPolicyStatus{}, budgetLatchedInput(), nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now); rows != nil || st != nil {

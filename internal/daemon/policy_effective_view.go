@@ -15,19 +15,19 @@ func (s *Server) policyEffectiveView(files []rpc.PolicyFileStatus, limits []risk
 	if s == nil {
 		return nil
 	}
-	limits = append(slices.Clone(limits), orderCapInForceLimit(s.orderLimitsInForce("")))
-	in := policyEffectiveInputs{origin: "daemon", files: files, limits: limits}
-	in.rulebook, _ = s.activeRulebookPolicy()
+	limits = append(slices.Clone(limits), OrderCapInForceLimit(s.orderLimitsInForce("")))
+	in := EffectiveInputs{Origin: "daemon", Files: files, Limits: limits}
+	in.Rulebook, _ = s.activeRulebookPolicy()
 	if s.policies.protectionPolicies != nil {
 		p, _ := s.policies.protectionPolicies.Active()
-		in.protection = &p
+		in.Protection = &p
 	}
 	if s.policies.opportunityPolicies != nil {
 		p, _ := s.policies.opportunityPolicies.Active()
-		in.opportunity = &p
+		in.Opportunity = &p
 	}
 	if s.cfg != nil {
-		in.trading = s.cfg.Trading
+		in.Trading = s.cfg.Trading
 	}
 	health := s.statusHealthSnapshot()
 	settings := s.platformSettingsSnapshot(&platformSettingsObserved{
@@ -35,6 +35,6 @@ func (s *Server) policyEffectiveView(files []rpc.PolicyFileStatus, limits []risk
 		MarketDataReady: platformHealthMarketDataReady(health),
 		ObservedAt:      s.orderNow(),
 	})
-	in.settings = &settings
-	return buildPolicyEffectiveView(in)
+	in.Settings = &settings
+	return EffectiveView(in)
 }

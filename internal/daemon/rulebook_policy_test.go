@@ -39,7 +39,7 @@ func TestRulebookPolicyAbsentFileRunsTheBaseline(t *testing.T) {
 	m, _, journal := rulebookTestManager(t)
 	m.reload()
 	p, st := m.Active()
-	if st.Status != rpc.RulebookPolicyStatusDefault || st.Source != rulebookPolicySourceDefault || len(st.Overrides) != 0 ||
+	if st.Status != rpc.RulebookPolicyStatusDefault || st.Source != RulebookSourceDefault || len(st.Overrides) != 0 ||
 		p.FingerprintKey() != risk.DefaultRulebookPolicy().FingerprintKey() || len(*journal) != 1 {
 		t.Fatalf("absent file: %+v", st)
 	}
@@ -105,7 +105,7 @@ func TestRulebookPolicyBadOrRemovedFileKeepsThePolicyInForce(t *testing.T) {
 // refuses anything the daemon would refuse.
 func TestEditRulebookPolicyStartsFromTheTemplateAndRefusesInvalidValues(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "policies", "rulebook-policy.toml")
-	edit, err := EditRulebookPolicy(path, []string{"fx_exposure_watch_pct=70", "modes.winner_trim=track", "single_name_act_pct=40"}, nil, false)
+	edit, err := EditRulebook(path, []string{"fx_exposure_watch_pct=70", "modes.winner_trim=track", "single_name_act_pct=40"}, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,13 +117,13 @@ func TestEditRulebookPolicyStartsFromTheTemplateAndRefusesInvalidValues(t *testi
 		t.Fatalf("file mode %v err %v", info.Mode().Perm(), err)
 	}
 	before, _ := os.ReadFile(path)
-	read, err := parseRulebookPolicy(before)
-	if err != nil || len(read.missing) != 0 || policyFileReview(before) != "unreviewed" ||
+	read, err := ParseRulebook(before)
+	if err != nil || len(read.Missing) != 0 || FileReview(before) != "unreviewed" ||
 		!strings.Contains(string(before), "# Rule 1 — worst-case loss on one issuer") || !strings.Contains(string(before), "fx_exposure_watch_pct = 70") {
-		t.Fatalf("first edit did not start from the template: missing %v err %v\n%s", read.missing, err, before)
+		t.Fatalf("first edit did not start from the template: missing %v err %v\n%s", read.Missing, err, before)
 	}
 	for _, bad := range [][]string{{"fx_exposure_watch_pct=abc"}, {"no_such_key=1"}, {"option_line_act_pct=1"}, {"modes.fx_exposure=loud"}, {"runway_act_dte=2.5"}, {"regime_calm.premium_budget_watch_pct=40"}} {
-		if _, err := EditRulebookPolicy(path, bad, nil, false); err == nil {
+		if _, err := EditRulebook(path, bad, nil, false); err == nil {
 			t.Fatalf("%v accepted", bad)
 		}
 	}
@@ -135,7 +135,7 @@ func TestEditRulebookPolicyStartsFromTheTemplateAndRefusesInvalidValues(t *testi
 	if p, st := m.Active(); st.Status != rpc.RulebookPolicyStatusActive || p.FXExposureWatchPct != 70 || p.ModeFor(risk.RuleWinnerTrim) != risk.RuleModeTrack {
 		t.Fatalf("the daemon reads the edit differently: %+v", st)
 	}
-	edit, err = EditRulebookPolicy(path, nil, nil, true)
+	edit, err = EditRulebook(path, nil, nil, true)
 	if err != nil || len(edit.Differs) != 0 || edit.Version != risk.DefaultRulebookPolicy().Version+2 {
 		t.Fatalf("reset --all = %+v %v", edit, err)
 	}
@@ -171,7 +171,7 @@ winner_trim = "track"  # I like the reminder
 GroupA = ["AAA", "AAB"]
 `
 	writeRulebookTestFile(t, path, original)
-	edit, err := EditRulebookPolicy(path, []string{"single_name_watch_pct=28", "issuer_groups.GroupB=BBB,BBC"}, []string{"fx_exposure_watch_pct"}, false)
+	edit, err := EditRulebook(path, []string{"single_name_watch_pct=28", "issuer_groups.GroupB=BBB,BBC"}, []string{"fx_exposure_watch_pct"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +179,7 @@ GroupA = ["AAA", "AAB"]
 	want := strings.NewReplacer(
 		"policy_version = 7", "policy_version = 8",
 		"single_name_watch_pct = 25.0  # tighter than Canary's", "single_name_watch_pct = 28.0  # tighter than Canary's",
-		"fx_exposure_watch_pct = 50.0", "fx_exposure_watch_pct = "+tomlFloat(risk.DefaultRulebookPolicy().FXExposureWatchPct),
+		"fx_exposure_watch_pct = 50.0", "fx_exposure_watch_pct = "+TOMLFloat(risk.DefaultRulebookPolicy().FXExposureWatchPct),
 		`GroupA = ["AAA", "AAB"]`, `GroupA = ["AAA", "AAB"]`+"\n"+`GroupB = ["BBB", "BBC"]`,
 	).Replace(original)
 	if string(written) != want {
@@ -188,11 +188,11 @@ GroupA = ["AAA", "AAB"]
 	if edit.Version != 8 || len(edit.Changes) != 3 {
 		t.Fatalf("edit = %+v", edit)
 	}
-	read, err := parseRulebookPolicy(written)
-	if err != nil || read.policy.SingleNameWatchPct != 28 || read.policy.IssuerOf("BBC") != "GroupB" || read.policy.IssuerOf("AAB") != "GroupA" {
-		t.Fatalf("the daemon reads the edit differently: %+v %v", read.policy, err)
+	read, err := ParseRulebook(written)
+	if err != nil || read.Policy.SingleNameWatchPct != 28 || read.Policy.IssuerOf("BBC") != "GroupB" || read.Policy.IssuerOf("AAB") != "GroupA" {
+		t.Fatalf("the daemon reads the edit differently: %+v %v", read.Policy, err)
 	}
-	if _, err := EditRulebookPolicy(path, nil, []string{"issuer_groups.GroupB"}, false); err != nil {
+	if _, err := EditRulebook(path, nil, []string{"issuer_groups.GroupB"}, false); err != nil {
 		t.Fatal(err)
 	}
 	if again, _ := os.ReadFile(path); strings.Contains(string(again), "GroupB") || !strings.Contains(string(again), "# I like the reminder") {
@@ -210,7 +210,7 @@ GroupA = ["AAA", "AAB"]
 func TestBudgetRulebookBasisCutsThePremiumBudgetBackToWatch(t *testing.T) {
 	policy := budgetTestPolicy(rpc.BudgetReductionModeShadow, 0, 0)
 	policy.Buckets.BudgetReduction.Basis = rpc.BudgetBasisRulebook
-	if err := validateProtectionPolicy(policy); err != nil {
+	if err := ValidateProtection(policy); err != nil {
 		t.Fatal(err)
 	}
 	// budgetTestBook(): SPY 3×2,000 + TEST 1×1,000 (7,000 protection) +
@@ -322,11 +322,11 @@ func TestBudgetRulebookBasisCountsALosingLineAtItsPricePaid(t *testing.T) {
 func TestBudgetBasisRulebookRejectsDeclaredCaps(t *testing.T) {
 	policy := budgetTestPolicy(rpc.BudgetReductionModeShadow, 20, 15)
 	policy.Buckets.BudgetReduction.Basis = rpc.BudgetBasisRulebook
-	if err := validateProtectionPolicy(policy); err == nil {
+	if err := ValidateProtection(policy); err == nil {
 		t.Fatal("rulebook basis accepted declared-capital caps")
 	}
 	policy.Buckets.BudgetReduction.Basis = "equity"
-	if err := validateProtectionPolicy(policy); err == nil {
+	if err := ValidateProtection(policy); err == nil {
 		t.Fatal("unknown basis accepted")
 	}
 }
@@ -403,7 +403,7 @@ func TestEditRulebookPolicyRefusesAndRemovesTheRetiredKey(t *testing.T) {
 		"cash_reserve_min_pct=70":               "rule 3 is the premium budget",
 		"net_exposure_watch_pct=90":             "[regime_*] table",
 	} {
-		_, err := EditRulebookPolicy(path, []string{assignment}, nil, false)
+		_, err := EditRulebook(path, []string{assignment}, nil, false)
 		if err == nil || !strings.Contains(err.Error(), "retired") || !strings.Contains(err.Error(), why) {
 			t.Fatalf("set %s: %v", assignment, err)
 		}
@@ -411,7 +411,7 @@ func TestEditRulebookPolicyRefusesAndRemovesTheRetiredKey(t *testing.T) {
 	if after, _ := os.ReadFile(path); string(after) != string(before) {
 		t.Fatal("a refused set changed the file")
 	}
-	edit, err := EditRulebookPolicy(path, []string{"overhedge_multiple=1.5", "regime_confirmed.net_exposure_watch_pct=70"}, []string{"regime_calm.cash_sell_only_pct"}, false)
+	edit, err := EditRulebook(path, []string{"overhedge_multiple=1.5", "regime_confirmed.net_exposure_watch_pct=70"}, []string{"regime_calm.cash_sell_only_pct"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -430,7 +430,7 @@ func TestEditRulebookPolicyRefusesAndRemovesTheRetiredKey(t *testing.T) {
 	if removed != 4 {
 		t.Fatalf("changes do not report every retired key removed: %+v", edit.Changes)
 	}
-	if _, err := EditRulebookPolicy(path, []string{"overhedge_multiple=0.5"}, nil, false); err == nil {
+	if _, err := EditRulebook(path, []string{"overhedge_multiple=0.5"}, nil, false); err == nil {
 		t.Fatal("an over-hedge multiple below 1 was accepted")
 	}
 	m := newRulebookPolicyManager(path, time.Minute, time.Now)
@@ -447,10 +447,10 @@ func TestDefaultRulebookPolicyTOMLCarriesNoRetiredKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	read, err := parseRulebookPolicy(data)
-	if err != nil || strings.Contains(string(data), "cash_sell_only_pct") || strings.Contains(string(data), "cash_reserve_min_pct") || len(read.retired) != 0 ||
-		read.policy.FingerprintKey() != risk.DefaultRulebookPolicy().FingerprintKey() || !strings.Contains(string(data), "overhedge_multiple = 2.0") {
-		t.Fatalf("default file: err %v retired %v\n%s", err, read.retired, data)
+	read, err := ParseRulebook(data)
+	if err != nil || strings.Contains(string(data), "cash_sell_only_pct") || strings.Contains(string(data), "cash_reserve_min_pct") || len(read.Retired) != 0 ||
+		read.Policy.FingerprintKey() != risk.DefaultRulebookPolicy().FingerprintKey() || !strings.Contains(string(data), "overhedge_multiple = 2.0") {
+		t.Fatalf("default file: err %v retired %v\n%s", err, read.Retired, data)
 	}
 	// The premium budget sits beside rule 4's time value budget in every
 	// regime table, and rule 15's bands follow the protection band.

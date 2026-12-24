@@ -91,7 +91,7 @@ func cashPolicyTestBook() cashPolicyBook {
 			{Currency: "EUR", Type: "IBKR Credit Interest", Tier: "2", ValueDate: time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC), Threshold: new(10000.0), Principal: new(50000.0), RatePct: new(1.4), Interest: new(1.92), Side: cashInterestSideCredit, GeneratedAt: cashPolicyTestNow.Add(-6 * time.Hour)},
 		},
 		tiersSeen: true, tiersReadAt: cashPolicyTestNow.Add(-time.Hour),
-		check: &PolicyCheckBook{BaseCurrency: "EUR", NetLiquidation: 200000, AsOf: cashPolicyTestNow,
+		check: &CheckBook{BaseCurrency: "EUR", NetLiquidation: 200000, AsOf: cashPolicyTestNow,
 			Cash: map[string]float64{"EUR": 60000, "USD": -20000}, FXToBase: map[string]float64{"EUR": 1, "USD": 0.8}}}
 }
 
@@ -343,7 +343,7 @@ func TestCashPolicySaveWritesOnlyTheChangedLinesWithProvenanceAndBackup(t *testi
 	if after != want {
 		t.Fatalf("file after save:\n%s\nwant:\n%s", after, want)
 	}
-	p, _, err := parseProtectionPolicy([]byte(after))
+	p, _, err := ParseProtection([]byte(after))
 	if err != nil || *p.Cash.Leveling.TriggerBase != 5000 || p.Cash.Sweep.MaxOrderNotional != 80000 || *p.Cash.Sweep.OrderStepBase != 500 || p.PolicyVersion != 15 {
 		t.Fatalf("saved file reads %+v %v", p.Cash, err)
 	}
@@ -387,7 +387,7 @@ func TestCashPolicyResetWritesCanaryDefaultsAndLeavesSwitchesAndEntries(t *testi
 	if out.SavedVersion != 15 {
 		t.Fatalf("result %+v", out)
 	}
-	p, _, err := parseProtectionPolicy([]byte(readFile(t, path)))
+	p, _, err := ParseProtection([]byte(readFile(t, path)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -563,7 +563,7 @@ func TestCashPolicyLegacyLayoutIsReadAndWrittenInPlace(t *testing.T) {
 			t.Fatalf("legacy save lacks %q:\n%s", want, text)
 		}
 	}
-	p, _, err := parseProtectionPolicy([]byte(text))
+	p, _, err := ParseProtection([]byte(text))
 	if err != nil || p.Cash.Sweep.MaxOrderNotional != 15000 || *p.Cash.Sweep.Currency["USD"].KeepCash != 3000 || p.Cash.Sweep.Enabled {
 		t.Fatalf("legacy save reads %+v %v", p.Cash.Sweep, err)
 	}
@@ -829,7 +829,7 @@ func TestCashPolicyNewTablesRemovalsAndDeliberateCarry(t *testing.T) {
 	if !strings.Contains(text, "deliberate_carry = false  # set in Desk") || strings.Count(text, "[cash.leveling.currency.USD]") != 1 {
 		t.Fatalf("untick:\n%s", text)
 	}
-	if p, _, err := parseProtectionPolicy([]byte(text)); err != nil || p.PolicyVersion != 16 {
+	if p, _, err := ParseProtection([]byte(text)); err != nil || p.PolicyVersion != 16 {
 		t.Fatalf("after two saves %v %v", p.PolicyVersion, err)
 	}
 }
@@ -856,8 +856,8 @@ func TestCashPolicySwitchingTheSweepOnWritesItsTable(t *testing.T) {
 	if _, err := cashPolicyApply(s, check.Terms, check.Digest, "desk-sweep-on", cashPolicyConfirmation(), ""); err != nil {
 		t.Fatal(err)
 	}
-	p, _, err := parseProtectionPolicy([]byte(readFile(t, path)))
-	if err != nil || !p.Cash.Sweep.enabled() || len(p.Cash.Sweep.missingNumbers()) != 0 || p.Cash.Sweep.effectiveMode() != rpc.CashSweepModeShadow {
+	p, _, err := ParseProtection([]byte(readFile(t, path)))
+	if err != nil || !p.Cash.Sweep.On() || len(p.Cash.Sweep.MissingNumbers()) != 0 || p.Cash.Sweep.EffectiveMode() != rpc.CashSweepModeShadow {
 		t.Fatalf("switched-on sweep %+v %v", p.Cash.Sweep, err)
 	}
 	if !strings.Contains(readFile(t, path), "payback_days = 30\n\n[cash.sweep]\nenabled = true  # set in Desk") {
@@ -999,12 +999,12 @@ func TestCashPolicyWritesAFileAheadOfThePolicyInForce(t *testing.T) {
 }
 
 func TestCashPolicyTOMLDocAddsTablesAfterTheirFamily(t *testing.T) {
-	doc := parseTOMLDoc([]byte("a = 1\n\n[cash]\npre_authorised = []\n\n# Leveling\n[cash.leveling]\nenabled = false\n# a trailing comment\n\n[other]\nx = 1\n"))
-	doc.addTable("cash.sweep")
+	doc := ParseTOMLDoc([]byte("a = 1\n\n[cash]\npre_authorised = []\n\n# Leveling\n[cash.leveling]\nenabled = false\n# a trailing comment\n\n[other]\nx = 1\n"))
+	doc.AddTable("cash.sweep")
 	doc.insert("cash.sweep", []string{"enabled = true"})
 	want := "a = 1\n\n[cash]\npre_authorised = []\n\n# Leveling\n[cash.leveling]\nenabled = false\n\n[cash.sweep]\nenabled = true\n\n# a trailing comment\n\n[other]\nx = 1\n"
-	if string(doc.bytes()) != want {
-		t.Fatalf("got\n%s\nwant\n%s", doc.bytes(), want)
+	if string(doc.Bytes()) != want {
+		t.Fatalf("got\n%s\nwant\n%s", doc.Bytes(), want)
 	}
 	if !canaryWrote("# written by Canary v3; read from this file only") || !canaryWrote("# set in Desk 2026-10-06 14:05 CEST") || canaryWrote("# my own note") {
 		t.Fatal("canaryWrote")
@@ -1038,7 +1038,7 @@ func TestCashPolicyFindingsAreThePolicyCheckOnTheFileAndTheDraft(t *testing.T) {
 func TestCashPolicyFindingsReachTheOrderEntryOffRows(t *testing.T) {
 	in := pcInput(t, pcClean())
 	in.Trading.Mode = config.TradingModeDisabled
-	got := cashPolicyFindings(CheckPolicy(in))
+	got := cashPolicyFindings(Check(in))
 	i := slices.IndexFunc(got, func(f rpc.CashPolicyFinding) bool { return f.Rule == "order_entry_off_for_active_bucket" })
 	if i < 0 {
 		t.Fatalf("the order-entry-off error reaches no cash row: %+v", got)
@@ -1085,7 +1085,7 @@ func TestCashPolicyBorrowedFactIsTheSweepsOwnTest(t *testing.T) {
 		{"equivalents held in a currency without a ledger row", cashPolicyTestFile, func(b *cashPolicyBook) {
 			b.sweep.Ledger["USD"] = cashSweepLedgerRow{Observed: true, TradeDate: 6000, ExchangeRate: 0.8}
 			b.cash["USD"] = 6000
-			b.sweep.Holdings = map[string][]cashSweepHolding{"CAD": {cashSweepTestBill(801, "CAD", cashSweepInstrumentCATBill, 40, 20)}}
+			b.sweep.Holdings = map[string][]cashSweepHolding{"CAD": {cashSweepTestBill(801, "CAD", SweepCATBill, 40, 20)}}
 		}, "Bill buys paused: CAD cash can't be read."},
 		{"rule off", strings.Replace(cashPolicyTestFile, "no_buy_while_borrowed = true", "no_buy_while_borrowed = false", 1), nil,
 			"USD is borrowed now; bill buys go ahead."},
@@ -1316,7 +1316,7 @@ func TestCashPolicyConfirmationWindowComesFromTheFile(t *testing.T) {
 		t.Fatalf("a save opened a window of 0s: %v", saved.ConfirmedUntil)
 	}
 	for value, ok := range map[string]bool{`"10m"`: true, `"0s"`: true, `"90s"`: true, `"-1m"`: false, `"soon"`: false, `10`: false} {
-		_, _, err := parseProtectionPolicy([]byte(strings.Replace(cashPolicyTestFile, `confirmation_window = "10m"`, "confirmation_window = "+value, 1)))
+		_, _, err := ParseProtection([]byte(strings.Replace(cashPolicyTestFile, `confirmation_window = "10m"`, "confirmation_window = "+value, 1)))
 		if (err == nil) != ok {
 			t.Errorf("confirmation_window = %s: %v", value, err)
 		}
@@ -1332,7 +1332,7 @@ func TestProtectionMigrationWritesTheConfirmationWindow(t *testing.T) {
 		"kept as written": strings.Replace(cashPolicyTestFile, `confirmation_window = "10m"`, `confirmation_window = "0s"`, 1),
 	} {
 		t.Run(name, func(t *testing.T) {
-			before, _, err := parseProtectionPolicy([]byte(file))
+			before, _, err := ParseProtection([]byte(file))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1340,7 +1340,7 @@ func TestProtectionMigrationWritesTheConfirmationWindow(t *testing.T) {
 			if err != nil || len(notes) != 0 {
 				t.Fatalf("migration %v %v", err, notes)
 			}
-			after, _, err := parseProtectionPolicy(out)
+			after, _, err := ParseProtection(out)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1378,17 +1378,17 @@ func TestCashPolicyConsequencesNameWhatAFeatureWaitsFor(t *testing.T) {
 		t.Fatalf("no key %s.%s", section, leaf)
 		return nil
 	}
-	policy := func(mode string, enabled bool) protectionPolicy {
+	policy := func(mode string, enabled bool) Protection {
 		p := cashSweepTestPolicy(mode, 1e6)
 		p.Cash.Sweep.Enabled, p.Cash.Sweep.KeepCash = enabled, new(5000.0)
-		p.Cash.Leveling = &protectionCurrencyLevelingPolicy{Enabled: true}
+		p.Cash.Leveling = &CurrencyLeveling{Enabled: true}
 		return p
 	}
 	sweepWaits := policy(rpc.CashSweepModeActive, true)
 	sweepWaits.Cash.Sweep.KeepCash = nil
 	for _, tc := range []struct {
 		name  string
-		after protectionPolicy
+		after Protection
 		edits []cashPolicyEdit
 		want  string
 	}{

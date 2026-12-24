@@ -50,25 +50,25 @@ func TestPreAuthorisedPolicyParsesListAndWindow(t *testing.T) {
 	}
 	policy := read.policy
 	for _, bucket := range []string{"trailing_stop", "option_loss_exit", "option_profit_trail", "budget_reduction"} {
-		if !policy.preAuthorised(bucket) {
+		if !policy.PreAuthorises(bucket) {
 			t.Fatalf("bucket %s not pre-authorised after parse", bucket)
 		}
 	}
-	if policy.preAuthorised("theta_hygiene") || policy.preAuthorised("") {
+	if policy.PreAuthorises("theta_hygiene") || policy.PreAuthorises("") {
 		t.Fatal("a bucket outside the list reads as pre-authorised")
 	}
-	if got := policy.Authority.vetoWindow(); got != 45*time.Minute {
+	if got := policy.Authority.VetoDuration(); got != 45*time.Minute {
 		t.Fatalf("veto window = %s, want 45m", got)
 	}
 }
 
 func TestPreAuthorisedPolicyDefaultsToNothingAndThirtyMinutes(t *testing.T) {
 	t.Parallel()
-	policy := defaultProtectionPolicy()
+	policy := DefaultProtection()
 	if len(policy.Authority.PreAuthorised) != 0 {
 		t.Fatalf("embedded default pre-authorises %v", policy.Authority.PreAuthorised)
 	}
-	if got := policy.Authority.vetoWindow(); got != 30*time.Minute {
+	if got := policy.Authority.VetoDuration(); got != 30*time.Minute {
 		t.Fatalf("default veto window = %s, want 30m", got)
 	}
 	m := writePreAuthPolicy(t, preAuthPolicyTOML("", 1))
@@ -77,7 +77,7 @@ func TestPreAuthorisedPolicyDefaultsToNothingAndThirtyMinutes(t *testing.T) {
 		t.Fatalf("loadPolicy: %v", err)
 	}
 	parsed := read.policy
-	if len(parsed.Authority.PreAuthorised) != 0 || parsed.Authority.vetoWindow() != 30*time.Minute {
+	if len(parsed.Authority.PreAuthorised) != 0 || parsed.Authority.VetoDuration() != 30*time.Minute {
 		t.Fatalf("file without the keys parsed as %+v", parsed.Authority)
 	}
 	// A pre-existing file's fingerprint must not move: the new keys stay
@@ -144,13 +144,13 @@ func TestPreAuthorisedListChangeIsAPolicyRevision(t *testing.T) {
 	write(preAuthPolicyTOML(`pre_authorised = ["trailing_stop"]`, 1))
 	m.reload()
 	active, st := m.Active()
-	if st.Status != rpc.ProtectionPolicyStatusDrift || active.preAuthorised("trailing_stop") {
+	if st.Status != rpc.ProtectionPolicyStatusDrift || active.PreAuthorises("trailing_stop") {
 		t.Fatalf("same-version edit adopted: status=%q active=%v", st.Status, active.Authority.PreAuthorised)
 	}
 	write(preAuthPolicyTOML(`pre_authorised = ["trailing_stop"]`, 2))
 	m.reload()
 	active, st = m.Active()
-	if st.Status != rpc.ProtectionPolicyStatusActive || !active.preAuthorised("trailing_stop") || st.PolicyVersion != 2 {
+	if st.Status != rpc.ProtectionPolicyStatusActive || !active.PreAuthorises("trailing_stop") || st.PolicyVersion != 2 {
 		t.Fatalf("version bump not adopted: status=%q version=%d active=%v", st.Status, st.PolicyVersion, active.Authority.PreAuthorised)
 	}
 	if st.Fingerprint.Key == before.Fingerprint.Key {

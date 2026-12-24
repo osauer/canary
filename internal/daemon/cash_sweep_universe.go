@@ -240,7 +240,7 @@ func (s *Server) cashSweepWantsUSBills() bool {
 	}
 	policy, _ := s.policies.protectionPolicies.Active()
 	bucket := policy.Cash.Sweep
-	return bucket.enabled() && slices.Contains(bucket.currency("USD").Instruments, cashSweepInstrumentUSTBill)
+	return bucket.On() && slices.Contains(bucket.ForCurrency("USD").Instruments, SweepUSTBill)
 }
 
 // startCashSweepBillUniverse runs the daily TreasuryDirect read while the

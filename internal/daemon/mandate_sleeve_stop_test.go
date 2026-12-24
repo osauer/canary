@@ -502,7 +502,7 @@ func TestMandateOwnerStopKey(t *testing.T) {
 	if got := m.snapshot(); got.status != rpc.RiskPolicyStatusError || got.policy != good || !strings.Contains(got.message, "owner_stop_pct") || !strings.Contains(got.message, "backstop") {
 		t.Fatalf("a stop at the maximum loss: %s %q", got.status, got.message)
 	}
-	if !strings.Contains(string(ConstitutionPolicyTemplate("test")), "# owner_stop_pct = 25.0") {
+	if !strings.Contains(string(ConstitutionTemplate("test")), "# owner_stop_pct = 25.0") {
 		t.Fatal("the template lacks owner_stop_pct")
 	}
 }

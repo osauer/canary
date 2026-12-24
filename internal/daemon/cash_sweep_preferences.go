@@ -56,7 +56,7 @@ func (d *platformCashSweepSettingsData) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
-func cashPriorityEffective(override *string, policy *protectionCashSweepPolicy) (value, source string) {
+func cashPriorityEffective(override *string, policy *CashSweep) (value, source string) {
 	if override != nil {
 		return *override, rpc.SettingsSourceRuntime
 	}

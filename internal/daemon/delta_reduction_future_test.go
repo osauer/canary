@@ -76,11 +76,11 @@ func TestDeltaExitCountsAHeldIndexFuture(t *testing.T) {
 	}
 
 	// The policy check reads the same book.
-	book := PolicyCheckBookFrom(&rpc.AccountResult{BaseCurrency: "EUR", NetLiquidation: 240000, AsOf: mandateTestNow}, protectionTestBook(futureTestHedge(20)))
+	book := CheckBookFrom(&rpc.AccountResult{BaseCurrency: "EUR", NetLiquidation: 240000, AsOf: mandateTestNow}, protectionTestBook(futureTestHedge(20)))
 	if book == nil || len(book.UnmeasuredLines) != 0 {
 		t.Fatalf("policy check book with a held hedge = %+v, want it measured", book)
 	}
-	var line PolicyCheckPosition
+	var line CheckPosition
 	for _, p := range book.Positions {
 		if p.ConID == protectionTestCalls {
 			line = p
@@ -89,7 +89,7 @@ func TestDeltaExitCountsAHeldIndexFuture(t *testing.T) {
 	if lowers, known, why := book.exitLowersAbsoluteDelta(line, 40, pol); !known || !lowers {
 		t.Fatalf("policy check beside a held hedge: lowers %v known %v %q", lowers, known, why)
 	}
-	book = PolicyCheckBookFrom(&rpc.AccountResult{BaseCurrency: "EUR", NetLiquidation: 240000, AsOf: mandateTestNow}, protectionTestBook(futureTestHedge(70)))
+	book = CheckBookFrom(&rpc.AccountResult{BaseCurrency: "EUR", NetLiquidation: 240000, AsOf: mandateTestNow}, protectionTestBook(futureTestHedge(70)))
 	if lowers, known, _ := book.exitLowersAbsoluteDelta(line, 40, pol); !known || lowers {
 		t.Fatalf("policy check in a book the hedge has tipped short: lowers %v known %v, want known and not lowering", lowers, known)
 	}

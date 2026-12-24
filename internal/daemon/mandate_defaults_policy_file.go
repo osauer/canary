@@ -76,9 +76,9 @@ var mandateDefaultBatches = []mandateDefaultsBatch{
 	}},
 }
 
-// mandateDefaultBatchKeys names every batch of mandate defaults, in the order
+// MandateDefaultBatchKeys names every batch of mandate defaults, in the order
 // they are written.
-func mandateDefaultBatchKeys() []string {
+func MandateDefaultBatchKeys() []string {
 	keys := make([]string, len(mandateDefaultBatches))
 	for i, b := range mandateDefaultBatches {
 		keys[i] = b.key
@@ -86,8 +86,8 @@ func mandateDefaultBatchKeys() []string {
 	return keys
 }
 
-// mandateDefaultsRecordKey is the batch's key in the daemon's record.
-func mandateDefaultsRecordKey(path, batch string) string {
+// MandateDefaultsRecordKey is the batch's key in the daemon's record.
+func MandateDefaultsRecordKey(path, batch string) string {
 	if batch == "" {
 		return path
 	}
@@ -100,8 +100,8 @@ func mandateDefaultsRecordKey(path, batch string) string {
 // owner wrote is never touched, nor one the owner commented out with other
 // values than the proposal's. write is false unless the daemon's record says
 // this file has not had every batch; done names the batches it has had.
-func migrateConstitutionMandateDefaults(doc *tomlDoc, c risk.Constitution, data string, raise, write bool, done []string) []string {
-	if !write || c.Mandate == nil || doc.headerLine("mandate") < 0 {
+func migrateConstitutionMandateDefaults(doc *TOMLDoc, c risk.Constitution, data string, raise, write bool, done []string) []string {
+	if !write || c.Mandate == nil || doc.HeaderLine("mandate") < 0 {
 		return nil
 	}
 	m := c.Mandate
@@ -114,7 +114,7 @@ func migrateConstitutionMandateDefaults(doc *tomlDoc, c risk.Constitution, data 
 		}
 		for _, t := range b.tables {
 			if t.into {
-				if doc.headerLine(t.table) < 0 {
+				if doc.HeaderLine(t.table) < 0 {
 					continue
 				}
 				var lines []string
@@ -130,11 +130,11 @@ func migrateConstitutionMandateDefaults(doc *tomlDoc, c risk.Constitution, data 
 				}
 				continue
 			}
-			if present[t.table] || doc.headerLine(t.table) >= 0 || doc.commentedTableDiffers(t.table, t.keys) {
+			if present[t.table] || doc.HeaderLine(t.table) >= 0 || doc.commentedTableDiffers(t.table, t.keys) {
 				continue
 			}
 			if !doc.uncommentTableHeader(t.table) {
-				doc.addTable(t.table)
+				doc.AddTable(t.table)
 			}
 			var lines []string
 			for _, kv := range t.keys {
@@ -156,7 +156,7 @@ func migrateConstitutionMandateDefaults(doc *tomlDoc, c risk.Constitution, data 
 // uncommentTableHeader turns a "# [table]" line into the header when no
 // active key sits between it and the next header, so uncommenting adopts no
 // key of another table. It reports whether it did.
-func (d *tomlDoc) uncommentTableHeader(table string) bool {
+func (d *TOMLDoc) uncommentTableHeader(table string) bool {
 	for i, line := range d.lines {
 		if strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "#")) != "["+table+"]" || !strings.HasPrefix(strings.TrimSpace(line), "#") {
 			continue
@@ -179,7 +179,7 @@ func (d *tomlDoc) uncommentTableHeader(table string) bool {
 // commented key the proposal lacks or a value other than the proposal's:
 // the owner's own table, switched off, which Canary leaves as it is. The
 // block ends at the next header, written or commented.
-func (d *tomlDoc) commentedTableDiffers(table string, proposal [][2]string) bool {
+func (d *TOMLDoc) commentedTableDiffers(table string, proposal [][2]string) bool {
 	commented := func(line string) (string, bool) {
 		rest, ok := strings.CutPrefix(strings.TrimSpace(line), "#")
 		return strings.TrimSpace(rest), ok
@@ -216,8 +216,8 @@ func sameTOMLNumber(a, b string) bool {
 
 // commentedKeyLine is the line of a "# key = value" in table's written
 // block, or -1.
-func (d *tomlDoc) commentedKeyLine(table, key string) int {
-	header := d.headerLine(table)
+func (d *TOMLDoc) commentedKeyLine(table, key string) int {
+	header := d.HeaderLine(table)
 	if header < 0 {
 		return -1
 	}
@@ -233,13 +233,13 @@ func (d *tomlDoc) commentedKeyLine(table, key string) int {
 }
 
 // commentedKey reports a key the owner commented out in a written table.
-func (d *tomlDoc) commentedKey(table, key string) bool {
+func (d *TOMLDoc) commentedKey(table, key string) bool {
 	return d.commentedKeyLine(table, key) >= 0
 }
 
 // dropCommentedKey removes a "# key = value" line in table's block, the
 // commented proposal the written key replaces.
-func (d *tomlDoc) dropCommentedKey(table, key string) {
+func (d *TOMLDoc) dropCommentedKey(table, key string) {
 	if i := d.commentedKeyLine(table, key); i >= 0 {
 		d.lines = append(d.lines[:i], d.lines[i+1:]...)
 	}

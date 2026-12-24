@@ -79,7 +79,7 @@ func blockerCodes(p rpc.TradeProposal) []string {
 // call (two contracts, cost 1.00 per share) 18 days from expiry and out of
 // the money, its fresh bid 72% below cost. The Rulebook's loss exit and
 // theta hygiene both close it in full. The broker has no working order.
-func lossExitThetaFixture(t *testing.T) (*proposalEngine, protectionPolicy, *rpc.PositionsResult, time.Time) {
+func lossExitThetaFixture(t *testing.T) (*proposalEngine, Protection, *rpc.PositionsResult, time.Time) {
 	t.Helper()
 	engine, _, pos, now := expiryCallFixture(t, 18, 90, 0.28, 0.30)
 	row := &pos.Options[0]
@@ -95,7 +95,7 @@ func lossExitThetaFixture(t *testing.T) (*proposalEngine, protectionPolicy, *rpc
 // days from expiry and out of the money, against 50,000 EUR declared risk
 // capital with a 15% per-line cap. The governor sells 2 to keep 3; theta
 // hygiene closes all 5. The broker has no working order.
-func budgetThetaFixture(t *testing.T) (*proposalEngine, protectionPolicy, *rpc.PositionsResult, time.Time) {
+func budgetThetaFixture(t *testing.T) (*proposalEngine, Protection, *rpc.PositionsResult, time.Time) {
 	now := optionExitTestTime()
 	leg := budgetOptionLeg("AAA", 601, "C", 5, 2000, -1000)
 	leg.Expiry = now.AddDate(0, 0, 18).Format("20060102")
@@ -112,7 +112,7 @@ func budgetThetaFixture(t *testing.T) (*proposalEngine, protectionPolicy, *rpc.P
 	return engine, policy, pos, now
 }
 
-func generateSameContract(t *testing.T, engine *proposalEngine, policy protectionPolicy, pos *rpc.PositionsResult, now time.Time) []rpc.TradeProposal {
+func generateSameContract(t *testing.T, engine *proposalEngine, policy Protection, pos *rpc.PositionsResult, now time.Time) []rpc.TradeProposal {
 	t.Helper()
 	rows, _ := engine.generate(context.Background(), policy, rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 	return rows

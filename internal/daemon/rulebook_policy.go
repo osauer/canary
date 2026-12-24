@@ -18,29 +18,29 @@ import (
 
 // Rulebook policy sources: the compiled baseline, or the owner's file.
 const (
-	rulebookPolicySourceDefault = "compiled-default"
-	rulebookPolicySourceFile    = "file"
+	RulebookSourceDefault = "compiled-default"
+	RulebookSourceFile    = "file"
 )
 
-// rulebookPolicyRead is one read of the owner's file over the compiled
+// RulebookRead is one read of the owner's file over the compiled
 // baseline: the policy, where it came from, the keys the file sets, and the
 // retired keys it still carries, which no rule reads.
-type rulebookPolicyRead struct {
-	policy    risk.RulebookPolicy
-	source    string
-	overrides []string
-	retired   []string
+type RulebookRead struct {
+	Policy    risk.RulebookPolicy
+	Source    string
+	Overrides []string
+	Retired   []string
 	// missing lists the keys Canary's template writes that the file lacks;
 	// they follow Canary's defaults until the file carries them.
-	missing []string
+	Missing []string
 	// review is PolicyReviewUnreviewed while the file is Canary's template.
-	review string
+	Review string
 }
 
-// loadRulebookPolicyFile reads the owner's file over the compiled baseline.
+// LoadRulebook reads the owner's file over the compiled baseline.
 // An absent file is the baseline itself, not an error.
-func loadRulebookPolicyFile(path string) (rulebookPolicyRead, error) {
-	base := rulebookPolicyRead{policy: risk.DefaultRulebookPolicy(), source: rulebookPolicySourceDefault}
+func LoadRulebook(path string) (RulebookRead, error) {
+	base := RulebookRead{Policy: risk.DefaultRulebookPolicy(), Source: RulebookSourceDefault}
 	if strings.TrimSpace(path) == "" {
 		return base, nil
 	}
@@ -49,27 +49,27 @@ func loadRulebookPolicyFile(path string) (rulebookPolicyRead, error) {
 		return base, nil
 	}
 	if err != nil {
-		return rulebookPolicyRead{}, fmt.Errorf("read rulebook policy %s: %w", path, err)
+		return RulebookRead{}, fmt.Errorf("read rulebook policy %s: %w", path, err)
 	}
-	read, err := parseRulebookPolicy(data)
+	read, err := ParseRulebook(data)
 	if err != nil {
-		return rulebookPolicyRead{}, fmt.Errorf("rulebook policy %s: %w", path, err)
+		return RulebookRead{}, fmt.Errorf("rulebook policy %s: %w", path, err)
 	}
-	read.source = rulebookPolicySourceFile
-	read.review = policyFileReview(data)
+	read.Source = RulebookSourceFile
+	read.Review = FileReview(data)
 	return read, nil
 }
 
-// parseRulebookPolicy decodes a policy file over the compiled baseline and
+// ParseRulebook decodes a policy file over the compiled baseline and
 // lists the threshold and mode keys it sets. Unknown keys are refused so a
 // misspelt limit cannot silently keep the baseline. A retired key is listed
 // instead: refusing it would void every limit the file sets over a key that
 // changes nothing.
-func parseRulebookPolicy(data []byte) (rulebookPolicyRead, error) {
+func ParseRulebook(data []byte) (RulebookRead, error) {
 	policy := risk.DefaultRulebookPolicy()
 	md, err := toml.Decode(string(data), &policy)
 	if err != nil {
-		return rulebookPolicyRead{}, fmt.Errorf("parse: %w", err)
+		return RulebookRead{}, fmt.Errorf("parse: %w", err)
 	}
 	var unknown, retired []string
 	if md.IsDefined("earnings_stale_days") {
@@ -83,11 +83,11 @@ func parseRulebookPolicy(data []byte) (rulebookPolicyRead, error) {
 		}
 	}
 	if len(unknown) > 0 {
-		return rulebookPolicyRead{}, fmt.Errorf("unknown key(s): %s", strings.Join(unknown, ", "))
+		return RulebookRead{}, fmt.Errorf("unknown key(s): %s", strings.Join(unknown, ", "))
 	}
 	policy.Normalize()
 	if err := policy.Validate(); err != nil {
-		return rulebookPolicyRead{}, err
+		return RulebookRead{}, err
 	}
 	var overrides []string
 	defined := map[string]bool{}
@@ -111,7 +111,7 @@ func parseRulebookPolicy(data []byte) (rulebookPolicyRead, error) {
 	}
 	slices.Sort(overrides)
 	slices.Sort(retired)
-	return rulebookPolicyRead{policy: policy, overrides: overrides, retired: retired, missing: missing}, nil
+	return RulebookRead{Policy: policy, Overrides: overrides, Retired: retired, Missing: missing}, nil
 }
 
 // Why each retired Rulebook key is ignored.
@@ -146,9 +146,9 @@ func retiredRulebookMigrationNote(key string, yours any) string {
 	switch key {
 	case "cash_reserve_min_pct":
 		return fmt.Sprintf("cash_reserve_min_pct is retired: rule 3 is now the premium budget, per regime set in the [regime_*] tables (calm %s/%s, early warning %s/%s, confirmed %s/%s watch/act %% of NLV); yours was %s and is kept only as a comment",
-			tomlFloat(p.RegimeCalm.PremiumBudgetWatchPct), tomlFloat(p.RegimeCalm.PremiumBudgetActPct),
-			tomlFloat(p.RegimeEarlyWarning.PremiumBudgetWatchPct), tomlFloat(p.RegimeEarlyWarning.PremiumBudgetActPct),
-			tomlFloat(p.RegimeConfirmed.PremiumBudgetWatchPct), tomlFloat(p.RegimeConfirmed.PremiumBudgetActPct), tomlLiteral(yours))
+			TOMLFloat(p.RegimeCalm.PremiumBudgetWatchPct), TOMLFloat(p.RegimeCalm.PremiumBudgetActPct),
+			TOMLFloat(p.RegimeEarlyWarning.PremiumBudgetWatchPct), TOMLFloat(p.RegimeEarlyWarning.PremiumBudgetActPct),
+			TOMLFloat(p.RegimeConfirmed.PremiumBudgetWatchPct), TOMLFloat(p.RegimeConfirmed.PremiumBudgetActPct), tomlLiteral(yours))
 	case "net_exposure_watch_pct", "net_exposure_act_pct":
 		return fmt.Sprintf("%s moved into the [regime_*] tables (rule 15 is regime-conditional); yours was %s and is kept only as a comment, and each regime table now carries Canary's default", key, tomlLiteral(yours))
 	default:
@@ -168,7 +168,9 @@ func retiredRulebookKeyReason(key string) string {
 	return retiredCashSellOnlyReason
 }
 
-func retiredRulebookDiagnostics(keys []string) []rpc.PolicyDiagnostic {
+// RetiredRulebookDiagnostics says why each retired key a file still carries is
+// ignored.
+func RetiredRulebookDiagnostics(keys []string) []rpc.PolicyDiagnostic {
 	var diagnostics []rpc.PolicyDiagnostic
 	for _, key := range keys {
 		feature := "premium_budget"

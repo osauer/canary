@@ -100,7 +100,7 @@ func mandateCycleQuantity(c *mandateCut, in mandateReductionInput, base string) 
 // mandateReductionRow builds one row of the batch: a reduce-only order of
 // qty on the leg this cycle, with the arithmetic and the verdict it was
 // sized on. Every row is NeverSkipVeto.
-func (e *proposalEngine) mandateReductionRow(policy protectionPolicy, status rpc.ProtectionPolicyStatus, sources rpc.TradeProposalSourceFingerprints, now time.Time, in mandateReductionInput, st *rpc.TradeProposalMandateStatus, batch mandateBatch, c *mandateCut, qty int, waits, ccy string) rpc.TradeProposal {
+func (e *proposalEngine) mandateReductionRow(policy Protection, status rpc.ProtectionPolicyStatus, sources rpc.TradeProposalSourceFingerprints, now time.Time, in mandateReductionInput, st *rpc.TradeProposalMandateStatus, batch mandateBatch, c *mandateCut, qty int, waits, ccy string) rpc.TradeProposal {
 	row := c.row
 	action := mandateAction(row)
 	effect := rpc.OrderPositionEffectReduce
@@ -298,7 +298,7 @@ func (s *Server) mandateReductionView() *rpc.MandateReductionView {
 	}
 	view := &rpc.MandateReductionView{State: st.State, Reason: st.Reason, Rows: st.Rows, Withdrawn: st.Withdrawn, Held: st.Held, HoldReason: st.HoldReason}
 	if policy, ok := s.engines.tradeProposals.automaticPolicy(); ok {
-		view.PreAuthorised = policy.preAuthorised(rpc.PreAuthorisedBucketMandateReduction)
+		view.PreAuthorised = policy.PreAuthorises(rpc.PreAuthorisedBucketMandateReduction)
 	}
 	for _, p := range snap.Proposals {
 		if p.Bucket != rpc.TradeProposalBucketMandateReduction || p.Mandate == nil {

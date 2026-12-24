@@ -233,7 +233,7 @@ func TestMandateReductionAtTheMaximumLoss(t *testing.T) {
 func TestMandateReductionMergeWithAutomaticChannels(t *testing.T) {
 	t.Parallel()
 	row := mandateReductionStock("SYNA", 9001, 3000, 100)
-	policy := defaultProtectionPolicy()
+	policy := DefaultProtection()
 	build := func(bucket string, qty int) rpc.TradeProposal {
 		p := baseProposal(policy, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, mandateTestNow, bucket, row, rpc.OrderActionSell, qty, rpc.OrderPositionEffectReduce, bucket)
 		if bucket == rpc.TradeProposalBucketTrailingStop {

@@ -150,7 +150,7 @@ func TestMandateTableIncompleteAndLegacyV4(t *testing.T) {
 // written one byte for byte; the only mandate conversions are the default
 // table batches (mandate_defaults_policy_file_test.go).
 func TestMandateTableSurvivesMigrationUnchanged(t *testing.T) {
-	k := policyFileKind{name: PolicyFileConstitution, migrate: migrateConstitutionPolicyFileFrom(config.Trading{}, true, true)}
+	k := policyFileKind{name: FileConstitution, migrate: migrateConstitutionPolicyFileFrom(config.Trading{}, true, true)}
 	complete := strings.Replace(schema2ConstitutionTOML(), "policy_version = 5", "policy_version = 6", 1) + testOrderLimitsTOML + mandateTableTOML
 	out, changes, _, err := previewPolicyFileMigration(k, []byte(complete), "test")
 	if err != nil || !strings.Contains(string(out), mandateTableTOML) {
@@ -173,7 +173,7 @@ func TestMandateTableSurvivesMigrationUnchanged(t *testing.T) {
 		t.Fatalf("mandate numbers changed: %+v → %+v", before.Mandate, after.Mandate)
 	}
 	// The template shows every mandate key, commented out, and parses.
-	template := string(ConstitutionPolicyTemplate("test"))
+	template := string(ConstitutionTemplate("test"))
 	for _, key := range []string{"# [mandate]", "# max_loss_pct = 0.0", "# gap_shock_pct = 25.0", "# gap_room_pct = 33.3", "# [mandate.sleeves]", "# overlay_vol_pct = 0.0"} {
 		if !strings.Contains(template, key) {
 			t.Fatalf("template lacks %q", key)
@@ -222,7 +222,7 @@ func TestMandateIndexGapShockKey(t *testing.T) {
 	if got := m.snapshot(); got.status != rpc.RiskPolicyStatusError || got.policy != good || !strings.Contains(got.message, "index_gap_shock_pct") {
 		t.Fatalf("zero index gap: %s %q", got.status, got.message)
 	}
-	if !strings.Contains(string(ConstitutionPolicyTemplate("test")), "# index_gap_shock_pct = 12.0") {
+	if !strings.Contains(string(ConstitutionTemplate("test")), "# index_gap_shock_pct = 12.0") {
 		t.Fatal("the template lacks index_gap_shock_pct")
 	}
 }
@@ -321,7 +321,7 @@ func TestMandateCoreTable(t *testing.T) {
 	if all := strings.Join(got.policy.UnapprovedKeys(), " "); strings.Contains(all, "mandate.core") {
 		t.Fatalf("core keys in the constitution's approval list: %s", all)
 	}
-	if !strings.Contains(string(ConstitutionPolicyTemplate("test")), "# [mandate.core]") {
+	if !strings.Contains(string(ConstitutionTemplate("test")), "# [mandate.core]") {
 		t.Fatal("the template lacks [mandate.core]")
 	}
 	// The table may name only the fund and its currency: con_id and

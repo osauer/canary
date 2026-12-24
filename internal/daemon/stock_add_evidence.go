@@ -28,7 +28,7 @@ type stockAddReads struct {
 	p          rpc.AddParams
 	riskPolicy riskPolicySnapshot
 	rulebook   risk.RulebookPolicy
-	cashPolicy protectionPolicy
+	cashPolicy Protection
 
 	scope         stateio.BrokerScope
 	now           time.Time
@@ -136,7 +136,7 @@ func (s *Server) stockAddReadCash(ctx context.Context, r *stockAddReads, ev *sto
 		return fmt.Errorf("%s", why)
 	}
 	bucket := r.cashPolicy.Cash.Sweep
-	borrow := bucket.buyStockOnBorrowedCurrency()
+	borrow := bucket.StockBuysMayBorrow()
 	absent, err := stockAddNativeCash(borrow, base, ledger, ev.contract.Currency)
 	if err != nil {
 		return err

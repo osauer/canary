@@ -65,7 +65,7 @@ func TestCashSweepFeeRateSurvivesRestart(t *testing.T) {
 	const units = 10
 	fee := 0.02 * units * 1000
 	e.noteSweepFee(t.Context(),
-		rpc.TradeProposal{CashSweep: &rpc.TradeProposalCashSweep{Side: rpc.CashSweepSideInvest, Currency: "USD", Instrument: cashSweepInstrumentUSTBill}},
+		rpc.TradeProposal{CashSweep: &rpc.TradeProposalCashSweep{Side: rpc.CashSweepSideInvest, Currency: "USD", Instrument: SweepUSTBill}},
 		&rpc.OrderPreviewResult{Draft: rpc.OrderDraft{Quantity: units, Bond: &rpc.OrderBondTerms{FacePerUnit: 1000}},
 			WhatIf: rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true, Margin: &rpc.OrderMarginImpact{CommissionCurrency: "USD", MaxCommission: new(fee)}}},
 		cashSweepTestNow())

@@ -22,9 +22,12 @@ import (
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
-const protectionPolicyKind = "canary.protection_policy"
+// ProtectionKind is the kind a protection policy file declares.
+const ProtectionKind = "canary.protection_policy"
 
-type protectionPolicy struct {
+// Protection is the protection policy file: what the daemon may propose to
+// close or reduce, what it may submit on its own, and cash management.
+type Protection struct {
 	// Kind checks the file type: canary.protection_policy or the legacy ibkr.protection_policy alias.
 	Kind string `toml:"kind" json:"kind"`
 	// SchemaVersion is the policy schema revision; only 1 is supported.
@@ -41,25 +44,25 @@ type protectionPolicy struct {
 	// Cash is cash management, the [cash] section: the cash sweep and
 	// currency leveling under their own authority, outside the protection
 	// buckets.
-	Cash protectionCashPolicy `toml:"cash" json:"cash,omitzero"`
+	Cash CashManagement `toml:"cash" json:"cash,omitzero"`
 }
 
-// Cash management: protection is strictly close-or-reduce. The cash sweep and
+// CashManagement is the [cash] section. Protection is strictly close-or-reduce. The cash sweep and
 // currency leveling buy bills and convert currencies; neither protects a
 // position, so they live in their own [cash] section with their own
 // authority. A cash row's order is admitted by its own typed bounds (a sweep
 // bill, a leveling conversion), never as an exception to
 // authority.close_reduce_only. One veto window, [authority] veto_window,
 // serves every pre-authorised row.
-type protectionCashPolicy struct {
+type CashManagement struct {
 	// PreAuthorised lists the cash buckets whose unblocked rows the daemon places itself after recording an alert and the full veto window: only cash_sweep, the sweep's bill buys and redemptions, each held to the sweep's order cap in force. currency_leveling is never pre-authorised. Empty by default. It takes effect only while Protection or Fully armed stands.
 	PreAuthorised []string `toml:"pre_authorised" json:"pre_authorised,omitempty"`
 	// ConfirmationWindow is how long, after you confirm a cash settings save from Desk on your passkey or companion, a further save from the same Desk console session may rely on that confirmation instead of asking your device again, as a duration (Canary writes "10m"; "0s" or no value always asks your device); a save that lets more reach the broker always asks your device. Read from this file only: Desk shows it and cannot change it. Canary writes "10m".
 	ConfirmationWindow string `toml:"confirmation_window" json:"confirmation_window,omitempty"`
 	// Sweep is the cash sweep, [cash.sweep]; an absent table is off.
-	Sweep *protectionCashSweepPolicy `toml:"sweep" json:"sweep,omitempty"`
+	Sweep *CashSweep `toml:"sweep" json:"sweep,omitempty"`
 	// Leveling is currency leveling, [cash.leveling]; an absent table is off.
-	Leveling *protectionCurrencyLevelingPolicy `toml:"leveling" json:"leveling,omitempty"`
+	Leveling *CurrencyLeveling `toml:"leveling" json:"leveling,omitempty"`
 }
 
 type protectionPolicyAuthority struct {
@@ -87,7 +90,7 @@ type protectionPolicyAuthority struct {
 }
 
 const (
-	defaultVetoWindow = 30 * time.Minute
+	DefaultVetoWindow = 30 * time.Minute
 	minimumVetoWindow = 5 * time.Minute
 )
 
@@ -108,10 +111,10 @@ func (a protectionPolicyAuthority) preAuthorised(bucket string) bool {
 	return bucket != "" && slices.Contains(a.PreAuthorised, bucket)
 }
 
-// preAuthorised reports whether the owner listed bucket for daemon
+// PreAuthorises reports whether the owner listed bucket for daemon
 // submission under the authority that governs it: [cash] for the cash
 // sweep, [authority] for every protection bucket.
-func (p protectionPolicy) preAuthorised(bucket string) bool {
+func (p Protection) PreAuthorises(bucket string) bool {
 	if bucket == rpc.PreAuthorisedBucketCashSweep {
 		return slices.Contains(p.Cash.PreAuthorised, bucket)
 	}
@@ -124,11 +127,11 @@ func (p protectionPolicy) preAuthorised(bucket string) bool {
 // without one asks the device for every save.
 const cashConfirmationWindowWritten = "10m"
 
-// confirmationWindow is [cash] confirmation_window in force: how long a cash
+// ConfirmationDuration is [cash] confirmation_window in force: how long a cash
 // settings save may rely on the device's confirmation of an earlier one.
-// No value, or one validateProtectionPolicy refused, is 0: every save asks
+// No value, or one ValidateProtection refused, is 0: every save asks
 // the device.
-func (c protectionCashPolicy) confirmationWindow() time.Duration {
+func (c CashManagement) ConfirmationDuration() time.Duration {
 	d, err := time.ParseDuration(strings.TrimSpace(c.ConfirmationWindow))
 	if err != nil || d < 0 {
 		return 0
@@ -136,15 +139,15 @@ func (c protectionCashPolicy) confirmationWindow() time.Duration {
 	return d
 }
 
-// vetoWindow resolves the configured window; validateProtectionPolicy has
+// VetoDuration resolves the configured window; ValidateProtection has
 // already rejected anything unparsable or shorter than the minimum.
-func (a protectionPolicyAuthority) vetoWindow() time.Duration {
+func (a protectionPolicyAuthority) VetoDuration() time.Duration {
 	if strings.TrimSpace(a.VetoWindow) == "" {
-		return defaultVetoWindow
+		return DefaultVetoWindow
 	}
 	d, err := time.ParseDuration(strings.TrimSpace(a.VetoWindow))
 	if err != nil || d < minimumVetoWindow {
-		return defaultVetoWindow
+		return DefaultVetoWindow
 	}
 	return d
 }
@@ -156,18 +159,18 @@ type protectionPolicyBuckets struct {
 	// BudgetReduction is a pointer so an absent table stays absent: the
 	// embedded default does not carry it, and a policy file written before it
 	// existed keeps its fingerprint byte-for-byte.
-	BudgetReduction *protectionBudgetPolicy `toml:"budget_reduction" json:"budget_reduction,omitempty"`
+	BudgetReduction *BudgetReduction `toml:"budget_reduction" json:"budget_reduction,omitempty"`
 	// LegacyCashSweep reads [buckets.cash_sweep] from a file written before cash management moved to [cash.sweep]; parsing moves it there and policy ensure rewrites the file. Never serialised.
-	LegacyCashSweep *protectionCashSweepPolicy `toml:"cash_sweep" json:"-"`
+	LegacyCashSweep *CashSweep `toml:"cash_sweep" json:"-"`
 }
 
-// protectionBudgetPolicy is the options premium budget governor. It reduces
+// BudgetReduction is the options premium budget governor. It reduces
 // long option premium to a declared share of the risk constitution's declared
 // risk capital, and only while the constitution's drawdown block tier is
 // latched or breached under an advisory or stronger enforcement class. The
 // caps have no embedded default: the owner writes them (decision D4;
 // internal-docs/design/budget-governor.md).
-type protectionBudgetPolicy struct {
+type BudgetReduction struct {
 	// Enabled turns the premium budget governor on (default false; the table is only a commented placeholder in the file Canary writes).
 	Enabled bool `toml:"enabled" json:"enabled"`
 	// Mode is shadow or active (default shadow): shadow lists and journals rows that preview and submit refuse with shadow_mode; active makes them ordinary proposals. Under basis = rulebook the mode applies whatever the Rulebook policy file's review state; rows name that state when it is not a reviewed file.
@@ -182,26 +185,26 @@ type protectionBudgetPolicy struct {
 	Basis string `toml:"basis" json:"basis,omitempty"`
 }
 
-// basis resolves the governor basis; absent means the declared-risk-capital
+// EffectiveBasis resolves the governor basis; absent means the declared-risk-capital
 // caps the bucket was introduced with.
-func (p *protectionBudgetPolicy) basis() string {
+func (p *BudgetReduction) EffectiveBasis() string {
 	if p != nil && strings.EqualFold(strings.TrimSpace(p.Basis), rpc.BudgetBasisRulebook) {
 		return rpc.BudgetBasisRulebook
 	}
 	return rpc.BudgetBasisDeclaredRiskCapital
 }
 
-// effectiveMode resolves the governor mode: active only when the file says so,
+// EffectiveMode resolves the governor mode: active only when the file says so,
 // shadow otherwise — the fail-safe direction (list and journal, never act).
-func (p *protectionBudgetPolicy) effectiveMode() string {
+func (p *BudgetReduction) EffectiveMode() string {
 	if p != nil && strings.EqualFold(strings.TrimSpace(p.Mode), rpc.BudgetReductionModeActive) {
 		return rpc.BudgetReductionModeActive
 	}
 	return rpc.BudgetReductionModeShadow
 }
 
-// enabled reports whether the governor bucket is present and switched on.
-func (p *protectionBudgetPolicy) enabled() bool {
+// On reports whether the governor bucket is present and switched on.
+func (p *BudgetReduction) On() bool {
 	return p != nil && p.Enabled
 }
 
@@ -240,9 +243,9 @@ var retiredProtectionKeys = map[string]string{
 	"buckets.risk_reduction.single_name_target_pct_nlv": "the risk-reduction trim now goes back to the Rulebook's issuer watch level, single_name_watch_pct in rulebook-policy.toml",
 }
 
-// retiredProtectionKeysNote is the status note for the retired keys a file
+// RetiredProtectionNote is the status note for the retired keys a file
 // carries, or "" when it carries none.
-func retiredProtectionKeysNote(keys []string) string {
+func RetiredProtectionNote(keys []string) string {
 	if len(keys) == 0 {
 		return ""
 	}
@@ -258,12 +261,13 @@ type protectionTrailPolicy struct {
 	Enabled bool `toml:"enabled" json:"enabled"`
 	// TIF applies to every trailing-stop proposal in this bucket: DAY or
 	// GTC, empty means DAY.
-	TIF      string                      `toml:"tif" json:"tif,omitempty"`
-	StockETF protectionTrailAssetPolicy  `toml:"stock_etf" json:"stock_etf"`
-	Options  protectionTrailOptionPolicy `toml:"options" json:"options"`
+	TIF      string      `toml:"tif" json:"tif,omitempty"`
+	StockETF TrailAsset  `toml:"stock_etf" json:"stock_etf"`
+	Options  TrailOption `toml:"options" json:"options"`
 }
 
-type protectionTrailAssetPolicy struct {
+// TrailAsset is the trailing stop on held stocks and ETFs.
+type TrailAsset struct {
 	// Enabled turns trailing-stop proposals for stock/ETF positions on (default true).
 	Enabled bool `toml:"enabled" json:"enabled"`
 	// OrderType is TRAIL or TRAIL LIMIT (default TRAIL).
@@ -282,7 +286,8 @@ type protectionTrailAssetPolicy struct {
 	LimitOffsetAbs float64 `toml:"limit_offset_abs" json:"limit_offset_abs,omitempty"`
 }
 
-type protectionTrailOptionPolicy struct {
+// TrailOption is the loss exit and profit trail on held long options.
+type TrailOption struct {
 	// Enabled turns approved directional-option loss exits, in-the-money expiry closes and profit trails on (default false).
 	Enabled bool `toml:"enabled" json:"enabled"`
 	// DefaultLongCallsDirectional assigns purpose to ungrouped standard long
@@ -294,7 +299,7 @@ type protectionTrailOptionPolicy struct {
 	DefaultIndexPutsProtection bool `toml:"default_index_puts_protection" json:"default_index_puts_protection,omitempty"`
 	// DirectionalIntents are time-bounded exact-contract overrides. Any listed
 	// contract, including an expired declaration, takes precedence over defaults.
-	DirectionalIntents []protectionOptionDirectionalIntent `toml:"directional_intents" json:"directional_intents,omitempty"`
+	DirectionalIntents []DirectionalIntent `toml:"directional_intents" json:"directional_intents,omitempty"`
 	// MinDTE is the profit trail's minimum calendar days to expiry (default 14); the loss exit and the in-the-money expiry close still apply below it, until expiry.
 	MinDTE int `toml:"min_dte" json:"min_dte"`
 	// ProfitArmGainPct arms a premium trail when the fresh executable bid is this percent above cost (default 50).
@@ -330,10 +335,10 @@ type protectionTrailOptionPolicy struct {
 	AllowShortProfitTrail bool `toml:"allow_short_profit_trail" json:"allow_short_profit_trail"`
 }
 
-// protectionOptionDirectionalIntent records an operator's exact-contract
+// DirectionalIntent records an operator's exact-contract
 // classification without turning it into permanent symbol-shape inference.
 // Expiry is chosen per declaration; the daemon never auto-renews intent.
-type protectionOptionDirectionalIntent struct {
+type DirectionalIntent struct {
 	ConID      int       `toml:"con_id" json:"con_id"`
 	Reason     string    `toml:"reason" json:"reason"`
 	ApprovedAt time.Time `toml:"approved_at" json:"approved_at"`
@@ -343,14 +348,14 @@ type protectionOptionDirectionalIntent struct {
 	IndependentExit bool `toml:"independent_exit" json:"independent_exit,omitempty"`
 }
 
-// parseProtectionPolicy decodes and validates a protection policy file.
+// ParseProtection decodes and validates a protection policy file.
 // Unknown keys are refused so a misspelt limit cannot silently keep a
 // default; a retired key is listed instead and ignored.
-func parseProtectionPolicy(data []byte) (protectionPolicy, []string, error) {
-	var p protectionPolicy
+func ParseProtection(data []byte) (Protection, []string, error) {
+	var p Protection
 	md, err := toml.Decode(string(data), &p)
 	if err != nil {
-		return protectionPolicy{}, nil, fmt.Errorf("parse: %w", err)
+		return Protection{}, nil, fmt.Errorf("parse: %w", err)
 	}
 	var unknown, retired []string
 	for _, k := range md.Undecoded() {
@@ -361,15 +366,15 @@ func parseProtectionPolicy(data []byte) (protectionPolicy, []string, error) {
 		unknown = append(unknown, k.String())
 	}
 	if len(unknown) > 0 {
-		return protectionPolicy{}, nil, fmt.Errorf("unknown protection policy key(s): %s", strings.Join(unknown, ", "))
+		return Protection{}, nil, fmt.Errorf("unknown protection policy key(s): %s", strings.Join(unknown, ", "))
 	}
 	if err := adoptLegacyCashPolicy(&p); err != nil {
-		return protectionPolicy{}, nil, err
+		return Protection{}, nil, err
 	}
 	applyProtectionPolicyDefaults(&p, &md)
 	applyCashSweepDefaults(p.Cash.Sweep, &md)
-	if err := validateProtectionPolicy(p); err != nil {
-		return protectionPolicy{}, nil, err
+	if err := ValidateProtection(p); err != nil {
+		return Protection{}, nil, err
 	}
 	slices.Sort(retired)
 	return p, retired, nil
@@ -380,7 +385,7 @@ func parseProtectionPolicy(data []byte) (protectionPolicy, []string, error) {
 // and cash_sweep in [authority] pre_authorised becomes a [cash]
 // pre_authorised entry. A file that writes the sweep in both places is
 // refused: Canary cannot tell which the owner meant.
-func adoptLegacyCashPolicy(p *protectionPolicy) error {
+func adoptLegacyCashPolicy(p *Protection) error {
 	if legacy := p.Buckets.LegacyCashSweep; legacy != nil {
 		if p.Cash.Sweep != nil {
 			return fmt.Errorf("the cash sweep is written twice, as [buckets.cash_sweep] and [cash.sweep]; keep [cash.sweep] (canary policy ensure moves the old table)")
@@ -399,9 +404,11 @@ func adoptLegacyCashPolicy(p *protectionPolicy) error {
 	return nil
 }
 
-func defaultProtectionPolicy() protectionPolicy {
-	return protectionPolicy{
-		Kind:          protectionPolicyKind,
+// DefaultProtection is Canary's protection policy, in force until a file is
+// read. It pre-authorises nothing.
+func DefaultProtection() Protection {
+	return Protection{
+		Kind:          ProtectionKind,
 		SchemaVersion: 1,
 		PolicyID:      "protection-mvp",
 		PolicyVersion: 1,
@@ -424,7 +431,7 @@ func defaultProtectionPolicy() protectionPolicy {
 			},
 			TrailingStop: protectionTrailPolicy{
 				Enabled: true,
-				StockETF: protectionTrailAssetPolicy{
+				StockETF: TrailAsset{
 					Enabled:           true,
 					OrderType:         rpc.OrderTypeTRAIL,
 					DefaultPct:        8.0,
@@ -433,7 +440,7 @@ func defaultProtectionPolicy() protectionPolicy {
 					MaxPct:            15.0,
 					MaxSpreadPctOfMid: 2.0,
 				},
-				Options: protectionTrailOptionPolicy{
+				Options: TrailOption{
 					Enabled:                 false,
 					MinDTE:                  14,
 					ProfitArmGainPct:        50.0,
@@ -453,16 +460,16 @@ func defaultProtectionPolicy() protectionPolicy {
 				},
 			},
 		},
-		Cash: protectionCashPolicy{ConfirmationWindow: cashConfirmationWindowWritten, Leveling: defaultCurrencyLevelingPolicy()},
+		Cash: CashManagement{ConfirmationWindow: cashConfirmationWindowWritten, Leveling: defaultCurrencyLevelingPolicy()},
 	}
 }
 
-func applyProtectionPolicyDefaults(p *protectionPolicy, md *toml.MetaData) {
+func applyProtectionPolicyDefaults(p *Protection, md *toml.MetaData) {
 	if p == nil {
 		return
 	}
 	if p.Kind == "" {
-		p.Kind = protectionPolicyKind
+		p.Kind = ProtectionKind
 	}
 	if p.SchemaVersion == 0 {
 		p.SchemaVersion = 1
@@ -470,7 +477,7 @@ func applyProtectionPolicyDefaults(p *protectionPolicy, md *toml.MetaData) {
 	if p.Profile == "" {
 		p.Profile = p.PolicyID
 	}
-	defaults := defaultProtectionPolicy()
+	defaults := DefaultProtection()
 	// Backfill the extrinsic materiality gate so a pre-existing policy file
 	// written before this knob existed (it carries max_dte / min_abs_theta but
 	// not min_extrinsic_pct_of_mark) keeps validating instead of decoding the
@@ -541,8 +548,10 @@ func applyProtectionPolicyDefaults(p *protectionPolicy, md *toml.MetaData) {
 	}
 }
 
-func validateProtectionPolicy(p protectionPolicy) error {
-	if p.Kind != protectionPolicyKind && p.Kind != "ibkr.protection_policy" {
+// ValidateProtection refuses a policy whose keys are out of range or
+// contradict each other.
+func ValidateProtection(p Protection) error {
+	if p.Kind != ProtectionKind && p.Kind != "ibkr.protection_policy" {
 		return fmt.Errorf("protection policy kind %q is invalid", p.Kind)
 	}
 	if p.SchemaVersion != 1 {
@@ -649,7 +658,7 @@ func validateProtectionPolicy(p protectionPolicy) error {
 // are required only when the bucket is enabled, but a written cap must be
 // well-formed even while disabled so a bad number cannot sit dormant behind an
 // enabled/version flip.
-func validateBudgetPolicy(prefix string, p *protectionBudgetPolicy) error {
+func validateBudgetPolicy(prefix string, p *BudgetReduction) error {
 	if p == nil {
 		return nil
 	}
@@ -695,14 +704,14 @@ func validateBudgetPolicy(prefix string, p *protectionBudgetPolicy) error {
 	return nil
 }
 
-// missingNumbers lists the numbers an enabled governor still needs from the
+// MissingNumbers lists the numbers an enabled governor still needs from the
 // owner; the governor stays off until every one is written.
-func (p *protectionBudgetPolicy) missingNumbers() []string {
+func (p *BudgetReduction) MissingNumbers() []string {
 	if p == nil || !p.Enabled {
 		return nil
 	}
 	var out []string
-	if p.basis() == rpc.BudgetBasisDeclaredRiskCapital {
+	if p.EffectiveBasis() == rpc.BudgetBasisDeclaredRiskCapital {
 		if p.PremiumAtRiskPctOfRiskCapital == 0 {
 			out = append(out, "premium_at_risk_pct_of_risk_capital")
 		}
@@ -716,7 +725,7 @@ func (p *protectionBudgetPolicy) missingNumbers() []string {
 	return out
 }
 
-func validateTrailAssetPolicy(prefix string, p protectionTrailAssetPolicy) error {
+func validateTrailAssetPolicy(prefix string, p TrailAsset) error {
 	if !p.Enabled {
 		return nil
 	}
@@ -738,7 +747,7 @@ func validateTrailAssetPolicy(prefix string, p protectionTrailAssetPolicy) error
 	return nil
 }
 
-func validateTrailOptionPolicy(prefix string, p protectionTrailOptionPolicy) error {
+func validateTrailOptionPolicy(prefix string, p TrailOption) error {
 	if p.Enabled && !p.limitOffsetExplicit {
 		return fmt.Errorf("%s.limit_offset_abs must be explicitly set before option exits can be enabled", prefix)
 	}
@@ -810,21 +819,24 @@ func validateTrailOptionPolicy(prefix string, p protectionTrailOptionPolicy) err
 	return nil
 }
 
-func (p protectionTrailOptionPolicy) effectiveTIF() string {
+// EffectiveTIF is the time in force of an option exit, always DAY.
+func (p TrailOption) EffectiveTIF() string {
 	return rpc.OrderTIFDay
 }
 
-// effectiveTIF resolves the bucket TIF for proposal generation: GTC when
+// EffectiveTIF resolves the bucket TIF for proposal generation: GTC when
 // the policy says so, DAY otherwise (including unset). Other values never
-// reach here — validateProtectionPolicy rejects the file.
-func (p protectionTrailPolicy) effectiveTIF() string {
+// reach here — ValidateProtection rejects the file.
+func (p protectionTrailPolicy) EffectiveTIF() string {
 	if strings.EqualFold(strings.TrimSpace(p.TIF), rpc.OrderTIFGTC) {
 		return rpc.OrderTIFGTC
 	}
 	return rpc.OrderTIFDay
 }
 
-func fingerprintProtectionPolicy(p protectionPolicy) rpc.Fingerprint {
+// ProtectionFingerprint identifies the whole policy, names and versions
+// included.
+func ProtectionFingerprint(p Protection) rpc.Fingerprint {
 	normalized := struct {
 		Kind          string                    `json:"kind"`
 		SchemaVersion int                       `json:"schema_version"`
@@ -833,7 +845,7 @@ func fingerprintProtectionPolicy(p protectionPolicy) rpc.Fingerprint {
 		Profile       string                    `json:"profile"`
 		Authority     protectionPolicyAuthority `json:"authority"`
 		Buckets       protectionPolicyBuckets   `json:"buckets"`
-		Cash          protectionCashPolicy      `json:"cash,omitzero"`
+		Cash          CashManagement            `json:"cash,omitzero"`
 	}{
 		Kind:          strings.TrimSpace(p.Kind),
 		SchemaVersion: p.SchemaVersion,
@@ -849,7 +861,7 @@ func fingerprintProtectionPolicy(p protectionPolicy) rpc.Fingerprint {
 	return rpc.Fingerprint{Version: rpc.ProtectionPolicyFingerprintVersion, Key: "sha256:" + hex.EncodeToString(sum[:])}
 }
 
-// The cash sweep (internal-docs/design/cash-sweep.md), [cash.sweep], puts
+// CashSweep (internal-docs/design/cash-sweep.md), [cash.sweep], puts
 // idle cash to work in bills of the same currency and never converts (owner
 // decisions S1–S6). Its rows buy under the [cash] authority: a bill order is
 // admitted by the sweep's typed bounds in proposal_cash_sweep.go (decision
@@ -857,7 +869,7 @@ func fingerprintProtectionPolicy(p protectionPolicy) rpc.Fingerprint {
 // keep_cash) is read from the file only; Canary's values exist solely for
 // policy ensure to write. Only the instrument declaration and maturity
 // ladder keep compiled defaults.
-type protectionCashSweepPolicy struct {
+type CashSweep struct {
 	// CurrencyPriority orders eligible native-currency proposals only. Writing
 	// it opts into the calibrated reserve design; it cannot enable FX conversion.
 	CurrencyPriority string `toml:"currency_priority" json:"currency_priority,omitempty"`
@@ -893,10 +905,11 @@ type protectionCashSweepPolicy struct {
 	// TaxReviewedAt is the date you reviewed how bill rolls are taxed (a TOML date such as 2026-09-30); until it is written every row carries the advisory line "tax treatment not yet confirmed" and blocks nothing.
 	TaxReviewedAt policyDate `toml:"tax_reviewed_at" json:"tax_reviewed_at,omitempty"`
 	// Currency holds one table per ISO currency code, as [cash.sweep.currency.USD]; a currency without a table follows Canary's compiled default: USD us_tbill, EUR de_bubill and fr_btf with an etf fallback, GBP uk_tbill, CAD ca_tbill, any other none.
-	Currency map[string]protectionCashSweepCurrency `toml:"currency" json:"currency,omitempty"`
+	Currency map[string]SweepCurrency `toml:"currency" json:"currency,omitempty"`
 }
 
-type protectionCashSweepCurrency struct {
+// SweepCurrency is one currency's part of the cash sweep.
+type SweepCurrency struct {
 	// Instruments lists what the sweep may buy in this currency from the closed vocabulary us_tbill (USD only), de_bubill and fr_btf (EUR only), uk_tbill (GBP only), ca_tbill (CAD only), etf, or none on its own (default: the currency's compiled declaration).
 	Instruments []string `toml:"instruments" json:"instruments"`
 	// Fallback is etf or none: the instrument used only after a completed contract search finds no bill line (default etf for EUR, none elsewhere).
@@ -929,7 +942,7 @@ type protectionCashSweepCurrency struct {
 	ISINs []string `toml:"isins" json:"isins,omitempty"`
 }
 
-// Currency leveling (internal-docs/design/currency-leveling.md),
+// CurrencyLeveling (internal-docs/design/currency-leveling.md) is
 // [cash.leveling]: off by default, every row live once on (no shadow mode),
 // six settings; interest rates come from the broker's statements, not from
 // this file. Every number is read from the policy file only; Canary's values
@@ -937,7 +950,7 @@ type protectionCashSweepCurrency struct {
 // currency at needs_your_number. One loan's conversions together are held to
 // the order cap in force ([order_limits]). Pre-authorisation is out of scope:
 // [cash] pre_authorised refuses currency_leveling.
-type protectionCurrencyLevelingPolicy struct {
+type CurrencyLeveling struct {
 	// Enabled turns currency leveling on (default false; policy ensure writes the table with enabled = false): each currency borrowed beyond trigger_base then gets a proposal you approve, never one sent on its own.
 	Enabled bool `toml:"enabled" json:"enabled"`
 	// TriggerBase is the band, in base currency at the ledger rate: a currency is repaid only when its trade-date cash is below minus this amount; a smaller loan is left alone. Read from this file only: until it is written leveling holds at needs_your_number (policy ensure writes 10000.0).
@@ -949,10 +962,11 @@ type protectionCurrencyLevelingPolicy struct {
 	// PaybackDays is how many days a conversion has to earn back its worst-case cost (the commission bound plus the slippage bound) in interest saved, at the rates in the broker's statements: a conversion that would not is not proposed, and between ways to repay a loan the one that saves the most within these days wins. From 1 to 365. Read from this file only (policy ensure writes 30).
 	PaybackDays *int `toml:"payback_days" json:"payback_days,omitempty"`
 	// Currency holds one table per ISO currency code, as [cash.leveling.currency.USD]; a currency without a table is levelled.
-	Currency map[string]protectionCurrencyLevelingCurrency `toml:"currency" json:"currency,omitempty"`
+	Currency map[string]LevelingCurrency `toml:"currency" json:"currency,omitempty"`
 }
 
-type protectionCurrencyLevelingCurrency struct {
+// LevelingCurrency is one currency's part of currency leveling.
+type LevelingCurrency struct {
 	// DeliberateCarry leaves this currency negative on purpose: leveling never repays it or spends from it, whatever the debit (default false).
 	DeliberateCarry bool `toml:"deliberate_carry" json:"deliberate_carry"`
 }
@@ -961,93 +975,93 @@ type protectionCurrencyLevelingCurrency struct {
 // currency; etf and none may be declared for any. An edit can change numbers
 // or set none; it cannot add an instrument or a conversion.
 const (
-	cashSweepInstrumentUSTBill  = "us_tbill"
-	cashSweepInstrumentDEBubill = "de_bubill"
-	cashSweepInstrumentFRBTF    = "fr_btf"
-	cashSweepInstrumentUKTBill  = "uk_tbill"
-	cashSweepInstrumentCATBill  = "ca_tbill"
-	cashSweepInstrumentETF      = "etf"
-	cashSweepInstrumentNone     = "none"
+	SweepUSTBill  = "us_tbill"
+	SweepDEBubill = "de_bubill"
+	SweepFRBTF    = "fr_btf"
+	SweepUKTBill  = "uk_tbill"
+	SweepCATBill  = "ca_tbill"
+	SweepETF      = "etf"
+	SweepNone     = "none"
 
-	// cashSweepMaturityCeilingDays bounds max_maturity_days and what counts
+	// SweepMaturityCeilingDays bounds max_maturity_days and what counts
 	// as a cash equivalent.
-	cashSweepMaturityCeilingDays = 397
+	SweepMaturityCeilingDays = 397
 )
 
-// cashSweepBillCurrency is the one currency a bill instrument may be
+// SweepBillCurrency is the one currency a bill instrument may be
 // declared for.
-var cashSweepBillCurrency = map[string]string{
-	cashSweepInstrumentUSTBill:  "USD",
-	cashSweepInstrumentDEBubill: "EUR",
-	cashSweepInstrumentFRBTF:    "EUR",
-	cashSweepInstrumentUKTBill:  "GBP",
-	cashSweepInstrumentCATBill:  "CAD",
+var SweepBillCurrency = map[string]string{
+	SweepUSTBill:  "USD",
+	SweepDEBubill: "EUR",
+	SweepFRBTF:    "EUR",
+	SweepUKTBill:  "GBP",
+	SweepCATBill:  "CAD",
 }
 
-// cashSweepInstrumentAllowed reports whether instrument is in the closed
+// SweepInstrumentAllowed reports whether instrument is in the closed
 // vocabulary and may be declared for ccy.
-func cashSweepInstrumentAllowed(instrument, ccy string) bool {
+func SweepInstrumentAllowed(instrument, ccy string) bool {
 	switch instrument {
-	case cashSweepInstrumentETF, cashSweepInstrumentNone:
+	case SweepETF, SweepNone:
 		return true
 	}
-	want, ok := cashSweepBillCurrency[instrument]
+	want, ok := SweepBillCurrency[instrument]
 	return ok && want == ccy
 }
 
-// defaultCashSweepCurrency is Canary's compiled declaration for ccy (S1, S3,
+// DefaultSweepCurrency is Canary's compiled declaration for ccy (S1, S3,
 // O2, O3): bills where a vocabulary issuer exists, none elsewhere.
-func defaultCashSweepCurrency(ccy string) protectionCashSweepCurrency {
-	c := protectionCashSweepCurrency{MinMaturityDays: 28, MaxMaturityDays: 91, LadderRungs: 4}
+func DefaultSweepCurrency(ccy string) SweepCurrency {
+	c := SweepCurrency{MinMaturityDays: 28, MaxMaturityDays: 91, LadderRungs: 4}
 	switch ccy {
 	case "USD":
-		c.Instruments = []string{cashSweepInstrumentUSTBill}
+		c.Instruments = []string{SweepUSTBill}
 	case "EUR":
-		c.Instruments = []string{cashSweepInstrumentDEBubill, cashSweepInstrumentFRBTF}
-		c.Fallback = cashSweepInstrumentETF
+		c.Instruments = []string{SweepDEBubill, SweepFRBTF}
+		c.Fallback = SweepETF
 		c.MaxMaturityDays = 182
 	case "GBP":
-		c.Instruments = []string{cashSweepInstrumentUKTBill}
+		c.Instruments = []string{SweepUKTBill}
 	case "CAD":
-		c.Instruments = []string{cashSweepInstrumentCATBill}
+		c.Instruments = []string{SweepCATBill}
 	default:
-		c.Instruments = []string{cashSweepInstrumentNone}
+		c.Instruments = []string{SweepNone}
 	}
 	return c
 }
 
-// currency resolves the declaration in force for ccy: the owner's table,
+// ForCurrency resolves the declaration in force for ccy: the owner's table,
 // else the compiled default.
-func (p *protectionCashSweepPolicy) currency(ccy string) protectionCashSweepCurrency {
+func (p *CashSweep) ForCurrency(ccy string) SweepCurrency {
 	if p != nil {
 		if c, ok := p.Currency[ccy]; ok {
 			return c
 		}
 	}
-	return defaultCashSweepCurrency(ccy)
+	return DefaultSweepCurrency(ccy)
 }
 
-// effectiveMode resolves the sweep mode: active only when the file says so,
+// EffectiveMode resolves the sweep mode: active only when the file says so,
 // shadow otherwise.
-func (p *protectionCashSweepPolicy) effectiveMode() string {
+func (p *CashSweep) EffectiveMode() string {
 	if p != nil && strings.EqualFold(strings.TrimSpace(p.Mode), rpc.CashSweepModeActive) {
 		return rpc.CashSweepModeActive
 	}
 	return rpc.CashSweepModeShadow
 }
 
-// enabled reports whether the sweep table is present and switched on.
-func (p *protectionCashSweepPolicy) enabled() bool {
+// On reports whether the sweep table is present and switched on.
+func (p *CashSweep) On() bool {
 	return p != nil && p.Enabled
 }
 
-// missingNumbers lists the bucket-level numbers an enabled sweep still needs
+// MissingNumbers lists the bucket-level numbers an enabled sweep still needs
 // from the owner; every currency holds until they are written.
 //
 // Every sizing number is read from the file only: Canary's compiled values
-// exist solely for policy ensure to write them (cashSweepWrittenDefaults).
-func (p *protectionCashSweepPolicy) missingNumbers() []string {
-	if !p.enabled() {
+// exist solely for policy ensure to write them (SweepWrittenDefaults).
+func (p *CashSweep) MissingNumbers() []string {
+	if !p.On() {
 		return nil
 	}
 	var out []string
@@ -1068,9 +1082,9 @@ func (p *protectionCashSweepPolicy) missingNumbers() []string {
 	return out
 }
 
-// keepCash is ccy's settlement float from the file: its own table's
+// KeepCashFor is ccy's settlement float from the file: its own table's
 // keep_cash, else the bucket's. False when neither is written.
-func (p *protectionCashSweepPolicy) keepCash(ccy string) (float64, bool) {
+func (p *CashSweep) KeepCashFor(ccy string) (float64, bool) {
 	if p == nil {
 		return 0, false
 	}
@@ -1083,35 +1097,35 @@ func (p *protectionCashSweepPolicy) keepCash(ccy string) (float64, bool) {
 	return 0, false
 }
 
-// billsExempt reports whether the file exempts the sweep's bill orders from
+// BillsExempt reports whether the file exempts the sweep's bill orders from
 // the order cap in force ([order_limits]) within the sweep's own cap;
 // absent is false.
-func (p *protectionCashSweepPolicy) billsExempt() bool {
+func (p *CashSweep) BillsExempt() bool {
 	return p != nil && p.BillsExemptFromTradingMaxNotional != nil && *p.BillsExemptFromTradingMaxNotional
 }
 
-// buyStockOnBorrowedCurrency reports whether a stock add may borrow its own
+// StockBuysMayBorrow reports whether a stock add may borrow its own
 // currency against the account's other cash; absent is false.
-func (p *protectionCashSweepPolicy) buyStockOnBorrowedCurrency() bool {
+func (p *CashSweep) StockBuysMayBorrow() bool {
 	return p != nil && p.BuyStockOnBorrowedCurrency != nil && *p.BuyStockOnBorrowedCurrency
 }
 
-// noBuyWhileBorrowed reports whether the file holds sweep buys while a
+// HoldsBuysWhileBorrowed reports whether the file holds sweep buys while a
 // currency is borrowed. Absent reads false here, but an absent key is a
 // missing number that holds the whole sweep first (missingNumbers).
-func (p *protectionCashSweepPolicy) noBuyWhileBorrowed() bool {
+func (p *CashSweep) HoldsBuysWhileBorrowed() bool {
 	return p != nil && p.NoBuyWhileBorrowed != nil && *p.NoBuyWhileBorrowed
 }
 
-// cashSweepWrittenDefault is one number policy ensure writes into an owner
+// WrittenDefault is one number policy ensure writes into an owner
 // file that lacks it. These values are never read at runtime.
-type cashSweepWrittenDefault struct {
-	key, value string
+type WrittenDefault struct {
+	Key, Value string
 }
 
-// cashSweepWrittenDefaults are the owner-approved values ensure materialises
+// SweepWrittenDefaults are the owner-approved values ensure materialises
 // into an existing [cash.sweep].
-var cashSweepWrittenDefaults = []cashSweepWrittenDefault{
+var SweepWrittenDefaults = []WrittenDefault{
 	{"max_order_notional", "50000.0"},
 	{"max_order_pct_nlv", "10.0"},
 	{"min_order_notional", "20000.0"},
@@ -1125,16 +1139,16 @@ var cashSweepWrittenDefaults = []cashSweepWrittenDefault{
 	{"no_buy_while_borrowed", "true"},
 }
 
-// declaresETF reports whether etf is an instrument or the fallback.
-func (c protectionCashSweepCurrency) declaresETF() bool {
-	return c.Fallback == cashSweepInstrumentETF || slices.Contains(c.Instruments, cashSweepInstrumentETF)
+// DeclaresETF reports whether etf is an instrument or the fallback.
+func (c SweepCurrency) DeclaresETF() bool {
+	return c.Fallback == SweepETF || slices.Contains(c.Instruments, SweepETF)
 }
 
-// missingNumbers names the currency keys only the owner can write: the
+// MissingNumbers names the currency keys only the owner can write: the
 // declared ETF's symbol and exchange (O3). A missing fallback symbol holds
 // only the fallback; bills still plan.
-func (c protectionCashSweepCurrency) missingNumbers() []string {
-	if !c.declaresETF() {
+func (c SweepCurrency) MissingNumbers() []string {
+	if !c.DeclaresETF() {
 		return nil
 	}
 	var out []string
@@ -1158,12 +1172,12 @@ func cashSweepCurrencyDefined(md *toml.MetaData, ccy, key string) bool {
 // from that currency's compiled default. An absent table stays absent: it
 // follows the compiled default at evaluation and keeps the file's
 // fingerprint.
-func applyCashSweepDefaults(p *protectionCashSweepPolicy, md *toml.MetaData) {
+func applyCashSweepDefaults(p *CashSweep, md *toml.MetaData) {
 	if p == nil {
 		return
 	}
 	for ccy, c := range p.Currency {
-		d := defaultCashSweepCurrency(ccy)
+		d := DefaultSweepCurrency(ccy)
 		defined := func(key string) bool {
 			return cashSweepCurrencyDefined(md, ccy, key)
 		}
@@ -1195,7 +1209,7 @@ var cashSweepETFToken = regexp.MustCompile(`^[A-Z0-9][A-Z0-9.]{0,11}$`)
 // bad number cannot sit dormant behind an enabled/version flip; a number the
 // owner has not written yet (max_order_notional, the ETF symbol) is not an
 // error but a needs_your_number state.
-func validateCashSweepPolicy(prefix string, p *protectionCashSweepPolicy) error {
+func validateCashSweepPolicy(prefix string, p *CashSweep) error {
 	if p == nil {
 		return nil
 	}
@@ -1240,7 +1254,7 @@ func validateCashSweepPolicy(prefix string, p *protectionCashSweepPolicy) error 
 	return nil
 }
 
-func validateCashSweepCurrency(prefix, ccy string, c protectionCashSweepCurrency) error {
+func validateCashSweepCurrency(prefix, ccy string, c SweepCurrency) error {
 	if len(ccy) != 3 || strings.ToUpper(ccy) != ccy || strings.IndexFunc(ccy, func(r rune) bool { return r < 'A' || r > 'Z' }) >= 0 {
 		return fmt.Errorf("%s: the table name must be a three-letter ISO currency code in capitals", prefix)
 	}
@@ -1248,23 +1262,23 @@ func validateCashSweepCurrency(prefix, ccy string, c protectionCashSweepCurrency
 		return fmt.Errorf("%s.instruments must name at least one instrument, or none", prefix)
 	}
 	for i, instrument := range c.Instruments {
-		if !cashSweepInstrumentAllowed(instrument, ccy) {
+		if !SweepInstrumentAllowed(instrument, ccy) {
 			return fmt.Errorf("%s.instruments[%d] %q is not an instrument for %s; use %s", prefix, i, instrument, ccy, strings.Join(cashSweepInstrumentsFor(ccy), ", "))
 		}
 		if slices.Contains(c.Instruments[:i], instrument) {
 			return fmt.Errorf("%s.instruments lists %q twice", prefix, instrument)
 		}
 	}
-	if slices.Contains(c.Instruments, cashSweepInstrumentNone) && len(c.Instruments) > 1 {
+	if slices.Contains(c.Instruments, SweepNone) && len(c.Instruments) > 1 {
 		return fmt.Errorf("%s.instruments: none stands alone", prefix)
 	}
 	switch c.Fallback {
-	case "", cashSweepInstrumentNone:
-	case cashSweepInstrumentETF:
-		if slices.Contains(c.Instruments, cashSweepInstrumentETF) {
+	case "", SweepNone:
+	case SweepETF:
+		if slices.Contains(c.Instruments, SweepETF) {
 			return fmt.Errorf("%s.fallback = etf repeats an instrument; remove one", prefix)
 		}
-		if slices.Contains(c.Instruments, cashSweepInstrumentNone) {
+		if slices.Contains(c.Instruments, SweepNone) {
 			return fmt.Errorf("%s.fallback = etf needs a bill instrument to fall back from", prefix)
 		}
 	default:
@@ -1275,7 +1289,7 @@ func validateCashSweepCurrency(prefix, ccy string, c protectionCashSweepCurrency
 		if value == "" {
 			continue
 		}
-		if !c.declaresETF() {
+		if !c.DeclaresETF() {
 			return fmt.Errorf("%s.%s is set but etf is neither an instrument nor the fallback", prefix, key)
 		}
 		if !cashSweepETFToken.MatchString(value) {
@@ -1297,8 +1311,8 @@ func validateCashSweepCurrency(prefix, ccy string, c protectionCashSweepCurrency
 	if c.MinTranche != nil && (!finiteProtectionOptionPolicyValue(*c.MinTranche) || *c.MinTranche <= 0) {
 		return fmt.Errorf("%s.min_tranche must be positive", prefix)
 	}
-	if c.MinMaturityDays < 1 || c.MaxMaturityDays < c.MinMaturityDays || c.MaxMaturityDays > cashSweepMaturityCeilingDays {
-		return fmt.Errorf("%s maturities must satisfy 1 <= min_maturity_days <= max_maturity_days <= %d", prefix, cashSweepMaturityCeilingDays)
+	if c.MinMaturityDays < 1 || c.MaxMaturityDays < c.MinMaturityDays || c.MaxMaturityDays > SweepMaturityCeilingDays {
+		return fmt.Errorf("%s maturities must satisfy 1 <= min_maturity_days <= max_maturity_days <= %d", prefix, SweepMaturityCeilingDays)
 	}
 	if c.LadderRungs < 1 {
 		return fmt.Errorf("%s.ladder_rungs must be at least 1", prefix)
@@ -1309,15 +1323,15 @@ func validateCashSweepCurrency(prefix, ccy string, c protectionCashSweepCurrency
 // cashSweepInstrumentsFor lists the vocabulary a currency may declare.
 func cashSweepInstrumentsFor(ccy string) []string {
 	var out []string
-	for _, instrument := range slices.Sorted(maps.Keys(cashSweepBillCurrency)) {
-		if cashSweepBillCurrency[instrument] == ccy {
+	for _, instrument := range slices.Sorted(maps.Keys(SweepBillCurrency)) {
+		if SweepBillCurrency[instrument] == ccy {
 			out = append(out, instrument)
 		}
 	}
-	return append(out, cashSweepInstrumentETF, cashSweepInstrumentNone)
+	return append(out, SweepETF, SweepNone)
 }
 
-// policyDate is a calendar date the owner writes as a TOML local date
+// Date is a calendar date the owner writes as a TOML local date
 // (2026-09-30) or a quoted one. It is held as YYYY-MM-DD so the policy
 // fingerprint never depends on the machine's time zone.
 type policyDate string
@@ -1345,27 +1359,27 @@ func (d policyDate) valid() bool {
 	return err == nil
 }
 
-// cashSweepMinimum is the smallest buy in a currency's own unit: the base
+// SweepMinimum is the smallest buy in a currency's own unit: the base
 // min_order_notional at the ledger rate, raised by a retired min_tranche the
 // file still writes.
-func cashSweepMinimum(tranche, minOrderBase, rate float64) float64 {
+func SweepMinimum(tranche, minOrderBase, rate float64) float64 {
 	if minOrderBase > 0 && positiveFinite(rate) {
 		return max(tranche, minOrderBase/rate)
 	}
 	return tranche
 }
 
-// cashSweepISINCountryInstrument maps an ISIN's issuer country to the bill
+// SweepISINCountryInstrument maps an ISIN's issuer country to the bill
 // instrument of that country. It identifies an owner-listed ISIN's
 // instrument and a held bill's issuer; the country prefix is an assumption
 // the post-install proof checks (a zero-coupon line of another issuer in the
 // same country would read as that country's bill).
-var cashSweepISINCountryInstrument = map[string]string{
-	"US": cashSweepInstrumentUSTBill,
-	"DE": cashSweepInstrumentDEBubill,
-	"FR": cashSweepInstrumentFRBTF,
-	"GB": cashSweepInstrumentUKTBill,
-	"CA": cashSweepInstrumentCATBill,
+var SweepISINCountryInstrument = map[string]string{
+	"US": SweepUSTBill,
+	"DE": SweepDEBubill,
+	"FR": SweepFRBTF,
+	"GB": SweepUKTBill,
+	"CA": SweepCATBill,
 }
 
 // cashSweepMaxISINs bounds an owner's list: each entry costs one contract
@@ -1376,7 +1390,7 @@ const cashSweepMaxISINs = 24
 // valid check digit, each belonging to a bill instrument the currency
 // declares, listed once. USD bills come from TreasuryDirect, so a USD list
 // is refused rather than silently ignored.
-func validateCashSweepISINs(prefix, ccy string, c protectionCashSweepCurrency) error {
+func validateCashSweepISINs(prefix, ccy string, c SweepCurrency) error {
 	if len(c.ISINs) == 0 {
 		return nil
 	}
@@ -1390,8 +1404,8 @@ func validateCashSweepISINs(prefix, ccy string, c protectionCashSweepCurrency) e
 		if !ibkrlib.ValidISIN(isin) {
 			return fmt.Errorf("%s.isins[%d] %q is not an ISIN (12 characters in capitals with a valid check digit)", prefix, i, isin)
 		}
-		instrument := cashSweepISINCountryInstrument[isin[:2]]
-		if instrument == "" || cashSweepBillCurrency[instrument] != ccy || !slices.Contains(c.Instruments, instrument) {
+		instrument := SweepISINCountryInstrument[isin[:2]]
+		if instrument == "" || SweepBillCurrency[instrument] != ccy || !slices.Contains(c.Instruments, instrument) {
 			return fmt.Errorf("%s.isins[%d] %q is not a bill of an instrument declared for %s (%s)", prefix, i, isin, ccy, strings.Join(cashSweepDeclaredBills(c), ", "))
 		}
 		if slices.Contains(c.ISINs[:i], isin) {
@@ -1402,10 +1416,10 @@ func validateCashSweepISINs(prefix, ccy string, c protectionCashSweepCurrency) e
 }
 
 // cashSweepDeclaredBills lists the bill instruments a currency declares.
-func cashSweepDeclaredBills(c protectionCashSweepCurrency) []string {
+func cashSweepDeclaredBills(c SweepCurrency) []string {
 	var out []string
 	for _, instrument := range c.Instruments {
-		if cashSweepIsBill(instrument) {
+		if SweepIsBill(instrument) {
 			out = append(out, instrument)
 		}
 	}
@@ -1415,14 +1429,14 @@ func cashSweepDeclaredBills(c protectionCashSweepCurrency) []string {
 	return out
 }
 
-// cashSweepPlannable lists the declared instruments the sweep can plan with:
+// SweepPlannable lists the declared instruments the sweep can plan with:
 // none never, the ETF only once its symbol and exchange are written.
-func cashSweepPlannable(cfg protectionCashSweepCurrency) []string {
+func SweepPlannable(cfg SweepCurrency) []string {
 	var out []string
 	for _, instrument := range cfg.Instruments {
 		switch {
-		case instrument == cashSweepInstrumentNone:
-		case instrument == cashSweepInstrumentETF && len(cfg.missingNumbers()) > 0:
+		case instrument == SweepNone:
+		case instrument == SweepETF && len(cfg.MissingNumbers()) > 0:
 		default:
 			out = append(out, instrument)
 		}
@@ -1430,7 +1444,8 @@ func cashSweepPlannable(cfg protectionCashSweepCurrency) []string {
 	return out
 }
 
-func cashSweepIsBill(instrument string) bool {
-	_, ok := cashSweepBillCurrency[instrument]
+// SweepIsBill reports whether instrument is a bill rather than etf or none.
+func SweepIsBill(instrument string) bool {
+	_, ok := SweepBillCurrency[instrument]
 	return ok
 }

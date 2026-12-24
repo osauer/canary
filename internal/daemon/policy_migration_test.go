@@ -9,23 +9,23 @@ import (
 	"testing"
 )
 
-func applyReviewedTestConversions(t *testing.T, set PolicyFileSet, opts EnsureOptions) []PolicyFileAction {
+func applyReviewedTestConversions(t *testing.T, set FileSet, opts EnsureOptions) []FileAction {
 	t.Helper()
 	previewOpts := opts
 	previewOpts.DryRun = true
-	opts.Approved = map[string]PolicyMigrationApproval{}
-	for _, a := range EnsurePolicyFiles(set, previewOpts) {
-		if a.Action == PolicyFileFailed {
+	opts.Approved = map[string]MigrationApproval{}
+	for _, a := range EnsureFiles(set, previewOpts) {
+		if a.Action == ActionFailed {
 			t.Fatalf("preview failed: %+v", a)
 		}
-		if a.Action == PolicyFileWouldMigrate {
-			opts.Approved[a.Policy] = PolicyMigrationApproval{Path: a.Path, BeforeSHA256: a.BeforeSHA256, AfterSHA256: a.AfterSHA256}
+		if a.Action == ActionWouldMigrate {
+			opts.Approved[a.Policy] = MigrationApproval{Path: a.Path, BeforeSHA256: a.BeforeSHA256, AfterSHA256: a.AfterSHA256}
 		}
 	}
 	if len(opts.Approved) == 0 {
 		t.Fatal("fixture has no conversion")
 	}
-	return EnsurePolicyFiles(set, opts)
+	return EnsureFiles(set, opts)
 }
 
 func TestReviewedPolicyConversionRejectsChangedOrUnknownFilesBeforeAnyWrite(t *testing.T) {
@@ -34,13 +34,13 @@ func TestReviewedPolicyConversionRejectsChangedOrUnknownFilesBeforeAnyWrite(t *t
 			set := policyTestSet(t)
 			writePolicyTestFile(t, set.Protection, ownerLikeProtection)
 			writePolicyTestFile(t, set.Constitution, ownerLikeConstitution)
-			opts := EnsureOptions{Release: "test", Approved: map[string]PolicyMigrationApproval{}}
-			for _, a := range EnsurePolicyFiles(set, EnsureOptions{Release: "test", DryRun: true}) {
-				if a.Action == PolicyFileWouldMigrate {
-					opts.Approved[a.Policy] = PolicyMigrationApproval{a.Path, a.BeforeSHA256, a.AfterSHA256}
+			opts := EnsureOptions{Release: "test", Approved: map[string]MigrationApproval{}}
+			for _, a := range EnsureFiles(set, EnsureOptions{Release: "test", DryRun: true}) {
+				if a.Action == ActionWouldMigrate {
+					opts.Approved[a.Policy] = MigrationApproval{a.Path, a.BeforeSHA256, a.AfterSHA256}
 				}
 			}
-			a := opts.Approved[PolicyFileConstitution]
+			a := opts.Approved[FileConstitution]
 			switch change {
 			case "edited":
 				writePolicyTestFile(t, set.Constitution, ownerLikeConstitution+"\n# owner edit after review\n")
@@ -49,18 +49,18 @@ func TestReviewedPolicyConversionRejectsChangedOrUnknownFilesBeforeAnyWrite(t *t
 					t.Fatal(err)
 				}
 			case "already_converted":
-				writePolicyTestFile(t, set.Constitution, string(ConstitutionPolicyTemplate("test")))
+				writePolicyTestFile(t, set.Constitution, string(ConstitutionTemplate("test")))
 			case "unknown_policy":
 				opts.Approved["unknown"] = a
 			case "wrong_path":
 				a.Path = filepath.Join(t.TempDir(), "elsewhere")
-				opts.Approved[PolicyFileConstitution] = a
+				opts.Approved[FileConstitution] = a
 			case "wrong_output":
 				a.AfterSHA256 = "wrong"
-				opts.Approved[PolicyFileConstitution] = a
+				opts.Approved[FileConstitution] = a
 			}
-			got := EnsurePolicyFiles(set, opts)
-			if len(got) != 1 || got[0].Action != PolicyFileFailed {
+			got := EnsureFiles(set, opts)
+			if len(got) != 1 || got[0].Action != ActionFailed {
 				t.Fatalf("stale/unbound plan accepted: %+v", got)
 			}
 			if string(readPolicyTestFile(t, set.Protection)) != ownerLikeProtection {

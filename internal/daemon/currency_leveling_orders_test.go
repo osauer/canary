@@ -40,7 +40,7 @@ func levelingRows(t *testing.T, in currencyLevelingInput, loan string) []rpc.Tra
 	var rows []rpc.TradeProposal
 	for _, leg := range resolved.legs {
 		leg.block.BundleID = id
-		row := currencyLevelingRow(protectionPolicy{Cash: protectionCashPolicy{Leveling: p}}, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{},
+		row := currencyLevelingRow(Protection{Cash: CashManagement{Leveling: p}}, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{},
 			time.Date(2026, 10, 5, 14, 0, 0, 0, time.UTC), plan.status, resolved, leg)
 		row.Revision = "rev-level-" + leg.block.FundingCurrency
 		rows = append(rows, row)
@@ -387,9 +387,9 @@ func TestCurrencyLevelingIsNeverPreAuthorised(t *testing.T) {
 	if bucket := automaticBucketFor(row); bucket != "" {
 		t.Fatalf("automatic bucket = %q", bucket)
 	}
-	p := defaultProtectionPolicy()
+	p := DefaultProtection()
 	p.Authority.PreAuthorised = []string{"currency_leveling"}
-	if err := validateProtectionPolicy(p); err == nil {
+	if err := ValidateProtection(p); err == nil {
 		t.Fatal("pre_authorised accepted currency_leveling")
 	}
 	market, session, hasMarket, known := (&proposalEngine{}).proposalSessionAt(row, time.Date(2026, 10, 10, 16, 0, 0, 0, time.UTC), nil)
@@ -479,10 +479,10 @@ func TestCurrencyLevelingEngineRowsCountsAndClone(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 10, 5, 14, 0, 0, 0, time.UTC)
 	scope := stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}
-	if rows, st := (&proposalEngine{}).currencyLevelingProposals(ctx, defaultProtectionPolicy(), rpc.ProtectionPolicyStatus{}, nil, rpc.TradeProposalSourceFingerprints{}, scope, now); rows != nil || st != nil {
+	if rows, st := (&proposalEngine{}).currencyLevelingProposals(ctx, DefaultProtection(), rpc.ProtectionPolicyStatus{}, nil, rpc.TradeProposalSourceFingerprints{}, scope, now); rows != nil || st != nil {
 		t.Fatal("the written table, off, generated leveling output")
 	}
-	policy := defaultProtectionPolicy()
+	policy := DefaultProtection()
 	policy.Cash.Leveling = levelingPolicy()
 	rows, st := (&proposalEngine{}).currencyLevelingProposals(ctx, policy, rpc.ProtectionPolicyStatus{}, nil, rpc.TradeProposalSourceFingerprints{}, scope, now)
 	if rows != nil || st == nil || st.Reason == "" || st.Rows != 0 {

@@ -64,22 +64,22 @@ type cashSweepInstrumentConvention struct {
 //     is asked as BILL first and BOND second, and the row records which one
 //     resolved.
 var cashSweepInstrumentConventions = map[string]cashSweepInstrumentConvention{
-	cashSweepInstrumentUSTBill: {QuantityUnit: rpc.BondQuantityUnitFace1000, FacePerUnit: 1000, PriceConvention: rpc.BondPriceConventionPer100,
+	SweepUSTBill: {QuantityUnit: rpc.BondQuantityUnitFace1000, FacePerUnit: 1000, PriceConvention: rpc.BondPriceConventionPer100,
 		SecTypes:     []string{ibkrlib.SecTypeBill},
 		SessionLabel: "US Treasury bills", TimeZone: "America/New_York", Open: 800, Close: 1700},
-	cashSweepInstrumentDEBubill: {QuantityUnit: rpc.BondQuantityUnitFace1000, FacePerUnit: 1000, PriceConvention: rpc.BondPriceConventionPer100,
+	SweepDEBubill: {QuantityUnit: rpc.BondQuantityUnitFace1000, FacePerUnit: 1000, PriceConvention: rpc.BondPriceConventionPer100,
 		SecTypes:     []string{ibkrlib.SecTypeBill, ibkrlib.SecTypeBond},
 		SessionLabel: "German Bubills", TimeZone: "Europe/Berlin", Open: 900, Close: 1730},
-	cashSweepInstrumentFRBTF: {QuantityUnit: rpc.BondQuantityUnitFace1000, FacePerUnit: 1000, PriceConvention: rpc.BondPriceConventionPer100,
+	SweepFRBTF: {QuantityUnit: rpc.BondQuantityUnitFace1000, FacePerUnit: 1000, PriceConvention: rpc.BondPriceConventionPer100,
 		SecTypes:     []string{ibkrlib.SecTypeBill, ibkrlib.SecTypeBond},
 		SessionLabel: "French BTFs", TimeZone: "Europe/Paris", Open: 900, Close: 1730},
-	cashSweepInstrumentUKTBill: {QuantityUnit: rpc.BondQuantityUnitFace1, FacePerUnit: 1, PriceConvention: rpc.BondPriceConventionPer100,
+	SweepUKTBill: {QuantityUnit: rpc.BondQuantityUnitFace1, FacePerUnit: 1, PriceConvention: rpc.BondPriceConventionPer100,
 		SecTypes:     []string{ibkrlib.SecTypeBill, ibkrlib.SecTypeBond},
 		SessionLabel: "UK Treasury bills", TimeZone: "Europe/London", Open: 800, Close: 1630},
-	cashSweepInstrumentCATBill: {QuantityUnit: rpc.BondQuantityUnitFace1, FacePerUnit: 1, PriceConvention: rpc.BondPriceConventionPer100,
+	SweepCATBill: {QuantityUnit: rpc.BondQuantityUnitFace1, FacePerUnit: 1, PriceConvention: rpc.BondPriceConventionPer100,
 		SecTypes:     []string{ibkrlib.SecTypeBill, ibkrlib.SecTypeBond},
 		SessionLabel: "Canadian Treasury bills", TimeZone: "America/Toronto", Open: 800, Close: 1700},
-	cashSweepInstrumentETF: {QuantityUnit: rpc.BondQuantityUnitShares, PriceConvention: rpc.BondPriceConventionPerShare},
+	SweepETF: {QuantityUnit: rpc.BondQuantityUnitShares, PriceConvention: rpc.BondPriceConventionPerShare},
 }
 
 // cashSweepInstrumentSecTypes are the IBKR security types a vocabulary
@@ -111,7 +111,7 @@ func cashSweepIdentifierInstrument(idType, id string) string {
 	switch idType {
 	case ibkrlib.BondIdentifierCUSIP:
 		if usTreasuryBillCUSIP(id) {
-			return cashSweepInstrumentUSTBill
+			return SweepUSTBill
 		}
 	case ibkrlib.BondIdentifierISIN:
 		if len(id) != 12 {
@@ -119,11 +119,11 @@ func cashSweepIdentifierInstrument(idType, id string) string {
 		}
 		if id[:2] == "US" {
 			if usTreasuryBillCUSIP(id[2:11]) {
-				return cashSweepInstrumentUSTBill
+				return SweepUSTBill
 			}
 			return ""
 		}
-		return cashSweepISINCountryInstrument[id[:2]]
+		return SweepISINCountryInstrument[id[:2]]
 	}
 	return ""
 }
@@ -136,8 +136,8 @@ func cashSweepIdentifierInstrument(idType, id string) string {
 // of face, EUR, GBP and CAD 1, unproven for EUR bonds. Any other currency
 // has none and stays unvalued.
 func cashSweepBondConvention(secType, ccy string) (cashSweepInstrumentConvention, bool) {
-	for _, instrument := range slices.Sorted(maps.Keys(cashSweepBillCurrency)) {
-		if cashSweepBillCurrency[instrument] != normCcy(ccy) {
+	for _, instrument := range slices.Sorted(maps.Keys(SweepBillCurrency)) {
+		if SweepBillCurrency[instrument] != normCcy(ccy) {
 			continue
 		}
 		conv := cashSweepInstrumentConventions[instrument]
@@ -177,12 +177,12 @@ func cashSweepHeldBillInstrument(b rpc.PositionBond, ccy string) string {
 	switch {
 	case ccy == "USD":
 		if usTreasuryBillCUSIP(b.CUSIP) || (strings.HasPrefix(b.ISIN, "US") && usTreasuryBillCUSIP(b.ISIN[2:])) {
-			instrument = cashSweepInstrumentUSTBill
+			instrument = SweepUSTBill
 		}
 	case len(b.ISIN) == 12:
-		instrument = cashSweepISINCountryInstrument[b.ISIN[:2]]
+		instrument = SweepISINCountryInstrument[b.ISIN[:2]]
 	}
-	if instrument == "" || cashSweepBillCurrency[instrument] != ccy {
+	if instrument == "" || SweepBillCurrency[instrument] != ccy {
 		return ""
 	}
 	return instrument

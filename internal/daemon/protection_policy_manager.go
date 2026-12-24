@@ -22,7 +22,7 @@ type protectionPolicyManager struct {
 	hotReload       bool
 	reloadInterval  time.Duration
 	now             func() time.Time
-	active          protectionPolicy
+	active          Protection
 	status          rpc.ProtectionPolicyStatus
 	lastFingerprint rpc.Fingerprint
 	// fileAdopted says the policy in force came from a valid read of the
@@ -79,9 +79,9 @@ func (m *protectionPolicyManager) Run(ctx context.Context, logf func(string, ...
 	}
 }
 
-func (m *protectionPolicyManager) Active() (protectionPolicy, rpc.ProtectionPolicyStatus) {
+func (m *protectionPolicyManager) Active() (Protection, rpc.ProtectionPolicyStatus) {
 	if m == nil {
-		p := defaultProtectionPolicy()
+		p := DefaultProtection()
 		return p, protectionPolicyStatus(p, rpc.ProtectionPolicyStatusDefault, "", "", time.Now().UTC())
 	}
 	m.mu.Lock()
@@ -121,8 +121,8 @@ func (m *protectionPolicyManager) reloadHeld() {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		if m.active.PolicyID == "" {
-			m.active = defaultProtectionPolicy()
-			m.lastFingerprint = fingerprintProtectionPolicy(m.active)
+			m.active = DefaultProtection()
+			m.lastFingerprint = ProtectionFingerprint(m.active)
 		}
 		// The policy in force keeps generating reduce-only proposals: a broken
 		// file never blocks exits or trims. Only pre-authorised submission
@@ -134,13 +134,13 @@ func (m *protectionPolicyManager) reloadHeld() {
 		return
 	}
 	policy, source := read.policy, read.source
-	fp := fingerprintProtectionPolicy(policy)
+	fp := ProtectionFingerprint(policy)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	adopt := func(statusKind string) {
 		m.active = policy
-		st := protectionPolicyStatus(policy, statusKind, source, retiredProtectionKeysNote(read.retired), now)
+		st := protectionPolicyStatus(policy, statusKind, source, RetiredProtectionNote(read.retired), now)
 		st.Path = m.path
 		st.Review = read.review
 		m.status = st
@@ -165,9 +165,9 @@ func (m *protectionPolicyManager) reloadHeld() {
 		m.status = st
 	case policy.PolicyVersion > m.active.PolicyVersion:
 		adopt(rpc.ProtectionPolicyStatusActive)
-	case source == "file" && policy.PolicyVersion == m.active.PolicyVersion && sameEffectivePolicy(effectiveProtectionPolicy(policy), effectiveProtectionPolicy(m.active)):
+	case source == "file" && policy.PolicyVersion == m.active.PolicyVersion && SameEffective(EffectiveProtectionFingerprint(policy), EffectiveProtectionFingerprint(m.active)):
 		m.active, m.lastFingerprint = policy, fp
-		st := protectionPolicyStatus(m.active, m.status.Status, source, retiredProtectionKeysNote(read.retired), now)
+		st := protectionPolicyStatus(m.active, m.status.Status, source, RetiredProtectionNote(read.retired), now)
 		if st.Status == "" || st.Status == rpc.ProtectionPolicyStatusDrift || st.Status == rpc.ProtectionPolicyStatusError {
 			st.Status = rpc.ProtectionPolicyStatusActive
 		}
@@ -194,7 +194,7 @@ func protectionPolicyInForceNote(fileAdopted bool) string {
 // protectionPolicyRead is one read of the owner's file: the policy, where it
 // came from, and the retired keys it still carries.
 type protectionPolicyRead struct {
-	policy  protectionPolicy
+	policy  Protection
 	source  string
 	retired []string
 	review  string
@@ -202,37 +202,37 @@ type protectionPolicyRead struct {
 
 func (m *protectionPolicyManager) loadPolicy() (protectionPolicyRead, error) {
 	if m == nil || strings.TrimSpace(m.path) == "" {
-		p := defaultProtectionPolicy()
-		return protectionPolicyRead{policy: p, source: "embedded-default"}, validateProtectionPolicy(p)
+		p := DefaultProtection()
+		return protectionPolicyRead{policy: p, source: "embedded-default"}, ValidateProtection(p)
 	}
 	data, err := os.ReadFile(m.path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			p := defaultProtectionPolicy()
-			return protectionPolicyRead{policy: p, source: "embedded-default"}, validateProtectionPolicy(p)
+			p := DefaultProtection()
+			return protectionPolicyRead{policy: p, source: "embedded-default"}, ValidateProtection(p)
 		}
 		return protectionPolicyRead{source: "file"}, fmt.Errorf("read protection policy %s: %w", m.path, err)
 	}
-	p, retired, err := parseProtectionPolicy(data)
+	p, retired, err := ParseProtection(data)
 	if err != nil {
 		return protectionPolicyRead{source: "file"}, fmt.Errorf("protection policy %s: %w", m.path, err)
 	}
-	return protectionPolicyRead{policy: p, source: "file", retired: retired, review: policyFileReview(data)}, nil
+	return protectionPolicyRead{policy: p, source: "file", retired: retired, review: FileReview(data)}, nil
 }
 
-func protectionPolicyStatus(p protectionPolicy, status, source, message string, at time.Time) rpc.ProtectionPolicyStatus {
+func protectionPolicyStatus(p Protection, status, source, message string, at time.Time) rpc.ProtectionPolicyStatus {
 	// A drifted or unreadable file pauses only what would act on its own:
 	// pre-authorised submission. Reduce-only proposals keep flowing from the
 	// policy in force and stay previewable and submittable by hand, so a broken
 	// file never blocks an exit or a trim.
 	return rpc.ProtectionPolicyStatus{
-		Kind:                 protectionPolicyKind,
+		Kind:                 ProtectionKind,
 		Status:               status,
 		PolicyID:             p.PolicyID,
 		PolicyVersion:        p.PolicyVersion,
 		Profile:              p.Profile,
-		Fingerprint:          fingerprintProtectionPolicy(p),
-		EffectiveFingerprint: effectiveProtectionPolicy(p),
+		Fingerprint:          ProtectionFingerprint(p),
+		EffectiveFingerprint: EffectiveProtectionFingerprint(p),
 		Source:               source,
 		LoadedAt:             at,
 		LastCheckedAt:        at,

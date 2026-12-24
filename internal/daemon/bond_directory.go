@@ -333,7 +333,7 @@ func bondClassOf(line ibkrlib.BondContractDetails) string {
 	maturity, okMaturity := line.MaturityDate()
 	issue, okIssue := line.IssueDateValue()
 	if okMaturity && okIssue {
-		if days := int(math.Round(maturity.Sub(issue).Hours() / 24)); days > 0 && days <= cashSweepMaturityCeilingDays {
+		if days := int(math.Round(maturity.Sub(issue).Hours() / 24)); days > 0 && days <= SweepMaturityCeilingDays {
 			return rpc.BondClassBill
 		}
 		return rpc.BondClassBond

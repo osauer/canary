@@ -230,7 +230,7 @@ A tighter order cap must not block exits that reduce delta. The code is
   when two things hold. It only closes or shrinks an existing position: it
   never opens, adds or flips. And it lowers the absolute net delta of both its
   underlying and the whole book. The deltas are the ones the daemon's risk
-  verdicts use (`positionDollarDelta` × `positionBaseRate`).
+  verdicts use (`bookdelta.DollarDelta` × `bookdelta.BaseRate`).
 - **Fail closed.** The cap stays in place on any of these: a stale row; a
   missing delta, spot or FX rate; a read that is not current or is for another
   account; any unmeasured line in the book. The refusal names the reason.

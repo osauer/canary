@@ -48,35 +48,35 @@ payback_days = 30
 `
 
 func TestCashSectionReadsTheLegacyLayout(t *testing.T) {
-	legacy, _, err := parseProtectionPolicy([]byte(legacyCashFile))
+	legacy, _, err := ParseProtection([]byte(legacyCashFile))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if legacy.Cash.Sweep == nil || legacy.Cash.Sweep.MaxOrderNotional != 12000 || legacy.Buckets.LegacyCashSweep != nil ||
-		legacy.Cash.Sweep.currency("EUR").Fallback != "none" {
+		legacy.Cash.Sweep.ForCurrency("EUR").Fallback != "none" {
 		t.Fatalf("legacy sweep = %+v", legacy.Cash.Sweep)
 	}
 	if !slices.Equal(legacy.Authority.PreAuthorised, []string{"trailing_stop"}) || !slices.Equal(legacy.Cash.PreAuthorised, []string{"cash_sweep"}) ||
-		!legacy.preAuthorised("cash_sweep") || !legacy.preAuthorised("trailing_stop") {
+		!legacy.PreAuthorises("cash_sweep") || !legacy.PreAuthorises("trailing_stop") {
 		t.Fatalf("legacy authority %v cash %v", legacy.Authority.PreAuthorised, legacy.Cash.PreAuthorised)
 	}
 	moved := strings.NewReplacer(`pre_authorised = ["trailing_stop", "cash_sweep"]`, `pre_authorised = ["trailing_stop"]`,
 		"[buckets.cash_sweep", "[cash.sweep").Replace(legacyCashFile) + "\n[cash]\npre_authorised = [\"cash_sweep\"]\n"
-	current, _, err := parseProtectionPolicy([]byte(moved))
+	current, _, err := ParseProtection([]byte(moved))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fingerprintProtectionPolicy(legacy) != fingerprintProtectionPolicy(current) {
+	if ProtectionFingerprint(legacy) != ProtectionFingerprint(current) {
 		t.Fatal("the legacy layout reads as another policy than the [cash] layout")
 	}
 	both := strings.Replace(legacyCashFile, "[cash.leveling]", "[cash.sweep]\nenabled = false\n\n[cash.leveling]", 1)
-	if _, _, err := parseProtectionPolicy([]byte(both)); err == nil || !strings.Contains(err.Error(), "written twice") {
+	if _, _, err := ParseProtection([]byte(both)); err == nil || !strings.Contains(err.Error(), "written twice") {
 		t.Fatalf("a sweep in both places = %v, want refused", err)
 	}
 }
 
 func TestCashSectionEnsureMovesTheLegacyLayoutOnce(t *testing.T) {
-	before, _, err := parseProtectionPolicy([]byte(legacyCashFile))
+	before, _, err := ParseProtection([]byte(legacyCashFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestCashSectionEnsureMovesTheLegacyLayoutOnce(t *testing.T) {
 			t.Fatalf("changes %v lack %q", changes, want)
 		}
 	}
-	after, _, err := parseProtectionPolicy(out)
+	after, _, err := ParseProtection(out)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestCashSectionEnsureMovesTheLegacyLayoutOnce(t *testing.T) {
 		t.Fatalf("the window was not written into the moved [cash]: %v\n%s", changes, text)
 	}
 	after.Cash.ConfirmationWindow, after.PolicyVersion = "", before.PolicyVersion
-	if fingerprintProtectionPolicy(before) != fingerprintProtectionPolicy(after) {
+	if ProtectionFingerprint(before) != ProtectionFingerprint(after) {
 		t.Fatal("moving the cash tables changed the policy in force")
 	}
 	again, changes, _, err := migrateProtectionPolicyFile(out, "v9.9.9")
@@ -121,7 +121,7 @@ func TestCashSectionEnsureMovesTheLegacyLayoutOnce(t *testing.T) {
 		t.Fatalf("a second ensure changed %v (%v)", changes, err)
 	}
 	// Defined keys at the old places count as written at the new ones.
-	defined := definedTOMLKeys([]byte(legacyCashFile))
+	defined := DefinedKeys([]byte(legacyCashFile))
 	for _, key := range []string{"cash", "cash.sweep", "cash.sweep.max_order_notional", "cash.sweep.currency.EUR.fallback", "cash.pre_authorised"} {
 		if !defined[key] {
 			t.Fatalf("legacy file does not define %s for policy show", key)
@@ -133,7 +133,7 @@ func TestCashSectionEnsureMovesTheLegacyLayoutOnce(t *testing.T) {
 // where it is, with a note, and it still reads.
 func TestCashSectionEnsureLeavesADottedLegacyTable(t *testing.T) {
 	file := pcProtectionHead + "\n[buckets]\ncash_sweep.enabled = false\n"
-	if p, _, err := parseProtectionPolicy([]byte(file)); err != nil || p.Cash.Sweep == nil {
+	if p, _, err := ParseProtection([]byte(file)); err != nil || p.Cash.Sweep == nil {
 		t.Fatalf("dotted legacy sweep = %+v, %v", p.Cash.Sweep, err)
 	}
 	_, _, notes, err := migrateProtectionPolicyFile([]byte(file), "v9.9.9")

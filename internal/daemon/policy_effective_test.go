@@ -57,25 +57,25 @@ func syntheticEffectiveView(t *testing.T) *rpc.PolicyEffectiveView {
 	if err := os.WriteFile(protectionPath, []byte(syntheticProtectionPolicy), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	protection, _, err := parseProtectionPolicy([]byte(syntheticProtectionPolicy))
+	protection, _, err := ParseProtection([]byte(syntheticProtectionPolicy))
 	if err != nil {
 		t.Fatal(err)
 	}
-	opportunity := defaultOpportunityPolicy()
+	opportunity := DefaultOpportunity()
 	files := []rpc.PolicyFileStatus{
-		{Policy: PolicyFileProtection, Path: protectionPath, Status: "active", PolicyID: "protection-test", PolicyVersion: "3"},
-		{Policy: PolicyFileRulebook, Path: filepath.Join(dir, "absent-rulebook.toml"), Status: "default"},
+		{Policy: FileProtection, Path: protectionPath, Status: "active", PolicyID: "protection-test", PolicyVersion: "3"},
+		{Policy: FileRulebook, Path: filepath.Join(dir, "absent-rulebook.toml"), Status: "default"},
 	}
 	settings := &rpc.PlatformSettings{}
 	settings.Trading.Limits.MaxNotional = rpc.SettingsFloat{Value: 5000, Source: rpc.SettingsSourcePolicy, Access: "read"}
 	settings.Trading.Mode = rpc.SettingsString{Value: "paper", Source: "config", Access: "read"}
 	settings.Trading.Account = rpc.SettingsString{Value: "DU0000000", Source: "config", Access: "read"}
-	in := policyEffectiveInputs{
-		origin: "daemon", files: files, limits: risk.ConstitutionLimits(nil),
-		rulebook: risk.DefaultRulebookPolicy(), protection: &protection, opportunity: &opportunity,
-		trading: config.Trading{Mode: "paper", MaxNotional: new(8000.0), MaxOptionContracts: new(3), AllowStockShort: new(true), AllowOptionSellToOpen: new(false)}, settings: settings,
+	in := EffectiveInputs{
+		Origin: "daemon", Files: files, Limits: risk.ConstitutionLimits(nil),
+		Rulebook: risk.DefaultRulebookPolicy(), Protection: &protection, Opportunity: &opportunity,
+		Trading: config.Trading{Mode: "paper", MaxNotional: new(8000.0), MaxOptionContracts: new(3), AllowStockShort: new(true), AllowOptionSellToOpen: new(false)}, Settings: settings,
 	}
-	return buildPolicyEffectiveView(in)
+	return EffectiveView(in)
 }
 
 func effectiveRows(view *rpc.PolicyEffectiveView) map[string]rpc.PolicyEffectiveRow {
@@ -203,7 +203,7 @@ func TestPolicyEffectiveViewAttributesSources(t *testing.T) {
 }
 
 func TestDefinedTOMLKeysFlattensTables(t *testing.T) {
-	got := definedTOMLKeys([]byte(syntheticProtectionPolicy))
+	got := DefinedKeys([]byte(syntheticProtectionPolicy))
 	for _, key := range []string{"kind", "authority", "authority.auto_submit", "cash.sweep.currency.EUR.fallback"} {
 		if !got[key] {
 			t.Errorf("%s not defined in %v", key, got)

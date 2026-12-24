@@ -41,7 +41,7 @@ func (e *proposalEngine) carriedCashRows(preparing string, status rpc.Protection
 		return none()
 	case !sameBrokerScope(stateio.RecordScope(prev.Broker, prev.AccountID, prev.AccountMode), scope):
 		return none()
-	case prev.PolicyID != status.PolicyID, !sameEffectivePolicy(prev.EffectivePolicyFingerprint, status.EffectiveFingerprint):
+	case prev.PolicyID != status.PolicyID, !SameEffective(prev.EffectivePolicyFingerprint, status.EffectiveFingerprint):
 		return none()
 	}
 	var rows []rpc.TradeProposal

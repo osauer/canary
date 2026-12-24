@@ -28,31 +28,31 @@ import (
 // write docs/docs/reference/config.md), so no description is duplicated by
 // hand. The view is read-only.
 
-// policyEffectiveInputs is what one view is assembled from: the policies in
+// EffectiveInputs is what one view is assembled from: the policies in
 // force (the daemon's managers, or the files when the CLI reads them), the
 // keys each file sets, config.toml's [trading] (its mode, and the retired
 // order gates it may still carry) and the runtime settings view.
-type policyEffectiveInputs struct {
-	origin      string
-	files       []rpc.PolicyFileStatus
-	limits      []risk.ConstitutionLimit
-	rulebook    risk.RulebookPolicy
-	protection  *protectionPolicy
-	opportunity *opportunityPolicy
-	trading     config.Trading
-	settings    *rpc.PlatformSettings
+type EffectiveInputs struct {
+	Origin      string
+	Files       []rpc.PolicyFileStatus
+	Limits      []risk.ConstitutionLimit
+	Rulebook    risk.RulebookPolicy
+	Protection  *Protection
+	Opportunity *Opportunity
+	Trading     config.Trading
+	Settings    *rpc.PlatformSettings
 	// definedByKey is read from files when the view is built.
 	definedByKey map[string]map[string]bool
 	// notes carries per-file read errors when the CLI reads the files.
 	notes map[string][]string
 }
 
-// PolicyEffectiveFromFiles assembles the view by reading the policy files
+// EffectiveViewFromFiles assembles the view by reading the policy files
 // the daemon reported, for a daemon that predates the view. Runtime values
 // still come from the daemon's settings view; config.toml supplies the
 // file values a runtime override replaces.
-func PolicyEffectiveFromFiles(configPath string, files []rpc.PolicyFileStatus, limits []risk.ConstitutionLimit, settings *rpc.PlatformSettings) *rpc.PolicyEffectiveView {
-	set, _ := PolicyFileSetFromConfigFile(configPath)
+func EffectiveViewFromFiles(configPath string, files []rpc.PolicyFileStatus, limits []risk.ConstitutionLimit, settings *rpc.PlatformSettings) *rpc.PolicyEffectiveView {
+	set, _ := FileSetFromConfigFile(configPath)
 	pathFor := func(policy, fallback string) string {
 		for _, f := range files {
 			if f.Policy == policy && f.Path != "" {
@@ -61,47 +61,47 @@ func PolicyEffectiveFromFiles(configPath string, files []rpc.PolicyFileStatus, l
 		}
 		return fallback
 	}
-	in := policyEffectiveInputs{origin: "files", files: files, limits: limits, settings: settings,
-		rulebook: risk.DefaultRulebookPolicy(), notes: map[string][]string{}}
+	in := EffectiveInputs{Origin: "files", Files: files, Limits: limits, Settings: settings,
+		Rulebook: risk.DefaultRulebookPolicy(), notes: map[string][]string{}}
 	unreadable := func(policy string, err error) {
 		in.notes[policy] = append(in.notes[policy], "cannot be read ("+err.Error()+"); Canary's defaults are shown")
 	}
-	if read, err := loadRulebookPolicyFile(pathFor(PolicyFileRulebook, set.Rulebook)); err == nil {
-		in.rulebook = read.policy
+	if read, err := LoadRulebook(pathFor(FileRulebook, set.Rulebook)); err == nil {
+		in.Rulebook = read.Policy
 	} else {
-		unreadable(PolicyFileRulebook, err)
+		unreadable(FileRulebook, err)
 	}
-	protection := defaultProtectionPolicy()
-	if data, err := os.ReadFile(pathFor(PolicyFileProtection, set.Protection)); err == nil {
-		if p, _, err := parseProtectionPolicy(data); err == nil {
+	protection := DefaultProtection()
+	if data, err := os.ReadFile(pathFor(FileProtection, set.Protection)); err == nil {
+		if p, _, err := ParseProtection(data); err == nil {
 			protection = p
 		} else {
-			unreadable(PolicyFileProtection, err)
+			unreadable(FileProtection, err)
 		}
 	}
-	in.protection = &protection
-	opportunity := defaultOpportunityPolicy()
-	if data, err := os.ReadFile(pathFor(PolicyFileOpportunity, set.Opportunity)); err == nil {
-		if p, err := parseOpportunityPolicy(data); err == nil {
+	in.Protection = &protection
+	opportunity := DefaultOpportunity()
+	if data, err := os.ReadFile(pathFor(FileOpportunity, set.Opportunity)); err == nil {
+		if p, err := ParseOpportunity(data); err == nil {
 			opportunity = p
 		} else {
-			unreadable(PolicyFileOpportunity, err)
+			unreadable(FileOpportunity, err)
 		}
 	}
-	in.opportunity = &opportunity
+	in.Opportunity = &opportunity
 	if cfg, err := config.Load(configPath); err == nil {
-		in.trading = cfg.Trading
+		in.Trading = cfg.Trading
 	}
 	if len(files) == 0 {
 		files = []rpc.PolicyFileStatus{
-			{Policy: PolicyFileRulebook, Path: set.Rulebook},
-			{Policy: PolicyFileProtection, Path: set.Protection},
-			{Policy: PolicyFileOpportunity, Path: set.Opportunity},
-			{Policy: PolicyFileConstitution, Path: set.Constitution},
+			{Policy: FileRulebook, Path: set.Rulebook},
+			{Policy: FileProtection, Path: set.Protection},
+			{Policy: FileOpportunity, Path: set.Opportunity},
+			{Policy: FileConstitution, Path: set.Constitution},
 		}
-		in.files = files
+		in.Files = files
 	}
-	return buildPolicyEffectiveView(in)
+	return EffectiveView(in)
 }
 
 // definedKeysForFiles reads which dotted keys each policy file sets.
@@ -112,14 +112,14 @@ func definedKeysForFiles(files []rpc.PolicyFileStatus) map[string]map[string]boo
 		if err != nil {
 			continue
 		}
-		out[f.Policy] = definedTOMLKeys(data)
+		out[f.Policy] = DefinedKeys(data)
 	}
 	return out
 }
 
-// definedTOMLKeys flattens a TOML document to the dotted paths it sets,
+// DefinedKeys flattens a TOML document to the dotted paths it sets,
 // tables included. An unparsable file sets nothing.
-func definedTOMLKeys(data []byte) map[string]bool {
+func DefinedKeys(data []byte) map[string]bool {
 	var raw map[string]any
 	if _, err := toml.Decode(string(data), &raw); err != nil {
 		return map[string]bool{}
@@ -152,15 +152,17 @@ func definedTOMLKeys(data []byte) map[string]bool {
 	return out
 }
 
-func buildPolicyEffectiveView(in policyEffectiveInputs) *rpc.PolicyEffectiveView {
-	in.definedByKey = definedKeysForFiles(in.files)
-	view := &rpc.PolicyEffectiveView{Origin: in.origin}
+// EffectiveView assembles the view from policies already read, reading only
+// which keys each reported file sets.
+func EffectiveView(in EffectiveInputs) *rpc.PolicyEffectiveView {
+	in.definedByKey = definedKeysForFiles(in.Files)
+	view := &rpc.PolicyEffectiveView{Origin: in.Origin}
 	view.Sections = append(view.Sections, constitutionSection(in))
 	view.Sections = append(view.Sections, rulebookSection(in))
-	if in.protection != nil {
+	if in.Protection != nil {
 		view.Sections = append(view.Sections, protectionSection(in))
 	}
-	if in.opportunity != nil {
+	if in.Opportunity != nil {
 		view.Sections = append(view.Sections, opportunitySection(in))
 	}
 	view.Sections = append(view.Sections, tradingSection(in), runtimeSection(in))
@@ -168,9 +170,9 @@ func buildPolicyEffectiveView(in policyEffectiveInputs) *rpc.PolicyEffectiveView
 }
 
 // sectionFor heads a section with its file's reported status.
-func sectionFor(in policyEffectiveInputs, policy, id, title string) rpc.PolicyEffectiveSection {
+func sectionFor(in EffectiveInputs, policy, id, title string) rpc.PolicyEffectiveSection {
 	sec := rpc.PolicyEffectiveSection{ID: id, Title: title, Notes: in.notes[policy]}
-	for _, f := range in.files {
+	for _, f := range in.Files {
 		if f.Policy != policy {
 			continue
 		}
@@ -185,11 +187,11 @@ func sectionFor(in policyEffectiveInputs, policy, id, title string) rpc.PolicyEf
 	return sec
 }
 
-func constitutionSection(in policyEffectiveInputs) rpc.PolicyEffectiveSection {
-	sec := sectionFor(in, PolicyFileConstitution, rpc.PolicySectionConstitution, "Risk constitution")
+func constitutionSection(in EffectiveInputs) rpc.PolicyEffectiveSection {
+	sec := sectionFor(in, FileConstitution, rpc.PolicySectionConstitution, "Risk constitution")
 	groups := map[string]*rpc.PolicyEffectiveGroup{}
 	var order []string
-	for _, l := range in.limits {
+	for _, l := range in.Limits {
 		id, _, _ := strings.Cut(l.Key, ".")
 		if !strings.Contains(l.Key, ".") {
 			id = ""
@@ -201,7 +203,7 @@ func constitutionSection(in policyEffectiveInputs) rpc.PolicyEffectiveSection {
 			order = append(order, id)
 		}
 		g.Rows = append(g.Rows, rpc.PolicyEffectiveRow{Key: l.Key, Value: l.Value, Source: l.Source,
-			Enforcement: l.Enforcement, Meaning: sentence(l.Meaning)})
+			Enforcement: l.Enforcement, Meaning: Sentence(l.Meaning)})
 	}
 	for _, id := range order {
 		sec.Groups = append(sec.Groups, *groups[id])
@@ -231,16 +233,16 @@ var regimeSetColumns = []struct{ column, field string }{
 	{"confirmed", "regime_confirmed"},
 }
 
-func rulebookSection(in policyEffectiveInputs) rpc.PolicyEffectiveSection {
-	sec := sectionFor(in, PolicyFileRulebook, rpc.PolicySectionRulebook, "Rulebook")
-	defined := in.definedByKey[PolicyFileRulebook]
+func rulebookSection(in EffectiveInputs) rpc.PolicyEffectiveSection {
+	sec := sectionFor(in, FileRulebook, rpc.PolicySectionRulebook, "Rulebook")
+	defined := in.definedByKey[FileRulebook]
 	w := newPolicyWalker(rulebookPolicyHelp, defined)
 	skip := map[string]bool{}
 	for _, set := range regimeSetColumns {
 		skip[set.field] = true
 	}
 	w.skip = skip
-	w.walk(reflect.ValueOf(in.rulebook), "", "")
+	w.walk(reflect.ValueOf(in.Rulebook), "", "")
 	var flat []rpc.PolicyEffectiveRow
 	for _, g := range w.groups {
 		flat = append(flat, g.Rows...)
@@ -264,7 +266,7 @@ func rulebookSection(in policyEffectiveInputs) rpc.PolicyEffectiveSection {
 			sec.Groups = append(sec.Groups, g)
 		}
 		if spec.id == "account" {
-			sec.Groups = append(sec.Groups, rulebookRegimeGroup(in.rulebook, defined))
+			sec.Groups = append(sec.Groups, rulebookRegimeGroup(in.Rulebook, defined))
 		}
 	}
 	other := rpc.PolicyEffectiveGroup{ID: "other", Title: "Other limits"}
@@ -312,7 +314,7 @@ func rulebookRegimeGroup(p risk.RulebookPolicy, defined map[string]bool) rpc.Pol
 			row.Source = rpc.PolicySourceFile + "+" + rpc.PolicySourceDefault
 		}
 		row.Value = strings.Join(row.Values, " / ")
-		row.Meaning = sentence(rulebookPolicyHelp["regime_calm."+name])
+		row.Meaning = Sentence(rulebookPolicyHelp["regime_calm."+name])
 		g.Rows = append(g.Rows, row)
 	}
 	return g
@@ -326,38 +328,38 @@ var cashSweepDefaultCurrencies = []string{"USD", "EUR", "GBP", "CAD"}
 // settlement route) until a file sets them.
 var cashSweepMachineKeys = map[string]bool{"settlement_days": true, "settlement_exchange": true, "settlement_valid_through": true}
 
-func protectionSection(in policyEffectiveInputs) rpc.PolicyEffectiveSection {
-	sec := sectionFor(in, PolicyFileProtection, rpc.PolicySectionProtection, "Protection policy")
-	defined := in.definedByKey[PolicyFileProtection]
-	p := *in.protection
+func protectionSection(in EffectiveInputs) rpc.PolicyEffectiveSection {
+	sec := sectionFor(in, FileProtection, rpc.PolicySectionProtection, "Protection policy")
+	defined := in.definedByKey[FileProtection]
+	p := *in.Protection
 
 	// Absent optional buckets print at their defaults so every key stays
 	// visible; the notes say what holds until the owner writes the table.
-	budget := protectionBudgetPolicy{}
+	budget := BudgetReduction{}
 	if p.Buckets.BudgetReduction != nil {
 		budget = *p.Buckets.BudgetReduction
 	}
-	sweep := protectionCashSweepPolicy{}
+	sweep := CashSweep{}
 	if p.Cash.Sweep != nil {
 		sweep = *p.Cash.Sweep
 	}
-	currencies := map[string]protectionCashSweepCurrency{}
+	currencies := map[string]SweepCurrency{}
 	maps.Copy(currencies, sweep.Currency)
 	for _, ccy := range cashSweepDefaultCurrencies {
 		if _, ok := currencies[ccy]; !ok {
-			currencies[ccy] = defaultCashSweepCurrency(ccy)
+			currencies[ccy] = DefaultSweepCurrency(ccy)
 		}
 	}
 	sweep.Currency = currencies
-	leveling := protectionCurrencyLevelingPolicy{}
+	leveling := CurrencyLeveling{}
 	if p.Cash.Leveling != nil {
 		leveling = *p.Cash.Leveling
 	}
-	levelingCurrencies := map[string]protectionCurrencyLevelingCurrency{}
+	levelingCurrencies := map[string]LevelingCurrency{}
 	maps.Copy(levelingCurrencies, leveling.Currency)
-	for _, ccy := range currencyLevelingDisplayCurrencies {
+	for _, ccy := range LevelingDisplayCurrencies {
 		if _, ok := levelingCurrencies[ccy]; !ok {
-			levelingCurrencies[ccy] = protectionCurrencyLevelingCurrency{}
+			levelingCurrencies[ccy] = LevelingCurrency{}
 		}
 	}
 	leveling.Currency = levelingCurrencies
@@ -368,20 +370,20 @@ func protectionSection(in policyEffectiveInputs) rpc.PolicyEffectiveSection {
 
 	// Effective resolution of keys whose empty value means a default.
 	resolved := map[string]string{
-		"authority.veto_window":             shortDuration(p.Authority.vetoWindow()),
-		"buckets.trailing_stop.tif":         p.Buckets.TrailingStop.effectiveTIF(),
-		"buckets.trailing_stop.options.tif": p.Buckets.TrailingStop.Options.effectiveTIF(),
-		"buckets.budget_reduction.mode":     in.protection.Buckets.BudgetReduction.effectiveMode(),
-		"buckets.budget_reduction.basis":    in.protection.Buckets.BudgetReduction.basis(),
-		"cash.sweep.mode":                   in.protection.Cash.Sweep.effectiveMode(),
-		"cash.confirmation_window":          shortDuration(p.Cash.confirmationWindow()),
+		"authority.veto_window":             DurationText(p.Authority.VetoDuration()),
+		"buckets.trailing_stop.tif":         p.Buckets.TrailingStop.EffectiveTIF(),
+		"buckets.trailing_stop.options.tif": p.Buckets.TrailingStop.Options.EffectiveTIF(),
+		"buckets.budget_reduction.mode":     in.Protection.Buckets.BudgetReduction.EffectiveMode(),
+		"buckets.budget_reduction.basis":    in.Protection.Buckets.BudgetReduction.EffectiveBasis(),
+		"cash.sweep.mode":                   in.Protection.Cash.Sweep.EffectiveMode(),
+		"cash.confirmation_window":          DurationText(p.Cash.ConfirmationDuration()),
 		"cash.sweep.currency_priority":      nonEmptyString(sweep.CurrencyPriority, "none (policy order)"),
 	}
 	// Under basis = rulebook the governor's caps are the Rulebook's levels,
 	// which Canary applies in place of the two percentages.
-	if in.protection.Buckets.BudgetReduction.basis() == rpc.BudgetBasisRulebook {
+	if in.Protection.Buckets.BudgetReduction.EffectiveBasis() == rpc.BudgetBasisRulebook {
 		resolved["buckets.budget_reduction.premium_at_risk_pct_of_risk_capital"] = "rule 3 budget (Rulebook)"
-		resolved["buckets.budget_reduction.per_line_pct_of_risk_capital"] = formatPolicyNumber(in.rulebook.OptionLineActPct) + "% NLV (Rulebook)"
+		resolved["buckets.budget_reduction.per_line_pct_of_risk_capital"] = formatPolicyNumber(in.Rulebook.OptionLineActPct) + "% NLV (Rulebook)"
 	}
 	// A cap nobody has written reads as missing, not as zero.
 	for key, value := range map[string]float64{
@@ -395,28 +397,28 @@ func protectionSection(in policyEffectiveInputs) rpc.PolicyEffectiveSection {
 		}
 	}
 	machine := map[string]bool{
-		"buckets.budget_reduction.premium_at_risk_pct_of_risk_capital": in.protection.Buckets.BudgetReduction.basis() == rpc.BudgetBasisRulebook,
-		"buckets.budget_reduction.per_line_pct_of_risk_capital":        in.protection.Buckets.BudgetReduction.basis() == rpc.BudgetBasisRulebook,
+		"buckets.budget_reduction.premium_at_risk_pct_of_risk_capital": in.Protection.Buckets.BudgetReduction.EffectiveBasis() == rpc.BudgetBasisRulebook,
+		"buckets.budget_reduction.per_line_pct_of_risk_capital":        in.Protection.Buckets.BudgetReduction.EffectiveBasis() == rpc.BudgetBasisRulebook,
 	}
 	needs := map[string]bool{}
 	if len(p.Authority.PreAuthorised) == 0 {
 		needs["authority.pre_authorised"] = true
 	}
-	for _, k := range in.protection.Buckets.BudgetReduction.missingNumbers() {
+	for _, k := range in.Protection.Buckets.BudgetReduction.MissingNumbers() {
 		needs["buckets.budget_reduction."+k] = true
 	}
-	for _, k := range in.protection.Cash.Sweep.missingNumbers() {
+	for _, k := range in.Protection.Cash.Sweep.MissingNumbers() {
 		needs["cash.sweep."+k] = true
 	}
-	for _, k := range in.protection.Cash.Leveling.missingNumbers() {
+	for _, k := range in.Protection.Cash.Leveling.MissingNumbers() {
 		needs["cash.leveling."+k] = true
 	}
-	if in.protection.Cash.Sweep.enabled() {
+	if in.Protection.Cash.Sweep.On() {
 		if sweep.TaxReviewedAt == "" {
 			needs["cash.sweep.tax_reviewed_at"] = true
 		}
 		for ccy, c := range currencies {
-			for _, k := range c.missingNumbers() {
+			for _, k := range c.MissingNumbers() {
 				needs["cash.sweep.currency."+ccy+"."+k] = true
 			}
 		}
@@ -457,13 +459,13 @@ func protectionSection(in policyEffectiveInputs) rpc.PolicyEffectiveSection {
 			}
 		}
 		switch {
-		case g.ID == "buckets.budget_reduction" && in.protection.Buckets.BudgetReduction == nil:
+		case g.ID == "buckets.budget_reduction" && in.Protection.Buckets.BudgetReduction == nil:
 			g.Notes = append(g.Notes, "not in the file: the premium budget governor is off until you write [buckets.budget_reduction] with your caps")
-		case g.ID == "cash.sweep" && in.protection.Cash.Sweep == nil:
+		case g.ID == "cash.sweep" && in.Protection.Cash.Sweep == nil:
 			g.Notes = append(g.Notes, "not in the file: the cash sweep is off until you write [cash.sweep]")
 		case strings.HasPrefix(g.ID, "cash.sweep.currency.") && !defined[g.ID]:
 			g.Notes = append(g.Notes, "no table in the file: Canary's compiled declaration for this currency applies")
-		case g.ID == "cash.leveling" && in.protection.Cash.Leveling == nil:
+		case g.ID == "cash.leveling" && in.Protection.Cash.Leveling == nil:
 			g.Notes = append(g.Notes, "not in the file: currency leveling is off; canary policy ensure writes the table, off")
 		case strings.HasPrefix(g.ID, "cash.leveling.currency.") && !defined[g.ID]:
 			g.Notes = append(g.Notes, "no table in the file: this currency is levelled when it is borrowed beyond the band")
@@ -473,17 +475,17 @@ func protectionSection(in policyEffectiveInputs) rpc.PolicyEffectiveSection {
 	return sec
 }
 
-func opportunitySection(in policyEffectiveInputs) rpc.PolicyEffectiveSection {
-	sec := sectionFor(in, PolicyFileOpportunity, rpc.PolicySectionOpportunity, "Opportunity policy")
-	w := newPolicyWalker(opportunityPolicyHelp, in.definedByKey[PolicyFileOpportunity])
-	w.walk(reflect.ValueOf(*in.opportunity), "", "")
+func opportunitySection(in EffectiveInputs) rpc.PolicyEffectiveSection {
+	sec := sectionFor(in, FileOpportunity, rpc.PolicySectionOpportunity, "Opportunity policy")
+	w := newPolicyWalker(opportunityPolicyHelp, in.definedByKey[FileOpportunity])
+	w.walk(reflect.ValueOf(*in.Opportunity), "", "")
 	sec.Groups = w.groups
 	return sec
 }
 
-// orderCapInForceLimit is the constitution row that states the order cap in
+// OrderCapInForceLimit is the constitution row that states the order cap in
 // force and how it is bound, after the [order_limits] keys it comes from.
-func orderCapInForceLimit(l risk.OrderLimitsInForce) risk.ConstitutionLimit {
+func OrderCapInForceLimit(l risk.OrderLimitsInForce) risk.ConstitutionLimit {
 	value := l.Summary
 	if l.Complete {
 		value = risk.FormatOrderMoney(l.CapBase, l.BaseCurrency)
@@ -507,31 +509,31 @@ var retiredTradingGates = []struct{ config, policy string }{
 // tradingSection prints config.toml's [trading]: the order-entry mode, the
 // runtime freeze, and each retired order gate the file still carries, marked
 // retired with the [order_limits] key that decides instead.
-func tradingSection(in policyEffectiveInputs) rpc.PolicyEffectiveSection {
+func tradingSection(in EffectiveInputs) rpc.PolicyEffectiveSection {
 	sec := rpc.PolicyEffectiveSection{ID: rpc.PolicySectionTrading, Title: "Trading gates", Path: "config.toml"}
-	file := in.trading.WithDefaults()
+	file := in.Trading.WithDefaults()
 	g := rpc.PolicyEffectiveGroup{ID: "trading", Title: "[trading]"}
 	var st *rpc.PlatformTradingSettings
-	if in.settings != nil {
-		st = &in.settings.Trading
+	if in.Settings != nil {
+		st = &in.Settings.Trading
 	}
-	mode := rpc.PolicyEffectiveRow{Key: "trading.mode", Value: file.Mode, Source: "config", Meaning: sentence(tradingConfigHelp["trading.mode"])}
+	mode := rpc.PolicyEffectiveRow{Key: "trading.mode", Value: file.Mode, Source: "config", Meaning: Sentence(tradingConfigHelp["trading.mode"])}
 	if st != nil {
 		l := leafOf(st.Mode)
 		mode.Value, mode.Source = l.value, l.source
 	}
 	g.Rows = append(g.Rows, mode)
 	configured := map[string]string{}
-	if v := in.trading.MaxNotional; v != nil {
+	if v := in.Trading.MaxNotional; v != nil {
 		configured["max_notional"] = formatPolicyNumber(*v)
 	}
-	if v := in.trading.MaxOptionContracts; v != nil {
+	if v := in.Trading.MaxOptionContracts; v != nil {
 		configured["max_option_contracts"] = strconv.Itoa(*v)
 	}
-	if v := in.trading.AllowStockShort; v != nil {
+	if v := in.Trading.AllowStockShort; v != nil {
 		configured["allow_stock_short"] = strconv.FormatBool(*v)
 	}
-	if v := in.trading.AllowOptionSellToOpen; v != nil {
+	if v := in.Trading.AllowOptionSellToOpen; v != nil {
 		configured["allow_option_sell_to_open"] = strconv.FormatBool(*v)
 	}
 	for _, r := range retiredTradingGates {
@@ -564,9 +566,9 @@ var runtimeSkip = map[string]bool{
 	"build.experimental_trading_note": true,
 }
 
-func runtimeSection(in policyEffectiveInputs) rpc.PolicyEffectiveSection {
+func runtimeSection(in EffectiveInputs) rpc.PolicyEffectiveSection {
 	sec := rpc.PolicyEffectiveSection{ID: rpc.PolicySectionRuntime, Title: "Runtime settings", Path: "canary settings"}
-	if in.settings == nil {
+	if in.Settings == nil {
 		sec.Notes = append(sec.Notes, "runtime settings unavailable")
 		return sec
 	}
@@ -604,7 +606,7 @@ func runtimeSection(in policyEffectiveInputs) rpc.PolicyEffectiveSection {
 			walk(v.Field(i), joinPolicyPath(path, name))
 		}
 	}
-	walk(reflect.ValueOf(*in.settings), "")
+	walk(reflect.ValueOf(*in.Settings), "")
 	for _, id := range order {
 		sec.Groups = append(sec.Groups, *groups[id])
 	}
@@ -670,10 +672,10 @@ func settingsLeafOf(v reflect.Value) (settingsLeaf, bool) {
 func settingsKeyDoc(key, reason string) string {
 	for _, spec := range rpc.SettingsKeys() {
 		if spec.Key == key {
-			return sentence(spec.Doc)
+			return Sentence(spec.Doc)
 		}
 	}
-	return sentence(reason)
+	return Sentence(reason)
 }
 
 // policyWalker turns a policy struct into groups of rows by its TOML tags.
@@ -760,7 +762,7 @@ func (w *policyWalker) walk(v reflect.Value, path, helpPath string) {
 // leaf adds one key; a map of plain values prints one row per entry.
 func (w *policyWalker) leaf(v reflect.Value, path, helpPath, name string) {
 	full, fullHelp := joinPolicyPath(path, name), joinPolicyPath(helpPath, name)
-	meaning := sentence(w.help[fullHelp])
+	meaning := Sentence(w.help[fullHelp])
 	source := func(key string) string {
 		if w.defined[key] {
 			return rpc.PolicySourceFile

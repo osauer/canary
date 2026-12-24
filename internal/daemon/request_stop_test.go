@@ -24,7 +24,7 @@ func TestRequestStopKeyMatchesGeneratedTrailingStopKey(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			policy := defaultProtectionPolicy()
+			policy := DefaultProtection()
 			prop, ok := trailingStopStockProposal(policy, rpc.ProtectionPolicyStatus{}, row, rpc.TradeProposalSourceFingerprints{}, time.Now().UTC(), true, 0.01, 0)
 			if !ok {
 				t.Fatalf("expected a trailing-stop proposal for %+v", row)

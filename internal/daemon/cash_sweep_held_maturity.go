@@ -26,7 +26,7 @@ func cashSweepHeldMaturity(src cashSweepBillSource, lines []ibkrlib.BondContract
 	source, at := rpc.CashSweepMaturitySourceBroker, time.Time{}
 	var candidate cashSweepBillCandidate
 	if !hasDate {
-		if src == nil || bondLineInstrument(line) != cashSweepInstrumentUSTBill || line.SecType != ibkrlib.SecTypeBill || normCcy(line.Currency) != "USD" {
+		if src == nil || bondLineInstrument(line) != SweepUSTBill || line.SecType != ibkrlib.SecTypeBill || normCcy(line.Currency) != "USD" {
 			return "", "", at, fmt.Errorf("the held bill has no broker maturity or supported public source")
 		}
 		bills, fetchedAt, reason := src.usBills(now)
@@ -49,7 +49,7 @@ func cashSweepHeldMaturity(src cashSweepBillSource, lines []ibkrlib.BondContract
 			return "", "", at, fmt.Errorf("the held CUSIP is absent from TreasuryDirect's issued bill list")
 		}
 		at = fetchedAt.UTC()
-		candidate = cashSweepBillCandidate{id: line.CUSIP(), instrument: cashSweepInstrumentUSTBill,
+		candidate = cashSweepBillCandidate{id: line.CUSIP(), instrument: SweepUSTBill,
 			source: rpc.CashSweepBillSourceTreasuryDirect, maturity: maturity, publicFetchedAt: at}
 		source = rpc.CashSweepMaturitySourceTreasuryDirect
 	}

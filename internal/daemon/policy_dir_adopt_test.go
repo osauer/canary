@@ -23,7 +23,7 @@ const policyOwnerMark = "\n# the owner's own line\n"
 type policyDirLayout struct {
 	s            *Server
 	log          *bytes.Buffer
-	set          PolicyFileSet
+	set          FileSet
 	oldDir       string
 	ownerFiles   map[string][]byte // by file name, as left in the old directory
 	constitution string            // the owner's risk policy fingerprint
@@ -42,7 +42,7 @@ func newPolicyDirLayout(t *testing.T) *policyDirLayout {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	l := &policyDirLayout{log: &bytes.Buffer{}, set: PolicyFileSetFor(nil), ownerFiles: map[string][]byte{}}
+	l := &policyDirLayout{log: &bytes.Buffer{}, set: FileSetFor(nil), ownerFiles: map[string][]byte{}}
 	l.s = &Server{
 		coreStore: store,
 		version:   "v9.9.9",
@@ -56,10 +56,10 @@ func newPolicyDirLayout(t *testing.T) *policyDirLayout {
 		t.Fatalf("policy directory=%s, want it under the config root", got)
 	}
 	templates := map[string][]byte{
-		"rulebook-policy.toml":    RulebookPolicyTemplate("v3.34.1"),
-		"protection-policy.toml":  ProtectionPolicyTemplate("v3.34.1"),
-		"opportunity-policy.toml": OpportunityPolicyTemplate("v3.34.1"),
-		"risk-policy.toml":        constitutionPolicyTemplateFrom("v3.34.1", l.set.OrderGateSource, l.set.OrderGateSourceRead),
+		"rulebook-policy.toml":    RulebookTemplate("v3.34.1"),
+		"protection-policy.toml":  ProtectionTemplate("v3.34.1"),
+		"opportunity-policy.toml": OpportunityTemplate("v3.34.1"),
+		"risk-policy.toml":        ConstitutionTemplateFrom("v3.34.1", l.set.OrderGateSource, l.set.OrderGateSourceRead),
 	}
 	for name, data := range templates {
 		if name == "risk-policy.toml" {
@@ -70,7 +70,7 @@ func newPolicyDirLayout(t *testing.T) *policyDirLayout {
 		}
 		data = append(data, policyOwnerMark...)
 		l.ownerFiles[name] = data
-		if err := writePrivateFileExclusive(filepath.Join(l.oldDir, name), data); err != nil {
+		if err := WritePrivateExclusive(filepath.Join(l.oldDir, name), data); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -169,7 +169,7 @@ func TestAnAdoptedPolicyFileIsSettledOnce(t *testing.T) {
 	l.ranOn(t, l.constitution)
 	l.start()
 	edited := bytes.Replace(mustReadFile(t, l.set.Constitution), []byte("policy_version = 7\n"), []byte("policy_version = 8\n"), 1)
-	if err := writePrivateFile(l.set.Constitution, edited); err != nil {
+	if err := WritePrivate(l.set.Constitution, edited); err != nil {
 		t.Fatal(err)
 	}
 	logged := l.start()
@@ -197,7 +197,7 @@ func TestAnAdoptedPolicyFileIsSettledOnce(t *testing.T) {
 func TestASeparateDaemonDoesNotInheritAnotherDaemonsPolicyFiles(t *testing.T) {
 	l := newPolicyDirLayout(t)
 	// What every fresh daemon has journalled: Canary's default policy.
-	def, err := parseConstitutionFile(constitutionPolicyTemplateFrom(l.s.version, l.set.OrderGateSource, l.set.OrderGateSourceRead))
+	def, err := parseConstitutionFile(ConstitutionTemplateFrom(l.s.version, l.set.OrderGateSource, l.set.OrderGateSourceRead))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,8 +226,8 @@ func TestEnsureWithoutTheDaemonsRecordLeavesTheOldDirectorysFilesToTheDaemon(t *
 	l := newPolicyDirLayout(t)
 	l.ranOn(t, l.constitution)
 	for _, dry := range []bool{true, false} {
-		for _, a := range EnsurePolicyFiles(l.set, EnsureOptions{Release: l.s.version, DryRun: dry}) {
-			if a.Action != PolicyFileLeftToDaemon || len(a.Notes) == 0 {
+		for _, a := range EnsureFiles(l.set, EnsureOptions{Release: l.s.version, DryRun: dry}) {
+			if a.Action != ActionLeftToDaemon || len(a.Notes) == 0 {
 				t.Fatalf("dry=%v %s: action=%s notes=%v, want it left to the daemon with the reason", dry, a.Policy, a.Action, a.Notes)
 			}
 			if _, err := os.Stat(a.Path); !os.IsNotExist(err) {
@@ -246,8 +246,8 @@ func TestEnsureWithoutTheDaemonsRecordLeavesTheOldDirectorysFilesToTheDaemon(t *
 	if err := os.RemoveAll(filepath.Dir(l.set.Constitution)); err != nil {
 		t.Fatal(err)
 	}
-	for _, a := range EnsurePolicyFiles(l.set, EnsureOptions{Release: l.s.version}) {
-		if a.Action != PolicyFileCreated {
+	for _, a := range EnsureFiles(l.set, EnsureOptions{Release: l.s.version}) {
+		if a.Action != ActionCreated {
 			t.Fatalf("%s: action=%s, want created", a.Policy, a.Action)
 		}
 	}
@@ -262,10 +262,10 @@ func TestAnUntouchedDefaultIsReplacedAndAnEditedFileIsKept(t *testing.T) {
 	l.ranOn(t, l.constitution)
 	// What an affected release wrote: its own defaults, naming its release.
 	older := map[string][]byte{
-		l.set.Rulebook:     RulebookPolicyTemplate("v3.36.0"),
-		l.set.Protection:   ProtectionPolicyTemplate("v3.36.0"),
-		l.set.Opportunity:  OpportunityPolicyTemplate("v3.36.0"),
-		l.set.Constitution: constitutionPolicyTemplateFrom("v3.36.0", l.set.OrderGateSource, l.set.OrderGateSourceRead),
+		l.set.Rulebook:     RulebookTemplate("v3.36.0"),
+		l.set.Protection:   ProtectionTemplate("v3.36.0"),
+		l.set.Opportunity:  OpportunityTemplate("v3.36.0"),
+		l.set.Constitution: ConstitutionTemplateFrom("v3.36.0", l.set.OrderGateSource, l.set.OrderGateSourceRead),
 	}
 	// A setting changed there since the update. (A comment alone is not an
 	// edit of the owner's settings.)
@@ -277,7 +277,7 @@ func TestAnUntouchedDefaultIsReplacedAndAnEditedFileIsKept(t *testing.T) {
 		if path == l.set.Rulebook {
 			data = edited
 		}
-		if err := writePrivateFileExclusive(path, data); err != nil {
+		if err := WritePrivateExclusive(path, data); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -317,18 +317,18 @@ func TestAnUntouchedDefaultIsReplacedAndAnEditedFileIsKept(t *testing.T) {
 // ~/.config itself, has no twin in the old directory.
 func TestLegacyPolicyPathIsOnlyForDefaultsUnderAnotherRoot(t *testing.T) {
 	l := newPolicyDirLayout(t)
-	if got := legacyPolicyPath(l.set.Constitution); got != filepath.Join(l.oldDir, "risk-policy.toml") {
+	if got := LegacyPath(l.set.Constitution); got != filepath.Join(l.oldDir, "risk-policy.toml") {
 		t.Fatalf("default under another root: %q", got)
 	}
-	if got := legacyPolicyPath(filepath.Join(shortTempDir(t), "risk-policy.toml")); got != "" {
+	if got := LegacyPath(filepath.Join(shortTempDir(t), "risk-policy.toml")); got != "" {
 		t.Fatalf("an explicitly placed file has a twin: %q", got)
 	}
 	t.Setenv("XDG_CONFIG_HOME", "")
-	if got := legacyPolicyPath(PolicyFileSetFor(nil).Constitution); got != "" {
+	if got := LegacyPath(FileSetFor(nil).Constitution); got != "" {
 		t.Fatalf("with no config root set the file is its own twin: %q", got)
 	}
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(os.Getenv("HOME"), ".config"))
-	if got := legacyPolicyPath(PolicyFileSetFor(nil).Constitution); got != "" {
+	if got := LegacyPath(FileSetFor(nil).Constitution); got != "" {
 		t.Fatalf("with the config root at ~/.config the file is its own twin: %q", got)
 	}
 }
@@ -341,10 +341,10 @@ func TestAdoptedRiskPolicyCarriesItsMandateDefaultsRecord(t *testing.T) {
 	oldPath, newPath := filepath.Join(l.oldDir, "risk-policy.toml"), l.set.Constitution
 	given := time.Date(2026, 11, 3, 13, 0, 0, 0, time.UTC)
 	records := map[string]time.Time{
-		mandateDefaultsRecordKey(oldPath, ""):           given,
-		mandateDefaultsRecordKey(oldPath, "2026-11-03"): given,
+		MandateDefaultsRecordKey(oldPath, ""):           given,
+		MandateDefaultsRecordKey(oldPath, "2026-11-03"): given,
 		// Recorded for the new path while Canary's defaults sat there.
-		mandateDefaultsRecordKey(newPath, "2026-11-17"): given.AddDate(0, 0, 14),
+		MandateDefaultsRecordKey(newPath, "2026-11-17"): given.AddDate(0, 0, 14),
 	}
 	raw, _ := json.Marshal(records)
 	if _, err := l.s.coreStore.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: stateKindMandateDefaults, JSON: raw}); err != nil {

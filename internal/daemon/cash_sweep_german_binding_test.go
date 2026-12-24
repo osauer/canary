@@ -40,8 +40,8 @@ func TestCashSweepGermanRequestBoundCandidateAndReview(t *testing.T) {
 	now := cashSweepTestNow()
 	src, line := syntheticGermanBoundSource(now)
 	policy := cashSweepTestPolicy(rpc.CashSweepModeActive, 1e9)
-	policy.Cash.Sweep.Currency = map[string]protectionCashSweepCurrency{}
-	policy.Cash.Sweep.Currency["EUR"] = protectionCashSweepCurrency{Instruments: []string{cashSweepInstrumentDEBubill}, ISINs: []string{synthDEBill}, KeepCash: new(5000.0), MinTranche: new(1000.0), MinMaturityDays: 28, MaxMaturityDays: 182, LadderRungs: 4}
+	policy.Cash.Sweep.Currency = map[string]SweepCurrency{}
+	policy.Cash.Sweep.Currency["EUR"] = SweepCurrency{Instruments: []string{SweepDEBubill}, ISINs: []string{synthDEBill}, KeepCash: new(5000.0), MinTranche: new(1000.0), MinMaturityDays: 28, MaxMaturityDays: 182, LadderRungs: 4}
 	plan, byCCY := planAndResolve(t, policy, cashSweepTestInput(map[string]float64{"EUR": 60000}), src)
 	cp := byCCY["EUR"]
 	if cp.side != rpc.CashSweepSideInvest || cp.bill == nil || cp.bill.ISIN != synthDEBill || cp.bill.Maturity != src.issuer.MaturityDate.Format(time.DateOnly) || cp.bill.ResolutionSource != cashSweepResolutionRequestBound || cp.bill.MaturitySource != rpc.CashSweepMaturitySourceGermanIssuer {
@@ -132,14 +132,14 @@ func TestCashSweepHeldGermanExactAllowlistBinding(t *testing.T) {
 	now := cashSweepTestNow()
 	src, line := syntheticGermanBoundSource(now)
 	src.heldLines = map[int][]ibkrlib.BondContractDetails{line.ConID: {line}}
-	cfg := protectionCashSweepCurrency{ISINs: []string{synthDEBill}}
+	cfg := SweepCurrency{ISINs: []string{synthDEBill}}
 	candidate, err := cashSweepHeldGermanBinding(context.Background(), src, src, cfg, line.ConID, now)
 	if err != nil || candidate.id != synthDEBill || candidate.resolutionSource != cashSweepResolutionRequestBound {
 		t.Fatalf("held binding: %+v %v", candidate, err)
 	}
 	position := rpc.PositionBond{ConID: line.ConID, Currency: "EUR", Class: rpc.BondClassBill, ISIN: candidate.id, Maturity: candidate.maturity.Format(time.DateOnly), MaturitySource: candidate.maturitySource, MaturitySourceAsOf: candidate.publicFetchedAt, ResolutionSource: candidate.resolutionSource}
 	pos := &rpc.PositionsResult{Stocks: []rpc.PositionView{{ConID: line.ConID, SecType: "BILL", Currency: "EUR", Quantity: 5000, MarketValue: 4975}}, Bonds: []rpc.PositionBond{position}}
-	holdings, blocked := cashSweepClassify(&protectionCashSweepPolicy{Enabled: true}, pos)
+	holdings, blocked := cashSweepClassify(&CashSweep{Enabled: true}, pos)
 	if len(holdings["EUR"]) != 1 || blocked["EUR"] != "" || holdings["EUR"][0].Bond.ResolutionSource != cashSweepResolutionRequestBound {
 		t.Fatalf("held projection lost: %+v %+v", holdings, blocked)
 	}
@@ -163,24 +163,24 @@ func TestCashSweepHeldGermanExactAllowlistBinding(t *testing.T) {
 	if err := cashSweepCheckGermanPreview(context.Background(), src, []ibkrlib.BondContractDetails{line}, line, *terms, now); err != nil {
 		t.Fatal(err)
 	}
-	for name, change := range map[string]func(*fakeGermanBillSource, *protectionCashSweepCurrency){
-		"not allowlisted": func(_ *fakeGermanBillSource, c *protectionCashSweepCurrency) { c.ISINs = nil },
-		"remapped query": func(s *fakeGermanBillSource, _ *protectionCashSweepCurrency) {
+	for name, change := range map[string]func(*fakeGermanBillSource, *SweepCurrency){
+		"not allowlisted": func(_ *fakeGermanBillSource, c *SweepCurrency) { c.ISINs = nil },
+		"remapped query": func(s *fakeGermanBillSource, _ *SweepCurrency) {
 			b := s.byID[synthDEBill][0]
 			b.ConID++
 			s.byID[synthDEBill] = []ibkrlib.BondContractDetails{b}
 		},
-		"unknown competing query": func(s *fakeGermanBillSource, c *protectionCashSweepCurrency) {
+		"unknown competing query": func(s *fakeGermanBillSource, c *SweepCurrency) {
 			c.ISINs = append(c.ISINs, synthDEBill2)
 			s.lineErr = map[string]error{synthDEBill2: errors.New("unavailable")}
 		},
-		"alias": func(_ *fakeGermanBillSource, c *protectionCashSweepCurrency) { c.ISINs = append(c.ISINs, synthDEBill) },
-		"held identity contradiction": func(s *fakeGermanBillSource, _ *protectionCashSweepCurrency) {
+		"alias": func(_ *fakeGermanBillSource, c *SweepCurrency) { c.ISINs = append(c.ISINs, synthDEBill) },
+		"held identity contradiction": func(s *fakeGermanBillSource, _ *SweepCurrency) {
 			b := line
 			b.SecIDs = map[string]string{"ISIN": synthDEBill2}
 			s.heldLines[line.ConID] = []ibkrlib.BondContractDetails{b}
 		},
-		"held maturity contradiction": func(s *fakeGermanBillSource, _ *protectionCashSweepCurrency) {
+		"held maturity contradiction": func(s *fakeGermanBillSource, _ *SweepCurrency) {
 			b := line
 			b.Maturity = "20261105"
 			s.heldLines[line.ConID] = []ibkrlib.BondContractDetails{b}
@@ -189,7 +189,7 @@ func TestCashSweepHeldGermanExactAllowlistBinding(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s, l := syntheticGermanBoundSource(now)
 			s.heldLines = map[int][]ibkrlib.BondContractDetails{l.ConID: {l}}
-			cfg := protectionCashSweepCurrency{ISINs: []string{synthDEBill}}
+			cfg := SweepCurrency{ISINs: []string{synthDEBill}}
 			change(s, &cfg)
 			if _, err := cashSweepHeldGermanBinding(context.Background(), s, s, cfg, l.ConID, now); err == nil {
 				t.Fatal("unbound held mapping admitted")

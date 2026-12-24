@@ -26,7 +26,7 @@ func mandateDefaultsBase() string {
 
 func migrateMandateDefaultsForTest(t *testing.T, in string) (string, []string) {
 	t.Helper()
-	k := policyFileKind{name: PolicyFileConstitution, migrate: migrateConstitutionPolicyFileFrom(config.Trading{}, true, true)}
+	k := policyFileKind{name: FileConstitution, migrate: migrateConstitutionPolicyFileFrom(config.Trading{}, true, true)}
 	out, changes, _, err := previewPolicyFileMigration(k, []byte(in), "test")
 	if err != nil {
 		t.Fatalf("migration refused: %v", err)
@@ -219,7 +219,7 @@ func TestADeletedHedgeTableStaysDeletedAcrossStarts(t *testing.T) {
 			}
 			// `canary policy ensure` has no daemon record: its plan never
 			// proposes the defaults, so --apply-plan cannot write them back.
-			for _, a := range EnsurePolicyFiles(PolicyFileSet{Constitution: path}, EnsureOptions{DryRun: true, Release: "v9.9.9"}) {
+			for _, a := range EnsureFiles(FileSet{Constitution: path}, EnsureOptions{DryRun: true, Release: "v9.9.9"}) {
 				if strings.Contains(strings.Join(a.Changes, "\n"), "[mandate.") {
 					t.Fatalf("the CLI plan proposes the deleted table: %q", a.Changes)
 				}

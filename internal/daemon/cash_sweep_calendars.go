@@ -77,7 +77,7 @@ type cashSweepRoute struct {
 	source       string
 }
 
-func cashSweepRouteFor(currency string, cfg protectionCashSweepCurrency, at time.Time) cashSweepRoute {
+func cashSweepRouteFor(currency string, cfg SweepCurrency, at time.Time) cashSweepRoute {
 	r := cashSweepRoute{exchange: cfg.SettlementExchange, days: cfg.SettlementDays, validThrough: string(cfg.SettlementValidThrough), source: rpc.CashSweepSettlementSourcePolicy}
 	if r.exchange != "" && r.days != nil || at.IsZero() {
 		return r
@@ -152,7 +152,7 @@ func cashSweepSettlementDate(currency, exchange string, days *int, validThrough 
 }
 
 func cashSweepCalendarBlockers(s *rpc.TradeProposalCashSweep, exchange string, at time.Time) []rpc.TradingBlocker {
-	if s == nil || !cashSweepIsBill(s.Instrument) {
+	if s == nil || !SweepIsBill(s.Instrument) {
 		return nil
 	}
 	_, reason := cashSweepSettlementDate(s.Currency, s.SettlementExchange, s.SettlementDays, s.SettlementValidThrough, at)

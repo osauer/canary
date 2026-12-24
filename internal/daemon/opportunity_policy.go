@@ -17,9 +17,12 @@ import (
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
-const opportunityPolicyKind = "canary.opportunity_policy"
+// OpportunityKind is the kind an opportunity policy file declares.
+const OpportunityKind = "canary.opportunity_policy"
 
-type opportunityPolicy struct {
+// Opportunity is the opportunity policy file: option-exercise detection and
+// the contracts Add offers.
+type Opportunity struct {
 	diagnostics []rpc.PolicyDiagnostic
 	// Kind checks the file type: canary.opportunity_policy or the legacy ibkr.opportunity_policy alias. It grants no trading permission.
 	Kind string `toml:"kind" json:"kind"`
@@ -37,6 +40,9 @@ type opportunityPolicy struct {
 	// Add sets the horizons and delta bands of the options Add offers: `calls` and `puts`, each a list of `{ days, dte = [min, max], delta = [min, max], target }`, put deltas without their sign. Canary writes its defaults where the file has none. Edits apply at the next reload without a higher policy_version; the table grants no order authority and never pauses option exercise.
 	Add opportunityAddPolicy `toml:"add" json:"add"`
 }
+
+// Diagnostics says what reading the file ignored, filled in or fell back on.
+func (p Opportunity) Diagnostics() []rpc.PolicyDiagnostic { return p.diagnostics }
 
 type opportunityPolicyAuthority struct {
 	// ExerciseReduceOnly is retired and ignored. Code always requires exercise to close or reduce the underlying position; this field cannot widen that scope.
@@ -66,34 +72,36 @@ type opportunityOptionExercisePolicy struct {
 	RequireAmericanStyle bool `toml:"require_american_style" json:"require_american_style"`
 }
 
-// parseOpportunityPolicy decodes and validates an opportunity policy file,
+// ParseOpportunity decodes and validates an opportunity policy file,
 // refusing unknown keys.
-func parseOpportunityPolicy(data []byte) (opportunityPolicy, error) {
-	var p opportunityPolicy
+func ParseOpportunity(data []byte) (Opportunity, error) {
+	var p Opportunity
 	md, err := toml.Decode(string(data), &p)
 	if err != nil {
-		return opportunityPolicy{}, fmt.Errorf("parse: %w", err)
+		return Opportunity{}, fmt.Errorf("parse: %w", err)
 	}
 	if undecoded := md.Undecoded(); len(undecoded) > 0 {
 		keys := make([]string, len(undecoded))
 		for i, k := range undecoded {
 			keys[i] = k.String()
 		}
-		return opportunityPolicy{}, fmt.Errorf("unknown opportunity policy key(s): %s", strings.Join(keys, ", "))
+		return Opportunity{}, fmt.Errorf("unknown opportunity policy key(s): %s", strings.Join(keys, ", "))
 	}
 	if err := opportunityPolicyPresence(&p, md); err != nil {
-		return opportunityPolicy{}, err
+		return Opportunity{}, err
 	}
 	applyOpportunityPolicyDefaults(&p, &md)
-	if err := validateOpportunityPolicy(p); err != nil {
-		return opportunityPolicy{}, err
+	if err := ValidateOpportunity(p); err != nil {
+		return Opportunity{}, err
 	}
 	return p, nil
 }
 
-func defaultOpportunityPolicy() opportunityPolicy {
-	return opportunityPolicy{
-		Kind:          opportunityPolicyKind,
+// DefaultOpportunity is Canary's opportunity policy, in force until a file is
+// read.
+func DefaultOpportunity() Opportunity {
+	return Opportunity{
+		Kind:          OpportunityKind,
 		SchemaVersion: 2,
 		PolicyID:      "opportunity-option-exercise-mvp",
 		PolicyVersion: 1,
@@ -113,16 +121,16 @@ func defaultOpportunityPolicy() opportunityPolicy {
 				RequireAmericanStyle: true,
 			},
 		},
-		Add: defaultOpportunityAddPolicy(),
+		Add: DefaultAddHorizons(),
 	}
 }
 
-func applyOpportunityPolicyDefaults(p *opportunityPolicy, md *toml.MetaData) {
+func applyOpportunityPolicyDefaults(p *Opportunity, md *toml.MetaData) {
 	if p == nil {
 		return
 	}
 	if p.Kind == "" {
-		p.Kind = opportunityPolicyKind
+		p.Kind = OpportunityKind
 	}
 	if p.SchemaVersion == 0 {
 		p.SchemaVersion = 1
@@ -133,25 +141,25 @@ func applyOpportunityPolicyDefaults(p *opportunityPolicy, md *toml.MetaData) {
 	// A side the file does not list uses Canary's; one it lists but cannot
 	// use is reported and Add keeps Canary's (addSide), so a band edit never
 	// pauses exercise.
-	addDefaults := defaultOpportunityAddPolicy()
+	addDefaults := DefaultAddHorizons()
 	if md == nil || !md.IsDefined("add", "calls") {
 		p.Add.Calls = addDefaults.Calls
 	}
 	if md == nil || !md.IsDefined("add", "puts") {
 		p.Add.Puts = addDefaults.Puts
 	}
-	if err := validateOpportunityAddPolicy(p.Add); err != nil {
+	if err := ValidateAddHorizons(p.Add); err != nil {
 		p.diagnostics = append(p.diagnostics, rpc.PolicyDiagnostic{Key: "add", Feature: "add", Message: err.Error() + "; Add uses Canary's defaults until this is fixed"})
 	}
 	if p.Add.Spread != nil {
-		if err := validateAddSpreadPolicy(*p.Add.Spread); err != nil {
+		if err := ValidateAddSpread(*p.Add.Spread); err != nil {
 			p.diagnostics = append(p.diagnostics, rpc.PolicyDiagnostic{Key: "add.spread", Feature: "add", Message: err.Error() + "; spreads use Canary's default sold strike until this is fixed"})
 		}
 	}
 	if p.SchemaVersion == 2 {
 		return
 	}
-	defaults := defaultOpportunityPolicy()
+	defaults := DefaultOpportunity()
 	if md != nil && !md.IsDefined("buckets", "option_exercise") {
 		p.Buckets.OptionExercise = defaults.Buckets.OptionExercise
 	}
@@ -160,8 +168,10 @@ func applyOpportunityPolicyDefaults(p *opportunityPolicy, md *toml.MetaData) {
 	}
 }
 
-func validateOpportunityPolicy(p opportunityPolicy) error {
-	if p.Kind != opportunityPolicyKind && p.Kind != "ibkr.opportunity_policy" {
+// ValidateOpportunity refuses a policy whose keys are out of range or grant
+// what no code supports.
+func ValidateOpportunity(p Opportunity) error {
+	if p.Kind != OpportunityKind && p.Kind != "ibkr.opportunity_policy" {
 		return fmt.Errorf("opportunity policy kind %q is invalid", p.Kind)
 	}
 	if p.SchemaVersion != 1 && p.SchemaVersion != 2 {
@@ -186,17 +196,19 @@ func validateOpportunityPolicy(p opportunityPolicy) error {
 		if p.Buckets.OptionExercise.MinGainPctIntrinsic < 0 {
 			return fmt.Errorf("option_exercise.min_gain_pct_intrinsic must be non-negative")
 		}
-		if _, err := p.Buckets.OptionExercise.maxQuoteAgeDuration(); err != nil {
+		if _, err := p.Buckets.OptionExercise.MaxQuoteAgeDuration(); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (p opportunityOptionExercisePolicy) maxQuoteAgeDuration() (time.Duration, error) {
+// MaxQuoteAgeDuration is max_quote_age as a duration; ValidateOpportunity has
+// already refused one that does not parse.
+func (p opportunityOptionExercisePolicy) MaxQuoteAgeDuration() (time.Duration, error) {
 	raw := strings.TrimSpace(p.MaxQuoteAge)
 	if raw == "" {
-		raw = defaultOpportunityPolicy().Buckets.OptionExercise.MaxQuoteAge
+		raw = DefaultOpportunity().Buckets.OptionExercise.MaxQuoteAge
 	}
 	d, err := time.ParseDuration(raw)
 	if err != nil {
@@ -208,7 +220,9 @@ func (p opportunityOptionExercisePolicy) maxQuoteAgeDuration() (time.Duration, e
 	return d, nil
 }
 
-func fingerprintOpportunityPolicy(p opportunityPolicy) rpc.Fingerprint {
+// OpportunityFingerprint identifies the whole policy, names and versions
+// included.
+func OpportunityFingerprint(p Opportunity) rpc.Fingerprint {
 	normalized := struct {
 		Kind          string                     `json:"kind"`
 		SchemaVersion int                        `json:"schema_version"`

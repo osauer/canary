@@ -359,7 +359,7 @@ func (e *opportunityEngine) installScoped(snap rpc.OpportunitySnapshot, scope st
 	return snap, nil
 }
 
-func (e *opportunityEngine) generate(policy opportunityPolicy, status rpc.OpportunityPolicyStatus, pos *rpc.PositionsResult, sources rpc.OpportunitySourceFingerprints, scope stateio.BrokerScope, now time.Time) []rpc.Opportunity {
+func (e *opportunityEngine) generate(policy Opportunity, status rpc.OpportunityPolicyStatus, pos *rpc.PositionsResult, sources rpc.OpportunitySourceFingerprints, scope stateio.BrokerScope, now time.Time) []rpc.Opportunity {
 	if pos == nil || !policy.Buckets.OptionExercise.Enabled {
 		return nil
 	}
@@ -408,7 +408,7 @@ func opportunityCoverageByUnderlying(summary *rpc.ProtectionCoverageSummary) map
 	return out
 }
 
-func optionExerciseOpportunity(policy opportunityPolicy, status rpc.OpportunityPolicyStatus, row, stock rpc.PositionView, sources rpc.OpportunitySourceFingerprints, now time.Time, coverageRows ...rpc.ProtectionCoverageRow) (rpc.Opportunity, bool) {
+func optionExerciseOpportunity(policy Opportunity, status rpc.OpportunityPolicyStatus, row, stock rpc.PositionView, sources rpc.OpportunitySourceFingerprints, now time.Time, coverageRows ...rpc.ProtectionCoverageRow) (rpc.Opportunity, bool) {
 	if !strings.EqualFold(positionWireSecType(row.SecType), "OPT") || row.Quantity <= 0 {
 		return rpc.Opportunity{}, false
 	}
@@ -485,7 +485,7 @@ func optionExerciseOpportunity(policy opportunityPolicy, status rpc.OpportunityP
 	if policyBucket.RequireAmericanStyle && !opportunityLooksAmericanEquityOption(row, stock) {
 		addBlocker("exercise_style_unknown_or_unsupported", "option exercise style is not confirmed as a U.S. equity or ETF style contract", "Use TWS Option Exercise manually for non-U.S., index, cash-settled, or unknown-style options.")
 	}
-	maxQuoteAge, _ := policyBucket.maxQuoteAgeDuration()
+	maxQuoteAge, _ := policyBucket.MaxQuoteAgeDuration()
 	if row.Stale || row.PriceAt.IsZero() || now.Sub(row.PriceAt) > maxQuoteAge {
 		addBlocker("option_quote_stale", "option quote context is stale or unavailable", "Refresh opportunities after live option bid/ask data updates.")
 	}

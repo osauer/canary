@@ -224,16 +224,16 @@ func TestAccountReadCarriesBrokerCashInterestRates(t *testing.T) {
 // The sweep's benefit estimate and policy check read the credit side; a
 // negative or missing rate makes no claim.
 func TestCashInterestRateReadsOnlyAnAvailableNonnegativeRate(t *testing.T) {
-	if rate, reason := cashInterestRate(nil, "USD"); rate != nil || !strings.Contains(reason, "not read with the account") {
+	if rate, reason := UsableCashRate(nil, "USD"); rate != nil || !strings.Contains(reason, "not read with the account") {
 		t.Fatalf("nil side: %v %q", rate, reason)
 	}
-	if rate, reason := cashInterestRate(&rpc.CashInterestSide{State: rpc.CashInterestStateUnavailable, Reason: "no USD credit row"}, "USD"); rate != nil || reason != "no USD credit row" {
+	if rate, reason := UsableCashRate(&rpc.CashInterestSide{State: rpc.CashInterestStateUnavailable, Reason: "no USD credit row"}, "USD"); rate != nil || reason != "no USD credit row" {
 		t.Fatalf("unavailable side: %v %q", rate, reason)
 	}
-	if rate, reason := cashInterestRate(cashInterestTestSide(-0.002), "CHF"); rate != nil || !strings.Contains(reason, "negative") {
+	if rate, reason := UsableCashRate(cashInterestTestSide(-0.002), "CHF"); rate != nil || !strings.Contains(reason, "negative") {
 		t.Fatalf("negative rate: %v %q", rate, reason)
 	}
-	if rate, reason := cashInterestRate(cashInterestTestSide(0), "USD"); rate == nil || *rate != 0 || reason != "" {
+	if rate, reason := UsableCashRate(cashInterestTestSide(0), "USD"); rate == nil || *rate != 0 || reason != "" {
 		t.Fatalf("a real zero was refused: %v %q", rate, reason)
 	}
 	if words := cashInterestWords(cashInterestTestSide(0.0338), "USD"); words != "cash rate 3.38% a year (broker, tier 2, value date 2026-09-29)" {

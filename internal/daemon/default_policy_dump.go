@@ -7,7 +7,7 @@ import (
 	"fmt"
 )
 
-// DefaultPolicyTOML renders Canary's default file for a policy name
+// DefaultTOML renders Canary's default file for a policy name
 // ("rulebook", "protection", "opportunity" or "constitution"): the same
 // commented template Canary writes when the file is missing. It backs the
 // command below, so the printed file cannot drift from the code the daemon
@@ -16,16 +16,16 @@ import (
 //	canary policy default <name>
 //
 // The constitution template carries placeholders only.
-func DefaultPolicyTOML(name string) ([]byte, error) {
+func DefaultTOML(name string) ([]byte, error) {
 	switch name {
 	case "protection":
-		return ProtectionPolicyTemplate(rulebookEditRelease), nil
+		return ProtectionTemplate(templateRelease), nil
 	case "opportunity":
-		return OpportunityPolicyTemplate(rulebookEditRelease), nil
+		return OpportunityTemplate(templateRelease), nil
 	case "rulebook":
-		return RulebookPolicyTemplate(rulebookEditRelease), nil
+		return RulebookTemplate(templateRelease), nil
 	case "constitution", "risk":
-		return ConstitutionPolicyTemplate(rulebookEditRelease), nil
+		return ConstitutionTemplate(templateRelease), nil
 	default:
 		return nil, fmt.Errorf("unknown policy %q (expected rulebook, protection, opportunity or constitution)", name)
 	}

@@ -57,7 +57,7 @@ func (s *Server) installRiskPolicyManager() {
 	if s == nil {
 		return
 	}
-	m := newRiskPolicyManager(riskPolicyDefaultPath(), 30*time.Second, s.now)
+	m := newRiskPolicyManager(DefaultConstitutionPath(), 30*time.Second, s.now)
 	m.onTransition = func(prev, next string, c *risk.Constitution) {
 		s.journalRiskPolicyTransition(prev, next, c)
 		if next == rpc.RiskPolicyStatusActive {
@@ -236,7 +236,7 @@ func (m *riskPolicyManager) loadPolicy() (*risk.Constitution, string, error) {
 	if err := validateRegisterBuild(&c); err != nil {
 		return nil, "", err
 	}
-	return &c, policyFileReview(data), nil
+	return &c, FileReview(data), nil
 }
 
 // validateRegisterBuild refuses a constitution that writes a register entry

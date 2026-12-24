@@ -17,7 +17,7 @@ import (
 // EUR face is 50 units. Figures here are synthetic at those ratios.
 func TestCashSweepEURBillUnitMatchesBrokerWhatIf(t *testing.T) {
 	const brokerFacePerUnit, margin, face, price = 1000.0, 0.025, 50000.0, 99.7
-	for _, instrument := range []string{cashSweepInstrumentDEBubill, cashSweepInstrumentFRBTF} {
+	for _, instrument := range []string{SweepDEBubill, SweepFRBTF} {
 		conv := cashSweepInstrumentConventions[instrument]
 		if conv.FacePerUnit <= 0 {
 			t.Fatalf("%s has no unit", instrument)

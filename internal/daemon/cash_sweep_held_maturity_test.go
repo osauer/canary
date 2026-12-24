@@ -29,7 +29,7 @@ func TestCashSweepHeldPublicMaturityFlowsThroughLadderAndRedemption(t *testing.T
 	if len(pos.Bonds) != 1 || pos.Bonds[0].Maturity != src.bills[1].MaturityDate || pos.Bonds[0].MaturitySource != rpc.CashSweepMaturitySourceTreasuryDirect || !pos.Bonds[0].MaturitySourceAsOf.Equal(src.at) {
 		t.Fatalf("public held maturity lost: %+v", pos.Bonds)
 	}
-	holdings, blocked := cashSweepClassify(&protectionCashSweepPolicy{Enabled: true}, pos)
+	holdings, blocked := cashSweepClassify(&CashSweep{Enabled: true}, pos)
 	if blocked["USD"] != "" || len(holdings["USD"]) != 1 || holdings["USD"][0].FaceValue != 5000 {
 		t.Fatalf("held exposure lost: %+v %+v", holdings, blocked)
 	}

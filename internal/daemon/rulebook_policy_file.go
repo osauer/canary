@@ -22,22 +22,22 @@ import (
 	"github.com/osauer/canary/v5/internal/risk"
 )
 
-// RulebookPolicyOwnerID names a policy written by the owner's edits.
-const RulebookPolicyOwnerID = "rulebook-owner"
+// rulebookOwnerID names a policy written by the owner's edits.
+const rulebookOwnerID = "rulebook-owner"
 
-// RulebookPolicyChange is one key an edit moved: its value before and after,
+// RulebookChange is one key an edit moved: its value before and after,
 // as TOML literals. An empty From or To means the compiled baseline.
-type RulebookPolicyChange struct {
+type RulebookChange struct {
 	Key  string
 	From string
 	To   string
 }
 
-// RulebookPolicyEdit is the result of an edit to the owner's policy file.
-type RulebookPolicyEdit struct {
+// RulebookEdit is the result of an edit to the owner's policy file.
+type RulebookEdit struct {
 	Path    string
 	Version int
-	Changes []RulebookPolicyChange
+	Changes []RulebookChange
 	// Differs lists the keys whose value in the file is not Canary's current
 	// default: the file carries every key, and these are the ones moved from
 	// Canary's recommendation (issuer groups and clusters always count).
@@ -48,9 +48,9 @@ type RulebookPolicyEdit struct {
 	Review string
 }
 
-// DefaultRulebookPolicyPath resolves the owner's Rulebook policy path from
+// defaultRulebookPath resolves the owner's Rulebook policy path from
 // the loaded config, or the documented default when no config is present.
-func DefaultRulebookPolicyPath() string {
+func defaultRulebookPath() string {
 	path := config.DefaultRulebookPolicyFile()
 	if cfg, _, err := config.LoadForDaemon(""); err == nil && cfg != nil {
 		path = cfg.Rulebook.PolicyFilePath()
@@ -58,7 +58,7 @@ func DefaultRulebookPolicyPath() string {
 	return stateio.ExpandUserPath(path)
 }
 
-// EditRulebookPolicy applies key=value assignments and key resets to the
+// EditRulebook applies key=value assignments and key resets to the
 // owner's Rulebook policy file in place. The file is the source of truth, so
 // an edit changes only the lines it names and keeps every other value and
 // comment: a missing file starts from Canary's template, a reset writes
@@ -69,28 +69,28 @@ func DefaultRulebookPolicyPath() string {
 // daemon adopts it, and the file is replaced atomically with owner-only
 // permissions. Nothing is written when any assignment is unknown or invalid.
 // Retired keys are refused by set and removed by any edit.
-func EditRulebookPolicy(path string, assignments, resets []string, resetAll bool) (RulebookPolicyEdit, error) {
+func EditRulebook(path string, assignments, resets []string, resetAll bool) (RulebookEdit, error) {
 	path = stateio.ExpandUserPath(strings.TrimSpace(path))
 	if path == "" {
-		path = DefaultRulebookPolicyPath()
+		path = defaultRulebookPath()
 	}
 	baseline, err := rulebookPolicyTOMLMap(risk.DefaultRulebookPolicy())
 	if err != nil {
-		return RulebookPolicyEdit{}, err
+		return RulebookEdit{}, err
 	}
 	known := flattenTOMLMap(baseline)
-	template := RulebookPolicyTemplate(rulebookEditRelease)
+	template := RulebookTemplate(templateRelease)
 	data, err := os.ReadFile(path)
 	existed := err == nil
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 		data = template
 	case err != nil:
-		return RulebookPolicyEdit{}, fmt.Errorf("read %s: %w", path, err)
+		return RulebookEdit{}, fmt.Errorf("read %s: %w", path, err)
 	}
 	current := map[string]any{}
 	if _, err := toml.Decode(string(data), &current); err != nil {
-		return RulebookPolicyEdit{}, fmt.Errorf("read %s: %w", path, err)
+		return RulebookEdit{}, fmt.Errorf("read %s: %w", path, err)
 	}
 	currentVersion := 0
 	if v, ok := current["policy_version"].(int64); ok {
@@ -102,14 +102,14 @@ func EditRulebookPolicy(path string, assignments, resets []string, resetAll bool
 	}
 	before := flattenTOMLMap(current)
 
-	doc := parseTOMLDoc(data)
+	doc := ParseTOMLDoc(data)
 	if resetAll {
-		doc = parseTOMLDoc(template)
+		doc = ParseTOMLDoc(template)
 	}
 	for key := range before {
 		if retiredRulebookKey(key) {
 			table, leaf := splitRulebookKey(key)
-			doc.remove(table, leaf)
+			doc.Remove(table, leaf)
 		}
 	}
 	for _, key := range resets {
@@ -117,13 +117,13 @@ func EditRulebookPolicy(path string, assignments, resets []string, resetAll bool
 		table, leaf := splitRulebookKey(key)
 		switch {
 		case retiredRulebookKey(key):
-			doc.remove(table, leaf)
+			doc.Remove(table, leaf)
 		case table == "issuer_groups" || table == "clusters":
-			doc.remove(table, leaf)
+			doc.Remove(table, leaf)
 		default:
 			want, ok := known[key]
 			if !ok {
-				return RulebookPolicyEdit{}, unknownRulebookKey(key, known)
+				return RulebookEdit{}, unknownRulebookKey(key, known)
 			}
 			doc.set(table, leaf, tomlLiteral(want), nil)
 		}
@@ -132,59 +132,59 @@ func EditRulebookPolicy(path string, assignments, resets []string, resetAll bool
 		key, raw, ok := strings.Cut(assignment, "=")
 		key, raw = strings.TrimSpace(key), strings.TrimSpace(raw)
 		if !ok || key == "" || raw == "" {
-			return RulebookPolicyEdit{}, fmt.Errorf("%q is not KEY=VALUE", assignment)
+			return RulebookEdit{}, fmt.Errorf("%q is not KEY=VALUE", assignment)
 		}
 		if retiredRulebookKey(key) {
-			return RulebookPolicyEdit{}, fmt.Errorf("%s is retired: %s", key, retiredRulebookKeyReason(key))
+			return RulebookEdit{}, fmt.Errorf("%s is retired: %s", key, retiredRulebookKeyReason(key))
 		}
 		table, leaf := splitRulebookKey(key)
 		if (table == "issuer_groups" || table == "clusters") && leaf != "" {
 			value, err := parseRulebookValue(raw, []any{})
 			if err != nil {
-				return RulebookPolicyEdit{}, fmt.Errorf("%s: %w", key, err)
+				return RulebookEdit{}, fmt.Errorf("%s: %w", key, err)
 			}
 			doc.set(table, leaf, tomlLiteral(value), nil)
 			continue
 		}
 		want, ok := known[key]
 		if !ok {
-			return RulebookPolicyEdit{}, unknownRulebookKey(key, known)
+			return RulebookEdit{}, unknownRulebookKey(key, known)
 		}
 		value, err := parseRulebookValue(raw, want)
 		if err != nil {
-			return RulebookPolicyEdit{}, fmt.Errorf("%s: %w", key, err)
+			return RulebookEdit{}, fmt.Errorf("%s: %w", key, err)
 		}
 		doc.set(table, leaf, tomlLiteral(value), nil)
 	}
 	version := max(currentVersion, risk.DefaultRulebookPolicy().Version) + 1
 	doc.set("", "policy_version", strconv.Itoa(version), nil)
 	if currentID == "" || currentID == risk.DefaultRulebookPolicy().ID {
-		doc.set("", "policy_id", strconv.Quote(RulebookPolicyOwnerID), nil)
+		doc.set("", "policy_id", strconv.Quote(rulebookOwnerID), nil)
 	}
-	out := doc.bytes()
-	read, err := parseRulebookPolicy(out)
+	out := doc.Bytes()
+	read, err := ParseRulebook(out)
 	if err != nil {
-		return RulebookPolicyEdit{}, err
+		return RulebookEdit{}, err
 	}
 	if resetAll && existed {
 		backup := fmt.Sprintf("%s.bak-reset-%s", path, time.Now().UTC().Format("20060102T150405Z"))
-		if err := writePrivateFileExclusive(backup, data); err != nil {
-			return RulebookPolicyEdit{}, fmt.Errorf("backup before reset: %w", err)
+		if err := WritePrivateExclusive(backup, data); err != nil {
+			return RulebookEdit{}, fmt.Errorf("backup before reset: %w", err)
 		}
 	}
-	if err := writePrivateFile(path, out); err != nil {
-		return RulebookPolicyEdit{}, err
+	if err := WritePrivate(path, out); err != nil {
+		return RulebookEdit{}, err
 	}
 
 	after := map[string]any{}
 	if _, err := toml.Decode(string(out), &after); err != nil {
-		return RulebookPolicyEdit{}, err
+		return RulebookEdit{}, err
 	}
 	for _, key := range []string{"kind", "schema_version", "policy_id", "policy_version"} {
 		delete(after, key)
 	}
 	afterFlat := flattenTOMLMap(after)
-	var changes []RulebookPolicyChange
+	var changes []RulebookChange
 	for _, key := range unionKeys(before, afterFlat) {
 		from, to := before[key], afterFlat[key]
 		if !existed {
@@ -193,7 +193,7 @@ func EditRulebookPolicy(path string, assignments, resets []string, resetAll bool
 		if tomlValuesEqual(from, to) {
 			continue
 		}
-		change := RulebookPolicyChange{Key: key, From: tomlLiteral(from), To: tomlLiteral(to)}
+		change := RulebookChange{Key: key, From: tomlLiteral(from), To: tomlLiteral(to)}
 		if retiredRulebookKey(key) {
 			change.To = "removed (no rule reads it)"
 		}
@@ -206,16 +206,16 @@ func EditRulebookPolicy(path string, assignments, resets []string, resetAll bool
 		}
 	}
 	slices.Sort(differs)
-	return RulebookPolicyEdit{Path: path, Version: read.policy.Version, Changes: changes, Differs: differs, Review: policyFileReview(out)}, nil
+	return RulebookEdit{Path: path, Version: read.Policy.Version, Changes: changes, Differs: differs, Review: FileReview(out)}, nil
 }
 
-// rulebookEditRelease labels a template the edit command writes; the CLI
+// templateRelease labels a template the edit command writes; the CLI
 // sets it to its own version.
-var rulebookEditRelease = ""
+var templateRelease = ""
 
-// SetRulebookEditRelease names the release in templates the edit command
+// SetTemplateRelease names the release in templates the edit command
 // writes.
-func SetRulebookEditRelease(release string) { rulebookEditRelease = release }
+func SetTemplateRelease(release string) { templateRelease = release }
 
 // splitRulebookKey splits a dotted key into its table and leaf; a top-level
 // key has no table.
@@ -353,9 +353,9 @@ func unionKeys(a, b map[string]any) []string {
 	return keys
 }
 
-// writePrivateFile replaces path atomically with owner-only permissions,
+// WritePrivate replaces path atomically with owner-only permissions,
 // creating a private parent directory when it is missing.
-func writePrivateFile(path string, data []byte) error {
+func WritePrivate(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err

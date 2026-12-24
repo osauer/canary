@@ -25,7 +25,7 @@ import (
 // ownerSizedSweepPolicy writes the owner's numbers: floor 10,000, 10% of
 // NLV, orders 20,000 to max(50,000, 10% of NLV) on a 1,000 grid, keep_cash
 // 5,000.
-func ownerSizedSweepPolicy() protectionPolicy {
+func ownerSizedSweepPolicy() Protection {
 	p := cashSweepTestPolicy(rpc.CashSweepModeActive, 50000)
 	b := p.Cash.Sweep
 	b.ReserveFloorBase, b.ReservePctNLV = new(10000.0), new(10.0)
@@ -72,7 +72,7 @@ func TestCashSweepWorkedCheckBookOf200k(t *testing.T) {
 	if plan.status.MaxOrderNotionalBase == nil || *plan.status.MaxOrderNotionalBase != 50000 || plan.status.MinOrderNotionalBase != 20000 {
 		t.Fatalf("status caps = %v %v", plan.status.MaxOrderNotionalBase, plan.status.MinOrderNotionalBase)
 	}
-	eur.bill = &rpc.TradeProposalCashSweepBill{Instrument: cashSweepInstrumentDEBubill, ConID: 77, SecType: "BILL", Maturity: "2026-12-30", QuantityUnit: rpc.BondQuantityUnitFace1000, PriceConvention: rpc.BondPriceConventionPer100}
+	eur.bill = &rpc.TradeProposalCashSweepBill{Instrument: SweepDEBubill, ConID: 77, SecType: "BILL", Maturity: "2026-12-30", QuantityUnit: rpc.BondQuantityUnitFace1000, PriceConvention: rpc.BondPriceConventionPer100}
 	eur.units = 40 // bonds of 1,000 EUR face
 	row := cashSweepRow(ownerSizedSweepPolicy(), rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, now, plan, eur)
 	s := row.CashSweep
@@ -185,13 +185,13 @@ func TestCashSweepMissingNumberHoldsNamingTheKey(t *testing.T) {
 		}
 	})
 	t.Run("parse keeps absent numbers absent", func(t *testing.T) {
-		p, _, err := parseProtectionPolicy([]byte(cashSweepPolicyHead + "[cash.sweep]\nenabled = true\nmax_order_notional = 10000\n[cash.sweep.currency.EUR]\nfallback = \"none\"\n"))
+		p, _, err := ParseProtection([]byte(cashSweepPolicyHead + "[cash.sweep]\nenabled = true\nmax_order_notional = 10000\n[cash.sweep.currency.EUR]\nfallback = \"none\"\n"))
 		if err != nil {
 			t.Fatal(err)
 		}
 		b := p.Cash.Sweep
-		if _, ok := b.keepCash("EUR"); ok || b.MinOrderNotional != nil || b.Currency["EUR"].MinTranche != nil ||
-			!slices.Equal(b.missingNumbers(), []string{"max_order_pct_nlv", "min_order_notional", "reserve_floor_base", "reserve_pct_nlv", "order_step_base", "no_buy_while_borrowed"}) || b.billsExempt() || b.noBuyWhileBorrowed() {
+		if _, ok := b.KeepCashFor("EUR"); ok || b.MinOrderNotional != nil || b.Currency["EUR"].MinTranche != nil ||
+			!slices.Equal(b.MissingNumbers(), []string{"max_order_pct_nlv", "min_order_notional", "reserve_floor_base", "reserve_pct_nlv", "order_step_base", "no_buy_while_borrowed"}) || b.BillsExempt() || b.HoldsBuysWhileBorrowed() {
 			t.Fatalf("absent numbers read as values: %+v", b)
 		}
 	})
@@ -280,12 +280,12 @@ func TestCashSweepTradingCapExemptionBoundary(t *testing.T) {
 				Maturity: "2027-03-15"}}
 	}
 	open := rpc.OrderPositionImpact{Before: 0, After: 30, Effect: rpc.OrderPositionEffectOpen}
-	sell := bill("EUR", "BILL", cashSweepInstrumentDEBubill, 50000)
+	sell := bill("EUR", "BILL", SweepDEBubill, 50000)
 	sell.Action = rpc.OrderActionSell
 	stock := rpc.OrderDraft{Action: rpc.OrderActionBuy, Quantity: 300, Contract: rpc.ContractParams{Symbol: "AAA", SecType: "STK", Currency: "EUR"}}
-	etf := bill("EUR", "ETF", cashSweepInstrumentETF, 50000)
+	etf := bill("EUR", "ETF", SweepETF, 50000)
 	etf.Contract.SecType = "STK"
-	conversion := bill("EUR", "CASH", cashSweepInstrumentDEBubill, 50000)
+	conversion := bill("EUR", "CASH", SweepDEBubill, 50000)
 	for _, tc := range []struct {
 		name     string
 		draft    rpc.OrderDraft
@@ -293,17 +293,17 @@ func TestCashSweepTradingCapExemptionBoundary(t *testing.T) {
 		notional float64
 		pass     bool
 	}{
-		{"bill buy within the sweep cap", bill("EUR", "BILL", cashSweepInstrumentDEBubill, 50000), open, 30000, true},
-		{"bond-typed bill buy within the cap", bill("EUR", "BOND", cashSweepInstrumentFRBTF, 50000), open, 50000, true},
+		{"bill buy within the sweep cap", bill("EUR", "BILL", SweepDEBubill, 50000), open, 30000, true},
+		{"bond-typed bill buy within the cap", bill("EUR", "BOND", SweepFRBTF, 50000), open, 50000, true},
 		{"bill redemption within the cap", sell, rpc.OrderPositionImpact{Before: 50, After: 20, Effect: rpc.OrderPositionEffectReduce}, 30000, true},
-		{"bill buy over the sweep cap", bill("EUR", "BILL", cashSweepInstrumentDEBubill, 50000), open, 50001, false},
-		{"bill buy without the policy exemption", bill("EUR", "BILL", cashSweepInstrumentDEBubill, 0), open, 30000, false},
-		{"unreadable NLV leaves no cap", bill("EUR", "BILL", cashSweepInstrumentDEBubill, math.NaN()), open, 30000, false},
-		{"bill of another currency", bill("EUR", "BILL", cashSweepInstrumentUSTBill, 50000), open, 30000, false},
+		{"bill buy over the sweep cap", bill("EUR", "BILL", SweepDEBubill, 50000), open, 50001, false},
+		{"bill buy without the policy exemption", bill("EUR", "BILL", SweepDEBubill, 0), open, 30000, false},
+		{"unreadable NLV leaves no cap", bill("EUR", "BILL", SweepDEBubill, math.NaN()), open, 30000, false},
+		{"bill of another currency", bill("EUR", "BILL", SweepUSTBill, 50000), open, 30000, false},
 		{"conversion", conversion, open, 30000, false},
 		{"stock", stock, open, 30000, false},
 		{"ETF", etf, open, 30000, false},
-		{"buy that does not open", bill("EUR", "BILL", cashSweepInstrumentDEBubill, 50000), rpc.OrderPositionImpact{Before: -10, After: 20, Effect: rpc.OrderPositionEffectFlip}, 30000, false},
+		{"buy that does not open", bill("EUR", "BILL", SweepDEBubill, 50000), rpc.OrderPositionImpact{Before: -10, After: 20, Effect: rpc.OrderPositionEffectFlip}, 30000, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := validateOrderRiskAuthority(cfg, tc.draft, tc.position, protectiveExitTestNotional(tc.notional), "EUR", protectiveExitInventory{Current: true}, bookdelta.Evidence{})
@@ -325,7 +325,7 @@ func TestCashSweepTradingCapExemptionBoundary(t *testing.T) {
 // The order terms carry the exemption only when the policy writes it.
 func TestCashSweepOrderTermsCarryTheExemptionOnlyWhenWritten(t *testing.T) {
 	row := rpc.TradeProposal{Bucket: rpc.TradeProposalBucketCashSweep, Contract: rpc.ContractParams{SecType: "BILL", Currency: "EUR"},
-		CashSweep: &rpc.TradeProposalCashSweep{Instrument: cashSweepInstrumentDEBubill, Currency: "EUR", MaxOrderNotionalBase: 50000, Sizing: &rpc.CashSweepSizing{TradingMaxNotionalExempt: true}}}
+		CashSweep: &rpc.TradeProposalCashSweep{Instrument: SweepDEBubill, Currency: "EUR", MaxOrderNotionalBase: 50000, Sizing: &rpc.CashSweepSizing{TradingMaxNotionalExempt: true}}}
 	if terms := cashSweepOrderTerms(row); terms == nil || terms.TradingCapExemptUpToBase != 50000 {
 		t.Fatalf("exempt terms = %+v", terms)
 	}
@@ -365,9 +365,9 @@ keep_cash = 6000
 func TestPolicyEnsureWritesMissingSweepNumbers(t *testing.T) {
 	set := policyTestSet(t)
 	writePolicyTestFile(t, set.Protection, ownerLikeSweepProtection)
-	var preview PolicyFileAction
-	for _, a := range EnsurePolicyFiles(set, EnsureOptions{Release: "test", DryRun: true}) {
-		if a.Policy == PolicyFileProtection {
+	var preview FileAction
+	for _, a := range EnsureFiles(set, EnsureOptions{Release: "test", DryRun: true}) {
+		if a.Policy == FileProtection {
 			preview = a
 		}
 	}
@@ -375,41 +375,41 @@ func TestPolicyEnsureWritesMissingSweepNumbers(t *testing.T) {
 		"added cash.sweep.reserve_floor_base = 10000.0", "added cash.sweep.reserve_pct_nlv = 10.0", "added cash.sweep.order_step_base = 1000.0", "added cash.sweep.keep_cash = 5000.0",
 		"added cash.sweep.bills_exempt_from_trading_max_notional = true", "added cash.sweep.no_buy_while_borrowed = true", "added [cash.leveling] with enabled = false",
 		`added [cash] with confirmation_window = "10m"`, "raised policy_version 12 to 13: the keys above take effect"}
-	if preview.Action != PolicyFileWouldMigrate || !slices.Equal(preview.Changes, want) || !strings.Contains(preview.Diff, "reserve_pct_nlv = 10.0") {
+	if preview.Action != ActionWouldMigrate || !slices.Equal(preview.Changes, want) || !strings.Contains(preview.Diff, "reserve_pct_nlv = 10.0") {
 		t.Fatalf("dry run = %+v", preview)
 	}
 	if string(readPolicyTestFile(t, set.Protection)) != ownerLikeSweepProtection {
 		t.Fatal("dry run wrote the file")
 	}
 	got := applyReviewedTestConversions(t, set, EnsureOptions{Release: "test"})
-	if len(got) != 1 || got[0].Action != PolicyFileMigrated || got[0].Backup == "" {
+	if len(got) != 1 || got[0].Action != ActionMigrated || got[0].Backup == "" {
 		t.Fatalf("apply = %+v", got)
 	}
 	if backup, err := os.ReadFile(got[0].Backup); err != nil || string(backup) != ownerLikeSweepProtection {
 		t.Fatalf("backup = %q, %v", backup, err)
 	}
-	p, _, err := parseProtectionPolicy(readPolicyTestFile(t, set.Protection))
+	p, _, err := ParseProtection(readPolicyTestFile(t, set.Protection))
 	if err != nil {
 		t.Fatal(err)
 	}
 	b := p.Cash.Sweep
-	eurKeep, _ := b.keepCash("EUR")
-	usdKeep, usdOK := b.keepCash("USD")
-	if p.PolicyVersion != 13 || b.MaxOrderNotional != 10000 || eurKeep != 6000 || !usdOK || usdKeep != 5000 || len(b.missingNumbers()) != 0 || !b.billsExempt() || !b.noBuyWhileBorrowed() ||
+	eurKeep, _ := b.KeepCashFor("EUR")
+	usdKeep, usdOK := b.KeepCashFor("USD")
+	if p.PolicyVersion != 13 || b.MaxOrderNotional != 10000 || eurKeep != 6000 || !usdOK || usdKeep != 5000 || len(b.MissingNumbers()) != 0 || !b.BillsExempt() || !b.HoldsBuysWhileBorrowed() ||
 		*b.MinOrderNotional != 20000 || *b.ReservePctNLV != 10 || *b.MaxOrderPctNLV != 10 || *b.ReserveFloorBase != 10000 || *b.OrderStepBase != 1000 {
 		t.Fatalf("materialised = version %d %+v", p.PolicyVersion, b)
 	}
 	// A second pass has nothing to add.
-	for _, a := range EnsurePolicyFiles(set, EnsureOptions{Release: "test", DryRun: true}) {
-		if a.Policy == PolicyFileProtection && a.Action != PolicyFileUnchanged {
+	for _, a := range EnsureFiles(set, EnsureOptions{Release: "test", DryRun: true}) {
+		if a.Policy == FileProtection && a.Action != ActionUnchanged {
 			t.Fatalf("second pass = %+v", a)
 		}
 	}
 	// No sweep table: nothing of the sweep is added, and it stays off; only
 	// the currency leveling table is written, off.
 	writePolicyTestFile(t, set.Protection, strings.Split(ownerLikeSweepProtection, "[cash.sweep]")[0])
-	for _, a := range EnsurePolicyFiles(set, EnsureOptions{Release: "test", DryRun: true}) {
-		if a.Policy == PolicyFileProtection && (slices.ContainsFunc(a.Changes, func(c string) bool { return strings.Contains(c, "cash_sweep") }) ||
+	for _, a := range EnsureFiles(set, EnsureOptions{Release: "test", DryRun: true}) {
+		if a.Policy == FileProtection && (slices.ContainsFunc(a.Changes, func(c string) bool { return strings.Contains(c, "cash_sweep") }) ||
 			!slices.Contains(a.Changes, "added [cash.leveling] with enabled = false")) {
 			t.Fatalf("absent sweep table = %+v", a)
 		}
@@ -419,7 +419,7 @@ func TestPolicyEnsureWritesMissingSweepNumbers(t *testing.T) {
 // The materialisation guard refuses a conversion that would change an
 // owner value.
 func TestProtectionMaterialisationPreservesOwnerValues(t *testing.T) {
-	before, _, err := parseProtectionPolicy([]byte(ownerLikeSweepProtection))
+	before, _, err := ParseProtection([]byte(ownerLikeSweepProtection))
 	if err != nil {
 		t.Fatal(err)
 	}

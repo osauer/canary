@@ -768,7 +768,7 @@ func TestProtectionPolicyInvalidFilePausesAutomationOnly(t *testing.T) {
 	if st.Status != rpc.ProtectionPolicyStatusError || !st.AutomationPaused || len(st.Blockers) != 0 {
 		t.Fatalf("invalid policy status = %+v, want error with automation paused and no blocker", st)
 	}
-	if fingerprintProtectionPolicy(active).Key != fingerprintProtectionPolicy(defaultProtectionPolicy()).Key {
+	if ProtectionFingerprint(active).Key != ProtectionFingerprint(DefaultProtection()).Key {
 		t.Fatal("an unreadable file at start must leave Canary's defaults in force")
 	}
 }

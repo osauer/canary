@@ -13,11 +13,11 @@ import (
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
-func (p *protectionCashSweepPolicy) reserveDesignEnabled() bool {
+func (p *CashSweep) reserveDesignEnabled() bool {
 	return p != nil && (p.CurrencyPriority != "" || p.ReserveCushionEUR != nil)
 }
 
-func (p *protectionCashSweepPolicy) effectiveCurrencyPriority() string {
+func (p *CashSweep) effectiveCurrencyPriority() string {
 	if p == nil || !p.reserveDesignEnabled() {
 		return ""
 	}
@@ -27,7 +27,7 @@ func (p *protectionCashSweepPolicy) effectiveCurrencyPriority() string {
 	return rpc.CashSweepPriorityUSDFirst
 }
 
-func applyCashSweepReservePolicy(p *protectionCashSweepPolicy, in *cashSweepInput, st *rpc.TradeProposalCashSweepStatus, now time.Time) {
+func applyCashSweepReservePolicy(p *CashSweep, in *cashSweepInput, st *rpc.TradeProposalCashSweepStatus, now time.Time) {
 	if !p.reserveDesignEnabled() {
 		return
 	}
@@ -49,7 +49,7 @@ func applyCashSweepReservePolicy(p *protectionCashSweepPolicy, in *cashSweepInpu
 		if in.BaseCurrency == "EUR" && in.LedgerReason == "" && row.Observed {
 			rates[ccy] = row.ExchangeRate
 		}
-		floors[ccy], _ = p.keepCash(ccy)
+		floors[ccy], _ = p.KeepCashFor(ccy)
 	}
 	in.BufferAllocations, in.EffectiveReserves, st.ReserveReason = risk.CashSweepReserveAllocation(cushion, rates, floors, in.FundingEvidence, now)
 	st.ReserveState = "ready"
@@ -96,7 +96,7 @@ func orderCashSweepCurrenciesByPriority(mode string, plan *cashSweepPlan) {
 // enforceCashSweepFundedReserves protects the whole additional cushion with
 // actual native settled money. A not-yet-settled sale or an earmark in another
 // currency cannot justify any new investment. Existing redemption gates remain.
-func enforceCashSweepFundedReserves(p *protectionCashSweepPolicy, plan *cashSweepPlan) {
+func enforceCashSweepFundedReserves(p *CashSweep, plan *cashSweepPlan) {
 	if !p.reserveDesignEnabled() || plan.status.ReserveState != "ready" {
 		return
 	}

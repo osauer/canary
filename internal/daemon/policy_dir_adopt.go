@@ -27,22 +27,20 @@ const legacyPolicyDir = "~/.config/ibkr/policies"
 
 // Ensure actions of the adoption step.
 const (
-	// PolicyFileAdopted: the file from the old directory was copied to
+	// ActionAdopted: the file from the old directory was copied to
 	// where this daemon reads its policies.
-	PolicyFileAdopted = "adopted"
-	// PolicyFileWouldAdopt is its dry run.
-	PolicyFileWouldAdopt = "would_adopt"
-	// PolicyFileLeftToDaemon: the ensure step ran without the daemon's
+	ActionAdopted = "adopted"
+	// ActionLeftToDaemon: the ensure step ran without the daemon's
 	// record (the installer's canary policy ensure) and found a file in
 	// the old directory, so it wrote no default: the daemon decides at start.
-	PolicyFileLeftToDaemon = "left_to_daemon"
+	ActionLeftToDaemon = "left_to_daemon"
 )
 
-// legacyPolicyPath returns the old-directory twin of a policy file that sits
+// LegacyPath returns the old-directory twin of a policy file that sits
 // at its default place under a different XDG config root, or "" when there
 // is none: the directories are the same, the path was set explicitly
 // elsewhere (policy_file), or no regular file is there.
-func legacyPolicyPath(path string) string {
+func LegacyPath(path string) string {
 	if path == "" {
 		return ""
 	}
@@ -108,13 +106,13 @@ const (
 	policyDirKeptBoth        = "kept_both"        // both carried settings of the owner's
 )
 
-// policyDirSettlement records that a policy file was settled against its
+// DirSettlement records that a policy file was settled against its
 // twin in the old directory, once. From then on the old file is never read
 // again for it: without the record the first later change to an adopted
 // file, by the owner or by a start-up migration, would make the two differ
 // and every later start would report a conflict with a file that is merely
 // stale. It also keeps a file the owner deleted on purpose from coming back.
-type policyDirSettlement struct {
+type DirSettlement struct {
 	Legacy       string    `json:"legacy"`
 	LegacySHA256 string    `json:"legacy_sha256"`
 	Outcome      string    `json:"outcome"`
@@ -123,9 +121,9 @@ type policyDirSettlement struct {
 
 const policyDirKeptBothNote = "this file is in use; a different one from before v3.35.0 is at %s and is not read. Both carry settings of yours, so Canary replaces neither: copy what you want to keep into this file"
 
-// standingNote is what policy show says about a file kept beside a different
+// StandingNote is what policy show says about a file kept beside a different
 // one in the old directory for as long as that old file is there, else "".
-func (s policyDirSettlement) standingNote() string {
+func (s DirSettlement) StandingNote() string {
 	if s.Outcome != policyDirKeptBoth {
 		return ""
 	}
@@ -135,7 +133,7 @@ func (s policyDirSettlement) standingNote() string {
 	return fmt.Sprintf(policyDirKeptBothNote, s.Legacy)
 }
 
-// adoptLegacyPolicyFiles settles each policy file that has a twin in the old
+// AdoptLegacyFiles settles each policy file that has a twin in the old
 // directory and is not in settled yet, and returns what it did with the
 // outcome to record. The caller has established that the old files are this
 // daemon's (legacyPolicyDirIsOurs). The old file is copied to where this
@@ -144,27 +142,27 @@ func (s policyDirSettlement) standingNote() string {
 // releases wrote; that default is kept as a backup. A file the owner has
 // edited at the new place is never replaced: both stay, and the note says
 // which one is in use. The old directory is only read.
-func adoptLegacyPolicyFiles(set PolicyFileSet, release string, now time.Time, settled map[string]policyDirSettlement) ([]PolicyFileAction, map[string]policyDirSettlement) {
+func AdoptLegacyFiles(set FileSet, release string, now time.Time, settled map[string]DirSettlement) ([]FileAction, map[string]DirSettlement) {
 	if now.IsZero() {
 		now = time.Now()
 	}
-	var out []PolicyFileAction
-	outcomes := map[string]policyDirSettlement{}
+	var out []FileAction
+	outcomes := map[string]DirSettlement{}
 	for _, k := range []struct {
 		name, path string
 		template   func(string) []byte
 	}{
-		{PolicyFileRulebook, set.Rulebook, RulebookPolicyTemplate},
-		{PolicyFileProtection, set.Protection, ProtectionPolicyTemplate},
-		{PolicyFileOpportunity, set.Opportunity, OpportunityPolicyTemplate},
-		{PolicyFileConstitution, set.Constitution, func(release string) []byte {
-			return constitutionPolicyTemplateFrom(release, set.OrderGateSource, set.OrderGateSourceRead)
+		{FileRulebook, set.Rulebook, RulebookTemplate},
+		{FileProtection, set.Protection, ProtectionTemplate},
+		{FileOpportunity, set.Opportunity, OpportunityTemplate},
+		{FileConstitution, set.Constitution, func(release string) []byte {
+			return ConstitutionTemplateFrom(release, set.OrderGateSource, set.OrderGateSourceRead)
 		}},
 	} {
 		if _, done := settled[k.path]; done {
 			continue
 		}
-		legacy := legacyPolicyPath(k.path)
+		legacy := LegacyPath(k.path)
 		if legacy == "" {
 			continue
 		}
@@ -172,37 +170,37 @@ func adoptLegacyPolicyFiles(set PolicyFileSet, release string, now time.Time, se
 		if err != nil {
 			continue
 		}
-		act := PolicyFileAction{Policy: k.name, Path: k.path, Action: PolicyFileAdopted}
+		act := FileAction{Policy: k.name, Path: k.path, Action: ActionAdopted}
 		outcome := policyDirAdopted
 		current, err := os.ReadFile(k.path)
 		switch {
 		case errors.Is(err, os.ErrNotExist):
 			act.Notes = append(act.Notes, "copied from "+legacy+", where this daemon's policy files lived before v3.35.0")
-			if err := writePrivateFileExclusive(k.path, old); err != nil {
-				act.Action, act.Error = PolicyFileFailed, "adopt "+legacy+": "+err.Error()
+			if err := WritePrivateExclusive(k.path, old); err != nil {
+				act.Action, act.Error = ActionFailed, "adopt "+legacy+": "+err.Error()
 			}
 		case err != nil:
 			continue
 		case bytes.Equal(current, old):
-			act.Action, outcome = PolicyFileUnchanged, policyDirSame
+			act.Action, outcome = ActionUnchanged, policyDirSame
 		case policyActiveLines(current) == policyActiveLines(k.template(release)):
 			outcome = policyDirReplacedDefault
 			act.Notes = append(act.Notes, "copied from "+legacy+", where this daemon's policy files lived before v3.35.0; the file it replaced held Canary's defaults untouched")
 			backup := fmt.Sprintf("%s.bak-%s-%s", k.path, sanitizeReleaseLabel(release), now.UTC().Format("20060102T150405Z"))
-			if err := writePrivateFileExclusive(backup, current); err != nil {
-				act.Action, act.Error = PolicyFileFailed, "backup: "+err.Error()
-			} else if err := writePrivateFile(k.path, old); err != nil {
-				act.Action, act.Error = PolicyFileFailed, "adopt "+legacy+": "+err.Error()
+			if err := WritePrivateExclusive(backup, current); err != nil {
+				act.Action, act.Error = ActionFailed, "backup: "+err.Error()
+			} else if err := WritePrivate(k.path, old); err != nil {
+				act.Action, act.Error = ActionFailed, "adopt "+legacy+": "+err.Error()
 			} else {
 				act.Backup = backup
 			}
 		default:
-			act.Action, outcome = PolicyFileUnchanged, policyDirKeptBoth
+			act.Action, outcome = ActionUnchanged, policyDirKeptBoth
 			act.Notes = append(act.Notes, fmt.Sprintf(policyDirKeptBothNote, legacy))
 		}
 		out = append(out, act)
-		if act.Action != PolicyFileFailed {
-			outcomes[k.path] = policyDirSettlement{Legacy: legacy, LegacySHA256: policyFileDigest(old), Outcome: outcome, At: now.UTC()}
+		if act.Action != ActionFailed {
+			outcomes[k.path] = DirSettlement{Legacy: legacy, LegacySHA256: policyFileDigest(old), Outcome: outcome, At: now.UTC()}
 		}
 	}
 	return out, outcomes

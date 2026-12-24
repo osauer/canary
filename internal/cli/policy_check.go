@@ -31,7 +31,7 @@ func runPolicyCheck(ctx context.Context, env *Env, args []string) int {
 	if fs.NArg() != 0 {
 		return fail(env, "policy check: usage is `canary policy check [--offline] [--config PATH] [--json]`")
 	}
-	in, cfgErr := daemon.PolicyCheckInputFromConfigFile(*configPath)
+	in, cfgErr := daemon.CheckInputFromConfigFile(*configPath)
 	if cfgErr != nil {
 		env.warn(fmt.Sprintf("policy check: config unreadable (%v); using the default policy paths", cfgErr))
 	}
@@ -44,7 +44,7 @@ func runPolicyCheck(ctx context.Context, env *Env, args []string) int {
 	default:
 		policyCheckLiveInputs(ctx, env, &in)
 	}
-	report := daemon.CheckPolicy(in)
+	report := daemon.Check(in)
 	code := 0
 	if report.Errors > 0 {
 		code = 1
@@ -62,7 +62,7 @@ func runPolicyCheck(ctx context.Context, env *Env, args []string) int {
 // policyCheckLiveInputs fills the book, an active order-floor override and
 // the daemon's file statuses from read-only daemon calls. Each one that fails
 // leaves its checks skipped; none fails the command.
-func policyCheckLiveInputs(ctx context.Context, env *Env, in *daemon.PolicyCheckInput) {
+func policyCheckLiveInputs(ctx context.Context, env *Env, in *daemon.CheckInput) {
 	var acct rpc.AccountResult
 	if err := rpc.Call(ctx, env.Conn, api.AccountSummary, rpc.AccountSummaryParams{}, &acct); err != nil {
 		in.BookSkipped = "the account read failed (" + firstLine(err.Error()) + ")"
@@ -72,7 +72,7 @@ func policyCheckLiveInputs(ctx context.Context, env *Env, in *daemon.PolicyCheck
 		if err := rpc.Call(ctx, env.Conn, api.PositionsList, rpc.PositionsListParams{}, &pos); err != nil {
 			posPtr = nil
 		}
-		in.Book = daemon.PolicyCheckBookFrom(&acct, posPtr)
+		in.Book = daemon.CheckBookFrom(&acct, posPtr)
 		if in.Book == nil {
 			in.BookSkipped = "the account reported no net liquidation value"
 		}
@@ -89,7 +89,7 @@ func policyCheckLiveInputs(ctx context.Context, env *Env, in *daemon.PolicyCheck
 		// The mandate's drawdown, room and realised volatility: only the
 		// daemon measures them, so the realised mandate checks read its
 		// figures (a daemon from before the field leaves them skipped).
-		in.Mandate = daemon.PolicyCheckMandateFromView(snap.MandateRealised)
+		in.Mandate = daemon.CheckMandateFromView(snap.MandateRealised)
 	}
 }
 

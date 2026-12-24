@@ -447,7 +447,7 @@ func TestPolicyDefaultsFollowTheXDGRoot(t *testing.T) {
 	if got := config.PolicyDir(); got != want {
 		t.Fatalf("policy dir %s, want %s", got, want)
 	}
-	for _, got := range []string{riskPolicyDefaultPath(), config.DefaultRulebookPolicyFile()} {
+	for _, got := range []string{DefaultConstitutionPath(), config.DefaultRulebookPolicyFile()} {
 		if !strings.HasPrefix(got, want+string(filepath.Separator)) {
 			t.Fatalf("%s is not under %s", got, want)
 		}
@@ -459,7 +459,7 @@ func TestPolicyDefaultsFollowTheXDGRoot(t *testing.T) {
 		t.Fatalf("opportunity default %s", got)
 	}
 	t.Setenv("XDG_CONFIG_HOME", "")
-	if got := riskPolicyDefaultPath(); got != "~/.config/ibkr/policies/risk-policy.toml" {
+	if got := DefaultConstitutionPath(); got != "~/.config/ibkr/policies/risk-policy.toml" {
 		t.Fatalf("the operator's constitution moved: %s", got)
 	}
 	if got := config.DefaultRulebookPolicyFile(); got != "~/.config/ibkr/policies/rulebook-policy.toml" {
