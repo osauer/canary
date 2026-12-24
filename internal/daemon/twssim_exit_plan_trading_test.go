@@ -19,6 +19,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/dial"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -543,7 +544,7 @@ func startExitPlanDaemon(t *testing.T, sim *twssim.Server, db string) (*simDesk,
 		case <-serving:
 		case err := <-started:
 			cancel()
-			if errors.Is(err, ErrAlreadyRunning) && attempt < 40 {
+			if errors.Is(err, dial.ErrAlreadyRunning) && attempt < 40 {
 				time.Sleep(500 * time.Millisecond)
 				continue
 			}

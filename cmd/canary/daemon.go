@@ -146,7 +146,7 @@ func runDaemon(args []string) {
 	defer srv.Stop()
 
 	if err := srv.Start(ctx); err != nil {
-		if errors.Is(err, daemon.ErrAlreadyRunning) {
+		if errors.Is(err, dial.ErrAlreadyRunning) {
 			logger.Infof("Another daemon is already running for socket %s; exiting cleanly", socketPath)
 			return
 		}

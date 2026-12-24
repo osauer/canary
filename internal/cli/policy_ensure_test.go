@@ -141,7 +141,7 @@ func TestPolicyEnsureApplyPlanRefusesWhileADaemonRuns(t *testing.T) {
 	if err := os.WriteFile(plan, []byte(`{"actions":[]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	release, err := daemon.TryInstanceLock(dial.DefaultSocketPath())
+	lock, err := dial.AcquireInstanceLock(dial.DefaultSocketPath())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestPolicyEnsureApplyPlanRefusesWhileADaemonRuns(t *testing.T) {
 	if code != 1 || !strings.Contains(errb.String(), "a Canary daemon is running and owns the policy files") {
 		t.Fatalf("with the lock held: exit %d\n%s%s", code, out.String(), errb.String())
 	}
-	release()
+	lock.Release()
 	errb.Reset()
 	code = RunPolicyLocal(context.Background(), &Env{Stdout: &out, Stderr: &errb, Version: "v9.9.9"}, []string{"ensure", "--apply-plan", plan})
 	if code != 1 || !strings.Contains(errb.String(), "plan contains no reviewed conversion") {
@@ -159,11 +159,11 @@ func TestPolicyEnsureApplyPlanRefusesWhileADaemonRuns(t *testing.T) {
 	// A daemon on another socket (canary daemon --socket) is seen through
 	// the same flag.
 	other := filepath.Join(home, "other", "ibkr.sock")
-	release, err = daemon.TryInstanceLock(other)
+	lock, err = dial.AcquireInstanceLock(other)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer release()
+	defer lock.Release()
 	errb.Reset()
 	code = RunPolicyLocal(context.Background(), &Env{Stdout: &out, Stderr: &errb, Version: "v9.9.9"}, []string{"ensure", "--apply-plan", plan, "--socket", other})
 	if code != 1 || !strings.Contains(errb.String(), "a Canary daemon is running and owns the policy files") {

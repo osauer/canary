@@ -99,14 +99,14 @@ func runPolicyEnsure(_ context.Context, env *Env, args []string) int {
 		if lockSocket == "" {
 			lockSocket = dial.DefaultSocketPath()
 		}
-		release, err := daemon.TryInstanceLock(lockSocket)
-		if errors.Is(err, daemon.ErrAlreadyRunning) {
+		lock, err := dial.AcquireInstanceLock(lockSocket)
+		if errors.Is(err, dial.ErrAlreadyRunning) {
 			return fail(env, "policy ensure: a Canary daemon is running and owns the policy files; it migrates them itself at its next start (canary restart), or stop it first (canary stop)")
 		}
 		if err != nil {
 			return fail(env, "policy ensure: cannot take the daemon's lock to apply the plan: %v", err)
 		}
-		defer release()
+		defer lock.Release()
 		file, err := os.Open(*applyPlan)
 		if err != nil {
 			return fail(env, "policy ensure: read reviewed plan: %v", err)
