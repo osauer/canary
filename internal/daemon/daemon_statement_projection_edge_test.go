@@ -28,7 +28,7 @@ func TestBuildStatementProjectionKeepsLosingTypedVersions(t *testing.T) {
 			AccountID:     "U",
 			ToDate:        generated,
 			WhenGenerated: generated,
-			Trades: []flexstmt.Trade{{
+			Trades: []*flexstmt.Trade{{
 				RecordID: "trade-stable", AccountID: "U", ConID: 123,
 				ExecutedAt: oldGenerated.Add(-24 * time.Hour), Price: price,
 			}},
@@ -75,13 +75,13 @@ func TestProjectedEmptyOpenPositionsSnapshotRetractsOlderAnchor(t *testing.T) {
 	old := flexstmt.Statement{
 		AccountID: account, FromDate: buyAt, ToDate: oldTo, WhenGenerated: oldTo.Add(12 * time.Hour),
 		ManifestVersion: flexstmt.ManifestVersion, Coverage: coverage,
-		Trades:    []flexstmt.Trade{trade("buy", "BUY", buyAt)},
+		Trades:    []*flexstmt.Trade{new(trade("buy", "BUY", buyAt))},
 		Positions: []flexstmt.OpenPosition{{RecordID: "position", AccountID: account, ConID: conID, ReportDate: oldTo, Quantity: &ten}},
 	}
 	current := flexstmt.Statement{
 		AccountID: account, FromDate: buyAt, ToDate: newTo, WhenGenerated: newTo.Add(12 * time.Hour),
 		ManifestVersion: flexstmt.ManifestVersion, Coverage: coverage,
-		Trades:    []flexstmt.Trade{trade("buy", "BUY", buyAt), trade("sell", "SELL", sellAt)},
+		Trades:    []*flexstmt.Trade{new(trade("buy", "BUY", buyAt)), new(trade("sell", "SELL", sellAt))},
 		Positions: []flexstmt.OpenPosition{},
 	}
 	files := []statementProjectionFile{
@@ -132,7 +132,7 @@ func TestStatementProjectionKeepsUnchangedRowsOnTheirFirstFile(t *testing.T) {
 		statement := flexstmt.Statement{
 			AccountID: account, FromDate: ytd, ToDate: to, WhenGenerated: to.Add(30 * time.Hour),
 			ManifestVersion: flexstmt.ManifestVersion,
-			Trades: []flexstmt.Trade{
+			Trades: []*flexstmt.Trade{
 				{RecordID: "same", AccountID: account, ConID: 1, ExecutedAt: ytd.Add(24 * time.Hour), Price: price(10)},
 				{RecordID: "changing", AccountID: account, ConID: 2, ExecutedAt: ytd.Add(48 * time.Hour), Price: price(changing)},
 			},

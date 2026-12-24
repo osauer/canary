@@ -17,7 +17,7 @@ import (
 func TestEdgeProtectionRequiresUniquePriorSubmittedEvidence(t *testing.T) {
 	at := time.Date(2026, 1, 5, 12, 0, 0, 0, time.UTC)
 	scope := stateio.BrokerScope{Account: "U", Mode: "paper"}
-	statements := []flexstmt.Statement{{AccountID: "U", Trades: []flexstmt.Trade{{RecordID: "trade", AccountID: "U", ConID: 123, ExecutionID: "exec", ExecutedAt: at}}}}
+	statements := []flexstmt.Statement{{AccountID: "U", Trades: []*flexstmt.Trade{{RecordID: "trade", AccountID: "U", ConID: 123, ExecutionID: "exec", ExecutedAt: at}}}}
 	event := orderJournalEvent{Account: "U", Mode: "paper", ConID: 123, ExecID: "exec", OrderRef: "order", PreviewTokenID: "token", At: at}
 	proposal := proposalEvent{Type: "submitted", AccountID: "U", AccountMode: "paper", OrderRef: "order", PreviewTokenID: "token", Bucket: "risk_reduction", Key: "proposal", Revision: "revision", PolicyID: "policy", PolicyVersion: 1, PolicyFingerprint: rpc.Fingerprint{Version: "1", Key: "fingerprint"}, At: at.Add(-time.Second)}
 	for _, kind := range []string{"exact", "future", "conflicting_policy", "conflicting_token", "wrong_account", "wrong_contract", "source_only", "missing_fingerprint"} {
@@ -154,7 +154,7 @@ func statementTradeByExecution(t *testing.T, statements []flexstmt.Statement, ex
 	for _, st := range statements {
 		for _, tr := range st.Trades {
 			if tr.ExecutionID == execID {
-				return tr
+				return *tr
 			}
 		}
 	}

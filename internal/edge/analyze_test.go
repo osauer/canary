@@ -88,7 +88,7 @@ func TestEndToEndFlexXMLToHandCalculatedHorizons(t *testing.T) {
 func TestAnalyzeInterveningChangeAndFlip(t *testing.T) {
 	t.Parallel()
 	st := edgeStatement()
-	st.Trades = append(st.Trades, flexstmt.Trade{
+	st.Trades = append(st.Trades, &flexstmt.Trade{
 		RecordID: "trade-two", AccountID: "U", ConID: 123, Symbol: "ACME", AssetClass: "STK", Currency: "USD",
 		FXRateToBase: new(.9), OrderID: "o2", ExecutionID: "e2", ExecutedAt: dayTime("2026-01-08", 12), Side: "SELL",
 		Quantity: new(float64(15)), Price: new(float64(108)), Multiplier: new(float64(1)), Commission: new(float64(-2)), Taxes: new(float64(0)), LevelOfDetail: "EXECUTION",
@@ -164,8 +164,8 @@ func TestAnalyzeExactOptionGroupingAndNoCounterfactual(t *testing.T) {
 		flexstmt.Instrument{RecordID: "put-instrument", ConID: 789, UnderlyingConID: 123, Symbol: "ACME PUT", UnderlyingSymbol: "ACME", AssetClass: "OPT", Currency: "USD", Multiplier: new(float64(100)), Strike: new(float64(90)), Expiry: "20260320", PutCall: "P"},
 	)
 	st.Trades = append(st.Trades,
-		flexstmt.Trade{RecordID: "call", AccountID: "U", ConID: 456, UnderlyingConID: 123, Symbol: "ACME CALL", UnderlyingSymbol: "ACME", AssetClass: "OPT", Currency: "USD", FXRateToBase: new(.9), OrderID: "combo", ExecutionID: "c", ExecutedAt: dayTime("2026-01-12", 10), Side: "SELL", OpenClose: "C", Quantity: new(float64(1)), Price: new(float64(3)), Multiplier: new(float64(100)), Commission: new(float64(-1)), Taxes: new(float64(0)), RealizedPNL: new(float64(100)), LevelOfDetail: "EXECUTION"},
-		flexstmt.Trade{RecordID: "put", AccountID: "U", ConID: 789, UnderlyingConID: 123, Symbol: "ACME PUT", UnderlyingSymbol: "ACME", AssetClass: "OPT", Currency: "USD", FXRateToBase: new(.9), OrderID: "combo", ExecutionID: "p", ExecutedAt: dayTime("2026-01-12", 10), Side: "SELL", OpenClose: "C", Quantity: new(float64(1)), Price: new(float64(2)), Multiplier: new(float64(100)), Commission: new(float64(-1)), Taxes: new(float64(0)), RealizedPNL: new(float64(50)), LevelOfDetail: "EXECUTION"},
+		&flexstmt.Trade{RecordID: "call", AccountID: "U", ConID: 456, UnderlyingConID: 123, Symbol: "ACME CALL", UnderlyingSymbol: "ACME", AssetClass: "OPT", Currency: "USD", FXRateToBase: new(.9), OrderID: "combo", ExecutionID: "c", ExecutedAt: dayTime("2026-01-12", 10), Side: "SELL", OpenClose: "C", Quantity: new(float64(1)), Price: new(float64(3)), Multiplier: new(float64(100)), Commission: new(float64(-1)), Taxes: new(float64(0)), RealizedPNL: new(float64(100)), LevelOfDetail: "EXECUTION"},
+		&flexstmt.Trade{RecordID: "put", AccountID: "U", ConID: 789, UnderlyingConID: 123, Symbol: "ACME PUT", UnderlyingSymbol: "ACME", AssetClass: "OPT", Currency: "USD", FXRateToBase: new(.9), OrderID: "combo", ExecutionID: "p", ExecutedAt: dayTime("2026-01-12", 10), Side: "SELL", OpenClose: "C", Quantity: new(float64(1)), Price: new(float64(2)), Multiplier: new(float64(100)), Commission: new(float64(-1)), Taxes: new(float64(0)), RealizedPNL: new(float64(50)), LevelOfDetail: "EXECUTION"},
 	)
 	result, err := Analyze(Input{AsOf: day("2026-02-10"), WindowDays: 90, BaseCurrency: "EUR", Statements: []flexstmt.Statement{st}, Bars: barsMap(123, "2026-01-06", 20, 105)})
 	if err != nil {
@@ -210,8 +210,8 @@ func TestAnalyzeOptionChangesCarryTheirOrder(t *testing.T) {
 			flexstmt.Instrument{RecordID: "call2-instrument", ConID: 789, UnderlyingConID: 123, Symbol: "ACME CALL2", UnderlyingSymbol: "ACME", AssetClass: "OPT", Currency: "USD", Multiplier: new(float64(100)), Strike: new(float64(110)), Expiry: "20260320", PutCall: "C"},
 		)
 		st.Trades = append(st.Trades,
-			flexstmt.Trade{RecordID: "long", AccountID: "U", ConID: 456, UnderlyingConID: 123, Symbol: "ACME CALL", UnderlyingSymbol: "ACME", AssetClass: "OPT", Currency: "USD", FXRateToBase: new(.9), OrderID: call.id, BrokerOrderID: call.broker, ExecutionID: "l", ExecutedAt: dayTime("2026-01-12", 10), Side: "BUY", OpenClose: "O", Quantity: new(float64(1)), Price: new(float64(3)), Multiplier: new(float64(100)), Commission: new(float64(-1)), Taxes: new(float64(0)), LevelOfDetail: "EXECUTION"},
-			flexstmt.Trade{RecordID: "short", AccountID: "U", ConID: 789, UnderlyingConID: 123, Symbol: "ACME CALL2", UnderlyingSymbol: "ACME", AssetClass: "OPT", Currency: "USD", FXRateToBase: new(.9), OrderID: put.id, BrokerOrderID: put.broker, ExecutionID: "s", ExecutedAt: dayTime("2026-01-12", 10), Side: "SELL", OpenClose: "O", Quantity: new(float64(-1)), Price: new(float64(1)), Multiplier: new(float64(100)), Commission: new(float64(-1)), Taxes: new(float64(0)), LevelOfDetail: "EXECUTION"},
+			&flexstmt.Trade{RecordID: "long", AccountID: "U", ConID: 456, UnderlyingConID: 123, Symbol: "ACME CALL", UnderlyingSymbol: "ACME", AssetClass: "OPT", Currency: "USD", FXRateToBase: new(.9), OrderID: call.id, BrokerOrderID: call.broker, ExecutionID: "l", ExecutedAt: dayTime("2026-01-12", 10), Side: "BUY", OpenClose: "O", Quantity: new(float64(1)), Price: new(float64(3)), Multiplier: new(float64(100)), Commission: new(float64(-1)), Taxes: new(float64(0)), LevelOfDetail: "EXECUTION"},
+			&flexstmt.Trade{RecordID: "short", AccountID: "U", ConID: 789, UnderlyingConID: 123, Symbol: "ACME CALL2", UnderlyingSymbol: "ACME", AssetClass: "OPT", Currency: "USD", FXRateToBase: new(.9), OrderID: put.id, BrokerOrderID: put.broker, ExecutionID: "s", ExecutedAt: dayTime("2026-01-12", 10), Side: "SELL", OpenClose: "O", Quantity: new(float64(-1)), Price: new(float64(1)), Multiplier: new(float64(100)), Commission: new(float64(-1)), Taxes: new(float64(0)), LevelOfDetail: "EXECUTION"},
 		)
 		result, err := Analyze(Input{AsOf: day("2026-02-10"), WindowDays: 90, BaseCurrency: "EUR", Statements: []flexstmt.Statement{st}, Bars: barsMap(123, "2026-01-06", 20, 105)})
 		if err != nil {
@@ -319,7 +319,7 @@ func TestAnalyzeUsesCommissionCurrencyAndBaseCurrencyIdentity(t *testing.T) {
 	st.Trades[0].CommissionCurrency = "GBP"
 	st.Trades[0].Commission = new(float64(-2))
 	st.Trades[0].Taxes = new(float64(1))
-	st.FXRates = append(st.FXRates, flexstmt.FXRate{RecordID: "gbp", Date: day("2026-01-05"), FromCurrency: "GBP", ToCurrency: "EUR", Rate: new(.8)})
+	st.FXRates = append(st.FXRates, &flexstmt.FXRate{RecordID: "gbp", Date: day("2026-01-05"), FromCurrency: "GBP", ToCurrency: "EUR", Rate: new(.8)})
 	result, err := Analyze(Input{AsOf: day("2026-02-10"), WindowDays: 90, BaseCurrency: "EUR", Statements: []flexstmt.Statement{st}, Bars: barsMap(123, "2026-01-06", 20, 101)})
 	if err != nil {
 		t.Fatal(err)
@@ -503,7 +503,7 @@ func TestAnalyzeOptionOpenPNLUsesOnlyLatestPositionSnapshot(t *testing.T) {
 func TestAnalyzeOptionOpenSnapshotDoesNotDependOnRealizedEvidence(t *testing.T) {
 	t.Parallel()
 	st := edgeStatement()
-	st.Trades = append(st.Trades, flexstmt.Trade{
+	st.Trades = append(st.Trades, &flexstmt.Trade{
 		RecordID: "option-trade", AccountID: "U", ConID: 456, Symbol: "ACME CALL", UnderlyingSymbol: "ACME",
 		AssetClass: "OPT", Currency: "USD", FXRateToBase: new(.9), ExecutionID: "option-exec",
 		ExecutedAt: dayTime("2026-01-12", 10), Side: "BUY", OpenClose: "O", Quantity: new(float64(1)), Price: new(float64(2)),
@@ -556,7 +556,7 @@ func TestAnalyzeDistinguishesConfirmedEmptyFromMissingOptionOpenSnapshot(t *test
 func TestAnalyzeOpeningOnlyZeroEpisodeIsCoverageNotRealizedResult(t *testing.T) {
 	t.Parallel()
 	st := edgeStatement()
-	st.Trades = append(st.Trades, flexstmt.Trade{
+	st.Trades = append(st.Trades, &flexstmt.Trade{
 		RecordID: "option-order-open", AccountID: "U", ConID: 456, Symbol: "ACME CALL", UnderlyingSymbol: "ACME",
 		AssetClass: "OPT", Currency: "USD", FXRateToBase: new(.9), OrderID: "option-order", ExecutionID: "option-exec",
 		ExecutedAt: dayTime("2026-01-12", 10), Side: "BUY", OpenClose: "O", Quantity: new(float64(1)), Price: new(float64(2)),
@@ -584,14 +584,14 @@ func TestAnalyzeOpeningOptionVolumeCannotDisplaceAClosingOutcome(t *testing.T) {
 	st := edgeStatement()
 	st.Instruments = append(st.Instruments, optionTestInstrument(456, "ACME CALL", 100, "20260320", "C"))
 	for i := range 100 {
-		st.Trades = append(st.Trades, flexstmt.Trade{
+		st.Trades = append(st.Trades, &flexstmt.Trade{
 			RecordID: "opening-" + time.Duration(i).String(), AccountID: "U", ConID: 456, Symbol: "ACME CALL", UnderlyingSymbol: "ACME",
 			AssetClass: "OPT", Currency: "USD", FXRateToBase: new(.9), OrderID: "opening-order-" + time.Duration(i).String(),
 			ExecutedAt: dayTime("2026-01-12", 10).Add(time.Duration(i) * time.Second), Side: "BUY", OpenClose: "O",
 			Quantity: new(float64(1)), Price: new(float64(2)), Multiplier: new(float64(100)), Commission: new(float64(-1)), Taxes: new(float64(0)), RealizedPNL: new(float64(0)), LevelOfDetail: "EXECUTION",
 		})
 	}
-	st.Trades = append(st.Trades, flexstmt.Trade{
+	st.Trades = append(st.Trades, &flexstmt.Trade{
 		RecordID: "closing-loss", AccountID: "U", ConID: 456, Symbol: "ACME CALL", UnderlyingSymbol: "ACME",
 		AssetClass: "OPT", Currency: "USD", FXRateToBase: new(.9), OrderID: "closing-order", ExecutedAt: dayTime("2026-01-20", 10),
 		Side: "SELL", OpenClose: "C", Quantity: new(float64(1)), Price: new(float64(1)), Multiplier: new(float64(100)),
@@ -618,8 +618,8 @@ func TestAnalyzePartialOptionPNLStaysPartial(t *testing.T) {
 		optionTestInstrument(789, "ACME PUT", 90, "20260320", "P"),
 	)
 	st.Trades = append(st.Trades,
-		flexstmt.Trade{RecordID: "known-leg", AccountID: "U", ConID: 456, Symbol: "ACME CALL", UnderlyingSymbol: "ACME", AssetClass: "OPT", Currency: "USD", FXRateToBase: new(.9), OrderID: "partial-order", ExecutedAt: dayTime("2026-01-20", 10), Side: "SELL", OpenClose: "C", Quantity: new(float64(1)), Price: new(float64(3)), RealizedPNL: new(float64(100))},
-		flexstmt.Trade{RecordID: "missing-leg", AccountID: "U", ConID: 789, Symbol: "ACME PUT", UnderlyingSymbol: "ACME", AssetClass: "OPT", Currency: "USD", FXRateToBase: new(.9), OrderID: "partial-order", ExecutedAt: dayTime("2026-01-20", 10), Side: "BUY", OpenClose: "C", Quantity: new(float64(1)), Price: new(float64(2))},
+		&flexstmt.Trade{RecordID: "known-leg", AccountID: "U", ConID: 456, Symbol: "ACME CALL", UnderlyingSymbol: "ACME", AssetClass: "OPT", Currency: "USD", FXRateToBase: new(.9), OrderID: "partial-order", ExecutedAt: dayTime("2026-01-20", 10), Side: "SELL", OpenClose: "C", Quantity: new(float64(1)), Price: new(float64(3)), RealizedPNL: new(float64(100))},
+		&flexstmt.Trade{RecordID: "missing-leg", AccountID: "U", ConID: 789, Symbol: "ACME PUT", UnderlyingSymbol: "ACME", AssetClass: "OPT", Currency: "USD", FXRateToBase: new(.9), OrderID: "partial-order", ExecutedAt: dayTime("2026-01-20", 10), Side: "BUY", OpenClose: "C", Quantity: new(float64(1)), Price: new(float64(2))},
 	)
 
 	result, err := Analyze(Input{AsOf: day("2026-02-10"), WindowDays: 90, BaseCurrency: "EUR", Statements: []flexstmt.Statement{st}, Bars: barsMap(123, "2026-01-06", 20, 105)})
@@ -643,8 +643,8 @@ func TestAnalyzeMixedOptionOrderIsNotCalledARoll(t *testing.T) {
 		optionTestInstrument(789, "ACME NEW CALL", 105, "20260417", "C"),
 	)
 	st.Trades = append(st.Trades,
-		flexstmt.Trade{RecordID: "close-leg", AccountID: "U", ConID: 456, Symbol: "ACME OLD CALL", UnderlyingSymbol: "ACME", AssetClass: "OPT", Currency: "USD", FXRateToBase: new(.9), OrderID: "mixed-order", ExecutedAt: dayTime("2026-01-20", 10), Side: "SELL", OpenClose: "C", Quantity: new(float64(1)), RealizedPNL: new(float64(40))},
-		flexstmt.Trade{RecordID: "open-leg", AccountID: "U", ConID: 789, Symbol: "ACME NEW CALL", UnderlyingSymbol: "ACME", AssetClass: "OPT", Currency: "USD", FXRateToBase: new(.9), OrderID: "mixed-order", ExecutedAt: dayTime("2026-01-20", 10), Side: "BUY", OpenClose: "O", Quantity: new(float64(1)), RealizedPNL: new(float64(0))},
+		&flexstmt.Trade{RecordID: "close-leg", AccountID: "U", ConID: 456, Symbol: "ACME OLD CALL", UnderlyingSymbol: "ACME", AssetClass: "OPT", Currency: "USD", FXRateToBase: new(.9), OrderID: "mixed-order", ExecutedAt: dayTime("2026-01-20", 10), Side: "SELL", OpenClose: "C", Quantity: new(float64(1)), RealizedPNL: new(float64(40))},
+		&flexstmt.Trade{RecordID: "open-leg", AccountID: "U", ConID: 789, Symbol: "ACME NEW CALL", UnderlyingSymbol: "ACME", AssetClass: "OPT", Currency: "USD", FXRateToBase: new(.9), OrderID: "mixed-order", ExecutedAt: dayTime("2026-01-20", 10), Side: "BUY", OpenClose: "O", Quantity: new(float64(1)), RealizedPNL: new(float64(0))},
 	)
 
 	result, err := Analyze(Input{AsOf: day("2026-02-10"), WindowDays: 90, BaseCurrency: "EUR", Statements: []flexstmt.Statement{st}, Bars: barsMap(123, "2026-01-06", 20, 105)})
@@ -661,7 +661,7 @@ func TestAnalyzeSameOptionOrderIdentityOnDifferentDaysRemainsSeparate(t *testing
 	st := edgeStatement()
 	st.Instruments = append(st.Instruments, optionTestInstrument(456, "ACME CALL", 100, "20260320", "C"))
 	for i, date := range []string{"2026-01-20", "2026-01-21"} {
-		st.Trades = append(st.Trades, flexstmt.Trade{
+		st.Trades = append(st.Trades, &flexstmt.Trade{
 			RecordID: "same-order-" + time.Duration(i).String(), AccountID: "U", ConID: 456, Symbol: "ACME CALL", UnderlyingSymbol: "ACME",
 			AssetClass: "OPT", Currency: "USD", FXRateToBase: new(.9), OrderID: "reused-order-id", ExecutedAt: dayTime(date, 10),
 			Side: "SELL", OpenClose: "C", Quantity: new(float64(1)), RealizedPNL: new(float64(10 + i)),
@@ -681,7 +681,7 @@ func TestAnalyzeOptionEventLinkedToTradeIsNotDoubleCounted(t *testing.T) {
 	t.Parallel()
 	st := edgeStatement()
 	st.Instruments = append(st.Instruments, optionTestInstrument(456, "ACME CALL", 100, "20260320", "C"))
-	st.Trades = append(st.Trades, flexstmt.Trade{
+	st.Trades = append(st.Trades, &flexstmt.Trade{
 		RecordID: "linked-trade", AccountID: "U", ConID: 456, Symbol: "ACME CALL", UnderlyingSymbol: "ACME", AssetClass: "OPT", Currency: "USD", FXRateToBase: new(.9),
 		TradeID: "linked", ExecutedAt: dayTime("2026-01-20", 10), Side: "SELL", OpenClose: "C", Quantity: new(float64(1)), RealizedPNL: new(float64(25)),
 	})
@@ -749,13 +749,17 @@ func TestAnalyzeTreatsMissingContractInLatestOpenPositionsAsZeroAnchor(t *testin
 func TestTradesWithoutOrderIdentityRemainIndependent(t *testing.T) {
 	t.Parallel()
 	st := edgeStatement()
-	first := st.Trades[0]
+	first := *st.Trades[0]
 	first.OrderID = ""
 	second := first
 	second.RecordID = "trade-independent"
 	second.ExecutionID = "different"
 	second.Price = new(float64(101))
-	groups := groupTrades([]flexstmt.Trade{first, second}, "EUR", st.FXRates)
+	rates := make([]flexstmt.FXRate, 0, len(st.FXRates))
+	for _, rate := range st.FXRates {
+		rates = append(rates, *rate)
+	}
+	groups := groupTrades([]flexstmt.Trade{first, second}, "EUR", rates)
 	if len(groups) != 2 {
 		t.Fatalf("execution groups = %d, want 2", len(groups))
 	}
@@ -844,13 +848,13 @@ func edgeStatement() flexstmt.Statement {
 	for _, section := range flexstmt.CanonicalQueryManifest() {
 		coverage = append(coverage, flexstmt.SectionCoverage{Key: section.Key, Present: true})
 	}
-	fx := []flexstmt.FXRate{}
+	fx := []*flexstmt.FXRate{}
 	for i := range 40 {
-		fx = append(fx, flexstmt.FXRate{RecordID: "fx" + time.Duration(i).String(), Date: day("2026-01-01").AddDate(0, 0, i), FromCurrency: "USD", ToCurrency: "EUR", Rate: new(.9)})
+		fx = append(fx, &flexstmt.FXRate{RecordID: "fx" + time.Duration(i).String(), Date: day("2026-01-01").AddDate(0, 0, i), FromCurrency: "USD", ToCurrency: "EUR", Rate: new(.9)})
 	}
 	return flexstmt.Statement{
 		AccountID: "U", FromDate: day("2025-11-01"), ToDate: day("2026-02-01"), WhenGenerated: dayTime("2026-02-02", 1), ManifestVersion: flexstmt.ManifestVersion, Coverage: coverage,
-		Trades:    []flexstmt.Trade{{RecordID: "trade-one", AccountID: "U", ConID: 123, Symbol: "ACME", AssetClass: "STK", Currency: "USD", FXRateToBase: new(.9), OrderID: "o1", ExecutionID: "e1", ExecutedAt: dayTime("2026-01-05", 12), Side: "BUY", Quantity: new(float64(10)), Price: new(float64(100)), Multiplier: new(float64(1)), Commission: new(float64(-2)), Taxes: new(float64(0)), LevelOfDetail: "EXECUTION"}},
+		Trades:    []*flexstmt.Trade{{RecordID: "trade-one", AccountID: "U", ConID: 123, Symbol: "ACME", AssetClass: "STK", Currency: "USD", FXRateToBase: new(.9), OrderID: "o1", ExecutionID: "e1", ExecutedAt: dayTime("2026-01-05", 12), Side: "BUY", Quantity: new(float64(10)), Price: new(float64(100)), Multiplier: new(float64(1)), Commission: new(float64(-2)), Taxes: new(float64(0)), LevelOfDetail: "EXECUTION"}},
 		Positions: []flexstmt.OpenPosition{{RecordID: "p-latest", AccountID: "U", ConID: 123, Symbol: "ACME", AssetClass: "STK", Currency: "USD", FXRateToBase: new(.9), ReportDate: day("2026-02-01"), Quantity: new(float64(10)), Multiplier: new(float64(1))}},
 		Cash:      []flexstmt.CashLine{{ID: "flow", Category: flexstmt.CategoryFlow, Currency: "EUR", Amount: new(float64(1000)), AmountBase: new(float64(1000)), ValueDate: day("2026-01-15")}},
 		Equity:    []flexstmt.EquityRow{{ReportDate: day("2025-11-12"), TotalBase: 30000}, {ReportDate: day("2026-02-01"), TotalBase: 31500}},
@@ -899,7 +903,7 @@ func TestAnalyzeOptionSummaryDoesNotDuplicateExecutions(t *testing.T) {
 			summary := row
 			summary.RecordID, summary.LevelOfDetail = "summary", "SUMMARY"
 			st := edgeStatement()
-			st.Trades = []flexstmt.Trade{row, summary}
+			st.Trades = []*flexstmt.Trade{new(row), new(summary)}
 			result, err := Analyze(Input{AsOf: day("2026-02-10"), WindowDays: 90, BaseCurrency: "EUR", Statements: []flexstmt.Statement{st}})
 			if err != nil {
 				t.Fatal(err)
@@ -926,7 +930,7 @@ func TestOptionExecutionPriceRequiresEveryFill(t *testing.T) {
 				second.Quantity = nil
 			}
 			st := edgeStatement()
-			st.Trades = []flexstmt.Trade{row, second}
+			st.Trades = []*flexstmt.Trade{new(row), new(second)}
 			result, err := Analyze(Input{AsOf: day("2026-02-10"), WindowDays: 90, BaseCurrency: "EUR", Statements: []flexstmt.Statement{st}})
 			if err != nil {
 				t.Fatal(err)

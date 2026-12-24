@@ -258,7 +258,7 @@ func collectEvidence(statements []flexstmt.Statement) (evidence, error) {
 		}
 		generated := st.WhenGenerated.UTC()
 		for _, item := range st.Trades {
-			chooseWinner(tradeW, item.RecordID, generated, item)
+			chooseWinner(tradeW, item.RecordID, generated, *item)
 		}
 		for _, item := range st.Instruments {
 			if item.ConID != 0 {
@@ -301,7 +301,7 @@ func collectEvidence(statements []flexstmt.Statement) (evidence, error) {
 			chooseWinner(corpW, item.RecordID, generated, item)
 		}
 		for _, item := range st.FXRates {
-			chooseWinner(fxW, item.RecordID, generated, item)
+			chooseWinner(fxW, item.RecordID, generated, *item)
 		}
 		for _, item := range st.Equity {
 			key := st.AccountID + "\x00" + dayKey(item.ReportDate)

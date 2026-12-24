@@ -24,7 +24,7 @@ func TestEdgeContractsIncludeLiveOptionsOnly(t *testing.T) {
 	traded := now.AddDate(0, 0, -5)
 	statement := flexstmt.Statement{
 		Instruments: []flexstmt.Instrument{{ConID: 2, Expiry: "2026-03-20"}, {ConID: 3, Expiry: "20260227"}, {ConID: 4, Expiry: "2026-03-02"}},
-		Trades: []flexstmt.Trade{
+		Trades: []*flexstmt.Trade{
 			{ConID: 1, Symbol: "SYNX", AssetClass: "STK", Currency: "USD", ExecutedAt: traded},
 			{ConID: 2, Symbol: "SYNX 260320C00100000", AssetClass: "OPT", Currency: "USD", ExecutedAt: traded},
 			{ConID: 3, Symbol: "SYNX 260227C00100000", AssetClass: "OPT", Currency: "USD", ExecutedAt: traded},
@@ -77,7 +77,7 @@ func TestOptionWithoutACloseDoesNotKeepEdgeBackfilling(t *testing.T) {
 	executed := time.Date(2026, 1, 5, 15, 0, 0, 0, time.UTC)
 	statement := flexstmt.Statement{
 		AccountID: "U", FromDate: executed.AddDate(0, 0, -30), ToDate: executed.AddDate(0, 0, 20), WhenGenerated: executed.AddDate(0, 0, 21), ManifestVersion: flexstmt.ManifestVersion,
-		Trades:    []flexstmt.Trade{{RecordID: "t1", AccountID: "U", ConID: 9, Symbol: "SYNX 260320C00100000", AssetClass: "OPT", Currency: "EUR", OrderID: "o1", ExecutionID: "e1", ExecutedAt: executed, Side: "BUY", OpenClose: "O", Quantity: &quantity, Price: &price, Multiplier: &multiplier, Commission: &zero, Taxes: &zero, LevelOfDetail: "EXECUTION"}},
+		Trades:    []*flexstmt.Trade{{RecordID: "t1", AccountID: "U", ConID: 9, Symbol: "SYNX 260320C00100000", AssetClass: "OPT", Currency: "EUR", OrderID: "o1", ExecutionID: "e1", ExecutedAt: executed, Side: "BUY", OpenClose: "O", Quantity: &quantity, Price: &price, Multiplier: &multiplier, Commission: &zero, Taxes: &zero, LevelOfDetail: "EXECUTION"}},
 		Positions: []flexstmt.OpenPosition{{RecordID: "p1", AccountID: "U", ConID: 9, AssetClass: "OPT", ReportDate: executed.AddDate(0, 0, 20), Quantity: &quantity}},
 	}
 	for _, section := range flexstmt.CanonicalQueryManifest() {
@@ -192,7 +192,7 @@ func TestEdgeContractsKeepAnOptionThroughItsExpiryDayInNewYork(t *testing.T) {
 	traded := time.Date(2026, 2, 25, 15, 0, 0, 0, time.UTC)
 	statement := flexstmt.Statement{
 		Instruments: []flexstmt.Instrument{{ConID: 4, Expiry: "2026-03-02"}},
-		Trades:      []flexstmt.Trade{{ConID: 4, Symbol: "SYNX 260302C00100000", AssetClass: "OPT", Currency: "USD", ExecutedAt: traded}},
+		Trades:      []*flexstmt.Trade{{ConID: 4, Symbol: "SYNX 260302C00100000", AssetClass: "OPT", Currency: "USD", ExecutedAt: traded}},
 	}
 	evening := time.Date(2026, 3, 3, 2, 0, 0, 0, time.UTC) // 21:00 on 2 March in New York
 	if got := edgeContracts([]flexstmt.Statement{statement}, traded.AddDate(0, 0, -30), evening); len(got) != 1 || !got[0].Option {

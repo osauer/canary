@@ -113,12 +113,14 @@ type Statement struct {
 	Cash               []CashLine
 	Transfers          []Transfer
 	Equity             []EquityRow
-	Trades             []Trade
-	Instruments        []Instrument
-	Positions          []OpenPosition
-	OptionEvents       []OptionEvent
-	CorporateActions   []CorporateAction
-	FXRates            []FXRate
+	// Trades and FXRates are pointers because year-to-date reports repeat their
+	// rows: holders of many statements share one copy, so a row is never edited.
+	Trades           []*Trade
+	Instruments      []Instrument
+	Positions        []OpenPosition
+	OptionEvents     []OptionEvent
+	CorporateActions []CorporateAction
+	FXRates          []*FXRate
 	// FX is optional daily currency attribution evidence; its errors do not
 	// prevent the existing Recon/Edge parser from retaining a statement.
 	FX *FXSnapshot

@@ -34,12 +34,12 @@ func TestLevelOptionBookEvidencePrecedence(t *testing.T) {
 			{RecordID: "p2", ConID: 2, AssetClass: "OPT", ReportDate: day("2026-03-09"), Quantity: new(-3.0), MarkPrice: new(1.0)},
 			{RecordID: "p3", ConID: 9, AssetClass: "STK", ReportDate: day("2026-03-09"), Quantity: new(5.0), MarkPrice: new(100.0)},
 		},
-		Trades: []flexstmt.Trade{
-			trade("t0", 1, "2026-03-09", "BUY", 1, 8, 8.5),
-			trade("t1", 1, "2026-03-10", "SELL", 1, 4, 4.2),
-			trade("t2", 3, "2026-03-12", "SELL", 1, 0, 0.5),
-			trade("t3", 2, "2026-03-10", "BUY", 1, 1, 1.5),
-			summary,
+		Trades: []*flexstmt.Trade{
+			new(trade("t0", 1, "2026-03-09", "BUY", 1, 8, 8.5)),
+			new(trade("t1", 1, "2026-03-10", "SELL", 1, 4, 4.2)),
+			new(trade("t2", 3, "2026-03-12", "SELL", 1, 0, 0.5)),
+			new(trade("t3", 2, "2026-03-10", "BUY", 1, 1, 1.5)),
+			new(summary),
 		},
 		OptionEvents: []flexstmt.OptionEvent{{RecordID: "e1", ConID: 3, TradeID: "t2", TransactionType: "Expiration"}},
 	}

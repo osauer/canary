@@ -19,8 +19,8 @@ func TestPositionChangesMatchAnalyzeAndCarryLineage(t *testing.T) {
 		flexstmt.Instrument{RecordID: "call-instrument", ConID: 456, UnderlyingConID: 123, Symbol: "ACME CALL", UnderlyingSymbol: "ACME", AssetClass: "OPT", Currency: "USD", Multiplier: new(float64(100)), Strike: new(float64(100)), Expiry: "20260320", PutCall: "C"},
 	)
 	st.Trades = append(st.Trades,
-		flexstmt.Trade{RecordID: "call-open", AccountID: "U", ConID: 456, UnderlyingConID: 123, Symbol: "ACME CALL", UnderlyingSymbol: "ACME", AssetClass: "OPT", Currency: "USD", FXRateToBase: new(.9), OrderID: "o-call", ExecutionID: "e-call", ExecutedAt: dayTime("2026-01-12", 10), Side: "BUY", OpenClose: "O", Quantity: new(float64(1)), Price: new(float64(3)), Multiplier: new(float64(100)), Commission: new(float64(-1)), Taxes: new(float64(0)), ClosePrice: new(float64(3.2)), LevelOfDetail: "EXECUTION"},
-		flexstmt.Trade{RecordID: "call-close", AccountID: "U", ConID: 456, UnderlyingConID: 123, Symbol: "ACME CALL", UnderlyingSymbol: "ACME", AssetClass: "OPT", Currency: "USD", FXRateToBase: new(.9), OrderID: "o-call-2", ExecutionID: "e-call-2", ExecutedAt: dayTime("2026-01-20", 10), Side: "SELL", OpenClose: "C", Quantity: new(float64(1)), Price: new(float64(5)), Multiplier: new(float64(100)), Commission: new(float64(-1)), Taxes: new(float64(0)), RealizedPNL: new(float64(200)), LevelOfDetail: "EXECUTION"},
+		&flexstmt.Trade{RecordID: "call-open", AccountID: "U", ConID: 456, UnderlyingConID: 123, Symbol: "ACME CALL", UnderlyingSymbol: "ACME", AssetClass: "OPT", Currency: "USD", FXRateToBase: new(.9), OrderID: "o-call", ExecutionID: "e-call", ExecutedAt: dayTime("2026-01-12", 10), Side: "BUY", OpenClose: "O", Quantity: new(float64(1)), Price: new(float64(3)), Multiplier: new(float64(100)), Commission: new(float64(-1)), Taxes: new(float64(0)), ClosePrice: new(float64(3.2)), LevelOfDetail: "EXECUTION"},
+		&flexstmt.Trade{RecordID: "call-close", AccountID: "U", ConID: 456, UnderlyingConID: 123, Symbol: "ACME CALL", UnderlyingSymbol: "ACME", AssetClass: "OPT", Currency: "USD", FXRateToBase: new(.9), OrderID: "o-call-2", ExecutionID: "e-call-2", ExecutedAt: dayTime("2026-01-20", 10), Side: "SELL", OpenClose: "C", Quantity: new(float64(1)), Price: new(float64(5)), Multiplier: new(float64(100)), Commission: new(float64(-1)), Taxes: new(float64(0)), RealizedPNL: new(float64(200)), LevelOfDetail: "EXECUTION"},
 	)
 	st.Positions = append(st.Positions, flexstmt.OpenPosition{RecordID: "p-call", AccountID: "U", ConID: 456, Symbol: "ACME CALL", AssetClass: "OPT", Currency: "USD", ReportDate: day("2026-01-15"), Quantity: new(float64(1)), Multiplier: new(float64(100)), MarkPrice: new(float64(4))})
 	st.Trades[0].TradeID = "t-stock"
@@ -61,7 +61,7 @@ func TestPositionChangesMatchAnalyzeAndCarryLineage(t *testing.T) {
 	}
 	// Reordered trades yield the same changes.
 	shuffled := st
-	shuffled.Trades = []flexstmt.Trade{st.Trades[2], st.Trades[0], st.Trades[1]}
+	shuffled.Trades = []*flexstmt.Trade{st.Trades[2], st.Trades[0], st.Trades[1]}
 	again, err := PositionChanges([]flexstmt.Statement{shuffled}, "EUR")
 	if err != nil {
 		t.Fatal(err)
