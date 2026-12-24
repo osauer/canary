@@ -242,6 +242,10 @@ func (s *Server) twsOrderControl(ctx context.Context, action string, p rpc.Order
 			return s.finishTWSOrderControl(ctx, scope, p, refuseTWS(result, rpc.TradingBlocker{Code: previewOutsideHoursCode, Message: err.Error() + "; nothing was sent",
 				Action: "Change it in the pre-market, regular or after-hours session, or cancel it."}))
 		}
+		if err := s.bindTWSChangeRisk(ctx, &binding, status, view, *p.Replacement); err != nil {
+			return s.finishTWSOrderControl(ctx, scope, p, refuseTWS(result, rpc.TradingBlocker{Code: previewRiskLimitCode, Message: err.Error() + "; nothing was sent",
+				Action: "Keep the order's value at or below what it is now, or change it in TWS."}))
+		}
 	}
 	if p.RequestID == "" {
 		// Journal every attempt, under a daemon-made id when the caller
@@ -312,6 +316,49 @@ func (s *Server) twsOrderControl(ctx context.Context, action string, p rpc.Order
 		result.Message = runErr.Error()
 	}
 	return s.finishTWSOrderControl(ctx, scope, p, result)
+}
+
+// bindTWSChangeRisk holds a change that raises the value left to fill to what
+// an order of that size placed through Canary must pass: the order limits, the
+// drawdown brake, the mandate and the broker's class permissions. The binding
+// then carries the same evidence to the first-byte guard. A change that leaves
+// that value the same or lower adds no risk and binds nothing. Evidence that
+// cannot be read refuses the change.
+func (s *Server) bindTWSChangeRisk(ctx context.Context, binding *brokerWriteTransactionBinding, status rpc.TradingStatus, view rpc.OrderView, to rpc.OrderTWSControlReplacement) error {
+	remaining := to.Quantity - view.Filled
+	value, was := remaining*to.LimitPrice, (view.Quantity-view.Filled)*view.LimitPrice
+	if value <= was*(1+1e-9) {
+		return nil
+	}
+	draft := rpc.OrderDraft{
+		Action: strings.ToUpper(strings.TrimSpace(view.Action)), Contract: modifyContractForView(view, rpc.ContractParams{}), Quantity: int(math.Ceil(remaining)),
+		OrderType: rpc.OrderTypeLMT, LimitPrice: to.LimitPrice, TIF: rpc.OrderTIFDay, OutsideRTH: view.OutsideRTH, Strategy: rpc.OrderStrategyExplicitLimit,
+	}
+	current, err := s.captureBoundOrderPositionAuthority(ctx, binding.connector, binding.session, status, draft.Contract, draft.Action, draft.Quantity)
+	if err != nil {
+		return err
+	}
+	fx := &orderPreviewBrokerAuthority{connector: binding.connector, connectorEpoch: binding.connectorEpoch, session: binding.session}
+	notional, err := s.captureOrderNotionalAuthority(ctx, fx, value, draft.Contract.Currency, current.BaseCurrency, orderFXQuoteBudget)
+	if err != nil {
+		return err
+	}
+	ra := &riskAuthorityBindRun{binding: binding, status: status, draft: draft, current: current, payload: orderPreviewTokenPayload{
+		Draft: draft, Position: current.Impact, Notional: value, NotionalAuthority: notional,
+		TradingControlGeneration: binding.tradingControlGeneration,
+		Replace:                  orderPreviewReplaceTarget{PermID: view.PermID, ConID: view.ConID, Symbol: view.Symbol, SecType: view.SecType},
+	}}
+	if err := s.bindRiskPrechecks(ctx, ra); err != nil {
+		return err
+	}
+	if err := s.bindRiskNotionalAndLimits(ctx, ra); err != nil {
+		return err
+	}
+	if err := s.bindRiskPolicyAndMandateGates(ctx, ra); err != nil {
+		return err
+	}
+	s.bindRiskCommit(ra)
+	return nil
 }
 
 // twsOrderControlWireGuard retains the ordinary first-byte authority and

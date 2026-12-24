@@ -349,6 +349,9 @@ canary order tws-modify PERM_ID --quantity 60 --limit 149.50
 - Any working order with a permanent id can be cancelled. Only a DAY limit
   order on a stock or ETF can be changed: to a new limit price and a quantity
   no larger than the current one and above what has filled.
+- A change that raises the value left to fill must pass your order limits,
+  the drawdown brake and the mandate, like an order you place through Canary.
+  A change that keeps or lowers that value is not checked against them.
 - The command prints the order's current terms and acts only if TWS still
   shows the same symbol, side, quantity, filled quantity, order type, limit
   price and time in force. A cancel passes `trading.freeze`; a change does

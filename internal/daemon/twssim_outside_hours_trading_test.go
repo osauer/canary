@@ -163,3 +163,68 @@ func TestSimulatedTWSHandOrderChangeNeverWorksAtNight(t *testing.T) {
 		t.Fatalf("pre-market change of a marked hand order: %+v, %d control runs, want it to reach the run", res, runs)
 	}
 }
+
+// A day limit buy placed by hand in TWS is raised through the TWS order
+// control. A price that takes it past the order cap is refused before the
+// control connection opens; one inside the cap, and one that lowers the
+// order's value, reach it.
+func TestSimulatedTWSHandOrderRaiseIsHeldToTheOrderCap(t *testing.T) {
+	d := startSimDesk(t, twssim.Options{}, true)
+	if err := enableTWSOrderControl(t, d.srv, rpc.OrderOriginHumanTTY); err != nil {
+		t.Fatalf("enable the TWS order control: %v", err)
+	}
+	if _, err := d.srv.recordTWSOrderControlPaperProof(t.Context(), rpc.OrderOriginHumanTTY); err != nil {
+		t.Fatalf("record the paper proof: %v", err)
+	}
+	// The simulator has no client-0 bind: the run is counted, and its
+	// first-byte guard is asked, which is what a send would do.
+	var guards []error
+	d.srv.testSeams.twsOrderControlRun = func(_ context.Context, cfg ibkrlib.TWSOrderControlConfig, action string, target ibkrlib.TWSOrderControlTarget, _ ibkrlib.TWSOrderControlReplacement) (ibkrlib.TWSOrderControlReceipt, error) {
+		guard, release := cfg.NewWireGuard()
+		defer release()
+		guards = append(guards, guard())
+		return ibkrlib.TWSOrderControlReceipt{Action: action, PermID: target.PermID, Outcome: ibkrlib.TWSOrderControlRefused}, ibkrlib.ErrTWSOrderControlRefused
+	}
+	if _, err := d.sim.AddOutsideOrder(planSYNA, "BUY", 10, 45); err != nil {
+		t.Fatal(err)
+	}
+	var hand rpc.OrderView
+	d.driveUntil("the hand order in the open-order list", 2*protectionOrderSnapshotRefreshEvery, func() bool {
+		open, rerr := dispatchJSON[rpc.OrdersOpenResult](t, d.srv, rpc.MethodOrdersOpen, rpc.OrdersOpenParams{})
+		if rerr != nil {
+			return false
+		}
+		for _, v := range open.Untracked {
+			if v.ConID == planSYNA && v.PermID != 0 {
+				hand = v
+				return true
+			}
+		}
+		return false
+	})
+	change := func(id string, price float64) rpc.OrderTWSControlResult {
+		t.Helper()
+		res, rerr := dispatchJSON[rpc.OrderTWSControlResult](t, d.srv, rpc.MethodOrderTWSModify, rpc.OrderTWSControlParams{
+			RequestID: id, PermID: hand.PermID, Origin: rpc.OrderOriginPairedDevice,
+			Terms: rpc.OrderTWSControlTerms{ConID: hand.ConID, Symbol: hand.Symbol, SecType: hand.SecType, Action: hand.Action,
+				Quantity: hand.Quantity, OrderType: hand.OrderType, LimitPrice: hand.LimitPrice, TIF: hand.TIF},
+			Replacement: &rpc.OrderTWSControlReplacement{Quantity: 10, LimitPrice: price}})
+		if rerr != nil {
+			t.Fatalf("change %s: %+v", id, rerr)
+		}
+		return res
+	}
+	limits := d.srv.orderLimitsInForce("")
+	if res := change("past-the-cap", limits.CapBase); len(guards) != 0 || len(res.Blockers) == 0 || res.Blockers[0].Code != previewRiskLimitCode {
+		t.Fatalf("a raise to ten times the cap: %+v, %d control runs, want %s and none", res, len(guards), previewRiskLimitCode)
+	}
+	if res := change("inside-the-cap", 46); len(guards) != 1 || guards[0] != nil {
+		t.Fatalf("a raise inside the cap: %+v, guards %v, want one run the guard passes", res, guards)
+	}
+	if res := change("lower", 44); len(guards) != 2 || guards[1] != nil {
+		t.Fatalf("a lower price: %+v, guards %v, want a second run the guard passes", res, guards)
+	}
+	if frames := d.allPlaces(); len(frames) != 0 {
+		t.Fatalf("%d order frames reached the broker outside the control run", len(frames))
+	}
+}

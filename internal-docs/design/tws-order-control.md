@@ -60,6 +60,12 @@ order bound.
 4. The broker's order inventory must show the order, untracked by Canary's
    journal, with the terms the owner reviewed (`tws_inventory_unavailable`,
    `tws_order_not_found`, `tws_order_not_eligible`, `tws_order_changed`).
+   A change that raises the value left to fill must also pass what an order
+   of that size placed through Canary passes: `[order_limits]`, the drawdown
+   brake, the mandate and the broker's class permissions
+   (`order_risk_limit`). Unreadable positions, currency or limits refuse it.
+   The same evidence is read again right before the send. A change that
+   leaves that value the same or lower adds no risk and skips these checks.
 5. At the bind, the order is matched again by permanent id and every term,
    and it must still be working (`tws_order_not_working`). A busy client-0
    slot, a failed connect or an unfinished bind refuses

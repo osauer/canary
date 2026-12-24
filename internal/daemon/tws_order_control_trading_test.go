@@ -316,3 +316,77 @@ func TestTWSOrderControlModifyHonoursTheNightRule(t *testing.T) {
 		}
 	}
 }
+
+// A change that raises the value left to fill passes what an order of that
+// size would: the cap refuses it before the client-0 run, evidence that cannot
+// be read refuses it, and one inside the cap carries its evidence to the
+// first-byte guard, which reads the limits again. A change that leaves the
+// value the same or lower asks for none of it.
+func TestTWSOrderControlRaiseIsHeldToTheOrderLimits(t *testing.T) {
+	raise := func(t *testing.T, capBase float64, to rpc.OrderTWSControlReplacement, readable bool) (*twsControlRig, *rpc.OrderTWSControlResult) {
+		t.Helper()
+		rig := newTWSControlRig(t)
+		rig.receipt.BrokerStatus = "Submitted"
+		installTestOrderLimits(rig.srv, testOrderLimitsTable(capBase))
+		if readable {
+			rig.srv.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(0, to.Quantity, rpc.OrderPositionEffectOpen)
+		} else {
+			rig.srv.testSeams.orderPreviewPositionImpact = func(context.Context, rpc.ContractParams, string, int) (rpc.OrderPositionImpact, error) {
+				return rpc.OrderPositionImpact{}, errors.New("positions unavailable")
+			}
+		}
+		p := twsControlTestParams("desk-raise")
+		p.Replacement = &to
+		res, err := rig.srv.twsOrderControl(context.Background(), ibkrlib.TWSOrderControlModify, p)
+		if err != nil {
+			t.Fatalf("change: %v", err)
+		}
+		return rig, res
+	}
+	// The order working in TWS buys 100 at 150: 15,000 left to fill.
+	for _, tc := range []struct {
+		name     string
+		cap      float64
+		to       rpc.OrderTWSControlReplacement
+		readable bool
+		runs     int
+	}{
+		{"a raise past the cap", 20_000, rpc.OrderTWSControlReplacement{Quantity: 100, LimitPrice: 250}, true, 0},
+		{"a raise inside the cap", 20_000, rpc.OrderTWSControlReplacement{Quantity: 100, LimitPrice: 160}, true, 1},
+		{"fewer shares at a price that raises the value", 20_000, rpc.OrderTWSControlReplacement{Quantity: 60, LimitPrice: 400}, true, 0},
+		{"a raise with positions unreadable", 20_000, rpc.OrderTWSControlReplacement{Quantity: 100, LimitPrice: 160}, false, 0},
+		{"a lower price on an order already past the cap", 10_000, rpc.OrderTWSControlReplacement{Quantity: 100, LimitPrice: 149}, false, 1},
+		{"fewer shares at a higher price, less value", 10_000, rpc.OrderTWSControlReplacement{Quantity: 60, LimitPrice: 200}, false, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rig, res := raise(t, tc.cap, tc.to, tc.readable)
+			if len(rig.runs) != tc.runs || res.Accepted != (tc.runs == 1) {
+				t.Fatalf("runs=%d accepted=%v message=%q, want %d runs", len(rig.runs), res.Accepted, res.Message, tc.runs)
+			}
+			if tc.runs == 0 && (len(res.Blockers) == 0 || res.Blockers[0].Code != previewRiskLimitCode || !strings.Contains(res.Message, "nothing was sent")) {
+				t.Fatalf("refusal %+v, want %s and that nothing was sent", res.Blockers, previewRiskLimitCode)
+			}
+		})
+	}
+
+	// The cap falls between admission and the send.
+	rig := newTWSControlRig(t)
+	installTestOrderLimits(rig.srv, testOrderLimitsTable(20_000))
+	rig.srv.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(0, 100, rpc.OrderPositionEffectOpen)
+	var atSend error
+	rig.srv.testSeams.twsOrderControlRun = func(_ context.Context, cfg ibkrlib.TWSOrderControlConfig, _ string, _ ibkrlib.TWSOrderControlTarget, _ ibkrlib.TWSOrderControlReplacement) (ibkrlib.TWSOrderControlReceipt, error) {
+		installTestOrderLimits(rig.srv, testOrderLimitsTable(10_000))
+		guard, release := cfg.NewWireGuard()
+		defer release()
+		atSend = guard()
+		return ibkrlib.TWSOrderControlReceipt{Outcome: ibkrlib.TWSOrderControlRefused}, ibkrlib.ErrTWSOrderControlGate
+	}
+	p := twsControlTestParams("desk-raise")
+	p.Replacement = &rpc.OrderTWSControlReplacement{Quantity: 100, LimitPrice: 160}
+	if _, err := rig.srv.twsOrderControl(context.Background(), ibkrlib.TWSOrderControlModify, p); err != nil {
+		t.Fatalf("change: %v", err)
+	}
+	if atSend == nil || !strings.Contains(atSend.Error(), "exceeds the order cap in force") {
+		t.Fatalf("first-byte guard after the cap was lowered: %v, want the cap's refusal", atSend)
+	}
+}
