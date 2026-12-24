@@ -2,6 +2,43 @@
 
 All notable changes to this project are documented here. The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html), and release entries follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) categories (Added / Changed / Deprecated / Removed / Fixed / Security).
 
+## v4.6.2 — 2026-12-24 10:15 CET
+
+### What's new
+
+- Canary starts much faster if you have set up IBKR's Flex reports and collected many of them. Every start reads all stored reports before Canary answers, and that step now takes a fraction of the time and needs less memory. What is read from the reports has not changed.
+
+### Fixed
+
+- The daemon's start grew slower with every Flex report it kept, and could take most of a minute with several hundred reports stored.
+
+## v4.6.1 — 2026-12-24 09:10 CET
+
+### What's new
+
+- If another program, or you in TWS, already has a buy order working that would close a short stock position, Canary no longer proposes a second one. This matters if a program of your own trades shorts in the same account as Canary.
+
+### Fixed
+
+- Canary proposed its own buy stop for a short stock position although a buy order placed outside Canary already covered it. Had both filled, you would have bought back too many shares and ended up holding the stock. The stop now waits while such an order covers the short, and also while IBKR's open orders cannot be read. It is offered again within about a minute once the other order is gone. Shares you own were already protected this way; nothing you relied on changed.
+
+## v4.6.0 — 2026-12-24 08:05 CET
+
+### What's new
+
+- Go programs built with `-tags trading` can use the `pkg/ibkr` library to send a day limit short sale of a stock with a buy stop above it. The library does not check that the account is flat, that shares can be borrowed or what they cost. By IBKR's documentation the stop starts only once the sale has filled completely, so a partly filled short has no working stop. This has been tested against the simulator only, not with a live order.
+- This release adds no short selling to the `canary` command, the app or the AI assistant tools. They open a short only where your own order limits already allow it, which is off by default.
+- The `pkg/ibkr/twssim` simulator now handles futures. It lists the micro index futures MES, MNQ and M2K, needs margin instead of the full price, settles gains into cash at the end of the day, and can expire a contract. Canary's index hedge has been run against it from plan to buy-back; it had never been tested this way before. No hedge has been sent to a live account.
+- The simulator also handles short positions, the shares left to borrow, the borrow fee as a figure to read, and margin. It refuses an order that the account's margin cannot carry, and a test can set the margin of one contract. It does not charge borrow fees, interest or dividends.
+
+### Fixed
+
+- If IBKR refused a change to a working order, or its cancellation, Canary could show the order as rejected and closed although it was still working at IBKR. The order now stays open and is shown as `unknown_reconcile_required` until IBKR reports its state. Until then Canary cannot change or cancel it; use TWS if it is urgent.
+- If IBKR very quickly answered a new order with an error that does not end it, Canary could show the order as pending. It is now shown as `unknown_reconcile_required`.
+- Memory use could jump by gigabytes when a new broker statement arrived, and grew with the number of statements kept. Trades and exchange rates that several statements repeat are now kept in memory once. What is stored has not changed.
+- Accounts with a long order history used much more memory than needed, and every full read of that history was slow. Identical order updates are now held in memory once, and each read loads only new ones. What is stored has not changed.
+- The `pkg/ibkr` library treated a short sale that was waiting for shares to borrow as rejected, although IBKR could still fill it. It now keeps following the order.
+
 ## v4.5.0 — 2026-12-23 20:35 CET
 
 ### What's new
