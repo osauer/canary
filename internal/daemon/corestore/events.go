@@ -103,31 +103,8 @@ func (s *Store) LoadEvents(ctx context.Context, query EventQuery) ([]EventRecord
 	if limit == 0 {
 		limit = 1000
 	}
-	clauses := []string{"1=1"}
-	args := []any{}
-	if query.ScopeKey != "" {
-		clauses = append(clauses, "scope_key=?")
-		args = append(args, query.ScopeKey)
-	}
-	if query.Type != "" {
-		clauses = append(clauses, "event_type=?")
-		args = append(args, query.Type)
-	}
-	if query.FromAtMS != 0 {
-		clauses = append(clauses, "occurred_at_ms>=?")
-		args = append(args, query.FromAtMS)
-	}
-	if query.ToAtMS != 0 {
-		clauses = append(clauses, "occurred_at_ms<=?")
-		args = append(args, query.ToAtMS)
-	}
-	if query.AfterEventSeq != 0 {
-		clauses = append(clauses, "event_seq>?")
-		args = append(args, query.AfterEventSeq)
-	}
-	args = append(args, limit)
-	rows, err := s.db.QueryContext(ctx, `SELECT event_seq,scope_key,event_key,event_type,action_kind,origin,occurred_at,recorded_at,payload_json
-FROM event_log WHERE `+strings.Join(clauses, " AND ")+` ORDER BY event_seq LIMIT ?`, args...)
+	statement, args := eventRowsSQL(query, limit)
+	rows, err := s.db.QueryContext(ctx, statement, args...)
 	if err != nil {
 		return nil, fmt.Errorf("load events: %w", s.latchCorruptRead(err))
 	}
@@ -153,6 +130,38 @@ FROM event_log WHERE `+strings.Join(clauses, " AND ")+` ORDER BY event_seq LIMIT
 		return nil, s.latchCorruptRead(err)
 	}
 	return out, nil
+}
+
+// eventRowsSQL selects the matching rows oldest first. No index holds one
+// type's events in sequence order, so they are sorted. The inner query sorts
+// sequence numbers alone and the rows are then read by them: sorting whole
+// rows carries every payload through a temporary file on disk.
+func eventRowsSQL(query EventQuery, limit int) (string, []any) {
+	clauses := []string{"1=1"}
+	args := []any{}
+	if query.ScopeKey != "" {
+		clauses = append(clauses, "scope_key=?")
+		args = append(args, query.ScopeKey)
+	}
+	if query.Type != "" {
+		clauses = append(clauses, "event_type=?")
+		args = append(args, query.Type)
+	}
+	if query.FromAtMS != 0 {
+		clauses = append(clauses, "occurred_at_ms>=?")
+		args = append(args, query.FromAtMS)
+	}
+	if query.ToAtMS != 0 {
+		clauses = append(clauses, "occurred_at_ms<=?")
+		args = append(args, query.ToAtMS)
+	}
+	if query.AfterEventSeq != 0 {
+		clauses = append(clauses, "event_seq>?")
+		args = append(args, query.AfterEventSeq)
+	}
+	args = append(args, limit)
+	return `SELECT event_seq,scope_key,event_key,event_type,action_kind,origin,occurred_at,recorded_at,payload_json
+FROM event_log WHERE event_seq IN (SELECT event_seq FROM event_log WHERE ` + strings.Join(clauses, " AND ") + ` ORDER BY event_seq LIMIT ?) ORDER BY event_seq`, args
 }
 
 func appendEventsTx(ctx context.Context, tx *sql.Tx, inputs []EventInput, now time.Time) ([]EventReceipt, error) {
