@@ -114,11 +114,13 @@ func (s *Server) installStressDecisionJournal() {
 	s.regime.stressDecisions = &stressDecisionJournal{path: path}
 }
 
-// journalStressDecision appends the stress snapshot when its semantic
-// fingerprint changed or the heartbeat interval elapsed. Failures degrade
-// to warnings — journaling must never fail a snapshot or brief. Disabled
-// via `canary settings set stress.journal.enabled=false`. Always ends with
-// the data-free history-index kick.
+// journalStressDecision feeds the stress alert source and appends the stress
+// snapshot when its semantic fingerprint changed or the heartbeat interval
+// elapsed. The daemon's stress evaluator is its only caller: a second writer
+// that assembles its inputs differently would record its difference as a
+// change of the decision. Failures degrade to warnings, so journaling never
+// fails an evaluation. Disabled via
+// `canary settings set stress.journal.enabled=false`.
 func (s *Server) journalStressDecision(res *rpc.StressResult) {
 	if s == nil || res == nil {
 		return
@@ -261,7 +263,7 @@ type daemonStressEvaluationSourceReader struct {
 }
 
 func (r daemonStressEvaluationSourceReader) ready() bool {
-	return r.server != nil && r.server.gatewayConnector() != nil
+	return r.server != nil && r.server.brokerReads() != nil
 }
 
 func (r daemonStressEvaluationSourceReader) account(ctx context.Context) (*rpc.AccountResult, error) {
@@ -314,13 +316,32 @@ func runStressEvaluationLoopWith(ctx context.Context, wake <-chan struct{}, ever
 	}
 }
 
+// stressRulebookResult returns the Rulebook's canonical result for the current
+// broker scope: the cached one, else the single-flight evaluation every other
+// reader shares, bounded by the deadline of a rules read. An evaluation made
+// here is published, so the Rulebook's own refresh does not repeat it. Nil
+// means there is no current result: no account is identified, or the read did
+// not finish. The stress rows then read as data quality, never as a pass.
+func (s *Server) stressRulebookResult(ctx context.Context) *rpc.RulesResult {
+	binding := s.currentRulebookBinding()
+	if !brokerScopeConcrete(binding.scope) {
+		return nil
+	}
+	ctx, cancel := requestCtx(ctx, rpc.MethodRulesSnapshot)
+	defer cancel()
+	result := s.canonicalRulebookResult(ctx, binding)
+	if result != nil && result.Enabled && len(result.Rules) == 0 {
+		return nil
+	}
+	return result
+}
+
 // stressEvaluationTick composes and publishes one Stress decision from the
-// same inputs composeBrief assembles (regime, account, analysis positions,
+// same inputs composeBrief assembles: regime, account, analysis positions,
 // market events, and the Rulebook's concentration, net exposure and margin
-// headroom), except that it reads the cached canonical Rulebook result rather
-// than evaluating the rules again. The journal setting is intentionally
-// absent: it controls only the optional retained event inside
-// journalStressDecision.
+// headroom. It needs a broker session and does nothing without one. The
+// journal setting is intentionally absent: it controls only the optional
+// retained event inside journalStressDecision.
 func (s *Server) stressEvaluationTick(ctx context.Context) bool {
 	if s == nil || ctx == nil || ctx.Err() != nil {
 		return false
@@ -336,12 +357,21 @@ func (s *Server) stressEvaluationTick(ctx context.Context) bool {
 	if err != nil || regime == nil {
 		return false // cached snapshot is nil until the first regime poll
 	}
+	// Concentration, net exposure and margin headroom come from the
+	// Rulebook's canonical result for this broker scope; the stress read
+	// measures none of them itself. This read comes first because it may
+	// evaluate the Rulebook, and the account and positions read after it are
+	// then no older than its own.
+	rules := s.stressRulebookResult(ctx)
 	acct, _ := reader.account(ctx)
 	pos, _ := reader.positions(ctx)
 	pos = s.analysisPositions(pos, reader.now())
 	var events *rpc.MarketEventsResult
 	if pos != nil {
 		events, _ = reader.marketEvents(ctx, s.canonicalMarketEventSymbols(pos))
+	}
+	if ctx.Err() != nil {
+		return false // reads cut off by a stopping daemon are not a decision
 	}
 	in := rpc.StressInput{Now: reader.now()}
 	if acct != nil {
@@ -354,13 +384,9 @@ func (s *Server) stressEvaluationTick(ctx context.Context) bool {
 	if events != nil {
 		in.MarketEvents = *events
 	}
-	// Concentration, net exposure and margin headroom come from the
-	// Rulebook's canonical result for this broker scope; the stress read
-	// measures none of them itself.
-	cached, _ := s.cachedRulebookResult(s.currentRulebookBinding(), rulesPreviewTTL, s.orderNow().UTC())
-	in.Concentration = rpc.StressConcentrationFromRules(cached)
-	in.NetExposure = rpc.StressNetExposureFromRules(cached)
-	in.MarginHeadroom = rpc.StressMarginHeadroomFromRules(cached)
+	in.Concentration = rpc.StressConcentrationFromRules(rules)
+	in.NetExposure = rpc.StressNetExposureFromRules(rules)
+	in.MarginHeadroom = rpc.StressMarginHeadroomFromRules(rules)
 	can := stress.ComputeStress(in)
 	s.journalStressDecision(&can)
 	return true

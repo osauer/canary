@@ -62,8 +62,7 @@ func (s *Server) composeBrief(ctx context.Context) (*rpc.BriefResult, *rpc.Rules
 	rules := s.evaluateRulesMode(ctx, false, false)
 	// The brief boundary is captured after its input reads. In particular,
 	// Stress source snapshots are stamped while those reads are in flight; a
-	// boundary captured before them makes healthy evidence look future-dated
-	// and causes the alert producer to fail closed with source_time_invalid.
+	// boundary captured before them makes healthy evidence look future-dated.
 	now := s.briefNow()
 	res := &rpc.BriefResult{AsOf: now}
 	// The session the brief speaks of is the home market of the book: the
@@ -81,11 +80,8 @@ func (s *Server) composeBrief(ctx context.Context) (*rpc.BriefResult, *rpc.Rules
 	// their full weight.
 	sessionOpen := calErr != nil || cal == nil || cal.Session.IsOpen
 
-	market, can := composeBriefMarket(now, acct, pos, regime, breadth, gamma, marketEvents, rpc.StressConcentrationFromRules(rules), rpc.StressNetExposureFromRules(rules),
+	market, _ := composeBriefMarket(now, acct, pos, regime, breadth, gamma, marketEvents, rpc.StressConcentrationFromRules(rules), rpc.StressNetExposureFromRules(rules),
 		rpc.StressMarginHeadroomFromRules(rules), acctErr, posErr, regimeErr, breadthErr, marketEventsErr, sessionOpen)
-	// Brief-hook stress evidence: the same computed result the brief row
-	// rendered, journaled with dedupe by journalStressDecision.
-	s.journalStressDecision(&can)
 	calendar := composeBriefCalendar(cal, marketEvents, rules, calErr, marketEventsErr, sessionOpen, briefBorrowFeeRelevant(pos, posErr))
 	portfolio := s.composeBriefPortfolio(acct, pos, acctErr, posErr, sessionOpen)
 	riskLimits := composeBriefRisk(policy, constitution, now)
