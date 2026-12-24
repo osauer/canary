@@ -395,17 +395,10 @@ func resolveCanaryRunner(stackDir string) (*canaryRunner, error) {
 			}
 		}
 	}
-	repoRoot := findCanaryRepoRoot()
-	if repoRoot != "" {
-		binCandidate := filepath.Join(repoRoot, "bin", "canary")
-		if isExecutableFile(binCandidate) {
-			return &canaryRunner{bin: binCandidate}, nil
-		}
-	}
-	if pathBin, err := exec.LookPath("canary"); err == nil && isExecutableFile(pathBin) {
-		return &canaryRunner{bin: pathBin}, nil
-	}
-	if repoRoot != "" {
+	// Inside a checkout the simulator proves that checkout. An installed canary,
+	// or one built earlier into bin/, can be another version and would answer
+	// for it unnoticed.
+	if repoRoot := findCanaryRepoRoot(); repoRoot != "" {
 		built := filepath.Join(stackDir, "canary")
 		cmd := exec.Command("go", "build", "-o", built, "./cmd/canary")
 		cmd.Dir = repoRoot
@@ -415,6 +408,9 @@ func resolveCanaryRunner(stackDir string) (*canaryRunner, error) {
 			return nil, fmt.Errorf("build ./cmd/canary: %w\n%s", err, buildOut.String())
 		}
 		return &canaryRunner{bin: built}, nil
+	}
+	if pathBin, err := exec.LookPath("canary"); err == nil && isExecutableFile(pathBin) {
+		return &canaryRunner{bin: pathBin}, nil
 	}
 	if bi, ok := debug.ReadBuildInfo(); ok && bi.Main.Path != "" {
 		ver := bi.Main.Version

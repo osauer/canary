@@ -178,8 +178,8 @@ go run ./cmd/canary-sim mcp [--profile ...] # bridge stdio to `canary mcp` with 
 Every turnkey subcommand creates a temporary stack under `/tmp/canary-demo-*`.
 It waits until the first simulator session, rulebook evaluation, regime
 snapshot, Edge publication and proposals are ready. It then runs the real
-`canary` CLI (`CANARY_BIN`, sibling/repo `bin/canary`, `PATH`, or
-`./cmd/canary`), and removes the temporary directory on exit.
+`canary` CLI (`CANARY_BIN`, a sibling of the simulator, else one built from the
+checkout you run it in; `PATH` and `go run` only outside a checkout), and removes the temporary directory on exit.
 
 `canary-sim -preset showcase` starts the long-lived server with the same
 showcase book and evidence.

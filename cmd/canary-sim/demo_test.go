@@ -381,3 +381,23 @@ func TestCanarySimTurnkeyDemoExecAndMCP(t *testing.T) {
 		rec.requireRemoved(t, from, "mcp")
 	})
 }
+
+// Run from a checkout, the simulator runs that checkout's canary and never one
+// installed on the machine: an older release that answers for a change
+// makes it look unmade.
+func TestTheSimulatorRunsItsOwnCheckout(t *testing.T) {
+	installed := t.TempDir()
+	if err := os.WriteFile(filepath.Join(installed, "canary"), []byte("#!/bin/sh\nexit 99\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CANARY_BIN", "")
+	t.Setenv("PATH", installed+string(os.PathListSeparator)+os.Getenv("PATH"))
+	stackDir := t.TempDir()
+	runner, err := resolveCanaryRunner(stackDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runner.bin != filepath.Join(stackDir, "canary") || !isExecutableFile(runner.bin) {
+		t.Fatalf("runs %s, want the canary built from this checkout", runner.bin)
+	}
+}
