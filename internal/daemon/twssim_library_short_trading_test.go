@@ -311,7 +311,8 @@ func TestSimulatedTWSLibraryCoversAShort(t *testing.T) {
 
 // L5. A name that cannot be borrowed is refused on the preview and on the
 // entry, whose stop goes with it. Too few shares hold the entry instead: it
-// reads Inactive after 404, stays listed, and fills once shares are found.
+// reads Inactive after 404, stays listed, and fills once shares are found or
+// ends when the client cancels it.
 func TestSimulatedTWSLibraryShortWithoutSharesToBorrow(t *testing.T) {
 	t.Run("refused", func(t *testing.T) {
 		c := startLibClient(t, twssim.Options{})
@@ -353,6 +354,28 @@ func TestSimulatedTWSLibraryShortWithoutSharesToBorrow(t *testing.T) {
 		c.status(entry, "Filled")
 		c.status(stop, "Submitted")
 		c.position(-100)
+	})
+	t.Run("held, then cancelled", func(t *testing.T) {
+		c := startLibClient(t, twssim.Options{ChildOnParentCancel: twssim.ChildCancelled})
+		if err := c.sim.Book().SetBorrow(libStock.ConID, twssim.Borrow{Shares: 10}); err != nil {
+			t.Fatal(err)
+		}
+		entry, stop := c.short("s5", 100, 119, 126)
+		c.heardError(entry, 404)
+		c.status(entry, "Inactive")
+		c.cancel(entry)
+		c.eventually("the cancel at the client", func() bool {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			return slices.ContainsFunc(c.heard, func(ev ibkr.OrderLifecycleEvent) bool { return ev.OrderID == entry && ev.Status == "Cancelled" })
+		})
+		c.status(stop, "Cancelled")
+		if err := c.sim.LocateShares(libStock.ConID, 5000); err != nil {
+			t.Fatal(err)
+		}
+		if refs := c.openRefs(); len(refs) != 0 || len(c.filled()) != 0 {
+			t.Fatalf("after cancelling a held entry: open %v, fills %v", refs, c.filled())
+		}
 	})
 }
 

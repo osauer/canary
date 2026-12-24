@@ -27,8 +27,8 @@ func (c *Connector) SubmitStockEntryStopForSessionGuarded(ctx context.Context, b
 // short: a limit SELL for the day and its attached fixed BUY stop, above the
 // limit. It does not check that the account is flat, that shares can be
 // borrowed or what they cost; the caller does. The broker may answer 404 and
-// status Inactive, which holds the entry while shares are located: it is
-// still open and can fill until it is cancelled.
+// status Inactive with WhyHeld "locate", which holds the entry while shares
+// are located: it is still open and can fill until it is cancelled.
 //
 // IBKR activates the stop only once the entry has filled completely, so a
 // partly filled short has no working stop.
