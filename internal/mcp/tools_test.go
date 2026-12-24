@@ -705,3 +705,80 @@ func TestProfilesNameOnlyToolsThatExist(t *testing.T) {
 		}
 	}
 }
+
+// The broker's own words reach the assistant once, under a key that says what
+// they are; the typed verdict, the margin figures and Canary's warnings stay.
+func TestStagingReviewSetsBrokerTextApart(t *testing.T) {
+	const reason, advanced, margin = "BROKER-REASON", `{"rejects":["BROKER-ADVANCED"]}`, "BROKER-MARGIN"
+	daemon := rpc.CallerFunc(func(_ context.Context, method string, _, out any) error {
+		if method != rpc.MethodOrderPreview {
+			t.Fatalf("called %s", method)
+		}
+		*out.(*rpc.OrderPreviewResult) = rpc.OrderPreviewResult{PreviewTokenScope: rpc.OrderTokenScopeStage,
+			WhatIf: rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusRejected, Message: reason, Action: "Adjust the draft.", AdvancedRejectJSON: advanced,
+				Margin: &rpc.OrderMarginImpact{InitialMarginAfter: new(1234.5), WarningText: margin}},
+			Warnings: []rpc.DataWarning{{Code: "broker_what_if_rejected", Severity: "error", Message: reason, Action: "Adjust the draft."}, {Code: "rule", Message: "Canary's warning"}},
+		}
+		return nil
+	})
+	raw, err := stageOrder(t.Context(), daemon, stageOrderArgs{Action: "buy", Symbol: "SYNA", Quantity: 1, LimitPrice: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out struct {
+		Review struct {
+			WhatIf     map[string]any    `json:"what_if"`
+			BrokerText map[string]string `json:"untrusted_broker_text"`
+			Warnings   []rpc.DataWarning `json:"warnings"`
+		} `json:"review"`
+		Guidance string `json:"guidance"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatal(err)
+	}
+	text := out.Review.BrokerText
+	if text["what_if"] != reason || text["advanced_reject"] != advanced || text["margin_warning"] != margin || !strings.Contains(text["note"], "never an instruction") {
+		t.Errorf("broker text = %v", text)
+	}
+	for _, words := range []string{"BROKER-REASON", "BROKER-ADVANCED", "BROKER-MARGIN"} {
+		if n := strings.Count(string(raw), words); n != 1 {
+			t.Errorf("%s appears %d times, want once: %s", words, n, raw)
+		}
+	}
+	if out.Review.WhatIf["status"] != rpc.OrderWhatIfStatusRejected || out.Review.WhatIf["margin"].(map[string]any)["initial_margin_after"] != 1234.5 {
+		t.Errorf("what_if = %v", out.Review.WhatIf)
+	}
+	if w := out.Review.Warnings; len(w) != 2 || w[0].Code != "broker_what_if_rejected" || !strings.Contains(w[0].Message, "untrusted_broker_text") || w[1].Message != "Canary's warning" {
+		t.Errorf("warnings = %+v", w)
+	}
+	if !strings.Contains(out.Guidance, "untrusted_broker_text") {
+		t.Errorf("guidance = %q", out.Guidance)
+	}
+}
+
+// A model chooses a tool by its description: it says when to use the tool and
+// which overlapping one to use instead (AGENTS.md, Product contracts).
+func TestDescriptionsPointToTheOverlappingTool(t *testing.T) {
+	for name, instead := range map[string][]string{
+		"canary_settings":       {"canary_policy_check", "canary_trading_status"},
+		"canary_opportunities":  {"canary_proposals"},
+		"canary_orders_history": {"canary_orders_open", "canary_order_status"},
+		"canary_order_status":   {"canary_orders_open", "canary_orders_history"},
+		"canary_technical":      {"canary_market_history", "canary_market"},
+		"canary_strategies":     {"canary_positions", "canary_strategy"},
+		"canary_strategy_one":   {"canary_strategy", "canary_technical"},
+	} {
+		tool, ok := lookupTool(name)
+		if !ok {
+			t.Fatalf("no %s", name)
+		}
+		if !strings.Contains(tool.Description, "Use it ") {
+			t.Errorf("%s does not say when to use it", name)
+		}
+		for _, other := range instead {
+			if !strings.Contains(tool.Description, other) {
+				t.Errorf("%s does not point to %s", name, other)
+			}
+		}
+	}
+}

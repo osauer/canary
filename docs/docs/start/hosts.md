@@ -99,7 +99,10 @@ or search `PATH`.
 For scheduled checks that should use few tokens, add `--profile monitor`
 (`"args": ["-y", "@osauer/canary-mcp", "--profile", "monitor"]` or
 `"args": ["mcp", "--profile", "monitor"]`) as a second entry. That profile
-offers only `canary_brief` and `canary_status`.
+offers only `canary_brief` and `canary_status`. `--profile desk` sits between
+the two: 14 read-only tools for daily questions, without option chains,
+research screens or order staging
+([Smaller tool sets](../operate/agents.md#smaller-tool-sets)).
 
 ## Confirm it connected
 

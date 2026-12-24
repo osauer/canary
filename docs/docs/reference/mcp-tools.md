@@ -188,7 +188,7 @@ Read local broker-write readiness, pinned context, freeze state, the order cap i
 
 ## `canary_settings`
 
-Read platform settings and observed data quality. This tool cannot change settings or authorize a broker action.
+Read the platform settings in force and the observed quote-data quality. Use it for 'which preferences or features are on'; use canary_policy_check for risk limits, canary_trading_status for whether Canary can trade and canary_data_health for source health. It cannot change a setting or authorize a broker action.
 
 *No parameters.*
 
@@ -200,7 +200,7 @@ Read-only current-context order lifecycle view: journaled open orders, each with
 
 ## `canary_orders_history`
 
-Read-only bounded local order-journal history for the current account and mode. It does not place orders and is not an IBKR Activity Statement.
+Read past orders from the local journal for the current account and mode, newest within a date window. Use it for 'what did I order last week'; use canary_orders_open for orders still working, canary_order_status for one order by ID and canary_reporting_costs for what fills cost. Read-only, and not an IBKR Activity Statement.
 
 **Parameters:**
 
@@ -213,7 +213,7 @@ Read-only bounded local order-journal history for the current account and mode. 
 
 ## `canary_order_status`
 
-Read-only lifecycle and typed callback evidence for one locally journaled order. Broker free text is withheld; this tool cannot preview or change the order.
+Read one journaled order's lifecycle and typed broker callbacks by its ID. Use it to follow up an order named by the user, canary_orders_open or canary_orders_history; use those two to find an order without its ID, and canary_staging for lines waiting in TWS. Broker free text is withheld; it cannot preview or change the order.
 
 **Parameters:**
 
@@ -241,13 +241,13 @@ Read held stock, option, and bond/bill positions with exposure, protection cover
 
 ## `canary_strategies`
 
-Read how Canary groups currently held option legs into proportional strategies and which legs still need review. The `authority` block is the positions read's: one concrete account and mode with availability, freshness, and typed reason. When availability is unavailable, an empty `strategies` list does not mean no strategies are held; report the reason, and treat strategies a stale read still lists as context, not current holdings. Use canary_positions for the full book. This tool cannot preview, submit, place, modify, cancel, or transmit an order.
+Read how Canary groups the option legs held now into proportional strategies and which legs need review. Use it for 'which spreads do I hold'; use canary_positions for the full book, canary_strategy for a registered machine strategy and canary_strategy_one for its stock screen. The `authority` block is the positions read's: one concrete account and mode with availability, freshness, and typed reason. When availability is unavailable, an empty `strategies` list does not mean no strategies are held; report the reason, and treat strategies a stale read still lists as context, not current holdings. It cannot preview, submit, place, modify, cancel, or transmit an order.
 
 *No parameters.*
 
 ## `canary_technical`
 
-Analyze explicitly named stock or ETF symbols using daily trend, relative strength, ATR, and liquidity evidence. This is analysis, not order entry.
+Analyze named stock or ETF symbols from daily bars: trend, relative strength, ATR and liquidity. Use it for 'how does X look'; use canary_market_history for the price bars of a chart, canary_market for current quotes and canary_regime for the broad market. Analysis, not order entry.
 
 **Parameters:**
 
@@ -336,7 +336,7 @@ Read the daemon's target for one registered machine strategy by `id` (`"core"` o
 
 ## `canary_strategy_one`
 
-Read strategy one's screen (`strong-names-v1` over S&P 500 constituents on the latest settled US close): `numbers` (filter rules), `watch` (top-20 rising-trend watch list, `leading` top 8, `departures`), `entries` (3–12% dip plans with ATR stop, sizing, `gate_state`, and allocation-scaled `units`), `held` add/exit rules, `undated` count, and `status` (`hold` with `reason` when unable to run). Read-only: proposes, previews, and sends nothing.
+Read strategy one's screen (`strong-names-v1` over S&P 500 constituents on the latest settled US close): `numbers` (filter rules), `watch` (top-20 rising-trend watch list, `leading` top 8, `departures`), `entries` (3–12% dip plans with ATR stop, sizing, `gate_state`, and allocation-scaled `units`), `held` add/exit rules, `undated` count, and `status` (`hold` with `reason` when unable to run). Use it for 'which strong names are on the list' or 'what would strategy one buy'; use canary_strategy for a registered strategy's monthly target, canary_technical for symbols you name and canary_proposals for orders awaiting approval. Read-only: it proposes and sends nothing.
 
 *No parameters.*
 
@@ -522,7 +522,7 @@ Read-only protection, mandate-reduction, budget-reduction, cash-sweep, and curre
 
 ## `canary_opportunities`
 
-Read-only option-exercise candidates for existing positions. It can refresh discovery but cannot preview, exercise, submit, or expose an execution token.
+Read option-exercise candidates among the positions held, with evidence and blockers. Use it for 'should I exercise anything'; use canary_proposals for protection and reduction orders and canary_strategies for how option legs group. `refresh=true` recomputes discovery first; it cannot preview, exercise, submit, or expose an execution token.
 
 **Parameters:**
 

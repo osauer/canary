@@ -4,8 +4,12 @@
 package main
 
 import (
+	"bytes"
 	"os"
+	"strings"
 	"testing"
+
+	"github.com/osauer/canary/v5/internal/mcp"
 )
 
 func TestMCPHelpExitsWithOpenInput(t *testing.T) {
@@ -24,6 +28,20 @@ func TestMCPHelpExitsWithOpenInput(t *testing.T) {
 		}
 		if code := runMCP([]string{arg}); code != 0 {
 			t.Fatalf("help exit %d", code)
+		}
+	}
+}
+
+// The help names every profile the flag accepts.
+func TestMCPHelpNamesEveryProfile(t *testing.T) {
+	var out bytes.Buffer
+	printMCPUsage(&out)
+	if want := "--profile full|desk|monitor"; !strings.Contains(out.String(), want) {
+		t.Errorf("usage lacks %q", want)
+	}
+	for _, profile := range []mcp.Profile{mcp.ProfileFull, mcp.ProfileDesk, mcp.ProfileMonitor} {
+		if !strings.Contains(out.String(), "The "+string(profile)+" profile") {
+			t.Errorf("help does not describe the %s profile", profile)
 		}
 	}
 }

@@ -57,7 +57,7 @@ func runMCP(args []string) int {
 func parseMCPArgs(args []string, stdout, stderr io.Writer) (mcp.Profile, int) {
 	fs := flag.NewFlagSet("mcp", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	profileRaw := fs.String("profile", string(mcp.ProfileFull), "tool profile: full | monitor")
+	profileRaw := fs.String("profile", string(mcp.ProfileFull), "tool profile: full | desk | monitor")
 	fs.Usage = func() { printMCPUsage(stdout) }
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -136,7 +136,7 @@ func dialMCPDaemon(ctx context.Context, socketPath string) (*dial.Conn, error) {
 func printMCPUsage(w io.Writer) {
 	fmt.Fprintf(w, "%s mcp - run the stdio MCP server for local AI clients\n", productidentity.Executable)
 	fmt.Fprintln(w)
-	fmt.Fprintf(w, "Usage: %s mcp [--profile full|monitor]\n", productidentity.Executable)
+	fmt.Fprintf(w, "Usage: %s mcp [--profile full|desk|monitor]\n", productidentity.Executable)
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Configure your MCP host with an absolute command path and the arg \"mcp\":")
 	fmt.Fprintln(w)
@@ -151,6 +151,9 @@ func printMCPUsage(w io.Writer) {
 	fmt.Fprintln(w, "subscriptions or settings writes, and no tool that sends, changes or cancels an order.")
 	fmt.Fprintln(w, "canary_staging_order can leave one order untransmitted in TWS for you to transmit there;")
 	fmt.Fprintln(w, "`canary staging off` stops that.")
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "The desk profile exposes 14 read-only tools for daily questions: the account, positions,")
+	fmt.Fprintln(w, "market, rules, stress, open orders, proposals and past decisions.")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "The monitor profile exposes only canary_brief and canary_status for low-token checks.")
 }

@@ -192,7 +192,7 @@ var Tools = []Tool{
 		Name:        "canary_settings",
 		RPCMethods:  []string{rpc.MethodSettingsGet},
 		Title:       "Canary Platform Settings",
-		Description: "Read platform settings and observed data quality. This tool cannot change settings or authorize a broker action.",
+		Description: "Read the platform settings in force and the observed quote-data quality. Use it for 'which preferences or features are on'; use canary_policy_check for risk limits, canary_trading_status for whether Canary can trade and canary_data_health for source health. It cannot change a setting or authorize a broker action.",
 		JSONSchema:  schemaObject(nil, nil),
 		Handler: func(ctx context.Context, conn *dial.Conn, _ json.RawMessage) (json.RawMessage, error) {
 			return relay(ctx, conn, api.SettingsGet, rpc.NoParams{}, nil)
@@ -232,7 +232,7 @@ var Tools = []Tool{
 		Name:        "canary_orders_history",
 		RPCMethods:  []string{rpc.MethodOrdersHistory},
 		Title:       "Canary Order History",
-		Description: "Read-only bounded local order-journal history for the current account and mode. It does not place orders and is not an IBKR Activity Statement.",
+		Description: "Read past orders from the local journal for the current account and mode, newest within a date window. Use it for 'what did I order last week'; use canary_orders_open for orders still working, canary_order_status for one order by ID and canary_reporting_costs for what fills cost. Read-only, and not an IBKR Activity Statement.",
 		JSONSchema: schemaObject(map[string]json.RawMessage{
 			"since":       schemaString("optional inclusive lower boundary as YYYY-MM-DD UTC date or RFC3339 timestamp; default is 7 days before until"),
 			"until":       schemaString("optional upper boundary as RFC3339 timestamp, or YYYY-MM-DD UTC date to include that whole UTC day; default is now"),
@@ -256,7 +256,7 @@ var Tools = []Tool{
 		Name:        "canary_order_status",
 		RPCMethods:  []string{rpc.MethodOrderStatus},
 		Title:       "Canary Order Status",
-		Description: "Read-only lifecycle and typed callback evidence for one locally journaled order. Broker free text is withheld; this tool cannot preview or change the order.",
+		Description: "Read one journaled order's lifecycle and typed broker callbacks by its ID. Use it to follow up an order named by the user, canary_orders_open or canary_orders_history; use those two to find an order without its ID, and canary_staging for lines waiting in TWS. Broker free text is withheld; it cannot preview or change the order.",
 		JSONSchema: schemaObject(map[string]json.RawMessage{
 			"id": schemaString("order identifier to inspect: local order_ref such as canary-20260528-093000, IBKR order ID, or permanent ID. Orders journaled before the product was renamed carry an ibkr- prefix instead; pass those through unchanged"),
 		}, []string{"id"}),
@@ -319,7 +319,7 @@ var Tools = []Tool{
 		Name:        "canary_strategies",
 		RPCMethods:  []string{rpc.MethodPositionsList},
 		Title:       "Canary Option Strategies",
-		Description: "Read how Canary groups currently held option legs into proportional strategies and which legs still need review. The `authority` block is the positions read's: one concrete account and mode with availability, freshness, and typed reason. When availability is unavailable, an empty `strategies` list does not mean no strategies are held; report the reason, and treat strategies a stale read still lists as context, not current holdings. Use canary_positions for the full book. This tool cannot preview, submit, place, modify, cancel, or transmit an order.",
+		Description: "Read how Canary groups the option legs held now into proportional strategies and which legs need review. Use it for 'which spreads do I hold'; use canary_positions for the full book, canary_strategy for a registered machine strategy and canary_strategy_one for its stock screen. The `authority` block is the positions read's: one concrete account and mode with availability, freshness, and typed reason. When availability is unavailable, an empty `strategies` list does not mean no strategies are held; report the reason, and treat strategies a stale read still lists as context, not current holdings. It cannot preview, submit, place, modify, cancel, or transmit an order.",
 		JSONSchema:  schemaObject(nil, nil),
 		Handler: func(ctx context.Context, conn *dial.Conn, _ json.RawMessage) (json.RawMessage, error) {
 			var res rpc.PositionsResult
@@ -333,7 +333,7 @@ var Tools = []Tool{
 		Name:        "canary_technical",
 		RPCMethods:  []string{rpc.MethodTechnical},
 		Title:       "Canary Technical Screen",
-		Description: "Analyze explicitly named stock or ETF symbols using daily trend, relative strength, ATR, and liquidity evidence. This is analysis, not order entry.",
+		Description: "Analyze named stock or ETF symbols from daily bars: trend, relative strength, ATR and liquidity. Use it for 'how does X look'; use canary_market_history for the price bars of a chart, canary_market for current quotes and canary_regime for the broad market. Analysis, not order entry.",
 		JSONSchema: schemaObject(map[string]json.RawMessage{
 			"symbols":          json.RawMessage(`{"type":"array","items":{"type":"string"},"minItems":1,"description":"ticker symbols, e.g. [\"AAPL\",\"MSFT\"]"}`),
 			"benchmark":        schemaString("relative-strength benchmark, default SPY"),
@@ -508,7 +508,7 @@ var Tools = []Tool{
 	},
 	{
 		Name: "canary_strategy_one", Title: "Canary Strategy One Screen",
-		Description: "Read strategy one's screen (`strong-names-v1` over S&P 500 constituents on the latest settled US close): `numbers` (filter rules), `watch` (top-20 rising-trend watch list, `leading` top 8, `departures`), `entries` (3–12% dip plans with ATR stop, sizing, `gate_state`, and allocation-scaled `units`), `held` add/exit rules, `undated` count, and `status` (`hold` with `reason` when unable to run). Read-only: proposes, previews, and sends nothing.",
+		Description: "Read strategy one's screen (`strong-names-v1` over S&P 500 constituents on the latest settled US close): `numbers` (filter rules), `watch` (top-20 rising-trend watch list, `leading` top 8, `departures`), `entries` (3–12% dip plans with ATR stop, sizing, `gate_state`, and allocation-scaled `units`), `held` add/exit rules, `undated` count, and `status` (`hold` with `reason` when unable to run). Use it for 'which strong names are on the list' or 'what would strategy one buy'; use canary_strategy for a registered strategy's monthly target, canary_technical for symbols you name and canary_proposals for orders awaiting approval. Read-only: it proposes and sends nothing.",
 		JSONSchema:  schemaObject(nil, nil), ReadOnlyHint: new(true), RPCMethods: []string{rpc.MethodStrategyOne},
 		Handler: func(ctx context.Context, conn *dial.Conn, _ json.RawMessage) (json.RawMessage, error) {
 			return relay(ctx, conn, api.StrategyOne, rpc.NoParams{}, nil)
@@ -843,7 +843,7 @@ var Tools = []Tool{
 		Name:         "canary_opportunities",
 		RPCMethods:   []string{rpc.MethodOpportunitiesSnapshot, rpc.MethodOpportunitiesRefresh},
 		Title:        "Canary Opportunities",
-		Description:  "Read-only option-exercise candidates for existing positions. It can refresh discovery but cannot preview, exercise, submit, or expose an execution token.",
+		Description:  "Read option-exercise candidates among the positions held, with evidence and blockers. Use it for 'should I exercise anything'; use canary_proposals for protection and reduction orders and canary_strategies for how option legs group. `refresh=true` recomputes discovery first; it cannot preview, exercise, submit, or expose an execution token.",
 		ReadOnlyHint: new(true),
 		JSONSchema: schemaObject(map[string]json.RawMessage{
 			"refresh": json.RawMessage(`{"type":"boolean","description":"when true, ask the daemon to recompute opportunities before returning; otherwise returns the latest daemon snapshot"}`),

@@ -28,6 +28,8 @@ For scheduled checks that should use few tokens, this entry offers only `canary_
 }
 ```
 
+`--profile desk` sits between the two: 14 read-only tools for daily questions about the account, positions, market, rules, stress, open orders and proposals. Without `--profile` the assistant gets every tool.
+
 The launcher runs only `canary mcp`. A leading `mcp` argument is accepted and ignored.
 
 ## Security & Verification
