@@ -39,8 +39,9 @@ func (c *Connector) SubmitShortStockEntryStopForSessionGuarded(ctx context.Conte
 	return c.submitStockEntryStop(ctx, binding, nil, "SELL", contract, entry, childID, childRef, stop, guard)
 }
 
-// SubmitPaperShortStockEntryStopForSessionGuarded applies the ordinary paper
-// gate to a short entry and its stop.
+// SubmitPaperShortStockEntryStopForSessionGuarded is
+// [Connector.SubmitPaperStockEntryStopForSessionGuarded] for a short entry and
+// its stop.
 func (c *Connector) SubmitPaperShortStockEntryStopForSessionGuarded(ctx context.Context, binding ConnectorSessionBinding, gate PaperOrderGate, contract *Contract, entry *RawOrder, childID int, childRef string, stop float64, guard func() error) error {
 	if err := gate.validate(); err != nil {
 		return definitelyUnsent(err)
@@ -48,8 +49,10 @@ func (c *Connector) SubmitPaperShortStockEntryStopForSessionGuarded(ctx context.
 	return c.submitStockEntryStop(ctx, binding, &gate, "SELL", contract, entry, childID, childRef, stop, guard)
 }
 
-// SubmitPaperStockEntryStopForSessionGuarded applies the ordinary paper gate
-// to the same indivisible transport admission.
+// SubmitPaperStockEntryStopForSessionGuarded sends the entry and its stop as
+// one group, only on a login whose accounts the broker lists as paper; see
+// [PaperOrderGate] for what is checked. The entry must name the gate's account
+// and client ID itself.
 func (c *Connector) SubmitPaperStockEntryStopForSessionGuarded(ctx context.Context, binding ConnectorSessionBinding, gate PaperOrderGate, contract *Contract, entry *RawOrder, childID int, childRef string, stop float64, guard func() error) error {
 	if err := gate.validate(); err != nil {
 		return definitelyUnsent(err)
@@ -96,7 +99,13 @@ func (c *Connector) submitStockEntryStop(ctx context.Context, binding ConnectorS
 	child.Transmit = true
 	orders := []*IBKROrder{parent, child}
 	// Fully validate and encode both legs before claiming either for dispatch.
-	frames, err := encodeStockEntryStop(conn, gate, orders)
+	if gate != nil {
+		if err := gate.validateSession(conn, binding.epoch); err != nil {
+			return definitelyUnsent(err)
+		}
+		guard = gate.wireGuard(conn, binding.epoch, guard)
+	}
+	frames, err := encodeStockEntryStop(orders)
 	if err != nil {
 		return definitelyUnsent(err)
 	}
@@ -135,9 +144,9 @@ func validStockEntryStopTerms(side string, contract *Contract, entry *RawOrder, 
 	return plainEntry && distinct && isPositiveFiniteStockPrice(entry.LmtPrice) && isPositiveFiniteStockPrice(stop) && losing
 }
 
-// encodeStockEntryStop validates each order, its text and, for a paper order,
-// the connection, and returns the frame for each.
-func encodeStockEntryStop(conn *Connection, gate *PaperOrderGate, orders []*IBKROrder) ([][]byte, error) {
+// encodeStockEntryStop validates each order and its text, and returns the frame
+// for each.
+func encodeStockEntryStop(orders []*IBKROrder) ([][]byte, error) {
 	frames := make([][]byte, len(orders))
 	for i, o := range orders {
 		if err := ValidateOrder(o); err != nil {
@@ -145,11 +154,6 @@ func encodeStockEntryStop(conn *Connection, gate *PaperOrderGate, orders []*IBKR
 		}
 		for _, v := range []string{o.Account, o.OrderRef, o.Symbol, o.Exchange, o.Currency, o.LocalSymbol, o.TradingClass, o.PrimaryExch} {
 			if err := ensureASCII("stock entry/stop identity", v); err != nil {
-				return nil, err
-			}
-		}
-		if gate != nil {
-			if err := gate.validateConnection(conn); err != nil {
 				return nil, err
 			}
 		}

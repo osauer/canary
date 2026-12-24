@@ -25,22 +25,25 @@ func (c *Connection) PlaceOrder(order *IBKROrder) error {
 	return c.placeOrder(context.Background(), order, nil, nil)
 }
 
-// PlacePaperOrder validates gate against the connection and sends a paper
-// placeOrder request in either build mode. The gate is connection evidence,
-// not application submit authority. A nil error means the frame was written,
-// not that IBKR accepted or finalized the order.
+// PlacePaperOrder sends a placeOrder request in either build mode, for gate's
+// account and only on a login whose accounts the broker lists as paper; see
+// [PaperOrderGate] for what is checked. An empty order.Account is set to the
+// gate's. The check is not application submit authority. A nil error means the
+// frame was written, not that IBKR accepted or finalized the order.
 func (c *Connection) PlacePaperOrder(gate PaperOrderGate, order *IBKROrder) error {
-	if err := gate.validateConnection(c); err != nil {
-		return definitelyUnsent(err)
-	}
-	return c.placeOrder(context.Background(), order, nil, nil)
+	return c.placePaperOrderForEpochGuarded(context.Background(), gate, order, c.BrokerSessionEpoch(), nil)
 }
 
 func (c *Connection) placePaperOrderForEpochGuarded(ctx context.Context, gate PaperOrderGate, order *IBKROrder, epoch uint64, guard func() error) error {
-	if err := gate.validateConnection(c); err != nil {
+	if err := gate.validateSession(c, epoch); err != nil {
 		return definitelyUnsent(err)
 	}
-	return c.placeOrder(ctx, order, &epoch, guard)
+	if order != nil {
+		if err := gate.bindAccount(order); err != nil {
+			return definitelyUnsent(err)
+		}
+	}
+	return c.placeOrder(ctx, order, &epoch, gate.wireGuard(c, epoch, guard))
 }
 
 func (c *Connection) placeOrderForEpochGuarded(ctx context.Context, order *IBKROrder, epoch uint64, guard func() error) error {
@@ -112,26 +115,19 @@ func (c *Connection) CancelOrder(orderID int) error {
 	return c.cancelOrderForEpoch(orderID, epoch)
 }
 
-// CancelPaperOrder validates gate against the connection and sends a paper
-// cancelOrder request in either build mode. The gate is connection evidence,
-// not application cancel authority. A nil error means the frame was written,
-// not that IBKR confirmed cancellation.
+// CancelPaperOrder sends a cancelOrder request in either build mode, only on a
+// login whose accounts the broker lists as paper; see [PaperOrderGate] for what
+// is checked. The check is not application cancel authority. A nil error means
+// the frame was written, not that IBKR confirmed cancellation.
 func (c *Connection) CancelPaperOrder(gate PaperOrderGate, orderID int) error {
-	if err := gate.validateConnection(c); err != nil {
-		return definitelyUnsent(err)
-	}
-	epoch, err := c.captureBrokerInstructionEpoch()
-	if err != nil {
-		return definitelyUnsent(err)
-	}
-	return c.cancelOrderForEpoch(orderID, epoch)
+	return c.cancelPaperOrderForEpochGuarded(context.Background(), gate, orderID, c.BrokerSessionEpoch(), nil)
 }
 
 func (c *Connection) cancelPaperOrderForEpochGuarded(ctx context.Context, gate PaperOrderGate, orderID int, epoch uint64, guard func() error) error {
-	if err := gate.validateConnection(c); err != nil {
+	if err := gate.validateSession(c, epoch); err != nil {
 		return definitelyUnsent(err)
 	}
-	return c.cancelOrderForEpochGuarded(ctx, orderID, epoch, guard)
+	return c.cancelOrderForEpochGuarded(ctx, orderID, epoch, gate.wireGuard(c, epoch, guard))
 }
 
 func (c *Connection) cancelOrderForEpoch(orderID int, epoch uint64) error {

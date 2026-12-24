@@ -1116,16 +1116,19 @@ func accountCodeConcrete(account string) bool {
 }
 
 // parseManagedAccounts splits a raw msgManagedAccts value into its concrete
-// account codes. Aggregates and empty entries are dropped.
-func parseManagedAccounts(managed string) []string {
-	var out []string
+// account codes. Aggregates and empty entries are dropped; opaque reports a
+// dropped entry that was not empty. IBKR ends the list with a comma, so an
+// empty entry is its syntax.
+func parseManagedAccounts(managed string) (accounts []string, opaque bool) {
 	for entry := range strings.SplitSeq(managed, ",") {
 		entry = strings.TrimSpace(entry)
 		if accountCodeConcrete(entry) {
-			out = append(out, entry)
+			accounts = append(accounts, entry)
+		} else if entry != "" {
+			opaque = true
 		}
 	}
-	return out
+	return accounts, opaque
 }
 
 // firstConcreteAccountCode extracts a usable account code from a

@@ -265,7 +265,9 @@ func (b *Book) Account() string {
 }
 
 // SetAccount changes the account code the broker announces and answers for,
-// as a login to another account would.
+// as a login to another account would. A DU code, such as DU1234567, set
+// before the client connects makes the simulator a paper login, which the
+// paper-order methods of pkg/ibkr require.
 func (b *Book) SetAccount(account string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()

@@ -25,9 +25,10 @@
 // methods.
 //
 // The narrower paper-order methods and [Connector.StageOrderForSessionGuarded]
-// are present in both build modes. The paper-order methods validate a
-// caller-supplied [PaperOrderGate] for a concrete paper account and matching
-// connection coordinates before writing; [Connector.StageOrderForSessionGuarded]
+// are present in both build modes. The paper-order methods take a
+// [PaperOrderGate] that names a paper account and the connection, and write
+// only when the account list the broker sent on that session names paper
+// accounts alone, the gate's among them; [Connector.StageOrderForSessionGuarded]
 // writes an untransmitted order (`Transmit=false`) to TWS on a session-bound
 // connection for a person to transmit there. Neither is a substitute for
 // application-level authorization, preview, policy, freeze, journaling, or
