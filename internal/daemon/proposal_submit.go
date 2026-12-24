@@ -502,7 +502,48 @@ func (e *proposalEngine) duplicateProtectiveBlockers(ctx context.Context, p rpc.
 			Action:  fmt.Sprintf("Keep the standing protection, or cancel it first with `canary order cancel %s` before submitting a replacement.", v.OrderRef),
 		}}
 	}
-	return nil
+	return e.shortStopOrderBlockers(ctx, p, len(currentPositions) == 0)
+}
+
+// shortStopOrderBlockers blocks a stop that would buy back a held short beside
+// buy orders already working for it, from any client: together they could buy
+// more than is short and leave a long position. A short's opener often places
+// its own stop with it, so the stop waits on the broker's whole order list, not
+// on Canary's journal alone. Without that list it waits too. forceCurrent reads
+// the broker afresh (preview and submit). A stop on a long line has the same
+// rule in protectiveExitProposalBlocker.
+func (e *proposalEngine) shortStopOrderBlockers(ctx context.Context, p rpc.TradeProposal, forceCurrent bool) []rpc.TradingBlocker {
+	held := -p.PositionQuantity
+	if !strings.EqualFold(strings.TrimSpace(p.Action), rpc.OrderActionBuy) || !isProtectiveStopOrderType(p.OrderType) || !positiveFinite(held) || p.Quantity <= 0 {
+		return nil
+	}
+	unavailable := []rpc.TradingBlocker{{
+		Code:    protectiveExitInventoryUnavailableCode,
+		Message: "Canary cannot read the broker's open orders right now, so it cannot rule out another order that buys these shares back; the stop waits until it can",
+		Action:  "Wait for the broker connection to recover; the row becomes ready once the open orders can be read.",
+	}}
+	journal, ok := e.server.journalOrderViewsForInventory()
+	if !ok {
+		return unavailable
+	}
+	snapshot, scope, err := e.server.brokerOpenOrderInventory(ctx, forceCurrent)
+	if err != nil {
+		return unavailable
+	}
+	contract := p.Contract
+	if strings.TrimSpace(contract.SecType) == "" {
+		contract.SecType = positionWireSecType(p.SecType)
+	}
+	draft := rpc.OrderDraft{Action: rpc.OrderActionBuy, Contract: contract, Quantity: p.Quantity, OrderType: p.OrderType}
+	other := protectiveExitInventoryFromSnapshot(snapshot, journal, scope, draft, orderPreviewReplaceTarget{}).OtherWorkingSameSide
+	if other+float64(p.Quantity) <= held+1e-9 {
+		return nil
+	}
+	return []rpc.TradingBlocker{{
+		Code:    protectiveExitCompetingBuyCode,
+		Message: fmt.Sprintf("another working buy order already covers %.4g of the %.4g shares sold short, so this stop could buy back more than is short", other, held),
+		Action:  "Keep the other order as the protection, or cancel it first; the stop then becomes ready.",
+	}}
 }
 
 func (e *proposalEngine) optionExitBrokerOrderBlockers(ctx context.Context, p rpc.TradeProposal, forceCurrent bool) []rpc.TradingBlocker {

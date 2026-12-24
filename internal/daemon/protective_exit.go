@@ -39,6 +39,7 @@ import (
 const (
 	protectiveExitInventoryUnavailableCode = "protective_exit_inventory_unavailable"
 	protectiveExitCompetingSellCode        = "protective_exit_competing_sell"
+	protectiveExitCompetingBuyCode         = "protective_exit_competing_buy"
 	protectiveExitExceedsPositionCode      = "protective_exit_exceeds_position"
 )
 
