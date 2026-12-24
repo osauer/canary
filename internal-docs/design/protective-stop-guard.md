@@ -54,6 +54,12 @@ be `TRAIL`, `TRAIL LIMIT`, `STP` or `STP LMT`.
 - A proposal the exemption cannot cover carries
   `protective_exit_competing_sell`, `protective_exit_inventory_unavailable` or
   `protective_exit_exceeds_position`.
+- A stop that buys back a held short has the same rule: while other working buy
+  orders, from any client and of any type, already cover part of the short so
+  that both could buy back more than is short, it carries
+  `protective_exit_competing_buy`. Refresh reads the broker's orders at most 45
+  seconds old; preview and submit read them afresh. When they cannot be read the
+  stop waits (`protective_exit_inventory_unavailable`).
 
 ## One-cancels-all
 

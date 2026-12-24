@@ -497,3 +497,46 @@ func TestOpenOrderSnapshotEventMatchesPairsOnlyAnIdenticalIntent(t *testing.T) {
 		t.Fatal("a row without a ConID on the same symbol, type, action and quantity must pair")
 	}
 }
+
+// A stop that buys back a short waits while other buy orders already cover it,
+// whoever placed them, and while the broker's orders cannot be read.
+func TestAShortsStopWaitsForOrdersThatAlreadyBuyItBack(t *testing.T) {
+	at := time.Date(2026, 7, 10, 14, 0, 0, 0, time.UTC)
+	inventory := func(orders ...ibkrlib.OrderLifecycleEvent) func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
+		return func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
+			return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: at, Orders: orders}, protectiveExitTestScope, nil
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		held float64
+		qty  int
+		read func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error)
+		code string
+	}{
+		{"nothing else working", -1000, 1000, inventory(), ""},
+		{"a fixed stop covers it all", -1000, 1000, inventory(protectiveExitTestOrder(0, 7001, rpc.OrderActionBuy, "STP", 1000)), protectiveExitCompetingBuyCode},
+		{"a limit covers part of it", -1000, 1000, inventory(protectiveExitTestOrder(0, 7001, rpc.OrderActionBuy, rpc.OrderTypeLMT, 400)), protectiveExitCompetingBuyCode},
+		{"both fit in the short", -1000, 600, inventory(protectiveExitTestOrder(0, 7001, rpc.OrderActionBuy, "STP", 400)), ""},
+		{"a sell does not compete", -1000, 1000, inventory(protectiveExitTestOrder(0, 7001, rpc.OrderActionSell, rpc.OrderTypeLMT, 1000)), ""},
+		{"the orders cannot be read", -1000, 1000, func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
+			return ibkrlib.OpenOrderSnapshot{}, protectiveExitTestScope, errors.New("synthetic outage")
+		}, protectiveExitInventoryUnavailableCode},
+		{"a long line is not its business", 1000, 1000, inventory(protectiveExitTestOrder(0, 7001, rpc.OrderActionBuy, "STP", 1000)), ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, _ := readinessPreviewServer(t, t.TempDir(), at)
+			srv.testSeams.openOrderInventoryForTest = tc.read
+			engine := &proposalEngine{server: srv, now: srv.now, scope: func() stateio.BrokerScope { return protectiveExitTestScope }}
+			row := protectiveExitTestRow()
+			row.Action, row.PositionQuantity, row.Quantity = rpc.OrderActionBuy, tc.held, tc.qty
+			got := ""
+			if blockers := engine.shortStopOrderBlockers(t.Context(), row, true); len(blockers) > 0 {
+				got = blockers[0].Code
+			}
+			if got != tc.code {
+				t.Fatalf("blocker %q, want %q", got, tc.code)
+			}
+		})
+	}
+}

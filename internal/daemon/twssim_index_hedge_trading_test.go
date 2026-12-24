@@ -204,43 +204,72 @@ func TestSimulatedTWSIndexHedgeRefusals(t *testing.T) {
 	}
 }
 
-// Another client opens a short in the daemon's account. The daemon shows it
-// as it is, a liability, may propose a buy stop for it, and sends nothing.
+// Another client opens a short in the daemon's account, with its own stop
+// attached. The daemon shows the short as a liability and offers no second
+// order that would buy it back, on refresh or at preview, and sends nothing.
+// Once that stop is gone the short is unprotected, and the daemon's own stop
+// becomes ready.
 func TestSimulatedTWSShortOpenedByAnotherClient(t *testing.T) {
+	setSessions(t, true)
 	d := startSimDesk(t, twssim.Options{}, true)
 	other := libClientOn(t, d.sim)
-	id, err := other.conn.ReserveOrderIDForSession(other.bind)
-	if err != nil {
-		t.Fatal(err)
-	}
-	other.send(ibkr.RawOrder{OrderID: id, OrderRef: "other-short", Action: "SELL", OrderType: "LMT", LmtPrice: 119, TotalQty: 50, TIF: "DAY", OpenClose: "O"})
-	var row rpc.PositionView
+	_, stop := other.short("other-short", 50, 119, 126)
 	d.waitFor("the short in the daemon's positions", 15*time.Second, func() bool {
 		pos, rerr := dispatchJSON[rpc.PositionsResult](t, d.srv, rpc.MethodPositionsList, rpc.PositionsListParams{})
 		if rerr != nil {
 			return false
 		}
 		for _, r := range pos.Stocks {
-			if r.ConID == libStock.ConID {
-				row = r
+			if r.ConID == libStock.ConID && r.Quantity == -50 {
+				if r.MarketValue >= 0 {
+					t.Fatalf("a short is worth %.2f to the account, want less than zero", r.MarketValue)
+				}
+				return true
 			}
 		}
-		return row.Quantity == -50
+		return false
 	})
-	if row.MarketValue >= 0 {
-		t.Fatalf("a short is worth %.2f to the account, want less than zero", row.MarketValue)
-	}
-	proposals, rerr := dispatchJSON[rpc.TradeProposalSnapshot](t, d.srv, rpc.MethodTradeProposalsRefresh, struct{}{})
-	if rerr != nil {
-		t.Fatalf("proposals: %+v", rerr)
-	}
-	for _, p := range proposals.Proposals {
-		if p.Contract.ConID == libStock.ConID {
-			if p.Action == "SELL" {
-				t.Fatalf("a proposal would sell more of a short: %+v", p)
+	row := func() (rpc.TradeProposal, bool) {
+		t.Helper()
+		snap, rerr := dispatchJSON[rpc.TradeProposalSnapshot](t, d.srv, rpc.MethodTradeProposalsRefresh, rpc.TradeProposalRefreshParams{})
+		if rerr != nil {
+			t.Fatalf("proposals: %+v", rerr)
+		}
+		for _, p := range snap.Proposals {
+			if p.Contract.ConID == libStock.ConID {
+				return p, true
 			}
 		}
+		return rpc.TradeProposal{}, false
 	}
+	preview := func() rpc.TradeProposalPreviewResult {
+		t.Helper()
+		p, ok := row()
+		if !ok {
+			return rpc.TradeProposalPreviewResult{}
+		}
+		res, rerr := dispatchJSON[rpc.TradeProposalPreviewResult](t, d.srv, rpc.MethodTradeProposalsPreview, rpc.TradeProposalPreviewParams{Key: p.Key, Revision: p.Revision})
+		if rerr != nil {
+			t.Fatalf("preview: %+v", rerr)
+		}
+		return res
+	}
+	competes := func(blockers []rpc.TradingBlocker) bool {
+		return slices.ContainsFunc(blockers, func(b rpc.TradingBlocker) bool { return b.Code == protectiveExitCompetingBuyCode })
+	}
+	d.waitFor("a row for the short", 10*time.Second, func() bool { _, ok := row(); return ok })
+	if res := preview(); res.SubmitEligible || !competes(res.Blockers) {
+		t.Fatalf("a second stop at preview: eligible %v, blockers %+v", res.SubmitEligible, res.Blockers)
+	}
+	d.waitFor("the row blocked on refresh", 10*time.Second, func() bool {
+		p, ok := row()
+		return ok && p.State == rpc.TradeProposalStateBlocked && competes(p.Blockers)
+	})
+
+	other.cancel(stop)
+	other.eventually("the stop cancelled", func() bool { return brokerOrder(t, d.sim, stop).Status == "Cancelled" })
+	d.advance(protectionOrderSnapshotRefreshEvery + time.Second) // the next read of the open orders
+	d.waitFor("the daemon's own stop ready once the short is unprotected", 15*time.Second, func() bool { return preview().SubmitEligible })
 	for _, o := range d.sim.Book().Orders() {
 		if o.ClientID == 15 {
 			t.Fatalf("the daemon sent an order: %+v", o)
