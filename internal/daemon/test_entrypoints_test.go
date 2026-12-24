@@ -286,15 +286,6 @@ func (s *platformSettingsStore) tradingControlGeneration() uint64 {
 	return s.data.TradingControlGeneration
 }
 
-// PolicyCheckRuleIDs lists the catalogue's rule ids in order.
-func PolicyCheckRuleIDs() []string {
-	out := make([]string, 0, len(policyCheckCatalogue))
-	for _, r := range policyCheckCatalogue {
-		out = append(out, r.id)
-	}
-	return out
-}
-
 // cashSweepLedger reads cash per currency from a current one-shot account
 // ledger: the non-base rows and the base row. Anything less is unavailable.
 func cashSweepLedger(acct *rpc.AccountResult) (string, map[string]cashSweepLedgerRow, string) {
@@ -366,12 +357,6 @@ func (s *Server) recordRegimeProjectionReceipt(ctx context.Context, publication 
 // report it: a trading-disabled error carrying the blocker's words.
 func (s *Server) riskPolicyBrakeError(draft rpc.OrderDraft, position rpc.OrderPositionImpact) error {
 	return s.riskPolicyBrakeErrorFor(draft, position, false)
-}
-
-// DefaultRulebookPolicyTOML renders Canary's Rulebook defaults as the
-// complete, commented file Canary materializes.
-func DefaultRulebookPolicyTOML() ([]byte, error) {
-	return RulebookTemplate(templateRelease), nil
 }
 
 // legacyLiveMarkScope is where v3.25.4 and earlier kept a strategy's

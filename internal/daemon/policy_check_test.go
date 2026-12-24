@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
-	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -624,15 +623,33 @@ func TestPolicyCheckBookFromAccount(t *testing.T) {
 	if _, known, why := withFuture.exitLowersAbsoluteDelta(withFuture.Positions[1], 1, risk.RulebookPolicy{}); known || !strings.Contains(why, "SYNF FUTURE line") {
 		t.Fatalf("a futures row must keep every exit unknown and be named: %v %q", known, why)
 	}
-	// The check's verdict is the gate's: the same evidence and arithmetic.
-	ev := bookdelta.Evidence{Current: true, Underlying: "SYNA", BaseCurrency: "EUR", NetBefore: 810 + 4050, BookBefore: 810 + 4050,
-		Legs: map[int]bookdelta.Leg{2: {Quantity: 1, UnitBase: 4050}}}
-	if ok, why := deltaReducingExit(rpc.OrderDraft{Action: rpc.OrderActionSell, Quantity: 1, Contract: rpc.ContractParams{ConID: 2, Symbol: "SYNA", SecType: "OPT"}},
-		rpc.OrderPositionImpact{Before: 1, After: 0, Effect: rpc.OrderPositionEffectClose}, ev, protectiveExitInventory{Current: true}); !ok || why != "" {
-		t.Fatalf("gate verdict %v %q disagrees with the check", ok, why)
-	}
 	if CheckBookFrom(&rpc.AccountResult{BaseCurrency: "EUR"}, nil) != nil {
 		t.Fatal("a zero-NLV account made a book")
+	}
+}
+
+// The policy check reads the same book as the order gate: a held index future
+// counts at its contract value, so a hedge that tips the book short turns the
+// exit of a call line into one that keeps the cap.
+func TestPolicyCheckCountsAHeldIndexFuture(t *testing.T) {
+	t.Parallel()
+	pol := risk.DefaultRulebookPolicy()
+	book := CheckBookFrom(&rpc.AccountResult{BaseCurrency: "EUR", NetLiquidation: 240000, AsOf: mandateTestNow}, protectionTestBook(futureTestHedge(20)))
+	if book == nil || len(book.UnmeasuredLines) != 0 {
+		t.Fatalf("policy check book with a held hedge = %+v, want it measured", book)
+	}
+	var line CheckPosition
+	for _, p := range book.Positions {
+		if p.ConID == protectionTestCalls {
+			line = p
+		}
+	}
+	if lowers, known, why := book.exitLowersAbsoluteDelta(line, 40, pol); !known || !lowers {
+		t.Fatalf("policy check beside a held hedge: lowers %v known %v %q", lowers, known, why)
+	}
+	book = CheckBookFrom(&rpc.AccountResult{BaseCurrency: "EUR", NetLiquidation: 240000, AsOf: mandateTestNow}, protectionTestBook(futureTestHedge(70)))
+	if lowers, known, _ := book.exitLowersAbsoluteDelta(line, 40, pol); !known || lowers {
+		t.Fatalf("policy check in a book the hedge has tipped short: lowers %v known %v, want known and not lowering", lowers, known)
 	}
 }
 
@@ -641,63 +658,6 @@ func TestPolicyCheckNumberFormatting(t *testing.T) {
 		if got := riskcapital.FormatNumber(v); got != want {
 			t.Errorf("policyCheckNumber(%v) = %q, want %q", v, got, want)
 		}
-	}
-}
-
-// Where a rule's CLI text names file keys and cents, the finding carries the
-// sentence the Settings screen shows instead (Screen): the screen's labels,
-// whole units in the screen's money format, and what the owner can do there.
-// The CLI message keeps its words, and cashPolicyFindings prefers the
-// sentence.
-func TestPolicyCheckScreenSentencesReachTheSettingsScreen(t *testing.T) {
-	exempt := func(f *pcFiles) {
-		f.protection = strings.Replace(f.protection, "max_order_notional = 9000.0\nkeep_cash", "max_order_notional = 15000.0\nbills_exempt_from_trading_max_notional = true\nkeep_cash", 1)
-	}
-	for _, tc := range []struct {
-		name, rule string
-		edit       func(*pcFiles, *CheckInput)
-		screen     string
-		// cli is a fragment the CLI message keeps.
-		cli string
-	}{
-		{"exemption used, whole units", "sweep_cap_exempt", func(f *pcFiles, in *CheckInput) { exempt(f); in.Book.NetLiquidation = 255559 },
-			"Bill orders may go up to 15,000 EUR; all other sweep and leveling orders stay within the 12,778 EUR order cap.", "That is intended: bills may pass the order cap"},
-		{"exemption not used", "sweep_cap_exempt", func(f *pcFiles, _ *CheckInput) {
-			f.protection = strings.Replace(f.protection, "no_buy_while_borrowed = true\n", "no_buy_while_borrowed = true\nbills_exempt_from_trading_max_notional = true\n", 1)
-		}, "The sweep's largest order is within the order cap now, so this switch changes nothing.", "the exemption is not used"},
-		{"order entry off for the sweep and leveling", "order_entry_off_for_active_bucket", func(_ *pcFiles, in *CheckInput) { in.Trading.Mode = config.TradingModeDisabled },
-			"Order entry is off in Canary, so sweep orders and leveling repayments can never be placed. Set Orders to Observe only and switch Currency leveling off, or turn order entry on.", "can never be placed"},
-		{"order entry off for the sweep alone", "order_entry_off_for_active_bucket", func(f *pcFiles, in *CheckInput) {
-			in.Trading.Mode = config.TradingModeDisabled
-			f.protection = strings.Replace(f.protection, pcLeveling, "", 1)
-		}, "Order entry is off in Canary, so sweep orders can never be placed. Set Orders to Observe only, or turn order entry on.", "[cash.sweep].mode = active"},
-		// A currency kept as cash on purpose is no gap.
-		{"nothing to buy in one currency", "sweep_nothing_to_buy", func(f *pcFiles, _ *CheckInput) {
-			f.protection = strings.Replace(f.protection, "isins = [\""+synthDEBill+"\"]\n", "", 1) + "\n[cash.sweep.currency.GBP]\ninstruments = [\"none\"]\n"
-		}, "Nothing to buy in EUR: the policy file lists no bills or fallback ETF for it, so it stays in cash.", "no isins are listed"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := pcClean()
-			in := pcInput(t, f)
-			tc.edit(&f, &in)
-			in.Files = pcWrite(t, f)
-			r := Check(in)
-			got, ok := pcFinding(r, tc.rule)
-			if !ok {
-				t.Fatalf("rule %s did not fire; got %v", tc.rule, pcRules(r))
-			}
-			if got.Screen != tc.screen {
-				t.Fatalf("screen sentence %q, want %q", got.Screen, tc.screen)
-			}
-			if !strings.Contains(got.Message, tc.cli) {
-				t.Fatalf("CLI message %q lost %q", got.Message, tc.cli)
-			}
-			shown := cashPolicyFindings(r)
-			i := slices.IndexFunc(shown, func(x rpc.CashPolicyFinding) bool { return x.Rule == tc.rule })
-			if i < 0 || shown[i].Text != tc.screen {
-				t.Fatalf("the settings screen reads %+v, want %q", shown, tc.screen)
-			}
-		})
 	}
 }
 
@@ -745,4 +705,35 @@ func TestPolicyCheckSaysWhyTheMandateFiguresAreMissing(t *testing.T) {
 	if got := CheckMandateFromView(m.View()); got.Known != m.Known || got.DrawdownPct != m.DrawdownPct || got.Room != m.Room || got.Samples != m.Samples || *got.Vol20Pct != 24 || *got.Vol60Pct != 16 || got.BaseCurrency != "EUR" {
 		t.Fatalf("round trip %+v", got)
 	}
+}
+
+// The policy check judges an exit with the gate's own book: a call line
+// under protection is exitable past the caps, and the protection line is
+// judged against the whole book.
+func TestPolicyCheckExitLeavesProtectionOutOfTheBook(t *testing.T) {
+	t.Parallel()
+	pol := risk.DefaultRulebookPolicy()
+	book := CheckBookFrom(&rpc.AccountResult{BaseCurrency: "EUR", NetLiquidation: 240000, AsOf: mandateTestNow}, protectionTestBook())
+	if book == nil || len(book.Positions) != 3 {
+		t.Fatalf("book = %+v", book)
+	}
+	calls, puts := book.Positions[0], book.Positions[2]
+	if lowers, known, why := book.exitLowersAbsoluteDelta(calls, 40, pol); !known || !lowers {
+		t.Fatalf("call exit under protection: lowers %v known %v %q", lowers, known, why)
+	}
+	if lowers, known, why := book.exitLowersAbsoluteDelta(calls, 40, risk.RulebookPolicy{}); !known || lowers || !strings.Contains(why, "the whole book") {
+		t.Fatalf("call exit with protection counted: lowers %v known %v %q", lowers, known, why)
+	}
+	if lowers, known, why := book.exitLowersAbsoluteDelta(puts, 10, pol); !known || !lowers {
+		t.Fatalf("protection exit that lowers the whole book: lowers %v known %v %q", lowers, known, why)
+	}
+}
+
+// PolicyCheckRuleIDs lists the catalogue's rule ids in order.
+func PolicyCheckRuleIDs() []string {
+	out := make([]string, 0, len(policyCheckCatalogue))
+	for _, r := range policyCheckCatalogue {
+		out = append(out, r.id)
+	}
+	return out
 }

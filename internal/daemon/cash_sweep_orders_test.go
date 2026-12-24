@@ -290,8 +290,8 @@ func TestCashSweepReadinessReadsTheBillSession(t *testing.T) {
 // still reads as the [cash] entry, and its notice has its own copy with no
 // "now" variant, since a sweep row always waits the full window.
 func TestCashSweepPreAuthorisedVocabulary(t *testing.T) {
-	if validPreAuthorisedBucket("cash_sweep") || automaticBucketFor(rpc.TradeProposal{Bucket: rpc.TradeProposalBucketCashSweep}) != rpc.PreAuthorisedBucketCashSweep {
-		t.Fatal("cash_sweep is in the protection vocabulary, or its rows do not map to it")
+	if automaticBucketFor(rpc.TradeProposal{Bucket: rpc.TradeProposalBucketCashSweep}) != rpc.PreAuthorisedBucketCashSweep {
+		t.Fatal("the sweep's rows do not map to cash_sweep")
 	}
 	m := writePreAuthPolicy(t, preAuthPolicyTOML(`pre_authorised = ["cash_sweep"]`, 1))
 	read, err := m.loadPolicy()

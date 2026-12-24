@@ -683,38 +683,6 @@ func TestCashSweepResolvesListedEURBills(t *testing.T) {
 	}
 }
 
-// isins are validated: a check digit, an instrument the currency declares,
-// once each, and never for USD.
-func TestCashSweepISINValidation(t *testing.T) {
-	p, _, err := ParseProtection([]byte(cashSweepPolicyHead + `
-[cash.sweep]
-enabled = true
-
-[cash.sweep.currency.EUR]
-isins = ["` + synthDEBill + `", "` + synthFRBill + `"]
-`))
-	if err != nil || !slices.Equal(p.Cash.Sweep.ForCurrency("EUR").ISINs, []string{synthDEBill, synthFRBill}) {
-		t.Fatalf("isins = %+v err %v", p.Cash.Sweep, err)
-	}
-	for name, tc := range map[string]struct{ table, want string }{
-		"bad check digit":   {"[cash.sweep.currency.EUR]\nisins = [\"DE000BU0ZZ18\"]\n", "not an ISIN"},
-		"another currency":  {"[cash.sweep.currency.EUR]\nisins = [\"" + synthGBBill + "\"]\n", "not a bill of an instrument declared for EUR"},
-		"undeclared issuer": {"[cash.sweep.currency.EUR]\ninstruments = [\"de_bubill\"]\nfallback = \"none\"\nisins = [\"" + synthFRBill + "\"]\n", "declared for EUR"},
-		"duplicate":         {"[cash.sweep.currency.EUR]\nisins = [\"" + synthDEBill + "\", \"" + synthDEBill + "\"]\n", "twice"},
-		"usd":               {"[cash.sweep.currency.USD]\nisins = [\"US912797ZZ37\"]\n", "TreasuryDirect"},
-	} {
-		if _, _, err := ParseProtection([]byte(cashSweepPolicyHead + "[cash.sweep]\nenabled = true\n" + tc.table)); err == nil || !strings.Contains(err.Error(), tc.want) {
-			t.Fatalf("%s: err = %v", name, err)
-		}
-	}
-	// An absent list keeps an existing file's fingerprint.
-	without, _, _ := ParseProtection([]byte(cashSweepPolicyHead + "[cash.sweep.currency.EUR]\nkeep_cash = 8000\n"))
-	empty, _, _ := ParseProtection([]byte(cashSweepPolicyHead + "[cash.sweep.currency.EUR]\nkeep_cash = 8000\nisins = []\n"))
-	if ProtectionFingerprint(without).Key != ProtectionFingerprint(empty).Key {
-		t.Fatal("an empty isins list changed the fingerprint")
-	}
-}
-
 // TreasuryDirect's list: bills with a CUSIP, issue and maturity date; a
 // reopened CUSIP counts once; an announced record without a maturity and a
 // note are skipped.

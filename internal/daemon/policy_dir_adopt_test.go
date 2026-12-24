@@ -368,16 +368,3 @@ func mustReadFile(t *testing.T, path string) []byte {
 	}
 	return data
 }
-
-// Two default files differ only in the release their comments name. A '#'
-// inside a quoted value is not a comment.
-func TestPolicyActiveLinesIgnoreCommentsOnly(t *testing.T) {
-	a := []byte("# written by Canary v1\nwindow = \"10m\"  # written by Canary v1\n\nnote = \"a # b\" # c\npath = 'x#y'\n")
-	b := []byte("window = \"10m\"\nnote = \"a # b\"\npath = 'x#y'\n# written by Canary v2\n")
-	if policyActiveLines(a) != policyActiveLines(b) || !strings.Contains(policyActiveLines(a), `"a # b"`) || !strings.Contains(policyActiveLines(a), "'x#y'") {
-		t.Fatalf("active lines differ or lost a quoted '#':\n%q\n%q", policyActiveLines(a), policyActiveLines(b))
-	}
-	if policyActiveLines(a) == policyActiveLines([]byte("window = \"15m\"\nnote = \"a # b\"\npath = 'x#y'\n")) {
-		t.Fatal("a changed setting was not seen")
-	}
-}

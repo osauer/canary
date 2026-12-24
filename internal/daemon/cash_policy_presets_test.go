@@ -353,8 +353,8 @@ isins = ["` + synthDEBill + `"]
 			for _, measured := range []bool{true, false} {
 				book := &CheckBook{BaseCurrency: "EUR", NetLiquidation: nlv, AsOf: pcNow, Cash: map[string]float64{"EUR": nlv / 4}, FXToBase: map[string]float64{"EUR": 1, "USD": 0.9}, PositionsKnown: true,
 					Positions: []CheckPosition{
-						{Kind: policyCheckKindStock, Currency: "USD", Quantity: 100, MarketValueBase: 30000, ConID: 5001, Underlying: "SYNA", DollarDeltaBase: new(30000.0)},
-						{Kind: policyCheckKindOption, Currency: "USD", Quantity: 2, MarketValueBase: 26000, ConID: 5101, Underlying: "SYNA", Right: "C", Expiry: "2027-01-15", Multiplier: 100},
+						{Kind: "stock", Currency: "USD", Quantity: 100, MarketValueBase: 30000, ConID: 5001, Underlying: "SYNA", DollarDeltaBase: new(30000.0)},
+						{Kind: "option", Currency: "USD", Quantity: 2, MarketValueBase: 26000, ConID: 5101, Underlying: "SYNA", Right: "C", Expiry: "2027-01-15", Multiplier: 100},
 					}}
 				if measured {
 					book.Positions[1].DollarDeltaBase = new(9000.0)

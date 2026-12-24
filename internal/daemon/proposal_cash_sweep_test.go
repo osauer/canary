@@ -4,6 +4,7 @@
 package daemon
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"math"
@@ -437,15 +438,18 @@ func TestCashSweepRedeemNearestMaturity(t *testing.T) {
 func TestCashSweepResolvedRowsAreOrdinaryProposals(t *testing.T) {
 	now := cashSweepTestNow()
 	for _, tc := range []struct {
-		mode, tax string
-		codes     []string
+		mode     string
+		reviewed bool
+		codes    []string
 	}{
-		{rpc.CashSweepModeShadow, "", []string{"shadow_mode"}},
-		{rpc.CashSweepModeActive, "", nil},
-		{rpc.CashSweepModeActive, "2026-09-30", nil},
+		{rpc.CashSweepModeShadow, false, []string{"shadow_mode"}},
+		{rpc.CashSweepModeActive, false, nil},
+		{rpc.CashSweepModeActive, true, nil},
 	} {
 		policy := cashSweepTestPolicy(tc.mode, 1e9)
-		policy.Cash.Sweep.TaxReviewedAt = policyDate(tc.tax)
+		if tc.reviewed {
+			policy.Cash.Sweep.TaxReviewedAt = "2026-09-30"
+		}
 		setSweepCcy(policy.Cash.Sweep, "EUR", func(c *SweepCurrency) { c.ISINs = []string{synthDEBill} })
 		src := usBillSource(now)
 		src.byID[synthDEBill] = []ibkrlib.BondContractDetails{synthBondLine(7301, synthDEBill, "EUR", cashSweepDay(now).AddDate(0, 0, 40))}
@@ -473,7 +477,7 @@ func TestCashSweepResolvedRowsAreOrdinaryProposals(t *testing.T) {
 			// shadow budget row does.
 			if !slices.Equal(codes, tc.codes) || !row.NeverSkipVeto || row.AutomaticEligible() != active ||
 				row.State != rpc.TradeProposalStateGenerated || row.Shadow != !active || row.Bucket != rpc.TradeProposalBucketCashSweep {
-				t.Fatalf("%s/%q row = %+v codes %v", tc.mode, tc.tax, row, codes)
+				t.Fatalf("%s/reviewed %v row = %+v codes %v", tc.mode, tc.reviewed, row, codes)
 			}
 			if row.Action != rpc.OrderActionBuy || row.PositionEffect != rpc.OrderPositionEffectOpen || !ibkrlib.IsBillOrBond(row.SecType) || row.SecType != row.Contract.SecType || row.Contract.ConID <= 0 ||
 				row.CashSweep.Currency != row.Contract.Currency || row.CashSweep.Bill == nil || row.Contract.ConID != row.CashSweep.Bill.ConID {
@@ -482,12 +486,12 @@ func TestCashSweepResolvedRowsAreOrdinaryProposals(t *testing.T) {
 			if !active && !strings.Contains(row.Blockers[0].Message, "cash sweep") {
 				t.Fatalf("shadow blocker names another bucket: %+v", row.Blockers[0])
 			}
-			if got := slices.Contains(row.Details, rpc.CashSweepTaxUnreviewedDetail); got != (tc.tax == "") {
-				t.Fatalf("%s/%q tax detail present = %v: %v", tc.mode, tc.tax, got, row.Details)
+			if got := slices.Contains(row.Details, rpc.CashSweepTaxUnreviewedDetail); got == tc.reviewed {
+				t.Fatalf("%s/reviewed %v tax detail present = %v: %v", tc.mode, tc.reviewed, got, row.Details)
 			}
 		}
-		if plan.status.TaxReviewed != (tc.tax != "") {
-			t.Fatalf("%s/%q status tax_reviewed = %v", tc.mode, tc.tax, plan.status.TaxReviewed)
+		if plan.status.TaxReviewed != tc.reviewed {
+			t.Fatalf("%s/reviewed %v status tax_reviewed = %v", tc.mode, tc.reviewed, plan.status.TaxReviewed)
 		}
 	}
 	// Keys are stable per currency, side and contract while the rung moves,
@@ -666,6 +670,7 @@ func TestCashSweepInvariantsOverRandomBooks(t *testing.T) {
 	now := cashSweepTestNow()
 	rng := rand.New(rand.NewPCG(7, 9))
 	currencies := []string{"USD", "EUR", "GBP", "CAD", "CHF"}
+	bills := map[string]string{"USD": SweepUSTBill, "EUR": SweepDEBubill, "GBP": SweepUKTBill, "CAD": SweepCATBill}
 	sides := map[string]int{}
 	for i := range 2000 {
 		policy := cashSweepTestPolicy(rpc.CashSweepModeShadow, 1000+rng.Float64()*100000)
@@ -680,7 +685,7 @@ func TestCashSweepInvariantsOverRandomBooks(t *testing.T) {
 			in.Settlement.SaleProceeds[ccy] = rng.Float64() * 3000
 			in.Settlement.PurchaseCosts[ccy] = rng.Float64() * 3000
 			if rng.IntN(2) == 0 {
-				in.Holdings[ccy] = []cashSweepHolding{cashSweepTestBill(1000+i, ccy, cashSweepInstrumentsFor(ccy)[0], float64(1+rng.IntN(20)), 2+rng.IntN(120))}
+				in.Holdings[ccy] = []cashSweepHolding{cashSweepTestBill(1000+i, ccy, cmp.Or(bills[ccy], SweepETF), float64(1+rng.IntN(20)), 2+rng.IntN(120))}
 			}
 		}
 		plan := cashSweepPlanFor(policy, in, now)

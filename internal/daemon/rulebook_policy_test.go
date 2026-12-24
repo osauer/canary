@@ -148,58 +148,6 @@ func TestEditRulebookPolicyStartsFromTheTemplateAndRefusesInvalidValues(t *testi
 	}
 }
 
-// An edit changes only the lines it names: every comment, every other value
-// and a trailing note on the edited line stay byte for byte (Canary edits
-// the file the owner reads and annotates in place).
-func TestEditRulebookPolicyEditsInPlaceKeepingComments(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "rulebook-policy.toml")
-	original := `# My limits, reviewed with my adviser.
-kind = "ibkr.rulebook_policy"
-schema_version = 1
-policy_id = "rulebook-owner"
-policy_version = 7
-
-# Concentration: I keep it tight.
-single_name_watch_pct = 25.0  # tighter than Canary's
-single_name_act_pct = 35.0
-fx_exposure_watch_pct = 50.0
-
-[modes]
-winner_trim = "track"  # I like the reminder
-
-[issuer_groups]
-GroupA = ["AAA", "AAB"]
-`
-	writeRulebookTestFile(t, path, original)
-	edit, err := EditRulebook(path, []string{"single_name_watch_pct=28", "issuer_groups.GroupB=BBB,BBC"}, []string{"fx_exposure_watch_pct"}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	written, _ := os.ReadFile(path)
-	want := strings.NewReplacer(
-		"policy_version = 7", "policy_version = 8",
-		"single_name_watch_pct = 25.0  # tighter than Canary's", "single_name_watch_pct = 28.0  # tighter than Canary's",
-		"fx_exposure_watch_pct = 50.0", "fx_exposure_watch_pct = "+TOMLFloat(risk.DefaultRulebookPolicy().FXExposureWatchPct),
-		`GroupA = ["AAA", "AAB"]`, `GroupA = ["AAA", "AAB"]`+"\n"+`GroupB = ["BBB", "BBC"]`,
-	).Replace(original)
-	if string(written) != want {
-		t.Fatalf("edit touched more than its lines:\n--- got\n%s\n--- want\n%s", written, want)
-	}
-	if edit.Version != 8 || len(edit.Changes) != 3 {
-		t.Fatalf("edit = %+v", edit)
-	}
-	read, err := ParseRulebook(written)
-	if err != nil || read.Policy.SingleNameWatchPct != 28 || read.Policy.IssuerOf("BBC") != "GroupB" || read.Policy.IssuerOf("AAB") != "GroupA" {
-		t.Fatalf("the daemon reads the edit differently: %+v %v", read.Policy, err)
-	}
-	if _, err := EditRulebook(path, nil, []string{"issuer_groups.GroupB"}, false); err != nil {
-		t.Fatal(err)
-	}
-	if again, _ := os.ReadFile(path); strings.Contains(string(again), "GroupB") || !strings.Contains(string(again), "# I like the reminder") {
-		t.Fatalf("reset of an issuer group:\n%s", again)
-	}
-}
-
 // With basis = rulebook the governor holds the book to the Rulebook's own
 // limits as shares of NLV: the per-line act level, and rule 3's premium
 // budget of the regime set in force, which triggers at its act level (the
@@ -319,18 +267,6 @@ func TestBudgetRulebookBasisCountsALosingLineAtItsPricePaid(t *testing.T) {
 	}
 }
 
-func TestBudgetBasisRulebookRejectsDeclaredCaps(t *testing.T) {
-	policy := budgetTestPolicy(rpc.BudgetReductionModeShadow, 20, 15)
-	policy.Buckets.BudgetReduction.Basis = rpc.BudgetBasisRulebook
-	if err := ValidateProtection(policy); err == nil {
-		t.Fatal("rulebook basis accepted declared-capital caps")
-	}
-	policy.Buckets.BudgetReduction.Basis = "equity"
-	if err := ValidateProtection(policy); err == nil {
-		t.Fatal("unknown basis accepted")
-	}
-}
-
 // A cached verdict computed under a superseded policy is not served: the
 // owner's edit shows on the next read, not after the cache ages out.
 func TestRulebookCacheRefusesAVerdictFromASupersededPolicy(t *testing.T) {
@@ -422,8 +358,9 @@ func TestEditRulebookPolicyRefusesAndRemovesTheRetiredKey(t *testing.T) {
 		t.Fatalf("edit kept a retired key or lost a limit: %+v\n%s", edit, written)
 	}
 	removed := 0
+	retired := []string{"cash_reserve_min_pct", "net_exposure_act_pct", "regime_calm.cash_sell_only_pct", "regime_confirmed.cash_sell_only_pct"}
 	for _, c := range edit.Changes {
-		if retiredRulebookKey(c.Key) && strings.HasPrefix(c.To, "removed") {
+		if slices.Contains(retired, c.Key) && strings.HasPrefix(c.To, "removed") {
 			removed++
 		}
 	}
@@ -437,39 +374,5 @@ func TestEditRulebookPolicyRefusesAndRemovesTheRetiredKey(t *testing.T) {
 	m.reload()
 	if p, st := m.Active(); st.Status != rpc.RulebookPolicyStatusActive || p.OverhedgeMultiple != 1.5 || p.RegimeConfirmed.NetExposureWatchPct != 70 || st.Message != "" {
 		t.Fatalf("the daemon reads the cleaned file differently: %+v (multiple %v)", st, p.OverhedgeMultiple)
-	}
-}
-
-// The complete file canary policy default rulebook prints no longer carries
-// the retired key, and it loads as the baseline.
-func TestDefaultRulebookPolicyTOMLCarriesNoRetiredKey(t *testing.T) {
-	data, err := DefaultRulebookPolicyTOML()
-	if err != nil {
-		t.Fatal(err)
-	}
-	read, err := ParseRulebook(data)
-	if err != nil || strings.Contains(string(data), "cash_sell_only_pct") || strings.Contains(string(data), "cash_reserve_min_pct") || len(read.Retired) != 0 ||
-		read.Policy.FingerprintKey() != risk.DefaultRulebookPolicy().FingerprintKey() || !strings.Contains(string(data), "overhedge_multiple = 2.0") {
-		t.Fatalf("default file: err %v retired %v\n%s", err, read.Retired, data)
-	}
-	// The premium budget sits beside rule 4's time value budget in every
-	// regime table, and rule 15's bands follow the protection band.
-	for _, want := range []string{
-		"[regime_calm]\n", "premium_budget_watch_pct = 25.0\n", "premium_budget_act_pct = 35.0\n", "net_exposure_watch_pct = 100.0\n", "net_exposure_act_pct = 150.0\n",
-		"premium_budget_watch_pct = 20.0\n", "net_exposure_act_pct = 130.0\n",
-		"premium_budget_watch_pct = 15.0\n", "net_exposure_watch_pct = 75.0\n", "net_exposure_act_pct = 100.0\n",
-	} {
-		if !strings.Contains(string(data), want) {
-			t.Fatalf("default file lacks %q:\n%s", want, data)
-		}
-	}
-	// The cap is the same in every set by default; only the budget for new
-	// buying tightens.
-	if n := strings.Count(string(data), "premium_budget_act_pct = 35.0\n"); n != 3 {
-		t.Fatalf("premium_budget_act_pct = 35.0 appears %d times, want once per regime set:\n%s", n, data)
-	}
-	calm := string(data)[strings.Index(string(data), "[regime_calm]"):]
-	if i, j := strings.Index(calm, "premium_budget_act_pct"), strings.Index(calm, "extrinsic_watch_pct"); i < 0 || j < 0 || i > j {
-		t.Fatalf("the premium budget is not written beside extrinsic_*:\n%s", calm)
 	}
 }

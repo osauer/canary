@@ -438,35 +438,6 @@ func TestOpenDDaemonServesTheReads(t *testing.T) {
 	}
 }
 
-// Policy files follow the XDG config root: an isolated stack writes its templates
-// under its own root, and without the variable the paths are the operator's.
-func TestPolicyDefaultsFollowTheXDGRoot(t *testing.T) {
-	root := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", root)
-	want := filepath.Join(root, "ibkr", "policies")
-	if got := config.PolicyDir(); got != want {
-		t.Fatalf("policy dir %s, want %s", got, want)
-	}
-	for _, got := range []string{DefaultConstitutionPath(), config.DefaultRulebookPolicyFile()} {
-		if !strings.HasPrefix(got, want+string(filepath.Separator)) {
-			t.Fatalf("%s is not under %s", got, want)
-		}
-	}
-	if got := (config.AutoTrade{}).WithDefaults().PolicyFile; !strings.HasPrefix(got, want) {
-		t.Fatalf("protection default %s", got)
-	}
-	if got := (config.Opportunities{}).WithDefaults().PolicyFile; !strings.HasPrefix(got, want) {
-		t.Fatalf("opportunity default %s", got)
-	}
-	t.Setenv("XDG_CONFIG_HOME", "")
-	if got := DefaultConstitutionPath(); got != "~/.config/ibkr/policies/risk-policy.toml" {
-		t.Fatalf("the operator's constitution moved: %s", got)
-	}
-	if got := config.DefaultRulebookPolicyFile(); got != "~/.config/ibkr/policies/rulebook-policy.toml" {
-		t.Fatalf("the operator's rulebook moved: %s", got)
-	}
-}
-
 // A daemon started with its own XDG config root writes its policy templates there
 // and leaves the home directory's untouched.
 func TestStartWritesPolicyTemplatesUnderTheStacksOwnRoot(t *testing.T) {

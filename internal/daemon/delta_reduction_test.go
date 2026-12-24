@@ -623,3 +623,15 @@ func TestDeltaRuleCoversAShortOnlyWithALongExpiringNoEarlier(t *testing.T) {
 		t.Fatalf("closing the whole calendar as one combo must pass: %v", err)
 	}
 }
+
+// The order gate's verdict on the exit TestPolicyCheckBookFromAccount
+// (internal/daemon/policyfiles) judges is the policy check's: the same
+// evidence and arithmetic.
+func TestDeltaReducingExitAgreesWithThePolicyCheck(t *testing.T) {
+	ev := bookdelta.Evidence{Current: true, Underlying: "SYNA", BaseCurrency: "EUR", NetBefore: 810 + 4050, BookBefore: 810 + 4050,
+		Legs: map[int]bookdelta.Leg{2: {Quantity: 1, UnitBase: 4050}}}
+	if ok, why := deltaReducingExit(rpc.OrderDraft{Action: rpc.OrderActionSell, Quantity: 1, Contract: rpc.ContractParams{ConID: 2, Symbol: "SYNA", SecType: "OPT"}},
+		rpc.OrderPositionImpact{Before: 1, After: 0, Effect: rpc.OrderPositionEffectClose}, ev, protectiveExitInventory{Current: true}); !ok || why != "" {
+		t.Fatalf("gate verdict %v %q disagrees with the check", ok, why)
+	}
+}

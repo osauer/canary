@@ -4,18 +4,11 @@
 package daemon
 
 import (
-	"bytes"
-	"context"
-	"encoding/json"
-	"os"
-	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
-	"github.com/osauer/canary/v5/internal/daemon/corestore"
-	"github.com/osauer/canary/v5/internal/daemon/stateio"
 )
 
 // mandateDefaultsBase is a complete current constitution with an active
@@ -135,99 +128,6 @@ func TestMigrationRaisesPolicyVersionOnceForBoth(t *testing.T) {
 	}
 }
 
-// startWithConstitution runs daemon start's ensure step against a
-// constitution under HOME, with the daemon's SQLite authority at db.
-func startWithConstitution(t *testing.T, home, db string) string {
-	t.Helper()
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_CONFIG_HOME", "")
-	set := policyTestSet(t)
-	core := openTestCoreStore(t, db)
-	defer core.Close()
-	s := &Server{
-		cfg: &config.Resolved{
-			Rulebook:      config.Rulebook{PolicyFile: set.Rulebook},
-			AutoTrade:     config.AutoTrade{PolicyFile: set.Protection},
-			Opportunities: config.Opportunities{PolicyFile: set.Opportunity},
-		},
-		version:   "v9.9.9",
-		logger:    NewLogger(&bytes.Buffer{}, "error"),
-		coreStore: core,
-		policies: policyRuntime{
-			ensurePolicyFiles: true,
-		},
-	}
-	s.ensurePolicyFilesOnStart()
-	return filepath.Join(home, ".config", "ibkr", "policies", "risk-policy.toml")
-}
-
-// The hedge table's presence is the permission to place a hedge. An owner
-// who wrote both default tables, and later deletes the hedge table to take
-// that permission back, keeps it deleted: no start writes 25 again, though
-// no Canary note ever reached the file. The same holds when the owner
-// tidied away the note a Canary write left.
-func TestADeletedHedgeTableStaysDeletedAcrossStarts(t *testing.T) {
-	ownerTables := "\n[mandate.iv_fallback]\nshort_band_pct = 65.0\nmonth_band_pct = 15.0\nlong_band_pct = 8.0\nmeasured_pct = 5.0\nrange_pct = 20.0\n\n[mandate.index_hedge]\nmax_contracts = 4\n"
-	for _, tc := range []struct {
-		name  string
-		start string
-		hedge string
-	}{
-		{"owner wrote both", mandateDefaultsBase() + ownerTables, "[mandate.index_hedge]\nmax_contracts = 4\n"},
-		{"canary wrote, note tidied away", mandateDefaultsBase(), "[mandate.index_hedge]\nmax_contracts = 25  # Canary's mandate default\n"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			home := t.TempDir()
-			db := filepath.Join(t.TempDir(), "state", "daemon.db")
-			path := filepath.Join(home, ".config", "ibkr", "policies", "risk-policy.toml")
-			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(path, []byte(tc.start), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			startWithConstitution(t, home, db)
-			written := readPolicyTestFile(t, path)
-			if !strings.Contains(string(written), tc.hedge) {
-				t.Fatalf("first start: hedge table not as expected:\n%s", written)
-			}
-			var kept []string
-			for line := range strings.SplitSeq(strings.Replace(string(written), tc.hedge, "", 1), "\n") {
-				if !strings.Contains(line, mandateDefaultsNote) {
-					kept = append(kept, line)
-				}
-			}
-			deleted := strings.Join(kept, "\n")
-			if err := os.WriteFile(path, []byte(deleted), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			// Two starts within one second would share a backup stamp and
-			// fail on the second backup, passing for the wrong reason.
-			backups, _ := filepath.Glob(path + ".bak-*")
-			for _, b := range backups {
-				if err := os.Remove(b); err != nil {
-					t.Fatal(err)
-				}
-			}
-			startWithConstitution(t, home, db)
-			after := readPolicyTestFile(t, path)
-			if c := decodeTestConstitution(t, after); c.Mandate.IndexHedge != nil {
-				t.Fatalf("a start wrote the deleted hedge table again:\n%s", after)
-			}
-			if string(after) != deleted {
-				t.Fatalf("a start changed the file after the deletion:\n%s", after)
-			}
-			// `canary policy ensure` has no daemon record: its plan never
-			// proposes the defaults, so --apply-plan cannot write them back.
-			for _, a := range EnsureFiles(FileSet{Constitution: path}, EnsureOptions{DryRun: true, Release: "v9.9.9"}) {
-				if strings.Contains(strings.Join(a.Changes, "\n"), "[mandate.") {
-					t.Fatalf("the CLI plan proposes the deleted table: %q", a.Changes)
-				}
-			}
-		})
-	}
-}
-
 // A hedge table the owner switched off by commenting it out, with a number
 // of their own, is the owner's: a start neither activates it nor puts the
 // proposal's 25 in its place. The template's proposal, commented with the
@@ -244,51 +144,92 @@ func TestMigrationLeavesAnOwnerCommentedTable(t *testing.T) {
 	}
 }
 
-// An install whose record already holds the first batch gains
-// [mandate.regime_gate] (50, 50, 1, 2) and [mandate.reduction] (2.0) at the
-// next start, once, while the hedge table the owner deleted after the first
-// batch stays deleted.
-func TestASecondDefaultsBatchWritesOnlyItsOwnTables(t *testing.T) {
-	home := t.TempDir()
-	db := filepath.Join(t.TempDir(), "state", "daemon.db")
-	path := filepath.Join(home, ".config", "ibkr", "policies", "risk-policy.toml")
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	start := mandateDefaultsBase() + "\n[mandate.iv_fallback]\nshort_band_pct = 65.0\nmonth_band_pct = 15.0\nlong_band_pct = 8.0\nmeasured_pct = 5.0\nrange_pct = 20.0\n"
-	if err := os.WriteFile(path, []byte(start), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	core := openTestCoreStore(t, db)
-	raw, _ := json.Marshal(map[string]time.Time{path: time.Date(2026, 10, 29, 7, 6, 0, 0, time.UTC)})
-	if _, err := core.CompareAndSwapStateDocument(context.Background(), corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: stateKindMandateDefaults, JSON: raw}); err != nil {
-		t.Fatal(err)
-	}
-	core.Close()
-
-	startWithConstitution(t, home, db)
-	written := readPolicyTestFile(t, path)
-	c := decodeTestConstitution(t, written)
-	if c.Mandate.IndexHedge != nil {
-		t.Fatalf("the second batch wrote the first batch's deleted hedge table:\n%s", written)
-	}
-	b, h, stale, confirm, why := c.Mandate.RegimeGateNumbers()
-	if why != "" || b != 50 || h != 50 || stale != 1 || confirm != 2 {
-		t.Fatalf("regime gate = %g %g %d %d %q:\n%s", b, h, stale, confirm, why, written)
+// Where the file writes [mandate.reduction], daemon start adds the two
+// stepping numbers once, with their provenance and a higher policy_version,
+// and changes nothing else. A number the owner commented out stays out, and
+// a deleted table stays deleted.
+func TestMigrationAddsTheStepNumbersToAWrittenReductionTable(t *testing.T) {
+	written, _ := migrateMandateDefaultsForTest(t, mandateDefaultsBase())
+	c := decodeTestConstitution(t, []byte(written))
+	if wait, steps, ok := c.Mandate.UnfilledCutSteps(); !ok || wait.Minutes() != 10 || steps != 2 {
+		t.Fatalf("a fresh file reads %v, %d, %v:\n%s", wait, steps, ok, written)
 	}
 	if v, ok := c.Mandate.CheapLegGivePct(); !ok || v != 2 {
 		t.Fatalf("cheap leg give = %g %v", v, ok)
 	}
-	if !strings.Contains(string(written), "confirm_closes = 2  # Canary's mandate default, regime gate and reduction") {
-		t.Fatalf("the written key lacks its provenance:\n%s", written)
+
+	// The file as the 3 November start left it: the table, one key.
+	const stepLines = "unfilled_step_after_minutes = 10  # Canary's mandate default, unfilled cut steps\nunfilled_steps = 2  # Canary's mandate default, unfilled cut steps\n"
+	if !strings.Contains(written, stepLines) {
+		t.Fatalf("the written keys lack their provenance:\n%s", written)
+	}
+	earlier := strings.Replace(written, stepLines, "", 1)
+	earlier = strings.Replace(earlier, "; mandate defaults of 2026-11-17 written once (Canary's mandate default, unfilled cut steps; a table you delete stays deleted)", "", 1)
+	before := decodeTestConstitution(t, []byte(earlier))
+	if _, _, ok := before.Mandate.UnfilledCutSteps(); ok || strings.Contains(earlier, "2026-11-17") {
+		t.Fatalf("fixture: the earlier file still carries the step numbers:\n%s", earlier)
+	}
+	out, changes := migrateMandateDefaultsForTest(t, earlier)
+	after := decodeTestConstitution(t, []byte(out))
+	if wait, steps, ok := after.Mandate.UnfilledCutSteps(); !ok || wait.Minutes() != 10 || steps != 2 {
+		t.Fatalf("an existing table gained %v, %d, %v; changes %q", wait, steps, ok, changes)
+	}
+	if after.PolicyVersion != before.PolicyVersion+1 {
+		t.Fatalf("policy_version %d -> %d, want one higher", before.PolicyVersion, after.PolicyVersion)
+	}
+	if v, ok := after.Mandate.CheapLegGivePct(); !ok || v != 2 {
+		t.Fatalf("the written give bound changed: %g %v", v, ok)
+	}
+	if again, changes := migrateMandateDefaultsForTest(t, out); again != out || len(changes) != 0 {
+		t.Fatalf("a second start migrated again: %q", changes)
 	}
 
-	backups, _ := filepath.Glob(path + ".bak-*")
-	for _, b := range backups {
-		_ = os.Remove(b)
+	off := strings.Replace(earlier, "cheap_leg_give_pct_of_loss = 2.0", "cheap_leg_give_pct_of_loss = 2.0\n# unfilled_steps = 2", 1)
+	out, _ = migrateMandateDefaultsForTest(t, off)
+	if c := decodeTestConstitution(t, []byte(out)); c.Mandate.Reduction.UnfilledSteps != nil || c.Mandate.Reduction.UnfilledStepAfterMinutes == nil {
+		t.Fatalf("a number the owner commented out was written, or the other was not:\n%s", out)
 	}
-	startWithConstitution(t, home, db)
-	if again := readPolicyTestFile(t, path); string(again) != string(written) {
-		t.Fatalf("a second start changed the file:\n%s", again)
+
+	deleted := strings.Replace(earlier, "[mandate.reduction]\ncheap_leg_give_pct_of_loss = 2.0  # Canary's mandate default, regime gate and reduction\n", "", 1)
+	if deleted == earlier {
+		t.Fatalf("fixture: the reduction table is not where expected:\n%s", earlier)
+	}
+	if out, changes := migrateMandateDefaultsForTest(t, deleted); strings.Contains(out, "unfilled_step") {
+		t.Fatalf("the step numbers were written without their table: %q", changes)
+	}
+}
+
+// The ensure migration never writes the [mandate] table and leaves a
+// written one byte for byte; the only mandate conversions are the default
+// table batches (mandate_defaults_policy_file_test.go).
+func TestMandateTableSurvivesMigrationUnchanged(t *testing.T) {
+	k := policyFileKind{name: FileConstitution, migrate: migrateConstitutionPolicyFileFrom(config.Trading{}, true, true)}
+	complete := strings.Replace(schema2ConstitutionTOML(), "policy_version = 5", "policy_version = 6", 1) + testOrderLimitsTOML + mandateTableTOML
+	out, changes, _, err := previewPolicyFileMigration(k, []byte(complete), "test")
+	if err != nil || !strings.Contains(string(out), mandateTableTOML) {
+		t.Fatalf("a complete constitution with the table migrated: %v %v\n%s", changes, err, out)
+	}
+	for _, c := range changes {
+		if !slices.ContainsFunc([]string{"write [mandate.iv_fallback].", "write [mandate.index_hedge].", "write [mandate.regime_gate].", "write [mandate.reduction].", "raise policy_version"}, func(p string) bool { return strings.HasPrefix(c, p) }) {
+			t.Fatalf("a complete constitution changed beyond the mandate defaults: %q", c)
+		}
+	}
+	// A file that still lacks [order_limits] gains them and nothing else:
+	// the mandate table is byte for byte what the owner wrote.
+	lacking := strings.Replace(schema2ConstitutionTOML(), "policy_version = 5", "policy_version = 6", 1) + mandateTableTOML
+	out, changes, _, err = previewPolicyFileMigration(k, []byte(lacking), "test")
+	if err != nil || len(changes) == 0 || !strings.Contains(string(out), mandateTableTOML) {
+		t.Fatalf("migration touched the mandate table: %v %v\n%s", changes, err, out)
+	}
+	before, after := decodeTestConstitution(t, []byte(lacking)), decodeTestConstitution(t, out)
+	if *before.Mandate.MaxLossPct != *after.Mandate.MaxLossPct || *before.Mandate.GapRoomPct != *after.Mandate.GapRoomPct || before.Mandate.StartedAt != after.Mandate.StartedAt {
+		t.Fatalf("mandate numbers changed: %+v → %+v", before.Mandate, after.Mandate)
+	}
+	// The template shows every mandate key, commented out, and parses.
+	template := string(ConstitutionTemplate("test"))
+	for _, key := range []string{"# [mandate]", "# max_loss_pct = 0.0", "# gap_shock_pct = 25.0", "# gap_room_pct = 33.3", "# [mandate.sleeves]", "# overlay_vol_pct = 0.0"} {
+		if !strings.Contains(template, key) {
+			t.Fatalf("template lacks %q", key)
+		}
 	}
 }

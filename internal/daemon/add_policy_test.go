@@ -13,37 +13,23 @@ import (
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
-// The Add bands live in the policy file, the daemon writes today's values
-// where the file has none, and Add uses them unless the owner overrides them.
-func TestAddBandsAreWrittenToThePolicyFileAndReadBack(t *testing.T) {
-	before := string(OpportunityTemplate("v0"))
-	cut := strings.Index(before, "\n[add]")
-	if cut < 0 {
-		t.Fatal("a new opportunity policy file carries no [add] table")
+// ownedAddBand is Canary's opportunity policy file with one put band moved by
+// the owner.
+func ownedAddBand(t *testing.T) string {
+	t.Helper()
+	file := string(OpportunityTemplate("v0"))
+	owned := strings.Replace(file, "{ days = 90, dte = [76, 105], delta = [0.20, 0.30], target = 0.25 }", "{ days = 90, dte = [76, 105], delta = [0.15, 0.25], target = 0.20 }", 1)
+	if owned == file {
+		t.Fatal("the template carries no 90-day put band to edit")
 	}
-	legacy := []byte(before[:cut+1])
-	migrated, changes, _, err := migrateOpportunityPolicyFile(legacy, "v1")
-	if err != nil || len(changes) == 0 || !strings.Contains(string(migrated), "\n[add]\n") {
-		t.Fatalf("migration without [add]: err=%v changes=%q", err, changes)
-	}
-	p, err := ParseOpportunity(migrated)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := DefaultAddHorizons()
-	if len(p.Add.Calls) != 4 || len(p.Add.Puts) != 4 || p.Add.Calls[2].Delta[1] != want.Calls[2].Delta[1] || p.Add.Puts[0].Target != .35 || len(p.diagnostics) != 0 {
-		t.Fatalf("written bands read back as %+v (diagnostics %v)", p.Add, p.diagnostics)
-	}
-	if again, changes, _, err := migrateOpportunityPolicyFile(migrated, "v2"); err != nil || len(changes) != 0 || string(again) != string(migrated) {
-		t.Fatalf("a second start rewrote the file: %q", changes)
-	}
+	return owned
+}
 
-	owned := strings.Replace(string(migrated), "{ days = 90, dte = [76, 105], delta = [0.20, 0.30], target = 0.25 }", "{ days = 90, dte = [76, 105], delta = [0.15, 0.25], target = 0.20 }", 1)
-	if again, changes, _, _ := migrateOpportunityPolicyFile([]byte(owned), "v2"); len(changes) != 0 || string(again) != owned {
-		t.Fatalf("the owner's band was rewritten: %q", changes)
-	}
+// Add uses the bands of the policy file, the owner's where they moved one and
+// Canary's defaults for the rest.
+func TestAddUsesTheBandsOfThePolicyFile(t *testing.T) {
 	path := filepath.Join(privateTestDir(t), "opportunity-policy.toml")
-	if err := os.WriteFile(path, []byte(owned), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(ownedAddBand(t)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	m := newOpportunityPolicyManager(path, false, 0, nil)
@@ -61,21 +47,9 @@ func TestAddBandsAreWrittenToThePolicyFileAndReadBack(t *testing.T) {
 	}
 }
 
-// A band the file lists but Add cannot use is reported, and Add keeps
-// Canary's bands; option exercise is not paused for it.
-func TestAnUnusableAddBandKeepsTheDefaultsAndExercise(t *testing.T) {
-	raw := string(OpportunityTemplate("v0"))
-	bad := strings.Replace(raw, "delta = [0.30, 0.40], target = 0.35", "delta = [0.40, 0.30], target = 0.35", 1)
-	p, err := ParseOpportunity([]byte(bad))
-	if err != nil {
-		t.Fatalf("an unusable band refused the whole policy: %v", err)
-	}
-	if len(p.diagnostics) != 1 || p.diagnostics[0].Key != "add" {
-		t.Fatalf("diagnostics = %+v, want one for add", p.diagnostics)
-	}
-	if EffectiveOpportunityFingerprint(p) != EffectiveOpportunityFingerprint(defaultOpportunityPolicyFromTemplate(t)) {
-		t.Fatal("the Add bands changed the exercise policy's identity")
-	}
+// A band the file lists but Add cannot use leaves Add on Canary's bands.
+func TestAnUnusableAddBandKeepsTheDefaults(t *testing.T) {
+	bad := strings.Replace(string(OpportunityTemplate("v0")), "delta = [0.30, 0.40], target = 0.35", "delta = [0.40, 0.30], target = 0.35", 1)
 	path := filepath.Join(privateTestDir(t), "opportunity-policy.toml")
 	if err := os.WriteFile(path, []byte(bad), 0o600); err != nil {
 		t.Fatal(err)
@@ -89,15 +63,6 @@ func TestAnUnusableAddBandKeepsTheDefaultsAndExercise(t *testing.T) {
 	}).addSide("P").bandForDTE(30); b.Min != .3 || b.Max != .4 {
 		t.Fatalf("unusable band served: %+v", b)
 	}
-}
-
-func defaultOpportunityPolicyFromTemplate(t *testing.T) Opportunity {
-	t.Helper()
-	p, err := ParseOpportunity(OpportunityTemplate("v0"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return p
 }
 
 // The bands judge a put's delta without its sign, and a contract between or

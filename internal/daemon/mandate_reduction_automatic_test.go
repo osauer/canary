@@ -270,9 +270,6 @@ func TestMandateReductionOneRowPerContractWithTheGovernor(t *testing.T) {
 // embedded default, and the scheduler names it for a mandate row only.
 func TestMandateReductionIsAClosedPreAuthorisableBucket(t *testing.T) {
 	t.Parallel()
-	if !validPreAuthorisedBucket(rpc.PreAuthorisedBucketMandateReduction) || validPreAuthorisedBucket("mandate_reductions") {
-		t.Fatal("vocabulary")
-	}
 	if DefaultProtection().PreAuthorises(rpc.PreAuthorisedBucketMandateReduction) {
 		t.Fatal("the embedded default pre-authorises the mandate reduction")
 	}

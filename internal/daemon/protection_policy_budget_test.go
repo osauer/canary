@@ -125,57 +125,14 @@ func TestBudgetReductionValidation(t *testing.T) {
 	}
 }
 
-// The owner's governor fragment, appended verbatim to the protection policy
-// Canary writes, loads through the file loader without a validation error and
-// resolves to an enabled, active, Rulebook-basis governor sized at 10000 per
-// order, with no number still missing.
-func TestBudgetReductionOwnerRulebookFragmentLoadsActive(t *testing.T) {
-	const fragment = `
-[buckets.budget_reduction]
-enabled = true
-mode = "active"
-basis = "rulebook"
-max_order_notional = 10000.0
-`
-	template, err := DefaultTOML("protection")
-	if err != nil {
-		t.Fatal(err)
+func TestBudgetBasisRulebookRejectsDeclaredCaps(t *testing.T) {
+	policy := budgetTestPolicy(rpc.BudgetReductionModeShadow, 20, 15)
+	policy.Buckets.BudgetReduction.Basis = rpc.BudgetBasisRulebook
+	if err := ValidateProtection(policy); err == nil {
+		t.Fatal("rulebook basis accepted declared-capital caps")
 	}
-	m := writePreAuthPolicy(t, string(template)+fragment)
-	read, err := m.loadPolicy()
-	if err != nil {
-		t.Fatalf("owner fragment failed to load: %v", err)
-	}
-	m.reload()
-	policy, status := m.Active()
-	if status.Status != rpc.ProtectionPolicyStatusActive || read.source != "file" {
-		t.Fatalf("policy status %q from %q, want active from file: %+v", status.Status, read.source, status)
-	}
-	bucket := policy.Buckets.BudgetReduction
-	if bucket == nil || !bucket.On() || bucket.EffectiveMode() != rpc.BudgetReductionModeActive || bucket.EffectiveBasis() != rpc.BudgetBasisRulebook ||
-		bucket.MaxOrderNotional != 10000 || len(bucket.MissingNumbers()) != 0 {
-		t.Fatalf("governor = %+v (mode %q, basis %q, missing %v)", bucket, bucket.EffectiveMode(), bucket.EffectiveBasis(), bucket.MissingNumbers())
-	}
-}
-
-// A number only the owner can choose that is not written yet switches the
-// governor off with "needs your number"; it no longer fails the whole
-// protection file (which would freeze every other bucket).
-func TestBudgetReductionWithoutTheOwnersNumbersSwitchesItselfOff(t *testing.T) {
-	p := DefaultProtection()
-	p.Buckets.BudgetReduction = &BudgetReduction{Enabled: true}
-	if err := ValidateProtection(p); err != nil {
-		t.Fatalf("an enabled governor without its caps failed the whole file: %v", err)
-	}
-	plan := budgetReductionPlan(p, budgetLatchedInput(), budgetTestBook(), optionExitTestTime())
-	st := plan.status
-	if st.State != rpc.BudgetStateNeedsYourNumber || !strings.Contains(st.Reason, "premium_at_risk_pct_of_risk_capital") ||
-		!strings.Contains(st.Reason, "per_line_pct_of_risk_capital") || !strings.Contains(st.Reason, "max_order_notional") || len(plan.lines) != 0 {
-		t.Fatalf("governor without caps = %+v", st)
-	}
-	p.Buckets.BudgetReduction = &BudgetReduction{Enabled: true, Basis: rpc.BudgetBasisRulebook}
-	if plan := budgetReductionPlan(p, budgetLatchedInput(), budgetTestBook(), optionExitTestTime()); plan.status.State != rpc.BudgetStateNeedsYourNumber ||
-		!strings.Contains(plan.status.Reason, "max_order_notional") || strings.Contains(plan.status.Reason, "premium_at_risk") {
-		t.Fatalf("rulebook basis without an order size = %+v", plan.status)
+	policy.Buckets.BudgetReduction.Basis = "equity"
+	if err := ValidateProtection(policy); err == nil {
+		t.Fatal("unknown basis accepted")
 	}
 }

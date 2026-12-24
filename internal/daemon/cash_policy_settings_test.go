@@ -998,19 +998,6 @@ func TestCashPolicyWritesAFileAheadOfThePolicyInForce(t *testing.T) {
 	}
 }
 
-func TestCashPolicyTOMLDocAddsTablesAfterTheirFamily(t *testing.T) {
-	doc := ParseTOMLDoc([]byte("a = 1\n\n[cash]\npre_authorised = []\n\n# Leveling\n[cash.leveling]\nenabled = false\n# a trailing comment\n\n[other]\nx = 1\n"))
-	doc.AddTable("cash.sweep")
-	doc.insert("cash.sweep", []string{"enabled = true"})
-	want := "a = 1\n\n[cash]\npre_authorised = []\n\n# Leveling\n[cash.leveling]\nenabled = false\n\n[cash.sweep]\nenabled = true\n\n# a trailing comment\n\n[other]\nx = 1\n"
-	if string(doc.Bytes()) != want {
-		t.Fatalf("got\n%s\nwant\n%s", doc.Bytes(), want)
-	}
-	if !canaryWrote("# written by Canary v3; read from this file only") || !canaryWrote("# set in Desk 2026-10-06 14:05 CEST") || canaryWrote("# my own note") {
-		t.Fatal("canaryWrote")
-	}
-}
-
 // The findings are Canary's policy check over the file, or over the draft,
 // kept for the rules that name a cash key.
 func TestCashPolicyFindingsAreThePolicyCheckOnTheFileAndTheDraft(t *testing.T) {
@@ -1323,48 +1310,6 @@ func TestCashPolicyConfirmationWindowComesFromTheFile(t *testing.T) {
 	}
 }
 
-// The startup migration writes the owner's window where a file has none,
-// with the decision beside it, and raises policy_version for it.
-func TestProtectionMigrationWritesTheConfirmationWindow(t *testing.T) {
-	for name, file := range map[string]string{
-		"into [cash]":     strings.Replace(cashPolicyTestFile, "[cash]\nconfirmation_window = \"10m\"\n", "[cash]\npre_authorised = []\n", 1),
-		"a new [cash]":    strings.Replace(cashPolicyTestFile, "[cash]\nconfirmation_window = \"10m\"\n\n", "", 1),
-		"kept as written": strings.Replace(cashPolicyTestFile, `confirmation_window = "10m"`, `confirmation_window = "0s"`, 1),
-	} {
-		t.Run(name, func(t *testing.T) {
-			before, _, err := ParseProtection([]byte(file))
-			if err != nil {
-				t.Fatal(err)
-			}
-			out, changes, notes, err := migrateProtectionPolicyFile([]byte(file), "v9.9.9")
-			if err != nil || len(notes) != 0 {
-				t.Fatalf("migration %v %v", err, notes)
-			}
-			after, _, err := ParseProtection(out)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if name == "kept as written" {
-				if len(changes) != 0 || after.Cash.ConfirmationWindow != "0s" {
-					t.Fatalf("an owner's window was rewritten: %v", changes)
-				}
-				return
-			}
-			text := string(out)
-			if after.Cash.ConfirmationWindow != "10m" || after.PolicyVersion != before.PolicyVersion+1 ||
-				!strings.Contains(text, "# device, and \"0s\" asks it for every save.\nconfirmation_window = \"10m\"  # written by Canary v9.9.9") {
-				t.Fatalf("%s: %v\n%s", name, changes, text)
-			}
-			if name == "a new [cash]" && strings.Index(text, "[cash]\n") > strings.Index(text, "# Cash management, as the owner keeps it.") {
-				t.Fatalf("the new [cash] is not above the cash tables and their comments:\n%s", text)
-			}
-			if again, changes, _, err := migrateProtectionPolicyFile(out, "v9.9.9"); err != nil || len(changes) != 0 || string(again) != text {
-				t.Fatalf("a second ensure changed %v (%v)", changes, err)
-			}
-		})
-	}
-}
-
 // A switched-on feature that still lacks numbers says it waits and for which;
 // a sweep already on names its rows' next state. A setting the daemon's own
 // sending already covers adds no sentence of its own.
@@ -1411,5 +1356,62 @@ func TestCashPolicyConsequencesNameWhatAFeatureWaitsFor(t *testing.T) {
 	got := cashPolicyConsequences(cashPolicyState{p: policy(rpc.CashSweepModeActive, false)}, cashPolicyState{p: sends}, edit(rpc.CashPolicySectionSweep, "enabled", false, true), cashPolicyBook{base: "EUR"})
 	if len(got) != 1 || !strings.HasPrefix(got[0], "The daemon will send sweep orders itself, ") {
 		t.Fatalf("consequences %q, want only that the daemon sends", got)
+	}
+}
+
+// Where a rule's CLI text names file keys and cents, the finding carries the
+// sentence the Settings screen shows instead (Screen): the screen's labels,
+// whole units in the screen's money format, and what the owner can do there.
+// The CLI message keeps its words, and cashPolicyFindings prefers the
+// sentence.
+func TestPolicyCheckScreenSentencesReachTheSettingsScreen(t *testing.T) {
+	exempt := func(f *pcFiles) {
+		f.protection = strings.Replace(f.protection, "max_order_notional = 9000.0\nkeep_cash", "max_order_notional = 15000.0\nbills_exempt_from_trading_max_notional = true\nkeep_cash", 1)
+	}
+	for _, tc := range []struct {
+		name, rule string
+		edit       func(*pcFiles, *CheckInput)
+		screen     string
+		// cli is a fragment the CLI message keeps.
+		cli string
+	}{
+		{"exemption used, whole units", "sweep_cap_exempt", func(f *pcFiles, in *CheckInput) { exempt(f); in.Book.NetLiquidation = 255559 },
+			"Bill orders may go up to 15,000 EUR; all other sweep and leveling orders stay within the 12,778 EUR order cap.", "That is intended: bills may pass the order cap"},
+		{"exemption not used", "sweep_cap_exempt", func(f *pcFiles, _ *CheckInput) {
+			f.protection = strings.Replace(f.protection, "no_buy_while_borrowed = true\n", "no_buy_while_borrowed = true\nbills_exempt_from_trading_max_notional = true\n", 1)
+		}, "The sweep's largest order is within the order cap now, so this switch changes nothing.", "the exemption is not used"},
+		{"order entry off for the sweep and leveling", "order_entry_off_for_active_bucket", func(_ *pcFiles, in *CheckInput) { in.Trading.Mode = config.TradingModeDisabled },
+			"Order entry is off in Canary, so sweep orders and leveling repayments can never be placed. Set Orders to Observe only and switch Currency leveling off, or turn order entry on.", "can never be placed"},
+		{"order entry off for the sweep alone", "order_entry_off_for_active_bucket", func(f *pcFiles, in *CheckInput) {
+			in.Trading.Mode = config.TradingModeDisabled
+			f.protection = strings.Replace(f.protection, pcLeveling, "", 1)
+		}, "Order entry is off in Canary, so sweep orders can never be placed. Set Orders to Observe only, or turn order entry on.", "[cash.sweep].mode = active"},
+		// A currency kept as cash on purpose is no gap.
+		{"nothing to buy in one currency", "sweep_nothing_to_buy", func(f *pcFiles, _ *CheckInput) {
+			f.protection = strings.Replace(f.protection, "isins = [\""+synthDEBill+"\"]\n", "", 1) + "\n[cash.sweep.currency.GBP]\ninstruments = [\"none\"]\n"
+		}, "Nothing to buy in EUR: the policy file lists no bills or fallback ETF for it, so it stays in cash.", "no isins are listed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := pcClean()
+			in := pcInput(t, f)
+			tc.edit(&f, &in)
+			in.Files = pcWrite(t, f)
+			r := Check(in)
+			got, ok := pcFinding(r, tc.rule)
+			if !ok {
+				t.Fatalf("rule %s did not fire; got %v", tc.rule, pcRules(r))
+			}
+			if got.Screen != tc.screen {
+				t.Fatalf("screen sentence %q, want %q", got.Screen, tc.screen)
+			}
+			if !strings.Contains(got.Message, tc.cli) {
+				t.Fatalf("CLI message %q lost %q", got.Message, tc.cli)
+			}
+			shown := cashPolicyFindings(r)
+			i := slices.IndexFunc(shown, func(x rpc.CashPolicyFinding) bool { return x.Rule == tc.rule })
+			if i < 0 || shown[i].Text != tc.screen {
+				t.Fatalf("the settings screen reads %+v, want %q", shown, tc.screen)
+			}
+		})
 	}
 }

@@ -141,3 +141,45 @@ func TestCashSectionEnsureLeavesADottedLegacyTable(t *testing.T) {
 		t.Fatalf("notes %v err %v", notes, err)
 	}
 }
+
+// The startup migration writes the owner's window where a file has none,
+// with the decision beside it, and raises policy_version for it.
+func TestProtectionMigrationWritesTheConfirmationWindow(t *testing.T) {
+	for name, file := range map[string]string{
+		"into [cash]":     strings.Replace(cashPolicyTestFile, "[cash]\nconfirmation_window = \"10m\"\n", "[cash]\npre_authorised = []\n", 1),
+		"a new [cash]":    strings.Replace(cashPolicyTestFile, "[cash]\nconfirmation_window = \"10m\"\n\n", "", 1),
+		"kept as written": strings.Replace(cashPolicyTestFile, `confirmation_window = "10m"`, `confirmation_window = "0s"`, 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			before, _, err := ParseProtection([]byte(file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, changes, notes, err := migrateProtectionPolicyFile([]byte(file), "v9.9.9")
+			if err != nil || len(notes) != 0 {
+				t.Fatalf("migration %v %v", err, notes)
+			}
+			after, _, err := ParseProtection(out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if name == "kept as written" {
+				if len(changes) != 0 || after.Cash.ConfirmationWindow != "0s" {
+					t.Fatalf("an owner's window was rewritten: %v", changes)
+				}
+				return
+			}
+			text := string(out)
+			if after.Cash.ConfirmationWindow != "10m" || after.PolicyVersion != before.PolicyVersion+1 ||
+				!strings.Contains(text, "# device, and \"0s\" asks it for every save.\nconfirmation_window = \"10m\"  # written by Canary v9.9.9") {
+				t.Fatalf("%s: %v\n%s", name, changes, text)
+			}
+			if name == "a new [cash]" && strings.Index(text, "[cash]\n") > strings.Index(text, "# Cash management, as the owner keeps it.") {
+				t.Fatalf("the new [cash] is not above the cash tables and their comments:\n%s", text)
+			}
+			if again, changes, _, err := migrateProtectionPolicyFile(out, "v9.9.9"); err != nil || len(changes) != 0 || string(again) != text {
+				t.Fatalf("a second ensure changed %v (%v)", changes, err)
+			}
+		})
+	}
+}

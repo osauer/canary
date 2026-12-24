@@ -93,7 +93,7 @@ func TestCoreRowOnTheDecisionDayCreatesExactlyOneRow(t *testing.T) {
 	if st == nil || !st.Served || st.RowKey != p.Key || st.State != "live" || st.Kind != core.ActionBuy || st.Decision != "2026-09-30" || !slices.Equal(st.Window, coreWindowSessions) {
 		t.Fatalf("status %+v", st)
 	}
-	if validPreAuthorisedBucket(rpc.TradeProposalBucketCoreRebalance) || automaticBucketFor(p) != "" || engine.automaticBucket(p) != "" {
+	if automaticBucketFor(p) != "" || engine.automaticBucket(p) != "" {
 		t.Fatal("a core row is pre-authorisable")
 	}
 	// The month's decision is recorded once, with the row's key, and served

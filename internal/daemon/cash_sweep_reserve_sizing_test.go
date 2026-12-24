@@ -5,7 +5,6 @@ package daemon
 
 import (
 	"math"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -339,111 +338,6 @@ func TestCashSweepOrderTermsCarryTheExemptionOnlyWhenWritten(t *testing.T) {
 	}
 }
 
-const ownerLikeSweepProtection = `kind = "canary.protection_policy"
-schema_version = 1
-policy_id = "protection-mvp"
-policy_version = 12
-profile = "theta-priority-mvp"
-
-[authority]
-close_reduce_only = true
-auto_submit = false
-
-[cash.sweep]
-enabled = true
-mode = "active"
-max_order_notional = 10000
-
-[cash.sweep.currency.EUR]
-fallback = "none"
-keep_cash = 6000
-`
-
-// Rule 5: policy ensure writes the missing sizing numbers into an existing
-// sweep table, keeps the owner's values, raises policy_version, shows the
-// keys on a dry run and backs the file up when applied.
-func TestPolicyEnsureWritesMissingSweepNumbers(t *testing.T) {
-	set := policyTestSet(t)
-	writePolicyTestFile(t, set.Protection, ownerLikeSweepProtection)
-	var preview FileAction
-	for _, a := range EnsureFiles(set, EnsureOptions{Release: "test", DryRun: true}) {
-		if a.Policy == FileProtection {
-			preview = a
-		}
-	}
-	want := []string{"added cash.sweep.max_order_pct_nlv = 10.0", "added cash.sweep.min_order_notional = 20000.0",
-		"added cash.sweep.reserve_floor_base = 10000.0", "added cash.sweep.reserve_pct_nlv = 10.0", "added cash.sweep.order_step_base = 1000.0", "added cash.sweep.keep_cash = 5000.0",
-		"added cash.sweep.bills_exempt_from_trading_max_notional = true", "added cash.sweep.no_buy_while_borrowed = true", "added [cash.leveling] with enabled = false",
-		`added [cash] with confirmation_window = "10m"`, "raised policy_version 12 to 13: the keys above take effect"}
-	if preview.Action != ActionWouldMigrate || !slices.Equal(preview.Changes, want) || !strings.Contains(preview.Diff, "reserve_pct_nlv = 10.0") {
-		t.Fatalf("dry run = %+v", preview)
-	}
-	if string(readPolicyTestFile(t, set.Protection)) != ownerLikeSweepProtection {
-		t.Fatal("dry run wrote the file")
-	}
-	got := applyReviewedTestConversions(t, set, EnsureOptions{Release: "test"})
-	if len(got) != 1 || got[0].Action != ActionMigrated || got[0].Backup == "" {
-		t.Fatalf("apply = %+v", got)
-	}
-	if backup, err := os.ReadFile(got[0].Backup); err != nil || string(backup) != ownerLikeSweepProtection {
-		t.Fatalf("backup = %q, %v", backup, err)
-	}
-	p, _, err := ParseProtection(readPolicyTestFile(t, set.Protection))
-	if err != nil {
-		t.Fatal(err)
-	}
-	b := p.Cash.Sweep
-	eurKeep, _ := b.KeepCashFor("EUR")
-	usdKeep, usdOK := b.KeepCashFor("USD")
-	if p.PolicyVersion != 13 || b.MaxOrderNotional != 10000 || eurKeep != 6000 || !usdOK || usdKeep != 5000 || len(b.MissingNumbers()) != 0 || !b.BillsExempt() || !b.HoldsBuysWhileBorrowed() ||
-		*b.MinOrderNotional != 20000 || *b.ReservePctNLV != 10 || *b.MaxOrderPctNLV != 10 || *b.ReserveFloorBase != 10000 || *b.OrderStepBase != 1000 {
-		t.Fatalf("materialised = version %d %+v", p.PolicyVersion, b)
-	}
-	// A second pass has nothing to add.
-	for _, a := range EnsureFiles(set, EnsureOptions{Release: "test", DryRun: true}) {
-		if a.Policy == FileProtection && a.Action != ActionUnchanged {
-			t.Fatalf("second pass = %+v", a)
-		}
-	}
-	// No sweep table: nothing of the sweep is added, and it stays off; only
-	// the currency leveling table is written, off.
-	writePolicyTestFile(t, set.Protection, strings.Split(ownerLikeSweepProtection, "[cash.sweep]")[0])
-	for _, a := range EnsureFiles(set, EnsureOptions{Release: "test", DryRun: true}) {
-		if a.Policy == FileProtection && (slices.ContainsFunc(a.Changes, func(c string) bool { return strings.Contains(c, "cash_sweep") }) ||
-			!slices.Contains(a.Changes, "added [cash.leveling] with enabled = false")) {
-			t.Fatalf("absent sweep table = %+v", a)
-		}
-	}
-}
-
-// The materialisation guard refuses a conversion that would change an
-// owner value.
-func TestProtectionMaterialisationPreservesOwnerValues(t *testing.T) {
-	before, _, err := ParseProtection([]byte(ownerLikeSweepProtection))
-	if err != nil {
-		t.Fatal(err)
-	}
-	after := before
-	sweep := *before.Cash.Sweep
-	sweep.MinOrderNotional, sweep.KeepCash = new(20000.0), new(5000.0)
-	after.Cash.Sweep = &sweep
-	if !protectionMaterialisationPreserves(before, after) {
-		t.Fatal("writing missing numbers refused")
-	}
-	changed := sweep
-	changed.MaxOrderNotional = 50000
-	after.Cash.Sweep = &changed
-	if protectionMaterialisationPreserves(before, after) {
-		t.Fatal("an owner value changed")
-	}
-	other := sweep
-	other.Mode = "shadow"
-	after.Cash.Sweep = &other
-	if protectionMaterialisationPreserves(before, after) {
-		t.Fatal("a non-sizing value changed")
-	}
-}
-
 // The order grid: a buy rounds down to order_step_base and a redemption
 // target rounds up; no step, or a nonfinite amount, leaves the amount alone.
 func TestCashSweepOnStep(t *testing.T) {
@@ -489,5 +383,29 @@ func TestCashSweepOrderGridHoldsQuantityAcrossSmallNLVMoves(t *testing.T) {
 		if eur.side != rpc.CashSweepSideInvest || !near(eur.free, tc.free) || !near(eur.orderAmount, 40000) || eur.quantity != 40000 {
 			t.Fatalf("NLV %v: EUR = %s free %v amount %v qty %d (%s)", tc.nlv, eur.side, eur.free, eur.orderAmount, eur.quantity, eur.status.Reason)
 		}
+	}
+}
+
+// canary policy status names what an enabled sweep still needs; an absent or
+// disabled sweep asks for nothing.
+func TestCashSweepPolicyStatusNeedsYourNumber(t *testing.T) {
+	if got := cashSweepNeedsYourNumber(nil); got != nil {
+		t.Fatalf("absent sweep asks for %v", got)
+	}
+	if got := cashSweepNeedsYourNumber(&CashSweep{}); got != nil {
+		t.Fatalf("disabled sweep asks for %v", got)
+	}
+	got := strings.Join(cashSweepNeedsYourNumber(&CashSweep{Enabled: true, Mode: "active"}), "\n")
+	for _, want := range []string{"max_order_notional", "reserve_pct_nlv", "keep_cash", "EUR fallback ETF needs etf_symbol, etf_exchange", "bills still plan", "tax_reviewed_at"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("missing %q in:\n%s", want, got)
+		}
+	}
+	eur := DefaultSweepCurrency("EUR")
+	eur.ETFSymbol, eur.ETFExchange = "BBB", "IBIS"
+	written := &CashSweep{Enabled: true, MaxOrderNotional: 1, TaxReviewedAt: "2026-09-30", Currency: map[string]SweepCurrency{"EUR": eur},
+		MaxOrderPctNLV: new(10.0), MinOrderNotional: new(1.0), ReserveFloorBase: new(0.0), ReservePctNLV: new(10.0), OrderStepBase: new(1000.0), KeepCash: new(5000.0), NoBuyWhileBorrowed: new(true)}
+	if got := cashSweepNeedsYourNumber(written); got != nil {
+		t.Fatalf("a complete sweep asks for %v", got)
 	}
 }

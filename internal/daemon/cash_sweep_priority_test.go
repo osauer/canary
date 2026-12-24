@@ -90,8 +90,8 @@ func TestCashSweepReserveOptInMissingEvidenceHoldsAndRetainsCashGap(t *testing.T
 		t.Fatal("reserve hid cash-coverage gap", plan.status)
 	}
 	policy.Cash.Sweep.CurrencyPriority = "convert_eur_to_usd"
-	if err := validateCashSweepPolicy("cash_sweep", policy.Cash.Sweep); err == nil {
-		t.Fatal("fourth mode accepted")
+	if err := ValidateProtection(policy); err == nil || !strings.Contains(err.Error(), "currency_priority must be") {
+		t.Fatalf("fourth mode accepted: %v", err)
 	}
 }
 
