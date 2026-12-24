@@ -18,11 +18,9 @@ import (
 )
 
 // Deps is what the service needs from the daemon that runs it. Every
-// function is required and is called when it is needed, never at construction.
+// function is required and is called when it is needed; New itself calls only
+// Warnf.
 type Deps struct {
-	// Lifetime returns the context every compute runs under, nil before the
-	// daemon has started. Cancelling it stops the service.
-	Lifetime func() context.Context
 	// Now is the daemon's clock.
 	Now func() time.Time
 	// Connector returns the live gateway connector for a scheduled compute
@@ -41,6 +39,9 @@ type Deps struct {
 	// its scope.
 	Published func(scope string)
 
+	// Infof, Warnf and Debugf write the daemon's log. Some lines are written
+	// while the cache lock is held, so none of them may call back into the
+	// service.
 	Infof, Warnf, Debugf func(format string, args ...any)
 }
 
@@ -50,6 +51,11 @@ type Deps struct {
 type Service struct {
 	*gammaZeroCache
 	deps Deps
+	// ctx is the lifetime every compute runs under. It exists from New on, so
+	// a compute asked for before Start has one too, and ends with the context
+	// given to Start.
+	ctx    context.Context
+	cancel context.CancelFunc
 	// openInterest persists per-contract option open interest observed by the
 	// collector. Missing OI refreshes never write through this store; only
 	// live tick-101 observations update it, so pre-market/RTH recalcs can
@@ -64,8 +70,9 @@ type Service struct {
 }
 
 // New returns a service that persists under dir until UseCoreStore
-// attaches daemon.db. With an empty dir it keeps results in memory only and
-// carries neither open interest nor expiry grids between computes.
+// attaches daemon.db. With an empty dir it keeps results in memory only,
+// carries neither open interest nor expiry grids between computes and has no
+// stores to attach: UseCoreStore then fails, and a daemon does not start on it.
 //
 // When a store is attached, the cache's first use loads any persisted result
 // from today's NY session as the current one, so the first caller after a
@@ -75,6 +82,7 @@ type Service struct {
 // threshold).
 func New(dir string, deps Deps) *Service {
 	s := &Service{deps: deps}
+	s.ctx, s.cancel = context.WithCancel(context.Background())
 	log := &gammaStreakLog{deps: deps}
 	if dir == "" {
 		s.gammaZeroCache = newGammaZeroCacheWithStore(nil, time.Now(), log)
@@ -107,9 +115,10 @@ func (s *Service) UseCoreStore(store *corestore.Store) error {
 	return nil
 }
 
-// Start kicks the first compute, so the first regime snapshot or
-// gamma.zero_spx read doesn't block on the cold compute, and launches the
-// refresh loop, which ends with ctx. Only the first call acts: the daemon
+// Start ties the service to ctx, kicks the first compute, so the first regime
+// snapshot or gamma.zero_spx read doesn't block on the cold compute, and
+// launches the refresh loop. When ctx ends, so do the loop and every compute,
+// one asked for before Start included. Only the first call acts: the daemon
 // calls it after every handshake, and a reconnect must not kick a fresh
 // compute on top of the cached one, doubling gateway slot pressure for no
 // benefit (the soft-TTL refresh in kickOrJoin already keeps the cache from
@@ -123,8 +132,9 @@ func (s *Service) UseCoreStore(store *corestore.Store) error {
 // ~20 s wall-clock.
 func (s *Service) Start(ctx context.Context) {
 	s.startOnce.Do(func() {
-		s.kick(ctx, "startup")
-		go s.refreshLoop(ctx)
+		context.AfterFunc(ctx, s.cancel)
+		s.kick("startup")
+		go s.refreshLoop()
 	})
 }
 
@@ -133,19 +143,19 @@ const gammaRefreshPollInterval = time.Minute
 // refreshLoop wakes at a short cadence but delegates actual compute decisions
 // to the cache's session-aware soft TTL, so it does not duplicate in-flight
 // forced/user computations.
-func (s *Service) refreshLoop(ctx context.Context) {
+func (s *Service) refreshLoop() {
 	ticker := time.NewTicker(gammaRefreshPollInterval)
 	defer ticker.Stop()
 	for {
 		select {
-		case <-ctx.Done():
+		case <-s.ctx.Done():
 			return
 		case <-ticker.C:
 		}
 		if !marketcal.USOptionsOpen(time.Now()) {
 			continue
 		}
-		s.kick(ctx, "scheduler")
+		s.kick("scheduler")
 	}
 }
 
@@ -154,7 +164,7 @@ func (s *Service) refreshLoop(ctx context.Context) {
 // leg fetcher) so a scheduled result and a user-triggered one are
 // interchangeable from the cache's perspective. Without a connector it does
 // nothing; the next kick or user-triggered read computes instead.
-func (s *Service) kick(ctx context.Context, caller string) {
+func (s *Service) kick(caller string) {
 	c := s.deps.Connector(caller)
 	if c == nil {
 		return
@@ -170,7 +180,7 @@ func (s *Service) kick(ctx context.Context, caller string) {
 	compute := func(bgCtx context.Context, prog *atomic.Int32) (*rpc.GammaZeroComputed, error) {
 		return s.computeGammaCombined(bgCtx, c, params, prog)
 	}
-	if _, fresh := s.kickOrJoin(ctx, rpc.GammaZeroScopeCombined, time.Now(), computeETA, compute); fresh {
+	if _, fresh := s.kickOrJoin(s.ctx, rpc.GammaZeroScopeCombined, time.Now(), computeETA, compute); fresh {
 		s.deps.Infof("gamma %s: kicked compute (scope=combined)", caller)
 	}
 }

@@ -75,15 +75,9 @@ func (s *Service) Read(ctx context.Context, c *ibkrlib.Connector, p rpc.GammaZer
 		}
 	}
 
-	// Background ctx for the compute goroutine — independent of the
-	// per-RPC ctx because the compute outlives any single client call.
-	// Lifetime is the daemon's own context, so daemon shutdown cancels the
-	// compute cleanly.
-	parent := s.deps.Lifetime()
-	if parent == nil {
-		parent = context.Background()
-	}
-
+	// The compute runs under the service's context, not the per-RPC one: it
+	// outlives any single client call, and daemon shutdown cancels it cleanly.
+	//
 	// Build the compute closure. The cache layer owns goroutine
 	// lifecycle; we hand it a function that closes over the gateway
 	// connector + params.
@@ -117,9 +111,9 @@ func (s *Service) Read(ctx context.Context, c *ibkrlib.Connector, p rpc.GammaZer
 
 	var job *gammaComputation
 	if p.Force {
-		job = s.force(parent, scope, time.Now(), computeETA, compute)
+		job = s.force(s.ctx, scope, time.Now(), computeETA, compute)
 	} else {
-		job, _ = s.kickOrJoin(parent, scope, time.Now(), computeETA, compute)
+		job, _ = s.kickOrJoin(s.ctx, scope, time.Now(), computeETA, compute)
 	}
 
 	// kickOrJoin returns (nil, false) when the session is closed and no

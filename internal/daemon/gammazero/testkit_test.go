@@ -37,9 +37,8 @@ func (l *gammaCaptureLog) joined() string {
 
 // testDeps stands in for a daemon without a gateway: nothing is held, no
 // outage is open and log receives every line.
-func testDeps(t *testing.T, log *gammaCaptureLog) Deps {
+func testDeps(log *gammaCaptureLog) Deps {
 	return Deps{
-		Lifetime:  t.Context,
 		Now:       time.Now,
 		Connector: func(string) *ibkrlib.Connector { return nil },
 		HoldUnderlying: func(context.Context, string) (func(), error) {

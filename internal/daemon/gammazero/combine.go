@@ -624,10 +624,7 @@ func (s *Service) runUnderlyingPhaseOnce(
 		}
 	}()
 
-	var stopping func() bool
-	if lifetime := s.deps.Lifetime(); lifetime != nil {
-		stopping = func() bool { return lifetime.Err() != nil }
-	}
+	stopping := func() bool { return s.ctx.Err() != nil }
 	// 23/5 mixed-mark policy:
 	// when a forced gamma run executes with US options closed, anchor spot on
 	// the last options-session price Canary holds so spot and closed-session

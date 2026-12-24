@@ -15,9 +15,8 @@ import (
 )
 
 // installGamma builds the zero-gamma service on the user's cache directory.
-// Best-effort: a missing XDG_CACHE_HOME / HOME pair leaves it in memory —
-// every restart pays the full multi-minute compute, but the daemon itself
-// starts fine.
+// Without one (neither XDG_CACHE_HOME nor HOME is set) the service has no
+// stores, and Start fails when it attaches daemon.db to them.
 func (s *Server) installGamma() {
 	dir, err := gammastore.ZeroStoreDefaultDir()
 	if err != nil {
@@ -29,11 +28,6 @@ func (s *Server) installGamma() {
 // gammaDeps binds the zero-gamma service to this daemon.
 func (s *Server) gammaDeps() gammazero.Deps {
 	return gammazero.Deps{
-		Lifetime: func() context.Context {
-			s.mu.Lock()
-			defer s.mu.Unlock()
-			return s.serverCtx
-		},
 		Now:       s.gatewayLogClock,
 		Connector: s.gammaConnector,
 		HoldUnderlying: func(ctx context.Context, symbol string) (func(), error) {
