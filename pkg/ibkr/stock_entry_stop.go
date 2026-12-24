@@ -12,14 +12,40 @@ import (
 	"time"
 )
 
-// SubmitStockEntryStopForSessionGuarded sends exactly one held stock entry and
-// its releasing fixed stop under one first-byte guard. Success means written,
+// SubmitStockEntryStopForSessionGuarded sends exactly one held stock buy and
+// its releasing fixed sell stop under one first-byte guard. Success means written,
 // never broker acceptance or protection. There is no retry after uncertainty.
 func (c *Connector) SubmitStockEntryStopForSessionGuarded(ctx context.Context, binding ConnectorSessionBinding, contract *Contract, entry *RawOrder, childID int, childRef string, stop float64, guard func() error) error {
 	if !tradingEnabled {
 		return definitelyUnsent(ErrTradingDisabled)
 	}
-	return c.submitStockEntryStop(ctx, binding, nil, contract, entry, childID, childRef, stop, guard)
+	return c.submitStockEntryStop(ctx, binding, nil, "BUY", contract, entry, childID, childRef, stop, guard)
+}
+
+// SubmitShortStockEntryStopForSessionGuarded is
+// [Connector.SubmitStockEntryStopForSessionGuarded] for a sale that opens a
+// short: a limit SELL for the day and its attached fixed BUY stop, above the
+// limit. It does not check that the account is flat, that shares can be
+// borrowed or what they cost; the caller does. The broker may answer 404 and
+// status Inactive, which holds the entry while shares are located: it is
+// still open and can fill until it is cancelled.
+//
+// IBKR activates the stop only once the entry has filled completely, so a
+// partly filled short has no working stop.
+func (c *Connector) SubmitShortStockEntryStopForSessionGuarded(ctx context.Context, binding ConnectorSessionBinding, contract *Contract, entry *RawOrder, childID int, childRef string, stop float64, guard func() error) error {
+	if !tradingEnabled {
+		return definitelyUnsent(ErrTradingDisabled)
+	}
+	return c.submitStockEntryStop(ctx, binding, nil, "SELL", contract, entry, childID, childRef, stop, guard)
+}
+
+// SubmitPaperShortStockEntryStopForSessionGuarded applies the ordinary paper
+// gate to a short entry and its stop.
+func (c *Connector) SubmitPaperShortStockEntryStopForSessionGuarded(ctx context.Context, binding ConnectorSessionBinding, gate PaperOrderGate, contract *Contract, entry *RawOrder, childID int, childRef string, stop float64, guard func() error) error {
+	if err := gate.validate(); err != nil {
+		return definitelyUnsent(err)
+	}
+	return c.submitStockEntryStop(ctx, binding, &gate, "SELL", contract, entry, childID, childRef, stop, guard)
 }
 
 // SubmitPaperStockEntryStopForSessionGuarded applies the ordinary paper gate
@@ -28,13 +54,14 @@ func (c *Connector) SubmitPaperStockEntryStopForSessionGuarded(ctx context.Conte
 	if err := gate.validate(); err != nil {
 		return definitelyUnsent(err)
 	}
-	return c.submitStockEntryStop(ctx, binding, &gate, contract, entry, childID, childRef, stop, guard)
+	return c.submitStockEntryStop(ctx, binding, &gate, "BUY", contract, entry, childID, childRef, stop, guard)
 }
 
-// submitStockEntryStop sends the entry and its stop as one frame group. Every
+// submitStockEntryStop sends the entry, on the side the caller's method
+// names, and its stop on the other side as one frame group. Every
 // refusal before the first byte is definitely unsent and leaves no order ID,
 // reference or tracked order behind.
-func (c *Connector) submitStockEntryStop(ctx context.Context, binding ConnectorSessionBinding, gate *PaperOrderGate, contract *Contract, entry *RawOrder, childID int, childRef string, stop float64, guard func() error) error {
+func (c *Connector) submitStockEntryStop(ctx context.Context, binding ConnectorSessionBinding, gate *PaperOrderGate, side string, contract *Contract, entry *RawOrder, childID int, childRef string, stop float64, guard func() error) error {
 	if c == nil || ctx == nil || contract == nil || entry == nil {
 		return definitelyUnsent(fmt.Errorf("stock entry and stop require an exact session, contract and entry"))
 	}
@@ -47,7 +74,7 @@ func (c *Connector) submitStockEntryStop(ctx context.Context, binding ConnectorS
 	if down, _ := c.backendConnectivityDown(); down {
 		return definitelyUnsent(fmt.Errorf("broker backend connectivity unavailable"))
 	}
-	if !validStockEntryStopTerms(contract, entry, childID, childRef, stop) {
+	if !validStockEntryStopTerms(side, contract, entry, childID, childRef, stop) {
 		return definitelyUnsent(fmt.Errorf("invalid stock entry and attached stop terms"))
 	}
 	conn := binding.connection
@@ -60,7 +87,11 @@ func (c *Connector) submitStockEntryStop(ctx context.Context, binding ConnectorS
 	parent := rawIBKROrder(contract, entry)
 	parent.Transmit = false
 	parent.WhatIf = false
-	child := rawIBKROrder(contract, &RawOrder{OrderID: childID, ClientID: entry.ClientID, Account: entry.Account, OrderRef: childRef, Action: "SELL", TotalQty: entry.TotalQty, OrderType: "STP", AuxPrice: stop, TIF: "GTC", TriggerMethod: 2, OpenClose: "C"})
+	exit := "SELL"
+	if side == "SELL" {
+		exit = "BUY"
+	}
+	child := rawIBKROrder(contract, &RawOrder{OrderID: childID, ClientID: entry.ClientID, Account: entry.Account, OrderRef: childRef, Action: exit, TotalQty: entry.TotalQty, OrderType: "STP", AuxPrice: stop, TIF: "GTC", TriggerMethod: 2, OpenClose: "C"})
 	child.ParentID = entry.OrderID
 	child.Transmit = true
 	orders := []*IBKROrder{parent, child}
@@ -90,16 +121,18 @@ func (c *Connector) submitStockEntryStop(ctx context.Context, binding ConnectorS
 	return err
 }
 
-// validStockEntryStopTerms admits only a plain regular-session limit buy of a
-// stock for the day, with a stop below its limit, and distinct IDs and
-// references for the two orders.
-func validStockEntryStopTerms(contract *Contract, entry *RawOrder, childID int, childRef string, stop float64) bool {
+// validStockEntryStopTerms admits only a plain regular-session limit order of
+// a stock for the day on the given side, with a stop on the losing side of
+// its limit (below a buy, above a sale), and distinct IDs and references for
+// the two orders.
+func validStockEntryStopTerms(side string, contract *Contract, entry *RawOrder, childID int, childRef string, stop float64) bool {
 	plainEntry := contract.ConID > 0 && contract.SecType == "STK" && len(contract.ComboLegs) == 0 &&
-		entry.Action == "BUY" && entry.OrderType == "LMT" && entry.TIF == "DAY" && entry.TotalQty >= 1 && entry.TotalQty <= 1000000 &&
+		entry.Action == side && entry.OrderType == "LMT" && entry.TIF == "DAY" && entry.TotalQty >= 1 && entry.TotalQty <= 1000000 &&
 		entry.Changes == nil && entry.OcaGroup == "" && entry.OcaType == 0 && !entry.OutsideRth && entry.Account != ""
 	distinct := entry.OrderID > 0 && childID > entry.OrderID &&
 		strings.TrimSpace(entry.OrderRef) != "" && strings.TrimSpace(childRef) != "" && childRef != entry.OrderRef
-	return plainEntry && distinct && isPositiveFiniteStockPrice(entry.LmtPrice) && isPositiveFiniteStockPrice(stop) && stop < entry.LmtPrice
+	losing := side == "BUY" && stop < entry.LmtPrice || side == "SELL" && stop > entry.LmtPrice
+	return plainEntry && distinct && isPositiveFiniteStockPrice(entry.LmtPrice) && isPositiveFiniteStockPrice(stop) && losing
 }
 
 // encodeStockEntryStop validates each order, its text and, for a paper order,

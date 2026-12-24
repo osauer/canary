@@ -137,7 +137,7 @@ var hkSpreadTable = [][2]float64{{0, 0.001}, {0.25, 0.005}, {0.5, 0.01}, {10, 0.
 func (s *Server) refuseReuse(id int) (refusal, bool) {
 	prior, ok := s.order(id)
 	switch {
-	case !ok, prior.Working(), prior.Status == "Untransmitted":
+	case !ok, prior.open():
 		return refusal{}, false
 	case prior.Status == "Filled":
 		return refusal{codeModifyFilled, "Can't modify a filled order."}, true
@@ -189,11 +189,11 @@ func (ss *session) cancel(orderID int) {
 		// Asked again while held: the broker repeats where it stands.
 		ss.send(orderStatusFrame(o, 0))
 		return
-	case !o.Working() && o.Status != "Untransmitted":
+	case !o.open():
 		ss.fail(orderID, codeCancelNotPossible, fmt.Sprintf("OrderId %d that needs to be cancelled cannot be cancelled, state: %s.", orderID, o.Status))
 		return
 	}
-	if f, faulted := s.takeCancelFault(); faulted && o.Status != "Untransmitted" {
+	if f, faulted := s.takeCancelFault(); faulted && o.Working() {
 		switch f.Kind {
 		case FaultCancelPending:
 			s.setStatus(orderID, "PendingCancel")
@@ -217,6 +217,9 @@ func (ss *session) cancel(orderID int) {
 	}
 	ss.send(orderStatusFrame(ended, 0))
 	ss.fail(orderID, codeCancelled, "Order Canceled - reason:")
+	if s.childOnCancel == ChildCancelled {
+		s.endChildren(orderID)
+	}
 }
 
 // ConfirmCancel ends an order held in PendingCancel (FaultCancelPending):
@@ -234,6 +237,9 @@ func (s *Server) ConfirmCancel(orderID int) error {
 	if ss := s.sessionFor(ended.ClientID); ss != nil {
 		ss.send(orderStatusFrame(ended, 0))
 		ss.fail(orderID, codeCancelled, "Order Canceled - reason:")
+	}
+	if s.childOnCancel == ChildCancelled {
+		s.endChildren(orderID)
 	}
 	return nil
 }

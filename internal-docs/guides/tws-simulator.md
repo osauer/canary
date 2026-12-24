@@ -239,6 +239,29 @@ calendar:
   `HeldOrders` lists what waits untransmitted, which no client read reports
   ([order staging](../design/order-staging.md)).
 
+### Short stock and margin
+
+A sale larger than the holding opens a short. `Book.SetBorrow` says what the
+broker can lend of a stock; without it, the stock reports no borrow data and
+shorts unchecked.
+
+- `Borrow.Shares` answers generic tick 236. A short larger than it is held:
+  error 404, status `Inactive` with `whyHeld` "locate". The order is still open
+  and fills once `d.sim.LocateShares` finds enough. A client that reads
+  `Inactive` as ended loses track of it.
+- `Borrow.FeeRate` is served as `FEE_RATE` history.
+- `Borrow.NotShortable` refuses the short with 201, on WhatIf and on place.
+- An attached stop works only once its entry has filled whole.
+  `Options.ChildOnParentCancel` chooses whether a cancelled entry takes its
+  stop with it. IBKR does not document it, so prove a client under both.
+- An order that would raise the initial margin above the account's equity is
+  refused with 201. One that lowers the margin never is.
+
+The daemon opens no shorts. `twssim_library_short_trading_test.go` drives
+`pkg/ibkr` alone: the entry with its stop, a cancelled and a partly filled
+entry, a cover, the borrow read and the margin check. No short sale, BUY stop
+or BUY trail has been sent live, so each is `proof pending: first live order`.
+
 ## The simulated clock
 
 A simulated daemon's executor reads `marketcal.SimulatedNow`: the wall clock

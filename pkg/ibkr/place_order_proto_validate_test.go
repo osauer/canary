@@ -117,11 +117,16 @@ func TestPlaceOrderProtoRefusesOrdersOutsideTheSlice(t *testing.T) {
 	}
 }
 
-// A fixed stop is admitted only as the attached, regular-session, GTC,
-// SELL stock child the stock-entry-stop path builds.
+// A fixed stop is admitted only as the attached, regular-session, GTC stock
+// child the stock-entry-stop path builds, on either side.
 func TestPlaceOrderProtoAttachedStopShape(t *testing.T) {
 	if _, err := encodePlaceOrderProtoBody(ordTAttachedStop(77)); err != nil {
 		t.Fatalf("attached stop refused: %v", err)
+	}
+	cover := ordTAttachedStop(77)
+	cover.Action = "BUY"
+	if _, err := encodePlaceOrderProtoBody(cover); err != nil {
+		t.Fatalf("attached stop of a short refused: %v", err)
 	}
 	whatIfOnly := ordTAttachedStop(77)
 	whatIfOnly.Transmit, whatIfOnly.WhatIf = false, true
@@ -131,7 +136,7 @@ func TestPlaceOrderProtoAttachedStopShape(t *testing.T) {
 	for name, f := range map[string]func(o *IBKROrder){
 		"option":                 func(o *IBKROrder) { o.SecType = "OPT" },
 		"no parent":              func(o *IBKROrder) { o.ParentID = 0 },
-		"buy":                    func(o *IBKROrder) { o.Action = "BUY" },
+		"buy without a parent":   func(o *IBKROrder) { o.Action, o.ParentID = "BUY", 0 },
 		"day":                    func(o *IBKROrder) { o.TIF = "DAY" },
 		"trigger default":        func(o *IBKROrder) { o.TriggerMethod = 0 },
 		"trigger last":           func(o *IBKROrder) { o.TriggerMethod = 1 },
