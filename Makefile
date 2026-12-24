@@ -282,10 +282,12 @@ TEST_MAKEFLAGS = $(if $(filter 0,$(MAKELEVEL)),-j$(TEST_JOBS),)
 # and passes its exit status through unchanged.
 LEG = ./scripts/timed-leg.sh
 
-# One full gate at a time on this machine, from any worktree: check, test
-# and test-sim take scripts/with-gate-lock.sh around their heavy part, and a
-# second gate waits for the first (two gates side by side failed timed
-# scenarios at load 31 on 14 cores).
+# One gate at a time on this machine, from any worktree: check, check-fast,
+# test, test-sim and the release's local steps take scripts/with-gate-lock.sh,
+# and a second gate waits for the first (two gates side by side failed timed
+# scenarios at load 31 on 14 cores). A gate holds the lock from its first leg
+# to its last, simulator tier included, so none starts between two of its
+# steps. The release lets go while it waits for hosted CI.
 
 # The daemon legs come first: they are the longest, and make starts
 # prerequisites in order as job slots free. The timing summary prints on
@@ -299,9 +301,9 @@ LEG = ./scripts/timed-leg.sh
 # waits for, and by hand before deleting a safety test (AGENTS.md).
 test: ## Full gate: check + render + pkg, support, and daemon/integration tests (-race), overlapped
 	@start=$$(date +%s); timing=$$(mktemp "$${TMPDIR:-/tmp}/canary-gate-timing.XXXXXX") || exit 1; \
-	GATE_TIMING_FILE="$$timing" ./scripts/with-gate-lock.sh test $(MAKE) $(TEST_MAKEFLAGS) test-daemon check app-render-check test-pkg test-support store-compat-check \
-		CHECK_DEPS='$(filter-out $(CHECK_TEST_LEGS),$(CHECK_DEPS))' CHECK_SIM=0 && \
-	GATE_TIMING_FILE="$$timing" $(MAKE) test-sim-scoped; \
+	GATE_TIMING_FILE="$$timing" ./scripts/with-gate-lock.sh test sh -c '$(MAKE) $(TEST_MAKEFLAGS) test-daemon check app-render-check test-pkg test-support store-compat-check \
+		CHECK_DEPS="$(filter-out $(CHECK_TEST_LEGS),$(CHECK_DEPS))" CHECK_SIM=0 && \
+		$(MAKE) test-sim-scoped'; \
 	status=$$?; $(LEG) --summary "$$timing" "$$start"; rm -f "$$timing"; exit $$status
 	$(call gate-stamp,test)
 
@@ -368,19 +370,18 @@ CI_ONLY_TARGETS = app-render-check regression-spine-check futu-proto-regen listi
 CHECK_DEPS ?= plugin-check parity-check $(CHECK_TEST_LEGS)
 CHECK_JOBS ?= 8
 CHECK_TARGETS = $(CHECK_DEPS) ci-gate-scope-check hook-version-check registry-version-check agent-config-check regression-spine-contract-check go-dependencies-check broker-reach-check deadcode-check futu-proto-check modernize-check docs-check docs-html-check changelog-check account-data-check release-packaging-check app-check remote-relay-check npm-mcp-check gofmt-check vet-check staticcheck-check govulncheck-check
-CHECK_TARGETS += plugin-listing-check test-sim-scope-check consumer-listing-check tracked-media-check
+CHECK_TARGETS += plugin-listing-check test-sim-scope-check gate-lock-check consumer-listing-check tracked-media-check
 CHECK_MAKEFLAGS = $(if $(filter 0,$(MAKELEVEL)),-j$(CHECK_JOBS),)
 check: ## agent config/hooks + Go docs/format/vet/staticcheck/vulns + modernize/plugin/parity/docs/changelog/account/app checks + CI's Go test legs, then the simulator tier when the order path changed (binding pre-commit gate)
-	./scripts/with-gate-lock.sh check $(LEG) check $(MAKE) $(CHECK_MAKEFLAGS) $(CHECK_TARGETS)
-	@# After the parallel legs, not among them: the tier's 32 daemons would
-	@# share the cores with the race legs and the scenarios' waits are timed.
-	@# `make test` runs check beside its own legs, so it sets CHECK_SIM=0
-	@# and runs the tier itself once they are done.
-	$(if $(filter 0,$(CHECK_SIM)),,$(MAKE) test-sim-scoped)
+	@# The simulator tier comes after the parallel legs, not among them: its
+	@# 32 daemons would share the cores with the race legs and the scenarios'
+	@# waits are timed. `make test` runs check beside its own legs, so it sets
+	@# CHECK_SIM=0 and runs the tier itself once they are done.
+	./scripts/with-gate-lock.sh check sh -c '$(LEG) check $(MAKE) $(CHECK_MAKEFLAGS) $(CHECK_TARGETS)$(if $(filter 0,$(CHECK_SIM)),, && $(MAKE) test-sim-scoped)'
 	$(call gate-stamp,check)
 
 check-fast: ## Fast inner-loop Go gate: gofmt + vet + staticcheck + cached non-daemon tests (use make check before commit)
-	$(LEG) check-fast $(MAKE) $(CHECK_MAKEFLAGS) gofmt-check vet-check staticcheck-check test-internal test-pkg test-support
+	./scripts/with-gate-lock.sh check-fast $(LEG) check-fast $(MAKE) $(CHECK_MAKEFLAGS) gofmt-check vet-check staticcheck-check test-internal test-pkg test-support
 
 # The vendored OpenD definitions and the Go generated from them. The check binds
 # files to pkg/futu/internal/pb/MANIFEST without protoc; only the regeneration
@@ -813,6 +814,9 @@ test-sim-scoped: ## Run the simulator tier when the change since local main touc
 	else \
 		echo "test-sim-scoped: no order-path file changed since local main; the simulator tier did not run"; \
 	fi
+
+gate-lock-check: ## Two gates never overlap, and check and check-fast hold the lock for all their steps
+	@./scripts/with-gate-lock_test.sh
 
 test-sim-scope-check: ## Every file that sends the broker an order, cancel, staging or WhatIf is in the simulator tier's scope
 	@./scripts/test-sim-scope.sh check
@@ -1518,6 +1522,34 @@ _release-resume-run:
 
 # Internal: release pipeline body; runs inside the worktree created by
 # `make release`. Deliberately not advertised in `make help`.
+# The release's checks before the push; _release-run holds the gate lock around
+# all of them.
+_release-local-gates:
+	@# Hosted exact-SHA CI owns the complete check and test matrix. Its static
+	@# contract pins every required command, so do not repeat that full work
+	@# locally here. Plugin validation remains local because hosted CI
+	@# intentionally has no Claude CLI.
+	$(MAKE) plugin-check
+	@# The npm launcher downloads the release its own version names; hosted
+	@# CI refuses a package version that differs from the plugin stamp.
+	$(MAKE) npm-mcp-check
+	@# Hosted CI mutates this commit with every spine patch; one that no
+	@# longer applies fails there, so it is refused here first.
+	$(MAKE) regression-spine-contract-check
+	@# Fast static lint & docs parity before pushing HEAD to origin/$(MAIN_BRANCH):
+	@# catches formatting, vet, staticcheck, modernize, docs, dependency, seam,
+	@# protobuf, changelog, and HTML link regressions in ~30s locally instead of
+	@# waiting 10+ minutes on hosted CI. docs-html-check writes into a temp dir so
+	@# dist/ stays untouched for build-release-artifacts.sh.
+	$(MAKE) -j$(CHECK_JOBS) gofmt-check vet-check staticcheck-check modernize-check docs-check go-dependencies-check broker-reach-check futu-proto-check ci-gate-scope-check changelog-check test-sim-scope-check
+	@tmp_pages=$$(mktemp -d "$${TMPDIR:-/tmp}/canary-release-pages.XXXXXX") || exit 1; \
+	trap 'rm -rf "$$tmp_pages"' EXIT HUP INT TERM; \
+	$(MAKE) docs-html-check PAGES_DIST_DIR="$$tmp_pages"
+	@# The simulator tier drives the real daemon's order path against a
+	@# simulated TWS on loopback (no broker, no network); hosted CI does not
+	@# run it, so a tag never ships an order path it has not driven.
+	$(MAKE) test-sim
+
 _release-run:
 	$(call release-guard,$@)
 	@if [ "$(MAKELEVEL)" -lt 1 ] || [ "$(RELEASE_PIPELINE_ENTRY)" != "release" ]; then \
@@ -1564,30 +1596,8 @@ _release-run:
 		git status --short >&2; \
 		exit 1; \
 	fi
-	@# Hosted exact-SHA CI owns the complete check and test matrix. Its static
-	@# contract pins every required command, so do not repeat that full work
-	@# locally here. Plugin validation remains local because hosted CI
-	@# intentionally has no Claude CLI.
-	$(MAKE) plugin-check
-	@# The npm launcher downloads the release its own version names; hosted
-	@# CI refuses a package version that differs from the plugin stamp.
-	$(MAKE) npm-mcp-check
-	@# Hosted CI mutates this commit with every spine patch; one that no
-	@# longer applies fails there, so it is refused here first.
-	$(MAKE) regression-spine-contract-check
-	@# Fast static lint & docs parity before pushing HEAD to origin/$(MAIN_BRANCH):
-	@# catches formatting, vet, staticcheck, modernize, docs, dependency, seam,
-	@# protobuf, changelog, and HTML link regressions in ~30s locally instead of
-	@# waiting 10+ minutes on hosted CI. docs-html-check writes into a temp dir so
-	@# dist/ stays untouched for build-release-artifacts.sh.
-	$(MAKE) -j$(CHECK_JOBS) gofmt-check vet-check staticcheck-check modernize-check docs-check go-dependencies-check broker-reach-check futu-proto-check ci-gate-scope-check changelog-check test-sim-scope-check
-	@tmp_pages=$$(mktemp -d "$${TMPDIR:-/tmp}/canary-release-pages.XXXXXX") || exit 1; \
-	trap 'rm -rf "$$tmp_pages"' EXIT HUP INT TERM; \
-	$(MAKE) docs-html-check PAGES_DIST_DIR="$$tmp_pages"
-	@# The simulator tier drives the real daemon's order path against a
-	@# simulated TWS on loopback (no broker, no network); hosted CI does not
-	@# run it, so a tag never ships an order path it has not driven.
-	$(MAKE) test-sim
+	@# Under the gate lock as one step, so no other gate starts between them.
+	./scripts/with-gate-lock.sh release $(MAKE) _release-local-gates
 	@# Land the release commit before anything expensive: the release ships
 	@# exactly this commit, and origin/$(MAIN_BRANCH) must carry it. The push
 	@# starts hosted CI, which runs while the store check and build do. Plain
@@ -1599,7 +1609,7 @@ _release-run:
 	@# simulator; see store-compat-check). The baseline is set empty here so
 	@# neither the environment nor the command line can name another: it is
 	@# the previous release.
-	$(MAKE) store-compat-check STORE_COMPAT_PREVIOUS=
+	./scripts/with-gate-lock.sh release $(MAKE) store-compat-check STORE_COMPAT_PREVIOUS=
 	@# No paper-session gate runs here. Both the place/ack/cancel round-trip
 	@# and the read-only WhatIf preflight were removed: each demanded a paper TWS login and a human dialog
 	@# click on every cut. The release no longer touches the order path at
