@@ -37,8 +37,8 @@ import (
 	trdupdateorderfill "github.com/osauer/canary/v5/pkg/futu/internal/pb/trd_updateorderfill"
 )
 
-// wireTime is OpenD's time string; the simulator writes trade times in UTC and
-// candle times in the market's own zone.
+// wireTime is OpenD's time string; the simulator writes trade times in UTC, and
+// reads trade filters and writes candle times in the market's own zone.
 const wireTime = "2006-01-02 15:04:05"
 
 var quoteMarkets = map[string]qotcommon.QotMarket{
@@ -237,7 +237,7 @@ func (s *Server) answerRead(conn *simConn, frame futu.Frame) proto.Message {
 		if refusal := s.admitFor(frame.ProtoID, header.GetAccID()); refusal != nil {
 			return refusal
 		}
-		from, to := filterWindow(req.GetC2S().GetFilterConditions())
+		from, to := filterWindow(header, req.GetC2S().GetFilterConditions())
 		return &trdgethistoryorderlist.Response{RetType: ok(), S2C: &trdgethistoryorderlist.S2C{Header: header, OrderList: s.orderRows(header, from, to)}}
 	case futu.ProtoTrdGetHistoryFillList:
 		var req trdgethistoryorderfilllist.Request
@@ -251,7 +251,7 @@ func (s *Server) answerRead(conn *simConn, frame futu.Frame) proto.Message {
 		if refusal := s.admitFor(frame.ProtoID, header.GetAccID()); refusal != nil {
 			return refusal
 		}
-		from, to := filterWindow(req.GetC2S().GetFilterConditions())
+		from, to := filterWindow(header, req.GetC2S().GetFilterConditions())
 		return &trdgethistoryorderfilllist.Response{RetType: ok(), S2C: &trdgethistoryorderfilllist.S2C{Header: header, OrderFillList: s.fillRows(header, from, to)}}
 	case futu.ProtoTrdGetMaxTrdQtys:
 		var req trdgetmaxtrdqtys.Request
@@ -690,9 +690,17 @@ func (s *Server) answerPositions(c2s *trdgetpositionlist.C2S) proto.Message {
 	return &trdgetpositionlist.Response{RetType: ok(), S2C: &trdgetpositionlist.S2C{Header: header, PositionList: rows}}
 }
 
-func filterWindow(filter *trdcommon.TrdFilterConditions) (from, to time.Time) {
-	from, _ = time.Parse(wireTime, filter.GetBeginTime())
-	to, _ = time.Parse(wireTime, filter.GetEndTime())
+// filterWindow reads a trade filter's bounds in the clock time of the header's
+// market, as the client writes them; an empty bound is zero.
+func filterWindow(header *trdcommon.TrdHeader, filter *trdcommon.TrdFilterConditions) (from, to time.Time) {
+	loc := time.UTC
+	for market, table := range sessionTables {
+		if int32(tradeMarket(market)) == header.GetTrdMarket() {
+			loc = zone(table.zone)
+		}
+	}
+	from, _ = time.ParseInLocation(wireTime, filter.GetBeginTime(), loc)
+	to, _ = time.ParseInLocation(wireTime, filter.GetEndTime(), loc)
 	return from, to
 }
 

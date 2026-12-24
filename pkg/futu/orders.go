@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	_ "time/tzdata" // a history window resolves its markets' zones without the host's database
 
 	"google.golang.org/protobuf/proto"
 
@@ -182,28 +183,81 @@ func (c *Connector) Fills(ctx context.Context, refresh bool) ([]Fill, error) {
 	return out, nil
 }
 
-func formatHistoryTime(t time.Time) string {
-	if t.IsZero() {
-		return ""
-	}
-	return t.Format(time.DateTime)
+// marketZones is the time zone of each trade market that has one. The markets
+// left out (the general futures market, crypto, event contracts) trade in no
+// single zone.
+var marketZones = map[trdcommon.TrdMarket]string{
+	trdcommon.TrdMarket_TrdMarket_HK:                  "Asia/Hong_Kong",
+	trdcommon.TrdMarket_TrdMarket_US:                  "America/New_York",
+	trdcommon.TrdMarket_TrdMarket_CN:                  "Asia/Shanghai",
+	trdcommon.TrdMarket_TrdMarket_HKCC:                "Asia/Shanghai",
+	trdcommon.TrdMarket_TrdMarket_SG:                  "Asia/Singapore",
+	trdcommon.TrdMarket_TrdMarket_AU:                  "Australia/Sydney",
+	trdcommon.TrdMarket_TrdMarket_JP:                  "Asia/Tokyo",
+	trdcommon.TrdMarket_TrdMarket_MY:                  "Asia/Kuala_Lumpur",
+	trdcommon.TrdMarket_TrdMarket_CA:                  "America/Toronto",
+	trdcommon.TrdMarket_TrdMarket_Futures_Simulate_HK: "Asia/Hong_Kong",
+	trdcommon.TrdMarket_TrdMarket_Futures_Simulate_US: "America/New_York",
+	trdcommon.TrdMarket_TrdMarket_Futures_Simulate_SG: "Asia/Singapore",
+	trdcommon.TrdMarket_TrdMarket_Futures_Simulate_JP: "Asia/Tokyo",
+	trdcommon.TrdMarket_TrdMarket_HK_Fund:             "Asia/Hong_Kong",
+	trdcommon.TrdMarket_TrdMarket_US_Fund:             "America/New_York",
+	trdcommon.TrdMarket_TrdMarket_SG_Fund:             "Asia/Singapore",
+	trdcommon.TrdMarket_TrdMarket_MY_Fund:             "Asia/Kuala_Lumpur",
+	trdcommon.TrdMarket_TrdMarket_JP_Fund:             "Asia/Tokyo",
 }
 
-// HistoryOrders reads past orders between two times across every authorised
-// market, formatting non-zero bounds in OpenD's "yyyy-MM-dd HH:mm:ss" form.
+// historyWindows is the window between two instants for each header, in the
+// clock time of the header's market. A zero bound is sent empty.
+func historyWindows(headers []*trdcommon.TrdHeader, from, to time.Time) ([]*trdcommon.TrdFilterConditions, error) {
+	out := make([]*trdcommon.TrdFilterConditions, 0, len(headers))
+	for _, header := range headers {
+		zone := time.UTC
+		if !from.IsZero() || !to.IsZero() {
+			market := trdcommon.TrdMarket(header.GetTrdMarket())
+			name, ok := marketZones[market]
+			if !ok {
+				return nil, fmt.Errorf("opend history: market %s has no known time zone for a time window", strings.TrimPrefix(market.String(), "TrdMarket_"))
+			}
+			var err error
+			if zone, err = time.LoadLocation(name); err != nil {
+				return nil, fmt.Errorf("opend history: %w", err)
+			}
+		}
+		clock := func(t time.Time) *string {
+			if t.IsZero() {
+				return new("")
+			}
+			return new(t.In(zone).Format(time.DateTime))
+		}
+		out = append(out, &trdcommon.TrdFilterConditions{BeginTime: clock(from), EndTime: clock(to)})
+	}
+	return out, nil
+}
+
+// HistoryOrders reads past orders between two instants across every authorised
+// market. The zone a bound carries does not matter: each market is asked in its
+// own local time. That is how OpenD reads the times of historical bars; its
+// protocol definitions give the format of a trade filter's times but not their
+// zone, so for orders and fills it is an assumption. A zero bound is sent
+// empty. With a bound, an account authorised for a market without a zone of its
+// own (futures, crypto, event contracts) is refused before anything is sent.
 func (c *Connector) HistoryOrders(ctx context.Context, from, to time.Time) ([]Order, error) {
 	conn, headers, err := c.tradeHeaders()
 	if err != nil {
 		return nil, err
 	}
-	beginStr, endStr := formatHistoryTime(from), formatHistoryTime(to)
+	windows, err := historyWindows(headers, from, to)
+	if err != nil {
+		return nil, err
+	}
 	var out []Order
 	seen := make(map[uint64]bool)
-	for _, header := range headers {
+	for i, header := range headers {
 		var resp trdgethistoryorderlist.Response
 		req := &trdgethistoryorderlist.Request{C2S: &trdgethistoryorderlist.C2S{
 			Header:           header,
-			FilterConditions: &trdcommon.TrdFilterConditions{BeginTime: new(beginStr), EndTime: new(endStr)},
+			FilterConditions: windows[i],
 		}}
 		if err := conn.request(ctx, ProtoTrdGetHistoryOrderList, req, &resp); err != nil {
 			return nil, err
@@ -218,21 +272,24 @@ func (c *Connector) HistoryOrders(ctx context.Context, from, to time.Time) ([]Or
 	return out, nil
 }
 
-// HistoryFills reads past fills between two times, as [Connector.HistoryOrders]
-// does orders.
+// HistoryFills reads past fills between two instants, as
+// [Connector.HistoryOrders] does orders.
 func (c *Connector) HistoryFills(ctx context.Context, from, to time.Time) ([]Fill, error) {
 	conn, headers, err := c.tradeHeaders()
 	if err != nil {
 		return nil, err
 	}
-	beginStr, endStr := formatHistoryTime(from), formatHistoryTime(to)
+	windows, err := historyWindows(headers, from, to)
+	if err != nil {
+		return nil, err
+	}
 	var out []Fill
 	seen := make(map[uint64]bool)
-	for _, header := range headers {
+	for i, header := range headers {
 		var resp trdgethistoryorderfilllist.Response
 		req := &trdgethistoryorderfilllist.Request{C2S: &trdgethistoryorderfilllist.C2S{
 			Header:           header,
-			FilterConditions: &trdcommon.TrdFilterConditions{BeginTime: new(beginStr), EndTime: new(endStr)},
+			FilterConditions: windows[i],
 		}}
 		if err := conn.request(ctx, ProtoTrdGetHistoryFillList, req, &resp); err != nil {
 			return nil, err
