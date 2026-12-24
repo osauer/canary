@@ -33,6 +33,9 @@ type twsControlGateway struct {
 	silentAck  bool // accept cancel and place frames and never answer
 	startup    bool // download the orders at connect, before nextValidId
 	refuseCode int  // answer cancel and place with this broker error
+	accounts   string
+	noAccounts bool   // never send managedAccounts
+	atBind     string // the account list sent again while the bind is answered
 	clients    []int
 	binds      int
 	cancels    []int
@@ -58,7 +61,7 @@ func startTWSControlGateway(t *testing.T, orders ...twsGatewayOrder) *twsControl
 	if err != nil {
 		t.Fatal(err)
 	}
-	g := &twsControlGateway{ln: ln, orders: orders, nextID: 7}
+	g := &twsControlGateway{ln: ln, orders: orders, nextID: 7, accounts: "DU1234567"}
 	go func() {
 		for {
 			c, err := ln.Accept()
@@ -133,6 +136,7 @@ func (g *twsControlGateway) serve(c net.Conn) {
 	g.mu.Lock()
 	g.clients = append(g.clients, clientID)
 	busy, startup := g.slotBusy, g.startup
+	accounts, noAccounts := g.accounts, g.noAccounts
 	downloaded := append([]twsGatewayOrder(nil), g.orders...)
 	g.mu.Unlock()
 	if busy {
@@ -147,7 +151,9 @@ func (g *twsControlGateway) serve(c net.Conn) {
 		s.write(twsGatewayFrame(msgOpenOrderEnd, "1"))
 	}
 	s.write(twsGatewayFrame(msgNextValidID, "1", "100"))
-	s.write(twsGatewayFrame(msgManagedAccts, "1", "DU1234567"))
+	if !noAccounts {
+		s.write(twsGatewayFrame(msgManagedAccts, "1", accounts))
+	}
 	for {
 		frame, err := twsGatewayReadFrame(r)
 		if err != nil || len(frame) < 4 {
@@ -196,8 +202,11 @@ func (g *twsControlGateway) answerBind(s *twsGatewaySession) {
 		}
 	}
 	orders := append([]twsGatewayOrder(nil), g.orders...)
-	silent := g.silentBind
+	silent, atBind := g.silentBind, g.atBind
 	g.mu.Unlock()
+	if atBind != "" {
+		s.write(twsGatewayFrame(msgManagedAccts, "1", atBind))
+	}
 	for _, o := range orders {
 		s.write(twsGatewayOpenOrder(o, 0))
 		s.write(twsGatewayOrderStatus(o))
@@ -568,6 +577,76 @@ func TestTWSOrderControlRefusesACancelledContext(t *testing.T) {
 	receipt, err := RunTWSOrderControl(ctx, g.config(), TWSOrderControlCancel, twsControlTestTarget(), TWSOrderControlReplacement{})
 	if !errors.Is(err, ErrTWSOrderControlGate) || receipt.Outcome != TWSOrderControlRefused {
 		t.Fatalf("err=%v outcome=%s, want a gate refusal", err, receipt.Outcome)
+	}
+}
+
+// Paper mode acts only on a login the broker reports as paper. The check
+// follows the handshake, so a refusal has not even bound the manual orders.
+func TestTWSOrderControlPaperModeRefusesALoginThatIsNotPaper(t *testing.T) {
+	for _, tc := range []struct {
+		name, accounts string
+		withheld       bool
+	}{
+		{name: "live login", accounts: "U1234567"},
+		{name: "paper and live", accounts: "DU1234567,U1234567"},
+		{name: "another paper login", accounts: "DU7654321"},
+		{name: "accounts not named", accounts: ""},
+		{name: "accounts never listed", withheld: true},
+	} {
+		for _, action := range []string{TWSOrderControlCancel, TWSOrderControlModify} {
+			t.Run(tc.name+"/"+action, func(t *testing.T) {
+				g := startTWSControlGateway(t, twsControlTestOrder())
+				g.mu.Lock()
+				g.accounts, g.noAccounts = tc.accounts, tc.withheld
+				g.mu.Unlock()
+				receipt, err := RunTWSOrderControl(t.Context(), g.config(), action, twsControlTestTarget(), TWSOrderControlReplacement{Quantity: 60, LimitPrice: 149})
+				if !errors.Is(err, ErrTWSOrderControlGate) || receipt.Outcome != TWSOrderControlRefused {
+					t.Fatalf("err=%v outcome=%s, want a gate refusal", err, receipt.Outcome)
+				}
+				clients, binds, cancels, places := g.snapshot()
+				if len(clients) != 1 || binds != 0 || len(cancels) != 0 || len(places) != 0 {
+					t.Fatalf("gateway saw clients=%v binds=%d cancels=%v places=%d, want a handshake and nothing else", clients, binds, cancels, len(places))
+				}
+			})
+		}
+	}
+}
+
+// The login is proved again at the action's own write: a live account listed
+// while the orders were being bound stops the cancel and the modify.
+func TestTWSOrderControlPaperModeProvesTheLoginAtTheWrite(t *testing.T) {
+	for _, action := range []string{TWSOrderControlCancel, TWSOrderControlModify} {
+		t.Run(action, func(t *testing.T) {
+			g := startTWSControlGateway(t, twsControlTestOrder())
+			g.mu.Lock()
+			g.atBind = "DU1234567,U1234567"
+			g.mu.Unlock()
+			receipt, err := RunTWSOrderControl(t.Context(), g.config(), action, twsControlTestTarget(), TWSOrderControlReplacement{Quantity: 60, LimitPrice: 149})
+			if !errors.Is(err, ErrTWSOrderControlGate) || receipt.Outcome != TWSOrderControlRefused {
+				t.Fatalf("err=%v outcome=%s, want a gate refusal", err, receipt.Outcome)
+			}
+			if _, binds, cancels, places := g.snapshot(); binds != 1 || len(cancels) != 0 || len(places) != 0 {
+				t.Fatalf("gateway saw binds=%d cancels=%v places=%d, want the bind alone", binds, cancels, len(places))
+			}
+		})
+	}
+}
+
+// A paper modify carries the bound order's account, so an order of another
+// account of the login is refused; the list alone cannot tell them apart.
+func TestTWSOrderControlPaperModifyStaysInItsAccount(t *testing.T) {
+	g := startTWSControlGateway(t, twsControlTestOrder()) // bound to DU1234567
+	g.mu.Lock()
+	g.accounts = "DU1234567,DU7654321"
+	g.mu.Unlock()
+	cfg := g.config()
+	cfg.Account = "DU7654321"
+	receipt, err := RunTWSOrderControl(t.Context(), cfg, TWSOrderControlModify, twsControlTestTarget(), TWSOrderControlReplacement{Quantity: 60, LimitPrice: 149})
+	if !errors.Is(err, ErrTWSOrderControlGate) || receipt.Outcome != TWSOrderControlRefused {
+		t.Fatalf("err=%v outcome=%s, want a gate refusal", err, receipt.Outcome)
+	}
+	if _, _, _, places := g.snapshot(); len(places) != 0 {
+		t.Fatalf("gateway saw %d placements, want none", len(places))
 	}
 }
 

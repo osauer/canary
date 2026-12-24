@@ -6,21 +6,33 @@ package ibkr
 import (
 	"fmt"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 )
 
 const paperOrderMode = "paper"
 
-// PaperOrderGate identifies the paper account and connection coordinates that
-// the narrow paper-order wrappers validate before writing a frame. Mode must be
-// "paper", Account must name a concrete DU account, ClientID must be positive,
-// and Endpoint or Host and Port must identify the configured connection.
+// PaperOrderGate names the paper account and the connection that a paper
+// method may write to. Mode must be "paper", Account must name a concrete DU
+// account, ClientID must be positive, and Endpoint or Host and Port must
+// identify the configured connection.
 //
-// A valid PaperOrderGate is caller-supplied evidence, not authorization to
-// submit or cancel an order, proof of the connected broker session's identity,
-// or a broker acknowledgement. Callers remain responsible for preview, policy,
-// freeze, journaling, and reconciliation controls.
+// The gate alone proves nothing about the login, so every paper method also
+// checks the account list the broker sent on the connected session, once on
+// entry and again immediately before the first byte. It refuses, with
+// [SendDispositionDefinitelyUnsent], unless that list has arrived in this
+// session, names at least one account, names only DU accounts and includes
+// Account. A login that lists any other code is refused, an advisor's DF
+// account among them. An order is sent for Account: a single order may leave
+// its own account empty, and an order that names another account is refused. A
+// cancel carries no account, so the list is its only proof.
+//
+// The proof rests on the form of the account codes: this client reads no other
+// paper or live marker from TWS. It does not show that the account may trade,
+// and a passed gate is neither authorization to submit or cancel nor a broker
+// acknowledgement. Callers remain responsible for preview, policy, freeze,
+// journaling, and reconciliation controls.
 type PaperOrderGate struct {
 	Mode    string // Mode must equal "paper", ignoring case and surrounding space.
 	Account string // Account must be a non-aggregate account whose name starts with DU.
@@ -33,6 +45,61 @@ type PaperOrderGate struct {
 	ClientID int    // ClientID must be positive and match a nonzero configured client ID.
 }
 
+// validateSession checks the gate against the connection and the account list
+// of its session epoch.
+func (g PaperOrderGate) validateSession(c *Connection, epoch uint64) error {
+	if err := g.validateConnection(c); err != nil {
+		return err
+	}
+	return c.checkPaperLogin(g.Account, epoch)
+}
+
+// wireGuard repeats the account-list check under the transport lock, ahead of
+// next, so a login that changed while the send waited is refused.
+func (g PaperOrderGate) wireGuard(c *Connection, epoch uint64, next func() error) func() error {
+	return func() error {
+		if err := c.checkPaperLogin(g.Account, epoch); err != nil {
+			return err
+		}
+		if next != nil {
+			return next()
+		}
+		return nil
+	}
+}
+
+// bindAccount makes order an order of the gate's account.
+func (g PaperOrderGate) bindAccount(order *IBKROrder) error {
+	account := strings.TrimSpace(g.Account)
+	if named := strings.TrimSpace(order.Account); named != "" && !strings.EqualFold(named, account) {
+		return fmt.Errorf("paper order gate: the order names another account")
+	}
+	order.Account = account
+	return nil
+}
+
+// checkPaperLogin reports whether the broker's account list for the session
+// epoch proves a paper login that holds account.
+func (c *Connection) checkPaperLogin(account string, epoch uint64) error {
+	c.accountMu.RLock()
+	defer c.accountMu.RUnlock()
+	if c.accountsEpoch.Load() != epoch || c.brokerSessionEpoch.Load() != epoch {
+		return fmt.Errorf("paper order gate: the broker has not listed this session's accounts")
+	}
+	if len(c.managedAccounts) == 0 {
+		return fmt.Errorf("paper order gate: the broker listed no account for this session")
+	}
+	if c.managedAccountsOpaque || slices.ContainsFunc(c.managedAccounts, func(managed string) bool { return !paperAccount(managed) }) {
+		return fmt.Errorf("paper order gate: the login holds an account that is not a DU paper account")
+	}
+	if !slices.ContainsFunc(c.managedAccounts, func(managed string) bool { return strings.EqualFold(managed, strings.TrimSpace(account)) }) {
+		return fmt.Errorf("paper order gate: the login does not hold the gate's account")
+	}
+	return nil
+}
+
+// validateConnection checks the gate against the configured coordinates only;
+// a write needs validateSession.
 func (g PaperOrderGate) validateConnection(c *Connection) error {
 	if err := g.validate(); err != nil {
 		return err

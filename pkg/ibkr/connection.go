@@ -346,9 +346,12 @@ type Connection struct {
 	// accountMu.
 	account         string
 	managedAccounts []string
-	handshakeMu     sync.RWMutex
-	handshakeReady  chan struct{}
-	useTLS          bool
+	// managedAccountsOpaque is set when the value held an entry that is not
+	// one concrete code, which managedAccounts leaves out.
+	managedAccountsOpaque bool
+	handshakeMu           sync.RWMutex
+	handshakeReady        chan struct{}
+	useTLS                bool
 
 	// Outbound sequencing to guarantee single-writer semantics per client ID
 	transportMu     sync.Mutex
@@ -504,7 +507,8 @@ type Connection struct {
 	// startupReadBudget overrides defaultStartupReadBudget; tests shorten it.
 	startupReadBudget time.Duration
 	// accountsEpoch is the broker session epoch whose managedAccounts
-	// message has been processed.
+	// message has been processed. It is stored under accountMu, so the list
+	// and its session are read as one.
 	accountsEpoch atomic.Uint64
 
 	// errorMessageAfterInitialEpochCheck is a deterministic receipt-race test seam.
@@ -1459,6 +1463,7 @@ func (c *Connection) invalidateUnstampedObservationAuthority() {
 	c.accountMu.Lock()
 	c.account = ""
 	c.managedAccounts = nil
+	c.managedAccountsOpaque = false
 	clear(c.accountSummary)
 	c.displayAccount = ""
 	c.displayAccountValues = nil

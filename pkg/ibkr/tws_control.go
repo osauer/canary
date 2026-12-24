@@ -79,13 +79,18 @@ type TWSOrderControlConfig struct {
 	// AuthoritySession is the primary session captured by daemon admission.
 	AuthoritySession       ConnectorSessionBinding
 	authorityOutboundState uint64
+	// checkPaperLogin proves the control connection's own login in paper
+	// mode; it is nil in live mode.
+	checkPaperLogin func() error
 	// NewWireGuard creates one final-send guard and its release. The release
 	// runs after the frame write, before waiting for any broker callback.
 	NewWireGuard func() (func() error, func())
 	Host         string
 	Port         int
-	// Mode is "paper" or "live". Paper requires a DU account and is
-	// available in every build; live requires the trading build.
+	// Mode is "paper" or "live". Paper requires a DU account and a login whose
+	// accounts, as the broker lists them to the control connection, are all DU
+	// accounts and include Account; it is available in every build. Live
+	// requires the trading build.
 	Mode    string
 	Account string
 	// UseTLS and EnableTLSFallback mirror the daemon's gateway settings.
@@ -175,7 +180,7 @@ func (cfg TWSOrderControlConfig) gate() error {
 	}
 	switch strings.ToLower(strings.TrimSpace(cfg.Mode)) {
 	case paperOrderMode:
-		if !strings.HasPrefix(strings.ToUpper(account), "DU") {
+		if !paperAccount(account) {
 			return fmt.Errorf("%w: paper mode requires a DU account", ErrTWSOrderControlGate)
 		}
 	case "live":
@@ -404,6 +409,22 @@ func RunTWSOrderControl(ctx context.Context, cfg TWSOrderControlConfig, action s
 	receipt.ConnectedAt = time.Now().UTC()
 	receipt.ServerVersion = conn.ServerVersion()
 
+	paper := strings.EqualFold(strings.TrimSpace(cfg.Mode), paperOrderMode)
+	if paper {
+		// Nothing but the handshake has been sent. Every later frame proves
+		// the login again through its wire guard.
+		login := conn.BrokerSessionEpoch()
+		cfg.checkPaperLogin = func() error {
+			if err := conn.checkPaperLogin(cfg.Account, login); err != nil {
+				return fmt.Errorf("%w: %w", ErrTWSOrderControlGate, err)
+			}
+			return nil
+		}
+		if err := cfg.checkPaperLogin(); err != nil {
+			return receipt, err
+		}
+	}
+
 	bound, err := bindTWSOrders(ctx, conn, session, cfg)
 	if err != nil {
 		return receipt, err
@@ -431,6 +452,9 @@ func RunTWSOrderControl(ctx context.Context, cfg TWSOrderControlConfig, action s
 		if err != nil {
 			return receipt, err
 		}
+		if paper && !strings.EqualFold(strings.TrimSpace(modified.Account), strings.TrimSpace(cfg.Account)) {
+			return receipt, fmt.Errorf("%w: the order belongs to another account", ErrTWSOrderControlGate)
+		}
 		// The bound id is this connection's to modify: the bind proved it.
 		conn.ordersMu.Lock()
 		conn.openOrders[order.OrderID] = modified
@@ -455,6 +479,11 @@ func (cfg TWSOrderControlConfig) newWireGuard() (func() error, func()) {
 		guard, release = cfg.NewWireGuard()
 	}
 	return func() error {
+		if cfg.checkPaperLogin != nil {
+			if err := cfg.checkPaperLogin(); err != nil {
+				return err
+			}
+		}
 		if guard != nil {
 			if err := guard(); err != nil {
 				return err

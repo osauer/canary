@@ -563,15 +563,17 @@ func (c *Connection) handleCurrentInboundMessage(msgID int, fields []string, epo
 // recordManagedAccounts takes the login's account list, and marks it as
 // received in this session even when the frame names no account.
 func (c *Connection) recordManagedAccounts(fields []string, epoch uint64) {
-	c.accountsEpoch.Store(epoch)
 	acct := managedAccountsField(fields)
+	c.accountMu.Lock()
+	c.accountsEpoch.Store(epoch)
+	if acct != "" {
+		c.account = acct
+		c.managedAccounts, c.managedAccountsOpaque = parseManagedAccounts(acct)
+	}
+	c.accountMu.Unlock()
 	if acct == "" {
 		return
 	}
-	c.accountMu.Lock()
-	c.account = acct
-	c.managedAccounts = parseManagedAccounts(acct)
-	c.accountMu.Unlock()
 	// The canonical primary client logs this account-wide notice; auxiliary
 	// clients receive the same payload and would duplicate it.
 	if c.config.ClientID == 1 {

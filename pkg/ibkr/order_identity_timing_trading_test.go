@@ -382,6 +382,7 @@ func TestStatusFirstDoesNotGrantOrEraseIdentity(t *testing.T) {
 			connector.ensureHandlersRegistered(conn)
 			conn.resetOrderIDReadiness()
 			conn.observeNextValidOrderID(100)
+			announceTestAccounts(conn, gate.Account)
 			binding, _ := connector.CaptureSession()
 			body := protoAppendInt32(nil, 1, 40)
 			body = protoAppendString(body, 2, "Submitted")

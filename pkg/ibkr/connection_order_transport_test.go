@@ -140,6 +140,94 @@ func TestProtectedBrokerWireGuardRejectsQueuedAuthorityDrift(t *testing.T) {
 	}
 }
 
+// The account list is proved again at the write, for the bound session: a
+// login that stops being all paper while the send waits is refused, and so is
+// a successor session, with or without a list of its own.
+func TestPaperLoginIsProvedAtTheWrite(t *testing.T) {
+	successor := func(conn *Connection) {
+		conn.resetOrderIDReadiness()
+		conn.observeNextValidOrderIDAtEpoch(500, conn.BrokerSessionEpoch())
+	}
+	for name, change := range map[string]func(*Connection){
+		"live account joins":         func(conn *Connection) { announceTestAccounts(conn, "DU7654321,U1234567") },
+		"account leaves":             func(conn *Connection) { announceTestAccounts(conn, "DU1234567") },
+		"new session without a list": successor,
+		"new session of a live login": func(conn *Connection) {
+			successor(conn)
+			announceTestAccounts(conn, "U1234567")
+		},
+	} {
+		operations := append(protectedTransportOperations(), protectedTransportOperation{name: "entry and stop",
+			run: func(ctx context.Context, c *Connector, binding ConnectorSessionBinding, gate PaperOrderGate, guard func() error) error {
+				entry := &RawOrder{OrderID: 101, ClientID: gate.ClientID, Account: gate.Account, OrderRef: "test-entry", Action: "BUY", OrderType: "LMT", LmtPrice: 80, TotalQty: 10, TIF: "DAY"}
+				return c.SubmitPaperStockEntryStopForSessionGuarded(ctx, binding, gate, &Contract{ConID: 1, Symbol: "TEST", SecType: "STK", Exchange: "SMART", Currency: "USD"}, entry, 102, "test-stop", 76, guard)
+			}})
+		for _, operation := range operations {
+			if operation.name == "exercise" {
+				continue // has no paper form
+			}
+			t.Run(name+"/"+operation.name, func(t *testing.T) {
+				conn, connector, oldSocket, newSocket, gate := newQueuedInstructionReconnectFixture(t)
+				binding, ok := connector.CaptureSession()
+				if !ok {
+					t.Fatal("capture exact connector session")
+				}
+				conn.pauseTransport()
+				t.Cleanup(conn.resumeTransport)
+				before := conn.rateLimiter.GetMetrics().TotalRequests
+				done := make(chan error, 1)
+				go func() { done <- operation.run(context.Background(), connector, binding, gate, nil) }()
+				waitForProtectedDispatch(t, conn, before)
+				change(conn)
+				conn.resumeTransport()
+				select {
+				case err := <-done:
+					if err == nil || brokerSendMayHaveBeenWritten(err) {
+						t.Fatalf("queued %s err=%v, want definite pre-wire refusal", operation.name, err)
+					}
+				case <-time.After(time.Second):
+					t.Fatalf("queued %s did not return", operation.name)
+				}
+				assertProtectedZeroWire(t, conn, oldSocket, newSocket, before)
+			})
+		}
+	}
+}
+
+// The low-level paper methods need this session's own account list: neither
+// no list, nor the previous session's, nor an empty message will do.
+func TestPaperConnectionMethodsNeedThisSessionsAccounts(t *testing.T) {
+	for name, prepare := range map[string]func(*Connection){
+		"never listed": func(conn *Connection) {
+			conn.resetOrderIDReadiness()
+			conn.observeNextValidOrderIDAtEpoch(500, conn.BrokerSessionEpoch())
+		},
+		"listed without an account": func(conn *Connection) {
+			conn.resetOrderIDReadiness()
+			conn.observeNextValidOrderIDAtEpoch(500, conn.BrokerSessionEpoch())
+			announceTestAccounts(conn, "")
+		},
+		"live login": func(conn *Connection) { announceTestAccounts(conn, "U1234567") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			conn, writer, gate := newPartialOrderTransportConnection(t)
+			prepare(conn)
+			for method, err := range map[string]error{
+				"place": conn.PlacePaperOrder(gate, &IBKROrder{Symbol: "TEST", SecType: "STK", Exchange: "SMART", Currency: "USD",
+					Action: "BUY", TotalQty: 1, OrderType: "LMT", LmtPrice: 1, TIF: "DAY"}),
+				"cancel": conn.CancelPaperOrder(gate, 99),
+			} {
+				if err == nil || SendDispositionOf(err) != SendDispositionDefinitelyUnsent {
+					t.Errorf("%s: err=%v, want a refusal that is definitely unsent", method, err)
+				}
+			}
+			if got := writer.calls.Load(); got != 0 {
+				t.Fatalf("%d writes reached the socket", got)
+			}
+		})
+	}
+}
+
 func TestOutboundSessionRevocationRejectsSendersStartingBeforeTransportLock(t *testing.T) {
 	for _, lifecycle := range []string{"disconnect", "reconnect"} {
 		t.Run(lifecycle, func(t *testing.T) {
@@ -242,6 +330,12 @@ func (w *partialOrderWriteError) Write(p []byte) (int, error) {
 	return max(1, len(p)/2), io.ErrUnexpectedEOF
 }
 
+// announceTestAccounts delivers the broker's account list for the current
+// session, as the reader does.
+func announceTestAccounts(conn *Connection, accounts string) {
+	conn.processMessage(conn.encodeMsg(msgManagedAccts, "1", accounts))
+}
+
 func newPartialOrderTransportConnection(t *testing.T) (*Connection, *partialOrderWriteError, PaperOrderGate) {
 	t.Helper()
 	cfg := &ConnectionConfig{Host: "127.0.0.1", Port: 7497, ClientID: 41, Account: "DU7654321"}
@@ -250,6 +344,7 @@ func newPartialOrderTransportConnection(t *testing.T) (*Connection, *partialOrde
 	conn.status = StatusConnected
 	setServerVersionReady(conn, minServerVerProtoBufPlaceOrder)
 	conn.observeNextValidOrderID(100)
+	announceTestAccounts(conn, cfg.Account)
 	writer := &partialOrderWriteError{}
 	conn.writer = bufio.NewWriterSize(writer, 64*1024)
 	gate := PaperOrderGate{
@@ -345,6 +440,7 @@ func newQueuedInstructionReconnectFixture(t *testing.T) (*Connection, *Connector
 	conn.status = StatusConnected
 	setServerVersionReady(conn, minServerVerProtoBufPlaceOrder)
 	conn.observeNextValidOrderID(100)
+	announceTestAccounts(conn, cfg.Account)
 
 	oldSocket := &safeBuffer{}
 	newSocket := &safeBuffer{}

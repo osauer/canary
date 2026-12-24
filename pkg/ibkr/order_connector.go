@@ -84,10 +84,12 @@ func (c *Connector) SubmitOrderForSessionGuarded(ctx context.Context, binding Co
 	return c.submitOrderForSession(ctx, binding, contract, order, nil, guard)
 }
 
-// SubmitPaperOrder validates gate against the configured connection and sends
-// an order to a paper account. It is available in default builds without
-// enabling [Connector.SubmitOrder]. A successful return means the frame was
-// sent, not that the broker accepted or filled the order.
+// SubmitPaperOrder sends an order for gate's account, only on a login whose
+// accounts the broker lists as paper; see [PaperOrderGate] for what is checked.
+// An empty order.Account is sent as the gate's, and another account is
+// refused. It is available in default builds without enabling
+// [Connector.SubmitOrder]. A successful return means the frame was sent, not
+// that the broker accepted or filled the order.
 func (c *Connector) SubmitPaperOrder(gate PaperOrderGate, contract *Contract, order *RawOrder) error {
 	binding, ok := c.CaptureSession()
 	if !ok {
@@ -96,14 +98,16 @@ func (c *Connector) SubmitPaperOrder(gate PaperOrderGate, contract *Contract, or
 	return c.SubmitPaperOrderForSession(binding, gate, contract, order)
 }
 
-// SubmitPaperOrderForSession validates gate and sends a paper order only on
-// the exact Connector socket generation named by binding.
+// SubmitPaperOrderForSession is [Connector.SubmitPaperOrder] on the exact
+// Connector socket generation named by binding, whose own account list must
+// prove the paper login.
 func (c *Connector) SubmitPaperOrderForSession(binding ConnectorSessionBinding, gate PaperOrderGate, contract *Contract, order *RawOrder) error {
 	return c.SubmitPaperOrderForSessionGuarded(context.Background(), binding, gate, contract, order, nil)
 }
 
 // SubmitPaperOrderForSessionGuarded is the paper-gated counterpart to
-// SubmitOrderForSessionGuarded.
+// SubmitOrderForSessionGuarded. The account list is checked again under the
+// transport lock, just before guard runs.
 func (c *Connector) SubmitPaperOrderForSessionGuarded(ctx context.Context, binding ConnectorSessionBinding, gate PaperOrderGate, contract *Contract, order *RawOrder, guard func() error) error {
 	if err := gate.validate(); err != nil {
 		return definitelyUnsent(err)
@@ -477,9 +481,11 @@ func (c *Connector) CancelOrderForSessionGuarded(ctx context.Context, binding Co
 	return nil
 }
 
-// CancelPaperOrder validates gate against the configured connection and sends
-// a cancellation for broker orderID in a paper account. A successful return
-// means the frame was sent, not that the broker confirmed cancellation.
+// CancelPaperOrder sends a cancellation for broker orderID, only on a login
+// whose accounts the broker lists as paper; see [PaperOrderGate] for what is
+// checked. A cancel carries no account, so which of the login's paper accounts
+// holds the order is not checked. A successful return means the frame was
+// sent, not that the broker confirmed cancellation.
 func (c *Connector) CancelPaperOrder(gate PaperOrderGate, orderID int) error {
 	binding, ok := c.CaptureSession()
 	if !ok {
@@ -488,14 +494,16 @@ func (c *Connector) CancelPaperOrder(gate PaperOrderGate, orderID int) error {
 	return c.CancelPaperOrderForSession(binding, gate, orderID)
 }
 
-// CancelPaperOrderForSession validates gate and sends a paper cancellation
-// only on the exact Connector socket generation named by binding.
+// CancelPaperOrderForSession is [Connector.CancelPaperOrder] on the exact
+// Connector socket generation named by binding, whose own account list must
+// prove the paper login.
 func (c *Connector) CancelPaperOrderForSession(binding ConnectorSessionBinding, gate PaperOrderGate, orderID int) error {
 	return c.CancelPaperOrderForSessionGuarded(context.Background(), binding, gate, orderID, nil)
 }
 
 // CancelPaperOrderForSessionGuarded is the paper-gated counterpart to
-// CancelOrderForSessionGuarded.
+// CancelOrderForSessionGuarded. The account list is checked again under the
+// transport lock, just before guard runs.
 func (c *Connector) CancelPaperOrderForSessionGuarded(ctx context.Context, binding ConnectorSessionBinding, gate PaperOrderGate, orderID int, guard func() error) error {
 	if err := gate.validate(); err != nil {
 		return definitelyUnsent(err)

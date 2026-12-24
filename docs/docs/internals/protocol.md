@@ -15,8 +15,9 @@ daemon builds on it.
   every build. Only a build with `-tags trading` compiles their sending code;
   a standard build returns `ErrTradingDisabled` before it writes a frame.
 - `SubmitPaperOrder`, `PlacePaperOrder` and `CancelPaperOrder` exist in both
-  builds and check for a concrete paper account with matching connection
-  coordinates. That check is library evidence, not permission to submit.
+  builds. They send only when the connection matches the paper gate and the
+  broker lists nothing but paper accounts for the login, the gate's among
+  them. That check is library evidence, not permission to submit.
 - A WhatIf preview is available in both builds. It creates no working order
   and grants no permission to submit.
 - The daemon adds its own gates on top; [Architecture](architecture.md)
