@@ -58,7 +58,13 @@ func TestSimulatedTWSAddDiscoverySpeed(t *testing.T) {
 			began := time.Now()
 			first := d.market("C")
 			firstTook := time.Since(began)
+			// Lookups the first discovery did not wait for may still be going out.
 			lookups := addLookups(d)
+			for quiet := time.Now(); time.Since(quiet) < 500*time.Millisecond; time.Sleep(20 * time.Millisecond) {
+				if n := addLookups(d); n != lookups {
+					lookups, quiet = n, time.Now()
+				}
+			}
 			began = time.Now()
 			second := d.market("C")
 			secondTook := time.Since(began)
