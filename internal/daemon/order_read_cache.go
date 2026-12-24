@@ -22,13 +22,11 @@ type orderReadCache struct {
 	store      *corestore.Store
 	head       corestore.AuthorityHead
 	projection *orderReadProjection
-	// events are the decoded order events through eventsSeq, for the store
-	// and authority epoch the cache read them in: a newer journal decodes
-	// only what was appended since, never the whole journal again (a broker
-	// order frame appends one event and the next frame reads the journal).
-	events    []timedRow[orderJournalEvent]
-	eventsSeq int64
-	epoch     string
+	// folded is how many events of the history origin names state holds: a
+	// newer journal folds only what was appended since (a broker order frame
+	// appends one event and the next frame reads the journal).
+	folded int
+	origin *historyOrigin
 	// state is the fold of events, kept so appended events fold into their
 	// own orders (orderReadState).
 	state *orderReadState
@@ -68,28 +66,9 @@ func (s *Server) loadOrderReadProjection() (*orderReadProjection, error) {
 			}
 		}
 		if !reuse {
-			var added []orderJournalEvent
-			incremental := c.store == store && c.epoch == before.AuthorityEpoch && c.events != nil && c.state != nil
-			if incremental {
-				// The journal is append-only within one authority epoch.
-				var seq int64
-				added, seq, err = s.orders.orderJournal.loadEventsAfter(c.eventsSeq)
-				if err != nil {
-					return nil, err
-				}
-				for _, ev := range added {
-					c.events = appendJournalRow(c.events, ev)
-				}
-				c.eventsSeq = seq
-			} else {
-				rows := []timedRow[orderJournalEvent]{}
-				seq, err := s.orders.orderJournal.eachEventAfter(0, func(ev orderJournalEvent) {
-					rows = appendJournalRow(rows, ev)
-				})
-				if err != nil {
-					return nil, err
-				}
-				c.events, c.eventsSeq, c.epoch = rows, seq, before.AuthorityEpoch
+			history, err := s.orders.orderJournal.readHistory(ctx)
+			if err != nil {
+				return nil, err
 			}
 			after, err := store.AuthorityHead(ctx)
 			if err != nil {
@@ -104,22 +83,22 @@ func (s *Server) loadOrderReadProjection() (*orderReadProjection, error) {
 				return nil, err
 			}
 			if current != store || !stable {
-				c.events, c.eventsSeq, c.state = nil, 0, nil
+				c.state = nil
 				continue
 			}
 			before = after
 			c.store = store
 			next, ok := (*orderReadState)(nil), false
-			if incremental {
-				next, ok = c.state.apply(added)
+			if c.state != nil && c.origin == history.origin {
+				next, ok = c.state.apply(journalEventsOf(history.rows[c.folded:]))
 			}
 			if !ok {
-				next = newOrderReadState(journalEventsOf(c.events))
+				next = newOrderReadState(journalEventsOf(history.rows))
 			}
-			c.state = next
+			c.state, c.folded, c.origin = next, len(history.rows), history.origin
 			c.projection = &orderReadProjection{views: next.views, eventsByKey: next.eventsBy}
-			if len(c.events) > 0 {
-				last := journalEventOf(c.events[len(c.events)-1])
+			if len(history.rows) > 0 {
+				last := journalEventOf(history.rows[len(history.rows)-1])
 				if !last.At.IsZero() {
 					c.projection.lastEvent = fmt.Sprintf("%s %s at %s", last.Type, orderJournalEventLabel(last), last.At.Format(time.RFC3339))
 				}

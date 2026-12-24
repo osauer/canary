@@ -205,14 +205,14 @@ func TestOrderReadCacheDecodesOnlyNewEvents(t *testing.T) {
 	if _, _, err := srv.loadOrderViews(); err != nil {
 		t.Fatal(err)
 	}
-	first := srv.orders.orderReads.eventsSeq
+	first := srv.orders.orderJournal.history
 	add(400, 410)
 	views, _, err := srv.loadOrderViews()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if srv.orders.orderReads.eventsSeq <= first || len(srv.orders.orderReads.events) != 410 {
-		t.Fatalf("cache holds %d events through %d (was %d)", len(srv.orders.orderReads.events), srv.orders.orderReads.eventsSeq, first)
+	if now := srv.orders.orderJournal.history; now.seq <= first.seq || len(now.rows) != 410 || now.origin != first.origin {
+		t.Fatalf("cache holds %d events through %d (was %d), decoded again: %v", len(now.rows), now.seq, first.seq, now.origin != first.origin)
 	}
 	all, err := srv.orders.orderJournal.LoadEvents(0)
 	if err != nil {
