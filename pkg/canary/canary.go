@@ -17,6 +17,7 @@ import (
 	"github.com/osauer/canary/v5/internal/dial"
 	"github.com/osauer/canary/v5/internal/mcp"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/pkg/canaryrpc"
 )
 
 // Options configures a Client. The zero value selects the canonical socket
@@ -158,6 +159,12 @@ type Error struct {
 	Code string
 	// Message is the daemon's explanation.
 	Message string
+	// Reason says why within Code: for a refused order the code of its first
+	// blocker, or a reason of its own such as preview_token_expired. Empty
+	// when Code says it all, or when the daemon is older than v5.
+	Reason string
+	// Blockers are the gates that refused, first the one Message reports.
+	Blockers []canaryrpc.TradingBlocker
 }
 
 // Error renders the code and message.
@@ -183,7 +190,9 @@ const (
 	CodeSymbolInactive = "symbol_inactive"
 	// CodeTimeout means the daemon gave up waiting on the broker.
 	CodeTimeout = "timeout"
-	// CodeTradingDisabled means the daemon was built without trading.
+	// CodeTradingDisabled means a broker write was refused; Error.Reason and
+	// Error.Blockers say by what. A daemon built without trading refuses them
+	// all, with the reason trading_disabled.
 	CodeTradingDisabled = "trading_disabled"
 	// CodeInternal means the daemon failed for a reason it does not classify.
 	CodeInternal = "internal"
@@ -195,9 +204,13 @@ const (
 // every other error, including nil, unchanged.
 func daemonError(err error) error {
 	if reported, ok := errors.AsType[*rpc.Error](err); ok {
-		return &Error{Code: reported.Code, Message: reported.Message}
+		return reportedError(reported)
 	}
 	return err
+}
+
+func reportedError(e *rpc.Error) *Error {
+	return &Error{Code: e.Code, Message: e.Message, Reason: e.Reason, Blockers: e.Blockers}
 }
 
 // failure names the tool on a Call error. A socket deadline mirrors ctx, so
@@ -207,7 +220,7 @@ func daemonError(err error) error {
 // is that deadline.
 func failure(ctx context.Context, name string, err error) error {
 	if reported, ok := errors.AsType[*rpc.Error](err); ok {
-		return fmt.Errorf("%s: %w", name, &Error{Code: reported.Code, Message: reported.Message})
+		return fmt.Errorf("%s: %w", name, reportedError(reported))
 	}
 	ctxErr := ctx.Err()
 	if deadline, ok := ctx.Deadline(); ctxErr == nil && ok && !time.Now().Before(deadline) && errors.Is(err, os.ErrDeadlineExceeded) {

@@ -137,7 +137,7 @@ func (s *Server) resolvePreviewBondContract(ctx context.Context, authority *orde
 		return fail(fmt.Errorf("%w: %v", ErrTradingDisabled, err))
 	}
 	if authority != nil && !s.orderPreviewBrokerAuthorityCurrent(authority) {
-		return fail(fmt.Errorf("%w: broker session changed during bond contract details", ErrTradingDisabled))
+		return fail(brokerSessionChangedError("during bond contract details"))
 	}
 	contract.Symbol = nonEmptyString(contract.Symbol, strings.ToUpper(strings.TrimSpace(line.Symbol)))
 	contract.MinTick = rules.MinTick

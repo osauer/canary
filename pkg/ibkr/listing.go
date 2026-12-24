@@ -203,7 +203,7 @@ func (c *Connector) Listings(ctx context.Context, request ListingRequest, timeou
 		}
 		trace.Attempts = append(trace.Attempts, attempt)
 		if !c.SessionCurrent(binding) {
-			return out, trace, fmt.Errorf("broker session changed during the listing lookup")
+			return out, trace, fmt.Errorf("%w during the listing lookup", ErrSessionChanged)
 		}
 	}
 	if len(out) == 0 {

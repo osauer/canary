@@ -59,7 +59,7 @@ func (s *Server) verifyPreviewTokenForGate(token string, staging bool) (orderPre
 	}
 	payload, err := s.orders.orderTokens.verify(token)
 	if err != nil {
-		return orderPreviewTokenPayload{}, fmt.Errorf("%w: %v", ErrTradingDisabled, err)
+		return orderPreviewTokenPayload{}, fmt.Errorf("%w: %w", ErrTradingDisabled, err)
 	}
 
 	s.mu.Lock()

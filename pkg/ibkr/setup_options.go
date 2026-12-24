@@ -76,7 +76,7 @@ func (c *Connector) FetchSetupOptionStrikes(ctx context.Context, binding Connect
 		return nil, listingErr
 	}
 	if !c.SessionCurrent(binding) {
-		return nil, fmt.Errorf("broker session changed during option discovery")
+		return nil, fmt.Errorf("%w during option discovery", ErrSessionChanged)
 	}
 	_, _, classed := fetch.snapshot()
 	return classed, nil

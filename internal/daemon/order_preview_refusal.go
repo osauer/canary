@@ -80,7 +80,7 @@ func previewStageRefusal(code string, err error) error {
 	switch {
 	case errors.Is(err, ibkrlib.ErrIBKRUnavailable):
 		return refusePreviewCode("gateway_unavailable", err)
-	case strings.Contains(err.Error(), "broker session changed"):
+	case errors.Is(err, errBrokerSessionChanged):
 		return refusePreviewCode(previewBrokerSessionChangedCode, err)
 	}
 	return refusePreviewCode(code, err)

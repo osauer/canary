@@ -539,7 +539,7 @@ func (s *Server) previewBrokerAnswerGates(ctx context.Context, pv *orderPreviewR
 		}
 	}
 	if pv.previewAuthority != nil && !s.orderPreviewBrokerAuthorityCurrent(pv.previewAuthority) {
-		return refusePreviewCode(previewBrokerSessionChangedCode, fmt.Errorf("%w: broker session changed during permission preview", ErrTradingDisabled))
+		return refusePreviewCode(previewBrokerSessionChangedCode, brokerSessionChangedError("during permission preview"))
 	}
 	// Non-futures permissions are learned only from requested previews. Let
 	// their fresh WhatIf answer replace an old denial before applying it;
@@ -613,7 +613,7 @@ func (s *Server) previewRulebookWarnings(ctx context.Context, pv *orderPreviewRu
 // answer, and the evidence each was judged on.
 func (s *Server) previewMintToken(pv *orderPreviewRun) error {
 	if pv.previewAuthority != nil && !s.orderPreviewBrokerAuthorityCurrent(pv.previewAuthority) {
-		return refusePreviewCode(previewBrokerSessionChangedCode, fmt.Errorf("%w: broker session changed before preview token mint", ErrTradingDisabled))
+		return refusePreviewCode(previewBrokerSessionChangedCode, brokerSessionChangedError("before preview token mint"))
 	}
 	if _, currentControlGeneration := s.effectiveTradingControlSnapshot(); currentControlGeneration != pv.tradingControlGeneration {
 		return refusePreviewCode(tradingControlsChangedBlockerCode, fmt.Errorf("%w: trading controls changed during preview; refresh and retry", ErrTradingDisabled))

@@ -737,7 +737,7 @@ func (s *Server) reduceVerifyToken(token string) (orderPreviewTokenPayload, []rp
 	payload, err := s.verifyPreviewTokenForPlace(token)
 	if err != nil {
 		code := "token_invalid"
-		if strings.Contains(err.Error(), "expired") {
+		if errors.Is(err, errPreviewTokenExpired) {
 			code = "token_expired"
 		}
 		return orderPreviewTokenPayload{}, []rpc.TradingBlocker{{Code: code, Message: err.Error(), Action: "Preview the reduction again and submit the new token; nothing was sent."}}

@@ -299,7 +299,7 @@ func orderHistoryEventLimit(limit int) (int, error) {
 
 func (s *Server) loadScopedOrderHistoryEvents(since, until time.Time, scope stateio.BrokerScope) ([]orderJournalEvent, error) {
 	if s == nil || s.orders.orderJournal == nil {
-		return nil, fmt.Errorf("%w: order journal is unavailable", ErrTradingDisabled)
+		return nil, fmt.Errorf("%w: %w", ErrTradingDisabled, errOrderJournalAbsent)
 	}
 	// daemon.db is the sole authority. The exact Go predicates remain the
 	// semantics-defining range/scope filter over event_seq-ordered rows.

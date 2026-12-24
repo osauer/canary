@@ -754,7 +754,7 @@ func (e *proposalEngine) currencyLevelingInput(ctx context.Context, acct *rpc.Ac
 	if in.LedgerReason == "" {
 		cutoff, err := e.server.cashLedgerFillCutoff(scope)
 		switch {
-		case errors.Is(err, ErrTradingDisabled):
+		case errors.Is(err, errOrderJournalAbsent):
 			// A build without trading keeps no order journal and sends
 			// nothing, so no fill of Canary's can be newer than the ledger.
 		case err != nil:

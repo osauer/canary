@@ -122,7 +122,7 @@ func (c *Connector) OrderPriceIncrements(ctx context.Context, binding ConnectorS
 		return nil, ctx.Err()
 	case out := <-done:
 		if !c.SessionCurrent(binding) {
-			return nil, fmt.Errorf("broker session changed during price rule read")
+			return nil, fmt.Errorf("%w during price rule read", ErrSessionChanged)
 		}
 		if out.err == nil {
 			c.marketRulesMu.Lock()

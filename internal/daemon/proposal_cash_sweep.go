@@ -1286,7 +1286,7 @@ func (e *proposalEngine) cashSweepSettlement(scope stateio.BrokerScope, now time
 	views, eventsByKey, err := e.server.loadOrderViews()
 	if err != nil {
 		reason := "the order journal is unreadable, so fills in the settlement window are unknown"
-		if errors.Is(err, ErrTradingDisabled) {
+		if errors.Is(err, errOrderJournalAbsent) {
 			reason = "this build keeps no order journal, so fills in the settlement window are unknown"
 		}
 		return cashSweepSettlement{Since: since, Reason: reason}

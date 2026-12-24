@@ -187,7 +187,7 @@ func (c *Connector) MatchingSymbols(ctx context.Context, binding ConnectorSessio
 		return nil, ctx.Err()
 	case out := <-done:
 		if !c.SessionCurrent(binding) {
-			return nil, fmt.Errorf("broker session changed during listing search")
+			return nil, fmt.Errorf("%w during listing search", ErrSessionChanged)
 		}
 		return out.rows, out.err
 	}

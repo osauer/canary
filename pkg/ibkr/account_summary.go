@@ -21,6 +21,11 @@ import (
 // than fall back to stale data.
 var ErrIBKRUnavailable = errors.New("IBKR connection unavailable")
 
+// ErrSessionChanged is wrapped by a request that was bound to one broker
+// session and found another, or none, before it finished. Nothing it read
+// belongs to the current session; start again on a new one.
+var ErrSessionChanged = errors.New("broker session changed")
+
 // ErrAccountSummaryScopeConflict means a one-shot account-summary request
 // observed a row outside its expected single-account scope. The only aggregate
 // rows admitted are the modeled per-currency fields emitted by $LEDGER:ALL.

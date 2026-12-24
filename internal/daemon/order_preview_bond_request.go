@@ -149,7 +149,7 @@ func (s *Server) resolvePreviewBondRequest(ctx context.Context, authority *order
 		}
 	}
 	if authority != nil && !s.orderPreviewBrokerAuthorityCurrent(authority) {
-		return fail(fmt.Errorf("%w: broker session changed during bond contract details", ErrTradingDisabled))
+		return fail(brokerSessionChangedError("during bond contract details"))
 	}
 	// IBKR's bond frames carry no symbol, and a quote needs one: fall back to
 	// the CUSIP, then the ISIN, as a sweep row does.

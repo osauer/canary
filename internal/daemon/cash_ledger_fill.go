@@ -25,7 +25,7 @@ func (s *Server) cashLedgerFillCutoff(scope stateio.BrokerScope) (time.Time, err
 		return time.Time{}, errCashLedgerFillUnknown
 	}
 	if s == nil {
-		return time.Time{}, fmt.Errorf("%w: %w", errCashLedgerFillUnknown, ErrTradingDisabled)
+		return time.Time{}, fmt.Errorf("%w: %w: %w", errCashLedgerFillUnknown, ErrTradingDisabled, errOrderJournalAbsent)
 	}
 	failures := s.orders.orderLifecyclePersistenceFailures.Load()
 	if s.orders.orderLifecyclePersistenceUncertain.Load() {

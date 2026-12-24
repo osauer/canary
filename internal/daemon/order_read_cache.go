@@ -40,7 +40,7 @@ type orderReadProjection struct {
 
 func (s *Server) loadOrderReadProjection() (*orderReadProjection, error) {
 	if s == nil || s.orders.orderJournal == nil {
-		return nil, fmt.Errorf("%w: order journal is unavailable", ErrTradingDisabled)
+		return nil, fmt.Errorf("%w: %w", ErrTradingDisabled, errOrderJournalAbsent)
 	}
 	c := &s.orders.orderReads
 	c.mu.Lock()

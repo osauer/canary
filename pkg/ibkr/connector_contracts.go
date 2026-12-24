@@ -185,7 +185,7 @@ func (r ResolvedOrderContract) SessionWindows() ([]TradingWindow, bool) {
 // request prevent a callback from a retired socket completing a new preview.
 func (c *Connector) ResolveOrderContractForSession(ctx context.Context, binding ConnectorSessionBinding, contract Contract, timeout time.Duration) (ResolvedOrderContract, error) {
 	if c == nil || !c.SessionCurrent(binding) {
-		return ResolvedOrderContract{}, fmt.Errorf("broker session changed before contract resolution")
+		return ResolvedOrderContract{}, fmt.Errorf("%w before contract resolution", ErrSessionChanged)
 	}
 	contract = normalizeMarketDataContract(contract)
 	contract.Symbol = strings.ToUpper(strings.TrimSpace(contract.Symbol))
@@ -221,7 +221,7 @@ func (c *Connector) ResolveOrderContractForSession(ctx context.Context, binding 
 		return ResolvedOrderContract{}, err
 	}
 	if !c.SessionCurrent(binding) {
-		return ResolvedOrderContract{}, fmt.Errorf("broker session changed during contract resolution")
+		return ResolvedOrderContract{}, fmt.Errorf("%w during contract resolution", ErrSessionChanged)
 	}
 	return resolved, nil
 }

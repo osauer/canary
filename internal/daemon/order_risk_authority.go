@@ -94,11 +94,11 @@ func (s *Server) captureOrderPreviewBrokerAuthority() (*orderPreviewBrokerAuthor
 	}
 	session, ok := connector.CaptureSession()
 	if !ok {
-		return nil, fmt.Errorf("%w: broker session changed before contract resolution", ErrTradingDisabled)
+		return nil, brokerSessionChangedError("before contract resolution")
 	}
 	authority := &orderPreviewBrokerAuthority{connector: connector, connectorEpoch: connectorEpoch, session: session}
 	if !s.orderPreviewBrokerAuthorityCurrent(authority) {
-		return nil, fmt.Errorf("%w: broker session changed before contract resolution", ErrTradingDisabled)
+		return nil, brokerSessionChangedError("before contract resolution")
 	}
 	return authority, nil
 }
@@ -163,7 +163,7 @@ func (s *Server) resolvePreviewOrderContractLot(ctx context.Context, authority *
 	result.TradingClass = resolved.Contract.TradingClass
 	result.MinTick = resolved.MinTick
 	if result.ConID <= 0 || !s.orderPreviewBrokerAuthorityCurrent(authority) {
-		return rpc.ContractParams{}, one, fmt.Errorf("%w: broker session changed during contract resolution", ErrTradingDisabled)
+		return rpc.ContractParams{}, one, brokerSessionChangedError("during contract resolution")
 	}
 	return result, lot, nil
 }
@@ -176,7 +176,7 @@ func orderContractResolutionError(err error) error {
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ibkrlib.ErrContractDetailsTimeout) {
 		return &orderContractLookupTimeoutError{cause: err}
 	}
-	return fmt.Errorf("%w: exact contract resolution failed: %v", ErrTradingDisabled, err)
+	return keepSessionChange(fmt.Errorf("%w: exact contract resolution failed: %v", ErrTradingDisabled, err), err)
 }
 
 // orderContractLookupTimeoutError keeps the timeout it wraps, so the RPC
@@ -248,7 +248,7 @@ func (s *Server) capturePreviewOrderPositionAuthority(ctx context.Context, statu
 	}
 	session, ok := c.CaptureSession()
 	if !ok {
-		return orderPositionAuthority{}, fmt.Errorf("%w: broker session changed before portfolio validation", ErrTradingDisabled)
+		return orderPositionAuthority{}, brokerSessionChangedError("before portfolio validation")
 	}
 	return s.captureBoundOrderPositionAuthority(ctx, c, session, status, contract, action, qty)
 }
@@ -541,7 +541,7 @@ func (s *Server) captureOrderNotionalAuthority(ctx context.Context, authority *o
 	}
 	quote, err := s.previewExactSessionFXQuote(ctx, authority, fxContract, budget)
 	if err != nil {
-		return orderNotionalAuthority{}, fmt.Errorf("%w: current exact-session FX quote unavailable for %s/%s: %v", ErrTradingDisabled, baseCurrency, contractCurrency, err)
+		return orderNotionalAuthority{}, keepSessionChange(fmt.Errorf("%w: current exact-session FX quote unavailable for %s/%s: %v", ErrTradingDisabled, baseCurrency, contractCurrency, err), err)
 	}
 	rate := conservativeOrderFXRate(quote, inverted)
 	result, err := newCrossCurrencyOrderNotionalAuthority(quoteNotional, contractCurrency, baseCurrency, rate, quote.AsOf, quote.DataType)

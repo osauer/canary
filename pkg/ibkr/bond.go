@@ -599,7 +599,7 @@ func (c *Connector) BondContractDetailsTraced(ctx context.Context, request BondC
 // and session rules from the same session it prices and previews on.
 func (c *Connector) BondContractDetailsForSession(ctx context.Context, binding ConnectorSessionBinding, request BondContractRequest, timeout time.Duration) ([]BondContractDetails, error) {
 	if c == nil || !c.SessionCurrent(binding) {
-		return nil, fmt.Errorf("broker session changed before bond contract details")
+		return nil, fmt.Errorf("%w before bond contract details", ErrSessionChanged)
 	}
 	lines, _, err := c.bondContractDetails(ctx, binding, request, timeout)
 	return lines, err
@@ -810,7 +810,7 @@ func (c *Connector) bondContractDetailsOnce(ctx context.Context, binding Connect
 				break
 			}
 			if !c.SessionCurrent(binding) {
-				return nil, attempt, fmt.Errorf("broker session changed during bond contract details")
+				return nil, attempt, fmt.Errorf("%w during bond contract details", ErrSessionChanged)
 			}
 			if len(out) == 0 {
 				return nil, attempt, fmt.Errorf("%w: %s", ErrBondContractNotFound, frames.emptyNote())

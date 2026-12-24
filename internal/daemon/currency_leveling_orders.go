@@ -375,7 +375,7 @@ func (e *proposalEngine) currencyLevelingOrderBlockers(ctx context.Context, p rp
 	}
 	views, err := e.server.loadOrderViewList()
 	switch {
-	case errors.Is(err, ErrTradingDisabled):
+	case errors.Is(err, errOrderJournalAbsent):
 		return nil
 	case err != nil:
 		return unavailable("Canary's own order journal is unreadable, so a conversion it sent a moment ago cannot be ruled out")

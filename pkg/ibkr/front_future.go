@@ -88,7 +88,7 @@ func (c *Connector) frontFutureAfter(ctx context.Context, contract Contract, now
 		return Contract{}, err
 	}
 	if !c.SessionCurrent(binding) {
-		return Contract{}, fmt.Errorf("broker session changed")
+		return Contract{}, ErrSessionChanged
 	}
 	return entry.contract, entry.err
 }
@@ -99,7 +99,7 @@ func (c *Connector) fetchFrontFutureDetails(binding ConnectorSessionBinding, con
 	key := fmt.Sprintf("front_future\x00%p\x00%d\x00%s", binding.connection, binding.epoch, contractDetailsFlightKey(contract))
 	return c.coalesceContractDetails(key, timeout, func(budget time.Duration, observe func([]ContractDetailsLite)) ([]ContractDetailsLite, error) {
 		if !c.SessionCurrent(binding) {
-			return nil, fmt.Errorf("broker session changed")
+			return nil, ErrSessionChanged
 		}
 		return wire(budget, observe)
 	})
@@ -116,7 +116,7 @@ func (c *Connector) acquireFrontFuture(entry *frontFutureResolution, contract Co
 		resolved, err = selectFrontFuture(contract, details, selectionTime)
 	}
 	if !c.SessionCurrent(entry.binding) {
-		resolved, err = Contract{}, fmt.Errorf("broker session changed")
+		resolved, err = Contract{}, ErrSessionChanged
 	}
 	c.frontFutureMu.Lock()
 	defer c.frontFutureMu.Unlock()

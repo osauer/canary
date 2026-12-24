@@ -64,8 +64,7 @@ func (f *CashPolicyFile) Call(ctx context.Context, method string, params json.Ra
 		return nil, &rpc.Error{Code: rpc.CodeUnknownMethod, Message: fmt.Sprintf("unknown method: %s", method)}
 	}
 	if err != nil {
-		code, msg := classifyError(err)
-		return nil, &rpc.Error{Code: code, Message: msg}
+		return nil, failureOf(err)
 	}
 	return json.Marshal(out)
 }

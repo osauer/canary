@@ -43,7 +43,7 @@ func (c *Connector) FetchChartBars(ctx context.Context, contract Contract, days 
 		return result, err
 	}
 	if !c.SessionCurrent(binding) {
-		return result, fmt.Errorf("broker session changed")
+		return result, ErrSessionChanged
 	}
 	result.Contract = resolved.Contract
 	result.WhatToShow = "TRADES"
@@ -52,7 +52,7 @@ func (c *Connector) FetchChartBars(ctx context.Context, contract Contract, days 
 	}
 	result.Bars, err = c.fetchHistoricalWithContractOptions(ctx, resolved.Contract.Symbol, resolved.Contract, days, timeout, result.WhatToShow, historicalRequestOptions{formatDate: 2, chartBarSize: interval, chartOutsideRTH: interval != "1 day", strictDaily: true, waitForEnd: true, maxBars: ChartMaxBars})
 	if !c.SessionCurrent(binding) {
-		return ChartSeries{}, fmt.Errorf("broker session changed during history")
+		return ChartSeries{}, fmt.Errorf("%w during history", ErrSessionChanged)
 	}
 	return result, err
 }

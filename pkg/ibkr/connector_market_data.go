@@ -848,7 +848,7 @@ func (c *Connector) SubscribeMarketDataWithContract(ctx context.Context, contrac
 // socket satisfying broker-write evidence.
 func (c *Connector) SubscribeMarketDataWithContractForSession(ctx context.Context, binding ConnectorSessionBinding, contract Contract, fields []string) (string, error) {
 	if c == nil || !c.SessionCurrent(binding) {
-		return "", fmt.Errorf("broker session changed before exact quote request")
+		return "", fmt.Errorf("%w before exact quote request", ErrSessionChanged)
 	}
 	contract = normalizeMarketDataContract(contract)
 	if contract.ConID <= 0 && !isExplicitSessionFXContract(contract) {
@@ -894,7 +894,7 @@ func (c *Connector) SubscribeMarketDataWithContractForSession(ctx context.Contex
 	if !c.SessionCurrent(binding) {
 		cleanupPrepared(reqID)
 		binding.connection.releaseMarketDataSlotAtEpoch(reqID, binding.epoch)
-		return "", fmt.Errorf("broker session changed during exact quote request")
+		return "", fmt.Errorf("%w during exact quote request", ErrSessionChanged)
 	}
 	return key, nil
 }

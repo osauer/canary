@@ -40,7 +40,7 @@ func (c *Connection) beginModifyPreview(id int, epoch uint64) error {
 	c.reqIDMu.Lock()
 	defer c.reqIDMu.Unlock()
 	if c.brokerSessionEpoch.Load() != epoch {
-		return fmt.Errorf("%w: broker session changed before modify preview", ErrBrokerIDNamespaceConflict)
+		return fmt.Errorf("%w: %w before modify preview", ErrBrokerIDNamespaceConflict, ErrSessionChanged)
 	}
 	if c.modifyPreviewIDs[id] || c.modifyStatusUncertain[id] != 0 {
 		return fmt.Errorf("%w: order preview is active or its status is uncertain; refresh open orders and preview again", ErrBrokerIDNamespaceConflict)

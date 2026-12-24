@@ -286,12 +286,13 @@ func tradingBlockersFreezeOnly(blockers []rpc.TradingBlocker) bool {
 }
 
 // tradingBlockersError renders a refused write authorization as the error
-// its callers return, preserving typed freeze and standing-authority causes.
+// its callers return, with the blockers and the typed freeze and
+// standing-authority causes.
 func tradingBlockersError(blockers []rpc.TradingBlocker) error {
 	if tradingBlockersFreezeOnly(blockers) {
-		return fmt.Errorf("%w: %w", ErrTradingDisabled, errTradingFrozen)
+		return &tradingRefusal{err: fmt.Errorf("%w: %w", ErrTradingDisabled, errTradingFrozen), blockers: blockers}
 	}
-	err := fmt.Errorf("%w: %s", ErrTradingDisabled, firstTradingBlockerMessage(blockers))
+	var err error = &tradingRefusal{err: fmt.Errorf("%w: %s", ErrTradingDisabled, firstTradingBlockerMessage(blockers)), blockers: blockers}
 	if automaticDisarmedRefusal(blockers) {
 		return &automaticDisarmedError{err}
 	}

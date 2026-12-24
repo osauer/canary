@@ -279,7 +279,7 @@ func (s *orderTokenSigner) verify(token string) (orderPreviewTokenPayload, error
 		now = s.now().UTC()
 	}
 	if !payload.ExpiresAt.IsZero() && !now.Before(payload.ExpiresAt) {
-		return orderPreviewTokenPayload{}, fmt.Errorf("order preview token expired at %s", payload.ExpiresAt.Format(time.RFC3339))
+		return orderPreviewTokenPayload{}, fmt.Errorf("%w at %s", errPreviewTokenExpired, payload.ExpiresAt.Format(time.RFC3339))
 	}
 	return payload, nil
 }
@@ -1188,7 +1188,7 @@ func (s *Server) exactSessionContractQuoteModel(ctx context.Context, authority *
 		return rpc.OrderQuoteSnapshot{}, exactQuoteSizes{}, err
 	}
 	if !s.orderPreviewBrokerAuthorityCurrent(authority) {
-		return rpc.OrderQuoteSnapshot{}, exactQuoteSizes{}, fmt.Errorf("%w: broker session changed during exact quote", ErrTradingDisabled)
+		return rpc.OrderQuoteSnapshot{}, exactQuoteSizes{}, brokerSessionChangedError("during exact quote")
 	}
 	return s.finishExactContractQuote(read, contract, requireBidAsk), read.sizes, nil
 }

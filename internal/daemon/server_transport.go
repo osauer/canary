@@ -202,8 +202,7 @@ func (s *Server) dispatch(ctx context.Context, req *rpc.Request, enc *json.Encod
 	ctx, cancel = requestCtx(ctx, req.Method)
 	defer cancel()
 	if err := s.resolveRequestInstrument(ctx, req); err != nil {
-		code, msg := classifyError(err)
-		writeError(enc, req.ID, code, msg)
+		writeFailure(enc, req.ID, err)
 		return false
 	}
 	// A field the method's request does not have is refused, never dropped: a
@@ -259,8 +258,7 @@ func unaryDeadline(method string) time.Duration {
 func (s *Server) unary(req *rpc.Request, enc *json.Encoder, fn func() (any, error)) {
 	res, err := fn()
 	if err != nil {
-		code, msg := classifyError(err)
-		writeError(enc, req.ID, code, msg)
+		writeFailure(enc, req.ID, err)
 		return
 	}
 	buf, err := json.Marshal(s.withInstrumentIDs(res))
@@ -274,6 +272,18 @@ func (s *Server) unary(req *rpc.Request, enc *json.Encoder, fn func() (any, erro
 
 func writeError(enc *json.Encoder, id, code, message string) {
 	_ = enc.Encode(rpc.Response{ID: id, Ok: false, Error: &rpc.Error{Code: code, Message: message}})
+}
+
+// writeFailure answers with the error's code and, for a refusal, the reason
+// and blockers its gate named.
+func writeFailure(enc *json.Encoder, id string, err error) {
+	_ = enc.Encode(rpc.Response{ID: id, Ok: false, Error: failureOf(err)})
+}
+
+func failureOf(err error) *rpc.Error {
+	code, msg := classifyError(err)
+	reason, blockers := refusalDetail(code, err)
+	return &rpc.Error{Code: code, Message: msg, Reason: reason, Blockers: blockers}
 }
 
 func classifyError(err error) (string, string) {
@@ -430,7 +440,7 @@ func (s *Server) backgroundTasks() []rpc.BackgroundTaskStatus {
 	if s.edge.scorecardBusy.Load() {
 		tasks = append(tasks, rpc.BackgroundTaskStatus{Name: "canary-scorecard", Status: "scoring"})
 	}
-	if scoped, total, err := s.openBrokerOrderCounts(); err != nil && !errors.Is(err, ErrTradingDisabled) {
+	if scoped, total, err := s.openBrokerOrderCounts(); err != nil && !errors.Is(err, errOrderJournalAbsent) {
 		// A configured journal that cannot be read is unknown order
 		// authority, not zero: broker-side protective orders may still be
 		// working, so idle exit stays deferred and the degradation is

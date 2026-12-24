@@ -64,7 +64,9 @@ const (
 	CodeGatewayUnavailable = "gateway_unavailable"
 	CodeSymbolInactive     = "symbol_inactive"
 	CodeTimeout            = "timeout"
-	CodeTradingDisabled    = "trading_disabled"
+	// CodeTradingDisabled means a broker write was refused; Error.Reason and
+	// Error.Blockers say by what. A build without trading refuses them all.
+	CodeTradingDisabled = "trading_disabled"
 	// CodeOrderStagingRefused means an order was not staged in TWS; the
 	// message says why.
 	CodeOrderStagingRefused = "order_staging_refused"
@@ -289,6 +291,12 @@ type Response struct {
 type Error struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
+	// Reason says why within Code, for a program: a refused order carries the
+	// code of its first blocker, or a reason of its own such as
+	// preview_token_expired. Empty when Code says it all.
+	Reason string `json:"reason,omitempty"`
+	// Blockers are the gates that refused, first the one Message reports.
+	Blockers []TradingBlocker `json:"blockers,omitempty"`
 }
 
 // Fingerprint is [canaryrpc.Fingerprint].

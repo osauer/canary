@@ -541,7 +541,7 @@ func (e *proposalEngine) reductionOrderBlockers(ctx context.Context, p rpc.Trade
 // that reads as none.
 func (e *proposalEngine) sameContractUnacknowledgedOrder(p rpc.TradeProposal, scope stateio.BrokerScope) (rpc.OrderView, bool, error) {
 	views, err := e.server.loadOrderViewList()
-	if errors.Is(err, ErrTradingDisabled) {
+	if errors.Is(err, errOrderJournalAbsent) {
 		return rpc.OrderView{}, false, nil
 	}
 	if err != nil {

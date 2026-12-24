@@ -37,7 +37,7 @@ func (c *Connector) FetchSetupBars(ctx context.Context, contract Contract, start
 	days := int(math.Ceil(end.Sub(start).Hours() / 24))
 	bars, err := c.fetchHistoricalWithContractOptions(ctx, contract.Symbol, contract, days, timeout, "TRADES", historicalRequestOptions{endDateTime: end.UTC().Format("20060102-15:04:05"), formatDate: 2, chartBarSize: "5 mins", strictDaily: true, waitForEnd: true, maxBars: setupBarsLimit(days)})
 	if !c.HistoricalSessionCurrent(binding) {
-		return nil, fmt.Errorf("broker session changed during setup history")
+		return nil, fmt.Errorf("%w during setup history", ErrSessionChanged)
 	}
 	if err != nil {
 		return nil, err

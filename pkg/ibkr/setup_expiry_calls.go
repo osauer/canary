@@ -130,7 +130,7 @@ func (c *Connector) FetchSetupExpiryOptions(ctx context.Context, binding Connect
 		return nil, err
 	}
 	if !finished || !c.SessionCurrent(binding) {
-		return nil, fmt.Errorf("broker session changed during expiry call discovery")
+		return nil, fmt.Errorf("%w during expiry call discovery", ErrSessionChanged)
 	}
 	out := make([]ResolvedOrderContract, 0, len(rows))
 	for _, row := range rows {
