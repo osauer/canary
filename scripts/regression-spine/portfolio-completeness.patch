@@ -22,7 +22,7 @@ index 815b9c96..6d4c879c 100644
 -			complete = false
  			return
  		}
- 		dd, ok := positionDollarDelta(row, isOption)
+ 		dd, ok := bookdelta.DollarDelta(row, isOption)
 @@ -70,12 +68,7 @@
  			complete = false
  			return

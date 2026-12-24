@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -25,8 +26,8 @@ import (
 // never opens a position, never adds to one, never flips to the other side),
 // and it lowers both the absolute net delta of its underlying and the
 // absolute net delta of the whole book, measured with the same position
-// deltas the daemon's risk verdicts use (positionDollarDelta ×
-// positionBaseRate: shares × mark for a stock, delta × contracts × multiplier
+// deltas the daemon's risk verdicts use (bookdelta.DollarDelta ×
+// bookdelta.BaseRate: shares × mark for a stock, delta × contracts × multiplier
 // × model spot for an option, in base currency, as rule 15's net exposure and
 // the portfolio reduce sweep read them). If any delta the test needs is
 // unknown or stale, the order does not qualify and the cap applies (fail
@@ -127,15 +128,15 @@ func deltaReductionCandidate(draft rpc.OrderDraft, position rpc.OrderPositionImp
 
 // deltaReductionChanges lists the quantity changes a candidate order makes:
 // its one contract, or every leg of a strategy combo.
-func deltaReductionChanges(draft rpc.OrderDraft, position rpc.OrderPositionImpact) []deltaChange {
+func deltaReductionChanges(draft rpc.OrderDraft, position rpc.OrderPositionImpact) []bookdelta.Change {
 	if group := draft.StrategyGroup; group != nil {
-		out := make([]deltaChange, 0, len(group.Legs))
+		out := make([]bookdelta.Change, 0, len(group.Legs))
 		for _, leg := range group.Legs {
-			out = append(out, deltaChange{ConID: leg.Contract.ConID, Contract: leg.Contract, Action: leg.Action, Before: leg.Before, After: leg.After})
+			out = append(out, bookdelta.Change{ConID: leg.Contract.ConID, Contract: leg.Contract, Action: leg.Action, Before: leg.Before, After: leg.After})
 		}
 		return out
 	}
-	return []deltaChange{{ConID: draft.Contract.ConID, Contract: draft.Contract, Action: draft.Action, Before: position.Before, After: position.After}}
+	return []bookdelta.Change{{ConID: draft.Contract.ConID, Contract: draft.Contract, Action: draft.Action, Before: position.Before, After: position.After}}
 }
 
 // deltaReductionCapsBind reports whether the notional cap or the option
@@ -161,12 +162,12 @@ func deltaReductionCapsBind(limits risk.OrderLimitsInForce, draft rpc.OrderDraft
 }
 
 // deltaReductionLegDesc names a held row in a refusal, an option leg as the
-// Rulebook describes it (legDesc).
+// Rulebook describes it (bookdelta.OptionDesc).
 func deltaReductionLegDesc(row rpc.PositionView, isOption bool) string {
 	if !isOption {
 		return "the " + strings.ToUpper(strings.TrimSpace(row.Symbol)) + " stock line"
 	}
-	return "the " + legDesc(row) + " option line"
+	return "the " + bookdelta.OptionDesc(row) + " option line"
 }
 
 // measureDeltaReduction measures a candidate order's underlying and the whole
@@ -176,9 +177,9 @@ func deltaReductionLegDesc(row rpc.PositionView, isOption bool) string {
 // that cannot be measured leaves the evidence not current, saying which
 // line. The book leaves pol's protection puts out unless the order sells one
 // (the rule above).
-func measureDeltaReduction(pos *rpc.PositionsResult, scope stateio.BrokerScope, draft rpc.OrderDraft, pol risk.RulebookPolicy) deltaReductionEvidence {
+func measureDeltaReduction(pos *rpc.PositionsResult, scope stateio.BrokerScope, draft rpc.OrderDraft, pol risk.RulebookPolicy) bookdelta.Evidence {
 	underlying := strings.ToUpper(strings.TrimSpace(draft.Contract.Symbol))
-	ev := deltaReductionEvidence{Underlying: underlying, Legs: map[int]deltaReductionLeg{}, Cover: deltaCoverage{Shares: map[int]float64{}}}
+	ev := bookdelta.Evidence{Underlying: underlying, Legs: map[int]bookdelta.Leg{}, Cover: bookdelta.Coverage{Shares: map[int]float64{}}}
 	changes := deltaReductionChanges(draft, rpc.OrderPositionImpact{})
 	switch {
 	case underlying == "" || len(changes) == 0 || changes[0].ConID <= 0:
@@ -208,7 +209,7 @@ func measureDeltaReduction(pos *rpc.PositionsResult, scope stateio.BrokerScope, 
 		if row.Quantity == 0 {
 			return ""
 		}
-		base, why := deltaLegBase(row, isOption, ev.BaseCurrency)
+		base, why := bookdelta.LegBase(row, isOption, ev.BaseCurrency)
 		if why != "" {
 			return deltaReductionLegDesc(row, isOption) + " " + why
 		}
@@ -222,7 +223,7 @@ func measureDeltaReduction(pos *rpc.PositionsResult, scope stateio.BrokerScope, 
 		}
 		ev.NetBefore += base
 		if isOption {
-			ev.Cover.Options = append(ev.Cover.Options, deltaCoverLeg{ConID: row.ConID, Right: strings.ToUpper(strings.TrimSpace(row.Right)), Expiry: row.Expiry, Quantity: row.Quantity, Multiplier: float64(optionMultiplier(row))})
+			ev.Cover.Options = append(ev.Cover.Options, bookdelta.CoverLeg{ConID: row.ConID, Right: strings.ToUpper(strings.TrimSpace(row.Right)), Expiry: row.Expiry, Quantity: row.Quantity, Multiplier: float64(bookdelta.OptionMultiplier(row))})
 		} else {
 			ev.Cover.Shares[row.ConID] += row.Quantity
 		}
@@ -230,7 +231,7 @@ func measureDeltaReduction(pos *rpc.PositionsResult, scope stateio.BrokerScope, 
 			if _, dup := ev.Legs[row.ConID]; dup {
 				return deltaReductionLegDesc(row, isOption) + " appears twice in the positions"
 			}
-			ev.Legs[row.ConID] = deltaReductionLeg{Quantity: row.Quantity, UnitBase: base / row.Quantity}
+			ev.Legs[row.ConID] = bookdelta.Leg{Quantity: row.Quantity, UnitBase: base / row.Quantity}
 		}
 		return ""
 	}
@@ -242,7 +243,7 @@ func measureDeltaReduction(pos *rpc.PositionsResult, scope stateio.BrokerScope, 
 			if row.Quantity == 0 {
 				continue
 			}
-			if base, why, ok := indexFutureDeltaBase(row, ev.BaseCurrency); ok && !strings.EqualFold(strings.TrimSpace(row.Symbol), underlying) {
+			if base, why, ok := bookdelta.IndexFutureBase(row, ev.BaseCurrency); ok && !strings.EqualFold(strings.TrimSpace(row.Symbol), underlying) {
 				if why != "" {
 					ev.Reason = why
 					return ev
@@ -269,7 +270,7 @@ func measureDeltaReduction(pos *rpc.PositionsResult, scope stateio.BrokerScope, 
 	}
 	for _, change := range changes {
 		if _, ok := ev.Legs[change.ConID]; !ok {
-			ev.Reason = deltaContractDesc(change.Contract) + " is not a held position; preview again"
+			ev.Reason = bookdelta.ContractDesc(change.Contract) + " is not a held position; preview again"
 			return ev
 		}
 	}
@@ -283,7 +284,7 @@ func measureDeltaReduction(pos *rpc.PositionsResult, scope stateio.BrokerScope, 
 // credited. working reports whether any such order counts; ok is false when
 // the open orders cannot be read or a working order's quantity cannot be
 // told.
-func workingCoverChanges(c deltaCoverage, underlying string, inv protectiveExitInventory) (changes []deltaChange, working, ok bool) {
+func workingCoverChanges(c bookdelta.Coverage, underlying string, inv protectiveExitInventory) (changes []bookdelta.Change, working, ok bool) {
 	if !inv.Current || inv.competing == nil {
 		return nil, false, false
 	}
@@ -310,7 +311,7 @@ func workingCoverChanges(c deltaCoverage, underlying string, inv protectiveExitI
 			after = 0
 		}
 		working = true
-		changes = append(changes, deltaChange{ConID: contract.ConID, Contract: contract, Action: action, Before: quantity, After: after})
+		changes = append(changes, bookdelta.Change{ConID: contract.ConID, Contract: contract, Action: action, Before: quantity, After: after})
 		return true
 	}
 	for conID, quantity := range c.Shares {
@@ -332,7 +333,7 @@ func workingCoverChanges(c deltaCoverage, underlying string, inv protectiveExitI
 // hold; with this one, more would be sold than you hold. Cancel it first".
 // Counts carry thousands separators like the money beside them, and the
 // clause never contains "); ", which Desk reads as a sentence break.
-func competingExitClause(change deltaChange, other float64) string {
+func competingExitClause(change bookdelta.Change, other float64) string {
 	present, past := "sells", "sold"
 	if strings.EqualFold(strings.TrimSpace(change.Action), rpc.OrderActionBuy) {
 		present, past = "buys back", "bought back"
@@ -345,7 +346,7 @@ func competingExitClause(change deltaChange, other float64) string {
 	if strings.EqualFold(change.Contract.SecType, "OPT") {
 		unit = "contracts"
 	}
-	line := strings.TrimPrefix(deltaContractDesc(change.Contract), "the ")
+	line := strings.TrimPrefix(bookdelta.ContractDesc(change.Contract), "the ")
 	line = strings.TrimSuffix(strings.TrimSuffix(line, " stock"), " option")
 	return fmt.Sprintf("another working order already %s %s of the %s %s %s you %s; with this one, more would be %s than you %s. Cancel it first",
 		present, risk.FormatOrderMoney(other, ""), risk.FormatOrderMoney(math.Abs(change.Before), ""), line, unit, hold, past, hold)
@@ -356,7 +357,7 @@ func competingExitClause(change deltaChange, other float64) string {
 // option-contract caps and, for a close or reduction that does not, the
 // reason the refusal carries. An order that is no close or reduction never
 // qualifies and carries no reason.
-func deltaReducingExit(draft rpc.OrderDraft, position rpc.OrderPositionImpact, ev deltaReductionEvidence, inv protectiveExitInventory) (bool, string) {
+func deltaReducingExit(draft rpc.OrderDraft, position rpc.OrderPositionImpact, ev bookdelta.Evidence, inv protectiveExitInventory) (bool, string) {
 	if !deltaReductionCandidate(draft, position) {
 		if bondSaleCandidate(draft, position) {
 			// A bill or bond sale keeps the cap: it carries no equity delta,
@@ -387,7 +388,7 @@ func deltaReducingExit(draft rpc.OrderDraft, position rpc.OrderPositionImpact, e
 	if inv.Current && inv.competing != nil && !told {
 		return false, "; Canary cannot determine how much another working order would trade on " + name + ", so it cannot rule out a short option left uncovered; the cap still applies"
 	}
-	if ok, why := ev.judge(name, changes, working); !ok {
+	if ok, why := ev.Judge(name, changes, working); !ok {
 		return false, why
 	}
 	// Two exits of one line, each judged against the same position, would
@@ -416,13 +417,13 @@ func deltaReducingExit(draft rpc.OrderDraft, position rpc.OrderPositionImpact, e
 // fails leaves the evidence not current: the cap applies. Preview and
 // admission each read; the wire guard reuses the admission reading with the
 // re-read position and issues no broker request.
-func (s *Server) captureDeltaReductionEvidence(ctx context.Context, status rpc.TradingStatus, draft rpc.OrderDraft, position rpc.OrderPositionImpact, limits risk.OrderLimitsInForce, notional orderNotionalAuthority) deltaReductionEvidence {
+func (s *Server) captureDeltaReductionEvidence(ctx context.Context, status rpc.TradingStatus, draft rpc.OrderDraft, position rpc.OrderPositionImpact, limits risk.OrderLimitsInForce, notional orderNotionalAuthority) bookdelta.Evidence {
 	if s == nil || ctx == nil || !deltaReductionCandidate(draft, position) {
-		return deltaReductionEvidence{}
+		return bookdelta.Evidence{}
 	}
 	underlying := strings.ToUpper(strings.TrimSpace(draft.Contract.Symbol))
 	if !deltaReductionCapsBind(limits, draft, notional) {
-		return deltaReductionEvidence{Unread: true, Underlying: underlying}
+		return bookdelta.Evidence{Unread: true, Underlying: underlying}
 	}
 	readCtx, cancel := requestCtx(ctx, rpc.MethodPositionsList)
 	defer cancel()
@@ -434,7 +435,7 @@ func (s *Server) captureDeltaReductionEvidence(ctx context.Context, status rpc.T
 		pos, err = s.handlePositionsList(readCtx, &rpc.Request{})
 	}
 	if err != nil {
-		return deltaReductionEvidence{Underlying: underlying, Reason: "Canary cannot read the positions right now; preview again"}
+		return bookdelta.Evidence{Underlying: underlying, Reason: "Canary cannot read the positions right now; preview again"}
 	}
 	return measureDeltaReduction(pos, stateio.RecordScope(status.Broker, status.Account, status.Mode), draft, s.rulebookPolicy())
 }
@@ -461,9 +462,9 @@ type deltaExitPlan struct {
 
 // measure is the gate's evidence and quantity change for an exit of qty of
 // row, with the cycle's earlier orders applied.
-func (x *deltaExitPlan) measure(row rpc.PositionView, action string, qty int) (deltaReductionEvidence, []deltaChange, bool) {
+func (x *deltaExitPlan) measure(row rpc.PositionView, action string, qty int) (bookdelta.Evidence, []bookdelta.Change, bool) {
 	if x == nil || x.pos == nil || x.pos.Authority == nil || qty <= 0 {
-		return deltaReductionEvidence{}, nil, false
+		return bookdelta.Evidence{}, nil, false
 	}
 	after := row.Quantity - float64(qty)
 	if strings.EqualFold(action, rpc.OrderActionBuy) {
@@ -473,7 +474,7 @@ func (x *deltaExitPlan) measure(row rpc.PositionView, action string, qty int) (d
 		Contract: rpc.ContractParams{ConID: row.ConID, Symbol: row.Symbol, SecType: positionWireSecType(row.SecType)}}
 	position := rpc.OrderPositionImpact{Before: row.Quantity, After: after, Effect: classifyPositionEffect(row.Quantity, after)}
 	if !deltaReductionCandidate(draft, position) {
-		return deltaReductionEvidence{}, nil, false
+		return bookdelta.Evidence{}, nil, false
 	}
 	scope := x.pos.Authority.Scope
 	ev := measureDeltaReduction(x.pos, stateio.BrokerScope{Account: scope.AccountID, Mode: scope.AccountMode}, draft, x.pol)
@@ -498,7 +499,7 @@ func (x *deltaExitPlan) admits(row rpc.PositionView, action string, qty int) boo
 	if !ok {
 		return false
 	}
-	ok, _ = ev.judge(ev.Underlying, changes, nil)
+	ok, _ = ev.Judge(ev.Underlying, changes, nil)
 	return ok
 }
 
@@ -509,7 +510,7 @@ func (x *deltaExitPlan) record(row rpc.PositionView, action string, qty int) {
 	if !ok {
 		return
 	}
-	if after, failed := ev.netAfter(changes); failed == nil {
+	if after, failed := ev.NetAfter(changes); failed == nil {
 		if x.sold == nil {
 			x.sold = map[string]float64{}
 		}

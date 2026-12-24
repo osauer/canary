@@ -15,6 +15,7 @@ import (
 	"github.com/osauer/canary/v5/internal/broker"
 	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -699,7 +700,7 @@ func fillPositionDailyPnL(view *rpc.PositionView, amount *float64, baseCcy strin
 		return
 	}
 	view.DailyPnLBase = displayNumber(*amount)
-	if rate, ok := positionBaseRate(*view, baseCcy); ok {
+	if rate, ok := bookdelta.BaseRate(*view, baseCcy); ok {
 		view.DailyPnL = nativePositionPnL(amount, rate)
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -627,7 +628,7 @@ func (e *proposalEngine) mandateHedgeCloses(in mandateReductionInput, pos *rpc.P
 		if i < 0 {
 			continue
 		}
-		leg, name := book.Legs[i], legDesc(row)
+		leg, name := book.Legs[i], bookdelta.OptionDesc(row)
 		full := int(math.Floor(math.Min(-leg.Quantity, -row.Quantity) + 1e-9))
 		if full <= 0 {
 			continue
@@ -853,7 +854,7 @@ func (e *proposalEngine) mandateHeldRows(policy protectionPolicy, status rpc.Pro
 			continue
 		}
 		if mandateHedgePut(pol, row) {
-			st.LeftOut = append(st.LeftOut, legDesc(row)+mandateProtectionLeftOut)
+			st.LeftOut = append(st.LeftOut, bookdelta.OptionDesc(row)+mandateProtectionLeftOut)
 			continue
 		}
 		full := int(math.Floor(math.Abs(row.Quantity) + 1e-9))
@@ -997,7 +998,7 @@ func (e *proposalEngine) mandateCandidates(policy protectionPolicy, in mandateRe
 		if !held || leg.Quantity == 0 || row.Quantity == 0 || (leg.Quantity > 0) != (row.Quantity > 0) {
 			continue
 		}
-		name := legDesc(row)
+		name := bookdelta.OptionDesc(row)
 		if positionWireSecType(row.SecType) == "STK" {
 			name = normSym(row.Symbol)
 		}

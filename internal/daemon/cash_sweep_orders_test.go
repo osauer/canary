@@ -16,6 +16,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -527,10 +528,10 @@ func TestOrderPreviewAdmitsBondOnlyForASweepRow(t *testing.T) {
 	// A bond order that would open a short is refused whatever the config.
 	draft := rpc.OrderDraft{Action: rpc.OrderActionSell, Contract: rpc.ContractParams{SecType: "BOND", Currency: "USD", ConID: 7101}, Quantity: 5}
 	auth := orderNotionalAuthority{QuoteNotional: 5000, ContractCurrency: "USD", BaseNotional: 5000, BaseCurrency: "USD", BasePerContract: 1, EvidenceAt: now, Source: orderFXSourceIdentity}
-	if err := validateOrderRiskAuthority(testOrderLimits(10000, func(o *risk.ConstitutionOrderLimits) { o.AllowStockShort = new(true) }), draft, rpc.OrderPositionImpact{Before: 0, After: -5, Effect: rpc.OrderPositionEffectOpenShort}, auth, "USD", protectiveExitInventory{}, deltaReductionEvidence{}); err == nil {
+	if err := validateOrderRiskAuthority(testOrderLimits(10000, func(o *risk.ConstitutionOrderLimits) { o.AllowStockShort = new(true) }), draft, rpc.OrderPositionImpact{Before: 0, After: -5, Effect: rpc.OrderPositionEffectOpenShort}, auth, "USD", protectiveExitInventory{}, bookdelta.Evidence{}); err == nil {
 		t.Fatal("a bond short passed the risk authority")
 	}
-	if err := validateOrderRiskAuthority(testOrderLimits(10000), draft, rpc.OrderPositionImpact{Before: 10, After: 5, Effect: rpc.OrderPositionEffectReduce}, auth, "USD", protectiveExitInventory{Current: true}, deltaReductionEvidence{}); err != nil {
+	if err := validateOrderRiskAuthority(testOrderLimits(10000), draft, rpc.OrderPositionImpact{Before: 10, After: 5, Effect: rpc.OrderPositionEffectReduce}, auth, "USD", protectiveExitInventory{Current: true}, bookdelta.Evidence{}); err != nil {
 		t.Fatalf("a bond reduce was refused: %v", err)
 	}
 }

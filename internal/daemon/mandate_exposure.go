@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -154,7 +155,7 @@ func mandateExposureName(g rpc.PositionGroup, base string, betas map[string]mand
 		case !(st.Mark > 0):
 			unknown(desc, "no mark", &delta)
 		default:
-			if rate, ok := positionBaseRate(*st, base); ok {
+			if rate, ok := bookdelta.BaseRate(*st, base); ok {
 				delta.add(st.Quantity * st.Mark * rate)
 				stockSpot = st.Mark
 			} else {
@@ -169,8 +170,8 @@ func mandateExposureName(g rpc.PositionGroup, base string, betas map[string]mand
 		}
 		row.Legs++
 		row.Options++
-		desc := legDesc(o)
-		rate, rateOK := positionBaseRate(o, base)
+		desc := bookdelta.OptionDesc(o)
+		rate, rateOK := bookdelta.BaseRate(o, base)
 		if !rateOK {
 			unknown(desc, "no exchange rate for "+o.Currency, &delta, &gamma, &theta, &vega)
 			continue
@@ -183,7 +184,7 @@ func mandateExposureName(g rpc.PositionGroup, base string, betas map[string]mand
 			unknown(desc, why, &delta, &gamma, &theta, &vega)
 			continue
 		}
-		units := o.Quantity * float64(optionMultiplier(o))
+		units := o.Quantity * float64(bookdelta.OptionMultiplier(o))
 		spot := 0.0
 		if o.Underlying != nil && *o.Underlying > 0 {
 			spot = *o.Underlying

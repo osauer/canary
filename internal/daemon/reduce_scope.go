@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -160,8 +161,8 @@ func reduceScopedCandidates(pos *rpc.PositionsResult, p rpc.TradeProposalReduceP
 			block("position_stale", fmt.Sprintf("%s has no current price to size a trim", symbol), "Refresh positions once the market quotes it.")
 			continue
 		}
-		dd, ok := positionDollarDelta(row, isOption)
-		rate, rateOK := positionBaseRate(row, baseCcy)
+		dd, ok := bookdelta.DollarDelta(row, isOption)
+		rate, rateOK := bookdelta.BaseRate(row, baseCcy)
 		if !ok || !rateOK {
 			block("delta_unavailable", fmt.Sprintf("%s has no computable delta, spot or FX rate to size a trim", symbol), "Refresh during market hours so Greeks, the underlying tick and FX are present.")
 			continue
@@ -275,9 +276,9 @@ func (s *Server) reduceTradeCost(ctx context.Context, legs []rpc.TradeProposalRe
 		}
 		mult := 1.0
 		if positionWireSecType(row.SecType) == "OPT" {
-			mult = float64(optionMultiplier(row))
+			mult = float64(bookdelta.OptionMultiplier(row))
 		}
-		rate, rateOK := positionBaseRate(row, baseCcy)
+		rate, rateOK := bookdelta.BaseRate(row, baseCcy)
 		if !rateOK {
 			return nil, leg.Symbol + " has no rate to the base currency"
 		}

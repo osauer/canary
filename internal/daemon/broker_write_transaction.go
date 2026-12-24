@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -67,7 +68,7 @@ type brokerWriteTransactionBinding struct {
 	// riskDeltaReduction is the underlying's delta measurement the
 	// delta-reducing exit exemption read at admission; the first-byte guard
 	// reuses it the same way.
-	riskDeltaReduction deltaReductionEvidence
+	riskDeltaReduction bookdelta.Evidence
 	exerciseBound      bool
 	exerciseDraft      rpc.OrderDraft
 	testOnly           bool

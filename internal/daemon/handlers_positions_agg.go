@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/broker"
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -176,7 +177,7 @@ func fillFXRates(rows []rpc.PositionView, ledger map[string]broker.CurrencyLedge
 func fillBaseValues(rows []rpc.PositionView, baseCcy string) {
 	for i := range rows {
 		p := &rows[i]
-		rate, ok := positionBaseRate(*p, baseCcy)
+		rate, ok := bookdelta.BaseRate(*p, baseCcy)
 		if !ok {
 			continue
 		}
@@ -251,13 +252,13 @@ func flagZeroValueStockPositions(stocks []rpc.PositionView) {
 		if !stockPositionLooksInactive(*p) {
 			continue
 		}
-		if positionWarningHasCode(p.WarningDetails, zeroValueStockPositionCode) {
+		if positionWarningHasCode(p.WarningDetails, bookdelta.ZeroValueStockCode) {
 			continue
 		}
 		p.Stale = true
 		p.StaleReason = "zero-value portfolio row; likely inactive or defunct"
 		p.WarningDetails = append(p.WarningDetails, rpc.DataWarning{
-			Code:     zeroValueStockPositionCode,
+			Code:     bookdelta.ZeroValueStockCode,
 			Scope:    p.Symbol,
 			Severity: "data_quality",
 			Message:  "Held stock position has nonzero quantity but zero mark and zero market value.",
@@ -685,12 +686,12 @@ func newPortfolioAggregateAccumulator(baseCcy string) *portfolioAggregateAccumul
 
 func (a *portfolioAggregateAccumulator) addOption(o rpc.PositionView) {
 	a.p.GreeksTotal++
-	mult := float64(optionMultiplier(o))
+	mult := float64(bookdelta.OptionMultiplier(o))
 	if o.Delta != nil {
 		a.effectiveDelta += *o.Delta * o.Quantity * mult
 		a.haveEffectiveDelta = true
 	}
-	if localDollarDelta, ok := positionDollarDelta(o, true); ok {
+	if localDollarDelta, ok := bookdelta.DollarDelta(o, true); ok {
 		a.addDollarDelta(localDollarDelta, o)
 	}
 	if o.Theta != nil {
@@ -715,12 +716,12 @@ func (a *portfolioAggregateAccumulator) addStock(st rpc.PositionView) {
 		// mark a price per 100 of face, so quantity × mark is neither.
 		return
 	}
-	localDollarDelta, ok := positionDollarDelta(st, false)
+	localDollarDelta, ok := bookdelta.DollarDelta(st, false)
 	if !ok {
 		return
 	}
 	// Stock legs add raw share-equivalent exposure to effective + dollar
-	// delta (delta=1 for stock by definition). positionDollarDelta rejects
+	// delta (delta=1 for stock by definition). bookdelta.DollarDelta rejects
 	// mark=0 zombie rows so this aggregate stays stable across calls.
 	a.effectiveDelta += st.Quantity
 	a.haveEffectiveDelta = true
@@ -863,7 +864,7 @@ type convertedSum struct {
 }
 
 func (s *convertedSum) add(value float64, row rpc.PositionView, baseCcy string) {
-	rate, ok := positionBaseRate(row, baseCcy)
+	rate, ok := bookdelta.BaseRate(row, baseCcy)
 	if !ok {
 		s.missing = true
 		return
@@ -902,14 +903,14 @@ func finalizePositionGroup(g *rpc.PositionGroup, stockRows []rpc.PositionView, b
 		}
 		if isOption {
 			if row.Delta != nil {
-				effectiveDelta += *row.Delta * row.Quantity * float64(optionMultiplier(row))
+				effectiveDelta += *row.Delta * row.Quantity * float64(bookdelta.OptionMultiplier(row))
 				haveEffectiveDelta = true
 			}
 		} else if row.Mark > 0 {
 			effectiveDelta += row.Quantity
 			haveEffectiveDelta = true
 		}
-		localDollarDelta, ok := positionDollarDelta(row, isOption)
+		localDollarDelta, ok := bookdelta.DollarDelta(row, isOption)
 		if !ok {
 			return
 		}

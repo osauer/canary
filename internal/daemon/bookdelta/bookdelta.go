@@ -1,7 +1,14 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+// Package bookdelta measures the base-currency dollar delta a held line carries
+// and judges whether closing or reducing lines lowers it: the absolute net
+// delta of the underlying and of the whole book, with no short option left
+// uncovered. The order gate exempts such an exit from the order caps
+// (delta_reduction.go in internal/daemon) and the policy check reports what
+// the gate would say, so both read one rule. It reads position rows a caller
+// already holds and fetches nothing.
+package bookdelta
 
 import (
 	"fmt"
@@ -14,16 +21,16 @@ import (
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
-// deltaReductionLeg is one held line the order touches: the quantity the
+// Leg is one held line the order touches: the quantity the
 // measurement saw and the base dollar delta one unit of it carries.
-type deltaReductionLeg struct {
+type Leg struct {
 	Quantity float64
 	UnitBase float64
 }
 
-// deltaCoverLeg is one option line of the underlying as the short-leg
+// CoverLeg is one option line of the underlying as the short-leg
 // coverage rule sees it.
-type deltaCoverLeg struct {
+type CoverLeg struct {
 	ConID int
 	Right string
 	// Expiry is the option's expiry as the positions spell it (YYYYMMDD);
@@ -33,19 +40,19 @@ type deltaCoverLeg struct {
 	Multiplier float64
 }
 
-// deltaCoverage is the underlying's shares and option lines for the
+// Coverage is the underlying's shares and option lines for the
 // short-leg coverage rule.
-type deltaCoverage struct {
+type Coverage struct {
 	// Shares is the underlying's net stock quantity, by ConID, so a sale of
 	// one of several stock rows changes the right one.
 	Shares  map[int]float64
-	Options []deltaCoverLeg
+	Options []CoverLeg
 }
 
-// deltaReductionEvidence is one current measurement of the order's
+// Evidence is one current measurement of the order's
 // underlying and of the whole book for the exemption. The zero value is
 // "not measured" and never exempts.
-type deltaReductionEvidence struct {
+type Evidence struct {
 	// Current is true only when every held equity and option leg of the
 	// book was measured from a current, same-account positions read with no
 	// stale row and no missing delta, spot or FX rate.
@@ -68,58 +75,58 @@ type deltaReductionEvidence struct {
 	ProtectionLeftOut float64
 	// Legs holds the measurement of each contract the order touches, by
 	// ConID.
-	Legs map[int]deltaReductionLeg
+	Legs map[int]Leg
 	// Cover is the underlying's shares and option lines for the coverage
 	// rule.
-	Cover deltaCoverage
+	Cover Coverage
 	// Reason says, in plain words, why the measurement is not current.
 	Reason string
 }
 
-// deltaChange is one contract's quantity change: a close or a reduction
+// Change is one contract's quantity change: a close or a reduction
 // moves Before toward zero.
-type deltaChange struct {
+type Change struct {
 	ConID         int
 	Contract      rpc.ContractParams
 	Action        string
 	Before, After float64
 }
 
-// deltaContractDesc names a contract in plain words: "the SYNB stock" or,
+// ContractDesc names a contract in plain words: "the SYNB stock" or,
 // as the Rulebook describes an option leg, "the SYNB 20261218 C 75 option".
-func deltaContractDesc(c rpc.ContractParams) string {
+func ContractDesc(c rpc.ContractParams) string {
 	symbol := strings.ToUpper(strings.TrimSpace(c.Symbol))
 	if strings.EqualFold(c.SecType, "OPT") {
-		return "the " + legDesc(rpc.PositionView{Symbol: symbol, Expiry: c.Expiry, Right: c.Right, Strike: c.Strike}) + " option"
+		return "the " + OptionDesc(rpc.PositionView{Symbol: symbol, Expiry: c.Expiry, Right: c.Right, Strike: c.Strike}) + " option"
 	}
 	return "the " + symbol + " stock"
 }
 
-// deltaLegBase is the one measurement of a held equity or option row for the
+// LegBase is the one measurement of a held equity or option row for the
 // rule, shared by the trading gate and the policy check: the signed base
-// dollar delta the daemon's risk verdicts use (positionDollarDelta at the
+// dollar delta the daemon's risk verdicts use (DollarDelta at the
 // row's own FX rate), or why the row cannot be measured. A stock row Canary
 // marks stale only because it is a zero-value row (flagZeroValueStockPositions,
 // "likely inactive or defunct") has a known value of zero and measures as
 // zero, so a defunct line cannot make the book unmeasurable. There is no
 // other fallback: a row without its rate is unmeasured for both.
-func deltaLegBase(row rpc.PositionView, isOption bool, baseCcy string) (float64, string) {
-	if !isOption && positionWarningHasCode(row.WarningDetails, zeroValueStockPositionCode) {
+func LegBase(row rpc.PositionView, isOption bool, baseCcy string) (float64, string) {
+	if !isOption && slices.ContainsFunc(row.WarningDetails, func(w rpc.DataWarning) bool { return w.Code == ZeroValueStockCode }) {
 		return 0, ""
 	}
 	if row.Stale {
 		return 0, "has a stale quote"
 	}
-	dd, ok := positionDollarDelta(row, isOption)
+	dd, ok := DollarDelta(row, isOption)
 	if !ok {
 		if isOption {
 			return 0, "has no delta or no underlying price"
 		}
 		return 0, "has no price"
 	}
-	rate, ok := positionBaseRate(row, baseCcy)
+	rate, ok := BaseRate(row, baseCcy)
 	if !ok {
-		return 0, "has no exchange rate to " + normCcy(baseCcy)
+		return 0, "has no exchange rate to " + norm(baseCcy)
 	}
 	base := dd * rate
 	if math.IsNaN(base) || math.IsInf(base, 0) {
@@ -128,7 +135,7 @@ func deltaLegBase(row rpc.PositionView, isOption bool, baseCcy string) (float64,
 	return base, ""
 }
 
-// indexFutureDeltaBase measures a held index future, the one future Canary
+// IndexFutureBase measures a held index future, the one future Canary
 // trades and models (the hedge of index-hedge.md), as a line of the book: its
 // contract value in base currency, the delta the mandate and the reduce plan
 // read (left unmeasured, one hedge contract would hold every forced cut to
@@ -136,21 +143,21 @@ func deltaLegBase(row rpc.PositionView, isOption bool, baseCcy string) (float64,
 // says what is missing when the future cannot be measured. An order on the
 // future itself is not judged here: the hedge's sale and its buy-back have
 // their own admission.
-func indexFutureDeltaBase(row rpc.PositionView, baseCcy string) (base float64, why string, ok bool) {
-	if !positionIsIndexFuture(row) {
+func IndexFutureBase(row rpc.PositionView, baseCcy string) (base float64, why string, ok bool) {
+	if !IsIndexFuture(row) {
 		return 0, "", false
 	}
-	base, why = deltaLegBase(row, false, baseCcy)
+	base, why = LegBase(row, false, baseCcy)
 	if why != "" {
-		why = "the " + mandateFutureSymbol(row) + " future line " + why
+		why = "the " + FutureSymbol(row) + " future line " + why
 	}
 	return base, why, true
 }
 
-// netAfter applies the order's quantity changes to the measured net delta.
+// NetAfter applies the order's quantity changes to the measured net delta.
 // It fails, naming the contract, when a changed contract was not measured or
 // the measured quantity differs from the one the order was judged against.
-func (ev deltaReductionEvidence) netAfter(changes []deltaChange) (after float64, failed *deltaChange) {
+func (ev Evidence) NetAfter(changes []Change) (after float64, failed *Change) {
 	after = ev.NetBefore
 	for i := range changes {
 		change := &changes[i]
@@ -173,14 +180,14 @@ func lowersAbsoluteDelta(before, after float64) bool {
 	return math.Abs(after) < math.Abs(before)-1e-9*max(1, math.Abs(before))
 }
 
-// uncovered is the underlying's short option exposure the coverage rule
+// Uncovered is the underlying's short option exposure the coverage rule
 // finds unprotected, in contracts of each right, after the given changes
 // are applied: short calls beyond the long shares and long calls, short
 // puts beyond the short shares and long puts (Canary's own pairing of
 // opposite-signed legs of one right, internal/strategy). Share-equivalents
 // are converted to contracts at the short legs' multiplier.
-func (c deltaCoverage) uncovered(changes []deltaChange) (calls, puts float64) {
-	callShares, putShares, callMult, putMult := c.uncoveredShareCounts(changes)
+func (c Coverage) Uncovered(changes []Change) (calls, puts float64) {
+	callShares, putShares, callMult, putMult := c.UncoveredShareCounts(changes)
 	if callMult > 0 {
 		calls = callShares / callMult
 	}
@@ -190,18 +197,18 @@ func (c deltaCoverage) uncovered(changes []deltaChange) (calls, puts float64) {
 	return calls, puts
 }
 
-// uncoveredShareCounts is uncovered before the conversion to contracts: the
+// UncoveredShareCounts is Uncovered before the conversion to contracts: the
 // unprotected short exposure of each right in shares, and the multiplier
-// uncovered divides it by (the last short leg's of that right, zero when
+// Uncovered divides it by (the last short leg's of that right, zero when
 // there is none). A caller that wants shares reads them here; converting the
 // contract count back at any one multiplier is wrong as soon as the short
 // legs of a right differ in theirs.
-func (c deltaCoverage) uncoveredShareCounts(changes []deltaChange) (callShares, putShares, callMult, putMult float64) {
+func (c Coverage) UncoveredShareCounts(changes []Change) (callShares, putShares, callMult, putMult float64) {
 	shares := 0.0
 	for _, q := range c.Shares {
 		shares += q
 	}
-	quantity := func(leg deltaCoverLeg) float64 {
+	quantity := func(leg CoverLeg) float64 {
 		for _, change := range changes {
 			if change.ConID == leg.ConID {
 				return change.After
@@ -279,12 +286,12 @@ func uncoveredShares(shorts, longs []deltaCoverLine, shares float64) float64 {
 	return max(0, remaining-shares)
 }
 
-// withChanges lays an order's changes over the working ones: the order
+// WithChanges lays an order's changes over the working ones: the order
 // trades from where the working orders would leave each line.
-func withChanges(working, order []deltaChange) []deltaChange {
+func WithChanges(working, order []Change) []Change {
 	out := slices.Clone(working)
 	for _, change := range order {
-		i := slices.IndexFunc(out, func(w deltaChange) bool { return w.ConID == change.ConID })
+		i := slices.IndexFunc(out, func(w Change) bool { return w.ConID == change.ConID })
 		if i < 0 {
 			out = append(out, change)
 			continue
@@ -297,7 +304,7 @@ func withChanges(working, order []deltaChange) []deltaChange {
 // removesCover reports whether the order sells long shares or long calls
 // (the cover of short calls) or buys back short shares or sells long puts
 // (the cover of short puts).
-func (c deltaCoverage) removesCover(changes []deltaChange) (calls, puts bool) {
+func (c Coverage) removesCover(changes []Change) (calls, puts bool) {
 	for _, change := range changes {
 		if _, stock := c.Shares[change.ConID]; stock {
 			calls = calls || (change.Before > 0 && change.After < change.Before)
@@ -315,13 +322,13 @@ func (c deltaCoverage) removesCover(changes []deltaChange) (calls, puts bool) {
 	return calls, puts
 }
 
-// judge applies the rule to a current measurement: the order's changes must
+// Judge applies the rule to a current measurement: the order's changes must
 // lower the underlying's absolute delta and the book's, and must not take
 // cover away from a short option. It returns the reason a refusal carries.
-func (ev deltaReductionEvidence) judge(name string, changes, working []deltaChange) (bool, string) {
-	after, failed := ev.netAfter(changes)
+func (ev Evidence) Judge(name string, changes, working []Change) (bool, string) {
+	after, failed := ev.NetAfter(changes)
 	if failed != nil {
-		return false, fmt.Sprintf("; the %s position has changed since the order was previewed; preview again", strings.TrimPrefix(deltaContractDesc(failed.Contract), "the "))
+		return false, fmt.Sprintf("; the %s position has changed since the order was previewed; preview again", strings.TrimPrefix(ContractDesc(failed.Contract), "the "))
 	}
 	if !lowersAbsoluteDelta(ev.NetBefore, after) {
 		return false, fmt.Sprintf("; the exit does not lower the absolute delta of %s (%s before, %s after), so the cap applies",
@@ -343,30 +350,33 @@ func (ev deltaReductionEvidence) judge(name string, changes, working []deltaChan
 	// the far short uncovered; closing or reducing the calendar as one combo
 	// lowers the count and passes).
 	// Other working orders that take cover away count as filled (working).
-	callsBefore, putsBefore := ev.Cover.uncovered(working)
-	callsAfter, putsAfter := ev.Cover.uncovered(withChanges(working, changes))
+	callsBefore, putsBefore := ev.Cover.Uncovered(working)
+	callsAfter, putsAfter := ev.Cover.Uncovered(WithChanges(working, changes))
 	sellsCallCover, sellsPutCover := ev.Cover.removesCover(changes)
 	verb := "sale"
 	if len(changes) == 1 && strings.EqualFold(strings.TrimSpace(changes[0].Action), rpc.OrderActionBuy) {
 		verb = "buy-back"
 	}
 	if callsAfter > 1e-9 && callsAfter >= callsBefore-1e-9 && (callsAfter > callsBefore+1e-9 || sellsCallCover) {
-		return false, fmt.Sprintf("; this %s would leave %s short calls on %s uncovered, so the order cap applies", verb, deltaContracts(callsAfter), name)
+		return false, fmt.Sprintf("; this %s would leave %s short calls on %s uncovered, so the order cap applies", verb, ContractCount(callsAfter), name)
 	}
 	if putsAfter > 1e-9 && putsAfter >= putsBefore-1e-9 && (putsAfter > putsBefore+1e-9 || sellsPutCover) {
-		return false, fmt.Sprintf("; this %s would leave %s short puts on %s uncovered, so the order cap applies", verb, deltaContracts(putsAfter), name)
+		return false, fmt.Sprintf("; this %s would leave %s short puts on %s uncovered, so the order cap applies", verb, ContractCount(putsAfter), name)
 	}
 	return true, ""
 }
 
-// deltaContracts renders a contract count, whole when it is whole.
-func deltaContracts(v float64) string {
+// ContractCount renders a contract count, whole when it is whole.
+func ContractCount(v float64) string {
 	return strconv.FormatFloat(math.Ceil(v-1e-9), 'f', -1, 64)
 }
 
-func positionBaseRate(p rpc.PositionView, baseCcy string) (float64, bool) {
-	baseCcy = normCcy(baseCcy)
-	ccy := normCcy(p.Currency)
+// BaseRate is the base-currency value of one unit of the row's currency: 1 for
+// the base currency itself, else the row's own FX rate. ok is false when
+// either currency or the rate is missing.
+func BaseRate(p rpc.PositionView, baseCcy string) (rate float64, ok bool) {
+	baseCcy = norm(baseCcy)
+	ccy := norm(p.Currency)
 	if baseCcy == "" || ccy == "" {
 		return 0, false
 	}
@@ -379,25 +389,29 @@ func positionBaseRate(p rpc.PositionView, baseCcy string) (float64, bool) {
 	return 0, false
 }
 
-// zeroValueStockPositionCode marks a stock row whose quote probe left it with
+// ZeroValueStockCode marks a stock row whose quote probe left it with
 // zero mark and zero market value: stale as a quote, but a known zero to the
-// delta-reducing exit measurement (deltaLegBase).
-const zeroValueStockPositionCode = "zero_value_stock_position"
+// delta-reducing exit measurement (LegBase).
+const ZeroValueStockCode = "zero_value_stock_position"
 
-// optionMultiplier returns the contract multiplier used to scale a
+// OptionMultiplier returns the contract multiplier used to scale a
 // per-option Greek into a share-equivalent quantity. PositionView.Multiplier
 // comes from the broker's portfolio row and covers standard equity options
 // (100), minis (10) and index options (sometimes 50 or 1000). It falls back
 // to 100 only when the row carried no positive value. Without the fallback a
 // missing multiplier would erase option exposure.
-func optionMultiplier(p rpc.PositionView) int {
+func OptionMultiplier(p rpc.PositionView) int {
 	if p.Multiplier > 0 {
 		return p.Multiplier
 	}
 	return 100
 }
 
-func positionDollarDelta(row rpc.PositionView, isOption bool) (float64, bool) {
+// DollarDelta is a held row's signed dollar delta in its own currency: shares ×
+// mark for a stock, the contract value for a future, and delta × contracts ×
+// multiplier × underlying price for an option. ok is false when the price, the
+// delta or a future's multiplier is missing.
+func DollarDelta(row rpc.PositionView, isOption bool) (delta float64, ok bool) {
 	if isOption {
 		if row.Delta == nil {
 			return 0, false
@@ -411,12 +425,12 @@ func positionDollarDelta(row rpc.PositionView, isOption bool) (float64, bool) {
 		if spot <= 0 {
 			return 0, false
 		}
-		return *row.Delta * row.Quantity * float64(optionMultiplier(row)) * spot, true
+		return *row.Delta * row.Quantity * float64(OptionMultiplier(row)) * spot, true
 	}
 	if row.Mark <= 0 {
 		return 0, false
 	}
-	if positionIsFuture(row) {
+	if isFuture(row) {
 		// A future's dollar delta is its contract value: quantity × price ×
 		// multiplier (the index hedge).
 		if row.Multiplier <= 0 {
@@ -427,8 +441,8 @@ func positionDollarDelta(row rpc.PositionView, isOption bool) (float64, bool) {
 	return row.Quantity * row.Mark, true
 }
 
-// positionIsFuture reports a held futures row, as the positions spell it.
-func positionIsFuture(row rpc.PositionView) bool {
+// isFuture reports a held futures row, as the positions spell it.
+func isFuture(row rpc.PositionView) bool {
 	switch strings.ToUpper(strings.TrimSpace(row.SecType)) {
 	case rpc.SecTypeFuture, "FUT":
 		return true
@@ -436,24 +450,33 @@ func positionIsFuture(row rpc.PositionView) bool {
 	return false
 }
 
-// positionIsIndexFuture reports a held Micro E-mini S&P 500 future: the
+// IsIndexFuture reports a held Micro E-mini S&P 500 future: the
 // hedge's contract root in USD. Any other future stays unmodelled.
-func positionIsIndexFuture(row rpc.PositionView) bool {
-	return positionIsFuture(row) && normSym(row.Symbol) == hedgeFutureSymbol && normCcy(row.Currency) == "USD"
+func IsIndexFuture(row rpc.PositionView) bool {
+	return isFuture(row) && norm(row.Symbol) == IndexFutureSymbol && norm(row.Currency) == "USD"
 }
 
-// mandateFutureSymbol names a future's line as the owner knows it: its
+// FutureSymbol names a future's line as the owner knows it: its
 // local symbol (MESZ6), else root and month.
-func mandateFutureSymbol(row rpc.PositionView) string {
+func FutureSymbol(row rpc.PositionView) string {
 	if sym := strings.ToUpper(strings.TrimSpace(row.LocalSymbol)); sym != "" {
 		return sym
 	}
-	return strings.TrimSpace(normSym(row.Symbol) + " " + row.Expiry)
+	return strings.TrimSpace(norm(row.Symbol) + " " + row.Expiry)
 }
 
-// hedgeFutureSymbol is the hedge's contract root on CME.
-const hedgeFutureSymbol = "MES"
+// IndexFutureSymbol is the hedge's contract root on CME.
+const IndexFutureSymbol = "MES"
 
-func legDesc(o rpc.PositionView) string {
+// OptionDesc names an option line by symbol, expiry, right and strike:
+// "SYNB 20261218 C 75".
+func OptionDesc(o rpc.PositionView) string {
 	return fmt.Sprintf("%s %s %s %s", o.Symbol, o.Expiry, o.Right, trimFloat(o.Strike))
 }
+
+// trimFloat renders two decimals without trailing zeros.
+func trimFloat(v float64) string {
+	return strings.TrimRight(strings.TrimRight(fmt.Sprintf("%.2f", v), "0"), ".")
+}
+
+func norm(s string) string { return strings.ToUpper(strings.TrimSpace(s)) }

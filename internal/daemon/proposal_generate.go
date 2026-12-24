@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -101,7 +102,7 @@ func (e *proposalEngine) thetaHygieneRows(in proposalBookInputs) ([]rpc.TradePro
 	for _, row := range in.pos.Options {
 		p, ok, supp := thetaProposal(in.policy, in.status, row, in.sources, in.now)
 		if ok {
-			if rate, rateOK := positionBaseRate(row, baseCcy); rateOK && p.ThetaPerDay > 0 {
+			if rate, rateOK := bookdelta.BaseRate(row, baseCcy); rateOK && p.ThetaPerDay > 0 {
 				base := p.ThetaPerDay * rate
 				p.ThetaPerDayBase = &base
 			}

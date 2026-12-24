@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -41,7 +42,7 @@ func (s *Server) reduceHedgeFuture(ctx context.Context) (rpc.ContractParams, *rp
 		return rpc.ContractParams{}, nil, s.gatewayUnavailableError()
 	}
 	now := s.nowUTC()
-	fut, err := c.FrontFutureAfter(ctx, ibkrlib.Contract{Symbol: hedgeFutureSymbol, SecType: "FUT", Exchange: "CME", Currency: "USD"}, now, now.Add(hedgeRollWindow))
+	fut, err := c.FrontFutureAfter(ctx, ibkrlib.Contract{Symbol: bookdelta.IndexFutureSymbol, SecType: "FUT", Exchange: "CME", Currency: "USD"}, now, now.Add(hedgeRollWindow))
 	if err != nil {
 		return rpc.ContractParams{}, nil, err
 	}

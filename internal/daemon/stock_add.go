@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -841,7 +842,7 @@ func stockAddHeldStocks(input *risk.StockAddInput, pos *rpc.PositionsResult, con
 		if defunctHolding(stock) {
 			continue
 		}
-		rate, ok := positionBaseRate(stock, base)
+		rate, ok := bookdelta.BaseRate(stock, base)
 		if !ok || stock.Stale || !positiveFinite(stock.Mark) {
 			return fmt.Errorf("held %s has no current price or currency conversion, so the book's stock exposure cannot be measured; refresh, or reconcile that holding", nonEmptyString(stock.Symbol, "stock"))
 		}

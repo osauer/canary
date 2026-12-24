@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -56,7 +57,7 @@ func mandateOptionPremiumInput(row rpc.PositionView, base string) risk.LegInput 
 		leg.MarketValueBaseSource = risk.MarketValueBaseSourceSubstituted
 	}
 	var fx *float64
-	if rate, ok := positionBaseRate(row, base); ok {
+	if rate, ok := bookdelta.BaseRate(row, base); ok {
 		fx = &rate
 	} else if row.MarketValueBase != nil && row.MarketValue != 0 {
 		fx = new(*row.MarketValueBase / row.MarketValue)
@@ -107,7 +108,7 @@ func mandateNetSpreadLosses(legs []mandate.Leg, rows []rpc.PositionView, base st
 	inputs := make([]risk.LegInput, len(rows))
 	for i, row := range rows {
 		in := mandateOptionPremiumInput(row, base)
-		in.Right, in.Strike, in.Multiplier = strings.ToUpper(strings.TrimSpace(row.Right)), row.Strike, float64(optionMultiplier(row))
+		in.Right, in.Strike, in.Multiplier = strings.ToUpper(strings.TrimSpace(row.Right)), row.Strike, float64(bookdelta.OptionMultiplier(row))
 		in.TradingClass = strings.TrimSpace(row.TradingClass)
 		if expiry, err := time.ParseInLocation("20060102", strings.TrimSpace(row.Expiry), ny); err == nil {
 			in.Expiry = expiry
@@ -316,7 +317,7 @@ func mandateApplyStops(legs []mandate.Leg, pos *rpc.PositionsResult, base string
 			continue
 		}
 		row, held := rows[l.ID]
-		rate, rateOK := positionBaseRate(row, base)
+		rate, rateOK := bookdelta.BaseRate(row, base)
 		// A future's stop counts at contract value per point (its
 		// multiplier); a share's at one.
 		mult := math.Max(1, l.Multiplier)

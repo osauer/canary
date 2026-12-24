@@ -97,7 +97,7 @@ func mandateArmTestStops(t *testing.T, legs []mandate.Leg, pos *rpc.PositionsRes
 	marks := map[string]float64{}
 	value := 0.0
 	for _, row := range pos.Stocks {
-		if positionIsFuture(row) {
+		if row.SecType == rpc.SecTypeFuture {
 			continue // a future counts its index-move loss, never a test stop
 		}
 		marks[mandateLegID(row)] = row.Mark

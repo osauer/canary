@@ -6,6 +6,7 @@ package daemon
 import (
 	"math"
 
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -55,7 +56,7 @@ func projectReducePortfolioReview(res *rpc.TradeProposalReducePortfolioResult, p
 			code, reason = strategyWorkflowRequiredCode, "One leg of a multi-leg position, which trades as whole units. "+b.Action
 		} else if !reduceEligible(row) {
 			code, reason = "unsupported", "This position is outside the supported reduction scope."
-		} else if dd, ok := positionDollarDelta(row, positionWireSecType(row.SecType) == "OPT"); ok && dd*res.NetDollarDeltaBefore < 0 {
+		} else if dd, ok := bookdelta.DollarDelta(row, positionWireSecType(row.SecType) == "OPT"); ok && dd*res.NetDollarDeltaBefore < 0 {
 			code, reason = "opposite_delta", "Opposite-direction exposure stays unchanged."
 		}
 		res.UntouchedPositions = append(res.UntouchedPositions, rpc.TradeProposalReduceUntouchedPosition{Contract: contract, PositionQuantity: row.Quantity, Code: code, Reason: reason})

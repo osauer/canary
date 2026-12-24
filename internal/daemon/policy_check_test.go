@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -588,7 +589,7 @@ func TestPolicyCheckBookFromAccount(t *testing.T) {
 	if len(b.Positions) != 4 || b.Positions[1].MarketValueBase != 900 {
 		t.Fatalf("positions %+v", b.Positions)
 	}
-	// The deltas the trading gate measures (deltaLegBase), in base at each
+	// The deltas the trading gate measures (bookdelta.LegBase), in base at each
 	// row's own rate: 10 shares × 90 × 0.9, and 0.5 × 1 contract × 100 × 90
 	// × 0.9. A row without a delta stays unmeasured, and so does a row
 	// without its own FX rate: the account's rate is no fallback, because
@@ -624,8 +625,8 @@ func TestPolicyCheckBookFromAccount(t *testing.T) {
 		t.Fatalf("a futures row must keep every exit unknown and be named: %v %q", known, why)
 	}
 	// The check's verdict is the gate's: the same evidence and arithmetic.
-	ev := deltaReductionEvidence{Current: true, Underlying: "SYNA", BaseCurrency: "EUR", NetBefore: 810 + 4050, BookBefore: 810 + 4050,
-		Legs: map[int]deltaReductionLeg{2: {Quantity: 1, UnitBase: 4050}}}
+	ev := bookdelta.Evidence{Current: true, Underlying: "SYNA", BaseCurrency: "EUR", NetBefore: 810 + 4050, BookBefore: 810 + 4050,
+		Legs: map[int]bookdelta.Leg{2: {Quantity: 1, UnitBase: 4050}}}
 	if ok, why := deltaReducingExit(rpc.OrderDraft{Action: rpc.OrderActionSell, Quantity: 1, Contract: rpc.ContractParams{ConID: 2, Symbol: "SYNA", SecType: "OPT"}},
 		rpc.OrderPositionImpact{Before: 1, After: 0, Effect: rpc.OrderPositionEffectClose}, ev, protectiveExitInventory{Current: true}); !ok || why != "" {
 		t.Fatalf("gate verdict %v %q disagrees with the check", ok, why)

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -234,7 +235,7 @@ func (g *budgetGate) size(row rpc.PositionView, want int, maxOrderNotional float
 	}
 	// A row without its exchange rate cannot be held to a cap in the base
 	// currency; the gate judges that order itself.
-	if _, rated := positionBaseRate(row, g.base); rated && g.capBase > 0 {
+	if _, rated := bookdelta.BaseRate(row, g.base); rated && g.capBase > 0 {
 		if byCap := mandateMoneyOrderLimit(row, g.base, 0, g.capBase); byCap > 0 && (limit <= 0 || byCap < limit) {
 			limit, heldBy = byCap, "the order cap in force"
 		}
@@ -423,7 +424,7 @@ func budgetMeasureLines(policy protectionPolicy, rulebook risk.RulebookPolicy, p
 		line := budgetLine{row: row, contracts: contracts, valueBase: max(*row.MarketValueBase, 0), unit: strategyLegs[row.ConID] || ambiguous[normSym(row.Symbol)]}
 		line.unitBase = line.valueBase / float64(contracts)
 		line.atRiskBase = line.valueBase
-		if rate, ok := positionBaseRate(row, st.BaseCurrency); ok && row.AvgCost > 0 {
+		if rate, ok := bookdelta.BaseRate(row, st.BaseCurrency); ok && row.AvgCost > 0 {
 			line.atRiskBase = max(line.valueBase, row.AvgCost*float64(contracts)*rate)
 		}
 		line.pnlBase = budgetLinePnLBase(row, st.BaseCurrency)
@@ -485,7 +486,7 @@ func budgetLineRelief(rules *rpc.RulesResult, pol risk.RulebookPolicy, row rpc.P
 	if rules == nil {
 		return nil
 	}
-	leg, issuer := legDesc(row), pol.IssuerOf(row.Symbol)
+	leg, issuer := bookdelta.OptionDesc(row), pol.IssuerOf(row.Symbol)
 	var out []budgetRelief
 	for _, r := range rules.Rules {
 		if (r.Status != risk.RuleStatusWatch && r.Status != risk.RuleStatusAct) || !slices.Contains(budgetReliefRules, r.ID) {
@@ -628,7 +629,7 @@ func budgetRulebookMeasureLines(policy protectionPolicy, rulebook risk.RulebookP
 		}
 	}
 	popFigure := func(row rpc.PositionView) (risk.PremiumAtRiskFigure, bool) {
-		k := figKey{sym: normSym(row.Symbol), desc: legDesc(row)}
+		k := figKey{sym: normSym(row.Symbol), desc: bookdelta.OptionDesc(row)}
 		list := figuresByLeg[k]
 		if len(list) == 0 {
 			return risk.PremiumAtRiskFigure{}, false
@@ -780,7 +781,7 @@ func budgetLegRole(cfg protectionTrailOptionPolicy, row rpc.PositionView, pos *r
 		classified := risk.ClassifyIndexPutRoles(risk.RuleInputs{Names: mapRuleNames(&book, pol, base)}, pol)
 		for _, name := range classified.Names {
 			for _, leg := range name.Legs {
-				if leg.Desc == legDesc(row) {
+				if leg.Desc == bookdelta.OptionDesc(row) {
 					// A long position the book cannot measure is missing from
 					// the long book, which then reads the puts as over-hedged.
 					// That proves nothing: no sale may rest on it.
@@ -824,7 +825,7 @@ func budgetLinePnLBase(row rpc.PositionView, base string) *float64 {
 	if row.UnrealizedPnL == 0 {
 		return nil
 	}
-	if rate, ok := positionBaseRate(row, base); ok {
+	if rate, ok := bookdelta.BaseRate(row, base); ok {
 		value := row.UnrealizedPnL * rate
 		return &value
 	}
@@ -1207,7 +1208,7 @@ func budgetPlanDetails(plan budgetPlan, line budgetLine) []string {
 			if nextLine := plan.lines[next.line]; nextLine.rank == line.rank {
 				place += fmt.Sprintf("; order %d of %d (%d %s of the same line) follows after this fill", at+2, total, next.contracts, briefview.PluralNoun(next.contracts, "contract"))
 			} else {
-				place += fmt.Sprintf("; order %d of %d (%d %s of %s) is the next line", at+2, total, next.contracts, briefview.PluralNoun(next.contracts, "contract"), legDesc(nextLine.row))
+				place += fmt.Sprintf("; order %d of %d (%d %s of %s) is the next line", at+2, total, next.contracts, briefview.PluralNoun(next.contracts, "contract"), bookdelta.OptionDesc(nextLine.row))
 			}
 		} else {
 			place += ", the last"
@@ -1234,7 +1235,7 @@ func budgetPlanDetails(plan budgetPlan, line budgetLine) []string {
 	if at := slices.IndexFunc(plan.ranked, func(i int) bool { return plan.lines[i].rank == line.rank }); at >= 0 {
 		for _, i := range plan.ranked[at+1 : min(at+3, len(plan.ranked))] {
 			alt := plan.lines[i]
-			alternatives = append(alternatives, fmt.Sprintf("%s %s (%s)", budgetOrdinal(alt.rank), legDesc(alt.row), budgetWhy(alt, plan.status.RankingWithoutRulebook)))
+			alternatives = append(alternatives, fmt.Sprintf("%s %s (%s)", budgetOrdinal(alt.rank), bookdelta.OptionDesc(alt.row), budgetWhy(alt, plan.status.RankingWithoutRulebook)))
 		}
 	}
 	if len(alternatives) == 0 {

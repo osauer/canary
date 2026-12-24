@@ -18,6 +18,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -60,7 +61,7 @@ type PolicyCheckBook struct {
 	// cannot judge any exit, as the gate fails closed on it.
 	UnmeasuredLines []string
 	// IndexFutureDeltaBase is the base dollar delta of the held index
-	// future, which the gate counts in the book (indexFutureDeltaBase).
+	// future, which the gate counts in the book (bookdelta.IndexFutureBase).
 	IndexFutureDeltaBase float64
 }
 
@@ -83,8 +84,8 @@ type PolicyCheckPosition struct {
 	Expiry     string
 	Multiplier int
 	// DollarDeltaBase is the line's signed dollar delta in base currency as
-	// the trading gate measures it (deltaLegBase: the daemon's
-	// positionDollarDelta at the row's own FX rate); nil when the row is
+	// the trading gate measures it (bookdelta.LegBase: the daemon's
+	// bookdelta.DollarDelta at the row's own FX rate); nil when the row is
 	// stale or lacks a delta, spot or FX rate, with no fallback the gate
 	// lacks.
 	DollarDeltaBase *float64
@@ -93,7 +94,7 @@ type PolicyCheckPosition struct {
 // exitLowersAbsoluteDelta reports whether closing units of line p would pass
 // the delta-reducing exit rule as the trading gate judges it (lower the
 // underlying's and the book's absolute delta, leave no short option
-// uncovered; deltaReductionEvidence.judge), whether that can be known at all
+// uncovered; bookdelta.Evidence.Judge), whether that can be known at all
 // (every line of the book needs a measured delta, else the gate fails closed
 // and so does this), and the reason when it does not pass or cannot be known,
 // in the gate's own words. As at the gate, the book leaves pol's protection
@@ -111,7 +112,7 @@ func (b *PolicyCheckBook) exitLowersAbsoluteDelta(p PolicyCheckPosition, units f
 		return q.Kind == policyCheckKindOption && q.Quantity > 0 && q.Right == "P" && pol.IsHedgeSymbol(q.Underlying)
 	}
 	sellsProtection := protection(p)
-	ev := deltaReductionEvidence{Underlying: p.Underlying, BaseCurrency: b.BaseCurrency, BookBefore: b.IndexFutureDeltaBase, Legs: map[int]deltaReductionLeg{}, Cover: deltaCoverage{Shares: map[int]float64{}}}
+	ev := bookdelta.Evidence{Underlying: p.Underlying, BaseCurrency: b.BaseCurrency, BookBefore: b.IndexFutureDeltaBase, Legs: map[int]bookdelta.Leg{}, Cover: bookdelta.Coverage{Shares: map[int]float64{}}}
 	for _, q := range b.Positions {
 		if q.DollarDeltaBase == nil || q.Quantity == 0 {
 			return false, false, unmeasured
@@ -126,7 +127,7 @@ func (b *PolicyCheckBook) exitLowersAbsoluteDelta(p PolicyCheckPosition, units f
 		}
 		ev.NetBefore += *q.DollarDeltaBase
 		if q.Kind == policyCheckKindOption {
-			ev.Cover.Options = append(ev.Cover.Options, deltaCoverLeg{ConID: q.ConID, Right: strings.ToUpper(strings.TrimSpace(q.Right)), Expiry: q.Expiry, Quantity: q.Quantity, Multiplier: float64(max(q.Multiplier, 1))})
+			ev.Cover.Options = append(ev.Cover.Options, bookdelta.CoverLeg{ConID: q.ConID, Right: strings.ToUpper(strings.TrimSpace(q.Right)), Expiry: q.Expiry, Quantity: q.Quantity, Multiplier: float64(max(q.Multiplier, 1))})
 		} else {
 			ev.Cover.Shares[q.ConID] += q.Quantity
 		}
@@ -134,16 +135,16 @@ func (b *PolicyCheckBook) exitLowersAbsoluteDelta(p PolicyCheckPosition, units f
 			if _, dup := ev.Legs[q.ConID]; dup {
 				return false, false, unmeasured
 			}
-			ev.Legs[q.ConID] = deltaReductionLeg{Quantity: q.Quantity, UnitBase: *q.DollarDeltaBase / q.Quantity}
+			ev.Legs[q.ConID] = bookdelta.Leg{Quantity: q.Quantity, UnitBase: *q.DollarDeltaBase / q.Quantity}
 		}
 	}
 	ev.Current = true
 	// Closing moves the quantity toward zero by units.
-	changes := []deltaChange{{ConID: p.ConID, Before: p.Quantity, After: p.Quantity - math.Copysign(units, p.Quantity)}}
-	if _, failed := ev.netAfter(changes); failed != nil {
+	changes := []bookdelta.Change{{ConID: p.ConID, Before: p.Quantity, After: p.Quantity - math.Copysign(units, p.Quantity)}}
+	if _, failed := ev.NetAfter(changes); failed != nil {
 		return false, false, unmeasured
 	}
-	ok, clause := ev.judge(p.Underlying, changes, nil)
+	ok, clause := ev.Judge(p.Underlying, changes, nil)
 	if ok {
 		return true, true, ""
 	}
@@ -200,7 +201,7 @@ func PolicyCheckBookFrom(acct *rpc.AccountResult, pos *rpc.PositionsResult) *Pol
 		for _, row := range rows {
 			kind := policyCheckPositionKind(row.SecType)
 			if kind == "" {
-				if dd, why, ok := indexFutureDeltaBase(row, base); ok && row.Quantity != 0 {
+				if dd, why, ok := bookdelta.IndexFutureBase(row, base); ok && row.Quantity != 0 {
 					if why != "" {
 						b.UnmeasuredLines = append(b.UnmeasuredLines, why)
 					}
@@ -232,9 +233,9 @@ func PolicyCheckBookFrom(acct *rpc.AccountResult, pos *rpc.PositionsResult) *Pol
 			}
 			p := PolicyCheckPosition{Kind: kind, Currency: ccy, Quantity: row.Quantity, MarketValueBase: mv, ConID: row.ConID, Underlying: strings.ToUpper(strings.TrimSpace(row.Symbol))}
 			if kind == policyCheckKindOption {
-				p.Right, p.Expiry, p.Multiplier = strings.ToUpper(strings.TrimSpace(row.Right)), strings.TrimSpace(row.Expiry), optionMultiplier(row)
+				p.Right, p.Expiry, p.Multiplier = strings.ToUpper(strings.TrimSpace(row.Right)), strings.TrimSpace(row.Expiry), bookdelta.OptionMultiplier(row)
 			}
-			if dd, why := deltaLegBase(row, kind == policyCheckKindOption, base); why == "" {
+			if dd, why := bookdelta.LegBase(row, kind == policyCheckKindOption, base); why == "" {
 				p.DollarDeltaBase = new(dd)
 			}
 			b.Positions = append(b.Positions, p)

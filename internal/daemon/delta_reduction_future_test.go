@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -14,7 +15,7 @@ import (
 // futureTestHedge is a held short of the index future worth short EUR of
 // delta at a rate of 0.5: 5 USD a point at 5,000.
 func futureTestHedge(contracts float64) rpc.PositionView {
-	return rpc.PositionView{Symbol: hedgeFutureSymbol, SecType: rpc.SecTypeFuture, ConID: 9851, Currency: "USD", FXRate: new(0.5),
+	return rpc.PositionView{Symbol: bookdelta.IndexFutureSymbol, SecType: rpc.SecTypeFuture, ConID: 9851, Currency: "USD", FXRate: new(0.5),
 		Quantity: -contracts, Multiplier: 5, Mark: 5000, MarketValue: -contracts * 25000, Expiry: "20261218"}
 }
 

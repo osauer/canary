@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/breadth/spx"
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
@@ -1136,7 +1137,7 @@ func briefHedgeCost(pos *rpc.PositionsResult, base string, pol risk.RulebookPoli
 			continue
 		}
 		value := *p.Theta * p.Quantity * float64(max(p.Multiplier, 1))
-		if rate, ok := positionBaseRate(p, base); ok {
+		if rate, ok := bookdelta.BaseRate(p, base); ok {
 			value *= rate
 		} else {
 			row.ExcludedLegs++

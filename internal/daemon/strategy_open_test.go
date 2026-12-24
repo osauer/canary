@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -94,7 +95,7 @@ func TestStrategyOpenOrderLimitsJudgeTheDebit(t *testing.T) {
 		t.Fatalf("an open's cap notional = %v, want its debit 1400", got)
 	}
 	check := func(draft rpc.OrderDraft, units int, notional float64, l risk.OrderLimitsInForce) error {
-		return validateOrderRiskAuthority(l, draft, strategyOpenImpact(units), usdTestNotional(notional), "USD", protectiveExitInventory{}, deltaReductionEvidence{})
+		return validateOrderRiskAuthority(l, draft, strategyOpenImpact(units), usdTestNotional(notional), "USD", protectiveExitInventory{}, bookdelta.Evidence{})
 	}
 	if err := check(open, 4, 1400, limits); err != nil {
 		t.Fatalf("a debit vertical without the sell-to-open permission: %v", err)
@@ -125,7 +126,7 @@ func TestStrategyOpenOrderLimitsJudgeTheDebit(t *testing.T) {
 	if err := check(overShort, 1, 350, limits); err == nil || !strings.Contains(err.Error(), "sold option must not be held") {
 		t.Fatalf("an open over a held sold contract: %v", err)
 	}
-	if err := validateOrderRiskAuthority(limits, open, strategyAddImpact(1, 4), usdTestNotional(1400), "USD", protectiveExitInventory{}, deltaReductionEvidence{}); err == nil {
+	if err := validateOrderRiskAuthority(limits, open, strategyAddImpact(1, 4), usdTestNotional(1400), "USD", protectiveExitInventory{}, bookdelta.Evidence{}); err == nil {
 		t.Fatal("an open accepted a position held before")
 	}
 }

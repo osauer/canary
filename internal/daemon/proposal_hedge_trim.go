@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/mandate"
@@ -229,7 +230,7 @@ func hedgeTrimUnitRow(policy protectionPolicy, status rpc.ProtectionPolicyStatus
 		return rpc.TradeProposal{}, false
 	}
 	reason := fmt.Sprintf("%s; the trim back to the band top sells %d of the %d %s put %s, held as %d %s of one strategy, so it sells %d %s of the strategy",
-		lead, cut, full, legDesc(row), briefview.PluralNoun(full, "contract"), s.Units, briefview.PluralNoun(s.Units, "unit"), units, briefview.PluralNoun(units, "unit"))
+		lead, cut, full, bookdelta.OptionDesc(row), briefview.PluralNoun(full, "contract"), s.Units, briefview.PluralNoun(s.Units, "unit"), units, briefview.PluralNoun(units, "unit"))
 	p := strategyUnitRow(policy, status, sources, now, rpc.TradeProposalBucketRiskReduction, pos, s, units, reason)
 	p.Details = append(p.Details, fmt.Sprintf("the puts' short delta is %s against a long book of %s; the %s%% band top allows %s (Rulebook rule 12)",
 		riskcapital.FormatMoney(plan.ShortBase, baseCcy), riskcapital.FormatMoney(plan.GrossLongBase, baseCcy), rulebookLimitText(plan.TopPct), riskcapital.FormatMoney(plan.TargetBase, baseCcy)),
@@ -248,7 +249,7 @@ func hedgeTrimRow(pos *rpc.PositionsResult, pol risk.RulebookPolicy, line risk.H
 		return rpc.PositionView{}, false
 	}
 	for _, row := range pos.Options {
-		if mandateHedgePut(pol, row) && strings.EqualFold(strings.TrimSpace(row.Symbol), line.Symbol) && legDesc(row) == line.Leg {
+		if mandateHedgePut(pol, row) && strings.EqualFold(strings.TrimSpace(row.Symbol), line.Symbol) && bookdelta.OptionDesc(row) == line.Leg {
 			return row, true
 		}
 	}

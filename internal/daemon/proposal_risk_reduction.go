@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -98,7 +99,7 @@ func riskReductionRow(pos *rpc.PositionsResult, plan risk.IssuerTrimPlan) (rpc.P
 		return best, found
 	}
 	for _, row := range pos.Options {
-		if row.Quantity != 0 && legDesc(row) == plan.Leg {
+		if row.Quantity != 0 && bookdelta.OptionDesc(row) == plan.Leg {
 			return row, true
 		}
 	}

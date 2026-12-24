@@ -12,6 +12,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -270,7 +271,7 @@ func portfolioTargetEvidence(policy *risk.PortfolioPlanPolicy, acct *rpc.Account
 		if !rpc.PositionQuotesAsStock(p) {
 			continue
 		}
-		fx, ok := positionBaseRate(p, acct.BaseCurrency)
+		fx, ok := bookdelta.BaseRate(p, acct.BaseCurrency)
 		evidence = append(evidence, risk.PortfolioTargetEvidence{ConID: p.ConID, Symbol: p.Symbol, Currency: p.Currency, Quantity: p.Quantity, Mark: p.Mark, FX: fx, Complete: ok && !p.Stale, InUniverse: true})
 	}
 	for _, w := range watch.Symbols {

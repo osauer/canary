@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/mandate"
@@ -39,7 +40,7 @@ func mandateMoneyOrderLimit(row rpc.PositionView, base string, maxOrderNotional,
 		limit = int(math.Floor(maxOrderNotional / unit))
 	}
 	if capBase > 0 {
-		if rate, ok := positionBaseRate(row, base); ok && rate > 0 {
+		if rate, ok := bookdelta.BaseRate(row, base); ok && rate > 0 {
 			// A positive cap may admit zero whole units. Keep it binding;
 			// only an absent cap yields to the other limit before the
 			// existing one-unit exit exception is applied below.
