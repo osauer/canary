@@ -191,21 +191,25 @@ func (f *orderViewFold) merge(ev orderJournalEvent) {
 }
 
 // refusedChange returns the change or cancel a broker rejection answers: one
-// under way on an order the broker had acknowledged. Any other rejection is
-// the order's own.
+// under way on an order the broker had acknowledged, the latest when there are
+// several. Any other rejection is the order's own.
 func (f *orderViewFold) refusedChange(ev orderJournalEvent) *orderAttemptFold {
 	if ev.Type != orderJournalEventBrokerError || mapBrokerErrorLifecycleStatus(ev.ErrorCode, ev.Status) != rpc.OrderLifecycleRejected {
 		return nil
 	}
+	var latest *orderAttemptFold
 	for _, attempt := range f.attempts {
 		switch attempt.action {
 		case corestore.ActionModify, corestore.ActionCancel, corestore.ActionSmokeCleanup:
-			if !attempt.resolved && attempt.before.SendState == orderSendStateBrokerAcknowledged {
-				return attempt
+			if attempt.resolved || attempt.before.SendState != orderSendStateBrokerAcknowledged {
+				continue
+			}
+			if latest == nil || attempt.intent.At.After(latest.intent.At) || attempt.intent.At.Equal(latest.intent.At) && attempt.intent.AttemptID > latest.intent.AttemptID {
+				latest = attempt
 			}
 		}
 	}
-	return nil
+	return latest
 }
 
 func (f *orderViewFold) resolveMatchingModifyAttempt(ack orderJournalEvent) {
