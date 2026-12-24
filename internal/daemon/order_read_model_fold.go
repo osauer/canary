@@ -157,6 +157,15 @@ func (f *orderViewFold) merge(ev orderJournalEvent) {
 		return
 	}
 
+	if attempt := f.refusedChange(ev); attempt != nil {
+		// The broker refused a change or a cancel, not the working order. The
+		// order needs a check and stays open for what the broker says next.
+		f.view.LastEvent = attempt.intent.Type
+		mergeOrderJournalEventIntoView(&f.view, ev)
+		f.last = ev
+		attempt.resolved = true
+		return
+	}
 	mergeOrderJournalEventIntoView(&f.view, ev)
 	f.last = ev
 	if orderJournalEventIsTerminal(ev) {
@@ -179,6 +188,24 @@ func (f *orderViewFold) merge(ev orderJournalEvent) {
 	if ev.Type == orderJournalEventStatusUpdated && strings.EqualFold(strings.TrimSpace(ev.Status), "PendingCancel") {
 		f.resolveAttempts(corestore.ActionCancel, corestore.ActionSmokeCleanup)
 	}
+}
+
+// refusedChange returns the change or cancel a broker rejection answers: one
+// under way on an order the broker had acknowledged. Any other rejection is
+// the order's own.
+func (f *orderViewFold) refusedChange(ev orderJournalEvent) *orderAttemptFold {
+	if ev.Type != orderJournalEventBrokerError || mapBrokerErrorLifecycleStatus(ev.ErrorCode, ev.Status) != rpc.OrderLifecycleRejected {
+		return nil
+	}
+	for _, attempt := range f.attempts {
+		switch attempt.action {
+		case corestore.ActionModify, corestore.ActionCancel, corestore.ActionSmokeCleanup:
+			if !attempt.resolved && attempt.before.SendState == orderSendStateBrokerAcknowledged {
+				return attempt
+			}
+		}
+	}
+	return nil
 }
 
 func (f *orderViewFold) resolveMatchingModifyAttempt(ack orderJournalEvent) {
