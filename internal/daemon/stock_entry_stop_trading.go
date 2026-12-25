@@ -12,6 +12,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -34,7 +35,7 @@ func (s *Server) placeProtectedStockAdd(ctx context.Context, p rpc.OrderPlacePar
 	}
 	child := rpc.OrderDraft{Contract: draft.Contract, Action: "SELL", Quantity: draft.Quantity, OrderType: "STP", FixedStopPrice: draft.AttachedStop.Price, TIF: "GTC", TriggerMethod: 2, OrderRef: draft.OrderRef + "-stop", OpenClose: "C", Source: draft.Source, EntryLink: &rpc.StockEntryLink{PairRef: draft.OrderRef, ParentRef: draft.OrderRef, ParentID: parentID, EntryQuantity: draft.Quantity}}
 	now := s.orderNow()
-	attemptID, err := randomTokenID()
+	attemptID, err := stateio.RandomTokenID()
 	if err != nil {
 		return nil, err
 	}

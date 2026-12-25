@@ -2,13 +2,15 @@
 // SPDX-License-Identifier: MIT
 
 // Package stateio holds leaf persistence, scope, strict-JSON, fingerprint,
-// and NY-session helpers shared across internal/daemon and its subpackages.
+// random-id and NY-session helpers shared across internal/daemon and its subpackages.
 package stateio
 
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -62,6 +64,21 @@ func CoreStoreEventKey(ctx context.Context, core *corestore.Store, prefix string
 		return "", err
 	}
 	return CoreEventKey(prefix, at, payload, int(head.LastEventSeq)+offset+1), nil
+}
+
+// RandomTokenID returns 16 random bytes as base64url. It never starts with a
+// dash: IDs travel as bare command-line arguments, where a leading dash reads
+// as a flag and the record it names could not be cancelled.
+func RandomTokenID() (string, error) {
+	for {
+		var b [16]byte
+		if _, err := rand.Read(b[:]); err != nil {
+			return "", fmt.Errorf("generate order preview token id: %w", err)
+		}
+		if id := base64.RawURLEncoding.EncodeToString(b[:]); id[0] != '-' {
+			return id, nil
+		}
+	}
 }
 
 // MarketAuthorityWriteAttempts caps optimistic CAS retries on market state documents.

@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -52,7 +53,7 @@ func (s *Server) submitOptionExercise(ctx context.Context, payload orderPreviewT
 	}
 	binding.reduceFillEvidence = &fillFrontier
 	now := s.orderNow()
-	attemptID, err := randomTokenID()
+	attemptID, err := stateio.RandomTokenID()
 	if err != nil {
 		return fmt.Errorf("prepare option exercise attempt: %w", err)
 	}

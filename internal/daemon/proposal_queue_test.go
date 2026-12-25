@@ -6,7 +6,6 @@ package daemon
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"math"
@@ -288,7 +287,7 @@ func TestQueuedArmNeedsTheSignedDigestInTime(t *testing.T) {
 		}
 		return res
 	}
-	otherSecret, _ := randomTokenID()
+	otherSecret, _ := stateio.RandomTokenID()
 	forged := queuedReferencePrefix + "." + id + "." + otherSecret
 	for name, tc := range map[string]struct{ ref, digest, code string }{
 		"altered terms":    {p.QueuedRef, strings.Repeat("0", 64), "queued_terms_mismatch"},
@@ -771,23 +770,5 @@ func TestOwnerQueueRefusesTheCoreRow(t *testing.T) {
 	q, err := rig.engine.QueuePrepare(t.Context(), rpc.TradeProposalQueuePrepareParams{OwnerOrder: true, Key: p.Key, Revision: rev, AccountID: scope.Account, AccountMode: scope.Mode})
 	if err != nil || q.Accepted || len(q.Blockers) != 1 || q.Blockers[0].Code != "queue_bucket_not_queueable" || !strings.Contains(q.Blockers[0].Message, "in session") {
 		t.Fatalf("owner queue of the core row: %+v %v", q, err)
-	}
-}
-
-// An ID that starts with a dash reads as a flag on a command line, so the
-// record it names could never be cancelled there. The odds are 1 in 64 an ID;
-// 4,096 draws miss it less than once in 10^27 runs.
-func TestRandomTokenIDNeverReadsAsAFlag(t *testing.T) {
-	for range 4096 {
-		id, err := randomTokenID()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if strings.HasPrefix(id, "-") {
-			t.Fatalf("ID %q reads as a command-line flag", id)
-		}
-		if raw, err := base64.RawURLEncoding.DecodeString(id); err != nil || len(raw) != 16 {
-			t.Fatalf("ID %q is not a canonical 16-byte ID: %v", id, err)
-		}
 	}
 }

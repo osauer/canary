@@ -97,11 +97,11 @@ func (e *proposalEngine) retainPreparation(ctx context.Context, prop rpc.TradePr
 	if preview == nil || !preview.SubmitEligible || preview.PreviewToken == "" || preview.PreviewTokenID == "" || prop.Key == "" || prop.Revision == "" {
 		return "", nil, fmt.Errorf("submit-eligible proposal preview is required")
 	}
-	id, err := randomTokenID()
+	id, err := stateio.RandomTokenID()
 	if err != nil {
 		return "", nil, err
 	}
-	secret, err := randomTokenID()
+	secret, err := stateio.RandomTokenID()
 	if err != nil {
 		return "", nil, err
 	}

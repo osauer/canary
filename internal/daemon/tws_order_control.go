@@ -250,7 +250,7 @@ func (s *Server) twsOrderControl(ctx context.Context, action string, p rpc.Order
 	if p.RequestID == "" {
 		// Journal every attempt, under a daemon-made id when the caller
 		// brought none.
-		id, err := randomTokenID()
+		id, err := stateio.RandomTokenID()
 		if err != nil {
 			return refuse(rpc.TWSOrderControlBlockerJournalFailure, "prepare the request journal row: "+err.Error())
 		}

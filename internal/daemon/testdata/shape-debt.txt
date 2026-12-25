@@ -118,7 +118,7 @@ option_exit_units.go 374
 order_journal.go 630
 order_lifecycle.go 302
 order_place_trading.go 164
-order_preview.go 1255
+order_preview.go 1244
 order_read_incremental.go 198
 order_read_model.go 451
 order_read_model_fold.go 842

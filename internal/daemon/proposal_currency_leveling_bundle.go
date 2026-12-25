@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
 )
@@ -154,11 +155,11 @@ func (e *proposalEngine) PrepareBundle(ctx context.Context, p rpc.TradeProposalP
 		}
 		prepared = append(prepared, res)
 	}
-	id, err := randomTokenID()
+	id, err := stateio.RandomTokenID()
 	if err != nil {
 		return out, err
 	}
-	secret, err := randomTokenID()
+	secret, err := stateio.RandomTokenID()
 	if err != nil {
 		return out, err
 	}

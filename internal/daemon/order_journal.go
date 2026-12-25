@@ -541,7 +541,7 @@ func coreOrderEventRecord(ev orderJournalEvent, action corestore.ActionKind, ori
 	if err != nil {
 		return corestore.OrderEventRecord{}, orderJournalEvent{}, fmt.Errorf("marshal order event: %w", err)
 	}
-	eventID, err := randomTokenID()
+	eventID, err := stateio.RandomTokenID()
 	if err != nil {
 		return corestore.OrderEventRecord{}, orderJournalEvent{}, fmt.Errorf("generate order event key: %w", err)
 	}

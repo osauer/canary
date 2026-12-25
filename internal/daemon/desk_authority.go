@@ -134,7 +134,7 @@ func (s *Server) handleDeskAuthorityPrepare(ctx context.Context, req *rpc.Reques
 		return rpc.DeskAuthorityPrepared{}, err
 	}
 	status := s.currentTradingStatus()
-	id, err := randomTokenID()
+	id, err := stateio.RandomTokenID()
 	if err != nil {
 		return rpc.DeskAuthorityPrepared{}, err
 	}

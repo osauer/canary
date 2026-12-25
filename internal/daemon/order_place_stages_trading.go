@@ -11,6 +11,7 @@ import (
 	"fmt"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -98,7 +99,7 @@ func (s *Server) placeReserveLinkAndStage(ctx context.Context, pl *orderPlaceRun
 	if err != nil {
 		return err
 	}
-	pl.attemptID, err = randomTokenID()
+	pl.attemptID, err = stateio.RandomTokenID()
 	if err != nil {
 		return fmt.Errorf("prepare broker place attempt: %w", err)
 	}
@@ -237,7 +238,7 @@ func (s *Server) modifyVerifyPreviewAndGrants(ctx context.Context, md *orderModi
 func (s *Server) modifyBindRiskAndWireOrder(ctx context.Context, md *orderModifyRun) error {
 	md.now = s.orderNow()
 	var err error
-	md.attemptID, err = randomTokenID()
+	md.attemptID, err = stateio.RandomTokenID()
 	if err != nil {
 		return fmt.Errorf("prepare broker modify attempt: %w", err)
 	}
