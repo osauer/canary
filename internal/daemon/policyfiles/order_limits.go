@@ -24,7 +24,7 @@ import (
 // reads the file only.
 
 // Compiled order-limit values, for writing only. They are also the Balanced
-// preset by construction (cash_policy_presets.go): share of NLV 10%, option
+// preset by construction (policyedit/presets.go): share of NLV 10%, option
 // contracts 10. A file that already writes its own values keeps them until
 // the owner applies a preset; only a file that lacks the key, or a new file,
 // gets these.

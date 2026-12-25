@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyedit"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -76,7 +77,7 @@ func (s *Server) handleDeskOverridePrepare(_ context.Context, req *rpc.Request) 
 	if err != nil {
 		return rpc.DeskOverridePrepared{}, err
 	}
-	return rpc.DeskOverridePrepared{Terms: string(raw), Digest: cashPolicyDigest(raw)}, nil
+	return rpc.DeskOverridePrepared{Terms: string(raw), Digest: policyedit.Digest(raw)}, nil
 }
 
 func (s *Server) handleDeskOverrideConfirm(_ context.Context, req *rpc.Request) (*rpc.RiskPolicyWriteResult, error) {
@@ -86,7 +87,7 @@ func (s *Server) handleDeskOverrideConfirm(_ context.Context, req *rpc.Request) 
 	}
 	var terms rpc.DeskOverrideTerms
 	if decodeDeskAuthority([]byte(in.Terms), &terms) != nil || terms.Version != 1 || terms.Kind != rpc.DeskOverrideTermsKind || terms.ID == "" ||
-		in.Digest != cashPolicyDigest([]byte(in.Terms)) {
+		in.Digest != policyedit.Digest([]byte(in.Terms)) {
 		return nil, errBadRequest("exact override terms are required")
 	}
 	if terms.Control != risk.MandateAdditionsOverrideControl {

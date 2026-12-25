@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyedit"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -25,7 +26,7 @@ const (
 // id, the terms' digest, the terms and the review, joined by line feeds,
 // hashed, in hex.
 func deskSignedDigest(prefix, actionID, terms, review string) string {
-	hash := sha256.Sum256([]byte(prefix + "\n" + actionID + "\n" + cashPolicyDigest([]byte(terms)) + "\n" + terms + "\n" + review))
+	hash := sha256.Sum256([]byte(prefix + "\n" + actionID + "\n" + policyedit.Digest([]byte(terms)) + "\n" + terms + "\n" + review))
 	return hex.EncodeToString(hash[:])
 }
 

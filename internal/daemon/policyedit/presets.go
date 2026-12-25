@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package policyedit
 
 import (
 	"maps"
@@ -27,7 +27,7 @@ import (
 //
 // Balanced is Canary's defaults by construction: it reads the sweep's written
 // defaults (policyfiles.SweepWrittenDefaults) and the compiled order-limit values
-// (order_limits_policy_file.go) rather than copying them, and a test holds
+// (policyfiles/order_limits.go) rather than copying them, and a test holds
 // the equality against the owner's numbers.
 //
 // Aggressive loosens the cap on new orders to 20% of NLV with a 15,000 floor
@@ -46,33 +46,33 @@ import (
 // under the owner's 08:13 rule (delta_reduction.go), so no preset makes the
 // book less able to cut risk.
 
-// cashPolicyCoveredKeys are the keys a preset sizes, in screen order.
-var cashPolicyCoveredKeys = []string{
+// coveredKeys are the keys a preset sizes, in screen order.
+var coveredKeys = []string{
 	"cash.sweep.reserve_floor_base", "cash.sweep.reserve_pct_nlv",
 	"order_limits.max_order_floor_base", "order_limits.max_order_pct_nlv", "order_limits.max_option_contracts",
 }
 
-// cashPolicyPresetDef is one preset of one table.
-type cashPolicyPresetDef struct {
+// presetDef is one preset of one table.
+type presetDef struct {
 	id, label, explainer string
 	values               map[string]any
 }
 
-// cashPolicyPresetTable is one dated table of the three presets. When a
+// presetTable is one dated table of the three presets. When a
 // number changes, the earlier table stays below the new one so a desk on the
 // earlier values reads "Balanced (values of <date>)", never Custom, after an
 // upgrade.
-type cashPolicyPresetTable struct {
+type presetTable struct {
 	revision string
-	presets  []cashPolicyPresetDef
+	presets  []presetDef
 }
 
-// cashPolicyPresetRevision dates the current table.
-const cashPolicyPresetRevision = "2026-10-07"
+// presetRevision dates the current table.
+const presetRevision = "2026-10-07"
 
-// cashPolicyPresetTables lists the tables, the current one first.
-func cashPolicyPresetTables() []cashPolicyPresetTable {
-	return []cashPolicyPresetTable{{revision: cashPolicyPresetRevision, presets: []cashPolicyPresetDef{
+// presetTables lists the tables, the current one first.
+func presetTables() []presetTable {
+	return []presetTable{{revision: presetRevision, presets: []presetDef{
 		{id: rpc.CashPolicyPresetCautious, label: "Cautious", explainer: "More cash in reserve, lower caps on new orders.",
 			values: map[string]any{
 				"cash.sweep.reserve_floor_base": 15000.0, "cash.sweep.reserve_pct_nlv": 15.0,
@@ -80,7 +80,7 @@ func cashPolicyPresetTables() []cashPolicyPresetTable {
 			}},
 		{id: rpc.CashPolicyPresetBalanced, label: "Balanced", explainer: "Canary's defaults for these sizes.",
 			values: map[string]any{
-				"cash.sweep.reserve_floor_base": cashPolicyWritten["cash.sweep.reserve_floor_base"], "cash.sweep.reserve_pct_nlv": cashPolicyWritten["cash.sweep.reserve_pct_nlv"],
+				"cash.sweep.reserve_floor_base": writtenDefaults["cash.sweep.reserve_floor_base"], "cash.sweep.reserve_pct_nlv": writtenDefaults["cash.sweep.reserve_pct_nlv"],
 				"order_limits.max_order_floor_base": policyfiles.OrderLimitsWriteFloorBase, "order_limits.max_order_pct_nlv": policyfiles.OrderLimitsWritePctNLV, "order_limits.max_option_contracts": policyfiles.OrderLimitsWriteOptionQty,
 			}},
 		{id: rpc.CashPolicyPresetAggressive, label: "Aggressive", explainer: "Less cash in reserve, higher caps on new orders.",
@@ -91,28 +91,28 @@ func cashPolicyPresetTables() []cashPolicyPresetTable {
 	}}}
 }
 
-// cashPolicyPresetByID finds a preset in the current table.
-func cashPolicyPresetByID(id string) (cashPolicyPresetDef, bool) {
-	for _, p := range cashPolicyPresetTables()[0].presets {
+// presetByID finds a preset in the current table.
+func presetByID(id string) (presetDef, bool) {
+	for _, p := range presetTables()[0].presets {
 		if p.id == id {
 			return p, true
 		}
 	}
-	return cashPolicyPresetDef{}, false
+	return presetDef{}, false
 }
 
-// cashPolicyPresetIsPreset reports whether id names one of the three presets.
-func cashPolicyPresetIsPreset(id string) bool {
-	_, ok := cashPolicyPresetByID(id)
+// IsPreset reports whether id names one of the three presets.
+func IsPreset(id string) bool {
+	_, ok := presetByID(id)
 	return ok
 }
 
-// cashPolicyCoveredValues reads the five covered keys from a state: the value
+// coveredValues reads the five covered keys from a state: the value
 // each file carries, nil for one it does not write.
-func cashPolicyCoveredValues(st cashPolicyState) map[string]any {
+func coveredValues(st state) map[string]any {
 	out := map[string]any{}
-	for _, key := range cashPolicyCoveredKeys {
-		sp, ccy, _ := cashPolicySpecFor(key)
+	for _, key := range coveredKeys {
+		sp, ccy, _ := settingFor(key)
 		if v, ok := sp.get(st, ccy); ok {
 			out[key] = v
 		} else {
@@ -122,19 +122,19 @@ func cashPolicyCoveredValues(st cashPolicyState) map[string]any {
 	return out
 }
 
-// cashPolicyPresetOf names the preset the two policies' values are, custom for
+// PresetOf names the preset the two policies' values are, custom for
 // none.
-func cashPolicyPresetOf(p policyfiles.Protection, c *risk.Constitution) string {
-	return cashPolicyStance(cashPolicyPresetTables(), cashPolicyCoveredValues(cashPolicyState{p: p, c: c})).ID
+func PresetOf(p policyfiles.Protection, c *risk.Constitution) string {
+	return stanceOf(presetTables(), coveredValues(state{p: p, c: c})).ID
 }
 
-// cashPolicyRestoreValues is the covered keys' values a preset replaced: what
+// RestoreValues is the covered keys' values a preset replaced: what
 // the save's receipt says each was, completed from the preset for a key that
 // save left alone.
-func cashPolicyRestoreValues(id string, before map[string]any) map[string]any {
-	preset, _ := cashPolicyPresetByID(id)
+func RestoreValues(id string, before map[string]any) map[string]any {
+	preset, _ := presetByID(id)
 	values := map[string]any{}
-	for _, key := range cashPolicyCoveredKeys {
+	for _, key := range coveredKeys {
 		if v, ok := before[key]; ok && v != nil {
 			values[key] = v
 			continue
@@ -144,7 +144,7 @@ func cashPolicyRestoreValues(id string, before map[string]any) map[string]any {
 	return values
 }
 
-// cashPolicyStance derives the preset from the covered values: the stance is
+// stanceOf derives the preset from the covered values: the stance is
 // the first table, current first, whose values every written covered key
 // matches by value (15 and 15.0 are equal). While the sweep writes neither
 // reserve key the stance follows the order caps alone and the note says the
@@ -152,10 +152,10 @@ func cashPolicyRestoreValues(id string, before map[string]any) map[string]any {
 // order-limit key reads Custom with a note: every order preview is refused
 // until it is written. notes are appended to the note, each a sentence about
 // where the values were read.
-func cashPolicyStance(tables []cashPolicyPresetTable, values map[string]any, notes ...string) rpc.CashPolicyPreset {
-	out := rpc.CashPolicyPreset{ID: rpc.CashPolicyPresetCustom, Label: "Custom", Explainer: "Your own values.", Revision: cashPolicyPresetRevision}
+func stanceOf(tables []presetTable, values map[string]any, notes ...string) rpc.CashPolicyPreset {
+	out := rpc.CashPolicyPreset{ID: rpc.CashPolicyPresetCustom, Label: "Custom", Explainer: "Your own values.", Revision: presetRevision}
 	var parts []string
-	compare := slices.Clone(cashPolicyCoveredKeys)
+	compare := slices.Clone(coveredKeys)
 	if values["cash.sweep.reserve_floor_base"] == nil && values["cash.sweep.reserve_pct_nlv"] == nil {
 		parts = append(parts, "cash sweep not set up yet")
 		compare = slices.DeleteFunc(compare, func(k string) bool { return strings.HasPrefix(k, "cash.") })
@@ -167,7 +167,7 @@ func cashPolicyStance(tables []cashPolicyPresetTable, values map[string]any, not
 			} else {
 				parts = append(parts, "the cash sweep does not write "+key+" yet")
 			}
-			out.Note = cashPolicyJoinNotes(append(parts, notes...))
+			out.Note = joinNotes(append(parts, notes...))
 			return out
 		}
 	}
@@ -175,7 +175,7 @@ func cashPolicyStance(tables []cashPolicyPresetTable, values map[string]any, not
 		for _, p := range table.presets {
 			match := true
 			for _, key := range compare {
-				if !cashPolicySame(values[key], p.values[key]) {
+				if !same(values[key], p.values[key]) {
 					match = false
 					break
 				}
@@ -187,15 +187,15 @@ func cashPolicyStance(tables []cashPolicyPresetTable, values map[string]any, not
 			if i > 0 {
 				out.Label = p.label + " (values of " + table.revision + ")"
 			}
-			out.Note = cashPolicyJoinNotes(append(parts, notes...))
+			out.Note = joinNotes(append(parts, notes...))
 			return out
 		}
 	}
-	out.Note = cashPolicyJoinNotes(append(parts, notes...))
+	out.Note = joinNotes(append(parts, notes...))
 	return out
 }
 
-func cashPolicyJoinNotes(parts []string) string {
+func joinNotes(parts []string) string {
 	var kept []string
 	for _, p := range parts {
 		if p = strings.TrimSpace(p); p != "" {
@@ -208,64 +208,64 @@ func cashPolicyJoinNotes(parts []string) string {
 	return policyfiles.Sentence(strings.Join(kept, "; ")) + "."
 }
 
-// cashPolicyPresetOptions lists the current table with what each preset
+// presetOptions lists the current table with what each preset
 // comes to at today's NLV, under the file's ceiling (the compiled one when
 // the file writes none).
-func cashPolicyPresetOptions(st cashPolicyState, b cashPolicyBook) []rpc.CashPolicyPresetOption {
+func presetOptions(st state, b Book) []rpc.CashPolicyPresetOption {
 	ceiling := policyfiles.OrderLimitsWriteCeilingBase
 	if st.c != nil && st.c.OrderLimits != nil && st.c.OrderLimits.MaxOrderCeilingBase != nil && *st.c.OrderLimits.MaxOrderCeilingBase > 0 {
 		ceiling = *st.c.OrderLimits.MaxOrderCeilingBase
 	}
-	table := cashPolicyPresetTables()[0]
+	table := presetTables()[0]
 	out := make([]rpc.CashPolicyPresetOption, 0, len(table.presets))
 	for _, p := range table.presets {
 		values := map[string]any{}
 		maps.Copy(values, p.values)
 		out = append(out, rpc.CashPolicyPresetOption{ID: p.id, Label: p.label, Explainer: p.explainer, Revision: table.revision, Values: values,
-			Facts: cashPolicyPresetFacts(p, b, ceiling)})
+			Facts: presetFacts(p, b, ceiling)})
 	}
 	return out
 }
 
-// cashPolicyPresetFacts works out a preset at today's NLV: the reserve kept
+// presetFacts works out a preset at today's NLV: the reserve kept
 // as cash (the larger of the amount and the share) and the order cap on new
 // orders (the share between the floor and the ceiling); without NLV the
 // amounts that apply without it, the floors.
-func cashPolicyPresetFacts(p cashPolicyPresetDef, b cashPolicyBook, ceiling float64) rpc.CashPolicyPresetFacts {
-	num := func(key string) float64 { f, _ := cashPolicyNumber(p.values[key]); return f }
+func presetFacts(p presetDef, b Book, ceiling float64) rpc.CashPolicyPresetFacts {
+	num := func(key string) float64 { f, _ := Number(p.values[key]); return f }
 	reserveFloor, reservePct := num("cash.sweep.reserve_floor_base"), num("cash.sweep.reserve_pct_nlv")
 	capFloor, capPct := num("order_limits.max_order_floor_base"), num("order_limits.max_order_pct_nlv")
 	contracts := int(num("order_limits.max_option_contracts"))
 	out := rpc.CashPolicyPresetFacts{Contracts: contracts}
-	if b.nlv <= 0 {
+	if b.NLV <= 0 {
 		out.NLVUnknown = true
 		out.ReserveBase, out.OrderCapBase = reserveFloor, min(ceiling, capFloor)
-		out.ReserveText = policyfiles.WholeMoney(out.ReserveBase, b.base) + " at least; NLV is unknown now"
-		out.OrderCapText = policyfiles.WholeMoney(out.OrderCapBase, b.base) + ": the floor, which applies while NLV is unknown"
+		out.ReserveText = policyfiles.WholeMoney(out.ReserveBase, b.Base) + " at least; NLV is unknown now"
+		out.OrderCapText = policyfiles.WholeMoney(out.OrderCapBase, b.Base) + ": the floor, which applies while NLV is unknown"
 		return out
 	}
-	share := reservePct / 100 * b.nlv
+	share := reservePct / 100 * b.NLV
 	if share > reserveFloor {
-		out.ReserveBase, out.ReserveText = share, policyfiles.WholeMoney(share, b.base)+": "+riskcapital.FormatNumber(reservePct)+"% of NLV"
+		out.ReserveBase, out.ReserveText = share, policyfiles.WholeMoney(share, b.Base)+": "+riskcapital.FormatNumber(reservePct)+"% of NLV"
 	} else {
-		out.ReserveBase, out.ReserveText = reserveFloor, policyfiles.WholeMoney(reserveFloor, b.base)+": the amount, more than "+riskcapital.FormatNumber(reservePct)+"% of NLV"
+		out.ReserveBase, out.ReserveText = reserveFloor, policyfiles.WholeMoney(reserveFloor, b.Base)+": the amount, more than "+riskcapital.FormatNumber(reservePct)+"% of NLV"
 	}
-	capShare := capPct / 100 * b.nlv
+	capShare := capPct / 100 * b.NLV
 	switch {
 	case capShare >= ceiling:
-		out.OrderCapBase, out.OrderCapText = ceiling, policyfiles.WholeMoney(ceiling, b.base)+": the ceiling"
+		out.OrderCapBase, out.OrderCapText = ceiling, policyfiles.WholeMoney(ceiling, b.Base)+": the ceiling"
 	case capShare <= capFloor:
-		out.OrderCapBase, out.OrderCapText = capFloor, policyfiles.WholeMoney(capFloor, b.base)+": the floor, more than "+riskcapital.FormatNumber(capPct)+"% of NLV"
+		out.OrderCapBase, out.OrderCapText = capFloor, policyfiles.WholeMoney(capFloor, b.Base)+": the floor, more than "+riskcapital.FormatNumber(capPct)+"% of NLV"
 	default:
-		out.OrderCapBase, out.OrderCapText = capShare, policyfiles.WholeMoney(capShare, b.base)+": "+riskcapital.FormatNumber(capPct)+"% of NLV"
+		out.OrderCapBase, out.OrderCapText = capShare, policyfiles.WholeMoney(capShare, b.Base)+": "+riskcapital.FormatNumber(capPct)+"% of NLV"
 	}
 	return out
 }
 
-// cashPolicyOrderCapAt is the order cap in force for a constitution's
+// orderCapAt is the order cap in force for a constitution's
 // [order_limits] at an NLV (the floor without one), under its own ceiling:
 // what a cap change comes to today, for the consequence sentences.
-func cashPolicyOrderCapAt(o *risk.ConstitutionOrderLimits, nlv float64) (float64, bool) {
+func orderCapAt(o *risk.ConstitutionOrderLimits, nlv float64) (float64, bool) {
 	if o == nil || o.MaxOrderFloorBase == nil || o.MaxOrderPctNLV == nil || o.MaxOrderCeilingBase == nil {
 		return 0, false
 	}
@@ -276,17 +276,17 @@ func cashPolicyOrderCapAt(o *risk.ConstitutionOrderLimits, nlv float64) (float64
 	return min(ceiling, max(floor, *o.MaxOrderPctNLV/100*nlv)), true
 }
 
-// cashPolicyPresetProvenance names the preset a save lands on, for the
+// presetProvenance names the preset a save lands on, for the
 // provenance comment beside each changed line: " from the Cautious preset".
-func cashPolicyPresetProvenance(id string) string {
-	if p, ok := cashPolicyPresetByID(id); ok {
+func presetProvenance(id string) string {
+	if p, ok := presetByID(id); ok {
 		return " from the " + p.label + " preset"
 	}
 	return ""
 }
 
-// cashPolicyPresetContracts renders a contract count for a sentence.
-func cashPolicyPresetContracts(n int) string {
+// contractsText renders a contract count for a sentence.
+func contractsText(n int) string {
 	if n == 1 {
 		return "1 contract"
 	}

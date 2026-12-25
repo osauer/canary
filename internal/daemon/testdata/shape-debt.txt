@@ -109,6 +109,11 @@ orderbook -> briefview 1
 orderbook -> corestore 1
 orderbook -> pkg/ibkr 1
 orderbook -> stateio 1
+policyedit -> cashplan 1
+policyedit -> fxrates 1
+policyedit -> policyfiles 1
+policyedit -> riskcapital 1
+policyedit -> stateio 1
 policyfiles -> bookdelta 1
 policyfiles -> briefview 1
 policyfiles -> pkg/ibkr 1
@@ -151,10 +156,6 @@ alert_shadow_cadence.go 245
 broker_opend.go 166
 broker_permissions.go 201
 cash_policy_device.go 212
-cash_policy_edit.go 856
-cash_policy_handlers.go 178
-cash_policy_presets.go 177
-cash_policy_settings.go 773
 cash_sweep_orders.go 225
 chain.go 164
 core_rebalance.go 220
@@ -272,8 +273,8 @@ subs.go 1
 [surface]
 
 [total]
-lines that need nothing of Server 40586
-methods of Server and functions that take it 1744
+lines that need nothing of Server 38826
+methods of Server and functions that take it 1741
 
 [lock]
 Server.mu -> gatewayAppWatch.mu 1

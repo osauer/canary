@@ -201,7 +201,7 @@ While one differs, `policy check` warns `retired_trading_gate`.
 Three presets set the `[cash.sweep]` reserve pair and three keys here:
 `max_order_floor_base`, `max_order_pct_nlv` and `max_option_contracts`.
 Balanced is the compiled defaults. The values live in
-`internal/daemon/cash_policy_presets.go`. The ceiling, the permissions and the
+`internal/daemon/policyedit/presets.go`. The ceiling, the permissions and the
 bond maturity are in no preset. `Custom` is worked out from the values and
 never stored.
 

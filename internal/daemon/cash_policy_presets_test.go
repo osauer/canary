@@ -11,7 +11,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -21,6 +20,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/policyedit"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -175,53 +175,18 @@ func cashPolicySaveAs(t *testing.T, s *Server, d testDevice, changes map[string]
 }
 
 func presetChanges(id string) map[string]any {
-	p, ok := cashPolicyPresetByID(id)
-	if !ok {
-		panic(id)
-	}
-	out := map[string]any{}
-	maps.Copy(out, p.values)
-	return out
+	return policyedit.RestoreValues(id, nil)
 }
 
-// Acceptance 1: Balanced is Canary's defaults by construction, and the table
-// carries the owner's numbers. The ceiling is covered by no preset.
-func TestCashPolicyBalancedIsCanarysDefaultsAndTheTableIsTheOwners(t *testing.T) {
-	tables := cashPolicyPresetTables()
-	if len(tables) != 1 || tables[0].revision != "2026-10-07" {
-		t.Fatalf("tables %+v", tables)
-	}
-	balanced, _ := cashPolicyPresetByID(rpc.CashPolicyPresetBalanced)
-	for key, want := range map[string]any{
-		"cash.sweep.reserve_floor_base": cashPolicyWritten["cash.sweep.reserve_floor_base"], "cash.sweep.reserve_pct_nlv": cashPolicyWritten["cash.sweep.reserve_pct_nlv"],
-		"order_limits.max_order_floor_base": policyfiles.OrderLimitsWriteFloorBase, "order_limits.max_order_pct_nlv": policyfiles.OrderLimitsWritePctNLV, "order_limits.max_option_contracts": policyfiles.OrderLimitsWriteOptionQty,
-	} {
-		if !cashPolicySame(balanced.values[key], want) {
-			t.Fatalf("Balanced %s = %v, Canary writes %v", key, balanced.values[key], want)
-		}
-	}
-	want := map[string][5]float64{ // reserve floor, reserve pct, cap floor, cap pct, contracts
-		rpc.CashPolicyPresetCautious:   {15000, 15, 5000, 5, 5},
-		rpc.CashPolicyPresetBalanced:   {10000, 10, 10000, 10, 10},
-		rpc.CashPolicyPresetAggressive: {10000, 5, 15000, 20, 100},
-	}
-	for id, w := range want {
-		p, _ := cashPolicyPresetByID(id)
-		for i, key := range cashPolicyCoveredKeys {
-			if got, _ := cashPolicyNumber(p.values[key]); got != w[i] {
-				t.Fatalf("%s %s = %v, want %v", id, key, got, w[i])
-			}
-		}
-		if _, covered := p.values["order_limits.max_order_ceiling_base"]; covered || len(p.values) != len(cashPolicyCoveredKeys) {
-			t.Fatalf("%s covers %v", id, p.values)
-		}
-	}
+// Acceptance 1: the rows of the order caps show Balanced as Canary's value.
+func TestCashPolicyOrderCapRowsShowBalancedAsTheDefault(t *testing.T) {
+	balanced := presetChanges(rpc.CashPolicyPresetBalanced)
 	// The written default rows show Balanced as Canary's value.
 	s, _, _, _ := cashPolicyServerWithConstitution(t, cashPolicyTestFile, cashPolicyTestConstitution)
 	snap := cashPolicyGet(t, s)
 	for _, key := range []string{"order_limits.max_order_floor_base", "order_limits.max_order_pct_nlv", "order_limits.max_option_contracts"} {
 		row, ok := cashPolicySetting(snap, key)
-		if !ok || row.Section != rpc.CashPolicySectionOrderLimits || !cashPolicySame(row.Default, balanced.values[key]) || row.Source != rpc.CashPolicySourceFile || !row.Reset || row.Help == "" {
+		if !ok || row.Section != rpc.CashPolicySectionOrderLimits || !cashPolicyValuesEqual(row.Default, balanced[key]) || row.Source != rpc.CashPolicySourceFile || !row.Reset || row.Help == "" {
 			t.Fatalf("%s row %+v", key, row)
 		}
 	}
@@ -233,8 +198,8 @@ func TestCashPolicyBalancedIsCanarysDefaultsAndTheTableIsTheOwners(t *testing.T)
 	}
 }
 
-// Acceptance 2 and 6: every spec's `more` transition yields a consequence
-// sentence and refuses a reliance; Balanced → Cautious has none, Balanced →
+// Acceptance 2 and 6: every loosening change yields a consequence
+// sentence (policyedit holds the table to every loosening setting) and refuses a reliance; Balanced → Cautious has none, Balanced →
 // Aggressive has one per quantity (three), and a Custom → preset with one
 // looser key has at least one.
 func TestCashPolicyEveryMoreTransitionHasASentenceAndRefusesReliance(t *testing.T) {
@@ -251,15 +216,15 @@ func TestCashPolicyEveryMoreTransitionHasASentenceAndRefusesReliance(t *testing.
 		"cash.sweep.keep_cash": 1000, "cash.sweep.currency.GBP.keep_cash": 1000,
 		"order_limits.max_order_floor_base": 15000, "order_limits.max_order_pct_nlv": 20, "order_limits.max_option_contracts": 100,
 	}
-	for _, sp := range cashPolicySpecs {
-		if sp.more == nil {
-			continue
+	// Every setting on the screen is in the table, or loosens nothing in either
+	// direction (policyedit's own test holds that list to the settings).
+	screen, _, _, _ := cashPolicyServerWithConstitution(t, file, cashPolicyTestConstitution)
+	for _, row := range cashPolicyGet(t, screen).Settings {
+		key := row.Key
+		if row.Currency != "" {
+			key = strings.Replace(key, "."+row.Currency+".", "."+map[string]string{rpc.CashPolicySectionLeveling: "USD", rpc.CashPolicySectionSweep: "GBP"}[row.Section]+".", 1)
 		}
-		key := sp.key("")
-		if sp.perCurrency {
-			key = sp.key(map[string]string{rpc.CashPolicySectionLeveling: "USD", rpc.CashPolicySectionSweep: "GBP"}[sp.section])
-		}
-		if _, ok := more[key]; !ok {
+		if _, ok := more[key]; !ok && key != "cash.sweep.order_step_base" {
 			t.Fatalf("the table lacks a more-transition for %s", key)
 		}
 	}
@@ -318,10 +283,10 @@ func TestCashPolicyEveryMoreTransitionHasASentenceAndRefusesReliance(t *testing.
 // line worth 13,000 a contract is unexitable only where the cap in force is
 // smaller and the exit's delta cannot be measured.
 func TestCashPolicyPresetsPassTheCheckRules(t *testing.T) {
-	presets := cashPolicyPresetTables()[0].presets
 	for _, nlv := range []float64{150000, 240000, 2500000} {
-		for _, p := range presets {
-			num := func(key string) string { f, _ := cashPolicyNumber(p.values[key]); return policyfiles.TOMLFloat(f) }
+		for _, id := range []string{rpc.CashPolicyPresetCautious, rpc.CashPolicyPresetBalanced, rpc.CashPolicyPresetAggressive} {
+			values := presetChanges(id)
+			num := func(key string) string { f, _ := policyedit.Number(values[key]); return policyfiles.TOMLFloat(f) }
 			protection := pcProtectionHead + `
 [buckets.risk_reduction]
 enabled = true
@@ -345,11 +310,11 @@ instruments = ["de_bubill"]
 fallback = "none"
 isins = ["` + synthDEBill + `"]
 `
-			contracts, _ := cashPolicyNumber(p.values["order_limits.max_option_contracts"])
+			contracts, _ := policyedit.Number(values["order_limits.max_option_contracts"])
 			constitution := pcConstitutionHead + "\n[order_limits]\nmax_order_floor_base = " + num("order_limits.max_order_floor_base") + "\nmax_order_pct_nlv = " + num("order_limits.max_order_pct_nlv") +
 				"\nmax_order_ceiling_base = 100000.0\nmax_option_contracts = " + tomlInt(int(contracts)) + "\nallow_stock_short = false\nallow_option_sell_to_open = false\nmax_bond_maturity_years = 30\n"
-			capFloor, _ := cashPolicyNumber(p.values["order_limits.max_order_floor_base"])
-			capPct, _ := cashPolicyNumber(p.values["order_limits.max_order_pct_nlv"])
+			capFloor, _ := policyedit.Number(values["order_limits.max_order_floor_base"])
+			capPct, _ := policyedit.Number(values["order_limits.max_order_pct_nlv"])
 			cap := min(100000, max(capFloor, capPct/100*nlv))
 			for _, measured := range []bool{true, false} {
 				book := &policyfiles.CheckBook{BaseCurrency: "EUR", NetLiquidation: nlv, AsOf: pcNow, Cash: map[string]float64{"EUR": nlv / 4}, FXToBase: map[string]float64{"EUR": 1, "USD": 0.9}, PositionsKnown: true,
@@ -368,18 +333,18 @@ isins = ["` + synthDEBill + `"]
 					aboutCap := slices.ContainsFunc(f.Keys, func(k rpc.PolicyCheckKey) bool { return strings.Contains(k.Key, "[order_limits]") })
 					switch f.Rule {
 					case "cash_reserve_vs_nlv", "order_limits_missing", "file_refused":
-						t.Fatalf("%s at NLV %.0f: %s: %s", p.id, nlv, f.Rule, f.Message)
+						t.Fatalf("%s at NLV %.0f: %s: %s", id, nlv, f.Rule, f.Message)
 					case "order_cap_vs_nlv":
 						// The synthetic reduction bucket's own cap is tiny against
 						// 2,500,000; the order cap itself must sit inside the band.
 						if aboutCap {
-							t.Fatalf("%s at NLV %.0f: %s: %s", p.id, nlv, f.Rule, f.Message)
+							t.Fatalf("%s at NLV %.0f: %s: %s", id, nlv, f.Rule, f.Message)
 						}
 					}
 				}
 				wantLot := !measured && 13000 > cap
 				if got := slices.Contains(rules, "lot_above_trading_max"); got != wantLot {
-					t.Fatalf("%s at NLV %.0f (cap %.0f, measured %v): lot_above_trading_max = %v, want %v; rules %v", p.id, nlv, cap, measured, got, wantLot, rules)
+					t.Fatalf("%s at NLV %.0f (cap %.0f, measured %v): lot_above_trading_max = %v, want %v; rules %v", id, nlv, cap, measured, got, wantLot, rules)
 				}
 			}
 		}
@@ -434,16 +399,6 @@ func TestCashPolicyStanceDerivesFromTheFiles(t *testing.T) {
 	if rpcCode(err) != rpc.CodePolicyUnwritable {
 		t.Fatalf("a cap change over a drifted constitution: %v", err)
 	}
-	// An earlier table keeps its name.
-	earlier := cashPolicyPresetTable{revision: "2026-09-01", presets: []cashPolicyPresetDef{{id: rpc.CashPolicyPresetBalanced, label: "Balanced", explainer: "Canary's defaults for these sizes.",
-		values: map[string]any{"cash.sweep.reserve_floor_base": 10000.0, "cash.sweep.reserve_pct_nlv": 10.0, "order_limits.max_order_floor_base": 10000.0, "order_limits.max_order_pct_nlv": 5.0, "order_limits.max_option_contracts": 5}}}}
-	old := cashPolicyStance(append(cashPolicyPresetTables(), earlier), earlier.presets[0].values)
-	if old.ID != rpc.CashPolicyPresetBalanced || old.Label != "Balanced (values of 2026-09-01)" || old.Revision != "2026-09-01" {
-		t.Fatalf("earlier table reads %+v", old)
-	}
-	if p := cashPolicyStance(cashPolicyPresetTables(), earlier.presets[0].values); p.ID != rpc.CashPolicyPresetCustom {
-		t.Fatalf("without the earlier table the old values read %+v", p)
-	}
 	// Presets and their facts at the synthetic NLV of 200,000.
 	snap = cashPolicyGet(t, cashPolicyServerWithConstitutionOnly(t))
 	facts := map[string][3]float64{}
@@ -497,7 +452,7 @@ func TestCashPolicyTwoFileSaveReceiptsAndRestore(t *testing.T) {
 			}
 			con := readFile(t, conPath)
 			// The owner's own comment on max_order_pct_nlv stays on its line; the
-			// provenance goes above it, as editCashPolicyFile does.
+			// provenance goes above it, as policyedit.editProtection does.
 			for _, want := range []string{"policy_version = 8  # raised in Desk 2026-10-06 14:05 CEST", "# max_order_pct_nlv set in Desk 2026-10-06 14:05 CEST from the Cautious preset, confirmed", "; was 4.0\nmax_order_pct_nlv = 5.0  # my share",
 				"max_option_contracts = 5  # set in Desk", "max_order_floor_base = 5000.0  # set in Desk"} {
 				if !strings.Contains(con, want) {
@@ -529,7 +484,7 @@ func TestCashPolicyTwoFileSaveReceiptsAndRestore(t *testing.T) {
 					return false
 				}
 				for k, v := range want {
-					if !cashPolicySame(got[k], v) {
+					if !cashPolicyValuesEqual(got[k], v) {
 						return false
 					}
 				}

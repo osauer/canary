@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/policyedit"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -70,7 +71,7 @@ func TestDeskAuthorityMandateBreachHoldsFullUntilReconfirmed(t *testing.T) {
 		t.Fatal("the controller restored full scope without a device confirmation")
 	}
 	rawTerms, _ := json.Marshal(terms)
-	confirm, _ := json.Marshal(rpc.DeskAuthorityConfirmParams{Terms: string(rawTerms), Digest: cashPolicyDigest(rawTerms)})
+	confirm, _ := json.Marshal(rpc.DeskAuthorityConfirmParams{Terms: string(rawTerms), Digest: policyedit.Digest(rawTerms)})
 	if _, err := s.handleDeskAuthorityConfirm(t.Context(), &rpc.Request{Params: confirm}); err == nil || !strings.Contains(err.Error(), "within the mandate's loss room") {
 		t.Fatalf("confirming full under the breach: %v, want a refusal naming the loss room", err)
 	}
