@@ -10,15 +10,16 @@ import (
 	"slices"
 	"strings"
 
+	"golang.org/x/tools/go/cfg"
 	"golang.org/x/tools/go/packages"
 )
 
-// lockGraph is which lock is taken while which other one is held, in the root
-// and its parts: "a -> b" with the place that shows it. It reads the code in
-// source order and follows direct calls. It does not see a closure that runs
-// inline, a call through an interface or a function value, TryLock, or a
-// release on one branch only; so a cycle it reports is worth reading, and
-// none reported is not a proof.
+// lockGraph is which lock may be taken while which other one is held, in the
+// root and its parts: "a -> b" with the place that shows it. Within each
+// function body it walks the control-flow graph (golang.org/x/tools/go/cfg)
+// using forward may-hold dataflow, so an early-return branch that unlocks and
+// exits does not hide the lock still held on the fallthrough path. Across
+// functions it follows direct calls.
 type lockGraph struct {
 	names  map[types.Object]string // a mutex field or variable -> its name
 	edges  map[string]string
@@ -34,7 +35,12 @@ type heldCall struct {
 }
 
 func newLockGraph() *lockGraph {
-	return &lockGraph{names: map[types.Object]string{}, edges: map[string]string{}, direct: map[string]map[string]bool{}, calls: map[string]map[string]bool{}}
+	return &lockGraph{
+		names:  map[types.Object]string{},
+		edges:  map[string]string{},
+		direct: map[string]map[string]bool{},
+		calls:  map[string]map[string]bool{},
+	}
 }
 
 func isMutex(t types.Type) bool {
@@ -117,68 +123,181 @@ func set(m map[string]map[string]bool, k, v string) {
 	m[k][v] = true
 }
 
-// read records what one function body takes and calls. A closure is a function
-// of its own: it runs later, or on another goroutine.
-func (g *lockGraph) read(p *packages.Package, owner string, body ast.Node) {
-	var held []string
+func mayReturnCall(call *ast.CallExpr) bool {
+	if id, ok := ast.Unparen(call.Fun).(*ast.Ident); ok && id.Name == "panic" {
+		return false
+	}
+	return true
+}
+
+// read records what one function body takes and calls over its control-flow
+// graph. A closure or goroutine literal is analysed as a body of its own.
+func (g *lockGraph) read(p *packages.Package, owner string, body *ast.BlockStmt) {
+	if body == nil {
+		return
+	}
 	deferred := map[*ast.CallExpr]bool{}
+	deferredLits := map[*ast.FuncLit]bool{}
 	ast.Inspect(body, func(n ast.Node) bool {
-		switch n := n.(type) {
+		switch x := n.(type) {
 		case *ast.FuncLit:
-			if n != body {
-				g.read(p, owner+"$"+where(p, n.Pos())+p.Fset.Position(n.Pos()).String(), n)
-				return false
-			}
+			return false
 		case *ast.GoStmt:
-			if lit, ok := n.Call.Fun.(*ast.FuncLit); ok {
-				g.read(p, owner+"$go"+p.Fset.Position(n.Pos()).String(), lit)
+			if lit, ok := x.Call.Fun.(*ast.FuncLit); ok {
+				g.read(p, owner+"$go"+p.Fset.Position(x.Pos()).String(), lit.Body)
 			}
 			return false
 		case *ast.DeferStmt:
-			deferred[n.Call] = true
-		case *ast.CallExpr:
-			at := where(p, n.Pos())
-			if lock, op := g.lockCall(p, n); lock != "" {
-				if op == "Lock" || op == "RLock" {
-					for _, h := range held {
-						g.edge(h, lock, at)
-					}
-					held = append(held, lock)
-					set(g.direct, owner, lock)
-				} else if i := lastIndex(held, lock); i >= 0 && !deferred[n] {
-					held = slices.Delete(held, i, i+1)
+			deferred[x.Call] = true
+			if lit, ok := x.Call.Fun.(*ast.FuncLit); ok {
+				deferredLits[lit] = true
+			}
+			return false
+		}
+		return true
+	})
+
+	// Analyse non-goroutine nested closures separately so locks inside a
+	// callback do not leak into or inherit the outer stack frame.
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.GoStmt:
+			return false
+		case *ast.FuncLit:
+			if !deferredLits[x] {
+				g.read(p, owner+"$"+where(p, x.Pos())+p.Fset.Position(x.Pos()).String(), x.Body)
+			}
+			return false
+		}
+		return true
+	})
+
+	flow := cfg.New(body, mayReturnCall)
+	if len(flow.Blocks) == 0 {
+		return
+	}
+	preds := make([][]int32, len(flow.Blocks))
+	for _, b := range flow.Blocks {
+		if !b.Live {
+			continue
+		}
+		for _, succ := range b.Succs {
+			if succ.Live {
+				preds[succ.Index] = append(preds[succ.Index], b.Index)
+			}
+		}
+	}
+
+	in := make([]map[string]bool, len(flow.Blocks))
+	out := make([]map[string]bool, len(flow.Blocks))
+	for i := range flow.Blocks {
+		in[i] = map[string]bool{}
+		out[i] = map[string]bool{}
+	}
+
+	for changed := true; changed; {
+		changed = false
+		for _, b := range flow.Blocks {
+			if !b.Live {
+				continue
+			}
+			curIn := map[string]bool{}
+			for _, pi := range preds[b.Index] {
+				for k := range out[pi] {
+					curIn[k] = true
 				}
-				return true
+			}
+			in[b.Index] = curIn
+			nextOut := g.stepCFGBlock(p, owner, b, maps.Clone(curIn), deferred, false)
+			if !maps.Equal(out[b.Index], nextOut) {
+				out[b.Index] = nextOut
+				changed = true
+			}
+		}
+	}
+
+	for _, b := range flow.Blocks {
+		if !b.Live {
+			continue
+		}
+		g.stepCFGBlock(p, owner, b, maps.Clone(in[b.Index]), deferred, true)
+	}
+}
+
+func (g *lockGraph) stepCFGBlock(
+	p *packages.Package,
+	owner string,
+	b *cfg.Block,
+	held map[string]bool,
+	deferred map[*ast.CallExpr]bool,
+	record bool,
+) map[string]bool {
+	for _, node := range b.Nodes {
+		g.walkLockNode(p, owner, node, held, deferred, record)
+	}
+	return held
+}
+
+func (g *lockGraph) walkLockNode(
+	p *packages.Package,
+	owner string,
+	root ast.Node,
+	held map[string]bool,
+	deferred map[*ast.CallExpr]bool,
+	record bool,
+) {
+	switch root.(type) {
+	case *ast.DeferStmt, *ast.GoStmt, *ast.FuncLit:
+		return
+	}
+	ast.Inspect(root, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.FuncLit, *ast.GoStmt, *ast.DeferStmt:
+			return false
+		case *ast.CallExpr:
+			g.walkLockNode(p, owner, x.Fun, held, deferred, record)
+			for _, arg := range x.Args {
+				g.walkLockNode(p, owner, arg, held, deferred, record)
+			}
+			at := where(p, x.Pos())
+			if lock, op := g.lockCall(p, x); lock != "" {
+				if op == "Lock" || op == "RLock" {
+					if record {
+						for h := range held {
+							g.edge(h, lock, at)
+						}
+						set(g.direct, owner, lock)
+					}
+					held[lock] = true
+				} else if !deferred[x] {
+					delete(held, lock)
+				}
+				return false
+			}
+			if !record {
+				return false
 			}
 			var id *ast.Ident
-			switch f := ast.Unparen(n.Fun).(type) {
+			switch f := ast.Unparen(x.Fun).(type) {
 			case *ast.Ident:
 				id = f
 			case *ast.SelectorExpr:
 				id = f.Sel
 			}
 			if id == nil {
-				return true
+				return false
 			}
 			if fn, ok := p.TypesInfo.Uses[id].(*types.Func); ok && fn.Pkg() != nil && (fn.Pkg().Path() == rootPath || strings.HasPrefix(fn.Pkg().Path(), rootPath+"/")) {
 				name := fn.Origin().FullName()
 				set(g.calls, owner, name)
 				if len(held) > 0 {
-					g.held = append(g.held, heldCall{slices.Clone(held), name, at})
+					g.held = append(g.held, heldCall{slices.Sorted(maps.Keys(held)), name, at})
 				}
 			}
+			return false
 		}
 		return true
 	})
-}
-
-func lastIndex(s []string, x string) int {
-	for i, v := range slices.Backward(s) {
-		if v == x {
-			return i
-		}
-	}
-	return -1
 }
 
 func (g *lockGraph) edge(a, b, at string) {

@@ -15,7 +15,7 @@ import (
 // All access is guarded by a single RWMutex; concurrent get/put is safe.
 type ttlMap[K comparable, V any] struct {
 	mu      sync.RWMutex
-	entries map[K]ttlEntry[V]
+	entries map[K]ttlEntry[V] // +checklocks:mu
 	ttlOf   func(V, time.Time) time.Duration
 }
 

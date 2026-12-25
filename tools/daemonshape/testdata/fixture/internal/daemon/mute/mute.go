@@ -6,6 +6,7 @@ package mute
 import (
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/good"
 	"github.com/osauer/canary/v5/pkg/ibkr"
@@ -13,10 +14,16 @@ import (
 
 var last int
 
+// UnusedExportedType is exported by a part for nobody.
+type UnusedExportedType struct{}
+
 type secret struct{}
 
 // Reveal returns what its caller cannot name.
-func Reveal() []*secret { return nil }
+func Reveal() []*secret {
+	_ = time.Now()
+	return nil
+}
 
 // Send breaks three rules: it has no package comment above it, it changes a
 // package variable and it sends an order.

@@ -48,24 +48,24 @@ type cachedRate struct {
 type Cache struct {
 	mu    sync.Mutex
 	now   func() time.Time
-	rates map[string]cachedRate
+	rates map[string]cachedRate // +checklocks:mu
 	// degraded holds pairs currently served from cache after a failed
 	// live resolution, so the transition WARN/INFO logs once per episode
 	// instead of every poll; MarkDegraded reports each transition.
-	degraded map[string]bool
+	degraded map[string]bool // +checklocks:mu
 	// store persists last-known-good rates across daemon restarts; nil
 	// (New) keeps the cache memory-only.
-	store *store
+	store *store // +checklocks:mu
 	// lastPersist throttles store flushes to persistMinInterval (or
 	// persistUnchangedInterval when no rate value changed).
-	lastPersist time.Time
-	dirty       bool
+	lastPersist time.Time // +checklocks:mu
+	dirty       bool      // +checklocks:mu
 	// persistFailing dedupes save-error WARNs to once per episode
 	// (MarkDegraded's transition pattern).
-	persistFailing bool
+	persistFailing bool // +checklocks:mu
 	// fromFuture counts the stored rates UseCoreStore dropped because they
 	// are dated after now.
-	fromFuture   int
+	fromFuture   int // +checklocks:mu
 	infof, warnf func(format string, args ...any)
 }
 
@@ -154,6 +154,8 @@ func (f *Cache) Put(baseCcy, ccy string, rate float64) {
 // throttled to persistMinInterval when rates changed (or
 // persistUnchangedInterval when only timestamps moved). Save errors WARN
 // once per episode, not once per flush.
+//
+// +checklocks:mu
 func (f *Cache) persistLocked() {
 	if f.store == nil {
 		return

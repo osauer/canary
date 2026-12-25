@@ -143,6 +143,12 @@ strategymonth -> stateio 1
 
 [doc]
 
+[fanout]
+bondfacts 7
+cashplan 9
+leveling 6
+mandatebook 8
+
 [misplaced]
 account_authority.go 176
 account_intraday.go 223
@@ -234,6 +240,70 @@ subs.go 472
 
 [global]
 
+[clock]
+alertshadow/composer.go 6
+bondline/directory.go 1
+bondsource/german_bills.go 1
+bondsource/german_cache.go 1
+bondsource/us_bills.go 1
+cashplan/ledger.go 1
+corestore/chart_cache.go 1
+corestore/earnings_events.go 1
+corestore/event_receipt.go 1
+corestore/events.go 2
+corestore/observations.go 3
+corestore/orders.go 4
+corestore/retention.go 1
+corestore/salvage.go 1
+corestore/setup_coverage.go 1
+corestore/state.go 1
+corestore/statements.go 1
+corestore/store.go 4
+corestore/upgrade.go 1
+earnings/cache.go 1
+earnings/releases.go 1
+flexstatements/check.go 1
+flexstatements/lane.go 2
+flexstatements/retain.go 1
+fxrates/store.go 1
+gammastore/gamma_oi_store.go 1
+gammazero/cache.go 3
+gammazero/combine.go 4
+gammazero/compute.go 6
+gammazero/fetch.go 3
+gammazero/option_inputs.go 3
+gammazero/quality.go 1
+gammazero/read.go 5
+gammazero/service.go 3
+holdings/sector_tables.go 1
+ibkrpoll/ibkrpoll.go 1
+marketevents/borrow_fee_ftp.go 1
+marketevents/inventory.go 1
+marketevents/options.go 1
+optionchain/expiries.go 5
+optionchain/legs.go 3
+optionchain/lines.go 2
+optionchain/spot.go 1
+orderbook/journal.go 1
+policyfiles/check.go 1
+policyfiles/dir_adopt.go 1
+policyfiles/files.go 1
+policyfiles/rulebook_edit.go 1
+quotes/bars.go 1
+quotes/brief.go 1
+quotes/price.go 2
+quotes/session.go 4
+quotes/settled.go 1
+regimecore/history_cache.go 1
+regimecore/metadata.go 1
+regimecore/series_cache.go 2
+regimecore/snapshot_cache.go 1
+regimecore/sources.go 1
+regimecore/streaks.go 2
+regimecore/testseams.go 1
+regimequality/gamma.go 2
+ruledata/names.go 1
+
 [goroutine]
 account_authority.go 1
 alert_shadow_integration.go 1
@@ -270,10 +340,16 @@ subs.go 1
 [forward]
 
 [surface]
+ProjectionPosition in regimecore/projection.go 1
+PublicSourceStatusError in regimecore/sources.go 1
+StreakInfo in regimecore/streaks.go 1
+SymbolStateV2 in earnings/cache.go 1
+SymbolStateV3 in earnings/cache.go 1
+UpgradeRequiredError in corestore/types.go 1
 
 [total]
 lines that need nothing of Server 41032
-methods of Server and functions that take it 1741
+methods of Server and functions that take it 1753
 
 [lock]
 Server.mu -> gatewayAppWatch.mu 1

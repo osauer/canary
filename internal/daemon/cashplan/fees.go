@@ -40,9 +40,9 @@ func (r FeeRate) plausible() bool {
 // floor blocks a loss.
 type FeeMemory struct {
 	mu       sync.Mutex
-	core     *corestore.Store
-	revision int64
-	rates    map[string]FeeRate
+	core     *corestore.Store   // +checklocks:mu
+	revision int64              // +checklocks:mu
+	rates    map[string]FeeRate // +checklocks:mu
 }
 
 func (m *FeeMemory) Snapshot() map[string]float64 {

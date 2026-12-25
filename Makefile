@@ -380,8 +380,8 @@ check: ## agent config/hooks + Go docs/format/vet/staticcheck/vulns + modernize/
 	./scripts/with-gate-lock.sh check sh -c '$(LEG) check $(MAKE) $(CHECK_MAKEFLAGS) $(CHECK_TARGETS)$(if $(filter 0,$(CHECK_SIM)),, && $(MAKE) test-sim-scoped)'
 	$(call gate-stamp,check)
 
-check-fast: ## Fast inner-loop Go gate: gofmt + vet + staticcheck + cached non-daemon tests (use make check before commit)
-	./scripts/with-gate-lock.sh check-fast $(LEG) check-fast $(MAKE) $(CHECK_MAKEFLAGS) gofmt-check vet-check staticcheck-check test-internal test-pkg test-support
+check-fast: ## Fast inner-loop Go gate: gofmt + vet (incl. canaryvet) + daemon-shape + staticcheck + cached non-daemon tests (use make check before commit)
+	./scripts/with-gate-lock.sh check-fast $(LEG) check-fast $(MAKE) $(CHECK_MAKEFLAGS) gofmt-check vet-check daemon-shape-check staticcheck-check test-internal test-pkg test-support
 
 # The vendored OpenD definitions and the Go generated from them. The check binds
 # files to pkg/futu/internal/pb/MANIFEST without protoc; only the regeneration
@@ -415,14 +415,22 @@ go-dependencies-check: ## Enforce the minimal product module and tidy isolated b
 broker-reach-check: ## Hold the routes that read IBKR outside the broker seam to a list that only shrinks
 	@# -count=1: the test loads its fixture through go list, which Go's test
 	@# cache does not watch, so a cached pass could outlive a changed fixture.
-	@GOWORK=off go -C tools test -count=1 ./brokerreach
-	@GOWORK=off go -C tools run ./brokerreach
+	@set -e; \
+		bin="$$(git rev-parse --absolute-git-dir)/tools-bin/brokerreach"; \
+		mkdir -p "$$(dirname "$$bin")"; \
+		GOWORK=off go -C tools test -count=1 ./brokerreach >/dev/null; \
+		GOWORK=off go -C tools build -o "$$bin" ./brokerreach; \
+		"$$bin" -C "$(CURDIR)"
 
 # The shape rules of internal-docs/guides/daemon-shape.md, measured in both
 # builds. internal/daemon/testdata/shape-debt.txt holds what is still open.
 daemon-shape-check: ## Hold internal/daemon and its parts to the shape rules, with a list of open cases that only shrinks
-	@GOWORK=off go -C tools test -count=1 ./daemonshape ./movecheck
-	@GOWORK=off go -C tools run ./daemonshape
+	@set -e; \
+		bin="$$(git rev-parse --absolute-git-dir)/tools-bin/daemonshape"; \
+		mkdir -p "$$(dirname "$$bin")"; \
+		GOWORK=off go -C tools test -count=1 ./daemonshape ./movecheck >/dev/null; \
+		GOWORK=off go -C tools build -o "$$bin" ./daemonshape; \
+		"$$bin" -C "$(CURDIR)"
 
 consumer-listing-check: ## Prove the default binary answers MCP initialize and tools/list over stdio
 	@./scripts/listing-binary_test.sh
@@ -458,13 +466,19 @@ gofmt-check: ## Verify tracked / non-gitignored Go files are gofmt'd
 # The Go analysers below take their package list from go-tracked-packages.sh:
 # what `go list` matches, minus gitignored directories such as tmp/ probes,
 # which `./...` would otherwise include (same scope as gofmt-check).
-vet-check: ## Run go vet (both default and trading-tag builds)
+vet-check: ## Run go vet and Canary's architectural vettool (both default and trading-tag builds)
 	@set -e; \
+		vetbin="$$(git rev-parse --absolute-git-dir)/tools-bin/canaryvet"; \
+		mkdir -p "$$(dirname "$$vetbin")"; \
+		GOWORK=off go -C tools test ./canaryvet >/dev/null; \
+		GOWORK=off go -C tools build -o "$$vetbin" ./canaryvet; \
 		pkgs_default=$$(./scripts/go-tracked-packages.sh ./...); \
 		pkgs_trading=$$(./scripts/go-tracked-packages.sh -tags trading ./...); \
 		go vet $$pkgs_default & pid1=$$!; \
 		go vet -tags trading $$pkgs_trading & pid2=$$!; \
-		st=0; wait $$pid1 || st=1; wait $$pid2 || st=1; exit $$st
+		go vet -vettool="$$vetbin" $$pkgs_default & pid3=$$!; \
+		go vet -tags trading -vettool="$$vetbin" $$pkgs_trading & pid4=$$!; \
+		st=0; wait $$pid1 || st=1; wait $$pid2 || st=1; wait $$pid3 || st=1; wait $$pid4 || st=1; exit $$st
 
 deadcode-check: ## Fail on functions outside test files that no shipped command reaches
 	@./scripts/check-deadcode.sh

@@ -23,3 +23,9 @@ func (s *Server) allowed() int {
 type carrier struct{ s *Server }
 
 func (c carrier) hidden() int { return c.s.reach() }
+
+// deepCarrier hides Server two levels deep inside a slice of structs; its
+// method still counts with Server's own.
+type deepCarrier struct{ items []carrier }
+
+func (d deepCarrier) deeplyHidden() int { return d.items[0].hidden() }

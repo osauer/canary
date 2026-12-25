@@ -22,6 +22,20 @@ func (p *pair) nested() {
 	p.takeB()
 }
 
+// earlyExit releases a only on the abort branch; on the fallthrough path a is
+// still held when c is acquired, which a CFG walk finds and a lexical walk
+// missed.
+func (p *pair) earlyExit(abort bool) {
+	p.a.Lock()
+	if abort {
+		p.a.Unlock()
+		return
+	}
+	p.c.Lock()
+	p.c.Unlock()
+	p.a.Unlock()
+}
+
 // apart releases a first, and what a goroutine takes is not nested in c.
 func (p *pair) apart() {
 	p.a.Lock()

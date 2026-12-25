@@ -60,7 +60,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
+	"golang.org/x/sync/errgroup"
 	"golang.org/x/tools/go/packages"
 )
 
@@ -73,10 +75,14 @@ const (
 	// maxFree is how many lines that need nothing of the daemon a root file
 	// may keep beside their caller.
 	maxFree = 150
+
+	// maxPartFanout is how many sibling daemon parts a part may import before
+	// it is tracked in [fanout] and barred from growing further coupling.
+	maxPartFanout = 5
 )
 
 // sections are the list's sections in the order they are written.
-var sections = []string{"edge", "doc", "misplaced", "global", "goroutine", "write", "forward", "surface", "total", "lock"}
+var sections = []string{"edge", "doc", "fanout", "misplaced", "global", "clock", "goroutine", "write", "forward", "surface", "total", "lock"}
 
 // brokerWrite matches the connector methods that place, cancel, stage or
 // preview an order; scripts/test-sim-scope.sh uses the same names.
@@ -106,25 +112,55 @@ func (d debt) add(section, entry string, n int) {
 
 func run(root string, write, locks, verbose bool) error {
 	now := debt{}
-	used, err := testUses(root)
-	if err != nil {
+	var (
+		used        map[export]bool
+		rootImports map[string]bool
+		builds      = map[string][]*packages.Package{}
+		mu          sync.Mutex
+		eg          errgroup.Group
+	)
+	eg.Go(func() error {
+		var err error
+		used, rootImports, err = testUses(root)
+		return err
+	})
+	for _, tags := range []string{"", "trading"} {
+		eg.Go(func() error {
+			pkgs, err := load(root, tags)
+			if err != nil {
+				return fmt.Errorf("build %q: %w", tags, err)
+			}
+			mu.Lock()
+			builds[tags] = pkgs
+			mu.Unlock()
+			return nil
+		})
+	}
+	if err := eg.Wait(); err != nil {
 		return err
 	}
-	builds := map[string][]*packages.Package{}
 	for _, tags := range []string{"", "trading"} {
-		pkgs, err := load(root, tags)
-		if err != nil {
-			return fmt.Errorf("build %q: %w", tags, err)
-		}
-		builds[tags] = pkgs
-		uses(pkgs, used) // an export only one build uses is used
+		uses(builds[tags], used) // an export only one build uses is used
+	}
+	var aeg errgroup.Group
+	results := map[string]debt{}
+	for _, tags := range []string{"", "trading"} {
+		aeg.Go(func() error {
+			b, err := analyse(root, builds[tags], used, rootImports)
+			if err != nil {
+				return fmt.Errorf("build %q: %w", tags, err)
+			}
+			mu.Lock()
+			results[tags] = b
+			mu.Unlock()
+			return nil
+		})
+	}
+	if err := aeg.Wait(); err != nil {
+		return err
 	}
 	for _, tags := range []string{"", "trading"} {
-		b, err := analyse(root, builds[tags], used)
-		if err != nil {
-			return fmt.Errorf("build %q: %w", tags, err)
-		}
-		for section, entries := range b {
+		for section, entries := range results[tags] {
 			for e, n := range entries {
 				if n > now[section][e] {
 					now.add(section, e, n-now[section][e])
@@ -244,7 +280,7 @@ func load(root, tags string) ([]*packages.Package, error) {
 	return pkgs, nil
 }
 
-func analyse(root string, pkgs []*packages.Package, used map[export]bool) (debt, error) {
+func analyse(root string, pkgs []*packages.Package, used map[export]bool, rootImports map[string]bool) (debt, error) {
 	arch, err := os.ReadFile(filepath.Join(root, archPath))
 	if err != nil {
 		return nil, err
@@ -278,6 +314,7 @@ func analyse(root string, pkgs []*packages.Package, used map[export]bool) (debt,
 		if !part {
 			importer = strings.TrimPrefix(p.PkgPath, module+"/")
 		}
+		siblingParts := 0
 		for path := range p.Imports {
 			to, isPart := strings.CutPrefix(path, rootPath+"/")
 			client := part && (path == module+"/pkg/ibkr" || path == module+"/pkg/futu")
@@ -288,7 +325,13 @@ func analyse(root string, pkgs []*packages.Package, used map[export]bool) (debt,
 				d.add("edge", importer+" -> internal/daemon", 1)
 			case isPart && p.PkgPath != rootPath:
 				d.add("edge", importer+" -> "+to, 1)
+				if part {
+					siblingParts++
+				}
 			}
+		}
+		if part && siblingParts > maxPartFanout {
+			d.add("fanout", name, siblingParts)
 		}
 		if !inDaemon(p) {
 			continue
@@ -301,6 +344,7 @@ func analyse(root string, pkgs []*packages.Package, used map[export]bool) (debt,
 				d.add("doc", name+" is not in the architecture table", 1)
 			}
 			brokerWrites(p, name, d)
+			wallClocks(p, d)
 		} else {
 			misplaced(p, d)
 			forwards(p, d)
@@ -432,32 +476,69 @@ func misplaced(p *packages.Package, d debt) {
 	}
 }
 
-// holdsServer reports whether a function has Server as receiver or parameter.
+// holdsServer reports whether a function has Server (or any type transitively
+// carrying Server) as receiver or parameter.
 func holdsServer(dd decl, server types.Object) bool {
+	if server == nil {
+		return false
+	}
 	fn, ok := dd.objs[0].(*types.Func)
 	if !ok {
 		return false
 	}
-	if r := recvNamed(fn); r == server || r != nil && carriesServer(r, server) {
+	sig := fn.Type().(*types.Signature)
+	if sig.Recv() != nil && typeCarriesServer(sig.Recv().Type(), server, map[types.Type]bool{}) {
 		return true
 	}
-	for v := range fn.Type().(*types.Signature).Params().Variables() {
-		if n := named(v.Type()); n != nil && n == server {
+	for v := range sig.Params().Variables() {
+		if typeCarriesServer(v.Type(), server, map[types.Type]bool{}) {
 			return true
 		}
 	}
 	return false
 }
 
-// carriesServer reports whether a type has a field that is Server.
-func carriesServer(t *types.TypeName, server types.Object) bool {
-	s, ok := t.Type().Underlying().(*types.Struct)
-	if !ok {
+// typeCarriesServer reports whether t is Server or transitively holds Server
+// through pointers, containers, nested structs, or function signatures.
+func typeCarriesServer(t types.Type, server types.Object, seen map[types.Type]bool) bool {
+	if t == nil {
 		return false
 	}
-	for f := range s.Fields() {
-		if n := named(f.Type()); n != nil && n == server {
-			return true
+	t = types.Unalias(t)
+	if n := named(t); n != nil && n == server {
+		return true
+	}
+	if seen[t] {
+		return false
+	}
+	seen[t] = true
+	switch u := t.Underlying().(type) {
+	case *types.Pointer:
+		return typeCarriesServer(u.Elem(), server, seen)
+	case *types.Slice:
+		return typeCarriesServer(u.Elem(), server, seen)
+	case *types.Array:
+		return typeCarriesServer(u.Elem(), server, seen)
+	case *types.Chan:
+		return typeCarriesServer(u.Elem(), server, seen)
+	case *types.Map:
+		return typeCarriesServer(u.Key(), server, seen) || typeCarriesServer(u.Elem(), server, seen)
+	case *types.Struct:
+		for f := range u.Fields() {
+			if typeCarriesServer(f.Type(), server, seen) {
+				return true
+			}
+		}
+	case *types.Signature:
+		for v := range u.Params().Variables() {
+			if typeCarriesServer(v.Type(), server, seen) {
+				return true
+			}
+		}
+		for v := range u.Results().Variables() {
+			if typeCarriesServer(v.Type(), server, seen) {
+				return true
+			}
 		}
 	}
 	return false
@@ -540,25 +621,127 @@ func globals(p *packages.Package, d debt) {
 	}
 }
 
-// surface finds what a part exports for nobody. A type may be exported
-// because a signature names it, so only functions, constants and variables
-// count.
+// surface finds what a part exports for nobody: functions, constants,
+// variables, and exported types neither named outside the part nor reachable
+// through the signature or fields of a used export.
 func surface(pkgs []*packages.Package, used map[export]bool, d debt) {
 	for _, p := range pkgs {
 		if !strings.HasPrefix(p.PkgPath, rootPath+"/") {
 			continue
 		}
+		liveTypes := reachablePartTypes(p, used)
 		for _, n := range p.Types.Scope().Names() {
 			o := p.Types.Scope().Lookup(n)
 			for _, m := range hiddenIn(o) {
 				d.add("surface", m+" in "+where(p, o.Pos()), 1)
 			}
-			if _, isType := o.(*types.TypeName); isType || !o.Exported() || used[export{p.PkgPath, n}] {
+			if !o.Exported() {
+				continue
+			}
+			if tn, isType := o.(*types.TypeName); isType {
+				if !liveTypes[tn] {
+					d.add("surface", n+" in "+where(p, o.Pos()), 1)
+				}
+				continue
+			}
+			if used[export{p.PkgPath, n}] {
 				continue
 			}
 			d.add("surface", n+" in "+where(p, o.Pos()), 1)
 		}
 	}
+}
+
+func reachablePartTypes(p *packages.Package, used map[export]bool) map[*types.TypeName]bool {
+	live := map[*types.TypeName]bool{}
+	var queue []*types.TypeName
+	seenTypes := map[types.Type]bool{}
+
+	var collect func(t types.Type)
+	collect = func(t types.Type) {
+		if t == nil {
+			return
+		}
+		t = types.Unalias(t)
+		if seenTypes[t] {
+			return
+		}
+		seenTypes[t] = true
+		if namedType, ok := t.(*types.Named); ok {
+			if tn := namedType.Origin().Obj(); tn != nil && tn.Pkg() == p.Types && tn.Exported() && !live[tn] {
+				live[tn] = true
+				queue = append(queue, tn)
+			}
+			if targs := namedType.TypeArgs(); targs != nil {
+				for i := range targs.Len() {
+					collect(targs.At(i))
+				}
+			}
+		}
+		switch u := t.Underlying().(type) {
+		case *types.Pointer:
+			collect(u.Elem())
+		case *types.Slice:
+			collect(u.Elem())
+		case *types.Array:
+			collect(u.Elem())
+		case *types.Chan:
+			collect(u.Elem())
+		case *types.Map:
+			collect(u.Key())
+			collect(u.Elem())
+		case *types.Signature:
+			for v := range u.Params().Variables() {
+				collect(v.Type())
+			}
+			for v := range u.Results().Variables() {
+				collect(v.Type())
+			}
+		}
+	}
+
+	for _, n := range p.Types.Scope().Names() {
+		o := p.Types.Scope().Lookup(n)
+		if !o.Exported() || !used[export{p.PkgPath, n}] {
+			continue
+		}
+		if tn, isType := o.(*types.TypeName); isType {
+			if !live[tn] {
+				live[tn] = true
+				queue = append(queue, tn)
+			}
+			continue
+		}
+		collect(o.Type())
+	}
+
+	for len(queue) > 0 {
+		tn := queue[0]
+		queue = queue[1:]
+		collect(tn.Type())
+		if namedType, ok := types.Unalias(tn.Type()).(*types.Named); ok {
+			for m := range namedType.Methods() {
+				if m.Exported() {
+					collect(m.Type())
+				}
+			}
+		}
+		switch u := tn.Type().Underlying().(type) {
+		case *types.Struct:
+			for f := range u.Fields() {
+				if f.Exported() {
+					collect(f.Type())
+				}
+			}
+		case *types.Interface:
+			for m := range u.Methods() {
+				if m.Exported() {
+					collect(m.Type())
+				}
+			}
+		}
+	}
+	return live
 }
 
 // uses adds what the packages name in one another.
@@ -624,15 +807,14 @@ func hiddenIn(o types.Object) []string {
 	return out
 }
 
-// rootImports are the parts one of whose test files imports the root.
-var rootImports = map[string]bool{}
-
 type export struct{ path, name string }
 
-// testUses reads what the test files name in other packages. Test files are
-// parsed only: an import name in front of a selector settles it.
-func testUses(root string) (map[export]bool, error) {
+// testUses reads what the test files name in other packages, and which parts'
+// test files import the root. Test files are parsed only: an import name in
+// front of a selector settles it.
+func testUses(root string) (map[export]bool, map[string]bool, error) {
 	used := map[export]bool{}
+	rootImports := map[string]bool{}
 	fset := token.NewFileSet()
 	err := filepath.WalkDir(root, func(path string, e os.DirEntry, err error) error {
 		if err != nil {
@@ -683,7 +865,7 @@ func testUses(root string) (map[export]bool, error) {
 		})
 		return nil
 	})
-	return used, err
+	return used, rootImports, err
 }
 
 // waited reports whether a goroutine's own function calls Done on a WaitGroup
@@ -814,6 +996,19 @@ func brokerWrites(p *packages.Package, name string, d debt) {
 	for id, o := range p.TypesInfo.Uses {
 		if fn, ok := o.(*types.Func); ok && brokerWrite.MatchString(fn.Name()) && fn.Type().(*types.Signature).Recv() != nil {
 			d.add("write", name+" calls "+fn.Name()+" in "+where(p, id.Pos()), 1)
+		}
+	}
+}
+
+func wallClocks(p *packages.Package, d debt) {
+	for id, o := range p.TypesInfo.Uses {
+		fn, ok := o.(*types.Func)
+		if !ok || fn.Pkg() == nil || fn.Pkg().Path() != "time" {
+			continue
+		}
+		switch fn.Name() {
+		case "Now", "Since", "Until":
+			d.add("clock", where(p, id.Pos()), 1)
 		}
 	}
 }
