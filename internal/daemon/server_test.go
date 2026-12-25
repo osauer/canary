@@ -399,15 +399,21 @@ func privateTestDir(t *testing.T) string {
 	return dir
 }
 
-// storedServer is a server over a new state store and nothing else.
-func storedServer(t *testing.T) *Server {
+// newStateStore is a new state store that closes with the test.
+func newStateStore(t *testing.T) *corestore.Store {
 	t.Helper()
 	store, err := corestore.Open(t.Context(), corestore.Options{Path: filepath.Join(privateTestDir(t), "daemon.db")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	return &Server{coreStore: store}
+	return store
+}
+
+// storedServer is a server over a new state store and nothing else.
+func storedServer(t *testing.T) *Server {
+	t.Helper()
+	return &Server{coreStore: newStateStore(t)}
 }
 
 func mustLocation(t *testing.T, name string) *time.Location {

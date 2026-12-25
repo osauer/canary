@@ -3,24 +3,19 @@
 
 package markettape
 
-import (
-	"math"
+import "github.com/osauer/canary/v5/internal/rpc"
 
-	"github.com/osauer/canary/v5/internal/rpc"
-)
+// sessionLegCount is how many measured legs a complete session has.
+const sessionLegCount = 8
 
-// leaderBasketShareLineCount is the fixed number of leader share lines in the
-// market tape basket (11 share lines across 10 companies).
-const leaderBasketShareLineCount = 11
+// IsComplete reports whether every leg of a session was measured. The
+// collector stops for the evening at such a one.
+func IsComplete(row rpc.MarketTapeSession) bool { return sessionLegs(row) == sessionLegCount }
 
-func tapeFinite(v float64) *float64 {
-	if math.IsNaN(v) || math.IsInf(v, 0) {
-		return nil
-	}
-	return new(v)
-}
-
-// sessionLegs returns the count of measured legs in a market tape session row.
+// sessionLegs counts the measured legs of one session: the SPX and QQQ
+// closes, breadth, SPY, VIX, the leader basket's level, its company averages
+// for every company and its activity for every share line. The archive keeps
+// the capture with the most.
 func sessionLegs(row rpc.MarketTapeSession) int {
 	leaders := row.Leaders != nil
 	n := 0
@@ -28,7 +23,7 @@ func sessionLegs(row rpc.MarketTapeSession) int {
 		row.SPX != nil, row.QQQ != nil, row.Breadth != nil, row.SPY != nil, row.VIX != nil,
 		leaders && row.Leaders.Price != nil,
 		leaders && row.Leaders.Companies.Coverage50 == row.Leaders.Companies.CompanyCount,
-		leaders && row.Leaders.VolumeCoverage == leaderBasketShareLineCount,
+		leaders && row.Leaders.VolumeCoverage == len(leaderWeights),
 	} {
 		if measured {
 			n++
@@ -37,8 +32,8 @@ func sessionLegs(row rpc.MarketTapeSession) int {
 	return n
 }
 
-// ComparableBreadth reports whether two market tape breadth points share comparable membership.
-func ComparableBreadth(a, b *rpc.MarketTapeBreadth) bool {
+// comparableBreadth reports whether two market tape breadth points share comparable membership.
+func comparableBreadth(a, b *rpc.MarketTapeBreadth) bool {
 	if a == nil || b == nil || a.PctAbove50DMA == nil || b.PctAbove50DMA == nil || a.MemberCount != b.MemberCount || a.Coverage50 != b.Coverage50 {
 		return false
 	}

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package markettape
 
 import (
 	"math"
@@ -42,7 +42,7 @@ func TestMarketTapeObservedCoverageAndIndependentClocks(t *testing.T) {
 	now, spx, qqq, breadth := tapeFixture(t)
 	last := len(qqq.Points) - 1
 	qqq.Points[last].Volume = new(int64(200))
-	got, err := buildMarketTape(rpc.MarketTapeParams{}, now, spx, qqq, breadth)
+	got, err := build(rpc.MarketTapeParams{}, now, spx, qqq, breadth)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestMarketTapeMissingSessionBreaksDailyReturnAndVolumeBaseline(t *testing.T
 	gap := len(qqq.Points) - 3
 	gapDate := qqq.Points[gap].At.Format("2006-01-02")
 	qqq.Points = append(qqq.Points[:gap], qqq.Points[gap+1:]...)
-	got, err := buildMarketTape(rpc.MarketTapeParams{Sessions: 5}, now, spx, qqq, breadth)
+	got, err := build(rpc.MarketTapeParams{Sessions: 5}, now, spx, qqq, breadth)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func TestMarketTapeMissingAnchorAndNilVersusZeroVolume(t *testing.T) {
 			if zero {
 				qqq.Points[len(qqq.Points)-1].Volume = new(int64(0))
 			}
-			got, err := buildMarketTape(rpc.MarketTapeParams{Sessions: 5}, now, spx, qqq, breadth)
+			got, err := build(rpc.MarketTapeParams{Sessions: 5}, now, spx, qqq, breadth)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -106,7 +106,7 @@ func TestMarketTapeMissingAnchorAndNilVersusZeroVolume(t *testing.T) {
 	now, spx, qqq, breadth := tapeFixture(t)
 	anchor := len(qqq.Points) - 5
 	qqq.Points = append(qqq.Points[:anchor], qqq.Points[anchor+1:]...)
-	got, err := buildMarketTape(rpc.MarketTapeParams{Sessions: 5}, now, spx, qqq, breadth)
+	got, err := build(rpc.MarketTapeParams{Sessions: 5}, now, spx, qqq, breadth)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestMarketTapeRejectsFutureOrWrongEvidenceAndKeepsSecondaryBreadth(t *testi
 		breadth.History[i].Coverage50 = 0
 		breadth.History[i].PctAbove50DMA = math.NaN()
 	}
-	got, err := buildMarketTape(rpc.MarketTapeParams{Sessions: 5}, now, spx, qqq, breadth)
+	got, err := build(rpc.MarketTapeParams{Sessions: 5}, now, spx, qqq, breadth)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,14 +149,14 @@ func TestMarketTapeCalendarAndAcquisitionBoundaries(t *testing.T) {
 		{"2026-11-29T22:00:00Z", "2026-11-27"},
 	} {
 		now, _ := time.Parse(time.RFC3339, tc.now)
-		got, err := buildMarketTape(rpc.MarketTapeParams{Sessions: 5}, now, nil, nil, nil)
+		got, err := build(rpc.MarketTapeParams{Sessions: 5}, now, nil, nil, nil)
 		if err != nil || got.LatestSession != tc.latest || got.CoverageStatus != "unavailable" {
 			t.Fatalf("calendar %s: result=%+v err=%v", tc.now, got, err)
 		}
 	}
 	now, spx, qqq, breadth := tapeFixture(t)
 	spx.AsOf = time.Date(2026, 9, 23, 19, 0, 0, 0, time.UTC)
-	got, err := buildMarketTape(rpc.MarketTapeParams{Sessions: 5}, now, spx, qqq, breadth)
+	got, err := build(rpc.MarketTapeParams{Sessions: 5}, now, spx, qqq, breadth)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,11 +164,11 @@ func TestMarketTapeCalendarAndAcquisitionBoundaries(t *testing.T) {
 		t.Fatal("pre-close acquisition was treated as a final close")
 	}
 	for _, n := range []int{-1, 4, 61} {
-		if _, err := buildMarketTape(rpc.MarketTapeParams{Sessions: n}, now, nil, nil, nil); err == nil {
+		if _, err := build(rpc.MarketTapeParams{Sessions: n}, now, nil, nil, nil); err == nil {
 			t.Fatal("unbounded tape accepted")
 		}
 	}
-	if _, err := buildMarketTape(rpc.MarketTapeParams{}, time.Date(2040, 1, 1, 0, 0, 0, 0, time.UTC), nil, nil, nil); err == nil {
+	if _, err := build(rpc.MarketTapeParams{}, time.Date(2040, 1, 1, 0, 0, 0, 0, time.UTC), nil, nil, nil); err == nil {
 		t.Fatal("unknown calendar accepted")
 	}
 }

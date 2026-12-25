@@ -12,15 +12,16 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/charthistory"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 const (
-	ArchiveScope = "market/tape"
-	ArchiveKind  = "market_tape.archive.v1"
-	SessionKind  = "market_tape.session.v1"
+	archiveScope = "market/tape"
+	archiveKind  = "market_tape.archive.v1"
+	sessionKind  = "market_tape.session.v1"
 )
 
 // Each date has a bounded current projection plus append-only observations in
@@ -33,8 +34,8 @@ type ArchiveDay struct {
 	QQQ         *rpc.MarketTapeArchivedClose `json:"qqq,omitempty"`
 }
 
-// DayScope is the storage scope of one session's archive.
-func DayScope(date string) string { return ArchiveScope + "/" + date }
+// dayScope is the storage scope of one session's archive.
+func dayScope(date string) string { return archiveScope + "/" + date }
 
 // ReadArchiveStatus returns the archive's progress; not_started when nothing
 // was collected.
@@ -42,7 +43,7 @@ func ReadArchiveStatus(ctx context.Context, store *corestore.Store) (rpc.MarketT
 	if store == nil {
 		return rpc.MarketTapeArchiveStatus{Status: "unavailable"}, errors.New("market tape archive unavailable")
 	}
-	doc, exists, err := store.GetStateDocument(ctx, ArchiveScope, ArchiveKind)
+	doc, exists, err := store.GetStateDocument(ctx, archiveScope, archiveKind)
 	if err != nil {
 		return rpc.MarketTapeArchiveStatus{}, err
 	}
@@ -64,7 +65,7 @@ func UpdateArchiveStatus(ctx context.Context, store *corestore.Store, now time.T
 		return rpc.MarketTapeArchiveStatus{}, errors.New("market tape archive unavailable")
 	}
 	for range 4 {
-		doc, exists, err := store.GetStateDocument(ctx, ArchiveScope, ArchiveKind)
+		doc, exists, err := store.GetStateDocument(ctx, archiveScope, archiveKind)
 		if err != nil {
 			return rpc.MarketTapeArchiveStatus{}, err
 		}
@@ -84,7 +85,7 @@ func UpdateArchiveStatus(ctx context.Context, store *corestore.Store, now time.T
 		if err != nil {
 			return status, err
 		}
-		_, err = store.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: ArchiveScope, Kind: ArchiveKind, ExpectedRevision: doc.Revision, JSON: data})
+		_, err = store.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: archiveScope, Kind: archiveKind, ExpectedRevision: doc.Revision, JSON: data})
 		if errors.Is(err, corestore.ErrRevisionConflict) {
 			continue
 		}
@@ -96,7 +97,7 @@ func UpdateArchiveStatus(ctx context.Context, store *corestore.Store, now time.T
 // Window-relative prices depend on the caller's selected display range, not on
 // the day measured. Producer recomputation clocks are retained in the payload,
 // but alone do not justify another measurement revision.
-func ArchiveCapture(row rpc.MarketTapeSession, sources []rpc.MarketTapeSource, now time.Time) (rpc.MarketTapeCapture, string, error) {
+func archiveCapture(row rpc.MarketTapeSession, sources []rpc.MarketTapeSource, now time.Time) (rpc.MarketTapeCapture, string, error) {
 	data, err := json.Marshal(rpc.MarketTapeCapture{CapturedAt: now, Session: row, Sources: sources})
 	if err != nil {
 		return rpc.MarketTapeCapture{}, "", err
@@ -143,7 +144,7 @@ func ArchiveCapture(row rpc.MarketTapeSession, sources []rpc.MarketTapeSource, n
 // LoadDay returns one session's archive. A document that names another date or
 // revision is an error.
 func LoadDay(ctx context.Context, store *corestore.Store, date string) (ArchiveDay, corestore.StateDocument, bool, error) {
-	doc, exists, err := store.GetStateDocument(ctx, DayScope(date), SessionKind)
+	doc, exists, err := store.GetStateDocument(ctx, dayScope(date), sessionKind)
 	var day ArchiveDay
 	if err == nil && exists {
 		err = json.Unmarshal(doc.JSON, &day)
@@ -154,9 +155,9 @@ func LoadDay(ctx context.Context, store *corestore.Store, date string) (ArchiveD
 	return day, doc, exists, err
 }
 
-// SaveDay stores a capture unless the archive already holds the same one, a
+// saveDay stores a capture unless the archive already holds the same one, a
 // later one, or one with more measured legs.
-func SaveDay(ctx context.Context, store *corestore.Store, capture rpc.MarketTapeCapture, fingerprint string) error {
+func saveDay(ctx context.Context, store *corestore.Store, capture rpc.MarketTapeCapture, fingerprint string) error {
 	for range 4 {
 		day, doc, exists, err := LoadDay(ctx, store, capture.Session.Date)
 		if err != nil {
@@ -189,8 +190,8 @@ func SaveDay(ctx context.Context, store *corestore.Store, capture rpc.MarketTape
 		if err != nil {
 			return err
 		}
-		_, _, err = store.CompareAndSwapStateDocumentWithObservations(ctx, corestore.StateDocumentCAS{ScopeKey: DayScope(capture.Session.Date), Kind: SessionKind, ExpectedRevision: doc.Revision, JSON: projection}, []corestore.ObservationInput{{
-			ScopeKey: DayScope(capture.Session.Date), Source: "market-tape", Kind: SessionKind,
+		_, _, err = store.CompareAndSwapStateDocumentWithObservations(ctx, corestore.StateDocumentCAS{ScopeKey: dayScope(capture.Session.Date), Kind: sessionKind, ExpectedRevision: doc.Revision, JSON: projection}, []corestore.ObservationInput{{
+			ScopeKey: dayScope(capture.Session.Date), Source: "market-tape", Kind: sessionKind,
 			ObservedAt: capture.CapturedAt, ContentType: "application/json", Payload: payload,
 			// Descriptive research records never become decision authority.
 			DecisionEligible: false,
@@ -237,7 +238,7 @@ func Archive(ctx context.Context, store *corestore.Store, result *rpc.MarketTape
 		if row.SPX == nil && row.QQQ == nil && row.Breadth == nil && row.SPY == nil && row.VIX == nil && (row.Leaders == nil || row.Leaders.Price == nil && row.Leaders.Companies.Coverage50 == 0 && row.Leaders.Companies.CoverageAD == 0) {
 			continue
 		}
-		capture, fingerprint, err := ArchiveCapture(row, result.Sources, result.AsOf)
+		capture, fingerprint, err := archiveCapture(row, result.Sources, result.AsOf)
 		if err != nil {
 			return nil, err
 		}
@@ -245,7 +246,7 @@ func Archive(ctx context.Context, store *corestore.Store, result *rpc.MarketTape
 		if calendar[i].Close.After(status.StartedAt) && result.AsOf.Before(calendar[i+1].Open) {
 			capture.Timing = "before_next_open"
 		}
-		if err := SaveDay(ctx, store, capture, fingerprint); err != nil {
+		if err := saveDay(ctx, store, capture, fingerprint); err != nil {
 			return nil, err
 		}
 		measured++
@@ -376,9 +377,9 @@ func ReadHistory(ctx context.Context, store *corestore.Store, p rpc.MarketTapePa
 }
 
 func tapeFollowUpChange(first, last *rpc.MarketTapeArchivedClose) *float64 {
-	if first == nil || last == nil || tapeFinite(first.Value) == nil || tapeFinite(last.Value) == nil || first.Value <= 0 || last.Value <= 0 {
+	if first == nil || last == nil || charthistory.FiniteOrNil(first.Value) == nil || charthistory.FiniteOrNil(last.Value) == nil || first.Value <= 0 || last.Value <= 0 {
 		return nil
 	}
 	value := (last.Value/first.Value - 1) * 100
-	return tapeFinite(value)
+	return charthistory.FiniteOrNil(value)
 }

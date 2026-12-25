@@ -13,6 +13,7 @@ import (
 	"github.com/osauer/canary/v5/internal/breadth/spx"
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
+	"github.com/osauer/canary/v5/internal/daemon/markettape"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -642,7 +643,7 @@ func (s *Server) buildBreadthSPX(req *rpc.Request, allowRefresh bool) (*rpc.Brea
 		res.History = make([]rpc.BreadthDailyValue, 0, len(history))
 		for _, h := range history {
 			res.History = append(res.History, rpc.BreadthDailyValue{
-				Participation:     tapeParticipation(h.Participation),
+				Participation:     markettape.Participation(h.Participation),
 				Date:              h.Date,
 				PctAbove50DMA:     h.PctAbove50DMA,
 				PctAbove200DMA:    h.PctAbove200DMA,

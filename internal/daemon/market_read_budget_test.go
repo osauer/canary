@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -20,7 +19,7 @@ import (
 // are: what has not arrived is unavailable with a reason, and the slow reads
 // go on without the caller. Synthetic broker; nothing is retained up front.
 func TestMarketReadAnswersWithinItsBudgetWhileHistoryIsSlow(t *testing.T) {
-	store := tapeArchiveTestStore(t, filepath.Join(privateTestDir(t), "daemon.db"))
+	store := newStateStore(t)
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
 	requested := make(chan rpc.MarketHistoryParams, 64)
@@ -64,7 +63,7 @@ func TestMarketReadAnswersWithinItsBudgetWhileHistoryIsSlow(t *testing.T) {
 // the history request's own short memo of results is emptied, as
 // real time would, so only the read's rule can stop a repeat.
 func TestMarketReadAsksForAMissingSeriesOncePerRetryWindow(t *testing.T) {
-	store := tapeArchiveTestStore(t, filepath.Join(privateTestDir(t), "daemon.db"))
+	store := newStateStore(t)
 	var mu sync.Mutex
 	asked := map[string]int{}
 	count := func(series string) int {
@@ -215,7 +214,7 @@ func TestMarketReadPriorCloseIsNotStampedWithTheReadTime(t *testing.T) {
 // A short SPY record is seeded once per session from one full read of the
 // padded window; nothing recorded is removed.
 func TestMarketReadSeedsTheVolumeBaselineOnce(t *testing.T) {
-	store := tapeArchiveTestStore(t, filepath.Join(privateTestDir(t), "daemon.db"))
+	store := newStateStore(t)
 	ny, _ := time.LoadLocation("America/New_York")
 	day := func(d, h, m int) time.Time { return time.Date(2026, 9, d, h, m, 0, 0, ny) }
 	fetches := make(chan int, 8)

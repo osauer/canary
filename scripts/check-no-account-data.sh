@@ -198,7 +198,7 @@ fi
 unchecked='VIX VVIX VIX3M SPX NDX RUT DJI DJX DXY SPY QQQ IWM DIA GLD TLT HYG SMH XLK XLF XLI XLE XLV
 XLY XLP XLU XLB XLRE IBIT IBKR CBOE CME ICE OPT CASH LMT DAY DTE DD ET PATH KEY CI ON AI UI'
 public_lists=':!internal/breadth/spx/members_data.go :!internal/breadth/spx/sectors_data.go
-:!internal/daemon/market_tape_leaders.go'
+:!internal/daemon/market_tape_leaders.go :!internal/daemon/markettape/leaders.go'
 # Released CHANGELOG sections are published record (tags and GitHub
 # releases); only the section being prepared above them is checked.
 cut=$(git show :CHANGELOG.md 2>/dev/null | awk '/^## v[0-9]/ { print NR, $2 }' | while read -r n v; do

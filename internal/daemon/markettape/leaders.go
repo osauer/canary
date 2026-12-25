@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package markettape
 
 import (
 	"context"
@@ -10,17 +10,17 @@ import (
 
 	"github.com/osauer/canary/v5/internal/breadth/spx"
 	"github.com/osauer/canary/v5/internal/daemon/charthistory"
-	"github.com/osauer/canary/v5/internal/daemon/markettape"
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
-const tapeLeaderMethod = "spy-leaders-2026-09-23-v1"
-const tapeLeaderBase = "2026-09-04"
+const LeaderMethod = "spy-leaders-2026-09-23-v1"
+const leaderBase = "2026-09-04"
 
 // Frozen public SPY holding percentages, not portfolio positions. Keeping this
 // dated definition fixed makes later observations comparable without reranking.
-var tapeLeaderWeights = []struct {
+var leaderWeights = []struct {
 	symbol string
 	weight float64
 }{
@@ -29,26 +29,26 @@ var tapeLeaderWeights = []struct {
 	{"MU", 1.822860}, {"TSLA", 1.612894}, {"AMD", 1.510583},
 }
 
-func tapeResearchContracts() []rpc.ContractParams {
+func ResearchContracts() []rpc.ContractParams {
 	contracts := []rpc.ContractParams{
 		{Symbol: "SPY", SecType: "STK", Exchange: "SMART", PrimaryExch: "ARCA", Currency: "USD"},
 		{Symbol: "VIX", SecType: "IND", Exchange: "CBOE", Currency: "USD"},
 	}
-	for _, m := range tapeLeaderWeights {
+	for _, m := range leaderWeights {
 		contracts = append(contracts, rpc.ContractParams{Symbol: m.symbol, SecType: "STK", Exchange: "SMART", PrimaryExch: "NASDAQ", Currency: "USD"})
 	}
 	return contracts
 }
 
-func tapeCompanies(p *spx.Companies) *rpc.MarketTapeCompanies {
+func companiesOf(p *spx.Companies) *rpc.MarketTapeCompanies {
 	if p == nil {
 		return nil
 	}
 	return &rpc.MarketTapeCompanies{Method: p.Method, CompanyCount: p.CompanyCount, Coverage50: p.Coverage50, PctAbove50DMA: p.PctAbove50DMA, CoverageAD: p.CoverageAD, Rising: p.Rising, Falling: p.Falling, Unchanged: p.Unchanged, RisingPct: p.RisingPct}
 }
 
-func (s *Server) enrichMarketTape(ctx context.Context, result *rpc.MarketTapeResult, histories []*rpc.MarketHistoryResult) error {
-	calendar, err := markettape.ArchiveCalendar(result.AsOf.AddDate(0, 0, -220), 221)
+func enrich(ctx context.Context, store *corestore.Store, breadthCompanies func([]string, time.Time) map[string]*spx.Companies, result *rpc.MarketTapeResult, histories []*rpc.MarketHistoryResult) error {
+	calendar, err := ArchiveCalendar(result.AsOf.AddDate(0, 0, -220), 221)
 	if err != nil {
 		return err
 	}
@@ -58,14 +58,14 @@ func (s *Server) enrichMarketTape(ctx context.Context, result *rpc.MarketTapeRes
 		indices[v.Date] = i
 	}
 	start := indices[result.Sessions[0].Date]
-	contracts := tapeResearchContracts()
+	contracts := ResearchContracts()
 	points := make(map[string]map[string]rpc.MarketHistoryPoint, len(contracts))
 	for i, c := range contracts {
 		key := c.Symbol
 		if i >= 2 {
 			key = "leader:" + c.Symbol
 		}
-		p, source := tapePriceInput(key, c.Symbol, c.SecType, histories[i], result.AsOf, calendar)
+		p, source := priceInput(key, c.Symbol, c.SecType, histories[i], result.AsOf, calendar)
 		points[c.Symbol] = p
 		source.MissingMetrics = make(map[string]int)
 		for _, row := range result.Sessions {
@@ -74,10 +74,10 @@ func (s *Server) enrichMarketTape(ctx context.Context, result *rpc.MarketTapeRes
 			}
 			if i >= 2 {
 				idx := indices[row.Date]
-				if tapeAverage50(p, calendar, idx) == nil {
+				if average50(p, calendar, idx) == nil {
 					source.MissingMetrics["average_50"]++
 				}
-				r := tapePriceRow(p, calendar, start, idx, true)
+				r := priceRow(p, calendar, start, idx, true)
 				if r == nil || r.RelativeVolume20 == nil {
 					source.MissingMetrics["relative_volume_20"]++
 				}
@@ -99,17 +99,17 @@ func (s *Server) enrichMarketTape(ctx context.Context, result *rpc.MarketTapeRes
 	// Daily histories are rolling read windows. The permanent anchor day keeps
 	// fixed quantities reproducible after that day leaves the requested range.
 	bases := make(map[string]float64)
-	for _, m := range tapeLeaderWeights {
-		if p, ok := points[m.symbol][tapeLeaderBase]; ok {
+	for _, m := range leaderWeights {
+		if p, ok := points[m.symbol][leaderBase]; ok {
 			bases[m.symbol] = p.Value
 		}
 	}
-	if len(bases) < len(tapeLeaderWeights) && s.coreStore != nil {
-		day, _, exists, err := markettape.LoadDay(ctx, s.coreStore, tapeLeaderBase)
+	if len(bases) < len(leaderWeights) && store != nil {
+		day, _, exists, err := LoadDay(ctx, store, leaderBase)
 		if err != nil {
 			return err
 		}
-		if exists && day.Latest.Session.Leaders != nil && day.Latest.Session.Leaders.Method == tapeLeaderMethod {
+		if exists && day.Latest.Session.Leaders != nil && day.Latest.Session.Leaders.Method == LeaderMethod {
 			for _, m := range day.Latest.Session.Leaders.Members {
 				if _, ok := bases[m.Symbol]; !ok && m.BaseClose != nil && charthistory.IsFinitePrice(*m.BaseClose) {
 					bases[m.Symbol] = *m.BaseClose
@@ -122,26 +122,26 @@ func (s *Server) enrichMarketTape(ctx context.Context, result *rpc.MarketTapeRes
 		dates[i] = r.Date
 	}
 	var companies map[string]*spx.Companies
-	if s.breadthLane.breadth != nil {
-		companies = s.breadthLane.breadth.TapeCompanies(dates, result.AsOf)
+	if breadthCompanies != nil {
+		companies = breadthCompanies(dates, result.AsOf)
 	}
 	for ri := range result.Sessions {
 		row := &result.Sessions[ri]
 		i := indices[row.Date]
-		row.SPY = tapePriceRow(points["SPY"], calendar, start, i, true)
-		row.VIX = tapePriceRow(points["VIX"], calendar, start, i, false)
-		row.Leaders = buildTapeLeaders(points, bases, calendar, start, i)
-		row.Companies = tapeCompanies(companies[row.Date])
+		row.SPY = priceRow(points["SPY"], calendar, start, i, true)
+		row.VIX = priceRow(points["VIX"], calendar, start, i, false)
+		row.Leaders = buildLeaders(points, bases, calendar, start, i)
+		row.Companies = companiesOf(companies[row.Date])
 		if row.Companies == nil && row.Breadth != nil && row.Breadth.Participation != nil {
 			row.Companies = row.Breadth.Participation.Companies
 		}
-		if row.Companies != nil && row.Companies.PctAbove50DMA == nil && s.coreStore != nil && row.Breadth != nil && row.Breadth.Participation != nil {
-			day, _, exists, err := markettape.LoadDay(ctx, s.coreStore, row.Date)
+		if row.Companies != nil && row.Companies.PctAbove50DMA == nil && store != nil && row.Breadth != nil && row.Breadth.Participation != nil {
+			day, _, exists, err := LoadDay(ctx, store, row.Date)
 			if err != nil {
 				return err
 			}
 			if exists {
-				row.Companies = retainTapeCompanies(row.Companies, day.Latest, row.Breadth.Participation.MembershipID)
+				row.Companies = retainCompanies(row.Companies, day.Latest, row.Breadth.Participation.MembershipID)
 			}
 		}
 	}
@@ -163,7 +163,7 @@ func (s *Server) enrichMarketTape(ctx context.Context, result *rpc.MarketTapeRes
 	return nil
 }
 
-func retainTapeCompanies(current *rpc.MarketTapeCompanies, saved rpc.MarketTapeCapture, membership string) *rpc.MarketTapeCompanies {
+func retainCompanies(current *rpc.MarketTapeCompanies, saved rpc.MarketTapeCapture, membership string) *rpc.MarketTapeCompanies {
 	p := saved.Session.Companies
 	if membership == "" || saved.Session.Breadth == nil || saved.Session.Breadth.Participation == nil || saved.Session.Breadth.Participation.MembershipID != membership {
 		return current
@@ -178,7 +178,7 @@ func retainTapeCompanies(current *rpc.MarketTapeCompanies, saved rpc.MarketTapeC
 	return &copy
 }
 
-func tapeAverage50(points map[string]rpc.MarketHistoryPoint, calendar []marketcal.Session, i int) *float64 {
+func average50(points map[string]rpc.MarketHistoryPoint, calendar []marketcal.Session, i int) *float64 {
 	if i < 49 {
 		return nil
 	}
@@ -190,21 +190,21 @@ func tapeAverage50(points map[string]rpc.MarketHistoryPoint, calendar []marketca
 		}
 		sum += p.Value
 	}
-	return tapeFinite(sum / 50)
+	return charthistory.FiniteOrNil(sum / 50)
 }
 
-func buildTapeLeaders(points map[string]map[string]rpc.MarketHistoryPoint, bases map[string]float64, calendar []marketcal.Session, start, i int) *rpc.MarketTapeLeaders {
-	out := &rpc.MarketTapeLeaders{Method: tapeLeaderMethod, WeightsAsOf: "2026-09-23", WeightsSource: "https://www.ssga.com/library-content/products/fund-data/etfs/us/holdings-daily-us-en-spy.xlsx", BaseDate: tapeLeaderBase, Companies: rpc.MarketTapeCompanies{Method: "representative-company-v1", CompanyCount: 10}}
+func buildLeaders(points map[string]map[string]rpc.MarketHistoryPoint, bases map[string]float64, calendar []marketcal.Session, start, i int) *rpc.MarketTapeLeaders {
+	out := &rpc.MarketTapeLeaders{Method: LeaderMethod, WeightsAsOf: "2026-09-23", WeightsSource: "https://www.ssga.com/library-content/products/fund-data/etfs/us/holdings-daily-us-en-spy.xlsx", BaseDate: leaderBase, Companies: rpc.MarketTapeCompanies{Method: "representative-company-v1", CompanyCount: 10}}
 	total := 0.0
-	for _, m := range tapeLeaderWeights {
+	for _, m := range leaderWeights {
 		total += m.weight
 	}
 	level, previous, windowBase, activity := 0.0, 0.0, 0.0, 0.0
 	levelN, previousN, baseN, above := 0, 0, 0, 0
-	for _, m := range tapeLeaderWeights {
+	for _, m := range leaderWeights {
 		p := points[m.symbol]
 		weight := m.weight / total
-		member := rpc.MarketTapeLeader{Symbol: m.symbol, Company: spx.CompanyRepresentative(m.symbol), Representative: spx.CompanyRepresentative(m.symbol) == m.symbol, WeightPct: 100 * weight, Price: tapePriceRow(p, calendar, start, i, true), Average50: tapeAverage50(p, calendar, i)}
+		member := rpc.MarketTapeLeader{Symbol: m.symbol, Company: spx.CompanyRepresentative(m.symbol), Representative: spx.CompanyRepresentative(m.symbol) == m.symbol, WeightPct: 100 * weight, Price: priceRow(p, calendar, start, i, true), Average50: average50(p, calendar, i)}
 		if base, ok := bases[m.symbol]; ok && charthistory.IsFinitePrice(base) {
 			member.BaseClose = new(base)
 			if member.Price != nil {
@@ -249,16 +249,16 @@ func buildTapeLeaders(points map[string]map[string]rpc.MarketHistoryPoint, bases
 		}
 		out.Members = append(out.Members, member)
 	}
-	if levelN == len(tapeLeaderWeights) && charthistory.IsFinitePrice(level) {
+	if levelN == len(leaderWeights) && charthistory.IsFinitePrice(level) {
 		out.Price = &rpc.MarketTapePrice{Close: level}
 		if previousN == levelN && charthistory.IsFinitePrice(previous) {
-			out.Price.ChangePct = tapeFinite(100 * (level/previous - 1))
+			out.Price.ChangePct = charthistory.FiniteOrNil(100 * (level/previous - 1))
 		}
 		if baseN == levelN && charthistory.IsFinitePrice(windowBase) {
-			out.Price.WindowChangePct = tapeFinite(100 * (level/windowBase - 1))
+			out.Price.WindowChangePct = charthistory.FiniteOrNil(100 * (level/windowBase - 1))
 		}
 		if out.VolumeCoverage == levelN {
-			out.Price.RelativeVolume20 = tapeFinite(activity)
+			out.Price.RelativeVolume20 = charthistory.FiniteOrNil(activity)
 		}
 	}
 	// A small fixed basket must not change its denominator silently.

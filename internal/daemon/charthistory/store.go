@@ -124,6 +124,14 @@ func (h Reader) validate(r rpc.MarketHistoryResult) error {
 // IsFinitePrice reports whether v is a usable price: positive and finite.
 func IsFinitePrice(v float64) bool { return v > 0 && !math.IsNaN(v) && !math.IsInf(v, 0) }
 
+// FiniteOrNil is a measured value, or nil when the arithmetic gave none.
+func FiniteOrNil(v float64) *float64 {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return nil
+	}
+	return new(v)
+}
+
 // ValidRange reports whether a bar's four prices are usable and agree.
 func ValidRange(open, high, low, close float64) bool {
 	return IsFinitePrice(open) && IsFinitePrice(high) && IsFinitePrice(low) && IsFinitePrice(close) && low <= min(open, close) && high >= max(open, close)

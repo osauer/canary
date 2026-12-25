@@ -180,7 +180,6 @@ mandate_options_gate.go 258
 mandate_verdict.go 384
 market_read.go 476
 market_read_held.go 171
-market_tape.go 294
 nudges.go 526
 opportunity_engine.go 449
 opportunity_policy_manager.go 173
@@ -275,8 +274,8 @@ simulation.go 1
 [surface]
 
 [total]
-lines that need nothing of Server 39999
-methods of Server and functions that take it 1726
+lines that need nothing of Server 39541
+methods of Server and functions that take it 1725
 
 [lock]
 Server.mu -> gatewayAppWatch.mu 1

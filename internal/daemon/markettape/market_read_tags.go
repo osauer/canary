@@ -228,7 +228,7 @@ func ReadLeaderState(row *rpc.MarketReadLeader) {
 		return
 	}
 	prior, open, last := *row.PriorClose, *row.Open, *row.Last
-	row.GapPct = tapeFinite(100 * (open/prior - 1))
+	row.GapPct = charthistory.FiniteOrNil(100 * (open/prior - 1))
 	if row.GapPct == nil {
 		row.StateUnavailable = "gap could not be measured"
 		return
@@ -554,7 +554,7 @@ func marketReadVIXTagAt(in ReadTagInputs, k int) *marketReadTagAt {
 	evidence := map[string]float64{"line": ReadVIXLine, "close": last}
 	var change *float64
 	if in.VIXPriorClose != nil && *in.VIXPriorClose > 0 {
-		change = tapeFinite(100 * (last / *in.VIXPriorClose - 1))
+		change = charthistory.FiniteOrNil(100 * (last / *in.VIXPriorClose - 1))
 		evidence["prior_close"] = *in.VIXPriorClose
 		if change != nil {
 			evidence["change_pct"] = *change

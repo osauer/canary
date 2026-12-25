@@ -77,7 +77,7 @@ var (
 // share line per company.
 func marketReadLeaderContracts() []rpc.ContractParams {
 	var out []rpc.ContractParams
-	for _, c := range tapeResearchContracts() {
+	for _, c := range markettape.ResearchContracts() {
 		if c.SecType != "STK" || c.Symbol == "SPY" || spx.CompanyRepresentative(c.Symbol) != c.Symbol {
 			continue
 		}
@@ -615,14 +615,14 @@ func assembleMarketRead(now time.Time, sessions []marketcal.Session, src marketR
 			vix.Position = "above_line"
 		}
 		if vix.PriorClose != nil {
-			vix.ChangePct = tapeFinite(100 * (*vix.Last / *vix.PriorClose - 1))
+			vix.ChangePct = charthistory.FiniteOrNil(100 * (*vix.Last / *vix.PriorClose - 1))
 		}
 	}
 	out.VIX = vix
 	in.VIXBars, in.VIXPriorClose = vix.Bars, vix.PriorClose
 
 	// Leaders.
-	leaders := &rpc.MarketReadLeaders{Method: tapeLeaderMethod + ", one share line per company", Rows: []rpc.MarketReadLeader{}}
+	leaders := &rpc.MarketReadLeaders{Method: markettape.LeaderMethod + ", one share line per company", Rows: []rpc.MarketReadLeader{}}
 	for _, l := range src.Leaders {
 		leaders.Rows = append(leaders.Rows, marketReadLeaderRow(l, state, session, prior))
 	}
@@ -710,7 +710,7 @@ func marketReadLeaderRow(l marketReadLeaderSource, state string, session, prior 
 	case state == rpc.MarketReadPre && lastSource == "prior_close":
 		row.ChangeUnavailable = "no pre-market trade today: the price is the prior session's"
 	default:
-		row.ChangePct = tapeFinite(100 * (*row.Last / *row.PriorClose - 1))
+		row.ChangePct = charthistory.FiniteOrNil(100 * (*row.Last / *row.PriorClose - 1))
 		if row.ChangePct == nil {
 			row.ChangeUnavailable = "change could not be measured"
 		}
@@ -731,7 +731,7 @@ func marketReadIndicatedGap(row *rpc.MarketReadLeader, lastSource string) {
 	case lastSource == "prior_close":
 		row.IndicatedGapUnavailable = "no pre-market trade today: the price is the prior session's"
 	default:
-		row.IndicatedGapPct = tapeFinite(100 * (*row.Last / *row.PriorClose - 1))
+		row.IndicatedGapPct = charthistory.FiniteOrNil(100 * (*row.Last / *row.PriorClose - 1))
 		if row.IndicatedGapPct == nil {
 			row.IndicatedGapUnavailable = "indicated gap could not be measured"
 		}
@@ -754,7 +754,7 @@ func marketReadFuture(f *marketReadFutureSource, root string) (*rpc.MarketReadIn
 	if !charthistory.IsFinitePrice(f.Quote.Close) {
 		return nil, root + " front future previous close not quoted"
 	}
-	change := tapeFinite(100 * (last/f.Quote.Close - 1))
+	change := charthistory.FiniteOrNil(100 * (last/f.Quote.Close - 1))
 	if change == nil {
 		return nil, root + " front future change could not be measured"
 	}
@@ -837,7 +837,7 @@ func marketReadNasdaqLine(ndx, qqq *broker.BriefQuote, state string, session, pr
 		if reason != "" || !charthistory.IsFinitePrice(c.q.Close) {
 			continue
 		}
-		change := tapeFinite(100 * (*last/c.q.Close - 1))
+		change := charthistory.FiniteOrNil(100 * (*last/c.q.Close - 1))
 		if change == nil {
 			continue
 		}
@@ -864,7 +864,7 @@ func marketReadRelate(index *rpc.MarketReadIndex, src marketReadSources, state s
 	case priorClose == nil:
 		rel.SP500ChangeUnavailable = "SPX prior close unavailable"
 	default:
-		rel.SP500ChangePct = tapeFinite(100 * (*index.Last / *priorClose - 1))
+		rel.SP500ChangePct = charthistory.FiniteOrNil(100 * (*index.Last / *priorClose - 1))
 		if rel.SP500ChangePct == nil {
 			rel.SP500ChangeUnavailable = "SPX change could not be measured"
 		}
