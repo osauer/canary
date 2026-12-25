@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/bondsource"
-	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -483,9 +483,9 @@ func billFrom(cand BillCandidate, line ibkrlib.BondContractDetails, q rpc.BondQu
 		bill.CUSIP = cand.ID
 	}
 	if line.Complete {
-		bill.MinSize, bill.SizeIncrement = ibkrpoll.Positive(line.MinSize), ibkrpoll.Positive(line.SizeIncrement)
+		bill.MinSize, bill.SizeIncrement = broker.Positive(line.MinSize), broker.Positive(line.SizeIncrement)
 	}
-	bill.MinTick = ibkrpoll.Positive(line.MinTick)
+	bill.MinTick = broker.Positive(line.MinTick)
 	bill.Session = bondline.SessionOf(&line, cand.instrument, now)
 	for _, p := range []struct {
 		name string

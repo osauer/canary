@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -19,20 +20,20 @@ func FillTicks(q *rpc.Quote, d *ibkrlib.MarketData) {
 	if q == nil || d == nil {
 		return
 	}
-	q.Bid = ibkrpoll.Positive(d.Bid)
-	q.Ask = ibkrpoll.Positive(d.Ask)
-	q.Last = ibkrpoll.Positive(d.Last)
-	q.Mark = ibkrpoll.Positive(d.MarkPrice)
-	q.PrevClose = ibkrpoll.Positive(d.Close)
-	q.DayOpen = ibkrpoll.Positive(d.Open)
-	q.DayHigh = ibkrpoll.Positive(d.High)
-	q.DayLow = ibkrpoll.Positive(d.Low)
-	q.Week52High = ibkrpoll.Positive(d.Week52High)
-	q.Week52Low = ibkrpoll.Positive(d.Week52Low)
-	q.BidSize = ibkrpoll.Positive(d.BidSize)
-	q.AskSize = ibkrpoll.Positive(d.AskSize)
-	q.Volume = ibkrpoll.Positive(d.Volume)
-	q.AvgVolume = ibkrpoll.Positive(d.AvgVolume)
+	q.Bid = broker.Positive(d.Bid)
+	q.Ask = broker.Positive(d.Ask)
+	q.Last = broker.Positive(d.Last)
+	q.Mark = broker.Positive(d.MarkPrice)
+	q.PrevClose = broker.Positive(d.Close)
+	q.DayOpen = broker.Positive(d.Open)
+	q.DayHigh = broker.Positive(d.High)
+	q.DayLow = broker.Positive(d.Low)
+	q.Week52High = broker.Positive(d.Week52High)
+	q.Week52Low = broker.Positive(d.Week52Low)
+	q.BidSize = broker.Positive(d.BidSize)
+	q.AskSize = broker.Positive(d.AskSize)
+	q.Volume = broker.Positive(d.Volume)
+	q.AvgVolume = broker.Positive(d.AvgVolume)
 	if d.IV > 0 {
 		v := d.IV
 		q.IV = &v
@@ -91,8 +92,8 @@ func FillLiquidity(q *rpc.Quote, e Liquidity) {
 	q.LiquiditySource = e.Source
 	q.LiquiditySampleDays = e.SampleDays
 	q.LiquidityAsOf = e.AsOf
-	q.AvgVolume20D = ibkrpoll.Positive(e.AvgVolume)
-	q.AvgDollarVolume20D = ibkrpoll.Positive(e.AvgDollarVolume)
+	q.AvgVolume20D = broker.Positive(e.AvgVolume)
+	q.AvgDollarVolume20D = broker.Positive(e.AvgDollarVolume)
 }
 
 // DataTypeName is the wire name of the gateway's market-data type, given which

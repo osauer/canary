@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -189,7 +190,7 @@ func readLeg(ctx context.Context, r LegReader, ticket *LineTicket, row *rpc.Chai
 		obs.prevClose = px
 	}
 	leg := legOf(row, right)
-	*leg.bid, *leg.ask, *leg.last, *leg.prevClose, *leg.iv = ibkrpoll.Positive(obs.bid), ibkrpoll.Positive(obs.ask), ibkrpoll.Positive(obs.last), ibkrpoll.Positive(obs.prevClose), ibkrpoll.Positive(obs.iv)
+	*leg.bid, *leg.ask, *leg.last, *leg.prevClose, *leg.iv = broker.Positive(obs.bid), broker.Positive(obs.ask), broker.Positive(obs.last), broker.Positive(obs.prevClose), broker.Positive(obs.iv)
 	*leg.delta, *leg.gamma, *leg.theta, *leg.vega = nil, nil, nil, nil
 	if obs.seen.Delta {
 		*leg.delta = new(obs.greeks.Delta)

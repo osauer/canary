@@ -14,13 +14,6 @@ func nonEmptyString(v, fallback string) string {
 	return fallback
 }
 
-func ptrIfPos(v float64) *float64 {
-	if v > 0 {
-		return &v
-	}
-	return nil
-}
-
 func cloneFloat64Ptr(in *float64) *float64 {
 	if in == nil {
 		return nil

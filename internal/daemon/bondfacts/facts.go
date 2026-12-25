@@ -8,8 +8,8 @@ import (
 	"math"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
-	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -81,7 +81,7 @@ func For(ctx context.Context, in Input, b *rpc.PositionBond, row rpc.PositionVie
 			f.QuoteNote = quote.StaleReason
 		}
 	}
-	f.Mark = ibkrpoll.Positive(b.Mark)
+	f.Mark = broker.Positive(b.Mark)
 	switch {
 	case f.Bid != nil:
 		f.Price, f.PriceSource = f.Bid, rpc.BondPriceSourceBid

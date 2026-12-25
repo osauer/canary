@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -198,7 +199,7 @@ func (d *Directory) QuoteFor(ctx context.Context, line ibkrlib.BondContractDetai
 // FillQuote copies a market-data observation into a bond quote and
 // judges freshness: only a live bid or ask is fresh.
 func FillQuote(q *rpc.BondQuote, d *ibkrlib.MarketData) {
-	q.Bid, q.Ask, q.Last, q.Close = ptrIfPos(d.Bid), ptrIfPos(d.Ask), ptrIfPos(d.Last), ptrIfPos(d.Close)
+	q.Bid, q.Ask, q.Last, q.Close = broker.Positive(d.Bid), broker.Positive(d.Ask), broker.Positive(d.Last), broker.Positive(d.Close)
 	q.BidYield, q.AskYield, q.LastYield = cloneFloat64Ptr(d.BidYield), cloneFloat64Ptr(d.AskYield), cloneFloat64Ptr(d.LastYield)
 	q.DataType = bondFeedName(d.FeedType)
 	twoSided := q.Bid != nil || q.Ask != nil

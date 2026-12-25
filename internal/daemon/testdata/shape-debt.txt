@@ -18,7 +18,6 @@ alertshadow -> stateio 1
 bondfacts -> bondline 1
 bondfacts -> bondsource 1
 bondfacts -> corestore 1
-bondfacts -> ibkrpoll 1
 bondfacts -> orderbook 1
 bondfacts -> pkg/ibkr 1
 bondfacts -> policyfiles 1
@@ -37,7 +36,6 @@ briefrows -> regimecore 1
 cashplan -> bondline 1
 cashplan -> bondsource 1
 cashplan -> corestore 1
-cashplan -> ibkrpoll 1
 cashplan -> orderbook 1
 cashplan -> pkg/ibkr 1
 cashplan -> policyfiles 1
@@ -45,7 +43,6 @@ cashplan -> reconcile 1
 cashplan -> stateio 1
 coreupgrade -> corestore 1
 coreupgrade -> stateio 1
-dailybars -> ibkrpoll 1
 dailybars -> pkg/ibkr 1
 decisioncloses -> flexstatements 1
 decisioncloses -> pkg/ibkr 1

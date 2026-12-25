@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -51,9 +52,9 @@ func ContractView(line ibkrlib.BondContractDetails, today time.Time) rpc.BondCon
 	}
 	out.Coupon = new(line.Coupon)
 	if line.Complete {
-		out.MinSize, out.SizeIncrement = ptrIfPos(line.MinSize), ptrIfPos(line.SizeIncrement)
+		out.MinSize, out.SizeIncrement = broker.Positive(line.MinSize), broker.Positive(line.SizeIncrement)
 	}
-	out.MinTick = ptrIfPos(line.MinTick)
+	out.MinTick = broker.Positive(line.MinTick)
 	if instrument := InstrumentOf(line); instrument != "" {
 		out.QuantityUnit = ConventionOf(instrument).QuantityUnit
 	}

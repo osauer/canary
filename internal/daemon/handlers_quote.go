@@ -342,11 +342,11 @@ func (s *Server) handleOptionQuoteSnapshot(ctx context.Context, c *ibkrlib.Conne
 			quotes.FillTicks(q, d)
 		}
 		if bid, ask, ok := c.OptionQuoteBidAsk(key); ok {
-			q.Bid = ibkrpoll.Positive(bid)
-			q.Ask = ibkrpoll.Positive(ask)
+			q.Bid = broker.Positive(bid)
+			q.Ask = broker.Positive(ask)
 		}
 		if prev, ok := c.OptionPrevClose(key); ok {
-			q.PrevClose = ibkrpoll.Positive(prev)
+			q.PrevClose = broker.Positive(prev)
 		}
 		if iv, ok := c.OptionIV(key); ok && iv > 0 {
 			q.IV = &iv

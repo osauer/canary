@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/chainrec"
 	"github.com/osauer/canary/v5/internal/daemon/gammastore"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
@@ -353,8 +354,8 @@ func (b *chainRecorderBroker) Quote(ctx context.Context, k chainrec.Contract, wi
 
 func readChainRecorderQuote(c *ibkrlib.Connector, key string, q *chainrec.Quote) {
 	if md, ok := c.MarketDataSnapshot()[key]; ok && md != nil {
-		q.Bid, q.Ask, q.Last = ibkrpoll.Positive(md.Bid), ibkrpoll.Positive(md.Ask), ibkrpoll.Positive(md.Last)
-		q.BidSize, q.AskSize = ibkrpoll.Positive(float64(md.BidSize)), ibkrpoll.Positive(float64(md.AskSize))
+		q.Bid, q.Ask, q.Last = broker.Positive(md.Bid), broker.Positive(md.Ask), broker.Positive(md.Last)
+		q.BidSize, q.AskSize = broker.Positive(float64(md.BidSize)), broker.Positive(float64(md.AskSize))
 		if md.VolumeObserved {
 			q.Volume = new(md.Volume)
 		}
