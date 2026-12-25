@@ -64,7 +64,7 @@ func liveTrendServer(t *testing.T, c *risk.Constitution, pos *rpc.PositionsResul
 		t.Fatal(err)
 	}
 	srv.orders.orderJournal = newTestOrderJournalStore(t, filepath.Join(t.TempDir(), "orders"))
-	engine := &proposalEngine{server: srv, now: srv.now, queued: &queuedAuthStore{}, store: &proposalStore{}}
+	engine := &proposalEngine{server: srv, now: srv.now, queued: &queuedAuthStore{}, store: newProposalStore(openMarketTestCoreStore(t), time.Now)}
 	srv.engines.tradeProposals = engine
 	measure(t, srv)
 	return srv, engine
@@ -111,11 +111,10 @@ func strategyGeneration(t *testing.T, srv *Server, engine *proposalEngine, pos *
 func recordEntryFill(t *testing.T, srv *Server, ref, execID, side string, shares, price float64, at time.Time) {
 	t.Helper()
 	scope := srv.currentBrokerStateScope()
-	st := srv.engines.tradeProposals.store
-	st.mu.Lock()
-	st.events = append(st.events, proposallog.Event{At: at, Type: "submitted", Key: "strategy_rebalance:synthetic", Bucket: rpc.TradeProposalBucketStrategyRebalance,
-		AccountID: scope.Account, AccountMode: scope.Mode, OrderRef: ref, Strategy: trendFundID, Sleeve: trendLiveSleeve, ConID: trendFundConID})
-	st.mu.Unlock()
+	if err := srv.engines.tradeProposals.store.AppendEvent(proposallog.Event{At: at, Type: "submitted", Key: "strategy_rebalance:synthetic", Bucket: rpc.TradeProposalBucketStrategyRebalance,
+		AccountID: scope.Account, AccountMode: scope.Mode, OrderRef: ref, Strategy: trendFundID, Sleeve: trendLiveSleeve, ConID: trendFundConID}); err != nil {
+		t.Fatal(err)
+	}
 	ev := originTestOrder(ref, 900+len(execID), at)
 	ev.Type, ev.Status, ev.ConID, ev.Symbol, ev.Action = orderbook.OrderJournalEventStatusUpdated, "Filled", trendFundConID, "SYNF", side
 	ev.ExecID, ev.ExecShares, ev.ExecSide, ev.LastFillPrice, ev.Filled = execID, shares, map[string]string{rpc.OrderActionBuy: "BOT", rpc.OrderActionSell: "SLD"}[side], price, shares
@@ -546,7 +545,7 @@ func signalTrendServer(t *testing.T, ownSessions int, withRate bool) *Server {
 		}
 	}
 	srv.orders.orderJournal = newTestOrderJournalStore(t, filepath.Join(t.TempDir(), "orders"))
-	srv.engines.tradeProposals = &proposalEngine{server: srv, now: srv.now, queued: &queuedAuthStore{}, store: &proposalStore{}}
+	srv.engines.tradeProposals = &proposalEngine{server: srv, now: srv.now, queued: &queuedAuthStore{}, store: newProposalStore(openMarketTestCoreStore(t), time.Now)}
 	measure(t, srv)
 	return srv
 }

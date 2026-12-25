@@ -18,7 +18,7 @@ import (
 func TestMandateHoldRemembersBreachWithoutAuthorityPolling(t *testing.T) {
 	s := phase1MandateEpisodeServer(t)
 	s.testSeams.mandateBreachForTest = nil
-	e := &proposalEngine{server: s, store: &proposalStore{core: s.coreStore}, scope: func() stateio.BrokerScope { return testLiveObserveScope }}
+	e := &proposalEngine{server: s, store: newProposalStore(s.coreStore, time.Now), scope: func() stateio.BrokerScope { return testLiveObserveScope }}
 	s.engines.tradeProposals = e
 	snapshot := func(revision, state, episode string) rpc.TradeProposalSnapshot {
 		return rpc.TradeProposalSnapshot{

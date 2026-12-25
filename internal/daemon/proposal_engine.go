@@ -185,7 +185,7 @@ const (
 func (s *Server) installProposalEngine() {
 	e := &proposalEngine{
 		server:    s,
-		store:     &proposalStore{},
+		store:     newProposalStore(nil, time.Now),
 		automatic: &automaticSubmissionStore{},
 		queued:    &queuedAuthStore{},
 		cadence:   s.cfg.AutoTrade.WithDefaults().ProposalCadenceDuration(),

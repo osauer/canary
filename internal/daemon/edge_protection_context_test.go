@@ -95,8 +95,8 @@ func TestEdgeProtectionLinkSurvivesALargeOrderJournal(t *testing.T) {
 	if err := journal.Append(exec); err != nil {
 		t.Fatal(err)
 	}
-	proposals := &proposalStore{core: store}
-	if err := proposals.appendEvent(t.Context(), proposallog.Event{Version: proposallog.EventVersion, Type: "submitted", At: sale.ExecutedAt.Add(-time.Hour), AccountID: account, AccountMode: scope.Mode, Bucket: rpc.TradeProposalBucketRiskReduction, Key: "synthetic-proposal", Revision: "r1", PolicyID: "policy", PolicyVersion: 1, PolicyFingerprint: rpc.Fingerprint{Version: "1", Key: "fingerprint"}, OrderRef: exec.OrderRef, PreviewTokenID: exec.PreviewTokenID}); err != nil {
+	proposals := newProposalStore(store, time.Now)
+	if err := proposals.AppendEvent(proposallog.Event{Type: "submitted", At: sale.ExecutedAt.Add(-time.Hour), AccountID: account, AccountMode: scope.Mode, Bucket: rpc.TradeProposalBucketRiskReduction, Key: "synthetic-proposal", Revision: "r1", PolicyID: "policy", PolicyVersion: 1, PolicyFingerprint: rpc.Fingerprint{Version: "1", Key: "fingerprint"}, OrderRef: exec.OrderRef, PreviewTokenID: exec.PreviewTokenID}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -215,8 +215,8 @@ func TestEdgePublicationWithholdsChangedProtectionWithoutChangingPrices(t *testi
 		t.Fatal(err)
 	}
 	before := read("current")
-	ps := &proposalStore{core: store}
-	if err := ps.appendEvent(t.Context(), proposallog.Event{Version: proposallog.EventVersion, Type: "submitted", At: now, AccountID: account, AccountMode: scope.Mode, Key: "changed", OrderRef: "synthetic", PreviewTokenID: "different"}); err != nil {
+	ps := newProposalStore(store, time.Now)
+	if err := ps.AppendEvent(proposallog.Event{Type: "submitted", At: now, AccountID: account, AccountMode: scope.Mode, Key: "changed", OrderRef: "synthetic", PreviewTokenID: "different"}); err != nil {
 		t.Fatal(err)
 	}
 	after := read("changed")

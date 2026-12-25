@@ -20,7 +20,7 @@ func TestCashSweepPartialObservationTraceKeepsOriginalClocksAndTransitions(t *te
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = core.Close() })
-	e := &proposalEngine{store: &proposalStore{core: core}}
+	e := &proposalEngine{store: newProposalStore(core, time.Now)}
 	now := time.Now().UTC()
 	scope := stateio.BrokerScope{Account: "UTEST", Mode: "paper"}
 	policy := cashSweepTestPolicy("shadow", 100000)

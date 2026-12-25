@@ -17,13 +17,36 @@ import (
 )
 
 type proposalOutcomeStore struct {
+	// now dates a mark that carries no time of its own.
+	now func() time.Time
+
 	core        *corestore.Store
 	mu          sync.Mutex
 	outcomeKeys map[string]struct{}
 }
 
 func (s *Server) installProposalOutcomeStore() {
-	s.engines.proposalOutcomes = &proposalOutcomeStore{}
+	s.engines.proposalOutcomes = newProposalOutcomeStore(time.Now)
+}
+
+// newProposalOutcomeStore returns a store that refuses every mark until
+// bindCore attaches it.
+func newProposalOutcomeStore(now func() time.Time) *proposalOutcomeStore {
+	return &proposalOutcomeStore{now: now}
+}
+
+// bindCore attaches the database and reads which marks it already holds, so
+// that a mark is not recorded twice across a restart.
+func (s *proposalOutcomeStore) bindCore(core *corestore.Store) error {
+	s.core = core
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	keys, err := s.loadOutcomeKeysLocked()
+	if err != nil {
+		return err
+	}
+	s.outcomeKeys = keys
+	return nil
 }
 
 func (s *proposalOutcomeStore) AppendMark(mark proposallog.Mark) error {
@@ -37,7 +60,7 @@ func (s *proposalOutcomeStore) AppendMark(mark proposallog.Mark) error {
 
 func (s *proposalOutcomeStore) appendMarkLocked(mark proposallog.Mark) error {
 	if mark.At.IsZero() {
-		mark.At = time.Now().UTC()
+		mark.At = s.now().UTC()
 	}
 	if mark.MarkDate == "" {
 		mark.MarkDate = mark.At.Format(time.DateOnly)

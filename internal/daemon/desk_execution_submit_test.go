@@ -64,7 +64,7 @@ func deskExecutionStrategyItem(request, episode, class string) rpc.DeskExecution
 // notFoundEngine resolves every row as gone, the way a refresh that withdrew
 // the row would: the submission runs the journal and the gate, sends nothing.
 func notFoundEngine(s *Server) *proposalEngine {
-	e := &proposalEngine{server: s, store: &proposalStore{}, automatic: &automaticSubmissionStore{}, queued: &queuedAuthStore{}, now: s.orderNow, ignored: map[string]struct{}{}}
+	e := &proposalEngine{server: s, store: newProposalStore(nil, time.Now), automatic: &automaticSubmissionStore{}, queued: &queuedAuthStore{}, now: s.orderNow, ignored: map[string]struct{}{}}
 	e.revalidateForTest = func(context.Context, string, string) (rpc.TradeProposal, []rpc.TradingBlocker, error) {
 		return rpc.TradeProposal{}, []rpc.TradingBlocker{{Code: "proposal_not_found", Message: "the row was withdrawn by the last refresh"}}, nil
 	}
@@ -170,7 +170,7 @@ func TestDeskExecutionSubmitRecordsARefusedStrategyRowOncePerEpisode(t *testing.
 	if err == nil {
 		t.Fatal("submission without an engine was accepted")
 	}
-	s.engines.tradeProposals = &proposalEngine{server: s, store: &proposalStore{}, automatic: &automaticSubmissionStore{}, queued: &queuedAuthStore{}, now: s.orderNow, ignored: map[string]struct{}{},
+	s.engines.tradeProposals = &proposalEngine{server: s, store: newProposalStore(nil, time.Now), automatic: &automaticSubmissionStore{}, queued: &queuedAuthStore{}, now: s.orderNow, ignored: map[string]struct{}{},
 		revalidateForTest: func(context.Context, string, string) (rpc.TradeProposal, []rpc.TradingBlocker, error) {
 			t.Fatal("a retry reached the engine")
 			return rpc.TradeProposal{}, nil, nil

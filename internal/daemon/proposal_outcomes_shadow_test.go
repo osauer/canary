@@ -14,7 +14,10 @@ import (
 // A shadow row's daily mark keeps its baseline for the retrospective but is
 // never an offer: the brief's offered-versus-acted count leaves it out.
 func TestProposalOutcomesShadowMarksAreNotOffers(t *testing.T) {
-	store := &proposalOutcomeStore{core: openMarketTestCoreStore(t)}
+	store := newProposalOutcomeStore(time.Now)
+	if err := store.bindCore(openMarketTestCoreStore(t)); err != nil {
+		t.Fatal(err)
+	}
 	now := time.Date(2026, time.September, 21, 14, 0, 0, 0, time.UTC)
 	price := 20.0
 	offered := rpc.TradeProposal{Key: "trailing_stop:1", Bucket: rpc.TradeProposalBucketTrailingStop, Symbol: "TEST", LimitPrice: &price}

@@ -23,7 +23,7 @@ func TestCashSweepHistorySnapshotFitsObserverWithoutLosingAudit(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = core.Close() })
-	e := &proposalEngine{store: &proposalStore{core: core}}
+	e := &proposalEngine{store: newProposalStore(core, time.Now)}
 	now := time.Date(2026, 10, 2, 7, 0, 0, 0, time.UTC)
 	st := rpc.TradeProposalCashSweepStatus{Mode: "shadow", TraceState: "recorded",
 		OperationalFunding: &risk.CashSweepOperationalObservation{AsOf: now, AccountReceiptAt: now.Add(-time.Second), PositionsReceiptAt: now.Add(-2 * time.Second), Source: "frozen_synthetic", State: "partial", PolicyFingerprint: "synthetic-policy",

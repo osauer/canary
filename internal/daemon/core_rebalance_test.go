@@ -39,7 +39,7 @@ func coreRowServer(t *testing.T, c *risk.Constitution, pos *rpc.PositionsResult,
 	t.Helper()
 	srv := coreTestServer(t, c, pos, drift)
 	srv.now = func() time.Time { return now }
-	engine := &proposalEngine{server: srv, now: srv.now, queued: &queuedAuthStore{}, store: &proposalStore{}}
+	engine := &proposalEngine{server: srv, now: srv.now, queued: &queuedAuthStore{}, store: newProposalStore(nil, time.Now)}
 	srv.engines.tradeProposals = engine
 	if res := srv.evaluateMandate(t.Context(), false); res.Verdict == nil {
 		t.Fatal("no mandate verdict")
@@ -373,7 +373,7 @@ func TestCoreDecisionRecordReadsASendBeforeItsReRecord(t *testing.T) {
 	}
 	// The controller sends the served row before the strategy cadence
 	// re-records the month.
-	if err := initializeCleanProposalOpportunityAuthority(t.Context(), srv.coreStore); err != nil {
+	if err := initializeCleanProposalOpportunityAuthority(t.Context(), srv.coreStore, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := engine.store.bindCore(t.Context(), srv.coreStore); err != nil {

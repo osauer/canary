@@ -5,8 +5,8 @@ package daemon
 
 import (
 	"testing"
+	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -30,7 +30,7 @@ func TestProposalIgnoreRejectsStaleMissingAndCrossAccountCandidates(t *testing.T
 			if got.Accepted || rig.engine.isIgnored(rig.scope, tc.key) {
 				t.Fatalf("unreviewed ignore was persisted: %+v", got)
 			}
-			if events, err := proposallog.LoadProposalEvents(t.Context(), rig.core); err != nil {
+			if _, events, err := newProposalStore(nil, time.Now).bindCore(t.Context(), rig.core); err != nil {
 				t.Fatal(err)
 			} else {
 				for _, event := range events {

@@ -539,7 +539,7 @@ func TestMandateReductionUnknownHoldsStandingRows(t *testing.T) {
 	in = unknown
 	in.Previous = standing
 	held, _ := mandateReductionRun(t, in, pos)
-	engine := &proposalEngine{server: newTestServer(t), store: &proposalStore{}, now: func() time.Time { return mandateTestNow }}
+	engine := &proposalEngine{server: newTestServer(t), store: newProposalStore(nil, time.Now), now: func() time.Time { return mandateTestNow }}
 	engine.resolve = func(_ context.Context, _, _ string) (rpc.TradeProposal, []rpc.TradingBlocker, error) {
 		return held[0], nil, nil
 	}

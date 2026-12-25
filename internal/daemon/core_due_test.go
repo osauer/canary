@@ -84,7 +84,7 @@ func TestCoreRowReadinessWaitsForTheDueTime(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			srv, _ := readinessPreviewServer(t, t.TempDir(), tc.at)
-			engine := &proposalEngine{server: srv, now: srv.now, store: &proposalStore{}}
+			engine := &proposalEngine{server: srv, now: srv.now, store: newProposalStore(nil, time.Now)}
 			row := coreDueRow(tc.session)
 			r := engine.classifyReadiness(row, coreDueBlockers(row, tc.at), false, readinessSessions{})
 			if r == nil || r.Code != tc.code || r.Market != "uk_lse" || r.Queueable {

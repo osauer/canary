@@ -20,6 +20,9 @@ import (
 )
 
 type proposalStore struct {
+	// now dates an event that carries no time of its own.
+	now func() time.Time
+
 	mu       sync.Mutex
 	core     *corestore.Store
 	revision int64
@@ -27,10 +30,34 @@ type proposalStore struct {
 }
 
 type opportunityStore struct {
+	// now dates an event that carries no time of its own.
+	now func() time.Time
+
 	mu       sync.Mutex
 	core     *corestore.Store
 	revision int64
 	events   []proposallog.OpportunityEvent
+}
+
+// newProposalStore returns a store on core, or one that refuses every write
+// until bindCore attaches it when core is nil.
+func newProposalStore(core *corestore.Store, now func() time.Time) *proposalStore {
+	return &proposalStore{core: core, now: now}
+}
+
+// newOpportunityStore returns a store that refuses every write until bindCore
+// attaches it.
+func newOpportunityStore(now func() time.Time) *opportunityStore {
+	return &opportunityStore{now: now}
+}
+
+// withCore runs fn on the attached database, nil before the attachment, under
+// the store's lock: nothing else of this store is written between what fn
+// reads and what it writes.
+func (s *proposalStore) withCore(fn func(core *corestore.Store) error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return fn(s.core)
 }
 
 // initializeCleanProposalOpportunityAuthority establishes the new semantic
@@ -42,7 +69,7 @@ type opportunityStore struct {
 // database integrity/backup checks succeed. Existing rows are accepted only
 // when they are the same clean empty epoch, which makes a retried cutover safe
 // without permitting a partial or already-live database to masquerade as new.
-func initializeCleanProposalOpportunityAuthority(ctx context.Context, core *corestore.Store) error {
+func initializeCleanProposalOpportunityAuthority(ctx context.Context, core *corestore.Store, now time.Time) error {
 	if core == nil {
 		return fmt.Errorf("proposal/opportunity SQLite authority is unavailable")
 	}
@@ -70,7 +97,6 @@ func initializeCleanProposalOpportunityAuthority(ctx context.Context, core *core
 	} else if len(events) != 0 {
 		return fmt.Errorf("clean opportunity authority already has %d events", len(events))
 	}
-	now := time.Now().UTC()
 	if !proposalExists {
 		if err := proposallog.WriteCleanAuthorityDocument(ctx, core, proposallog.ProposalStateKind, proposallog.EmptyProposals(now)); err != nil {
 			return err
@@ -263,7 +289,7 @@ func (s *proposalStore) SaveCurrentWithEvents(ctx context.Context, snap rpc.Trad
 			events[i].Broker = snap.Broker
 		}
 	}
-	inputs, normalized, err := proposalEventInputs(ctx, s.core, events)
+	inputs, normalized, err := s.eventInputs(ctx, events)
 	if err != nil {
 		return err
 	}
@@ -310,7 +336,7 @@ func (s *opportunityStore) SaveCurrentWithEvents(ctx context.Context, snap rpc.O
 			events[i].Broker = snap.Broker
 		}
 	}
-	inputs, normalized, err := opportunityEventInputs(ctx, s.core, events)
+	inputs, normalized, err := s.eventInputs(ctx, events)
 	if err != nil {
 		return err
 	}
@@ -369,7 +395,7 @@ func (s *proposalStore) appendEvent(ctx context.Context, ev proposallog.Event) e
 	if s.core == nil {
 		return errors.New("proposal store is not attached")
 	}
-	inputs, normalized, err := proposalEventInputs(ctx, s.core, []proposallog.Event{ev})
+	inputs, normalized, err := s.eventInputs(ctx, []proposallog.Event{ev})
 	if err != nil {
 		return err
 	}
@@ -389,7 +415,7 @@ func (s *opportunityStore) appendEvent(ctx context.Context, ev proposallog.Oppor
 	if s.core == nil {
 		return errors.New("opportunity store is not attached")
 	}
-	inputs, normalized, err := opportunityEventInputs(ctx, s.core, []proposallog.OpportunityEvent{ev})
+	inputs, normalized, err := s.eventInputs(ctx, []proposallog.OpportunityEvent{ev})
 	if err != nil {
 		return err
 	}
@@ -441,12 +467,12 @@ func (s *proposalStore) FindSubmittedEvent(orderRef, tokenID string) (proposallo
 	return proposallog.Event{}, false, nil
 }
 
-func proposalEventInputs(ctx context.Context, core *corestore.Store, events []proposallog.Event) ([]corestore.EventInput, []proposallog.Event, error) {
+func (s *proposalStore) eventInputs(ctx context.Context, events []proposallog.Event) ([]corestore.EventInput, []proposallog.Event, error) {
 	inputs := make([]corestore.EventInput, 0, len(events))
 	normalized := make([]proposallog.Event, 0, len(events))
 	for i, ev := range events {
 		if ev.At.IsZero() {
-			ev.At = time.Now().UTC()
+			ev.At = s.now().UTC()
 		}
 		if ev.Version == 0 {
 			ev.Version = proposallog.EventVersion
@@ -461,7 +487,7 @@ func proposalEventInputs(ctx context.Context, core *corestore.Store, events []pr
 		if err != nil {
 			return nil, nil, err
 		}
-		key, err := stateio.CoreStoreEventKey(ctx, core, "proposal", ev.At, raw, i)
+		key, err := stateio.CoreStoreEventKey(ctx, s.core, "proposal", ev.At, raw, i)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -471,12 +497,12 @@ func proposalEventInputs(ctx context.Context, core *corestore.Store, events []pr
 	return inputs, normalized, nil
 }
 
-func opportunityEventInputs(ctx context.Context, core *corestore.Store, events []proposallog.OpportunityEvent) ([]corestore.EventInput, []proposallog.OpportunityEvent, error) {
+func (s *opportunityStore) eventInputs(ctx context.Context, events []proposallog.OpportunityEvent) ([]corestore.EventInput, []proposallog.OpportunityEvent, error) {
 	inputs := make([]corestore.EventInput, 0, len(events))
 	normalized := make([]proposallog.OpportunityEvent, 0, len(events))
 	for i, ev := range events {
 		if ev.At.IsZero() {
-			ev.At = time.Now().UTC()
+			ev.At = s.now().UTC()
 		}
 		if ev.Version == 0 {
 			ev.Version = 1
@@ -491,7 +517,7 @@ func opportunityEventInputs(ctx context.Context, core *corestore.Store, events [
 		if err != nil {
 			return nil, nil, err
 		}
-		key, err := stateio.CoreStoreEventKey(ctx, core, "opportunity", ev.At, raw, i)
+		key, err := stateio.CoreStoreEventKey(ctx, s.core, "opportunity", ev.At, raw, i)
 		if err != nil {
 			return nil, nil, err
 		}

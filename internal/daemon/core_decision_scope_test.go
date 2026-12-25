@@ -17,11 +17,14 @@ func TestCoreLastDecisionRejectsOtherAccountEvent(t *testing.T) {
 	contract := rpc.ContractParams{ConID: 900001, Symbol: "SYNF", SecType: "STK", Currency: "EUR", Exchange: "SMART"}
 	key := proposalKey(rpc.TradeProposalBucketCoreRebalance, contract, rpc.OrderActionBuy)
 	scope := coreScope(stateio.BrokerScope{Account: "DU1111111", Mode: "paper"}, contract.ConID)
-	s := &Server{
-		engines: engineRuntime{
-			tradeProposals: &proposalEngine{store: &proposalStore{events: []proposallog.Event{{At: at.Add(time.Hour), Type: "submitted", Key: key, AccountID: "DU2222222", AccountMode: "paper", OrderRef: "synthetic-other-account"}}}},
-		},
+	store := newProposalStore(openMarketTestCoreStore(t), time.Now)
+	if err := store.AppendEvent(proposallog.Event{At: at.Add(time.Hour), Type: "submitted", Key: key, AccountID: "DU2222222", AccountMode: "paper", OrderRef: "synthetic-other-account"}); err != nil {
+		t.Fatal(err)
 	}
+	if got := store.eventsSince(at); len(got) != 1 {
+		t.Fatalf("the other account's event is not in the store: %+v", got)
+	}
+	s := &Server{engines: engineRuntime{tradeProposals: &proposalEngine{store: store}}}
 	if e := s.freezeCore(t.Context(), &coreFrozenTarget{Version: 1, Scope: scope, Decision: "2026-09-30", Row: &coreDecisionRow{DecidedAt: at, RowKey: key, Served: true}}); e != nil {
 		t.Fatal(e)
 	}

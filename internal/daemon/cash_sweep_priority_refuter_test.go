@@ -21,7 +21,7 @@ func TestCashSweepRefuterTraceConcurrentPollsAndRestartProvenanceDeduplicate(t *
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &proposalEngine{store: &proposalStore{core: core}}
+	e := &proposalEngine{store: newProposalStore(core, time.Now)}
 	policy := cashSweepTestPolicy(rpc.CashSweepModeShadow, 100000)
 	scope := stateio.BrokerScope{Account: "UTEST", Mode: "paper"}
 	now := time.Now().UTC()
@@ -32,7 +32,7 @@ func TestCashSweepRefuterTraceConcurrentPollsAndRestartProvenanceDeduplicate(t *
 		wg.Go(func() {
 			st := template
 			// Separate proposal-store locks force the SQLite CAS contract to elect a writer.
-			concurrent := &proposalEngine{store: &proposalStore{core: core}}
+			concurrent := &proposalEngine{store: newProposalStore(core, time.Now)}
 			failures <- concurrent.persistCashSweepTrace(context.Background(), policy, rpc.TradeProposalSourceFingerprints{}, scope, now, &st)
 		})
 	}
@@ -55,7 +55,7 @@ func TestCashSweepRefuterTraceConcurrentPollsAndRestartProvenanceDeduplicate(t *
 		t.Fatal(err)
 	}
 	defer core.Close()
-	e.store.core = core
+	e.store = newProposalStore(core, time.Now)
 	restarted := template
 	restarted.PlanningSessionEpoch = 99
 	restarted.PlanningDaemonStartedAt = now

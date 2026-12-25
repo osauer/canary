@@ -122,18 +122,11 @@ func (s *Server) bindDecisionStores(ctx context.Context, core *corestore.Store) 
 		s.regime.stressDecisions = &stressDecisionJournal{}
 	}
 	if s.engines.proposalOutcomes == nil {
-		s.engines.proposalOutcomes = &proposalOutcomeStore{}
+		s.installProposalOutcomeStore()
 	}
 	s.regime.regimeDecisions.core = core
 	s.regime.stressDecisions.core = core
-	s.engines.proposalOutcomes.core = core
-	s.engines.proposalOutcomes.mu.Lock()
-	keys, err := s.engines.proposalOutcomes.loadOutcomeKeysLocked()
-	if err == nil {
-		s.engines.proposalOutcomes.outcomeKeys = keys
-	}
-	s.engines.proposalOutcomes.mu.Unlock()
-	if err != nil {
+	if err := s.engines.proposalOutcomes.bindCore(core); err != nil {
 		return fmt.Errorf("load proposal outcomes from SQLite: %w", err)
 	}
 	// Force an early read of each fresh-epoch decision stream so corrupt

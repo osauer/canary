@@ -5,10 +5,9 @@ package daemon
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
+	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -18,7 +17,7 @@ import (
 // the store still demanded every row equal the list revision, and kept
 // serving the pre-restart snapshot.
 func TestProposalStorePersistsRowsAtTheirOwnRevisions(t *testing.T) {
-	now := cashSweepTestNow()
+	now := time.Date(2026, 9, 30, 14, 0, 0, 0, time.UTC)
 	snap := rpc.TradeProposalSnapshot{Kind: rpc.TradeProposalSnapshotKind, SchemaVersion: rpc.TradeProposalSnapshotSchemaVersion, AsOf: now,
 		Revision: "sha256:list", AccountID: "DU1234567", AccountMode: "paper",
 		Proposals: []rpc.TradeProposal{
@@ -39,15 +38,11 @@ func TestProposalStorePersistsRowsAtTheirOwnRevisions(t *testing.T) {
 		t.Fatal("a sweep row off the list revision reads as well-formed")
 	}
 	ctx := context.Background()
-	core, err := corestore.Open(ctx, corestore.Options{Path: filepath.Join(privateTestDir(t), "daemon.db")})
-	if err != nil {
-		t.Fatalf("open corestore: %v", err)
-	}
-	t.Cleanup(func() { _ = core.Close() })
-	if err := initializeCleanProposalOpportunityAuthority(ctx, core); err != nil {
+	core := openMarketTestCoreStore(t)
+	if err := initializeCleanProposalOpportunityAuthority(ctx, core, time.Now().UTC()); err != nil {
 		t.Fatalf("initialize clean authority: %v", err)
 	}
-	store := &proposalStore{}
+	store := newProposalStore(nil, time.Now)
 	if _, _, err := store.bindCore(ctx, core); err != nil {
 		t.Fatalf("bind core: %v", err)
 	}

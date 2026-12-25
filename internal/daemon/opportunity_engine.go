@@ -78,7 +78,7 @@ type opportunityRefreshHealth struct {
 func (s *Server) installOpportunityEngine() {
 	e := &opportunityEngine{
 		server:  s,
-		store:   &opportunityStore{},
+		store:   newOpportunityStore(time.Now),
 		cadence: s.cfg.Opportunities.WithDefaults().RefreshCadenceDuration(),
 		now:     s.now,
 		ignored: map[string]struct{}{},

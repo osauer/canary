@@ -72,7 +72,7 @@ func (s *Server) createAndPublishCoreStore(ctx context.Context) (*corestore.Stor
 	if err := store.ReplaceStatementProjection(ctx, flexstatements.BaseScope, nil, nil, nil, nil); err != nil {
 		return nil, fmt.Errorf("initialize fresh statement projection: %w", err)
 	}
-	if err := initializeCleanProposalOpportunityAuthority(ctx, store); err != nil {
+	if err := initializeCleanProposalOpportunityAuthority(ctx, store, time.Now().UTC()); err != nil {
 		return nil, err
 	}
 	if _, err := writeInitialState(ctx, store, v3BootstrapKind, v3Bootstrap{Version: 1, CreatedAt: s.nowUTC()}); err != nil {

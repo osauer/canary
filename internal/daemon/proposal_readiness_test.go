@@ -151,11 +151,11 @@ func TestPrepareAtClosedMarketRecordsOneDecisionOutsideAuthority(t *testing.T) {
 	dbPath := testOrderAuthorityPath(filepath.Join(dir, "order-journal.jsonl"))
 	srv.orders.decisions = newDecisionLog(dbPath)
 	t.Cleanup(func() { _ = srv.orders.decisions.Close() })
-	if err := initializeCleanProposalOpportunityAuthority(t.Context(), srv.coreStore); err != nil {
+	if err := initializeCleanProposalOpportunityAuthority(t.Context(), srv.coreStore, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	prop := readinessRow(rpc.TradeProposalBucketBudgetReduction)
-	engine := &proposalEngine{server: srv, now: srv.now, store: &proposalStore{},
+	engine := &proposalEngine{server: srv, now: srv.now, store: newProposalStore(nil, time.Now),
 		resolve: func(context.Context, string, string) (rpc.TradeProposal, []rpc.TradingBlocker, error) {
 			return prop, nil, nil
 		}}
