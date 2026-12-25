@@ -50,6 +50,8 @@ regimecore -> corestore 1
 regimecore -> earnings 1
 regimecore -> pkg/ibkr 1
 regimecore -> stateio 1
+regimequality -> gammazero 1
+regimequality -> regimecore 1
 riskcapital -> corestore 1
 riskcapital -> pkg/ibkr 1
 riskcapital -> stateio 1
@@ -182,7 +184,6 @@ setup_markouts.go 247
 setup_markouts_store.go 230
 setup_profiles.go 231
 snapshot.go 175
-status_quality.go 480
 stock_add.go 339
 stock_entry_stop_lifecycle.go 169
 strategy_add.go 312
@@ -374,7 +375,7 @@ subs.go 1
 [surface]
 
 [total]
-lines that need nothing of Server 62381
+lines that need nothing of Server 61933
 methods of Server and functions that take it 1426
 
 [lock]

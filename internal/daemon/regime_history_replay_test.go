@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
+	"github.com/osauer/canary/v5/internal/daemon/regimequality"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/regime"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -433,7 +434,7 @@ func regimeReplayStage(snap *rpc.RegimeSnapshotResult, policies map[string]regim
 	regimecore.AnnotateMetadata(snap, policies)
 	snap.Composite = regimecore.BuildComposite(snap)
 	snap.Summary = regimecore.BuildSummary(snap)
-	snap.DataQuality = regimeSnapshotDataQuality(snap)
+	snap.DataQuality = regimequality.Of(snap)
 	snap.SourceHealth = regime.BuildSourceHealth(snap, snap.AsOf)
 	snap.Lifecycle = regime.BuildLifecycle(snap)
 	snap.Composite.Verdict = regime.Headline(snap.Composite, snap.Lifecycle.Stage)
