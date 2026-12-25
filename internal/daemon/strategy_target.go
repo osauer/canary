@@ -15,8 +15,8 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/core"
+	"github.com/osauer/canary/v5/internal/daemon/closeseries"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
-	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/daemon/strategymonth"
 	"github.com/osauer/canary/v5/internal/register"
@@ -73,13 +73,13 @@ func seriesKeyFor(r register.Resolved, conID int) string {
 // coreSeriesNeed is the core's series need: the contract IBKR lists under
 // the ISIN, asked by its id with IBKR's symbol on its primary exchange,
 // never SMART, and judged fresh on that exchange's calendar.
-func coreSeriesNeed(k *strategymonth.Line) mandatebook.SeriesNeed {
+func coreSeriesNeed(k *strategymonth.Line) closeseries.Need {
 	return instrumentSeriesNeed(coreSeriesKey(k.ConID), k)
 }
 
 // instrumentSeriesNeed is a strategy instrument's series need under a key.
-func instrumentSeriesNeed(key string, k *strategymonth.Line) mandatebook.SeriesNeed {
-	return mandatebook.SeriesNeed{Key: key, Market: k.Market, Contract: rpc.ContractParams{ConID: k.ConID, Symbol: k.Symbol, SecType: "STK",
+func instrumentSeriesNeed(key string, k *strategymonth.Line) closeseries.Need {
+	return closeseries.Need{Key: key, Market: k.Market, Contract: rpc.ContractParams{ConID: k.ConID, Symbol: k.Symbol, SecType: "STK",
 		Currency: k.Currency, Exchange: k.PrimaryExch, PrimaryExch: k.PrimaryExch}}
 }
 

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package cashplan
+package cashinterest
 
 import (
 	"math"
@@ -16,12 +16,12 @@ import (
 )
 
 func TestCashInterestRatesPickTheTierOfTheCurrentBalance(t *testing.T) {
-	rows, seen := InterestTiersFrom(interestFixture(t))
+	rows, seen := TiersFrom(interestFixture(t))
 	if !seen || len(rows) != 6 {
 		t.Fatalf("rows=%d seen=%v", len(rows), seen)
 	}
 	readAt := interestNow.Add(-time.Minute)
-	usd := InterestRatesFor(rows, seen, "", "USD", new(52000.0), readAt, interestNow)
+	usd := RatesFor(rows, seen, "", "USD", new(52000.0), readAt, interestNow)
 	c := usd.Credit
 	if usd.Source != rpc.CashInterestSourceFlexTiers || !usd.ReadAt.Equal(readAt) || c.State != rpc.CashInterestStateAvailable || c.Rate == nil || math.Abs(*c.Rate-0.0338) > 1e-12 ||
 		c.Tier != "2" || c.ValueDate != "2026-10-09" || c.LastValueDate != "" || c.BalanceSource != rpc.CashInterestBalanceLedger || *c.Balance != 52000 ||
@@ -32,16 +32,16 @@ func TestCashInterestRatesPickTheTierOfTheCurrentBalance(t *testing.T) {
 		t.Fatalf("USD debit with no loan: %+v", d)
 	}
 	// The first slice earns the broker's real zero, not an unavailable.
-	if c := InterestRatesFor(rows, seen, "", "USD", new(5000.0), readAt, interestNow).Credit; c.State != rpc.CashInterestStateAvailable || *c.Rate != 0 || c.Tier != "1" {
+	if c := RatesFor(rows, seen, "", "USD", new(5000.0), readAt, interestNow).Credit; c.State != rpc.CashInterestStateAvailable || *c.Rate != 0 || c.Tier != "1" {
 		t.Fatalf("USD credit at 5,000: %+v", c)
 	}
 	// Without an observed balance the statement's own balance picks the tier.
-	if c := InterestRatesFor(rows, seen, "", "USD", nil, readAt, interestNow).Credit; c.State != rpc.CashInterestStateAvailable || c.Tier != "2" || c.BalanceSource != rpc.CashInterestBalanceStatement || *c.Balance != 52000 {
+	if c := RatesFor(rows, seen, "", "USD", nil, readAt, interestNow).Credit; c.State != rpc.CashInterestStateAvailable || c.Tier != "2" || c.BalanceSource != rpc.CashInterestBalanceStatement || *c.Balance != 52000 {
 		t.Fatalf("USD credit without a ledger balance: %+v", c)
 	}
 	// A loan reads the debit side for the amount borrowed; the credit side
 	// has no row to read.
-	eur := InterestRatesFor(rows, seen, "", "EUR", new(-30000.0), readAt, interestNow)
+	eur := RatesFor(rows, seen, "", "EUR", new(-30000.0), readAt, interestNow)
 	if d := eur.Debit; d.State != rpc.CashInterestStateAvailable || math.Abs(*d.Rate-0.03482) > 1e-12 || *d.Balance != 30000 || d.Tier != "1" || *d.Tiers[0].Principal != -30000 {
 		t.Fatalf("EUR debit: %+v", d)
 	}
@@ -50,39 +50,39 @@ func TestCashInterestRatesPickTheTierOfTheCurrentBalance(t *testing.T) {
 	}
 	// A negative broker rate is kept as the broker wrote it; a balance below
 	// every listed threshold reads the lowest listed tier.
-	if c := InterestRatesFor(rows, seen, "", "CHF", new(5000.0), readAt, interestNow).Credit; c.State != rpc.CashInterestStateAvailable || math.Abs(*c.Rate+0.00206) > 1e-12 || c.Tier != "2" {
+	if c := RatesFor(rows, seen, "", "CHF", new(5000.0), readAt, interestNow).Credit; c.State != rpc.CashInterestStateAvailable || math.Abs(*c.Rate+0.00206) > 1e-12 || c.Tier != "2" {
 		t.Fatalf("CHF credit: %+v", c)
 	}
 	// Another account's currency is not this account's evidence.
-	if c := InterestRatesFor(rows, seen, "", "GBP", new(1000.0), readAt, interestNow).Credit; c.State != rpc.CashInterestStateUnavailable || !strings.Contains(c.Reason, "no GBP credit row") {
+	if c := RatesFor(rows, seen, "", "GBP", new(1000.0), readAt, interestNow).Credit; c.State != rpc.CashInterestStateUnavailable || !strings.Contains(c.Reason, "no GBP credit row") {
 		t.Fatalf("GBP credit: %+v", c)
 	}
 }
 
 func TestCashInterestRatesAreUnavailableWhenStaleMissingOrUnread(t *testing.T) {
-	rows, seen := InterestTiersFrom(interestFixture(t))
+	rows, seen := TiersFrom(interestFixture(t))
 	readAt := interestNow
 	// Wednesday 2026-10-14 is three business days after Friday 2026-10-09.
-	stale := InterestRatesFor(rows, seen, "", "USD", new(52000.0), readAt, time.Date(2026, 10, 14, 8, 0, 0, 0, time.UTC)).Credit
+	stale := RatesFor(rows, seen, "", "USD", new(52000.0), readAt, time.Date(2026, 10, 14, 8, 0, 0, 0, time.UTC)).Credit
 	if stale.State != rpc.CashInterestStateUnavailable || stale.Rate != nil || stale.LastValueDate != "2026-10-09" || !strings.Contains(stale.Reason, "3 business days ago") || len(stale.Tiers) != 0 {
 		t.Fatalf("stale value date was served as live: %+v", stale)
 	}
 	// Two business days (the Tuesday after a Friday) still counts as live.
-	if c := InterestRatesFor(rows, seen, "", "USD", new(52000.0), readAt, time.Date(2026, 10, 13, 8, 0, 0, 0, time.UTC)).Credit; c.State != rpc.CashInterestStateAvailable {
+	if c := RatesFor(rows, seen, "", "USD", new(52000.0), readAt, time.Date(2026, 10, 13, 8, 0, 0, 0, time.UTC)).Credit; c.State != rpc.CashInterestStateAvailable {
 		t.Fatalf("two business days read stale: %+v", c)
 	}
 	// Statements without the section cannot certify any rate.
 	plain := interestFixture(t)
 	plain[0].InterestTiers = &flexstmt.InterestTiersStatement{}
-	rows, seen = InterestTiersFrom(plain)
+	rows, seen = TiersFrom(plain)
 	if seen || len(rows) != 0 {
 		t.Fatal("an absent section was read as evidence")
 	}
-	if c := InterestRatesFor(rows, seen, "", "USD", new(52000.0), readAt, interestNow).Credit; c.State != rpc.CashInterestStateUnavailable || !strings.Contains(c.Reason, "no retained statement carries the Interest Details (Tiers) section") {
+	if c := RatesFor(rows, seen, "", "USD", new(52000.0), readAt, interestNow).Credit; c.State != rpc.CashInterestStateUnavailable || !strings.Contains(c.Reason, "no retained statement carries the Interest Details (Tiers) section") {
 		t.Fatalf("missing section: %+v", c)
 	}
 	// An unreadable statement set carries its reason to every currency.
-	if c := InterestRatesFor(nil, false, "the broker's statements are unavailable (reporting_scope_unavailable)", "USD", new(1.0), readAt, interestNow).Debit; c.State != rpc.CashInterestStateUnavailable || !strings.Contains(c.Reason, "reporting_scope_unavailable") {
+	if c := RatesFor(nil, false, "the broker's statements are unavailable (reporting_scope_unavailable)", "USD", new(1.0), readAt, interestNow).Debit; c.State != rpc.CashInterestStateUnavailable || !strings.Contains(c.Reason, "reporting_scope_unavailable") {
 		t.Fatalf("unreadable statements: %+v", c)
 	}
 }
@@ -95,8 +95,8 @@ func TestCashInterestTiersLatestGenerationWins(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, order := range [][]flexstmt.Statement{{first[0], revised[0]}, {revised[0], first[0]}} {
-		rows, seen := InterestTiersFrom(order)
-		c := InterestRatesFor(rows, seen, "", "USD", new(52000.0), interestNow, interestNow).Credit
+		rows, seen := TiersFrom(order)
+		c := RatesFor(rows, seen, "", "USD", new(52000.0), interestNow, interestNow).Credit
 		if len(rows) != 6 || math.Abs(*c.Rate-0.033) > 1e-12 || !c.GeneratedAt.Equal(time.Date(2026, 10, 10, 9, 10, 0, 0, time.UTC)) {
 			t.Fatalf("an older generation won: %+v", c)
 		}
@@ -151,7 +151,7 @@ func TestCashInterestRateReadsOnlyAnAvailableNonnegativeRate(t *testing.T) {
 // calling a days-old rate stale (a USD loan from a trade on Friday read
 // "rate unavailable" until it settled on Monday).
 func TestCashInterestDebitIsNotChargedUntilTheLoanSettles(t *testing.T) {
-	rows, seen := InterestTiersFrom(interestFixture(t))
+	rows, seen := TiersFrom(interestFixture(t))
 	sunday := time.Date(2026, 10, 18, 9, 0, 0, 0, time.UTC)
 	schedule := func(status string, points ...rpc.SettledCashPoint) *rpc.SettledCashSchedule {
 		return &rpc.SettledCashSchedule{Status: status, Points: points}
@@ -159,7 +159,7 @@ func TestCashInterestDebitIsNotChargedUntilTheLoanSettles(t *testing.T) {
 	read := func(sched *rpc.SettledCashSchedule) rpc.CashInterestSide {
 		res := &rpc.AccountResult{BaseCurrency: "EUR", CurrencyExposure: []rpc.CurrencyExposure{
 			{Currency: "USD", CashCcy: -4000, CashObserved: true, SettledCashSchedule: sched}}}
-		AnnotateInterest(res, rows, seen, "", sunday, sunday)
+		Annotate(res, rows, seen, "", sunday, sunday)
 		return res.CurrencyExposure[0].Interest.Debit
 	}
 	pending := read(schedule(rpc.SettledCashScheduleAdmitted, rpc.SettledCashPoint{Date: "2026-10-19", Amount: -4000}, rpc.SettledCashPoint{Date: "2026-10-18", Amount: 1200}))

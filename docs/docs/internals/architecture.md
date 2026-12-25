@@ -77,7 +77,9 @@ say what belongs in a part and what stays in the daemon itself.
 | `bookdelta` | A held line's base dollar delta and the delta-reducing exit rule. |
 | `briefrows` | The brief's rows, judged and ranked from the snapshots. |
 | `briefview` | The brief's prose. |
+| `cashinterest` | What a currency's cash earns and what borrowing it costs, read from the broker's statements. |
 | `cashplan` | The cash sweep's plan: from each currency's cash, as the broker reports it, to the bill it should buy or sell. |
+| `closeseries` | The daily closes a decision is taken on: whose they are, how fresh, and when to read them again. |
 | `corestore` | The store, `daemon.db`: schema, transactions, backup and recovery. |
 | `coreupgrade` | The schema upgrades of `daemon.db`. |
 | `dailybars` | Figures worked out from a contract's daily bars. |
@@ -92,7 +94,8 @@ say what belongs in a part and what stays in the daemon itself.
 | `ibkrpoll` | Budgeted reads of the connector's market data, and what the gateway's refusals and data-farm notices mean. |
 | `lendingmarket` | One stock's row of market context for the lending screens. |
 | `leveling` | The repayment plan for a borrowed currency: which currencies pay, how much each converts and what that saves. |
-| `mandatebook` | How much the held book may lose: the book as the mandate measures it, the daily closes it is judged on and the size of a forced cut. |
+| `mandatebook` | How much the held book may lose: the book as the mandate measures it. |
+| `mandatecut` | How much to sell when the book may lose too much. |
 | `marketevents` | Borrow availability and fees, the threshold list and trading halts. |
 | `markettape` | The session archive. |
 | `optionchain` | The live option chain: its legs, its lines and what it is fit for. |

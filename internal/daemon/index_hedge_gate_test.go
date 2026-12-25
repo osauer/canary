@@ -6,6 +6,7 @@ package daemon
 import (
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/closeseries"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -18,7 +19,7 @@ func keepMandateEvaluationAt(t *testing.T, s *Server, pos *rpc.PositionsResult, 
 	t.Helper()
 	keepMandateEvaluation(t, s, pos)
 	fixture := mandateReductionFixture(t, pos, ratio, 1000000, 0)
-	fixture.Input.FX["USD"] = mandatebook.SeriesInput(mandateTestSeries("fx:USD", 0.08, 9, 0), mandateTestNow)
+	fixture.Input.FX["USD"] = closeseries.Input(mandateTestSeries("fx:USD", 0.08, 9, 0), mandateTestNow)
 	if fixture.Input.FXNow == nil {
 		fixture.Input.FXNow = map[string]float64{}
 	}
@@ -81,16 +82,16 @@ func TestIndexHedgeSaleIsPricedAsTheIndexLine(t *testing.T) {
 	if input == nil {
 		t.Fatal(why)
 	}
-	leg, ok := mandateOrderLeg(hedgeSale(5), input)
+	leg, ok := mandatebook.OrderLeg(hedgeSale(5), input)
 	if !ok || leg.Underlying != mandate.MicroSP500Future || leg.Kind != mandate.KindStock || leg.Quantity != -5 || leg.Multiplier != 5 || leg.Spot != 6000 || leg.Currency != "USD" || leg.Symbol != "MESZ6" {
 		t.Fatalf("leg = %+v ok %v, want the MES FUT line short 5 at 6,000 × 5", leg, ok)
 	}
 	other := hedgeSale(1)
 	other.Contract.Symbol = "ES"
-	if _, ok := mandateOrderLeg(other, input); ok {
+	if _, ok := mandatebook.OrderLeg(other, input); ok {
 		t.Fatal("another future was priced")
 	}
-	if got := mandateOrderUnderlying(hedgeSale(1)); got != mandate.MicroSP500Future {
+	if got := mandatebook.OrderUnderlying(hedgeSale(1)); got != mandate.MicroSP500Future {
 		t.Fatalf("underlying = %q", got)
 	}
 }

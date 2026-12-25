@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
+	"github.com/osauer/canary/v5/internal/daemon/closeseries"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
@@ -404,7 +405,7 @@ func (s *Server) strategyHealth() []rpc.StrategyHealth {
 // strategyLineSeries is the fresh decision-grade series a register entry
 // keeps for one of its lines, read by contract id; nil when no entry trades
 // the line or its series is missing, stale or short.
-func (s *Server) strategyLineSeries(conID int, now time.Time) *mandatebook.CloseSeries {
+func (s *Server) strategyLineSeries(conID int, now time.Time) *closeseries.Series {
 	if s == nil || s.policies.riskPolicies == nil || conID <= 0 {
 		return nil
 	}
@@ -418,7 +419,7 @@ func (s *Server) strategyLineSeries(conID int, now time.Time) *mandatebook.Close
 			k = &strategymonth.Line{ConID: conID}
 		}
 		series, _ := s.strategyRiskSeries(ctx, r, k, now)
-		if series != nil && !mandatebook.SeriesStale(series, now) && len(series.Closes) >= mandate.Closes {
+		if series != nil && !closeseries.Stale(series, now) && len(series.Closes) >= mandate.Closes {
 			return series
 		}
 	}

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package leveling
+package cashinterest
 
 import (
 	"maps"
@@ -12,17 +12,15 @@ import (
 	"github.com/osauer/canary/v5/internal/flexstmt"
 )
 
-// Interest rates for currency leveling (internal-docs/design/currency-leveling.md,
-// "Several currencies"): rates come from the broker's own statements; there
-// are no rate settings. The daily Flex
-// statements Canary already keeps for currency reporting carry, per currency,
-// the interest accrued that day and the settled cash it accrued on. A loan
-// rate is measured over days the currency was borrowed, a cash rate over days
-// it held cash.
+// The daily Flex statements Canary keeps for currency reporting carry, per
+// currency, the interest accrued that day and the settled cash it accrued on. A
+// loan rate is measured over days the currency was borrowed, a cash rate over
+// days it held cash (internal-docs/design/currency-leveling.md, "Several
+// currencies").
 
-// Rate is one currency's measured rates: annual decimals, nil
+// MeasuredRate is one currency's measured rates: annual decimals, nil
 // when not observed, each with the latest statement day it read.
-type Rate struct {
+type MeasuredRate struct {
 	Loan, Cash               *float64
 	LoanThrough, CashThrough string
 }
@@ -44,11 +42,11 @@ const rateMaxGapDays = 4
 // interest to the cent outweighs the interest itself.
 const rateFloorBase = 1000.0
 
-// loanRate is what borrowing ccy costs. A currency not borrowed recently
+// LoanRate is what borrowing ccy costs. A currency not borrowed recently
 // takes its cash rate as the floor (in one currency a loan costs at least
 // what cash earns), so the loan ranks lower and fewer conversions qualify;
 // bound reports that stand-in.
-func (r Rate) loanRate() (rate float64, through string, bound, ok bool) {
+func (r MeasuredRate) LoanRate() (rate float64, through string, bound, ok bool) {
 	switch {
 	case r.Loan != nil:
 		return *r.Loan, r.LoanThrough, false, true
@@ -58,10 +56,10 @@ func (r Rate) loanRate() (rate float64, through string, bound, ok bool) {
 	return 0, "", false, false
 }
 
-// cashRate is what ccy's cash earns. A currency that held no cash recently
+// CashRate is what ccy's cash earns. A currency that held no cash recently
 // takes its loan rate as the ceiling, so it looks dearer to spend; bound
 // reports that stand-in.
-func (r Rate) cashRate() (rate float64, through string, bound, ok bool) {
+func (r MeasuredRate) CashRate() (rate float64, through string, bound, ok bool) {
 	switch {
 	case r.Cash != nil:
 		return *r.Cash, r.CashThrough, false, true
@@ -71,14 +69,14 @@ func (r Rate) cashRate() (rate float64, through string, bound, ok bool) {
 	return 0, "", false, false
 }
 
-// RatesFrom measures every currency's loan and cash rate from
+// MeasureRates measures every currency's loan and cash rate from
 // single-day statements: interest accrued over the latest ten days with a
 // negative (loan) or positive (cash) settled balance, divided by that balance
 // times the calendar days it stood, annualised on 365 days, so currencies with
 // 360- and 365-day conventions compare directly. Each day's accrual is read
 // against the previous statement's ending settled cash. toBase values a
 // balance for the floor. through is the latest statement day read.
-func RatesFrom(statements []flexstmt.Statement, toBase func(string) (float64, bool), now time.Time) (rates map[string]Rate, through string) {
+func MeasureRates(statements []flexstmt.Statement, toBase func(string) (float64, bool), now time.Time) (rates map[string]MeasuredRate, through string) {
 	type day struct {
 		at               time.Time
 		generated        time.Time
@@ -149,9 +147,9 @@ func RatesFrom(statements []flexstmt.Statement, toBase func(string) (float64, bo
 	for ccy := range cash {
 		seen[ccy] = true
 	}
-	rates = map[string]Rate{}
+	rates = map[string]MeasuredRate{}
 	for _, ccy := range slices.Sorted(maps.Keys(seen)) {
-		var r Rate
+		var r MeasuredRate
 		r.Loan, r.LoanThrough = measure(loans[ccy])
 		r.Cash, r.CashThrough = measure(cash[ccy])
 		if r.Loan != nil || r.Cash != nil {

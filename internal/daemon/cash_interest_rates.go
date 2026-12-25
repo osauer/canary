@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/cashplan"
+	"github.com/osauer/canary/v5/internal/daemon/cashinterest"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -32,7 +32,7 @@ type cashInterestTiersCache struct {
 	scope       stateio.BrokerScope
 	at          time.Time
 	stale, busy bool
-	rows        []cashplan.InterestTierRow
+	rows        []cashinterest.TierRow
 	sectionSeen bool
 	reason      string
 	// statements replaces the retained-statement read in tests.
@@ -52,7 +52,7 @@ func (c *cashInterestTiersCache) invalidate() {
 // starts a background read when the cache is cold, expired, stale or for
 // another scope. readAt is when the rows were read; a zero readAt with a
 // reason means nothing has been read for this scope yet.
-func (s *Server) cashInterestTiers(now time.Time) (rows []cashplan.InterestTierRow, sectionSeen bool, reason string, readAt time.Time) {
+func (s *Server) cashInterestTiers(now time.Time) (rows []cashinterest.TierRow, sectionSeen bool, reason string, readAt time.Time) {
 	c := &s.flex.cashInterest
 	scope := s.currentBrokerStateScope()
 	c.mu.Lock()
@@ -91,12 +91,12 @@ func (s *Server) readCashInterestTiers(ctx context.Context, scope stateio.Broker
 	if read == nil {
 		read = s.fxStatements
 	}
-	var rows []cashplan.InterestTierRow
+	var rows []cashinterest.TierRow
 	seen, reason := false, ""
 	if statements, err := read(ctx); err != nil {
 		reason = "the broker's statements are unavailable (" + err.Error() + ")"
 	} else {
-		rows, seen = cashplan.InterestTiersFrom(statements)
+		rows, seen = cashinterest.TiersFrom(statements)
 	}
 	c.mu.Lock()
 	c.scope, c.at, c.rows, c.sectionSeen, c.reason = scope, s.nowUTC(), rows, seen, reason
@@ -112,5 +112,5 @@ func (s *Server) annotateCashInterest(res *rpc.AccountResult) {
 	}
 	now := s.nowUTC()
 	rows, seen, reason, readAt := s.cashInterestTiers(now)
-	cashplan.AnnotateInterest(res, rows, seen, reason, readAt, now)
+	cashinterest.Annotate(res, rows, seen, reason, readAt, now)
 }

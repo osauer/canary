@@ -6,7 +6,6 @@ package cashplan
 import (
 	"context"
 	"math"
-	"os"
 	"slices"
 	"testing"
 	"time"
@@ -14,7 +13,6 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/bondsource"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
-	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -25,25 +23,6 @@ func interestSide(rate float64) *rpc.CashInterestSide {
 	return &rpc.CashInterestSide{State: rpc.CashInterestStateAvailable, Rate: new(rate), Tier: "2", ValueDate: "2026-09-29",
 		Balance: new(30000.0), BalanceSource: rpc.CashInterestBalanceLedger}
 }
-
-// interestFixture parses the synthetic tiers statement the
-// parser tests use: USD credit tiers on 2026-10-08 and 2026-10-09, an EUR
-// debit tier and a negative CHF credit tier on 2026-10-09.
-func interestFixture(t *testing.T) []flexstmt.Statement {
-	t.Helper()
-	data, err := os.ReadFile("../../flexstmt/testdata/interest-tiers-synthetic.xml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	statements, err := flexstmt.Parse(data)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return statements
-}
-
-// Monday after the fixture's Friday value date: one business day apart.
-var interestNow = time.Date(2026, 10, 12, 8, 0, 0, 0, time.UTC)
 
 func settledScheduleFixture(ccy string, amounts ...float64) ibkrlib.SettledCashSchedule {
 	s := ibkrlib.SettledCashSchedule{Currency: ccy, Status: "observed", ReceivedAt: time.Date(2026, 10, 2, 7, 38, 0, 0, time.UTC)}

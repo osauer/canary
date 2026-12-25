@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package mandatebook
+package closeseries
 
 import (
 	"context"
@@ -30,11 +30,11 @@ func (steadySession) Current(broker.SessionBinding) bool     { return true }
 func TestMandateHistoryStoreGrantsOneAttemptAtOnce(t *testing.T) {
 	now := time.Date(2026, 10, 16, 22, 0, 0, 0, time.UTC)
 	core := openMarketTestCoreStore(t)
-	access := StoreAccess{Core: core, Warnf: func(string, ...any) {}, Infof: func(string, ...any) {}}
-	need := BindNeed(SeriesNeed{Key: "u:SYNX", Contract: rpc.ContractParams{Symbol: "SYNX", SecType: "STK", Currency: "USD"}, Market: marketcal.MarketUSEquity})
-	other := BindNeed(SeriesNeed{Key: "u:SYNY", Contract: rpc.ContractParams{ConID: 7, Symbol: "SYNY", SecType: "STK", Currency: "USD"}})
+	access := Access{Core: core, Warnf: func(string, ...any) {}, Infof: func(string, ...any) {}}
+	need := BindNeed(Need{Key: "u:SYNX", Contract: rpc.ContractParams{Symbol: "SYNX", SecType: "STK", Currency: "USD"}, Market: marketcal.MarketUSEquity})
+	other := BindNeed(Need{Key: "u:SYNY", Contract: rpc.ContractParams{ConID: 7, Symbol: "SYNY", SecType: "STK", Currency: "USD"}})
 	last, _, _ := LastSessions(now, marketcal.MarketUSEquity)
-	var st CloseStore
+	var st Store
 	var due atomic.Int32
 	var wg sync.WaitGroup
 	for range 16 {
@@ -49,7 +49,7 @@ func TestMandateHistoryStoreGrantsOneAttemptAtOnce(t *testing.T) {
 		wg.Go(func() {
 			st.Request(now, other)
 			_ = st.Requests(now)
-			_ = st.Save(context.Background(), access, &CloseSeries{Version: SeriesVersion, Key: other.Key, Contract: other.Contract, Dates: []string{last}, Closes: []float64{100}, FetchedAt: now})
+			_ = st.Save(context.Background(), access, &Series{Version: Version, Key: other.Key, Contract: other.Contract, Dates: []string{last}, Closes: []float64{100}, FetchedAt: now})
 			_ = st.ForNeed(context.Background(), access, other)
 			_ = st.AgreedFor(other)
 			st.Fail(context.Background(), access, other, now, errors.New("synthetic unavailable"))
@@ -75,28 +75,28 @@ func TestMandateHistoryStoreGrantsOneAttemptAtOnce(t *testing.T) {
 func TestASeriesKeepsTheRevisionItWasStoredAt(t *testing.T) {
 	now := time.Date(2026, 10, 16, 22, 0, 0, 0, time.UTC)
 	core := openMarketTestCoreStore(t)
-	access := StoreAccess{Core: core, Warnf: func(string, ...any) {}, Infof: func(string, ...any) {}}
+	access := Access{Core: core, Warnf: func(string, ...any) {}, Infof: func(string, ...any) {}}
 	last, previous, _ := LastSessions(now, marketcal.MarketUSEquity)
-	old := CloseSeries{Version: SeriesVersion, Key: "u:SYNX", Contract: rpc.ContractParams{Symbol: "SYNX", SecType: "STK", Currency: "USD"}, Dates: []string{previous, last}, Closes: []float64{99, 100}, FetchedAt: now}
+	old := Series{Version: Version, Key: "u:SYNX", Contract: rpc.ContractParams{Symbol: "SYNX", SecType: "STK", Currency: "USD"}, Dates: []string{previous, last}, Closes: []float64{99, 100}, FetchedAt: now}
 	raw, err := json.Marshal(old)
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc, err := core.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: SeriesScopeKey(old.Key), Kind: SeriesStateKind, JSON: raw})
+	doc, err := core.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: ScopeKey(old.Key), Kind: StateKind, JSON: raw})
 	if err != nil {
 		t.Fatal(err)
 	}
-	var st CloseStore
+	var st Store
 	if got := st.Get(t.Context(), access, old.Key); got == nil || st.revisions[old.Key] != doc.Revision {
 		t.Fatalf("series %+v at revision %d, want the stored one at %d", got, st.revisions[old.Key], doc.Revision)
 	}
-	need := BindNeed(SeriesNeed{Key: old.Key, Contract: old.Contract})
+	need := BindNeed(Need{Key: old.Key, Contract: old.Contract})
 	fresh := old
 	fresh.Key, fresh.Closes = need.Key, []float64{99, 120}
 	if err := st.Save(t.Context(), access, &fresh); err != nil {
 		t.Fatal(err)
 	}
-	var again CloseStore // a daemon restart
+	var again Store // a daemon restart
 	if got := again.ForNeed(t.Context(), access, need); got == nil || got.Closes[1] != 120 || again.revisions[need.Key] == 0 {
 		t.Fatalf("series %+v at revision %d, want the fresh one with its revision", got, again.revisions[need.Key])
 	}
@@ -118,17 +118,17 @@ func TestAnIncompleteSeriesKeepsItsRevisionToo(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			core := openMarketTestCoreStore(t)
-			access := StoreAccess{Core: core, Warnf: func(string, ...any) {}, Infof: func(string, ...any) {}}
-			old := CloseSeries{Version: SeriesVersion, Key: "u:SYNX", Contract: rpc.ContractParams{Symbol: "SYNX", SecType: "STK", Currency: "USD"}, Dates: tc.dates, Closes: tc.closes, FetchedAt: fetched}
+			access := Access{Core: core, Warnf: func(string, ...any) {}, Infof: func(string, ...any) {}}
+			old := Series{Version: Version, Key: "u:SYNX", Contract: rpc.ContractParams{Symbol: "SYNX", SecType: "STK", Currency: "USD"}, Dates: tc.dates, Closes: tc.closes, FetchedAt: fetched}
 			raw, err := json.Marshal(old)
 			if err != nil {
 				t.Fatal(err)
 			}
-			doc, err := core.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: SeriesScopeKey(old.Key), Kind: SeriesStateKind, JSON: raw})
+			doc, err := core.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: ScopeKey(old.Key), Kind: StateKind, JSON: raw})
 			if err != nil {
 				t.Fatal(err)
 			}
-			var st CloseStore
+			var st Store
 			got := st.Get(t.Context(), access, old.Key)
 			if tc.kept == 0 && got != nil || tc.kept > 0 && (got == nil || len(got.Dates) != tc.kept) {
 				t.Fatalf("served %+v, want %d completed closes", got, tc.kept)

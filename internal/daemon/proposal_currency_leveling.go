@@ -127,7 +127,7 @@ func (e *proposalEngine) currencyLevelingResolvedPlan(ctx context.Context, bucke
 	}
 }
 
-// leveling.Input gathers the planner's inputs for the connected
+// currencyLevelingInput gathers the planner's inputs for the connected
 // scope: the ledger, held while a confirmed fill is newer than it; the order
 // cap in force; the interest rates from the broker's statements; the working
 // conversions and buy commitments from the complete all-client open-order

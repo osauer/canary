@@ -7,7 +7,6 @@ import (
 	"context"
 	"fmt"
 	"math"
-	"slices"
 	"strings"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
@@ -15,7 +14,6 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
-	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 // Delta-reducing exit exemption: a tighter order cap must not block exits
@@ -162,121 +160,12 @@ func deltaReductionCapsBind(limits risk.OrderLimitsInForce, draft rpc.OrderDraft
 	return false
 }
 
-// deltaReductionLegDesc names a held row in a refusal, an option leg as the
-// Rulebook describes it (bookdelta.OptionDesc).
-func deltaReductionLegDesc(row rpc.PositionView, isOption bool) string {
-	if !isOption {
-		return "the " + strings.ToUpper(strings.TrimSpace(row.Symbol)) + " stock line"
-	}
-	return "the " + bookdelta.OptionDesc(row) + " option line"
-}
-
-// measureDeltaReduction measures a candidate order's underlying and the whole
-// book from one positions read: every held equity and option leg, in base
-// currency, with the deltas the daemon's risk verdicts use, in one pass.
-// A held index future counts in the book at its contract value. Any line
-// that cannot be measured leaves the evidence not current, saying which
-// line. The book leaves pol's protection puts out unless the order sells one
-// (the rule above).
+// measureDeltaReduction measures what draft touches, and the book around it,
+// from one positions read. The book leaves pol's protection puts out unless
+// the order sells one (the rule above).
 func measureDeltaReduction(pos *rpc.PositionsResult, scope stateio.BrokerScope, draft rpc.OrderDraft, pol risk.RulebookPolicy) bookdelta.Evidence {
-	underlying := strings.ToUpper(strings.TrimSpace(draft.Contract.Symbol))
-	ev := bookdelta.Evidence{Underlying: underlying, Legs: map[int]bookdelta.Leg{}, Cover: bookdelta.Coverage{Shares: map[int]float64{}}}
-	changes := deltaReductionChanges(draft, rpc.OrderPositionImpact{})
-	switch {
-	case underlying == "" || len(changes) == 0 || changes[0].ConID <= 0:
-		ev.Reason = "the order names no held position"
-		return ev
-	case pos == nil || !stateio.AccountDataCurrent(pos.Authority):
-		ev.Reason = "Canary has no current positions; preview again"
-		return ev
-	case !strings.EqualFold(strings.TrimSpace(pos.Authority.Scope.AccountID), strings.TrimSpace(scope.Account)) ||
-		!strings.EqualFold(strings.TrimSpace(pos.Authority.Scope.AccountMode), strings.TrimSpace(scope.Mode)):
-		ev.Reason = "the positions Canary read are not this account's; preview again"
-		return ev
-	case pos.Portfolio == nil || normCcy(pos.Portfolio.BaseCurrency) == "":
-		ev.Reason = "the account base currency is unknown"
-		return ev
-	}
-	ev.BaseCurrency = normCcy(pos.Portfolio.BaseCurrency)
-	wanted := make(map[int]struct{}, len(changes))
-	for _, change := range changes {
-		wanted[change.ConID] = struct{}{}
-	}
-	sellsProtection := slices.ContainsFunc(pos.Options, func(row rpc.PositionView) bool {
-		_, want := wanted[row.ConID]
-		return want && mandatebook.HedgePut(pol, row)
-	})
-	visit := func(row rpc.PositionView, isOption bool) string {
-		if row.Quantity == 0 {
-			return ""
-		}
-		base, why := bookdelta.LegBase(row, isOption, ev.BaseCurrency)
-		if why != "" {
-			return deltaReductionLegDesc(row, isOption) + " " + why
-		}
-		if isOption && !sellsProtection && mandatebook.HedgePut(pol, row) {
-			ev.ProtectionLeftOut += base
-		} else {
-			ev.BookBefore += base
-		}
-		if !strings.EqualFold(strings.TrimSpace(row.Symbol), underlying) {
-			return ""
-		}
-		ev.NetBefore += base
-		if isOption {
-			ev.Cover.Options = append(ev.Cover.Options, bookdelta.CoverLeg{ConID: row.ConID, Right: strings.ToUpper(strings.TrimSpace(row.Right)), Expiry: row.Expiry, Quantity: row.Quantity, Multiplier: float64(bookdelta.OptionMultiplier(row))})
-		} else {
-			ev.Cover.Shares[row.ConID] += row.Quantity
-		}
-		if _, want := wanted[row.ConID]; want {
-			if _, dup := ev.Legs[row.ConID]; dup {
-				return deltaReductionLegDesc(row, isOption) + " appears twice in the positions"
-			}
-			ev.Legs[row.ConID] = bookdelta.Leg{Quantity: row.Quantity, UnitBase: base / row.Quantity}
-		}
-		return ""
-	}
-	for _, row := range pos.Stocks {
-		if ibkrlib.IsBillOrBond(row.SecType) || strings.EqualFold(strings.TrimSpace(row.SecType), "CASH") {
-			continue // bills, bonds and conversions carry no equity delta
-		}
-		if !rpc.PositionQuotesAsStock(row) {
-			if row.Quantity == 0 {
-				continue
-			}
-			if base, why, ok := bookdelta.IndexFutureBase(row, ev.BaseCurrency); ok && !strings.EqualFold(strings.TrimSpace(row.Symbol), underlying) {
-				if why != "" {
-					ev.Reason = why
-					return ev
-				}
-				ev.BookBefore += base
-				continue
-			}
-			// Any other future, an index, CFD, fund or warrant row carries
-			// delta the daemon does not measure: it keeps the cap and is named.
-			ev.Reason = fmt.Sprintf("the %s %s line is not a stock, ETF or option, so Canary has no delta for it",
-				strings.ToUpper(strings.TrimSpace(row.Symbol)), strings.ToUpper(strings.TrimSpace(row.SecType)))
-			return ev
-		}
-		if why := visit(row, false); why != "" {
-			ev.Reason = why
-			return ev
-		}
-	}
-	for _, row := range pos.Options {
-		if why := visit(row, true); why != "" {
-			ev.Reason = why
-			return ev
-		}
-	}
-	for _, change := range changes {
-		if _, ok := ev.Legs[change.ConID]; !ok {
-			ev.Reason = bookdelta.ContractDesc(change.Contract) + " is not a held position; preview again"
-			return ev
-		}
-	}
-	ev.Current = true
-	return ev
+	return bookdelta.Measure(pos, scope, draft.Contract.Symbol, deltaReductionChanges(draft, rpc.OrderPositionImpact{}),
+		func(row rpc.PositionView) bool { return mandatebook.HedgePut(pol, row) })
 }
 
 // workingCoverChanges is the underlying's lines as they would stand if every

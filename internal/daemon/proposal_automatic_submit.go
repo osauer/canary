@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/leveling"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -327,7 +328,7 @@ func automaticCurrencySessionDue(prop rpc.TradeProposal, due time.Time) time.Tim
 	default:
 		return due
 	}
-	session, known := idealproSessionAt(due)
+	session, known := leveling.SessionAt(due)
 	if !known || session.IsOpen || session.NextOpen == nil || !session.NextOpen.After(due) {
 		return due
 	}

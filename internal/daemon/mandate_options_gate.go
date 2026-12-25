@@ -129,12 +129,12 @@ func (s *Server) mandatePremiumGate(draft rpc.OrderDraft, result *rpc.MandateRis
 	}
 	combination := strategyAdd(draft)
 	premium := 0.0
-	if combination != nil && !strategyAddCovered(combination) {
+	if combination != nil && !mandatebook.Covered(combination) {
 		// The net limit of a combination that is not covered cannot bound
 		// what its bought contracts cost, and once held they count in full:
 		// they are read at the held contract's value today.
 		var why string
-		if premium, why = strategyAddBoughtPremiumBase(combination, input); why != "" {
+		if premium, why = mandatebook.BoughtPremiumBase(combination, input); why != "" {
 			return refuse("this strategy add cannot be measured: "+why+".", "Retry once every bought leg of the strategy carries a value; "+measure)
 		}
 	} else {
@@ -481,7 +481,7 @@ func (t mandatePremiumTally) addCombination(view rpc.OrderView, remaining float6
 		return nil
 	}
 	slices.SortFunc(group.Legs, func(a, b rpc.StrategyOrderLeg) int { return cmp.Compare(a.Contract.ConID, b.Contract.ConID) })
-	if !strings.EqualFold(view.Action, rpc.OrderActionBuy) || !strategyAddCovered(&group) {
+	if !strings.EqualFold(view.Action, rpc.OrderActionBuy) || !mandatebook.Covered(&group) {
 		return fmt.Errorf("a working combination's net limit cannot bound its bought option premiums")
 	}
 	if t.filledAfterReading(view, filledAt) {

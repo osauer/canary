@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package mandatebook
+package closeseries
 
 import (
 	"context"
@@ -22,8 +22,8 @@ import (
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
-// SeriesStateKind is the kind of a kept series in daemon.db.
-const SeriesStateKind = "mandate_history"
+// StateKind is the kind of a kept series in daemon.db.
+const StateKind = "mandate_history"
 
 // ReadRetryAfter spaces failed attempts within a session.
 const ReadRetryAfter = 15 * time.Minute
@@ -36,11 +36,11 @@ const ReadAttemptsPerSession = 3
 // the refusal answered.
 const refusalStateKind = "mandate_history_refusals"
 
-// SeriesRefusal is IBKR's refusal of a series for want of a market
+// Refusal is IBKR's refusal of a series for want of a market
 // data permission: final for the completed session it answered (Session, on
 // Market's calendar), asked again once at the next one so an added
 // subscription is picked up without a restart.
-type SeriesRefusal struct {
+type Refusal struct {
 	At      time.Time        `json:"at"`
 	Error   string           `json:"error"`
 	Session string           `json:"session"`
@@ -63,17 +63,17 @@ type readFailure struct {
 	err string
 }
 
-// CloseStore caches the series in memory, loading each from SQLite on first use
+// Store caches the series in memory, loading each from SQLite on first use
 // and writing through on every successful read. Its zero value is ready to use.
-type CloseStore struct {
+type Store struct {
 	mu        sync.Mutex
-	series    map[string]*CloseSeries
+	series    map[string]*Series
 	revisions map[string]int64
 	loaded    map[string]bool
 	attempts  map[string]readAttempt
 	failures  map[string]readFailure
 	// refusals mirrors refusalStateKind, loaded on first use.
-	refusals        map[string]SeriesRefusal
+	refusals        map[string]Refusal
 	refusalsLoaded  bool
 	refusalsVersion int64
 	// requested holds series an order asked for that the book does not
@@ -84,7 +84,7 @@ type CloseStore struct {
 
 // seriesRequest is one series an order asked for, and when.
 type seriesRequest struct {
-	need SeriesNeed
+	need Need
 	at   time.Time
 }
 
@@ -94,7 +94,7 @@ const seriesRequestKeep = 24 * time.Hour
 // Request asks the background lane for series the book does not need yet: the
 // order that needed them was refused unmeasured, and a retry once they are
 // fresh is measured.
-func (st *CloseStore) Request(now time.Time, needs ...SeriesNeed) {
+func (st *Store) Request(now time.Time, needs ...Need) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if st.requested == nil {
@@ -110,10 +110,10 @@ func (st *CloseStore) Request(now time.Time, needs ...SeriesNeed) {
 
 // Requests lists the standing requests, dropping the ones older than
 // seriesRequestKeep.
-func (st *CloseStore) Requests(now time.Time) []SeriesNeed {
+func (st *Store) Requests(now time.Time) []Need {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	var out []SeriesNeed
+	var out []Need
 	for key, req := range st.requested {
 		if now.Sub(req.at) > seriesRequestKeep {
 			delete(st.requested, key)
@@ -121,38 +121,38 @@ func (st *CloseStore) Requests(now time.Time) []SeriesNeed {
 		}
 		out = append(out, req.need)
 	}
-	slices.SortFunc(out, func(a, b SeriesNeed) int { return strings.Compare(a.Key, b.Key) })
+	slices.SortFunc(out, func(a, b Need) int { return strings.Compare(a.Key, b.Key) })
 	return out
 }
 
-// StoreAccess is what the store of daily closes works with and the daemon may
+// Access is what the store of daily closes works with and the daemon may
 // replace while it runs: the database, nil without one, and the log.
-type StoreAccess struct {
+type Access struct {
 	Core         *corestore.Store
 	Warnf, Infof func(format string, args ...any)
 }
 
-// SeriesScopeKey is where the series under key is kept in daemon.db.
-func SeriesScopeKey(key string) string {
+// ScopeKey is where the series under key is kept in daemon.db.
+func ScopeKey(key string) string {
 	sum := sha256.Sum256([]byte(key))
 	return "mandate/history/" + hex.EncodeToString(sum[:])
 }
 
-// kept is the series under key, read from daemon.db on first use.
-func (st *CloseStore) Get(ctx context.Context, a StoreAccess, key string) *CloseSeries {
+// Get is the series under key, read from daemon.db on first use.
+func (st *Store) Get(ctx context.Context, a Access, key string) *Series {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if st.series == nil {
-		st.series, st.revisions, st.loaded, st.attempts = map[string]*CloseSeries{}, map[string]int64{}, map[string]bool{}, map[string]readAttempt{}
+		st.series, st.revisions, st.loaded, st.attempts = map[string]*Series{}, map[string]int64{}, map[string]bool{}, map[string]readAttempt{}
 	}
 	if !st.loaded[key] {
 		st.loaded[key] = true
 		if a.Core != nil {
-			doc, ok, err := a.Core.GetStateDocument(ctx, SeriesScopeKey(key), SeriesStateKind)
+			doc, ok, err := a.Core.GetStateDocument(ctx, ScopeKey(key), StateKind)
 			if err == nil && ok {
-				var saved CloseSeries
-				if json.Unmarshal(doc.JSON, &saved) == nil && saved.Version == SeriesVersion && saved.Key == key && validSeries(saved) == nil {
-					st.series[key] = CompletedSeries(&saved)
+				var saved Series
+				if json.Unmarshal(doc.JSON, &saved) == nil && saved.Version == Version && saved.Key == key && validSeries(saved) == nil {
+					st.series[key] = Completed(&saved)
 					st.revisions[key] = doc.Revision
 				}
 			}
@@ -163,11 +163,11 @@ func (st *CloseStore) Get(ctx context.Context, a StoreAccess, key string) *Close
 
 // Save writes one series through to SQLite and the cache. A failed write keeps
 // the fresh series in memory for this process and says so.
-func (st *CloseStore) Save(ctx context.Context, a StoreAccess, series *CloseSeries) error {
+func (st *Store) Save(ctx context.Context, a Access, series *Series) error {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if st.series == nil {
-		st.series, st.revisions, st.loaded, st.attempts = map[string]*CloseSeries{}, map[string]int64{}, map[string]bool{}, map[string]readAttempt{}
+		st.series, st.revisions, st.loaded, st.attempts = map[string]*Series{}, map[string]int64{}, map[string]bool{}, map[string]readAttempt{}
 	}
 	st.series[series.Key] = series
 	st.loaded[series.Key] = true
@@ -178,7 +178,7 @@ func (st *CloseStore) Save(ctx context.Context, a StoreAccess, series *CloseSeri
 	if err != nil {
 		return err
 	}
-	saved, err := a.Core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: SeriesScopeKey(series.Key), Kind: SeriesStateKind, ExpectedRevision: st.revisions[series.Key], JSON: raw})
+	saved, err := a.Core.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{ScopeKey: ScopeKey(series.Key), Kind: StateKind, ExpectedRevision: st.revisions[series.Key], JSON: raw})
 	if err != nil {
 		var conflict *corestore.RevisionConflictError
 		if errors.As(err, &conflict) && conflict.Exists {
@@ -197,12 +197,12 @@ type BrokerSession interface {
 	Current(broker.SessionBinding) bool
 }
 
-// Begin records an attempt to read need, which Bind has
-// bound, and returns the session it is for; due is false when the kept series
-// is current, the broker refused this session, or the session budget is spent.
-func (st *CloseStore) Begin(ctx context.Context, a StoreAccess, c BrokerSession, need SeriesNeed, now time.Time) (completed string, due bool) {
+// Begin records an attempt to read need, which BindNeed has bound, and returns
+// the session it is for; due is false when the kept series is current, the
+// broker refused this session, or the session budget is spent.
+func (st *Store) Begin(ctx context.Context, a Access, c BrokerSession, need Need, now time.Time) (completed string, due bool) {
 	series := st.ForNeed(ctx, a, need)
-	if !SeriesDue(series, now) {
+	if !Due(series, now) {
 		return "", false
 	}
 	session, ok := c.Capture()
@@ -235,9 +235,9 @@ func (st *CloseStore) Begin(ctx context.Context, a StoreAccess, c BrokerSession,
 	return completed, true
 }
 
-// Finish closes the attempt begin recorded: it succeeded when the kept series
+// Finish closes the attempt Begin recorded: it succeeded when the kept series
 // now holds the session it was for.
-func (st *CloseStore) Finish(ctx context.Context, a StoreAccess, need SeriesNeed, completed string) {
+func (st *Store) Finish(ctx context.Context, a Access, need Need, completed string) {
 	refreshed := st.ForNeed(ctx, a, need)
 	complete := refreshed != nil && len(refreshed.Dates) > 0 && refreshed.Dates[len(refreshed.Dates)-1] >= completed
 	st.mu.Lock()
@@ -249,7 +249,7 @@ func (st *CloseStore) Finish(ctx context.Context, a StoreAccess, need SeriesNeed
 
 // Fail keeps the broker's answer to a read of need as its last failure, and a
 // refusal for want of a market data permission as final for the session.
-func (st *CloseStore) Fail(ctx context.Context, a StoreAccess, need SeriesNeed, now time.Time, err error) {
+func (st *Store) Fail(ctx context.Context, a Access, need Need, now time.Time, err error) {
 	st.mu.Lock()
 	if st.failures == nil {
 		st.failures = map[string]readFailure{}
@@ -264,7 +264,7 @@ func (st *CloseStore) Fail(ctx context.Context, a StoreAccess, need SeriesNeed, 
 }
 
 // Served clears need's last failure and its refusal after a read succeeded.
-func (st *CloseStore) Served(ctx context.Context, a StoreAccess, need SeriesNeed) {
+func (st *Store) Served(ctx context.Context, a Access, need Need) {
 	st.mu.Lock()
 	delete(st.failures, need.Key)
 	st.mu.Unlock()
@@ -277,14 +277,14 @@ func (st *CloseStore) Served(ctx context.Context, a StoreAccess, need SeriesNeed
 // refuse records a series IBKR refused for want of a market data permission as
 // final for the session it answered. The first refusal warns once, with what to
 // do; a repeat at a later session is INFO.
-func (st *CloseStore) refuse(ctx context.Context, a StoreAccess, need SeriesNeed, now time.Time, err error) {
+func (st *Store) refuse(ctx context.Context, a Access, need Need, now time.Time, err error) {
 	market := need.Market
 	if market == "" {
 		market = marketcal.MarketUSEquity
 	}
 	completed, _, _ := settledSessions(now, market)
 	_, known := st.Refusal(ctx, a, need.Key)
-	st.setRefusal(ctx, a, need.Key, &SeriesRefusal{At: now, Error: briefview.ErrorText(err), Session: completed, Market: market})
+	st.setRefusal(ctx, a, need.Key, &Refusal{At: now, Error: briefview.ErrorText(err), Session: completed, Market: market})
 	if known {
 		a.Infof("mandate history %s: still no market data permission at IBKR (%v); asked again at the next trading session", need.Key, err)
 		return
@@ -294,7 +294,7 @@ func (st *CloseStore) refuse(ctx context.Context, a StoreAccess, need SeriesNeed
 
 // Refusal returns the standing permission refusal of the series, loading the
 // record on first use. Without the SQLite authority it is kept in memory.
-func (st *CloseStore) Refusal(ctx context.Context, a StoreAccess, key string) (SeriesRefusal, bool) {
+func (st *Store) Refusal(ctx context.Context, a Access, key string) (Refusal, bool) {
 	st.loadRefusals(ctx, a)
 	st.mu.Lock()
 	defer st.mu.Unlock()
@@ -302,14 +302,14 @@ func (st *CloseStore) Refusal(ctx context.Context, a StoreAccess, key string) (S
 	return r, ok
 }
 
-func (st *CloseStore) loadRefusals(ctx context.Context, a StoreAccess) {
+func (st *Store) loadRefusals(ctx context.Context, a Access) {
 	st.mu.Lock()
 	loaded := st.refusalsLoaded
 	st.mu.Unlock()
 	if loaded {
 		return
 	}
-	records, revision := map[string]SeriesRefusal{}, int64(0)
+	records, revision := map[string]Refusal{}, int64(0)
 	if a.Core != nil {
 		doc, ok, err := a.Core.GetStateDocument(ctx, stateio.DaemonStateScope, refusalStateKind)
 		if err != nil {
@@ -332,12 +332,12 @@ func (st *CloseStore) loadRefusals(ctx context.Context, a StoreAccess) {
 
 // setRefusal records r for the series, or clears it when r is nil, and writes
 // the record through.
-func (st *CloseStore) setRefusal(ctx context.Context, a StoreAccess, key string, r *SeriesRefusal) {
+func (st *Store) setRefusal(ctx context.Context, a Access, key string, r *Refusal) {
 	st.loadRefusals(ctx, a)
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if st.refusals == nil {
-		st.refusals = map[string]SeriesRefusal{}
+		st.refusals = map[string]Refusal{}
 	}
 	if r == nil {
 		delete(st.refusals, key)
@@ -362,7 +362,7 @@ func (st *CloseStore) setRefusal(ctx context.Context, a StoreAccess, key string,
 
 // Failure is a series' last failed read since its last successful one: the
 // broker's answer and when it came.
-func (st *CloseStore) Failure(a StoreAccess, key string) (string, time.Time) {
+func (st *Store) Failure(a Access, key string) (string, time.Time) {
 	st.mu.Lock()
 	f := st.failures[key]
 	st.mu.Unlock()
@@ -375,7 +375,7 @@ func (st *CloseStore) Failure(a StoreAccess, key string) (string, time.Time) {
 }
 
 // ForNeed is the kept series whose contract and calendar are need's.
-func (st *CloseStore) ForNeed(ctx context.Context, a StoreAccess, need SeriesNeed) *CloseSeries {
+func (st *Store) ForNeed(ctx context.Context, a Access, need Need) *Series {
 	if need.Ambiguous {
 		return nil
 	}
@@ -385,7 +385,7 @@ func (st *CloseStore) ForNeed(ctx context.Context, a StoreAccess, need SeriesNee
 	}
 	// Old symbol-only documents remain reusable only with complete, matching
 	// broker identity. Never relabel their closes to satisfy a different need.
-	if series := st.Get(ctx, a, SeriesLogicalKey(need.Key)); seriesMatches(series, need) {
+	if series := st.Get(ctx, a, LogicalKey(need.Key)); seriesMatches(series, need) {
 		return series
 	}
 	// A concrete held contract may already have been loaded with a more
@@ -394,9 +394,9 @@ func (st *CloseStore) ForNeed(ctx context.Context, a StoreAccess, need SeriesNee
 	if need.Contract.ConID > 0 {
 		st.mu.Lock()
 		defer st.mu.Unlock()
-		var latest *CloseSeries
+		var latest *Series
 		for key, candidate := range st.series {
-			if SeriesLogicalKey(key) == SeriesLogicalKey(need.Key) && seriesMatches(candidate, need) &&
+			if LogicalKey(key) == LogicalKey(need.Key) && seriesMatches(candidate, need) &&
 				(latest == nil || candidate.FetchedAt.After(latest.FetchedAt)) {
 				latest = candidate
 			}
@@ -409,13 +409,13 @@ func (st *CloseStore) ForNeed(ctx context.Context, a StoreAccess, need SeriesNee
 // AgreedFor is the series loaded for need's symbol that match it, when all of
 // them name one contract ID: the latest read. Two distinct contracts serve
 // none.
-func (st *CloseStore) AgreedFor(need SeriesNeed) *CloseSeries {
-	logical := SeriesLogicalKey(need.Key)
+func (st *Store) AgreedFor(need Need) *Series {
+	logical := LogicalKey(need.Key)
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	var found *CloseSeries
+	var found *Series
 	for key, candidate := range st.series {
-		if candidate == nil || SeriesLogicalKey(key) != logical || !seriesMatches(candidate, need) {
+		if candidate == nil || LogicalKey(key) != logical || !seriesMatches(candidate, need) {
 			continue
 		}
 		if found != nil && found.Contract.ConID != candidate.Contract.ConID {

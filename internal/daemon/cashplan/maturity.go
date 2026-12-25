@@ -84,26 +84,6 @@ func HeldMaturity(src BillSource, lines []ibkrlib.BondContractDetails, line ibkr
 	return maturity.Format(time.DateOnly), source, at, nil
 }
 
-// CheckReviewedMaturity rechecks semantic identity against fresh
-// preview-session frames. A missing date needs the same public provenance;
-// broker dates must match the review exactly. Receipt-time refresh is harmless.
-func CheckReviewedMaturity(src BillSource, lines []ibkrlib.BondContractDetails, line ibkrlib.BondContractDetails, terms rpc.OrderBondTerms, now time.Time) error {
-	if terms.Maturity == "" {
-		return nil
-	}
-	if terms.CUSIP != "" && terms.CUSIP != line.CUSIP() || terms.ISIN != "" && terms.ISIN != line.ISIN() {
-		return fmt.Errorf("the bill's identifier changed after proposal review")
-	}
-	date, _, _, err := HeldMaturity(src, lines, line, now)
-	if err != nil {
-		return err
-	}
-	if date != terms.Maturity {
-		return fmt.Errorf("the bill's maturity changed after proposal review")
-	}
-	return nil
-}
-
 // Identifier selection precedence cannot erase another valid issuer identity.
 func identifierChannelsAgree(line ibkrlib.BondContractDetails) bool {
 	if cusip, isin := line.CUSIP(), line.ISIN(); bondline.IsUSTreasuryBillCUSIP(cusip) && isin != "" && (!strings.HasPrefix(isin, "US") || isin[2:11] != cusip) {

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package cashplan
+package cashinterest
 
 import (
 	"cmp"
@@ -29,20 +29,20 @@ const sideCredit = "credit"
 
 const sideDebit = "debit"
 
-// InterestTierRow is one parsed tier with its side and the broker's
+// TierRow is one parsed tier with its side and the broker's
 // generation time of the statement it came from.
-type InterestTierRow struct {
+type TierRow struct {
 	flexstmt.InterestTier
 	Side        string
 	GeneratedAt time.Time
 }
 
-// InterestTiersFrom collects every tier row of every statement that
+// TiersFrom collects every tier row of every statement that
 // carries the section, the latest generation winning per currency, type,
 // value date and tier, sorted for stable output. sectionSeen is false while
 // no statement carries the section at all.
-func InterestTiersFrom(statements []flexstmt.Statement) (rows []InterestTierRow, sectionSeen bool) {
-	latest := map[string]InterestTierRow{}
+func TiersFrom(statements []flexstmt.Statement) (rows []TierRow, sectionSeen bool) {
+	latest := map[string]TierRow{}
 	for _, st := range statements {
 		t := st.InterestTiers
 		if t == nil || !t.Present {
@@ -58,13 +58,13 @@ func InterestTiersFrom(statements []flexstmt.Statement) (rows []InterestTierRow,
 			if old, ok := latest[key]; ok && !st.WhenGenerated.After(old.GeneratedAt) {
 				continue
 			}
-			latest[key] = InterestTierRow{InterestTier: tier, Side: side, GeneratedAt: st.WhenGenerated}
+			latest[key] = TierRow{InterestTier: tier, Side: side, GeneratedAt: st.WhenGenerated}
 		}
 	}
 	for _, row := range latest {
 		rows = append(rows, row)
 	}
-	slices.SortFunc(rows, func(a, b InterestTierRow) int {
+	slices.SortFunc(rows, func(a, b TierRow) int {
 		return cmp.Or(cmp.Compare(a.Currency, b.Currency), cmp.Compare(a.Side, b.Side), a.ValueDate.Compare(b.ValueDate), tierOrder(a.InterestTier, b.InterestTier))
 	})
 	return rows, sectionSeen
@@ -118,11 +118,11 @@ func tierOrder(a, b flexstmt.InterestTier) int {
 	return cmp.Compare(a.Tier, b.Tier)
 }
 
-// InterestRatesFor is one currency's rates from the cached tiers: the
+// RatesFor is one currency's rates from the cached tiers: the
 // credit side for cash (a negative balance holds no cash) and the debit side
 // for the amount borrowed. cash is the ledger's current balance, nil when
 // not observed.
-func InterestRatesFor(rows []InterestTierRow, sectionSeen bool, reason, ccy string, cash *float64, readAt, now time.Time) rpc.CashInterestRates {
+func RatesFor(rows []TierRow, sectionSeen bool, reason, ccy string, cash *float64, readAt, now time.Time) rpc.CashInterestRates {
 	var credit, debit *float64
 	if cash != nil && finite(*cash) {
 		credit, debit = new(max(*cash, 0)), new(max(-*cash, 0))
@@ -132,7 +132,7 @@ func InterestRatesFor(rows []InterestTierRow, sectionSeen bool, reason, ccy stri
 		Debit:  interestSideFor(rows, sectionSeen, reason, ccy, sideDebit, debit, now)}
 }
 
-func interestSideFor(rows []InterestTierRow, sectionSeen bool, reason, ccy, side string, balance *float64, now time.Time) rpc.CashInterestSide {
+func interestSideFor(rows []TierRow, sectionSeen bool, reason, ccy, side string, balance *float64, now time.Time) rpc.CashInterestSide {
 	out := rpc.CashInterestSide{State: rpc.CashInterestStateUnavailable}
 	if reason != "" {
 		out.Reason = reason
@@ -142,7 +142,7 @@ func interestSideFor(rows []InterestTierRow, sectionSeen bool, reason, ccy, side
 		out.Reason = "no retained statement carries the Interest Details (Tiers) section yet"
 		return out
 	}
-	var mine []InterestTierRow
+	var mine []TierRow
 	var latest time.Time
 	for _, row := range rows {
 		if row.Currency == ccy && row.Side == side {
@@ -217,13 +217,13 @@ func pickTier(tiers []rpc.CashInterestTier, balance float64) rpc.CashInterestTie
 	return tiers[max(chosen, 0)]
 }
 
-func AnnotateInterest(res *rpc.AccountResult, rows []InterestTierRow, sectionSeen bool, reason string, readAt, now time.Time) {
+func Annotate(res *rpc.AccountResult, rows []TierRow, sectionSeen bool, reason string, readAt, now time.Time) {
 	annotate := func(row *rpc.CurrencyExposure) {
 		var cash *float64
 		if row.CashObserved {
 			cash = new(row.CashCcy)
 		}
-		rates := InterestRatesFor(rows, sectionSeen, reason, normCcy(row.Currency), cash, readAt, now)
+		rates := RatesFor(rows, sectionSeen, reason, normCcy(row.Currency), cash, readAt, now)
 		if rates.Debit.State != rpc.CashInterestStateAvailable && cash != nil && *cash < 0 {
 			if day := interestChargedFrom(row.SettledCashSchedule, now); day != "" {
 				rates.Debit.ChargedFrom = day
@@ -246,7 +246,7 @@ func AnnotateInterest(res *rpc.AccountResult, rows []InterestTierRow, sectionSee
 // the first) is not below zero and a later point is; it returns that later
 // point's date. Anything else returns "", and the stale-row reason stands.
 func interestChargedFrom(sched *rpc.SettledCashSchedule, now time.Time) string {
-	if !scheduleAdmitted(sched) || len(sched.Points) == 0 {
+	if sched == nil || sched.Status != rpc.SettledCashScheduleAdmitted || len(sched.Points) == 0 {
 		return ""
 	}
 	points := slices.Clone(sched.Points)

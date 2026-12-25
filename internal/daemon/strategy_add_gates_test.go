@@ -7,6 +7,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -53,7 +54,7 @@ func TestUncoveredStrategyAddMeetsThePremiumLimits(t *testing.T) {
 	if b := srv.mandateBudgetGate(single, rpc.OrderPositionImpact{Before: 18, After: 23, Effect: rpc.OrderPositionEffectIncrease}); b == nil || b.Code != rpc.MandatePremiumBlockerCode {
 		t.Fatalf("fixture: five more calls bought alone = %+v, want the premium limit to refuse", b)
 	}
-	if strategyAddCovered(diagonal(5).StrategyGroup) {
+	if mandatebook.Covered(diagonal(5).StrategyGroup) {
 		t.Fatal("fixture: a diagonal read as covered")
 	}
 	if b := srv.mandateBudgetGate(diagonal(5), strategyAddImpact(18, 5)); b == nil || b.Code != rpc.MandatePremiumBlockerCode {
@@ -67,7 +68,7 @@ func TestUncoveredStrategyAddMeetsThePremiumLimits(t *testing.T) {
 	hedge := srv.rulebookPolicy().HedgeSymbols[0]
 	puts := strategyAddTestDraft(hedge, "USD", 1, 2, 18, addLeg{addHedgeLongPut, "P", 500, "20270319", 1}, addLeg{addHedgeShortPut, "P", 450, "20270115", -1})
 	_, input, _, _ := srv.currentMandateVerdict()
-	if premium, why := strategyAddBoughtPremiumBase(puts.StrategyGroup, input); why != "" || !(premium > 0) {
+	if premium, why := mandatebook.BoughtPremiumBase(puts.StrategyGroup, input); why != "" || !(premium > 0) {
 		t.Fatalf("uncovered put combination on a hedge symbol: premium %v, %q; want a measured premium", premium, why)
 	}
 }

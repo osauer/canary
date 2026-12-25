@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/cashinterest"
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -160,14 +161,14 @@ func TestCurrencyLevelingUnknownInputsHold(t *testing.T) {
 // side, in the safe direction: a loan costs at least what its cash earns.
 func TestCurrencyLevelingRateStandIns(t *testing.T) {
 	in := testInput(-20000, 60000)
-	in.Rates["USD"] = Rate{Cash: new(0.033), CashThrough: "2026-10-05"}
+	in.Rates["USD"] = cashinterest.MeasuredRate{Cash: new(0.033), CashThrough: "2026-10-05"}
 	plan := PlanFor(testPolicy(), in)
 	c := statusOf(t, plan, "USD")
 	if c.LoanRate == nil || *c.LoanRate != 0.033 || !c.LoanRateBound || bundleFor(plan, "USD") == nil {
 		t.Fatalf("USD = %+v, want its cash rate standing in as the loan's floor and a conversion", c)
 	}
 	in = testInput(-20000, 60000)
-	in.Rates["EUR"] = Rate{Loan: new(0.034), LoanThrough: "2026-05-20"}
+	in.Rates["EUR"] = cashinterest.MeasuredRate{Loan: new(0.034), LoanThrough: "2026-05-20"}
 	plan = PlanFor(testPolicy(), in)
 	if c := statusOf(t, plan, "EUR"); c.CashRate == nil || *c.CashRate != 0.034 || !c.CashRateBound || c.CashRateThrough != "2026-05-20" {
 		t.Fatalf("EUR = %+v, want its loan rate standing in as its cash's ceiling", c)

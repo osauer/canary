@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
+	"github.com/osauer/canary/v5/internal/daemon/leveling"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -53,11 +55,11 @@ func (e *proposalEngine) proposalSessionAt(prop rpc.TradeProposal, at time.Time,
 		return bondline.SessionMarket, marketcal.Session{}, true, false
 	}
 	if prop.Bucket == rpc.TradeProposalBucketCurrencyLeveling && strings.EqualFold(prop.Contract.SecType, "CASH") {
-		session, known = idealproSessionAt(at)
-		return idealproSessionMarket, session, true, known
+		session, known = leveling.SessionAt(at)
+		return leveling.SessionMarket, session, true, known
 	}
 	market, hasMarket = quotes.SessionMarket(prop.Contract)
-	if isIndexFutureContract(prop.Contract) {
+	if bookdelta.IsIndexFutureContract(prop.Contract) {
 		// The future trades nearly around the clock, but the hedge and its
 		// close only in US regular hours (indexFutureSessionRefusal).
 		market, hasMarket = marketcal.MarketUSEquity, true

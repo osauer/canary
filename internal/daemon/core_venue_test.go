@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/core"
+	"github.com/osauer/canary/v5/internal/daemon/closeseries"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
-	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/strategymonth"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -132,7 +132,7 @@ func TestCoreHoldNamesTheRefusedRead(t *testing.T) {
 		return nil, ibkrlib.ErrIBKRUnavailable
 	}
 	srv.readMandateSeries(t.Context(), coreSeriesNeed(k), mandateTestNow.Add(time.Minute))
-	if err, at := srv.engines.mandateHistory.Failure(srv.closeAccess(), mandatebook.BindNeed(coreSeriesNeed(k)).Key); err != refusal.Error() || !at.Equal(mandateTestNow) {
+	if err, at := srv.engines.mandateHistory.Failure(srv.closeAccess(), closeseries.BindNeed(coreSeriesNeed(k)).Key); err != refusal.Error() || !at.Equal(mandateTestNow) {
 		t.Fatalf("after a down gateway: %q at %s", err, at)
 	}
 	dates := coreTestDatesOn(t, marketcal.MarketUKLSE)
@@ -147,7 +147,7 @@ func TestCoreHoldNamesTheRefusedRead(t *testing.T) {
 	if !srv.readMandateSeries(t.Context(), coreSeriesNeed(k), mandateTestNow.Add(2*time.Minute)) {
 		t.Fatal("the read did not succeed")
 	}
-	if err, _ := srv.engines.mandateHistory.Failure(srv.closeAccess(), mandatebook.BindNeed(coreSeriesNeed(k)).Key); err != "" {
+	if err, _ := srv.engines.mandateHistory.Failure(srv.closeAccess(), closeseries.BindNeed(coreSeriesNeed(k)).Key); err != "" {
 		t.Fatalf("a successful read left the refusal: %q", err)
 	}
 	if got := srv.mandateHistoryForNeed(t.Context(), coreSeriesNeed(k)); got == nil || got.Market != marketcal.MarketUKLSE {
@@ -195,7 +195,7 @@ func TestMandateMeasuresTheFundsLondonLineAsTheIndex(t *testing.T) {
 	}
 	// Without the core table the symbol is a single name.
 	plain, _ := mandateTestServer(t, testMandateConstitution())
-	if needs := plain.mandateHistoryNeedsWithRequests(t.Context(), pos, "EUR", mandateTestNow); !slices.ContainsFunc(needs, func(n mandatebook.SeriesNeed) bool { return n.Key == "u:IXSE" }) {
+	if needs := plain.mandateHistoryNeedsWithRequests(t.Context(), pos, "EUR", mandateTestNow); !slices.ContainsFunc(needs, func(n closeseries.Need) bool { return n.Key == "u:IXSE" }) {
 		t.Fatalf("without the core the line reads its own series: %+v", needs)
 	}
 	if mandate.IsBroadIndexLine("IXSE", "EUR", "") || !mandate.IsBroadIndexLine("IXSE", "EUR", core.ISIN) || mandate.ReturnsSeriesFor("IXSE", "EUR", core.ISIN) != mandate.IndexSymbol || mandate.ReturnsSeriesFor("IXSE", "GBP", core.ISIN) != "IXSE" {

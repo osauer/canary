@@ -14,9 +14,9 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/osauer/canary/v5/internal/daemon/cashinterest"
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/fxrates"
-	"github.com/osauer/canary/v5/internal/daemon/leveling"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -463,12 +463,12 @@ type cashPolicyBook struct {
 	// rates are the figures currency leveling measures for its own decision
 	// (currency_leveling_rates.go); they are labelled as measured and never
 	// shown as the rate.
-	rates        map[string]leveling.Rate
+	rates        map[string]cashinterest.MeasuredRate
 	ratesThrough string
 	ratesReason  string
-	// tiers are the broker's own rates (cashplan.InterestTiersFrom), as the
+	// tiers are the broker's own rates (cashinterest.TiersFrom), as the
 	// account read carries them; the currency rows show these.
-	tiers       []cashplan.InterestTierRow
+	tiers       []cashinterest.TierRow
 	tiersSeen   bool
 	tiersReason string
 	tiersReadAt time.Time
@@ -814,7 +814,7 @@ func cashPolicyCurrencyRows(p policyfiles.Protection, b cashPolicyBook, currenci
 		if cash, ok := b.cash[ccy]; ok {
 			row.Cash = new(cash)
 		}
-		rates := cashplan.InterestRatesFor(b.tiers, b.tiersSeen, b.tiersReason, ccy, row.Cash, b.tiersReadAt, b.at)
+		rates := cashinterest.RatesFor(b.tiers, b.tiersSeen, b.tiersReason, ccy, row.Cash, b.tiersReadAt, b.at)
 		row.LoanRate, row.LoanRateThrough, row.LoanRateReason, row.LoanRateLastValueDate = cashPolicyRateSide(rates.Debit)
 		row.CashRate, row.CashRateThrough, row.CashRateReason, row.CashRateLastValueDate = cashPolicyRateSide(rates.Credit)
 		through = max(through, row.LoanRateThrough, row.CashRateThrough)

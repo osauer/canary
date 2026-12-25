@@ -6,6 +6,7 @@ package leveling
 import (
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/cashinterest"
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -19,13 +20,13 @@ func testPolicy() *policyfiles.CurrencyLeveling {
 }
 
 // testRate is a currency measured on both sides through 2026-10-05.
-func testRate(loan, cash float64) Rate {
-	return Rate{Loan: new(loan), Cash: new(cash), LoanThrough: "2026-10-05", CashThrough: "2026-10-05"}
+func testRate(loan, cash float64) cashinterest.MeasuredRate {
+	return cashinterest.MeasuredRate{Loan: new(loan), Cash: new(cash), LoanThrough: "2026-10-05", CashThrough: "2026-10-05"}
 }
 
 // testRates are the illustrative rates of every synthetic currency.
-func testRates() map[string]Rate {
-	return map[string]Rate{
+func testRates() map[string]cashinterest.MeasuredRate {
+	return map[string]cashinterest.MeasuredRate{
 		"EUR": testRate(0.034, 0.014), "USD": testRate(0.051, 0.033), "CHF": testRate(0.015, 0),
 		"AUD": testRate(0.056, 0.036), "GBP": testRate(0.055, 0.035), "JPY": testRate(0.016, 0),
 	}

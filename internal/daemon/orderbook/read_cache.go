@@ -39,7 +39,7 @@ type OrderReadProjection struct {
 	LastEvent   string
 }
 
-// load is the journal folded as it stands now: the kept fold when no order
+// Load is the journal folded as it stands now: the kept fold when no order
 // event came since, that fold with the new events added, or a full fold.
 func (c *OrderReadCache) Load(journal *OrderJournalStore) (*OrderReadProjection, error) {
 	c.mu.Lock()

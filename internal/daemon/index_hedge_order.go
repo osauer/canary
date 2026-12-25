@@ -62,12 +62,6 @@ const hedgeOrderSource = "index_hedge"
 // hedgeRefreshAction is what the owner does about orders the hedge cannot read.
 const hedgeRefreshAction = "Refresh orders and preview the hedge again; nothing was sent."
 
-// isIndexFutureContract reports a Micro E-mini S&P 500 future in USD, the
-// one future Canary trades.
-func isIndexFutureContract(c rpc.ContractParams) bool {
-	return strings.EqualFold(strings.TrimSpace(c.SecType), "FUT") && normSym(c.Symbol) == bookdelta.IndexFutureSymbol && normCcy(c.Currency) == "USD"
-}
-
 // normalizePreviewFutureContract holds a future preview to an exact listed
 // contract: its ConID, month, exchange and multiplier.
 func normalizePreviewFutureContract(in rpc.ContractParams) (rpc.ContractParams, error) {
@@ -79,7 +73,7 @@ func normalizePreviewFutureContract(in rpc.ContractParams) (rpc.ContractParams, 
 		return rpc.ContractParams{}, errBadRequest("a future preview names its exact contract: con_id, expiry and its exchange")
 	case out.Multiplier <= 0:
 		return rpc.ContractParams{}, errBadRequest("a future preview carries the contract's multiplier")
-	case !isIndexFutureContract(out):
+	case !bookdelta.IsIndexFutureContract(out):
 		return rpc.ContractParams{}, errBadRequest("the only future Canary trades is the Micro E-mini S&P 500 (MES, USD) index hedge")
 	case in.Right != "" || in.Strike != 0:
 		return rpc.ContractParams{}, errBadRequest("a future preview carries no right or strike")
@@ -144,7 +138,7 @@ func indexFuturePreviewRefusal(p rpc.OrderPreviewParams, scope, action, orderTyp
 // passes is exempt from the notional cap (index_hedge_order.go's header
 // says what bounds it instead).
 func indexFutureOrderRule(limits risk.OrderLimitsInForce, draft rpc.OrderDraft, position rpc.OrderPositionImpact) error {
-	if !isIndexFutureContract(draft.Contract) || draft.StrategyGroup != nil {
+	if !bookdelta.IsIndexFutureContract(draft.Contract) || draft.StrategyGroup != nil {
 		return fmt.Errorf("the only future Canary trades is the Micro E-mini S&P 500 index hedge")
 	}
 	qty := float64(draft.Quantity)
@@ -484,7 +478,7 @@ func (h *hedgeCommitmentRead) addFuture(c rpc.ContractParams, action string, rem
 		}
 		return nil
 	}
-	if c.ConID <= 0 || !isIndexFutureContract(c) || c.Multiplier <= 0 {
+	if c.ConID <= 0 || !bookdelta.IsIndexFutureContract(c) || c.Multiplier <= 0 {
 		return fmt.Errorf("a Micro S&P commitment has incomplete contract identity")
 	}
 	if math.IsNaN(fill) || math.IsInf(fill, 0) || fill < 0 {
@@ -578,7 +572,7 @@ func (h *hedgePositions) add(c rpc.ContractParams, q float64) error {
 	if !strings.EqualFold(c.SecType, "FUT") || normSym(c.Symbol) != "MES" {
 		return nil
 	}
-	if c.ConID <= 0 || !isIndexFutureContract(c) || c.Multiplier <= 0 || math.IsNaN(q) || math.IsInf(q, 0) {
+	if c.ConID <= 0 || !bookdelta.IsIndexFutureContract(c) || c.Multiplier <= 0 || math.IsNaN(q) || math.IsInf(q, 0) {
 		return fmt.Errorf("held Micro S&P identity or quantity is unknown")
 	}
 	if _, ok := h.futures[c.ConID]; ok {

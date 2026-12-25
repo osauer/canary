@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -31,7 +32,7 @@ func proposalOrderPreviewParams(prop rpc.TradeProposal, qty, timeoutMs int) rpc.
 		// entry's sleeve (strategy_placement.go), never by contract alone.
 		params.RegisterEntry = prop.Core.Strategy
 	}
-	if isIndexFutureContract(prop.Contract) {
+	if bookdelta.IsIndexFutureContract(prop.Contract) {
 		// The reduction's close of the hedge: at the ask, the mirror of the
 		// sale at the bid, and the only way the future's path prices a limit.
 		params.Strategy, params.Allowance = rpc.OrderStrategyAllowanceLimit, &rpc.OrderAllowanceLimit{}

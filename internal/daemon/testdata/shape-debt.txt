@@ -29,21 +29,30 @@ bondsource -> bondline 1
 bondsource -> corestore 1
 bondsource -> pkg/ibkr 1
 bondsource -> stateio 1
+bookdelta -> pkg/ibkr 1
+bookdelta -> stateio 1
 briefrows -> bookdelta 1
 briefrows -> briefview 1
 briefrows -> earnings 1
 briefrows -> gammazero 1
 briefrows -> regimecore 1
+cashinterest -> policyfiles 1
+cashinterest -> reconcile 1
 cashplan -> bondline 1
 cashplan -> bondsource 1
 cashplan -> briefview 1
+cashplan -> cashinterest 1
 cashplan -> corestore 1
 cashplan -> ibkrpoll 1
 cashplan -> orderbook 1
 cashplan -> pkg/ibkr 1
 cashplan -> policyfiles 1
-cashplan -> reconcile 1
 cashplan -> stateio 1
+closeseries -> briefview 1
+closeseries -> corestore 1
+closeseries -> markettape 1
+closeseries -> pkg/ibkr 1
+closeseries -> stateio 1
 coreupgrade -> corestore 1
 coreupgrade -> stateio 1
 dailybars -> briefview 1
@@ -79,6 +88,7 @@ internal/breadth/spx -> corestore 1
 internal/cli -> policyfiles 1
 lendingmarket -> markettape 1
 leveling -> briefview 1
+leveling -> cashinterest 1
 leveling -> cashplan 1
 leveling -> fxrates 1
 leveling -> orderbook 1
@@ -86,14 +96,12 @@ leveling -> pkg/ibkr 1
 leveling -> policyfiles 1
 leveling -> stateio 1
 mandatebook -> bookdelta 1
-mandatebook -> briefview 1
-mandatebook -> corestore 1
 mandatebook -> holdings 1
-mandatebook -> markettape 1
-mandatebook -> pkg/ibkr 1
+mandatebook -> orderbook 1
 mandatebook -> riskcapital 1
 mandatebook -> ruledata 1
-mandatebook -> stateio 1
+mandatecut -> mandatebook 1
+mandatecut -> riskcapital 1
 marketevents -> alertshadow 1
 marketevents -> corestore 1
 marketevents -> ibkrpoll 1
@@ -137,6 +145,7 @@ setupmarkouts -> corestore 1
 setupmarkouts -> orderbook 1
 setupmarkouts -> quotes 1
 stateio -> corestore 1
+strategymonth -> closeseries 1
 strategymonth -> mandatebook 1
 strategymonth -> pkg/ibkr 1
 strategymonth -> stateio 1
@@ -146,8 +155,7 @@ strategymonth -> stateio 1
 [fanout]
 bondfacts 7
 cashplan 9
-leveling 6
-mandatebook 8
+leveling 7
 
 [misplaced]
 account_authority.go 176
@@ -161,24 +169,18 @@ cash_policy_edit.go 877
 cash_policy_handlers.go 178
 cash_policy_presets.go 177
 cash_policy_settings.go 773
-cash_sweep_orders.go 224
 chain.go 164
-core_rebalance.go 220
 coverage.go 241
-currency_leveling_orders.go 242
 daily_pnl_close_capture.go 170
 daily_pnl_health.go 183
 data_health.go 391
 data_health_collect.go 235
-delta_reduction.go 337
 edge_protection_context.go 171
 fill_quotes.go 697
 handlers.go 196
 handlers_account.go 223
-index_hedge_order.go 348
+index_hedge_order.go 345
 lending_market.go 176
-mandate_options_gate.go 258
-mandate_verdict.go 384
 market_data.go 195
 market_history_store.go 413
 market_read.go 476
@@ -203,8 +205,6 @@ portfolio_plan.go 220
 proposal_automatic.go 369
 proposal_automatic_submit.go 229
 proposal_budget.go 999
-proposal_cash_sweep.go 223
-proposal_currency_leveling_bundle.go 172
 proposal_generate.go 1126
 proposal_opportunity_store.go 523
 proposal_outcomes.go 281
@@ -234,8 +234,6 @@ rulebook_regime_stage.go 209
 setup_coverage.go 293
 setup_profiles.go 231
 stock_add.go 339
-strategy_add.go 312
-strategy_orders.go 259
 subs.go 472
 
 [global]
@@ -348,7 +346,7 @@ SymbolStateV3 in earnings/cache.go 1
 UpgradeRequiredError in corestore/types.go 1
 
 [total]
-lines that need nothing of Server 41032
+lines that need nothing of Server 40561
 methods of Server and functions that take it 1753
 
 [lock]
@@ -382,6 +380,7 @@ brokerWriteRuntime.brokerWriteMu -> cashLedgerAuthority.mu 1
 brokerWriteRuntime.brokerWriteMu -> cashSweepBillUnitLatch.mu 1
 brokerWriteRuntime.brokerWriteMu -> cashSweepBonds.mu 1
 brokerWriteRuntime.brokerWriteMu -> cashplan.FeeMemory.mu 1
+brokerWriteRuntime.brokerWriteMu -> closeseries.Store.mu 1
 brokerWriteRuntime.brokerWriteMu -> coreTargetStore.mu 1
 brokerWriteRuntime.brokerWriteMu -> corestore.Store.healthMu 1
 brokerWriteRuntime.brokerWriteMu -> corestore.Store.writeMu 1
@@ -401,7 +400,6 @@ brokerWriteRuntime.brokerWriteMu -> gatewayRuntime.reviewedTerminalMu 1
 brokerWriteRuntime.brokerWriteMu -> gatewaySetupStore.mu 1
 brokerWriteRuntime.brokerWriteMu -> mandateEpisodeClock.mu 1
 brokerWriteRuntime.brokerWriteMu -> mandateVerdictCache.mu 1
-brokerWriteRuntime.brokerWriteMu -> mandatebook.CloseStore.mu 1
 brokerWriteRuntime.brokerWriteMu -> marketCacheRuntime.minTickMu 1
 brokerWriteRuntime.brokerWriteMu -> marketevents.Cache.borrowFeeFallbackMu 1
 brokerWriteRuntime.brokerWriteMu -> marketevents.Cache.mu 1
@@ -519,6 +517,8 @@ cashSweepBonds.mu -> bondfacts.YieldRecords.mu 1
 cashSweepBonds.mu -> corestore.Store.healthMu 1
 cashplan.FeeMemory.mu -> corestore.Store.healthMu 1
 cashplan.FeeMemory.mu -> corestore.Store.writeMu 1
+closeseries.Store.mu -> corestore.Store.healthMu 1
+closeseries.Store.mu -> corestore.Store.writeMu 1
 coreTargetStore.mu -> corestore.Store.healthMu 1
 coreTargetStore.mu -> corestore.Store.writeMu 1
 corestore.Store.writeMu -> corestore.Store.healthMu 1
@@ -567,8 +567,6 @@ mandateEpisodeClock.mu -> rulesRuntime.rulesRegimeStageMu 1
 mandateStatusClock.mu -> corestore.Store.healthMu 1
 mandateStatusClock.mu -> corestore.Store.writeMu 1
 mandateStatusClock.mu -> riskcapital.Store.mu 1
-mandatebook.CloseStore.mu -> corestore.Store.healthMu 1
-mandatebook.CloseStore.mu -> corestore.Store.writeMu 1
 marketDataCache.storeMu -> Server.mu 1
 marketDataCache.storeMu -> corestore.Store.healthMu 1
 marketDataCache.storeMu -> corestore.Store.writeMu 1
@@ -671,5 +669,15 @@ global: canonicalSchemaManifests in corestore/schema.go 1 # a memo of a pure fun
 global: regimeTreasuryHTTPClient in regimecore/sources.go 1 # only a test replaces it, through testseams.go
 global: testFastSync in corestore/store.go 1 # only a test binary can set it
 global: treasuryBillRatesXMLURL in regimecore/sources.go 1 # only a test replaces it, through testseams.go
+misplaced: cash_sweep_orders.go 230 # what a bill order may be: its terms, the typed exception, the caps and the unit check, beside the sends they hold
+misplaced: core_rebalance.go 230 # turns a month's plan into a proposal and holds its preview to the row's exception
+misplaced: currency_leveling_orders.go 220 # what a conversion may be: its terms, its limit price and the typed exception
+misplaced: delta_reduction.go 240 # decides whether an exit passes the order caps; the measuring is in bookdelta
+misplaced: mandate_options_gate.go 265 # refuses an option buy past the premium limits; each step of its count is a refusal
+misplaced: mandate_verdict.go 170 # refuses an order the mandate has no room for; the pricing is in mandatebook
+misplaced: proposal_cash_sweep.go 230 # turns the cash plan into a proposal and hands the plan its inputs
+misplaced: proposal_currency_leveling_bundle.go 180 # the exact terms one approval signs, and what became of each conversion
 misplaced: server_state.go 700 # the fields of Server in named groups; they are Server
 misplaced: server_test_seams.go 180 # the one place that holds every test hook of Server
+misplaced: strategy_add.go 180 # what a combination may be when it opens or adds, beside its preview
+misplaced: strategy_orders.go 265 # prices a combination's preview and ties what is held to what Canary placed

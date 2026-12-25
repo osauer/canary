@@ -59,12 +59,12 @@ func TestCashSweepGermanRequestBoundCandidateAndReview(t *testing.T) {
 	if terms.ResolutionSource != cashplan.ResolutionRequestBound || terms.ISIN != synthDEBill {
 		t.Fatalf("preview lacks query binding: %+v", terms)
 	}
-	if err := cashplan.CheckGermanBill(context.Background(), src, []ibkrlib.BondContractDetails{line}, line, *terms, now); err != nil {
+	if err := checkReviewedGermanBill(context.Background(), src, []ibkrlib.BondContractDetails{line}, line, *terms, now); err != nil {
 		t.Fatal(err)
 	}
 	changed := *terms
 	changed.Maturity = src.issuer.MaturityDate.AddDate(0, 0, 1).Format(time.DateOnly)
-	if err := cashplan.CheckGermanBill(context.Background(), src, []ibkrlib.BondContractDetails{line}, line, changed, now); err == nil {
+	if err := checkReviewedGermanBill(context.Background(), src, []ibkrlib.BondContractDetails{line}, line, changed, now); err == nil {
 		t.Fatal("changed date reused review")
 	}
 	revision := func(p rpc.TradeProposal) string {
@@ -114,7 +114,7 @@ func TestCashSweepHeldGermanExactAllowlistBinding(t *testing.T) {
 	if terms.ResolutionSource != cashplan.ResolutionRequestBound || terms.ISIN != synthDEBill || terms.Maturity != position.Maturity {
 		t.Fatalf("held EUR preview lost exact binding: %+v", terms)
 	}
-	if err := cashplan.CheckGermanBill(context.Background(), src, []ibkrlib.BondContractDetails{line}, line, *terms, now); err != nil {
+	if err := checkReviewedGermanBill(context.Background(), src, []ibkrlib.BondContractDetails{line}, line, *terms, now); err != nil {
 		t.Fatal(err)
 	}
 	for name, change := range map[string]func(*fakeGermanBillSource, *policyfiles.SweepCurrency){

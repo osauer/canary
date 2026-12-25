@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -734,14 +735,14 @@ func currentKnownStrategyUnits(known rpc.StrategyOrderDraft, quantities map[int]
 }
 
 // currentKnownVerticalUnits reads a recorded debit vertical (one bought and
-// one sold option, 1:1, the sold one capped by the bought: strategyAddCovered)
+// one sold option, 1:1, the sold one capped by the bought: mandatebook.Covered)
 // by its sold leg: its units are the contracts sold, and the bought leg must
 // hold at least as many, any more being a line of its own (an open over a
 // held contract, a contract bought later alone). A sold leg the bought one
 // no longer covers is for review; with none sold the spread is closed. ok is
 // false for every other record.
 func currentKnownVerticalUnits(known rpc.StrategyOrderDraft, quantities map[int]float64) (int, []rpc.PositionStrategyLeg, int, bool) {
-	if len(known.Legs) != 2 || !strategyAddCovered(&known) {
+	if len(known.Legs) != 2 || !mandatebook.Covered(&known) {
 		return 0, nil, 0, false
 	}
 	var long, short rpc.StrategyOrderLeg

@@ -32,7 +32,7 @@ func TestIndexHedgeToNeutralPassesTheDrawdownBrakeAndPastItDoesNot(t *testing.T)
 	if in == nil {
 		t.Fatal(why)
 	}
-	leg, ok := mandateOrderLeg(draft, in)
+	leg, ok := mandatebook.OrderLeg(draft, in)
 	if !ok {
 		t.Fatal("fixture hedge unpriced")
 	}

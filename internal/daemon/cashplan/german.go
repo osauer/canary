@@ -25,10 +25,10 @@ type GermanBillSource interface {
 	GermanBill(ctx context.Context, isin string, now time.Time) (bill bondsource.GermanBill, at time.Time, err error)
 }
 
-// germanCandidate binds an exact issuer factsheet to the single
+// GermanCandidate binds an exact issuer factsheet to the single
 // contract returned by the allowlisted ISIN query. IBCID is only the broker's
 // contract identifier; it never becomes issuer identity or held-position proof.
-func germanCandidate(ctx context.Context, src GermanBillSource, lines []ibkrlib.BondContractDetails, line ibkrlib.BondContractDetails, isin string, now time.Time) (BillCandidate, error) {
+func GermanCandidate(ctx context.Context, src GermanBillSource, lines []ibkrlib.BondContractDetails, line ibkrlib.BondContractDetails, isin string, now time.Time) (BillCandidate, error) {
 	fail := func(reason string) (BillCandidate, error) {
 		return BillCandidate{}, fmt.Errorf("%s", reason)
 	}
@@ -74,20 +74,6 @@ func germanCandidate(ctx context.Context, src GermanBillSource, lines []ibkrlib.
 		MaturitySource: rpc.CashSweepMaturitySourceGermanIssuer, PublicFetchedAt: issuer.FetchedAt.UTC(), ResolutionSource: ResolutionRequestBound, line: &line}, nil
 }
 
-// CheckGermanBill repeats the exact ISIN lookup on the preview's
-// own broker session before accepting its request-bound ConID. No old lookup
-// can substitute for this proof, and held positions cannot call this admission.
-func CheckGermanBill(ctx context.Context, src GermanBillSource, lines []ibkrlib.BondContractDetails, line ibkrlib.BondContractDetails, terms rpc.OrderBondTerms, now time.Time) error {
-	candidate, err := germanCandidate(ctx, src, lines, line, terms.ISIN, now)
-	if err != nil {
-		return err
-	}
-	if candidate.Maturity.Format(time.DateOnly) != terms.Maturity || terms.Instrument != policyfiles.SweepDEBubill || terms.MaturitySource != rpc.CashSweepMaturitySourceGermanIssuer {
-		return fmt.Errorf("the German bill's reviewed issuer maturity or instrument changed")
-	}
-	return nil
-}
-
 // HeldGermanBill accepts one fresh allowlisted ISIN mapping, never
 // an IBCID label. An unresolved competing query or two aliases remain unknown.
 func HeldGermanBill(ctx context.Context, src BillSource, issuerSrc GermanBillSource, cfg policyfiles.SweepCurrency, conID int, now time.Time) (BillCandidate, error) {
@@ -108,7 +94,7 @@ func HeldGermanBill(ctx context.Context, src BillSource, issuerSrc GermanBillSou
 		if line.ConID != conID {
 			continue
 		}
-		candidate, err := germanCandidate(ctx, issuerSrc, lines, line, isin, now)
+		candidate, err := GermanCandidate(ctx, issuerSrc, lines, line, isin, now)
 		if err != nil {
 			return BillCandidate{}, err
 		}
@@ -128,8 +114,12 @@ func HeldGermanBill(ctx context.Context, src BillSource, issuerSrc GermanBillSou
 	if err != nil {
 		return BillCandidate{}, err
 	}
-	if err := CheckGermanBill(ctx, issuerSrc, lines, line, rpc.OrderBondTerms{Instrument: policyfiles.SweepDEBubill, ISIN: match.ID, Maturity: match.Maturity.Format(time.DateOnly), MaturitySource: rpc.CashSweepMaturitySourceGermanIssuer}, now); err != nil {
+	again, err := GermanCandidate(ctx, issuerSrc, lines, line, match.ID, now)
+	if err != nil {
 		return BillCandidate{}, err
+	}
+	if !again.Maturity.Equal(match.Maturity) {
+		return BillCandidate{}, fmt.Errorf("the German bill's reviewed issuer maturity or instrument changed")
 	}
 	return match, nil
 }
