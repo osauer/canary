@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package edgebars
+package decisionreview
 
 import (
 	"encoding/json"
@@ -13,20 +13,20 @@ import (
 
 func TestEdgeBarCacheMigratesV1WithoutInventingContractProof(t *testing.T) {
 	now := time.Date(2026, time.August, 27, 12, 0, 0, 0, time.UTC)
-	legacy := Cache{
+	legacy := EdgeCloses{
 		Version: 1, LastFullRevalidation: now.Add(-time.Hour),
-		Contracts: map[string]Series{"1": {ConID: 1, FetchedAt: now.Add(-time.Hour)}},
+		Contracts: map[string]edgeSeries{"1": {ConID: 1, FetchedAt: now.Add(-time.Hour)}},
 	}
 	raw, err := json.Marshal(legacy)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cache, err := Decode(raw)
+	cache, err := DecodeEdgeCloses(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
 	series := cache.Contracts["1"]
-	if cache.Version != cacheVersion || !series.FullRevalidatedAt.IsZero() || cache.MarketContext == nil {
+	if cache.Version != edgeClosesVersion || !series.FullRevalidatedAt.IsZero() || cache.MarketContext == nil {
 		t.Fatalf("migrated cache invented contract proof: %+v", cache)
 	}
 	lookback, fetch := refreshPlan(now, false, series)
@@ -42,14 +42,14 @@ func TestEdgeBarCacheMigratesV1WithoutInventingContractProof(t *testing.T) {
 // analysis.
 func TestEdgeBarCacheKeepsOptionClosesAcrossAScopeSwitch(t *testing.T) {
 	day := time.Date(2026, 3, 2, 0, 0, 0, 0, time.UTC)
-	live := Cache{Version: cacheVersion, ScopeFingerprint: "live", LastFullRevalidation: day,
-		Contracts: map[string]Series{
+	live := EdgeCloses{Version: edgeClosesVersion, ScopeFingerprint: "live", LastFullRevalidation: day,
+		Contracts: map[string]edgeSeries{
 			"1": {ConID: 1, Symbol: "SYNX", Bars: []edgecore.DailyBar{{ConID: 1, Day: day, Close: 100}}},
 			"2": {ConID: 2, Option: true, Bars: []edgecore.DailyBar{{ConID: 2, Day: day, Close: 2.4}}},
 		},
-		MarketContext: map[string]Series{"SPY": {Symbol: "SPY"}}}
+		MarketContext: map[string]edgeSeries{"SPY": {Symbol: "SPY"}}}
 
-	paper := ForScope(live, "paper")
+	paper := EdgeClosesForScope(live, "paper")
 	if paper.ScopeFingerprint != "paper" || len(paper.Contracts) != 0 || len(paper.MarketContext) != 0 || !paper.LastFullRevalidation.IsZero() {
 		t.Fatalf("the other scope did not start afresh: %+v", paper)
 	}
@@ -57,14 +57,14 @@ func TestEdgeBarCacheKeepsOptionClosesAcrossAScopeSwitch(t *testing.T) {
 		t.Fatalf("the option's closes were not set aside: %+v", paper.Parked)
 	}
 
-	back := ForScope(paper, "live")
+	back := EdgeClosesForScope(paper, "live")
 	if got := back.Contracts["2"]; len(back.Contracts) != 1 || !got.Option || got.Bars[0].Close != 2.4 {
 		t.Fatalf("the option's closes did not come back: %+v", back.Contracts)
 	}
 	if len(back.Parked["live"]) != 0 {
 		t.Fatalf("restored closes are still set aside: %+v", back.Parked)
 	}
-	if same := ForScope(live, "live"); len(same.Contracts) != 2 || len(same.Parked) != 0 {
+	if same := EdgeClosesForScope(live, "live"); len(same.Contracts) != 2 || len(same.Parked) != 0 {
 		t.Fatalf("an unchanged scope lost or parked series: %+v", same)
 	}
 }

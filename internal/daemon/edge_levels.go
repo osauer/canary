@@ -19,7 +19,7 @@ import (
 	"github.com/osauer/canary/v5/internal/broker"
 	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
-	"github.com/osauer/canary/v5/internal/daemon/levelreplay"
+	"github.com/osauer/canary/v5/internal/daemon/decisionreview"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -147,7 +147,7 @@ func (s *Server) handleEdgeLevels(ctx context.Context, req *rpc.Request) (*rpc.E
 	if err != nil {
 		return nil, errBadRequest(err.Error())
 	}
-	result := &rpc.EdgeLevelsResult{SchemaVersion: rpc.EdgeLevelsSchemaVersion, State: rpc.EdgeStateCurrent, NotExecution: true, Method: levelreplay.Method(),
+	result := &rpc.EdgeLevelsResult{SchemaVersion: rpc.EdgeLevelsSchemaVersion, State: rpc.EdgeStateCurrent, NotExecution: true, Method: decisionreview.LevelMethod(),
 		Looks: []rpc.EdgeLevelsLook{}}
 	stateOnly := func(state, reason string) *rpc.EdgeLevelsResult {
 		result.State, result.Reason = state, reason
@@ -161,12 +161,12 @@ func (s *Server) handleEdgeLevels(ctx context.Context, req *rpc.Request) (*rpc.E
 		return stateOnly(none.state, none.reason), nil
 	}
 	now := s.edgeNow()
-	sessions := levelreplay.Sessions(params, now)
+	sessions := decisionreview.LevelSessions(params, now)
 	history := &levelDailyHistory{server: s, now: now}
 	sample, excluded := edgecore.LevelReplaySample(statements, sessions, levelIsIndex)
 	recorded := false
 	if params.EverySession {
-		result.EverySession, result.Method.Sample = true, levelreplay.SampleEverySession
+		result.EverySession, result.Method.Sample = true, decisionreview.LevelSampleEverySession
 		var ok bool
 		if sample, recorded, ok = s.levelEverySessionSample(ctx, params, statements, sessions, history); !ok {
 			return stateOnly(rpc.EdgeStateBackfilling, "index_history_pending"), nil
@@ -183,7 +183,7 @@ func (s *Server) handleEdgeLevels(ctx context.Context, req *rpc.Request) (*rpc.E
 		bySymbol[d.Symbol] = append(bySymbol[d.Symbol], d)
 	}
 	symbols := slices.Sorted(maps.Keys(bySymbol))
-	history.requested = replayHistoryRange(nil, levelreplay.ParseDay(sample[0].Session.Date), now)
+	history.requested = replayHistoryRange(nil, decisionreview.ParseDay(sample[0].Session.Date), now)
 	dailyRead := func(symbol string) (*replayRead, bool) {
 		days := bySymbol[symbol]
 		return history.span(ctx, symbol, days[0].Session.Date, days[len(days)-1].Session.Date)
@@ -221,7 +221,7 @@ func (s *Server) handleEdgeLevels(ctx context.Context, req *rpc.Request) (*rpc.E
 	if !params.EverySession {
 		// The calls he held, their recorded prices and his own trades: the
 		// replay in money. An every-session run has no held calls to price.
-		first, last := levelreplay.ParseDay(sample[0].Session.Prior), levelreplay.ParseDay(sample[len(sample)-1].Session.Date).AddDate(0, 0, 3*levelHorizonSessions)
+		first, last := decisionreview.ParseDay(sample[0].Session.Prior), decisionreview.ParseDay(sample[len(sample)-1].Session.Date).AddDate(0, 0, 3*levelHorizonSessions)
 		book, err := edgecore.NewLevelOptionBook(statements, s.replayChainMarks(ctx, symbols, first, last))
 		if err != nil {
 			return nil, fmt.Errorf("level option book: %w", err)
@@ -232,7 +232,7 @@ func (s *Server) handleEdgeLevels(ctx context.Context, req *rpc.Request) (*rpc.E
 	in.Days, result.Pending = days.of(sample, recorded, in.Index, common)
 	for _, minutes := range rpc.EdgeLevelsLookMinutes {
 		in.LookMinutes = minutes
-		look := levelreplay.Look(in, common)
+		look := decisionreview.LevelLook(in, common)
 		for _, d := range look.Days {
 			if result.From == "" || d.Session < result.From {
 				result.From = d.Session
@@ -272,13 +272,13 @@ type levelDailyHistory struct {
 // and whether they cover them; a name they do not cover is read in the
 // background fill.
 func (h *levelDailyHistory) span(ctx context.Context, symbol, firstSession, lastSession string) (*replayRead, bool) {
-	first := levelreplay.ParseDay(firstSession).AddDate(0, 0, -levelDailyLeadDays)
-	last := levelreplay.ParseDay(lastSession).AddDate(0, 0, 10)
+	first := decisionreview.ParseDay(firstSession).AddDate(0, 0, -levelDailyLeadDays)
+	last := decisionreview.ParseDay(lastSession).AddDate(0, 0, 10)
 	if yesterday := h.now.AddDate(0, 0, -1); last.After(yesterday) {
 		last = yesterday
 	}
 	read := h.server.replayHistoryHeld(ctx, edgecore.ExitReplayUnderlying{Symbol: symbol, Currency: "USD", First: first, Last: last}, h.requested)
-	return read, read.note.Reason != "" || edgecore.ExitReplayHistoryCovers(levelreplay.Ranged(read.merged), first, last)
+	return read, read.note.Reason != "" || edgecore.ExitReplayHistoryCovers(decisionreview.RangedBars(read.merged), first, last)
 }
 
 // levelEverySessionSample is every name of the whole held sample on every
@@ -287,14 +287,14 @@ func (h *levelDailyHistory) span(ctx context.Context, symbol, firstSession, last
 // reports. It reports false while that index history is still pending.
 func (s *Server) levelEverySessionSample(ctx context.Context, params rpc.EdgeLevelsParams, statements []flexstmt.Statement, sessions []edgecore.LevelSession, history *levelDailyHistory) (sample []edgecore.LevelStockDay, recorded, ok bool) {
 	now := history.now
-	held, _ := edgecore.LevelReplaySample(statements, levelreplay.Sessions(rpc.EdgeLevelsParams{}, now), levelIsIndex)
+	held, _ := edgecore.LevelReplaySample(statements, decisionreview.LevelSessions(rpc.EdgeLevelsParams{}, now), levelIsIndex)
 	names := map[string]bool{}
 	for _, d := range held {
 		names[d.Symbol] = true
 	}
-	if to := cmp.Or(params.To, now.Format(time.DateOnly)); levelreplay.BeforeCalendar(params.From, now) {
+	if to := cmp.Or(params.To, now.Format(time.DateOnly)); decisionreview.LevelBeforeCalendar(params.From, now) {
 		recorded = true
-		history.requested = replayHistoryRange(nil, levelreplay.ParseDay(params.From), now)
+		history.requested = replayHistoryRange(nil, decisionreview.ParseDay(params.From), now)
 		read, ok := history.span(ctx, levelIndexSymbol, params.From, to)
 		if !ok {
 			s.awaitLevelFill(ctx, []*replayRead{read}, nil)
@@ -302,7 +302,7 @@ func (s *Server) levelEverySessionSample(ctx context.Context, params rpc.EdgeLev
 				return nil, true, false
 			}
 		}
-		sessions = levelreplay.RecordedSessions(levelreplay.Ranged(read.merged), params.From, to, now)
+		sessions = decisionreview.LevelRecordedSessions(decisionreview.RangedBars(read.merged), params.From, to, now)
 	}
 	return edgecore.LevelEverySession(slices.Sorted(maps.Keys(names)), sessions), recorded, true
 }
@@ -345,7 +345,7 @@ type levelReplayDays struct {
 func (l levelReplayDays) of(sample []edgecore.LevelStockDay, recorded bool, index map[string][]edgecore.LevelBar, excluded map[string]int) (days []edgecore.LevelDayInput, pending int) {
 	for _, d := range sample {
 		if recorded {
-			d.Session = levelreplay.RecordedClose(d.Session, index[d.Session.Date])
+			d.Session = decisionreview.LevelRecordedClose(d.Session, index[d.Session.Date])
 		}
 		bars, ok := l.held[d.Symbol][d.Session.Date]
 		if !ok && l.barsFailed(d.Symbol) {

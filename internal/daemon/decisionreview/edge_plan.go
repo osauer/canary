@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package edgebars
+package decisionreview
 
 import (
 	"time"
@@ -27,7 +27,7 @@ const (
 // refreshPlan keeps full-history authority at contract granularity.
 // A recent global cache refresh cannot prove a contract that appeared only
 // after a corrected or expanded statement query received the 400-day seed.
-func refreshPlan(now time.Time, globalFullDue bool, series Series) (lookback int, fetch bool) {
+func refreshPlan(now time.Time, globalFullDue bool, series edgeSeries) (lookback int, fetch bool) {
 	seriesFullDue := series.FullRevalidatedAt.IsZero() || now.Sub(series.FullRevalidatedAt) >= FullRevalidateAfter
 	if !globalFullDue && !seriesFullDue && !series.FetchedAt.IsZero() && now.Sub(series.FetchedAt) < dailyRefreshAfter {
 		return 0, false
@@ -64,14 +64,14 @@ func NextOptionCloseRead(now time.Time) time.Time {
 // optionCloseDue reports an option series last read before the latest US
 // close: that session's close is not in it yet. The 18-hour refresh alone
 // let a contract's last sessions pass unread before it expired.
-func optionCloseDue(now time.Time, series Series) bool {
+func optionCloseDue(now time.Time, series edgeSeries) bool {
 	return !series.FetchedAt.IsZero() && series.FetchedAt.Before(lastOptionCloseRead(now))
 }
 
 // fetchDueAfterFailure holds back an option whose last ask failed less
 // than optionRetryAfter ago. A stock is never held back: its failure
 // reads as backfilling and is retried by the rebuild that follows.
-func fetchDueAfterFailure(now time.Time, spec Contract, series Series) bool {
+func fetchDueAfterFailure(now time.Time, spec Contract, series edgeSeries) bool {
 	return !spec.Option || series.FailedAt.IsZero() || series.FailedRead != optionReadVersion || now.Sub(series.FailedAt) >= optionRetryAfter
 }
 
@@ -91,7 +91,7 @@ const (
 // still alive gets the sessions the older read could not reach. A series
 // last read before the latest US close is read again. A routine refresh
 // asks for one request's worth.
-func optionRefreshPlan(now time.Time, lookback int, fetch bool, series Series) (int, bool) {
+func optionRefreshPlan(now time.Time, lookback int, fetch bool, series edgeSeries) (int, bool) {
 	if !series.FetchedAt.IsZero() && series.Read != optionReadVersion {
 		return FullLookbackDays, true
 	}

@@ -13,12 +13,12 @@ alertshadow -> earnings 1
 alertshadow -> stateio 1
 coreupgrade -> corestore 1
 coreupgrade -> stateio 1
+decisionreview -> briefview 1
+decisionreview -> flexstatements 1
+decisionreview -> pkg/ibkr 1
+decisionreview -> regimecore 1
 earnings -> corestore 1
 earnings -> stateio 1
-edgebars -> flexstatements 1
-edgebars -> pkg/ibkr 1
-edgebars -> regimecore 1
-edgeview -> briefview 1
 flexstatements -> corestore 1
 flexstatements -> stateio 1
 fxcontrib -> corestore 1
@@ -53,8 +53,6 @@ regimecore -> stateio 1
 riskcapital -> corestore 1
 riskcapital -> pkg/ibkr 1
 riskcapital -> stateio 1
-scorebars -> edgebars 1
-scorebars -> pkg/ibkr 1
 stateio -> corestore 1
 
 [doc]

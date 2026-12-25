@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package levelreplay
+package decisionreview
 
 import (
 	"testing"
@@ -20,7 +20,7 @@ func TestLevelRangedCoverageIgnoresCloseOnlyBars(t *testing.T) {
 	bars := []edgecore.UnderlyingBar{day("2026-01-02", 0), day("2026-03-02", 0), day("2026-06-01", 96), day("2026-09-01", 96)}
 	first, _ := time.Parse(time.DateOnly, "2026-01-02")
 	last, _ := time.Parse(time.DateOnly, "2026-09-01")
-	if !edgecore.ExitReplayHistoryCovers(bars, first, last) || edgecore.ExitReplayHistoryCovers(Ranged(bars), first, last) {
+	if !edgecore.ExitReplayHistoryCovers(bars, first, last) || edgecore.ExitReplayHistoryCovers(RangedBars(bars), first, last) {
 		t.Fatal("close-only bars must not count as the ranged history the rule reads")
 	}
 }
@@ -32,7 +32,7 @@ func TestLevelRecordedSessionsAreTheIndexBarsAndEndWhereItStoppedTrading(t *test
 	}
 	now := time.Date(2026, time.September, 30, 12, 0, 0, 0, time.UTC)
 	// No bar on the 24th (a holiday): the 25th follows the 23rd.
-	sessions := RecordedSessions([]edgecore.UnderlyingBar{bar("2022-11-22"), bar("2022-11-23"), bar("2022-11-25"), bar("2022-11-28")}, "2022-11-23", "2022-11-25", now)
+	sessions := LevelRecordedSessions([]edgecore.UnderlyingBar{bar("2022-11-22"), bar("2022-11-23"), bar("2022-11-25"), bar("2022-11-28")}, "2022-11-23", "2022-11-25", now)
 	if len(sessions) != 2 || sessions[1].Date != "2022-11-25" || sessions[1].Prior != "2022-11-23" || sessions[0].Prior != "2022-11-22" {
 		t.Fatalf("sessions = %+v", sessions)
 	}
@@ -44,11 +44,11 @@ func TestLevelRecordedSessionsAreTheIndexBarsAndEndWhereItStoppedTrading(t *test
 	for at := sessions[1].Open; at.Before(sessions[1].Open.Add(3*time.Hour + 30*time.Minute)); at = at.Add(5 * time.Minute) {
 		index = append(index, edgecore.LevelBar{Start: at, Open: 95, High: 95, Low: 95, Close: 95})
 	}
-	short := RecordedClose(sessions[1], index)
+	short := LevelRecordedClose(sessions[1], index)
 	if !short.Short || short.Close.Sub(short.Open) != 3*time.Hour+30*time.Minute {
 		t.Fatalf("early close = %+v", short)
 	}
-	if full := RecordedClose(sessions[0], nil); full.Short || !full.Close.Equal(sessions[0].Close) {
+	if full := LevelRecordedClose(sessions[0], nil); full.Short || !full.Close.Equal(sessions[0].Close) {
 		t.Fatalf("a session without index bars changed: %+v", full)
 	}
 }

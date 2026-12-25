@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package edgebars
+package decisionreview
 
 import (
 	"slices"
@@ -24,9 +24,9 @@ type Contract struct {
 	Option bool
 }
 
-// Contracts lists the stocks traded since from and the options among them
+// TradedContracts lists the stocks traded since from and the options among them
 // that are still alive at now, by contract id.
-func Contracts(statements []flexstmt.Statement, from, now time.Time) []Contract {
+func TradedContracts(statements []flexstmt.Statement, from, now time.Time) []Contract {
 	byConID := map[int64]Contract{}
 	expiry := map[int64]string{}
 	for _, statement := range statements {

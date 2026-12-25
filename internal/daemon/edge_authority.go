@@ -15,8 +15,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
-	"github.com/osauer/canary/v5/internal/daemon/edgebars"
-	"github.com/osauer/canary/v5/internal/daemon/edgeview"
+	"github.com/osauer/canary/v5/internal/daemon/decisionreview"
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
@@ -88,7 +87,7 @@ func (s *Server) startEdgeWorker(ctx context.Context) {
 			// A live option's close is read after each US close: the
 			// broker deletes the series at expiry, so the expiry-day
 			// close has one evening to be read in.
-			afterClose := time.NewTimer(time.Until(edgebars.NextOptionCloseRead(s.edgeNow())))
+			afterClose := time.NewTimer(time.Until(decisionreview.NextOptionCloseRead(s.edgeNow())))
 			select {
 			case <-ctx.Done():
 				afterClose.Stop()
@@ -201,16 +200,16 @@ func (s *Server) rebuildEdgePublication(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	cache = edgebars.ForScope(cache, scopeFingerprint)
-	contracts := edgebars.Contracts(statements, s.edgeNow().AddDate(0, 0, -edgebars.FullLookbackDays), s.edgeNow())
+	cache = decisionreview.EdgeClosesForScope(cache, scopeFingerprint)
+	contracts := decisionreview.TradedContracts(statements, s.edgeNow().AddDate(0, 0, -decisionreview.FullLookbackDays), s.edgeNow())
 	now := s.edgeNow()
-	full := cache.LastFullRevalidation.IsZero() || now.Sub(cache.LastFullRevalidation) >= edgebars.FullRevalidateAfter
-	fetchFailures, options, err := edgebars.RefreshContracts(ctx, cache, contracts, now, full, s.fetchEdgeBars, s.saveEdgeBarCache)
+	full := cache.LastFullRevalidation.IsZero() || now.Sub(cache.LastFullRevalidation) >= decisionreview.FullRevalidateAfter
+	fetchFailures, options, err := decisionreview.RefreshContracts(ctx, cache, contracts, now, full, s.fetchEdgeBars, s.saveEdgeBarCache)
 	if err != nil {
 		return err
 	}
 	s.reportEdgeOptionReads(options)
-	if err := edgebars.RefreshMarketContext(ctx, cache, now, full, s.fetchEdgeMarketBars, s.saveEdgeBarCache); err != nil {
+	if err := decisionreview.RefreshMarketContext(ctx, cache, now, full, s.fetchEdgeMarketBars, s.saveEdgeBarCache); err != nil {
 		return err
 	}
 	if full && fetchFailures == 0 {
@@ -222,7 +221,7 @@ func (s *Server) rebuildEdgePublication(ctx context.Context) error {
 
 	localEvents, localProposals, localFingerprint := s.edgeProtectionEvidence(ctx, scope)
 	protectionRecords := matchEdgeProtectionRecords(scope, statements, localEvents, localProposals)
-	windows, err := edgebars.AnalyzeWindows(statements, cache, protectionRecords)
+	windows, err := decisionreview.AnalyzeEdgeWindows(statements, cache, protectionRecords)
 	if err != nil {
 		return err
 	}
@@ -285,7 +284,7 @@ func (s *Server) degradeChangedEdgePublication(ctx context.Context, scopeFingerp
 // read that looks broken (the first asks all failed, none answered) warns,
 // once per distinct reason; every failure's reason is also kept on its series.
 // A rebuild in which contracts answered is routine and stays at info.
-func (s *Server) reportEdgeOptionReads(options edgebars.OptionReads) {
+func (s *Server) reportEdgeOptionReads(options decisionreview.OptionReads) {
 	line, reason := options.Summary()
 	if line == "" {
 		return
@@ -297,7 +296,7 @@ func (s *Server) reportEdgeOptionReads(options edgebars.OptionReads) {
 	}
 }
 
-func (s *Server) fetchEdgeBars(ctx context.Context, spec edgebars.Contract, lookback int) ([]edgecore.DailyBar, error) {
+func (s *Server) fetchEdgeBars(ctx context.Context, spec decisionreview.Contract, lookback int) ([]edgecore.DailyBar, error) {
 	contract := ibkrlib.Contract{ConID: int(spec.ConID), Symbol: spec.Symbol, SecType: "STK", Exchange: "SMART", Currency: spec.Currency}
 	if spec.Option {
 		// The contract id is the option's whole identity. The symbol stays
@@ -326,7 +325,7 @@ func (s *Server) fetchEdgeBars(ctx context.Context, spec edgebars.Contract, look
 	if err != nil {
 		return nil, err
 	}
-	return edgebars.FromHistory(raw, spec.ConID)
+	return decisionreview.ClosesFromHistory(raw, spec.ConID)
 }
 
 func (s *Server) fetchEdgeMarketBars(ctx context.Context, symbol string, lookback int) ([]edgecore.DailyBar, error) {
@@ -346,7 +345,7 @@ func (s *Server) fetchEdgeMarketBars(ctx context.Context, symbol string, lookbac
 	if err != nil {
 		return nil, err
 	}
-	return edgebars.FromHistory(raw, 0)
+	return decisionreview.ClosesFromHistory(raw, 0)
 }
 
 func missingEdgeManifestSections(statements []flexstmt.Statement) []string {
@@ -526,15 +525,15 @@ func (s *Server) edgeSubsystemHealth() rpc.SubsystemHealth {
 	return sub
 }
 
-func (s *Server) loadEdgeBarCache(ctx context.Context) (edgebars.Cache, error) {
+func (s *Server) loadEdgeBarCache(ctx context.Context) (decisionreview.EdgeCloses, error) {
 	doc, ok, err := s.coreStore.GetStateDocument(ctx, stateio.DaemonStateScope, edgeBarCacheStateKind)
 	if err != nil || !ok {
-		return edgebars.New(), err
+		return decisionreview.NewEdgeCloses(), err
 	}
-	return edgebars.Decode(doc.JSON)
+	return decisionreview.DecodeEdgeCloses(doc.JSON)
 }
 
-func (s *Server) saveEdgeBarCache(ctx context.Context, cache edgebars.Cache) error {
+func (s *Server) saveEdgeBarCache(ctx context.Context, cache decisionreview.EdgeCloses) error {
 	raw, err := cache.Encode()
 	if err != nil {
 		return err
@@ -598,14 +597,14 @@ func (s *Server) edgeSnapshotResult(ctx context.Context, req *rpc.Request) (*rpc
 	}
 	window, horizon, limit := params.Window, params.HorizonSessions, params.Limit
 	if !s.flexQueryConfigured() && !s.simulatorLocalStatementsLoaded(ctx) {
-		return edgeview.StateOnly(rpc.EdgeStateActionRequired, "flex_configuration_required", window, horizon, params.AutomaticHorizon), nil, nil
+		return decisionreview.EdgeStateOnly(rpc.EdgeStateActionRequired, "flex_configuration_required", window, horizon, params.AutomaticHorizon), nil, nil
 	}
 	if s.coreStore == nil {
 		return nil, nil, fmt.Errorf("edge authority is unavailable")
 	}
 	scope := s.currentBrokerStateScope()
 	if !brokerScopeConcrete(scope) {
-		return edgeview.StateOnly(rpc.EdgeStateUnavailable, "account_scope_unavailable", window, horizon, params.AutomaticHorizon), nil, nil
+		return decisionreview.EdgeStateOnly(rpc.EdgeStateUnavailable, "account_scope_unavailable", window, horizon, params.AutomaticHorizon), nil, nil
 	}
 	scopeFingerprint := edgeScopeFingerprint(scope)
 	publication, ok, err := s.loadEdgePublication(ctx)
@@ -614,10 +613,10 @@ func (s *Server) edgeSnapshotResult(ctx context.Context, req *rpc.Request) (*rpc
 	}
 	if !ok {
 		state, reason := rpc.EdgeStateBackfilling, "snapshot_pending"
-		return edgeview.StateOnly(state, reason, window, horizon, params.AutomaticHorizon), nil, nil
+		return decisionreview.EdgeStateOnly(state, reason, window, horizon, params.AutomaticHorizon), nil, nil
 	}
 	if publication.ScopeFingerprint != scopeFingerprint {
-		return edgeview.StateOnly(rpc.EdgeStateUnavailable, "account_scope_changed", window, horizon, params.AutomaticHorizon), nil, nil
+		return decisionreview.EdgeStateOnly(rpc.EdgeStateUnavailable, "account_scope_changed", window, horizon, params.AutomaticHorizon), nil, nil
 	}
 	currentEvidence, fingerprintErr := s.edgeProjectionFingerprint(ctx, scope, scopeFingerprint)
 	if fingerprintErr != nil {
@@ -627,15 +626,15 @@ func (s *Server) edgeSnapshotResult(ctx context.Context, req *rpc.Request) (*rpc
 	}
 	coreResult, haveWindow := publication.Windows[window]
 	if haveWindow && params.AutomaticHorizon {
-		horizon = edgeview.SelectHorizon(coreResult)
+		horizon = decisionreview.SelectEdgeHorizon(coreResult)
 	}
-	result := edgeview.StateOnly(publication.State, publication.Reason, window, horizon, params.AutomaticHorizon)
+	result := decisionreview.EdgeStateOnly(publication.State, publication.Reason, window, horizon, params.AutomaticHorizon)
 	if result.Setup != nil {
 		result.Setup.MissingRequirements = append([]string(nil), publication.MissingRequirements...)
 	}
 	result.LastFullRevalidation = publication.LastFullRevalidation
 	if haveWindow {
-		edgeview.Populate(result, coreResult, horizon, limit, params.OptionOffset, params.OptionLimit, params.AutomaticHorizon)
+		decisionreview.PopulateEdge(result, coreResult, horizon, limit, params.OptionOffset, params.OptionLimit, params.AutomaticHorizon)
 		result.State, result.Reason = publication.State, publication.Reason
 	}
 	if params.ChangeID != "" {
@@ -645,7 +644,7 @@ func (s *Server) edgeSnapshotResult(ctx context.Context, req *rpc.Request) (*rpc
 		found := false
 		for _, change := range coreResult.Changes {
 			if change.ID == params.ChangeID {
-				result.Change = edgeview.Change(change)
+				result.Change = decisionreview.EdgeChange(change)
 				result.Change.PriorSession, result.Change.DecisionSession = s.edgeChangeSessionStamps(ctx, change.ExecutedAt)
 				found = true
 				break
@@ -659,7 +658,7 @@ func (s *Server) edgeSnapshotResult(ctx context.Context, req *rpc.Request) (*rpc
 		if !haveWindow {
 			return nil, nil, errBadRequest("edge option is unavailable before a snapshot is published")
 		}
-		if detail := edgeview.OptionDetail(coreResult.Options, params.OptionID); detail != nil {
+		if detail := decisionreview.EdgeOptionDetail(coreResult.Options, params.OptionID); detail != nil {
 			result.Option = detail
 		} else {
 			return nil, nil, errBadRequest("edge option id was not found in this window")
@@ -674,7 +673,7 @@ func (s *Server) edgeSnapshotResult(ctx context.Context, req *rpc.Request) (*rpc
 		result.ProtectionState = "changed"
 	}
 	if result.ProtectionState != "current" {
-		edgeview.WithholdProtection(result)
+		decisionreview.WithholdEdgeProtection(result)
 	}
 	if fingerprintErr == nil && currentEvidence == publication.EvidenceFingerprint && result.Account != nil && result.Account.ActualTo.After(result.Account.ActualFrom) {
 		projectionScope := s.activeStatementProjectionScope()
@@ -687,7 +686,7 @@ func (s *Server) edgeSnapshotResult(ctx context.Context, req *rpc.Request) (*rpc
 		}
 	}
 	if !sameBrokerScope(scope, s.currentBrokerStateScope()) {
-		return edgeview.StateOnly(rpc.EdgeStateUnavailable, "account_scope_changed", window, horizon, params.AutomaticHorizon), nil, nil
+		return decisionreview.EdgeStateOnly(rpc.EdgeStateUnavailable, "account_scope_changed", window, horizon, params.AutomaticHorizon), nil, nil
 	}
 	// The forward tests count from the full review window whatever window
 	// the reader asked for, with protection evidence only where the reply

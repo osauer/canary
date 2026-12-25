@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package edgebars
+package decisionreview
 
 import (
 	"context"
@@ -32,8 +32,8 @@ func (r OptionReads) looksBroken() bool {
 // into the cache, saving after each contract. It returns how many stock and
 // ETF reads failed and how the option reads went; an option that cannot be
 // read degrades nothing.
-func RefreshContracts(ctx context.Context, cache Cache, contracts []Contract, now time.Time, full bool,
-	fetch func(ctx context.Context, spec Contract, lookback int) ([]edgecore.DailyBar, error), save func(ctx context.Context, cache Cache) error) (int, OptionReads, error) {
+func RefreshContracts(ctx context.Context, cache EdgeCloses, contracts []Contract, now time.Time, full bool,
+	fetch func(ctx context.Context, spec Contract, lookback int) ([]edgecore.DailyBar, error), save func(ctx context.Context, cache EdgeCloses) error) (int, OptionReads, error) {
 	fetchFailures := 0
 	var options OptionReads
 	for _, spec := range contracts {
@@ -94,7 +94,7 @@ func RefreshContracts(ctx context.Context, cache Cache, contracts []Contract, no
 		if spec.Option {
 			read = optionReadVersion
 		}
-		series = Series{
+		series = edgeSeries{
 			ConID: spec.ConID, Symbol: spec.Symbol, Currency: spec.Currency, Option: spec.Option, Read: read,
 			FetchedAt: now, FullRevalidatedAt: series.FullRevalidatedAt,
 			Bars: mergeBars(series.Bars, bars),
@@ -138,8 +138,8 @@ func (r OptionReads) Summary() (line, broken string) {
 // missing context series stays explicit by omission from the typed
 // context arrays, and an option horizon past the last benchmark close
 // has no figure until a later refresh brings the days.
-func RefreshMarketContext(ctx context.Context, cache Cache, now time.Time, full bool,
-	fetch func(ctx context.Context, symbol string, lookback int) ([]edgecore.DailyBar, error), save func(ctx context.Context, cache Cache) error) error {
+func RefreshMarketContext(ctx context.Context, cache EdgeCloses, now time.Time, full bool,
+	fetch func(ctx context.Context, symbol string, lookback int) ([]edgecore.DailyBar, error), save func(ctx context.Context, cache EdgeCloses) error) error {
 	for _, benchmark := range edgecore.MarketBenchmarks() {
 		series := cache.MarketContext[benchmark.Symbol]
 		lookback, due := refreshPlan(now, full, series)
@@ -150,7 +150,7 @@ func RefreshMarketContext(ctx context.Context, cache Cache, now time.Time, full 
 		if fetchErr != nil {
 			continue
 		}
-		series = Series{
+		series = edgeSeries{
 			Symbol: benchmark.Symbol, Currency: "USD", FetchedAt: now,
 			FullRevalidatedAt: series.FullRevalidatedAt,
 			Bars:              mergeBars(series.Bars, contextBars),

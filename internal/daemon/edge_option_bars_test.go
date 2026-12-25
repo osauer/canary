@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/edgebars"
+	"github.com/osauer/canary/v5/internal/daemon/decisionreview"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -62,17 +62,17 @@ func TestEdgeOptionClosesAreRequestedByExactContract(t *testing.T) {
 			},
 		},
 	}
-	bars, err := srv.fetchEdgeBars(context.Background(), edgebars.Contract{ConID: 2, Symbol: "SYNX 260320C00100000", Currency: "USD", Option: true}, edgebars.FullLookbackDays)
+	bars, err := srv.fetchEdgeBars(context.Background(), decisionreview.Contract{ConID: 2, Symbol: "SYNX 260320C00100000", Currency: "USD", Option: true}, decisionreview.FullLookbackDays)
 	if err != nil || len(bars) != 1 || bars[0].ConID != 2 || bars[0].Close != 2.4 {
 		t.Fatalf("option closes: bars %+v, err %v", bars, err)
 	}
 	if len(asked) != 1 || asked[0].ConID != 2 || asked[0].SecType != "OPT" || asked[0].Symbol != "" || asked[0].Currency != "USD" {
 		t.Fatalf("the option was asked for as %+v, want its contract id, OPT and no symbol", asked)
 	}
-	if _, err := srv.fetchEdgeBars(context.Background(), edgebars.Contract{ConID: 1, Symbol: "SYNX", Currency: "USD"}, edgebars.FullLookbackDays); err != nil {
+	if _, err := srv.fetchEdgeBars(context.Background(), decisionreview.Contract{ConID: 1, Symbol: "SYNX", Currency: "USD"}, decisionreview.FullLookbackDays); err != nil {
 		t.Fatalf("stock closes: %v", err)
 	}
-	if len(asked) != 2 || asked[1].SecType != "STK" || asked[1].Symbol != "SYNX" || lookbacks[1] != edgebars.FullLookbackDays {
+	if len(asked) != 2 || asked[1].SecType != "STK" || asked[1].Symbol != "SYNX" || lookbacks[1] != decisionreview.FullLookbackDays {
 		t.Fatalf("the stock was asked for as %+v with lookback %v", asked[1], lookbacks)
 	}
 }

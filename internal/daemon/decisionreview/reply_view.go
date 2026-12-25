@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package edgeview
+package decisionreview
 
 import (
 	"maps"
@@ -12,8 +12,8 @@ import (
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
-// StateOnly is a reply that carries a state and its reason but no analysis.
-func StateOnly(state, reason, window string, horizon int, automatic bool) *rpc.EdgeResult {
+// EdgeStateOnly is a reply that carries a state and its reason but no analysis.
+func EdgeStateOnly(state, reason, window string, horizon int, automatic bool) *rpc.EdgeResult {
 	mode := "explicit"
 	if automatic {
 		mode = "automatic"
@@ -51,8 +51,8 @@ func edgeSetup(reason string) *rpc.EdgeSetup {
 	return setup
 }
 
-// Populate fills the reply with the analysis of one window.
-func Populate(out *rpc.EdgeResult, in edgecore.Result, horizon, limit, optionOffset, optionLimit int, automatic bool) {
+// PopulateEdge fills the reply with the analysis of one window.
+func PopulateEdge(out *rpc.EdgeResult, in edgecore.Result, horizon, limit, optionOffset, optionLimit int, automatic bool) {
 	out.AsOf, out.Account, out.Fingerprint = in.AsOf, rpcEdgeAccount(in.Account), in.Fingerprint
 	out.HorizonSessions, out.AutomaticHorizon = horizon, automatic
 	out.HorizonSelection = edgeHorizonSelection(in, horizon, automatic)
@@ -87,8 +87,8 @@ func rpcEdgeAccount(in *edgecore.AccountResult) *rpc.EdgeAccountResult {
 	return &rpc.EdgeAccountResult{BaseCurrency: in.BaseCurrency, RequestedFrom: in.RequestedFrom, ActualFrom: in.ActualFrom, ActualTo: in.ActualTo, StartingEquityBase: in.StartingEquityBase, EndingEquityBase: in.EndingEquityBase, ExternalFlowsBase: in.ExternalFlowsBase, ProfitLossBase: in.ProfitLossBase, Definition: in.Definition}
 }
 
-// Change is the full detail of one position change.
-func Change(in edgecore.Change) *rpc.EdgeChangeDetail {
+// EdgeChange is the full detail of one position change.
+func EdgeChange(in edgecore.Change) *rpc.EdgeChangeDetail {
 	out := &rpc.EdgeChangeDetail{ProtectionContext: rpcEdgeProtectionContext(in.ProtectionContext), ID: in.ID, Symbol: in.Symbol, AssetClass: in.AssetClass, Currency: in.Currency, Action: in.Action, Direction: in.Direction, ExecutedAt: in.ExecutedAt, DeltaQuantity: in.DeltaQuantity, PositionBefore: in.PositionBefore, PositionAfter: in.PositionAfter, ExecutionVWAP: cloneAmount(in.ExecutionVWAP), Multiplier: cloneAmount(in.Multiplier), ExecutionNotionalBase: cloneAmount(in.ExecutionNotionalBase), DirectCostsBase: cloneAmount(in.DirectCostsBase)}
 	for _, score := range in.Scores {
 		row := rpc.EdgeHorizonScore{Sessions: score.Sessions, HorizonClose: cloneAmount(score.HorizonClose), CloseSource: score.CloseSource, HorizonFX: cloneAmount(score.HorizonFX), DecisionNotionalBase: cloneAmount(score.DecisionNotionalBase), DecisionImpactBase: cloneAmount(score.DecisionImpactBase), DecisionImpactPct: cloneAmount(score.DecisionImpactPct), MarketContext: rpcEdgeMarketContext(score.MarketContext), Reason: score.Reason}

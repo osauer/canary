@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package scorebars
+package decisionreview
 
 import (
 	"encoding/json"
@@ -15,25 +15,25 @@ import (
 )
 
 const (
-	cacheVersion = 1
-	// maxBars bounds each cached series.
-	maxBars = 800
+	scorecardClosesVersion = 1
+	// maxScorecardBars bounds each cached series.
+	maxScorecardBars = 800
 )
 
-// Cache is the stored closes of one account: the market fund, the sector
+// ScorecardCloses is the stored closes of one account: the market fund, the sector
 // funds and the names of the ledger.
-type Cache struct {
-	Version          int               `json:"version"`
-	ScopeFingerprint string            `json:"scope_fingerprint"`
-	Names            map[string]Series `json:"names"`
-	Market           Series            `json:"market"`
+type ScorecardCloses struct {
+	Version          int                        `json:"version"`
+	ScopeFingerprint string                     `json:"scope_fingerprint"`
+	Names            map[string]scorecardSeries `json:"names"`
+	Market           scorecardSeries            `json:"market"`
 	// Sectors holds one series per sector fund the ledger needs, by fund
 	// symbol, read on the same lane and cadence as the market proxy.
-	Sectors map[string]Series `json:"sectors,omitempty"`
+	Sectors map[string]scorecardSeries `json:"sectors,omitempty"`
 }
 
-// Series is one name's closes and how its reads went.
-type Series struct {
+// scorecardSeries is one name's closes and how its reads went.
+type scorecardSeries struct {
 	ConID    int64  `json:"conid"`
 	Symbol   string `json:"symbol"`
 	Currency string `json:"currency"`
@@ -53,11 +53,11 @@ type Series struct {
 	Bars     []edgecore.DailyBar `json:"bars"`
 }
 
-// History assembles the evidence behind the scores and the
+// ScorecardHistory assembles the evidence behind the scores and the
 // state the result reports: the names with and without bars, the reads
 // still pending and every name whose last read failed, the market proxy
 // first, then by symbol.
-func History(cache Cache, pending int) (scorecard.History, rpc.ScorecardHistory) {
+func ScorecardHistory(cache ScorecardCloses, pending int) (scorecard.History, rpc.ScorecardHistory) {
 	history := scorecard.History{Underlying: make(map[int64][]edgecore.DailyBar, len(cache.Names)), Market: append([]edgecore.DailyBar(nil), cache.Market.Bars...), MarketSymbol: "SPY"}
 	state := rpc.ScorecardHistory{Names: len(cache.Names), Pending: pending, LastFetchedAt: lastFetch(cache)}
 	if cache.Market.Failure != "" {
@@ -104,7 +104,7 @@ func History(cache Cache, pending int) (scorecard.History, rpc.ScorecardHistory)
 // historyFailure is the served form of a failed series. A failure
 // the shipped cache stamped as fetched carries the stamp as its time and
 // waits one pass from it.
-func historyFailure(series Series) rpc.ScorecardHistoryFailure {
+func historyFailure(series scorecardSeries) rpc.ScorecardHistoryFailure {
 	failedAt, retryAt := series.FailedAt, series.RetryAt
 	if failedAt.IsZero() {
 		failedAt = series.FetchedAt
@@ -116,7 +116,7 @@ func historyFailure(series Series) rpc.ScorecardHistoryFailure {
 }
 
 // normalizeBars keeps one positive close per day, oldest first,
-// bounded to the newest maxBars sessions.
+// bounded to the newest maxScorecardBars sessions.
 func normalizeBars(bars []edgecore.DailyBar, conid int64) []edgecore.DailyBar {
 	byDay := map[string]edgecore.DailyBar{}
 	for _, bar := range bars {
@@ -129,8 +129,8 @@ func normalizeBars(bars []edgecore.DailyBar, conid int64) []edgecore.DailyBar {
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
-	if len(keys) > maxBars {
-		keys = keys[len(keys)-maxBars:]
+	if len(keys) > maxScorecardBars {
+		keys = keys[len(keys)-maxScorecardBars:]
 	}
 	out := make([]edgecore.DailyBar, 0, len(keys))
 	for _, key := range keys {
@@ -139,7 +139,7 @@ func normalizeBars(bars []edgecore.DailyBar, conid int64) []edgecore.DailyBar {
 	return out
 }
 
-func lastFetch(cache Cache) time.Time {
+func lastFetch(cache ScorecardCloses) time.Time {
 	last := cache.Market.FetchedAt
 	for _, series := range cache.Sectors {
 		if series.FetchedAt.After(last) {
@@ -154,29 +154,29 @@ func lastFetch(cache Cache) time.Time {
 	return last
 }
 
-// New is an empty cache.
-func New() Cache {
-	return Cache{Version: cacheVersion, Names: map[string]Series{}}
+// NewScorecardCloses is an empty cache.
+func NewScorecardCloses() ScorecardCloses {
+	return ScorecardCloses{Version: scorecardClosesVersion, Names: map[string]scorecardSeries{}}
 }
 
-// Decode reads a stored cache. One of another version starts
+// DecodeScorecardCloses reads a stored cache. One of another version starts
 // afresh.
-func Decode(raw []byte) (Cache, error) {
-	out := New()
+func DecodeScorecardCloses(raw []byte) (ScorecardCloses, error) {
+	out := NewScorecardCloses()
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return out, fmt.Errorf("decode scorecard history cache: %w", err)
 	}
-	if out.Version != cacheVersion {
-		return New(), nil
+	if out.Version != scorecardClosesVersion {
+		return NewScorecardCloses(), nil
 	}
 	if out.Names == nil {
-		out.Names = map[string]Series{}
+		out.Names = map[string]scorecardSeries{}
 	}
 	return out, nil
 }
 
 // Encode is the cache as it is stored.
-func (c Cache) Encode() ([]byte, error) {
-	c.Version = cacheVersion
+func (c ScorecardCloses) Encode() ([]byte, error) {
+	c.Version = scorecardClosesVersion
 	return json.Marshal(c)
 }

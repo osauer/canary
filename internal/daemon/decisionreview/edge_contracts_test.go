@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package edgebars
+package decisionreview
 
 import (
 	"testing"
@@ -25,7 +25,7 @@ func TestEdgeContractsIncludeLiveOptionsOnly(t *testing.T) {
 			{ConID: 5, Symbol: "SYNX 260320P00090000", AssetClass: "OPT", Currency: "USD", ExecutedAt: traded},
 		},
 	}
-	got := Contracts([]flexstmt.Statement{statement}, now.AddDate(0, 0, -30), now)
+	got := TradedContracts([]flexstmt.Statement{statement}, now.AddDate(0, 0, -30), now)
 	want := []Contract{{ConID: 1, Symbol: "SYNX", Currency: "USD"}, {ConID: 2, Symbol: "SYNX 260320C00100000", Currency: "USD", Option: true}, {ConID: 4, Symbol: "SYNX 260302C00100000", Currency: "USD", Option: true}}
 	if len(got) != len(want) {
 		t.Fatalf("contracts=%+v", got)
@@ -47,11 +47,11 @@ func TestEdgeContractsKeepAnOptionThroughItsExpiryDayInNewYork(t *testing.T) {
 		Trades:      []*flexstmt.Trade{{ConID: 4, Symbol: "SYNX 260302C00100000", AssetClass: "OPT", Currency: "USD", ExecutedAt: traded}},
 	}
 	evening := time.Date(2026, 3, 3, 2, 0, 0, 0, time.UTC) // 21:00 on 2 March in New York
-	if got := Contracts([]flexstmt.Statement{statement}, traded.AddDate(0, 0, -30), evening); len(got) != 1 || !got[0].Option {
+	if got := TradedContracts([]flexstmt.Statement{statement}, traded.AddDate(0, 0, -30), evening); len(got) != 1 || !got[0].Option {
 		t.Fatalf("the option left the list on its expiry evening: %+v", got)
 	}
 	nextDay := time.Date(2026, 3, 3, 6, 0, 0, 0, time.UTC) // 01:00 on 3 March in New York
-	if got := Contracts([]flexstmt.Statement{statement}, traded.AddDate(0, 0, -30), nextDay); len(got) != 0 {
+	if got := TradedContracts([]flexstmt.Statement{statement}, traded.AddDate(0, 0, -30), nextDay); len(got) != 0 {
 		t.Fatalf("an expired option is still listed: %+v", got)
 	}
 }

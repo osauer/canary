@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package scorebars
+package decisionreview
 
 import (
 	"context"
@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/edgebars"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -23,24 +22,24 @@ func TestScorecardFetchPassKeepsBarsOnFailureAndStopsWhenTheGatewayIsAway(t *tes
 	yesterday := now.AddDate(0, 0, -1)
 	day := func(d int) time.Time { return time.Date(2026, 10, d, 0, 0, 0, 0, time.UTC) }
 	var stored []byte
-	reads := Reads{
+	reads := ScorecardReads{
 		Symbol: func(context.Context, string, int) ([]edgecore.DailyBar, error) {
 			return nil, errors.New("historical data timeout for SPY after 45s")
 		},
-		Contract: func(_ context.Context, contract edgebars.Contract, _ int) ([]edgecore.DailyBar, error) {
+		Contract: func(_ context.Context, contract Contract, _ int) ([]edgecore.DailyBar, error) {
 			if contract.ConID == 1 {
 				return []edgecore.DailyBar{{ConID: 1, Day: day(16), Close: 101}, {ConID: 1, Day: day(17), Close: 102}}, nil
 			}
 			return nil, fmt.Errorf("gateway unavailable: %w", ibkrlib.ErrIBKRUnavailable)
 		},
-		Save: func(_ context.Context, cache Cache) (err error) {
+		Save: func(_ context.Context, cache ScorecardCloses) (err error) {
 			stored, err = cache.Encode()
 			return err
 		},
 		Warnf: t.Logf,
 	}
 	kept := []edgecore.DailyBar{{Day: yesterday.AddDate(0, 0, -1), Close: 500}, {Day: yesterday, Close: 501}}
-	cache := Cache{Version: cacheVersion, ScopeFingerprint: "scope_test", Names: map[string]Series{}, Market: Series{Symbol: "SPY", Currency: "USD", FetchedAt: yesterday, Lookback: 400, Bars: kept}}
+	cache := ScorecardCloses{Version: scorecardClosesVersion, ScopeFingerprint: "scope_test", Names: map[string]scorecardSeries{}, Market: scorecardSeries{Symbol: "SPY", Currency: "USD", FetchedAt: yesterday, Lookback: 400, Bars: kept}}
 	needs := []historyNeed{
 		{market: true, symbol: "SPY", currency: "USD", lookback: 400},
 		{conid: 1, symbol: "SYNA", currency: "USD", lookback: 400},
@@ -62,11 +61,11 @@ func TestScorecardFetchPassKeepsBarsOnFailureAndStopsWhenTheGatewayIsAway(t *tes
 	if _, ok := cache.Names["2"]; ok {
 		t.Fatal("a name the gateway could not serve was marked")
 	}
-	reloaded, err := Decode(stored)
+	reloaded, err := DecodeScorecardCloses(stored)
 	if err != nil || len(reloaded.Market.Bars) != 2 || reloaded.Market.Failure != market.Failure || len(reloaded.Names) != 1 {
 		t.Fatalf("saved cache = %+v, %v", reloaded, err)
 	}
-	history, state := History(cache, pending)
+	history, state := ScorecardHistory(cache, pending)
 	if len(history.Market) != 2 || len(history.Underlying[1]) != 2 || state.Names != 1 || state.Missing != 0 || state.Pending != 2 || !state.LastFetchedAt.Equal(now) {
 		t.Fatalf("history = %d market bars, %d names; state = %+v", len(history.Market), len(history.Underlying), state)
 	}

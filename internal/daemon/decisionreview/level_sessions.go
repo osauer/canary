@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package levelreplay
+package decisionreview
 
 import (
 	"slices"
@@ -12,10 +12,10 @@ import (
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
-// Sessions lists the regular sessions in the calendar that have closed
+// LevelSessions lists the regular sessions in the calendar that have closed
 // by now, within the requested bounds, each with the calendar's prior
 // session. A session whose prior lies outside the calendar is left out.
-func Sessions(p rpc.EdgeLevelsParams, now time.Time) []edgecore.LevelSession {
+func LevelSessions(p rpc.EdgeLevelsParams, now time.Time) []edgecore.LevelSession {
 	cal := marketcal.New()
 	probe, err := cal.Query(marketcal.Query{Market: marketcal.MarketUSEquity, At: now, Days: 1})
 	if err != nil || probe.CoverageStart == "" {
@@ -52,19 +52,19 @@ func Sessions(p rpc.EdgeLevelsParams, now time.Time) []edgecore.LevelSession {
 	return out
 }
 
-// BeforeCalendar reports a first session that lies before the calendar's
+// LevelBeforeCalendar reports a first session that lies before the calendar's
 // first covered day.
-func BeforeCalendar(from string, now time.Time) bool {
+func LevelBeforeCalendar(from string, now time.Time) bool {
 	probe, err := marketcal.New().Query(marketcal.Query{Market: marketcal.MarketUSEquity, At: now, Days: 1})
 	return err == nil && from != "" && probe.CoverageStart != "" && from < probe.CoverageStart
 }
 
-// RecordedSessions lists the sessions of a period the calendar does not
+// LevelRecordedSessions lists the sessions of a period the calendar does not
 // cover from what was recorded: a session is a day the index has a daily bar,
 // its prior the bar before it, its hours the regular 09:30 to 16:00 in New
-// York. RecordedClose shortens a session the index stopped trading
+// York. LevelRecordedClose shortens a session the index stopped trading
 // early.
-func RecordedSessions(index []edgecore.UnderlyingBar, from, to string, now time.Time) []edgecore.LevelSession {
+func LevelRecordedSessions(index []edgecore.UnderlyingBar, from, to string, now time.Time) []edgecore.LevelSession {
 	loc, err := time.LoadLocation("America/New_York")
 	if err != nil {
 		return nil
@@ -87,10 +87,10 @@ func RecordedSessions(index []edgecore.UnderlyingBar, from, to string, now time.
 	return out
 }
 
-// RecordedClose ends a recorded session where the index's last
+// LevelRecordedClose ends a recorded session where the index's last
 // five-minute bar ended, when that is before the regular close: an early
 // close the calendar would have named.
-func RecordedClose(session edgecore.LevelSession, index []edgecore.LevelBar) edgecore.LevelSession {
+func LevelRecordedClose(session edgecore.LevelSession, index []edgecore.LevelBar) edgecore.LevelSession {
 	if len(index) == 0 {
 		return session
 	}
@@ -106,10 +106,10 @@ func RecordedClose(session edgecore.LevelSession, index []edgecore.LevelBar) edg
 	return session
 }
 
-// Ranged keeps the daily bars that carry a high and a low: the rule
+// RangedBars keeps the daily bars that carry a high and a low: the rule
 // reads the prior session's range and the average true range, which a
 // close-only bar (the mandate's retained closes) cannot give.
-func Ranged(bars []edgecore.UnderlyingBar) []edgecore.UnderlyingBar {
+func RangedBars(bars []edgecore.UnderlyingBar) []edgecore.UnderlyingBar {
 	var out []edgecore.UnderlyingBar
 	for _, b := range bars {
 		if b.High > 0 && b.Low > 0 {

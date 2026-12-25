@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package scorebars
+package decisionreview
 
 import (
 	"sort"
@@ -18,11 +18,11 @@ const (
 	// maturityCalendarDays follows a decision until its 21st session.
 	maturityCalendarDays = 32
 	maxLookbackDays      = 3 * 365
-	// PassInterval is the time between two passes.
-	PassInterval = 2 * time.Hour
+	// ScorecardPassInterval is the time between two passes.
+	ScorecardPassInterval = 2 * time.Hour
 	// retryBase is the wait after a failed read: one pass, then
 	// doubling per consecutive failure up to maxRetryAfter.
-	retryBase     = PassInterval
+	retryBase     = ScorecardPassInterval
 	maxRetryAfter = 24 * time.Hour
 )
 
@@ -44,7 +44,7 @@ type historyNeed struct {
 // once per session like the market), then the names by earliest decision.
 // A name read today is not read again today; a name whose read failed is
 // asked again at its retry time.
-func historyNeeds(ledger []scorecard.Decision, sectorFunds map[int64]string, cache Cache, now time.Time) []historyNeed {
+func historyNeeds(ledger []scorecard.Decision, sectorFunds map[int64]string, cache ScorecardCloses, now time.Time) []historyNeed {
 	type span struct {
 		symbol, currency string
 		earliest, latest time.Time
@@ -137,7 +137,7 @@ func historyNeeds(ledger []scorecard.Decision, sectorFunds map[int64]string, cac
 // a shorter lookback than the earliest decision now needs, or ends before
 // the latest decision could have matured and was not read since. One
 // successful fetch per name per session.
-func seriesStale(series Series, earliest, latest, now time.Time) bool {
+func seriesStale(series scorecardSeries, earliest, latest, now time.Time) bool {
 	if series.Failure != "" {
 		// A failure the shipped cache stamped as fetched today carries no
 		// retry time; it waits one pass from the stamp.

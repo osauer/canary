@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package edgeview
+package decisionreview
 
 import (
 	"math"
@@ -166,9 +166,9 @@ func rpcEdgeOptionOpenSummary(in edgecore.OptionOpenPosition) rpc.EdgeOptionOpen
 	}
 }
 
-// OptionDetail is the full detail of the option episode or open position id,
+// EdgeOptionDetail is the full detail of the option episode or open position id,
 // nil when the review has none.
-func OptionDetail(in edgecore.OptionReview, id string) *rpc.EdgeOptionDetail {
+func EdgeOptionDetail(in edgecore.OptionReview, id string) *rpc.EdgeOptionDetail {
 	for _, episode := range in.Realized.Episodes {
 		if episode.ID != id {
 			continue

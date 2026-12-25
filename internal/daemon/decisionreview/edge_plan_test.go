@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package edgebars
+package decisionreview
 
 import (
 	"testing"
@@ -16,24 +16,24 @@ func TestEdgeBarRefreshPlanRequiresContractSpecificFullSeed(t *testing.T) {
 	proved := now.Add(-24 * time.Hour)
 	cases := map[string]struct {
 		globalFullDue bool
-		series        Series
+		series        edgeSeries
 		wantLookback  int
 		wantFetch     bool
 	}{
 		"new contract despite recent global refresh": {
-			series: Series{FetchedAt: recent}, wantLookback: FullLookbackDays, wantFetch: true,
+			series: edgeSeries{FetchedAt: recent}, wantLookback: FullLookbackDays, wantFetch: true,
 		},
 		"recent contract proof skips duplicate refresh": {
-			series: Series{FetchedAt: recent, FullRevalidatedAt: proved}, wantFetch: false,
+			series: edgeSeries{FetchedAt: recent, FullRevalidatedAt: proved}, wantFetch: false,
 		},
 		"stale daily refresh keeps proven contract bounded": {
-			series: Series{FetchedAt: now.Add(-dailyRefreshAfter), FullRevalidatedAt: proved}, wantLookback: DailyLookbackDays, wantFetch: true,
+			series: edgeSeries{FetchedAt: now.Add(-dailyRefreshAfter), FullRevalidatedAt: proved}, wantLookback: DailyLookbackDays, wantFetch: true,
 		},
 		"expired contract proof forces full refresh": {
-			series: Series{FetchedAt: recent, FullRevalidatedAt: now.Add(-FullRevalidateAfter)}, wantLookback: FullLookbackDays, wantFetch: true,
+			series: edgeSeries{FetchedAt: recent, FullRevalidatedAt: now.Add(-FullRevalidateAfter)}, wantLookback: FullLookbackDays, wantFetch: true,
 		},
 		"global refresh forces full refresh": {
-			globalFullDue: true, series: Series{FetchedAt: recent, FullRevalidatedAt: proved}, wantLookback: FullLookbackDays, wantFetch: true,
+			globalFullDue: true, series: edgeSeries{FetchedAt: recent, FullRevalidatedAt: proved}, wantLookback: FullLookbackDays, wantFetch: true,
 		},
 	}
 	for name, tc := range cases {
@@ -55,14 +55,14 @@ func TestEdgeOptionFetchWaitsAfterAFailure(t *testing.T) {
 	option := Contract{ConID: 2, Option: true}
 	for name, tc := range map[string]struct {
 		spec   Contract
-		series Series
+		series edgeSeries
 		want   bool
 	}{
-		"never asked":               {option, Series{}, true},
-		"failed ten minutes ago":    {option, Series{FailedAt: now.Add(-10 * time.Minute), FailedRead: optionReadVersion}, false},
-		"an older read just failed": {option, Series{FailedAt: now.Add(-10 * time.Minute), FailedRead: optionReadVersion - 1}, true},
-		"failed two hours ago":      {option, Series{FailedAt: now.Add(-2 * time.Hour), FailedRead: optionReadVersion}, true},
-		"a stock that just failed":  {Contract{ConID: 1}, Series{FailedAt: now.Add(-time.Minute)}, true},
+		"never asked":               {option, edgeSeries{}, true},
+		"failed ten minutes ago":    {option, edgeSeries{FailedAt: now.Add(-10 * time.Minute), FailedRead: optionReadVersion}, false},
+		"an older read just failed": {option, edgeSeries{FailedAt: now.Add(-10 * time.Minute), FailedRead: optionReadVersion - 1}, true},
+		"failed two hours ago":      {option, edgeSeries{FailedAt: now.Add(-2 * time.Hour), FailedRead: optionReadVersion}, true},
+		"a stock that just failed":  {Contract{ConID: 1}, edgeSeries{FailedAt: now.Add(-time.Minute)}, true},
 	} {
 		if got := fetchDueAfterFailure(now, tc.spec, tc.series); got != tc.want {
 			t.Fatalf("%s: due=%v, want %v", name, got, tc.want)
@@ -92,7 +92,7 @@ func TestEdgeOptionReadsStopWhenTheFirstThreeAllFail(t *testing.T) {
 func TestEdgeOptionSeriesIsDueAfterEachUSClose(t *testing.T) {
 	ny := marketcal.NewYork()
 	morning := time.Date(2026, 11, 19, 8, 27, 0, 0, time.UTC).Add(-time.Hour) // read at 02:27 New York
-	series := Series{Option: true, FetchedAt: morning}
+	series := edgeSeries{Option: true, FetchedAt: morning}
 	for name, tc := range map[string]struct {
 		now  time.Time
 		want bool
@@ -106,10 +106,10 @@ func TestEdgeOptionSeriesIsDueAfterEachUSClose(t *testing.T) {
 			t.Fatalf("%s: due=%v, want %v", name, got, tc.want)
 		}
 	}
-	if optionCloseDue(time.Date(2026, 11, 19, 23, 0, 0, 0, ny), Series{Option: true, FetchedAt: time.Date(2026, 11, 19, 16, 30, 0, 0, ny)}) {
+	if optionCloseDue(time.Date(2026, 11, 19, 23, 0, 0, 0, ny), edgeSeries{Option: true, FetchedAt: time.Date(2026, 11, 19, 16, 30, 0, 0, ny)}) {
 		t.Fatal("a series read after the close is due again the same night")
 	}
-	if optionCloseDue(time.Date(2026, 11, 19, 23, 0, 0, 0, ny), Series{Option: true}) {
+	if optionCloseDue(time.Date(2026, 11, 19, 23, 0, 0, 0, ny), edgeSeries{Option: true}) {
 		t.Fatal("a series never read is the refresh plan's to ask for, not this rule's")
 	}
 	if next := NextOptionCloseRead(time.Date(2026, 11, 19, 15, 0, 0, 0, ny)); !next.Equal(time.Date(2026, 11, 19, 16, 20, 0, 0, ny)) {
@@ -130,15 +130,15 @@ func TestEdgeOptionRefreshPlan(t *testing.T) {
 	for name, tc := range map[string]struct {
 		lookback     int
 		fetch        bool
-		series       Series
+		series       edgeSeries
 		wantLookback int
 		wantFetch    bool
 	}{
-		"read with an older shape":       {0, false, Series{FetchedAt: evening.Add(-time.Hour), Read: optionReadVersion - 1}, FullLookbackDays, true},
-		"current, read after the close":  {0, false, Series{FetchedAt: evening.Add(-time.Hour), Read: optionReadVersion}, 0, false},
-		"current, read before the close": {0, false, Series{FetchedAt: morning, Read: optionReadVersion}, optionRefreshSessions, true},
-		"the stock plan's daily refresh": {DailyLookbackDays, true, Series{FetchedAt: morning, Read: optionReadVersion}, optionRefreshSessions, true},
-		"the stock plan's full seed":     {FullLookbackDays, true, Series{}, FullLookbackDays, true},
+		"read with an older shape":       {0, false, edgeSeries{FetchedAt: evening.Add(-time.Hour), Read: optionReadVersion - 1}, FullLookbackDays, true},
+		"current, read after the close":  {0, false, edgeSeries{FetchedAt: evening.Add(-time.Hour), Read: optionReadVersion}, 0, false},
+		"current, read before the close": {0, false, edgeSeries{FetchedAt: morning, Read: optionReadVersion}, optionRefreshSessions, true},
+		"the stock plan's daily refresh": {DailyLookbackDays, true, edgeSeries{FetchedAt: morning, Read: optionReadVersion}, optionRefreshSessions, true},
+		"the stock plan's full seed":     {FullLookbackDays, true, edgeSeries{}, FullLookbackDays, true},
 	} {
 		lookback, fetch := optionRefreshPlan(evening, tc.lookback, tc.fetch, tc.series)
 		if fetch != tc.wantFetch || (fetch && lookback != tc.wantLookback) {

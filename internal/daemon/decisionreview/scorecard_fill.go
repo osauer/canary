@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package scorebars
+package decisionreview
 
 import (
 	"context"
@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/edgebars"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
 	"github.com/osauer/canary/v5/internal/scorecard"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -29,19 +28,19 @@ const (
 	fetchTimeout = 4 * time.Minute
 )
 
-// Reads is what filling the cache needs from the daemon.
-type Reads struct {
+// ScorecardReads is what filling the cache needs from the daemon.
+type ScorecardReads struct {
 	// Contract reads a contract's daily closes, Symbol a fund's or an index's.
-	Contract func(ctx context.Context, contract edgebars.Contract, lookback int) ([]edgecore.DailyBar, error)
+	Contract func(ctx context.Context, contract Contract, lookback int) ([]edgecore.DailyBar, error)
 	Symbol   func(ctx context.Context, symbol string, lookback int) ([]edgecore.DailyBar, error)
 	// Save keeps the cache; it is called after every read.
-	Save  func(ctx context.Context, cache Cache) error
+	Save  func(ctx context.Context, cache ScorecardCloses) error
 	Warnf func(format string, args ...any)
 }
 
 // Fill reads the history the ledger still needs into the cache, within one
 // pass's budget, and returns how many reads are left for the next pass.
-func (c *Cache) Fill(ctx context.Context, ledger []scorecard.Decision, sectorFunds map[int64]string, now time.Time, reads Reads) (int, error) {
+func (c *ScorecardCloses) Fill(ctx context.Context, ledger []scorecard.Decision, sectorFunds map[int64]string, now time.Time, reads ScorecardReads) (int, error) {
 	return fetchNeeds(ctx, c, historyNeeds(ledger, sectorFunds, *c, now), now, reads)
 }
 
@@ -50,7 +49,7 @@ func (c *Cache) Fill(ctx context.Context, ledger []scorecard.Decision, sectorFun
 // arrives. A gateway that is away ends the pass without a mark against any
 // name: the needs it did not reach are pending for the next pass. It returns
 // how many needs were not read.
-func fetchNeeds(ctx context.Context, cache *Cache, needs []historyNeed, now time.Time, reads Reads) (int, error) {
+func fetchNeeds(ctx context.Context, cache *ScorecardCloses, needs []historyNeed, now time.Time, reads ScorecardReads) (int, error) {
 	fetched := 0
 	for _, need := range needs {
 		if fetched >= maxFetchesPerPass || ctx.Err() != nil {
@@ -77,7 +76,7 @@ func fetchNeeds(ctx context.Context, cache *Cache, needs []historyNeed, now time
 			cache.Market = series
 		case need.sector:
 			if cache.Sectors == nil {
-				cache.Sectors = map[string]Series{}
+				cache.Sectors = map[string]scorecardSeries{}
 			}
 			cache.Sectors[need.symbol] = series
 		default:
@@ -96,7 +95,7 @@ func fetchNeeds(ctx context.Context, cache *Cache, needs []historyNeed, now time
 // A success replaces the bars and stamps the session; a failure keeps the
 // last success's bars and records the broker's answer with the time the
 // name is asked again. The error is returned for the caller's own decision.
-func fetchSeries(ctx context.Context, prev Series, need historyNeed, now time.Time, reads Reads) (Series, error) {
+func fetchSeries(ctx context.Context, prev scorecardSeries, need historyNeed, now time.Time, reads ScorecardReads) (scorecardSeries, error) {
 	readCtx, cancel := context.WithTimeout(ibkrlib.WithRequestPriority(ctx, ibkrlib.PriorityBackground), fetchTimeout)
 	defer cancel()
 	series := prev
@@ -106,7 +105,7 @@ func fetchSeries(ctx context.Context, prev Series, need historyNeed, now time.Ti
 	if need.market || need.sector {
 		bars, err = reads.Symbol(readCtx, need.symbol, need.lookback)
 	} else {
-		bars, err = reads.Contract(readCtx, edgebars.Contract{ConID: need.conid, Symbol: need.symbol, Currency: need.currency}, need.lookback)
+		bars, err = reads.Contract(readCtx, Contract{ConID: need.conid, Symbol: need.symbol, Currency: need.currency}, need.lookback)
 		if err != nil && need.symbol != "" && readCtx.Err() == nil && !errors.Is(err, ibkrlib.ErrIBKRUnavailable) {
 			bars, err = reads.Symbol(readCtx, need.symbol, need.lookback)
 		}
@@ -125,11 +124,11 @@ func fetchSeries(ctx context.Context, prev Series, need historyNeed, now time.Ti
 // failureWarnDue reports whether a failed read is its name's first
 // of the day: the log warns once per name per day, the result lists every
 // failure.
-func failureWarnDue(prev Series, now time.Time) bool {
+func failureWarnDue(prev scorecardSeries, now time.Time) bool {
 	return prev.FailedAt.IsZero() || !sameUTCDay(prev.FailedAt, now)
 }
 
-func keptWords(series Series) string {
+func keptWords(series scorecardSeries) string {
 	if len(series.Bars) == 0 {
 		return "no history behind its scores"
 	}

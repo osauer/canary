@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package scorebars
+package decisionreview
 
 import (
 	"testing"
@@ -23,12 +23,12 @@ func TestScorecardHistoryNeedsPlanMarketFirstOncePerSession(t *testing.T) {
 	// Both names are Information Technology: one sector fund serves them,
 	// read after the market and before the names, from the earliest entry.
 	sectorFunds := map[int64]string{1: "XLK", 2: "XLK"}
-	needs := historyNeeds(ledger, sectorFunds, Cache{Names: map[string]Series{}}, now)
+	needs := historyNeeds(ledger, sectorFunds, ScorecardCloses{Names: map[string]scorecardSeries{}}, now)
 	if len(needs) != 4 || !needs[0].market || !needs[1].sector || needs[1].symbol != "XLK" || needs[1].lookback != needs[0].lookback || needs[2].conid != 1 || needs[3].conid != 2 {
 		t.Fatalf("needs = %+v", needs)
 	}
 	// Without a sector map only the market and the names are read.
-	needs = historyNeeds(ledger, nil, Cache{Names: map[string]Series{}}, now)
+	needs = historyNeeds(ledger, nil, ScorecardCloses{Names: map[string]scorecardSeries{}}, now)
 	if len(needs) != 3 || !needs[0].market || needs[1].conid != 1 || needs[2].conid != 2 {
 		t.Fatalf("needs = %+v", needs)
 	}
@@ -43,11 +43,11 @@ func TestScorecardHistoryNeedsPlanMarketFirstOncePerSession(t *testing.T) {
 	for i := range 500 {
 		covered = append(covered, edgecore.DailyBar{ConID: 2, Day: now.AddDate(0, 0, -500+i), Close: 100})
 	}
-	cache := Cache{Names: map[string]Series{
+	cache := ScorecardCloses{Names: map[string]scorecardSeries{
 		"1": {ConID: 1, Failure: "historical data timeout for SYNA after 45s", FailedAt: now.Add(-time.Hour), Failures: 1, RetryAt: now.Add(time.Hour)},
 		"2": {ConID: 2, FetchedAt: now.AddDate(0, 0, -1), Lookback: 443, Bars: covered},
-	}, Market: Series{FetchedAt: now.Add(-time.Hour), Lookback: 900, Bars: covered},
-		Sectors: map[string]Series{"XLK": {Symbol: "XLK", FetchedAt: now.Add(-time.Hour), Lookback: 900, Bars: covered}}}
+	}, Market: scorecardSeries{FetchedAt: now.Add(-time.Hour), Lookback: 900, Bars: covered},
+		Sectors: map[string]scorecardSeries{"XLK": {Symbol: "XLK", FetchedAt: now.Add(-time.Hour), Lookback: 900, Bars: covered}}}
 	if needs := historyNeeds(ledger, sectorFunds, cache, now); len(needs) != 0 {
 		t.Fatalf("needs after today's fetches = %+v", needs)
 	}
@@ -64,7 +64,7 @@ func TestScorecardHistoryNeedsPlanMarketFirstOncePerSession(t *testing.T) {
 	if len(needs) != 3 || !needs[0].market || !needs[1].sector || needs[2].conid != 1 {
 		t.Fatalf("needs tomorrow = %+v", needs)
 	}
-	short := Series{ConID: 2, FetchedAt: now.AddDate(0, 0, -1), Lookback: 443, Bars: covered[400:]}
+	short := scorecardSeries{ConID: 2, FetchedAt: now.AddDate(0, 0, -1), Lookback: 443, Bars: covered[400:]}
 	if seriesStale(short, ledger[0].ExecutedAt, ledger[0].ExecutedAt, tomorrow) {
 		t.Fatal("a short listing fetched with the full lookback was asked again")
 	}
@@ -82,18 +82,18 @@ func TestScorecardFailedSeriesIsRetriedAtItsRetryTimeNotTomorrow(t *testing.T) {
 	entry := time.Date(2026, 10, 1, 15, 0, 0, 0, time.UTC)
 	// A failure the shipped cache stamped as fetched today (no retry time
 	// yet) is retried one pass later, not tomorrow.
-	legacy := Series{ConID: 1, Symbol: "SYNA", FetchedAt: now, Failure: "historical data timeout for SYNA after 45s"}
+	legacy := scorecardSeries{ConID: 1, Symbol: "SYNA", FetchedAt: now, Failure: "historical data timeout for SYNA after 45s"}
 	if seriesStale(legacy, entry, entry, now.Add(time.Hour)) {
 		t.Fatal("a failed series was asked again before its retry time")
 	}
-	if !seriesStale(legacy, entry, entry, now.Add(PassInterval)) {
+	if !seriesStale(legacy, entry, entry, now.Add(ScorecardPassInterval)) {
 		t.Fatal("a failed series was written off for the day instead of retried at its retry time")
 	}
-	fetched := Series{ConID: 1, Symbol: "SYNA", FetchedAt: now, Lookback: 400, Bars: []edgecore.DailyBar{{ConID: 1, Day: now.AddDate(0, 0, -1), Close: 100}}}
-	if seriesStale(fetched, entry, entry, now.Add(PassInterval)) {
+	fetched := scorecardSeries{ConID: 1, Symbol: "SYNA", FetchedAt: now, Lookback: 400, Bars: []edgecore.DailyBar{{ConID: 1, Day: now.AddDate(0, 0, -1), Close: 100}}}
+	if seriesStale(fetched, entry, entry, now.Add(ScorecardPassInterval)) {
 		t.Fatal("a series fetched today was asked again today")
 	}
-	failed := Series{ConID: 1, Symbol: "SYNA", FetchedAt: now.AddDate(0, 0, -1), Failure: "historical data timeout for SYNA after 45s", FailedAt: now, Failures: 3, RetryAt: now.Add(8 * time.Hour)}
+	failed := scorecardSeries{ConID: 1, Symbol: "SYNA", FetchedAt: now.AddDate(0, 0, -1), Failure: "historical data timeout for SYNA after 45s", FailedAt: now, Failures: 3, RetryAt: now.Add(8 * time.Hour)}
 	if seriesStale(failed, entry, entry, now.Add(7*time.Hour)) || !seriesStale(failed, entry, entry, now.Add(8*time.Hour)) {
 		t.Fatal("a failed series is asked again at its retry time, not before")
 	}
@@ -104,7 +104,7 @@ func TestScorecardFailedSeriesIsRetriedAtItsRetryTimeNotTomorrow(t *testing.T) {
 		}
 	}
 	// The log warns once per name per day; the result lists every failure.
-	if !failureWarnDue(Series{}, now) || failureWarnDue(failed, now.Add(3*time.Hour)) || !failureWarnDue(failed, now.AddDate(0, 0, 1)) {
+	if !failureWarnDue(scorecardSeries{}, now) || failureWarnDue(failed, now.Add(3*time.Hour)) || !failureWarnDue(failed, now.AddDate(0, 0, 1)) {
 		t.Fatal("the failure warning is due once per name per day")
 	}
 }
