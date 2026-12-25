@@ -6,7 +6,6 @@ package daemon
 import (
 	"context"
 	"fmt"
-	"math"
 	"slices"
 	"strings"
 
@@ -61,7 +60,7 @@ func uncoveredShortBlocker(pos *rpc.PositionsResult, scope stateio.BrokerScope, 
 		!strings.EqualFold(strings.TrimSpace(pos.Authority.Scope.AccountMode), strings.TrimSpace(scope.Mode)):
 		return wait("the positions it read are not this account's")
 	}
-	cover := underlyingCover(pos, underlying)
+	cover := bookdelta.UnderlyingCover(pos, underlying)
 	before, held := 0.0, false
 	if option {
 		for _, leg := range cover.Options {
@@ -119,62 +118,6 @@ func uncoveredShortBlocker(pos *rpc.PositionsResult, scope stateio.BrokerScope, 
 		return refuse(putsAlone, "put", false)
 	}
 	return nil
-}
-
-// underlyingCover collects the stock and option lines of one underlying as
-// the cover rule counts them.
-func underlyingCover(pos *rpc.PositionsResult, underlying string) bookdelta.Coverage {
-	cover := bookdelta.Coverage{Shares: map[int]float64{}}
-	if pos == nil {
-		return cover
-	}
-	for _, row := range pos.Stocks {
-		if normSym(row.Symbol) != underlying || row.Quantity == 0 || row.ConID <= 0 || ibkrlib.IsBillOrBond(row.SecType) || !rpc.PositionQuotesAsStock(row) {
-			continue
-		}
-		cover.Shares[row.ConID] += row.Quantity
-	}
-	for _, row := range pos.Options {
-		if normSym(row.Symbol) != underlying || row.Quantity == 0 {
-			continue
-		}
-		cover.Options = append(cover.Options, bookdelta.CoverLeg{ConID: row.ConID, Right: strings.ToUpper(strings.TrimSpace(row.Right)), Expiry: row.Expiry, Quantity: row.Quantity, Multiplier: float64(bookdelta.OptionMultiplier(row))})
-	}
-	return cover
-}
-
-// sharesCoveringShortOptions is how many of a stock line's shares the cover
-// rule counts against short options of its underlying: long shares under
-// sold calls no long call covers, short shares under sold puts. Zero when
-// the book holds none.
-//
-// A symbol held on several stock lines (a dual listing): each line holds back
-// the full number the options need, up to its own size. Were each line to
-// take the others as the cover and hold back only the rest, 100 and 100
-// shares under one sold call would hold back nothing on either line. Across
-// the lines this holds back more than the options need; no pair of stops can
-// leave one uncovered.
-func sharesCoveringShortOptions(pos *rpc.PositionsResult, row rpc.PositionView) float64 {
-	cover := underlyingCover(pos, normSym(row.Symbol))
-	if cover.Shares[row.ConID] == 0 {
-		return 0
-	}
-	// Without any shares, what stays uncovered is what the shares cover.
-	var flat []bookdelta.Change
-	for conID, quantity := range cover.Shares {
-		flat = append(flat, bookdelta.Change{ConID: conID, Before: quantity, After: 0})
-	}
-	// In shares, not contracts: short legs of one right can differ in their
-	// multiplier, and a contract count converted back at one of them (the
-	// largest) overstated the shares needed.
-	callShares, putShares, _, _ := cover.UncoveredShareCounts(flat)
-	need := 0.0
-	if row.Quantity > 0 {
-		need = callShares
-	} else if row.Quantity < 0 {
-		need = putShares
-	}
-	return min(math.Abs(row.Quantity), need)
 }
 
 // uncoveredShortRefusal asks uncoveredShortBlocker for a hand-placed order,
@@ -272,7 +215,7 @@ func withPendingSoldCalls(pos *rpc.PositionsResult, symbol string, scope stateio
 }
 
 // positionsWithPendingSoldCalls returns pos enriched with every working or
-// waiting staged sold call on scope so sharesCoveringShortOptions holds back
+// waiting staged sold call on scope so bookdelta.SharesCoveringShortOptions holds back
 // their share cover too. Callers pass the result only to cover checks, never
 // as held positions for sizing or delta. When book is provided it reuses (or
 // populates) the shared open-order read. Fails closed when a connected broker

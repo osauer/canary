@@ -146,7 +146,7 @@ func (e *proposalEngine) stockStopRows(ctx context.Context, in proposalrow.Input
 	}
 	for _, row := range pos.Stocks {
 		trailSizing := e.stockTrailSizing(ctx, in.Policy.Buckets.TrailingStop.StockETF, row, in.Now)
-		if p, ok := trailingStopStockProposal(in.Policy, in.Status, row, in.Sources, in.Now, stockEnabled, e.resolveRowMinTick(row), sharesCoveringShortOptions(coverPos, row), trailSizing); ok {
+		if p, ok := trailingStopStockProposal(in.Policy, in.Status, row, in.Sources, in.Now, stockEnabled, e.resolveRowMinTick(row), bookdelta.SharesCoveringShortOptions(coverPos, row), trailSizing); ok {
 			enrichProtectiveStopProposal(&p, row, in.Acct)
 			proposalrow.AddPositionContext(&p, row, in.Acct)
 			proposalrow.ApplyMarketEvents(&p, in.MarketEvents)
@@ -435,7 +435,7 @@ func trailingStopStockProposal(policy policyfiles.Protection, status rpc.Protect
 	}
 	// Shares that cover a short option stay out of the stop: sold on a
 	// trigger, they would leave the option uncovered. covering comes from
-	// sharesCoveringShortOptions; a line it covers whole gets a blocked row
+	// bookdelta.SharesCoveringShortOptions; a line it covers whole gets a blocked row
 	// that says so instead of no row.
 	effect, fullyCovered := rpc.OrderPositionEffectClose, false
 	if covering > 0 {

@@ -271,7 +271,7 @@ func reduceTargetRowWithCover(pos, coverPos *rpc.PositionsResult, conID int, sym
 		if coverPos == nil {
 			coverPos = pos
 		}
-		if covered := sharesCoveringShortOptions(coverPos, row); covered > 0 {
+		if covered := bookdelta.SharesCoveringShortOptions(coverPos, row); covered > 0 {
 			free := max(0, math.Abs(row.Quantity)-covered)
 			if free < 1 {
 				return row, []rpc.TradingBlocker{{

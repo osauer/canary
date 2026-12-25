@@ -250,7 +250,7 @@ shares with the policy check are `internal/daemon/bookdelta`.
   using the cover count above (`bookdelta.Coverage`):
   - A stock trailing-stop proposal is sized on the shares that cover no short
     option. A line that is covered whole gets a blocked row
-    (`shares_cover_short_options`, `sharesCoveringShortOptions`).
+    (`shares_cover_short_options`, `bookdelta.SharesCoveringShortOptions`).
   - A stop that would take away cover does not get the protective-exit
     exemption from the notional cap (`protectiveExitInventory.CoverRefusal`).
     A shrink of a working stop is the exception.

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
@@ -1586,7 +1587,7 @@ func TestReduceAndTrailingStopRespectPendingSoldCalls(t *testing.T) {
 	if err != nil {
 		t.Fatalf("positionsWithPendingSoldCalls: %v", err)
 	}
-	if covered := sharesCoveringShortOptions(coverPos, reduceTestStockRow(100)); covered != 100 {
+	if covered := bookdelta.SharesCoveringShortOptions(coverPos, reduceTestStockRow(100)); covered != 100 {
 		t.Fatalf("covered shares under working sold call = %g, want 100", covered)
 	}
 	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
@@ -1601,7 +1602,7 @@ func TestReduceAndTrailingStopRespectPendingSoldCalls(t *testing.T) {
 	if err != nil {
 		t.Fatalf("positionsWithPendingSoldCalls (staged): %v", err)
 	}
-	if covered := sharesCoveringShortOptions(coverPos, reduceTestStockRow(100)); covered != 100 {
+	if covered := bookdelta.SharesCoveringShortOptions(coverPos, reduceTestStockRow(100)); covered != 100 {
 		t.Fatalf("covered shares under waiting staged sold call = %g, want 100", covered)
 	}
 	// Unreadable staging store fails closed.
