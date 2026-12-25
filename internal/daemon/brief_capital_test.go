@@ -5,10 +5,10 @@ package daemon
 
 import (
 	"encoding/json"
-	"math"
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/briefrows"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -37,7 +37,7 @@ func TestBriefCapitalRowCarriesConstitutionFiguresOnlyWhenApproved(t *testing.T)
 	report := rpc.CapitalStateReport{Tier: risk.CapitalTierOK, Enforcement: risk.EnforcementHard, EffectiveRiskCapitalBase: &effective, BaseCurrency: "EUR"}
 
 	// Approved: every figure is served and the effective base comes from the verdict.
-	approved := composeBriefRisk(&rpc.RiskPolicyResult{Status: rpc.RiskPolicyStatusActive, Capital: report}, approvedTestConstitution(), now)
+	approved := briefrows.Risk(&rpc.RiskPolicyResult{Status: rpc.RiskPolicyStatusActive, Capital: report}, approvedTestConstitution(), now)
 	row := approved.Capital
 	if row.WarnPct == nil || row.BlockPct == nil || row.ProtectedFloorBase == nil || row.DeclaredRiskCapitalBase == nil || row.EffectiveRiskCapitalBase == nil {
 		t.Fatalf("approved constitution left figures nil: %+v", row)
@@ -63,7 +63,7 @@ func TestBriefCapitalRowCarriesConstitutionFiguresOnlyWhenApproved(t *testing.T)
 	partial.Capital.DeclaredRiskCapital = nil
 	unapprovedReport := report
 	unapprovedReport.Tier, unapprovedReport.EffectiveRiskCapitalBase = risk.CapitalTierUnapproved, nil
-	unapproved := composeBriefRisk(&rpc.RiskPolicyResult{Status: rpc.RiskPolicyStatusActive, Capital: unapprovedReport, Unapproved: partial.UnapprovedKeys()}, partial, now)
+	unapproved := briefrows.Risk(&rpc.RiskPolicyResult{Status: rpc.RiskPolicyStatusActive, Capital: unapprovedReport, Unapproved: partial.UnapprovedKeys()}, partial, now)
 	row = unapproved.Capital
 	if row.WarnPct != nil || row.BlockPct != nil || row.ProtectedFloorBase != nil || row.DeclaredRiskCapitalBase != nil || row.EffectiveRiskCapitalBase != nil {
 		t.Fatalf("unapproved constitution served figures: %+v", row)
@@ -78,7 +78,7 @@ func TestBriefCapitalRowCarriesConstitutionFiguresOnlyWhenApproved(t *testing.T)
 	}
 
 	// Absent: no constitution at all leaves the row unavailable and bare.
-	absent := composeBriefRisk(&rpc.RiskPolicyResult{Status: rpc.RiskPolicyStatusAbsent}, nil, now)
+	absent := briefrows.Risk(&rpc.RiskPolicyResult{Status: rpc.RiskPolicyStatusAbsent}, nil, now)
 	if absent.Capital.DeclaredRiskCapitalBase != nil || absent.Capital.Status != rpc.BriefStatusUnavailable {
 		t.Fatalf("absent constitution row = %+v", absent.Capital)
 	}
@@ -88,47 +88,11 @@ func TestBriefCapitalRowCarriesConstitutionFiguresOnlyWhenApproved(t *testing.T)
 	consumed := 8.5
 	measured := report
 	measured.ConsumedPct = &consumed
-	withHeadroom := composeBriefRisk(&rpc.RiskPolicyResult{Status: rpc.RiskPolicyStatusActive, Capital: measured}, approvedTestConstitution(), now)
+	withHeadroom := briefrows.Risk(&rpc.RiskPolicyResult{Status: rpc.RiskPolicyStatusActive, Capital: measured}, approvedTestConstitution(), now)
 	capRow := withHeadroom.Capital
 	if capRow.RemainingToWarnPct == nil || *capRow.RemainingToWarnPct != 1.5 ||
 		capRow.RemainingToBlockPct == nil || *capRow.RemainingToBlockPct != 11.5 ||
 		capRow.RemainingToBlockBase == nil || *capRow.RemainingToBlockBase != 5750 {
 		t.Fatalf("unexpected pre-cliff capital headroom: warn=%v block=%v base=%v", capRow.RemainingToWarnPct, capRow.RemainingToBlockPct, capRow.RemainingToBlockBase)
-	}
-}
-
-func TestBriefPremiumAtRiskPctOfRiskCapital(t *testing.T) {
-	declared, premium := 50000.0, 12500.0
-	capital := rpc.BriefCapitalRow{DeclaredRiskCapitalBase: &declared}
-	row := rpc.BriefMoneyCoverageRow{AmountBase: &premium}
-	ready := composeBriefReady(rpc.BriefMarketSection{}, rpc.BriefCalendarSection{}, rpc.BriefRiskSection{Capital: capital},
-		rpc.BriefPortfolioSection{PremiumAtRisk: row}, rpc.BriefProcessSection{}, rpc.BriefReadyProposalsRow{})
-	if ready.PremiumAtRisk.PctOfRiskCapital == nil || math.Abs(*ready.PremiumAtRisk.PctOfRiskCapital-25) > 1e-9 {
-		t.Fatalf("pct_of_risk_capital = %v, want 25", ready.PremiumAtRisk.PctOfRiskCapital)
-	}
-	// A hedge-cost row shares the type and never carries the percentage.
-	if ready.HedgeCost.PctOfRiskCapital != nil {
-		t.Fatalf("hedge cost row grew a risk-capital percentage: %+v", ready.HedgeCost)
-	}
-	// Either side missing: nil, not zero.
-	for name, in := range map[string]struct {
-		capital rpc.BriefCapitalRow
-		premium rpc.BriefMoneyCoverageRow
-	}{
-		"no premium amount":  {capital: capital},
-		"no declared budget": {premium: row},
-	} {
-		out := composeBriefReady(rpc.BriefMarketSection{}, rpc.BriefCalendarSection{}, rpc.BriefRiskSection{Capital: in.capital},
-			rpc.BriefPortfolioSection{PremiumAtRisk: in.premium}, rpc.BriefProcessSection{}, rpc.BriefReadyProposalsRow{})
-		if out.PremiumAtRisk.PctOfRiskCapital != nil {
-			t.Fatalf("%s: pct_of_risk_capital = %v, want nil", name, *out.PremiumAtRisk.PctOfRiskCapital)
-		}
-	}
-	// A measured zero premium over an approved budget is a genuine 0%.
-	zero := 0.0
-	out := composeBriefReady(rpc.BriefMarketSection{}, rpc.BriefCalendarSection{}, rpc.BriefRiskSection{Capital: capital},
-		rpc.BriefPortfolioSection{PremiumAtRisk: rpc.BriefMoneyCoverageRow{AmountBase: &zero}}, rpc.BriefProcessSection{}, rpc.BriefReadyProposalsRow{})
-	if out.PremiumAtRisk.PctOfRiskCapital == nil || *out.PremiumAtRisk.PctOfRiskCapital != 0 {
-		t.Fatalf("zero premium pct = %v, want 0", out.PremiumAtRisk.PctOfRiskCapital)
 	}
 }

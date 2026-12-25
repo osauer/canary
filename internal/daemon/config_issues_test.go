@@ -16,6 +16,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v5/internal/daemon/briefrows"
 	"github.com/osauer/canary/v5/internal/discover"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -67,9 +68,9 @@ func TestDaemonStartsOnAnUnreadableConfigPartAndReportsIt(t *testing.T) {
 	if row == nil || row.Status != rpc.BriefStatusAttention || len(row.Issues) != 2 || row.AutomationPaused {
 		t.Fatalf("brief config row = %+v, want attention with two issues and no automation pause", row)
 	}
-	ready := composeBriefReady(rpc.BriefMarketSection{}, rpc.BriefCalendarSection{}, rpc.BriefRiskSection{Config: row}, rpc.BriefPortfolioSection{}, rpc.BriefProcessSection{}, rpc.BriefReadyProposalsRow{})
-	if !slices.Contains(ready.Ranked, rpc.BriefReadyRowConfig) || !slices.Contains(briefAttentionOrder(ready, nil), rpc.BriefAttentionReadyPrefix+rpc.BriefReadyRowConfig) {
-		t.Fatalf("ranked %v / attention %v, want the config row", ready.Ranked, briefAttentionOrder(ready, nil))
+	ready := briefrows.Ready(rpc.BriefMarketSection{}, rpc.BriefCalendarSection{}, rpc.BriefRiskSection{Config: row}, rpc.BriefPortfolioSection{}, rpc.BriefProcessSection{}, rpc.BriefReadyProposalsRow{})
+	if !slices.Contains(ready.Ranked, rpc.BriefReadyRowConfig) || !slices.Contains(briefrows.AttentionOrder(ready, nil), rpc.BriefAttentionReadyPrefix+rpc.BriefReadyRowConfig) {
+		t.Fatalf("ranked %v / attention %v, want the config row", ready.Ranked, briefrows.AttentionOrder(ready, nil))
 	}
 
 	now := time.Now().UTC()

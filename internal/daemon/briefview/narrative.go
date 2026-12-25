@@ -169,7 +169,7 @@ type Topic struct {
 // slug is the closed wire identifier for the topic: the fixed label with
 // spaces and hyphens folded to underscores ("policy adherence" →
 // "policy_adherence"). The label set is closed — fixed literals here plus
-// "held-name <kind>" whose kinds come from the briefMarketEventRows
+// "held-name <kind>" whose kinds come from the briefrows.Calendar
 // allowlist — so slugs carry no symbols or account data; loosening that
 // allowlist would widen this wire surface too.
 func (t Topic) slug() string {

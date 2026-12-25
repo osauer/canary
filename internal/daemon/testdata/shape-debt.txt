@@ -15,6 +15,11 @@
 alertshadow -> corestore 1
 alertshadow -> earnings 1
 alertshadow -> stateio 1
+briefrows -> bookdelta 1
+briefrows -> briefview 1
+briefrows -> earnings 1
+briefrows -> gammazero 1
+briefrows -> regimecore 1
 coreupgrade -> corestore 1
 coreupgrade -> stateio 1
 datafarms -> pkg/ibkr 1
@@ -67,7 +72,6 @@ alert_shadow_cadence.go 245
 bond_directory.go 391
 bond_evidence.go 660
 bond_facts.go 603
-brief.go 977
 broker_opend.go 166
 broker_permissions.go 201
 cash_interest_rates.go 246
@@ -375,7 +379,7 @@ subs.go 1
 [surface]
 
 [total]
-lines that need nothing of Server 61926
+lines that need nothing of Server 60973
 methods of Server and functions that take it 1426
 
 [lock]

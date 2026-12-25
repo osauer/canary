@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package briefrows
 
 import (
 	"encoding/json"
@@ -19,9 +19,9 @@ func TestBriefOverviewPreservesAttentionCoverageAndObservationDates(t *testing.T
 	res.Review.Rules = rpc.BriefRulesRow{BriefRowState: briefview.AttentionState("rule breach"), Act: 1, Unknown: 1}
 	res.Ready.MarketEvents = []rpc.BriefMarketEventRow{{BriefRowState: briefview.AttentionState("provider date pending"), Kind: "earnings", Count: 1}}
 	res.Ready.Breadth = rpc.BriefBreadthRow{BriefRowState: briefview.OKState("measured"), PctAbove50DMA: new(0.0), AsOf: res.AsOf.Add(-24 * time.Hour)}
-	before := briefContentFingerprint(&res)
+	before := Fingerprint(&res)
 	res.Narrative = briefview.ComposeNarrative(&res)
-	if briefContentFingerprint(&res) != before {
+	if Fingerprint(&res) != before {
 		t.Fatal("presentation changed evidence identity")
 	}
 	o := res.Narrative.Overview

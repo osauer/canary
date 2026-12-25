@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/briefrows"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -266,15 +267,15 @@ func TestTradingStatusReportsFreezeAndControlGeneration(t *testing.T) {
 func TestBriefPolicyDriftRowNamesTheConstitutionVersion(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 9, 25, 14, 0, 0, 0, time.UTC)
-	active := composeBriefRisk(&rpc.RiskPolicyResult{Status: rpc.RiskPolicyStatusActive, PolicyID: "risk-constitution", PolicyVersion: 4}, nil, now)
+	active := briefrows.Risk(&rpc.RiskPolicyResult{Status: rpc.RiskPolicyStatusActive, PolicyID: "risk-constitution", PolicyVersion: 4}, nil, now)
 	if active.PolicyDrift.PolicyID != "risk-constitution" || active.PolicyDrift.PolicyVersion != 4 {
 		t.Fatalf("drift row = %+v", active.PolicyDrift)
 	}
-	absent := composeBriefRisk(&rpc.RiskPolicyResult{Status: rpc.RiskPolicyStatusAbsent}, nil, now)
+	absent := briefrows.Risk(&rpc.RiskPolicyResult{Status: rpc.RiskPolicyStatusAbsent}, nil, now)
 	if absent.PolicyDrift.PolicyID != "" || absent.PolicyDrift.PolicyVersion != 0 {
 		t.Fatalf("absent drift row = %+v", absent.PolicyDrift)
 	}
-	ready := composeBriefReady(rpc.BriefMarketSection{}, rpc.BriefCalendarSection{}, active, rpc.BriefPortfolioSection{}, rpc.BriefProcessSection{}, rpc.BriefReadyProposalsRow{})
+	ready := briefrows.Ready(rpc.BriefMarketSection{}, rpc.BriefCalendarSection{}, active, rpc.BriefPortfolioSection{}, rpc.BriefProcessSection{}, rpc.BriefReadyProposalsRow{})
 	if ready.PolicyDrift.PolicyVersion != 4 {
 		t.Fatalf("ready drift row = %+v", ready.PolicyDrift)
 	}

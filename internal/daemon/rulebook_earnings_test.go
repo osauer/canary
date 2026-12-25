@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/briefrows"
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -51,7 +52,7 @@ func TestAssembleEarningsReadsAKeptPrintAsReported(t *testing.T) {
 		t.Fatalf("a kept print is a definitive vendor answer, not a degraded source: %+v", health)
 	}
 	rules := &rpc.RulesResult{Earnings: infos}
-	unresolved := briefUnresolvedEarnings(rules)
+	unresolved := briefrows.UnresolvedEarnings(rules)
 	if len(unresolved) != 1 || unresolved[0] != "SYNTH (reported on 2026-10-29; next date not yet published)" {
 		t.Fatalf("brief wording = %q", unresolved)
 	}

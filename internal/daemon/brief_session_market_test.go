@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/briefrows"
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -76,7 +77,7 @@ func TestBriefCalendarAtAnAsianMorning(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		section := composeBriefCalendar(cal, nil, nil, nil, nil, cal.Session.IsOpen)
+		section := briefrows.Calendar(cal, nil, nil, nil, nil, cal.Session.IsOpen)
 		if section.Session.Market != string(tc.want) || section.Session.IsOpen != tc.open || section.Session.Status != rpc.BriefStatusOK {
 			t.Fatalf("%s session row = %+v, want market %s open %t", market, section.Session, tc.want, tc.open)
 		}
