@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -113,7 +114,7 @@ type protectiveStopGuardState struct {
 // stop or trail on a stock, ETF or option.
 func protectiveStopGuardOrder(order ibkrlib.OrderLifecycleEvent) bool {
 	secType := strings.TrimSpace(order.SecType)
-	if secType != "" && !isStockLikeSecType(secType) && !strings.EqualFold(secType, "OPT") {
+	if secType != "" && !bookdelta.IsStockType(secType) && !strings.EqualFold(secType, "OPT") {
 		return false
 	}
 	return strings.EqualFold(strings.TrimSpace(order.Action), rpc.OrderActionSell) && isProtectiveStopOrderType(order.OrderType)

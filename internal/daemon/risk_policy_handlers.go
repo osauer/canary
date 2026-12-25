@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -58,7 +59,7 @@ func (s *Server) handleRiskPolicySnapshot(ctx context.Context, _ *rpc.Request) (
 	switch {
 	case acctErr != nil || acct == nil:
 		health = append(health, rpc.SourceHealth{Source: "account", Status: "unavailable",
-			Notes: []string{errText(acctErr), "serving the persisted last equity observation, if any"}})
+			Notes: []string{briefview.ErrorText(acctErr), "serving the persisted last equity observation, if any"}})
 	case mgr.policy != nil && mgr.policy.Capital.BaseCurrency != "" && acct.BaseCurrency != "" &&
 		!strings.EqualFold(mgr.policy.Capital.BaseCurrency, acct.BaseCurrency):
 		health = append(health, rpc.SourceHealth{Source: "account", Status: "mismatch",

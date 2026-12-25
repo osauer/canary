@@ -13,6 +13,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/ruledata"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -32,12 +33,12 @@ func (e *proposalEngine) issuerConcentrationInputs(ctx context.Context, acct *rp
 		return risk.RuleInputs{}, pol, false
 	}
 	baseCcy := normCcy(acct.BaseCurrency)
-	names := mapRuleNames(pos, pol, baseCcy)
+	names := ruledata.Names(pos, pol, baseCcy)
 	var earnings map[string]risk.EarningsInput
 	if e != nil && e.server != nil {
 		e.server.attachRulebookLiquidity(ctx, names, pos, now, false)
 		earnings, _ = e.server.assembleEarnings(ctx, names, pol, marketcal.New(), now, false)
-		names = rulebookEconomicNames(names, earnings)
+		names = ruledata.EconomicNames(names, earnings)
 	}
 	return risk.RuleInputs{
 		AsOf: now, BaseCurrency: baseCcy,
@@ -92,7 +93,7 @@ func riskReductionRow(pos *rpc.PositionsResult, plan risk.IssuerTrimPlan) (rpc.P
 	found := false
 	if plan.Stock {
 		for _, row := range pos.Stocks {
-			if strings.EqualFold(strings.TrimSpace(row.Symbol), plan.Symbol) && isStockLikeSecType(row.SecType) &&
+			if strings.EqualFold(strings.TrimSpace(row.Symbol), plan.Symbol) && bookdelta.IsStockType(row.SecType) &&
 				row.Quantity != 0 && (!found || math.Abs(row.Quantity) > math.Abs(best.Quantity)) {
 				best, found = row, true
 			}

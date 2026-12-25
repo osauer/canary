@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -114,7 +115,7 @@ func protectiveStockExitCandidate(draft rpc.OrderDraft, position rpc.OrderPositi
 // type that sells at most the long position held: the shape the stop
 // exemption reads.
 func heldStockExitCandidate(draft rpc.OrderDraft, position rpc.OrderPositionImpact) bool {
-	if draft.StrategyGroup != nil || !isStockLikeSecType(draft.Contract.SecType) {
+	if draft.StrategyGroup != nil || !bookdelta.IsStockType(draft.Contract.SecType) {
 		return false
 	}
 	if !strings.EqualFold(strings.TrimSpace(draft.Action), rpc.OrderActionSell) {
@@ -235,7 +236,7 @@ func (w workingOrderIdentity) sameContract(contract rpc.ContractParams) bool {
 	case ibkrlib.IsBillOrBond(contract.SecType):
 		return ibkrlib.IsBillOrBond(secType)
 	default:
-		return isStockLikeSecType(secType)
+		return bookdelta.IsStockType(secType)
 	}
 }
 
@@ -450,7 +451,7 @@ func protectiveExitProposalBlocker(allowStockShort bool, p rpc.TradeProposal, in
 	if strings.TrimSpace(contract.SecType) == "" {
 		contract.SecType = positionWireSecType(p.SecType)
 	}
-	if !isStockLikeSecType(contract.SecType) {
+	if !bookdelta.IsStockType(contract.SecType) {
 		return rpc.TradingBlocker{}, false
 	}
 	before := p.PositionQuantity

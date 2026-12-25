@@ -15,6 +15,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/ruledata"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -613,7 +614,7 @@ func budgetRulebookMeasureLines(policy policyfiles.Protection, rulebook risk.Rul
 	if len(book.ByUnderlying) == 0 {
 		book.ByUnderlying = groupByUnderlying(book.Stocks, book.Options, st.BaseCurrency, nil)
 	}
-	names := mapRuleNames(&book, rulebook, st.BaseCurrency)
+	names := ruledata.Names(&book, rulebook, st.BaseCurrency)
 	type figKey struct {
 		sym  string
 		desc string
@@ -779,7 +780,7 @@ func budgetLegRole(cfg policyfiles.TrailOption, row rpc.PositionView, pos *rpc.P
 		if len(book.ByUnderlying) == 0 {
 			book.ByUnderlying = groupByUnderlying(book.Stocks, book.Options, base, nil)
 		}
-		classified := risk.ClassifyIndexPutRoles(risk.RuleInputs{Names: mapRuleNames(&book, pol, base)}, pol)
+		classified := risk.ClassifyIndexPutRoles(risk.RuleInputs{Names: ruledata.Names(&book, pol, base)}, pol)
 		for _, name := range classified.Names {
 			for _, leg := range name.Legs {
 				if leg.Desc == bookdelta.OptionDesc(row) {
@@ -1008,7 +1009,7 @@ func budgetRulebookRow(policy policyfiles.Protection, status rpc.ProtectionPolic
 		budget.PremiumExcessBase = new(plan.excess)
 	}
 	budgetText := fmt.Sprintf("option premium at risk is %.1f%% of NLV, at or above the Rulebook's %s%% premium budget act level (%s set), so the total is cut back to its %s%% budget",
-		totalPct, trimFloat(actPct), set, trimFloat(watchPct))
+		totalPct, bookdelta.TrimFloat(actPct), set, bookdelta.TrimFloat(watchPct))
 	var reason string
 	switch {
 	case line.perLineCut > 0 && line.totalCut > 0:
@@ -1032,7 +1033,7 @@ func budgetRulebookRow(policy policyfiles.Protection, status rpc.ProtectionPolic
 	}
 	if plan.excess > budgetMoneyEpsilon {
 		details = append(details, fmt.Sprintf("premium budget (%s set): %s at risk (%.1f%% of NLV) · act at %s%%, back to %s (%s%%) · %s over; each contract sold removes about %s at risk",
-			set, formatBudgetMoney(plan.total, base), totalPct, trimFloat(actPct), formatBudgetMoney(plan.totalCap, base), trimFloat(watchPct),
+			set, formatBudgetMoney(plan.total, base), totalPct, bookdelta.TrimFloat(actPct), formatBudgetMoney(plan.totalCap, base), bookdelta.TrimFloat(watchPct),
 			formatBudgetMoney(plan.excess, base), formatBudgetMoney(budgetLineUnitAtRisk(line), base)))
 	}
 	if line.pnlBase != nil {

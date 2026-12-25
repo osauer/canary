@@ -47,10 +47,10 @@ func ValidBrokerEarningsAuthority(info rpc.EarningsInfo, asOf time.Time) bool {
 	}
 	nextAttempt := identity.NextAttempt.UTC()
 	switch identity.Outcome {
-	case IdentityNotApplicable:
+	case identityNotApplicable:
 		return identity.LastFailure == nil && !proofObservedAt.Before(attemptedAt) &&
 			nextAttempt.Equal(proofObservedAt.Add(FreshWindow))
-	case IdentityUnknown:
+	case identityUnknown:
 		failure := identity.LastFailure
 		if failure == nil || !failure.Retryable || failure.Stage != rpc.SourceFailureStageWSHContractResolve ||
 			!validSourceFailure(*failure) {

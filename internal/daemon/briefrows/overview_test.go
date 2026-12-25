@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package briefrows
 
 import (
 	"encoding/json"
@@ -15,13 +15,13 @@ import (
 
 func TestBriefOverviewPreservesAttentionCoverageAndObservationDates(t *testing.T) {
 	res := rpc.BriefResult{AsOf: time.Date(2026, 9, 6, 12, 0, 0, 0, time.UTC)}
-	res.Ready.Capital = rpc.BriefCapitalRow{BriefRowState: briefAttention("capital warning"), Tier: "warn", Enforcement: "shadow", PeakAsOf: res.AsOf}
-	res.Review.Rules = rpc.BriefRulesRow{BriefRowState: briefAttention("rule breach"), Act: 1, Unknown: 1}
-	res.Ready.MarketEvents = []rpc.BriefMarketEventRow{{BriefRowState: briefAttention("provider date pending"), Kind: "earnings", Count: 1}}
-	res.Ready.Breadth = rpc.BriefBreadthRow{BriefRowState: briefOK("measured"), PctAbove50DMA: new(0.0), AsOf: res.AsOf.Add(-24 * time.Hour)}
-	before := briefContentFingerprint(&res)
+	res.Ready.Capital = rpc.BriefCapitalRow{BriefRowState: briefview.AttentionState("capital warning"), Tier: "warn", Enforcement: "shadow", PeakAsOf: res.AsOf}
+	res.Review.Rules = rpc.BriefRulesRow{BriefRowState: briefview.AttentionState("rule breach"), Act: 1, Unknown: 1}
+	res.Ready.MarketEvents = []rpc.BriefMarketEventRow{{BriefRowState: briefview.AttentionState("provider date pending"), Kind: "earnings", Count: 1}}
+	res.Ready.Breadth = rpc.BriefBreadthRow{BriefRowState: briefview.OKState("measured"), PctAbove50DMA: new(0.0), AsOf: res.AsOf.Add(-24 * time.Hour)}
+	before := Fingerprint(&res)
 	res.Narrative = briefview.ComposeNarrative(&res)
-	if briefContentFingerprint(&res) != before {
+	if Fingerprint(&res) != before {
 		t.Fatal("presentation changed evidence identity")
 	}
 	o := res.Narrative.Overview
@@ -47,9 +47,9 @@ func TestBriefOverviewPreservesAttentionCoverageAndObservationDates(t *testing.T
 
 func TestBriefOverviewDisabledRulesAreNotMissingInputs(t *testing.T) {
 	res := &rpc.BriefResult{Review: rpc.BriefReviewSection{Rules: rpc.BriefRulesRow{NotEvaluated: 2}}}
-	res.Review.LastSession.BriefRowState = briefOK("captured")
-	res.Review.Edge.BriefRowState = briefOK("available")
-	topics := []briefview.Topic{briefview.NewTopic("policy adherence", briefOK("two rules off"))}
+	res.Review.LastSession.BriefRowState = briefview.OKState("captured")
+	res.Review.Edge.BriefRowState = briefview.OKState("available")
+	topics := []briefview.Topic{briefview.NewTopic("policy adherence", briefview.OKState("two rules off"))}
 	o := briefview.ComposeOverview(res, topics)
 	if len(o.Coverage) != 0 {
 		t.Fatal("disabled rules reported as unavailable", o.Coverage)

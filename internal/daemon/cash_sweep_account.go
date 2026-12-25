@@ -215,10 +215,10 @@ func (s *Server) briefCashRow(acct *rpc.AccountResult, pos *rpc.PositionsResult,
 	if reason != "" {
 		return &rpc.BriefCashRow{BriefRowState: briefview.UnavailableState(reason), Currencies: []rpc.BriefCashCurrency{}}
 	}
-	out := &rpc.BriefCashRow{BriefRowState: briefOK("cash and classified cash equivalents per currency, each in its own unit (trade-date cash)"), Currencies: rows}
+	out := &rpc.BriefCashRow{BriefRowState: briefview.OKState("cash and classified cash equivalents per currency, each in its own unit (trade-date cash)"), Currencies: rows}
 	for _, row := range rows {
 		if row.CashLike == nil {
-			out.BriefRowState = briefDegraded("a currency's cash or cash equivalents are unavailable; nothing is read as zero")
+			out.BriefRowState = briefview.DegradedState("a currency's cash or cash equivalents are unavailable; nothing is read as zero")
 			break
 		}
 	}

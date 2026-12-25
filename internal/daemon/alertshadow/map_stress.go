@@ -270,8 +270,8 @@ func alertShadowStressSeverity(severity risk.SignalSeverity) (rpc.AlertSeverity,
 	}
 }
 
-// MapRulebook maps the rulebook's rows onto observations. A not-evaluated row
-// that RulebookSafeNotEvaluated rejects makes the whole source an error; an
+// mapRulebook maps the rulebook's rows onto observations. A not-evaluated row
+// that rulebookSafeNotEvaluated rejects makes the whole source an error; an
 // unknown row only leaves its own rule uncovered.
 func alertShadowStressInputFingerprint(scope BrokerScope, result rpc.StressResult) (string, error) {
 	type sourceHealth struct {

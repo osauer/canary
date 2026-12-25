@@ -120,7 +120,7 @@ func deltaReductionCandidate(draft rpc.OrderDraft, position rpc.OrderPositionImp
 		}
 		return true
 	}
-	if draft.Contract.ConID <= 0 || (!isStockLikeSecType(draft.Contract.SecType) && !strings.EqualFold(draft.Contract.SecType, "OPT")) {
+	if draft.Contract.ConID <= 0 || (!bookdelta.IsStockType(draft.Contract.SecType) && !strings.EqualFold(draft.Contract.SecType, "OPT")) {
 		return false
 	}
 	return isRiskReducing(position.Effect) && shrinksPosition(position.Before, position.After)

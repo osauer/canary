@@ -21,9 +21,15 @@ bondsource -> bondline 1
 bondsource -> corestore 1
 bondsource -> pkg/ibkr 1
 bondsource -> stateio 1
+briefrows -> bookdelta 1
+briefrows -> briefview 1
+briefrows -> earnings 1
+briefrows -> gammazero 1
+briefrows -> regimecore 1
 coreupgrade -> corestore 1
 coreupgrade -> stateio 1
 earnings -> corestore 1
+earnings -> pkg/ibkr 1
 earnings -> stateio 1
 gammastore -> corestore 1
 gammastore -> pkg/ibkr 1
@@ -58,9 +64,14 @@ regimecore -> corestore 1
 regimecore -> earnings 1
 regimecore -> pkg/ibkr 1
 regimecore -> stateio 1
+regimequality -> gammazero 1
+regimequality -> regimecore 1
 riskcapital -> corestore 1
 riskcapital -> pkg/ibkr 1
 riskcapital -> stateio 1
+ruledata -> bookdelta 1
+ruledata -> earnings 1
+ruledata -> pkg/ibkr 1
 stateio -> corestore 1
 
 [doc]
@@ -71,7 +82,6 @@ account_intraday.go 223
 add_market.go 413
 alert_shadow_cadence.go 245
 bond_facts.go 568
-brief.go 978
 broker_opend.go 166
 broker_permissions.go 201
 cash_interest_rates.go 246
@@ -93,7 +103,6 @@ daily_pnl_health.go 183
 data_health.go 391
 data_health_collect.go 235
 delta_reduction.go 337
-earnings_wsh.go 441
 edge_authority.go 958
 edge_learning.go 159
 edge_levels.go 305
@@ -132,7 +141,7 @@ order_lifecycle.go 302
 order_place_trading.go 164
 order_preview.go 1222
 order_read_model.go 398
-order_risk_authority.go 390
+order_risk_authority.go 382
 order_staging_store.go 186
 order_uncovered_short.go 156
 order_write_helpers.go 218
@@ -174,7 +183,6 @@ regime_fetch_market.go 470
 regime_projection_recovery.go 300
 reporting.go 295
 risk_policy_manager.go 185
-rulebook.go 1131
 rulebook_policy_manager.go 155
 rulebook_regime_stage.go 209
 scorecard_authority.go 367
@@ -183,7 +191,6 @@ setup_markouts.go 247
 setup_markouts_store.go 230
 setup_profiles.go 231
 snapshot.go 175
-status_quality.go 621
 stock_add.go 339
 strategy_add.go 312
 strategy_orders.go 259
@@ -315,7 +322,7 @@ subs.go 1
 [surface]
 
 [total]
-lines that need nothing of Server 58757
+lines that need nothing of Server 55686
 methods of Server and functions that take it 1426
 
 [lock]

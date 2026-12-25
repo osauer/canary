@@ -293,7 +293,7 @@ func TestMandateCountsTheProtectionTheTrimNames(t *testing.T) {
 // The verdict hands the trim the broker's rows and the card the analysis
 // view, which leaves out a stock reviewed as cancelled. Its zero mark would
 // make the raw book unmeasured; the Rulebook inputs drop the reviewed name
-// (rulebookEconomicNames), so the measure and the card plan the same trim.
+// (ruledata.EconomicNames), so the measure and the card plan the same trim.
 func TestHedgeTrimPlanLeavesOutAReviewedDeadStock(t *testing.T) {
 	const deadConID = 900301
 	base := mandateTestNow

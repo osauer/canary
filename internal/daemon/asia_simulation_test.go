@@ -17,7 +17,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/briefrows"
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
+	"github.com/osauer/canary/v5/internal/daemon/ruledata"
 	"github.com/osauer/canary/v5/internal/dial"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -110,7 +112,7 @@ func asiaSimRules(acct *rpc.AccountResult, pos *rpc.PositionsResult, now time.Ti
 		ExcessLiquidityBase: new(acct.ExcessLiquidity), DailyPnLBase: acct.DailyPnL,
 		SessionOpen: true,
 	}
-	in.Names = mapRuleNames(pos, pol, acct.BaseCurrency)
+	in.Names = ruledata.Names(pos, pol, acct.BaseCurrency)
 	ev := risk.EvaluateRulebook(in, pol)
 	fp := rpc.Fingerprint{Version: rpc.RulebookPolicyFingerprintVersion, Key: pol.FingerprintKey()}
 	counts := map[string]int{}
@@ -132,24 +134,24 @@ func asiaSimBrief(srv *Server, acct *rpc.AccountResult, pos *rpc.PositionsResult
 	cal, calErr := (&Server{}).handleMarketCalendar(&rpc.Request{Params: briefJSON(rpc.MarketCalendarParams{Market: string(briefview.SessionMarket(pos)), At: now, Days: 1})})
 	sessionOpen := calErr != nil || cal == nil || cal.Session.IsOpen
 	notSimulated := errors.New("not part of the simulation")
-	market, _ := composeBriefMarket(now, acct, pos, nil, nil, nil, nil, rpc.StressConcentrationFromRules(rules), rpc.StressNetExposureFromRules(rules),
+	market, _ := briefrows.Market(now, acct, pos, nil, nil, nil, nil, rpc.StressConcentrationFromRules(rules), rpc.StressNetExposureFromRules(rules),
 		rpc.StressMarginHeadroomFromRules(rules), nil, nil, notSimulated, notSimulated, notSimulated, sessionOpen)
-	calendar := composeBriefCalendar(cal, nil, rules, calErr, notSimulated, sessionOpen)
+	calendar := briefrows.Calendar(cal, nil, rules, calErr, notSimulated, sessionOpen)
 	portfolio := srv.composeBriefPortfolio(acct, pos, nil, nil, sessionOpen)
 	unavailable := briefview.UnavailableState(notSimulated.Error())
 	var riskLimits rpc.BriefRiskSection
 	riskLimits.Capital.BriefRowState, riskLimits.Latch.BriefRowState = unavailable, unavailable
 	var process rpc.BriefProcessSection
-	process.Rules = briefRulesStatus(rules)
+	process.Rules = briefrows.Rules(rules)
 	review := rpc.BriefReviewSection{SessionPnL: portfolio.Account, Attribution: portfolio.Movers, Rules: process.Rules, WorkingOrders: portfolio.WorkingOrders}
 	review.LastSession.BriefRowState, review.Edge.BriefRowState, review.Proposals.BriefRowState, review.Overrides.BriefRowState = unavailable, unavailable, unavailable, unavailable
 	review.CapitalEvents.BriefRowState, review.Reconcile.BriefRowState, review.AutoExtend.BriefRowState = unavailable, unavailable, unavailable
 	res.Review = review
 	var proposals rpc.BriefReadyProposalsRow
 	proposals.BriefRowState = unavailable
-	res.Ready = composeBriefReady(market, calendar, riskLimits, portfolio, process, proposals)
-	res.AttentionOrder = briefAttentionOrder(res.Ready, rules)
-	res.BriefFingerprint = briefContentFingerprint(res)
+	res.Ready = briefrows.Ready(market, calendar, riskLimits, portfolio, process, proposals)
+	res.AttentionOrder = briefrows.AttentionOrder(res.Ready, rules)
+	res.BriefFingerprint = briefrows.Fingerprint(res)
 	res.Narrative = briefview.ComposeNarrative(res)
 	return res
 }

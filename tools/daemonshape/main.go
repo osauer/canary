@@ -677,7 +677,8 @@ func uses(pkgs []*packages.Package, used map[export]bool) {
 
 // hiddenIn names the exported function, or the exported methods of the
 // exported type, that take or return an unexported type of their own part:
-// a caller can hold such a value but not name it.
+// a caller can hold such a value but not name it. An interface does not count:
+// it says what the part needs, and the caller passes what it has.
 func hiddenIn(o types.Object) []string {
 	if !o.Exported() {
 		return nil
@@ -709,7 +710,7 @@ func hiddenIn(o types.Object) []string {
 					}
 					t = types.Unalias(e.Elem())
 				}
-				if n := named(t); n != nil && n.Pkg() == f.Pkg() && !n.Exported() {
+				if n := named(t); n != nil && n.Pkg() == f.Pkg() && !n.Exported() && !types.IsInterface(n.Type()) {
 					hidden = true
 				}
 			}

@@ -18,6 +18,7 @@ import (
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
+	"github.com/osauer/canary/v5/internal/daemon/regimequality"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -141,7 +142,7 @@ func TestRegimeBandHeldWhenInputsUnavailable(t *testing.T) {
 		t.Errorf("band_reason=%q, want it to date the held reading", got)
 	}
 
-	if partial := partialRegimeClusters(blind); !slices.Contains(partial, "credit") {
+	if partial := regimequality.PartialClusters(blind); !slices.Contains(partial, "credit") {
 		t.Errorf("partial clusters=%v, want credit still reported while the band is held", partial)
 	}
 }
@@ -442,59 +443,6 @@ func projectionRecoverySeedRuleProjection(t *testing.T, store *corestore.Store, 
 		ScopeKey: stateio.DaemonStateScope, Kind: stateKindRulesRegimeStage, JSON: raw,
 	}); err != nil {
 		t.Fatalf("seed exact rule-stage projection: %v", err)
-	}
-}
-
-func TestRegimeSnapshotDataQualityCombinesGammaAndRegime(t *testing.T) {
-	t.Parallel()
-	now := time.Date(2026, time.May, 30, 12, 0, 0, 0, time.UTC)
-	res := &rpc.RegimeSnapshotResult{
-		AsOf: now,
-		VIXTermStructure: rpc.RegimeVIXTerm{
-			Status: rpc.RegimeStatusStale,
-		},
-		VolOfVol: rpc.RegimeVolOfVol{
-			Status: rpc.RegimeStatusOK,
-		},
-		HYGSPYDivergence: rpc.RegimeHYGSPYDivergence{
-			Status: rpc.RegimeStatusOK,
-		},
-		CreditSpreads: rpc.RegimeCreditSpreads{
-			Status: rpc.RegimeStatusOK,
-		},
-		FundingStress: rpc.RegimeFundingStress{
-			Status: rpc.RegimeStatusOK,
-		},
-		USDJPY: rpc.RegimeUSDJPY{
-			Status: rpc.RegimeStatusOK,
-		},
-		GammaZero: rpc.RegimeGammaZero{
-			Status: rpc.RegimeStatusOK,
-			Envelope: rpc.GammaZeroSPXResult{
-				Status: rpc.GammaZeroStatusReady,
-				Result: &rpc.GammaZeroComputed{
-					AsOf:    now,
-					Summary: &rpc.GammaZeroSummary{Confidence: "degraded"},
-					WarningDetails: []rpc.GammaWarningDetail{{
-						Code: "spx_unavailable:354",
-					}},
-				},
-			},
-		},
-		Breadth: rpc.RegimeBreadth{
-			Status: rpc.RegimeStatusOK,
-		},
-	}
-
-	got := regimeSnapshotDataQuality(res)
-	if len(got) != 2 {
-		t.Fatalf("regimeSnapshotDataQuality len=%d, want 2: %+v", len(got), got)
-	}
-	if got[0].Surface != "gamma" || got[0].Summary != "degraded: SPX excluded" {
-		t.Fatalf("first quality = %+v, want gamma degraded", got[0])
-	}
-	if got[1].Surface != "regime" || got[1].Summary != "stale: vol" {
-		t.Fatalf("second quality = %+v, want regime stale vol", got[1])
 	}
 }
 

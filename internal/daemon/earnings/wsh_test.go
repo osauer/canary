@@ -1,0 +1,193 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
+package earnings
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/osauer/canary/v5/internal/rpc"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
+)
+
+// The optional WSH feed is checked once for the account, not per name: it is
+// optional, used only with the subscription, and not tried while absent.
+// While the account is not entitled no name triggers a WSH request: each
+// records the account verdict, Nasdaq is still fetched, and the check repeats
+// after a day. An entitled account fetches per name; an inconclusive check
+// (gateway down) leaves the per-name path as it was.
+func TestEarningsSecondaryFeedIsCheckedOncePerAccount(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sym, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/api/analyst/"), "/")
+		fmt.Fprintf(w, `{"data":{"announcement":"Earnings announcement* for %s: "},"message":null,"status":{"rCode":200}}`, sym)
+	}))
+	defer srv.Close()
+
+	cache := NewCacheCold(t.TempDir(), nil, nil)
+	cache.SetFetchURL(srv.URL + "/api/analyst/%s/earnings-date")
+	now := time.Date(2026, 10, 31, 10, 0, 0, 0, time.UTC)
+	cache.SetClockForTest(func() time.Time { return now })
+	var fetches, probes atomic.Int32
+	if err := cache.SetSecondaryProvider(WSHProvider, func(context.Context, string) (ProviderFetchResult, error) {
+		fetches.Add(1)
+		return TransportFailureResult(rpc.SourceFailureTimeout, rpc.SourceFailureStageWSHEvent, true, now), errors.New("synthetic WSH outcome")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	access := secondaryNotEntitled
+	cache.SetSecondaryEntitlementProbe(func(context.Context) SecondaryAccess {
+		probes.Add(1)
+		return access
+	})
+	refresh := func(syms ...string) {
+		for _, sym := range syms {
+			cache.RefreshTarget(context.Background(), RefreshTarget{Symbol: sym})
+		}
+	}
+	check := func(step string, wantProbes, wantFetches int32) {
+		t.Helper()
+		if got := probes.Load(); got != wantProbes {
+			t.Fatalf("%s: %d entitlement checks, want %d", step, got, wantProbes)
+		}
+		if got := fetches.Load(); got != wantFetches {
+			t.Fatalf("%s: %d WSH requests, want %d", step, got, wantFetches)
+		}
+	}
+
+	refresh("SYNTHA", "SYNTHB", "SYNTHC")
+	check("not entitled at startup", 1, 0)
+	for _, sym := range []string{"SYNTHA", "SYNTHB", "SYNTHC"} {
+		state, _ := cache.SymbolStateForTest(sym)
+		wsh := state.Providers[WSHProvider].LastAttempt
+		if !ProviderUnentitled(wsh.Status, wsh.LastFailure) {
+			t.Fatalf("%s: WSH attempt %+v, want the account's not-entitled verdict", sym, wsh)
+		}
+		if state.Providers[NasdaqProvider].LastAttempt.Status != rpc.EarningsStatusNoDatePublished {
+			t.Fatalf("%s: Nasdaq was not fetched: %+v", sym, state.Providers[NasdaqProvider])
+		}
+		if state.Resolution.Status != rpc.EarningsStatusNoDatePublished {
+			t.Fatalf("%s: an unentitled feed must not hold back Nasdaq's definitive answer: %+v", sym, state.Resolution)
+		}
+	}
+
+	now = now.Add(nonRetryableFailureRetry + time.Hour)
+	refresh("SYNTHA", "SYNTHB")
+	check("the next day re-checks once", 2, 0)
+
+	access = secondaryEntitled
+	now = now.Add(nonRetryableFailureRetry + time.Hour)
+	refresh("SYNTHA", "SYNTHB")
+	check("a subscription added since fetches per name", 3, 2)
+
+	access = SecondaryUnknown
+	now = now.Add(nonRetryableFailureRetry + time.Hour)
+	refresh("SYNTHC")
+	check("an inconclusive check keeps the per-name path", 4, 3)
+}
+
+// The account check is one WSH metadata read: no entitlement is a definitive
+// no, a metadata answer is a yes, and anything else (no gateway, a timeout,
+// an old protocol) is inconclusive.
+func TestProbeWSHEntitlementMapsTheMetadataAnswer(t *testing.T) {
+	for name, tc := range map[string]struct {
+		client wshEntitlementClient
+		want   SecondaryAccess
+	}{
+		"no gateway":   {nil, SecondaryUnknown},
+		"entitled":     {wshEntitlementAnswer{}, secondaryEntitled},
+		"not entitled": {wshEntitlementAnswer{err: &ibkrlib.WSHError{Kind: ibkrlib.WSHErrorEntitlementRequired, Operation: "metadata"}}, secondaryNotEntitled},
+		"timeout":      {wshEntitlementAnswer{err: &ibkrlib.WSHError{Kind: ibkrlib.WSHErrorTimeout, Operation: "metadata"}}, SecondaryUnknown},
+		"transport":    {wshEntitlementAnswer{err: errors.New("synthetic")}, SecondaryUnknown},
+	} {
+		if got := ProbeWSHAccess(t.Context(), tc.client); got != tc.want {
+			t.Fatalf("%s: %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
+type wshEntitlementAnswer struct{ err error }
+
+func (a wshEntitlementAnswer) ProbeWSHEntitlement(context.Context) error { return a.err }
+
+type wshContractClient struct {
+	payload string
+	err     error
+	detail  *ibkrlib.ContractDetailsLite
+}
+
+func (c wshContractClient) FetchWSHEarnings(context.Context, string) (string, error) {
+	return c.payload, c.err
+}
+
+func (c wshContractClient) ResolveWSHStockIdentity(context.Context, string, int) (*ibkrlib.ContractDetailsLite, error) {
+	return c.detail, c.err
+}
+
+func TestWSHProviderAndIdentityContracts(t *testing.T) {
+	now := time.Date(2026, 8, 9, 12, 0, 0, 0, time.UTC)
+	for _, payload := range []string{
+		`[{"event_type":"wshe_ed","data":{"earnings_date":"20260810","time_of_day":"AFTER MARKET"}}]`,
+		`{"events":[{"event_code":"wsh_ed","date":"2026-08-10","time":"AMC"}]}`,
+	} {
+		got, err := parseWSHEarningsPayload([]byte(payload), now)
+		if err != nil || got.Status != rpc.EarningsStatusDate || got.Entry.Date != "2026-08-10" || got.Entry.TimeOfDay != "amc" {
+			t.Fatalf("valid WSH payload result = %+v, err=%v", got, err)
+		}
+	}
+	for _, payload := range []string{
+		`[] {}`,
+		`{"data":[]}`,
+		`[{"earnings_date":"20260810","date":"2026-08-11"}]`,
+	} {
+		got, err := parseWSHEarningsPayload([]byte(payload), now)
+		if !errors.Is(err, errWSHEarningsPayloadInvalid) || got.Status != rpc.EarningsStatusFormatChange || got.Failure == nil || got.Failure.Retryable {
+			t.Fatalf("invalid WSH payload result = %+v, err=%v", got, err)
+		}
+	}
+
+	for _, tc := range []struct {
+		err       error
+		status    string
+		code      string
+		stage     string
+		retryable bool
+	}{
+		{&ibkrlib.WSHError{Kind: ibkrlib.WSHErrorEntitlementRequired, Operation: "event_data"}, rpc.EarningsStatusTransportFailure, rpc.SourceFailureNotEntitled, rpc.SourceFailureStageWSHEvent, false},
+		{&ibkrlib.WSHError{Kind: ibkrlib.WSHErrorMalformedResponse, Operation: "event_data"}, rpc.EarningsStatusFormatChange, rpc.SourceFailureInvalidPayload, rpc.SourceFailureStageWSHDecode, false},
+		{context.DeadlineExceeded, rpc.EarningsStatusTransportFailure, rpc.SourceFailureTimeout, rpc.SourceFailureStageWSHEvent, true},
+	} {
+		got := classifyWSHEarningsError(tc.err, now)
+		if got.Status != tc.status || got.Failure == nil || got.Failure.Code != tc.code || got.Failure.Stage != tc.stage || got.Failure.Retryable != tc.retryable {
+			t.Fatalf("WSH error %v classified as %+v", tc.err, got)
+		}
+	}
+
+	for _, tc := range []struct {
+		detail  *ibkrlib.ContractDetailsLite
+		outcome string
+		fails   bool
+	}{
+		{&ibkrlib.ContractDetailsLite{ConID: 42, SecType: "STK", StockType: "COMMON"}, identityIssuer, false},
+		{&ibkrlib.ContractDetailsLite{ConID: 42, SecType: "STK", StockType: "ETF"}, identityNotApplicable, false},
+		{&ibkrlib.ContractDetailsLite{ConID: 43, SecType: "STK", StockType: "COMMON"}, identityUnknown, true},
+	} {
+		got, err := FetchWSHIdentity(t.Context(), "SYNTH", 42, now, wshContractClient{detail: tc.detail})
+		if got.Outcome != tc.outcome || (err != nil) != tc.fails || (got.Failure != nil) != tc.fails {
+			t.Fatalf("WSH identity %+v result = %+v, err=%v", tc.detail, got, err)
+		}
+	}
+
+	got, err := FetchWSH(t.Context(), "SYNTH", now, wshContractClient{payload: `[{"earnings_date":"20260810"}]`})
+	if err != nil || got.Status != rpc.EarningsStatusDate {
+		t.Fatalf("WSH provider result = %+v, err=%v", got, err)
+	}
+}

@@ -1,11 +1,13 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-// Package ibkrpoll reads the IBKR connector's market-data cache for callers
-// that need an answer within a budget: the poll loop, the typed broker
-// rejection that ends it early, the bounded fan-out over many contracts, the
-// names of the gateway's data types and what refused an option line. The daemon
-// and its subpackages share it; it holds no state and opens no subscription.
+// Package ibkrpoll reads the IBKR connector's market data for callers that need
+// an answer within a budget, and says what the gateway means when it does not
+// deliver. The first is the poll loop, the typed broker rejection that ends it
+// early and the bounded fan-out over many contracts; the second the names of
+// the gateway's data types, what refused an option line and which services its
+// data-farm notices impair. The daemon and its subpackages share it; it holds
+// no state and opens no subscription.
 package ibkrpoll
 
 import (

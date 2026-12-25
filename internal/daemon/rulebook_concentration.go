@@ -5,13 +5,12 @@ package daemon
 
 import (
 	"context"
-	"fmt"
-	"math"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/ruledata"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -31,70 +30,6 @@ const (
 	rulebookLiquidityRetryAfter = 30 * time.Minute
 	rulebookLiquidityReadBudget = 8 * time.Second
 )
-
-// rulebookStockLine is one symbol's held stock rows summed: the Rulebook nets
-// every share of a symbol, while PositionGroup keeps only one stock pointer.
-type rulebookStockLine struct {
-	quantity float64
-	mark     float64
-	fx       *float64
-	row      rpc.PositionView
-}
-
-// rulebookStockLines sums the stock rows of each symbol in base terms. A
-// symbol whose rows carry different FX rates, or any row without one, has no
-// FX rate: its value is unmeasured rather than guessed. The mark is the
-// share-weighted mark, which values the summed shares exactly.
-func rulebookStockLines(pos *rpc.PositionsResult, baseCcy string) map[string]rulebookStockLine {
-	out := map[string]rulebookStockLine{}
-	if pos == nil {
-		return out
-	}
-	type agg struct {
-		qty, value float64
-		fx         *float64
-		fxConflict bool
-		row        rpc.PositionView
-		priced     bool
-	}
-	sums := map[string]*agg{}
-	for _, p := range pos.Stocks {
-		if p.Quantity == 0 || !isStockLikeSecType(p.SecType) {
-			continue
-		}
-		sym := strings.ToUpper(strings.TrimSpace(p.Symbol))
-		a := sums[sym]
-		if a == nil {
-			a = &agg{row: p, priced: true}
-			sums[sym] = a
-		}
-		a.qty += p.Quantity
-		if p.Mark <= 0 {
-			a.priced = false
-		}
-		a.value += p.Quantity * p.Mark
-		rate, ok := bookdelta.BaseRate(p, baseCcy)
-		switch {
-		case !ok:
-			a.fxConflict = true
-		case a.fx == nil:
-			a.fx = new(rate)
-		case math.Abs(*a.fx-rate) > 1e-9:
-			a.fxConflict = true
-		}
-	}
-	for sym, a := range sums {
-		line := rulebookStockLine{quantity: a.qty, row: a.row}
-		if a.priced && a.qty != 0 {
-			line.mark = a.value / a.qty
-		}
-		if !a.fxConflict {
-			line.fx = a.fx
-		}
-		out[sym] = line
-	}
-	return out
-}
 
 // rulebookLiquidityKey is the liquidity cache key the quote path uses for a
 // symbol's stock, so a value either path cached serves both.
@@ -170,7 +105,7 @@ func (s *Server) attachRulebookLiquidity(ctx context.Context, names []risk.NameI
 	options := map[string]rpc.PositionView{}
 	if pos != nil {
 		for _, p := range pos.Stocks {
-			if sym := strings.ToUpper(strings.TrimSpace(p.Symbol)); sym != "" && isStockLikeSecType(p.SecType) {
+			if sym := strings.ToUpper(strings.TrimSpace(p.Symbol)); sym != "" && bookdelta.IsStockType(p.SecType) {
 				if _, seen := stocks[sym]; !seen {
 					stocks[sym] = p
 				}
@@ -187,7 +122,7 @@ func (s *Server) attachRulebookLiquidity(ctx context.Context, names []risk.NameI
 	var missing []rulebookLiquidityTarget
 	for i := range names {
 		sym := strings.ToUpper(strings.TrimSpace(names[i].Symbol))
-		if secType, index := rulebookIndexUnderlyingSecurityType(sym); index && secType == rpc.SecTypeIndex {
+		if secType, index := ruledata.IndexSecurityType(sym); index && secType == rpc.SecTypeIndex {
 			continue
 		}
 		target := rulebookLiquidityTarget{symbol: sym, currency: "USD"}
@@ -304,38 +239,11 @@ func (s *Server) rulebookRiskCapital(acct *rpc.AccountResult, acctErr error, bas
 		return &risk.RiskCapitalInput{Missing: "the risk constitution in risk-policy.toml (none is loaded)"}
 	}
 	authority := s.acceptedRiskPolicy(now)
-	return rulebookRiskCapitalFrom(authority.policy, baseCcy, func() *rpc.CapitalStateReport {
+	return ruledata.RiskCapital(authority.policy, baseCcy, func() *rpc.CapitalStateReport {
 		res := s.policyResultForEvaluation(acct, acctErr, authority, now)
 		if res == nil {
 			return nil
 		}
 		return &res.Capital
 	})
-}
-
-// rulebookRiskCapitalFrom is the pure half of rulebookRiskCapital: it names
-// the first missing input and reads the capital report only when the
-// constitution carries every number the effective risk capital needs.
-func rulebookRiskCapitalFrom(c *risk.Constitution, baseCcy string, report func() *rpc.CapitalStateReport) *risk.RiskCapitalInput {
-	if c == nil {
-		return &risk.RiskCapitalInput{Missing: "capital.declared_risk_capital and capital.protected_floor in risk-policy.toml (no constitution is loaded)"}
-	}
-	var missing []string
-	if c.Capital.DeclaredRiskCapital == nil {
-		missing = append(missing, "capital.declared_risk_capital")
-	}
-	if c.Capital.ProtectedFloor == nil {
-		missing = append(missing, "capital.protected_floor")
-	}
-	if len(missing) > 0 {
-		return &risk.RiskCapitalInput{Missing: strings.Join(missing, " and ") + " in risk-policy.toml"}
-	}
-	if want, have := normCcy(c.Capital.BaseCurrency), normCcy(baseCcy); want != "" && have != "" && want != have {
-		return &risk.RiskCapitalInput{Missing: fmt.Sprintf("risk capital in the account's base currency (the constitution declares %s, the account reports %s)", want, have)}
-	}
-	rep := report()
-	if rep == nil || rep.EffectiveRiskCapitalBase == nil {
-		return &risk.RiskCapitalInput{Missing: "a current equity observation to compute effective risk capital"}
-	}
-	return &risk.RiskCapitalInput{EffectiveBase: new(*rep.EffectiveRiskCapitalBase)}
 }

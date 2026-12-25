@@ -74,20 +74,23 @@ say what belongs in a part and what stays in the daemon itself.
 | `bondline` | One bill or bond as the broker lists it: identity, class, size and price conventions, hours and last quote. |
 | `bondsource` | What public sources publish about bills and bonds: TreasuryDirect, the German Finance Agency, the ECB and OpenFIGI. |
 | `bookdelta` | A held line's base dollar delta and the delta-reducing exit rule. |
+| `briefrows` | The brief's rows, judged and ranked from the snapshots. |
 | `briefview` | The brief's prose. |
 | `corestore` | The store, `daemon.db`: schema, transactions, backup and recovery. |
 | `coreupgrade` | The schema upgrades of `daemon.db`. |
 | `earnings` | Earnings dates. |
 | `gammastore` | Zero-gamma storage and settlement arithmetic. |
 | `gammazero` | The zero-gamma compute, its schedule and its served results. |
-| `ibkrpoll` | Budgeted reads of the connector's market-data cache. |
+| `ibkrpoll` | Budgeted reads of the connector's market data, and what the gateway's refusals and data-farm notices mean. |
 | `lendingmarket` | One stock's row of market context for the lending screens. |
 | `marketevents` | Borrow availability and fees, the threshold list and trading halts. |
 | `markettape` | The session archive. |
 | `orderbook` | The record of orders: the journal of what was ordered and the fold that says what became of it. |
 | `policyfiles` | The policy files: types, parsing, templates, migration, the effective view and the plausibility check. |
 | `regimecore` | Regime scoring and its caches. |
+| `regimequality` | What is stale or missing in a regime reading, in the words status uses. |
 | `riskcapital` | Capital facts and the drawdown latch. |
+| `ruledata` | The trading rulebook as data: its inputs from the daemon's snapshots, and what an evaluated one says. |
 | `shortinterest` | FINRA's short-interest publication. |
 | `stateio` | Shared persistence and scope helpers. |
 
@@ -136,8 +139,8 @@ and [Trading Policy](../understand/policy.md) says who decides each control.
   `*ibkr.Connector` inside the daemon's write transaction.
 - Only `internal/daemon`, its subpackages and the two adapters import a broker
   client; `gammastore`, `regimecore`, `riskcapital` and `policyfiles` use its
-  types, `gammazero`, `marketevents` and `ibkrpoll` call the connector the daemon hands
-  them, and none holds a connection.
+  types, `earnings`, `gammazero`, `marketevents` and `ibkrpoll` call the connector
+  the daemon hands them, and none holds a connection.
   `internal/rpc` contracts still carry IBKR identifiers such as ConIDs.
 - Under `opend` the daemon dials OpenD and no IBKR port, and refuses every
   broker write. [moomoo and Futu through OpenD](../start/moomoo-opend.md) says

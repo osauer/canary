@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -331,7 +332,7 @@ func (s *Server) evaluateMandate(ctx context.Context, refreshAccount bool) *rpc.
 	pos, err := s.mandatePositions(ctx)
 	switch {
 	case err != nil:
-		in.Reasons = append(in.Reasons, "positions could not be read: "+errText(err))
+		in.Reasons = append(in.Reasons, "positions could not be read: "+briefview.ErrorText(err))
 	case pos == nil || !currentPortfolioAuthority(pos.Authority):
 		in.Reasons = append(in.Reasons, "the positions read is not current for the selected account")
 	case brokerScopeConcrete(scope) && !strings.EqualFold(strings.TrimSpace(pos.Authority.Scope.AccountID), strings.TrimSpace(scope.Account)):

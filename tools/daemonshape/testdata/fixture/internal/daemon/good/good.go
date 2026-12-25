@@ -30,5 +30,10 @@ func (b *Box) Add(n int) int {
 	return b.n
 }
 
+type reader interface{ Read() int }
+
+// From adds what r reads; the caller passes what it has.
+func (b *Box) From(r reader) int { return b.Add(r.Read()) }
+
 // Twice doubles n.
 func Twice(n int) int { return n * 2 }

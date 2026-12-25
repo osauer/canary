@@ -13,7 +13,7 @@ import (
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
-func MapRulebook(scope BrokerScope, result rpc.RulesResult, observedAt time.Time) SourceBatch {
+func mapRulebook(scope BrokerScope, result rpc.RulesResult, observedAt time.Time) SourceBatch {
 	batch := SourceBatch{
 		Source: rpc.AlertSourceRulebook, Status: alertShadowStatusUnavailable, Reason: alertShadowReasonSourceHealthUnavailable,
 		InputAsOf: result.AsOf.UTC(), ObservedAt: observedAt.UTC(), EvidenceAsOf: result.AsOf.UTC(),
@@ -67,7 +67,7 @@ type rulebookEvidence struct {
 	// worst tracks only source-fatal conditions: a malformed shape, a forged
 	// vocabulary, or evidence already expired when observed. Honest per-source
 	// degradations no longer poison the batch — they become per-rule coverage
-	// gaps through RulebookHealthRelevance: an alert is held back only when its
+	// gaps through rulebookHealthRelevance: an alert is held back only when its
 	// own rule is broken.
 	worst  rpc.AlertEvidenceHealth
 	reason string
@@ -166,7 +166,7 @@ func (e *rulebookEvidence) readRules(batch *SourceBatch, scope BrokerScope, resu
 	seenRules := make(map[string]struct{}, len(result.Rules))
 	for _, row := range result.Rules {
 		id := strings.TrimSpace(row.ID)
-		number, canonical := CanonicalRulebookRow(id)
+		number, canonical := canonicalRulebookRow(id)
 		if id == "" || id != row.ID || !canonical || row.Number != number {
 			e.fatal(rpc.AlertEvidenceError, alertShadowReasonCandidateInvalid)
 			continue
@@ -228,7 +228,7 @@ func (e *rulebookEvidence) readRule(row risk.RuleRow, result rpc.RulesResult) (s
 		return "", false
 	case risk.RuleStatusPass, risk.RuleStatusInfo:
 	case risk.RuleStatusNotEvaluated:
-		if !RulebookSafeNotEvaluated(row, result) {
+		if !rulebookSafeNotEvaluated(row, result) {
 			e.fatal(rpc.AlertEvidenceError, alertShadowReasonCandidateInvalid)
 		}
 		// A safely-not-evaluated claim rests on in-result typed authority
@@ -239,7 +239,7 @@ func (e *rulebookEvidence) readRule(row risk.RuleRow, result rpc.RulesResult) (s
 		e.fatal(rpc.AlertEvidenceError, alertShadowReasonCandidateInvalid)
 		return "", false
 	}
-	for _, dependency := range RulebookHealthRelevance[row.ID] {
+	for _, dependency := range rulebookHealthRelevance[row.ID] {
 		if !e.healthOK[dependency] {
 			e.uncovered[row.ID] = struct{}{}
 		}
@@ -316,11 +316,11 @@ func (e *rulebookEvidence) closeCovered(batch *SourceBatch, scope BrokerScope) {
 	sort.Slice(batch.Observations, func(i, j int) bool { return batch.Observations[i].EpisodeKey < batch.Observations[j].EpisodeKey })
 }
 
-// RulebookHealthRelevance is the conservative operator-approved map
+// rulebookHealthRelevance is the conservative operator-approved map
 // of the input sources each rule's verdict rests on. The regime-conditional
 // rules (3, 4, 12 and 15 since amendment 17) also rest on the regime stage.
 // Rule 19 (amendment 18) reads the broker's account figures alone.
-var RulebookHealthRelevance = map[string][]string{
+var rulebookHealthRelevance = map[string][]string{
 	risk.RuleSingleNameExposure:    {"account", "positions"},
 	risk.RuleOptionLinePremium:     {"account", "positions"},
 	risk.RuleCashSellOnly:          {"account", "positions", "regime_stage"},
@@ -342,9 +342,9 @@ var RulebookHealthRelevance = map[string][]string{
 	risk.RuleEarningsPremiumFreeze: {"account", "positions", "earnings"},
 }
 
-// CanonicalRulebookRow returns the published number of rule id, and whether
+// canonicalRulebookRow returns the published number of rule id, and whether
 // the rule exists.
-func CanonicalRulebookRow(id string) (int, bool) {
+func canonicalRulebookRow(id string) (int, bool) {
 	for _, row := range alertShadowCanonicalRulebookRows {
 		if row.ID == id {
 			return row.Number, true
@@ -400,10 +400,10 @@ func alertRulebookPresentationCode(id string) rpc.AlertPresentationCode {
 	}
 }
 
-// RulebookSafeNotEvaluated reports whether a row that was not evaluated still
+// rulebookSafeNotEvaluated reports whether a row that was not evaluated still
 // proves the rule has nothing to say, such as a premium rule in a book without
 // long options.
-func RulebookSafeNotEvaluated(row risk.RuleRow, result rpc.RulesResult) bool {
+func rulebookSafeNotEvaluated(row risk.RuleRow, result rpc.RulesResult) bool {
 	switch row.ID {
 	case risk.RuleCatalystCoverage, risk.RuleOverwriteEarnings, risk.RuleEarningsSizeFreeze:
 		return alertShadowRulebookSafeEarningsNotEvaluated(row, result)

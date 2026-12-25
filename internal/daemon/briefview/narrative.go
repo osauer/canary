@@ -44,7 +44,10 @@ func NewTopic(label string, state rpc.BriefRowState) Topic {
 	return Topic{label: label, state: state}
 }
 
-func briefMonthlyPulseRollupState(status string) rpc.BriefRowState {
+// MonthlyPulseState maps the monthly pulse's status onto a row state, so the
+// Ready movement, the process rows and the narrative treat a blocked pulse
+// the same way.
+func MonthlyPulseState(status string) rpc.BriefRowState {
 	switch status {
 	case rpc.BriefMonthlyPulseNotDue, rpc.BriefMonthlyPulseCompleted:
 		return rpc.BriefRowState{Status: rpc.BriefStatusOK, Detail: "monthly pulse is current"}
@@ -166,7 +169,7 @@ type Topic struct {
 // slug is the closed wire identifier for the topic: the fixed label with
 // spaces and hyphens folded to underscores ("policy adherence" →
 // "policy_adherence"). The label set is closed — fixed literals here plus
-// "held-name <kind>" whose kinds come from the briefMarketEventRows
+// "held-name <kind>" whose kinds come from the briefrows.Calendar
 // allowlist — so slugs carry no symbols or account data; loosening that
 // allowlist would widen this wire surface too.
 func (t Topic) slug() string {
@@ -277,7 +280,7 @@ func briefTopics(res *rpc.BriefResult) []Topic {
 		Topic{label: "policy drift", state: ready.PolicyDrift.BriefRowState, role: briefRole(ready.PolicyDrift.BriefRowState, false)},
 	)
 	if ready.MonthlyPulse != nil {
-		state := briefMonthlyPulseRollupState(ready.MonthlyPulse.Status)
+		state := MonthlyPulseState(ready.MonthlyPulse.Status)
 		topics = append(topics, Topic{label: "monthly pulse", state: state, role: briefRole(state, false)})
 	}
 	return topics

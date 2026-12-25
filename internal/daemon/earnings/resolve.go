@@ -18,7 +18,7 @@ import (
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
-func CalendarDate(now time.Time) string {
+func calendarDate(now time.Time) string {
 	loc, err := time.LoadLocation("America/New_York")
 	if err == nil {
 		now = now.In(loc)
@@ -301,7 +301,7 @@ func usableEarningsEntry(entry Entry, now time.Time) bool {
 	if entry.ObservedAt.IsZero() || now.Before(entry.ObservedAt) || now.Sub(entry.ObservedAt) > earningsTTL {
 		return false
 	}
-	return entry.Date >= CalendarDate(now)
+	return entry.Date >= calendarDate(now)
 }
 
 func incompatibleEarningsSessions(a, b string) bool {
@@ -413,7 +413,7 @@ func validEarningsProviderStatus(status string) bool {
 
 func validEarningsIdentityOutcome(outcome string) bool {
 	switch outcome {
-	case IdentityNotApplicable, IdentityIssuer, IdentityUnknown:
+	case identityNotApplicable, identityIssuer, identityUnknown:
 		return true
 	default:
 		return false

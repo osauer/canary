@@ -11,6 +11,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
+	"github.com/osauer/canary/v5/internal/daemon/regimequality"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/regime"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -60,7 +61,7 @@ func assembleRegimeRead(r *rpc.RegimeSnapshotResult) (early []string) {
 	r.Composite = regimecore.BuildComposite(r)
 	r.Summary = regimecore.BuildSummary(r)
 	early = regime.WarningOpeners(r)
-	r.DataQuality = regimeSnapshotDataQuality(r)
+	r.DataQuality = regimequality.Of(r)
 	r.SourceHealth = regime.BuildSourceHealth(r, r.AsOf)
 	r.Lifecycle = regime.BuildLifecycle(r)
 	r.Composite.Verdict = regime.Headline(r.Composite, r.Lifecycle.Stage)

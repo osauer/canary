@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/ruledata"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -66,7 +67,7 @@ func (s *Server) mandateExposure(pos *rpc.PositionsResult, verdict *mandate.Verd
 	} else {
 		out.NLVReason = nlv.Unavailable
 	}
-	premium := risk.PremiumAtRisk(risk.ClassifyNamePutRoles(mapRuleNames(pos, pol, base), pol))
+	premium := risk.PremiumAtRisk(risk.ClassifyNamePutRoles(ruledata.Names(pos, pol, base), pol))
 	betas := map[string]mandate.UnderlyingReport{}
 	if verdict != nil && verdict.Status != mandate.StatusUnknown {
 		for _, u := range verdict.Underlyings {

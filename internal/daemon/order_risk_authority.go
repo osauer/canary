@@ -14,6 +14,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/ruledata"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -299,7 +300,7 @@ func (s *Server) captureBoundOrderPositionAuthority(ctx context.Context, connect
 	if provenance != ibkrlib.AccountSummaryProvenanceRequest || account == nil || !strings.EqualFold(strings.TrimSpace(account.AccountID), strings.TrimSpace(status.Account)) {
 		return orderPositionAuthority{}, fmt.Errorf("%w: current exact-account base-currency evidence unavailable", ErrTradingDisabled)
 	}
-	base, ok := rulebookBaseCurrency(account.BaseCurrency)
+	base, ok := ruledata.BaseCurrency(account.BaseCurrency)
 	if !ok || !account.BaseCurrencyProvenance.Proven() {
 		return orderPositionAuthority{}, fmt.Errorf("%w: explicit account base-currency evidence is unavailable (provenance %q)", ErrTradingDisabled, account.BaseCurrencyProvenance)
 	}
@@ -755,7 +756,7 @@ func validateOrderRiskAuthority(limits risk.OrderLimitsInForce, draft rpc.OrderD
 	// narrower stock-only admission. The order cap above and every other gate
 	// still apply.
 	switch {
-	case isStockLikeSecType(draft.Contract.SecType) && stockShortOrFlip(position.Effect) && !limits.AllowStockShort:
+	case bookdelta.IsStockType(draft.Contract.SecType) && stockShortOrFlip(position.Effect) && !limits.AllowStockShort:
 		return fmt.Errorf("stock short/flip requires [order_limits].allow_stock_short = true")
 	case strings.EqualFold(draft.Contract.SecType, "OPT") && optionSellToOpen(draft.Action, position.Effect) && !limits.AllowOptionSellToOpen:
 		return fmt.Errorf("option sell-to-open requires [order_limits].allow_option_sell_to_open = true")
@@ -795,15 +796,6 @@ func validateStrategyReductionDraft(draft rpc.OrderDraft, position rpc.OrderPosi
 		}
 	}
 	return nil
-}
-
-func isStockLikeSecType(secType string) bool {
-	switch strings.ToUpper(strings.TrimSpace(secType)) {
-	case "STK", "STOCK", "ETF":
-		return true
-	default:
-		return false
-	}
 }
 
 func sameOrderPositionImpact(a, b rpc.OrderPositionImpact) bool {

@@ -144,7 +144,7 @@ func TestEarningsUnentitledProviderWarnsOncePerVerdict(t *testing.T) {
 		if wantUnentitled := step.answer.Failure.Code == rpc.SourceFailureNotEntitled; ProviderUnentitled(got.Status, got.LastFailure) != wantUnentitled {
 			t.Fatalf("%s: stored attempt %+v lost its verdict", step.name, got)
 		}
-		now = now.Add(NonRetryableFailureRetry + time.Hour)
+		now = now.Add(nonRetryableFailureRetry + time.Hour)
 	}
 }
 
@@ -336,7 +336,7 @@ func TestEntitledWSHSurvivesSustainedNasdaqRefusal(t *testing.T) {
 	t.Cleanup(func() { _ = store.Close() })
 
 	now := time.Date(2026, 12, 16, 15, 0, 0, 0, time.UTC)
-	wshAccess := SecondaryNotEntitled
+	wshAccess := secondaryNotEntitled
 	wshResults := map[string]ProviderFetchResult{}
 	open := func() *Cache {
 		cache := NewCacheCold(t.TempDir(), nil, nil)
@@ -376,7 +376,7 @@ func TestEntitledWSHSurvivesSustainedNasdaqRefusal(t *testing.T) {
 	now = time.Date(2026, 12, 21, 15, 0, 0, 0, time.UTC)
 	mu.Lock()
 	refuseNasdaq = true
-	wshAccess = SecondaryEntitled
+	wshAccess = secondaryEntitled
 	wshResults["SAME"] = ProviderFetchResult{
 		Status: rpc.EarningsStatusDate,
 		Entry:  Entry{Date: "2027-01-28", TimeOfDay: "bmo"},

@@ -18,6 +18,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/markettape"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -599,7 +600,7 @@ func (s *Server) readMandateSeries(ctx context.Context, need mandateHistoryNeed,
 			if st.failures == nil {
 				st.failures = map[string]mandateHistoryFailure{}
 			}
-			st.failures[need.Key] = mandateHistoryFailure{at: now, err: errText(err)}
+			st.failures[need.Key] = mandateHistoryFailure{at: now, err: briefview.ErrorText(err)}
 			st.mu.Unlock()
 			switch {
 			case ibkrlib.HistoricalNotEntitled(err):
@@ -635,7 +636,7 @@ func (s *Server) noteMandateHistoryRefusal(ctx context.Context, need mandateHist
 	}
 	completed, _, _ := mandateSettledSessionsIn(now, market)
 	_, known := s.mandateHistoryRefusalFor(ctx, need.Key)
-	s.setMandateHistoryRefusal(ctx, need.Key, &mandateHistoryRefusal{At: now, Error: errText(err), Session: completed, Market: market})
+	s.setMandateHistoryRefusal(ctx, need.Key, &mandateHistoryRefusal{At: now, Error: briefview.ErrorText(err), Session: completed, Market: market})
 	if s.logger == nil {
 		return
 	}

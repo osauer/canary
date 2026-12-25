@@ -13,6 +13,7 @@ import (
 	"github.com/osauer/canary/v5/internal/broker"
 	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
+	"github.com/osauer/canary/v5/internal/daemon/regimequality"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/regime"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -153,7 +154,7 @@ func (s *Server) acquireRegimeSnapshot(ctx context.Context) (*rpc.RegimeSnapshot
 	res.Composite = regimecore.BuildComposite(res)
 	res.Summary = regimecore.BuildSummary(res)
 	res.WarningDetails = append(regimecore.BuildWarnings(res), regimecore.GapWarnings(reads.Kind(), deps.gaps)...)
-	res.DataQuality = regimeSnapshotDataQuality(res)
+	res.DataQuality = regimequality.Of(res)
 	res.SourceHealth = regime.BuildSourceHealth(res, res.AsOf)
 	res.Lifecycle = regime.BuildLifecycle(res)
 	res.Composite.Verdict = regime.Headline(res.Composite, res.Lifecycle.Stage)

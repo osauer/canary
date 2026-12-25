@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/markettape"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
@@ -293,9 +294,9 @@ func (s *Server) replayHistoryFinish(ctx, wait context.Context, read *replayRead
 			case err != nil && errors.Is(err, ibkrlib.ErrIBKRUnavailable):
 				note = edgecore.ExitReplayHistoryNote{Reason: rpc.EdgeReplayHistoryGatewayOffline, Detail: replayHeldText(merged)}
 			case err != nil && (marketHistoryVerdict(err) || errors.Is(err, ibkrlib.ErrNoListing)):
-				note = edgecore.ExitReplayHistoryNote{Reason: rpc.EdgeReplayHistoryInstrumentUnavailable, Detail: errText(err)}
+				note = edgecore.ExitReplayHistoryNote{Reason: rpc.EdgeReplayHistoryInstrumentUnavailable, Detail: briefview.ErrorText(err)}
 			case err != nil:
-				note = edgecore.ExitReplayHistoryNote{Reason: rpc.EdgeReplayHistoryReadFailed, Detail: errText(err)}
+				note = edgecore.ExitReplayHistoryNote{Reason: rpc.EdgeReplayHistoryReadFailed, Detail: briefview.ErrorText(err)}
 			case result != nil && result.Cache != nil && result.Cache.RefreshFailed:
 				note = edgecore.ExitReplayHistoryNote{Reason: rpc.EdgeReplayHistoryReadFailed, Detail: "the broker's read failed; " + replayHeldText(merged)}
 			case result != nil:

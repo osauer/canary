@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package briefrows
 
 import (
 	"encoding/json"
@@ -43,7 +43,7 @@ func rankReady(states map[string]string, events []string, pulse string) rpc.Brie
 		process.MonthlyPulse = &rpc.BriefMonthlyPulseRow{Status: pulse}
 	}
 	proposals := rpc.BriefReadyProposalsRow{BriefRowState: st(rpc.BriefReadyRowProposals)}
-	return composeBriefReady(market, calendar, riskLimits, portfolio, process, proposals)
+	return Ready(market, calendar, riskLimits, portfolio, process, proposals)
 }
 
 func allReadyStates(status string) map[string]string {
@@ -152,7 +152,7 @@ func TestBriefAttentionOrderInterleavesRulesAtAct(t *testing.T) {
 	ready := rankReady(states, nil, "")
 
 	want := []string{"ready.capital", "ready.latch", "rules.exit_discipline", "rules.single_name_exposure", "ready.stress", "ready.proposals"}
-	if got := briefAttentionOrder(ready, rankRules()); !slices.Equal(got, want) {
+	if got := AttentionOrder(ready, rankRules()); !slices.Equal(got, want) {
 		t.Fatalf("attention order = %v\nwant              %v", got, want)
 	}
 
@@ -161,7 +161,7 @@ func TestBriefAttentionOrderInterleavesRulesAtAct(t *testing.T) {
 	states[rpc.BriefReadyRowLatch] = rpc.BriefStatusDegraded
 	ready = rankReady(states, nil, "")
 	want = []string{"rules.exit_discipline", "rules.single_name_exposure", "ready.stress", "ready.proposals"}
-	if got := briefAttentionOrder(ready, rankRules()); !slices.Equal(got, want) {
+	if got := AttentionOrder(ready, rankRules()); !slices.Equal(got, want) {
 		t.Fatalf("attention order = %v\nwant              %v", got, want)
 	}
 }
@@ -170,7 +170,7 @@ func TestBriefAttentionOrderDegradesWithoutARanking(t *testing.T) {
 	ready := rankReady(allReadyStates(rpc.BriefStatusOK), nil, "")
 
 	// Nothing needs attention: an empty list on the wire, never null.
-	got := briefAttentionOrder(ready, nil)
+	got := AttentionOrder(ready, nil)
 	raw, _ := json.Marshal(rpc.BriefResult{Ready: ready, AttentionOrder: got})
 	if got == nil || !strings.Contains(string(raw), `"attention_order":[]`) || !strings.Contains(string(raw), `"ranked":["capital","latch",`) {
 		t.Fatalf("quiet brief wire = %s", raw)
@@ -180,7 +180,7 @@ func TestBriefAttentionOrderDegradesWithoutARanking(t *testing.T) {
 	rules := rankRules()
 	rules.Ranked = []int{3}
 	want := []string{"rules.single_name_exposure", "rules.exit_discipline"}
-	if got := briefAttentionOrder(ready, rules); !slices.Equal(got, want) {
+	if got := AttentionOrder(ready, rules); !slices.Equal(got, want) {
 		t.Fatalf("fallback order = %v, want %v", got, want)
 	}
 }
