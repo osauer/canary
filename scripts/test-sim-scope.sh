@@ -8,6 +8,8 @@
 #
 #   scripts/test-sim-scope.sh changed   print the order-path files this change
 #                                       touches; exit 1 when it touches none
+#   scripts/test-sim-scope.sh parts     print the parts of internal/daemon the
+#                                       order path imports, whose files count too
 #   scripts/test-sim-scope.sh check     fail when a file that sends the broker
 #                                       an order, a cancel, a staging or a
 #                                       WhatIf lies outside the scope
@@ -28,13 +30,36 @@ in_scope() {
 	internal/marketcal/simulated.go | internal/daemon/simulation.go | internal/daemon/twssim_*) ;;
 	pkg/ibkr/place_order_proto.go | pkg/ibkr/order_*.go | pkg/ibkr/stage_order.go | pkg/ibkr/stock_entry_stop.go | pkg/ibkr/tws_control.go) ;;
 	pkg/ibkr/connector.go | pkg/ibkr/connection.go | pkg/ibkr/connection_wire.go | pkg/ibkr/connection_ids.go) ;;
-	internal/daemon/order_* | internal/daemon/*_trading.go | internal/daemon/*executor*) ;;
+	internal/daemon/order_* | internal/daemon/orderbook/* | internal/daemon/*_trading.go | internal/daemon/*executor*) ;;
 	internal/daemon/proposal_* | internal/daemon/owner_* | internal/daemon/stock_entry_stop*) ;;
 	internal/daemon/*_order.go | internal/daemon/*_orders.go | internal/daemon/desk_execution*) ;;
 	internal/daemon/protective_* | internal/daemon/mandate_cut_step* | internal/daemon/reduce.go | internal/daemon/reduce_hedge.go | internal/daemon/index_hedge_*) ;;
 	internal/daemon/request_stop.go | internal/daemon/strategy_placement.go | internal/daemon/tws_order_control.go) ;;
 	*) return 1 ;;
 	esac
+}
+
+# Parts of the daemon an order-path file imports decide with it, so their
+# files are in scope too, directly or through another part.
+scope_parts() {
+	local files parts next p
+	files=$(git ls-files --cached --others --exclude-standard -- 'internal/daemon/*.go' | grep -v '_test\.go$' |
+		while IFS= read -r f; do if [ -e "$f" ] && in_scope "$f"; then printf '%s\n' "$f"; fi; done)
+	parts=$(part_imports $files)
+	while :; do
+		next=$(for p in $parts; do
+			printf '%s\n' "$p"
+			part_imports $(ls "internal/daemon/$p"/*.go | grep -v '_test\.go$')
+		done | sort -u)
+		[ "$next" != "$parts" ] || break
+		parts=$next
+	done
+	printf '%s\n' $parts
+}
+
+part_imports() {
+	{ grep -hoE '"github\.com/osauer/canary/v[0-9]+/internal/daemon/[a-z0-9]+"' "$@" || true; } |
+		sed -E 's|.*/internal/daemon/([a-z0-9]+)"|\1|' | sort -u
 }
 
 # A broker write: a call that places, cancels, stages or previews an order.
@@ -44,12 +69,26 @@ case "${1:-}" in
 changed)
 	base=$(git merge-base HEAD main 2>/dev/null) || base=HEAD
 	hits=$({ git diff --name-only "$base" --; git ls-files --others --exclude-standard; } | sort -u |
-		while read -r f; do if in_scope "$f"; then echo "$f"; fi; done)
+		{
+			parts=" $(scope_parts | tr '\n' ' ')"
+			while read -r f; do
+				p=${f#internal/daemon/}
+				if in_scope "$f"; then
+					echo "$f"
+				elif [ "$p" != "$f" ] && [ "$p" != "${p%%/*}" ] && [[ "$parts" == *" ${p%%/*} "* ]]; then
+					echo "$f"
+				fi
+			done
+		})
 	[ -n "$hits" ] || exit 1
 	echo "$hits"
 	;;
+parts)
+	scope_parts
+	;;
 check)
-	writers=$(git ls-files --cached --others --exclude-standard -- '*.go' | grep -v '_test\.go$' |
+	[ -n "$(scope_parts)" ] || { echo "test-sim-scope: the order path imports no part of the daemon; the import pattern is wrong" >&2; exit 1; }
+	writers=$(git ls-files --cached --others --exclude-standard -- '*.go' | grep -vE '_test\.go$|/testdata/' |
 		while IFS= read -r f; do [ -e "$f" ] && printf '%s\n' "$f"; done |
 		xargs grep -lE "$writes" || true)
 	[ -n "$writers" ] || { echo "test-sim-scope: no file sends the broker anything; the write pattern is wrong" >&2; exit 1; }
@@ -63,7 +102,7 @@ check)
 	fi
 	;;
 *)
-	echo "usage: $0 changed|check" >&2
+	echo "usage: $0 changed|parts|check" >&2
 	exit 2
 	;;
 esac
