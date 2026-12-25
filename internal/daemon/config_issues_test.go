@@ -17,6 +17,7 @@ import (
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/briefrows"
+	"github.com/osauer/canary/v5/internal/daemon/datahealth"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/discover"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -62,7 +63,7 @@ func TestDaemonStartsOnAnUnreadableConfigPartAndReportsIt(t *testing.T) {
 	if sub.Status != "degraded" || !strings.Contains(sub.Message, "flex.enabled") || !strings.Contains(sub.Message, "gateway.maintenance_windows") {
 		t.Fatalf("config subsystem = %+v, want degraded naming both parts", sub)
 	}
-	if verdict := authoritativeHealthVerdict(&rpc.HealthResult{Connected: true, GatewayPhase: rpc.GatewayPhaseReady, Subsystems: []rpc.SubsystemHealth{sub}}); verdict.State != "ATTENTION" {
+	if verdict := datahealth.Verdict(&rpc.HealthResult{Connected: true, GatewayPhase: rpc.GatewayPhaseReady, Subsystems: []rpc.SubsystemHealth{sub}}); verdict.State != "ATTENTION" {
 		t.Fatalf("verdict = %+v, want ATTENTION", verdict)
 	}
 	row := srv.briefConfigRow()

@@ -12,6 +12,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/breadth/spx"
 	"github.com/osauer/canary/v5/internal/broker"
+	"github.com/osauer/canary/v5/internal/daemon/datahealth"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/markettape"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
@@ -238,7 +239,7 @@ func (s *Server) statusHealthSnapshot() *rpc.HealthResult {
 	}
 	res.GatewayRestart = s.gateway.gatewayRestart.snapshot(observedAt, res)
 	res.Strategies = s.strategyHealth()
-	res.Verdict = authoritativeHealthVerdict(res)
+	res.Verdict = datahealth.Verdict(res)
 	return res
 }
 

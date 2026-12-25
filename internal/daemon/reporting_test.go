@@ -16,6 +16,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/datahealth"
 	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/flexstmt"
@@ -437,8 +438,8 @@ func TestReportingStatusReadsSaturdayFlex1025AsMaintenance(t *testing.T) {
 	if result.State == rpc.ReportingStateActionRequired || result.Reason != rpc.ReportingReasonBrokerMaintenance {
 		t.Fatalf("Saturday 1025 reads %s (%s), want IBKR maintenance", result.State, result.Reason)
 	}
-	row := reportingDataHealth(func(context.Context) (*rpc.ReportingStatusResult, error) { return result, nil }, now)
-	if row == nil || !dataHealthExpectedDelay(*row) {
+	row := datahealth.ReportingRow(func(context.Context) (*rpc.ReportingStatusResult, error) { return result, nil }, now)
+	if row == nil || !(row.State == "limited" && rpc.DataHealthCauseExpected(row.Cause)) {
 		t.Fatalf("Saturday 1025 is a source concern in data health: %+v", row)
 	}
 }

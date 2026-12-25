@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package datahealth
 
 import (
 	"testing"
@@ -10,6 +10,9 @@ import (
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
+
+// heldSession is the binding the fake session holds.
+var heldSession = broker.SessionBinding{Kind: broker.KindIBKR, Generation: 1, Epoch: 1}
 
 // fakeHealthSession is a broker session for the data-health recorder: one
 // binding, current or lost, with the backend link up or down.
@@ -32,39 +35,40 @@ func (f *fakeHealthSession) Health() broker.SessionHealth {
 func TestAccountObservationFollowsTheSeamSession(t *testing.T) {
 	now := time.Date(2026, 11, 4, 16, 0, 0, 0, time.UTC)
 	asOf := now.Add(-10 * time.Second)
-	s := &Server{now: func() time.Time { return now }}
-	session := &fakeHealthSession{binding: fakeSession, current: true}
+	s := &Ledger{}
+	clock := func() time.Time { return now.UTC() }
+	session := &fakeHealthSession{binding: heldSession, current: true}
 	authority := func() *rpc.AccountDataAuthority {
 		return &rpc.AccountDataAuthority{Availability: rpc.AccountDataAvailable, Freshness: rpc.AccountDataFreshnessCurrent, AsOf: asOf}
 	}
-	s.observeAccountRPC(&rpc.AccountResult{Authority: authority()}, session, fakeSession)
-	row, ok := s.observedDataHealth("account", now)
+	s.RecordAccountRead(&rpc.AccountResult{Authority: authority()}, session, heldSession, clock)
+	row, ok := s.Observed("account", now)
 	if !ok || row.State != "current" || !row.ReceivedAt.Equal(asOf) || !row.CheckedAt.Equal(now) || !row.ValidUntil.Equal(now.Add(time.Minute)) || row.Provider != "IBKR" {
 		t.Fatalf("account observation: %v %+v", ok, row)
 	}
 
-	other := broker.SessionBinding{Kind: broker.KindIBKR, Generation: fakeSession.Generation, Epoch: fakeSession.Epoch + 1}
-	s.observeAccountRPC(&rpc.PositionsResult{Authority: authority()}, session, other)
-	if _, ok := s.observedDataHealth("positions", now); ok {
+	other := broker.SessionBinding{Kind: broker.KindIBKR, Generation: heldSession.Generation, Epoch: heldSession.Epoch + 1}
+	s.RecordAccountRead(&rpc.PositionsResult{Authority: authority()}, session, other, clock)
+	if _, ok := s.Observed("positions", now); ok {
 		t.Fatal("observation recorded against a binding the session does not hold")
 	}
-	s.observeAccountRPC(&rpc.PositionsResult{Authority: authority()}, nil, fakeSession)
-	if _, ok := s.observedDataHealth("positions", now); ok {
+	s.RecordAccountRead(&rpc.PositionsResult{Authority: authority()}, nil, heldSession, clock)
+	if _, ok := s.Observed("positions", now); ok {
 		t.Fatal("observation recorded without a session")
 	}
 
 	session.current = false
-	row, _ = s.observedDataHealth("account", now)
+	row, _ = s.Observed("account", now)
 	if row.State != "unknown" || row.Receiving != "Previous session observation" || len(row.ProblemIDs) != 0 {
 		t.Fatalf("lost session still reads as current: %+v", row)
 	}
 	session.current, session.down = true, true
-	row, _ = s.observedDataHealth("account", now)
+	row, _ = s.Observed("account", now)
 	if row.State != "unknown" || row.Receiving != "Previous session observation" {
 		t.Fatalf("backend down still reads as current: %+v", row)
 	}
 	session.down = false
-	row, _ = s.observedDataHealth("account", now)
+	row, _ = s.Observed("account", now)
 	if row.State != "current" {
 		t.Fatalf("recovered session lost its observation: %+v", row)
 	}

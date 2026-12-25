@@ -15,6 +15,7 @@ import (
 	brokerOpenD "github.com/osauer/canary/v5/internal/broker/opend"
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
+	"github.com/osauer/canary/v5/internal/daemon/datahealth"
 	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -305,7 +306,7 @@ func (s *Server) opendAccountSummary(ctx context.Context) (*rpc.AccountResult, a
 	res.Authority = accountResultDataAuthority(scope, raw, snapshot.provenance, res)
 	current := s.opendBroker.opend.Current(binding) && sameBrokerScope(scope, s.currentBrokerStateScope())
 	authority = finalizeAccountSummarySession(res, authority, current)
-	s.observeAccountRPC(res, s.opendBroker.opend, binding)
+	s.marketCaches.dataHealth.RecordAccountRead(res, s.opendBroker.opend, binding, s.orderNow)
 	return res, authority, nil
 }
 
@@ -426,7 +427,7 @@ func (s *Server) opendPositions(ctx context.Context, p rpc.PositionsListParams, 
 		res.Authority.Reason = rpc.AccountDataReasonSessionChanged
 	}
 	res.AsOf = positionsResultAuthorityAsOf(authorityScope, health, completedAt)
-	s.observeAccountRPC(res, s.opendBroker.opend, binding)
+	s.marketCaches.dataHealth.RecordAccountRead(res, s.opendBroker.opend, binding, s.orderNow)
 	return res, nil
 }
 
@@ -435,7 +436,7 @@ func (s *Server) opendPositions(ctx context.Context, p rpc.PositionsListParams, 
 func (s *Server) opendQuote(ctx context.Context, p rpc.QuoteSnapshotParams) (*rpc.Quote, error) {
 	quote, binding, err := s.readOpenDQuote(ctx, p)
 	if !binding.IsZero() {
-		s.recordFeedHealth(projectQuoteSource(quote, err, s.orderNow()), s.opendBroker.opend, binding)
+		s.marketCaches.dataHealth.RecordFeed(datahealth.QuoteRow(quote, err, s.orderNow()), s.opendBroker.opend, binding, s.orderNow, s.historicalBarFarmOutage)
 	}
 	return quote, err
 }

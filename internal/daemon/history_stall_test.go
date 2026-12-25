@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/datahealth"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -49,7 +50,7 @@ func TestHistoryStallTurnsHistoryRowDegraded(t *testing.T) {
 // A refused request never reached the wire. Data health must still see the
 // history source failing; an unclassified error would drop the observation.
 func TestHistoryStallIsATimeoutForDataHealth(t *testing.T) {
-	failure := quoteHealthFailure(stalledHistoryError(), time.Now())
+	failure := datahealth.QuoteRow(nil, stalledHistoryError(), time.Now()).Failure
 	if failure == nil || failure.Code != rpc.SourceFailureTimeout {
 		t.Fatalf("failure = %+v, want %s", failure, rpc.SourceFailureTimeout)
 	}

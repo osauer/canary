@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/datahealth"
 	"github.com/osauer/canary/v5/internal/daemon/marketevents"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
@@ -82,7 +83,12 @@ func TestEventHealthStableAcrossCallerScopes(t *testing.T) {
 		if slices.Equal(symbols, full) && !strings.Contains(strings.Join(health.Notes, "; "), "1 held symbols expect no market data") {
 			t.Fatalf("terminal name reported as missing rather than not expected: %v", health.Notes)
 		}
-		conditions[dataHealthCondition(projectSourceHealth("events:borrow_inventory", "borrow inventory", "Canary market events", "market_events", health, now))] = true
+		row := datahealth.EventRow("events:borrow_inventory", "borrow inventory", "Canary market events", "market_events", health, now)
+		failure := ""
+		if row.Failure != nil {
+			failure = row.Failure.Code
+		}
+		conditions[strings.Join([]string{row.State, row.DataType, failure, row.Availability, row.CadenceState, row.Applicability, row.Usability}, "|")] = true
 	}
 	if len(conditions) != 1 {
 		t.Fatalf("inventory condition depends on caller scope: %v", conditions)

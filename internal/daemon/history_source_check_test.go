@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/broker"
+	"github.com/osauer/canary/v5/internal/daemon/datahealth"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -21,19 +22,19 @@ func TestHistorySourceCheckProvesAnUncheckedService(t *testing.T) {
 	answer := func(received bool, err error) func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
 		return func(_ context.Context, p rpc.MarketHistoryParams, _ int, _ time.Time) (*rpc.MarketHistoryResult, error) {
 			reads = append(reads, p)
-			s.observeHistorySource(received, err, nil, broker.SessionBinding{})
+			s.marketCaches.dataHealth.RecordHistoryRead(received, err, nil, broker.SessionBinding{}, s.orderNow, s.historicalBarFarmOutage)
 			return nil, err
 		}
 	}
 
-	if row := s.feedDataHealth(historySourceID, now); row.State != "unknown" {
+	if row := s.marketCaches.dataHealth.Feed(datahealth.HistorySource, now, s.historicalBarFarmOutage); row.State != "unknown" {
 		t.Fatalf("a fresh daemon has not checked history: %+v", row)
 	}
 	s.checkHistorySource(t.Context(), answer(true, nil))
 	if len(reads) != 1 || reads[0].Contract.Symbol != "SPY" {
 		t.Fatalf("an unchecked service is read once, on the reference chart: %+v", reads)
 	}
-	if row := s.feedDataHealth(historySourceID, now); row.State != "current" {
+	if row := s.marketCaches.dataHealth.Feed(datahealth.HistorySource, now, s.historicalBarFarmOutage); row.State != "current" {
 		t.Fatalf("the check's answer proves the service: %+v", row)
 	}
 
@@ -47,7 +48,7 @@ func TestHistorySourceCheckProvesAnUncheckedService(t *testing.T) {
 	// After a quiet stretch the observation lapses and the check proves it again.
 	now = now.Add(2 * time.Minute)
 	s.checkHistorySource(t.Context(), answer(true, nil))
-	if row := s.feedDataHealth(historySourceID, now); len(reads) != 2 || row.State != "current" {
+	if row := s.marketCaches.dataHealth.Feed(datahealth.HistorySource, now, s.historicalBarFarmOutage); len(reads) != 2 || row.State != "current" {
 		t.Fatalf("a lapsed observation is proven again: %d reads, %+v", len(reads), row)
 	}
 }
@@ -59,7 +60,7 @@ func TestHistorySourceCheckDoesNotHammerAQuietOrBrokenService(t *testing.T) {
 	answer := func(received bool, err error) func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
 		return func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
 			reads++
-			s.observeHistorySource(received, err, nil, broker.SessionBinding{})
+			s.marketCaches.dataHealth.RecordHistoryRead(received, err, nil, broker.SessionBinding{}, s.orderNow, s.historicalBarFarmOutage)
 			return nil, err
 		}
 	}
@@ -74,9 +75,9 @@ func TestHistorySourceCheckDoesNotHammerAQuietOrBrokenService(t *testing.T) {
 	}
 
 	// A timeout marks the service and is not repeated inside its window.
-	now = now.Add(quoteHealthObservationValidity)
+	now = now.Add(datahealth.FeedValidity)
 	s.checkHistorySource(t.Context(), answer(false, context.DeadlineExceeded))
-	if row := s.feedDataHealth(historySourceID, now); reads != 2 || row.State != "unavailable" {
+	if row := s.marketCaches.dataHealth.Feed(datahealth.HistorySource, now, s.historicalBarFarmOutage); reads != 2 || row.State != "unavailable" {
 		t.Fatalf("a failed read marks the service: %d reads, %+v", reads, row)
 	}
 	now = now.Add(4 * time.Minute)
@@ -86,7 +87,7 @@ func TestHistorySourceCheckDoesNotHammerAQuietOrBrokenService(t *testing.T) {
 	}
 	now = now.Add(time.Minute)
 	s.checkHistorySource(t.Context(), answer(true, nil))
-	if row := s.feedDataHealth(historySourceID, now); reads != 3 || row.State != "current" {
+	if row := s.marketCaches.dataHealth.Feed(datahealth.HistorySource, now, s.historicalBarFarmOutage); reads != 3 || row.State != "current" {
 		t.Fatalf("after the window the service is asked again: %d reads, %+v", reads, row)
 	}
 }

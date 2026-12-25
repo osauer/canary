@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/datahealth"
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -243,7 +244,7 @@ func TestRefusedCreditSeriesReachesTheDataHealthReport(t *testing.T) {
 	raw, _ := json.Marshal(r)
 	s := &Server{regime: regimeRuntime{regimeSeries: cache, regimeSnapshots: regimecore.NewSnapshotCacheForTest(regimecore.SnapshotCacheTestConfig{Raw: raw, Fingerprint: r.Fingerprint, Revision: 1, LastSuccessAt: now, FreshFor: time.Hour, Now: func() time.Time { return now }})}}
 	var row rpc.DataSourceHealth
-	for _, candidate := range s.regimeDataHealth(now) {
+	for _, candidate := range datahealth.RegimeRows(s.regime.regimeSnapshots, s.regime.regimeSeries, now) {
 		if candidate.ID == "regime:credit" {
 			row = candidate
 		}
@@ -255,7 +256,9 @@ func TestRefusedCreditSeriesReachesTheDataHealthReport(t *testing.T) {
 	if age := strings.TrimSuffix(row.Receiving, " · refresh failing"); age == "" || age == "Prior values" {
 		t.Fatalf("refusal replaced the row's age label: %q", row.Receiving)
 	}
-	report, err := finalizeDataHealth([]rpc.DataSourceHealth{row}, "current", now, rpc.DataHealthParams{})
+	report, err := s.marketCaches.dataHealth.Report(rpc.DataHealthParams{}, now, func() ([]rpc.DataSourceHealth, string) {
+		return []rpc.DataSourceHealth{row}, "current"
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -335,7 +338,7 @@ func TestRegimeDataHealthNamesEveryCachedSeriesRefusal(t *testing.T) {
 	}
 	s := &Server{regime: regimeRuntime{regimeSeries: cache}}
 	seen := 0
-	for _, row := range s.regimeDataHealth(now) {
+	for _, row := range datahealth.RegimeRows(s.regime.regimeSnapshots, s.regime.regimeSeries, now) {
 		series, ok := rows[row.ID]
 		if !ok {
 			continue
@@ -356,7 +359,7 @@ func TestRegimeDataHealthNamesEveryCachedSeriesRefusal(t *testing.T) {
 	if !regimecore.VIX3MDisseminating(marketcal.NYTime(inSession)) {
 		t.Fatalf("%s is not inside the VIX3M dissemination window", inSession)
 	}
-	for _, row := range s.regimeDataHealth(inSession) {
+	for _, row := range datahealth.RegimeRows(s.regime.regimeSnapshots, s.regime.regimeSeries, inSession) {
 		if row.ID == "regime:vix_term" && (row.Failure != nil || row.Detail != "" || !row.NextAttempt.IsZero()) {
 			t.Fatalf("in-session term-structure row carries the Cboe refusal: %+v", row)
 		}

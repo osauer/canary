@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package datahealth
 
 import (
 	"testing"
@@ -55,7 +55,7 @@ func TestAuthoritativeHealthVerdict(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got := authoritativeHealthVerdict(healthy(tc.change))
+			got := Verdict(healthy(tc.change))
 			if got.State != tc.want {
 				t.Fatalf("verdict = %q (%s), want %q", got.State, got.Reason, tc.want)
 			}

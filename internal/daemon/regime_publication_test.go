@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/datahealth"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -44,7 +45,7 @@ func regimeHealthRows(t *testing.T, r *rpc.RegimeSnapshotResult, now time.Time, 
 		t.Fatalf("invalid fixture: %v", err)
 	}
 	rows := map[string]rpc.DataSourceHealth{}
-	for _, row := range s.regimeDataHealth(now) {
+	for _, row := range datahealth.RegimeRows(s.regime.regimeSnapshots, s.regime.regimeSeries, now) {
 		rows[row.ID] = row
 	}
 	return rows

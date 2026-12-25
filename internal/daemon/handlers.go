@@ -54,7 +54,7 @@ func (s *Server) handlePositionsListCapturedForScope(ctx context.Context, req *r
 	defer func() {
 		if healthErr == nil {
 			markPortfolioHold(healthResult, c, s.testSeams.portfolioHoldFn)
-			s.observeAccountRPC(healthResult, sessionOf(a), a.BindingFor(healthBinding))
+			s.marketCaches.dataHealth.RecordAccountRead(healthResult, sessionOf(a), a.BindingFor(healthBinding), s.orderNow)
 		}
 	}()
 

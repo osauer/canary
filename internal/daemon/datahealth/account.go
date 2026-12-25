@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package datahealth
 
 import (
 	"time"
@@ -12,7 +12,7 @@ import (
 
 // Capture successful producer authority without issuing a second read. Market
 // values and account identity never enter the health record.
-func (s *Server) observeAccountRPC(value any, session broker.Session, binding broker.SessionBinding) {
+func (state *Ledger) RecordAccountRead(value any, session broker.Session, binding broker.SessionBinding, clock func() time.Time) {
 	var authority *rpc.AccountDataAuthority
 	var id, name string
 	switch r := value.(type) {
@@ -35,7 +35,7 @@ func (s *Server) observeAccountRPC(value any, session broker.Session, binding br
 		return
 	}
 	row := rpc.UnknownDataSource(id, name, "IBKR", "account_data", "Portfolio display and assessments")
-	now := s.orderNow()
+	now := clock()
 	row.CheckedAt, row.ReceivedAt, row.ValidUntil = now, authority.AsOf, now.Add(time.Minute)
 	row.Detail = string(authority.Reason)
 	switch {
@@ -50,5 +50,5 @@ func (s *Server) observeAccountRPC(value any, session broker.Session, binding br
 		row.ProblemIDs = []string{id}
 	}
 	row.Action = "Managed by Canary's account-data producer"
-	s.recordDataHealth(row, session, binding, true)
+	state.record(row, session, binding, true, clock())
 }

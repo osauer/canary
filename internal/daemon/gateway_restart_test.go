@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/datahealth"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -60,12 +61,12 @@ func TestGatewayRestartSocketLossRecoveryAndOverrun(t *testing.T) {
 	m := restartMonitor(t, "UTC")
 	down := &rpc.HealthResult{GatewayPhase: rpc.GatewayPhasePortDown}
 	at := restartAt(t, "2026-09-27T23:46:00Z")
-	before := authoritativeHealthVerdict(down)
+	before := datahealth.Verdict(down)
 	r := m.snapshot(at, down) // no 1100 or broker notice: socket loss alone
 	if r.State != "expected_restart" || r.Source != "operator" || r.Freshness != "unverified" || r.APIDiscovery != restartDiscoveryUnsupported {
 		t.Fatalf("unexpected observation: %+v", r)
 	}
-	if authoritativeHealthVerdict(down) != before || before.State != "OFFLINE" {
+	if datahealth.Verdict(down) != before || before.State != "OFFLINE" {
 		t.Fatal("schedule changed readiness")
 	}
 	if r = m.snapshot(at.Add(4*time.Minute), down); r.State != "overrun" {

@@ -57,6 +57,11 @@ closeseries -> stateio 1
 coreupgrade -> corestore 1
 coreupgrade -> stateio 1
 dailybars -> pkg/ibkr 1
+datahealth -> corestore 1
+datahealth -> flexstatements 1
+datahealth -> pkg/ibkr 1
+datahealth -> regimecore 1
+datahealth -> stateio 1
 decisioncloses -> flexstatements 1
 decisioncloses -> pkg/ibkr 1
 decisioncloses -> regimecore 1
@@ -175,8 +180,6 @@ add_market.go 413
 broker_permissions.go 201
 cash_policy_device.go 212
 coverage.go 241
-data_health.go 391
-data_health_collect.go 235
 edge_protection_context.go 171
 fill_quotes.go 697
 handlers_account.go 186
@@ -340,8 +343,8 @@ SymbolStateV3 in earnings/cache.go 1
 UpgradeRequiredError in corestore/types.go 1
 
 [total]
-lines that need nothing of Server 33145
-methods of Server and functions that take it 1727
+lines that need nothing of Server 32487
+methods of Server and functions that take it 1714
 
 [lock]
 Server.mu -> gatewayAppWatch.mu 1
@@ -385,7 +388,7 @@ brokerWriteRuntime.brokerWriteMu -> corestore.Store.healthMu 1
 brokerWriteRuntime.brokerWriteMu -> corestore.Store.writeMu 1
 brokerWriteRuntime.brokerWriteMu -> currencyLevelingPairs.mu 1
 brokerWriteRuntime.brokerWriteMu -> currencyLevelingRatesCache.mu 1
-brokerWriteRuntime.brokerWriteMu -> dataHealthState.mu 1
+brokerWriteRuntime.brokerWriteMu -> datahealth.Ledger.mu 1
 brokerWriteRuntime.brokerWriteMu -> decisionLog.mu 1
 brokerWriteRuntime.brokerWriteMu -> earnings.Cache.mu 1
 brokerWriteRuntime.brokerWriteMu -> earnings.ReleaseList.mu 1
@@ -482,7 +485,7 @@ cashPolicyBookCache.mu -> coreTargetStore.mu 1
 cashPolicyBookCache.mu -> corestore.Store.healthMu 1
 cashPolicyBookCache.mu -> corestore.Store.writeMu 1
 cashPolicyBookCache.mu -> currencyLevelingRatesCache.mu 1
-cashPolicyBookCache.mu -> dataHealthState.mu 1
+cashPolicyBookCache.mu -> datahealth.Ledger.mu 1
 cashPolicyBookCache.mu -> earnings.TerminalStore.mu 1
 cashPolicyBookCache.mu -> engineRuntime.reconMu 1
 cashPolicyBookCache.mu -> flexstatements.DailyCheck.mu 1
@@ -639,7 +642,7 @@ storageRuntime.holdingLocksMu -> bondsource.Issuers.mu 1
 storageRuntime.holdingLocksMu -> cashSweepBonds.mu 1
 storageRuntime.holdingLocksMu -> corestore.Store.healthMu 1
 storageRuntime.holdingLocksMu -> corestore.Store.writeMu 1
-storageRuntime.holdingLocksMu -> dataHealthState.mu 1
+storageRuntime.holdingLocksMu -> datahealth.Ledger.mu 1
 storageRuntime.holdingLocksMu -> earnings.TerminalStore.mu 1
 storageRuntime.holdingLocksMu -> fxrates.Cache.mu 1
 storageRuntime.holdingLocksMu -> gatewayAppWatch.mu 1

@@ -8,6 +8,9 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/broker"
+	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
+	"github.com/osauer/canary/v5/internal/daemon/datahealth"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -18,11 +21,9 @@ import (
 // instrument history and analytics stay with their existing acquisition owners.
 func (s *Server) startDataHealthChecks(ctx context.Context) {
 	s.loadDataHealthHistory()
-	s.marketCaches.dataHealth.mu.Lock()
-	s.marketCaches.dataHealth.wake = make(chan struct{}, 1)
-	wake := s.marketCaches.dataHealth.wake
-	s.marketCaches.dataHealth.mu.Unlock()
-	s.marketCaches.dataHealth.loopWG.Go(func() {
+	state := &s.marketCaches.dataHealth
+	wake := state.ArmChecks()
+	s.marketCaches.dataHealthLoopWG.Go(func() {
 		ticker := time.NewTicker(30 * time.Second)
 		defer ticker.Stop()
 		var lastQuoteProbeAt time.Time
@@ -42,13 +43,10 @@ func (s *Server) startDataHealthChecks(ctx context.Context) {
 				return
 			}
 			now := s.orderNow()
-			skipQuoteProbe := !manual && !lastQuoteProbeAt.IsZero() && now.Sub(lastQuoteProbeAt) >= 0 && now.Sub(lastQuoteProbeAt) < quoteHealthObservationValidity
+			skipQuoteProbe := !manual && !lastQuoteProbeAt.IsZero() && now.Sub(lastQuoteProbeAt) >= 0 && now.Sub(lastQuoteProbeAt) < datahealth.FeedValidity
 			var result rpc.DataCheckResult
 			if !skipQuoteProbe {
-				s.marketCaches.dataHealth.mu.Lock()
-				s.marketCaches.dataHealth.latest = rpc.DataHealthResult{}
-				s.marketCaches.dataHealth.checkResult = rpc.DataCheckResult{StartedAt: now, Running: true, Detail: "Checking due quote capabilities; other producers retain their schedules"}
-				s.marketCaches.dataHealth.mu.Unlock()
+				state.SetCheck(rpc.DataCheckResult{StartedAt: now, Running: true, Detail: "Checking due quote capabilities; other producers retain their schedules"})
 				checkCtx, cancel := context.WithTimeout(ctx, 24*time.Second)
 				result = s.runDataHealthCheck(checkCtx)
 				cancel()
@@ -60,38 +58,31 @@ func (s *Server) startDataHealthChecks(ctx context.Context) {
 				s.checkHistorySource(ctx, s.fetchMarketHistoryDays)
 			}
 			persistCtx, persistCancel := context.WithTimeout(ctx, 2*time.Second)
-			s.persistDataHealthHistory(persistCtx)
+			state.PersistHistory(persistCtx, s.coreStore, s.orderNow)
 			persistCancel()
 			if !skipQuoteProbe {
-				s.marketCaches.dataHealth.mu.Lock()
-				s.marketCaches.dataHealth.checkResult = result
-				s.marketCaches.dataHealth.latest = rpc.DataHealthResult{}
-				s.marketCaches.dataHealth.mu.Unlock()
+				state.SetCheck(result)
 			}
 		}
 	})
 }
 
 func (s *Server) requestDataHealthCheck() (rpc.DataCheckResult, error) {
-	s.marketCaches.dataHealth.mu.Lock()
-	defer s.marketCaches.dataHealth.mu.Unlock()
-	if s.marketCaches.dataHealth.wake == nil {
-		return rpc.DataCheckResult{}, errBadRequest("data check worker unavailable")
+	return s.marketCaches.dataHealth.RequestCheck(s.orderNow)
+}
+
+// loadDataHealthHistory restores the diagnostic chronology at start. The
+// market-event authorities are attached first, so the borrow-fee receipt they
+// prove can corroborate a legacy record.
+func (s *Server) loadDataHealthHistory() {
+	if s.coreStore == nil {
+		return
 	}
-	result := s.marketCaches.dataHealth.checkResult
-	if !result.Running {
-		// A recently completed check is an explicit reuse, not an unbounded probe.
-		if !result.CompletedAt.IsZero() && s.orderNow().Sub(result.CompletedAt) < 30*time.Second {
-			return result, nil
-		}
-		select {
-		case s.marketCaches.dataHealth.wake <- struct{}{}:
-		default:
-		}
-		result = rpc.DataCheckResult{StartedAt: s.orderNow(), Running: true, Detail: "Required-data check queued"}
-		s.marketCaches.dataHealth.checkResult = result
+	var borrowFeeReceipt time.Time
+	if s.marketCaches.marketEvents != nil {
+		borrowFeeReceipt = s.marketCaches.marketEvents.BorrowFeeReceiptAt()
 	}
-	return result, nil
+	s.marketCaches.dataHealth.LoadHistory(s.coreStore, borrowFeeReceipt, s.orderNow)
 }
 
 func (s *Server) runDataHealthCheck(ctx context.Context) rpc.DataCheckResult {
@@ -115,7 +106,7 @@ func (s *Server) runDataHealthCheck(ctx context.Context) rpc.DataCheckResult {
 	}
 	// Source checks use the existing market reference probes, never a holdings
 	// inventory. Quote consumers retain all instrument-specific diagnostics.
-	row := s.feedDataHealth(quoteSourceID, now)
+	row := s.marketCaches.dataHealth.Feed(datahealth.QuoteSource, now, s.historicalBarFarmOutage)
 	if row.State != "unknown" && now.Before(row.ValidUntil) {
 		result.Reused = 1
 		result.CompletedAt = s.orderNow()
@@ -150,7 +141,7 @@ func (s *Server) runDataHealthCheck(ctx context.Context) rpc.DataCheckResult {
 			break
 		}
 	}
-	row = s.feedDataHealth(quoteSourceID, s.orderNow())
+	row = s.marketCaches.dataHealth.Feed(datahealth.QuoteSource, s.orderNow(), s.historicalBarFarmOutage)
 	switch row.State {
 	case "limited":
 		result.Limited = 1
@@ -197,21 +188,26 @@ const historyProbeTimeout = 8 * time.Second
 // observation window, so a broken service is asked at most that often.
 func (s *Server) checkHistorySource(ctx context.Context, fetch func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error)) {
 	now := s.orderNow()
-	if s.feedDataHealth(historySourceID, now).State != "unknown" {
+	if s.marketCaches.dataHealth.Feed(datahealth.HistorySource, now, s.historicalBarFarmOutage).State != "unknown" {
 		return
 	}
-	s.marketCaches.dataHealth.mu.Lock()
-	recent := !s.marketCaches.dataHealth.historyProbedAt.IsZero() && now.Sub(s.marketCaches.dataHealth.historyProbedAt) < quoteHealthObservationValidity
-	if !recent {
-		s.marketCaches.dataHealth.historyProbedAt = now
-	}
-	s.marketCaches.dataHealth.mu.Unlock()
-	if recent {
+	if !s.marketCaches.dataHealth.HistoryProbeDue(now) {
 		return
 	}
 	readCtx, cancel := context.WithTimeout(ctx, historyProbeTimeout)
 	defer cancel()
 	_, _ = fetch(readCtx, historyProbe, 7, now) // the read records its own observation
+}
+
+// observeQuoteHealth records the quote source against the session the read
+// ran in; the entitlement rows still come from the client's own absence table.
+func (s *Server) observeQuoteHealth(contract rpc.ContractParams, q *rpc.Quote, err error, a *brokerIBKR.Adapter, binding broker.SessionBinding) {
+	if a != nil && !a.Current(binding) {
+		return
+	}
+	row := datahealth.QuoteRow(q, err, s.orderNow())
+	s.attachQuoteAccess(&row, contract, a.Connector())
+	s.marketCaches.dataHealth.RecordFeed(row, sessionOf(a), binding, s.orderNow, s.historicalBarFarmOutage)
 }
 
 func (s *Server) attachQuoteAccess(row *rpc.DataSourceHealth, contract rpc.ContractParams, c *ibkr.Connector) {

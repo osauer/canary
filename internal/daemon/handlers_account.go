@@ -70,7 +70,7 @@ func (s *Server) buildAccountSummaryWithAuthority(ctx context.Context, observe b
 		if healthErr == nil {
 			healthAuthority = finalizeAccountSummarySession(healthResult, healthAuthority,
 				c != nil && c.SessionCurrent(healthBinding) && sameBrokerScope(scope, s.currentBrokerStateScope()))
-			s.observeAccountRPC(healthResult, sessionOf(a), a.BindingFor(healthBinding))
+			s.marketCaches.dataHealth.RecordAccountRead(healthResult, sessionOf(a), a.BindingFor(healthBinding), s.orderNow)
 			s.recordOrderLimitsNLV(healthResult)
 		}
 	}()

@@ -15,6 +15,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/charthistory"
 	"github.com/osauer/canary/v5/internal/daemon/closeseries"
+	"github.com/osauer/canary/v5/internal/daemon/datahealth"
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
 	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
@@ -481,7 +482,9 @@ type marketCacheRuntime struct {
 	marketTapeArchiveFailed atomic.Bool
 	// marketRead answers market.read callers from one recent read.
 	marketRead marketReadCache
-	dataHealth dataHealthState
+	dataHealth datahealth.Ledger
+	// dataHealthLoopWG joins the worker that checks the data sources.
+	dataHealthLoopWG sync.WaitGroup
 	// charts is what chart history remembers between reads.
 	charts charthistory.Cache
 	// marketLoopWG joins the background readers of market data.

@@ -85,6 +85,7 @@ say what belongs in a part and what stays in the daemon itself.
 | `corestore` | The store, `daemon.db`: schema, transactions, backup and recovery. |
 | `coreupgrade` | The schema upgrades of `daemon.db`. |
 | `dailybars` | Figures worked out from a contract's daily bars. |
+| `datahealth` | How the data sources are doing: what each last delivered, whether that still holds, and the report and verdict made of it. |
 | `decisioncloses` | The daily closes past decisions are judged on: which are due, read and kept. |
 | `earnings` | Earnings dates, and the evidence for them. |
 | `edgeview` | An Edge analysis as the reply a reader gets. |
