@@ -263,3 +263,11 @@ type Inputs struct {
 	Scope        stateio.BrokerScope
 	Now          time.Time
 }
+
+// FormatMoney writes an amount in whole units with its currency.
+func FormatMoney(value float64, currency string) string {
+	if currency = strings.TrimSpace(currency); currency == "" {
+		return fmt.Sprintf("%.0f", value)
+	}
+	return fmt.Sprintf("%.0f %s", value, currency)
+}

@@ -222,3 +222,9 @@ func CloseQuantity(position float64) (int, float64) {
 	}
 	return qty, remainder
 }
+
+// DisplayContract is the contract as the status names it.
+func DisplayContract(row rpc.PositionView) rpc.ContractParams {
+	return rpc.ContractParams{ConID: row.ConID, Symbol: strings.ToUpper(strings.TrimSpace(row.Symbol)), SecType: WireSecType(row.SecType),
+		Expiry: row.Expiry, Strike: row.Strike, Right: row.Right}
+}

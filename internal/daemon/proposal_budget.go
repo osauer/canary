@@ -984,11 +984,11 @@ func budgetReductionRow(policy policyfiles.Protection, status rpc.ProtectionPoli
 			totalPct, bucket.PremiumAtRiskPctOfRiskCapital, budgetOrdinal(line.order), budgetRankingText(plan), budgetSellClause(qty, cut, line.contracts, line.heldBy, ""))
 	}
 	details = append(details, fmt.Sprintf("line %s (%.1f%%) · per-line cap %s (%.1f%% of %s declared)",
-		formatBudgetMoney(line.valueBase, base), linePct, formatBudgetMoney(plan.perLineCap, base), bucket.PerLinePctOfRiskCapital, formatBudgetMoney(plan.declared, base)))
+		proposalrow.FormatMoney(line.valueBase, base), linePct, proposalrow.FormatMoney(plan.perLineCap, base), bucket.PerLinePctOfRiskCapital, proposalrow.FormatMoney(plan.declared, base)))
 	details = append(details, fmt.Sprintf("total %s (%.1f%%) · total cap %s (%.1f%%)",
-		formatBudgetMoney(plan.total, base), totalPct, formatBudgetMoney(plan.totalCap, base), bucket.PremiumAtRiskPctOfRiskCapital))
+		proposalrow.FormatMoney(plan.total, base), totalPct, proposalrow.FormatMoney(plan.totalCap, base), bucket.PremiumAtRiskPctOfRiskCapital))
 	if line.pnlBase != nil {
-		details = append(details, fmt.Sprintf("unrealised %s", formatBudgetMoney(*line.pnlBase, base)))
+		details = append(details, fmt.Sprintf("unrealised %s", proposalrow.FormatMoney(*line.pnlBase, base)))
 	}
 	if qty < cut {
 		details = append(details, fmt.Sprintf("order held to %d %s by %s; the next cycle measures the remainder", qty, wording.PluralNoun(qty, "contract"), line.heldBy))
@@ -1051,15 +1051,15 @@ func budgetRulebookRow(policy policyfiles.Protection, status rpc.ProtectionPolic
 	}
 	details := []string{
 		fmt.Sprintf("line %s at risk (%.1f%% of NLV; the higher of price paid and value) · line limit %s (%.1f%% of %s NLV)",
-			formatBudgetMoney(line.atRiskBase, base), linePct, formatBudgetMoney(plan.perLineCap, base), plan.status.PerLinePctOfNLV, formatBudgetMoney(plan.nlv, base)),
+			proposalrow.FormatMoney(line.atRiskBase, base), linePct, proposalrow.FormatMoney(plan.perLineCap, base), plan.status.PerLinePctOfNLV, proposalrow.FormatMoney(plan.nlv, base)),
 	}
 	if plan.excess > budgetMoneyEpsilon {
 		details = append(details, fmt.Sprintf("premium budget (%s set): %s at risk (%.1f%% of NLV) · act at %s%%, back to %s (%s%%) · %s over; each contract sold removes about %s at risk",
-			set, formatBudgetMoney(plan.total, base), totalPct, bookdelta.TrimFloat(actPct), formatBudgetMoney(plan.totalCap, base), bookdelta.TrimFloat(watchPct),
-			formatBudgetMoney(plan.excess, base), formatBudgetMoney(budgetLineUnitAtRisk(line), base)))
+			set, proposalrow.FormatMoney(plan.total, base), totalPct, bookdelta.TrimFloat(actPct), proposalrow.FormatMoney(plan.totalCap, base), bookdelta.TrimFloat(watchPct),
+			proposalrow.FormatMoney(plan.excess, base), proposalrow.FormatMoney(budgetLineUnitAtRisk(line), base)))
 	}
 	if line.pnlBase != nil {
-		details = append(details, fmt.Sprintf("unrealised %s", formatBudgetMoney(*line.pnlBase, base)))
+		details = append(details, fmt.Sprintf("unrealised %s", proposalrow.FormatMoney(*line.pnlBase, base)))
 	}
 	if qty < cut {
 		details = append(details, fmt.Sprintf("order held to %d %s by %s; the next cycle measures the remainder", qty, wording.PluralNoun(qty, "contract"), line.heldBy))
@@ -1123,7 +1123,7 @@ func budgetPlanOrders(plan *budgetPlan, maxOrderNotional float64, size budgetOrd
 		line := plan.lines[i]
 		if n < budgetCandidateLimit {
 			c := rpc.TradeProposalBudgetCandidate{
-				Rank: line.rank, Contract: budgetDisplayContract(line.row), Contracts: line.contracts, UnitValueBase: line.unitBase,
+				Rank: line.rank, Contract: orderbook.DisplayContract(line.row), Contracts: line.contracts, UnitValueBase: line.unitBase,
 				TimeValuePct: cloneFloat64Ptr(line.timeValuePct), UnrealizedPnLBase: cloneFloat64Ptr(line.pnlBase),
 				Why: budgetWhy(line, st.RankingWithoutRulebook),
 			}
@@ -1141,18 +1141,12 @@ func budgetPlanOrders(plan *budgetPlan, maxOrderNotional float64, size budgetOrd
 			}
 			plan.orders = append(plan.orders, budgetPlanOrder{line: i, contracts: contracts, cycle: cycle})
 			st.Plan = append(st.Plan, rpc.TradeProposalBudgetPlanOrder{
-				Rank: line.rank, Contract: budgetDisplayContract(line.row), Contracts: contracts,
+				Rank: line.rank, Contract: orderbook.DisplayContract(line.row), Contracts: contracts,
 				RaisesBase: float64(contracts) * line.unitBase, Cycle: cycle,
 			})
 			left -= contracts
 		}
 	}
-}
-
-// budgetDisplayContract is the contract as the status names it.
-func budgetDisplayContract(row rpc.PositionView) rpc.ContractParams {
-	return rpc.ContractParams{ConID: row.ConID, Symbol: strings.ToUpper(strings.TrimSpace(row.Symbol)), SecType: orderbook.WireSecType(row.SecType),
-		Expiry: row.Expiry, Strike: row.Strike, Right: row.Right}
 }
 
 // budgetRankingText names the order the total pass used.
@@ -1317,13 +1311,6 @@ func budgetOrdinal(n int) string {
 	default:
 		return fmt.Sprintf("%dth", n)
 	}
-}
-
-func formatBudgetMoney(value float64, currency string) string {
-	if currency = strings.TrimSpace(currency); currency == "" {
-		return fmt.Sprintf("%.0f", value)
-	}
-	return fmt.Sprintf("%.0f %s", value, currency)
 }
 
 // budgetHoldingLockBlockers guards automatic budget sales independently of

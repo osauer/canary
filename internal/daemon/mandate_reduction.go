@@ -438,7 +438,7 @@ func (r *mandateReductionPass) cutRows() ([]rpc.TradeProposal, int) {
 	partialOrders := 0
 	for _, c := range r.batch.Cuts {
 		qty, waits := mandateCycleQuantity(c, in, st.BaseCurrency)
-		st.Plan = append(st.Plan, rpc.TradeProposalMandatePlanOrder{Rank: c.Rank, Contract: budgetDisplayContract(c.Row), Action: mandateAction(c.Row),
+		st.Plan = append(st.Plan, rpc.TradeProposalMandatePlanOrder{Rank: c.Rank, Contract: orderbook.DisplayContract(c.Row), Action: mandateAction(c.Row),
 			Units: c.Units, Quantity: qty, Waits: waits, Phase: c.Phase, LossBase: c.Loss, LossCutBase: c.LossCut, ContributionPct: c.Contribution, RiskCutAnnualBase: c.RiskCut, Sleeve: c.Sleeve})
 		if qty <= 0 {
 			continue
@@ -478,7 +478,7 @@ func (r *mandateReductionPass) hedgeCloseRows() []rpc.TradeProposal {
 	var out []rpc.TradeProposal
 	for _, c := range r.closes {
 		p := r.engine.mandateHedgeCloseRow(r.policy, r.status, r.sources, r.now, r.in, st, r.batch, c, r.ccy)
-		st.Plan = append(st.Plan, rpc.TradeProposalMandatePlanOrder{Contract: budgetDisplayContract(c.row), Action: p.Action, Units: c.qty, Quantity: c.qty, Phase: rpc.MandatePhaseHedge,
+		st.Plan = append(st.Plan, rpc.TradeProposalMandatePlanOrder{Contract: orderbook.DisplayContract(c.row), Action: p.Action, Units: c.qty, Quantity: c.qty, Phase: rpc.MandatePhaseHedge,
 			LossBase: c.lossCut, LossCutBase: c.lossCut})
 		proposalrow.AddPositionContext(&p, c.row, r.acct)
 		proposalrow.ApplyMarketEvents(&p, r.marketEvents)
@@ -731,7 +731,7 @@ func (e *proposalEngine) mandateHeldRows(policy policyfiles.Protection, status r
 		proposalrow.AddPositionContext(&p, row, acct)
 		proposalrow.ApplyMarketEvents(&p, marketEvents)
 		out = append(out, p)
-		st.Plan = append(st.Plan, rpc.TradeProposalMandatePlanOrder{Rank: p.Mandate.Rank, Contract: budgetDisplayContract(row), Action: p.Action,
+		st.Plan = append(st.Plan, rpc.TradeProposalMandatePlanOrder{Rank: p.Mandate.Rank, Contract: orderbook.DisplayContract(row), Action: p.Action,
 			Units: p.Mandate.Units, Quantity: p.Quantity, Phase: p.Mandate.Phase, LossBase: p.Mandate.LegLossBase, LossCutBase: p.Mandate.LossCutBase, ContributionPct: p.Mandate.ContributionPct, RiskCutAnnualBase: p.Mandate.RiskCutAnnualBase})
 	}
 	if len(out) == 0 {

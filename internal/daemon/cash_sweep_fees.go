@@ -11,6 +11,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -63,7 +64,7 @@ func cashSweepFeeReserveBlockers(preview *rpc.OrderPreviewResult, principal, fre
 	total := principal + fee
 	if !positiveFinite(total) || total > free+cashplan.MoneyEpsilon {
 		return []rpc.TradingBlocker{{Code: "cash_sweep_cost_above_free_cash",
-			Message: fmt.Sprintf("the sweep buy costs %s at its limit plus maximum broker commission %s, above the free cash %s", formatBudgetMoney(principal, currency), formatBudgetMoney(fee, currency), formatBudgetMoney(free, currency)),
+			Message: fmt.Sprintf("the sweep buy costs %s at its limit plus maximum broker commission %s, above the free cash %s", proposalrow.FormatMoney(principal, currency), proposalrow.FormatMoney(fee, currency), proposalrow.FormatMoney(free, currency)),
 			Action:  "Preview a smaller sweep buy that leaves the configured cash reserve after commission."}}
 	}
 	return nil

@@ -308,7 +308,7 @@ func (s *Server) mandateReductionView() *rpc.MandateReductionView {
 		if p.Bucket != rpc.TradeProposalBucketMandateReduction || p.Mandate == nil {
 			continue
 		}
-		order := rpc.MandateReductionOrder{Rank: p.Mandate.Rank, Key: p.Key, Contract: budgetDisplayContract(rpc.PositionView{ConID: p.Contract.ConID, Symbol: p.Contract.Symbol,
+		order := rpc.MandateReductionOrder{Rank: p.Mandate.Rank, Key: p.Key, Contract: orderbook.DisplayContract(rpc.PositionView{ConID: p.Contract.ConID, Symbol: p.Contract.Symbol,
 			SecType: p.Contract.SecType, Expiry: p.Contract.Expiry, Strike: p.Contract.Strike, Right: p.Contract.Right}),
 			Action: p.Action, Quantity: p.Quantity, Phase: p.Mandate.Phase, ContributionPct: p.Mandate.ContributionPct, Held: p.Mandate.Held}
 		if len(p.Blockers) > 0 {
