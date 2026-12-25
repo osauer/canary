@@ -5,10 +5,12 @@ package daemon
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"path/filepath"
 	"reflect"
+	"sync"
 	"testing"
 	"time"
 
@@ -23,16 +25,10 @@ import (
 // reports the first read that differs from the last of these. A long journal
 // is stored in at most 40 steps.
 func orderReadsDisagree(store *corestore.Store, events []orderJournalEvent) error {
-	reader := func() (*Server, error) {
-		s := &Server{}
-		s.orders.orderJournal = newOrderJournalStore("")
-		return s, s.orders.orderJournal.UseCoreStore(store)
-	}
-	kept, err := reader()
-	if err != nil {
+	journal, kept := newOrderJournalStore(""), &orderReadCache{}
+	if err := journal.UseCoreStore(store); err != nil {
 		return err
 	}
-	journal := kept.orders.orderJournal
 	step := max(1, (len(events)+39)/40)
 	for from := 0; from < len(events); from += step {
 		to := min(from+step, len(events))
@@ -50,15 +46,16 @@ func orderReadsDisagree(store *corestore.Store, events []orderJournalEvent) erro
 		for _, now := range []time.Time{stored[to-1].At.Add(time.Hour), stored[to-1].At.Add(240 * time.Hour)} {
 			views, eventsByKey := buildOrderViews(stored), buildOrderEventsByKey(stored)
 			inferDayOrderExpiry(views, eventsByKey, now)
-			fresh, err := reader()
-			if err != nil {
+			fresh := newOrderJournalStore("")
+			if err := fresh.UseCoreStore(store); err != nil {
 				return err
 			}
 			for _, read := range []struct {
-				name string
-				from *Server
-			}{{"the kept fold with new events added", kept}, {"the kept fold read again", kept}, {"a first read", fresh}} {
-				got, err := read.from.loadOrderReadProjection()
+				name    string
+				cache   *orderReadCache
+				journal *orderJournalStore
+			}{{"the kept fold with new events added", kept, journal}, {"the kept fold read again", kept, journal}, {"a first read", &orderReadCache{}, fresh}} {
+				got, err := read.cache.load(read.journal)
 				if err != nil {
 					return fmt.Errorf("%s: %w", read.name, err)
 				}
@@ -146,6 +143,60 @@ func TestEveryReadOfTheOrderJournalAgrees(t *testing.T) {
 			everyReadOf(t, mixedOrderJournal(rand.New(rand.NewPCG(seed, 17)), 40))
 		})
 	}
+}
+
+// Readers share one kept fold while the broker's reports extend the journal.
+// Each gets the orders of the events it was given, whole: a reader that saw
+// another's half-made fold would see an order without its latest report.
+func TestOrderReadCacheServesReadersWhileTheJournalGrows(t *testing.T) {
+	t.Parallel()
+	store := openTestCoreStore(t, filepath.Join(privateTestDir(t), "daemon.db"))
+	t.Cleanup(func() { _ = store.Close() })
+	journal, cache := newOrderJournalStore(""), &orderReadCache{}
+	if err := journal.UseCoreStore(store); err != nil {
+		t.Fatal(err)
+	}
+	events := syntheticOrderJournal(120)
+	written := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		defer close(written)
+		for _, ev := range events {
+			if err := journal.Append(ev); err != nil {
+				t.Error(err)
+				return
+			}
+		}
+	})
+	for range 6 {
+		wg.Go(func() {
+			for last := false; !last; {
+				select {
+				case <-written:
+					last = true
+				default:
+				}
+				got, err := cache.load(journal)
+				if errors.Is(err, errOrderJournalHeadUnstable) && !last {
+					continue // the journal grew under each of its three attempts
+				}
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				held := journalEventsOf(got.rows)
+				if last && len(held) != len(events) {
+					t.Errorf("the last read holds %d events, want %d", len(held), len(events))
+				}
+				now := events[len(events)-1].At
+				if err := orderReadDiffers(got, buildOrderViews(held), buildOrderEventsByKey(held), held, now); err != nil {
+					t.Errorf("a read of %d events: %v", len(held), err)
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
 }
 
 // mixedOrderJournal is n events over a few orders on two routes: place and

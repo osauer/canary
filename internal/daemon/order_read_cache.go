@@ -44,7 +44,12 @@ func (s *Server) loadOrderReadProjection() (*orderReadProjection, error) {
 	if s == nil || s.orders.orderJournal == nil {
 		return nil, fmt.Errorf("%w: %w", ErrTradingDisabled, errOrderJournalAbsent)
 	}
-	c := &s.orders.orderReads
+	return s.orders.orderReads.load(s.orders.orderJournal)
+}
+
+// load is the journal folded as it stands now: the kept fold when no order
+// event came since, that fold with the new events added, or a full fold.
+func (c *orderReadCache) load(journal *orderJournalStore) (*orderReadProjection, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	ctx := context.Background()
@@ -52,7 +57,7 @@ func (s *Server) loadOrderReadProjection() (*orderReadProjection, error) {
 		if attempt > 0 {
 			time.Sleep(orderJournalHeadSettle)
 		}
-		store, err := s.orders.orderJournal.coreStore()
+		store, err := journal.coreStore()
 		if err != nil {
 			return nil, err
 		}
@@ -68,7 +73,7 @@ func (s *Server) loadOrderReadProjection() (*orderReadProjection, error) {
 			}
 		}
 		if !reuse {
-			history, err := s.orders.orderJournal.readHistory(ctx)
+			history, err := journal.readHistory(ctx)
 			if err != nil {
 				return nil, err
 			}
@@ -76,7 +81,7 @@ func (s *Server) loadOrderReadProjection() (*orderReadProjection, error) {
 			if err != nil {
 				return nil, err
 			}
-			current, err := s.orders.orderJournal.coreStore()
+			current, err := journal.coreStore()
 			if err != nil {
 				return nil, err
 			}
