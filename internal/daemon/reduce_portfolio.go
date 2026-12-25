@@ -160,7 +160,7 @@ func reduceSweepCandidates(pos, exposure *rpc.PositionsResult, percent int, cove
 			continue
 		}
 		// A long option held against a sold one trades with it, as whole
-		// units of the strategy (proposal_strategy_legs.go). It is left out,
+		// units of the strategy (optionexit). It is left out,
 		// not listed as a blocked leg: a held spread must never make the
 		// bulk reduction of the other lines read as refused. The review
 		// names it among the untouched positions.

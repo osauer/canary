@@ -13,13 +13,6 @@ import (
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
-// A multi-leg unit is one virtual position: every current strategy, whatever
-// its source, and every ambiguous underlying. Its exit rules read the unit's
-// net premium paid against its net close value at fresh leg quotes, never one
-// leg alone, so no leg of a spread is ever sold on its own and no leg needs an
-// owner declaration. A unit closes through the strategy workflow or at the
-// broker; a single-leg proposal order cannot carry it.
-
 // optionExitUnitHedge reports whether the unit is portfolio protection: a
 // long hedge-listed put leg whose measured whole-book role is not directional,
 // or a long call leg covering a short. Protection is never sold on a loss.

@@ -689,7 +689,7 @@ func (e *proposalEngine) refreshFor(ctx context.Context, show bool, preparing st
 		}
 	}
 	// One actionable row per exact contract and side, carrying every reason
-	// (proposal_same_contract.go). It runs once the revision is known, so each
+	// (proposalrow). It runs once the revision is known, so each
 	// pre-authorised row is judged by its own automatic record; coverage
 	// changes no key, quantity or effect, so the revision stands.
 	e.mergeSameContract(proposals)

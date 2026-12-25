@@ -166,7 +166,7 @@ func hedgeTrimRows(policy policyfiles.Protection, status rpc.ProtectionPolicySta
 		full := int(math.Floor(row.Quantity + 1e-9))
 		units := min(int(math.Floor(line.Sell+1e-9)), full)
 		// A put held as one leg of a strategy is trimmed in whole units of
-		// it, never alone (proposal_strategy_legs.go). Rule 12 counts the
+		// it, never alone (optionexit). Rule 12 counts the
 		// long puts, so the units that sell the plan's contracts take the
 		// same short delta off its measure.
 		if inStrategy[row.ConID] {

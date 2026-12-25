@@ -7,7 +7,7 @@ reduce lines, and it picks the lines by rule.
 The governor is a proposal bucket, `[buckets.budget_reduction]`, in the
 protection policy file. The embedded default has no such bucket, so the
 governor is off until the owner writes its table into that file. The code is
-in `internal/daemon/proposal_budget.go`.
+in `internal/daemon/premiumbudget`.
 
 ## Contract
 

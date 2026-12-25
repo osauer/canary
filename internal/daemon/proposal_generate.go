@@ -79,7 +79,7 @@ func (e *proposalEngine) generateBookWithStrategies(ctx context.Context, policy 
 		}
 	}
 	// No row is a single-contract order for a leg of a held strategy,
-	// whichever rule raised it (proposal_strategy_legs.go).
+	// whichever rule raised it (optionexit).
 	optionexit.HoldStrategyLegs(out, pos, policy, now)
 	e.blockUnplaceableRows(ctx, out, pos)
 	return out, suppressions, hedges, budget, mandateStatus, coreStatus, strategyStatus

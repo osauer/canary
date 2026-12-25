@@ -16,6 +16,25 @@ import (
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
+// A held strategy trades as whole units. A rule that measures one contract
+// (theta hygiene, the issuer trim, the protection trim, the budget governor,
+// an exit) knows nothing of the legs that contract is held against: selling a
+// spread's long put alone leaves its short put uncovered. So no generated row
+// is a sendable single-contract order for a leg of a strategy. Two mechanisms
+// hold that, here:
+//
+//   - HoldStrategyLegs is the last word on every generated book. It blocks
+//     any single-contract option row whose contract is a leg of a strategy or
+//     sits on an underlying whose legs cannot be grouped, whatever bucket
+//     raised it, so a new rule cannot forget the check.
+//   - A rule whose cut translates into whole units proposes the units
+//     instead (StrategyUnitRow): the protection trim does.
+//
+// The scope is StrategyScope's, the one the exits, the budget
+// governor and the forced reduction already use: a pair of long options the
+// operator declared independent exits for, contract by contract, keeps its
+// per-leg rows.
+
 const StrategyRequiredCode = "strategy_workflow_required"
 
 // StrategyLegBlocker names the route a held leg's cut takes instead: the

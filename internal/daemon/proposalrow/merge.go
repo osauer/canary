@@ -15,6 +15,32 @@ import (
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
+// One actionable proposal per exact contract and side, so one reduction never
+// shows twice for different reasons. Several buckets can each ask to sell one
+// contract: a loss exit and theta hygiene both close a near-expiry call deep
+// in loss, and the budget governor and the issuer trim both cut one line.
+// Approving both sent two orders, and together they sold the sum of both
+// sizes.
+//
+// The merge keeps one row per contract and side and carries every reason on
+// it (Covers). Its size is the largest single requirement, never the sum:
+// each immediate reduction asks to sell at least its own quantity now, so the
+// largest meets them all. Two exceptions:
+//   - An immediate sale goes before a trailing stop, whatever the sizes. The
+//     stop is conditional and would hide the trim; it re-proposes for what
+//     is left once the sale fills or is cancelled. Exception: an
+//     unapproved stock sale does not cover a stock stop; both remain
+//     available for review.
+//   - A pre-authorised row Canary will still place is never covered by a
+//     row that needs approval. Unless it already meets the larger
+//     requirement, Canary places it beside the row the owner approves, and
+//     whichever order works first blocks the other.
+//
+// Working-order netting finishes the job. Once an order works at the broker
+// for the contract and side, the exits, trims, budget and theta rows for it
+// block until that order fills or is cancelled, and then recompute from the
+// new position. A stock trailing stop waits only for a sale Canary proposed.
+
 // IsHedgeTrim reports rule 12's trim among the bucket's rows: a sale of
 // a put that names no issuer, which the issuer trim always does.
 func IsHedgeTrim(p rpc.TradeProposal) bool {

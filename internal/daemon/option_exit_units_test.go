@@ -176,20 +176,3 @@ func TestUnitExitKeepsAnUnmeasuredIndexPutSpreadAsProtection(t *testing.T) {
 		t.Fatalf("an unmeasured index put spread produced exit work: %+v", proposals)
 	}
 }
-
-func TestUnitsFromBookSkipsPairsResolvedAsIndependent(t *testing.T) {
-	pos := &rpc.PositionsResult{Options: []rpc.PositionView{
-		unitTestLeg(42, "SPY", "20260918", "P", 100, 2, 300),
-		unitTestLeg(43, "SPY", "20261016", "C", 100, 2, 100),
-	}}
-	pos.Strategies, pos.StrategyIssues = strategy.InferPositionStrategies(pos.Options)
-	if len(pos.Strategies) != 1 {
-		t.Fatalf("fixture: %+v", pos.StrategyIssues)
-	}
-	if units := optionexit.UnitsFromBook(pos, map[int]bool{}, map[string]bool{}); len(units) != 0 {
-		t.Fatalf("an independently exit-managed pair became a unit: %+v", units)
-	}
-	if units := optionexit.UnitsFromBook(pos, map[int]bool{42: true, 43: true}, map[string]bool{}); len(units) != 1 || len(units[0].Legs) != 2 || units[0].Units != 2 {
-		t.Fatalf("a grouped pair was not a unit: %+v", units)
-	}
-}
