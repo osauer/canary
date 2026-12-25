@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -251,7 +252,7 @@ func portfolioProposalEvidenceCurrent(snap rpc.TradeProposalSnapshot, acct *rpc.
 func portfolioTargetEvidence(policy *risk.PortfolioPlanPolicy, acct *rpc.AccountResult, pos *rpc.PositionsResult, watch *rpc.Watchlist, now time.Time) ([]risk.PortfolioTargetEvidence, []rpc.ContractParams) {
 	evidence := []risk.PortfolioTargetEvidence{}
 	unassigned := []rpc.ContractParams{}
-	_, ledger, ledgerWhy := cashSweepLedgerAt(acct, now)
+	_, ledger, ledgerWhy := cashplan.LedgerAt(acct, now)
 	if ledgerWhy != "" {
 		ledger = nil
 	}

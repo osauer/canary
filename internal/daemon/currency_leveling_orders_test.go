@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -404,7 +405,7 @@ func TestCurrencyLevelingIsNeverPreAuthorised(t *testing.T) {
 func TestCashSweepHoldsWhileAConversionWorks(t *testing.T) {
 	scope := stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}
 	for _, action := range []string{"BUY", "SELL"} {
-		got := cashSweepCommitmentsFrom([]ibkrlib.OrderLifecycleEvent{{Type: ibkrlib.OrderLifecycleEventOpenOrder, SecType: "CASH", Symbol: "EUR", Currency: "USD",
+		got := cashplan.CommitmentsFrom([]ibkrlib.OrderLifecycleEvent{{Type: ibkrlib.OrderLifecycleEventOpenOrder, SecType: "CASH", Symbol: "EUR", Currency: "USD",
 			Action: action, OrderType: "LMT", LimitPrice: 1.17, TotalQuantity: 1000, Remaining: 1000, Status: "Submitted", Account: scope.Account}}, nil, scope)
 		if got.Unknown[""] == "" {
 			t.Fatalf("%s conversion: commitments = %+v, want every currency unknown", action, got)
@@ -424,7 +425,7 @@ func TestCurrencyLevelingCommitmentsAndWorkingOrders(t *testing.T) {
 		working(ibkrlib.OrderLifecycleEvent{SecType: "CASH", Symbol: "GBP", Currency: "USD", Action: "SELL", OrderType: "LMT", LimitPrice: 1.3, TotalQuantity: 1000, Remaining: 1000}),
 		working(ibkrlib.OrderLifecycleEvent{SecType: "CASH", Symbol: "EUR", Currency: "CHF", Action: "BUY", TotalQuantity: 1000, Remaining: 1000, Account: "U9999999"}),
 	}
-	committed, unknown := currencyLevelingCommitted(orders, nil, scope)
+	committed, unknown := cashplan.PrincipalCommitted(orders, nil, scope)
 	if committed["EUR"] != 0 || unknown["EUR"] == "" || unknown["USD"] == "" || committed["GBP"] != 0 || unknown["GBP"] != "" {
 		t.Fatalf("committed %+v unknown %+v", committed, unknown)
 	}
@@ -460,14 +461,14 @@ func TestCurrencyLevelingQuantityIsStableAcrossRateMoves(t *testing.T) {
 	first := quantity(levelingInput(-20000, 60000))
 	key := currencyLevelingIdentity("USD", "EUR.USD", rpc.OrderActionSell)
 	moved := levelingInput(-20000, 60000)
-	moved.Ledger["USD"] = cashSweepLedgerRow{Observed: true, TradeDate: -20000, ExchangeRate: 1 / 1.1730}
+	moved.Ledger["USD"] = cashplan.LedgerRow{Observed: true, TradeDate: -20000, ExchangeRate: 1 / 1.1730}
 	moved.Previous = map[string]int{key: first}
 	if second := quantity(moved); second != first {
 		t.Fatalf("quantity moved from %d to %d on a 30-pip move", first, second)
 	}
 	// A move that takes the old quantity out of the safe band re-plans.
 	far := levelingInput(-20000, 60000)
-	far.Ledger["USD"] = cashSweepLedgerRow{Observed: true, TradeDate: -20000, ExchangeRate: 1 / 1.2000}
+	far.Ledger["USD"] = cashplan.LedgerRow{Observed: true, TradeDate: -20000, ExchangeRate: 1 / 1.2000}
 	far.Previous = map[string]int{key: first}
 	if third := quantity(far); third == first {
 		t.Fatalf("quantity %d kept although it leaves the band at 1.20", third)

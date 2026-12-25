@@ -6,6 +6,7 @@ package daemon
 import (
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -13,7 +14,7 @@ import (
 
 // observeCashSweepFunding consumes existing reads only. It does not invent
 // deliverables, settled available shares, FX shocks or original source clocks.
-func (e *proposalEngine) observeCashSweepFunding(acct *rpc.AccountResult, pos *rpc.PositionsResult, scope stateio.BrokerScope, cash cashSweepInput, now time.Time) (*risk.CashSweepOperationalObservation, []risk.CashSweepCalibrationStudy) {
+func (e *proposalEngine) observeCashSweepFunding(acct *rpc.AccountResult, pos *rpc.PositionsResult, scope stateio.BrokerScope, cash cashplan.Input, now time.Time) (*risk.CashSweepOperationalObservation, []risk.CashSweepCalibrationStudy) {
 	pol := e.rulebookPolicy()
 	in := risk.CashSweepOperationalInput{AsOf: now, Source: "live_partial", PolicyFingerprint: pol.FingerprintKey(),
 		AccountReceiptAt: cash.AccountReceiptAt, PositionsReceiptAt: cash.PositionsReceiptAt, TakeoverGapPct: pol.TakeoverGapPct,

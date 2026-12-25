@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -25,7 +26,7 @@ func TestCashSweepTraceDurableDedupeAndReturnTransition(t *testing.T) {
 	policy.Cash.Sweep.CurrencyPriority = rpc.CashSweepPriorityUSDFirst
 	scope := stateio.BrokerScope{Account: "UTEST", Mode: "paper"}
 	now := time.Now().UTC()
-	status := cashSweepPlanFor(policy, cashSweepTestInput(map[string]float64{"EUR": 10000, "USD": 20000}), now).status
+	status := cashplan.PlanFor(policy, cashSweepTestInput(map[string]float64{"EUR": 10000, "USD": 20000}), now).Status
 	appendTrace := func() {
 		t.Helper()
 		if err := engine.persistCashSweepTrace(t.Context(), policy, rpc.TradeProposalSourceFingerprints{Account: &rpc.Fingerprint{Key: "synthetic-current"}}, scope, now, &status); err != nil {

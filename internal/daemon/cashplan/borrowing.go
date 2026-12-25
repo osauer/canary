@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package cashplan
 
 import (
 	"fmt"
@@ -23,14 +23,14 @@ import (
 // selling a bill to cover cash still helps. Canary does not convert; the
 // owner repays by converting or depositing.
 
-// cashSweepBorrowingFor reads every currency the sweep lists (every ledger
+// BorrowingFor reads every currency the sweep lists (every ledger
 // currency, every currency holding an equivalent) from the same ledger the
 // band reads its cash from: the lower of trade-date cash and the broker's
 // settled cash where observed; a currency borrowed on settled cash alone is
 // marked SettledOnly. A listed currency whose cash cannot be read is unknown;
 // a currency the ledger does not list carries no balance. The cash settings
 // fact reads this same test (cashPolicyBorrowedFact).
-func cashSweepBorrowingFor(bucket *policyfiles.CashSweep, in cashSweepInput, ccys []string) *rpc.CashSweepBorrowing {
+func BorrowingFor(bucket *policyfiles.CashSweep, in Input, ccys []string) *rpc.CashSweepBorrowing {
 	out := &rpc.CashSweepBorrowing{State: rpc.CashSweepBorrowingClear, ToleranceUnits: rpc.CashSweepBorrowedToleranceUnits}
 	if bucket != nil && bucket.NoBuyWhileBorrowed != nil {
 		out.NoBuyWhileBorrowed = new(*bucket.NoBuyWhileBorrowed)
@@ -44,19 +44,19 @@ func cashSweepBorrowingFor(bucket *policyfiles.CashSweep, in cashSweepInput, ccy
 		case !inLedger:
 			out.Unknown = append(out.Unknown, rpc.CashSweepUnknownCash{Currency: ccy, Reason: fmt.Sprintf("the account ledger has no %s row", ccy)})
 			continue
-		case !row.Observed || !finiteProtectionOptionPolicyValue(row.TradeDate):
+		case !row.Observed || !finite(row.TradeDate):
 			out.Unknown = append(out.Unknown, rpc.CashSweepUnknownCash{Currency: ccy, Reason: fmt.Sprintf("the account ledger's %s row carries no cash balance", ccy)})
 			continue
 		}
 		cash := row.TradeDate
-		if row.Settled != nil && finiteProtectionOptionPolicyValue(*row.Settled) {
+		if row.Settled != nil && finite(*row.Settled) {
 			cash = min(cash, *row.Settled)
 		}
 		if cash >= -rpc.CashSweepBorrowedToleranceUnits {
 			continue
 		}
 		b := rpc.CashSweepBorrowedCurrency{Currency: ccy, Cash: cash, Borrowed: -cash, SettledOnly: row.TradeDate >= -rpc.CashSweepBorrowedToleranceUnits}
-		if row.ExchangeRate > 0 && finiteProtectionOptionPolicyValue(row.ExchangeRate) {
+		if row.ExchangeRate > 0 && finite(row.ExchangeRate) {
 			b.BorrowedBase = new(-cash * row.ExchangeRate)
 		}
 		out.Borrowed = append(out.Borrowed, b)
@@ -68,12 +68,12 @@ func cashSweepBorrowingFor(bucket *policyfiles.CashSweep, in cashSweepInput, ccy
 		out.State = rpc.CashSweepBorrowingUnknown
 	}
 	out.HoldsBuys = bucket.HoldsBuysWhileBorrowed() && out.State != rpc.CashSweepBorrowingClear
-	out.Message, out.Action = cashSweepBorrowingWords(out)
+	out.Message, out.Action = borrowingWords(out)
 	return out
 }
 
-// cashSweepBorrowingWords says the borrowing state and what the owner can do.
-func cashSweepBorrowingWords(b *rpc.CashSweepBorrowing) (string, string) {
+// borrowingWords says the borrowing state and what the owner can do.
+func borrowingWords(b *rpc.CashSweepBorrowing) (string, string) {
 	var borrowed, debitCcys []string
 	for _, c := range b.Borrowed {
 		borrowed = append(borrowed, fmt.Sprintf("%s is borrowed: %s", c.Currency, policyfiles.SignedMoney(c.Cash, c.Currency)))
@@ -108,11 +108,11 @@ func cashSweepBorrowingWords(b *rpc.CashSweepBorrowing) (string, string) {
 	return "no currency is borrowed", ""
 }
 
-// cashSweepHoldBorrowedBuys holds every invest row when the borrowing rule
+// holdBorrowedBuys holds every invest row when the borrowing rule
 // binds. The row stays listed and blocked, so the owner sees what would be
 // bought and why it waits; a redemption is left alone.
-func cashSweepHoldBorrowedBuys(plan *cashSweepPlan) {
-	b := plan.status.Borrowing
+func holdBorrowedBuys(plan *Plan) {
+	b := plan.Status.Borrowing
 	if b == nil || !b.HoldsBuys {
 		return
 	}
@@ -121,14 +121,14 @@ func cashSweepHoldBorrowedBuys(plan *cashSweepPlan) {
 		code = rpc.CashSweepBlockerBorrowingUnknown
 	}
 	blocker := rpc.TradingBlocker{Code: code, Message: b.Message, Action: b.Action}
-	for i := range plan.currencies {
-		cp := &plan.currencies[i]
-		if cp.side != rpc.CashSweepSideInvest {
+	for i := range plan.Currencies {
+		cp := &plan.Currencies[i]
+		if cp.Side != rpc.CashSweepSideInvest {
 			continue
 		}
-		cp.blockers = appendTradingBlockerOnce(cp.blockers, blocker)
-		cp.status.Blockers = appendTradingBlockerOnce(cp.status.Blockers, blocker)
-		cp.status.State = rpc.CashSweepStateHold
-		cp.status.Reason = b.Message + "; without the hold: " + cp.status.Reason
+		cp.Blockers = appendBlockerOnce(cp.Blockers, blocker)
+		cp.Status.Blockers = appendBlockerOnce(cp.Status.Blockers, blocker)
+		cp.Status.State = rpc.CashSweepStateHold
+		cp.Status.Reason = b.Message + "; without the hold: " + cp.Status.Reason
 	}
 }

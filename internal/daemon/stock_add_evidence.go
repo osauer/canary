@@ -10,6 +10,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/ruledata"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -43,7 +44,7 @@ type stockAddReads struct {
 	// the account cash the policy keeps in base, and basePerUnit what one
 	// unit of the stock's currency is worth in base.
 	base        string
-	ledger      map[string]cashSweepLedgerRow
+	ledger      map[string]cashplan.LedgerRow
 	reserve     float64
 	basePerUnit float64
 
@@ -133,7 +134,7 @@ func (s *Server) stockAddReadPortfolio(ctx context.Context, r *stockAddReads, ev
 // policy lets the stock be bought on borrowed currency.
 func (s *Server) stockAddReadCash(ctx context.Context, r *stockAddReads, ev *stockAddEvidence) error {
 	acct := r.acct
-	base, ledger, why := cashSweepLedgerAt(acct, r.now)
+	base, ledger, why := cashplan.LedgerAt(acct, r.now)
 	if why != "" {
 		return fmt.Errorf("%s", why)
 	}
@@ -149,7 +150,7 @@ func (s *Server) stockAddReadCash(ctx context.Context, r *stockAddReads, ev *sto
 	if !r.acctAuthority.NetLiquidationAvailable || !r.acctAuthority.BaseCurrencyAvailable || !r.acctAuthority.ExcessLiquidityAvailable || acct.NetLiquidation <= 0 {
 		return fmt.Errorf("net liquidation, base currency and margin headroom must be measured")
 	}
-	borrowing := cashSweepBorrowingFor(bucket, cashSweepInput{Ledger: ledger}, slices.Sorted(maps.Keys(ledger)))
+	borrowing := cashplan.BorrowingFor(bucket, cashplan.Input{Ledger: ledger}, slices.Sorted(maps.Keys(ledger)))
 	// With borrowing allowed, a debit no longer holds the add by itself: the
 	// funding below counts it against the other currencies' cash. Unknown cash
 	// still holds.
@@ -165,7 +166,7 @@ func (s *Server) stockAddReadCash(ctx context.Context, r *stockAddReads, ev *sto
 			return fmt.Errorf("native settled cash is unavailable for %s", ev.contract.Currency)
 		}
 		ledger = maps.Clone(ledger)
-		ledger[ev.contract.Currency] = cashSweepLedgerRow{Observed: true, Settled: new(0.), ExchangeRate: n.BasePerContract}
+		ledger[ev.contract.Currency] = cashplan.LedgerRow{Observed: true, Settled: new(0.), ExchangeRate: n.BasePerContract}
 	}
 	r.base, r.ledger, r.basePerUnit = base, ledger, n.BasePerContract
 	r.reserve = max(*bucket.ReserveFloorBase, acct.NetLiquidation*(*bucket.ReservePctNLV)/100)

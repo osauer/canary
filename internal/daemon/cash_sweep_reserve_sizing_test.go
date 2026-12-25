@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -39,10 +40,10 @@ func ownerSizedSweepPolicy() policyfiles.Protection {
 	return p
 }
 
-func sizedSweepInput(nlv float64, cash map[string]float64) cashSweepInput {
+func sizedSweepInput(nlv float64, cash map[string]float64) cashplan.Input {
 	in := cashSweepTestInput(cash)
 	in.NLVBase = new(nlv)
-	in.PlannedNeeds = cashSweepPlannedNeeds{Reason: cashSweepPlannedNeedsUnavailable}
+	in.PlannedNeeds = cashplan.PlannedNeeds{Reason: cashplan.PlannedNeedsUnavailable}
 	return in
 }
 
@@ -54,26 +55,26 @@ func near(a, b float64) bool { return math.Abs(a-b) < 1e-6 }
 // below 20,000 base, so USD stays cash.
 func TestCashSweepWorkedCheckBookOf200k(t *testing.T) {
 	now := cashSweepTestNow()
-	plan := cashSweepPlanFor(ownerSizedSweepPolicy(), sizedSweepInput(200000, map[string]float64{"EUR": 60000, "USD": 6000}), now)
-	sz := plan.status.Sizing
+	plan := cashplan.PlanFor(ownerSizedSweepPolicy(), sizedSweepInput(200000, map[string]float64{"EUR": 60000, "USD": 6000}), now)
+	sz := plan.Status.Sizing
 	if sz == nil || !near(sz.ReserveBase, 20000) || sz.ReserveBound != rpc.CashSweepReserveBoundPctNLV || !near(sz.ReservePctNLVBase, 20000) ||
 		sz.MinOrderBase != 20000 || sz.MaxOrderBase != 50000 || sz.MaxOrderBound != rpc.CashSweepMaxOrderBoundNotional || sz.PlannedNeedsKnown ||
 		sz.PlannedNeedsReason == "" || sz.ReserveShortfallBase != 0 || !sz.TradingMaxNotionalExempt || sz.BaseCurrency != "EUR" {
 		t.Fatalf("sizing = %+v", sz)
 	}
 	eur := cashSweepCurrencyOf(t, plan, "EUR")
-	if eur.side != rpc.CashSweepSideInvest || !near(eur.orderAmount, 40000) || eur.heldToCap || eur.status.ReserveHeld == nil || !near(*eur.status.ReserveHeld, 15000) || eur.status.KeepCash != 5000 {
-		t.Fatalf("EUR = %s %v %v (%s)", eur.side, eur.orderAmount, eur.heldToCap, eur.status.Reason)
+	if eur.Side != rpc.CashSweepSideInvest || !near(eur.OrderAmount, 40000) || eur.HeldToCap || eur.Status.ReserveHeld == nil || !near(*eur.Status.ReserveHeld, 15000) || eur.Status.KeepCash != 5000 {
+		t.Fatalf("EUR = %s %v %v (%s)", eur.Side, eur.OrderAmount, eur.HeldToCap, eur.Status.Reason)
 	}
 	usd := cashSweepCurrencyOf(t, plan, "USD")
-	if usd.side != "" || usd.status.State != rpc.CashSweepStateHold || !strings.Contains(usd.status.Reason, "smallest order") || !near(usd.free, 1000) {
-		t.Fatalf("USD = %+v", usd.status)
+	if usd.Side != "" || usd.Status.State != rpc.CashSweepStateHold || !strings.Contains(usd.Status.Reason, "smallest order") || !near(usd.Free, 1000) {
+		t.Fatalf("USD = %+v", usd.Status)
 	}
-	if plan.status.MaxOrderNotionalBase == nil || *plan.status.MaxOrderNotionalBase != 50000 || plan.status.MinOrderNotionalBase != 20000 {
-		t.Fatalf("status caps = %v %v", plan.status.MaxOrderNotionalBase, plan.status.MinOrderNotionalBase)
+	if plan.Status.MaxOrderNotionalBase == nil || *plan.Status.MaxOrderNotionalBase != 50000 || plan.Status.MinOrderNotionalBase != 20000 {
+		t.Fatalf("status caps = %v %v", plan.Status.MaxOrderNotionalBase, plan.Status.MinOrderNotionalBase)
 	}
-	eur.bill = &rpc.TradeProposalCashSweepBill{Instrument: policyfiles.SweepDEBubill, ConID: 77, SecType: "BILL", Maturity: "2026-12-30", QuantityUnit: rpc.BondQuantityUnitFace1000, PriceConvention: rpc.BondPriceConventionPer100}
-	eur.units = 40 // bonds of 1,000 EUR face
+	eur.Bill = &rpc.TradeProposalCashSweepBill{Instrument: policyfiles.SweepDEBubill, ConID: 77, SecType: "BILL", Maturity: "2026-12-30", QuantityUnit: rpc.BondQuantityUnitFace1000, PriceConvention: rpc.BondPriceConventionPer100}
+	eur.Units = 40 // bonds of 1,000 EUR face
 	row := cashSweepRow(ownerSizedSweepPolicy(), rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, now, plan, eur)
 	s := row.CashSweep
 	if s.Sizing == nil || !near(s.Sizing.ReserveBase, 20000) || s.Sizing.ReserveBound != rpc.CashSweepReserveBoundPctNLV || s.MaxOrderNotionalBase != 50000 ||
@@ -87,53 +88,6 @@ func TestCashSweepWorkedCheckBookOf200k(t *testing.T) {
 	}
 	if terms := cashSweepOrderTerms(row); terms == nil || terms.TradingCapExemptUpToBase != 50000 {
 		t.Fatalf("order terms = %+v", terms)
-	}
-}
-
-// Worked check B: NLV 1.2M with 1M cash: reserve 120,000 and orders up to
-// 120,000 each (10% of NLV lifts the cap above 50,000).
-func TestCashSweepWorkedCheckBookOf1_2M(t *testing.T) {
-	plan := cashSweepPlanFor(ownerSizedSweepPolicy(), sizedSweepInput(1200000, map[string]float64{"EUR": 1000000}), cashSweepTestNow())
-	sz := plan.status.Sizing
-	if sz == nil || !near(sz.ReserveBase, 120000) || sz.ReserveBound != rpc.CashSweepReserveBoundPctNLV || !near(sz.MaxOrderBase, 120000) || sz.MaxOrderBound != rpc.CashSweepMaxOrderBoundPctNLV {
-		t.Fatalf("sizing = %+v", sz)
-	}
-	eur := cashSweepCurrencyOf(t, plan, "EUR")
-	if eur.side != rpc.CashSweepSideInvest || !near(eur.orderAmount, 120000) || !eur.heldToCap || !near(eur.free, 880000) {
-		t.Fatalf("EUR = %s %v %v free %v", eur.side, eur.orderAmount, eur.heldToCap, eur.free)
-	}
-}
-
-// Rule 1: the reserve is the largest of its three terms, and the bound names
-// which; rule 3: the cap is the larger of its two.
-func TestCashSweepReserveAndCapBounds(t *testing.T) {
-	for _, tc := range []struct {
-		name               string
-		nlv                float64
-		planned            cashSweepPlannedNeeds
-		reserve            float64
-		bound              string
-		maxOrder           float64
-		maxBound           string
-		plannedKnown       bool
-		plannedReasonEmpty bool
-	}{
-		{"floor above 10% of NLV", 50000, cashSweepPlannedNeeds{}, 10000, rpc.CashSweepReserveBoundFloor, 50000, rpc.CashSweepMaxOrderBoundNotional, false, false},
-		{"10% of NLV above floor", 400000, cashSweepPlannedNeeds{}, 40000, rpc.CashSweepReserveBoundPctNLV, 50000, rpc.CashSweepMaxOrderBoundNotional, false, false},
-		{"planned needs above both", 200000, cashSweepPlannedNeeds{Known: true, Base: 30000}, 30000, rpc.CashSweepReserveBoundPlannedNeeds, 50000, rpc.CashSweepMaxOrderBoundNotional, true, true},
-		{"planned needs below", 200000, cashSweepPlannedNeeds{Known: true, Base: 1000}, 20000, rpc.CashSweepReserveBoundPctNLV, 50000, rpc.CashSweepMaxOrderBoundNotional, true, true},
-		{"nonfinite planned needs add nothing", 200000, cashSweepPlannedNeeds{Known: true, Base: math.Inf(1)}, 20000, rpc.CashSweepReserveBoundPctNLV, 50000, rpc.CashSweepMaxOrderBoundNotional, false, false},
-		{"cap lifted by NLV", 600000, cashSweepPlannedNeeds{}, 60000, rpc.CashSweepReserveBoundPctNLV, 60000, rpc.CashSweepMaxOrderBoundPctNLV, false, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			in := sizedSweepInput(tc.nlv, map[string]float64{"EUR": 1000})
-			in.PlannedNeeds = tc.planned
-			sz, reason := cashSweepSizingFor(ownerSizedSweepPolicy().Cash.Sweep, in)
-			if sz == nil || reason != "" || !near(sz.ReserveBase, tc.reserve) || sz.ReserveBound != tc.bound || !near(sz.MaxOrderBase, tc.maxOrder) || sz.MaxOrderBound != tc.maxBound ||
-				sz.PlannedNeedsKnown != tc.plannedKnown || (sz.PlannedNeedsReason == "") != tc.plannedReasonEmpty {
-				t.Fatalf("sizing = %+v (%s)", sz, reason)
-			}
-		})
 	}
 }
 
@@ -160,11 +114,11 @@ func TestCashSweepMissingNumberHoldsNamingTheKey(t *testing.T) {
 			case "order_step_base":
 				b.OrderStepBase = nil
 			}
-			plan := cashSweepPlanFor(p, in, now)
+			plan := cashplan.PlanFor(p, in, now)
 			eur := cashSweepCurrencyOf(t, plan, "EUR")
-			if eur.side != "" || eur.status.State != rpc.CashSweepStateNeedsYourNumber || !strings.Contains(eur.status.Reason, key) ||
-				!slices.Equal(plan.status.NeedsYourNumber, []string{key}) || plan.status.Sizing != nil {
-				t.Fatalf("missing %s: %+v / %v", key, eur.status, plan.status.NeedsYourNumber)
+			if eur.Side != "" || eur.Status.State != rpc.CashSweepStateNeedsYourNumber || !strings.Contains(eur.Status.Reason, key) ||
+				!slices.Equal(plan.Status.NeedsYourNumber, []string{key}) || plan.Status.Sizing != nil {
+				t.Fatalf("missing %s: %+v / %v", key, eur.Status, plan.Status.NeedsYourNumber)
 			}
 		})
 	}
@@ -173,15 +127,15 @@ func TestCashSweepMissingNumberHoldsNamingTheKey(t *testing.T) {
 		eurTable := p.Cash.Sweep.Currency["EUR"]
 		eurTable.KeepCash = nil
 		p.Cash.Sweep.Currency["EUR"] = eurTable
-		eur := cashSweepCurrencyOf(t, cashSweepPlanFor(p, in, now), "EUR")
-		if eur.side != "" || eur.status.State != rpc.CashSweepStateNeedsYourNumber || !strings.Contains(eur.status.Reason, "keep_cash") || !slices.Contains(eur.status.NeedsYourNumber, "keep_cash") {
-			t.Fatalf("missing keep_cash: %+v", eur.status)
+		eur := cashSweepCurrencyOf(t, cashplan.PlanFor(p, in, now), "EUR")
+		if eur.Side != "" || eur.Status.State != rpc.CashSweepStateNeedsYourNumber || !strings.Contains(eur.Status.Reason, "keep_cash") || !slices.Contains(eur.Status.NeedsYourNumber, "keep_cash") {
+			t.Fatalf("missing keep_cash: %+v", eur.Status)
 		}
 		// The bucket's keep_cash serves every currency without its own.
 		p.Cash.Sweep.KeepCash = new(7000.0)
-		eur = cashSweepCurrencyOf(t, cashSweepPlanFor(p, in, now), "EUR")
-		if eur.side != rpc.CashSweepSideInvest || eur.status.KeepCash != 7000 {
-			t.Fatalf("bucket keep_cash: %+v", eur.status)
+		eur = cashSweepCurrencyOf(t, cashplan.PlanFor(p, in, now), "EUR")
+		if eur.Side != rpc.CashSweepSideInvest || eur.Status.KeepCash != 7000 {
+			t.Fatalf("bucket keep_cash: %+v", eur.Status)
 		}
 	})
 	t.Run("parse keeps absent numbers absent", func(t *testing.T) {
@@ -197,71 +151,21 @@ func TestCashSweepMissingNumberHoldsNamingTheKey(t *testing.T) {
 	})
 }
 
-// Fail closed: a percentage term with no readable NLV holds every currency,
-// with no sizing and no order; with both percentages 0 NLV is not needed
-// (EUR cash 80,000 less the 10,000 floor is held to the 50,000 cap).
-func TestCashSweepUnreadableNLVHolds(t *testing.T) {
-	now := cashSweepTestNow()
-	in := sizedSweepInput(200000, map[string]float64{"EUR": 80000})
-	in.NLVBase = nil
-	plan := cashSweepPlanFor(ownerSizedSweepPolicy(), in, now)
-	eur := cashSweepCurrencyOf(t, plan, "EUR")
-	if plan.status.Sizing != nil || eur.side != "" || eur.status.State != rpc.CashSweepStateHold || !strings.Contains(eur.status.Reason, "net liquidation value is unavailable") {
-		t.Fatalf("unreadable NLV = %+v", eur.status)
-	}
-	p := ownerSizedSweepPolicy()
-	p.Cash.Sweep.ReservePctNLV, p.Cash.Sweep.MaxOrderPctNLV = new(0.0), new(0.0)
-	plan = cashSweepPlanFor(p, in, now)
-	if eur = cashSweepCurrencyOf(t, plan, "EUR"); plan.status.Sizing == nil || eur.side != rpc.CashSweepSideInvest || !near(eur.orderAmount, 50000) {
-		t.Fatalf("fixed-only sizing = %+v (%s)", plan.status.Sizing, eur.status.Reason)
-	}
-}
-
 // Rule 2: a redemption restoring the reserve is never held to the minimum:
 // EUR cash 12,000 against a 20,000 reserve sells the 8,000 gap.
 func TestCashSweepRedemptionBelowMinimumRestoresReserve(t *testing.T) {
 	in := sizedSweepInput(200000, map[string]float64{"EUR": 12000})
 	in.Holdings["EUR"] = eurRedeemInput(50000).Holdings["EUR"]
-	eur := cashSweepCurrencyOf(t, cashSweepPlanFor(ownerSizedSweepPolicy(), in, cashSweepTestNow()), "EUR")
-	if eur.side != rpc.CashSweepSideRedeem || !near(eur.gap, 8000) || !near(eur.orderAmount, 8000) || eur.quantity != int(math.Ceil(8000/995.0)) ||
-		!strings.Contains(eur.status.Reason, "below the reserve") {
-		t.Fatalf("EUR = %s gap %v amount %v qty %d (%s)", eur.side, eur.gap, eur.orderAmount, eur.quantity, eur.status.Reason)
+	eur := cashSweepCurrencyOf(t, cashplan.PlanFor(ownerSizedSweepPolicy(), in, cashSweepTestNow()), "EUR")
+	if eur.Side != rpc.CashSweepSideRedeem || !near(eur.Gap, 8000) || !near(eur.OrderAmount, 8000) || eur.Quantity != int(math.Ceil(8000/995.0)) ||
+		!strings.Contains(eur.Status.Reason, "below the reserve") {
+		t.Fatalf("EUR = %s gap %v amount %v qty %d (%s)", eur.Side, eur.Gap, eur.OrderAmount, eur.Quantity, eur.Status.Reason)
 	}
 	prop, preview := sweepFeePreview(30000, 8000, 10)
 	prop.CashSweep.Side, prop.CashSweep.MinOrderNotionalBase, prop.CashSweep.MinTranche, prop.CashSweep.RedemptionTarget = rpc.CashSweepSideRedeem, 20000, 0, 8000
 	preview.Draft.Quantity, preview.Draft.LimitPrice = 8000, 100
 	if got := cashSweepEconomicsBlockers(prop, preview); hasTradingBlocker(got, "cash_sweep_below_minimum_tranche") {
 		t.Fatalf("a reserve redemption was held to the minimum: %v", got)
-	}
-}
-
-// The base reserve's shortfall is kept in the other currencies before they
-// invest; unknown base cash holds their buys.
-func TestCashSweepReserveShortfallCarriesToOtherCurrencies(t *testing.T) {
-	now := cashSweepTestNow()
-	// EUR 12,000 holds 12,000 of the 20,000 reserve; 8,000 EUR is kept in
-	// USD (8,888.89 USD at 0.9) before USD invests, and the buy rounds down
-	// to the 1,000 EUR grid (1,111.11 USD steps).
-	plan := cashSweepPlanFor(ownerSizedSweepPolicy(), sizedSweepInput(200000, map[string]float64{"EUR": 12000, "USD": 60000}), now)
-	if plan.status.Sizing == nil || !near(plan.status.Sizing.ReserveShortfallBase, 8000) {
-		t.Fatalf("sizing = %+v", plan.status.Sizing)
-	}
-	usd := cashSweepCurrencyOf(t, plan, "USD")
-	carry, step := 8000/0.9, 1000/0.9
-	if usd.side != rpc.CashSweepSideInvest || usd.status.ReserveHeld == nil || !near(*usd.status.ReserveHeld, carry) || !near(usd.free, 55000-carry) ||
-		!near(usd.orderAmount, math.Floor((55000-carry)/step)*step) {
-		t.Fatalf("USD = %s %v (%s)", usd.side, usd.orderAmount, usd.status.Reason)
-	}
-	// A shortfall the foreign surplus cannot clear above the minimum holds it.
-	plan = cashSweepPlanFor(ownerSizedSweepPolicy(), sizedSweepInput(200000, map[string]float64{"EUR": 0, "USD": 40000}), now)
-	if usd = cashSweepCurrencyOf(t, plan, "USD"); usd.side != "" {
-		t.Fatalf("USD invested past the reserve: %s", usd.status.Reason)
-	}
-	// Base cash unknown: USD cannot show the reserve funded and holds.
-	in := sizedSweepInput(200000, map[string]float64{"USD": 60000})
-	usd = cashSweepCurrencyOf(t, cashSweepPlanFor(ownerSizedSweepPolicy(), in, now), "USD")
-	if usd.side != "" || !strings.Contains(usd.status.Reason, "the reserve is held in EUR") {
-		t.Fatalf("USD with unknown EUR cash = %+v", usd.status)
 	}
 }
 
@@ -336,54 +240,6 @@ func TestCashSweepOrderTermsCarryTheExemptionOnlyWhenWritten(t *testing.T) {
 	row.CashSweep.Sizing = nil
 	if terms := cashSweepOrderTerms(row); terms == nil || terms.TradingCapExemptUpToBase != 0 {
 		t.Fatalf("no sizing terms = %+v", terms)
-	}
-}
-
-// The order grid: a buy rounds down to order_step_base and a redemption
-// target rounds up; no step, or a nonfinite amount, leaves the amount alone.
-func TestCashSweepOnStep(t *testing.T) {
-	for _, tc := range []struct {
-		name         string
-		amount, step float64
-		up           bool
-		want         float64
-	}{
-		{"buy rounds down", 40500, 1000, false, 40000},
-		{"redemption rounds up", 8200, 1000, true, 9000},
-		{"on the grid down", 40000, 1000, false, 40000},
-		{"on the grid up", 8000, 1000, true, 8000},
-		{"zero step", 40500, 0, false, 40500},
-		{"negative step", 8200, -1000, true, 8200},
-		{"below one step", 600, 1000, false, 0},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := cashSweepOnStep(tc.amount, tc.step, tc.up); !near(got, tc.want) {
-				t.Fatalf("cashSweepOnStep(%v, %v, %v) = %v, want %v", tc.amount, tc.step, tc.up, got, tc.want)
-			}
-		})
-	}
-	if got := cashSweepOnStep(math.Inf(1), 1000, false); !math.IsInf(got, 1) {
-		t.Fatalf("nonfinite amount = %v", got)
-	}
-}
-
-// A small NLV move shifts the reserve and free cash but not the order: with
-// NLV 200,000 and EUR cash 60,500 the reserve is 20,000, free 40,500 and the
-// buy 40,000; at NLV 200,300 free is 40,470 and the buy is still 40,000.
-func TestCashSweepOrderGridHoldsQuantityAcrossSmallNLVMoves(t *testing.T) {
-	now := cashSweepTestNow()
-	for _, tc := range []struct {
-		nlv, reserve, free float64
-	}{{200000, 20000, 40500}, {200300, 20030, 40470}} {
-		plan := cashSweepPlanFor(ownerSizedSweepPolicy(), sizedSweepInput(tc.nlv, map[string]float64{"EUR": 60500}), now)
-		sz := plan.status.Sizing
-		if sz == nil || sz.OrderStepBase != 1000 || !near(sz.ReserveBase, tc.reserve) {
-			t.Fatalf("NLV %v sizing = %+v", tc.nlv, sz)
-		}
-		eur := cashSweepCurrencyOf(t, plan, "EUR")
-		if eur.side != rpc.CashSweepSideInvest || !near(eur.free, tc.free) || !near(eur.orderAmount, 40000) || eur.quantity != 40000 {
-			t.Fatalf("NLV %v: EUR = %s free %v amount %v qty %d (%s)", tc.nlv, eur.side, eur.free, eur.orderAmount, eur.quantity, eur.status.Reason)
-		}
 	}
 }
 

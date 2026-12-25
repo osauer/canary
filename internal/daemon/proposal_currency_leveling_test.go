@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -44,14 +45,14 @@ var levelingRateToBase = map[string]float64{"EUR": 1, "USD": 1 / 1.17, "CHF": 1.
 
 // levelingBook is a ledger of the given trade-date cash per currency.
 func levelingBook(cash map[string]float64) currencyLevelingInput {
-	in := currencyLevelingInput{BaseCurrency: "EUR", Working: map[string]bool{}, OrderCapBase: 50000, Ledger: map[string]cashSweepLedgerRow{},
+	in := currencyLevelingInput{BaseCurrency: "EUR", Working: map[string]bool{}, OrderCapBase: 50000, Ledger: map[string]cashplan.LedgerRow{},
 		Rates: levelingRates(), RatesThrough: "2026-10-05"}
 	for ccy, v := range cash {
-		in.Ledger[ccy] = cashSweepLedgerRow{Observed: true, TradeDate: v, ExchangeRate: levelingRateToBase[ccy]}
+		in.Ledger[ccy] = cashplan.LedgerRow{Observed: true, TradeDate: v, ExchangeRate: levelingRateToBase[ccy]}
 	}
 	// The commission minimum is valued at the ledger's USD rate.
 	if _, ok := in.Ledger["USD"]; !ok {
-		in.Ledger["USD"] = cashSweepLedgerRow{Observed: true, TradeDate: 0, ExchangeRate: levelingRateToBase["USD"]}
+		in.Ledger["USD"] = cashplan.LedgerRow{Observed: true, TradeDate: 0, ExchangeRate: levelingRateToBase["USD"]}
 	}
 	return in
 }
@@ -232,13 +233,13 @@ func TestCurrencyLevelingDeliberateCarry(t *testing.T) {
 
 func TestCurrencyLevelingUnknownInputsHold(t *testing.T) {
 	in := levelingInput(-20000, 60000)
-	in.Ledger["USD"] = cashSweepLedgerRow{Observed: false, ExchangeRate: 1 / 1.17}
+	in.Ledger["USD"] = cashplan.LedgerRow{Observed: false, ExchangeRate: 1 / 1.17}
 	if c := levelingStatus(t, currencyLevelingPlanFor(levelingPolicy(), in), "USD"); c.State != rpc.CurrencyLevelingStateCashUnavailable {
 		t.Fatalf("USD = %+v, want cash_unavailable", c)
 	}
 	for name, edit := range map[string]func(*currencyLevelingInput){
 		"payer cash unknown": func(in *currencyLevelingInput) {
-			in.Ledger["EUR"] = cashSweepLedgerRow{Observed: false, ExchangeRate: 1}
+			in.Ledger["EUR"] = cashplan.LedgerRow{Observed: false, ExchangeRate: 1}
 		},
 		"stale ledger": func(in *currencyLevelingInput) { in.LedgerReason = "the ledger predates a confirmed fill" },
 		"no order cap": func(in *currencyLevelingInput) {

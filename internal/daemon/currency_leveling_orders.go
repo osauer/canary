@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/fxrates"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
@@ -270,7 +271,7 @@ func currencyLevelingReduceException(prop rpc.TradeProposal) (currencyLevelingEx
 		return none, false
 	case !positiveFinite(b.ExchangeRate) || !positiveFinite(b.MaxSlippageBP) || b.MaxSlippageBP > policyfiles.LevelingMaxSlippageBP:
 		return none, false
-	case b.Target > b.CushionBase/b.ExchangeRate+cashSweepMoneyEpsilon:
+	case b.Target > b.CushionBase/b.ExchangeRate+cashplan.MoneyEpsilon:
 		// A share of the target never reaches past the policy cushion.
 		return none, false
 	case b.Legs < 1 || b.Leg < 1 || b.Leg > b.Legs:
@@ -280,7 +281,7 @@ func currencyLevelingReduceException(prop rpc.TradeProposal) (currencyLevelingEx
 	// never more than the funding currency's cash less what working and
 	// armed buys hold of it.
 	available := b.Allotment
-	if !positiveFinite(available) || available > b.FundingCash-b.FundingCommitted+cashSweepMoneyEpsilon {
+	if !positiveFinite(available) || available > b.FundingCash-b.FundingCommitted+cashplan.MoneyEpsilon {
 		return none, false
 	}
 	return currencyLevelingException{Currency: b.Currency, Funding: b.FundingCurrency, Symbol: pair.Symbol, PairCurrency: pair.Currency, Action: wantAction,
@@ -330,13 +331,13 @@ func (x currencyLevelingException) previewBlockers(preview *rpc.OrderPreviewResu
 		received, spent = q*max(ask, limit), q
 	}
 	var out []rpc.TradingBlocker
-	if x.Cash+received > x.Target+cashSweepMoneyEpsilon {
+	if x.Cash+received > x.Target+cashplan.MoneyEpsilon {
 		out = append(out, rpc.TradingBlocker{Code: rpc.CurrencyLevelingBlockerBeyondTarget,
 			Message: fmt.Sprintf("at the quote's far side the conversion brings in up to %s, taking %s to %s, above its share of the target, %s",
 				currencyLevelingMoney(received, x.Currency, false), x.Currency, currencyLevelingMoney(x.Cash+received, x.Currency, true), currencyLevelingMoney(x.Target, x.Currency, true)),
 			Action: "Refresh proposals; the next cycle sizes the conversion at the current rate."})
 	}
-	if spent > x.Available+cashSweepMoneyEpsilon {
+	if spent > x.Available+cashplan.MoneyEpsilon {
 		out = append(out, rpc.TradingBlocker{Code: rpc.CurrencyLevelingBlockerFundingShort,
 			Message: fmt.Sprintf("the conversion spends up to %s, more than the %s allotted to it",
 				currencyLevelingMoney(spent, x.Funding, false), currencyLevelingMoney(x.Available, x.Funding, false)),

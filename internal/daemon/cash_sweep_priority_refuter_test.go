@@ -5,7 +5,6 @@ package daemon
 
 import (
 	"context"
-	"math"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -16,54 +15,6 @@ import (
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
-func TestCashSweepRefuterMissingConfiguredNativeCashCannotDisappear(t *testing.T) {
-	now := cashSweepTestNow()
-	policy := cashSweepTestPolicy(rpc.CashSweepModeActive, 100000)
-	policy.Cash.Sweep.CurrencyPriority = rpc.CashSweepPriorityEURFirst
-	in := observedSweepFundingInput(map[string]float64{"EUR": 50000})
-	in.FundingEvidence = sweepFundingFixture(now)
-	in.FundingEvidence.FundingNative["USD"] = 0
-	plan := cashSweepPlanFor(policy, in, now)
-	if got := cashSweepCurrencyOf(t, plan, "EUR"); got.side != "" {
-		t.Fatalf("missing configured USD cash/floor silently omitted, EUR investment admitted: %+v", got.status)
-	}
-}
-
-func TestCashSweepRefuterEveryNativeReserveMustBeCertifiedAndFunded(t *testing.T) {
-	for _, kind := range []string{"missing-settled", "unobserved", "working-order-deficit", "unknown-commitment", "nonfinite-settled", "pending-sale", "stale-ledger-scope"} {
-		t.Run(kind, func(t *testing.T) {
-			now := cashSweepTestNow()
-			policy := cashSweepTestPolicy(rpc.CashSweepModeActive, 100000)
-			policy.Cash.Sweep.CurrencyPriority = rpc.CashSweepPriorityEURFirst
-			in := observedSweepFundingInput(map[string]float64{"EUR": 50000, "USD": 50000})
-			in.FundingEvidence = sweepFundingFixture(now)
-			row := in.Ledger["USD"]
-			switch kind {
-			case "missing-settled":
-				row.Settled = nil
-			case "unobserved":
-				row.Observed = false
-			case "working-order-deficit":
-				in.Commitments.ByCurrency["USD"] = 45000
-			case "unknown-commitment":
-				in.Commitments.Unknown["USD"] = "synthetic unresolved order receipt"
-			case "nonfinite-settled":
-				row.Settled = new(math.NaN())
-			case "pending-sale":
-				row.TradeDate = 50000
-				row.Settled = new(1000.)
-				in.Settlement.EquivalentSales["USD"] = 49000
-			case "stale-ledger-scope":
-				in.LedgerReason = "synthetic stale or wrong-session cash authority"
-			}
-			in.Ledger["USD"] = row
-			plan := cashSweepPlanFor(policy, in, now)
-			if got := cashSweepCurrencyOf(t, plan, "EUR"); got.side != "" {
-				t.Fatalf("uncertified USD reserve permitted EUR spend (%s): %+v", kind, got.status)
-			}
-		})
-	}
-}
 func TestCashSweepRefuterTraceConcurrentPollsAndRestartProvenanceDeduplicate(t *testing.T) {
 	path := filepath.Join(privateTestDir(t), "daemon.db")
 	core, err := corestore.Open(t.Context(), corestore.Options{Path: path})

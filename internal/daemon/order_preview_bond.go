@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -102,7 +103,7 @@ func (s *Server) resolvePreviewBondContract(ctx context.Context, authority *orde
 	if err := bondOrderPriceUnitRefusal(line); err != nil {
 		return fail(err)
 	}
-	requestBound := terms.ResolutionSource == cashSweepResolutionRequestBound
+	requestBound := terms.ResolutionSource == cashplan.ResolutionRequestBound
 	if requestBound {
 		var exactLines []ibkrlib.BondContractDetails
 		if authority == nil {
@@ -118,10 +119,10 @@ func (s *Server) resolvePreviewBondContract(ctx context.Context, authority *orde
 		if err != nil || exactLine.ConID != contract.ConID {
 			return fail(fmt.Errorf("%w: exact bill identity changed", ErrTradingDisabled))
 		}
-		if err := cashSweepCheckGermanPreview(ctx, serverBillSource{s}, exactLines, exactLine, terms, s.orderNow()); err != nil {
+		if err := cashplan.CheckGermanBill(ctx, serverBillSource{s}, exactLines, exactLine, terms, s.orderNow()); err != nil {
 			return fail(fmt.Errorf("%w: %v", ErrTradingDisabled, err))
 		}
-		if err := cashSweepCheckGermanPreview(ctx, serverBillSource{s}, lines, line, terms, s.orderNow()); err != nil {
+		if err := cashplan.CheckGermanBill(ctx, serverBillSource{s}, lines, line, terms, s.orderNow()); err != nil {
 			return fail(fmt.Errorf("%w: held contract details contradict the exact bill: %v", ErrTradingDisabled, err))
 		}
 	}
@@ -129,7 +130,7 @@ func (s *Server) resolvePreviewBondContract(ctx context.Context, authority *orde
 		return fail(fmt.Errorf("%w: contract %d is not a %s bill (its details read %q)", ErrTradingDisabled, contract.ConID, terms.Instrument, nonEmptyString(instrument, bondline.ClassOf(line))))
 	}
 	if !requestBound {
-		if err := cashSweepCheckReviewedMaturity(serverBillSource{s}, lines, line, terms, s.orderNow()); err != nil {
+		if err := cashplan.CheckReviewedMaturity(serverBillSource{s}, lines, line, terms, s.orderNow()); err != nil {
 			return fail(fmt.Errorf("%w: bill maturity identity: %v", ErrTradingDisabled, err))
 		}
 	}

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -36,7 +37,7 @@ func cashSweepEconomicsBlockers(prop rpc.TradeProposal, preview *rpc.OrderPrevie
 	}
 	// A redemption restores the reserve or keep_cash and is never held to the
 	// smallest order.
-	if s.Side != rpc.CashSweepSideRedeem && gross < minimum-cashSweepMoneyEpsilon {
+	if s.Side != rpc.CashSweepSideRedeem && gross < minimum-cashplan.MoneyEpsilon {
 		return block("cash_sweep_below_minimum_tranche", "The reviewed order after lot rounding is below the whole-order minimum.")
 	}
 	fee, known := cashSweepFeeUpper(preview, s.Currency)
@@ -90,7 +91,7 @@ func cashSweepEconomicsAdvisory(prop rpc.TradeProposal, preview *rpc.OrderPrevie
 		remaining := max(0, s.RedemptionTarget-net)
 		out.State, out.NetProceeds, out.RemainingGap = "estimated", new(net), new(remaining)
 		out.Message = "Estimated net proceeds after the broker fee reserve; cash is restored only when settlement is observed."
-		if remaining > cashSweepMoneyEpsilon {
+		if remaining > cashplan.MoneyEpsilon {
 			out.State = "partial_restoration"
 			out.Message = fmt.Sprintf("Estimated net sale proceeds %.2f %s leave %.2f of the cash target to restore; the reviewed quantity is unchanged and settlement remains pending.", net, s.Currency, remaining)
 		}
@@ -110,7 +111,7 @@ func cashSweepEconomicsAdvisory(prop rpc.TradeProposal, preview *rpc.OrderPrevie
 		return out
 	}
 	// The cash interest forgone is the broker's own credit rate on this
-	// currency (cash_interest_rates.go); without it the estimate makes no
+	// currency (cashplan.CreditSide); without it the estimate makes no
 	// claim and never assumes a number.
 	cashRate, rateReason := policyfiles.UsableCashRate(s.CashInterest, s.Currency)
 	if cashRate == nil {
@@ -133,7 +134,7 @@ func cashSweepEconomicsAdvisory(prop rpc.TradeProposal, preview *rpc.OrderPrevie
 	}
 	out.State, out.IncrementalGainBase = "estimated", new(gain)
 	out.Message = "Conservative incremental benefit after entry spread, the broker fee reserve and cash interest forgone. This is advisory."
-	if s.MinNetGainBase > 0 && gain < s.MinNetGainBase-cashSweepMoneyEpsilon {
+	if s.MinNetGainBase > 0 && gain < s.MinNetGainBase-cashplan.MoneyEpsilon {
 		out.State = "below_benchmark"
 		out.Message = fmt.Sprintf("Conservative incremental benefit %.2f in base is below the advisory benchmark %.2f; the reviewed whole order remains unchanged.", gain, s.MinNetGainBase)
 	}

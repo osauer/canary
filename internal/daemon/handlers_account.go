@@ -14,6 +14,7 @@ import (
 	"github.com/osauer/canary/v5/internal/broker"
 	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/reconcile"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
@@ -122,8 +123,8 @@ func (s *Server) buildAccountSummaryWithAuthority(ctx context.Context, observe b
 	if res.BaseCurrency != "" {
 		ledger := s.repairCurrencyLedgerFXRatesCached(ctx, c, raw.CurrencyLedger, res.BaseCurrency)
 		res.CurrencyExposure = buildCurrencyExposure(ledger, res.BaseCurrency)
-		annotateLedgerCash(res, ledger, raw.Raw)
-		annotateSettledCashSchedules(res, c.CaptureSettledCashSchedulesForSession(healthBinding, scope.Account))
+		cashplan.AnnotateLedgerCash(res, ledger, raw.Raw)
+		cashplan.AnnotateSettledSchedules(res, c.CaptureSettledCashSchedulesForSession(healthBinding, scope.Account))
 	}
 	s.annotateCashInterest(res)
 	s.annotateWebCash(ctx, res, c, healthBinding, scope, authority)

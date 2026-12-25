@@ -4,9 +4,13 @@
 package daemon
 
 import (
+	"context"
 	"fmt"
 	"math"
+	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -57,7 +61,7 @@ func cashSweepFeeReserveBlockers(preview *rpc.OrderPreviewResult, principal, fre
 			Action:  "Refresh and preview again with an accepted broker fee upper bound in the bill's currency."}}
 	}
 	total := principal + fee
-	if !positiveFinite(total) || total > free+cashSweepMoneyEpsilon {
+	if !positiveFinite(total) || total > free+cashplan.MoneyEpsilon {
 		return []rpc.TradingBlocker{{Code: "cash_sweep_cost_above_free_cash",
 			Message: fmt.Sprintf("the sweep buy costs %s at its limit plus maximum broker commission %s, above the free cash %s", formatBudgetMoney(principal, currency), formatBudgetMoney(fee, currency), formatBudgetMoney(free, currency)),
 			Action:  "Preview a smaller sweep buy that leaves the configured cash reserve after commission."}}
@@ -65,13 +69,28 @@ func cashSweepFeeReserveBlockers(preview *rpc.OrderPreviewResult, principal, fre
 	return nil
 }
 
-// Outstanding-order and queued-authorisation DTOs carry principal bounds,
-// but no exact commission upper bound or fee currency. Preserve that principal
-// diagnostic without treating it as a known total. An unknown fee can debit a
-// different currency, so all new sweep work waits for those buys to resolve.
-func cashSweepOutstandingFeesUnknown(out *cashSweepCommitments, currency, source string) {
-	if out.Unknown[currency] == "" {
-		out.Unknown[currency] = fmt.Sprintf("%s buy in %s has no broker commission upper bound, so total committed cash is unknown", source, currency)
+// The upper bound is stored in the same transaction as the exact send or
+// modification attempt. An unused preview therefore cannot certify a working
+// order. Legacy records remain unknown; no commission is guessed on upgrade.
+func attachOrderFeeBound(ev *orderbook.OrderJournalEvent, whatIf rpc.OrderWhatIfResult) {
+	if fee, ok := cashSweepFeeUpper(&rpc.OrderPreviewResult{WhatIf: whatIf}, ev.Currency); ok {
+		ev.FeeUpper, ev.FeeCurrency = new(fee), normCcy(ev.Currency)
 	}
-	out.Unknown[""] = "an outstanding working or armed buy has no broker commission currency or upper bound, so fee-inclusive commitments are unknown"
+}
+
+// noteSweepFee records a fresh invest preview's fee bound per unit of face.
+func (e *proposalEngine) noteSweepFee(ctx context.Context, prop rpc.TradeProposal, preview *rpc.OrderPreviewResult, now time.Time) {
+	s := prop.CashSweep
+	if e == nil || s == nil || s.Side != rpc.CashSweepSideInvest || preview == nil || preview.Draft.Bond == nil {
+		return
+	}
+	fee, ok := cashSweepFeeUpper(preview, s.Currency)
+	face := float64(preview.Draft.Quantity) * preview.Draft.Bond.FacePerUnit
+	if !ok || !positiveFinite(face) {
+		return
+	}
+	err := e.sweepFees.Note(ctx, cashplan.BillUnitKey(s.Currency, s.Instrument), cashplan.FeeRate{PerFace: fee / face, ObservedAt: now.UTC()})
+	if err != nil && e.server != nil && e.server.logger != nil {
+		e.server.logger.Warnf("cash sweep fee rate kept in memory only: %v", err)
+	}
 }

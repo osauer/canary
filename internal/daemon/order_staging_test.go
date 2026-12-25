@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/discover"
@@ -1052,21 +1053,21 @@ func TestWaitingStagedOrdersFilter(t *testing.T) {
 func TestStockAddCountsWaitingStagedOrders(t *testing.T) {
 	buy := rpc.StagedOrder{OrderRef: "s1", OrderID: 5, ClientID: 15, Account: "DU1234567", Action: "BUY", Quantity: 60, Symbol: "SYNB", Currency: "USD",
 		ConID: 102, LimitPrice: 120, TIF: "DAY", FeeUpper: new(1.0), State: rpc.StagedOrderWaiting}
-	c := cashSweepCommitments{Known: true, Unknown: map[string]string{}, ByCurrency: map[string]float64{}}
+	c := cashplan.Commitments{Known: true, Unknown: map[string]string{}, ByCurrency: map[string]float64{}}
 	stagedCommitments(&c, []rpc.StagedOrder{buy})
 	if len(c.Unknown) != 0 || c.ByCurrency["USD"] != 7201 {
 		t.Fatalf("commitments of a waiting buy = %+v, want 7,201 USD", c)
 	}
 	legacy := buy
 	legacy.FeeUpper = nil
-	c = cashSweepCommitments{Known: true, Unknown: map[string]string{}, ByCurrency: map[string]float64{}}
+	c = cashplan.Commitments{Known: true, Unknown: map[string]string{}, ByCurrency: map[string]float64{}}
 	stagedCommitments(&c, []rpc.StagedOrder{legacy})
 	if c.Unknown["USD"] == "" {
 		t.Fatalf("a waiting buy without a commission bound counted as known: %+v", c)
 	}
 
 	scope := stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}
-	ledger := map[string]cashSweepLedgerRow{"USD": {ExchangeRate: 1}}
+	ledger := map[string]cashplan.LedgerRow{"USD": {ExchangeRate: 1}}
 	syna := rpc.ContractParams{Symbol: "SYNA", SecType: "STK", Currency: "USD", ConID: 101}
 	in := stockAddTestInput()
 	if err := stockAddPending(&in, stagedOrderEvents([]rpc.StagedOrder{buy}), ledger, syna, scope); err != nil {
@@ -1120,7 +1121,7 @@ func TestTransmittedStagedBuyCountsFromItsRecord(t *testing.T) {
 	if len(rest) != 1 || rest[0].OrderRef != "hand" || len(matched) != 1 || len(kept) != 1 || kept[0].Body.OrderRef != "hand" {
 		t.Fatalf("split = rest %+v, matched %+v, events %+v", rest, matched, kept)
 	}
-	c := cashSweepCommitments{Known: true, Unknown: map[string]string{}, ByCurrency: map[string]float64{}}
+	c := cashplan.Commitments{Known: true, Unknown: map[string]string{}, ByCurrency: map[string]float64{}}
 	transmittedStagedCommitments(&c, matched)
 	if len(c.Unknown) != 0 || c.ByCurrency["USD"] != 40*119.5+1 {
 		t.Fatalf("a partly filled transmitted staged buy commits %+v, want its remainder plus the bound", c)

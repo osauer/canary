@@ -8,6 +8,7 @@ import (
 	"math"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -15,21 +16,21 @@ import (
 
 func TestStockAddCashReserveFundedOnceWithoutCurrencyPooling(t *testing.T) {
 	bucket := &policyfiles.CashSweep{KeepCash: new(100.)}
-	ledger := map[string]cashSweepLedgerRow{
+	ledger := map[string]cashplan.LedgerRow{
 		"USD": {Observed: true, TradeDate: 2000, Settled: new(2000.), ExchangeRate: 1},
 		"EUR": {Observed: true, TradeDate: 1000, Settled: new(900.), ExchangeRate: 2},
 	}
-	commitments := cashSweepCommitments{Known: true, ByCurrency: map[string]float64{"USD": 200, "EUR": 100}}
+	commitments := cashplan.Commitments{Known: true, ByCurrency: map[string]float64{"USD": 200, "EUR": 100}}
 	got, err := stockAddCashFunding(bucket, ledger, commitments, "EUR", 1000, 2, false)
 	if err != nil || got.Spendable != 700 || got.ReserveInCurrency != 0 || got.OtherReserveFundingBase != 1700 {
 		t.Fatalf("reserve duplicated or native cash pooled: %+v %v", got, err)
 	}
-	ledger["USD"] = cashSweepLedgerRow{Observed: true, TradeDate: 600, Settled: new(600.), ExchangeRate: 1}
+	ledger["USD"] = cashplan.LedgerRow{Observed: true, TradeDate: 600, Settled: new(600.), ExchangeRate: 1}
 	got, err = stockAddCashFunding(bucket, ledger, commitments, "EUR", 1000, 2, false)
 	if err != nil || got.ReserveInCurrency != 350 || got.Spendable != 350 {
 		t.Fatalf("reserve shortfall lost: %+v %v", got, err)
 	}
-	ledger["USD"] = cashSweepLedgerRow{Observed: true, TradeDate: 2000, ExchangeRate: 1}
+	ledger["USD"] = cashplan.LedgerRow{Observed: true, TradeDate: 2000, ExchangeRate: 1}
 	if _, err := stockAddCashFunding(bucket, ledger, commitments, "EUR", 1000, 2, false); err == nil {
 		t.Fatal("unsettled foreign funds financed the reserve")
 	}

@@ -17,8 +17,9 @@ import (
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
+	"github.com/osauer/canary/v5/internal/daemon/bondsource"
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
-	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -30,34 +31,20 @@ import (
 const synthCABill = "CA000ZZZZZZ0"
 
 // cashSweepTestResolve names a synthetic bill for an invest plan the way
-// resolution does (cashSweepBillFrom, cashSweepInvestUnits), maturing on the
-// rung's target and quoted live with its ask at price. A plan the bill's
-// grid cannot size comes back without a side.
-func cashSweepTestResolve(cp cashSweepCurrencyPlan, price float64, now time.Time) cashSweepCurrencyPlan {
-	if cp.side != rpc.CashSweepSideInvest || !policyfiles.SweepIsBill(cp.instrument) {
+// resolution does, maturing on the rung's target and quoted live with its ask
+// at price. A plan the bill's grid cannot size comes back without a side.
+func cashSweepTestResolve(cp cashplan.CurrencyPlan, price float64, now time.Time) cashplan.CurrencyPlan {
+	if cp.Side != rpc.CashSweepSideInvest || !policyfiles.SweepIsBill(cp.Instrument) {
 		return cp
 	}
-	ccy := cp.status.Currency
+	ccy := cp.Status.Currency
 	id := map[string]string{"USD": synthCUSIP60, "EUR": synthDEBill, "GBP": synthGBBill, "CAD": synthCABill}[ccy]
-	idType, source := ibkrlib.BondIdentifierISIN, rpc.CashSweepBillSourcePolicyISINs
-	if ccy == "USD" {
-		idType, source = ibkrlib.BondIdentifierCUSIP, rpc.CashSweepBillSourceTreasuryDirect
-	}
-	maturity := bondline.Day(now).AddDate(0, 0, cp.targetDays)
-	line := bondline.LineForTest(7900, id, ccy, maturity)
-	bill := cashSweepBillFrom(cashSweepBillCandidate{idType: idType, id: id, instrument: cp.instrument, source: source, maturity: maturity, days: cp.targetDays},
-		line, bondline.QuoteForTest(price), now)
-	rules, err := ibkrlib.BondOrderRulesFrom(line)
-	if err != nil {
-		panic(err)
-	}
-	units, _ := cashSweepInvestUnits(cp.orderAmount, bondline.ConventionOf(bill.Instrument), rules, *bill.Price, ccy)
-	if units == 0 {
-		cp.side = ""
-		return cp
-	}
-	cp.bill, cp.rules, cp.units, cp.session = &bill, &rules, units, bill.Session
-	return cp
+	maturity := bondline.Day(now).AddDate(0, 0, cp.TargetDays)
+	src := &fakeBillSource{at: now, byID: map[string][]ibkrlib.BondContractDetails{id: {bondline.LineForTest(7900, id, ccy, maturity)}},
+		bills:  []bondsource.USBill{{CUSIP: id, IssueDate: bondline.Day(now).AddDate(0, 0, -30).Format(time.DateOnly), MaturityDate: maturity.Format(time.DateOnly)}},
+		quotes: map[int]rpc.BondQuote{7900: bondline.QuoteForTest(price)}}
+	cfg := policyfiles.SweepCurrency{Instruments: []string{cp.Instrument}, ISINs: []string{id}, MinMaturityDays: cp.TargetDays, MaxMaturityDays: cp.TargetDays}
+	return resolveSweep(src, &policyfiles.CashSweep{Enabled: true, Currency: map[string]policyfiles.SweepCurrency{ccy: cfg}}, cp, now)
 }
 
 // usBillRules is the synthetic lines' grid (bondline.LineForTest): one bond of
@@ -65,62 +52,8 @@ func cashSweepTestResolve(cp cashSweepCurrencyPlan, price float64, now time.Time
 // sold in lots of two and five bonds (2,000 and 5,000 of face), so the
 // sizing meets a grid coarser than one unit.
 var (
-	usBillRules  = ibkrlib.BondOrderRules{MinTick: 0.0001, MinSize: 1, SizeIncrement: 1}
-	eurLotRules  = ibkrlib.BondOrderRules{MinTick: 0.0001, MinSize: 2, SizeIncrement: 2}
-	eurLot5Rules = ibkrlib.BondOrderRules{MinTick: 0.0001, MinSize: 5, SizeIncrement: 5}
+	usBillRules = ibkrlib.BondOrderRules{MinTick: 0.0001, MinSize: 1, SizeIncrement: 1}
 )
-
-// An invest order is whole order units on the line's grid, priced at the
-// higher of par and the quote so neither its face nor its cost passes the
-// planned amount; a redemption rounds up onto the grid within the position.
-func TestCashSweepSizingOnTheBillsGrid(t *testing.T) {
-	us, eur := bondline.ConventionOf(policyfiles.SweepUSTBill), bondline.ConventionOf(policyfiles.SweepDEBubill)
-	for _, tc := range []struct {
-		name   string
-		amount float64
-		conv   bondline.Convention
-		rules  ibkrlib.BondOrderRules
-		price  float64
-		want   int
-	}{
-		{"USD below par", 55000, us, usBillRules, 99.6, 55},
-		{"USD above par", 55000, us, usBillRules, 100.5, 54},
-		{"USD odd amount", 55999.99, us, usBillRules, 99.6, 55},
-		{"EUR on the step", 55500, eur, eurLotRules, 99.8, 54},
-		{"EUR above par", 56000, eur, eurLotRules, 100.2, 54},
-	} {
-		got, reason := cashSweepInvestUnits(tc.amount, tc.conv, tc.rules, tc.price, "USD")
-		cost := float64(got) * tc.conv.FacePerUnit * tc.price / 100
-		if got != tc.want || reason != "" || float64(got)*tc.conv.FacePerUnit > tc.amount || cost > tc.amount || tc.rules.CheckQuantity(got) != nil {
-			t.Errorf("%s: units %d (%q), want %d", tc.name, got, reason, tc.want)
-		}
-	}
-	if units, reason := cashSweepInvestUnits(1500, eur, eurLotRules, 99.8, "EUR"); units != 0 || !strings.Contains(reason, "minimum order of 2 × face_1000 (2000 EUR of face)") {
-		t.Fatalf("below the minimum = %d %q", units, reason)
-	}
-	if units, _ := cashSweepInvestUnits(55000, us, ibkrlib.BondOrderRules{}, 99.6, "USD"); units != 0 {
-		t.Fatal("sized without a grid")
-	}
-	for _, tc := range []struct {
-		want, held int
-		rules      ibkrlib.BondOrderRules
-		units      int
-	}{
-		{3, 10, eurLotRules, 4},
-		{1, 10, eurLotRules, 2},
-		{20, 10, eurLotRules, 10},
-		{3, 10, usBillRules, 3},
-		{20, 10, usBillRules, 10},
-		{3, 3, eurLotRules, 2},
-		{1, 1, eurLotRules, 0},
-		{6, 8, eurLot5Rules, 5},
-		{1, 0, usBillRules, 0},
-	} {
-		if got, reason := cashSweepRedeemUnits(tc.want, tc.held, tc.rules); got != tc.units || (got == 0) != (reason != "") {
-			t.Errorf("redeem %d of %d = %d (%q), want %d", tc.want, tc.held, got, reason, tc.units)
-		}
-	}
-}
 
 // A bill's session: its contract's liquid hours when the details carry
 // them. Missing or malformed hours stay unknown; historical assumed hours
@@ -155,9 +88,9 @@ func TestCashSweepBondSessions(t *testing.T) {
 // eurRedeemInput holds one Bubill of the given EUR face, counted in bonds of
 // 1,000 face (10,000 of face is quantity 10, worth 9,950: 995 a unit), with
 // cash 3,000 EUR against keep_cash 5,000.
-func eurRedeemInput(face float64) cashSweepInput {
+func eurRedeemInput(face float64) cashplan.Input {
 	in := cashSweepTestInput(map[string]float64{"EUR": 3000})
-	in.Holdings["EUR"] = []cashSweepHolding{{
+	in.Holdings["EUR"] = []cashplan.Holding{{
 		Row:        rpc.PositionView{Symbol: "SYNTHB", SecType: "BOND", ConID: 7401, Currency: "EUR", Quantity: face / 1000, MarketValue: face * 0.995},
 		Instrument: policyfiles.SweepDEBubill, Maturity: bondline.Day(cashSweepTestNow()).AddDate(0, 0, 60), FaceValue: face, MarketValue: face * 0.995,
 	}}
@@ -175,12 +108,12 @@ func TestCashSweepRedemptionOnTheBillsGrid(t *testing.T) {
 	line := bondline.LineForTest(7401, synthDEBill2, "EUR", bondline.Day(now).AddDate(0, 0, 60))
 	line.MinSize, line.SizeIncrement = 2, 2
 	held := &fakeBillSource{heldLines: map[int][]ibkrlib.BondContractDetails{7401: {line}}}
-	row := func(in cashSweepInput, src cashSweepBillSource) rpc.TradeProposal {
+	row := func(in cashplan.Input, src cashplan.BillSource) rpc.TradeProposal {
 		t.Helper()
 		plan, byCcy := planAndResolve(t, policy, in, src)
 		eur := byCcy["EUR"]
-		if eur.side != rpc.CashSweepSideRedeem {
-			t.Fatalf("EUR = %+v", eur.status)
+		if eur.Side != rpc.CashSweepSideRedeem {
+			t.Fatalf("EUR = %+v", eur.Status)
 		}
 		return cashSweepRow(policy, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, now, plan, eur)
 	}
@@ -219,44 +152,13 @@ func TestCashSweepRedemptionOnTheBillsGrid(t *testing.T) {
 	plan, byCcy := planAndResolve(t, capped, eurRedeemInput(10000), held)
 	eur := byCcy["EUR"]
 	p = cashSweepRow(capped, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, now, plan, eur)
-	if !eur.heldToCap || eur.quantity != 3 || p.Quantity != 2 || p.MaxQuantity != 2 || !p.CashSweep.HeldToCap || !strings.Contains(eur.status.Reason, "next cycle sells the rest") {
-		t.Fatalf("capped sale = %d %+v (%s)", p.Quantity, p.CashSweep, eur.status.Reason)
+	if !eur.HeldToCap || eur.Quantity != 3 || p.Quantity != 2 || p.MaxQuantity != 2 || !p.CashSweep.HeldToCap || !strings.Contains(eur.Status.Reason, "next cycle sells the rest") {
+		t.Fatalf("capped sale = %d %+v (%s)", p.Quantity, p.CashSweep, eur.Status.Reason)
 	}
 	// A cap below one unit holds the currency.
 	tiny := cashSweepTestPolicy(rpc.CashSweepModeActive, 0.5)
-	if _, byCcy := planAndResolve(t, tiny, eurRedeemInput(10000), held); byCcy["EUR"].side != "" || !strings.Contains(byCcy["EUR"].status.Reason, "below one unit") {
-		t.Fatalf("tiny cap = %+v", byCcy["EUR"].status)
-	}
-}
-
-// A working bond buy needs its exact durable terms; currency alone cannot
-// prove its accrued interest. Fill estimates remain diagnostic, valued at
-// the currency's convention; a bill sale counts as a pending redemption.
-func TestCashSweepValuesBondOrdersAndFills(t *testing.T) {
-	scope := stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}
-	orders := []ibkrlib.OrderLifecycleEvent{
-		{Type: ibkrlib.OrderLifecycleEventOpenOrder, Account: "DU1234567", SecType: "BOND", Currency: "USD", Action: rpc.OrderActionBuy, OrderType: "LMT", TotalQuantity: 10, Remaining: 10, LimitPrice: 99.5, Status: "Submitted"},
-		{Type: ibkrlib.OrderLifecycleEventOpenOrder, Account: "DU1234567", SecType: "BOND", Currency: "EUR", Action: rpc.OrderActionBuy, OrderType: "LMT", TotalQuantity: 5000, Remaining: 5000, LimitPrice: 99.8, Status: "Submitted"},
-		{Type: ibkrlib.OrderLifecycleEventOpenOrder, Account: "DU1234567", SecType: "BOND", Currency: "CHF", Action: rpc.OrderActionBuy, OrderType: "LMT", TotalQuantity: 5000, Remaining: 5000, LimitPrice: 99.8, Status: "Submitted"},
-	}
-	got := cashSweepCommitmentsFrom(orders, nil, scope)
-	if len(got.ByCurrency) != 0 || got.Unknown["CHF"] == "" || !strings.Contains(got.Unknown["USD"], "accrued interest") || !strings.Contains(got.Unknown["EUR"], "accrued interest") || got.Unknown[""] == "" {
-		t.Fatalf("commitments = %+v", got)
-	}
-	now := cashSweepTestNow()
-	since := cashSweepSettlementWindowStart(now)
-	view := func(ref, action, ccy string) rpc.OrderView {
-		return rpc.OrderView{OrderRef: ref, Account: "DU1234567", Mode: "paper", Symbol: "SYNTHB", SecType: "BOND", Currency: ccy, Action: action}
-	}
-	views := []rpc.OrderView{view("a", rpc.OrderActionSell, "USD"), view("b", rpc.OrderActionBuy, "CAD")}
-	events := map[string][]rpc.OrderEvent{
-		orderbook.OrderViewKey(views[0]): {{At: now, Filled: 2, AvgFillPrice: 99.5}},
-		orderbook.OrderViewKey(views[1]): {{At: now, Filled: 3000, AvgFillPrice: 99.9}},
-	}
-	settled := cashSweepSettlementFrom(views, orderbook.OrderRowsForTest(events), scope, since)
-	if len(settled.Unknown) != 0 || math.Abs(settled.SaleProceeds["USD"]-1990) > 1e-9 || math.Abs(settled.EquivalentSales["USD"]-1990) > 1e-9 ||
-		math.Abs(settled.PurchaseCosts["CAD"]-2997) > 1e-9 || settled.EquivalentSales["CAD"] != 0 {
-		t.Fatalf("settlement = %+v", settled)
+	if _, byCcy := planAndResolve(t, tiny, eurRedeemInput(10000), held); byCcy["EUR"].Side != "" || !strings.Contains(byCcy["EUR"].Status.Reason, "below one unit") {
+		t.Fatalf("tiny cap = %+v", byCcy["EUR"].Status)
 	}
 }
 
@@ -265,7 +167,7 @@ func TestCashSweepValuesBondOrdersAndFills(t *testing.T) {
 func TestCashSweepReadinessReadsTheBillSession(t *testing.T) {
 	policy := cashSweepTestPolicy(rpc.CashSweepModeActive, 1e9)
 	_, got := planAndResolve(t, policy, cashSweepTestInput(map[string]float64{"USD": 60000}), usBillSource(cashSweepTestNow()))
-	row := cashSweepRow(policy, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, cashSweepTestNow(), cashSweepPlan{status: rpc.TradeProposalCashSweepStatus{Mode: rpc.CashSweepModeActive}}, got["USD"])
+	row := cashSweepRow(policy, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, cashSweepTestNow(), cashplan.Plan{Status: rpc.TradeProposalCashSweepStatus{Mode: rpc.CashSweepModeActive}}, got["USD"])
 	at := time.Date(2026, 9, 30, 22, 0, 0, 0, time.UTC)
 	e := &proposalEngine{server: &Server{}, now: func() time.Time { return at }}
 	r := e.classifyReadiness(row, nil, false, readinessSessions{})
@@ -343,8 +245,8 @@ func newSweepPreviewRig(t *testing.T, now time.Time) *sweepPreviewRig {
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper, MaxNotional: new(1e6)})
 	srv.now = func() time.Time { return rig.now }
 	policy := cashSweepTestPolicy(rpc.CashSweepModeActive, 1e9)
-	plan := cashSweepPlanFor(policy, cashSweepTestInput(map[string]float64{"USD": 60000}), now)
-	cashSweepResolveBills(context.Background(), usBillSource(now), policy.Cash.Sweep, &plan, now)
+	plan := cashplan.PlanFor(policy, cashSweepTestInput(map[string]float64{"USD": 60000}), now)
+	cashplan.ResolveBills(context.Background(), usBillSource(now), policy.Cash.Sweep, &plan, now)
 	rig.row = cashSweepRow(policy, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, now, plan, cashSweepCurrencyOf(t, plan, "USD"))
 	rig.row.Revision = "rev-sweep"
 	if rig.row.Contract.ConID != 7101 || rig.row.Quantity != 55 || len(rig.row.Blockers) != 0 {

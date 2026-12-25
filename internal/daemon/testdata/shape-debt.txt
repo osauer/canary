@@ -26,6 +26,16 @@ briefrows -> briefview 1
 briefrows -> earnings 1
 briefrows -> gammazero 1
 briefrows -> regimecore 1
+cashplan -> bondline 1
+cashplan -> bondsource 1
+cashplan -> briefview 1
+cashplan -> corestore 1
+cashplan -> ibkrpoll 1
+cashplan -> orderbook 1
+cashplan -> pkg/ibkr 1
+cashplan -> policyfiles 1
+cashplan -> reconcile 1
+cashplan -> stateio 1
 coreupgrade -> corestore 1
 coreupgrade -> stateio 1
 dailybars -> briefview 1
@@ -111,15 +121,12 @@ alert_shadow_cadence.go 245
 bond_facts.go 568
 broker_opend.go 166
 broker_permissions.go 201
-cash_interest_rates.go 246
 cash_policy_device.go 212
 cash_policy_edit.go 877
 cash_policy_handlers.go 178
 cash_policy_presets.go 177
 cash_policy_settings.go 773
-cash_sweep_account.go 159
-cash_sweep_bills.go 238
-cash_sweep_orders.go 257
+cash_sweep_orders.go 225
 chain.go 164
 core_rebalance.go 423
 coverage.go 241
@@ -168,8 +175,8 @@ portfolio_snapshot.go 156
 proposal_automatic.go 369
 proposal_automatic_submit.go 229
 proposal_budget.go 999
-proposal_cash_sweep.go 1138
-proposal_currency_leveling.go 744
+proposal_cash_sweep.go 223
+proposal_currency_leveling.go 666
 proposal_currency_leveling_bundle.go 175
 proposal_generate.go 1126
 proposal_opportunity_store.go 523
@@ -327,8 +334,8 @@ subs.go 1
 [surface]
 
 [total]
-lines that need nothing of Server 48007
-methods of Server and functions that take it 1420
+lines that need nothing of Server 45573
+methods of Server and functions that take it 1419
 
 [lock]
 Server.mu -> gatewayAppWatch.mu 1
@@ -360,7 +367,7 @@ brokerWriteRuntime.brokerWriteMu -> cashInterestTiersCache.mu 1
 brokerWriteRuntime.brokerWriteMu -> cashLedgerAuthority.mu 1
 brokerWriteRuntime.brokerWriteMu -> cashSweepBillUnitLatch.mu 1
 brokerWriteRuntime.brokerWriteMu -> cashSweepBonds.mu 1
-brokerWriteRuntime.brokerWriteMu -> cashSweepFeeMemory.mu 1
+brokerWriteRuntime.brokerWriteMu -> cashplan.FeeMemory.mu 1
 brokerWriteRuntime.brokerWriteMu -> coreTargetStore.mu 1
 brokerWriteRuntime.brokerWriteMu -> corestore.Store.healthMu 1
 brokerWriteRuntime.brokerWriteMu -> corestore.Store.writeMu 1
@@ -497,8 +504,8 @@ cashPolicyBookCache.mu -> rulebookPolicyManager.mu 1
 cashPolicyBookCache.mu -> rulesRuntime.rulesRegimeStageMu 1
 cashSweepBonds.mu -> bondYieldRecords.mu 1
 cashSweepBonds.mu -> corestore.Store.healthMu 1
-cashSweepFeeMemory.mu -> corestore.Store.healthMu 1
-cashSweepFeeMemory.mu -> corestore.Store.writeMu 1
+cashplan.FeeMemory.mu -> corestore.Store.healthMu 1
+cashplan.FeeMemory.mu -> corestore.Store.writeMu 1
 coreTargetStore.mu -> corestore.Store.healthMu 1
 coreTargetStore.mu -> corestore.Store.writeMu 1
 corestore.Store.writeMu -> corestore.Store.healthMu 1

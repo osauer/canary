@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -30,94 +31,6 @@ func settledScheduleCapture(status string, schedules ...ibkrlib.SettledCashSched
 		out.Schedules[s.Currency] = s
 	}
 	return out
-}
-
-func TestSettledCashScheduleAdmission(t *testing.T) {
-	segment := settledScheduleFixture("USD", 5000, 60000)
-	segment.SegmentPoints = []ibkrlib.SettledCashPoint{{Date: segment.Points[0].Date, Amount: 4000}, {Date: segment.Points[1].Date, Amount: 60000}}
-	invalid := settledScheduleFixture("USD")
-	invalid.Status, invalid.Reason = "invalid", "SettledCashByDate: dates do not strictly ascend"
-	for _, tc := range []struct {
-		name       string
-		capture    *ibkrlib.SettledCashScheduleCapture
-		observed   bool
-		wantStatus string
-		wantLow    float64
-		wantReason string
-	}{
-		{"pending outflow: the final balance is the low", settledScheduleCapture("initial_complete", settledScheduleFixture("USD", 97000, 60000)), true, rpc.SettledCashScheduleAdmitted, 60000, ""},
-		{"pending inflow: today's balance is the low", settledScheduleCapture("initial_complete", settledScheduleFixture("USD", 26000, 60000.4)), true, rpc.SettledCashScheduleAdmitted, 26000, ""},
-		{"the securities segment lowers the bound", settledScheduleCapture("initial_complete", segment), true, rpc.SettledCashScheduleAdmitted, 4000, ""},
-		{"a fill TWS has not re-sent", settledScheduleCapture("initial_complete", settledScheduleFixture("USD", 97000, 58000)), true, rpc.SettledCashScheduleHeld, 0, "does not end at current trade-date cash"},
-		{"stream not downloaded", settledScheduleCapture("initial_pending", settledScheduleFixture("USD", 60000)), true, rpc.SettledCashScheduleHeld, 0, "stream is initial pending"},
-		{"receipt truncated", &ibkrlib.SettledCashScheduleCapture{StreamStatus: "initial_complete", Truncated: true, Schedules: map[string]ibkrlib.SettledCashSchedule{"USD": settledScheduleFixture("USD", 60000)}}, true, rpc.SettledCashScheduleHeld, 0, "more settlement schedules"},
-		{"invalid value", settledScheduleCapture("initial_complete", invalid), true, rpc.SettledCashScheduleHeld, 0, "strictly ascend"},
-		{"no trade-date cash to reconcile with", settledScheduleCapture("initial_complete", settledScheduleFixture("USD", 60000)), false, rpc.SettledCashScheduleHeld, 0, "no current USD trade-date cash"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			res := &rpc.AccountResult{BaseCurrency: "EUR", CurrencyExposure: []rpc.CurrencyExposure{{Currency: "USD", CashCcy: 60000, CashObserved: tc.observed}, {Currency: "GBP", CashCcy: 5, CashObserved: true}},
-				BaseCurrencyLedger: &rpc.CurrencyExposure{Currency: "EUR", CashCcy: 8000, CashObserved: true}}
-			annotateSettledCashSchedules(res, tc.capture)
-			got := res.CurrencyExposure[0].SettledCashSchedule
-			if got == nil || got.Status != tc.wantStatus || !strings.Contains(got.Reason, tc.wantReason) || len(got.Points) != len(tc.capture.Schedules["USD"].Points) {
-				t.Fatalf("schedule = %+v, want %s %q", got, tc.wantStatus, tc.wantReason)
-			}
-			if tc.wantStatus == rpc.SettledCashScheduleAdmitted && (got.Low == nil || *got.Low != tc.wantLow) || tc.wantStatus == rpc.SettledCashScheduleHeld && got.Low != nil {
-				t.Fatalf("low = %v, want %v", got.Low, tc.wantLow)
-			}
-			if res.CurrencyExposure[1].SettledCashSchedule != nil || res.BaseCurrencyLedger.SettledCashSchedule != nil || res.CurrencyExposure[0].SettledCashCcy != nil {
-				t.Fatal("a currency without a schedule gained one, or the ledger field was rewritten")
-			}
-		})
-	}
-	res := &rpc.AccountResult{CurrencyExposure: []rpc.CurrencyExposure{{Currency: "USD", CashCcy: 1, CashObserved: true}}}
-	annotateSettledCashSchedules(res, nil)
-	if res.CurrencyExposure[0].SettledCashSchedule != nil {
-		t.Fatal("no capture invented a schedule")
-	}
-}
-
-func TestSettledCashScheduleReachesTheSweep(t *testing.T) {
-	res := &rpc.AccountResult{AccountID: "DU1234567", BaseCurrency: "EUR",
-		CurrencyExposure:   []rpc.CurrencyExposure{{Currency: "USD", CashCcy: 60000, CashObserved: true, ExchangeRate: 0.9}},
-		BaseCurrencyLedger: &rpc.CurrencyExposure{Currency: "EUR", CashCcy: 8000, CashObserved: true, ExchangeRate: 1},
-		Authority: &rpc.AccountDataAuthority{Scope: rpc.AccountDataScope{AccountID: "DU1234567", AccountMode: "paper"}, Availability: rpc.AccountDataAvailable,
-			Freshness: rpc.AccountDataFreshnessCurrent, Fields: &rpc.AccountFieldAvailability{BaseCurrency: true, CurrencyExposure: true}}}
-	annotateSettledCashSchedules(res, settledScheduleCapture("initial_complete", settledScheduleFixture("USD", 97000, 60000), settledScheduleFixture("EUR", 3500, 8000)))
-	_, ledger, reason := cashSweepLedger(res)
-	if reason != "" || ledger["USD"].Settled == nil || *ledger["USD"].Settled != 60000 || ledger["USD"].SettledSourceKind != "native_tws_settlement_schedule" ||
-		ledger["EUR"].Settled == nil || *ledger["EUR"].Settled != 3500 {
-		t.Fatalf("sweep ledger = %+v %q", ledger, reason)
-	}
-	res.CurrencyExposure[0].SettledCashCcy = new(59000.0)
-	if row := cashSweepCashObservation(res.CurrencyExposure[0], res, time.Now()); *row.Settled != 59000 || row.SettledSourceKind != "minimum_of_native_tws_ledger_and_schedule" {
-		t.Fatalf("ledger and schedule = %+v", row)
-	}
-
-	now := cashSweepTestNow()
-	policy := cashSweepTestPolicy(rpc.CashSweepModeShadow, 1e9)
-	in := cashSweepTestInput(map[string]float64{"USD": 60000, "EUR": 8000})
-	in.Settlement = cashSweepSettlement{Reason: "the order journal cannot certify settlement"}
-	in.Ledger["USD"], in.Ledger["EUR"] = ledger["USD"], ledger["EUR"]
-	plan := cashSweepPlanFor(policy, in, now)
-	usd, eur := cashSweepCurrencyOf(t, plan, "USD").status, cashSweepCurrencyOf(t, plan, "EUR").status
-	if usd.State == rpc.CashSweepStateSettlementUnknown || usd.SettledCashSource != rpc.CashSweepSettledSourceBroker || usd.SettledSourceKind != "native_tws_settlement_schedule" ||
-		*usd.SettledCash != 60000 || *usd.Cash != 60000 {
-		t.Fatalf("USD with an admitted schedule = %+v", usd)
-	}
-	if eur.State == rpc.CashSweepStateSettlementUnknown || *eur.SettledCash != 3500 || *eur.Cash != 3500 {
-		t.Fatalf("EUR spends only today's settled balance before Monday's inflow = %+v", eur)
-	}
-
-	// A held schedule keeps settlement unknown and says why.
-	held := *res.CurrencyExposure[0].SettledCashSchedule
-	held.Status, held.Low, held.Reason = rpc.SettledCashScheduleHeld, nil, "TWS's USD settlement schedule does not end at current trade-date cash; waiting for TWS's next account update"
-	row := res.CurrencyExposure[0]
-	row.SettledCashCcy, row.SettledCashSchedule = nil, &held
-	in.Ledger["USD"] = cashSweepCashObservation(row, res, time.Now())
-	if st := cashSweepCurrencyOf(t, cashSweepPlanFor(policy, in, now), "USD").status; st.State != rpc.CashSweepStateSettlementUnknown || st.Reason != held.Reason || st.Cash != nil {
-		t.Fatalf("held schedule = %+v", st)
-	}
 }
 
 func TestCashLedgerPlanningRechecksSettledScheduleAgainstFills(t *testing.T) {
@@ -162,12 +75,12 @@ func TestCashLedgerPlanningRechecksSettledScheduleAgainstFills(t *testing.T) {
 			engine := &proposalEngine{server: srv, queued: &queuedAuthStore{}}
 			policy := cashSweepTestPolicy(rpc.CashSweepModeActive, 1e9)
 			in := engine.cashSweepInput(context.Background(), policy, acct, &rpc.PositionsResult{}, scope, now)
-			cp := cashSweepCurrencyOf(t, cashSweepPlanFor(policy, in, now), "USD")
-			if cp.status.State != tc.wantState || !strings.Contains(cp.status.Reason, tc.wantReason) || tc.wantState != rpc.CashSweepStateInvest && cp.side != "" {
-				t.Fatalf("schedule posture = %+v, want %s %q", cp.status, tc.wantState, tc.wantReason)
+			cp := cashSweepCurrencyOf(t, cashplan.PlanFor(policy, in, now), "USD")
+			if cp.Status.State != tc.wantState || !strings.Contains(cp.Status.Reason, tc.wantReason) || tc.wantState != rpc.CashSweepStateInvest && cp.Side != "" {
+				t.Fatalf("schedule posture = %+v, want %s %q", cp.Status, tc.wantState, tc.wantReason)
 			}
-			if tc.wantState == rpc.CashSweepStateInvest && (cp.side != rpc.CashSweepSideInvest || cp.cash != 52000) {
-				t.Fatalf("schedule low lost its bound: side %q cash %v", cp.side, cp.cash)
+			if tc.wantState == rpc.CashSweepStateInvest && (cp.Side != rpc.CashSweepSideInvest || cp.Cash != 52000) {
+				t.Fatalf("schedule low lost its bound: side %q cash %v", cp.Side, cp.Cash)
 			}
 			if acct.BaseCurrencyLedger.SettledCashSchedule != schedule || schedule.Status != rpc.SettledCashScheduleAdmitted {
 				t.Fatal("planner mutated the retained account source snapshot")
@@ -238,7 +151,7 @@ func TestCashLedgerPlanningOffsettingFillsRequireCurrentSchedule(t *testing.T) {
 				}
 				schedule := settledScheduleFixture("USD", 60000, tc.low, 60000)
 				schedule.ReceivedAt = tc.scheduleAt
-				annotateSettledCashSchedules(acct, settledScheduleCapture("initial_complete", schedule))
+				cashplan.AnnotateSettledSchedules(acct, settledScheduleCapture("initial_complete", schedule))
 				retained := acct.BaseCurrencyLedger
 				if base != "USD" {
 					retained = &acct.CurrencyExposure[0]
@@ -249,15 +162,15 @@ func TestCashLedgerPlanningOffsettingFillsRequireCurrentSchedule(t *testing.T) {
 				engine := &proposalEngine{server: srv, queued: &queuedAuthStore{}}
 				policy := cashSweepTestPolicy(rpc.CashSweepModeActive, 1e9)
 				in := engine.cashSweepInput(context.Background(), policy, acct, &rpc.PositionsResult{}, scope, now)
-				cp := cashSweepCurrencyOf(t, cashSweepPlanFor(policy, in, now), "USD")
-				if cp.status.State != tc.wantState || !strings.Contains(cp.status.Reason, tc.wantReason) {
-					t.Fatalf("settlement posture = %+v, want %s %q", cp.status, tc.wantState, tc.wantReason)
+				cp := cashSweepCurrencyOf(t, cashplan.PlanFor(policy, in, now), "USD")
+				if cp.Status.State != tc.wantState || !strings.Contains(cp.Status.Reason, tc.wantReason) {
+					t.Fatalf("settlement posture = %+v, want %s %q", cp.Status, tc.wantState, tc.wantReason)
 				}
 				if tc.wantState == rpc.CashSweepStateInvest {
-					if cp.side != rpc.CashSweepSideInvest || cp.cash != tc.wantCash {
-						t.Fatalf("cash authority = %v, side %q; want %v", cp.cash, cp.side, tc.wantCash)
+					if cp.Side != rpc.CashSweepSideInvest || cp.Cash != tc.wantCash {
+						t.Fatalf("cash authority = %v, side %q; want %v", cp.Cash, cp.Side, tc.wantCash)
 					}
-				} else if cp.side != "" || cp.status.SettledCash != nil || cp.status.Cash != nil {
+				} else if cp.Side != "" || cp.Status.SettledCash != nil || cp.Status.Cash != nil {
 					t.Fatal("unavailable schedule authorized settled cash or an action")
 				}
 				if retained.SettledCashSchedule.Status != rpc.SettledCashScheduleAdmitted || !retained.SettledCashSchedule.ReceivedAt.Equal(tc.scheduleAt) || retained.WebCash != row.WebCash {

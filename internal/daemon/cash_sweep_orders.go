@@ -5,13 +5,13 @@ package daemon
 
 import (
 	"fmt"
-	"math"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -75,53 +75,6 @@ func (e *proposalEngine) proposalSessionAt(prop rpc.TradeProposal, at time.Time,
 		session, known = e.server.previewSession(market, at)
 	}
 	return market, session, true, known
-}
-
-// cashSweepInvestUnits sizes an invest order in the bill's order unit: the
-// planned cash amount at the higher of par and the quoted price, in whole
-// units, rounded down onto the line's size grid. Pricing at par or above
-// keeps both the face value and the cost inside the amount. Zero units come
-// with the reason.
-func cashSweepInvestUnits(amount float64, conv bondline.Convention, rules ibkrlib.BondOrderRules, price float64, ccy string) (int, string) {
-	if conv.FacePerUnit <= 0 || !positiveFinite(price) || rules.Validate() != nil {
-		return 0, "the bill cannot be sized: its unit, price or size rules are missing"
-	}
-	perUnit := conv.FacePerUnit * max(price, 100) / 100
-	units := int(math.Floor(amount/perUnit + 1e-9))
-	if step := rules.Step(); step > 0 {
-		units = units / step * step
-	}
-	if units < rules.Minimum() || units < 1 {
-		return 0, fmt.Sprintf("%s buys less than the bill's minimum order of %d × %s (%s of face)",
-			formatBudgetMoney(amount, ccy), rules.Minimum(), conv.QuantityUnit, formatBudgetMoney(float64(rules.Minimum())*conv.FacePerUnit, ccy))
-	}
-	return units, ""
-}
-
-// cashSweepRedeemUnits rounds a sale up onto the line's size grid within
-// limit, the units it may sell (the position, held to max_order_notional);
-// when rounding up passes the limit it rounds down instead, and a sale of
-// the whole limit must itself sit on the grid. Zero units come with the
-// reason.
-func cashSweepRedeemUnits(want, limit int, rules ibkrlib.BondOrderRules) (int, string) {
-	if limit < 1 {
-		return 0, "no whole unit of the bill can be sold"
-	}
-	step := max(rules.Step(), 1)
-	units := max(want, rules.Minimum(), 1)
-	if units%step != 0 {
-		units = (units/step + 1) * step
-	}
-	if units > limit {
-		units = limit
-		if down := limit / step * step; down >= rules.Minimum() && down > 0 {
-			units = down
-		}
-	}
-	if err := rules.CheckQuantity(units); err != nil {
-		return 0, fmt.Sprintf("a sale of %d (at most %d can be sold) cannot meet the bill's size rules: %v", units, limit, err)
-	}
-	return units, ""
 }
 
 // cashSweepOrderTerms are the bill conventions a sweep row's BOND preview
@@ -189,7 +142,7 @@ func cashSweepOpenException(prop rpc.TradeProposal) (closeReduceOnlyException, b
 	switch {
 	case conv.FacePerUnit <= 0 || s.QuantityUnit != conv.QuantityUnit:
 		return none, false
-	case prop.Quantity < 1 || prop.MaxQuantity < prop.Quantity || float64(prop.MaxQuantity)*conv.FacePerUnit > s.Free+cashSweepMoneyEpsilon:
+	case prop.Quantity < 1 || prop.MaxQuantity < prop.Quantity || float64(prop.MaxQuantity)*conv.FacePerUnit > s.Free+cashplan.MoneyEpsilon:
 		return none, false
 	}
 	return closeReduceOnlyException{Currency: s.Currency, Instrument: s.Instrument, ConID: s.Bill.ConID, MaxQuantity: prop.MaxQuantity,
@@ -216,7 +169,7 @@ func (x closeReduceOnlyException) previewBlockers(preview *rpc.OrderPreviewResul
 	}
 	var out []rpc.TradingBlocker
 	cost := float64(d.Quantity) * x.FacePerUnit * d.LimitPrice / 100
-	if !positiveFinite(cost) || !positiveFinite(x.MaxCost) || cost > x.MaxCost+cashSweepMoneyEpsilon {
+	if !positiveFinite(cost) || !positiveFinite(x.MaxCost) || cost > x.MaxCost+cashplan.MoneyEpsilon {
 		out = append(out, rpc.TradingBlocker{Code: "cash_sweep_cost_above_free_cash",
 			Message: fmt.Sprintf("the buy costs %s at its limit, above the free cash %s it was planned against", formatBudgetMoney(cost, x.Currency), formatBudgetMoney(x.MaxCost, x.Currency)),
 			Action:  "Refresh proposals; the next cycle sizes the buy at the current price."})
@@ -258,7 +211,7 @@ func cashSweepNotionalBlockers(notional, rate, capBase float64) []rpc.TradingBlo
 			Message: "the sweep order's value, ledger exchange rate or max_order_notional is unavailable or nonfinite",
 			Action:  "Refresh proposals and preview again with complete bill terms and a finite order cap."}}
 	}
-	if base > capBase+cashSweepMoneyEpsilon {
+	if base > capBase+cashplan.MoneyEpsilon {
 		return []rpc.TradingBlocker{{Code: "cash_sweep_above_max_order_notional",
 			Message: fmt.Sprintf("the sweep order is %s in base at the ledger rate, above max_order_notional %s", formatBudgetMoney(base, "base"), formatBudgetMoney(capBase, "base")),
 			Action:  "Refresh proposals; the next cycle sizes the order at the current price."}}
@@ -326,12 +279,6 @@ func cashSweepBillUnitCheck(prop rpc.TradeProposal, preview *rpc.OrderPreviewRes
 	return rpc.TradingBlocker{}, false, true
 }
 
-// cashSweepBillUnitKey names the unit assumption a check speaks for: one
-// instrument in one currency.
-func cashSweepBillUnitKey(ccy, instrument string) string {
-	return normCcy(ccy) + "|" + instrument
-}
-
 // cashSweepBillUnitLatch remembers, per currency and instrument, the last
 // invest preview whose WhatIf disagreed with the assumed unit. Rows of that
 // instrument carry bill_unit_mismatch until a preview of it checks clean, so
@@ -369,7 +316,7 @@ func (e *proposalEngine) noteBillUnitCheck(prop rpc.TradeProposal, preview *rpc.
 		return
 	}
 	if b, mismatch, checked := cashSweepBillUnitCheck(prop, preview); checked {
-		e.billUnits.note(cashSweepBillUnitKey(prop.CashSweep.Currency, prop.CashSweep.Instrument), b, mismatch)
+		e.billUnits.note(cashplan.BillUnitKey(prop.CashSweep.Currency, prop.CashSweep.Instrument), b, mismatch)
 	}
 }
 
@@ -379,7 +326,7 @@ func (e *proposalEngine) applyBillUnitLatch(p *rpc.TradeProposal) {
 	if e == nil || p.CashSweep == nil || p.CashSweep.Side != rpc.CashSweepSideInvest {
 		return
 	}
-	if b, ok := e.billUnits.get(cashSweepBillUnitKey(p.CashSweep.Currency, p.CashSweep.Instrument)); ok {
+	if b, ok := e.billUnits.get(cashplan.BillUnitKey(p.CashSweep.Currency, p.CashSweep.Instrument)); ok {
 		cashSweepBlock(p, b)
 	}
 }
@@ -391,17 +338,6 @@ func withoutBillUnitLatch(blockers []rpc.TradingBlocker) []rpc.TradingBlocker {
 	return slices.DeleteFunc(slices.Clone(blockers), func(b rpc.TradingBlocker) bool {
 		return b.Code == rpc.CashSweepBlockerBillUnitMismatch
 	})
-}
-
-// Bound the selectable sale quantity to both the position/cap and the actual
-// broker grid. Fee-aware preview sizing may use this capacity before review.
-func cashSweepSaleLimit(held, capUnits int, rules *ibkrlib.BondOrderRules) int {
-	limit := min(held, capUnits)
-	if rules == nil {
-		return limit
-	}
-	quantity, _ := cashSweepRedeemUnits(limit, limit, *rules)
-	return quantity
 }
 
 // cashSweepTradingCapExempt reports whether a draft is a cash sweep bill
@@ -431,5 +367,22 @@ func cashSweepTradingCapExempt(draft rpc.OrderDraft, position rpc.OrderPositionI
 	default:
 		return false
 	}
-	return positiveFinite(notional.BaseNotional) && notional.BaseNotional <= b.TradingCapExemptUpToBase+cashSweepMoneyEpsilon
+	return positiveFinite(notional.BaseNotional) && notional.BaseNotional <= b.TradingCapExemptUpToBase+cashplan.MoneyEpsilon
+}
+
+// cashSweepCalendarBlockers holds a bill order whose settlement date cannot be
+// told from the route its row names.
+func cashSweepCalendarBlockers(s *rpc.TradeProposalCashSweep, exchange string, at time.Time) []rpc.TradingBlocker {
+	if s == nil || !policyfiles.SweepIsBill(s.Instrument) {
+		return nil
+	}
+	_, reason := cashplan.SettlementDate(s.Currency, s.SettlementExchange, s.SettlementDays, s.SettlementValidThrough, at)
+	if exchange != s.SettlementExchange {
+		reason = "the bill order's exchange does not match the settlement route"
+	}
+	if reason == "" {
+		return nil
+	}
+	return []rpc.TradingBlocker{{Code: "cash_sweep_settlement_calendar_unknown", Message: fmt.Sprintf("%s bill route is held: %s.", s.Currency, reason),
+		Action: "USD and EUR bills on SMART follow Canary's maintained route; correct or remove this currency's settlement_* override, or update Canary for a date or currency its calendars do not cover."}}
 }

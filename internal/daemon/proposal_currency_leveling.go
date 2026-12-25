@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/fxrates"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
@@ -70,10 +71,10 @@ const (
 // currencyLevelingInput is everything the pure planner reads.
 type currencyLevelingInput struct {
 	BaseCurrency string
-	// Ledger is the account ledger per currency (cashSweepLedgerAt); only
+	// Ledger is the account ledger per currency (cashplan.LedgerAt); only
 	// TradeDate, Observed and ExchangeRate are read. LedgerReason is set
 	// when the ledger is unavailable, or older than a confirmed fill.
-	Ledger       map[string]cashSweepLedgerRow
+	Ledger       map[string]cashplan.LedgerRow
 	LedgerReason string
 	// Working names every currency a working CASH order at the broker buys
 	// or sells; WorkingReason is set when the complete open-order list
@@ -260,9 +261,9 @@ func (p *currencyLevelingPlanner) run() []currencyLevelingBundle {
 	slices.SortFunc(ready, func(a, b string) int {
 		switch {
 		case rates[a] != rates[b]:
-			return cmpFloatDesc(rates[a], rates[b])
+			return cashplan.CmpFloatDesc(rates[a], rates[b])
 		case p.cash[a]*p.rate[a] != p.cash[b]*p.rate[b]:
-			return cmpFloatDesc(-p.cash[a]*p.rate[a], -p.cash[b]*p.rate[b])
+			return cashplan.CmpFloatDesc(-p.cash[a]*p.rate[a], -p.cash[b]*p.rate[b])
 		}
 		return strings.Compare(a, b)
 	})
@@ -456,14 +457,14 @@ func (p *currencyLevelingPlanner) planLoan(loan string, loanRate float64, spenda
 		ra, rb := *p.cur(a).CashRate, *p.cur(b).CashRate
 		switch {
 		case ra != rb:
-			return cmpFloatDesc(rb, ra)
+			return cashplan.CmpFloatDesc(rb, ra)
 		case (a == p.base) != (b == p.base):
 			if a == p.base {
 				return -1
 			}
 			return 1
 		}
-		return cmpFloatDesc(spendable[a], spendable[b])
+		return cashplan.CmpFloatDesc(spendable[a], spendable[b])
 	})
 	allowed = allowed[:min(len(allowed), currencyLevelingMaxPayers)]
 	need, capped := p.need(loan)
@@ -502,12 +503,12 @@ func (p *currencyLevelingPlanner) candidate(loanRate, need float64, subset []str
 	rest := need
 	for i, ccy := range subset {
 		take := min(spendable[ccy], rest)
-		if take <= cashSweepMoneyEpsilon {
+		if take <= cashplan.MoneyEpsilon {
 			return c, false
 		}
 		c.values[i], rest = take, rest-take
 	}
-	c.full = rest <= cashSweepMoneyEpsilon
+	c.full = rest <= cashplan.MoneyEpsilon
 	if last := len(subset) - 1; last > 0 {
 		if m, ok := p.breakeven(loanRate - *p.cur(subset[last]).CashRate); ok && c.values[last] < m {
 			shift := min(m-c.values[last], c.values[last-1], spendable[subset[last]]-c.values[last])
@@ -743,7 +744,7 @@ func (e *proposalEngine) currencyLevelingInput(ctx context.Context, acct *rpc.Ac
 	if e.server != nil {
 		cashNow = e.server.nowUTC()
 	}
-	in.BaseCurrency, in.Ledger, in.LedgerReason = cashSweepLedgerAt(acct, cashNow)
+	in.BaseCurrency, in.Ledger, in.LedgerReason = cashplan.LedgerAt(acct, cashNow)
 	toBase := func(ccy string) (float64, bool) {
 		row, ok := in.Ledger[ccy]
 		return row.ExchangeRate, ok && positiveFinite(row.ExchangeRate)
@@ -791,9 +792,9 @@ func (e *proposalEngine) currencyLevelingInput(ctx context.Context, acct *rpc.Ac
 		in.CommittedUnknown = map[string]string{"": "the record of orders Canary staged in TWS cannot be read, so committed cash is unknown"}
 		return in
 	}
-	in.Committed, in.CommittedUnknown = currencyLevelingCommitted(snapshot.Orders, e.queued.list(), scope,
-		cashSweepFeeEvidence{Events: journal.Rows, Views: journal.Views, Now: now, Endpoint: endpoint})
-	addStagedLevelingCommitments(in.Committed, in.CommittedUnknown, staged)
+	in.Committed, in.CommittedUnknown = cashplan.PrincipalCommitted(snapshot.Orders, queuedBuys(e.queued.list(), scope), scope,
+		cashplan.SendEvidence{Events: journal.Rows, Views: journal.Views, Now: now, Endpoint: endpoint})
+	cashplan.AddStagedPrincipal(in.Committed, in.CommittedUnknown, staged)
 	return in
 }
 
@@ -872,97 +873,6 @@ func currencyLevelingWorkingFrom(orders []ibkrlib.OrderLifecycleEvent, scope sta
 		}
 	}
 	return out
-}
-
-// currencyLevelingCommitted is the principal and bond accrued interest that
-// working buy orders and armed queued buys hold per currency: what a conversion must leave in its
-// funding currency so those buys do not turn it into a new debit. A buy
-// without a fixed price bound makes its currency unknown. Commissions are
-// small beside the cushion and are not counted, unlike the sweep's
-// fee-inclusive commitments, which would hold leveling behind every resting
-// buy whose fee bound Canary did not record.
-func currencyLevelingCommitted(orders []ibkrlib.OrderLifecycleEvent, queued []queuedAuthRecord, scope stateio.BrokerScope, evidence ...cashSweepFeeEvidence) (map[string]float64, map[string]string) {
-	committed, unknown := map[string]float64{}, map[string]string{}
-	if len(evidence) == 1 {
-		out := cashSweepCommitments{Unknown: unknown}
-		cashSweepUnacknowledgedBuyGuard(&out, orders, scope, evidence[0])
-	}
-	add := func(ccy, secType string, quantity, price float64, multiplier int, bounded bool) {
-		mult, ok := cashSweepMultiplier(secType, multiplier, ccy)
-		amount := quantity * price * mult
-		switch {
-		case ccy == "":
-			unknown[""] = "a working buy carries no currency, so the cash it commits is unknown"
-		case !bounded || !ok || !positiveFinite(amount):
-			unknown[ccy] = fmt.Sprintf("a working buy in %s has no price bound, so the cash it commits is unknown", ccy)
-		default:
-			committed[ccy] += amount
-		}
-	}
-	for _, o := range orders {
-		secType := strings.ToUpper(strings.TrimSpace(o.SecType))
-		if !orderbook.BrokerOrderWorking(o) || secType == "CASH" || !strings.EqualFold(strings.TrimSpace(o.Action), rpc.OrderActionBuy) {
-			continue
-		}
-		if account := strings.TrimSpace(o.Account); account != "" && !strings.EqualFold(account, strings.TrimSpace(scope.Account)) {
-			continue
-		}
-		if cashSweepBondSecType(secType) {
-			ccy := normCcy(o.Currency)
-			amount, known := cashSweepWorkingBondCommitment(o, scope, evidence)
-			if !known || ccy == "" || !positiveFinite(committed[ccy]+amount) {
-				unknown[ccy] = "a working bond buy has no current bound for its principal and accrued interest, so committed cash is unknown"
-			} else {
-				committed[ccy] += amount
-			}
-			continue
-		}
-		remaining := o.Remaining
-		if remaining <= 0 {
-			remaining = o.TotalQuantity - o.Filled
-		}
-		orderType := strings.ToUpper(strings.TrimSpace(o.OrderType))
-		add(normCcy(o.Currency), secType, remaining, o.LimitPrice, o.Multiplier, orderType == "LMT" || orderType == "STP LMT")
-	}
-	for _, rec := range queued {
-		if !rec.liveIntent() || !sameBrokerScope(rec.scope(), scope) || !strings.EqualFold(rec.Terms.Action, rpc.OrderActionBuy) {
-			continue
-		}
-		if cashSweepBondSecType(rec.Terms.Contract.SecType) {
-			unknown[normCcy(nonEmptyString(rec.Terms.Currency, rec.Terms.Contract.Currency))] = "an armed bond buy has no bound for accrued interest, so committed cash is unknown"
-			continue
-		}
-		add(normCcy(nonEmptyString(rec.Terms.Currency, rec.Terms.Contract.Currency)), strings.ToUpper(strings.TrimSpace(rec.Terms.Contract.SecType)),
-			float64(rec.Terms.MaxQuantity), rec.Terms.WorstPrice, rec.Terms.Contract.Multiplier, true)
-	}
-	return committed, unknown
-}
-
-// addStagedLevelingCommitments adds the principal of each waiting staged buy
-// (quantity x limit x multiplier) to committed, as currencyLevelingCommitted
-// does for working buys. Commissions are not counted. A buy missing its
-// currency, multiplier or positive limit leaves its currency unknown.
-func addStagedLevelingCommitments(committed map[string]float64, unknown map[string]string, staged []rpc.StagedOrder) {
-	for _, o := range staged {
-		if !strings.EqualFold(strings.TrimSpace(o.Action), rpc.OrderActionBuy) {
-			continue
-		}
-		ccy := normCcy(o.Currency)
-		secType := "STK"
-		if o.IsOption() {
-			secType = "OPT"
-		}
-		mult, ok := cashSweepMultiplier(secType, o.Multiplier, ccy)
-		amount := float64(o.Quantity) * o.LimitPrice * mult
-		switch {
-		case ccy == "":
-			unknown[""] = "a staged buy waiting in TWS carries no currency, so the cash it commits is unknown"
-		case !ok || !positiveFinite(amount):
-			unknown[ccy] = fmt.Sprintf("a staged buy waiting in TWS in %s has no price bound, so the cash it commits is unknown", ccy)
-		default:
-			committed[ccy] += amount
-		}
-	}
 }
 
 // currencyLevelingRow builds one conversion proposal on the pair's exact

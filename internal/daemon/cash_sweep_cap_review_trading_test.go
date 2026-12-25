@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -34,8 +35,8 @@ func sweepRedemptionCapRig(t *testing.T, cap, limit float64, authority string) (
 	in.Holdings["EUR"][0].Maturity = maturity
 	line := bondline.LineForTest(7401, synthDEBill2, "EUR", maturity)
 	src := &fakeBillSource{heldLines: map[int][]ibkrlib.BondContractDetails{7401: {line}}}
-	plan := cashSweepPlanFor(policy, in, rig.now)
-	cashSweepResolveBills(t.Context(), src, policy.Cash.Sweep, &plan, rig.now)
+	plan := cashplan.PlanFor(policy, in, rig.now)
+	cashplan.ResolveBills(t.Context(), src, policy.Cash.Sweep, &plan, rig.now)
 	row := cashSweepRow(policy, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, rig.now, plan, cashSweepCurrencyOf(t, plan, "EUR"))
 	// 10 bonds of 1,000 EUR face held; the 1,500 cap holds the sale to one.
 	if row.Quantity != 1 || row.MaxQuantity != 1 || len(row.Blockers) != 0 {

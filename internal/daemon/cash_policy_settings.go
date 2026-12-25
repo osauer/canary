@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/fxrates"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
@@ -445,7 +446,7 @@ func cashPolicyCurrencyCode(ccy string) bool {
 // currency, net liquidation value and per-currency cash (the trade-date cash
 // of each observed ledger row), the cash part of the sweep planner's input
 // (sweep: the ledger as the sweep reads it and the classified cash
-// equivalents, from cashSweepReadCash), the order cap in force, the interest
+// equivalents, from cashplan.ReadCash), the order cap in force, the interest
 // rates from the broker's statements and, while leveling is on, its planned
 // repayments. Each *Reason says why an input is unavailable.
 type cashPolicyBook struct {
@@ -453,7 +454,7 @@ type cashPolicyBook struct {
 	base           string
 	nlv            float64
 	cash, fx       map[string]float64
-	sweep          cashSweepInput
+	sweep          cashplan.Input
 	ledgerReason   string
 	orderCap       float64
 	orderCapReason string
@@ -463,9 +464,9 @@ type cashPolicyBook struct {
 	rates        map[string]currencyLevelingRate
 	ratesThrough string
 	ratesReason  string
-	// tiers are the broker's own rates (cash_interest_rates.go), as the
+	// tiers are the broker's own rates (cashplan.InterestTiersFrom), as the
 	// account read carries them; the currency rows show these.
-	tiers       []cashInterestTierRow
+	tiers       []cashplan.InterestTierRow
 	tiersSeen   bool
 	tiersReason string
 	tiersReadAt time.Time
@@ -649,9 +650,9 @@ func cashPolicyFacts(p policyfiles.Protection, b cashPolicyBook) (map[string]str
 }
 
 // cashPolicyBorrowedFact states what the sweep's borrowing rule does now,
-// from the rule's own test over the planner's own input: cashSweepBorrowingFor
-// over the currencies cashSweepCurrencies lists from the book's sweep input
-// (ledger rows and classified equivalents, as cashSweepReadCash assembles
+// from the rule's own test over the planner's own input: cashplan.BorrowingFor
+// over the currencies cashplan.Currencies lists from the book's sweep input
+// (ledger rows and classified equivalents, as cashplan.ReadCash assembles
 // them for the planner), so the lower of trade-date and settled cash counts
 // and a currency whose cash cannot be read, or that holds an equivalent
 // without a ledger row, holds the buys too. An unavailable ledger and the
@@ -661,7 +662,7 @@ func cashPolicyBorrowedFact(s *policyfiles.CashSweep, b cashPolicyBook) string {
 		return "Whether a currency is borrowed is unknown now: " + b.ledgerReason + "."
 	}
 	in := b.sweep
-	borrowing := cashSweepBorrowingFor(s, in, cashSweepCurrencies(s, in))
+	borrowing := cashplan.BorrowingFor(s, in, cashplan.Currencies(s, in))
 	off := s.NoBuyWhileBorrowed != nil && !*s.NoBuyWhileBorrowed
 	var ccys, settled []string
 	for _, c := range borrowing.Borrowed {
@@ -811,7 +812,7 @@ func cashPolicyCurrencyRows(p policyfiles.Protection, b cashPolicyBook, currenci
 		if cash, ok := b.cash[ccy]; ok {
 			row.Cash = new(cash)
 		}
-		rates := cashInterestRatesFor(b.tiers, b.tiersSeen, b.tiersReason, ccy, row.Cash, b.tiersReadAt, b.at)
+		rates := cashplan.InterestRatesFor(b.tiers, b.tiersSeen, b.tiersReason, ccy, row.Cash, b.tiersReadAt, b.at)
 		row.LoanRate, row.LoanRateThrough, row.LoanRateReason, row.LoanRateLastValueDate = cashPolicyRateSide(rates.Debit)
 		row.CashRate, row.CashRateThrough, row.CashRateReason, row.CashRateLastValueDate = cashPolicyRateSide(rates.Credit)
 		through = max(through, row.LoanRateThrough, row.CashRateThrough)

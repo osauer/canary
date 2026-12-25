@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -165,7 +166,7 @@ func TestStockAddPendingBuysConsumeRiskAndAllocations(t *testing.T) {
 	c := stockAddTestParams().Contract
 	scope := stateio.BrokerScope{Account: "DU0000000", Mode: "paper"}
 	order := ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, Account: scope.Account, Status: "Submitted", Action: "BUY", SecType: "STK", Symbol: c.Symbol, ConID: c.ConID, Currency: "USD", OrderType: "LMT", TotalQuantity: 30, Filled: 10, Remaining: 20, LimitPrice: 100}
-	if err := stockAddPending(&in, []ibkrlib.OrderLifecycleEvent{order}, map[string]cashSweepLedgerRow{"USD": {ExchangeRate: 1}}, c, scope); err != nil {
+	if err := stockAddPending(&in, []ibkrlib.OrderLifecycleEvent{order}, map[string]cashplan.LedgerRow{"USD": {ExchangeRate: 1}}, c, scope); err != nil {
 		t.Fatal(err)
 	}
 	if in.CurrentQuantity != 0 || in.StockValueBase != 2000 || in.UnderlyingStockBase != 2000 || len(in.Rules.Names) != 1 || in.Rules.Names[0].StockQuantity != 20 {
@@ -178,7 +179,7 @@ func TestStockAddPendingBuysConsumeRiskAndAllocations(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			in := stockAddTestInput()
 			bad := order
-			ledger := map[string]cashSweepLedgerRow{"USD": {ExchangeRate: 1}}
+			ledger := map[string]cashplan.LedgerRow{"USD": {ExchangeRate: 1}}
 			switch kind {
 			case "sell":
 				bad.Action = "SELL"
@@ -234,7 +235,7 @@ func TestStockAddStopsCannotUsePendingBuysAsCover(t *testing.T) {
 	buy.Action = "BUY"
 	buy.OrderType = "LMT"
 	buy.LimitPrice = 100
-	ledger := map[string]cashSweepLedgerRow{"USD": {ExchangeRate: 1}}
+	ledger := map[string]cashplan.LedgerRow{"USD": {ExchangeRate: 1}}
 	if stockAddPending(&in, []ibkrlib.OrderLifecycleEvent{buy, stop}, ledger, c, scope) == nil {
 		t.Fatal("unfilled purchase was used as stop cover")
 	}

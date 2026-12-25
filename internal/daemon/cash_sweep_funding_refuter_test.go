@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -125,7 +126,7 @@ func TestFundingRefuterLiveSourceGapCannotBecomeEmptyBook(t *testing.T) {
 			acct.Authority.Source = rpc.AccountDataSourceAccountSummaryRequest
 			pos.Authority.Source = rpc.AccountDataSourcePortfolioStream
 			pos.Authority.PortfolioComplete = true
-			cash := cashSweepInput{AccountReceiptAt: now, PositionsReceiptAt: now}
+			cash := cashplan.Input{AccountReceiptAt: now, PositionsReceiptAt: now}
 			control, _ := e.observeCashSweepFunding(acct, pos, scope, cash, now)
 			if control.State != "partial" {
 				t.Fatalf("bad valid source control: %+v", control)
@@ -229,12 +230,12 @@ func TestFundingRefuterCompleteStudyDoesNotAuthorizeSweeping(t *testing.T) {
 	observation := risk.ObserveCashSweepOperationalFunding(fundingRefuterCallInput())
 	in.OperationalFunding = &observation
 	in.CalibrationStudies = risk.StudyCashSweepFiniteHorizons(fundingRefuterStudyInput())
-	plan := cashSweepPlanFor(policy, in, now)
-	if !strings.Contains(plan.status.ReserveReason, "reserve_calibration_required") {
-		t.Fatalf("partial observations promoted to reserve evidence: %+v", plan.status)
+	plan := cashplan.PlanFor(policy, in, now)
+	if !strings.Contains(plan.Status.ReserveReason, "reserve_calibration_required") {
+		t.Fatalf("partial observations promoted to reserve evidence: %+v", plan.Status)
 	}
-	for _, currency := range plan.currencies {
-		if currency.side != "" {
+	for _, currency := range plan.Currencies {
+		if currency.Side != "" {
 			t.Fatalf("study authorized sweep action: %+v", currency)
 		}
 	}

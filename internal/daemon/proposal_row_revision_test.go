@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -23,11 +24,11 @@ func TestRowRevisionStandsWhenAnotherRowMoves(t *testing.T) {
 	fp := rpc.Fingerprint{Key: "p"}
 	sources := rpc.TradeProposalSourceFingerprints{Positions: &rpc.Fingerprint{Version: "positions-fp-v1", Key: "sha256:a"}}
 	rows := func(cash float64) []rpc.TradeProposal {
-		plan := cashSweepPlanFor(policy, cashSweepTestInput(map[string]float64{"USD": cash}), now)
-		cashSweepResolveBills(context.Background(), usBillSource(now), policy.Cash.Sweep, &plan, now)
+		plan := cashplan.PlanFor(policy, cashSweepTestInput(map[string]float64{"USD": cash}), now)
+		cashplan.ResolveBills(context.Background(), usBillSource(now), policy.Cash.Sweep, &plan, now)
 		out := []rpc.TradeProposal{{Key: "trailing_stop:1", Bucket: rpc.TradeProposalBucketTrailingStop, Quantity: 100, PositionEffect: rpc.OrderPositionEffectClose}}
-		for _, cp := range plan.currencies {
-			if cp.side != "" {
+		for _, cp := range plan.Currencies {
+			if cp.Side != "" {
 				out = append(out, cashSweepRow(policy, rpc.ProtectionPolicyStatus{}, sources, now, plan, cp))
 			}
 		}
