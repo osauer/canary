@@ -440,7 +440,7 @@ mode = "active"
 basis = "rulebook"
 max_order_notional = 10000.0
 `
-	template, err := policyfiles.DefaultTOML("protection")
+	template, err := policyfiles.DefaultTOML("protection", "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -109,7 +109,7 @@ func GammaOperationalCadence(env *rpc.GammaZeroSPXResult, now time.Time) string 
 	if env == nil || env.Result == nil || env.Result.AsOf.IsZero() {
 		return rpc.DataCadenceNoLastGood
 	}
-	completedDate, current, ok := LastCompletedOptionsSession(now)
+	completedDate, current, ok := lastCompletedOptionsSession(now)
 	if !ok {
 		return rpc.DataCadenceUnknown
 	}
@@ -148,7 +148,7 @@ func GammaPublicationPending(env *rpc.GammaZeroSPXResult, now time.Time) bool {
 	if env == nil || env.Result == nil || env.Result.AsOf.IsZero() || !env.Refreshing {
 		return false
 	}
-	completedDate, current, ok := LastCompletedOptionsSession(now)
+	completedDate, current, ok := lastCompletedOptionsSession(now)
 	if !ok || !current.IsOpen || current.Open.IsZero() {
 		return false
 	}
@@ -162,8 +162,8 @@ func GammaPublicationPending(env *rpc.GammaZeroSPXResult, now time.Time) bool {
 	return !now.Before(current.Open) && now.Before(current.Open.Add(GammaPublicationWindow))
 }
 
-// LastCompletedOptionsSession is LastCompletedMarketSession for US options.
-func LastCompletedOptionsSession(now time.Time) (string, marketcal.Session, bool) {
+// lastCompletedOptionsSession is LastCompletedMarketSession for US options.
+func lastCompletedOptionsSession(now time.Time) (string, marketcal.Session, bool) {
 	return LastCompletedMarketSession(now, marketcal.MarketUSOptions)
 }
 

@@ -51,7 +51,7 @@ func TestRiskCapitalEquityCacheCommitsAtMostOncePerMinute(t *testing.T) {
 	}
 
 	// Once the minute has passed, a cache-only change commits again.
-	*now = now.Add(PersistEvery + time.Second)
+	*now = now.Add(persistEvery + time.Second)
 	st.state.LastEquityBase = 242000
 	if err := st.persistLocked(false); err != nil {
 		t.Fatal(err)

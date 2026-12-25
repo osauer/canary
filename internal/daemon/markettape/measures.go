@@ -9,9 +9,9 @@ import (
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
-// LeaderBasketShareLineCount is the fixed number of leader share lines in the
+// leaderBasketShareLineCount is the fixed number of leader share lines in the
 // market tape basket (11 share lines across 10 companies).
-const LeaderBasketShareLineCount = 11
+const leaderBasketShareLineCount = 11
 
 // IsFinitePrice reports whether v is a usable price: positive and finite.
 func IsFinitePrice(v float64) bool { return v > 0 && !math.IsNaN(v) && !math.IsInf(v, 0) }
@@ -23,15 +23,15 @@ func tapeFinite(v float64) *float64 {
 	return new(v)
 }
 
-// SessionLegs returns the count of measured legs in a market tape session row.
-func SessionLegs(row rpc.MarketTapeSession) int {
+// sessionLegs returns the count of measured legs in a market tape session row.
+func sessionLegs(row rpc.MarketTapeSession) int {
 	leaders := row.Leaders != nil
 	n := 0
 	for _, measured := range []bool{
 		row.SPX != nil, row.QQQ != nil, row.Breadth != nil, row.SPY != nil, row.VIX != nil,
 		leaders && row.Leaders.Price != nil,
 		leaders && row.Leaders.Companies.Coverage50 == row.Leaders.Companies.CompanyCount,
-		leaders && row.Leaders.VolumeCoverage == LeaderBasketShareLineCount,
+		leaders && row.Leaders.VolumeCoverage == leaderBasketShareLineCount,
 	} {
 		if measured {
 			n++

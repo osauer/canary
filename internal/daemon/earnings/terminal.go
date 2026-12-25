@@ -39,7 +39,7 @@ const (
 	TerminalReasonSourceConflict           = "terminal_evidence_conflict"
 
 	TerminalClassEquityCancelled = "equity_interests_cancelled"
-	TerminalClassIssuerDissolved = "issuer_dissolved"
+	terminalClassIssuerDissolved = "issuer_dissolved"
 
 	earningsTerminalChangeInitialize = "initialize"
 	earningsTerminalChangeImport     = "import"
@@ -215,7 +215,7 @@ func (s *TerminalStore) UseCoreStore(ctx context.Context, store *corestore.Store
 	byConID := make(map[int]earningsTerminalStored, len(parsed.Contracts))
 	for _, record := range parsed.Contracts {
 		byConID[record.Contract.ConID] = earningsTerminalStored{
-			record: record, fingerprint: TerminalRecordFingerprint(record),
+			record: record, fingerprint: terminalRecordFingerprint(record),
 		}
 	}
 	s.mu.Lock()
@@ -412,7 +412,7 @@ func reconcileEarningsTerminalImport(retained, imported earningsTerminalDocument
 			tombstones[conID] = tombstone
 			dispositions = append(dispositions, earningsTerminalContractDisposition{
 				ConID: conID, Disposition: earningsTerminalDispositionRevoked,
-				OldRecordFingerprint: TerminalRecordFingerprint(old),
+				OldRecordFingerprint: terminalRecordFingerprint(old),
 				RevocationWatermark:  tombstone.RevokedAt,
 			})
 		}
@@ -424,10 +424,10 @@ func reconcileEarningsTerminalImport(retained, imported earningsTerminalDocument
 		if wasRevoked && !next.VerifiedAt.After(tombstone.RevokedAt) {
 			return earningsTerminalDocument{}, nil, fmt.Errorf("con_id %d verified_at is not after retained revocation watermark", conID)
 		}
-		nextFingerprint := TerminalRecordFingerprint(next)
+		nextFingerprint := terminalRecordFingerprint(next)
 		switch {
 		case wasActive:
-			oldFingerprint := TerminalRecordFingerprint(old)
+			oldFingerprint := terminalRecordFingerprint(old)
 			if nextFingerprint != oldFingerprint {
 				dispositions = append(dispositions, earningsTerminalContractDisposition{
 					ConID: conID, Disposition: earningsTerminalDispositionUpdated,
@@ -498,7 +498,7 @@ func rejectEarningsTerminalRollback(retained, imported earningsTerminalDocument)
 		switch {
 		case next.VerifiedAt.Before(old.VerifiedAt):
 			return fmt.Errorf("con_id %d verified_at precedes retained review", next.Contract.ConID)
-		case next.VerifiedAt.Equal(old.VerifiedAt) && TerminalRecordFingerprint(next) != TerminalRecordFingerprint(old):
+		case next.VerifiedAt.Equal(old.VerifiedAt) && terminalRecordFingerprint(next) != terminalRecordFingerprint(old):
 			return fmt.Errorf("con_id %d changed without a newer verified_at", next.Contract.ConID)
 		}
 	}
@@ -602,7 +602,7 @@ func normalizeAndValidateEarningsTerminalRecord(record *TerminalRecord, reviewed
 		return errors.New("cik must be ten digits and not all zero")
 	}
 	record.Classification = strings.TrimSpace(record.Classification)
-	if !slices.Contains([]string{TerminalClassEquityCancelled, TerminalClassIssuerDissolved}, record.Classification) {
+	if !slices.Contains([]string{TerminalClassEquityCancelled, terminalClassIssuerDissolved}, record.Classification) {
 		return errors.New("classification is not supported")
 	}
 	effective, err := time.Parse(time.DateOnly, strings.TrimSpace(record.EffectiveDate))
@@ -806,8 +806,8 @@ func projectEarningsTerminalReferences(in []TerminalReference) []rpc.EarningsEvi
 	return out
 }
 
-// TerminalRecordFingerprint identifies a record by its content.
-func TerminalRecordFingerprint(record TerminalRecord) string {
+// terminalRecordFingerprint identifies a record by its content.
+func terminalRecordFingerprint(record TerminalRecord) string {
 	raw, _ := json.Marshal(record)
 	sum := sha256.Sum256(raw)
 	return "sha256:" + hex.EncodeToString(sum[:])

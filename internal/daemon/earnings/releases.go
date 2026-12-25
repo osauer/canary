@@ -40,8 +40,8 @@ const (
 	// GapNotListed marks a name the list does not carry: SEC does not list it
 	// on NYSE or Nasdaq.
 	GapNotListed earningsdates.Gap = "not_listed"
-	// GapNoList means no usable list has arrived yet.
-	GapNoList earningsdates.Gap = "no_list"
+	// gapNoList means no usable list has arrived yet.
+	gapNoList earningsdates.Gap = "no_list"
 )
 
 // ReleaseList reads the published list of past earnings releases, the source
@@ -123,7 +123,7 @@ func (l *ReleaseList) Expected(symbol string, session earningsdates.IsSession) (
 	defer l.mu.Unlock()
 	l.loadLocked()
 	if !l.usableLocked() {
-		return ExpectedWindow{}, GapNoList
+		return ExpectedWindow{}, gapNoList
 	}
 	company, ok := l.companies[releaseListSymbol(symbol)]
 	if !ok {

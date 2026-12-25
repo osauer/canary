@@ -37,7 +37,7 @@ func TestBrokerScopeHelpers(t *testing.T) {
 
 func TestWritePrivateStateAtomicAndStrictJSON(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "nested", "state.json")
-	if err := WriteSyncedPrivateStateAtomic(path, []byte(`{"name":"ok"}`)); err != nil {
+	if err := writeSyncedPrivateStateAtomic(path, []byte(`{"name":"ok"}`)); err != nil {
 		t.Fatalf("WriteSyncedPrivateStateAtomic: %v", err)
 	}
 	info, err := os.Stat(path)

@@ -20,7 +20,7 @@ func TestGammaOpenInterestSaveDropsWhatNoReadWouldCarry(t *testing.T) {
 	}
 	if err := store.SaveMerged(map[string]OIRecord{
 		"expired": rec("20261204", now.Add(-48*time.Hour)),
-		"aged":    rec("20261218", now.Add(-OICarryMaxAge-time.Hour)),
+		"aged":    rec("20261218", now.Add(-oiCarryMaxAge-time.Hour)),
 		"carried": rec("20261218", now.Add(-24*time.Hour)),
 	}); err != nil {
 		t.Fatal(err)

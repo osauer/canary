@@ -17,9 +17,9 @@ const chartCacheKind = "market_chart_history.current.v1"
 // ChartCacheKind names chart cache documents for callers outside the store.
 const ChartCacheKind = chartCacheKind
 
-// ChartCacheMaxBytes bounds retained chart payloads independently of broker,
+// chartCacheMaxBytes bounds retained chart payloads independently of broker,
 // accounting and decision evidence. SQLite pages, WAL and backups add overhead.
-const ChartCacheMaxBytes = 512 << 20
+const chartCacheMaxBytes = 512 << 20
 
 // LoadChartCache returns a digest-verified public-market chart document.
 // A cache miss is not evidence that the requested market period was empty.
@@ -58,7 +58,7 @@ func (s *Store) SaveChartCache(ctx context.Context, key string, payload []byte) 
 		if err = tx.QueryRowContext(ctx, "SELECT count(*),coalesce(sum(length(document_json)),0) FROM state_documents WHERE kind=?", chartCacheKind).Scan(&count, &size); err != nil {
 			return err
 		}
-		for count > 750 || size > ChartCacheMaxBytes {
+		for count > 750 || size > chartCacheMaxBytes {
 			var oldest string
 			var bytes int64
 			if err = tx.QueryRowContext(ctx, "SELECT scope_key,length(document_json) FROM state_documents WHERE kind=? AND scope_key<>? ORDER BY updated_at,scope_key LIMIT 1", chartCacheKind, scope).Scan(&oldest, &bytes); err != nil {

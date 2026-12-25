@@ -80,8 +80,8 @@ func FetchCBOEVIX3MSeries(ctx context.Context) ([]SeriesPoint, error) {
 
 var fedCommercialPaperRatesURL = "https://www.federalreserve.gov/datadownload/Output.aspx?rel=CP&series=593ce926936cbd64b3c79b960a792b85&lastobs=270&from=&to=&filetype=csv&label=include&layout=seriescolumn&type=package"
 
-// TreasuryBillRatesXMLURL is the Treasury feed for one YYYYMM month.
-var TreasuryBillRatesXMLURL = func(month string) string {
+// treasuryBillRatesXMLURL is the Treasury feed for one YYYYMM month.
+var treasuryBillRatesXMLURL = func(month string) string {
 	return "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml?data=daily_treasury_bill_rates&field_tdr_date_value_month=" + url.QueryEscape(month)
 }
 
@@ -236,7 +236,7 @@ func TreasuryBillMonths(now time.Time) [2]string {
 }
 
 func fetchTreasury13WeekBillMonth(ctx context.Context, month string) ([]SeriesPoint, error) {
-	endpoint := TreasuryBillRatesXMLURL(month)
+	endpoint := treasuryBillRatesXMLURL(month)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, err

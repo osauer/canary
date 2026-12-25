@@ -68,8 +68,9 @@ func defaultRulebookPath() string {
 // exactly as the daemon will read it, policy_version is raised so the running
 // daemon adopts it, and the file is replaced atomically with owner-only
 // permissions. Nothing is written when any assignment is unknown or invalid.
-// Retired keys are refused by set and removed by any edit.
-func EditRulebook(path string, assignments, resets []string, resetAll bool) (RulebookEdit, error) {
+// Retired keys are refused by set and removed by any edit. release names the
+// Canary version a template it writes came from.
+func EditRulebook(path, release string, assignments, resets []string, resetAll bool) (RulebookEdit, error) {
 	path = stateio.ExpandUserPath(strings.TrimSpace(path))
 	if path == "" {
 		path = defaultRulebookPath()
@@ -79,7 +80,7 @@ func EditRulebook(path string, assignments, resets []string, resetAll bool) (Rul
 		return RulebookEdit{}, err
 	}
 	known := flattenTOMLMap(baseline)
-	template := RulebookTemplate(templateRelease)
+	template := RulebookTemplate(release)
 	data, err := os.ReadFile(path)
 	existed := err == nil
 	switch {
@@ -208,14 +209,6 @@ func EditRulebook(path string, assignments, resets []string, resetAll bool) (Rul
 	slices.Sort(differs)
 	return RulebookEdit{Path: path, Version: read.Policy.Version, Changes: changes, Differs: differs, Review: FileReview(out)}, nil
 }
-
-// templateRelease labels a template the edit command writes; the CLI
-// sets it to its own version.
-var templateRelease = ""
-
-// SetTemplateRelease names the release in templates the edit command
-// writes.
-func SetTemplateRelease(release string) { templateRelease = release }
 
 // splitRulebookKey splits a dotted key into its table and leaf; a top-level
 // key has no table.

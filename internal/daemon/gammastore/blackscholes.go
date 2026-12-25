@@ -106,14 +106,14 @@ func BSCallPrice(spot, strike, t, vol, r, q float64) float64 {
 	return spot*math.Exp(-q*t)*NormCDF(d1) - strike*math.Exp(-r*t)*NormCDF(d2)
 }
 
-// BSVega returns the Black-Scholes vega — ∂C/∂σ — for the given inputs.
+// bsVega returns the Black-Scholes vega — ∂C/∂σ — for the given inputs.
 // Identical for calls and puts at the same strike/expiry/vol. Used by
 // the Newton-Raphson step in BSImpliedVolatility.
 //
 // Formula: vega = S·exp(-qT)·φ(d1)·√T
 //
 // Returns 0 on degenerate inputs.
-func BSVega(spot, strike, t, vol, r, q float64) float64 {
+func bsVega(spot, strike, t, vol, r, q float64) float64 {
 	if spot <= 0 || strike <= 0 || t <= 0 || vol <= 0 {
 		return 0
 	}
@@ -236,7 +236,7 @@ func BSImpliedVolatility(price, spot, strike, t, r, q float64, isCall bool) floa
 			}
 			return sigma
 		}
-		vega := BSVega(spot, strike, t, sigma, r, q)
+		vega := bsVega(spot, strike, t, sigma, r, q)
 		if vega < minVega {
 			// Vega collapsed — typically far OTM with very little time
 			// value. Refuse rather than divide by ~0.

@@ -23,7 +23,7 @@ func alertShadowMapNudges(input NudgeInput, observedAt time.Time) (map[rpc.Alert
 	if _, err := json.Marshal(result); err != nil {
 		validSnapshot = false
 	}
-	policyValid := (policyFingerprint.Version == rpc.RiskConstitutionFingerprintVersion || policyFingerprint.Version == rpc.EffectivePolicyFingerprintVersion) && ValidRegistryFingerprint(policyFingerprint.Key)
+	policyValid := (policyFingerprint.Version == rpc.RiskConstitutionFingerprintVersion || policyFingerprint.Version == rpc.EffectivePolicyFingerprintVersion) && validRegistryFingerprint(policyFingerprint.Key)
 	storeValid, storeReason := alertShadowNudgeStoreHealthValid(input.StoreHealth, result.AsOf)
 	for _, source := range alertShadowNudgeSources {
 		covered, evidenceHealth, reason, evidenceAsOf := alertShadowNudgeHealth(source, result.AsOf, health, input.StoreHealth)
@@ -109,7 +109,7 @@ func alertShadowMapNudges(input NudgeInput, observedAt time.Time) (map[rpc.Alert
 		}
 		severity, severityOK := alertShadowNudgeSeverity(canonical.Severity)
 		destination, destinationOK := alertShadowNudgeDestination(canonical.Destination)
-		if !severityOK || !destinationOK || !ValidRegistryFingerprint(canonical.Fingerprint) {
+		if !severityOK || !destinationOK || !validRegistryFingerprint(canonical.Fingerprint) {
 			batch := batches[source]
 			batch.Covered = false
 			batch.Status = alertShadowStatusError

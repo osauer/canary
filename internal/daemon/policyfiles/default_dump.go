@@ -15,17 +15,18 @@ import (
 //
 //	canary policy default <name>
 //
-// The constitution template carries placeholders only.
-func DefaultTOML(name string) ([]byte, error) {
+// The constitution template carries placeholders only. release names the
+// Canary version in its header.
+func DefaultTOML(name, release string) ([]byte, error) {
 	switch name {
 	case "protection":
-		return ProtectionTemplate(templateRelease), nil
+		return ProtectionTemplate(release), nil
 	case "opportunity":
-		return OpportunityTemplate(templateRelease), nil
+		return OpportunityTemplate(release), nil
 	case "rulebook":
-		return RulebookTemplate(templateRelease), nil
+		return RulebookTemplate(release), nil
 	case "constitution", "risk":
-		return ConstitutionTemplate(templateRelease), nil
+		return ConstitutionTemplate(release), nil
 	default:
 		return nil, fmt.Errorf("unknown policy %q (expected rulebook, protection, opportunity or constitution)", name)
 	}

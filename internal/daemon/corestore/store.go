@@ -655,7 +655,7 @@ func (s *Store) criticalMutationLocked(ctx context.Context, fn func(*sql.Tx) err
 		if conflict, ok := errors.AsType[*RevisionConflictError](err); ok && conflict.LostWrite() {
 			latched = s.latchHealth("lost_write") || latched
 		}
-		if errors.Is(err, ErrHeadWentBack) {
+		if errors.Is(err, errHeadWentBack) {
 			latched = s.latchHealth("lost_write") || latched
 		}
 	}
@@ -675,7 +675,7 @@ func (s *Store) headNotBackTx(ctx context.Context, tx *sql.Tx) error {
 	}
 	last := s.lastObservedHead
 	if head.AuthorityEpoch == last.AuthorityEpoch && head.HeadGeneration < last.HeadGeneration {
-		return fmt.Errorf("%w: the last commit seen was generation %d, the database reads %d", ErrHeadWentBack, last.HeadGeneration, head.HeadGeneration)
+		return fmt.Errorf("%w: the last commit seen was generation %d, the database reads %d", errHeadWentBack, last.HeadGeneration, head.HeadGeneration)
 	}
 	return nil
 }
@@ -892,7 +892,7 @@ RETURNING authority_epoch, head_generation, last_event_seq, signer_generation`,
 
 // AdvanceSignerGeneration atomically advances the preview-token signer
 // generation from expected to a larger next value and advances the authority
-// head. A concurrent or stale expected value returns ErrAuthorityMismatch.
+// head. A concurrent or stale expected value returns errAuthorityMismatch.
 func (s *Store) AdvanceSignerGeneration(ctx context.Context, expected, next int64) (AuthorityHead, error) {
 	if expected < 1 || next <= expected {
 		return AuthorityHead{}, errorsf("signer generation must increase")
@@ -911,7 +911,7 @@ WHERE singleton=1 AND signer_generation=?`, next, formatTime(now), expected)
 			return err
 		}
 		if changed != 1 {
-			return ErrAuthorityMismatch
+			return errAuthorityMismatch
 		}
 		head, err = readAuthorityHead(ctx, tx)
 		return err
@@ -944,7 +944,7 @@ func (s *Store) checkpointLocked(ctx context.Context) (CheckpointResult, *latchN
 		return CheckpointResult{}, s.latchNoticeFor(s.latchCritical(err), err), err
 	}
 	if result.Busy != 0 {
-		return result, nil, ErrCheckpointBusy
+		return result, nil, errCheckpointBusy
 	}
 	if err := enforcePrivateModes(s.path); err != nil {
 		return result, nil, err

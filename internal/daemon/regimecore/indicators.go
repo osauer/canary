@@ -79,7 +79,7 @@ func (vixTermStreaks) AttachStreak(res *rpc.RegimeSnapshotResult, s *rpc.StreakI
 // volOfVolStreaks — VVIX level.
 type volOfVolStreaks struct{}
 
-func (volOfVolStreaks) Key() string { return StreakKeyVolOfVol }
+func (volOfVolStreaks) Key() string { return streakKeyVolOfVol }
 
 func (volOfVolStreaks) BandAndValue(res *rpc.RegimeSnapshotResult) (string, float64) {
 	if res.VolOfVol.Status != rpc.RegimeStatusOK && res.VolOfVol.Status != rpc.RegimeStatusStale {
@@ -163,7 +163,7 @@ func (fundingStressStreaks) AttachStreak(res *rpc.RegimeSnapshotResult, s *rpc.S
 // usdJpyStreaks — USD/JPY weekly-change band.
 type usdJpyStreaks struct{}
 
-func (usdJpyStreaks) Key() string { return StreakKeyUSDJPY }
+func (usdJpyStreaks) Key() string { return streakKeyUSDJPY }
 
 func (usdJpyStreaks) BandAndValue(res *rpc.RegimeSnapshotResult) (string, float64) {
 	if res.USDJPY.Status != rpc.RegimeStatusOK && res.USDJPY.Status != rpc.RegimeStatusStale {
@@ -279,7 +279,7 @@ func VIX3MDisseminating(nowNY time.Time) bool {
 // window. A frozen leg's value comes from it, and a carried value observed
 // before its start means a dead subscription rather than a slow one.
 func VIX3MLastDisseminationWindow(now time.Time) (start, end time.Time, ok bool) {
-	date, _, found := LastCompletedOptionsSession(now)
+	date, _, found := lastCompletedOptionsSession(now)
 	if !found {
 		return time.Time{}, time.Time{}, false
 	}

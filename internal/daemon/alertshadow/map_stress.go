@@ -34,7 +34,7 @@ func alertShadowMapStress(scope BrokerScope, result rpc.StressResult, observedAt
 		batch.Status = alertShadowStatusCurrent
 		batch.Reason = alertShadowReasonCurrent
 	}
-	if result.Fingerprint.Version != rpc.StressFingerprintVersion || !ValidRegistryFingerprint(result.Fingerprint.Key) {
+	if result.Fingerprint.Version != rpc.StressFingerprintVersion || !validRegistryFingerprint(result.Fingerprint.Key) {
 		batch.Covered = false
 		batch.NegativeReady = false
 		batch.Status = alertShadowStatusError
@@ -42,7 +42,7 @@ func alertShadowMapStress(scope BrokerScope, result rpc.StressResult, observedAt
 		batch.EvidenceHealth = rpc.AlertEvidenceError
 		return batch
 	}
-	if result.PolicyFingerprint.Version != risk.StressPolicyFingerprintVersion || !ValidRegistryFingerprint(result.PolicyFingerprint.Key) {
+	if result.PolicyFingerprint.Version != risk.StressPolicyFingerprintVersion || !validRegistryFingerprint(result.PolicyFingerprint.Key) {
 		batch.Covered = false
 		batch.NegativeReady = false
 		batch.Status = alertShadowStatusError
@@ -183,7 +183,7 @@ func alertShadowStressHealth(result rpc.StressResult) (bool, rpc.AlertEvidenceHe
 		if source.AsOf.IsZero() || source.AsOf.After(result.AsOf) {
 			return false, rpc.AlertEvidenceError, alertShadowReasonSourceTimeInvalid, alertShadowOldestStressSourceTime(result)
 		}
-		if source.Fingerprint == nil || strings.TrimSpace(source.Fingerprint.Version) == "" || !ValidRegistryFingerprint(source.Fingerprint.Key) {
+		if source.Fingerprint == nil || strings.TrimSpace(source.Fingerprint.Version) == "" || !validRegistryFingerprint(source.Fingerprint.Key) {
 			return false, rpc.AlertEvidenceError, ReasonEvidenceFingerprintInvalid, alertShadowOldestStressSourceTime(result)
 		}
 		if evidenceAsOf.IsZero() || source.AsOf.Before(evidenceAsOf) {

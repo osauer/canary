@@ -372,7 +372,7 @@ func TestPreviewTokenSingleWinnerAndMonotonicFloors(t *testing.T) {
 	badTokenID := "floor-reuse"
 	badEvent := orderEvent(scope, "floor-reuse-event", badTokenID, floor1)
 	_, err = s.StagePreTransmit(ctx, PreTransmitRequest{Scope: scope, TokenDigest: HashPreviewTokenID(badTokenID), AuthorityEpoch: head.AuthorityEpoch, SignerGeneration: head.SignerGeneration, RequestedOrderIDFloor: floor1, ReservedOrderID: floor1, Action: ActionPlace, Origin: OriginAgentCLI, Events: []OrderEventRecord{badEvent}})
-	if !errors.Is(err, ErrOrderIDFloor) {
+	if !errors.Is(err, errOrderIDFloor) {
 		t.Fatalf("reused placement floor error=%v", err)
 	}
 	if countRows(t, s, "order_events") != rowsBefore || countRows(t, s, "consumed_preview_tokens") != 1 {
@@ -571,8 +571,8 @@ func TestStagePreTransmitModifyCancelAttemptAdmission(t *testing.T) {
 				}
 				return
 			}
-			if !errors.Is(err, ErrOrderNotModifiable) {
-				t.Fatalf("modify error = %v, want %v", err, ErrOrderNotModifiable)
+			if !errors.Is(err, errOrderNotModifiable) {
+				t.Fatalf("modify error = %v, want %v", err, errOrderNotModifiable)
 			}
 			var got int64
 			if err := store.db.QueryRowContext(t.Context(), `SELECT MAX(event_seq) FROM order_events WHERE scope_key=? AND reserved_order_id=?`, scope.ScopeKey, orderID).Scan(&got); err != nil {

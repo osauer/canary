@@ -18,7 +18,7 @@ const (
 	LegFailurePacing               = "pacing"
 	LegFailureFarm                 = "farm"
 	LegFailureEntitlement          = "entitlement"
-	LegFailureSubscriptionRejected = "subscription_reject"
+	legFailureSubscriptionRejected = "subscription_reject"
 )
 
 // ClassifyLegFailure names what refused an option line, one of the LegFailure
@@ -48,7 +48,7 @@ func ClassifyLegFailure(err error) string {
 	case strings.Contains(msg, "timeout"), strings.Contains(msg, "deadline"):
 		return LegFailureTimeout
 	default:
-		return LegFailureSubscriptionRejected
+		return legFailureSubscriptionRejected
 	}
 }
 
@@ -68,7 +68,7 @@ func classifyRejectionCode(code int, message string) string {
 	case strings.Contains(msg, "timeout"), strings.Contains(msg, "deadline"):
 		return LegFailureTimeout
 	default:
-		return LegFailureSubscriptionRejected
+		return legFailureSubscriptionRejected
 	}
 }
 

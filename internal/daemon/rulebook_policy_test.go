@@ -106,7 +106,7 @@ func TestRulebookPolicyBadOrRemovedFileKeepsThePolicyInForce(t *testing.T) {
 // refuses anything the daemon would refuse.
 func TestEditRulebookPolicyStartsFromTheTemplateAndRefusesInvalidValues(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "policies", "rulebook-policy.toml")
-	edit, err := policyfiles.EditRulebook(path, []string{"fx_exposure_watch_pct=70", "modes.winner_trim=track", "single_name_act_pct=40"}, nil, false)
+	edit, err := policyfiles.EditRulebook(path, "", []string{"fx_exposure_watch_pct=70", "modes.winner_trim=track", "single_name_act_pct=40"}, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func TestEditRulebookPolicyStartsFromTheTemplateAndRefusesInvalidValues(t *testi
 		t.Fatalf("first edit did not start from the template: missing %v err %v\n%s", read.Missing, err, before)
 	}
 	for _, bad := range [][]string{{"fx_exposure_watch_pct=abc"}, {"no_such_key=1"}, {"option_line_act_pct=1"}, {"modes.fx_exposure=loud"}, {"runway_act_dte=2.5"}, {"regime_calm.premium_budget_watch_pct=40"}} {
-		if _, err := policyfiles.EditRulebook(path, bad, nil, false); err == nil {
+		if _, err := policyfiles.EditRulebook(path, "", bad, nil, false); err == nil {
 			t.Fatalf("%v accepted", bad)
 		}
 	}
@@ -136,7 +136,7 @@ func TestEditRulebookPolicyStartsFromTheTemplateAndRefusesInvalidValues(t *testi
 	if p, st := m.Active(); st.Status != rpc.RulebookPolicyStatusActive || p.FXExposureWatchPct != 70 || p.ModeFor(risk.RuleWinnerTrim) != risk.RuleModeTrack {
 		t.Fatalf("the daemon reads the edit differently: %+v", st)
 	}
-	edit, err = policyfiles.EditRulebook(path, nil, nil, true)
+	edit, err = policyfiles.EditRulebook(path, "", nil, nil, true)
 	if err != nil || len(edit.Differs) != 0 || edit.Version != risk.DefaultRulebookPolicy().Version+2 {
 		t.Fatalf("reset --all = %+v %v", edit, err)
 	}
@@ -340,7 +340,7 @@ func TestEditRulebookPolicyRefusesAndRemovesTheRetiredKey(t *testing.T) {
 		"cash_reserve_min_pct=70":               "rule 3 is the premium budget",
 		"net_exposure_watch_pct=90":             "[regime_*] table",
 	} {
-		_, err := policyfiles.EditRulebook(path, []string{assignment}, nil, false)
+		_, err := policyfiles.EditRulebook(path, "", []string{assignment}, nil, false)
 		if err == nil || !strings.Contains(err.Error(), "retired") || !strings.Contains(err.Error(), why) {
 			t.Fatalf("set %s: %v", assignment, err)
 		}
@@ -348,7 +348,7 @@ func TestEditRulebookPolicyRefusesAndRemovesTheRetiredKey(t *testing.T) {
 	if after, _ := os.ReadFile(path); string(after) != string(before) {
 		t.Fatal("a refused set changed the file")
 	}
-	edit, err := policyfiles.EditRulebook(path, []string{"overhedge_multiple=1.5", "regime_confirmed.net_exposure_watch_pct=70"}, []string{"regime_calm.cash_sell_only_pct"}, false)
+	edit, err := policyfiles.EditRulebook(path, "", []string{"overhedge_multiple=1.5", "regime_confirmed.net_exposure_watch_pct=70"}, []string{"regime_calm.cash_sell_only_pct"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -368,7 +368,7 @@ func TestEditRulebookPolicyRefusesAndRemovesTheRetiredKey(t *testing.T) {
 	if removed != 4 {
 		t.Fatalf("changes do not report every retired key removed: %+v", edit.Changes)
 	}
-	if _, err := policyfiles.EditRulebook(path, []string{"overhedge_multiple=0.5"}, nil, false); err == nil {
+	if _, err := policyfiles.EditRulebook(path, "", []string{"overhedge_multiple=0.5"}, nil, false); err == nil {
 		t.Fatal("an over-hedge multiple below 1 was accepted")
 	}
 	m := newRulebookPolicyManager(path, time.Minute, time.Now)

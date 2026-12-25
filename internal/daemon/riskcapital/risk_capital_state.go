@@ -46,9 +46,9 @@ const (
 	// riskCapitalDailySampleKeep bounds the per-day equity sample cache
 	// feeding the same-day recon equity check and the backtest replay.
 	riskCapitalDailySampleKeep = 45 * 24 * time.Hour
-	// PersistEvery throttles equity-cache persistence; latch,
+	// persistEvery throttles equity-cache persistence; latch,
 	// peak, and event writes always persist immediately.
-	PersistEvery            = time.Minute
+	persistEvery            = time.Minute
 	riskCapitalAutoOrigin   = "daemon-auto"
 	riskCapitalScopeVersion = "risk-capital-scope-v1"
 )
@@ -661,7 +661,7 @@ func replayCapitalEventSlice(events []CapitalEventV1) capitalEventReplay {
 func (st *Store) persistLocked(force bool) error {
 	if st.core != nil {
 		// The equity cache (last reading, daily samples) is throttled as
-		// PersistEvery says; latch, peak, tier, scope and event
+		// persistEvery says; latch, peak, tier, scope and event
 		// writes arrive forced and always commit. Until 2026-12 the throttle
 		// sat below this branch and guarded only the legacy file, so every
 		// account read (the 30 s proposal refresh among them) rewrote the
@@ -670,7 +670,7 @@ func (st *Store) persistLocked(force bool) error {
 		// the first reading of a day is forced by the caller.
 		// A wall-clock step backwards reads as elapsed, so it cannot hold
 		// writes back until the clock catches up.
-		if since := st.now().Sub(st.lastPersistAt); !force && len(st.pendingEvents) == 0 && !st.saveFailed && !st.lastPersistAt.IsZero() && since >= 0 && since < PersistEvery {
+		if since := st.now().Sub(st.lastPersistAt); !force && len(st.pendingEvents) == 0 && !st.saveFailed && !st.lastPersistAt.IsZero() && since >= 0 && since < persistEvery {
 			return nil
 		}
 		doc := st.sqliteDocumentLocked()
@@ -736,7 +736,7 @@ func (st *Store) persistLocked(force bool) error {
 		return fmt.Errorf("persist risk capital state in SQLite: %w", err)
 	}
 	now := st.now()
-	if !force && now.Sub(st.lastPersistAt) < PersistEvery {
+	if !force && now.Sub(st.lastPersistAt) < persistEvery {
 		return nil
 	}
 	st.lastPersistAt = now

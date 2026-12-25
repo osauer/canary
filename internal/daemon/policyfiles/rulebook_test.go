@@ -99,11 +99,11 @@ func TestRulebookMarginHeadroomTemplateAndMigration(t *testing.T) {
 func TestEditRulebookPolicyValidatesMarginHeadroom(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "policies", "rulebook-policy.toml")
 	for _, bad := range [][]string{{"margin_headroom_act_pct=35"}, {"margin_headroom_watch_pct=101"}, {"margin_headroom_act_pct=-1"}, {"margin_headroom_watch_pct=10"}} {
-		if _, err := EditRulebook(path, bad, nil, false); err == nil {
+		if _, err := EditRulebook(path, "", bad, nil, false); err == nil {
 			t.Fatalf("%v accepted", bad)
 		}
 	}
-	edit, err := EditRulebook(path, []string{"margin_headroom_watch_pct=40", "margin_headroom_act_pct=20"}, nil, false)
+	edit, err := EditRulebook(path, "", []string{"margin_headroom_watch_pct=40", "margin_headroom_act_pct=20"}, nil, false)
 	if err != nil || !slices.Equal(edit.Differs, []string{"margin_headroom_act_pct", "margin_headroom_watch_pct"}) {
 		t.Fatalf("edit = %+v err %v", edit, err)
 	}
@@ -132,7 +132,7 @@ winner_trim = "track"  # I like the reminder
 GroupA = ["AAA", "AAB"]
 `
 	writeRulebookTestFile(t, path, original)
-	edit, err := EditRulebook(path, []string{"single_name_watch_pct=28", "issuer_groups.GroupB=BBB,BBC"}, []string{"fx_exposure_watch_pct"}, false)
+	edit, err := EditRulebook(path, "", []string{"single_name_watch_pct=28", "issuer_groups.GroupB=BBB,BBC"}, []string{"fx_exposure_watch_pct"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ GroupA = ["AAA", "AAB"]
 	if err != nil || read.Policy.SingleNameWatchPct != 28 || read.Policy.IssuerOf("BBC") != "GroupB" || read.Policy.IssuerOf("AAB") != "GroupA" {
 		t.Fatalf("the daemon reads the edit differently: %+v %v", read.Policy, err)
 	}
-	if _, err := EditRulebook(path, nil, []string{"issuer_groups.GroupB"}, false); err != nil {
+	if _, err := EditRulebook(path, "", nil, []string{"issuer_groups.GroupB"}, false); err != nil {
 		t.Fatal(err)
 	}
 	if again, _ := os.ReadFile(path); strings.Contains(string(again), "GroupB") || !strings.Contains(string(again), "# I like the reminder") {
@@ -198,5 +198,5 @@ func TestDefaultRulebookPolicyTOMLCarriesNoRetiredKey(t *testing.T) {
 // DefaultRulebookPolicyTOML renders Canary's Rulebook defaults as the
 // complete, commented file Canary materializes.
 func DefaultRulebookPolicyTOML() ([]byte, error) {
-	return RulebookTemplate(templateRelease), nil
+	return RulebookTemplate(""), nil
 }

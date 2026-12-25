@@ -404,7 +404,7 @@ func normalizeEarningsAttempt(provider, symbol string, result ProviderFetchResul
 	} else if result.Failure != nil {
 		failure := *result.Failure
 		failure.FailedAt = completedAt
-		if !ValidSourceFailure(failure) {
+		if !validSourceFailure(failure) {
 			failure = rpc.SourceFailure{Code: rpc.SourceFailureInvalidPayload, Stage: rpc.SourceFailureStageAuthorityPersist, FailedAt: completedAt, Retryable: false}
 		}
 		attempt.LastFailure = &failure
@@ -430,7 +430,7 @@ func normalizeEarningsIdentityAttempt(target RefreshTarget, result IdentityFetch
 	if result.Failure != nil {
 		failure := *result.Failure
 		failure.FailedAt = completedAt
-		if !ValidSourceFailure(failure) {
+		if !validSourceFailure(failure) {
 			failure = rpc.SourceFailure{Code: rpc.SourceFailureInvalidPayload, Stage: rpc.SourceFailureStageAuthorityPersist, FailedAt: completedAt, Retryable: false}
 		}
 		attempt.LastFailure = &failure
@@ -438,7 +438,7 @@ func normalizeEarningsIdentityAttempt(target RefreshTarget, result IdentityFetch
 	}
 	next := completedAt.Add(FreshWindow)
 	if attempt.LastFailure != nil && attempt.LastFailure.Stage == rpc.SourceFailureStageWSHContractResolve {
-		next = completedAt.Add(ContractResolutionRetry)
+		next = completedAt.Add(contractResolutionRetry)
 	}
 	attempt.NextAttempt = &next
 	return attempt
@@ -467,7 +467,7 @@ func earningsNextAttempt(status string, failure *rpc.SourceFailure, completedAt 
 			return completedAt.Add(NonRetryableFailureRetry)
 		}
 		if failure != nil && failure.Stage == rpc.SourceFailureStageWSHContractResolve {
-			return completedAt.Add(ContractResolutionRetry)
+			return completedAt.Add(contractResolutionRetry)
 		}
 		return completedAt.Add(earningsRefusalBackoff(previous))
 	default:

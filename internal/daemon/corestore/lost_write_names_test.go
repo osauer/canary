@@ -37,7 +37,7 @@ func TestAuthorityHeadThatWentBackLatches(t *testing.T) {
 	s.lastObservedHead.HeadGeneration += 1
 	s.writeMu.Unlock()
 	_, err = s.CompareAndSwapStateDocument(ctx, StateDocumentCAS{ScopeKey: "daemon", Kind: "one", ExpectedRevision: first.Revision, JSON: []byte(`{"n":2}`)})
-	if !errors.Is(err, ErrHeadWentBack) {
+	if !errors.Is(err, errHeadWentBack) {
 		t.Fatalf("a head that went back was written over: %v", err)
 	}
 	if h := s.Health(); h.Ready || h.Code != "lost_write" {

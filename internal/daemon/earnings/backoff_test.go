@@ -125,7 +125,7 @@ func TestEarningsBackoffReadsStoredAttempt(t *testing.T) {
 		{"after one refusal", refused(rpc.SourceFailureStageNasdaqRequest, true, earningsFailureRetry), 2 * earningsFailureRetry},
 		{"at the cap", refused(rpc.SourceFailureStageNasdaqRequest, true, SourceRefusalRetryMax), SourceRefusalRetryMax},
 		{"after a non-retryable failure", refused(rpc.SourceFailureStageNasdaqRequest, false, NonRetryableFailureRetry), earningsFailureRetry},
-		{"after a contract-resolution retry", refused(rpc.SourceFailureStageWSHContractResolve, true, ContractResolutionRetry), earningsFailureRetry},
+		{"after a contract-resolution retry", refused(rpc.SourceFailureStageWSHContractResolve, true, contractResolutionRetry), earningsFailureRetry},
 	} {
 		got := earningsNextAttempt(rpc.EarningsStatusTransportFailure, failure, later, tc.previous).Sub(later)
 		if got != tc.want {
@@ -281,7 +281,7 @@ func TestEarningsDataHealthIgnoresNamesNoLongerFollowed(t *testing.T) {
 			WSHProvider:    attempt(now.Add(-time.Hour), now.Add(23*time.Hour), rpc.SourceFailureNotEntitled, rpc.SourceFailureStageWSHMetadata, false),
 		}},
 		"GONE": {Providers: map[string]ProviderState{
-			WSHProvider: attempt(july, july.Add(ContractResolutionRetry), rpc.SourceFailureTransportFailed, rpc.SourceFailureStageWSHContractResolve, true),
+			WSHProvider: attempt(july, july.Add(contractResolutionRetry), rpc.SourceFailureTransportFailed, rpc.SourceFailureStageWSHContractResolve, true),
 		}},
 	}
 	row := DataHealth(cache, nil, now)

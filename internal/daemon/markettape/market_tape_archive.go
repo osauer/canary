@@ -165,7 +165,7 @@ func SaveDay(ctx context.Context, store *corestore.Store, capture rpc.MarketTape
 		// A later capture that measured fewer legs (a source unavailable at
 		// that moment) never replaces a fuller one; an equally complete
 		// correction does.
-		if exists && (day.Fingerprint == fingerprint || capture.CapturedAt.Before(day.Latest.CapturedAt) || SessionLegs(capture.Session) < SessionLegs(day.Latest.Session)) {
+		if exists && (day.Fingerprint == fingerprint || capture.CapturedAt.Before(day.Latest.CapturedAt) || sessionLegs(capture.Session) < sessionLegs(day.Latest.Session)) {
 			return nil
 		}
 		capture.Revision = doc.Revision + 1

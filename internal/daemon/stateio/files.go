@@ -138,7 +138,7 @@ func WriteAuthorityWatermark(path string, head corestore.AuthorityHead) error {
 		if fastSync {
 			err = WritePrivateStateAtomic(path, encoded)
 		} else {
-			err = WriteSyncedPrivateStateAtomic(path, encoded)
+			err = writeSyncedPrivateStateAtomic(path, encoded)
 		}
 		if err != nil {
 			return fmt.Errorf("write authority watermark: %w", err)

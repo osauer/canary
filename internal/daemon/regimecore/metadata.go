@@ -77,10 +77,10 @@ func AnnotateMetadata(r *rpc.RegimeSnapshotResult, policies map[string]RowPolicy
 		Freshness:   vixFresh,
 	}
 	vvixRaw := BandForVolOfVol(r.VolOfVol)
-	vvixElig, vvixFresh := policy(StreakKeyVolOfVol)
+	vvixElig, vvixFresh := policy(streakKeyVolOfVol)
 	r.VolOfVol.RegimeIndicatorMeta = rpc.RegimeIndicatorMeta{
-		Band:        band(StreakKeyVolOfVol, vvixRaw),
-		BandReason:  reason(StreakKeyVolOfVol, vvixRaw, volOfVolBandReason(r.VolOfVol)),
+		Band:        band(streakKeyVolOfVol, vvixRaw),
+		BandReason:  reason(streakKeyVolOfVol, vvixRaw, volOfVolBandReason(r.VolOfVol)),
 		Thresholds:  rpc.RegimeThresholdsFor(rpc.RegimeIndicatorVolOfVol),
 		AsOf:        officialRowAsOf(now, r.VolOfVol.AsOfDate, "Cboe official VVIX daily close", r.VolOfVol.Status),
 		Eligibility: vvixElig,
@@ -131,10 +131,10 @@ func AnnotateMetadata(r *rpc.RegimeSnapshotResult, policies map[string]RowPolicy
 		Freshness:   fundFresh,
 	}
 	fxRaw := BandForUSDJPY(r.USDJPY)
-	fxElig, fxFresh := policy(StreakKeyUSDJPY)
+	fxElig, fxFresh := policy(streakKeyUSDJPY)
 	r.USDJPY.RegimeIndicatorMeta = rpc.RegimeIndicatorMeta{
-		Band:        band(StreakKeyUSDJPY, fxRaw),
-		BandReason:  reason(StreakKeyUSDJPY, fxRaw, usdJPYBandReason(r.USDJPY)),
+		Band:        band(streakKeyUSDJPY, fxRaw),
+		BandReason:  reason(streakKeyUSDJPY, fxRaw, usdJPYBandReason(r.USDJPY)),
 		Thresholds:  rpc.RegimeThresholdsFor(rpc.RegimeIndicatorUSDJPY),
 		AsOf:        GatewayAsOf(now, r.USDJPY.Status, r.USDJPY.DataType, "IBKR CASH/IDEALPRO USD.JPY plus HMDS midpoint bars", r.USDJPY.LastQuality, r.USDJPY.Close7DAgoQuality),
 		Eligibility: fxElig,

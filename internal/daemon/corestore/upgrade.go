@@ -466,7 +466,7 @@ func QuiesceForReplacement(ctx context.Context, opts QuiesceOptions) (Inspection
 	}
 	if checkpoint.Busy != 0 {
 		_ = db.Close()
-		return Inspection{}, ErrCheckpointBusy
+		return Inspection{}, errCheckpointBusy
 	}
 	if err := db.Close(); err != nil {
 		return Inspection{}, fmt.Errorf("close replacement source: %w", err)
@@ -1203,7 +1203,7 @@ func checkpointUpgradeWorkingSnapshot(ctx context.Context, db *sql.DB, path stri
 		return fmt.Errorf("checkpoint upgraded working snapshot: %w", err)
 	}
 	if checkpoint.Busy != 0 {
-		return fmt.Errorf("checkpoint upgraded working snapshot: %w", ErrCheckpointBusy)
+		return fmt.Errorf("checkpoint upgraded working snapshot: %w", errCheckpointBusy)
 	}
 	walInfo, err := os.Stat(path + "-wal")
 	if err == nil && walInfo.Size() != 0 {

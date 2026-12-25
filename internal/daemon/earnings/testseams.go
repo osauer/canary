@@ -45,7 +45,7 @@ func NewTerminalStoreForTest(revision int64, reviewedAt time.Time, records ...Te
 	for _, r := range records {
 		byConID[r.Contract.ConID] = earningsTerminalStored{
 			record:      r,
-			fingerprint: TerminalRecordFingerprint(r),
+			fingerprint: terminalRecordFingerprint(r),
 		}
 	}
 	return &TerminalStore{
@@ -79,7 +79,7 @@ func (s *TerminalStore) RestoreRecordsForTest(records map[int]TerminalRecord) {
 	for id, r := range records {
 		s.byConID[id] = earningsTerminalStored{
 			record:      r,
-			fingerprint: TerminalRecordFingerprint(r),
+			fingerprint: terminalRecordFingerprint(r),
 		}
 	}
 }

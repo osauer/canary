@@ -31,7 +31,7 @@ func TestCashSweepAbsentFromDefaultAndDisabledByDefault(t *testing.T) {
 	if DefaultProtection().Cash.Sweep != nil {
 		t.Fatal("embedded default carries a cash_sweep table")
 	}
-	raw, err := DefaultTOML("protection")
+	raw, err := DefaultTOML("protection", "")
 	if err != nil {
 		t.Fatal(err)
 	}

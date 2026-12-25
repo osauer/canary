@@ -1267,10 +1267,10 @@ func validateAlertEpisodeObservation(observation EpisodeObservation, coverage rp
 	if observation.EvidenceHealth == rpc.AlertEvidenceCurrent && !alertCoverageContains(coverage.CoveredSources, observation.Source) {
 		return errors.New("current observation source is not covered")
 	}
-	if !ValidRegistryFingerprint(observation.PolicyFingerprint) {
+	if !validRegistryFingerprint(observation.PolicyFingerprint) {
 		return errors.New("observation policy fingerprint is invalid")
 	}
-	if observation.EscalationFingerprint != "" && !ValidRegistryFingerprint(observation.EscalationFingerprint) {
+	if observation.EscalationFingerprint != "" && !validRegistryFingerprint(observation.EscalationFingerprint) {
 		return errors.New("observation escalation fingerprint is invalid")
 	}
 	if !risk.ValidAlertCode(observation.ProducerDecisionReason) {
@@ -1325,7 +1325,7 @@ func validateAlertEpisodeRegistryDocument(document alertEpisodeRegistryDocument,
 // validateAlertEpisodeLegacyUnscoped checks that the evidence kept from
 // before scopes existed is still the bytes its digest names.
 func validateAlertEpisodeLegacyUnscoped(legacy alertEpisodeLegacyUnscoped, updatedAt time.Time) error {
-	if legacy.MigratedAt.IsZero() || legacy.MigratedAt.After(updatedAt) || !ValidRegistryFingerprint(legacy.Fingerprint) || len(legacy.Document) == 0 {
+	if legacy.MigratedAt.IsZero() || legacy.MigratedAt.After(updatedAt) || !validRegistryFingerprint(legacy.Fingerprint) || len(legacy.Document) == 0 {
 		return errors.New("alert episode registry legacy unscoped evidence is invalid")
 	}
 	digest := sha256.Sum256(legacy.Document)
@@ -1432,10 +1432,10 @@ func validateAlertEpisodeScopeRecords(scopeDocument alertEpisodeRegistryScopeDoc
 // validateAlertEpisodeRecordAudit checks the fields that explain an episode's
 // last decision: its digests, reasons and source time.
 func validateAlertEpisodeRecordAudit(recordIndex int, record alertEpisodeRegistryRecord, scopeAsOf time.Time) error {
-	if !ValidRegistryFingerprint(record.PolicyFingerprint) || !ValidRegistryFingerprint(record.LastObservationFingerprint) {
+	if !validRegistryFingerprint(record.PolicyFingerprint) || !validRegistryFingerprint(record.LastObservationFingerprint) {
 		return fmt.Errorf("invalid alert episode registry audit fingerprint at record %d", recordIndex)
 	}
-	if record.LastEscalationFingerprint != "" && !ValidRegistryFingerprint(record.LastEscalationFingerprint) {
+	if record.LastEscalationFingerprint != "" && !validRegistryFingerprint(record.LastEscalationFingerprint) {
 		return fmt.Errorf("invalid alert episode registry escalation fingerprint at record %d", recordIndex)
 	}
 	if !risk.ValidAlertCode(record.ProducerDecisionReason) || !risk.ValidAlertCode(record.RegistryDecisionReason) {
@@ -1496,9 +1496,9 @@ func alertEpisodeObservationFingerprint(observation EpisodeObservation) (string,
 	return "sha256:" + hex.EncodeToString(digest[:]), nil
 }
 
-// ValidRegistryFingerprint reports whether value is a well-formed sha256
+// validRegistryFingerprint reports whether value is a well-formed sha256
 // fingerprint.
-func ValidRegistryFingerprint(value string) bool {
+func validRegistryFingerprint(value string) bool {
 	return stateio.ValidSHA256Fingerprint(value)
 }
 
@@ -1716,7 +1716,7 @@ func applyAlertShadowCursor(scopeDocument *alertEpisodeRegistryScopeDocument, ki
 }
 
 func validateAlertShadowInputCursor(cursor alertShadowInputCursor) error {
-	if cursor.AsOf.IsZero() || !ValidRegistryFingerprint(cursor.Fingerprint) {
+	if cursor.AsOf.IsZero() || !validRegistryFingerprint(cursor.Fingerprint) {
 		return errors.New("alert registry input cursor is invalid")
 	}
 	return nil

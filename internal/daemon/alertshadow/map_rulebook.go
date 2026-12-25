@@ -26,7 +26,7 @@ func MapRulebook(scope BrokerScope, result rpc.RulesResult, observedAt time.Time
 		return batch
 	}
 	if result.PolicyFingerprint == nil || result.PolicyFingerprint.Version != rpc.RulebookPolicyFingerprintVersion ||
-		!ValidRegistryFingerprint(result.PolicyFingerprint.Key) {
+		!validRegistryFingerprint(result.PolicyFingerprint.Key) {
 		batch.Status, batch.Reason, batch.EvidenceHealth = alertShadowStatusError, alertShadowReasonPolicyFingerprintInvalid, rpc.AlertEvidenceError
 		return batch
 	}

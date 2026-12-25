@@ -106,8 +106,8 @@ func (cache *SnapshotCache) FingerprintForTest() rpc.Fingerprint {
 }
 
 func SetTreasuryBillRatesXMLURLForTest(fn func(string) string) func(string) string {
-	prev := TreasuryBillRatesXMLURL
-	TreasuryBillRatesXMLURL = fn
+	prev := treasuryBillRatesXMLURL
+	treasuryBillRatesXMLURL = fn
 	return prev
 }
 

@@ -55,7 +55,7 @@ const (
 	// durable retry inside the connector's bounded 12-hour mark lifetime so a
 	// restart cannot turn that session-local observation into the 45-day
 	// unsupported-security quiet period below.
-	ContractResolutionRetry = 5 * time.Minute
+	contractResolutionRetry = 5 * time.Minute
 	// Format, entitlement, protocol, and other non-retryable provider failures
 	// remain due failures, but one failed read is enough for the daily source
 	// cadence. Their typed outcome and next attempt survive daemon restart.
@@ -417,7 +417,7 @@ func earningsSecondaryAccessCurrent(access SecondaryAccess, checkedAt, now time.
 	ttl := NonRetryableFailureRetry
 	switch access {
 	case SecondaryUnknown:
-		ttl = ContractResolutionRetry
+		ttl = contractResolutionRetry
 	case SecondaryNotEntitled:
 		ttl = secondaryEntitlementRecheck
 	}

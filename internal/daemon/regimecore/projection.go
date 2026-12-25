@@ -19,9 +19,9 @@ import (
 type ProjectionPosition uint8
 
 const (
-	ProjectionInitial ProjectionPosition = iota
-	ProjectionPrevious
-	ProjectionCurrent
+	projectionInitial ProjectionPosition = iota
+	projectionPrevious
+	projectionCurrent
 )
 
 // StreakProjectionPlan carries the subset of projection plan fields required
@@ -94,7 +94,7 @@ func (s *StreakStore) CommitRegimeEvaluation(ctx context.Context, evaluated *Str
 		s.mu.Unlock()
 		return err
 	}
-	if position == ProjectionCurrent {
+	if position == projectionCurrent {
 		if !maps.Equal(s.entries, entries) {
 			s.mu.Unlock()
 			return fmt.Errorf("regime streak projection content mismatch at snapshot revision %d", publication.Revision)
@@ -170,7 +170,7 @@ func (s *StreakStore) ReconcileRegimeProjection(ctx context.Context, snapshot *r
 	if err != nil {
 		return err
 	}
-	if position == ProjectionCurrent {
+	if position == projectionCurrent {
 		if maps.Equal(s.entries, next) {
 			return nil
 		}
@@ -201,13 +201,13 @@ func (s *StreakStore) regimeProjectionPosition(plan StreakProjectionPlan) (Proje
 	if s.stateExists && HasAnySnapshotPublicationIdentity(s.publication) {
 		switch {
 		case ExactSnapshotPublication(s.publication, publication):
-			return ProjectionCurrent, nil
+			return projectionCurrent, nil
 		case s.publication.Revision > publication.Revision:
 			return 0, fmt.Errorf("regime streak projection revision %d is ahead of snapshot revision %d", s.publication.Revision, publication.Revision)
 		case s.publication.Revision == publication.Revision:
 			return 0, fmt.Errorf("regime streak projection diverges at snapshot revision %d", publication.Revision)
 		case plan.Previous != nil && ExactSnapshotPublication(s.publication, *plan.Previous):
-			return ProjectionPrevious, nil
+			return projectionPrevious, nil
 		case plan.Previous != nil && s.publication.Revision == plan.Previous.Revision:
 			return 0, fmt.Errorf("regime streak projection diverges from receipted revision %d", plan.Previous.Revision)
 		default:
@@ -220,7 +220,7 @@ func (s *StreakStore) regimeProjectionPosition(plan StreakProjectionPlan) (Proje
 	if !plan.Initial || plan.Previous != nil {
 		return 0, fmt.Errorf("legacy regime streak projection metadata cannot safely advance to snapshot revision %d", publication.Revision)
 	}
-	return ProjectionInitial, nil
+	return projectionInitial, nil
 }
 
 func streakEntriesDifferOnlyInLastValue(stored, derived map[string]StreakEntry) bool {
@@ -326,7 +326,7 @@ func DecisionRowView(res *rpc.RegimeSnapshotResult, key string) (string, rpc.Reg
 	switch key {
 	case StreakKeyVIXTerm:
 		return res.VIXTermStructure.Status, res.VIXTermStructure.RegimeIndicatorMeta, res.VIXTermStructure.Streak
-	case StreakKeyVolOfVol:
+	case streakKeyVolOfVol:
 		return res.VolOfVol.Status, res.VolOfVol.RegimeIndicatorMeta, res.VolOfVol.Streak
 	case StreakKeyHYGSPY:
 		return res.HYGSPYDivergence.Status, res.HYGSPYDivergence.RegimeIndicatorMeta, res.HYGSPYDivergence.Streak
@@ -334,7 +334,7 @@ func DecisionRowView(res *rpc.RegimeSnapshotResult, key string) (string, rpc.Reg
 		return res.CreditSpreads.Status, res.CreditSpreads.RegimeIndicatorMeta, res.CreditSpreads.Streak
 	case StreakKeyFunding:
 		return res.FundingStress.Status, res.FundingStress.RegimeIndicatorMeta, res.FundingStress.Streak
-	case StreakKeyUSDJPY:
+	case streakKeyUSDJPY:
 		return res.USDJPY.Status, res.USDJPY.RegimeIndicatorMeta, res.USDJPY.Streak
 	case StreakKeyGammaZero:
 		return res.GammaZero.Status, res.GammaZero.RegimeIndicatorMeta, res.GammaZero.Streak

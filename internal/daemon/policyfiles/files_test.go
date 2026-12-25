@@ -57,8 +57,8 @@ func TestPolicyTemplatesAreCanaryDefaults(t *testing.T) {
 		if FileReview(data) != rpc.PolicyReviewUnreviewed || !strings.Contains(string(data), "Canary v9.9.9 wrote this") {
 			t.Fatalf("%s template lacks the review header:\n%s", name, data)
 		}
-		printed, err := DefaultTOML(name)
-		if err != nil || !bytes.Equal(printed, templateFor(name, templateRelease)) {
+		printed, err := DefaultTOML(name, "v9.9.9")
+		if err != nil || !bytes.Equal(printed, templateFor(name, "v9.9.9")) {
 			t.Fatalf("canary policy default %s is not the template it writes: %v", name, err)
 		}
 	}
@@ -488,7 +488,7 @@ cash_sell_only_pct = 10.0
 func TestEnsurePolicyFilesRecreatesAFileDeletedBetweenRestarts(t *testing.T) {
 	set := policyTestSet(t)
 	EnsureFiles(set, EnsureOptions{Release: "v9.9.9"})
-	if _, err := EditRulebook(set.Rulebook, []string{"fx_exposure_watch_pct=70"}, nil, false); err != nil {
+	if _, err := EditRulebook(set.Rulebook, "", []string{"fx_exposure_watch_pct=70"}, nil, false); err != nil {
 		t.Fatal(err)
 	}
 	protection := readPolicyTestFile(t, set.Protection)

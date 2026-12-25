@@ -388,9 +388,9 @@ func opaqueEarningsIdentityObservationID(id int64, fingerprint string) string {
 	return "oid:sha256:" + hex.EncodeToString(sum[:])
 }
 
-// ValidOpaqueIdentityObservationID reports whether value is a well-formed
+// validOpaqueIdentityObservationID reports whether value is a well-formed
 // observation ID.
-func ValidOpaqueIdentityObservationID(value string) bool {
+func validOpaqueIdentityObservationID(value string) bool {
 	const prefix = "oid:sha256:"
 	if !strings.HasPrefix(value, prefix) || len(value) != len(prefix)+sha256.Size*2 {
 		return false
@@ -420,8 +420,8 @@ func validEarningsIdentityOutcome(outcome string) bool {
 	}
 }
 
-// ValidSourceFailure reports whether failure is typed and dated.
-func ValidSourceFailure(failure rpc.SourceFailure) bool {
+// validSourceFailure reports whether failure is typed and dated.
+func validSourceFailure(failure rpc.SourceFailure) bool {
 	return rpc.ValidSourceFailure(&failure) && !failure.FailedAt.IsZero()
 }
 

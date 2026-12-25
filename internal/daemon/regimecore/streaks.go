@@ -460,11 +460,11 @@ type StreakInfo = rpc.StreakInfo
 // compile time rather than silently writing to a misnamed key.
 const (
 	StreakKeyVIXTerm   = "vix_term"
-	StreakKeyVolOfVol  = "vol_of_vol"
+	streakKeyVolOfVol  = "vol_of_vol"
 	StreakKeyHYGSPY    = "hyg_spy"
 	StreakKeyCredit    = "credit_spreads"
 	StreakKeyFunding   = "funding_stress"
-	StreakKeyUSDJPY    = "usdjpy"
+	streakKeyUSDJPY    = "usdjpy"
 	StreakKeyGammaZero = "gamma_zero"
 	StreakKeyBreadth   = "breadth"
 )

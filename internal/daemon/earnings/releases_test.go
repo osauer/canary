@@ -90,8 +90,8 @@ func TestReleaseListGivesExpectedWindowsAndSurvivesARestart(t *testing.T) {
 	}
 
 	list := start()
-	if _, gap := list.Expected("SYNTH B", earningsdates.Weekdays); gap != GapNoList {
-		t.Fatalf("before the first fetch: gap %q, want %q", gap, GapNoList)
+	if _, gap := list.Expected("SYNTH B", earningsdates.Weekdays); gap != gapNoList {
+		t.Fatalf("before the first fetch: gap %q, want %q", gap, gapNoList)
 	}
 	fetchReleases(t, list)
 	fetchReleases(t, list)
@@ -191,7 +191,7 @@ func TestReleaseListKeepsTheHeldListOverABadOne(t *testing.T) {
 	}
 
 	now = releaseListNow.Add(releaseListTTL + time.Hour)
-	if _, gap := list.Expected("SYNTH B", earningsdates.Weekdays); gap != GapNoList {
+	if _, gap := list.Expected("SYNTH B", earningsdates.Weekdays); gap != gapNoList {
 		t.Fatalf("a list past its limit: gap %q, want it unused", gap)
 	}
 }

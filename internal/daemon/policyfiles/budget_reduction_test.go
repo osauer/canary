@@ -19,7 +19,7 @@ func TestBudgetReductionAbsentFromDefaultAndDisabledByDefault(t *testing.T) {
 	if DefaultProtection().Buckets.BudgetReduction != nil {
 		t.Fatal("embedded default carries a budget_reduction table")
 	}
-	raw, err := DefaultTOML("protection")
+	raw, err := DefaultTOML("protection", "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -202,9 +202,9 @@ func WritePrivateStateAtomic(path string, data []byte) error {
 	return writePrivateState(path, data, false)
 }
 
-// WriteSyncedPrivateStateAtomic writes data to path atomically with mode 0600,
+// writeSyncedPrivateStateAtomic writes data to path atomically with mode 0600,
 // syncing the temp file before renaming it into place.
-func WriteSyncedPrivateStateAtomic(path string, data []byte) error {
+func writeSyncedPrivateStateAtomic(path string, data []byte) error {
 	return writePrivateState(path, data, true)
 }
 

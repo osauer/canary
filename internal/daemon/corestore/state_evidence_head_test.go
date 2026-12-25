@@ -26,7 +26,7 @@ func TestStateEvidenceHeadRejectsDriftWithoutConsumingEvidence(t *testing.T) {
 	}
 	update := StateDocumentCAS{ScopeKey: "synthetic", Kind: "resolution", ExpectedHead: &observed, JSON: []byte(`{"resolved":true}`)}
 	events := []EventInput{{ScopeKey: "synthetic", EventKey: "resolution-one", Type: "exercise_resolved", Action: "update", Origin: "human_tty", OccurredAt: time.Now().UTC(), PayloadJSON: []byte(`{"evidence":"synthetic-one"}`)}}
-	if _, _, err := s.CompareAndSwapStateDocumentWithEvents(ctx, update, events); !errors.Is(err, ErrAuthorityMismatch) {
+	if _, _, err := s.CompareAndSwapStateDocumentWithEvents(ctx, update, events); !errors.Is(err, errAuthorityMismatch) {
 		t.Fatalf("changed evidence accepted: %v", err)
 	}
 	if _, found, err := s.GetStateDocument(ctx, "synthetic", "resolution"); err != nil || found {

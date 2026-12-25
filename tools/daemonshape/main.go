@@ -25,7 +25,7 @@
 //	write       a part calls a method that sends the broker an order
 //	forward     a declaration only renames or passes on what a part exports
 //	surface     a part exports a function, constant or variable that no other
-//	            package uses, a testseams.go file apart
+//	            package uses, its tests included
 //
 // The [accepted] section holds breaches that are right as they are, each with
 // its reason, and is edited by hand. They no longer count as open.
@@ -43,6 +43,7 @@ import (
 	"flag"
 	"fmt"
 	"go/ast"
+	"go/parser"
 	"go/token"
 	"go/types"
 	"maps"
@@ -215,7 +216,9 @@ func analyse(root, tags string) (debt, error) {
 		return nil, err
 	}
 	d := debt{}
-	surface(pkgs, d)
+	if err := surface(root, pkgs, d); err != nil {
+		return nil, err
+	}
 	for _, p := range pkgs {
 		name, part := strings.CutPrefix(p.PkgPath, rootPath+"/")
 		inDaemon := part || p.PkgPath == rootPath
@@ -541,9 +544,11 @@ func globals(p *packages.Package, d debt) {
 // surface finds what a part exports for nobody. A type may be exported
 // because a signature names it, so only functions, constants and variables
 // count.
-func surface(pkgs []*packages.Package, d debt) {
-	type export struct{ path, name string }
-	used := map[export]bool{}
+func surface(root string, pkgs []*packages.Package, d debt) error {
+	used, err := testUses(root)
+	if err != nil {
+		return err
+	}
 	for _, p := range pkgs {
 		for _, o := range p.TypesInfo.Uses {
 			if o.Pkg() != nil && o.Pkg() != p.Types && o.Parent() == o.Pkg().Scope() {
@@ -560,11 +565,62 @@ func surface(pkgs []*packages.Package, d debt) {
 			if _, isType := o.(*types.TypeName); isType || !o.Exported() || used[export{p.PkgPath, n}] {
 				continue
 			}
-			if f := where(p, o.Pos()); filepath.Base(f) != "testseams.go" {
-				d.add("surface", n+" in "+f, 1)
-			}
+			d.add("surface", n+" in "+where(p, o.Pos()), 1)
 		}
 	}
+	return nil
+}
+
+type export struct{ path, name string }
+
+// testUses reads what the test files name in other packages. Test files are
+// parsed only: an import name in front of a selector settles it.
+func testUses(root string) (map[export]bool, error) {
+	used := map[export]bool{}
+	fset := token.NewFileSet()
+	err := filepath.WalkDir(root, func(path string, e os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if e.IsDir() {
+			if n := e.Name(); path != root && (n == "testdata" || n == "node_modules" || strings.HasPrefix(n, ".")) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		f, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
+		if err != nil {
+			return err
+		}
+		names := map[string]string{}
+		for _, i := range f.Imports {
+			p, _ := strconv.Unquote(i.Path.Value)
+			if !strings.HasPrefix(p, rootPath+"/") {
+				continue
+			}
+			n := p[strings.LastIndexByte(p, '/')+1:]
+			if i.Name != nil {
+				n = i.Name.Name
+			}
+			names[n] = p
+		}
+		if len(names) == 0 {
+			return nil
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			if s, ok := n.(*ast.SelectorExpr); ok {
+				if x, ok := s.X.(*ast.Ident); ok && names[x.Name] != "" {
+					used[export{names[x.Name], s.Sel.Name}] = true
+				}
+			}
+			return true
+		})
+		return nil
+	})
+	return used, err
 }
 
 func goroutines(p *packages.Package, d debt) {

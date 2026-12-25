@@ -14,19 +14,19 @@ import (
 // callers may handle without parsing error text.
 var (
 	ErrRevisionConflict = errors.New("corestore: revision conflict")
-	// ErrHeadWentBack says the database's commit counter reads older than a
+	// errHeadWentBack says the database's commit counter reads older than a
 	// commit this store already saw land: a tail of commits is gone.
-	ErrHeadWentBack           = errors.New("corestore: the commit counter went back")
+	errHeadWentBack           = errors.New("corestore: the commit counter went back")
 	ErrPreviewTokenConsumed   = errors.New("corestore: preview token already consumed")
 	ErrBrokerScopeCollision   = errors.New("corestore: broker scope collision")
-	ErrAuthorityMismatch      = errors.New("corestore: authority mismatch")
+	errAuthorityMismatch      = errors.New("corestore: authority mismatch")
 	ErrRollback               = errors.New("corestore: authority rollback detected")
 	ErrBlocked                = errors.New("corestore: health is blocked")
-	ErrOrderIDFloor           = errors.New("corestore: reserved order id does not advance global floor")
-	ErrOrderNotModifiable     = errors.New("corestore: order durable frontier is not modifiable")
-	ErrCheckpointBusy         = errors.New("corestore: WAL checkpoint is busy")
+	errOrderIDFloor           = errors.New("corestore: reserved order id does not advance global floor")
+	errOrderNotModifiable     = errors.New("corestore: order durable frontier is not modifiable")
+	errCheckpointBusy         = errors.New("corestore: WAL checkpoint is busy")
 	ErrFreshAuthorityConflict = errors.New("corestore: fresh trading authority requires empty order and purge state")
-	ErrProjectionConflict     = errors.New("corestore: immutable projection conflict")
+	errProjectionConflict     = errors.New("corestore: immutable projection conflict")
 	ErrUpgradeRequired        = errors.New("corestore: schema upgrade required")
 	ErrRecoveryNotEligible    = errors.New("corestore: transient recovery is not eligible")
 )
@@ -381,7 +381,7 @@ func (e *RevisionConflictError) Error() string {
 // this, ten hours before the file failed its startup check. A later latch
 // read differently: that file was whole, and its head matched the watermark,
 // so one tail commit going back or the caller's belief in a commit are both
-// still open. ErrHeadWentBack tells those apart.
+// still open. errHeadWentBack tells those apart.
 func (e *RevisionConflictError) LostWrite() bool { return e.Exists && e.Actual < e.Expected }
 
 // Is reports whether the error matches ErrRevisionConflict.

@@ -191,8 +191,7 @@ func runRulesPolicyEdit(env *Env, verb string, args []string) int {
 	if env.Origin != rpc.OrderOriginHumanTTY {
 		return fail(env, "rules policy %s changes your Rulebook limits and runs only from an interactive terminal; nothing was written. Run it yourself in a terminal, or read the limits with `canary rules policy`", verb)
 	}
-	policyfiles.SetTemplateRelease(env.Version)
-	edit, err := policyfiles.EditRulebook(*file, assignments, resets, *all)
+	edit, err := policyfiles.EditRulebook(*file, env.Version, assignments, resets, *all)
 	if err != nil {
 		return fail(env, "rules policy %s: %v; nothing was written", verb, err)
 	}

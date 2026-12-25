@@ -145,7 +145,7 @@ func (s *Store) StagePreTransmit(ctx context.Context, request PreTransmitRequest
 		}
 		if hasToken {
 			if before.AuthorityEpoch != request.AuthorityEpoch || before.SignerGeneration != request.SignerGeneration {
-				return ErrAuthorityMismatch
+				return errAuthorityMismatch
 			}
 			_, err := tx.ExecContext(ctx, `INSERT INTO consumed_preview_tokens
 (token_digest, scope_key, authority_epoch, signer_generation, head_generation, consumed_at)
@@ -177,7 +177,7 @@ VALUES (?, ?, ?, ?, ?, ?)`, request.TokenDigest[:], request.Scope.ScopeKey, befo
 			}
 			if request.Action == ActionModify {
 				if !exists || latestType == "cancel-requested" || terminalOrderStatus(latestStatus.String) {
-					return ErrOrderNotModifiable
+					return errOrderNotModifiable
 				}
 				var lastTerminal sql.NullInt64
 				if err := tx.QueryRowContext(ctx, `SELECT
@@ -190,7 +190,7 @@ FROM order_events WHERE scope_key=? AND reserved_order_id=?`, request.Scope.Scop
 					return err
 				}
 				if unresolvedCancel {
-					return ErrOrderNotModifiable
+					return errOrderNotModifiable
 				}
 			}
 		}
@@ -200,7 +200,7 @@ FROM order_events WHERE scope_key=? AND reserved_order_id=?`, request.Scope.Scop
 				return err
 			}
 			if request.ReservedOrderID <= global {
-				return ErrOrderIDFloor
+				return errOrderIDFloor
 			}
 		}
 		requestedFloor := max(request.ReservedOrderID, request.RequestedOrderIDFloor)

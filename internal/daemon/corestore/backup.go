@@ -82,7 +82,7 @@ func (s *Store) Backup(ctx context.Context, destination string) (BackupInfo, err
 	if err := syncFile(tempPath); err != nil {
 		return BackupInfo{}, err
 	}
-	info, err := VerifyBackup(ctx, tempPath, minimum)
+	info, err := verifyBackup(ctx, tempPath, minimum)
 	if err != nil {
 		return BackupInfo{}, err
 	}
@@ -187,9 +187,9 @@ func runOnlineBackupDB(ctx context.Context, db *sql.DB, destination string) erro
 	})
 }
 
-// VerifyBackup performs read-only schema/checksum, integrity, foreign-key,
+// verifyBackup performs read-only schema/checksum, integrity, foreign-key,
 // and minimum-head checks. It never upgrades or repairs the candidate.
-func VerifyBackup(ctx context.Context, path string, minimum AuthorityHead) (BackupInfo, error) {
+func verifyBackup(ctx context.Context, path string, minimum AuthorityHead) (BackupInfo, error) {
 	plan := currentMigrationPlan()
 	return verifyBackupWithPlan(ctx, path, minimum, len(plan), plan)
 }

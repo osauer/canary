@@ -20,8 +20,7 @@ func runPolicyDefault(_ context.Context, env *Env, args []string) int {
 	if fs.NArg() != 1 {
 		return fail(env, "policy default: exactly one of rulebook|protection|opportunity|constitution is required")
 	}
-	policyfiles.SetTemplateRelease(env.Version)
-	raw, err := policyfiles.DefaultTOML(fs.Arg(0))
+	raw, err := policyfiles.DefaultTOML(fs.Arg(0), env.Version)
 	if err != nil {
 		return fail(env, "policy default: %v", err)
 	}

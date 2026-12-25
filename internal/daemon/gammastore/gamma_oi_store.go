@@ -31,7 +31,7 @@ const (
 	// OI is published once per trading day and remains useful through the next
 	// pre-market/open, including a normal weekend gap. Older observations are
 	// too stale for an algo signal and must be treated as unknown.
-	OICarryMaxAge = 96 * time.Hour
+	oiCarryMaxAge = 96 * time.Hour
 )
 
 // OpenInterestStore keeps the last observed open interest per option leg, for
@@ -244,7 +244,7 @@ func ValidCarriedOI(rec OIRecord, now time.Time) bool {
 	if rec.ObservedAt.IsZero() || now.IsZero() || now.Before(rec.ObservedAt) {
 		return false
 	}
-	if now.Sub(rec.ObservedAt) > OICarryMaxAge {
+	if now.Sub(rec.ObservedAt) > oiCarryMaxAge {
 		return false
 	}
 	expiryYMD := strings.TrimSpace(rec.ExpiryYMD)

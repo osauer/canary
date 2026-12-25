@@ -31,7 +31,7 @@ func alertShadowMapRegime(scope BrokerScope, result rpc.RegimeSnapshotResult, ob
 	if !evidenceAsOf.IsZero() {
 		batch.EvidenceAsOf = evidenceAsOf
 	}
-	if valid && ValidRegistryFingerprint(result.Fingerprint.Key) {
+	if valid && validRegistryFingerprint(result.Fingerprint.Key) {
 		batch.NegativeEvidenceFingerprint = result.Fingerprint.Key
 		batch.NegativeReady = !batch.EvidenceAsOf.IsZero()
 	}
@@ -102,7 +102,7 @@ func alertShadowMapRegime(scope BrokerScope, result rpc.RegimeSnapshotResult, ob
 // but too weak or old to rely on.
 func RegimeEvidence(result rpc.RegimeSnapshotResult, observedAt time.Time) (valid, covered bool, health rpc.AlertEvidenceHealth, reason string, evidenceAsOf time.Time, lifecycle rpc.LifecycleState) {
 	if result.AsOf.IsZero() || result.AsOf.After(observedAt) || result.Fingerprint.Version != rpc.RegimeFingerprintVersion ||
-		!ValidRegistryFingerprint(result.Fingerprint.Key) || result.Fingerprint != rpc.BuildRegimeFingerprint(&result) ||
+		!validRegistryFingerprint(result.Fingerprint.Key) || result.Fingerprint != rpc.BuildRegimeFingerprint(&result) ||
 		result.Lifecycle.Fingerprint != regime.BuildLifecycleFingerprint(result.Lifecycle) {
 		return false, false, rpc.AlertEvidenceError, ReasonEvidenceFingerprintInvalid, time.Time{}, rpc.LifecycleState{}
 	}

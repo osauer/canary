@@ -497,7 +497,7 @@ func validateEarningsProviderState(symbol, provider string, state ProviderState,
 		return errors.New("unresolved earnings provider attempt carries a date")
 	}
 	if attempt.Status == rpc.EarningsStatusTransportFailure || attempt.Status == rpc.EarningsStatusFormatChange {
-		if attempt.LastFailure == nil || !ValidSourceFailure(*attempt.LastFailure) || !attempt.LastFailure.FailedAt.Equal(attempt.CompletedAt) {
+		if attempt.LastFailure == nil || !validSourceFailure(*attempt.LastFailure) || !attempt.LastFailure.FailedAt.Equal(attempt.CompletedAt) {
 			return errors.New("invalid earnings provider failure")
 		}
 	} else if attempt.LastFailure != nil {
@@ -538,12 +538,12 @@ func validateEarningsIdentityState(state earningsIdentityState, now time.Time) e
 	}
 	wantNext := attempt.CompletedAt.Add(FreshWindow)
 	if attempt.LastFailure != nil {
-		if attempt.Outcome != IdentityUnknown || !ValidSourceFailure(*attempt.LastFailure) ||
+		if attempt.Outcome != IdentityUnknown || !validSourceFailure(*attempt.LastFailure) ||
 			!attempt.LastFailure.FailedAt.Equal(attempt.CompletedAt) {
 			return errors.New("invalid earnings identity failure")
 		}
 		if attempt.LastFailure.Stage == rpc.SourceFailureStageWSHContractResolve {
-			wantNext = attempt.CompletedAt.Add(ContractResolutionRetry)
+			wantNext = attempt.CompletedAt.Add(contractResolutionRetry)
 		}
 	} else if attempt.Outcome != IdentityNotApplicable && attempt.Outcome != IdentityIssuer && attempt.Outcome != IdentityUnknown {
 		return errors.New("invalid earnings identity outcome")

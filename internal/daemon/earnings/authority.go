@@ -35,7 +35,7 @@ func ValidBrokerEarningsAuthority(info rpc.EarningsInfo, asOf time.Time) bool {
 		info.Source != "broker_identity" || info.Status != rpc.EarningsStatusNotApplicable || identity == nil ||
 		!identity.NotApplicable || identity.ProofOutcome != rpc.EarningsStatusNotApplicable ||
 		identity.AuthorityRevision <= 0 || !stateio.ValidSHA256Fingerprint(identity.AuthorityFingerprint) ||
-		!ValidOpaqueIdentityObservationID(identity.ObservationID) ||
+		!validOpaqueIdentityObservationID(identity.ObservationID) ||
 		!stateio.ValidSHA256Fingerprint(identity.AuthorityBinding) ||
 		identity.AuthorityBinding != rpc.BuildEarningsIdentityAuthorityBinding(info.Symbol, *identity) || asOf.IsZero() {
 		return false
@@ -53,7 +53,7 @@ func ValidBrokerEarningsAuthority(info rpc.EarningsInfo, asOf time.Time) bool {
 	case IdentityUnknown:
 		failure := identity.LastFailure
 		if failure == nil || !failure.Retryable || failure.Stage != rpc.SourceFailureStageWSHContractResolve ||
-			!ValidSourceFailure(*failure) {
+			!validSourceFailure(*failure) {
 			return false
 		}
 		switch failure.Code {
@@ -63,7 +63,7 @@ func ValidBrokerEarningsAuthority(info rpc.EarningsInfo, asOf time.Time) bool {
 		}
 		failedAt := failure.FailedAt.UTC()
 		return !failedAt.IsZero() && !failedAt.After(asOf) && !failedAt.Before(attemptedAt) &&
-			!proofObservedAt.After(attemptedAt) && nextAttempt.Equal(failedAt.Add(ContractResolutionRetry))
+			!proofObservedAt.After(attemptedAt) && nextAttempt.Equal(failedAt.Add(contractResolutionRetry))
 	default:
 		return false
 	}
@@ -82,7 +82,7 @@ func ValidTerminalEarningsAuthority(info rpc.EarningsInfo, asOf time.Time) bool 
 		terminal.AuthorityBinding != rpc.BuildEarningsTerminalAuthorityBinding(info.Symbol, *terminal) {
 		return false
 	}
-	if terminal.Classification != TerminalClassEquityCancelled && terminal.Classification != TerminalClassIssuerDissolved {
+	if terminal.Classification != TerminalClassEquityCancelled && terminal.Classification != terminalClassIssuerDissolved {
 		return false
 	}
 	effective, err := time.Parse(time.DateOnly, terminal.EffectiveDate)

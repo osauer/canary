@@ -117,7 +117,7 @@ func compareAndSwapStateTx(ctx context.Context, tx *sql.Tx, update StateDocument
 			return StateDocument{}, err
 		}
 		if current != *update.ExpectedHead {
-			return StateDocument{}, ErrAuthorityMismatch
+			return StateDocument{}, errAuthorityMismatch
 		}
 	}
 	if !update.UpdatedAtNotBefore.IsZero() && now.Before(update.UpdatedAtNotBefore) {
