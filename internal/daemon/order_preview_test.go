@@ -236,7 +236,7 @@ func TestOrderPreviewRejectsMaxNotional(t *testing.T) {
 		Quantity:   6,
 		LimitPrice: &limit,
 	})
-	var bad *badRequestError
+	var bad *rpc.BadRequest
 	if !errors.As(err, &bad) || !strings.Contains(err.Error(), "exceeds the order cap in force 500 USD") {
 		t.Fatalf("previewOrder err = %v, want an order-cap bad request", err)
 	}

@@ -21,12 +21,12 @@ func TestChainFetchRefusesWidthAboveTheLineCap(t *testing.T) {
 		`{"symbol":"SYNA","expiry":"2030-01-18","width":5,"center_strike":-90}`,
 	} {
 		_, err := s.handleChainFetch(t.Context(), &rpc.Request{ID: "t", Method: rpc.MethodChainFetch, Params: json.RawMessage(params)})
-		if _, bad := errors.AsType[*badRequestError](err); !bad {
+		if _, bad := errors.AsType[*rpc.BadRequest](err); !bad {
 			t.Fatalf("%s: err %v, want a bad request", params, err)
 		}
 	}
 	_, err := s.handleChainFetch(t.Context(), &rpc.Request{ID: "t", Method: rpc.MethodChainFetch, Params: json.RawMessage(fmt.Sprintf(`{"symbol":"SYNA","expiry":"2030-01-18","width":%d,"center_strike":90}`, optionchain.MaxWidth))})
-	if _, bad := errors.AsType[*badRequestError](err); bad || err == nil {
+	if _, bad := errors.AsType[*rpc.BadRequest](err); bad || err == nil {
 		t.Fatalf("width %d refused or served without a broker: %v", optionchain.MaxWidth, err)
 	}
 }

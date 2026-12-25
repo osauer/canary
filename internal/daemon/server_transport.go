@@ -288,7 +288,7 @@ func failureOf(err error) *rpc.Error {
 }
 
 func classifyError(err error) (string, string) {
-	var bad *badRequestError
+	var bad *rpc.BadRequest
 	var settingsConflict *rpc.Error
 	var contractTimeout *optionchain.ContractTimeoutError
 	var mdAbsent *ibkrlib.MarketDataAbsenceError

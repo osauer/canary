@@ -632,7 +632,7 @@ func TestMarketHistoryRefusesAnExchangeInTheSymbol(t *testing.T) {
 	for _, symbol := range []string{"SPX CBOE", "NDX NASDAQ", "SPX\tCBOE", "SPX  CBOE"} {
 		raw, _ := json.Marshal(rpc.MarketHistoryParams{Contract: rpc.ContractParams{Symbol: symbol, SecType: "IND", Exchange: "CBOE", Currency: "USD"}, Range: "1D"})
 		_, err := s.handleMarketHistory(t.Context(), &rpc.Request{Params: raw})
-		if _, ok := errors.AsType[*badRequestError](err); !ok {
+		if _, ok := errors.AsType[*rpc.BadRequest](err); !ok {
 			t.Fatalf("%q must be a bad request, got %v", symbol, err)
 		}
 	}

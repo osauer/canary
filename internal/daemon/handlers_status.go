@@ -681,11 +681,7 @@ func classifyBreadthState(snapshotExists, active, coverageShort bool) rpc.Breadt
 
 // errBadRequest tags a typed error so dispatch can map it to CodeBadRequest
 // instead of falling through to the catch-all internal classification.
-type badRequestError struct{ msg string }
-
-func (e *badRequestError) Error() string { return e.msg }
-
-func errBadRequest(msg string) error { return &badRequestError{msg: msg} }
+func errBadRequest(msg string) error { return &rpc.BadRequest{Message: msg} }
 
 // decodeFor decodes a request's params into the request type method m declares
 // and tags a failure as a bad request. Empty params leave dst at its zero value.
