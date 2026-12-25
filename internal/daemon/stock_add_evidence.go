@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
-	"github.com/osauer/canary/v5/internal/daemon/rulefacts"
+	"github.com/osauer/canary/v5/internal/daemon/ruledata"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -227,8 +227,8 @@ func (s *Server) stockAddReadCommitments(ctx context.Context, r *stockAddReads, 
 func (s *Server) stockAddReadRules(ctx context.Context, r *stockAddReads, contract rpc.ContractParams) (risk.StockAddInput, error) {
 	p, pol, acct, pos, base, now := r.p, r.rulebook, r.acct, r.pos, r.base, r.now
 	input := risk.StockAddInput{Policy: r.riskPolicy.policy.PositionAdd, Manual: p.Quantity > 0, Symbol: contract.Symbol, ConID: contract.ConID, Price: p.LimitPrice, FX: r.basePerUnit, Requested: p.Quantity, FreeCash: r.cash.Spendable, Cash: r.cash, PendingCostBase: r.committedBase, Rulebook: pol,
-		Rules: risk.RuleInputs{AsOf: now, BaseCurrency: base, Positions: risk.SourceState{Healthy: true}, Account: risk.SourceState{Healthy: true}, NLVBase: new(acct.NetLiquidation), RiskCapital: s.rulebookRiskCapital(acct, nil, base, now), Names: rulefacts.Names(pos, pol, base)}}
-	input.Rules.NonBaseNLVBase, input.Rules.NonBaseCurrencies = rulefacts.NonBaseExposure(acct, pos)
+		Rules: risk.RuleInputs{AsOf: now, BaseCurrency: base, Positions: risk.SourceState{Healthy: true}, Account: risk.SourceState{Healthy: true}, NLVBase: new(acct.NetLiquidation), RiskCapital: s.rulebookRiskCapital(acct, nil, base, now), Names: ruledata.Names(pos, pol, base)}}
+	input.Rules.NonBaseNLVBase, input.Rules.NonBaseCurrencies = ruledata.NonBaseExposure(acct, pos)
 	input.Rules.ExcessLiquidityBase, input.Rules.LookAheadExcessLiquidityBase, input.Rules.InitialMarginBase, input.Rules.MaintenanceMarginBase = rulebookMarginInputs(acct, r.acctAuthority)
 	if input.Rules.ExcessLiquidityBase != nil {
 		input.Rules.ExcessLiquidityBase = new(*input.Rules.ExcessLiquidityBase - r.committedBase)
@@ -268,6 +268,6 @@ func (s *Server) stockAddReadRules(ctx context.Context, r *stockAddReads, contra
 	if e := input.Rules.Earnings[contract.Symbol]; e.TerminalNonReporting {
 		return risk.StockAddInput{}, fmt.Errorf("this instrument is terminal and cannot receive new investment")
 	}
-	input.Rules.Names = rulefacts.EconomicNames(input.Rules.Names, input.Rules.Earnings)
+	input.Rules.Names = ruledata.EconomicNames(input.Rules.Names, input.Rules.Earnings)
 	return input, nil
 }

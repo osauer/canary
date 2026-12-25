@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
-	"github.com/osauer/canary/v5/internal/daemon/rulefacts"
+	"github.com/osauer/canary/v5/internal/daemon/ruledata"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -122,7 +122,7 @@ func (s *Server) attachRulebookLiquidity(ctx context.Context, names []risk.NameI
 	var missing []rulebookLiquidityTarget
 	for i := range names {
 		sym := strings.ToUpper(strings.TrimSpace(names[i].Symbol))
-		if secType, index := rulefacts.IndexSecurityType(sym); index && secType == rpc.SecTypeIndex {
+		if secType, index := ruledata.IndexSecurityType(sym); index && secType == rpc.SecTypeIndex {
 			continue
 		}
 		target := rulebookLiquidityTarget{symbol: sym, currency: "USD"}
@@ -239,7 +239,7 @@ func (s *Server) rulebookRiskCapital(acct *rpc.AccountResult, acctErr error, bas
 		return &risk.RiskCapitalInput{Missing: "the risk constitution in risk-policy.toml (none is loaded)"}
 	}
 	authority := s.acceptedRiskPolicy(now)
-	return rulefacts.RiskCapital(authority.policy, baseCcy, func() *rpc.CapitalStateReport {
+	return ruledata.RiskCapital(authority.policy, baseCcy, func() *rpc.CapitalStateReport {
 		res := s.policyResultForEvaluation(acct, acctErr, authority, now)
 		if res == nil {
 			return nil

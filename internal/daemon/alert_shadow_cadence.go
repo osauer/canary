@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
-	"github.com/osauer/canary/v5/internal/daemon/ruleresult"
+	"github.com/osauer/canary/v5/internal/daemon/ruledata"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -237,7 +237,7 @@ func (s *Server) observeRulebookAlertShadowHeartbeatWithReadContext(ctx context.
 		// A Connector may appear while an unbound evaluation is in flight. Even
 		// if that read happens to look complete, it has no before/after session
 		// frontier and therefore cannot recover an episode.
-		unavailable := ruleresult.Clone(result)
+		unavailable := ruledata.Clone(result)
 		if unavailable.Status == "ok" {
 			unavailable.Status = "degraded"
 		}
@@ -245,7 +245,7 @@ func (s *Server) observeRulebookAlertShadowHeartbeatWithReadContext(ctx context.
 		return
 	}
 	if !binding.brokerCaptured {
-		unavailable := ruleresult.Clone(result)
+		unavailable := ruledata.Clone(result)
 		unavailable.Status = "degraded"
 		unavailable.Rules = nil
 		s.observeRulebookAlertShadow(ctx, unavailable, scope)

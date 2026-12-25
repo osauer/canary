@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/rulefacts"
+	"github.com/osauer/canary/v5/internal/daemon/ruledata"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -84,22 +84,22 @@ func TestRulebookRiskCapitalNamesTheMissingNumber(t *testing.T) {
 	}
 	effective := 20000.0
 	report := func() *rpc.CapitalStateReport { return &rpc.CapitalStateReport{EffectiveRiskCapitalBase: &effective} }
-	if got := rulefacts.RiskCapital(nil, "EUR", report); !strings.Contains(got.Missing, "no constitution is loaded") {
+	if got := ruledata.RiskCapital(nil, "EUR", report); !strings.Contains(got.Missing, "no constitution is loaded") {
 		t.Fatalf("absent constitution = %+v", got)
 	}
 	c := approvedTestConstitution()
 	c.Capital.DeclaredRiskCapital = nil
-	if got := rulefacts.RiskCapital(c, "EUR", report); got.EffectiveBase != nil || got.Missing != "capital.declared_risk_capital in risk-policy.toml" {
+	if got := ruledata.RiskCapital(c, "EUR", report); got.EffectiveBase != nil || got.Missing != "capital.declared_risk_capital in risk-policy.toml" {
 		t.Fatalf("missing declared capital = %+v", got)
 	}
 	c = approvedTestConstitution()
-	if got := rulefacts.RiskCapital(c, "USD", report); !strings.Contains(got.Missing, "declares EUR") {
+	if got := ruledata.RiskCapital(c, "USD", report); !strings.Contains(got.Missing, "declares EUR") {
 		t.Fatalf("currency mismatch = %+v", got)
 	}
-	if got := rulefacts.RiskCapital(c, "EUR", func() *rpc.CapitalStateReport { return &rpc.CapitalStateReport{} }); !strings.Contains(got.Missing, "equity observation") {
+	if got := ruledata.RiskCapital(c, "EUR", func() *rpc.CapitalStateReport { return &rpc.CapitalStateReport{} }); !strings.Contains(got.Missing, "equity observation") {
 		t.Fatalf("no equity observation = %+v", got)
 	}
-	if got := rulefacts.RiskCapital(c, "EUR", report); got.EffectiveBase == nil || *got.EffectiveBase != 20000 {
+	if got := ruledata.RiskCapital(c, "EUR", report); got.EffectiveBase == nil || *got.EffectiveBase != 20000 {
 		t.Fatalf("complete input = %+v", got)
 	}
 }

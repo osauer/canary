@@ -60,11 +60,9 @@ regimequality -> regimecore 1
 riskcapital -> corestore 1
 riskcapital -> pkg/ibkr 1
 riskcapital -> stateio 1
-rulefacts -> bookdelta 1
-rulefacts -> earnings 1
-ruleresult -> bookdelta 1
-ruleresult -> earnings 1
-ruleresult -> pkg/ibkr 1
+ruledata -> bookdelta 1
+ruledata -> earnings 1
+ruledata -> pkg/ibkr 1
 stateio -> corestore 1
 
 [doc]

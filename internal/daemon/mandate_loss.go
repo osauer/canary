@@ -45,7 +45,7 @@ type mandateArmedStop struct {
 }
 
 // mandateOptionPremiumInput maps an option row to the rulebook's leg for
-// the premium at risk, as rulefacts.Names does: the base value, substituted
+// the premium at risk, as ruledata.Names does: the base value, substituted
 // (and so unmeasurable) without an exchange rate, and the price paid, which
 // IBKR reports multiplier-inclusive per contract.
 func mandateOptionPremiumInput(row rpc.PositionView, base string) risk.LegInput {

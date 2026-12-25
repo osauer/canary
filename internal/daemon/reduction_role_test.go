@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/rulefacts"
+	"github.com/osauer/canary/v5/internal/daemon/ruledata"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -40,7 +40,7 @@ func TestReductionUsesRulebookIndexPutClassification(t *testing.T) {
 				stockQuantity = 10000
 			}
 			pos := reductionRoleBook(stockQuantity)
-			in := risk.RuleInputs{BaseCurrency: "USD", NLVBase: new(100000.0), Positions: risk.SourceState{Healthy: true}, Account: risk.SourceState{Healthy: true}, Names: rulefacts.Names(pos, pol, "USD")}
+			in := risk.RuleInputs{BaseCurrency: "USD", NLVBase: new(100000.0), Positions: risk.SourceState{Healthy: true}, Account: risk.SourceState{Healthy: true}, Names: ruledata.Names(pos, pol, "USD")}
 			evaluation := risk.EvaluateRulebook(in, pol)
 			var premium risk.RuleRow
 			for _, row := range evaluation.Rows {
