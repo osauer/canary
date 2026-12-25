@@ -12,6 +12,7 @@ import (
 	brokerOpenD "github.com/osauer/canary/v5/internal/broker/opend"
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v5/internal/daemon/charthistory"
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/fxcontrib"
@@ -485,7 +486,7 @@ type marketCacheRuntime struct {
 	marketRead marketReadCache
 	dataHealth dataHealthState
 	// charts is what chart history remembers between reads.
-	charts marketDataCache
+	charts charthistory.Cache
 	// marketLoopWG joins the background readers of market data.
 	marketLoopWG  sync.WaitGroup
 	lendingMarket lendingMarketCache

@@ -18,9 +18,9 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
+	"github.com/osauer/canary/v5/internal/daemon/charthistory"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
-	"github.com/osauer/canary/v5/internal/daemon/markettape"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -190,7 +190,7 @@ func (s *Server) replayHistoryHeld(ctx context.Context, underlying edgecore.Exit
 		}
 		read.sources = append(read.sources, src)
 	}
-	saved, identityErr := s.charts().retainedHistory(ctx, read.params)
+	saved, identityErr := s.charts().Retained(ctx, read.params)
 	if identityErr != nil {
 		read.note = edgecore.ExitReplayHistoryNote{Reason: rpc.EdgeReplayHistoryInstrumentUnavailable, Detail: identityErr.Error()}
 	} else if saved != nil {
@@ -236,7 +236,7 @@ func (s *Server) startReplayFetch(ctx context.Context, read *replayRead) *replay
 	}
 	f := &replayFetch{done: make(chan struct{})}
 	st.inflight[key] = f
-	fetch := s.charts().marketHistoryRequest
+	fetch := s.charts().Request
 	if s.testSeams.replayHistoryFetchForTest != nil {
 		fetch = s.testSeams.replayHistoryFetchForTest
 	}
@@ -276,7 +276,7 @@ func (s *Server) replayHistoryFinish(ctx, wait context.Context, read *replayRead
 			switch {
 			case err != nil && errors.Is(err, ibkrlib.ErrIBKRUnavailable):
 				note = edgecore.ExitReplayHistoryNote{Reason: rpc.EdgeReplayHistoryGatewayOffline, Detail: replayHeldText(merged)}
-			case err != nil && (marketHistoryVerdict(err) || errors.Is(err, ibkrlib.ErrNoListing)):
+			case err != nil && (charthistory.IsRefusal(err) || errors.Is(err, ibkrlib.ErrNoListing)):
 				note = edgecore.ExitReplayHistoryNote{Reason: rpc.EdgeReplayHistoryInstrumentUnavailable, Detail: briefview.ErrorText(err)}
 			case err != nil:
 				note = edgecore.ExitReplayHistoryNote{Reason: rpc.EdgeReplayHistoryReadFailed, Detail: briefview.ErrorText(err)}
@@ -312,7 +312,7 @@ func replayHistorySourceOf(result rpc.MarketHistoryResult) replaySource {
 		return src
 	}
 	for _, point := range result.Points {
-		if !markettape.IsFinitePrice(point.Value) || point.At.IsZero() {
+		if !charthistory.IsFinitePrice(point.Value) || point.At.IsZero() {
 			continue
 		}
 		y, m, d := point.At.UTC().Date()
@@ -371,7 +371,7 @@ func (s *Server) loadReplayHistory(ctx context.Context, contract rpc.ContractPar
 	src.asOf = saved.AsOf
 	for _, bar := range saved.Bars {
 		at, err := time.Parse(time.DateOnly, bar.Day)
-		if err != nil || !markettape.IsFinitePrice(bar.Close) {
+		if err != nil || !charthistory.IsFinitePrice(bar.Close) {
 			continue
 		}
 		src.bars[bar.Day] = edgecore.UnderlyingBar{Day: at, Close: bar.Close, High: bar.High, Low: bar.Low}

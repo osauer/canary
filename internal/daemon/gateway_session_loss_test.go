@@ -441,7 +441,7 @@ func TestHistoryReadInSessionGapJoinsIncident(t *testing.T) {
 		t.Fatalf("a read cut by the session loss is a broker outage: %v", err)
 	}
 	saved := s.now()
-	s.charts().logMarketHistoryFallback(p, saved, err)
+	s.charts().LogFallback(p, saved, err)
 	reconnectForTest(t, s)
 
 	logged := settledLog(out, mark)

@@ -44,6 +44,9 @@ cashplan -> pkg/ibkr 1
 cashplan -> policyfiles 1
 cashplan -> reconcile 1
 cashplan -> stateio 1
+charthistory -> corestore 1
+charthistory -> pkg/ibkr 1
+charthistory -> quotes 1
 coreupgrade -> corestore 1
 coreupgrade -> stateio 1
 dailybars -> briefview 1
@@ -87,9 +90,9 @@ leveling -> policyfiles 1
 leveling -> stateio 1
 mandatebook -> bookdelta 1
 mandatebook -> briefview 1
+mandatebook -> charthistory 1
 mandatebook -> corestore 1
 mandatebook -> holdings 1
-mandatebook -> markettape 1
 mandatebook -> pkg/ibkr 1
 mandatebook -> riskcapital 1
 mandatebook -> ruledata 1
@@ -102,6 +105,7 @@ marketevents -> regimecore 1
 marketevents -> stateio 1
 marketlines -> ibkrpoll 1
 marketlines -> pkg/ibkr 1
+markettape -> charthistory 1
 markettape -> corestore 1
 optionchain -> gammastore 1
 optionchain -> ibkrpoll 1
@@ -174,9 +178,6 @@ index_hedge_order.go 348
 lending_market.go 176
 mandate_options_gate.go 258
 mandate_verdict.go 384
-market_data.go 195
-market_history_refresh.go 234
-market_history_store.go 697
 market_read.go 476
 market_read_held.go 171
 market_tape.go 294
@@ -274,7 +275,7 @@ simulation.go 1
 [surface]
 
 [total]
-lines that need nothing of Server 41255
+lines that need nothing of Server 39999
 methods of Server and functions that take it 1726
 
 [lock]
@@ -446,6 +447,8 @@ cashSweepBonds.mu -> bondfacts.YieldRecords.mu 1
 cashSweepBonds.mu -> corestore.Store.healthMu 1
 cashplan.FeeMemory.mu -> corestore.Store.healthMu 1
 cashplan.FeeMemory.mu -> corestore.Store.writeMu 1
+charthistory.Cache.storeMu -> corestore.Store.healthMu 1
+charthistory.Cache.storeMu -> corestore.Store.writeMu 1
 coreTargetStore.mu -> corestore.Store.healthMu 1
 coreTargetStore.mu -> corestore.Store.writeMu 1
 corestore.Store.writeMu -> corestore.Store.healthMu 1
@@ -496,8 +499,6 @@ mandateStatusClock.mu -> corestore.Store.writeMu 1
 mandateStatusClock.mu -> riskcapital.Store.mu 1
 mandatebook.CloseStore.mu -> corestore.Store.healthMu 1
 mandatebook.CloseStore.mu -> corestore.Store.writeMu 1
-marketDataCache.storeMu -> corestore.Store.healthMu 1
-marketDataCache.storeMu -> corestore.Store.writeMu 1
 marketevents.Cache.borrowFeeFallbackMu -> corestore.Store.healthMu 1
 marketevents.Cache.borrowFeeFallbackMu -> corestore.Store.writeMu 1
 marketevents.Cache.borrowFeeFallbackMu -> marketevents.Cache.mu 1

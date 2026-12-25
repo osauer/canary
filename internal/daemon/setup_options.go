@@ -14,6 +14,7 @@ import (
 	"time"
 
 	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
+	"github.com/osauer/canary/v5/internal/daemon/charthistory"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/optionchain"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
@@ -62,7 +63,7 @@ func (s *Server) handleSetupOptions(ctx context.Context, req *rpc.Request) (*rpc
 		return nil, err
 	}
 	u := brokerIBKR.Contract(resolved)
-	if u.ConID != p.Underlying.ConID || u.Symbol != p.Underlying.Symbol || u.SecType != "STK" || u.Currency != "USD" || u.Exchange != "SMART" || !usChartCalendar(rpc.ContractParams{SecType: u.SecType, Currency: u.Currency, Exchange: u.Exchange, PrimaryExch: u.PrimaryExch}) {
+	if u.ConID != p.Underlying.ConID || u.Symbol != p.Underlying.Symbol || u.SecType != "STK" || u.Currency != "USD" || u.Exchange != "SMART" || !charthistory.USCalendar(rpc.ContractParams{SecType: u.SecType, Currency: u.Currency, Exchange: u.Exchange, PrimaryExch: u.PrimaryExch}) {
 		return nil, errBadRequest("unsupported or mismatched underlying")
 	}
 	out := &rpc.SetupOptionsResult{Version: 1, Underlying: setupOptionContract(u), Expiry: p.Expiry, Expiries: []rpc.SetupOptionExpiry{}, Calls: []rpc.SetupOptionCall{}}

@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/charthistory"
 	"github.com/osauer/canary/v5/internal/daemon/lendingmarket"
 	"github.com/osauer/canary/v5/internal/daemon/marketevents"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -45,7 +46,7 @@ type lendingMarketEntry struct {
 	fullHistoryAt  time.Time
 	// verdict is the broker's answer that it does not know this contract. The
 	// worker stops asking while it holds; see refreshLendingMarketOnce.
-	verdict *marketHistoryDefinitionMiss
+	verdict *charthistory.Refusal
 }
 type lendingMarketCache struct {
 	mu            sync.Mutex
@@ -301,12 +302,12 @@ type lendingMarketReader func(context.Context, lendingMarketEntry) (rpc.LendingM
 // five minutes (about 200 lines an hour). A verdict on a conID
 // holds for lendingContractVerdictMemory across sessions and restarts; one on
 // a contract without a conID holds for the broker session and at least
-// marketHistoryDefinitionMissFloor.
+// charthistory.RefusalFloor.
 func (s *Server) refreshLendingMarketOnce(ctx context.Context, read lendingMarketReader) {
 	s.loadLendingContractVerdicts()
 	now := s.now().UTC()
 	cache := &s.marketCaches.lendingMarket
-	waiting := s.charts().marketHistoryWaiting(now)
+	waiting := s.charts().Waiting(now)
 	lastDay := lendingmarket.CompletedSession(now)
 	cache.mu.Lock()
 	cache.historyHeld = waiting && now.Sub(cache.historyAt) < lendingHistoryYield
@@ -319,10 +320,10 @@ func (s *Server) refreshLendingMarketOnce(ctx context.Context, read lendingMarke
 	if symbol == "" {
 		return
 	}
-	if disowned || selected.verdict != nil && selected.verdict.holds(now) {
+	if disowned || selected.verdict != nil && selected.verdict.Holds(now) {
 		cache.mu.Lock()
 		if current, ok := cache.entries[symbol]; ok && current.contract == selected.contract {
-			current.retry = now.Add(marketHistoryDefinitionMissFloor)
+			current.retry = now.Add(charthistory.RefusalFloor)
 			if disowned {
 				current.retry = verdictUntil
 			}
@@ -340,11 +341,11 @@ func (s *Server) refreshLendingMarketOnce(ctx context.Context, read lendingMarke
 	readCtx, cancel := context.WithTimeout(readCtx, 35*time.Second)
 	row, daily, historyErr := read(readCtx, selected)
 	cancel()
-	var verdict *marketHistoryDefinitionMiss
+	var verdict *charthistory.Refusal
 	if lendingContractVerdict(historyErr) {
-		verdict = new(s.charts().newMarketHistoryDefinitionMiss(s.now().UTC()))
+		verdict = new(s.charts().NewRefusal(s.now().UTC()))
 		if row.Price == nil {
-			row = lendingContractUnknown(selected.contract, verdict.At, verdict.At.Add(marketHistoryDefinitionMissFloor))
+			row = lendingContractUnknown(selected.contract, verdict.At, verdict.At.Add(charthistory.RefusalFloor))
 		}
 	}
 	cache.mu.Lock()
@@ -366,7 +367,7 @@ func (s *Server) refreshLendingMarketOnce(ctx context.Context, read lendingMarke
 		}
 		current.verdict = verdict
 		if verdict != nil {
-			current.retry = verdict.At.Add(marketHistoryDefinitionMissFloor)
+			current.retry = verdict.At.Add(charthistory.RefusalFloor)
 		}
 		cache.entries[symbol] = current
 	}
@@ -385,7 +386,7 @@ func (s *Server) refreshLendingMarketOnce(ctx context.Context, read lendingMarke
 // inactive symbol for the exact conID, or the historical service's "Unknown
 // contract" (code 162) for one that did resolve.
 func lendingContractVerdict(err error) bool {
-	if marketHistoryVerdict(err) {
+	if charthistory.IsRefusal(err) {
 		return true
 	}
 	hErr, ok := errors.AsType[*ibkrlib.HistoricalRequestError](err)
@@ -419,7 +420,7 @@ func resolveLendingMarketIdentity(ctx context.Context, source rpc.ContractParams
 		return source, errors.New("exact stock identity unavailable")
 	}
 	out := rpc.ContractParams{Symbol: r.Symbol, ConID: r.ConID, SecType: r.SecType, Currency: r.Currency, Exchange: r.Exchange, PrimaryExch: r.PrimaryExch, LocalSymbol: r.LocalSymbol, TradingClass: r.TradingClass}
-	if !usChartCalendar(out) {
+	if !charthistory.USCalendar(out) {
 		return source, errors.New("unsupported stock calendar")
 	}
 	return out, nil
@@ -453,7 +454,7 @@ func (s *Server) readLendingMarketContext(ctx context.Context, e lendingMarketEn
 			readCtx, cancel = context.WithTimeout(ctx, 8*time.Second)
 		}
 		var h *rpc.MarketHistoryResult
-		h, historyErr = s.charts().marketHistoryRequest(readCtx, rpc.MarketHistoryParams{Contract: c, Range: rangeName})
+		h, historyErr = s.charts().Request(readCtx, rpc.MarketHistoryParams{Contract: c, Range: rangeName})
 		cancel()
 		fresh := lendingmarket.Project(c, h, nil, s.now().UTC())
 		daily = lendingmarket.RetainCompletedPrice(daily, fresh, lendingmarket.CompletedSession(s.now().UTC()))

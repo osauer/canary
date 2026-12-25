@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/breadth/spx"
+	"github.com/osauer/canary/v5/internal/daemon/charthistory"
 	"github.com/osauer/canary/v5/internal/daemon/markettape"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -110,7 +111,7 @@ func (s *Server) enrichMarketTape(ctx context.Context, result *rpc.MarketTapeRes
 		}
 		if exists && day.Latest.Session.Leaders != nil && day.Latest.Session.Leaders.Method == tapeLeaderMethod {
 			for _, m := range day.Latest.Session.Leaders.Members {
-				if _, ok := bases[m.Symbol]; !ok && m.BaseClose != nil && markettape.IsFinitePrice(*m.BaseClose) {
+				if _, ok := bases[m.Symbol]; !ok && m.BaseClose != nil && charthistory.IsFinitePrice(*m.BaseClose) {
 					bases[m.Symbol] = *m.BaseClose
 				}
 			}
@@ -204,7 +205,7 @@ func buildTapeLeaders(points map[string]map[string]rpc.MarketHistoryPoint, bases
 		p := points[m.symbol]
 		weight := m.weight / total
 		member := rpc.MarketTapeLeader{Symbol: m.symbol, Company: spx.CompanyRepresentative(m.symbol), Representative: spx.CompanyRepresentative(m.symbol) == m.symbol, WeightPct: 100 * weight, Price: tapePriceRow(p, calendar, start, i, true), Average50: tapeAverage50(p, calendar, i)}
-		if base, ok := bases[m.symbol]; ok && markettape.IsFinitePrice(base) {
+		if base, ok := bases[m.symbol]; ok && charthistory.IsFinitePrice(base) {
 			member.BaseClose = new(base)
 			if member.Price != nil {
 				level += 100 * weight * member.Price.Close / base
@@ -248,12 +249,12 @@ func buildTapeLeaders(points map[string]map[string]rpc.MarketHistoryPoint, bases
 		}
 		out.Members = append(out.Members, member)
 	}
-	if levelN == len(tapeLeaderWeights) && markettape.IsFinitePrice(level) {
+	if levelN == len(tapeLeaderWeights) && charthistory.IsFinitePrice(level) {
 		out.Price = &rpc.MarketTapePrice{Close: level}
-		if previousN == levelN && markettape.IsFinitePrice(previous) {
+		if previousN == levelN && charthistory.IsFinitePrice(previous) {
 			out.Price.ChangePct = tapeFinite(100 * (level/previous - 1))
 		}
-		if baseN == levelN && markettape.IsFinitePrice(windowBase) {
+		if baseN == levelN && charthistory.IsFinitePrice(windowBase) {
 			out.Price.WindowChangePct = tapeFinite(100 * (level/windowBase - 1))
 		}
 		if out.VolumeCoverage == levelN {

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/charthistory"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/markettape"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -256,7 +257,7 @@ func TestMarketTapeCollectorBoundsRequestsAndKeepsFailureVisible(t *testing.T) {
 	s := &Server{}
 	read := func(ctx context.Context) (*rpc.MarketTapeResult, error) {
 		deadline, ok := ctx.Deadline()
-		if !ok || time.Until(deadline) > marketHistoryRefreshWindow || time.Until(deadline) < 3*time.Minute || ibkrlib.RequestPriorityFrom(ctx) != ibkrlib.PriorityBackground {
+		if !ok || time.Until(deadline) > charthistory.RefreshWindow || time.Until(deadline) < 3*time.Minute || ibkrlib.RequestPriorityFrom(ctx) != ibkrlib.PriorityBackground {
 			t.Fatal("unbounded collection or interactive priority")
 		}
 		if !s.marketCaches.marketTapeCollecting.Load() {

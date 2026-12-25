@@ -28,7 +28,7 @@ func TestDataHealthInstrumentAbsenceDoesNotCreateOrDegradeSource(t *testing.T) {
 		contract := rpc.ContractParams{Symbol: fmt.Sprintf("SYNTHETIC_INACTIVE_%d", i)}
 		s.observeQuoteHealth(contract, nil, ibkr.ErrSymbolInactive, nil, broker.SessionBinding{})
 		s.observeQuoteHealth(contract, nil, nil, nil, broker.SessionBinding{})
-		s.charts().rememberMarketHistory(rpc.MarketHistoryParams{Contract: rpc.ContractParams{Symbol: contract.Symbol, SecType: "STK", Exchange: "SMART", Currency: "USD"}, Range: "1Y"})
+		s.charts().Follow(rpc.MarketHistoryParams{Contract: rpc.ContractParams{Symbol: contract.Symbol, SecType: "STK", Exchange: "SMART", Currency: "USD"}, Range: "1Y"})
 	}
 	if after := s.feedDataHealth(quoteSourceID, now); !reflect.DeepEqual(before, after) || after.State != "current" {
 		t.Fatalf("instrument absence changed source: %+v", after)
@@ -46,7 +46,7 @@ func TestDataHealthInstrumentAbsenceDoesNotCreateOrDegradeSource(t *testing.T) {
 	if strings.Contains(string(raw), "SYNTHETIC_") {
 		t.Fatal("instrument identity escaped into health report")
 	}
-	if !s.charts().marketHistoryWaiting(now) {
+	if !s.charts().Waiting(now) {
 		t.Fatal("source fix removed the actual chart owner's interests")
 	}
 }

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package charthistory
 
 import (
 	"context"
@@ -17,81 +17,47 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/osauer/canary/v5/internal/daemon/markettape"
+	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
-// Durable display history: market.history serves a saved price series
-// before it needs an IBKR connection. The daemon owns acquisition,
-// persistence and coverage; CLI, MCP and Desk only read. The cache holds
-// public market data and grants no account, valuation, decision or
-// broker-write authority.
-//
-//   - Storage: one market_chart_history.current.v1 document per normalised
-//     request contract and interval; resolved contract, pricing basis,
-//     regular-hours convention and timestamp kind are checked before a merge.
-//     Retention is five years plus one boundary day for daily data and twenty
-//     observed venue dates for intraday data. Caps (corestore): 8,000 points
-//     and 2 MiB per document, 750 documents, 512 MiB in total; only the
-//     oldest-updated chart documents are evicted, and a reader then re-reads
-//     through the bounded history request. A cache miss is never a missing
-//     measurement.
-//   - Refresh: tail reads overlap three calendar days; a full read runs every
-//     seven days or when an older daily overlap changed. A full read refuses a
-//     response that lacks a recorded session older than two days, so a thin
-//     response cannot erase history; futures may lack up to a tenth of the
-//     traded sessions if the latest five are present (IBKR serves dated
-//     contracts patchily, about a year back). A changed older overlap is
-//     withheld until a full read succeeds, and a missing prefix is never
-//     satisfied by a tail. At most 64 series are followed; a new one replaces
-//     the least recently asked and the log names it. Connector pacing and the
-//     two-request limit stay binding; the worker is joined before the store
-//     closes.
-//   - Selection: a 1D read whose newest bar precedes the selected day is
-//     labelled the previous window until the day's first bar arrives (closed
-//     venues, delayed feed). refresh_due means the record is behind and the
-//     worker has had a whole cycle (thirty seconds plus four minutes); a
-//     record inside its cycle or awaiting only its weekly full read is not
-//     due. Unrecognised venues are never claimed calendar-complete, a daily
-//     read is not certified final settlement, reading changes no evidence
-//     clock, a cached record is returned when a refresh fails, and an uncached
-//     request stays explicitly unavailable.
-
 // Chart retention is independent of freshness. Failed acquisition never
 // overwrites a successful document or advances its observed clock.
 // FullReadAt is when a read last replaced everything the series can re-read;
-// see mergeMarketHistory. It schedules reconciliation, never freshness.
-type storedMarketHistory struct {
+// see merge. It schedules reconciliation, never freshness.
+type record struct {
 	Version    int                     `json:"version"`
 	Identity   string                  `json:"identity"`
 	FullReadAt time.Time               `json:"full_read_at"`
 	Result     rpc.MarketHistoryResult `json:"result"`
 }
 
-func (h chartReader) marketHistoryIdentity(p rpc.MarketHistoryParams) (string, rpc.MarketHistoryParams, error) {
-	_, interval, err := marketHistoryWindow(p.Range, time.Now())
+// Identity is the key a series is stored under and the request as the broker
+// understands it, or the refusal of a request that names no series.
+func (h Reader) Identity(p rpc.MarketHistoryParams) (string, rpc.MarketHistoryParams, error) {
+	_, interval, err := Window(p.Range, time.Now())
 	if err != nil {
 		return "", p, err
 	}
-	if isOptionQuoteContract(p.Contract) {
-		return "", p, errBadRequest("option history is not supplied")
+	if quotes.NamesOption(p.Contract) {
+		return "", p, &rpc.BadRequest{Message: "option history is not supplied"}
 	}
 	_, contract, _, err := h.Route(p.Contract)
 	if err != nil {
 		return "", p, err
 	}
-	if strings.ContainsFunc(contract.Symbol, unicode.IsSpace) && !historyShareClassSymbol.MatchString(contract.Symbol) {
-		return "", p, errBadRequest("contract.symbol must be one symbol; pass the exchange in contract.exchange")
+	if strings.ContainsFunc(contract.Symbol, unicode.IsSpace) && !shareClassSymbol.MatchString(contract.Symbol) {
+		return "", p, &rpc.BadRequest{Message: "contract.symbol must be one symbol; pass the exchange in contract.exchange"}
 	}
 	switch contract.SecType {
 	case "STK", "IND", "CASH", "FUT":
 	default:
-		return "", p, errBadRequest("unsupported history security type")
+		return "", p, &rpc.BadRequest{Message: "unsupported history security type"}
 	}
 	if contract.SecType == "FUT" && (contract.ConID <= 0 || contract.Expiry == "") {
-		return "", p, errBadRequest("history requires an exact dated futures contract")
+		return "", p, &rpc.BadRequest{Message: "history requires an exact dated futures contract"}
 	}
 	p.Contract = contract
 	b, _ := json.Marshal(struct {
@@ -103,12 +69,12 @@ func (h chartReader) marketHistoryIdentity(p rpc.MarketHistoryParams) (string, r
 	return hex.EncodeToString(hash[:]), p, nil
 }
 
-// historyShareClassSymbol is the one symbol form with a space IBKR defines:
+// shareClassSymbol is the one symbol form with a space IBKR defines:
 // a share class, as in "BRK B". "SPX CBOE" put an exchange in the symbol; no
 // contract matched it, and the refresh worker retried it for a day.
-var historyShareClassSymbol = regexp.MustCompile(`^\S+ [A-Z]$`)
+var shareClassSymbol = regexp.MustCompile(`^\S+ [A-Z]$`)
 
-func (h chartReader) loadMarketHistory(ctx context.Context, key string) (*storedMarketHistory, time.Time, error) {
+func (h Reader) load(ctx context.Context, key string) (*record, time.Time, error) {
 	if h.Store == nil {
 		return nil, time.Time{}, nil
 	}
@@ -116,20 +82,20 @@ func (h chartReader) loadMarketHistory(ctx context.Context, key string) (*stored
 	if err != nil || !ok {
 		return nil, time.Time{}, err
 	}
-	var saved storedMarketHistory
+	var saved record
 	if err := json.Unmarshal(doc.JSON, &saved); err != nil {
 		return nil, time.Time{}, err
 	}
-	if saved.Version != 1 || saved.Identity != key || h.validStoredHistory(saved.Result) != nil {
+	if saved.Version != 1 || saved.Identity != key || h.validate(saved.Result) != nil {
 		return nil, time.Time{}, errors.New("invalid retained chart history")
 	}
 	return &saved, doc.UpdatedAt, nil
 }
 
-// validStoredHistory holds a series to an exact identity: a contract id on IBKR.
+// validate holds a series to an exact identity: a contract id on IBKR.
 // OpenD has none, and its code stands in the normalised symbol and venue the
 // record's key is built from.
-func (h chartReader) validStoredHistory(r rpc.MarketHistoryResult) error {
+func (h Reader) validate(r rpc.MarketHistoryResult) error {
 	if (r.Contract.ConID <= 0 && h.ContractIDs) || r.Contract.Currency == "" || r.AsOf.IsZero() || r.RequestedStart.IsZero() || r.End.After(r.AsOf.Add(time.Minute)) || len(r.Points) == 0 || len(r.Points) > 8000 {
 		return errors.New("chart identity, observation or size invalid")
 	}
@@ -143,11 +109,11 @@ func (h chartReader) validStoredHistory(r rpc.MarketHistoryResult) error {
 		return errors.New("chart interval unavailable")
 	}
 	for i, p := range r.Points {
-		if p.At.IsZero() || !markettape.IsFinitePrice(p.Value) || p.Volume != nil && (*p.Volume < 0 || r.PriceBasis != "TRADES") || i > 0 && !p.At.After(r.Points[i-1].At) {
+		if p.At.IsZero() || !IsFinitePrice(p.Value) || p.Volume != nil && (*p.Volume < 0 || r.PriceBasis != "TRADES") || i > 0 && !p.At.After(r.Points[i-1].At) {
 			return errors.New("invalid or unordered chart observations")
 		}
 		if p.Open != nil || p.High != nil || p.Low != nil {
-			if p.Open == nil || p.High == nil || p.Low == nil || !validHistoryRange(*p.Open, *p.High, *p.Low, p.Value) {
+			if p.Open == nil || p.High == nil || p.Low == nil || !ValidRange(*p.Open, *p.High, *p.Low, p.Value) {
 				return errors.New("invalid chart range")
 			}
 		}
@@ -155,12 +121,16 @@ func (h chartReader) validStoredHistory(r rpc.MarketHistoryResult) error {
 	return nil
 }
 
-func validHistoryRange(open, high, low, close float64) bool {
-	return markettape.IsFinitePrice(open) && markettape.IsFinitePrice(high) && markettape.IsFinitePrice(low) && markettape.IsFinitePrice(close) && low <= min(open, close) && high >= max(open, close)
+// IsFinitePrice reports whether v is a usable price: positive and finite.
+func IsFinitePrice(v float64) bool { return v > 0 && !math.IsNaN(v) && !math.IsInf(v, 0) }
+
+// ValidRange reports whether a bar's four prices are usable and agree.
+func ValidRange(open, high, low, close float64) bool {
+	return IsFinitePrice(open) && IsFinitePrice(high) && IsFinitePrice(low) && IsFinitePrice(close) && low <= min(open, close) && high >= max(open, close)
 }
 
-func historyRequestStart(p rpc.MarketHistoryParams, now time.Time) time.Time {
-	if p.Range == "1D" && usChartCalendar(p.Contract) {
+func requestStart(p rpc.MarketHistoryParams, now time.Time) time.Time {
+	if p.Range == "1D" && USCalendar(p.Contract) {
 		last, current, ok := marketcal.LastCompletedSession(now, marketcal.MarketUSEquity)
 		if ok {
 			day := last.Date
@@ -178,14 +148,15 @@ func historyRequestStart(p rpc.MarketHistoryParams, now time.Time) time.Time {
 			return start
 		}
 	}
-	start := marketHistoryStart(p.Range, now)
+	start := windowStart(p.Range, now)
 	if p.Range != "1D" && p.Range != "5D" {
 		return time.Date(start.Year(), start.Month(), start.Day(), 0, 0, 0, 0, time.UTC)
 	}
 	return start
 }
 
-func usChartCalendar(c rpc.ContractParams) bool {
+// USCalendar reports whether a contract trades on the US equity calendar.
+func USCalendar(c rpc.ContractParams) bool {
 	if c.Currency != "USD" || c.SecType != "STK" && c.SecType != "IND" {
 		return false
 	}
@@ -234,19 +205,19 @@ func globexWeekendSince(now time.Time) time.Time {
 	return time.Date(friday.Year(), friday.Month(), friday.Day(), 17, 0, 0, 0, loc)
 }
 
-// marketHistoryReconcileEvery spaces the full reads that replace a series'
+// reconcileEvery spaces the full reads that replace a series'
 // re-readable range, catching corrections and corporate actions that an
 // overlapping tail read cannot remove.
-const marketHistoryReconcileEvery = 7 * 24 * time.Hour
+const reconcileEvery = 7 * 24 * time.Hour
 
-// historyReconcileDue reports whether the series' periodic full read is due.
+// reconcileDue reports whether the series' periodic full read is due.
 // It schedules a broker read but says nothing about the bars' freshness, so
 // it never sets the served refresh_due.
-func historyReconcileDue(saved *storedMarketHistory, now time.Time) bool {
-	return saved != nil && now.Sub(saved.FullReadAt) >= marketHistoryReconcileEvery
+func reconcileDue(saved *record, now time.Time) bool {
+	return saved != nil && now.Sub(saved.FullReadAt) >= reconcileEvery
 }
 
-// historyRefreshOverdue is the served refresh_due: the record is behind and
+// isOverdue is the served refresh_due: the record is behind and
 // the refresh worker has had its full cycle to catch it up, so a consumer
 // can call the bars limited. The cycle starts where a read first became
 // possible: the bars' cadence after the last read, or the end of a closure
@@ -258,24 +229,24 @@ func historyReconcileDue(saved *storedMarketHistory, now time.Time) bool {
 // record read within the cycle is overdue only when its view needs a prefix
 // it lacks. A record inside its normal refresh cycle, or awaiting only its
 // weekly reconciliation, is current.
-func historyRefreshOverdue(saved *storedMarketHistory, p rpc.MarketHistoryParams, now time.Time) bool {
-	cycleStart := now.Add(-marketHistoryRefreshGrace)
-	return historyRefreshDue(saved, p, now) && (saved == nil || cycleStart.Before(saved.Result.AsOf) || historyRefreshDue(saved, p, cycleStart))
+func isOverdue(saved *record, p rpc.MarketHistoryParams, now time.Time) bool {
+	cycleStart := now.Add(-refreshGrace)
+	return isBehind(saved, p, now) && (saved == nil || cycleStart.Before(saved.Result.AsOf) || isBehind(saved, p, cycleStart))
 }
 
-// historyRefreshDue reports whether the retained record is behind what the
+// isBehind reports whether the retained record is behind what the
 // broker would now supply: the view needs a prefix the record lacks, or its
 // bars are older than their refresh cadence while the venue may have traded
-// since. readRetainedHistory reads the broker when this or
-// historyReconcileDue holds.
-func historyRefreshDue(saved *storedMarketHistory, p rpc.MarketHistoryParams, now time.Time) bool {
+// since. read reads the broker when this or
+// reconcileDue holds.
+func isBehind(saved *record, p rpc.MarketHistoryParams, now time.Time) bool {
 	if saved == nil {
 		return true
 	}
 	// Request keys may still say SMART; only the retained broker identity
 	// can choose the venue calendar and establish whether a prefix is missing.
 	p.Contract = saved.Result.Contract
-	if historyRequestStart(p, now).Before(saved.Result.RequestedStart) {
+	if requestStart(p, now).Before(saved.Result.RequestedStart) {
 		return true
 	}
 	r := saved.Result
@@ -286,13 +257,13 @@ func historyRefreshDue(saved *storedMarketHistory, p rpc.MarketHistoryParams, no
 			return false
 		}
 	}
-	if usChartCalendar(r.Contract) && r.Interval == "1 day" {
+	if USCalendar(r.Contract) && r.Interval == "1 day" {
 		last, current, ok := marketcal.LastCompletedSession(now.Add(-15*time.Minute), marketcal.MarketUSEquity)
 		if ok && !current.IsOpen && r.AsOf.After(last.Close.Add(15*time.Minute)) && r.End.Format("2006-01-02") >= last.Date {
 			return false
 		}
 	}
-	if usChartCalendar(r.Contract) && r.Interval != "1 day" {
+	if USCalendar(r.Contract) && r.Interval != "1 day" {
 		last, current, ok := marketcal.LastCompletedSession(now, marketcal.MarketUSEquity)
 		if ok {
 			finished, opens := last.Close, current.Open
@@ -322,32 +293,32 @@ func historyRefreshDue(saved *storedMarketHistory, p rpc.MarketHistoryParams, no
 	return now.Sub(r.AsOf) >= interval
 }
 
-func historyTailDays(saved *storedMarketHistory, p rpc.MarketHistoryParams, now time.Time) int {
+func tailDaysOf(saved *record, p rpc.MarketHistoryParams, now time.Time) int {
 	if saved == nil {
 		return 0
 	}
 	p.Contract = saved.Result.Contract
-	if saved.Result.Interval == "1 day" && historyReconcileDue(saved, now) {
+	if saved.Result.Interval == "1 day" && reconcileDue(saved, now) {
 		return -min(1830, max(1, int(math.Ceil(now.Sub(saved.Result.RequestedStart).Hours()/24))))
 	}
-	if historyRequestStart(p, now).Before(saved.Result.RequestedStart) || historyReconcileDue(saved, now) {
+	if requestStart(p, now).Before(saved.Result.RequestedStart) || reconcileDue(saved, now) {
 		return 0 // Missing prefix or periodic corporate-action/correction reconciliation.
 	}
-	return historyIncrementalDays(saved, now)
+	return incrementalDays(saved, now)
 }
 
-func historyIncrementalDays(saved *storedMarketHistory, now time.Time) int {
+func incrementalDays(saved *record, now time.Time) int {
 	// IBKR durations are rounded days. Re-read the tail with an overlap rather
 	// than the whole multi-year request. A changed older overlap forces a full read.
 	days := int(math.Ceil(now.Sub(saved.Result.End).Hours()/24)) + 3
 	return max(1, days)
 }
 
-// reserveHistoryReconciliation paces full-range reads separately from routine
+// reserveReconciliation paces full-range reads separately from routine
 // freshness. Reserve before dispatch, so concurrent range readers cannot each
 // launch a full retry. Failure leaves the last-good document and FullReadAt
 // untouched. Restart may try once again; no failure becomes a durable veto.
-func (h chartReader) reserveHistoryReconciliation(key string, now time.Time) bool {
+func (h Reader) reserveReconciliation(key string, now time.Time) bool {
 	h.Cache.mu.Lock()
 	defer h.Cache.mu.Unlock()
 	if h.Cache.reconcileRetry == nil {
@@ -358,14 +329,14 @@ func (h chartReader) reserveHistoryReconciliation(key string, now time.Time) boo
 			delete(h.Cache.reconcileRetry, key)
 		}
 	}
-	if _, reserved := h.Cache.reconcileRetry[key]; reserved || len(h.Cache.reconcileRetry) >= marketHistoryInterestLimit {
+	if _, reserved := h.Cache.reconcileRetry[key]; reserved || len(h.Cache.reconcileRetry) >= interestLimit {
 		return false
 	}
 	h.Cache.reconcileRetry[key] = now.Add(15 * time.Minute)
 	return true
 }
 
-func historicalOverlapChanged(old, next rpc.MarketHistoryResult) bool {
+func overlapChanged(old, next rpc.MarketHistoryResult) bool {
 	if old.Interval != "1 day" {
 		return false
 	}
@@ -382,11 +353,11 @@ func historicalOverlapChanged(old, next rpc.MarketHistoryResult) bool {
 	return false
 }
 
-// logMarketHistoryFallback records why a refresh served history recorded
+// LogFallback records why a refresh served history recorded
 // through a time
 // instead of fresh bars: the RPC carries only a fixed detail, and a silent
 // refresh loop cannot be told apart from a broker that never answers.
-func (h chartReader) logMarketHistoryFallback(p rpc.MarketHistoryParams, through time.Time, cause error) {
+func (h Reader) LogFallback(p rpc.MarketHistoryParams, through time.Time, cause error) {
 	if h.Warnf == nil {
 		return
 	}
@@ -404,27 +375,27 @@ func (h chartReader) logMarketHistoryFallback(p rpc.MarketHistoryParams, through
 	h.Warnf("market history %s %s: IBKR refresh failed: %v; serving recorded history through %s", p.Contract.Symbol, p.Range, cause, through.UTC().Format("2006-01-02"))
 }
 
-// readRetainedHistory is the daemon-owned acquisition/selection path. Requests
+// read is the daemon-owned acquisition/selection path. Requests
 // own fetch cancellation; the server owns the database and its short merge lock.
-func (h chartReader) readRetainedHistory(ctx context.Context, key string, p rpc.MarketHistoryParams, now time.Time, fetch func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error)) (*rpc.MarketHistoryResult, error) {
-	saved, storedAt, err := h.loadMarketHistory(ctx, key)
+func (h Reader) read(ctx context.Context, key string, p rpc.MarketHistoryParams, now time.Time, fetch func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error)) (*rpc.MarketHistoryResult, error) {
+	saved, storedAt, err := h.load(ctx, key)
 	if err != nil {
 		return nil, fmt.Errorf("chart cache integrity: %w", err)
 	}
-	if saved != nil && !historyRefreshDue(saved, p, now) && !historyReconcileDue(saved, now) {
-		return selectStoredHistory(saved, storedAt, p, now, "cache", "", false), nil
+	if saved != nil && !isBehind(saved, p, now) && !reconcileDue(saved, now) {
+		return selectRange(saved, storedAt, p, now, "cache", "", false), nil
 	}
-	tail := historyTailDays(saved, p, now)
-	if saved != nil && historyReconcileDue(saved, now) && !h.reserveHistoryReconciliation(key, now) {
+	tail := tailDaysOf(saved, p, now)
+	if saved != nil && reconcileDue(saved, now) && !h.reserveReconciliation(key, now) {
 		// A retry of old history must not monopolise acquisition. Do not use
 		// a tail to satisfy a missing prefix; that request still needs a full
 		// response. The retained selection explicitly reports its coverage.
 		resolved := p
 		resolved.Contract = saved.Result.Contract
-		if !historyRefreshDue(saved, p, now) || historyRequestStart(resolved, now).Before(saved.Result.RequestedStart) {
-			return selectStoredHistory(saved, storedAt, p, now, "cache", "Full history reconciliation pending", false), nil
+		if !isBehind(saved, p, now) || requestStart(resolved, now).Before(saved.Result.RequestedStart) {
+			return selectRange(saved, storedAt, p, now, "cache", "Full history reconciliation pending", false), nil
 		}
-		tail = historyIncrementalDays(saved, now)
+		tail = incrementalDays(saved, now)
 	}
 	fresh, fetchErr := fetch(ctx, p, tail, now)
 	if ctx.Err() != nil {
@@ -434,25 +405,25 @@ func (h chartReader) readRetainedHistory(ctx context.Context, key string, p rpc.
 		if fresh == nil {
 			fetchErr = errors.New("history response absent")
 		} else {
-			fetchErr = h.validStoredHistory(*fresh)
+			fetchErr = h.validate(*fresh)
 		}
 	}
-	if fetchErr == nil && !historyResponseMatches(p, *fresh, now) {
+	if fetchErr == nil && !responseMatches(p, *fresh, now) {
 		fetchErr = errors.New("history response identity or clock changed")
 	}
-	if fetchErr == nil && tail > 0 && historicalOverlapChanged(saved.Result, *fresh) {
-		if !h.reserveHistoryReconciliation(key, now) {
+	if fetchErr == nil && tail > 0 && overlapChanged(saved.Result, *fresh) {
+		if !h.reserveReconciliation(key, now) {
 			// Never splice a changed price basis into an unreconciled prefix.
-			return selectStoredHistory(saved, storedAt, p, now, "cache", "Historical corrections await full reconciliation", true), nil
+			return selectRange(saved, storedAt, p, now, "cache", "Historical corrections await full reconciliation", true), nil
 		}
 		tail = -min(1830, max(1, int(math.Ceil(now.Sub(saved.Result.RequestedStart).Hours()/24))))
 		fresh, fetchErr = fetch(ctx, p, tail, now)
 		if fetchErr == nil && fresh != nil {
-			fetchErr = h.validStoredHistory(*fresh)
+			fetchErr = h.validate(*fresh)
 		} else if fetchErr == nil {
 			fetchErr = errors.New("history response absent")
 		}
-		if fetchErr == nil && !historyResponseMatches(p, *fresh, now) {
+		if fetchErr == nil && !responseMatches(p, *fresh, now) {
 			fetchErr = errors.New("history response identity or clock changed")
 		}
 	}
@@ -467,23 +438,23 @@ func (h chartReader) readRetainedHistory(ctx context.Context, key string, p rpc.
 		if saved == nil {
 			return nil, fetchErr
 		}
-		if marketHistoryVerdict(fetchErr) {
+		if IsRefusal(fetchErr) {
 			// The served fallback carries only a fixed detail, so the
 			// refresh worker cannot classify it. Relay the broker's verdict
 			// to its memory here, which says it once instead of per attempt.
-			h.rememberMarketHistoryDefinitionMiss(p.Contract, now, fetchErr)
+			h.rememberRefusal(p.Contract, now, fetchErr)
 		} else {
-			h.logMarketHistoryFallback(p, saved.Result.End, fetchErr)
+			h.LogFallback(p, saved.Result.End, fetchErr)
 		}
-		return selectStoredHistory(saved, storedAt, p, now, "cache", "IBKR refresh unavailable; showing recorded history", true), nil
+		return selectRange(saved, storedAt, p, now, "cache", "IBKR refresh unavailable; showing recorded history", true), nil
 	}
 	// The broker defined the contract and answered with bars, so a remembered
 	// definition verdict for it no longer holds.
-	h.clearMarketHistoryDefinitionMiss(p.Contract)
+	h.forgetRefusal(p.Contract)
 	if saved != nil && tail <= 0 {
-		if compared, absent := historyAbsentRecorded(saved.Result, *fresh, now); historyResponseThin(*fresh, compared, absent) {
-			h.logMarketHistoryFallback(p, saved.Result.End, fmt.Errorf("response lacks sessions the recorded history has: %s", historySessionsLabel(*fresh, compared, absent)))
-			return selectStoredHistory(saved, storedAt, p, now, "cache", "IBKR returned incomplete history; previous range retained", true), nil
+		if compared, absent := absentRecorded(saved.Result, *fresh, now); isThin(*fresh, compared, absent) {
+			h.LogFallback(p, saved.Result.End, fmt.Errorf("response lacks sessions the recorded history has: %s", sessionsLabel(*fresh, compared, absent)))
+			return selectRange(saved, storedAt, p, now, "cache", "IBKR returned incomplete history; previous range retained", true), nil
 		}
 	}
 	if err := ctx.Err(); err != nil {
@@ -493,12 +464,12 @@ func (h chartReader) readRetainedHistory(ctx context.Context, key string, p rpc.
 	// lock so a shorter response cannot erase a concurrently retained long one.
 	h.Cache.storeMu.Lock()
 	defer h.Cache.storeMu.Unlock()
-	latest, latestAt, err := h.loadMarketHistory(ctx, key)
+	latest, latestAt, err := h.load(ctx, key)
 	if err != nil {
 		return nil, err
 	}
 	if latest != nil && latest.Result.AsOf.After(fresh.AsOf) {
-		return selectStoredHistory(latest, latestAt, p, now, "cache", "", false), nil
+		return selectRange(latest, latestAt, p, now, "cache", "", false), nil
 	}
 	if latest != nil && (latest.Result.Contract != fresh.Contract || latest.Result.PriceBasis != fresh.PriceBasis || latest.Result.RegularHoursOnly != fresh.RegularHoursOnly) {
 		// A resolved identity or basis change starts a new series. Never splice
@@ -506,10 +477,10 @@ func (h chartReader) readRetainedHistory(ctx context.Context, key string, p rpc.
 		latest = nil
 	}
 	if latest != nil && tail <= 0 {
-		compared, absent := historyAbsentRecorded(latest.Result, *fresh, now)
-		if historyResponseThin(*fresh, compared, absent) {
-			h.logMarketHistoryFallback(p, latest.Result.End, fmt.Errorf("response lacks sessions the recorded history has: %s", historySessionsLabel(*fresh, compared, absent)))
-			return selectStoredHistory(latest, latestAt, p, now, "cache", "IBKR returned incomplete history; previous range retained", true), nil
+		compared, absent := absentRecorded(latest.Result, *fresh, now)
+		if isThin(*fresh, compared, absent) {
+			h.LogFallback(p, latest.Result.End, fmt.Errorf("response lacks sessions the recorded history has: %s", sessionsLabel(*fresh, compared, absent)))
+			return selectRange(latest, latestAt, p, now, "cache", "IBKR returned incomplete history; previous range retained", true), nil
 		}
 		if len(absent) > 0 {
 			// A futures read lacking a few older sessions: keep the recorded
@@ -520,14 +491,14 @@ func (h chartReader) readRetainedHistory(ctx context.Context, key string, p rpc.
 			fresh = &kept
 			if h.Warnf != nil {
 				log := h.Warnf
-				if len(historyCounted(*fresh, absent)) == 0 {
+				if len(countedSessions(*fresh, absent)) == 0 {
 					log = h.Infof // sessions without trades only: the expected artefact
 				}
-				log("market history %s %s: IBKR response lacks sessions the recorded history has: %s; kept the recorded bars", p.Contract.Symbol, p.Range, historySessionsLabel(*fresh, compared, absent))
+				log("market history %s %s: IBKR response lacks sessions the recorded history has: %s; kept the recorded bars", p.Contract.Symbol, p.Range, sessionsLabel(*fresh, compared, absent))
 			}
 		}
 	}
-	next := mergeMarketHistory(key, latest, *fresh, tail <= 0, now)
+	next := merge(key, latest, *fresh, tail <= 0, now)
 	storedAt = time.Time{}
 	detail := ""
 	if h.Store != nil {
@@ -544,19 +515,19 @@ func (h chartReader) readRetainedHistory(ctx context.Context, key string, p rpc.
 	} else {
 		detail = "Chart displayed; durable storage unavailable"
 	}
-	return selectStoredHistory(&next, storedAt, p, now, "ibkr", detail, false), nil
+	return selectRange(&next, storedAt, p, now, "ibkr", detail, false), nil
 }
 
-// historyAbsentRecorded compares a full read with the record it replaces:
+// absentRecorded compares a full read with the record it replaces:
 // compared are the recorded sessions inside the span the read replaces (see
-// historyReplaceFrom) that have stood for two days, and absent are those the
+// replaceFrom) that have stood for two days, and absent are those the
 // read lacks, both oldest first.
-func historyAbsentRecorded(old, fresh rpc.MarketHistoryResult, now time.Time) (compared, absent []rpc.MarketHistoryPoint) {
+func absentRecorded(old, fresh rpc.MarketHistoryResult, now time.Time) (compared, absent []rpc.MarketHistoryPoint) {
 	points := make(map[int64]bool, len(fresh.Points))
 	for _, p := range fresh.Points {
 		points[p.At.Unix()] = true
 	}
-	from := historyReplaceFrom(fresh)
+	from := replaceFrom(fresh)
 	for _, p := range old.Points {
 		if p.At.Before(from) || !p.At.Before(now.Add(-48*time.Hour)) {
 			continue
@@ -577,55 +548,55 @@ func historyAbsentRecorded(old, fresh rpc.MarketHistoryResult, now time.Time) (c
 // the traded sessions a futures read may lack up to a tenth, as long as it
 // carries the latest five; beyond that it is thin.
 const (
-	historyPatchyAbsentPercent  = 10
-	historyPatchyRecentSessions = 5
+	patchyAbsentPercent  = 10
+	patchyRecentSessions = 5
 )
 
-// historyTradeless reports a recorded session without trades: zero volume.
+// isTradeless reports a recorded session without trades: zero volume.
 // IBKR serves it as a flat bar at the settlement, which records carry with
 // open, high and low; bars recorded before those were kept have none. Either
 // way the volume says it.
-func historyTradeless(p rpc.MarketHistoryPoint) bool {
+func isTradeless(p rpc.MarketHistoryPoint) bool {
 	return p.Volume != nil && *p.Volume == 0
 }
 
-// historyCounted returns the sessions the patchy bound counts: for a dated
+// countedSessions returns the sessions the patchy bound counts: for a dated
 // futures contract those with trades, for every other type all of them.
-func historyCounted(fresh rpc.MarketHistoryResult, points []rpc.MarketHistoryPoint) []rpc.MarketHistoryPoint {
+func countedSessions(fresh rpc.MarketHistoryResult, points []rpc.MarketHistoryPoint) []rpc.MarketHistoryPoint {
 	if fresh.Contract.SecType != "FUT" {
 		return points
 	}
-	return slices.DeleteFunc(slices.Clone(points), historyTradeless)
+	return slices.DeleteFunc(slices.Clone(points), isTradeless)
 }
 
-// historyResponseThin reports whether a full read that lacks recorded
+// isThin reports whether a full read that lacks recorded
 // sessions is incomplete, so it must not replace the record. For stocks,
 // indices and FX any absent session is. For a dated futures contract only a
 // read beyond the patchy bound is; within it the record keeps its bars for
 // the absent sessions and the rest is reconciled.
-func historyResponseThin(fresh rpc.MarketHistoryResult, compared, absent []rpc.MarketHistoryPoint) bool {
+func isThin(fresh rpc.MarketHistoryResult, compared, absent []rpc.MarketHistoryPoint) bool {
 	if len(absent) == 0 {
 		return false
 	}
 	if fresh.Contract.SecType != "FUT" {
 		return true
 	}
-	compared, absent = historyCounted(fresh, compared), historyCounted(fresh, absent)
+	compared, absent = countedSessions(fresh, compared), countedSessions(fresh, absent)
 	if len(absent) == 0 {
 		return false
 	}
-	if len(absent)*100 > len(compared)*historyPatchyAbsentPercent {
+	if len(absent)*100 > len(compared)*patchyAbsentPercent {
 		return true
 	}
-	recent := compared[max(0, len(compared)-historyPatchyRecentSessions):]
+	recent := compared[max(0, len(compared)-patchyRecentSessions):]
 	return !absent[len(absent)-1].At.Before(recent[0].At)
 }
 
-// historySessionsLabel names absent sessions in the log: how many of the
+// sessionsLabel names absent sessions in the log: how many of the
 // counted sessions are absent and the first three, as session dates for
 // daily bars, then how many sessions without trades are absent.
-func historySessionsLabel(r rpc.MarketHistoryResult, compared, absent []rpc.MarketHistoryPoint) string {
-	counted, missing := historyCounted(r, compared), historyCounted(r, absent)
+func sessionsLabel(r rpc.MarketHistoryResult, compared, absent []rpc.MarketHistoryPoint) string {
+	counted, missing := countedSessions(r, compared), countedSessions(r, absent)
 	layout := "2006-01-02 15:04Z"
 	if r.TimestampKind == "session_date" {
 		layout = "2006-01-02"
@@ -647,7 +618,7 @@ func historySessionsLabel(r rpc.MarketHistoryResult, compared, absent []rpc.Mark
 	return strings.Join(parts, " and ")
 }
 
-// historyReplaceFrom is where a full read starts to replace the sessions a
+// replaceFrom is where a full read starts to replace the sessions a
 // record holds: the span it requested. IBKR serves a dated futures
 // contract's bars only about a year back, a window that rolls forward with
 // the clock, while the record keeps the sessions it already holds. Recorded
@@ -655,20 +626,20 @@ func historySessionsLabel(r rpc.MarketHistoryResult, compared, absent []rpc.Mark
 // thin response, so they are retained unreconciled; a dated contract's
 // prices are never adjusted, so nothing is spliced. For every other type a
 // recorded session the response lacks still marks it incomplete.
-func historyReplaceFrom(fresh rpc.MarketHistoryResult) time.Time {
+func replaceFrom(fresh rpc.MarketHistoryResult) time.Time {
 	if fresh.Contract.SecType == "FUT" && fresh.Start.After(fresh.RequestedStart) {
 		return fresh.Start
 	}
 	return fresh.RequestedStart
 }
 
-func mergeMarketHistory(key string, old *storedMarketHistory, fresh rpc.MarketHistoryResult, full bool, now time.Time) storedMarketHistory {
-	next := storedMarketHistory{Version: 1, Identity: key, FullReadAt: now, Result: fresh}
+func merge(key string, old *record, fresh rpc.MarketHistoryResult, full bool, now time.Time) record {
+	next := record{Version: 1, Identity: key, FullReadAt: now, Result: fresh}
 	next.Result.Cache = nil
 	points := make(map[int64]rpc.MarketHistoryPoint)
 	if old != nil {
 		next.FullReadAt = old.FullReadAt
-		from := historyReplaceFrom(fresh)
+		from := replaceFrom(fresh)
 		for _, p := range old.Result.Points {
 			// A full overlapping fetch replaces its own interval, including
 			// removed/corrected observations, while retaining older ranges.
@@ -699,7 +670,7 @@ func mergeMarketHistory(key string, old *storedMarketHistory, fresh rpc.MarketHi
 		// Keep twenty observed venue dates. The source's range and session
 		// metadata remains explicit; missing dates are never called sessions.
 		loc := time.UTC
-		if usChartCalendar(fresh.Contract) {
+		if USCalendar(fresh.Contract) {
 			loc = marketcal.NewYork()
 		}
 		dates, prev, start := 0, "", 0
@@ -743,17 +714,17 @@ func mergeMarketHistory(key string, old *storedMarketHistory, fresh rpc.MarketHi
 	return next
 }
 
-func historyResponseMatches(p rpc.MarketHistoryParams, r rpc.MarketHistoryResult, now time.Time) bool {
+func responseMatches(p rpc.MarketHistoryParams, r rpc.MarketHistoryResult, now time.Time) bool {
 	c := p.Contract
-	_, interval, _ := marketHistoryWindow(p.Range, now)
+	_, interval, _ := Window(p.Range, now)
 	return (c.ConID == 0 || c.ConID == r.Contract.ConID) && c.Symbol == r.Contract.Symbol && c.Currency == r.Contract.Currency && c.SecType == r.Contract.SecType && (c.Expiry == "" || c.Expiry == r.Contract.Expiry) && r.Interval == interval && !r.AsOf.After(now.Add(time.Minute)) && !r.End.After(now.Add(time.Minute)) && r.RegularHoursOnly == (interval == "1 day") && r.TimestampKind == map[bool]string{true: "session_date", false: "instant"}[interval == "1 day"]
 }
 
-func selectStoredHistory(saved *storedMarketHistory, storedAt time.Time, p rpc.MarketHistoryParams, now time.Time, selected, detail string, failed bool) *rpc.MarketHistoryResult {
+func selectRange(saved *record, storedAt time.Time, p rpc.MarketHistoryParams, now time.Time, selected, detail string, failed bool) *rpc.MarketHistoryResult {
 	r := saved.Result
 	r.Range = p.Range
 	p.Contract = r.Contract
-	start := historyRequestStart(p, now)
+	start := requestStart(p, now)
 	r.RequestedStart = start
 	r.Points = slices.Clone(saved.Result.Points)
 	r.Points = slices.DeleteFunc(r.Points, func(p rpc.MarketHistoryPoint) bool { return p.At.Before(start) })
@@ -761,7 +732,7 @@ func selectStoredHistory(saved *storedMarketHistory, storedAt time.Time, p rpc.M
 	if start.Before(saved.Result.RequestedStart) {
 		coverage = "partial"
 	}
-	missing := historyMissingSessions(r, start, now)
+	missing := missingSessions(r, start, now)
 	if missing > 0 {
 		coverage = "partial"
 	}
@@ -769,23 +740,23 @@ func selectStoredHistory(saved *storedMarketHistory, storedAt time.Time, p rpc.M
 	if previous {
 		// Preserve the last recorded window, explicitly identified as older.
 		r.Points = slices.Clone(saved.Result.Points)
-		previousStart := historyRequestStart(p, r.Points[len(r.Points)-1].At)
+		previousStart := requestStart(p, r.Points[len(r.Points)-1].At)
 		r.Points = slices.DeleteFunc(r.Points, func(p rpc.MarketHistoryPoint) bool { return p.At.Before(previousStart) })
 		coverage = "previous_window"
 	}
 	r.Start, r.End = r.Points[0].At, r.Points[len(r.Points)-1].At
-	reconcileDue := historyReconcileDue(saved, now)
+	reconcileDue := reconcileDue(saved, now)
 	if reconcileDue && detail == "" {
 		detail = "Full history reconciliation pending"
 	}
-	r.Cache = &rpc.MarketHistoryCache{Selected: selected, StoredAt: storedAt, FetchedAt: saved.Result.AsOf, CoveredThrough: r.End, Coverage: coverage, MissingSessions: missing, Detail: detail, RefreshFailed: failed, RefreshDue: historyRefreshOverdue(saved, p, now), ReconciliationDue: reconcileDue, PreviousWindow: previous}
+	r.Cache = &rpc.MarketHistoryCache{Selected: selected, StoredAt: storedAt, FetchedAt: saved.Result.AsOf, CoveredThrough: r.End, Coverage: coverage, MissingSessions: missing, Detail: detail, RefreshFailed: failed, RefreshDue: isOverdue(saved, p, now), ReconciliationDue: reconcileDue, PreviousWindow: previous}
 	return &r
 }
 
-// historyMissingSessions checks known US daily sessions only. It does not infer
+// missingSessions checks known US daily sessions only. It does not infer
 // expected intraday trades, listing dates, or unsupported venue calendars.
-func historyMissingSessions(r rpc.MarketHistoryResult, start, now time.Time) int {
-	if r.Interval != "1 day" || !usChartCalendar(r.Contract) {
+func missingSessions(r rpc.MarketHistoryResult, start, now time.Time) int {
+	if r.Interval != "1 day" || !USCalendar(r.Contract) {
 		return 0
 	}
 	observed := make(map[string]bool, len(r.Points))
@@ -806,10 +777,10 @@ func historyMissingSessions(r rpc.MarketHistoryResult, start, now time.Time) int
 	return missing
 }
 
-// seedIntradayHistory reads an intraday series' whole padded window from the
+// Seed reads an intraday series' whole padded window from the
 // broker and adds it to the retained record, removing nothing recorded.
-func (h chartReader) seedIntradayHistory(ctx context.Context, p rpc.MarketHistoryParams) error {
-	key, p, err := h.marketHistoryIdentity(p)
+func (h Reader) Seed(ctx context.Context, p rpc.MarketHistoryParams) error {
+	key, p, err := h.Identity(p)
 	if err != nil {
 		return err
 	}
@@ -819,9 +790,9 @@ func (h chartReader) seedIntradayHistory(ctx context.Context, p rpc.MarketHistor
 		err = errors.New("history response absent")
 	}
 	if err == nil {
-		err = h.validStoredHistory(*fresh)
+		err = h.validate(*fresh)
 	}
-	if err == nil && !historyResponseMatches(p, *fresh, now) {
+	if err == nil && !responseMatches(p, *fresh, now) {
 		err = errors.New("history response identity or clock changed")
 	}
 	if err != nil {
@@ -829,7 +800,7 @@ func (h chartReader) seedIntradayHistory(ctx context.Context, p rpc.MarketHistor
 	}
 	h.Cache.storeMu.Lock()
 	defer h.Cache.storeMu.Unlock()
-	latest, _, err := h.loadMarketHistory(ctx, key)
+	latest, _, err := h.load(ctx, key)
 	if err != nil {
 		return err
 	}
@@ -839,7 +810,7 @@ func (h chartReader) seedIntradayHistory(ctx context.Context, p rpc.MarketHistor
 	if latest != nil && latest.Result.AsOf.After(fresh.AsOf) {
 		return nil // a newer read landed meanwhile; the next seed can add the days
 	}
-	next := mergeMarketHistory(key, latest, *fresh, false, now)
+	next := merge(key, latest, *fresh, false, now)
 	if h.Store == nil {
 		return nil
 	}
@@ -851,15 +822,15 @@ func (h chartReader) seedIntradayHistory(ctx context.Context, p rpc.MarketHistor
 	return err
 }
 
-// retainedHistory is a series exactly as the chart cache retains it, every
+// Retained is a series exactly as the chart cache retains it, every
 // recorded day included, or nil when there is none to read. It never asks the
 // broker; the error says that p names no series.
-func (h chartReader) retainedHistory(ctx context.Context, p rpc.MarketHistoryParams) (*rpc.MarketHistoryResult, error) {
-	key, _, err := h.marketHistoryIdentity(p)
+func (h Reader) Retained(ctx context.Context, p rpc.MarketHistoryParams) (*rpc.MarketHistoryResult, error) {
+	key, _, err := h.Identity(p)
 	if err != nil {
 		return nil, err
 	}
-	saved, _, err := h.loadMarketHistory(ctx, key)
+	saved, _, err := h.load(ctx, key)
 	if err != nil || saved == nil {
 		return nil, nil
 	}
@@ -867,7 +838,7 @@ func (h chartReader) retainedHistory(ctx context.Context, p rpc.MarketHistoryPar
 	return &r, nil
 }
 
-// retainedOrRequestedHistory serves a research series from the chart cache
+// RetainedOrRequested serves a research series from the chart cache
 // and reads it through the bounded history request only when the cache no
 // longer holds it. The cache keeps a bounded number of series and drops the
 // least recently written, so a series the evening collection wrote can be
@@ -875,17 +846,17 @@ func (h chartReader) retainedHistory(ctx context.Context, p rpc.MarketHistoryPar
 // interactive tape archive a capture without SPY, VIX and the leaders. The
 // request registers no follow interest, so no all-day chart refresh starts,
 // and a retained series costs no broker request at all.
-func (h chartReader) retainedOrRequestedHistory(ctx context.Context, p rpc.MarketHistoryParams, now time.Time) (*rpc.MarketHistoryResult, error) {
-	key, params, err := h.marketHistoryIdentity(p)
+func (h Reader) RetainedOrRequested(ctx context.Context, p rpc.MarketHistoryParams, now time.Time) (*rpc.MarketHistoryResult, error) {
+	key, params, err := h.Identity(p)
 	if err != nil {
 		return nil, err
 	}
-	saved, storedAt, err := h.loadMarketHistory(ctx, key)
+	saved, storedAt, err := h.load(ctx, key)
 	if err != nil {
 		return nil, err
 	}
 	if saved != nil {
-		return selectStoredHistory(saved, storedAt, params, now, "cache", "", false), nil
+		return selectRange(saved, storedAt, params, now, "cache", "", false), nil
 	}
-	return h.marketHistoryRequest(ctx, p)
+	return h.Request(ctx, p)
 }

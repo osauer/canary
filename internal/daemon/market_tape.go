@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/breadth/spx"
+	"github.com/osauer/canary/v5/internal/daemon/charthistory"
 	"github.com/osauer/canary/v5/internal/daemon/markettape"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -40,7 +41,7 @@ func (s *Server) handleMarketTape(ctx context.Context, req *rpc.Request) (*rpc.M
 	}
 	return s.buildAndArchiveMarketTape(ctx, p, func(ctx context.Context, p rpc.MarketHistoryParams) (*rpc.MarketHistoryResult, error) {
 		if p.Contract.Symbol != "SPX" && p.Contract.Symbol != "QQQ" {
-			return s.charts().retainedOrRequestedHistory(ctx, p, now)
+			return s.charts().RetainedOrRequested(ctx, p, now)
 		}
 		raw, _ := json.Marshal(p)
 		return s.handleMarketHistory(ctx, &rpc.Request{Params: raw})
@@ -215,7 +216,7 @@ func buildMarketTape(p rpc.MarketTapeParams, now time.Time, spx, qqq *rpc.Market
 func tapePriceInput(key, symbol, secType string, r *rpc.MarketHistoryResult, now time.Time, sessions []marketcal.Session) (map[string]rpc.MarketHistoryPoint, rpc.MarketTapeSource) {
 	points := make(map[string]rpc.MarketHistoryPoint)
 	source := rpc.MarketTapeSource{Key: key, Status: "unavailable", Source: "IBKR historical TRADES", Detail: "Daily price history unavailable"}
-	if r == nil || r.Contract.ConID <= 0 || r.Contract.Symbol != symbol || r.Contract.SecType != secType || !usChartCalendar(r.Contract) || r.TimestampKind != "session_date" || r.Interval != "1 day" || r.PriceBasis != "TRADES" || !r.RegularHoursOnly || r.AsOf.IsZero() || r.AsOf.After(now) {
+	if r == nil || r.Contract.ConID <= 0 || r.Contract.Symbol != symbol || r.Contract.SecType != secType || !charthistory.USCalendar(r.Contract) || r.TimestampKind != "session_date" || r.Interval != "1 day" || r.PriceBasis != "TRADES" || !r.RegularHoursOnly || r.AsOf.IsZero() || r.AsOf.After(now) {
 		return points, source
 	}
 	source.AsOf, source.Cache = r.AsOf, r.Cache
@@ -232,7 +233,7 @@ func tapePriceInput(key, symbol, secType string, r *rpc.MarketHistoryResult, now
 	for _, point := range r.Points {
 		date := point.At.Format("2006-01-02")
 		closeAt, ok := closes[date]
-		if !ok || r.AsOf.Before(closeAt) || !markettape.IsFinitePrice(point.Value) {
+		if !ok || r.AsOf.Before(closeAt) || !charthistory.IsFinitePrice(point.Value) {
 			continue
 		}
 		if _, exists := points[date]; exists || duplicate[date] {
@@ -259,7 +260,7 @@ func tapePriceRow(points map[string]rpc.MarketHistoryPoint, sessions []marketcal
 		return nil
 	}
 	row := &rpc.MarketTapePrice{Close: p.Value}
-	if p.Open != nil && p.High != nil && p.Low != nil && validHistoryRange(*p.Open, *p.High, *p.Low, p.Value) {
+	if p.Open != nil && p.High != nil && p.Low != nil && charthistory.ValidRange(*p.Open, *p.High, *p.Low, p.Value) {
 		row.SessionMove = &rpc.MarketTapeSessionMove{Open: *p.Open, High: *p.High, Low: *p.Low, CloseFromLowPct: 100 * (p.Value / *p.Low - 1)}
 		if *p.High > *p.Low {
 			row.SessionMove.CloseInRangePct = tapeFinite(100 * (p.Value - *p.Low) / (*p.High - *p.Low))

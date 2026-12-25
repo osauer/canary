@@ -78,6 +78,7 @@ say what belongs in a part and what stays in the daemon itself.
 | `briefrows` | The brief's rows, judged and ranked from the snapshots. |
 | `briefview` | The brief's prose. |
 | `cashplan` | The cash sweep's plan: from each currency's cash, as the broker reports it, to the bill it should buy or sell. |
+| `charthistory` | The price history of one instrument: read from the broker, kept in the store and refreshed while somebody follows it. |
 | `corestore` | The store, `daemon.db`: schema, transactions, backup and recovery. |
 | `coreupgrade` | The schema upgrades of `daemon.db`. |
 | `dailybars` | Figures worked out from a contract's daily bars. |

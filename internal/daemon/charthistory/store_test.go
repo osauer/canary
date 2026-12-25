@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package charthistory
 
 import (
 	"bytes"
@@ -19,17 +19,17 @@ import (
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
-func historyFixture(t *testing.T) (*chartReader, rpc.MarketHistoryParams, string, time.Time, rpc.MarketHistoryResult) {
+func historyFixture(t *testing.T) (*Reader, rpc.MarketHistoryParams, string, time.Time, rpc.MarketHistoryResult) {
 	t.Helper()
 	store, err := corestore.Open(t.Context(), corestore.Options{Path: filepath.Join(privateTestDir(t), "daemon.db")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	h := testCharts(nil, "")
+	h := testReader(nil, "")
 	h.Store = store
 	p := rpc.MarketHistoryParams{Contract: rpc.ContractParams{ConID: 123456, Symbol: "SYNTH", SecType: "STK", Exchange: "NYSE", Currency: "USD"}, Range: "1M"}
-	key, p, err := h.marketHistoryIdentity(p)
+	key, p, err := h.Identity(p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +42,7 @@ func historyFixture(t *testing.T) (*chartReader, rpc.MarketHistoryParams, string
 
 func TestMarketHistoryDurableOutageAndOfflineReload(t *testing.T) {
 	h, p, key, now, r := historyFixture(t)
-	result, err := h.readRetainedHistory(t.Context(), key, p, now, func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
+	result, err := h.read(t.Context(), key, p, now, func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
 		return &r, nil
 	})
 	if err != nil || result.Cache.StoredAt.IsZero() {
@@ -50,26 +50,26 @@ func TestMarketHistoryDurableOutageAndOfflineReload(t *testing.T) {
 	}
 	// New daemon state: no memory cache and no connector. Public chart reads
 	// must return the database record rather than first requiring a broker.
-	reloaded := testCharts(nil, "")
+	reloaded := testReader(nil, "")
 	reloaded.Store, reloaded.Clock = h.Store, func() time.Time { return now }
-	got, err := reloaded.serveMarketHistory(t.Context(), p)
+	got, err := reloaded.Serve(t.Context(), p)
 	if err != nil || got.Cache.Selected != "cache" || got.AsOf != r.AsOf || got.Cache.StoredAt != result.Cache.StoredAt || len(got.Points) != 2 {
 		t.Fatalf("restart lost recorded history: %+v %v", got, err)
 	}
 	// A later view trims the requested window, while durable evidence retains
 	// the older point and its original source clock.
 	reloaded.Clock = func() time.Time { return now.AddDate(0, 0, 3) }
-	got, err = reloaded.serveMarketHistory(t.Context(), p)
+	got, err = reloaded.Serve(t.Context(), p)
 	if err != nil || len(got.Points) != 1 || got.AsOf != r.AsOf {
 		t.Fatalf("rolling selection changed retained evidence: %+v %v", got, err)
 	}
-	got, err = reloaded.readRetainedHistory(t.Context(), key, p, now.AddDate(0, 0, 3), func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
+	got, err = reloaded.read(t.Context(), key, p, now.AddDate(0, 0, 3), func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
 		return nil, errors.New("HMDS disconnected")
 	})
 	if err != nil || !got.Cache.RefreshFailed || got.AsOf != r.AsOf {
 		t.Fatalf("outage rewrote source clock: %+v %v", got, err)
 	}
-	stored, _, err := h.loadMarketHistory(t.Context(), key)
+	stored, _, err := h.load(t.Context(), key)
 	if err != nil || stored.Result.AsOf != r.AsOf || len(stored.Result.Points) != 2 {
 		t.Fatal("failed read replaced successful document")
 	}
@@ -89,23 +89,23 @@ func TestMarketHistorySMARTCacheUsesResolvedCalendar(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			fetched, _ := time.Parse(time.RFC3339, tc.fetchedAt)
 			now, _ := time.Parse(time.RFC3339, tc.readAt)
-			r.AsOf, r.RequestedStart = fetched, historyRequestStart(resolved, fetched)
+			r.AsOf, r.RequestedStart = fetched, requestStart(resolved, fetched)
 			r.Points = []rpc.MarketHistoryPoint{{At: fetched.Add(-25 * time.Minute), Value: 101}}
 			r.Start, r.End = r.Points[0].At, r.Points[0].At
-			saved := mergeMarketHistory(key, nil, r, true, fetched)
-			if historyRefreshDue(&saved, p, now) {
+			saved := merge(key, nil, r, true, fetched)
+			if isBehind(&saved, p, now) {
 				t.Fatal("unresolved SMART identity caused a premature refresh")
 			}
-			if tc.name == "weekday_cadence" && !historyRefreshDue(&saved, p, fetched.Add(5*time.Minute)) {
+			if tc.name == "weekday_cadence" && !isBehind(&saved, p, fetched.Add(5*time.Minute)) {
 				t.Fatal("resolved calendar suppressed the five-minute refresh")
 			}
-			if got := historyTailDays(&saved, p, now); got <= 0 {
+			if got := tailDaysOf(&saved, p, now); got <= 0 {
 				t.Fatal("unresolved SMART identity forced a full read", got)
 			}
-			if got := selectStoredHistory(&saved, fetched, p, now, "cache", "", false); got.Cache.PreviousWindow || got.Cache.RefreshDue || got.AsOf != fetched {
+			if got := selectRange(&saved, fetched, p, now, "cache", "", false); got.Cache.PreviousWindow || got.Cache.RefreshDue || got.AsOf != fetched {
 				t.Fatalf("current resolved session relabelled: %+v", got)
 			}
-			if !historyRefreshDue(&saved, p, fetched.AddDate(0, 0, 3)) {
+			if !isBehind(&saved, p, fetched.AddDate(0, 0, 3)) {
 				t.Fatal("resolved calendar suppressed a later session refresh")
 			}
 		})
@@ -114,7 +114,7 @@ func TestMarketHistorySMARTCacheUsesResolvedCalendar(t *testing.T) {
 
 func TestMarketHistoryIncrementalReadPreservesPrefixAndChecksScope(t *testing.T) {
 	h, p, key, now, r := historyFixture(t)
-	_, err := h.readRetainedHistory(t.Context(), key, p, now, func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
+	_, err := h.read(t.Context(), key, p, now, func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
 		return &r, nil
 	})
 	if err != nil {
@@ -128,19 +128,19 @@ func TestMarketHistoryIncrementalReadPreservesPrefixAndChecksScope(t *testing.T)
 	next.Points = []rpc.MarketHistoryPoint{{At: time.Date(2026, 9, 14, 0, 0, 0, 0, time.UTC), Value: 102}}
 	next.End = next.Points[0].At
 	next.Start = next.End
-	got, err := h.readRetainedHistory(t.Context(), key, p, later, func(_ context.Context, _ rpc.MarketHistoryParams, days int, _ time.Time) (*rpc.MarketHistoryResult, error) {
+	got, err := h.read(t.Context(), key, p, later, func(_ context.Context, _ rpc.MarketHistoryParams, days int, _ time.Time) (*rpc.MarketHistoryResult, error) {
 		requestedDays = days
 		return &next, nil
 	})
 	if err != nil || requestedDays <= 0 || requestedDays > 7 {
 		t.Fatalf("full month redownloaded: %d %v", requestedDays, err)
 	}
-	stored, _, _ := h.loadMarketHistory(t.Context(), key)
+	stored, _, _ := h.load(t.Context(), key)
 	if len(stored.Result.Points) != 3 || stored.Result.RequestedStart != r.RequestedStart || got.AsOf != later {
 		t.Fatal("tail refresh erased prefix or coverage")
 	}
 	next.Contract.ConID++
-	got, err = h.readRetainedHistory(t.Context(), key, p, later.Add(24*time.Hour), func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
+	got, err = h.read(t.Context(), key, p, later.Add(24*time.Hour), func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
 		return &next, nil
 	})
 	if err != nil || !got.Cache.RefreshFailed || got.Contract.ConID != p.Contract.ConID {
@@ -150,14 +150,14 @@ func TestMarketHistoryIncrementalReadPreservesPrefixAndChecksScope(t *testing.T)
 
 func TestMarketHistoryCanceledAndMalformedReadsCannotPoisonCache(t *testing.T) {
 	h, p, key, now, r := historyFixture(t)
-	_, err := h.readRetainedHistory(t.Context(), key, p, now, func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
+	_, err := h.read(t.Context(), key, p, now, func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
 		return &r, nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
-	_, err = h.readRetainedHistory(ctx, key, p, now.Add(72*time.Hour), func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
+	_, err = h.read(ctx, key, p, now.Add(72*time.Hour), func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
 		cancel()
 		r.AsOf = now.Add(72 * time.Hour)
 		return &r, nil
@@ -165,12 +165,12 @@ func TestMarketHistoryCanceledAndMalformedReadsCannotPoisonCache(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
-	saved, _, _ := h.loadMarketHistory(t.Context(), key)
+	saved, _, _ := h.load(t.Context(), key)
 	if !saved.Result.AsOf.Equal(now) {
 		t.Fatal("canceled response was saved")
 	}
 	r.Points[1].At = r.Points[0].At
-	got, err := h.readRetainedHistory(t.Context(), key, p, now.Add(72*time.Hour), func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
+	got, err := h.read(t.Context(), key, p, now.Add(72*time.Hour), func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
 		return &r, nil
 	})
 	if err != nil || !got.Cache.RefreshFailed {
@@ -188,18 +188,18 @@ func TestMarketHistoryRetentionAndUncachedPrefix(t *testing.T) {
 		r.Points = append(r.Points, rpc.MarketHistoryPoint{At: now.AddDate(0, 0, i-29), Value: 100})
 	}
 	r.Start, r.End = r.Points[0].At, r.Points[29].At
-	stored := mergeMarketHistory(key, nil, r, true, now)
+	stored := merge(key, nil, r, true, now)
 	if len(stored.Result.Points) != 20 {
 		t.Fatalf("intraday retention=%d", len(stored.Result.Points))
 	}
 	p.Range = "1D"
-	got := selectStoredHistory(&stored, now, p, now.AddDate(0, 0, 7), "cache", "", true)
+	got := selectRange(&stored, now, p, now.AddDate(0, 0, 7), "cache", "", true)
 	if !got.Cache.PreviousWindow || got.Cache.Coverage != "previous_window" || got.AsOf != r.AsOf {
 		t.Fatal("previous window relabelled as current")
 	}
 	p.Range = "5Y"
 	stored.Result.Interval = "1 day"
-	got = selectStoredHistory(&stored, now, p, now, "cache", "", true)
+	got = selectRange(&stored, now, p, now, "cache", "", true)
 	if got.Cache.Coverage != "partial" {
 		t.Fatal("uncached prefix reported complete")
 	}
@@ -207,14 +207,14 @@ func TestMarketHistoryRetentionAndUncachedPrefix(t *testing.T) {
 
 func TestMarketHistoryCloseFreshnessDoesNotExpireOverWeekend(t *testing.T) {
 	_, p, key, now, r := historyFixture(t)
-	saved := mergeMarketHistory(key, nil, r, true, now)
-	if historyRefreshDue(&saved, p, now.Add(24*time.Hour)) {
+	saved := merge(key, nil, r, true, now)
+	if isBehind(&saved, p, now.Add(24*time.Hour)) {
 		t.Fatal("Friday completed daily read became stale on Saturday")
 	}
-	if !historyRefreshDue(&saved, p, now.AddDate(0, 0, 3)) {
+	if !isBehind(&saved, p, now.AddDate(0, 0, 3)) {
 		t.Fatal("new Monday close did not request data")
 	}
-	if got := historyTailDays(&saved, p, now.AddDate(0, 0, 8)); got >= 0 {
+	if got := tailDaysOf(&saved, p, now.AddDate(0, 0, 8)); got >= 0 {
 		t.Fatal("weekly full correction review missing")
 	}
 }
@@ -222,7 +222,7 @@ func TestMarketHistoryCloseFreshnessDoesNotExpireOverWeekend(t *testing.T) {
 func TestMarketHistoryChangedOlderOverlapForcesReconciliation(t *testing.T) {
 	h, p, key, now, r := historyFixture(t)
 	r.Points = append(r.Points[:1], rpc.MarketHistoryPoint{At: now.AddDate(0, 0, -5).Truncate(24 * time.Hour), Value: 105}, r.Points[1])
-	_, err := h.readRetainedHistory(t.Context(), key, p, now, func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
+	_, err := h.read(t.Context(), key, p, now, func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
 		return &r, nil
 	})
 	if err != nil {
@@ -230,7 +230,7 @@ func TestMarketHistoryChangedOlderOverlapForcesReconciliation(t *testing.T) {
 	}
 	calls := []int{}
 	later := now.AddDate(0, 0, 3)
-	_, err = h.readRetainedHistory(t.Context(), key, p, later, func(_ context.Context, _ rpc.MarketHistoryParams, days int, _ time.Time) (*rpc.MarketHistoryResult, error) {
+	_, err = h.read(t.Context(), key, p, later, func(_ context.Context, _ rpc.MarketHistoryParams, days int, _ time.Time) (*rpc.MarketHistoryResult, error) {
 		calls = append(calls, days)
 		r.AsOf = later
 		r.Points[1].Value = 52.5
@@ -246,18 +246,18 @@ func TestMarketHistoryThinSuccessCannotEraseKnownSessions(t *testing.T) {
 	fetch := func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
 		return &r, nil
 	}
-	if _, err := h.readRetainedHistory(t.Context(), key, p, now, fetch); err != nil {
+	if _, err := h.read(t.Context(), key, p, now, fetch); err != nil {
 		t.Fatal(err)
 	}
 	later := now.AddDate(0, 0, 8)
 	r.AsOf = later
 	r.Points = r.Points[1:]
 	r.Start = r.End
-	got, err := h.readRetainedHistory(t.Context(), key, p, later, fetch)
+	got, err := h.read(t.Context(), key, p, later, fetch)
 	if err != nil || !got.Cache.RefreshFailed || got.Cache.Selected != "cache" || got.AsOf != now {
 		t.Fatalf("thin response replaced history: %+v %v", got, err)
 	}
-	stored, _, _ := h.loadMarketHistory(t.Context(), key)
+	stored, _, _ := h.load(t.Context(), key)
 	if len(stored.Result.Points) != 2 {
 		t.Fatal("recorded prefix erased")
 	}
@@ -265,8 +265,8 @@ func TestMarketHistoryThinSuccessCannotEraseKnownSessions(t *testing.T) {
 
 func TestMarketHistoryMissingSessionAndMemoryOnlyAreExplicit(t *testing.T) {
 	_, p, key, now, r := historyFixture(t)
-	h := testCharts(nil, "")
-	got, err := h.readRetainedHistory(t.Context(), key, p, now, func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
+	h := testReader(nil, "")
+	got, err := h.read(t.Context(), key, p, now, func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
 		return &r, nil
 	})
 	if err != nil || !got.Cache.StoredAt.IsZero() || got.Cache.Detail == "" {
@@ -281,19 +281,19 @@ func TestMarketHistoryPremarketAndClosedIntraday(t *testing.T) {
 	_, p, key, now, r := historyFixture(t)
 	p.Range = "1D"
 	monday := time.Date(2026, 9, 14, 9, 0, 0, 0, time.UTC) // 05:00 New York
-	if got := historyRequestStart(p, monday); got.Format("2006-01-02") != "2026-09-14" {
+	if got := requestStart(p, monday); got.Format("2006-01-02") != "2026-09-14" {
 		t.Fatal("premarket retained Friday as today's session", got)
 	}
 	r.Interval, r.TimestampKind, r.RegularHoursOnly = "5 mins", "instant", false
 	r.AsOf = time.Date(2026, 9, 12, 0, 20, 0, 0, time.UTC)
 	r.Points = []rpc.MarketHistoryPoint{{At: now.Add(2*time.Hour + 55*time.Minute), Value: 101}}
 	r.Start, r.End = r.Points[0].At, r.Points[0].At
-	r.RequestedStart = historyRequestStart(p, now)
-	saved := mergeMarketHistory(key, nil, r, true, r.AsOf)
-	if historyRefreshDue(&saved, p, now.Add(24*time.Hour)) {
+	r.RequestedStart = requestStart(p, now)
+	saved := merge(key, nil, r, true, r.AsOf)
+	if isBehind(&saved, p, now.Add(24*time.Hour)) {
 		t.Fatal("completed Friday extended-hours read expired on Saturday")
 	}
-	if !historyRefreshDue(&saved, p, monday) {
+	if !isBehind(&saved, p, monday) {
 		t.Fatal("new premarket did not request a refresh")
 	}
 }
@@ -312,25 +312,25 @@ func TestMarketHistoryGlobexWeekendNeedsNoRefresh(t *testing.T) {
 	r.Start, r.End = r.Points[0].At, r.Points[0].At
 	r.RequestedStart = fridayClose.Add(-24 * time.Hour)
 	r.AsOf = fridayClose.Add(10 * time.Minute)
-	saved := mergeMarketHistory(key, nil, r, true, r.AsOf)
+	saved := merge(key, nil, r, true, r.AsOf)
 	sunday := time.Date(2026, 9, 20, 4, 9, 0, 0, time.UTC)
-	if historyRefreshDue(&saved, p, sunday) {
+	if isBehind(&saved, p, sunday) {
 		t.Fatal("a futures series read after Friday's close was refreshed on the weekend")
 	}
 	daily, pDaily := saved, p
 	pDaily.Range = "1Y"
 	daily.Result.Interval, daily.Result.TimestampKind, daily.Result.RegularHoursOnly = "1 day", "session_date", true
 	daily.Result.RequestedStart = sunday.AddDate(-1, 0, -2)
-	if historyRefreshDue(&daily, pDaily, sunday) {
+	if isBehind(&daily, pDaily, sunday) {
 		t.Fatal("the daily futures series was refreshed on the weekend too")
 	}
 	beforeClose := saved
 	beforeClose.Result.AsOf = fridayClose.Add(-time.Hour)
-	if !historyRefreshDue(&beforeClose, p, sunday) {
+	if !isBehind(&beforeClose, p, sunday) {
 		t.Fatal("bars read before Friday's close must be completed once")
 	}
 	sundayEvening := time.Date(2026, 9, 20, 22, 30, 0, 0, time.UTC) // 18:30 New York
-	if !historyRefreshDue(&saved, p, sundayEvening) {
+	if !isBehind(&saved, p, sundayEvening) {
 		t.Fatal("Globex reopened on Sunday evening without a refresh")
 	}
 	if since := globexWeekendSince(time.Date(2026, 9, 18, 20, 59, 0, 0, time.UTC)); !since.IsZero() {
@@ -370,36 +370,36 @@ func TestMarketHistoryRefreshDueCountsTheCycleFromAClosuresEnd(t *testing.T) {
 		{"globex_sunday", future, "1D", "5 mins", 5 * time.Minute, at(18, 17, 10), at(18, 16, 55), at(20, 18, 0)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			key, p, err := testCharts(nil, "").marketHistoryIdentity(rpc.MarketHistoryParams{Contract: tc.contract, Range: tc.rng})
+			key, p, err := testReader(nil, "").Identity(rpc.MarketHistoryParams{Contract: tc.contract, Range: tc.rng})
 			if err != nil {
 				t.Fatal(err)
 			}
-			r := rpc.MarketHistoryResult{Contract: p.Contract, Range: tc.rng, Interval: tc.interval, PriceBasis: "TRADES", AsOf: tc.read, RequestedStart: historyRequestStart(p, tc.read), Points: []rpc.MarketHistoryPoint{{At: tc.newest, Value: 100}}}
+			r := rpc.MarketHistoryResult{Contract: p.Contract, Range: tc.rng, Interval: tc.interval, PriceBasis: "TRADES", AsOf: tc.read, RequestedStart: requestStart(p, tc.read), Points: []rpc.MarketHistoryPoint{{At: tc.newest, Value: 100}}}
 			r.Start, r.End = tc.newest, tc.newest
-			saved := storedMarketHistory{Version: 1, Identity: key, FullReadAt: tc.read, Result: r}
+			saved := record{Version: 1, Identity: key, FullReadAt: tc.read, Result: r}
 			served := func(now time.Time) bool {
-				return selectStoredHistory(&saved, tc.read, p, now, "cache", "", false).Cache.RefreshDue
+				return selectRange(&saved, tc.read, p, now, "cache", "", false).Cache.RefreshDue
 			}
 			before, after := tc.closureEnds.Add(-time.Second), tc.closureEnds.Add(time.Second)
-			if historyRefreshDue(&saved, p, before) || served(before) {
+			if isBehind(&saved, p, before) || served(before) {
 				t.Fatal("the closure must hold the record current until it ends")
 			}
-			if !historyRefreshDue(&saved, p, after) {
+			if !isBehind(&saved, p, after) {
 				t.Fatal("the worker must read as soon as the closure ends")
 			}
-			if served(after) || served(tc.closureEnds.Add(marketHistoryRefreshGrace-time.Second)) {
+			if served(after) || served(tc.closureEnds.Add(refreshGrace-time.Second)) {
 				t.Fatal("refresh_due must give the worker its cycle after the closure ends")
 			}
-			if !served(tc.closureEnds.Add(marketHistoryRefreshGrace + time.Second)) {
+			if !served(tc.closureEnds.Add(refreshGrace + time.Second)) {
 				t.Fatal("a read possible for a whole cycle that has not happened is refresh due")
 			}
 			// A read after the closure's end starts the cycle at its cadence.
 			saved.Result.AsOf = tc.closureEnds.Add(2 * time.Minute)
 			due := saved.Result.AsOf.Add(tc.cadence)
-			if historyRefreshDue(&saved, p, due.Add(-time.Second)) || !historyRefreshDue(&saved, p, due.Add(time.Second)) {
+			if isBehind(&saved, p, due.Add(-time.Second)) || !isBehind(&saved, p, due.Add(time.Second)) {
 				t.Fatal("the worker's cadence must run from the last read")
 			}
-			if served(due.Add(marketHistoryRefreshGrace-time.Second)) || !served(due.Add(marketHistoryRefreshGrace+time.Second)) {
+			if served(due.Add(refreshGrace-time.Second)) || !served(due.Add(refreshGrace+time.Second)) {
 				t.Fatal("refresh_due must follow the cadence plus the worker's cycle once the record was read after the closure")
 			}
 		})
@@ -426,7 +426,7 @@ func TestMarketHistoryRollingIntradayWindowReconcilesWeekly(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h, _, _, _, _ := historyFixture(t)
-			key, p, err := h.marketHistoryIdentity(rpc.MarketHistoryParams{Contract: tc.contract, Range: tc.rng})
+			key, p, err := h.Identity(rpc.MarketHistoryParams{Contract: tc.contract, Range: tc.rng})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -436,8 +436,8 @@ func TestMarketHistoryRollingIntradayWindowReconcilesWeekly(t *testing.T) {
 			var tails []int
 			fetch := func(_ context.Context, p rpc.MarketHistoryParams, tail int, now time.Time) (*rpc.MarketHistoryResult, error) {
 				tails = append(tails, tail)
-				_, interval, _ := marketHistoryWindow(p.Range, now)
-				r := rpc.MarketHistoryResult{Contract: p.Contract, Range: p.Range, Interval: interval, Source: "IBKR historical bars · TRADES", PriceBasis: "TRADES", TimestampKind: "instant", AsOf: now, CoverageStatus: "available", RequestedStart: historyRequestStart(p, now)}
+				_, interval, _ := Window(p.Range, now)
+				r := rpc.MarketHistoryResult{Contract: p.Contract, Range: p.Range, Interval: interval, Source: "IBKR historical bars · TRADES", PriceBasis: "TRADES", TimestampKind: "instant", AsOf: now, CoverageStatus: "available", RequestedStart: requestStart(p, now)}
 				if tail > 0 && now.AddDate(0, 0, -tail).After(r.RequestedStart) {
 					r.RequestedStart = now.AddDate(0, 0, -tail)
 				}
@@ -453,7 +453,7 @@ func TestMarketHistoryRollingIntradayWindowReconcilesWeekly(t *testing.T) {
 				t.Helper()
 				bars = append(bars, now.Truncate(tc.step))
 				before := len(tails)
-				got, err := h.readRetainedHistory(t.Context(), key, p, now, fetch)
+				got, err := h.read(t.Context(), key, p, now, fetch)
 				if err != nil || got.Cache.Selected != "ibkr" || len(tails) != before+1 {
 					t.Fatalf("%s: refresh did not read the broker: %+v %v", now, got, err)
 				}
@@ -462,7 +462,7 @@ func TestMarketHistoryRollingIntradayWindowReconcilesWeekly(t *testing.T) {
 			served := func(now time.Time) *rpc.MarketHistoryCache {
 				t.Helper()
 				h.Clock = func() time.Time { return now }
-				got, err := h.serveMarketHistory(t.Context(), p)
+				got, err := h.Serve(t.Context(), p)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -482,7 +482,7 @@ func TestMarketHistoryRollingIntradayWindowReconcilesWeekly(t *testing.T) {
 			if !read(week) {
 				t.Fatal("weekly reconciliation did not run a full read")
 			}
-			stored, _, err := h.loadMarketHistory(t.Context(), key)
+			stored, _, err := h.load(t.Context(), key)
 			if err != nil || !stored.FullReadAt.Equal(week) {
 				t.Fatalf("full intraday read left FullReadAt behind: %v %v", stored.FullReadAt, err)
 			}
@@ -501,14 +501,14 @@ func TestMarketHistoryRollingIntradayWindowReconcilesWeekly(t *testing.T) {
 			// A record inside the worker's cycle is current; one it has had
 			// the whole cycle to refresh is due.
 			last := week.AddDate(0, 0, 1)
-			stored, _, _ = h.loadMarketHistory(t.Context(), key)
-			if !historyRefreshDue(stored, p, last.Add(tc.step)) {
+			stored, _, _ = h.load(t.Context(), key)
+			if !isBehind(stored, p, last.Add(tc.step)) {
 				t.Fatal("cadence no longer asks the worker to refresh")
 			}
 			if c := served(last.Add(tc.step + time.Minute)); c.RefreshDue {
 				t.Fatalf("record awaiting the worker's next tick served as refresh due: %+v", c)
 			}
-			if c := served(last.Add(tc.step + marketHistoryRefreshGrace)); !c.RefreshDue {
+			if c := served(last.Add(tc.step + refreshGrace)); !c.RefreshDue {
 				t.Fatalf("record the worker failed to refresh served as current: %+v", c)
 			}
 		})
@@ -528,8 +528,8 @@ func TestMarketHistoryRollingIntradayWindowReconcilesWeekly(t *testing.T) {
 func TestMarketHistoryFuturesReconciliationKeepsSessionsBeyondServedDepth(t *testing.T) {
 	h, _, _, _, _ := historyFixture(t)
 	log := &bytes.Buffer{}
-	logCharts(h, log, "warn")
-	key, p, err := h.marketHistoryIdentity(rpc.MarketHistoryParams{Contract: rpc.ContractParams{ConID: 654321, Symbol: "SYNF", SecType: "FUT", Exchange: "CME", Currency: "USD", Expiry: "20261218"}, Range: "1Y"})
+	logTo(h, log, "warn")
+	key, p, err := h.Identity(rpc.MarketHistoryParams{Contract: rpc.ContractParams{ConID: 654321, Symbol: "SYNF", SecType: "FUT", Exchange: "CME", Currency: "USD", Expiry: "20261218"}, Range: "1Y"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -552,25 +552,25 @@ func TestMarketHistoryFuturesReconciliationKeepsSessionsBeyondServedDepth(t *tes
 		return series, nil
 	}
 	request := func(ctx context.Context, got rpc.MarketHistoryParams) (*rpc.MarketHistoryResult, error) {
-		k, got, err := h.marketHistoryIdentity(got)
+		k, got, err := h.Identity(got)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return h.readRetainedHistory(ctx, k, got, clock, func(ctx context.Context, p rpc.MarketHistoryParams, tail int, now time.Time) (*rpc.MarketHistoryResult, error) {
+		return h.read(ctx, k, got, clock, func(ctx context.Context, p rpc.MarketHistoryParams, tail int, now time.Time) (*rpc.MarketHistoryResult, error) {
 			return fetchMarketHistory(ctx, p, tail, now, broker)
 		})
 	}
-	refresh := func() (marketHistoryInterest, *storedMarketHistory) {
+	refresh := func() (following, *record) {
 		t.Helper()
-		h.refreshMarketHistoryInterest(t.Context(), key, request)
-		stored, _, err := h.loadMarketHistory(t.Context(), key)
+		h.refresh(t.Context(), key, request)
+		stored, _, err := h.load(t.Context(), key)
 		if err != nil || stored == nil {
 			t.Fatalf("no recorded series: %v", err)
 		}
 		return h.Cache.interest[key], stored
 	}
 
-	h.rememberMarketHistory(p)
+	h.Follow(p)
 	_, stored := refresh()
 	if first := stored.Result.Points[0].At; !first.Equal(session(2025, 6, 20)) || !stored.FullReadAt.Equal(roll) {
 		t.Fatalf("the roll's first read must record the served year: first=%s full_read_at=%s", first, stored.FullReadAt)
@@ -586,7 +586,7 @@ func TestMarketHistoryFuturesReconciliationKeepsSessionsBeyondServedDepth(t *tes
 	if first, last := stored.Result.Points[0].At, stored.Result.End; !first.Equal(session(2025, 6, 20)) || !last.Equal(session(2026, 6, 25)) {
 		t.Fatalf("sessions beyond the served depth must be retained: %s..%s", first, last)
 	}
-	got, err := h.serveMarketHistory(t.Context(), p)
+	got, err := h.Serve(t.Context(), p)
 	if err != nil || got.Cache.RefreshDue || got.Cache.RefreshFailed || !got.Cache.FetchedAt.Equal(clock) || got.Cache.Coverage != "observed" {
 		t.Fatalf("the 1Y view must be current: %+v %v", got.Cache, err)
 	}
@@ -606,7 +606,7 @@ func TestMarketHistoryFuturesReconciliationKeepsSessionsBeyondServedDepth(t *tes
 func TestMarketHistoryRefusesAnExchangeInTheSymbol(t *testing.T) {
 	h, _, _, _, _ := historyFixture(t)
 	for _, symbol := range []string{"SPX CBOE", "NDX NASDAQ", "SPX\tCBOE", "SPX  CBOE"} {
-		_, err := h.serveMarketHistory(t.Context(), rpc.MarketHistoryParams{Contract: rpc.ContractParams{Symbol: symbol, SecType: "IND", Exchange: "CBOE", Currency: "USD"}, Range: "1D"})
+		_, err := h.Serve(t.Context(), rpc.MarketHistoryParams{Contract: rpc.ContractParams{Symbol: symbol, SecType: "IND", Exchange: "CBOE", Currency: "USD"}, Range: "1D"})
 		if _, ok := errors.AsType[*rpc.BadRequest](err); !ok {
 			t.Fatalf("%q must be a bad request, got %v", symbol, err)
 		}
@@ -615,7 +615,7 @@ func TestMarketHistoryRefusesAnExchangeInTheSymbol(t *testing.T) {
 		t.Fatalf("a refused symbol must not be followed by the refresh worker: %d interests", n)
 	}
 	for _, symbol := range []string{"BRK B", "brk b", "SPX"} {
-		if _, _, err := h.marketHistoryIdentity(rpc.MarketHistoryParams{Contract: rpc.ContractParams{Symbol: symbol, Currency: "USD"}, Range: "1M"}); err != nil {
+		if _, _, err := h.Identity(rpc.MarketHistoryParams{Contract: rpc.ContractParams{Symbol: symbol, Currency: "USD"}, Range: "1M"}); err != nil {
 			t.Fatalf("%q is a valid symbol: %v", symbol, err)
 		}
 	}
@@ -656,8 +656,8 @@ func TestMarketHistoryReconciliationMergesPatchyFuturesAndRefusesThinReads(t *te
 		t.Run(tc.name, func(t *testing.T) {
 			h, _, _, _, _ := historyFixture(t)
 			log := &bytes.Buffer{}
-			logCharts(h, log, "warn")
-			key, p, err := h.marketHistoryIdentity(rpc.MarketHistoryParams{Contract: tc.contract, Range: "1Y"})
+			logTo(h, log, "warn")
+			key, p, err := h.Identity(rpc.MarketHistoryParams{Contract: tc.contract, Range: "1Y"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -674,16 +674,16 @@ func TestMarketHistoryReconciliationMergesPatchyFuturesAndRefusesThinReads(t *te
 					return series, nil
 				})
 			}
-			if _, err := h.readRetainedHistory(t.Context(), key, p, first, fetch); err != nil {
+			if _, err := h.read(t.Context(), key, p, first, fetch); err != nil {
 				t.Fatal(err)
 			}
 			reconcile := first.AddDate(0, 0, 7)
 			omit = tc.omit
-			got, err := h.readRetainedHistory(t.Context(), key, p, reconcile, fetch)
+			got, err := h.read(t.Context(), key, p, reconcile, fetch)
 			if err != nil {
 				t.Fatal(err)
 			}
-			stored, _, err := h.loadMarketHistory(t.Context(), key)
+			stored, _, err := h.load(t.Context(), key)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -754,8 +754,8 @@ func TestMarketHistoryFuturesTradelessSessionsNeverMakeAReadThin(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h, _, _, _, _ := historyFixture(t)
 			log := &bytes.Buffer{}
-			logCharts(h, log, "info")
-			key, p, err := h.marketHistoryIdentity(rpc.MarketHistoryParams{Contract: rpc.ContractParams{ConID: 654321, Symbol: "SYNF", SecType: "FUT", Exchange: "CME", Currency: "USD", Expiry: "20261218"}, Range: "1Y"})
+			logTo(h, log, "info")
+			key, p, err := h.Identity(rpc.MarketHistoryParams{Contract: rpc.ContractParams{ConID: 654321, Symbol: "SYNF", SecType: "FUT", Exchange: "CME", Currency: "USD", Expiry: "20261218"}, Range: "1Y"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -780,20 +780,20 @@ func TestMarketHistoryFuturesTradelessSessionsNeverMakeAReadThin(t *testing.T) {
 				})
 			}
 			first := time.Date(2026, 6, 19, 0, 2, 0, 0, time.UTC)
-			if _, err := h.readRetainedHistory(t.Context(), key, p, first, fetch); err != nil {
+			if _, err := h.read(t.Context(), key, p, first, fetch); err != nil {
 				t.Fatal(err)
 			}
-			stored, _, err := h.loadMarketHistory(t.Context(), key)
-			if err != nil || len(stored.Result.Points) != 250 || !historyTradeless(stored.Result.Points[1]) || historyTradeless(stored.Result.Points[0]) {
+			stored, _, err := h.load(t.Context(), key)
+			if err != nil || len(stored.Result.Points) != 250 || !isTradeless(stored.Result.Points[1]) || isTradeless(stored.Result.Points[0]) {
 				t.Fatalf("the record must hold NQ's shape: %v", err)
 			}
 			reconcile := first.AddDate(0, 0, 7)
 			omit = tc.omit
-			got, err := h.readRetainedHistory(t.Context(), key, p, reconcile, fetch)
+			got, err := h.read(t.Context(), key, p, reconcile, fetch)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if stored, _, err = h.loadMarketHistory(t.Context(), key); err != nil {
+			if stored, _, err = h.load(t.Context(), key); err != nil {
 				t.Fatal(err)
 			}
 			if !strings.Contains(log.String(), tc.logged) {
@@ -823,11 +823,11 @@ func TestMarketHistoryFiveYearReconciliationCountsAfterPruning(t *testing.T) {
 	old.RequestedStart = now.AddDate(0, 0, -1834)
 	old.Points = []rpc.MarketHistoryPoint{{At: old.RequestedStart.Truncate(24 * time.Hour), Value: 90}, r.Points[1]}
 	old.Start, old.End = old.Points[0].At, old.Points[1].At
-	saved := storedMarketHistory{Version: 1, Identity: key, FullReadAt: now.AddDate(0, 0, -7), Result: old}
+	saved := record{Version: 1, Identity: key, FullReadAt: now.AddDate(0, 0, -7), Result: old}
 	fresh := r
 	fresh.RequestedStart = now.AddDate(0, 0, -1830).Truncate(24 * time.Hour)
-	next := mergeMarketHistory(key, &saved, fresh, true, now)
-	if !next.FullReadAt.Equal(now) || historyReconcileDue(&next, now.Add(time.Minute)) {
+	next := merge(key, &saved, fresh, true, now)
+	if !next.FullReadAt.Equal(now) || reconcileDue(&next, now.Add(time.Minute)) {
 		t.Fatalf("capped reconciliation of the whole retained range not recorded: full_read_at=%s requested_start=%s", next.FullReadAt, next.Result.RequestedStart)
 	}
 }

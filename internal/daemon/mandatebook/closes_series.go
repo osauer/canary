@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/markettape"
+	"github.com/osauer/canary/v5/internal/daemon/charthistory"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -76,7 +76,7 @@ func validSeries(s CloseSeries) error {
 		return errors.New("series shape or clock invalid")
 	}
 	for i := range s.Dates {
-		if _, err := time.Parse(time.DateOnly, s.Dates[i]); err != nil || !markettape.IsFinitePrice(s.Closes[i]) || i > 0 && s.Dates[i] <= s.Dates[i-1] {
+		if _, err := time.Parse(time.DateOnly, s.Dates[i]); err != nil || !charthistory.IsFinitePrice(s.Closes[i]) || i > 0 && s.Dates[i] <= s.Dates[i-1] {
 			return errors.New("series dates or closes invalid")
 		}
 	}
@@ -112,7 +112,7 @@ func SeriesFromHistory(res *rpc.MarketHistoryResult, need SeriesNeed, now time.T
 	}
 	series := &CloseSeries{Version: SeriesVersion, Key: need.Key, Contract: res.Contract, FetchedAt: res.AsOf, Source: res.Source, Market: need.Market}
 	for _, p := range res.Points {
-		if !markettape.IsFinitePrice(p.Value) || math.IsNaN(p.Value) {
+		if !charthistory.IsFinitePrice(p.Value) || math.IsNaN(p.Value) {
 			return nil, fmt.Errorf("invalid close on %s", p.At.UTC().Format(time.DateOnly))
 		}
 		day := p.At.UTC().Format(time.DateOnly)

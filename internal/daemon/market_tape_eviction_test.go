@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/charthistory"
 	"github.com/osauer/canary/v5/internal/daemon/markettape"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -51,7 +52,7 @@ func TestInteractiveTapeAfterChartCacheEvictionKeepsTheEveningCapture(t *testing
 	s := &Server{coreStore: store, now: func() time.Time { return now }, testSeams: serverTestSeams{marketHistoryFetchForTest: fetch}}
 
 	// The evening collection: every leg through the bounded request path.
-	evening, err := s.buildAndArchiveMarketTape(t.Context(), rpc.MarketTapeParams{Sessions: 5}, s.charts().marketHistoryRequest)
+	evening, err := s.buildAndArchiveMarketTape(t.Context(), rpc.MarketTapeParams{Sessions: 5}, s.charts().Request)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +71,7 @@ func TestInteractiveTapeAfterChartCacheEvictionKeepsTheEveningCapture(t *testing
 	}
 	// The bounded request path keeps completed reads for a minute; an
 	// interactive call hours later finds none of them.
-	s.marketCaches.charts = marketDataCache{}
+	s.marketCaches.charts = charthistory.Cache{}
 
 	now = now.Add(time.Hour)
 	result, err := s.handleMarketTape(t.Context(), &rpc.Request{Params: []byte(`{"sessions":5}`)})

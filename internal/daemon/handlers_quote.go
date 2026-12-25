@@ -52,7 +52,7 @@ func (s *Server) handleQuoteSnapshot(ctx context.Context, req *rpc.Request) (res
 	if timeout <= 0 {
 		timeout = 5 * time.Second
 	}
-	if isOptionQuoteContract(p.Contract) {
+	if quotes.NamesOption(p.Contract) {
 		q, err := s.handleOptionQuoteSnapshot(ctx, c, p, timeout)
 		if err == nil && quoteCarriesMarketDataWitness(q) {
 			s.observeMarketDataWitness(q.AsOf)
@@ -201,13 +201,6 @@ func (s *Server) absentQuoteShell(q *rpc.Quote, err error, market marketcal.Mark
 	q.Stale = true
 	q.StaleReason = absent.Error()
 	return q
-}
-
-func isOptionQuoteContract(c rpc.ContractParams) bool {
-	return strings.EqualFold(strings.TrimSpace(c.SecType), "OPT") ||
-		(strings.TrimSpace(c.Expiry) != "" && !strings.EqualFold(strings.TrimSpace(c.SecType), "FUT")) ||
-		strings.TrimSpace(c.Right) != "" ||
-		c.Strike > 0
 }
 
 func normaliseStockQuoteContract(in rpc.ContractParams) (ibkrlib.Contract, rpc.ContractParams, bool, error) {

@@ -13,9 +13,6 @@ import (
 // market tape basket (11 share lines across 10 companies).
 const leaderBasketShareLineCount = 11
 
-// IsFinitePrice reports whether v is a usable price: positive and finite.
-func IsFinitePrice(v float64) bool { return v > 0 && !math.IsNaN(v) && !math.IsInf(v, 0) }
-
 func tapeFinite(v float64) *float64 {
 	if math.IsNaN(v) || math.IsInf(v, 0) {
 		return nil

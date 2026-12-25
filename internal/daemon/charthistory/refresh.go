@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package charthistory
 
 import (
 	"context"
@@ -12,7 +12,7 @@ import (
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
-type marketHistoryInterest struct {
+type following struct {
 	Params   rpc.MarketHistoryParams
 	Until    time.Time
 	RetryAt  time.Time
@@ -21,20 +21,22 @@ type marketHistoryInterest struct {
 	TriedAt time.Time
 }
 
-// marketHistoryInterestLimit bounds the series the refresh worker follows.
-const marketHistoryInterestLimit = 64
+// interestLimit bounds the series the refresh worker follows.
+const interestLimit = 64
 
-// marketHistoryInterestFor is how long one request keeps a series followed.
-const marketHistoryInterestFor = 24 * time.Hour
+// interestFor is how long one request keeps a series followed.
+const interestFor = 24 * time.Hour
 
-func (h chartReader) rememberMarketHistory(p rpc.MarketHistoryParams) {
-	key, normalized, err := h.marketHistoryIdentity(p)
+// Follow keeps the series current for the next day; its widest daily range
+// covers the shorter ones.
+func (h Reader) Follow(p rpc.MarketHistoryParams) {
+	key, normalized, err := h.Identity(p)
 	if err != nil {
 		return
 	}
 	h.Cache.mu.Lock()
 	if h.Cache.interest == nil {
-		h.Cache.interest = make(map[string]marketHistoryInterest)
+		h.Cache.interest = make(map[string]following)
 	}
 	now := time.Now()
 	for key, item := range h.Cache.interest {
@@ -44,8 +46,8 @@ func (h chartReader) rememberMarketHistory(p rpc.MarketHistoryParams) {
 	}
 	item, exists := h.Cache.interest[key]
 	var evicted string
-	var dropped marketHistoryInterest
-	if !exists && len(h.Cache.interest) >= marketHistoryInterestLimit {
+	var dropped following
+	if !exists && len(h.Cache.interest) >= interestLimit {
 		// Follow the new series in place of the one asked for least
 		// recently. Refusing it left a shown chart unrefreshed in silence.
 		for other, candidate := range h.Cache.interest {
@@ -59,39 +61,39 @@ func (h chartReader) rememberMarketHistory(p rpc.MarketHistoryParams) {
 		item.Params = normalized
 	}
 	// The widest observed daily request covers shorter selections too.
-	oldDays, _, _ := marketHistoryWindow(item.Params.Range, now)
-	newDays, _, _ := marketHistoryWindow(p.Range, now)
+	oldDays, _, _ := Window(item.Params.Range, now)
+	newDays, _, _ := Window(p.Range, now)
 	if newDays > oldDays {
 		item.Params = normalized
 	}
-	item.Until = now.Add(marketHistoryInterestFor)
+	item.Until = now.Add(interestFor)
 	h.Cache.interest[key] = item
 	h.Cache.mu.Unlock()
 	if evicted != "" && h.Warnf != nil {
-		h.Warnf("market history interest at its %d-series limit: stopped refreshing %s %s (key %s, last asked %s) to follow %s %s (key %s)", marketHistoryInterestLimit, dropped.Params.Contract.Symbol, dropped.Params.Range, evicted, dropped.Until.Add(-marketHistoryInterestFor).Format(time.DateTime), normalized.Contract.Symbol, normalized.Range, key)
+		h.Warnf("market history interest at its %d-series limit: stopped refreshing %s %s (key %s, last asked %s) to follow %s %s (key %s)", interestLimit, dropped.Params.Contract.Symbol, dropped.Params.Range, evicted, dropped.Until.Add(-interestFor).Format(time.DateTime), normalized.Contract.Symbol, normalized.Range, key)
 	}
 }
 
-// marketHistoryRefreshWindow bounds one background refresh. IBKR paces
+// RefreshWindow bounds one background refresh. IBKR paces
 // historical reads at sixty per ten minutes for the whole connector and the
 // daemon's own closed-market quote context keeps that bucket near empty, so a
 // refresh routinely waits behind several ten-second token refills before its
 // bars arrive within a second. The window outlasts that queue; the limiter's
 // background lane keeps the worker behind at most its small pool ahead of any
 // interactive request, so waiting here delays nobody.
-const marketHistoryRefreshWindow = 4 * time.Minute
+const RefreshWindow = 4 * time.Minute
 
-// marketHistoryRefreshTick is how often the worker looks for due series.
-const marketHistoryRefreshTick = 30 * time.Second
+// refreshTick is how often the worker looks for due series.
+const refreshTick = 30 * time.Second
 
-// marketHistoryRefreshGrace is the worker's own cycle: the wait for its next
+// refreshGrace is the worker's own cycle: the wait for its next
 // tick plus the longest refresh it allows. A record that falls due is read
 // within it, so only a record behind by more is served as refresh due.
-const marketHistoryRefreshGrace = marketHistoryRefreshTick + marketHistoryRefreshWindow
+const refreshGrace = refreshTick + RefreshWindow
 
-// refreshMarketHistory keeps the followed series current until ctx ends.
-func (h chartReader) refreshMarketHistory(ctx context.Context) {
-	ticker := time.NewTicker(marketHistoryRefreshTick)
+// KeepCurrent keeps the followed series current until ctx ends.
+func (h Reader) KeepCurrent(ctx context.Context) {
+	ticker := time.NewTicker(refreshTick)
 	defer ticker.Stop()
 	for {
 		select {
@@ -99,16 +101,16 @@ func (h chartReader) refreshMarketHistory(ctx context.Context) {
 			return
 		case <-ticker.C:
 		}
-		h.refreshMarketHistoryDue(ctx)
+		h.RefreshDue(ctx)
 	}
 }
 
-// refreshMarketHistoryDue brings every followed series that is due up to date.
-func (h chartReader) refreshMarketHistoryDue(ctx context.Context) {
-	h.refreshDueWith(ctx, h.marketHistoryRequest)
+// RefreshDue brings every followed series that is due up to date.
+func (h Reader) RefreshDue(ctx context.Context) {
+	h.refreshDue(ctx, h.Request)
 }
 
-// refreshDueWith takes up followed series one at a time, those a
+// refreshDue takes up followed series one at a time, those a
 // reader asked for within the last cadence first, the rest in turn, until every series has been taken up within the last
 // tick. A series is taken up again once a tick has passed since its last
 // turn, so one that a reader keeps asking for (market.read's index, volume
@@ -118,56 +120,56 @@ func (h chartReader) refreshMarketHistoryDue(ctx context.Context) {
 // a series late in the key order waited all of it (SPX and SPY once stood 23
 // minutes unrefreshed in an open session). The other series share what the
 // pacing leaves, oldest turn first; a request for one reads it on demand.
-func (h chartReader) refreshDueWith(ctx context.Context, request func(context.Context, rpc.MarketHistoryParams) (*rpc.MarketHistoryResult, error)) {
+func (h Reader) refreshDue(ctx context.Context, request func(context.Context, rpc.MarketHistoryParams) (*rpc.MarketHistoryResult, error)) {
 	for ctx.Err() == nil {
-		key, ok := h.nextMarketHistoryRefresh()
+		key, ok := h.nextDue()
 		if !ok {
 			return
 		}
-		h.refreshMarketHistoryInterest(ctx, key, request)
+		h.refresh(ctx, key, request)
 	}
 }
 
-// marketHistoryInUseFor is how recently a series must have been asked for to
+// inUseFor is how recently a series must have been asked for to
 // count as being read: one intraday refresh cadence.
-const marketHistoryInUseFor = 5 * time.Minute
+const inUseFor = 5 * time.Minute
 
-// marketHistoryInUse reports whether a reader asked for the series within the
+// isInUse reports whether a reader asked for the series within the
 // last intraday cadence.
-func marketHistoryInUse(item marketHistoryInterest, now time.Time) bool {
-	return now.Sub(item.Until.Add(-marketHistoryInterestFor)) < marketHistoryInUseFor
+func isInUse(item following, now time.Time) bool {
+	return now.Sub(item.Until.Add(-interestFor)) < inUseFor
 }
 
-// marketHistoryWaiting reports whether a series being read has waited more
+// Waiting reports whether a series being read has waited more
 // than two ticks for its turn, so the worker is behind. A series backing off
 // after a failure is not waiting for the history budget.
-func (h chartReader) marketHistoryWaiting(now time.Time) bool {
+func (h Reader) Waiting(now time.Time) bool {
 	h.Cache.mu.Lock()
 	defer h.Cache.mu.Unlock()
 	for _, item := range h.Cache.interest {
-		if marketHistoryInUse(item, now) && !now.Before(item.RetryAt) && now.Sub(item.TriedAt) > 2*marketHistoryRefreshTick {
+		if isInUse(item, now) && !now.Before(item.RetryAt) && now.Sub(item.TriedAt) > 2*refreshTick {
 			return true
 		}
 	}
 	return false
 }
 
-// nextMarketHistoryRefresh picks, among the followed series not taken up
+// nextDue picks, among the followed series not taken up
 // within the last tick and not backing off, one being read ahead of the
 // rest, and within each the one taken up longest ago; it marks it taken up.
-func (h chartReader) nextMarketHistoryRefresh() (string, bool) {
+func (h Reader) nextDue() (string, bool) {
 	now := h.now()
 	h.Cache.mu.Lock()
 	defer h.Cache.mu.Unlock()
 	var best string
-	var pick marketHistoryInterest
+	var pick following
 	for key, item := range h.Cache.interest {
-		if now.After(item.Until) || now.Before(item.RetryAt) || now.Sub(item.TriedAt) < marketHistoryRefreshTick {
+		if now.After(item.Until) || now.Before(item.RetryAt) || now.Sub(item.TriedAt) < refreshTick {
 			continue
 		}
-		inUse := marketHistoryInUse(item, now)
-		if best == "" || inUse && !marketHistoryInUse(pick, now) ||
-			inUse == marketHistoryInUse(pick, now) && (item.TriedAt.Before(pick.TriedAt) || item.TriedAt.Equal(pick.TriedAt) && key < best) {
+		inUse := isInUse(item, now)
+		if best == "" || inUse && !isInUse(pick, now) ||
+			inUse == isInUse(pick, now) && (item.TriedAt.Before(pick.TriedAt) || item.TriedAt.Equal(pick.TriedAt) && key < best) {
 			best, pick = key, item
 		}
 	}
@@ -179,23 +181,23 @@ func (h chartReader) nextMarketHistoryRefresh() (string, bool) {
 	return best, true
 }
 
-// refreshMarketHistoryInterest reads one remembered series through the same
+// refresh reads one remembered series through the same
 // bounded request path, on the background pacing lane and within the refresh
 // window, without extending interest merely because this reader ran. A
 // failed or refused refresh backs the key off (thirty seconds doubling to
 // fifteen minutes); a later success clears the streak and says so. A series
 // whose contract the broker has said it cannot define is not read at all
-// while that verdict holds; see rememberMarketHistoryDefinitionMiss.
-func (h chartReader) refreshMarketHistoryInterest(ctx context.Context, key string, request func(context.Context, rpc.MarketHistoryParams) (*rpc.MarketHistoryResult, error)) {
+// while that verdict holds; see rememberRefusal.
+func (h Reader) refresh(ctx context.Context, key string, request func(context.Context, rpc.MarketHistoryParams) (*rpc.MarketHistoryResult, error)) {
 	now := h.now()
 	h.Cache.mu.Lock()
 	item, ok := h.Cache.interest[key]
-	miss, refused := h.Cache.definitionMisses[item.Params.Contract]
+	miss, refused := h.Cache.refusals[item.Params.Contract]
 	h.Cache.mu.Unlock()
-	if !ok || now.After(item.Until) || now.Before(item.RetryAt) || refused && miss.holds(now) {
+	if !ok || now.After(item.Until) || now.Before(item.RetryAt) || refused && miss.Holds(now) {
 		return
 	}
-	readCtx, cancel := context.WithTimeout(ibkrlib.WithRequestPriority(ctx, ibkrlib.PriorityBackground), marketHistoryRefreshWindow)
+	readCtx, cancel := context.WithTimeout(ibkrlib.WithRequestPriority(ctx, ibkrlib.PriorityBackground), RefreshWindow)
 	result, err := request(readCtx, item.Params)
 	cancel()
 	// The worker's own context ends only at daemon shutdown: the read was
@@ -208,7 +210,7 @@ func (h chartReader) refreshMarketHistoryInterest(ctx context.Context, key strin
 	// Pacing and the request itself can consume the refresh window. Start
 	// the existing retry interval when that attempt finishes, not before it.
 	now = h.now()
-	verdict := marketHistoryVerdict(err)
+	verdict := IsRefusal(err)
 	h.Cache.mu.Lock()
 	// The series may have expired or been evicted during the read; it then
 	// stays gone rather than returning as an entry no request made.
@@ -221,14 +223,14 @@ func (h chartReader) refreshMarketHistoryInterest(ctx context.Context, key strin
 	} else {
 		current.Failures = 0
 		current.RetryAt = time.Time{}
-		delete(h.Cache.definitionMisses, item.Params.Contract)
+		delete(h.Cache.refusals, item.Params.Contract)
 	}
 	if followed {
 		h.Cache.interest[key] = current
 	}
 	h.Cache.mu.Unlock()
 	if verdict {
-		h.rememberMarketHistoryDefinitionMiss(item.Params.Contract, now, err)
+		h.rememberRefusal(item.Params.Contract, now, err)
 	}
 	if h.Warnf == nil {
 		return
@@ -253,55 +255,55 @@ func (h chartReader) refreshMarketHistoryInterest(ctx context.Context, key strin
 	}
 }
 
-// marketHistoryVerdict reports whether err settles that a contract has no
+// IsRefusal reports whether err settles that a contract has no
 // history to refresh: the broker's "no security definition" answer, or the
 // connector refusing a contract it treats as inactive (reviewed terminal
 // evidence among them) without asking the broker. Either pauses the series
 // quietly rather than warning on every retry.
-func marketHistoryVerdict(err error) bool {
+func IsRefusal(err error) bool {
 	return errors.Is(err, ibkrlib.ErrContractNoDefinition) || errors.Is(err, ibkrlib.ErrSymbolInactive)
 }
 
-// marketHistoryDefinitionMiss is the broker's "no security definition"
+// Refusal is the broker's "no security definition"
 // verdict for one history contract. The answer does not change within a
 // broker session, so the refresh worker stops asking until that session ends,
-// and for at least marketHistoryDefinitionMissFloor either way.
-type marketHistoryDefinitionMiss struct {
+// and for at least RefusalFloor either way.
+type Refusal struct {
 	At time.Time
 	// sessionHeld reports whether the broker session that answered is still
 	// current; false when the daemon held none.
 	sessionHeld func() bool
 }
 
-// newMarketHistoryDefinitionMiss is a verdict given at now by the broker
+// NewRefusal is a verdict given at now by the broker
 // session the daemon holds.
-func (h chartReader) newMarketHistoryDefinitionMiss(now time.Time) marketHistoryDefinitionMiss {
-	return marketHistoryDefinitionMiss{At: now, sessionHeld: h.HoldSession()}
+func (h Reader) NewRefusal(now time.Time) Refusal {
+	return Refusal{At: now, sessionHeld: h.HoldSession()}
 }
 
-// marketHistoryDefinitionMissFloor is how long a definition verdict pauses a
+// RefusalFloor is how long a definition verdict pauses a
 // contract's refresh even across a reconnect: the connector's longest
 // re-resolution backoff, which the quote-history cache keeps the verdict for
 // as well.
-const marketHistoryDefinitionMissFloor = 30 * time.Minute
+const RefusalFloor = 30 * time.Minute
 
-// rememberMarketHistoryDefinitionMiss records the broker's verdict for
+// rememberRefusal records the broker's verdict for
 // contract and says so once at WARN; a verdict that still holds is neither
 // re-recorded nor repeated. Any recorded history keeps being served. Lapsed
 // verdicts are dropped on the way, and the memory is bounded like interest.
-func (h chartReader) rememberMarketHistoryDefinitionMiss(contract rpc.ContractParams, now time.Time, cause error) {
-	miss := h.newMarketHistoryDefinitionMiss(now)
+func (h Reader) rememberRefusal(contract rpc.ContractParams, now time.Time, cause error) {
+	miss := h.NewRefusal(now)
 	h.Cache.mu.Lock()
-	if h.Cache.definitionMisses == nil {
-		h.Cache.definitionMisses = make(map[rpc.ContractParams]marketHistoryDefinitionMiss)
+	if h.Cache.refusals == nil {
+		h.Cache.refusals = make(map[rpc.ContractParams]Refusal)
 	}
-	misses := h.Cache.definitionMisses
-	if held, ok := misses[contract]; ok && held.holds(now) {
+	misses := h.Cache.refusals
+	if held, ok := misses[contract]; ok && held.Holds(now) {
 		h.Cache.mu.Unlock()
 		return
 	}
 	for other, held := range misses {
-		if !held.holds(now) {
+		if !held.Holds(now) {
 			delete(misses, other)
 		}
 	}
@@ -312,23 +314,23 @@ func (h chartReader) rememberMarketHistoryDefinitionMiss(contract rpc.ContractPa
 	misses[contract] = miss
 	h.Cache.mu.Unlock()
 	if h.Warnf != nil {
-		h.Warnf("market history refresh %s: %v; paused for the rest of this broker session and until at least %s (recorded history is still served)", contract.Symbol, cause, now.Add(marketHistoryDefinitionMissFloor).Format(time.TimeOnly))
+		h.Warnf("market history refresh %s: %v; paused for the rest of this broker session and until at least %s (recorded history is still served)", contract.Symbol, cause, now.Add(RefusalFloor).Format(time.TimeOnly))
 	}
 }
 
-// clearMarketHistoryDefinitionMiss forgets a verdict the broker has since
+// forgetRefusal forgets a verdict the broker has since
 // contradicted with bars.
-func (h chartReader) clearMarketHistoryDefinitionMiss(contract rpc.ContractParams) {
+func (h Reader) forgetRefusal(contract rpc.ContractParams) {
 	h.Cache.mu.Lock()
-	delete(h.Cache.definitionMisses, contract)
+	delete(h.Cache.refusals, contract)
 	h.Cache.mu.Unlock()
 }
 
 // holds reports whether a verdict still pauses a
 // contract's refresh: for the floor after it was given, and beyond that for
 // as long as the broker session that gave it is current.
-func (miss marketHistoryDefinitionMiss) holds(now time.Time) bool {
-	if now.Before(miss.At.Add(marketHistoryDefinitionMissFloor)) {
+func (miss Refusal) Holds(now time.Time) bool {
+	if now.Before(miss.At.Add(RefusalFloor)) {
 		return true
 	}
 	return miss.sessionHeld()

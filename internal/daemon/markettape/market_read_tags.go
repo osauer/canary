@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/charthistory"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -115,7 +116,7 @@ func ReadRegular(session marketcal.Session, at time.Time) bool {
 func ReadBars(points []rpc.MarketHistoryPoint, session marketcal.Session, fetchedAt time.Time) []rpc.MarketReadBar {
 	out := []rpc.MarketReadBar{}
 	for _, p := range points {
-		if !ReadRegular(session, p.At) || p.At.Add(ReadBar).After(fetchedAt) || !IsFinitePrice(p.Value) {
+		if !ReadRegular(session, p.At) || p.At.Add(ReadBar).After(fetchedAt) || !charthistory.IsFinitePrice(p.Value) {
 			continue
 		}
 		bar := rpc.MarketReadBar{At: p.At, Open: p.Value, High: p.Value, Low: p.Value, Close: p.Value}

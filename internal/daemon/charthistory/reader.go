@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package charthistory
 
 import (
 	"context"
@@ -15,36 +15,36 @@ import (
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
-// marketDataCache is what the daemon remembers of chart history between reads:
+// Cache is what the daemon remembers of chart history between reads:
 // the series somebody follows, the contracts the broker refused and the reads
 // running now. The series themselves are in the store. The zero value is ready.
-type marketDataCache struct {
+type Cache struct {
 	mu       sync.Mutex
 	storeMu  sync.Mutex
-	interest map[string]marketHistoryInterest
+	interest map[string]following
 	// reconcileRetry bounds full-range attempts independently of tail updates.
 	reconcileRetry map[string]time.Time
-	// definitionMisses holds the broker's "no security definition" verdict
+	// refusals holds the broker's "no security definition" verdict
 	// by normalised history contract, so every remembered range of that
-	// contract pauses together; see rememberMarketHistoryDefinitionMiss.
-	definitionMisses map[rpc.ContractParams]marketHistoryDefinitionMiss
-	history          map[string]*marketHistoryEntry
-	slots            chan struct{}
+	// contract pauses together; see rememberRefusal.
+	refusals map[rpc.ContractParams]Refusal
+	history  map[string]*reading
+	slots    chan struct{}
 }
 
-// chartRoute turns the contract a request names into the one the broker is
+// Route turns the contract a request names into the one the broker is
 // asked for and the one the reply echoes.
-type chartRoute = func(rpc.ContractParams) (ibkrlib.Contract, rpc.ContractParams, bool, error)
+type Route = func(rpc.ContractParams) (ibkrlib.Contract, rpc.ContractParams, bool, error)
 
-// chartReader reads chart history for the daemon: from the record, from the
+// Reader reads chart history for the daemon: from the record, from the
 // broker, and in the background for the series somebody follows.
-type chartReader struct {
-	Cache *marketDataCache
+type Reader struct {
+	Cache *Cache
 	// Store keeps the series; nil serves what is read and keeps nothing.
 	Store *corestore.Store
 	// Clock is the daemon's clock; nil reads the machine's.
 	Clock func() time.Time
-	Route chartRoute
+	Route Route
 	// Fetch reads a series from the broker: tailDays of it when positive, that
 	// many days back when negative, and all the request spans when zero.
 	Fetch func(ctx context.Context, p rpc.MarketHistoryParams, tailDays int, now time.Time) (*rpc.MarketHistoryResult, error)
@@ -62,14 +62,14 @@ type chartReader struct {
 	Warnf, Infof, Debugf func(string, ...any)
 }
 
-func (h chartReader) now() time.Time {
+func (h Reader) now() time.Time {
 	if h.Clock != nil {
 		return h.Clock()
 	}
 	return time.Now()
 }
 
-type marketHistoryEntry struct {
+type reading struct {
 	done    chan struct{}
 	expires time.Time
 	usedAt  time.Time
@@ -77,33 +77,36 @@ type marketHistoryEntry struct {
 	err     error
 }
 
-// serveMarketHistory answers a reader: the series as recorded, or, when none
+// Serve answers a reader: the series as recorded, or, when none
 // is, the broker's. It follows the series from here on.
-func (h chartReader) serveMarketHistory(ctx context.Context, p rpc.MarketHistoryParams) (*rpc.MarketHistoryResult, error) {
-	h.rememberMarketHistory(p)
-	key, normalized, err := h.marketHistoryIdentity(p)
+func (h Reader) Serve(ctx context.Context, p rpc.MarketHistoryParams) (*rpc.MarketHistoryResult, error) {
+	h.Follow(p)
+	key, normalized, err := h.Identity(p)
 	if err != nil {
 		return nil, err
 	}
 	// A known series renders immediately, including during a broker outage.
 	// The joined daemon worker refreshes interest independently of browser life.
 	now := h.now()
-	if saved, storedAt, err := h.loadMarketHistory(ctx, key); err != nil {
+	if saved, storedAt, err := h.load(ctx, key); err != nil {
 		return nil, err
 	} else if saved != nil {
-		return selectStoredHistory(saved, storedAt, normalized, now, "cache", "", false), nil
+		return selectRange(saved, storedAt, normalized, now, "cache", "", false), nil
 	}
-	return h.marketHistoryRequest(ctx, p)
+	return h.Request(ctx, p)
 }
 
-func (h chartReader) marketHistoryRequest(ctx context.Context, p rpc.MarketHistoryParams) (*rpc.MarketHistoryResult, error) {
+// Request brings the series up to date and answers with it. Requests for the
+// same series share one read, at most two reads run at once, and an answer is
+// kept for a minute.
+func (h Reader) Request(ctx context.Context, p rpc.MarketHistoryParams) (*rpc.MarketHistoryResult, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if _, _, err := marketHistoryWindow(p.Range, time.Now()); err != nil {
+	if _, _, err := Window(p.Range, time.Now()); err != nil {
 		return nil, err
 	}
-	key, p, err := h.marketHistoryIdentity(p)
+	key, p, err := h.Identity(p)
 	if err != nil {
 		return nil, err
 	}
@@ -112,7 +115,7 @@ func (h chartReader) marketHistoryRequest(ctx context.Context, p rpc.MarketHisto
 	cache := h.Cache
 	cache.mu.Lock()
 	if cache.history == nil {
-		cache.history = map[string]*marketHistoryEntry{}
+		cache.history = map[string]*reading{}
 		cache.slots = make(chan struct{}, 2)
 	}
 	for k, e := range cache.history {
@@ -155,13 +158,13 @@ func (h chartReader) marketHistoryRequest(ctx context.Context, p rpc.MarketHisto
 		}
 		delete(cache.history, oldest)
 	}
-	e := &marketHistoryEntry{done: make(chan struct{}), usedAt: time.Now()}
+	e := &reading{done: make(chan struct{}), usedAt: time.Now()}
 	cache.history[requestKey] = e
 	slots := cache.slots
 	cache.mu.Unlock()
 	select {
 	case slots <- struct{}{}:
-		e.result, e.err = h.readRetainedHistory(ctx, key, p, time.Now(), h.Fetch)
+		e.result, e.err = h.read(ctx, key, p, time.Now(), h.Fetch)
 		<-slots
 	case <-ctx.Done():
 		e.err = ctx.Err()

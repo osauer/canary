@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -30,7 +31,7 @@ func TestMarketHistoryWireRequestRetainsRange(t *testing.T) {
 
 func TestFutureExpiryCannotRouteThroughOptionQuote(t *testing.T) {
 	p := rpc.ContractParams{ConID: 1, Symbol: "SYNTH", SecType: "FUT", Exchange: "CME", Currency: "USD", Expiry: "20260918"}
-	if isOptionQuoteContract(p) {
+	if quotes.NamesOption(p) {
 		t.Fatal("future routed as option")
 	}
 	c, echo, routed, err := normaliseStockQuoteContract(p)

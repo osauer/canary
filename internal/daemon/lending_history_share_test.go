@@ -29,7 +29,7 @@ func TestLendingHistoryYieldsToWaitingCharts(t *testing.T) {
 			now := start
 			s := &Server{now: func() time.Time { return now }}
 			if tc.reads {
-				s.charts().rememberMarketHistory(rpc.MarketHistoryParams{Contract: rpc.ContractParams{Symbol: "CHART", SecType: "STK", Exchange: "SMART", Currency: "USD"}, Range: "1D"})
+				s.charts().Follow(rpc.MarketHistoryParams{Contract: rpc.ContractParams{Symbol: "CHART", SecType: "STK", Exchange: "SMART", Currency: "USD"}, Range: "1D"})
 			}
 			s.marketCaches.lendingMarket.verdicts = map[int]time.Time{}
 			s.marketCaches.lendingMarket.entries = map[string]lendingMarketEntry{}

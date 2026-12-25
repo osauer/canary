@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package charthistory
 
 import (
 	"context"
@@ -15,11 +15,11 @@ import (
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
-// testCharts is a reader without a store, a broker or a session, that writes
+// testReader is a reader without a store, a broker or a session, that writes
 // what it logs from level on to log.
-func testCharts(log io.Writer, level string) *chartReader {
-	h := &chartReader{
-		Cache:       &marketDataCache{},
+func testReader(log io.Writer, level string) *Reader {
+	h := &Reader{
+		Cache:       &Cache{},
 		Route:       routeForTest,
 		ContractIDs: true,
 		Fetch: func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
@@ -30,12 +30,12 @@ func testCharts(log io.Writer, level string) *chartReader {
 		BarFarmDown: func() bool { return false },
 	}
 	if log != nil {
-		logCharts(h, log, level)
+		logTo(h, log, level)
 	}
 	return h
 }
 
-func logCharts(h *chartReader, log io.Writer, level string) {
+func logTo(h *Reader, log io.Writer, level string) {
 	at := func(name string) func(string, ...any) {
 		levels := []string{"debug", "info", "warn"}
 		rank := func(l string) int { return strings.Index(strings.Join(levels, " "), l) }
@@ -62,5 +62,5 @@ func routeForTest(in rpc.ContractParams) (ibkrlib.Contract, rpc.ContractParams, 
 // fetchMarketHistory composes acquisition and selection around the broker reader;
 // the reader owns exact contract resolution and session continuity.
 func fetchMarketHistory(ctx context.Context, p rpc.MarketHistoryParams, tailDays int, now time.Time, fetch func(context.Context, broker.Instrument, int, string, time.Duration) (broker.BarSeries, error)) (*rpc.MarketHistoryResult, error) {
-	return readMarketHistoryBars(ctx, routeForTest, p, tailDays, now, fetch, false)
+	return readBars(ctx, routeForTest, p, tailDays, now, fetch, false)
 }

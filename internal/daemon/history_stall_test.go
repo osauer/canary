@@ -61,11 +61,11 @@ func TestHistoryStallFallbacksStayQuiet(t *testing.T) {
 	var buf bytes.Buffer
 	s := &Server{logger: NewLogger(&buf, "warn")}
 	saved := time.Now()
-	s.charts().logMarketHistoryFallback(rpc.MarketHistoryParams{Range: "1D"}, saved, stalledHistoryError())
+	s.charts().LogFallback(rpc.MarketHistoryParams{Range: "1D"}, saved, stalledHistoryError())
 	if buf.Len() != 0 {
 		t.Fatalf("market history fallback warned for a stall: %s", buf.String())
 	}
-	s.charts().logMarketHistoryFallback(rpc.MarketHistoryParams{Range: "1D"}, saved, errors.New("response lacks sessions"))
+	s.charts().LogFallback(rpc.MarketHistoryParams{Range: "1D"}, saved, errors.New("response lacks sessions"))
 	if !strings.Contains(buf.String(), "response lacks sessions") {
 		t.Fatal("an independent history defect was hidden")
 	}

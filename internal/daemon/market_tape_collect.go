@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/charthistory"
 	"github.com/osauer/canary/v5/internal/daemon/markettape"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -36,7 +37,7 @@ func (s *Server) startMarketTapeCollection(ctx context.Context) {
 				if s.collectMarketTape(ctx, func(ctx context.Context) (*rpc.MarketTapeResult, error) {
 					// Refresh the fixed benchmark/basket histories on the paced lane,
 					// without registering all-day interactive chart interest.
-					return s.buildAndArchiveMarketTape(ctx, rpc.MarketTapeParams{Sessions: 60}, s.charts().marketHistoryRequest)
+					return s.buildAndArchiveMarketTape(ctx, rpc.MarketTapeParams{Sessions: 60}, s.charts().Request)
 				}) {
 					lastAttempt = now
 				}
@@ -53,7 +54,7 @@ func (s *Server) startMarketTapeCollection(ctx context.Context) {
 func (s *Server) collectMarketTape(ctx context.Context, read func(context.Context) (*rpc.MarketTapeResult, error)) bool {
 	s.marketCaches.marketTapeCollecting.Store(true)
 	defer s.marketCaches.marketTapeCollecting.Store(false)
-	readCtx, cancel := context.WithTimeout(ibkrlib.WithRequestPriority(ctx, ibkrlib.PriorityBackground), marketHistoryRefreshWindow)
+	readCtx, cancel := context.WithTimeout(ibkrlib.WithRequestPriority(ctx, ibkrlib.PriorityBackground), charthistory.RefreshWindow)
 	defer cancel()
 	result, err := read(readCtx)
 	if err != nil || result == nil || result.Archive == nil || result.Archive.Status == "collection_failed" {

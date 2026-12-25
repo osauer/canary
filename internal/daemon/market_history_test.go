@@ -29,8 +29,8 @@ func TestMarketHistoryRefreshJoinsBrokerOutage(t *testing.T) {
 	refresh := func() {
 		// Past the backoff of the failure before it, with a request of its own.
 		clock = clock.Add(16 * time.Minute)
-		s.charts().rememberMarketHistory(rpc.MarketHistoryParams{Contract: rpc.ContractParams{Symbol: "SPY", SecType: "STK", Exchange: "SMART", Currency: "USD"}, Range: "1M"})
-		s.charts().refreshMarketHistoryDue(t.Context())
+		s.charts().Follow(rpc.MarketHistoryParams{Contract: rpc.ContractParams{Symbol: "SPY", SecType: "STK", Exchange: "SMART", Currency: "USD"}, Range: "1M"})
+		s.charts().RefreshDue(t.Context())
 	}
 	s.logGatewayUnavailable("synthetic outage")
 	for range 3 {

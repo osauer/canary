@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/broker"
+	"github.com/osauer/canary/v5/internal/daemon/charthistory"
 	"github.com/osauer/canary/v5/internal/daemon/markettape"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -135,7 +136,7 @@ func (s *Server) startMarketReadHeld(ctx context.Context, reads broker.Reads, le
 		c := holdings[i].Contract
 		daily(c, false, func(r *rpc.MarketHistoryResult) { src.Held[i].Daily = r })
 		wg.Go(func() {
-			r, _ := s.charts().retainedHistory(ctx, rpc.MarketHistoryParams{Contract: c, Range: "1D"})
+			r, _ := s.charts().Retained(ctx, rpc.MarketHistoryParams{Contract: c, Range: "1D"})
 			set(func() { src.Held[i].Intraday = r })
 		})
 		if h.Quote != nil || reads == nil && s.testSeams.marketReadLookForTest == nil {
@@ -173,7 +174,7 @@ func (s *Server) marketReadHeldLook(ctx context.Context, c rpc.ContractParams) (
 		return broker.BriefQuote{}, 0, 0, err
 	}
 	finite := func(p *float64) float64 {
-		if p != nil && markettape.IsFinitePrice(*p) {
+		if p != nil && charthistory.IsFinitePrice(*p) {
 			return *p
 		}
 		return 0
@@ -195,7 +196,7 @@ func marketReadHeldLine(keys []string, lines map[string]*broker.Quote, c rpc.Con
 	var best *broker.Quote
 	for _, key := range keys {
 		q := lines[key]
-		if q == nil || !marketReadLineIs(key, c) || !(markettape.IsFinitePrice(q.Last) || markettape.IsFinitePrice(q.MarkPrice)) || !markettape.IsFinitePrice(q.Close) {
+		if q == nil || !marketReadLineIs(key, c) || !(charthistory.IsFinitePrice(q.Last) || charthistory.IsFinitePrice(q.MarkPrice)) || !charthistory.IsFinitePrice(q.Close) {
 			continue
 		}
 		if best == nil || q.Timestamp.After(best.Timestamp) {
@@ -342,7 +343,7 @@ func marketReadHeldDay(row *rpc.MarketReadHeldRow, h marketReadHeldSource, now t
 		}
 	case bars():
 		row.DaySource = "bars"
-	case h.Unquoted == "" && markettape.IsFinitePrice(h.DayHigh) && markettape.IsFinitePrice(h.DayLow) && h.DayHigh >= h.DayLow:
+	case h.Unquoted == "" && charthistory.IsFinitePrice(h.DayHigh) && charthistory.IsFinitePrice(h.DayLow) && h.DayHigh >= h.DayLow:
 		high, low, row.DaySource = h.DayHigh, h.DayLow, "quote"
 	default:
 		row.DayUnavailable = "no regular bars of today retained and the quote has no day high and low"

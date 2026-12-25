@@ -108,7 +108,7 @@ func TestMarketReadAsksForAMissingSeriesOncePerRetryWindow(t *testing.T) {
 	ageMemo := func() {
 		for range 64 {
 			fill++
-			_, _ = s.charts().marketHistoryRequest(t.Context(), rpc.MarketHistoryParams{Contract: rpc.ContractParams{Symbol: fmt.Sprintf("FILL%d", fill), SecType: "STK", Exchange: "SMART", Currency: "USD"}, Range: "1D"})
+			_, _ = s.charts().Request(t.Context(), rpc.MarketHistoryParams{Contract: rpc.ContractParams{Symbol: fmt.Sprintf("FILL%d", fill), SecType: "STK", Exchange: "SMART", Currency: "USD"}, Range: "1D"})
 		}
 	}
 
@@ -236,13 +236,13 @@ func TestMarketReadSeedsTheVolumeBaselineOnce(t *testing.T) {
 		},
 	}
 	p := rpc.MarketHistoryParams{Contract: marketReadSPY, Range: "1D"}
-	if err := s.charts().seedIntradayHistory(t.Context(), p); err != nil {
+	if err := s.charts().Seed(t.Context(), p); err != nil {
 		t.Fatal(err)
 	}
 	if tail := <-fetches; tail != 0 {
 		t.Errorf("seed read the tail (%d days), not the whole window", tail)
 	}
-	got, err := s.charts().retainedHistory(t.Context(), p)
+	got, err := s.charts().Retained(t.Context(), p)
 	if err != nil || got == nil || len(got.Points) != 4 {
 		t.Fatalf("seeded record: %+v", got)
 	}
