@@ -15,6 +15,7 @@ import (
 	"github.com/osauer/canary/v5/internal/broker"
 	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -449,7 +450,7 @@ func (s *Server) prewarmStockQuoteSummaries(ctx context.Context, c *ibkrlib.Conn
 			},
 		})
 	}
-	runBounded(jobs, positionsPrewarmWorkers, func(j job) {
+	ibkrpoll.RunBounded(jobs, positionsPrewarmWorkers, func(j job) {
 		if ctx.Err() != nil {
 			return
 		}
@@ -593,7 +594,7 @@ func (s *Server) snapshotHeldStockQuote(ctx context.Context, c *ibkrlib.Connecto
 	var seen bool
 	var burst quoteBurst
 	pollStarted := time.Now()
-	_ = pollMarketData(ctx, c, pollKey, pollStarted.Add(timeout), func(d *ibkrlib.MarketData) bool {
+	_ = ibkrpoll.MarketData(ctx, c, pollKey, pollStarted.Add(timeout), func(d *ibkrlib.MarketData) bool {
 		fillQuoteMarketData(&q, d)
 		labelQuoteCurrency(&q, d)
 		seen = true

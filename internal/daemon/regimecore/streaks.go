@@ -694,11 +694,6 @@ func NYDateNow() time.Time {
 	return now.In(marketcal.NewYork())
 }
 
-// NYTime converts a timestamp to NY local time (UTC fallback).
-func NYTime(t time.Time) time.Time {
-	return t.In(marketcal.NewYork())
-}
-
 // USEquityRTHOpen reports whether the regular US cash-equity session is open
 // at the given instant.
 func USEquityRTHOpen(now time.Time) bool {

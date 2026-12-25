@@ -15,6 +15,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/broker"
 	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
+	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
 	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
@@ -215,7 +216,7 @@ func (s *Server) spreadOptionQuote(ctx context.Context, c *ibkr.Connector, bindi
 	if quote.Status == rpc.SetupQuoteQuoted {
 		quote.BidSize, quote.AskSize = read.sizes.Bid, read.sizes.Ask
 		if m := read.sizes.Model; m != nil && m.Contract.ConID == contract.ConID && !m.ReceivedAt.Before(m.RequestedAt) && !m.ReceivedAt.After(time.Now()) && time.Since(m.ReceivedAt) <= setupQuoteMaxAge {
-			quote.IV, quote.Delta, quote.ModelAsOf, quote.ModelDataType = m.IV, m.Delta, m.ReceivedAt, marketDataTypeName(m.DataType)
+			quote.IV, quote.Delta, quote.ModelAsOf, quote.ModelDataType = m.IV, m.Delta, m.ReceivedAt, ibkrpoll.DataTypeName(m.DataType)
 		}
 	}
 	return &quote

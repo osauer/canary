@@ -13,6 +13,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/broker"
 	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
+	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -234,7 +235,7 @@ func (m *subManager) acquire(ctx context.Context, sym string, addTap bool, subsc
 	e.mu.Unlock()
 	if seedExisting {
 		if md, ok := c.Snapshot()[subKey]; ok && md != nil {
-			frame := buildFrame(md, marketDataTypeName(md.FeedType))
+			frame := buildFrame(md, ibkrpoll.DataTypeName(md.FeedType))
 			select {
 			case tap.ch <- frame:
 			default:
@@ -472,7 +473,7 @@ func (m *subManager) tickLoop(e *subEntry) {
 			if !ok || md == nil {
 				continue
 			}
-			dt := marketDataTypeName(md.FeedType)
+			dt := ibkrpoll.DataTypeName(md.FeedType)
 
 			e.mu.Lock()
 			if e.emitted &&

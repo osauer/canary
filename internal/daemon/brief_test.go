@@ -21,6 +21,8 @@ import (
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/gammastore"
+	"github.com/osauer/canary/v5/internal/daemon/gammazero"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/discover"
@@ -1190,18 +1192,13 @@ func TestRiskPolicyManagerLoadsV3AndRejectsV3KeyUnderV2(t *testing.T) {
 func TestBriefGammaSnapshotServesCurrentCompletedResult(t *testing.T) {
 	now := time.Date(2026, 8, 9, 12, 0, 0, 0, time.UTC)
 	asOf := now.Add(-48 * time.Hour)
-	job := &gammaComputation{
-		sessionKey:  "2026-08-07",
-		scope:       rpc.GammaZeroScopeCombined,
-		startedAt:   asOf.Add(-time.Minute),
-		completedAt: asOf,
-		done:        make(chan struct{}),
-		result:      &rpc.GammaZeroComputed{Scope: rpc.GammaZeroScopeCombined, AsOf: asOf},
+	dir := t.TempDir()
+	result := &rpc.GammaZeroComputed{Scope: rpc.GammaZeroScopeCombined, AsOf: asOf, Method: gammastore.MethodToken}
+	if err := gammastore.NewZeroStore(dir).Save(rpc.GammaZeroScopeCombined, "2026-08-07", result); err != nil {
+		t.Fatal(err)
 	}
-	close(job.done)
-	cache := newGammaZeroCache()
-	cache.slots = map[string]*gammaSlot{rpc.GammaZeroScopeCombined: {current: job}}
-	s := &Server{now: func() time.Time { return now }, gamma: gammaRuntime{zeroGamma: cache}}
+	s := &Server{now: func() time.Time { return now }}
+	s.gamma = gammazero.New(dir, s.gammaDeps())
 
 	got := s.briefGammaSnapshot()
 	if got == nil || got.Status != rpc.GammaZeroStatusReady || got.Result == nil || !got.Result.AsOf.Equal(asOf) {
@@ -1291,5 +1288,31 @@ func TestBriefLatchRowSaysHowTheBrakeClears(t *testing.T) {
 	latch.Release = risk.DrawdownReleaseAutomatic
 	if row := briefCapitalEvents(rpc.BriefCapitalRow{}, latch); !strings.Contains(row.Detail, "releases it automatically") {
 		t.Fatalf("automatic brake row = %+v", row.BriefRowState)
+	}
+}
+
+func TestBriefGammaClassificationAndQuality(t *testing.T) {
+	now := time.Date(2026, 9, 4, 18, 0, 0, 0, time.UTC)
+	for _, test := range []struct {
+		scope, sign string
+		zero        *float64
+		net         float64
+		want        string
+	}{
+		{"spx", "", new(100.0), -10, "short_gamma"},
+		{"spx", "positive", nil, 10, "long_gamma"},
+		{"spy", "negative", nil, -10, "short_gamma"},
+	} {
+		c := &rpc.GammaZeroComputed{Scope: test.scope, AsOf: now, SpotUnderlying: 106, ZeroGamma: test.zero, GammaSign: test.sign, ProfileMetrics: &rpc.GammaProfileMetrics{GEXAtSpot: test.net}, Quality: &rpc.GammaSignalQuality{Rankability: rpc.GammaRankabilityRankable}}
+		if c.ZeroGamma != nil {
+			c.GapPct = new(6.0)
+		}
+		row := composeBriefGamma(&rpc.GammaZeroSPXResult{Status: rpc.GammaZeroStatusReady, Result: c}, true, now)
+		if row.Regime != test.want || row.Insight == nil || row.Underlying != strings.ToUpper(test.scope) {
+			t.Fatalf("misclassified brief: %+v", row)
+		}
+		if test.scope == "spy" && row.Status != rpc.BriefStatusDegraded {
+			t.Fatal("SPY proxy presented as canonical")
+		}
 	}
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
+	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -362,7 +363,7 @@ func (s *Server) regimePublicationHealth(now time.Time, sources []regimeHealthSo
 	}
 	// Reuse the producer's pure schedule classifiers at read time. A
 	// cached not_due verdict cannot remain valid after its venue opens.
-	at := regimecore.NYTime(now)
+	at := marketcal.NYTime(now)
 	sources[0].cadence = regimecore.VIXTermCadenceClass(r, at)
 	sources[1].cadence = regimecore.VolOfVolCadenceClass(r, at)
 	sources[5].cadence = regimecore.USDJPYCadenceClass(r, at)
@@ -441,7 +442,7 @@ func applyRegimeFreshness(row *rpc.DataSourceHealth, source regimeHealthSource, 
 		// on this row only: RegimeFreshness.NextDueAt is the daily-close
 		// boundary that lifecycle and history evaluate.
 		if source.id == "gamma" {
-			if next, ok := optionSessionNextOpen(now); ok {
+			if next, ok := marketcal.USOptionsNextOpen(now); ok {
 				row.NextAttempt = next
 			}
 		}
@@ -510,7 +511,7 @@ func (s *Server) applyRegimeSeriesRefusal(row *rpc.DataSourceHealth, id string, 
 		// Cboe's close is read and served only once VIX3M stops
 		// disseminating; in session the row runs on the gateway's ticks
 		// and a refusal of the close says nothing about them.
-		if !regimecore.VIX3MDisseminating(regimecore.NYTime(now)) {
+		if !regimecore.VIX3MDisseminating(marketcal.NYTime(now)) {
 			s.regime.regimeSeries.ApplyRefusal(row, now, "CBOE_VIX3M")
 		}
 	case "vvix":
@@ -712,7 +713,7 @@ func (s *Server) observeDisplayDataHealth(snapshot ibkr.DisplaySnapshot, holds [
 		if md == nil {
 			continue
 		}
-		q := &rpc.Quote{Contract: displayContract(hold.item.contract), AsOf: now, DataType: marketDataTypeName(md.FeedType)}
+		q := &rpc.Quote{Contract: displayContract(hold.item.contract), AsOf: now, DataType: ibkrpoll.DataTypeName(md.FeedType)}
 		fillQuoteMarketData(q, md)
 		switch {
 		case q.Last != nil:

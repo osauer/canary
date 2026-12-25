@@ -1,10 +1,9 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package gammazero
 
 import (
-	"errors"
 	"math"
 	"sort"
 	"strings"
@@ -13,7 +12,6 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/gammastore"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
-	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 // gammaStrikeJobs builds the per-expiry strike grids, ordered ATM-outward, and
@@ -51,7 +49,7 @@ func gammaStrikeJobs(picked []pickedExpiration, spot, strikeWidthPct float64, co
 }
 
 // normalizeGammaParams fills in defaults for unset fields. Mirrors the
-// pattern handleChainFetch uses for its own param defaults — keeps the
+// pattern the daemon's handleChainFetch uses for its own param defaults — keeps the
 // wire-shape contract liberal.
 func normalizeGammaParams(p rpc.GammaZeroParams) rpc.GammaZeroParams {
 	if p.ExpiryCount <= 0 {
@@ -248,16 +246,6 @@ func filterStrikesAroundSpot(strikes []float64, spot, widthPct float64) []float6
 	return out
 }
 
-// compactExpiry converts YYYY-MM-DD to YYYYMMDD — the format
-// SubscribeOption (via resolveOptionContract) and the rest of the
-// option-subscription path expect.
-func compactExpiry(date string) string {
-	if len(date) == 10 && date[4] == '-' && date[7] == '-' {
-		return date[:4] + date[5:7] + date[8:10]
-	}
-	return date // best-effort
-}
-
 func gammaPrewarmKey(tradingClass, expiryYMD string) string {
 	return strings.ToUpper(strings.TrimSpace(tradingClass)) + "|" + strings.TrimSpace(expiryYMD)
 }
@@ -275,24 +263,4 @@ func keepGammaJobAfterPrewarm(prewarmComplete, cached, fallbackBlocked bool) boo
 		return cached
 	}
 	return true
-}
-
-func gammaPrewarmFailureBlocksFallback(err error) bool {
-	if err == nil {
-		return false
-	}
-	lower := strings.ToLower(err.Error())
-	if strings.Contains(lower, "timeout") || strings.Contains(lower, "deadline") {
-		return true
-	}
-	// A broker rejection closes fallback like the timeout it now replaces: the
-	// per-leg resolver retries the same routes without observing rejections,
-	// so each uncached leg would wait out every route timeout.
-	if _, ok := errors.AsType[*ibkrlib.ContractDetailsRequestError](err); ok {
-		return true
-	}
-	if classifyGammaLegFailure(err) != gammaLegFailureContractMissing {
-		return false
-	}
-	return strings.Contains(lower, "returned zero contract details")
 }

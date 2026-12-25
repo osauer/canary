@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -275,7 +276,7 @@ func (s *Server) quoteBondLine(ctx context.Context, line ibkrlib.BondContractDet
 		defer cancel()
 		release(cleanup)
 	}()
-	pollErr := pollMarketData(ctx, c, key, time.Now().Add(timeout), func(d *ibkrlib.MarketData) bool {
+	pollErr := ibkrpoll.MarketData(ctx, c, key, time.Now().Add(timeout), func(d *ibkrlib.MarketData) bool {
 		return d.Bid > 0 || d.Ask > 0
 	})
 	if d := c.MarketDataSnapshot()[key]; d != nil {

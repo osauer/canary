@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -237,7 +238,7 @@ func projectDisplay(snapshot ibkr.DisplaySnapshot, holds []displayHold, scope rp
 	}
 	slices.SortFunc(out.Positions, func(a, b rpc.DisplayPosition) int { return a.Contract.ConID - b.Contract.ConID })
 	for _, h := range holds {
-		q := rpc.DisplayQuote{Contract: displayContract(h.item.contract), Kind: h.item.kind, Key: h.item.key, DataType: marketDataTypeName(snapshot.DataTypes[h.cacheKey])}
+		q := rpc.DisplayQuote{Contract: displayContract(h.item.contract), Kind: h.item.kind, Key: h.item.key, DataType: ibkrpoll.DataTypeName(snapshot.DataTypes[h.cacheKey])}
 		if md := snapshot.Quotes[h.cacheKey]; md != nil {
 			q.Last = ptrIfPos(md.Last)
 			q.Bid = ptrIfPos(md.Bid)

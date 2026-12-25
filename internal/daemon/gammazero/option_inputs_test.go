@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package gammazero
 
 import (
 	"context"
@@ -10,6 +10,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -106,7 +107,7 @@ func TestGammaOptionInputCollectionStopsOnCancellationAndRejection(t *testing.T)
 				},
 			}
 			got, err := collectGammaOptionInputs(ctx, rpc.MarketDataLive, "SYNTH", reject, read)
-			if got != (legResult{}) || rejection && !IsSubscriptionRejected(err) || !rejection && !errors.Is(err, context.Canceled) {
+			if got != (legResult{}) || rejection && !ibkrpoll.IsSubscriptionRejected(err) || !rejection && !errors.Is(err, context.Canceled) {
 				t.Fatalf("collection continued: %+v, %v", got, err)
 			}
 			if time.Since(start) != 100*time.Millisecond {

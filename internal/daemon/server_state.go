@@ -13,7 +13,6 @@ import (
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
-	"github.com/osauer/canary/v5/internal/daemon/gammastore"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -22,42 +21,6 @@ import (
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
-
-type gammaRuntime struct {
-
-	// zeroGamma holds the served dealer zero-gamma last-good plus any RTH
-	// soft-TTL refresh running behind it, per scope and NY session key. The
-	// compute is a multi-minute fan-out across hundreds of option legs; this
-	// cache singleflights concurrent callers and outlives any single RPC ctx so
-	// a client disconnect mid-compute doesn't kill work other pollers need.
-	zeroGamma *gammaZeroCache
-	// gammaOI persists per-contract option open interest observed by the gamma
-	// collector. Missing OI refreshes never write through this store; only live
-	// tick-101 observations update it, so pre-market/RTH recalcs can carry a
-	// known OI state without zero-substituting unknowns.
-	gammaOI *gammastore.OpenInterestStore
-	// gammaGrids persists the last successful classed expiry/strike grid
-	// per underlying so the gamma compute can ride out sec-def farm
-	// outages on a recent prior grid instead of losing the SPX canonical
-	// signal for the session (IBKR code 2157).
-	gammaGrids *gammastore.ExpiryGridStore
-	// gammaStreaks holds one failure streak per gamma log key (string to
-	// *logepisode.State); see gammaServerLog.
-	gammaStreaks sync.Map
-	// gammaStarted guards the boot-time prewarm so it only fires once
-	// per Server lifetime. postConnectSetup runs once per successful
-	// candidate (including post-reconnect), so without this Once a
-	// reconnect-driven second postConnectSetup would re-kick a fresh
-	// gamma compute on top of the cached one, doubling gateway slot
-	// pressure for no benefit (the soft-TTL refresh in kickOrJoin
-	// already keeps the cache from going stale).
-	gammaStarted sync.Once
-	// gammaRefreshStarted guards the active-session refresh loop. The loop
-	// wakes at a short cadence but delegates actual compute decisions to the
-	// gamma cache's session-aware soft TTL, so it does not duplicate in-flight
-	// forced/user computations.
-	gammaRefreshStarted sync.Once
-}
 
 type breadthRuntime struct {
 

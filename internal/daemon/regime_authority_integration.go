@@ -87,8 +87,8 @@ func (s *Server) attachRegimeSnapshotAuthority(startupContext, daemonContext con
 	return nil
 }
 
-// stopServerContextAndWait is the shutdown barrier for daemon-owned Regime
-// work. It is idempotent so both Start's deferred cleanup and Stop may call it.
+// stopServerContextAndWait is the shutdown barrier for daemon-owned work: the
+// store closes after it. It is idempotent so both Start's deferred cleanup and Stop may call it.
 // The refresh itself is already bounded by regimeSnapshotRefreshTimeout; once
 // cancellation is observed, wait cannot admit a replacement refresh.
 func (s *Server) stopServerContextAndWait() {
@@ -104,6 +104,10 @@ func (s *Server) stopServerContextAndWait() {
 		cancel()
 	}
 	s.gateway.gatewaySchedule.wg.Wait()
+	// Before the regime waits below: a published gamma result wakes the regime.
+	if s.gamma != nil {
+		s.gamma.Wait()
+	}
 	s.storage.macroLoopWG.Wait()
 	s.marketCaches.marketData.loopWG.Wait()
 	s.marketCaches.dataHealth.loopWG.Wait()

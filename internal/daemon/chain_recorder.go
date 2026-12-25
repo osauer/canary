@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/chainrec"
+	"github.com/osauer/canary/v5/internal/daemon/gammastore"
+	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/register"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -249,18 +251,18 @@ func heldOptionUnderlyings(positions []*ibkrlib.RawPosition) []string {
 	return out
 }
 
-func (b *chainRecorderBroker) ListedExpiries(_ context.Context, symbol string) ([]chainrec.ListedExpiry, error) {
+func (b *chainRecorderBroker) ListedExpiries(ctx context.Context, symbol string) ([]chainrec.ListedExpiry, error) {
 	c, err := b.conn()
 	if err != nil {
 		return nil, err
 	}
-	classed, err := c.FetchOptionExpiryStrikesClassed(symbol, gammaExpiriesFetchTimeout)
+	classed, err := c.FetchOptionExpiryStrikesClassedContext(ctx, symbol, ibkrpoll.ExpiriesFetchTimeout)
 	if err != nil {
 		return nil, err
 	}
 	var out []chainrec.ListedExpiry
 	for date, entries := range classed {
-		for _, e := range normalisedSPXChainEntries(entries, symbol) {
+		for _, e := range gammastore.NormalisedClassStrikes(entries, symbol) {
 			out = append(out, chainrec.ListedExpiry{Date: date, TradingClass: e.TradingClass, Strikes: e.Strikes})
 		}
 	}
@@ -286,17 +288,17 @@ func (b *chainRecorderBroker) Prepare(ctx context.Context, symbol, tradingClass 
 	}
 	ymds := make([]string, 0, len(expiries))
 	for _, e := range expiries {
-		ymds = append(ymds, compactExpiry(e))
+		ymds = append(ymds, gammastore.CompactExpiry(e))
 	}
 	// The gamma fan-out's rule: a complete resolution, or a failure that
 	// rules out resolving contracts one by one, proves listing from the
 	// cache; any other failure leaves listing unknown and the strike kept.
 	proven := map[string]bool{}
 	for _, r := range c.PrewarmOptionChain(ibkrlib.WithRequestPriority(ctx, ibkrlib.PriorityBackground), symbol, ymds, tradingClass, 30*time.Second) {
-		proven[r.Expiry] = (r.Err == nil && r.Dropped == 0) || r.Dropped > 0 || gammaPrewarmFailureBlocksFallback(r.Err)
+		proven[r.Expiry] = (r.Err == nil && r.Dropped == 0) || r.Dropped > 0 || ibkrpoll.PrewarmFailureBlocksFallback(r.Err)
 	}
 	return func(expiry string, strike float64, right string) (bool, bool) {
-		ymd := compactExpiry(expiry)
+		ymd := gammastore.CompactExpiry(expiry)
 		if !proven[ymd] {
 			return false, false
 		}
@@ -321,7 +323,7 @@ func (b *chainRecorderBroker) Quote(ctx context.Context, k chainrec.Contract, wi
 	if err != nil {
 		return chainrec.Quote{}, chainrec.Fail(chainrec.StatusUnavailable, err)
 	}
-	if gammaBackendLinkDown(c) {
+	if c.BackendLink().Down {
 		return chainrec.Quote{}, chainrec.Fail(chainrec.StatusUnavailable, errors.New("TWS lost its IBKR backend link"))
 	}
 	ctx = ibkrlib.WithRequestPriority(ctx, ibkrlib.PriorityBackground)
@@ -334,7 +336,7 @@ func (b *chainRecorderBroker) Quote(ctx context.Context, k chainrec.Contract, wi
 		return chainrec.Quote{}, chainrec.Fail(chainRecorderFailureStatus(err), err)
 	}
 	defer func() { _ = release() }()
-	err = pollUntilWithReject(ctx, q.RequestedAt.Add(window), c.SubscriptionRejectCh(key), key, func() bool {
+	err = ibkrpoll.UntilWithReject(ctx, q.RequestedAt.Add(window), c.SubscriptionRejectCh(key), key, func() bool {
 		readChainRecorderQuote(c, key, &q)
 		return q.Bid != nil && q.Ask != nil && q.IV != nil && q.OpenInterest != nil
 	})
@@ -359,7 +361,7 @@ func readChainRecorderQuote(c *ibkrlib.Connector, key string, q *chainrec.Quote)
 		if md.OpenIntObserved {
 			q.OpenInterest = new(md.OpenInt)
 		}
-		q.Feed = marketDataTypeName(md.FeedType)
+		q.Feed = ibkrpoll.DataTypeName(md.FeedType)
 		q.QuoteReceivedAt = md.BidAt
 		if md.AskAt.After(q.QuoteReceivedAt) {
 			q.QuoteReceivedAt = md.AskAt
@@ -394,14 +396,14 @@ func chainRecorderFailureStatus(err error) string {
 	if errors.Is(err, ibkrlib.ErrIBKRUnavailable) {
 		return chainrec.StatusUnavailable
 	}
-	switch classifyGammaLegFailure(err) {
-	case gammaLegFailureContractMissing:
+	switch ibkrpoll.ClassifyLegFailure(err) {
+	case ibkrpoll.LegFailureContractMissing:
 		return chainrec.StatusNoContract
-	case gammaLegFailureEntitlement:
+	case ibkrpoll.LegFailureEntitlement:
 		return chainrec.StatusEntitlement
-	case gammaLegFailurePacing:
+	case ibkrpoll.LegFailurePacing:
 		return chainrec.StatusPacing
-	case gammaLegFailureTimeout:
+	case ibkrpoll.LegFailureTimeout:
 		return chainrec.StatusTimeout
 	default:
 		return chainrec.StatusRejected

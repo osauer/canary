@@ -285,7 +285,7 @@ func (s *Server) subsystemHealth(connected bool, farms []ibkrlib.DataFarmStatus)
 		chainSubsystemHealth(connected, farms, quoteWitnessCurrent),
 	}
 	gamma := rpc.SubsystemHealth{Name: "gamma", Status: gatewayStatus}
-	if s.gamma.zeroGamma != nil && s.gamma.zeroGamma.IsComputing() {
+	if s.gamma != nil && s.gamma.IsComputing() {
 		gamma.Status = "computing"
 		gamma.Message = "dealer gamma compute is fanning out option legs"
 	}

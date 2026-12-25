@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/broker"
+	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -209,7 +211,7 @@ func positionBaseRate(p rpc.PositionView, baseCcy string) (float64, bool) {
 }
 
 func flagClosedOptionSession(options []rpc.PositionView, now time.Time) {
-	if len(options) == 0 || optionSessionOpen(now) {
+	if len(options) == 0 || marketcal.USOptionsOpen(now) {
 		return
 	}
 	for i := range options {
@@ -472,7 +474,7 @@ func (s *Server) prewarmOptionUnderlyingCloses(ctx context.Context, c *ibkrlib.C
 		}
 		jobs = append(jobs, contract)
 	}
-	runBounded(jobs, positionsPrewarmWorkers, func(contract rpc.ContractParams) {
+	ibkrpoll.RunBounded(jobs, positionsPrewarmWorkers, func(contract rpc.ContractParams) {
 		if ctx.Err() != nil {
 			return
 		}
@@ -537,7 +539,7 @@ func (s *Server) prewarmOptionGreeks(ctx context.Context, c *ibkrlib.Connector, 
 			right:  p.Right,
 		})
 	}
-	runBounded(jobs, positionsPrewarmWorkers, func(j job) {
+	ibkrpoll.RunBounded(jobs, positionsPrewarmWorkers, func(j job) {
 		if ctx.Err() != nil {
 			return
 		}
@@ -564,7 +566,7 @@ func captureOptionGreeks(ctx context.Context, c *ibkrlib.Connector, under, expir
 	}
 	defer func() { _ = releaseOption() }()
 
-	_ = pollUntilWithReject(ctx, time.Now().Add(budget), c.SubscriptionRejectCh(key), key, func() bool {
+	_ = ibkrpoll.UntilWithReject(ctx, time.Now().Add(budget), c.SubscriptionRejectCh(key), key, func() bool {
 		g, ok := c.OptionGreeks(key)
 		if !ok {
 			return false

@@ -68,7 +68,7 @@ type Connector struct {
 	config  *ConnectorConfig
 	conn    *Connection
 
-	fetchContractDetails func(string, time.Duration) ([]ContractDetailsLite, error)
+	fetchContractDetails func(context.Context, string, time.Duration) ([]ContractDetailsLite, error)
 	contractTimingHook   func(string, time.Duration, bool)
 	// briefQuoteOpenHook, a test seam, runs after AcquireBriefQuote found no
 	// line and before it opens one.
@@ -443,7 +443,7 @@ func NewConnector(config *ConnectorConfig) *Connector {
 	c.conn.evidenceBarrier = &c.evidenceBarrier
 	c.conn.publicationBarrier = &c.publicationBarrier
 	c.conn.displayChanged = c.display.notify
-	c.fetchContractDetails = c.FetchContractDetails
+	c.fetchContractDetails = c.fetchContractDetailsForSymbol
 	c.resolveWSHContract = c.resolveWSHStockContract
 	c.resolveWSHExactContract = c.resolveWSHExactStockContract
 	c.wshGate = make(chan struct{}, 1)

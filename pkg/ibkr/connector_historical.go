@@ -1307,7 +1307,7 @@ func (c *Connector) fetchHistoricalDailyBarsWithBase(ctx context.Context, symbol
 		if timeout > 0 {
 			resolveTimeout = min(resolveTimeout, timeout)
 		}
-		if detail, err := c.ensureContractDetails(symbol, resolveTimeout); err == nil && detail != nil {
+		if detail, err := c.ensureContractDetails(ctx, symbol, resolveTimeout); err == nil && detail != nil {
 			candidate := baseContract
 			if c.applyContractDetail(*detail, &candidate) {
 				normalizeEquityRouting(&candidate, primary, detail.ValidExchanges)
@@ -1317,7 +1317,7 @@ func (c *Connector) fetchHistoricalDailyBarsWithBase(ctx context.Context, symbol
 			}
 		} else {
 			fetchErr, resolveErr = err, err
-			late := c.awaitContractDetailCtx(ctx, symbol, graceWindow)
+			late := c.awaitContractDetail(ctx, symbol, graceWindow)
 			candidate := baseContract
 			if late != nil && c.applyContractDetail(*late, &candidate) {
 				normalizeEquityRouting(&candidate, primary, late.ValidExchanges)
@@ -1356,7 +1356,7 @@ func (c *Connector) fetchHistoricalDailyBarsWithBase(ctx context.Context, symbol
 	if err == nil || cachedConID == 0 || baseContract.ConID != cachedConID || !errors.Is(err, ErrContractNoDefinition) {
 		return bars, err
 	}
-	refreshed, ok := c.refreshRetiredContract(symbol, cachedConID, requestedContract, primary, requireConID, min(30*time.Second, timeout))
+	refreshed, ok := c.refreshRetiredContract(ctx, symbol, cachedConID, requestedContract, primary, requireConID, min(30*time.Second, timeout))
 	if !ok {
 		return bars, err
 	}
@@ -1373,13 +1373,13 @@ func (c *Connector) fetchHistoricalDailyBarsWithBase(ctx context.Context, symbol
 // rejection on every read, for good (OKE, conID 10794 to 921971937 in 2026).
 // It reports false when the fresh lookup fails or names the rejected conID
 // again, so the broker's verdict stands.
-func (c *Connector) refreshRetiredContract(symbol string, rejectedConID int, requested Contract, primary string, requireConID bool, timeout time.Duration) (Contract, bool) {
+func (c *Connector) refreshRetiredContract(ctx context.Context, symbol string, rejectedConID int, requested Contract, primary string, requireConID bool, timeout time.Duration) (Contract, bool) {
 	c.contractMu.Lock()
 	if cached, ok := c.contractCache[symbol]; ok && cached.ConID == rejectedConID {
 		delete(c.contractCache, symbol)
 	}
 	c.contractMu.Unlock()
-	detail, err := c.ensureContractDetails(symbol, timeout)
+	detail, err := c.ensureContractDetails(ctx, symbol, timeout)
 	if err != nil || detail == nil || detail.ConID == rejectedConID {
 		return Contract{}, false
 	}

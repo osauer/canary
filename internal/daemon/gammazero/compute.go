@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package gammazero
 
 import (
 	"context"
@@ -25,7 +25,7 @@ import (
 // without inflating the profile point count.
 //
 // WorkerCount 4 matches the documented safe gateway throttle elsewhere
-// in this package (handleChainFetch, around handlers.go:1628). Bumping
+// in the daemon (handleChainFetch). Bumping
 // it requires retuning AcquireMarketDataSlot and is a deliberate
 // follow-up, not a v1 knob.
 const (
@@ -127,10 +127,10 @@ const (
 	// curve instead of replacing it with the fitted value.
 	gammaMethodToken = "bs-gamma-profile-v4-local-sign-class-skew"
 
-	// MinLegCoverageFraction is the persist-or-not threshold: a
+	// minLegCoverageFraction is the persist-or-not threshold: a
 	// compute whose successful-leg fraction falls below this is
 	// surfaced as an error (not a warning-flagged result), so the
-	// existing gammaErrorRetryTTL machinery in gamma_zero_cache
+	// existing gammaErrorRetryTTL machinery in cache.go
 	// re-attempts on the next call within the same NY trading
 	// session. Mirrors breadth's MinCoverageFraction = 0.80 pattern
 	// at internal/breadth/spx/types.go: "did not converge" runs are
@@ -151,7 +151,7 @@ const (
 	// dashboard "computing" for 5-10 minutes. 0.2 is more honest
 	// about what the gateway will deliver while still gating on
 	// enough signal to compute a meaningful γ-zero.
-	MinLegCoverageFraction = 0.2
+	minLegCoverageFraction = 0.2
 )
 
 // gammaMethodologyCitations is the short bibliography the compute
@@ -168,7 +168,7 @@ var gammaMethodologyCitations = []string{
 }
 
 // checkLegCoverage returns nil if the fan-out's leg-landing fraction
-// passes MinLegCoverageFraction; otherwise an error describing the
+// passes minLegCoverageFraction; otherwise an error describing the
 // shortfall. Throttle-attribution is folded into the message when the
 // gateway visibly throttled the fan-out, so the diagnostic names the
 // likely cause without the caller having to combine two signals.
@@ -188,14 +188,14 @@ func checkLegCoverage(landed, total int, throttled bool) error {
 		return fmt.Errorf("low leg coverage: empty jobs list — no chain to compute over")
 	}
 	coverage := float64(landed) / float64(total)
-	if coverage >= MinLegCoverageFraction {
+	if coverage >= minLegCoverageFraction {
 		return nil
 	}
 	throttledHint := ""
 	if throttled {
 		throttledHint = " (gateway throttled the fan-out)"
 	}
-	return fmt.Errorf("low leg coverage: %d/%d legs landed (%.0f%%), below minimum %.0f%%%s — not persisting; gammaErrorRetryTTL will let the next call re-attempt", landed, total, coverage*100, MinLegCoverageFraction*100, throttledHint)
+	return fmt.Errorf("low leg coverage: %d/%d legs landed (%.0f%%), below minimum %.0f%%%s — not persisting; gammaErrorRetryTTL will let the next call re-attempt", landed, total, coverage*100, minLegCoverageFraction*100, throttledHint)
 }
 
 // legData carries the per-leg inputs the aggregator needs from the
@@ -272,19 +272,13 @@ type legResult struct {
 }
 
 const (
-	gammaLegFailureContractMissing      = "contract_missing"
-	gammaLegFailureTimeout              = "timeout"
-	gammaLegFailurePacing               = "pacing"
-	gammaLegFailureFarm                 = "farm"
-	gammaLegFailureEntitlement          = "entitlement"
-	gammaLegFailureSubscriptionRejected = "subscription_reject"
-	gammaIVSourceModelTick              = "model_tick"
-	gammaIVSourceLiveMid                = "derived_live_mid"
-	gammaIVSourcePrevClose              = "derived_prev_close"
-	gammaOISourceLiveObserved           = "live_observed"
-	gammaOISourceCarriedForward         = "carried_forward"
-	gammaOISourceMissing                = "missing"
-	gammaOISourceMixed                  = "mixed"
+	gammaIVSourceModelTick      = "model_tick"
+	gammaIVSourceLiveMid        = "derived_live_mid"
+	gammaIVSourcePrevClose      = "derived_prev_close"
+	gammaOISourceLiveObserved   = "live_observed"
+	gammaOISourceCarriedForward = "carried_forward"
+	gammaOISourceMissing        = "missing"
+	gammaOISourceMixed          = "mixed"
 )
 
 // computeGammaZeroFor runs the full Phase 2 compute for one underlying.
@@ -406,7 +400,7 @@ func computeGammaZeroFor(
 
 	// 2. Expirations + strikes. The secDefOptParams response is large
 	// and streams in over tens of seconds for SPX — see
-	// gammaExpiriesFetchTimeout for the measured budget rationale. A
+	// ibkrpoll.ExpiriesFetchTimeout for the measured budget rationale. A
 	// failed live fetch falls back to the persisted expiry grid when a
 	// recent one exists (expiries_stale warning discloses the age).
 	//
@@ -417,7 +411,7 @@ func computeGammaZeroFor(
 	// existing merged-across-classes path; tradingClass on each leg is
 	// just the symbol.
 	progress.Store(5)
-	picked, gridFallback, err := buildPickedExpirations(c, sym, spotAt, params.ExpiryCount, grids, log)
+	picked, gridFallback, err := buildPickedExpirations(ctx, c, sym, spotAt, params.ExpiryCount, grids, log)
 	if err != nil {
 		return nil, fmt.Errorf("zero-gamma: fetch %s expiries: %w", sym, err)
 	}
@@ -560,7 +554,7 @@ func computeGammaZeroFor(
 	topStrikes := rankTopStrikesByAbsGEX(gexLegs, spot, topStrikesK, sym)
 
 	// Coverage gate. A compute whose successful-leg fraction falls
-	// below MinLegCoverageFraction is surfaced as an error so the
+	// below minLegCoverageFraction is surfaced as an error so the
 	// existing gammaErrorRetryTTL retry machinery applies — without
 	// this, a single throttled fan-out at NY-session start poisons
 	// the cache for the rest of the day (same shape as the v0.27.0
@@ -700,7 +694,7 @@ func partitionGammaLegs(legs []legData, spotAt time.Time) (zeroDTE, oneToSeven, 
 }
 
 // sweep builds the horizon's gamma profile over the scenario spots.
-func (h *gammaHorizon) sweep(spot, rangePct float64, skewByExpiry map[string]SkewCurve) {
+func (h *gammaHorizon) sweep(spot, rangePct float64, skewByExpiry map[string]skewCurve) {
 	h.profile = sweepProfile(h.legs, spot, rangePct, skewByExpiry)
 }
 
@@ -732,7 +726,7 @@ func gammaCollectionWarnings(throttled bool, legDiagnostics *rpc.GammaLegDiagnos
 		// Provenance disclosure: legs were enumerated from a cached
 		// expiry grid because the live secdef fetch failed. The legs
 		// themselves still priced live — quality gates decide how much
-		// the grid's age matters (gamma_quality.go, expiries_stale).
+		// the grid's age matters (quality.go, expiries_stale).
 		warnings = append(warnings, fmt.Sprintf("expiries_stale:%dd", gridFallback.staleDays(spotAt)))
 	}
 	return warnings
@@ -776,12 +770,12 @@ func gammaProfileWarnings(zeroGamma *float64, zeroDTE, oneToSeven, term gammaHor
 //   - skewFallbacks: list of keys whose curve failed to fit or turned
 //     non-positive and fell back to sticky-IV; surfaced as warnings on
 //     the result
-func buildSkewCurves(legs []legData, snapshotSpot float64) (map[string]SkewCurve, map[string]rpc.SkewFitInfo, []string) {
+func buildSkewCurves(legs []legData, snapshotSpot float64) (map[string]skewCurve, map[string]rpc.SkewFitInfo, []string) {
 	byExpiry := map[string][]legData{}
 	for _, l := range legs {
 		byExpiry[gammaSkewKey(l)] = append(byExpiry[gammaSkewKey(l)], l)
 	}
-	curves := make(map[string]SkewCurve, len(byExpiry))
+	curves := make(map[string]skewCurve, len(byExpiry))
 	quality := make(map[string]rpc.SkewFitInfo, len(byExpiry))
 	var fallbacks []string
 	// Stable iteration order so the warnings list is deterministic for
@@ -865,13 +859,13 @@ func gammaCalendarDTE(expiryYMD, tradingClass string, now time.Time) (int, bool)
 //
 // skewByExpiry maps each leg's expiryYMD to a fitted skew curve. For
 // each leg in the inner loop the IV is looked up at the
-// scenario-spot's moneyness (σ = curve.IVAtMoneyness(ln(K/S_scenario))),
+// scenario-spot's moneyness (σ = curve.ivAtMoneyness(ln(K/S_scenario))),
 // implementing the sticky-moneyness convention. When the curve for an
 // expiry is unfit (fewer than 3 points or degenerate solve), the leg
 // falls back to its captured IV — the v1 sticky-IV behaviour for that
 // expiry only. Pass nil to disable skew lookups entirely (used by the
 // fallback test path).
-func sweepProfile(legs []legData, snapshotSpot, sweepRangePct float64, skewByExpiry map[string]SkewCurve) []rpc.GammaProfilePoint {
+func sweepProfile(legs []legData, snapshotSpot, sweepRangePct float64, skewByExpiry map[string]skewCurve) []rpc.GammaProfilePoint {
 	return gammaSweep(legs, snapshotSpot, sweepRangePct, skewByExpiry)
 }
 

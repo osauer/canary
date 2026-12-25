@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -336,7 +337,7 @@ func (x *optionUnitExit) costBasis() {
 // already blocked asks the broker for no quote.
 func (e *proposalEngine) optionUnitQuotes(ctx context.Context, x *optionUnitExit, now time.Time, closed bool) {
 	x.live, x.fresh, x.twoSided = true, true, true
-	x.sessionOpen = optionSessionOpen(now)
+	x.sessionOpen = marketcal.USOptionsOpen(now)
 	x.minDTE = math.MaxInt
 	x.legs = make([]rpc.TradeProposalUnitLeg, 0, len(x.unit.legs))
 	for _, leg := range x.unit.legs {

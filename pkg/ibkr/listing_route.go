@@ -4,6 +4,7 @@
 package ibkr
 
 import (
+	"context"
 	"strconv"
 	"strings"
 	"time"
@@ -103,7 +104,7 @@ func (c *Connector) listingRouteFor(contract Contract) listingRoute {
 	// By contract id alone: the caller's currency can be a symbol-only default,
 	// and a lookup on SMART would draw the refusal it is here to avoid.
 	exact := Contract{ConID: contract.ConID, Symbol: contract.Symbol, SecType: "STK"}
-	details, err := c.coalesceContractDetails("listing\x00"+strconv.Itoa(contract.ConID), listingRouteWait, func(timeout time.Duration, observe func([]ContractDetailsLite)) ([]ContractDetailsLite, error) {
+	details, err := c.coalesceContractDetails(context.Background(), "listing\x00"+strconv.Itoa(contract.ConID), listingRouteWait, func(timeout time.Duration, observe func([]ContractDetailsLite)) ([]ContractDetailsLite, error) {
 		return c.fetchContractDetailsForContractWire(exact, "", timeout, observe)
 	})
 	if err == nil {

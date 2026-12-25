@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package gammazero
 
 import (
 	"fmt"
@@ -92,7 +92,9 @@ func gammaIVAtDelta(points []gammaDeltaIV, target float64) (*float64, []float64)
 	return nil, nil
 }
 
-func buildGammaInsight(c *rpc.GammaZeroComputed) *rpc.GammaInsight {
+// BuildInsight derives the reader-facing reading of one index's result: its
+// regime, horizons and option skew. Nil for a result it cannot read.
+func BuildInsight(c *rpc.GammaZeroComputed) *rpc.GammaInsight {
 	if c == nil || c.Scope == rpc.GammaZeroScopeCombined || c.SpotUnderlying <= 0 {
 		return nil
 	}
@@ -106,7 +108,7 @@ func buildGammaInsight(c *rpc.GammaZeroComputed) *rpc.GammaInsight {
 		PositioningAssumption: "OI model: calls positive, puts negative; gross gamma measures sampled convexity, not observed dealer hedges.",
 		DirectionalInference:  "Bullish/bearish positioning is unknown: open interest does not identify owners, trade direction or intraday 0DTE inventory.",
 		SkewInterpretation:    "25-delta skew unavailable: no fully bracketed 7–60 day expiry with eligible observed IV on both sides.",
-		HorizonAgreement:      classifyHorizonAgreement(c),
+		HorizonAgreement:      HorizonAgreement(c),
 	}
 	if c.Quality != nil {
 		i.Rankability, i.RankabilityReason = c.Quality.Rankability, c.Quality.RankabilityReason
@@ -181,4 +183,78 @@ func buildGammaInsight(c *rpc.GammaZeroComputed) *rpc.GammaInsight {
 		i.SkewInterpretation = fmt.Sprintf("%s %s (%.1f days): 25-delta put minus call IV %+.2f vol points — %s. This is option pricing, not a directional forecast.", s.TradingClass, s.Expiry, s.DTE, *s.SkewVolPoints, premium)
 	}
 	return i
+}
+
+// HorizonAgreement compares the gamma compute's three
+// horizon-bucketed regimes (0DTE, 1-7, term) and names how they relate.
+// A bucket's regime comes from rpc.GammaMeasuredRegime: the sign of gamma
+// exposure at spot when the bucket carries profile metrics, otherwise its
+// zero-gamma gap or, when no crossing exists, its one-sided GammaSign.
+// Returns one of the documented HorizonAgreement strings — see
+// rpc.RegimeGammaZero.HorizonAgreement for the meanings.
+//
+// v3 split semantics — three buckets instead of v2's two:
+//
+//	"all_long"             every bucket is long-gamma
+//	"all_short"            every bucket is short-gamma
+//	"all_transition"       every bucket reads transition (within ±2% of
+//	                       its γ-zero)
+//	"diverge:0dte_vs_term" 0DTE and term read different regimes
+//	                       (highest-information case — short-fuse flow
+//	                       disagrees with monthly positioning)
+//	"agree:partial_long"   only two buckets are usable and they agree
+//	                       (likewise _short and _transition)
+//	"diverge:partial"      some mixed pattern across the three buckets
+//	                       that isn't the 0DTE-vs-term split — e.g.
+//	                       1-7 alone disagrees, or only two buckets
+//	                       are usable and they disagree
+//	"0dte_only"            only the 0DTE bucket has a usable regime
+//	"1to7_only"            only the 1-7 bucket has a usable regime
+//	"term_only"            only the term bucket has a usable regime
+//	""                     no bucket has a usable regime
+func HorizonAgreement(c *rpc.GammaZeroComputed) string {
+	if c == nil || c.SpotUnderlying <= 0 {
+		return ""
+	}
+	buckets := []struct {
+		name   string
+		regime string
+	}{
+		{"0dte", rpc.GammaMeasuredRegime(c.SpotUnderlying, c.ZeroGamma0DTE, c.GammaSign0DTE, c.ProfileMetrics0DTE)},
+		{"1to7", rpc.GammaMeasuredRegime(c.SpotUnderlying, c.ZeroGamma1to7, c.GammaSign1to7, c.ProfileMetrics1to7)},
+		{"term", rpc.GammaMeasuredRegime(c.SpotUnderlying, c.ZeroGammaTerm, c.GammaSignTerm, c.ProfileMetricsTerm)},
+	}
+	var usable []struct {
+		name   string
+		regime string
+	}
+	for _, b := range buckets {
+		if b.regime != "" {
+			usable = append(usable, b)
+		}
+	}
+	switch len(usable) {
+	case 0:
+		return ""
+	case 1:
+		return usable[0].name + "_only"
+	}
+	first := usable[0].regime
+	allSame := true
+	for _, b := range usable[1:] {
+		if b.regime != first {
+			allSame = false
+			break
+		}
+	}
+	if allSame && len(usable) == 3 {
+		return "all_" + strings.TrimSuffix(first, "_gamma")
+	}
+	if buckets[0].regime != "" && buckets[2].regime != "" && buckets[0].regime != buckets[2].regime {
+		return "diverge:0dte_vs_term"
+	}
+	if !allSame {
+		return "diverge:partial"
+	}
+	return "agree:partial_" + strings.TrimSuffix(first, "_gamma")
 }

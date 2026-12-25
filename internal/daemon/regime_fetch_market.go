@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -146,12 +147,12 @@ func carryVIXTermFromLastGood(res, prev *rpc.RegimeSnapshotResult, now time.Time
 	if carried.VIX3M == nil || *carried.VIX3M <= 0 || carried.VIX3MQuality == nil {
 		return false
 	}
-	if regimecore.VIX3MDisseminating(regimecore.NYTime(now)) {
+	if regimecore.VIX3MDisseminating(marketcal.NYTime(now)) {
 		candidate := *row
 		candidate.VIX3M = carried.VIX3M
 		candidate.VIX3MQuality = carried.VIX3MQuality
 		candidate.VIX3MAnchorVIX = carried.VIX3MAnchorVIX
-		if !regimecore.VIX3MCarryWithinTolerance(candidate, regimecore.NYTime(now)) {
+		if !regimecore.VIX3MCarryWithinTolerance(candidate, marketcal.NYTime(now)) {
 			return false
 		}
 	} else {
@@ -187,7 +188,7 @@ func fetchRegimeVIXTerm(ctx context.Context, deps *regimeDeps) rpc.RegimeVIXTerm
 	// after: serialising it would add its budget to a row that already spends 13s.
 	// The goroutine touches no other dep and does not log — a background failure
 	// is reported once, by this fetcher, after the join.
-	offWindow := !regimecore.VIX3MDisseminating(regimecore.NYTime(now))
+	offWindow := !regimecore.VIX3MDisseminating(marketcal.NYTime(now))
 	officialCh := make(chan officialVIX3MClose, 1)
 	if offWindow {
 		go func() { officialCh <- fetchOfficialVIX3MClose(ctx, deps) }()

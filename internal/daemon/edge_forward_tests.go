@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
-	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -330,7 +329,7 @@ func edgeFifthSessionCloses() func(time.Time) (time.Time, bool) {
 	}
 	seen := map[string]answer{}
 	return func(executedAt time.Time) (time.Time, bool) {
-		day := regimecore.NYTime(executedAt)
+		day := marketcal.NYTime(executedAt)
 		key := day.Format(time.DateOnly)
 		if a, ok := seen[key]; ok {
 			return a.at, a.ok

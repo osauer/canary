@@ -14,6 +14,7 @@ import (
 	"github.com/osauer/canary/v5/internal/broker"
 	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -298,7 +299,7 @@ func (s *Server) observeAccountCapital(ctx context.Context, read accountSummaryR
 	// 23/5 mixed-mark policy:
 	// advance ratcheting peaks only while the US options session is open;
 	// the drawdown brake latch itself remains live 24/7.
-	if firstDailyObservation := s.policies.riskCapital.ObserveWithValuationAndSession(res.NetLiquidation, pnl, res.AsOf, pol, scope, recoveryAllowed, valuation, optionSessionOpen(res.AsOf)); firstDailyObservation {
+	if firstDailyObservation := s.policies.riskCapital.ObserveWithValuationAndSession(res.NetLiquidation, pnl, res.AsOf, pol, scope, recoveryAllowed, valuation, marketcal.USOptionsOpen(res.AsOf)); firstDailyObservation {
 		// Re-evaluate when today's first runtime account observation arrives.
 		s.evaluateRiskPolicyV3Reconciliation()
 	}
@@ -451,7 +452,7 @@ func waitForAccountDailyPnL(ctx context.Context, reader accountDailyPnLReader, d
 	}
 	var snap ibkrlib.AccountDailyPnL
 	var ok bool
-	_ = pollUntil(ctx, deadline, func() bool {
+	_ = ibkrpoll.Until(ctx, deadline, func() bool {
 		snap, ok = reader.AccountDailyPnL()
 		return ok && snap.DailyPnL != nil
 	})

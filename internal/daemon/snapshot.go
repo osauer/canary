@@ -10,6 +10,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/broker"
 	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
+	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -155,7 +156,7 @@ func briefWith52WHigh(ctx context.Context, look briefLook, symbol string, timeou
 		// look releases it, the connector's symbol→reqID mapping can be
 		// gone and the type would read "".
 		if out.dataType == "" && (bid > 0 || ask > 0 || last > 0 || mark > 0 || out.prevClose > 0) {
-			out.dataType = marketDataTypeName(d.FeedType)
+			out.dataType = ibkrpoll.DataTypeName(d.FeedType)
 		}
 		// Done only when both the price triple is summarised AND
 		// Week52High has arrived. On timeout the look ends and the caller
@@ -224,7 +225,7 @@ func briefTicks(ctx context.Context, look briefLook, symbol string, timeout time
 			// Capture data-type while the look still holds the line;
 			// once the look releases it, the connector's symbol→reqID
 			// mapping can be gone and the type would read "".
-			out.dataType = marketDataTypeName(d.FeedType)
+			out.dataType = ibkrpoll.DataTypeName(d.FeedType)
 		}
 		// Only a true live tick terminates the wait; close alone keeps
 		// us polling so a slow bid/ask still wins if it lands in time.
@@ -241,7 +242,7 @@ func briefSnapshotFullHeld(ctx context.Context, c *ibkrlib.Connector, symbol str
 	}
 	sym := normSym(symbol)
 	var out snapshotTicks
-	_ = pollMarketData(ctx, c, sym, time.Now().Add(timeout), func(d *ibkrlib.MarketData) bool {
+	_ = ibkrpoll.MarketData(ctx, c, sym, time.Now().Add(timeout), func(d *ibkrlib.MarketData) bool {
 		// Capture every tick we've seen so far; on timeout the final
 		// iteration's values are what the caller observes.
 		out.bid, out.ask, out.last, out.mark, out.closePx = d.Bid, d.Ask, d.Last, d.MarkPrice, d.Close
@@ -251,7 +252,7 @@ func briefSnapshotFullHeld(ctx context.Context, c *ibkrlib.Connector, symbol str
 			// once UnsubscribeMarketData fires (defer above), the
 			// connector's symbol→reqID mapping is gone and the type
 			// would always read "unknown".
-			out.dataType = marketDataTypeName(c.MarketDataTypeForSymbol(sym))
+			out.dataType = ibkrpoll.DataTypeName(c.MarketDataTypeForSymbol(sym))
 		}
 		// Only a true live tick terminates the wait; close alone keeps
 		// us polling so a slow bid/ask still wins if it lands in time.

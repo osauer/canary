@@ -1,8 +1,8 @@
-diff --git a/internal/daemon/gamma_zero_compute.go b/internal/daemon/gamma_zero_compute.go
---- a/internal/daemon/gamma_zero_compute.go
-+++ b/internal/daemon/gamma_zero_compute.go
+diff --git a/internal/daemon/gammazero/compute.go b/internal/daemon/gammazero/compute.go
+--- a/internal/daemon/gammazero/compute.go
++++ b/internal/daemon/gammazero/compute.go
 @@ -1901,3 +1901,10 @@
- func sweepProfile(legs []legData, snapshotSpot, sweepRangePct float64, skewByExpiry map[string]SkewCurve) []rpc.GammaProfilePoint {
+ func sweepProfile(legs []legData, snapshotSpot, sweepRangePct float64, skewByExpiry map[string]skewCurve) []rpc.GammaProfilePoint {
 -	return gammaSweep(legs, snapshotSpot, sweepRangePct, skewByExpiry)
 +	lo, hi := snapshotSpot*(1-sweepRangePct), snapshotSpot*(1+sweepRangePct)
 +	out := make([]rpc.GammaProfilePoint, 60)

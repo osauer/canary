@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -1398,7 +1399,7 @@ type optionExitRowContext struct {
 
 func evaluateOptionExitRow(cfg protectionTrailOptionPolicy, row rpc.PositionView, now time.Time, rc optionExitRowContext) risk.OptionExitDecision {
 	dte := optionExitDTE(row, now)
-	sessionOpen := optionSessionOpen(now)
+	sessionOpen := marketcal.USOptionsOpen(now)
 	if row.SessionContext != nil {
 		sessionOpen = row.SessionContext.IsOpen
 	}

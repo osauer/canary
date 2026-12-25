@@ -1,6 +1,6 @@
-diff --git a/internal/daemon/gamma_zero_cache.go b/internal/daemon/gamma_zero_cache.go
---- a/internal/daemon/gamma_zero_cache.go
-+++ b/internal/daemon/gamma_zero_cache.go
+diff --git a/internal/daemon/gammazero/cache.go b/internal/daemon/gammazero/cache.go
+--- a/internal/daemon/gammazero/cache.go
++++ b/internal/daemon/gammazero/cache.go
 @@ -679,16 +679,9 @@
  	// This avoids turning a production signal into "computing" at the exact
  	// moment a cached context read is still better than no read. Errors and

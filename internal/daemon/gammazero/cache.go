@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package gammazero
 
 import (
 	"context"
@@ -16,8 +16,8 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/gammastore"
-	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -94,6 +94,21 @@ type gammaZeroCache struct {
 	// evaluates against — the same instant the pre-lazy eager load used.
 	loadOnce sync.Once
 	loadNow  time.Time
+
+	// wg counts every goroutine the cache and the service start. closed, set
+	// by Service.Wait, refuses new ones, so none is added while it waits.
+	wg     sync.WaitGroup
+	closed bool
+}
+
+// goLocked runs fn on a goroutine Service.Wait waits for, and reports false
+// without running it once Wait has been called. Caller must hold c.mu.
+func (c *gammaZeroCache) goLocked(fn func()) bool {
+	if c.closed {
+		return false
+	}
+	c.wg.Go(fn)
+	return true
 }
 
 const gammaColdCacheAction = "Check `canary status --json` during the next regular U.S. options session; an off-hours forced recompute is an internal diagnostic."
@@ -318,10 +333,6 @@ func (g *gammaComputation) successfulAt() time.Time {
 	return g.startedAt
 }
 
-func newGammaZeroCache() *gammaZeroCache {
-	return &gammaZeroCache{}
-}
-
 // setPublicationCallback installs the daemon-owned successful-publication
 // hook. Production calls this before the server starts; the lock also keeps
 // narrow concurrency tests race-free.
@@ -537,7 +548,7 @@ func gammaProfileAllZero(profile []rpc.GammaProfilePoint) bool {
 }
 
 // IsComputing reports whether a gamma compute is currently in flight.
-// Used by Server.isBusy() so the daemon's idle watcher doesn't shut
+// Used by the daemon's busy check so the daemon's idle watcher doesn't shut
 // down while a multi-minute compute is still running (a fresh
 // `canary regime` call kicks gamma and returns immediately; the user
 // can walk away and the compute should still complete). Safe for
@@ -813,7 +824,7 @@ func (c *gammaZeroCache) force(parent context.Context, scope string, now time.Ti
 }
 
 func (c *gammaZeroCache) promoteRefreshOnDone(scope, key string, job *gammaComputation) {
-	go func() {
+	c.goLocked(func() {
 		<-job.done
 		c.mu.Lock()
 		defer c.mu.Unlock()
@@ -827,7 +838,7 @@ func (c *gammaZeroCache) promoteRefreshOnDone(scope, key string, job *gammaCompu
 			slot.rememberError(job)
 		}
 		slot.refresh = nil
-	}()
+	})
 }
 
 // spawnJob allocates a fresh computation and launches its background
@@ -854,7 +865,7 @@ func (c *gammaZeroCache) spawnJob(parent context.Context, scope, key string, now
 	}
 	wallStartedAt := time.Now()
 
-	go func() {
+	started := c.goLocked(func() {
 		// Publication notification runs after done closes, so downstream readers
 		// can observe Status=ready, and after outcome accounting has reset the
 		// retry streak. It remains outside the cache lock while calling daemon
@@ -878,7 +889,7 @@ func (c *gammaZeroCache) spawnJob(parent context.Context, scope, key string, now
 			}
 		}()
 		res, err := compute(bgCtx, &job.progress)
-		// One failure streak per scope; see gammaServerLog.
+		// One failure streak per scope; see gammaStreakLog.
 		streak := "gamma compute scope=" + scope
 		if err != nil {
 			job.err = err
@@ -934,7 +945,13 @@ func (c *gammaZeroCache) spawnJob(parent context.Context, scope, key string, now
 		// deterministic. This is deliberately after persistence/journaling: a
 		// successful result earns its full quiet period only once it is publishable.
 		job.completedAt = now.Add(time.Since(wallStartedAt))
-	}()
+	})
+	if !started {
+		// The daemon is stopping: the job ends as a cancelled one would.
+		cancel()
+		job.err = context.Canceled
+		close(job.done)
+	}
 
 	return job
 }
@@ -998,11 +1015,11 @@ func (c *gammaZeroCache) noteJobOutcome(job *gammaComputation, cancelled bool) {
 	slot.lastFailAt = time.Time{}
 }
 
-// resetRetryBackoff zeroes every slot's failure streak. Called on
+// ResetRetryBackoff zeroes every slot's failure streak. Called on
 // gateway (re)connect: farm outages end with a reconnect handshake, so
 // the first attempt after one shouldn't sit out a 15-minute escalated
 // quiet period earned against the dead connection.
-func (c *gammaZeroCache) resetRetryBackoff() {
+func (c *gammaZeroCache) ResetRetryBackoff() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, slot := range c.slots {
@@ -1063,7 +1080,8 @@ func (c *gammaZeroCache) snapshotCombinedSlice(scope string, nowFn func() time.T
 	return env, true
 }
 
-func (c *gammaZeroCache) snapshotCurrent(scope string, nowFn func() time.Time) rpc.GammaZeroSPXResult {
+// Snapshot returns what scope serves now without starting a compute.
+func (c *gammaZeroCache) Snapshot(scope string, nowFn func() time.Time) rpc.GammaZeroSPXResult {
 	c.ensureLoaded()
 	c.mu.Lock()
 	slot := c.slots[scope]
@@ -1133,7 +1151,7 @@ func (c *gammaZeroCache) snapshotForScope(scope string, g *gammaComputation, now
 				env.ColdReasonCode = "closed_session_last_attempt_failed"
 				env.ColdReason = fmt.Sprintf(
 					"the last gamma attempt failed at %s and the regular U.S. options session is closed, so no automatic retry runs until it reopens",
-					regimecore.NYTime(started).Format("2006-01-02 15:04 MST"))
+					marketcal.NYTime(started).Format("2006-01-02 15:04 MST"))
 				env.ColdAction = gammaColdCacheAction
 			}
 			return env
@@ -1720,9 +1738,9 @@ func gammaProgressStage(scope string, progress int32) string {
 	}
 }
 
-// UseCoreStore attaches both the served gamma snapshot store and the skew
+// useCoreStore attaches both the served gamma snapshot store and the skew
 // diagnostics stream without relying on legacy path resolution.
-func (c *gammaZeroCache) UseCoreStore(store *corestore.Store) error {
+func (c *gammaZeroCache) useCoreStore(store *corestore.Store) error {
 	if c == nil {
 		return errors.New("gamma cache: nil cache")
 	}

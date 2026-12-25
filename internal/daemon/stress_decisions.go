@@ -12,6 +12,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/stress"
@@ -162,7 +163,7 @@ func (j *stressDecisionJournal) append(now time.Time, account, accountMode strin
 	line := stressDecisionLine{
 		V:                      1,
 		TS:                     now,
-		SessionKey:             regimecore.NYTradingSessionKey(regimecore.NYTime(now)),
+		SessionKey:             regimecore.NYTradingSessionKey(marketcal.NYTime(now)),
 		Fingerprint:            fp,
 		Account:                account,
 		AccountMode:            accountMode,

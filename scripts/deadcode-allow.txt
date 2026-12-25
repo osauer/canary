@@ -2,7 +2,9 @@
 # stays. Read by scripts/check-deadcode.sh.
 
 # encoding/json calls it by reflection
+internal/risk/alert_candidate.go AlertCandidate.UnmarshalJSON
 internal/risk/alert_candidate.go AlertCoverage.UnmarshalJSON
+internal/risk/alert_candidate.go AlertSourceCoverage.UnmarshalJSON
 
 # pkg/canarytest and pkg/canary serve these to client programs
 internal/daemon/cash_policy_file.go CashPolicyFile.Call

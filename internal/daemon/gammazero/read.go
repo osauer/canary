@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package gammazero
 
 import (
 	"context"
@@ -18,14 +18,13 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/gammastore"
-	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
-	"github.com/osauer/canary/v5/internal/rpc/api"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
-// handleGammaZeroSPX returns the current dealer zero-gamma estimate for
+// Read returns the current dealer zero-gamma estimate for
 // SPX (the dealer-gamma row of the risk-regime dashboard). The compute is
 // heavy (multi-minute fan-out across hundreds of option legs) and runs on a
 // daemon-internal goroutine. The RPC always returns within budget: it
@@ -52,17 +51,7 @@ import (
 // Methodology lives in docs/docs/internals/regime-dashboard.md. The result
 // envelope's Method field carries gammaMethodToken; renderers can deep-link
 // to the disclosure.
-func (s *Server) handleGammaZeroSPX(ctx context.Context, req *rpc.Request) (*rpc.GammaZeroSPXResult, error) {
-	var p rpc.GammaZeroSPXParams
-	if err := decodeFor(api.GammaZeroSPX, req.Params, &p); err != nil {
-		return nil, err
-	}
-
-	c := s.gatewayConnector()
-	if c == nil {
-		return nil, s.gatewayUnavailableError()
-	}
-
+func (s *Service) Read(ctx context.Context, c *ibkrlib.Connector, p rpc.GammaZeroSPXParams) (*rpc.GammaZeroSPXResult, error) {
 	// Scope: which underlying(s) to compute. Empty defaults to combined
 	// (the canonical headline post-step-7). Single-underlying paths
 	// (scope spy or spx) first reuse the combined cache's
@@ -77,8 +66,8 @@ func (s *Server) handleGammaZeroSPX(ctx context.Context, req *rpc.Request) (*rpc
 
 	if !p.Force {
 		now := time.Now()
-		if env, ok := s.gamma.zeroGamma.snapshotCombinedSlice(scope, func() time.Time { return now }); ok {
-			own := s.gamma.zeroGamma.snapshotCurrent(scope, func() time.Time { return now })
+		if env, ok := s.snapshotCombinedSlice(scope, func() time.Time { return now }); ok {
+			own := s.Snapshot(scope, func() time.Time { return now })
 			if preferOwnGammaSnapshot(env, own) {
 				return &own, nil
 			}
@@ -86,17 +75,9 @@ func (s *Server) handleGammaZeroSPX(ctx context.Context, req *rpc.Request) (*rpc
 		}
 	}
 
-	// Background ctx for the compute goroutine — independent of the
-	// per-RPC ctx because the compute outlives any single client call.
-	// serverCtx is set on Start and matches the daemon's lifetime, so
-	// daemon shutdown cancels the compute cleanly.
-	s.mu.Lock()
-	parent := s.serverCtx
-	s.mu.Unlock()
-	if parent == nil {
-		parent = context.Background()
-	}
-
+	// The compute runs under the service's context, not the per-RPC one: it
+	// outlives any single client call, and daemon shutdown cancels it cleanly.
+	//
 	// Build the compute closure. The cache layer owns goroutine
 	// lifecycle; we hand it a function that closes over the gateway
 	// connector + params.
@@ -107,7 +88,7 @@ func (s *Server) handleGammaZeroSPX(ctx context.Context, req *rpc.Request) (*rpc
 	// OPTION_COMPUTATION (msg 21) ticks for OPT subscriptions; without
 	// it the model engine has no live spot anchor and the per-leg fan-
 	// out lands ~0% IV/greeks (observed: 12/1256 legs at 1% coverage
-	// pre-market). subManager.Hold is refcounted, so a concurrent
+	// pre-market). The daemon's hold is refcounted, so a concurrent
 	// regime snapshot on the same symbol is safe — the line stays
 	// open until the compute releases.
 	//
@@ -120,24 +101,24 @@ func (s *Server) handleGammaZeroSPX(ctx context.Context, req *rpc.Request) (*rpc
 	compute := func(bgCtx context.Context, prog *atomic.Int32) (*rpc.GammaZeroComputed, error) {
 		switch scope {
 		case rpc.GammaZeroScopeCombined:
-			return computeGammaCombined(bgCtx, s, c, params, prog)
+			return s.computeGammaCombined(bgCtx, c, params, prog)
 		case rpc.GammaZeroScopeSPX:
-			return runUnderlyingPhase(bgCtx, s, c, "SPX", params, prog, 0)
+			return s.runUnderlyingPhase(bgCtx, c, "SPX", params, prog, 0)
 		default: // GammaZeroScopeSPY
-			return runUnderlyingPhase(bgCtx, s, c, "SPY", params, prog, 0)
+			return s.runUnderlyingPhase(bgCtx, c, "SPY", params, prog, 0)
 		}
 	}
 
 	var job *gammaComputation
 	if p.Force {
-		job = s.gamma.zeroGamma.force(parent, scope, time.Now(), computeETA, compute)
+		job = s.force(s.ctx, scope, time.Now(), computeETA, compute)
 	} else {
-		job, _ = s.gamma.zeroGamma.kickOrJoin(parent, scope, time.Now(), computeETA, compute)
+		job, _ = s.kickOrJoin(s.ctx, scope, time.Now(), computeETA, compute)
 	}
 
 	// kickOrJoin returns (nil, false) when the session is closed and no
 	// persisted result is available — the off-hours "never compute"
-	// contract from gamma_zero_cache.go. There's no job to wait on; go
+	// contract from cache.go. There's no job to wait on; go
 	// straight to snapshot, which will report Cold.
 	if job != nil && p.WaitMs > 0 {
 		// Cap the wait at the RPC deadline so we always return before
@@ -157,7 +138,7 @@ func (s *Server) handleGammaZeroSPX(ctx context.Context, req *rpc.Request) (*rpc
 		}
 	}
 
-	env := s.gamma.zeroGamma.snapshotForScope(scope, job, time.Now)
+	env := s.snapshotForScope(scope, job, time.Now)
 	return &env, nil
 }
 
@@ -350,65 +331,16 @@ func gammaDiagnosticKey(value, fallback string) string {
 	return strings.ToUpper(value)
 }
 
-// optionSessionOpen reports whether the official U.S. listed-options session
-// is open at now. marketcal is the authority — holidays, early closes, and the
-// 16:15 close included — and only outside its embedded coverage does the
-// clock-only weekday fallback apply. Policy blockers and eligibility gates
-// must use this, not rpc.IsOptionRTH: that helper is holiday-blind by
-// documented contract and is kept for display cadence only.
-func optionSessionOpen(now time.Time) bool {
-	if now.IsZero() {
-		now = time.Now()
-	}
-	cal := marketcal.NewWithClock(func() time.Time { return now })
-	session, err := cal.SessionAt(marketcal.MarketUSOptions, now)
-	if err == nil && session.State != marketcal.StateUnknown {
-		return session.IsOpen
-	}
-	return gammaWeekdayOptionsRegular(now)
-}
-
-// optionSessionNextOpen returns the next official U.S. listed-options session
-// open after now from marketcal. It reports false while the session is open
-// and outside the calendar's embedded coverage: a clock-only guess would name
-// holidays as due times.
-func optionSessionNextOpen(now time.Time) (time.Time, bool) {
-	cal := marketcal.NewWithClock(func() time.Time { return now })
-	session, err := cal.SessionAt(marketcal.MarketUSOptions, now)
-	if err != nil || session.NextOpen == nil {
-		return time.Time{}, false
-	}
-	return *session.NextOpen, true
-}
-
 // gammaClassifySession classifies the option-data surface used by dealer
 // gamma, not the underlying ETF quote session. The compute needs option OI,
 // IV/model ticks, and classed SPX/SPXW contracts; outside the official regular
 // U.S. listed-options session a non-force refresh is not expected to improve a
 // good last-known snapshot reliably.
 func gammaClassifySession(now time.Time) rpc.SessionClass {
-	if optionSessionOpen(now) {
+	if marketcal.USOptionsOpen(now) {
 		return rpc.SessionRTH
 	}
 	return rpc.SessionClosed
-}
-
-func gammaWeekdayOptionsRegular(now time.Time) bool {
-	ny, err := time.LoadLocation("America/New_York")
-	if err != nil {
-		return true
-	}
-	t := now.In(ny)
-	if t.Weekday() == time.Saturday || t.Weekday() == time.Sunday {
-		return false
-	}
-	open := time.Date(t.Year(), t.Month(), t.Day(), 9, 30, 0, 0, ny)
-	closeT := time.Date(t.Year(), t.Month(), t.Day(), 16, 15, 0, 0, ny)
-	return !t.Before(open) && t.Before(closeT)
-}
-
-func lastCompletedOptionsSessionWindow(now time.Time) (marketcal.Session, marketcal.Session, bool) {
-	return regimecore.LastCompletedMarketSessionWindow(now, marketcal.MarketUSOptions)
 }
 
 // gammaClosedSessionCacheStale is the single authority on whether a cached
@@ -418,7 +350,7 @@ func lastCompletedOptionsSessionWindow(now time.Time) (marketcal.Session, market
 // the calendar cannot vouch for the window, the 24h wall clock is the
 // fallback bound.
 func gammaClosedSessionCacheStale(asOf, now time.Time) bool {
-	completed, _, ok := lastCompletedOptionsSessionWindow(now)
+	completed, _, ok := marketcal.LastCompletedSession(now, marketcal.MarketUSOptions)
 	return gammaClosedSessionCacheStaleAt(asOf, now, completed, ok && !completed.Open.IsZero())
 }
 
@@ -429,7 +361,7 @@ func gammaClosedSessionCacheStaleAt(asOf, now time.Time, completed marketcal.Ses
 	return asOf.Before(completed.Open)
 }
 
-// SkewCurve is a quadratic fit of implied volatility against
+// skewCurve is a quadratic fit of implied volatility against
 // log-moneyness for one option expiry: σ(m) = A + B·m + C·m², with
 // m = ln(K / S). The sweep uses it to reprice each leg's IV at every
 // scenario spot's moneyness rather than holding the captured snapshot
@@ -446,21 +378,21 @@ func gammaClosedSessionCacheStaleAt(asOf, now time.Time, completed marketcal.Ses
 // numbers materially better.
 //
 // mLo / mHi are the moneyness range we fitted over. Evaluating outside
-// the range extrapolates a parabola — wild. The IVAtMoneyness method
+// the range extrapolates a parabola — wild. The ivAtMoneyness method
 // clamps to [mLo, mHi] before evaluating; the curve outside that
 // window flattens to the boundary value rather than projecting.
 //
 // nPoints is the number of (m, σ) samples in the fit; ok=false when
 // fewer than 3 points were available (degenerate; the caller falls
 // back to sticky-IV for that expiry).
-type SkewCurve struct {
+type skewCurve struct {
 	A, B, C  float64
 	nPoints  int
 	ok       bool
 	mLo, mHi float64
 }
 
-// IVAtMoneyness evaluates the curve at moneyness m = ln(K / S). Clamps
+// ivAtMoneyness evaluates the curve at moneyness m = ln(K / S). Clamps
 // m to the fitted range before evaluating so the parabolic
 // extrapolation outside the fit window doesn't return runaway IVs at
 // the sweep's outer edges. Returns 0 when the curve is unfit (ok=false)
@@ -470,7 +402,7 @@ type SkewCurve struct {
 // range we have no information about how skew curves, so freezing the
 // IV to the closest boundary value reads as "best guess from observed
 // data" rather than "parabolic projection beyond the data."
-func (s *SkewCurve) IVAtMoneyness(m float64) float64 {
+func (s *skewCurve) ivAtMoneyness(m float64) float64 {
 	if !s.ok {
 		return 0
 	}
@@ -497,9 +429,9 @@ func (s *SkewCurve) IVAtMoneyness(m float64) float64 {
 // given strike call IV and put IV must match (put-call parity), so
 // the two rights' data points fall on the same skew surface and
 // pooling them doubles the fit's effective sample size.
-func fitSkewCurve(legs []legData, snapshotSpot float64) SkewCurve {
+func fitSkewCurve(legs []legData, snapshotSpot float64) skewCurve {
 	if snapshotSpot <= 0 {
-		return SkewCurve{}
+		return skewCurve{}
 	}
 	// Build (m, σ) samples and bound the moneyness range.
 	mLo := math.Inf(1)
@@ -520,7 +452,7 @@ func fitSkewCurve(legs []legData, snapshotSpot float64) SkewCurve {
 		}
 	}
 	if len(ms) < 3 {
-		return SkewCurve{nPoints: len(ms)}
+		return skewCurve{nPoints: len(ms)}
 	}
 	// Normal-equation solve for σ = A + B·m + C·m². The design matrix
 	// has columns (1, m, m²); X^T·X is a 3×3 with the standard
@@ -550,13 +482,13 @@ func fitSkewCurve(legs []legData, snapshotSpot float64) SkewCurve {
 	det := n*(s2*s4-s3*s3) - s1*(s1*s4-s2*s3) + s2*(s1*s3-s2*s2)
 	if math.Abs(det) < 1e-12 {
 		// Degenerate fit (collinear m values, or all-zero σ). Mark unfit.
-		return SkewCurve{nPoints: len(ms)}
+		return skewCurve{nPoints: len(ms)}
 	}
 	// Replace columns one at a time for each unknown:
 	detA := t0*(s2*s4-s3*s3) - s1*(t1*s4-t2*s3) + s2*(t1*s3-t2*s2)
 	detB := n*(t1*s4-t2*s3) - t0*(s1*s4-s2*s3) + s2*(s1*t2-s2*t1)
 	detC := n*(s2*t2-s3*t1) - s1*(s1*t2-s2*t1) + t0*(s1*s3-s2*s2)
-	return SkewCurve{
+	return skewCurve{
 		A:       detA / det,
 		B:       detB / det,
 		C:       detC / det,
@@ -574,7 +506,7 @@ func fitSkewCurve(legs []legData, snapshotSpot float64) SkewCurve {
 // sweep's repricing inherits regardless of amplitude. Both are zero
 // when the curve is unfit; on a zero-variance smile R² is 0 (undefined,
 // clamped) while the RMS stays meaningful.
-func skewFitStats(curve SkewCurve, legs []legData, snapshotSpot float64) (r2, residualRMS float64) {
+func skewFitStats(curve skewCurve, legs []legData, snapshotSpot float64) (r2, residualRMS float64) {
 	if !curve.ok || snapshotSpot <= 0 {
 		return 0, 0
 	}
@@ -741,7 +673,7 @@ func gammaSkewDiagLines(now time.Time, scope, sessionKey string, c *rpc.GammaZer
 	if c == nil {
 		return nil
 	}
-	lines := []gammaSkewDiagLine{gammaSkewDiagLineFor(now, scope, sessionKey, gammaUnderlyingLabel(c), c)}
+	lines := []gammaSkewDiagLine{gammaSkewDiagLineFor(now, scope, sessionKey, UnderlyingLabel(c), c)}
 	for _, key := range []string{"SPX", "SPY"} {
 		if sub := c.PerIndex[key]; sub != nil {
 			lines = append(lines, gammaSkewDiagLineFor(now, scope, sessionKey, key, sub))
@@ -801,7 +733,7 @@ func hydrateGammaComputed(c *rpc.GammaZeroComputed) *rpc.GammaZeroComputed {
 	} else {
 		c.WarningDetails = buildGammaWarningDetails(c)
 	}
-	c.Insight = buildGammaInsight(c)
+	c.Insight = BuildInsight(c)
 	c.Summary = buildGammaSummary(c)
 	return c
 }
@@ -913,7 +845,7 @@ func buildGammaSummary(c *rpc.GammaZeroComputed) *rpc.GammaZeroSummary {
 		}
 		return out
 	}
-	item := buildGammaIndexSummary(c, gammaUnderlyingLabel(c))
+	item := buildGammaIndexSummary(c, UnderlyingLabel(c))
 	out.ZeroGammaStatus = item.ZeroGammaStatus
 	out.Regime = item.Regime
 	out.PrimaryStatement = gammaIndexStatement(item)
@@ -922,7 +854,7 @@ func buildGammaSummary(c *rpc.GammaZeroComputed) *rpc.GammaZeroSummary {
 
 func buildGammaIndexSummary(c *rpc.GammaZeroComputed, label string) rpc.GammaIndexSummary {
 	if label == "" {
-		label = gammaUnderlyingLabel(c)
+		label = UnderlyingLabel(c)
 	}
 	status, regime := gammaZeroStatusAndRegime(c)
 	return rpc.GammaIndexSummary{
@@ -1058,7 +990,7 @@ func gammaResultConfidence(c *rpc.GammaZeroComputed) string {
 	if c.LegCount > 0 && c.GammaTotalAbs == 0 && gammaProfileAllZero(c.Profile) {
 		return "unavailable"
 	}
-	for _, w := range gammaWarningCodes(c) {
+	for _, w := range WarningCodes(c) {
 		switch {
 		case w == "throttled", w == "all_iv_derived", w == "cache_stale_off_hours", w == "oi_missing":
 			return "degraded"
@@ -1073,11 +1005,11 @@ func gammaResultConfidence(c *rpc.GammaZeroComputed) string {
 	return "estimate"
 }
 
-// gammaWarningCodes returns warnings that apply to this quality node. A
+// WarningCodes returns warnings that apply to this quality node. A
 // combined envelope also projects its children's warnings for wire consumers;
 // those inherited details are excluded here because each child already gates
 // its own quality and SPY context must not re-gate the SPX-canonical result.
-func gammaWarningCodes(c *rpc.GammaZeroComputed) []string {
+func WarningCodes(c *rpc.GammaZeroComputed) []string {
 	if c == nil {
 		return nil
 	}
@@ -1191,7 +1123,7 @@ func buildGammaWarningDetails(c *rpc.GammaZeroComputed) []rpc.GammaWarningDetail
 	if c == nil {
 		return nil
 	}
-	codes := gammaWarningCodes(c)
+	codes := WarningCodes(c)
 	if len(codes) == 0 {
 		return c.WarningDetails
 	}
@@ -1480,10 +1412,11 @@ func gammaWarningScope(c *rpc.GammaZeroComputed, code string) string {
 	if strings.HasPrefix(code, "spx_unavailable:") || strings.HasPrefix(code, "spx_cache_fallback") {
 		return "SPX"
 	}
-	return gammaUnderlyingLabel(c)
+	return UnderlyingLabel(c)
 }
 
-func gammaUnderlyingLabel(c *rpc.GammaZeroComputed) string {
+// UnderlyingLabel names the index a result covers, "SPY+SPX" for a combined one.
+func UnderlyingLabel(c *rpc.GammaZeroComputed) string {
 	if c == nil {
 		return ""
 	}

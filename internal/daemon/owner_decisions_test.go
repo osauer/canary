@@ -204,14 +204,14 @@ func TestOvernightMixedMarkPolicyFreezesPeaksAndBlocksSizingWhileBrakeStaysLive(
 		t.Fatalf("expected overnight_stock_quote blocker, got %+v", p.Blockers)
 	}
 
-	// 4) Change 16: lastOptionsSessionSpot reads Canary's retained prior session price.
+	// 4) Change 16: the gamma compute's closed-session spot reads Canary's retained prior session price.
 	srv := &Server{
 		marketCaches: marketCacheRuntime{
 			prevCloses: newPrevCloseCache(),
 		},
 	}
 	srv.marketCaches.prevCloses.put("SPY", prevCloseEntry{value: 585.25}, nightTime)
-	if got := srv.lastOptionsSessionSpot("SPY", nightTime); got != 585.25 {
-		t.Fatalf("lastOptionsSessionSpot = %.2f, want 585.25", got)
+	if got := srv.gammaDeps().PrevClose("SPY", nightTime); got != 585.25 {
+		t.Fatalf("retained previous close = %.2f, want 585.25", got)
 	}
 }

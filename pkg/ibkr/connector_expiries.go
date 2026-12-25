@@ -4,6 +4,7 @@
 package ibkr
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strconv"
@@ -53,8 +54,9 @@ type ExpiryClassedStrikes struct {
 // for callers that need the class qualifier. Internal helper shared by
 // FetchOptionExpiries, FetchOptionExpiryStrikes, and
 // FetchOptionExpiryStrikesClassed so the three public APIs share one round
-// trip.
-func (c *Connector) fetchOptionExpiriesData(symbol string, timeout time.Duration) ([]string, map[string][]float64, map[string][]ExpiryClassedStrikes, error) {
+// trip. When ctx ends first it returns the context's error, never the partial
+// answer a timeout returns.
+func (c *Connector) fetchOptionExpiriesData(ctx context.Context, symbol string, timeout time.Duration) ([]string, map[string][]float64, map[string][]ExpiryClassedStrikes, error) {
 	if !c.IsReady() {
 		return nil, nil, nil, ErrIBKRUnavailable
 	}
@@ -79,14 +81,14 @@ func (c *Connector) fetchOptionExpiriesData(symbol string, timeout time.Duration
 	// Resolve the underlying conID via the existing contract cache. The chain
 	// command and the rest of the daemon already drive contracts through this
 	// path; reuse it so option-chain lookups share the same warm cache.
-	detail, err := c.ensureContractDetails(symbol, 5*time.Second)
+	detail, err := c.ensureContractDetails(ctx, symbol, 5*time.Second)
 	if err != nil || detail == nil || detail.ConID == 0 {
 		// Fall back to the late-arrival grace window historical uses.
 		grace := contractDetailsLateGrace
 		if half := timeout / 2; half > 0 && half < grace {
 			grace = half
 		}
-		late := c.awaitContractDetail(symbol, grace)
+		late := c.awaitContractDetail(ctx, symbol, grace)
 		if late == nil || late.ConID == 0 {
 			if err == nil {
 				err = fmt.Errorf("contract details unresolved for %s", symbol)
@@ -121,7 +123,7 @@ func (c *Connector) fetchOptionExpiriesData(symbol string, timeout time.Duration
 		registeredHandlers = true
 	}
 
-	_, err = conn.RequestSecDefOptParams(symbol, "", secType, detail.ConID, beforeSend)
+	_, err = conn.requestSecDefOptParamsContext(ctx, symbol, "", secType, detail.ConID, beforeSend)
 	if err != nil {
 		if registeredHandlers {
 			conn.UnregisterHandler(msgSecurityDefinitionOptionalParameter, dataHandlerID)
@@ -145,6 +147,8 @@ func (c *Connector) fetchOptionExpiriesData(symbol string, timeout time.Duration
 	timedOut := false
 	select {
 	case <-fetch.done:
+	case <-ctx.Done():
+		return nil, nil, nil, ctx.Err()
 	case <-timer.C:
 		timedOut = true
 	}
@@ -162,7 +166,7 @@ func (c *Connector) fetchOptionExpiriesData(symbol string, timeout time.Duration
 // partial list is returned without an error; an empty timeout returns an error.
 // An unavailable or inactive Connector returns the corresponding sentinel.
 func (c *Connector) FetchOptionExpiries(symbol string, timeout time.Duration) ([]string, error) {
-	expiries, _, _, err := c.fetchOptionExpiriesData(symbol, timeout)
+	expiries, _, _, err := c.fetchOptionExpiriesData(context.Background(), symbol, timeout)
 	if err != nil {
 		return nil, err
 	}
@@ -175,7 +179,7 @@ func (c *Connector) FetchOptionExpiries(symbol string, timeout time.Duration) ([
 // [Connector.FetchOptionExpiryStrikesClassed]. Timeout, partial-result, and
 // availability semantics match [Connector.FetchOptionExpiries].
 func (c *Connector) FetchOptionExpiryStrikes(symbol string, timeout time.Duration) (map[string][]float64, error) {
-	_, strikes, _, err := c.fetchOptionExpiriesData(symbol, timeout)
+	_, strikes, _, err := c.fetchOptionExpiriesData(context.Background(), symbol, timeout)
 	if err != nil {
 		return nil, err
 	}
@@ -188,7 +192,15 @@ func (c *Connector) FetchOptionExpiryStrikes(symbol string, timeout time.Duratio
 // and strike but have different trading classes. Timeout, partial-result, and
 // availability semantics match [Connector.FetchOptionExpiries].
 func (c *Connector) FetchOptionExpiryStrikesClassed(symbol string, timeout time.Duration) (map[string][]ExpiryClassedStrikes, error) {
-	_, _, classed, err := c.fetchOptionExpiriesData(symbol, timeout)
+	return c.FetchOptionExpiryStrikesClassedContext(context.Background(), symbol, timeout)
+}
+
+// FetchOptionExpiryStrikesClassedContext is
+// [Connector.FetchOptionExpiryStrikesClassed] for a caller that may be
+// cancelled: when ctx ends it returns the context's error at once, without the
+// partial answer a timeout returns.
+func (c *Connector) FetchOptionExpiryStrikesClassedContext(ctx context.Context, symbol string, timeout time.Duration) (map[string][]ExpiryClassedStrikes, error) {
+	_, _, classed, err := c.fetchOptionExpiriesData(ctx, symbol, timeout)
 	if err != nil {
 		return nil, err
 	}

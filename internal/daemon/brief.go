@@ -19,6 +19,7 @@ import (
 	"github.com/osauer/canary/v5/internal/breadth/spx"
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
+	"github.com/osauer/canary/v5/internal/daemon/gammazero"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -147,10 +148,10 @@ func briefJSON(v any) json.RawMessage {
 }
 
 func (s *Server) briefGammaSnapshot() *rpc.GammaZeroSPXResult {
-	if s == nil || s.gamma.zeroGamma == nil {
+	if s == nil || s.gamma == nil {
 		return nil
 	}
-	env := s.gamma.zeroGamma.snapshotCurrent(rpc.GammaZeroScopeCombined, s.briefNow)
+	env := s.gamma.Snapshot(rpc.GammaZeroScopeCombined, s.briefNow)
 	return &env
 }
 
@@ -652,9 +653,9 @@ func composeBriefGamma(env *rpc.GammaZeroSPXResult, sessionOpen bool, now time.T
 	if spx := computed.PerIndex["SPX"]; spx != nil {
 		computed = spx
 	}
-	row.Underlying = gammaUnderlyingLabel(computed)
+	row.Underlying = gammazero.UnderlyingLabel(computed)
 	row.Regime = rpc.GammaComputedRegime(computed)
-	row.Insight = buildGammaInsight(computed)
+	row.Insight = gammazero.BuildInsight(computed)
 	row.Quality = computed.Quality
 	row.WarningDetails = append([]rpc.GammaWarningDetail(nil), computed.WarningDetails...)
 	row.ProfileMetrics = computed.ProfileMetrics

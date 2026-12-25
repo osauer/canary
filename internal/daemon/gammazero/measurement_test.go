@@ -1,13 +1,12 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package gammazero
 
 import (
 	"math"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/gammastore"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -53,7 +52,7 @@ func TestGammaCrossingsAreNearestGenuineTransitions(t *testing.T) {
 
 func TestGammaRejectsNonpositiveSmileWithoutFabricatedRoot(t *testing.T) {
 	legs := []legData{{strike: 100, dte: .1, iv: .1, oi: 10, isCall: true, tradingClass: "SPX", expiryYMD: "20260918"}, {strike: 100, dte: .1, iv: .3, oi: 1, tradingClass: "SPX", expiryYMD: "20260918"}}
-	curves := map[string]SkewCurve{"SPX:20260918": {A: .2, B: 2, ok: true, mLo: -.2, mHi: .2}}
+	curves := map[string]skewCurve{"SPX:20260918": {A: .2, B: 2, ok: true, mLo: -.2, mHi: .2}}
 	if gammaSkewCurvePositive(curves["SPX:20260918"]) {
 		t.Fatal("negative fitted IV admitted")
 	}
@@ -91,7 +90,7 @@ func TestGammaSkewSeparatesClassesAndPreservesWarningScope(t *testing.T) {
 		if strings.HasPrefix(key, "SPXW:") {
 			want = .4
 		}
-		if math.Abs(curve.IVAtMoneyness(0)-want) > 1e-10 {
+		if math.Abs(curve.ivAtMoneyness(0)-want) > 1e-10 {
 			t.Fatal("mixed class IVs")
 		}
 	}
@@ -153,42 +152,16 @@ func TestGammaOptionSkewEvidenceBoundaries(t *testing.T) {
 	}
 }
 
-func TestBriefGammaClassificationAndQuality(t *testing.T) {
-	now := time.Date(2026, 9, 4, 18, 0, 0, 0, time.UTC)
-	for _, test := range []struct {
-		scope, sign string
-		zero        *float64
-		net         float64
-		want        string
-	}{
-		{"spx", "", new(100.0), -10, "short_gamma"},
-		{"spx", "positive", nil, 10, "long_gamma"},
-		{"spy", "negative", nil, -10, "short_gamma"},
-	} {
-		c := &rpc.GammaZeroComputed{Scope: test.scope, AsOf: now, SpotUnderlying: 106, ZeroGamma: test.zero, GammaSign: test.sign, ProfileMetrics: &rpc.GammaProfileMetrics{GEXAtSpot: test.net}, Quality: &rpc.GammaSignalQuality{Rankability: rpc.GammaRankabilityRankable}}
-		if c.ZeroGamma != nil {
-			c.GapPct = new(6.0)
-		}
-		row := composeBriefGamma(&rpc.GammaZeroSPXResult{Status: rpc.GammaZeroStatusReady, Result: c}, true, now)
-		if row.Regime != test.want || row.Insight == nil || row.Underlying != strings.ToUpper(test.scope) {
-			t.Fatalf("misclassified brief: %+v", row)
-		}
-		if test.scope == "spy" && row.Status != rpc.BriefStatusDegraded {
-			t.Fatal("SPY proxy presented as canonical")
-		}
-	}
-}
-
 func TestGammaBalancedAndPartialHorizonsRemainMeasured(t *testing.T) {
 	c := &rpc.GammaZeroComputed{Scope: rpc.GammaZeroScopeSPX, SpotUnderlying: 100, GammaSign: "no_data", GammaTotalAbs: 20, ProfileMetrics: &rpc.GammaProfileMetrics{GEXAtSpot: 0, GrossGEXAtSpot: 20}, GammaSign1to7: "positive", GammaSignTerm: "positive"}
 	status, regime := gammaZeroStatusAndRegime(c)
 	if status != "none_in_window" || regime != "transition_gamma" || perIndexRegime(c) != "transition-gamma" {
 		t.Fatal("balanced signed model became no data")
 	}
-	if got := classifyHorizonAgreement(c); got != "agree:partial_long" {
+	if got := HorizonAgreement(c); got != "agree:partial_long" {
 		t.Fatalf("partial agreement = %s", got)
 	}
-	if got := buildGammaInsight(c); got.Regime != "transition_gamma" || got.Horizons[0].Regime != "unavailable" {
+	if got := BuildInsight(c); got.Regime != "transition_gamma" || got.Horizons[0].Regime != "unavailable" {
 		t.Fatal("missing horizon hidden")
 	}
 }

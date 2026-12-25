@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
-	"github.com/osauer/canary/v5/internal/daemon/gammastore"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/xdgcache"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -62,33 +61,6 @@ func (s *Server) installEarningsTerminalStore() {
 		path = s.cfg.Rulebook.TerminalEvidenceFile
 	}
 	s.earningsState.earningsTerminal = earnings.NewTerminalStore(path)
-}
-
-// installGammaZeroCache replaces the bootstrap in-memory gamma cache
-// with a store-backed one. Best-effort: a missing XDG_CACHE_HOME /
-// HOME pair leaves the in-memory cache in place — every restart pays
-// the full multi-minute compute, but the daemon itself starts fine.
-//
-// When the store is attached, the cache's first use loads any persisted
-// result from today's NY session as the current one, so the first caller after
-// restart skips the compute; failing that, the latest compatible prior
-// result is served as last-good context. See
-// docs/docs/internals/gamma-cache.md for the cost/benefit
-// rationale (cold combined runs can cross the 5-min threshold).
-func (s *Server) installGammaZeroCache() {
-	dir, err := gammastore.ZeroStoreDefaultDir()
-	if err != nil {
-		s.logger.Warnf("gamma cache: resolve dir: %v (persistence disabled)", err)
-		return
-	}
-	s.gamma.zeroGamma = newGammaZeroCacheWithStore(gammastore.NewZeroStore(dir), time.Now(), gammaServerLog{s})
-	if diagPath, diagErr := gammaSkewDiagDefaultPath(); diagErr == nil {
-		s.gamma.zeroGamma.skewDiag = &gammaSkewDiagJournal{path: diagPath}
-	} else {
-		s.logger.Warnf("gamma skew diag: resolve path: %v (journaling disabled)", diagErr)
-	}
-	s.gamma.gammaOI = gammastore.NewOpenInterestStore(dir)
-	s.gamma.gammaGrids = gammastore.NewExpiryGridStore(dir)
 }
 
 // installStreakStore constructs the regime-streak persistence layer.

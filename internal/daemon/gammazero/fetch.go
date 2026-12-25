@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package gammazero
 
 import (
 	"context"
@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/gammastore"
+	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -46,7 +48,7 @@ type legFetcher func(
 ) legResult
 
 // productionLegFetcher is the live-gateway implementation. It mirrors
-// the data-collection pattern in handlers.go's fillOptionLeg (the chain
+// the data-collection pattern in the daemon's fillOptionLeg (the chain
 // command's per-strike fill): subscribe the option, wait for the
 // open-interest tick to land in the MarketData cache, then read the
 // per-strike IV from OptionIV and the Greeks from OptionGreeks.
@@ -108,8 +110,8 @@ func productionLegFetcher(
 		//
 		// An entitlement refusal is not a throttle signal either; every
 		// other classified failure (pacing, farm, rejection) counts as one.
-		failure := classifyGammaLegFailure(err)
-		throttle := failure != gammaLegFailureContractMissing && failure != gammaLegFailureEntitlement
+		failure := ibkrpoll.ClassifyLegFailure(err)
+		throttle := failure != ibkrpoll.LegFailureContractMissing && failure != ibkrpoll.LegFailureEntitlement
 		return legResult{Throttle: throttle, Failure: failure}
 	}
 	defer func() { _ = releaseOption() }()
@@ -120,7 +122,7 @@ func productionLegFetcher(
 		oi:     func() (int64, bool) { return optionOpenInterest(c, key) },
 	})
 	if err != nil {
-		return legResult{Failure: classifyGammaLegFailure(err)}
+		return legResult{Failure: ibkrpoll.ClassifyLegFailure(err)}
 	}
 	if inputs.OK {
 		return inputs
@@ -129,7 +131,7 @@ func productionLegFetcher(
 		// A quote/previous-close inversion has no typed source clock. Using it
 		// beside a delayed spot would recreate the exact mixed-time input this
 		// fallback is designed to prevent, so delayed runs require tick 83.
-		return legResult{Failure: gammaLegFailureTimeout}
+		return legResult{Failure: ibkrpoll.LegFailureTimeout}
 	}
 	// Stage 2: BS-IV fallback when model tick never arrived.
 	// Back-solve σ from the option's bid/ask mid or prior-session close.
@@ -145,7 +147,7 @@ func productionLegFetcher(
 	}
 	fallback := bsIVFallback(snapshotSpot, snapshotAt, expiryYMD, tradingClass, strike, right, inputs.OI, inputs.OIObserved, price, ivSource)
 	if !fallback.OK {
-		fallback.Failure = gammaLegFailureTimeout
+		fallback.Failure = ibkrpoll.LegFailureTimeout
 	}
 	return fallback
 }
@@ -158,55 +160,6 @@ func gammaOptionModelDataTypeCompatible(spotDataType string, optionDataType int)
 		return optionDataType != ibkrlib.OptionModelDataTypeDelayed
 	default:
 		return false
-	}
-}
-
-func classifyGammaLegFailure(err error) string {
-	if err == nil {
-		return ""
-	}
-	if rej, ok := errors.AsType[*SubscriptionRejectedError](err); ok {
-		return classifyGammaRejectionCode(rej.Rejection.Code, rej.Rejection.Message)
-	}
-	if rejection, ok := errors.AsType[*ibkrlib.ContractDetailsRequestError](err); ok {
-		return classifyGammaRejectionCode(rejection.Code, "")
-	}
-	msg := strings.ToLower(err.Error())
-	switch {
-	case strings.Contains(msg, "contract details unavailable"), strings.Contains(msg, "no security definition"):
-		return gammaLegFailureContractMissing
-	case strings.Contains(msg, "returned zero contract details"):
-		return gammaLegFailureContractMissing
-	case strings.Contains(msg, "354"), strings.Contains(msg, "entitlement"), strings.Contains(msg, "not subscribed"):
-		return gammaLegFailureEntitlement
-	case strings.Contains(msg, "pacing"), strings.Contains(msg, "rate"):
-		return gammaLegFailurePacing
-	case strings.Contains(msg, "farm"):
-		return gammaLegFailureFarm
-	case strings.Contains(msg, "timeout"), strings.Contains(msg, "deadline"):
-		return gammaLegFailureTimeout
-	default:
-		return gammaLegFailureSubscriptionRejected
-	}
-}
-
-func classifyGammaRejectionCode(code int, message string) string {
-	msg := strings.ToLower(message)
-	switch code {
-	case 200, 320, 321, 322:
-		return gammaLegFailureContractMissing
-	case 354, 10197:
-		return gammaLegFailureEntitlement
-	}
-	switch {
-	case strings.Contains(msg, "pacing"), strings.Contains(msg, "rate"):
-		return gammaLegFailurePacing
-	case strings.Contains(msg, "farm"):
-		return gammaLegFailureFarm
-	case strings.Contains(msg, "timeout"), strings.Contains(msg, "deadline"):
-		return gammaLegFailureTimeout
-	default:
-		return gammaLegFailureSubscriptionRejected
 	}
 }
 
@@ -288,7 +241,7 @@ func gammaComputeSpot(ctx context.Context, c *ibkrlib.Connector, sym string, sta
 	var spot float64
 	var dataType string
 	var spotErr error
-	if !optionSessionOpen(startWall) {
+	if !marketcal.USOptionsOpen(startWall) {
 		if closedSpot := gammaClosedSessionSpotFromContext(ctx); closedSpot > 0 {
 			spot = closedSpot
 			dataType = "frozen"
@@ -383,7 +336,7 @@ func prewarmGammaContracts(
 		for _, r := range prewarmResults {
 			key := gammaPrewarmKey(class, r.Expiry)
 			prewarmComplete[key] = r.Err == nil && r.Dropped == 0
-			prewarmBlocksFallback[key] = r.Dropped > 0 || gammaPrewarmFailureBlocksFallback(r.Err)
+			prewarmBlocksFallback[key] = r.Dropped > 0 || ibkrpoll.PrewarmFailureBlocksFallback(r.Err)
 			collection.notePrewarm(class, r.Expiry, r.Listed, r.Dropped, r.Err)
 			if r.Err != nil {
 				log.Debugf("gamma.prewarm class=%s expiry=%s listed=%d cached=%d dropped=%d elapsed=%s err=%v",
@@ -442,7 +395,7 @@ func prewarmGammaContracts(
 				incompletePrewarmKept++
 			}
 		} else {
-			collection.noteFailure(j, gammaLegFailureContractMissing)
+			collection.noteFailure(j, ibkrpoll.LegFailureContractMissing)
 		}
 	}
 	jobs = filteredJobs
@@ -550,7 +503,7 @@ func (f *gammaLegFanout) run(ctx context.Context, jobs []gammaLegSpec) ([]legDat
 	})
 	defer abortTimer.Stop()
 
-	runBounded(jobs, f.workers, func(j gammaLegSpec) {
+	ibkrpoll.RunBounded(jobs, f.workers, func(j gammaLegSpec) {
 		if ctx.Err() != nil || throttledAbort.Load() || earlyAbort.Load() || backendAbort.Load() {
 			return
 		}
@@ -581,7 +534,7 @@ func (f *gammaLegFanout) run(ctx context.Context, jobs []gammaLegSpec) ([]legDat
 			// Belt-and-suspenders: skip legs whose DTE/IV degenerate
 			// after fetch (in flight expiry rollover, or a partial OI
 			// tick that snuck past the fetcher's gate).
-			f.collection.noteFailure(j, gammaLegFailureTimeout)
+			f.collection.noteFailure(j, ibkrpoll.LegFailureTimeout)
 			return
 		}
 		ivSource := gammaIVSource(r)
@@ -740,7 +693,7 @@ func gammaSourceFailureDiagnostic(
 // engine to push OPTION_COMPUTATION (msg 21) ticks on the OPT
 // subscriptions — without a held underlying the gateway suppresses the
 // IV/Greeks tick stream and the leg fan-out lands ~0% useful data.
-// Acquire via subManager.Hold at the call site so refcounting is honest
+// Acquire via Deps.HoldUnderlying at the call site so refcounting is honest
 // and the briefSnapshotFull subscribe/unsubscribe race that previously
 // tore the line down mid-fan-out is structurally excluded.
 //
@@ -753,10 +706,10 @@ func snapshotUnderlyingForGamma(ctx context.Context, c *ibkrlib.Connector, sym s
 	}
 	sym = normSym(sym)
 	var quote ibkrlib.MarketData
-	pollErr = pollMarketData(ctx, c, sym, time.Now().Add(timeout), func(d *ibkrlib.MarketData) bool {
+	pollErr = ibkrpoll.MarketData(ctx, c, sym, time.Now().Add(timeout), func(d *ibkrlib.MarketData) bool {
 		quote = *d
 		if dataType == "" && gammaSpotFromQuote(quote) > 0 {
-			dataType = marketDataTypeName(c.MarketDataTypeForSymbol(sym))
+			dataType = ibkrpoll.DataTypeName(c.MarketDataTypeForSymbol(sym))
 		}
 		return d.Bid > 0 || d.Ask > 0 || d.Last > 0 || d.MarkPrice > 0
 	})
@@ -820,7 +773,7 @@ func (e *gammaSpotError) Unwrap() error { return e.cause }
 // gammaSpotUnavailableError explains why the underlying spot step found no
 // usable price. The generic "no live tick" wording is true of a budget
 // timeout and equally true of an account that is simply not subscribed to
-// the index — and only the second one is the user's to fix. pollMarketData
+// the index — and only the second one is the user's to fix. ibkrpoll.MarketData
 // already aborts within milliseconds on a terminal gateway rejection
 // (200/321/354/10197), so when that is what happened the code belongs in
 // the phase error instead of being discarded.
@@ -830,7 +783,7 @@ func (e *gammaSpotError) Unwrap() error { return e.cause }
 // summarizeGammaPhaseFailure, whose digit matching a foreign message could
 // silently retarget. The typed code carries the meaning on its own.
 func gammaSpotUnavailableError(sym string, pollErr error) error {
-	if rejected, ok := errors.AsType[*SubscriptionRejectedError](pollErr); ok {
+	if rejected, ok := errors.AsType[*ibkrpoll.SubscriptionRejectedError](pollErr); ok {
 		// 354 — "Requested market data is not subscribed", the one
 		// terminal code the account holder can act on directly.
 		if rejected.Rejection.Code == 354 {
@@ -932,4 +885,8 @@ func gammaOIForLegResult(
 		return 0, false, false, false, time.Time{}
 	}
 	return rec.OpenInterest, true, false, true, rec.ObservedAt
+}
+
+func normSym(s string) string {
+	return strings.ToUpper(strings.TrimSpace(s))
 }

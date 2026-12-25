@@ -171,40 +171,8 @@ func LastCompletedOptionsSession(now time.Time) (string, marketcal.Session, bool
 // session and the calendar entry for now's date, which may be a closed day. ok
 // is false outside calendar coverage.
 func LastCompletedMarketSession(now time.Time, market marketcal.Market) (string, marketcal.Session, bool) {
-	completed, current, ok := LastCompletedMarketSessionWindow(now, market)
+	completed, current, ok := marketcal.LastCompletedSession(now, market)
 	return completed.Date, current, ok
-}
-
-// LastCompletedMarketSessionWindow is LastCompletedMarketSession with the
-// completed session's own open/close window, for callers that must compare
-// against the session boundary rather than the calendar date.
-func LastCompletedMarketSessionWindow(now time.Time, market marketcal.Market) (marketcal.Session, marketcal.Session, bool) {
-	if now.IsZero() {
-		now = time.Now()
-	}
-	cal := marketcal.NewWithClock(func() time.Time { return now })
-	current, err := cal.SessionAt(market, now)
-	if err != nil || current.State == marketcal.StateUnknown {
-		return marketcal.Session{}, current, false
-	}
-	loc, err := time.LoadLocation(current.Timezone)
-	if err != nil {
-		return marketcal.Session{}, current, false
-	}
-	local := now.In(loc)
-	for offset := range 10 {
-		day := local.AddDate(0, 0, -offset)
-		at := time.Date(day.Year(), day.Month(), day.Day(), 12, 0, 0, 0, loc)
-		session, sessionErr := cal.SessionAt(market, at)
-		if sessionErr != nil || session.State == marketcal.StateUnknown {
-			return marketcal.Session{}, current, false
-		}
-		if (session.State == marketcal.StateRegular || session.State == marketcal.StateEarlyClose) &&
-			!session.Close.IsZero() && !session.Close.After(now) {
-			return session, current, true
-		}
-	}
-	return marketcal.Session{}, current, false
 }
 
 // ValidateSnapshotPublication refuses an identity with any part missing.

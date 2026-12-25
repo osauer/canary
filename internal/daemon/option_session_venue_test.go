@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -22,7 +23,7 @@ func hasFreshOptionQuoteBlocker(p rpc.TradeProposal) bool {
 func TestBudgetReductionUSSessionBlockSparesNonUSOptions(t *testing.T) {
 	t.Parallel()
 	europeanMorning := time.Date(2026, 12, 9, 9, 0, 0, 0, time.UTC) // 10:00 CET, 04:00 ET
-	if optionSessionOpen(europeanMorning) {
+	if marketcal.USOptionsOpen(europeanMorning) {
 		t.Fatal("fixture: the US options session should be closed")
 	}
 	for _, tc := range []struct {
@@ -53,7 +54,7 @@ func TestBudgetReductionUSSessionBlockSparesNonUSOptions(t *testing.T) {
 func TestMandateReductionUSSessionBlockSparesNonUSOptions(t *testing.T) {
 	t.Parallel()
 	europeanMorning := time.Date(mandateTestNow.Year(), mandateTestNow.Month(), mandateTestNow.Day(), 8, 0, 0, 0, time.UTC)
-	if optionSessionOpen(europeanMorning) {
+	if marketcal.USOptionsOpen(europeanMorning) {
 		t.Fatal("fixture: the US options session should be closed")
 	}
 	for _, tc := range []struct {

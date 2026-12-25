@@ -14,6 +14,7 @@ import (
 	"time"
 
 	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
+	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
@@ -162,7 +163,7 @@ func (s *Server) setupCallQuote(ctx context.Context, c *ibkr.Connector, binding 
 		if m != nil && m.Contract.ConID == call.ConID && !m.ReceivedAt.Before(m.RequestedAt) && !m.ReceivedAt.After(time.Now()) && time.Since(m.ReceivedAt) <= setupQuoteMaxAge {
 			quote.IV, quote.Delta = m.IV, m.Delta
 			quote.ModelAsOf = m.ReceivedAt
-			quote.ModelDataType = marketDataTypeName(m.DataType)
+			quote.ModelDataType = ibkrpoll.DataTypeName(m.DataType)
 		}
 	}
 	s.debugf("setups.options quote %s %s %gC: %s (%s) in %s", call.Symbol, call.Expiry, call.Strike, quote.Status, reason, took.Round(time.Millisecond))

@@ -19,7 +19,6 @@ import (
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/markettape"
-	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -394,11 +393,11 @@ func (s *Server) saveMandateSeries(ctx context.Context, series *mandateHistorySe
 // mandateLastSessionsIn returns the dates of the last completed session of
 // a market and the one before it.
 func mandateLastSessionsIn(now time.Time, market marketcal.Market) (last, previous string, ok bool) {
-	session, _, found := regimecore.LastCompletedMarketSessionWindow(now, market)
+	session, _, found := marketcal.LastCompletedSession(now, market)
 	if !found {
 		return "", "", false
 	}
-	before, _, foundBefore := regimecore.LastCompletedMarketSessionWindow(session.Close.Add(-time.Minute), market)
+	before, _, foundBefore := marketcal.LastCompletedSession(session.Close.Add(-time.Minute), market)
 	if !foundBefore {
 		return session.Date, "", false
 	}

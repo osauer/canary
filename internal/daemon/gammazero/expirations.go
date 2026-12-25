@@ -1,15 +1,17 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package gammazero
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/gammastore"
+	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -31,20 +33,8 @@ type pickedExpiration struct {
 // buildPickedExpirations needs; an interface so the grid-fallback path
 // is testable without a live gateway.
 type expiryStrikesClassedFetcher interface {
-	FetchOptionExpiryStrikesClassed(symbol string, timeout time.Duration) (map[string][]ibkrlib.ExpiryClassedStrikes, error)
+	FetchOptionExpiryStrikesClassedContext(ctx context.Context, symbol string, timeout time.Duration) (map[string][]ibkrlib.ExpiryClassedStrikes, error)
 }
-
-// gammaExpiriesFetchTimeout bounds the reqSecDefOptParams round trip.
-// The SPX classed response (~36 dates × SPX+SPXW × thousands of
-// strikes) streams in over tens of seconds under a sluggish sec-def
-// farm — measured pre-market: 30.3 s end to end via `ibkr
-// chain SPX`, which runs the same call under MethodChainExpiries' 50 s
-// unary budget and succeeded while the gamma path's previous 30 s
-// timeout expired ~0.3 s short and reported "SPX skipped" for the
-// session. 45 s keeps headroom inside the compute while staying under
-// the chain handler's budget; a genuinely dead farm now falls back to
-// the persisted expiry grid instead of burning the wait every retry.
-const gammaExpiriesFetchTimeout = 45 * time.Second
 
 // buildPickedExpirations enumerates the expirations + strikes to compute
 // over. For sym=="SPX" it walks the classed enumeration (SPX-AM monthlies
@@ -62,10 +52,14 @@ const gammaExpiriesFetchTimeout = 45 * time.Second
 // is used instead and the non-nil expiryGridFallbackInfo reports its
 // age (selection below re-applies all date/settlement filters against
 // spotAt, so a stale grid cannot resurrect a settled expiry). A
-// successful live fetch is recorded into grids for future outages.
-func buildPickedExpirations(c expiryStrikesClassedFetcher, sym string, spotAt time.Time, expiryCount int, grids *gammastore.ExpiryGridStore, log gammaLogf) ([]pickedExpiration, *expiryGridFallbackInfo, error) {
-	classed, err := c.FetchOptionExpiryStrikesClassed(sym, gammaExpiriesFetchTimeout)
+// successful live fetch is recorded into grids for future outages. A cancelled
+// ctx ends the fetch and is no reason to fall back.
+func buildPickedExpirations(ctx context.Context, c expiryStrikesClassedFetcher, sym string, spotAt time.Time, expiryCount int, grids *gammastore.ExpiryGridStore, log gammaLogf) ([]pickedExpiration, *expiryGridFallbackInfo, error) {
+	classed, err := c.FetchOptionExpiryStrikesClassedContext(ctx, sym, ibkrpoll.ExpiriesFetchTimeout)
 	var fallbackInfo *expiryGridFallbackInfo
+	if ctx.Err() != nil {
+		return nil, nil, ctx.Err()
+	}
 	if err != nil {
 		cached, asOf, ok := grids.Fallback(sym, spotAt)
 		if !ok {
@@ -90,7 +84,7 @@ func buildPickedExpirations(c expiryStrikesClassedFetcher, sym string, spotAt ti
 		for _, s := range specs {
 			out = append(out, pickedExpiration{
 				date:         s.Date,
-				expiryYMD:    compactExpiry(s.Date),
+				expiryYMD:    gammastore.CompactExpiry(s.Date),
 				tradingClass: s.TradingClass,
 				strikes:      s.Strikes,
 				capTruncated: expiryCapTruncated,
@@ -103,7 +97,7 @@ func buildPickedExpirations(c expiryStrikesClassedFetcher, sym string, spotAt ti
 	// sibling classes on a date, and merging them creates false jobs that
 	// later fall into per-leg contract-detail resolution. That waterfall is
 	// exactly what trips the gateway pacing guard. The default selector
-	// mirrors the live chain read (selectChainFetchSurface): prefer the
+	// mirrors the live chain read (gammastore.DefaultClassStrikes): prefer the
 	// symbol class when present, otherwise
 	// use the only/first listed class for that date.
 	out := pickDefaultClassedExpirations(sym, classed, spotAt, expiryCount)
@@ -117,14 +111,11 @@ func pickDefaultClassedExpirations(sym string, classed map[string][]ibkrlib.Expi
 	selected := make(map[string]ibkrlib.ExpiryClassedStrikes, len(classed))
 	selectedStrikes := make(map[string][]float64, len(classed))
 	for date, entries := range classed {
-		normalised := normalisedSPXChainEntries(entries, sym)
+		normalised := gammastore.NormalisedClassStrikes(entries, sym)
 		if len(normalised) == 0 {
 			continue
 		}
-		entry, _, err := selectDefaultChainEntry(sym, normalised, sym, false, date)
-		if err != nil {
-			continue
-		}
+		entry, _ := gammastore.DefaultClassStrikes(normalised, sym, sym)
 		selected[date] = entry
 		selectedStrikes[date] = entry.Strikes
 	}
@@ -142,7 +133,7 @@ func pickDefaultClassedExpirations(sym string, classed map[string][]ibkrlib.Expi
 		}
 		out = append(out, pickedExpiration{
 			date:         d,
-			expiryYMD:    compactExpiry(d),
+			expiryYMD:    gammastore.CompactExpiry(d),
 			tradingClass: entry.TradingClass,
 			strikes:      entry.Strikes,
 			capTruncated: expiryCapTruncated,

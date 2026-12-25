@@ -282,7 +282,7 @@ func TestEnsureMarketDataSubscriptionRefusesGatedSymbols(t *testing.T) {
 	}
 
 	// Resolution on demand: the resolver's identity goes on the wire and is cached.
-	c.fetchContractDetails = func(symbol string, timeout time.Duration) ([]ContractDetailsLite, error) {
+	c.fetchContractDetails = func(_ context.Context, symbol string, _ time.Duration) ([]ContractDetailsLite, error) {
 		if symbol != "OMEGA" {
 			return nil, errors.New("unexpected symbol " + symbol)
 		}

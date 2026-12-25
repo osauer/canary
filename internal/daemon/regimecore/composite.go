@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/regime"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -368,7 +369,7 @@ func BuildWarnings(r *rpc.RegimeSnapshotResult) []rpc.RegimeWarning {
 			warnings = append(warnings, w)
 		}
 	}
-	now := NYTime(r.AsOf)
+	now := marketcal.NYTime(r.AsOf)
 	if w, ok := warningForVIX3MCrossCheck(r.VIXTermStructure, now); ok {
 		warnings = append(warnings, w)
 	}

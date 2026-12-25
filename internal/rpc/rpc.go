@@ -128,8 +128,8 @@ func IsLiveDataType(dt string) bool {
 // session.
 //
 // Display cadence only — never use this for policy blockers or eligibility
-// gates. Those must go through a marketcal-backed authority (the daemon's
-// optionSessionOpen), which models holidays, early closes, and the 16:15
+// gates. Those must go through the calendar-backed authority
+// (marketcal.USOptionsOpen), which models holidays, early closes, and the 16:15
 // options close, and falls back to the weekday clock only outside the
 // calendar's embedded coverage.
 //
@@ -1158,9 +1158,9 @@ type GammaZeroComputed struct {
 	// "no_crossing_in_window", "spxw_partial_oi", "throttled",
 	// "all_iv_derived". Empty when the computation was clean. It is not
 	// serialized; wire consumers read WarningDetails instead.
-	// Runs whose leg coverage falls below the MinLegCoverageFraction
+	// Runs whose leg coverage falls below the compute's minimum
 	// persist threshold are surfaced as Status="error" with no
-	// Result, not as a warning — see gamma_zero_compute's coverage
+	// Result, not as a warning — see the compute's coverage
 	// gate (mirror of breadth's MinCoverageFraction=0.80 pattern).
 	Warnings []string `json:"-"`
 	// WarningDetails is the serialized warning surface: scoped,

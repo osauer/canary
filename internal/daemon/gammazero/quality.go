@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package gammazero
 
 import (
 	"fmt"
@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -69,7 +70,7 @@ func refreshGammaSummaries(c *rpc.GammaZeroComputed) {
 	for _, sub := range c.PerIndex {
 		refreshGammaSummaries(sub)
 	}
-	c.Insight = buildGammaInsight(c)
+	c.Insight = BuildInsight(c)
 	c.Summary = buildGammaSummary(c)
 }
 
@@ -173,7 +174,7 @@ func gammaQualityClosedSessionFreshnessGate(q *rpc.GammaSignalQuality, c *rpc.Ga
 		gammaQualityAddGate(q, rpc.GammaQualityGateFreshness, rpc.GammaQualityGateBlock, "compute timestamp is in the future")
 		return
 	}
-	completed, current, ok := lastCompletedOptionsSessionWindow(now)
+	completed, current, ok := marketcal.LastCompletedSession(now, marketcal.MarketUSOptions)
 	calendarVouched := ok && !completed.Open.IsZero()
 	if calendarVouched && current.NextOpen != nil && current.NextOpen.After(c.AsOf) {
 		q.MaxAgeSeconds = int64(current.NextOpen.Sub(c.AsOf).Seconds())
@@ -275,7 +276,7 @@ func gammaCombinedSPXQualityReason(q *rpc.GammaSignalQuality, fallback string) s
 	if q == nil {
 		return fallback
 	}
-	if gammaQualityHasBlocker(q, "derived_iv_share") || gammaQualityHasBlocker(q, "model_source") {
+	if QualityHasBlocker(q, "derived_iv_share") || QualityHasBlocker(q, "model_source") {
 		if q.Coverage.DerivedIVPct > 0 {
 			return fmt.Sprintf("SPX model source blocked: %.1f%% of priced legs used derived IV", q.Coverage.DerivedIVPct)
 		}
@@ -287,7 +288,9 @@ func gammaCombinedSPXQualityReason(q *rpc.GammaSignalQuality, fallback string) s
 	return fallback
 }
 
-func gammaQualityHasBlocker(q *rpc.GammaSignalQuality, gate string) bool {
+// QualityHasBlocker reports whether gate is among the reasons the result is
+// blocked.
+func QualityHasBlocker(q *rpc.GammaSignalQuality, gate string) bool {
 	if q == nil {
 		return false
 	}
@@ -330,7 +333,7 @@ func gammaQualitySingleGates(q *rpc.GammaSignalQuality, c *rpc.GammaZeroComputed
 	if cov.OIObservedPct < threshold {
 		status := rpc.GammaQualityGateBlock
 		reason := fmt.Sprintf("OI observed on %.1f%% of priced legs; need %.0f%%", cov.OIObservedPct, threshold)
-		if gammaUnderlyingLabel(c) == "SPY" && gammaClassifySession(c.AsOf) != rpc.SessionRTH && cov.GEXLegs >= gammaMinGEXLegs {
+		if UnderlyingLabel(c) == "SPY" && gammaClassifySession(c.AsOf) != rpc.SessionRTH && cov.GEXLegs >= gammaMinGEXLegs {
 			status = rpc.GammaQualityGateContext
 			reason += " for rankability; sparse SPY OI can occur outside regular option hours"
 		}
@@ -414,7 +417,7 @@ func gammaQualityCommonModelGates(q *rpc.GammaSignalQuality, c *rpc.GammaZeroCom
 }
 
 func gammaQualityWarningGates(q *rpc.GammaSignalQuality, c *rpc.GammaZeroComputed) {
-	for _, raw := range gammaWarningCodes(c) {
+	for _, raw := range WarningCodes(c) {
 		code := strings.ToLower(strings.TrimSpace(raw))
 		switch {
 		case code == "", code == "no_crossing_in_window":
@@ -432,7 +435,7 @@ func gammaQualityWarningGates(q *rpc.GammaSignalQuality, c *rpc.GammaZeroCompute
 		case code == "all_iv_derived":
 			gammaQualityAddGate(q, "model_source", rpc.GammaQualityGateBlock, "no gateway model IV ticks landed; all IVs were derived from quotes/closes")
 		case code == "oi_missing":
-			scope := gammaUnderlyingLabel(c)
+			scope := UnderlyingLabel(c)
 			if scope == "SPX" {
 				if q.Coverage.OIObservedPct >= gammaMinSPXOIObservedPct {
 					gammaQualityAddGate(q, "oi_missing", rpc.GammaQualityGatePass, "SPX OI missing was within coverage tolerance")
@@ -443,13 +446,13 @@ func gammaQualityWarningGates(q *rpc.GammaSignalQuality, c *rpc.GammaZeroCompute
 		case strings.HasPrefix(code, "refresh_failed:"):
 			gammaQualityAddGate(q, "refresh_state", rpc.GammaQualityGateBlock, "latest refresh failed: "+strings.TrimPrefix(code, "refresh_failed:"))
 		case strings.HasPrefix(code, "spx_unavailable:"):
-			if gammaUnderlyingLabel(c) == "SPY" {
+			if UnderlyingLabel(c) == "SPY" {
 				gammaQualityAddGate(q, rpc.GammaQualityGateSPXCoverage, rpc.GammaQualityGateContext, "SPX option chain unavailable; using SPY proxy: "+strings.TrimPrefix(code, "spx_unavailable:"))
 			} else {
 				gammaQualityAddGate(q, rpc.GammaQualityGateSPXCoverage, rpc.GammaQualityGateBlock, "SPX option chain unavailable: "+strings.TrimPrefix(code, "spx_unavailable:"))
 			}
 		case strings.HasPrefix(code, "spy_unavailable:"):
-			if gammaUnderlyingLabel(c) == "SPX" {
+			if UnderlyingLabel(c) == "SPX" {
 				gammaQualityAddGate(q, "spy_coverage", rpc.GammaQualityGatePass, "SPY option chain unavailable; SPX canonical signal remains usable: "+strings.TrimPrefix(code, "spy_unavailable:"))
 			} else {
 				gammaQualityAddGate(q, "spy_coverage", rpc.GammaQualityGateContext, "SPY option chain unavailable: "+strings.TrimPrefix(code, "spy_unavailable:"))
@@ -641,7 +644,7 @@ func gammaQualityAddGate(q *rpc.GammaSignalQuality, name, status, reason string)
 }
 
 func gammaOIObservedThreshold(c *rpc.GammaZeroComputed) float64 {
-	switch gammaUnderlyingLabel(c) {
+	switch UnderlyingLabel(c) {
 	case "SPX":
 		return gammaMinSPXOIObservedPct
 	case "SPY":
@@ -651,7 +654,7 @@ func gammaOIObservedThreshold(c *rpc.GammaZeroComputed) float64 {
 }
 
 func gammaPreferredSkewThreshold(c *rpc.GammaZeroComputed) float64 {
-	if gammaUnderlyingLabel(c) == "SPY" {
+	if UnderlyingLabel(c) == "SPY" {
 		return gammaPreferredSPYSkewRSquared
 	}
 	return gammaPreferredSkewRSquared

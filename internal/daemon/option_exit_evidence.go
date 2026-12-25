@@ -16,6 +16,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
+	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -151,7 +152,7 @@ func (b optionExitBrokerSource) option(ctx context.Context, contract rpc.Contrac
 		_ = a.connector.UnsubscribeMarketDataForSession(cleanup, a.session, key)
 	}()
 	var receipt *ibkr.OptionRiskMeasurement
-	err = pollUntilWithReject(ctx, time.Now().Add(optionExitQuoteTimeout), a.connector.SubscriptionRejectCh(key), key, func() bool {
+	err = ibkrpoll.UntilWithReject(ctx, time.Now().Add(optionExitQuoteTimeout), a.connector.SubscriptionRejectCh(key), key, func() bool {
 		receipt = a.connector.OptionRiskForSession(a.session, key)
 		return receipt != nil && receipt.Delta != nil && receipt.Underlying != nil
 	})
@@ -444,7 +445,7 @@ func collectOptionExitEvidence(ctx context.Context, src optionExitEvidenceSource
 		}
 	}
 	completed := clock()
-	if ctx.Err() != nil || completed.Sub(started) > optionExitEvidenceBudget || !optionSessionOpen(completed) || !src.current(scope) {
+	if ctx.Err() != nil || completed.Sub(started) > optionExitEvidenceBudget || !marketcal.USOptionsOpen(completed) || !src.current(scope) {
 		return fail("portfolio_scope_invalid")
 	}
 	fillBaseValues(measured.Stocks, scope.BaseCurrency)

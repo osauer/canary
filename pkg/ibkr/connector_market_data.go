@@ -791,8 +791,11 @@ func (c *Connector) subscribeMarketData(ctx context.Context, symbol string, fiel
 
 	spec := mdReplaySpec{symbol: symbol}
 	if c.conn != nil && c.conn.IsConnected() {
-		contract, ready := c.prepareContract(symbol, 2*time.Second, true)
-		contract, ready = c.waitForContractDetails(symbol, contract, ready)
+		contract, ready := c.prepareContract(ctx, symbol, 2*time.Second, true)
+		contract, ready = c.waitForContractDetails(ctx, symbol, contract, ready)
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if !ready && contract.ConID == 0 {
 			if missErr := c.contractResolutionMissFor(symbol); missErr != nil {
 				return nil, missErr
@@ -1061,7 +1064,7 @@ func (c *Connector) ensureMarketDataSubscription(ctx context.Context, symbol str
 	// rate-limited wire I/O.
 	if oldReqID != 0 && oldConn != nil {
 		if oldConn.IsConnected() && oldWireCancel {
-			if err := oldConn.releaseMarketDataLineForEpoch(context.Background(), oldReqID, oldConn.BrokerSessionEpoch()); err != nil {
+			if err := oldConn.releaseMarketDataLineForEpoch(ctx, oldReqID, oldConn.BrokerSessionEpoch()); err != nil {
 				marketDataLogger.Warnf("%s: Failed to cancel stale market data for %s (ReqID: %d): %v", c.name, symbol, oldReqID, err)
 			}
 		} else {
@@ -1073,18 +1076,21 @@ func (c *Connector) ensureMarketDataSubscription(ctx context.Context, symbol str
 		return false, fmt.Errorf("IBKR connection not ready")
 	}
 
-	contract, hasDetail := c.prepareContract(symbol, 2*time.Second, true)
-	contract, hasDetail = c.waitForContractDetails(symbol, contract, hasDetail)
+	contract, hasDetail := c.prepareContract(ctx, symbol, 2*time.Second, true)
+	contract, hasDetail = c.waitForContractDetails(ctx, symbol, contract, hasDetail)
 	if contract.SecType == "STK" && !hasDetail && contract.ConID == 0 {
 		contract.PrimaryExch = ""
 	}
 	hydrated := hasDetail || contract.ConID != 0
 	if !hydrated {
-		if late := c.awaitContractDetail(symbol, contractHydrationGrace); late != nil {
+		if late := c.awaitContractDetail(ctx, symbol, contractHydrationGrace); late != nil {
 			if c.applyContractDetail(*late, &contract) && contract.ConID != 0 {
 				hydrated = true
 			}
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
 	}
 	if !hydrated {
 		return false, fmt.Errorf("contract details pending for %s", symbol)

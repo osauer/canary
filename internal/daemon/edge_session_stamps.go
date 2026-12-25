@@ -182,8 +182,8 @@ func (s *Server) recordHeldEdgeSessionStamp(ctx context.Context) {
 }
 
 func sameNewYorkDay(a, b time.Time) bool {
-	ay, am, ad := regimecore.NYTime(a).Date()
-	by, bm, bd := regimecore.NYTime(b).Date()
+	ay, am, ad := marketcal.NYTime(a).Date()
+	by, bm, bd := marketcal.NYTime(b).Date()
 	return ay == by && am == bm && ad == bd
 }
 

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package gammazero
 
 import (
 	"strings"
@@ -70,8 +70,5 @@ func TestGammaPrimaryStatementIsAShortFigureLine(t *testing.T) {
 				}
 			}
 		})
-	}
-	if !strings.Contains(gammaNotes, "price scales differ") {
-		t.Fatal("the gamma row's notes no longer explain why SPY and SPX keep separate levels")
 	}
 }

@@ -13,6 +13,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -364,7 +365,7 @@ func TestRegimeDataHealthNamesEveryCachedSeriesRefusal(t *testing.T) {
 	// In session the term-structure row is served from the gateway's ticks,
 	// not Cboe's close, so a refusal of the close leaves it alone.
 	inSession := time.Date(2026, 12, 18, 15, 0, 0, 0, time.UTC)
-	if !regimecore.VIX3MDisseminating(regimecore.NYTime(inSession)) {
+	if !regimecore.VIX3MDisseminating(marketcal.NYTime(inSession)) {
 		t.Fatalf("%s is not inside the VIX3M dissemination window", inSession)
 	}
 	for _, row := range s.regimeDataHealth(inSession) {

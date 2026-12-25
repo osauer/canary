@@ -1,12 +1,13 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package gammazero
 
 import (
 	"context"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
@@ -25,7 +26,7 @@ func collectGammaOptionInputs(ctx context.Context, dataType, key string, reject 
 	deadline := time.Now().Add(gammaOptionInputBudget)
 	modelWait := time.NewTimer(gammaOptionInputBudget)
 	defer modelWait.Stop()
-	poll := time.NewTicker(pollCadence)
+	poll := time.NewTicker(ibkrpoll.Cadence)
 	defer poll.Stop()
 	var oiDeadline time.Time
 	observe := func() bool {
@@ -61,7 +62,7 @@ func collectGammaOptionInputs(ctx context.Context, dataType, key string, reject 
 		case <-ctx.Done():
 			return legResult{}, ctx.Err()
 		case rej := <-reject:
-			return legResult{}, &SubscriptionRejectedError{Key: key, Rejection: rej}
+			return legResult{}, &ibkrpoll.SubscriptionRejectedError{Key: key, Rejection: rej}
 		case <-modelWait.C:
 			if err := ctx.Err(); err != nil {
 				return legResult{}, err
