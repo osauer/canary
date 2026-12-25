@@ -315,7 +315,7 @@ func cashSweepCounts(proposals []rpc.TradeProposal) (rows, shadow int) {
 	return rows, shadow
 }
 
-// cashplan.Input gathers the planner's inputs for the connected scope.
+// cashSweepInput gathers the planner's inputs for the connected scope.
 func (e *proposalEngine) cashSweepInput(ctx context.Context, policy policyfiles.Protection, acct *rpc.AccountResult, pos *rpc.PositionsResult, scope stateio.BrokerScope, now time.Time) cashplan.Input {
 	in := cashplan.Input{}
 	if e.server != nil {
@@ -352,7 +352,7 @@ func (e *proposalEngine) cashSweepInput(ctx context.Context, policy policyfiles.
 	return in
 }
 
-// cashplan.Settlement retains the journal's settlement estimate, but it
+// cashSweepSettlement retains the journal's settlement estimate, but it
 // cannot certify settled cash: the journal lacks actual settlement dates,
 // settlement-calendar authority and complete account-wide fill coverage.
 // Only a broker SettledCash observation can currently admit a sweep.
@@ -389,7 +389,7 @@ func (e *proposalEngine) cashSweepSettlement(scope stateio.BrokerScope, now time
 	return estimate
 }
 
-// cashplan.Commitments sums what working buy orders (every client, from the
+// cashSweepCommitments sums what working buy orders (every client, from the
 // broker's complete open-order inventory) and armed queued buys hold per
 // currency.
 func (e *proposalEngine) cashSweepCommitments(ctx context.Context, scope stateio.BrokerScope) cashplan.Commitments {

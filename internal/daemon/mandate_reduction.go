@@ -315,7 +315,7 @@ func (r *mandateReductionPass) readVerdict(res *rpc.MandateRiskResult) {
 	st.VerdictStatus, st.VerdictAt, st.VerdictFingerprint, st.ConsecutiveOver = v.Status, v.AsOf, mandatebook.Fingerprint(res), r.in.OverStreak
 	// The owner sleeve's drawdown stop acts through this same batch: engaged
 	// with risk to cut, it is a breach reading whatever the book reads
-	// (mandate_sleeve_stop.go).
+	// (riskcapital/mandate_sleeve_stop.go).
 	r.stopOver = riskcapital.MandateStopOver(*v)
 	if v.Capital.Known {
 		st.BudgetAnnualSD = v.Capital.BudgetAnnualSD
@@ -756,7 +756,7 @@ const mandateProtectionLeftOut = " (protection: the reduction never sells it)"
 // stock, a leg the option policy derives as protection: the budget
 // governor's test), a leg of a multi-leg unit (the strategy workflow reduces
 // it), a row the owner ignored, and a line a working stop or trail holds
-// (netting would hold the row for as long as it works). mandatebook.LeftOut names what
+// (netting would hold the row for as long as it works). leftOut names what
 // was left out and why; covered names each covered position the batch
 // leaves to the owner.
 func (e *proposalEngine) mandateCandidates(policy policyfiles.Protection, in mandateReductionInput, pos *rpc.PositionsResult, now time.Time) (map[string]*mandatebook.Cut, []string, []string) {

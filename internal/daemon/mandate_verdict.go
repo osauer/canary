@@ -95,7 +95,7 @@ func (c *mandateVerdictCache) set(result *rpc.MandateRiskResult, input *mandate.
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	// A breach reading: the book over or reduce, or the owner sleeve's stop
-	// engaged with risk still to cut (mandate_sleeve_stop.go).
+	// engaged with risk still to cut (riskcapital/mandate_sleeve_stop.go).
 	breach := result != nil && result.Verdict != nil && (result.Verdict.Status == mandate.StatusOver || result.Verdict.Status == mandate.StatusReduce || riskcapital.MandateStopOver(*result.Verdict))
 	switch {
 	case !breach || !sameMandateBookSession(c.binding, binding) || (c.overStreak > 0 && fingerprint != c.streakFP):
@@ -698,7 +698,7 @@ func (s *Server) mandateVolatilityGate(draft rpc.OrderDraft, position rpc.OrderP
 		return &rpc.TradingBlocker{Code: mandateBudgetCode, Message: "Mandate budget: " + why + "; this order adds risk." + open, Action: action}
 	}
 	// The owner sleeve's drawdown stop: while engaged the sleeve is
-	// reduce-only, inside the budget or over it (mandate_sleeve_stop.go).
+	// reduce-only, inside the budget or over it (riskcapital/mandate_sleeve_stop.go).
 	if why := riskcapital.MandateOwnerStopHolds(result.Verdict, sleeve, ccy); why != "" {
 		return &rpc.TradingBlocker{Code: mandateBudgetCode, Message: "Mandate budget: " + why + "; this order adds risk." + open,
 			Action: fmt.Sprintf("Reduce or close instead; the stop releases when the sleeve's drawdown is back under %g%%. `canary mandate` has the sleeve's drawdown and high-water mark.", result.Verdict.OwnerStop.ReleasePct)}

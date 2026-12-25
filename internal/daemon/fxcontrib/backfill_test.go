@@ -198,7 +198,7 @@ func TestFXBackfillStopsWhereNoRetryCanHelp(t *testing.T) {
 		{"1025", false, flexfetch.LockoutWait},
 		{"1009", false, delay}, {"1018", false, delay}, {"1021", false, delay},
 	} {
-		// Which codes a retry can cure is flexstatements.TestFlexEnvelopeFailureRecognizesCurrentV3Codes.
+		// Which codes a retry can cure is flexfetch.TestFlexEnvelopeFailureRecognizesCurrentV3Codes.
 		failure := &flexfetch.Failure{BrokerCode: tc.code, Retryable: !tc.parked}
 		if parked, wait := failureWait(failure, delay); parked != tc.parked || wait != tc.wait {
 			t.Errorf("code %s: parked %v, wait %s; want %v, %s", tc.code, parked, wait, tc.parked, tc.wait)

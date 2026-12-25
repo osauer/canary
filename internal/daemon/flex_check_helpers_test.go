@@ -47,7 +47,7 @@ func waitFlexCheck(t *testing.T, s *Server) {
 
 // writeFlexCheckState stores the statement check's document, as a check that
 // ended in state would have left it. A check already bound to core takes it
-// up at its next flexstatements.Bind, the way a restarted daemon does.
+// up at its next Bind, the way a restarted daemon does.
 func writeFlexCheckState(t *testing.T, core *corestore.Store, state flexCheckDocument) {
 	t.Helper()
 	state.Version = 2

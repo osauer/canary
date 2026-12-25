@@ -33,7 +33,7 @@ type cashSweepBonds struct {
 	dir      *bondline.Directory
 	universe *bondsource.USBills
 	// german keeps the issuer factsheets read for the owner's German bills
-	// (cash_sweep_german_cache.go).
+	// (bondsource/german_cache.go).
 	german bondsource.GermanBills
 	// source replaces the bill source the proposal engine reads; nil reads
 	// the daemon's own (tests set it).

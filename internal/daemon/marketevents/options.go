@@ -23,8 +23,8 @@ type Options struct {
 	// is silent.
 	Infof, Warnf func(string, ...any)
 	// StreamHealth and PositionsInScope are the daemon's trust boundary for the
-	// streaming portfolio: an alertshadow.OrderIntegrityHealth value for the
-	// stream's receipt, and whether every held row belongs to the scope.
+	// streaming portfolio: one of alertshadow's OrderIntegrityHealth values for
+	// the stream's receipt, and whether every held row belongs to the scope.
 	StreamHealth     func(stateio.BrokerScope, ibkrlib.PortfolioStreamHealth, time.Time) string
 	PositionsInScope func([]*ibkrlib.RawPosition, stateio.BrokerScope) bool
 	Sources          Sources

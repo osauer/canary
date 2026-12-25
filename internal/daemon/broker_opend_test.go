@@ -480,7 +480,7 @@ func TestStartWritesPolicyTemplatesUnderTheStacksOwnRoot(t *testing.T) {
 	}
 	cancel()
 	<-done
-	// The entry point bounds the teardown from this call (shutdown_bound.go).
+	// The entry point bounds the teardown from this call (cmd/canary/shutdown_bound.go).
 	if shutdowns != 1 {
 		t.Fatalf("the end of serving was reported %d times, want once", shutdowns)
 	}

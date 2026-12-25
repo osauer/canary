@@ -87,7 +87,7 @@ func (s *Server) startFlexFetch(ctx context.Context, manual bool) bool {
 	return s.flex.flexFetch.Start(ctx, parent, manual, s.flexCheckRun())
 }
 
-// flexstatements.CheckRun binds one statement check to this daemon.
+// flexCheckRun binds one statement check to this daemon.
 func (s *Server) flexCheckRun() flexstatements.CheckRun {
 	fetch := s.fetchFlexOnce
 	if s.testSeams.flexFetchOnceFn != nil {

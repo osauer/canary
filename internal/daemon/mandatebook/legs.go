@@ -92,8 +92,8 @@ func Rows(pos *rpc.PositionsResult) map[string]rpc.PositionView {
 // line the owner and a register entry both hold is split in the verdict
 // (strategy_placement.go); the reduction sizes it as one line, its row on
 // the position the broker holds, so the entry's units are within its reach,
-// and its fill takes the owner's units first, then the entry's (placement
-// rule 2, strategy_ledger.go).
+// and its fill takes the owner's units first, then the entry's (rule 2
+// there).
 func MergedLegs(legs []mandate.Leg) []mandate.Leg {
 	index := map[string]int{}
 	var out []mandate.Leg

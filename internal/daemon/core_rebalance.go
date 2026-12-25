@@ -28,7 +28,7 @@ import (
 // submission comes later). While [mandate.core] is
 // live in the strategy register, each month's decision becomes at most one
 // core_rebalance proposal row: the rule's buy, sell or sale to zero of the
-// core's contract, sized by core_target.go (the frozen target lowered to
+// core's contract, sized by strategyTargetSize (the frozen target lowered to
 // today's capital, the band, the minimum and the mandate's headroom), a
 // plain DAY limit at the live mid (D2), served for the first sessions after
 // the decision that the US also trades. The row goes through the
