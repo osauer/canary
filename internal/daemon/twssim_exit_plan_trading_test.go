@@ -42,13 +42,20 @@ const (
 
 // planStartIn opens the US equity and options sessions so a plan's wait ends
 // in from now; the sessions close close after that start (zero: 6.5 hours
-// after the open).
+// after the open, or before the New York day ends). A simulated session is
+// dated by its close, so one that ran past midnight would carry tomorrow's
+// date, and a scenario that later closes it early would change the date under
+// the daemon, which the official calendar never does.
 func planStartIn(t *testing.T, in, close time.Duration) time.Time {
 	t.Helper()
 	clearSimulationAtEnd(t)
 	now := time.Now()
 	open := now.Add(in - planWait*time.Minute)
 	end := open.Add(6*time.Hour + 30*time.Minute)
+	ny := marketcal.NYTime(now)
+	if day := time.Date(ny.Year(), ny.Month(), ny.Day()+1, 0, 0, -1, 0, ny.Location()); end.After(day) && day.Sub(now) > 20*time.Minute {
+		end = day
+	}
 	if close > 0 {
 		end = now.Add(in + close)
 	}
