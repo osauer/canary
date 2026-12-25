@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -25,10 +26,10 @@ func retainedPolicyRevision(effective, legacy, previous, previousEffective strin
 }
 
 func proposalPolicyRevision(previous rpc.TradeProposalSnapshot, status rpc.ProtectionPolicyStatus, sources rpc.TradeProposalSourceFingerprints, scope stateio.BrokerScope, rows []rpc.TradeProposal) (string, string) {
-	effective := proposalRevision(status.EffectiveFingerprint, sources, scope, rows)
+	effective := proposalrow.ListRevision(status.EffectiveFingerprint, sources, scope, rows)
 	legacySources := sources
 	legacySources.EffectiveRulebook = rpc.Fingerprint{}
-	legacy := proposalRevision(status.Fingerprint, legacySources, scope, rows)
+	legacy := proposalrow.ListRevision(status.Fingerprint, legacySources, scope, rows)
 	scoped := previous.Kind == rpc.TradeProposalSnapshotKind && sameBrokerScope(stateio.RecordScope(previous.Broker, previous.AccountID, previous.AccountMode), scope) && previous.PolicyID == status.PolicyID
 	current := scoped && policyfiles.SameEffective(previous.EffectivePolicyFingerprint, status.EffectiveFingerprint)
 	exactLegacy := scoped && previous.EffectivePolicyFingerprint.Key == "" && previous.PolicyVersion == status.PolicyVersion && previous.PolicyFingerprint.Key != "" && previous.PolicyFingerprint == status.Fingerprint

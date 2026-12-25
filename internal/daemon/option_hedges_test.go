@@ -7,6 +7,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -65,7 +66,7 @@ func TestOptionHedgesAreRecordedBesideProposals(t *testing.T) {
 	// The snapshot copy owns its hedge list and pointers.
 	value := 1234.5
 	snap := rpc.TradeProposalSnapshot{OptionHedges: []rpc.OptionHedge{{Symbol: "SPY", MarketValueBase: &value}}}
-	copied := cloneProposalSnapshot(snap)
+	copied := proposalrow.CloneSnapshot(snap)
 	*copied.OptionHedges[0].MarketValueBase = 0
 	copied.OptionHedges[0].Symbol = "X"
 	if *snap.OptionHedges[0].MarketValueBase != 1234.5 || snap.OptionHedges[0].Symbol != "SPY" {

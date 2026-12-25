@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -58,11 +59,11 @@ func TestHedgeTrimFoldsABudgetRowOfTheSameSize(t *testing.T) {
 		if len(got) != 1 || got[0].Key != trim.Key || got[0].Quantity != 7 {
 			t.Fatalf("approvable rows for one put = %+v, want the trim's sale of 7 alone", got)
 		}
-		if !hedgeTrimProposal(got[0]) || len(trim.Covers) != 1 ||
+		if !proposalrow.IsHedgeTrim(got[0]) || len(trim.Covers) != 1 ||
 			trim.Covers[0] != (rpc.TradeProposalCoverage{Bucket: budget.Bucket, Key: budget.Key, Quantity: 7, OrderType: rpc.OrderTypeLMT, Reason: budget.Reason}) {
 			t.Fatalf("the trim does not carry the governor's reason: %+v", trim)
 		}
-		if budget.State != rpc.TradeProposalStateBlocked || budget.CoveredBy != trim.Key || !hasTradingBlocker(budget.Blockers, coveredByProposalCode) ||
+		if budget.State != rpc.TradeProposalStateBlocked || budget.CoveredBy != trim.Key || !hasTradingBlocker(budget.Blockers, proposalrow.CoveredCode) ||
 			!strings.Contains(budget.Blockers[0].Message, "the protection trim asks to sell 7 now") {
 			t.Fatalf("the governor's row is not covered by the trim: %+v", budget)
 		}
@@ -75,7 +76,7 @@ func TestHedgeTrimFoldsABudgetRowOfTheSameSize(t *testing.T) {
 func TestHedgeTrimFoldsSmallerAndEqualRows(t *testing.T) {
 	rows := []rpc.TradeProposal{hedgeTrimFoldRow(rpc.TradeProposalBucketBudgetReduction, 3, rpc.OrderTypeLMT), hedgeTrimFoldRow(rpc.TradeProposalBucketRiskReduction, 7, rpc.OrderTypeLMT)}
 	mergeSameContractProposals(rows, nil)
-	if got := approvableFor(rows, hedgeTrimFoldConID); len(got) != 1 || !hedgeTrimProposal(got[0]) || got[0].Quantity != 7 || len(got[0].Covers) != 1 || got[0].Covers[0].Quantity != 3 {
+	if got := approvableFor(rows, hedgeTrimFoldConID); len(got) != 1 || !proposalrow.IsHedgeTrim(got[0]) || got[0].Quantity != 7 || len(got[0].Covers) != 1 || got[0].Covers[0].Quantity != 3 {
 		t.Fatalf("approvable = %+v, want the trim's 7 carrying the governor's 3", got)
 	}
 	if rows[0].CoveredBy != rows[1].Key {
@@ -142,22 +143,22 @@ func TestHedgeTrimFoldLeavesAStopAlone(t *testing.T) {
 // automatic order nor lend the trim to one. A held, blocked or shadow row is
 // not folded either.
 func TestHedgeTrimFoldNeverMeetsAnAutomaticRow(t *testing.T) {
-	automatic := func(p rpc.TradeProposal) sameContractChannel {
+	automatic := func(p rpc.TradeProposal) proposalrow.Channel {
 		if p.Bucket == rpc.TradeProposalBucketBudgetReduction {
-			return sameContractAutomatic
+			return proposalrow.Automatic
 		}
-		return sameContractManual
+		return proposalrow.Manual
 	}
 	for _, qty := range []int{3, 7, 10} {
 		rows := []rpc.TradeProposal{hedgeTrimFoldRow(rpc.TradeProposalBucketBudgetReduction, qty, rpc.OrderTypeLMT), hedgeTrimFoldRow(rpc.TradeProposalBucketRiskReduction, 7, rpc.OrderTypeLMT)}
 		mergeSameContractProposals(rows, automatic)
 		hedgeTrimFoldUntouched(t, "the trim beside an automatic governor row", rows...)
 	}
-	excluded := func(p rpc.TradeProposal) sameContractChannel {
+	excluded := func(p rpc.TradeProposal) proposalrow.Channel {
 		if p.Bucket == rpc.TradeProposalBucketBudgetReduction {
-			return sameContractExcluded
+			return proposalrow.Excluded
 		}
-		return sameContractManual
+		return proposalrow.Manual
 	}
 	rows := []rpc.TradeProposal{hedgeTrimFoldRow(rpc.TradeProposalBucketBudgetReduction, 7, rpc.OrderTypeLMT), hedgeTrimFoldRow(rpc.TradeProposalBucketRiskReduction, 7, rpc.OrderTypeLMT)}
 	mergeSameContractProposals(rows, excluded)
@@ -185,7 +186,7 @@ func TestHedgeTrimFoldUnderAPreAuthorisedGovernor(t *testing.T) {
 	rows := []rpc.TradeProposal{hedgeTrimFoldRow(rpc.TradeProposalBucketBudgetReduction, 7, rpc.OrderTypeLMT), hedgeTrimFoldRow(rpc.TradeProposalBucketRiskReduction, 7, rpc.OrderTypeLMT)}
 	e.mergeSameContract(rows)
 	got := approvableFor(rows, hedgeTrimFoldConID)
-	if len(got) != 1 || !hedgeTrimProposal(got[0]) || len(got[0].Covers) != 1 || got[0].Covers[0].Automatic || rows[0].CoveredBy != rows[1].Key {
+	if len(got) != 1 || !proposalrow.IsHedgeTrim(got[0]) || len(got[0].Covers) != 1 || got[0].Covers[0].Automatic || rows[0].CoveredBy != rows[1].Key {
 		t.Fatalf("rows = %+v", rows)
 	}
 	if bucket := e.automaticBucket(got[0]); bucket != "" {
@@ -200,7 +201,7 @@ func TestHedgeTrimFoldUnderAPreAuthorisedGovernor(t *testing.T) {
 
 	single := sameContractRow(rpc.TradeProposalBucketBudgetReduction, 7, 7, rpc.OrderTypeLMT)
 	single.Revision = "r1"
-	if ch := e.sameContractChannels()(single); ch != sameContractAutomatic {
+	if ch := e.sameContractChannels()(single); ch != proposalrow.Automatic {
 		t.Fatalf("a single-name governor row has channel %d, want automatic: the rig does not exercise the pre-authorised path", ch)
 	}
 }

@@ -241,7 +241,7 @@ func formatBillTick(v *float64) string {
 	return strconv.FormatFloat(*v, 'f', -1, 64)
 }
 
-// cashSweepProposal is the contract-based counterpart of baseProposal: an
+// cashSweepProposal is the contract-based counterpart of proposalrow.New: an
 // invest row names an instrument Canary has not resolved to a held position.
 func cashSweepProposal(policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, sources rpc.TradeProposalSourceFingerprints, now time.Time, contract rpc.ContractParams, key, action string, qty, maxQty int, positionQty float64, effect, reason string) rpc.TradeProposal {
 	return rpc.TradeProposal{

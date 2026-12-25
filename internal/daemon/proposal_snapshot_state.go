@@ -5,21 +5,15 @@ package daemon
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/orderbook"
-	"github.com/osauer/canary/v5/internal/daemon/orderprice"
 	"github.com/osauer/canary/v5/internal/daemon/proposallog"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
-	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -123,13 +117,13 @@ func (e *proposalEngine) snapshotMaxAge() time.Duration {
 
 func (e *proposalEngine) replaceSnapshot(snap rpc.TradeProposalSnapshot) {
 	e.mu.Lock()
-	e.snapshot = cloneProposalSnapshot(snap)
+	e.snapshot = proposalrow.CloneSnapshot(snap)
 	e.mu.Unlock()
 }
 
 func (e *proposalEngine) preserveSnapshotOnRefreshFailure(scope stateio.BrokerScope, autoStatus rpc.AutoTradeStatus, policyStatus rpc.ProtectionPolicyStatus, blockers []rpc.TradingBlocker, show bool) (rpc.TradeProposalSnapshot, bool) {
 	e.mu.Lock()
-	snap := cloneProposalSnapshot(e.snapshot)
+	snap := proposalrow.CloneSnapshot(e.snapshot)
 	e.mu.Unlock()
 	if !proposallog.ProposalsUsable(snap) || !proposallog.ProposalsUnderPolicy(snap, policyStatus) {
 		return rpc.TradeProposalSnapshot{}, false
@@ -341,81 +335,19 @@ func proposalCounts(proposals []rpc.TradeProposal, baseCurrency string) rpc.Trad
 	return out
 }
 
-// proposalRevisionProjection is what a revision hashes. The list revision
-// fills Proposal with every row's terms; a row revision fills Row with its
-// own, so the two never collide and the list's bytes are unchanged.
-type proposalRevisionProjection struct {
-	Policy   rpc.Fingerprint                     `json:"policy"`
-	Account  string                              `json:"account"`
-	Mode     string                              `json:"mode"`
-	Sources  rpc.TradeProposalSourceFingerprints `json:"sources"`
-	Proposal []string                            `json:"proposal"`
-	Row      []string                            `json:"row,omitempty"`
-}
-
-func newProposalRevisionProjection(policy rpc.Fingerprint, sources rpc.TradeProposalSourceFingerprints, scope stateio.BrokerScope) proposalRevisionProjection {
-	stableSources := sources
-	if sources.EffectiveRulebook.Key != "" {
-		stableSources.Rulebook = &sources.EffectiveRulebook
-	}
-	stableSources.EffectiveRulebook = rpc.Fingerprint{}
-	// Regime and market-event evidence are informative for ranking and blockers,
-	// but their source-health fields can advance between list and preview. Keep
-	// revision anchored to policy/account/positions so the one-confirm path does
-	// not false-stale while refreshed proposals still carry live blockers.
-	stableSources.Regime = nil
-	stableSources.MarketEvents = nil
-	// Account/mode enter the revision directly: the account and positions
-	// fingerprints hash risk *buckets*, so two sessions with bucket-equal
-	// exposure could otherwise collide on the same revision across a
-	// paper/live switch.
-	return proposalRevisionProjection{Policy: policy, Account: proposalRevisionAccount(scope), Mode: strings.ToLower(strings.TrimSpace(scope.Mode)), Sources: stableSources}
-}
-
-// proposalRevisionAccount is the account as a proposal revision hashes it.
-func proposalRevisionAccount(scope stateio.BrokerScope) string {
-	return strings.ToUpper(strings.TrimSpace(scope.KeyAccount()))
-}
-
-func (p proposalRevisionProjection) hash() string {
-	raw, _ := json.Marshal(p)
-	sum := sha256.Sum256(raw)
-	return "sha256:" + hex.EncodeToString(sum[:])
-}
-
-func proposalRevision(policy rpc.Fingerprint, sources rpc.TradeProposalSourceFingerprints, scope stateio.BrokerScope, proposals []rpc.TradeProposal) string {
-	projection := newProposalRevisionProjection(policy, sources, scope)
-	for _, p := range proposals {
-		projection.Proposal = append(projection.Proposal, proposalRevisionTerms(p)...)
-	}
-	return projection.hash()
-}
-
-// proposalRowRevision binds one row to its own terms and the shared policy,
-// account and position evidence, so another row's change leaves it standing:
-// a sweep re-sized on a moved net liquidation value, every refresh, must not
-// stale a stop the owner is confirming (one Touch ID round-trip outlasts a
-// refresh cadence). The cash-sweep row keeps the list revision instead
-// (assigned at refresh): its episode chaining and veto window bind the list.
-func proposalRowRevision(policy rpc.Fingerprint, sources rpc.TradeProposalSourceFingerprints, scope stateio.BrokerScope, p rpc.TradeProposal) string {
-	projection := newProposalRevisionProjection(policy, sources, scope)
-	projection.Row = proposalRevisionTerms(p)
-	return projection.hash()
-}
-
 func (e *proposalEngine) rowRevision(policy rpc.Fingerprint, sources rpc.TradeProposalSourceFingerprints, scope stateio.BrokerScope, p rpc.TradeProposal, previous rpc.TradeProposalSnapshot) string {
-	revision := proposalRowRevision(policy, sources, scope, p)
+	revision := proposalrow.RowRevision(policy, sources, scope, p)
 	if e == nil || p.Bucket != rpc.TradeProposalBucketMandateReduction || p.Mandate == nil {
 		return revision
 	}
 	// Upgrading the revision format is not a new order. Keep the existing
 	// record's identity until the saved proposal proves its holding changed.
 	// Without that baseline, keep the old outcome rather than infer a fill.
-	legacy := newProposalRevisionProjection(policy, sources, scope)
-	legacy.Row = slices.DeleteFunc(proposalRevisionTerms(p), func(term string) bool {
+	legacy := proposalrow.NewRevisionBasis(policy, sources, scope)
+	legacy.Row = slices.DeleteFunc(proposalrow.RevisionTerms(p), func(term string) bool {
 		return strings.HasPrefix(term, "mandate-position:")
 	})
-	legacyRevision := legacy.hash()
+	legacyRevision := legacy.Hash()
 	record, exists := e.automatic.get(p.Key, legacyRevision)
 	if !exists || automaticRecordReplaceable(record) {
 		return revision
@@ -427,126 +359,13 @@ func (e *proposalEngine) rowRevision(policy rpc.Fingerprint, sources rpc.TradePr
 		return legacyRevision
 	}
 	if sameBrokerScope(stateio.RecordScope(previous.Broker, previous.AccountID, previous.AccountMode), scope) {
-		if prior, ok := servedProposal(previous, p.Key); ok {
+		if prior, ok := proposalrow.Served(previous, p.Key); ok {
 			if prior.Revision != legacyRevision || prior.PositionQuantity != p.PositionQuantity {
 				return revision
 			}
 		}
 	}
 	return legacyRevision
-}
-
-// proposalRevisionTerms are the lines a row contributes to a revision: its
-// key, size and effect, plus the bindings a bucket needs beyond those.
-func proposalRevisionTerms(p rpc.TradeProposal) []string {
-	terms := []string{p.Key + ":" + strconv.Itoa(p.Quantity) + ":" + p.PositionEffect}
-	if p.Bucket == rpc.TradeProposalBucketCashSweep && p.CashSweep != nil {
-		// Bind material bill terms and date authority, not routine receipt
-		// times, marks, or the daily days-to-maturity countdown.
-		s := p.CashSweep
-		binding := struct {
-			ConID                                                     int
-			SecType, Exchange, ContractCurrency, Currency, Instrument string
-			Action, Side, QuantityUnit                                string
-			FaceValue                                                 float64
-			BillConID                                                 int
-			BillType, BillInstrument, BillQuantityUnit                string
-			BillSource, CUSIP, ISIN, Maturity, MaturitySource         string
-			ResolutionSource                                          string
-			PriceConvention                                           string
-		}{ConID: p.Contract.ConID, SecType: p.Contract.SecType, Exchange: p.Contract.Exchange,
-			ContractCurrency: p.Contract.Currency, Currency: s.Currency, Instrument: s.Instrument, Action: p.Action,
-			Side: s.Side, QuantityUnit: s.QuantityUnit, FaceValue: s.FaceValue,
-			Maturity: s.MaturityDate, MaturitySource: s.MaturitySource, CUSIP: s.CUSIP, ISIN: s.ISIN, ResolutionSource: s.ResolutionSource}
-		if b := s.Bill; b != nil {
-			binding.BillConID, binding.BillType, binding.BillInstrument = b.ConID, b.SecType, b.Instrument
-			binding.BillQuantityUnit = b.QuantityUnit
-			binding.ResolutionSource = b.ResolutionSource
-			binding.BillSource, binding.CUSIP, binding.ISIN = b.Source, b.CUSIP, b.ISIN
-			binding.Maturity, binding.MaturitySource, binding.PriceConvention = b.Maturity, b.MaturitySource, b.PriceConvention
-		}
-		raw, _ := json.Marshal(binding)
-		terms = append(terms, "cash-sweep-material-v1:"+string(raw))
-	}
-	if p.Bucket == rpc.TradeProposalBucketMandateReduction && p.Mandate != nil {
-		// A capped fill leaves a new installment even when its order size
-		// and the portfolio's exposure buckets stay the same. Bind the
-		// exact remaining holding, which the generator confirms against a
-		// fresh verdict before sizing. Plan or mark drift without a holding
-		// change must not retry an already submitted order.
-		terms = append(terms, "mandate-position:"+strconv.FormatFloat(p.PositionQuantity, 'g', -1, 64))
-		if p.Mandate.Session != "" {
-			// A new session also renews a DAY order that expired unfilled.
-			terms = append(terms, "mandate-session:"+p.Mandate.Session)
-		}
-	}
-	if p.Bucket == rpc.TradeProposalBucketCoreRebalance && p.Core != nil && p.Core.Session != "" {
-		// A core row is one session's order too: a DAY order that expired
-		// unfilled is proposed afresh, as a new revision, the next session.
-		terms = append(terms, "core-session:"+p.Core.Session)
-	}
-	if p.Bucket == rpc.TradeProposalBucketStrategyRebalance && p.Core != nil && p.Core.Session != "" {
-		// Another entry's row likewise, under its id.
-		terms = append(terms, "strategy-session:"+p.Core.Strategy+":"+p.Core.Session)
-	}
-	if p.OptionExit != nil {
-		// Receipt times/values refresh at preview; scope and resulting role
-		// are semantic revision inputs. Never churn solely on receipt time.
-		binding := p.OptionExit.EconomicRole
-		if p.OptionExit.EconomicEvidence != nil {
-			binding += ":" + p.OptionExit.EconomicEvidence.Scope
-		}
-		// A take shares its trail's key but is another order: a close
-		// now, not a broker trail. Bind the difference, so a review of
-		// one never resolves to the other.
-		if p.OptionExit.Kind == risk.OptionExitActionProfitTake {
-			binding = p.OptionExit.Kind + ":" + binding
-		}
-		terms = append(terms, binding)
-	}
-	return terms
-}
-
-// servedProposal finds the row snap serves under key. A request's revision
-// is checked against that row, never the list, so a neighbour's drift
-// cannot stale it.
-func servedProposal(snap rpc.TradeProposalSnapshot, key string) (rpc.TradeProposal, bool) {
-	for _, prop := range snap.Proposals {
-		if prop.Key == key {
-			return prop, true
-		}
-	}
-	return rpc.TradeProposal{}, false
-}
-
-func proposalKey(bucket string, contract rpc.ContractParams, action string) string {
-	exactIdentity := ""
-	if contract.ConID > 0 && (strings.EqualFold(contract.SecType, "OPT") || strings.EqualFold(contract.SecType, "OPTION")) {
-		exactIdentity = "CONID:" + strconv.Itoa(contract.ConID)
-	}
-	raw := strings.Join([]string{bucket, exactIdentity, strings.ToUpper(contract.Symbol), strings.ToUpper(contract.SecType), strings.ToUpper(contract.LocalSymbol), strings.ToUpper(contract.TradingClass), strings.ToUpper(contract.Exchange), contract.Expiry, strings.ToUpper(contract.Right), fmt.Sprintf("%.4f", contract.Strike), strings.ToUpper(action)}, "|")
-	sum := sha256.Sum256([]byte(raw))
-	return bucket + ":" + hex.EncodeToString(sum[:8])
-}
-
-func optionDTE(expiry string, now time.Time) (int, bool) {
-	expiry = strings.TrimSpace(expiry)
-	var t time.Time
-	var err error
-	switch len(expiry) {
-	case len("20060102"):
-		t, err = time.ParseInLocation("20060102", expiry, now.Location())
-	case len("2006-01-02"):
-		t, err = time.ParseInLocation("2006-01-02", expiry, now.Location())
-	default:
-		return 0, false
-	}
-	if err != nil {
-		return 0, false
-	}
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
-	expiryDay := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
-	return int(expiryDay.Sub(today) / (24 * time.Hour)), true
 }
 
 func mergedCurrency(existing, next string) string {
@@ -561,82 +380,4 @@ func mergedCurrency(existing, next string) string {
 		return existing
 	}
 	return "MIX"
-}
-
-func proposalSupportedSecType(secType string) bool {
-	switch strings.ToUpper(strings.TrimSpace(secType)) {
-	case "STK", "STOCK", "ETF", "OPT", "OPTION":
-		return true
-	default:
-		return false
-	}
-}
-
-func cloneProposalSnapshot(in rpc.TradeProposalSnapshot) rpc.TradeProposalSnapshot {
-	out := in
-	if in.PlanningAuthority != nil {
-		a := *in.PlanningAuthority
-		if a.Fields != nil {
-			fields := *a.Fields
-			a.Fields = &fields
-		}
-		out.PlanningAuthority = &a
-	}
-	out.Proposals = append([]rpc.TradeProposal(nil), in.Proposals...)
-	if in.OptionHedges != nil {
-		out.OptionHedges = append([]rpc.OptionHedge(nil), in.OptionHedges...)
-		for i := range out.OptionHedges {
-			out.OptionHedges[i].MarketValueBase = cloneFloat64Ptr(in.OptionHedges[i].MarketValueBase)
-			out.OptionHedges[i].MarketValuePctNLV = cloneFloat64Ptr(in.OptionHedges[i].MarketValuePctNLV)
-		}
-	}
-	for i := range out.Proposals {
-		out.Proposals[i].Trail = orderbook.CloneTrailSpec(in.Proposals[i].Trail)
-		out.Proposals[i].TrailSizing = orderprice.CloneSizing(in.Proposals[i].TrailSizing)
-		out.Proposals[i].OptionExit = cloneOptionExit(in.Proposals[i].OptionExit)
-		out.Proposals[i].ExecutionSemantics = cloneExecutionSemantics(in.Proposals[i].ExecutionSemantics)
-		out.Proposals[i].StopRisk = cloneStopRisk(in.Proposals[i].StopRisk)
-		out.Proposals[i].StopLadder = cloneStopLadder(in.Proposals[i].StopLadder)
-		out.Proposals[i].Details = append([]string(nil), in.Proposals[i].Details...)
-		out.Proposals[i].MarketFlags = append([]rpc.MarketEventFlag(nil), in.Proposals[i].MarketFlags...)
-		out.Proposals[i].Blockers = append([]rpc.TradingBlocker(nil), in.Proposals[i].Blockers...)
-		out.Proposals[i].Budget = cloneProposalBudget(in.Proposals[i].Budget)
-		out.Proposals[i].Mandate = rpc.CloneProposalMandate(in.Proposals[i].Mandate)
-		out.Proposals[i].Covers = append([]rpc.TradeProposalCoverage(nil), in.Proposals[i].Covers...)
-		out.Proposals[i].CashSweep = rpc.CloneProposalCashSweep(in.Proposals[i].CashSweep)
-		out.Proposals[i].CurrencyLeveling = rpc.CloneProposalCurrencyLeveling(in.Proposals[i].CurrencyLeveling)
-	}
-	out.BudgetReduction = cloneBudgetStatus(in.BudgetReduction)
-	out.MandateReduction = rpc.CloneMandateStatus(in.MandateReduction)
-	if in.StrategyRebalance != nil {
-		out.StrategyRebalance = append([]rpc.TradeProposalCoreStatus(nil), in.StrategyRebalance...)
-	}
-	out.CashSweep = rpc.CloneCashSweepStatus(in.CashSweep)
-	out.CurrencyLeveling = rpc.CloneCurrencyLevelingStatus(in.CurrencyLeveling)
-	out.Blockers = append([]rpc.TradingBlocker(nil), in.Blockers...)
-	if in.MarketEvents != nil {
-		events := *in.MarketEvents
-		events.Flags = append([]rpc.MarketEventFlag(nil), in.MarketEvents.Flags...)
-		events.SourceHealth = append([]rpc.SourceHealth(nil), in.MarketEvents.SourceHealth...)
-		events.BorrowFeeCoverage = append([]rpc.MarketEventBorrowFeeCoverage(nil), in.MarketEvents.BorrowFeeCoverage...)
-		for i := range events.BorrowFeeCoverage {
-			if feeRate := in.MarketEvents.BorrowFeeCoverage[i].FeeRate; feeRate != nil {
-				value := *feeRate
-				events.BorrowFeeCoverage[i].FeeRate = &value
-			}
-			if failure := in.MarketEvents.BorrowFeeCoverage[i].LastFailure; failure != nil {
-				copy := *failure
-				events.BorrowFeeCoverage[i].LastFailure = &copy
-			}
-		}
-		events.WarningDetails = append([]rpc.DataWarning(nil), in.MarketEvents.WarningDetails...)
-		if in.MarketEvents.BySymbol != nil {
-			events.BySymbol = make(map[string][]rpc.MarketEventFlag, len(in.MarketEvents.BySymbol))
-			for sym, flags := range in.MarketEvents.BySymbol {
-				events.BySymbol[sym] = append([]rpc.MarketEventFlag(nil), flags...)
-			}
-		}
-		out.MarketEvents = &events
-	}
-	return out
 }

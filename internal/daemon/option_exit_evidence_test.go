@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -255,25 +256,25 @@ func TestOptionExitWaitingRequiresPositiveClosedSessionDeferral(t *testing.T) {
 	row.Expiry = "20261016"
 	d := evaluateOptionExit(pol.Buckets.TrailingStop.Options, row, now, true, true, false, risk.DefaultRulebookPolicy().ExitActLossPct)
 	p, _ := optionExitProposal(pol, rpc.ProtectionPolicyStatus{}, row, rpc.TradeProposalSourceFingerprints{}, now, d, risk.IndexPutRoleUnclassified, 0, risk.DefaultRulebookPolicy())
-	setOptionExitReadiness(&p, ev.Closed)
+	proposalrow.SetOptionExitReadiness(&p, ev.Closed)
 	if p.OptionExit.Readiness != "waiting" || p.OptionExit.ReferencePrice != nil || p.OptionExit.ReturnPct != nil || p.State != rpc.TradeProposalStateBlocked {
 		t.Fatalf("wrong waiting semantics: %+v", p)
 	}
 	for _, code := range []string{"directional_intent_required", "standalone_option_required", "option_spread_too_wide", "broker_permission_denied", "positions_pending", "unknown_failure"} {
 		q := p
-		q.OptionExit = cloneOptionExit(p.OptionExit)
+		q.OptionExit = proposalrow.CloneOptionExit(p.OptionExit)
 		q.Blockers = append(append([]rpc.TradingBlocker{}, p.Blockers...), rpc.TradingBlocker{Code: code})
-		setOptionExitReadiness(&q, true)
+		proposalrow.SetOptionExitReadiness(&q, true)
 		if q.OptionExit.Readiness != "blocked" {
 			t.Fatalf("mixed blocker %s masked as waiting", code)
 		}
 	}
-	setOptionExitReadiness(&p, false)
+	proposalrow.SetOptionExitReadiness(&p, false)
 	if p.OptionExit.Readiness != "blocked" {
 		t.Fatal("missing evidence inferred as closed session")
 	}
 	p.OptionExit.EconomicRole = risk.IndexPutRoleProtection
-	setOptionExitReadiness(&p, true)
+	proposalrow.SetOptionExitReadiness(&p, true)
 	if p.OptionExit.Readiness != "blocked" {
 		t.Fatal("known protection hidden as waiting")
 	}
@@ -282,7 +283,7 @@ func TestOptionExitWaitingRequiresPositiveClosedSessionDeferral(t *testing.T) {
 func TestOptionExitRevisionBindsRoleScopeButNotReceiptRefresh(t *testing.T) {
 	p := rpc.TradeProposal{Key: "synthetic", Quantity: 2, OptionExit: &rpc.TradeProposalOptionExit{EconomicRole: risk.IndexPutRoleDirectional, EconomicEvidence: &rpc.OptionExitEconomicEvidence{Scope: "scope-a", Fingerprint: "receipt-a"}}}
 	rev := func() string {
-		return proposalRevision(rpc.Fingerprint{}, rpc.TradeProposalSourceFingerprints{}, stateio.BrokerScope{}, []rpc.TradeProposal{p})
+		return proposalrow.ListRevision(rpc.Fingerprint{}, rpc.TradeProposalSourceFingerprints{}, stateio.BrokerScope{}, []rpc.TradeProposal{p})
 	}
 	first := rev()
 	p.OptionExit.EconomicEvidence.Fingerprint = "receipt-b"
@@ -506,7 +507,7 @@ func TestOptionExitScopeFailurePreservesCaptureBoundaryAndRedactsErrors(t *testi
 			}
 			p := rpc.TradeProposal{OptionExit: &rpc.TradeProposalOptionExit{Kind: "review", EconomicRole: risk.IndexPutRoleUnclassified}, Blockers: []rpc.TradingBlocker{{Code: "directional_role_not_confirmed"}}}
 			explainOptionExitEconomicBlocker(&p, ev)
-			setOptionExitReadiness(&p, ev.Closed)
+			proposalrow.SetOptionExitReadiness(&p, ev.Closed)
 			if ev.Failure != want || ev.Closed || ev.Fingerprint != "" || f.reads != 0 || p.OptionExit.Readiness != "blocked" || strings.Contains(p.Blockers[0].Message, "PRIVATE_SYNTHETIC_PAYLOAD") {
 				t.Fatalf("capture failure lost its boundary or leaked raw text: failure=%s readiness=%s reads=%d", ev.Failure, p.OptionExit.Readiness, f.reads)
 			}

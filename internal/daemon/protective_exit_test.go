@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -390,7 +391,7 @@ func TestTrailingStopRowReadinessFollowsTheExemption(t *testing.T) {
 			row := protectiveExitTestRow()
 			var book protectiveExitBook
 			if b, ok := engine.protectiveExitRowBlocker(context.Background(), row, &book); ok {
-				proposalBlockWith(&row, []rpc.TradingBlocker{b})
+				proposalrow.BlockWith(&row, []rpc.TradingBlocker{b})
 			}
 			if tc.code == "" {
 				if row.State == rpc.TradeProposalStateBlocked || len(row.Blockers) != 0 {

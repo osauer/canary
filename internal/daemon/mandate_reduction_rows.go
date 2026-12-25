@@ -16,6 +16,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/mandatecut"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -184,7 +185,7 @@ func (e *proposalEngine) mandateReductionRow(policy policyfiles.Protection, stat
 	}
 	details = append(details, "waits the full veto window even under a latched brake: a reduction to budget is a discretionary-scale action, not a stop; re-sized within this breach, it keeps its veto clock")
 
-	p := baseProposal(policy, status, sources, now, rpc.TradeProposalBucketMandateReduction, row, action, qty, effect, reason)
+	p := proposalrow.New(policy, status, sources, now, rpc.TradeProposalBucketMandateReduction, row, action, qty, effect, reason)
 	p.Details = details
 	p.Score = c.LossCut
 	if p.Score <= 0 {

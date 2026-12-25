@@ -19,6 +19,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/leveling"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/proposallog"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/settingsdoc"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -127,7 +128,7 @@ func (r *automaticTestRig) newEngine() *proposalEngine {
 	e.revalidateForTest = func(_ context.Context, key, revision string) (rpc.TradeProposal, []rpc.TradingBlocker, error) {
 		r.count(&r.revalidations)
 		snap := e.Snapshot(false)
-		if prop, ok := servedProposal(snap, key); ok {
+		if prop, ok := proposalrow.Served(snap, key); ok {
 			if prop.Revision != revision {
 				return rpc.TradeProposal{}, []rpc.TradingBlocker{{Code: "stale_revision", Message: "stale"}}, nil
 			}
@@ -168,7 +169,7 @@ func (r *automaticTestRig) stopProposal() rpc.TradeProposal {
 func (r *automaticTestRig) thetaProposal() rpc.TradeProposal {
 	prop := r.stopProposal()
 	prop.Bucket = rpc.TradeProposalBucketThetaHygiene
-	prop.Key = proposalKey(prop.Bucket, prop.Contract, prop.Action)
+	prop.Key = proposalrow.Key(prop.Bucket, prop.Contract, prop.Action)
 	return prop
 }
 
@@ -361,7 +362,7 @@ func TestAutomaticBlockedRowNeverGetsARecord(t *testing.T) {
 	t.Parallel()
 	rig := newAutomaticTestRig(t, automaticTrailingStopAuthority)
 	prop := rig.stopProposal()
-	proposalBlock(&prop, "active_halt", "halted")
+	proposalrow.Block(&prop, "active_halt", "halted")
 	revision := rig.install(prop)
 	rig.cycle()
 	rig.noRecord(prop.Key, revision)
@@ -462,7 +463,7 @@ func TestAutomaticVetoWithoutRecordHoldsTheServedRevision(t *testing.T) {
 	t.Parallel()
 	rig := newAutomaticTestRig(t, automaticTrailingStopAuthority)
 	prop := rig.stopProposal()
-	proposalBlock(&prop, "active_halt", "halted")
+	proposalrow.Block(&prop, "active_halt", "halted")
 	revision := rig.install(prop)
 	rig.cycle()
 	rig.noRecord(prop.Key, revision)

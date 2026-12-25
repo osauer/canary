@@ -24,6 +24,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/proposallog"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -373,7 +374,7 @@ func TestServedRowsCarryReadinessNeverStored(t *testing.T) {
 		t.Fatal("readiness reached the stored snapshot")
 	}
 	sources := rpc.TradeProposalSourceFingerprints{}
-	if proposalRevision(rpc.Fingerprint{}, sources, scope, served.Proposals) != proposalRevision(rpc.Fingerprint{}, sources, scope, engine.snapshot.Proposals) {
+	if proposalrow.ListRevision(rpc.Fingerprint{}, sources, scope, served.Proposals) != proposalrow.ListRevision(rpc.Fingerprint{}, sources, scope, engine.snapshot.Proposals) {
 		t.Fatal("readiness changed the proposal revision")
 	}
 }

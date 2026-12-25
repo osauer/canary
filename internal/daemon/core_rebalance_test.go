@@ -14,6 +14,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/proposallog"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/daemon/strategymonth"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
@@ -224,7 +225,7 @@ func TestCoreRowServesBuysBlockedBesideReductionsAndWorkingOrders(t *testing.T) 
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: srv.now(), Orders: []ibkrlib.OrderLifecycleEvent{order}}, srv.currentBrokerStateScope(), nil
 	}
 	rows, _ := coreRows(t, srv, engine, pos)
-	if len(rows) != 1 || rows[0].State != rpc.TradeProposalStateBlocked || !slices.ContainsFunc(rows[0].Blockers, func(b rpc.TradingBlocker) bool { return b.Code == reductionOrderExistingCode }) {
+	if len(rows) != 1 || rows[0].State != rpc.TradeProposalStateBlocked || !slices.ContainsFunc(rows[0].Blockers, func(b rpc.TradingBlocker) bool { return b.Code == proposalrow.OrderExistingCode }) {
 		t.Fatalf("beside a working sale of the line: %+v", rows)
 	}
 

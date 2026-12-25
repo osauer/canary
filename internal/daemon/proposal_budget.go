@@ -16,6 +16,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/rulefacts"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -528,7 +529,7 @@ func budgetTimeValuePct(row rpc.PositionView) *float64 {
 // budgetRowKey is the key a governor row for the line carries, so an ignore
 // can be matched before the row exists.
 func budgetRowKey(row rpc.PositionView) string {
-	return proposalKey(rpc.TradeProposalBucketBudgetReduction, orderbook.HeldContract(row, orderbook.WireSecType(row.SecType)), rpc.OrderActionSell)
+	return proposalrow.Key(rpc.TradeProposalBucketBudgetReduction, orderbook.HeldContract(row, orderbook.WireSecType(row.SecType)), rpc.OrderActionSell)
 }
 
 // budgetRank orders the lines a sale can come from by what the sale fixes:
@@ -871,15 +872,15 @@ func (e *proposalEngine) budgetReductionProposals(policy policyfiles.Protection,
 		// marks are frozen at the prior close and cannot serve as a fresh
 		// quote for automated sizing.
 		if line.row.Stale {
-			budgetBlock(&p, rpc.TradingBlocker{Code: "fresh_option_quote_required", Message: "the position mark is stale, so the measured line value cannot price an order", Action: "Refresh during the options session (09:30-16:00 ET) so the mark is current before acting."})
+			proposalrow.BlockBy(&p, rpc.TradingBlocker{Code: "fresh_option_quote_required", Message: "the position mark is stale, so the measured line value cannot price an order", Action: "Refresh during the options session (09:30-16:00 ET) so the mark is current before acting."})
 		} else if optionOnUSOptionsCalendar(line.row) && !marketcal.USOptionsOpen(now) {
-			budgetBlock(&p, rpc.TradingBlocker{Code: "fresh_option_quote_required", Message: "the US options session is closed, so the option mark is not a fresh quote for order sizing", Action: "Refresh during the options session (09:30-16:15 ET) so the mark is current before acting."})
+			proposalrow.BlockBy(&p, rpc.TradingBlocker{Code: "fresh_option_quote_required", Message: "the US options session is closed, so the option mark is not a fresh quote for order sizing", Action: "Refresh during the options session (09:30-16:15 ET) so the mark is current before acting."})
 		}
 		if line.unit {
-			budgetBlock(&p, strategyLegBlocker(pos, line.row.ConID))
+			proposalrow.BlockBy(&p, strategyLegBlocker(pos, line.row.ConID))
 		}
-		enrichProposalPositionContext(&p, line.row, acct)
-		applyMarketEventFlagsToProposal(&p, marketEvents)
+		proposalrow.AddPositionContext(&p, line.row, acct)
+		proposalrow.ApplyMarketEvents(&p, marketEvents)
 		if st.Shadow {
 			// In front of every other blocker: the mode is the first thing a
 			// reader must know about the row.
@@ -979,7 +980,7 @@ func budgetReductionRow(policy policyfiles.Protection, status rpc.ProtectionPoli
 	details = append(details, budgetPlanDetails(plan, line)...)
 	details = append(details, "waits the full veto window even under a latched brake: a reduction to budget is a discretionary-scale action, not a stop")
 
-	p := baseProposal(policy, status, sources, now, rpc.TradeProposalBucketBudgetReduction, row, rpc.OrderActionSell, qty, effect, reason)
+	p := proposalrow.New(policy, status, sources, now, rpc.TradeProposalBucketBudgetReduction, row, rpc.OrderActionSell, qty, effect, reason)
 	p.Budget = budget
 	p.Details = details
 	p.Score = float64(cut) * line.unitBase
@@ -1055,7 +1056,7 @@ func budgetRulebookRow(policy policyfiles.Protection, status rpc.ProtectionPolic
 	}
 	details = append(details, "waits the full veto window even under a latched brake: a reduction to budget is a discretionary-scale action, not a stop")
 
-	p := baseProposal(policy, status, sources, now, rpc.TradeProposalBucketBudgetReduction, line.row, rpc.OrderActionSell, qty, effect, reason)
+	p := proposalrow.New(policy, status, sources, now, rpc.TradeProposalBucketBudgetReduction, line.row, rpc.OrderActionSell, qty, effect, reason)
 	p.Budget = budget
 	p.Details = details
 	p.Score = float64(cut) * line.unitBase
@@ -1127,17 +1128,6 @@ func budgetPlanOrders(plan *budgetPlan, maxOrderNotional float64, gate *budgetGa
 			left -= contracts
 		}
 	}
-}
-
-// cloneBudgetCandidates deep-copies the status candidates for a snapshot copy.
-func cloneBudgetCandidates(in []rpc.TradeProposalBudgetCandidate) []rpc.TradeProposalBudgetCandidate {
-	out := slices.Clone(in)
-	for i := range out {
-		out[i].Relief = slices.Clone(in[i].Relief)
-		out[i].TimeValuePct = cloneFloat64Ptr(in[i].TimeValuePct)
-		out[i].UnrealizedPnLBase = cloneFloat64Ptr(in[i].UnrealizedPnLBase)
-	}
-	return out
 }
 
 // budgetDisplayContract is the contract as the status names it.
@@ -1291,14 +1281,6 @@ func shadowProposalBlockers(p rpc.TradeProposal) []rpc.TradingBlocker {
 		return []rpc.TradingBlocker{cashSweepShadowBlocker()}
 	}
 	return []rpc.TradingBlocker{budgetShadowBlocker()}
-}
-
-func budgetBlock(p *rpc.TradeProposal, blocker rpc.TradingBlocker) {
-	if p == nil {
-		return
-	}
-	p.State = rpc.TradeProposalStateBlocked
-	p.Blockers = appendTradingBlockerOnce(p.Blockers, blocker)
 }
 
 func budgetOrdinal(n int) string {

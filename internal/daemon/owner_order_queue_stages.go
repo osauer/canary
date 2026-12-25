@@ -15,6 +15,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/orderprice"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -282,7 +283,7 @@ func (e *proposalEngine) ownerQueueStore(ctx context.Context, r *ownerQueueRun) 
 	if err != nil {
 		return nil, "", nil, err
 	}
-	rec = &queuedAuthRecord{Version: queuedDocumentVersion, ReferenceHash: sha256.Sum256([]byte(reference)), Terms: terms, TermsDigest: digest, ContractSide: sameContractSide(r.prop), CreatedAt: now.UTC()}
+	rec = &queuedAuthRecord{Version: queuedDocumentVersion, ReferenceHash: sha256.Sum256([]byte(reference)), Terms: terms, TermsDigest: digest, ContractSide: proposalrow.ContractSide(r.prop), CreatedAt: now.UTC()}
 	var refused bool
 	err = e.queued.update(ctx, now, func(records map[string]*queuedAuthRecord) []queuedAuthEvent {
 		for _, other := range records {

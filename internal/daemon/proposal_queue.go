@@ -23,6 +23,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/orderprice"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -133,7 +134,7 @@ type queuedAuthRecord struct {
 	ReferenceHash    [sha256.Size]byte   `json:"reference_hash"`
 	Terms            rpc.QueuedAuthTerms `json:"terms"`
 	TermsDigest      string              `json:"terms_digest"`
-	// ContractSide is sameContractSide of the queued row, the key of the
+	// ContractSide is proposalrow.ContractSide of the queued row, the key of the
 	// one-intent guard.
 	ContractSide string    `json:"contract_side"`
 	State        string    `json:"state"`
@@ -606,7 +607,7 @@ func queuedRowTermsDigest(p rpc.TradeProposal) string {
 		PositionEffect string `json:"position_effect"`
 		OrderType      string `json:"order_type"`
 		TIF            string `json:"tif"`
-	}{p.Bucket, sameContractSide(p), strings.ToLower(strings.TrimSpace(p.PositionEffect)), orderType, proposalTIF(p)})
+	}{p.Bucket, proposalrow.ContractSide(p), strings.ToLower(strings.TrimSpace(p.PositionEffect)), orderType, proposalTIF(p)})
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:])
 }
@@ -622,11 +623,11 @@ func queuedQueueableBlockers(p rpc.TradeProposal) []rpc.TradingBlocker {
 	switch {
 	case p.Shadow:
 		return shadowProposalBlockers(p)
-	case !slices.Contains(readinessQueueBuckets, p.Bucket) || !proposalIsReduction(p):
+	case !slices.Contains(readinessQueueBuckets, p.Bucket) || !proposalrow.IsReduction(p):
 		return block("queue_bucket_not_queueable", "only governor, theta and issuer-trim reductions can be queued for the open; exits need a live bid first")
-	case p.Contract.ConID <= 0 || sameContractSide(p) == "":
+	case p.Contract.ConID <= 0 || proposalrow.ContractSide(p) == "":
 		return block("queue_contract_inexact", "a queued authorisation needs the row's exact broker contract id")
-	case !proposalCloseReduceEffect(p.PositionEffect):
+	case !proposalrow.CloseReduceEffect(p.PositionEffect):
 		return block("proposal_effect_not_close_reduce", fmt.Sprintf("proposal effect %q is not close/reduce", p.PositionEffect))
 	case orderType != "" && orderType != rpc.OrderTypeLMT:
 		return block("queue_order_type", fmt.Sprintf("order type %q cannot be queued; only limit orders can", p.OrderType))
@@ -762,7 +763,7 @@ func queuedSpreadLimit(policy policyfiles.Protection, prop rpc.TradeProposal) fl
 // automaticIntentBlockers refuses a queue while the pre-authorised scheduler
 // may place an order for the same row or the same contract and side.
 func (e *proposalEngine) automaticIntentBlockers(prop rpc.TradeProposal, scope stateio.BrokerScope) []rpc.TradingBlocker {
-	return e.automaticIntentBlockersFor(prop.Key, sameContractSide(prop), scope)
+	return e.automaticIntentBlockersFor(prop.Key, proposalrow.ContractSide(prop), scope)
 }
 
 // automaticIntentBlockersFor is automaticIntentBlockers for a key and a
@@ -781,7 +782,7 @@ func (e *proposalEngine) automaticIntentBlockersFor(key, side string, scope stat
 			continue
 		}
 		row, ok := served[rec.Key]
-		if rec.Key == key || ok && side != "" && sameContractSide(row) == side {
+		if rec.Key == key || ok && side != "" && proposalrow.ContractSide(row) == side {
 			return []rpc.TradingBlocker{{Code: "automatic_submission_pending", Message: "Canary's pre-authorised protection may place an order for this contract; nothing is queued beside it",
 				Action: "Veto the automatic submission first if you want to queue this row instead."}}
 		}
@@ -897,7 +898,7 @@ func (e *proposalEngine) QueuePrepare(ctx context.Context, p rpc.TradeProposalQu
 		return out, err
 	}
 	rec := &queuedAuthRecord{Version: queuedDocumentVersion, ReferenceHash: sha256.Sum256([]byte(reference)), Terms: terms, TermsDigest: digest,
-		ContractSide: sameContractSide(prop), CreatedAt: now.UTC()}
+		ContractSide: proposalrow.ContractSide(prop), CreatedAt: now.UTC()}
 	var refused []rpc.TradingBlocker
 	err = e.queued.update(ctx, now, func(records map[string]*queuedAuthRecord) []queuedAuthEvent {
 		var events []queuedAuthEvent
@@ -1259,7 +1260,7 @@ func (e *proposalEngine) decorateQueued(snap *rpc.TradeProposalSnapshot) {
 	// the blocked remainder, and a covered row stays counted as covered.
 	for i := range snap.Proposals {
 		p := &snap.Proposals[i]
-		mark, ok := marks[sameContractSide(*p)]
+		mark, ok := marks[proposalrow.ContractSide(*p)]
 		if !ok {
 			continue
 		}

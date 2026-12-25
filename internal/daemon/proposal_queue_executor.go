@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -61,9 +62,9 @@ type queuedWriteGrant struct {
 var (
 	queuedTransientCodes = []string{previewContractUnresolvedCode, previewPositionUnavailableCode, previewNotionalUnavailableCode,
 		previewWhatIfFailedCode, previewTokenUnavailableCode, previewGenericFailureCode, "order_journal_unavailable",
-		"journal_authority_unavailable", "submit_intent_not_persisted", "proposal_refresh_failed", reductionOrderUnavailableCode,
+		"journal_authority_unavailable", "submit_intent_not_persisted", "proposal_refresh_failed", proposalrow.OrderUnavailableCode,
 		"protective_order_evidence_unavailable"}
-	queuedHandOrderCodes = []string{reductionOrderExistingCode, reductionOrderUnknownCode}
+	queuedHandOrderCodes = []string{proposalrow.OrderExistingCode, proposalrow.OrderUnknownCode}
 )
 
 // queuedDisposition says what a refusal means for a waiting record: hold it
@@ -622,7 +623,7 @@ func (e *proposalEngine) queuedResolve(ctx context.Context, rec queuedAuthRecord
 	case math.Abs(prop.PositionQuantity-rec.Terms.PositionQuantity) > 1e-9:
 		return prop, nil, queuedReasonPositionChanged, fmt.Sprintf("the position changed from %g to %g after the owner signed", rec.Terms.PositionQuantity, prop.PositionQuantity)
 	}
-	return prop, mergeTradingBlockers(snap.Blockers, prop.Blockers), "", ""
+	return prop, proposalrow.MergeBlockers(snap.Blockers, prop.Blockers), "", ""
 }
 
 // settleQueuedRefusal holds or cancels a record on a refusal that sent
@@ -1128,7 +1129,7 @@ func queuedPlanStanding(r queuedAuthRecord) bool {
 // out of approvals. Only the executor's send of that very record passes,
 // under its grant.
 func (e *proposalEngine) queuedIntentGateBlockers(p rpc.TradeProposal, own *queuedAuthRecord) []rpc.TradingBlocker {
-	rec, ok := e.queuedLiveRecordFor(sameContractSide(p))
+	rec, ok := e.queuedLiveRecordFor(proposalrow.ContractSide(p))
 	if !ok {
 		return nil
 	}

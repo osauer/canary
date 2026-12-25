@@ -14,6 +14,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -178,7 +179,7 @@ func TestUnfilledMandateCutStepsToTheBidTwice(t *testing.T) {
 	waiting := r.prop
 	waiting.Revision = "a-later-revision"
 	blockers := r.engine.reductionOrderBlockers(context.Background(), waiting, false)
-	if len(blockers) != 1 || blockers[0].Code != reductionOrderExistingCode || !strings.Contains(blockers[0].Message, "The working order: unfilled, so Canary moved its limit from 24.95 to 24.90 (step 1 of 2)") {
+	if len(blockers) != 1 || blockers[0].Code != proposalrow.OrderExistingCode || !strings.Contains(blockers[0].Message, "The working order: unfilled, so Canary moved its limit from 24.95 to 24.90 (step 1 of 2)") {
 		t.Fatalf("the waiting row does not say where the working order stands: %+v", blockers)
 	}
 	r.brokerOrders = nil
@@ -248,7 +249,7 @@ func TestMandateCutStepBeyondTheSpreadCapIsBoundedByTheGive(t *testing.T) {
 		row.ConID, row.SecType, row.Quantity, row.Mark, row.Bid, row.Ask, row.Multiplier = 201, "OPT", 5, 0.5, new(0.48), new(0.52), 100
 		prop := r.mandateProposal(row, 5, 1, 1)
 		prop.Contract = rpc.ContractParams{ConID: 201, Symbol: "SYN", SecType: "OPT", Exchange: "SMART", Currency: "USD", Right: "C", Strike: 40, Expiry: "20261218", Multiplier: 100}
-		prop.Key = proposalKey(prop.Bucket, prop.Contract, prop.Action)
+		prop.Key = proposalrow.Key(prop.Bucket, prop.Contract, prop.Action)
 		prop.LimitPrice = new(0.5)
 		prop.Mandate.LossCutBase = 1500
 		r.place(prop)

@@ -15,6 +15,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -230,7 +231,7 @@ func TestQueuedStoreEndsRecordsItCannotRead(t *testing.T) {
 			if rec.State != tc.state || rec.ReasonCode != queuedReasonRecordUnreadable || rig.queuedRefreshes != 0 {
 				t.Fatalf("record = %+v, %d revalidations; want %s (%s)", rec, rig.queuedRefreshes, tc.state, queuedReasonRecordUnreadable)
 			}
-			if _, ok := rig.engine.queuedLiveIntentFor(sameContractSide(trim)); ok {
+			if _, ok := rig.engine.queuedLiveIntentFor(proposalrow.ContractSide(trim)); ok {
 				t.Fatal("an ended unreadable record still blocks the contract")
 			}
 		})

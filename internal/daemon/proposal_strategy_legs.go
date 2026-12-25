@@ -12,6 +12,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/mandatecut"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -92,11 +93,11 @@ func holdStrategyLegs(rows []rpc.TradeProposal, pos *rpc.PositionsResult, policy
 	for i := range rows {
 		p := &rows[i]
 		c := p.Contract
-		if p.Unit != nil || sameContractSecFamily(nonEmptyString(c.SecType, p.SecType)) != "OPT" {
+		if p.Unit != nil || proposalrow.SecFamily(nonEmptyString(c.SecType, p.SecType)) != "OPT" {
 			continue
 		}
 		if legs[c.ConID] || ambiguous[normSym(nonEmptyString(c.Symbol, p.Symbol))] {
-			proposalBlockWith(p, []rpc.TradingBlocker{strategyLegBlocker(pos, c.ConID)})
+			proposalrow.BlockWith(p, []rpc.TradingBlocker{strategyLegBlocker(pos, c.ConID)})
 		}
 	}
 }
@@ -179,7 +180,7 @@ func strategyUnitRow(policy policyfiles.Protection, status rpc.ProtectionPolicyS
 	if units == s.Units {
 		effect, route = rpc.OrderPositionEffectClose, fmt.Sprintf("canary strategies close %s %d", s.ID, s.Revision)
 	}
-	p := rpc.TradeProposal{Key: proposalKey(bucket, contract, rpc.OrderActionSell), State: rpc.TradeProposalStateGenerated, Bucket: bucket,
+	p := rpc.TradeProposal{Key: proposalrow.Key(bucket, contract, rpc.OrderActionSell), State: rpc.TradeProposalStateGenerated, Bucket: bucket,
 		Symbol: underlying, SecType: "BAG", Action: rpc.OrderActionSell, Quantity: units, MaxQuantity: s.Units, PositionQuantity: float64(s.Units),
 		PositionEffect: effect, OrderType: rpc.OrderTypeLMT, TIF: rpc.OrderTIFDay, Contract: contract, Reason: reason,
 		PolicyID: policy.PolicyID, PolicyVersion: policy.PolicyVersion, PolicyFingerprint: status.Fingerprint, SourceFingerprints: sources, CreatedAt: now,
@@ -211,7 +212,7 @@ func unitSellsHedgePut(pol risk.RulebookPolicy, p rpc.TradeProposal) bool {
 // exercise) would leave that sold option uncovered. A long option with
 // nothing sold against it, a long straddle's leg included, returns nil.
 func soldAgainstBlocker(pos *rpc.PositionsResult, row rpc.PositionView) *rpc.TradingBlocker {
-	if pos == nil || row.ConID <= 0 || row.Quantity <= 0 || sameContractSecFamily(row.SecType) != "OPT" {
+	if pos == nil || row.ConID <= 0 || row.Quantity <= 0 || proposalrow.SecFamily(row.SecType) != "OPT" {
 		return nil
 	}
 	held := func() *rpc.TradingBlocker {

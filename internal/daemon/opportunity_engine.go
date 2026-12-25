@@ -21,6 +21,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/proposallog"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -716,7 +717,7 @@ func (e *opportunityEngine) previewRevalidatedOpportunity(p rpc.OpportunityExerc
 	}
 	auth := e.exerciseAuthorization(p.Origin)
 	if !auth.Allowed {
-		blockers = mergeTradingBlockers(blockers, auth.Blockers)
+		blockers = proposalrow.MergeBlockers(blockers, auth.Blockers)
 	}
 	submitEligible := len(blockers) == 0
 	res := rpc.OpportunityExercisePreviewResult{
@@ -895,7 +896,7 @@ func (e *opportunityEngine) revalidatedOpportunity(ctx context.Context, key, rev
 	for _, opp := range snap.Opportunities {
 		if opp.Key == key {
 			if len(snap.Blockers) > 0 {
-				return opp, mergeTradingBlockers(snap.Blockers, opp.Blockers), nil
+				return opp, proposalrow.MergeBlockers(snap.Blockers, opp.Blockers), nil
 			}
 			return opp, opp.Blockers, nil
 		}

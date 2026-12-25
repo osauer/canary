@@ -13,6 +13,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/proposallog"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -29,7 +30,7 @@ func (r *automaticTestRig) mandateProposal(row rpc.PositionView, qty, rank, batc
 	if float64(qty) == row.Quantity {
 		effect = rpc.OrderPositionEffectClose
 	}
-	p := baseProposal(policy, status, rpc.TradeProposalSourceFingerprints{}, r.now, rpc.TradeProposalBucketMandateReduction, row, rpc.OrderActionSell, qty, effect,
+	p := proposalrow.New(policy, status, rpc.TradeProposalSourceFingerprints{}, r.now, rpc.TradeProposalBucketMandateReduction, row, rpc.OrderActionSell, qty, effect,
 		"mandate risk is over the budget; the largest risk contributor left")
 	p.NeverSkipVeto = true
 	p.Mandate = &rpc.TradeProposalMandate{Rank: rank, BatchRows: batch, Phase: rpc.MandatePhaseRisk, Units: qty,
@@ -228,7 +229,7 @@ func TestMandateReductionOneRowPerContractWithTheGovernor(t *testing.T) {
 	leg := budgetOptionLeg("AAA", 601, "C", 6, 2000, -1000)
 	policy := budgetTestPolicy(rpc.BudgetReductionModeActive, 20, 15)
 	row := func(bucket string, qty int) rpc.TradeProposal {
-		p := baseProposal(policy, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, optionExitTestTime(), bucket, leg, rpc.OrderActionSell, qty, rpc.OrderPositionEffectReduce, bucket+" reason")
+		p := proposalrow.New(policy, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, optionExitTestTime(), bucket, leg, rpc.OrderActionSell, qty, rpc.OrderPositionEffectReduce, bucket+" reason")
 		p.NeverSkipVeto = true
 		if bucket == rpc.TradeProposalBucketMandateReduction {
 			p.Mandate = &rpc.TradeProposalMandate{Rank: 1, BatchRows: 1, Phase: rpc.MandatePhaseRisk, Units: qty}
@@ -249,7 +250,7 @@ func TestMandateReductionOneRowPerContractWithTheGovernor(t *testing.T) {
 			t.Fatalf("mandate %d / budget %d: live %+v", tc.mandateQty, tc.budgetQty, live)
 		}
 		for _, p := range props {
-			if p.Key != live[0].Key && (p.CoveredBy != live[0].Key || p.Blockers[0].Code != coveredByProposalCode) {
+			if p.Key != live[0].Key && (p.CoveredBy != live[0].Key || p.Blockers[0].Code != proposalrow.CoveredCode) {
 				t.Fatalf("covered row %+v", p)
 			}
 		}
@@ -263,8 +264,8 @@ func TestMandateReductionOneRowPerContractWithTheGovernor(t *testing.T) {
 			t.Fatalf("a held mandate row took part in the merge: %+v", p)
 		}
 	}
-	if sameContractRule(held) != "the mandate reduction" || !proposalIsReduction(held) {
-		t.Fatalf("rule %q reduction %v", sameContractRule(held), proposalIsReduction(held))
+	if proposalrow.SameContractRule(held) != "the mandate reduction" || !proposalrow.IsReduction(held) {
+		t.Fatalf("rule %q reduction %v", proposalrow.SameContractRule(held), proposalrow.IsReduction(held))
 	}
 }
 

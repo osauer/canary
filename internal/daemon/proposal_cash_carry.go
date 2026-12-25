@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -31,7 +32,7 @@ func (e *proposalEngine) carriedCashRows(preparing string, status rpc.Protection
 		return none()
 	}
 	e.mu.Lock()
-	prev := cloneProposalSnapshot(e.snapshot)
+	prev := proposalrow.CloneSnapshot(e.snapshot)
 	cashAsOf := e.cashAsOf[prev.AsOf.UnixNano()]
 	e.mu.Unlock()
 	age := now.Sub(cashAsOf)

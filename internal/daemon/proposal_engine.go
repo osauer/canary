@@ -15,6 +15,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/orderprice"
 	"github.com/osauer/canary/v5/internal/daemon/proposallog"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/daemon/strategymonth"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -402,7 +403,7 @@ func (e *proposalEngine) snapshotForRead(show, refresh bool) rpc.TradeProposalSn
 		return proposallog.EmptyProposals(time.Now().UTC())
 	}
 	e.mu.Lock()
-	snap := cloneProposalSnapshot(e.snapshot)
+	snap := proposalrow.CloneSnapshot(e.snapshot)
 	e.mu.Unlock()
 	if snap.Kind == "" {
 		snap = proposallog.EmptyProposals(e.clock())
@@ -737,7 +738,7 @@ func (e *proposalEngine) refreshFor(ctx context.Context, show bool, preparing st
 // under the scope resolved at refresh start would persist proposals labeled
 // with one session's identity but built from another's positions. Fail
 // closed with a proposal-free shell instead.
-func (e *proposalEngine) installScoped(snap rpc.TradeProposalSnapshot, scope stateio.BrokerScope, show bool, thetaSuppressions []thetaSuppression) (rpc.TradeProposalSnapshot, error) {
+func (e *proposalEngine) installScoped(snap rpc.TradeProposalSnapshot, scope stateio.BrokerScope, show bool, thetaSuppressions []proposalrow.ThetaSuppression) (rpc.TradeProposalSnapshot, error) {
 	if current := e.currentScope(); !sameBrokerScope(current, scope) {
 		shell := proposallog.EmptyProposals(snap.AsOf)
 		shell.AutoTrade = snap.AutoTrade
@@ -757,7 +758,7 @@ func (e *proposalEngine) installScoped(snap rpc.TradeProposalSnapshot, scope sta
 // thetaSuppressionEvents records near-expiry options that were deliberately
 // not turned into close proposals. installSnapshot applies the revision-change
 // gate and commits these events atomically with the current snapshot.
-func (e *proposalEngine) thetaSuppressionEvents(snap rpc.TradeProposalSnapshot, suppressions []thetaSuppression) []proposallog.Event {
+func (e *proposalEngine) thetaSuppressionEvents(snap rpc.TradeProposalSnapshot, suppressions []proposalrow.ThetaSuppression) []proposallog.Event {
 	if len(suppressions) == 0 {
 		return nil
 	}

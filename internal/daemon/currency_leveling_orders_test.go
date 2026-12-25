@@ -16,6 +16,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/leveling"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -471,7 +472,7 @@ func TestCurrencyLevelingEngineRowsCountsAndClone(t *testing.T) {
 		t.Fatalf("count = %d", n)
 	}
 	snap := rpc.TradeProposalSnapshot{Proposals: rows, CurrencyLeveling: st}
-	copied := cloneProposalSnapshot(snap)
+	copied := proposalrow.CloneSnapshot(snap)
 	copied.Proposals[0].CurrencyLeveling.Cash = 0
 	*copied.CurrencyLeveling.Currencies[1].Cash = 0
 	if snap.Proposals[0].CurrencyLeveling.Cash != -20000 || *snap.CurrencyLeveling.Currencies[1].Cash != -20000 {

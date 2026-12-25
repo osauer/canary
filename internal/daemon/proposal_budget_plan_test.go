@@ -13,6 +13,7 @@ import (
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/proposallog"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -438,7 +439,7 @@ func TestBudgetPlanCandidatesCyclesAndDetails(t *testing.T) {
 		t.Fatalf("unheld plan %+v details %q", st.Plan, aaa.Details)
 	}
 	// A snapshot copy owns the new lists.
-	copied := cloneBudgetStatus(st)
+	copied := proposalrow.CloneBudgetStatus(st)
 	copied.Candidates[0].Relief[0], *copied.Candidates[0].TimeValuePct, copied.Plan[0].Contracts = "x", 0, 99
 	if st.Candidates[0].Relief[0] != risk.RuleOptionLinePremium || *st.Candidates[0].TimeValuePct != 50 || st.Plan[0].Contracts != 4 {
 		t.Fatal("the snapshot copy shares the candidates or the plan")

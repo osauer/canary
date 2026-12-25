@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/orderprice"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -530,7 +531,7 @@ func (e *proposalEngine) prepareExitPlan(ctx context.Context, p rpc.TradeProposa
 		out.Blockers = blockers
 		return out, err
 	}
-	if blockers := e.automaticIntentBlockersFor("", sameContractSide(signed.row), r.scope); len(blockers) > 0 {
+	if blockers := e.automaticIntentBlockersFor("", proposalrow.ContractSide(signed.row), r.scope); len(blockers) > 0 {
 		out.Blockers = blockers
 		return out, nil
 	}

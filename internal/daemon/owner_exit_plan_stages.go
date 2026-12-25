@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -345,7 +346,7 @@ func (r *exitPlanPrepareRun) recordTerms(prop rpc.TradeProposal, role string, po
 // armed is replaced. It answers with the private references, which are not
 // kept.
 func (e *proposalEngine) exitPlanStore(ctx context.Context, r *exitPlanPrepareRun, signed exitPlanSigned) (*rpc.QueuedPlanPrepared, []rpc.TradingBlocker, error) {
-	now, scope, side := r.now, r.scope, sameContractSide(signed.row)
+	now, scope, side := r.now, r.scope, proposalrow.ContractSide(signed.row)
 	recs := make([]*queuedAuthRecord, 0, len(signed.terms))
 	refs := make([]string, 0, len(signed.terms))
 	digests := make([]string, 0, len(signed.terms))

@@ -14,6 +14,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/proposallog"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -95,7 +96,7 @@ func assertBudgetRowsReduceOnly(t *testing.T, rows []rpc.TradeProposal, pos *rpc
 		held[row.ConID] = row.Quantity
 	}
 	for _, row := range rows {
-		if row.Bucket != rpc.TradeProposalBucketBudgetReduction || row.Action != rpc.OrderActionSell || !proposalCloseReduceEffect(row.PositionEffect) ||
+		if row.Bucket != rpc.TradeProposalBucketBudgetReduction || row.Action != rpc.OrderActionSell || !proposalrow.CloseReduceEffect(row.PositionEffect) ||
 			row.Quantity < 1 || float64(row.Quantity) > held[row.Contract.ConID] || row.SecType != "OPT" || !row.NeverSkipVeto {
 			t.Fatalf("row would not reduce risk within the position: %+v", row)
 		}
@@ -312,7 +313,7 @@ func TestBudgetReductionBlockersAndBookIntegration(t *testing.T) {
 		t.Fatalf("book: %d proposals, %d hedges, status %+v", len(proposals), len(hedges), status)
 	}
 	snap := rpc.TradeProposalSnapshot{Proposals: proposals, BudgetReduction: status}
-	copied := cloneProposalSnapshot(snap)
+	copied := proposalrow.CloneSnapshot(snap)
 	*copied.BudgetReduction.MeasuredPremiumBase = 0
 	*copied.Proposals[0].Budget.TotalExcessBase = 0
 	if *snap.BudgetReduction.MeasuredPremiumBase != 28000 || *snap.Proposals[0].Budget.TotalExcessBase != 18000 {
@@ -354,8 +355,8 @@ func TestBudgetReductionReevaluatesFromTheCurrentPosition(t *testing.T) {
 	first := budgetOptionLeg("AAA", 601, "C", 6, 2000, -1000)
 	second := first
 	second.Quantity = 4
-	if proposalKey(rpc.TradeProposalBucketBudgetReduction, orderbook.HeldContract(first, "OPT"), rpc.OrderActionSell) !=
-		proposalKey(rpc.TradeProposalBucketBudgetReduction, orderbook.HeldContract(second, "OPT"), rpc.OrderActionSell) {
+	if proposalrow.Key(rpc.TradeProposalBucketBudgetReduction, orderbook.HeldContract(first, "OPT"), rpc.OrderActionSell) !=
+		proposalrow.Key(rpc.TradeProposalBucketBudgetReduction, orderbook.HeldContract(second, "OPT"), rpc.OrderActionSell) {
 		t.Fatal("proposal key moved with the quantity")
 	}
 }

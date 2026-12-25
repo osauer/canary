@@ -10,6 +10,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -253,7 +254,7 @@ func TestProposalKeySeparatesExactOptionContracts(t *testing.T) {
 	base := rpc.ContractParams{Symbol: "SPX", SecType: "OPT", Exchange: "SMART", TradingClass: "SPXW", Expiry: "20260918", Right: "P", Strike: 5000}
 	first, second := base, base
 	first.ConID, second.ConID = 1001, 1002
-	if proposalKey(rpc.TradeProposalBucketTrailingStop, first, rpc.OrderActionSell) == proposalKey(rpc.TradeProposalBucketTrailingStop, second, rpc.OrderActionSell) {
+	if proposalrow.Key(rpc.TradeProposalBucketTrailingStop, first, rpc.OrderActionSell) == proposalrow.Key(rpc.TradeProposalBucketTrailingStop, second, rpc.OrderActionSell) {
 		t.Fatal("exact option contracts collided")
 	}
 }

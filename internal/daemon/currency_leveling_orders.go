@@ -17,6 +17,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/leveling"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -328,7 +329,7 @@ func (e *proposalEngine) currencyLevelingOrderBlockers(ctx context.Context, p rp
 		return []rpc.TradingBlocker{{Code: rpc.CurrencyLevelingBlockerOrderTerms, Message: "the row carries no conversion terms", Action: "Refresh proposals."}}
 	}
 	unavailable := func(message string) []rpc.TradingBlocker {
-		return []rpc.TradingBlocker{{Code: reductionOrderUnavailableCode, Message: message, Action: "Refresh and retry once complete, current broker open-order evidence is available."}}
+		return []rpc.TradingBlocker{{Code: proposalrow.OrderUnavailableCode, Message: message, Action: "Refresh and retry once complete, current broker open-order evidence is available."}}
 	}
 	snapshot, scope, err := e.server.brokerOpenOrderInventory(ctx, forceCurrent)
 	if err != nil {

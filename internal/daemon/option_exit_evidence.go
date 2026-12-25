@@ -564,33 +564,6 @@ func (e *proposalEngine) optionExitPreviouslyProtection(conID int) bool {
 	return false
 }
 
-func setOptionExitReadiness(p *rpc.TradeProposal, deferred bool) {
-	if p == nil || p.OptionExit == nil {
-		return
-	}
-	x := p.OptionExit
-	x.Readiness = "blocked"
-	if len(p.Blockers) == 0 && x.Kind != "review" && p.State == rpc.TradeProposalStateGenerated {
-		x.Readiness = "ready"
-		return
-	}
-	closedBlocker := slices.ContainsFunc(p.Blockers, func(b rpc.TradingBlocker) bool { return b.Code == "option_rth_closed" })
-	if !deferred || x.Kind != "review" || x.Intent != "directional" || x.EconomicRole == risk.IndexPutRoleProtection || !closedBlocker {
-		return
-	}
-	for _, b := range p.Blockers {
-		switch b.Code {
-		case "option_rth_closed", "live_option_quote_required", "fresh_option_quote_required", "two_sided_option_quote_required", "directional_role_not_confirmed", "option_exit_measurement_unavailable":
-		default:
-			return
-		}
-	}
-	x.Readiness = "waiting"
-	// No threshold was measured during intentional deferral. Keep all
-	// blockers, including the summary consequence, for adapters and audit.
-	x.ReferencePrice, x.ReturnPct = nil, nil
-}
-
 func optionExitScopeFailureMessage(reason string) string {
 	switch reason {
 	case "broker_session_unavailable":

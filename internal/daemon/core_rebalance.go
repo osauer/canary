@@ -14,6 +14,7 @@ import (
 	"github.com/osauer/canary/v5/internal/core"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/proposallog"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/daemon/strategymonth"
@@ -169,10 +170,10 @@ func (e *proposalEngine) coreRebalanceProposals(ctx context.Context, policy poli
 		if !in.IsCore() {
 			what, line = in.Entry.Entry.ID+" buy", in.Name()+"'s line"
 		}
-		proposalBlock(&p, coreBuyBesideReductionCode, "a mandate reduction of "+line+" stands this generation: no "+what+" beside it")
+		proposalrow.Block(&p, coreBuyBesideReductionCode, "a mandate reduction of "+line+" stands this generation: no "+what+" beside it")
 	}
 	for _, b := range e.coreWorkingOrderBlockers(ctx, p) {
-		proposalBlock(&p, b.Code, b.Message)
+		proposalrow.Block(&p, b.Code, b.Message)
 	}
 	st.Served, st.RowKey = true, p.Key
 	for _, b := range p.Blockers {
@@ -329,7 +330,7 @@ func coreRow(policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, s
 		details = append(details, in.Name()+" holds: "+strings.Join(res.Reasons, "; "))
 	}
 	bucket := in.Bucket()
-	p := rpc.TradeProposal{Key: proposalKey(bucket, contract, action), State: rpc.TradeProposalStateGenerated, Bucket: bucket,
+	p := rpc.TradeProposal{Key: proposalrow.Key(bucket, contract, action), State: rpc.TradeProposalStateGenerated, Bucket: bucket,
 		Symbol: contract.Symbol, SecType: "STK", Action: action, Quantity: plan.Quantity, MaxQuantity: plan.Quantity, PositionQuantity: float64(held), PositionEffect: effect,
 		OrderType: rpc.OrderTypeLMT, TIF: rpc.OrderTIFDay, Contract: contract, Reason: reason, Details: details,
 		PolicyID: policy.PolicyID, PolicyVersion: policy.PolicyVersion, PolicyFingerprint: status.Fingerprint, SourceFingerprints: sources, CreatedAt: now}
@@ -493,7 +494,7 @@ func (s *Server) recordStrategyDecision(ctx context.Context, res *rpc.CoreTarget
 		if plan.Kind != core.ActionBuy {
 			action = rpc.OrderActionSell
 		}
-		row.Served, row.RowKey = true, proposalKey(in.Bucket(), coreContractParams(contract), action)
+		row.Served, row.RowKey = true, proposalrow.Key(in.Bucket(), coreContractParams(contract), action)
 	}
 	// The record follows the row the window actually serves: a month first
 	// recorded as "no buy" (the verdict read reduce, a breach stood) is

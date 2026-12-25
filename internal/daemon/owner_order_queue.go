@@ -12,6 +12,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/orderprice"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -89,7 +90,7 @@ func ownerQueueProblem(t rpc.QueuedAuthTerms) string {
 	}
 	if !o.FullPosition && (!slices.Contains([]string{"open", "increase", "reduce", "close"}, t.PositionEffect) ||
 		(t.Action == "SELL" && t.PositionQuantity <= 0) ||
-		(proposalCloseReduceEffect(t.PositionEffect) && float64(t.MaxQuantity) > math.Abs(t.PositionQuantity))) {
+		(proposalrow.CloseReduceEffect(t.PositionEffect) && float64(t.MaxQuantity) > math.Abs(t.PositionQuantity))) {
 		return "owner order would reverse or open a short position"
 	}
 	return ""

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -31,7 +32,7 @@ func TestHedgeClosePreAuthorisedSubmitsAfterTheVeto(t *testing.T) {
 	row.Exchange, row.LocalSymbol, row.TradingClass, row.Expiry = "CME", "MESZ6", "MES", "20261218"
 	prop := rig.mandateProposal(row, 4, 1, 1)
 	prop.Action, prop.Mandate.Rank, prop.Mandate.Phase = rpc.OrderActionBuy, 0, rpc.MandatePhaseHedge
-	prop.Key = proposalKey(prop.Bucket, prop.Contract, prop.Action)
+	prop.Key = proposalrow.Key(prop.Bucket, prop.Contract, prop.Action)
 	prop.PositionEffect = rpc.OrderPositionEffectReduce
 	revision := rig.install(prop)
 	rig.cycle()

@@ -18,6 +18,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/leveling"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -601,7 +602,7 @@ func automaticTransientRefusal(res rpc.TradeProposalSubmitResult, err, placeErr 
 		}
 		switch code {
 		case "proposal_refresh_failed", "order_journal_unavailable", "journal_authority_unavailable",
-			reductionOrderUnavailableCode, "protective_order_evidence_unavailable", indexFutureOutsideHoursCode:
+			proposalrow.OrderUnavailableCode, "protective_order_evidence_unavailable", indexFutureOutsideHoursCode:
 			continue
 		}
 		return false

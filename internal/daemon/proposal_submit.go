@@ -13,6 +13,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/orderprice"
 	"github.com/osauer/canary/v5/internal/daemon/proposallog"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -175,7 +176,7 @@ func (e *proposalEngine) fastPathCachedProposal(key, revision string) (rpc.Trade
 		return rpc.TradeProposal{}, []rpc.TradingBlocker{{Code: "bad_request", Message: "proposal key and revision are required"}}, true
 	}
 	e.mu.Lock()
-	snap := cloneProposalSnapshot(e.snapshot)
+	snap := proposalrow.CloneSnapshot(e.snapshot)
 	e.mu.Unlock()
 	if snap.Kind == "" || snap.Revision == "" {
 		return rpc.TradeProposal{}, nil, false
@@ -202,7 +203,7 @@ func (e *proposalEngine) fastPathCachedProposal(key, revision string) (rpc.Trade
 	if len(snap.AutoTrade.Blockers) > 0 {
 		return rpc.TradeProposal{}, snap.AutoTrade.Blockers, true
 	}
-	prop, ok := servedProposal(snap, key)
+	prop, ok := proposalrow.Served(snap, key)
 	if !ok {
 		return rpc.TradeProposal{}, []rpc.TradingBlocker{{Code: "proposal_not_found", Message: "proposal key is not present in the current snapshot"}}, true
 	}
@@ -217,7 +218,7 @@ func (e *proposalEngine) fastPathCachedProposal(key, revision string) (rpc.Trade
 		return rpc.TradeProposal{}, []rpc.TradingBlocker{{Code: "stale_revision", Message: "proposal revision is stale; refresh proposals before preview or submit"}}, true
 	}
 	if len(snap.Blockers) > 0 {
-		return prop, mergeTradingBlockers(snap.Blockers, prop.Blockers), true
+		return prop, proposalrow.MergeBlockers(snap.Blockers, prop.Blockers), true
 	}
 	return prop, prop.Blockers, true
 }
@@ -432,7 +433,7 @@ func (e *proposalEngine) duplicateProtectiveBlockers(ctx context.Context, p rpc.
 	// A sweep row nets like a reduction: an order already working (or sent
 	// and not yet acknowledged) for its exact bill and side holds it, so a
 	// buy or a redemption is never sent twice.
-	reduction := proposalIsReduction(p) || p.Bucket == rpc.TradeProposalBucketCashSweep
+	reduction := proposalrow.IsReduction(p) || p.Bucket == rpc.TradeProposalBucketCashSweep
 	if !optionExit && !reduction && (p.Bucket != "" && p.Bucket != rpc.TradeProposalBucketTrailingStop || !orderprice.IsTrail(p.OrderType)) {
 		return nil
 	}
@@ -477,7 +478,7 @@ func (e *proposalEngine) duplicateProtectiveBlockers(ctx context.Context, p rpc.
 		}
 		if proposalDuplicateOrderIsCanaryReduction(v, p) {
 			return []rpc.TradingBlocker{{
-				Code:    reductionOrderExistingCode,
+				Code:    proposalrow.OrderExistingCode,
 				Message: fmt.Sprintf("Canary's sale %s is working for this position; the trailing stop waits until it fills or is cancelled, then re-proposes for what is left", v.OrderRef),
 				Action:  fmt.Sprintf("Keep the sale, or cancel it first with `canary order cancel %s`; the stop then re-proposes.", v.OrderRef),
 			}}
@@ -697,7 +698,7 @@ func (e *proposalEngine) Ignore(p rpc.TradeProposalIgnoreParams) rpc.TradePropos
 	if snap.Revision == "" {
 		return refuse("proposal revision is stale; refresh proposals before ignoring")
 	}
-	served, ok := servedProposal(snap, key)
+	served, ok := proposalrow.Served(snap, key)
 	if ok && revision != "" && revision != served.Revision {
 		return refuse("proposal revision is stale; refresh proposals before ignoring")
 	}
@@ -742,7 +743,7 @@ func (e *proposalEngine) revalidatedProposal(ctx context.Context, key, revision 
 	if len(snap.AutoTrade.Blockers) > 0 {
 		return rpc.TradeProposal{}, snap.AutoTrade.Blockers, nil
 	}
-	prop, ok := servedProposal(snap, key)
+	prop, ok := proposalrow.Served(snap, key)
 	if !ok {
 		return rpc.TradeProposal{}, []rpc.TradingBlocker{{Code: "proposal_not_found", Message: "proposal key is not present in the current snapshot"}}, nil
 	}
@@ -750,7 +751,7 @@ func (e *proposalEngine) revalidatedProposal(ctx context.Context, key, revision 
 		return rpc.TradeProposal{}, []rpc.TradingBlocker{{Code: "stale_revision", Message: "proposal revision is stale; refresh proposals before preview or submit"}}, nil
 	}
 	if len(snap.Blockers) > 0 {
-		return prop, mergeTradingBlockers(snap.Blockers, prop.Blockers), nil
+		return prop, proposalrow.MergeBlockers(snap.Blockers, prop.Blockers), nil
 	}
 	return prop, prop.Blockers, nil
 }

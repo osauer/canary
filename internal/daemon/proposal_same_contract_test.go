@@ -13,6 +13,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -369,11 +370,11 @@ func TestSameContractImmediateSaleGoesBeforeTrailingStop(t *testing.T) {
 // Keep the automatic one: a pre-authorised row is never covered by a row
 // that needs approval.
 func TestSameContractPreAuthorisedRowIsNeverCoveredByOneNeedingApproval(t *testing.T) {
-	automatic := func(p rpc.TradeProposal) sameContractChannel {
+	automatic := func(p rpc.TradeProposal) proposalrow.Channel {
 		if p.Bucket == rpc.TradeProposalBucketBudgetReduction {
-			return sameContractAutomatic
+			return proposalrow.Automatic
 		}
-		return sameContractManual
+		return proposalrow.Manual
 	}
 
 	rows := []rpc.TradeProposal{

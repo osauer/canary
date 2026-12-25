@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/rpc"
 	positionstrategy "github.com/osauer/canary/v5/internal/strategy"
 )
@@ -50,7 +51,7 @@ func strategyCommittedLongs(groups []rpc.PositionStrategy, conID int) float64 {
 // nothing is left outside them (or the name cannot be grouped and holds a
 // sold option). Any other row is all line.
 func strategyFreeLine(pos *rpc.PositionsResult, row rpc.PositionView) (float64, *rpc.TradingBlocker) {
-	if pos == nil || row.ConID <= 0 || row.Quantity <= 0 || sameContractSecFamily(row.SecType) != "OPT" {
+	if pos == nil || row.ConID <= 0 || row.Quantity <= 0 || proposalrow.SecFamily(row.SecType) != "OPT" {
 		return row.Quantity, nil
 	}
 	symbol := normSym(row.Symbol)

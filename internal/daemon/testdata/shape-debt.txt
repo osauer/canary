@@ -136,6 +136,11 @@ proposallog -> corestore 1
 proposallog -> orderbook 1
 proposallog -> policyfiles 1
 proposallog -> stateio 1
+proposalrow -> marketevents 1
+proposalrow -> orderbook 1
+proposalrow -> orderprice 1
+proposalrow -> policyfiles 1
+proposalrow -> stateio 1
 quotes -> dailybars 1
 quotes -> ibkrpoll 1
 quotes -> pkg/ibkr 1
@@ -189,7 +194,7 @@ lending_market.go 176
 nudges.go 467
 opportunity_engine.go 409
 opportunity_policy_manager.go 155
-option_exit_evidence.go 432
+option_exit_evidence.go 406
 option_exit_units.go 374
 order_lifecycle.go 302
 order_place_trading.go 164
@@ -204,13 +209,11 @@ platform_settings.go 264
 portfolio_plan.go 220
 proposal_automatic.go 369
 proposal_automatic_submit.go 229
-proposal_budget.go 999
-proposal_generate.go 857
+proposal_budget.go 983
+proposal_generate.go 667
 proposal_queue.go 557
 proposal_queue_executor.go 159
-proposal_safety_clone.go 425
-proposal_same_contract.go 313
-proposal_snapshot_state.go 345
+proposal_safety_clone.go 324
 proposal_strategy_legs.go 169
 protection_coverage.go 335
 protection_policy_manager.go 172
@@ -349,7 +352,7 @@ SymbolStateV3 in earnings/cache.go 1
 UpgradeRequiredError in corestore/types.go 1
 
 [total]
-lines that need nothing of Server 33425
+lines that need nothing of Server 32488
 methods of Server and functions that take it 1729
 
 [lock]

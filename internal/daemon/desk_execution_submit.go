@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/core"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -393,7 +394,7 @@ func (s *Server) deskExecutionStrategyNotReady(ctx context.Context, key, revisio
 	if engine == nil {
 		return nil
 	}
-	prop, ok := servedProposal(engine.snapshotForRead(false, false), key)
+	prop, ok := proposalrow.Served(engine.snapshotForRead(false, false), key)
 	if !ok || deskExecutionStrategyEpisode(prop) == "" {
 		return nil
 	}
@@ -512,7 +513,7 @@ func (s *Server) deskExecutionRegisterChanged(authority deskAuthorityRecord, key
 	if s == nil || s.engines.tradeProposals == nil {
 		return nil
 	}
-	prop, ok := servedProposal(s.engines.tradeProposals.snapshotForRead(false, false), key)
+	prop, ok := proposalrow.Served(s.engines.tradeProposals.snapshotForRead(false, false), key)
 	if !ok {
 		return nil
 	}
@@ -525,7 +526,7 @@ func (s *Server) deskExecutionOwnerReview(key string) *rpc.TradingBlocker {
 	if s == nil || s.engines.tradeProposals == nil {
 		return nil
 	}
-	prop, ok := servedProposal(s.engines.tradeProposals.snapshotForRead(false, false), key)
+	prop, ok := proposalrow.Served(s.engines.tradeProposals.snapshotForRead(false, false), key)
 	if !ok {
 		return nil
 	}

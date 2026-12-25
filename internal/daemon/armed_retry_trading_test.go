@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -241,7 +242,7 @@ func TestArmedRetryChangedHoldingCannotDuplicateWorkingOrUncertainSale(t *testin
 			if len(sends) != 1 || after.PreviewTokenID != "" || !after.SubmittingAt.IsZero() {
 				t.Fatalf("new revision duplicated the unsettled first order: sends=%d record=%+v", len(sends), after)
 			}
-			if !strings.Contains(after.Reason, reductionOrderExistingCode) && after.HoldReason != automaticHoldHandOrder {
+			if !strings.Contains(after.Reason, proposalrow.OrderExistingCode) && after.HoldReason != automaticHoldHandOrder {
 				t.Fatalf("test did not reach the broker/journal duplicate fence: %+v", after)
 			}
 			rig.advance(time.Hour)

@@ -16,6 +16,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -246,7 +247,7 @@ func (e *proposalEngine) unitExitProposals(ctx context.Context, in proposalBookI
 		e.optionUnitQuotes(ctx, x, in.now, book.evidence.Closed)
 		x.quoteBlockers()
 		x.contract = rpc.ContractParams{Symbol: unit.underlying, SecType: "BAG", Exchange: "SMART", Currency: nonEmptyString(x.currency, "USD"), LocalSymbol: unit.id}
-		key := proposalKey(rpc.TradeProposalBucketStrategyExit, x.contract, rpc.OrderActionSell)
+		key := proposalrow.Key(rpc.TradeProposalBucketStrategyExit, x.contract, rpc.OrderActionSell)
 		if len(x.blockers) == 0 {
 			x.decide(e.unitHighWater(key))
 		}
@@ -254,8 +255,8 @@ func (e *proposalEngine) unitExitProposals(ctx context.Context, in proposalBookI
 		if !ok {
 			continue
 		}
-		setOptionExitReadiness(&p, book.evidence.Closed)
-		applyMarketEventFlagsToProposal(&p, in.marketEvents)
+		proposalrow.SetOptionExitReadiness(&p, book.evidence.Closed)
+		proposalrow.ApplyMarketEvents(&p, in.marketEvents)
 		if !e.isIgnored(in.scope, p.Key) {
 			out = append(out, p)
 		}

@@ -10,6 +10,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/proposallog"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
 )
@@ -74,7 +75,7 @@ func (e *proposalEngine) RequestStop(ctx context.Context, p rpc.TradeProposalReq
 	// An explicit request for this position's stop outranks a prior advisory
 	// dismissal. The clear is persisted so a restart does not resurrect it;
 	// when persistence fails the request fails closed, mirroring Ignore.
-	key := proposalKey(rpc.TradeProposalBucketTrailingStop, orderbook.HeldContract(row, orderbook.WireSecType(row.SecType)), orderbook.CloseAction(row.Quantity))
+	key := proposalrow.Key(rpc.TradeProposalBucketTrailingStop, orderbook.HeldContract(row, orderbook.WireSecType(row.SecType)), orderbook.CloseAction(row.Quantity))
 	scope := e.currentScope()
 	if brokerScopeConcrete(scope) && e.isIgnored(scope, key) {
 		ev := proposallog.Event{At: now, Type: "unignored", Key: key, AccountID: scope.Account, AccountMode: scope.Mode, Reason: "stop_requested", Message: "advisory ignore cleared by explicit stop request"}
@@ -101,7 +102,7 @@ func (e *proposalEngine) RequestStop(ctx context.Context, p rpc.TradeProposalReq
 		}
 		out.ProposalKey = prop.Key
 		out.Proposal = &prop
-		out.Blockers = mergeTradingBlockers(snap.Blockers, prop.Blockers)
+		out.Blockers = proposalrow.MergeBlockers(snap.Blockers, prop.Blockers)
 		out.Accepted = len(out.Blockers) == 0
 		if out.Accepted {
 			out.Message = "trailing-stop proposal generated; preview and submit remain gated"

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -108,7 +109,7 @@ func TestLegacyProposalUpgradePreservesWindowVetoAndConsumedSubmission(t *testin
 			broker.install(rig.server)
 			policy, status := rig.server.policies.protectionPolicies.Active()
 			prop := rig.stopProposal()
-			legacy := proposalRevision(status.Fingerprint, rpc.TradeProposalSourceFingerprints{}, rig.scope, []rpc.TradeProposal{prop})
+			legacy := proposalrow.ListRevision(status.Fingerprint, rpc.TradeProposalSourceFingerprints{}, rig.scope, []rpc.TradeProposal{prop})
 			prop.Revision = legacy
 			snap := rpc.TradeProposalSnapshot{Kind: rpc.TradeProposalSnapshotKind, SchemaVersion: rpc.TradeProposalSnapshotSchemaVersion, AsOf: rig.now, Revision: legacy, AccountID: rig.scope.Account, AccountMode: rig.scope.Mode, PolicyID: policy.PolicyID, PolicyVersion: policy.PolicyVersion, PolicyFingerprint: status.Fingerprint, PolicyStatus: status, Proposals: []rpc.TradeProposal{prop}}
 			if err := rig.engine.installSnapshot(snap, false); err != nil {

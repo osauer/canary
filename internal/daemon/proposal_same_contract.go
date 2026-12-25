@@ -4,18 +4,15 @@
 package daemon
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
-	"github.com/osauer/canary/v5/internal/daemon/orderprice"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
-	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -46,383 +43,27 @@ import (
 // block until that order fills or is cancelled, and then recompute from the
 // new position. A stock trailing stop waits only for a sale Canary proposed.
 
-// Blocker codes of the merge and of the reduction netting. Option exits and
-// stock trails keep their own netting codes.
-const (
-	coveredByProposalCode         = "covered_by_proposal"
-	reductionOrderExistingCode    = "existing_reduction_order"
-	reductionOrderUnknownCode     = "reduction_order_identity_unknown"
-	reductionOrderUnavailableCode = "reduction_order_evidence_unavailable"
-	reductionIntentExistingCode   = "existing_reduction_intent"
-)
-
-// sameContractChannel is how the merge treats a row.
-type sameContractChannel int
-
-const (
-	// sameContractManual rows wait for the owner's approval.
-	sameContractManual sameContractChannel = iota
-	// sameContractAutomatic rows Canary will still place itself: the bucket
-	// is pre-authorised, the automatic store runs, and the row's record for
-	// its revision is absent (the next cycle creates it), waiting or
-	// submitting.
-	sameContractAutomatic
-	// sameContractExcluded rows are pre-authorised but will not be placed:
-	// their record for this revision has ended (vetoed, failed, superseded or
-	// submitted) or no automatic store runs. The owner's surfaces hide every
-	// pre-authorised row from approval, so such a row neither covers another
-	// row, which would strand it, nor is covered; it stays as generated.
-	sameContractExcluded
-)
-
-// sameContractSide names one exact contract and order side: the merge groups
-// by it, and a live-intent guard shares it. A positive contract id is the
-// exact identity for any security type; without one, the identity fields
-// proposalKey hashes stand in.
-func sameContractSide(p rpc.TradeProposal) string {
-	action := strings.ToUpper(strings.TrimSpace(p.Action))
-	if action != rpc.OrderActionBuy && action != rpc.OrderActionSell {
-		return ""
-	}
-	c := p.Contract
-	if c.ConID > 0 {
-		return "CONID:" + strconv.Itoa(c.ConID) + "|" + action
-	}
-	symbol := strings.ToUpper(strings.TrimSpace(nonEmptyString(c.Symbol, p.Symbol)))
-	if symbol == "" {
-		return ""
-	}
-	return strings.Join([]string{symbol, sameContractSecFamily(nonEmptyString(c.SecType, p.SecType)),
-		strings.ToUpper(c.LocalSymbol), strings.ToUpper(c.TradingClass), c.Expiry, strings.ToUpper(c.Right),
-		fmt.Sprintf("%.4f", c.Strike), strings.ToUpper(nonEmptyString(c.Currency, "USD")), action}, "|")
-}
-
-// sameContractSecFamily folds the position and wire spellings of one
-// security type together: an ETF or a STOCK row trades as STK.
-func sameContractSecFamily(secType string) string {
-	switch s := strings.ToUpper(strings.TrimSpace(secType)); s {
-	case "OPT", "OPTION":
-		return "OPT"
-	case "STK", "STOCK", "ETF":
-		return "STK"
-	default:
-		return s
-	}
-}
-
-// sameContractMergeable reports a row that takes part in the merge: an
-// unblocked, non-shadow, single-contract order. Reviews, multi-leg units,
-// blocked rows and a held mandate row (nobody may send it until a verdict
-// confirms it, so it must not stand for another row) stay as they are. Rule
-// 12's trim of index protection passes here and joins only as the carrier of
-// its group (hedgeTrimCarries).
-func sameContractMergeable(p rpc.TradeProposal) bool {
-	if p.State != rpc.TradeProposalStateGenerated || len(p.Blockers) > 0 || p.Shadow || p.Unit != nil || p.Quantity <= 0 {
-		return false
-	}
-	if p.Mandate != nil && p.Mandate.Held {
-		return false
-	}
-	// A strategy row served for the owner's review (the entry holds; the
-	// sale to zero its frozen month wants) is the owner's alone: it must
-	// not stand for a forced reduction of the line, which the mandate may
-	// send on its own, or the de-risking would wait on a human.
-	if p.Core != nil && p.Core.OwnerReview {
-		return false
-	}
-	if p.Bucket == rpc.TradeProposalBucketOptionExitReview || p.Bucket == rpc.TradeProposalBucketStrategyExit ||
-		p.OptionExit != nil && p.OptionExit.Kind == "review" {
-		return false
-	}
-	return sameContractSide(p) != ""
-}
-
-// hedgeTrimCarries reports whether rule 12's trim of index protection joins
-// the rows grouped for its contract and side, as the row that carries them.
-//
-// The trim stays its own card beside a row that asks to sell more of the line
-// than the trim's own order. An exit row on the same put (a loss exit once
-// the put measures as directional) is for the whole line, so it would cover
-// the trim and leave the owner one choice, selling every put, where the trim
-// keeps the band's share; working orders still net the two at dispatch.
-//
-// That reason does not reach a row asking for no more than the trim does:
-// approving either sells the same contracts, and two cards offered one sale
-// twice (the budget governor and the trim each offered the same sale of one
-// put). So the trim joins when the group holds an immediate sale
-// and none of them is larger than the trim's order. It then carries the
-// group whatever the precedence, an exit of its own size included: the card
-// left is the trim, sized at the larger requirement, and the trim's bucket is
-// outside the pre-authorised vocabulary, so the fold can never make a sale of
-// protection automatic.
-//
-// It stays out, as before, beside a row Canary places itself (no sale of a
-// hedge-listed put is one, automaticBucket; were one ever, the fold would
-// neither cover an automatic order nor lend the trim to it) and beside a
-// trailing stop alone.
-func hedgeTrimCarries(proposals []rpc.TradeProposal, channels []sameContractChannel, rows []int, trim int) bool {
-	if channels[trim] != sameContractManual {
-		return false
-	}
-	sale := false
-	for _, i := range rows {
-		if channels[i] != sameContractManual || hedgeTrimProposal(proposals[i]) {
-			return false
-		}
-		if sameContractStanding(proposals[i]) {
-			continue
-		}
-		if proposals[i].Quantity > proposals[trim].Quantity {
-			return false
-		}
-		sale = true
-	}
-	return sale
-}
-
-// sameContractStanding reports a standing conditional order (a trailing
-// stop), as against an immediate sale.
-func sameContractStanding(p rpc.TradeProposal) bool {
-	return orderprice.IsTrail(p.OrderType)
-}
-
-// sameContractPrecedence breaks a tie between immediate rows of one size.
-// Their orders are then identical, a DAY patient limit for the same
-// quantity. The Rulebook's exits lead because they carry the exact-contract
-// quote requirement and re-check their economics at preview; the issuer trim,
-// the budget governor, the mandate's forced reduction and theta hygiene
-// follow.
-func sameContractPrecedence(p rpc.TradeProposal) int {
-	switch p.Bucket {
-	case rpc.TradeProposalBucketOptionLossExit:
-		return 0
-	case rpc.TradeProposalBucketOptionExpiryClose:
-		return 1
-	case rpc.TradeProposalBucketTrailingStop:
-		return 2
-	case rpc.TradeProposalBucketRiskReduction:
-		return 3
-	case rpc.TradeProposalBucketBudgetReduction:
-		return 4
-	case rpc.TradeProposalBucketMandateReduction:
-		return 5
-	case rpc.TradeProposalBucketThetaHygiene:
-		return 6
-	default:
-		return 7
-	}
-}
-
-// compareSameContract orders rows for primacy: an immediate sale before a
-// standing stop, then the larger quantity, then precedence, then key.
-func compareSameContract(a, b rpc.TradeProposal) int {
-	if sa, sb := sameContractStanding(a), sameContractStanding(b); sa != sb {
-		if sa {
-			return 1
-		}
-		return -1
-	}
-	if c := cmp.Compare(b.Quantity, a.Quantity); c != 0 {
-		return c
-	}
-	if c := cmp.Compare(sameContractPrecedence(a), sameContractPrecedence(b)); c != 0 {
-		return c
-	}
-	return strings.Compare(a.Key, b.Key)
-}
-
-// sameContractMeets reports whether primary's order meets row's
-// requirement: an immediate sale meets any stop and any sale no larger than
-// itself. A stop meets nothing, being conditional.
-func sameContractMeets(primary, row rpc.TradeProposal) bool {
-	if sameContractStanding(primary) {
-		return false
-	}
-	return sameContractStanding(row) || primary.Quantity >= row.Quantity
-}
-
-func sameContractBest(proposals []rpc.TradeProposal, rows []int) int {
-	if len(rows) == 0 {
-		return -1
-	}
-	return slices.MinFunc(rows, func(a, b int) int { return compareSameContract(proposals[a], proposals[b]) })
-}
-
-// sameContractStopFirst reports a stop that must stay live beside primary
-// while the drawdown brake is latched: the latch places a pre-authorised
-// stop at once, and a mandate reduction waits its full veto window, so
-// covering the stop would delay it by that window. The stop goes first;
-// netting then holds the sale behind it.
-func sameContractStopFirst(latched bool, primary, row rpc.TradeProposal) bool {
-	return latched && primary.Bucket == rpc.TradeProposalBucketMandateReduction && sameContractStanding(row)
-}
-
-// mergeSameContractProposalsLatched is the merge with the drawdown brake's
-// latch known (sameContractStopFirst).
-func mergeSameContractProposalsLatched(proposals []rpc.TradeProposal, channel func(rpc.TradeProposal) sameContractChannel, latched bool) {
-	if channel == nil {
-		channel = func(rpc.TradeProposal) sameContractChannel { return sameContractManual }
-	}
-	channels := make([]sameContractChannel, len(proposals))
-	groups := map[string][]int{}
-	var order []string
-	var trims []int
-	for i, p := range proposals {
-		if !sameContractMergeable(p) {
-			continue
-		}
-		if channels[i] = channel(p); channels[i] == sameContractExcluded {
-			continue
-		}
-		if hedgeTrimProposal(p) {
-			trims = append(trims, i)
-			continue
-		}
-		key := sameContractSide(p)
-		if _, seen := groups[key]; !seen {
-			order = append(order, key)
-		}
-		groups[key] = append(groups[key], i)
-	}
-	// carrier names the trim that leads its group (hedgeTrimCarries).
-	carrier := map[string]int{}
-	for _, t := range trims {
-		key := sameContractSide(proposals[t])
-		if hedgeTrimCarries(proposals, channels, groups[key], t) {
-			groups[key] = append(groups[key], t)
-			carrier[key] = t
-		}
-	}
-	for _, key := range order {
-		rows := groups[key]
-		if len(rows) < 2 {
-			continue
-		}
-		var auto, manual []int
-		for _, i := range rows {
-			if channels[i] == sameContractAutomatic {
-				auto = append(auto, i)
-			} else {
-				manual = append(manual, i)
-			}
-		}
-		a := sameContractBest(proposals, auto)
-		if a >= 0 {
-			for _, i := range auto {
-				if i != a && !sameContractStopFirst(latched, proposals[a], proposals[i]) {
-					coverSameContract(&proposals[a], &proposals[i])
-				}
-			}
-			manual = slices.DeleteFunc(manual, func(i int) bool {
-				if !sameContractMeets(proposals[a], proposals[i]) {
-					return false
-				}
-				coverSameContract(&proposals[a], &proposals[i])
-				return true
-			})
-		}
-		m := sameContractBest(proposals, manual)
-		if m < 0 {
-			continue
-		}
-		if t, ok := carrier[key]; ok {
-			m = t
-		}
-		for _, i := range manual {
-			if i != m {
-				// An unapproved sale must not suppress stock protection. Keep
-				// both choices; actual working orders and unconfirmed sends
-				// still fence dispatch.
-				if !sameContractStanding(proposals[m]) && sameContractStanding(proposals[i]) &&
-					sameContractSecFamily(nonEmptyString(proposals[i].Contract.SecType, proposals[i].SecType)) == "STK" {
-					continue
-				}
-				coverSameContract(&proposals[m], &proposals[i])
-			}
-		}
-		if a >= 0 {
-			// The pre-authorised row stays live beside the one that needs
-			// approval; its reason shows here, and netting orders the two.
-			proposals[m].Covers = append(proposals[m].Covers, sameContractCoverage(proposals[a], true))
-		}
-	}
-}
-
-func sameContractCoverage(p rpc.TradeProposal, automatic bool) rpc.TradeProposalCoverage {
-	return rpc.TradeProposalCoverage{Bucket: p.Bucket, Key: p.Key, Quantity: p.Quantity, OrderType: p.OrderType, Reason: p.Reason, Automatic: automatic}
-}
-
-// coverSameContract records that primary stands for covered: covered's
-// reason moves onto primary, and covered blocks, so it can be neither
-// approved nor placed automatically while primary is proposed.
-func coverSameContract(primary, covered *rpc.TradeProposal) {
-	primary.Covers = append(primary.Covers, sameContractCoverage(*covered, false))
-	covered.CoveredBy = primary.Key
-	sale := fmt.Sprintf("%s %d", strings.ToLower(primary.Action), primary.Quantity)
-	blocker := rpc.TradingBlocker{
-		Code:    coveredByProposalCode,
-		Message: fmt.Sprintf("covered by %s: %s asks to %s now, which meets this rule too", primary.Key, sameContractRule(*primary), sale),
-		Action:  "Review the covering proposal. This row recomputes once its order fills or is cancelled.",
-	}
-	if sameContractStanding(*covered) && !sameContractStanding(*primary) {
-		blocker.Message = fmt.Sprintf("covered by %s: %s asks to %s now; the sale goes first, and this trailing stop re-proposes for what is left once it fills or is cancelled", primary.Key, sameContractRule(*primary), sale)
-	}
-	covered.State = rpc.TradeProposalStateBlocked
-	covered.Blockers = appendTradingBlockerOnce(covered.Blockers, blocker)
-	if covered.OptionExit != nil {
-		setOptionExitReadiness(covered, false)
-	}
-}
-
-// sameContractRule names a row's rule in plain words for a blocker message.
-func sameContractRule(p rpc.TradeProposal) string {
-	switch p.Bucket {
-	case rpc.TradeProposalBucketOptionLossExit:
-		return "the loss exit"
-	case rpc.TradeProposalBucketOptionExpiryClose:
-		return "the expiry close"
-	case rpc.TradeProposalBucketTrailingStop:
-		if p.OptionExit != nil && p.OptionExit.Kind == risk.OptionExitActionProfitTake {
-			return "the profit take"
-		}
-		return "the trailing stop"
-	case rpc.TradeProposalBucketRiskReduction:
-		if hedgeTrimProposal(p) {
-			return "the protection trim"
-		}
-		return "the issuer trim"
-	case rpc.TradeProposalBucketBudgetReduction:
-		return "the budget governor"
-	case rpc.TradeProposalBucketMandateReduction:
-		return "the mandate reduction"
-	case rpc.TradeProposalBucketThetaHygiene:
-		return "theta hygiene"
-	default:
-		return strings.ReplaceAll(p.Bucket, "_", " ")
-	}
-}
-
 // sameContractChannels classifies rows for the merge with the same policy
 // test decorateAutomatic serves, plus each row's automatic record for its
 // revision, so the merge never relies on an automatic submission that has
 // already ended.
-func (e *proposalEngine) sameContractChannels() func(rpc.TradeProposal) sameContractChannel {
+func (e *proposalEngine) sameContractChannels() func(rpc.TradeProposal) proposalrow.Channel {
 	policy, ok := e.automaticPolicy()
 	if !ok || len(policy.Authority.PreAuthorised) == 0 && len(policy.Cash.PreAuthorised) == 0 {
-		return func(rpc.TradeProposal) sameContractChannel { return sameContractManual }
+		return func(rpc.TradeProposal) proposalrow.Channel { return proposalrow.Manual }
 	}
 	attached := e.automatic.attached()
-	return func(p rpc.TradeProposal) sameContractChannel {
+	return func(p rpc.TradeProposal) proposalrow.Channel {
 		if !policy.PreAuthorises(e.automaticBucket(p)) {
-			return sameContractManual
+			return proposalrow.Manual
 		}
 		if !attached {
-			return sameContractExcluded
+			return proposalrow.Excluded
 		}
 		if rec, found := e.automatic.served(p); found && !rec.waiting() && rec.State != rpc.TradeProposalAutomaticSubmitting {
-			return sameContractExcluded
+			return proposalrow.Excluded
 		}
-		return sameContractAutomatic
+		return proposalrow.Automatic
 	}
 }
 
@@ -433,7 +74,7 @@ func (e *proposalEngine) mergeSameContract(proposals []rpc.TradeProposal) {
 	channel := e.sameContractChannels()
 	automatic := map[string]bool{}
 	for _, p := range proposals {
-		if channel(p) == sameContractAutomatic {
+		if channel(p) == proposalrow.Automatic {
 			automatic[p.Key] = true
 		}
 	}
@@ -442,7 +83,7 @@ func (e *proposalEngine) mergeSameContract(proposals []rpc.TradeProposal) {
 		scope := e.currentScope()
 		latched = brokerScopeConcrete(scope) && e.automaticLatched(scope)
 	}
-	mergeSameContractProposalsLatched(proposals, channel, latched)
+	proposalrow.MergeSameContract(proposals, channel, latched)
 	e.mu.Lock()
 	e.mergedAutomatic = automatic
 	e.mu.Unlock()
@@ -462,23 +103,10 @@ func (e *proposalEngine) kickIfCoverageStale(proposals []rpc.TradeProposal) {
 	merged := e.mergedAutomatic
 	e.mu.Unlock()
 	for _, p := range proposals {
-		if (channel(p) == sameContractAutomatic) != merged[p.Key] {
+		if (channel(p) == proposalrow.Automatic) != merged[p.Key] {
 			e.Kick()
 			return
 		}
-	}
-}
-
-// proposalIsReduction reports the rows that sell (or buy back) now without an
-// exit's own netting: theta hygiene, the issuer trim, the budget governor and
-// the mandate's forced reduction.
-func proposalIsReduction(p rpc.TradeProposal) bool {
-	switch p.Bucket {
-	case rpc.TradeProposalBucketThetaHygiene, rpc.TradeProposalBucketRiskReduction, rpc.TradeProposalBucketBudgetReduction,
-		rpc.TradeProposalBucketMandateReduction:
-		return p.Unit == nil
-	default:
-		return false
 	}
 }
 
@@ -495,11 +123,11 @@ func (e *proposalEngine) reductionOrderBlockers(ctx context.Context, p rpc.Trade
 		return []rpc.TradingBlocker{{Code: code, Message: message, Action: "Refresh and retry once complete, current broker open-order evidence is available."}}
 	}
 	if p.Contract.ConID <= 0 {
-		return block(reductionOrderUnavailableCode, "the row has no exact contract id, so an order already working for this contract cannot be ruled out")
+		return block(proposalrow.OrderUnavailableCode, "the row has no exact contract id, so an order already working for this contract cannot be ruled out")
 	}
 	snapshot, scope, err := e.server.brokerOpenOrderInventory(ctx, forceCurrent)
 	if err != nil {
-		return block(reductionOrderUnavailableCode, "complete, current open-order inventory from every client is unavailable, so an order already working for this contract cannot be ruled out")
+		return block(proposalrow.OrderUnavailableCode, "complete, current open-order inventory from every client is unavailable, so an order already working for this contract cannot be ruled out")
 	}
 	order, found, unknown := sameContractWorkingOrder(snapshot, scope, p)
 	switch {
@@ -512,19 +140,19 @@ func (e *proposalEngine) reductionOrderBlockers(ctx context.Context, p rpc.Trade
 			message += ". The working order: " + note
 		}
 		return []rpc.TradingBlocker{{
-			Code: reductionOrderExistingCode, Message: message,
+			Code: proposalrow.OrderExistingCode, Message: message,
 			Action: "Keep the working order, or cancel it at the broker first; this row then recomputes.",
 		}}
 	case unknown:
-		return block(reductionOrderUnknownCode, "a working order may be for this contract but carries no exact contract id")
+		return block(proposalrow.OrderUnknownCode, "a working order may be for this contract but carries no exact contract id")
 	}
 	staged, ok, err := e.sameContractUnacknowledgedOrder(p, scope)
 	switch {
 	case err != nil:
-		return block(reductionOrderUnavailableCode, "Canary's own order journal is unreadable, so an order it sent a moment ago for this contract cannot be ruled out")
+		return block(proposalrow.OrderUnavailableCode, "Canary's own order journal is unreadable, so an order it sent a moment ago for this contract cannot be ruled out")
 	case ok:
 		return []rpc.TradingBlocker{{
-			Code: reductionOrderExistingCode,
+			Code: proposalrow.OrderExistingCode,
 			Message: fmt.Sprintf("Canary sent an order to %s %s of this contract that the broker has not confirmed yet; this row waits until it fills or is cancelled, then recomputes from the new position",
 				strings.ToLower(p.Action), strconv.FormatFloat(orderbook.Remaining(staged), 'f', -1, 64)),
 			Action: "Wait for the broker's answer on that order; this row then recomputes.",
@@ -568,7 +196,7 @@ func (e *proposalEngine) sameContractUnacknowledgedOrder(p rpc.TradeProposal, sc
 func (e *proposalEngine) queuedLiveKeys(proposals []rpc.TradeProposal) map[string]bool {
 	out := map[string]bool{}
 	for _, p := range proposals {
-		if _, ok := e.queuedLiveIntentFor(sameContractSide(p)); ok {
+		if _, ok := e.queuedLiveIntentFor(proposalrow.ContractSide(p)); ok {
 			out[p.Key] = true
 		}
 	}
@@ -582,7 +210,7 @@ func (e *proposalEngine) queuedLiveKeys(proposals []rpc.TradeProposal) map[strin
 // security type, so an order listed without one still counts. unknown
 // reports a working order without a contract id that could be p's contract.
 func sameContractWorkingOrder(snapshot ibkrlib.OpenOrderSnapshot, scope stateio.BrokerScope, p rpc.TradeProposal) (match ibkrlib.OrderLifecycleEvent, found, unknown bool) {
-	family := sameContractSecFamily(nonEmptyString(p.Contract.SecType, p.SecType))
+	family := proposalrow.SecFamily(nonEmptyString(p.Contract.SecType, p.SecType))
 	for _, order := range snapshot.Orders {
 		if !orderbook.BrokerOrderWorking(order) || !strings.EqualFold(order.Action, p.Action) {
 			continue
@@ -596,7 +224,7 @@ func sameContractWorkingOrder(snapshot ibkrlib.OpenOrderSnapshot, scope stateio.
 			}
 			continue
 		}
-		if (strings.TrimSpace(order.SecType) == "" || sameContractSecFamily(order.SecType) == family) && optionExitSnapshotContractCouldMatch(order, p.Contract) {
+		if (strings.TrimSpace(order.SecType) == "" || proposalrow.SecFamily(order.SecType) == family) && optionExitSnapshotContractCouldMatch(order, p.Contract) {
 			unknown = true
 		}
 	}
@@ -633,7 +261,7 @@ func (e *proposalEngine) liveIntentFor(contractSide string) (string, bool) {
 // the submit gates refuse the own key too unless the caller is the executor
 // sending that record (queuedIntentGateBlockers).
 func (e *proposalEngine) liveIntentBlockers(p rpc.TradeProposal) []rpc.TradingBlocker {
-	side := sameContractSide(p)
+	side := proposalrow.ContractSide(p)
 	if side == "" {
 		return nil
 	}
@@ -642,7 +270,7 @@ func (e *proposalEngine) liveIntentBlockers(p rpc.TradeProposal) []rpc.TradingBl
 		return nil
 	}
 	return []rpc.TradingBlocker{{
-		Code:    reductionIntentExistingCode,
+		Code:    proposalrow.IntentExistingCode,
 		Message: fmt.Sprintf("an authorised order for this contract (%s) waits to be placed; this row waits until it is placed and has filled or been cancelled", key),
 		Action:  "Keep the authorised order, or withdraw it first; this row then recomputes.",
 	}}
@@ -655,11 +283,4 @@ func (e *proposalEngine) liveIntentBlockers(p rpc.TradeProposal) []rpc.TradingBl
 func proposalDuplicateOrderIsCanaryReduction(v rpc.OrderView, p rpc.TradeProposal) bool {
 	return v.Open && strings.EqualFold(v.Action, p.Action) && strings.EqualFold(v.Source, proposalOrderSource) &&
 		!protectionCoverageOrderIsStopLike(v) && orderViewMatchesProposalContract(v, p) && orderbook.Remaining(v) > 0
-}
-
-func proposalBlockWith(p *rpc.TradeProposal, blockers []rpc.TradingBlocker) {
-	for _, b := range blockers {
-		p.State = rpc.TradeProposalStateBlocked
-		p.Blockers = appendTradingBlockerOnce(p.Blockers, b)
-	}
 }

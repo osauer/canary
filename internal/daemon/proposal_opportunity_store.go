@@ -10,6 +10,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/proposallog"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 )
 
@@ -61,7 +62,7 @@ func (e *proposalEngine) bindCore(ctx context.Context, core *corestore.Store) er
 	e.mu.Lock()
 	if snap.Kind != "" {
 		snap.LoadedFromState = true
-		e.snapshot = cloneProposalSnapshot(snap)
+		e.snapshot = proposalrow.CloneSnapshot(snap)
 	}
 	e.ignored = ignored
 	e.mu.Unlock()

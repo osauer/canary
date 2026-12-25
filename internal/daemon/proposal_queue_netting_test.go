@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -31,7 +32,7 @@ func armQueuedFor(t *testing.T, rig *automaticTestRig, row rpc.TradeProposal, st
 	}
 	e.queued.records["q-synthetic"] = &queuedAuthRecord{
 		Terms:        rpc.QueuedAuthTerms{QueueID: "q-synthetic", Key: row.Key, Bucket: row.Bucket, AccountID: rig.scope.Account, AccountMode: rig.scope.Mode},
-		ContractSide: sameContractSide(row), State: state,
+		ContractSide: proposalrow.ContractSide(row), State: state,
 	}
 }
 
@@ -39,7 +40,7 @@ func TestQueuedIntentKeepsThePreAuthorisedSchedulerOffItsContract(t *testing.T) 
 	rig := newAutomaticTestRig(t, `pre_authorised = ["budget_reduction", "trailing_stop"]`)
 	budget := rig.thetaProposal()
 	budget.Bucket = rpc.TradeProposalBucketBudgetReduction
-	budget.Key = proposalKey(budget.Bucket, budget.Contract, budget.Action)
+	budget.Key = proposalrow.Key(budget.Bucket, budget.Contract, budget.Action)
 	stop := rig.stopProposal()
 
 	// Without a queue both rows get a pending record.

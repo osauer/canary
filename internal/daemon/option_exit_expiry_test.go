@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -253,8 +254,8 @@ func TestOptionExitSingleLegHighWaterCarriesAcrossRefreshes(t *testing.T) {
 	}
 	// The take shares the trail's key but is another order: a review of the
 	// trail can never resolve to the take.
-	if proposalRevision(rpc.Fingerprint{}, rpc.TradeProposalSourceFingerprints{}, stateio.BrokerScope{}, []rpc.TradeProposal{trail}) ==
-		proposalRevision(rpc.Fingerprint{}, rpc.TradeProposalSourceFingerprints{}, stateio.BrokerScope{}, []rpc.TradeProposal{take}) {
+	if proposalrow.ListRevision(rpc.Fingerprint{}, rpc.TradeProposalSourceFingerprints{}, stateio.BrokerScope{}, []rpc.TradeProposal{trail}) ==
+		proposalrow.ListRevision(rpc.Fingerprint{}, rpc.TradeProposalSourceFingerprints{}, stateio.BrokerScope{}, []rpc.TradeProposal{take}) {
 		t.Fatal("trail and take share a revision")
 	}
 	preview = approvedOptionExitPreview(take, now)

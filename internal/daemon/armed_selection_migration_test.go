@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -19,9 +20,9 @@ func armedSelectionLegacyRecord(t *testing.T, rig *automaticTestRig, state strin
 	sources := armedSelectionSources(book)
 	// The pre-upgrade identity binds only size/effect/session and semantic
 	// portfolio buckets; deliberately do not call the revised term builder.
-	legacy := newProposalRevisionProjection(status.EffectiveFingerprint, sources, rig.scope)
+	legacy := proposalrow.NewRevisionBasis(status.EffectiveFingerprint, sources, rig.scope)
 	legacy.Row = []string{p.Key + ":" + strconv.Itoa(p.Quantity) + ":" + p.PositionEffect, "mandate-session:" + p.Mandate.Session}
-	p.Revision = legacy.hash()
+	p.Revision = legacy.Hash()
 	snap := rpc.TradeProposalSnapshot{Kind: rpc.TradeProposalSnapshotKind, SchemaVersion: rpc.TradeProposalSnapshotSchemaVersion, AsOf: rig.now,
 		Revision: p.Revision, EffectiveRevision: p.Revision, AccountID: rig.scope.Account, AccountMode: rig.scope.Mode,
 		PolicyID: policy.PolicyID, PolicyVersion: policy.PolicyVersion, PolicyFingerprint: status.Fingerprint, EffectivePolicyFingerprint: status.EffectiveFingerprint,

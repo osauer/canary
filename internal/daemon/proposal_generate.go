@@ -16,10 +16,10 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/dailybars"
 	"github.com/osauer/canary/v5/internal/daemon/holdings"
-	"github.com/osauer/canary/v5/internal/daemon/marketevents"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/orderprice"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -29,12 +29,12 @@ import (
 
 // generateBookWithStrategies is generateBook with a seventh value: every
 // other register entry's row status, by id (core_rebalance.go).
-func (e *proposalEngine) generateBookWithStrategies(ctx context.Context, policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, acct *rpc.AccountResult, pos *rpc.PositionsResult, sources rpc.TradeProposalSourceFingerprints, marketEvents *rpc.MarketEventsResult, scope stateio.BrokerScope, now time.Time) ([]rpc.TradeProposal, []thetaSuppression, []rpc.OptionHedge, *rpc.TradeProposalBudgetStatus, *rpc.TradeProposalMandateStatus, *rpc.TradeProposalCoreStatus, []rpc.TradeProposalCoreStatus) {
+func (e *proposalEngine) generateBookWithStrategies(ctx context.Context, policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, acct *rpc.AccountResult, pos *rpc.PositionsResult, sources rpc.TradeProposalSourceFingerprints, marketEvents *rpc.MarketEventsResult, scope stateio.BrokerScope, now time.Time) ([]rpc.TradeProposal, []proposalrow.ThetaSuppression, []rpc.OptionHedge, *rpc.TradeProposalBudgetStatus, *rpc.TradeProposalMandateStatus, *rpc.TradeProposalCoreStatus, []rpc.TradeProposalCoreStatus) {
 	in := proposalBookInputs{policy: policy, status: status, acct: acct, pos: pos, sources: sources, marketEvents: marketEvents, scope: scope, now: now}
 	var strategyStatus []rpc.TradeProposalCoreStatus
 	var hedges []rpc.OptionHedge
 	var out []rpc.TradeProposal
-	var suppressions []thetaSuppression
+	var suppressions []proposalrow.ThetaSuppression
 	var budget *rpc.TradeProposalBudgetStatus
 	var mandateStatus *rpc.TradeProposalMandateStatus
 	var coreStatus *rpc.TradeProposalCoreStatus
@@ -102,19 +102,19 @@ type proposalBookInputs struct {
 
 // thetaHygieneRows raises the theta rows, and records why a decaying option
 // raised none.
-func (e *proposalEngine) thetaHygieneRows(in proposalBookInputs) ([]rpc.TradeProposal, []thetaSuppression) {
+func (e *proposalEngine) thetaHygieneRows(in proposalBookInputs) ([]rpc.TradeProposal, []proposalrow.ThetaSuppression) {
 	var out []rpc.TradeProposal
-	var suppressions []thetaSuppression
+	var suppressions []proposalrow.ThetaSuppression
 	baseCcy := protectionCoverageBaseCurrency(in.pos)
 	for _, row := range in.pos.Options {
-		p, ok, supp := thetaProposal(in.policy, in.status, row, in.sources, in.now)
+		p, ok, supp := proposalrow.ThetaRow(in.policy, in.status, row, in.sources, in.now)
 		if ok {
 			if rate, rateOK := bookdelta.BaseRate(row, baseCcy); rateOK && p.ThetaPerDay > 0 {
 				base := p.ThetaPerDay * rate
 				p.ThetaPerDayBase = &base
 			}
-			enrichProposalPositionContext(&p, row, in.acct)
-			applyMarketEventFlagsToProposal(&p, in.marketEvents)
+			proposalrow.AddPositionContext(&p, row, in.acct)
+			proposalrow.ApplyMarketEvents(&p, in.marketEvents)
 			if !e.isIgnored(in.scope, p.Key) {
 				out = append(out, p)
 			}
@@ -133,7 +133,7 @@ func (e *proposalEngine) riskTrimRows(ctx context.Context, in proposalBookInputs
 	trims := e.riskReductionProposals(ctx, in.policy, in.status, in.acct, in.pos, in.sources, in.now)
 	trims = append(trims, e.hedgeTrimProposals(ctx, in.policy, in.status, in.acct, in.pos, in.sources, in.now)...)
 	for _, p := range trims {
-		applyMarketEventFlagsToProposal(&p, in.marketEvents)
+		proposalrow.ApplyMarketEvents(&p, in.marketEvents)
 		if !e.isIgnored(in.scope, p.Key) {
 			out = append(out, p)
 		}
@@ -163,20 +163,20 @@ func (e *proposalEngine) stockStopRows(ctx context.Context, in proposalBookInput
 		trailSizing := e.stockTrailSizing(ctx, in.policy.Buckets.TrailingStop.StockETF, row, in.now)
 		if p, ok := trailingStopStockProposal(in.policy, in.status, row, in.sources, in.now, stockEnabled, e.resolveRowMinTick(row), sharesCoveringShortOptions(coverPos, row), trailSizing); ok {
 			enrichProtectiveStopProposal(&p, row, in.acct)
-			enrichProposalPositionContext(&p, row, in.acct)
-			applyMarketEventFlagsToProposal(&p, in.marketEvents)
+			proposalrow.AddPositionContext(&p, row, in.acct)
+			proposalrow.ApplyMarketEvents(&p, in.marketEvents)
 			if coverErr != nil {
-				proposalBlockWith(&p, []rpc.TradingBlocker{{
+				proposalrow.BlockWith(&p, []rpc.TradingBlocker{{
 					Code:    previewUncoveredShortCode,
 					Message: "Canary cannot tell whether these shares cover a pending short call: " + coverErr.Error(),
 					Action:  "Refresh open orders and check the staging record before placing a stock stop.",
 				}})
 			}
 			for _, b := range e.duplicateProtectiveBlockers(ctx, p, pos) {
-				proposalBlock(&p, b.Code, b.Message)
+				proposalrow.Block(&p, b.Code, b.Message)
 			}
 			if b, ok := e.protectiveExitRowBlocker(ctx, p, &exitBook); ok {
-				proposalBlockWith(&p, []rpc.TradingBlocker{b})
+				proposalrow.BlockWith(&p, []rpc.TradingBlocker{b})
 			}
 			if !e.isIgnored(in.scope, p.Key) {
 				out = append(out, p)
@@ -220,7 +220,7 @@ func (e *proposalEngine) optionExitRows(ctx context.Context, in proposalBookInpu
 			continue
 		}
 		if p, ok := e.optionExitLegProposal(ctx, in, book, leg); ok && !e.isIgnored(in.scope, p.Key) {
-			setOptionExitReadiness(&p, leg.evidence.Closed)
+			proposalrow.SetOptionExitReadiness(&p, leg.evidence.Closed)
 			out = append(out, p)
 		}
 	}
@@ -330,11 +330,11 @@ func (e *proposalEngine) optionExitLegProposal(ctx context.Context, in proposalB
 	if p.Trail != nil {
 		p.ExecutionSemantics = buildProposalExecutionSemantics(p, "bid", decision.ReferencePrice, exactRow.PriceAt)
 	}
-	enrichProposalPositionContext(&p, exactRow, in.acct)
-	applyMarketEventFlagsToProposal(&p, in.marketEvents)
+	proposalrow.AddPositionContext(&p, exactRow, in.acct)
+	proposalrow.ApplyMarketEvents(&p, in.marketEvents)
 	if decision.Action != "" {
 		for _, b := range e.duplicateProtectiveBlockers(ctx, p, in.pos) {
-			proposalBlock(&p, b.Code, b.Message)
+			proposalrow.Block(&p, b.Code, b.Message)
 		}
 	}
 	return p, true
@@ -371,8 +371,8 @@ func (leg optionExitLeg) explain(p *rpc.TradeProposal, cfg policyfiles.TrailOpti
 // gate refuses every order preview, so no row reads ready.
 func (e *proposalEngine) blockUnplaceableRows(ctx context.Context, out []rpc.TradeProposal, pos *rpc.PositionsResult) {
 	for i := range out {
-		if proposalIsReduction(out[i]) && !out[i].Shadow {
-			proposalBlockWith(&out[i], e.duplicateProtectiveBlockers(ctx, out[i], pos))
+		if proposalrow.IsReduction(out[i]) && !out[i].Shadow {
+			proposalrow.BlockWith(&out[i], e.duplicateProtectiveBlockers(ctx, out[i], pos))
 		}
 	}
 	if e != nil && e.server != nil {
@@ -380,7 +380,7 @@ func (e *proposalEngine) blockUnplaceableRows(ctx context.Context, out []rpc.Tra
 			b := orderRiskLimitBlocker(limits, orderLimitsIncompleteError(limits))
 			for i := range out {
 				if !out[i].Shadow {
-					proposalBlockWith(&out[i], []rpc.TradingBlocker{b})
+					proposalrow.BlockWith(&out[i], []rpc.TradingBlocker{b})
 				}
 			}
 		}
@@ -559,121 +559,6 @@ func (e *proposalEngine) regimeFingerprint(ctx context.Context) (rpc.Fingerprint
 	return fp, fp.Key != ""
 }
 
-// thetaSuppression records a near-expiry option that cleared the DTE and dust
-// floors but was deliberately NOT turned into a close proposal — almost always
-// because it is intrinsic-dominated. It is journaled (not served) so the
-// extrinsic floor can be calibrated against real holdings.
-type thetaSuppression struct {
-	Key     string
-	Reason  string
-	Message string
-}
-
-// thetaProposal evaluates one held option for theta hygiene. It returns at most
-// one of: a proposal (ok=true; possibly State=Blocked with a remediation
-// blocker) or a suppression record to journal. Theta only erodes EXTRINSIC
-// (time) value, so the materiality test is the extrinsic share of the premium —
-// not absolute dollar theta, which merely scales with position size and price.
-func thetaProposal(policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, row rpc.PositionView, sources rpc.TradeProposalSourceFingerprints, now time.Time) (rpc.TradeProposal, bool, *thetaSuppression) {
-	if !strings.EqualFold(row.SecType, "OPTION") && !strings.EqualFold(row.SecType, "OPT") || row.Quantity == 0 || row.Theta == nil {
-		return rpc.TradeProposal{}, false, nil
-	}
-	dte, ok := optionDTE(row.Expiry, now)
-	if !ok || dte > policy.Buckets.ThetaHygiene.MaxDTE {
-		return rpc.TradeProposal{}, false, nil
-	}
-	mult := float64(max(row.Multiplier, 1))
-	qtyAbs := math.Abs(row.Quantity)
-	thetaPerDay := math.Abs(*row.Theta * row.Quantity * mult)
-	// Dust floor: cheaply skip trivially small positions before the extrinsic
-	// math. This is NOT the materiality gate (see protectionThetaPolicy).
-	if thetaPerDay < policy.Buckets.ThetaHygiene.MinAbsThetaPerDay {
-		return rpc.TradeProposal{}, false, nil
-	}
-
-	qty := int(math.Ceil(qtyAbs))
-	action := rpc.OrderActionSell
-	if row.Quantity < 0 {
-		action = rpc.OrderActionBuy
-	}
-
-	// Extrinsic decomposition from fields already on the row. If the
-	// underlying spot or a usable mark is missing or the row is stale, we
-	// cannot separate intrinsic from time value and therefore cannot assert
-	// the close is non-destructive. Surface a blocked row with remediation
-	// rather than silently dropping what was previously a visible proposal.
-	mark := row.Mark
-	if mark <= 0 {
-		mark = row.ValuationMark
-	}
-	if row.Underlying == nil || mark <= 0 || row.Stale {
-		p := baseProposal(policy, status, sources, now, rpc.TradeProposalBucketThetaHygiene, row, action, qty, rpc.OrderPositionEffectClose, fmt.Sprintf("option expires in %d DTE; time-value at risk is unknown without a fresh quote", dte))
-		p.ThetaPerDay = thetaPerDay
-		p.Score = thetaPerDay
-		p.Details = []string{fmt.Sprintf("dte=%d", dte)}
-		p.State = rpc.TradeProposalStateBlocked
-		p.Blockers = []rpc.TradingBlocker{{Code: "extrinsic_uncomputable", Message: "underlying spot or option mark is unavailable or stale; refresh during 09:30-16:00 ET so the Greeks and underlying tick are present before assessing theta hygiene"}}
-		return p, true, nil
-	}
-
-	intrinsicPerShare := risk.OptionIntrinsicPerShare(row.Right, *row.Underlying, row.Strike)
-	extrinsicPerShare := mark - intrinsicPerShare
-	extrinsicPctOfMark := extrinsicPerShare / mark * 100
-	if extrinsicPerShare <= 0 || extrinsicPctOfMark < policy.Buckets.ThetaHygiene.MinExtrinsicPctOfMark {
-		// Intrinsic-dominated (or a stale mark sitting below intrinsic).
-		// Closing forfeits intrinsic value and delta exposure to "save" a
-		// decay that is mostly not at risk; theta hygiene does not apply. This
-		// is also the correct outcome for a SHORT option whose extrinsic has
-		// already decayed away — there is no time value left to harvest by
-		// buying it back. Suppress and journal for floor calibration.
-		key := proposalKey(rpc.TradeProposalBucketThetaHygiene, orderbook.HeldContract(row, orderbook.WireSecType(row.SecType)), action)
-		msg := fmt.Sprintf("%s suppressed reason=intrinsic_dominated extrinsic_pct=%.1f dte=%d theta_per_day=%.0f qty=%.0f", strings.ToUpper(strings.TrimSpace(row.Symbol)), extrinsicPctOfMark, dte, thetaPerDay, row.Quantity)
-		return rpc.TradeProposal{}, false, &thetaSuppression{Key: key, Reason: "intrinsic_dominated", Message: msg}
-	}
-
-	// Genuine time-value bleed. Rank by the forfeitable extrinsic dollars over
-	// the remaining life — bounded by projected decay so a thin-theta leg
-	// cannot out-rank a fast-decaying near-expiry one. Absolute dollar theta is
-	// kept only as the rendered headline (counts/CLI/SPA), never as the rank.
-	extrinsicTotal := extrinsicPerShare * qtyAbs * mult
-	extrinsicAtRisk := math.Min(extrinsicTotal, thetaPerDay*float64(max(dte, 1)))
-	thetaPctOfExtrinsic := math.Abs(*row.Theta) / extrinsicPerShare * 100
-
-	p := baseProposal(policy, status, sources, now, rpc.TradeProposalBucketThetaHygiene, row, action, qty, rpc.OrderPositionEffectClose, fmt.Sprintf("%.0f%% of premium is time value decaying into %d DTE; ~$%.0f extrinsic at risk (intrinsic value and delta are unaffected)", extrinsicPctOfMark, dte, extrinsicAtRisk))
-	p.ThetaPerDay = thetaPerDay
-	p.Score = extrinsicAtRisk
-	p.Details = []string{
-		fmt.Sprintf("dte=%d", dte),
-		fmt.Sprintf("extrinsic_pct=%.0f", extrinsicPctOfMark),
-		fmt.Sprintf("extrinsic_at_risk=%.0f", extrinsicAtRisk),
-		fmt.Sprintf("theta_pct_extrinsic=%.0f", thetaPctOfExtrinsic),
-	}
-	// Transaction-cost guard. row.SpreadPct is never populated for option legs
-	// (only the stock-quote enrichment path sets it), so compute the spread
-	// from the option's own bid/ask: a close that crosses a spread wider than
-	// policy can cost more than the extrinsic it would save.
-	if spreadPct, ok := optionSpreadPct(row); ok && spreadPct > policy.Buckets.ThetaHygiene.MaxSpreadPctOfMid {
-		p.State = rpc.TradeProposalStateBlocked
-		p.Blockers = []rpc.TradingBlocker{{Code: "wide_spread", Message: fmt.Sprintf("option spread %.1f%% exceeds policy max %.1f%% of mid; the round-trip exit cost likely exceeds the extrinsic this would save", spreadPct, policy.Buckets.ThetaHygiene.MaxSpreadPctOfMid)}}
-	}
-	return p, true, nil
-}
-
-// optionSpreadPct is the bid/ask spread as a percentage of mid, computed from
-// the option leg's own quote. Returns ok=false when the quote is missing or
-// crossed/locked.
-func optionSpreadPct(row rpc.PositionView) (float64, bool) {
-	if row.OptionBid == nil || row.OptionAsk == nil {
-		return 0, false
-	}
-	bid, ask := *row.OptionBid, *row.OptionAsk
-	mid := (bid + ask) / 2
-	if mid <= 0 || ask < bid {
-		return 0, false
-	}
-	return (ask - bid) / mid * 100, true
-}
-
 // stockStopCoverCode blocks a stock stop row whose every share covers a
 // short option.
 const stockStopCoverCode = "shares_cover_short_options"
@@ -716,7 +601,7 @@ func trailingStopStockProposal(policy policyfiles.Protection, status rpc.Protect
 	if sizing.ChosenPct > 0 {
 		trailPct = sizing.ChosenPct
 	}
-	p := baseProposal(policy, status, sources, now, rpc.TradeProposalBucketTrailingStop, row, action, qty, effect, fmt.Sprintf("broker-side trailing stop at %.1f%% below/above the instrument price", trailPct))
+	p := proposalrow.New(policy, status, sources, now, rpc.TradeProposalBucketTrailingStop, row, action, qty, effect, fmt.Sprintf("broker-side trailing stop at %.1f%% below/above the instrument price", trailPct))
 	p.Contract.MinTick = minTick
 	if covering > 0 {
 		kind := "calls"
@@ -724,7 +609,7 @@ func trailingStopStockProposal(policy policyfiles.Protection, status rpc.Protect
 			kind = "puts"
 		}
 		if fullyCovered {
-			proposalBlock(&p, stockStopCoverCode, fmt.Sprintf("all %.4g shares of %s cover short %s; a stop on them would leave the %s uncovered, so none is proposed", math.Abs(row.Quantity), p.Symbol, kind, kind))
+			proposalrow.Block(&p, stockStopCoverCode, fmt.Sprintf("all %.4g shares of %s cover short %s; a stop on them would leave the %s uncovered, so none is proposed", math.Abs(row.Quantity), p.Symbol, kind, kind))
 		} else {
 			p.Details = append(p.Details, fmt.Sprintf("%.4g of the %.4g shares cover short %s and are left out of this stop; sold on a trigger they would leave the %s uncovered", covering, math.Abs(row.Quantity), kind, kind))
 		}
@@ -745,10 +630,10 @@ func trailingStopStockProposal(policy policyfiles.Protection, status rpc.Protect
 	p.Details = append(p.Details, trailingStopTIFDetail(p.TIF, false))
 	enrichProtectiveStopProposal(&p, row, nil)
 	if !stockProtectionEnabled {
-		proposalBlock(&p, "stock_protection_disabled", "stock/ETF protection is disabled in platform settings")
+		proposalrow.Block(&p, "stock_protection_disabled", "stock/ETF protection is disabled in platform settings")
 	}
 	if reference <= 0 {
-		proposalBlock(&p, "missing_reference_price", "stock/ETF trailing stop requires bid/ask or a positive portfolio mark")
+		proposalrow.Block(&p, "missing_reference_price", "stock/ETF trailing stop requires bid/ask or a positive portfolio mark")
 	}
 	// 23/5 mixed-mark policy: do not seed a stock/ETF trailing stop from a
 	// thin overnight quote. The clock decides, not the last trade's phase: a
@@ -757,10 +642,10 @@ func trailingStopStockProposal(policy policyfiles.Protection, status rpc.Protect
 	// holidays are not the night session and keep the rule they had; outside
 	// the calendar Canary holds the phase is unknown and nothing is blocked.
 	if overnightUSStock(row, now) {
-		proposalBlock(&p, "overnight_stock_quote", "stock/ETF trailing stop is not seeded from an overnight (23/5) quote; wait for regular or extended-hours liquidity")
+		proposalrow.Block(&p, "overnight_stock_quote", "stock/ETF trailing stop is not seeded from an overnight (23/5) quote; wait for regular or extended-hours liquidity")
 	}
 	if row.SpreadPct != nil && *row.SpreadPct > cfg.MaxSpreadPctOfMid {
-		proposalBlock(&p, "wide_spread", fmt.Sprintf("stock/ETF spread %.1f%% exceeds policy max %.1f%% of mid", *row.SpreadPct, cfg.MaxSpreadPctOfMid))
+		proposalrow.Block(&p, "wide_spread", fmt.Sprintf("stock/ETF spread %.1f%% exceeds policy max %.1f%% of mid", *row.SpreadPct, cfg.MaxSpreadPctOfMid))
 	}
 	return p, true
 }
@@ -810,7 +695,7 @@ func optionExitProposal(policy policyfiles.Protection, status rpc.ProtectionPoli
 	if row.Quantity < 0 {
 		action = rpc.OrderActionBuy
 	}
-	p := baseProposal(policy, status, sources, now, bucket, row, action, qty, rpc.OrderPositionEffectClose, reason)
+	p := proposalrow.New(policy, status, sources, now, bucket, row, action, qty, rpc.OrderPositionEffectClose, reason)
 	p.Contract.MinTick = minTick
 	p.TIF = cfg.EffectiveTIF()
 	p.LimitPrice = nil
@@ -1198,7 +1083,7 @@ func evaluateOptionExitRow(cfg policyfiles.TrailOption, row rpc.PositionView, no
 // optionExitTrailKey is the key a long leg's profit trail and profit take
 // publish under: the trailing-stop bucket's sell close of the exact contract.
 func optionExitTrailKey(row rpc.PositionView) string {
-	return proposalKey(rpc.TradeProposalBucketTrailingStop, orderbook.HeldContract(row, orderbook.WireSecType(row.SecType)), rpc.OrderActionSell)
+	return proposalrow.Key(rpc.TradeProposalBucketTrailingStop, orderbook.HeldContract(row, orderbook.WireSecType(row.SecType)), rpc.OrderActionSell)
 }
 
 // legHighWater carries a single option's profit-trail high-water mark across
@@ -1225,7 +1110,7 @@ func (e *proposalEngine) legHighWater(key string) risk.OptionExitHighWater {
 }
 
 func optionExitDTE(row rpc.PositionView, now time.Time) int {
-	if dte, ok := optionDTE(row.Expiry, now); ok {
+	if dte, ok := proposalrow.OptionDTE(row.Expiry, now); ok {
 		return dte
 	}
 	return -1
@@ -1241,7 +1126,7 @@ func optionExitIntentState(cfg policyfiles.TrailOption, conID int, now time.Time
 }
 
 func optionExitBlock(p *rpc.TradeProposal, code, message string) {
-	proposalBlock(p, code, message)
+	proposalrow.Block(p, code, message)
 	for i := range p.Blockers {
 		if p.Blockers[i].Code == code {
 			p.Blockers[i].Action = optionExitBlockerAction(code)
@@ -1344,100 +1229,4 @@ func optionTrailSelectedBy(cfg policyfiles.TrailOption, decision risk.OptionExit
 		return "absolute_floor"
 	}
 	return "policy_default"
-}
-
-func proposalBlock(p *rpc.TradeProposal, code, message string) {
-	if p == nil {
-		return
-	}
-	p.State = rpc.TradeProposalStateBlocked
-	p.Blockers = appendTradingBlockerOnce(p.Blockers, rpc.TradingBlocker{Code: code, Message: message})
-}
-
-func baseProposal(policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, sources rpc.TradeProposalSourceFingerprints, now time.Time, bucket string, row rpc.PositionView, action string, qty int, effect string, reason string) rpc.TradeProposal {
-	secType := orderbook.WireSecType(row.SecType)
-	contract := orderbook.HeldContract(row, secType)
-	maxQuantity := 0
-	if !math.IsNaN(row.Quantity) && !math.IsInf(row.Quantity, 0) {
-		maxQuantity = int(math.Ceil(math.Abs(row.Quantity)))
-	}
-	p := rpc.TradeProposal{Key: proposalKey(bucket, contract, action), State: rpc.TradeProposalStateGenerated, Bucket: bucket, Symbol: contract.Symbol, SecType: secType, Action: action, Quantity: qty, MaxQuantity: maxQuantity, PositionQuantity: row.Quantity, PositionEffect: effect, OrderType: rpc.OrderTypeLMT, TIF: rpc.OrderTIFDay, Contract: contract, Reason: reason, PolicyID: policy.PolicyID, PolicyVersion: policy.PolicyVersion, PolicyFingerprint: status.Fingerprint, SourceFingerprints: sources, CreatedAt: now}
-	if row.Mark > 0 {
-		v := row.Mark
-		p.LimitPrice = &v
-		p.Notional = math.Abs(row.Mark) * float64(qty) * float64(max(row.Multiplier, 1))
-	}
-	return p
-}
-
-func applyMarketEventFlagsToProposal(prop *rpc.TradeProposal, events *rpc.MarketEventsResult) {
-	if prop == nil || events == nil {
-		return
-	}
-	flags := proposalMarketEventFlags(*prop, events)
-	if len(flags) == 0 {
-		return
-	}
-	prop.MarketFlags = flags
-	for _, flag := range flags {
-		switch {
-		case flag.ID == rpc.MarketEventHaltRegulatoryOrNews && flag.Status == rpc.MarketEventStatusActive:
-			marketEventBlockProposal(prop, flag, "active halt")
-		case flag.ID == rpc.MarketEventLULDRecent && flag.Status == rpc.MarketEventStatusActive:
-			marketEventBlockProposal(prop, flag, "active LULD pause")
-		}
-	}
-}
-
-func proposalMarketEventFlags(prop rpc.TradeProposal, events *rpc.MarketEventsResult) []rpc.MarketEventFlag {
-	if events == nil || events.BySymbol == nil {
-		return nil
-	}
-	symbol := strings.ToUpper(strings.TrimSpace(prop.Symbol))
-	if symbol == "" {
-		return nil
-	}
-	out := []rpc.MarketEventFlag{}
-	for _, flag := range events.BySymbol[symbol] {
-		if !proposalMarketEventFlagApplies(prop, flag) {
-			continue
-		}
-		out = append(out, flag)
-	}
-	slices.SortFunc(out, func(a, b rpc.MarketEventFlag) int {
-		if c := marketevents.CompareSeverity(a.Severity, b.Severity); c != 0 {
-			return c
-		}
-		return strings.Compare(a.ID, b.ID)
-	})
-	return out
-}
-
-func proposalMarketEventFlagApplies(prop rpc.TradeProposal, flag rpc.MarketEventFlag) bool {
-	switch flag.ID {
-	case rpc.MarketEventHaltRegulatoryOrNews, rpc.MarketEventLULDRecent:
-		return flag.Status == rpc.MarketEventStatusActive || flag.Status == rpc.MarketEventStatusRecent
-	case rpc.MarketEventRegSHOThreshold:
-		return proposalCloseReduceEffect(prop.PositionEffect)
-	case rpc.MarketEventBorrowInventoryTight, rpc.MarketEventBorrowFeeExtreme:
-		return prop.PositionQuantity < 0 &&
-			strings.EqualFold(prop.Action, rpc.OrderActionBuy) &&
-			proposalCloseReduceEffect(prop.PositionEffect)
-	default:
-		return flag.Status == rpc.MarketEventStatusActive || flag.Status == rpc.MarketEventStatusRecent
-	}
-}
-
-func marketEventBlockProposal(prop *rpc.TradeProposal, flag rpc.MarketEventFlag, reason string) {
-	prop.State = rpc.TradeProposalStateBlocked
-	code := "market_event_" + flag.ID
-	message := fmt.Sprintf("%s is %s for %s", flag.Label, reason, flag.Symbol)
-	if flag.Source != "" {
-		message += " (" + flag.Source + ")"
-	}
-	prop.Blockers = appendTradingBlockerOnce(prop.Blockers, rpc.TradingBlocker{
-		Code:    code,
-		Message: message + "; refresh proposals after the market event clears.",
-		Action:  "Wait for fresh tradability context before previewing or submitting this protection proposal.",
-	})
 }
