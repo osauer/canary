@@ -175,14 +175,10 @@ cashplan 7
 leveling 6
 
 [misplaced]
-account_authority.go 176
 add_market.go 413
-broker_permissions.go 201
 cash_policy_device.go 212
-coverage.go 241
 edge_protection_context.go 171
 fill_quotes.go 697
-handlers_account.go 186
 index_hedge_order.go 345
 opportunity_engine.go 449
 option_exit_evidence.go 432
@@ -664,10 +660,14 @@ stressDecisionJournal.mu -> corestore.Store.writeMu 1
 fanout: policyedit 6 # what a change means is said in the terms of each part whose settings it edits
 global: canonicalSchemaManifests in corestore/schema.go 1 # a memo of a pure function of the migration plan
 global: testFastSync in corestore/store.go 1 # only a test binary can set it
+misplaced: account_authority.go 180 # the one account read every reader shares: a single flight bound to the session and the broker scope it was asked in
+misplaced: broker_permissions.go 210 # what a preview showed of the account's trading permissions, beside the refusal and the preview that rest on it
 misplaced: cash_sweep_orders.go 230 # what a bill order may be: its terms, the typed exception, the caps and the unit check, beside the sends they hold
 misplaced: core_rebalance.go 230 # turns a month's plan into a proposal and holds its preview to the row's exception
+misplaced: coverage.go 250 # the table of what each broker serves: dispatch refuses by it, the routes name its rows and the coverage page is generated from it
 misplaced: currency_leveling_orders.go 220 # what a conversion may be: its terms, its limit price and the typed exception
 misplaced: delta_reduction.go 240 # decides whether an exit passes the order caps; the measuring is in bookdelta
+misplaced: handlers_account.go 190 # the account reply: its fields and its authority are set where the session is checked
 misplaced: mandate_options_gate.go 265 # refuses an option buy past the premium limits; each step of its count is a refusal
 misplaced: mandate_verdict.go 170 # refuses an order the mandate has no room for; the pricing is in mandatebook
 misplaced: proposal_cash_sweep.go 230 # turns the cash plan into a proposal and hands the plan its inputs
