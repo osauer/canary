@@ -16,6 +16,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/settingsdoc"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -637,6 +638,26 @@ func TestStagingRecordSurvivesARestart(t *testing.T) {
 	d := restarted.snapshot()
 	if !d.Disabled || d.PinAccount != "DU1234567" || len(d.Orders) != 1 || d.Orders[0].State != rpc.StagedOrderWaiting || d.Orders[0].OrderID == 0 {
 		t.Fatalf("record after restart = %+v", d)
+	}
+}
+
+// A record a newer build wrote is not guessed at: the store itself keeps the
+// failure of the bind and refuses to stage or to change the switch.
+func TestStagingRefusesARecordTheBindCouldNotRead(t *testing.T) {
+	core := newStateStore(t)
+	raw := fmt.Appendf(nil, `{"version":%d}`, orderStagingDocVersion+1)
+	if _, err := core.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: orderStagingKind, JSON: raw}); err != nil {
+		t.Fatal(err)
+	}
+	store := &orderStagingStore{}
+	if err := store.bindCore(t.Context(), core); err == nil {
+		t.Fatal("a record of a newer version was read")
+	}
+	if err := store.unreadableRefusal(); !errors.Is(err, errStagingRefused) || !strings.Contains(err.Error(), "version") {
+		t.Fatalf("refusal after the failed bind = %v, want the version named", err)
+	}
+	if _, err := store.update(t.Context(), func(*orderStagingData) error { return nil }); !errors.Is(err, errStagingRefused) {
+		t.Fatalf("a change over the unread record: %v, want refused", err)
 	}
 }
 

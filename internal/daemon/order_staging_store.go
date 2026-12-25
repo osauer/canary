@@ -169,17 +169,18 @@ func loadOrderStaging(ctx context.Context, core *corestore.Store) (orderStagingD
 	return data, doc.Revision, nil
 }
 
+// bindCore attaches daemon.db and takes the staging record it holds. A record
+// this build cannot read stops staging, not the daemon: the store keeps the
+// error, refuses from then on, and never guesses the switch.
 func (m *orderStagingStore) bindCore(ctx context.Context, core *corestore.Store) error {
-	if core == nil {
-		return errors.New("staging store is not attached")
-	}
 	data, revision, err := loadOrderStaging(ctx, core)
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if err != nil {
+		m.unreadable = err
 		return err
 	}
-	m.mu.Lock()
 	m.core, m.revision, m.data = core, revision, data
-	m.mu.Unlock()
 	return nil
 }
 

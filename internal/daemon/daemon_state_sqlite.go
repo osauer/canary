@@ -81,11 +81,6 @@ func (s *Server) bindAuthoritativeDaemonState(ctx context.Context, core *coresto
 		s.orders.orderStaging = &orderStagingStore{}
 	}
 	if err := s.orders.orderStaging.bindCore(ctx, core); err != nil {
-		// A staging record this build cannot read stops staging, not the
-		// daemon: the switch is never guessed.
-		s.orders.orderStaging.mu.Lock()
-		s.orders.orderStaging.unreadable = err
-		s.orders.orderStaging.mu.Unlock()
 		s.warnf("order staging is unavailable: its stored record cannot be read: %v", err)
 	}
 
