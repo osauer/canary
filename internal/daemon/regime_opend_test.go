@@ -37,35 +37,37 @@ func TestOpenDRegimeReadsListedInputsAndRefusesIndicesAndFX(t *testing.T) {
 	if reads == nil || reads.Kind() != broker.KindOpenD {
 		t.Fatalf("broker reads under OpenD: %v", reads)
 	}
-	deps := productionRegimeDeps(reads, offlineRegimeSources(), t.Logf, nil, nil)
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 
-	for _, sym := range []string{"HYG", "SPY"} {
-		if q := deps.snapshot(ctx, sym, 5*time.Second); q.Price <= 0 || q.Refusal != nil {
-			t.Errorf("%s snapshot on OpenD: %+v", sym, q)
+	// What the regime cannot have from OpenD is refused as not supplied, by
+	// the broker's own answer: indices and currency pairs, quote and bars.
+	for _, in := range []broker.Instrument{{Symbol: "VIX", SecType: "IND"}, {Symbol: "VIX3M", SecType: "IND"}, {Symbol: "USD.JPY", SecType: "CASH"}} {
+		q, err := reads.BriefQuote(ctx, in, nil, 5*time.Second, func(broker.BriefQuote) bool { return true })
+		if !errors.Is(err, broker.ErrNotSupplied) || q.Last != 0 {
+			t.Errorf("%s snapshot on OpenD is not refused as not supplied: %+v, %v", in.Symbol, q, err)
 		}
-		bars, err := deps.history(ctx, sym, 60)
-		if err != nil || len(bars) == 0 {
-			t.Errorf("%s daily bars on OpenD: %d bars, %v", sym, len(bars), err)
+		if _, err := reads.DailyBars(ctx, in, 60); !errors.Is(err, broker.ErrNotSupplied) {
+			t.Errorf("%s daily bars on OpenD: %v, want not supplied", in.Symbol, err)
 		}
-	}
-	for _, sym := range []string{"VIX", "VIX3M", "USD.JPY"} {
-		if q := deps.snapshot(ctx, sym, 5*time.Second); !errors.Is(q.Refusal, broker.ErrNotSupplied) || q.Price != 0 {
-			t.Errorf("%s snapshot on OpenD is not refused as not supplied: %+v", sym, q)
-		}
-		if _, err := deps.history(ctx, sym, 60); !errors.Is(err, broker.ErrNotSupplied) {
-			t.Errorf("%s daily bars on OpenD: %v, want not supplied", sym, err)
-		}
-	}
-	// The SPY 52-week high is in OpenD's snapshot only when the book carries
-	// it; the simulator's does not, so the regime's bar fallback supplies it.
-	if q := deps.snapshotWith52WHigh(ctx, "SPY", 5*time.Second); q.Price <= 0 {
-		t.Errorf("SPY with 52-week high on OpenD: %+v", q)
 	}
 
-	// The refused inputs are named for the publication, one warning per row.
-	if got := deps.gaps.List(); !slices.Equal(got, []string{"USD.JPY", "VIX", "VIX3M"}) {
+	// HYG and SPY are read: a quote and settled bars of each.
+	deps := productionRegimeDeps(reads, offlineRegimeSources(), t.Logf, nil, nil, time.Now)
+	credit := deps.readRows(ctx,
+		func(context.Context) rpc.RegimeGammaZero { return rpc.RegimeGammaZero{} },
+		func(context.Context) rpc.RegimeBreadth { return rpc.RegimeBreadth{} },
+		func() string { return "deadline" }).Snapshot.HYGSPYDivergence
+	if credit.SPYPrice == nil || *credit.SPYPrice <= 0 || credit.HYGPrice == nil || slices.Contains(credit.FieldsMissing, "hyg_spot_tick") {
+		t.Errorf("HYG and SPY quotes on OpenD: %+v", credit)
+	}
+	if credit.HYGClose == nil || credit.SPYClose == nil {
+		t.Errorf("HYG and SPY daily bars on OpenD: %+v", credit)
+	}
+
+	// The refused inputs are named for the publication. VIX3M is not asked for
+	// once VIX is refused; TestRegimeReaderNamesWhatABrokerDoesNotSupply asks.
+	if got := deps.gaps.List(); !slices.Equal(got, []string{"USD.JPY", "VIX"}) {
 		t.Errorf("refused inputs %v", got)
 	}
 	// Gamma needs option chains, which OpenD does not serve; the fan-out names

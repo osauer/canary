@@ -61,7 +61,7 @@ func TestVVIXHolidayContextPropagatesWithoutConfirming(t *testing.T) {
 		VolOfVol: rpc.RegimeVolOfVol{Status: rpc.RegimeStatusOK, AsOfDate: "2026-09-04", Last: &vvix},
 	}
 	streaks := newStoredStreaks(t)
-	policies := (&Server{}).populateStreaksWithStore(res, streaks)
+	policies := regimecore.ApplyStreaks(res, streaks)
 	regimecore.AnnotateMetadata(res, policies)
 	if res.VolOfVol.Freshness.Class != rpc.RegimeFreshnessNotDue || res.VolOfVol.Streak != nil {
 		t.Fatalf("holiday close banked a stress session: freshness=%+v streak=%+v", res.VolOfVol.Freshness, res.VolOfVol.Streak)

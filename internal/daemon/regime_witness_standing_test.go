@@ -4,6 +4,7 @@
 package daemon
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -39,7 +40,7 @@ func TestConfirmedStressHoldsThroughTheTermRowsNotDueWindow(t *testing.T) {
 	streaks := regimecore.NewStreakStore().CloneForRegimeEvaluation()
 	evaluate := func(snap *rpc.RegimeSnapshotResult) *rpc.RegimeSnapshotResult {
 		snap.TapeSessionState, snap.TapeSessionReason, snap.TapeNextOpen = rpc.TapeSessionFor(snap.AsOf)
-		vote, policies := regimeReplayVoteOnly(snap, (&Server{}).populateStreaksWithStore(snap, streaks))
+		vote, policies := regimeReplayVoteOnly(snap, regimecore.ApplyStreaks(snap, streaks))
 		regimeReplayStage(vote, policies)
 		return vote
 	}
@@ -48,7 +49,7 @@ func TestConfirmedStressHoldsThroughTheTermRowsNotDueWindow(t *testing.T) {
 		if j < 8 {
 			continue
 		}
-		window := evaluate(in.snapshot(t.Context(), j, at[j], ownDate[j]))
+		window := evaluate(in.snapshot(t, j, at[j], ownDate[j]))
 		if j == i && (window.Lifecycle.Stage != rpc.LifecycleConfirmedStress || window.VIXTermStructure.Band != "red") {
 			t.Fatalf("in the window: stage %s, term band %q, unconfirmed %v; want confirmed_stress on a red term row",
 				window.Lifecycle.Stage, window.VIXTermStructure.Band, window.Lifecycle.Unconfirmed)
@@ -59,7 +60,7 @@ func TestConfirmedStressHoldsThroughTheTermRowsNotDueWindow(t *testing.T) {
 	// last prints and Cboe's dated close vouches for them; every other row
 	// serves session i's own reading.
 	offWindow := func(late time.Time, crossCheck string) *rpc.RegimeSnapshotResult {
-		snap := in.snapshot(t.Context(), i, late, ownDate[i])
+		snap := in.snapshot(t, i, late, ownDate[i])
 		frozen := &rpc.Quality{AsOf: late, FreshnessClass: rpc.FreshnessFrozen, Confidence: rpc.ConfidenceFirm}
 		snap.VIXTermStructure.Status = rpc.RegimeStatusStale
 		snap.VIXTermStructure.VIXQuality, snap.VIXTermStructure.VIX3MQuality = frozen, frozen
@@ -79,7 +80,7 @@ func TestConfirmedStressHoldsThroughTheTermRowsNotDueWindow(t *testing.T) {
 	// At the next open VIX ticks from 09:31 and VIX3M still holds session
 	// i's last print: for five minutes that is the prior close, not a gap.
 	open := func(late time.Time) *rpc.RegimeSnapshotResult {
-		snap := in.snapshot(t.Context(), i, late, ownDate[i])
+		snap := in.snapshot(t, i, late, ownDate[i])
 		snap.VIXTermStructure.VIXQuality = &rpc.Quality{AsOf: late, FreshnessClass: rpc.FreshnessLive, Confidence: rpc.ConfidenceFirm}
 		snap.VIXTermStructure.VIX3MQuality = &rpc.Quality{AsOf: session.Add(16*time.Hour + 15*time.Minute), FreshnessClass: rpc.FreshnessFrozen, Confidence: rpc.ConfidenceFirm}
 		snap.VolOfVol.AsOfDate = days[i].date
@@ -219,7 +220,7 @@ func TestRowNotesFollowTheRoleList(t *testing.T) {
 		rpc.RegimeIndicatorVIXTerm: vixTermNotes, rpc.RegimeIndicatorVolOfVol: volOfVolNotes,
 		rpc.RegimeIndicatorHYGSPY: hygSpyNotes, rpc.RegimeIndicatorCredit: creditSpreadsNotes,
 		rpc.RegimeIndicatorFunding: fundingStressNotes, rpc.RegimeIndicatorUSDJPY: usdJpyNotes,
-		rpc.RegimeIndicatorGammaZero: gammaNotes, rpc.RegimeIndicatorBreadth: breadthNotes,
+		rpc.RegimeIndicatorGammaZero: gammaNotes(), rpc.RegimeIndicatorBreadth: regimecore.BreadthRow(nil, context.DeadlineExceeded, time.Now).Notes,
 	}
 	coSigns := map[string]bool{rpc.RegimeIndicatorHYGSPY: true, rpc.RegimeIndicatorUSDJPY: true, rpc.RegimeIndicatorGammaZero: true, rpc.RegimeIndicatorBreadth: true}
 	for indicator, text := range notes {
@@ -232,7 +233,7 @@ func TestRowNotesFollowTheRoleList(t *testing.T) {
 // The gamma statement prints figures only, so why SPY and SPX keep separate
 // levels is said in the row's notes.
 func TestGammaNotesExplainTheSeparateLevels(t *testing.T) {
-	if !strings.Contains(gammaNotes, "price scales differ") {
+	if !strings.Contains(gammaNotes(), "price scales differ") {
 		t.Fatal("the gamma row's notes no longer explain why SPY and SPX keep separate levels")
 	}
 }

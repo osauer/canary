@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -103,13 +104,18 @@ func TestRegimeDependencyWarningJoinsTheOwnedOutage(t *testing.T) {
 	link := ibkrlib.BackendLinkReport{Down: true, ChangedAt: rth.Add(-5 * time.Second)}
 	s := &Server{logger: NewLogger(&buf, "debug"), now: func() time.Time { return now }}
 	s.testSeams.backendLink = func() ibkrlib.BackendLinkReport { return link }
-	deps := hygSpotMissDeps(rth, new([]string))
-	deps.logWarnf = s.regimeDependencyWarnf
+	// HYG's line delivers nothing while its daily history is healthy.
+	bars := make([]broker.Bar, 0, 60)
+	for i := range 60 {
+		bars = append(bars, broker.Bar{Time: rth.AddDate(0, 0, i-60), High: 80, Close: 79})
+	}
+	deps := productionRegimeDeps(silentRegimeReads{bars: bars}, offlineRegimeSources(), s.regimeDependencyWarnf, nil, nil, func() time.Time { return rth })
+	read := func() { readSilentRegime(t, deps) }
 
-	fetchRegimeHYGSPY(context.Background(), deps)
+	read()
 	link = ibkrlib.BackendLinkReport{ChangedAt: rth}
 	now = rth.Add(ibkrlib.BackendRestoreSettle / 2)
-	fetchRegimeHYGSPY(context.Background(), deps)
+	read()
 	if strings.Contains(buf.String(), "level=WARN") {
 		t.Fatalf("regime dependency warned inside the owned outage:\n%s", buf.String())
 	}
@@ -119,7 +125,7 @@ func TestRegimeDependencyWarningJoinsTheOwnedOutage(t *testing.T) {
 
 	buf.Reset()
 	now = rth.Add(2 * ibkrlib.BackendRestoreSettle)
-	fetchRegimeHYGSPY(context.Background(), deps)
+	read()
 	if !strings.Contains(buf.String(), "level=WARN") || !strings.Contains(buf.String(), "delivered no tick") {
 		t.Fatalf("regime dependency warning hidden outside an outage:\n%s", buf.String())
 	}

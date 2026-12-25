@@ -46,7 +46,7 @@ func TestRegimeFundingTreasuryLatencyBudget(t *testing.T) {
 	regimecore.SetTreasuryHTTPClientForTest(&client)
 	t.Cleanup(func() { regimecore.SetTreasuryHTTPClientForTest(orig) })
 
-	deps := &regimeDeps{officialSeries: func(ctx context.Context, seriesID string) ([]regimecore.SeriesPoint, error) {
+	deps := &regimeDeps{now: time.Now, officialSeries: func(ctx context.Context, seriesID string) ([]regimecore.SeriesPoint, error) {
 		if seriesID == regimecore.FREDSeriesTBill3M {
 			return regimecore.FetchOfficialRegimeSeries(ctx, seriesID)
 		}
@@ -76,7 +76,7 @@ func TestRegimeFundingParentDeadlineRemainsBinding(t *testing.T) {
 	parentDeadline, _ := ctx.Deadline()
 	started := make(chan string, 2)
 	stopped := make(chan struct{}, 2)
-	deps := &regimeDeps{officialSeries: func(ctx context.Context, seriesID string) ([]regimecore.SeriesPoint, error) {
+	deps := &regimeDeps{now: time.Now, officialSeries: func(ctx context.Context, seriesID string) ([]regimecore.SeriesPoint, error) {
 		deadline, ok := ctx.Deadline()
 		if !ok || !deadline.Equal(parentDeadline) {
 			t.Errorf("%s did not inherit the shorter parent deadline", seriesID)

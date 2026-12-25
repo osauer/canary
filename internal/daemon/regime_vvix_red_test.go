@@ -62,9 +62,9 @@ func regimeVotes(t *testing.T, days []regimeHistoryDay, first int) map[int]*rpc.
 		if i < first {
 			continue
 		}
-		snap := in.snapshot(t.Context(), i, at[i], ownDate[i])
+		snap := in.snapshot(t, i, at[i], ownDate[i])
 		snap.TapeSessionState, snap.TapeSessionReason, snap.TapeNextOpen = rpc.TapeSessionFor(snap.AsOf)
-		policies := (&Server{}).populateStreaksWithStore(snap, streaks)
+		policies := regimecore.ApplyStreaks(snap, streaks)
 		vote, votePolicies := regimeReplayVoteOnly(snap, policies)
 		regimeReplayStage(vote, votePolicies)
 		out[i] = vote

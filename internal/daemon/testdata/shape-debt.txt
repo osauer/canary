@@ -218,9 +218,9 @@ protective_stop_guard.go 192
 reduce.go 447
 reduce_portfolio.go 306
 reduce_scope.go 187
-regime.go 343
+regime.go 339
 regime_decisions.go 169
-regime_fetch_macro.go 386
+regime_fetch_macro.go 370
 regime_fetch_market.go 470
 regime_projection_recovery.go 300
 rulebook_policy_manager.go 155
@@ -347,8 +347,8 @@ SymbolStateV3 in earnings/cache.go 1
 UpgradeRequiredError in corestore/types.go 1
 
 [total]
-lines that need nothing of Server 35125
-methods of Server and functions that take it 1729
+lines that need nothing of Server 35105
+methods of Server and functions that take it 1727
 
 [lock]
 Server.mu -> gatewayAppWatch.mu 1

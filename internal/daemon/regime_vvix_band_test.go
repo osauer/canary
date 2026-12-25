@@ -53,7 +53,7 @@ func TestFetchRegimeFundingStressComputesChange5(t *testing.T) {
 		cp = append(cp, regimecore.SeriesPoint{Date: day(d), Value: 3.80 + float64(i)*0.01})
 		bill = append(bill, regimecore.SeriesPoint{Date: day(d), Value: 3.70})
 	}
-	deps := &regimeDeps{officialSeries: func(_ context.Context, id string) ([]regimecore.SeriesPoint, error) {
+	deps := &regimeDeps{now: time.Now, officialSeries: func(_ context.Context, id string) ([]regimecore.SeriesPoint, error) {
 		if id == regimecore.FREDSeriesCP3M {
 			return cp, nil
 		}

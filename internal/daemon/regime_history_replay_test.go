@@ -151,9 +151,9 @@ func TestRegimeHistoryReplay(t *testing.T) {
 		if i < regimeReplayWarmup {
 			continue
 		}
-		snap := in.snapshot(t.Context(), i, at[i], ownDate[i])
+		snap := in.snapshot(t, i, at[i], ownDate[i])
 		snap.TapeSessionState, snap.TapeSessionReason, snap.TapeNextOpen = rpc.TapeSessionFor(snap.AsOf)
-		policies := (&Server{}).populateStreaksWithStore(snap, streaks)
+		policies := regimecore.ApplyStreaks(snap, streaks)
 		for _, ind := range regimecore.StreakIndicators {
 			// A row with a reading must be current at the replay's instant,
 			// or its sessions are not banked and the vote is not the daemon's.
@@ -317,7 +317,7 @@ func regimeReplayInstants(t *testing.T, days []regimeHistoryDay) (at []time.Time
 // evaluated at at. Each row carries the fields its fetcher derives, computed
 // with the fetcher's own helpers where it has them; an input with no reading
 // is the row its fetcher returns when the source has nothing.
-func (in *regimeReplayInputs) snapshot(ctx context.Context, i int, at time.Time, ownDate bool) *rpc.RegimeSnapshotResult {
+func (in *regimeReplayInputs) snapshot(t *testing.T, i int, at time.Time, ownDate bool) *rpc.RegimeSnapshotResult {
 	d, prev := in.days[i], in.days[i-1]
 	today := at.Format("2006-01-02")
 	live := &rpc.Quality{AsOf: at, FreshnessClass: rpc.FreshnessLive, Confidence: rpc.ConfidenceFirm}
@@ -363,15 +363,13 @@ func (in *regimeReplayInputs) snapshot(ctx context.Context, i int, at time.Time,
 	// date, so it runs only where the session keeps its own date.
 	snap.FundingStress = rpc.RegimeFundingStress{Status: rpc.RegimeStatusError, ErrorMessage: regimeReplayNoHistory}
 	if ownDate && i <= in.fundingLast {
-		snap.FundingStress = fetchRegimeFundingStress(ctx, &regimeDeps{
-			officialSeries: func(_ context.Context, id string) ([]regimecore.SeriesPoint, error) {
-				if id == regimecore.FREDSeriesCP3M {
-					return in.cp, nil
-				}
-				return in.tbill, nil
-			},
-			now: func() time.Time { return at },
-		})
+		sources := regimeSources{official: func(_ context.Context, id string) ([]regimecore.SeriesPoint, error) {
+			if id == regimecore.FREDSeriesCP3M {
+				return in.cp, nil
+			}
+			return in.tbill, nil
+		}}
+		snap.FundingStress = readSilentRegime(t, productionRegimeDeps(silentRegimeReads{}, sources, nil, nil, nil, func() time.Time { return at })).FundingStress
 	}
 
 	// fetchRegimeUSDJPY: the change against the close seven bars back.
@@ -387,7 +385,7 @@ func (in *regimeReplayInputs) snapshot(ctx context.Context, i int, at time.Time,
 		Envelope: rpc.GammaZeroSPXResult{Status: rpc.GammaZeroStatusCold},
 	}
 
-	// fetchRegimeBreadth: the session's own reading, or a cold engine.
+	// regimecore.BreadthRow: the session's own reading, or a cold engine.
 	snap.Breadth = rpc.RegimeBreadth{Status: rpc.RegimeStatusUnavailable, Envelope: rpc.BreadthSPXResult{State: rpc.BreadthStateCold}}
 	if d.breadth != nil {
 		snap.Breadth = rpc.RegimeBreadth{

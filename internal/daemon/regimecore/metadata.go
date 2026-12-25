@@ -20,7 +20,7 @@ const (
 )
 
 // AnnotateMetadata attaches the interpretation layer to each row. The
-// band comes from the policy pass (populateStreaks): post-hysteresis, with
+// band comes from the policy pass (ApplyStreaks): post-hysteresis, with
 // freshness and confirmation eligibility computed once daemon-side. When a
 // policy entry is absent (direct test callers), the raw classifier output is
 // used — no hysteresis, no eligibility.

@@ -163,7 +163,7 @@ func TestHYGBandEntersAndLeavesOnClosesOnly(t *testing.T) {
 			SPYPrice: new(spyClose), SPY52WHigh: new(100.0),
 			HYGClose: new(close), SPYClose: new(spyClose), SPYClose52WHigh: new(100.0), CloseSession: day.AddDate(0, 0, -1).Format("2006-01-02"),
 		}}
-		regimecore.AnnotateMetadata(res, (&Server{}).populateStreaksWithStore(res, streaks))
+		regimecore.AnnotateMetadata(res, regimecore.ApplyStreaks(res, streaks))
 		return res
 	}
 	day := func(d int) time.Time { return time.Date(2026, 3, d, 12, 0, 0, 0, ny) }

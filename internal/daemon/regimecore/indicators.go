@@ -13,11 +13,11 @@ import (
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
-// StreakIndicator is the per-indicator surface populateStreaks iterates.
+// StreakIndicator is the per-indicator surface ApplyStreaks iterates.
 // Each implementation is a zero-state struct — pure dispatch, no fields.
 // Variations between indicators (status gate, classifier inputs, value
 // extraction, slot to attach the streak to) are encapsulated here so
-// populateStreaks itself is one loop.
+// ApplyStreaks itself is one loop.
 //
 // The confirmation-policy methods (DisplayBand, Depth, Fresh, ExitHoldsRed)
 // implement internal-docs/design/regime-calibration.md: classification + hysteresis
@@ -813,7 +813,7 @@ func (breadthStreaks) Depth(res *rpc.RegimeSnapshotResult) *float64 {
 
 // Breadth freshness: the post-close compute of the last completed session
 // is inherently the newest possible observation; the session-key staleness
-// check already runs in fetchRegimeBreadth, so status ok ⇔ fresh.
+// check already runs in BreadthRow, so status ok ⇔ fresh.
 func (breadthStreaks) Fresh(res *rpc.RegimeSnapshotResult, _ time.Time) bool {
 	return res.Breadth.Status == rpc.RegimeStatusOK
 }

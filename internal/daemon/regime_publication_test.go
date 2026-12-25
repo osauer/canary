@@ -36,7 +36,7 @@ func cboePendingSnapshot(asOf time.Time, officialDate string) *rpc.RegimeSnapsho
 
 func regimeHealthRows(t *testing.T, r *rpc.RegimeSnapshotResult, now time.Time, lastSuccess time.Time) map[string]rpc.DataSourceHealth {
 	t.Helper()
-	regimecore.AnnotateMetadata(r, (&Server{}).populateStreaksWithStore(r, nil))
+	regimecore.AnnotateMetadata(r, regimecore.ApplyStreaks(r, nil))
 	r.Fingerprint = rpc.BuildRegimeFingerprint(r)
 	raw, _ := json.Marshal(r)
 	s := &Server{regime: regimeRuntime{regimeSnapshots: regimecore.NewSnapshotCacheForTest(regimecore.SnapshotCacheTestConfig{Raw: raw, Fingerprint: r.Fingerprint, Revision: 1, LastSuccessAt: lastSuccess, FreshFor: time.Hour, Now: func() time.Time { return now }})}}

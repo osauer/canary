@@ -5,6 +5,7 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -89,19 +90,13 @@ func (s *Server) acquireRegimeSnapshot(ctx context.Context) (*rpc.RegimeSnapshot
 		return nil, false, nil, s.sessionUnavailableError()
 	}
 
-	sources := publicRegimeSources
+	sources := publicRegimeSources()
 	if s.testSeams.regimeSourcesForTest != nil {
 		sources = *s.testSeams.regimeSourcesForTest
 	}
-	deps := productionRegimeDeps(reads, sources, s.regimeDependencyWarnf, s.regime.regimeSeries, s.regime.regimeHistory)
-	outcome := runRegimeFanoutOutcome(
+	deps := productionRegimeDeps(reads, sources, s.regimeDependencyWarnf, s.regime.regimeSeries, s.regime.regimeHistory, time.Now)
+	outcome := deps.readRows(
 		ctx,
-		func(c context.Context) rpc.RegimeVIXTerm { return fetchRegimeVIXTerm(c, deps) },
-		func(c context.Context) rpc.RegimeVolOfVol { return fetchRegimeVolOfVol(c, deps) },
-		func(c context.Context) rpc.RegimeHYGSPYDivergence { return fetchRegimeHYGSPY(c, deps) },
-		func(c context.Context) rpc.RegimeCreditSpreads { return fetchRegimeCreditSpreads(c, deps) },
-		func(c context.Context) rpc.RegimeFundingStress { return fetchRegimeFundingStress(c, deps) },
-		func(c context.Context) rpc.RegimeUSDJPY { return fetchRegimeUSDJPY(c, deps) },
 		func(c context.Context) rpc.RegimeGammaZero {
 			if s.notServedHere(api.GammaZeroSPX.Name) {
 				// The gamma read needs option chains this broker does not serve.
@@ -109,7 +104,13 @@ func (s *Server) acquireRegimeSnapshot(ctx context.Context) (*rpc.RegimeSnapshot
 			}
 			return fetchRegimeGamma(c, s)
 		},
-		func(c context.Context) rpc.RegimeBreadth { return fetchRegimeBreadth(c, s) },
+		func(c context.Context) rpc.RegimeBreadth {
+			envelope, err := s.handleBreadthSPX(c, &rpc.Request{
+				Method: rpc.MethodBreadthSPX,
+				Params: json.RawMessage(`{}`),
+			})
+			return regimecore.BreadthRow(envelope, err, time.Now)
+		},
 		s.regimeContentionMessage,
 	)
 	res := outcome.Snapshot
@@ -135,7 +136,7 @@ func (s *Server) acquireRegimeSnapshot(ctx context.Context) (*rpc.RegimeSnapshot
 	if s.regime.streaks != nil {
 		evaluatedStreaks = s.regime.streaks.CloneForRegimeEvaluation()
 	}
-	policies := s.populateStreaksWithStore(res, evaluatedStreaks)
+	policies := regimecore.ApplyStreaks(res, evaluatedStreaks)
 	regimecore.AnnotateMetadata(res, policies)
 	// Cluster tallies via the shared rpc combination. The verdict needs
 	// the lifecycle stage (single wording table), so it is assigned after
@@ -154,136 +155,6 @@ func (s *Server) acquireRegimeSnapshot(ctx context.Context) (*rpc.RegimeSnapshot
 		return s.commitRegimeSnapshotProjections(publishContext, res, evaluatedStreaks, publication)
 	}
 	return res, true, afterPublish, nil
-}
-
-func (s *Server) populateStreaksWithStore(res *rpc.RegimeSnapshotResult, streaks *regimecore.StreakStore) map[string]regimecore.RowPolicy {
-	policies := make(map[string]regimecore.RowPolicy, len(regimecore.StreakIndicators))
-	if res == nil {
-		return policies
-	}
-	now := marketcal.NYTime(res.AsOf)
-	if res.AsOf.IsZero() {
-		now = regimecore.NYDateNow()
-	}
-	for _, ind := range regimecore.StreakIndicators {
-		key := ind.Key()
-		band, value := ind.BandAndValue(res)
-		display := ind.DisplayBand(res)
-		// Red-exit hysteresis: a red streak holds until the indicator's
-		// exit threshold clears, so boundary wobble can't flap the band
-		// (and reset the streak) at the entry threshold.
-		held := false
-		if streaks != nil && band != "" && band != "red" &&
-			streaks.PrevBand(key) == "red" && ind.ExitHoldsRed(res) {
-			band = "red"
-			held = true
-		}
-		if held || (display != "" && band == "red") {
-			display = "red"
-		}
-		fresh := ind.Fresh(res, now)
-		freshnessClass := rpc.RegimeFreshnessOverdue
-		if fresh {
-			freshnessClass = rpc.RegimeFreshnessFresh
-		}
-		switch key {
-		case rpc.RegimeIndicatorVIXTerm:
-			freshnessClass = regimecore.VIXTermCadenceClass(res, now)
-		case rpc.RegimeIndicatorVolOfVol:
-			freshnessClass = regimecore.VolOfVolCadenceClass(res, now)
-		case rpc.RegimeIndicatorUSDJPY:
-			freshnessClass = regimecore.USDJPYCadenceClass(res, now)
-		case rpc.RegimeIndicatorGammaZero:
-			freshnessClass = regimecore.GammaCadenceClass(res, now)
-		case rpc.RegimeIndicatorBreadth:
-			freshnessClass = regimecore.BreadthCadenceClass(res, now)
-		}
-		// A session may only be banked from evidence that is current under the
-		// indicator's own schedule. Persistence is the gate that stops one
-		// reading from confirming stress, so a row measured off its cadence —
-		// a mixed-vintage VIX/VIX3M ratio pre-open, a closed-venue FX tick —
-		// must not spend a session toward it. Freezing here rather than in
-		// bandAndValue keeps the band and its hysteresis hold on display;
-		// gammaZeroStreaks has always done the same thing one layer up.
-		tickBand := band
-		if freshnessClass != rpc.RegimeFreshnessFresh {
-			tickBand = ""
-		}
-		var streak *rpc.StreakInfo
-		if streaks != nil {
-			streak = streaks.Tick(key, value, tickBand, now)
-			if band == "" {
-				// Freeze the persisted counter internally, but do not attach a
-				// stale prior-band streak to today's unranked row. JSON/MCP
-				// consumers otherwise read "status:error" beside "streak:green",
-				// which looks like usable evidence when it is only historical
-				// memory.
-				ind.AttachStreak(res, nil)
-			} else {
-				ind.AttachStreak(res, streak)
-			}
-		}
-		freshness := &rpc.RegimeFreshness{
-			Class:         freshnessClass,
-			MaxAgeSeconds: rpc.RegimeSourceMaxAgeSeconds(rpc.RegimeIndicatorCluster(key)),
-		}
-		if key == rpc.RegimeIndicatorVolOfVol && freshnessClass == rpc.RegimeFreshnessNotDue {
-			freshness.NextDueAt = regimecore.VolOfVolNextDue(res, now)
-		}
-		// A reading may change only because the measured thing changed. When
-		// the row's banding inputs are absent — the market is shut, or TWS
-		// has lost its link to IBKR — nothing about the market is known to
-		// have moved, and recomputing from whichever partial inputs survived
-		// turns a known unknown into a false reading. Measured over the
-		// a fortnight, substituting daily closes for a missing
-		// SPY tick would have banded yellow where the live tape read red in
-		// 94 of 131 cycles, always understating credit stress. So hold the
-		// last measured band instead. The row keeps its own error status, so
-		// data_quality still names the lane and the outage stays visible.
-		var (
-			heldAt   time.Time
-			bandHeld bool
-		)
-		if display == "" && streaks != nil {
-			if prev := streaks.PrevBand(key); prev != "" {
-				display, bandHeld, heldAt = prev, true, streaks.PrevBandAt(key)
-			}
-		}
-		var elig *rpc.RegimeEligibility
-		if display == "red" && !bandHeld {
-			sessions := 1
-			latched := false
-			if streak != nil && streak.Band == "red" {
-				sessions = streak.Sessions
-			} else if streaks != nil {
-				if prev := streaks.Get(key); prev != nil && prev.Band == "red" {
-					sessions = prev.Sessions
-				}
-			}
-			if streaks != nil {
-				latched = streaks.Latched(key)
-			}
-			elig = rpc.EvaluateRegimeEligibility(rpc.RegimeEligibilityInput{
-				Indicator:      key,
-				Band:           "red",
-				Depth:          ind.Depth(res),
-				StreakSessions: sessions,
-				Fresh:          fresh,
-				FreshnessClass: freshnessClass,
-				Latched:        latched,
-			})
-			if elig != nil && elig.Eligible && streaks != nil && band == "red" {
-				streaks.Latch(key)
-			}
-		} else if display == "red" && streaks != nil && streaks.Latched(key) {
-			// A held band never confirms, but a red that had confirmed before
-			// its input went dark says so, so the lifecycle cannot read the
-			// outage as a calmer market.
-			elig = &rpc.RegimeEligibility{Latched: true, Reasons: []string{rpc.RegimeEligibilityInputUnavailable}}
-		}
-		policies[key] = regimecore.RowPolicy{Band: display, Eligibility: elig, Freshness: freshness, HeldAt: heldAt, Held: bandHeld, ExitHeld: held}
-	}
-	return policies
 }
 
 // regimeContentionMessage produces the partial-envelope ErrorMessage
@@ -349,6 +220,29 @@ type regimeFanoutOutcome struct {
 	Complete bool
 }
 
+// readRows reads the eight rows in parallel: the six the reader owns, and
+// gamma and breadth, which their own producers serve.
+func (deps *regimeDeps) readRows(
+	ctx context.Context,
+	gamma func(context.Context) rpc.RegimeGammaZero,
+	breadth func(context.Context) rpc.RegimeBreadth,
+	contentionMsg func() string,
+) regimeFanoutOutcome {
+	return runRegimeFanoutOutcome(
+		ctx,
+		func(c context.Context) rpc.RegimeVIXTerm { return fetchRegimeVIXTerm(c, deps) },
+		func(c context.Context) rpc.RegimeVolOfVol { return fetchRegimeVolOfVol(c, deps) },
+		func(c context.Context) rpc.RegimeHYGSPYDivergence { return fetchRegimeHYGSPY(c, deps) },
+		func(c context.Context) rpc.RegimeCreditSpreads { return fetchRegimeCreditSpreads(c, deps) },
+		func(c context.Context) rpc.RegimeFundingStress { return fetchRegimeFundingStress(c, deps) },
+		func(c context.Context) rpc.RegimeUSDJPY { return fetchRegimeUSDJPY(c, deps) },
+		gamma,
+		breadth,
+		contentionMsg,
+		deps.now,
+	)
+}
+
 func runRegimeFanoutOutcome(
 	ctx context.Context,
 	vix func(context.Context) rpc.RegimeVIXTerm,
@@ -360,6 +254,7 @@ func runRegimeFanoutOutcome(
 	gamma func(context.Context) rpc.RegimeGammaZero,
 	breadth func(context.Context) rpc.RegimeBreadth,
 	contentionMsg func() string,
+	now func() time.Time,
 ) regimeFanoutOutcome {
 	res := &rpc.RegimeSnapshotResult{
 		SpecDoc: "https://osauer.dev/canary/docs/internals/regime-dashboard.html",
@@ -434,7 +329,7 @@ func runRegimeFanoutOutcome(
 		}
 		if !received["gamma"] {
 			res.GammaZero = rpc.RegimeGammaZero{
-				Notes:  gammaNotes,
+				Notes:  gammaNotes(),
 				Status: rpc.RegimeStatusError,
 				Envelope: rpc.GammaZeroSPXResult{
 					Status: rpc.GammaZeroStatusError,
@@ -443,11 +338,11 @@ func runRegimeFanoutOutcome(
 			}
 		}
 		if !received["breadth"] {
-			res.Breadth = rpc.RegimeBreadth{Notes: breadthNotes, Status: rpc.RegimeStatusError}
+			res.Breadth = regimecore.BreadthRow(nil, context.DeadlineExceeded, now)
 		}
 	}
 
-	res.AsOf = time.Now()
+	res.AsOf = now()
 	return regimeFanoutOutcome{Snapshot: res, Complete: !deadlineFired && len(received) == 8}
 }
 
@@ -509,26 +404,18 @@ type regimeDeps struct {
 	// gaps collects the inputs the broker does not supply; nil in tests that
 	// build their own deps.
 	gaps *regimecore.Gaps
-	// now overrides the fetchers' clock reads. Tests pin it so
+	// now is the fetchers' clock. Tests pin it so
 	// calendar-keyed behavior (the closed-date day-change pin, the
 	// off-hours banding branch) is deterministic regardless of when the
-	// suite runs; nil means time.Now().
+	// suite runs.
 	now func() time.Time
 }
 
-// regimeNow is the fetchers' clock read; see regimeDeps.now.
-func regimeNow(deps *regimeDeps) time.Time {
-	if deps != nil && deps.now != nil {
-		return deps.now()
-	}
-	return time.Now()
-}
-
 // productionRegimeDeps wires the deps struct to the broker connection. Each
-// input is named by symbol and kind (regimeInstrument): IBKR reads it by
+// input is named by symbol and kind (regimecore.InputInstrument): IBKR reads it by
 // symbol as it always has, and a broker that does not supply the kind answers
 // without a request, which the snapshot marks unsupplied.
-func productionRegimeDeps(reads broker.Reads, sources regimeSources, logWarnf func(format string, args ...any), seriesCache *regimecore.SeriesCache, historyCache *regimecore.HistoryCache) *regimeDeps {
+func productionRegimeDeps(reads broker.Reads, sources regimeSources, logWarnf func(format string, args ...any), seriesCache *regimecore.SeriesCache, historyCache *regimecore.HistoryCache, now func() time.Time) *regimeDeps {
 	officialSeries := sources.official
 	vvixSeries := sources.vvix
 	vix3mSeries := sources.vix3m
@@ -552,7 +439,7 @@ func productionRegimeDeps(reads broker.Reads, sources regimeSources, logWarnf fu
 		}
 	}
 	look := func(ctx context.Context, symbol string, fields []string, timeout time.Duration, done func(broker.BriefQuote) bool) (broker.BriefQuote, error) {
-		return reads.BriefQuote(ctx, regimeInstrument(symbol), fields, timeout, done)
+		return reads.BriefQuote(ctx, regimecore.InputInstrument(symbol), fields, timeout, done)
 	}
 	gaps := &regimecore.Gaps{}
 	noted := func(sym string, q quotes.BriefPrice) quotes.BriefPrice {
@@ -579,16 +466,17 @@ func productionRegimeDeps(reads broker.Reads, sources regimeSources, logWarnf fu
 			return bars, err
 		},
 		settledHistory: func(ctx context.Context, sym string, days int) ([]ibkrlib.HistoricalBar, error) {
-			now := time.Now()
-			bars, fetched, err := regimeSettledFetch(ctx, historyCache, reads, sym, days, now)
+			at := now()
+			bars, fetched, err := regimeSettledFetch(ctx, historyCache, reads, sym, days, at)
 			gaps.Add(sym, quotes.BrokerRefusal(err))
-			return settledBarsAt(bars, fetched, now), err
+			return settledBarsAt(bars, fetched, at), err
 		},
 		gaps:           gaps,
 		officialSeries: officialSeries,
 		vvixSeries:     vvixSeries,
 		vix3mSeries:    vix3mSeries,
 		logWarnf:       logWarnf,
+		now:            now,
 	}
 }
 
@@ -602,10 +490,12 @@ type regimeSources struct {
 
 // publicRegimeSources read the public sites; a test daemon swaps in its own
 // through Server.regimeSourcesForTest so no test reaches the network.
-var publicRegimeSources = regimeSources{
-	official: regimecore.FetchOfficialRegimeSeries,
-	vvix:     regimecore.FetchCBOEVVIXSeries,
-	vix3m:    regimecore.FetchCBOEVIX3MSeries,
+func publicRegimeSources() regimeSources {
+	return regimeSources{
+		official: regimecore.FetchOfficialRegimeSeries,
+		vvix:     regimecore.FetchCBOEVVIXSeries,
+		vix3m:    regimecore.FetchCBOEVIX3MSeries,
+	}
 }
 
 // regimeDailyBars reads a regime input's daily bars through the broker
@@ -615,30 +505,9 @@ func regimeDailyBars(reads broker.Reads) func(ctx context.Context, sym string, d
 		if reads == nil {
 			return nil, errors.New("no broker connection")
 		}
-		bars, err := reads.DailyBars(ctx, regimeInstrument(sym), days)
+		bars, err := reads.DailyBars(ctx, regimecore.InputInstrument(sym), days)
 		return brokerIBKR.ToHistoricalBars(bars), err
 	}
-}
-
-// regimeInstrumentKinds are the regime inputs that are not listed shares or
-// funds: the volatility indices and the yen pair.
-var regimeInstrumentKinds = map[string]string{
-	"VIX":     "IND",
-	"VIX3M":   "IND",
-	"VVIX":    "IND",
-	"USD.JPY": "CASH",
-}
-
-// regimeInstrument names a regime input by symbol and kind, so a broker can
-// refuse a kind it does not supply rather than read another security under
-// the same letters. A refused input is named in the publication.
-func regimeInstrument(symbol string) broker.Instrument {
-	sym := normSym(symbol)
-	kind := regimeInstrumentKinds[sym]
-	if kind == "" {
-		kind = "STK"
-	}
-	return broker.Instrument{Symbol: sym, SecType: kind}
 }
 
 // ----------------------------------------------------------------------------
@@ -811,15 +680,4 @@ func regimeClosedDateTapePin(ctx context.Context, deps *regimeDeps, sym string, 
 	}
 	pin.basis = fmt.Sprintf("official closes %s → %s (%s)", pin.prevDate, pin.lastDate, reason)
 	return pin, true
-}
-
-// regimeRoleNote is the role sentence a co-sign row carries beside its own
-// confirmation gate. It reads the one role list (rpc.RegimeIndicatorRole).
-func regimeRoleNote(indicator string) string {
-	if rpc.RegimeIndicatorRole(indicator) != rpc.RegimeRoleCoSign {
-		return ""
-	}
-	witnesses := rpc.RegimeWitnessNames()
-	return " This row is a co-sign: an eligible red counts toward confirmed stress only while a stress witness stands (" +
-		strings.Join(witnesses[:len(witnesses)-1], ", ") + ", or " + witnesses[len(witnesses)-1] + "), and by itself it opens no warning."
 }

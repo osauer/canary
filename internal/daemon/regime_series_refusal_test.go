@@ -239,9 +239,7 @@ func TestRefusedCreditSeriesReachesTheDataHealthReport(t *testing.T) {
 	}
 	answered := map[string][]regimecore.SeriesPoint{fredSeriesHYOAS: hy, fredSeriesIGOAS: ig}
 	credit := func(cache *regimecore.SeriesCache, source func(context.Context, string) ([]regimecore.SeriesPoint, error)) rpc.RegimeCreditSpreads {
-		return fetchRegimeCreditSpreads(t.Context(), &regimeDeps{officialSeries: func(ctx context.Context, id string) ([]regimecore.SeriesPoint, error) {
-			return cache.Fetch(ctx, id, source)
-		}})
+		return readSilentRegime(t, productionRegimeDeps(silentRegimeReads{}, regimeSources{official: source}, t.Logf, cache, nil, time.Now)).CreditSpreads
 	}
 
 	want := credit(newStoredSeriesCache(t, openMarketTestCoreStore(t), nil), func(_ context.Context, id string) ([]regimecore.SeriesPoint, error) { return answered[id], nil })
@@ -260,7 +258,7 @@ func TestRefusedCreditSeriesReachesTheDataHealthReport(t *testing.T) {
 	r := &rpc.RegimeSnapshotResult{AsOf: now, CreditSpreads: got}
 	r.VIXTermStructure.Status, r.VolOfVol.Status, r.HYGSPYDivergence.Status, r.FundingStress.Status = "unavailable", "unavailable", "unavailable", "unavailable"
 	r.USDJPY.Status, r.Breadth.Status, r.GammaZero.Status = "unavailable", "unavailable", "unavailable"
-	regimecore.AnnotateMetadata(r, (&Server{}).populateStreaksWithStore(r, nil))
+	regimecore.AnnotateMetadata(r, regimecore.ApplyStreaks(r, nil))
 	r.Fingerprint = rpc.BuildRegimeFingerprint(r)
 	raw, _ := json.Marshal(r)
 	s := &Server{regime: regimeRuntime{regimeSeries: cache, regimeSnapshots: regimecore.NewSnapshotCacheForTest(regimecore.SnapshotCacheTestConfig{Raw: raw, Fingerprint: r.Fingerprint, Revision: 1, LastSuccessAt: now, FreshFor: time.Hour, Now: func() time.Time { return now }})}}

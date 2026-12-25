@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/breadth/spx"
 	"github.com/osauer/canary/v5/internal/daemon/gammazero"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
@@ -51,7 +50,7 @@ func fetchRegimeCreditSpreads(ctx context.Context, deps *regimeDeps) rpc.RegimeC
 		}
 		return out
 	}
-	now := time.Now()
+	now := deps.now()
 	hy, hyOK := regimecore.LatestSeriesPoint(hyPoints)
 	ig, igOK := regimecore.LatestSeriesPoint(igPoints)
 	if !hyOK {
@@ -162,7 +161,7 @@ func fetchRegimeFundingStress(ctx context.Context, deps *regimeDeps) rpc.RegimeF
 		}
 		return out
 	}
-	now := regimeNow(deps)
+	now := deps.now()
 	cp, cpOK := regimecore.LatestSeriesPoint(cpPoints)
 	tb, tbOK := regimecore.LatestSeriesPointAtOrBefore(tbPoints, cp.Date, 3)
 	if !cpOK {
@@ -202,7 +201,7 @@ func fetchRegimeFundingStress(ctx context.Context, deps *regimeDeps) rpc.RegimeF
 	return out
 }
 
-var usdJpyNotes = "USD/JPY exchange rate. Spec thresholds: stable or <1% weekly move (green); 1-2% weekly yen strength i.e. USD/JPY falling (yellow); >2% in 3 days or >3% in a week (red). Speed of move matters more than absolute level; August 2024 carry unwind played out in 3 sessions. Daemon returns last + close 7 trading days ago so the consumer can compute weekly_change_pct themselves. Source: IBKR CASH/IDEALPRO FX (Symbol=USD, Currency=JPY, SecType=CASH) — routed via the dotted-pair classifier. If the gateway has no live/frozen FX tick, the row falls back to the latest HMDS MIDPOINT daily close and reports Status=stale; it is unavailable only when both the tick and midpoint history are unusable. Confirmation gate: speed is the depth — a fresh >= 2% weekly yen move is eligible after 1 session." + regimeRoleNote(rpc.RegimeIndicatorUSDJPY)
+var usdJpyNotes = "USD/JPY exchange rate. Spec thresholds: stable or <1% weekly move (green); 1-2% weekly yen strength i.e. USD/JPY falling (yellow); >2% in 3 days or >3% in a week (red). Speed of move matters more than absolute level; August 2024 carry unwind played out in 3 sessions. Daemon returns last + close 7 trading days ago so the consumer can compute weekly_change_pct themselves. Source: IBKR CASH/IDEALPRO FX (Symbol=USD, Currency=JPY, SecType=CASH) — routed via the dotted-pair classifier. If the gateway has no live/frozen FX tick, the row falls back to the latest HMDS MIDPOINT daily close and reports Status=stale; it is unavailable only when both the tick and midpoint history are unusable. Confirmation gate: speed is the depth — a fresh >= 2% weekly yen move is eligible after 1 session." + regimecore.RoleNote(rpc.RegimeIndicatorUSDJPY)
 
 // USDJPYLookbackDays is the calendar-day window passed to the HMDS
 // history fetch. The weekly-change math needs only 8 bars; a full year
@@ -215,7 +214,7 @@ func fetchRegimeUSDJPY(ctx context.Context, deps *regimeDeps) rpc.RegimeUSDJPY {
 		Symbol: "USD.JPY",
 		Notes:  usdJpyNotes,
 	}
-	now := regimeNow(deps)
+	now := deps.now()
 
 	// The snapshot seam subscribes "USD.JPY" by symbol, which
 	// pkg/ibkr.classifySymbol routes to CASH/IDEALPRO/JPY (see commit
@@ -244,7 +243,7 @@ func fetchRegimeUSDJPY(ctx context.Context, deps *regimeDeps) rpc.RegimeUSDJPY {
 		latest := bars[len(bars)-1]
 		if latest.Close > 0 {
 			latestHistoryClose = latest.Close
-			latestHistoryQuality = derivedQuality(regimecore.HistoryBarAsOf(latest, now), "USD.JPY latest MIDPOINT daily close fallback")
+			latestHistoryQuality = regimecore.DerivedQuality(regimecore.HistoryBarAsOf(latest, now), "USD.JPY latest MIDPOINT daily close fallback")
 		}
 		// bars are oldest-first; pick the close from 7 trading days
 		// before the most recent close.
@@ -253,14 +252,14 @@ func fetchRegimeUSDJPY(ctx context.Context, deps *regimeDeps) rpc.RegimeUSDJPY {
 			c7 := bars[idx].Close
 			if c7 > 0 {
 				out.Close7DAgo = new(c7)
-				out.Close7DAgoQuality = derivedQuality(regimecore.HistoryBarAsOf(bars[idx], now), "USD.JPY MIDPOINT bar t-7")
+				out.Close7DAgoQuality = regimecore.DerivedQuality(regimecore.HistoryBarAsOf(bars[idx], now), "USD.JPY MIDPOINT bar t-7")
 			}
 		}
 	}
 
 	if last > 0 {
 		out.Last = new(last)
-		out.LastQuality = regimecore.FirmTickQuality(fx.ObservedAt, regimeNow(deps), dt, "USD.JPY CASH tick (IDEALPRO)")
+		out.LastQuality = regimecore.FirmTickQuality(fx.ObservedAt, deps.now(), dt, "USD.JPY CASH tick (IDEALPRO)")
 		out.DataType = dt
 	} else if latestHistoryClose > 0 {
 		out.Last = new(latestHistoryClose)
@@ -294,10 +293,13 @@ func fetchRegimeUSDJPY(ctx context.Context, deps *regimeDeps) rpc.RegimeUSDJPY {
 	return out
 }
 
-var gammaNotes = "Combined SPY+SPX dealer gamma context. SPY and SPX are reported as separate per-index γ-zero readings because their price scales differ; the combined top level intentionally has no spot, zero_gamma, gap_pct, or gamma_sign. Regime thresholds are applied to each per_index entry: spot >2% above γ-zero is green/stabilizing, within ±2% is yellow/transition, and >2% below γ-zero is red/amplifying; when no crossing exists, a wholly long-γ sweep is green and a wholly short-γ sweep is red. The combined row uses per-index agreement and exposure weighting: both green => green, both red => red, a mixed book is red when the dominant/equal gamma exposure is red and yellow otherwise, no usable per-index profile => unranked. Methodology v3 (`bs-gamma-profile-v3-stickymoneyness-0dte-split`): BS gamma profile over 6 nearest non-0DTE-post-settlement expirations × the nearest 80 listed strikes per expiry inside the ±10% candidate window. The sweep reprices each leg's IV at the scenario-spot's moneyness via a per-expiry quadratic skew curve fitted at snapshot time — sticky-moneyness rather than sticky-IV. Curves that fail to fit fall back to sticky-IV for that expiry only and appear in `warning_details`. Each per-index envelope carries 0DTE, 1-7 DTE, and term γ-zero buckets because 0DTE flow can mask weekly/monthly positioning. Disclosure: the signed γ-zero applies the SqueezeMetrics-2017 \"dealers long calls, short puts\" convention, which the literature has materially deprecated since 2022 (SqueezeMetrics DDOI, SpotGamma TRACE, Glassnode taker-flow GEX). Treat the signed level as a regime hint; the dealer-hedging magnitude (`gamma_total_abs`, convention `sign-agnostic`) is a sign-convention agnostic gross gamma concentration read and is the more robust surface when customer-flow asymmetry is uncertain (e.g. covered-call ETF supply, autocallable hedging). When the gateway's model-computation engine is idle, the compute falls back to Black-Scholes Newton-Raphson on each option's bid/ask mid or prior-session close to back-solve IV; legs using the fallback are counted in derived_iv_legs. First regime call of an NY trading day auto-kicks the heavy compute; subsequent calls return the cached result. The envelope's summary, per_index, gamma_total_abs, and top_strikes are the primary agent/tooling surface. Confirmation gate: gamma is eligible only from a compute made during the current NY trading date with the gamma-weighted SPY/SPX gap at least 0.5% below gamma-zero (a wholly short-gamma profile is day-one eligible); a prior-date cache serves status=stale, stays visible, and is context only." + regimeRoleNote(rpc.RegimeIndicatorGammaZero)
+// gammaNotes is what the gamma row says of its measure.
+func gammaNotes() string {
+	return "Combined SPY+SPX dealer gamma context. SPY and SPX are reported as separate per-index γ-zero readings because their price scales differ; the combined top level intentionally has no spot, zero_gamma, gap_pct, or gamma_sign. Regime thresholds are applied to each per_index entry: spot >2% above γ-zero is green/stabilizing, within ±2% is yellow/transition, and >2% below γ-zero is red/amplifying; when no crossing exists, a wholly long-γ sweep is green and a wholly short-γ sweep is red. The combined row uses per-index agreement and exposure weighting: both green => green, both red => red, a mixed book is red when the dominant/equal gamma exposure is red and yellow otherwise, no usable per-index profile => unranked. Methodology v3 (`bs-gamma-profile-v3-stickymoneyness-0dte-split`): BS gamma profile over 6 nearest non-0DTE-post-settlement expirations × the nearest 80 listed strikes per expiry inside the ±10% candidate window. The sweep reprices each leg's IV at the scenario-spot's moneyness via a per-expiry quadratic skew curve fitted at snapshot time — sticky-moneyness rather than sticky-IV. Curves that fail to fit fall back to sticky-IV for that expiry only and appear in `warning_details`. Each per-index envelope carries 0DTE, 1-7 DTE, and term γ-zero buckets because 0DTE flow can mask weekly/monthly positioning. Disclosure: the signed γ-zero applies the SqueezeMetrics-2017 \"dealers long calls, short puts\" convention, which the literature has materially deprecated since 2022 (SqueezeMetrics DDOI, SpotGamma TRACE, Glassnode taker-flow GEX). Treat the signed level as a regime hint; the dealer-hedging magnitude (`gamma_total_abs`, convention `sign-agnostic`) is a sign-convention agnostic gross gamma concentration read and is the more robust surface when customer-flow asymmetry is uncertain (e.g. covered-call ETF supply, autocallable hedging). When the gateway's model-computation engine is idle, the compute falls back to Black-Scholes Newton-Raphson on each option's bid/ask mid or prior-session close to back-solve IV; legs using the fallback are counted in derived_iv_legs. First regime call of an NY trading day auto-kicks the heavy compute; subsequent calls return the cached result. The envelope's summary, per_index, gamma_total_abs, and top_strikes are the primary agent/tooling surface. Confirmation gate: gamma is eligible only from a compute made during the current NY trading date with the gamma-weighted SPY/SPX gap at least 0.5% below gamma-zero (a wholly short-gamma profile is day-one eligible); a prior-date cache serves status=stale, stays visible, and is context only." + regimecore.RoleNote(rpc.RegimeIndicatorGammaZero)
+}
 
 func fetchRegimeGamma(ctx context.Context, s *Server) rpc.RegimeGammaZero {
-	out := rpc.RegimeGammaZero{Notes: gammaNotes}
+	out := rpc.RegimeGammaZero{Notes: gammaNotes()}
 	// Reuse the existing handler: daemon startup normally prewarms the cache,
 	// and kickOrJoin owns any needed RTH refresh. WaitMs=0 returns the served
 	// last-good immediately while a 15-minute soft-TTL refresh runs behind it;
@@ -344,7 +346,7 @@ func fetchRegimeGamma(ctx context.Context, s *Server) rpc.RegimeGammaZero {
 				source = r.Method + " · BS-IV from option quote/close fallback"
 			}
 			out.ZeroGammaQuality = modelledQuality(gammazero.InputAsOf(envelope.Result), source)
-			out.GammaTotalAbsQuality = derivedQuality(envelope.Result.AsOf, "BS-sweep |Γ|·OI·spot²")
+			out.GammaTotalAbsQuality = regimecore.DerivedQuality(envelope.Result.AsOf, "BS-sweep |Γ|·OI·spot²")
 			if envelope.Result.Scope != rpc.GammaZeroScopeCombined {
 				out.HorizonAgreement = gammazero.HorizonAgreement(envelope.Result)
 			}
@@ -362,73 +364,6 @@ func fetchRegimeGamma(ctx context.Context, s *Server) rpc.RegimeGammaZero {
 		out.Status = rpc.RegimeStatusError
 	}
 	return out
-}
-
-var breadthNotes = "S&P 500 constituent breadth, method constituent-fanout-50/200dma+nh-v3: 50- and 200-session SMA participation plus latest close versus the preceding 252 closes. Each measurement discloses its own coverage. Missing history is unavailable, not zero. Refresh follows the equity close plus a 35-minute settle pad. Existing 50-DMA bands are >55 green, 40–55 yellow, <40 red; eligibility requires <=38% for two sessions or <=30% on day one. Secondary breadth adds context without changing policy." + regimeRoleNote(rpc.RegimeIndicatorBreadth)
-
-func fetchRegimeBreadth(ctx context.Context, s *Server) rpc.RegimeBreadth {
-	out := rpc.RegimeBreadth{Notes: breadthNotes}
-	envelope, err := s.handleBreadthSPX(ctx, &rpc.Request{
-		Method: rpc.MethodBreadthSPX,
-		Params: json.RawMessage(`{}`),
-	})
-	if err != nil {
-		out.Status = rpc.RegimeStatusError
-		return out
-	}
-	out.Envelope = *envelope
-
-	// State on the envelope is the single source of truth — replaces
-	// the pre-v0.27.3 side-channel that called s.breadth.IsRefreshing()
-	// separately and tried to disambiguate (value==0 AND history==[])
-	// heuristically. A warm refresh keeps the last good snapshot ranked
-	// as ready and exposes progress through envelope.Refreshing.
-	switch envelope.State {
-	case rpc.BreadthStateComputing:
-		out.Status = rpc.RegimeStatusComputing
-		return out
-	case rpc.BreadthStateCold:
-		out.Status = rpc.RegimeStatusUnavailable
-		return out
-	}
-	// "ready" and "degraded" both carry a populated envelope — degraded
-	// means the engine serves its last-good snapshot while below-coverage
-	// refreshes keep retrying, which is a freshness question, not a
-	// missing-data one. The session check below stamps it stale when the
-	// snapshot is genuinely behind.
-
-	// The value is computed (not a live gateway tick). derivedQuality
-	// is the right shelf — it tags FreshnessClass=derived,
-	// Confidence=estimate so renderers don't mistake this for a
-	// firm-tick reading.
-	out.ValueQuality = derivedQuality(envelope.AsOf, envelope.Method)
-	// Echo the five sub-fields onto the regime row so a consumer
-	// doesn't have to dig into the nested envelope for the standard
-	// breadth view that informs the band.
-	out.PctAbove50DMA = envelope.PctAbove50DMA
-	out.PctAbove200DMA = envelope.PctAbove200DMA
-	out.NewHighsToday = envelope.NewHighsToday
-	out.NewLowsToday = envelope.NewLowsToday
-	out.NetNewHighsPct = envelope.NetNewHighsPct
-	out.Status = rpc.RegimeStatusOK
-	// Staleness is session-based. A Friday close remains current
-	// through the weekend and until Monday's post-close refresh window;
-	// the wall-clock AsOf is only a fallback for older envelopes that
-	// predate SessionKey on the wire.
-	if breadthEnvelopeStale(envelope, time.Now()) {
-		out.Status = rpc.RegimeStatusStale
-	}
-	return out
-}
-
-func breadthEnvelopeStale(envelope *rpc.BreadthSPXResult, now time.Time) bool {
-	if envelope == nil {
-		return true
-	}
-	if envelope.SessionKey != "" {
-		return envelope.SessionKey != spx.CompletedSessionKey(now)
-	}
-	return now.Sub(envelope.AsOf) > 30*time.Hour
 }
 
 // ----------------------------------------------------------------------------
@@ -494,20 +429,6 @@ func (s *Server) regimeDependencyWarnf(format string, args ...any) {
 	s.logger.Warnf(format, args...)
 }
 
-// derivedQuality builds a Quality for a value computed from historical
-// bars (e.g. a 50-day SMA or a 252-bar max). The freshness class is
-// "derived" because the value reflects the most recent close anchoring
-// the bar fetch, not a live tick; confidence is "estimate" — a fallback
-// when a firm tick was unavailable or always-derived by methodology.
-func derivedQuality(at time.Time, source string) *rpc.Quality {
-	return &rpc.Quality{
-		AsOf:           at,
-		FreshnessClass: rpc.FreshnessDerived,
-		Confidence:     rpc.ConfidenceEstimate,
-		Source:         source,
-	}
-}
-
 // modelledQuality builds a Quality for a value produced by a model
 // (currently only the gamma compute's zero-flip estimate). The Source
 // field carries the method token so consumers can deep-link to the
@@ -528,7 +449,7 @@ func regimeSettledHistory(ctx context.Context, deps *regimeDeps, sym string, day
 		return deps.settledHistory(ctx, sym, days)
 	}
 	bars, err := deps.history(ctx, sym, days)
-	now := regimeNow(deps)
+	now := deps.now()
 	return settledBarsAt(bars, now, now), err
 }
 
