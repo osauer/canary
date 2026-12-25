@@ -16,6 +16,7 @@ import (
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
+	"github.com/osauer/canary/v5/internal/daemon/quotecache"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -340,8 +341,8 @@ func (s *Server) fillDailyChange(stocks []rpc.PositionView) {
 			anchor = *p.RegularClose
 		} else if s.marketCaches.prevCloses != nil {
 			key := prevCloseContractKey(rpc.ContractParams{Symbol: p.Symbol, SecType: "STK", Currency: p.Currency})
-			if e, ok := s.marketCaches.prevCloses.get(key, now); key != "" && ok && positiveFinite(e.value) {
-				anchor = e.value
+			if e, ok := s.marketCaches.prevCloses.Get(key, now); key != "" && ok && positiveFinite(e.Value) {
+				anchor = e.Value
 			}
 		}
 		if anchor <= 0 {
@@ -416,11 +417,11 @@ func (s *Server) fillOptionUnderlyingPrevClose(options []rpc.PositionView) {
 	for i := range options {
 		p := &options[i]
 		_, key := optionUnderlyingCloseContract(*p)
-		e, ok := s.marketCaches.prevCloses.get(key, now)
-		if key == "" || !ok || !positiveFinite(e.value) {
+		e, ok := s.marketCaches.prevCloses.Get(key, now)
+		if key == "" || !ok || !positiveFinite(e.Value) {
 			continue
 		}
-		v := e.value
+		v := e.Value
 		p.PrevClose = &v
 	}
 }
@@ -450,7 +451,7 @@ func (s *Server) prewarmOptionUnderlyingCloses(ctx context.Context, c *ibkrlib.C
 			continue
 		}
 		held[key] = true
-		if _, cached := s.marketCaches.prevCloses.get(key, now); cached {
+		if _, cached := s.marketCaches.prevCloses.Get(key, now); cached {
 			continue
 		}
 		jobs = append(jobs, contract)
@@ -477,7 +478,7 @@ func (s *Server) prewarmOptionUnderlyingCloses(ctx context.Context, c *ibkrlib.C
 			}
 		}
 		if ok && positiveFinite(value) {
-			s.marketCaches.prevCloses.put(prevCloseContractKey(contract), prevCloseEntry{value: value}, time.Now())
+			s.marketCaches.prevCloses.Put(prevCloseContractKey(contract), quotecache.PrevClose{Value: value}, time.Now())
 		}
 	})
 }
@@ -509,7 +510,7 @@ func (s *Server) prewarmOptionGreeks(ctx context.Context, c *ibkrlib.Connector, 
 			continue
 		}
 		seen[key] = true
-		if _, ok := s.marketCaches.greeks.get(key, now); ok {
+		if _, ok := s.marketCaches.greeks.Get(key, now); ok {
 			continue
 		}
 		jobs = append(jobs, job{
@@ -525,7 +526,7 @@ func (s *Server) prewarmOptionGreeks(ctx context.Context, c *ibkrlib.Connector, 
 			return
 		}
 		entry := captureOptionGreeks(ctx, c, j.under, j.expiry, j.strike, j.right, optionGreeksBudget)
-		s.marketCaches.greeks.put(j.key, entry, time.Now())
+		s.marketCaches.greeks.Put(j.key, entry, time.Now())
 	})
 }
 
@@ -534,8 +535,8 @@ func (s *Server) prewarmOptionGreeks(ctx context.Context, c *ibkrlib.Connector, 
 // when no valid model-computation tick arrived before the deadline.
 // Honors ctx cancellation so a daemon-shutdown mid-prewarm tears the
 // subscription down promptly.
-func captureOptionGreeks(ctx context.Context, c *ibkrlib.Connector, under, expiryYMD string, strike float64, right string, budget time.Duration) greeksEntry {
-	out := greeksEntry{}
+func captureOptionGreeks(ctx context.Context, c *ibkrlib.Connector, under, expiryYMD string, strike float64, right string, budget time.Duration) quotecache.Greeks {
+	out := quotecache.Greeks{}
 	if under == "" || expiryYMD == "" || strike <= 0 || right == "" {
 		return out
 	}
@@ -552,10 +553,10 @@ func captureOptionGreeks(ctx context.Context, c *ibkrlib.Connector, under, expir
 		if !ok {
 			return false
 		}
-		out.value = g
-		out.ok = true
+		out.Value = g
+		out.OK = true
 		if u, uok := c.OptionUnderlyingPrice(key); uok && u > 0 {
-			out.underlying = u
+			out.Underlying = u
 		}
 		return true
 	})
@@ -578,13 +579,13 @@ func (s *Server) fillOptionGreeks(c *ibkrlib.Connector, options []rpc.PositionVi
 		if key == "" {
 			continue
 		}
-		e, ok := s.marketCaches.greeks.get(key, now)
-		if ok && e.ok {
+		e, ok := s.marketCaches.greeks.Get(key, now)
+		if ok && e.OK {
 			// e.ok is the cache's "captured tick" gate; per the wire
 			// contract on PositionView.Delta etc. ("never zero-substituted"),
 			// a genuine zero from the model — deep-ITM theta ≈ 0, ATM-
 			// straddle delta ≈ 0 — must surface as a non-nil pointer.
-			g := e.value
+			g := e.Value
 			p.Delta = &g.Delta
 			p.Gamma = &g.Gamma
 			p.Theta = &g.Theta
@@ -593,8 +594,8 @@ func (s *Server) fillOptionGreeks(c *ibkrlib.Connector, options []rpc.PositionVi
 			// produced the Greeks. The aggregator pairs it with delta so
 			// dollar delta is computed against the spot the delta was
 			// modelled at — see rpc.PositionView.Underlying doc.
-			if e.underlying > 0 {
-				u := e.underlying
+			if e.Underlying > 0 {
+				u := e.Underlying
 				p.Underlying = &u
 			}
 		}

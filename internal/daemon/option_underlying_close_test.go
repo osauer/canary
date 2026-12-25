@@ -7,6 +7,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/quotecache"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -15,7 +16,7 @@ import (
 func TestOptionOnlyUnderlyingGetsItsClose(t *testing.T) {
 	s := &Server{
 		marketCaches: marketCacheRuntime{
-			prevCloses: newPrevCloseCache(),
+			prevCloses: quotecache.NewPrevCloseCache(),
 		},
 	}
 	asked := map[string]int{}

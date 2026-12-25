@@ -44,6 +44,7 @@ policyfiles -> briefview 1
 policyfiles -> pkg/ibkr 1
 policyfiles -> riskcapital 1
 policyfiles -> stateio 1
+quotecache -> pkg/ibkr 1
 regimecore -> corestore 1
 regimecore -> earnings 1
 regimecore -> pkg/ibkr 1
@@ -113,7 +114,6 @@ mandate_reduction_sizer.go 584
 mandate_verdict.go 584
 market_data.go 195
 market_history_store.go 413
-market_observation_store.go 187
 market_read.go 476
 market_read_held.go 171
 market_tape.go 294
@@ -373,7 +373,7 @@ subs.go 1
 [surface]
 
 [total]
-lines that need nothing of Server 62963
+lines that need nothing of Server 62761
 methods of Server and functions that take it 1426
 
 [lock]
@@ -452,6 +452,7 @@ brokerWriteRuntime.brokerWriteMu -> proposalOutcomeStore.mu 1
 brokerWriteRuntime.brokerWriteMu -> proposalStore.mu 1
 brokerWriteRuntime.brokerWriteMu -> protectionPolicyManager.mu 1
 brokerWriteRuntime.brokerWriteMu -> queuedAuthStore.mu 1
+brokerWriteRuntime.brokerWriteMu -> quotecache.ttlMap.mu 1
 brokerWriteRuntime.brokerWriteMu -> reconEvaluationRecord.mu 1
 brokerWriteRuntime.brokerWriteMu -> reconFXQuoteCache.mu 1
 brokerWriteRuntime.brokerWriteMu -> regimeDecisionJournal.mu 1
@@ -471,7 +472,6 @@ brokerWriteRuntime.brokerWriteMu -> storageRuntime.holdingLocksMu 1
 brokerWriteRuntime.brokerWriteMu -> subEntry.mu 1
 brokerWriteRuntime.brokerWriteMu -> subManager.initMu 1
 brokerWriteRuntime.brokerWriteMu -> subManager.subsMu 1
-brokerWriteRuntime.brokerWriteMu -> ttlMap.mu 1
 brokerWriteRuntime.deskAuthorityMu -> Server.mu 1
 brokerWriteRuntime.deskAuthorityMu -> automaticSubmissionStore.mu 1
 brokerWriteRuntime.deskAuthorityMu -> coreTargetStore.mu 1
@@ -534,13 +534,13 @@ cashPolicyBookCache.mu -> proposalIndexLossCache.mu 1
 cashPolicyBookCache.mu -> proposalStore.mu 1
 cashPolicyBookCache.mu -> protectionPolicyManager.mu 1
 cashPolicyBookCache.mu -> queuedAuthStore.mu 1
+cashPolicyBookCache.mu -> quotecache.ttlMap.mu 1
 cashPolicyBookCache.mu -> reconEvaluationRecord.mu 1
 cashPolicyBookCache.mu -> reconFXQuoteCache.mu 1
 cashPolicyBookCache.mu -> riskPolicyManager.mu 1
 cashPolicyBookCache.mu -> riskcapital.Store.mu 1
 cashPolicyBookCache.mu -> rulebookPolicyManager.mu 1
 cashPolicyBookCache.mu -> rulesRuntime.rulesRegimeStageMu 1
-cashPolicyBookCache.mu -> ttlMap.mu 1
 cashSweepBonds.mu -> bondYieldRecords.mu 1
 cashSweepBonds.mu -> corestore.Store.healthMu 1
 cashSweepFeeMemory.mu -> corestore.Store.healthMu 1
@@ -686,7 +686,7 @@ storageRuntime.holdingLocksMu -> orderJournalStore.mu 1
 storageRuntime.holdingLocksMu -> orderReadCache.mu 1
 storageRuntime.holdingLocksMu -> orderRuntime.strategyLineageMu 1
 storageRuntime.holdingLocksMu -> protectionPolicyManager.mu 1
-storageRuntime.holdingLocksMu -> ttlMap.mu 1
+storageRuntime.holdingLocksMu -> quotecache.ttlMap.mu 1
 storageRuntime.watchlistMu -> corestore.Store.healthMu 1
 storageRuntime.watchlistMu -> corestore.Store.writeMu 1
 stressDecisionJournal.mu -> corestore.Store.healthMu 1

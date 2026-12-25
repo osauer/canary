@@ -17,6 +17,7 @@ import (
 	"github.com/osauer/canary/v5/internal/chainrec"
 	"github.com/osauer/canary/v5/internal/daemon/gammastore"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
+	"github.com/osauer/canary/v5/internal/daemon/quotecache"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
@@ -146,19 +147,19 @@ func (s *Server) handleChainExpiries(ctx context.Context, req *rpc.Request) (*rp
 	for i, e := range work {
 		row := rpc.ChainExpiry{Date: e, DTE: dteFromDate(today, e)}
 		// Cache lookup first — a hit avoids the round-trip entirely.
-		if cached, ok := s.marketCaches.expiryIVs.get(sym, e, now); ok {
-			if cached.iv > 0 {
-				v := cached.iv
+		if cached, ok := s.marketCaches.expiryIVs.Get(sym, e, now); ok {
+			if cached.IV > 0 {
+				v := cached.IV
 				row.IV = &v
 			}
-			row.IVStatus = cached.status
+			row.IVStatus = cached.Status
 			row.IVSource = "cached"
-			if cached.status == "ok" {
+			if cached.Status == "ok" {
 				row.IVQuality = "cached"
 			} else {
 				row.IVQuality = "unavailable"
 			}
-			row.IVAsOf = cached.asOf
+			row.IVAsOf = cached.AsOf
 			rows[i] = row
 			continue
 		}
@@ -170,7 +171,7 @@ func (s *Server) handleChainExpiries(ctx context.Context, req *rpc.Request) (*rp
 			row.IVAsOf = now
 			rows[i] = row
 			// Negative-cache so we don't re-poll every refresh.
-			s.marketCaches.expiryIVs.put(sym, e, expiryIVEntry{status: "unavailable", source: "unavailable", quality: "unavailable", asOf: now}, now)
+			s.marketCaches.expiryIVs.Put(sym, e, quotecache.ExpiryIV{Status: "unavailable", Source: "unavailable", Quality: "unavailable", AsOf: now}, now)
 			continue
 		}
 		atm := closestStrike(strikes, spot.Price)
@@ -192,11 +193,11 @@ func (s *Server) handleChainExpiries(ctx context.Context, req *rpc.Request) (*rp
 	}
 	runChainLines(ctx, liveChainLines, c.MarketDataLoad, linesUntil, jobs, func(j job, ticket *chainLineTicket) {
 		obs := collectExpiryATMIV(ctx, c, ticket, sym, j.expiryYMD, j.atm, chainExpiryIVWindow)
-		entry := expiryIVEntry{status: obs.status, source: obs.source, quality: obs.quality, asOf: obs.asOf}
+		entry := quotecache.ExpiryIV{Status: obs.status, Source: obs.source, Quality: obs.quality, AsOf: obs.asOf}
 		if obs.iv != nil {
-			entry.iv = *obs.iv
+			entry.IV = *obs.iv
 		}
-		s.marketCaches.expiryIVs.put(sym, j.expiry, entry, time.Now())
+		s.marketCaches.expiryIVs.Put(sym, j.expiry, entry, time.Now())
 		if obs.iv != nil {
 			rows[j.idx].IV = obs.iv
 		}

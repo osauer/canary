@@ -17,6 +17,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
+	"github.com/osauer/canary/v5/internal/daemon/quotecache"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -463,7 +464,7 @@ func (s *Server) prewarmStockQuoteSummaries(ctx context.Context, c *ibkrlib.Conn
 		}
 		if !ok {
 			if s.marketCaches.prevCloses != nil {
-				s.marketCaches.prevCloses.put(prevCloseContractKey(j.contract), prevCloseEntry{}, time.Now())
+				s.marketCaches.prevCloses.Put(prevCloseContractKey(j.contract), quotecache.PrevClose{}, time.Now())
 			}
 			return
 		}
@@ -472,7 +473,7 @@ func (s *Server) prewarmStockQuoteSummaries(ctx context.Context, c *ibkrlib.Conn
 			closeAnchor = q.PrevClose
 		}
 		if closeAnchor != nil && s.marketCaches.prevCloses != nil {
-			s.marketCaches.prevCloses.put(prevCloseContractKey(j.contract), prevCloseEntry{value: *closeAnchor}, time.Now())
+			s.marketCaches.prevCloses.Put(prevCloseContractKey(j.contract), quotecache.PrevClose{Value: *closeAnchor}, time.Now())
 		}
 		p := &stocks[j.index]
 		p.DataType = q.DataType

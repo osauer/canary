@@ -24,6 +24,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/gammazero"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/quotecache"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/discover"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -40,9 +41,9 @@ func newTestServer(t *testing.T) *Server {
 		streams:  map[string]context.CancelFunc{},
 		logger:   NewLogger(&bytes.Buffer{}, "error"),
 		marketCaches: marketCacheRuntime{
-			expiryIVs:      newExpiryIVCache(),
-			quoteLiquidity: newQuoteLiquidityCache(),
-			prevCloses:     newPrevCloseCache(),
+			expiryIVs:      quotecache.NewExpiryIVCache(),
+			quoteLiquidity: quotecache.NewLiquidityCache(),
+			prevCloses:     quotecache.NewPrevCloseCache(),
 		},
 	}
 	s.installSubs()

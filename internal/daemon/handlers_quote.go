@@ -16,6 +16,7 @@ import (
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
+	"github.com/osauer/canary/v5/internal/daemon/quotecache"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
@@ -706,12 +707,12 @@ func (s *Server) fillQuoteHistoricalFallback(ctx context.Context, c *ibkrlib.Con
 // cache, or reads them once and keeps them until the market's next close.
 // A failed read is kept too, briefly, so one refused symbol does not spend a
 // paced broker read on every quote request.
-func (s *Server) quoteHistoryBars(key quoteLiquidityKey, market marketcal.Market, now time.Time, fetch func() ([]ibkrlib.HistoricalBar, error)) ([]ibkrlib.HistoricalBar, error) {
-	if e, ok := s.marketCaches.quoteHistory.get(key, now); ok {
-		return e.bars, e.err
+func (s *Server) quoteHistoryBars(key quotecache.ContractKey, market marketcal.Market, now time.Time, fetch func() ([]ibkrlib.HistoricalBar, error)) ([]ibkrlib.HistoricalBar, error) {
+	if e, ok := s.marketCaches.quoteHistory.Get(key, now); ok {
+		return e.Bars, e.Err
 	}
 	bars, err := fetch()
-	s.marketCaches.quoteHistory.put(key, quoteHistoryEntry{bars: bars, fetched: now, until: quoteHistoryValidUntil(market, now), err: err}, now)
+	s.marketCaches.quoteHistory.Put(key, quotecache.History{Bars: bars, Fetched: now, Until: quoteHistoryValidUntil(market, now), Err: err}, now)
 	return bars, err
 }
 
@@ -775,7 +776,7 @@ func (s *Server) fillQuoteLiquidity(ctx context.Context, c *ibkrlib.Connector, q
 		return
 	}
 	key := quoteLiquidityCacheKey(q)
-	if cached, ok := s.marketCaches.quoteLiquidity.get(key, time.Now()); ok {
+	if cached, ok := s.marketCaches.quoteLiquidity.Get(key, time.Now()); ok {
 		applyQuoteLiquidityEntry(q, cached)
 		return
 	}
@@ -783,8 +784,8 @@ func (s *Server) fillQuoteLiquidity(ctx context.Context, c *ibkrlib.Connector, q
 		var err error
 		bars, err = s.fetchQuoteHistoricalBars(ctx, c, q, timeout, 45)
 		if err != nil {
-			entry := quoteLiquidityEntry{status: "unavailable"}
-			s.marketCaches.quoteLiquidity.put(key, entry, time.Now())
+			entry := quotecache.Liquidity{Status: "unavailable"}
+			s.marketCaches.quoteLiquidity.Put(key, entry, time.Now())
 			applyQuoteLiquidityEntry(q, entry)
 			if s.logger != nil {
 				s.logger.Debugf("quote liquidity %s: %v", q.Symbol, err)
@@ -794,62 +795,62 @@ func (s *Server) fillQuoteLiquidity(ctx context.Context, c *ibkrlib.Connector, q
 	}
 	liq := computeHistoricalLiquidity20D(bars)
 	if liq.sampleDays == 0 {
-		entry := quoteLiquidityEntry{status: "unavailable"}
-		s.marketCaches.quoteLiquidity.put(key, entry, time.Now())
+		entry := quotecache.Liquidity{Status: "unavailable"}
+		s.marketCaches.quoteLiquidity.Put(key, entry, time.Now())
 		applyQuoteLiquidityEntry(q, entry)
 		return
 	}
-	entry := quoteLiquidityEntry{
-		status:     "ok",
-		source:     "daily_bars",
-		sampleDays: liq.sampleDays,
-		asOf:       liq.asOf,
+	entry := quotecache.Liquidity{
+		Status:     "ok",
+		Source:     "daily_bars",
+		SampleDays: liq.sampleDays,
+		AsOf:       liq.asOf,
 	}
 	if liq.avgVolume != nil {
-		entry.avgVolume = *liq.avgVolume
+		entry.AvgVolume = *liq.avgVolume
 	}
 	if liq.avgDollarVolume != nil {
-		entry.avgDollarVolume = *liq.avgDollarVolume
+		entry.AvgDollarVolume = *liq.avgDollarVolume
 	}
 	if liq.sampleDays < 20 {
-		entry.status = "partial"
+		entry.Status = "partial"
 	}
-	if entry.asOf.IsZero() {
+	if entry.AsOf.IsZero() {
 		if last, ok := latestTechnicalBar(bars); ok {
-			entry.asOf = marketCloseForHistoricalBar(market, last, q.AsOf)
+			entry.AsOf = marketCloseForHistoricalBar(market, last, q.AsOf)
 		}
 	}
-	s.marketCaches.quoteLiquidity.put(key, entry, time.Now())
+	s.marketCaches.quoteLiquidity.Put(key, entry, time.Now())
 	applyQuoteLiquidityEntry(q, entry)
 }
 
-func quoteLiquidityCacheKey(q *rpc.Quote) quoteLiquidityKey {
+func quoteLiquidityCacheKey(q *rpc.Quote) quotecache.ContractKey {
 	if q == nil {
-		return quoteLiquidityKey{}
+		return quotecache.ContractKey{}
 	}
 	symbol := normSym(q.Contract.Symbol)
 	if symbol == "" {
 		symbol = normSym(q.Symbol)
 	}
-	return quoteLiquidityKey{
-		symbol:   symbol,
-		market:   strings.ToLower(strings.TrimSpace(q.Contract.Market)),
-		exchange: normSym(q.Contract.Exchange),
-		primary:  normSym(q.Contract.PrimaryExch),
-		currency: normCcy(q.Contract.Currency),
+	return quotecache.ContractKey{
+		Symbol:   symbol,
+		Market:   strings.ToLower(strings.TrimSpace(q.Contract.Market)),
+		Exchange: normSym(q.Contract.Exchange),
+		Primary:  normSym(q.Contract.PrimaryExch),
+		Currency: normCcy(q.Contract.Currency),
 	}
 }
 
-func applyQuoteLiquidityEntry(q *rpc.Quote, e quoteLiquidityEntry) {
+func applyQuoteLiquidityEntry(q *rpc.Quote, e quotecache.Liquidity) {
 	if q == nil {
 		return
 	}
-	q.LiquidityStatus = e.status
-	q.LiquiditySource = e.source
-	q.LiquiditySampleDays = e.sampleDays
-	q.LiquidityAsOf = e.asOf
-	q.AvgVolume20D = ptrIfPos(e.avgVolume)
-	q.AvgDollarVolume20D = ptrIfPos(e.avgDollarVolume)
+	q.LiquidityStatus = e.Status
+	q.LiquiditySource = e.Source
+	q.LiquiditySampleDays = e.SampleDays
+	q.LiquidityAsOf = e.AsOf
+	q.AvgVolume20D = ptrIfPos(e.AvgVolume)
+	q.AvgDollarVolume20D = ptrIfPos(e.AvgDollarVolume)
 }
 
 func quoteHistoricalContract(q *rpc.Quote) ibkrlib.Contract {

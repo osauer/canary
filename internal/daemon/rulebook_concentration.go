@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/quotecache"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -98,11 +99,11 @@ func rulebookStockLines(pos *rpc.PositionsResult, baseCcy string) map[string]rul
 
 // rulebookLiquidityKey is the liquidity cache key the quote path uses for a
 // symbol's stock, so a value either path cached serves both.
-func rulebookLiquidityKey(symbol, exchange, currency string) (quoteLiquidityKey, rpc.ContractParams, bool) {
+func rulebookLiquidityKey(symbol, exchange, currency string) (quotecache.ContractKey, rpc.ContractParams, bool) {
 	contract := rpc.ContractParams{Symbol: normSym(symbol), SecType: "STK", Exchange: exchange, Currency: currency}
 	_, echo, _, err := normaliseStockQuoteContract(contract)
 	if err != nil {
-		return quoteLiquidityKey{}, rpc.ContractParams{}, false
+		return quotecache.ContractKey{}, rpc.ContractParams{}, false
 	}
 	return quoteLiquidityCacheKey(&rpc.Quote{Symbol: echo.Symbol, Contract: echo}), echo, true
 }
@@ -142,11 +143,11 @@ func (s *Server) rulebookADV20(symbol, exchange, currency string, now time.Time)
 	if !ok {
 		return 0, false
 	}
-	if e, ok := s.marketCaches.quoteLiquidity.get(key, now); ok && e.status == "ok" && e.sampleDays >= 20 && e.avgVolume > 0 {
-		return float64(e.avgVolume), true
+	if e, ok := s.marketCaches.quoteLiquidity.Get(key, now); ok && e.Status == "ok" && e.SampleDays >= 20 && e.AvgVolume > 0 {
+		return float64(e.AvgVolume), true
 	}
-	if h, ok := s.marketCaches.quoteHistory.get(key, now); ok && h.err == nil {
-		liq := computeHistoricalLiquidity20D(completedDailyBars(h.bars, now))
+	if h, ok := s.marketCaches.quoteHistory.Get(key, now); ok && h.Err == nil {
+		liq := computeHistoricalLiquidity20D(completedDailyBars(h.Bars, now))
 		if liq.sampleDays >= 20 && liq.avgVolume != nil && *liq.avgVolume > 0 {
 			return float64(*liq.avgVolume), true
 		}
@@ -212,14 +213,14 @@ func (s *Server) attachRulebookLiquidity(ctx context.Context, names []risk.NameI
 type rulebookLiquidityWarmer struct {
 	mu       sync.Mutex
 	inflight bool
-	retryAt  map[quoteLiquidityKey]time.Time
+	retryAt  map[quotecache.ContractKey]time.Time
 }
 
 func (s *Server) liquidityWarmer() *rulebookLiquidityWarmer {
 	s.rules.rulesMu.Lock()
 	defer s.rules.rulesMu.Unlock()
 	if s.rules.rulebookLiquidity == nil {
-		s.rules.rulebookLiquidity = &rulebookLiquidityWarmer{retryAt: map[quoteLiquidityKey]time.Time{}}
+		s.rules.rulebookLiquidity = &rulebookLiquidityWarmer{retryAt: map[quotecache.ContractKey]time.Time{}}
 	}
 	return s.rules.rulebookLiquidity
 }
@@ -231,7 +232,7 @@ func (s *Server) liquidityWarmer() *rulebookLiquidityWarmer {
 func (s *Server) kickRulebookLiquidityWarm(ctx context.Context, targets []rulebookLiquidityTarget, now time.Time) {
 	w := s.liquidityWarmer()
 	type job struct {
-		key   quoteLiquidityKey
+		key   quotecache.ContractKey
 		quote rpc.Quote
 	}
 	var jobs []job
@@ -283,14 +284,14 @@ func (s *Server) kickRulebookLiquidityWarm(ctx context.Context, targets []rulebo
 			if liq.sampleDays == 0 || liq.avgVolume == nil {
 				continue
 			}
-			entry := quoteLiquidityEntry{status: "ok", source: "daily_bars", sampleDays: liq.sampleDays, asOf: liq.asOf, avgVolume: *liq.avgVolume}
+			entry := quotecache.Liquidity{Status: "ok", Source: "daily_bars", SampleDays: liq.sampleDays, AsOf: liq.asOf, AvgVolume: *liq.avgVolume}
 			if liq.avgDollarVolume != nil {
-				entry.avgDollarVolume = *liq.avgDollarVolume
+				entry.AvgDollarVolume = *liq.avgDollarVolume
 			}
 			if liq.sampleDays < 20 {
-				entry.status = "partial"
+				entry.Status = "partial"
 			}
-			s.marketCaches.quoteLiquidity.put(j.key, entry, time.Now())
+			s.marketCaches.quoteLiquidity.Put(j.key, entry, time.Now())
 		}
 	}(context.WithoutCancel(ctx))
 }
