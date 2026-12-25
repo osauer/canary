@@ -215,7 +215,7 @@ proposal_queue.go 557
 proposal_queue_executor.go 159
 proposal_safety_clone.go 324
 proposal_strategy_legs.go 169
-protection_coverage.go 335
+protection_coverage.go 322
 protection_policy_manager.go 172
 protective_exit.go 312
 protective_oca.go 163
@@ -352,7 +352,7 @@ SymbolStateV3 in earnings/cache.go 1
 UpgradeRequiredError in corestore/types.go 1
 
 [total]
-lines that need nothing of Server 32488
+lines that need nothing of Server 32475
 methods of Server and functions that take it 1729
 
 [lock]

@@ -13,6 +13,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/cashinterest"
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
+	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/orderprice"
 	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
@@ -717,7 +718,7 @@ func (e *proposalEngine) refreshFor(ctx context.Context, show bool, preparing st
 		MandateReduction:           mandateStatus,
 		CoreRebalance:              coreStatus,
 		StrategyRebalance:          strategyStatus,
-		Counts:                     proposalCounts(proposals, protectionCoverageBaseCurrency(pos)),
+		Counts:                     proposalCounts(proposals, holdings.BaseCurrency(pos)),
 	}
 	snap.Counts.OptionHedges = len(hedges)
 	if planningPolicy != "" && planningPolicy == e.server.portfolioPlanningPolicyFingerprint(e.clock()) {

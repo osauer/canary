@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -114,7 +115,7 @@ func buildProtectionCoverage(pos *rpc.PositionsResult, orders []rpc.OrderView, o
 		}
 		coverageRow.UnprotectedQuantity = math.Max(positionQty-coverageRow.ProtectedQuantity, 0)
 		coverageRow.UnprotectedNotionalBase = protectionCoverageUnprotectedBase(row, coverageRow.UnprotectedQuantity)
-		coverageRow.UnprotectedNotionalBaseCurrency = protectionCoverageBaseCurrency(pos)
+		coverageRow.UnprotectedNotionalBaseCurrency = holdings.BaseCurrency(pos)
 		switch {
 		case containsCoverageCode(coverageRow.WarningCodes, "reconcile_required"):
 			coverageRow.State = rpc.ProtectionCoverageStateReconcileRequired
@@ -217,7 +218,7 @@ func baseProtectionCoverageRow(row rpc.PositionView, pos *rpc.PositionsResult) r
 		Underlying:        strings.ToUpper(strings.TrimSpace(row.Symbol)),
 		PositionQuantity:  row.Quantity,
 		MarketValueBase:   cloneFloat64Ptr(row.MarketValueBase),
-		MarketValuePctNLV: protectionCoverageMarketValuePct(row, pos),
+		MarketValuePctNLV: holdings.MarketValuePct(row, pos),
 	}
 	if out.MarketValueBase != nil {
 		v := math.Abs(*out.MarketValueBase)
@@ -226,27 +227,12 @@ func baseProtectionCoverageRow(row rpc.PositionView, pos *rpc.PositionsResult) r
 	return out
 }
 
-func protectionCoverageMarketValuePct(row rpc.PositionView, pos *rpc.PositionsResult) *float64 {
-	if row.MarketValueBase == nil || pos == nil || pos.Portfolio == nil || pos.Portfolio.NetLiquidationBase == nil || *pos.Portfolio.NetLiquidationBase <= 0 {
-		return nil
-	}
-	v := math.Abs(*row.MarketValueBase) / *pos.Portfolio.NetLiquidationBase * 100
-	return &v
-}
-
 func protectionCoverageUnprotectedBase(row rpc.PositionView, unprotectedQty float64) *float64 {
 	if row.MarketValueBase == nil || row.Quantity == 0 || unprotectedQty <= protectionCoverageQuantityEpsilon {
 		return nil
 	}
 	v := math.Abs(*row.MarketValueBase) * unprotectedQty / math.Abs(row.Quantity)
 	return &v
-}
-
-func protectionCoverageBaseCurrency(pos *rpc.PositionsResult) string {
-	if pos != nil && pos.Portfolio != nil {
-		return strings.ToUpper(strings.TrimSpace(pos.Portfolio.BaseCurrency))
-	}
-	return ""
 }
 
 func protectionCoverageOrderMatchesPosition(order rpc.OrderView, row rpc.PositionView) bool {

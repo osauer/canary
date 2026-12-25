@@ -224,7 +224,7 @@ type budgetGate struct {
 }
 
 func newBudgetGate(input budgetGovernorInput, pos *rpc.PositionsResult) *budgetGate {
-	g := &budgetGate{base: protectionCoverageBaseCurrency(pos), capBase: input.OrderCapBase, contracts: input.MaxOptionContracts}
+	g := &budgetGate{base: holdings.BaseCurrency(pos), capBase: input.OrderCapBase, contracts: input.MaxOptionContracts}
 	if g.capBase > 0 || g.contracts > 0 {
 		g.exits = &deltaExitPlan{pos: pos, pol: input.Rulebook}
 	}
@@ -312,7 +312,7 @@ func budgetMeasurePlan(policy policyfiles.Protection, input budgetGovernorInput,
 		mode := bucket.EffectiveMode()
 		return budgetPlan{status: rpc.TradeProposalBudgetStatus{
 			Mode: mode, Shadow: mode == rpc.BudgetReductionModeShadow, Basis: bucket.EffectiveBasis(),
-			BaseCurrency: protectionCoverageBaseCurrency(pos),
+			BaseCurrency: holdings.BaseCurrency(pos),
 			State:        rpc.BudgetStateNeedsYourNumber,
 			Reason:       "needs your number: " + strings.Join(missing, ", ") + " in [buckets.budget_reduction]; the governor stays off until you write them",
 		}}
@@ -325,7 +325,7 @@ func budgetMeasurePlan(policy policyfiles.Protection, input budgetGovernorInput,
 		Mode: mode, Shadow: mode == rpc.BudgetReductionModeShadow, Basis: rpc.BudgetBasisDeclaredRiskCapital,
 		PremiumAtRiskPctOfRiskCapital: bucket.PremiumAtRiskPctOfRiskCapital,
 		PerLinePctOfRiskCapital:       bucket.PerLinePctOfRiskCapital,
-		BaseCurrency:                  protectionCoverageBaseCurrency(pos),
+		BaseCurrency:                  holdings.BaseCurrency(pos),
 	}}
 	st := &plan.status
 	c := input.Constitution
@@ -710,7 +710,7 @@ func budgetRulebookPlan(policy policyfiles.Protection, input budgetGovernorInput
 	plan := budgetPlan{status: rpc.TradeProposalBudgetStatus{
 		Mode: mode, Shadow: mode == rpc.BudgetReductionModeShadow, Basis: rpc.BudgetBasisRulebook,
 		PerLinePctOfNLV: rb.OptionLineActPct, PremiumBudgetWatchPct: watchPct, PremiumBudgetActPct: actPct, PremiumBudgetSet: set,
-		BaseCurrency: protectionCoverageBaseCurrency(pos),
+		BaseCurrency: holdings.BaseCurrency(pos),
 	}}
 	st := &plan.status
 	if input.NLVBase == nil || *input.NLVBase <= 0 {
@@ -779,7 +779,7 @@ func budgetLegRole(cfg policyfiles.TrailOption, row rpc.PositionView, pos *rpc.P
 			return risk.IndexPutRoleUnclassified
 		}
 		book := *pos
-		base := protectionCoverageBaseCurrency(pos)
+		base := holdings.BaseCurrency(pos)
 		if len(book.ByUnderlying) == 0 {
 			book.ByUnderlying = holdings.GroupByUnderlying(book.Stocks, book.Options, base, nil)
 		}

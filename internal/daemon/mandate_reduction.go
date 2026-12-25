@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/mandatecut"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
@@ -153,7 +154,7 @@ func (e *proposalEngine) mandateReductionInput(ctx context.Context, policy polic
 	if kept := s.keptMandateVerdict(); kept.result != nil && kept.fingerprint == c.FingerprintKey() {
 		in.Result, in.Input, in.EvaluatedAt, in.OverStreak = kept.result, kept.input, kept.evaluatedAt, kept.overStreak
 	}
-	if limits := s.orderLimitsInForce(protectionCoverageBaseCurrency(pos)); limits.Complete {
+	if limits := s.orderLimitsInForce(holdings.BaseCurrency(pos)); limits.Complete {
 		in.OrderCapBase, in.MaxOptionContracts = limits.CapBase, limits.MaxOptionContracts
 		in.Exits = &deltaExitPlan{pos: pos, pol: s.rulebookPolicy()}
 	}
@@ -226,7 +227,7 @@ func (e *proposalEngine) mandateReductionProposals(policy policyfiles.Protection
 		return nil, nil
 	}
 	r := &mandateReductionPass{engine: e, policy: policy, status: status, in: in, acct: acct, pos: pos, sources: sources, marketEvents: marketEvents, now: now,
-		st: &rpc.TradeProposalMandateStatus{BaseCurrency: protectionCoverageBaseCurrency(pos), Episode: in.Episode}, standing: mandatecut.StandingRows(in.Previous)}
+		st: &rpc.TradeProposalMandateStatus{BaseCurrency: holdings.BaseCurrency(pos), Episode: in.Episode}, standing: mandatecut.StandingRows(in.Previous)}
 	st := r.st
 	if in.LocksUnknown != "" {
 		return r.hold(rpc.MandateReductionUnknown, in.LocksUnknown)

@@ -105,7 +105,7 @@ type proposalBookInputs struct {
 func (e *proposalEngine) thetaHygieneRows(in proposalBookInputs) ([]rpc.TradeProposal, []proposalrow.ThetaSuppression) {
 	var out []rpc.TradeProposal
 	var suppressions []proposalrow.ThetaSuppression
-	baseCcy := protectionCoverageBaseCurrency(in.pos)
+	baseCcy := holdings.BaseCurrency(in.pos)
 	for _, row := range in.pos.Options {
 		p, ok, supp := proposalrow.ThetaRow(in.policy, in.status, row, in.sources, in.now)
 		if ok {
@@ -404,7 +404,7 @@ func optionHedgeRecord(row rpc.PositionView, pos *rpc.PositionsResult, pol risk.
 		DTE:               optionExitDTE(row, now),
 		Mark:              row.Mark,
 		MarketValueBase:   cloneFloat64Ptr(row.MarketValueBase),
-		MarketValuePctNLV: protectionCoverageMarketValuePct(row, pos),
+		MarketValuePctNLV: holdings.MarketValuePct(row, pos),
 	}
 	if row.Multiplier > 0 && row.AvgCost > 0 {
 		out.CostBasisPremium = row.AvgCost / float64(row.Multiplier)
