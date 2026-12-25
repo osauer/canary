@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -96,7 +98,7 @@ func TestOpportunityCosmeticEditsPreserveSnapshotAndRemovedFileRetainsSettings(t
 	writePolicyTestFile(t, path, edited)
 	m.reload()
 	_, current := m.Active()
-	if current.Status != rpc.OpportunityPolicyStatusActive || !sameOpportunityPolicy(snapshot, current) {
+	if current.Status != rpc.OpportunityPolicyStatusActive || !proposallog.OpportunitiesUnderPolicy(snapshot, current) {
 		t.Fatal("cosmetic edit invalidated current opportunity")
 	}
 	if err := os.Remove(path); err != nil {
@@ -169,7 +171,7 @@ func TestLegacyPolicyRevisionReuseRequiresExactScopedEvidence(t *testing.T) {
 	sources := rpc.TradeProposalSourceFingerprints{Rulebook: &legacyRulebook, EffectiveRulebook: rpc.Fingerprint{Version: rpc.EffectivePolicyFingerprintVersion, Key: rulebook.EffectiveFingerprintKey()}}
 	legacySources := sources
 	legacySources.EffectiveRulebook = rpc.Fingerprint{}
-	legacy := proposalRevision(status.Fingerprint, legacySources, scope, rows)
+	legacy := proposalrow.ListRevision(status.Fingerprint, legacySources, scope, rows)
 	old := rpc.TradeProposalSnapshot{Kind: rpc.TradeProposalSnapshotKind, Revision: legacy, AccountID: scope.Account, AccountMode: scope.Mode, PolicyID: policy.PolicyID, PolicyVersion: policy.PolicyVersion, PolicyFingerprint: status.Fingerprint}
 	if got, _ := proposalPolicyRevision(old, status, sources, scope, rows); got != legacy {
 		t.Fatal("exact legacy proof did not preserve identity")

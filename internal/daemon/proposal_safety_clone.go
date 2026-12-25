@@ -6,11 +6,12 @@ package daemon
 import (
 	"fmt"
 	"math"
-	"slices"
 	"strings"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/orderprice"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -54,25 +55,10 @@ func proposalTriggerMethod(prop rpc.TradeProposal) int {
 	if prop.TriggerMethod != rpc.OrderTriggerMethodDefault {
 		return prop.TriggerMethod
 	}
-	if isTrailOrderType(prop.OrderType) && trailTriggerDefaultsToLast(prop.Contract) {
+	if orderprice.IsTrail(prop.OrderType) && trailTriggerDefaultsToLast(prop.Contract) {
 		return rpc.OrderTriggerMethodLast
 	}
 	return rpc.OrderTriggerMethodDefault
-}
-
-// trailingStopTIFDetail spells out the lifetime consequence of the bucket
-// TIF on the proposal itself, where the operator reviews it.
-func trailingStopTIFDetail(tif string, optionPremiumTrail bool) string {
-	if strings.EqualFold(tif, rpc.OrderTIFGTC) {
-		if optionPremiumTrail {
-			return "tif=GTC: stop persists until filled or cancelled; theta decay alone walks the premium into the stop eventually"
-		}
-		return "tif=GTC: stop persists across sessions until filled or cancelled"
-	}
-	if optionPremiumTrail {
-		return "tif=DAY: option trail expires at the session close and provides no overnight order; GTC is unsupported in option-exit V1"
-	}
-	return "tif=DAY: stop expires at the session close and does not cover overnight gaps; set tif = \"GTC\" in [buckets.trailing_stop] to persist"
 }
 
 func selectedProposalQty(prop rpc.TradeProposal, requested int) int {
@@ -106,13 +92,13 @@ func cashAuthorityAdmission(prop rpc.TradeProposal) (cashAdmission, bool) {
 // reduce a position, and a conversion is never protection.
 func closeReduceBlockers(prop rpc.TradeProposal, preview *rpc.OrderPreviewResult) []rpc.TradingBlocker {
 	var out []rpc.TradingBlocker
-	if !proposalCloseReduceEffect(prop.PositionEffect) {
+	if !proposalrow.CloseReduceEffect(prop.PositionEffect) {
 		out = append(out, rpc.TradingBlocker{Code: "proposal_effect_not_close_reduce", Message: fmt.Sprintf("proposal effect %q is not close/reduce", prop.PositionEffect), Action: "Refresh proposals so the daemon can rebuild a close/reduce-only recommendation."})
 	}
 	switch {
 	case strings.EqualFold(preview.Draft.Contract.SecType, "CASH") || strings.EqualFold(prop.SecType, "CASH"):
 		out = append(out, rpc.TradingBlocker{Code: "preview_effect_not_close_reduce", Message: "a conversion passes only as a currency_leveling row inside its bounds, under the [cash] authority", Action: "Refresh proposals and preview a currency_leveling row."})
-	case proposalCloseReduceEffect(preview.Position.Effect):
+	case proposalrow.CloseReduceEffect(preview.Position.Effect):
 	default:
 		out = append(out, rpc.TradingBlocker{Code: "preview_effect_not_close_reduce", Message: fmt.Sprintf("preview effect %q is not close/reduce", preview.Position.Effect), Action: "Refresh positions and preview again; proposal submit cannot open, increase, or flip exposure."})
 	}
@@ -150,7 +136,7 @@ func proposalPreviewSafetyBlockers(prop rpc.TradeProposal, preview *rpc.OrderPre
 	}
 	// BOND is admitted for a cash_sweep row's own bill only, and a bill buy
 	// only while the broker's WhatIf agrees with its assumed unit.
-	if !(proposalSupportedSecType(prop.SecType) && proposalSupportedSecType(preview.Draft.Contract.SecType)) && !hedgeCloseAdmitted(prop, preview) && !cashSweepBondAdmitted(prop, preview) && !currencyLevelingAdmitted(prop, preview) {
+	if !(proposalrow.SupportedSecType(prop.SecType) && proposalrow.SupportedSecType(preview.Draft.Contract.SecType)) && !hedgeCloseAdmitted(prop, preview) && !cashSweepBondAdmitted(prop, preview) && !currencyLevelingAdmitted(prop, preview) {
 		add("unsupported_security_type", "protection proposals support single-leg STK/ETF/OPT orders, BOND only for a cash_sweep row's own bill, CASH only for a currency_leveling row's own conversion and FUT only for the mandate reduction's buy-back of the index hedge", "Use a manual workflow for unsupported instruments.")
 	}
 	if b, mismatch, _ := cashSweepBillUnitCheck(prop, preview); mismatch {
@@ -210,7 +196,7 @@ func proposalPreviewSafetyBlockers(prop rpc.TradeProposal, preview *rpc.OrderPre
 	if strings.ToUpper(strings.TrimSpace(preview.Draft.OrderType)) != propOrderType {
 		add("order_type_drift", fmt.Sprintf("preview order type %q does not match proposal order type %q", preview.Draft.OrderType, prop.OrderType), "Refresh proposals and preview again.")
 	}
-	if isTrailOrderType(preview.Draft.OrderType) {
+	if orderprice.IsTrail(preview.Draft.OrderType) {
 		switch {
 		case prop.Trail == nil:
 			add("proposal_trail_missing", "proposal is missing broker-side trail fields", "Refresh proposals and preview again.")
@@ -299,10 +285,10 @@ func optionExitPreviewDecisionBlockers(prop rpc.TradeProposal, preview *rpc.Orde
 	}
 	// The trail is measured from its high water, as at generation.
 	trailRef := decision.HighWater
-	tick := trailMinimumTick(preview.Draft.Contract, trailRef)
-	expectedAmount := ceilPriceToTick(decision.TrailAmount, tick)
+	tick := orderprice.StopTick(preview.Draft.Contract, trailRef)
+	expectedAmount := orderprice.CeilToTick(decision.TrailAmount, tick)
 	expectedPct := expectedAmount / trailRef * 100
-	expectedStop := trailingStopInitialPriceForContract(prop.Action, trailRef, expectedAmount, preview.Draft.Contract)
+	expectedStop := orderprice.TrailStart(prop.Action, trailRef, expectedAmount, preview.Draft.Contract)
 	if !risk.OptionExitTrailPctWithinBounds(trailRef, expectedAmount, exit.MinTrailPct, exit.MaxTrailPct) {
 		add("option_trail_outside_policy_bounds", "fresh rounded broker trail is outside the approved percentage range")
 	}
@@ -358,146 +344,9 @@ func floatEqual(a, b float64) bool {
 	return math.Abs(a-b) < 1e-9
 }
 
-func isTrailOrderType(orderType string) bool {
-	switch strings.ToUpper(strings.TrimSpace(orderType)) {
-	case rpc.OrderTypeTRAIL, rpc.OrderTypeTRAILLIMIT:
-		return true
-	default:
-		return false
-	}
-}
-
-func cloneTrailSizing(in *rpc.TradeProposalTrailSizing) *rpc.TradeProposalTrailSizing {
-	if in == nil {
-		return nil
-	}
-	out := *in
-	out.ReferencePrice = cloneFloat64Ptr(in.ReferencePrice)
-	out.ChosenAmount = cloneFloat64Ptr(in.ChosenAmount)
-	out.InitialStopPrice = cloneFloat64Ptr(in.InitialStopPrice)
-	out.ATR14 = cloneFloat64Ptr(in.ATR14)
-	out.ATRPct = cloneFloat64Ptr(in.ATRPct)
-	out.ATRMultiplier = cloneFloat64Ptr(in.ATRMultiplier)
-	out.ATRCandidatePct = cloneFloat64Ptr(in.ATRCandidatePct)
-	out.SpreadPct = cloneFloat64Ptr(in.SpreadPct)
-	out.SpreadMultiplier = cloneFloat64Ptr(in.SpreadMultiplier)
-	out.SpreadFloorPct = cloneFloat64Ptr(in.SpreadFloorPct)
-	out.MissingReasons = append([]string(nil), in.MissingReasons...)
-	return &out
-}
-
-func cloneOptionExit(in *rpc.TradeProposalOptionExit) *rpc.TradeProposalOptionExit {
-	if in == nil {
-		return nil
-	}
-	out := *in
-	if in.EconomicEvidence != nil {
-		out.EconomicEvidence = new(*in.EconomicEvidence)
-	}
-	out.CostBasisPremium = cloneFloat64Ptr(in.CostBasisPremium)
-	out.ReferencePrice = cloneFloat64Ptr(in.ReferencePrice)
-	out.ReturnPct = cloneFloat64Ptr(in.ReturnPct)
-	out.InitialLockedGainPct = cloneFloat64Ptr(in.InitialLockedGainPct)
-	out.UnderlyingPrice = cloneFloat64Ptr(in.UnderlyingPrice)
-	out.HighWaterPerShare = cloneFloat64Ptr(in.HighWaterPerShare)
-	return &out
-}
-
-func cloneExecutionSemantics(in *rpc.TradeProposalExecutionSemantics) *rpc.TradeProposalExecutionSemantics {
-	if in == nil {
-		return nil
-	}
-	out := *in
-	out.ReferencePrice = cloneFloat64Ptr(in.ReferencePrice)
-	return &out
-}
-
-func cloneProposalBudget(in *rpc.TradeProposalBudget) *rpc.TradeProposalBudget {
-	if in == nil {
-		return nil
-	}
-	out := *in
-	out.LineExcessBase = cloneFloat64Ptr(in.LineExcessBase)
-	out.TotalExcessBase = cloneFloat64Ptr(in.TotalExcessBase)
-	out.PremiumExcessBase = cloneFloat64Ptr(in.PremiumExcessBase)
-	out.UnrealizedPnLBase = cloneFloat64Ptr(in.UnrealizedPnLBase)
-	return &out
-}
-
-func cloneBudgetStatus(in *rpc.TradeProposalBudgetStatus) *rpc.TradeProposalBudgetStatus {
-	if in == nil {
-		return nil
-	}
-	out := *in
-	out.DeclaredRiskCapitalBase = cloneFloat64Ptr(in.DeclaredRiskCapitalBase)
-	out.MeasuredPremiumBase = cloneFloat64Ptr(in.MeasuredPremiumBase)
-	out.MeasuredPctOfRiskCapital = cloneFloat64Ptr(in.MeasuredPctOfRiskCapital)
-	out.TotalExcessBase = cloneFloat64Ptr(in.TotalExcessBase)
-	out.PremiumPctOfNLV = cloneFloat64Ptr(in.PremiumPctOfNLV)
-	out.NLVBase = cloneFloat64Ptr(in.NLVBase)
-	out.AvailableFundsBase = cloneFloat64Ptr(in.AvailableFundsBase)
-	out.PremiumExcessBase = cloneFloat64Ptr(in.PremiumExcessBase)
-	out.Candidates, out.Plan = cloneBudgetCandidates(in.Candidates), slices.Clone(in.Plan)
-	return &out
-}
-
-func cloneStopRisk(in *rpc.TradeProposalStopRisk) *rpc.TradeProposalStopRisk {
-	if in == nil {
-		return nil
-	}
-	out := *in
-	out.ReferencePrice = cloneFloat64Ptr(in.ReferencePrice)
-	out.StopPrice = cloneFloat64Ptr(in.StopPrice)
-	out.Distance = cloneFloat64Ptr(in.Distance)
-	out.DistancePct = cloneFloat64Ptr(in.DistancePct)
-	out.EstimatedLoss = cloneFloat64Ptr(in.EstimatedLoss)
-	out.EstimatedLossBase = cloneFloat64Ptr(in.EstimatedLossBase)
-	out.EstimatedLossPctNLV = cloneFloat64Ptr(in.EstimatedLossPctNLV)
-	out.WarningCodes = append([]string(nil), in.WarningCodes...)
-	if in.GapScenario != nil {
-		gap := *in.GapScenario
-		gap.AssumedExecutionPrice = cloneFloat64Ptr(in.GapScenario.AssumedExecutionPrice)
-		gap.EstimatedLoss = cloneFloat64Ptr(in.GapScenario.EstimatedLoss)
-		gap.EstimatedLossBase = cloneFloat64Ptr(in.GapScenario.EstimatedLossBase)
-		gap.EstimatedLossPctNLV = cloneFloat64Ptr(in.GapScenario.EstimatedLossPctNLV)
-		out.GapScenario = &gap
-	}
-	return &out
-}
-
-func cloneStopLadder(in []rpc.TradeProposalStopLadderStep) []rpc.TradeProposalStopLadderStep {
-	out := append([]rpc.TradeProposalStopLadderStep(nil), in...)
-	for i := range out {
-		out[i].Percent = cloneFloat64Ptr(in[i].Percent)
-		out[i].StopPrice = cloneFloat64Ptr(in[i].StopPrice)
-		out[i].EstimatedLoss = cloneFloat64Ptr(in[i].EstimatedLoss)
-		out[i].EstimatedLossBase = cloneFloat64Ptr(in[i].EstimatedLossBase)
-		out[i].EstimatedLossPctNLV = cloneFloat64Ptr(in[i].EstimatedLossPctNLV)
-		out[i].ReferencePrice = cloneFloat64Ptr(in[i].ReferencePrice)
-	}
-	return out
-}
-
-func mergeTradingBlockers(first, second []rpc.TradingBlocker) []rpc.TradingBlocker {
-	out := append([]rpc.TradingBlocker(nil), first...)
-	for _, blocker := range second {
-		out = appendTradingBlockerOnce(out, blocker)
-	}
-	return out
-}
-
-func proposalCloseReduceEffect(effect string) bool {
-	switch effect {
-	case rpc.OrderPositionEffectClose, rpc.OrderPositionEffectReduce:
-		return true
-	default:
-		return false
-	}
-}
-
 func sanitizeProposalPreviewForProposal(in *rpc.OrderPreviewResult, prop rpc.TradeProposal) *rpc.TradeProposalOrderPreview {
 	if in == nil {
 		return nil
 	}
-	return &rpc.TradeProposalOrderPreview{PreviewTokenID: in.PreviewTokenID, PreviewTokenScope: in.PreviewTokenScope, PreviewTokenExpiresAt: in.PreviewTokenExpiresAt, TokenMinted: in.TokenMinted, SubmitEligible: in.SubmitEligible, Mode: in.Mode, Account: in.Account, Endpoint: in.Endpoint, ClientID: in.ClientID, Draft: in.Draft, Quote: in.Quote, Position: in.Position, ExecutionSemantics: cloneExecutionSemantics(prop.ExecutionSemantics), StopRisk: cloneStopRisk(prop.StopRisk), CashSweepEconomics: cashSweepEconomicsAdvisory(prop, in), Notional: in.Notional, MaxNotional: in.MaxNotional, WhatIf: in.WhatIf, Warnings: append([]rpc.DataWarning(nil), in.Warnings...), AsOf: in.AsOf}
+	return &rpc.TradeProposalOrderPreview{PreviewTokenID: in.PreviewTokenID, PreviewTokenScope: in.PreviewTokenScope, PreviewTokenExpiresAt: in.PreviewTokenExpiresAt, TokenMinted: in.TokenMinted, SubmitEligible: in.SubmitEligible, Mode: in.Mode, Account: in.Account, Endpoint: in.Endpoint, ClientID: in.ClientID, Draft: in.Draft, Quote: in.Quote, Position: in.Position, ExecutionSemantics: proposalrow.CloneExecutionSemantics(prop.ExecutionSemantics), StopRisk: proposalrow.CloneStopRisk(prop.StopRisk), CashSweepEconomics: cashSweepEconomicsAdvisory(prop, in), Notional: in.Notional, MaxNotional: in.MaxNotional, WhatIf: in.WhatIf, Warnings: append([]rpc.DataWarning(nil), in.Warnings...), AsOf: in.AsOf}
 }

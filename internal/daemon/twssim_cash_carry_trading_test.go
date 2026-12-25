@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -73,7 +74,7 @@ func TestSimulatedTWSPreparationKeepsTheBooksCashRows(t *testing.T) {
 		}
 		before := fullRebuilds()
 		e.mu.Lock()
-		planted := cloneProposalSnapshot(e.snapshot)
+		planted := proposalrow.CloneSnapshot(e.snapshot)
 		e.mu.Unlock()
 		planted.Proposals = append(planted.Proposals, rpc.TradeProposal{Key: "cash-sweep:planted", Bucket: rpc.TradeProposalBucketCashSweep, State: rpc.TradeProposalStateGenerated, Shadow: true, Details: []string{"planted"}})
 		planted.CashSweep = &rpc.TradeProposalCashSweepStatus{Rows: 1, Reason: "planted"}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -21,7 +22,7 @@ func TestCashSweepTraceDurableDedupeAndReturnTransition(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	engine := &proposalEngine{store: &proposalStore{core: core}}
+	engine := &proposalEngine{store: proposallog.NewProposals(core, time.Now)}
 	policy := cashSweepTestPolicy(rpc.CashSweepModeShadow, 100000)
 	policy.Cash.Sweep.CurrencyPriority = rpc.CashSweepPriorityUSDFirst
 	scope := stateio.BrokerScope{Account: "UTEST", Mode: "paper"}
@@ -50,7 +51,7 @@ func TestCashSweepTraceDurableDedupeAndReturnTransition(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = core.Close() })
-	engine.store.core = core
+	engine.store = proposallog.NewProposals(core, time.Now)
 	appendTrace()
 	if len(status.DecisionTrace) != 1 {
 		t.Fatal("restart duplicated unchanged decision")
@@ -89,7 +90,7 @@ func TestCashSweepTraceRetainsAllEventsBeyondRecentWindowAndSeparatesScopes(t *t
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = core.Close() })
-	e := &proposalEngine{store: &proposalStore{core: core}}
+	e := &proposalEngine{store: proposallog.NewProposals(core, time.Now)}
 	p := cashSweepTestPolicy(rpc.CashSweepModeShadow, 100000)
 	st := rpc.TradeProposalCashSweepStatus{Mode: rpc.CashSweepModeShadow, Currencies: []rpc.TradeProposalCashSweepCurrency{{Currency: "USD", State: "hold", Cash: new(1000.)}}}
 	for i := range 25 {
@@ -114,7 +115,7 @@ func TestCashSweepTraceRetainsAllEventsBeyondRecentWindowAndSeparatesScopes(t *t
 }
 
 func TestCashSweepTraceUnavailableDoesNotPretendRecorded(t *testing.T) {
-	e := &proposalEngine{store: &proposalStore{}}
+	e := &proposalEngine{store: proposallog.NewProposals(nil, time.Now)}
 	st := rpc.TradeProposalCashSweepStatus{}
 	if err := e.persistCashSweepTrace(t.Context(), cashSweepTestPolicy("shadow", 100000), rpc.TradeProposalSourceFingerprints{}, stateio.BrokerScope{}, time.Now(), &st); err == nil || st.TraceState == "recorded" {
 		t.Fatal("missing DB accepted")
@@ -127,7 +128,7 @@ func TestCashSweepTraceOriginalClocksAndScenarioProvenance(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = core.Close() })
-	e := &proposalEngine{store: &proposalStore{core: core}}
+	e := &proposalEngine{store: proposallog.NewProposals(core, time.Now)}
 	p := cashSweepTestPolicy(rpc.CashSweepModeShadow, 100000)
 	now := time.Now().UTC()
 	st := rpc.TradeProposalCashSweepStatus{Mode: "shadow", AccountReceiptAt: now.Add(-time.Second), PositionsReceiptAt: now.Add(-2 * time.Second),

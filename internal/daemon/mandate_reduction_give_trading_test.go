@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -114,7 +115,7 @@ func TestMandateReductionCheapLegGoesAtTheBid(t *testing.T) {
 		row.ConID, row.SecType, row.Quantity, row.Mark, row.Bid, row.Ask, row.Multiplier = 201, "OPT", 5, 0.5, new(0.30), new(0.70), 100
 		prop := rig.mandateProposal(row, 5, 1, 1)
 		prop.Contract = rpc.ContractParams{ConID: 201, Symbol: "SYN", SecType: "OPT", Exchange: "SMART", Currency: "USD", Right: "C", Strike: 40, Expiry: "20261218", Multiplier: 100}
-		prop.Key = proposalKey(prop.Bucket, prop.Contract, prop.Action)
+		prop.Key = proposalrow.Key(prop.Bucket, prop.Contract, prop.Action)
 		limit := 0.5
 		prop.LimitPrice = &limit
 		prop.Mandate.LossCutBase = tc.lossCut

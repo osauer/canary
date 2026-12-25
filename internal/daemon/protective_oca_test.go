@@ -144,7 +144,7 @@ func TestOCAMembershipSurvivesJournalReplay(t *testing.T) {
 	if !ok || echo.OCAGroup != "canary-oca-ord-prot" || echo.OCAType != 2 {
 		t.Fatalf("journal event from the broker's openOrder = %+v (ok %v), want the echoed membership", echo, ok)
 	}
-	if view := untrackedOrderView(ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, OrderID: 9, Symbol: "SYW", SecType: "STK",
+	if view := orderbook.UntrackedView(ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, OrderID: 9, Symbol: "SYW", SecType: "STK",
 		ConID: 910001, Action: rpc.OrderActionSell, OrderType: rpc.OrderTypeTRAIL, TotalQuantity: 70, Remaining: 70, Status: "Submitted",
 		OcaGroup: "owner-group", OcaType: 1}, stateio.BrokerScope{Account: "DU1234567", Mode: rpc.AccountModePaper}, now); view.OCAGroup != "owner-group" || view.OCAType != 1 {
 		t.Fatalf("untracked view = %+v, want the hand order's group reported", view)

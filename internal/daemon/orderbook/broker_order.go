@@ -24,7 +24,7 @@ func BrokerOrderWorking(order ibkrlib.OrderLifecycleEvent) bool {
 	if order.Remaining <= 0 && order.TotalQuantity > 0 && order.TotalQuantity-order.Filled <= 1e-9 {
 		return false
 	}
-	return !OrderLifecycleStatusIsTerminal(MapBrokerOrderLifecycleWithDeactivation(order.Status, order.Filled, order.Remaining, order.Deactivated))
+	return !OrderLifecycleStatusIsTerminal(mapBrokerOrderLifecycleWithDeactivation(order.Status, order.Filled, order.Remaining, order.Deactivated))
 }
 
 // BrokerOrderMatchesView pairs a snapshot row with its journal row:

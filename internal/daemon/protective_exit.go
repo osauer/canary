@@ -291,7 +291,7 @@ func brokerOrderIsTarget(order ibkrlib.OrderLifecycleEvent, target orderPreviewR
 func protectiveExitInventoryFromSnapshot(snapshot ibkrlib.OpenOrderSnapshot, journal journalInventory, scope stateio.BrokerScope, draft rpc.OrderDraft, target orderPreviewReplaceTarget) protectiveExitInventory {
 	inv := protectiveExitInventory{Current: true}
 	views := journal.views
-	working := brokerWorkingOrders(snapshot, views, scope)
+	working := orderbook.WorkingOrders(snapshot, views, scope)
 	hasTarget := target.ReservedOrderID > 0 || target.PermID > 0
 	// A sale that joins Canary's own stop's group cannot sell the same shares
 	// as that stop: the broker reduces the stop by the sale's fill (a stop
@@ -306,20 +306,20 @@ func protectiveExitInventoryFromSnapshot(snapshot ibkrlib.OpenOrderSnapshot, jou
 			inv.LinkedStop = linked.View.OrderRef
 		}
 	}
-	isLinked := func(row brokerWorkingOrder) bool {
+	isLinked := func(row orderbook.WorkingOrder) bool {
 		return linked != nil && row.Journal != nil && row.Journal.OrderRef == linked.View.OrderRef && row.Journal.ReservedOrderID == linked.View.ReservedOrderID
 	}
 	since := snapshot.AsOf.Add(-journalInventoryMargin)
 	var unseen []workingOrderIdentity
 	for i := range views {
 		view := &views[i]
-		if !view.Open || !orderViewMatchesBrokerScope(*view, scope) || !view.UpdatedAt.After(since) {
+		if !view.Open || !orderbook.ViewInScope(*view, scope) || !view.UpdatedAt.After(since) {
 			continue
 		}
 		if hasTarget && ((target.ReservedOrderID > 0 && view.ReservedOrderID == target.ReservedOrderID) || (target.PermID > 0 && view.PermID == target.PermID)) {
 			continue
 		}
-		if !slices.ContainsFunc(working, func(row brokerWorkingOrder) bool { return row.Journal == view }) {
+		if !slices.ContainsFunc(working, func(row orderbook.WorkingOrder) bool { return row.Journal == view }) {
 			w := journalOrderIdentity(*view)
 			w.Legs = journal.legsOf(view)
 			unseen = append(unseen, w)
@@ -438,7 +438,7 @@ func protectiveExitProposalBlocker(allowStockShort bool, p rpc.TradeProposal, in
 	}
 	contract := p.Contract
 	if strings.TrimSpace(contract.SecType) == "" {
-		contract.SecType = positionWireSecType(p.SecType)
+		contract.SecType = orderbook.WireSecType(p.SecType)
 	}
 	if !bookdelta.IsStockType(contract.SecType) {
 		return rpc.TradingBlocker{}, false
@@ -511,7 +511,7 @@ func (e *proposalEngine) protectiveExitRowBlocker(ctx context.Context, p rpc.Tra
 	if book.ok {
 		contract := p.Contract
 		if strings.TrimSpace(contract.SecType) == "" {
-			contract.SecType = positionWireSecType(p.SecType)
+			contract.SecType = orderbook.WireSecType(p.SecType)
 		}
 		inv = protectiveExitInventoryFromSnapshot(book.snapshot, journalInventory{}, book.scope, rpc.OrderDraft{Action: rpc.OrderActionSell, Contract: contract, Quantity: p.Quantity, OrderType: p.OrderType}, orderPreviewReplaceTarget{})
 	}

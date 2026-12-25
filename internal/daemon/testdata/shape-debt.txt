@@ -125,9 +125,16 @@ optionchain -> gammastore 1
 optionchain -> ibkrpoll 1
 optionchain -> pkg/ibkr 1
 optionchain -> quotes 1
+optionexit -> holdings 1
+optionexit -> orderbook 1
+optionexit -> orderprice 1
+optionexit -> pkg/ibkr 1
+optionexit -> policyfiles 1
+optionexit -> proposalrow 1
 orderbook -> corestore 1
 orderbook -> pkg/ibkr 1
 orderbook -> stateio 1
+orderprice -> policyfiles 1
 policyedit -> cashinterest 1
 policyedit -> cashplan 1
 policyedit -> fxrates 1
@@ -138,6 +145,22 @@ policyfiles -> bookdelta 1
 policyfiles -> pkg/ibkr 1
 policyfiles -> riskcapital 1
 policyfiles -> stateio 1
+premiumbudget -> bookdelta 1
+premiumbudget -> holdings 1
+premiumbudget -> optionexit 1
+premiumbudget -> orderbook 1
+premiumbudget -> policyfiles 1
+premiumbudget -> proposalrow 1
+premiumbudget -> rulefacts 1
+proposallog -> corestore 1
+proposallog -> orderbook 1
+proposallog -> policyfiles 1
+proposallog -> stateio 1
+proposalrow -> marketevents 1
+proposalrow -> orderbook 1
+proposalrow -> orderprice 1
+proposalrow -> policyfiles 1
+proposalrow -> stateio 1
 quotes -> dailybars 1
 quotes -> ibkrpoll 1
 quotes -> pkg/ibkr 1
@@ -180,13 +203,12 @@ cash_policy_device.go 212
 edge_protection_context.go 171
 fill_quotes.go 697
 index_hedge_order.go 345
-opportunity_engine.go 449
-option_exit_evidence.go 432
-option_exit_units.go 374
+opportunity_engine.go 409
+option_exit_evidence.go 269
 order_lifecycle.go 302
 order_place_trading.go 164
-order_preview.go 1222
-order_read_model.go 398
+order_preview.go 1143
+order_read_model.go 310
 order_risk_authority.go 354
 order_staging_store.go 184
 order_uncovered_short.go 156
@@ -196,18 +218,10 @@ platform_settings.go 264
 portfolio_plan.go 220
 proposal_automatic.go 369
 proposal_automatic_submit.go 229
-proposal_budget.go 999
-proposal_generate.go 1126
-proposal_opportunity_store.go 523
-proposal_outcomes.go 281
-proposal_queue.go 567
+proposal_queue.go 557
 proposal_queue_executor.go 159
-proposal_safety_clone.go 451
-proposal_same_contract.go 313
-proposal_snapshot_state.go 374
-proposal_stop_risk.go 241
-proposal_strategy_legs.go 169
-protection_coverage.go 335
+proposal_safety_clone.go 312
+protection_coverage.go 322
 protective_exit.go 312
 protective_oca.go 163
 protective_stop_guard.go 192
@@ -303,8 +317,8 @@ SymbolStateV3 in earnings/cache.go 1
 UpgradeRequiredError in corestore/types.go 1
 
 [total]
-lines that need nothing of Server 32544
-methods of Server and functions that take it 1715
+lines that need nothing of Server 27756
+methods of Server and functions that take it 1714
 
 [lock]
 Server.mu -> gatewayAppWatch.mu 1
@@ -371,7 +385,6 @@ brokerWriteRuntime.brokerWriteMu -> marketlines.subEntry.mu 1
 brokerWriteRuntime.brokerWriteMu -> opendLineBudget.mu 1
 brokerWriteRuntime.brokerWriteMu -> opportunityEngine.mu 1
 brokerWriteRuntime.brokerWriteMu -> opportunityPolicyManager.mu 1
-brokerWriteRuntime.brokerWriteMu -> opportunityStore.mu 1
 brokerWriteRuntime.brokerWriteMu -> optionStockQuoteCache.mu 1
 brokerWriteRuntime.brokerWriteMu -> orderLimitsNLVState.mu 1
 brokerWriteRuntime.brokerWriteMu -> orderRuntime.strategyLineageMu 1
@@ -385,8 +398,9 @@ brokerWriteRuntime.brokerWriteMu -> platformSettingsStore.mu 1
 brokerWriteRuntime.brokerWriteMu -> policyRuntime.configIssuesMu 1
 brokerWriteRuntime.brokerWriteMu -> proposalEngine.mu 1
 brokerWriteRuntime.brokerWriteMu -> proposalIndexLossCache.mu 1
-brokerWriteRuntime.brokerWriteMu -> proposalOutcomeStore.mu 1
-brokerWriteRuntime.brokerWriteMu -> proposalStore.mu 1
+brokerWriteRuntime.brokerWriteMu -> proposallog.Opportunities.mu 1
+brokerWriteRuntime.brokerWriteMu -> proposallog.Outcomes.mu 1
+brokerWriteRuntime.brokerWriteMu -> proposallog.Proposals.mu 1
 brokerWriteRuntime.brokerWriteMu -> protectionPolicyManager.mu 1
 brokerWriteRuntime.brokerWriteMu -> queuedAuthStore.mu 1
 brokerWriteRuntime.brokerWriteMu -> quotes.ttlMap.mu 1
@@ -423,7 +437,7 @@ brokerWriteRuntime.deskAuthorityMu -> platformSettingsStore.mu 1
 brokerWriteRuntime.deskAuthorityMu -> policyRuntime.configIssuesMu 1
 brokerWriteRuntime.deskAuthorityMu -> proposalEngine.mu 1
 brokerWriteRuntime.deskAuthorityMu -> proposalIndexLossCache.mu 1
-brokerWriteRuntime.deskAuthorityMu -> proposalStore.mu 1
+brokerWriteRuntime.deskAuthorityMu -> proposallog.Proposals.mu 1
 brokerWriteRuntime.deskAuthorityMu -> protectionPolicyManager.mu 1
 brokerWriteRuntime.deskAuthorityMu -> queuedAuthStore.mu 1
 brokerWriteRuntime.deskAuthorityMu -> riskPolicyManager.mu 1
@@ -467,7 +481,7 @@ cashPolicyBookCache.mu -> platformSettingsStore.mu 1
 cashPolicyBookCache.mu -> policyRuntime.configIssuesMu 1
 cashPolicyBookCache.mu -> proposalEngine.mu 1
 cashPolicyBookCache.mu -> proposalIndexLossCache.mu 1
-cashPolicyBookCache.mu -> proposalStore.mu 1
+cashPolicyBookCache.mu -> proposallog.Proposals.mu 1
 cashPolicyBookCache.mu -> protectionPolicyManager.mu 1
 cashPolicyBookCache.mu -> queuedAuthStore.mu 1
 cashPolicyBookCache.mu -> quotes.ttlMap.mu 1
@@ -520,8 +534,8 @@ mandateEpisodeClock.mu -> platformSettingsStore.mu 1
 mandateEpisodeClock.mu -> policyRuntime.configIssuesMu 1
 mandateEpisodeClock.mu -> proposalEngine.mu 1
 mandateEpisodeClock.mu -> proposalIndexLossCache.mu 1
-mandateEpisodeClock.mu -> proposalOutcomeStore.mu 1
-mandateEpisodeClock.mu -> proposalStore.mu 1
+mandateEpisodeClock.mu -> proposallog.Outcomes.mu 1
+mandateEpisodeClock.mu -> proposallog.Proposals.mu 1
 mandateEpisodeClock.mu -> protectionPolicyManager.mu 1
 mandateEpisodeClock.mu -> queuedAuthStore.mu 1
 mandateEpisodeClock.mu -> riskPolicyManager.mu 1
@@ -533,8 +547,6 @@ mandateStatusClock.mu -> riskcapital.Store.mu 1
 marketevents.Cache.borrowFeeFallbackMu -> corestore.Store.healthMu 1
 marketevents.Cache.borrowFeeFallbackMu -> corestore.Store.writeMu 1
 marketevents.Cache.borrowFeeFallbackMu -> marketevents.Cache.mu 1
-opportunityStore.mu -> corestore.Store.healthMu 1
-opportunityStore.mu -> corestore.Store.writeMu 1
 orderRuntime.orderLifecycleHandlersMu -> Server.mu 1
 orderRuntime.strategyLineageMu -> corestore.Store.healthMu 1
 orderRuntime.strategyLineageMu -> orderbook.OrderJournalStore.historyMu 1
@@ -551,10 +563,12 @@ orderbook.OrderReadCache.mu -> orderbook.OrderJournalStore.mu 1
 platformSettingsStore.mu -> corestore.Store.healthMu 1
 platformSettingsStore.mu -> corestore.Store.writeMu 1
 platformSettingsStore.mu -> protectionPolicyManager.mu 1
-proposalOutcomeStore.mu -> corestore.Store.healthMu 1
-proposalOutcomeStore.mu -> corestore.Store.writeMu 1
-proposalStore.mu -> corestore.Store.healthMu 1
-proposalStore.mu -> corestore.Store.writeMu 1
+proposallog.Opportunities.mu -> corestore.Store.healthMu 1
+proposallog.Opportunities.mu -> corestore.Store.writeMu 1
+proposallog.Outcomes.mu -> corestore.Store.healthMu 1
+proposallog.Outcomes.mu -> corestore.Store.writeMu 1
+proposallog.Proposals.mu -> corestore.Store.healthMu 1
+proposallog.Proposals.mu -> corestore.Store.writeMu 1
 protectionPolicyManager.fileMu -> corestore.Store.healthMu 1
 protectionPolicyManager.fileMu -> corestore.Store.writeMu 1
 protectionPolicyManager.fileMu -> protectionPolicyManager.mu 1
@@ -627,6 +641,7 @@ stressDecisionJournal.mu -> corestore.Store.writeMu 1
 
 [accepted]
 fanout: policyedit 6 # what a change means is said in the terms of each part whose settings it edits
+fanout: premiumbudget 7 # it measures the book as the Rulebook does and writes rows as the generator does
 global: canonicalSchemaManifests in corestore/schema.go 1 # a memo of a pure function of the migration plan
 global: testFastSync in corestore/store.go 1 # only a test binary can set it
 goroutine: account_authority.go 1 # one account read at the broker, on a deadline of its own; shutdown must not wait for the broker

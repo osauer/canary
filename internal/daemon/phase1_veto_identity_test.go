@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -183,7 +184,7 @@ func TestConditionalVetoRejectsRenewedSameRevisionBeforeOldDeadline(t *testing.T
 	// takes it back: the row returns at the same revision with a fresh
 	// window, which the prior notification must not veto.
 	rig.engine.mu.Lock()
-	rig.engine.ignored[scopedIgnoreKey(rig.scope, prop.Key)] = struct{}{}
+	rig.engine.ignored[proposallog.IgnoreKey(rig.scope, prop.Key)] = struct{}{}
 	rig.engine.mu.Unlock()
 	rig.advance(time.Second)
 	rig.install()
@@ -192,7 +193,7 @@ func TestConditionalVetoRejectsRenewedSameRevisionBeforeOldDeadline(t *testing.T
 		t.Fatalf("ignored record was not superseded: %+v", got)
 	}
 	rig.engine.mu.Lock()
-	delete(rig.engine.ignored, scopedIgnoreKey(rig.scope, prop.Key))
+	delete(rig.engine.ignored, proposallog.IgnoreKey(rig.scope, prop.Key))
 	rig.engine.mu.Unlock()
 	rig.advance(time.Second)
 	if got := rig.install(prop); got != revision {

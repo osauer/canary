@@ -6,11 +6,13 @@ package daemon
 import (
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -26,10 +28,10 @@ func TestCashSweepFeeRateSurvivesRestart(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := initializeCleanProposalOpportunityAuthority(t.Context(), core); err != nil {
+		if err := proposallog.InitializeEmpty(t.Context(), core, time.Now().UTC()); err != nil {
 			t.Fatal(err)
 		}
-		e := &proposalEngine{store: &proposalStore{}}
+		e := &proposalEngine{store: proposallog.NewProposals(nil, time.Now)}
 		if err := e.bindCore(t.Context(), core); err != nil {
 			t.Fatal(err)
 		}

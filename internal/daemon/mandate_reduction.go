@@ -13,9 +13,14 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/mandatecut"
+	"github.com/osauer/canary/v5/internal/daemon/optionexit"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/premiumbudget"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -151,7 +156,7 @@ func (e *proposalEngine) mandateReductionInput(ctx context.Context, policy polic
 	if kept := s.keptMandateVerdict(); kept.result != nil && kept.fingerprint == c.FingerprintKey() {
 		in.Result, in.Input, in.EvaluatedAt, in.OverStreak = kept.result, kept.input, kept.evaluatedAt, kept.overStreak
 	}
-	if limits := s.orderLimitsInForce(protectionCoverageBaseCurrency(pos)); limits.Complete {
+	if limits := s.orderLimitsInForce(holdings.BaseCurrency(pos)); limits.Complete {
 		in.OrderCapBase, in.MaxOptionContracts = limits.CapBase, limits.MaxOptionContracts
 		in.Exits = &deltaExitPlan{pos: pos, pol: s.rulebookPolicy()}
 	}
@@ -168,8 +173,8 @@ func (e *proposalEngine) mandateReductionInput(ctx context.Context, policy polic
 		}
 		if snapshot, inventoryScope, err := s.brokerOpenOrderInventory(ctx, false); err == nil && sameBrokerScope(inventoryScope, scope) {
 			in.WorkingOrder = func(row rpc.PositionView, action string) (bool, bool) {
-				secType := positionWireSecType(row.SecType)
-				probe := rpc.TradeProposal{Action: action, SecType: secType, Contract: proposalContractFromPosition(row, secType)}
+				secType := orderbook.WireSecType(row.SecType)
+				probe := rpc.TradeProposal{Action: action, SecType: secType, Contract: orderbook.HeldContract(row, secType)}
 				order, found, _ := sameContractWorkingOrder(snapshot, inventoryScope, probe)
 				return found, found && mandateConditionalOrder(order.OrderType)
 			}
@@ -224,7 +229,7 @@ func (e *proposalEngine) mandateReductionProposals(policy policyfiles.Protection
 		return nil, nil
 	}
 	r := &mandateReductionPass{engine: e, policy: policy, status: status, in: in, acct: acct, pos: pos, sources: sources, marketEvents: marketEvents, now: now,
-		st: &rpc.TradeProposalMandateStatus{BaseCurrency: protectionCoverageBaseCurrency(pos), Episode: in.Episode}, standing: mandatecut.StandingRows(in.Previous)}
+		st: &rpc.TradeProposalMandateStatus{BaseCurrency: holdings.BaseCurrency(pos), Episode: in.Episode}, standing: mandatecut.StandingRows(in.Previous)}
 	st := r.st
 	if in.LocksUnknown != "" {
 		return r.hold(rpc.MandateReductionUnknown, in.LocksUnknown)
@@ -434,7 +439,7 @@ func (r *mandateReductionPass) cutRows() ([]rpc.TradeProposal, int) {
 	partialOrders := 0
 	for _, c := range r.batch.Cuts {
 		qty, waits := mandateCycleQuantity(c, in, st.BaseCurrency)
-		st.Plan = append(st.Plan, rpc.TradeProposalMandatePlanOrder{Rank: c.Rank, Contract: budgetDisplayContract(c.Row), Action: mandateAction(c.Row),
+		st.Plan = append(st.Plan, rpc.TradeProposalMandatePlanOrder{Rank: c.Rank, Contract: orderbook.DisplayContract(c.Row), Action: mandateAction(c.Row),
 			Units: c.Units, Quantity: qty, Waits: waits, Phase: c.Phase, LossBase: c.Loss, LossCutBase: c.LossCut, ContributionPct: c.Contribution, RiskCutAnnualBase: c.RiskCut, Sleeve: c.Sleeve})
 		if qty <= 0 {
 			continue
@@ -442,8 +447,8 @@ func (r *mandateReductionPass) cutRows() ([]rpc.TradeProposal, int) {
 		// 23/5 mixed-mark policy:
 		// outside the US options session, option rows are unmarked and cannot
 		// serve as a fresh quote for automated reduction sizing.
-		optionClosed := optionOnUSOptionsCalendar(c.Row) && !marketcal.USOptionsOpen(r.now)
-		staleOption := (c.Row.Stale || optionClosed) && strings.EqualFold(positionWireSecType(c.Row.SecType), "OPT")
+		optionClosed := premiumbudget.OnUSOptionsCalendar(c.Row) && !marketcal.USOptionsOpen(r.now)
+		staleOption := (c.Row.Stale || optionClosed) && strings.EqualFold(orderbook.WireSecType(c.Row.SecType), "OPT")
 		if !staleOption {
 			// A row blocked here is not sent, so the later rows are judged
 			// against the book without it.
@@ -458,10 +463,10 @@ func (r *mandateReductionPass) cutRows() ([]rpc.TradeProposal, int) {
 			if !c.Row.Stale && optionClosed {
 				msg = "the US options session is closed, so the option mark is not a fresh quote for order sizing"
 			}
-			budgetBlock(&p, rpc.TradingBlocker{Code: "fresh_option_quote_required", Message: msg, Action: "Refresh during the options session (09:30-16:15 ET) so the mark is current before acting."})
+			proposalrow.BlockBy(&p, rpc.TradingBlocker{Code: "fresh_option_quote_required", Message: msg, Action: "Refresh during the options session (09:30-16:15 ET) so the mark is current before acting."})
 		}
-		enrichProposalPositionContext(&p, c.Row, r.acct)
-		applyMarketEventFlagsToProposal(&p, r.marketEvents)
+		proposalrow.AddPositionContext(&p, c.Row, r.acct)
+		proposalrow.ApplyMarketEvents(&p, r.marketEvents)
 		out = append(out, p)
 	}
 	return out, partialOrders
@@ -474,10 +479,10 @@ func (r *mandateReductionPass) hedgeCloseRows() []rpc.TradeProposal {
 	var out []rpc.TradeProposal
 	for _, c := range r.closes {
 		p := r.engine.mandateHedgeCloseRow(r.policy, r.status, r.sources, r.now, r.in, st, r.batch, c, r.ccy)
-		st.Plan = append(st.Plan, rpc.TradeProposalMandatePlanOrder{Contract: budgetDisplayContract(c.row), Action: p.Action, Units: c.qty, Quantity: c.qty, Phase: rpc.MandatePhaseHedge,
+		st.Plan = append(st.Plan, rpc.TradeProposalMandatePlanOrder{Contract: orderbook.DisplayContract(c.row), Action: p.Action, Units: c.qty, Quantity: c.qty, Phase: rpc.MandatePhaseHedge,
 			LossBase: c.lossCut, LossCutBase: c.lossCut})
-		enrichProposalPositionContext(&p, c.row, r.acct)
-		applyMarketEventFlagsToProposal(&p, r.marketEvents)
+		proposalrow.AddPositionContext(&p, c.row, r.acct)
+		proposalrow.ApplyMarketEvents(&p, r.marketEvents)
 		out = append(out, p)
 	}
 	return out
@@ -566,7 +571,7 @@ func (e *proposalEngine) mandateHedgeCloses(in mandateReductionInput, pos *rpc.P
 		if qty <= 0 {
 			continue
 		}
-		key := proposalKey(rpc.TradeProposalBucketMandateReduction, proposalContractFromPosition(row, positionWireSecType(row.SecType)), rpc.OrderActionBuy)
+		key := proposalrow.Key(rpc.TradeProposalBucketMandateReduction, orderbook.HeldContract(row, orderbook.WireSecType(row.SecType)), rpc.OrderActionBuy)
 		switch {
 		case in.Locked != nil && in.Locked(row.ConID):
 			leftOut = append(leftOut, name+" (locked: you keep it, past neutral as it is)")
@@ -611,7 +616,7 @@ func (e *proposalEngine) mandateHedgeCloseRow(policy policyfiles.Protection, sta
 		reason = fmt.Sprintf("the index hedge would make the book lose in a %g%% S&P rise, because what it holds no longer gains enough to pay for it; buy back %d of %d %s",
 			mandate.IndexShockPct, c.qty, c.full, wording.PluralNoun(c.full, "contract"))
 	}
-	p := baseProposal(policy, status, sources, now, rpc.TradeProposalBucketMandateReduction, c.row, rpc.OrderActionBuy, c.qty, effect, reason)
+	p := proposalrow.New(policy, status, sources, now, rpc.TradeProposalBucketMandateReduction, c.row, rpc.OrderActionBuy, c.qty, effect, reason)
 	p.Details = []string{
 		fmt.Sprintf("takes %s of the hedge's loss in a %g%% rise off the loss measure", riskcapital.FormatMoney(c.lossCut, ccy), mandate.IndexShockPct),
 		fmt.Sprintf("sized on the %s verdict of %s (%s), afresh at every verdict", v.Status, mandateClock(v.AsOf), st.VerdictFingerprint),
@@ -713,7 +718,7 @@ func (e *proposalEngine) mandateHeldRows(policy policyfiles.Protection, status r
 		if prev.Quantity > full {
 			continue
 		}
-		p := baseProposal(policy, status, sources, now, rpc.TradeProposalBucketMandateReduction, row, prev.Action, prev.Quantity, prev.PositionEffect, prev.Reason)
+		p := proposalrow.New(policy, status, sources, now, rpc.TradeProposalBucketMandateReduction, row, prev.Action, prev.Quantity, prev.PositionEffect, prev.Reason)
 		p.Mandate = rpc.CloneProposalMandate(prev.Mandate)
 		p.Mandate.Held, p.Mandate.HoldReason = true, why
 		p.NeverSkipVeto = true
@@ -724,10 +729,10 @@ func (e *proposalEngine) mandateHeldRows(policy policyfiles.Protection, status r
 			}
 		}
 		p.Details = append(p.Details, note)
-		enrichProposalPositionContext(&p, row, acct)
-		applyMarketEventFlagsToProposal(&p, marketEvents)
+		proposalrow.AddPositionContext(&p, row, acct)
+		proposalrow.ApplyMarketEvents(&p, marketEvents)
 		out = append(out, p)
-		st.Plan = append(st.Plan, rpc.TradeProposalMandatePlanOrder{Rank: p.Mandate.Rank, Contract: budgetDisplayContract(row), Action: p.Action,
+		st.Plan = append(st.Plan, rpc.TradeProposalMandatePlanOrder{Rank: p.Mandate.Rank, Contract: orderbook.DisplayContract(row), Action: p.Action,
 			Units: p.Mandate.Units, Quantity: p.Quantity, Phase: p.Mandate.Phase, LossBase: p.Mandate.LegLossBase, LossCutBase: p.Mandate.LossCutBase, ContributionPct: p.Mandate.ContributionPct, RiskCutAnnualBase: p.Mandate.RiskCutAnnualBase})
 	}
 	if len(out) == 0 {
@@ -763,7 +768,7 @@ const mandateProtectionLeftOut = " (protection: the reduction never sells it)"
 func (e *proposalEngine) mandateCandidates(policy policyfiles.Protection, in mandateReductionInput, pos *rpc.PositionsResult, now time.Time) (map[string]*mandatecut.Cut, []string, []string) {
 	rows := mandatebook.Rows(pos)
 	cfg := policy.Buckets.TrailingStop.Options
-	unitLegs, ambiguous := optionExitStrategyScope(pos, directionalOptionIntents(cfg), now)
+	unitLegs, ambiguous := optionexit.StrategyScope(pos, optionexit.DirectionalIntents(cfg), now)
 	pol := e.rulebookPolicy()
 	legs := mandatebook.MergedLegs(in.Input.Legs)
 	// What each underlying's options hold of its shares, in shares.
@@ -798,7 +803,7 @@ func (e *proposalEngine) mandateCandidates(policy policyfiles.Protection, in man
 			continue
 		}
 		name := bookdelta.OptionDesc(row)
-		if positionWireSecType(row.SecType) == "STK" {
+		if orderbook.WireSecType(row.SecType) == "STK" {
 			name = normSym(row.Symbol)
 		}
 		action := mandateAction(row)
@@ -807,10 +812,10 @@ func (e *proposalEngine) mandateCandidates(policy policyfiles.Protection, in man
 		case option && leg.Quantity < 0:
 			leftOut = append(leftOut, name+" (a short option: buying it back is yours, the reduction never does)")
 			continue
-		case option && (mandatebook.HedgePut(pol, row) || budgetLegRole(cfg, row, pos, unitLegs, ambiguous, pol, now) == risk.IndexPutRoleProtection):
+		case option && (mandatebook.HedgePut(pol, row) || premiumbudget.LegRole(cfg, row, pos, unitLegs, ambiguous, pol, now) == risk.IndexPutRoleProtection):
 			leftOut = append(leftOut, name+mandateProtectionLeftOut)
 			continue
-		case option && budgetLegRole(cfg, row, pos, unitLegs, ambiguous, pol, now) == risk.IndexPutRoleUnclassified:
+		case option && premiumbudget.LegRole(cfg, row, pos, unitLegs, ambiguous, pol, now) == risk.IndexPutRoleUnclassified:
 			leftOut = append(leftOut, name+" (index-put classification unavailable; reduction waits for complete position data)")
 			continue
 		case option && (unitLegs[row.ConID] || ambiguous[normSym(row.Symbol)]):
@@ -819,7 +824,7 @@ func (e *proposalEngine) mandateCandidates(policy policyfiles.Protection, in man
 		case in.Locked != nil && in.Locked(row.ConID):
 			leftOut = append(leftOut, name+" (locked: you keep it out of every reduction)")
 			continue
-		case in.Ignored != nil && in.Ignored(proposalKey(rpc.TradeProposalBucketMandateReduction, proposalContractFromPosition(row, positionWireSecType(row.SecType)), action)):
+		case in.Ignored != nil && in.Ignored(proposalrow.Key(rpc.TradeProposalBucketMandateReduction, orderbook.HeldContract(row, orderbook.WireSecType(row.SecType)), action)):
 			leftOut = append(leftOut, name+" (its row is ignored)")
 			continue
 		}

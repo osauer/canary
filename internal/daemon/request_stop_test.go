@@ -11,7 +11,10 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -30,7 +33,7 @@ func TestRequestStopKeyMatchesGeneratedTrailingStopKey(t *testing.T) {
 			if !ok {
 				t.Fatalf("expected a trailing-stop proposal for %+v", row)
 			}
-			key := proposalKey(rpc.TradeProposalBucketTrailingStop, proposalContractFromPosition(row, positionWireSecType(row.SecType)), trailActionForPosition(row.Quantity))
+			key := proposalrow.Key(rpc.TradeProposalBucketTrailingStop, orderbook.HeldContract(row, orderbook.WireSecType(row.SecType)), orderbook.CloseAction(row.Quantity))
 			if key != prop.Key {
 				t.Fatalf("request-stop un-ignore key %q does not match generated proposal key %q; an ignored stop could never be re-requested", key, prop.Key)
 			}
@@ -95,16 +98,16 @@ func TestUnignoredEventReplayClearsIgnoreDurably(t *testing.T) {
 		t.Fatalf("open corestore: %v", err)
 	}
 	defer core.Close()
-	if err := initializeCleanProposalOpportunityAuthority(ctx, core); err != nil {
+	if err := proposallog.InitializeEmpty(ctx, core, time.Now().UTC()); err != nil {
 		t.Fatalf("initialize clean authority: %v", err)
 	}
 	scope := stateio.BrokerScope{Account: "DU111", Mode: "paper"}
-	writer := &proposalEngine{store: &proposalStore{}}
+	writer := &proposalEngine{store: proposallog.NewProposals(nil, time.Now)}
 	if err := writer.bindCore(ctx, core); err != nil {
 		t.Fatalf("bind writer engine: %v", err)
 	}
 	at := time.Date(2026, 8, 10, 12, 0, 0, 0, time.UTC)
-	events := []proposalEvent{
+	events := []proposallog.Event{
 		{At: at, Type: "ignored", Key: "trailing_stop:aaaa", AccountID: scope.Account, AccountMode: scope.Mode},
 		{At: at.Add(time.Minute), Type: "unignored", Key: "trailing_stop:aaaa", AccountID: scope.Account, AccountMode: scope.Mode, Reason: "stop_requested"},
 		{At: at.Add(2 * time.Minute), Type: "ignored", Key: "trailing_stop:bbbb", AccountID: scope.Account, AccountMode: scope.Mode},
@@ -116,7 +119,7 @@ func TestUnignoredEventReplayClearsIgnoreDurably(t *testing.T) {
 			t.Fatalf("append %s %s: %v", ev.Type, ev.Key, err)
 		}
 	}
-	restarted := &proposalEngine{store: &proposalStore{}}
+	restarted := &proposalEngine{store: proposallog.NewProposals(nil, time.Now)}
 	if err := restarted.bindCore(ctx, core); err != nil {
 		t.Fatalf("bind restarted engine: %v", err)
 	}

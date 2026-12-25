@@ -285,7 +285,7 @@ func validateReportingCandidateAccountScope(statements []flexstmt.Statement, sco
 	}
 	if scope.Mode == rpc.AccountModePaper || scope.Mode == rpc.AccountModeLive {
 		for account := range accounts {
-			if accountModeForStatus(0, account) != scope.Mode {
+			if stateio.AccountMode(0, account) != scope.Mode {
 				return rpc.ReportingReasonAccountScopeMismatch
 			}
 		}

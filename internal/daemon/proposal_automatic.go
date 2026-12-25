@@ -16,6 +16,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -586,7 +587,7 @@ func proposalUnblocked(snap rpc.TradeProposalSnapshot, prop rpc.TradeProposal) b
 	if prop.State == rpc.TradeProposalStateBlocked || !prop.AutomaticEligible() {
 		return false
 	}
-	served, ok := servedProposal(snap, prop.Key)
+	served, ok := proposalrow.Served(snap, prop.Key)
 	return ok && prop.Revision != "" && prop.Revision == served.Revision
 }
 

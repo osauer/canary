@@ -9,6 +9,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
 	"github.com/osauer/canary/v5/internal/flexstmt"
@@ -20,11 +21,11 @@ func TestEdgeProtectionRequiresUniquePriorSubmittedEvidence(t *testing.T) {
 	scope := stateio.BrokerScope{Account: "U", Mode: "paper"}
 	statements := []flexstmt.Statement{{AccountID: "U", Trades: []*flexstmt.Trade{{RecordID: "trade", AccountID: "U", ConID: 123, ExecutionID: "exec", ExecutedAt: at}}}}
 	event := orderbook.OrderJournalEvent{Account: "U", Mode: "paper", ConID: 123, ExecID: "exec", OrderRef: "order", PreviewTokenID: "token", At: at}
-	proposal := proposalEvent{Type: "submitted", AccountID: "U", AccountMode: "paper", OrderRef: "order", PreviewTokenID: "token", Bucket: "risk_reduction", Key: "proposal", Revision: "revision", PolicyID: "policy", PolicyVersion: 1, PolicyFingerprint: rpc.Fingerprint{Version: "1", Key: "fingerprint"}, At: at.Add(-time.Second)}
+	proposal := proposallog.Event{Type: "submitted", AccountID: "U", AccountMode: "paper", OrderRef: "order", PreviewTokenID: "token", Bucket: "risk_reduction", Key: "proposal", Revision: "revision", PolicyID: "policy", PolicyVersion: 1, PolicyFingerprint: rpc.Fingerprint{Version: "1", Key: "fingerprint"}, At: at.Add(-time.Second)}
 	for _, kind := range []string{"exact", "future", "conflicting_policy", "conflicting_token", "wrong_account", "wrong_contract", "source_only", "missing_fingerprint"} {
 		t.Run(kind, func(t *testing.T) {
 			events := []orderbook.OrderJournalEvent{event}
-			proposals := []proposalEvent{proposal}
+			proposals := []proposallog.Event{proposal}
 			switch kind {
 			case "future":
 				proposals[0].At = at.Add(time.Second)
@@ -94,8 +95,8 @@ func TestEdgeProtectionLinkSurvivesALargeOrderJournal(t *testing.T) {
 	if err := journal.Append(exec); err != nil {
 		t.Fatal(err)
 	}
-	proposals := &proposalStore{core: store}
-	if err := proposals.appendEvent(t.Context(), proposalEvent{Version: proposalEventFileVersion, Type: "submitted", At: sale.ExecutedAt.Add(-time.Hour), AccountID: account, AccountMode: scope.Mode, Bucket: rpc.TradeProposalBucketRiskReduction, Key: "synthetic-proposal", Revision: "r1", PolicyID: "policy", PolicyVersion: 1, PolicyFingerprint: rpc.Fingerprint{Version: "1", Key: "fingerprint"}, OrderRef: exec.OrderRef, PreviewTokenID: exec.PreviewTokenID}); err != nil {
+	proposals := proposallog.NewProposals(store, time.Now)
+	if err := proposals.AppendEvent(proposallog.Event{Type: "submitted", At: sale.ExecutedAt.Add(-time.Hour), AccountID: account, AccountMode: scope.Mode, Bucket: rpc.TradeProposalBucketRiskReduction, Key: "synthetic-proposal", Revision: "r1", PolicyID: "policy", PolicyVersion: 1, PolicyFingerprint: rpc.Fingerprint{Version: "1", Key: "fingerprint"}, OrderRef: exec.OrderRef, PreviewTokenID: exec.PreviewTokenID}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -214,8 +215,8 @@ func TestEdgePublicationWithholdsChangedProtectionWithoutChangingPrices(t *testi
 		t.Fatal(err)
 	}
 	before := read("current")
-	ps := &proposalStore{core: store}
-	if err := ps.appendEvent(t.Context(), proposalEvent{Version: proposalEventFileVersion, Type: "submitted", At: now, AccountID: account, AccountMode: scope.Mode, Key: "changed", OrderRef: "synthetic", PreviewTokenID: "different"}); err != nil {
+	ps := proposallog.NewProposals(store, time.Now)
+	if err := ps.AppendEvent(proposallog.Event{Type: "submitted", At: now, AccountID: account, AccountMode: scope.Mode, Key: "changed", OrderRef: "synthetic", PreviewTokenID: "different"}); err != nil {
 		t.Fatal(err)
 	}
 	after := read("changed")

@@ -23,7 +23,7 @@ func (s *Server) fullPositionStopMandates(scope stateio.BrokerScope, views []rpc
 		if r.State == rpc.QueuedAuthSent && r.OrderRef != "" && ownerQueueProtection(r.Terms) && r.MandateEndedAt.IsZero() &&
 			!r.CancelRequested && sameBrokerScope(r.scope(), scope) && queuedRecordProblem(r) == "" {
 			for _, v := range views {
-				if orderViewMatchesBrokerScope(v, scope) && v.OrderRef == r.OrderRef && v.PreviewTokenID == r.PreviewTokenID &&
+				if orderbook.ViewInScope(v, scope) && v.OrderRef == r.OrderRef && v.PreviewTokenID == r.PreviewTokenID &&
 					v.ConID == r.Terms.Contract.ConID && v.Action == r.Terms.Action && (r.PermID == 0 || v.PermID == r.PermID) {
 					out[r.OrderRef] = true
 				}

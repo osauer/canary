@@ -146,7 +146,7 @@ func (s *Server) reconcileOrderJournalWithBroker(ctx context.Context) {
 func orderReconcileCandidates(views []rpc.OrderView, scope stateio.BrokerScope, now time.Time) []rpc.OrderView {
 	var candidates []rpc.OrderView
 	for _, v := range views {
-		if !v.Open || !orderViewMatchesBrokerScope(v, scope) || v.PermID == 0 && !orderReconcileUnacknowledgedCandidate(v, now) {
+		if !v.Open || !orderbook.ViewInScope(v, scope) || v.PermID == 0 && !orderReconcileUnacknowledgedCandidate(v, now) {
 			continue
 		}
 		if v.UpdatedAt.IsZero() || now.Sub(v.UpdatedAt) < orderReconcileGrace {
@@ -163,7 +163,7 @@ func orderReconcileCandidates(views []rpc.OrderView, scope stateio.BrokerScope, 
 func (s *Server) orderReconcileAbsentEvents(views []rpc.OrderView, snap ibkrlib.OpenOrderSnapshot, scope stateio.BrokerScope, now time.Time, persistenceUncertain bool) []orderbook.OrderJournalEvent {
 	var events []orderbook.OrderJournalEvent
 	for _, v := range views {
-		if !v.Open || !orderViewMatchesBrokerScope(v, scope) || v.PermID == 0 && !orderReconcileUnacknowledgedCandidate(v, now) {
+		if !v.Open || !orderbook.ViewInScope(v, scope) || v.PermID == 0 && !orderReconcileUnacknowledgedCandidate(v, now) {
 			continue
 		}
 		if !persistenceUncertain && (v.UpdatedAt.IsZero() || now.Sub(v.UpdatedAt) < orderReconcileGrace) {

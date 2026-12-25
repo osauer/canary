@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package proposallog
 
 import (
 	"context"
@@ -18,20 +18,14 @@ import (
 )
 
 const (
-	proposalOutcomeFileVersion = 1
+	markVersion = 1
 
-	proposalOutcomeStateSubmitted = "submitted"
-	proposalOutcomeStateFilled    = "filled"
-	proposalOutcomeStateMarked    = "marked"
+	markSubmitted = "submitted"
+	markFilled    = "filled"
+	markMarked    = "marked"
 )
 
-type proposalOutcomeStore struct {
-	core        *corestore.Store
-	mu          sync.Mutex
-	outcomeKeys map[string]struct{}
-}
-
-type proposalOutcomeMark struct {
+type Mark struct {
 	Version            int                                 `json:"version"`
 	At                 time.Time                           `json:"at"`
 	MarkDate           string                              `json:"mark_date"`
@@ -61,140 +55,9 @@ type proposalOutcomeMark struct {
 	Shadow bool `json:"shadow,omitempty"`
 }
 
-func (s *Server) installProposalOutcomeStore() {
-	s.engines.proposalOutcomes = &proposalOutcomeStore{}
-}
-
-func (s *proposalOutcomeStore) AppendMark(mark proposalOutcomeMark) error {
-	if s == nil || s.core == nil {
-		return fmt.Errorf("proposal outcome authority is not attached")
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.appendMarkLocked(mark)
-}
-
-func (s *proposalOutcomeStore) appendMarkLocked(mark proposalOutcomeMark) error {
-	if mark.At.IsZero() {
-		mark.At = time.Now().UTC()
-	}
-	if mark.MarkDate == "" {
-		mark.MarkDate = mark.At.Format(time.DateOnly)
-	}
-	if mark.Version == 0 {
-		mark.Version = proposalOutcomeFileVersion
-	}
-	if strings.TrimSpace(mark.State) == "" {
-		return fmt.Errorf("proposal outcome state is required")
-	}
-	if strings.TrimSpace(mark.ProposalKey) == "" && strings.TrimSpace(mark.OrderRef) == "" && strings.TrimSpace(mark.PreviewTokenID) == "" {
-		return fmt.Errorf("proposal outcome requires proposal_key, order_ref, or preview_token_id")
-	}
-	if s.outcomeKeys == nil {
-		outcomeKeys, err := s.loadOutcomeKeysLocked()
-		if err != nil {
-			return err
-		}
-		s.outcomeKeys = outcomeKeys
-	}
-	identity := proposalOutcomeIdentity(mark)
-	if _, seen := s.outcomeKeys[identity]; seen {
-		return nil
-	}
-	data, err := json.Marshal(mark)
-	if err != nil {
-		return fmt.Errorf("marshal proposal outcome: %w", err)
-	}
-	key, err := stateio.CoreStoreEventKey(context.Background(), s.core, coreEventProposalOutcome, mark.At, data, 0)
-	if err != nil {
-		return err
-	}
-	if _, err := s.core.AppendEvents(context.Background(), []corestore.EventInput{{
-		ScopeKey: stateio.DaemonStateScope, EventKey: key, Type: coreEventProposalOutcome,
-		Action: stateio.CoreEventActionRecord, Origin: stateio.CoreEventOriginDaemon,
-		OccurredAt: mark.At, PayloadJSON: data,
-		Projection: corestore.EventProjection{ProposalOutcome: &corestore.ProposalOutcomeProjection{
-			ProposalKey: proposalOutcomeSubject(mark), Revision: mark.Revision,
-			Bucket: mark.Bucket, Symbol: mark.Symbol, SecType: mark.SecType,
-			Action: mark.Action, State: mark.State,
-		}},
-	}}); err != nil {
-		return fmt.Errorf("append proposal outcome to SQLite: %w", err)
-	}
-	s.outcomeKeys[identity] = struct{}{}
-	return nil
-}
-
-func (s *proposalOutcomeStore) loadOutcomeKeysLocked() (map[string]struct{}, error) {
-	out := map[string]struct{}{}
-	events, err := loadAllCoreEvents(context.Background(), s.core, coreEventProposalOutcome)
-	if err != nil {
-		return nil, err
-	}
-	for _, event := range events {
-		var mark proposalOutcomeMark
-		if err := json.Unmarshal(event.PayloadJSON, &mark); err != nil {
-			return nil, fmt.Errorf("decode proposal outcome event %d: %w", event.EventSeq, err)
-		}
-		out[proposalOutcomeIdentity(mark)] = struct{}{}
-	}
-	return out, nil
-}
-
-// SessionSummary reports, for the most recent recorded session in the journal,
-// how many distinct protection proposals were offered versus acted on. It reads
-// the journal read-only and never mutates the append cache. "Offered" is any
-// distinct proposal with a recorded outcome that day (marks are shadow-hold
-// offers); "acted" is a proposal that was submitted or filled. A mark from a
-// shadow-mode bucket keeps its baseline for the retrospective but is not an
-// offer and does not count. Raw proposal identities are used only to count
-// distinct subjects and never returned.
-func (s *proposalOutcomeStore) SessionSummary() (offered, acted int, day string, ok bool, err error) {
-	if s == nil || s.core == nil {
-		return 0, 0, "", false, nil
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var marks []proposalOutcomeMark
-	events, loadErr := loadAllCoreEvents(context.Background(), s.core, coreEventProposalOutcome)
-	if loadErr != nil {
-		return 0, 0, "", false, loadErr
-	}
-	for _, event := range events {
-		var mark proposalOutcomeMark
-		if json.Unmarshal(event.PayloadJSON, &mark) == nil {
-			marks = append(marks, mark)
-		}
-	}
-	offeredByDay := map[string]map[string]struct{}{}
-	actedByDay := map[string]map[string]struct{}{}
-	latest := ""
-	for _, mark := range marks {
-		subject := proposalOutcomeSubject(mark)
-		if subject == "" || mark.MarkDate == "" || mark.Shadow {
-			continue
-		}
-		if mark.MarkDate > latest {
-			latest = mark.MarkDate
-		}
-		if offeredByDay[mark.MarkDate] == nil {
-			offeredByDay[mark.MarkDate] = map[string]struct{}{}
-			actedByDay[mark.MarkDate] = map[string]struct{}{}
-		}
-		offeredByDay[mark.MarkDate][subject] = struct{}{}
-		if mark.State == proposalOutcomeStateSubmitted || mark.State == proposalOutcomeStateFilled {
-			actedByDay[mark.MarkDate][subject] = struct{}{}
-		}
-	}
-	if latest == "" {
-		return 0, 0, "", false, nil
-	}
-	return len(offeredByDay[latest]), len(actedByDay[latest]), latest, true, nil
-}
-
-// proposalOutcomeSubject is a stable per-proposal identity used only for
+// markSubject is a stable per-proposal identity used only for
 // distinct-count aggregation. It never reaches any wire contract.
-func proposalOutcomeSubject(mark proposalOutcomeMark) string {
+func markSubject(mark Mark) string {
 	if key := strings.TrimSpace(mark.ProposalKey); key != "" {
 		return key
 	}
@@ -204,7 +67,7 @@ func proposalOutcomeSubject(mark proposalOutcomeMark) string {
 	return strings.TrimSpace(mark.PreviewTokenID)
 }
 
-func proposalOutcomeIdentity(mark proposalOutcomeMark) string {
+func markIdentity(mark Mark) string {
 	return strings.Join([]string{
 		strings.TrimSpace(mark.ProposalKey),
 		strings.TrimSpace(mark.MarkDate),
@@ -215,7 +78,7 @@ func proposalOutcomeIdentity(mark proposalOutcomeMark) string {
 	}, "|")
 }
 
-func proposalOutcomeSubmitted(prop rpc.TradeProposal, preview *rpc.OrderPreviewResult, place *rpc.OrderPlaceResult, at time.Time) proposalOutcomeMark {
+func SubmittedMark(prop rpc.TradeProposal, preview *rpc.OrderPreviewResult, place *rpc.OrderPlaceResult, at time.Time) Mark {
 	var orderRef, tokenID string
 	var baseline float64
 	var qty float64
@@ -236,10 +99,10 @@ func proposalOutcomeSubmitted(prop rpc.TradeProposal, preview *rpc.OrderPreviewR
 			qty = float64(place.Draft.Quantity)
 		}
 	}
-	return proposalOutcomeMark{
+	return Mark{
 		At:                 at,
 		MarkDate:           at.Format(time.DateOnly),
-		State:              proposalOutcomeStateSubmitted,
+		State:              markSubmitted,
 		ProposalKey:        prop.Key,
 		Revision:           prop.Revision,
 		Bucket:             prop.Bucket,
@@ -259,15 +122,15 @@ func proposalOutcomeSubmitted(prop rpc.TradeProposal, preview *rpc.OrderPreviewR
 	}
 }
 
-func proposalOutcomeMarked(prop rpc.TradeProposal, at time.Time) proposalOutcomeMark {
+func DailyMark(prop rpc.TradeProposal, at time.Time) Mark {
 	markPrice := 0.0
 	if prop.LimitPrice != nil {
 		markPrice = *prop.LimitPrice
 	}
-	return proposalOutcomeMark{
+	return Mark{
 		At:                 at,
 		MarkDate:           at.Format(time.DateOnly),
-		State:              proposalOutcomeStateMarked,
+		State:              markMarked,
 		ProposalKey:        prop.Key,
 		Revision:           prop.Revision,
 		Bucket:             prop.Bucket,
@@ -287,7 +150,7 @@ func proposalOutcomeMarked(prop rpc.TradeProposal, at time.Time) proposalOutcome
 	}
 }
 
-func proposalOutcomeFilledFromJournal(ev orderbook.OrderJournalEvent, submitted proposalEvent, at time.Time) proposalOutcomeMark {
+func FilledMark(ev orderbook.OrderJournalEvent, submitted Event, at time.Time) Mark {
 	qty := ev.Filled
 	if qty == 0 {
 		qty = ev.Quantity
@@ -301,10 +164,10 @@ func proposalOutcomeFilledFromJournal(ev orderbook.OrderJournalEvent, submitted 
 			executionPnL = (ev.LimitPrice - ev.AvgFillPrice) * qty * float64(max(ev.Multiplier, 1))
 		}
 	}
-	return proposalOutcomeMark{
+	return Mark{
 		At:                 at,
 		MarkDate:           at.Format(time.DateOnly),
-		State:              proposalOutcomeStateFilled,
+		State:              markFilled,
 		ProposalKey:        submitted.Key,
 		Revision:           submitted.Revision,
 		Bucket:             submitted.Bucket,
@@ -325,4 +188,162 @@ func proposalOutcomeFilledFromJournal(ev orderbook.OrderJournalEvent, submitted 
 		BenchmarkSymbol:    "SPY",
 		Message:            "proposal order fill observed from order journal lifecycle",
 	}
+}
+
+const outcomeEventType = "proposal_outcome"
+
+type Outcomes struct {
+	// now dates a mark that carries no time of its own.
+	now func() time.Time
+
+	core        *corestore.Store
+	mu          sync.Mutex
+	outcomeKeys map[string]struct{}
+}
+
+// NewOutcomes returns a store that refuses every mark until
+// BindCore attaches it.
+func NewOutcomes(now func() time.Time) *Outcomes {
+	return &Outcomes{now: now}
+}
+
+// BindCore attaches the database and reads which marks it already holds, so
+// that a mark is not recorded twice across a restart.
+func (s *Outcomes) BindCore(core *corestore.Store) error {
+	s.core = core
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	keys, err := s.loadOutcomeKeysLocked()
+	if err != nil {
+		return err
+	}
+	s.outcomeKeys = keys
+	return nil
+}
+
+func (s *Outcomes) AppendMark(mark Mark) error {
+	if s == nil || s.core == nil {
+		return fmt.Errorf("proposal outcome authority is not attached")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.appendMarkLocked(mark)
+}
+
+func (s *Outcomes) appendMarkLocked(mark Mark) error {
+	if mark.At.IsZero() {
+		mark.At = s.now().UTC()
+	}
+	if mark.MarkDate == "" {
+		mark.MarkDate = mark.At.Format(time.DateOnly)
+	}
+	if mark.Version == 0 {
+		mark.Version = markVersion
+	}
+	if strings.TrimSpace(mark.State) == "" {
+		return fmt.Errorf("proposal outcome state is required")
+	}
+	if strings.TrimSpace(mark.ProposalKey) == "" && strings.TrimSpace(mark.OrderRef) == "" && strings.TrimSpace(mark.PreviewTokenID) == "" {
+		return fmt.Errorf("proposal outcome requires proposal_key, order_ref, or preview_token_id")
+	}
+	if s.outcomeKeys == nil {
+		outcomeKeys, err := s.loadOutcomeKeysLocked()
+		if err != nil {
+			return err
+		}
+		s.outcomeKeys = outcomeKeys
+	}
+	identity := markIdentity(mark)
+	if _, seen := s.outcomeKeys[identity]; seen {
+		return nil
+	}
+	data, err := json.Marshal(mark)
+	if err != nil {
+		return fmt.Errorf("marshal proposal outcome: %w", err)
+	}
+	key, err := stateio.CoreStoreEventKey(context.Background(), s.core, outcomeEventType, mark.At, data, 0)
+	if err != nil {
+		return err
+	}
+	if _, err := s.core.AppendEvents(context.Background(), []corestore.EventInput{{
+		ScopeKey: stateio.DaemonStateScope, EventKey: key, Type: outcomeEventType,
+		Action: stateio.CoreEventActionRecord, Origin: stateio.CoreEventOriginDaemon,
+		OccurredAt: mark.At, PayloadJSON: data,
+		Projection: corestore.EventProjection{ProposalOutcome: &corestore.ProposalOutcomeProjection{
+			ProposalKey: markSubject(mark), Revision: mark.Revision,
+			Bucket: mark.Bucket, Symbol: mark.Symbol, SecType: mark.SecType,
+			Action: mark.Action, State: mark.State,
+		}},
+	}}); err != nil {
+		return fmt.Errorf("append proposal outcome to SQLite: %w", err)
+	}
+	s.outcomeKeys[identity] = struct{}{}
+	return nil
+}
+
+func (s *Outcomes) loadOutcomeKeysLocked() (map[string]struct{}, error) {
+	out := map[string]struct{}{}
+	events, err := stateio.LoadAllEvents(context.Background(), s.core, outcomeEventType)
+	if err != nil {
+		return nil, err
+	}
+	for _, event := range events {
+		var mark Mark
+		if err := json.Unmarshal(event.PayloadJSON, &mark); err != nil {
+			return nil, fmt.Errorf("decode proposal outcome event %d: %w", event.EventSeq, err)
+		}
+		out[markIdentity(mark)] = struct{}{}
+	}
+	return out, nil
+}
+
+// SessionSummary reports, for the most recent recorded session in the journal,
+// how many distinct protection proposals were offered versus acted on. It reads
+// the journal read-only and never mutates the append cache. "Offered" is any
+// distinct proposal with a recorded outcome that day (marks are shadow-hold
+// offers); "acted" is a proposal that was submitted or filled. A mark from a
+// shadow-mode bucket keeps its baseline for the retrospective but is not an
+// offer and does not count. Raw proposal identities are used only to count
+// distinct subjects and never returned.
+func (s *Outcomes) SessionSummary() (offered, acted int, day string, ok bool, err error) {
+	if s == nil || s.core == nil {
+		return 0, 0, "", false, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var marks []Mark
+	events, loadErr := stateio.LoadAllEvents(context.Background(), s.core, outcomeEventType)
+	if loadErr != nil {
+		return 0, 0, "", false, loadErr
+	}
+	for _, event := range events {
+		var mark Mark
+		if json.Unmarshal(event.PayloadJSON, &mark) == nil {
+			marks = append(marks, mark)
+		}
+	}
+	offeredByDay := map[string]map[string]struct{}{}
+	actedByDay := map[string]map[string]struct{}{}
+	latest := ""
+	for _, mark := range marks {
+		subject := markSubject(mark)
+		if subject == "" || mark.MarkDate == "" || mark.Shadow {
+			continue
+		}
+		if mark.MarkDate > latest {
+			latest = mark.MarkDate
+		}
+		if offeredByDay[mark.MarkDate] == nil {
+			offeredByDay[mark.MarkDate] = map[string]struct{}{}
+			actedByDay[mark.MarkDate] = map[string]struct{}{}
+		}
+		offeredByDay[mark.MarkDate][subject] = struct{}{}
+		if mark.State == markSubmitted || mark.State == markFilled {
+			actedByDay[mark.MarkDate][subject] = struct{}{}
+		}
+	}
+	if latest == "" {
+		return 0, 0, "", false, nil
+	}
+	return len(offeredByDay[latest]), len(actedByDay[latest]), latest, true, nil
 }

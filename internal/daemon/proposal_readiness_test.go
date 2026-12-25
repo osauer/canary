@@ -23,6 +23,8 @@ import (
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -151,15 +153,15 @@ func TestPrepareAtClosedMarketRecordsOneDecisionOutsideAuthority(t *testing.T) {
 	dbPath := testOrderAuthorityPath(filepath.Join(dir, "order-journal.jsonl"))
 	srv.orders.decisions = newDecisionLog(dbPath)
 	t.Cleanup(func() { _ = srv.orders.decisions.Close() })
-	if err := initializeCleanProposalOpportunityAuthority(t.Context(), srv.coreStore); err != nil {
+	if err := proposallog.InitializeEmpty(t.Context(), srv.coreStore, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	prop := readinessRow(rpc.TradeProposalBucketBudgetReduction)
-	engine := &proposalEngine{server: srv, now: srv.now, store: &proposalStore{},
+	engine := &proposalEngine{server: srv, now: srv.now, store: proposallog.NewProposals(nil, time.Now),
 		resolve: func(context.Context, string, string) (rpc.TradeProposal, []rpc.TradingBlocker, error) {
 			return prop, nil, nil
 		}}
-	if _, _, err := engine.store.bindCore(t.Context(), srv.coreStore); err != nil {
+	if _, _, err := engine.store.BindCore(t.Context(), srv.coreStore); err != nil {
 		t.Fatal(err)
 	}
 	before := authorityFingerprint(t, srv.coreStore, dbPath)
@@ -372,7 +374,7 @@ func TestServedRowsCarryReadinessNeverStored(t *testing.T) {
 		t.Fatal("readiness reached the stored snapshot")
 	}
 	sources := rpc.TradeProposalSourceFingerprints{}
-	if proposalRevision(rpc.Fingerprint{}, sources, scope, served.Proposals) != proposalRevision(rpc.Fingerprint{}, sources, scope, engine.snapshot.Proposals) {
+	if proposalrow.ListRevision(rpc.Fingerprint{}, sources, scope, served.Proposals) != proposalrow.ListRevision(rpc.Fingerprint{}, sources, scope, engine.snapshot.Proposals) {
 		t.Fatal("readiness changed the proposal revision")
 	}
 }

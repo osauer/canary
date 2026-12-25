@@ -73,7 +73,7 @@ func (s *Server) strategyOwnFills(ctx context.Context, id string, conID int) str
 	}
 	scope := s.currentBrokerStateScope()
 	var refs []string
-	for _, ev := range s.engines.tradeProposals.store.eventsSince(time.Time{}) {
+	for _, ev := range s.engines.tradeProposals.store.EventsSince(time.Time{}) {
 		if ev.Type != "submitted" || ev.Bucket != rpc.TradeProposalBucketStrategyRebalance || ev.Strategy != id || ev.ConID != conID || ev.OrderRef == "" {
 			continue
 		}

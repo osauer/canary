@@ -45,7 +45,7 @@ func defaultPlatformSettingsPath() (string, error) {
 	return stateio.DefaultTradingStatePath("platform-settings.json")
 }
 
-// bindCore attaches daemon.db and takes the settings it holds.
+// proposallog.BindCore attaches daemon.db and takes the settings it holds.
 func (s *platformSettingsStore) bindCore(ctx context.Context, core *corestore.Store) error {
 	if s == nil || core == nil {
 		return fmt.Errorf("platform settings SQLite authority is unavailable")

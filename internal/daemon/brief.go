@@ -14,6 +14,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/accountday"
 	"github.com/osauer/canary/v5/internal/daemon/briefrows"
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -388,7 +389,7 @@ func (s *Server) briefWorkingOrders() rpc.BriefCountRow {
 	scope := s.currentBrokerStateScope()
 	count := 0
 	for _, view := range views {
-		if view.Open && orderViewMatchesBrokerScope(view, scope) {
+		if view.Open && orderbook.ViewInScope(view, scope) {
 			count++
 		}
 	}

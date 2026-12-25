@@ -14,7 +14,9 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/mandatecut"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -75,7 +77,7 @@ func mandateCycleQuantity(c *mandatecut.Cut, in mandateReductionInput, base stri
 		qty = min(qty, limit)
 	}
 	lifted := false
-	if contracts := in.MaxOptionContracts; contracts > 0 && positionWireSecType(c.Row.SecType) == "OPT" && qty > contracts {
+	if contracts := in.MaxOptionContracts; contracts > 0 && orderbook.WireSecType(c.Row.SecType) == "OPT" && qty > contracts {
 		if lifted = in.Exits.admits(c.Row, mandateAction(c.Row), qty); !lifted {
 			limit, qty = contracts, contracts
 		}
@@ -183,7 +185,7 @@ func (e *proposalEngine) mandateReductionRow(policy policyfiles.Protection, stat
 	}
 	details = append(details, "waits the full veto window even under a latched brake: a reduction to budget is a discretionary-scale action, not a stop; re-sized within this breach, it keeps its veto clock")
 
-	p := baseProposal(policy, status, sources, now, rpc.TradeProposalBucketMandateReduction, row, action, qty, effect, reason)
+	p := proposalrow.New(policy, status, sources, now, rpc.TradeProposalBucketMandateReduction, row, action, qty, effect, reason)
 	p.Details = details
 	p.Score = c.LossCut
 	if p.Score <= 0 {
@@ -306,7 +308,7 @@ func (s *Server) mandateReductionView() *rpc.MandateReductionView {
 		if p.Bucket != rpc.TradeProposalBucketMandateReduction || p.Mandate == nil {
 			continue
 		}
-		order := rpc.MandateReductionOrder{Rank: p.Mandate.Rank, Key: p.Key, Contract: budgetDisplayContract(rpc.PositionView{ConID: p.Contract.ConID, Symbol: p.Contract.Symbol,
+		order := rpc.MandateReductionOrder{Rank: p.Mandate.Rank, Key: p.Key, Contract: orderbook.DisplayContract(rpc.PositionView{ConID: p.Contract.ConID, Symbol: p.Contract.Symbol,
 			SecType: p.Contract.SecType, Expiry: p.Contract.Expiry, Strike: p.Contract.Strike, Right: p.Contract.Right}),
 			Action: p.Action, Quantity: p.Quantity, Phase: p.Mandate.Phase, ContributionPct: p.Mandate.ContributionPct, Held: p.Mandate.Held}
 		if len(p.Blockers) > 0 {

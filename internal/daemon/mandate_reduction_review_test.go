@@ -15,6 +15,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -237,7 +238,7 @@ func TestMandateReductionMergeWithAutomaticChannels(t *testing.T) {
 	row := mandateReductionStock("SYNA", 9001, 3000, 100)
 	policy := policyfiles.DefaultProtection()
 	build := func(bucket string, qty int) rpc.TradeProposal {
-		p := baseProposal(policy, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, mandateTestNow, bucket, row, rpc.OrderActionSell, qty, rpc.OrderPositionEffectReduce, bucket)
+		p := proposalrow.New(policy, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, mandateTestNow, bucket, row, rpc.OrderActionSell, qty, rpc.OrderPositionEffectReduce, bucket)
 		if bucket == rpc.TradeProposalBucketTrailingStop {
 			p.OrderType, p.PositionEffect = rpc.OrderTypeTRAIL, rpc.OrderPositionEffectClose
 		}
@@ -247,7 +248,7 @@ func TestMandateReductionMergeWithAutomaticChannels(t *testing.T) {
 		}
 		return p
 	}
-	automatic := func(rpc.TradeProposal) sameContractChannel { return sameContractAutomatic }
+	automatic := func(rpc.TradeProposal) proposalrow.Channel { return proposalrow.Automatic }
 	live := func(rows []rpc.TradeProposal) []string {
 		var out []string
 		for _, p := range rows {
@@ -259,7 +260,7 @@ func TestMandateReductionMergeWithAutomaticChannels(t *testing.T) {
 	}
 	for _, latched := range []bool{false, true} {
 		rows := []rpc.TradeProposal{build(rpc.TradeProposalBucketTrailingStop, 3000), build(rpc.TradeProposalBucketMandateReduction, 600)}
-		mergeSameContractProposalsLatched(rows, automatic, latched)
+		proposalrow.MergeSameContract(rows, automatic, latched)
 		got := live(rows)
 		want := []string{rpc.TradeProposalBucketMandateReduction}
 		if latched {
@@ -395,7 +396,7 @@ func TestMandateReductionNextSessionIsANewRevision(t *testing.T) {
 	}
 	rig.advance(24 * time.Hour)
 	tomorrow := rig.mandateProposal(automaticTestStockRow(), 20, 1, 1)
-	if slices.Equal(proposalRevisionTerms(today), proposalRevisionTerms(tomorrow)) {
+	if slices.Equal(proposalrow.RevisionTerms(today), proposalrow.RevisionTerms(tomorrow)) {
 		t.Fatal("the next session's row has today's revision terms")
 	}
 	revNext := rig.install(tomorrow)
@@ -439,7 +440,7 @@ func TestMandateReductionEpisodeWindowAndVeto(t *testing.T) {
 	if a := rig.engine.Snapshot(false).Proposals[0].Automatic; a == nil || a.State != rpc.TradeProposalAutomaticVetoed {
 		t.Fatalf("the re-sized row does not show the episode's veto: %+v", a)
 	}
-	if rig.engine.sameContractChannels()(v2) != sameContractExcluded {
+	if rig.engine.sameContractChannels()(v2) != proposalrow.Excluded {
 		t.Fatal("the merge counts on a vetoed line being placed")
 	}
 	rig.advance(time.Hour)

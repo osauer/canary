@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -20,7 +21,7 @@ func TestCashSweepPartialObservationTraceKeepsOriginalClocksAndTransitions(t *te
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = core.Close() })
-	e := &proposalEngine{store: &proposalStore{core: core}}
+	e := &proposalEngine{store: proposallog.NewProposals(core, time.Now)}
 	now := time.Now().UTC()
 	scope := stateio.BrokerScope{Account: "UTEST", Mode: "paper"}
 	policy := cashSweepTestPolicy("shadow", 100000)

@@ -13,6 +13,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/premiumbudget"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -118,7 +119,7 @@ func TestBudgetRulebookNetsDebitSpreadsAndCountsProtectionInTotal(t *testing.T) 
 	// Netted total: SPRD 6,000 + UNRL 8,000 + SPY protection 6,000 = 20,000.
 	// On NLV = 50,000: 20,000 / 50,000 = 40% >= 35% act (whereas without protection it would be 28% < 35%).
 	// And SPRD netted is 6,000 (12% > 10%), NOT un-netted 10,000 (20%).
-	input := budgetGovernorInput{Rulebook: pol, RulebookStatus: reviewedRulebookStatus(), NLVBase: new(50000.0), AccountBaseCurrency: "EUR"}
+	input := premiumbudget.Input{Rulebook: pol, RulebookStatus: reviewedRulebookStatus(), NLVBase: new(50000.0), AccountBaseCurrency: "EUR"}
 	rows, st := (&proposalEngine{}).budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, input, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, optionExitTestTime())
 	if st == nil || st.MeasuredPremiumBase == nil || math.Abs(*st.MeasuredPremiumBase-20000) > 1e-6 {
 		t.Fatalf("expected netted+protection total 20000, got %+v", st)
@@ -180,7 +181,7 @@ func TestOvernightMixedMarkPolicyFreezesPeaksAndBlocksSizingWhileBrakeStaysLive(
 	policy := budgetTestPolicy(rpc.BudgetReductionModeActive, 0, 0)
 	policy.Buckets.BudgetReduction.Basis = rpc.BudgetBasisRulebook
 	pos := budgetTestBook()
-	input := budgetGovernorInput{Rulebook: risk.DefaultRulebookPolicy(), RulebookStatus: reviewedRulebookStatus(), NLVBase: new(100000.0), AccountBaseCurrency: "EUR"}
+	input := premiumbudget.Input{Rulebook: risk.DefaultRulebookPolicy(), RulebookStatus: reviewedRulebookStatus(), NLVBase: new(100000.0), AccountBaseCurrency: "EUR"}
 	rows, _ := (&proposalEngine{}).budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, input, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, nightTime)
 	if len(rows) == 0 {
 		t.Fatal("expected advisory budget rows outside options session")

@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
+	"github.com/osauer/canary/v5/internal/daemon/optionexit"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -74,10 +76,10 @@ func newOptionEvidenceFixture() (*optionEvidenceFixture, *rpc.PositionsResult, t
 	scope := optionExitBookScope{Scope: stateio.BrokerScope{Account: "U_SYNTHETIC", Mode: rpc.AccountModeLive}, Session: "synthetic-session", SessionEpoch: 3, Generation: 7, BaseCurrency: "USD", Terminal: map[int]rpc.EarningsTerminalInfo{},
 		Health: ibkr.PortfolioStreamHealth{Account: "U_SYNTHETIC", InitialCompletedAt: now, LastUpdateAt: now, ProjectionGeneration: 7}}
 	for _, r := range []rpc.PositionView{stock, row} {
-		c, _ := optionExitContract(r)
+		c, _ := optionexit.ExactContract(r)
 		scope.Positions = append(scope.Positions, &ibkr.RawPosition{Account: scope.Scope.Account, Contract: *previewIBKRContract(c), Position: r.Quantity, AverageCost: r.AvgCost})
 	}
-	c, _ := optionExitContract(row)
+	c, _ := optionexit.ExactContract(row)
 	f := &optionEvidenceFixture{scope: scope, currentOK: true, models: map[int]*ibkr.OptionRiskMeasurement{row.ConID: {
 		Contract: *previewIBKRContract(c), RequestID: 1001, SessionEpoch: 3, RequestedAt: now, ReceivedAt: now, DataType: 1, Delta: new(-0.5), Underlying: new(100.0),
 	}}, price: rpc.OrderQuoteSnapshot{Bid: new(100.0), Ask: new(100.0), DataType: rpc.MarketDataLive, PriceAt: now, SessionContext: &rpc.MarketSession{IsOpen: true}}}
@@ -88,7 +90,7 @@ func TestOptionExitCompleteEvidenceClearsOnlyEconomicBlocker(t *testing.T) {
 	f, pos, now := newOptionEvidenceFixture()
 	evidence := collectOptionExitEvidence(context.Background(), f, pos, risk.DefaultRulebookPolicy(), now, func() time.Time { return now })
 	row := pos.Options[0]
-	allowed, role := optionExitEconomicRole(row, risk.DefaultRulebookPolicy(), evidence)
+	allowed, role := optionexit.EconomicRole(row, risk.DefaultRulebookPolicy(), evidence)
 	if !allowed || role != risk.IndexPutRoleDirectional || evidence.Fingerprint == "" {
 		t.Fatalf("complete directional book still blocked: %+v", evidence)
 	}
@@ -118,7 +120,7 @@ func TestOptionExitCompleteEvidenceClearsOnlyEconomicBlocker(t *testing.T) {
 		})
 	}
 	// The former unconditional blocker stays closed when exact evidence is absent.
-	if ok, _ := optionExitEconomicRole(row, risk.DefaultRulebookPolicy()); ok {
+	if ok, _ := optionexit.EconomicRole(row, risk.DefaultRulebookPolicy()); ok {
 		t.Fatal("shared row authorized a hedge-listed put")
 	}
 }
@@ -196,7 +198,7 @@ func TestOptionExitEconomicRoleCombinesIndependentPutsAndPreservesHedges(t *test
 	pos.Stocks[0].Quantity = 15000 / (band / 100) / 100
 	f.scope.Positions[0].Position = pos.Stocks[0].Quantity
 	ev := collectOptionExitEvidence(context.Background(), f, pos, risk.DefaultRulebookPolicy(), now, func() time.Time { return now })
-	if ok, role := optionExitEconomicRole(pos.Options[0], pol, ev); ok || role != risk.IndexPutRoleProtection {
+	if ok, role := optionexit.EconomicRole(pos.Options[0], pol, ev); ok || role != risk.IndexPutRoleProtection {
 		t.Fatal("actual hedge lost protection")
 	}
 	second := pos.Options[0]
@@ -204,7 +206,7 @@ func TestOptionExitEconomicRoleCombinesIndependentPutsAndPreservesHedges(t *test
 	second.LocalSymbol = "SYNTHETIC SECOND PUT"
 	second.Expiry = "20261016"
 	pos.Options = append(pos.Options, second)
-	c, _ := optionExitContract(second)
+	c, _ := optionexit.ExactContract(second)
 	f.scope.Positions = append(f.scope.Positions, &ibkr.RawPosition{Account: f.scope.Scope.Account, Contract: *previewIBKRContract(c), Position: second.Quantity, AverageCost: second.AvgCost})
 	r := *f.models[42]
 	r.Contract = *previewIBKRContract(c)
@@ -212,7 +214,7 @@ func TestOptionExitEconomicRoleCombinesIndependentPutsAndPreservesHedges(t *test
 	f.models[43] = &r
 	ev = collectOptionExitEvidence(context.Background(), f, pos, risk.DefaultRulebookPolicy(), now, func() time.Time { return now })
 	for _, row := range pos.Options {
-		if ok, role := optionExitEconomicRole(row, pol, ev); !ok || role != risk.IndexPutRoleDirectional {
+		if ok, role := optionexit.EconomicRole(row, pol, ev); !ok || role != risk.IndexPutRoleDirectional {
 			t.Fatal("combined short exposure ignored a separately managed put")
 		}
 	}
@@ -251,29 +253,29 @@ func TestOptionExitWaitingRequiresPositiveClosedSessionDeferral(t *testing.T) {
 	}
 	pol := enabledOptionExitPolicy()
 	pol.Buckets.TrailingStop.Options.DirectionalIntents[0].ExpiresAt = now.Add(time.Hour)
-	row := optionExitWithoutQuote(pos.Options[0])
+	row := optionexit.WithoutQuote(pos.Options[0])
 	row.Expiry = "20261016"
 	d := evaluateOptionExit(pol.Buckets.TrailingStop.Options, row, now, true, true, false, risk.DefaultRulebookPolicy().ExitActLossPct)
-	p, _ := optionExitProposal(pol, rpc.ProtectionPolicyStatus{}, row, rpc.TradeProposalSourceFingerprints{}, now, d, risk.IndexPutRoleUnclassified, 0, risk.DefaultRulebookPolicy())
-	setOptionExitReadiness(&p, ev.Closed)
+	p, _ := optionexit.ExitRow(pol, rpc.ProtectionPolicyStatus{}, row, rpc.TradeProposalSourceFingerprints{}, now, d, risk.IndexPutRoleUnclassified, 0, risk.DefaultRulebookPolicy())
+	proposalrow.SetOptionExitReadiness(&p, ev.Closed)
 	if p.OptionExit.Readiness != "waiting" || p.OptionExit.ReferencePrice != nil || p.OptionExit.ReturnPct != nil || p.State != rpc.TradeProposalStateBlocked {
 		t.Fatalf("wrong waiting semantics: %+v", p)
 	}
 	for _, code := range []string{"directional_intent_required", "standalone_option_required", "option_spread_too_wide", "broker_permission_denied", "positions_pending", "unknown_failure"} {
 		q := p
-		q.OptionExit = cloneOptionExit(p.OptionExit)
+		q.OptionExit = proposalrow.CloneOptionExit(p.OptionExit)
 		q.Blockers = append(append([]rpc.TradingBlocker{}, p.Blockers...), rpc.TradingBlocker{Code: code})
-		setOptionExitReadiness(&q, true)
+		proposalrow.SetOptionExitReadiness(&q, true)
 		if q.OptionExit.Readiness != "blocked" {
 			t.Fatalf("mixed blocker %s masked as waiting", code)
 		}
 	}
-	setOptionExitReadiness(&p, false)
+	proposalrow.SetOptionExitReadiness(&p, false)
 	if p.OptionExit.Readiness != "blocked" {
 		t.Fatal("missing evidence inferred as closed session")
 	}
 	p.OptionExit.EconomicRole = risk.IndexPutRoleProtection
-	setOptionExitReadiness(&p, true)
+	proposalrow.SetOptionExitReadiness(&p, true)
 	if p.OptionExit.Readiness != "blocked" {
 		t.Fatal("known protection hidden as waiting")
 	}
@@ -282,7 +284,7 @@ func TestOptionExitWaitingRequiresPositiveClosedSessionDeferral(t *testing.T) {
 func TestOptionExitRevisionBindsRoleScopeButNotReceiptRefresh(t *testing.T) {
 	p := rpc.TradeProposal{Key: "synthetic", Quantity: 2, OptionExit: &rpc.TradeProposalOptionExit{EconomicRole: risk.IndexPutRoleDirectional, EconomicEvidence: &rpc.OptionExitEconomicEvidence{Scope: "scope-a", Fingerprint: "receipt-a"}}}
 	rev := func() string {
-		return proposalRevision(rpc.Fingerprint{}, rpc.TradeProposalSourceFingerprints{}, stateio.BrokerScope{}, []rpc.TradeProposal{p})
+		return proposalrow.ListRevision(rpc.Fingerprint{}, rpc.TradeProposalSourceFingerprints{}, stateio.BrokerScope{}, []rpc.TradeProposal{p})
 	}
 	first := rev()
 	p.OptionExit.EconomicEvidence.Fingerprint = "receipt-b"
@@ -358,7 +360,7 @@ func TestOptionExitEconomicBlockerExplainsSafeFailureReason(t *testing.T) {
 	seen := map[string]bool{}
 	for _, reason := range []string{"portfolio_scope_invalid", "currency_data_unavailable", "exact_model_unavailable", "portfolio_price_unavailable", "session_closed"} {
 		p := rpc.TradeProposal{OptionExit: &rpc.TradeProposalOptionExit{EconomicRole: risk.IndexPutRoleUnclassified}, Blockers: []rpc.TradingBlocker{{Code: "directional_role_not_confirmed"}}}
-		explainOptionExitEconomicBlocker(&p, optionExitBookEvidence{Failure: reason})
+		optionexit.ExplainEconomicBlocker(&p, optionexit.Evidence{Failure: reason})
 		if p.Blockers[0].Message == "" || p.Blockers[0].Action == "" || seen[p.Blockers[0].Message] {
 			t.Fatal("distinct collector failure collapsed to generic blocker")
 		}
@@ -401,8 +403,8 @@ func TestOptionExitFailedQuoteReadLeadsWithItsCause(t *testing.T) {
 		name, code string
 		err        error
 	}{
-		{"broker", optionQuoteBrokerUnavailable, errOptionExitBrokerUnavailable},
-		{"request", optionQuoteRequestFailed, errors.New("synthetic market data rejection U_SYNTHETIC")},
+		{"broker", optionexit.QuoteBrokerUnavailable, errOptionExitBrokerUnavailable},
+		{"request", optionexit.QuoteRequestFailed, errors.New("synthetic market data rejection U_SYNTHETIC")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f, pos, now := newOptionEvidenceFixture()
@@ -436,7 +438,7 @@ func TestOptionExitFailedQuoteReadLeadsWithItsCause(t *testing.T) {
 	engine, f, pol, pos, now := unitFixture(t, 0.50, 0.55, 0.20, 0.22)
 	f.quoteErr = errOptionExitBrokerUnavailable
 	proposals, _ := engine.generate(context.Background(), pol, rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
-	if len(proposals) != 1 || len(proposals[0].Blockers) == 0 || proposals[0].Blockers[0].Code != optionQuoteBrokerUnavailable ||
+	if len(proposals) != 1 || len(proposals[0].Blockers) == 0 || proposals[0].Blockers[0].Code != optionexit.QuoteBrokerUnavailable ||
 		!hasTradingBlocker(proposals[0].Blockers, "two_sided_option_quote_required") {
 		t.Fatalf("unit exit hid the failed leg read: %+v", proposals)
 	}
@@ -452,7 +454,7 @@ func TestOptionExitGenerateClosedIndependentPairIsWaitingReview(t *testing.T) {
 		pos.Options[i].Expiry = "20261016"
 		pos.Options[i].Strike += float64(i)
 		pol.Buckets.TrailingStop.Options.DirectionalIntents[i].ExpiresAt = now.Add(time.Hour)
-		c, _ := optionExitContract(pos.Options[i])
+		c, _ := optionexit.ExactContract(pos.Options[i])
 		f.scope.Positions = append(f.scope.Positions, &ibkr.RawPosition{Account: f.scope.Scope.Account, Contract: *previewIBKRContract(c), Position: pos.Options[i].Quantity, AverageCost: pos.Options[i].AvgCost})
 	}
 	pos.Strategies, pos.StrategyIssues = strategy.InferPositionStrategies(pos.Options)
@@ -505,8 +507,8 @@ func TestOptionExitScopeFailurePreservesCaptureBoundaryAndRedactsErrors(t *testi
 				want = "portfolio_scope_invalid"
 			}
 			p := rpc.TradeProposal{OptionExit: &rpc.TradeProposalOptionExit{Kind: "review", EconomicRole: risk.IndexPutRoleUnclassified}, Blockers: []rpc.TradingBlocker{{Code: "directional_role_not_confirmed"}}}
-			explainOptionExitEconomicBlocker(&p, ev)
-			setOptionExitReadiness(&p, ev.Closed)
+			optionexit.ExplainEconomicBlocker(&p, ev)
+			proposalrow.SetOptionExitReadiness(&p, ev.Closed)
 			if ev.Failure != want || ev.Closed || ev.Fingerprint != "" || f.reads != 0 || p.OptionExit.Readiness != "blocked" || strings.Contains(p.Blockers[0].Message, "PRIVATE_SYNTHETIC_PAYLOAD") {
 				t.Fatalf("capture failure lost its boundary or leaked raw text: failure=%s readiness=%s reads=%d", ev.Failure, p.OptionExit.Readiness, f.reads)
 			}
@@ -537,7 +539,7 @@ func TestOptionExitScopeFailureDistinguishesProjectionPrerequisites(t *testing.T
 
 func TestOptionExitStockWirePlaceholdersMatchPositionProjection(t *testing.T) {
 	f, pos, now := newOptionEvidenceFixture()
-	// Decoded portfolio shape, independent of proposalContractFromPosition.
+	// Decoded portfolio shape, independent of orderbook.HeldContract.
 	// The broker parser preserves derivative placeholders on stock rows;
 	// positions.list omits them while retaining the common stock identity.
 	stock := &ibkr.RawPosition{Account: f.scope.Scope.Account,
@@ -594,7 +596,7 @@ func TestOptionExitProjectionStillRequiresStockIdentityAndEveryOptionTerm(t *tes
 func TestPreparedOptionExitEvidenceCannotRenewItsOriginalLifetime(t *testing.T) {
 	now := optionExitTestTime()
 	original := rpc.OptionExitEconomicEvidence{Scope: "same-session", Fingerprint: "original-receipt", AsOf: now, PortfolioGeneration: 7, TerminalFingerprint: "same-terminal"}
-	current := optionExitBookEvidence{Scope: original.Scope, Fingerprint: "new-receipt", AsOf: now.Add(19 * time.Second), Generation: 7, TerminalFingerprint: "same-terminal"}
+	current := optionexit.Evidence{Scope: original.Scope, Fingerprint: "new-receipt", AsOf: now.Add(19 * time.Second), Generation: 7, TerminalFingerprint: "same-terminal"}
 	if err := validatePreparedOptionExitEvidence(&original, current, now.Add(19*time.Second)); err != nil {
 		t.Fatal(err)
 	}

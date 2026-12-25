@@ -358,7 +358,7 @@ func (s *Server) observeOrderIntegrityAlertShadowHeartbeatWithReadContext(ctx co
 
 	orders := make([]rpc.OrderView, 0, len(views))
 	for _, view := range views {
-		if view.Open && orderViewMatchesBrokerScope(view, evaluation.Scope) {
+		if view.Open && orderbook.ViewInScope(view, evaluation.Scope) {
 			orders = append(orders, view)
 		}
 	}
@@ -584,7 +584,7 @@ func (s *Server) observeProtectionAlertShadowHeartbeatOnce(ctx context.Context, 
 	missingJournalOrders := make([]rpc.OrderView, 0)
 	matchedInventory := make([]bool, len(snapshot.Orders))
 	for _, view := range views {
-		if !view.Open || !orderViewMatchesBrokerScope(view, scope) {
+		if !view.Open || !orderbook.ViewInScope(view, scope) {
 			continue
 		}
 		index, brokerOrder, matched := openOrderSnapshotMatch(snapshot, view)

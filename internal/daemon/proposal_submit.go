@@ -10,6 +10,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/orderprice"
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -75,7 +79,7 @@ func (e *proposalEngine) preview(ctx context.Context, p rpc.TradeProposalPreview
 		e.appendBlocked(prop, prop.Key, prop.Revision, blockers, err)
 		return rpc.TradeProposalPreviewResult{Proposal: prop, Blockers: blockers, AsOf: now}, nil
 	}
-	e.appendEvent(proposalEventForProposal("previewed", prop, now, preview.PreviewTokenID, preview.Draft.OrderRef, "proposal previewed"))
+	e.appendEvent(proposallog.EventFor("previewed", prop, now, preview.PreviewTokenID, preview.Draft.OrderRef, "proposal previewed"))
 	e.noteBillUnitCheck(prop, preview)
 	e.noteSweepFee(ctx, prop, preview, now)
 	if blockers := append(proposalPreviewSafetyBlockers(prop, preview), coreDueBlockers(prop, now)...); len(blockers) > 0 {
@@ -172,7 +176,7 @@ func (e *proposalEngine) fastPathCachedProposal(key, revision string) (rpc.Trade
 		return rpc.TradeProposal{}, []rpc.TradingBlocker{{Code: "bad_request", Message: "proposal key and revision are required"}}, true
 	}
 	e.mu.Lock()
-	snap := cloneProposalSnapshot(e.snapshot)
+	snap := proposalrow.CloneSnapshot(e.snapshot)
 	e.mu.Unlock()
 	if snap.Kind == "" || snap.Revision == "" {
 		return rpc.TradeProposal{}, nil, false
@@ -199,7 +203,7 @@ func (e *proposalEngine) fastPathCachedProposal(key, revision string) (rpc.Trade
 	if len(snap.AutoTrade.Blockers) > 0 {
 		return rpc.TradeProposal{}, snap.AutoTrade.Blockers, true
 	}
-	prop, ok := servedProposal(snap, key)
+	prop, ok := proposalrow.Served(snap, key)
 	if !ok {
 		return rpc.TradeProposal{}, []rpc.TradingBlocker{{Code: "proposal_not_found", Message: "proposal key is not present in the current snapshot"}}, true
 	}
@@ -214,7 +218,7 @@ func (e *proposalEngine) fastPathCachedProposal(key, revision string) (rpc.Trade
 		return rpc.TradeProposal{}, []rpc.TradingBlocker{{Code: "stale_revision", Message: "proposal revision is stale; refresh proposals before preview or submit"}}, true
 	}
 	if len(snap.Blockers) > 0 {
-		return prop, mergeTradingBlockers(snap.Blockers, prop.Blockers), true
+		return prop, proposalrow.MergeBlockers(snap.Blockers, prop.Blockers), true
 	}
 	return prop, prop.Blockers, true
 }
@@ -320,10 +324,10 @@ func (e *proposalEngine) submit(ctx context.Context, p rpc.TradeProposalSubmitPa
 		// cheap_leg_give_pct_of_loss); otherwise, or past its worst price,
 		// the cut gives nothing and goes at the mid, as before the give.
 		if cheap, why := e.mandateCheapLeg(ctx, prop, params, err); cheap != nil {
-			e.appendEvent(proposalEventForProposal("priced_at_bid", prop, now, "", "", "mandate reduction priced at the bid: "+why))
+			e.appendEvent(proposallog.EventFor("priced_at_bid", prop, now, "", "", "mandate reduction priced at the bid: "+why))
 			preview, err = cheap, nil
 		} else {
-			e.appendEvent(proposalEventForProposal("priced_at_mid", prop, now, "", "", "mandate reduction priced at the mid: "+nonEmptyString(why, err.Error())))
+			e.appendEvent(proposallog.EventFor("priced_at_mid", prop, now, "", "", "mandate reduction priced at the mid: "+nonEmptyString(why, err.Error())))
 			preview, err = e.server.previewOrder(ctx, patient)
 		}
 	}
@@ -332,7 +336,7 @@ func (e *proposalEngine) submit(ctx context.Context, p rpc.TradeProposalSubmitPa
 		e.appendBlocked(prop, prop.Key, prop.Revision, blockers, err)
 		return rpc.TradeProposalSubmitResult{Proposal: prop, Blockers: blockers, AsOf: now}, nil
 	}
-	e.appendEvent(proposalEventForProposal("previewed", prop, now, preview.PreviewTokenID, preview.Draft.OrderRef, "proposal fast-path previewed"))
+	e.appendEvent(proposallog.EventFor("previewed", prop, now, preview.PreviewTokenID, preview.Draft.OrderRef, "proposal fast-path previewed"))
 	e.noteBillUnitCheck(prop, preview)
 	e.noteSweepFee(ctx, prop, preview, now)
 	if blockers := append(proposalPreviewSafetyBlockers(prop, preview), coreDueBlockers(prop, now)...); len(blockers) > 0 {
@@ -379,9 +383,9 @@ func (e *proposalEngine) submit(ctx context.Context, p rpc.TradeProposalSubmitPa
 		e.appendBlocked(prop, prop.Key, prop.Revision, blockers, err)
 		return rpc.TradeProposalSubmitResult{Proposal: prop, Preview: sanitizeProposalPreviewForProposal(preview, prop), PreviewTokenID: preview.PreviewTokenID, Blockers: blockers, AsOf: now}, nil
 	}
-	e.appendEvent(proposalEventForProposal("submitted", prop, now, preview.PreviewTokenID, place.OrderRef, "proposal submitted through preview-backed fast path"))
+	e.appendEvent(proposallog.EventFor("submitted", prop, now, preview.PreviewTokenID, place.OrderRef, "proposal submitted through preview-backed fast path"))
 	if e.server.engines.proposalOutcomes != nil {
-		if err := e.server.engines.proposalOutcomes.AppendMark(proposalOutcomeSubmitted(prop, preview, place, now)); err != nil {
+		if err := e.server.engines.proposalOutcomes.AppendMark(proposallog.SubmittedMark(prop, preview, place, now)); err != nil {
 			e.server.warnf("trade proposal outcomes: append submitted mark: %v", err)
 		}
 	}
@@ -402,22 +406,8 @@ func (e *proposalEngine) resolveRowMinTick(row rpc.PositionView) float64 {
 	if e == nil || e.server == nil {
 		return 0
 	}
-	contract := proposalContractFromPosition(row, positionWireSecType(row.SecType))
+	contract := orderbook.HeldContract(row, orderbook.WireSecType(row.SecType))
 	return e.server.resolveContractMinTick(context.Background(), contract, previewMinTickTimeout)
-}
-
-// closeReduceQuantity sizes a close/reduce order for a possibly fractional
-// position: floor the magnitude (protect 10 of 10.5 shares) instead of
-// ceiling it, which would classify as a flip and be blocked with errors that
-// never mention fractions. The remainder is surfaced in proposal details.
-func closeReduceQuantity(position float64) (int, float64) {
-	abs := math.Abs(position)
-	qty := int(math.Floor(abs + 1e-9))
-	remainder := abs - float64(qty)
-	if remainder < 1e-9 {
-		remainder = 0
-	}
-	return qty, remainder
 }
 
 // duplicateProtectiveBlockers prevents two broker-working exits from
@@ -443,8 +433,8 @@ func (e *proposalEngine) duplicateProtectiveBlockers(ctx context.Context, p rpc.
 	// A sweep row nets like a reduction: an order already working (or sent
 	// and not yet acknowledged) for its exact bill and side holds it, so a
 	// buy or a redemption is never sent twice.
-	reduction := proposalIsReduction(p) || p.Bucket == rpc.TradeProposalBucketCashSweep
-	if !optionExit && !reduction && (p.Bucket != "" && p.Bucket != rpc.TradeProposalBucketTrailingStop || !isTrailOrderType(p.OrderType)) {
+	reduction := proposalrow.IsReduction(p) || p.Bucket == rpc.TradeProposalBucketCashSweep
+	if !optionExit && !reduction && (p.Bucket != "" && p.Bucket != rpc.TradeProposalBucketTrailingStop || !orderprice.IsTrail(p.OrderType)) {
 		return nil
 	}
 	if ctx == nil {
@@ -488,7 +478,7 @@ func (e *proposalEngine) duplicateProtectiveBlockers(ctx context.Context, p rpc.
 		}
 		if proposalDuplicateOrderIsCanaryReduction(v, p) {
 			return []rpc.TradingBlocker{{
-				Code:    reductionOrderExistingCode,
+				Code:    proposalrow.OrderExistingCode,
 				Message: fmt.Sprintf("Canary's sale %s is working for this position; the trailing stop waits until it fills or is cancelled, then re-proposes for what is left", v.OrderRef),
 				Action:  fmt.Sprintf("Keep the sale, or cancel it first with `canary order cancel %s`; the stop then re-proposes.", v.OrderRef),
 			}}
@@ -532,7 +522,7 @@ func (e *proposalEngine) shortStopOrderBlockers(ctx context.Context, p rpc.Trade
 	}
 	contract := p.Contract
 	if strings.TrimSpace(contract.SecType) == "" {
-		contract.SecType = positionWireSecType(p.SecType)
+		contract.SecType = orderbook.WireSecType(p.SecType)
 	}
 	draft := rpc.OrderDraft{Action: rpc.OrderActionBuy, Contract: contract, Quantity: p.Quantity, OrderType: p.OrderType}
 	other := protectiveExitInventoryFromSnapshot(snapshot, journal, scope, draft, orderPreviewReplaceTarget{}).OtherWorkingSameSide
@@ -616,7 +606,7 @@ func proposalDuplicateOrderIsOptionExit(v rpc.OrderView, p rpc.TradeProposal) bo
 	if !v.Open || !strings.EqualFold(v.Action, p.Action) || !orderViewMatchesProposalContract(v, p) {
 		return false
 	}
-	return orderViewRemainingQuantity(v) > 0
+	return orderbook.Remaining(v) > 0
 }
 
 func proposalDuplicateOrderIsProtective(v rpc.OrderView, p rpc.TradeProposal) bool {
@@ -632,7 +622,7 @@ func proposalDuplicateOrderIsProtective(v rpc.OrderView, p rpc.TradeProposal) bo
 	if !orderViewMatchesProposalContract(v, p) {
 		return false
 	}
-	return orderViewActionCanCloseQuantity(v, p.PositionQuantity, orderViewRemainingQuantity(v))
+	return orderbook.CanCloseHolding(v, p.PositionQuantity, orderbook.Remaining(v))
 }
 
 func orderViewMatchesProposalContract(v rpc.OrderView, p rpc.TradeProposal) bool {
@@ -646,27 +636,12 @@ func orderViewMatchesProposalContract(v rpc.OrderView, p rpc.TradeProposal) bool
 			return strings.EqualFold(v.LocalSymbol, p.Contract.LocalSymbol)
 		}
 		return strings.EqualFold(v.Symbol, p.Symbol) &&
-			equivalentStockSecType(v.SecType, p.SecType) &&
+			orderbook.EquivalentStockType(v.SecType, p.SecType) &&
 			strings.EqualFold(v.Expiry, p.Contract.Expiry) &&
 			strings.EqualFold(v.Right, p.Contract.Right) &&
 			math.Abs(v.Strike-p.Contract.Strike) < 1e-9
 	}
-	return strings.EqualFold(v.Symbol, p.Symbol) && equivalentStockSecType(v.SecType, p.SecType)
-}
-
-func equivalentStockSecType(a, b string) bool {
-	norm := func(s string) string {
-		s = strings.ToUpper(strings.TrimSpace(s))
-		// Position rows carry the wire label "STOCK"; order views carry
-		// "STK". Both must normalize together or conid-less orders (manual
-		// CLI previews, especially non-US) match no position and get falsely
-		// classified as uncovered (seen live in a paper rehearsal).
-		if s == "ETF" || s == "STOCK" {
-			return "STK"
-		}
-		return s
-	}
-	return norm(a) == norm(b)
+	return strings.EqualFold(v.Symbol, p.Symbol) && orderbook.EquivalentStockType(v.SecType, p.SecType)
 }
 
 // previewNotSubmitEligibleBlockers keeps the stable blocker code but carries
@@ -723,7 +698,7 @@ func (e *proposalEngine) Ignore(p rpc.TradeProposalIgnoreParams) rpc.TradePropos
 	if snap.Revision == "" {
 		return refuse("proposal revision is stale; refresh proposals before ignoring")
 	}
-	served, ok := servedProposal(snap, key)
+	served, ok := proposalrow.Served(snap, key)
 	if ok && revision != "" && revision != served.Revision {
 		return refuse("proposal revision is stale; refresh proposals before ignoring")
 	}
@@ -733,7 +708,7 @@ func (e *proposalEngine) Ignore(p rpc.TradeProposalIgnoreParams) rpc.TradePropos
 	// An omitted revision means the currently served proposal, never an
 	// arbitrary future key. Persist the revision the dismissal actually saw.
 	revision = served.Revision
-	ev := proposalEvent{At: now, Type: "ignored", Key: key, Revision: revision, Reason: strings.TrimSpace(p.Reason), Message: "proposal ignored",
+	ev := proposallog.Event{At: now, Type: "ignored", Key: key, Revision: revision, Reason: strings.TrimSpace(p.Reason), Message: "proposal ignored",
 		AccountID:   scope.Account,
 		AccountMode: scope.Mode,
 		Broker:      scope.BrokerField()}
@@ -744,7 +719,7 @@ func (e *proposalEngine) Ignore(p rpc.TradeProposalIgnoreParams) rpc.TradePropos
 	if e.ignored == nil {
 		e.ignored = map[string]struct{}{}
 	}
-	e.ignored[scopedIgnoreKey(scope, key)] = struct{}{}
+	e.ignored[proposallog.IgnoreKey(scope, key)] = struct{}{}
 	e.mu.Unlock()
 	return rpc.TradeProposalIgnoreResult{Accepted: true, Key: key, Revision: revision, Message: "proposal ignored", AsOf: now}
 }
@@ -768,7 +743,7 @@ func (e *proposalEngine) revalidatedProposal(ctx context.Context, key, revision 
 	if len(snap.AutoTrade.Blockers) > 0 {
 		return rpc.TradeProposal{}, snap.AutoTrade.Blockers, nil
 	}
-	prop, ok := servedProposal(snap, key)
+	prop, ok := proposalrow.Served(snap, key)
 	if !ok {
 		return rpc.TradeProposal{}, []rpc.TradingBlocker{{Code: "proposal_not_found", Message: "proposal key is not present in the current snapshot"}}, nil
 	}
@@ -776,7 +751,7 @@ func (e *proposalEngine) revalidatedProposal(ctx context.Context, key, revision 
 		return rpc.TradeProposal{}, []rpc.TradingBlocker{{Code: "stale_revision", Message: "proposal revision is stale; refresh proposals before preview or submit"}}, nil
 	}
 	if len(snap.Blockers) > 0 {
-		return prop, mergeTradingBlockers(snap.Blockers, prop.Blockers), nil
+		return prop, proposalrow.MergeBlockers(snap.Blockers, prop.Blockers), nil
 	}
 	return prop, prop.Blockers, nil
 }

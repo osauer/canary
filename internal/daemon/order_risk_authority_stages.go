@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/optionexit"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -137,7 +138,7 @@ func (s *Server) bindRiskOptionExitEvidence(ra *riskAuthorityBindRun) error {
 	if err := validateOptionExitTokenEvidence(ra.payload.OptionExitEconomics, optionExitScopeHash(scope), ra.current.Generation, s.orderNow()); err != nil {
 		return err
 	}
-	ra.binding.optionExitExpiresAt = ra.payload.OptionExitEconomics.AsOf.Add(optionExitEvidenceBudget)
+	ra.binding.optionExitExpiresAt = ra.payload.OptionExitEconomics.AsOf.Add(optionexit.EvidenceBudget)
 	ra.binding.optionExitTerminalFingerprint = ra.payload.OptionExitEconomics.TerminalFingerprint
 	return nil
 }

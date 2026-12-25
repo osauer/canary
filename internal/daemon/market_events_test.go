@@ -531,7 +531,7 @@ func runStressAuthorityTick(t *testing.T, reader *stressAuthorityTestReader) str
 	if !server.stressEvaluationTick(t.Context()) {
 		t.Fatal("stress evaluation tick did not publish")
 	}
-	events, err := loadAllCoreEvents(t.Context(), server.regime.stressDecisions.core, coreEventStressDecision)
+	events, err := stateio.LoadAllEvents(t.Context(), server.regime.stressDecisions.core, coreEventStressDecision)
 	if err != nil || len(events) != 1 {
 		t.Fatalf("read stress decision: %d events, %v; want one", len(events), err)
 	}

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/optionexit"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -31,14 +32,14 @@ const (
 // is a hard blocker: Canary cannot say the row becomes sendable by waiting.
 var (
 	readinessFrozenCodes = []string{tradingFrozenBlockerCode, tradingControlsChangedBlockerCode}
-	readinessBrokerCodes = []string{"gateway_unavailable", "gateway_account_unconfirmed", optionQuoteBrokerUnavailable,
+	readinessBrokerCodes = []string{"gateway_unavailable", "gateway_account_unconfirmed", optionexit.QuoteBrokerUnavailable,
 		"account_unavailable", "positions_unavailable", "positions_pending", "account_identity_unscoped", previewBrokerSessionChangedCode,
 		protectiveExitInventoryUnavailableCode}
 	readinessHaltCodes    = []string{"market_event_" + rpc.MarketEventHaltRegulatoryOrNews, "market_event_" + rpc.MarketEventLULDPause}
 	readinessSessionCodes = []string{previewMarketClosedCode, "option_rth_closed"}
 	readinessSpreadCodes  = []string{"option_spread_too_wide", "wide_spread", previewBoundedSpreadCode}
 	readinessQuoteCodes   = []string{"live_option_quote_required", "fresh_option_quote_required", "two_sided_option_quote_required",
-		optionQuoteRequestFailed, "missing_reference_price", previewQuoteStaleCode, previewQuoteNotLiveCode, previewQuoteNotTwoSidedCode, previewQuoteUnavailableCode,
+		optionexit.QuoteRequestFailed, "missing_reference_price", previewQuoteStaleCode, previewQuoteNotLiveCode, previewQuoteNotTwoSidedCode, previewQuoteUnavailableCode,
 		rpc.CashSweepBlockerFreshQuote}
 	// readinessDueCodes wait for a row's own due time inside an open session:
 	// the core's row before fifteen minutes past the US cash open

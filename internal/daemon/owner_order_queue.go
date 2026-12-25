@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/orderprice"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -73,7 +75,7 @@ func ownerQueueProblem(t rpc.QueuedAuthTerms) string {
 		return "an exit plan's terms in a version-2 record"
 	}
 	if o.FullPosition {
-		if t.Contract.SecType != "STK" || t.Action != "SELL" || !isTrailOrderType(o.OrderType) || o.Trail == nil ||
+		if t.Contract.SecType != "STK" || t.Action != "SELL" || !orderprice.IsTrail(o.OrderType) || o.Trail == nil ||
 			!positiveFinite(o.Trail.InitialStopPrice) || !t.NotAfter.IsZero() || t.Style != "broker_trail" ||
 			o.AdaptivePriority != "" || o.Add || !slices.Contains([]string{"DAY", "GTC"}, t.TIF) || t.PositionQuantity <= 0 {
 			return "invalid full-position protection mandate"
@@ -88,7 +90,7 @@ func ownerQueueProblem(t rpc.QueuedAuthTerms) string {
 	}
 	if !o.FullPosition && (!slices.Contains([]string{"open", "increase", "reduce", "close"}, t.PositionEffect) ||
 		(t.Action == "SELL" && t.PositionQuantity <= 0) ||
-		(proposalCloseReduceEffect(t.PositionEffect) && float64(t.MaxQuantity) > math.Abs(t.PositionQuantity))) {
+		(proposalrow.CloseReduceEffect(t.PositionEffect) && float64(t.MaxQuantity) > math.Abs(t.PositionQuantity))) {
 		return "owner order would reverse or open a short position"
 	}
 	return ""

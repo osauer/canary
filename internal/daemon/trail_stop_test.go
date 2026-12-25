@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -54,7 +55,7 @@ func TestTrailRowsCarryTheBrokersCurrentStop(t *testing.T) {
 // broker's ratcheted stop, never the one it started at.
 func TestMandateLossReadsTheRatchetedStop(t *testing.T) {
 	order := ibkrlib.OrderLifecycleEvent{ConID: 9001, Action: "SELL", OrderType: "TRAIL", Status: "Submitted", TotalQuantity: 40, Remaining: 40, AuxPrice: 18.5, TrailStopPrice: 288}
-	stop, ok := mandateStopForPosition(brokerWorkingOrder{Order: order}, rpc.PositionView{ConID: 9001, Quantity: 40})
+	stop, ok := mandateStopForPosition(orderbook.WorkingOrder{Order: order}, rpc.PositionView{ConID: 9001, Quantity: 40})
 	if !ok || stop.StopPrice != 288 || stop.Quantity != 40 {
 		t.Fatalf("armed stop: %+v %v", stop, ok)
 	}

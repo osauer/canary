@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/optionexit"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -160,7 +161,7 @@ func TestEveryBucketHoldsAStrategyLeg(t *testing.T) {
 	// A contract outside every strategy keeps its row as it was.
 	free := row(rpc.TradeProposalBucketThetaHygiene, rpc.OrderActionSell, hedgeTrimCalls, 200)
 	rows = append(rows, free)
-	holdStrategyLegs(rows, pos, policyfiles.DefaultProtection(), time.Time{})
+	optionexit.HoldStrategyLegs(rows, pos, policyfiles.DefaultProtection(), time.Time{})
 	for _, p := range rows[:len(rows)-1] {
 		if !strategyLegBlocked(p) {
 			t.Errorf("%s %s of a spread leg stayed sendable: state %s", p.Bucket, p.Action, p.State)
@@ -176,7 +177,7 @@ func TestEveryBucketHoldsAStrategyLeg(t *testing.T) {
 		Legs:  []rpc.PositionStrategyLeg{{Contract: rpc.ContractParams{ConID: hedgeTrimCalls}, Quantity: -2, Ratio: -1}},
 		Stock: &rpc.PositionStrategyLeg{Contract: rpc.ContractParams{ConID: 77, SecType: "STK"}, Quantity: 200, Ratio: 100}}}}
 	call := []rpc.TradeProposal{row(rpc.TradeProposalBucketThetaHygiene, rpc.OrderActionBuy, hedgeTrimCalls, 200)}
-	holdStrategyLegs(call, covered, policyfiles.DefaultProtection(), time.Time{})
+	optionexit.HoldStrategyLegs(call, covered, policyfiles.DefaultProtection(), time.Time{})
 	if call[0].State != rpc.TradeProposalStateGenerated || len(call[0].Blockers) != 0 {
 		t.Fatalf("a covered call's call was held as a strategy leg: %+v", call[0].Blockers)
 	}

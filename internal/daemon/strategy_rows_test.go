@@ -17,6 +17,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
 	"github.com/osauer/canary/v5/internal/mandate"
@@ -63,7 +64,7 @@ func liveTrendServer(t *testing.T, c *risk.Constitution, pos *rpc.PositionsResul
 		t.Fatal(err)
 	}
 	srv.orders.orderJournal = newTestOrderJournalStore(t, filepath.Join(t.TempDir(), "orders"))
-	engine := &proposalEngine{server: srv, now: srv.now, queued: &queuedAuthStore{}, store: &proposalStore{}}
+	engine := &proposalEngine{server: srv, now: srv.now, queued: &queuedAuthStore{}, store: proposallog.NewProposals(openMarketTestCoreStore(t), time.Now)}
 	srv.engines.tradeProposals = engine
 	measure(t, srv)
 	return srv, engine
@@ -110,11 +111,10 @@ func strategyGeneration(t *testing.T, srv *Server, engine *proposalEngine, pos *
 func recordEntryFill(t *testing.T, srv *Server, ref, execID, side string, shares, price float64, at time.Time) {
 	t.Helper()
 	scope := srv.currentBrokerStateScope()
-	st := srv.engines.tradeProposals.store
-	st.mu.Lock()
-	st.events = append(st.events, proposalEvent{At: at, Type: "submitted", Key: "strategy_rebalance:synthetic", Bucket: rpc.TradeProposalBucketStrategyRebalance,
-		AccountID: scope.Account, AccountMode: scope.Mode, OrderRef: ref, Strategy: trendFundID, Sleeve: trendLiveSleeve, ConID: trendFundConID})
-	st.mu.Unlock()
+	if err := srv.engines.tradeProposals.store.AppendEvent(proposallog.Event{At: at, Type: "submitted", Key: "strategy_rebalance:synthetic", Bucket: rpc.TradeProposalBucketStrategyRebalance,
+		AccountID: scope.Account, AccountMode: scope.Mode, OrderRef: ref, Strategy: trendFundID, Sleeve: trendLiveSleeve, ConID: trendFundConID}); err != nil {
+		t.Fatal(err)
+	}
 	ev := originTestOrder(ref, 900+len(execID), at)
 	ev.Type, ev.Status, ev.ConID, ev.Symbol, ev.Action = orderbook.OrderJournalEventStatusUpdated, "Filled", trendFundConID, "SYNF", side
 	ev.ExecID, ev.ExecShares, ev.ExecSide, ev.LastFillPrice, ev.Filled = execID, shares, map[string]string{rpc.OrderActionBuy: "BOT", rpc.OrderActionSell: "SLD"}[side], price, shares
@@ -366,7 +366,7 @@ func TestStrategyLineIsPlacedByLineage(t *testing.T) {
 			t.Fatalf("F8: %s named as the entry's own passed: %+v", name, b)
 		}
 	}
-	resolver := scorecardSleeveResolver([]orderbook.OrderJournalEvent{{ExecID: "exec-trend-1", OrderRef: "synthetic-trend-1"}}, srv.engines.tradeProposals.store.eventsSince(time.Time{}))
+	resolver := scorecardSleeveResolver([]orderbook.OrderJournalEvent{{ExecID: "exec-trend-1", OrderRef: "synthetic-trend-1"}}, srv.engines.tradeProposals.store.EventsSince(time.Time{}))
 	if got := resolver(edgecore.PositionChange{ExecutionIDs: []string{"exec-trend-1"}}); got.Name != trendLiveSleeve || got.StrategyRef != trendFundID || got.Origin != "proposal:strategy_rebalance" {
 		t.Fatalf("scorecard sleeve %+v", got)
 	}
@@ -489,7 +489,7 @@ func appendTestLiveMark(t *testing.T, srv *Server, m liveMark) {
 // venue kept as the primary exchange, routed SMART; once only IBIS was, so
 // a reduction of an IBIS2 line quoted on the US calendar.
 func TestProposalContractFromAnIBIS2Position(t *testing.T) {
-	c := proposalContractFromPosition(rpc.PositionView{Symbol: "SYNX", SecType: rpc.SecTypeStock, ConID: 9041, Exchange: "IBIS2", Currency: "EUR", Quantity: 10, Multiplier: 1}, "STK")
+	c := orderbook.HeldContract(rpc.PositionView{Symbol: "SYNX", SecType: rpc.SecTypeStock, ConID: 9041, Exchange: "IBIS2", Currency: "EUR", Quantity: 10, Multiplier: 1}, "STK")
 	if c.Market != "de" || c.PrimaryExch != "IBIS2" || c.Exchange != "SMART" || c.Currency != "EUR" || quotes.StockMarket(c) != marketcal.MarketDEXetra {
 		t.Fatalf("contract %+v", c)
 	}
@@ -545,7 +545,7 @@ func signalTrendServer(t *testing.T, ownSessions int, withRate bool) *Server {
 		}
 	}
 	srv.orders.orderJournal = newTestOrderJournalStore(t, filepath.Join(t.TempDir(), "orders"))
-	srv.engines.tradeProposals = &proposalEngine{server: srv, now: srv.now, queued: &queuedAuthStore{}, store: &proposalStore{}}
+	srv.engines.tradeProposals = &proposalEngine{server: srv, now: srv.now, queued: &queuedAuthStore{}, store: proposallog.NewProposals(openMarketTestCoreStore(t), time.Now)}
 	measure(t, srv)
 	return srv
 }

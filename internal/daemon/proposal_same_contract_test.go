@@ -13,6 +13,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/premiumbudget"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -110,7 +111,7 @@ func budgetThetaFixture(t *testing.T) (*proposalEngine, policyfiles.Protection, 
 	srv, _, _ := watchlistServer(t)
 	srv.testSeams.openOrderInventoryForTest = sameContractInventory()
 	engine := &proposalEngine{server: withTestOrderLimits(srv), now: func() time.Time { return now },
-		budgetInput: func(*rpc.AccountResult, time.Time) budgetGovernorInput { return budgetLatchedInput() }}
+		budgetInput: func(*rpc.AccountResult, time.Time) premiumbudget.Input { return budgetLatchedInput() }}
 	return engine, policy, pos, now
 }
 
@@ -366,48 +367,6 @@ func TestSameContractImmediateSaleGoesBeforeTrailingStop(t *testing.T) {
 	}
 }
 
-// Keep the automatic one: a pre-authorised row is never covered by a row
-// that needs approval.
-func TestSameContractPreAuthorisedRowIsNeverCoveredByOneNeedingApproval(t *testing.T) {
-	automatic := func(p rpc.TradeProposal) sameContractChannel {
-		if p.Bucket == rpc.TradeProposalBucketBudgetReduction {
-			return sameContractAutomatic
-		}
-		return sameContractManual
-	}
-
-	rows := []rpc.TradeProposal{
-		sameContractRow(rpc.TradeProposalBucketBudgetReduction, 7, 2, rpc.OrderTypeLMT),
-		sameContractRow(rpc.TradeProposalBucketThetaHygiene, 7, 5, rpc.OrderTypeLMT),
-		sameContractRow(rpc.TradeProposalBucketRiskReduction, 7, 3, rpc.OrderTypeLMT),
-	}
-	mergeSameContractProposals(rows, automatic)
-	budget, theta, trim := rows[0], rows[1], rows[2]
-	if len(budget.Blockers) != 0 || budget.CoveredBy != "" {
-		t.Fatalf("the smaller automatic order was taken away: %+v", budget)
-	}
-	if len(theta.Blockers) != 0 || len(theta.Covers) != 2 || theta.Covers[0].Key != trim.Key || theta.Covers[0].Automatic ||
-		theta.Covers[1] != (rpc.TradeProposalCoverage{Bucket: budget.Bucket, Key: budget.Key, Quantity: 2, OrderType: rpc.OrderTypeLMT, Reason: budget.Reason, Automatic: true}) {
-		t.Fatalf("the one candidate needing approval = %+v", theta)
-	}
-	if trim.CoveredBy != theta.Key {
-		t.Fatalf("a second candidate needs approval: %+v", trim)
-	}
-
-	// An automatic row that meets the other rows covers them: nothing is left
-	// to approve, and a covered exit is not ready.
-	exit := sameContractRow(rpc.TradeProposalBucketOptionLossExit, 7, 5, rpc.OrderTypeLMT)
-	exit.OptionExit = &rpc.TradeProposalOptionExit{Kind: risk.OptionExitActionLoss, Readiness: "ready"}
-	rows = []rpc.TradeProposal{sameContractRow(rpc.TradeProposalBucketBudgetReduction, 7, 5, rpc.OrderTypeLMT), exit}
-	mergeSameContractProposals(rows, automatic)
-	if got := approvableFor(rows, 7); len(got) != 1 || got[0].Bucket != rpc.TradeProposalBucketBudgetReduction || len(got[0].Covers) != 1 {
-		t.Fatalf("approvable = %+v", got)
-	}
-	if rows[1].CoveredBy != rows[0].Key || rows[1].OptionExit.Readiness != "blocked" {
-		t.Fatalf("covered exit = %+v", rows[1])
-	}
-}
-
 // Review of b3ce0cfe: a pre-authorised row counts as Canary's own order only
 // while Canary will still place it. Once its automatic submission has ended,
 // it may not cover the rows the owner can approve, because every owner
@@ -512,27 +471,5 @@ func TestSameContractBriefCountsCoveredRowsApart(t *testing.T) {
 	if row.Actionable != 1 || row.Blocked != 1 || row.Covered != 1 || row.Total != 3 ||
 		row.Detail != "1 protection proposal(s) ready to act, 1 blocked; 1 more rule(s) covered by them" {
 		t.Fatalf("brief row = %+v", row)
-	}
-}
-
-// An unapproved sale must not suppress stock protection.
-func TestSameContractUnapprovedSaleKeepsStockProtection(t *testing.T) {
-	for _, security := range []string{"STK", "STOCK", "ETF"} {
-		for _, size := range []int{3, 10} {
-			t.Run(security+strconv.Itoa(size), func(t *testing.T) {
-				stop := sameContractRow(rpc.TradeProposalBucketTrailingStop, 7, 10, rpc.OrderTypeTRAIL)
-				sale := sameContractRow(rpc.TradeProposalBucketMandateReduction, 7, size, rpc.OrderTypeLMT)
-				stop.SecType, stop.Contract.SecType = security, security
-				sale.SecType, sale.Contract.SecType = security, security
-				rows := []rpc.TradeProposal{stop, sale}
-				mergeSameContractProposals(rows, nil)
-				if rows[0].State != rpc.TradeProposalStateGenerated || rows[0].CoveredBy != "" || len(rows[0].Blockers) != 0 || len(rows[1].Covers) != 0 {
-					t.Fatalf("unapproved sale suppressed stock protection: stop=%+v sale=%+v", rows[0], rows[1])
-				}
-				if len(approvableFor(rows, 7)) != 2 {
-					t.Fatal("both owner choices must remain available")
-				}
-			})
-		}
 	}
 }

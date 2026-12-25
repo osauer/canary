@@ -76,13 +76,13 @@ func ViewWithBrokerOrder(view rpc.OrderView, order ibkrlib.OrderLifecycleEvent, 
 		out.Quantity = order.TotalQuantity
 	}
 	if order.Deactivated != nil {
-		out.Deactivated = CloneBoolPtr(order.Deactivated)
+		out.Deactivated = cloneBoolPtr(order.Deactivated)
 	}
 	if order.Status != "" {
 		out.Status = order.Status
 	}
 	if order.Status != "" || order.Deactivated != nil {
-		out.LifecycleStatus = MapBrokerOrderLifecycleWithDeactivation(out.Status, order.Filled, order.Remaining, out.Deactivated)
+		out.LifecycleStatus = mapBrokerOrderLifecycleWithDeactivation(out.Status, order.Filled, order.Remaining, out.Deactivated)
 	}
 	out.Filled = order.Filled
 	if order.Remaining > 0 {
@@ -92,7 +92,7 @@ func ViewWithBrokerOrder(view rpc.OrderView, order ibkrlib.OrderLifecycleEvent, 
 	out.Open = !OrderLifecycleStatusIsTerminal(out.LifecycleStatus)
 	out.BrokerTruthAsOf = asOf.UTC()
 	out.UpdatedAt = asOf.UTC()
-	if trail := TrailSpecFromLifecycle(order); trail != nil {
+	if trail := trailSpecFromLifecycle(order); trail != nil {
 		out.Trail = trail
 	}
 	if view.EntryLink != nil {

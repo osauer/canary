@@ -40,7 +40,7 @@ func TestCoreEventsAreReadInPages(t *testing.T) {
 	appendCoreEventsForTest(t, core, coreEventRuleTransition, 3, []byte(`{"v":1}`))
 	var sizes []int
 	var keys []string
-	if err := eachCoreEventPage(t.Context(), core, coreEventStressDecision, 2, func(page []corestore.EventRecord) {
+	if err := stateio.EachEventPage(t.Context(), core, coreEventStressDecision, 2, func(page []corestore.EventRecord) {
 		sizes = append(sizes, len(page))
 		for _, event := range page {
 			keys = append(keys, event.EventKey)

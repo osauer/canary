@@ -11,6 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/optionexit"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -34,7 +37,7 @@ func expiryCallFixture(t *testing.T, dte int, underlying, bid, ask float64) (*pr
 	row.Expiry = now.AddDate(0, 0, dte).Format("20060102")
 	row.LocalSymbol = fmt.Sprintf("TEST  %sC00100000", row.Expiry[2:])
 	pos.Options[0] = row
-	contract := *previewIBKRContract(proposalContractFromPosition(row, "OPT"))
+	contract := *previewIBKRContract(orderbook.HeldContract(row, "OPT"))
 	f.scope.Positions[1].Contract = contract
 	f.models[row.ConID].Contract = contract
 	f.models[row.ConID].Delta = new(0.5)
@@ -168,7 +171,7 @@ func TestOptionExitExpiryCloseNeverSellsProtection(t *testing.T) {
 			row := pos.Options[0]
 			row.Expiry = now.AddDate(0, 0, 5).Format("20060102")
 			pos.Options[0] = row
-			contract := *previewIBKRContract(proposalContractFromPosition(row, "OPT"))
+			contract := *previewIBKRContract(orderbook.HeldContract(row, "OPT"))
 			f.scope.Positions[1].Contract = contract
 			f.models[row.ConID].Contract = contract
 			f.models[row.ConID].Underlying = new(90.0) // put strike 100: in the money
@@ -252,8 +255,8 @@ func TestOptionExitSingleLegHighWaterCarriesAcrossRefreshes(t *testing.T) {
 	}
 	// The take shares the trail's key but is another order: a review of the
 	// trail can never resolve to the take.
-	if proposalRevision(rpc.Fingerprint{}, rpc.TradeProposalSourceFingerprints{}, stateio.BrokerScope{}, []rpc.TradeProposal{trail}) ==
-		proposalRevision(rpc.Fingerprint{}, rpc.TradeProposalSourceFingerprints{}, stateio.BrokerScope{}, []rpc.TradeProposal{take}) {
+	if proposalrow.ListRevision(rpc.Fingerprint{}, rpc.TradeProposalSourceFingerprints{}, stateio.BrokerScope{}, []rpc.TradeProposal{trail}) ==
+		proposalrow.ListRevision(rpc.Fingerprint{}, rpc.TradeProposalSourceFingerprints{}, stateio.BrokerScope{}, []rpc.TradeProposal{take}) {
 		t.Fatal("trail and take share a revision")
 	}
 	preview = approvedOptionExitPreview(take, now)
@@ -325,7 +328,7 @@ func TestUnitExitHighWaterResetsOnChangedCost(t *testing.T) {
 	// Close 2.50 on 2.00 paid (+25%) sits below the carried stop of 2.80.
 	f.prices[42] = unitQuote(now, 2.72, 2.77)
 	proposals, _ := engine.generate(context.Background(), pol, rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
-	if len(proposals) != 1 || proposals[0].OptionExit.Kind != optionExitUnitProfitTake {
+	if len(proposals) != 1 || proposals[0].OptionExit.Kind != optionexit.UnitProfitTake {
 		t.Fatalf("the carried unit high water was not applied: %+v", proposals)
 	}
 	unit.CostPerShare = 1.50 // recorded against another net premium paid

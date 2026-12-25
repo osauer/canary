@@ -65,7 +65,7 @@ func isProtectiveShort(row rpc.PositionView) bool {
 	if row.Quantity == 0 {
 		return false
 	}
-	if positionWireSecType(row.SecType) == "OPT" {
+	if orderbook.WireSecType(row.SecType) == "OPT" {
 		if row.Delta != nil {
 			return *row.Delta < 0
 		}
@@ -134,7 +134,7 @@ func findReducePosition(pos *rpc.PositionsResult, conID int, symbol string) (rpc
 // never rounds up into a flip, and treats 100 as an exact close. It returns a
 // blocker when the position is not reducible or the percentage rounds to zero.
 func reduceQuantityForPercent(position float64, percent int) (int, []rpc.TradingBlocker) {
-	posAbsInt, _ := closeReduceQuantity(position)
+	posAbsInt, _ := orderbook.CloseQuantity(position)
 	unit := "shares"
 	if posAbsInt == 1 {
 		unit = "share"
@@ -242,7 +242,7 @@ func (s *Server) prepareReduce(ctx context.Context, p rpc.TradeProposalReducePar
 		if row.Quantity < 0 {
 			action = rpc.OrderActionBuy
 		}
-		committed, blockers := s.reduceCommittedSales(proposalContractFromPosition(row, positionWireSecType(row.SecType)), action)
+		committed, blockers := s.reduceCommittedSales(orderbook.HeldContract(row, orderbook.WireSecType(row.SecType)), action)
 		if len(blockers) == 0 {
 			free, blockers = reduceFreeQuantity(row.Quantity, committed, row.Symbol)
 		}
@@ -305,7 +305,7 @@ func (s *Server) reduceOrderLimits() *risk.ConstitutionOrderLimits {
 // reduceAllowanceFor is the policy's allowance for the holding's security
 // type, or the blocker naming the key that is not written.
 func reduceAllowanceFor(limits *risk.ConstitutionOrderLimits, row rpc.PositionView) (float64, []rpc.TradingBlocker) {
-	pct, err := limits.ReduceAllowancePctFor(positionWireSecType(row.SecType))
+	pct, err := limits.ReduceAllowancePctFor(orderbook.WireSecType(row.SecType))
 	if err != nil {
 		return 0, []rpc.TradingBlocker{{Code: "reduce_allowance_unset", Message: err.Error(), Action: "Restart Canary so it writes the owner's allowances, then preview again; nothing was sent."}}
 	}
@@ -329,7 +329,7 @@ func (s *Server) reducePositions(ctx context.Context) (*rpc.PositionsResult, err
 	for _, rows := range [][]rpc.PositionView{pos.Stocks, pos.Options} {
 		for _, row := range rows {
 			if reduceSingleEligible(row) {
-				held = append(held, reduceHeldPosition{proposalContractFromPosition(row, positionWireSecType(row.SecType)), row.Quantity})
+				held = append(held, reduceHeldPosition{orderbook.HeldContract(row, orderbook.WireSecType(row.SecType)), row.Quantity})
 			}
 		}
 	}
@@ -349,7 +349,7 @@ func (s *Server) reducePositions(ctx context.Context) (*rpc.PositionsResult, err
 func prepareReduceForRow(row rpc.PositionView, p rpc.TradeProposalReduceParams, limits *risk.ConstitutionOrderLimits, free float64) (preparedReduce, []rpc.TradingBlocker) {
 	hedge := isProtectiveShort(row)
 	if !reduceSingleEligible(row) {
-		return preparedReduce{row: row, hedge: hedge}, []rpc.TradingBlocker{{Code: "not_reducible", Message: fmt.Sprintf("%s %s is not eligible for a percentage reduce", row.Symbol, positionWireSecType(row.SecType)), Action: "The reduce action covers stocks/ETFs, long options and a held short index hedge."}}
+		return preparedReduce{row: row, hedge: hedge}, []rpc.TradingBlocker{{Code: "not_reducible", Message: fmt.Sprintf("%s %s is not eligible for a percentage reduce", row.Symbol, orderbook.WireSecType(row.SecType)), Action: "The reduce action covers stocks/ETFs, long options and a held short index hedge."}}
 	}
 	if hedge && !p.IncludeHedges {
 		return preparedReduce{row: row, hedge: hedge}, []rpc.TradingBlocker{{Code: "hedge_excluded", Message: fmt.Sprintf("%s is a protective short (hedge) and is excluded from the reduce workflow", row.Symbol), Action: "Set include_hedges to trim this hedge deliberately."}}
@@ -379,12 +379,12 @@ func prepareReduceForRow(row rpc.PositionView, p rpc.TradeProposalReduceParams, 
 // contract supports Adaptive, otherwise the terms carry reduceAdaptiveNote.
 // allowance is the policy's percent beyond the touch the limit is priced at.
 func buildPreparedReduce(row rpc.PositionView, qty int, timeoutMs int, adaptive string, allowance float64) preparedReduce {
-	secType := positionWireSecType(row.SecType)
+	secType := orderbook.WireSecType(row.SecType)
 	action := rpc.OrderActionSell
 	if row.Quantity < 0 {
 		action = rpc.OrderActionBuy
 	}
-	contract := proposalContractFromPosition(row, secType)
+	contract := orderbook.HeldContract(row, secType)
 	params := rpc.OrderPreviewParams{
 		Action:    action,
 		Contract:  contract,
@@ -416,7 +416,7 @@ func buildPreparedReduce(row rpc.PositionView, qty int, timeoutMs int, adaptive 
 // from a percent.
 func preparedReduceWithQty(row rpc.PositionView, qty int, timeoutMs int, adaptive string, limits *risk.ConstitutionOrderLimits) (preparedReduce, []rpc.TradingBlocker) {
 	if !reduceEligible(row) {
-		return preparedReduce{row: row}, []rpc.TradingBlocker{{Code: "not_reducible", Message: fmt.Sprintf("%s %s is not eligible for a portfolio trim", row.Symbol, positionWireSecType(row.SecType)), Action: "The sweep covers stocks/ETFs and long options."}}
+		return preparedReduce{row: row}, []rpc.TradingBlocker{{Code: "not_reducible", Message: fmt.Sprintf("%s %s is not eligible for a portfolio trim", row.Symbol, orderbook.WireSecType(row.SecType)), Action: "The sweep covers stocks/ETFs and long options."}}
 	}
 	if qty < 1 {
 		return preparedReduce{row: row}, []rpc.TradingBlocker{{Code: "qty_zero", Message: "this holding's allocated risk share rounded to less than one unit", Action: "Nothing to trim at this percentage; choose a larger percentage."}}
@@ -477,7 +477,7 @@ func (s *Server) reduceCommittedSales(contract rpc.ContractParams, action string
 			continue
 		}
 		order := journalOrderIdentity(*v)
-		order.Remaining = orderViewRemainingQuantity(*v)
+		order.Remaining = orderbook.Remaining(*v)
 		order.Legs = inventory.legsOf(v)
 		quantity := order.competesWith(contract, action)
 		if math.IsNaN(quantity) || math.IsInf(quantity, 0) {
@@ -508,7 +508,7 @@ func reduceFreeQuantity(held float64, committed float64, symbol string) (float64
 func reduceResultBase(prep preparedReduce, percent int, now time.Time) rpc.TradeProposalReduceResult {
 	secType := prep.secType
 	if secType == "" && prep.row.SecType != "" {
-		secType = positionWireSecType(prep.row.SecType)
+		secType = orderbook.WireSecType(prep.row.SecType)
 	}
 	return rpc.TradeProposalReduceResult{
 		ConID:             prep.row.ConID,
@@ -776,7 +776,7 @@ func reduceTokenPositionCheck(pos *rpc.PositionsResult, draft rpc.OrderDraft) (r
 		}
 		row.Quantity = line
 	}
-	held, _ := closeReduceQuantity(row.Quantity)
+	held, _ := orderbook.CloseQuantity(row.Quantity)
 	if draft.Quantity > held {
 		return row, []rpc.TradingBlocker{{Code: "position_changed", Message: fmt.Sprintf("%s is now %s held; the reviewed reduction of %d exceeds it", strings.ToUpper(strings.TrimSpace(row.Symbol)), formatPositionQuantity(row.Quantity), draft.Quantity), Action: "Preview the reduction again at the current position; nothing was sent."}}
 	}

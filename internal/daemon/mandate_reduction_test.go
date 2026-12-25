@@ -17,6 +17,8 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/mandatecut"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -211,7 +213,7 @@ func assertMandateRowsReduceOnly(t *testing.T, rows []rpc.TradeProposal, pos *rp
 		if q < 0 {
 			wantAction = rpc.OrderActionBuy
 		}
-		if row.Bucket != rpc.TradeProposalBucketMandateReduction || row.Action != wantAction || !proposalCloseReduceEffect(row.PositionEffect) ||
+		if row.Bucket != rpc.TradeProposalBucketMandateReduction || row.Action != wantAction || !proposalrow.CloseReduceEffect(row.PositionEffect) ||
 			row.Quantity < 1 || float64(row.Quantity) > math.Abs(q) || !row.NeverSkipVeto || row.Mandate == nil || row.Mandate.Units < row.Quantity ||
 			float64(row.Mandate.Units) > math.Abs(q) || row.PositionQuantity != q {
 			t.Fatalf("row would not reduce within the position (held %g): %+v mandate %+v", q, row, row.Mandate)
@@ -516,8 +518,8 @@ func TestMandateReductionUnknownHoldsStandingRows(t *testing.T) {
 				len(row.Blockers) != 0 || !row.AutomaticEligible() {
 				t.Fatalf("%s: held row %+v mandate %+v, standing %+v", name, row, row.Mandate, prev)
 			}
-			if slices.Equal(proposalRevisionTerms(row), proposalRevisionTerms(prev)) == false {
-				t.Fatalf("%s: holding changed the revision terms %v → %v", name, proposalRevisionTerms(prev), proposalRevisionTerms(row))
+			if slices.Equal(proposalrow.RevisionTerms(row), proposalrow.RevisionTerms(prev)) == false {
+				t.Fatalf("%s: holding changed the revision terms %v → %v", name, proposalrow.RevisionTerms(prev), proposalrow.RevisionTerms(row))
 			}
 			if b := mandateHeldBlockers(row); len(b) != 1 || b[0].Code != mandateSizingHeldCode {
 				t.Fatalf("%s: held blockers %+v", name, b)
@@ -539,7 +541,7 @@ func TestMandateReductionUnknownHoldsStandingRows(t *testing.T) {
 	in = unknown
 	in.Previous = standing
 	held, _ := mandateReductionRun(t, in, pos)
-	engine := &proposalEngine{server: newTestServer(t), store: &proposalStore{}, now: func() time.Time { return mandateTestNow }}
+	engine := &proposalEngine{server: newTestServer(t), store: proposallog.NewProposals(nil, time.Now), now: func() time.Time { return mandateTestNow }}
 	engine.resolve = func(_ context.Context, _, _ string) (rpc.TradeProposal, []rpc.TradingBlocker, error) {
 		return held[0], nil, nil
 	}
@@ -612,7 +614,7 @@ func TestMandateReductionStandingBatchShrinksAndGrows(t *testing.T) {
 	grown, _ := mandateReductionRun(t, risen, pos)
 	smallSyna, _ := mandateRowFor(small, 9001)
 	grownSyna, ok := mandateRowFor(grown, 9001)
-	if !ok || grownSyna.Mandate.Units <= smallSyna.Mandate.Units || slices.Equal(proposalRevisionTerms(smallSyna), proposalRevisionTerms(grownSyna)) {
+	if !ok || grownSyna.Mandate.Units <= smallSyna.Mandate.Units || slices.Equal(proposalrow.RevisionTerms(smallSyna), proposalrow.RevisionTerms(grownSyna)) {
 		t.Fatalf("risen: standing %d, served %d", smallSyna.Mandate.Units, grownSyna.Mandate.Units)
 	}
 }
@@ -637,7 +639,7 @@ func TestMandateReductionStandingCutDampsOneLot(t *testing.T) {
 		switch before.Mandate.Units - freshSyna.Mandate.Units {
 		case 100:
 			seen = true
-			if row.Mandate.Units != before.Mandate.Units || !slices.Equal(proposalRevisionTerms(row), proposalRevisionTerms(before)) {
+			if row.Mandate.Units != before.Mandate.Units || !slices.Equal(proposalrow.RevisionTerms(row), proposalrow.RevisionTerms(before)) {
 				t.Fatalf("ratio %.3f: one lot smaller fresh (%d) re-sized the standing %d to %d", ratio, freshSyna.Mandate.Units, before.Mandate.Units, row.Mandate.Units)
 			}
 		default:

@@ -24,7 +24,7 @@ func mapOrderJournalLifecycleStatus(ev OrderJournalEvent) string {
 		return mapBrokerErrorLifecycleStatus(ev.ErrorCode, ev.Status)
 	}
 	if ev.Status != "" {
-		return MapBrokerOrderLifecycleWithDeactivation(ev.Status, ev.Filled, ev.Remaining, ev.Deactivated)
+		return mapBrokerOrderLifecycleWithDeactivation(ev.Status, ev.Filled, ev.Remaining, ev.Deactivated)
 	}
 	if ev.Type == OrderJournalEventReconciledAbsent {
 		return rpc.OrderLifecycleClosedReconciled
@@ -57,7 +57,7 @@ func mapOrderViewLifecycleStatus(view rpc.OrderView, last OrderJournalEvent, att
 			return status
 		}
 		if view.Status != "" && view.SendState == OrderSendStateBrokerAcknowledged {
-			return MapBrokerOrderLifecycleWithDeactivation(view.Status, view.Filled, view.Remaining, view.Deactivated)
+			return mapBrokerOrderLifecycleWithDeactivation(view.Status, view.Filled, view.Remaining, view.Deactivated)
 		}
 		return rpc.OrderLifecycleUnknownReconcileRequired
 	}
@@ -74,7 +74,7 @@ func mapOrderViewLifecycleStatus(view rpc.OrderView, last OrderJournalEvent, att
 		return rpc.OrderLifecyclePendingCancel
 	}
 	if view.Status != "" {
-		return MapBrokerOrderLifecycleWithDeactivation(view.Status, view.Filled, view.Remaining, view.Deactivated)
+		return mapBrokerOrderLifecycleWithDeactivation(view.Status, view.Filled, view.Remaining, view.Deactivated)
 	}
 	if view.LastEvent == OrderJournalEventBrokerError {
 		return rpc.OrderLifecycleUnknownReconcileRequired
@@ -155,7 +155,7 @@ func mapBrokerErrorLifecycleStatus(errorCode int, status string) string {
 
 // Deactivation is resumable and must not be conflated with terminal Inactive.
 // Explicit fills/cancellations/rejections still settle an order.
-func MapBrokerOrderLifecycleWithDeactivation(status string, filled, remaining float64, deactivated *bool) string {
+func mapBrokerOrderLifecycleWithDeactivation(status string, filled, remaining float64, deactivated *bool) string {
 	base := mapBrokerOrderLifecycleStatus(status, filled, remaining)
 	if deactivated != nil && *deactivated && (base == rpc.OrderLifecycleInactive || !OrderLifecycleStatusIsTerminal(base)) && base != rpc.OrderLifecyclePendingCancel {
 		return rpc.OrderLifecycleDeactivated
@@ -486,7 +486,7 @@ func SortOrderViews(views []rpc.OrderView) {
 	})
 }
 
-func CloneBoolPtr(value *bool) *bool {
+func cloneBoolPtr(value *bool) *bool {
 	if value == nil {
 		return nil
 	}

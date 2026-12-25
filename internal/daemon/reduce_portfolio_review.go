@@ -7,6 +7,8 @@ import (
 	"math"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/optionexit"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -52,11 +54,11 @@ func projectReducePortfolioReview(res *rpc.TradeProposalReducePortfolioResult, p
 			if len(leg.Blockers) > 0 {
 				reason = leg.Blockers[0].Message
 			}
-		} else if b := soldAgainstBlocker(pos, row); b != nil {
-			code, reason = strategyWorkflowRequiredCode, "One leg of a multi-leg position, which trades as whole units. "+b.Action
+		} else if b := optionexit.SoldAgainstBlocker(pos, row); b != nil {
+			code, reason = optionexit.StrategyRequiredCode, "One leg of a multi-leg position, which trades as whole units. "+b.Action
 		} else if !reduceEligible(row) {
 			code, reason = "unsupported", "This position is outside the supported reduction scope."
-		} else if dd, ok := bookdelta.DollarDelta(row, positionWireSecType(row.SecType) == "OPT"); ok && dd*res.NetDollarDeltaBefore < 0 {
+		} else if dd, ok := bookdelta.DollarDelta(row, orderbook.WireSecType(row.SecType) == "OPT"); ok && dd*res.NetDollarDeltaBefore < 0 {
 			code, reason = "opposite_delta", "Opposite-direction exposure stays unchanged."
 		}
 		res.UntouchedPositions = append(res.UntouchedPositions, rpc.TradeProposalReduceUntouchedPosition{Contract: contract, PositionQuantity: row.Quantity, Code: code, Reason: reason})
@@ -65,7 +67,7 @@ func projectReducePortfolioReview(res *rpc.TradeProposalReducePortfolioResult, p
 
 func reduceReviewContract(row rpc.PositionView) rpc.ContractParams {
 	return rpc.ContractParams{
-		ConID: row.ConID, Symbol: row.Symbol, SecType: positionWireSecType(row.SecType),
+		ConID: row.ConID, Symbol: row.Symbol, SecType: orderbook.WireSecType(row.SecType),
 		Exchange: row.Exchange, PrimaryExch: row.PrimaryExch, Currency: row.Currency,
 		LocalSymbol: row.LocalSymbol, TradingClass: row.TradingClass,
 		Expiry: row.Expiry, Strike: row.Strike, Right: row.Right, Multiplier: row.Multiplier,

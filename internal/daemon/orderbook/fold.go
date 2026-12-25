@@ -79,7 +79,7 @@ func (f *orderViewFold) merge(ev OrderJournalEvent) {
 	}
 	// A callback that omits the flag cannot clear explicit deactivation evidence.
 	if (ev.Type == OrderJournalEventStatusUpdated || ev.Type == OrderJournalEventBrokerAcknowledged) && ev.Deactivated == nil {
-		ev.Deactivated = CloneBoolPtr(f.view.Deactivated)
+		ev.Deactivated = cloneBoolPtr(f.view.Deactivated)
 		if ev.Deactivated != nil && *ev.Deactivated && !OrderLifecycleStatusIsTerminal(mapOrderJournalLifecycleStatus(ev)) {
 			ev.SendState = OrderSendStateBrokerAcknowledged
 		}
@@ -428,7 +428,7 @@ func OrderJournalEventFromView(view rpc.OrderView, eventType string, at time.Tim
 		AdaptivePriority: view.AdaptivePriority,
 		AlgoStrategy:     view.AlgoStrategy,
 		AlgoKnown:        view.AlgoKnown,
-		Deactivated:      CloneBoolPtr(view.Deactivated),
+		Deactivated:      cloneBoolPtr(view.Deactivated),
 		TriggerMethod:    view.TriggerMethod,
 		OutsideRTH:       view.OutsideRTH,
 		Quantity:         view.Quantity,
@@ -507,12 +507,12 @@ func mergeOrderJournalEventIntoView(view *rpc.OrderView, ev OrderJournalEvent) {
 	// A combination's contract is the BAG it was sent as: once the row is
 	// one, no later callback renames it. Older journals hold acknowledgements
 	// and statuses stamped with a leg's contract.
-	if !OrderViewIsCombination(*view) {
+	if !orderViewIsCombination(*view) {
 		mergeOrderJournalContractIntoView(view, ev)
 	}
 	mergeOrderJournalTermsIntoView(view, ev)
 	if ev.Deactivated != nil {
-		view.Deactivated = CloneBoolPtr(ev.Deactivated)
+		view.Deactivated = cloneBoolPtr(ev.Deactivated)
 	}
 	if ev.Status != "" && !preserveWorkingOrderOnBrokerError &&
 		(ev.Type != OrderJournalEventBrokerError || OrderLifecycleStatusIsTerminal(brokerErrorLifecycleStatus)) {
@@ -757,7 +757,7 @@ func orderEventFromJournal(ev OrderJournalEvent) rpc.OrderEvent {
 		AdaptivePriority: ev.AdaptivePriority,
 		AlgoStrategy:     ev.AlgoStrategy,
 		AlgoKnown:        ev.AlgoKnown,
-		Deactivated:      CloneBoolPtr(ev.Deactivated),
+		Deactivated:      cloneBoolPtr(ev.Deactivated),
 		TriggerMethod:    ev.TriggerMethod,
 		OutsideRTH:       ev.OutsideRTH,
 		Quantity:         ev.Quantity,
@@ -825,12 +825,12 @@ func OrderJournalEventFromLifecycle(ev ibkrlib.OrderLifecycleEvent, at time.Time
 		AdaptivePriority: ev.AdaptivePriority,
 		AlgoStrategy:     ev.AlgoStrategy,
 		AlgoKnown:        ev.AlgoKnown,
-		Deactivated:      CloneBoolPtr(ev.Deactivated),
+		Deactivated:      cloneBoolPtr(ev.Deactivated),
 		TriggerMethod:    ev.TriggerMethod,
 		OutsideRTH:       ev.OutsideRth,
 		Quantity:         ev.TotalQuantity,
 		LimitPrice:       ev.LimitPrice,
-		Trail:            TrailSpecFromLifecycle(ev),
+		Trail:            trailSpecFromLifecycle(ev),
 		OCAGroup:         ev.OcaGroup,
 		OCAType:          ev.OcaType,
 		Status:           ev.Status,
@@ -857,7 +857,7 @@ func OrderJournalEventFromLifecycle(ev ibkrlib.OrderLifecycleEvent, at time.Time
 		}
 	case ibkrlib.OrderLifecycleEventStatus:
 		out.Type = OrderJournalEventStatusUpdated
-		if OrderLifecycleStatusIsTerminal(MapBrokerOrderLifecycleWithDeactivation(ev.Status, ev.Filled, ev.Remaining, ev.Deactivated)) {
+		if OrderLifecycleStatusIsTerminal(mapBrokerOrderLifecycleWithDeactivation(ev.Status, ev.Filled, ev.Remaining, ev.Deactivated)) {
 			out.SendState = OrderSendStateTerminal
 		} else if brokerOrderStatusIsUncertainPending(ev.Status) {
 			out.SendState = OrderSendStateUncertainSend

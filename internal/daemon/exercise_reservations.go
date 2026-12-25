@@ -179,7 +179,7 @@ func (s *Server) exerciseCompetingOrders(ctx context.Context, status rpc.Trading
 		}
 		return identity.sameContract(opp.Contract) && strings.EqualFold(identity.Action, rpc.OrderActionSell) || identity.sameContract(opp.UnderlyingContract) && strings.EqualFold(identity.Action, underlying.Action)
 	}
-	for _, row := range brokerWorkingOrders(snapshot, journal.views, scope) {
+	for _, row := range orderbook.WorkingOrders(snapshot, journal.views, scope) {
 		identity := brokerOrderIdentity(row.Order)
 		identity.Legs = journal.legsOf(row.Journal)
 		if competes(identity) {
@@ -190,7 +190,7 @@ func (s *Server) exerciseCompetingOrders(ctx context.Context, status rpc.Trading
 	// either direction. Mere age or broker inventory absence cannot settle them.
 	for i := range journal.views {
 		view := &journal.views[i]
-		if !orderViewMatchesBrokerScope(*view, scope) || (!view.Open && view.LifecycleStatus != rpc.OrderLifecycleUnknownReconcileRequired) || view.Action == rpc.OpportunityActionExercise {
+		if !orderbook.ViewInScope(*view, scope) || (!view.Open && view.LifecycleStatus != rpc.OrderLifecycleUnknownReconcileRequired) || view.Action == rpc.OpportunityActionExercise {
 			continue
 		}
 		identity := journalOrderIdentity(*view)

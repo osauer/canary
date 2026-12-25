@@ -19,7 +19,7 @@ import (
 // Reserve existing stops first, then older added lots. A reduction affects the
 // newest lot first, independent of broker snapshot ordering. OCA siblings share
 // one capacity claim; independent sales retain their existing commitment.
-func attachedStopCapacity(working []brokerWorkingOrder, target brokerWorkingOrder, contract rpc.ContractParams, scope stateio.BrokerScope, held float64) (float64, bool) {
+func attachedStopCapacity(working []orderbook.WorkingOrder, target orderbook.WorkingOrder, contract rpc.ContractParams, scope stateio.BrokerScope, held float64) (float64, bool) {
 	type claim struct {
 		key        string
 		stop, sale float64
@@ -27,7 +27,7 @@ func attachedStopCapacity(working []brokerWorkingOrder, target brokerWorkingOrde
 		id         int
 	}
 	groups := map[string]*claim{}
-	key := func(r brokerWorkingOrder) string {
+	key := func(r orderbook.WorkingOrder) string {
 		if g := strings.TrimSpace(r.Order.OcaGroup); g != "" && r.Order.OcaType == 2 && !r.Unseen {
 			return "oca:" + g
 		}

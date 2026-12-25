@@ -1,14 +1,13 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package proposallog
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
+	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -17,37 +16,33 @@ import (
 // the store still demanded every row equal the list revision, and kept
 // serving the pre-restart snapshot.
 func TestProposalStorePersistsRowsAtTheirOwnRevisions(t *testing.T) {
-	now := cashSweepTestNow()
+	now := time.Date(2026, 9, 30, 14, 0, 0, 0, time.UTC)
 	snap := rpc.TradeProposalSnapshot{Kind: rpc.TradeProposalSnapshotKind, SchemaVersion: rpc.TradeProposalSnapshotSchemaVersion, AsOf: now,
 		Revision: "sha256:list", AccountID: "DU1234567", AccountMode: "paper",
 		Proposals: []rpc.TradeProposal{
 			{Key: "trailing_stop:1", Revision: "sha256:row", State: rpc.TradeProposalStateGenerated, Bucket: rpc.TradeProposalBucketTrailingStop, Quantity: 100, PositionEffect: rpc.OrderPositionEffectClose},
 			{Key: "cash_sweep:1", Revision: "sha256:list", State: rpc.TradeProposalStateGenerated, Bucket: rpc.TradeProposalBucketCashSweep, Quantity: 1000, PositionEffect: rpc.OrderPositionEffectOpen},
 		}}
-	if !proposalAuthoritySnapshotValid(snap) {
+	if !ProposalsValid(snap) {
 		t.Fatal("a snapshot with rows at their own revisions reads as malformed")
 	}
 	blank := snap
 	blank.Proposals = []rpc.TradeProposal{{Key: "trailing_stop:1", Bucket: rpc.TradeProposalBucketTrailingStop}}
-	if proposalAuthoritySnapshotValid(blank) {
+	if ProposalsValid(blank) {
 		t.Fatal("a row without a revision reads as well-formed")
 	}
 	sweep := snap
 	sweep.Proposals = []rpc.TradeProposal{{Key: "cash_sweep:1", Revision: "sha256:row", Bucket: rpc.TradeProposalBucketCashSweep}}
-	if proposalAuthoritySnapshotValid(sweep) {
+	if ProposalsValid(sweep) {
 		t.Fatal("a sweep row off the list revision reads as well-formed")
 	}
 	ctx := context.Background()
-	core, err := corestore.Open(ctx, corestore.Options{Path: filepath.Join(privateTestDir(t), "daemon.db")})
-	if err != nil {
-		t.Fatalf("open corestore: %v", err)
-	}
-	t.Cleanup(func() { _ = core.Close() })
-	if err := initializeCleanProposalOpportunityAuthority(ctx, core); err != nil {
+	core := openTestCore(t)
+	if err := InitializeEmpty(ctx, core, time.Now().UTC()); err != nil {
 		t.Fatalf("initialize clean authority: %v", err)
 	}
-	store := &proposalStore{}
-	if _, _, err := store.bindCore(ctx, core); err != nil {
+	store := NewProposals(nil, time.Now)
+	if _, _, err := store.BindCore(ctx, core); err != nil {
 		t.Fatalf("bind core: %v", err)
 	}
 	if err := store.SaveCurrentWithEvents(ctx, snap, nil); err != nil {

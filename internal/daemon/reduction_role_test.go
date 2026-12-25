@@ -10,6 +10,8 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
+	"github.com/osauer/canary/v5/internal/daemon/optionexit"
+	"github.com/osauer/canary/v5/internal/daemon/premiumbudget"
 	"github.com/osauer/canary/v5/internal/daemon/rulefacts"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
@@ -50,7 +52,7 @@ func TestReductionUsesRulebookIndexPutClassification(t *testing.T) {
 					premium = row
 				}
 			}
-			input := budgetGovernorInput{Rulebook: pol, NLVBase: in.NLVBase, AccountBaseCurrency: "USD"}
+			input := premiumbudget.Input{Rulebook: pol, NLVBase: in.NLVBase, AccountBaseCurrency: "USD"}
 			rows, _ := engine.budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, input, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 			if !protective && (premium.Status != risk.RuleStatusAct || len(rows) == 0) {
 				t.Errorf("closed=%t: directional size breach %s has %d reduction proposals", closed, premium.Status, len(rows))
@@ -85,7 +87,7 @@ func TestReductionUnknownIndexPutIsHeldWithoutCallingItProtection(t *testing.T) 
 	pol := risk.DefaultRulebookPolicy()
 	policy := budgetTestPolicy(rpc.BudgetReductionModeActive, 0, 0)
 	policy.Buckets.BudgetReduction.Basis = rpc.BudgetBasisRulebook
-	input := budgetGovernorInput{Rulebook: pol, NLVBase: new(100000.0), AccountBaseCurrency: "USD"}
+	input := premiumbudget.Input{Rulebook: pol, NLVBase: new(100000.0), AccountBaseCurrency: "USD"}
 	rows, st := (&proposalEngine{}).budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, input, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, optionExitTestTime())
 	if len(rows) != 0 || st.ProtectionLegs != 0 || st.ExcludedLegs != 1 {
 		t.Fatalf("unknown role lost: rows=%d status=%+v", len(rows), st)
@@ -107,8 +109,8 @@ func TestReductionIncompleteLongBookLeavesTheIndexPutsAlone(t *testing.T) {
 	policy := budgetTestPolicy(rpc.BudgetReductionModeActive, 0, 0)
 	policy.Buckets.TrailingStop.Options.DefaultIndexPutsProtection = true
 	now := optionExitTestTime()
-	unitLegs, ambiguous := optionExitStrategyScope(pos, directionalOptionIntents(policy.Buckets.TrailingStop.Options), now)
-	if got := budgetLegRole(policy.Buckets.TrailingStop.Options, put, pos, unitLegs, ambiguous, pol, now); got != risk.IndexPutRoleUnclassified {
+	unitLegs, ambiguous := optionexit.StrategyScope(pos, optionexit.DirectionalIntents(policy.Buckets.TrailingStop.Options), now)
+	if got := premiumbudget.LegRole(policy.Buckets.TrailingStop.Options, put, pos, unitLegs, ambiguous, pol, now); got != risk.IndexPutRoleUnclassified {
 		t.Fatalf("role on an incomplete long book = %q, want unclassified", got)
 	}
 }

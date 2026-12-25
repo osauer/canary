@@ -90,7 +90,7 @@ func TestRegimePublicationRecordsChangesAndHeartbeats(t *testing.T) {
 	for i := range 6 * 12 {
 		r.mustPublish(stages[i/18%2], regimePublicationTestEvery)
 	}
-	journal, err := loadAllCoreEvents(t.Context(), r.coreStore, coreEventRegimeDecision)
+	journal, err := stateio.LoadAllEvents(t.Context(), r.coreStore, coreEventRegimeDecision)
 	if err != nil {
 		t.Fatal(err)
 	}

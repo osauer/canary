@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/osauer/canary/v5/internal/daemon/mandatecut"
+	"github.com/osauer/canary/v5/internal/daemon/premiumbudget"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -201,7 +202,7 @@ func TestBudgetOrderSizeFollowsTheOrderGate(t *testing.T) {
 	pol := risk.DefaultRulebookPolicy()
 	limits := deltaTestLimits()
 	gateOf := func(pos *rpc.PositionsResult, pol risk.RulebookPolicy) *budgetGate {
-		return newBudgetGate(budgetGovernorInput{Rulebook: pol, OrderCapBase: limits.CapBase, MaxOptionContracts: limits.MaxOptionContracts}, pos)
+		return newBudgetGate(premiumbudget.Input{Rulebook: pol, OrderCapBase: limits.CapBase, MaxOptionContracts: limits.MaxOptionContracts}, pos)
 	}
 	send := func(pos *rpc.PositionsResult, pol risk.RulebookPolicy, row rpc.PositionView, qty int) error {
 		draft, position := protectionTestDraft(row, qty)
@@ -234,7 +235,7 @@ func TestBudgetOrderSizeFollowsTheOrderGate(t *testing.T) {
 		t.Fatalf("order under the bucket cap: %d held by %q", limit, heldBy)
 	}
 	// Without order limits the bucket's cap is the only one, as before.
-	if limit, _ = newBudgetGate(budgetGovernorInput{Rulebook: pol}, pos).size(calls, 100, 30000); limit != 100 {
+	if limit, _ = newBudgetGate(premiumbudget.Input{Rulebook: pol}, pos).size(calls, 100, 30000); limit != 100 {
 		t.Fatalf("order without limits in force: %d, want 100", limit)
 	}
 	// The second line is judged against the book as the first leaves it.

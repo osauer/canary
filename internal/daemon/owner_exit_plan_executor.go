@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/orderprice"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -625,7 +626,7 @@ func (e *proposalEngine) readTrailStock(ctx context.Context, rec queuedAuthRecor
 	if at.IsZero() {
 		at = e.clock()
 	}
-	return roundPrice(mid), at.UTC(), "", ""
+	return orderprice.Round(mid), at.UTC(), "", ""
 }
 
 // planFirstSaleOutOfTheWay reports whether a triggered trail may sell: its

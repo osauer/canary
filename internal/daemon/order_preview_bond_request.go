@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -287,7 +288,7 @@ func bondRequestQuantity(req previewBondRequest, conv bondline.Convention, rules
 // the band means one order unit is not what Canary assumes. ok is false with
 // the reason when it cannot be checked or does not hold.
 func bondWhatIfUnitCheck(whatIf rpc.OrderWhatIfResult, terms *rpc.OrderBondTerms, notional, notionalBase float64, contractCcy, baseCcy string) (string, bool) {
-	unit := fmt.Sprintf("%s (%s of face per unit)", terms.QuantityUnit, formatBudgetMoney(terms.FacePerUnit, contractCcy))
+	unit := fmt.Sprintf("%s (%s of face per unit)", terms.QuantityUnit, proposalrow.FormatMoney(terms.FacePerUnit, contractCcy))
 	m := whatIf.Margin
 	if m == nil || m.InitialMarginBefore == nil || m.InitialMarginAfter == nil ||
 		math.IsNaN(*m.InitialMarginBefore) || math.IsNaN(*m.InitialMarginAfter) || math.IsInf(*m.InitialMarginBefore, 0) || math.IsInf(*m.InitialMarginAfter, 0) {
@@ -307,7 +308,7 @@ func bondWhatIfUnitCheck(whatIf rpc.OrderWhatIfResult, terms *rpc.OrderBondTerms
 	}
 	if ratio := broker / expected; !positiveFinite(expected) || !positiveFinite(broker) || ratio < cashSweepUnitRatioMin || ratio > cashSweepUnitRatioMax {
 		return fmt.Sprintf("the broker's WhatIf initial-margin change %s is %s of the order's expected value %s at the assumed unit %s, outside the band %s to %s; the unit may be wrong",
-			formatBudgetMoney(broker, ccy), strconv.FormatFloat(ratio, 'g', 3, 64), formatBudgetMoney(expected, ccy), unit,
+			proposalrow.FormatMoney(broker, ccy), strconv.FormatFloat(ratio, 'g', 3, 64), proposalrow.FormatMoney(expected, ccy), unit,
 			strconv.FormatFloat(cashSweepUnitRatioMin, 'f', -1, 64), strconv.FormatFloat(cashSweepUnitRatioMax, 'f', -1, 64)), false
 	}
 	return "", true

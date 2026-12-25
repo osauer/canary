@@ -15,6 +15,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/orderprice"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -123,7 +124,7 @@ func protectiveStopGuardOrder(order ibkrlib.OrderLifecycleEvent) bool {
 // protectiveStopGuardContract is the exact contract a working row protects,
 // for the position lookup: the broker row's identity, completed from the
 // journal row.
-func protectiveStopGuardContract(row brokerWorkingOrder) rpc.ContractParams {
+func protectiveStopGuardContract(row orderbook.WorkingOrder) rpc.ContractParams {
 	order := row.Order
 	contract := rpc.ContractParams{ConID: order.ConID, Symbol: order.Symbol, SecType: strings.ToUpper(strings.TrimSpace(order.SecType)), Currency: order.Currency,
 		Expiry: order.Expiry, Strike: order.Strike, Right: order.Right, Multiplier: order.Multiplier}
@@ -141,7 +142,7 @@ func protectiveStopGuardContract(row brokerWorkingOrder) rpc.ContractParams {
 
 // protectiveStopGuardGroup is a working row's one-cancels-all group: the
 // broker's echo, else what the journal sent.
-func protectiveStopGuardGroup(row brokerWorkingOrder) string {
+func protectiveStopGuardGroup(row orderbook.WorkingOrder) string {
 	if group := strings.TrimSpace(row.Order.OcaGroup); group != "" {
 		return group
 	}
@@ -157,7 +158,7 @@ func protectiveStopGuardGroup(row brokerWorkingOrder) string {
 // stop must not sell again. A linked sale is left to the broker, which
 // reduces the stop by its fill; a hand sale in TWS is the owner's and does
 // not count.
-func protectiveStopGuardCommitted(working []brokerWorkingOrder, stop brokerWorkingOrder, contract rpc.ContractParams, scope stateio.BrokerScope) float64 {
+func protectiveStopGuardCommitted(working []orderbook.WorkingOrder, stop orderbook.WorkingOrder, contract rpc.ContractParams, scope stateio.BrokerScope) float64 {
 	group := protectiveStopGuardGroup(stop)
 	total := 0.0
 	for _, row := range working {
@@ -186,13 +187,13 @@ func protectiveStopGuardCanaryPlaced(view *rpc.OrderView, scope stateio.BrokerSc
 	if view == nil || !view.Open || view.ReservedOrderID <= 0 || strings.TrimSpace(view.OrderRef) == "" || strings.TrimSpace(view.PreviewTokenID) == "" {
 		return false
 	}
-	return orderViewMatchesBrokerScope(*view, scope)
+	return orderbook.ViewInScope(*view, scope)
 }
 
 // planProtectiveStopGuard plans the corrections for one complete inventory
 // against one current position projection. It is pure: the caller has
 // already proven both inputs current and in scope.
-func planProtectiveStopGuard(working []brokerWorkingOrder, positions []*ibkrlib.RawPosition, scope stateio.BrokerScope, mandates ...map[string]bool) []protectiveStopGuardStep {
+func planProtectiveStopGuard(working []orderbook.WorkingOrder, positions []*ibkrlib.RawPosition, scope stateio.BrokerScope, mandates ...map[string]bool) []protectiveStopGuardStep {
 	var steps []protectiveStopGuardStep
 	for _, row := range working {
 		order := row.Order
@@ -248,7 +249,7 @@ func planProtectiveStopGuard(working []brokerWorkingOrder, positions []*ibkrlib.
 			// a committed sale beside a stop larger than the position, the
 			// stop first follows the position; the next pass takes the sale
 			// off it.
-			if !isTrailOrderType(step.View.OrderType) || step.View.Trail == nil || !positiveFinite(order.TrailStopPrice) || order.TrailStopPrice < step.View.Trail.InitialStopPrice ||
+			if !orderprice.IsTrail(step.View.OrderType) || step.View.Trail == nil || !positiveFinite(order.TrailStopPrice) || order.TrailStopPrice < step.View.Trail.InitialStopPrice ||
 				math.Trunc(position) != position || math.Trunc(step.View.Filled) != step.View.Filled {
 				continue
 			}
@@ -265,7 +266,7 @@ func planProtectiveStopGuard(working []brokerWorkingOrder, positions []*ibkrlib.
 		default:
 			step.Kind = protectiveStopGuardShrink
 			step.Target = int(math.Floor(headroom + 1e-9))
-			if follows && isTrailOrderType(step.View.OrderType) && step.View.Trail != nil && positiveFinite(order.TrailStopPrice) && order.TrailStopPrice >= step.View.Trail.InitialStopPrice {
+			if follows && orderprice.IsTrail(step.View.OrderType) && step.View.Trail != nil && positiveFinite(order.TrailStopPrice) && order.TrailStopPrice >= step.View.Trail.InitialStopPrice {
 				// A mandated stop keeps the broker's current ratchet through
 				// the shrink.
 				step.View.Trail = orderbook.CloneTrailSpec(step.View.Trail)
@@ -388,7 +389,7 @@ func (s *Server) planProtectiveStopGuardPass(ctx context.Context, scope stateio.
 	if err != nil {
 		return nil, "the order journal is unavailable"
 	}
-	working := brokerWorkingOrders(snapshot, views, scope)
+	working := orderbook.WorkingOrders(snapshot, views, scope)
 	working = append(working, journalUnseenWorkingSales(snapshot, views, scope, working)...)
 	return planProtectiveStopGuard(working, positions, scope, s.fullPositionStopMandates(scope, views)), ""
 }
@@ -499,7 +500,7 @@ func (s *Server) protectiveStopGuardGrantCovers(origin, kind string, view rpc.Or
 		return fmt.Errorf("%w: full-position resize mandate is no longer current", ErrTradingDisabled)
 	}
 	if grant == nil || grant.Kind != kind || grant.OrderRef != view.OrderRef || grant.ReservedOrderID != view.ReservedOrderID ||
-		(kind == protectiveStopGuardShrink && (grant.Quantity != quantity || float64(quantity) >= orderViewRemainingQuantity(view))) {
+		(kind == protectiveStopGuardShrink && (grant.Quantity != quantity || float64(quantity) >= orderbook.Remaining(view))) {
 		return fmt.Errorf("%w: the protective stop guard holds no grant for this order change", ErrTradingDisabled)
 	}
 	return nil

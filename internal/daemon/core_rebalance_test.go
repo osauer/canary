@@ -13,6 +13,8 @@ import (
 	"github.com/osauer/canary/v5/internal/core"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/daemon/strategymonth"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
@@ -38,7 +40,7 @@ func coreRowServer(t *testing.T, c *risk.Constitution, pos *rpc.PositionsResult,
 	t.Helper()
 	srv := coreTestServer(t, c, pos, drift)
 	srv.now = func() time.Time { return now }
-	engine := &proposalEngine{server: srv, now: srv.now, queued: &queuedAuthStore{}, store: &proposalStore{}}
+	engine := &proposalEngine{server: srv, now: srv.now, queued: &queuedAuthStore{}, store: proposallog.NewProposals(nil, time.Now)}
 	srv.engines.tradeProposals = engine
 	if res := srv.evaluateMandate(t.Context(), false); res.Verdict == nil {
 		t.Fatal("no mandate verdict")
@@ -223,7 +225,7 @@ func TestCoreRowServesBuysBlockedBesideReductionsAndWorkingOrders(t *testing.T) 
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: srv.now(), Orders: []ibkrlib.OrderLifecycleEvent{order}}, srv.currentBrokerStateScope(), nil
 	}
 	rows, _ := coreRows(t, srv, engine, pos)
-	if len(rows) != 1 || rows[0].State != rpc.TradeProposalStateBlocked || !slices.ContainsFunc(rows[0].Blockers, func(b rpc.TradingBlocker) bool { return b.Code == reductionOrderExistingCode }) {
+	if len(rows) != 1 || rows[0].State != rpc.TradeProposalStateBlocked || !slices.ContainsFunc(rows[0].Blockers, func(b rpc.TradingBlocker) bool { return b.Code == proposalrow.OrderExistingCode }) {
 		t.Fatalf("beside a working sale of the line: %+v", rows)
 	}
 
@@ -301,7 +303,7 @@ func TestCoreRowSellsAllAndContinuesPastTheWindow(t *testing.T) {
 func TestScorecardSleeveResolverKeepsCoreFillsInTheCoreSleeve(t *testing.T) {
 	t.Parallel()
 	events := []orderbook.OrderJournalEvent{{ExecID: "e-core", OrderRef: "canary-core-1", Origin: rpc.OrderOriginPairedDevice}}
-	proposals := []proposalEvent{{Type: "submitted", OrderRef: "canary-core-1", Bucket: rpc.TradeProposalBucketCoreRebalance}}
+	proposals := []proposallog.Event{{Type: "submitted", OrderRef: "canary-core-1", Bucket: rpc.TradeProposalBucketCoreRebalance}}
 	got := scorecardSleeveResolver(events, proposals)(edgecore.PositionChange{ExecutionIDs: []string{"e-core"}})
 	if got.Name != rpc.ScorecardSleeveCore || got.Origin != "proposal:core_rebalance" || got.StrategyRef != core.RuleID {
 		t.Fatalf("a core fill resolved to %+v", got)
@@ -372,13 +374,13 @@ func TestCoreDecisionRecordReadsASendBeforeItsReRecord(t *testing.T) {
 	}
 	// The controller sends the served row before the strategy cadence
 	// re-records the month.
-	if err := initializeCleanProposalOpportunityAuthority(t.Context(), srv.coreStore); err != nil {
+	if err := proposallog.InitializeEmpty(t.Context(), srv.coreStore, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := engine.store.bindCore(t.Context(), srv.coreStore); err != nil {
+	if _, _, err := engine.store.BindCore(t.Context(), srv.coreStore); err != nil {
 		t.Fatal(err)
 	}
-	sent := proposalEventForProposal("submitted", rows[0], srv.now(), "", "canary-core-1", "sent under the standing mandate")
+	sent := proposallog.EventFor("submitted", rows[0], srv.now(), "", "canary-core-1", "sent under the standing mandate")
 	sent.AccountID, sent.AccountMode = srv.currentBrokerStateScope().Account, srv.currentBrokerStateScope().Mode
 	if err := engine.appendEvent(sent); err != nil {
 		t.Fatal(err)

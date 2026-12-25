@@ -19,6 +19,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/leveling"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
@@ -115,7 +116,7 @@ func (e *proposalEngine) servedLevelingBundle(ctx context.Context, id, revision 
 	}
 	rows := make([]rpc.TradeProposal, 0, len(bundle.Keys))
 	for _, key := range bundle.Keys {
-		row, ok := servedProposal(snap, key)
+		row, ok := proposalrow.Served(snap, key)
 		if !ok {
 			return none, nil, "", preparedBlocker("bundle_not_found", "A conversion of the repayment is not in the current proposals; refresh them."), nil
 		}

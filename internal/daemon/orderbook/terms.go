@@ -11,7 +11,7 @@ import (
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
-func TrailSpecFromLifecycle(ev ibkrlib.OrderLifecycleEvent) *rpc.OrderTrailSpec {
+func trailSpecFromLifecycle(ev ibkrlib.OrderLifecycleEvent) *rpc.OrderTrailSpec {
 	switch strings.ToUpper(strings.TrimSpace(ev.OrderType)) {
 	case rpc.OrderTypeTRAIL, rpc.OrderTypeTRAILLIMIT:
 	default:

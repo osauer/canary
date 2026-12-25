@@ -22,6 +22,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/closeseries"
 	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
@@ -70,7 +71,7 @@ func mandateTestServer(t *testing.T, c *risk.Constitution) (*Server, *riskcapita
 		for _, rows := range [][]rpc.PositionView{positions.Stocks, positions.Options} {
 			for _, row := range rows {
 				receipt = append(receipt, &ibkr.RawPosition{Account: srv.currentBrokerStateScope().Account,
-					Contract: ibkr.Contract{ConID: row.ConID, Symbol: row.Symbol, SecType: positionWireSecType(row.SecType), Currency: row.Currency, Right: row.Right, Multiplier: row.Multiplier}, Position: row.Quantity})
+					Contract: ibkr.Contract{ConID: row.ConID, Symbol: row.Symbol, SecType: orderbook.WireSecType(row.SecType), Currency: row.Currency, Right: row.Right, Multiplier: row.Multiplier}, Position: row.Quantity})
 			}
 		}
 		return receipt, nil

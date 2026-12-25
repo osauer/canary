@@ -9,7 +9,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"math"
 	"slices"
 	"strings"
 	"time"
@@ -19,6 +18,8 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/marketlines"
+	"github.com/osauer/canary/v5/internal/daemon/optionexit"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/rulefacts"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -27,10 +28,6 @@ import (
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
 )
-
-// This is an evidence collection deadline, not a risk-policy threshold. All
-// measurements must have arrived within this one bounded collection window.
-const optionExitEvidenceBudget = 20 * time.Second
 
 type optionExitBookScope struct {
 	Terminal     map[int]rpc.EarningsTerminalInfo
@@ -49,24 +46,6 @@ type optionExitEvidenceSource interface {
 	option(context.Context, rpc.ContractParams) (*ibkr.OptionRiskMeasurement, error)
 	quote(context.Context, rpc.ContractParams) (rpc.OrderQuoteSnapshot, error)
 	fx(context.Context, string, string) (orderNotionalAuthority, error)
-}
-
-type optionExitBookEvidence struct {
-	current             func() bool
-	Failure             string
-	TerminalFingerprint string
-	Scope               string
-	Fingerprint         string
-	AsOf                time.Time
-	Generation          uint64
-	Roles               map[int]string
-	// Underlyings holds each option's underlying price from its exact-contract
-	// model receipt in this complete collection, keyed by ConID. It is empty
-	// for failed, deferred or closed-session evidence.
-	Underlyings map[int]float64
-	// Closed is true only for an intentional session deferral after complete
-	// structural/account checks. It never describes a failed market-data read.
-	Closed bool
 }
 
 // Only fixed prerequisite codes cross the evidence boundary; broker errors
@@ -144,7 +123,7 @@ func (b optionExitBrokerSource) currentFailure(scope optionExitBookScope) string
 
 func (b optionExitBrokerSource) option(ctx context.Context, contract rpc.ContractParams) (*ibkr.OptionRiskMeasurement, error) {
 	a := b.authority
-	ctx, cancel := context.WithTimeout(ctx, optionExitQuoteTimeout)
+	ctx, cancel := context.WithTimeout(ctx, optionexit.QuoteTimeout)
 	defer cancel()
 	key, err := a.connector.SubscribeMarketDataWithContractForSession(ctx, a.session, *previewIBKRQuoteContract(contract), marketlines.GenericTicks())
 	if err != nil {
@@ -156,7 +135,7 @@ func (b optionExitBrokerSource) option(ctx context.Context, contract rpc.Contrac
 		_ = a.connector.UnsubscribeMarketDataForSession(cleanup, a.session, key)
 	}()
 	var receipt *ibkr.OptionRiskMeasurement
-	err = ibkrpoll.UntilWithReject(ctx, time.Now().Add(optionExitQuoteTimeout), a.connector.SubscriptionRejectCh(key), key, func() bool {
+	err = ibkrpoll.UntilWithReject(ctx, time.Now().Add(optionexit.QuoteTimeout), a.connector.SubscriptionRejectCh(key), key, func() bool {
 		receipt = a.connector.OptionRiskForSession(a.session, key)
 		return receipt != nil && receipt.Delta != nil && receipt.Underlying != nil
 	})
@@ -167,7 +146,7 @@ func (b optionExitBrokerSource) option(ctx context.Context, contract rpc.Contrac
 }
 
 func (b optionExitBrokerSource) quote(ctx context.Context, contract rpc.ContractParams) (rpc.OrderQuoteSnapshot, error) {
-	q, err := b.server.previewExactSessionContractQuote(ctx, b.authority, contract, optionExitQuoteTimeout, true)
+	q, err := b.server.previewExactSessionContractQuote(ctx, b.authority, contract, optionexit.QuoteTimeout, true)
 	if err != nil && !b.server.orderPreviewBrokerAuthorityCurrent(b.authority) {
 		return q, errOptionExitBrokerUnavailable
 	}
@@ -190,7 +169,7 @@ func (s *Server) liveExactSessionFX(ctx context.Context, authority *orderPreview
 		return orderNotionalAuthority{}, err
 	}
 	quote, err := s.previewExactSessionFXQuote(ctx, authority, contract, orderFXQuoteBudget)
-	if err != nil || !optionExitLiveQuote(quote) {
+	if err != nil || !optionexit.LiveQuote(quote) {
 		return orderNotionalAuthority{}, fmt.Errorf("live FX unavailable")
 	}
 	rate := (*quote.Bid + *quote.Ask) / 2
@@ -198,10 +177,6 @@ func (s *Server) liveExactSessionFX(ctx context.Context, authority *orderPreview
 		rate = 1 / rate
 	}
 	return newCrossCurrencyOrderNotionalAuthority(1, currency, base, rate, quote.PriceAt, quote.DataType)
-}
-
-func optionExitLiveQuote(q rpc.OrderQuoteSnapshot) bool {
-	return rpc.IsLiveDataType(q.DataType) && !q.Stale && q.Bid != nil && q.Ask != nil && positiveFinite(*q.Bid) && positiveFinite(*q.Ask) && *q.Ask >= *q.Bid && !q.PriceAt.IsZero()
 }
 
 func optionExitEvidenceHash(v any) string {
@@ -262,25 +237,6 @@ func optionExitScopeHash(scope optionExitBookScope) string {
 	}{scope.Scope, scope.Session, scope.Generation, scope.BaseCurrency, optionExitEvidenceHash(scope.Terminal)})
 }
 
-func optionExitContract(row rpc.PositionView) (rpc.ContractParams, bool) {
-	switch strings.ToUpper(strings.TrimSpace(row.SecType)) {
-	case "STK", "STOCK", "ETF", "OPT", "OPTION":
-	default:
-		return rpc.ContractParams{}, false
-	}
-	typ := positionWireSecType(row.SecType)
-	c := proposalContractFromPosition(row, typ)
-	if row.ConID <= 0 || strings.TrimSpace(row.Symbol) == "" || strings.TrimSpace(row.Currency) == "" ||
-		math.IsNaN(row.Quantity) || math.IsInf(row.Quantity, 0) || row.Quantity == 0 || (typ != "OPT" && typ != "STK") {
-		return c, false
-	}
-	if typ == "OPT" && (row.Multiplier <= 0 || math.Trunc(row.Quantity) != row.Quantity || row.TradingClass == "" || row.LocalSymbol == "" ||
-		row.Expiry == "" || !positiveFinite(row.Strike) || (row.Right != "P" && row.Right != "C")) {
-		return c, false
-	}
-	return c, true
-}
-
 // optionExitScopeFailure requires every nonzero raw broker position to be
 // represented exactly once. Unsupported instruments cannot silently shrink
 // the denominator. Average cost and every option identity field must agree.
@@ -294,7 +250,7 @@ func optionExitScopeFailure(scope optionExitBookScope, pos *rpc.PositionsResult,
 		if row.Quantity == 0 {
 			continue
 		}
-		if _, ok := optionExitContract(row); !ok {
+		if _, ok := optionexit.ExactContract(row); !ok {
 			return "position_identity_incomplete"
 		}
 		if _, exists := rows[row.ConID]; exists {
@@ -326,14 +282,14 @@ func optionExitScopeFailure(scope optionExitBookScope, pos *rpc.PositionsResult,
 		if raw.Position != row.Quantity || raw.AverageCost != row.AvgCost {
 			return "position_values_changed"
 		}
-		c, _ := optionExitContract(row)
+		c, _ := optionexit.ExactContract(row)
 		wire := raw.Contract
 		switch strings.ToUpper(strings.TrimSpace(wire.SecType)) {
 		case "STK", "STOCK", "ETF", "OPT", "OPTION":
 		default:
 			return "position_identity_incomplete"
 		}
-		wire.SecType = positionWireSecType(wire.SecType)
+		wire.SecType = orderbook.WireSecType(wire.SecType)
 		if c.ConID != wire.ConID || c.Symbol != strings.ToUpper(strings.TrimSpace(wire.Symbol)) || c.SecType != wire.SecType ||
 			c.Currency != wire.Currency || c.LocalSymbol != wire.LocalSymbol || c.TradingClass != wire.TradingClass {
 			return "position_identity_mismatch"
@@ -352,19 +308,19 @@ func optionExitScopeFailure(scope optionExitBookScope, pos *rpc.PositionsResult,
 	return ""
 }
 
-func collectOptionExitEvidence(ctx context.Context, src optionExitEvidenceSource, pos *rpc.PositionsResult, pol risk.RulebookPolicy, now time.Time, clock func() time.Time) optionExitBookEvidence {
-	out := optionExitBookEvidence{Failure: "portfolio_scope_invalid"}
-	fail := func(reason string) optionExitBookEvidence {
-		return optionExitBookEvidence{Failure: reason, Scope: out.Scope, Generation: out.Generation}
+func collectOptionExitEvidence(ctx context.Context, src optionExitEvidenceSource, pos *rpc.PositionsResult, pol risk.RulebookPolicy, now time.Time, clock func() time.Time) optionexit.Evidence {
+	out := optionexit.Evidence{Failure: "portfolio_scope_invalid"}
+	fail := func(reason string) optionexit.Evidence {
+		return optionexit.Evidence{Failure: reason, Scope: out.Scope, Generation: out.Generation}
 	}
 	if src == nil {
 		return out
 	}
-	ctx, cancel := context.WithTimeout(ctx, optionExitEvidenceBudget)
+	ctx, cancel := context.WithTimeout(ctx, optionexit.EvidenceBudget)
 	defer cancel()
 	scope, err := src.capture(ctx)
 	if err != nil {
-		if failure, ok := err.(optionExitScopeError); ok && optionExitScopeFailureMessage(string(failure)) != "" {
+		if failure, ok := err.(optionExitScopeError); ok && optionexit.ScopeFailureMessage(string(failure)) != "" {
 			out.Failure = string(failure)
 		}
 		return out
@@ -374,7 +330,7 @@ func collectOptionExitEvidence(ctx context.Context, src optionExitEvidenceSource
 	}
 	out.Scope, out.Generation = optionExitScopeHash(scope), scope.Generation
 	out.TerminalFingerprint = optionExitEvidenceHash(scope.Terminal)
-	out.current = func() bool { return src.current(scope) }
+	out.Current = func() bool { return src.current(scope) }
 	// Prove known route support even when collection is deferred. Missing FX
 	// identity or an unsupported currency is a blocker, not normal waiting.
 	for _, row := range append(slices.Clone(pos.Stocks), pos.Options...) {
@@ -412,7 +368,7 @@ func collectOptionExitEvidence(ctx context.Context, src optionExitEvidenceSource
 			continue
 		}
 		row := original
-		contract, _ := optionExitContract(row)
+		contract, _ := optionexit.ExactContract(row)
 		fx, ok := fxs[row.Currency]
 		if !ok {
 			fx, err = src.fx(ctx, row.Currency, scope.BaseCurrency)
@@ -431,7 +387,7 @@ func collectOptionExitEvidence(ctx context.Context, src optionExitEvidenceSource
 		row.FXRate = new(fx.BasePerContract)
 		if contract.SecType == "OPT" {
 			r, err := src.option(ctx, contract)
-			if err != nil || !optionExitModelValid(r, contract, started, clock()) || r.SessionEpoch != scope.SessionEpoch {
+			if err != nil || !optionexit.ModelValid(r, contract, started, clock()) || r.SessionEpoch != scope.SessionEpoch {
 				return fail("exact_model_unavailable")
 			}
 			row.Delta, row.Underlying = cloneFloat64Ptr(r.Delta), cloneFloat64Ptr(r.Underlying)
@@ -440,7 +396,7 @@ func collectOptionExitEvidence(ctx context.Context, src optionExitEvidenceSource
 			measured.Options = append(measured.Options, row)
 		} else {
 			q, err := src.quote(ctx, contract)
-			if err != nil || !optionExitLiveQuote(q) || q.PriceAt.Before(started) || q.PriceAt.After(clock()) || q.SessionContext == nil || !q.SessionContext.IsOpen {
+			if err != nil || !optionexit.LiveQuote(q) || q.PriceAt.Before(started) || q.PriceAt.After(clock()) || q.SessionContext == nil || !q.SessionContext.IsOpen {
 				return fail("portfolio_price_unavailable")
 			}
 			row.Mark, row.Stale = (*q.Bid+*q.Ask)/2, false
@@ -449,7 +405,7 @@ func collectOptionExitEvidence(ctx context.Context, src optionExitEvidenceSource
 		}
 	}
 	completed := clock()
-	if ctx.Err() != nil || completed.Sub(started) > optionExitEvidenceBudget || !marketcal.USOptionsOpen(completed) || !src.current(scope) {
+	if ctx.Err() != nil || completed.Sub(started) > optionexit.EvidenceBudget || !marketcal.USOptionsOpen(completed) || !src.current(scope) {
 		return fail("portfolio_scope_invalid")
 	}
 	holdings.FillBaseValues(measured.Stocks, scope.BaseCurrency)
@@ -480,27 +436,15 @@ func collectOptionExitEvidence(ctx context.Context, src optionExitEvidenceSource
 	return out
 }
 
-func optionExitModelValid(r *ibkr.OptionRiskMeasurement, c rpc.ContractParams, started, now time.Time) bool {
-	if r == nil || r.RequestID <= 0 || r.SessionEpoch == 0 || r.DataType != 1 || r.RequestedAt.Before(started) ||
-		r.ReceivedAt.Before(r.RequestedAt) || r.ReceivedAt.After(now) || now.Sub(r.ReceivedAt) > optionExitEvidenceBudget ||
-		r.Delta == nil || math.IsNaN(*r.Delta) || math.IsInf(*r.Delta, 0) || math.Abs(*r.Delta) > 1.05 ||
-		r.Underlying == nil || !positiveFinite(*r.Underlying) {
-		return false
-	}
-	w := r.Contract
-	return w.ConID == c.ConID && w.Symbol == c.Symbol && w.SecType == c.SecType && w.Currency == c.Currency && w.Exchange == c.Exchange &&
-		w.LocalSymbol == c.LocalSymbol && w.TradingClass == c.TradingClass && w.Expiry == c.Expiry && w.Strike == c.Strike && w.Right == c.Right && w.Multiplier == c.Multiplier
-}
-
-func (e *proposalEngine) optionExitEvidence(ctx context.Context, pos *rpc.PositionsResult, now time.Time) optionExitBookEvidence {
+func (e *proposalEngine) optionExitEvidence(ctx context.Context, pos *rpc.PositionsResult, now time.Time) optionexit.Evidence {
 	if e == nil || e.server == nil {
-		return optionExitBookEvidence{}
+		return optionexit.Evidence{}
 	}
 	src := e.optionExitSource
 	if src == nil {
 		a, err := e.server.captureOrderPreviewBrokerAuthority()
 		if err != nil || a == nil {
-			return optionExitBookEvidence{Failure: "broker_session_unavailable"}
+			return optionexit.Evidence{Failure: "broker_session_unavailable"}
 		}
 		src = optionExitBrokerSource{server: e.server, authority: a}
 	}
@@ -518,29 +462,6 @@ func (e *proposalEngine) optionExitEvidence(ctx context.Context, pos *rpc.Positi
 	}
 	e.lastOptionExitEvidence = out
 	return out
-}
-
-func optionExitEvidenceAt(evidence optionExitBookEvidence, now time.Time) optionExitBookEvidence {
-	if (evidence.current != nil && !evidence.current()) || (evidence.Fingerprint != "" && (evidence.AsOf.After(now) || !now.Before(evidence.AsOf.Add(optionExitEvidenceBudget)))) {
-		return optionExitBookEvidence{Failure: "portfolio_scope_invalid"}
-	}
-	return evidence
-}
-
-// optionExitUnderlying is a held option's underlying price for the expiry
-// window: the exact-contract model receipt of this refresh's complete book
-// evidence, which the collector already required fresh and live for every
-// option. Pass evidence through optionExitEvidenceAt first. Failed, deferred
-// or expired evidence has none, and zero means unavailable: a stale row, a
-// position mark or a shared-cache Greek never stands in.
-func optionExitUnderlying(evidence optionExitBookEvidence, conID int) float64 {
-	if evidence.Fingerprint == "" || conID <= 0 {
-		return 0
-	}
-	if price := evidence.Underlyings[conID]; positiveFinite(price) {
-		return price
-	}
-	return 0
 }
 
 func sameOptionExitContract(a, b rpc.ContractParams) bool {
@@ -563,107 +484,6 @@ func (e *proposalEngine) optionExitPreviouslyProtection(conID int) bool {
 	return false
 }
 
-func setOptionExitReadiness(p *rpc.TradeProposal, deferred bool) {
-	if p == nil || p.OptionExit == nil {
-		return
-	}
-	x := p.OptionExit
-	x.Readiness = "blocked"
-	if len(p.Blockers) == 0 && x.Kind != "review" && p.State == rpc.TradeProposalStateGenerated {
-		x.Readiness = "ready"
-		return
-	}
-	closedBlocker := slices.ContainsFunc(p.Blockers, func(b rpc.TradingBlocker) bool { return b.Code == "option_rth_closed" })
-	if !deferred || x.Kind != "review" || x.Intent != "directional" || x.EconomicRole == risk.IndexPutRoleProtection || !closedBlocker {
-		return
-	}
-	for _, b := range p.Blockers {
-		switch b.Code {
-		case "option_rth_closed", "live_option_quote_required", "fresh_option_quote_required", "two_sided_option_quote_required", "directional_role_not_confirmed", "option_exit_measurement_unavailable":
-		default:
-			return
-		}
-	}
-	x.Readiness = "waiting"
-	// No threshold was measured during intentional deferral. Keep all
-	// blockers, including the summary consequence, for adapters and audit.
-	x.ReferencePrice, x.ReturnPct = nil, nil
-}
-
-func optionExitScopeFailureMessage(reason string) string {
-	switch reason {
-	case "broker_session_unavailable":
-		return "the broker connection changed or is not ready"
-	case "portfolio_session_unavailable":
-		return "positions could not be captured from the current broker connection"
-	case "account_summary_unavailable":
-		return "the fresh broker account-summary request failed or returned no account"
-	case "account_summary_not_current":
-		return "the broker returned cached account data instead of a completed fresh summary"
-	case "account_scope_mismatch":
-		return "the fresh account summary does not match the connected account"
-	case "account_currency_unproven":
-		return "the fresh account summary does not prove the account base currency"
-	case "portfolio_scope_changed":
-		return "positions or verified terminal-stock evidence changed during account capture"
-	case "portfolio_stream_unavailable":
-		return "the account-scoped portfolio stream is not current and complete"
-	case "position_account_mismatch":
-		return "a broker position does not match the connected account"
-	case "position_identity_incomplete":
-		return "a portfolio instrument is unsupported or lacks required contract identity"
-	case "position_scope_incomplete":
-		return "broker positions and the analysis portfolio do not contain the same complete set of unique contracts"
-	case "position_values_changed":
-		return "position quantity or cost basis differs between the broker and analysis portfolio"
-	case "position_identity_mismatch":
-		return "contract identity differs between the broker and analysis portfolio"
-	case "option_terms_mismatch":
-		return "option expiry, right, strike, or multiplier differs between the broker and analysis portfolio"
-	}
-	return ""
-}
-
-func explainOptionExitEconomicBlocker(p *rpc.TradeProposal, evidence optionExitBookEvidence) {
-	if p.OptionExit == nil {
-		return
-	}
-	message, action := "", ""
-	if p.OptionExit.EconomicRole == risk.IndexPutRoleProtection {
-		message = "Rulebook classified this exact put as portfolio protection; an independent directional declaration cannot authorize removing protection"
-		action = "Review the combined portfolio hedge before considering an exit; the directional option-exit workflow remains blocked."
-	} else {
-		switch evidence.Failure {
-		case "session_closed":
-			message = "economic-role measurement is waiting for the regular listed-options session; the complete position scope was checked and live collection was deferred"
-			action = "Canary will re-evaluate with fresh exact-contract risk evidence when the session opens."
-		case "currency_data_unavailable":
-			message = "economic role is unclassified because current explicit currency-to-base evidence is unavailable"
-			action = "Restore live currency data for the complete portfolio and refresh; missing FX cannot be treated as parity."
-		case "exact_model_unavailable":
-			message = "economic role is unclassified because a portfolio option lacks fresh live broker option-risk data (price sensitivity and underlying price) tied to its exact contract and current broker connection"
-			action = "Check option market-data availability and permissions, then refresh during the regular session."
-		case "portfolio_price_unavailable":
-			message = "economic role is unclassified because a non-exempt portfolio stock lacks a fresh live price"
-			action = "Restore current stock pricing for the complete portfolio; a missing price is not zero exposure."
-		case "session_unknown":
-			message = "economic role is unclassified because the official listed-options session is unknown"
-			action = "Resolve market-calendar coverage before refreshing the exit check."
-		default:
-			message = "economic role is unclassified because the complete account and position scope is unavailable, invalid, or changed during measurement"
-			if detail := optionExitScopeFailureMessage(evidence.Failure); detail != "" {
-				message = "economic role is unclassified because " + detail
-			}
-			action = "Refresh broker account and positions, resolve unsupported or incomplete rows, and retry from one unchanged portfolio scope."
-		}
-	}
-	for i := range p.Blockers {
-		if p.Blockers[i].Code == "directional_role_not_confirmed" {
-			p.Blockers[i].Message, p.Blockers[i].Action = message, action
-		}
-	}
-}
-
 // revalidateOptionExitEconomics runs after the ordinary preview/WhatIf. A
 // fresh complete book must retain the reviewed scope and directional role.
 // The resulting signed token binds that scope through admission and the
@@ -674,7 +494,7 @@ func (e *proposalEngine) revalidateOptionExitEconomics(ctx context.Context, prop
 
 // optionExitPurposeStandsAtPreview reports whether the purpose that produced
 // an exit row of a hedge-listed put still stands, by the rule that produced it
-// (optionExitPurpose): the owner's current declaration for the contract, or
+// (optionexit.Purpose): the owner's current declaration for the contract, or
 // the standing index-put default, under which the measured whole-book role
 // decides and the caller requires it to read directional on fresh complete
 // evidence, as the design's rule says. The preview once asked for a
@@ -690,7 +510,7 @@ func optionExitPurposeStandsAtPreview(cfg policyfiles.TrailOption, conID int, po
 		if row.ConID != conID {
 			continue
 		}
-		switch optionExitPurpose(cfg, row, pos, legs, ambiguous, pol, now) {
+		switch optionexit.Purpose(cfg, row, pos, legs, ambiguous, pol, now) {
 		case "directional":
 			return true
 		case "protection":
@@ -720,7 +540,7 @@ func (e *proposalEngine) checkOptionExitEconomics(ctx context.Context, prop rpc.
 	}
 	pos = e.server.analysisPositions(pos, e.clock())
 	policy, status := e.server.policies.protectionPolicies.Active()
-	legs, ambiguous := optionExitStrategyScope(pos, directionalOptionIntents(policy.Buckets.TrailingStop.Options), e.clock())
+	legs, ambiguous := optionexit.StrategyScope(pos, optionexit.DirectionalIntents(policy.Buckets.TrailingStop.Options), e.clock())
 	if (!reduction && !optionExitPurposeStandsAtPreview(policy.Buckets.TrailingStop.Options, prop.Contract.ConID, pos, legs, ambiguous, e.rulebookPolicy(), e.clock())) ||
 		status.Fingerprint != prop.PolicyFingerprint || len(status.Blockers) > 0 || legs[prop.Contract.ConID] || ambiguous[prop.Symbol] {
 		return blocked()
@@ -745,7 +565,7 @@ func (e *proposalEngine) checkOptionExitEconomics(ctx context.Context, prop rpc.
 		return blocked()
 	}
 	payload.OptionExitEconomics = proof
-	if expires := proof.AsOf.Add(optionExitEvidenceBudget); expires.Before(payload.ExpiresAt) {
+	if expires := proof.AsOf.Add(optionexit.EvidenceBudget); expires.Before(payload.ExpiresAt) {
 		payload.ExpiresAt = expires
 	}
 	if _, currentControlGeneration := e.server.effectiveTradingControlSnapshot(); currentControlGeneration != payload.TradingControlGeneration {
@@ -761,14 +581,14 @@ func (e *proposalEngine) checkOptionExitEconomics(ctx context.Context, prop rpc.
 
 func validateOptionExitTokenEvidence(proof *rpc.OptionExitEconomicEvidence, scope string, generation uint64, now time.Time) error {
 	if proof == nil || proof.Scope == "" || proof.Fingerprint == "" || proof.Scope != scope || proof.PortfolioGeneration == 0 || proof.PortfolioGeneration != generation ||
-		proof.AsOf.IsZero() || proof.AsOf.After(now) || !now.Before(proof.AsOf.Add(optionExitEvidenceBudget)) {
+		proof.AsOf.IsZero() || proof.AsOf.After(now) || !now.Before(proof.AsOf.Add(optionexit.EvidenceBudget)) {
 		return fmt.Errorf("%w: option economic-role scope or freshness changed; refresh and preview again", ErrTradingDisabled)
 	}
 	return nil
 }
 
 // A new market read may confirm the original evidence, but cannot renew it.
-func validatePreparedOptionExitEvidence(proof *rpc.OptionExitEconomicEvidence, current optionExitBookEvidence, now time.Time) error {
+func validatePreparedOptionExitEvidence(proof *rpc.OptionExitEconomicEvidence, current optionexit.Evidence, now time.Time) error {
 	if err := validateOptionExitTokenEvidence(proof, current.Scope, current.Generation, now); err != nil {
 		return err
 	}

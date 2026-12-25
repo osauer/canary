@@ -11,6 +11,8 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/accountday"
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/marketevents"
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/reconcile"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -54,10 +56,10 @@ func scopeFamilies(t *testing.T, scope stateio.BrokerScope) map[string]string {
 		"core frozen scope":    coreScope(scope, 42),
 		"core episode":         coreEpisode(scope, "2026-11-04"),
 		"strategy mark":        mark.scopeKey(),
-		"opportunity ignored":  opportunityIgnoreKey(scope, "key"),
-		"proposal ignored":     scopedIgnoreKey(scope, "key"),
+		"opportunity ignored":  proposallog.OpportunityIgnoreKey(scope, "key"),
+		"proposal ignored":     proposallog.IgnoreKey(scope, "key"),
 		"opportunity revision": opportunityRevision(rpc.Fingerprint{}, rpc.OpportunitySourceFingerprints{}, scope, nil),
-		"proposal revision":    proposalRevisionProjection{Policy: rpc.Fingerprint{}, Account: proposalRevisionAccount(scope), Mode: "paper"}.hash(),
+		"proposal revision":    proposalrow.RevisionBasis{Policy: rpc.Fingerprint{}, Account: proposalrow.RevisionAccount(scope), Mode: "paper"}.Hash(),
 		"fee rate":             marketevents.FeeRateScopeFingerprint(scope),
 		"alert authority":      alert.Authority(),
 		"risk capital":         must(riskcapital.ScopeKey(scope)),

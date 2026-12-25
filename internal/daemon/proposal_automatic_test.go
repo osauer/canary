@@ -18,6 +18,8 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/leveling"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/settingsdoc"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -92,7 +94,7 @@ func newAutomaticTestRig(t *testing.T, authority string) *automaticTestRig {
 		t.Fatalf("open corestore: %v", err)
 	}
 	t.Cleanup(func() { _ = core.Close() })
-	if err := initializeCleanProposalOpportunityAuthority(ctx, core); err != nil {
+	if err := proposallog.InitializeEmpty(ctx, core, time.Now().UTC()); err != nil {
 		t.Fatalf("initialize clean authority: %v", err)
 	}
 	rig := &automaticTestRig{t: t, core: core, now: time.Date(2026, 9, 21, 14, 0, 0, 0, time.UTC), scope: stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}}
@@ -115,7 +117,7 @@ func newAutomaticTestRig(t *testing.T, authority string) *automaticTestRig {
 // newEngine binds a fresh engine to the same daemon.db: a restarted daemon.
 func (r *automaticTestRig) newEngine() *proposalEngine {
 	r.t.Helper()
-	e := &proposalEngine{server: r.server, store: &proposalStore{}, automatic: &automaticSubmissionStore{}, queued: &queuedAuthStore{}, now: r.server.now, ignored: map[string]struct{}{}}
+	e := &proposalEngine{server: r.server, store: proposallog.NewProposals(nil, time.Now), automatic: &automaticSubmissionStore{}, queued: &queuedAuthStore{}, now: r.server.now, ignored: map[string]struct{}{}}
 	e.scope = func() stateio.BrokerScope { return r.scope }
 	e.queuedRefreshForTest = func(context.Context) (rpc.TradeProposalSnapshot, error) {
 		r.count(&r.queuedRefreshes)
@@ -126,7 +128,7 @@ func (r *automaticTestRig) newEngine() *proposalEngine {
 	e.revalidateForTest = func(_ context.Context, key, revision string) (rpc.TradeProposal, []rpc.TradingBlocker, error) {
 		r.count(&r.revalidations)
 		snap := e.Snapshot(false)
-		if prop, ok := servedProposal(snap, key); ok {
+		if prop, ok := proposalrow.Served(snap, key); ok {
 			if prop.Revision != revision {
 				return rpc.TradeProposal{}, []rpc.TradingBlocker{{Code: "stale_revision", Message: "stale"}}, nil
 			}
@@ -167,7 +169,7 @@ func (r *automaticTestRig) stopProposal() rpc.TradeProposal {
 func (r *automaticTestRig) thetaProposal() rpc.TradeProposal {
 	prop := r.stopProposal()
 	prop.Bucket = rpc.TradeProposalBucketThetaHygiene
-	prop.Key = proposalKey(prop.Bucket, prop.Contract, prop.Action)
+	prop.Key = proposalrow.Key(prop.Bucket, prop.Contract, prop.Action)
 	return prop
 }
 
@@ -360,7 +362,7 @@ func TestAutomaticBlockedRowNeverGetsARecord(t *testing.T) {
 	t.Parallel()
 	rig := newAutomaticTestRig(t, automaticTrailingStopAuthority)
 	prop := rig.stopProposal()
-	proposalBlock(&prop, "active_halt", "halted")
+	proposalrow.Block(&prop, "active_halt", "halted")
 	revision := rig.install(prop)
 	rig.cycle()
 	rig.noRecord(prop.Key, revision)
@@ -461,7 +463,7 @@ func TestAutomaticVetoWithoutRecordHoldsTheServedRevision(t *testing.T) {
 	t.Parallel()
 	rig := newAutomaticTestRig(t, automaticTrailingStopAuthority)
 	prop := rig.stopProposal()
-	proposalBlock(&prop, "active_halt", "halted")
+	proposalrow.Block(&prop, "active_halt", "halted")
 	revision := rig.install(prop)
 	rig.cycle()
 	rig.noRecord(prop.Key, revision)

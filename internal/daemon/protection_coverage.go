@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/holdings"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -37,7 +39,7 @@ func (s *Server) attachProtectionCoverage(ctx context.Context, res *rpc.Position
 	scope := s.currentBrokerStateScope()
 	orders := make([]rpc.OrderView, 0, len(views))
 	for _, view := range views {
-		if !orderViewMatchesBrokerScope(view, scope) || !protectionCoverageOrderPassesFilter(view, symbolFilter, typeFilter) {
+		if !orderbook.ViewInScope(view, scope) || !protectionCoverageOrderPassesFilter(view, symbolFilter, typeFilter) {
 			continue
 		}
 		orders = append(orders, view)
@@ -102,7 +104,7 @@ func buildProtectionCoverage(pos *rpc.PositionsResult, orders []rpc.OrderView, o
 				coverageRow.Orders = append(coverageRow.Orders, coverageOrder)
 				coverageRow.WarningCodes = appendCoverageCode(coverageRow.WarningCodes, "entry_stop_pending")
 			} else if protectionCoverageOrderCounts(order, row) {
-				coverageRow.ProtectedQuantity += orderViewRemainingQuantity(order)
+				coverageRow.ProtectedQuantity += orderbook.Remaining(order)
 			} else {
 				coverageRow.Orders = append(coverageRow.Orders, coverageOrder)
 				coverageRow.WarningCodes = appendCoverageCode(coverageRow.WarningCodes, "reconcile_required")
@@ -113,7 +115,7 @@ func buildProtectionCoverage(pos *rpc.PositionsResult, orders []rpc.OrderView, o
 		}
 		coverageRow.UnprotectedQuantity = math.Max(positionQty-coverageRow.ProtectedQuantity, 0)
 		coverageRow.UnprotectedNotionalBase = protectionCoverageUnprotectedBase(row, coverageRow.UnprotectedQuantity)
-		coverageRow.UnprotectedNotionalBaseCurrency = protectionCoverageBaseCurrency(pos)
+		coverageRow.UnprotectedNotionalBaseCurrency = holdings.BaseCurrency(pos)
 		switch {
 		case containsCoverageCode(coverageRow.WarningCodes, "reconcile_required"):
 			coverageRow.State = rpc.ProtectionCoverageStateReconcileRequired
@@ -151,7 +153,7 @@ func buildProtectionCoverage(pos *rpc.PositionsResult, orders []rpc.OrderView, o
 		if !protectionCoverageOrderIsProblem(order) || !protectionCoverageOrderIsStopProtective(order) {
 			continue
 		}
-		current := positionQuantityForOrderView(pos, order)
+		current := orderbook.HeldQuantity(pos, order)
 		coverageOrder := protectionCoverageOrder(order)
 		if math.Abs(current) <= protectionCoverageQuantityEpsilon {
 			row := rpc.ProtectionCoverageRow{
@@ -216,21 +218,13 @@ func baseProtectionCoverageRow(row rpc.PositionView, pos *rpc.PositionsResult) r
 		Underlying:        strings.ToUpper(strings.TrimSpace(row.Symbol)),
 		PositionQuantity:  row.Quantity,
 		MarketValueBase:   cloneFloat64Ptr(row.MarketValueBase),
-		MarketValuePctNLV: protectionCoverageMarketValuePct(row, pos),
+		MarketValuePctNLV: holdings.MarketValuePct(row, pos),
 	}
 	if out.MarketValueBase != nil {
 		v := math.Abs(*out.MarketValueBase)
 		out.MarketValueBase = &v
 	}
 	return out
-}
-
-func protectionCoverageMarketValuePct(row rpc.PositionView, pos *rpc.PositionsResult) *float64 {
-	if row.MarketValueBase == nil || pos == nil || pos.Portfolio == nil || pos.Portfolio.NetLiquidationBase == nil || *pos.Portfolio.NetLiquidationBase <= 0 {
-		return nil
-	}
-	v := math.Abs(*row.MarketValueBase) / *pos.Portfolio.NetLiquidationBase * 100
-	return &v
 }
 
 func protectionCoverageUnprotectedBase(row rpc.PositionView, unprotectedQty float64) *float64 {
@@ -241,18 +235,11 @@ func protectionCoverageUnprotectedBase(row rpc.PositionView, unprotectedQty floa
 	return &v
 }
 
-func protectionCoverageBaseCurrency(pos *rpc.PositionsResult) string {
-	if pos != nil && pos.Portfolio != nil {
-		return strings.ToUpper(strings.TrimSpace(pos.Portfolio.BaseCurrency))
-	}
-	return ""
-}
-
 func protectionCoverageOrderMatchesPosition(order rpc.OrderView, row rpc.PositionView) bool {
 	if !protectionCoverageOrderIsStopProtective(order) {
 		return false
 	}
-	return positionViewMatchesOrderView(row, order)
+	return orderbook.HoldingMatches(row, order)
 }
 
 func protectionCoverageOrderIsStopProtective(order rpc.OrderView) bool {
@@ -287,7 +274,7 @@ func protectionCoverageOrderCounts(order rpc.OrderView, row rpc.PositionView) bo
 	default:
 		return false
 	}
-	return orderViewActionCanCloseQuantity(order, row.Quantity, orderViewRemainingQuantity(order))
+	return orderbook.CanCloseHolding(order, row.Quantity, orderbook.Remaining(order))
 }
 
 func protectionCoverageOrderIsProblem(order rpc.OrderView) bool {
@@ -306,7 +293,7 @@ func protectionCoverageOrder(order rpc.OrderView) rpc.ProtectionCoverageOrder {
 		Action:              order.Action,
 		OrderType:           order.OrderType,
 		TIF:                 order.TIF,
-		Remaining:           orderViewRemainingQuantity(order),
+		Remaining:           orderbook.Remaining(order),
 		Quantity:            order.Quantity,
 		LifecycleStatus:     order.LifecycleStatus,
 		ReconciliationState: order.ReconciliationState,

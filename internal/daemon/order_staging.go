@@ -64,7 +64,7 @@ func (s *Server) stagingConfig(cfg config.Resolved) config.Resolved {
 	if !stateio.BrokerScopeAccountConcrete(account) {
 		return cfg
 	}
-	switch accountModeForStatus(0, account) {
+	switch stateio.AccountMode(0, account) {
 	case rpc.AccountModePaper:
 		cfg.Trading.Mode = config.TradingModePaper
 	case rpc.AccountModeLive:

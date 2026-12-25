@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/orderprice"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -252,7 +254,7 @@ func (s *Server) ownerQueueProtectionTerms(r *ownerQueueRun, status rpc.Protecti
 	if s.hasAttachedStockStop(contract) {
 		return preparedBlocker("attached_stop_overlap", "An added-lot stop already exists; review its protection before creating a full-position mandate.")
 	}
-	if order.Action != "SELL" || contract.SecType != "STK" || !isTrailOrderType(order.OrderType) || position.Impact.Before < 1 || math.Trunc(position.Impact.Before) != position.Impact.Before {
+	if order.Action != "SELL" || contract.SecType != "STK" || !orderprice.IsTrail(order.OrderType) || position.Impact.Before < 1 || math.Trunc(position.Impact.Before) != position.Impact.Before {
 		return preparedBlocker("queue_protection_invalid", "Full-position trailing protection requires whole long stock shares.")
 	}
 	if order.Trail == nil || !positiveFinite(order.Trail.InitialStopPrice) {
@@ -281,7 +283,7 @@ func (e *proposalEngine) ownerQueueStore(ctx context.Context, r *ownerQueueRun) 
 	if err != nil {
 		return nil, "", nil, err
 	}
-	rec = &queuedAuthRecord{Version: queuedDocumentVersion, ReferenceHash: sha256.Sum256([]byte(reference)), Terms: terms, TermsDigest: digest, ContractSide: sameContractSide(r.prop), CreatedAt: now.UTC()}
+	rec = &queuedAuthRecord{Version: queuedDocumentVersion, ReferenceHash: sha256.Sum256([]byte(reference)), Terms: terms, TermsDigest: digest, ContractSide: proposalrow.ContractSide(r.prop), CreatedAt: now.UTC()}
 	var refused bool
 	err = e.queued.update(ctx, now, func(records map[string]*queuedAuthRecord) []queuedAuthEvent {
 		for _, other := range records {

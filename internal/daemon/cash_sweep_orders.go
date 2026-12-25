@@ -15,6 +15,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/leveling"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -169,7 +170,7 @@ func (x closeReduceOnlyException) previewBlockers(preview *rpc.OrderPreviewResul
 	cost := float64(d.Quantity) * x.FacePerUnit * d.LimitPrice / 100
 	if !positiveFinite(cost) || !positiveFinite(x.MaxCost) || cost > x.MaxCost+cashplan.MoneyEpsilon {
 		out = append(out, rpc.TradingBlocker{Code: "cash_sweep_cost_above_free_cash",
-			Message: fmt.Sprintf("the buy costs %s at its limit, above the free cash %s it was planned against", formatBudgetMoney(cost, x.Currency), formatBudgetMoney(x.MaxCost, x.Currency)),
+			Message: fmt.Sprintf("the buy costs %s at its limit, above the free cash %s it was planned against", proposalrow.FormatMoney(cost, x.Currency), proposalrow.FormatMoney(x.MaxCost, x.Currency)),
 			Action:  "Refresh proposals; the next cycle sizes the buy at the current price."})
 	} else {
 		out = append(out, cashSweepFeeReserveBlockers(preview, cost, x.MaxCost, x.Currency)...)
@@ -211,7 +212,7 @@ func cashSweepNotionalBlockers(notional, rate, capBase float64) []rpc.TradingBlo
 	}
 	if base > capBase+cashplan.MoneyEpsilon {
 		return []rpc.TradingBlocker{{Code: "cash_sweep_above_max_order_notional",
-			Message: fmt.Sprintf("the sweep order is %s in base at the ledger rate, above max_order_notional %s", formatBudgetMoney(base, "base"), formatBudgetMoney(capBase, "base")),
+			Message: fmt.Sprintf("the sweep order is %s in base at the ledger rate, above max_order_notional %s", proposalrow.FormatMoney(base, "base"), proposalrow.FormatMoney(capBase, "base")),
 			Action:  "Refresh proposals; the next cycle sizes the order at the current price."}}
 	}
 	return nil

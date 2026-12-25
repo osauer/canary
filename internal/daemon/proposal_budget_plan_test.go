@@ -12,6 +12,9 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/premiumbudget"
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -77,10 +80,10 @@ func budgetPlanRules() *rpc.RulesResult {
 // is 40% of an 80,000 NLV, over the calm set's 35% act level, so the total
 // is cut back to 25% (20,000): 12,000, six contracts. No line is above the
 // 10% line limit (8,000), so only the total pass sells.
-func budgetPlanInput() budgetGovernorInput {
+func budgetPlanInput() premiumbudget.Input {
 	rb := risk.DefaultRulebookPolicy()
 	rb.IssuerGroups = map[string][]string{"GroupC": {"CCC", "CCD"}}
-	return budgetGovernorInput{Rulebook: rb, RulebookStatus: reviewedRulebookStatus(), NLVBase: new(80000.0), AccountBaseCurrency: "EUR", Rules: budgetPlanRules()}
+	return premiumbudget.Input{Rulebook: rb, RulebookStatus: reviewedRulebookStatus(), NLVBase: new(80000.0), AccountBaseCurrency: "EUR", Rules: budgetPlanRules()}
 }
 
 // reviewedRulebookStatus is an owner file in force, read cleanly, without
@@ -211,7 +214,7 @@ func TestBudgetFollowsTheModeInEveryRulebookReviewState(t *testing.T) {
 	m.reload()
 	check(t, m, rpc.BudgetRulebookNoFile, "Rulebook limits: no Rulebook policy file; compiled defaults")
 	// An engine without a policy manager reads the same way.
-	if review, _ := budgetRulebookReview((&proposalEngine{}).budgetGovernorInput(nil, now).RulebookStatus); review != rpc.BudgetRulebookNoFile {
+	if review, _ := premiumbudget.RulebookReview((&proposalEngine{}).budgetGovernorInput(nil, now).RulebookStatus); review != rpc.BudgetRulebookNoFile {
 		t.Fatalf("bare engine review = %q", review)
 	}
 	// Canary's template, still marked unreviewed.
@@ -267,7 +270,7 @@ func TestBudgetGovernorInputReadsTheReviewAndTheHeldRulebookResult(t *testing.T)
 	m.reload()
 	if in := (&proposalEngine{server: srv}).budgetGovernorInput(nil, now); in.RulebookStatus.Review != "" {
 		t.Fatalf("reviewed file still reads unreviewed: %+v", in.RulebookStatus)
-	} else if review, note := budgetRulebookReview(in.RulebookStatus); review != rpc.BudgetRulebookReviewed || note != "" {
+	} else if review, note := premiumbudget.RulebookReview(in.RulebookStatus); review != rpc.BudgetRulebookReviewed || note != "" {
 		t.Fatalf("reviewed file review = %q %q", review, note)
 	}
 	// A result older than the preview window is not current: no relief.
@@ -321,44 +324,6 @@ func TestBudgetRankingReliefThenTimeValueThenLoss(t *testing.T) {
 		!strings.Contains(byID[701].Reason, "no current Rulebook result, so most time value first, then largest loss") ||
 		st.Candidates[0].Why != "no Rulebook result; 100% time value; unrealised −100" {
 		t.Fatalf("without rulebook: rows %+v status %+v", byID, st)
-	}
-}
-
-// The tie-breaks: relief, then time value (unknown last), then loss, then
-// value, then the lower contract id. An ignored line, or one that counts
-// for nothing, is not ranked.
-func TestBudgetRankTieBreaks(t *testing.T) {
-	line := func(conID int, relief int, tv *float64, loss, value float64) budgetLine {
-		l := budgetLine{row: rpc.PositionView{ConID: conID}, contracts: 1, unitBase: value, valueBase: value, lossBase: loss, timeValuePct: tv}
-		for range relief {
-			l.relief = append(l.relief, budgetRelief{id: risk.RuleExtrinsicBudget, number: 4})
-		}
-		return l
-	}
-	lines := []budgetLine{
-		line(5, 0, nil, 900, 100),
-		line(4, 0, new(30.0), 0, 50),
-		line(3, 0, new(30.0), 20, 50),
-		line(2, 0, new(30.0), 20, 80),
-		line(1, 0, new(30.0), 20, 80),
-		line(8, 1, nil, 0, 10),
-		line(7, 0, new(99.0), 999, 0),
-		line(6, 3, new(99.0), 999, 100),
-	}
-	lines[len(lines)-1].ignored = true
-	order := budgetRank(lines, budgetLineUnitValue)
-	var got []int
-	for _, i := range order {
-		got = append(got, lines[i].row.ConID)
-		if lines[i].rank != len(got) {
-			t.Fatalf("rank of %d = %d", lines[i].row.ConID, lines[i].rank)
-		}
-	}
-	if !slices.Equal(got, []int{8, 1, 2, 3, 4, 5}) {
-		t.Fatalf("order = %v", got)
-	}
-	if lines[6].rank != 0 || lines[7].rank != 0 {
-		t.Fatal("an ignored or worthless line was ranked")
 	}
 }
 
@@ -437,7 +402,7 @@ func TestBudgetPlanCandidatesCyclesAndDetails(t *testing.T) {
 		t.Fatalf("unheld plan %+v details %q", st.Plan, aaa.Details)
 	}
 	// A snapshot copy owns the new lists.
-	copied := cloneBudgetStatus(st)
+	copied := proposalrow.CloneBudgetStatus(st)
 	copied.Candidates[0].Relief[0], *copied.Candidates[0].TimeValuePct, copied.Plan[0].Contracts = "x", 0, 99
 	if st.Candidates[0].Relief[0] != risk.RuleOptionLinePremium || *st.Candidates[0].TimeValuePct != 50 || st.Plan[0].Contracts != 4 {
 		t.Fatal("the snapshot copy shares the candidates or the plan")
@@ -451,7 +416,7 @@ func TestBudgetIgnoredLineMovesThePlanToTheNextCandidate(t *testing.T) {
 	engine := &proposalEngine{ignored: map[string]struct{}{}}
 	for _, row := range book.Options {
 		if row.ConID == 701 {
-			engine.ignored[scopedIgnoreKey(stateio.BrokerScope{}, budgetRowKey(row))] = struct{}{}
+			engine.ignored[proposallog.IgnoreKey(stateio.BrokerScope{}, premiumbudget.RowKey(row))] = struct{}{}
 		}
 	}
 	rows, st := engine.budgetReductionProposals(budgetPlanPolicy(rpc.BudgetReductionModeActive, 1e9), rpc.ProtectionPolicyStatus{}, budgetPlanInput(), nil, book, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, optionExitTestTime())

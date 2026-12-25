@@ -17,8 +17,10 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/marketevents"
+	"github.com/osauer/canary/v5/internal/daemon/optionexit"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/reconcile"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -255,13 +257,13 @@ func (s *platformSettingsStore) tradingControlGeneration() uint64 {
 // standard Rulebook expiry act level, with no underlying price or carried
 // high water.
 func evaluateOptionExit(cfg policyfiles.TrailOption, row rpc.PositionView, now time.Time, directionalIntent, standalone, roleAllowed bool, lossExitPct float64) risk.OptionExitDecision {
-	return evaluateOptionExitRow(cfg, row, now, optionExitRowContext{
-		directionalIntent: directionalIntent, standalone: standalone, roleAllowed: roleAllowed,
-		lossExitPct: lossExitPct, expiryCloseDTE: risk.DefaultRulebookPolicy().RunwayActDTE,
+	return optionexit.Evaluate(cfg, row, now, optionexit.RowContext{
+		DirectionalIntent: directionalIntent, Standalone: standalone, RoleAllowed: roleAllowed,
+		LossExitPct: lossExitPct, ExpiryCloseDTE: risk.DefaultRulebookPolicy().RunwayActDTE,
 	})
 }
 
-func (e *proposalEngine) generate(ctx context.Context, policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, acct *rpc.AccountResult, pos *rpc.PositionsResult, sources rpc.TradeProposalSourceFingerprints, marketEvents *rpc.MarketEventsResult, scope stateio.BrokerScope, now time.Time) ([]rpc.TradeProposal, []thetaSuppression) {
+func (e *proposalEngine) generate(ctx context.Context, policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, acct *rpc.AccountResult, pos *rpc.PositionsResult, sources rpc.TradeProposalSourceFingerprints, marketEvents *rpc.MarketEventsResult, scope stateio.BrokerScope, now time.Time) ([]rpc.TradeProposal, []proposalrow.ThetaSuppression) {
 	proposals, suppressions, _, _, _, _ := e.generateBook(ctx, policy, status, acct, pos, sources, marketEvents, scope, now)
 	e.mergeSameContract(proposals)
 	return proposals, suppressions
@@ -274,15 +276,15 @@ func (e *proposalEngine) generate(ctx context.Context, policy policyfiles.Protec
 // bucket is not enabled; the fifth the mandate's forced-reduction status,
 // nil while the constitution carries no [mandate]; the sixth the core
 // sleeve's row status, nil while it carries no [mandate.core].
-func (e *proposalEngine) generateBook(ctx context.Context, policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, acct *rpc.AccountResult, pos *rpc.PositionsResult, sources rpc.TradeProposalSourceFingerprints, marketEvents *rpc.MarketEventsResult, scope stateio.BrokerScope, now time.Time) ([]rpc.TradeProposal, []thetaSuppression, []rpc.OptionHedge, *rpc.TradeProposalBudgetStatus, *rpc.TradeProposalMandateStatus, *rpc.TradeProposalCoreStatus) {
+func (e *proposalEngine) generateBook(ctx context.Context, policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, acct *rpc.AccountResult, pos *rpc.PositionsResult, sources rpc.TradeProposalSourceFingerprints, marketEvents *rpc.MarketEventsResult, scope stateio.BrokerScope, now time.Time) ([]rpc.TradeProposal, []proposalrow.ThetaSuppression, []rpc.OptionHedge, *rpc.TradeProposalBudgetStatus, *rpc.TradeProposalMandateStatus, *rpc.TradeProposalCoreStatus) {
 	out, suppressions, hedges, budget, mandateStatus, coreStatus, _ := e.generateBookWithStrategies(ctx, policy, status, acct, pos, sources, marketEvents, scope, now)
 	return out, suppressions, hedges, budget, mandateStatus, coreStatus
 }
 
 // mergeSameContractProposals merges the rows in place. channel says which
 // rows Canary places itself; nil treats every row as waiting for approval.
-func mergeSameContractProposals(proposals []rpc.TradeProposal, channel func(rpc.TradeProposal) sameContractChannel) {
-	mergeSameContractProposalsLatched(proposals, channel, false)
+func mergeSameContractProposals(proposals []rpc.TradeProposal, channel func(rpc.TradeProposal) proposalrow.Channel) {
+	proposalrow.MergeSameContract(proposals, channel, false)
 }
 
 func autoExtendEligible(policyStatus string, pol *risk.Constitution, rep *rpc.ReconResult, now time.Time) bool {
@@ -292,7 +294,7 @@ func autoExtendEligible(policyStatus string, pol *risk.Constitution, rep *rpc.Re
 
 // reduceTargetRow resolves the holding a single reduction names. A long
 // option held against a sold one is reduced with it, as whole units of the
-// strategy, never alone (proposal_strategy_legs.go); contracts of it held
+// strategy, never alone (optionexit); contracts of it held
 // outside the strategy are a line of their own, which reduces alone.
 func reduceTargetRow(pos *rpc.PositionsResult, conID int, symbol string) (rpc.PositionView, []rpc.TradingBlocker) {
 	return reduceTargetRowWithCover(pos, pos, conID, symbol)

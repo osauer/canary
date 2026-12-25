@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
+	"github.com/osauer/canary/v5/internal/daemon/optionexit"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/rpc"
 	positionstrategy "github.com/osauer/canary/v5/internal/strategy"
 )
@@ -50,7 +52,7 @@ func strategyCommittedLongs(groups []rpc.PositionStrategy, conID int) float64 {
 // nothing is left outside them (or the name cannot be grouped and holds a
 // sold option). Any other row is all line.
 func strategyFreeLine(pos *rpc.PositionsResult, row rpc.PositionView) (float64, *rpc.TradingBlocker) {
-	if pos == nil || row.ConID <= 0 || row.Quantity <= 0 || sameContractSecFamily(row.SecType) != "OPT" {
+	if pos == nil || row.ConID <= 0 || row.Quantity <= 0 || proposalrow.SecFamily(row.SecType) != "OPT" {
 		return row.Quantity, nil
 	}
 	symbol := normSym(row.Symbol)
@@ -68,7 +70,7 @@ func strategyFreeLine(pos *rpc.PositionsResult, row rpc.PositionView) (float64, 
 		}
 		for _, other := range pos.Options {
 			if other.Quantity-grouped[other.ConID] < -1e-9 && normSym(other.Symbol) == symbol {
-				b := strategyLegBlocker(pos, row.ConID)
+				b := optionexit.StrategyLegBlocker(pos, row.ConID)
 				return 0, &b
 			}
 		}
@@ -76,7 +78,7 @@ func strategyFreeLine(pos *rpc.PositionsResult, row rpc.PositionView) (float64, 
 	committed := strategyCommittedLongs(pos.Strategies, row.ConID)
 	line := row.Quantity - committed
 	if committed > 0 && line < 1-1e-9 {
-		b := strategyLegBlocker(pos, row.ConID)
+		b := optionexit.StrategyLegBlocker(pos, row.ConID)
 		return 0, &b
 	}
 	return math.Max(line, 0), nil

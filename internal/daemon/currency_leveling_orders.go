@@ -17,6 +17,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/leveling"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -328,7 +329,7 @@ func (e *proposalEngine) currencyLevelingOrderBlockers(ctx context.Context, p rp
 		return []rpc.TradingBlocker{{Code: rpc.CurrencyLevelingBlockerOrderTerms, Message: "the row carries no conversion terms", Action: "Refresh proposals."}}
 	}
 	unavailable := func(message string) []rpc.TradingBlocker {
-		return []rpc.TradingBlocker{{Code: reductionOrderUnavailableCode, Message: message, Action: "Refresh and retry once complete, current broker open-order evidence is available."}}
+		return []rpc.TradingBlocker{{Code: proposalrow.OrderUnavailableCode, Message: message, Action: "Refresh and retry once complete, current broker open-order evidence is available."}}
 	}
 	snapshot, scope, err := e.server.brokerOpenOrderInventory(ctx, forceCurrent)
 	if err != nil {
@@ -351,7 +352,7 @@ func (e *proposalEngine) currencyLevelingOrderBlockers(ctx context.Context, p rp
 		if !v.Open || v.SendState != orderbook.OrderSendStateSendAttempted && v.SendState != orderbook.OrderSendStateUncertainSend {
 			continue
 		}
-		if strings.EqualFold(v.SecType, "CASH") && orderViewRemainingQuantity(v) > 0 && orderViewMatchesBrokerScope(v, scope) {
+		if strings.EqualFold(v.SecType, "CASH") && orderbook.Remaining(v) > 0 && orderbook.ViewInScope(v, scope) {
 			return []rpc.TradingBlocker{{Code: rpc.CurrencyLevelingBlockerWorking,
 				Message: "Canary sent a conversion the broker has not confirmed yet; this row waits until it fills or is cancelled, then recomputes",
 				Action:  "Wait for the broker's answer on that order; this row then recomputes."}}

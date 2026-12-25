@@ -35,10 +35,10 @@ func (s *Server) mandateArmedStops(ctx context.Context, pos *rpc.PositionsResult
 	// proof used by protection coverage. An unavailable journal proves no
 	// child active; standalone broker stops can still be measured.
 	views, _ := s.loadOrderViewList()
-	working := brokerWorkingOrders(snapshot, views, scope)
+	working := orderbook.WorkingOrders(snapshot, views, scope)
 	// An OCA member on another contract, or a non-stop member, can remove
 	// this line's protection too. Group the complete inventory before filtering.
-	groups := map[string][]brokerWorkingOrder{}
+	groups := map[string][]orderbook.WorkingOrder{}
 	for _, candidate := range working {
 		if group := strings.TrimSpace(candidate.Order.OcaGroup); group != "" {
 			groups[group] = append(groups[group], candidate)
@@ -71,7 +71,7 @@ func (s *Server) mandateArmedStops(ctx context.Context, pos *rpc.PositionsResult
 	return out, ""
 }
 
-func mandateStopForPosition(candidate brokerWorkingOrder, row rpc.PositionView) (mandatebook.ArmedStop, bool) {
+func mandateStopForPosition(candidate orderbook.WorkingOrder, row rpc.PositionView) (mandatebook.ArmedStop, bool) {
 	order := candidate.Order
 	if order.ConID != row.ConID || !mandateStopEffective(candidate) || !strings.EqualFold(order.Action, mandateAction(row)) || !mandateConditionalOrder(order.OrderType) {
 		return mandatebook.ArmedStop{}, false
@@ -88,7 +88,7 @@ func mandateStopForPosition(candidate brokerWorkingOrder, row rpc.PositionView) 
 // Other contracts, non-stops, unconfirmed members or inconsistent types leave
 // no provable stop coverage. Multiple non-blocking members can overfill and
 // change the net position, so they cannot prove this line remains protected.
-func mandateOCAStop(group []brokerWorkingOrder, row rpc.PositionView) (mandatebook.ArmedStop, bool) {
+func mandateOCAStop(group []orderbook.WorkingOrder, row rpc.PositionView) (mandatebook.ArmedStop, bool) {
 	if len(group) == 0 {
 		return mandatebook.ArmedStop{}, false
 	}
@@ -119,7 +119,7 @@ func mandateOCAStop(group []brokerWorkingOrder, row rpc.PositionView) (mandatebo
 // mandateStopEffective distinguishes executable protection from an order
 // retained to block competing orders. A held child is not protection for an
 // existing holding, even when its broker status reads PreSubmitted.
-func mandateStopEffective(candidate brokerWorkingOrder) bool {
+func mandateStopEffective(candidate orderbook.WorkingOrder) bool {
 	order := candidate.Order
 	if order.Deactivated != nil && *order.Deactivated || strings.TrimSpace(order.WhyHeld) != "" {
 		return false

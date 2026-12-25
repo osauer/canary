@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/optionchain"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/pkg/futu"
@@ -483,7 +484,7 @@ func (s *Server) openBrokerOrderCounts() (scoped, total int, err error) {
 			continue
 		}
 		total++
-		if orderViewMatchesBrokerScope(v, scope) {
+		if orderbook.ViewInScope(v, scope) {
 			scoped++
 		}
 	}

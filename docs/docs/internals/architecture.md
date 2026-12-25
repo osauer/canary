@@ -106,9 +106,14 @@ say what belongs in a part and what stays in the daemon itself.
 | `marketread` | The US session so far: what one look at the market says of the index, its volume, VIX, the leaders and the held names, and the tags it draws. |
 | `markettape` | The daily market tape: one row per completed US session, its measures, their reading and the archive. |
 | `optionchain` | The live option chain a person looks at: the expiries with their volatility, or one expiry's strikes and legs, read under one ceiling of lines. |
+| `optionexit` | What a held option is for and when it should be sold: which legs belong together, what each protects, and the exit a leg or a combination needs. |
 | `orderbook` | The record of orders: the journal of what was ordered and the fold that says what became of it. |
+| `orderprice` | What price an order may carry: the grid the venue accepts, and for a trailing stop how far it trails, where it rests and what is then at risk. |
 | `policyedit` | What a change from Desk to the policy files means: the settings in scope, what a draft loosens, the terms the owner signs and the lines the files would hold. |
 | `policyfiles` | The policy files: types, parsing, templates, migration, the status they are served with, the effective view and the plausibility check. |
+| `premiumbudget` | What the held options cost against the premium budget, and what to sell when it is exceeded. |
+| `proposallog` | What Canary proposed and what became of it: the current proposals and opportunities, the events on each and the marks an outcome is measured by. |
+| `proposalrow` | What a proposal row is: how it is made from a held row, its identity, what blocks it and which of several rows for one contract stands. |
 | `quotes` | What a contract trades at, how far to trust it, and the broker's answers kept while they stay usable. |
 | `reconcile` | The comparison of the statements with the declared ledger and the runtime book. |
 | `regimecore` | The market regime: its rows as the broker and the public sources give them, their scoring and the caches behind both. |

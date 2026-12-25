@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -66,7 +67,7 @@ func TestCarriedCashRowsOnlyForAnotherRowsPreparation(t *testing.T) {
 			e.cashAsOf = nil
 			e.noteCashAsOf(now.Add(-5*time.Second), now.Add(-5*time.Second))
 		}},
-		"a bill set aside since":    {key: "stop", edit: func(e *proposalEngine) { e.ignored = map[string]struct{}{scopedIgnoreKey(scope, "bill"): {}} }},
+		"a bill set aside since":    {key: "stop", edit: func(e *proposalEngine) { e.ignored = map[string]struct{}{proposallog.IgnoreKey(scope, "bill"): {}} }},
 		"a book loaded from disk":   {key: "stop", edit: func(e *proposalEngine) { e.snapshot.LoadedFromState = true }},
 		"a book kept after failure": {key: "stop", edit: func(e *proposalEngine) { e.snapshot.Blockers = []rpc.TradingBlocker{{Code: "account_unavailable"}} }},
 		"no book":                   {key: "stop", edit: func(e *proposalEngine) { e.snapshot = rpc.TradeProposalSnapshot{} }},

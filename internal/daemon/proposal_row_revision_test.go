@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -38,31 +39,31 @@ func TestRowRevisionStandsWhenAnotherRowMoves(t *testing.T) {
 	if len(before) != 2 || len(after) != 2 {
 		t.Fatalf("rows = %d and %d, want a stop and a sweep each", len(before), len(after))
 	}
-	if proposalRevision(fp, sources, scope, before) == proposalRevision(fp, sources, scope, after) {
+	if proposalrow.ListRevision(fp, sources, scope, before) == proposalrow.ListRevision(fp, sources, scope, after) {
 		t.Fatal("a changed sweep order did not move the list revision")
 	}
-	stop := proposalRowRevision(fp, sources, scope, before[0])
-	if stop != proposalRowRevision(fp, sources, scope, after[0]) {
+	stop := proposalrow.RowRevision(fp, sources, scope, before[0])
+	if stop != proposalrow.RowRevision(fp, sources, scope, after[0]) {
 		t.Fatal("the sweep's new size moved the stop's revision")
 	}
-	if proposalRowRevision(fp, sources, scope, before[1]) == proposalRowRevision(fp, sources, scope, after[1]) {
+	if proposalrow.RowRevision(fp, sources, scope, before[1]) == proposalrow.RowRevision(fp, sources, scope, after[1]) {
 		t.Fatal("the sweep's new size left its own row revision")
 	}
-	if stop == proposalRevision(fp, sources, scope, before[:1]) {
+	if stop == proposalrow.ListRevision(fp, sources, scope, before[:1]) {
 		t.Fatal("a row revision collides with the one-row list revision")
 	}
 	// The row still binds what the list binds: its own size, the policy and
 	// the position evidence.
 	smaller := before[0]
 	smaller.Quantity = 50
-	if proposalRowRevision(fp, sources, scope, smaller) == stop {
+	if proposalrow.RowRevision(fp, sources, scope, smaller) == stop {
 		t.Fatal("a changed stop quantity did not move its revision")
 	}
-	if proposalRowRevision(rpc.Fingerprint{Key: "q"}, sources, scope, before[0]) == stop {
+	if proposalrow.RowRevision(rpc.Fingerprint{Key: "q"}, sources, scope, before[0]) == stop {
 		t.Fatal("a changed policy did not move the row revision")
 	}
 	moved := rpc.TradeProposalSourceFingerprints{Positions: &rpc.Fingerprint{Version: "positions-fp-v1", Key: "sha256:b"}}
-	if proposalRowRevision(fp, moved, scope, before[0]) == stop {
+	if proposalrow.RowRevision(fp, moved, scope, before[0]) == stop {
 		t.Fatal("changed positions did not move the row revision")
 	}
 }

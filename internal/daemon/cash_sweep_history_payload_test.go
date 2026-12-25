@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -23,7 +24,7 @@ func TestCashSweepHistorySnapshotFitsObserverWithoutLosingAudit(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = core.Close() })
-	e := &proposalEngine{store: &proposalStore{core: core}}
+	e := &proposalEngine{store: proposallog.NewProposals(core, time.Now)}
 	now := time.Date(2026, 10, 2, 7, 0, 0, 0, time.UTC)
 	st := rpc.TradeProposalCashSweepStatus{Mode: "shadow", TraceState: "recorded",
 		OperationalFunding: &risk.CashSweepOperationalObservation{AsOf: now, AccountReceiptAt: now.Add(-time.Second), PositionsReceiptAt: now.Add(-2 * time.Second), Source: "frozen_synthetic", State: "partial", PolicyFingerprint: "synthetic-policy",

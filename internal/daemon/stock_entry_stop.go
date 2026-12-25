@@ -9,6 +9,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -80,7 +81,7 @@ func (s *Server) hasAttachedStockStop(c rpc.ContractParams) bool {
 	}
 	scope := s.currentBrokerStateScope()
 	for _, v := range views {
-		if orderViewMatchesBrokerScope(v, scope) && v.ConID == c.ConID && v.EntryLink != nil && v.Open {
+		if orderbook.ViewInScope(v, scope) && v.ConID == c.ConID && v.EntryLink != nil && v.Open {
 			return true
 		}
 	}

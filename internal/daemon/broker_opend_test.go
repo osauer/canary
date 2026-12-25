@@ -20,6 +20,7 @@ import (
 	"github.com/osauer/canary/v5/internal/broker"
 	brokerOpenD "github.com/osauer/canary/v5/internal/broker/opend"
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/discover"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -85,21 +86,21 @@ func TestRecordsRebuildTheirScopeFromBodyAndKey(t *testing.T) {
 	if got := stateio.ScopeFromKeyAccount(parts[0], parts[1]); !sameBrokerScope(got, opend) {
 		t.Fatalf("key %+v from %s", got, frozen)
 	}
-	ev := proposalEvent{Broker: opend.BrokerField(), AccountID: opend.Account, AccountMode: opend.Mode}
+	ev := proposallog.Event{Broker: opend.BrokerField(), AccountID: opend.Account, AccountMode: opend.Mode}
 	if !coreDecisionEventMatchesScope(ev, frozen) {
 		t.Fatal("a core decision event stored under OpenD does not match its frozen scope")
 	}
 	if !coreDecisionEventMatchesScope(ev, "strategy|synth|"+frozen) {
 		t.Fatal("an entry's decision event does not match its frozen scope")
 	}
-	if coreDecisionEventMatchesScope(proposalEvent{AccountID: opend.Account, AccountMode: opend.Mode}, frozen) {
+	if coreDecisionEventMatchesScope(proposallog.Event{AccountID: opend.Account, AccountMode: opend.Mode}, frozen) {
 		t.Fatal("an IBKR event matched an OpenD scope")
 	}
 	ibkr := stateio.BrokerScope{Account: "DU1234567", Mode: rpc.AccountModePaper}
 	if got := stateio.ScopeFromKeyAccount(ibkr.Account, ibkr.Mode); !sameBrokerScope(got, ibkr) {
 		t.Fatalf("IBKR key %+v", got)
 	}
-	if !coreDecisionEventMatchesScope(proposalEvent{AccountID: ibkr.Account, AccountMode: ibkr.Mode}, coreScope(ibkr, 7)) {
+	if !coreDecisionEventMatchesScope(proposallog.Event{AccountID: ibkr.Account, AccountMode: ibkr.Mode}, coreScope(ibkr, 7)) {
 		t.Fatal("an IBKR event no longer matches its frozen scope")
 	}
 

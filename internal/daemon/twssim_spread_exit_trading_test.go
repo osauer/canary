@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderprice"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -20,7 +21,7 @@ func TestSimulatedTWSExitPlanBesideASpreadSellsOnlyTheLine(t *testing.T) {
 	d, opt := planDeskOn(t, 3, 50, 2)
 	planStartIn(t, -10*time.Minute, 0)
 	short := d.optionContract(opt.Expiry, 60, "C")
-	limit := roundPrice(d.optionPrice(opt.ConID) - d.optionPrice(short.ConID) + 0.5)
+	limit := orderprice.Round(d.optionPrice(opt.ConID) - d.optionPrice(short.ConID) + 0.5)
 	pv, rerr := d.openPreview(opt, short, 1, &limit)
 	if rerr != nil || !pv.SubmitEligible {
 		t.Fatalf("open preview: %+v", rerr)

@@ -14,6 +14,8 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
+	"github.com/osauer/canary/v5/internal/daemon/optionexit"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -138,11 +140,11 @@ func reduceScopedCandidates(pos *rpc.PositionsResult, p rpc.TradeProposalReduceP
 		block := func(code, msg, action string) {
 			cands = append(cands, reduceSweepCandidate{row: row, blockers: []rpc.TradingBlocker{{Code: code, Message: msg, Action: action}}})
 		}
-		isOption := positionWireSecType(row.SecType) == "OPT"
+		isOption := orderbook.WireSecType(row.SecType) == "OPT"
 		// A long option held against a sold one trades with it, as whole
 		// units of the strategy; left out as in the net sweep
 		// (reduceSweepCandidates).
-		if soldAgainstBlocker(pos, row) != nil {
+		if optionexit.SoldAgainstBlocker(pos, row) != nil {
 			continue
 		}
 		if bookdelta.IsStockType(row.SecType) {
@@ -192,7 +194,7 @@ func reduceScopedCandidates(pos *rpc.PositionsResult, p rpc.TradeProposalReduceP
 			kept = append(kept, rpc.TradeProposalReduceKept{ConID: row.ConID, Symbol: symbol, Reason: reduceKeptOutOfScope})
 			continue
 		}
-		heldAbs, _ := closeReduceQuantity(row.Quantity)
+		heldAbs, _ := orderbook.CloseQuantity(row.Quantity)
 		qty := heldAbs
 		if p.Percent < 100 {
 			qty = min(int(math.Floor(math.Abs(row.Quantity)*float64(p.Percent)/100+1e-9)), heldAbs)
@@ -277,7 +279,7 @@ func (s *Server) reduceTradeCost(ctx context.Context, legs []rpc.TradeProposalRe
 			return nil, leg.Symbol + " has no two-sided quote"
 		}
 		mult := 1.0
-		if positionWireSecType(row.SecType) == "OPT" {
+		if orderbook.WireSecType(row.SecType) == "OPT" {
 			mult = float64(bookdelta.OptionMultiplier(row))
 		}
 		rate, rateOK := bookdelta.BaseRate(row, baseCcy)
@@ -297,7 +299,7 @@ func twoSided(bid, ask *float64) bool {
 // reduceLegQuote reads a planned leg's line by its exact contract, within
 // the budget the hedge's future is read in.
 func (s *Server) reduceLegQuote(ctx context.Context, row rpc.PositionView) (*rpc.Quote, error) {
-	contract := proposalContractFromPosition(row, positionWireSecType(row.SecType))
+	contract := orderbook.HeldContract(row, orderbook.WireSecType(row.SecType))
 	if s.testSeams.reduceLegQuoteForTest != nil {
 		return s.testSeams.reduceLegQuoteForTest(ctx, contract)
 	}

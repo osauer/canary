@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -34,7 +35,7 @@ func TestProtectivePutExternalCompletedFillRequiresPositionsReceipt(t *testing.T
 							continue
 						}
 						receipt = append(receipt, &ibkr.RawPosition{Account: scope.Account,
-							Contract: ibkr.Contract{ConID: row.ConID, Symbol: row.Symbol, SecType: positionWireSecType(row.SecType), Currency: row.Currency, Right: row.Right, Multiplier: row.Multiplier}, Position: row.Quantity})
+							Contract: ibkr.Contract{ConID: row.ConID, Symbol: row.Symbol, SecType: orderbook.WireSecType(row.SecType), Currency: row.Currency, Right: row.Right, Multiplier: row.Multiplier}, Position: row.Quantity})
 					}
 				}
 				if filled && name == "different put acquired" {

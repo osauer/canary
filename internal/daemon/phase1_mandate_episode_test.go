@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -18,7 +19,7 @@ import (
 func TestMandateHoldRemembersBreachWithoutAuthorityPolling(t *testing.T) {
 	s := phase1MandateEpisodeServer(t)
 	s.testSeams.mandateBreachForTest = nil
-	e := &proposalEngine{server: s, store: &proposalStore{core: s.coreStore}, scope: func() stateio.BrokerScope { return testLiveObserveScope }}
+	e := &proposalEngine{server: s, store: proposallog.NewProposals(s.coreStore, time.Now), scope: func() stateio.BrokerScope { return testLiveObserveScope }}
 	s.engines.tradeProposals = e
 	snapshot := func(revision, state, episode string) rpc.TradeProposalSnapshot {
 		return rpc.TradeProposalSnapshot{

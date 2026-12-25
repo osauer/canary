@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -805,7 +806,7 @@ func TestStandingPlanYieldsTheContract(t *testing.T) {
 	row := rpc.TradeProposal{Key: "option_loss_exit:910001", Contract: trail.Contract, Action: rpc.OrderActionSell}
 	digest, _ := queuedTermsDigest(trail)
 	if err := e.queued.update(t.Context(), exitPlanTestOpen, func(records map[string]*queuedAuthRecord) []queuedAuthEvent {
-		r := &queuedAuthRecord{Version: queuedDocumentVersion, Terms: trail, TermsDigest: digest, ContractSide: sameContractSide(row), CreatedAt: exitPlanTestOpen}
+		r := &queuedAuthRecord{Version: queuedDocumentVersion, Terms: trail, TermsDigest: digest, ContractSide: proposalrow.ContractSide(row), CreatedAt: exitPlanTestOpen}
 		records[trail.QueueID] = r
 		return []queuedAuthEvent{r.transition(queuedEventArmed, rpc.QueuedAuthArmed, exitPlanTestOpen)}
 	}); err != nil {

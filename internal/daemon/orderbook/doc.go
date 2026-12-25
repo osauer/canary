@@ -9,5 +9,8 @@
 // were stored. Readers share a kept fold that new events are added to; it
 // reads exactly as a fold of the whole journal does.
 //
+// An order is on a contract, and often on one that is held. held.go says which
+// held row an order is on, how much of it the order would close and what an
+// order that closes it names.//
 // The package judges no order and sends none.
 package orderbook

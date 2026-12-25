@@ -181,7 +181,7 @@ func statusMode(status rpc.TradingStatus) string {
 	if status.Broker != "" {
 		return status.AccountMode
 	}
-	return accountModeForStatus(status.GatewayPort, status.Account)
+	return stateio.AccountMode(status.GatewayPort, status.Account)
 }
 
 func (s *Server) currentBrokerStateScope() stateio.BrokerScope {
@@ -249,7 +249,7 @@ func brokerStateScopeFromSnapshot(configuredAccount, endpointAccount string, por
 	}
 	return stateio.BrokerScope{
 		Account: account,
-		Mode:    accountModeForStatus(port, account),
+		Mode:    stateio.AccountMode(port, account),
 	}
 }
 
@@ -266,11 +266,6 @@ func sameBrokerScope(a, b stateio.BrokerScope) bool {
 
 func brokerScopedAccountMatches(rowAccount string, scope stateio.BrokerScope) bool {
 	return scope.AccountMatches(rowAccount)
-}
-
-func orderViewMatchesBrokerScope(view rpc.OrderView, scope stateio.BrokerScope) bool {
-	return brokerScopedAccountMatches(view.Account, scope) &&
-		stateio.BrokerScopedModeMatches(view.Mode, scope.Mode)
 }
 
 // ErrPersistenceInUse means another process owns the daemon state database.

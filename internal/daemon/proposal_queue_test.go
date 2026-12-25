@@ -16,7 +16,9 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderprice"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -64,7 +66,7 @@ func (r *automaticTestRig) reductionRow(bucket string, row rpc.PositionView, qty
 	if float64(qty) >= math.Abs(row.Quantity) {
 		effect = rpc.OrderPositionEffectClose
 	}
-	return baseProposal(policy, status, rpc.TradeProposalSourceFingerprints{}, r.now, bucket, row, rpc.OrderActionSell, qty, effect, "synthetic reduction")
+	return proposalrow.New(policy, status, rpc.TradeProposalSourceFingerprints{}, r.now, bucket, row, rpc.OrderActionSell, qty, effect, "synthetic reduction")
 }
 
 func queueTestOptionRow() rpc.PositionView {
@@ -185,7 +187,7 @@ func TestQueuedPrepareAt1519CESTDatesTheSendWindow(t *testing.T) {
 		t.Fatalf("queued reference %q does not name its record", res.QueuedRef)
 	}
 	rec := rig.queued(terms.QueueID)
-	if rec.State != rpc.QueuedAuthPrepared || rec.ReferenceHash != sha256.Sum256([]byte(res.QueuedRef)) || rec.ContractSide != sameContractSide(prop) {
+	if rec.State != rpc.QueuedAuthPrepared || rec.ReferenceHash != sha256.Sum256([]byte(res.QueuedRef)) || rec.ContractSide != proposalrow.ContractSide(prop) {
 		t.Fatalf("stored record = %+v", rec)
 	}
 	secret := res.QueuedRef[strings.LastIndex(res.QueuedRef, ".")+1:]
@@ -229,9 +231,9 @@ func TestQueuedPrepareRefusesWhatItCannotCarry(t *testing.T) {
 		}, "fast_path_disabled"},
 		{"a row with its own blocker", func(rig *automaticTestRig) rpc.TradeProposal {
 			p := rig.trimProposal(10)
-			p.State, p.Blockers = rpc.TradeProposalStateBlocked, []rpc.TradingBlocker{{Code: reductionOrderExistingCode, Message: "an order is working"}}
+			p.State, p.Blockers = rpc.TradeProposalStateBlocked, []rpc.TradingBlocker{{Code: proposalrow.OrderExistingCode, Message: "an order is working"}}
 			return p
-		}, reductionOrderExistingCode},
+		}, proposalrow.OrderExistingCode},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -344,11 +346,11 @@ func TestQueuedAuthorisationIsOneLiveIntentPerContractSide(t *testing.T) {
 	theta := rig.reductionRow(rpc.TradeProposalBucketThetaHygiene, automaticTestStockRow(), 10)
 	revision := rig.install(trim, theta)
 	id := rig.queueAndArm(trim, revision)
-	side := sameContractSide(trim)
+	side := proposalrow.ContractSide(trim)
 	if key, ok := rig.engine.liveIntentFor(side); !ok || key != trim.Key {
 		t.Fatalf("live intent = %q %v, want %s", key, ok, trim.Key)
 	}
-	if blockers := rig.engine.liveIntentBlockers(theta); len(blockers) != 1 || blockers[0].Code != reductionIntentExistingCode {
+	if blockers := rig.engine.liveIntentBlockers(theta); len(blockers) != 1 || blockers[0].Code != proposalrow.IntentExistingCode {
 		t.Fatalf("other row's blockers = %+v", blockers)
 	}
 	if blockers := rig.engine.liveIntentBlockers(trim); len(blockers) != 0 {
@@ -481,7 +483,7 @@ func TestQueuedExecutorHoldsAndCancelsByCause(t *testing.T) {
 		}, rpc.QueuedAuthHeld, queuedHoldHandOrder},
 		{"order inventory unreadable", func(rig *automaticTestRig, _ rpc.TradeProposal) { rig.inventoryErr = errTestInventory }, rpc.QueuedAuthHeld, rpc.ReadinessBrokerUnavailable},
 		{"row blocked behind a working order", func(rig *automaticTestRig, prop rpc.TradeProposal) {
-			prop.State, prop.Blockers = rpc.TradeProposalStateBlocked, []rpc.TradingBlocker{{Code: reductionOrderExistingCode, Message: "an order to sell 5 is working"}}
+			prop.State, prop.Blockers = rpc.TradeProposalStateBlocked, []rpc.TradingBlocker{{Code: proposalrow.OrderExistingCode, Message: "an order to sell 5 is working"}}
 			rig.install(prop)
 		}, rpc.QueuedAuthHeld, queuedHoldHandOrder},
 		{"position changed", func(rig *automaticTestRig, prop rpc.TradeProposal) {
@@ -551,7 +553,7 @@ func TestQueuedDispositionClassifiesRefusals(t *testing.T) {
 		{[]string{previewBoundedSpreadCode}, true, rpc.ReadinessSpreadTooWide},
 		{[]string{previewQuoteNotLiveCode}, true, rpc.ReadinessQuoteUnusable},
 		{[]string{previewBoundedWorstCode}, true, queuedHoldWorstPrice},
-		{[]string{reductionOrderExistingCode}, true, queuedHoldHandOrder},
+		{[]string{proposalrow.OrderExistingCode}, true, queuedHoldHandOrder},
 		{[]string{"preview_not_submit_eligible"}, false, queuedReasonWhatIfRefused},
 		{[]string{previewRiskLimitCode}, false, previewRiskLimitCode},
 		{[]string{"shadow_mode"}, false, "shadow_mode"},
@@ -611,7 +613,7 @@ func TestBoundedLimitPriceNeverPassesTheWorstPrice(t *testing.T) {
 		if limit < bid-1e-9 || limit > ask+1e-9 {
 			t.Fatalf("limit %v outside the spread %v–%v", limit, bid, ask)
 		}
-		tick := patientLimitTick(contract, quote, mid)
+		tick := orderprice.LimitTick(contract, quote, mid)
 		if steps := limit / tick; math.Abs(steps-math.Round(steps)) > 1e-6 && limit != ask && limit != bid {
 			t.Fatalf("limit %v is off the %v grid", limit, tick)
 		}
@@ -713,7 +715,7 @@ func TestPreAuthorisedDueWaitsForTheOpenPlusOffset(t *testing.T) {
 	prop := rig.reductionRow(rpc.TradeProposalBucketBudgetReduction, automaticTestStockRow(), 10)
 	stop := rig.stopProposal()
 	stop.Contract.ConID, stop.Symbol, stop.Contract.Symbol = 303, "STP", "STP"
-	stop.Key = proposalKey(stop.Bucket, stop.Contract, stop.Action)
+	stop.Key = proposalrow.Key(stop.Bucket, stop.Contract, stop.Action)
 	revision := rig.install(prop, stop)
 	rig.cycle()
 	if rec := rig.record(stop.Key, revision); !rec.SubmitAt.Equal(rig.now.Add(policyfiles.DefaultVetoWindow)) {
@@ -760,7 +762,7 @@ func TestOwnerQueueRefusesTheCoreRow(t *testing.T) {
 	rig := newAutomaticTestRig(t, `pre_authorised = []`)
 	p := rig.trimProposal(10)
 	p.Bucket, p.Action = rpc.TradeProposalBucketCoreRebalance, rpc.OrderActionBuy
-	p.Key = proposalKey(p.Bucket, p.Contract, p.Action)
+	p.Key = proposalrow.Key(p.Bucket, p.Contract, p.Action)
 	p.Core = &rpc.TradeProposalCore{Kind: "buy", Session: "2026-09-22", DecisionClose: 25, ConID: p.Contract.ConID, Currency: p.Contract.Currency}
 	rev := rig.install(p)
 	scope := rig.engine.currentScope()

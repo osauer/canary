@@ -21,6 +21,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -390,7 +391,7 @@ func TestCashSweepBondPreviewRefusals(t *testing.T) {
 					Action: rpc.OrderActionBuy, OrderType: "LMT", TotalQuantity: 10, Remaining: 10, LimitPrice: 99.6, Status: "Submitted"}
 				return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: now, Orders: []ibkrlib.OrderLifecycleEvent{working}}, stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}, nil
 			}
-		}, reductionOrderExistingCode},
+		}, proposalrow.OrderExistingCode},
 	} {
 		t.Run(name, func(t *testing.T) {
 			rig := newSweepPreviewRig(t, now)

@@ -14,7 +14,9 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/mandatecut"
+	"github.com/osauer/canary/v5/internal/daemon/optionexit"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
@@ -143,8 +145,8 @@ func mandateMarkProtectionExcess(legs []mandate.Leg, pos *rpc.PositionsResult, p
 // as the rows before it leave it.
 func hedgeTrimRows(policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, sources rpc.TradeProposalSourceFingerprints, now time.Time, pos *rpc.PositionsResult, pol risk.RulebookPolicy, plan risk.HedgeTrimPlan, sizing mandateReductionInput, baseCcy string) []rpc.TradeProposal {
 	lead := fmt.Sprintf("index protection is %.0f%% of the long book, past the %s%% over-hedge line (%s× the %s%% band top)",
-		plan.RatioPct, rulebookLimitText(plan.ActPct), rulebookLimitText(pol.OverhedgeMultiple), rulebookLimitText(plan.TopPct))
-	inStrategy, _ := optionExitStrategyScope(pos, directionalOptionIntents(policy.Buckets.TrailingStop.Options), now)
+		plan.RatioPct, proposalrow.RulebookLimitText(plan.ActPct), proposalrow.RulebookLimitText(pol.OverhedgeMultiple), proposalrow.RulebookLimitText(plan.TopPct))
+	inStrategy, _ := optionexit.StrategyScope(pos, optionexit.DirectionalIntents(policy.Buckets.TrailingStop.Options), now)
 	// What the plan sells of each put line, by contract: a unit of a strategy
 	// sells every bought put it holds, so no unit row may sell more of any
 	// of them than this, and one strategy gets one row.
@@ -164,11 +166,11 @@ func hedgeTrimRows(policy policyfiles.Protection, status rpc.ProtectionPolicySta
 		full := int(math.Floor(row.Quantity + 1e-9))
 		units := min(int(math.Floor(line.Sell+1e-9)), full)
 		// A put held as one leg of a strategy is trimmed in whole units of
-		// it, never alone (proposal_strategy_legs.go). Rule 12 counts the
+		// it, never alone (optionexit). Rule 12 counts the
 		// long puts, so the units that sell the plan's contracts take the
 		// same short delta off its measure.
 		if inStrategy[row.ConID] {
-			if s, ok := routableStrategyOfLeg(pos, row.ConID); ok && unitRow[s.ID] {
+			if s, ok := optionexit.RoutableStrategy(pos, row.ConID); ok && unitRow[s.ID] {
 				continue
 			}
 			if p, ok := hedgeTrimUnitRow(policy, status, sources, now, pos, pol, plan, planSell, row, units, full, lead, sizing, baseCcy); ok {
@@ -190,9 +192,9 @@ func hedgeTrimRows(policy policyfiles.Protection, status rpc.ProtectionPolicySta
 		if qty < units {
 			reason += fmt.Sprintf(", %d in this order", qty)
 		}
-		p := baseProposal(policy, status, sources, now, rpc.TradeProposalBucketRiskReduction, row, rpc.OrderActionSell, qty, effect, reason)
+		p := proposalrow.New(policy, status, sources, now, rpc.TradeProposalBucketRiskReduction, row, rpc.OrderActionSell, qty, effect, reason)
 		p.Details = append(p.Details, fmt.Sprintf("the puts' short delta is %s against a long book of %s; the %s%% band top allows %s (Rulebook rule 12)",
-			riskcapital.FormatMoney(plan.ShortBase, baseCcy), riskcapital.FormatMoney(plan.GrossLongBase, baseCcy), rulebookLimitText(plan.TopPct), riskcapital.FormatMoney(plan.TargetBase, baseCcy)))
+			riskcapital.FormatMoney(plan.ShortBase, baseCcy), riskcapital.FormatMoney(plan.GrossLongBase, baseCcy), proposalrow.RulebookLimitText(plan.TopPct), riskcapital.FormatMoney(plan.TargetBase, baseCcy)))
 		if waits != "" {
 			p.Details = append(p.Details, waits)
 		}
@@ -211,7 +213,7 @@ func hedgeTrimRows(policy policyfiles.Protection, status rpc.ProtectionPolicySta
 // bought hedge put of the strategy, so the units are held to the line the
 // plan sells least of, and a put line the plan keeps allows none.
 func hedgeTrimUnitRow(policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, sources rpc.TradeProposalSourceFingerprints, now time.Time, pos *rpc.PositionsResult, pol risk.RulebookPolicy, plan risk.HedgeTrimPlan, planSell map[int]int, row rpc.PositionView, cut, full int, lead string, sizing mandateReductionInput, baseCcy string) (rpc.TradeProposal, bool) {
-	s, ok := routableStrategyOfLeg(pos, row.ConID)
+	s, ok := optionexit.RoutableStrategy(pos, row.ConID)
 	if !ok {
 		return rpc.TradeProposal{}, false
 	}
@@ -235,9 +237,9 @@ func hedgeTrimUnitRow(policy policyfiles.Protection, status rpc.ProtectionPolicy
 	}
 	reason := fmt.Sprintf("%s; the trim back to the band top sells %d of the %d %s put %s, held as %d %s of one strategy, so it sells %d %s of the strategy",
 		lead, cut, full, bookdelta.OptionDesc(row), wording.PluralNoun(full, "contract"), s.Units, wording.PluralNoun(s.Units, "unit"), units, wording.PluralNoun(units, "unit"))
-	p := strategyUnitRow(policy, status, sources, now, rpc.TradeProposalBucketRiskReduction, pos, s, units, reason)
+	p := optionexit.StrategyUnitRow(policy, status, sources, now, rpc.TradeProposalBucketRiskReduction, pos, s, units, reason)
 	p.Details = append(p.Details, fmt.Sprintf("the puts' short delta is %s against a long book of %s; the %s%% band top allows %s (Rulebook rule 12)",
-		riskcapital.FormatMoney(plan.ShortBase, baseCcy), riskcapital.FormatMoney(plan.GrossLongBase, baseCcy), rulebookLimitText(plan.TopPct), riskcapital.FormatMoney(plan.TargetBase, baseCcy)),
+		riskcapital.FormatMoney(plan.ShortBase, baseCcy), riskcapital.FormatMoney(plan.GrossLongBase, baseCcy), proposalrow.RulebookLimitText(plan.TopPct), riskcapital.FormatMoney(plan.TargetBase, baseCcy)),
 		"rule 12 counts the long puts; each unit also buys back the short legs held against them")
 	if waits != "" {
 		p.Details = append(p.Details, waits)
@@ -260,16 +262,9 @@ func hedgeTrimRow(pos *rpc.PositionsResult, pol risk.RulebookPolicy, line risk.H
 	return rpc.PositionView{}, false
 }
 
-// hedgeTrimProposal reports rule 12's trim among the bucket's rows: a sale of
-// a put that names no issuer, which the issuer trim always does.
-func hedgeTrimProposal(p rpc.TradeProposal) bool {
-	return p.Bucket == rpc.TradeProposalBucketRiskReduction && p.Issuer == "" &&
-		strings.EqualFold(p.Action, rpc.OrderActionSell) && strings.EqualFold(strings.TrimSpace(p.Contract.Right), "P")
-}
-
 // hedgePutSale reports a sale of a put on a hedge-listed index: protection,
 // or what was bought as protection, which only the owner sells.
 func hedgePutSale(pol risk.RulebookPolicy, p rpc.TradeProposal) bool {
-	return unitSellsHedgePut(pol, p) || strings.EqualFold(p.Action, rpc.OrderActionSell) && strings.EqualFold(strings.TrimSpace(p.Contract.Right), "P") &&
+	return optionexit.SellsHedgePut(pol, p) || strings.EqualFold(p.Action, rpc.OrderActionSell) && strings.EqualFold(strings.TrimSpace(p.Contract.Right), "P") &&
 		pol.IsHedgeSymbol(p.Contract.Symbol)
 }

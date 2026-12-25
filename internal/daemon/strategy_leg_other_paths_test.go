@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/optionexit"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -49,15 +50,15 @@ func TestBulkReductionNeverSellsTheLongLegOfASpread(t *testing.T) {
 		check(mode, cands)
 	}
 	// The single reduction refuses the leg at preview and again at submit.
-	if _, blockers := reduceTargetRow(pos, 2, ""); !hasBlocker(blockers, strategyWorkflowRequiredCode) {
-		t.Errorf("single reduction of the spread's long call: blockers %+v, want %s", blockers, strategyWorkflowRequiredCode)
+	if _, blockers := reduceTargetRow(pos, 2, ""); !hasBlocker(blockers, optionexit.StrategyRequiredCode) {
+		t.Errorf("single reduction of the spread's long call: blockers %+v, want %s", blockers, optionexit.StrategyRequiredCode)
 	}
 	if _, blockers := reduceTargetRow(pos, 4, ""); len(blockers) > 0 {
 		t.Errorf("single reduction of a long call held alone was held: %+v", blockers)
 	}
 	draft := rpc.OrderDraft{Action: rpc.OrderActionSell, Quantity: 5, Contract: rpc.ContractParams{ConID: 2, Symbol: "SYNTHB"}}
-	if _, blockers := reduceTokenPositionCheck(pos, draft); !hasBlocker(blockers, strategyWorkflowRequiredCode) {
-		t.Errorf("submit of a reviewed sale of the spread's long call: blockers %+v, want %s", blockers, strategyWorkflowRequiredCode)
+	if _, blockers := reduceTokenPositionCheck(pos, draft); !hasBlocker(blockers, optionexit.StrategyRequiredCode) {
+		t.Errorf("submit of a reviewed sale of the spread's long call: blockers %+v, want %s", blockers, optionexit.StrategyRequiredCode)
 	}
 }
 
@@ -83,8 +84,8 @@ func TestExerciseOfAStrategyLegIsHeld(t *testing.T) {
 	}
 	for name, other := range map[string]rpc.PositionView{"collar": call, "put spread": shortPut} {
 		opps := generate(put, other)
-		if len(opps) != 1 || opps[0].State != rpc.OpportunityStateBlocked || !hasBlocker(opps[0].Blockers, strategyWorkflowRequiredCode) {
-			t.Errorf("%s: opportunities = %+v, want the exercise listed blocked with %s", name, opps, strategyWorkflowRequiredCode)
+		if len(opps) != 1 || opps[0].State != rpc.OpportunityStateBlocked || !hasBlocker(opps[0].Blockers, optionexit.StrategyRequiredCode) {
+			t.Errorf("%s: opportunities = %+v, want the exercise listed blocked with %s", name, opps, optionexit.StrategyRequiredCode)
 		}
 	}
 }

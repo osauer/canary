@@ -13,6 +13,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/core"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -182,7 +183,7 @@ func (r *automaticTestRig) coreBuyProposal() rpc.TradeProposal {
 	contract := rpc.ContractParams{ConID: 900001, Symbol: "SYNX", SecType: "STK", Currency: "USD", Exchange: "SMART", PrimaryExch: "LSEETF", Market: "uk", Multiplier: 1}
 	terms := rpc.CoreRowTerms{OrderType: rpc.OrderTypeLMT, TIF: rpc.OrderTIFDay, Limit: coreLimitRule, Exchange: "SMART", PrimaryExchange: "LSEETF",
 		Episode: "core:DU1234567:paper:2026-04", Window: []string{"2026-05-01", "2026-05-04", "2026-05-05", "2026-05-06", "2026-05-07"}}
-	return rpc.TradeProposal{Key: proposalKey(rpc.TradeProposalBucketCoreRebalance, contract, rpc.OrderActionBuy), State: rpc.TradeProposalStateGenerated,
+	return rpc.TradeProposal{Key: proposalrow.Key(rpc.TradeProposalBucketCoreRebalance, contract, rpc.OrderActionBuy), State: rpc.TradeProposalStateGenerated,
 		Bucket: rpc.TradeProposalBucketCoreRebalance, Symbol: "SYNX", SecType: "STK", Action: rpc.OrderActionBuy, Quantity: 10, MaxQuantity: 10,
 		PositionEffect: rpc.OrderPositionEffectOpen, OrderType: rpc.OrderTypeLMT, TIF: rpc.OrderTIFDay, Contract: contract,
 		Reason: "core sleeve, decision 2026-04-30 (trend on, target 10 shares, 0 shares held): buy 10 shares for the 2026-05-28 session, a DAY limit at the live mid",

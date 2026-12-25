@@ -12,6 +12,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/holdings"
+	"github.com/osauer/canary/v5/internal/daemon/optionexit"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -159,11 +160,11 @@ func reduceSweepCandidates(pos, exposure *rpc.PositionsResult, percent int, cove
 			continue
 		}
 		// A long option held against a sold one trades with it, as whole
-		// units of the strategy (proposal_strategy_legs.go). It is left out,
+		// units of the strategy (optionexit). It is left out,
 		// not listed as a blocked leg: a held spread must never make the
 		// bulk reduction of the other lines read as refused. The review
 		// names it among the untouched positions.
-		if soldAgainstBlocker(pos, row) != nil {
+		if optionexit.SoldAgainstBlocker(pos, row) != nil {
 			continue
 		}
 		if bookdelta.IsStockType(row.SecType) {
@@ -179,7 +180,7 @@ func reduceSweepCandidates(pos, exposure *rpc.PositionsResult, percent int, cove
 				}
 			}
 		}
-		isOption := positionWireSecType(row.SecType) == "OPT"
+		isOption := orderbook.WireSecType(row.SecType) == "OPT"
 		dd, ok := bookdelta.DollarDelta(row, isOption)
 		if !ok {
 			cands = append(cands, reduceSweepCandidate{row: row, blockers: []rpc.TradingBlocker{{Code: "delta_unavailable", Message: fmt.Sprintf("%s has no computable delta/spot to size a risk-based trim", strings.ToUpper(strings.TrimSpace(row.Symbol))), Action: "Refresh during market hours so Greeks and the underlying tick are present."}}})
@@ -219,7 +220,7 @@ func reduceSweepCandidates(pos, exposure *rpc.PositionsResult, percent int, cove
 		if qty < 1 {
 			continue // rounds to nothing; never force-trim to hit the target
 		}
-		heldAbs, _ := closeReduceQuantity(c.row.Quantity)
+		heldAbs, _ := orderbook.CloseQuantity(c.row.Quantity)
 		qty = min(qty, heldAbs)
 		cands = append(cands, reduceSweepCandidate{row: c.row, dollarDelta: c.dollarDelta, qty: qty, allocatedDollars: float64(qty) * perUnit})
 	}
@@ -235,7 +236,7 @@ func reduceLegBase(c reduceSweepCandidate) rpc.TradeProposalReduceLeg {
 	leg := rpc.TradeProposalReduceLeg{
 		ConID:                 row.ConID,
 		Symbol:                strings.ToUpper(strings.TrimSpace(row.Symbol)),
-		SecType:               positionWireSecType(row.SecType),
+		SecType:               orderbook.WireSecType(row.SecType),
 		PositionQuantity:      row.Quantity,
 		DollarDelta:           c.dollarDelta,
 		RiskContributionCut:   c.allocatedDollars,
@@ -285,7 +286,7 @@ func (s *Server) reduceLegPrepare(ctx context.Context, c reduceSweepCandidate, t
 		if c.row.Quantity < 0 {
 			action = rpc.OrderActionBuy
 		}
-		committed, blockers := s.reduceCommittedSales(proposalContractFromPosition(c.row, positionWireSecType(c.row.SecType)), action)
+		committed, blockers := s.reduceCommittedSales(orderbook.HeldContract(c.row, orderbook.WireSecType(c.row.SecType)), action)
 		var free float64
 		if len(blockers) == 0 {
 			free, blockers = reduceFreeQuantity(c.row.Quantity, committed, c.row.Symbol)
@@ -294,7 +295,7 @@ func (s *Server) reduceLegPrepare(ctx context.Context, c reduceSweepCandidate, t
 			leg.Blockers = blockers
 			return leg, nil
 		}
-		freeAbs, _ := closeReduceQuantity(free)
+		freeAbs, _ := orderbook.CloseQuantity(free)
 		qty = min(qty, freeAbs)
 		leg.CommittedQuantity = committed
 	}

@@ -17,7 +17,9 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/cashinterest"
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -101,8 +103,8 @@ func cashSweepRow(policy policyfiles.Protection, status rpc.ProtectionPolicyStat
 	}
 	var p rpc.TradeProposal
 	details := []string{fmt.Sprintf("cash %s (the lower of trade-date %s and settled %s) · committed %s · keep_cash %s · reserve held here %s · free %s",
-		formatBudgetMoney(cp.Cash, ccy), formatBudgetMoney(derefFloat(cp.Status.TradeDateCash), ccy), formatBudgetMoney(derefFloat(cp.Status.SettledCash), ccy),
-		formatBudgetMoney(cp.Committed, ccy), formatBudgetMoney(cp.Keep, ccy), formatBudgetMoney(cp.BandKeep-cp.Keep+cp.Carry, ccy), formatBudgetMoney(cp.Free, ccy))}
+		proposalrow.FormatMoney(cp.Cash, ccy), proposalrow.FormatMoney(derefFloat(cp.Status.TradeDateCash), ccy), proposalrow.FormatMoney(derefFloat(cp.Status.SettledCash), ccy),
+		proposalrow.FormatMoney(cp.Committed, ccy), proposalrow.FormatMoney(cp.Keep, ccy), proposalrow.FormatMoney(cp.BandKeep-cp.Keep+cp.Carry, ccy), proposalrow.FormatMoney(cp.Free, ccy))}
 	if cp.Sizing != nil {
 		details = append(details, cashplan.SizingDetail(*cp.Sizing))
 	}
@@ -144,7 +146,7 @@ func cashSweepRow(policy policyfiles.Protection, status rpc.ProtectionPolicyStat
 		details = append(details, fmt.Sprintf("rung %d of %d targets %d days; the bill must mature in %d–%d days", cp.Rung, cfg.LadderRungs, cp.TargetDays, cfg.MinMaturityDays, cfg.MaxMaturityDays))
 		if cp.HeldToCap {
 			details = append(details, fmt.Sprintf("order held to %s by the order cap %s (%s) at %.4f; the next cycle sweeps the rest",
-				formatBudgetMoney(cp.OrderAmount, ccy), formatBudgetMoney(sizing.MaxOrderBase, nonEmptyString(plan.Status.BaseCurrency, "base")), sizing.MaxOrderBound, cp.Rate))
+				proposalrow.FormatMoney(cp.OrderAmount, ccy), proposalrow.FormatMoney(sizing.MaxOrderBase, nonEmptyString(plan.Status.BaseCurrency, "base")), sizing.MaxOrderBound, cp.Rate))
 		}
 		quote := "live"
 		if !b.QuoteFresh {
@@ -158,7 +160,7 @@ func cashSweepRow(policy policyfiles.Protection, status rpc.ProtectionPolicyStat
 			cashplan.BillName(*b), b.Instrument, b.Maturity, b.DaysToMaturity, cashplan.FormatBillPrice(b.Price), nonEmptyString(b.PriceSource, "no price"), quote))
 		details = append(details, cashplan.BillMaturityDetail(*b))
 		details = append(details, fmt.Sprintf("buy %d × %s = %s of face, about %s at that price; the preview prices a limit on the bill's %s tick from a live bid and ask",
-			cp.Units, conv.QuantityUnit, formatBudgetMoney(block.FaceValue, ccy), formatBudgetMoney(block.EstimatedCost, ccy), formatBillTick(b.MinTick)))
+			cp.Units, conv.QuantityUnit, proposalrow.FormatMoney(block.FaceValue, ccy), proposalrow.FormatMoney(block.EstimatedCost, ccy), formatBillTick(b.MinTick)))
 	case rpc.CashSweepSideRedeem:
 		h := cp.Holding
 		held := int(math.Floor(h.Row.Quantity + 1e-9))
@@ -188,7 +190,7 @@ func cashSweepRow(policy policyfiles.Protection, status rpc.ProtectionPolicyStat
 		if cp.Rules != nil && qty != cp.Quantity {
 			details = append(details, fmt.Sprintf("the sale of %d is rounded to %d on the bill's size grid (minimum %d, step %d)", cp.Quantity, qty, cp.Rules.Minimum(), cp.Rules.Step()))
 		}
-		details = append(details, fmt.Sprintf("pending redemptions %s count toward the cash kept until they settle", formatBudgetMoney(cp.Pending, ccy)))
+		details = append(details, fmt.Sprintf("pending redemptions %s count toward the cash kept until they settle", proposalrow.FormatMoney(cp.Pending, ccy)))
 		blockers = append(blockers, cp.Blockers...)
 	}
 	if s := block.Session; s != nil && len(s.Windows) > 0 {
@@ -240,7 +242,7 @@ func formatBillTick(v *float64) string {
 	return strconv.FormatFloat(*v, 'f', -1, 64)
 }
 
-// cashSweepProposal is the contract-based counterpart of baseProposal: an
+// cashSweepProposal is the contract-based counterpart of proposalrow.New: an
 // invest row names an instrument Canary has not resolved to a held position.
 func cashSweepProposal(policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, sources rpc.TradeProposalSourceFingerprints, now time.Time, contract rpc.ContractParams, key, action string, qty, maxQty int, positionQty float64, effect, reason string) rpc.TradeProposal {
 	return rpc.TradeProposal{
@@ -266,11 +268,11 @@ func cashSweepInvestContract(cfg policyfiles.SweepCurrency, ccy, instrument stri
 // contract id. A bill keeps its own BILL or BOND type.
 func cashSweepHoldingContract(row rpc.PositionView) rpc.ContractParams {
 	if ibkrlib.IsBillOrBond(row.SecType) {
-		c := proposalContractFromPosition(row, ibkrlib.BillOrBondSecType(row.SecType))
+		c := orderbook.HeldContract(row, ibkrlib.BillOrBondSecType(row.SecType))
 		c.Exchange = nonEmptyString(row.Exchange, "SMART")
 		return c
 	}
-	return proposalContractFromPosition(row, positionWireSecType(row.SecType))
+	return orderbook.HeldContract(row, orderbook.WireSecType(row.SecType))
 }
 
 // cashSweepKey is a sweep row's stable key: currency, side, the planned

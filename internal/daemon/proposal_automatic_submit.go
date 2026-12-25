@@ -18,6 +18,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/leveling"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -210,7 +211,7 @@ func (e *proposalEngine) automaticSettlingBook(ctx context.Context, scope statei
 	if err != nil || !sameBrokerScope(inventoryScope, scope) {
 		return automaticSettlingBook{}
 	}
-	if len(brokerWorkingOrders(snapshot, nil, scope)) == 0 {
+	if len(orderbook.WorkingOrders(snapshot, nil, scope)) == 0 {
 		return automaticSettlingBook{ok: true}
 	}
 	views, eventsByKey, err := e.server.loadOrderViews()
@@ -218,7 +219,7 @@ func (e *proposalEngine) automaticSettlingBook(ctx context.Context, scope statei
 		return automaticSettlingBook{}
 	}
 	book := automaticSettlingBook{ok: true}
-	for _, order := range brokerWorkingOrders(snapshot, views, scope) {
+	for _, order := range orderbook.WorkingOrders(snapshot, views, scope) {
 		if automaticSettlingMachineOrigin(order.Origin()) {
 			continue
 		}
@@ -601,7 +602,7 @@ func automaticTransientRefusal(res rpc.TradeProposalSubmitResult, err, placeErr 
 		}
 		switch code {
 		case "proposal_refresh_failed", "order_journal_unavailable", "journal_authority_unavailable",
-			reductionOrderUnavailableCode, "protective_order_evidence_unavailable", indexFutureOutsideHoursCode:
+			proposalrow.OrderUnavailableCode, "protective_order_evidence_unavailable", indexFutureOutsideHoursCode:
 			continue
 		}
 		return false

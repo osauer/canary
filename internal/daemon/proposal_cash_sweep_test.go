@@ -19,6 +19,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -580,7 +581,7 @@ func TestCashSweepEngineGateCountsAndClone(t *testing.T) {
 		t.Fatalf("counts = %d %d", n, shadow)
 	}
 	snap := rpc.TradeProposalSnapshot{Proposals: proposals, CashSweep: &plan.Status}
-	copied := cloneProposalSnapshot(snap)
+	copied := proposalrow.CloneSnapshot(snap)
 	copied.Proposals[0].CashSweep.Free = -1
 	copied.CashSweep.Currencies[0].Instruments[0] = "changed"
 	*copied.CashSweep.Currencies[0].Cash = -1
@@ -647,7 +648,7 @@ func TestCashSweepRevisionBindsWholeOrderUnits(t *testing.T) {
 				rows = append(rows, cashSweepRow(policy, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, now, plan, cp))
 			}
 		}
-		return proposalRevision(rpc.Fingerprint{Key: "p"}, rpc.TradeProposalSourceFingerprints{}, stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}, rows)
+		return proposalrow.ListRevision(rpc.Fingerprint{Key: "p"}, rpc.TradeProposalSourceFingerprints{}, stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}, rows)
 	}
 	if revision(60000) != revision(60001) {
 		t.Fatal("cash movement below one order unit moved the revision")

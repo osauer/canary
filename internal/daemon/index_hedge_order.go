@@ -313,8 +313,8 @@ type hedgeCommitmentRead struct {
 // know. A future order whose terms differ from its journal row is refused:
 // a modification is still on its way.
 func (h *hedgeCommitmentRead) addWorkingOrders() error {
-	for _, row := range brokerWorkingOrders(h.snapshot, h.journal.views, h.scope) {
-		view := untrackedOrderView(row.Order, h.scope, h.snapshot.AsOf)
+	for _, row := range orderbook.WorkingOrders(h.snapshot, h.journal.views, h.scope) {
+		view := orderbook.UntrackedView(row.Order, h.scope, h.snapshot.AsOf)
 		if row.Journal != nil {
 			view.OrderRef = row.Journal.OrderRef
 			view.Filled = max(view.Filled, row.Journal.Filled)
@@ -345,11 +345,11 @@ func (h *hedgeCommitmentRead) addTerminalFills() error {
 		if row.Filled <= 0 && !strings.EqualFold(row.Status, "Filled") || row.WhatIf || orderbook.BrokerOrderWorking(row) || (row.Account != "" && !strings.EqualFold(row.Account, h.scope.Account)) {
 			continue
 		}
-		view := untrackedOrderView(row, h.scope, h.snapshot.AsOf)
+		view := orderbook.UntrackedView(row, h.scope, h.snapshot.AsOf)
 		view.Open = false
 		var matched *rpc.OrderView
 		for i := range h.journal.views {
-			if orderViewMatchesBrokerScope(h.journal.views[i], h.scope) && orderbook.BrokerOrderMatchesView(row, h.journal.views[i]) {
+			if orderbook.ViewInScope(h.journal.views[i], h.scope) && orderbook.BrokerOrderMatchesView(row, h.journal.views[i]) {
 				matched = &h.journal.views[i]
 				break
 			}
@@ -366,12 +366,12 @@ func (h *hedgeCommitmentRead) addTerminalFills() error {
 // the broker, and ended ones for what they filled.
 func (h *hedgeCommitmentRead) addJournalOnly() error {
 	for i, view := range h.journal.views {
-		if h.seen[i] || !orderViewMatchesBrokerScope(view, h.scope) || view.ReservedOrderID <= 0 && view.PermID <= 0 {
+		if h.seen[i] || !orderbook.ViewInScope(view, h.scope) || view.ReservedOrderID <= 0 && view.PermID <= 0 {
 			continue
 		}
 		remaining := 0.0
 		if view.Open {
-			remaining = orderViewRemainingQuantity(view)
+			remaining = orderbook.Remaining(view)
 		} else if view.Filled <= 0 && !strings.EqualFold(view.Status, "Filled") {
 			continue
 		}
@@ -558,7 +558,7 @@ func (h *hedgePositions) add(c rpc.ContractParams, q float64) error {
 	if strings.EqualFold(strings.TrimSpace(c.SecType), "CASH") {
 		return nil
 	}
-	c.SecType = positionWireSecType(c.SecType)
+	c.SecType = orderbook.WireSecType(c.SecType)
 	if c.SecType == "BOND" || c.SecType == "BILL" || c.SecType == "CASH" {
 		return nil
 	}
@@ -593,7 +593,7 @@ func (s *Server) hedgePositionsFor(ctx context.Context, binding brokerWriteTrans
 		}
 		for _, rows := range [][]rpc.PositionView{pos.Stocks, pos.Options} {
 			for _, row := range rows {
-				if err := held.add(proposalContractFromPosition(row, row.SecType), row.Quantity); err != nil {
+				if err := held.add(orderbook.HeldContract(row, row.SecType), row.Quantity); err != nil {
 					return nil, err
 				}
 			}
@@ -664,7 +664,7 @@ func hedgeReceiptMatches(receipt []*ibkrlib.RawPosition, account string, held *h
 		if strings.EqualFold(strings.TrimSpace(c.SecType), "CASH") {
 			continue
 		}
-		sec := positionWireSecType(c.SecType)
+		sec := orderbook.WireSecType(c.SecType)
 		if sec == "BOND" || sec == "BILL" || sec == "CASH" {
 			continue
 		}

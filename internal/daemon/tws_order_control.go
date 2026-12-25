@@ -299,7 +299,7 @@ func (s *Server) twsOrderControl(ctx context.Context, action string, p rpc.Order
 	result.BoundOrderID = receipt.BoundOrderID
 	result.BrokerStatus, result.BrokerCode = receipt.BrokerStatus, receipt.BrokerCode
 	if receipt.Bound.PermID != 0 {
-		view := untrackedOrderView(receipt.Bound, scope, s.orderNow())
+		view := orderbook.UntrackedView(receipt.Bound, scope, s.orderNow())
 		result.Order = &view
 	}
 	switch {
@@ -461,14 +461,14 @@ func (s *Server) twsOrderControlTarget(ctx context.Context, scope stateio.Broker
 	if err != nil || !sameBrokerScope(inventoryScope, scope) {
 		return ibkrlib.TWSOrderControlTarget{}, rpc.OrderView{}, &rpc.TradingBlocker{Code: rpc.TWSOrderControlBlockerInventory, Message: "the broker's open-order list is unavailable; nothing was sent"}
 	}
-	for _, row := range brokerWorkingOrders(snapshot, views, scope) {
+	for _, row := range orderbook.WorkingOrders(snapshot, views, scope) {
 		if row.Order.PermID != p.PermID {
 			continue
 		}
 		if row.Journal != nil {
 			return ibkrlib.TWSOrderControlTarget{}, rpc.OrderView{}, &rpc.TradingBlocker{Code: rpc.TWSOrderControlBlockerNotEligible, Message: "this order was placed through Canary; cancel or change it on the ordinary path"}
 		}
-		view := untrackedOrderView(row.Order, scope, snapshot.AsOf)
+		view := orderbook.UntrackedView(row.Order, scope, snapshot.AsOf)
 		if reason := twsOrderControlTermsDiffer(view, p.Terms); reason != "" {
 			return ibkrlib.TWSOrderControlTarget{}, rpc.OrderView{}, &rpc.TradingBlocker{Code: rpc.TWSOrderControlBlockerChanged, Message: "the order changed since it was reviewed: " + reason + "; nothing was sent"}
 		}

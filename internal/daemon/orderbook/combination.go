@@ -65,9 +65,9 @@ func BrokerOrderCombination(order ibkrlib.OrderLifecycleEvent) *rpc.OrderCombina
 	return out
 }
 
-// OrderViewIsCombination reports whether the order is one order on a BAG
+// orderViewIsCombination reports whether the order is one order on a BAG
 // contract.
-func OrderViewIsCombination(view rpc.OrderView) bool {
+func orderViewIsCombination(view rpc.OrderView) bool {
 	return strings.EqualFold(strings.TrimSpace(view.SecType), "BAG")
 }
 
@@ -84,7 +84,7 @@ func OrderViewIsCombination(view rpc.OrderView) bool {
 // leg's contract from a row the leg had overwritten: it has no execution ID,
 // and its counts are the order's own.
 func OrderEventIsComboLegExecution(ev OrderJournalEvent, view rpc.OrderView) bool {
-	return OrderViewIsCombination(view) && ev.ExecID != "" && strings.TrimSpace(ev.SecType) != "" && !strings.EqualFold(strings.TrimSpace(ev.SecType), "BAG")
+	return orderViewIsCombination(view) && ev.ExecID != "" && strings.TrimSpace(ev.SecType) != "" && !strings.EqualFold(strings.TrimSpace(ev.SecType), "BAG")
 }
 
 func AbsOrderRatio(value int) int {

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/discover"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -53,7 +54,7 @@ func TestAutoTradingRequiresConfirmedAccountNotPort(t *testing.T) {
 				if status.Blocked || !status.CanPreview {
 					t.Fatalf("expected eligible Auto gate, got %+v", status.Blockers)
 				}
-				if mode := accountModeForStatus(tc.port, tc.account); mode != tc.mode {
+				if mode := stateio.AccountMode(tc.port, tc.account); mode != tc.mode {
 					t.Fatalf("mode=%s want=%s", mode, tc.mode)
 				}
 			} else {
