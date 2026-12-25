@@ -166,10 +166,10 @@ func TestFirstVersionEarningsDatedInTheFutureAreDropped(t *testing.T) {
 
 func TestBrokenEarningsAreRefused(t *testing.T) {
 	t.Parallel()
-	for name, change := range map[string][2]string{
-		"impossible dates": {"2027-02-02", "2027-02-30"},
-		"unknown version":  {`"version":4`, `"version":9`},
-		"unknown outcomes": {`"status":"transport_failure"`, `"status":"odd"`},
+	for name, change := range map[string][3]string{
+		"impossible dates": {"2027-02-02", "2027-02-30", "invalid earnings"},
+		"unknown version":  {`"version":4`, `"version":9`, "unsupported version 9"},
+		"unknown outcomes": {`"status":"transport_failure"`, `"status":"odd"`, "inconsistent earnings resolution"},
 	} {
 		f := newFutureEarnings(t)
 		store := f.seed(t)
@@ -186,8 +186,8 @@ func TestBrokenEarningsAreRefused(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := f.open(t, store); err == nil {
-			t.Errorf("%s were accepted", name)
+		if _, err := f.open(t, store); err == nil || !strings.Contains(err.Error(), change[2]) {
+			t.Errorf("%s: %v, want %q", name, err, change[2])
 		}
 	}
 }

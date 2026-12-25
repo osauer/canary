@@ -131,6 +131,15 @@ func (c *marketEventCache) UseCoreStore(store *corestore.Store) error {
 		return err
 	}
 	loadedAt := c.now().UTC()
+	// A list fetched after now is left by a clock set back. It is dropped, or
+	// it would count as current until the clock has caught up.
+	listsFromFuture := 0
+	if regSHO.FetchedAt.After(loadedAt) {
+		regSHO, listsFromFuture = marketEventRegSHOEntry{}, listsFromFuture+1
+	}
+	if halts.FetchedAt.After(loadedAt) {
+		halts, listsFromFuture = marketEventHaltsEntry{}, listsFromFuture+1
+	}
 	feeRates, feeRateRevision, feeRatesFromFuture, err := loadMarketEventFeeRateState(store, loadedAt)
 	if err != nil {
 		return err
@@ -139,6 +148,7 @@ func (c *marketEventCache) UseCoreStore(store *corestore.Store) error {
 	c.authority = store
 	c.regSHO = regSHO
 	c.halts = halts
+	c.listsFromFuture = listsFromFuture
 	c.borrowFees = marketEventBorrowFeeLastGood(borrowFees)
 	c.borrowingDates = mergeLendingBorrowDates(borrowFees.Dates, c.borrowFees)
 	c.borrowFeesLastAttempt = cloneBorrowFeeAttempt(borrowFees.LastAttempt)

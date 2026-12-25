@@ -106,10 +106,11 @@ func (s *Server) attachCoreMarketAuthority(store *corestore.Store) error {
 // after now was dropped. It gives counts only: symbols and currencies tell what
 // the account holds.
 func (s *Server) reportFutureMarketEntries() {
-	rates, fees, dates := s.marketCaches.fxRates.fromFuture, s.marketCaches.marketEvents.borrowFeeFallbackFromFuture, s.earningsState.earnings.FromFuture()
-	if total := rates + fees + dates; total > 0 {
-		s.warnf("daemon authority: dropped %d stored market entries dated in the future (currency rates %d, borrow fees %d, earnings dates %d); this machine's clock was probably set back, and their sources are asked again",
-			total, rates, fees, dates)
+	events := s.marketCaches.marketEvents
+	rates, fees, lists, dates := s.marketCaches.fxRates.fromFuture, events.borrowFeeFallbackFromFuture, events.listsFromFuture, s.earningsState.earnings.FromFuture()
+	if total := rates + fees + lists + dates; total > 0 {
+		s.warnf("daemon authority: dropped %d stored market entries dated in the future (currency rates %d, borrow fees %d, exchange lists %d, earnings dates %d); this machine's clock was probably set back, and their sources are asked again",
+			total, rates, fees, lists, dates)
 	}
 }
 

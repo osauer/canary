@@ -4,6 +4,8 @@
 package regimecore
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -87,5 +89,39 @@ func TestRegimeHistoryBrokersStayApartOnTheCoreStore(t *testing.T) {
 		if !ok || len(e.Bars) != 1 || e.Bars[0].Close != tc.close {
 			t.Fatalf("opend=%v: %+v, %v; want its own close %v", tc.opend, e, ok, tc.close)
 		}
+	}
+}
+
+// Daily series fetched "after now", as a clock set back leaves them, are asked
+// for again, and serve only as the fallback their own dates allow.
+func TestSeriesFetchedInTheFutureAreAskedForAgain(t *testing.T) {
+	now := time.Now().UTC()
+	later := now.Add(2 * time.Minute)
+	bars := func(closing float64) []ibkrlib.HistoricalBar {
+		var out []ibkrlib.HistoricalBar
+		for i := range 14 {
+			out = append(out, ibkrlib.HistoricalBar{Date: now.AddDate(0, 0, i-13).Format("20060102"), Close: closing})
+		}
+		return out
+	}
+	history := NewHistoryCache(t.TempDir(), nil)
+	history.Put("SYNTH", 14, bars(1), later)
+	if got, err := history.Fetch(t.Context(), "SYNTH", 14, func(context.Context, string, int) ([]ibkrlib.HistoricalBar, error) {
+		return nil, errors.New("synthetic outage")
+	}); err != nil || len(got) != 14 || got[0].Close != 1 {
+		t.Fatalf("fallback bars = %d, %v", len(got), err)
+	}
+	if got, err := history.Fetch(t.Context(), "SYNTH", 14, func(context.Context, string, int) ([]ibkrlib.HistoricalBar, error) {
+		return bars(2), nil
+	}); err != nil || got[0].Close != 2 {
+		t.Fatalf("bars fetched in the future were served as current: %+v %v", got, err)
+	}
+
+	series := NewSeriesCache(t.TempDir(), nil)
+	series.Put("SYNTH", []SeriesPoint{{Date: now.AddDate(0, 0, -1), Value: 1}}, later)
+	if got, err := series.Fetch(t.Context(), "SYNTH", func(context.Context, string) ([]SeriesPoint, error) {
+		return []SeriesPoint{{Date: now.AddDate(0, 0, -1), Value: 2}}, nil
+	}); err != nil || len(got) != 1 || got[0].Value != 2 {
+		t.Fatalf("a series fetched in the future was served as current: %+v %v", got, err)
 	}
 }

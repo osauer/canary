@@ -150,7 +150,8 @@ func (c *HistoryCache) CachedUsable(sym string, days int, now time.Time, require
 	if !ok || len(entry.Bars) == 0 {
 		return nil, false
 	}
-	if requireFreshFetch && now.Sub(entry.FetchedAt) > c.freshFor {
+	// A fetch dated after now is left by a clock set back: its age is unknown.
+	if age := now.Sub(entry.FetchedAt); requireFreshFetch && (age < 0 || age > c.freshFor) {
 		return nil, false
 	}
 	if !requireFreshFetch && latestHistoricalBarAge(entry.Bars, now) > c.maxFallbackAge {

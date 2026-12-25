@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -83,16 +84,23 @@ func TestFXRatesDatedInTheFutureAreDropped(t *testing.T) {
 	if rate, _, ok := cache.get("EUR", "GBP", fxCacheTTL); ok {
 		t.Fatalf("a rate from the future was served: %v", rate)
 	}
+	cache.put("EUR", "GBP", 1.16)
+	if again, err := attach(cache.store.authority); err != nil || cache.persistFailing || again.rates["EUR/GBP"].rate != 1.16 {
+		t.Fatalf("the rate asked for again was not stored: %v", err)
+	}
 
-	for name, edit := range map[string]func(string) string{
-		"future row with a bad key":       replaceAllIn("EUR/GBP", "eur/GBP"),
-		"future row with a negative rate": replaceAllIn("1.15", "-1.15"),
-		"unknown version":                 replaceAllIn(`"version":1`, `"version":9`),
+	for name, tc := range map[string]struct {
+		edit func(string) string
+		want string
+	}{
+		"future row with a bad key":       {replaceAllIn("EUR/GBP", "eur/GBP"), "invalid FX rate row"},
+		"future row with a negative rate": {replaceAllIn("1.15", "-1.15"), "invalid FX rate row"},
+		"unknown version":                 {replaceAllIn(`"version":1`, `"version":9`), "invalid FX rate version 9"},
 	} {
 		store := seed(t)
-		rewriteStateDocument(t, store, fxAuthorityScope, fxStateKind, edit)
-		if _, err := attach(store); err == nil {
-			t.Errorf("%s was accepted", name)
+		rewriteStateDocument(t, store, fxAuthorityScope, fxStateKind, tc.edit)
+		if _, err := attach(store); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: %v, want %q", name, err, tc.want)
 		}
 	}
 }
@@ -213,10 +221,13 @@ func TestBorrowFeeHistoryDatedInTheFutureIsDropped(t *testing.T) {
 
 func TestBrokenBorrowFeeHistoryIsRefused(t *testing.T) {
 	t.Parallel()
-	for name, edit := range map[string]func(string) string{
-		"negative fees":            replaceAllIn(`"fee_rate":0.25`, `"fee_rate":-0.25`),
-		"keys that are no digests": replaceAllIn(`":{"outcome"`, `x":{"outcome"`),
-		"unknown version":          replaceAllIn(`"version":3`, `"version":9`),
+	for name, tc := range map[string]struct {
+		edit func(string) string
+		want string
+	}{
+		"negative fees":            {replaceAllIn(`"fee_rate":0.25`, `"fee_rate":-0.25`), "invalid TWS borrow-fee record"},
+		"keys that are no digests": {replaceAllIn(`":{"outcome"`, `x":{"outcome"`), "TWS borrow-fee record without attempt"},
+		"unknown version":          {replaceAllIn(`"version":3`, `"version":9`), "invalid TWS borrow-fee envelope"},
 	} {
 		store := openMarketTestCoreStore(t)
 		f := newBorrowFeeHistoryFixture(borrowFeeHistoryRestart.Add(2 * time.Minute))
@@ -224,9 +235,9 @@ func TestBrokenBorrowFeeHistoryIsRefused(t *testing.T) {
 			t.Fatal(err)
 		}
 		f.read(t, f.now, "SYNB")
-		rewriteStateDocument(t, store, marketEventFeeRateScope, marketEventFeeRateStateKind, edit)
-		if err := newBorrowFeeHistoryFixture(borrowFeeHistoryRestart).cache.UseCoreStore(store); err == nil {
-			t.Errorf("%s from the future were accepted", name)
+		rewriteStateDocument(t, store, marketEventFeeRateScope, marketEventFeeRateStateKind, tc.edit)
+		if err := newBorrowFeeHistoryFixture(borrowFeeHistoryRestart).cache.UseCoreStore(store); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s from the future: %v, want %q", name, err, tc.want)
 		}
 	}
 }
@@ -271,6 +282,12 @@ func TestDaemonOpensItsStoreAfterTheClockIsSetBack(t *testing.T) {
 	if len(f.cache.borrowFeeFallback.LastGood) != 1 {
 		t.Fatal("the fixture stored no borrow fee")
 	}
+	if err := errors.Join(
+		f.cache.persistRegSHO(t.Context(), marketEventRegSHOEntry{FetchedAt: later, AsOf: later, SourceURL: "synthetic", Symbols: map[string]marketEventRegSHORecord{"SYNB": {Symbol: "SYNB"}}}),
+		f.cache.persistHalts(t.Context(), marketEventHaltsEntry{FetchedAt: later, AsOf: later, SourceURL: "synthetic", Records: []marketEventHaltRecord{{Symbol: "SYNB", HaltedAt: later, ReasonCode: "T1"}}}),
+	); err != nil {
+		t.Fatal(err)
+	}
 	srv.earningsState.earnings.SetClockForTest(clock)
 	srv.earningsState.earnings.SetFetchURLForTest(source.URL + "/%s")
 	srv.earningsState.earnings.RefreshTarget(t.Context(), earnings.RefreshTarget{Symbol: "SYNTH"})
@@ -293,12 +310,15 @@ func TestDaemonOpensItsStoreAfterTheClockIsSetBack(t *testing.T) {
 	if n := len(restarted.marketCaches.marketEvents.borrowFeeFallback.LastGood); n != 0 {
 		t.Fatalf("%d borrow fees from the future were kept", n)
 	}
+	if events := restarted.marketCaches.marketEvents; len(events.regSHO.Symbols) != 0 || len(events.halts.Records) != 0 {
+		t.Fatal("an exchange list from the future was kept")
+	}
 	// The second provider's refusal stays, so that it is not asked too soon.
 	if view, _ := restarted.earningsState.earnings.Resolution("SYNTH"); view.Entry.Date != "" {
 		t.Fatalf("an earnings date from the future was served: %+v", view)
 	}
 	if strings.Count(log.String(), "dated in the future") != 1 ||
-		!strings.Contains(log.String(), "currency rates 1, borrow fees 1, earnings dates 1") {
+		!strings.Contains(log.String(), "currency rates 1, borrow fees 1, exchange lists 2, earnings dates 1") {
 		t.Fatalf("want one line with the counts, got:\n%s", log.String())
 	}
 	for _, name := range []string{"USD", "SYNB", "SYNTH"} {

@@ -151,6 +151,10 @@ says how many were, and the source is asked again; a source that has just been
 asked or has refused keeps its full wait. An entry that is broken as well still
 stops the start.
 
+The short-sale threshold and trading-halt lists from those minutes are dropped
+in the same way. Daily series for the market regime are asked for again and
+kept as the fallback if the source does not answer.
+
 ### Schema upgrades
 
 A new installation is created at the binary's schema version. An existing
