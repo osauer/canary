@@ -11,10 +11,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
-	"github.com/osauer/canary/v5/internal/daemon/cashplan"
-	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/proposallog"
+	"github.com/osauer/canary/v5/internal/daemon/rulefacts"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -104,7 +102,7 @@ func (s *Server) handlePortfolioPlan(ctx context.Context, req *rpc.Request) (*rp
 	if acct.Authority.Fields != nil && acct.Authority.Fields.NetLiquidation {
 		nlv = new(acct.NetLiquidation)
 	}
-	evidence, unassigned := portfolioTargetEvidence(mandate, acct, pos, watch, now)
+	evidence, unassigned := rulefacts.PortfolioTargets(mandate, acct, pos, watch, now)
 	out.Unassigned = unassigned
 	out.Targets, err = risk.EvaluatePortfolioTargets(mandate, now, nlv, out.Regime, evidence)
 	if err != nil {
@@ -186,52 +184,6 @@ func (s *Server) portfolioPlanChanged(ctx context.Context, out *rpc.PortfolioPla
 		return "portfolio_evidence_changed", "Portfolio, orders, policy, watchlist or regime changed during planning; calculate again."
 	}
 	return "", ""
-}
-
-func portfolioTargetEvidence(policy *risk.PortfolioPlanPolicy, acct *rpc.AccountResult, pos *rpc.PositionsResult, watch *rpc.Watchlist, now time.Time) ([]risk.PortfolioTargetEvidence, []rpc.ContractParams) {
-	evidence := []risk.PortfolioTargetEvidence{}
-	unassigned := []rpc.ContractParams{}
-	_, ledger, ledgerWhy := cashplan.LedgerAt(acct, now)
-	if ledgerWhy != "" {
-		ledger = nil
-	}
-	configured := func(c rpc.ContractParams) bool {
-		return slices.ContainsFunc(policy.Targets, func(t risk.PortfolioPlanTarget) bool {
-			return c.SecType == "STK" && t.ConID == c.ConID && t.Symbol == c.Symbol && t.Currency == c.Currency
-		})
-	}
-	for _, p := range pos.Stocks {
-		secType := p.SecType
-		if rpc.PositionQuotesAsStock(p) {
-			secType = "STK"
-		}
-		c := orderbook.HeldContract(p, secType)
-		if !configured(c) {
-			unassigned = append(unassigned, c)
-		}
-		if !rpc.PositionQuotesAsStock(p) {
-			continue
-		}
-		fx, ok := bookdelta.BaseRate(p, acct.BaseCurrency)
-		evidence = append(evidence, risk.PortfolioTargetEvidence{ConID: p.ConID, Symbol: p.Symbol, Currency: p.Currency, Quantity: p.Quantity, Mark: p.Mark, FX: fx, Complete: ok && !p.Stale, InUniverse: true})
-	}
-	for _, w := range watch.Symbols {
-		c := rpc.ContractParams{ConID: w.ConID, Symbol: w.Symbol, SecType: w.SecType, Currency: w.Currency, Exchange: w.Exchange}
-		if slices.ContainsFunc(pos.Stocks, func(p rpc.PositionView) bool {
-			return p.ConID == w.ConID && p.Symbol == w.Symbol && p.Currency == w.Currency
-		}) {
-			continue
-		}
-		if !configured(c) {
-			unassigned = append(unassigned, c)
-		}
-		fx := ledger[w.Currency].ExchangeRate
-		if w.Currency == acct.BaseCurrency {
-			fx = 1
-		}
-		evidence = append(evidence, risk.PortfolioTargetEvidence{ConID: w.ConID, Symbol: w.Symbol, Currency: w.Currency, FX: fx, Complete: w.ConID > 0 && w.SecType == "STK", InUniverse: true})
-	}
-	return evidence, unassigned
 }
 
 // Only one candidate is sized. Pending purchases of the chosen stock must

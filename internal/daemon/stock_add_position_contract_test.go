@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/holdings"
+	"github.com/osauer/canary/v5/internal/daemon/rulefacts"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -41,7 +42,7 @@ func TestPortfolioPlanCanonicalHeldStocksRemainInUniverse(t *testing.T) {
 		{Symbol: "SYNU", SecType: holdings.RowSecType("STK"), ConID: 102, Currency: "USD", Quantity: 3, Mark: 30},
 	}
 	policy := &risk.PortfolioPlanPolicy{Targets: []risk.PortfolioPlanTarget{{ConID: 101, Symbol: "SYNE", Currency: "EUR"}, {ConID: 102, Symbol: "SYNU", Currency: "USD"}}}
-	evidence, unassigned := portfolioTargetEvidence(policy, &rpc.AccountResult{BaseCurrency: "USD"}, &rpc.PositionsResult{Stocks: rows}, &rpc.Watchlist{}, time.Now())
+	evidence, unassigned := rulefacts.PortfolioTargets(policy, &rpc.AccountResult{BaseCurrency: "USD"}, &rpc.PositionsResult{Stocks: rows}, &rpc.Watchlist{}, time.Now())
 	if len(evidence) != 2 || len(unassigned) != 0 {
 		t.Fatalf("canonical stocks omitted or unassigned: %+v %+v", evidence, unassigned)
 	}

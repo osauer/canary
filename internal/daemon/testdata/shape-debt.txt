@@ -179,6 +179,8 @@ riskcapital -> corestore 1
 riskcapital -> pkg/ibkr 1
 riskcapital -> stateio 1
 rulefacts -> bookdelta 1
+rulefacts -> cashplan 1
+rulefacts -> orderbook 1
 ruleresult -> bookdelta 1
 ruleresult -> pkg/ibkr 1
 setupmarkouts -> corestore 1
@@ -214,7 +216,6 @@ order_uncovered_short.go 156
 order_write_helpers.go 218
 owner_exit_plan.go 293
 platform_settings.go 264
-portfolio_plan.go 158
 proposal_automatic.go 369
 proposal_automatic_submit.go 229
 proposal_queue.go 557
@@ -312,7 +313,7 @@ SymbolStateV3 in earnings/cache.go 1
 UpgradeRequiredError in corestore/types.go 1
 
 [total]
-lines that need nothing of Server 27098
+lines that need nothing of Server 27053
 methods of Server and functions that take it 1709
 
 [lock]
