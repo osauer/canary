@@ -101,3 +101,41 @@ func TestASeriesKeepsTheRevisionItWasStoredAt(t *testing.T) {
 		t.Fatalf("series %+v at revision %d, want the fresh one with its revision", got, again.revisions[need.Key])
 	}
 }
+
+// An older build could keep the bar of a session still open at its read. Such a
+// document is served without that bar, or not at all when it holds nothing
+// else, and either way the store knows the revision the next write replaces.
+func TestAnIncompleteSeriesKeepsItsRevisionToo(t *testing.T) {
+	fetched := time.Date(2026, 10, 19, 15, 0, 0, 0, time.UTC) // Monday, during the US session
+	for _, tc := range []struct {
+		name   string
+		dates  []string
+		closes []float64
+		kept   int
+	}{
+		{"mixed", []string{"2026-10-16", "2026-10-19"}, []float64{99, 100}, 1},
+		{"only-incomplete", []string{"2026-10-19"}, []float64{100}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			core := openMarketTestCoreStore(t)
+			access := StoreAccess{Core: core, Warnf: func(string, ...any) {}, Infof: func(string, ...any) {}}
+			old := CloseSeries{Version: SeriesVersion, Key: "u:SYNX", Contract: rpc.ContractParams{Symbol: "SYNX", SecType: "STK", Currency: "USD"}, Dates: tc.dates, Closes: tc.closes, FetchedAt: fetched}
+			raw, err := json.Marshal(old)
+			if err != nil {
+				t.Fatal(err)
+			}
+			doc, err := core.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: SeriesScopeKey(old.Key), Kind: SeriesStateKind, JSON: raw})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var st CloseStore
+			got := st.Get(t.Context(), access, old.Key)
+			if tc.kept == 0 && got != nil || tc.kept > 0 && (got == nil || len(got.Dates) != tc.kept) {
+				t.Fatalf("served %+v, want %d completed closes", got, tc.kept)
+			}
+			if st.revisions[old.Key] != doc.Revision {
+				t.Fatalf("revision %d, want the stored %d", st.revisions[old.Key], doc.Revision)
+			}
+		})
+	}
+}
