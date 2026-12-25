@@ -330,6 +330,9 @@ type Cache struct {
 	// prevents a due provider result from being fetched on every snapshot while
 	// SQLite is unavailable without publishing or changing a durable deadline.
 	authorityRetryNotBefore map[string]time.Time
+	// fromFuture counts the symbols that lost an answer at load because it is
+	// dated after now.
+	fromFuture int
 }
 
 // NewCacheMemory returns a cache that holds nothing and persists nothing until
@@ -471,7 +474,7 @@ func (c *Cache) UseCoreStore(store *corestore.Store) error {
 	if c.store == nil {
 		c.store = &earningsStore{}
 	}
-	loaded, err := c.store.useCoreStore(store, c.clock())
+	loaded, fromFuture, err := c.store.useCoreStore(store, c.clock())
 	if err != nil {
 		return err
 	}
@@ -479,11 +482,19 @@ func (c *Cache) UseCoreStore(store *corestore.Store) error {
 	if err != nil {
 		return err
 	}
-	c.symbols = loaded
+	c.symbols, c.fromFuture = loaded, fromFuture
 	c.events = events
 	c.inflight = map[string]bool{}
 	c.authorityRetryNotBefore = map[string]time.Time{}
 	return nil
+}
+
+// FromFuture is the number of symbols that lost a stored answer when the store
+// was attached, because it is dated after the clock.
+func (c *Cache) FromFuture() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.fromFuture
 }
 
 const nasdaqProviderSymbolMaxLen = 32

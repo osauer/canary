@@ -117,6 +117,9 @@ type Cache struct {
 	borrowFeeFallback         feeRateState
 	borrowFeeFallbackRevision int64
 	borrowFeeFallbackLoadedAt time.Time
+	// feesFromFuture and listsFromFuture count what was dropped at load because
+	// it is dated after now; see FromFuture.
+	feesFromFuture, listsFromFuture int
 	// borrowFeeFallbackCurrent binds runtime-only entitlement/failure reuse to
 	// the exact connector socket session that observed it. A reconnect leaves
 	// only the persisted 15-second identical-wire boundary in force.

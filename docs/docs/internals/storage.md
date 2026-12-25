@@ -145,6 +145,22 @@ index and trigger inventory, `quick_check`, foreign keys, the `daemon.db.head`
 counter, and digests of selected payload columns. A database with no
 `daemon.db.head` does not start.
 
+A machine clock set back does not stop the start for stored currency rates,
+borrow fees and earnings dates. An entry dated after now is dropped, the log
+says how many were, and the source is asked again. A borrow fee from TWS is
+asked for again after 15 seconds, and an earnings source whose last request
+failed after its full wait; the others are asked at the next read. An entry that
+is broken as well still stops the start.
+
+The earnings evidence you reviewed yourself (terminal evidence) still stops the
+start when it is dated after the clock, because dropping it could revive an
+entry you revoked. Correct the computer's date and time, then start Canary
+again.
+
+The short-sale threshold and trading-halt lists from those minutes are dropped
+in the same way. Daily series for the market regime are asked for again and
+kept as the fallback if the source does not answer.
+
 ### Schema upgrades
 
 A new installation is created at the binary's schema version. An existing

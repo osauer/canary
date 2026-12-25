@@ -44,49 +44,55 @@ type store struct {
 	authority *corestore.Store
 }
 
-// attachStore returns the store over daemon.db and the rates it holds.
-func attachStore(core *corestore.Store, now time.Time) (*store, map[string]cachedRate, error) {
+// attachStore returns the store over daemon.db, the rates it holds and how many
+// it dropped because they are dated after now.
+func attachStore(core *corestore.Store, now time.Time) (attached *store, loaded map[string]cachedRate, fromFuture int, err error) {
 	raw, ok, err := stateio.LoadMarketState(core, authorityScope, stateKind)
 	if err != nil {
-		return nil, nil, fmt.Errorf("read FX authority: %w", err)
+		return nil, nil, 0, fmt.Errorf("read FX authority: %w", err)
 	}
-	loaded := map[string]cachedRate{}
+	loaded = map[string]cachedRate{}
 	if ok {
-		loaded, err = decodeEnvelope(raw, now)
+		loaded, fromFuture, err = decodeEnvelope(raw, now)
 		if err != nil {
-			return nil, nil, fmt.Errorf("decode FX authority: %w", err)
+			return nil, nil, 0, fmt.Errorf("decode FX authority: %w", err)
 		}
 	}
-	return &store{authority: core}, loaded, nil
+	return &store{authority: core}, loaded, fromFuture, nil
 }
 
 // decodeEnvelope returns the persisted rates still within TTL of
-// now. Entries past the TTL are dropped: get would refuse to serve them. A
-// version mismatch, a missing rates map and an invalid row are errors.
-func decodeEnvelope(data []byte, now time.Time) (map[string]cachedRate, error) {
+// now. Entries past the TTL are dropped: get would refuse to serve them. So are
+// entries dated after now, which a clock set back leaves behind; fromFuture
+// counts them. A version mismatch, a missing rates map and an invalid row are errors.
+func decodeEnvelope(data []byte, now time.Time) (rates map[string]cachedRate, fromFuture int, err error) {
 	var env persistEnvelope
 	if err := json.Unmarshal(data, &env); err != nil {
-		return nil, fmt.Errorf("decode fx rate cache: %w", err)
+		return nil, 0, fmt.Errorf("decode fx rate cache: %w", err)
 	}
 	if env.Version != persistVersion {
-		return nil, fmt.Errorf("invalid FX rate version %d", env.Version)
+		return nil, 0, fmt.Errorf("invalid FX rate version %d", env.Version)
 	}
 	if env.Rates == nil {
-		return nil, errors.New("FX rate authority has no rates map")
+		return nil, 0, errors.New("FX rate authority has no rates map")
 	}
-	rates := make(map[string]cachedRate, len(env.Rates))
+	rates = make(map[string]cachedRate, len(env.Rates))
 	for pair, entry := range env.Rates {
 		parts := strings.Split(pair, "/")
 		validPair := len(parts) == 2 && PairKey(parts[0], parts[1]) == pair
-		if !validPair || entry.Rate <= 0 || entry.At.IsZero() || now.Before(entry.At) {
-			return nil, fmt.Errorf("invalid FX rate row %q", pair)
+		if !validPair || entry.Rate <= 0 || entry.At.IsZero() {
+			return nil, 0, fmt.Errorf("invalid FX rate row %q", pair)
+		}
+		if entry.At.After(now) {
+			fromFuture++
+			continue
 		}
 		if now.Sub(entry.At) > TTL {
 			continue
 		}
 		rates[pair] = cachedRate{rate: entry.Rate, at: entry.At}
 	}
-	return rates, nil
+	return rates, fromFuture, nil
 }
 
 // save replaces the stored envelope with the given rates.

@@ -131,7 +131,16 @@ func (c *Cache) UseCoreStore(store *corestore.Store) error {
 		return err
 	}
 	loadedAt := c.now().UTC()
-	feeRates, feeRateRevision, err := loadFeeRateState(store, loadedAt)
+	// A list fetched after now is left by a clock set back. It is dropped, or
+	// it would count as current until the clock has caught up.
+	listsFromFuture := 0
+	if regSHO.FetchedAt.After(loadedAt) {
+		regSHO, listsFromFuture = RegSHOEntry{}, listsFromFuture+1
+	}
+	if halts.FetchedAt.After(loadedAt) {
+		halts, listsFromFuture = HaltsEntry{}, listsFromFuture+1
+	}
+	feeRates, feeRateRevision, feesFromFuture, err := loadFeeRateState(store, loadedAt)
 	if err != nil {
 		return err
 	}
@@ -139,6 +148,7 @@ func (c *Cache) UseCoreStore(store *corestore.Store) error {
 	c.authority = store
 	c.regSHO = regSHO
 	c.halts = halts
+	c.feesFromFuture, c.listsFromFuture = feesFromFuture, listsFromFuture
 	c.borrowFees = borrowFeeLastGood(borrowFees)
 	c.borrowingDates = mergeBorrowFeeDates(borrowFees.Dates, c.borrowFees)
 	c.borrowFeesLastAttempt = cloneBorrowFeeAttempt(borrowFees.LastAttempt)
@@ -152,6 +162,14 @@ func (c *Cache) UseCoreStore(store *corestore.Store) error {
 	c.haltsFailedAt = time.Time{}
 	c.mu.Unlock()
 	return nil
+}
+
+// FromFuture counts what UseCoreStore dropped because it is dated after the
+// clock: the contracts whose fee read was, and the exchange lists.
+func (c *Cache) FromFuture() (fees, lists int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.feesFromFuture, c.listsFromFuture
 }
 
 // BorrowFeeReceiptAt returns the newest borrow-fee source clock the durable

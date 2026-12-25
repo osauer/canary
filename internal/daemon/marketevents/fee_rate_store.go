@@ -32,19 +32,45 @@ type feeRateObservation struct {
 	Record   *feeRateRecord
 }
 
-func loadFeeRateState(store *corestore.Store, now time.Time) (feeRateState, int64, error) {
-	state := newFeeRateState()
+// loadFeeRateState reads the stored history without what is dated after now, and
+// counts the contracts that concerned.
+func loadFeeRateState(store *corestore.Store, now time.Time) (state feeRateState, revision int64, fromFuture int, err error) {
+	state = newFeeRateState()
 	doc, ok, err := store.GetStateDocument(context.Background(), feeRateScope, feeRateStateKind)
 	if err != nil || !ok {
-		return state, 0, err
+		return state, 0, 0, err
 	}
 	if err := stateio.DecodeStrictJSON(doc.JSON, &state); err != nil {
-		return feeRateState{}, 0, fmt.Errorf("decode TWS borrow-fee authority: %w", err)
+		return feeRateState{}, 0, 0, fmt.Errorf("decode TWS borrow-fee authority: %w", err)
 	}
-	if err := validateFeeRateState(state, now); err != nil {
-		return feeRateState{}, 0, fmt.Errorf("validate TWS borrow-fee authority: %w", err)
+	if err := validateFeeRateState(state, stateio.EndOfTime); err != nil {
+		return feeRateState{}, 0, 0, fmt.Errorf("validate TWS borrow-fee authority: %w", err)
 	}
-	return cloneFeeRateState(state), doc.Revision, nil
+	fromFuture = dropFutureFeeRates(state, now)
+	return cloneFeeRateState(state), doc.Revision, fromFuture, nil
+}
+
+// dropFutureFeeRates removes from a validated state the fees dated after now,
+// which a clock set back leaves behind. The request behind such an entry was
+// sent at an unknown time before now, and TWS counts an identical historical
+// request within 15 seconds as a pacing violation, so the contract keeps an
+// attempt that ends now and holds the next request for the full wait.
+func dropFutureFeeRates(state feeRateState, now time.Time) int {
+	dropped := 0
+	for key, attempt := range state.LastAttempts {
+		if !attempt.CompletedAt.After(now) {
+			continue // a valid record is never newer than its attempt
+		}
+		if state.LastGood[key].ObservedAt.After(now) {
+			delete(state.LastGood, key)
+		}
+		next := now.Add(feeRateWireBoundary)
+		state.LastAttempts[key] = feeRateAttempt{
+			Outcome: feeRateOutcomeFailure, AttemptedAt: now, CompletedAt: now, NextAttempt: &next,
+		}
+		dropped++
+	}
+	return dropped
 }
 
 func (c *Cache) persistFeeRateState(

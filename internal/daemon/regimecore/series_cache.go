@@ -302,7 +302,8 @@ func (c *SeriesCache) cachedUsable(seriesID string, now time.Time, requireFreshF
 	if !ok || len(entry.Points) == 0 {
 		return nil, false
 	}
-	if requireFreshFetch && now.Sub(entry.FetchedAt) > c.freshFor {
+	// A fetch dated after now is left by a clock set back: its age is unknown.
+	if age := now.Sub(entry.FetchedAt); requireFreshFetch && (age < 0 || age > c.freshFor) {
 		return nil, false
 	}
 	if !requireFreshFetch && latestAge(entry.Points, now) > c.maxFallbackAge {

@@ -63,7 +63,10 @@ type Cache struct {
 	// persistFailing dedupes save-error WARNs to once per episode
 	// (MarkDegraded's transition pattern).
 	persistFailing bool
-	infof, warnf   func(format string, args ...any)
+	// fromFuture counts the stored rates UseCoreStore dropped because they
+	// are dated after now.
+	fromFuture   int
+	infof, warnf func(format string, args ...any)
 }
 
 // New returns a memory-only cache that ages its rates on now.
@@ -89,16 +92,24 @@ func (f *Cache) UseCoreStore(store *corestore.Store) error {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	attached, loaded, err := attachStore(store, f.now())
+	attached, loaded, fromFuture, err := attachStore(store, f.now())
 	if err != nil {
 		return err
 	}
 	f.store = attached
-	f.rates = loaded
+	f.rates, f.fromFuture = loaded, fromFuture
 	f.degraded = map[string]bool{}
 	f.lastPersist = time.Time{}
 	f.persistFailing = false
 	return nil
+}
+
+// FromFuture is the number of stored rates dropped when the store was attached,
+// because they are dated after the clock.
+func (f *Cache) FromFuture() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.fromFuture
 }
 
 // PairKey names a pair as base/currency.
@@ -118,7 +129,7 @@ func (f *Cache) Get(baseCcy, ccy string, maxAge time.Duration) (rate float64, ag
 		return 0, 0, false
 	}
 	age = f.now().Sub(entry.at)
-	if age > maxAge {
+	if age < 0 || age > maxAge { // negative once the clock has gone back
 		return 0, 0, false
 	}
 	return entry.rate, age, true

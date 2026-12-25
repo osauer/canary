@@ -30,6 +30,11 @@ import (
 // DaemonStateScope is the global scope key for daemon-wide state documents.
 const DaemonStateScope = "daemon"
 
+// EndOfTime is later than any time JSON can hold. A loader that drops entries
+// from the future validates the whole document against it first, so an entry
+// that is broken as well is still refused.
+var EndOfTime = time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)
+
 // Shared corestore state kinds and event constants.
 const (
 	StateKindRiskCapital  = "risk_capital"
