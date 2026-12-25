@@ -107,8 +107,21 @@ func (d debt) add(section, entry string, n int) {
 
 func run(root string, write, locks, verbose bool) error {
 	now := debt{}
+	used, err := testUses(root)
+	if err != nil {
+		return err
+	}
+	builds := map[string][]*packages.Package{}
 	for _, tags := range []string{"", "trading"} {
-		b, err := analyse(root, tags)
+		pkgs, err := load(root, tags)
+		if err != nil {
+			return fmt.Errorf("build %q: %w", tags, err)
+		}
+		builds[tags] = pkgs
+		uses(pkgs, used) // an export only one build uses is used
+	}
+	for _, tags := range []string{"", "trading"} {
+		b, err := analyse(root, builds[tags], used)
 		if err != nil {
 			return fmt.Errorf("build %q: %w", tags, err)
 		}
@@ -214,7 +227,7 @@ func stale(now, recorded debt) []string {
 	return p
 }
 
-func analyse(root, tags string) (debt, error) {
+func load(root, tags string) ([]*packages.Package, error) {
 	cfg := &packages.Config{Mode: packages.LoadSyntax, Dir: root}
 	if tags != "" {
 		cfg.BuildFlags = []string{"-tags=" + tags}
@@ -226,14 +239,16 @@ func analyse(root, tags string) (debt, error) {
 	if packages.PrintErrors(pkgs) > 0 {
 		return nil, errors.New("package errors")
 	}
+	return pkgs, nil
+}
+
+func analyse(root string, pkgs []*packages.Package, used map[export]bool) (debt, error) {
 	arch, err := os.ReadFile(filepath.Join(root, archPath))
 	if err != nil {
 		return nil, err
 	}
 	d := debt{}
-	if err := surface(root, pkgs, d); err != nil {
-		return nil, err
-	}
+	surface(pkgs, used, d)
 	graph := newLockGraph()
 	inDaemon := func(p *packages.Package) bool {
 		return p.PkgPath == rootPath || strings.HasPrefix(p.PkgPath, rootPath+"/")
@@ -617,18 +632,7 @@ func globals(p *packages.Package, d debt) {
 // surface finds what a part exports for nobody. A type may be exported
 // because a signature names it, so only functions, constants and variables
 // count.
-func surface(root string, pkgs []*packages.Package, d debt) error {
-	used, err := testUses(root)
-	if err != nil {
-		return err
-	}
-	for _, p := range pkgs {
-		for _, o := range p.TypesInfo.Uses {
-			if o.Pkg() != nil && o.Pkg() != p.Types && o.Parent() == o.Pkg().Scope() {
-				used[export{o.Pkg().Path(), o.Name()}] = true
-			}
-		}
-	}
+func surface(pkgs []*packages.Package, used map[export]bool, d debt) {
 	for _, p := range pkgs {
 		if !strings.HasPrefix(p.PkgPath, rootPath+"/") {
 			continue
@@ -644,7 +648,17 @@ func surface(root string, pkgs []*packages.Package, d debt) error {
 			d.add("surface", n+" in "+where(p, o.Pos()), 1)
 		}
 	}
-	return nil
+}
+
+// uses adds what the packages name in one another.
+func uses(pkgs []*packages.Package, used map[export]bool) {
+	for _, p := range pkgs {
+		for _, o := range p.TypesInfo.Uses {
+			if o.Pkg() != nil && o.Pkg() != p.Types && o.Parent() == o.Pkg().Scope() {
+				used[export{o.Pkg().Path(), o.Name()}] = true
+			}
+		}
+	}
 }
 
 // hiddenIn names the exported function, or the exported methods of the

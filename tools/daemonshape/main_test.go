@@ -16,7 +16,14 @@ import (
 // constructor and a method may touch what a lock guards, and calling an owner
 // is no breach.
 func TestAnalyseFindsEachBreach(t *testing.T) {
-	got, err := analyse(filepath.Join("testdata", "fixture"), "")
+	root := filepath.Join("testdata", "fixture")
+	pkgs, err := load(root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	used := map[export]bool{}
+	uses(pkgs, used)
+	got, err := analyse(root, pkgs, used)
 	if err != nil {
 		t.Fatal(err)
 	}
