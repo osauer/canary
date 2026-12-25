@@ -135,7 +135,7 @@ locally.
 The installed program moves without changes from you: commands, flags, MCP
 tool names, configuration, policy files and stored state keep their names and
 places. [Updating](../start/updating.md#moving-to-a-new-major-version) has the
-steps, and the way back to v4.6.2.
+steps, and the way back to v4.6.3.
 
 These changes can affect a script or an AI assistant:
 

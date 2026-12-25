@@ -64,9 +64,9 @@ undone, because an older version does not open the newer format; the daemon
 refuses it rather than misread it. The release notes say when a release does
 that.
 
-Version 5.0 does not. It keeps the stored state of v4.6.2, and v4.6.2 opens
+Version 5.0 does not. It keeps the stored state of v4.6.3, and v4.6.3 opens
 what 5.0 has written. To go back, download and verify the
-`canary-v4.6.2-<os>-<arch>.tar.gz` archive as
+`canary-v4.6.3-<os>-<arch>.tar.gz` archive as
 [Verifying a download](../reference/releases.md#verifying-a-download)
 describes, replace the `canary` binary with the one inside, and run
 `canary restart`. The installer always fetches the newest release, so it
