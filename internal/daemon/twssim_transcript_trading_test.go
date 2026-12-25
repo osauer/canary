@@ -24,6 +24,9 @@ const simTranscriptEnv = "CANARY_TEST_SIM_ORDERS"
 // keepOrderTranscript writes a scenario's orders at its end, one JSON line
 // each, in the order they were sent. Order numbers, references and group
 // names differ from run to run, so each is written as its first appearance.
+// A preview creates no order, so it takes no number, and one asked again
+// unchanged is written once: a scenario that waits repeats it as often as the
+// machine is slow.
 func keepOrderTranscript(t testing.TB, rec *twssim.Recorder) {
 	dir := os.Getenv(simTranscriptEnv)
 	if dir == "" {
@@ -48,10 +51,14 @@ func keepOrderTranscript(t testing.TB, rec *twssim.Recorder) {
 			return seen[k]
 		}
 		var b strings.Builder
+		last := ""
 		for _, f := range rec.Frames() {
 			switch {
 			case f.Order != nil:
 				o := *f.Order
+				if o.WhatIf {
+					o.OrderID = 0
+				}
 				line := struct {
 					Order, Parent, Ref, Group string
 					Fields                    twssim.PlaceOrder
@@ -61,9 +68,13 @@ func keepOrderTranscript(t testing.TB, rec *twssim.Recorder) {
 				if err != nil {
 					t.Error(err)
 				}
-				b.Write(raw)
-				b.WriteByte('\n')
+				if o.WhatIf && string(raw) == last {
+					continue
+				}
+				last = string(raw)
+				b.WriteString(last + "\n")
 			case f.Name == "cancelOrder":
+				last = ""
 				fmt.Fprintf(&b, "{\"Cancel\":%q}\n", name("order", fmt.Sprint(f.CancelID)))
 			}
 		}
