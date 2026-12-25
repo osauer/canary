@@ -227,10 +227,10 @@ func TestOwnerQueueRecoveryRequiresDefiniteUnsentEvidence(t *testing.T) {
 	for _, tc := range []struct {
 		disposition string
 		ack         bool
-		want        orderSendOutcome
+		want        orderbook.OrderSendOutcome
 	}{
-		{"", false, orderSendUnclear}, {"definitely_unsent", false, orderSendFailedUnsent},
-		{"definitely_unsent", true, orderSendReached}, {"may_have_written", false, orderSendUnclear},
+		{"", false, orderbook.OrderSendUnclear}, {"definitely_unsent", false, orderbook.OrderSendFailedUnsent},
+		{"definitely_unsent", true, orderbook.OrderSendReached}, {"may_have_written", false, orderbook.OrderSendUnclear},
 	} {
 		events := append(append([]orderbook.OrderJournalEvent{}, base...), orderbook.OrderJournalEvent{Type: orderbook.OrderJournalEventSendError, PreviewTokenID: "token", SendDisposition: ibkrlib.SendDisposition(tc.disposition)})
 		if tc.ack {

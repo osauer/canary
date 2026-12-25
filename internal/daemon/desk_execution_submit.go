@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/core"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -468,10 +469,10 @@ func (s *Server) deskExecutionOutcomeOf(res rpc.TradeProposalSubmitResult, err, 
 	if loadErr != nil {
 		return deskExecutionOutcomeRow{Outcome: rpc.DeskOutcomeUnknown, Blockers: blockers, Message: "the order journal cannot be read, so the send cannot be ruled out: " + loadErr.Error()}
 	}
-	switch outcome, orderRef := orderJournalSendOutcome(events, res.PreviewTokenID); outcome {
-	case orderSendReached:
+	switch outcome, orderRef := orderbook.OrderJournalSendOutcome(events, res.PreviewTokenID); outcome {
+	case orderbook.OrderSendReached:
 		return deskExecutionOutcomeRow{Outcome: rpc.DeskOutcomeAccepted, OrderRef: nonEmptyString(orderRef, res.OrderRef), Message: sent + "; confirmed from the order journal"}
-	case orderSendUnclear:
+	case orderbook.OrderSendUnclear:
 		return deskExecutionOutcomeRow{Outcome: rpc.DeskOutcomeUnknown, Blockers: blockers, Message: "the send was staged and its outcome is not known; it may have reached the broker: " + reason}
 	default:
 		return deskExecutionOutcomeRow{Outcome: rpc.DeskOutcomeRefused, Blockers: blockers, Message: reason}

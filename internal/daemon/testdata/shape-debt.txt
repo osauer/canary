@@ -216,7 +216,7 @@ owner_exit_plan.go 293
 platform_settings.go 264
 portfolio_plan.go 220
 proposal_automatic.go 369
-proposal_automatic_submit.go 229
+proposal_automatic_submit.go 192
 proposal_queue.go 557
 proposal_queue_executor.go 159
 proposal_safety_clone.go 312
@@ -316,7 +316,7 @@ SymbolStateV3 in earnings/cache.go 1
 UpgradeRequiredError in corestore/types.go 1
 
 [total]
-lines that need nothing of Server 27468
+lines that need nothing of Server 27431
 methods of Server and functions that take it 1714
 
 [lock]
