@@ -260,7 +260,7 @@ func (e *proposalEngine) followQueuedSent(ctx context.Context) {
 				continue
 			}
 			v, ok := byRef[r.OrderRef]
-			if !ok || !orderViewMatchesBrokerScope(v, r.scope()) || queuedOwnerOrder(r.Terms) && (v.ConID != r.Terms.Contract.ConID || v.PreviewTokenID != r.PreviewTokenID) {
+			if !ok || !orderbook.ViewInScope(v, r.scope()) || queuedOwnerOrder(r.Terms) && (v.ConID != r.Terms.Contract.ConID || v.PreviewTokenID != r.PreviewTokenID) {
 				continue
 			}
 			if queuedPlanTrail(r.Terms) {

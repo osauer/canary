@@ -313,8 +313,8 @@ type hedgeCommitmentRead struct {
 // know. A future order whose terms differ from its journal row is refused:
 // a modification is still on its way.
 func (h *hedgeCommitmentRead) addWorkingOrders() error {
-	for _, row := range brokerWorkingOrders(h.snapshot, h.journal.views, h.scope) {
-		view := untrackedOrderView(row.Order, h.scope, h.snapshot.AsOf)
+	for _, row := range orderbook.WorkingOrders(h.snapshot, h.journal.views, h.scope) {
+		view := orderbook.UntrackedView(row.Order, h.scope, h.snapshot.AsOf)
 		if row.Journal != nil {
 			view.OrderRef = row.Journal.OrderRef
 			view.Filled = max(view.Filled, row.Journal.Filled)
@@ -345,11 +345,11 @@ func (h *hedgeCommitmentRead) addTerminalFills() error {
 		if row.Filled <= 0 && !strings.EqualFold(row.Status, "Filled") || row.WhatIf || orderbook.BrokerOrderWorking(row) || (row.Account != "" && !strings.EqualFold(row.Account, h.scope.Account)) {
 			continue
 		}
-		view := untrackedOrderView(row, h.scope, h.snapshot.AsOf)
+		view := orderbook.UntrackedView(row, h.scope, h.snapshot.AsOf)
 		view.Open = false
 		var matched *rpc.OrderView
 		for i := range h.journal.views {
-			if orderViewMatchesBrokerScope(h.journal.views[i], h.scope) && orderbook.BrokerOrderMatchesView(row, h.journal.views[i]) {
+			if orderbook.ViewInScope(h.journal.views[i], h.scope) && orderbook.BrokerOrderMatchesView(row, h.journal.views[i]) {
 				matched = &h.journal.views[i]
 				break
 			}
@@ -366,7 +366,7 @@ func (h *hedgeCommitmentRead) addTerminalFills() error {
 // the broker, and ended ones for what they filled.
 func (h *hedgeCommitmentRead) addJournalOnly() error {
 	for i, view := range h.journal.views {
-		if h.seen[i] || !orderViewMatchesBrokerScope(view, h.scope) || view.ReservedOrderID <= 0 && view.PermID <= 0 {
+		if h.seen[i] || !orderbook.ViewInScope(view, h.scope) || view.ReservedOrderID <= 0 && view.PermID <= 0 {
 			continue
 		}
 		remaining := 0.0

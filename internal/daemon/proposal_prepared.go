@@ -241,7 +241,7 @@ func (e *proposalEngine) preparedStatus(ctx context.Context, record preparedProp
 	scope := stateio.BrokerScope{Account: p.Account, Mode: p.Mode}
 	out.Order = &rpc.OrderStatusResult{AsOf: e.clock(), Account: p.Account, Mode: p.Mode, NotBrokerStatement: e.server.orderHistoryNotBrokerStatement(), Limitations: orderHistoryLimitations()}
 	for _, view := range views {
-		if view.OrderRef != p.Draft.OrderRef || !orderViewMatchesBrokerScope(view, scope) || view.Endpoint != p.Endpoint || view.ClientID != p.ClientID {
+		if view.OrderRef != p.Draft.OrderRef || !orderbook.ViewInScope(view, scope) || view.Endpoint != p.Endpoint || view.ClientID != p.ClientID {
 			continue
 		}
 		events := eventsByKey.Events(orderbook.OrderViewKey(view))

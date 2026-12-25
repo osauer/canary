@@ -203,17 +203,17 @@ func TestFullPositionStopPlanTracksSizeAndRatchet(t *testing.T) {
 	order := ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, ConID: 101, Symbol: "SYN", SecType: "STK", Currency: "USD", Action: "SELL", OrderType: "TRAIL", TIF: "GTC", TrailingPercent: 2, TotalQuantity: 100, Remaining: 100, TrailStopPrice: 98, Status: "Submitted"}
 	for _, size := range []float64{60, 120} {
 		positions := []*ibkrlib.RawPosition{{Account: scope.Account, Position: size, Contract: ibkrlib.Contract{ConID: 101, Symbol: "SYN", SecType: "STK", Currency: "USD"}}}
-		steps := planProtectiveStopGuard([]brokerWorkingOrder{{Order: order, Journal: &view}}, positions, scope, map[string]bool{view.OrderRef: true})
+		steps := planProtectiveStopGuard([]orderbook.WorkingOrder{{Order: order, Journal: &view}}, positions, scope, map[string]bool{view.OrderRef: true})
 		if len(steps) != 1 || steps[0].Kind != protectiveStopGuardResize || steps[0].Target != int(size) || steps[0].View.Trail.InitialStopPrice != 98 || *steps[0].View.Trail.TrailingPercent != 2 {
 			t.Fatalf("size %v: %+v", size, steps)
 		}
 	}
 	positions := []*ibkrlib.RawPosition{{Account: scope.Account, Position: 120, Contract: ibkrlib.Contract{ConID: 101, Symbol: "SYN", SecType: "STK"}}}
-	if steps := planProtectiveStopGuard([]brokerWorkingOrder{{Order: order, Journal: &view}}, positions, scope); len(steps) != 0 {
+	if steps := planProtectiveStopGuard([]orderbook.WorkingOrder{{Order: order, Journal: &view}}, positions, scope); len(steps) != 0 {
 		t.Fatal("legacy stop gained growth authority")
 	}
 	order.TrailStopPrice = 0
-	if steps := planProtectiveStopGuard([]brokerWorkingOrder{{Order: order, Journal: &view}}, positions, scope, map[string]bool{view.OrderRef: true}); len(steps) != 0 {
+	if steps := planProtectiveStopGuard([]orderbook.WorkingOrder{{Order: order, Journal: &view}}, positions, scope, map[string]bool{view.OrderRef: true}); len(steps) != 0 {
 		t.Fatal("resized without a broker ratchet")
 	}
 	if total, err := protectionModifyTotal(120, 20); err != nil || total != 140 {

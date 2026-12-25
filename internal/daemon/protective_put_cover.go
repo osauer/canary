@@ -166,8 +166,8 @@ func (s *Server) pendingPutCover(draft rpc.OrderDraft) (sold, bought float64, er
 		}
 		return journal.legsByRef[view.OrderRef]
 	}
-	for _, row := range brokerWorkingOrders(snapshot, journal.views, scope) {
-		view := untrackedOrderView(row.Order, scope, snapshot.AsOf)
+	for _, row := range orderbook.WorkingOrders(snapshot, journal.views, scope) {
+		view := orderbook.UntrackedView(row.Order, scope, snapshot.AsOf)
 		if row.Journal != nil {
 			view.OrderRef = row.Journal.OrderRef
 			if view.OrderRef != draft.OrderRef && (view.Quantity != row.Journal.Quantity || view.Action != row.Journal.Action || view.ConID != row.Journal.ConID) {
@@ -184,7 +184,7 @@ func (s *Server) pendingPutCover(draft rpc.OrderDraft) (sold, bought float64, er
 		}
 	}
 	for i, view := range journal.views {
-		if seen[i] || !view.Open || !orderViewMatchesBrokerScope(view, scope) {
+		if seen[i] || !view.Open || !orderbook.ViewInScope(view, scope) {
 			continue
 		}
 		if err := add(view, orderbook.Remaining(view), legsOf(&view)); err != nil {

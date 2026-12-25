@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -296,7 +297,7 @@ func TestArmedAutomaticLockAllowsPlannedFullPositionReduction(t *testing.T) {
 		Action: rpc.OrderActionSell, OrderType: rpc.OrderTypeTRAIL, TIF: rpc.OrderTIFGTC, TrailingPercent: 2, TotalQuantity: 40, Remaining: 40,
 		TrailStopPrice: 98, Status: "Submitted"}
 	positions := []*ibkrlib.RawPosition{{Account: scope.Account, Position: 20, Contract: ibkrlib.Contract{ConID: 9001, Symbol: "SYNA", SecType: "STK", Currency: "USD"}}}
-	steps := planProtectiveStopGuard([]brokerWorkingOrder{{Order: order, Journal: &view}}, positions, scope, map[string]bool{view.OrderRef: true})
+	steps := planProtectiveStopGuard([]orderbook.WorkingOrder{{Order: order, Journal: &view}}, positions, scope, map[string]bool{view.OrderRef: true})
 	if len(steps) != 1 || steps[0].Kind != protectiveStopGuardResize || steps[0].Target != 20 {
 		t.Fatalf("full-position safety fixture: %+v", steps)
 	}

@@ -9,6 +9,7 @@ import (
 	"math"
 	"strings"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -82,7 +83,7 @@ func (s *Server) ensureOrderFillCoherence(ctx context.Context, held []reduceHeld
 	for i := range inventory.views {
 		view := &inventory.views[i]
 		if view.Filled == 0 || view.ReservedOrderID <= 0 || view.OrderRef == "" || view.PreviewTokenID == "" ||
-			!orderViewMatchesBrokerScope(*view, binding.scope) {
+			!orderbook.ViewInScope(*view, binding.scope) {
 			continue
 		}
 		order := journalOrderIdentity(*view)

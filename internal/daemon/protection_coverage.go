@@ -38,7 +38,7 @@ func (s *Server) attachProtectionCoverage(ctx context.Context, res *rpc.Position
 	scope := s.currentBrokerStateScope()
 	orders := make([]rpc.OrderView, 0, len(views))
 	for _, view := range views {
-		if !orderViewMatchesBrokerScope(view, scope) || !protectionCoverageOrderPassesFilter(view, symbolFilter, typeFilter) {
+		if !orderbook.ViewInScope(view, scope) || !protectionCoverageOrderPassesFilter(view, symbolFilter, typeFilter) {
 			continue
 		}
 		orders = append(orders, view)

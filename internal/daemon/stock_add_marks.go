@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -107,7 +108,7 @@ func stockAddAccountMarkCurrent(broker *orderPreviewBrokerAuthority, was stockAd
 // nothing the Add reads.
 func stockAddOrderMark(orders []ibkrlib.OrderLifecycleEvent, conID int, scope stateio.BrokerScope) string {
 	var marks []string
-	for _, o := range brokerWorkingOrders(ibkrlib.OpenOrderSnapshot{Complete: true, Orders: orders}, nil, scope) {
+	for _, o := range orderbook.WorkingOrders(ibkrlib.OpenOrderSnapshot{Complete: true, Orders: orders}, nil, scope) {
 		ev := o.Order
 		if !strings.EqualFold(ev.Action, rpc.OrderActionBuy) && ev.ConID != conID {
 			continue

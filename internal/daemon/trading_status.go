@@ -543,7 +543,7 @@ func (s *Server) orderJournalSummary() (orderbook.OrderJournalSummary, error) {
 	scope := s.currentBrokerStateScope()
 	summary := orderbook.OrderJournalSummary{LastEvent: lastEvent}
 	for _, view := range views {
-		if view.Open && orderViewMatchesBrokerScope(view, scope) {
+		if view.Open && orderbook.ViewInScope(view, scope) {
 			summary.OpenOrders++
 		}
 	}

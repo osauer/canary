@@ -210,7 +210,7 @@ func (e *proposalEngine) automaticSettlingBook(ctx context.Context, scope statei
 	if err != nil || !sameBrokerScope(inventoryScope, scope) {
 		return automaticSettlingBook{}
 	}
-	if len(brokerWorkingOrders(snapshot, nil, scope)) == 0 {
+	if len(orderbook.WorkingOrders(snapshot, nil, scope)) == 0 {
 		return automaticSettlingBook{ok: true}
 	}
 	views, eventsByKey, err := e.server.loadOrderViews()
@@ -218,7 +218,7 @@ func (e *proposalEngine) automaticSettlingBook(ctx context.Context, scope statei
 		return automaticSettlingBook{}
 	}
 	book := automaticSettlingBook{ok: true}
-	for _, order := range brokerWorkingOrders(snapshot, views, scope) {
+	for _, order := range orderbook.WorkingOrders(snapshot, views, scope) {
 		if automaticSettlingMachineOrigin(order.Origin()) {
 			continue
 		}

@@ -102,10 +102,10 @@ func protectiveOCACandidate(draft rpc.OrderDraft) bool {
 // unless it moved after the snapshot began (the cache window), when it
 // counts without an echo.
 func canaryWorkingSellStops(views []rpc.OrderView, snapshot *ibkrlib.OpenOrderSnapshot, scope stateio.BrokerScope, draft rpc.OrderDraft) []protectiveOCAStop {
-	var working []brokerWorkingOrder
+	var working []orderbook.WorkingOrder
 	var since time.Time
 	if snapshot != nil {
-		working = brokerWorkingOrders(*snapshot, views, scope)
+		working = orderbook.WorkingOrders(*snapshot, views, scope)
 		since = snapshot.AsOf.Add(-journalInventoryMargin)
 	}
 	var stops []protectiveOCAStop
@@ -222,20 +222,20 @@ func positionUnits(secType string) string {
 // scope that the complete inventory does not show but that moved after the
 // snapshot began: sent inside the cache window and not yet acknowledged.
 // They count as committed sales for the guard; they are never acted on.
-func journalUnseenWorkingSales(snapshot ibkrlib.OpenOrderSnapshot, views []rpc.OrderView, scope stateio.BrokerScope, working []brokerWorkingOrder) []brokerWorkingOrder {
+func journalUnseenWorkingSales(snapshot ibkrlib.OpenOrderSnapshot, views []rpc.OrderView, scope stateio.BrokerScope, working []orderbook.WorkingOrder) []orderbook.WorkingOrder {
 	since := snapshot.AsOf.Add(-journalInventoryMargin)
-	var unseen []brokerWorkingOrder
+	var unseen []orderbook.WorkingOrder
 	for i := range views {
 		view := &views[i]
 		if !protectiveStopGuardCanaryPlaced(view, scope) || !strings.EqualFold(strings.TrimSpace(view.Action), rpc.OrderActionSell) || !view.UpdatedAt.After(since) {
 			continue
 		}
-		if slices.ContainsFunc(working, func(row brokerWorkingOrder) bool {
+		if slices.ContainsFunc(working, func(row orderbook.WorkingOrder) bool {
 			return row.Journal != nil && row.Journal.OrderRef == view.OrderRef && row.Journal.ReservedOrderID == view.ReservedOrderID
 		}) {
 			continue
 		}
-		unseen = append(unseen, brokerWorkingOrder{Journal: view, Unseen: true, Order: ibkrlib.OrderLifecycleEvent{
+		unseen = append(unseen, orderbook.WorkingOrder{Journal: view, Unseen: true, Order: ibkrlib.OrderLifecycleEvent{
 			Type: ibkrlib.OrderLifecycleEventOpenOrder, OrderID: view.ReservedOrderID, PermID: view.PermID, ClientID: view.ClientID, ClientIDPresent: true,
 			Symbol: view.Symbol, SecType: view.SecType, ConID: view.ConID, Currency: view.Currency, Action: view.Action, OrderType: view.OrderType,
 			TotalQuantity: view.Quantity, Filled: view.Filled, Remaining: orderbook.Remaining(*view), Status: view.Status,

@@ -361,7 +361,7 @@ func (s *Server) mandatePendingPremium(draft rpc.OrderDraft, input *mandate.Inpu
 	fills := mandatePremiumFillClock(orderbook.JournalEventsOf(events))
 	tally := mandatePremiumTally{draftRef: draft.OrderRef, input: input, exposure: exposure, base: base, bySymbol: map[string]float64{}}
 	seen := map[int]bool{}
-	for _, row := range brokerWorkingOrders(snapshot, journal.views, scope) {
+	for _, row := range orderbook.WorkingOrders(snapshot, journal.views, scope) {
 		view, filledAt, err := mandateWorkingPurchaseView(row, fills, draft.OrderRef, scope, snapshot.AsOf)
 		if err != nil {
 			return nil, err
@@ -376,7 +376,7 @@ func (s *Server) mandatePendingPremium(draft rpc.OrderDraft, input *mandate.Inpu
 		}
 	}
 	for i, view := range journal.views {
-		if !orderViewMatchesBrokerScope(view, scope) || seen[i] {
+		if !orderbook.ViewInScope(view, scope) || seen[i] {
 			continue
 		}
 		// Even a terminal fill must wait for the positions measurement to catch
@@ -406,8 +406,8 @@ func (s *Server) mandatePendingPremium(draft rpc.OrderDraft, input *mandate.Inpu
 // identity, with the instant its fills are known from. An option buy whose
 // broker terms differ from the journal's is refused, except the order being
 // replaced.
-func mandateWorkingPurchaseView(row brokerWorkingOrder, fills map[string]mandatePremiumFill, draftRef string, scope stateio.BrokerScope, asOf time.Time) (rpc.OrderView, time.Time, error) {
-	view := untrackedOrderView(row.Order, scope, asOf)
+func mandateWorkingPurchaseView(row orderbook.WorkingOrder, fills map[string]mandatePremiumFill, draftRef string, scope stateio.BrokerScope, asOf time.Time) (rpc.OrderView, time.Time, error) {
+	view := orderbook.UntrackedView(row.Order, scope, asOf)
 	filledAt := asOf
 	if row.Journal != nil {
 		fill := fills[orderbook.OrderViewKey(*row.Journal)]

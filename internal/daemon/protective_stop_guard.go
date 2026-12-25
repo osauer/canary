@@ -123,7 +123,7 @@ func protectiveStopGuardOrder(order ibkrlib.OrderLifecycleEvent) bool {
 // protectiveStopGuardContract is the exact contract a working row protects,
 // for the position lookup: the broker row's identity, completed from the
 // journal row.
-func protectiveStopGuardContract(row brokerWorkingOrder) rpc.ContractParams {
+func protectiveStopGuardContract(row orderbook.WorkingOrder) rpc.ContractParams {
 	order := row.Order
 	contract := rpc.ContractParams{ConID: order.ConID, Symbol: order.Symbol, SecType: strings.ToUpper(strings.TrimSpace(order.SecType)), Currency: order.Currency,
 		Expiry: order.Expiry, Strike: order.Strike, Right: order.Right, Multiplier: order.Multiplier}
@@ -141,7 +141,7 @@ func protectiveStopGuardContract(row brokerWorkingOrder) rpc.ContractParams {
 
 // protectiveStopGuardGroup is a working row's one-cancels-all group: the
 // broker's echo, else what the journal sent.
-func protectiveStopGuardGroup(row brokerWorkingOrder) string {
+func protectiveStopGuardGroup(row orderbook.WorkingOrder) string {
 	if group := strings.TrimSpace(row.Order.OcaGroup); group != "" {
 		return group
 	}
@@ -157,7 +157,7 @@ func protectiveStopGuardGroup(row brokerWorkingOrder) string {
 // stop must not sell again. A linked sale is left to the broker, which
 // reduces the stop by its fill; a hand sale in TWS is the owner's and does
 // not count.
-func protectiveStopGuardCommitted(working []brokerWorkingOrder, stop brokerWorkingOrder, contract rpc.ContractParams, scope stateio.BrokerScope) float64 {
+func protectiveStopGuardCommitted(working []orderbook.WorkingOrder, stop orderbook.WorkingOrder, contract rpc.ContractParams, scope stateio.BrokerScope) float64 {
 	group := protectiveStopGuardGroup(stop)
 	total := 0.0
 	for _, row := range working {
@@ -186,13 +186,13 @@ func protectiveStopGuardCanaryPlaced(view *rpc.OrderView, scope stateio.BrokerSc
 	if view == nil || !view.Open || view.ReservedOrderID <= 0 || strings.TrimSpace(view.OrderRef) == "" || strings.TrimSpace(view.PreviewTokenID) == "" {
 		return false
 	}
-	return orderViewMatchesBrokerScope(*view, scope)
+	return orderbook.ViewInScope(*view, scope)
 }
 
 // planProtectiveStopGuard plans the corrections for one complete inventory
 // against one current position projection. It is pure: the caller has
 // already proven both inputs current and in scope.
-func planProtectiveStopGuard(working []brokerWorkingOrder, positions []*ibkrlib.RawPosition, scope stateio.BrokerScope, mandates ...map[string]bool) []protectiveStopGuardStep {
+func planProtectiveStopGuard(working []orderbook.WorkingOrder, positions []*ibkrlib.RawPosition, scope stateio.BrokerScope, mandates ...map[string]bool) []protectiveStopGuardStep {
 	var steps []protectiveStopGuardStep
 	for _, row := range working {
 		order := row.Order
@@ -388,7 +388,7 @@ func (s *Server) planProtectiveStopGuardPass(ctx context.Context, scope stateio.
 	if err != nil {
 		return nil, "the order journal is unavailable"
 	}
-	working := brokerWorkingOrders(snapshot, views, scope)
+	working := orderbook.WorkingOrders(snapshot, views, scope)
 	working = append(working, journalUnseenWorkingSales(snapshot, views, scope, working)...)
 	return planProtectiveStopGuard(working, positions, scope, s.fullPositionStopMandates(scope, views)), ""
 }

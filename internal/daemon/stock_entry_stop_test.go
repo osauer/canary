@@ -111,17 +111,17 @@ func TestStockStopOpenOrderDoesNotInventStopPrice(t *testing.T) {
 
 func TestAttachedStopsShareOnePositionCapacity(t *testing.T) {
 	scope := stateio.BrokerScope{Account: "synthetic", Mode: "paper"}
-	row := func(ref string, id int, linked bool) brokerWorkingOrder {
+	row := func(ref string, id int, linked bool) orderbook.WorkingOrder {
 		v := rpc.OrderView{OrderRef: ref, ReservedOrderID: id, Account: scope.Account, Mode: scope.Mode, PreviewTokenID: ref, Open: true, ConID: 10001, SecType: "STK", Symbol: "SYNX", Currency: "USD", Action: "SELL", OrderType: "STP", Quantity: 100, Remaining: 100}
 		if linked {
 			v.EntryLink = &rpc.StockEntryLink{ParentID: id - 1, EntryQuantity: 100}
 			v.EntryState = "active"
 		}
-		return brokerWorkingOrder{Journal: &v, Order: ibkrlib.OrderLifecycleEvent{OrderID: id, ConID: 10001, SecType: "STK", Symbol: "SYNX", Currency: "USD", Action: "SELL", OrderType: "STP", TotalQuantity: 100, Remaining: 100}}
+		return orderbook.WorkingOrder{Journal: &v, Order: ibkrlib.OrderLifecycleEvent{OrderID: id, ConID: 10001, SecType: "STK", Symbol: "SYNX", Currency: "USD", Action: "SELL", OrderType: "STP", TotalQuantity: 100, Remaining: 100}}
 	}
 	old, added := row("old", 100, false), row("added", 200, true)
 	pos := []*ibkrlib.RawPosition{{Position: 150, Contract: ibkrlib.Contract{ConID: 10001, SecType: "STK", Symbol: "SYNX", Currency: "USD"}}}
-	for _, rows := range [][]brokerWorkingOrder{{old, added}, {added, old}} {
+	for _, rows := range [][]orderbook.WorkingOrder{{old, added}, {added, old}} {
 		steps := planProtectiveStopGuard(rows, pos, scope)
 		if len(steps) != 1 || steps[0].View.OrderRef != "added" || steps[0].Target != 50 {
 			t.Fatalf("want only new stop shrunk to50: %+v", steps)
@@ -145,19 +145,19 @@ func TestAttachedStopWhatIfAndSubmitUseCumulativeTotal(t *testing.T) {
 func TestAttachedStopCapacityReservesUnseenAndUnprovenOCA(t *testing.T) {
 	c := rpc.ContractParams{ConID: 10001, SecType: "STK", Symbol: "SYNX", Currency: "USD"}
 	scope := stateio.BrokerScope{Account: "synthetic", Mode: "paper"}
-	makeRow := func(id int) brokerWorkingOrder {
-		return brokerWorkingOrder{Order: ibkrlib.OrderLifecycleEvent{OrderID: id, OrderRef: "synthetic", ConID: c.ConID, SecType: c.SecType, Symbol: c.Symbol, Currency: c.Currency, Action: "SELL", OrderType: "STP", Remaining: 100, TotalQuantity: 100}, Journal: &rpc.OrderView{Open: true, ReservedOrderID: id, OrderRef: "synthetic", PreviewTokenID: "synthetic", Account: scope.Account, Mode: scope.Mode, EntryState: "active"}}
+	makeRow := func(id int) orderbook.WorkingOrder {
+		return orderbook.WorkingOrder{Order: ibkrlib.OrderLifecycleEvent{OrderID: id, OrderRef: "synthetic", ConID: c.ConID, SecType: c.SecType, Symbol: c.Symbol, Currency: c.Currency, Action: "SELL", OrderType: "STP", Remaining: 100, TotalQuantity: 100}, Journal: &rpc.OrderView{Open: true, ReservedOrderID: id, OrderRef: "synthetic", PreviewTokenID: "synthetic", Account: scope.Account, Mode: scope.Mode, EntryState: "active"}}
 	}
 	old, newer := makeRow(100), makeRow(200)
 	newer.Journal.EntryLink = &rpc.StockEntryLink{ParentID: 199}
 	old.Unseen = true
-	cap, ok := attachedStopCapacity([]brokerWorkingOrder{old, newer}, newer, c, scope, 150)
+	cap, ok := attachedStopCapacity([]orderbook.WorkingOrder{old, newer}, newer, c, scope, 150)
 	if !ok || cap != 50 {
 		t.Fatalf("unseen capacity %v %v", cap, ok)
 	}
 	old.Order.OcaGroup, newer.Order.OcaGroup = "synthetic-unseen-oca", "synthetic-unseen-oca"
 	old.Order.OcaType, newer.Order.OcaType = 2, 2
-	cap, _ = attachedStopCapacity([]brokerWorkingOrder{old, newer}, newer, c, scope, 150)
+	cap, _ = attachedStopCapacity([]orderbook.WorkingOrder{old, newer}, newer, c, scope, 150)
 	if cap != 50 {
 		t.Fatalf("unseen OCA intent shared capacity: %g", cap)
 	}
@@ -167,7 +167,7 @@ func TestAttachedStopCapacityReservesUnseenAndUnprovenOCA(t *testing.T) {
 	for _, typ := range []int{0, 3, 2} {
 		old.Order.OcaType = typ
 		newer.Order.OcaType = typ
-		cap, _ = attachedStopCapacity([]brokerWorkingOrder{old, newer}, newer, c, scope, 150)
+		cap, _ = attachedStopCapacity([]orderbook.WorkingOrder{old, newer}, newer, c, scope, 150)
 		want := 50.0
 		if typ == 2 {
 			want = 100

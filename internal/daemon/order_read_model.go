@@ -59,7 +59,7 @@ func (s *Server) handleOrdersOpen(ctx context.Context, req *rpc.Request) (*rpc.O
 	scope := integrity.Scope
 	out := make([]rpc.OrderView, 0, len(views))
 	for _, v := range views {
-		if !orderViewMatchesBrokerScope(v, scope) {
+		if !orderbook.ViewInScope(v, scope) {
 			continue
 		}
 		if v.Open {
@@ -112,7 +112,7 @@ func (s *Server) handleOrdersHistory(_ context.Context, req *rpc.Request) (*rpc.
 	orderbook.InferDayOrderExpiry(views, now)
 	rows := make([]rpc.OrdersHistoryRow, 0, len(views))
 	for _, view := range views {
-		if !orderViewMatchesBrokerScope(view, scope) {
+		if !orderbook.ViewInScope(view, scope) {
 			continue
 		}
 		events := eventsByKey.Events(orderbook.OrderViewKey(view))
@@ -185,7 +185,7 @@ func (s *Server) handleOrderStatus(ctx context.Context, req *rpc.Request) (*rpc.
 		if !orderbook.OrderViewMatchesID(view, id) {
 			continue
 		}
-		if !orderViewMatchesBrokerScope(view, scope) {
+		if !orderbook.ViewInScope(view, scope) {
 			continue
 		}
 		var child *rpc.OrderView
@@ -362,7 +362,7 @@ func latestOrderHistoryEventAt(row rpc.OrdersHistoryRow) time.Time {
 func latestScopedOrderEventAt(views []rpc.OrderView, eventsByKey orderbook.OrderEventRows, scope stateio.BrokerScope) time.Time {
 	var latest time.Time
 	for _, view := range views {
-		if !orderViewMatchesBrokerScope(view, scope) {
+		if !orderbook.ViewInScope(view, scope) {
 			continue
 		}
 		if at := eventsByKey.LatestAt(orderbook.OrderViewKey(view)); at.After(latest) {

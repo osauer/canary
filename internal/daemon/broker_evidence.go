@@ -268,11 +268,6 @@ func brokerScopedAccountMatches(rowAccount string, scope stateio.BrokerScope) bo
 	return scope.AccountMatches(rowAccount)
 }
 
-func orderViewMatchesBrokerScope(view rpc.OrderView, scope stateio.BrokerScope) bool {
-	return brokerScopedAccountMatches(view.Account, scope) &&
-		stateio.BrokerScopedModeMatches(view.Mode, scope.Mode)
-}
-
 // ErrPersistenceInUse means another process owns the daemon state database.
 // It is deliberately distinct from ErrAlreadyRunning: two daemons using
 // different socket paths must still fail visibly when they resolve to the same

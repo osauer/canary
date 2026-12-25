@@ -351,7 +351,7 @@ func (e *proposalEngine) currencyLevelingOrderBlockers(ctx context.Context, p rp
 		if !v.Open || v.SendState != orderbook.OrderSendStateSendAttempted && v.SendState != orderbook.OrderSendStateUncertainSend {
 			continue
 		}
-		if strings.EqualFold(v.SecType, "CASH") && orderbook.Remaining(v) > 0 && orderViewMatchesBrokerScope(v, scope) {
+		if strings.EqualFold(v.SecType, "CASH") && orderbook.Remaining(v) > 0 && orderbook.ViewInScope(v, scope) {
 			return []rpc.TradingBlocker{{Code: rpc.CurrencyLevelingBlockerWorking,
 				Message: "Canary sent a conversion the broker has not confirmed yet; this row waits until it fills or is cancelled, then recomputes",
 				Action:  "Wait for the broker's answer on that order; this row then recomputes."}}

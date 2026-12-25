@@ -552,7 +552,7 @@ func (e *proposalEngine) sameContractUnacknowledgedOrder(p rpc.TradeProposal, sc
 		if !v.Open || v.SendState != orderbook.OrderSendStateSendAttempted && v.SendState != orderbook.OrderSendStateUncertainSend {
 			continue
 		}
-		if !strings.EqualFold(v.Action, p.Action) || orderbook.Remaining(v) <= 0 || !orderViewMatchesBrokerScope(v, scope) {
+		if !strings.EqualFold(v.Action, p.Action) || orderbook.Remaining(v) <= 0 || !orderbook.ViewInScope(v, scope) {
 			continue
 		}
 		if orderViewMatchesProposalContract(v, p) {
