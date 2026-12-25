@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -198,7 +199,7 @@ func (s *orderTokenSigner) mint(payload orderPreviewTokenPayload) (token string,
 	}
 	tokenID = payload.TokenID
 	if tokenID == "" {
-		tokenID, err = randomTokenID()
+		tokenID, err = stateio.RandomTokenID()
 		if err != nil {
 			return "", "", time.Time{}, err
 		}
@@ -283,21 +284,6 @@ func (s *orderTokenSigner) verify(token string) (orderPreviewTokenPayload, error
 		return orderPreviewTokenPayload{}, fmt.Errorf("%w at %s", errPreviewTokenExpired, payload.ExpiresAt.Format(time.RFC3339))
 	}
 	return payload, nil
-}
-
-// randomTokenID returns 16 random bytes as base64url. It never starts with a
-// dash: IDs travel as bare command-line arguments, where a leading dash reads
-// as a flag and the record it names could not be cancelled.
-func randomTokenID() (string, error) {
-	for {
-		var b [16]byte
-		if _, err := rand.Read(b[:]); err != nil {
-			return "", fmt.Errorf("generate order preview token id: %w", err)
-		}
-		if id := base64.RawURLEncoding.EncodeToString(b[:]); id[0] != '-' {
-			return id, nil
-		}
-	}
 }
 
 func (s *Server) handleOrderPreview(ctx context.Context, req *rpc.Request) (*rpc.OrderPreviewResult, error) {
@@ -660,17 +646,10 @@ func previewIBKRStrategyContract(draft rpc.OrderDraft) *ibkrlib.Contract {
 			exchange = "SMART"
 		}
 		contract.ComboLegs = append(contract.ComboLegs, ibkrlib.ComboLeg{
-			ConID: leg.Contract.ConID, Ratio: absOrderRatio(leg.Ratio), Action: action, Exchange: exchange,
+			ConID: leg.Contract.ConID, Ratio: orderbook.AbsOrderRatio(leg.Ratio), Action: action, Exchange: exchange,
 		})
 	}
 	return contract
-}
-
-func absOrderRatio(value int) int {
-	if value < 0 {
-		return -value
-	}
-	return value
 }
 
 func previewIBKROrder(draft rpc.OrderDraft) *ibkrlib.RawOrder {
@@ -949,7 +928,7 @@ func previewTrailSpec(action, orderType string, raw *rpc.OrderTrailSpec, contrac
 	if raw == nil {
 		return nil, errBadRequest("TRAIL order preview requires trail fields")
 	}
-	out := cloneTrailSpec(raw)
+	out := orderbook.CloneTrailSpec(raw)
 	// The current stop is the broker's to report on a read row; a request
 	// that echoes one back sends only its own terms.
 	out.StopPrice, out.StopPriceAt, out.StopPriceSource = 0, time.Time{}, ""
@@ -1627,23 +1606,6 @@ func trailingStopInitialPriceForContract(action string, reference, trailAbs floa
 	return roundStopPriceForContract(action, max(reference-trailAbs, 0.0001), contract)
 }
 
-func contractMultiplier(contract rpc.ContractParams) int {
-	switch strings.ToUpper(strings.TrimSpace(contract.SecType)) {
-	case "STK", "ETF":
-		return 1
-	case "OPT":
-		if contract.Multiplier > 0 {
-			return contract.Multiplier
-		}
-		return 100
-	default:
-		if contract.Multiplier > 0 {
-			return contract.Multiplier
-		}
-		return 1
-	}
-}
-
 func classifyPositionEffect(before, after float64) string {
 	switch {
 	case before == 0 && after > 0:
@@ -1756,7 +1718,7 @@ func previewWhatIfWarnings(whatIf rpc.OrderWhatIfResult) []rpc.DataWarning {
 }
 
 func previewOrderRef(now time.Time) string {
-	tokenID, err := randomTokenID()
+	tokenID, err := stateio.RandomTokenID()
 	if err != nil {
 		return "canary-" + now.UTC().Format("20060102-150405")
 	}
@@ -1797,7 +1759,7 @@ func replaceTargetFromView(view rpc.OrderView) orderPreviewReplaceTarget {
 		Filled:          view.Filled,
 		Remaining:       view.Remaining,
 		LimitPrice:      view.LimitPrice,
-		Trail:           cloneTrailSpec(view.Trail),
+		Trail:           orderbook.CloneTrailSpec(view.Trail),
 		OutsideRTH:      view.OutsideRTH,
 	}
 }

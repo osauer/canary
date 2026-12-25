@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -29,7 +30,7 @@ func TestExitInventoryCountsComboLegRatios(t *testing.T) {
 	for i := range group.Legs {
 		group.Legs[i].Contract.Right = "P"
 	}
-	err := journal.Append(orderJournalEvent{Type: orderJournalEventSendAttempted, At: asOf.Add(time.Second),
+	err := journal.Append(orderbook.OrderJournalEvent{Type: orderbook.OrderJournalEventSendAttempted, At: asOf.Add(time.Second),
 		OrderRef: "synthetic-ratio-close", ReservedOrderID: 301, ClientID: 31,
 		Account: deltaTestScope.Account, Mode: deltaTestScope.Mode, Endpoint: "127.0.0.1:7497", Symbol: "SYNB", SecType: "BAG",
 		Action: rpc.OrderActionSell, Quantity: 3, Status: "Submitted", StrategyGroup: group})

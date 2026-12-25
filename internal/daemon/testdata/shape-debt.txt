@@ -39,6 +39,10 @@ marketevents -> pkg/ibkr 1
 marketevents -> regimecore 1
 marketevents -> stateio 1
 markettape -> corestore 1
+orderbook -> briefview 1
+orderbook -> corestore 1
+orderbook -> pkg/ibkr 1
+orderbook -> stateio 1
 policyfiles -> bookdelta 1
 policyfiles -> briefview 1
 policyfiles -> pkg/ibkr 1
@@ -122,18 +126,14 @@ opportunity_engine.go 449
 opportunity_policy_manager.go 173
 option_exit_evidence.go 432
 option_exit_units.go 374
-order_journal.go 630
 order_lifecycle.go 302
 order_place_trading.go 164
-order_preview.go 1255
-order_read_incremental.go 198
-order_read_model.go 455
-order_read_model_fold.go 842
-order_read_model_status.go 442
+order_preview.go 1222
+order_read_model.go 398
 order_risk_authority.go 390
 order_staging_store.go 186
 order_uncovered_short.go 156
-order_write_helpers.go 242
+order_write_helpers.go 218
 owner_exit_plan.go 293
 platform_settings.go 892
 portfolio_plan.go 220
@@ -149,7 +149,7 @@ proposal_opportunity_store.go 523
 proposal_outcomes.go 360
 proposal_queue.go 567
 proposal_queue_executor.go 160
-proposal_safety_clone.go 461
+proposal_safety_clone.go 451
 proposal_same_contract.go 313
 proposal_snapshot_state.go 374
 proposal_stop_risk.go 241
@@ -183,7 +183,6 @@ setup_profiles.go 231
 snapshot.go 175
 status_quality.go 621
 stock_add.go 339
-stock_entry_stop_lifecycle.go 169
 strategy_add.go 312
 strategy_orders.go 259
 strategy_target.go 267
@@ -373,7 +372,7 @@ subs.go 1
 [surface]
 
 [total]
-lines that need nothing of Server 62963
+lines that need nothing of Server 60369
 methods of Server and functions that take it 1426
 
 [lock]
@@ -381,8 +380,8 @@ Server.mu -> gatewayAppWatch.mu 1
 accountIntradayAuthority.mu -> corestore.Store.healthMu 1
 accountIntradayAuthority.mu -> corestore.Store.writeMu 1
 alertRuntime.alertEvidenceMu -> corestore.Store.healthMu 1
-alertRuntime.alertEvidenceMu -> orderJournalStore.evidenceMu 1
-alertRuntime.alertEvidenceMu -> orderJournalStore.mu 1
+alertRuntime.alertEvidenceMu -> orderbook.OrderJournalStore.evidenceMu 1
+alertRuntime.alertEvidenceMu -> orderbook.OrderJournalStore.mu 1
 alertshadow.EpisodeRegistry.mu -> corestore.Store.healthMu 1
 alertshadow.EpisodeRegistry.mu -> corestore.Store.writeMu 1
 automaticSubmissionStore.mu -> corestore.Store.healthMu 1
@@ -436,14 +435,14 @@ brokerWriteRuntime.brokerWriteMu -> opportunityEngine.mu 1
 brokerWriteRuntime.brokerWriteMu -> opportunityPolicyManager.mu 1
 brokerWriteRuntime.brokerWriteMu -> opportunityStore.mu 1
 brokerWriteRuntime.brokerWriteMu -> optionStockQuoteCache.mu 1
-brokerWriteRuntime.brokerWriteMu -> orderJournalStore.evidenceMu 1
-brokerWriteRuntime.brokerWriteMu -> orderJournalStore.historyMu 1
-brokerWriteRuntime.brokerWriteMu -> orderJournalStore.mu 1
 brokerWriteRuntime.brokerWriteMu -> orderLimitsNLVState.mu 1
-brokerWriteRuntime.brokerWriteMu -> orderReadCache.mu 1
 brokerWriteRuntime.brokerWriteMu -> orderRuntime.strategyLineageMu 1
 brokerWriteRuntime.brokerWriteMu -> orderStagingStore.mu 1
 brokerWriteRuntime.brokerWriteMu -> orderTokenSigner.mu 1
+brokerWriteRuntime.brokerWriteMu -> orderbook.OrderJournalStore.evidenceMu 1
+brokerWriteRuntime.brokerWriteMu -> orderbook.OrderJournalStore.historyMu 1
+brokerWriteRuntime.brokerWriteMu -> orderbook.OrderJournalStore.mu 1
+brokerWriteRuntime.brokerWriteMu -> orderbook.OrderReadCache.mu 1
 brokerWriteRuntime.brokerWriteMu -> platformSettingsStore.mu 1
 brokerWriteRuntime.brokerWriteMu -> policyRuntime.configIssuesMu 1
 brokerWriteRuntime.brokerWriteMu -> proposalEngine.mu 1
@@ -480,11 +479,11 @@ brokerWriteRuntime.deskAuthorityMu -> corestore.Store.writeMu 1
 brokerWriteRuntime.deskAuthorityMu -> gatewayAppWatch.mu 1
 brokerWriteRuntime.deskAuthorityMu -> mandateEpisodeClock.mu 1
 brokerWriteRuntime.deskAuthorityMu -> mandateVerdictCache.mu 1
-brokerWriteRuntime.deskAuthorityMu -> orderJournalStore.historyMu 1
-brokerWriteRuntime.deskAuthorityMu -> orderJournalStore.mu 1
 brokerWriteRuntime.deskAuthorityMu -> orderLimitsNLVState.mu 1
-brokerWriteRuntime.deskAuthorityMu -> orderReadCache.mu 1
 brokerWriteRuntime.deskAuthorityMu -> orderStagingStore.mu 1
+brokerWriteRuntime.deskAuthorityMu -> orderbook.OrderJournalStore.historyMu 1
+brokerWriteRuntime.deskAuthorityMu -> orderbook.OrderJournalStore.mu 1
+brokerWriteRuntime.deskAuthorityMu -> orderbook.OrderReadCache.mu 1
 brokerWriteRuntime.deskAuthorityMu -> platformSettingsStore.mu 1
 brokerWriteRuntime.deskAuthorityMu -> policyRuntime.configIssuesMu 1
 brokerWriteRuntime.deskAuthorityMu -> proposalEngine.mu 1
@@ -522,11 +521,11 @@ cashPolicyBookCache.mu -> gatewayRuntime.reviewedTerminalMu 1
 cashPolicyBookCache.mu -> mandateVerdictCache.mu 1
 cashPolicyBookCache.mu -> opendLineBudget.mu 1
 cashPolicyBookCache.mu -> optionStockQuoteCache.mu 1
-cashPolicyBookCache.mu -> orderJournalStore.historyMu 1
-cashPolicyBookCache.mu -> orderJournalStore.mu 1
 cashPolicyBookCache.mu -> orderLimitsNLVState.mu 1
-cashPolicyBookCache.mu -> orderReadCache.mu 1
 cashPolicyBookCache.mu -> orderRuntime.strategyLineageMu 1
+cashPolicyBookCache.mu -> orderbook.OrderJournalStore.historyMu 1
+cashPolicyBookCache.mu -> orderbook.OrderJournalStore.mu 1
+cashPolicyBookCache.mu -> orderbook.OrderReadCache.mu 1
 cashPolicyBookCache.mu -> platformSettingsStore.mu 1
 cashPolicyBookCache.mu -> policyRuntime.configIssuesMu 1
 cashPolicyBookCache.mu -> proposalEngine.mu 1
@@ -605,19 +604,19 @@ nudgeStateStore.mu -> corestore.Store.healthMu 1
 nudgeStateStore.mu -> corestore.Store.writeMu 1
 opportunityStore.mu -> corestore.Store.healthMu 1
 opportunityStore.mu -> corestore.Store.writeMu 1
-orderJournalStore.evidenceMu -> corestore.Store.healthMu 1
-orderJournalStore.evidenceMu -> corestore.Store.writeMu 1
-orderJournalStore.evidenceMu -> orderJournalStore.mu 1
-orderJournalStore.historyMu -> corestore.Store.healthMu 1
-orderReadCache.mu -> corestore.Store.healthMu 1
-orderReadCache.mu -> orderJournalStore.historyMu 1
-orderReadCache.mu -> orderJournalStore.mu 1
 orderRuntime.orderLifecycleHandlersMu -> Server.mu 1
 orderRuntime.strategyLineageMu -> corestore.Store.healthMu 1
-orderRuntime.strategyLineageMu -> orderJournalStore.historyMu 1
-orderRuntime.strategyLineageMu -> orderJournalStore.mu 1
+orderRuntime.strategyLineageMu -> orderbook.OrderJournalStore.historyMu 1
+orderRuntime.strategyLineageMu -> orderbook.OrderJournalStore.mu 1
 orderStagingStore.mu -> corestore.Store.healthMu 1
 orderStagingStore.mu -> corestore.Store.writeMu 1
+orderbook.OrderJournalStore.evidenceMu -> corestore.Store.healthMu 1
+orderbook.OrderJournalStore.evidenceMu -> corestore.Store.writeMu 1
+orderbook.OrderJournalStore.evidenceMu -> orderbook.OrderJournalStore.mu 1
+orderbook.OrderJournalStore.historyMu -> corestore.Store.healthMu 1
+orderbook.OrderReadCache.mu -> corestore.Store.healthMu 1
+orderbook.OrderReadCache.mu -> orderbook.OrderJournalStore.historyMu 1
+orderbook.OrderReadCache.mu -> orderbook.OrderJournalStore.mu 1
 platformSettingsStore.mu -> corestore.Store.healthMu 1
 platformSettingsStore.mu -> corestore.Store.writeMu 1
 platformSettingsStore.mu -> protectionPolicyManager.mu 1
@@ -681,10 +680,10 @@ storageRuntime.holdingLocksMu -> gatewayAppWatch.mu 1
 storageRuntime.holdingLocksMu -> gatewayRuntime.reviewedTerminalMu 1
 storageRuntime.holdingLocksMu -> opendLineBudget.mu 1
 storageRuntime.holdingLocksMu -> optionStockQuoteCache.mu 1
-storageRuntime.holdingLocksMu -> orderJournalStore.historyMu 1
-storageRuntime.holdingLocksMu -> orderJournalStore.mu 1
-storageRuntime.holdingLocksMu -> orderReadCache.mu 1
 storageRuntime.holdingLocksMu -> orderRuntime.strategyLineageMu 1
+storageRuntime.holdingLocksMu -> orderbook.OrderJournalStore.historyMu 1
+storageRuntime.holdingLocksMu -> orderbook.OrderJournalStore.mu 1
+storageRuntime.holdingLocksMu -> orderbook.OrderReadCache.mu 1
 storageRuntime.holdingLocksMu -> protectionPolicyManager.mu 1
 storageRuntime.holdingLocksMu -> ttlMap.mu 1
 storageRuntime.watchlistMu -> corestore.Store.healthMu 1
@@ -693,9 +692,9 @@ stressDecisionJournal.mu -> corestore.Store.healthMu 1
 stressDecisionJournal.mu -> corestore.Store.writeMu 1
 
 [accepted]
-misplaced: server_state.go 700 # the fields of Server in named groups; they are Server
-misplaced: server_test_seams.go 180 # the one place that holds every test hook of Server
 global: canonicalSchemaManifests in corestore/schema.go 1 # a memo of a pure function of the migration plan
 global: regimeTreasuryHTTPClient in regimecore/sources.go 1 # only a test replaces it, through testseams.go
 global: testFastSync in corestore/store.go 1 # only a test binary can set it
 global: treasuryBillRatesXMLURL in regimecore/sources.go 1 # only a test replaces it, through testseams.go
+misplaced: server_state.go 700 # the fields of Server in named groups; they are Server
+misplaced: server_test_seams.go 180 # the one place that holds every test hook of Server

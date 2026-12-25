@@ -50,7 +50,7 @@ Every local mode ships in the one `canary` binary (`cmd/canary`).
 | `pkg/futu` | The clean-room client for Futu's OpenD gateway. It has no write method. | Send orders. |
 | `internal/broker` | Broker-neutral read interfaces: session, account, positions, quotes, bars, instruments. Adapters in `internal/broker/ibkr` and `internal/broker/opend`. | Import `internal/rpc`, hold state, or carry writes. |
 | `internal/daemon` | The runtime authority: broker connectors, source clients, views, schedulers, `daemon.db` (`corestore`), Flex ingestion, reconciliation, the order path. | Be bypassed by any other package for broker or state access. |
-| `internal/daemon/…` | Parts of the daemon with no connection of their own: `corestore` (`daemon.db`), `coreupgrade` (its schema upgrades), `stateio` (shared persistence and scope helpers), `regimecore` (regime scoring and its caches), `riskcapital` (capital facts and the drawdown latch), `policyfiles` (the policy files: types, parsing, templates, migration, the effective view and the plausibility check), `bookdelta` (a held line's base dollar delta and the delta-reducing exit rule), `alertshadow` (alert episodes), `earnings` (earnings dates), `gammazero` (the zero-gamma compute, its schedule and its served results), `gammastore` (zero-gamma storage and settlement arithmetic), `ibkrpoll` (budgeted reads of the connector's market-data cache), `lendingmarket` (one stock's row of market context for the lending screens), `marketevents` (borrow availability and fees, the threshold list and trading halts), `markettape` (the session archive), `shortinterest` (FINRA's short-interest publication), `briefview` (the brief's prose). | Import `internal/daemon`. The daemon calls them directly; there is no forwarding layer. The CLI calls `policyfiles` too, so it can read, write and check the files without a daemon. |
+| `internal/daemon/…` | The parts of the daemon, listed [below](#parts-of-the-daemon). None opens a connection of its own. | Import `internal/daemon`, or send an order. The daemon calls them directly; there is no forwarding layer. The CLI calls `policyfiles` too, so it can read, write and check the files without a daemon. |
 | `internal/rpc` | Method names and typed request and response structs shared by daemon, CLI, app and MCP. Add a field here first, render it second. | Perform I/O. |
 | `internal/risk` | Pure evaluation: thresholds, fingerprints, option math, the trading rulebook, the risk policy and its `[order_limits]`. | Perform I/O or hold broker state. |
 | `internal/regime`, `internal/stress`, `internal/edge`, `internal/mandate`, `internal/core`, `internal/register`, `internal/strategy`, `internal/setups`, `internal/scorecard`, `internal/financing`, `internal/regimerows` | Pure cores: regime lifecycle and cluster voting, portfolio stress, Edge replay, the mandate's risk budget, strategy arithmetic and register, option-strategy grouping, entry setups, decision scoring, lending projections, regime row presentation. | Perform I/O. Only the daemon evaluates a verdict; every reader fetches it, and a test fails when a reader calls an evaluation function. |
@@ -61,6 +61,33 @@ Every local mode ships in the one `canary` binary (`cmd/canary`).
 | `cloudflare/remote-relay` | A Worker and Durable Object that forward framed HTTP and SSE. | Hold device grants, sessions, daemon access or broker credentials. |
 | `internal/config`, `internal/dial`, `internal/discover`, `internal/update`, `internal/procinfo`, `internal/feedback`, `internal/redact`, `internal/publichttp`, `internal/loglevel`, `internal/logrotate`, `internal/logepisode`, `internal/xdgcache`, `internal/productidentity` | Support: operator TOML, the socket client, autostart and the daemon's instance lock, gateway discovery, self-update, process identity, the diagnostics report, the one text redactor, anonymous identity toward public sources, logging, file primitives, product naming. | Hold broker or runtime state. |
 | `pkg/canary`, `pkg/canaryrpc`, `pkg/canarytest` | The public Go client (`github.com/osauer/canary/v5/pkg/canary`): the tool catalogue plus the methods a desk console uses to act through the daemon; `canaryrpc` holds the wire types it shares with the daemon; `canarytest` serves them on a temporary socket for a client's tests. | Evaluate policy. The daemon checks every request against its own gates. |
+
+### Parts of the daemon
+
+Each is a package under `internal/daemon` with one job. The
+[shape rules](https://github.com/osauer/canary/blob/main/internal-docs/guides/daemon-shape.md)
+say what belongs in a part and what stays in the daemon itself.
+
+| Part | Job |
+|---|---|
+| `alertshadow` | Alert episodes. |
+| `bookdelta` | A held line's base dollar delta and the delta-reducing exit rule. |
+| `briefview` | The brief's prose. |
+| `corestore` | The store, `daemon.db`: schema, transactions, backup and recovery. |
+| `coreupgrade` | The schema upgrades of `daemon.db`. |
+| `earnings` | Earnings dates. |
+| `gammastore` | Zero-gamma storage and settlement arithmetic. |
+| `gammazero` | The zero-gamma compute, its schedule and its served results. |
+| `ibkrpoll` | Budgeted reads of the connector's market-data cache. |
+| `lendingmarket` | One stock's row of market context for the lending screens. |
+| `marketevents` | Borrow availability and fees, the threshold list and trading halts. |
+| `markettape` | The session archive. |
+| `orderbook` | The record of orders: the journal of what was ordered and the fold that says what became of it. |
+| `policyfiles` | The policy files: types, parsing, templates, migration, the effective view and the plausibility check. |
+| `regimecore` | Regime scoring and its caches. |
+| `riskcapital` | Capital facts and the drawdown latch. |
+| `shortinterest` | FINRA's short-interest publication. |
+| `stateio` | Shared persistence and scope helpers. |
 
 Three test tools sit beside the product binary and ship in no release:
 `cmd/canary-sim` (the real daemon against the TWS simulator in

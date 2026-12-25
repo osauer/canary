@@ -14,6 +14,8 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -221,11 +223,11 @@ func (s *Server) cancelOrderForAction(ctx context.Context, p rpc.OrderCancelPara
 	}
 
 	now := s.orderNow()
-	attemptID, err := randomTokenID()
+	attemptID, err := stateio.RandomTokenID()
 	if err != nil {
 		return nil, fmt.Errorf("prepare broker cancel attempt: %w", err)
 	}
-	cancelEvent := orderJournalEventFromView(view, orderJournalEventCancelRequested, now)
+	cancelEvent := orderbook.OrderJournalEventFromView(view, orderbook.OrderJournalEventCancelRequested, now)
 	cancelEvent.AttemptID = attemptID
 	cancelEvent.ActionKind = action
 	// The cancel attempt must not regress the ORDER's transmit state: an
@@ -239,7 +241,7 @@ func (s *Server) cancelOrderForAction(ctx context.Context, p rpc.OrderCancelPara
 	if err := s.requireBrokerWriteTransactionCurrent(binding); err != nil {
 		return nil, err
 	}
-	if err := s.orders.orderJournal.StagePreTransmit("", "", 0, view.ReservedOrderID, action, coreOrderOrigin(p.Origin), []orderJournalEvent{cancelEvent}); err != nil {
+	if err := s.orders.orderJournal.StagePreTransmit("", "", 0, view.ReservedOrderID, action, orderbook.CoreOrderOrigin(p.Origin), []orderbook.OrderJournalEvent{cancelEvent}); err != nil {
 		return nil, fmt.Errorf("%w: append cancel journal: %v", ErrTradingDisabled, err)
 	}
 	// The cancel's journal events are keyed to the order's own route (the
@@ -257,7 +259,7 @@ func (s *Server) cancelOrderForAction(ctx context.Context, p rpc.OrderCancelPara
 	if err := s.appendOrderSendCompleted(orderDraftFromView(view), journalStatus, view.PreviewTokenID, view.ReservedOrderID, attemptID, action); err != nil {
 		return nil, fmt.Errorf("%s order cancel outcome: %w", auth.Route, ibkrlib.WithSendDisposition(err, ibkrlib.SendDispositionMayHaveWritten))
 	}
-	view.LastEvent = orderJournalEventCancelRequested
+	view.LastEvent = orderbook.OrderJournalEventCancelRequested
 	view.LifecycleStatus = rpc.OrderLifecyclePendingCancel
 	view.Open = true
 	view.ModifyEligible = false
@@ -396,7 +398,7 @@ func (s *Server) verifyPreviewTokenForModify(token string, view rpc.OrderView) (
 }
 
 func validateModifyPreviewTarget(target orderPreviewReplaceTarget, view rpc.OrderView) error {
-	if !stockEntryLinksEqual(target.EntryLink, view.EntryLink) || target.FixedStopPrice != view.FixedStopPrice || target.TriggerMethod != view.TriggerMethod {
+	if !orderbook.StockEntryLinksEqual(target.EntryLink, view.EntryLink) || target.FixedStopPrice != view.FixedStopPrice || target.TriggerMethod != view.TriggerMethod {
 		return fmt.Errorf("modify preview target protection terms changed")
 	}
 	if target.ReservedOrderID <= 0 {
@@ -491,7 +493,7 @@ func paperGateFromStatus(status rpc.TradingStatus) ibkrlib.PaperOrderGate {
 	}
 }
 
-func orderJournalEventForDraft(draft rpc.OrderDraft, eventType string, status rpc.TradingStatus, tokenID string, orderID int, at time.Time) orderJournalEvent {
+func orderJournalEventForDraft(draft rpc.OrderDraft, eventType string, status rpc.TradingStatus, tokenID string, orderID int, at time.Time) orderbook.OrderJournalEvent {
 	ev := orderJournalHeaderForDraft(draft, eventType, status, tokenID, at)
 	ev.ReservedOrderID = orderID
 	ev.AttachedStop = draft.AttachedStop
@@ -507,14 +509,14 @@ func (s *Server) appendOrderSendError(draft rpc.OrderDraft, status rpc.TradingSt
 	if s == nil || s.orders.orderJournal == nil {
 		return fmt.Errorf("order journal is unavailable after broker send error")
 	}
-	ev := orderJournalEventForDraft(draft, orderJournalEventSendError, status, tokenID, orderID, s.orderNow())
+	ev := orderJournalEventForDraft(draft, orderbook.OrderJournalEventSendError, status, tokenID, orderID, s.orderNow())
 	ev.AttemptID = attemptID
 	ev.ActionKind = action
 	ev.SendDisposition = ibkrlib.SendDispositionOf(sendErr)
 	if ev.SendDisposition == ibkrlib.SendDispositionDefinitelyUnsent {
 		ev.SendState = ""
 	} else {
-		ev.SendState = orderSendStateUncertainSend
+		ev.SendState = orderbook.OrderSendStateUncertainSend
 	}
 	ev.Message = fmt.Sprintf("broker send returned error (%s): %v", ev.SendDisposition, sendErr)
 	if err := s.orders.orderJournal.Append(ev); err != nil {
@@ -529,11 +531,11 @@ func (s *Server) appendOrderSendCompleted(draft rpc.OrderDraft, status rpc.Tradi
 	if s == nil || s.orders.orderJournal == nil {
 		return fmt.Errorf("order journal is unavailable after broker send return")
 	}
-	ev := orderJournalEventForDraft(draft, orderJournalEventSendCompleted, status, tokenID, orderID, s.orderNow())
+	ev := orderJournalEventForDraft(draft, orderbook.OrderJournalEventSendCompleted, status, tokenID, orderID, s.orderNow())
 	ev.AttemptID = attemptID
 	ev.ActionKind = action
-	ev.SendState = orderSendStateSendAttempted
-	ev.Message = orderSendAwaitingBrokerMessage
+	ev.SendState = orderbook.OrderSendStateSendAttempted
+	ev.Message = orderbook.OrderSendAwaitingBrokerMessage
 	if err := s.orders.orderJournal.Append(ev); err != nil {
 		s.warnf("append order send completion: %v", err)
 		s.markOrderLifecyclePersistenceUncertain()
@@ -563,7 +565,7 @@ func orderDraftFromView(view rpc.OrderView) rpc.OrderDraft {
 		Quantity:      int(view.Quantity),
 		OrderType:     view.OrderType,
 		LimitPrice:    view.LimitPrice,
-		Trail:         cloneTrailSpec(view.Trail),
+		Trail:         orderbook.CloneTrailSpec(view.Trail),
 		TriggerMethod: view.TriggerMethod,
 		TIF:           view.TIF,
 		OutsideRTH:    view.OutsideRTH,

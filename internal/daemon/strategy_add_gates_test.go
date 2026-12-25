@@ -7,6 +7,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	brokerlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -19,7 +20,7 @@ func journalWorkingStrategyOrder(t *testing.T, s *Server, draft rpc.OrderDraft, 
 	draft.OrderRef = ref
 	scope := s.currentBrokerStateScope()
 	ev := strategyPreviewJournalEvent(draft, rpc.TradingStatus{Account: scope.Account, Mode: scope.Mode, ClientID: 31, Endpoint: "127.0.0.1:4002"}, ref+"-token", s.orderNow(), rpc.OrderWhatIfResult{})
-	ev.Type, ev.ReservedOrderID = orderJournalEventSendAttempted, id
+	ev.Type, ev.ReservedOrderID = orderbook.OrderJournalEventSendAttempted, id
 	ev.Remaining, ev.Status = float64(draft.Quantity), "Submitted"
 	if err := s.orders.orderJournal.Append(ev); err != nil {
 		t.Fatal(err)

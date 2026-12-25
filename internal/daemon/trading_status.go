@@ -12,6 +12,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/discover"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -532,16 +533,16 @@ func accountModeForStatus(port int, account string) string {
 	}
 }
 
-func (s *Server) orderJournalSummary() (orderJournalSummary, error) {
+func (s *Server) orderJournalSummary() (orderbook.OrderJournalSummary, error) {
 	if s == nil || s.orders.orderJournal == nil {
-		return orderJournalSummary{}, fmt.Errorf("order journal is not configured")
+		return orderbook.OrderJournalSummary{}, fmt.Errorf("order journal is not configured")
 	}
 	views, lastEvent, err := s.orderHealthSnapshot()
 	if err != nil {
-		return orderJournalSummary{}, err
+		return orderbook.OrderJournalSummary{}, err
 	}
 	scope := s.currentBrokerStateScope()
-	summary := orderJournalSummary{LastEvent: lastEvent}
+	summary := orderbook.OrderJournalSummary{LastEvent: lastEvent}
 	for _, view := range views {
 		if view.Open && orderViewMatchesBrokerScope(view, scope) {
 			summary.OpenOrders++

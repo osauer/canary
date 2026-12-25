@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/rpc"
 	positionstrategy "github.com/osauer/canary/v5/internal/strategy"
 )
@@ -22,7 +23,7 @@ func strategyLineTestBook(t *testing.T, longs float64) (*Server, *rpc.PositionsR
 	open.StrategyGroup.StrategyID = positionstrategy.StrategyID("SYND", 7101, 7102)
 	srv := &Server{
 		orders: orderRuntime{
-			orderJournal:          &orderJournalStore{},
+			orderJournal:          &orderbook.OrderJournalStore{},
 			strategyLineageLoaded: true,
 			strategyLineage:       map[string]rpc.StrategyOrderDraft{open.StrategyGroup.StrategyID: *open.StrategyGroup},
 		},

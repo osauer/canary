@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -84,7 +85,7 @@ func reopenPreparedRig(t *testing.T, rig *automaticTestRig) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = reopened.Close() })
-	journal := newOrderJournalStore(path)
+	journal := orderbook.NewOrderJournalStore(path)
 	if err := journal.UseCoreStore(reopened); err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +211,7 @@ func TestPreparedProposalRefusalsNeverCreateAnotherPreview(t *testing.T) {
 			case "portfolio":
 				rig.server.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(20, -20, rpc.OrderPositionEffectFlip)
 			case "duplicate":
-				ev := orderJournalEventForDraft(p.Preview.Draft, orderJournalEventBrokerAcknowledged, rig.server.currentTradingStatus(), "other-preview", 7001, rig.now)
+				ev := orderJournalEventForDraft(p.Preview.Draft, orderbook.OrderJournalEventBrokerAcknowledged, rig.server.currentTradingStatus(), "other-preview", 7001, rig.now)
 				ev.OrderRef, ev.Status, ev.Remaining = "synthetic-competing-protection", "Submitted", float64(p.Preview.Draft.Quantity)
 				if err := rig.server.orders.orderJournal.Append(ev); err != nil {
 					t.Fatal(err)

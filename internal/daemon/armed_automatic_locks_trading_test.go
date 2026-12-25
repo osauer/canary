@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -60,13 +61,13 @@ func TestArmedAutomaticLockFullPositionShrinkReachesBroker(t *testing.T) {
 				t.Fatalf("initial stop not sent: %+v", rig.queued(q.Queue.Terms.QueueID))
 			}
 			rec := rig.queued(q.Queue.Terms.QueueID)
-			var ack orderJournalEvent
+			var ack orderbook.OrderJournalEvent
 			for _, event := range journalEventsForToken(t, rig.server, rec.PreviewTokenID) {
-				if event.Type == orderJournalEventSendAttempted {
+				if event.Type == orderbook.OrderJournalEventSendAttempted {
 					ack = event
 				}
 			}
-			ack.Type, ack.SendState, ack.Status = orderJournalEventBrokerAcknowledged, orderSendStateBrokerAcknowledged, "Submitted"
+			ack.Type, ack.SendState, ack.Status = orderbook.OrderJournalEventBrokerAcknowledged, orderbook.OrderSendStateBrokerAcknowledged, "Submitted"
 			ack.Remaining, ack.Filled, ack.At = 100-tc.filled, tc.filled, rig.now
 			if err := rig.server.orders.orderJournal.Append(ack); err != nil {
 				t.Fatal(err)
@@ -103,7 +104,7 @@ func TestArmedAutomaticLockFullPositionShrinkReachesBroker(t *testing.T) {
 			if got.OrderID != original.OrderID || got.OrderRef != original.OrderRef || got.TotalQty != int(tc.position+tc.filled) || got.TrailStopPrice != ratchet || got.TrailingPercent != original.TrailingPercent || got.AuxPrice != original.AuxPrice {
 				t.Fatalf("safety shrink changed stop identity, fill accounting or ratchet: %+v", got)
 			}
-			if event, ok := stopGuardJournalOrigin(t, rig.server, orderJournalEventModifyRequested); !ok || event.OrderRef != original.OrderRef || event.ReservedOrderID != original.OrderID || event.Origin != rpc.OrderOriginDaemonProtectiveGuard {
+			if event, ok := stopGuardJournalOrigin(t, rig.server, orderbook.OrderJournalEventModifyRequested); !ok || event.OrderRef != original.OrderRef || event.ReservedOrderID != original.OrderID || event.Origin != rpc.OrderOriginDaemonProtectiveGuard {
 				t.Fatalf("safety shrink was not journaled as an exact existing-order modification: %+v", event)
 			}
 		})

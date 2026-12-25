@@ -12,26 +12,27 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
-func exerciseReconcileFixture(t *testing.T) (*Server, rpc.ExerciseReconcileParams, orderJournalEvent) {
+func exerciseReconcileFixture(t *testing.T) (*Server, rpc.ExerciseReconcileParams, orderbook.OrderJournalEvent) {
 	t.Helper()
 	return exerciseReconcileFixtureGenerated(t, time.Hour)
 }
 
 // exerciseReconcileFixtureGenerated stores the statement evidence with a
 // whenGenerated label at the given offset from the exercise attempt.
-func exerciseReconcileFixtureGenerated(t *testing.T, generatedOffset time.Duration) (*Server, rpc.ExerciseReconcileParams, orderJournalEvent) {
+func exerciseReconcileFixtureGenerated(t *testing.T, generatedOffset time.Duration) (*Server, rpc.ExerciseReconcileParams, orderbook.OrderJournalEvent) {
 	t.Helper()
 	s := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
 	s.cfg.Flex = config.Flex{Enabled: true, QueryID: "synthetic-query"}
 	at := time.Date(2026, 5, 28, 14, 0, 0, 0, time.UTC)
 	s.now = func() time.Time { return at.Add(time.Hour) }
-	e := orderJournalEvent{At: at, Type: orderJournalEventSendAttempted, Endpoint: "127.0.0.1:4002", ClientID: 31, ActionKind: corestore.ActionExercise, Action: rpc.OpportunityActionExercise, Account: "DU1234567", Mode: rpc.AccountModePaper, PreviewTokenID: "exercise-token", OrderRef: "exercise-request", AttemptID: "exercise-attempt", Symbol: "SYN", ConID: 101, Quantity: 1, ExerciseReservation: &exerciseReservation{Option: rpc.ContractParams{ConID: 101, Symbol: "SYN", SecType: "OPT", Multiplier: 100}, Underlying: rpc.ContractParams{ConID: 102, Symbol: "SYN", SecType: "STK"}, Quantity: 1, UnderlyingAction: rpc.OrderActionSell, UnderlyingBefore: 100, UnderlyingAfter: 0, OptionBefore: 1, PortfolioGeneration: 1}}
+	e := orderbook.OrderJournalEvent{At: at, Type: orderbook.OrderJournalEventSendAttempted, Endpoint: "127.0.0.1:4002", ClientID: 31, ActionKind: corestore.ActionExercise, Action: rpc.OpportunityActionExercise, Account: "DU1234567", Mode: rpc.AccountModePaper, PreviewTokenID: "exercise-token", OrderRef: "exercise-request", AttemptID: "exercise-attempt", Symbol: "SYN", ConID: 101, Quantity: 1, ExerciseReservation: &orderbook.ExerciseReservation{Option: rpc.ContractParams{ConID: 101, Symbol: "SYN", SecType: "OPT", Multiplier: 100}, Underlying: rpc.ContractParams{ConID: 102, Symbol: "SYN", SecType: "STK"}, Quantity: 1, UnderlyingAction: rpc.OrderActionSell, UnderlyingBefore: 100, UnderlyingAfter: 0, OptionBefore: 1, PortfolioGeneration: 1}}
 	if err := s.orders.orderJournal.Append(e); err != nil {
 		t.Fatal(err)
 	}

@@ -66,7 +66,7 @@ func (s *Server) handleDeskOverridePrepare(_ context.Context, req *rpc.Request) 
 	if !brokerScopeConcrete(scope) {
 		return rpc.DeskOverridePrepared{}, errBadRequest("an override needs one selected broker account")
 	}
-	id, err := randomTokenID()
+	id, err := stateio.RandomTokenID()
 	if err != nil {
 		return rpc.DeskOverridePrepared{}, err
 	}

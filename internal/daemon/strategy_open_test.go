@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -304,7 +305,7 @@ func TestOpenedSpreadIsGroupedBesideOtherOptions(t *testing.T) {
 	open.StrategyGroup.StrategyID = positionstrategy.StrategyID("SYNA", 465, 500)
 	srv := &Server{
 		orders: orderRuntime{
-			orderJournal:          &orderJournalStore{},
+			orderJournal:          &orderbook.OrderJournalStore{},
 			strategyLineageLoaded: true,
 			strategyLineage:       map[string]rpc.StrategyOrderDraft{open.StrategyGroup.StrategyID: *open.StrategyGroup},
 		},
@@ -356,20 +357,21 @@ func TestOpenedSpreadIsGroupedBesideOtherOptions(t *testing.T) {
 // order: a sold combination sells the legs the broker states as bought.
 func TestBrokerOrderCombinationSides(t *testing.T) {
 	legs := []ibkr.ComboLeg{{ConID: 11, Ratio: 1, Action: "BUY", Exchange: "SMART"}, {ConID: 12, Ratio: 1, Action: "SELL", Exchange: "SMART"}}
-	sold := brokerOrderCombination(ibkr.OrderLifecycleEvent{SecType: "BAG", Action: "SELL", ComboLegs: legs})
+	sold := orderbook.BrokerOrderCombination(ibkr.OrderLifecycleEvent{SecType: "BAG", Action: "SELL", ComboLegs: legs})
 	if sold == nil || sold.Source != rpc.OrderCombinationBroker || len(sold.Legs) != 2 || sold.Legs[0].Action != "SELL" || sold.Legs[1].Action != "BUY" || sold.Legs[0].ConID != 11 {
 		t.Fatalf("a sold combination: %+v", sold)
 	}
-	if bought := brokerOrderCombination(ibkr.OrderLifecycleEvent{SecType: "BAG", Action: "BUY", ComboLegs: legs}); bought.Legs[0].Action != "BUY" {
+	if bought := orderbook.BrokerOrderCombination(ibkr.OrderLifecycleEvent{SecType: "BAG", Action: "BUY", ComboLegs: legs}); bought.Legs[0].Action != "BUY" {
 		t.Fatalf("a bought combination: %+v", bought)
 	}
-	if brokerOrderCombination(ibkr.OrderLifecycleEvent{SecType: "OPT"}) != nil {
+	if orderbook.BrokerOrderCombination(ibkr.OrderLifecycleEvent{SecType: "OPT"}) != nil {
 		t.Fatal("a single option reads as a combination")
 	}
 	close := strategyOpenTestDraft("SYNC", 2, 1, addLeg{1, "C", 100, "", 1}, addLeg{2, "C", 110, "", -1})
 	close.StrategyGroup.Operation = rpc.StrategyOperationClose
 	close.StrategyGroup.Legs[0].Action, close.StrategyGroup.Legs[1].Action = "SELL", "BUY"
-	if c := orderCombinationFromGroup(close.StrategyGroup); c == nil || c.Strategy != "bull_call_spread" || c.Operation != "close" || c.Units != 2 || c.Legs[0].Action != "SELL" || c.Legs[0].Ratio != 1 {
+	sent := orderbook.OrderJournalEvent{Type: orderbook.OrderJournalEventSendAttempted, OrderRef: "close", StrategyGroup: close.StrategyGroup}
+	if c := orderbook.BuildOrderViews([]orderbook.OrderJournalEvent{sent})[0].Combination; c == nil || c.Strategy != "bull_call_spread" || c.Operation != "close" || c.Units != 2 || c.Legs[0].Action != "SELL" || c.Legs[0].Ratio != 1 {
 		t.Fatalf("a close of a bull call spread: %+v", c)
 	}
 }

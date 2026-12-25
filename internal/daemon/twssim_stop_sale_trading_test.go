@@ -8,6 +8,7 @@ package daemon
 import (
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/pkg/ibkr/twssim"
 )
@@ -36,7 +37,7 @@ func TestSimulatedTWSCloseBesideCanarysOwnStopLeavesTheStopWorking(t *testing.T)
 	if rerr != nil || !stop.Accepted || stop.OCAGroup == "" {
 		t.Fatalf("stop place: %+v %+v, want it accepted in its own group", rerr, stop)
 	}
-	d.waitStatus(stop.OrderRef, func(v rpc.OrderView) bool { return v.Open && v.SendState == orderSendStateBrokerAcknowledged })
+	d.waitStatus(stop.OrderRef, func(v rpc.OrderView) bool { return v.Open && v.SendState == orderbook.OrderSendStateBrokerAcknowledged })
 	if _, _, err := d.srv.brokerOpenOrderInventory(t.Context(), true); err != nil {
 		t.Fatalf("open orders: %v", err)
 	}
@@ -54,7 +55,7 @@ func TestSimulatedTWSCloseBesideCanarysOwnStopLeavesTheStopWorking(t *testing.T)
 	if sale.OCAGroup != stop.OCAGroup {
 		t.Fatalf("sale group %q, want the stop's %q", sale.OCAGroup, stop.OCAGroup)
 	}
-	d.waitStatus(sale.OrderRef, func(v rpc.OrderView) bool { return v.SendState == orderSendStateBrokerAcknowledged })
+	d.waitStatus(sale.OrderRef, func(v rpc.OrderView) bool { return v.SendState == orderbook.OrderSendStateBrokerAcknowledged })
 
 	sent := d.realPlaces()
 	if len(sent) != 2 {

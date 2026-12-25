@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -33,7 +34,7 @@ func strategyAddTestDraft(symbol, currency string, units, held int, limit float6
 		if expiry == "" {
 			expiry = "20270115"
 		}
-		action, quantity := rpc.OrderActionBuy, absOrderRatio(l.ratio)*units
+		action, quantity := rpc.OrderActionBuy, orderbook.AbsOrderRatio(l.ratio)*units
 		before := float64(l.ratio * held)
 		after := before + float64(quantity)
 		if l.ratio < 0 {

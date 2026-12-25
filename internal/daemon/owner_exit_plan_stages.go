@@ -287,7 +287,7 @@ func (e *proposalEngine) exitPlanTerms(ctx context.Context, r *exitPlanPrepareRu
 	plan := r.plan
 	reference, referenceAt := e.exitPlanReferencePrice(ctx, r.underlying, r.now)
 	policy, status := e.server.policies.protectionPolicies.Active()
-	planID, err := randomTokenID()
+	planID, err := stateio.RandomTokenID()
 	if err != nil {
 		return exitPlanSigned{}, nil, err
 	}

@@ -5,8 +5,10 @@ package stateio
 
 import (
 	"context"
+	"encoding/base64"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -102,5 +104,23 @@ func TestSaveAndLoadMarketDocument(t *testing.T) {
 	got, ok, err := LoadMarketState(store, DaemonStateScope, "stateio_test")
 	if err != nil || !ok || string(got) != string(payload) {
 		t.Fatalf("LoadMarketState=(%q, %v, %v)", string(got), ok, err)
+	}
+}
+
+// An ID that starts with a dash reads as a flag on a command line, so the
+// record it names could never be cancelled there. The odds are 1 in 64 an ID;
+// 4,096 draws miss it less than once in 10^27 runs.
+func TestRandomTokenIDNeverReadsAsAFlag(t *testing.T) {
+	for range 4096 {
+		id, err := RandomTokenID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.HasPrefix(id, "-") {
+			t.Fatalf("ID %q reads as a command-line flag", id)
+		}
+		if raw, err := base64.RawURLEncoding.DecodeString(id); err != nil || len(raw) != 16 {
+			t.Fatalf("ID %q is not a canonical 16-byte ID: %v", id, err)
+		}
 	}
 }

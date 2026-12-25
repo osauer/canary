@@ -12,6 +12,8 @@ import (
 	"strings"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -52,22 +54,22 @@ func (s *Server) submitOptionExercise(ctx context.Context, payload orderPreviewT
 	}
 	binding.reduceFillEvidence = &fillFrontier
 	now := s.orderNow()
-	attemptID, err := randomTokenID()
+	attemptID, err := stateio.RandomTokenID()
 	if err != nil {
 		return fmt.Errorf("prepare option exercise attempt: %w", err)
 	}
 	confirm := previewTokenConfirmedEvent(payload, 0, now, "exercise preview token confirmed for broker transmit")
-	attempt := orderJournalEventForDraft(payload.Draft, orderJournalEventSendAttempted, auth.Status, payload.TokenID, 0, now)
-	attempt.ExerciseReservation = &exerciseReservation{Option: opp.Contract, Underlying: opp.UnderlyingContract, Quantity: qty, UnderlyingAction: underlyingDraft.Action, UnderlyingBefore: binding.riskPosition.Before, UnderlyingAfter: binding.riskPosition.After, OptionBefore: opp.PositionQuantity, PortfolioGeneration: opp.PortfolioGeneration}
+	attempt := orderJournalEventForDraft(payload.Draft, orderbook.OrderJournalEventSendAttempted, auth.Status, payload.TokenID, 0, now)
+	attempt.ExerciseReservation = &orderbook.ExerciseReservation{Option: opp.Contract, Underlying: opp.UnderlyingContract, Quantity: qty, UnderlyingAction: underlyingDraft.Action, UnderlyingBefore: binding.riskPosition.Before, UnderlyingAfter: binding.riskPosition.After, OptionBefore: opp.PositionQuantity, PortfolioGeneration: opp.PortfolioGeneration}
 	attempt.AttemptID = attemptID
 	attempt.ActionKind = corestore.ActionExercise
-	attempt.SendState = orderSendStateSendAttempted
+	attempt.SendState = orderbook.OrderSendStateSendAttempted
 	attempt.Origin = normalizedWriteOrigin(origin)
 	attempt.Message = "option exercise broker transmit attempted"
 	if err := s.requireBrokerWriteTransactionCurrent(binding); err != nil {
 		return err
 	}
-	if err := s.orders.orderJournal.StagePreTransmit(payload.TokenID, payload.AuthorityEpoch, payload.SignerGeneration, 0, corestore.ActionExercise, coreOrderOrigin(origin), []orderJournalEvent{confirm, attempt}); err != nil {
+	if err := s.orders.orderJournal.StagePreTransmit(payload.TokenID, payload.AuthorityEpoch, payload.SignerGeneration, 0, corestore.ActionExercise, orderbook.CoreOrderOrigin(origin), []orderbook.OrderJournalEvent{confirm, attempt}); err != nil {
 		return fmt.Errorf("%w: stage option exercise: %w", ErrTradingDisabled, err)
 	}
 	req := ibkrlib.OptionExerciseRequest{

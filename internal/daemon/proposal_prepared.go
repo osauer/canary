@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
@@ -70,7 +71,7 @@ func (e *proposalEngine) preparationAuthority() (*corestore.Store, error) {
 	if e == nil || e.server == nil || e.server.coreStore == nil {
 		return nil, fmt.Errorf("prepared proposal authority is unavailable")
 	}
-	store, err := e.server.orders.orderJournal.coreStore()
+	store, err := e.server.orders.orderJournal.CoreStore()
 	if err != nil {
 		return nil, err
 	}
@@ -97,11 +98,11 @@ func (e *proposalEngine) retainPreparation(ctx context.Context, prop rpc.TradePr
 	if preview == nil || !preview.SubmitEligible || preview.PreviewToken == "" || preview.PreviewTokenID == "" || prop.Key == "" || prop.Revision == "" {
 		return "", nil, fmt.Errorf("submit-eligible proposal preview is required")
 	}
-	id, err := randomTokenID()
+	id, err := stateio.RandomTokenID()
 	if err != nil {
 		return "", nil, err
 	}
-	secret, err := randomTokenID()
+	secret, err := stateio.RandomTokenID()
 	if err != nil {
 		return "", nil, err
 	}
@@ -243,7 +244,7 @@ func (e *proposalEngine) preparedStatus(ctx context.Context, record preparedProp
 		if view.OrderRef != p.Draft.OrderRef || !orderViewMatchesBrokerScope(view, scope) || view.Endpoint != p.Endpoint || view.ClientID != p.ClientID {
 			continue
 		}
-		events := eventsByKey.events(orderViewKey(view))
+		events := eventsByKey.Events(orderbook.OrderViewKey(view))
 		out.Order.Found, out.Order.Order, out.Order.Events = true, view, events
 		out.Order.LastLocalEventAt = latestOrderEventAt(events)
 		break

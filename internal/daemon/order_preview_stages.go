@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -376,7 +377,7 @@ func (s *Server) previewPrice(pv *orderPreviewRun) error {
 	if err != nil {
 		return err
 	}
-	pv.notional = float64(pv.p.Quantity) * notionalPrice * float64(contractMultiplier(pv.contract))
+	pv.notional = float64(pv.p.Quantity) * notionalPrice * float64(orderbook.ContractMultiplier(pv.contract))
 	if pv.isBond {
 		// Built through the one bond order shape, which refuses a quantity off
 		// the line's size grid or a price off its minimum tick.
@@ -651,7 +652,7 @@ func (s *Server) previewMintToken(pv *orderPreviewRun) error {
 // that cannot be recorded is refused, though its token is already minted: the
 // caller never receives it.
 func (s *Server) previewRecord(pv *orderPreviewRun) error {
-	ev := orderJournalHeaderForDraft(pv.draft, orderJournalEventPreviewed, pv.status, pv.tokenID, pv.now)
+	ev := orderJournalHeaderForDraft(pv.draft, orderbook.OrderJournalEventPreviewed, pv.status, pv.tokenID, pv.now)
 	ev.Message = previewWhatIfJournalMessage(pv.whatIf)
 	ev.Quote = fillQuoteAtEvent(pv.quote, pv.now)
 	if err := s.orders.orderJournal.Append(ev); err != nil {
@@ -660,8 +661,8 @@ func (s *Server) previewRecord(pv *orderPreviewRun) error {
 	return nil
 }
 
-func orderJournalHeaderForDraft(draft rpc.OrderDraft, eventType string, status rpc.TradingStatus, tokenID string, at time.Time) orderJournalEvent {
-	return orderJournalEvent{
+func orderJournalHeaderForDraft(draft rpc.OrderDraft, eventType string, status rpc.TradingStatus, tokenID string, at time.Time) orderbook.OrderJournalEvent {
+	return orderbook.OrderJournalEvent{
 		At:               at,
 		Type:             eventType,
 		AdaptivePriority: draft.AdaptivePriority,
@@ -691,7 +692,7 @@ func orderJournalHeaderForDraft(draft rpc.OrderDraft, eventType string, status r
 		OutsideRTH:       draft.OutsideRTH,
 		Quantity:         float64(draft.Quantity),
 		LimitPrice:       draft.LimitPrice,
-		Trail:            cloneTrailSpec(draft.Trail),
+		Trail:            orderbook.CloneTrailSpec(draft.Trail),
 		OpenClose:        draft.OpenClose,
 		StrategyGroup:    draft.StrategyGroup,
 		Source:           draft.Source,

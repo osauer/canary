@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
@@ -43,8 +44,8 @@ func TestMandatePendingPremiumInventory(t *testing.T) {
 			held := draft
 			held.OrderRef = "pending"
 			status := s.currentTradingStatus()
-			event := orderJournalEvent{Type: orderJournalEventSendAttempted, At: s.orderNow(), OrderRef: held.OrderRef, PreviewTokenID: "pending-token", ReservedOrderID: 1001, ClientID: status.ClientID, Account: status.Account, Mode: status.Mode, Endpoint: status.Endpoint, Symbol: held.Contract.Symbol, SecType: held.Contract.SecType, ConID: held.Contract.ConID, Currency: held.Contract.Currency, Multiplier: held.Contract.Multiplier, Quantity: float64(held.Quantity), Action: held.Action, OrderType: held.OrderType, LimitPrice: held.LimitPrice}
-			event.SendState = orderSendStateUncertainSend
+			event := orderbook.OrderJournalEvent{Type: orderbook.OrderJournalEventSendAttempted, At: s.orderNow(), OrderRef: held.OrderRef, PreviewTokenID: "pending-token", ReservedOrderID: 1001, ClientID: status.ClientID, Account: status.Account, Mode: status.Mode, Endpoint: status.Endpoint, Symbol: held.Contract.Symbol, SecType: held.Contract.SecType, ConID: held.Contract.ConID, Currency: held.Contract.Currency, Multiplier: held.Contract.Multiplier, Quantity: float64(held.Quantity), Action: held.Action, OrderType: held.OrderType, LimitPrice: held.LimitPrice}
+			event.SendState = orderbook.OrderSendStateUncertainSend
 			order := ibkr.OrderLifecycleEvent{Type: ibkr.OrderLifecycleEventOpenOrder, OrderID: 1001, ClientID: event.ClientID, ClientIDPresent: true, Account: event.Account, Symbol: "SYNA", SecType: "OPT", ConID: 9009, Currency: "EUR", Multiplier: 100, Action: "BUY", OrderType: "LMT", LimitPrice: 8, TotalQuantity: 1, Remaining: 1, Status: "Submitted"}
 			if tc.modified {
 				event.LimitPrice = 16
@@ -54,7 +55,7 @@ func TestMandatePendingPremiumInventory(t *testing.T) {
 				order.Filled, order.Remaining = 0.5, 0.5
 			}
 			if tc.terminal {
-				event.Type = orderJournalEventStatusUpdated
+				event.Type = orderbook.OrderJournalEventStatusUpdated
 				event.Filled = 1
 				event.Status = "Filled"
 				exposure.AsOf = s.orderNow().Add(-time.Second)

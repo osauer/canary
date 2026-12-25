@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -42,7 +43,7 @@ func (s *Server) cashLedgerFillCutoff(scope stateio.BrokerScope) (time.Time, err
 	return cutoff, err
 }
 
-func cashLedgerFillCutoffFrom(views []rpc.OrderView, events orderEventRows, scope stateio.BrokerScope, now time.Time) (time.Time, error) {
+func cashLedgerFillCutoffFrom(views []rpc.OrderView, events orderbook.OrderEventRows, scope stateio.BrokerScope, now time.Time) (time.Time, error) {
 	if !brokerScopeConcrete(scope) || now.IsZero() {
 		return time.Time{}, errCashLedgerFillUnknown
 	}
@@ -54,7 +55,7 @@ func cashLedgerFillCutoffFrom(views []rpc.OrderView, events orderEventRows, scop
 			(view.Mode == rpc.AccountModePaper || view.Mode == rpc.AccountModeLive) && !strings.EqualFold(strings.TrimSpace(view.Mode), strings.TrimSpace(scope.Mode)) {
 			continue
 		}
-		uncertain := view.SendState == orderSendStateUncertainSend || view.SendState == orderSendStateSendAttempted ||
+		uncertain := view.SendState == orderbook.OrderSendStateUncertainSend || view.SendState == orderbook.OrderSendStateSendAttempted ||
 			view.LifecycleStatus == rpc.OrderLifecycleUnknownReconcileRequired
 		if uncertain || math.IsNaN(view.Filled) || math.IsInf(view.Filled, 0) || view.Filled < 0 {
 			return time.Time{}, errCashLedgerFillUnknown
@@ -62,14 +63,14 @@ func cashLedgerFillCutoffFrom(views []rpc.OrderView, events orderEventRows, scop
 		filled := 0.0
 		var receipt time.Time
 		executions := map[string]bool{}
-		for event := range events.of(orderViewKey(view)) {
+		for event := range events.Of(orderbook.OrderViewKey(view)) {
 			if math.IsNaN(event.Filled) || math.IsInf(event.Filled, 0) || event.Filled < 0 {
 				return time.Time{}, errCashLedgerFillUnknown
 			}
 			if event.Filled == 0 {
 				continue
 			}
-			if event.Type != orderJournalEventStatusUpdated && event.Type != orderJournalEventBrokerAcknowledged {
+			if event.Type != orderbook.OrderJournalEventStatusUpdated && event.Type != orderbook.OrderJournalEventBrokerAcknowledged {
 				// Bookkeeping can repeat a known cumulative quantity, never confirm
 				// a new fill or supply its receipt time.
 				if event.Filled > filled {

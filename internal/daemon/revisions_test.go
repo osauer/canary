@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/dial"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -34,7 +35,7 @@ func TestRevisionsSubscribeStreamsBaselineAndCoalescedMutations(t *testing.T) {
 		StateDatabasePath:   filepath.Join(dir, "daemon.db"),
 		DisableMacroSources: true,
 	})
-	srv.orders.orderJournal = newOrderJournalStore(filepath.Join(dir, "order-journal.jsonl"))
+	srv.orders.orderJournal = orderbook.NewOrderJournalStore(filepath.Join(dir, "order-journal.jsonl"))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	errCh := make(chan error, 1)

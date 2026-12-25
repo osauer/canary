@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -173,7 +174,7 @@ func TestOptionExitPreviewRequiresFullExactContractQuantity(t *testing.T) {
 	preview := &rpc.OrderPreviewResult{
 		Draft: rpc.OrderDraft{
 			Action: proposal.Action, Contract: proposal.Contract, Quantity: 1,
-			OrderType: proposal.OrderType, Trail: cloneTrailSpec(proposal.Trail), TIF: proposal.TIF,
+			OrderType: proposal.OrderType, Trail: orderbook.CloneTrailSpec(proposal.Trail), TIF: proposal.TIF,
 			TriggerMethod: proposalTriggerMethod(proposal), Source: proposalOrderSource,
 		},
 		Position: rpc.OrderPositionImpact{Effect: rpc.OrderPositionEffectClose},
@@ -288,7 +289,7 @@ func approvedOptionExitPreview(proposal rpc.TradeProposal, now time.Time) *rpc.O
 	return &rpc.OrderPreviewResult{
 		Draft: rpc.OrderDraft{
 			Action: proposal.Action, Contract: proposal.Contract, Quantity: proposal.Quantity,
-			OrderType: proposal.OrderType, Trail: cloneTrailSpec(proposal.Trail), TIF: proposal.TIF,
+			OrderType: proposal.OrderType, Trail: orderbook.CloneTrailSpec(proposal.Trail), TIF: proposal.TIF,
 			TriggerMethod: proposalTriggerMethod(proposal), Source: proposalOrderSource,
 		},
 		Quote: rpc.OrderQuoteSnapshot{

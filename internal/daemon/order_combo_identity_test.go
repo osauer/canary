@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -20,18 +21,18 @@ import (
 
 // comboCloseEvents is a sold two-leg combination of two units as Canary
 // journals it: sent and acknowledged on a BAG contract with its group.
-func comboCloseEvents(now time.Time) (base, sent, ack orderJournalEvent) {
-	base = orderJournalEvent{OrderRef: "ord-combo", PreviewTokenID: "tok-combo", ReservedOrderID: 2001, ClientID: 31,
+func comboCloseEvents(now time.Time) (base, sent, ack orderbook.OrderJournalEvent) {
+	base = orderbook.OrderJournalEvent{OrderRef: "ord-combo", PreviewTokenID: "tok-combo", ReservedOrderID: 2001, ClientID: 31,
 		Account: "DU1234567", Endpoint: "127.0.0.1:4002", Mode: "paper", Symbol: "SYNB", SecType: "BAG", Exchange: "SMART", Currency: "USD",
 		LocalSymbol: "strategy-1", Action: rpc.OrderActionSell, OrderType: rpc.OrderTypeLMT, TIF: rpc.OrderTIFDay, Quantity: 2, LimitPrice: 3.10, OpenClose: "C"}
 	sent = base
-	sent.At, sent.Type, sent.SendState = now, orderJournalEventSendAttempted, orderSendStateSendAttempted
+	sent.At, sent.Type, sent.SendState = now, orderbook.OrderJournalEventSendAttempted, orderbook.OrderSendStateSendAttempted
 	sent.StrategyGroup = &rpc.StrategyOrderDraft{StrategyID: "strategy-1", Operation: "close", Units: 2, GuaranteedCombo: true, Legs: []rpc.StrategyOrderLeg{
 		{Action: rpc.OrderActionSell, Ratio: 1, Quantity: 2, Before: 2, After: 0, Contract: rpc.ContractParams{ConID: 700120, Symbol: "SYNB", SecType: "OPT", Expiry: "20270205", Strike: 120, Right: "P", Multiplier: 100, Currency: "USD"}},
 		{Action: rpc.OrderActionBuy, Ratio: 2, Quantity: 4, Before: -4, After: 0, Contract: rpc.ContractParams{ConID: 700110, Symbol: "SYNB", SecType: "OPT", Expiry: "20270205", Strike: 110, Right: "P", Multiplier: 100, Currency: "USD"}},
 	}}
 	ack = base
-	ack.At, ack.Type, ack.SendState, ack.Status, ack.PermID = now.Add(time.Second), orderJournalEventBrokerAcknowledged, orderSendStateBrokerAcknowledged, "Submitted", 9001
+	ack.At, ack.Type, ack.SendState, ack.Status, ack.PermID = now.Add(time.Second), orderbook.OrderJournalEventBrokerAcknowledged, orderbook.OrderSendStateBrokerAcknowledged, "Submitted", 9001
 	return base, sent, ack
 }
 
@@ -64,22 +65,22 @@ func TestComboLegExecutionDoesNotBecomeTheOrder(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 6, 15, 40, 0, 0, time.UTC)
 	_, sent, ack := comboCloseEvents(now)
-	before := buildOrderViews([]orderJournalEvent{sent, ack})[0]
+	before := everyReadOf(t, []orderbook.OrderJournalEvent{sent, ack})[0]
 	assertComboIdentity(t, "before any fill", before)
 
 	// As the daemon takes it in: the journal event, then the row's identity.
-	exec, ok := orderJournalEventFromLifecycle(comboLegExecution(now), now.Add(2*time.Second))
+	exec, ok := orderbook.OrderJournalEventFromLifecycle(comboLegExecution(now), now.Add(2*time.Second))
 	if !ok {
 		t.Fatal("the leg execution made no journal event")
 	}
 	exec.Endpoint, exec.Mode = before.Endpoint, before.Mode
 	copyOrderJournalIdentityFromView(&exec, before)
 	normalizeOrderLifecycleJournalEvent(&exec)
-	if exec.Status == "Filled" || exec.SendState == orderSendStateTerminal {
+	if exec.Status == "Filled" || exec.SendState == orderbook.OrderSendStateTerminal {
 		t.Fatalf("the leg's cumulative quantity completed the order at intake: status %s, send state %s", exec.Status, exec.SendState)
 	}
 
-	view := buildOrderViews([]orderJournalEvent{sent, ack, exec})[0]
+	view := everyReadOf(t, []orderbook.OrderJournalEvent{sent, ack, exec})[0]
 	assertComboIdentity(t, "after a leg execution", view)
 	if !view.Open || view.Filled != 0 || view.AvgFillPrice != 0 || view.LastFillPrice != 0 || view.Status != "Submitted" {
 		t.Fatalf("after a leg execution the order reads open %t, filled %g, average %g, last %g, status %s; want open, nothing filled, Submitted",
@@ -87,11 +88,11 @@ func TestComboLegExecutionDoesNotBecomeTheOrder(t *testing.T) {
 	}
 
 	// The broker's own count, in units of the combination.
-	status, _ := orderJournalEventFromLifecycle(ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventStatus, OrderID: 2001, PermID: 9001, ClientID: 31,
+	status, _ := orderbook.OrderJournalEventFromLifecycle(ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventStatus, OrderID: 2001, PermID: 9001, ClientID: 31,
 		ClientIDPresent: true, Status: "Submitted", Filled: 1, Remaining: 1, AvgFillPrice: 3.10, LastFillPrice: 3.10}, now.Add(3*time.Second))
 	status.Endpoint, status.Mode, status.Account = before.Endpoint, before.Mode, before.Account
 	copyOrderJournalIdentityFromView(&status, view)
-	view = buildOrderViews([]orderJournalEvent{sent, ack, exec, status})[0]
+	view = everyReadOf(t, []orderbook.OrderJournalEvent{sent, ack, exec, status})[0]
 	assertComboIdentity(t, "after the broker's status", view)
 	if !view.Open || view.Filled != 1 || view.Remaining != 1 || view.AvgFillPrice != 3.10 {
 		t.Fatalf("after the broker's status the order reads open %t, filled %g, remaining %g, average %g; want open, 1 of 2 at 3.10",
@@ -107,17 +108,17 @@ func TestComboOrderReadsRightFromAJournalWrittenBeforeTheFix(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 6, 15, 40, 0, 0, time.UTC)
 	base, sent, ack := comboCloseEvents(now)
-	leg := func(ev *orderJournalEvent) {
+	leg := func(ev *orderbook.OrderJournalEvent) {
 		ev.SecType, ev.ConID, ev.Expiry, ev.Strike, ev.Right, ev.Multiplier = "OPT", 700110, "20270205", 110, "P", 100
 		ev.Exchange, ev.LocalSymbol = "CBOE", "SYNB  270205P00110000"
 	}
 	exec := base
 	leg(&exec)
-	exec.At, exec.Type, exec.PermID = now.Add(2*time.Second), orderJournalEventStatusUpdated, 9001
-	exec.Status, exec.SendState, exec.Filled, exec.Remaining = "Filled", orderSendStateTerminal, 2, 0
+	exec.At, exec.Type, exec.PermID = now.Add(2*time.Second), orderbook.OrderJournalEventStatusUpdated, 9001
+	exec.Status, exec.SendState, exec.Filled, exec.Remaining = "Filled", orderbook.OrderSendStateTerminal, 2, 0
 	exec.ExecID, exec.ExecShares, exec.ExecSide, exec.LastFillPrice, exec.AvgFillPrice = "0001.01", 2, "BOT", 1.20, 1.20
 
-	view := buildOrderViews([]orderJournalEvent{sent, ack, exec})[0]
+	view := everyReadOf(t, []orderbook.OrderJournalEvent{sent, ack, exec})[0]
 	assertComboIdentity(t, "replaying the old leg execution", view)
 	if !view.Open || view.Filled != 0 {
 		t.Fatalf("the old journal's leg execution still completes the order: open %t, filled %g", view.Open, view.Filled)
@@ -130,9 +131,9 @@ func TestComboOrderReadsRightFromAJournalWrittenBeforeTheFix(t *testing.T) {
 	lateAck.ConID, lateAck.Expiry, lateAck.Strike, lateAck.Right, lateAck.Multiplier, lateAck.LocalSymbol = 700110, "20270205", 110, "P", 100, "SYNB  270205P00110000"
 	status := base
 	leg(&status)
-	status.At, status.Type, status.PermID = now.Add(4*time.Second), orderJournalEventStatusUpdated, 9001
-	status.Status, status.SendState, status.Filled, status.Remaining, status.AvgFillPrice = "Filled", orderSendStateTerminal, 2, 0, 3.10
-	view = buildOrderViews([]orderJournalEvent{sent, ack, exec, lateAck, status})[0]
+	status.At, status.Type, status.PermID = now.Add(4*time.Second), orderbook.OrderJournalEventStatusUpdated, 9001
+	status.Status, status.SendState, status.Filled, status.Remaining, status.AvgFillPrice = "Filled", orderbook.OrderSendStateTerminal, 2, 0, 3.10
+	view = everyReadOf(t, []orderbook.OrderJournalEvent{sent, ack, exec, lateAck, status})[0]
 	assertComboIdentity(t, "replaying the old acknowledgement and status", view)
 	if view.Open || view.Filled != 2 || view.AvgFillPrice != 3.10 {
 		t.Fatalf("the broker's Filled status did not complete the order: open %t, filled %g, average %g", view.Open, view.Filled, view.AvgFillPrice)
@@ -154,7 +155,7 @@ func TestRestingComboCloseIsJudgedOnItsLegs(t *testing.T) {
 			}}
 	}
 	check := func(pos *rpc.PositionsResult) rpc.OrderView {
-		views := buildOrderViews([]orderJournalEvent{sent, ack})
+		views := everyReadOf(t, []orderbook.OrderJournalEvent{sent, ack})
 		reconcileFlatPositionProtectiveOrders(views, pos, now)
 		return views[0]
 	}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
@@ -130,7 +131,7 @@ func (s *Server) markTWSOrderControlEligibility(rows []rpc.OrderView, mode strin
 		return
 	}
 	for i := range rows {
-		if rows[i].PermID <= 0 || !rows[i].Open || orderLifecycleStatusIsTerminal(rows[i].LifecycleStatus) {
+		if rows[i].PermID <= 0 || !rows[i].Open || orderbook.OrderLifecycleStatusIsTerminal(rows[i].LifecycleStatus) {
 			continue
 		}
 		rows[i].CancelEligible = true
@@ -250,7 +251,7 @@ func (s *Server) twsOrderControl(ctx context.Context, action string, p rpc.Order
 	if p.RequestID == "" {
 		// Journal every attempt, under a daemon-made id when the caller
 		// brought none.
-		id, err := randomTokenID()
+		id, err := stateio.RandomTokenID()
 		if err != nil {
 			return refuse(rpc.TWSOrderControlBlockerJournalFailure, "prepare the request journal row: "+err.Error())
 		}

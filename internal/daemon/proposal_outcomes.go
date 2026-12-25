@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -374,7 +375,7 @@ func proposalOutcomeMarked(prop rpc.TradeProposal, at time.Time) proposalOutcome
 	}
 }
 
-func proposalOutcomeFilledFromJournal(ev orderJournalEvent, submitted proposalEvent, at time.Time) proposalOutcomeMark {
+func proposalOutcomeFilledFromJournal(ev orderbook.OrderJournalEvent, submitted proposalEvent, at time.Time) proposalOutcomeMark {
 	qty := ev.Filled
 	if qty == 0 {
 		qty = ev.Quantity

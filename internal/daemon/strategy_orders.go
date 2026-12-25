@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
@@ -221,7 +222,7 @@ func (s *Server) strategyPreviewResolveAndQuoteLegs(ctx context.Context, sp *str
 		if (held.Ratio < 0) != sp.adding {
 			action = rpc.OrderActionBuy
 		}
-		quantity := absOrderRatio(held.Ratio) * sp.units
+		quantity := orderbook.AbsOrderRatio(held.Ratio) * sp.units
 		// The contract as the book holds it: a recorded strategy's leg may
 		// sit beside more of the same contract held on its own.
 		before := held.Quantity
@@ -397,7 +398,7 @@ func strategyPriceQuote(symbol string, legs []rpc.StrategyOrderLeg, quotes []rpc
 		if quote.Bid == nil || quote.Ask == nil || !positiveFinite(*quote.Bid) || !positiveFinite(*quote.Ask) || *quote.Ask < *quote.Bid {
 			return rpc.OrderQuoteSnapshot{}, 0, 0, fmt.Errorf("%w: complete bid/ask evidence is unavailable for strategy leg %d", ErrTradingDisabled, leg.Contract.ConID)
 		}
-		ratio := float64(absOrderRatio(leg.Ratio))
+		ratio := float64(orderbook.AbsOrderRatio(leg.Ratio))
 		if leg.Ratio > 0 {
 			aggregateBid += ratio * *quote.Bid
 			aggregateAsk += ratio * *quote.Ask
@@ -406,7 +407,7 @@ func strategyPriceQuote(symbol string, legs []rpc.StrategyOrderLeg, quotes []rpc
 			aggregateAsk -= ratio * *quote.Bid
 		}
 		mid := (*quote.Bid + *quote.Ask) / 2
-		grossNotional += float64(leg.Quantity) * mid * float64(contractMultiplier(leg.Contract))
+		grossNotional += float64(leg.Quantity) * mid * float64(orderbook.ContractMultiplier(leg.Contract))
 		// The oldest observation bounds a multi-leg quote; one fresh leg must
 		// never make an older or qualified leg look current.
 		if i == 0 || quote.AsOf.Before(aggregate.AsOf) {
@@ -649,7 +650,7 @@ func strategyFromLineage(stocks []rpc.PositionView, id string, known rpc.Strateg
 	for _, leg := range known.Legs {
 		c := leg.Contract
 		rows = append(rows, rpc.PositionView{Symbol: symbol, SecType: "OPT", ConID: c.ConID, Currency: c.Currency, Exchange: c.Exchange, Quantity: float64(units * leg.Ratio),
-			Multiplier: contractMultiplier(c), Expiry: c.Expiry, Strike: c.Strike, Right: c.Right, TradingClass: c.TradingClass, LocalSymbol: c.LocalSymbol})
+			Multiplier: orderbook.ContractMultiplier(c), Expiry: c.Expiry, Strike: c.Strike, Right: c.Right, TradingClass: c.TradingClass, LocalSymbol: c.LocalSymbol})
 	}
 	group := rpc.PositionStrategy{ID: id, Underlying: symbol, Status: rpc.PositionStrategyStatusCurrent, Actionable: true}
 	if inferred, _ := positionstrategy.InferStrategies(stocks, rows); len(inferred) == 1 {
@@ -668,7 +669,7 @@ func (s *Server) strategyLineages() (map[string]rpc.StrategyOrderDraft, error) {
 		}
 		s.orders.strategyLineage = make(map[string]rpc.StrategyOrderDraft)
 		for _, event := range events {
-			if event.Type == orderJournalEventSendAttempted && event.StrategyGroup != nil && event.StrategyGroup.StrategyID != "" && len(event.StrategyGroup.Legs) >= 2 {
+			if event.Type == orderbook.OrderJournalEventSendAttempted && event.StrategyGroup != nil && event.StrategyGroup.StrategyID != "" && len(event.StrategyGroup.Legs) >= 2 {
 				s.orders.strategyLineage[event.StrategyGroup.StrategyID] = *event.StrategyGroup
 			}
 		}
@@ -785,8 +786,8 @@ func sameKnownStrategyBefore(known rpc.StrategyOrderDraft, quantities map[int]fl
 	return true
 }
 
-func strategyPreviewJournalEvent(draft rpc.OrderDraft, status rpc.TradingStatus, tokenID string, at time.Time, whatIf rpc.OrderWhatIfResult) orderJournalEvent {
-	ev := orderJournalHeaderForDraft(draft, orderJournalEventPreviewed, status, tokenID, at)
+func strategyPreviewJournalEvent(draft rpc.OrderDraft, status rpc.TradingStatus, tokenID string, at time.Time, whatIf rpc.OrderWhatIfResult) orderbook.OrderJournalEvent {
+	ev := orderJournalHeaderForDraft(draft, orderbook.OrderJournalEventPreviewed, status, tokenID, at)
 	ev.Message = previewWhatIfJournalMessage(whatIf)
 	return ev
 }

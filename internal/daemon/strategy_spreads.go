@@ -16,6 +16,7 @@ import (
 	"github.com/osauer/canary/v5/internal/broker"
 	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
 	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
@@ -271,7 +272,7 @@ func priceSpreads(out *rpc.StrategySpreadsResult, shorts []rpc.AddCallCandidate)
 			continue
 		}
 		row := rpc.StrategySpreadCandidate{Short: short, Width: roundPrice(math.Abs(short.Contract.Strike - long.Contract.Strike))}
-		mult := float64(contractMultiplier(*long.Contract))
+		mult := float64(orderbook.ContractMultiplier(*long.Contract))
 		if shortMid, ok := spreadLegMid(short); ok && longOK {
 			net := roundPrice(longMid - shortMid)
 			row.NetMid = &net

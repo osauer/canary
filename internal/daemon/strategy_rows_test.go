@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/core"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
 	"github.com/osauer/canary/v5/internal/mandate"
@@ -112,7 +113,7 @@ func recordEntryFill(t *testing.T, srv *Server, ref, execID, side string, shares
 		AccountID: scope.Account, AccountMode: scope.Mode, OrderRef: ref, Strategy: trendFundID, Sleeve: trendLiveSleeve, ConID: trendFundConID})
 	st.mu.Unlock()
 	ev := originTestOrder(ref, 900+len(execID), at)
-	ev.Type, ev.Status, ev.ConID, ev.Symbol, ev.Action = orderJournalEventStatusUpdated, "Filled", trendFundConID, "SYNF", side
+	ev.Type, ev.Status, ev.ConID, ev.Symbol, ev.Action = orderbook.OrderJournalEventStatusUpdated, "Filled", trendFundConID, "SYNF", side
 	ev.ExecID, ev.ExecShares, ev.ExecSide, ev.LastFillPrice, ev.Filled = execID, shares, map[string]string{rpc.OrderActionBuy: "BOT", rpc.OrderActionSell: "SLD"}[side], price, shares
 	if err := srv.orders.orderJournal.Append(ev); err != nil {
 		t.Fatal(err)
@@ -362,7 +363,7 @@ func TestStrategyLineIsPlacedByLineage(t *testing.T) {
 			t.Fatalf("F8: %s named as the entry's own passed: %+v", name, b)
 		}
 	}
-	resolver := scorecardSleeveResolver([]orderJournalEvent{{ExecID: "exec-trend-1", OrderRef: "synthetic-trend-1"}}, srv.engines.tradeProposals.store.eventsSince(time.Time{}))
+	resolver := scorecardSleeveResolver([]orderbook.OrderJournalEvent{{ExecID: "exec-trend-1", OrderRef: "synthetic-trend-1"}}, srv.engines.tradeProposals.store.eventsSince(time.Time{}))
 	if got := resolver(edgecore.PositionChange{ExecutionIDs: []string{"exec-trend-1"}}); got.Name != trendLiveSleeve || got.StrategyRef != trendFundID || got.Origin != "proposal:strategy_rebalance" {
 		t.Fatalf("scorecard sleeve %+v", got)
 	}
@@ -385,7 +386,7 @@ func TestStrategyUnitsReadAfreshEachVerdict(t *testing.T) {
 		t.Fatalf("after the position updates: %+v", input.Allocations.Placed)
 	}
 	// The journal cannot be read: the entry holds and names it.
-	if err := srv.orders.orderJournal.authority.Close(); err != nil {
+	if err := closeTestOrderJournal(srv.orders.orderJournal); err != nil {
 		t.Fatal(err)
 	}
 	if res := liveTrendTarget(t, srv); res.Status != rpc.CoreStatusHold || !slices.ContainsFunc(res.Reasons, func(r string) bool { return strings.Contains(r, "the order journal could not be read") }) {

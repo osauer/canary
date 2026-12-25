@@ -8,6 +8,7 @@ import (
 	"math"
 	"strings"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -23,7 +24,7 @@ func (s *Server) openOrderViewForWrite(id string, status rpc.TradingStatus) (rpc
 	}
 	var scopeErr error
 	for _, view := range views {
-		if !orderViewMatchesID(view, id) {
+		if !orderbook.OrderViewMatchesID(view, id) {
 			continue
 		}
 		if err := validateOrderViewMatchesGate(view, status); err != nil {
@@ -181,7 +182,7 @@ func validateReportedOwnOrder(reports *brokerOrderReports, view rpc.OrderView, m
 }
 
 func validateModifyDraft(view rpc.OrderView, draft rpc.OrderDraft) error {
-	if !orderAlgorithmMatches(draft.AdaptivePriority, view.AdaptivePriority, view.AlgoStrategy, view.AlgoKnown) {
+	if !orderbook.OrderAlgorithmMatches(draft.AdaptivePriority, view.AdaptivePriority, view.AlgoStrategy, view.AlgoKnown) {
 		return errBadRequest("order modify cannot change or discard the broker algorithm")
 	}
 	viewSecType := strings.ToUpper(strings.TrimSpace(view.SecType))
@@ -221,7 +222,7 @@ func validateModifyDraft(view rpc.OrderView, draft rpc.OrderDraft) error {
 		return errBadRequest("order modify cannot change outside_rth")
 	}
 	if draftType == "STP" {
-		if view.EntryState != "active" || view.EntryLink == nil || !stockEntryLinksEqual(view.EntryLink, draft.EntryLink) || !positiveFinite(draft.FixedStopPrice) || draft.FixedStopPrice != view.FixedStopPrice || draft.LimitPrice != 0 || draft.Trail != nil || view.Action != "SELL" || view.TIF != "GTC" || view.OutsideRTH || view.TriggerMethod != 2 || float64(draft.Quantity) >= orderViewRemainingQuantity(view) {
+		if view.EntryState != "active" || view.EntryLink == nil || !orderbook.StockEntryLinksEqual(view.EntryLink, draft.EntryLink) || !positiveFinite(draft.FixedStopPrice) || draft.FixedStopPrice != view.FixedStopPrice || draft.LimitPrice != 0 || draft.Trail != nil || view.Action != "SELL" || view.TIF != "GTC" || view.OutsideRTH || view.TriggerMethod != 2 || float64(draft.Quantity) >= orderViewRemainingQuantity(view) {
 			return errBadRequest("attached stop replacement may only reduce quantity with its fixed price and parent unchanged")
 		}
 	} else if isTrailOrderType(draftType) {
@@ -307,26 +308,10 @@ func validateProtectiveModifyQuantity(view rpc.OrderView, draft rpc.OrderDraft, 
 	if math.Abs(float64(draft.Quantity)-coverage) > 1e-9 {
 		return errBadRequest(fmt.Sprintf("position no longer covers this protective order; modify must reduce quantity to exactly %.4g", coverage))
 	}
-	if !trailSpecsEquivalent(view.Trail, draft.Trail) {
+	if !orderbook.TrailSpecsEquivalent(view.Trail, draft.Trail) {
 		return errBadRequest("protective-order reduce must keep the existing trail parameters unchanged; re-price after the size matches the position")
 	}
 	return nil
-}
-
-func trailSpecsEquivalent(a, b *rpc.OrderTrailSpec) bool {
-	if a == nil || b == nil {
-		return a == nil && b == nil
-	}
-	eq := func(x, y *float64) bool {
-		if x == nil || y == nil {
-			return x == nil && y == nil
-		}
-		return math.Abs(*x-*y) <= 1e-9
-	}
-	return eq(a.TrailingAmount, b.TrailingAmount) &&
-		eq(a.TrailingPercent, b.TrailingPercent) &&
-		eq(a.LimitOffset, b.LimitOffset) &&
-		math.Abs(a.InitialStopPrice-b.InitialStopPrice) <= 1e-9
 }
 
 func modifyContractForView(view rpc.OrderView, contract rpc.ContractParams) rpc.ContractParams {
@@ -363,17 +348,4 @@ func validateModifyContractRouting(view rpc.OrderView, contract rpc.ContractPara
 		return errBadRequest("order modify cannot change trading class")
 	}
 	return nil
-}
-
-// Legacy callbacks cannot certify Adaptive. Preserve pre-existing plain-order
-// handling when algorithm metadata is unavailable, but never ignore a known
-// broker strategy or convert an incomplete Adaptive observation to plain.
-func orderAlgorithmMatches(expectedPriority, observedPriority, observedStrategy string, known bool) bool {
-	if expectedPriority != observedPriority {
-		return false
-	}
-	if expectedPriority != "" {
-		return known && observedStrategy == "Adaptive"
-	}
-	return observedStrategy == ""
 }

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -38,7 +39,7 @@ func TestReduceHoldsCapacityUntilFilledPositionCatchesUp(t *testing.T) {
 			if err != nil || index < 0 {
 				t.Fatalf("first order missing from views: err=%v", err)
 			}
-			event := orderJournalEventFromView(views[index], orderJournalEventStatusUpdated, r.clock())
+			event := orderbook.OrderJournalEventFromView(views[index], orderbook.OrderJournalEventStatusUpdated, r.clock())
 			event.Status, event.Filled, event.Remaining = tc.status, tc.filled, tc.remaining
 			if tc.name == "filled_stop" {
 				event.OrderType = "STP"
@@ -87,7 +88,7 @@ func TestReduceFillDuringSnapshotOrBeforeWireRefuses(t *testing.T) {
 			preview := r.preview(reduceTestStockConID, 50)
 			if phase == "snapshot" {
 				scope := r.srv.currentBrokerStateScope()
-				if err := r.srv.orders.orderJournal.Append(orderJournalEvent{Type: orderJournalEventSendAttempted, At: r.clock(), OrderRef: "synthetic-prior-fill", PreviewTokenID: "synthetic-prior-token", ReservedOrderID: 301, ClientID: 31, Endpoint: "127.0.0.1:4002", Account: scope.Account, Mode: scope.Mode, ConID: reduceTestStockConID, SecType: "STK", Action: "SELL", OrderType: "LMT", Quantity: 1, Filled: 1, Status: "Filled"}); err != nil {
+				if err := r.srv.orders.orderJournal.Append(orderbook.OrderJournalEvent{Type: orderbook.OrderJournalEventSendAttempted, At: r.clock(), OrderRef: "synthetic-prior-fill", PreviewTokenID: "synthetic-prior-token", ReservedOrderID: 301, ClientID: 31, Endpoint: "127.0.0.1:4002", Account: scope.Account, Mode: scope.Mode, ConID: reduceTestStockConID, SecType: "STK", Action: "SELL", OrderType: "LMT", Quantity: 1, Filled: 1, Status: "Filled"}); err != nil {
 					t.Fatal(err)
 				}
 			} else {

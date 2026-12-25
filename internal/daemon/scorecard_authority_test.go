@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -144,7 +145,7 @@ func TestScorecardReadBoundsToSleeveAndPage(t *testing.T) {
 
 func TestScorecardSleeveResolverTagsRuleOriginsNeverOwner(t *testing.T) {
 	t.Parallel()
-	events := []orderJournalEvent{
+	events := []orderbook.OrderJournalEvent{
 		{ExecID: "e-stop", OrderRef: "canary-stop-1", Origin: rpc.OrderOriginPairedDevice},
 		{ExecID: "e-sweep", OrderRef: "canary-sweep-1", Origin: rpc.OrderOriginPairedDevice},
 		{ExecID: "e-pre", OrderRef: "canary-pre-1", Origin: rpc.OrderOriginDaemonPreAuthorised},
@@ -184,7 +185,7 @@ func TestScorecardSleeveResolverTagsMandateReductionAsRule(t *testing.T) {
 	if !scorecardRuleBucket(rpc.TradeProposalBucketMandateReduction) {
 		t.Fatal("mandate_reduction is not a rule bucket")
 	}
-	events := []orderJournalEvent{
+	events := []orderbook.OrderJournalEvent{
 		{ExecID: "e-mandate", OrderRef: "canary-mandate-1", Origin: rpc.OrderOriginPairedDevice},
 		{ExecID: "e-mandate-auto", OrderRef: "canary-mandate-2", Origin: rpc.OrderOriginDaemonPreAuthorised},
 	}

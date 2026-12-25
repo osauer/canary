@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -277,7 +278,8 @@ func TestDeskAutomaticOriginNeedsAGrant(t *testing.T) {
 			t.Fatalf("origin %q blockers = %+v", origin, b)
 		}
 	}
-	if normalizedWriteOrigin(rpc.OrderOriginDeskAutomatic) != rpc.OrderOriginDeskAutomatic || orderOriginForRead(rpc.OrderOriginDeskAutomatic) != rpc.OrderOriginDeskAutomatic || !automaticSettlingMachineOrigin(rpc.OrderOriginDeskAutomatic) {
+	sent := orderbook.OrderJournalEvent{Type: orderbook.OrderJournalEventSendAttempted, OrderRef: "automatic", Origin: rpc.OrderOriginDeskAutomatic}
+	if normalizedWriteOrigin(rpc.OrderOriginDeskAutomatic) != rpc.OrderOriginDeskAutomatic || orderbook.BuildOrderViews([]orderbook.OrderJournalEvent{sent})[0].Origin != rpc.OrderOriginDeskAutomatic || !automaticSettlingMachineOrigin(rpc.OrderOriginDeskAutomatic) {
 		t.Fatal("the desk-automatic origin is not journaled, read and settled as the machine's own")
 	}
 }

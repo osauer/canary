@@ -9,6 +9,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
@@ -24,7 +25,7 @@ func TestIndexHedgeCapCountsPendingOtherMonths(t *testing.T) {
 				t.Fatalf("preview %+v", preview)
 			}
 			scope := s.currentBrokerStateScope()
-			err := s.orders.orderJournal.Append(orderJournalEvent{Type: orderJournalEventSendAttempted, At: s.orderNow(), OrderRef: "synthetic-pending-hedge", PreviewTokenID: "synthetic-pending-token", ReservedOrderID: 301, Account: scope.Account, Mode: scope.Mode, ClientID: 31, Endpoint: "127.0.0.1:4002", ConID: conID, Symbol: "MES", SecType: "FUT", Currency: "USD", Multiplier: 5, Expiry: "20270319", Action: rpc.OrderActionSell, OrderType: rpc.OrderTypeLMT, LimitPrice: 6000, Quantity: 25, Remaining: 25, Status: "Submitted", Source: hedgeOrderSource})
+			err := s.orders.orderJournal.Append(orderbook.OrderJournalEvent{Type: orderbook.OrderJournalEventSendAttempted, At: s.orderNow(), OrderRef: "synthetic-pending-hedge", PreviewTokenID: "synthetic-pending-token", ReservedOrderID: 301, Account: scope.Account, Mode: scope.Mode, ClientID: 31, Endpoint: "127.0.0.1:4002", ConID: conID, Symbol: "MES", SecType: "FUT", Currency: "USD", Multiplier: 5, Expiry: "20270319", Action: rpc.OrderActionSell, OrderType: rpc.OrderTypeLMT, LimitPrice: 6000, Quantity: 25, Remaining: 25, Status: "Submitted", Source: hedgeOrderSource})
 			if err != nil {
 				t.Fatal(err)
 			}

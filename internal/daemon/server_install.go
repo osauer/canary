@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/xdgcache"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -83,12 +84,12 @@ func (s *Server) installStreakStore() {
 }
 
 func (s *Server) installOrderJournalStore() {
-	path, err := defaultOrderJournalPath()
+	path, err := orderbook.DefaultOrderJournalPath()
 	if err != nil {
 		s.warnf("order journal: resolve state path: %v (order audit disabled)", err)
 		return
 	}
-	s.orders.orderJournal = newOrderJournalStore(path)
+	s.orders.orderJournal = orderbook.NewOrderJournalStore(path)
 }
 
 func (s *Server) installPlatformSettingsStore() {

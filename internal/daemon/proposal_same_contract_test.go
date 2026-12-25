@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -348,10 +349,10 @@ func TestSameContractImmediateSaleGoesBeforeTrailingStop(t *testing.T) {
 	now := time.Date(2026, 7, 19, 15, 0, 0, 0, time.UTC)
 	for source, want := range map[string]bool{proposalOrderSource: true, "": false} {
 		srv := newOrderReconcileTestServer(t, now)
-		if err := srv.orders.orderJournal.Append(orderJournalEvent{
-			At: now.Add(-time.Minute), Type: orderJournalEventBrokerAcknowledged, OrderRef: "synthetic-sale", ReservedOrderID: 82, ClientID: 15, PermID: 882,
+		if err := srv.orders.orderJournal.Append(orderbook.OrderJournalEvent{
+			At: now.Add(-time.Minute), Type: orderbook.OrderJournalEventBrokerAcknowledged, OrderRef: "synthetic-sale", ReservedOrderID: 82, ClientID: 15, PermID: 882,
 			Account: "DU1234567", Endpoint: "127.0.0.1:4001", Mode: "paper", Symbol: "SYNX", SecType: "STK", ConID: 880, Action: rpc.OrderActionSell,
-			OrderType: rpc.OrderTypeLMT, TIF: rpc.OrderTIFDay, Quantity: 30, Status: "Submitted", Remaining: 30, SendState: orderSendStateBrokerAcknowledged, Source: source,
+			OrderType: rpc.OrderTypeLMT, TIF: rpc.OrderTIFDay, Quantity: 30, Status: "Submitted", Remaining: 30, SendState: orderbook.OrderSendStateBrokerAcknowledged, Source: source,
 		}); err != nil {
 			t.Fatal(err)
 		}

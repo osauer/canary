@@ -12,26 +12,14 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
-// This metadata commits with the exercise attempt and token consumption. A
-// flushed frame is not completion: capacity remains reserved after restart.
-type exerciseReservation struct {
-	Option              rpc.ContractParams `json:"option"`
-	Underlying          rpc.ContractParams `json:"underlying"`
-	Quantity            int                `json:"quantity"`
-	UnderlyingAction    string             `json:"underlying_action"`
-	UnderlyingBefore    float64            `json:"underlying_before"`
-	UnderlyingAfter     float64            `json:"underlying_after"`
-	OptionBefore        float64            `json:"option_before"`
-	PortfolioGeneration uint64             `json:"portfolio_generation"`
-}
-
 type pendingExerciseRecord struct {
-	Event    orderJournalEvent
+	Event    orderbook.OrderJournalEvent
 	Revision string
 }
 
@@ -82,7 +70,7 @@ func (s *Server) pendingExercises(ctx context.Context, scope stateio.BrokerScope
 	if s == nil || s.orders.orderJournal == nil || !brokerScopeConcrete(scope) {
 		return nil, fmt.Errorf("exercise reservation authority unavailable")
 	}
-	history, err := s.orders.orderJournal.readHistory(ctx)
+	history, err := s.orders.orderJournal.ReadHistory(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -90,8 +78,8 @@ func (s *Server) pendingExercises(ctx context.Context, scope stateio.BrokerScope
 	if err != nil {
 		return nil, err
 	}
-	pending := map[string]orderJournalEvent{}
-	for event := range orderJournalRows(history.rows).all() {
+	pending := map[string]orderbook.OrderJournalEvent{}
+	for event := range orderbook.OrderJournalRows(history.Rows).All() {
 		if (event.ActionKind != corestore.ActionExercise && event.Action != rpc.OpportunityActionExercise) || !strings.EqualFold(event.Account, scope.Account) || !strings.EqualFold(event.Mode, scope.Mode) {
 			continue
 		}
@@ -99,10 +87,10 @@ func (s *Server) pendingExercises(ctx context.Context, scope stateio.BrokerScope
 		if key == "" {
 			key = event.PreviewTokenID + "|" + event.OrderRef
 		}
-		if event.Type == orderJournalEventSendAttempted {
+		if event.Type == orderbook.OrderJournalEventSendAttempted {
 			pending[key] = event
 		}
-		if event.Type == orderJournalEventSendError && event.SendDisposition == ibkrlib.SendDispositionDefinitelyUnsent {
+		if event.Type == orderbook.OrderJournalEventSendError && event.SendDisposition == ibkrlib.SendDispositionDefinitelyUnsent {
 			delete(pending, key)
 		}
 	}
@@ -121,7 +109,7 @@ func (s *Server) pendingExercises(ctx context.Context, scope stateio.BrokerScope
 	return out, nil
 }
 
-func exerciseReservationConflicts(event orderJournalEvent, contract rpc.ContractParams, action string) bool {
+func exerciseReservationConflicts(event orderbook.OrderJournalEvent, contract rpc.ContractParams, action string) bool {
 	reservation := event.ExerciseReservation
 	// Keep uncertain legacy capacity blocked,
 	// while allowing provably unrelated instruments. Old journals lack exact
@@ -183,7 +171,7 @@ func (s *Server) exerciseCompetingOrders(ctx context.Context, status rpc.Trading
 				return true
 			}
 			for _, leg := range identity.Legs {
-				if exerciseReservationConflicts(orderJournalEvent{ExerciseReservation: &exerciseReservation{Option: opp.Contract, Underlying: opp.UnderlyingContract, UnderlyingAction: underlying.Action}}, leg.Contract, leg.Action) {
+				if exerciseReservationConflicts(orderbook.OrderJournalEvent{ExerciseReservation: &orderbook.ExerciseReservation{Option: opp.Contract, Underlying: opp.UnderlyingContract, UnderlyingAction: underlying.Action}}, leg.Contract, leg.Action) {
 					return true
 				}
 			}

@@ -7,6 +7,7 @@ import (
 	"context"
 	"math"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -45,12 +46,12 @@ func (s *Server) validateModifyDraft(view rpc.OrderView, draft rpc.OrderDraft) e
 		return validateModifyDraft(view, draft)
 	}
 	g := s.brokerWrites.protectiveStopGuardGrant.Load()
-	if !trailSpecsEquivalent(g.Trail, draft.Trail) || view.Trail == nil || draft.Trail.InitialStopPrice < view.Trail.InitialStopPrice {
+	if !orderbook.TrailSpecsEquivalent(g.Trail, draft.Trail) || view.Trail == nil || draft.Trail.InitialStopPrice < view.Trail.InitialStopPrice {
 		return errBadRequest("full-position resize must preserve the current trail")
 	}
 	unchanged := *draft.Trail
 	unchanged.InitialStopPrice = view.Trail.InitialStopPrice
-	if !trailSpecsEquivalent(view.Trail, &unchanged) {
+	if !orderbook.TrailSpecsEquivalent(view.Trail, &unchanged) {
 		return errBadRequest("full-position resize cannot change trail settings")
 	}
 	view.Remaining = math.Max(view.Remaining, float64(draft.Quantity))

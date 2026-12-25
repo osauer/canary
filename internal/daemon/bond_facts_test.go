@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -36,10 +37,10 @@ func bondFactsTestServer(t *testing.T, now time.Time, lines map[int]ibkrlib.Bond
 	return srv
 }
 
-func bondFactsBuy(at time.Time, permID, conID int, symbol, ccy string, quantity, price float64) orderJournalEvent {
-	return orderJournalEvent{At: at, Type: orderJournalEventStatusUpdated, PermID: permID, ClientID: 15, Account: "DU1234567", Endpoint: "127.0.0.1:4001", Mode: "paper",
+func bondFactsBuy(at time.Time, permID, conID int, symbol, ccy string, quantity, price float64) orderbook.OrderJournalEvent {
+	return orderbook.OrderJournalEvent{At: at, Type: orderbook.OrderJournalEventStatusUpdated, PermID: permID, ClientID: 15, Account: "DU1234567", Endpoint: "127.0.0.1:4001", Mode: "paper",
 		Symbol: symbol, SecType: "BILL", ConID: conID, Currency: ccy, Action: rpc.OrderActionBuy, Quantity: quantity, Status: "Filled", Filled: quantity,
-		AvgFillPrice: price, ExecTime: at.Format("20060102-15:04:05"), SendState: orderSendStateTerminal}
+		AvgFillPrice: price, ExecTime: at.Format("20060102-15:04:05"), SendState: orderbook.OrderSendStateTerminal}
 }
 
 func bondFactsQuote(bid, close float64) rpc.BondQuote {
@@ -61,7 +62,7 @@ func TestBondFactsUSBillFromJournal(t *testing.T) {
 	line.SecType, line.MinSize, line.SizeIncrement = ibkrlib.SecTypeBill, 1, 1
 	srv := bondFactsTestServer(t, now, map[int]ibkrlib.BondContractDetails{7701: line}, map[int]rpc.BondQuote{7701: bondFactsQuote(99.40, 99.38)})
 	bought := time.Date(2026, 10, 2, 14, 3, 5, 0, time.UTC)
-	if err := srv.orders.orderJournal.AppendAll([]orderJournalEvent{bondFactsBuy(bought, 7001, 7701, "SYNTH", "USD", 50, 99.18)}); err != nil {
+	if err := srv.orders.orderJournal.AppendAll([]orderbook.OrderJournalEvent{bondFactsBuy(bought, 7001, 7701, "SYNTH", "USD", 50, 99.18)}); err != nil {
 		t.Fatal(err)
 	}
 	bonds := []rpc.PositionBond{{ConID: 7701, Symbol: "SYNTH", Currency: "USD", Class: rpc.BondClassBill, CUSIP: cusip, Maturity: maturity.Format(time.DateOnly),
@@ -125,7 +126,7 @@ func TestBondFactsBTFSpreadFromBenchmarkRecord(t *testing.T) {
 	srv := bondFactsTestServer(t, now, map[int]ibkrlib.BondContractDetails{7601: btf, 7602: bubill, 7603: farBubill},
 		map[int]rpc.BondQuote{7601: bondFactsQuote(99.40, 99.41), 7602: bondFactsQuote(99.45, 99.45), 7603: bondFactsQuote(98.90, 98.90)})
 	bought := time.Date(2026, 9, 22, 9, 30, 0, 0, time.UTC)
-	if err := srv.orders.orderJournal.AppendAll([]orderJournalEvent{bondFactsBuy(bought, 7002, 7601, "SYNTHB", "EUR", 40, 99.32)}); err != nil {
+	if err := srv.orders.orderJournal.AppendAll([]orderbook.OrderJournalEvent{bondFactsBuy(bought, 7002, 7601, "SYNTHB", "EUR", 40, 99.32)}); err != nil {
 		t.Fatal(err)
 	}
 	build := func() []rpc.PositionBond {
@@ -221,7 +222,7 @@ func TestBondFactsCouponBond(t *testing.T) {
 	line.Coupon = 4
 	srv := bondFactsTestServer(t, now, map[int]ibkrlib.BondContractDetails{7801: line}, map[int]rpc.BondQuote{7801: bondFactsQuote(98.00, 98.10)})
 	bought := time.Date(2026, 4, 13, 15, 0, 0, 0, time.UTC)
-	if err := srv.orders.orderJournal.AppendAll([]orderJournalEvent{bondFactsBuy(bought, 7003, 7801, "SYNT", "USD", 10, 98.50)}); err != nil {
+	if err := srv.orders.orderJournal.AppendAll([]orderbook.OrderJournalEvent{bondFactsBuy(bought, 7003, 7801, "SYNT", "USD", 10, 98.50)}); err != nil {
 		t.Fatal(err)
 	}
 	bonds := []rpc.PositionBond{{ConID: 7801, Symbol: "SYNT", Currency: "USD", Class: rpc.BondClassBond, CUSIP: cusip, Maturity: maturity.Format(time.DateOnly), Coupon: new(4.0), Quantity: 10, Mark: 98.00, MarketValue: 9800}}

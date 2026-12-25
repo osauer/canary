@@ -10,6 +10,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -23,7 +24,7 @@ func ownerQueueProtection(t rpc.QueuedAuthTerms) bool {
 
 // V2 never interprets a legacy error without a send disposition as proof
 // that nothing went out. An acknowledgement always takes precedence.
-func queuedJournalSendOutcome(events []orderJournalEvent, rec queuedAuthRecord) (orderSendOutcome, string) {
+func queuedJournalSendOutcome(events []orderbook.OrderJournalEvent, rec queuedAuthRecord) (orderSendOutcome, string) {
 	if !queuedOwnerOrder(rec.Terms) {
 		return orderJournalSendOutcome(events, rec.PreviewTokenID)
 	}
@@ -37,11 +38,11 @@ func queuedJournalSendOutcome(events []orderJournalEvent, rec queuedAuthRecord) 
 			ref = ev.OrderRef
 		}
 		switch ev.Type {
-		case orderJournalEventSendCompleted, orderJournalEventBrokerAcknowledged, orderJournalEventStatusUpdated:
+		case orderbook.OrderJournalEventSendCompleted, orderbook.OrderJournalEventBrokerAcknowledged, orderbook.OrderJournalEventStatusUpdated:
 			return orderSendReached, ref
-		case orderJournalEventSendAttempted:
+		case orderbook.OrderJournalEventSendAttempted:
 			attempted = true
-		case orderJournalEventSendError:
+		case orderbook.OrderJournalEventSendError:
 			if ev.SendDisposition == "definitely_unsent" {
 				unsent = true
 			} else {
@@ -136,7 +137,7 @@ func (e *proposalEngine) prepareOwnerQueue(ctx context.Context, p rpc.TradePropo
 
 func (e *proposalEngine) resolveOwnerQueue(ctx context.Context, rec queuedAuthRecord) (rpc.TradeProposal, []rpc.TradingBlocker, string, string) {
 	t := rec.Terms
-	p := rpc.TradeProposal{Key: t.Key, Bucket: t.Bucket, Revision: t.RevisionAtQueue, Contract: t.Contract, Action: t.Action, Quantity: t.MaxQuantity, PositionQuantity: t.PositionQuantity, PositionEffect: t.PositionEffect, OrderType: t.OwnerOrder.OrderType, TIF: t.TIF, Trail: cloneTrailSpec(t.OwnerOrder.Trail)}
+	p := rpc.TradeProposal{Key: t.Key, Bucket: t.Bucket, Revision: t.RevisionAtQueue, Contract: t.Contract, Action: t.Action, Quantity: t.MaxQuantity, PositionQuantity: t.PositionQuantity, PositionEffect: t.PositionEffect, OrderType: t.OwnerOrder.OrderType, TIF: t.TIF, Trail: orderbook.CloneTrailSpec(t.OwnerOrder.Trail)}
 	capture := e.server.capturePreviewOrderPositionAuthority
 	if queuedPlanTrail(t) || queuedPlanFirstSale(t) {
 		// An exit plan sells from its option's line, re-read now: never a
@@ -217,7 +218,7 @@ func (e *proposalEngine) submitOwnerQueue(ctx context.Context, rec queuedAuthRec
 		return out, nil
 	}
 	t, o := rec.Terms, rec.Terms.OwnerOrder
-	p := rpc.OrderPreviewParams{Action: t.Action, Contract: t.Contract, Quantity: prop.Quantity, OrderType: o.OrderType, TIF: t.TIF, Trail: cloneTrailSpec(o.Trail), TriggerMethod: o.TriggerMethod, OutsideRTH: o.OutsideRTH, AdaptivePriority: o.AdaptivePriority, Add: o.Add, Source: "owner-queue", TimeoutMs: int(queuedSubmitTimeout / time.Millisecond)}
+	p := rpc.OrderPreviewParams{Action: t.Action, Contract: t.Contract, Quantity: prop.Quantity, OrderType: o.OrderType, TIF: t.TIF, Trail: orderbook.CloneTrailSpec(o.Trail), TriggerMethod: o.TriggerMethod, OutsideRTH: o.OutsideRTH, AdaptivePriority: o.AdaptivePriority, Add: o.Add, Source: "owner-queue", TimeoutMs: int(queuedSubmitTimeout / time.Millisecond)}
 	switch {
 	case o.FullPosition:
 		p.Strategy = rpc.OrderStrategyBrokerTrail

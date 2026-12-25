@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -77,8 +78,8 @@ func TestMandatePendingPremiumRecheckedAtWire(t *testing.T) {
 		other := preview.Draft
 		other.OrderRef = "other-pending"
 		other.Quantity = 10
-		event := orderJournalEventForDraft(other, orderJournalEventSendAttempted, s.currentTradingStatus(), "other-token", 1002, s.orderNow())
-		event.SendState = orderSendStateUncertainSend
+		event := orderJournalEventForDraft(other, orderbook.OrderJournalEventSendAttempted, s.currentTradingStatus(), "other-token", 1002, s.orderNow())
+		event.SendState = orderbook.OrderSendStateUncertainSend
 		if err := s.orders.orderJournal.Append(event); err != nil {
 			t.Fatal(err)
 		}
@@ -108,7 +109,7 @@ func TestMandatePendingPremiumNewTimestampDoesNotProveFilledQuantity(t *testing.
 			}
 			filled := preview.Draft
 			filled.OrderRef = "filled-other"
-			event := orderJournalEventForDraft(filled, orderJournalEventStatusUpdated, s.currentTradingStatus(), "filled-token", 1002, s.orderNow())
+			event := orderJournalEventForDraft(filled, orderbook.OrderJournalEventStatusUpdated, s.currentTradingStatus(), "filled-token", 1002, s.orderNow())
 			event.Filled = 5
 			event.Status = "Filled"
 			if kind == "combo" {

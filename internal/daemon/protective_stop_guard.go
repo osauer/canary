@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -256,7 +257,7 @@ func planProtectiveStopGuard(working []brokerWorkingOrder, positions []*ibkrlib.
 				(step.View.Trail.LimitOffset != nil && order.LmtPriceOffset != *step.View.Trail.LimitOffset) {
 				continue
 			}
-			step.View.Trail = cloneTrailSpec(step.View.Trail)
+			step.View.Trail = orderbook.CloneTrailSpec(step.View.Trail)
 			step.View.Trail.InitialStopPrice = order.TrailStopPrice
 			step.Kind, step.Target = protectiveStopGuardResize, int(position)
 			step.Reason = fmt.Sprintf("full-position protection follows %.4g %s without changing its trail", position, units)
@@ -266,7 +267,7 @@ func planProtectiveStopGuard(working []brokerWorkingOrder, positions []*ibkrlib.
 			if follows && isTrailOrderType(step.View.OrderType) && step.View.Trail != nil && positiveFinite(order.TrailStopPrice) && order.TrailStopPrice >= step.View.Trail.InitialStopPrice {
 				// A mandated stop keeps the broker's current ratchet through
 				// the shrink.
-				step.View.Trail = cloneTrailSpec(step.View.Trail)
+				step.View.Trail = orderbook.CloneTrailSpec(step.View.Trail)
 				step.View.Trail.InitialStopPrice = order.TrailStopPrice
 			}
 			step.Reason = fmt.Sprintf("%s, so the stop for %.4g is shrunk to %d", held, remaining, step.Target)

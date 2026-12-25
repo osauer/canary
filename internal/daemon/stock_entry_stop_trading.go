@@ -12,6 +12,8 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -34,7 +36,7 @@ func (s *Server) placeProtectedStockAdd(ctx context.Context, p rpc.OrderPlacePar
 	}
 	child := rpc.OrderDraft{Contract: draft.Contract, Action: "SELL", Quantity: draft.Quantity, OrderType: "STP", FixedStopPrice: draft.AttachedStop.Price, TIF: "GTC", TriggerMethod: 2, OrderRef: draft.OrderRef + "-stop", OpenClose: "C", Source: draft.Source, EntryLink: &rpc.StockEntryLink{PairRef: draft.OrderRef, ParentRef: draft.OrderRef, ParentID: parentID, EntryQuantity: draft.Quantity}}
 	now := s.orderNow()
-	attemptID, err := randomTokenID()
+	attemptID, err := stateio.RandomTokenID()
 	if err != nil {
 		return nil, err
 	}
@@ -43,12 +45,12 @@ func (s *Server) placeProtectedStockAdd(ctx context.Context, p rpc.OrderPlacePar
 	legs := []rpc.OrderDraft{draft, child}
 	ids := []int{parentID, childID}
 	attempts := []string{attemptID + "-entry", attemptID + "-stop"}
-	events := []orderJournalEvent{confirm}
+	events := []orderbook.OrderJournalEvent{confirm}
 	for i, d := range legs {
-		ev := orderJournalEventForDraft(d, orderJournalEventSendAttempted, status, payload.TokenID, ids[i], now)
+		ev := orderJournalEventForDraft(d, orderbook.OrderJournalEventSendAttempted, status, payload.TokenID, ids[i], now)
 		ev.AttemptID = attempts[i]
 		ev.ActionKind = corestore.ActionPlace
-		ev.SendState = orderSendStateSendAttempted
+		ev.SendState = orderbook.OrderSendStateSendAttempted
 		ev.Origin = normalizedWriteOrigin(p.Origin)
 		ev.Message = "paired stock entry/stop transmit attempted"
 		if i == 0 {
@@ -61,7 +63,7 @@ func (s *Server) placeProtectedStockAdd(ctx context.Context, p rpc.OrderPlacePar
 		return nil, err
 	}
 	// One consumed token and both identities become durable before either frame.
-	if err := s.orders.orderJournal.StagePreTransmit(payload.TokenID, payload.AuthorityEpoch, payload.SignerGeneration, childID, corestore.ActionPlace, coreOrderOrigin(p.Origin), events); err != nil {
+	if err := s.orders.orderJournal.StagePreTransmit(payload.TokenID, payload.AuthorityEpoch, payload.SignerGeneration, childID, corestore.ActionPlace, orderbook.CoreOrderOrigin(p.Origin), events); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrTradingDisabled, err)
 	}
 	order := previewIBKROrderForStatus(draft, status)
@@ -82,7 +84,7 @@ func (s *Server) placeProtectedStockAdd(ctx context.Context, p rpc.OrderPlacePar
 	if err != nil {
 		return nil, ibkr.WithSendDisposition(err, ibkr.SendDispositionMayHaveWritten)
 	}
-	return &rpc.OrderPlaceResult{Accepted: true, Mode: status.Mode, Account: status.Account, Endpoint: status.Endpoint, ClientID: status.ClientID, OrderRef: draft.OrderRef, PreviewTokenID: payload.TokenID, ReservedOrderID: parentID, AttachedStopOrderID: childID, AttachedStopOrderRef: child.OrderRef, Draft: draft, LifecycleStatus: rpc.OrderLifecyclePendingSubmit, SendState: orderSendStateSendAttempted, Message: "Entry and attached stop sent; awaiting separate broker acknowledgements. Stop remains held until the full entry fills.", AsOf: s.orderNow()}, nil
+	return &rpc.OrderPlaceResult{Accepted: true, Mode: status.Mode, Account: status.Account, Endpoint: status.Endpoint, ClientID: status.ClientID, OrderRef: draft.OrderRef, PreviewTokenID: payload.TokenID, ReservedOrderID: parentID, AttachedStopOrderID: childID, AttachedStopOrderRef: child.OrderRef, Draft: draft, LifecycleStatus: rpc.OrderLifecyclePendingSubmit, SendState: orderbook.OrderSendStateSendAttempted, Message: "Entry and attached stop sent; awaiting separate broker acknowledgements. Stop remains held until the full entry fills.", AsOf: s.orderNow()}, nil
 }
 
 func (s *Server) submitBoundStockEntryStop(ctx context.Context, binding brokerWriteTransactionBinding, status rpc.TradingStatus, c *ibkr.Contract, o *ibkr.RawOrder, childID int, childRef string, stop float64) error {
@@ -115,7 +117,7 @@ func (s *Server) submitBoundStockEntryStop(ctx context.Context, binding brokerWr
 
 // withdrawUnprotectedEntries cancels, through the ordinary gated cancel path,
 // each entry whose attached stop the broker refused while the entry itself
-// was never acknowledged (stockEntryAwaitingWithdrawal). A cancel is allowed
+// was never acknowledged (orderbook.StockEntryAwaitingWithdrawal). A cancel is allowed
 // while trading is frozen; it is sent at most once per entry, since the
 // cancel request leaves the record pending_cancel.
 func (s *Server) withdrawUnprotectedEntries(ctx context.Context) {
@@ -127,7 +129,7 @@ func (s *Server) withdrawUnprotectedEntries(ctx context.Context) {
 		return
 	}
 	for _, parent := range views {
-		if stockEntryAwaitingWithdrawal(views, parent, orderEventsCancelRequested(events, parent)) {
+		if orderbook.StockEntryAwaitingWithdrawal(views, parent, orderEventsCancelRequested(events, parent)) {
 			if err := s.withdrawUnprotectedEntry(ctx, parent); err != nil {
 				s.warnf("protected add: withdraw entry %s after its stop was refused: %v", parent.OrderRef, err)
 			} else {
@@ -146,8 +148,8 @@ func (s *Server) withdrawUnprotectedEntry(ctx context.Context, parent rpc.OrderV
 	}
 	still := false
 	for _, v := range views {
-		if orderViewKey(v) == orderViewKey(parent) {
-			parent, still = v, stockEntryAwaitingWithdrawal(views, v, orderEventsCancelRequested(events, v))
+		if orderbook.OrderViewKey(v) == orderbook.OrderViewKey(parent) {
+			parent, still = v, orderbook.StockEntryAwaitingWithdrawal(views, v, orderEventsCancelRequested(events, v))
 			break
 		}
 	}
@@ -162,9 +164,9 @@ func (s *Server) withdrawUnprotectedEntry(ctx context.Context, parent rpc.OrderV
 
 // orderEventsCancelRequested reports whether the read model's events for the
 // order hold a cancel request.
-func orderEventsCancelRequested(events orderEventRows, view rpc.OrderView) bool {
-	for _, row := range events[orderViewKey(view)] {
-		if row.body.Type == orderJournalEventCancelRequested {
+func orderEventsCancelRequested(events orderbook.OrderEventRows, view rpc.OrderView) bool {
+	for _, row := range events[orderbook.OrderViewKey(view)] {
+		if row.Body.Type == orderbook.OrderJournalEventCancelRequested {
 			return true
 		}
 	}

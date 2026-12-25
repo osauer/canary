@@ -87,13 +87,6 @@ func (s *Server) hasAttachedStockStop(c rpc.ContractParams) bool {
 	return false
 }
 
-func stockEntryLinksEqual(a, b *rpc.StockEntryLink) bool {
-	if a == nil || b == nil {
-		return a == nil && b == nil
-	}
-	return *a == *b
-}
-
 // Preview and submission must describe the same cumulative broker quantity.
 func attachedStockStopModifyOrder(view rpc.OrderView, draft rpc.OrderDraft, status rpc.TradingStatus) (*ibkrlib.RawOrder, error) {
 	if err := validateModifyDraft(view, draft); err != nil {

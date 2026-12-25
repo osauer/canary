@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -97,10 +98,10 @@ func requireSubmitEligiblePreviewToken(payload orderPreviewTokenPayload) error {
 	return nil
 }
 
-func previewTokenConfirmedEvent(payload orderPreviewTokenPayload, reservedOrderID int, at time.Time, message string) orderJournalEvent {
-	return orderJournalEvent{
+func previewTokenConfirmedEvent(payload orderPreviewTokenPayload, reservedOrderID int, at time.Time, message string) orderbook.OrderJournalEvent {
+	return orderbook.OrderJournalEvent{
 		At:              at,
-		Type:            orderJournalEventTokenConfirmed,
+		Type:            orderbook.OrderJournalEventTokenConfirmed,
 		OrderRef:        payload.Draft.OrderRef,
 		PreviewTokenID:  payload.TokenID,
 		ReservedOrderID: reservedOrderID,
@@ -126,7 +127,7 @@ func previewTokenConfirmedEvent(payload orderPreviewTokenPayload, reservedOrderI
 		OutsideRTH:      payload.Draft.OutsideRTH,
 		Quantity:        float64(payload.Draft.Quantity),
 		LimitPrice:      payload.Draft.LimitPrice,
-		Trail:           cloneTrailSpec(payload.Draft.Trail),
+		Trail:           orderbook.CloneTrailSpec(payload.Draft.Trail),
 		OpenClose:       payload.Draft.OpenClose,
 		Source:          payload.Draft.Source,
 		Message:         strings.TrimSpace(message),

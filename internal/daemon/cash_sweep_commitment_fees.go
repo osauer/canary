@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -16,14 +17,14 @@ import (
 // The upper bound is stored in the same transaction as the exact send or
 // modification attempt. An unused preview therefore cannot certify a working
 // order. Legacy records remain unknown; no commission is guessed on upgrade.
-func attachOrderFeeBound(ev *orderJournalEvent, whatIf rpc.OrderWhatIfResult) {
+func attachOrderFeeBound(ev *orderbook.OrderJournalEvent, whatIf rpc.OrderWhatIfResult) {
 	if fee, ok := cashSweepFeeUpper(&rpc.OrderPreviewResult{WhatIf: whatIf}, ev.Currency); ok {
 		ev.FeeUpper, ev.FeeCurrency = new(fee), normCcy(ev.Currency)
 	}
 }
 
 type cashSweepFeeEvidence struct {
-	Events orderJournalRows
+	Events orderbook.OrderJournalRows
 	// Views are the orders Events fold into; nil folds them on use.
 	Views    []rpc.OrderView
 	Now      time.Time
@@ -32,28 +33,28 @@ type cashSweepFeeEvidence struct {
 
 // cashSweepWorkingAttempt binds both commission and bond cash obligations
 // to the latest exact send or modification, never an unused preview.
-func cashSweepWorkingAttempt(o ibkrlib.OrderLifecycleEvent, scope stateio.BrokerScope, evidence []cashSweepFeeEvidence) (orderJournalEvent, bool) {
+func cashSweepWorkingAttempt(o ibkrlib.OrderLifecycleEvent, scope stateio.BrokerScope, evidence []cashSweepFeeEvidence) (orderbook.OrderJournalEvent, bool) {
 	if len(evidence) != 1 || evidence[0].Now.IsZero() || o.OrderID <= 0 || o.ConID <= 0 || o.OrderRef == "" || !o.ClientIDPresent || o.WhatIf {
-		return orderJournalEvent{}, false
+		return orderbook.OrderJournalEvent{}, false
 	}
 	e := evidence[0]
 	// Examine the latest attempted place/modify for this identity, including a
 	// failed/ambiguous modify. Never fall back to an older matching fee bound.
-	for ev := range e.Events.backward() {
+	for ev := range e.Events.Backward() {
 		if ev.ReservedOrderID != o.OrderID || ev.ClientID != o.ClientID || ev.Account != scope.Account || ev.Mode != scope.Mode || ev.Endpoint != e.Endpoint || ev.OrderRef != o.OrderRef {
 			continue
 		}
-		if ev.Type != orderJournalEventSendAttempted && ev.Type != orderJournalEventModifyRequested {
+		if ev.Type != orderbook.OrderJournalEventSendAttempted && ev.Type != orderbook.OrderJournalEventModifyRequested {
 			continue
 		}
 		if ev.At.IsZero() || ev.At.After(e.Now) || !cashSweepDay(ev.At).Equal(cashSweepDay(e.Now)) || ev.TIF != rpc.OrderTIFDay || o.TIF != rpc.OrderTIFDay ||
 			ev.ConID != o.ConID || ev.SecType != o.SecType || normCcy(ev.Currency) != normCcy(o.Currency) || ev.Multiplier != o.Multiplier || ev.Exchange != o.Exchange ||
-			!orderAlgorithmMatches(ev.AdaptivePriority, o.AdaptivePriority, o.AlgoStrategy, o.AlgoKnown) || ev.Action != o.Action || ev.OrderType != o.OrderType || ev.Quantity != o.TotalQuantity || ev.LimitPrice != o.LimitPrice || ev.TriggerMethod != o.TriggerMethod || ev.OutsideRTH != o.OutsideRth || ev.Trail != nil || ev.StrategyGroup != nil {
-			return orderJournalEvent{}, false
+			!orderbook.OrderAlgorithmMatches(ev.AdaptivePriority, o.AdaptivePriority, o.AlgoStrategy, o.AlgoKnown) || ev.Action != o.Action || ev.OrderType != o.OrderType || ev.Quantity != o.TotalQuantity || ev.LimitPrice != o.LimitPrice || ev.TriggerMethod != o.TriggerMethod || ev.OutsideRTH != o.OutsideRth || ev.Trail != nil || ev.StrategyGroup != nil {
+			return orderbook.OrderJournalEvent{}, false
 		}
 		return ev, true
 	}
-	return orderJournalEvent{}, false
+	return orderbook.OrderJournalEvent{}, false
 }
 
 func cashSweepWorkingFee(o ibkrlib.OrderLifecycleEvent, scope stateio.BrokerScope, evidence []cashSweepFeeEvidence) (float64, bool) {
@@ -106,7 +107,7 @@ func cashSweepWorkingBondCommitment(o ibkrlib.OrderLifecycleEvent, scope stateio
 func cashSweepUnacknowledgedBuyGuard(out *cashSweepCommitments, orders []ibkrlib.OrderLifecycleEvent, scope stateio.BrokerScope, evidence cashSweepFeeEvidence) {
 	views := evidence.Views
 	if views == nil {
-		views = buildOrderViews(journalEventsOf(evidence.Events))
+		views = orderbook.BuildOrderViews(orderbook.JournalEventsOf(evidence.Events))
 	}
 	for _, view := range views {
 		if !view.Open || !strings.EqualFold(view.Action, rpc.OrderActionBuy) || !orderViewMatchesBrokerScope(view, scope) || view.Endpoint != evidence.Endpoint {

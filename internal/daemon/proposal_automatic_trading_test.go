@@ -16,6 +16,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -82,13 +83,13 @@ func (l *brokerCallLog) count() int {
 	return len(l.orders)
 }
 
-func journalEventsForToken(t *testing.T, srv *Server, tokenID string) []orderJournalEvent {
+func journalEventsForToken(t *testing.T, srv *Server, tokenID string) []orderbook.OrderJournalEvent {
 	t.Helper()
 	events, err := srv.orders.orderJournal.LoadEvents(0)
 	if err != nil {
 		t.Fatalf("LoadEvents: %v", err)
 	}
-	var out []orderJournalEvent
+	var out []orderbook.OrderJournalEvent
 	for _, ev := range events {
 		if ev.PreviewTokenID == tokenID {
 			out = append(out, ev)
@@ -126,7 +127,7 @@ func TestAutomaticPreAuthorisedBucketSubmitsExactlyOncePerKeyAndRevision(t *test
 	}
 	attempted := false
 	for _, ev := range journalEventsForToken(t, rig.server, rec.PreviewTokenID) {
-		if ev.Type == orderJournalEventSendAttempted {
+		if ev.Type == orderbook.OrderJournalEventSendAttempted {
 			attempted = true
 			if ev.Origin != rpc.OrderOriginDaemonPreAuthorised || ev.Source != proposalOrderSource || ev.OrderRef != rec.OrderRef {
 				t.Fatalf("journaled attempt = origin %q source %q ref %q", ev.Origin, ev.Source, ev.OrderRef)
@@ -285,7 +286,7 @@ func TestAutomaticFreezeAfterAdmissionDefersWithTheAttemptProvenUnsent(t *testin
 	}
 	spent := ""
 	for _, ev := range events {
-		if ev.Type == orderJournalEventSendError {
+		if ev.Type == orderbook.OrderJournalEventSendError {
 			if ev.SendDisposition != ibkrlib.SendDispositionDefinitelyUnsent || !strings.Contains(ev.Message, tradingFrozenBlockerMessage) {
 				t.Fatalf("late-freeze send error = %+v", ev)
 			}
@@ -399,17 +400,17 @@ func TestAutomaticVetoWorksWhileDeferred(t *testing.T) {
 // the given request origin, acknowledged by the broker as working.
 func seedWorkingJournalOrder(t *testing.T, srv *Server, ref string, reservedID, permID int, origin string) {
 	t.Helper()
-	base := orderJournalEvent{
+	base := orderbook.OrderJournalEvent{
 		At: srv.orderNow(), OrderRef: ref, ReservedOrderID: reservedID, ClientID: 31,
 		Account: "DU1234567", Endpoint: "127.0.0.1:4002", Mode: "paper",
 		Symbol: "OTH", SecType: "STK", Action: rpc.OrderActionSell, OrderType: rpc.OrderTypeLMT, TIF: rpc.OrderTIFGTC, Quantity: 3, LimitPrice: 50,
 	}
 	attempt := base
-	attempt.Type, attempt.AttemptID, attempt.ActionKind = orderJournalEventSendAttempted, "attempt-"+ref, corestore.ActionPlace
-	attempt.SendState, attempt.Origin = orderSendStateSendAttempted, origin
+	attempt.Type, attempt.AttemptID, attempt.ActionKind = orderbook.OrderJournalEventSendAttempted, "attempt-"+ref, corestore.ActionPlace
+	attempt.SendState, attempt.Origin = orderbook.OrderSendStateSendAttempted, origin
 	ack := base
-	ack.Type, ack.PermID, ack.Status, ack.Remaining, ack.SendState = orderJournalEventBrokerAcknowledged, permID, "Submitted", 3, orderSendStateBrokerAcknowledged
-	if err := srv.orders.orderJournal.AppendAll([]orderJournalEvent{attempt, ack}); err != nil {
+	ack.Type, ack.PermID, ack.Status, ack.Remaining, ack.SendState = orderbook.OrderJournalEventBrokerAcknowledged, permID, "Submitted", 3, orderbook.OrderSendStateBrokerAcknowledged
+	if err := srv.orders.orderJournal.AppendAll([]orderbook.OrderJournalEvent{attempt, ack}); err != nil {
 		t.Fatalf("seed working order %s: %v", ref, err)
 	}
 }
@@ -528,8 +529,8 @@ func TestAutomaticSettlingIgnoresStandingOrdersButNotNewOrModifiedOnes(t *testin
 			standing:  []ibkrlib.OrderLifecycleEvent{workingBrokerOrder(600, 9600)},
 			journaled: true,
 			after: func(t *testing.T, rig *automaticTestRig) {
-				modify := orderJournalEvent{
-					At: rig.now, Type: orderJournalEventModifyRequested, OrderRef: "standing-terminal", ReservedOrderID: 600, PermID: 9600,
+				modify := orderbook.OrderJournalEvent{
+					At: rig.now, Type: orderbook.OrderJournalEventModifyRequested, OrderRef: "standing-terminal", ReservedOrderID: 600, PermID: 9600,
 					ClientID: 31, Account: "DU1234567", Endpoint: "127.0.0.1:4002", Mode: "paper", Symbol: "OTH", SecType: "STK",
 					Action: rpc.OrderActionSell, OrderType: rpc.OrderTypeLMT, TIF: rpc.OrderTIFGTC, Quantity: 3, LimitPrice: 51,
 					AttemptID: "modify-standing-terminal", ActionKind: corestore.ActionModify, Origin: rpc.OrderOriginHumanTTY,

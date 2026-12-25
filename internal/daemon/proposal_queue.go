@@ -549,10 +549,10 @@ func (s *queuedAuthStore) update(ctx context.Context, now time.Time, mutate func
 // mintQueuedReference returns a new queue ID and the private reference that
 // names it; only the reference's hash is stored.
 func mintQueuedReference() (id, reference string, err error) {
-	if id, err = randomTokenID(); err != nil {
+	if id, err = stateio.RandomTokenID(); err != nil {
 		return "", "", err
 	}
-	secret, err := randomTokenID()
+	secret, err := stateio.RandomTokenID()
 	if err != nil {
 		return "", "", err
 	}

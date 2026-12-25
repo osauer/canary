@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -333,7 +334,7 @@ func queuedRecordOrderResolution(v rpc.OrderView, r queuedAuthRecord) (eventType
 	qty := r.QuantitySent
 	if ownerQueueProtection(r.Terms) {
 		if !positiveFinite(v.Quantity) || math.Trunc(v.Quantity) != v.Quantity || v.Quantity > 1000000 {
-			if orderLifecycleStatusIsTerminal(v.LifecycleStatus) {
+			if orderbook.OrderLifecycleStatusIsTerminal(v.LifecycleStatus) {
 				return queuedEventFailed, rpc.QueuedAuthFailed, "fill_unconfirmed", "the final stop quantity could not be verified; check the position", true
 			}
 			return "", "", "", "", false
@@ -348,7 +349,7 @@ func queuedRecordOrderResolution(v rpc.OrderView, r queuedAuthRecord) (eventType
 // as gone without a recorded end, failed with its fill unconfirmed (never
 // called unfilled). done is false while the order works.
 func queuedOrderResolution(v rpc.OrderView, qtySent int) (eventType, state, code, reason string, done bool) {
-	if !orderLifecycleStatusIsTerminal(v.LifecycleStatus) {
+	if !orderbook.OrderLifecycleStatusIsTerminal(v.LifecycleStatus) {
 		return "", "", "", "", false
 	}
 	switch {
@@ -802,7 +803,7 @@ func (qs *queuedSendRun) checkSignedTerms(preview *rpc.OrderPreviewResult) error
 		qs.mismatch = "the preview does not describe the signed contract and side"
 	case preview.Draft.Quantity <= 0 || !ownerQueueProtection(terms) && !queuedPlanTrail(terms) && preview.Draft.Quantity > terms.MaxQuantity:
 		qs.mismatch = "the preview quantity is outside the signed maximum"
-	case ownerQueueProtection(terms) && (float64(preview.Draft.Quantity) != preview.Position.Before || !trailSpecsEquivalent(preview.Draft.Trail, terms.OwnerOrder.Trail)):
+	case ownerQueueProtection(terms) && (float64(preview.Draft.Quantity) != preview.Position.Before || !orderbook.TrailSpecsEquivalent(preview.Draft.Trail, terms.OwnerOrder.Trail)):
 		qs.mismatch = "the preview changed full-position coverage or the approved trail"
 	case queuedPlanTrail(terms):
 		// A trail sells what is held, never more, at a positive limit

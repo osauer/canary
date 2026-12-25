@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package orderbook
 
 import (
 	"maps"
@@ -32,22 +32,22 @@ type orderReadState struct {
 	byKey      map[string]int
 	linked     map[string]bool
 	views      []rpc.OrderView
-	eventsBy   orderEventRows
+	eventsBy   OrderEventRows
 	// copied marks the folds an apply has copied for itself.
 	copied map[string]bool
 }
 
-// newOrderReadState folds the whole journal, as buildOrderViews and
-// buildOrderEventsByKey do, and keeps what an append needs.
-func newOrderReadState(events []orderJournalEvent) *orderReadState {
+// newOrderReadState folds the whole journal, as BuildOrderViews and
+// BuildOrderEventsByKey do, and keeps what an append needs.
+func newOrderReadState(events []OrderJournalEvent) *orderReadState {
 	st := &orderReadState{
-		aliases: orderJournalKeyAliases(events), ambiguous: ambiguousReservedOrderIDs(events), prelinked: reservedOrderIDsWithPrelinkedBrokerOnlyEvents(events),
+		aliases: OrderJournalKeyAliases(events), ambiguous: ambiguousReservedOrderIDs(events), prelinked: reservedOrderIDsWithPrelinkedBrokerOnlyEvents(events),
 		refsByID: map[string]map[string]bool{}, firstRef: map[string]bool{}, reflessPre: map[string]bool{},
 		folds: map[string]*orderViewFold{}, linked: map[string]bool{},
 	}
 	for _, ev := range events {
 		st.noteIdentity(ev)
-		key := orderJournalCanonicalKey(ev, st.aliases)
+		key := OrderJournalCanonicalKey(ev, st.aliases)
 		if key == "" {
 			continue
 		}
@@ -64,9 +64,9 @@ func newOrderReadState(events []orderJournalEvent) *orderReadState {
 	}
 	deriveStockEntryStates(st.views, events)
 	deriveRefusedStopPairs(st.views, events)
-	sortOrderViews(st.views)
+	SortOrderViews(st.views)
 	st.index()
-	st.eventsBy = buildOrderEventsByKey(events)
+	st.eventsBy = BuildOrderEventsByKey(events)
 	return st
 }
 
@@ -77,14 +77,14 @@ func finishOrderViewFold(fold *orderViewFold) rpc.OrderView {
 	view, last, attemptUncertain := f.finish()
 	view.LifecycleStatus = mapOrderViewLifecycleStatus(view, last, attemptUncertain)
 	view.Open = orderViewIsOpen(view)
-	view.ModifyEligible = orderViewModifyEligible(view)
+	view.ModifyEligible = OrderViewModifyEligible(view)
 	view.CancelEligible = orderViewCancelEligibleWithAttemptTruth(view, attemptUncertain)
 	return view
 }
 
 // noteIdentity keeps the per-order-id facts the ambiguity and prelink sets
 // are made of.
-func (st *orderReadState) noteIdentity(ev orderJournalEvent) {
+func (st *orderReadState) noteIdentity(ev OrderJournalEvent) {
 	if ev.ReservedOrderID == 0 {
 		return
 	}
@@ -108,7 +108,7 @@ func (st *orderReadState) index() {
 	st.byKey = make(map[string]int, len(st.views))
 	st.linked = map[string]bool{}
 	for i, v := range st.views {
-		st.byKey[orderViewKey(v)] = i
+		st.byKey[OrderViewKey(v)] = i
 		if v.EntryLink != nil {
 			st.linked[v.EntryLink.ParentRef] = true
 			st.linked[v.OrderRef] = true
@@ -122,7 +122,7 @@ func (st *orderReadState) index() {
 // apply folds appended events into a copy of the state. ok is false when
 // one of them changes an identity or a relationship the whole fold decides;
 // the caller then folds the whole journal.
-func (st *orderReadState) apply(added []orderJournalEvent) (*orderReadState, bool) {
+func (st *orderReadState) apply(added []OrderJournalEvent) (*orderReadState, bool) {
 	next := *st
 	next.copied = nil
 	next.aliases = maps.Clone(st.aliases)
@@ -176,7 +176,7 @@ func (st *orderReadState) apply(added []orderJournalEvent) (*orderReadState, boo
 		for _, k := range keys {
 			next.aliases[k] = canonical
 		}
-		key := orderJournalCanonicalKey(ev, next.aliases)
+		key := OrderJournalCanonicalKey(ev, next.aliases)
 		if key == "" {
 			continue
 		}
@@ -203,7 +203,7 @@ func (st *orderReadState) apply(added []orderJournalEvent) (*orderReadState, boo
 			next.views = append(next.views, view)
 		}
 	}
-	sortOrderViews(next.views)
+	SortOrderViews(next.views)
 	next.index()
 	next.copied = nil
 	return &next, true

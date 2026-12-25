@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -548,7 +549,7 @@ func (e *proposalEngine) sameContractUnacknowledgedOrder(p rpc.TradeProposal, sc
 		return rpc.OrderView{}, false, err
 	}
 	for _, v := range views {
-		if !v.Open || v.SendState != orderSendStateSendAttempted && v.SendState != orderSendStateUncertainSend {
+		if !v.Open || v.SendState != orderbook.OrderSendStateSendAttempted && v.SendState != orderbook.OrderSendStateUncertainSend {
 			continue
 		}
 		if !strings.EqualFold(v.Action, p.Action) || orderViewRemainingQuantity(v) <= 0 || !orderViewMatchesBrokerScope(v, scope) {

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -462,15 +463,15 @@ var errStockAddEvidenceMoved = errors.New("account, orders or policy changed whi
 // never its own commitment. It returns the waiting staged orders for the
 // caller's own reading; an unreadable record is an error. Stock-entry
 // admission and the cash sweep's plan read commitments through it.
-func (s *Server) commitmentsWithStaged(orders []ibkrlib.OrderLifecycleEvent, queued []queuedAuthRecord, scope stateio.BrokerScope, journal orderJournalRead, now time.Time, endpoint, judged string) (cashSweepCommitments, []rpc.StagedOrder, error) {
-	others, fromRecord, otherEvents := s.transmittedStagedBuys(orders, journal.rows, scope, now)
+func (s *Server) commitmentsWithStaged(orders []ibkrlib.OrderLifecycleEvent, queued []queuedAuthRecord, scope stateio.BrokerScope, journal orderbook.OrderJournalRead, now time.Time, endpoint, judged string) (cashSweepCommitments, []rpc.StagedOrder, error) {
+	others, fromRecord, otherEvents := s.transmittedStagedBuys(orders, journal.Rows, scope, now)
 	evidence := cashSweepFeeEvidence{Events: otherEvents, Now: now, Endpoint: endpoint}
 	if len(fromRecord) == 0 {
-		evidence.Views = journal.views // no event was left out
+		evidence.Views = journal.Views // no event was left out
 	}
 	commitments := cashSweepCommitmentsFrom(others, queued, scope, evidence)
 	transmittedStagedCommitments(&commitments, fromRecord)
-	staged, err := s.waitingStagedOrders(scope, judged, stagedOrderListedRefs(orders, journal.views))
+	staged, err := s.waitingStagedOrders(scope, judged, stagedOrderListedRefs(orders, journal.Views))
 	if err != nil {
 		return cashSweepCommitments{}, nil, err
 	}
@@ -524,7 +525,7 @@ type stagedWorkingBuy struct {
 // events of the former so their open rows are not read as unreconciled. Any
 // line edited in TWS or transmitted on a later day stays with others, where its
 // fee commitment reads unknown.
-func (s *Server) transmittedStagedBuys(orders []ibkrlib.OrderLifecycleEvent, events orderJournalRows, scope stateio.BrokerScope, now time.Time) ([]ibkrlib.OrderLifecycleEvent, []stagedWorkingBuy, orderJournalRows) {
+func (s *Server) transmittedStagedBuys(orders []ibkrlib.OrderLifecycleEvent, events orderbook.OrderJournalRows, scope stateio.BrokerScope, now time.Time) ([]ibkrlib.OrderLifecycleEvent, []stagedWorkingBuy, orderbook.OrderJournalRows) {
 	if s == nil || s.orders.orderStaging == nil || s.orders.orderStaging.unreadableRefusal() != nil {
 		return orders, nil, events
 	}
@@ -547,9 +548,9 @@ func (s *Server) transmittedStagedBuys(orders []ibkrlib.OrderLifecycleEvent, eve
 	if len(matched) == 0 {
 		return orders, nil, events
 	}
-	kept := make(orderJournalRows, 0, len(events))
+	kept := make(orderbook.OrderJournalRows, 0, len(events))
 	for _, ev := range events {
-		if !refs[strings.TrimSpace(ev.body.OrderRef)] {
+		if !refs[strings.TrimSpace(ev.Body.OrderRef)] {
 			kept = append(kept, ev)
 		}
 	}
@@ -587,7 +588,7 @@ func stagedWorkingOrderMatchesRecord(r rpc.StagedOrder, o ibkrlib.OrderLifecycle
 		strings.EqualFold(strings.TrimSpace(o.OrderType), rpc.OrderTypeLMT) &&
 		strings.EqualFold(strings.TrimSpace(o.TIF), rpc.OrderTIFDay) &&
 		!o.OutsideRth &&
-		orderAlgorithmMatches("", o.AdaptivePriority, o.AlgoStrategy, o.AlgoKnown) &&
+		orderbook.OrderAlgorithmMatches("", o.AdaptivePriority, o.AlgoStrategy, o.AlgoKnown) &&
 		o.TriggerMethod == 0 && o.TrailingPercent == 0 && o.TrailStopPrice == 0
 }
 

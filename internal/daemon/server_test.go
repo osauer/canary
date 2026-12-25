@@ -26,6 +26,7 @@ import (
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/discover"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -215,7 +216,7 @@ func TestStartOpensSocketBeforeGatewayHandshake(t *testing.T) {
 		StateDatabasePath: filepath.Join(dir, "daemon.db"),
 	})
 
-	srv.orders.orderJournal = newOrderJournalStore(filepath.Join(dir, "order-journal.jsonl"))
+	srv.orders.orderJournal = orderbook.NewOrderJournalStore(filepath.Join(dir, "order-journal.jsonl"))
 	acceptCheck := make(chan error, 1)
 	srv.testSeams.initialAcceptLoopStartedForTest = func() {
 		srv.mu.Lock()

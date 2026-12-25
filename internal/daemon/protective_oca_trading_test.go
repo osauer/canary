@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -77,15 +78,15 @@ func seedCanarySellStop(t *testing.T, srv *Server, now time.Time, option bool, q
 		amount = 0.6
 		tif = rpc.OrderTIFDay
 	}
-	ev := orderJournalEvent{
-		At: now.Add(-time.Minute), Type: orderJournalEventBrokerAcknowledged,
+	ev := orderbook.OrderJournalEvent{
+		At: now.Add(-time.Minute), Type: orderbook.OrderJournalEventBrokerAcknowledged,
 		OrderRef: "ord-prot", PreviewTokenID: "tok-prot", ReservedOrderID: 1002, ClientID: 31,
 		Account: "DU1234567", Endpoint: "127.0.0.1:4002", Mode: "paper", Source: proposalOrderSource, OpenClose: "C",
 		Symbol: contract.Symbol, SecType: contract.SecType, ConID: contract.ConID, Exchange: contract.Exchange, Currency: contract.Currency,
 		Expiry: contract.Expiry, Strike: contract.Strike, Right: contract.Right, Multiplier: contract.Multiplier,
 		Action: rpc.OrderActionSell, OrderType: rpc.OrderTypeTRAIL, TIF: tif,
 		Quantity: qty, Remaining: qty, Trail: &rpc.OrderTrailSpec{TrailingAmount: &amount, InitialStopPrice: 90},
-		Status: "Submitted", SendState: orderSendStateBrokerAcknowledged,
+		Status: "Submitted", SendState: orderbook.OrderSendStateBrokerAcknowledged,
 	}
 	if group != "" {
 		ev.OCAGroup, ev.OCAType = group, ibkrlib.OcaTypeReduceWithBlock
@@ -233,9 +234,9 @@ func (r *closeLinkRig) stopGone(t *testing.T) {
 	t.Helper()
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if err := r.srv.orders.orderJournal.Append(orderJournalEvent{At: r.now, Type: orderJournalEventStatusUpdated, OrderRef: "ord-prot", PreviewTokenID: "tok-prot",
+	if err := r.srv.orders.orderJournal.Append(orderbook.OrderJournalEvent{At: r.now, Type: orderbook.OrderJournalEventStatusUpdated, OrderRef: "ord-prot", PreviewTokenID: "tok-prot",
 		ReservedOrderID: 1002, ClientID: 31, Account: "DU1234567", Endpoint: "127.0.0.1:4002", Mode: "paper", Status: "Cancelled",
-		Quantity: r.stopRemaining, Remaining: r.stopRemaining, SendState: orderSendStateTerminal}); err != nil {
+		Quantity: r.stopRemaining, Remaining: r.stopRemaining, SendState: orderbook.OrderSendStateTerminal}); err != nil {
 		t.Fatalf("stop gone: %v", err)
 	}
 	r.stopRemaining = 0
@@ -393,7 +394,7 @@ func TestCloseJoinsCanarysOwnStopOCAGroup(t *testing.T) {
 			if res.OCAGroup != close.OcaGroup || res.OCAType != close.OcaType || res.Draft.OCAGroup != "" {
 				t.Fatalf("result OCA = %q/%d draft OCA %q, want the membership sent reported beside the reviewed draft", res.OCAGroup, res.OCAType, res.Draft.OCAGroup)
 			}
-			if ev, ok := stopGuardJournalOrigin(t, r.srv, orderJournalEventSendAttempted); !ok || ev.OCAGroup != close.OcaGroup || ev.OCAType != close.OcaType {
+			if ev, ok := stopGuardJournalOrigin(t, r.srv, orderbook.OrderJournalEventSendAttempted); !ok || ev.OCAGroup != close.OcaGroup || ev.OCAType != close.OcaType {
 				t.Fatalf("journal send-attempted = %+v (found %v), want the membership journaled", ev, ok)
 			}
 			if links := decisionEvents(t, r.srv, "protective_oca.link"); len(links) != 1 || links[0].Outcome != decisionSent || links[0].IDs.OrderRef != res.OrderRef {
@@ -441,7 +442,7 @@ func TestCloseShrinksAnUnlinkedStopBeforeItIsSent(t *testing.T) {
 		if view := r.stopView(t); view.Open {
 			t.Fatalf("stop view = %+v, want it closed by the confirmed cancel", view)
 		}
-		ev, ok := stopGuardJournalOrigin(t, r.srv, orderJournalEventCancelRequested)
+		ev, ok := stopGuardJournalOrigin(t, r.srv, orderbook.OrderJournalEventCancelRequested)
 		if !ok || ev.Origin != rpc.OrderOriginDaemonProtectiveGuard {
 			t.Fatalf("journal cancel = %+v (found %v), want the guard origin", ev, ok)
 		}
@@ -629,10 +630,10 @@ func TestProtectiveStopGuardCountsAnUnlinkedCanarySale(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			r := newCloseLinkRig(t, false, "canary-oca-ord-prot")
-			sale := orderJournalEvent{At: r.now, Type: orderJournalEventBrokerAcknowledged, OrderRef: "ord-sale", PreviewTokenID: "tok-sale",
+			sale := orderbook.OrderJournalEvent{At: r.now, Type: orderbook.OrderJournalEventBrokerAcknowledged, OrderRef: "ord-sale", PreviewTokenID: "tok-sale",
 				ReservedOrderID: 1003, ClientID: 31, Account: "DU1234567", Endpoint: "127.0.0.1:4002", Mode: "paper", Symbol: "SYW", SecType: "STK",
 				ConID: closeLinkStockConID, Exchange: "SMART", Currency: "USD", Action: rpc.OrderActionSell, OrderType: rpc.OrderTypeLMT, TIF: rpc.OrderTIFDay,
-				Quantity: 30, Remaining: 30, LimitPrice: 101, Status: "Submitted", SendState: orderSendStateBrokerAcknowledged, OCAGroup: tc.group}
+				Quantity: 30, Remaining: 30, LimitPrice: 101, Status: "Submitted", SendState: orderbook.OrderSendStateBrokerAcknowledged, OCAGroup: tc.group}
 			if tc.group != "" {
 				sale.OCAType = ibkrlib.OcaTypeReduceWithBlock
 			}

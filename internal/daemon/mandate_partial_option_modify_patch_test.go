@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -32,11 +33,11 @@ func TestPostreleasePartialOptionBuyModify(t *testing.T) {
 			}
 			contract := rpc.ContractParams{ConID: 9009, Symbol: "SYNA", SecType: "OPT", Currency: "EUR", Exchange: "SMART", Right: "C", Strike: 100, Expiry: "20270115", Multiplier: 100}
 			draft := rpc.OrderDraft{Contract: contract, OrderRef: "part-filled-buy", Action: "BUY", Quantity: 10, OrderType: "LMT", LimitPrice: 8, TIF: "DAY", OpenClose: "O"}
-			event := orderJournalEventForDraft(draft, orderJournalEventBrokerAcknowledged, s.currentTradingStatus(), "seed", 1002, s.orderNow().Add(-2*time.Minute))
+			event := orderJournalEventForDraft(draft, orderbook.OrderJournalEventBrokerAcknowledged, s.currentTradingStatus(), "seed", 1002, s.orderNow().Add(-2*time.Minute))
 			event.Filled = 5
 			event.Remaining = 5
 			event.Status = "Submitted"
-			event.SendState = orderSendStateBrokerAcknowledged
+			event.SendState = orderbook.OrderSendStateBrokerAcknowledged
 			if err := s.orders.orderJournal.Append(event); err != nil {
 				t.Fatal(err)
 			}

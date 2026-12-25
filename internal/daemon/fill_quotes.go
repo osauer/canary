@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/discover"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -618,7 +619,7 @@ func fillQuoteSidesReason(bid, ask *float64) string {
 // leaves the fill to the next poll. A fill whose journal row Canary owns
 // (order reference or preview token) is a Canary fill; any other execution
 // reaching this client's callback was placed elsewhere.
-func (s *Server) offerFillQuoteCapture(ev orderJournalEvent) {
+func (s *Server) offerFillQuoteCapture(ev orderbook.OrderJournalEvent) {
 	if s == nil || s.accounts.fillQuotes == nil || !fillQuoteEligibleJournalEvent(ev) {
 		return
 	}
@@ -629,11 +630,11 @@ func (s *Server) offerFillQuoteCapture(ev orderJournalEvent) {
 	s.accounts.fillQuotes.enqueue(fillQuoteFillFromJournal(ev, source))
 }
 
-func fillQuoteEligibleJournalEvent(ev orderJournalEvent) bool {
-	return ev.Type == orderJournalEventStatusUpdated && strings.TrimSpace(ev.ExecID) != "" && ev.ExecShares > 0
+func fillQuoteEligibleJournalEvent(ev orderbook.OrderJournalEvent) bool {
+	return ev.Type == orderbook.OrderJournalEventStatusUpdated && strings.TrimSpace(ev.ExecID) != "" && ev.ExecShares > 0
 }
 
-func fillQuoteFillFromJournal(ev orderJournalEvent, source string) fillQuoteFill {
+func fillQuoteFillFromJournal(ev orderbook.OrderJournalEvent, source string) fillQuoteFill {
 	execAt, execSource := fillQuoteExecTime(ev.ExecTime, ev.At.UTC())
 	rec := rpc.FillQuoteRecord{
 		Version: fillQuoteVersion, ExecID: strings.TrimSpace(ev.ExecID), Source: source, Seen: rpc.FillQuoteSeenCallback,
@@ -642,7 +643,7 @@ func fillQuoteFillFromJournal(ev orderJournalEvent, source string) fillQuoteFill
 		Venue:    strings.TrimSpace(ev.Exchange), Side: fillQuoteSide(ev.ExecSide, ev.Action), Quantity: ev.ExecShares, Price: ev.LastFillPrice,
 		ExecTime: execAt, ExecTimeSource: execSource, ObservedAt: ev.At.UTC(),
 	}
-	if ev.clientIDPresent {
+	if ev.ClientIDPresent {
 		rec.ClientID = new(ev.ClientID)
 	}
 	return fillQuoteFill{account: ev.Account, record: rec}

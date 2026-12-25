@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -149,7 +150,7 @@ func TestCashLedgerPlanningRechecksSettledScheduleAgainstFills(t *testing.T) {
 					Freshness: rpc.AccountDataFreshnessCurrent, AsOf: tc.twsAt, Fields: &rpc.AccountFieldAvailability{BaseCurrency: true, CurrencyExposure: true}},
 				BaseCurrencyLedger: &rpc.CurrencyExposure{Currency: "USD", CashObserved: true, CashCcy: 60000, ExchangeRate: 1, SettledCashSchedule: schedule}}
 			fill := originTestOrder("filled-between-account-and-plan", 801, filledAt)
-			fill.Type, fill.Status, fill.SendState = orderJournalEventStatusUpdated, "Filled", orderSendStateTerminal
+			fill.Type, fill.Status, fill.SendState = orderbook.OrderJournalEventStatusUpdated, "Filled", orderbook.OrderSendStateTerminal
 			fill.Action, fill.Quantity, fill.Filled = rpc.OrderActionBuy, 10, 10
 			if tc.foreignFill {
 				fill.Account = "DU7654321"
@@ -213,7 +214,7 @@ func TestCashLedgerPlanningOffsettingFillsRequireCurrentSchedule(t *testing.T) {
 				if !tc.noFills {
 					for i, side := range []string{rpc.OrderActionBuy, rpc.OrderActionSell} {
 						fill := originTestOrder("offsetting-"+side, 801+i, oldAt.Add(time.Duration(i+1)*time.Second))
-						fill.Type, fill.Status, fill.SendState = orderJournalEventStatusUpdated, "Filled", orderSendStateTerminal
+						fill.Type, fill.Status, fill.SendState = orderbook.OrderJournalEventStatusUpdated, "Filled", orderbook.OrderSendStateTerminal
 						fill.Action, fill.Quantity, fill.Filled, fill.LimitPrice = side, 10, 10, 5000
 						if err := srv.orders.orderJournal.Append(fill); err != nil {
 							t.Fatal(err)

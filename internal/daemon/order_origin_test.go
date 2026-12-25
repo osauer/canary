@@ -14,14 +14,15 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 // originTestOrder is the journal identity shared by one seeded order.
-func originTestOrder(ref string, reservedID int, at time.Time) orderJournalEvent {
-	return orderJournalEvent{
+func originTestOrder(ref string, reservedID int, at time.Time) orderbook.OrderJournalEvent {
+	return orderbook.OrderJournalEvent{
 		At: at, OrderRef: ref, ReservedOrderID: reservedID, ClientID: 15,
 		Account: "DU1234567", Endpoint: "127.0.0.1:4001", Mode: "paper",
 		Symbol: "SYN", SecType: "STK", ConID: 101, Action: rpc.OrderActionSell,
@@ -34,18 +35,18 @@ func originTestOrder(ref string, reservedID int, at time.Time) orderJournalEvent
 func seedOriginOrder(t *testing.T, srv *Server, ref string, reservedID, permID int, origin string, at time.Time) {
 	t.Helper()
 	attempt := originTestOrder(ref, reservedID, at)
-	attempt.Type = orderJournalEventSendAttempted
+	attempt.Type = orderbook.OrderJournalEventSendAttempted
 	attempt.AttemptID = "attempt-" + ref
 	attempt.ActionKind = corestore.ActionPlace
-	attempt.SendState = orderSendStateSendAttempted
+	attempt.SendState = orderbook.OrderSendStateSendAttempted
 	attempt.Origin = origin
 	ack := originTestOrder(ref, reservedID, at.Add(time.Second))
-	ack.Type = orderJournalEventBrokerAcknowledged
+	ack.Type = orderbook.OrderJournalEventBrokerAcknowledged
 	ack.PermID = permID
 	ack.Status = "Submitted"
 	ack.Remaining = 10
-	ack.SendState = orderSendStateBrokerAcknowledged
-	if err := srv.orders.orderJournal.AppendAll([]orderJournalEvent{attempt, ack}); err != nil {
+	ack.SendState = orderbook.OrderSendStateBrokerAcknowledged
+	if err := srv.orders.orderJournal.AppendAll([]orderbook.OrderJournalEvent{attempt, ack}); err != nil {
 		t.Fatalf("seed journaled order %s: %v", ref, err)
 	}
 }
@@ -73,28 +74,28 @@ func TestOrdersReportTheJournaledOriginAndNoneForAHandOrder(t *testing.T) {
 	// A modify from a terminal keeps its own origin on its event and never
 	// rewrites who placed the order.
 	modify := originTestOrder("canary-agent", 101, now.Add(-30*time.Minute))
-	modify.Type = orderJournalEventModifyRequested
+	modify.Type = orderbook.OrderJournalEventModifyRequested
 	modify.PermID = 9001
 	modify.AttemptID = "modify-canary-agent"
 	modify.ActionKind = corestore.ActionModify
 	modify.Origin = rpc.OrderOriginHumanTTY
 	modify.LimitPrice = 23
 	modifyAck := originTestOrder("canary-agent", 101, now.Add(-29*time.Minute))
-	modifyAck.Type = orderJournalEventBrokerAcknowledged
+	modifyAck.Type = orderbook.OrderJournalEventBrokerAcknowledged
 	modifyAck.PermID = 9001
 	modifyAck.LimitPrice = 23
 	modifyAck.Status = "Submitted"
 	modifyAck.Remaining = 10
-	modifyAck.SendState = orderSendStateBrokerAcknowledged
+	modifyAck.SendState = orderbook.OrderSendStateBrokerAcknowledged
 	// A fill of an order placed by hand in TWS reaches the journal only as a
 	// passed-through execution callback: no request, so no origin.
-	handFill := orderJournalEvent{
-		At: now.Add(-10 * time.Minute), Type: orderJournalEventStatusUpdated, PermID: 7001, ReservedOrderID: 0,
+	handFill := orderbook.OrderJournalEvent{
+		At: now.Add(-10 * time.Minute), Type: orderbook.OrderJournalEventStatusUpdated, PermID: 7001, ReservedOrderID: 0,
 		ClientID: 15, Account: "DU1234567", Endpoint: "127.0.0.1:4001", Mode: "paper",
 		Symbol: "HND", SecType: "STK", Action: rpc.OrderActionBuy, Quantity: 5, Status: "Filled", Filled: 5,
-		SendState: orderSendStateTerminal,
+		SendState: orderbook.OrderSendStateTerminal,
 	}
-	if err := srv.orders.orderJournal.AppendAll([]orderJournalEvent{modify, modifyAck, handFill}); err != nil {
+	if err := srv.orders.orderJournal.AppendAll([]orderbook.OrderJournalEvent{modify, modifyAck, handFill}); err != nil {
 		t.Fatalf("seed modify and hand fill: %v", err)
 	}
 
@@ -174,7 +175,7 @@ func TestOrdersReportTheJournaledOriginAndNoneForAHandOrder(t *testing.T) {
 			for _, ev := range row.Events {
 				eventOrigins[ev.Type] = ev.Origin
 			}
-			if eventOrigins[orderJournalEventSendAttempted] != rpc.OrderOriginAgent || eventOrigins[orderJournalEventModifyRequested] != rpc.OrderOriginHumanTTY || eventOrigins[orderJournalEventBrokerAcknowledged] != "" {
+			if eventOrigins[orderbook.OrderJournalEventSendAttempted] != rpc.OrderOriginAgent || eventOrigins[orderbook.OrderJournalEventModifyRequested] != rpc.OrderOriginHumanTTY || eventOrigins[orderbook.OrderJournalEventBrokerAcknowledged] != "" {
 				t.Fatalf("event origins = %+v", eventOrigins)
 			}
 		case "":
@@ -277,5 +278,26 @@ func TestBriefPolicyDriftRowNamesTheConstitutionVersion(t *testing.T) {
 	ready := composeBriefReady(rpc.BriefMarketSection{}, rpc.BriefCalendarSection{}, active, rpc.BriefPortfolioSection{}, rpc.BriefProcessSection{}, rpc.BriefReadyProposalsRow{})
 	if ready.PolicyDrift.PolicyVersion != 4 {
 		t.Fatalf("ready drift row = %+v", ready.PolicyDrift)
+	}
+}
+
+// The write path names an origin once (normalizedWriteOrigin) and the journal
+// files it under a durable one. Both read a request the same way: an origin
+// one of them knows and the other does not would file the daemon's own order
+// as an agent's.
+func TestTheJournalFilesAnOriginAsTheWritePathReadsIt(t *testing.T) {
+	want := map[string]corestore.TransmitOrigin{
+		rpc.OrderOriginHumanTTY: corestore.OriginHumanCLI, rpc.OrderOriginPairedDevice: corestore.OriginHumanCLI, rpc.OrderOriginAgent: corestore.OriginAgentCLI,
+		rpc.OrderOriginDaemonPreAuthorised: corestore.OriginDaemon, rpc.OrderOriginDaemonOwnerQueued: corestore.OriginDaemon,
+		rpc.OrderOriginDaemonProtectiveGuard: corestore.OriginDaemon, rpc.OrderOriginDeskAutomatic: corestore.OriginDaemon,
+		"unheard-of": corestore.OriginAgentCLI, " " + rpc.OrderOriginHumanTTY: corestore.OriginAgentCLI,
+	}
+	for origin, durable := range want {
+		if got, normalized := orderbook.CoreOrderOrigin(origin), orderbook.CoreOrderOrigin(normalizedWriteOrigin(origin)); got != durable || normalized != durable {
+			t.Errorf("origin %q is filed as %q, normalized first as %q; want %q", origin, got, normalized, durable)
+		}
+	}
+	if got := orderbook.CoreOrderOrigin("  "); got != corestore.OriginDaemon {
+		t.Errorf("an event without an origin is filed as %q, want the daemon's", got)
 	}
 }

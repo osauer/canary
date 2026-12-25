@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -22,7 +23,7 @@ func TestCashCommitmentBondDraftJournalKeepsIndependentTerms(t *testing.T) {
 		LimitPrice: order.LimitPrice, TIF: order.TIF, OrderRef: order.OrderRef, Bond: original.Bond,
 		Contract: rpc.ContractParams{SecType: order.SecType, ConID: order.ConID, Exchange: order.Exchange, Currency: order.Currency}}
 	status := rpc.TradingStatus{Account: scope.Account, Mode: scope.Mode, Endpoint: original.Endpoint, ClientID: order.ClientID}
-	event := orderJournalEventForDraft(draft, orderJournalEventSendAttempted, status, "synthetic-bond-token", order.OrderID, original.At)
+	event := orderJournalEventForDraft(draft, orderbook.OrderJournalEventSendAttempted, status, "synthetic-bond-token", order.OrderID, original.At)
 	draft.Bond.AccruedBound, *draft.Bond.Coupon = 0, 0
 	if event.Bond == nil || event.Bond.AccruedBound != 2000 || event.Bond.Coupon == nil || *event.Bond.Coupon != 5 {
 		t.Fatalf("production send-event construction lost or aliases the signed terms: %+v", event.Bond)

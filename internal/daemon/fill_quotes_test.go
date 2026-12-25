@@ -5,7 +5,6 @@ package daemon
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"math"
 	"os"
@@ -15,6 +14,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/discover"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -49,9 +49,9 @@ func newFillQuoteTestServer(t *testing.T, dbPath string) (*Server, *corestore.St
 	return s, core
 }
 
-func fillQuoteTestJournalFill(execID string) orderJournalEvent {
-	return orderJournalEvent{
-		Version: orderJournalFileVersion, At: fillQuoteTestAt, Type: orderJournalEventStatusUpdated, Status: "Execution",
+func fillQuoteTestJournalFill(execID string) orderbook.OrderJournalEvent {
+	return orderbook.OrderJournalEvent{
+		Version: 1, At: fillQuoteTestAt, Type: orderbook.OrderJournalEventStatusUpdated, Status: "Execution",
 		OrderRef: "synthetic-ref", PreviewTokenID: "tok-1", Account: "DU1234567", Endpoint: "127.0.0.1:4002", Mode: "paper",
 		Symbol: "SYNX", SecType: "OPT", ConID: 900001, Exchange: "CBOE", Currency: "USD", LocalSymbol: "SYNX  261016C00100000",
 		Expiry: "20261016", Strike: 100, Right: "C", Multiplier: 100, Action: "BUY", Quantity: 2, Filled: 2,
@@ -78,14 +78,15 @@ func TestFillQuoteAtEventDescribesThePreviewQuoteAndItsGap(t *testing.T) {
 	if fillQuoteAtEvent(rpc.OrderQuoteSnapshot{}, eventAt) != nil {
 		t.Fatal("an empty quote must not produce a record")
 	}
-	raw, err := json.Marshal(orderJournalEvent{Version: orderJournalFileVersion, Type: orderJournalEventPreviewed, Quote: got})
-	if err != nil {
+	journal := newTestOrderJournalStore(t, filepath.Join(t.TempDir(), "orders.jsonl"))
+	if err := journal.Append(orderbook.OrderJournalEvent{At: eventAt, Type: orderbook.OrderJournalEventPreviewed, Account: "DU1234567", Endpoint: "127.0.0.1:4002", Mode: "paper", Quote: got}); err != nil {
 		t.Fatal(err)
 	}
-	decoded, err := decodeOrderJournalLine(raw)
-	if err != nil {
-		t.Fatal(err)
+	stored, err := journal.LoadEvents(0)
+	if err != nil || len(stored) != 1 {
+		t.Fatalf("read back %d events: %v", len(stored), err)
 	}
+	decoded := stored[0]
 	if decoded.Quote == nil || *decoded.Quote.Mid != 1.25 || *decoded.Quote.GapMS != -800 {
 		t.Fatalf("journal round trip lost the quote: %+v", decoded.Quote)
 	}
@@ -108,7 +109,7 @@ func TestFillQuoteCaptureRetainsTheQuoteOnceAndSurvivesRestart(t *testing.T) {
 	fill := fillQuoteTestJournalFill("0000e0d5.01")
 	s.offerFillQuoteCapture(fill)
 	s.offerFillQuoteCapture(fill)
-	s.offerFillQuoteCapture(orderJournalEvent{Type: orderJournalEventBrokerAcknowledged, ExecID: "ignored", ExecShares: 1})
+	s.offerFillQuoteCapture(orderbook.OrderJournalEvent{Type: orderbook.OrderJournalEventBrokerAcknowledged, ExecID: "ignored", ExecShares: 1})
 	s.captureQueuedFillQuotes(t.Context())
 	if reads != 1 {
 		t.Fatalf("quote reads = %d, want exactly one per execution", reads)

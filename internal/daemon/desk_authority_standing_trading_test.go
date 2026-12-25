@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -48,7 +49,7 @@ func TestAutomaticAuthorityChangeAfterStagingStartsFreshWindow(t *testing.T) {
 			blocked := rig.record(prop.Key, revision)
 			unsent := false
 			for _, ev := range journalEventsForToken(t, rig.server, blocked.PreviewTokenID) {
-				if ev.Type == orderJournalEventSendError && ev.SendDisposition == ibkrlib.SendDispositionDefinitelyUnsent {
+				if ev.Type == orderbook.OrderJournalEventSendError && ev.SendDisposition == ibkrlib.SendDispositionDefinitelyUnsent {
 					unsent = true
 				}
 			}

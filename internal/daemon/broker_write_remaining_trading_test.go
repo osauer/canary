@@ -16,6 +16,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -109,7 +110,7 @@ func TestOptionExerciseAuthorityFailureAfterStageMakesZeroBrokerCalls(t *testing
 	if brokerCalls != 0 {
 		t.Fatalf("broker_calls=%d, want 0", brokerCalls)
 	}
-	if !journalContainsEventType(t, srv, orderJournalEventSendAttempted) {
+	if !journalContainsEventType(t, srv, orderbook.OrderJournalEventSendAttempted) {
 		t.Fatal("authority-failure exercise did not reach the durable pre-transmit stage")
 	}
 }
@@ -154,7 +155,7 @@ func TestOrderPlaceAuthorityFailureAfterStageMakesZeroBrokerCalls(t *testing.T) 
 	if brokerCalls != 0 {
 		t.Fatalf("broker calls = %d, want zero after authority failure", brokerCalls)
 	}
-	if !journalContainsEventType(t, srv, orderJournalEventSendAttempted) {
+	if !journalContainsEventType(t, srv, orderbook.OrderJournalEventSendAttempted) {
 		t.Fatal("authority-failure place did not reach the durable pre-transmit stage")
 	}
 }
@@ -162,13 +163,13 @@ func TestOrderPlaceAuthorityFailureAfterStageMakesZeroBrokerCalls(t *testing.T) 
 func TestOrderCancelAuthorityFailureAfterStageMakesZeroBrokerCalls(t *testing.T) {
 	t.Parallel()
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
-	if err := srv.orders.orderJournal.Append(orderJournalEvent{
-		At: srv.orderNow().Add(-time.Minute), Type: orderJournalEventBrokerAcknowledged,
+	if err := srv.orders.orderJournal.Append(orderbook.OrderJournalEvent{
+		At: srv.orderNow().Add(-time.Minute), Type: orderbook.OrderJournalEventBrokerAcknowledged,
 		OrderRef: "authority-cancel", ReservedOrderID: 1001, ClientID: 31,
 		Account: "DU1234567", Endpoint: "127.0.0.1:4002", Mode: rpc.AccountModePaper,
 		Symbol: "SYNTHB", SecType: "STK", Action: rpc.OrderActionBuy,
 		OrderType: rpc.OrderTypeLMT, TIF: rpc.OrderTIFDay, Quantity: 1,
-		LimitPrice: 100, Status: "Submitted", SendState: orderSendStateBrokerAcknowledged,
+		LimitPrice: 100, Status: "Submitted", SendState: orderbook.OrderSendStateBrokerAcknowledged,
 	}); err != nil {
 		t.Fatalf("seed cancel row: %v", err)
 	}
@@ -186,7 +187,7 @@ func TestOrderCancelAuthorityFailureAfterStageMakesZeroBrokerCalls(t *testing.T)
 	if brokerCalls != 0 {
 		t.Fatalf("cancel broker calls = %d, want zero after authority failure", brokerCalls)
 	}
-	if !journalContainsEventType(t, srv, orderJournalEventCancelRequested) {
+	if !journalContainsEventType(t, srv, orderbook.OrderJournalEventCancelRequested) {
 		t.Fatal("authority-failure cancel did not reach the durable cancel-requested stage")
 	}
 }
@@ -278,9 +279,9 @@ func seedProtectiveTrailJournal(t *testing.T, srv *Server, now time.Time) {
 func seedProtectiveTrailJournalPlacedThrough(t *testing.T, srv *Server, now time.Time, endpoint string) {
 	t.Helper()
 	amount := 8.5
-	if err := srv.orders.orderJournal.Append(orderJournalEvent{
+	if err := srv.orders.orderJournal.Append(orderbook.OrderJournalEvent{
 		At:              now.Add(-time.Minute),
-		Type:            orderJournalEventBrokerAcknowledged,
+		Type:            orderbook.OrderJournalEventBrokerAcknowledged,
 		OrderRef:        "ord-prot",
 		PreviewTokenID:  "tok-prot",
 		ReservedOrderID: 1002,
@@ -302,7 +303,7 @@ func seedProtectiveTrailJournalPlacedThrough(t *testing.T, srv *Server, now time
 		Remaining:       100,
 		Trail:           &rpc.OrderTrailSpec{TrailingAmount: &amount, InitialStopPrice: 90},
 		Status:          "Submitted",
-		SendState:       orderSendStateBrokerAcknowledged,
+		SendState:       orderbook.OrderSendStateBrokerAcknowledged,
 	}); err != nil {
 		t.Fatalf("seed journal: %v", err)
 	}
@@ -347,7 +348,7 @@ func protectiveViewForToken(quantity float64) rpc.OrderView {
 		Trail:           &rpc.OrderTrailSpec{TrailingAmount: new(8.5), InitialStopPrice: 90},
 		Status:          "Submitted",
 		LifecycleStatus: rpc.OrderLifecycleSubmitted,
-		SendState:       orderSendStateBrokerAcknowledged,
+		SendState:       orderbook.OrderSendStateBrokerAcknowledged,
 	}
 }
 

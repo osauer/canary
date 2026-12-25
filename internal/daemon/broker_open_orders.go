@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -135,7 +136,7 @@ func brokerOrderWorking(order ibkrlib.OrderLifecycleEvent) bool {
 	if order.Remaining <= 0 && order.TotalQuantity > 0 && order.TotalQuantity-order.Filled <= 1e-9 {
 		return false
 	}
-	return !orderLifecycleStatusIsTerminal(mapBrokerOrderLifecycleWithDeactivation(order.Status, order.Filled, order.Remaining, order.Deactivated))
+	return !orderbook.OrderLifecycleStatusIsTerminal(orderbook.MapBrokerOrderLifecycleWithDeactivation(order.Status, order.Filled, order.Remaining, order.Deactivated))
 }
 
 // untrackedBrokerOrders lists the orders working at the broker in scope that
@@ -180,7 +181,7 @@ func (s *Server) untrackedBrokerOrders(ctx context.Context, views []rpc.OrderVie
 // markTWSOrderControlEligibility may lend that afterwards.
 func untrackedOrderView(order ibkrlib.OrderLifecycleEvent, scope stateio.BrokerScope, asOf time.Time) rpc.OrderView {
 	view := rpc.OrderView{
-		Deactivated:     cloneBoolPtr(order.Deactivated),
+		Deactivated:     orderbook.CloneBoolPtr(order.Deactivated),
 		ReservedOrderID: order.OrderID, PermID: order.PermID,
 		Account: scope.Account, Mode: scope.Mode,
 		Symbol: order.Symbol, SecType: order.SecType, ConID: order.ConID,
@@ -189,16 +190,16 @@ func untrackedOrderView(order ibkrlib.OrderLifecycleEvent, scope stateio.BrokerS
 		Right: order.Right, Multiplier: order.Multiplier,
 		Action: order.Action, OrderType: order.OrderType, TIF: order.TIF,
 		TriggerMethod: order.TriggerMethod, OutsideRTH: order.OutsideRth,
-		Quantity: order.TotalQuantity, LimitPrice: order.LimitPrice, Trail: trailSpecFromLifecycle(order),
+		Quantity: order.TotalQuantity, LimitPrice: order.LimitPrice, Trail: orderbook.TrailSpecFromLifecycle(order),
 		OCAGroup: order.OcaGroup, OCAType: order.OcaType,
 		Status: order.Status, Filled: order.Filled, Remaining: order.Remaining,
-		LifecycleStatus: mapBrokerOrderLifecycleWithDeactivation(order.Status, order.Filled, order.Remaining, order.Deactivated),
+		LifecycleStatus: orderbook.MapBrokerOrderLifecycleWithDeactivation(order.Status, order.Filled, order.Remaining, order.Deactivated),
 		UpdatedAt:       asOf, Open: true,
 	}
 	if order.ClientIDPresent {
 		view.ClientID = order.ClientID
 	}
-	view.Combination = brokerOrderCombination(order)
+	view.Combination = orderbook.BrokerOrderCombination(order)
 	setTrailStop(view.Trail, order, asOf)
 	return view
 }
@@ -236,7 +237,7 @@ func (s *Server) attachTrailStops(ctx context.Context, views []rpc.OrderView, sc
 			same := v.PermID != 0 && order.PermID == v.PermID ||
 				v.PermID == 0 && v.ReservedOrderID != 0 && order.OrderID == v.ReservedOrderID && order.ClientIDPresent && order.ClientID == v.ClientID
 			if same && order.ConID == v.ConID {
-				v.Trail = cloneTrailSpec(v.Trail)
+				v.Trail = orderbook.CloneTrailSpec(v.Trail)
 				setTrailStop(v.Trail, order, snapshot.AsOf)
 				break
 			}

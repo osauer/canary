@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -151,10 +152,10 @@ func TestCashSweepPaymentCalendarsAreNotStockCalendars(t *testing.T) {
 	}
 }
 
-func syntheticWorkingBuyFee() (stateio.BrokerScope, ibkrlib.OrderLifecycleEvent, orderJournalEvent, cashSweepFeeEvidence) {
+func syntheticWorkingBuyFee() (stateio.BrokerScope, ibkrlib.OrderLifecycleEvent, orderbook.OrderJournalEvent, cashSweepFeeEvidence) {
 	scope := stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}
 	o := ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, OrderID: 71, ClientID: 15, ClientIDPresent: true, OrderRef: "synthetic-medium-fee", Account: scope.Account, Status: "Submitted", ConID: 711, SecType: "STK", Exchange: "SMART", Currency: "USD", Action: rpc.OrderActionBuy, OrderType: rpc.OrderTypeLMT, TIF: rpc.OrderTIFDay, TotalQuantity: 10, Filled: 4, Remaining: 6, LimitPrice: 100}
-	ev := orderJournalEvent{At: cashSweepTestNow(), Type: orderJournalEventSendAttempted, ReservedOrderID: o.OrderID, ClientID: o.ClientID, Account: scope.Account, Endpoint: "127.0.0.1:4001", Mode: scope.Mode, OrderRef: o.OrderRef, ConID: o.ConID, SecType: o.SecType, Exchange: o.Exchange, Currency: o.Currency, Action: o.Action, OrderType: o.OrderType, TIF: o.TIF, Quantity: o.TotalQuantity, LimitPrice: o.LimitPrice, SendState: orderSendStateSendAttempted}
+	ev := orderbook.OrderJournalEvent{At: cashSweepTestNow(), Type: orderbook.OrderJournalEventSendAttempted, ReservedOrderID: o.OrderID, ClientID: o.ClientID, Account: scope.Account, Endpoint: "127.0.0.1:4001", Mode: scope.Mode, OrderRef: o.OrderRef, ConID: o.ConID, SecType: o.SecType, Exchange: o.Exchange, Currency: o.Currency, Action: o.Action, OrderType: o.OrderType, TIF: o.TIF, Quantity: o.TotalQuantity, LimitPrice: o.LimitPrice, SendState: orderbook.OrderSendStateSendAttempted}
 	attachOrderFeeBound(&ev, rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true, Margin: &rpc.OrderMarginImpact{CommissionCurrency: "USD", MaxCommission: new(10.0)}})
 	return scope, o, ev, cashSweepFeeEvidence{Now: cashSweepTestNow().Add(time.Minute), Endpoint: ev.Endpoint}
 }
@@ -166,7 +167,7 @@ func TestCashSweepFeeBoundSurvivesSQLiteRestartAndPartialFill(t *testing.T) {
 	if err := journal.Append(ev); err != nil {
 		t.Fatal(err)
 	}
-	if err := journal.authority.Close(); err != nil {
+	if err := closeTestOrderJournal(journal); err != nil {
 		t.Fatal(err)
 	}
 	reopened := newTestOrderJournalStore(t, path)
@@ -174,7 +175,7 @@ func TestCashSweepFeeBoundSurvivesSQLiteRestartAndPartialFill(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	evidence.Events = journalRowsOf(events...)
+	evidence.Events = orderbook.JournalRowsForTest(events...)
 	got := cashSweepCommitmentsFrom([]ibkrlib.OrderLifecycleEvent{o}, nil, scope, evidence)
 	if len(got.Unknown) != 0 || got.ByCurrency["USD"] != 610 {
 		t.Fatalf("restart lost whole commission or counted filled principal: %+v", got)
@@ -191,14 +192,14 @@ func TestCashSweepFeeBoundSurvivesSQLiteRestartAndPartialFill(t *testing.T) {
 		"next day":       func(_ *ibkrlib.OrderLifecycleEvent, e *cashSweepFeeEvidence) { e.Now = e.Now.AddDate(0, 0, 1) },
 		"unused preview": func(_ *ibkrlib.OrderLifecycleEvent, e *cashSweepFeeEvidence) {
 			v := ev
-			v.Type = orderJournalEventPreviewed
-			e.Events = journalRowsOf(v)
+			v.Type = orderbook.OrderJournalEventPreviewed
+			e.Events = orderbook.JournalRowsForTest(v)
 		},
 		"unbounded newer modify": func(_ *ibkrlib.OrderLifecycleEvent, e *cashSweepFeeEvidence) {
 			v := ev
-			v.Type = orderJournalEventModifyRequested
+			v.Type = orderbook.OrderJournalEventModifyRequested
 			v.FeeUpper = nil
-			e.Events = append(e.Events, journalRowsOf(v)...)
+			e.Events = append(e.Events, orderbook.JournalRowsForTest(v)...)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -215,7 +216,7 @@ func TestCashSweepFeeBoundSurvivesSQLiteRestartAndPartialFill(t *testing.T) {
 
 func TestCashSweepUnacknowledgedBuyCannotDisappearFromCommitments(t *testing.T) {
 	scope, _, ev, evidence := syntheticWorkingBuyFee()
-	evidence.Events = journalRowsOf(ev)
+	evidence.Events = orderbook.JournalRowsForTest(ev)
 	got := cashSweepCommitmentsFrom(nil, nil, scope, evidence)
 	if got.Unknown[""] == "" {
 		t.Fatal("empty inventory erased a local buy before broker acknowledgement")

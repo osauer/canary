@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -94,7 +95,7 @@ func TestCashSweepPreAuthorisedBuySubmitsAfterTheWindowAndTheSession(t *testing.
 	}
 	found := false
 	for _, event := range events {
-		if event.Type == orderJournalEventSendAttempted && event.OrderRef == o.OrderRef {
+		if event.Type == orderbook.OrderJournalEventSendAttempted && event.OrderRef == o.OrderRef {
 			found = event.FeeUpper != nil && *event.FeeUpper == 1 && event.FeeCurrency == "USD"
 		}
 	}

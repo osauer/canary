@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 	"github.com/osauer/canary/v5/pkg/ibkr/twssim"
@@ -28,17 +29,17 @@ func TestSimulatedTWSOrderFramesStayFastOnALargeJournal(t *testing.T) {
 	planStartIn(t, -10*time.Minute, 0)
 	st := d.srv.currentTradingStatus()
 	base := time.Now().Add(-48 * time.Hour).UTC()
-	var batch []orderJournalEvent
+	var batch []orderbook.OrderJournalEvent
 	for i := range 50000 {
 		order := i / 10
-		ev := orderJournalEvent{At: base.Add(time.Duration(i) * time.Second), Type: orderJournalEventStatusUpdated, OrderRef: fmt.Sprintf("seed%05d", order),
+		ev := orderbook.OrderJournalEvent{At: base.Add(time.Duration(i) * time.Second), Type: orderbook.OrderJournalEventStatusUpdated, OrderRef: fmt.Sprintf("seed%05d", order),
 			ReservedOrderID: 500000 + order, ClientID: st.ClientID, Account: st.Account, Endpoint: st.Endpoint, Mode: st.Mode,
 			Symbol: "SYNB", SecType: "STK", ConID: 900002, Action: "BUY", OrderType: "LMT", Quantity: 1, Status: "Submitted", PermID: 800000 + order}
 		switch i % 10 {
 		case 0:
-			ev.Type = orderJournalEventSendAttempted
+			ev.Type = orderbook.OrderJournalEventSendAttempted
 		case 9:
-			ev.Status, ev.Filled, ev.SendState = "Filled", 1, orderSendStateTerminal
+			ev.Status, ev.Filled, ev.SendState = "Filled", 1, orderbook.OrderSendStateTerminal
 		}
 		batch = append(batch, ev)
 		if len(batch) == 1000 {

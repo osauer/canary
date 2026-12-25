@@ -21,6 +21,11 @@ internal/daemon/alertshadow/testseams.go RulebookModeTestResult
 internal/daemon/briefview/narrative.go NewTopic
 internal/daemon/corestore/store.go SetTestFastSync
 internal/daemon/earnings/testseams.go NewTerminalStoreForTest
+internal/daemon/orderbook/testseams.go EveryReadForTest
+internal/daemon/orderbook/testseams.go JournalRowsForTest
+internal/daemon/orderbook/testseams.go OrderRowsForTest
+internal/daemon/orderbook/testseams.go orderReadDiffers
+internal/daemon/orderbook/testseams.go orderReadsDisagree
 internal/daemon/regimecore/testseams.go NewPublicSourceStatusError
 internal/daemon/regimecore/testseams.go NewSnapshotCacheForTest
 internal/daemon/regimecore/testseams.go SetTreasuryBillRatesXMLURLForTest

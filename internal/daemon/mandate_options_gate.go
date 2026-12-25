@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
@@ -356,7 +357,7 @@ func (s *Server) mandatePendingPremium(draft rpc.OrderDraft, input *mandate.Inpu
 	if err != nil {
 		return nil, err
 	}
-	fills := mandatePremiumFillClock(journalEventsOf(events))
+	fills := mandatePremiumFillClock(orderbook.JournalEventsOf(events))
 	tally := mandatePremiumTally{draftRef: draft.OrderRef, input: input, exposure: exposure, base: base, bySymbol: map[string]float64{}}
 	seen := map[int]bool{}
 	for _, row := range brokerWorkingOrders(snapshot, journal.views, scope) {
@@ -379,7 +380,7 @@ func (s *Server) mandatePendingPremium(draft rpc.OrderDraft, input *mandate.Inpu
 		}
 		// Even a terminal fill must wait for the positions measurement to catch
 		// up; otherwise a fast fill releases its reservation before becoming held.
-		filledAt := fills[orderViewKey(view)].at
+		filledAt := fills[orderbook.OrderViewKey(view)].at
 		if strings.EqualFold(view.SecType, "OPT") && strings.EqualFold(view.Action, rpc.OrderActionBuy) && tally.filledAfterReading(view, filledAt) {
 			return nil, fmt.Errorf("an option purchase filled after the premium reading")
 		}
@@ -408,7 +409,7 @@ func mandateWorkingPurchaseView(row brokerWorkingOrder, fills map[string]mandate
 	view := untrackedOrderView(row.Order, scope, asOf)
 	filledAt := asOf
 	if row.Journal != nil {
-		fill := fills[orderViewKey(*row.Journal)]
+		fill := fills[orderbook.OrderViewKey(*row.Journal)]
 		if fill.quantity >= view.Filled {
 			filledAt = fill.at
 		}
@@ -489,7 +490,7 @@ func (t mandatePremiumTally) addCombination(view rpc.OrderView, remaining float6
 		return nil
 	}
 	fx := t.baseRate(view)
-	amount := remaining * view.LimitPrice * float64(contractMultiplier(group.Legs[0].Contract)) * fx
+	amount := remaining * view.LimitPrice * float64(orderbook.ContractMultiplier(group.Legs[0].Contract)) * fx
 	if strings.ToUpper(strings.TrimSpace(view.OrderType)) != "LMT" || !positiveFinite(remaining) || !positiveFinite(fx) || !positiveFinite(amount) || normSym(view.Symbol) == "" || !positiveFinite(t.bySymbol[normSym(view.Symbol)]+amount) {
 		return fmt.Errorf("a working strategy purchase has no bounded premium")
 	}
@@ -561,11 +562,11 @@ type mandatePremiumFill struct {
 // this clock. Canonical journal aliases retain the exact account/order identity
 // across callbacks and endpoint changes. Correlated position agreement and the
 // first-byte lifecycle fence remain the proof that those fills are reflected.
-func mandatePremiumFillClock(events []orderJournalEvent) map[string]mandatePremiumFill {
-	aliases := orderJournalKeyAliases(events)
+func mandatePremiumFillClock(events []orderbook.OrderJournalEvent) map[string]mandatePremiumFill {
+	aliases := orderbook.OrderJournalKeyAliases(events)
 	clocks := map[string]mandatePremiumFill{}
 	for _, event := range events {
-		key := orderJournalCanonicalKey(event, aliases)
+		key := orderbook.OrderJournalCanonicalKey(event, aliases)
 		if key == "" {
 			continue
 		}

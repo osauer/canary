@@ -11,6 +11,8 @@ import (
 	"fmt"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -98,7 +100,7 @@ func (s *Server) placeReserveLinkAndStage(ctx context.Context, pl *orderPlaceRun
 	if err != nil {
 		return err
 	}
-	pl.attemptID, err = randomTokenID()
+	pl.attemptID, err = stateio.RandomTokenID()
 	if err != nil {
 		return fmt.Errorf("prepare broker place attempt: %w", err)
 	}
@@ -111,18 +113,18 @@ func (s *Server) placeReserveLinkAndStage(ctx context.Context, pl *orderPlaceRun
 	now := s.orderNow()
 	confirm := previewTokenConfirmedEvent(pl.payload, pl.reservedOrderID, now, fmt.Sprintf("preview token confirmed for %s broker transmit", pl.auth.Route))
 	confirm.AddWarningsAccepted = pl.p.AcceptAddWarnings && pl.draft.Add != nil && len(pl.draft.Add.Plan.Warnings) > 0
-	attempt := orderJournalEventForDraft(pl.draft, orderJournalEventSendAttempted, pl.status, pl.payload.TokenID, pl.reservedOrderID, now)
+	attempt := orderJournalEventForDraft(pl.draft, orderbook.OrderJournalEventSendAttempted, pl.status, pl.payload.TokenID, pl.reservedOrderID, now)
 	attachOrderFeeBound(&attempt, pl.payload.WhatIf)
 	attempt.Quote = fillQuoteAtEvent(pl.payload.Quote, now)
 	attempt.AttemptID = pl.attemptID
 	attempt.ActionKind = corestore.ActionPlace
-	attempt.SendState = orderSendStateSendAttempted
+	attempt.SendState = orderbook.OrderSendStateSendAttempted
 	attempt.Origin = normalizedWriteOrigin(pl.p.Origin)
 	attempt.Message = fmt.Sprintf("%s broker placeOrder transmit attempted", pl.auth.Route)
 	if err := s.requireBrokerWriteTransactionCurrent(pl.binding); err != nil {
 		return s.protectiveOCAStranded(pl.status, pl.link, pl.draft, err)
 	}
-	if err := s.orders.orderJournal.StagePreTransmit(pl.payload.TokenID, pl.payload.AuthorityEpoch, pl.payload.SignerGeneration, pl.reservedOrderID, corestore.ActionPlace, coreOrderOrigin(pl.p.Origin), []orderJournalEvent{confirm, attempt}); err != nil {
+	if err := s.orders.orderJournal.StagePreTransmit(pl.payload.TokenID, pl.payload.AuthorityEpoch, pl.payload.SignerGeneration, pl.reservedOrderID, corestore.ActionPlace, orderbook.CoreOrderOrigin(pl.p.Origin), []orderbook.OrderJournalEvent{confirm, attempt}); err != nil {
 		return s.protectiveOCAStranded(pl.status, pl.link, pl.draft, fmt.Errorf("%w: %w", ErrTradingDisabled, err))
 	}
 	s.rememberStrategyLineage(pl.draft.StrategyGroup)
@@ -159,7 +161,7 @@ func (s *Server) placeTransmitAndRecord(ctx context.Context, pl *orderPlaceRun) 
 		OCAGroup:        pl.link.Group,
 		OCAType:         pl.link.Type,
 		LifecycleStatus: rpc.OrderLifecyclePendingSubmit,
-		SendState:       orderSendStateSendAttempted,
+		SendState:       orderbook.OrderSendStateSendAttempted,
 		Message:         fmt.Sprintf("%s broker placeOrder transmit attempted; waiting for broker lifecycle callback", pl.auth.Route),
 		AsOf:            s.orderNow(),
 	}, nil
@@ -181,7 +183,7 @@ func (s *Server) modifyAuthorizeAndLoadTarget(md *orderModifyRun) error {
 	// Capture the sequence before the authoritative target read. A fill or
 	// any other order event after this point invalidates staging, including
 	// callbacks arriving while risk authority is being captured.
-	md.expectedOrderEventSeq, err = s.orders.orderJournal.LatestOrderEventSeq(orderJournalEventFromView(view, orderJournalEventModifyRequested, s.orderNow()))
+	md.expectedOrderEventSeq, err = s.orders.orderJournal.LatestOrderEventSeq(orderbook.OrderJournalEventFromView(view, orderbook.OrderJournalEventModifyRequested, s.orderNow()))
 	if err != nil {
 		return fmt.Errorf("%w: read modify order authority: %v", ErrTradingDisabled, err)
 	}
@@ -237,7 +239,7 @@ func (s *Server) modifyVerifyPreviewAndGrants(ctx context.Context, md *orderModi
 func (s *Server) modifyBindRiskAndWireOrder(ctx context.Context, md *orderModifyRun) error {
 	md.now = s.orderNow()
 	var err error
-	md.attemptID, err = randomTokenID()
+	md.attemptID, err = stateio.RandomTokenID()
 	if err != nil {
 		return fmt.Errorf("prepare broker modify attempt: %w", err)
 	}
@@ -285,12 +287,12 @@ func (s *Server) modifyStagePreTransmit(md *orderModifyRun) error {
 	confirm := previewTokenConfirmedEvent(md.payload, md.view.ReservedOrderID, md.now, fmt.Sprintf("preview token confirmed for %s broker modify", md.auth.Route))
 	confirm.OrderRef = md.view.OrderRef
 	confirm.Endpoint = md.view.Endpoint
-	modify := orderJournalEventForDraft(md.modifiedDraft, orderJournalEventModifyRequested, md.journalStatus, md.payload.TokenID, md.view.ReservedOrderID, md.now)
+	modify := orderJournalEventForDraft(md.modifiedDraft, orderbook.OrderJournalEventModifyRequested, md.journalStatus, md.payload.TokenID, md.view.ReservedOrderID, md.now)
 	modify.Quantity = float64(md.order.TotalQty)
 	attachOrderFeeBound(&modify, md.payload.WhatIf)
 	modify.AttemptID = md.attemptID
 	modify.ActionKind = corestore.ActionModify
-	modify.SendState = orderSendStateSendAttempted
+	modify.SendState = orderbook.OrderSendStateSendAttempted
 	modify.Origin = normalizedWriteOrigin(md.p.Origin)
 	modify.Message = fmt.Sprintf("%s broker modify attempted", md.auth.Route)
 	if err := s.requireBrokerWriteTransactionCurrent(md.binding); err != nil {
@@ -301,7 +303,7 @@ func (s *Server) modifyStagePreTransmit(md *orderModifyRun) error {
 			return fmt.Errorf("%w: %w", ErrTradingDisabled, err)
 		}
 	}
-	stagedOrderEventSeq, err := s.orders.orderJournal.StageModifyPreTransmit(md.payload.TokenID, md.payload.AuthorityEpoch, md.payload.SignerGeneration, md.view.ReservedOrderID, coreOrderOrigin(md.p.Origin), md.expectedOrderEventSeq, []orderJournalEvent{confirm, modify})
+	stagedOrderEventSeq, err := s.orders.orderJournal.StageModifyPreTransmit(md.payload.TokenID, md.payload.AuthorityEpoch, md.payload.SignerGeneration, md.view.ReservedOrderID, orderbook.CoreOrderOrigin(md.p.Origin), md.expectedOrderEventSeq, []orderbook.OrderJournalEvent{confirm, modify})
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrTradingDisabled, err)
 	}
@@ -341,7 +343,7 @@ func (s *Server) modifyTransmitAndRecord(ctx context.Context, md *orderModifyRun
 		ReservedOrderID: md.view.ReservedOrderID,
 		Draft:           md.modifiedDraft,
 		LifecycleStatus: rpc.OrderLifecycleSubmitted,
-		SendState:       orderSendStateSendAttempted,
+		SendState:       orderbook.OrderSendStateSendAttempted,
 		Message:         fmt.Sprintf("%s broker modify attempted; waiting for broker lifecycle callback", md.auth.Route),
 		AsOf:            s.orderNow(),
 	}, nil

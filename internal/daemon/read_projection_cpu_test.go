@@ -11,20 +11,28 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 func uncachedOrderReadAllocations(t *testing.T, s *Server) float64 {
 	t.Helper()
+	store, err := s.orders.orderJournal.CoreStore()
+	if err != nil {
+		t.Fatal(err)
+	}
 	return testing.AllocsPerRun(1, func() {
-		s.orders.orderJournal.history = orderJournalHistory{}
-		events, err := s.orders.orderJournal.LoadEvents(0)
+		journal := orderbook.NewOrderJournalStore("") // one that has decoded nothing yet
+		if err := journal.UseCoreStore(store); err != nil {
+			t.Fatal(err)
+		}
+		events, err := journal.LoadEvents(0)
 		if err != nil {
 			t.Fatal(err)
 		}
-		views, byKey := buildOrderViews(events), buildOrderEventsByKey(events)
-		inferDayOrderExpiry(views, byKey, s.orderNow())
+		views, byKey := orderbook.BuildOrderViews(events), orderbook.BuildOrderEventsByKey(events)
+		orderbook.InferDayOrderExpiry(views, byKey, s.orderNow())
 		if len(views) != 1 || len(byKey) == 0 {
 			t.Fatal("missing synthetic order evidence")
 		}
@@ -57,8 +65,8 @@ func TestOrderReadProjectionReturnsOwnedViewsAndEvents(t *testing.T) {
 	if err != nil || len(views) != 1 || views[0].Trail == nil {
 		t.Fatalf("trailing order: %+v err=%v", views, err)
 	}
-	key := orderViewKey(views[0])
-	rows := events.events(key)
+	key := orderbook.OrderViewKey(views[0])
+	rows := events.Events(key)
 	if len(rows) == 0 || rows[len(rows)-1].Trail == nil {
 		t.Fatal("missing trailing event")
 	}
@@ -70,7 +78,7 @@ func TestOrderReadProjectionReturnsOwnedViewsAndEvents(t *testing.T) {
 	if err != nil || len(again) != 1 || !again[0].Open || *again[0].Trail.TrailingPercent != 1 {
 		t.Fatalf("caller mutated retained order view: %+v err=%v", again, err)
 	}
-	rows = byKey.events(key)
+	rows = byKey.Events(key)
 	if len(rows) == 0 || *rows[len(rows)-1].Trail.TrailingPercent != 1 {
 		t.Fatal("caller mutated retained event map or trailing terms")
 	}

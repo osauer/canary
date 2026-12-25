@@ -30,7 +30,7 @@ in_scope() {
 	internal/marketcal/simulated.go | internal/daemon/simulation.go | internal/daemon/twssim_*) ;;
 	pkg/ibkr/place_order_proto.go | pkg/ibkr/order_*.go | pkg/ibkr/stage_order.go | pkg/ibkr/stock_entry_stop.go | pkg/ibkr/tws_control.go) ;;
 	pkg/ibkr/connector.go | pkg/ibkr/connection.go | pkg/ibkr/connection_wire.go | pkg/ibkr/connection_ids.go) ;;
-	internal/daemon/order_* | internal/daemon/*_trading.go | internal/daemon/*executor*) ;;
+	internal/daemon/order_* | internal/daemon/orderbook/* | internal/daemon/*_trading.go | internal/daemon/*executor*) ;;
 	internal/daemon/proposal_* | internal/daemon/owner_* | internal/daemon/stock_entry_stop*) ;;
 	internal/daemon/*_order.go | internal/daemon/*_orders.go | internal/daemon/desk_execution*) ;;
 	internal/daemon/protective_* | internal/daemon/mandate_cut_step* | internal/daemon/reduce.go | internal/daemon/reduce_hedge.go | internal/daemon/index_hedge_*) ;;

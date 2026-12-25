@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -806,7 +807,7 @@ func queuedFollowsHeldAttempt(t rpc.QueuedAuthTerms) bool {
 // recorded end is held for reconciliation and never resent.
 // planEnd names the end once the window is over (planEndReason).
 func trailSaleProgress(r *queuedAuthRecord, v rpc.OrderView, now time.Time, planEnd func(queuedAuthRecord) (string, string)) (queuedAuthEvent, bool) {
-	if !orderLifecycleStatusIsTerminal(v.LifecycleStatus) {
+	if !orderbook.OrderLifecycleStatusIsTerminal(v.LifecycleStatus) {
 		if v.PermID != 0 {
 			r.PermID = v.PermID
 		}

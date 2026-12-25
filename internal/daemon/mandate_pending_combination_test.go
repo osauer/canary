@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -25,29 +26,29 @@ func TestMandatePendingPremiumOfWorkingCombinations(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		legs []rpc.StrategyOrderLeg
-		edit func(*orderJournalEvent)
+		edit func(*orderbook.OrderJournalEvent)
 		self bool
 		want float64
 		why  string
 	}{
 		{name: "covered add at its net limit", legs: []rpc.StrategyOrderLeg{bought, sold}, want: 600},
 		{name: "only unfilled units count", legs: []rpc.StrategyOrderLeg{bought, sold}, want: 200,
-			edit: func(e *orderJournalEvent) { e.Filled, e.Remaining = 2, 1 }},
+			edit: func(e *orderbook.OrderJournalEvent) { e.Filled, e.Remaining = 2, 1 }},
 		{name: "foreign currency at the gate's rate", legs: []rpc.StrategyOrderLeg{bought, sold}, want: 540,
-			edit: func(e *orderJournalEvent) { e.Currency = "USD" }},
+			edit: func(e *orderbook.OrderJournalEvent) { e.Currency = "USD" }},
 		{name: "currency without a rate", legs: []rpc.StrategyOrderLeg{bought, sold}, why: "a working strategy purchase has no bounded premium",
-			edit: func(e *orderJournalEvent) { e.Currency = "CHF" }},
+			edit: func(e *orderbook.OrderJournalEvent) { e.Currency = "CHF" }},
 		{name: "market order", legs: []rpc.StrategyOrderLeg{bought, sold}, why: "a working strategy purchase has no bounded premium",
-			edit: func(e *orderJournalEvent) { e.OrderType = "MKT" }},
+			edit: func(e *orderbook.OrderJournalEvent) { e.OrderType = "MKT" }},
 		{name: "covered add for nothing", legs: []rpc.StrategyOrderLeg{bought, sold},
-			edit: func(e *orderJournalEvent) { e.LimitPrice = 0 }},
+			edit: func(e *orderbook.OrderJournalEvent) { e.LimitPrice = 0 }},
 		{name: "uncovered legs", legs: []rpc.StrategyOrderLeg{bought}, why: "net limit cannot bound its bought option premiums"},
 		{name: "sold combination that opens a bought leg", legs: []rpc.StrategyOrderLeg{bought, sold}, why: "net limit cannot bound its bought option premiums",
-			edit: func(e *orderJournalEvent) { e.Action = rpc.OrderActionSell }},
+			edit: func(e *orderbook.OrderJournalEvent) { e.Action = rpc.OrderActionSell }},
 		{name: "buy-back commits nothing", legs: []rpc.StrategyOrderLeg{buyBack}},
 		{name: "unknown legs", why: "unknown option premium commitments"},
 		{name: "fill after the reading", legs: []rpc.StrategyOrderLeg{bought, sold}, why: "a strategy purchase filled after the premium reading",
-			edit: func(e *orderJournalEvent) { e.Filled, e.Remaining, e.At = 1, 2, e.At.Add(time.Hour) }},
+			edit: func(e *orderbook.OrderJournalEvent) { e.Filled, e.Remaining, e.At = 1, 2, e.At.Add(time.Hour) }},
 		{name: "the order being replaced", legs: []rpc.StrategyOrderLeg{bought, sold}, self: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -58,7 +59,7 @@ func TestMandatePendingPremiumOfWorkingCombinations(t *testing.T) {
 			exposure := *result.Exposure
 			exposure.AsOf = s.orderNow().Add(time.Second)
 			status := s.currentTradingStatus()
-			event := orderJournalEvent{Type: orderJournalEventSendAttempted, At: s.orderNow(), OrderRef: "combo", PreviewTokenID: "combo-token", ReservedOrderID: 1002,
+			event := orderbook.OrderJournalEvent{Type: orderbook.OrderJournalEventSendAttempted, At: s.orderNow(), OrderRef: "combo", PreviewTokenID: "combo-token", ReservedOrderID: 1002,
 				ClientID: status.ClientID, Account: status.Account, Mode: status.Mode, Endpoint: status.Endpoint, Symbol: "SYNB", SecType: "BAG", Currency: "EUR",
 				Action: rpc.OrderActionBuy, OrderType: "LMT", LimitPrice: 2, Quantity: 3, Remaining: 3, Status: "Submitted"}
 			if tc.legs != nil {

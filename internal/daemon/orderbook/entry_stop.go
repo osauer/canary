@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package orderbook
 
 import (
 	"fmt"
@@ -11,10 +11,17 @@ import (
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
+func StockEntryLinksEqual(a, b *rpc.StockEntryLink) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
+}
+
 // Derive from the full durable event sequence, including terminal parents.
 // Holdings, disappearance from open orders and local send returns prove neither
 // a parent fill nor activation of its child.
-func deriveStockEntryStates(views []rpc.OrderView, events []orderJournalEvent) {
+func deriveStockEntryStates(views []rpc.OrderView, events []OrderJournalEvent) {
 	for i := range views {
 		child := &views[i]
 		if child.EntryLink == nil {
@@ -27,7 +34,7 @@ func deriveStockEntryStates(views []rpc.OrderView, events []orderJournalEvent) {
 			continue
 		}
 		if child.BrokerParentID == nil {
-			if child.SendState == orderSendStateSendAttempted {
+			if child.SendState == OrderSendStateSendAttempted {
 				child.EntryState = "awaiting_broker"
 			}
 			continue
@@ -80,28 +87,28 @@ type stockEntryProof struct {
 // stockEntryProofFrom reads the pair's proof in event order: a later status
 // of the stop replaces an earlier one, and a shrink counts only when its
 // acknowledgement follows the exact request.
-func stockEntryProofFrom(events []orderJournalEvent, parent, child *rpc.OrderView) stockEntryProof {
+func stockEntryProofFrom(events []OrderJournalEvent, parent, child *rpc.OrderView) stockEntryProof {
 	link := child.EntryLink
 	proof := stockEntryProof{parentFilledAt: -1, childWorkingAt: -1, termsAcknowledged: child.Quantity == float64(link.EntryQuantity)}
-	var shrinkIntent *orderJournalEvent
+	var shrinkIntent *OrderJournalEvent
 	for n, e := range events {
-		if orderJournalKey(e) == orderViewKey(*child) && e.Type == orderJournalEventModifyRequested && e.EntryLink != nil && stockEntryLinksEqual(e.EntryLink, link) && e.FixedStopPrice == parent.AttachedStop.Price && e.Quantity == child.Quantity {
+		if orderJournalKey(e) == OrderViewKey(*child) && e.Type == OrderJournalEventModifyRequested && e.EntryLink != nil && StockEntryLinksEqual(e.EntryLink, link) && e.FixedStopPrice == parent.AttachedStop.Price && e.Quantity == child.Quantity {
 			intent := e
 			shrinkIntent = &intent
 		}
-		if shrinkIntent != nil && orderJournalKey(e) == orderViewKey(*child) && orderModifyAcknowledgementMatches(*shrinkIntent, e) {
+		if shrinkIntent != nil && orderJournalKey(e) == OrderViewKey(*child) && orderModifyAcknowledgementMatches(*shrinkIntent, e) {
 			proof.termsAcknowledged = true
 		}
-		broker := e.Type == orderJournalEventBrokerAcknowledged || e.Type == orderJournalEventStatusUpdated
+		broker := e.Type == OrderJournalEventBrokerAcknowledged || e.Type == OrderJournalEventStatusUpdated
 		if !broker {
 			continue
 		}
-		if orderJournalKey(e) == orderViewKey(*parent) && e.ReservedOrderID == parent.ReservedOrderID && e.Filled >= float64(link.EntryQuantity) {
+		if orderJournalKey(e) == OrderViewKey(*parent) && e.ReservedOrderID == parent.ReservedOrderID && e.Filled >= float64(link.EntryQuantity) {
 			if proof.parentFilledAt < 0 {
 				proof.parentFilledAt = n
 			}
 		}
-		if orderJournalKey(e) == orderViewKey(*child) && e.ReservedOrderID == child.ReservedOrderID && e.Status != "Execution" {
+		if orderJournalKey(e) == OrderViewKey(*child) && e.ReservedOrderID == child.ReservedOrderID && e.Status != "Execution" {
 			proof.childWorkingAt = -1
 			if e.BrokerParentID != nil && *e.BrokerParentID == link.ParentID && (e.Status == "Submitted" || e.Status == "PreSubmitted") && e.WhyHeld == "" && (e.Deactivated == nil || !*e.Deactivated) {
 				proof.childWorkingAt = n
@@ -121,7 +128,7 @@ func stockEntrySetState(parent, child *rpc.OrderView, proof stockEntryProof) {
 		child.EntryState = "activation_pending"
 		if proof.childWorkingAt > proof.parentFilledAt && child.Open && (child.LifecycleStatus == rpc.OrderLifecycleSubmitted || child.LifecycleStatus == rpc.OrderLifecyclePreSubmitted || child.LifecycleStatus == rpc.OrderLifecyclePartiallyFilled) && (child.Deactivated == nil || !*child.Deactivated) {
 			child.EntryState = "active"
-			child.ModifyEligible = orderViewModifyEligible(*child)
+			child.ModifyEligible = OrderViewModifyEligible(*child)
 		}
 		if !child.Open {
 			child.EntryState = "terminal"
@@ -154,15 +161,15 @@ func stockEntryRefusedStop(views []rpc.OrderView, parent rpc.OrderView) (rpc.Ord
 	return child, refused
 }
 
-// stockEntryAwaitingWithdrawal reports an entry whose attached stop the
+// StockEntryAwaitingWithdrawal reports an entry whose attached stop the
 // broker refused while the broker has never acknowledged the entry itself:
 // sent with transmit=false, it can sit untransmitted at the broker, where a
 // human could transmit it by hand without its stop. The daemon withdraws
 // it, once: an entry the journal already holds a cancel for (cancelSent),
 // whatever the broker answered, is never cancelled again. An entry the
 // broker acknowledged (working or filled) is not touched.
-func stockEntryAwaitingWithdrawal(views []rpc.OrderView, parent rpc.OrderView, cancelSent bool) bool {
-	if cancelSent || !parent.Open || parent.PermID != 0 || parent.SendState == orderSendStateBrokerAcknowledged || parent.Filled > 0 ||
+func StockEntryAwaitingWithdrawal(views []rpc.OrderView, parent rpc.OrderView, cancelSent bool) bool {
+	if cancelSent || !parent.Open || parent.PermID != 0 || parent.SendState == OrderSendStateBrokerAcknowledged || parent.Filled > 0 ||
 		parent.ReservedOrderID <= 0 || parent.LifecycleStatus == rpc.OrderLifecyclePendingCancel {
 		return false
 	}
@@ -172,10 +179,10 @@ func stockEntryAwaitingWithdrawal(views []rpc.OrderView, parent rpc.OrderView, c
 
 // orderCancelRequested reports whether the journal holds a cancel request
 // for the order.
-func orderCancelRequested(events []orderJournalEvent, view rpc.OrderView) bool {
-	key := orderViewKey(view)
-	return slices.ContainsFunc(events, func(e orderJournalEvent) bool {
-		return e.Type == orderJournalEventCancelRequested && orderJournalKey(e) == key
+func orderCancelRequested(events []OrderJournalEvent, view rpc.OrderView) bool {
+	key := OrderViewKey(view)
+	return slices.ContainsFunc(events, func(e OrderJournalEvent) bool {
+		return e.Type == OrderJournalEventCancelRequested && orderJournalKey(e) == key
 	})
 }
 
@@ -186,7 +193,7 @@ func orderCancelRequested(events []orderJournalEvent, view rpc.OrderView) bool {
 // filled without it. An entry with its own broker verdict (rejected,
 // inactive) keeps it. A later broker event's text never hides the sentence,
 // since it is derived from the pair each time.
-func deriveRefusedStopPairs(views []rpc.OrderView, events []orderJournalEvent) {
+func deriveRefusedStopPairs(views []rpc.OrderView, events []OrderJournalEvent) {
 	for i := range views {
 		parent := &views[i]
 		child, refused := stockEntryRefusedStop(views, *parent)
@@ -208,7 +215,7 @@ func deriveRefusedStopPairs(views []rpc.OrderView, events []orderJournalEvent) {
 			continue
 		case cancelSent:
 			msg = fmt.Sprintf("The broker refused the attached stop (%s); the entry's withdrawal was sent to the broker.", reason)
-		case stockEntryAwaitingWithdrawal(views, *parent, false):
+		case StockEntryAwaitingWithdrawal(views, *parent, false):
 			parent.CancelEligible = true
 			msg = fmt.Sprintf("The broker refused the attached stop (%s); the entry is being withdrawn.", reason)
 		default:
@@ -216,7 +223,7 @@ func deriveRefusedStopPairs(views []rpc.OrderView, events []orderJournalEvent) {
 		}
 		parent.LastMessage = msg
 		for j := range views {
-			if orderViewKey(views[j]) == orderViewKey(child) {
+			if OrderViewKey(views[j]) == OrderViewKey(child) {
 				views[j].LastMessage = msg
 			}
 		}

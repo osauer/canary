@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
@@ -23,7 +24,7 @@ func TestPartialModifyKeepsReviewedRemainingQuantity(t *testing.T) {
 	r.position = 50
 	r.stopRemaining = 80
 	view := r.stopView(t)
-	e := orderJournalEventFromView(view, orderJournalEventStatusUpdated, r.now)
+	e := orderbook.OrderJournalEventFromView(view, orderbook.OrderJournalEventStatusUpdated, r.now)
 	e.Quantity = 100
 	e.Filled = 20
 	e.Remaining = 80
@@ -45,7 +46,7 @@ func TestPartialModifyKeepsReviewedRemainingQuantity(t *testing.T) {
 		return snap, scope, err
 	}
 	view = r.stopView(t)
-	preview, err := r.srv.previewOrder(t.Context(), rpc.OrderPreviewParams{Action: "SELL", Contract: closeLinkContract(false), Quantity: 50, OrderType: rpc.OrderTypeTRAIL, TIF: rpc.OrderTIFGTC, Strategy: rpc.OrderStrategyBrokerTrail, Trail: cloneTrailSpec(view.Trail), ReplaceID: view.OrderRef})
+	preview, err := r.srv.previewOrder(t.Context(), rpc.OrderPreviewParams{Action: "SELL", Contract: closeLinkContract(false), Quantity: 50, OrderType: rpc.OrderTypeTRAIL, TIF: rpc.OrderTIFGTC, Strategy: rpc.OrderStrategyBrokerTrail, Trail: orderbook.CloneTrailSpec(view.Trail), ReplaceID: view.OrderRef})
 	if err != nil {
 		t.Fatalf("preview failed: %v", err)
 	}
@@ -65,12 +66,12 @@ func TestPartialModifyKeepsReviewedRemainingQuantity(t *testing.T) {
 	}
 	staged, completed := false, false
 	for _, event := range journalEventsForToken(t, r.srv, result.PreviewTokenID) {
-		if event.Type == orderJournalEventModifyRequested || event.Type == orderJournalEventSendCompleted {
+		if event.Type == orderbook.OrderJournalEventModifyRequested || event.Type == orderbook.OrderJournalEventSendCompleted {
 			if event.Quantity != 70 {
 				t.Fatalf("journal %s quantity=%g, want cumulative70", event.Type, event.Quantity)
 			}
-			staged = staged || event.Type == orderJournalEventModifyRequested
-			completed = completed || event.Type == orderJournalEventSendCompleted
+			staged = staged || event.Type == orderbook.OrderJournalEventModifyRequested
+			completed = completed || event.Type == orderbook.OrderJournalEventSendCompleted
 		}
 	}
 	if !staged || !completed {
@@ -87,7 +88,7 @@ func TestPartialModifyRejectsFillDuringRiskBinding(t *testing.T) {
 	r := newCloseLinkRig(t, false, "")
 	r.silent = true
 	view := r.stopView(t)
-	preview, err := r.srv.previewOrder(t.Context(), rpc.OrderPreviewParams{Action: "SELL", Contract: closeLinkContract(false), Quantity: 50, OrderType: rpc.OrderTypeTRAIL, TIF: rpc.OrderTIFGTC, Strategy: rpc.OrderStrategyBrokerTrail, Trail: cloneTrailSpec(view.Trail), ReplaceID: view.OrderRef})
+	preview, err := r.srv.previewOrder(t.Context(), rpc.OrderPreviewParams{Action: "SELL", Contract: closeLinkContract(false), Quantity: 50, OrderType: rpc.OrderTypeTRAIL, TIF: rpc.OrderTIFGTC, Strategy: rpc.OrderStrategyBrokerTrail, Trail: orderbook.CloneTrailSpec(view.Trail), ReplaceID: view.OrderRef})
 	if err != nil || !preview.SubmitEligible {
 		t.Fatalf("preview: %v %+v", err, preview)
 	}
@@ -96,7 +97,7 @@ func TestPartialModifyRejectsFillDuringRiskBinding(t *testing.T) {
 	r.srv.testSeams.orderPreviewPositionImpact = func(ctx context.Context, contract rpc.ContractParams, action string, quantity int) (rpc.OrderPositionImpact, error) {
 		if !changed {
 			changed = true
-			event := orderJournalEventFromView(view, orderJournalEventStatusUpdated, r.now.Add(time.Millisecond))
+			event := orderbook.OrderJournalEventFromView(view, orderbook.OrderJournalEventStatusUpdated, r.now.Add(time.Millisecond))
 			event.Filled = 1
 			event.Remaining = view.Quantity - 1
 			if err := r.srv.orders.orderJournal.Append(event); err != nil {

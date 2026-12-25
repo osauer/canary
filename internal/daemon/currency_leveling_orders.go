@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -382,7 +383,7 @@ func (e *proposalEngine) currencyLevelingOrderBlockers(ctx context.Context, p rp
 		return unavailable("Canary's own order journal is unreadable, so a conversion it sent a moment ago cannot be ruled out")
 	}
 	for _, v := range views {
-		if !v.Open || v.SendState != orderSendStateSendAttempted && v.SendState != orderSendStateUncertainSend {
+		if !v.Open || v.SendState != orderbook.OrderSendStateSendAttempted && v.SendState != orderbook.OrderSendStateUncertainSend {
 			continue
 		}
 		if strings.EqualFold(v.SecType, "CASH") && orderViewRemainingQuantity(v) > 0 && orderViewMatchesBrokerScope(v, scope) {

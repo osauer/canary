@@ -5,30 +5,29 @@ package daemon
 
 import (
 	"path/filepath"
-	"reflect"
 	"runtime"
-	"slices"
 	"testing"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // repeatedOrderJournal is a working stop whose acknowledgement and status the
 // broker repeats unchanged, as a long-lived order's journal is.
-func repeatedOrderJournal(repeats int) []orderJournalEvent {
+func repeatedOrderJournal(repeats int) []orderbook.OrderJournalEvent {
 	base := time.Date(2026, 11, 1, 14, 0, 0, 0, time.UTC)
-	event := func(i int, kind, status string) orderJournalEvent {
-		return orderJournalEvent{Version: orderJournalFileVersion, At: base.Add(time.Duration(i) * time.Second), Type: kind, OrderRef: "ref1", ReservedOrderID: 1001, ClientID: 15, clientIDPresent: true,
+	event := func(i int, kind, status string) orderbook.OrderJournalEvent {
+		return orderbook.OrderJournalEvent{Version: 1, At: base.Add(time.Duration(i) * time.Second), Type: kind, OrderRef: "ref1", ReservedOrderID: 1001, ClientID: 15, ClientIDPresent: true,
 			Account: "U1234567", Endpoint: "127.0.0.1:4001", Mode: "live", Symbol: "SYNA", SecType: "STK", ConID: 900001, Exchange: "SMART", Currency: "USD",
 			Action: "SELL", OrderType: "TRAIL", TIF: "GTC", Quantity: 10, Remaining: 10, Status: status, PermID: 70001,
 			Trail: &rpc.OrderTrailSpec{InitialStopPrice: 90}, ActionKind: corestore.ActionPlace}
 	}
-	events := []orderJournalEvent{event(0, orderJournalEventSendAttempted, "")}
+	events := []orderbook.OrderJournalEvent{event(0, orderbook.OrderJournalEventSendAttempted, "")}
 	for i := range repeats {
-		events = append(events, event(2*i+1, orderJournalEventBrokerAcknowledged, "Submitted"), event(2*i+2, orderJournalEventStatusUpdated, "Submitted"))
+		events = append(events, event(2*i+1, orderbook.OrderJournalEventBrokerAcknowledged, "Submitted"), event(2*i+2, orderbook.OrderJournalEventStatusUpdated, "Submitted"))
 	}
 	return events
 }
@@ -56,55 +55,6 @@ func TestOrderReadCacheHoldsRepeatedEventsOnce(t *testing.T) {
 	runtime.KeepAlive(srv)
 }
 
-// Sharing bodies changes nothing a reader sees, and what a reader does with
-// its copy never reaches another reader.
-func TestRepeatedOrderRowsReadBackExactly(t *testing.T) {
-	t.Parallel()
-	events := repeatedOrderJournal(50)
-	filled := events[len(events)-1]
-	filled.At, filled.Status, filled.Filled, filled.Remaining = filled.At.Add(time.Second), "Filled", 10, 0
-	back := events[2]
-	back.At = filled.At.Add(-time.Hour) // a broker clock that went back
-	events = append(events, filled, back)
-	var rows []timedRow[orderJournalEvent]
-	for _, ev := range events {
-		rows = appendJournalRow(rows, ev)
-	}
-	if got := journalEventsOf(rows); !reflect.DeepEqual(got, events) {
-		t.Fatal("journal rows do not read back as the events they were made of")
-	}
-	byKey := buildOrderEventsByKey(events)
-	if len(byKey) != 1 {
-		t.Fatalf("%d orders, want 1", len(byKey))
-	}
-	shared := orderJournalRows(rows)
-	if got := slices.Collect(shared.all()); !reflect.DeepEqual(got, events) {
-		t.Fatal("the shared rows do not read forward as the events")
-	}
-	reversed := slices.Collect(shared.backward())
-	slices.Reverse(reversed)
-	if !reflect.DeepEqual(reversed, events) {
-		t.Fatal("the shared rows do not read backward as the events")
-	}
-	for key := range byKey {
-		got := byKey.events(key)
-		want := make([]rpc.OrderEvent, len(events))
-		for i, ev := range events {
-			want[i] = orderEventFromJournal(ev)
-		}
-		if !reflect.DeepEqual(got, want) {
-			t.Fatal("an order's events do not read back exactly")
-		}
-		if one := slices.Collect(byKey.of(key)); !reflect.DeepEqual(one, want) || !byKey.latestAt(key).Equal(want[len(want)-1].At) {
-			t.Fatal("an order's shared events do not read as its own")
-		}
-		got[1].Trail.InitialStopPrice, got[1].Status = 1, "edited"
-		if again := byKey.events(key); !reflect.DeepEqual(again, want) {
-			t.Fatal("one reader's edit reached the retained events")
-		}
-	}
-}
-
 // Orders, proposals and commitments each ask for the whole journal. Every one
 // of those reads once decoded it from the database again.
 func TestWholeJournalReadsDecodeOnlyWhatIsNew(t *testing.T) {
@@ -114,7 +64,7 @@ func TestWholeJournalReadsDecodeOnlyWhatIsNew(t *testing.T) {
 	if err := journal.AppendAll(events); err != nil {
 		t.Fatal(err)
 	}
-	read := func(want int) []orderJournalEvent {
+	read := func(want int) []orderbook.OrderJournalEvent {
 		t.Helper()
 		got, err := journal.LoadEvents(0)
 		if err != nil || len(got) != want {
@@ -207,9 +157,9 @@ func okError(ok bool) error {
 func TestOrderChecksDoNotReadAnInferredExpiry(t *testing.T) {
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
 	placed := srv.orderNow().AddDate(0, 0, -7)
-	ev := orderJournalEvent{At: placed, Version: orderJournalFileVersion, Type: orderJournalEventBrokerAcknowledged, OrderRef: "old-day", ReservedOrderID: 77, ClientID: 31, Account: "DU1234567",
+	ev := orderbook.OrderJournalEvent{At: placed, Version: 1, Type: orderbook.OrderJournalEventBrokerAcknowledged, OrderRef: "old-day", ReservedOrderID: 77, ClientID: 31, Account: "DU1234567",
 		Endpoint: "127.0.0.1:4002", Mode: "paper", Symbol: "SYNA", SecType: "STK", ConID: 900001, Exchange: "SMART", Currency: "USD", Action: "SELL", OrderType: "LMT", TIF: "DAY", Quantity: 10,
-		Remaining: 10, LimitPrice: 50, Status: "Submitted", SendState: orderSendStateBrokerAcknowledged}
+		Remaining: 10, LimitPrice: 50, Status: "Submitted", SendState: orderbook.OrderSendStateBrokerAcknowledged}
 	if err := srv.orders.orderJournal.Append(ev); err != nil {
 		t.Fatal(err)
 	}
@@ -218,8 +168,8 @@ func TestOrderChecksDoNotReadAnInferredExpiry(t *testing.T) {
 		t.Fatalf("display of a week-old DAY order: %+v, %v; want it inferred closed", shown, err)
 	}
 	journal, err := srv.readOrderJournal()
-	if err != nil || len(journal.views) != 1 || !journal.views[0].Open || len(journal.rows) != 1 {
-		t.Fatalf("order checks read %+v, %v; want the order still open", journal.views, err)
+	if err != nil || len(journal.Views) != 1 || !journal.Views[0].Open || len(journal.Rows) != 1 {
+		t.Fatalf("order checks read %+v, %v; want the order still open", journal.Views, err)
 	}
 	inventory, ok := srv.journalOrderViewsForInventory()
 	if !ok || len(inventory.views) != 1 || !inventory.views[0].Open {

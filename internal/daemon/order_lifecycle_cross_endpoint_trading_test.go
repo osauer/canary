@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -64,7 +65,7 @@ func (r *stopGuardRig) brokerAcknowledges(t *testing.T, qty float64) {
 // on the stop's own route, as the daemon journaled it before the move.
 func seedStopPermID(t *testing.T, r *stopGuardRig) {
 	t.Helper()
-	seed, ok := stopGuardJournalOrigin(t, r.srv, orderJournalEventBrokerAcknowledged)
+	seed, ok := stopGuardJournalOrigin(t, r.srv, orderbook.OrderJournalEventBrokerAcknowledged)
 	if !ok {
 		t.Fatal("no seeded broker acknowledgement")
 	}
@@ -92,7 +93,7 @@ func onlyStopRow(t *testing.T, srv *Server, placed string) rpc.OrderView {
 
 func wantManageable(t *testing.T, row rpc.OrderView, qty float64) {
 	t.Helper()
-	if row.SendState != orderSendStateBrokerAcknowledged || row.Quantity != qty || row.PermID != crossPermID ||
+	if row.SendState != orderbook.OrderSendStateBrokerAcknowledged || row.Quantity != qty || row.PermID != crossPermID ||
 		!row.ModifyEligible || !row.CancelEligible || !row.Open {
 		t.Fatalf("stop row = send %s qty %v perm %d modify %t cancel %t open %t, want acknowledged at %v and changeable",
 			row.SendState, row.Quantity, row.PermID, row.ModifyEligible, row.CancelEligible, row.Open, qty)
@@ -128,7 +129,7 @@ func TestStopKeepsBeingManagedAcrossAnEndpointMove(t *testing.T) {
 			if m, c := r.writes(); m != 1 || c != 0 || r.modified[0].TotalQty != 60 {
 				t.Fatalf("first shrink: %d modifies %d cancels, want one to 60", m, c)
 			}
-			if row := onlyStopRow(t, r.srv, tc.placed); row.SendState != orderSendStateSendAttempted || row.ModifyEligible {
+			if row := onlyStopRow(t, r.srv, tc.placed); row.SendState != orderbook.OrderSendStateSendAttempted || row.ModifyEligible {
 				t.Fatalf("before the acknowledgement: send %s modify %t, want send_attempted and not changeable", row.SendState, row.ModifyEligible)
 			}
 			r.brokerAcknowledges(t, 60)
@@ -283,7 +284,7 @@ func TestCrossEndpointCallbackNeedsExactBrokerIdentity(t *testing.T) {
 			mutate(&status)
 			r.deliver(t, open, status)
 			row := onlyStopRow(t, r.srv, "127.0.0.1:7497")
-			if row.SendState != orderSendStateSendAttempted || row.ModifyEligible || row.CancelEligible {
+			if row.SendState != orderbook.OrderSendStateSendAttempted || row.ModifyEligible || row.CancelEligible {
 				t.Fatalf("after a callback with %s: send %s modify %t cancel %t, want the change unresolved", name, row.SendState, row.ModifyEligible, row.CancelEligible)
 			}
 			if _, err := r.srv.cancelOrder(t.Context(), rpc.OrderCancelParams{ID: "ord-prot", Origin: rpc.OrderOriginHumanTTY}); err == nil {
@@ -306,7 +307,7 @@ func TestCrossEndpointFirstAcknowledgementNeedsReferenceAndOrderID(t *testing.T)
 	noRef := stopOpenOrder(60)
 	noRef.OrderRef = ""
 	r.deliver(t, stopStatus("Submitted", 0, 60), noRef)
-	if row := onlyStopRow(t, r.srv, "127.0.0.1:7497"); row.SendState != orderSendStateSendAttempted || row.PermID != 0 {
+	if row := onlyStopRow(t, r.srv, "127.0.0.1:7497"); row.SendState != orderbook.OrderSendStateSendAttempted || row.PermID != 0 {
 		t.Fatalf("after a status and a reference-less openOrder: send %s perm %d, want unresolved without a permanent ID", row.SendState, row.PermID)
 	}
 	r.brokerAcknowledges(t, 60)
@@ -319,7 +320,7 @@ func TestCrossEndpointFirstAcknowledgementNeedsReferenceAndOrderID(t *testing.T)
 func TestCrossEndpointCallbackNeverCrossesTradingMode(t *testing.T) {
 	t.Parallel()
 	r := newStopGuardRigIn(t, config.Trading{}, t.TempDir(), "127.0.0.1:7497", 4002, true)
-	live, ok := stopGuardJournalOrigin(t, r.srv, orderJournalEventBrokerAcknowledged)
+	live, ok := stopGuardJournalOrigin(t, r.srv, orderbook.OrderJournalEventBrokerAcknowledged)
 	if !ok {
 		t.Fatal("no seeded broker acknowledgement")
 	}
@@ -366,7 +367,7 @@ func TestReviewWitnessStatusAcknowledgesAResizeAcrossTheMove(t *testing.T) {
 			status.Account, status.OrderRef = "DU1234567", "ord-prot"
 			r.deliver(t, status)
 			row := onlyStopRow(t, r.srv, endpoint)
-			if row.SendState != orderSendStateBrokerAcknowledged || !row.ModifyEligible || !row.CancelEligible {
+			if row.SendState != orderbook.OrderSendStateBrokerAcknowledged || !row.ModifyEligible || !row.CancelEligible {
 				t.Fatalf("after the acknowledged resize: send %s modify %t cancel %t", row.SendState, row.ModifyEligible, row.CancelEligible)
 			}
 			if _, err := r.srv.cancelOrder(t.Context(), rpc.OrderCancelParams{ID: "ord-prot", Origin: rpc.OrderOriginHumanTTY}); err != nil {
