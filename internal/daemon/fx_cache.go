@@ -143,7 +143,7 @@ func (f *fxRateCache) get(baseCcy, ccy string, maxAge time.Duration) (rate float
 		return 0, 0, false
 	}
 	age = f.now().Sub(entry.at)
-	if age > maxAge {
+	if age < 0 || age > maxAge { // negative: the clock went back since
 		return 0, 0, false
 	}
 	return entry.rate, age, true

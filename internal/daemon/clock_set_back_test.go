@@ -51,6 +51,24 @@ func replaceAllIn(old, replacement string) func(string) string {
 	return func(doc string) string { return strings.ReplaceAll(doc, old, replacement) }
 }
 
+// The clock can go back while the daemon runs. A rate from the minutes it lost
+// is not current then, or it would count as fresh for as long as the clock went
+// back.
+func TestARateIsNotCurrentAfterTheClockGoesBack(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 9, 23, 14, 0, 0, 0, time.UTC)
+	cache := newFXRateCache()
+	cache.now = func() time.Time { return now }
+	cache.put("EUR", "USD", 0.86)
+	if _, _, ok := cache.get("EUR", "USD", fxCacheTTL); !ok {
+		t.Fatal("a rate just stored is not served")
+	}
+	now = now.Add(-2 * time.Minute)
+	if rate, age, ok := cache.get("EUR", "USD", fxCacheTTL); ok {
+		t.Errorf("served %v with age %s after the clock went back", rate, age)
+	}
+}
+
 // A rate stamped after now is what a clock set back leaves behind, not
 // corruption: it is not served, the others are, and a broken document is
 // still refused.
