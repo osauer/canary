@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -52,13 +52,13 @@ func cashSweepTestPolicy(mode string, maxOrderNotional float64) policyfiles.Prot
 // cashSweepTestInput is a clean book in base EUR: the given trade-date cash
 // per currency (USD at 0.9 EUR), a settled window, no commitments, no
 // holdings.
-func cashSweepTestInput(cash map[string]float64) cashSweepInput {
-	in := cashSweepInput{
+func cashSweepTestInput(cash map[string]float64) cashplan.Input {
+	in := cashplan.Input{
 		BaseCurrency: "EUR",
-		Ledger:       map[string]cashSweepLedgerRow{},
-		Settlement:   cashSweepSettlement{Known: true, Unknown: map[string]string{}, SaleProceeds: map[string]float64{}, PurchaseCosts: map[string]float64{}, EquivalentSales: map[string]float64{}},
-		Commitments:  cashSweepCommitments{Known: true, Unknown: map[string]string{}, ByCurrency: map[string]float64{}},
-		Holdings:     map[string][]cashSweepHolding{},
+		Ledger:       map[string]cashplan.LedgerRow{},
+		Settlement:   cashplan.Settlement{Known: true, Unknown: map[string]string{}, SaleProceeds: map[string]float64{}, PurchaseCosts: map[string]float64{}, EquivalentSales: map[string]float64{}},
+		Commitments:  cashplan.Commitments{Known: true, Unknown: map[string]string{}, ByCurrency: map[string]float64{}},
+		Holdings:     map[string][]cashplan.Holding{},
 		Unclassified: map[string]string{},
 	}
 	for ccy, v := range cash {
@@ -66,98 +66,30 @@ func cashSweepTestInput(cash map[string]float64) cashSweepInput {
 		if ccy == "USD" {
 			rate = 0.9
 		}
-		in.Ledger[ccy] = cashSweepLedgerRow{Observed: true, TradeDate: v, ExchangeRate: rate}
+		in.Ledger[ccy] = cashplan.LedgerRow{Observed: true, TradeDate: v, ExchangeRate: rate}
 	}
 	return in
 }
 
 // cashSweepTestBill is a held vocabulary bill: face value in units of 1,000
 // at 99% of face, maturing days after cashSweepTestNow.
-func cashSweepTestBill(conID int, ccy, instrument string, units float64, days int) cashSweepHolding {
+func cashSweepTestBill(conID int, ccy, instrument string, units float64, days int) cashplan.Holding {
 	mv := units * 1000 * 0.99
-	return cashSweepHolding{
+	return cashplan.Holding{
 		Row:        rpc.PositionView{Symbol: "BBB", SecType: "BOND", ConID: conID, Currency: ccy, Quantity: units, MarketValue: mv},
 		Instrument: instrument, Maturity: bondline.Day(cashSweepTestNow()).AddDate(0, 0, days), FaceValue: units * 1000, MarketValue: mv,
 	}
 }
 
-func cashSweepCurrencyOf(t *testing.T, plan cashSweepPlan, ccy string) cashSweepCurrencyPlan {
+func cashSweepCurrencyOf(t *testing.T, plan cashplan.Plan, ccy string) cashplan.CurrencyPlan {
 	t.Helper()
-	for _, cp := range plan.currencies {
-		if cp.status.Currency == ccy {
+	for _, cp := range plan.Currencies {
+		if cp.Status.Currency == ccy {
 			return cp
 		}
 	}
-	t.Fatalf("no %s in plan %+v", ccy, plan.status)
-	return cashSweepCurrencyPlan{}
-}
-
-// The band at each edge: free cash exactly at min_tranche holds, one unit
-// above invests; cash less commitments exactly at keep_cash holds, one unit
-// below redeems, or holds when nothing is held to sell.
-func TestCashSweepBandEdges(t *testing.T) {
-	now := cashSweepTestNow()
-	policy := cashSweepTestPolicy(rpc.CashSweepModeShadow, 1e9)
-	for _, tc := range []struct {
-		name     string
-		cash     float64
-		held     bool
-		state    string
-		side     string
-		quantity int
-	}{
-		{"free equals tranche", 6000, false, rpc.CashSweepStateHold, "", 0},
-		{"free one above tranche", 6001, false, rpc.CashSweepStateInvest, rpc.CashSweepSideInvest, 1001},
-		{"exactly keep_cash", 5000, true, rpc.CashSweepStateHold, "", 0},
-		// A redemption sells the gap, never raised to the minimum.
-		{"one below keep_cash", 4999, true, rpc.CashSweepStateRedeem, rpc.CashSweepSideRedeem, 1},
-		{"below keep_cash, nothing held", 4999, false, rpc.CashSweepStateHold, "", 0},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			in := cashSweepTestInput(map[string]float64{"USD": tc.cash})
-			if tc.held {
-				in.Holdings["USD"] = []cashSweepHolding{cashSweepTestBill(801, "USD", "us_tbill", 10, 60)}
-			}
-			cp := cashSweepCurrencyOf(t, cashSweepPlanFor(policy, in, now), "USD")
-			if cp.status.State != tc.state || cp.side != tc.side || cp.quantity != tc.quantity {
-				t.Fatalf("state %s side %q qty %d; want %s %q %d (%s)", cp.status.State, cp.side, cp.quantity, tc.state, tc.side, tc.quantity, cp.status.Reason)
-			}
-		})
-	}
-}
-
-// Commitments and settlement: working buys and armed queued buys reduce free
-// cash; unsettled sale proceeds lower cash to the settled figure; unsettled
-// sales of cash equivalents count toward keep_cash so a redemption is not
-// repeated before it settles.
-func TestCashSweepCommitmentsAndSettlement(t *testing.T) {
-	now := cashSweepTestNow()
-	policy := cashSweepTestPolicy(rpc.CashSweepModeShadow, 1e9)
-	in := cashSweepTestInput(map[string]float64{"USD": 60000})
-	in.Commitments.ByCurrency["USD"] = 2000
-	in.Settlement.SaleProceeds["USD"] = 8000
-	cp := cashSweepCurrencyOf(t, cashSweepPlanFor(policy, in, now), "USD")
-	st := cp.status
-	if *st.TradeDateCash != 60000 || *st.SettledCash != 52000 || *st.Cash != 52000 || *st.Committed != 2000 || *st.Free != 45000 {
-		t.Fatalf("figures = td %v settled %v cash %v committed %v free %v", *st.TradeDateCash, *st.SettledCash, *st.Cash, *st.Committed, *st.Free)
-	}
-	if cp.side != rpc.CashSweepSideInvest || cp.quantity != 45000 {
-		t.Fatalf("invest = %s %d", cp.side, cp.quantity)
-	}
-	// Unsettled purchases raise settled above trade-date; cash is the lower.
-	in = cashSweepTestInput(map[string]float64{"USD": 10000})
-	in.Settlement.PurchaseCosts["USD"] = 3000
-	if cp := cashSweepCurrencyOf(t, cashSweepPlanFor(policy, in, now), "USD"); *cp.status.Cash != 10000 || *cp.status.SettledCash != 13000 {
-		t.Fatalf("cash %v settled %v", *cp.status.Cash, *cp.status.SettledCash)
-	}
-	// A redemption sold yesterday: settled cash is still low, but the
-	// pending proceeds cover keep_cash, so nothing is sold again.
-	in = cashSweepTestInput(map[string]float64{"USD": 6000})
-	in.Settlement.SaleProceeds["USD"], in.Settlement.EquivalentSales["USD"] = 2000, 2000
-	in.Holdings["USD"] = []cashSweepHolding{cashSweepTestBill(801, "USD", "us_tbill", 10, 60)}
-	if cp := cashSweepCurrencyOf(t, cashSweepPlanFor(policy, in, now), "USD"); cp.status.State != rpc.CashSweepStateHold || *cp.status.PendingRedemptions != 2000 {
-		t.Fatalf("pending redemption re-sold: %+v", cp.status)
-	}
+	t.Fatalf("no %s in plan %+v", ccy, plan.Status)
+	return cashplan.CurrencyPlan{}
 }
 
 // Working buy orders from every client commit cash at their price bound;
@@ -179,7 +111,7 @@ func TestCashSweepCommitmentsFromOrdersAndQueue(t *testing.T) {
 		return queuedAuthRecord{State: state, Terms: rpc.QueuedAuthTerms{AccountID: "DU1234567", AccountMode: "paper", Action: "BUY", MaxQuantity: 3, WorstPrice: 20, Currency: "USD",
 			Contract: rpc.ContractParams{SecType: "STK", Currency: "USD"}}}
 	}
-	got := cashSweepCommitmentsFrom(orders, []queuedAuthRecord{queued(rpc.QueuedAuthPrepared), queued(rpc.QueuedAuthArmed), queued(rpc.QueuedAuthFilled)}, scope)
+	got := cashplan.CommitmentsFrom(orders, queuedBuys([]queuedAuthRecord{queued(rpc.QueuedAuthPrepared), queued(rpc.QueuedAuthArmed), queued(rpc.QueuedAuthFilled)}, scope), scope)
 	if !got.Known || got.ByCurrency["USD"] != 10*50+2*1.5*100+3*20 {
 		t.Fatalf("USD committed = %v (%+v)", got.ByCurrency["USD"], got)
 	}
@@ -187,214 +119,19 @@ func TestCashSweepCommitmentsFromOrdersAndQueue(t *testing.T) {
 		t.Fatalf("unknown = %+v", got.Unknown)
 	}
 	// Without the prepared record's arm nothing of it counts.
-	if only := cashSweepCommitmentsFrom(nil, []queuedAuthRecord{queued(rpc.QueuedAuthPrepared)}, scope); only.ByCurrency["USD"] != 0 {
+	if only := cashplan.CommitmentsFrom(nil, queuedBuys([]queuedAuthRecord{queued(rpc.QueuedAuthPrepared)}, scope), scope); only.ByCurrency["USD"] != 0 {
 		t.Fatalf("an unauthorised queue entry committed %v", only.ByCurrency["USD"])
 	}
 	// An unknown fee currency also holds the sibling currency; the retained
 	// principal is a diagnostic, not proof of fee-inclusive free cash.
 	in := cashSweepTestInput(map[string]float64{"USD": 60000, "EUR": 60000})
 	in.Commitments = got
-	plan := cashSweepPlanFor(cashSweepTestPolicy(rpc.CashSweepModeShadow, 1e9), in, cashSweepTestNow())
-	if s := cashSweepCurrencyOf(t, plan, "EUR").status.State; s != rpc.CashSweepStateSettlementUnknown {
+	plan := cashplan.PlanFor(cashSweepTestPolicy(rpc.CashSweepModeShadow, 1e9), in, cashSweepTestNow())
+	if s := cashSweepCurrencyOf(t, plan, "EUR").Status.State; s != rpc.CashSweepStateSettlementUnknown {
 		t.Fatalf("EUR = %s", s)
 	}
-	if s := cashSweepCurrencyOf(t, plan, "USD").status.State; s != rpc.CashSweepStateSettlementUnknown {
+	if s := cashSweepCurrencyOf(t, plan, "USD").Status.State; s != rpc.CashSweepStateSettlementUnknown {
 		t.Fatalf("USD = %s", s)
-	}
-}
-
-// The ladder: targets spread evenly from min to max days (O2); a tranche
-// goes to the rung holding least face value, the shorter rung on a tie.
-func TestCashSweepRungChoice(t *testing.T) {
-	if got := cashSweepRungTargets(28, 91, 4); !slices.Equal(got, []int{28, 49, 70, 91}) {
-		t.Fatalf("USD targets = %v", got)
-	}
-	if got := cashSweepRungTargets(28, 182, 4); !slices.Equal(got, []int{28, 79, 131, 182}) {
-		t.Fatalf("EUR targets = %v", got)
-	}
-	if got := cashSweepRungTargets(28, 91, 1); !slices.Equal(got, []int{91}) {
-		t.Fatalf("one rung = %v", got)
-	}
-	now := cashSweepTestNow()
-	policy := cashSweepTestPolicy(rpc.CashSweepModeShadow, 1e9)
-	in := cashSweepTestInput(map[string]float64{"USD": 60000})
-	in.Holdings["USD"] = []cashSweepHolding{
-		cashSweepTestBill(801, "USD", "us_tbill", 10, 30), // rung 1
-		cashSweepTestBill(802, "USD", "us_tbill", 5, 68),  // rung 3
-		cashSweepTestBill(803, "USD", "us_tbill", 5, 90),  // rung 4
-		cashSweepTestBill(804, "USD", "us_tbill", 5, 400), // beyond 397 days: not a cash equivalent
-	}
-	cp := cashSweepCurrencyOf(t, cashSweepPlanFor(policy, in, now), "USD")
-	if cp.side != rpc.CashSweepSideInvest || cp.rung != 2 || cp.targetDays != 49 {
-		t.Fatalf("rung %d target %d side %s", cp.rung, cp.targetDays, cp.side)
-	}
-	faces := []float64{}
-	for _, r := range cp.status.Rungs {
-		faces = append(faces, r.FaceValue)
-	}
-	if !slices.Equal(faces, []float64{10000, 0, 5000, 5000}) || *cp.status.CashEquivalents != 20*1000*0.99 {
-		t.Fatalf("rungs %v equivalents %v", faces, *cp.status.CashEquivalents)
-	}
-	// Empty ladder: rung 1.
-	empty := cashSweepCurrencyOf(t, cashSweepPlanFor(policy, cashSweepTestInput(map[string]float64{"USD": 60000}), now), "USD")
-	if empty.rung != 1 || empty.targetDays != 28 {
-		t.Fatalf("empty ladder rung %d", empty.rung)
-	}
-}
-
-// The order cap is compared in base currency at the ledger rate: an order
-// above it is held to it, and a cap that holds one order below the smallest
-// order holds the currency.
-func TestCashSweepMaxOrderNotionalHold(t *testing.T) {
-	now := cashSweepTestNow()
-	in := cashSweepTestInput(map[string]float64{"USD": 60000})
-	// 9,000 EUR at 0.9 EUR per USD is 10,000 USD.
-	cp := cashSweepCurrencyOf(t, cashSweepPlanFor(cashSweepTestPolicy(rpc.CashSweepModeShadow, 9000), in, now), "USD")
-	if cp.side != rpc.CashSweepSideInvest || !cp.heldToCap || cp.quantity != 10000 {
-		t.Fatalf("held order = %s %v %d", cp.side, cp.heldToCap, cp.quantity)
-	}
-	// 810 EUR is 900 USD, under the 1,000 USD tranche: hold.
-	cp = cashSweepCurrencyOf(t, cashSweepPlanFor(cashSweepTestPolicy(rpc.CashSweepModeShadow, 810), in, now), "USD")
-	if cp.status.State != rpc.CashSweepStateHold || cp.side != "" || !strings.Contains(cp.status.Reason, "below the smallest order") {
-		t.Fatalf("capped below tranche = %+v", cp.status)
-	}
-	// No number written: every currency reads needs_your_number with its
-	// figures shown.
-	plan := cashSweepPlanFor(cashSweepTestPolicy(rpc.CashSweepModeShadow, 0), in, now)
-	cp = cashSweepCurrencyOf(t, plan, "USD")
-	if cp.status.State != rpc.CashSweepStateNeedsYourNumber || cp.side != "" || cp.status.Free == nil || !slices.Equal(plan.status.NeedsYourNumber, []string{"max_order_notional"}) || plan.status.MaxOrderNotionalBase != nil {
-		t.Fatalf("no cap = %+v / %+v", cp.status, plan.status)
-	}
-}
-
-// A currency without a vocabulary issuer keeps its cash as cash.
-func TestCashSweepCHFHasNoInstrument(t *testing.T) {
-	cp := cashSweepCurrencyOf(t, cashSweepPlanFor(cashSweepTestPolicy(rpc.CashSweepModeShadow, 1e9), cashSweepTestInput(map[string]float64{"CHF": 90000}), cashSweepTestNow()), "CHF")
-	if cp.status.State != rpc.CashSweepStateNoInstrument || cp.side != "" || *cp.status.Cash != 90000 {
-		t.Fatalf("CHF = %+v", cp.status)
-	}
-}
-
-// The EUR fallback ETF acts only after a completed contract search found no
-// bill line; Phase A never searches, so EUR plans bills, and a missing
-// fallback symbol is named without holding the bills (O3).
-func TestCashSweepEURFallbackOnlyAfterAnEmptySearch(t *testing.T) {
-	now := cashSweepTestNow()
-	policy := cashSweepTestPolicy(rpc.CashSweepModeShadow, 1e9)
-	in := cashSweepTestInput(map[string]float64{"EUR": 60000})
-	cp := cashSweepCurrencyOf(t, cashSweepPlanFor(policy, in, now), "EUR")
-	if cp.instrument != "de_bubill" || !slices.Equal(cp.status.NeedsYourNumber, []string{"etf_symbol", "etf_exchange"}) || cp.status.State != rpc.CashSweepStateInvest {
-		t.Fatalf("EUR default = %s %+v", cp.instrument, cp.status)
-	}
-	// Without a symbol an empty search leaves nothing usable: hold.
-	in.BillSearch = map[string]cashSweepBillSearch{"EUR": {Completed: true}}
-	if cp := cashSweepCurrencyOf(t, cashSweepPlanFor(policy, in, now), "EUR"); cp.status.State != rpc.CashSweepStateHold || cp.side != "" {
-		t.Fatalf("empty search without a symbol = %+v", cp.status)
-	}
-	setSweepCcy(policy.Cash.Sweep, "EUR", func(c *policyfiles.SweepCurrency) { c.ETFSymbol, c.ETFExchange = "BBB", "IBIS" })
-	for _, tc := range []struct {
-		search     map[string]cashSweepBillSearch
-		instrument string
-	}{
-		{nil, "de_bubill"},
-		{map[string]cashSweepBillSearch{"EUR": {Completed: false}}, "de_bubill"},
-		{map[string]cashSweepBillSearch{"EUR": {Completed: true, Lines: 3}}, "de_bubill"},
-		{map[string]cashSweepBillSearch{"EUR": {Completed: true}}, "etf"},
-	} {
-		in.BillSearch = tc.search
-		cp := cashSweepCurrencyOf(t, cashSweepPlanFor(policy, in, now), "EUR")
-		if cp.instrument != tc.instrument {
-			t.Fatalf("search %+v chose %s, want %s", tc.search, cp.instrument, tc.instrument)
-		}
-		if tc.instrument == "etf" {
-			// The ETF is matched by contract id, which Canary does not
-			// resolve: resolution leaves no row and says why.
-			plan := cashSweepPlanFor(policy, in, now)
-			cashSweepResolveBills(context.Background(), &fakeBillSource{}, policy.Cash.Sweep, &plan, now)
-			etf := cashSweepCurrencyOf(t, plan, "EUR")
-			if etf.side != "" || etf.status.State != rpc.CashSweepStateInstrumentUnresolved || !strings.Contains(etf.status.Reason, "ETF") {
-				t.Fatalf("ETF invest = %+v", etf.status)
-			}
-		}
-	}
-	// An ETF declared as the only instrument without its symbol holds the
-	// currency with needs_your_number.
-	usdETF := cashSweepTestPolicy(rpc.CashSweepModeShadow, 1e9)
-	setSweepCcy(usdETF.Cash.Sweep, "USD", func(c *policyfiles.SweepCurrency) { c.Instruments = []string{"etf"} })
-	if cp := cashSweepCurrencyOf(t, cashSweepPlanFor(usdETF, cashSweepTestInput(map[string]float64{"USD": 60000}), now), "USD"); cp.status.State != rpc.CashSweepStateNeedsYourNumber {
-		t.Fatalf("ETF-only without symbol = %+v", cp.status)
-	}
-}
-
-// The unknown posture generates nothing and names why, in order: cash,
-// settlement (or commitments), equivalents.
-func TestCashSweepUnknownPostureGeneratesNothing(t *testing.T) {
-	now := cashSweepTestNow()
-	policy := cashSweepTestPolicy(rpc.CashSweepModeShadow, 1e9)
-	for _, tc := range []struct {
-		name   string
-		change func(*cashSweepInput)
-		state  string
-	}{
-		{"ledger unavailable", func(in *cashSweepInput) { in.Ledger, in.LedgerReason = nil, "no ledger" }, rpc.CashSweepStateCashUnavailable},
-		{"cash not observed", func(in *cashSweepInput) { in.Ledger["USD"] = cashSweepLedgerRow{TradeDate: 0, ExchangeRate: 0.9} }, rpc.CashSweepStateCashUnavailable},
-		{"no exchange rate", func(in *cashSweepInput) { in.Ledger["USD"] = cashSweepLedgerRow{Observed: true, TradeDate: 60000} }, rpc.CashSweepStateCashUnavailable},
-		{"journal gap", func(in *cashSweepInput) { in.Settlement = cashSweepSettlement{Reason: "gap"} }, rpc.CashSweepStateSettlementUnknown},
-		{"fill unattributed", func(in *cashSweepInput) { in.Settlement.Unknown[""] = "a conversion" }, rpc.CashSweepStateSettlementUnknown},
-		{"orders unavailable", func(in *cashSweepInput) { in.Commitments = cashSweepCommitments{Reason: "no inventory"} }, rpc.CashSweepStateSettlementUnknown},
-		{"bond unclassified", func(in *cashSweepInput) { in.Unclassified["USD"] = "1 bond" }, rpc.CashSweepStateEquivalentsUnclassified},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			in := cashSweepTestInput(map[string]float64{"USD": 60000})
-			tc.change(&in)
-			if tc.name == "ledger unavailable" {
-				setSweepCcy(policy.Cash.Sweep, "USD", func(*policyfiles.SweepCurrency) {})
-				defer func() { policy.Cash.Sweep.Currency = nil }()
-			}
-			plan := cashSweepPlanFor(policy, in, now)
-			cp := cashSweepCurrencyOf(t, plan, "USD")
-			if cp.status.State != tc.state || cp.side != "" || cp.status.Reason == "" {
-				t.Fatalf("state %s side %q reason %q", cp.status.State, cp.side, cp.status.Reason)
-			}
-			if tc.state == rpc.CashSweepStateEquivalentsUnclassified && (cp.status.Cash == nil || cp.status.Free == nil) {
-				t.Fatalf("figures dropped: %+v", cp.status)
-			}
-		})
-	}
-}
-
-// Phase A classifies nothing: a bond or bill holding, or a holding carrying
-// the declared ETF's symbol, makes that currency unclassified; the symbol
-// only ever blocks.
-func TestCashSweepClassifyPhaseA(t *testing.T) {
-	bucket := &policyfiles.CashSweep{Enabled: true, Currency: map[string]policyfiles.SweepCurrency{}}
-	eur := policyfiles.DefaultSweepCurrency("EUR")
-	eur.ETFSymbol, eur.ETFExchange = "BBB", "IBIS"
-	bucket.Currency["EUR"] = eur
-	pos := &rpc.PositionsResult{Stocks: []rpc.PositionView{
-		{Symbol: "AAA", SecType: "STOCK", Currency: "USD", Quantity: 100},
-		{Symbol: "CCC", SecType: "BOND", Currency: "USD", Quantity: 10},
-		{Symbol: "BBB", SecType: "STOCK", Currency: "EUR", Quantity: 50},
-		{Symbol: "BBB", SecType: "STOCK", Currency: "USD", Quantity: 50},
-	}}
-	holdings, unclassified := cashSweepClassify(bucket, pos)
-	if holdings != nil || unclassified["USD"] == "" || unclassified["EUR"] == "" || len(unclassified) != 2 {
-		t.Fatalf("holdings %v unclassified %v", holdings, unclassified)
-	}
-	// No ETF declared: an ordinary stock is not a cash equivalent and blocks
-	// nothing.
-	_, unclassified = cashSweepClassify(&policyfiles.CashSweep{Enabled: true}, &rpc.PositionsResult{Stocks: []rpc.PositionView{{Symbol: "BBB", SecType: "STOCK", Currency: "EUR", Quantity: 50}}})
-	if len(unclassified) != 0 {
-		t.Fatalf("unclassified = %v", unclassified)
-	}
-	// A bond without a currency blocks every currency.
-	_, unclassified = cashSweepClassify(bucket, &rpc.PositionsResult{Stocks: []rpc.PositionView{{Symbol: "CCC", SecType: "BOND", Quantity: 1}}})
-	in := cashSweepTestInput(map[string]float64{"USD": 60000, "CAD": 60000})
-	in.Unclassified = unclassified
-	for _, cp := range cashSweepPlanFor(cashSweepTestPolicy(rpc.CashSweepModeShadow, 1e9), in, cashSweepTestNow()).currencies {
-		if cp.status.State != rpc.CashSweepStateEquivalentsUnclassified {
-			t.Fatalf("%s = %s", cp.status.Currency, cp.status.State)
-		}
 	}
 }
 
@@ -405,13 +142,13 @@ func TestCashSweepRedeemNearestMaturity(t *testing.T) {
 	now := cashSweepTestNow()
 	policy := cashSweepTestPolicy(rpc.CashSweepModeShadow, 1e9)
 	in := cashSweepTestInput(map[string]float64{"USD": 3500})
-	etf := cashSweepHolding{Row: rpc.PositionView{Symbol: "BBB", SecType: "STOCK", ConID: 900, Currency: "USD", Quantity: 100, MarketValue: 5000}, Instrument: "etf", MarketValue: 5000}
-	in.Holdings["USD"] = []cashSweepHolding{etf, cashSweepTestBill(802, "USD", "us_tbill", 10, 80), cashSweepTestBill(801, "USD", "us_tbill", 2, 20)}
-	plan := cashSweepPlanFor(policy, in, now)
+	etf := cashplan.Holding{Row: rpc.PositionView{Symbol: "BBB", SecType: "STOCK", ConID: 900, Currency: "USD", Quantity: 100, MarketValue: 5000}, Instrument: "etf", MarketValue: 5000}
+	in.Holdings["USD"] = []cashplan.Holding{etf, cashSweepTestBill(802, "USD", "us_tbill", 10, 80), cashSweepTestBill(801, "USD", "us_tbill", 2, 20)}
+	plan := cashplan.PlanFor(policy, in, now)
 	cp := cashSweepCurrencyOf(t, plan, "USD")
 	// Gap 1,500; the 20-day bill is worth 990 a unit: sell both (a close).
-	if cp.side != rpc.CashSweepSideRedeem || cp.holding.Row.ConID != 801 || cp.quantity != 2 || math.Abs(cp.gap-1500) > 1e-9 {
-		t.Fatalf("redeem = %s conid %d qty %d gap %v", cp.side, cp.holding.Row.ConID, cp.quantity, cp.gap)
+	if cp.Side != rpc.CashSweepSideRedeem || cp.Holding.Row.ConID != 801 || cp.Quantity != 2 || math.Abs(cp.Gap-1500) > 1e-9 {
+		t.Fatalf("redeem = %s conid %d qty %d gap %v", cp.Side, cp.Holding.Row.ConID, cp.Quantity, cp.Gap)
 	}
 	row := cashSweepRow(policy, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, now, plan, cp)
 	if row.Action != rpc.OrderActionSell || row.PositionEffect != rpc.OrderPositionEffectClose || row.SecType != "BOND" || row.Contract.ConID != 801 ||
@@ -419,17 +156,17 @@ func TestCashSweepRedeemNearestMaturity(t *testing.T) {
 		t.Fatalf("redeem row = %+v / %+v", row, row.CashSweep)
 	}
 	// Only the ETF: a partial reduce.
-	in.Holdings["USD"] = []cashSweepHolding{etf}
-	cp = cashSweepCurrencyOf(t, cashSweepPlanFor(policy, in, now), "USD")
-	if cp.holding.Instrument != "etf" || cp.quantity != 30 {
-		t.Fatalf("ETF redeem = %+v qty %d", cp.holding, cp.quantity)
+	in.Holdings["USD"] = []cashplan.Holding{etf}
+	cp = cashSweepCurrencyOf(t, cashplan.PlanFor(policy, in, now), "USD")
+	if cp.Holding.Instrument != "etf" || cp.Quantity != 30 {
+		t.Fatalf("ETF redeem = %+v qty %d", cp.Holding, cp.Quantity)
 	}
 	// A bill paying out tomorrow (the next business day) makes the sale
 	// pointless.
-	in.Holdings["USD"] = []cashSweepHolding{etf, cashSweepTestBill(803, "USD", "us_tbill", 5, 1)}
-	cp = cashSweepCurrencyOf(t, cashSweepPlanFor(policy, in, now), "USD")
-	if cp.status.State != rpc.CashSweepStateHold || !strings.Contains(cp.status.Reason, "pays out on 2026-10-01") {
-		t.Fatalf("pays out first = %+v", cp.status)
+	in.Holdings["USD"] = []cashplan.Holding{etf, cashSweepTestBill(803, "USD", "us_tbill", 5, 1)}
+	cp = cashSweepCurrencyOf(t, cashplan.PlanFor(policy, in, now), "USD")
+	if cp.Status.State != rpc.CashSweepStateHold || !strings.Contains(cp.Status.Reason, "pays out on 2026-10-01") {
+		t.Fatalf("pays out first = %+v", cp.Status)
 	}
 }
 
@@ -459,8 +196,8 @@ func TestCashSweepResolvedRowsAreOrdinaryProposals(t *testing.T) {
 		src.quotes[7301] = bondline.QuoteForTest(99.8)
 		plan, _ := planAndResolve(t, policy, cashSweepTestInput(map[string]float64{"USD": 60000, "EUR": 60000, "CHF": 60000}), src)
 		var rows []rpc.TradeProposal
-		for _, cp := range plan.currencies {
-			if cp.side != "" {
+		for _, cp := range plan.Currencies {
+			if cp.Side != "" {
 				rows = append(rows, cashSweepRow(policy, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, now, plan, cp))
 			}
 		}
@@ -493,8 +230,8 @@ func TestCashSweepResolvedRowsAreOrdinaryProposals(t *testing.T) {
 				t.Fatalf("%s/reviewed %v tax detail present = %v: %v", tc.mode, tc.reviewed, got, row.Details)
 			}
 		}
-		if plan.status.TaxReviewed != tc.reviewed {
-			t.Fatalf("%s/reviewed %v status tax_reviewed = %v", tc.mode, tc.reviewed, plan.status.TaxReviewed)
+		if plan.Status.TaxReviewed != tc.reviewed {
+			t.Fatalf("%s/reviewed %v status tax_reviewed = %v", tc.mode, tc.reviewed, plan.Status.TaxReviewed)
 		}
 	}
 	// Keys are stable per currency, side and contract while the rung moves,
@@ -507,8 +244,8 @@ func TestCashSweepResolvedRowsAreOrdinaryProposals(t *testing.T) {
 	// A row built straight from the plan, without resolution, names no bill
 	// and is blocked: there is nothing to order.
 	policy := cashSweepTestPolicy(rpc.CashSweepModeActive, 1e9)
-	plan := cashSweepPlanFor(policy, cashSweepTestInput(map[string]float64{"USD": 60000}), now)
-	row := cashSweepRow(policy, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, now, plan, plan.currencies[0])
+	plan := cashplan.PlanFor(policy, cashSweepTestInput(map[string]float64{"USD": 60000}), now)
+	row := cashSweepRow(policy, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, now, plan, plan.Currencies[0])
 	if row.AutomaticEligible() || len(row.Blockers) != 1 || row.Blockers[0].Code != rpc.CashSweepStateInstrumentUnresolved {
 		t.Fatalf("unresolved row = %+v", row)
 	}
@@ -522,8 +259,8 @@ func TestCashSweepResolvedRowsAreOrdinaryProposals(t *testing.T) {
 func TestCashSweepShadowRowRefusedByPreviewAndSubmit(t *testing.T) {
 	now := cashSweepTestNow()
 	policy := cashSweepTestPolicy(rpc.CashSweepModeShadow, 1e9)
-	plan := cashSweepPlanFor(policy, cashSweepTestInput(map[string]float64{"USD": 60000}), now)
-	row := cashSweepRow(policy, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, now, plan, plan.currencies[0])
+	plan := cashplan.PlanFor(policy, cashSweepTestInput(map[string]float64{"USD": 60000}), now)
+	row := cashSweepRow(policy, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, now, plan, plan.Currencies[0])
 	row.Revision = "rev-1"
 	// Strip the row's own blockers: the shadow gate alone must refuse it.
 	row.Blockers, row.State = nil, rpc.TradeProposalStateGenerated
@@ -559,7 +296,7 @@ func TestCashSweepCloseReduceOnlyException(t *testing.T) {
 	now := cashSweepTestNow()
 	policy := cashSweepTestPolicy(rpc.CashSweepModeActive, 1e9)
 	_, got := planAndResolve(t, policy, cashSweepTestInput(map[string]float64{"USD": 60000}), usBillSource(now))
-	row := cashSweepRow(policy, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, now, cashSweepPlan{status: rpc.TradeProposalCashSweepStatus{Mode: rpc.CashSweepModeActive}}, got["USD"])
+	row := cashSweepRow(policy, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, now, cashplan.Plan{Status: rpc.TradeProposalCashSweepStatus{Mode: rpc.CashSweepModeActive}}, got["USD"])
 	x, ok := cashSweepOpenException(row)
 	// Free 55,000 USD buys 55 bills of 1,000 face.
 	if !ok || x.Currency != "USD" || x.Instrument != "us_tbill" || x.MaxQuantity != 55 || x.ConID != row.Contract.ConID || x.FacePerUnit != 1000 || x.MaxCost != 55000 {
@@ -683,38 +420,39 @@ func TestCashSweepInvariantsOverRandomBooks(t *testing.T) {
 			if rng.IntN(4) == 0 {
 				continue
 			}
-			in.Ledger[ccy] = cashSweepLedgerRow{Observed: true, TradeDate: rng.Float64() * 40000, ExchangeRate: 0.5 + rng.Float64()}
+			in.Ledger[ccy] = cashplan.LedgerRow{Observed: true, TradeDate: rng.Float64() * 40000, ExchangeRate: 0.5 + rng.Float64()}
 			in.Commitments.ByCurrency[ccy] = rng.Float64() * 5000
 			in.Settlement.SaleProceeds[ccy] = rng.Float64() * 3000
 			in.Settlement.PurchaseCosts[ccy] = rng.Float64() * 3000
 			if rng.IntN(2) == 0 {
-				in.Holdings[ccy] = []cashSweepHolding{cashSweepTestBill(1000+i, ccy, cmp.Or(bills[ccy], policyfiles.SweepETF), float64(1+rng.IntN(20)), 2+rng.IntN(120))}
+				in.Holdings[ccy] = []cashplan.Holding{cashSweepTestBill(1000+i, ccy, cmp.Or(bills[ccy], policyfiles.SweepETF), float64(1+rng.IntN(20)), 2+rng.IntN(120))}
 			}
 		}
-		plan := cashSweepPlanFor(policy, in, now)
-		for _, cp := range plan.currencies {
-			ccy := cp.status.Currency
-			sides[cp.side]++
-			switch cp.side {
+		plan := cashplan.PlanFor(policy, in, now)
+		for _, cp := range plan.Currencies {
+			ccy := cp.Status.Currency
+			sides[cp.Side]++
+			switch cp.Side {
 			case rpc.CashSweepSideInvest:
-				if float64(cp.quantity) > cp.free+1e-6 || float64(cp.quantity) < *policy.Cash.Sweep.ForCurrency(ccy).MinTranche-1 {
-					t.Fatalf("book %d: planned amount out of bounds: %+v", i, cp.status)
+				if float64(cp.Quantity) > cp.Free+1e-6 || float64(cp.Quantity) < *policy.Cash.Sweep.ForCurrency(ccy).MinTranche-1 {
+					t.Fatalf("book %d: planned amount out of bounds: %+v", i, cp.Status)
 				}
 				// Resolved at a price either side of par, the order stays in
 				// the bill's units on its grid, within free cash in face and
 				// in cost.
 				resolved := cashSweepTestResolve(cp, 99+2*rng.Float64(), now)
-				if resolved.side == "" {
+				if resolved.Side == "" {
 					continue
 				}
+				sides["resolved"]++
 				row := cashSweepRow(policy, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, now, plan, resolved)
-				conv := bondline.ConventionOf(resolved.bill.Instrument)
+				conv := bondline.ConventionOf(resolved.Bill.Instrument)
 				face := float64(row.Quantity) * conv.FacePerUnit
-				cost := face * *resolved.bill.Price / 100
-				if row.Contract.Currency != ccy || !policyfiles.SweepInstrumentAllowed(cp.instrument, ccy) || cp.instrument == "none" || row.Quantity < 1 ||
-					face > cp.free+1e-6 || cost > cp.free+1e-6 || resolved.rules.CheckQuantity(row.Quantity) != nil ||
-					cp.targetDays < 28 || cp.targetDays > policy.Cash.Sweep.ForCurrency(ccy).MaxMaturityDays {
-					t.Fatalf("book %d: invest row out of bounds: %+v / %+v", i, row, cp.status)
+				cost := face * *resolved.Bill.Price / 100
+				if row.Contract.Currency != ccy || !policyfiles.SweepInstrumentAllowed(cp.Instrument, ccy) || cp.Instrument == "none" || row.Quantity < 1 ||
+					face > cp.Free+1e-6 || cost > cp.Free+1e-6 || resolved.Rules.CheckQuantity(row.Quantity) != nil ||
+					cp.TargetDays < 28 || cp.TargetDays > policy.Cash.Sweep.ForCurrency(ccy).MaxMaturityDays {
+					t.Fatalf("book %d: invest row out of bounds: %+v / %+v", i, row, cp.Status)
 				}
 				if _, ok := cashSweepOpenException(row); !ok {
 					t.Fatalf("book %d: planned buy is outside the typed exception: %+v", i, row.CashSweep)
@@ -723,11 +461,11 @@ func TestCashSweepInvariantsOverRandomBooks(t *testing.T) {
 				next := in
 				next.Commitments.ByCurrency = maps.Clone(in.Commitments.ByCurrency)
 				next.Commitments.ByCurrency[ccy] += cost
-				if again := cashSweepCurrencyOf(t, cashSweepPlanFor(policy, next, now), ccy); again.side == rpc.CashSweepSideRedeem {
-					t.Fatalf("book %d: invest alternated into redeem: %+v", i, again.status)
+				if again := cashSweepCurrencyOf(t, cashplan.PlanFor(policy, next, now), ccy); again.Side == rpc.CashSweepSideRedeem {
+					t.Fatalf("book %d: invest alternated into redeem: %+v", i, again.Status)
 				}
 			case rpc.CashSweepSideRedeem:
-				if cp.holding.Row.Currency != ccy || cp.quantity < 1 || float64(cp.quantity) > cp.holding.Row.Quantity {
+				if cp.Holding.Row.Currency != ccy || cp.Quantity < 1 || float64(cp.Quantity) > cp.Holding.Row.Quantity {
 					t.Fatalf("book %d: redeem out of bounds: %+v", i, cp)
 				}
 				// Applied as a pending sale, the redemption never turns into
@@ -735,24 +473,24 @@ func TestCashSweepInvariantsOverRandomBooks(t *testing.T) {
 				next := in
 				next.Settlement.EquivalentSales = maps.Clone(in.Settlement.EquivalentSales)
 				next.Settlement.SaleProceeds = maps.Clone(in.Settlement.SaleProceeds)
-				proceeds := float64(cp.quantity) * cp.holding.MarketValue / cp.holding.Row.Quantity
+				proceeds := float64(cp.Quantity) * cp.Holding.MarketValue / cp.Holding.Row.Quantity
 				next.Settlement.EquivalentSales[ccy] += proceeds
 				next.Settlement.SaleProceeds[ccy] += proceeds
 				next.Ledger = maps.Clone(in.Ledger)
 				row := next.Ledger[ccy]
 				row.TradeDate += proceeds
 				next.Ledger[ccy] = row
-				if again := cashSweepCurrencyOf(t, cashSweepPlanFor(policy, next, now), ccy); again.side == rpc.CashSweepSideInvest {
-					t.Fatalf("book %d: redeem alternated into invest: %+v", i, again.status)
+				if again := cashSweepCurrencyOf(t, cashplan.PlanFor(policy, next, now), ccy); again.Side == rpc.CashSweepSideInvest {
+					t.Fatalf("book %d: redeem alternated into invest: %+v", i, again.Status)
 				}
 			}
 			// Unchanged inputs, unchanged verdict.
-			if again := cashSweepCurrencyOf(t, cashSweepPlanFor(policy, in, now), ccy); again.side != cp.side || again.quantity != cp.quantity {
+			if again := cashSweepCurrencyOf(t, cashplan.PlanFor(policy, in, now), ccy); again.Side != cp.Side || again.Quantity != cp.Quantity {
 				t.Fatalf("book %d: the plan moved on unchanged inputs", i)
 			}
 		}
 	}
-	if sides[rpc.CashSweepSideInvest] < 100 || sides[rpc.CashSweepSideRedeem] < 100 || sides[""] < 100 {
+	if sides[rpc.CashSweepSideInvest] < 100 || sides[rpc.CashSweepSideRedeem] < 100 || sides[""] < 100 || sides["resolved"] < 100 {
 		t.Fatalf("the random books did not exercise every side: %v", sides)
 	}
 }
@@ -763,11 +501,11 @@ func TestCashSweepInvariantsOverRandomBooks(t *testing.T) {
 // have settled.
 func TestCashSweepSettlementFromJournal(t *testing.T) {
 	now := cashSweepTestNow()
-	since := cashSweepSettlementWindowStart(now)
+	since := cashplan.SettlementWindowStart(now)
 	if since != time.Date(2026, 9, 29, 0, 0, 0, 0, time.UTC) {
 		t.Fatalf("window start = %v", since)
 	}
-	if monday := cashSweepSettlementWindowStart(time.Date(2026, 10, 5, 9, 0, 0, 0, time.UTC)); monday.Weekday() != time.Friday {
+	if monday := cashplan.SettlementWindowStart(time.Date(2026, 10, 5, 9, 0, 0, 0, time.UTC)); monday.Weekday() != time.Friday {
 		t.Fatalf("a Monday's window starts %v", monday)
 	}
 	scope := stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}
@@ -785,7 +523,7 @@ func TestCashSweepSettlementFromJournal(t *testing.T) {
 		orderbook.OrderViewKey(views[1]): {{At: now.Add(-time.Hour), Filled: 2, AvgFillPrice: 1.5}},
 		orderbook.OrderViewKey(views[2]): {{At: since.Add(-2 * time.Hour), Filled: 5, AvgFillPrice: 20}},
 	}
-	got := cashSweepSettlementFrom(views, orderbook.OrderRowsForTest(events), scope, since)
+	got := cashplan.SettlementFrom(views, orderbook.OrderRowsForTest(events), scope, since)
 	// USD sale: cumulative 30×110 − 10×100 = 2,300 inside the window.
 	if !got.Known || math.Abs(got.SaleProceeds["USD"]-2300) > 1e-9 || math.Abs(got.PurchaseCosts["USD"]-300) > 1e-9 || got.SaleProceeds["EUR"] != 0 || len(got.Unknown) != 0 {
 		t.Fatalf("settlement = %+v", got)
@@ -795,14 +533,14 @@ func TestCashSweepSettlementFromJournal(t *testing.T) {
 	views = append(views, view("d", "BUY", "BOND", "CHF", 0), view("e", "BUY", "CASH", "USD", 0))
 	events[orderbook.OrderViewKey(views[3])] = []rpc.OrderEvent{{At: now, Filled: 1, AvgFillPrice: 99}}
 	events[orderbook.OrderViewKey(views[4])] = []rpc.OrderEvent{{At: now, Filled: 1000, AvgFillPrice: 1.1}}
-	got = cashSweepSettlementFrom(views, orderbook.OrderRowsForTest(events), scope, since)
+	got = cashplan.SettlementFrom(views, orderbook.OrderRowsForTest(events), scope, since)
 	if got.Unknown["CHF"] == "" || got.Unknown[""] == "" {
 		t.Fatalf("unknown = %+v", got.Unknown)
 	}
 	// Another account's fills do not count.
 	other := view("f", "SELL", "STK", "USD", 0)
 	other.Account = "DU7654321"
-	got = cashSweepSettlementFrom([]rpc.OrderView{other}, orderbook.OrderRowsForTest(map[string][]rpc.OrderEvent{orderbook.OrderViewKey(other): {{At: now, Filled: 1, AvgFillPrice: 1}}}), scope, since)
+	got = cashplan.SettlementFrom([]rpc.OrderView{other}, orderbook.OrderRowsForTest(map[string][]rpc.OrderEvent{orderbook.OrderViewKey(other): {{At: now, Filled: 1, AvgFillPrice: 1}}}), scope, since)
 	if got.SaleProceeds["USD"] != 0 {
 		t.Fatalf("another account's fill counted: %+v", got)
 	}
@@ -814,43 +552,6 @@ func TestCashSweepSettlementFromJournal(t *testing.T) {
 	engine.server.startedAt = since.Add(-time.Hour)
 	if st := engine.cashSweepSettlement(scope, now); st.Known || !strings.Contains(st.Reason, "no order journal") {
 		t.Fatalf("no journal = %+v", st)
-	}
-}
-
-// The ledger is read only from a current, one-shot account summary; the base
-// currency comes from its own row.
-func TestCashSweepLedgerFromAccount(t *testing.T) {
-	acct := &rpc.AccountResult{AccountID: "DU1234567", BaseCurrency: "EUR",
-		CurrencyExposure:   []rpc.CurrencyExposure{{Currency: "USD", CashCcy: 12000, CashObserved: true, ExchangeRate: 0.9}, {Currency: "GBP", CashCcy: 0, ExchangeRate: 1.1}},
-		BaseCurrencyLedger: &rpc.CurrencyExposure{Currency: "EUR", CashCcy: 8000, CashObserved: true, ExchangeRate: 1},
-		Authority: &rpc.AccountDataAuthority{Scope: rpc.AccountDataScope{AccountID: "DU1234567", AccountMode: "paper"}, Availability: rpc.AccountDataAvailable, Freshness: rpc.AccountDataFreshnessCurrent,
-			Fields: &rpc.AccountFieldAvailability{BaseCurrency: true, CurrencyExposure: true}},
-	}
-	base, ledger, reason := cashSweepLedger(acct)
-	if reason != "" || base != "EUR" || ledger["USD"] != (cashSweepLedgerRow{Observed: true, TradeDate: 12000, ExchangeRate: 0.9}) ||
-		ledger["EUR"] != (cashSweepLedgerRow{Observed: true, TradeDate: 8000, ExchangeRate: 1}) || ledger["GBP"].Observed {
-		t.Fatalf("ledger = %s %+v %q", base, ledger, reason)
-	}
-	acct.Authority.Fields.CurrencyExposure = false
-	if _, _, reason := cashSweepLedger(acct); reason == "" {
-		t.Fatal("a cached ledger was read as current")
-	}
-	acct.Authority.Freshness = rpc.AccountDataFreshnessUnknown
-	if _, _, reason := cashSweepLedger(acct); reason == "" {
-		t.Fatal("a stale account was read")
-	}
-	// The presence flag reads every ledger dialect and never a missing key.
-	raw := map[string]string{"$LEDGER:CashBalance_USD": "12000", "$LEDGER-CashBalance_GBP": "0", "CashBalance_CAD": "5", "CashBalance_CHF": "n/a", "TotalCashValue": "1"}
-	for ccy, want := range map[string]bool{"USD": true, "GBP": true, "CAD": true, "CHF": false, "EUR": false} {
-		if got := ledgerCashObserved(raw, ccy); got != want {
-			t.Fatalf("%s observed = %v", ccy, got)
-		}
-	}
-	res := &rpc.AccountResult{BaseCurrency: "EUR", CurrencyExposure: []rpc.CurrencyExposure{{Currency: "USD", CashCcy: 12000}}}
-	annotateLedgerCash(res, map[string]broker.CurrencyLedger{"USD": {CashBalance: 12000, ExchangeRate: 0.9}, "EUR": {CashBalance: 8000, NetLiquidationByCurrency: 9000, ExchangeRate: 1}},
-		map[string]string{"$LEDGER:CashBalance_USD": "12000", "$LEDGER:CashBalance_EUR": "8000"})
-	if !res.CurrencyExposure[0].CashObserved || res.BaseCurrencyLedger == nil || res.BaseCurrencyLedger.CashCcy != 8000 || !res.BaseCurrencyLedger.CashObserved || res.BaseCurrencyLedger.ExchangeRate != 1 {
-		t.Fatalf("annotated = %+v / %+v", res.CurrencyExposure, res.BaseCurrencyLedger)
 	}
 }
 
@@ -871,13 +572,13 @@ func TestCashSweepEngineGateCountsAndClone(t *testing.T) {
 	if rows != nil || st == nil || st.Reason == "" || len(st.Currencies) != 1 || st.Currencies[0].State != rpc.CashSweepStateCashUnavailable || st.Rows != 0 {
 		t.Fatalf("no account = %+v rows %v", st, rows)
 	}
-	plan := cashSweepPlanFor(policy, cashSweepTestInput(map[string]float64{"USD": 60000}), now)
-	row := cashSweepRow(policy, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, now, plan, plan.currencies[0])
+	plan := cashplan.PlanFor(policy, cashSweepTestInput(map[string]float64{"USD": 60000}), now)
+	row := cashSweepRow(policy, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, now, plan, plan.Currencies[0])
 	proposals := []rpc.TradeProposal{row, {Bucket: rpc.TradeProposalBucketTrailingStop}}
 	if n, shadow := cashSweepCounts(proposals); n != 1 || shadow != 1 {
 		t.Fatalf("counts = %d %d", n, shadow)
 	}
-	snap := rpc.TradeProposalSnapshot{Proposals: proposals, CashSweep: &plan.status}
+	snap := rpc.TradeProposalSnapshot{Proposals: proposals, CashSweep: &plan.Status}
 	copied := cloneProposalSnapshot(snap)
 	copied.Proposals[0].CashSweep.Free = -1
 	copied.CashSweep.Currencies[0].Instruments[0] = "changed"
@@ -898,7 +599,7 @@ func TestCashSweepCashLikeRows(t *testing.T) {
 			Fields: &rpc.AccountFieldAvailability{BaseCurrency: true, CurrencyExposure: true}},
 	}
 	pos := &rpc.PositionsResult{Stocks: []rpc.PositionView{{Symbol: "CCC", SecType: "BOND", Currency: "USD", Quantity: 5}}}
-	rows, reason, ok := cashLikeRows(&policyfiles.CashSweep{Enabled: true}, acct, pos, true)
+	rows, reason, ok := cashplan.CashLike(&policyfiles.CashSweep{Enabled: true}, acct, pos, true)
 	if !ok || reason != "" || len(rows) != 2 {
 		t.Fatalf("rows = %+v %q %v", rows, reason, ok)
 	}
@@ -910,7 +611,7 @@ func TestCashSweepCashLikeRows(t *testing.T) {
 		t.Fatalf("USD = %+v", usd)
 	}
 	// Positions not current: no currency's equivalents are known.
-	rows, _, _ = cashLikeRows(&policyfiles.CashSweep{Enabled: true}, acct, nil, false)
+	rows, _, _ = cashplan.CashLike(&policyfiles.CashSweep{Enabled: true}, acct, nil, false)
 	for _, row := range rows {
 		if row.CashEquivalents != nil {
 			t.Fatalf("equivalents without positions: %+v", row)
@@ -937,11 +638,11 @@ func TestCashSweepRevisionBindsWholeOrderUnits(t *testing.T) {
 	policy := cashSweepTestPolicy(rpc.CashSweepModeShadow, 1e9)
 	stop := rpc.TradeProposal{Key: "trailing_stop:1", Bucket: rpc.TradeProposalBucketTrailingStop, Quantity: 100, PositionEffect: rpc.OrderPositionEffectClose}
 	revision := func(cash float64) string {
-		plan := cashSweepPlanFor(policy, cashSweepTestInput(map[string]float64{"USD": cash}), now)
-		cashSweepResolveBills(context.Background(), usBillSource(now), policy.Cash.Sweep, &plan, now)
+		plan := cashplan.PlanFor(policy, cashSweepTestInput(map[string]float64{"USD": cash}), now)
+		cashplan.ResolveBills(context.Background(), usBillSource(now), policy.Cash.Sweep, &plan, now)
 		rows := []rpc.TradeProposal{stop}
-		for _, cp := range plan.currencies {
-			if cp.side != "" {
+		for _, cp := range plan.Currencies {
+			if cp.Side != "" {
 				rows = append(rows, cashSweepRow(policy, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, now, plan, cp))
 			}
 		}

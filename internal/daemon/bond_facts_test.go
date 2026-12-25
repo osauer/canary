@@ -5,6 +5,7 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"math"
 	"strings"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -162,10 +164,23 @@ func TestBondFactsBTFSpreadFromBenchmarkRecord(t *testing.T) {
 
 	// The records are persisted and reload from the store.
 	srv.accounts.cashSweepB.yields = nil
-	recs := srv.bondYieldRecords()
-	line := recs.doc.Lines["7601"]
+	raw, ok, err := stateio.LoadMarketState(srv.coreStore, "bond-facts:yield-records", "bond_yield_records_v1")
+	if err != nil || !ok {
+		t.Fatalf("no stored records: %v", err)
+	}
+	var recs struct {
+		Lines map[string][]struct {
+			Date              string   `json:"date"`
+			BenchmarkConID    int      `json:"benchmark_con_id"`
+			BenchmarkYieldPct *float64 `json:"benchmark_yield_pct"`
+		} `json:"lines"`
+	}
+	if err := json.Unmarshal(raw, &recs); err != nil {
+		t.Fatal(err)
+	}
+	line := recs.Lines["7601"]
 	if len(line) != 1 || line[0].Date != today.Format(time.DateOnly) || line[0].BenchmarkYieldPct == nil || line[0].BenchmarkConID != 7602 {
-		t.Fatalf("records = %+v", recs.doc.Lines)
+		t.Fatalf("records = %+v", recs.Lines)
 	}
 
 	later := now.Add(2 * time.Hour)

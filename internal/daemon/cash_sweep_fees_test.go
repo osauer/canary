@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -204,16 +205,16 @@ func TestCashSweepOutstandingBuysCannotCertifyFeeInclusiveCommitments(t *testing
 		{"sending", nil, []queuedAuthRecord{{State: rpc.QueuedAuthSending, Terms: queue.Terms}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			committed := cashSweepCommitmentsFrom(tc.orders, tc.queue, scope)
+			committed := cashplan.CommitmentsFrom(tc.orders, queuedBuys(tc.queue, scope), scope)
 			if !strings.Contains(committed.Unknown["USD"], "commission") || committed.Unknown[""] == "" || committed.ByCurrency["USD"] != 1000 {
 				t.Fatalf("principal-only commitments certified cash: %+v", committed)
 			}
 			in := cashSweepTestInput(map[string]float64{"USD": 20000, "EUR": 20000})
 			in.Commitments = committed
-			plan := cashSweepPlanFor(cashSweepTestPolicy(rpc.CashSweepModeActive, 10000), in, cashSweepTestNow())
+			plan := cashplan.PlanFor(cashSweepTestPolicy(rpc.CashSweepModeActive, 10000), in, cashSweepTestNow())
 			for _, ccy := range []string{"USD", "EUR"} {
 				cp := cashSweepCurrencyOf(t, plan, ccy)
-				if cp.side != "" || cp.status.State != rpc.CashSweepStateSettlementUnknown {
+				if cp.Side != "" || cp.Status.State != rpc.CashSweepStateSettlementUnknown {
 					t.Fatalf("unknown fee currency allowed %s sweep: %+v", ccy, cp)
 				}
 			}
@@ -221,7 +222,7 @@ func TestCashSweepOutstandingBuysCannotCertifyFeeInclusiveCommitments(t *testing
 	}
 	order.Status = "Filled"
 	queue.State = rpc.QueuedAuthPrepared
-	if got := cashSweepCommitmentsFrom([]ibkrlib.OrderLifecycleEvent{order}, []queuedAuthRecord{queue}, scope); len(got.Unknown) != 0 {
+	if got := cashplan.CommitmentsFrom([]ibkrlib.OrderLifecycleEvent{order}, queuedBuys([]queuedAuthRecord{queue}, scope), scope); len(got.Unknown) != 0 {
 		t.Fatalf("resolved or unarmed work blocks a sweep: %+v", got)
 	}
 }

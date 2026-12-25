@@ -19,6 +19,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
@@ -336,7 +337,7 @@ func stockAddWhatIfMargin(in risk.StockAddInput, w rpc.OrderWhatIfResult, quanti
 // Spendable and never lets the account's cash in base fall below the
 // reserve. A debit counts against the other currencies' cash; a debit
 // currency, or the selected one, with no float written keeps none.
-func stockAddCashFunding(bucket *policyfiles.CashSweep, ledger map[string]cashSweepLedgerRow, commitments cashSweepCommitments, currency string, reserve, rate float64, borrow bool) (*risk.StockAddCash, error) {
+func stockAddCashFunding(bucket *policyfiles.CashSweep, ledger map[string]cashplan.LedgerRow, commitments cashplan.Commitments, currency string, reserve, rate float64, borrow bool) (*risk.StockAddCash, error) {
 	out := &risk.StockAddCash{AccountReserveBase: reserve}
 	for _, ccy := range slices.Sorted(maps.Keys(ledger)) {
 		row := ledger[ccy]
@@ -371,7 +372,7 @@ func stockAddCashFunding(bucket *policyfiles.CashSweep, ledger map[string]cashSw
 // allowed, a currency the account has never held has no ledger row: it reads
 // as observed zero (absent), for the stock's own currency only and only while
 // the base currency row is observed.
-func stockAddNativeCash(borrow bool, base string, ledger map[string]cashSweepLedgerRow, currency string) (absent bool, err error) {
+func stockAddNativeCash(borrow bool, base string, ledger map[string]cashplan.LedgerRow, currency string) (absent bool, err error) {
 	row, ok := ledger[currency]
 	baseRow, baseOK := ledger[base]
 	absent = !ok && borrow && baseOK && baseRow.Observed && baseRow.Settled != nil && finiteProtectionOptionPolicyValue(*baseRow.Settled)
@@ -392,7 +393,7 @@ func stockAddBorrowingHolds(borrow bool, b *rpc.CashSweepBorrowing) bool {
 // purchase the currency's own cash cannot pay without going negative may
 // borrow it (buy_stock_on_borrowed_currency); the plan then warns with the
 // amount. Every other add, and every maximum, keeps the native rule.
-func stockAddFunding(bucket *policyfiles.CashSweep, ledger map[string]cashSweepLedgerRow, commitments cashSweepCommitments, currency string, reserve, rate float64, p rpc.AddParams) (*risk.StockAddCash, error) {
+func stockAddFunding(bucket *policyfiles.CashSweep, ledger map[string]cashplan.LedgerRow, commitments cashplan.Commitments, currency string, reserve, rate float64, p rpc.AddParams) (*risk.StockAddCash, error) {
 	borrow := bucket.StockBuysMayBorrow()
 	cash, err := stockAddCashFunding(bucket, ledger, commitments, currency, reserve, rate, borrow)
 	if err != nil {
@@ -454,7 +455,7 @@ func (s *Server) stockAddEvidence(ctx context.Context, p rpc.AddParams) (stockAd
 // contract, a structural position change, the session or a policy.
 var errStockAddEvidenceMoved = errors.New("account, orders or policy changed while collecting Add evidence")
 
-// commitmentsWithStaged is cashSweepCommitmentsFrom with what the staging
+// commitmentsWithStaged is cashplan.CommitmentsFrom with what the staging
 // record knows: a staged buy a person transmitted works at the broker with no
 // journal send attempt to carry its commission bound, so it is valued from
 // its record (transmittedStagedBuys); one without a bound stays with the
@@ -465,17 +466,17 @@ var errStockAddEvidenceMoved = errors.New("account, orders or policy changed whi
 // never its own commitment. It returns the waiting staged orders for the
 // caller's own reading; an unreadable record is an error. Stock-entry
 // admission and the cash sweep's plan read commitments through it.
-func (s *Server) commitmentsWithStaged(orders []ibkrlib.OrderLifecycleEvent, queued []queuedAuthRecord, scope stateio.BrokerScope, journal orderbook.OrderJournalRead, now time.Time, endpoint, judged string) (cashSweepCommitments, []rpc.StagedOrder, error) {
+func (s *Server) commitmentsWithStaged(orders []ibkrlib.OrderLifecycleEvent, queued []queuedAuthRecord, scope stateio.BrokerScope, journal orderbook.OrderJournalRead, now time.Time, endpoint, judged string) (cashplan.Commitments, []rpc.StagedOrder, error) {
 	others, fromRecord, otherEvents := s.transmittedStagedBuys(orders, journal.Rows, scope, now)
-	evidence := cashSweepFeeEvidence{Events: otherEvents, Now: now, Endpoint: endpoint}
+	evidence := cashplan.SendEvidence{Events: otherEvents, Now: now, Endpoint: endpoint}
 	if len(fromRecord) == 0 {
 		evidence.Views = journal.Views // no event was left out
 	}
-	commitments := cashSweepCommitmentsFrom(others, queued, scope, evidence)
+	commitments := cashplan.CommitmentsFrom(others, queuedBuys(queued, scope), scope, evidence)
 	transmittedStagedCommitments(&commitments, fromRecord)
 	staged, err := s.waitingStagedOrders(scope, judged, stagedOrderListedRefs(orders, journal.Views))
 	if err != nil {
-		return cashSweepCommitments{}, nil, err
+		return cashplan.Commitments{}, nil, err
 	}
 	stagedCommitments(&commitments, staged)
 	return commitments, staged, nil
@@ -490,7 +491,7 @@ type stockAddJudgedRefKey struct{}
 // commission bound from its review. A buy without a recorded bound (staged
 // by an older build) leaves its currency's commitments
 // unknown, as a working buy without one does.
-func stagedCommitments(c *cashSweepCommitments, staged []rpc.StagedOrder) {
+func stagedCommitments(c *cashplan.Commitments, staged []rpc.StagedOrder) {
 	for _, o := range staged {
 		if !strings.EqualFold(strings.TrimSpace(o.Action), rpc.OrderActionBuy) {
 			continue
@@ -523,7 +524,7 @@ type stagedWorkingBuy struct {
 // record identifies as a transmitted staged buy with a commission bound whose
 // broker terms still match the reviewed staged order (identity, contract,
 // quantity, limit, order type, TIF, session, no algorithm/trail, and same-day
-// review, matching cashSweepWorkingAttempt) and the rest, and drops the journal
+// review, matching workingAttempt) and the rest, and drops the journal
 // events of the former so their open rows are not read as unreconciled. Any
 // line edited in TWS or transmitted on a later day stays with others, where its
 // fee commitment reads unknown.
@@ -540,7 +541,7 @@ func (s *Server) transmittedStagedBuys(orders []ibkrlib.OrderLifecycleEvent, eve
 		i := slices.IndexFunc(records, func(r rpc.StagedOrder) bool {
 			return stagedWorkingOrderMatchesRecord(r, o, ref, scope, now)
 		})
-		if i < 0 || !brokerOrderWorking(o) {
+		if i < 0 || !orderbook.BrokerOrderWorking(o) {
 			others = append(others, o)
 			continue
 		}
@@ -595,14 +596,14 @@ func stagedWorkingOrderMatchesRecord(r rpc.StagedOrder, o ibkrlib.OrderLifecycle
 }
 
 // transmittedStagedCommitments counts each matched working buy as a working
-// buy is counted (cashSweepCommitmentsFrom): its remainder at its limit,
+// buy is counted (cashplan.CommitmentsFrom): its remainder at its limit,
 // with the whole commission bound kept after a partial fill.
-func transmittedStagedCommitments(c *cashSweepCommitments, buys []stagedWorkingBuy) {
+func transmittedStagedCommitments(c *cashplan.Commitments, buys []stagedWorkingBuy) {
 	for _, b := range buys {
 		o := b.order
 		ccy := normCcy(o.Currency)
-		mult, ok := cashSweepMultiplier(strings.ToUpper(strings.TrimSpace(o.SecType)), o.Multiplier, ccy)
-		amount := brokerOrderRemaining(o) * o.LimitPrice * mult
+		mult, ok := cashplan.Multiplier(strings.ToUpper(strings.TrimSpace(o.SecType)), o.Multiplier, ccy)
+		amount := orderbook.BrokerOrderRemaining(o) * o.LimitPrice * mult
 		if ccy == "" || !ok || o.OrderType != rpc.OrderTypeLMT || !positiveFinite(amount) || !finiteProtectionOptionPolicyValue(b.fee) || b.fee < 0 {
 			c.Unknown[ccy] = fmt.Sprintf("a transmitted staged buy in %s has no bounded cash commitment", ccy)
 			continue
@@ -631,7 +632,7 @@ func stagedOrderEvents(staged []rpc.StagedOrder) []ibkrlib.OrderLifecycleEvent {
 	return out
 }
 
-func stockAddPending(in *risk.StockAddInput, orders []ibkrlib.OrderLifecycleEvent, ledger map[string]cashSweepLedgerRow, contract rpc.ContractParams, scope stateio.BrokerScope) error {
+func stockAddPending(in *risk.StockAddInput, orders []ibkrlib.OrderLifecycleEvent, ledger map[string]cashplan.LedgerRow, contract rpc.ContractParams, scope stateio.BrokerScope) error {
 	// Stops must be covered by filled shares, never by another pending buy.
 	held := map[int]float64{}
 	reservedSells := map[int]float64{}
@@ -641,7 +642,7 @@ func stockAddPending(in *risk.StockAddInput, orders []ibkrlib.OrderLifecycleEven
 		}
 	}
 	for _, o := range orders {
-		if !brokerOrderWorking(o) {
+		if !orderbook.BrokerOrderWorking(o) {
 			continue
 		}
 		if o.Account == "" || !strings.EqualFold(o.Account, scope.Account) {
@@ -652,13 +653,13 @@ func stockAddPending(in *risk.StockAddInput, orders []ibkrlib.OrderLifecycleEven
 		}
 		if o.Action == "SELL" {
 			protective := slices.Contains([]string{"STP", "STP LMT", "TRAIL", "TRAIL LIMIT"}, o.OrderType)
-			reservedSells[o.ConID] += brokerOrderRemaining(o)
-			covered := brokerOrderRemaining(o) > 0 && positiveFinite(reservedSells[o.ConID]) && held[o.ConID] >= reservedSells[o.ConID]
+			reservedSells[o.ConID] += orderbook.BrokerOrderRemaining(o)
+			covered := orderbook.BrokerOrderRemaining(o) > 0 && positiveFinite(reservedSells[o.ConID]) && held[o.ConID] >= reservedSells[o.ConID]
 			if !protective || !covered {
 				return fmt.Errorf("a pending sale must resolve before adding stock")
 			}
 			if o.ConID == contract.ConID {
-				in.StopQuantity += brokerOrderRemaining(o)
+				in.StopQuantity += orderbook.BrokerOrderRemaining(o)
 			}
 			continue
 		}

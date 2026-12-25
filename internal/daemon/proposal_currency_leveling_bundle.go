@@ -12,12 +12,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/leveling"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -216,10 +216,10 @@ func levelingBundleTerms(id string, bundle rpc.TradeProposalCurrencyLevelingBund
 	t = rpc.LevelingBundleTerms{Kind: rpc.LevelingBundleTermsKind, Version: rpc.LevelingBundleTermsVersion,
 		AccountID: scope.Account, AccountMode: scope.Mode, Endpoint: scope.Endpoint, ClientID: scope.ClientID,
 		BundleID: bundle.ID, Revision: bundle.Revision, PreparationID: id, BaseCurrency: base,
-		Currency: loan.Currency, Cash: loan.Cash, CashBase: levelingCents(loan.Cash * loan.ExchangeRate),
+		Currency: loan.Currency, Cash: loan.Cash, CashBase: leveling.Cents(loan.Cash * loan.ExchangeRate),
 		LoanRate: loan.LoanRate, LoanRateThrough: loan.LoanRateThrough, LoanRateBound: loan.LoanRateBound,
 		TriggerBase: loan.TriggerBase, CushionBase: loan.CushionBase, OrderCapBase: loan.OrderCapBase,
-		SavingBase: levelingCentsDown(bundle.SavingBase), CostBase: levelingCentsUp(bundle.CostBase), PaybackDays: bundle.PaybackDays,
+		SavingBase: leveling.CentsDown(bundle.SavingBase), CostBase: leveling.CentsUp(bundle.CostBase), PaybackDays: bundle.PaybackDays,
 		HeldToCap: loan.HeldToCap, FundingShort: loan.FundingShort, Legs: make([]rpc.LevelingBundleTermsLeg, 0, len(legs))}
 	if base == "" || loan.ExchangeRate <= 0 {
 		return t, errors.New("the loan's base currency or ledger rate is unknown")
@@ -258,15 +258,15 @@ func levelingBundleTerms(id string, bundle rpc.TradeProposalCurrencyLevelingBund
 			PreparationID: prep.ID, DraftFingerprint: prep.DraftFingerprint, PreviewTokenID: pv.PreviewTokenID, OrderRef: d.OrderRef,
 			Pair: b.Pair, ConID: d.Contract.ConID, Exchange: d.Contract.Exchange, Action: d.Action, Quantity: d.Quantity,
 			OrderType: d.OrderType, TIF: d.TIF, LimitPrice: d.LimitPrice, Bid: *d.FX.Bid, Ask: *d.FX.Ask, QuoteAt: quoteAt.UTC().Truncate(time.Second),
-			MaxSlippageBP: b.MaxSlippageBP, Currency: b.Currency, Target: levelingCents(b.Target), FundingCurrency: b.FundingCurrency, Allotment: levelingCentsDown(b.Allotment),
-			KeepsAtLeast: levelingCentsDown(b.FundingCash - b.FundingCommitted - pays.Amount),
+			MaxSlippageBP: b.MaxSlippageBP, Currency: b.Currency, Target: leveling.Cents(b.Target), FundingCurrency: b.FundingCurrency, Allotment: leveling.CentsDown(b.Allotment),
+			KeepsAtLeast: leveling.CentsDown(b.FundingCash - b.FundingCommitted - pays.Amount),
 			FundingRate:  b.FundingRate, FundingRateThrough: b.FundingRateThrough, FundingRateBound: b.FundingRateBound,
-			Pays: pays, Receives: receives, SavingBase: levelingCentsDown(b.SavingBase), CostBase: levelingCentsUp(b.CostBase)})
+			Pays: pays, Receives: receives, SavingBase: leveling.CentsDown(b.SavingBase), CostBase: leveling.CentsUp(b.CostBase)})
 		if expires.IsZero() || prep.ExpiresAt.Before(expires) {
 			expires = prep.ExpiresAt
 		}
 	}
-	t.LandsAtLeast = levelingCentsDown(lands)
+	t.LandsAtLeast = leveling.CentsDown(lands)
 	t.ExpiresAt = expires.UTC().Truncate(time.Second)
 	return t, nil
 }
@@ -280,25 +280,18 @@ func levelingBundleAmounts(d rpc.OrderDraft, b *rpc.TradeProposalCurrencyLevelin
 	q, at := float64(d.Quantity), float64(d.Quantity)*d.LimitPrice
 	switch {
 	case d.Action == rpc.OrderActionBuy && d.Contract.Symbol == b.Currency && d.Contract.Currency == b.FundingCurrency:
-		return rpc.LevelingBundleAmount{Amount: levelingCentsUp(at), Currency: b.FundingCurrency, Bound: rpc.LevelingBundleBoundAtMost},
+		return rpc.LevelingBundleAmount{Amount: leveling.CentsUp(at), Currency: b.FundingCurrency, Bound: rpc.LevelingBundleBoundAtMost},
 			rpc.LevelingBundleAmount{Amount: q, Currency: b.Currency, Bound: rpc.LevelingBundleBoundExact}, nil
 	case d.Action == rpc.OrderActionSell && d.Contract.Symbol == b.FundingCurrency && d.Contract.Currency == b.Currency:
 		return rpc.LevelingBundleAmount{Amount: q, Currency: b.FundingCurrency, Bound: rpc.LevelingBundleBoundExact},
-			rpc.LevelingBundleAmount{Amount: levelingCentsDown(at), Currency: b.Currency, Bound: rpc.LevelingBundleBoundAtLeast}, nil
+			rpc.LevelingBundleAmount{Amount: leveling.CentsDown(at), Currency: b.Currency, Bound: rpc.LevelingBundleBoundAtLeast}, nil
 	}
 	return pays, receives, fmt.Errorf("%s %s is not a conversion of %s into %s", d.Action, d.Contract.LocalSymbol, b.FundingCurrency, b.Currency)
 }
 
 // levelingCushion is the most the repaid currency may hold, in its own unit:
 // the review says it never ends above it, so it rounds up, against the owner.
-func levelingCushion(base, rate float64) float64 { return levelingCentsUp(base / rate) }
-
-// levelingCents rounds an amount to cents; levelingCentsUp and
-// levelingCentsDown round against the owner, so an amount paid at most never
-// reads lower and one received or kept at least never reads higher.
-func levelingCents(v float64) float64     { return math.Round(v*100) / 100 }
-func levelingCentsUp(v float64) float64   { return math.Ceil(v*100-1e-6) / 100 }
-func levelingCentsDown(v float64) float64 { return math.Floor(v*100+1e-6) / 100 }
+func levelingCushion(base, rate float64) float64 { return leveling.CentsUp(base / rate) }
 
 // saveBundle writes the record at expected, its current revision (zero
 // creates it), and returns the saved document.

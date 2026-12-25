@@ -10,6 +10,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/bondsource"
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -32,21 +33,21 @@ func TestCashSweepHeldPublicMaturityFlowsThroughLadderAndRedemption(t *testing.T
 	if len(pos.Bonds) != 1 || pos.Bonds[0].Maturity != src.bills[1].MaturityDate || pos.Bonds[0].MaturitySource != rpc.CashSweepMaturitySourceTreasuryDirect || !pos.Bonds[0].MaturitySourceAsOf.Equal(src.at) {
 		t.Fatalf("public held maturity lost: %+v", pos.Bonds)
 	}
-	holdings, blocked := cashSweepClassify(&policyfiles.CashSweep{Enabled: true}, pos)
+	holdings, blocked := sweepHoldings(&policyfiles.CashSweep{Enabled: true}, pos)
 	if blocked["USD"] != "" || len(holdings["USD"]) != 1 || holdings["USD"][0].FaceValue != 5000 {
 		t.Fatalf("held exposure lost: %+v %+v", holdings, blocked)
 	}
 	in := cashSweepTestInput(map[string]float64{"USD": 1000})
 	in.Holdings, in.Unclassified = holdings, blocked
 	policy := cashSweepTestPolicy(rpc.CashSweepModeActive, 1e9)
-	plan := cashSweepPlanFor(policy, in, now)
+	plan := cashplan.PlanFor(policy, in, now)
 	cp := cashSweepCurrencyOf(t, plan, "USD")
-	if cp.side != rpc.CashSweepSideRedeem {
+	if cp.Side != rpc.CashSweepSideRedeem {
 		t.Fatalf("no redemption: %+v", cp)
 	}
-	cashSweepResolveRedemption(context.Background(), src, &cp, now)
-	if len(cp.blockers) != 0 {
-		t.Fatalf("redemption blocked: %+v", cp.blockers)
+	cp = resolveSweep(src, policy.Cash.Sweep, cp, now)
+	if len(cp.Blockers) != 0 {
+		t.Fatalf("redemption blocked: %+v", cp.Blockers)
 	}
 	row := cashSweepRow(policy, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, now, plan, cp)
 	if row.CashSweep.MaturityDate != pos.Bonds[0].Maturity || row.CashSweep.CUSIP != synthCUSIP35 || row.CashSweep.MaturitySource != rpc.CashSweepMaturitySourceTreasuryDirect {
@@ -56,7 +57,7 @@ func TestCashSweepHeldPublicMaturityFlowsThroughLadderAndRedemption(t *testing.T
 	if terms.Maturity != row.CashSweep.MaturityDate || terms.CUSIP != synthCUSIP35 {
 		t.Fatalf("preview lost binding: %+v", terms)
 	}
-	if err := cashSweepCheckReviewedMaturity(src, []ibkrlib.BondContractDetails{line}, line, *terms, now); err != nil {
+	if err := cashplan.CheckReviewedMaturity(src, []ibkrlib.BondContractDetails{line}, line, *terms, now); err != nil {
 		t.Fatal(err)
 	}
 	revision := func(p rpc.TradeProposal) string {
@@ -77,59 +78,5 @@ func TestCashSweepHeldPublicMaturityFlowsThroughLadderAndRedemption(t *testing.T
 	changed.CashSweep.CUSIP = synthCUSIP60
 	if revision(changed) == before {
 		t.Fatal("changed held identity reused approval")
-	}
-}
-
-func TestCashSweepHeldMaturityRefusesUnboundEvidence(t *testing.T) {
-	now := cashSweepTestNow()
-	for name, change := range map[string]func(*fakeBillSource, *[]ibkrlib.BondContractDetails){
-		"no public match": func(s *fakeBillSource, _ *[]ibkrlib.BondContractDetails) { s.bills = nil },
-		"stale": func(s *fakeBillSource, _ *[]ibkrlib.BondContractDetails) {
-			s.at = now.Add(-bondsource.ReceiptMaxAge - time.Second)
-		},
-		"future": func(s *fakeBillSource, _ *[]ibkrlib.BondContractDetails) { s.at = now.Add(time.Second) },
-		"not issued": func(s *fakeBillSource, _ *[]ibkrlib.BondContractDetails) {
-			s.bills[1].IssueDate = bondline.Day(now).AddDate(0, 0, 1).Format(time.DateOnly)
-		},
-		"conflicting public date": func(s *fakeBillSource, _ *[]ibkrlib.BondContractDetails) {
-			b := s.bills[1]
-			b.MaturityDate = bondline.Day(now).AddDate(0, 0, 36).Format(time.DateOnly)
-			s.bills = append(s.bills, b)
-		},
-		"malformed broker": func(_ *fakeBillSource, l *[]ibkrlib.BondContractDetails) { (*l)[0].Maturity = "2026-02-30" },
-		"coupon":           func(_ *fakeBillSource, l *[]ibkrlib.BondContractDetails) { (*l)[0].Coupon = 1 },
-		"wrong sec type":   func(_ *fakeBillSource, l *[]ibkrlib.BondContractDetails) { (*l)[0].SecType = "BOND" },
-		"wrong currency":   func(_ *fakeBillSource, l *[]ibkrlib.BondContractDetails) { (*l)[0].Currency = "EUR" },
-		"sibling maturity": func(_ *fakeBillSource, l *[]ibkrlib.BondContractDetails) {
-			b := (*l)[0]
-			b.Maturity = "20261106"
-			*l = append(*l, b)
-		},
-		"sibling currency": func(_ *fakeBillSource, l *[]ibkrlib.BondContractDetails) {
-			b := (*l)[0]
-			b.Currency = "EUR"
-			*l = append(*l, b)
-		},
-		"identifier channel": func(_ *fakeBillSource, l *[]ibkrlib.BondContractDetails) { (*l)[0].SecIDs["CUSIP"] = synthCUSIP60 },
-	} {
-		t.Run(name, func(t *testing.T) {
-			src := usBillSource(now)
-			line := bondline.LineForTest(8401, synthCUSIP35, "USD", bondline.Day(now).AddDate(0, 0, 35))
-			line.Maturity = ""
-			lines := []ibkrlib.BondContractDetails{line}
-			change(src, &lines)
-			if date, _, _, err := cashSweepHeldMaturity(src, lines, lines[0], now); err == nil {
-				t.Fatalf("unbound date admitted: %s", date)
-			}
-		})
-	}
-}
-
-func TestCashSweepNativeHeldMaturityRejectsIdentifierPrecedence(t *testing.T) {
-	now := cashSweepTestNow()
-	line := bondline.LineForTest(8401, synthCUSIP35, "USD", bondline.Day(now).AddDate(0, 0, 35))
-	line.SecIDs[ibkrlib.BondIdentifierCUSIP] = synthCUSIP60
-	if _, _, _, err := cashSweepHeldMaturity(nil, []ibkrlib.BondContractDetails{line}, line, now); err == nil {
-		t.Fatal("native maturity hid conflicting issuer identity")
 	}
 }

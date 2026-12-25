@@ -15,31 +15,11 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 )
-
-// flexCashBaseline is historical broker statement evidence, not proof of
-// intraday cash or absence of unsettled debits. Mode is bound to the caller's
-// concrete current broker scope; Flex does not assert a paper/live mode.
-type flexCashBaseline struct {
-	QueryFingerprint, ReportFingerprint string
-	Scope                               stateio.BrokerScope
-	FromDate, ToDate, ReportDate        time.Time
-	// GeneratedAt retains the parser's timezone-less generation ordering label.
-	// It must never be used as an actual UTC event cutoff.
-	GeneratedAt time.Time
-	// AcceptedAt is the latest local inventory acceptance, refreshed on ingestion.
-	// It is neither the original network receipt nor broker generation time.
-	AcceptedAt time.Time
-	// ActivityFrom deliberately includes the complete reporting day. No exact
-	// statement cutoff is documented, so even same-day buys may be overreserved.
-	ActivityFrom time.Time
-	Currencies   map[string]flexCashBaselineCurrency
-}
-
-type flexCashBaselineCurrency struct{ EndingCash, EndingSettledCash *float64 }
 
 type flexCashSourceStatement struct {
 	Statement  flexstmt.Statement
@@ -52,8 +32,10 @@ const flexCashReportOwnerAction = "enable Cash Report with currency, fromDate, t
 // flexSettledCashBaseline reads only bytes already accepted in the current
 // query-scoped SQLite inventory. New, changed or missing files invalidate the
 // read until ordinary reporting ingestion accepts a complete snapshot.
-func (s *Server) flexSettledCashBaseline(scope stateio.BrokerScope, now time.Time) (flexCashBaseline, error) {
-	fail := func(reason string) (flexCashBaseline, error) { return flexCashBaseline{}, fmt.Errorf("%s", reason) }
+func (s *Server) flexSettledCashBaseline(scope stateio.BrokerScope, now time.Time) (cashplan.FlexBaseline, error) {
+	fail := func(reason string) (cashplan.FlexBaseline, error) {
+		return cashplan.FlexBaseline{}, fmt.Errorf("%s", reason)
+	}
 	if s == nil || s.cfg == nil || s.coreStore == nil || !s.cfg.Flex.Enabled || !brokerScopeConcrete(scope) || !sameBrokerScope(scope, s.currentBrokerStateScope()) {
 		return fail("Flex cash baseline requires a concrete current broker scope and accepted reporting authority")
 	}
@@ -90,7 +72,7 @@ func (s *Server) flexSettledCashBaseline(scope stateio.BrokerScope, now time.Tim
 	}
 	baseline, err := selectFlexCashBaseline(selection.ActiveQueryFingerprint, scope, statements, now)
 	if err != nil {
-		return flexCashBaseline{}, err
+		return cashplan.FlexBaseline{}, err
 	}
 	// Scope, query rotation and accepted inventory can change while local files
 	// are read. Recheck all three before returning any historical cash values.
@@ -100,8 +82,10 @@ func (s *Server) flexSettledCashBaseline(scope stateio.BrokerScope, now time.Tim
 	return baseline, nil
 }
 
-func selectFlexCashBaseline(query string, scope stateio.BrokerScope, statements []flexCashSourceStatement, now time.Time) (flexCashBaseline, error) {
-	fail := func(reason string) (flexCashBaseline, error) { return flexCashBaseline{}, fmt.Errorf("%s", reason) }
+func selectFlexCashBaseline(query string, scope stateio.BrokerScope, statements []flexCashSourceStatement, now time.Time) (cashplan.FlexBaseline, error) {
+	fail := func(reason string) (cashplan.FlexBaseline, error) {
+		return cashplan.FlexBaseline{}, fmt.Errorf("%s", reason)
+	}
 	if !flexstatements.ValidQueryFingerprint(query) || !brokerScopeConcrete(scope) || now.IsZero() {
 		return fail("Flex cash baseline identity is unavailable")
 	}
@@ -119,9 +103,9 @@ func selectFlexCashBaseline(query string, scope stateio.BrokerScope, statements 
 	}
 	type semanticBaseline struct {
 		From, To, Report time.Time
-		Currencies       map[string]flexCashBaselineCurrency
+		Currencies       map[string]cashplan.FlexBaselineCurrency
 	}
-	var selected flexCashBaseline
+	var selected cashplan.FlexBaseline
 	var canonical []byte
 	digests := []string{}
 	for _, item := range statements {
@@ -152,7 +136,7 @@ func selectFlexCashBaseline(query string, scope stateio.BrokerScope, statements 
 		if st.CashBalanceError != "" || len(st.CashBalances) == 0 {
 			return fail("Flex settled cash is unavailable: " + flexCashReportOwnerAction)
 		}
-		currencies := map[string]flexCashBaselineCurrency{}
+		currencies := map[string]cashplan.FlexBaselineCurrency{}
 		for _, row := range st.CashBalances {
 			if len(row.Currency) != 3 || strings.IndexFunc(row.Currency, func(c rune) bool { return c < 'A' || c > 'Z' }) >= 0 {
 				return fail("Flex cash baseline requires exact native currency rows")
@@ -163,7 +147,7 @@ func selectFlexCashBaseline(query string, scope stateio.BrokerScope, statements 
 			if _, duplicate := currencies[row.Currency]; duplicate {
 				return fail("Flex cash baseline contains duplicate currency rows")
 			}
-			currencies[row.Currency] = flexCashBaselineCurrency{EndingCash: new(*row.EndingCash), EndingSettledCash: new(*row.EndingSettledCash)}
+			currencies[row.Currency] = cashplan.FlexBaselineCurrency{EndingCash: new(*row.EndingCash), EndingSettledCash: new(*row.EndingSettledCash)}
 		}
 		raw, err := json.Marshal(semanticBaseline{From: st.FromDate, To: st.ToDate, Report: st.ToDate, Currencies: currencies})
 		if err != nil {
@@ -175,7 +159,7 @@ func selectFlexCashBaseline(query string, scope stateio.BrokerScope, statements 
 		canonical = raw
 		digests = append(digests, hex.EncodeToString(item.Digest[:]))
 		if selected.Currencies == nil || item.AcceptedAt.After(selected.AcceptedAt) {
-			selected = flexCashBaseline{QueryFingerprint: query, Scope: scope, FromDate: st.FromDate, ToDate: st.ToDate, ReportDate: st.ToDate, GeneratedAt: st.WhenGenerated, AcceptedAt: item.AcceptedAt, Currencies: currencies,
+			selected = cashplan.FlexBaseline{QueryFingerprint: query, Scope: scope, FromDate: st.FromDate, ToDate: st.ToDate, ReportDate: st.ToDate, GeneratedAt: st.WhenGenerated, AcceptedAt: item.AcceptedAt, Currencies: currencies,
 				ActivityFrom: time.Date(st.ToDate.Year(), st.ToDate.Month(), st.ToDate.Day(), 0, 0, 0, 0, flexstatements.ReportingLocation())}
 		}
 	}

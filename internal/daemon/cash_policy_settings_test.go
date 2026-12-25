@@ -18,7 +18,9 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/leveling"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -78,18 +80,18 @@ var cashPolicyTestNow = time.Date(2026, 10, 6, 12, 5, 0, 0, time.UTC)
 func cashPolicyTestBook() cashPolicyBook {
 	return cashPolicyBook{at: cashPolicyTestNow, base: "EUR", nlv: 200000,
 		cash: map[string]float64{"EUR": 60000, "USD": -20000}, fx: map[string]float64{"EUR": 1, "USD": 0.8}, orderCap: 25000,
-		sweep: cashSweepInput{BaseCurrency: "EUR", Ledger: map[string]cashSweepLedgerRow{"EUR": {Observed: true, TradeDate: 60000, ExchangeRate: 1}, "USD": {Observed: true, TradeDate: -20000, ExchangeRate: 0.8}}},
-		rates: map[string]currencyLevelingRate{
+		sweep: cashplan.Input{BaseCurrency: "EUR", Ledger: map[string]cashplan.LedgerRow{"EUR": {Observed: true, TradeDate: 60000, ExchangeRate: 1}, "USD": {Observed: true, TradeDate: -20000, ExchangeRate: 0.8}}},
+		rates: map[string]leveling.Rate{
 			"EUR": {Cash: new(0.014), CashThrough: "2026-10-03"},
 			"USD": {Loan: new(0.051), LoanThrough: "2026-10-03", Cash: new(0.033), CashThrough: "2026-09-12"},
 		},
 		ratesThrough: "2026-10-03",
 		// The broker's own tiers on Monday 5 Oct: USD borrowed at 5.1%, EUR
 		// cash earning nothing on the first 10,000 and 1.4% above it.
-		tiers: []cashInterestTierRow{
-			{Currency: "USD", Type: "IBKR Debit Interest", Tier: "1", ValueDate: time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC), Threshold: new(0.0), Principal: new(-20000.0), RatePct: new(5.1), Interest: new(-2.79), Side: cashInterestSideDebit, GeneratedAt: cashPolicyTestNow.Add(-6 * time.Hour)},
-			{Currency: "EUR", Type: "IBKR Credit Interest", Tier: "1", ValueDate: time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC), Threshold: new(0.0), Principal: new(10000.0), RatePct: new(0.0), Interest: new(0.0), Side: cashInterestSideCredit, GeneratedAt: cashPolicyTestNow.Add(-6 * time.Hour)},
-			{Currency: "EUR", Type: "IBKR Credit Interest", Tier: "2", ValueDate: time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC), Threshold: new(10000.0), Principal: new(50000.0), RatePct: new(1.4), Interest: new(1.92), Side: cashInterestSideCredit, GeneratedAt: cashPolicyTestNow.Add(-6 * time.Hour)},
+		tiers: []cashplan.InterestTierRow{
+			{Currency: "USD", Type: "IBKR Debit Interest", Tier: "1", ValueDate: time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC), Threshold: new(0.0), Principal: new(-20000.0), RatePct: new(5.1), Interest: new(-2.79), Side: "debit", GeneratedAt: cashPolicyTestNow.Add(-6 * time.Hour)},
+			{Currency: "EUR", Type: "IBKR Credit Interest", Tier: "1", ValueDate: time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC), Threshold: new(0.0), Principal: new(10000.0), RatePct: new(0.0), Interest: new(0.0), Side: "credit", GeneratedAt: cashPolicyTestNow.Add(-6 * time.Hour)},
+			{Currency: "EUR", Type: "IBKR Credit Interest", Tier: "2", ValueDate: time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC), Threshold: new(10000.0), Principal: new(50000.0), RatePct: new(1.4), Interest: new(1.92), Side: "credit", GeneratedAt: cashPolicyTestNow.Add(-6 * time.Hour)},
 		},
 		tiersSeen: true, tiersReadAt: cashPolicyTestNow.Add(-time.Hour),
 		check: &policyfiles.CheckBook{BaseCurrency: "EUR", NetLiquidation: 200000, AsOf: cashPolicyTestNow,
@@ -1042,7 +1044,7 @@ func TestCashPolicyFindingsReachTheOrderEntryOffRows(t *testing.T) {
 }
 
 // Settings review item 4: the no_buy_while_borrowed fact is the sweep's own
-// borrowing test (cashSweepBorrowingFor), not a copy of it: the lower of
+// borrowing test (cashplan.BorrowingFor), not a copy of it: the lower of
 // trade-date and settled cash counts, unknown cash holds, and the words say
 // what pauses the buys. The sentences for the rule switched off and for an
 // unknown ledger stay.
@@ -1054,26 +1056,26 @@ func TestCashPolicyBorrowedFactIsTheSweepsOwnTest(t *testing.T) {
 		want string
 	}{
 		{"nothing borrowed", cashPolicyTestFile, func(b *cashPolicyBook) {
-			b.sweep.Ledger["USD"] = cashSweepLedgerRow{Observed: true, TradeDate: 6000, ExchangeRate: 0.8}
+			b.sweep.Ledger["USD"] = cashplan.LedgerRow{Observed: true, TradeDate: 6000, ExchangeRate: 0.8}
 			b.cash["USD"] = 6000
 		}, "No currency is borrowed now."},
 		{"borrowed on trade-date cash", cashPolicyTestFile, nil, "Bill buys paused: USD is borrowed."},
 		{"borrowed on settled cash only", cashPolicyTestFile, func(b *cashPolicyBook) {
-			b.sweep.Ledger["USD"] = cashSweepLedgerRow{Observed: true, TradeDate: 500, Settled: new(-12000.0), ExchangeRate: 0.8}
+			b.sweep.Ledger["USD"] = cashplan.LedgerRow{Observed: true, TradeDate: 500, Settled: new(-12000.0), ExchangeRate: 0.8}
 			b.cash["USD"] = 500
 		}, "Bill buys paused: USD is borrowed on settled cash."},
 		{"cash unknown", cashPolicyTestFile, func(b *cashPolicyBook) {
-			b.sweep.Ledger["USD"] = cashSweepLedgerRow{Observed: true, TradeDate: 6000, ExchangeRate: 0.8}
+			b.sweep.Ledger["USD"] = cashplan.LedgerRow{Observed: true, TradeDate: 6000, ExchangeRate: 0.8}
 			b.cash["USD"] = 6000
-			b.sweep.Ledger["GBP"] = cashSweepLedgerRow{ExchangeRate: 1.15}
+			b.sweep.Ledger["GBP"] = cashplan.LedgerRow{ExchangeRate: 1.15}
 		}, "Bill buys paused: GBP cash can't be read."},
 		// A currency holding a classified equivalent without a ledger row is
 		// unknown to the sweep (review finding 7): the fact lists the
 		// planner's currencies, holdings included, not the ledger's alone.
 		{"equivalents held in a currency without a ledger row", cashPolicyTestFile, func(b *cashPolicyBook) {
-			b.sweep.Ledger["USD"] = cashSweepLedgerRow{Observed: true, TradeDate: 6000, ExchangeRate: 0.8}
+			b.sweep.Ledger["USD"] = cashplan.LedgerRow{Observed: true, TradeDate: 6000, ExchangeRate: 0.8}
 			b.cash["USD"] = 6000
-			b.sweep.Holdings = map[string][]cashSweepHolding{"CAD": {cashSweepTestBill(801, "CAD", policyfiles.SweepCATBill, 40, 20)}}
+			b.sweep.Holdings = map[string][]cashplan.Holding{"CAD": {cashSweepTestBill(801, "CAD", policyfiles.SweepCATBill, 40, 20)}}
 		}, "Bill buys paused: CAD cash can't be read."},
 		{"rule off", strings.Replace(cashPolicyTestFile, "no_buy_while_borrowed = true", "no_buy_while_borrowed = false", 1), nil,
 			"USD is borrowed now; bill buys go ahead."},

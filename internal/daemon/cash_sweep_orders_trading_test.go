@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -41,8 +42,8 @@ func TestCashSweepPreAuthorisedBuySubmitsAfterTheWindowAndTheSession(t *testing.
 	// The rig starts at 04:45 in New York, before the bills' assumed session.
 	now := rig.now
 	policy := cashSweepTestPolicy(rpc.CashSweepModeActive, 1e9)
-	plan := cashSweepPlanFor(policy, cashSweepTestInput(map[string]float64{"USD": 60000}), now)
-	cashSweepResolveBills(context.Background(), usBillSource(now), policy.Cash.Sweep, &plan, now)
+	plan := cashplan.PlanFor(policy, cashSweepTestInput(map[string]float64{"USD": 60000}), now)
+	cashplan.ResolveBills(context.Background(), usBillSource(now), policy.Cash.Sweep, &plan, now)
 	row := cashSweepRow(policy, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, now, plan, cashSweepCurrencyOf(t, plan, "USD"))
 	if row.Contract.ConID != 7101 || row.Quantity != 55 || !row.AutomaticEligible() {
 		t.Fatalf("fixture row = %+v", row)

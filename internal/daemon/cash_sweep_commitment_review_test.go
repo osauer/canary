@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -32,63 +33,19 @@ func TestCashSweepCommitmentTotalCannotOverflowIntoRedemption(t *testing.T) {
 		{"mixed", []ibkrlib.OrderLifecycleEvent{order}, []queuedAuthRecord{queued}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := cashSweepCommitmentsFrom(tc.orders, tc.queued, scope)
+			got := cashplan.CommitmentsFrom(tc.orders, queuedBuys(tc.queued, scope), scope)
 			in := cashSweepTestInput(map[string]float64{"USD": 60000})
 			in.Commitments = got
-			in.Holdings["USD"] = []cashSweepHolding{cashSweepTestBill(801, "USD", "us_tbill", 10, 60)}
-			plan := cashSweepPlanFor(cashSweepTestPolicy(rpc.CashSweepModeActive, 1e9), in, cashSweepTestNow())
-			if cp := cashSweepCurrencyOf(t, plan, "USD"); cp.status.State != rpc.CashSweepStateSettlementUnknown || cp.side != "" {
+			in.Holdings["USD"] = []cashplan.Holding{cashSweepTestBill(801, "USD", "us_tbill", 10, 60)}
+			plan := cashplan.PlanFor(cashSweepTestPolicy(rpc.CashSweepModeActive, 1e9), in, cashSweepTestNow())
+			if cp := cashSweepCurrencyOf(t, plan, "USD"); cp.Status.State != rpc.CashSweepStateSettlementUnknown || cp.Side != "" {
 				t.Fatalf("overflowing commitments manufactured a redemption: %+v", cp)
 			}
 			if got.Unknown["USD"] == "" || math.IsInf(got.ByCurrency["USD"], 0) {
 				t.Fatalf("nonfinite total was recorded as known: %+v", got)
 			}
-			if _, err := json.Marshal(plan.status); err != nil {
+			if _, err := json.Marshal(plan.Status); err != nil {
 				t.Fatalf("unknown commitment corrupted status diagnostics: %v", err)
-			}
-		})
-	}
-}
-
-// A buy stop can gap beyond its trigger; a trailing limit can ratchet its
-// limit. Neither current trigger nor stale limit fields may certify cash
-// available for a sweep.
-func TestCashSweepWorkingBuysRequireAFixedFiniteLimit(t *testing.T) {
-	scope := stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}
-	for _, tc := range []struct {
-		name, orderType  string
-		price, remaining float64
-		bounded          bool
-	}{
-		{"fixed limit", "LMT", 10, 100, true},
-		{"fixed stop limit", "STP LMT", 10, 100, true},
-		{"market with stale limit", "MKT", 10, 100, false},
-		{"stop market with trigger", "STP", 0, 100, false},
-		{"trailing market with trigger", "TRAIL", 0, 100, false},
-		{"trailing limit can move", "TRAIL LIMIT", 10, 100, false},
-		{"missing order type", "", 10, 100, false},
-		{"nonfinite limit", "LMT", math.Inf(1), 100, false},
-		{"nonfinite quantity", "LMT", 10, math.NaN(), false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			order := ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, Status: "Submitted", Account: scope.Account,
-				Action: rpc.OrderActionBuy, SecType: "STK", Currency: "USD", OrderType: tc.orderType,
-				TotalQuantity: 100, Remaining: tc.remaining, LimitPrice: tc.price, AuxPrice: 10, TrailStopPrice: 10}
-			got := cashSweepCommitmentsFrom([]ibkrlib.OrderLifecycleEvent{order}, nil, scope)
-			if tc.bounded {
-				if !strings.Contains(got.Unknown["USD"], "commission") || got.Unknown[""] == "" || got.ByCurrency["USD"] != 1000 {
-					t.Fatalf("fixed limit commitment = %+v", got)
-				}
-				return
-			}
-			if got.Unknown["USD"] == "" || got.ByCurrency["USD"] != 0 {
-				t.Fatalf("unbounded buy counted as available cash: %+v", got)
-			}
-			in := cashSweepTestInput(map[string]float64{"USD": 60000})
-			in.Commitments = got
-			plan := cashSweepPlanFor(cashSweepTestPolicy(rpc.CashSweepModeActive, 1e9), in, cashSweepTestNow())
-			if cp := cashSweepCurrencyOf(t, plan, "USD"); cp.status.State != rpc.CashSweepStateSettlementUnknown || cp.side != "" {
-				t.Fatalf("sweep planned with an unbounded buy: %+v", cp)
 			}
 		})
 	}
@@ -114,14 +71,14 @@ func TestCashSweepJournalEstimateCannotCertifySettledCash(t *testing.T) {
 			in := cashSweepTestInput(map[string]float64{"USD": 60000})
 			in.Settlement = estimate
 			policy := cashSweepTestPolicy(rpc.CashSweepModeActive, 1e9)
-			if cp := cashSweepCurrencyOf(t, cashSweepPlanFor(policy, in, now), "USD"); cp.side != "" || cp.status.State != rpc.CashSweepStateSettlementUnknown {
+			if cp := cashSweepCurrencyOf(t, cashplan.PlanFor(policy, in, now), "USD"); cp.Side != "" || cp.Status.State != rpc.CashSweepStateSettlementUnknown {
 				t.Fatalf("unverified cash produced a sweep: %+v", cp)
 			}
 			row := in.Ledger["USD"]
 			settled := 60000.0
 			row.Settled = &settled
 			in.Ledger["USD"] = row
-			if cp := cashSweepCurrencyOf(t, cashSweepPlanFor(policy, in, now), "USD"); cp.side != rpc.CashSweepSideInvest || cp.status.SettledCashSource != rpc.CashSweepSettledSourceBroker {
+			if cp := cashSweepCurrencyOf(t, cashplan.PlanFor(policy, in, now), "USD"); cp.Side != rpc.CashSweepSideInvest || cp.Status.SettledCashSource != rpc.CashSweepSettledSourceBroker {
 				t.Fatalf("broker settled cash was not admitted: %+v", cp)
 			}
 		})

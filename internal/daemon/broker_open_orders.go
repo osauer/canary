@@ -106,7 +106,7 @@ func (w brokerWorkingOrder) Origin() string {
 func brokerWorkingOrders(snapshot ibkrlib.OpenOrderSnapshot, views []rpc.OrderView, scope stateio.BrokerScope) []brokerWorkingOrder {
 	var out []brokerWorkingOrder
 	for _, order := range snapshot.Orders {
-		if !brokerOrderWorking(order) {
+		if !orderbook.BrokerOrderWorking(order) {
 			continue
 		}
 		if account := strings.TrimSpace(order.Account); account != "" && !strings.EqualFold(account, strings.TrimSpace(scope.Account)) {
@@ -114,7 +114,7 @@ func brokerWorkingOrders(snapshot ibkrlib.OpenOrderSnapshot, views []rpc.OrderVi
 		}
 		row := brokerWorkingOrder{Order: order}
 		for i := range views {
-			if orderViewMatchesBrokerScope(views[i], scope) && openOrderSnapshotEventMatches(order, views[i]) {
+			if orderViewMatchesBrokerScope(views[i], scope) && orderbook.BrokerOrderMatchesView(order, views[i]) {
 				row.Journal = &views[i]
 				break
 			}
@@ -122,21 +122,6 @@ func brokerWorkingOrders(snapshot ibkrlib.OpenOrderSnapshot, views []rpc.OrderVi
 		out = append(out, row)
 	}
 	return out
-}
-
-// brokerOrderWorking reports whether an open-order snapshot entry is still
-// working at the broker. Unknown broker state counts as working: the
-// callers use it to prove an absence, so doubt never reads as settled.
-// Retained deactivated orders also block competing orders: they may be resumed
-// externally. They do not count as executing protection.
-func brokerOrderWorking(order ibkrlib.OrderLifecycleEvent) bool {
-	if order.Type != ibkrlib.OrderLifecycleEventOpenOrder || order.WhatIf {
-		return false
-	}
-	if order.Remaining <= 0 && order.TotalQuantity > 0 && order.TotalQuantity-order.Filled <= 1e-9 {
-		return false
-	}
-	return !orderbook.OrderLifecycleStatusIsTerminal(orderbook.MapBrokerOrderLifecycleWithDeactivation(order.Status, order.Filled, order.Remaining, order.Deactivated))
 }
 
 // untrackedBrokerOrders lists the orders working at the broker in scope that

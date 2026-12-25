@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package cashplan
 
 import (
 	"fmt"
@@ -15,11 +15,11 @@ import (
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
-// cashSweepHeldMaturity binds public dates only to an exact held USD Treasury
+// HeldMaturity binds public dates only to an exact held USD Treasury
 // BILL. Every sibling frame must agree; a malformed or contradictory broker
 // date never becomes an omitted date. Other currencies require broker dates.
-func cashSweepHeldMaturity(src cashSweepBillSource, lines []ibkrlib.BondContractDetails, line ibkrlib.BondContractDetails, now time.Time) (string, string, time.Time, error) {
-	if !cashSweepBondIdentifierChannelsAgree(line) {
+func HeldMaturity(src BillSource, lines []ibkrlib.BondContractDetails, line ibkrlib.BondContractDetails, now time.Time) (string, string, time.Time, error) {
+	if !identifierChannelsAgree(line) {
 		return "", "", time.Time{}, fmt.Errorf("the held bill's broker identifier channels contradict each other")
 	}
 	maturity, hasDate := line.MaturityDate()
@@ -27,12 +27,12 @@ func cashSweepHeldMaturity(src cashSweepBillSource, lines []ibkrlib.BondContract
 		return "", "", time.Time{}, fmt.Errorf("the held bill's broker maturity is malformed")
 	}
 	source, at := rpc.CashSweepMaturitySourceBroker, time.Time{}
-	var candidate cashSweepBillCandidate
+	var candidate BillCandidate
 	if !hasDate {
 		if src == nil || bondline.InstrumentOf(line) != policyfiles.SweepUSTBill || line.SecType != ibkrlib.SecTypeBill || normCcy(line.Currency) != "USD" {
 			return "", "", at, fmt.Errorf("the held bill has no broker maturity or supported public source")
 		}
-		bills, fetchedAt, reason := src.usBills(now)
+		bills, fetchedAt, reason := src.USBills(now)
 		if reason != "" || fetchedAt.IsZero() || fetchedAt.After(now) || now.Sub(fetchedAt) > bondsource.ReceiptMaxAge {
 			return "", "", at, fmt.Errorf("the held bill needs a current dated TreasuryDirect list")
 		}
@@ -52,22 +52,22 @@ func cashSweepHeldMaturity(src cashSweepBillSource, lines []ibkrlib.BondContract
 			return "", "", at, fmt.Errorf("the held CUSIP is absent from TreasuryDirect's issued bill list")
 		}
 		at = fetchedAt.UTC()
-		candidate = cashSweepBillCandidate{id: line.CUSIP(), instrument: policyfiles.SweepUSTBill,
-			source: rpc.CashSweepBillSourceTreasuryDirect, maturity: maturity, publicFetchedAt: at}
+		candidate = BillCandidate{ID: line.CUSIP(), instrument: policyfiles.SweepUSTBill,
+			source: rpc.CashSweepBillSourceTreasuryDirect, Maturity: maturity, PublicFetchedAt: at}
 		source = rpc.CashSweepMaturitySourceTreasuryDirect
 	}
 	for _, sibling := range lines {
 		if sibling.ConID != line.ConID {
 			continue
 		}
-		if !cashSweepBondIdentifierChannelsAgree(sibling) {
+		if !identifierChannelsAgree(sibling) {
 			return "", "", at, fmt.Errorf("the held contract's broker identifier channels contradict each other")
 		}
 		if normCcy(sibling.Currency) != normCcy(line.Currency) || !strings.EqualFold(sibling.SecType, line.SecType) || sibling.CUSIP() != line.CUSIP() || sibling.ISIN() != line.ISIN() || sibling.Coupon != line.Coupon {
 			return "", "", at, fmt.Errorf("the held contract's identity frames contradict each other")
 		}
 		if !hasDate {
-			matchedSource, err := cashSweepUSBillMaturity(candidate, sibling, now)
+			matchedSource, err := usBillMaturity(candidate, sibling, now)
 			if err != nil {
 				return "", "", at, err
 			}
@@ -84,17 +84,17 @@ func cashSweepHeldMaturity(src cashSweepBillSource, lines []ibkrlib.BondContract
 	return maturity.Format(time.DateOnly), source, at, nil
 }
 
-// cashSweepCheckReviewedMaturity rechecks semantic identity against fresh
+// CheckReviewedMaturity rechecks semantic identity against fresh
 // preview-session frames. A missing date needs the same public provenance;
 // broker dates must match the review exactly. Receipt-time refresh is harmless.
-func cashSweepCheckReviewedMaturity(src cashSweepBillSource, lines []ibkrlib.BondContractDetails, line ibkrlib.BondContractDetails, terms rpc.OrderBondTerms, now time.Time) error {
+func CheckReviewedMaturity(src BillSource, lines []ibkrlib.BondContractDetails, line ibkrlib.BondContractDetails, terms rpc.OrderBondTerms, now time.Time) error {
 	if terms.Maturity == "" {
 		return nil
 	}
 	if terms.CUSIP != "" && terms.CUSIP != line.CUSIP() || terms.ISIN != "" && terms.ISIN != line.ISIN() {
 		return fmt.Errorf("the bill's identifier changed after proposal review")
 	}
-	date, _, _, err := cashSweepHeldMaturity(src, lines, line, now)
+	date, _, _, err := HeldMaturity(src, lines, line, now)
 	if err != nil {
 		return err
 	}
@@ -105,7 +105,7 @@ func cashSweepCheckReviewedMaturity(src cashSweepBillSource, lines []ibkrlib.Bon
 }
 
 // Identifier selection precedence cannot erase another valid issuer identity.
-func cashSweepBondIdentifierChannelsAgree(line ibkrlib.BondContractDetails) bool {
+func identifierChannelsAgree(line ibkrlib.BondContractDetails) bool {
 	if cusip, isin := line.CUSIP(), line.ISIN(); bondline.IsUSTreasuryBillCUSIP(cusip) && isin != "" && (!strings.HasPrefix(isin, "US") || isin[2:11] != cusip) {
 		return false
 	}

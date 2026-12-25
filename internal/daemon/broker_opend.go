@@ -14,6 +14,7 @@ import (
 	"github.com/osauer/canary/v5/internal/broker"
 	brokerOpenD "github.com/osauer/canary/v5/internal/broker/opend"
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/discover"
@@ -298,7 +299,7 @@ func (s *Server) opendAccountSummary(ctx context.Context) (*rpc.AccountResult, a
 	assign(&res.RealizedPnL, raw.RealizedPnL)
 	if res.BaseCurrency != "" {
 		res.CurrencyExposure = buildCurrencyExposure(raw.CurrencyLedger, res.BaseCurrency)
-		annotateLedgerCash(res, raw.CurrencyLedger, raw.Raw)
+		cashplan.AnnotateLedgerCash(res, raw.CurrencyLedger, raw.Raw)
 	}
 	res.Authority = accountResultDataAuthority(scope, raw, snapshot.provenance, res)
 	current := s.opendBroker.opend.Current(binding) && sameBrokerScope(scope, s.currentBrokerStateScope())
@@ -415,7 +416,7 @@ func (s *Server) opendPositions(ctx context.Context, p rpc.PositionsListParams, 
 	holdings.AddFXSensitivity(res.Portfolio, ledger, baseCcy)
 	completedAt := time.Now().UTC()
 	res.Authority = positionsResultDataAuthority(expectedScope, health, completedAt)
-	res.Authority.PortfolioComplete = wantSym == "" && strings.TrimSpace(p.Type) == "" && len(res.NotServed) == 0 && currentPortfolioAuthority(res.Authority)
+	res.Authority.PortfolioComplete = wantSym == "" && strings.TrimSpace(p.Type) == "" && len(res.NotServed) == 0 && stateio.AccountDataCurrent(res.Authority)
 	authorityScope := expectedScope
 	if !s.opendBroker.opend.Current(binding) || !sameBrokerScope(expectedScope, s.currentBrokerStateScope()) {
 		authorityScope = stateio.BrokerScope{}

@@ -54,7 +54,7 @@ func (s *Server) loadFinancingStatements(ctx context.Context, scope stateio.Brok
 }
 
 func (s *Server) attachLendingAnnotations(ctx context.Context, positions *rpc.PositionsResult, scope stateio.BrokerScope) {
-	if s.cfg == nil || !s.cfg.Flex.Enabled || !currentPortfolioAuthority(positions.Authority) {
+	if s.cfg == nil || !s.cfg.Flex.Enabled || !stateio.AccountDataCurrent(positions.Authority) {
 		return
 	}
 	statements, err := s.loadFinancingStatements(ctx, scope)

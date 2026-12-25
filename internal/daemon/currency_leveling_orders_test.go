@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
+	"github.com/osauer/canary/v5/internal/daemon/leveling"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -28,22 +30,22 @@ func levelingRow(t *testing.T) rpc.TradeProposal {
 }
 
 // levelingRows are a loan's conversion rows on resolved contracts.
-func levelingRows(t *testing.T, in currencyLevelingInput, loan string) []rpc.TradeProposal {
+func levelingRows(t *testing.T, in leveling.Input, loan string) []rpc.TradeProposal {
 	t.Helper()
 	p := levelingPolicy()
-	plan := currencyLevelingPlanFor(p, in)
+	plan := leveling.PlanFor(p, in)
 	b := levelingBundleFor(plan, loan)
 	if b == nil {
-		t.Fatalf("no %s bundle: %+v", loan, plan.status.Currencies)
+		t.Fatalf("no %s bundle: %+v", loan, plan.Status.Currencies)
 	}
 	resolved := levelingResolved(*b)
 	id := currencyLevelingBundleID(resolved)
 	var rows []rpc.TradeProposal
-	for _, leg := range resolved.legs {
-		leg.block.BundleID = id
+	for _, leg := range resolved.Legs {
+		leg.Block.BundleID = id
 		row := currencyLevelingRow(policyfiles.Protection{Cash: policyfiles.CashManagement{Leveling: p}}, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{},
-			time.Date(2026, 10, 5, 14, 0, 0, 0, time.UTC), plan.status, resolved, leg)
-		row.Revision = "rev-level-" + leg.block.FundingCurrency
+			time.Date(2026, 10, 5, 14, 0, 0, 0, time.UTC), plan.Status, resolved, leg)
+		row.Revision = "rev-level-" + leg.Block.FundingCurrency
 		rows = append(rows, row)
 	}
 	return rows
@@ -404,73 +406,11 @@ func TestCurrencyLevelingIsNeverPreAuthorised(t *testing.T) {
 func TestCashSweepHoldsWhileAConversionWorks(t *testing.T) {
 	scope := stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}
 	for _, action := range []string{"BUY", "SELL"} {
-		got := cashSweepCommitmentsFrom([]ibkrlib.OrderLifecycleEvent{{Type: ibkrlib.OrderLifecycleEventOpenOrder, SecType: "CASH", Symbol: "EUR", Currency: "USD",
+		got := cashplan.CommitmentsFrom([]ibkrlib.OrderLifecycleEvent{{Type: ibkrlib.OrderLifecycleEventOpenOrder, SecType: "CASH", Symbol: "EUR", Currency: "USD",
 			Action: action, OrderType: "LMT", LimitPrice: 1.17, TotalQuantity: 1000, Remaining: 1000, Status: "Submitted", Account: scope.Account}}, nil, scope)
 		if got.Unknown[""] == "" {
 			t.Fatalf("%s conversion: commitments = %+v, want every currency unknown", action, got)
 		}
-	}
-}
-
-func TestCurrencyLevelingCommitmentsAndWorkingOrders(t *testing.T) {
-	scope := stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}
-	working := func(o ibkrlib.OrderLifecycleEvent) ibkrlib.OrderLifecycleEvent {
-		o.Type, o.Status, o.Account = ibkrlib.OrderLifecycleEventOpenOrder, "Submitted", nonEmptyString(o.Account, scope.Account)
-		return o
-	}
-	orders := []ibkrlib.OrderLifecycleEvent{
-		working(ibkrlib.OrderLifecycleEvent{SecType: "BILL", Currency: "EUR", Action: "BUY", OrderType: "LMT", LimitPrice: 99.5, TotalQuantity: 10000, Remaining: 10000, Multiplier: 0}),
-		working(ibkrlib.OrderLifecycleEvent{SecType: "STK", Currency: "USD", Action: "BUY", OrderType: "MKT", TotalQuantity: 10, Remaining: 10}),
-		working(ibkrlib.OrderLifecycleEvent{SecType: "CASH", Symbol: "GBP", Currency: "USD", Action: "SELL", OrderType: "LMT", LimitPrice: 1.3, TotalQuantity: 1000, Remaining: 1000}),
-		working(ibkrlib.OrderLifecycleEvent{SecType: "CASH", Symbol: "EUR", Currency: "CHF", Action: "BUY", TotalQuantity: 1000, Remaining: 1000, Account: "U9999999"}),
-	}
-	committed, unknown := currencyLevelingCommitted(orders, nil, scope)
-	if committed["EUR"] != 0 || unknown["EUR"] == "" || unknown["USD"] == "" || committed["GBP"] != 0 || unknown["GBP"] != "" {
-		t.Fatalf("committed %+v unknown %+v", committed, unknown)
-	}
-	w := currencyLevelingWorkingFrom(orders, scope)
-	if !w["GBP"] || !w["USD"] || w["CHF"] || w["EUR"] {
-		t.Fatalf("working = %+v", w)
-	}
-	// The planner leaves what working buys hold in the funding currency, and
-	// the cushion it keeps.
-	in := levelingInput(-20000, 60000)
-	in.Committed = map[string]float64{"EUR": 48000}
-	b := levelingBundleFor(currencyLevelingPlanFor(levelingPolicy(), in), "USD")
-	if b == nil || !b.legs[0].block.FundingShort || b.legs[0].block.Spent > 11750 || b.legs[0].block.FundingCommitted != 48000 || b.legs[0].block.Allotment > 11750+1e-6 {
-		t.Fatalf("plan beside a working bill buy = %+v", b)
-	}
-	in.CommittedUnknown = map[string]string{"EUR": "a working buy in EUR has no price bound"}
-	if b := levelingBundleFor(currencyLevelingPlanFor(levelingPolicy(), in), "USD"); b != nil {
-		t.Fatalf("plan with unknown EUR commitments = %v", levelingLegs(b))
-	}
-}
-
-// An ordinary rate move keeps the quantity, so the row, its revision and a
-// review in progress stay put.
-func TestCurrencyLevelingQuantityIsStableAcrossRateMoves(t *testing.T) {
-	quantity := func(in currencyLevelingInput) int {
-		t.Helper()
-		b := levelingBundleFor(currencyLevelingPlanFor(levelingPolicy(), in), "USD")
-		if b == nil {
-			t.Fatal("no USD bundle")
-		}
-		return b.legs[0].quantity
-	}
-	first := quantity(levelingInput(-20000, 60000))
-	key := currencyLevelingIdentity("USD", "EUR.USD", rpc.OrderActionSell)
-	moved := levelingInput(-20000, 60000)
-	moved.Ledger["USD"] = cashSweepLedgerRow{Observed: true, TradeDate: -20000, ExchangeRate: 1 / 1.1730}
-	moved.Previous = map[string]int{key: first}
-	if second := quantity(moved); second != first {
-		t.Fatalf("quantity moved from %d to %d on a 30-pip move", first, second)
-	}
-	// A move that takes the old quantity out of the safe band re-plans.
-	far := levelingInput(-20000, 60000)
-	far.Ledger["USD"] = cashSweepLedgerRow{Observed: true, TradeDate: -20000, ExchangeRate: 1 / 1.2000}
-	far.Previous = map[string]int{key: first}
-	if third := quantity(far); third == first {
-		t.Fatalf("quantity %d kept although it leaves the band at 1.20", third)
 	}
 }
 
@@ -501,7 +441,7 @@ func TestCurrencyLevelingEngineRowsCountsAndClone(t *testing.T) {
 		c.ConID, c.MinTick = 12087792, 0.00005
 		return c, resolveErr
 	}
-	rates := func(time.Time) (map[string]currencyLevelingRate, string, string) {
+	rates := func(time.Time) (map[string]leveling.Rate, string, string) {
 		return levelingRates(), "2026-10-05", ""
 	}
 	engine := &proposalEngine{server: srv, now: func() time.Time { return now }, queued: &queuedAuthStore{}, levelingRatesForTest: rates}

@@ -1,8 +1,16 @@
 diff --git a/internal/daemon/reduce_portfolio.go b/internal/daemon/reduce_portfolio.go
-index 815b9c96..6d4c879c 100644
+index 16d92e3..9a2a606 100644
 --- a/internal/daemon/reduce_portfolio.go
 +++ b/internal/daemon/reduce_portfolio.go
-@@ -41,10 +41,9 @@
+@@ -13,7 +13,6 @@ import (
+ 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+ 	"github.com/osauer/canary/v5/internal/daemon/holdings"
+ 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+-	"github.com/osauer/canary/v5/internal/daemon/stateio"
+ 	"github.com/osauer/canary/v5/internal/rpc"
+ 	"github.com/osauer/canary/v5/internal/rpc/api"
+ )
+@@ -54,10 +53,9 @@ type reduceSweepCandidate struct {
  	beta   *float64
  }
  
@@ -10,12 +18,12 @@ index 815b9c96..6d4c879c 100644
 -// Any unmeasured holding makes the net direction unusable for a sweep.
 +// netPortfolioDollarDelta sums every non-stale position's base-currency
  func netPortfolioDollarDelta(pos *rpc.PositionsResult) (net float64, complete bool) {
--	if pos == nil || !currentPortfolioAuthority(pos.Authority) {
+-	if pos == nil || !stateio.AccountDataCurrent(pos.Authority) {
 +	if pos == nil {
  		return 0, false
  	}
  	baseCcy := ""
-@@ -57,7 +56,6 @@
+@@ -70,7 +68,6 @@ func netPortfolioDollarDelta(pos *rpc.PositionsResult) (net float64, complete bo
  			return // no market and no value: no exposure to measure
  		}
  		if row.Stale {
@@ -23,7 +31,7 @@ index 815b9c96..6d4c879c 100644
  			return
  		}
  		dd, ok := bookdelta.DollarDelta(row, isOption)
-@@ -70,12 +68,7 @@
+@@ -83,12 +80,7 @@ func netPortfolioDollarDelta(pos *rpc.PositionsResult) (net float64, complete bo
  			complete = false
  			return
  		}
@@ -37,7 +45,7 @@ index 815b9c96..6d4c879c 100644
  	}
  	for _, o := range pos.Options {
  		add(o, true)
-@@ -119,9 +112,6 @@
+@@ -125,9 +117,6 @@ func reduceSweepCandidates(pos, exposure *rpc.PositionsResult, percent int, cove
  		coverPos = coverOverride[0]
  	}
  	netDelta, netComplete = netPortfolioDollarDelta(exposure)

@@ -6,6 +6,7 @@ package daemon
 import (
 	"strings"
 
+	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	positionstrategy "github.com/osauer/canary/v5/internal/strategy"
 )
@@ -41,7 +42,7 @@ func strategyOpenGroup(positions *rpc.PositionsResult, p rpc.StrategyPreviewPara
 	if long.ConID == short.ConID {
 		return rpc.PositionStrategy{}, errBadRequest("a spread buys and sells two different options")
 	}
-	if positions == nil || !currentPortfolioAuthority(positions.Authority) {
+	if positions == nil || !stateio.AccountDataCurrent(positions.Authority) {
 		return rpc.PositionStrategy{}, errBadRequest("the positions read is not current; a spread is opened only on a book Canary can read")
 	}
 	for _, row := range positions.Options {

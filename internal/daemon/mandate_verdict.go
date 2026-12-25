@@ -17,6 +17,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
+	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
@@ -305,7 +306,7 @@ func (s *Server) evaluateMandate(ctx context.Context, refreshAccount bool) *rpc.
 	switch {
 	case err != nil:
 		in.Reasons = append(in.Reasons, "positions could not be read: "+briefview.ErrorText(err))
-	case pos == nil || !currentPortfolioAuthority(pos.Authority):
+	case pos == nil || !stateio.AccountDataCurrent(pos.Authority):
 		in.Reasons = append(in.Reasons, "the positions read is not current for the selected account")
 	case brokerScopeConcrete(scope) && !strings.EqualFold(strings.TrimSpace(pos.Authority.Scope.AccountID), strings.TrimSpace(scope.Account)):
 		in.Reasons = append(in.Reasons, "the positions read belongs to another account than the selected one")
@@ -384,7 +385,7 @@ func (s *Server) evaluateMandate(ctx context.Context, refreshAccount bool) *rpc.
 	res := &rpc.MandateRiskResult{AsOf: now, Active: true, Verdict: &verdict, Evidence: evidence,
 		PolicyFingerprint: &rpc.Fingerprint{Version: rpc.RiskConstitutionFingerprintVersion, Key: fp},
 		Policy:            mandatebook.PolicyView(c.Mandate)}
-	if pos != nil && currentPortfolioAuthority(pos.Authority) {
+	if pos != nil && stateio.AccountDataCurrent(pos.Authority) {
 		res.Exposure = s.mandateExposure(pos, &verdict, base, now)
 	}
 	// Recheck after all derived reads: never publish an old book as a

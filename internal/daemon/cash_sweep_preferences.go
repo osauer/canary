@@ -13,8 +13,8 @@ import (
 	"fmt"
 	"regexp"
 
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
-	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -57,25 +57,15 @@ func (d *platformCashSweepSettingsData) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
-func cashPriorityEffective(override *string, policy *policyfiles.CashSweep) (value, source string) {
-	if override != nil {
-		return *override, rpc.SettingsSourceRuntime
-	}
-	if policy != nil && policy.CurrencyPriority != "" {
-		return policy.CurrencyPriority, rpc.SettingsSourceConfig
-	}
-	return rpc.CashSweepPriorityUSDFirst, "default"
-}
-
 func (s *Server) platformCashSweepSettings(data platformSettingsData) rpc.PlatformCashSweepSettings {
 	policy, _ := s.policies.protectionPolicies.Active()
-	value, source := cashPriorityEffective(data.CashSweep.CurrencyPriority, policy.Cash.Sweep)
+	value, source := cashplan.EffectivePriority(data.CashSweep.CurrencyPriority, policy.Cash.Sweep)
 	return rpc.PlatformCashSweepSettings{CurrencyPriority: settingsString(value, rpc.SettingsAccessWrite, source, "ordering only; reserve policy, cash readiness and execution authority are unchanged")}
 }
 
 func (s *Server) cashPreferencesLocked() rpc.CashSweepPreferences {
 	policy, _ := s.policies.protectionPolicies.Active()
-	value, source := cashPriorityEffective(s.policies.platformSettings.data.CashSweep.CurrencyPriority, policy.Cash.Sweep)
+	value, source := cashplan.EffectivePriority(s.policies.platformSettings.data.CashSweep.CurrencyPriority, policy.Cash.Sweep)
 	var configured *string
 	if s.policies.platformSettings.data.CashSweep.CurrencyPriority != nil {
 		value := *s.policies.platformSettings.data.CashSweep.CurrencyPriority

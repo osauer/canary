@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/bondsource"
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -52,7 +52,7 @@ type fakeBillSource struct {
 	heldTypes [][]string
 }
 
-func (f *fakeBillSource) held(_ context.Context, conID int, _ string, secTypes []string) ([]ibkrlib.BondContractDetails, error) {
+func (f *fakeBillSource) Held(_ context.Context, conID int, _ string, secTypes []string) ([]ibkrlib.BondContractDetails, error) {
 	f.heldTypes = append(f.heldTypes, secTypes)
 	lines, ok := f.heldLines[conID]
 	if !ok {
@@ -61,11 +61,11 @@ func (f *fakeBillSource) held(_ context.Context, conID int, _ string, secTypes [
 	return lines, nil
 }
 
-func (f *fakeBillSource) usBills(time.Time) ([]bondsource.USBill, time.Time, string) {
+func (f *fakeBillSource) USBills(time.Time) ([]bondsource.USBill, time.Time, string) {
 	return f.bills, f.at, f.reason
 }
 
-func (f *fakeBillSource) lines(_ context.Context, idType, id, ccy string, secTypes []string) ([]ibkrlib.BondContractDetails, error) {
+func (f *fakeBillSource) Lines(_ context.Context, idType, id, ccy string, secTypes []string) ([]ibkrlib.BondContractDetails, error) {
 	f.asked = append(f.asked, idType+":"+id+":"+ccy)
 	if f.askedTypes == nil {
 		f.askedTypes = map[string][]string{}
@@ -77,7 +77,7 @@ func (f *fakeBillSource) lines(_ context.Context, idType, id, ccy string, secTyp
 	return f.byID[id], nil
 }
 
-func (f *fakeBillSource) quote(_ context.Context, line ibkrlib.BondContractDetails) (rpc.BondQuote, error) {
+func (f *fakeBillSource) Quote(_ context.Context, line ibkrlib.BondContractDetails) (rpc.BondQuote, error) {
 	if err := f.quoteErr[line.ConID]; err != nil {
 		return rpc.BondQuote{}, err
 	}
@@ -106,135 +106,20 @@ func usBillSource(now time.Time) *fakeBillSource {
 	return src
 }
 
-func planAndResolve(t *testing.T, policy policyfiles.Protection, in cashSweepInput, src cashSweepBillSource) (cashSweepPlan, map[string]cashSweepCurrencyPlan) {
+func planAndResolve(t *testing.T, policy policyfiles.Protection, in cashplan.Input, src cashplan.BillSource) (cashplan.Plan, map[string]cashplan.CurrencyPlan) {
 	t.Helper()
 	now := cashSweepTestNow()
-	plan := cashSweepPlanFor(policy, in, now)
-	cashSweepResolveBills(context.Background(), src, policy.Cash.Sweep, &plan, now)
-	byCcy := map[string]cashSweepCurrencyPlan{}
-	for i, cp := range plan.currencies {
-		if st := plan.status.Currencies[i]; st.Currency != cp.status.Currency || st.State != cp.status.State || st.Reason != cp.status.Reason ||
-			!slices.Equal(st.Evidence, cp.status.Evidence) || (st.Bill == nil) != (cp.status.Bill == nil) {
-			t.Fatalf("status and plan diverged for %s", cp.status.Currency)
+	plan := cashplan.PlanFor(policy, in, now)
+	cashplan.ResolveBills(context.Background(), src, policy.Cash.Sweep, &plan, now)
+	byCcy := map[string]cashplan.CurrencyPlan{}
+	for i, cp := range plan.Currencies {
+		if st := plan.Status.Currencies[i]; st.Currency != cp.Status.Currency || st.State != cp.Status.State || st.Reason != cp.Status.Reason ||
+			!slices.Equal(st.Evidence, cp.Status.Evidence) || (st.Bill == nil) != (cp.Status.Bill == nil) {
+			t.Fatalf("status and plan diverged for %s", cp.Status.Currency)
 		}
-		byCcy[cp.status.Currency] = cp
+		byCcy[cp.Status.Currency] = cp
 	}
 	return plan, byCcy
-}
-
-// Settled cash comes from the broker's ledger field when it is there; the
-// journal is the fallback; settlement_unknown only when both are missing.
-func TestCashSweepSettledCashFromBroker(t *testing.T) {
-	now := cashSweepTestNow()
-	policy := cashSweepTestPolicy(rpc.CashSweepModeShadow, 1e9)
-	withBroker := func(settled float64) cashSweepInput {
-		in := cashSweepTestInput(map[string]float64{"USD": 60000})
-		row := in.Ledger["USD"]
-		row.Settled = new(settled)
-		in.Ledger["USD"] = row
-		return in
-	}
-	// Journal gap, broker tag present: the broker's figure decides and every
-	// unsettled net proceed counts toward keep_cash on the redeem side.
-	in := withBroker(52000)
-	in.Settlement = cashSweepSettlement{Reason: "the daemon started inside the window"}
-	st := cashSweepCurrencyOf(t, cashSweepPlanFor(policy, in, now), "USD").status
-	if st.State != rpc.CashSweepStateInvest || st.SettledCashSource != rpc.CashSweepSettledSourceBroker || *st.SettledCash != 52000 || *st.Cash != 52000 ||
-		*st.PendingRedemptions != 8000 || *st.Free != 47000 {
-		t.Fatalf("broker settled, journal gap = %+v", st)
-	}
-	// Journal known too: pending redemptions are the journal's equivalent sales.
-	in = withBroker(52000)
-	in.Settlement.EquivalentSales["USD"] = 300
-	in.Settlement.SaleProceeds["USD"] = 9999 // ignored: the broker's settled cash wins
-	st = cashSweepCurrencyOf(t, cashSweepPlanFor(policy, in, now), "USD").status
-	if st.SettledCashSource != rpc.CashSweepSettledSourceBroker || *st.SettledCash != 52000 || *st.PendingRedemptions != 300 {
-		t.Fatalf("broker settled, journal known = %+v", st)
-	}
-	// No broker tag: the journal derivation, labelled as such.
-	in = cashSweepTestInput(map[string]float64{"USD": 60000})
-	in.Settlement.SaleProceeds["USD"] = 8000
-	st = cashSweepCurrencyOf(t, cashSweepPlanFor(policy, in, now), "USD").status
-	if st.SettledCashSource != rpc.CashSweepSettledSourceJournal || *st.SettledCash != 52000 {
-		t.Fatalf("journal settled = %+v", st)
-	}
-	// Neither: settlement_unknown, naming the missing ledger field.
-	in.Settlement = cashSweepSettlement{Reason: "no order journal is attached"}
-	st = cashSweepCurrencyOf(t, cashSweepPlanFor(policy, in, now), "USD").status
-	if st.State != rpc.CashSweepStateSettlementUnknown || !strings.Contains(st.Reason, "SettledCash") || st.SettledCashSource != "" || st.Cash != nil {
-		t.Fatalf("both unknown = %+v", st)
-	}
-	// A non-finite broker figure is not an observation.
-	in = withBroker(0)
-	*in.Ledger["USD"].Settled = math.NaN()
-	in.Settlement = cashSweepSettlement{Reason: "gap"}
-	if st := cashSweepCurrencyOf(t, cashSweepPlanFor(policy, in, now), "USD").status; st.State != rpc.CashSweepStateSettlementUnknown {
-		t.Fatalf("NaN settled = %+v", st)
-	}
-}
-
-// cash_like is cash plus cash equivalents, present only when both are.
-func TestCashSweepStatusCashLike(t *testing.T) {
-	now := cashSweepTestNow()
-	policy := cashSweepTestPolicy(rpc.CashSweepModeShadow, 1e9)
-	in := cashSweepTestInput(map[string]float64{"USD": 20000, "EUR": 20000})
-	in.Holdings["USD"] = []cashSweepHolding{cashSweepTestBill(801, "USD", "us_tbill", 10, 60)}
-	in.Unclassified["EUR"] = "1 bond"
-	plan := cashSweepPlanFor(policy, in, now)
-	usd, eur := cashSweepCurrencyOf(t, plan, "USD").status, cashSweepCurrencyOf(t, plan, "EUR").status
-	if usd.CashLike == nil || *usd.CashLike != 20000+9900 {
-		t.Fatalf("USD cash_like = %v", usd.CashLike)
-	}
-	if eur.CashLike != nil || eur.Cash == nil {
-		t.Fatalf("EUR cash_like without equivalents = %v", eur.CashLike)
-	}
-}
-
-// A held BOND row is a cash equivalent when the bonds section classifies it
-// as a vocabulary bill of its own currency; a coupon bond or another
-// country's bill is not; an unresolved row makes its currency unclassified.
-func TestCashSweepClassifiesHeldBills(t *testing.T) {
-	now := cashSweepTestNow()
-	day := bondline.Day(now)
-	bucket := &policyfiles.CashSweep{Enabled: true}
-	pos := &rpc.PositionsResult{
-		Stocks: []rpc.PositionView{
-			{Symbol: "SYNTHB", SecType: "BOND", ConID: 901, Currency: "USD", Quantity: 5, MarketValue: 4950},
-			{Symbol: "SYNTHN", SecType: "BOND", ConID: 902, Currency: "USD", Quantity: 3, MarketValue: 3000},
-			{Symbol: "SYNTHD", SecType: "BOND", ConID: 903, Currency: "EUR", Quantity: 20, MarketValue: 19800},
-			{Symbol: "SYNTHG", SecType: "BOND", ConID: 905, Currency: "EUR", Quantity: 1, MarketValue: 990},
-			{Symbol: "SYNTHU", SecType: "BOND", ConID: 904, Currency: "CAD", Quantity: 1000, MarketValue: 990},
-		},
-		Bonds: []rpc.PositionBond{
-			{ConID: 901, Currency: "USD", Class: rpc.BondClassBill, CUSIP: synthCUSIP35, Maturity: day.AddDate(0, 0, 35).Format(time.DateOnly)},
-			{ConID: 902, Currency: "USD", Class: rpc.BondClassBond, CUSIP: "91282CZZ7", Maturity: day.AddDate(0, 0, 200).Format(time.DateOnly)},
-			{ConID: 903, Currency: "EUR", Class: rpc.BondClassBill, ISIN: synthDEBill, Maturity: day.AddDate(0, 0, 100).Format(time.DateOnly)},
-			{ConID: 905, Currency: "EUR", Class: rpc.BondClassBill, ISIN: synthGBBill, Maturity: day.AddDate(0, 0, 50).Format(time.DateOnly)},
-			{ConID: 904, Currency: "CAD", Class: rpc.BondClassUnresolved, Reason: "contract details unavailable"},
-		},
-	}
-	holdings, unclassified := cashSweepClassify(bucket, pos)
-	if len(holdings["USD"]) != 1 || holdings["USD"][0].Instrument != policyfiles.SweepUSTBill || holdings["USD"][0].FaceValue != 5000 ||
-		bondline.DaysLeft(day, holdings["USD"][0].Maturity) != 35 {
-		t.Fatalf("USD holdings = %+v", holdings["USD"])
-	}
-	if len(holdings["EUR"]) != 1 || holdings["EUR"][0].Instrument != policyfiles.SweepDEBubill || holdings["EUR"][0].FaceValue != 20000 {
-		t.Fatalf("EUR holdings = %+v", holdings["EUR"])
-	}
-	if len(unclassified) != 1 || unclassified["CAD"] == "" {
-		t.Fatalf("unclassified = %v", unclassified)
-	}
-	// The classified bills feed the rungs and the redemption; the unresolved
-	// CAD row stops only CAD.
-	in := cashSweepTestInput(map[string]float64{"USD": 3000, "EUR": 20000, "CAD": 20000})
-	in.Holdings, in.Unclassified = holdings, unclassified
-	plan := cashSweepPlanFor(cashSweepTestPolicy(rpc.CashSweepModeShadow, 1e9), in, now)
-	if usd := cashSweepCurrencyOf(t, plan, "USD"); usd.side != rpc.CashSweepSideRedeem || usd.holding.Row.ConID != 901 {
-		t.Fatalf("USD = %+v", usd.status)
-	}
-	if cad := cashSweepCurrencyOf(t, plan, "CAD"); cad.status.State != rpc.CashSweepStateEquivalentsUnclassified {
-		t.Fatalf("CAD = %+v", cad.status)
-	}
 }
 
 // Malformed broker dates cannot be repaired by public dates, even when an exact
@@ -256,15 +141,15 @@ func TestCashSweepHeldBillMissingMaturityBlocksCurrency(t *testing.T) {
 			if len(pos.Bonds) != 1 || pos.Bonds[0].Class != rpc.BondClassUnresolved || pos.Bonds[0].Maturity != "" {
 				t.Fatalf("held broker projection = %+v", pos.Bonds)
 			}
-			holdings, blocked := cashSweepClassify(&policyfiles.CashSweep{Enabled: true}, pos)
+			holdings, blocked := sweepHoldings(&policyfiles.CashSweep{Enabled: true}, pos)
 			if len(holdings["USD"]) != 0 || blocked["USD"] == "" || len(blocked) != 1 {
 				t.Fatalf("held bill disappeared: holdings=%v unclassified=%v", holdings, blocked)
 			}
 			in := cashSweepTestInput(map[string]float64{"USD": 60000, "EUR": 60000})
 			in.Holdings, in.Unclassified = holdings, blocked
-			plan := cashSweepPlanFor(cashSweepTestPolicy(rpc.CashSweepModeActive, 1e9), in, now)
-			if cp := cashSweepCurrencyOf(t, plan, "USD"); cp.side != "" || cp.status.State != rpc.CashSweepStateEquivalentsUnclassified {
-				t.Fatalf("USD planner admitted unknown held maturity: %+v", cp.status)
+			plan := cashplan.PlanFor(cashSweepTestPolicy(rpc.CashSweepModeActive, 1e9), in, now)
+			if cp := cashSweepCurrencyOf(t, plan, "USD"); cp.Side != "" || cp.Status.State != rpc.CashSweepStateEquivalentsUnclassified {
+				t.Fatalf("USD planner admitted unknown held maturity: %+v", cp.Status)
 			}
 		})
 	}
@@ -272,7 +157,7 @@ func TestCashSweepHeldBillMissingMaturityBlocksCurrency(t *testing.T) {
 	// not pass through the broker-date parser in this process.
 	pos := &rpc.PositionsResult{Stocks: []rpc.PositionView{{SecType: "BILL", ConID: 8401, Currency: "USD", Quantity: 5}},
 		Bonds: []rpc.PositionBond{{ConID: 8401, Currency: "USD", Class: rpc.BondClassBill, CUSIP: synthCUSIP35, Maturity: "2026-11"}}}
-	if _, blocked := cashSweepClassify(&policyfiles.CashSweep{Enabled: true}, pos); blocked["USD"] == "" {
+	if _, blocked := sweepHoldings(&policyfiles.CashSweep{Enabled: true}, pos); blocked["USD"] == "" {
 		t.Fatal("an invalid retained maturity read as zero exposure")
 	}
 }
@@ -286,14 +171,14 @@ func TestCashSweepResolvesNearestUSBill(t *testing.T) {
 	usd := got["USD"]
 	// Rung 1 targets 28 days: the 20-day bill is under the window and the
 	// unissued one is skipped, so the 35-day bill is nearest.
-	if usd.side != rpc.CashSweepSideInvest || usd.bill == nil || usd.bill.CUSIP != synthCUSIP35 || usd.bill.DaysToMaturity != 35 ||
-		usd.bill.Source != rpc.CashSweepBillSourceTreasuryDirect || usd.bill.PriceSource != "ask" || *usd.bill.Price != 99.6 || !usd.bill.QuoteFresh ||
-		usd.bill.MaturitySource != rpc.CashSweepMaturitySourceBrokerTreasuryDirect || !usd.bill.MaturitySourceAsOf.Equal(src.at) ||
-		usd.bill.QuantityUnit != rpc.BondQuantityUnitFace1000 || usd.bill.PriceConvention != rpc.BondPriceConventionPer100 {
-		t.Fatalf("USD bill = %+v (%s)", usd.bill, usd.status.Reason)
+	if usd.Side != rpc.CashSweepSideInvest || usd.Bill == nil || usd.Bill.CUSIP != synthCUSIP35 || usd.Bill.DaysToMaturity != 35 ||
+		usd.Bill.Source != rpc.CashSweepBillSourceTreasuryDirect || usd.Bill.PriceSource != "ask" || *usd.Bill.Price != 99.6 || !usd.Bill.QuoteFresh ||
+		usd.Bill.MaturitySource != rpc.CashSweepMaturitySourceBrokerTreasuryDirect || !usd.Bill.MaturitySourceAsOf.Equal(src.at) ||
+		usd.Bill.QuantityUnit != rpc.BondQuantityUnitFace1000 || usd.Bill.PriceConvention != rpc.BondPriceConventionPer100 {
+		t.Fatalf("USD bill = %+v (%s)", usd.Bill, usd.Status.Reason)
 	}
-	if usd.status.Bill == nil || usd.status.Bill.CUSIP != synthCUSIP35 || !strings.Contains(usd.status.Reason, "CUSIP "+synthCUSIP35) {
-		t.Fatalf("status = %+v", usd.status)
+	if usd.Status.Bill == nil || usd.Status.Bill.CUSIP != synthCUSIP35 || !strings.Contains(usd.Status.Reason, "CUSIP "+synthCUSIP35) {
+		t.Fatalf("status = %+v", usd.Status)
 	}
 	// Every candidate in the window is confirmed and quoted, nearest the
 	// rung first, so the best net can be bought; with no cash rate here the
@@ -302,13 +187,13 @@ func TestCashSweepResolvesNearestUSBill(t *testing.T) {
 		t.Fatalf("asked = %v", src.asked)
 	}
 	// A US bill is asked as BILL only, and the row records it resolved so.
-	if got := src.askedTypes[synthCUSIP35]; !slices.Equal(got, []string{"BILL"}) || usd.bill.SecType != "BILL" {
-		t.Fatalf("asked types = %v, bill sec_type %q", got, usd.bill.SecType)
+	if got := src.askedTypes[synthCUSIP35]; !slices.Equal(got, []string{"BILL"}) || usd.Bill.SecType != "BILL" {
+		t.Fatalf("asked types = %v, bill sec_type %q", got, usd.Bill.SecType)
 	}
 	now := cashSweepTestNow()
-	plan := cashSweepPlan{status: rpc.TradeProposalCashSweepStatus{Mode: rpc.CashSweepModeShadow, Shadow: true}}
+	plan := cashplan.Plan{Status: rpc.TradeProposalCashSweepStatus{Mode: rpc.CashSweepModeShadow, Shadow: true}}
 	row := cashSweepRow(policy, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, now, plan, usd)
-	if row.Contract.ConID != usd.bill.ConID || row.Contract.SecType != "BILL" || row.Contract.Currency != "USD" || row.CashSweep.Bill == nil ||
+	if row.Contract.ConID != usd.Bill.ConID || row.Contract.SecType != "BILL" || row.Contract.Currency != "USD" || row.CashSweep.Bill == nil ||
 		row.CashSweep.Bill.CUSIP != synthCUSIP35 || row.CashSweep.Instrument != policyfiles.SweepUSTBill {
 		t.Fatalf("row = %+v / %+v", row.Contract, row.CashSweep)
 	}
@@ -322,7 +207,7 @@ func TestCashSweepResolvesNearestUSBill(t *testing.T) {
 	// Free 55,000 USD at 99.6 buys 55 bills of 1,000 face, on the line's
 	// grid, bound to the bill by its key.
 	if row.Quantity != 55 || row.MaxQuantity != 55 || row.CashSweep.QuantityUnit != rpc.BondQuantityUnitFace1000 || row.CashSweep.FaceValue != 55000 ||
-		math.Abs(row.CashSweep.EstimatedCost-54780) > 1e-6 || row.Key != cashSweepKey("USD", rpc.CashSweepSideInvest, policyfiles.SweepUSTBill, usd.bill.ConID) ||
+		math.Abs(row.CashSweep.EstimatedCost-54780) > 1e-6 || row.Key != cashSweepKey("USD", rpc.CashSweepSideInvest, policyfiles.SweepUSTBill, usd.Bill.ConID) ||
 		row.CashSweep.Session == nil || row.CashSweep.Session.Source != rpc.BondSessionSourceLiquidHours || row.CashSweep.Bill.MinTick == nil {
 		t.Fatalf("sized row = %d/%d %+v", row.Quantity, row.MaxQuantity, row.CashSweep)
 	}
@@ -350,14 +235,14 @@ func TestCashSweepUSMaturityUsesExactPublicEvidenceWithoutChangingBrokerDate(t *
 	policy := cashSweepTestPolicy(rpc.CashSweepModeActive, 1e9)
 	_, got := planAndResolve(t, policy, cashSweepTestInput(map[string]float64{"USD": 60000}), src)
 	usd := got["USD"]
-	if usd.side != rpc.CashSweepSideInvest || usd.bill == nil || usd.bill.CUSIP != synthCUSIP35 || usd.bill.Maturity != src.bills[0].MaturityDate ||
-		usd.bill.MaturitySource != rpc.CashSweepMaturitySourceTreasuryDirect || !usd.bill.MaturitySourceAsOf.Equal(src.at) {
-		t.Fatalf("public maturity evidence = %+v / %+v", usd.status, usd.bill)
+	if usd.Side != rpc.CashSweepSideInvest || usd.Bill == nil || usd.Bill.CUSIP != synthCUSIP35 || usd.Bill.Maturity != src.bills[0].MaturityDate ||
+		usd.Bill.MaturitySource != rpc.CashSweepMaturitySourceTreasuryDirect || !usd.Bill.MaturitySourceAsOf.Equal(src.at) {
+		t.Fatalf("public maturity evidence = %+v / %+v", usd.Status, usd.Bill)
 	}
 	if src.byID[synthCUSIP35][0].Maturity != "" || src.byID[synthCUSIP35][0].IssueDate != "" {
 		t.Fatal("public evidence overwrote raw broker dates")
 	}
-	row := cashSweepRow(policy, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, now, cashSweepPlan{}, usd)
+	row := cashSweepRow(policy, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, now, cashplan.Plan{}, usd)
 	if !slices.ContainsFunc(row.Details, func(s string) bool {
 		return strings.Contains(s, "maturity from TreasuryDirect") && strings.Contains(s, "broker omitted") && strings.Contains(s, src.at.UTC().Format(time.RFC3339))
 	}) {
@@ -369,110 +254,12 @@ func TestCashSweepUSMaturityUsesExactPublicEvidenceWithoutChangingBrokerDate(t *
 	}
 }
 
-func TestCashSweepUSMaturityFallbackRefusesUnverifiedEvidence(t *testing.T) {
-	now := cashSweepTestNow()
-	for _, tc := range []struct {
-		name   string
-		change func(*fakeBillSource)
-	}{
-		{"contradictory maturity", func(s *fakeBillSource) {
-			s.byID[synthCUSIP35][0].Maturity = bondline.Day(now).AddDate(0, 0, 36).Format("20060102")
-		}},
-		{"malformed maturity", func(s *fakeBillSource) { s.byID[synthCUSIP35][0].Maturity = "2026-11" }},
-		{"malformed broker issue", func(s *fakeBillSource) { s.byID[synthCUSIP35][0].IssueDate = "2026-11" }},
-		{"future broker issue", func(s *fakeBillSource) {
-			s.byID[synthCUSIP35][0].IssueDate = bondline.Day(now).AddDate(0, 0, 1).Format("20060102")
-		}},
-		{"broker issue on maturity", func(s *fakeBillSource) {
-			s.byID[synthCUSIP35][0].IssueDate = bondline.Day(now).AddDate(0, 0, 35).Format("20060102")
-		}},
-		{"broker issue after maturity", func(s *fakeBillSource) {
-			s.byID[synthCUSIP35][0].IssueDate = bondline.Day(now).AddDate(0, 0, 36).Format("20060102")
-		}},
-		{"conflicting raw CUSIP", func(s *fakeBillSource) { s.byID[synthCUSIP35][0].CUSIPField = synthCUSIP60 }},
-		{"conflicting US ISIN", func(s *fakeBillSource) { s.byID[synthCUSIP35][0].SecIDs["ISIN"] = "US912797ZY61" }},
-		{"contradictory same contract line", func(s *fakeBillSource) {
-			line := s.byID[synthCUSIP35][0]
-			line.Maturity = bondline.Day(now).AddDate(0, 0, 36).Format("20060102")
-			s.byID[synthCUSIP35] = append(s.byID[synthCUSIP35], line)
-		}},
-		{"contradictory same contract currency", func(s *fakeBillSource) {
-			line := s.byID[synthCUSIP35][0]
-			line.Currency = "EUR"
-			s.byID[synthCUSIP35] = append(s.byID[synthCUSIP35], line)
-		}},
-		{"wrong CUSIP", func(s *fakeBillSource) {
-			s.byID[synthCUSIP35][0].SecIDs["CUSIP"], s.byID[synthCUSIP35][0].CUSIPField = synthCUSIP60, synthCUSIP60
-		}},
-		{"missing CUSIP", func(s *fakeBillSource) {
-			delete(s.byID[synthCUSIP35][0].SecIDs, "CUSIP")
-			s.byID[synthCUSIP35][0].CUSIPField = ""
-		}},
-		{"wrong security type", func(s *fakeBillSource) { s.byID[synthCUSIP35][0].SecType = "BOND" }},
-		{"missing security type", func(s *fakeBillSource) { s.byID[synthCUSIP35][0].SecType = "" }},
-		{"wrong currency", func(s *fakeBillSource) { s.byID[synthCUSIP35][0].Currency = "EUR" }},
-		{"nonzero coupon", func(s *fakeBillSource) { s.byID[synthCUSIP35][0].Coupon = 1 }},
-		{"nonfinite coupon", func(s *fakeBillSource) { s.byID[synthCUSIP35][0].Coupon = math.NaN() }},
-		{"missing grid", func(s *fakeBillSource) { s.byID[synthCUSIP35][0].MinSize = 0 }},
-		{"stale public source", func(s *fakeBillSource) { s.at = now.Add(-bondsource.ReceiptMaxAge - time.Nanosecond) }},
-		{"undated public source", func(s *fakeBillSource) { s.at = time.Time{} }},
-		{"future public receipt", func(s *fakeBillSource) { s.at = now.Add(time.Second) }},
-		{"unissued bill", func(s *fakeBillSource) {
-			s.bills[0].IssueDate = bondline.Day(now).AddDate(0, 0, 1).Format(time.DateOnly)
-		}},
-		{"before maturity window", func(s *fakeBillSource) {
-			s.bills[0].MaturityDate = bondline.Day(now).AddDate(0, 0, 27).Format(time.DateOnly)
-		}},
-		{"after maturity window", func(s *fakeBillSource) {
-			s.bills[0].MaturityDate = bondline.Day(now).AddDate(0, 0, 92).Format(time.DateOnly)
-		}},
-		{"invalid public CUSIP", func(s *fakeBillSource) { s.bills[0].CUSIP = "912797ZZ0" }},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			src := usBillSource(now)
-			src.bills = src.bills[1:2]
-			src.byID[synthCUSIP35][0].Maturity = ""
-			tc.change(src)
-			policy := cashSweepTestPolicy(rpc.CashSweepModeActive, 1e9)
-			_, got := planAndResolve(t, policy, cashSweepTestInput(map[string]float64{"USD": 60000}), src)
-			usd := got["USD"]
-			if usd.side != "" || usd.bill != nil || usd.status.Bill != nil || usd.status.State != rpc.CashSweepStateInstrumentUnresolved && usd.status.State != rpc.CashSweepStateUniverseUnavailable {
-				t.Fatalf("unverified evidence produced a row: %+v / %+v", usd.status, usd.bill)
-			}
-		})
-	}
-}
-
-func TestCashSweepUSMaturityAllowsIssuedReopeningAndMatchingChannels(t *testing.T) {
-	now := cashSweepTestNow()
-	src := usBillSource(now)
-	src.bills = src.bills[1:2]
-	line := &src.byID[synthCUSIP35][0]
-	line.Maturity = ""
-	// A reopening date differs from the public list's earliest issue, but
-	// is already issued and before maturity. Neither date is rewritten.
-	line.IssueDate = bondline.Day(now).Format("20060102")
-	line.SecIDs["ISIN"] = "US912797ZZ37"
-	line.CUSIPField = "US912797ZZ37"
-	line.Symbol = "non-identifier display text"
-	matching := *line
-	matching.Maturity = bondline.Day(now).AddDate(0, 0, 35).Format("20060102")
-	src.byID[synthCUSIP35] = append(src.byID[synthCUSIP35], matching)
-	_, got := planAndResolve(t, cashSweepTestPolicy(rpc.CashSweepModeActive, 1e9), cashSweepTestInput(map[string]float64{"USD": 60000}), src)
-	if b := got["USD"].bill; b == nil || b.MaturitySource != rpc.CashSweepMaturitySourceBrokerTreasuryDirect {
-		t.Fatalf("matching reopening refused or broker match hidden: %+v", got["USD"].status)
-	}
-	if src.byID[synthCUSIP35][0].Maturity != "" || src.byID[synthCUSIP35][0].IssueDate != bondline.Day(now).Format("20060102") {
-		t.Fatal("public verification changed the raw broker dates")
-	}
-}
-
 func TestCashSweepRevisionBindsBillAuthorityAndUnitsWithoutReceiptChurn(t *testing.T) {
 	now := cashSweepTestNow()
 	policy := cashSweepTestPolicy(rpc.CashSweepModeActive, 1e9)
 	src := usBillSource(now)
 	_, got := planAndResolve(t, policy, cashSweepTestInput(map[string]float64{"USD": 60000}), src)
-	row := cashSweepRow(policy, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, now, cashSweepPlan{}, got["USD"])
+	row := cashSweepRow(policy, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, now, cashplan.Plan{}, got["USD"])
 	revision := func(p rpc.TradeProposal) string {
 		return proposalRevision(rpc.Fingerprint{Key: "synthetic-policy"}, rpc.TradeProposalSourceFingerprints{}, stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}, []rpc.TradeProposal{p})
 	}
@@ -531,13 +318,13 @@ func TestCashSweepRevisionBindsBillAuthorityAndUnitsWithoutReceiptChurn(t *testi
 func TestCashSweepBillResolutionFailsClosed(t *testing.T) {
 	now := cashSweepTestNow()
 	policy := cashSweepTestPolicy(rpc.CashSweepModeShadow, 1e9)
-	in := func() cashSweepInput { return cashSweepTestInput(map[string]float64{"USD": 60000}) }
+	in := func() cashplan.Input { return cashSweepTestInput(map[string]float64{"USD": 60000}) }
 
 	src := usBillSource(now)
 	src.byID[synthCUSIP35][0].Maturity = bondline.Day(now).AddDate(0, 0, 36).Format("20060102")
 	_, got := planAndResolve(t, policy, in(), src)
-	if b := got["USD"].bill; b == nil || b.CUSIP != synthCUSIP60 {
-		t.Fatalf("maturity mismatch did not move to the next bill: %+v", got["USD"].status)
+	if b := got["USD"].Bill; b == nil || b.CUSIP != synthCUSIP60 {
+		t.Fatalf("maturity mismatch did not move to the next bill: %+v", got["USD"].Status)
 	}
 
 	src = usBillSource(now)
@@ -546,10 +333,10 @@ func TestCashSweepBillResolutionFailsClosed(t *testing.T) {
 	src.quotes[7101] = stale
 	_, got = planAndResolve(t, policy, in(), src)
 	usd := got["USD"]
-	if usd.bill == nil || usd.bill.QuoteFresh {
-		t.Fatalf("stale quote = %+v", usd.status)
+	if usd.Bill == nil || usd.Bill.QuoteFresh {
+		t.Fatalf("stale quote = %+v", usd.Status)
 	}
-	row := cashSweepRow(policy, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, now, cashSweepPlan{status: rpc.TradeProposalCashSweepStatus{Mode: rpc.CashSweepModeActive}}, usd)
+	row := cashSweepRow(policy, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, now, cashplan.Plan{Status: rpc.TradeProposalCashSweepStatus{Mode: rpc.CashSweepModeActive}}, usd)
 	if !slices.ContainsFunc(row.Blockers, func(b rpc.TradingBlocker) bool { return b.Code == rpc.CashSweepBlockerFreshQuote }) {
 		t.Fatalf("stale quote row blockers = %+v", row.Blockers)
 	}
@@ -561,22 +348,22 @@ func TestCashSweepBillResolutionFailsClosed(t *testing.T) {
 	src.lineErr = map[string]error{synthCUSIP60: ibkrlib.ErrContractNoDefinition}
 	_, got = planAndResolve(t, policy, in(), src)
 	usd = got["USD"]
-	if usd.side != "" || usd.bill != nil || usd.status.State != rpc.CashSweepStateInstrumentUnresolved || len(usd.status.Evidence) != 3 ||
-		!strings.Contains(strings.Join(usd.status.Evidence, "\n"), "IBKR lists no such bond line") || usd.status.Free == nil {
-		t.Fatalf("unresolved = %+v", usd.status)
+	if usd.Side != "" || usd.Bill != nil || usd.Status.State != rpc.CashSweepStateInstrumentUnresolved || len(usd.Status.Evidence) != 3 ||
+		!strings.Contains(strings.Join(usd.Status.Evidence, "\n"), "IBKR lists no such bond line") || usd.Status.Free == nil {
+		t.Fatalf("unresolved = %+v", usd.Status)
 	}
 
 	src = usBillSource(now)
 	src.reason = "TreasuryDirect's bill list is unreachable: HTTP 503"
 	_, got = planAndResolve(t, policy, in(), src)
-	if usd := got["USD"]; usd.side != "" || usd.status.State != rpc.CashSweepStateUniverseUnavailable || !strings.Contains(usd.status.Reason, "HTTP 503") {
-		t.Fatalf("universe unavailable = %+v", usd.status)
+	if usd := got["USD"]; usd.Side != "" || usd.Status.State != rpc.CashSweepStateUniverseUnavailable || !strings.Contains(usd.Status.Reason, "HTTP 503") {
+		t.Fatalf("universe unavailable = %+v", usd.Status)
 	}
 
 	// No source at all (no gateway): unresolved, never a row.
 	_, got = planAndResolve(t, policy, in(), nil)
-	if usd := got["USD"]; usd.side != "" || usd.status.State != rpc.CashSweepStateInstrumentUnresolved {
-		t.Fatalf("no source = %+v", usd.status)
+	if usd := got["USD"]; usd.Side != "" || usd.Status.State != rpc.CashSweepStateInstrumentUnresolved {
+		t.Fatalf("no source = %+v", usd.Status)
 	}
 }
 
@@ -587,11 +374,11 @@ func TestCashSweepResolvesListedEURBills(t *testing.T) {
 	now := cashSweepTestNow()
 	day := bondline.Day(now)
 	policy := cashSweepTestPolicy(rpc.CashSweepModeShadow, 1e9)
-	in := func() cashSweepInput { return cashSweepTestInput(map[string]float64{"EUR": 60000}) }
+	in := func() cashplan.Input { return cashSweepTestInput(map[string]float64{"EUR": 60000}) }
 
 	_, got := planAndResolve(t, policy, in(), &fakeBillSource{})
-	if eur := got["EUR"]; eur.status.State != rpc.CashSweepStateUniverseUnavailable || !strings.Contains(eur.status.Reason, "isins") {
-		t.Fatalf("no isins = %+v", eur.status)
+	if eur := got["EUR"]; eur.Status.State != rpc.CashSweepStateUniverseUnavailable || !strings.Contains(eur.Status.Reason, "isins") {
+		t.Fatalf("no isins = %+v", eur.Status)
 	}
 
 	setSweepCcy(policy.Cash.Sweep, "EUR", func(c *policyfiles.SweepCurrency) {
@@ -606,11 +393,11 @@ func TestCashSweepResolvesListedEURBills(t *testing.T) {
 	eur := got["EUR"]
 	// Rung 1 targets 28 days: the French 60-day bill is nearest; the 300-day
 	// German bill is outside 28–182.
-	if eur.bill == nil || eur.bill.ISIN != synthFRBill || eur.bill.Instrument != policyfiles.SweepFRBTF || eur.bill.Source != rpc.CashSweepBillSourcePolicyISINs ||
-		eur.bill.QuantityUnit != rpc.BondQuantityUnitFace1000 {
-		t.Fatalf("EUR bill = %+v (%s)", eur.bill, eur.status.Reason)
+	if eur.Bill == nil || eur.Bill.ISIN != synthFRBill || eur.Bill.Instrument != policyfiles.SweepFRBTF || eur.Bill.Source != rpc.CashSweepBillSourcePolicyISINs ||
+		eur.Bill.QuantityUnit != rpc.BondQuantityUnitFace1000 {
+		t.Fatalf("EUR bill = %+v (%s)", eur.Bill, eur.Status.Reason)
 	}
-	row := cashSweepRow(policy, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, now, cashSweepPlan{status: rpc.TradeProposalCashSweepStatus{Mode: rpc.CashSweepModeShadow, Shadow: true}}, eur)
+	row := cashSweepRow(policy, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, now, cashplan.Plan{Status: rpc.TradeProposalCashSweepStatus{Mode: rpc.CashSweepModeShadow, Shadow: true}}, eur)
 	if row.CashSweep.Instrument != policyfiles.SweepFRBTF || row.Key != cashSweepKey("EUR", rpc.CashSweepSideInvest, policyfiles.SweepDEBubill, 7202) ||
 		row.Quantity != 55 || row.CashSweep.QuantityUnit != rpc.BondQuantityUnitFace1000 {
 		t.Fatalf("row instrument %s key %s", row.CashSweep.Instrument, row.Key)
@@ -624,9 +411,9 @@ func TestCashSweepResolvesListedEURBills(t *testing.T) {
 	src.lineErr = map[string]error{synthDEBill: bondline.ErrLookupPending}
 	_, got = planAndResolve(t, policy, in(), src)
 	eur = got["EUR"]
-	if eur.status.State != rpc.CashSweepStateInstrumentUnresolved || len(eur.status.Evidence) != 3 ||
-		!strings.Contains(strings.Join(eur.status.Evidence, "\n"), "outside 28–182 days") || !strings.Contains(strings.Join(eur.status.Evidence, "\n"), "still running") {
-		t.Fatalf("EUR unresolved = %+v", eur.status)
+	if eur.Status.State != rpc.CashSweepStateInstrumentUnresolved || len(eur.Status.Evidence) != 3 ||
+		!strings.Contains(strings.Join(eur.Status.Evidence, "\n"), "outside 28–182 days") || !strings.Contains(strings.Join(eur.Status.Evidence, "\n"), "still running") {
+		t.Fatalf("EUR unresolved = %+v", eur.Status)
 	}
 }
 
@@ -686,30 +473,6 @@ func TestClassifyBondPositions(t *testing.T) {
 	}
 }
 
-// The ledger's SettledCash reaches the account result per currency and the
-// sweep's ledger; an absent field stays nil.
-func TestLedgerSettledCashReachesTheSweep(t *testing.T) {
-	res := &rpc.AccountResult{BaseCurrency: "EUR", CurrencyExposure: []rpc.CurrencyExposure{{Currency: "USD", CashCcy: 6000}, {Currency: "GBP", CashCcy: 5}}}
-	annotateLedgerCash(res, map[string]broker.CurrencyLedger{
-		"USD": {CashBalance: 6000, SettledCash: 5500, SettledCashObserved: true, ExchangeRate: 0.9},
-		"GBP": {CashBalance: 5, ExchangeRate: 1.1},
-		"EUR": {CashBalance: 8000, SettledCash: 7000, SettledCashObserved: true, NetLiquidationByCurrency: 9000, ExchangeRate: 1},
-	}, map[string]string{"$LEDGER:CashBalance_USD": "6000", "$LEDGER:CashBalance_GBP": "5", "$LEDGER:CashBalance_EUR": "8000"})
-	if s := res.CurrencyExposure[0].SettledCashCcy; s == nil || *s != 5500 {
-		t.Fatalf("USD settled = %v", s)
-	}
-	if res.CurrencyExposure[1].SettledCashCcy != nil || res.BaseCurrencyLedger == nil || *res.BaseCurrencyLedger.SettledCashCcy != 7000 {
-		t.Fatalf("GBP %v base %+v", res.CurrencyExposure[1].SettledCashCcy, res.BaseCurrencyLedger)
-	}
-	res.AccountID = "DU1234567"
-	res.Authority = &rpc.AccountDataAuthority{Scope: rpc.AccountDataScope{AccountID: "DU1234567", AccountMode: "paper"}, Availability: rpc.AccountDataAvailable,
-		Freshness: rpc.AccountDataFreshnessCurrent, Fields: &rpc.AccountFieldAvailability{BaseCurrency: true, CurrencyExposure: true}}
-	_, ledger, reason := cashSweepLedger(res)
-	if reason != "" || ledger["USD"].Settled == nil || *ledger["USD"].Settled != 5500 || ledger["GBP"].Settled != nil || *ledger["EUR"].Settled != 7000 {
-		t.Fatalf("sweep ledger = %+v %q", ledger, reason)
-	}
-}
-
 // The engine reads the test override when one is set, else the server's own
 // source, else none.
 func TestCashSweepBillSourceSelection(t *testing.T) {
@@ -722,96 +485,13 @@ func TestCashSweepBillSourceSelection(t *testing.T) {
 	}
 	fake := &fakeBillSource{}
 	s.accounts.cashSweepB.source = fake
-	if got := (&proposalEngine{server: s}).cashSweepBillSourceFor(); got != cashSweepBillSource(fake) {
+	if got := (&proposalEngine{server: s}).cashSweepBillSourceFor(); got != cashplan.BillSource(fake) {
 		t.Fatal("the override is ignored")
 	}
 	// The server's own source reads an unread list as unavailable and asks
 	// the refresher to run.
 	src := serverBillSource{s: &Server{}}
-	if _, _, reason := src.usBills(cashSweepTestNow()); !strings.Contains(reason, "not been read") {
+	if _, _, reason := src.USBills(cashSweepTestNow()); !strings.Contains(reason, "not been read") {
 		t.Fatalf("unread list = %q", reason)
-	}
-}
-
-// The live settlement estimate never certifies itself (Known is always false
-// in production), so a hold that waited for Known never held. A bill sale
-// Canary's own journal shows inside the window, with the broker still
-// reporting unsettled cash, holds new purchases: unverified evidence may
-// hold, it may not release.
-func TestCashSweepHoldsWhileABillSaleSettles(t *testing.T) {
-	now := cashSweepTestNow()
-	policy := cashSweepTestPolicy(rpc.CashSweepModeShadow, 1e9)
-	in := cashSweepTestInput(map[string]float64{"USD": 60000})
-	row := in.Ledger["USD"]
-	row.Settled = new(52000.0)
-	in.Ledger["USD"] = row
-	in.Settlement = cashSweepSettlement{Reason: "the order journal has no verified settlement dates", EquivalentSales: map[string]float64{"USD": 8000}}
-	st := cashSweepCurrencyOf(t, cashSweepPlanFor(policy, in, now), "USD").status
-	if st.State != rpc.CashSweepStateHold {
-		t.Fatalf("a bill sale is settling and the sweep would buy again: %+v", st)
-	}
-	// The hold stops a purchase, never a redemption: cash short of keep_cash
-	// even counting what is pending still redeems.
-	short := cashSweepTestInput(map[string]float64{"USD": 3000})
-	shortRow := short.Ledger["USD"]
-	shortRow.Settled = new(2000.0)
-	short.Ledger["USD"] = shortRow
-	short.Settlement = in.Settlement
-	if st := cashSweepCurrencyOf(t, cashSweepPlanFor(policy, short, now), "USD").status; st.State == rpc.CashSweepStateHold && strings.Contains(st.Reason, "pending bill-sale") {
-		t.Fatalf("the purchase hold stood in front of a redemption: %+v", st)
-	}
-	// Unsettled cash without a journaled bill sale (a stock sale, say) is no
-	// liquidity top-up: the sweep invests settled free cash as before.
-	in.Settlement.EquivalentSales = nil
-	if st := cashSweepCurrencyOf(t, cashSweepPlanFor(policy, in, now), "USD").status; st.State != rpc.CashSweepStateInvest {
-		t.Fatalf("unsettled cash from no bill sale held the sweep: %+v", st)
-	}
-}
-
-// Each candidate passed over says why, in the order they were tried, and what
-// the evidence ends on decides the state: a bill that only the order size
-// rules out leaves the cash as it is, anything else leaves the instrument
-// unresolved.
-func TestCashSweepExplainsEveryBillPassedOver(t *testing.T) {
-	now := cashSweepTestNow()
-	policy := cashSweepTestPolicy(rpc.CashSweepModeShadow, 1e9)
-	resolve := func(edit func(*fakeBillSource, *cashSweepCurrencyPlan)) cashSweepCurrencyPlan {
-		t.Helper()
-		plan := cashSweepPlanFor(policy, cashSweepTestInput(map[string]float64{"USD": 60000}), now)
-		src := usBillSource(now)
-		src.quoteErr = map[int]error{}
-		for i := range plan.currencies {
-			if plan.currencies[i].status.Currency == "USD" {
-				cp := &plan.currencies[i]
-				edit(src, cp)
-				cashSweepResolveCurrency(t.Context(), src, policy.Cash.Sweep.ForCurrency("USD"), cp, plan.feeRates, now)
-				return *cp
-			}
-		}
-		t.Fatal("no USD plan")
-		return cashSweepCurrencyPlan{}
-	}
-	unquoted := resolve(func(src *fakeBillSource, _ *cashSweepCurrencyPlan) {
-		for conID := range src.quotes {
-			src.quoteErr[conID] = bondline.ErrLookupPending
-		}
-	})
-	if unquoted.status.State != rpc.CashSweepStateInstrumentUnresolved || unquoted.side != "" || unquoted.bill != nil || len(unquoted.status.Evidence) == 0 {
-		t.Fatalf("no quote: %+v", unquoted.status)
-	}
-	for _, line := range unquoted.status.Evidence {
-		if !strings.Contains(line, ": quote ") {
-			t.Fatalf("evidence %q does not name the quote", line)
-		}
-	}
-	tooSmall := resolve(func(_ *fakeBillSource, cp *cashSweepCurrencyPlan) { cp.orderAmount = 500 })
-	if tooSmall.status.State != rpc.CashSweepStateHold || tooSmall.side != "" || !strings.Contains(tooSmall.status.Reason, "buys less than") || !strings.HasSuffix(tooSmall.status.Reason, ", so nothing is swept") {
-		t.Fatalf("order below one bill: %+v", tooSmall.status)
-	}
-	bought := resolve(func(src *fakeBillSource, _ *cashSweepCurrencyPlan) {
-		src.quoteErr[7101] = bondline.ErrLookupPending
-	})
-	if bought.status.State != rpc.CashSweepStateInvest || bought.bill == nil || bought.units <= 0 || bought.status.Evidence != nil {
-		t.Fatalf("a later rung that confirms is bought, without evidence: %+v", bought.status)
 	}
 }

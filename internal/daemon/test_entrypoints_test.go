@@ -14,6 +14,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
@@ -43,6 +44,20 @@ func selectAddCall(ctx context.Context, side addSide, calls []ibkr.ResolvedOrder
 }
 
 func defaultAddSide(right string) addSide { return (*Server)(nil).addSide(right) }
+
+// sweepHoldings are the held cash equivalents as the planner's input reads them.
+func sweepHoldings(bucket *policyfiles.CashSweep, pos *rpc.PositionsResult) (map[string][]cashplan.Holding, map[string]string) {
+	var in cashplan.Input
+	cashplan.ReadCash(&in, bucket, nil, pos, time.Now())
+	return in.Holdings, in.Unclassified
+}
+
+// resolveSweep resolves the bill of one currency's plan.
+func resolveSweep(src cashplan.BillSource, bucket *policyfiles.CashSweep, cp cashplan.CurrencyPlan, now time.Time) cashplan.CurrencyPlan {
+	plan := cashplan.Plan{Currencies: []cashplan.CurrencyPlan{cp}}
+	cashplan.ResolveBills(context.Background(), src, bucket, &plan, now)
+	return plan.Currencies[0]
+}
 
 // cashSweepAssumedSession is the instrument's assumed session (A5) for the
 // days from now: one window a weekday, holidays not modelled.
@@ -263,12 +278,6 @@ func (s *platformSettingsStore) tradingControlGeneration() uint64 {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.data.TradingControlGeneration
-}
-
-// cashSweepLedger reads cash per currency from a current one-shot account
-// ledger: the non-base rows and the base row. Anything less is unavailable.
-func cashSweepLedger(acct *rpc.AccountResult) (string, map[string]cashSweepLedgerRow, string) {
-	return cashSweepLedgerAt(acct, time.Now().UTC())
 }
 
 // evaluateOptionExit evaluates a row whose quote was requested, under the

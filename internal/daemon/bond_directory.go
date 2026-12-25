@@ -9,8 +9,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/bondfacts"
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/bondsource"
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
@@ -34,13 +36,13 @@ type cashSweepBonds struct {
 	german bondsource.GermanBills
 	// source replaces the bill source the proposal engine reads; nil reads
 	// the daemon's own (tests set it).
-	source cashSweepBillSource
+	source cashplan.BillSource
 	// evidence holds the issuer sources a user bond buy is admitted by
 	// (bond_evidence.go).
 	evidence *bondsource.Issuers
 	// yields keeps the daily yield records the console's spread since
-	// purchase is read from (bond_facts.go).
-	yields *bondYieldRecords
+	// purchase is read from.
+	yields *bondfacts.YieldRecords
 }
 
 // Positions wait this long for a cold classification; the lookup goes on
@@ -141,7 +143,7 @@ func (s *Server) classifyBondPositions(ctx context.Context, rows []rpc.PositionV
 					b.Class, b.ISIN, b.CUSIP, b.Issuer = view.Class, view.ISIN, view.CUSIP, view.Issuer
 					b.Maturity, b.DaysToMaturity, b.Coupon = view.Maturity, view.DaysToMaturity, view.Coupon
 					if view.Class == rpc.BondClassBill {
-						b.Maturity, b.MaturitySource, b.MaturitySourceAsOf, err = cashSweepHeldMaturity(serverBillSource{s}, lines, line, now)
+						b.Maturity, b.MaturitySource, b.MaturitySourceAsOf, err = cashplan.HeldMaturity(serverBillSource{s}, lines, line, now)
 						if err == nil {
 							date, _ := time.Parse(time.DateOnly, b.Maturity)
 							b.DaysToMaturity = new(bondline.DaysLeft(bondline.Day(now), date))
@@ -153,9 +155,9 @@ func (s *Server) classifyBondPositions(ctx context.Context, rows []rpc.PositionV
 			}
 			if b.Currency == "EUR" && row.SecType == ibkrlib.SecTypeBill && b.ISIN == "" {
 				if candidate, bindingErr := s.heldGermanBinding(ctx, row, now); bindingErr == nil {
-					b.Class, b.ISIN, b.Maturity = rpc.BondClassBill, candidate.id, candidate.maturity.Format(time.DateOnly)
-					b.ResolutionSource, b.MaturitySource, b.MaturitySourceAsOf = candidate.resolutionSource, candidate.maturitySource, candidate.publicFetchedAt
-					b.DaysToMaturity = new(candidate.days)
+					b.Class, b.ISIN, b.Maturity = rpc.BondClassBill, candidate.ID, candidate.Maturity.Format(time.DateOnly)
+					b.ResolutionSource, b.MaturitySource, b.MaturitySourceAsOf = candidate.ResolutionSource, candidate.MaturitySource, candidate.PublicFetchedAt
+					b.DaysToMaturity = new(candidate.Days)
 					err = nil
 				} else {
 					b.Class, b.Maturity, b.DaysToMaturity = rpc.BondClassUnresolved, "", nil

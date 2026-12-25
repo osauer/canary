@@ -147,7 +147,7 @@ func (s *Server) handlePositionsListCapturedForScope(ctx context.Context, req *r
 	res.BondRisk = s.measureBondPositions(ctx, res.Bonds, res.Stocks, netLiquidationBase, baseCcy, time.Now())
 	completedAt := time.Now().UTC()
 	res.Authority = positionsResultDataAuthority(expectedScope, health, completedAt)
-	res.Authority.PortfolioComplete = wantSym == "" && wantType == "" && currentPortfolioAuthority(res.Authority)
+	res.Authority.PortfolioComplete = wantSym == "" && wantType == "" && stateio.AccountDataCurrent(res.Authority)
 	authorityScope := expectedScope
 	if !s.bindPositionsSession(ctx, c, session, sessionOK, res, expectedScope) {
 		authorityScope = stateio.BrokerScope{}
@@ -280,7 +280,7 @@ func (s *Server) bindPositionsSession(ctx context.Context, c *ibkrlib.Connector,
 		withdrawPositionsAuthority(res)
 		return false
 	}
-	if !currentPortfolioAuthority(res.Authority) {
+	if !stateio.AccountDataCurrent(res.Authority) {
 		return true
 	}
 	res.Authority.BrokerReadSession = s.cashSweepReadSession(c, session)

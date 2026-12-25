@@ -112,7 +112,7 @@ func TestSimulatedTWSOrderFramesStayFastOnALargeJournal(t *testing.T) {
 	took := time.Since(started)
 	seen := map[[2]int]bool{}
 	for _, o := range snap.Orders {
-		if brokerOrderWorking(o) {
+		if orderbook.BrokerOrderWorking(o) {
 			seen[[2]int{o.ClientID, o.OrderID}] = true
 		}
 	}

@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
+	"github.com/osauer/canary/v5/internal/daemon/leveling"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/daemon/strategymonth"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -94,7 +96,7 @@ type proposalEngine struct {
 	// levelingRates keeps the interest rates measured from the broker's
 	// statements for an hour; levelingRatesForTest replaces the read in tests.
 	levelingRates        currencyLevelingRatesCache
-	levelingRatesForTest func(now time.Time) (map[string]currencyLevelingRate, string, string)
+	levelingRatesForTest func(now time.Time) (map[string]leveling.Rate, string, string)
 	// indexLoss keeps the served rows' index-fall figures for one snapshot
 	// and evaluation (proposal_index_loss.go).
 	indexLoss proposalIndexLossCache
@@ -124,9 +126,8 @@ type proposalEngine struct {
 	queued *queuedAuthStore
 	// billUnits holds the cash sweep's unit checks (cash_sweep_orders.go).
 	billUnits cashSweepBillUnitLatch
-	// sweepFees holds the sweep's fee per face from accepted previews
-	// (cash_sweep_fee_memory.go).
-	sweepFees cashSweepFeeMemory
+	// sweepFees holds the sweep's fee per face from accepted previews.
+	sweepFees cashplan.FeeMemory
 	// queuedRefreshForTest replaces the executor's fresh refresh (which
 	// needs a gateway) in hermetic tests of the queued send path.
 	queuedRefreshForTest func(ctx context.Context) (rpc.TradeProposalSnapshot, error)

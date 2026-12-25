@@ -159,42 +159,6 @@ func TestCashSweepPriorityConcurrentCASAndNarrowValidation(t *testing.T) {
 	}
 }
 
-func TestRuntimeCashPriorityOnlyReordersWithoutReserveOptIn(t *testing.T) {
-	policy := cashSweepTestPolicy(rpc.CashSweepModeShadow, 1e9)
-	if policy.Cash.Sweep.ReserveDesign() {
-		t.Fatal("fixture already opted in")
-	}
-	in := cashSweepTestInput(map[string]float64{"USD": 60000, "EUR": 40000})
-	baseline := cashSweepPlanFor(policy, in, cashSweepTestNow())
-	for _, priority := range []string{"usd_first", "balanced", "eur_first"} {
-		in.OrderingPriority = &priority
-		plan := cashSweepPlanFor(policy, in, cashSweepTestNow())
-		if policy.Cash.Sweep.ReserveDesign() || policy.Cash.Sweep.CurrencyPriority != "" || plan.status.ReserveState != "" || plan.status.ReserveCushionEUR != nil {
-			t.Fatal("ordering opted into reserve design", priority)
-		}
-		if plan.status.CurrencyPriority != priority || plan.status.CurrencyPrioritySource != "runtime" {
-			t.Fatal("source missing")
-		}
-		for _, original := range baseline.currencies {
-			current := cashSweepCurrencyOf(t, plan, original.status.Currency)
-			current.status.PriorityRank = original.status.PriorityRank
-			if !reflect.DeepEqual(current, original) {
-				t.Fatalf("ordering changed financial plan for %s", priority)
-			}
-		}
-	}
-	priority := "eur_first"
-	in.OrderingPriority = &priority
-	if got := cashSweepPlanFor(policy, in, cashSweepTestNow()).currencies[0].status.Currency; got != "EUR" {
-		t.Fatal("ordering override unused", got)
-	}
-	policy.Cash.Sweep.CurrencyPriority = "usd_first"
-	plan := cashSweepPlanFor(policy, in, cashSweepTestNow())
-	if plan.status.ReserveState != "unavailable" || !strings.HasPrefix(plan.status.ReserveReason, "reserve_calibration_required:") {
-		t.Fatal("override bypassed opted-in reserve hold")
-	}
-}
-
 func TestCashSweepPriorityDispatchPreservesConflict(t *testing.T) {
 	s, core := cashPreferenceServer(t)
 	dispatch := func(method string, params string) rpc.Response {

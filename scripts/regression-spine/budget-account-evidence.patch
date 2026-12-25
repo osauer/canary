@@ -6,7 +6,7 @@ index c557c7a..b4a88d5 100644
  		// takes it: bound to this broker scope and policy, never re-measured.
  		in.Rules, _ = server.cachedRulebookResult(server.currentRulebookBinding(), rulesPreviewTTL, server.orderNow().UTC())
  	}
--	if acct != nil && currentPortfolioAuthority(acct.Authority) && acct.AccountID == acct.Authority.Scope.AccountID &&
+-	if acct != nil && stateio.AccountDataCurrent(acct.Authority) && acct.AccountID == acct.Authority.Scope.AccountID &&
 -		acct.Authority.Fields != nil && acct.Authority.Fields.BaseCurrency && normCcy(acct.BaseCurrency) != "" {
 -		in.AccountBaseCurrency = normCcy(acct.BaseCurrency)
 -		if acct.Authority.Fields.NetLiquidation && positiveFinite(acct.NetLiquidation) {

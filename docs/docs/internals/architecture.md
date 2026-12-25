@@ -71,11 +71,13 @@ say what belongs in a part and what stays in the daemon itself.
 | Part | Job |
 |---|---|
 | `alertshadow` | Alert episodes. |
+| `bondfacts` | What a held bill or bond is worth to its holder: price, yield, rate risk and the gain since purchase. |
 | `bondline` | One bill or bond as the broker lists it: identity, class, size and price conventions, hours and last quote. |
 | `bondsource` | What public sources publish about bills and bonds: TreasuryDirect, the German Finance Agency, the ECB and OpenFIGI. |
 | `bookdelta` | A held line's base dollar delta and the delta-reducing exit rule. |
 | `briefrows` | The brief's rows, judged and ranked from the snapshots. |
 | `briefview` | The brief's prose. |
+| `cashplan` | The cash sweep's plan: from each currency's cash, as the broker reports it, to the bill it should buy or sell. |
 | `corestore` | The store, `daemon.db`: schema, transactions, backup and recovery. |
 | `coreupgrade` | The schema upgrades of `daemon.db`. |
 | `dailybars` | Figures worked out from a contract's daily bars. |
@@ -83,12 +85,13 @@ say what belongs in a part and what stays in the daemon itself.
 | `earnings` | Earnings dates. |
 | `flexstatements` | The broker's Flex statements: asking IBKR for them, judging the query, keeping the files and the store's view of them. |
 | `fxcontrib` | The year's currency contribution and the backfill of the daily statements it lacks. |
-| `fxrates` | The last known good currency rates. |
+| `fxrates` | What a currency rate is read from: the major pair the broker lists, and the last known good rate. |
 | `gammastore` | Zero-gamma storage and settlement arithmetic. |
 | `gammazero` | The zero-gamma compute, its schedule and its served results. |
 | `holdings` | Held positions in base currency: the ledger's rates, the rows, and their totals by underlying, asset class and sector. |
 | `ibkrpoll` | Budgeted reads of the connector's market data, and what the gateway's refusals and data-farm notices mean. |
 | `lendingmarket` | One stock's row of market context for the lending screens. |
+| `leveling` | The repayment plan for a borrowed currency: which currencies pay, how much each converts and what that saves. |
 | `mandatebook` | How much the held book may lose: the book as the mandate measures it, the daily closes it is judged on and the size of a forced cut. |
 | `marketevents` | Borrow availability and fees, the threshold list and trading halts. |
 | `markettape` | The session archive. |

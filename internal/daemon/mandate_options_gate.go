@@ -366,7 +366,7 @@ func (s *Server) mandatePendingPremium(draft rpc.OrderDraft, input *mandate.Inpu
 		if err != nil {
 			return nil, err
 		}
-		if err := tally.add(view, brokerOrderRemaining(row.Order), journal.legsOf(row.Journal), filledAt); err != nil {
+		if err := tally.add(view, orderbook.BrokerOrderRemaining(row.Order), journal.legsOf(row.Journal), filledAt); err != nil {
 			return nil, err
 		}
 		for i := range journal.views {

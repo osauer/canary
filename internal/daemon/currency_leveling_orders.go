@@ -12,6 +12,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
+	"github.com/osauer/canary/v5/internal/daemon/fxrates"
+	"github.com/osauer/canary/v5/internal/daemon/leveling"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -94,7 +97,7 @@ func normalizePreviewFXContract(in rpc.ContractParams) (rpc.ContractParams, erro
 	if out.Exchange == "" {
 		out.Exchange = rpc.CurrencyLevelingExchange
 	}
-	pair, _, err := canonicalOrderFXContract(out.Symbol, out.Currency)
+	pair, _, err := fxrates.MajorPair(out.Symbol, out.Currency)
 	switch {
 	case out.Exchange != rpc.CurrencyLevelingExchange:
 		return rpc.ContractParams{}, errBadRequest("a CASH preview is a conversion on IDEALPRO only")
@@ -249,7 +252,7 @@ func currencyLevelingReduceException(prop rpc.TradeProposal) (currencyLevelingEx
 		return none, false
 	}
 	c := prop.Contract
-	pair, _, err := canonicalOrderFXContract(b.Currency, b.FundingCurrency)
+	pair, _, err := fxrates.MajorPair(b.Currency, b.FundingCurrency)
 	wantAction := rpc.OrderActionBuy
 	if b.Currency == pair.Currency {
 		wantAction = rpc.OrderActionSell
@@ -269,7 +272,7 @@ func currencyLevelingReduceException(prop rpc.TradeProposal) (currencyLevelingEx
 		return none, false
 	case !positiveFinite(b.ExchangeRate) || !positiveFinite(b.MaxSlippageBP) || b.MaxSlippageBP > policyfiles.LevelingMaxSlippageBP:
 		return none, false
-	case b.Target > b.CushionBase/b.ExchangeRate+cashSweepMoneyEpsilon:
+	case b.Target > b.CushionBase/b.ExchangeRate+cashplan.MoneyEpsilon:
 		// A share of the target never reaches past the policy cushion.
 		return none, false
 	case b.Legs < 1 || b.Leg < 1 || b.Leg > b.Legs:
@@ -279,7 +282,7 @@ func currencyLevelingReduceException(prop rpc.TradeProposal) (currencyLevelingEx
 	// never more than the funding currency's cash less what working and
 	// armed buys hold of it.
 	available := b.Allotment
-	if !positiveFinite(available) || available > b.FundingCash-b.FundingCommitted+cashSweepMoneyEpsilon {
+	if !positiveFinite(available) || available > b.FundingCash-b.FundingCommitted+cashplan.MoneyEpsilon {
 		return none, false
 	}
 	return currencyLevelingException{Currency: b.Currency, Funding: b.FundingCurrency, Symbol: pair.Symbol, PairCurrency: pair.Currency, Action: wantAction,
@@ -329,16 +332,16 @@ func (x currencyLevelingException) previewBlockers(preview *rpc.OrderPreviewResu
 		received, spent = q*max(ask, limit), q
 	}
 	var out []rpc.TradingBlocker
-	if x.Cash+received > x.Target+cashSweepMoneyEpsilon {
+	if x.Cash+received > x.Target+cashplan.MoneyEpsilon {
 		out = append(out, rpc.TradingBlocker{Code: rpc.CurrencyLevelingBlockerBeyondTarget,
 			Message: fmt.Sprintf("at the quote's far side the conversion brings in up to %s, taking %s to %s, above its share of the target, %s",
-				currencyLevelingMoney(received, x.Currency, false), x.Currency, currencyLevelingMoney(x.Cash+received, x.Currency, true), currencyLevelingMoney(x.Target, x.Currency, true)),
+				leveling.Money(received, x.Currency, false), x.Currency, leveling.Money(x.Cash+received, x.Currency, true), leveling.Money(x.Target, x.Currency, true)),
 			Action: "Refresh proposals; the next cycle sizes the conversion at the current rate."})
 	}
-	if spent > x.Available+cashSweepMoneyEpsilon {
+	if spent > x.Available+cashplan.MoneyEpsilon {
 		out = append(out, rpc.TradingBlocker{Code: rpc.CurrencyLevelingBlockerFundingShort,
 			Message: fmt.Sprintf("the conversion spends up to %s, more than the %s allotted to it",
-				currencyLevelingMoney(spent, x.Funding, false), currencyLevelingMoney(x.Available, x.Funding, false)),
+				leveling.Money(spent, x.Funding, false), leveling.Money(x.Available, x.Funding, false)),
 			Action: "Refresh proposals; leveling never borrows one currency to repay another."})
 	}
 	return out
@@ -369,7 +372,7 @@ func (e *proposalEngine) currencyLevelingOrderBlockers(ctx context.Context, p rp
 	if err != nil {
 		return unavailable("complete, current open-order inventory from every client is unavailable, so a conversion already working cannot be ruled out")
 	}
-	working := currencyLevelingWorkingFrom(snapshot.Orders, scope)
+	working := leveling.WorkingFrom(snapshot.Orders, scope)
 	if working[b.Currency] || working[b.FundingCurrency] {
 		return []rpc.TradingBlocker{{Code: rpc.CurrencyLevelingBlockerWorking,
 			Message: fmt.Sprintf("a conversion in %s or %s is already working at the broker; this row waits until it fills or is cancelled, then recomputes from the new balances", b.Currency, b.FundingCurrency),

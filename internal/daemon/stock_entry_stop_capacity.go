@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -53,7 +54,7 @@ func attachedStopCapacity(working []brokerWorkingOrder, target brokerWorkingOrde
 			g = &claim{key: k, added: true, id: r.Order.OrderID}
 			groups[k] = g
 		}
-		q := brokerOrderRemaining(r.Order)
+		q := orderbook.BrokerOrderRemaining(r.Order)
 		if protective {
 			g.stop = math.Max(g.stop, q)
 			g.added = g.added && r.Journal != nil && r.Journal.EntryLink != nil

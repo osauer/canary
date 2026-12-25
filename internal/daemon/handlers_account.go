@@ -14,6 +14,7 @@ import (
 	"github.com/osauer/canary/v5/internal/broker"
 	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/reconcile"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
@@ -122,15 +123,15 @@ func (s *Server) buildAccountSummaryWithAuthority(ctx context.Context, observe b
 	if res.BaseCurrency != "" {
 		ledger := s.repairCurrencyLedgerFXRatesCached(ctx, c, raw.CurrencyLedger, res.BaseCurrency)
 		res.CurrencyExposure = buildCurrencyExposure(ledger, res.BaseCurrency)
-		annotateLedgerCash(res, ledger, raw.Raw)
-		annotateSettledCashSchedules(res, c.CaptureSettledCashSchedulesForSession(healthBinding, scope.Account))
+		cashplan.AnnotateLedgerCash(res, ledger, raw.Raw)
+		cashplan.AnnotateSettledSchedules(res, c.CaptureSettledCashSchedulesForSession(healthBinding, scope.Account))
 	}
 	s.annotateCashInterest(res)
 	s.annotateWebCash(ctx, res, c, healthBinding, scope, authority)
 	snap, observed := s.fillAccountDailyPnL(ctx, c, res, scope.Account)
 	pnlSessionKey := s.observeAccountDailyPnL(res, scope, snap, observed)
 	res.Authority = accountResultDataAuthority(scope, raw, provenance, res)
-	if currentPortfolioAuthority(res.Authority) && provenance == broker.ProvenanceRequest {
+	if stateio.AccountDataCurrent(res.Authority) && provenance == broker.ProvenanceRequest {
 		// The wire value carries the client's own socket epoch, so the read's
 		// session goes back through the adapter that captured it.
 		origin, _ := a.Concrete(snapshot.source.binding)
@@ -335,7 +336,7 @@ func (s *Server) accountCapitalReading(ctx context.Context, read accountSummaryR
 		if s.accounts.fillQuotes != nil {
 			pnl.Fills = func(from, to time.Time) ([]rpc.FillQuoteRecord, bool) { return s.mandateFillsBetween(scope, from, to) }
 		}
-		if currentPortfolioAuthority(res.Authority) && read.provenance == broker.ProvenanceRequest {
+		if stateio.AccountDataCurrent(res.Authority) && read.provenance == broker.ProvenanceRequest {
 			valuation = reconcile.CaptureValuation(read.raw, positions, res.AsOf, s.marketCaches.reconFX.quotes(ctx, read.raw, s.nowUTC(), s.fetchReconFXQuote))
 		}
 	}

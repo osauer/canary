@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -120,7 +121,7 @@ func canaryWorkingSellStops(views []rpc.OrderView, snapshot *ibkrlib.OpenOrderSn
 			echoed := false
 			for _, row := range working {
 				if row.Journal != nil && row.Journal.OrderRef == view.OrderRef && row.Journal.ReservedOrderID == view.ReservedOrderID {
-					stop.Order, stop.Remaining = row.Order, brokerOrderRemaining(row.Order)
+					stop.Order, stop.Remaining = row.Order, orderbook.BrokerOrderRemaining(row.Order)
 					stop.Group, stop.Type = strings.TrimSpace(row.Order.OcaGroup), row.Order.OcaType
 					echoed = true
 					break

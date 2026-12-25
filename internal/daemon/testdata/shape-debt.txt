@@ -15,6 +15,14 @@
 alertshadow -> corestore 1
 alertshadow -> earnings 1
 alertshadow -> stateio 1
+bondfacts -> bondline 1
+bondfacts -> bondsource 1
+bondfacts -> corestore 1
+bondfacts -> ibkrpoll 1
+bondfacts -> orderbook 1
+bondfacts -> pkg/ibkr 1
+bondfacts -> policyfiles 1
+bondfacts -> stateio 1
 bondline -> pkg/ibkr 1
 bondline -> policyfiles 1
 bondsource -> bondline 1
@@ -26,6 +34,16 @@ briefrows -> briefview 1
 briefrows -> earnings 1
 briefrows -> gammazero 1
 briefrows -> regimecore 1
+cashplan -> bondline 1
+cashplan -> bondsource 1
+cashplan -> briefview 1
+cashplan -> corestore 1
+cashplan -> ibkrpoll 1
+cashplan -> orderbook 1
+cashplan -> pkg/ibkr 1
+cashplan -> policyfiles 1
+cashplan -> reconcile 1
+cashplan -> stateio 1
 coreupgrade -> corestore 1
 coreupgrade -> stateio 1
 dailybars -> briefview 1
@@ -60,6 +78,13 @@ ibkrpoll -> pkg/ibkr 1
 internal/breadth/spx -> corestore 1
 internal/cli -> policyfiles 1
 lendingmarket -> markettape 1
+leveling -> briefview 1
+leveling -> cashplan 1
+leveling -> fxrates 1
+leveling -> orderbook 1
+leveling -> pkg/ibkr 1
+leveling -> policyfiles 1
+leveling -> stateio 1
 mandatebook -> bookdelta 1
 mandatebook -> briefview 1
 mandatebook -> corestore 1
@@ -123,18 +148,14 @@ account_authority.go 176
 account_intraday.go 223
 add_market.go 413
 alert_shadow_cadence.go 245
-bond_facts.go 568
 broker_opend.go 166
 broker_permissions.go 201
-cash_interest_rates.go 246
 cash_policy_device.go 212
 cash_policy_edit.go 877
 cash_policy_handlers.go 178
 cash_policy_presets.go 177
 cash_policy_settings.go 773
-cash_sweep_account.go 159
-cash_sweep_bills.go 238
-cash_sweep_orders.go 257
+cash_sweep_orders.go 225
 chain.go 164
 core_rebalance.go 220
 coverage.go 241
@@ -166,7 +187,7 @@ order_lifecycle.go 302
 order_place_trading.go 164
 order_preview.go 1222
 order_read_model.go 398
-order_risk_authority.go 382
+order_risk_authority.go 354
 order_staging_store.go 186
 order_uncovered_short.go 156
 order_write_helpers.go 218
@@ -176,9 +197,8 @@ portfolio_plan.go 220
 proposal_automatic.go 369
 proposal_automatic_submit.go 229
 proposal_budget.go 999
-proposal_cash_sweep.go 1138
-proposal_currency_leveling.go 744
-proposal_currency_leveling_bundle.go 175
+proposal_cash_sweep.go 223
+proposal_currency_leveling_bundle.go 172
 proposal_generate.go 1126
 proposal_opportunity_store.go 523
 proposal_outcomes.go 360
@@ -191,7 +211,7 @@ proposal_stop_risk.go 241
 proposal_strategy_legs.go 169
 protection_coverage.go 335
 protection_policy_manager.go 197
-protective_exit.go 321
+protective_exit.go 312
 protective_oca.go 163
 protective_stop_guard.go 192
 reduce.go 447
@@ -253,8 +273,8 @@ subs.go 1
 [surface]
 
 [total]
-lines that need nothing of Server 45107
-methods of Server and functions that take it 1745
+lines that need nothing of Server 41319
+methods of Server and functions that take it 1744
 
 [lock]
 Server.mu -> gatewayAppWatch.mu 1
@@ -267,8 +287,8 @@ alertshadow.EpisodeRegistry.mu -> corestore.Store.healthMu 1
 alertshadow.EpisodeRegistry.mu -> corestore.Store.writeMu 1
 automaticSubmissionStore.mu -> corestore.Store.healthMu 1
 automaticSubmissionStore.mu -> corestore.Store.writeMu 1
-bondYieldRecords.mu -> corestore.Store.healthMu 1
-bondYieldRecords.mu -> corestore.Store.writeMu 1
+bondfacts.YieldRecords.mu -> corestore.Store.healthMu 1
+bondfacts.YieldRecords.mu -> corestore.Store.writeMu 1
 brokerPermissionStore.mu -> corestore.Store.healthMu 1
 brokerPermissionStore.mu -> corestore.Store.writeMu 1
 brokerWriteRuntime.brokerWriteMu -> Server.mu 1
@@ -277,7 +297,7 @@ brokerWriteRuntime.brokerWriteMu -> alertRuntime.alertEvidenceMu 1
 brokerWriteRuntime.brokerWriteMu -> alertRuntime.protectionOrderSnapshotMu 1
 brokerWriteRuntime.brokerWriteMu -> alertshadow.EpisodeRegistry.mu 1
 brokerWriteRuntime.brokerWriteMu -> automaticSubmissionStore.mu 1
-brokerWriteRuntime.brokerWriteMu -> bondYieldRecords.mu 1
+brokerWriteRuntime.brokerWriteMu -> bondfacts.YieldRecords.mu 1
 brokerWriteRuntime.brokerWriteMu -> bondline.Directory.mu 1
 brokerWriteRuntime.brokerWriteMu -> bondsource.Issuers.mu 1
 brokerWriteRuntime.brokerWriteMu -> brokerPermissionStore.mu 1
@@ -286,7 +306,7 @@ brokerWriteRuntime.brokerWriteMu -> cashInterestTiersCache.mu 1
 brokerWriteRuntime.brokerWriteMu -> cashLedgerAuthority.mu 1
 brokerWriteRuntime.brokerWriteMu -> cashSweepBillUnitLatch.mu 1
 brokerWriteRuntime.brokerWriteMu -> cashSweepBonds.mu 1
-brokerWriteRuntime.brokerWriteMu -> cashSweepFeeMemory.mu 1
+brokerWriteRuntime.brokerWriteMu -> cashplan.FeeMemory.mu 1
 brokerWriteRuntime.brokerWriteMu -> coreTargetStore.mu 1
 brokerWriteRuntime.brokerWriteMu -> corestore.Store.healthMu 1
 brokerWriteRuntime.brokerWriteMu -> corestore.Store.writeMu 1
@@ -381,7 +401,7 @@ brokerWriteRuntime.deskExecutionMu -> corestore.Store.writeMu 1
 cashPolicyBookCache.mu -> Server.mu 1
 cashPolicyBookCache.mu -> accountSnapshotAuthority.mu 1
 cashPolicyBookCache.mu -> automaticSubmissionStore.mu 1
-cashPolicyBookCache.mu -> bondYieldRecords.mu 1
+cashPolicyBookCache.mu -> bondfacts.YieldRecords.mu 1
 cashPolicyBookCache.mu -> bondline.Directory.mu 1
 cashPolicyBookCache.mu -> bondsource.Issuers.mu 1
 cashPolicyBookCache.mu -> cashInterestTiersCache.mu 1
@@ -421,10 +441,10 @@ cashPolicyBookCache.mu -> riskPolicyManager.mu 1
 cashPolicyBookCache.mu -> riskcapital.Store.mu 1
 cashPolicyBookCache.mu -> rulebookPolicyManager.mu 1
 cashPolicyBookCache.mu -> rulesRuntime.rulesRegimeStageMu 1
-cashSweepBonds.mu -> bondYieldRecords.mu 1
+cashSweepBonds.mu -> bondfacts.YieldRecords.mu 1
 cashSweepBonds.mu -> corestore.Store.healthMu 1
-cashSweepFeeMemory.mu -> corestore.Store.healthMu 1
-cashSweepFeeMemory.mu -> corestore.Store.writeMu 1
+cashplan.FeeMemory.mu -> corestore.Store.healthMu 1
+cashplan.FeeMemory.mu -> corestore.Store.writeMu 1
 coreTargetStore.mu -> corestore.Store.healthMu 1
 coreTargetStore.mu -> corestore.Store.writeMu 1
 corestore.Store.writeMu -> corestore.Store.healthMu 1
@@ -548,7 +568,7 @@ setupmarkouts.Store.mu -> corestore.Store.healthMu 1
 setupmarkouts.Store.mu -> corestore.Store.writeMu 1
 storageRuntime.holdingLocksMu -> Server.mu 1
 storageRuntime.holdingLocksMu -> accountSnapshotAuthority.mu 1
-storageRuntime.holdingLocksMu -> bondYieldRecords.mu 1
+storageRuntime.holdingLocksMu -> bondfacts.YieldRecords.mu 1
 storageRuntime.holdingLocksMu -> bondline.Directory.mu 1
 storageRuntime.holdingLocksMu -> bondsource.Issuers.mu 1
 storageRuntime.holdingLocksMu -> cashSweepBonds.mu 1

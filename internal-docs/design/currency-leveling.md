@@ -8,8 +8,9 @@ cost of converting. Nothing converts without the owner's approval.
 Leveling is off by default. Its broker assumptions A1 to A7 are
 `proof pending: first live conversion`.
 
-Code: `internal/daemon/proposal_currency_leveling*.go`,
-`currency_leveling_*.go`, `policyfiles/currency_leveling.go` (the settings)
+Code: `internal/daemon/leveling` (the plan), `proposal_currency_leveling*.go`
+and `currency_leveling_*.go` (its inputs, rows and order checks),
+`policyfiles/currency_leveling.go` (the settings)
 and `internal/rpc/currency_leveling.go`. Authority and policy rules are in the
 root [AGENTS.md](../../AGENTS.md).
 
@@ -89,7 +90,7 @@ a conversion is refused if it could:
 
 ### Pairs and session
 
-- Pairs are IDEALPRO's conventional majors (`canonicalOrderFXContract`). Any
+- Pairs are IDEALPRO's conventional majors (`fxrates.MajorPair`). Any
   other currency holds.
 - The session runs from Sunday 17:15 to Friday 17:00 New York time. It is
   closed daily 17:00–17:15.

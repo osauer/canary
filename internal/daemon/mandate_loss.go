@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -75,7 +76,7 @@ func mandateStopForPosition(candidate brokerWorkingOrder, row rpc.PositionView) 
 	if order.ConID != row.ConID || !mandateStopEffective(candidate) || !strings.EqualFold(order.Action, mandateAction(row)) || !mandateConditionalOrder(order.OrderType) {
 		return mandatebook.ArmedStop{}, false
 	}
-	stop := mandatebook.ArmedStop{StopPrice: mandateStopPrice(order), Quantity: brokerOrderRemaining(order)}
+	stop := mandatebook.ArmedStop{StopPrice: mandateStopPrice(order), Quantity: orderbook.BrokerOrderRemaining(order)}
 	return stop, positiveFinite(stop.StopPrice) && positiveFinite(stop.Quantity)
 }
 

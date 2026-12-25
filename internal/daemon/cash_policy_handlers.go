@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
-
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -264,7 +264,7 @@ func (s *Server) cashPolicyBook(ctx context.Context) cashPolicyBook {
 			active, _ := m.Active()
 			bucket = active.Cash.Sweep
 		}
-		cashSweepReadCash(&b.sweep, bucket, acct, pos, now)
+		cashplan.ReadCash(&b.sweep, bucket, acct, pos, now)
 		b.base, b.ledgerReason, b.check = b.sweep.BaseCurrency, b.sweep.LedgerReason, policyfiles.CheckBookFrom(acct, pos)
 		for ccy, row := range b.sweep.Ledger {
 			if row.Observed {

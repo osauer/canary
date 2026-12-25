@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -16,11 +17,11 @@ import (
 
 // A EUR-based book with EUR and USD cash and no HKD row: the broker lists
 // only currencies with a balance. Synthetic figures.
-func borrowedTestBook() (map[string]cashSweepLedgerRow, cashSweepCommitments) {
-	return map[string]cashSweepLedgerRow{
+func borrowedTestBook() (map[string]cashplan.LedgerRow, cashplan.Commitments) {
+	return map[string]cashplan.LedgerRow{
 		"EUR": {Observed: true, TradeDate: 50000, Settled: new(50000.), ExchangeRate: 1},
 		"USD": {Observed: true, TradeDate: 20000, Settled: new(20000.), ExchangeRate: 0.9},
-	}, cashSweepCommitments{Known: true, ByCurrency: map[string]float64{}}
+	}, cashplan.Commitments{Known: true, ByCurrency: map[string]float64{}}
 }
 
 func borrowedTestBucket(on *bool) *policyfiles.CashSweep {
@@ -30,8 +31,8 @@ func borrowedTestBucket(on *bool) *policyfiles.CashSweep {
 const hkdRate, borrowedReserve = 0.11, 10000.
 
 // withHKD is the ledger as stockAddEvidence completes it for an absent row.
-func withHKD(ledger map[string]cashSweepLedgerRow, row cashSweepLedgerRow) map[string]cashSweepLedgerRow {
-	out := map[string]cashSweepLedgerRow{"HKD": row}
+func withHKD(ledger map[string]cashplan.LedgerRow, row cashplan.LedgerRow) map[string]cashplan.LedgerRow {
+	out := map[string]cashplan.LedgerRow{"HKD": row}
 	maps.Copy(out, ledger)
 	return out
 }
@@ -44,7 +45,7 @@ func TestStockAddNativeCashReadsAnAbsentCurrencyOnlyWhenBorrowingIsAllowed(t *te
 	if absent, err := stockAddNativeCash(true, "EUR", ledger, "HKD"); err != nil || !absent {
 		t.Fatalf("key on: absent=%v %v", absent, err)
 	}
-	unobserved := map[string]cashSweepLedgerRow{"EUR": {TradeDate: 50000, ExchangeRate: 1}}
+	unobserved := map[string]cashplan.LedgerRow{"EUR": {TradeDate: 50000, ExchangeRate: 1}}
 	if _, err := stockAddNativeCash(true, "EUR", unobserved, "HKD"); err == nil {
 		t.Fatal("an unobserved ledger read an absent currency as zero")
 	}
@@ -55,7 +56,7 @@ func TestStockAddNativeCashReadsAnAbsentCurrencyOnlyWhenBorrowingIsAllowed(t *te
 
 func TestStockAddBorrowsItsCurrencyAgainstOtherCashBeyondTheReserve(t *testing.T) {
 	ledger, commitments := borrowedTestBook()
-	ledger = withHKD(ledger, cashSweepLedgerRow{Observed: true, Settled: new(0.), ExchangeRate: hkdRate})
+	ledger = withHKD(ledger, cashplan.LedgerRow{Observed: true, Settled: new(0.), ExchangeRate: hkdRate})
 	buy := rpc.AddParams{Quantity: 1000, LimitPrice: 80}
 	off, err := stockAddFunding(borrowedTestBucket(nil), ledger, commitments, "HKD", borrowedReserve, hkdRate, buy)
 	if err != nil || off.BorrowAllowed || off.Spendable >= 0 {
@@ -99,11 +100,11 @@ func slicesIndexCode(w []risk.StockAddBlocker, code string) int {
 }
 
 func TestStockAddBorrowingIsHeldWhenOtherCashDoesNotCoverTheReserve(t *testing.T) {
-	ledger := map[string]cashSweepLedgerRow{
+	ledger := map[string]cashplan.LedgerRow{
 		"EUR": {Observed: true, TradeDate: 12000, Settled: new(12000.), ExchangeRate: 1},
 		"HKD": {Observed: true, Settled: new(0.), ExchangeRate: hkdRate},
 	}
-	cash, err := stockAddFunding(borrowedTestBucket(new(true)), ledger, cashSweepCommitments{Known: true}, "HKD", borrowedReserve, hkdRate, rpc.AddParams{Quantity: 1000, LimitPrice: 80})
+	cash, err := stockAddFunding(borrowedTestBucket(new(true)), ledger, cashplan.Commitments{Known: true}, "HKD", borrowedReserve, hkdRate, rpc.AddParams{Quantity: 1000, LimitPrice: 80})
 	if err != nil || cash.Spendable >= 0 {
 		t.Fatalf("other cash short of the reserve still funded a borrow: %+v %v", cash, err)
 	}
@@ -123,8 +124,8 @@ func TestStockAddBorrowingIsHeldWhenOtherCashDoesNotCoverTheReserve(t *testing.T
 // The debit alone no longer holds the add, while unknown cash does.
 func TestStockAddSecondBorrowedBuySeesTheDebitAndTheCommitment(t *testing.T) {
 	ledger, _ := borrowedTestBook()
-	ledger = withHKD(ledger, cashSweepLedgerRow{Observed: true, TradeDate: -80000, Settled: new(-80000.), ExchangeRate: hkdRate})
-	commitments := cashSweepCommitments{Known: true, ByCurrency: map[string]float64{"HKD": 40000}}
+	ledger = withHKD(ledger, cashplan.LedgerRow{Observed: true, TradeDate: -80000, Settled: new(-80000.), ExchangeRate: hkdRate})
+	commitments := cashplan.Commitments{Known: true, ByCurrency: map[string]float64{"HKD": 40000}}
 	cash, err := stockAddFunding(borrowedTestBucket(new(true)), ledger, commitments, "HKD", borrowedReserve, hkdRate, rpc.AddParams{Quantity: 100, LimitPrice: 80})
 	if err != nil || !cash.BorrowAllowed {
 		t.Fatalf("second add: %+v %v", cash, err)
@@ -143,12 +144,12 @@ func TestStockAddSecondBorrowedBuySeesTheDebitAndTheCommitment(t *testing.T) {
 		unknown bool
 		holds   bool
 	}{{false, false, true}, {true, false, false}, {true, true, true}} {
-		in := cashSweepInput{Ledger: ledger}
+		in := cashplan.Input{Ledger: ledger}
 		ccys := []string{"EUR", "HKD", "USD"}
 		if tc.unknown {
 			ccys = append(ccys, "SGD")
 		}
-		b := cashSweepBorrowingFor(borrowedTestBucket(&tc.borrow), in, ccys)
+		b := cashplan.BorrowingFor(borrowedTestBucket(&tc.borrow), in, ccys)
 		if got := stockAddBorrowingHolds(tc.borrow, b); got != tc.holds {
 			t.Errorf("borrow %v unknown %v: holds %v, want %v (%s)", tc.borrow, tc.unknown, got, tc.holds, b.State)
 		}
@@ -160,7 +161,7 @@ func TestStockAddSecondBorrowedBuySeesTheDebitAndTheCommitment(t *testing.T) {
 func TestStockAddDebitCurrencyWithoutAFloatKeepsNone(t *testing.T) {
 	bucket := &policyfiles.CashSweep{NoBuyWhileBorrowed: new(true), Currency: map[string]policyfiles.SweepCurrency{"EUR": {KeepCash: new(5000.)}, "USD": {KeepCash: new(5000.)}}}
 	ledger, commitments := borrowedTestBook()
-	ledger = withHKD(ledger, cashSweepLedgerRow{Observed: true, TradeDate: -80000, Settled: new(-80000.), ExchangeRate: hkdRate})
+	ledger = withHKD(ledger, cashplan.LedgerRow{Observed: true, TradeDate: -80000, Settled: new(-80000.), ExchangeRate: hkdRate})
 	if _, err := stockAddFunding(bucket, ledger, commitments, "USD", borrowedReserve, 0.9, rpc.AddParams{Quantity: 10, LimitPrice: 100}); err == nil {
 		t.Fatal("key off: a currency without a float was funded")
 	}
@@ -174,7 +175,7 @@ func TestStockAddDebitCurrencyWithoutAFloatKeepsNone(t *testing.T) {
 // A USD add its own cash pays is the same to the cent with the key on or off.
 func TestStockAddNativePurchaseUnchangedByTheKey(t *testing.T) {
 	ledger, _ := borrowedTestBook()
-	commitments := cashSweepCommitments{Known: true, ByCurrency: map[string]float64{"USD": 1000}}
+	commitments := cashplan.Commitments{Known: true, ByCurrency: map[string]float64{"USD": 1000}}
 	buy := rpc.AddParams{Quantity: 100, LimitPrice: 100}
 	off, err := stockAddFunding(borrowedTestBucket(nil), ledger, commitments, "USD", borrowedReserve, 0.9, buy)
 	if err != nil {

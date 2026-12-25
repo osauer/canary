@@ -8,7 +8,8 @@ settlement, `keep_cash`), it proposes one bill sale.
 The funding-weighted reserve is built but not commissioned: it is not in use
 yet. The ETF fallback is not built.
 
-Code: `internal/daemon/proposal_cash_sweep.go`, `cash_sweep_*.go`, `bondline`,
+Code: `internal/daemon/cashplan` (the plan), `proposal_cash_sweep.go` and
+`cash_sweep_*.go` (its inputs, rows and order checks), `bondline`,
 `order_preview_bond.go`, `policyfiles/protection.go` (the settings),
 `internal/rpc/cash_sweep.go`, `pkg/ibkr/bond*.go` and
 `internal/risk/cash_sweep_*.go`. Authority and policy rules are in the root
@@ -107,7 +108,7 @@ reads one of these instead: `cash_unavailable`, `settlement_unknown`,
 | P1 (replaces O4): the owner's approval is the last line, so the tax review is advisory. An unset `tax_reviewed_at` adds a detail line and blocks nothing. Writing `mode = "active"` and `cash_sweep` under `pre_authorised` stays the owner's job. | `cashSweepRow` |
 | The unit check against the broker (A9). | `cash_sweep_orders.go` |
 | One broker preview per order, at a fixed quantity. Fees reserve cash and never change the quantity. `min_net_gain` is advice. | `[cash.sweep]` |
-| Canary maintains the settlement route for each bill market. A currency table may override it. | `cash_sweep_calendars.go`; `settlement_exchange`, `settlement_days`, `settlement_valid_through` |
+| Canary maintains the settlement route for each bill market. A currency table may override it. | `cashplan/routes.go`; `settlement_exchange`, `settlement_days`, `settlement_valid_through` |
 | Use existing USD cash. Never propose a EUR-to-USD conversion. Keep one EUR-equivalent cushion across all currencies, default 10,000. The owner left how funding is allocated to engineering. | `currency_priority`, `reserve_cushion_eur` |
 | Sizes scale with the book. Every sizing number is read from the policy file only. | `reserve_floor_base`, `reserve_pct_nlv`, `min_order_notional`, `max_order_notional`, `max_order_pct_nlv`, `bills_exempt_from_trading_max_notional` |
 | No bill buys in any currency while any currency is borrowed. The rule is categorical; it compares no rates. | `no_buy_while_borrowed` |
@@ -115,7 +116,7 @@ reads one of these instead: `cash_unavailable`, `settlement_unknown`,
 | Buy amounts round down, and redemption targets round up, to a step in the base currency. A moving net liquidation value (NLV, the account's value in base currency) then does not restart veto windows. | `order_step_base` (0 means no grid) |
 | Cash credit and debit rates are the broker's live rates, read from the Flex "Interest Details (Tiers)" section. `cash_interest_rate_upper` and `cash_interest_valid_through` are retired, and `canary policy check` names them. | `flex_interest_tiers` |
 | A buy whose conservative benefit over holding cash is zero or less is blocked (`cash_sweep_no_net_gain`). An unavailable estimate and `min_net_gain` stay advisory. | `rpc.CashSweepBlockerNoNetGain` |
-| Among the listed bills inside the maturity window, the sweep buys the one with the highest conservative benefit. The ladder rung only breaks ties. If no bill is above zero, the currency holds. The owner set the EUR window to 28–120 days in the policy file. | `cash_sweep_bills.go` |
+| Among the listed bills inside the maturity window, the sweep buys the one with the highest conservative benefit. The ladder rung only breaks ties. If no bill is above zero, the currency holds. The owner set the EUR window to 28–120 days in the policy file. | `cashplan/bills.go` |
 | The fee per face from the last accepted WhatIf (IBKR's check of an order's fee and margin, which places nothing) is kept per currency and instrument, across restarts. | daemon.db `cash_sweep_fee_rates` |
 
 The compiled per-currency defaults are in `policyfiles.DefaultSweepCurrency`:
@@ -142,7 +143,7 @@ owner approved (`policyfiles.SweepWrittenDefaults`), backs the file up and raise
   cannot be read, every currency holds, sales included.
 - Among sweep rows, restoring liquidity comes before investing.
 - Planned needs are 0 for now, with a stated reason: there is no record of
-  an approved exercise or an announced withdrawal. `cashSweepPlannedNeeds` is
+  an approved exercise or an announced withdrawal. `cashplan.PlannedNeeds` is
   the place where they would plug in.
 
 ### Order size

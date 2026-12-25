@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/leveling"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -42,7 +43,7 @@ func TestCashCommitmentBondEngineReadsUnacknowledgedJournal(t *testing.T) {
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: evidence.Now}, scope, nil
 	}
 	engine := &proposalEngine{server: srv, now: srv.now, queued: &queuedAuthStore{},
-		levelingRatesForTest: func(time.Time) (map[string]currencyLevelingRate, string, string) {
+		levelingRatesForTest: func(time.Time) (map[string]leveling.Rate, string, string) {
 			return levelingRates(), "2026-10-05", ""
 		}}
 	acct := &rpc.AccountResult{AccountID: scope.Account, BaseCurrency: "EUR",
@@ -54,7 +55,7 @@ func TestCashCommitmentBondEngineReadsUnacknowledgedJournal(t *testing.T) {
 	if in.CommittedUnknown[""] == "" {
 		t.Fatalf("production input erased a sent bond absent from the broker snapshot: %+v", in)
 	}
-	if b := levelingBundleFor(currencyLevelingPlanFor(levelingPolicy(), in), "USD"); b != nil {
+	if b := levelingBundleFor(leveling.PlanFor(levelingPolicy(), in), "USD"); b != nil {
 		t.Fatalf("unacknowledged bond left a repayment eligible: %+v", b)
 	}
 }

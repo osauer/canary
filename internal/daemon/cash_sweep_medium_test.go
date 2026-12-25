@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
+	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -25,15 +26,15 @@ func TestCashSweepMinimumIsAWholeBuyInBaseAndNeverHoldsARedemption(t *testing.T)
 	policy.Cash.Sweep.MinOrderNotional = new(10000.0)
 	in := cashSweepTestInput(map[string]float64{"USD": 15500, "EUR": 2000})
 	in.Holdings["EUR"] = eurRedeemInput(50000).Holdings["EUR"]
-	plan := cashSweepPlanFor(policy, in, cashSweepTestNow())
+	plan := cashplan.PlanFor(policy, in, cashSweepTestNow())
 	usd := cashSweepCurrencyOf(t, plan, "USD")
-	if usd.side != "" {
+	if usd.Side != "" {
 		t.Fatal("10500 USD is below the EUR-equivalent whole-order floor")
 	}
 	eur := cashSweepCurrencyOf(t, plan, "EUR")
 	// keep_cash 5000 less cash 2000: a 3000 gap, sold as such (the fewest
 	// bonds of 995 that cover it), far below the 10000 minimum.
-	if eur.side != rpc.CashSweepSideRedeem || eur.orderAmount != 3000 || float64(eur.quantity)*995 < 3000 || float64(eur.quantity-1)*995 >= 3000 {
+	if eur.Side != rpc.CashSweepSideRedeem || eur.OrderAmount != 3000 || float64(eur.Quantity)*995 < 3000 || float64(eur.Quantity-1)*995 >= 3000 {
 		t.Fatalf("a redemption was held to, or raised to, the minimum: %+v", eur)
 	}
 	prop, preview := sweepFeePreview(30000, 10000, 10)
@@ -114,51 +115,12 @@ func TestCashSweepPurchaseGainIncludesCashInterestAndSpread(t *testing.T) {
 	}
 }
 
-func TestCashSweepPaymentCalendarsAreNotStockCalendars(t *testing.T) {
-	parse := func(v string) time.Time {
-		d, err := time.Parse(time.DateOnly, v)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return d.Add(12 * time.Hour)
-	}
-	for _, tc := range []struct {
-		ccy, trade, want string
-		lag              int
-	}{
-		{"USD", "2026-10-09", "2026-10-13", 1}, // Columbus Day
-		{"USD", "2026-11-10", "2026-11-12", 1}, // Veterans Day
-		{"USD", "2026-07-02", "2026-07-03", 1}, // Fedwire open, equities closed
-		{"EUR", "2026-04-02", "2026-04-07", 1}, // Good Friday + Easter Monday
-		{"EUR", "2026-04-30", "2026-05-05", 2}, // Lag is route evidence, not T+1
-	} {
-		got, reason := cashSweepSettlementDate(tc.ccy, "SMART", new(tc.lag), "2028-12-31", parse(tc.trade))
-		if reason != "" || got.Format(time.DateOnly) != tc.want {
-			t.Fatalf("%s %s: %v %s", tc.ccy, tc.trade, got, reason)
-		}
-	}
-	for _, tc := range []struct {
-		ccy, trade string
-		lag        *int
-		valid      string
-	}{
-		{"USD", "2026-10-01", nil, "2028-12-31"},
-		{"USD", "2026-10-01", new(1), "2026-09-30"},
-		{"USD", "2028-12-29", new(1), "2029-12-31"},
-		{"GBP", "2026-10-01", new(1), "2028-12-31"},
-	} {
-		if _, reason := cashSweepSettlementDate(tc.ccy, "SMART", tc.lag, tc.valid, parse(tc.trade)); reason == "" {
-			t.Fatalf("unsupported evidence guessed: %+v", tc)
-		}
-	}
-}
-
-func syntheticWorkingBuyFee() (stateio.BrokerScope, ibkrlib.OrderLifecycleEvent, orderbook.OrderJournalEvent, cashSweepFeeEvidence) {
+func syntheticWorkingBuyFee() (stateio.BrokerScope, ibkrlib.OrderLifecycleEvent, orderbook.OrderJournalEvent, cashplan.SendEvidence) {
 	scope := stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}
 	o := ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, OrderID: 71, ClientID: 15, ClientIDPresent: true, OrderRef: "synthetic-medium-fee", Account: scope.Account, Status: "Submitted", ConID: 711, SecType: "STK", Exchange: "SMART", Currency: "USD", Action: rpc.OrderActionBuy, OrderType: rpc.OrderTypeLMT, TIF: rpc.OrderTIFDay, TotalQuantity: 10, Filled: 4, Remaining: 6, LimitPrice: 100}
 	ev := orderbook.OrderJournalEvent{At: cashSweepTestNow(), Type: orderbook.OrderJournalEventSendAttempted, ReservedOrderID: o.OrderID, ClientID: o.ClientID, Account: scope.Account, Endpoint: "127.0.0.1:4001", Mode: scope.Mode, OrderRef: o.OrderRef, ConID: o.ConID, SecType: o.SecType, Exchange: o.Exchange, Currency: o.Currency, Action: o.Action, OrderType: o.OrderType, TIF: o.TIF, Quantity: o.TotalQuantity, LimitPrice: o.LimitPrice, SendState: orderbook.OrderSendStateSendAttempted}
 	attachOrderFeeBound(&ev, rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true, Margin: &rpc.OrderMarginImpact{CommissionCurrency: "USD", MaxCommission: new(10.0)}})
-	return scope, o, ev, cashSweepFeeEvidence{Now: cashSweepTestNow().Add(time.Minute), Endpoint: ev.Endpoint}
+	return scope, o, ev, cashplan.SendEvidence{Now: cashSweepTestNow().Add(time.Minute), Endpoint: ev.Endpoint}
 }
 
 func TestCashSweepFeeBoundSurvivesSQLiteRestartAndPartialFill(t *testing.T) {
@@ -177,26 +139,26 @@ func TestCashSweepFeeBoundSurvivesSQLiteRestartAndPartialFill(t *testing.T) {
 		t.Fatal(err)
 	}
 	evidence.Events = orderbook.JournalRowsForTest(events...)
-	got := cashSweepCommitmentsFrom([]ibkrlib.OrderLifecycleEvent{o}, nil, scope, evidence)
+	got := cashplan.CommitmentsFrom([]ibkrlib.OrderLifecycleEvent{o}, nil, scope, evidence)
 	if len(got.Unknown) != 0 || got.ByCurrency["USD"] != 610 {
 		t.Fatalf("restart lost whole commission or counted filled principal: %+v", got)
 	}
-	for name, change := range map[string]func(*ibkrlib.OrderLifecycleEvent, *cashSweepFeeEvidence){
-		"changed quantity": func(o *ibkrlib.OrderLifecycleEvent, _ *cashSweepFeeEvidence) { o.TotalQuantity++ },
-		"changed algorithm": func(o *ibkrlib.OrderLifecycleEvent, _ *cashSweepFeeEvidence) {
+	for name, change := range map[string]func(*ibkrlib.OrderLifecycleEvent, *cashplan.SendEvidence){
+		"changed quantity": func(o *ibkrlib.OrderLifecycleEvent, _ *cashplan.SendEvidence) { o.TotalQuantity++ },
+		"changed algorithm": func(o *ibkrlib.OrderLifecycleEvent, _ *cashplan.SendEvidence) {
 			o.AlgoKnown = true
 			o.AlgoStrategy = "ArrivalPx"
 		},
-		"changed limit":  func(o *ibkrlib.OrderLifecycleEvent, _ *cashSweepFeeEvidence) { o.LimitPrice++ },
-		"client unknown": func(o *ibkrlib.OrderLifecycleEvent, _ *cashSweepFeeEvidence) { o.ClientIDPresent = false },
-		"other endpoint": func(_ *ibkrlib.OrderLifecycleEvent, e *cashSweepFeeEvidence) { e.Endpoint = "127.0.0.1:4002" },
-		"next day":       func(_ *ibkrlib.OrderLifecycleEvent, e *cashSweepFeeEvidence) { e.Now = e.Now.AddDate(0, 0, 1) },
-		"unused preview": func(_ *ibkrlib.OrderLifecycleEvent, e *cashSweepFeeEvidence) {
+		"changed limit":  func(o *ibkrlib.OrderLifecycleEvent, _ *cashplan.SendEvidence) { o.LimitPrice++ },
+		"client unknown": func(o *ibkrlib.OrderLifecycleEvent, _ *cashplan.SendEvidence) { o.ClientIDPresent = false },
+		"other endpoint": func(_ *ibkrlib.OrderLifecycleEvent, e *cashplan.SendEvidence) { e.Endpoint = "127.0.0.1:4002" },
+		"next day":       func(_ *ibkrlib.OrderLifecycleEvent, e *cashplan.SendEvidence) { e.Now = e.Now.AddDate(0, 0, 1) },
+		"unused preview": func(_ *ibkrlib.OrderLifecycleEvent, e *cashplan.SendEvidence) {
 			v := ev
 			v.Type = orderbook.OrderJournalEventPreviewed
 			e.Events = orderbook.JournalRowsForTest(v)
 		},
-		"unbounded newer modify": func(_ *ibkrlib.OrderLifecycleEvent, e *cashSweepFeeEvidence) {
+		"unbounded newer modify": func(_ *ibkrlib.OrderLifecycleEvent, e *cashplan.SendEvidence) {
 			v := ev
 			v.Type = orderbook.OrderJournalEventModifyRequested
 			v.FeeUpper = nil
@@ -207,7 +169,7 @@ func TestCashSweepFeeBoundSurvivesSQLiteRestartAndPartialFill(t *testing.T) {
 			order, proof := o, evidence
 			proof.Events = slices.Clone(evidence.Events)
 			change(&order, &proof)
-			got := cashSweepCommitmentsFrom([]ibkrlib.OrderLifecycleEvent{order}, nil, scope, proof)
+			got := cashplan.CommitmentsFrom([]ibkrlib.OrderLifecycleEvent{order}, nil, scope, proof)
 			if len(got.Unknown) == 0 {
 				t.Fatal("stale or unrelated bound admitted a sweep")
 			}
@@ -218,7 +180,7 @@ func TestCashSweepFeeBoundSurvivesSQLiteRestartAndPartialFill(t *testing.T) {
 func TestCashSweepUnacknowledgedBuyCannotDisappearFromCommitments(t *testing.T) {
 	scope, _, ev, evidence := syntheticWorkingBuyFee()
 	evidence.Events = orderbook.JournalRowsForTest(ev)
-	got := cashSweepCommitmentsFrom(nil, nil, scope, evidence)
+	got := cashplan.CommitmentsFrom(nil, nil, scope, evidence)
 	if got.Unknown[""] == "" {
 		t.Fatal("empty inventory erased a local buy before broker acknowledgement")
 	}
