@@ -76,6 +76,7 @@ say what belongs in a part and what stays in the daemon itself.
 | `bookdelta` | A held line's base dollar delta and the delta-reducing exit rule. |
 | `briefrows` | The brief's rows, judged and ranked from the snapshots. |
 | `briefview` | The brief's prose. |
+| `closeseries` | The daily closes a decision may rest on: whose they are, how fresh, and when a read is due. |
 | `corestore` | The store, `daemon.db`: schema, transactions, backup and recovery. |
 | `coreupgrade` | The schema upgrades of `daemon.db`. |
 | `dailybars` | Figures worked out from a contract's daily bars. |

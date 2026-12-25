@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package closeseries
 
 import (
 	"testing"
@@ -16,7 +16,7 @@ func TestMandateHKLastCoveredDayAfterClose(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	last, previous, ok := mandateLastSessionsIn(now, marketcal.MarketHKHKEX)
+	last, previous, ok := LastSessions(now, marketcal.MarketHKHKEX)
 	t.Logf("current official calendar session=%s state=%s close=%s now=%s; mandate last=%s previous=%s covered=%v", session.Date, session.State, session.Close, now, last, previous, ok)
 	if !ok || last != "2026-12-31" {
 		t.Fatal("completed covered HK session not found")

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/core"
+	"github.com/osauer/canary/v5/internal/daemon/closeseries"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/daemon/strategymonth"
@@ -89,7 +90,7 @@ func coreTestDates(t *testing.T) []string {
 // market: its embedded calendar from 2026, weekdays before.
 func coreTestDatesOn(t *testing.T, market marketcal.Market) []string {
 	t.Helper()
-	last, _, ok := mandateLastSessionsIn(mandateTestNow, market)
+	last, _, ok := closeseries.LastSessions(mandateTestNow, market)
 	if !ok {
 		t.Fatal("no completed session")
 	}
@@ -111,22 +112,22 @@ func coreTestDatesOn(t *testing.T, market marketcal.Market) []string {
 			out = append(out, d)
 		}
 	}
-	return out[len(out)-mandateHistoryKeep:]
+	return out[len(out)-closeseries.Keep:]
 }
 
 // coreTestSeries is a seeded walk with an upward drift (the trend is on at
 // the 30 September decision) and about 12% volatility (the 15% floor binds).
-func coreTestSeries(t *testing.T, drift float64) *mandateHistorySeries {
+func coreTestSeries(t *testing.T, drift float64) *closeseries.Series {
 	t.Helper()
 	return coreTestSeriesOn(t, coreTestListing(), marketcal.MarketDEXetra, coreTestDates(t), drift)
 }
 
 // coreTestSeriesOn is the same walk for a listing, read for a market's
 // calendar on the given dates.
-func coreTestSeriesOn(t *testing.T, l ibkrlib.Listing, market marketcal.Market, dates []string, drift float64) *mandateHistorySeries {
+func coreTestSeriesOn(t *testing.T, l ibkrlib.Listing, market marketcal.Market, dates []string, drift float64) *closeseries.Series {
 	t.Helper()
 	r := rand.New(rand.NewPCG(31, 32))
-	s := &mandateHistorySeries{Version: mandateHistoryDocVer, Key: coreSeriesKey(l.ConID), Dates: dates, FetchedAt: mandateTestNow.Add(-time.Hour), Source: "test", Market: market,
+	s := &closeseries.Series{Version: closeseries.DocVersion, Key: coreSeriesKey(l.ConID), Dates: dates, FetchedAt: mandateTestNow.Add(-time.Hour), Source: "test", Market: market,
 		Contract: rpc.ContractParams{ConID: l.ConID, Symbol: l.Symbol, SecType: "STK", Currency: l.Currency, Exchange: l.PrimaryExch, PrimaryExch: l.PrimaryExch}}
 	price := 80.0
 	for range dates {
@@ -451,7 +452,7 @@ func TestCoreTargetAbsentChangesNothing(t *testing.T) {
 	}
 	// The core series is judged fresh on the calendar its read named, the
 	// book's on the US one.
-	if mandateSeriesMarket(&mandateHistorySeries{Key: coreSeriesKey(1), Market: marketcal.MarketUKLSE}) != marketcal.MarketUKLSE || mandateSeriesMarket(&mandateHistorySeries{Key: "u:SPY"}) != marketcal.MarketUSEquity {
+	if closeseries.MarketOf(&closeseries.Series{Key: coreSeriesKey(1), Market: marketcal.MarketUKLSE}) != marketcal.MarketUKLSE || closeseries.MarketOf(&closeseries.Series{Key: "u:SPY"}) != marketcal.MarketUSEquity {
 		t.Fatal("series markets")
 	}
 	// A half-written table names its keys in the core only, never in the

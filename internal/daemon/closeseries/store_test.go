@@ -1,0 +1,103 @@
+// Copyright (c) 2026 Oliver Sauer
+// SPDX-License-Identifier: MIT
+
+package closeseries
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/osauer/canary/v5/internal/broker"
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/marketcal"
+	"github.com/osauer/canary/v5/internal/rpc"
+)
+
+// steadySession is a broker session that never changes.
+type steadySession struct{}
+
+func (steadySession) Capture() (broker.SessionBinding, bool) { return broker.SessionBinding{}, true }
+func (steadySession) Current(broker.SessionBinding) bool     { return true }
+
+// The session budget is read, checked and written under one lock, so however
+// many callers ask at once, one attempt is due. The race detector reads every
+// other entry beside it.
+func TestMandateHistoryStoreGrantsOneAttemptAtOnce(t *testing.T) {
+	now := time.Date(2026, 10, 16, 22, 0, 0, 0, time.UTC)
+	core := openMarketTestCoreStore(t)
+	access := Access{Core: core, Warnf: func(string, ...any) {}, Infof: func(string, ...any) {}}
+	need := Bind(Need{Key: "u:SYNX", Contract: rpc.ContractParams{Symbol: "SYNX", SecType: "STK", Currency: "USD"}, Market: marketcal.MarketUSEquity})
+	other := Bind(Need{Key: "u:SYNY", Contract: rpc.ContractParams{ConID: 7, Symbol: "SYNY", SecType: "STK", Currency: "USD"}})
+	last, _, _ := LastSessions(now, marketcal.MarketUSEquity)
+	var st Store
+	var due atomic.Int32
+	var wg sync.WaitGroup
+	for range 16 {
+		wg.Go(func() {
+			if completed, ok := st.Begin(context.Background(), access, steadySession{}, need, now); ok {
+				if completed != last {
+					t.Errorf("the attempt is for %s, want %s", completed, last)
+				}
+				due.Add(1)
+			}
+		})
+		wg.Go(func() {
+			st.Request(now, other)
+			_ = st.Requests(now)
+			_ = st.Save(context.Background(), access, &Series{Version: DocVersion, Key: other.Key, Contract: other.Contract, Dates: []string{last}, Closes: []float64{100}, FetchedAt: now})
+			_ = st.ForNeed(context.Background(), access, other)
+			_ = st.AgreedFor(other)
+			st.Fail(context.Background(), access, other, now, errors.New("synthetic unavailable"))
+			_, _ = st.Failure(access, other.Key)
+			st.Served(context.Background(), access, other)
+		})
+	}
+	wg.Wait()
+	if due.Load() != 1 {
+		t.Fatalf("%d attempts due at once, want 1", due.Load())
+	}
+	st.Finish(context.Background(), access, need, last)
+	if _, ok := st.Begin(context.Background(), access, steadySession{}, need, now.Add(RetryAfter-time.Second)); ok {
+		t.Fatal("a failed attempt was retried before its time")
+	}
+	if _, ok := st.Begin(context.Background(), access, steadySession{}, need, now.Add(RetryAfter)); !ok {
+		t.Fatal("a failed attempt was not retried")
+	}
+}
+
+// A series read from daemon.db keeps the revision it was stored at, under the
+// key it was found by, so the next write replaces that document and no other.
+func TestASeriesKeepsTheRevisionItWasStoredAt(t *testing.T) {
+	now := time.Date(2026, 10, 16, 22, 0, 0, 0, time.UTC)
+	core := openMarketTestCoreStore(t)
+	access := Access{Core: core, Warnf: func(string, ...any) {}, Infof: func(string, ...any) {}}
+	last, previous, _ := LastSessions(now, marketcal.MarketUSEquity)
+	old := Series{Version: DocVersion, Key: "u:SYNX", Contract: rpc.ContractParams{Symbol: "SYNX", SecType: "STK", Currency: "USD"}, Dates: []string{previous, last}, Closes: []float64{99, 100}, FetchedAt: now}
+	raw, err := json.Marshal(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := core.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: ScopeKey(old.Key), Kind: StateKind, JSON: raw})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st Store
+	if got := st.Get(t.Context(), access, old.Key); got == nil || st.revisions[old.Key] != doc.Revision {
+		t.Fatalf("series %+v at revision %d, want the stored one at %d", got, st.revisions[old.Key], doc.Revision)
+	}
+	need := Bind(Need{Key: old.Key, Contract: old.Contract})
+	fresh := old
+	fresh.Key, fresh.Closes = need.Key, []float64{99, 120}
+	if err := st.Save(t.Context(), access, &fresh); err != nil {
+		t.Fatal(err)
+	}
+	var again Store // a daemon restart
+	if got := again.ForNeed(t.Context(), access, need); got == nil || got.Closes[1] != 120 || again.revisions[need.Key] == 0 {
+		t.Fatalf("series %+v at revision %d, want the fresh one with its revision", got, again.revisions[need.Key])
+	}
+}

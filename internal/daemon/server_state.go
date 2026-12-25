@@ -12,6 +12,7 @@ import (
 	brokerOpenD "github.com/osauer/canary/v5/internal/broker/opend"
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v5/internal/daemon/closeseries"
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/fxcontrib"
@@ -629,7 +630,7 @@ type engineRuntime struct {
 	// mandateHistory holds the decision-grade daily closes and
 	// mandateVerdicts the kept mandate verdict (mandate_history.go,
 	// mandate_verdict.go).
-	mandateHistory  mandateHistoryStore
+	mandateHistory  closeseries.Store
 	mandateVerdicts mandateVerdictCache
 	// coreTargets keeps every registered strategy's frozen monthly decisions
 	// and contract pins (strategy_target.go, core_resolve.go).

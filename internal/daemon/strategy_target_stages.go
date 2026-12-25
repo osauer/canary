@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/core"
+	"github.com/osauer/canary/v5/internal/daemon/closeseries"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/strategymonth"
@@ -46,7 +47,7 @@ type strategyTargetRun struct {
 	sym      string
 	venue    string
 	latest   string
-	series   *mandateHistorySeries
+	series   *closeseries.Series
 
 	// The month's signal, and the same signal with the close the target is
 	// sized on.
@@ -174,12 +175,12 @@ func (s *Server) strategyTargetSeries(ctx context.Context, t *strategyTargetRun)
 	}
 	ev := &rpc.CoreEvidence{SeriesKey: need.Key, Missing: series == nil, Calendar: string(contract.Market)}
 	if candidate != nil {
-		ev.Closes, ev.LastClose, ev.FetchedAt, ev.Source, ev.Stale = len(candidate.Closes), candidate.Dates[len(candidate.Dates)-1], candidate.FetchedAt, candidate.Source, mandateSeriesStale(candidate, t.now)
+		ev.Closes, ev.LastClose, ev.FetchedAt, ev.Source, ev.Stale = len(candidate.Closes), candidate.Dates[len(candidate.Dates)-1], candidate.FetchedAt, candidate.Source, closeseries.Stale(candidate, t.now)
 	}
 	refused := ""
-	if ev.ReadError, ev.ReadErrorAt = s.engines.mandateHistory.failure(s.closeAccess(), bindMandateHistoryNeed(need).Key); ev.ReadError != "" {
+	if ev.ReadError, ev.ReadErrorAt = s.engines.mandateHistory.Failure(s.closeAccess(), closeseries.Bind(need).Key); ev.ReadError != "" {
 		refused = fmt.Sprintf("the last read of %s failed at %s UTC: %s", contract.Label(), ev.ReadErrorAt.UTC().Format(time.DateTime), ev.ReadError)
-		if _, ok := s.engines.mandateHistory.refusal(ctx, s.closeAccess(), bindMandateHistoryNeed(need).Key); ok {
+		if _, ok := s.engines.mandateHistory.Refusal(ctx, s.closeAccess(), closeseries.Bind(need).Key); ok {
 			refused += "; IBKR serves neither live nor delayed bars for it without the exchange's market data subscription; add it at IBKR, and Canary reads it at the next trading session"
 		}
 	}
@@ -194,7 +195,7 @@ func (s *Server) strategyTargetSeries(ctx context.Context, t *strategyTargetRun)
 		series = nil
 	case candidate.Contract.ConID > 0 && candidate.Contract.ConID != contract.ConID:
 		t.hold(fmt.Sprintf("the series' contract %d is not %s's contract %d", candidate.Contract.ConID, t.name, contract.ConID))
-	case !mandateHistoryContractMatches(candidate.Contract, need.Contract):
+	case !closeseries.ContractMatches(candidate.Contract, need.Contract):
 		t.hold(fmt.Sprintf("the kept %s history does not match its resolved contract identity; the desk reads it again", sym))
 		series = nil
 	case ev.Stale && refused != "":
@@ -307,7 +308,7 @@ func (s *Server) strategyTargetGuard(ctx context.Context, t *strategyTargetRun, 
 	}
 	index := core.Series{}
 	if proxy != "" {
-		if spy := s.mandateHistoryForNeed(ctx, mandateIndexHistoryNeed()); spy != nil && proxy == mandate.IndexSymbol {
+		if spy := s.mandateHistoryForNeed(ctx, closeseries.IndexNeed()); spy != nil && proxy == mandate.IndexSymbol {
 			index = core.Series{Dates: spy.Dates, Closes: spy.Closes}
 		}
 	}

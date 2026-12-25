@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/core"
+	"github.com/osauer/canary/v5/internal/daemon/closeseries"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/strategymonth"
 	"github.com/osauer/canary/v5/internal/mandate"
@@ -41,13 +42,13 @@ func strategySignalSeriesKey(id string, conID int) string {
 
 // strategyFXNeed is the exchange-rate series that converts an entry's signal
 // closes from the listing's currency to the one they are measured in.
-func strategyFXNeed(id, from, to string) mandateHistoryNeed {
-	return mandateHistoryNeed{Key: fmt.Sprintf("%s%s:fx:%s%s", strategySeriesKeyPrefix, id, from, to),
+func strategyFXNeed(id, from, to string) closeseries.Need {
+	return closeseries.Need{Key: fmt.Sprintf("%s%s:fx:%s%s", strategySeriesKeyPrefix, id, from, to),
 		Contract: fxHistoryContract(from, to)}
 }
 
 // strategyFXPair names the pair a rate need reads, as the broker lists it.
-func strategyFXPair(need mandateHistoryNeed) string {
+func strategyFXPair(need closeseries.Need) string {
 	return need.Contract.Symbol + "." + need.Contract.Currency
 }
 
@@ -70,7 +71,7 @@ type strategyMeasure struct {
 // strategyOwnSessions is how many of the window's sessions the traded
 // line's own closes cover: the calendar's sessions from its first close to
 // the decision day.
-func strategyOwnSessions(series *mandateHistorySeries, decision string, now time.Time, market marketcal.Market) int {
+func strategyOwnSessions(series *closeseries.Series, decision string, now time.Time, market marketcal.Market) int {
 	if series == nil || len(series.Dates) == 0 || decision == "" {
 		return 0
 	}
@@ -119,7 +120,7 @@ func (s *Server) strategySignalSeries(ctx context.Context, r register.Resolved, 
 	case series.Contract.ConID > 0 && series.Contract.ConID != k.ConID:
 		hold("the signal series' contract %d is not the signal line's %d", series.Contract.ConID, k.ConID)
 		series = nil
-	case mandateSeriesStale(series, now):
+	case closeseries.Stale(series, now):
 		hold("the signal line %s's daily history is stale: last close %s on the %s calendar", k.Symbol, series.Dates[len(series.Dates)-1], venue)
 		series = nil
 	}
@@ -140,7 +141,7 @@ func (s *Server) strategySignalSeries(ctx context.Context, r register.Resolved, 
 	case fx == nil:
 		hold("no daily %s rate yet to measure the signal line %s in %s; the desk reads it on IDEALPRO on the background lane", pair, k.Symbol, r.SignalIn)
 		return nil, holds
-	case mandateSeriesStale(fx, now):
+	case closeseries.Stale(fx, now):
 		hold("the %s rate series is stale: last close %s", pair, fx.Dates[len(fx.Dates)-1])
 		return nil, holds
 	}
@@ -212,7 +213,7 @@ func (s *Server) strategySignalSeries(ctx context.Context, r register.Resolved, 
 // fixed when the month freezes. The rate converts out of from: a series
 // whose pair is quoted in from (EUR.USD for a dollar line measured in euros)
 // is turned over.
-func strategyRateOn(fx *mandateHistorySeries, from, date string) (float64, bool) {
+func strategyRateOn(fx *closeseries.Series, from, date string) (float64, bool) {
 	day, err := time.Parse(time.DateOnly, date)
 	if err != nil {
 		return 0, false
@@ -229,7 +230,7 @@ func strategyRateOn(fx *mandateHistorySeries, from, date string) (float64, bool)
 	if !(rate > 0) {
 		return 0, false
 	}
-	if fx.Contract.Symbol != "" && fxSeriesQuotedIn(fx, from) {
+	if fx.Contract.Symbol != "" && closeseries.QuotedIn(fx, from) {
 		rate = 1 / rate
 	}
 	return rate, true
@@ -249,7 +250,7 @@ func strategyPrevWeekday(date string) string {
 
 // strategyLineCloseOn is the traded line's own close on or before a date in
 // its series, with that session's date.
-func strategyLineCloseOn(series *mandateHistorySeries, date string) (float64, string, bool) {
+func strategyLineCloseOn(series *closeseries.Series, date string) (float64, string, bool) {
 	if series == nil {
 		return 0, "", false
 	}
@@ -288,12 +289,12 @@ func (s *Server) refreshStrategySignal(ctx context.Context, r register.Resolved)
 // older class, whose returns stand for the line's as SPY's stand for the
 // core's fund (mandate.ReturnsProxies); nil while neither can be read. from
 // names the signal line when it stands in.
-func (s *Server) strategyRiskSeries(ctx context.Context, r register.Resolved, k *strategymonth.Line, now time.Time) (series *mandateHistorySeries, from string) {
+func (s *Server) strategyRiskSeries(ctx context.Context, r register.Resolved, k *strategymonth.Line, now time.Time) (series *closeseries.Series, from string) {
 	if k == nil {
 		return nil, ""
 	}
 	own := s.mandateHistorySeries(ctx, seriesKeyFor(r, k.ConID))
-	if own != nil && !mandateSeriesStale(own, now) && len(own.Closes) >= mandate.Closes || r.Signal.ISIN == "" {
+	if own != nil && !closeseries.Stale(own, now) && len(own.Closes) >= mandate.Closes || r.Signal.ISIN == "" {
 		return own, ""
 	}
 	m, holds := s.strategySignalSeries(ctx, r, strategymonth.Name(r.Entry), now, false)
@@ -304,7 +305,7 @@ func (s *Server) strategyRiskSeries(ctx context.Context, r register.Resolved, k 
 	if raw := s.mandateHistorySeries(ctx, m.Evidence.SeriesKey); raw != nil {
 		fetched = raw.FetchedAt
 	}
-	return &mandateHistorySeries{Version: mandateHistoryDocVer, Key: m.Evidence.SeriesKey, Dates: m.Dates, Closes: m.Closes, FetchedAt: fetched, Source: "signal series", Market: m.Market,
+	return &closeseries.Series{Version: closeseries.DocVersion, Key: m.Evidence.SeriesKey, Dates: m.Dates, Closes: m.Closes, FetchedAt: fetched, Source: "signal series", Market: m.Market,
 		Contract: rpc.ContractParams{ConID: m.Contract.ConID, Symbol: m.Contract.Symbol, SecType: "STK", Currency: m.Contract.Currency, Exchange: m.Contract.PrimaryExch, PrimaryExch: m.Contract.PrimaryExch}}, m.Contract.Symbol
 }
 
@@ -328,7 +329,7 @@ func (s *Server) withStrategyRiskSeries(ctx context.Context, resolved []register
 		if from == "" || series == nil {
 			continue
 		}
-		in.Series[k.Symbol] = mandateSeriesInput(series, now)
+		in.Series[k.Symbol] = closeseries.Input(series, now)
 		if evidence != nil {
 			evidence.Series = append(evidence.Series, rpc.MandateSeriesEvidence{Key: series.Key, Closes: len(series.Closes), LastClose: series.Dates[len(series.Dates)-1], FetchedAt: series.FetchedAt,
 				Source: "returns of " + from + ", standing in for " + k.Symbol + " until its own closes fill the history"})

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/closeseries"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/mandatecut"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
@@ -77,11 +78,11 @@ func mandateReductionFixture(t *testing.T, pos *rpc.PositionsResult, ratio, budg
 		Capital: mandate.Capital{Known: true, BaseCurrency: "EUR", BudgetBase: budgetBase, Room: 1, BudgetAnnualSD: 1},
 		Legs:    legs, NotModelled: notModelled, FXNow: fxNow, Series: map[string]mandate.Series{}, FX: map[string]mandate.Series{}}
 	for sym, s := range mandateReductionVols {
-		in.Series[sym] = mandateSeriesInput(mandateTestSeries("u:"+sym, s.vol, s.seed, 0), now)
+		in.Series[sym] = closeseries.Input(mandateTestSeries("u:"+sym, s.vol, s.seed, 0), now)
 	}
 	if _, ok := fxNow["USD"]; ok {
 		// A USD line (the hedge's future) needs the rate's history too.
-		in.FX["USD"] = mandateSeriesInput(mandateTestSeries("fx:USD", 0.08, 9, 0), now)
+		in.FX["USD"] = closeseries.Input(mandateTestSeries("fx:USD", 0.08, 9, 0), now)
 	}
 	probe := mandate.Evaluate(in)
 	if probe.Risk == nil || probe.Loss == nil {

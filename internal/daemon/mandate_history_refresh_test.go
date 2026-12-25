@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/closeseries"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -25,7 +26,7 @@ func TestMandateHistoryBudgetAdvancesWithCompletedVenueSession(t *testing.T) {
 					if fail {
 						return nil, errors.New("synthetic unavailable")
 					}
-					day, _, ok := mandateLastSessionsIn(at, market)
+					day, _, ok := closeseries.LastSessions(at, market)
 					if !ok {
 						t.Fatal("calendar missing")
 					}
@@ -33,14 +34,14 @@ func TestMandateHistoryBudgetAdvancesWithCompletedVenueSession(t *testing.T) {
 					return &rpc.MarketHistoryResult{Contract: p.Contract, Interval: "1 day", AsOf: at, Source: "synthetic", Points: []rpc.MarketHistoryPoint{{At: stamp, Value: 100}}}, nil
 				}
 				source := &fakeSetupSource{}
-				need := mandateHistoryNeed{Key: "u:SYNX", Contract: rpc.ContractParams{Symbol: "SYNX", SecType: "STK", Currency: "USD"}, Market: market}
+				need := closeseries.Need{Key: "u:SYNX", Contract: rpc.ContractParams{Symbol: "SYNX", SecType: "STK", Currency: "USD"}, Market: market}
 				for range 5 {
 					srv.refreshMandateSeries(t.Context(), source, need)
-					now = now.Add(mandateHistoryRetryAfter)
+					now = now.Add(closeseries.RetryAfter)
 				}
 				want := 1
 				if fail {
-					want = mandateHistoryAttemptsPerSession
+					want = closeseries.AttemptsPerSession
 				}
 				if reads != want {
 					t.Fatalf("same session reads=%d want%d", reads, want)

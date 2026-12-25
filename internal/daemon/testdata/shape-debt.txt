@@ -26,6 +26,11 @@ briefrows -> briefview 1
 briefrows -> earnings 1
 briefrows -> gammazero 1
 briefrows -> regimecore 1
+closeseries -> briefview 1
+closeseries -> corestore 1
+closeseries -> markettape 1
+closeseries -> pkg/ibkr 1
+closeseries -> stateio 1
 coreupgrade -> corestore 1
 coreupgrade -> stateio 1
 dailybars -> briefview 1
@@ -109,6 +114,7 @@ setupmarkouts -> corestore 1
 setupmarkouts -> orderbook 1
 setupmarkouts -> quotes 1
 stateio -> corestore 1
+strategymonth -> closeseries 1
 strategymonth -> mandatebook 1
 strategymonth -> pkg/ibkr 1
 strategymonth -> stateio 1
@@ -147,7 +153,6 @@ handlers.go 196
 handlers_account.go 223
 index_hedge_order.go 348
 lending_market.go 176
-mandate_history.go 228
 mandate_options_gate.go 258
 mandate_verdict.go 384
 market_data.go 195
@@ -258,8 +263,6 @@ gatewaySchedule in regime_authority_integration.go 1
 gatewaySchedule in server_connect.go 1
 lendingMarketCache in lending_contract_verdicts.go 17
 mandateEpisodeClock in proposal_snapshot_state.go 2
-mandateHistoryStore in mandate_history_identity.go 3
-mandateHistoryStore in replay_history.go 3
 marketDataCache in lending_market.go 1
 marketDataCache in mandate_history.go 1
 marketDataCache in market_history_refresh.go 38
@@ -331,8 +334,8 @@ subs.go 1
 [surface]
 
 [total]
-lines that need nothing of Server 45675
-methods of Server and functions that take it 1420
+lines that need nothing of Server 45448
+methods of Server and functions that take it 1414
 
 [lock]
 Server.mu -> gatewayAppWatch.mu 1
@@ -365,6 +368,7 @@ brokerWriteRuntime.brokerWriteMu -> cashLedgerAuthority.mu 1
 brokerWriteRuntime.brokerWriteMu -> cashSweepBillUnitLatch.mu 1
 brokerWriteRuntime.brokerWriteMu -> cashSweepBonds.mu 1
 brokerWriteRuntime.brokerWriteMu -> cashSweepFeeMemory.mu 1
+brokerWriteRuntime.brokerWriteMu -> closeseries.Store.mu 1
 brokerWriteRuntime.brokerWriteMu -> coreTargetStore.mu 1
 brokerWriteRuntime.brokerWriteMu -> corestore.Store.healthMu 1
 brokerWriteRuntime.brokerWriteMu -> corestore.Store.writeMu 1
@@ -383,7 +387,6 @@ brokerWriteRuntime.brokerWriteMu -> gatewayAppWatch.mu 1
 brokerWriteRuntime.brokerWriteMu -> gatewayRuntime.reviewedTerminalMu 1
 brokerWriteRuntime.brokerWriteMu -> gatewaySetupStore.mu 1
 brokerWriteRuntime.brokerWriteMu -> mandateEpisodeClock.mu 1
-brokerWriteRuntime.brokerWriteMu -> mandateHistoryStore.mu 1
 brokerWriteRuntime.brokerWriteMu -> mandateVerdictCache.mu 1
 brokerWriteRuntime.brokerWriteMu -> marketCacheRuntime.minTickMu 1
 brokerWriteRuntime.brokerWriteMu -> marketevents.Cache.borrowFeeFallbackMu 1
@@ -503,6 +506,8 @@ cashSweepBonds.mu -> bondYieldRecords.mu 1
 cashSweepBonds.mu -> corestore.Store.healthMu 1
 cashSweepFeeMemory.mu -> corestore.Store.healthMu 1
 cashSweepFeeMemory.mu -> corestore.Store.writeMu 1
+closeseries.Store.mu -> corestore.Store.healthMu 1
+closeseries.Store.mu -> corestore.Store.writeMu 1
 coreTargetStore.mu -> corestore.Store.healthMu 1
 coreTargetStore.mu -> corestore.Store.writeMu 1
 corestore.Store.writeMu -> corestore.Store.healthMu 1
@@ -548,8 +553,6 @@ mandateEpisodeClock.mu -> queuedAuthStore.mu 1
 mandateEpisodeClock.mu -> riskPolicyManager.mu 1
 mandateEpisodeClock.mu -> rulebookPolicyManager.mu 1
 mandateEpisodeClock.mu -> rulesRuntime.rulesRegimeStageMu 1
-mandateHistoryStore.mu -> corestore.Store.healthMu 1
-mandateHistoryStore.mu -> corestore.Store.writeMu 1
 mandateStatusClock.mu -> corestore.Store.healthMu 1
 mandateStatusClock.mu -> corestore.Store.writeMu 1
 mandateStatusClock.mu -> riskcapital.Store.mu 1
