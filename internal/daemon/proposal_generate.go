@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/dailybars"
 	"github.com/osauer/canary/v5/internal/daemon/marketevents"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -514,8 +515,8 @@ func (e *proposalEngine) fetchStockTrailVolatility(ctx context.Context, row rpc.
 	if err != nil {
 		return stockTrailVolatility{MissingReasons: []string{"atr_14_unavailable", "history_unavailable"}}
 	}
-	atr := technicalATR(bars, 14)
-	latest, ok := latestTechnicalBar(bars)
+	atr := dailybars.AverageTrueRange(bars, 14)
+	latest, ok := dailybars.Latest(bars)
 	if atr <= 0 || !ok || latest.Close <= 0 {
 		return stockTrailVolatility{MissingReasons: []string{"atr_14_unavailable"}}
 	}

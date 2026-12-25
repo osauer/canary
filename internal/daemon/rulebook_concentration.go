@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/dailybars"
 	"github.com/osauer/canary/v5/internal/daemon/quotecache"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -147,9 +148,9 @@ func (s *Server) rulebookADV20(symbol, exchange, currency string, now time.Time)
 		return float64(e.AvgVolume), true
 	}
 	if h, ok := s.marketCaches.quoteHistory.Get(key, now); ok && h.Err == nil {
-		liq := computeHistoricalLiquidity20D(completedDailyBars(h.Bars, now))
-		if liq.sampleDays >= 20 && liq.avgVolume != nil && *liq.avgVolume > 0 {
-			return float64(*liq.avgVolume), true
+		liq := dailybars.MeasureLiquidity(completedDailyBars(h.Bars, now))
+		if liq.SampleDays >= 20 && liq.AvgVolume != nil && *liq.AvgVolume > 0 {
+			return float64(*liq.AvgVolume), true
 		}
 	}
 	return 0, false
@@ -280,15 +281,15 @@ func (s *Server) kickRulebookLiquidityWarm(ctx context.Context, targets []rulebo
 				}
 				continue
 			}
-			liq := computeHistoricalLiquidity20D(completedDailyBars(bars, time.Now()))
-			if liq.sampleDays == 0 || liq.avgVolume == nil {
+			liq := dailybars.MeasureLiquidity(completedDailyBars(bars, time.Now()))
+			if liq.SampleDays == 0 || liq.AvgVolume == nil {
 				continue
 			}
-			entry := quotecache.Liquidity{Status: "ok", Source: "daily_bars", SampleDays: liq.sampleDays, AsOf: liq.asOf, AvgVolume: *liq.avgVolume}
-			if liq.avgDollarVolume != nil {
-				entry.AvgDollarVolume = *liq.avgDollarVolume
+			entry := quotecache.Liquidity{Status: "ok", Source: "daily_bars", SampleDays: liq.SampleDays, AsOf: liq.AsOf, AvgVolume: *liq.AvgVolume}
+			if liq.AvgDollarVolume != nil {
+				entry.AvgDollarVolume = *liq.AvgDollarVolume
 			}
-			if liq.sampleDays < 20 {
+			if liq.SampleDays < 20 {
 				entry.Status = "partial"
 			}
 			s.marketCaches.quoteLiquidity.Put(j.key, entry, time.Now())

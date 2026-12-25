@@ -12,6 +12,7 @@ import (
 	"github.com/osauer/canary/v5/internal/breadth/spx"
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/core"
+	"github.com/osauer/canary/v5/internal/daemon/dailybars"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -137,5 +138,5 @@ func (s *Server) strategyOneATR(ctx context.Context, reads broker.Reads, sym, la
 		}
 		kept = append(kept, b)
 	}
-	return technicalATR(kept, core.StrongNamesV1.ATRSessions)
+	return dailybars.AverageTrueRange(kept, core.StrongNamesV1.ATRSessions)
 }

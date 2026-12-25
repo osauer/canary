@@ -703,18 +703,6 @@ func classifyBreadthState(snapshotExists, active, coverageShort bool) rpc.Breadt
 	}
 }
 
-// barDate returns the bar's date as YYYY-MM-DD. IBKR's daily bar dates arrive
-// as YYYYMMDD strings; the parsed Time field is best-effort.
-func barDate(b ibkrlib.HistoricalBar) string {
-	if !b.Time.IsZero() {
-		return b.Time.Format("2006-01-02")
-	}
-	if len(b.Date) == 8 {
-		return b.Date[:4] + "-" + b.Date[4:6] + "-" + b.Date[6:8]
-	}
-	return b.Date
-}
-
 // errBadRequest tags a typed error so dispatch can map it to CodeBadRequest
 // instead of falling through to the catch-all internal classification.
 type badRequestError struct{ msg string }

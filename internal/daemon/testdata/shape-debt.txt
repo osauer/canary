@@ -19,6 +19,9 @@ briefquote -> ibkrpoll 1
 briefquote -> pkg/ibkr 1
 coreupgrade -> corestore 1
 coreupgrade -> stateio 1
+dailybars -> briefview 1
+dailybars -> ibkrpoll 1
+dailybars -> pkg/ibkr 1
 earnings -> corestore 1
 earnings -> stateio 1
 gammastore -> corestore 1
@@ -103,7 +106,7 @@ fx_cache.go 274
 handlers.go 196
 handlers_account.go 223
 handlers_positions_agg.go 672
-handlers_quote.go 1006
+handlers_quote.go 971
 index_hedge_order.go 348
 lending_market.go 176
 mandate_allocations.go 195
@@ -190,7 +193,6 @@ strategy_orders.go 259
 strategy_target.go 267
 stress_decisions.go 152
 subs.go 472
-technical.go 324
 
 [state]
 Server in broker_evidence.go 2
@@ -374,7 +376,7 @@ subs.go 1
 [surface]
 
 [total]
-lines that need nothing of Server 62573
+lines that need nothing of Server 62303
 methods of Server and functions that take it 1426
 
 [lock]

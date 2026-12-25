@@ -15,6 +15,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
+	"github.com/osauer/canary/v5/internal/daemon/dailybars"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/quotecache"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -756,7 +757,7 @@ func (s *Server) fetchQuoteHistoricalBars(ctx context.Context, c *ibkrlib.Connec
 	if err != nil && quoteHistoryRetriesBySymbol(q.Contract.SecType, err) {
 		bars, err = c.FetchHistoricalDailyBars(fallbackCtx, q.Symbol, lookbackDays, 0)
 	}
-	return settledDailyBars(bars, q.Contract.Exchange, q.Contract.PrimaryExch, time.Now()), err
+	return dailybars.Settled(bars, q.Contract.Exchange, q.Contract.PrimaryExch, time.Now()), err
 }
 
 // quoteHistoryRetriesBySymbol reports whether a failed routed history read is
@@ -793,8 +794,8 @@ func (s *Server) fillQuoteLiquidity(ctx context.Context, c *ibkrlib.Connector, q
 			return
 		}
 	}
-	liq := computeHistoricalLiquidity20D(bars)
-	if liq.sampleDays == 0 {
+	liq := dailybars.MeasureLiquidity(bars)
+	if liq.SampleDays == 0 {
 		entry := quotecache.Liquidity{Status: "unavailable"}
 		s.marketCaches.quoteLiquidity.Put(key, entry, time.Now())
 		applyQuoteLiquidityEntry(q, entry)
@@ -803,20 +804,20 @@ func (s *Server) fillQuoteLiquidity(ctx context.Context, c *ibkrlib.Connector, q
 	entry := quotecache.Liquidity{
 		Status:     "ok",
 		Source:     "daily_bars",
-		SampleDays: liq.sampleDays,
-		AsOf:       liq.asOf,
+		SampleDays: liq.SampleDays,
+		AsOf:       liq.AsOf,
 	}
-	if liq.avgVolume != nil {
-		entry.AvgVolume = *liq.avgVolume
+	if liq.AvgVolume != nil {
+		entry.AvgVolume = *liq.AvgVolume
 	}
-	if liq.avgDollarVolume != nil {
-		entry.AvgDollarVolume = *liq.avgDollarVolume
+	if liq.AvgDollarVolume != nil {
+		entry.AvgDollarVolume = *liq.AvgDollarVolume
 	}
-	if liq.sampleDays < 20 {
+	if liq.SampleDays < 20 {
 		entry.Status = "partial"
 	}
 	if entry.AsOf.IsZero() {
-		if last, ok := latestTechnicalBar(bars); ok {
+		if last, ok := dailybars.Latest(bars); ok {
 			entry.AsOf = marketCloseForHistoricalBar(market, last, q.AsOf)
 		}
 	}
@@ -953,11 +954,11 @@ func applyQuoteHistoricalFallback(q *rpc.Quote, market marketcal.Market, bars []
 			}
 		}
 	}
-	if lo, hi := historicalRange(bars, 252); lo > 0 && hi > 0 && (q.Week52Low == nil || q.Week52High == nil) {
+	if lo, hi := dailybars.Range(bars, 252); lo > 0 && hi > 0 && (q.Week52Low == nil || q.Week52High == nil) {
 		q.Week52Low = &lo
 		q.Week52High = &hi
 	}
-	if avg := averageHistoricalVolume(bars, 30); avg > 0 && q.AvgVolume == nil {
+	if avg := dailybars.AverageVolume(bars, 30); avg > 0 && q.AvgVolume == nil {
 		q.AvgVolume = &avg
 	}
 }
@@ -1000,43 +1001,6 @@ func normalizeHistoricalDate(raw string) string {
 		}
 	}
 	return raw
-}
-
-func historicalRange(bars []ibkrlib.HistoricalBar, n int) (float64, float64) {
-	if n <= 0 || len(bars) < n {
-		n = len(bars)
-	}
-	start := len(bars) - n
-	var lo, hi float64
-	for _, b := range bars[start:] {
-		if b.Low > 0 && (lo == 0 || b.Low < lo) {
-			lo = b.Low
-		}
-		if b.High > hi {
-			hi = b.High
-		}
-	}
-	return lo, hi
-}
-
-func averageHistoricalVolume(bars []ibkrlib.HistoricalBar, n int) int64 {
-	if n <= 0 || len(bars) < n {
-		n = len(bars)
-	}
-	start := len(bars) - n
-	var sum int64
-	var count int64
-	for _, b := range bars[start:] {
-		if b.Volume <= 0 {
-			continue
-		}
-		sum += b.Volume
-		count++
-	}
-	if count == 0 {
-		return 0
-	}
-	return sum / count
 }
 
 func (s *Server) decorateQuote(q *rpc.Quote, market marketcal.Market) {
