@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/osauer/canary/v5/internal/broker"
+	"github.com/osauer/canary/v5/internal/daemon/positionrows"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -31,8 +32,8 @@ func localCurrencyBook(t *testing.T, base string, rates map[string]float64) (*rp
 	if missing := missingPositionFXCurrencies(stocks, nil, ledger, base); len(missing) != 0 {
 		t.Fatalf("%s base has no rate for %v", base, missing)
 	}
-	fillFXRates(stocks, ledger, base)
-	fillBaseValues(stocks, base)
+	positionrows.FillFXRates(stocks, ledger, base)
+	positionrows.FillBaseValues(stocks, base)
 
 	var groups []rpc.PositionGroup
 	var total float64

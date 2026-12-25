@@ -14,6 +14,7 @@ import (
 	"github.com/osauer/canary/v5/internal/broker"
 	brokerOpenD "github.com/osauer/canary/v5/internal/broker/opend"
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/positionrows"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/discover"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -393,7 +394,7 @@ func (s *Server) opendPositions(ctx context.Context, p rpc.PositionsListParams, 
 			PriceSource:   priceSource,
 		})
 	}
-	flagZeroValueStockPositions(res.Stocks)
+	positionrows.FlagZeroValueStocks(res.Stocks)
 	baseCcy := ""
 	var netLiquidationBase *float64
 	var ledger map[string]broker.CurrencyLedger
@@ -405,13 +406,13 @@ func (s *Server) opendPositions(ctx context.Context, p rpc.PositionsListParams, 
 		netLiquidationBase = raw.NetLiquidation
 		ledger = raw.CurrencyLedger
 	}
-	fillFXRates(res.Stocks, ledger, baseCcy)
-	fillBaseValues(res.Stocks, baseCcy)
-	fillBaseValues(res.NotServed, baseCcy)
-	res.ByUnderlying = groupByUnderlying(res.Stocks, res.Options, baseCcy, netLiquidationBase)
-	res.Portfolio = buildPortfolioAggregatesWithBase(res.Stocks, res.Options, baseCcy)
-	addPortfolioBaseContext(res.Portfolio, res.ByUnderlying, baseCcy, netLiquidationBase)
-	addFXSensitivity(res.Portfolio, ledger, baseCcy)
+	positionrows.FillFXRates(res.Stocks, ledger, baseCcy)
+	positionrows.FillBaseValues(res.Stocks, baseCcy)
+	positionrows.FillBaseValues(res.NotServed, baseCcy)
+	res.ByUnderlying = positionrows.GroupByUnderlying(res.Stocks, res.Options, baseCcy, netLiquidationBase)
+	res.Portfolio = positionrows.Totals(res.Stocks, res.Options, baseCcy)
+	positionrows.AddBaseContext(res.Portfolio, res.ByUnderlying, baseCcy, netLiquidationBase)
+	positionrows.AddFXSensitivity(res.Portfolio, ledger, baseCcy)
 	completedAt := time.Now().UTC()
 	res.Authority = positionsResultDataAuthority(expectedScope, health, completedAt)
 	res.Authority.PortfolioComplete = wantSym == "" && strings.TrimSpace(p.Type) == "" && len(res.NotServed) == 0 && currentPortfolioAuthority(res.Authority)

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/positionrows"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -18,7 +19,7 @@ func reductionRoleBook(stockQuantity float64) *rpc.PositionsResult {
 	row := budgetOptionLeg("SPY", 990001, "P", 40, 500, 0)
 	row.Currency, row.Delta, row.Underlying, row.FXRate = "USD", new(-0.5), new(100.0), new(1.0)
 	pos := &rpc.PositionsResult{Portfolio: &rpc.PositionsPortfolio{BaseCurrency: "USD"}, Options: []rpc.PositionView{row}, Stocks: []rpc.PositionView{{Symbol: "SYNTH", ConID: 990002, SecType: "STK", Currency: "USD", Quantity: stockQuantity, Mark: 100, MarketValue: stockQuantity * 100, MarketValueBase: new(stockQuantity * 100)}}}
-	pos.ByUnderlying = groupByUnderlying(pos.Stocks, pos.Options, "USD", nil)
+	pos.ByUnderlying = positionrows.GroupByUnderlying(pos.Stocks, pos.Options, "USD", nil)
 	return pos
 }
 
@@ -78,7 +79,7 @@ func TestReductionIndexPutRequiresFreshEconomicsBeforeAdmission(t *testing.T) {
 func TestReductionUnknownIndexPutIsHeldWithoutCallingItProtection(t *testing.T) {
 	pos := reductionRoleBook(100)
 	pos.Options[0].Delta = nil
-	pos.ByUnderlying = groupByUnderlying(pos.Stocks, pos.Options, "USD", nil)
+	pos.ByUnderlying = positionrows.GroupByUnderlying(pos.Stocks, pos.Options, "USD", nil)
 	pol := risk.DefaultRulebookPolicy()
 	policy := budgetTestPolicy(rpc.BudgetReductionModeActive, 0, 0)
 	policy.Buckets.BudgetReduction.Basis = rpc.BudgetBasisRulebook
@@ -99,7 +100,7 @@ func TestReductionIncompleteLongBookLeavesTheIndexPutsAlone(t *testing.T) {
 	long := budgetOptionLeg("SYNB", 990002, "C", 9, 30000, 0)
 	long.Currency, long.Delta, long.FXRate, long.Quantity, long.Multiplier = "USD", new(0.5), new(1.0), 375, 100
 	pos := &rpc.PositionsResult{Portfolio: &rpc.PositionsPortfolio{BaseCurrency: "USD"}, Options: []rpc.PositionView{put, long}, Stocks: []rpc.PositionView{{Symbol: "SYNS", ConID: 990003, SecType: "STK", Quantity: 40, Mark: 250, Currency: "USD", FXRate: new(1.0), Delta: new(1.0)}}}
-	pos.ByUnderlying = groupByUnderlying(pos.Stocks, pos.Options, "USD", nil)
+	pos.ByUnderlying = positionrows.GroupByUnderlying(pos.Stocks, pos.Options, "USD", nil)
 	pol := risk.DefaultRulebookPolicy()
 	policy := budgetTestPolicy(rpc.BudgetReductionModeActive, 0, 0)
 	policy.Buckets.TrailingStop.Options.DefaultIndexPutsProtection = true

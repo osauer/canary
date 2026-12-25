@@ -49,6 +49,8 @@ policyfiles -> briefview 1
 policyfiles -> pkg/ibkr 1
 policyfiles -> riskcapital 1
 policyfiles -> stateio 1
+positionrows -> bookdelta 1
+positionrows -> pkg/ibkr 1
 quotecache -> pkg/ibkr 1
 quoterow -> briefview 1
 quoterow -> dailybars 1
@@ -110,7 +112,7 @@ fx.go 393
 fx_cache.go 274
 handlers.go 196
 handlers_account.go 223
-handlers_positions_agg.go 672
+handlers_positions_agg.go 191
 index_hedge_order.go 348
 lending_market.go 176
 mandate_allocations.go 195
@@ -153,7 +155,7 @@ proposal_budget.go 999
 proposal_cash_sweep.go 1145
 proposal_currency_leveling.go 744
 proposal_currency_leveling_bundle.go 175
-proposal_generate.go 1134
+proposal_generate.go 1126
 proposal_opportunity_store.go 523
 proposal_outcomes.go 360
 proposal_queue.go 567
@@ -380,7 +382,7 @@ subs.go 1
 [surface]
 
 [total]
-lines that need nothing of Server 61438
+lines that need nothing of Server 60941
 methods of Server and functions that take it 1424
 
 [lock]

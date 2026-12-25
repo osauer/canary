@@ -17,6 +17,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/dailybars"
 	"github.com/osauer/canary/v5/internal/daemon/marketevents"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/positionrows"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -784,7 +785,7 @@ func trailingStopStockProposal(policy policyfiles.Protection, status rpc.Protect
 		action = rpc.OrderActionBuy
 	}
 	reference, refSource, refAt := trailingStopReference(row, action)
-	if reference <= 0 && stockPositionLooksInactive(row) {
+	if reference <= 0 && positionrows.LooksInactive(row) {
 		return rpc.TradeProposal{}, false
 	}
 	sizing := firstStockTrailSizing(sizingInput)
@@ -1144,15 +1145,6 @@ func trailingStopSizingDetail(sizing *rpc.TradeProposalTrailSizing) string {
 		return fmt.Sprintf("trail_sizing=%s %.1f%%", sizing.SelectedBy, sizing.ChosenPct)
 	}
 	return ""
-}
-
-func stockPositionLooksInactive(row rpc.PositionView) bool {
-	return row.Mark <= 0 &&
-		row.ValuationMark <= 0 &&
-		row.MarketValue == 0 &&
-		(row.QuotePrice == nil || *row.QuotePrice <= 0) &&
-		(row.Bid == nil || *row.Bid <= 0) &&
-		(row.Ask == nil || *row.Ask <= 0)
 }
 
 func optionTrailReference(row rpc.PositionView, action string) (reference float64, spreadAbs float64, ok bool) {

@@ -15,6 +15,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/positionrows"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -113,7 +114,7 @@ func TestFinancingAcceptanceProjectionRPCAndEquityInvariant(t *testing.T) {
 		t.Fatal("contract filtering altered account summary", err)
 	}
 	positions := &rpc.PositionsResult{Authority: &rpc.AccountDataAuthority{Scope: accountDataScope(scope), Availability: rpc.AccountDataAvailable, Freshness: rpc.AccountDataFreshnessCurrent}, Stocks: []rpc.PositionView{{ConID: 900901, SecType: "STOCK", Currency: "USD", Quantity: 100}}}
-	positions.ByUnderlying = groupByUnderlying(positions.Stocks, nil, "EUR", new(100000.0))
+	positions.ByUnderlying = positionrows.GroupByUnderlying(positions.Stocks, nil, "EUR", new(100000.0))
 	srv.attachLendingAnnotations(t.Context(), positions, scope)
 	if positions.Stocks[0].Lending == nil || positions.Stocks[0].Lending.Quantity != 60 || positions.ByUnderlying[0].Stock.Lending == nil {
 		t.Fatal("dated exact-contract annotation missing")

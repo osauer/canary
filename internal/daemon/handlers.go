@@ -17,6 +17,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
+	"github.com/osauer/canary/v5/internal/daemon/positionrows"
 	"github.com/osauer/canary/v5/internal/daemon/quotecache"
 	"github.com/osauer/canary/v5/internal/daemon/quoterow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -102,7 +103,7 @@ func (s *Server) handlePositionsListCapturedForScope(ctx context.Context, req *r
 	}
 	// Pre-warm held-stock quotes before deriving daily change.
 	s.prewarmStockQuoteSummaries(ctx, c, res.Stocks)
-	flagZeroValueStockPositions(res.Stocks)
+	positionrows.FlagZeroValueStocks(res.Stocks)
 	s.fillDailyChange(res.Stocks)
 	// Options reuse their underlying's cached previous close as context;
 	// a name held only through options reads its own.
@@ -115,11 +116,11 @@ func (s *Server) handlePositionsListCapturedForScope(ctx context.Context, req *r
 	// price then; needs the volatility the Greeks read filled.
 	s.fillOptionValueAtStock(res.Stocks, res.Options, time.Now())
 	// Compute option day change after previous-close enrichment.
-	fillOptionDayChangeMoney(res.Options)
+	positionrows.FillOptionDayChange(res.Options)
 
 	baseCcy, netLiquidationBase, ledger := s.positionsBaseValuation(ctx, c, a, res, expectedScope.Account)
-	fillFXRates(res.Stocks, ledger, baseCcy)
-	fillFXRates(res.Options, ledger, baseCcy)
+	positionrows.FillFXRates(res.Stocks, ledger, baseCcy)
+	positionrows.FillFXRates(res.Options, ledger, baseCcy)
 
 	// Daily P&L: kick off reqPnLSingle subscriptions (idempotent — the
 	// connector cache shorts repeated calls) and fill view.DailyPnL from
@@ -129,17 +130,17 @@ func (s *Server) handlePositionsListCapturedForScope(ctx context.Context, req *r
 	// "DBL_MAX sentinel" — never zero-substituted.
 	s.fillDailyPnL(c, res.Stocks, conIDByPositionKey, expectedScope.Account, baseCcy)
 	s.fillDailyPnL(c, res.Options, conIDByPositionKey, expectedScope.Account, baseCcy)
-	fillBaseValues(res.Stocks, baseCcy)
-	fillBaseValues(res.Options, baseCcy)
-	flagClosedOptionSession(res.Options, res.AsOf)
-	flagOptionMarkOutsideBidAsk(res.Options)
+	positionrows.FillBaseValues(res.Stocks, baseCcy)
+	positionrows.FillBaseValues(res.Options, baseCcy)
+	positionrows.FlagClosedOptionSession(res.Options, res.AsOf)
+	positionrows.FlagOptionMarkOutsideBidAsk(res.Options)
 
-	res.ByUnderlying = groupByUnderlying(res.Stocks, res.Options, baseCcy, netLiquidationBase)
+	res.ByUnderlying = positionrows.GroupByUnderlying(res.Stocks, res.Options, baseCcy, netLiquidationBase)
 	res.Strategies, res.StrategyIssues = positionstrategy.InferStrategies(res.Stocks, res.Options)
 	res.Strategies, res.StrategyIssues = s.reconcileJournaledStrategyGroups(res.Stocks, res.Options, res.Strategies, res.StrategyIssues)
-	res.Portfolio = buildPortfolioAggregatesWithBase(res.Stocks, res.Options, baseCcy)
-	addPortfolioBaseContext(res.Portfolio, res.ByUnderlying, baseCcy, netLiquidationBase)
-	addFXSensitivity(res.Portfolio, ledger, baseCcy)
+	res.Portfolio = positionrows.Totals(res.Stocks, res.Options, baseCcy)
+	positionrows.AddBaseContext(res.Portfolio, res.ByUnderlying, baseCcy, netLiquidationBase)
+	positionrows.AddFXSensitivity(res.Portfolio, ledger, baseCcy)
 	s.attachProtectionCoverage(ctx, res, wantSym, wantType, health)
 	// BOND rows stay in Stocks for every valuation; the bonds section
 	// classifies them (bond_directory.go).

@@ -94,19 +94,6 @@ func (s *Server) attachCoreMarketAuthority(store *corestore.Store) error {
 	return nil
 }
 
-// computePositionDayChange returns (chg, chg_pct) pointers describing how
-// far the position's current mark sits from the previous regular-session
-// close. Both stay nil unless we have a usable mark AND a positive
-// cached prev close — no fabrication, no divide-by-zero.
-func computePositionDayChange(mark, prevClose float64) (*float64, *float64) {
-	if mark <= 0 || prevClose <= 0 {
-		return nil, nil
-	}
-	chg := mark - prevClose
-	pct := chg / prevClose * 100
-	return &chg, &pct
-}
-
 const (
 	contractAuthorityScope = "market/contracts"
 	contractStateKind      = "contract_cache.current.v3"
