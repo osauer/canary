@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -23,6 +24,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
+	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -325,5 +327,166 @@ func TestDaemonOpensItsStoreAfterTheClockIsSetBack(t *testing.T) {
 		if strings.Contains(log.String(), name) {
 			t.Fatalf("the log names %s:\n%s", name, log.String())
 		}
+	}
+}
+
+// Two earnings providers, one of which answered in the minutes the clock was
+// set back by. Without that answer the other's "no date" is no verdict: the
+// name reads unknown, and the source counts as not answered, until the lost
+// provider is asked again.
+func TestLostEarningsAnswerLeavesNoVerdict(t *testing.T) {
+	t.Parallel()
+	restart := time.Date(2026, 12, 16, 15, 0, 0, 0, time.UTC)
+	for name, nasdaqAhead := range map[string]bool{"Nasdaq ahead": true, "WSH ahead": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			now := restart.Add(-time.Hour)
+			ahead := func() bool { return now.After(restart) }
+			nasdaq := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if nasdaqAhead && !ahead() {
+					w.WriteHeader(http.StatusInternalServerError)
+					return
+				}
+				date := ""
+				if ahead() {
+					date = "Feb 2, 2027"
+				}
+				fmt.Fprintf(w, `{"data":{"announcement":"Earnings announcement* for SYNTH: %s"},"message":null,"status":{"rCode":200}}`, date)
+			}))
+			defer nasdaq.Close()
+			store := openMarketTestCoreStore(t)
+			open := func() *earnings.Cache {
+				cache := earnings.NewCacheMemory(nil, nil)
+				cache.SetClockForTest(func() time.Time { return now })
+				cache.SetFetchURLForTest(nasdaq.URL + "/%s")
+				if err := cache.SetSecondaryProvider(earnings.WSHProvider, func(context.Context, string) (earnings.ProviderFetchResult, error) {
+					switch {
+					case nasdaqAhead:
+						return earnings.ProviderFetchResult{Status: rpc.EarningsStatusNoDatePublished}, nil
+					case ahead():
+						return earnings.ProviderFetchResult{Status: rpc.EarningsStatusDate, Entry: earnings.Entry{Date: "2027-02-02"}}, nil
+					}
+					return earnings.TransportFailureResult(rpc.SourceFailureTimeout, rpc.SourceFailureStageWSHEvent, true, now), errors.New("synthetic outage")
+				}); err != nil {
+					t.Fatal(err)
+				}
+				if err := cache.UseCoreStore(store); err != nil {
+					t.Fatal(err)
+				}
+				return cache
+			}
+			judge := func(cache *earnings.Cache) (rpc.EarningsInfo, rpc.SourceHealth, bool) {
+				s := &Server{earningsState: earningsRuntime{earnings: cache}}
+				_, infos := s.assembleEarnings(t.Context(), []risk.NameInput{{Symbol: "SYNTH"}}, risk.DefaultRulebookPolicy(),
+					marketcal.NewWithClock(func() time.Time { return now }), now, false)
+				health, degraded := rulesEarningsSourceHealth(infos, now)
+				return infos[0], health, degraded
+			}
+
+			target := earnings.RefreshTarget{Symbol: "SYNTH"}
+			cache := open()
+			cache.RefreshTarget(t.Context(), target)
+			now = restart.Add(2 * time.Minute)
+			cache.RefreshTarget(t.Context(), target)
+			if info, _, _ := judge(cache); info.Status != rpc.EarningsStatusDate {
+				t.Fatalf("the fixture stored no date in the last two minutes: %+v", info)
+			}
+
+			now = restart
+			restarted := open()
+			info, health, degraded := judge(restarted)
+			if info.Status == rpc.EarningsStatusNoDatePublished || info.Status == rpc.EarningsStatusDate || info.Date != "" {
+				t.Fatalf("a name that lost an answer reads %q %q, want unknown", info.Status, info.Date)
+			}
+			if !degraded || health.Status != rpc.SourceStatusDegraded || earningsSingleSourceDefinitive(info) {
+				t.Fatalf("the source counts as answered: %+v", health)
+			}
+
+			now = restart.Add(3 * time.Minute)
+			restarted.RefreshTarget(t.Context(), target)
+			if info, _, _ := judge(restarted); info.Status != rpc.EarningsStatusDate {
+				t.Fatalf("the lost provider was not asked again: %+v", info)
+			}
+		})
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+// A clock set back while the daemon runs leaves the exchange lists in memory
+// dated after now. They are not current then: the source is asked, and if it
+// does not answer the list is marked stale.
+func TestExchangeListsAreAskedForAfterTheClockIsSetBackWhileRunning(t *testing.T) {
+	fetched := time.Date(2026, 9, 24, 15, 0, 0, 0, time.UTC)
+	requests := 0
+	original := marketEventsHTTPClient
+	t.Cleanup(func() { marketEventsHTTPClient = original })
+	marketEventsHTTPClient = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		requests++
+		return nil, errors.New("synthetic outage")
+	})}
+	now := fetched
+	newCache := func() *marketEventCache {
+		c := newMarketEventCache(func() time.Time { return now })
+		c.regSHO = marketEventRegSHOEntry{FetchedAt: fetched, AsOf: fetched, SourceURL: "synthetic", Symbols: map[string]marketEventRegSHORecord{"SYNA": {Symbol: "SYNA"}}}
+		c.halts = marketEventHaltsEntry{FetchedAt: fetched, AsOf: fetched, SourceURL: "synthetic", Records: []marketEventHaltRecord{{Symbol: "SYNA", HaltedAt: fetched, ReasonCode: "T1"}}}
+		return c
+	}
+	for name, load := range map[string]func(*marketEventCache, time.Time) rpc.SourceHealth{
+		"short-sale list": func(c *marketEventCache, at time.Time) rpc.SourceHealth {
+			_, health, _ := c.loadRegSHO(t.Context(), at)
+			return health
+		},
+		"trading halts": func(c *marketEventCache, at time.Time) rpc.SourceHealth {
+			_, health, _ := c.loadHalts(t.Context(), at)
+			return health
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			requests, now = 0, fetched
+			c := newCache()
+			// A read that began before another one stored the list uses it.
+			if health := load(c, fetched.Add(-time.Second)); health.Status != rpc.SourceStatusOK || requests != 0 {
+				t.Fatalf("current list: %+v after %d requests", health, requests)
+			}
+			now = fetched.Add(-time.Hour)
+			if health := load(c, now); health.Status != rpc.SourceStatusStale || requests == 0 {
+				t.Fatalf("list from the future: %+v after %d requests, want it asked for and stale", health, requests)
+			}
+		})
+	}
+}
+
+// The evidence the operator reviewed is never dropped, so one dated after the
+// clock still stops the start, in words that say what to do. Evidence that is
+// broken does not blame the clock.
+func TestReviewedEarningsEvidenceFromTheFutureNamesTheClock(t *testing.T) {
+	t.Parallel()
+	const advice = "check the computer's date and time, then start Canary again"
+	store := openMarketTestCoreStore(t)
+	path := filepath.Join(t.TempDir(), "terminal-evidence.json")
+	writeTerminalImport(t, path, terminalImportBase, nil)
+	if err := earnings.NewTerminalStore(path).UseCoreStore(t.Context(), store, terminalImportBase); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := earnings.NewTerminalStore("").UseCoreStore(t.Context(), store, terminalImportBase); err != nil {
+		t.Fatal(err)
+	}
+	// Set back by two minutes the review is ahead of the clock; by two hours
+	// the check of the contract is as well.
+	for _, back := range []time.Duration{2 * time.Minute, 2 * time.Hour} {
+		err := earnings.NewTerminalStore("").UseCoreStore(t.Context(), store, terminalImportBase.Add(-back))
+		if err == nil || !strings.Contains(err.Error(), "is dated after this computer's clock") || !strings.Contains(err.Error(), advice) {
+			t.Fatalf("set back %s: %v", back, err)
+		}
+	}
+	rewriteStateDocument(t, store, earnings.AuthorityScope, earnings.TerminalStateKind, replaceAllIn(`"sec_type":"STK"`, `"sec_type":"ODD"`))
+	if err := earnings.NewTerminalStore("").UseCoreStore(t.Context(), store, terminalImportBase); err == nil || strings.Contains(err.Error(), "clock") {
+		t.Fatalf("broken evidence: %v, want a refusal that does not blame the clock", err)
 	}
 }

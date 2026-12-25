@@ -538,12 +538,21 @@ func (c *marketEventCache) snapshot(ctx context.Context, symbols []string, subs 
 	return res
 }
 
+// fetchCurrentLocked reports whether a list fetched at fetchedAt is still
+// current. A fetch after now is not: a clock set back leaves its age unknown.
+// The clock is read here, because the caller's own start can lie before a list
+// that another read has stored since.
+func (c *marketEventCache) fetchCurrentLocked(fetchedAt time.Time, freshFor time.Duration) bool {
+	age := c.now().Sub(fetchedAt)
+	return !fetchedAt.IsZero() && age >= 0 && age <= freshFor
+}
+
 func (c *marketEventCache) loadRegSHO(ctx context.Context, now time.Time) (marketEventRegSHOEntry, rpc.SourceHealth, error) {
 	if c.offline {
 		return marketEventRegSHOEntry{}, marketEventSourceHealth("reg_sho", rpc.SourceStatusNotApplicable, time.Time{}, now, c.regSHOFreshFor, "none", []string{"simulated broker"}), nil
 	}
 	c.mu.Lock()
-	if !c.regSHO.FetchedAt.IsZero() && now.Sub(c.regSHO.FetchedAt) <= c.regSHOFreshFor {
+	if c.fetchCurrentLocked(c.regSHO.FetchedAt, c.regSHOFreshFor) {
 		entry := cloneRegSHOEntry(c.regSHO)
 		c.mu.Unlock()
 		return entry, marketEventSourceHealth("reg_sho_threshold", rpc.SourceStatusOK, entry.AsOf, now, marketEventsRegSHOMaxAge, "high", regSHOSourceNotes()), nil
@@ -601,7 +610,7 @@ func (c *marketEventCache) loadHalts(ctx context.Context, now time.Time) (market
 		return marketEventHaltsEntry{}, marketEventSourceHealth("trading_halts", rpc.SourceStatusNotApplicable, time.Time{}, now, c.haltsFreshFor, "none", []string{"simulated broker"}), nil
 	}
 	c.mu.Lock()
-	if !c.halts.FetchedAt.IsZero() && now.Sub(c.halts.FetchedAt) <= c.haltsFreshFor {
+	if c.fetchCurrentLocked(c.halts.FetchedAt, c.haltsFreshFor) {
 		entry := cloneHaltsEntry(c.halts)
 		c.mu.Unlock()
 		return entry, haltsOKHealth(entry, now, c.haltsFreshFor), nil

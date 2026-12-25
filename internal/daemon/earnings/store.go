@@ -338,9 +338,12 @@ func decodeEarningsEnvelopeV4(data []byte, now time.Time) (symbols map[string]Sy
 
 // dropFutureEarnings removes from validated symbols the answers dated after
 // now, which a clock set back leaves behind, and resolves what is left again.
-// A provider's failure from the future is dated now instead and keeps its full
-// wait: when it happened is unknown, and a source that refused must not be
-// asked sooner for that. It returns the number of symbols changed.
+// The provider that lost its answer stays, as one that has given none and is
+// due at once: without it, the other provider's "no date" would read as the
+// verdict of the only source. A provider's failure from the future is dated now
+// and keeps its full wait: when it happened is unknown, and a source that
+// refused must not be asked sooner for that. It returns the number of symbols
+// changed.
 func dropFutureEarnings(symbols map[string]SymbolState, now time.Time) int {
 	changed := 0
 	for symbol, state := range symbols {
@@ -352,11 +355,17 @@ func dropFutureEarnings(symbols map[string]SymbolState, now time.Time) int {
 			}
 			attempt := &ps.LastAttempt
 			if attempt.CompletedAt.After(now) {
+				wait := attempt.NextAttempt.Sub(attempt.CompletedAt)
 				if attempt.LastFailure == nil {
-					delete(state.Providers, provider)
-					continue
+					stage := rpc.SourceFailureStageNasdaqRequest
+					if provider == WSHProvider {
+						stage = rpc.SourceFailureStageWSHEvent
+					}
+					attempt.Status, attempt.Entry = rpc.EarningsStatusTransportFailure, nil
+					attempt.LastFailure = &rpc.SourceFailure{Code: rpc.SourceFailureNoData, Stage: stage, Retryable: true}
+					ps.LastGood, wait = nil, 0
 				}
-				attempt.NextAttempt = new(now.Add(attempt.NextAttempt.Sub(attempt.CompletedAt)))
+				attempt.NextAttempt = new(now.Add(wait))
 				attempt.AttemptedAt, attempt.CompletedAt, attempt.LastFailure.FailedAt = now, now, now
 			}
 			state.Providers[provider] = ps
@@ -368,16 +377,16 @@ func dropFutureEarnings(symbols map[string]SymbolState, now time.Time) int {
 			continue // a valid state is never older than its attempts
 		}
 		changed++
-		if len(state.Providers) == 0 {
-			delete(symbols, symbol)
-			continue
-		}
 		if state.Identity != nil {
 			if at := state.Identity.LastAttempt.CompletedAt; at.After(now) {
 				state.Identity = nil
 			} else if at.After(newest) {
 				newest = at
 			}
+		}
+		if newest.IsZero() {
+			delete(symbols, symbol)
+			continue
 		}
 		state.UpdatedAt = newest
 		state.Resolution = resolveEarningsState(state.Providers, state.Identity, newest)

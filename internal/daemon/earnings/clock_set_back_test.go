@@ -107,7 +107,7 @@ func TestEarningsDatedInTheFutureAreDropped(t *testing.T) {
 	if err != nil {
 		t.Fatalf("an answer from the future stopped the load: %v", err)
 	}
-	if view, ok := cache.Resolution("FUTURE"); ok {
+	if view, _ := cache.Resolution("FUTURE"); view.Entry.Date != "" || view.Status == rpc.EarningsStatusNoDatePublished {
 		t.Fatalf("an answer from the future was served: %+v", view)
 	}
 	for _, sym := range []string{"PAST", "REFUSED"} {
@@ -140,6 +140,48 @@ func TestEarningsDatedInTheFutureAreDropped(t *testing.T) {
 	}
 	if view, ok := again.Resolution("FUTURE"); !ok || view.Status != rpc.EarningsStatusDate {
 		t.Fatalf("the date asked for again was not stored: %+v", view)
+	}
+}
+
+// Losing one provider's answer leaves the wait of the other, which refused
+// before the restart, as it was.
+func TestLostEarningsAnswerKeepsTheOtherProvidersWait(t *testing.T) {
+	t.Parallel()
+	f := newFutureEarnings(t)
+	store := f.emptyStore(t)
+	target := RefreshTarget{Symbol: "SYNTH"}
+	f.now = f.restart.Add(-5 * time.Minute)
+	f.refuse.Store(true)
+	cache, err := f.open(t, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache.RefreshTarget(t.Context(), target)
+	f.now = f.restart.Add(2 * time.Minute)
+	withWSH := func(cache *Cache) {
+		if err := cache.SetSecondaryProvider(WSHProvider, func(context.Context, string) (ProviderFetchResult, error) {
+			return ProviderFetchResult{Status: rpc.EarningsStatusNoDatePublished}, nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	withWSH(cache)
+	cache.RefreshTarget(t.Context(), target)
+	f.now = f.restart
+
+	restarted, err := f.open(t, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withWSH(restarted)
+	providers := restarted.symbols["SYNTH"].Providers
+	refusedUntil := f.restart.Add(-5 * time.Minute).Add(SourceRefusalRetry)
+	if !restarted.providerDueLocked(WSHProvider, providers[WSHProvider], f.now) {
+		t.Fatal("the provider whose answer was dropped is not asked again")
+	}
+	if restarted.providerDueLocked(NasdaqProvider, providers[NasdaqProvider], refusedUntil.Add(-time.Second)) ||
+		!restarted.providerDueLocked(NasdaqProvider, providers[NasdaqProvider], refusedUntil) {
+		t.Fatalf("the refusal's wait changed: %+v", providers[NasdaqProvider].LastAttempt)
 	}
 }
 

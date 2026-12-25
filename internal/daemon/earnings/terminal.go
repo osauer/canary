@@ -150,16 +150,20 @@ func NewTerminalStore(importPath string) *TerminalStore {
 	return &TerminalStore{importPath: strings.TrimSpace(importPath), byConID: map[int]earningsTerminalStored{}}
 }
 
+// errTerminalEvidenceAhead marks evidence dated after the clock.
+var errTerminalEvidenceAhead = errors.New("in the future")
+
 // UseCoreStore imports a configured operator document transactionally, then
 // installs only the verified SQLite revision. With no import configured it
 // loads the retained SQLite authority (or creates an explicit empty v1
 // document). A malformed, future-version or tampered retained authority fails
-// startup: that is daemon.db integrity. A configured import that cannot be
-// read, is malformed or would roll the authority back never does: the
-// retained committed revision stays in force, or an explicit empty one when
-// none exists, so rules 6-8 are assessed without any terminal classification
-// rather than passing on its absence, and the import error is kept for the
-// status and rules policy surfaces.
+// startup: that is daemon.db integrity. So does one dated after now, as a clock
+// set back leaves it: dropping it could revive a revoked entry. A configured
+// import that cannot be read, is malformed or would roll the authority back
+// never does: the retained committed revision stays in force, or an explicit
+// empty one when none exists, so rules 6-8 are assessed without any terminal
+// classification rather than passing on its absence, and the import error is
+// kept for the status and rules policy surfaces.
 func (s *TerminalStore) UseCoreStore(ctx context.Context, store *corestore.Store, now time.Time) error {
 	if s == nil || store == nil {
 		return errors.New("earnings terminal authority is unavailable")
@@ -172,6 +176,9 @@ func (s *TerminalStore) UseCoreStore(ctx context.Context, store *corestore.Store
 	if ok {
 		retained, err = decodeEarningsTerminalDocument(doc.JSON, now)
 		if err != nil {
+			if errors.Is(err, errTerminalEvidenceAhead) {
+				return fmt.Errorf("the earnings evidence you reviewed (terminal evidence) is dated after this computer's clock; check the computer's date and time, then start Canary again: %w", err)
+			}
 			return fmt.Errorf("decode retained earnings terminal authority: %w", err)
 		}
 	}
@@ -526,7 +533,7 @@ func decodeEarningsTerminalDocument(raw []byte, now time.Time) (earningsTerminal
 	}
 	doc.ReviewedAt = doc.ReviewedAt.UTC()
 	if doc.ReviewedAt.After(now.UTC()) {
-		return earningsTerminalDocument{}, errors.New("reviewed_at is in the future")
+		return earningsTerminalDocument{}, fmt.Errorf("reviewed_at is %w", errTerminalEvidenceAhead)
 	}
 	if doc.ReviewedAt.IsZero() && (len(doc.Contracts) != 0 || len(doc.Tombstones) != 0) {
 		return earningsTerminalDocument{}, errors.New("reviewed_at is required when contracts or tombstones are present")
@@ -550,8 +557,11 @@ func decodeEarningsTerminalDocument(raw []byte, now time.Time) (earningsTerminal
 			return earningsTerminalDocument{}, fmt.Errorf("tombstones[%d]: con_id must be positive", i)
 		}
 		tombstone.RevokedAt = tombstone.RevokedAt.UTC()
-		if tombstone.RevokedAt.IsZero() || tombstone.RevokedAt.After(now.UTC()) {
-			return earningsTerminalDocument{}, fmt.Errorf("tombstones[%d]: revoked_at is missing or in the future", i)
+		if tombstone.RevokedAt.IsZero() {
+			return earningsTerminalDocument{}, fmt.Errorf("tombstones[%d]: revoked_at is missing", i)
+		}
+		if tombstone.RevokedAt.After(now.UTC()) {
+			return earningsTerminalDocument{}, fmt.Errorf("tombstones[%d]: revoked_at is %w", i, errTerminalEvidenceAhead)
 		}
 		if tombstone.RevokedAt.After(doc.ReviewedAt) {
 			return earningsTerminalDocument{}, fmt.Errorf("tombstones[%d]: revoked_at is after document reviewed_at", i)
@@ -612,8 +622,11 @@ func normalizeAndValidateEarningsTerminalRecord(record *TerminalRecord, reviewed
 	record.EffectiveDate = effective.Format(time.DateOnly)
 	record.VerifiedAt = record.VerifiedAt.UTC()
 	record.RevalidateAfter = record.RevalidateAfter.UTC()
-	if record.VerifiedAt.IsZero() || record.VerifiedAt.After(now.UTC()) {
-		return errors.New("verified_at is missing or in the future")
+	if record.VerifiedAt.IsZero() {
+		return errors.New("verified_at is missing")
+	}
+	if record.VerifiedAt.After(now.UTC()) {
+		return fmt.Errorf("verified_at is %w", errTerminalEvidenceAhead)
 	}
 	if record.VerifiedAt.After(reviewedAt) {
 		return errors.New("verified_at is after document reviewed_at")
