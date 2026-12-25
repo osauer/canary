@@ -18,6 +18,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/quotecache"
+	"github.com/osauer/canary/v5/internal/daemon/quoterow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -562,7 +563,7 @@ func (s *Server) snapshotHeldStockQuote(ctx context.Context, c *ibkrlib.Connecto
 	if err != nil {
 		return rpc.Quote{}, false, false
 	}
-	sessionMarket, hasSessionMarket := quoteSessionMarketForContract(echoedContract)
+	sessionMarket, hasSessionMarket := quoterow.SessionMarket(echoedContract)
 	sym := echoedContract.Symbol
 
 	pollKey := sym
@@ -594,30 +595,30 @@ func (s *Server) snapshotHeldStockQuote(ctx context.Context, c *ibkrlib.Connecto
 		AsOf:     time.Now(),
 	}
 	var seen bool
-	var burst quoteBurst
+	var burst quoterow.Burst
 	pollStarted := time.Now()
 	_ = ibkrpoll.MarketData(ctx, c, pollKey, pollStarted.Add(timeout), func(d *ibkrlib.MarketData) bool {
-		fillQuoteMarketData(&q, d)
-		labelQuoteCurrency(&q, d)
+		quoterow.FillTicks(&q, d)
+		quoterow.LabelCurrency(&q, d)
 		seen = true
 		priced := q.Bid != nil || q.Ask != nil || q.Last != nil
-		fallback := quoteFallbackReady(&q, pollStarted, timeout)
+		fallback := quoterow.FallbackReady(&q, pollStarted, timeout)
 		if priced || fallback {
-			q.DataType = quoteDataTypeName(d.FeedType, priced, fallback)
+			q.DataType = quoterow.DataTypeName(d.FeedType, priced, fallback)
 		}
-		return burst.settled(&q, d, time.Now(), timeout) || !priced && fallback
+		return burst.Settled(&q, d, time.Now(), timeout) || !priced && fallback
 	})
 	if !seen {
 		return rpc.Quote{}, false, false
 	}
 	q.AsOf = time.Now()
-	if market, ok := quoteHistoryMarket(&q, sessionMarket, hasSessionMarket); ok {
+	if market, ok := quoterow.BarsMarket(&q, sessionMarket, hasSessionMarket); ok {
 		s.fillQuoteHistoricalFallback(ctx, c, &q, market, timeout)
 	}
 	if hasSessionMarket {
 		s.attachQuoteSessionContext(&q, sessionMarket)
 	}
-	s.decorateQuote(&q, sessionMarket)
+	quoterow.Decorate(&q, sessionMarket)
 	return q, true, false
 }
 

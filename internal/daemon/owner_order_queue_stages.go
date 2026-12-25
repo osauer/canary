@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/quoterow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -150,7 +151,7 @@ func (s *Server) ownerQueueWaits(r *ownerQueueRun) []rpc.TradingBlocker {
 	if r.p.FullPosition {
 		return nil
 	}
-	market, known := quoteSessionMarketForContract(r.contract)
+	market, known := quoterow.SessionMarket(r.contract)
 	session, ok := s.previewSession(market, r.now)
 	if !known || !ok {
 		return preparedBlocker("queue_session_unknown", "The current exchange session cannot be verified.")
@@ -256,7 +257,7 @@ func (s *Server) ownerQueueProtectionTerms(r *ownerQueueRun, status rpc.Protecti
 	if order.Trail == nil || !positiveFinite(order.Trail.InitialStopPrice) {
 		return preparedBlocker("queue_stop_missing", "The exact trail and starting stop are required.")
 	}
-	market, ok := quoteSessionMarketForContract(contract)
+	market, ok := quoterow.SessionMarket(contract)
 	if !ok {
 		return preparedBlocker("queue_session_unknown", "The contract market could not be identified.")
 	}

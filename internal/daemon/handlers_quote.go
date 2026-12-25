@@ -9,15 +9,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"strings"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/broker"
-	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/dailybars"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/quotecache"
+	"github.com/osauer/canary/v5/internal/daemon/quoterow"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
@@ -84,7 +83,7 @@ func (s *Server) handleQuoteSnapshot(ctx context.Context, req *rpc.Request) (res
 		q.Contract.Exchange = "IDEALPRO"
 		q.Contract.Currency = quote
 	}
-	sessionMarket, hasSessionMarket := quoteSessionMarketForContract(q.Contract)
+	sessionMarket, hasSessionMarket := quoterow.SessionMarket(q.Contract)
 
 	pollKey := sym
 	var releaseSub func()
@@ -119,13 +118,13 @@ func (s *Server) handleQuoteSnapshot(ctx context.Context, req *rpc.Request) (res
 	}
 	defer releaseSub()
 
-	var burst quoteBurst
+	var burst quoterow.Burst
 	pollStarted := time.Now()
 	if err := ibkrpoll.MarketData(ctx, c, pollKey, pollStarted.Add(timeout), func(d *ibkrlib.MarketData) bool {
-		fillQuoteMarketData(q, d)
-		labelQuoteCurrency(q, d)
+		quoterow.FillTicks(q, d)
+		quoterow.LabelCurrency(q, d)
 		priced := q.Bid != nil || q.Ask != nil || q.Last != nil
-		fallback := quoteFallbackReady(q, pollStarted, timeout)
+		fallback := quoterow.FallbackReady(q, pollStarted, timeout)
 		if priced || fallback {
 			// Capture the gateway's feed state while the subscription is
 			// still live — once the deferred unsubscribe fires, the
@@ -134,11 +133,11 @@ func (s *Server) handleQuoteSnapshot(ctx context.Context, req *rpc.Request) (res
 			// fallback ticks landed, label the row frozen so JSON consumers
 			// don't mistake mark/close-only data for a live quote. A read
 			// that ends at its deadline mid-burst keeps this label too.
-			q.DataType = quoteDataTypeName(d.FeedType, priced, fallback)
+			q.DataType = quoterow.DataTypeName(d.FeedType, priced, fallback)
 		}
 		// A mark or close alone ends the read after its grace; beside a
 		// price it must not, or a late line's lone bid would end it too.
-		return burst.settled(q, d, time.Now(), timeout) || !priced && fallback
+		return burst.Settled(q, d, time.Now(), timeout) || !priced && fallback
 	}); err != nil {
 		switch {
 		case err == context.DeadlineExceeded:
@@ -165,7 +164,7 @@ func (s *Server) handleQuoteSnapshot(ctx context.Context, req *rpc.Request) (res
 	}
 	q.AsOf = time.Now()
 	var historicalBars []ibkrlib.HistoricalBar
-	if market, ok := quoteHistoryMarket(q, sessionMarket, hasSessionMarket); ok {
+	if market, ok := quoterow.BarsMarket(q, sessionMarket, hasSessionMarket); ok {
 		historicalBars = s.fillQuoteHistoricalFallback(ctx, c, q, market, timeout)
 	}
 	if p.IncludeLiquidity && strings.EqualFold(q.Contract.SecType, "STK") {
@@ -174,7 +173,7 @@ func (s *Server) handleQuoteSnapshot(ctx context.Context, req *rpc.Request) (res
 	if hasSessionMarket {
 		s.attachQuoteSessionContext(q, sessionMarket)
 	}
-	s.decorateQuote(q, sessionMarket)
+	quoterow.Decorate(q, sessionMarket)
 	if quoteCarriesMarketDataWitness(q) {
 		s.observeMarketDataWitness(q.AsOf)
 	}
@@ -199,7 +198,7 @@ func (s *Server) absentQuoteShell(q *rpc.Quote, err error, market marketcal.Mark
 	if hasSessionMarket {
 		s.attachQuoteSessionContext(q, market)
 	}
-	s.decorateQuote(q, market)
+	quoterow.Decorate(q, market)
 	q.Stale = true
 	q.StaleReason = absent.Error()
 	return q
@@ -341,7 +340,7 @@ func (s *Server) handleOptionQuoteSnapshot(ctx context.Context, c *ibkrlib.Conne
 	}
 	if err := ibkrpoll.UntilWithReject(ctx, time.Now().Add(timeout), c.SubscriptionRejectCh(key), key, func() bool {
 		if d, ok := c.MarketDataSnapshot()[key]; ok {
-			fillQuoteMarketData(q, d)
+			quoterow.FillTicks(q, d)
 		}
 		if bid, ask, ok := c.OptionQuoteBidAsk(key); ok {
 			q.Bid = ibkrpoll.Positive(bid)
@@ -370,66 +369,15 @@ func (s *Server) handleOptionQuoteSnapshot(ctx context.Context, c *ibkrlib.Conne
 	}
 	q.AsOf = time.Now()
 	s.attachQuoteSessionContext(q, marketcal.MarketUSOptions)
-	s.decorateQuote(q, marketcal.MarketUSOptions)
+	quoterow.Decorate(q, marketcal.MarketUSOptions)
 	return q, nil
-}
-
-// quoteMarketForStockContract is the calendar a stock's quote and order session
-// read: the owner's market word, else the listing, else its currency. A listing
-// with no calendar keeps the US one.
-func quoteMarketForStockContract(c rpc.ContractParams) marketcal.Market {
-	switch strings.ToLower(strings.TrimSpace(c.Market)) {
-	case "de", "germany", "xetra", "ibis":
-		return marketcal.MarketDEXetra
-	case "uk", "london", "lse":
-		return marketcal.MarketUKLSE
-	}
-	return briefview.ListingMarket(c.PrimaryExch, c.Exchange, c.Currency)
-}
-
-func quoteSessionMarketForContract(c rpc.ContractParams) (marketcal.Market, bool) {
-	if strings.EqualFold(strings.TrimSpace(c.SecType), "OPT") {
-		return marketcal.MarketUSOptions, true
-	}
-	if !quoteHasRegularSessionCalendar(c) {
-		return "", false
-	}
-	return quoteMarketForStockContract(c), true
-}
-
-// quoteTradePhase uses the event clock so a weekend receipt cannot relabel
-// an extended-hours trade. It does not infer an unsupported venue's hours.
-func quoteTradePhase(c rpc.ContractParams, at time.Time) string {
-	market, supported := quoteSessionMarketForContract(c)
-	if !supported || at.IsZero() {
-		return ""
-	}
-	session, err := marketcal.New().SessionAt(market, at)
-	if err != nil || session.State == marketcal.StateUnknown {
-		return ""
-	}
-	if session.Open.IsZero() || session.Close.IsZero() {
-		return "closed"
-	}
-	if at.Before(session.Open) {
-		return "pre_market"
-	}
-	if at.Before(session.Close) {
-		return "regular"
-	}
-	return "post_market"
-}
-
-func quoteHasRegularSessionCalendar(c rpc.ContractParams) bool {
-	secType := strings.ToUpper(strings.TrimSpace(c.SecType))
-	return secType == "" || secType == "STK" || secType == "ETF"
 }
 
 func (s *Server) attachQuoteSessionContext(q *rpc.Quote, market marketcal.Market) {
 	if q == nil {
 		return
 	}
-	q.TradePhase = quoteTradePhase(q.Contract, q.TradeAt)
+	q.TradePhase = quoterow.TradePhase(q.Contract, q.TradeAt)
 	session, err := marketcal.New().SessionAt(market, q.AsOf)
 	if err != nil {
 		if s.logger != nil {
@@ -441,7 +389,7 @@ func (s *Server) attachQuoteSessionContext(q *rpc.Quote, market marketcal.Market
 	if session.IsOpen && rpc.IsLiveDataType(q.DataType) && !priceMissing {
 		return
 	}
-	converted := marketSessionToRPC(session)
+	converted := quoterow.SessionRow(session)
 	q.SessionContext = &converted
 }
 
@@ -568,131 +516,12 @@ func (s *Server) handleQuoteSubscribe(ctx context.Context, req *rpc.Request, enc
 	}
 }
 
-// fillQuoteMarketData projects the connector's current tick cache onto the
-// Quote wire shape. Pointer fields preserve the nil-vs-zero contract: absent
-// ticks stay nil, genuine positive gateway values are surfaced.
-func fillQuoteMarketData(q *rpc.Quote, d *ibkrlib.MarketData) {
-	if q == nil || d == nil {
-		return
-	}
-	q.Bid = ibkrpoll.Positive(d.Bid)
-	q.Ask = ibkrpoll.Positive(d.Ask)
-	q.Last = ibkrpoll.Positive(d.Last)
-	q.Mark = ibkrpoll.Positive(d.MarkPrice)
-	q.PrevClose = ibkrpoll.Positive(d.Close)
-	q.DayOpen = ibkrpoll.Positive(d.Open)
-	q.DayHigh = ibkrpoll.Positive(d.High)
-	q.DayLow = ibkrpoll.Positive(d.Low)
-	q.Week52High = ibkrpoll.Positive(d.Week52High)
-	q.Week52Low = ibkrpoll.Positive(d.Week52Low)
-	q.BidSize = ibkrpoll.Positive(d.BidSize)
-	q.AskSize = ibkrpoll.Positive(d.AskSize)
-	q.Volume = ibkrpoll.Positive(d.Volume)
-	q.AvgVolume = ibkrpoll.Positive(d.AvgVolume)
-	if d.IV > 0 {
-		v := d.IV
-		q.IV = &v
-		q.IVStatus = "model"
-	}
-	q.TradeAt = d.LastTradeTime
-	for _, at := range []time.Time{d.BidAt, d.AskAt, d.LastAt, d.MarkAt, d.CloseAt} {
-		if at.After(q.ReceivedAt) {
-			q.ReceivedAt = at
-		}
-	}
-	if !d.LastTradeTime.IsZero() {
-		q.PriceAt = d.LastTradeTime
-		q.QuotePriceAt = d.LastTradeTime
-	}
-}
-
-// labelQuoteCurrency puts a stock quote under the currency its prices are
-// in. A bare symbol defaults to USD, but the read follows a held listing to
-// its own exchange and currency (ibkr routeListingForRead), so a Hong Kong
-// holding quoted as "1299" prices in HKD. The subscription knows; the label
-// follows it. The order path keeps its exact contract and does not call this.
-func labelQuoteCurrency(q *rpc.Quote, d *ibkrlib.MarketData) {
-	if q == nil || d == nil {
-		return
-	}
-	if ccy := normCcy(d.Currency); ccy != "" {
-		q.Contract.Currency = ccy
-	}
-}
-
-func quoteNeedsHistoricalFallback(q *rpc.Quote) bool {
-	if q == nil {
-		return false
-	}
-	return q.Price == nil &&
-		q.Bid == nil &&
-		q.Ask == nil &&
-		q.Last == nil &&
-		q.Mark == nil
-}
-
-func quoteNeedsClosedMarketHistoricalContext(q *rpc.Quote, market marketcal.Market) bool {
-	if q == nil || quoteMarketIsOpen(q, market) {
-		return false
-	}
-	if q.Last != nil {
-		return false
-	}
-	return q.Mark != nil || q.PrevClose != nil || q.Bid != nil || q.Ask != nil
-}
-
-func quoteNeedsHistoricalContext(q *rpc.Quote, market marketcal.Market) bool {
-	if q == nil {
-		return false
-	}
-	if quoteNeedsHistoricalFallback(q) || quoteNeedsClosedMarketHistoricalContext(q, market) {
-		return true
-	}
-	if quoteMarketIsOpen(q, market) {
-		return false
-	}
-	return q.RegularClose == nil ||
-		q.DayHigh == nil ||
-		q.DayLow == nil ||
-		q.Week52High == nil ||
-		q.Week52Low == nil ||
-		q.AvgVolume == nil
-}
-
-// quoteHistoryMarket names the calendar whose daily bars a quote needs, if
-// any. A US cash index has no session calendar of its own, but outside the
-// US equity session IBKR's close tick on it is that day's own close, so its
-// change read zero (VIX 0.00%). Its regular close and the close
-// before it then come from the daily bars, dated by the US equity close, as
-// an ETF's do. Inside the session its quote is current and needs none.
-func quoteHistoryMarket(q *rpc.Quote, market marketcal.Market, hasSessionMarket bool) (marketcal.Market, bool) {
-	if quoteNeedsHistoryForSession(q, market, hasSessionMarket) {
-		return market, true
-	}
-	if q != nil && !hasSessionMarket && quoteUSCashIndex(q.Contract) && q.RegularClose == nil &&
-		!quoteMarketIsOpen(q, marketcal.MarketUSEquity) {
-		return marketcal.MarketUSEquity, true
-	}
-	return market, false
-}
-
-func quoteUSCashIndex(c rpc.ContractParams) bool {
-	return strings.EqualFold(strings.TrimSpace(c.SecType), "IND") && strings.EqualFold(strings.TrimSpace(c.Currency), "USD")
-}
-
-func quoteNeedsHistoryForSession(q *rpc.Quote, market marketcal.Market, hasSessionMarket bool) bool {
-	if !hasSessionMarket {
-		return quoteNeedsHistoricalFallback(q)
-	}
-	return quoteNeedsHistoricalContext(q, market)
-}
-
 func (s *Server) fillQuoteHistoricalFallback(ctx context.Context, c *ibkrlib.Connector, q *rpc.Quote, market marketcal.Market, timeout time.Duration) []ibkrlib.HistoricalBar {
 	if c == nil || q == nil || q.Symbol == "" {
 		return nil
 	}
-	bars, err := s.quoteHistoryBars(quoteLiquidityCacheKey(q), market, time.Now(), func() ([]ibkrlib.HistoricalBar, error) {
-		return s.fetchQuoteHistoricalBars(ctx, c, q, timeout, 400)
+	bars, err := s.quoteHistoryBars(quoterow.KeyOf(q), market, time.Now(), func() ([]ibkrlib.HistoricalBar, error) {
+		return quoterow.FetchBars(ctx, c, q, timeout, 400)
 	})
 	if err != nil {
 		if s.logger != nil {
@@ -700,7 +529,7 @@ func (s *Server) fillQuoteHistoricalFallback(ctx context.Context, c *ibkrlib.Con
 		}
 		return nil
 	}
-	applyQuoteHistoricalFallback(q, market, bars)
+	quoterow.FillFromBars(q, market, bars)
 	return bars
 }
 
@@ -713,81 +542,26 @@ func (s *Server) quoteHistoryBars(key quotecache.ContractKey, market marketcal.M
 		return e.Bars, e.Err
 	}
 	bars, err := fetch()
-	s.marketCaches.quoteHistory.Put(key, quotecache.History{Bars: bars, Fetched: now, Until: quoteHistoryValidUntil(market, now), Err: err}, now)
+	s.marketCaches.quoteHistory.Put(key, quotecache.History{Bars: bars, Fetched: now, Until: quoterow.BarsValidUntil(market, now), Err: err}, now)
 	return bars, err
-}
-
-// quoteHistoryValidUntil is when a market's completed-session bars stop
-// being current. During a session they are kept a minute, since the last bar
-// is still moving. For fifteen minutes after a close they are kept only until
-// that settle window ends, so the new session's bar is read once it is final.
-// Otherwise they stand until the next regular close. An unknown calendar
-// yields zero.
-func quoteHistoryValidUntil(market marketcal.Market, now time.Time) time.Time {
-	if market == "" {
-		return time.Time{}
-	}
-	last, current, ok := marketcal.LastCompletedSession(now, market)
-	if !ok {
-		return time.Time{}
-	}
-	if current.IsOpen {
-		return now.Add(time.Minute)
-	}
-	if settled := last.Close.Add(15 * time.Minute); now.Before(settled) {
-		return settled
-	}
-	next := current.Close
-	if !next.After(now) && current.NextClose != nil {
-		next = *current.NextClose
-	}
-	if !next.After(now) {
-		return time.Time{}
-	}
-	return next
-}
-
-func (s *Server) fetchQuoteHistoricalBars(ctx context.Context, c *ibkrlib.Connector, q *rpc.Quote, timeout time.Duration, lookbackDays int) ([]ibkrlib.HistoricalBar, error) {
-	if c == nil || q == nil || q.Symbol == "" {
-		return nil, fmt.Errorf("quote missing symbol")
-	}
-	fallbackCtx, cancel := context.WithTimeout(ctx, quoteHistoricalFallbackTimeout(timeout))
-	defer cancel()
-	bars, err := c.FetchHistoricalDailyBarsWithContract(fallbackCtx, quoteHistoricalContract(q), lookbackDays, 0)
-	if err != nil && quoteHistoryRetriesBySymbol(q.Contract.SecType, err) {
-		bars, err = c.FetchHistoricalDailyBars(fallbackCtx, q.Symbol, lookbackDays, 0)
-	}
-	return dailybars.Settled(bars, q.Contract.Exchange, q.Contract.PrimaryExch, time.Now()), err
-}
-
-// quoteHistoryRetriesBySymbol reports whether a failed routed history read is
-// worth repeating by bare symbol. The symbol classifier knows a few indices
-// and otherwise assumes a SMART-routed stock, so it can only re-route a
-// stock; and a broker that has just said it has no definition for the
-// contract, or a name marked inactive, is not asked the same question twice.
-func quoteHistoryRetriesBySymbol(secType string, err error) bool {
-	if secType = strings.ToUpper(strings.TrimSpace(secType)); secType != "" && secType != "STK" {
-		return false
-	}
-	return !errors.Is(err, ibkrlib.ErrContractNoDefinition) && !errors.Is(err, ibkrlib.ErrSymbolInactive)
 }
 
 func (s *Server) fillQuoteLiquidity(ctx context.Context, c *ibkrlib.Connector, q *rpc.Quote, market marketcal.Market, timeout time.Duration, bars []ibkrlib.HistoricalBar) {
 	if q == nil {
 		return
 	}
-	key := quoteLiquidityCacheKey(q)
+	key := quoterow.KeyOf(q)
 	if cached, ok := s.marketCaches.quoteLiquidity.Get(key, time.Now()); ok {
-		applyQuoteLiquidityEntry(q, cached)
+		quoterow.FillLiquidity(q, cached)
 		return
 	}
 	if len(bars) == 0 {
 		var err error
-		bars, err = s.fetchQuoteHistoricalBars(ctx, c, q, timeout, 45)
+		bars, err = quoterow.FetchBars(ctx, c, q, timeout, 45)
 		if err != nil {
 			entry := quotecache.Liquidity{Status: "unavailable"}
 			s.marketCaches.quoteLiquidity.Put(key, entry, time.Now())
-			applyQuoteLiquidityEntry(q, entry)
+			quoterow.FillLiquidity(q, entry)
 			if s.logger != nil {
 				s.logger.Debugf("quote liquidity %s: %v", q.Symbol, err)
 			}
@@ -798,7 +572,7 @@ func (s *Server) fillQuoteLiquidity(ctx context.Context, c *ibkrlib.Connector, q
 	if liq.SampleDays == 0 {
 		entry := quotecache.Liquidity{Status: "unavailable"}
 		s.marketCaches.quoteLiquidity.Put(key, entry, time.Now())
-		applyQuoteLiquidityEntry(q, entry)
+		quoterow.FillLiquidity(q, entry)
 		return
 	}
 	entry := quotecache.Liquidity{
@@ -818,795 +592,9 @@ func (s *Server) fillQuoteLiquidity(ctx context.Context, c *ibkrlib.Connector, q
 	}
 	if entry.AsOf.IsZero() {
 		if last, ok := dailybars.Latest(bars); ok {
-			entry.AsOf = marketCloseForHistoricalBar(market, last, q.AsOf)
+			entry.AsOf = quoterow.CloseForBar(market, last, q.AsOf)
 		}
 	}
 	s.marketCaches.quoteLiquidity.Put(key, entry, time.Now())
-	applyQuoteLiquidityEntry(q, entry)
-}
-
-func quoteLiquidityCacheKey(q *rpc.Quote) quotecache.ContractKey {
-	if q == nil {
-		return quotecache.ContractKey{}
-	}
-	symbol := normSym(q.Contract.Symbol)
-	if symbol == "" {
-		symbol = normSym(q.Symbol)
-	}
-	return quotecache.ContractKey{
-		Symbol:   symbol,
-		Market:   strings.ToLower(strings.TrimSpace(q.Contract.Market)),
-		Exchange: normSym(q.Contract.Exchange),
-		Primary:  normSym(q.Contract.PrimaryExch),
-		Currency: normCcy(q.Contract.Currency),
-	}
-}
-
-func applyQuoteLiquidityEntry(q *rpc.Quote, e quotecache.Liquidity) {
-	if q == nil {
-		return
-	}
-	q.LiquidityStatus = e.Status
-	q.LiquiditySource = e.Source
-	q.LiquiditySampleDays = e.SampleDays
-	q.LiquidityAsOf = e.AsOf
-	q.AvgVolume20D = ibkrpoll.Positive(e.AvgVolume)
-	q.AvgDollarVolume20D = ibkrpoll.Positive(e.AvgDollarVolume)
-}
-
-func quoteHistoricalContract(q *rpc.Quote) ibkrlib.Contract {
-	if q == nil {
-		return ibkrlib.Contract{}
-	}
-	c := ibkrlib.Contract{
-		ConID:        q.Contract.ConID,
-		Symbol:       q.Contract.Symbol,
-		SecType:      q.Contract.SecType,
-		Exchange:     q.Contract.Exchange,
-		PrimaryExch:  q.Contract.PrimaryExch,
-		Currency:     q.Contract.Currency,
-		LocalSymbol:  q.Contract.LocalSymbol,
-		TradingClass: q.Contract.TradingClass,
-	}
-	if c.Symbol == "" {
-		c.Symbol = q.Symbol
-	}
-	if c.SecType == "" {
-		c.SecType = "STK"
-	}
-	switch strings.ToLower(strings.TrimSpace(q.Contract.Market)) {
-	case "de", "germany", "xetra", "ibis":
-		if c.Exchange == "" {
-			c.Exchange = "SMART"
-		}
-		if c.PrimaryExch == "" {
-			c.PrimaryExch = "IBIS"
-		}
-		if c.Currency == "" {
-			c.Currency = "EUR"
-		}
-	case "uk", "london", "lse":
-		if c.Exchange == "" {
-			c.Exchange = "SMART"
-		}
-		if c.PrimaryExch == "" {
-			c.PrimaryExch = "LSE"
-		}
-		if c.Currency == "" {
-			c.Currency = "GBP"
-		}
-	}
-	return c
-}
-
-func quoteHistoricalFallbackTimeout(timeout time.Duration) time.Duration {
-	if timeout <= 0 {
-		return 5 * time.Second
-	}
-	if timeout > 5*time.Second {
-		return 5 * time.Second
-	}
-	return timeout
-}
-
-func applyQuoteHistoricalFallback(q *rpc.Quote, market marketcal.Market, bars []ibkrlib.HistoricalBar) {
-	if q == nil || len(bars) == 0 {
-		return
-	}
-	last := bars[len(bars)-1]
-	if last.Close <= 0 {
-		return
-	}
-	regularClose := last.Close
-	q.RegularClose = &regularClose
-	if t := marketCloseForHistoricalBar(market, last, q.AsOf); !t.IsZero() {
-		q.RegularCloseAt = t
-	}
-	hasQuote := q.Last != nil || q.Mark != nil || q.Bid != nil || q.Ask != nil
-	if hasQuote {
-		q.PrevClose = &regularClose
-	}
-	if q.Last == nil && q.Bid == nil && q.Ask == nil {
-		price := regularClose
-		q.Price = &price
-		q.PriceSource = "historical_close"
-		q.DataType = rpc.MarketDataFrozen
-		q.PriceAt = q.RegularCloseAt
-	}
-	if last.High > 0 && q.DayHigh == nil {
-		v := last.High
-		q.DayHigh = &v
-	}
-	if last.Low > 0 && q.DayLow == nil {
-		v := last.Low
-		q.DayLow = &v
-	}
-	if last.Volume > 0 && q.Volume == nil {
-		v := last.Volume
-		q.Volume = &v
-	}
-	if len(bars) >= 2 {
-		prev := bars[len(bars)-2].Close
-		if prev > 0 {
-			q.PriorRegularClose = &prev
-			if !hasQuote {
-				q.PrevClose = &prev
-			}
-		}
-	}
-	if lo, hi := dailybars.Range(bars, 252); lo > 0 && hi > 0 && (q.Week52Low == nil || q.Week52High == nil) {
-		q.Week52Low = &lo
-		q.Week52High = &hi
-	}
-	if avg := dailybars.AverageVolume(bars, 30); avg > 0 && q.AvgVolume == nil {
-		q.AvgVolume = &avg
-	}
-}
-
-func marketCloseForDate(market marketcal.Market, date string, at time.Time) time.Time {
-	date = normalizeHistoricalDate(date)
-	if date == "" && !at.IsZero() {
-		date = at.Format("2006-01-02")
-	}
-	if date == "" {
-		return time.Time{}
-	}
-	return marketcal.SessionClose(market, date)
-}
-
-func marketCloseForHistoricalBar(market marketcal.Market, bar ibkrlib.HistoricalBar, at time.Time) time.Time {
-	if t := marketCloseForDate(market, bar.Date, at); !t.IsZero() {
-		return t
-	}
-	if !bar.Time.IsZero() {
-		if t := marketCloseForDate(market, bar.Time.Format("2006-01-02"), at); !t.IsZero() {
-			return t
-		}
-		return bar.Time
-	}
-	return time.Time{}
-}
-
-func normalizeHistoricalDate(raw string) string {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return ""
-	}
-	if fields := strings.Fields(raw); len(fields) > 0 {
-		raw = fields[0]
-	}
-	for _, layout := range []string{"2006-01-02", "20060102"} {
-		if t, err := time.ParseInLocation(layout, raw, time.UTC); err == nil {
-			return t.Format("2006-01-02")
-		}
-	}
-	return raw
-}
-
-func (s *Server) decorateQuote(q *rpc.Quote, market marketcal.Market) {
-	if q == nil {
-		return
-	}
-	feedType := q.DataType
-	if q.RegularClose == nil && q.PrevClose != nil && quoteStockLike(q) && quoteMarketIsOpen(q, market) {
-		q.RegularClose = q.PrevClose
-		q.RegularCloseAt = previousMarketCloseTime(market, q.AsOf)
-	}
-	q.QuotePrice, q.QuotePriceSource = quoteCurrentQuotePrice(q)
-	q.QuotePriceAt = quotePriceTimeForSource(q, q.QuotePriceSource, q.QuotePrice, market)
-	if q.RegularClose != nil && q.PriorRegularClose != nil {
-		q.RegularChange, q.RegularChangePct = computeQuoteChange(q.RegularClose, q.PriorRegularClose)
-	}
-	if q.RegularClose != nil && q.QuotePrice != nil {
-		q.QuoteChange, q.QuoteChangePct = computeQuoteChange(q.QuotePrice, q.RegularClose)
-	}
-	q.Price, q.PriceSource = quoteCurrentPrice(q)
-	if q.QuotePrice != nil && q.RegularClose != nil {
-		q.PrevClose = q.RegularClose
-	} else if q.PriceSource == "historical_close" && q.PriorRegularClose != nil {
-		q.PrevClose = q.PriorRegularClose
-	}
-	q.Change, q.ChangePct = computeQuoteChange(q.Price, q.PrevClose)
-	q.PriceAt = quotePriceTime(q, market)
-	if stale, reason := quoteStaleness(q, market); stale {
-		q.Stale = true
-		q.StaleReason = reason
-	}
-	q.DataType = quoteEffectiveDataType(q, market, feedType)
-	if feedType != "" && feedType != q.DataType {
-		q.FeedType = feedType
-	} else {
-		q.FeedType = ""
-	}
-	q.PriceAsOf = quotePriceAsOf(q, market)
-	q.QuotePriceAsOf = quoteAsOfLabel(q, market, q.QuotePriceAt, q.QuotePriceSource, q.DataType)
-	q.SpreadPct = quoteSpreadPct(q)
-	q.VolumePhase = quoteVolumePhase(q, market)
-	q.QuoteQuality = quoteQuality(q, market)
-	q.Indicative = quoteIndicative(q, market)
-	q.WarningDetails = quoteWarningDetails(q, market)
-}
-
-func quoteStockLike(q *rpc.Quote) bool {
-	if q == nil {
-		return false
-	}
-	secType := strings.ToUpper(strings.TrimSpace(q.Contract.SecType))
-	return secType == "" || secType == "STK" || secType == "ETF"
-}
-
-func quoteCurrentPrice(q *rpc.Quote) (*float64, string) {
-	if q == nil {
-		return nil, ""
-	}
-	if q.Price != nil && q.PriceSource != "" {
-		return q.Price, q.PriceSource
-	}
-	if q.QuotePrice != nil {
-		return q.QuotePrice, q.QuotePriceSource
-	}
-	if q.RegularClose != nil {
-		return q.RegularClose, "historical_close"
-	}
-	if q.PrevClose != nil {
-		return q.PrevClose, "prev_close"
-	}
-	return nil, ""
-}
-
-func quoteCurrentQuotePrice(q *rpc.Quote) (*float64, string) {
-	if q == nil {
-		return nil, ""
-	}
-	if q.Last != nil {
-		return q.Last, "last"
-	}
-	if q.Mark != nil {
-		return q.Mark, "mark"
-	}
-	if q.Bid != nil && q.Ask != nil {
-		v := (*q.Bid + *q.Ask) / 2
-		return &v, "mid"
-	}
-	if q.Bid != nil {
-		return q.Bid, "bid"
-	}
-	if q.Ask != nil {
-		return q.Ask, "ask"
-	}
-	return nil, ""
-}
-
-func quoteSpreadPct(q *rpc.Quote) *float64 {
-	if q == nil || q.Bid == nil || q.Ask == nil || *q.Bid <= 0 || *q.Ask <= 0 || *q.Ask < *q.Bid {
-		return nil
-	}
-	mid := (*q.Bid + *q.Ask) / 2
-	if mid <= 0 {
-		return nil
-	}
-	v := (*q.Ask - *q.Bid) / mid * 100
-	return &v
-}
-
-func quoteEffectiveDataType(q *rpc.Quote, market marketcal.Market, feedType string) string {
-	if q == nil || q.Price == nil {
-		return feedType
-	}
-	if q.PriceSource == "prev_close" || q.PriceSource == "historical_close" {
-		return rpc.MarketDataPrevClose
-	}
-	if feedType == rpc.MarketDataDelayed || feedType == rpc.MarketDataDelayedFrozen {
-		return feedType
-	}
-	session := quoteSessionFor(q, market)
-	if session != nil {
-		if quotePriceAtSessionClose(q, *session) && !session.IsOpen {
-			return rpc.MarketDataFrozen
-		}
-	}
-	if q.Stale {
-		return rpc.MarketDataFrozen
-	}
-	if feedType != "" {
-		return feedType
-	}
-	return rpc.MarketDataUnknown
-}
-
-func quotePriceBeforeSessionDate(q *rpc.Quote, session rpc.MarketSession) bool {
-	if q == nil || q.PriceAt.IsZero() || session.Date == "" || session.Timezone == "" {
-		return false
-	}
-	loc, err := time.LoadLocation(session.Timezone)
-	if err != nil {
-		return false
-	}
-	return q.PriceAt.In(loc).Format("2006-01-02") < session.Date
-}
-
-func quotePriceAtSessionClose(q *rpc.Quote, session rpc.MarketSession) bool {
-	if q == nil || q.PriceAt.IsZero() || session.Close.IsZero() {
-		return false
-	}
-	return q.PriceAt.Equal(session.Close)
-}
-
-func quoteQuality(q *rpc.Quote, market marketcal.Market) string {
-	if q == nil || q.Price == nil {
-		return "missing"
-	}
-	if q.DataType == rpc.MarketDataPrevClose {
-		return "prev_close"
-	}
-	if q.Stale {
-		return "stale"
-	}
-	if quoteSpreadIsWide(q) {
-		return "wide"
-	}
-	if quoteOffHours(q, market) || quoteHasDelayedFeed(q) {
-		return "indicative"
-	}
-	return "firm"
-}
-
-func quoteIndicative(q *rpc.Quote, market marketcal.Market) bool {
-	if q == nil {
-		return false
-	}
-	return quoteOffHours(q, market) || quoteSpreadIsWide(q) || q.DataType == rpc.MarketDataPrevClose ||
-		(q.Price != nil && quoteHasDelayedFeed(q))
-}
-
-func quoteSpreadIsWide(q *rpc.Quote) bool {
-	return q != nil && q.SpreadPct != nil && *q.SpreadPct > 2
-}
-
-func quoteOffHours(q *rpc.Quote, market marketcal.Market) bool {
-	session := quoteSessionFor(q, market)
-	return session != nil && !session.IsOpen
-}
-
-func quoteVolumePhase(q *rpc.Quote, market marketcal.Market) string {
-	session := quoteSessionFor(q, market)
-	if session == nil {
-		return ""
-	}
-	if session.IsOpen {
-		return "regular_session"
-	}
-	at := time.Now()
-	if q != nil && !q.AsOf.IsZero() {
-		at = q.AsOf
-	}
-	loc, err := time.LoadLocation(session.Timezone)
-	if err == nil {
-		local := at.In(loc)
-		switch {
-		case !session.Open.IsZero() && local.Before(session.Open.In(loc)):
-			return "pre_market_or_prior_session"
-		case !session.Close.IsZero() && !local.Before(session.Close.In(loc)):
-			return "post_market_or_regular_session"
-		}
-	}
-	return "closed_or_prior_session"
-}
-
-func quoteWarningDetails(q *rpc.Quote, market marketcal.Market) []rpc.DataWarning {
-	if q == nil {
-		return nil
-	}
-	var out []rpc.DataWarning
-	scope := q.Symbol
-	if scope == "" {
-		scope = q.Contract.Symbol
-	}
-	switch q.DataType {
-	case rpc.MarketDataPrevClose:
-		out = append(out, rpc.DataWarning{
-			Code:     "selected_price_prev_close",
-			Scope:    scope,
-			Severity: "data_quality",
-			Message:  "Selected price is from a prior regular-session close.",
-			Impact:   "Do not treat bid/ask/last context as a fresh regular-session trade signal.",
-			Action:   "Retry during the regular session or use quote_quality/spread_pct as a gate.",
-		})
-	case rpc.MarketDataFrozen, rpc.MarketDataDelayedFrozen:
-		if quoteOffHours(q, market) {
-			out = append(out, rpc.DataWarning{
-				Code:     "selected_price_closed_session",
-				Scope:    scope,
-				Severity: "info",
-				Message:  "Selected price is from a closed regular session.",
-				Impact:   "The value is suitable as stale context, not as an executable quote.",
-			})
-		}
-	}
-	// The feed is the disclosure: an index has no session calendar to call a
-	// delayed value off-hours, and an in-session delayed stock is not current.
-	if q.Price != nil && quoteHasDelayedFeed(q) {
-		out = append(out, rpc.DataWarning{
-			Code:     "delayed_feed",
-			Scope:    scope,
-			Severity: "data_quality",
-			Message:  "Selected price comes from IBKR's delayed market-data feed, not a real-time quote.",
-			Impact:   "Delayed values lag the market and delayed-frozen values repeat the last delayed observation; treat the price as context, not as executable.",
-			Action:   "Label the price delayed. This warning clears once IBKR serves the instrument from its real-time feed.",
-		})
-	}
-	if quoteSpreadIsWide(q) {
-		out = append(out, rpc.DataWarning{
-			Code:     "wide_spread",
-			Scope:    scope,
-			Severity: "data_quality",
-			Message:  "Bid/ask spread is wide.",
-			Impact:   "Liquidity gates should treat this as indicative until quotes tighten.",
-			Action:   "Check spread_pct and retry during regular trading hours.",
-		})
-	}
-	if quoteOffHours(q, market) {
-		out = append(out, rpc.DataWarning{
-			Code:     "off_hours_quote",
-			Scope:    scope,
-			Severity: "info",
-			Message:  "Market is outside its regular session.",
-			Impact:   "Quotes and volume may be thin, partial, or carried from the prior session.",
-		})
-	}
-	return out
-}
-
-func quoteSessionFor(q *rpc.Quote, market marketcal.Market) *rpc.MarketSession {
-	if q != nil && q.SessionContext != nil {
-		return q.SessionContext
-	}
-	at := time.Now()
-	if q != nil && !q.AsOf.IsZero() {
-		at = q.AsOf
-	}
-	session, err := marketcal.New().SessionAt(market, at)
-	if err != nil {
-		return nil
-	}
-	converted := marketSessionToRPC(session)
-	return &converted
-}
-
-// quoteBurstSettle is how long a quote read waits for the rest of a line's
-// opening messages once it has seen the first price.
-const quoteBurstSettle = 250 * time.Millisecond
-
-// quoteBurst decides when a quote read holds the broker's quote rather than
-// the start of it. The broker sends bid, ask and last as separate messages,
-// so a read that stops at the first price takes a lone bid as the price
-// while the last trade is a moment behind it (an Add read once
-// returned 109.99 "bid" with ask 110.01 and last 110 already on the wire).
-//
-// A complete quote is settled at once. Anything less waits quoteBurstSettle,
-// counted from the newest price receipt at first sight: a line that went
-// quiet long ago (a closed market may show one side) answers immediately,
-// and a line that keeps ticking cannot extend the wait. After the wait the
-// read returns what the broker sent, and the quote's price source names the
-// field it used.
-type quoteBurst struct{ since time.Time }
-
-func (b *quoteBurst) settled(q *rpc.Quote, d *ibkrlib.MarketData, now time.Time, timeout time.Duration) bool {
-	if q == nil || d == nil || q.Bid == nil && q.Ask == nil && q.Last == nil {
-		return false
-	}
-	if quoteComplete(q) {
-		return true
-	}
-	if b.since.IsZero() {
-		b.since = d.LastPriceTickAt
-	}
-	// A short read keeps half its budget, as quoteFallbackReady does.
-	return now.Sub(b.since) >= min(quoteBurstSettle, timeout/2)
-}
-
-// quoteComplete reports whether the broker has sent every price this kind of
-// instrument quotes: a currency pair has no last trade, an index no bid or
-// ask.
-func quoteComplete(q *rpc.Quote) bool {
-	switch strings.ToUpper(strings.TrimSpace(q.Contract.SecType)) {
-	case "CASH":
-		return q.Bid != nil && q.Ask != nil
-	case "IND":
-		return q.Last != nil
-	}
-	return q.Bid != nil && q.Ask != nil && q.Last != nil
-}
-
-func quoteFallbackReady(q *rpc.Quote, pollStarted time.Time, timeout time.Duration) bool {
-	if q == nil || (q.Mark == nil && q.PrevClose == nil) {
-		return false
-	}
-	if timeout <= 0 {
-		timeout = 5 * time.Second
-	}
-	grace := 750 * time.Millisecond
-	if timeout < grace {
-		grace = timeout / 2
-	}
-	if grace <= 0 {
-		return true
-	}
-	return time.Since(pollStarted) >= grace
-}
-
-func quotePriceTime(q *rpc.Quote, market marketcal.Market) time.Time {
-	if q == nil || q.Price == nil {
-		return time.Time{}
-	}
-	return quotePriceTimeForSource(q, q.PriceSource, q.Price, market)
-}
-
-func quoteHasDelayedFeed(q *rpc.Quote) bool {
-	return q != nil && (q.DataType == rpc.MarketDataDelayed || q.DataType == rpc.MarketDataDelayedFrozen || q.FeedType == rpc.MarketDataDelayed || q.FeedType == rpc.MarketDataDelayedFrozen)
-}
-
-func quotePriceTimeForSource(q *rpc.Quote, source string, price *float64, market marketcal.Market) time.Time {
-	if q == nil || price == nil {
-		return time.Time{}
-	}
-	if quoteHasDelayedFeed(q) {
-		switch source {
-		case "last":
-			return q.TradeAt
-		case "historical_close":
-			return q.RegularCloseAt
-		case "prev_close":
-			return previousMarketCloseTime(market, q.AsOf)
-		default:
-			return time.Time{}
-		}
-	}
-
-	switch source {
-	case "last":
-		if quoteTickTimeUsable(q, price, q.PriceAt, market) {
-			return q.PriceAt
-		}
-	case "mark":
-		if quoteTickTimeUsable(q, price, q.PriceAt, market) {
-			return q.PriceAt
-		}
-	case "mid", "bid", "ask":
-		if !q.AsOf.IsZero() {
-			return q.AsOf
-		}
-	case "prev_close":
-		if t := previousMarketCloseTime(market, q.AsOf); !t.IsZero() {
-			return t
-		}
-	case "historical_close":
-		if !q.RegularCloseAt.IsZero() {
-			return q.RegularCloseAt
-		}
-	}
-	if !q.AsOf.IsZero() {
-		return q.AsOf
-	}
-	return time.Now()
-}
-
-func quoteTickTimeUsable(q *rpc.Quote, price *float64, tickAt time.Time, market marketcal.Market) bool {
-	if q == nil || price == nil || tickAt.IsZero() {
-		return false
-	}
-	if q.RegularClose != nil && !q.RegularCloseAt.IsZero() && tickAt.Equal(q.RegularCloseAt) && !floatClose(*price, *q.RegularClose) {
-		return false
-	}
-	session := quoteSessionFor(q, market)
-	if session == nil || session.Timezone == "" {
-		return true
-	}
-	if q.RegularClose != nil && quotePriceBeforeSessionDate(&rpc.Quote{PriceAt: tickAt}, *session) && !floatClose(*price, *q.RegularClose) {
-		return false
-	}
-	return true
-}
-
-func floatClose(a, b float64) bool {
-	return math.Abs(a-b) < 0.005
-}
-
-func previousMarketCloseTime(market marketcal.Market, at time.Time) time.Time {
-	if at.IsZero() {
-		at = time.Now()
-	}
-	cal := marketcal.New()
-	session, err := cal.SessionAt(market, at)
-	if err != nil {
-		return time.Time{}
-	}
-	loc, err := time.LoadLocation(session.Timezone)
-	if err != nil {
-		return time.Time{}
-	}
-	local := at.In(loc)
-	if (session.State == marketcal.StateRegular || session.State == marketcal.StateEarlyClose) &&
-		!session.Close.IsZero() && !local.Before(session.Close) {
-		return session.Close
-	}
-	for i := 1; i <= 14; i++ {
-		day := local.AddDate(0, 0, -i).Format("2006-01-02")
-		res, err := cal.Query(marketcal.Query{Market: market, Date: day, Days: 1})
-		if err != nil {
-			continue
-		}
-		s := res.Session
-		if (s.State == marketcal.StateRegular || s.State == marketcal.StateEarlyClose) && !s.Close.IsZero() {
-			return s.Close
-		}
-	}
-	return time.Time{}
-}
-
-func quotePriceAsOf(q *rpc.Quote, market marketcal.Market) string {
-	if q == nil || q.PriceAt.IsZero() {
-		return ""
-	}
-	return quoteAsOfLabel(q, market, q.PriceAt, q.PriceSource, q.DataType)
-}
-
-func quoteAsOfLabel(q *rpc.Quote, market marketcal.Market, at time.Time, source, dataType string) string {
-	if q == nil || at.IsZero() {
-		return ""
-	}
-	loc := quoteMarketLocation(q, market)
-	t := at
-	if loc != nil {
-		t = t.In(loc)
-	}
-	label := "As of"
-	if source == "prev_close" || source == "historical_close" || dataType == rpc.MarketDataPrevClose {
-		label = "At close"
-	} else if dataType == rpc.MarketDataDelayedFrozen {
-		if quoteMarketIsOpen(q, market) {
-			label = "Delayed frozen"
-		}
-	} else if dataType == rpc.MarketDataFrozen {
-		if quoteMarketIsOpen(q, market) {
-			label = "Frozen"
-		}
-	} else if dataType == rpc.MarketDataDelayed {
-		label = "Delayed"
-	}
-	return fmt.Sprintf("%s: %s", label, t.Format("Jan 2 at 03:04:05 PM MST"))
-}
-
-func quoteMarketLocation(q *rpc.Quote, market marketcal.Market) *time.Location {
-	if q != nil && q.SessionContext != nil && q.SessionContext.Timezone != "" {
-		if loc, err := time.LoadLocation(q.SessionContext.Timezone); err == nil {
-			return loc
-		}
-	}
-	at := time.Now()
-	if q != nil && !q.AsOf.IsZero() {
-		at = q.AsOf
-	}
-	session, err := marketcal.New().SessionAt(market, at)
-	if err != nil || session.Timezone == "" {
-		return nil
-	}
-	loc, err := time.LoadLocation(session.Timezone)
-	if err != nil {
-		return nil
-	}
-	return loc
-}
-
-// quoteStaleAfter bounds a price's age during market hours.
-const quoteStaleAfter = 15 * time.Minute
-
-// quoteDelayedFeedLag is how far IBKR's delayed feed trails the market: 15
-// to 20 minutes by venue (docs/docs/understand/market-data.md). A delayed
-// price carries its trade time, so it is held to quoteStaleAfter only beyond
-// that lag; otherwise every ordinary delayed print would read stale.
-const quoteDelayedFeedLag = 20 * time.Minute
-
-func quoteStaleness(q *rpc.Quote, market marketcal.Market) (bool, string) {
-	if q == nil || !quoteMarketIsOpen(q, market) {
-		return false, ""
-	}
-	if q.PriceSource == "prev_close" {
-		return true, "market is open but only previous close is available"
-	}
-	if q.DataType == rpc.MarketDataFrozen || q.DataType == rpc.MarketDataDelayedFrozen {
-		return true, "market is open but quote data is frozen"
-	}
-	if q.PriceAt.IsZero() || q.AsOf.IsZero() {
-		return false, ""
-	}
-	limit, feed := quoteStaleAfter, ""
-	if quoteHasDelayedFeed(q) {
-		limit, feed = quoteStaleAfter+quoteDelayedFeedLag, "delayed "
-	}
-	if age := q.AsOf.Sub(q.PriceAt); age > limit {
-		return true, fmt.Sprintf("%sprice timestamp is %s old during market hours", feed, formatQuoteAge(age))
-	}
-	return false, ""
-}
-
-func quoteMarketIsOpen(q *rpc.Quote, market marketcal.Market) bool {
-	if q != nil && q.SessionContext != nil {
-		return q.SessionContext.IsOpen
-	}
-	at := time.Now()
-	if q != nil && !q.AsOf.IsZero() {
-		at = q.AsOf
-	}
-	session, err := marketcal.New().SessionAt(market, at)
-	return err == nil && session.IsOpen
-}
-
-func formatQuoteAge(d time.Duration) string {
-	if d < time.Minute {
-		return d.Round(time.Second).String()
-	}
-	d = d.Round(time.Minute)
-	h := d / time.Hour
-	m := (d % time.Hour) / time.Minute
-	if h > 0 && m > 0 {
-		return fmt.Sprintf("%dh%dm", h, m)
-	}
-	if h > 0 {
-		return fmt.Sprintf("%dh", h)
-	}
-	return fmt.Sprintf("%dm", m)
-}
-
-// computeQuoteChange returns (change, change_pct) pointers given a current
-// price and briefquote.PrevClose. Both stay nil unless price and briefquote.PrevClose are present
-// and briefquote.PrevClose is strictly positive — no fabrication, no divide-by-zero.
-// Centralised here so quote, watchlist, scan, and position callers share
-// one formula.
-func computeQuoteChange(price, prevClose *float64) (*float64, *float64) {
-	if price == nil || prevClose == nil || *prevClose <= 0 {
-		return nil, nil
-	}
-	chg := *price - *prevClose
-	pct := chg / *prevClose * 100
-	return &chg, &pct
-}
-
-func quoteDataTypeName(notice int, hasCurrentPrice, hasFallbackPrice bool) string {
-	dt := ibkrpoll.DataTypeName(notice)
-	if hasCurrentPrice {
-		if dt != "" {
-			return dt
-		}
-		return rpc.MarketDataUnknown
-	}
-	if hasFallbackPrice {
-		switch dt {
-		case rpc.MarketDataDelayed, rpc.MarketDataDelayedFrozen:
-			return dt
-		default:
-			return rpc.MarketDataFrozen
-		}
-	}
-	return dt
+	quoterow.FillLiquidity(q, entry)
 }

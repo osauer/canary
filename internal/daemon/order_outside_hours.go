@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
+	"github.com/osauer/canary/v5/internal/daemon/quoterow"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -89,7 +90,7 @@ func (s *Server) stockPhaseForOrder(at time.Time) (phase marketcal.Phase, known,
 // currencies (EUR, GBP, CAD or CHF on SMART) to US equity, so a non-USD stock
 // counts only when its venue is explicitly a US exchange.
 func tradesUSStockDay(contract rpc.ContractParams) bool {
-	if market, ok := quoteSessionMarketForContract(contract); !ok || market != marketcal.MarketUSEquity {
+	if market, ok := quoterow.SessionMarket(contract); !ok || market != marketcal.MarketUSEquity {
 		return false
 	}
 	if ccy := normCcy(contract.Currency); ccy != "" && ccy != "USD" {

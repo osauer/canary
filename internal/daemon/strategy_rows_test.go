@@ -14,6 +14,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/core"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/quoterow"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -486,7 +487,7 @@ func appendTestLiveMark(t *testing.T, srv *Server, m liveMark) {
 // a reduction of an IBIS2 line quoted on the US calendar.
 func TestProposalContractFromAnIBIS2Position(t *testing.T) {
 	c := proposalContractFromPosition(rpc.PositionView{Symbol: "SYNX", SecType: rpc.SecTypeStock, ConID: 9041, Exchange: "IBIS2", Currency: "EUR", Quantity: 10, Multiplier: 1}, "STK")
-	if c.Market != "de" || c.PrimaryExch != "IBIS2" || c.Exchange != "SMART" || c.Currency != "EUR" || quoteMarketForStockContract(c) != marketcal.MarketDEXetra {
+	if c.Market != "de" || c.PrimaryExch != "IBIS2" || c.Exchange != "SMART" || c.Currency != "EUR" || quoterow.StockMarket(c) != marketcal.MarketDEXetra {
 		t.Fatalf("contract %+v", c)
 	}
 }

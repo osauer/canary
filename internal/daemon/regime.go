@@ -758,7 +758,7 @@ const regimeTapePinLookbackDays = 15
 // regimePrevSessionDates returns the last n completed US-equity trading
 // session dates strictly before now's market-local date, newest first,
 // as YYYY-MM-DD strings. Same day-by-day walkback as
-// previousMarketCloseTime (handlers.go); 21 calendar days of slack
+// previousClose in quoterow; 21 calendar days of slack
 // covers holiday clusters. Nil when the calendar can't resolve n
 // sessions — callers treat that as pin-unavailable.
 func regimePrevSessionDates(now time.Time, n int) []string {

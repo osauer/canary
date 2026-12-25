@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/quotecache"
+	"github.com/osauer/canary/v5/internal/daemon/quoterow"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -91,10 +92,10 @@ func TestQuoteHistoryKeepsAFailedReadBrieflyAndWorksWithoutACache(t *testing.T) 
 	if _, _ = s.quoteHistoryBars(key, marketcal.MarketUSEquity, now.Add(6*time.Minute), fetch); reads != 2 {
 		t.Fatalf("after five minutes it is tried again: reads=%d", reads)
 	}
-	if until := quoteHistoryValidUntil("", now); !until.IsZero() {
+	if until := quoterow.BarsValidUntil("", now); !until.IsZero() {
 		t.Fatalf("an unknown market has no close to wait for: %v", until)
 	}
-	if until := quoteHistoryValidUntil(marketcal.MarketUSEquity, now); !until.Equal(time.Date(2026, 9, 21, 20, 0, 0, 0, time.UTC)) {
+	if until := quoterow.BarsValidUntil(marketcal.MarketUSEquity, now); !until.Equal(time.Date(2026, 9, 21, 20, 0, 0, 0, time.UTC)) {
 		t.Fatalf("a weekend's bars stand until Monday's close: %v", until)
 	}
 	bare := &Server{}
@@ -125,28 +126,5 @@ func TestQuoteHistoryKeepsTheBrokersDefinitionVerdictLonger(t *testing.T) {
 	}
 	if _, _ = s.quoteHistoryBars(key, marketcal.MarketUSEquity, now.Add(31*time.Minute), fetch); reads != 2 {
 		t.Fatalf("after half an hour the name earns one probe: reads=%d", reads)
-	}
-}
-
-// The bare-symbol fallback re-routes a stock the classifier may know better;
-// it cannot help an index or future, a definition verdict, or an inactive
-// name, and re-asking there only draws a second code 200.
-func TestQuoteHistoryRetriesBySymbolOnlyWhereTheClassifierCanHelp(t *testing.T) {
-	transport := errors.New("historical rate limit: context deadline exceeded")
-	for _, tc := range []struct {
-		secType string
-		err     error
-		want    bool
-	}{
-		{"STK", transport, true},
-		{"", transport, true},
-		{"IND", transport, false},
-		{"FUT", transport, false},
-		{"STK", fmt.Errorf("unresolved: %w", ibkr.ErrContractNoDefinition), false},
-		{"STK", ibkr.ErrSymbolInactive, false},
-	} {
-		if got := quoteHistoryRetriesBySymbol(tc.secType, tc.err); got != tc.want {
-			t.Errorf("quoteHistoryRetriesBySymbol(%q, %v) = %t, want %t", tc.secType, tc.err, got, tc.want)
-		}
 	}
 }

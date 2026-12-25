@@ -15,6 +15,7 @@ import (
 
 	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
+	"github.com/osauer/canary/v5/internal/daemon/quoterow"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
@@ -104,7 +105,7 @@ func (s *Server) handleSetupOptions(ctx context.Context, req *rpc.Request) (*rpc
 			if err != nil {
 				return nil, err
 			}
-			spot, _ := quoteCurrentPrice(quote)
+			spot, _ := quoterow.CurrentPrice(quote)
 			if spot == nil || *spot <= 0 {
 				return nil, fmt.Errorf("underlying price unavailable for bounded option display")
 			}

@@ -14,6 +14,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/broker"
 	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
+	"github.com/osauer/canary/v5/internal/daemon/quoterow"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -125,7 +126,7 @@ func markMarketSnapshotCoverage(result *rpc.MarketSnapshotResult) {
 		for _, r := range list {
 			if !marketInstrumentCovered(r) {
 				result.CoverageStatus = "partial"
-			} else if r.Quote.Price != nil && quoteHasDelayedFeed(r.Quote) {
+			} else if r.Quote.Price != nil && quoterow.HasDelayedFeed(r.Quote) {
 				result.Delayed = append(result.Delayed, r.Name)
 			}
 		}
@@ -147,7 +148,7 @@ func marketInstrumentCovered(r rpc.MarketInstrument) bool {
 	if q.QuotePrice != nil || q.RegularClose != nil {
 		return true
 	}
-	return quoteHasDelayedFeed(q) && q.PriceSource == "prev_close" && q.Price != nil && q.PrevClose != nil
+	return quoterow.HasDelayedFeed(q) && q.PriceSource == "prev_close" && q.Price != nil && q.PrevClose != nil
 }
 
 func marketHistoryWindow(r string, now time.Time) (int, string, error) {

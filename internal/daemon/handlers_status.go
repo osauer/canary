@@ -12,6 +12,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/breadth/spx"
 	"github.com/osauer/canary/v5/internal/broker"
+	"github.com/osauer/canary/v5/internal/daemon/quoterow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -540,39 +541,13 @@ func (s *Server) handleMarketCalendar(req *rpc.Request) (*rpc.MarketCalendarResu
 		CoverageEnd:   res.CoverageEnd,
 		Source:        res.Source,
 		SourceURL:     res.SourceURL,
-		Session:       marketSessionToRPC(res.Session),
+		Session:       quoterow.SessionRow(res.Session),
 		Sessions:      make([]rpc.MarketSession, 0, len(res.Sessions)),
 	}
 	for _, s := range res.Sessions {
-		out.Sessions = append(out.Sessions, marketSessionToRPC(s))
+		out.Sessions = append(out.Sessions, quoterow.SessionRow(s))
 	}
 	return out, nil
-}
-
-func marketSessionToRPC(s marketcal.Session) rpc.MarketSession {
-	windows := make([]rpc.MarketWindow, 0, len(s.Windows))
-	for _, window := range s.Windows {
-		windows = append(windows, rpc.MarketWindow{Open: window.Open, Close: window.Close})
-	}
-	return rpc.MarketSession{
-		Market:        string(s.Market),
-		Label:         s.Label,
-		Date:          s.Date,
-		Timezone:      s.Timezone,
-		State:         string(s.State),
-		IsOpen:        s.IsOpen,
-		Reason:        s.Reason,
-		Open:          s.Open,
-		Close:         s.Close,
-		Windows:       windows,
-		NextOpen:      s.NextOpen,
-		NextClose:     s.NextClose,
-		Source:        s.Source,
-		SourceURL:     s.SourceURL,
-		CoverageStart: s.CoverageStart,
-		CoverageEnd:   s.CoverageEnd,
-		Notes:         s.Notes,
-	}
 }
 
 // handleBreadthSPX returns the current S&P 500 stocks-above-50DMA reading

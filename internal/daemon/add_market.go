@@ -18,6 +18,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/quoterow"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
@@ -264,7 +265,7 @@ func (s *Server) addRefreshRows(ctx context.Context, m addMarketRead, refresh []
 // target delta, reading the horizons in parallel. spent is each horizon's own
 // account of its time.
 func (s *Server) addDiscoveryRows(ctx context.Context, m addMarketRead, expiries []rpc.SetupOptionExpiry, underlying *rpc.Quote) (rows []rpc.AddCallCandidate, spent []string) {
-	spot, _ := quoteCurrentPrice(underlying)
+	spot, _ := quoterow.CurrentPrice(underlying)
 	// The stock's implied volatility aims capped horizons straight at their
 	// target delta; the live option delta still decides.
 	stockIV := 0.0
@@ -323,7 +324,7 @@ func (s *Server) addHorizonRow(ctx context.Context, m addMarketRead, h policyfil
 // capacity is not returned as current.
 func (s *Server) addPutCoverRead(ctx context.Context, out *rpc.AddMarketResult) {
 	if s.rulebookPolicy().IsHedgeSymbol(out.Underlying.Symbol) {
-		spot, _ := quoteCurrentPrice(out.Quote)
+		spot, _ := quoterow.CurrentPrice(out.Quote)
 		n := s.readAddIndexProtection(ctx, rpc.ContractParams{Symbol: out.Underlying.Symbol, SecType: "OPT", Currency: out.Underlying.Currency, Right: "P", Multiplier: 100})
 		rows := make([]*rpc.AddCallCandidate, 0, len(out.Puts)+1)
 		for i := range out.Puts {
@@ -651,7 +652,7 @@ type addOptionsCalendarState struct {
 
 func addOptionsCalendar(now time.Time) addOptionsCalendarState {
 	completed, current, completedKnown := marketcal.LastCompletedSession(now, marketcal.MarketUSOptions)
-	out := addOptionsCalendarState{current: marketSessionToRPC(current), mode: "unavailable"}
+	out := addOptionsCalendarState{current: quoterow.SessionRow(current), mode: "unavailable"}
 	if current.Market != marketcal.MarketUSOptions || current.State == marketcal.StateUnknown {
 		return out
 	}
@@ -660,7 +661,7 @@ func addOptionsCalendar(now time.Time) addOptionsCalendarState {
 		out.mode = "live"
 	}
 	if completedKnown {
-		last := marketSessionToRPC(completed)
+		last := quoterow.SessionRow(completed)
 		out.last = &last
 	}
 	return out

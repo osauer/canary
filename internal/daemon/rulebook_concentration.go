@@ -14,6 +14,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/dailybars"
 	"github.com/osauer/canary/v5/internal/daemon/quotecache"
+	"github.com/osauer/canary/v5/internal/daemon/quoterow"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -106,7 +107,7 @@ func rulebookLiquidityKey(symbol, exchange, currency string) (quotecache.Contrac
 	if err != nil {
 		return quotecache.ContractKey{}, rpc.ContractParams{}, false
 	}
-	return quoteLiquidityCacheKey(&rpc.Quote{Symbol: echo.Symbol, Contract: echo}), echo, true
+	return quoterow.KeyOf(&rpc.Quote{Symbol: echo.Symbol, Contract: echo}), echo, true
 }
 
 // completedDailyBars drops a bar for a US session still in progress: its
@@ -274,7 +275,7 @@ func (s *Server) kickRulebookLiquidityWarm(ctx context.Context, targets []rulebo
 				return
 			}
 			q := j.quote
-			bars, err := s.fetchQuoteHistoricalBars(ctx, c, &q, rulebookLiquidityReadBudget, 45)
+			bars, err := quoterow.FetchBars(ctx, c, &q, rulebookLiquidityReadBudget, 45)
 			if err != nil {
 				if s.logger != nil {
 					s.logger.Debugf("rulebook volume %s: %v", q.Symbol, err)
