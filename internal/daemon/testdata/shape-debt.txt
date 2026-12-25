@@ -1,0 +1,442 @@
+# What internal/daemon still owes the rules in
+# internal-docs/guides/daemon-shape.md, found from the code by
+# tools/daemonshape. Each line is an entry and its count. Everything but
+# [edge] only shrinks: make daemon-shape-check fails on a new or larger entry
+# and on one the code no longer needs. Shrink it with:
+#	go -C tools run ./daemonshape -write
+# [edge] is the design: which part may import which other part or a broker
+# client, and who outside the daemon may import a part. Edit it by hand.
+
+[edge]
+alertshadow -> corestore 1
+alertshadow -> earnings 1
+alertshadow -> stateio 1
+coreupgrade -> corestore 1
+coreupgrade -> stateio 1
+earnings -> corestore 1
+earnings -> stateio 1
+gammastore -> corestore 1
+gammastore -> pkg/ibkr 1
+gammastore -> stateio 1
+gammazero -> briefview 1
+gammazero -> corestore 1
+gammazero -> gammastore 1
+gammazero -> ibkrpoll 1
+gammazero -> pkg/ibkr 1
+gammazero -> stateio 1
+ibkrpoll -> pkg/ibkr 1
+internal/breadth/spx -> corestore 1
+internal/cli -> policyfiles 1
+markettape -> corestore 1
+policyfiles -> bookdelta 1
+policyfiles -> briefview 1
+policyfiles -> pkg/ibkr 1
+policyfiles -> riskcapital 1
+policyfiles -> stateio 1
+regimecore -> corestore 1
+regimecore -> earnings 1
+regimecore -> pkg/ibkr 1
+regimecore -> stateio 1
+riskcapital -> corestore 1
+riskcapital -> pkg/ibkr 1
+riskcapital -> stateio 1
+stateio -> corestore 1
+
+[doc]
+
+[misplaced]
+account_authority.go 176
+account_intraday.go 223
+add_market.go 413
+alert_shadow_cadence.go 245
+bond_directory.go 391
+bond_evidence.go 660
+bond_facts.go 603
+brief.go 978
+broker_opend.go 166
+broker_permissions.go 201
+cash_interest_rates.go 246
+cash_policy_device.go 212
+cash_policy_edit.go 877
+cash_policy_handlers.go 178
+cash_policy_presets.go 177
+cash_policy_settings.go 773
+cash_sweep_account.go 159
+cash_sweep_bills.go 238
+cash_sweep_german_bills.go 167
+cash_sweep_orders.go 292
+cash_sweep_universe.go 151
+chain.go 1076
+core_rebalance.go 423
+coverage.go 241
+currency_leveling_orders.go 242
+daemon_statement_projection.go 313
+daily_pnl_close_capture.go 170
+daily_pnl_health.go 183
+data_health.go 391
+data_health_collect.go 235
+delta_reduction.go 337
+earnings_wsh.go 441
+edge_authority.go 958
+edge_learning.go 159
+edge_levels.go 305
+edge_protection_context.go 171
+fill_quotes.go 697
+flex_fetch.go 641
+flex_retained_cache.go 186
+fx.go 393
+fx_cache.go 274
+handlers.go 196
+handlers_account.go 223
+handlers_positions_agg.go 672
+handlers_quote.go 1010
+index_hedge_order.go 348
+lending_market.go 330
+mandate_allocations.go 195
+mandate_exposure.go 159
+mandate_history.go 228
+mandate_loss.go 214
+mandate_options_gate.go 258
+mandate_reduction.go 267
+mandate_reduction_sizer.go 584
+mandate_verdict.go 584
+market_data.go 195
+market_events.go 1573
+market_events_fee_rate.go 967
+market_events_inventory.go 214
+market_events_store.go 491
+market_history_store.go 413
+market_observation_store.go 187
+market_read.go 476
+market_read_held.go 171
+market_tape.go 294
+nudges.go 526
+opportunity_engine.go 449
+opportunity_policy_manager.go 173
+option_exit_evidence.go 432
+option_exit_units.go 374
+order_journal.go 630
+order_lifecycle.go 302
+order_place_trading.go 164
+order_preview.go 1255
+order_read_incremental.go 198
+order_read_model.go 455
+order_read_model_fold.go 842
+order_read_model_status.go 442
+order_risk_authority.go 390
+order_staging_store.go 186
+order_uncovered_short.go 156
+order_write_helpers.go 242
+owner_exit_plan.go 293
+platform_settings.go 892
+portfolio_plan.go 220
+portfolio_snapshot.go 159
+proposal_automatic.go 369
+proposal_automatic_submit.go 229
+proposal_budget.go 999
+proposal_cash_sweep.go 1145
+proposal_currency_leveling.go 744
+proposal_currency_leveling_bundle.go 175
+proposal_generate.go 1134
+proposal_opportunity_store.go 523
+proposal_outcomes.go 360
+proposal_queue.go 567
+proposal_queue_executor.go 160
+proposal_safety_clone.go 461
+proposal_same_contract.go 313
+proposal_snapshot_state.go 374
+proposal_stop_risk.go 241
+proposal_strategy_legs.go 169
+protection_coverage.go 335
+protection_policy_manager.go 197
+protective_exit.go 321
+protective_oca.go 163
+protective_stop_guard.go 192
+recon_backtest.go 153
+recon_engine.go 391
+recon_valuation.go 223
+reduce.go 447
+reduce_portfolio.go 310
+reduce_scope.go 187
+regime.go 343
+regime_decisions.go 201
+regime_fetch_macro.go 386
+regime_fetch_market.go 470
+regime_projection_recovery.go 300
+reporting.go 295
+risk_policy_manager.go 185
+rulebook.go 1131
+rulebook_policy_manager.go 155
+rulebook_regime_stage.go 209
+scorecard_authority.go 367
+server_state.go 639
+server_test_seams.go 161
+setup_coverage.go 293
+setup_markouts.go 247
+setup_markouts_store.go 230
+setup_profiles.go 231
+short_interest_source.go 202
+snapshot.go 175
+status_quality.go 621
+stock_add.go 339
+stock_entry_stop_lifecycle.go 169
+strategy_add.go 312
+strategy_orders.go 259
+strategy_target.go 267
+stress_decisions.go 152
+subs.go 472
+technical.go 324
+
+[state]
+Server in broker_evidence.go 3
+Server in broker_opend_surfaces.go 1
+Server in broker_write_transaction.go 1
+Server in cash_policy_file.go 1
+Server in core_store_logging.go 1
+Server in decision_log.go 3
+Server in desk_execution_submit.go 1
+Server in mandate_cut_step.go 2
+Server in mandate_cut_step_trading.go 4
+Server in mandate_reduction.go 2
+Server in mandate_reduction_rows.go 2
+Server in opportunity_engine.go 3
+Server in option_exit_evidence.go 4
+Server in owner_exit_plan_executor.go 12
+Server in owner_exit_plan_stages.go 2
+Server in owner_order_queue.go 1
+Server in owner_order_queue_stages.go 2
+Server in proposal_automatic.go 2
+Server in proposal_automatic_submit.go 7
+Server in proposal_budget.go 2
+Server in proposal_cash_sweep.go 8
+Server in proposal_currency_leveling.go 4
+Server in proposal_currency_leveling_bundle.go 6
+Server in proposal_engine.go 1
+Server in proposal_prepared.go 3
+Server in proposal_queue.go 2
+Server in proposal_queue_executor.go 10
+Server in proposal_snapshot_state.go 4
+Server in proposal_submit.go 4
+Server in protection_order_snapshot.go 1
+Server in request_stop.go 2
+alertRuntime in alert_shadow_cadence.go 14
+alertRuntime in alert_shadow_integration.go 56
+alertRuntime in broker_evidence.go 2
+alertRuntime in gateway_schedule.go 3
+alertRuntime in protection_order_snapshot.go 14
+alertRuntime in regime_authority_integration.go 1
+brokerWriteRuntime in answer_path.go 6
+brokerWriteRuntime in automatic_locks.go 1
+brokerWriteRuntime in broker_write_transaction.go 2
+brokerWriteRuntime in desk_authority.go 8
+brokerWriteRuntime in desk_authority_fence.go 4
+brokerWriteRuntime in desk_authority_standing.go 4
+brokerWriteRuntime in desk_execution.go 2
+brokerWriteRuntime in desk_execution_submit.go 8
+brokerWriteRuntime in exercise_reconcile.go 2
+brokerWriteRuntime in holding_locks.go 2
+brokerWriteRuntime in mandate_cut_step_trading.go 6
+brokerWriteRuntime in opportunity_engine.go 2
+brokerWriteRuntime in order_place_trading.go 4
+brokerWriteRuntime in order_staging.go 2
+brokerWriteRuntime in owner_exit_plan_executor.go 9
+brokerWriteRuntime in owner_queue_capacity.go 1
+brokerWriteRuntime in position_protection_mandate.go 3
+brokerWriteRuntime in proposal_automatic_submit.go 5
+brokerWriteRuntime in proposal_currency_leveling_bundle.go 2
+brokerWriteRuntime in proposal_engine.go 2
+brokerWriteRuntime in proposal_queue_executor.go 7
+brokerWriteRuntime in protective_oca_trading.go 2
+brokerWriteRuntime in protective_stop_guard.go 16
+brokerWriteRuntime in protective_stop_guard_trading.go 4
+brokerWriteRuntime in reduce.go 12
+brokerWriteRuntime in reduce_portfolio.go 2
+brokerWriteRuntime in stock_entry_stop_trading.go 4
+brokerWriteRuntime in tws_order_control.go 2
+cashSweepBonds in bond_evidence.go 2
+cashSweepBonds in bond_facts.go 2
+cashSweepBonds in cash_sweep_bills.go 2
+cashSweepBonds in cash_sweep_universe.go 2
+chainRecorderRuntime in server_transport.go 1
+coreTargetStore in core_resolve.go 33
+dataHealthState in data_health_check.go 24
+dataHealthState in data_health_collect.go 28
+dataHealthState in data_health_feeds.go 11
+dataHealthState in data_health_history.go 25
+dataHealthState in regime_authority_integration.go 1
+displayRuntime in display.go 19
+edgeRuntime in edge_authority.go 11
+edgeRuntime in edge_forward_tests.go 1
+edgeRuntime in edge_session_stamps.go 5
+edgeRuntime in regime_authority_integration.go 2
+edgeRuntime in replay_history.go 1
+edgeRuntime in scorecard_authority.go 8
+edgeRuntime in server_transport.go 2
+engineRuntime in core_resolve.go 5
+engineRuntime in mandate_episode.go 3
+engineRuntime in mandate_history.go 10
+engineRuntime in mandate_history_identity.go 1
+engineRuntime in mandate_status.go 1
+engineRuntime in proposal_snapshot_state.go 2
+engineRuntime in recon_auto_extend.go 2
+engineRuntime in replay_history.go 1
+engineRuntime in risk_policy_handlers.go 4
+engineRuntime in server.go 2
+engineRuntime in strategy_target.go 2
+flexRuntime in flex_fetch.go 4
+flexRuntime in fx.go 32
+flexRuntime in reporting.go 2
+gammaComputation in gammazero/read.go 1
+gammaZeroCache in gammazero/service.go 6
+gatewayRuntime in broker_opend.go 4
+gatewayRuntime in data_health_check.go 2
+gatewayRuntime in entitlement_gaps.go 4
+gatewayRuntime in gateway_diagnostics.go 2
+gatewayRuntime in gateway_logging.go 5
+gatewayRuntime in gateway_schedule.go 5
+gatewayRuntime in handlers_status.go 5
+gatewayRuntime in regime_authority_integration.go 1
+gatewayRuntime in reviewed_terminal_holdings.go 8
+gatewayRuntime in server.go 4
+gatewayRuntime in server_connect.go 51
+gatewaySchedule in regime_authority_integration.go 1
+gatewaySchedule in server_connect.go 1
+lendingMarketCache in lending_contract_verdicts.go 17
+mandateEpisodeClock in proposal_snapshot_state.go 2
+mandateHistoryStore in mandate_history_identity.go 3
+mandateHistoryStore in replay_history.go 3
+marketCacheRuntime in chain_recorder.go 9
+marketCacheRuntime in data_health.go 1
+marketCacheRuntime in data_health_check.go 24
+marketCacheRuntime in data_health_collect.go 10
+marketCacheRuntime in data_health_feeds.go 11
+marketCacheRuntime in data_health_history.go 25
+marketCacheRuntime in lending_market.go 1
+marketCacheRuntime in mandate_history.go 1
+marketCacheRuntime in market_cache.go 1
+marketCacheRuntime in market_history_refresh.go 38
+marketCacheRuntime in market_history_store.go 11
+marketCacheRuntime in market_read.go 5
+marketCacheRuntime in market_tape.go 2
+marketCacheRuntime in market_tape_collect.go 6
+marketCacheRuntime in option_value_at_stock.go 9
+marketCacheRuntime in order_preview.go 8
+marketCacheRuntime in regime_authority_integration.go 2
+marketCacheRuntime in server_breadth_lane.go 4
+marketCacheRuntime in server_connect.go 1
+marketCacheRuntime in server_transport.go 2
+marketCacheRuntime in short_interest.go 1
+marketCacheRuntime in status_quality.go 2
+marketDataCache in lending_market.go 1
+marketDataCache in mandate_history.go 1
+marketDataCache in market_history_refresh.go 38
+marketDataCache in market_history_store.go 11
+marketDataCache in market_read.go 2
+marketDataCache in market_tape_collect.go 1
+marketDataCache in regime_authority_integration.go 1
+marketDataCache in short_interest.go 1
+marketEventCache in lending_screen.go 3
+opendRuntime in broker_opend.go 3
+orderRuntime in alert_shadow_cadence.go 2
+orderRuntime in cash_ledger_fill.go 4
+orderRuntime in order_lifecycle.go 13
+orderRuntime in order_limits.go 10
+orderRuntime in order_read_cache.go 1
+orderRuntime in order_reconcile.go 6
+orderRuntime in order_write_helpers.go 1
+orderRuntime in server_connect.go 2
+orderRuntime in strategy_orders.go 13
+orderStagingStore in daemon_state_sqlite.go 3
+platformSettingsStore in cash_sweep_preferences.go 17
+platformSettingsStore in tws_order_control.go 3
+policyRuntime in config_issues.go 10
+policyRuntime in policy_files_start.go 2
+proposalOutcomeStore in daemon_state_sqlite.go 3
+proposalStore in cash_sweep_trace.go 2
+protectionPolicyManager in cash_policy_handlers.go 6
+regimeDecisionJournal in regime_projection_recovery.go 4
+regimeRuntime in regime.go 2
+regimeRuntime in regime_authority_integration.go 17
+regimeRuntime in regime_gate.go 14
+regimeRuntime in server_connect.go 2
+regimeRuntime in server_transport.go 1
+regimeRuntime in stress_decisions.go 1
+riskPolicyManager in cash_policy_handlers.go 7
+rulesRuntime in regime_authority_integration.go 12
+rulesRuntime in rulebook.go 45
+rulesRuntime in rulebook_concentration.go 5
+rulesRuntime in rulebook_refresh_scheduler.go 3
+rulesRuntime in rulebook_regime_stage.go 21
+rulesRuntime in simulation.go 3
+setupMarkoutRuntime in setup_markouts_capture.go 5
+setupProfileCache in setup_current.go 15
+storageRuntime in broker_permissions.go 2
+storageRuntime in cash_sweep_universe.go 3
+storageRuntime in chain_recorder.go 2
+storageRuntime in core_store_cutover.go 7
+storageRuntime in core_store_logging.go 2
+storageRuntime in core_store_runtime.go 19
+storageRuntime in data_health_check.go 1
+storageRuntime in data_retention.go 2
+storageRuntime in holding_locks.go 2
+storageRuntime in macro.go 6
+storageRuntime in order_journal.go 1
+storageRuntime in outside_sqlite_opener.go 6
+storageRuntime in regime_authority_integration.go 2
+storageRuntime in server.go 7
+storageRuntime in server_install.go 1
+storageRuntime in store_evidence_retention.go 2
+storageRuntime in watchlist.go 2
+
+[global]
+TreasuryBillRatesXMLURL in regimecore/sources.go 1
+canonicalSchemaManifests in corestore/schema.go 1
+regimeTreasuryHTTPClient in regimecore/sources.go 1
+templateRelease in policyfiles/rulebook_edit.go 1
+testFastSync in corestore/store.go 1
+
+[goroutine]
+account_authority.go 1
+alert_shadow_cadence.go 6
+alert_shadow_integration.go 1
+bond_directory.go 1
+bond_evidence.go 1
+bond_facts.go 1
+cash_interest_rates.go 1
+core_store_logging.go 1
+display.go 2
+earnings/refresh.go 2
+earnings/releases.go 1
+edge_authority.go 1
+edge_flex_acquisition.go 1
+edge_levels.go 1
+flex_fetch.go 1
+flex_retained_cache.go 1
+gateway_app_watch.go 1
+handlers_quote.go 1
+market_data.go 2
+market_read.go 3
+order_lifecycle.go 1
+peer_close.go 1
+protection_order_snapshot.go 1
+regime.go 9
+regime_fetch_macro.go 2
+regime_fetch_market.go 1
+regime_gate.go 1
+regimecore/snapshot_cache.go 1
+replay_history.go 1
+revisions.go 1
+rulebook_concentration.go 1
+rulebook_regime_stage.go 1
+scorecard_authority.go 1
+server.go 1
+server_breadth_lane.go 1
+server_connect.go 9
+server_transport.go 1
+setup_coverage.go 1
+simulation.go 1
+subs.go 1
+
+[write]
+
+[forward]

@@ -63,3 +63,4 @@ in the root `AGENTS.md`. `design/broker-coverage.md` is generated from
 | Page | Covers |
 |---|---|
 | [tws-simulator](guides/tws-simulator.md) | The simulated TWS, `canary-sim`, and the simulator test tier |
+| [daemon-shape](guides/daemon-shape.md) | What may live in `internal/daemon` and what belongs in a part, and how to move code out |

@@ -233,6 +233,7 @@ push, `release-auth-preflight`, `changelog-lint`, `release-site-check`,
 `regression-spine-contract-check`, fast static lint and docs parity
 (`gofmt-check`, `vet-check`, `staticcheck-check`, `modernize-check`,
 `docs-check`, `go-dependencies-check`, `broker-reach-check`,
+`daemon-shape-check`,
 `futu-proto-check`, `ci-gate-scope-check`, `changelog-check`,
 `test-sim-scope-check`, and `docs-html-check` into a temporary directory),
 `test-sim`, lands the commit on the release branch, `store-compat-check`,
