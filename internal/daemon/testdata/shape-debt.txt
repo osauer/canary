@@ -298,25 +298,9 @@ rulefacts/names.go 1
 [goroutine]
 account_authority.go 1
 alert_shadow_integration.go 1
-bondline/directory.go 1
-bondsource/evidence.go 1
-core_store_logging.go 1
-earnings/refresh.go 2
-earnings/releases.go 1
-gateway_app_watch.go 1
 handlers_quote.go 1
-marketlines/marketlines.go 1
-order_lifecycle.go 1
 protection_order_snapshot.go 1
 regime_fetch_macro.go 2
-regime_gate.go 1
-regimecore/snapshot_cache.go 1
-rulebook_concentration.go 1
-rulebook_regime_stage.go 1
-server.go 1
-server_breadth_lane.go 1
-server_connect.go 9
-server_transport.go 1
 setup_coverage.go 1
 
 [write]
@@ -661,6 +645,22 @@ global: canonicalSchemaManifests in corestore/schema.go 1 # a memo of a pure fun
 global: regimeTreasuryHTTPClient in regimecore/sources.go 1 # only a test replaces it, through testseams.go
 global: testFastSync in corestore/store.go 1 # only a test binary can set it
 global: treasuryBillRatesXMLURL in regimecore/sources.go 1 # only a test replaces it, through testseams.go
+goroutine: bondline/directory.go 1 # quotes a bond at the broker on a deadline of its own; shutdown must not wait for the broker
+goroutine: bondsource/evidence.go 1 # downloads the ECB list on a deadline of its own; shutdown must not wait for a third party
+goroutine: core_store_logging.go 1 # copies the files of a damaged store for up to five minutes; shutdown must not wait for it
+goroutine: earnings/refresh.go 2 # asks earnings providers on deadlines of their own; shutdown must not wait for a third party
+goroutine: earnings/releases.go 1 # downloads the release list on a deadline of its own; shutdown must not wait for a third party
+goroutine: gateway_app_watch.go 1 # ends with the server context or the outage it watches; a wait could sit behind the dial it starts
+goroutine: marketlines/marketlines.go 1 # one loop per line, which ends with its line; Close ends every line at shutdown
+goroutine: order_lifecycle.go 1 # withdraws an unprotected entry at the broker, outside the reader's callback; shutdown must not wait for the broker
+goroutine: regime_gate.go 1 # one measurement of at most 45 seconds; ended early it would publish a gate without readings
+goroutine: regimecore/snapshot_cache.go 1 # Wait waits for this refresh through the channel it closes
+goroutine: rulebook_concentration.go 1 # its contract lookup at the broker does not end with its context; shutdown must not wait for it
+goroutine: rulebook_regime_stage.go 1 # ends with the server context; the refresh it asks for is waited for by the snapshot cache
+goroutine: server.go 1 # the accept loop ends when Stop closes its listener
+goroutine: server_breadth_lane.go 1 # dials the bulk connection; shutdown must not wait for a handshake
+goroutine: server_connect.go 9 # steps of the broker connection: they end with the server context or the handshake, and a wait would hold the disconnect that ends their reads
+goroutine: server_transport.go 1 # one per client connection; a wait would let a client hold up the stop
 misplaced: cash_sweep_orders.go 230 # what a bill order may be: its terms, the typed exception, the caps and the unit check, beside the sends they hold
 misplaced: core_rebalance.go 230 # turns a month's plan into a proposal and holds its preview to the row's exception
 misplaced: currency_leveling_orders.go 220 # what a conversion may be: its terms, its limit price and the typed exception
