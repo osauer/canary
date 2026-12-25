@@ -17,6 +17,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/marketevents"
+	"github.com/osauer/canary/v5/internal/daemon/optionchain"
 	"github.com/osauer/canary/v5/internal/daemon/optionexit"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
@@ -30,20 +31,12 @@ import (
 	"github.com/osauer/canary/v5/internal/register"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
-	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 // Short forms of production entry points that only tests call. They live
 // here so the shipped package holds nothing production cannot reach.
 
-// Quote only the nearest actual contracts for this expiry. The broker's
-// separate SecDef expiry/strike sets must never consume these three slots.
-func selectAddCall(ctx context.Context, side addSide, calls []ibkr.ResolvedOrderContract, spot float64, quote addQuote) rpc.AddCallCandidate {
-	row, _ := selectAddCallNear(ctx, side, calls, spot, quote)
-	return row
-}
-
-func defaultAddSide(right string) addSide { return (*Server)(nil).addSide(right) }
+func defaultAddSide(right string) optionchain.Side { return (*Server)(nil).addSide(right) }
 
 // sweepHoldings are the held cash equivalents as the planner's input reads them.
 func sweepHoldings(bucket *policyfiles.CashSweep, pos *rpc.PositionsResult) (map[string][]cashplan.Holding, map[string]string) {

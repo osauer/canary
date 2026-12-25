@@ -129,6 +129,7 @@ markettape -> corestore 1
 optionchain -> gammastore 1
 optionchain -> ibkrpoll 1
 optionchain -> pkg/ibkr 1
+optionchain -> policyfiles 1
 optionchain -> quotes 1
 optionexit -> holdings 1
 optionexit -> orderbook 1
@@ -211,7 +212,6 @@ cashplan 7
 leveling 6
 
 [misplaced]
-add_market.go 413
 cash_policy_device.go 212
 index_hedge_order.go 345
 option_exit_evidence.go 269
@@ -316,7 +316,7 @@ SymbolStateV3 in earnings/cache.go 1
 UpgradeRequiredError in corestore/types.go 1
 
 [total]
-lines that need nothing of Server 24274
+lines that need nothing of Server 23931
 methods of Server and functions that take it 1702
 
 [lock]
