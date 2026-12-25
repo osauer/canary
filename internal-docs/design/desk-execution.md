@@ -20,9 +20,9 @@ the readiness object and the decision log.
   generation and the preferences hash ("Automatic authority" below). No
   addition may be listed before a protection or a reduction.
 - **Manual batch (not served).** A `submit` with `batch` is refused, and
-  `prepare_batch` exists only as types, with nothing behind them. The agreed
-  design is one device confirmation of exact terms, then the orders sent:
-  reductions, then protection, then additions.
+  `prepare_batch` is no method: only its types stand in `pkg/canaryrpc`, with
+  nothing behind them. The agreed design is one device confirmation of exact
+  terms, then the orders sent: reductions, then protection, then additions.
 - A daemon that does not report a method or authority in `capabilities` is
   unavailable for it. There is no fallback to another write path.
 

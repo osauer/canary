@@ -117,7 +117,7 @@ func TestNoToolReachesPreviewOrExecution(t *testing.T) {
 		rpc.MethodTradeProposalsReducePortfolioPreview, rpc.MethodTradeProposalsReducePortfolioSubmit,
 		rpc.MethodTradeProposalsPrepare, rpc.MethodTradeProposalsPrepareBundle, rpc.MethodTradeProposalsSubmitBundle,
 		rpc.MethodTradeProposalsQueuePrepare, rpc.MethodTradeProposalsQueueArm, rpc.MethodTradeProposalsQueueCancel,
-		rpc.MethodDeskExecutionPrepareBatch, rpc.MethodDeskExecutionSubmit,
+		"desk.execution.prepare_batch", rpc.MethodDeskExecutionSubmit,
 	} {
 		forbidden[method] = true
 	}
