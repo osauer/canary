@@ -1030,7 +1030,7 @@ func ProtectionTemplate(release string) []byte {
 		"every 30 seconds). A broken or drifted file never blocks an exit or a trim:",
 		"the policy in force keeps proposing, and only automatic submission pauses.",
 		"Canary's current defaults: canary policy default protection")
-	fmt.Fprintf(&b, "kind = %q\nschema_version = 1\npolicy_id = %q\npolicy_version = %d\nprofile = %q\n\n", ProtectionKind, p.PolicyID, p.PolicyVersion, p.Profile)
+	fmt.Fprintf(&b, "kind = %q\nschema_version = 1\npolicy_id = %q\npolicy_version = %d\nprofile = %q\n\n", protectionKind, p.PolicyID, p.PolicyVersion, p.Profile)
 	b.WriteString(`[authority]
 # Proposals only reduce or close positions; both keys are fixed in this schema.
 close_reduce_only = true

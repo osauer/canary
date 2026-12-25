@@ -38,7 +38,8 @@ func TestNudgeSnapshotGradesEachSourceByItsOwnEvidence(t *testing.T) {
 			now := time.Now().Add(time.Second)
 			s.now = func() time.Time { return now }
 			s.installNudgeStateStore()
-			if err := s.policies.nudges.bindCore(t.Context(), openFreshStateStore(t)); err != nil {
+			core := openFreshStateStore(t)
+			if err := s.policies.nudges.BindCore(t.Context(), core); err != nil {
 				t.Fatal(err)
 			}
 			store, policy := s.policies.riskCapital, s.policies.riskPolicies.active
@@ -48,10 +49,18 @@ func TestNudgeSnapshotGradesEachSourceByItsOwnEvidence(t *testing.T) {
 				store.Observe(260000, now.Add(-tc.at-time.Minute), policy, scope, true)
 				store.Observe(tc.equity, now.Add(-tc.at), policy, scope, true)
 			}
-			if err := s.policies.nudges.observeConfirmedFlows(riskcapital.NudgeConfirmedFlowSnapshot{ProcessReminders: true, ReportIdentity: "report"}); err != nil {
+			if err := s.policies.nudges.ObserveConfirmedFlows(riskcapital.NudgeConfirmedFlowSnapshot{ProcessReminders: true, ReportIdentity: "report"}); err != nil {
 				t.Fatal(err)
 			}
-			s.policies.nudges.fault = tc.fault
+			if tc.fault {
+				// The store can no longer write: its next record fails.
+				if err := core.Close(); err != nil {
+					t.Fatal(err)
+				}
+				if err := s.policies.nudges.ObserveConfirmedFlows(riskcapital.NudgeConfirmedFlowSnapshot{ProcessReminders: true, ReportIdentity: "next"}); err == nil {
+					t.Fatal("a closed store accepted a record")
+				}
+			}
 
 			var shadow alertshadow.NudgeInput
 			got, err := s.composeNudgesSnapshotContextWithAuthority(t.Context(), &shadow)

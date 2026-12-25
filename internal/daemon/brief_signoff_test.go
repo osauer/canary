@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/briefrows"
+	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -64,7 +65,7 @@ func TestGovernanceMonthlyPulseIgnoresPinsWithoutSignoff(t *testing.T) {
 	var s Server
 
 	run := func(c *risk.Constitution) risk.MonthlyPulseEvaluation {
-		authority := nudgeAuthorityState{cadenceEligible: true, policyIdentity: nudgePolicyIdentity(c)}
+		authority := nudgeAuthorityState{cadenceEligible: true, policyIdentity: riskcapital.NudgePolicyIdentity(c)}
 		authority.report.Inventory = driftInventory()
 		return s.governanceMonthlyPulseForAuthority(authority, c, nil, now)
 	}

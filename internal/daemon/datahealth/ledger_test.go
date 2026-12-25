@@ -1,17 +1,21 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package datahealth
 
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/broker"
 	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -19,11 +23,100 @@ import (
 	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
+// farmsUp says that no historical-data farm is down.
+func farmsUp() bool { return false }
+
+// newLedgerStore is a fresh daemon.db that closes with the test.
+func newLedgerStore(t *testing.T) *corestore.Store {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	core, err := corestore.Open(t.Context(), corestore.Options{Path: filepath.Join(dir, "daemon.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = core.Close() })
+	return core
+}
+
+// An instrument that is inactive or has no data leaves no record of its own.
+func TestLedgerKeepsNoInstrumentState(t *testing.T) {
+	now := time.Now().UTC()
+	clock := func() time.Time { return now }
+	s := &Ledger{}
+	record := func(q *rpc.Quote, err error) {
+		s.RecordFeed(QuoteRow(q, err, now), nil, broker.SessionBinding{}, clock, farmsUp)
+	}
+	record(&rpc.Quote{Price: new(100.0), DataType: rpc.MarketDataLive, ReceivedAt: now}, nil)
+	for range 100 {
+		record(nil, ibkr.ErrSymbolInactive)
+		record(nil, nil)
+	}
+	if len(s.observations) != 1 || len(s.feedObservations[QuoteSource]) != 1 {
+		t.Fatal("health retained per-instrument state")
+	}
+}
+
+// Producers, the worker and readers share the ledger. The race detector fails
+// this test when one of them reaches the ledger without its lock; the counts
+// fail it when a read, a check and a write are not one step.
+func TestLedgerIsSharedSafely(t *testing.T) {
+	now := time.Now().UTC()
+	clock := func() time.Time { return now }
+	s := &Ledger{}
+	core := newLedgerStore(t)
+	wake := s.ArmChecks()
+	probes := make(chan bool, 8)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			<-start
+			probes <- s.HistoryProbeDue(now)
+			s.RecordHistoryRead(true, nil, nil, broker.SessionBinding{}, clock, farmsUp)
+			s.RecordEvents(rpc.MarketEventsResult{AsOf: now, SourceHealth: []rpc.SourceHealth{{Source: "borrow_fee", Status: rpc.SourceStatusOK, AsOf: now}}}, nil, broker.SessionBinding{}, clock)
+			s.Feed(HistorySource, now, farmsUp)
+			s.Observed("events:borrow_fee", now)
+			s.HistoryLost()
+			row := rpc.DataSourceHealth{ID: "macro:synthetic", State: "current", CheckedAt: now}
+			s.RecordRetained(&row, now)
+			if _, err := s.Report(rpc.DataHealthParams{}, now, func() ([]rpc.DataSourceHealth, string) { return []rpc.DataSourceHealth{row}, "current" }); err != nil {
+				t.Error(err)
+			}
+			if _, err := s.RequestCheck(clock); err != nil {
+				t.Error(err)
+			}
+			s.PersistHistory(t.Context(), core, clock)
+		})
+	}
+	close(start)
+	wg.Wait()
+	close(probes)
+	due := 0
+	for p := range probes {
+		if p {
+			due++
+		}
+	}
+	if due != 1 {
+		t.Fatalf("%d of 8 callers sent the one history probe of the window", due)
+	}
+	if len(wake) != 1 {
+		t.Fatalf("%d wakes for one queued check", len(wake))
+	}
+	if row, ok := s.Observed("macro:synthetic", now); !ok || len(row.History) != 1 {
+		t.Fatalf("one state recorded eight times kept %d transitions", len(row.History))
+	}
+}
+
 func TestDataHealthFrozenModeIsNotSourceFailure(t *testing.T) {
 	now := time.Now()
-	s := &Server{now: func() time.Time { return now }}
-	s.observeQuoteHealth(rpc.ContractParams{Symbol: "SYNTH"}, &rpc.Quote{Price: new(100.0), DataType: rpc.MarketDataDelayedFrozen, ReceivedAt: now}, nil, nil, broker.SessionBinding{})
-	row := s.feedDataHealth(quoteSourceID, now)
+	s := &Ledger{}
+	clock := func() time.Time { return now.UTC() }
+	s.RecordFeed(QuoteRow(&rpc.Quote{Price: new(100.0), DataType: rpc.MarketDataDelayedFrozen, ReceivedAt: now}, nil, clock()), nil, broker.SessionBinding{}, clock, farmsUp)
+	row := s.Feed(QuoteSource, now, farmsUp)
 	if row.State != "current" || len(row.ProblemIDs) != 0 || row.DataType != rpc.MarketDataDelayedFrozen {
 		t.Fatalf("mode misclassified as source failure: %+v", row)
 	}
@@ -39,11 +132,11 @@ func TestDataHealthBlockedGammaRemainsConcernOutsideSession(t *testing.T) {
 	r.GammaZero.Envelope.Result = &rpc.GammaZeroComputed{Quality: &rpc.GammaSignalQuality{Rankability: rpc.GammaRankabilityBlocked}}
 	r.Fingerprint = rpc.BuildRegimeFingerprint(r)
 	raw, _ := json.Marshal(r)
-	s := &Server{regime: regimeRuntime{regimeSnapshots: regimecore.NewSnapshotCacheForTest(regimecore.SnapshotCacheTestConfig{Raw: raw, Revision: 1, LastSuccessAt: now, FreshFor: time.Minute, Now: func() time.Time { return now }})}}
-	if _, err := s.regime.regimeSnapshots.Current(); err != nil {
+	snapshots := regimecore.NewSnapshotCacheForTest(regimecore.SnapshotCacheTestConfig{Raw: raw, Revision: 1, LastSuccessAt: now, FreshFor: time.Minute, Now: func() time.Time { return now }})
+	if _, err := snapshots.Current(); err != nil {
 		t.Fatalf("invalid fixture: %v", err)
 	}
-	for _, row := range s.regimeDataHealth(now) {
+	for _, row := range RegimeRows(snapshots, nil, now) {
 		if row.ID == "regime:gamma" && (row.State != "limited" || len(row.ProblemIDs) == 0) {
 			t.Fatalf("closed-session cadence hid blocked gamma: %+v", row)
 		}
@@ -69,12 +162,12 @@ func TestGammaHealthNotDueCarriesNextOptionsOpen(t *testing.T) {
 			}}
 			r.Fingerprint = rpc.BuildRegimeFingerprint(r)
 			raw, _ := json.Marshal(r)
-			s := &Server{regime: regimeRuntime{regimeSnapshots: regimecore.NewSnapshotCacheForTest(regimecore.SnapshotCacheTestConfig{Raw: raw, Revision: 1, LastSuccessAt: now, FreshFor: time.Minute, Now: func() time.Time { return now }})}}
-			if _, err := s.regime.regimeSnapshots.Current(); err != nil {
+			snapshots := regimecore.NewSnapshotCacheForTest(regimecore.SnapshotCacheTestConfig{Raw: raw, Revision: 1, LastSuccessAt: now, FreshFor: time.Minute, Now: func() time.Time { return now }})
+			if _, err := snapshots.Current(); err != nil {
 				t.Fatalf("invalid fixture: %v", err)
 			}
 			want := newYorkMinute(t, tc.want)
-			for _, row := range s.regimeDataHealth(now) {
+			for _, row := range RegimeRows(snapshots, nil, now) {
 				if row.ID != "regime:gamma" {
 					continue
 				}
@@ -94,16 +187,17 @@ func TestGammaHealthNotDueCarriesNextOptionsOpen(t *testing.T) {
 func TestDataHealthHistoryKeepsWeekAndActualSuccessClock(t *testing.T) {
 	now := time.Date(2026, 9, 24, 12, 0, 0, 0, time.UTC)
 	observedAt := now
-	s := &Server{now: func() time.Time { return observedAt }}
+	s := &Ledger{}
+	clock := func() time.Time { return (observedAt).UTC() }
 	for i := range 12 {
 		observedAt = now.Add(time.Duration(i) * time.Hour)
 		row := rpc.DataSourceHealth{ID: "synthetic", State: "current", CheckedAt: now.Add(time.Duration(i) * time.Hour), ReceivedAt: now}
 		if i%2 != 0 {
 			row.State = "not_due"
 		}
-		s.recordDataHealth(row, nil, broker.SessionBinding{}, false)
+		s.record(row, nil, broker.SessionBinding{}, false, clock())
 	}
-	row, _ := s.observedDataHealth("synthetic", now.Add(12*time.Hour))
+	row, _ := s.Observed("synthetic", now.Add(12*time.Hour))
 	if len(row.History) != 12 {
 		t.Fatalf("retained chronology too short for diagnosis: %d", len(row.History))
 	}
@@ -125,7 +219,7 @@ func TestDataHealthMaxHistoryPagination(t *testing.T) {
 	params := rpc.DataHealthParams{Limit: 24}
 	seen := make(map[string]bool)
 	for {
-		page, err := finalizeDataHealth(rows, "current", now, params)
+		page, err := finalize(rows, "current", now, params)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -156,22 +250,22 @@ func TestDataHealthMaxHistoryPagination(t *testing.T) {
 }
 
 func TestDataHealthRestartGapSurvivesOldProducerClock(t *testing.T) {
-	s, now := storedServer(t), time.Date(2026, 9, 11, 21, 0, 0, 0, time.UTC)
-	s.now = func() time.Time { return now }
+	s, core, now := &Ledger{}, newLedgerStore(t), time.Date(2026, 9, 11, 21, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now.UTC() }
 	old := now.Add(-time.Hour)
-	records := []dataHealthDiagnostic{{ID: "macro:synthetic", FirstObserved: old.Add(-time.Hour), LastSuccess: old, Transitions: []rpc.DataHealthTransition{{At: old, State: "limited", Reason: "timeout"}}}}
+	records := []diagnostic{{ID: "macro:synthetic", FirstObserved: old.Add(-time.Hour), LastSuccess: old, Transitions: []rpc.DataHealthTransition{{At: old, State: "limited", Reason: "timeout"}}}}
 	raw, _ := json.Marshal(records)
-	if err := stateio.SaveMarketDocument(t.Context(), s.coreStore, "data-health-diagnostics", dataHealthHistoryKind, raw); err != nil {
+	if err := stateio.SaveMarketDocument(t.Context(), core, "data-health-diagnostics", historyKind, raw); err != nil {
 		t.Fatal(err)
 	}
-	s.loadDataHealthHistory()
-	s.recordDataHealth(rpc.DataSourceHealth{ID: "macro:synthetic", State: "limited", CheckedAt: old, ReceivedAt: old}, nil, broker.SessionBinding{}, false)
-	got, _ := s.observedDataHealth("macro:synthetic", now)
+	s.LoadHistory(core, time.Time{}, clock)
+	s.record(rpc.DataSourceHealth{ID: "macro:synthetic", State: "limited", CheckedAt: old, ReceivedAt: old}, nil, broker.SessionBinding{}, false, clock())
+	got, _ := s.Observed("macro:synthetic", now)
 	if len(got.History) != 3 || got.History[1].Reason != "daemon_restart_observation_gap" || got.History[2].At != now || got.LastSuccess != old || !got.HistoryTruncated {
 		t.Fatalf("old attempt erased/reordered restart evidence or hid legacy truncation: %+v", got)
 	}
 	now = now.Add(8 * 24 * time.Hour)
-	got, _ = s.observedDataHealth("macro:synthetic", now)
+	got, _ = s.Observed("macro:synthetic", now)
 	if len(got.History) != 0 || !got.HistoryTruncated {
 		t.Fatal("history horizon or truncation lost")
 	}
@@ -179,21 +273,22 @@ func TestDataHealthRestartGapSurvivesOldProducerClock(t *testing.T) {
 
 func TestDataHealthHistoryLimitsAndOversizeAreExplicit(t *testing.T) {
 	now := time.Now().UTC()
-	s := &Server{now: func() time.Time { return now }}
+	s := &Ledger{}
+	clock := func() time.Time { return now.UTC() }
 	for i := range 160 {
 		now = now.Add(time.Minute)
 		state := "current"
 		if i%2 != 0 {
 			state = "limited"
 		}
-		s.recordDataHealth(rpc.DataSourceHealth{ID: "synthetic", State: state, CheckedAt: now}, nil, broker.SessionBinding{}, false)
+		s.record(rpc.DataSourceHealth{ID: "synthetic", State: state, CheckedAt: now}, nil, broker.SessionBinding{}, false, clock())
 	}
-	row, _ := s.observedDataHealth("synthetic", now)
+	row, _ := s.Observed("synthetic", now)
 	if len(row.History) != 128 || !row.HistoryTruncated {
 		t.Fatal("bounded history truncation hidden")
 	}
-	row.Detail = strings.Repeat("x", dataHealthPageBytes)
-	if _, err := finalizeDataHealth([]rpc.DataSourceHealth{row}, "current", now, rpc.DataHealthParams{}); err == nil {
+	row.Detail = strings.Repeat("x", pageBytes)
+	if _, err := finalize([]rpc.DataSourceHealth{row}, "current", now, rpc.DataHealthParams{}); err == nil {
 		t.Fatal("single oversized source silently emitted/dropped")
 	}
 }
@@ -201,19 +296,19 @@ func TestDataHealthHistoryLimitsAndOversizeAreExplicit(t *testing.T) {
 func TestDataHealthFailureDoesNotClaimAvailable(t *testing.T) {
 	now := time.Now().UTC()
 	health := rpc.SourceHealth{Status: rpc.SourceStatusOK, AsOf: now.Add(-time.Minute), LastFailure: &rpc.SourceFailure{Code: rpc.SourceFailureTimeout, FailedAt: now}, RefreshState: rpc.SourceRefreshNotDue}
-	row := projectSourceHealth("synthetic", "Synthetic", "test", "market_events", health, now)
+	row := EventRow("synthetic", "Synthetic", "test", "market_events", health, now)
 	if row.State != "limited" || row.Availability != "unavailable" || row.CadenceState != "not_due" {
 		t.Fatalf("schedule hid failed acquisition: %+v", row)
 	}
 	// An irrelevant scope waives the need, not the provider facts: the failure
 	// and the prior delivery stay, and no concern is raised.
 	health.Applicability = "not_relevant"
-	row = projectSourceHealth("synthetic", "Synthetic", "test", "market_events", health, now)
+	row = EventRow("synthetic", "Synthetic", "test", "market_events", health, now)
 	if row.Required || row.State != "not_relevant" || row.Failure == nil || row.Availability != "unavailable" || len(row.ProblemIDs) != 0 || !row.ReceivedAt.Equal(health.AsOf) {
 		t.Fatalf("irrelevant scope rewrote provider facts: %+v", row)
 	}
 	health.AsOf = time.Time{}
-	row = projectSourceHealth("synthetic", "Synthetic", "test", "market_events", health, now)
+	row = EventRow("synthetic", "Synthetic", "test", "market_events", health, now)
 	if !row.ReceivedAt.IsZero() || !row.SourceAt.IsZero() {
 		t.Fatal("irrelevant scope established provider receipt")
 	}
@@ -221,24 +316,25 @@ func TestDataHealthFailureDoesNotClaimAvailable(t *testing.T) {
 
 func TestDataHealthInventoryCannotOutliveBrokerSession(t *testing.T) {
 	now := time.Now().UTC()
-	s := &Server{now: func() time.Time { return now }}
+	s := &Ledger{}
+	clock := func() time.Time { return now.UTC() }
 	result := rpc.MarketEventsResult{AsOf: now, SourceHealth: []rpc.SourceHealth{
 		{Source: "borrow_inventory", Status: rpc.SourceStatusOK, AsOf: now, MaxAgeSeconds: 120},
 		{Source: "borrow_fee", Status: rpc.SourceStatusOK, AsOf: now, MaxAgeSeconds: 5400},
 	}}
 	session := brokerIBKR.New(ibkr.NewConnector(&ibkr.ConnectorConfig{}), 1, nil)
-	s.observeEventHealth(result, session, broker.SessionBinding{})
-	observation := s.marketCaches.dataHealth.observations["events:borrow_inventory"]
+	s.RecordEvents(result, session, broker.SessionBinding{}, clock)
+	observation := s.observations["events:borrow_inventory"]
 	if !observation.broker || observation.session != broker.Session(session) {
 		t.Fatal("inventory health lost acquisition session ownership")
 	}
 	// There is no current binding after session loss. A just-received row's
 	// remaining clock lifetime alone must not establish current availability.
-	row, _ := s.observedDataHealth("events:borrow_inventory", now.Add(time.Second))
+	row, _ := s.Observed("events:borrow_inventory", now.Add(time.Second))
 	if row.State != "unknown" || row.Availability != "unknown" {
 		t.Fatalf("inventory health survived its broker session: %+v", row)
 	}
-	fee, _ := s.observedDataHealth("events:borrow_fee", now.Add(time.Second))
+	fee, _ := s.Observed("events:borrow_fee", now.Add(time.Second))
 	if fee.State != "current" {
 		t.Fatal("broker session incorrectly invalidated independent FTP evidence")
 	}
@@ -271,8 +367,8 @@ func TestDataHealthGammaUsabilityRequiresCurrentPublicationAndInput(t *testing.T
 			r.Fingerprint = rpc.BuildRegimeFingerprint(r)
 			cfg.Fingerprint = r.Fingerprint
 			cfg.Raw, _ = json.Marshal(r)
-			s := &Server{regime: regimeRuntime{regimeSnapshots: regimecore.NewSnapshotCacheForTest(cfg)}}
-			for _, row := range s.regimeDataHealth(now) {
+			snapshots := regimecore.NewSnapshotCacheForTest(cfg)
+			for _, row := range RegimeRows(snapshots, nil, now) {
 				if row.ID != "regime:gamma" {
 					continue
 				}

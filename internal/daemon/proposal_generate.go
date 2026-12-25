@@ -1580,7 +1580,7 @@ func proposalBlock(p *rpc.TradeProposal, code, message string) {
 }
 
 // positionWireSecType maps PositionView.SecType — the canonical AssetType
-// enum carried on position rows ("STOCK", "OPTION", …; positionSecType is
+// enum carried on position rows ("STOCK", "OPTION", …; holdings.RowSecType is
 // the forward mapping) — to the IBKR wire security type for broker contract
 // fields. The enum forms are not valid on the wire: TWS rejects secType
 // "STOCK" with error 321 "Please enter a valid security type".

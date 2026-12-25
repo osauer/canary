@@ -13,11 +13,11 @@ import (
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
-// StreakIndicator is the per-indicator surface populateStreaks iterates.
+// StreakIndicator is the per-indicator surface ApplyStreaks iterates.
 // Each implementation is a zero-state struct — pure dispatch, no fields.
 // Variations between indicators (status gate, classifier inputs, value
 // extraction, slot to attach the streak to) are encapsulated here so
-// populateStreaks itself is one loop.
+// ApplyStreaks itself is one loop.
 //
 // The confirmation-policy methods (DisplayBand, Depth, Fresh, ExitHoldsRed)
 // implement internal-docs/design/regime-calibration.md: classification + hysteresis
@@ -51,7 +51,7 @@ type StreakIndicator interface {
 // StreakIndicators lists every indicator, in the order the rows are served.
 var StreakIndicators = []StreakIndicator{
 	vixTermStreaks{}, volOfVolStreaks{},
-	HYGSPYStreaks{}, creditSpreadsStreaks{}, fundingStressStreaks{}, usdJpyStreaks{},
+	hygspyStreaks{}, creditSpreadsStreaks{}, fundingStressStreaks{}, usdJpyStreaks{},
 	gammaZeroStreaks{}, breadthStreaks{},
 }
 
@@ -85,7 +85,7 @@ func (volOfVolStreaks) BandAndValue(res *rpc.RegimeSnapshotResult) (string, floa
 	if res.VolOfVol.Status != rpc.RegimeStatusOK && res.VolOfVol.Status != rpc.RegimeStatusStale {
 		return "", 0
 	}
-	band := ClassifyVolOfVolBand(res.VolOfVol.Last, res.VolOfVol.Change5D)
+	band := classifyVolOfVolBand(res.VolOfVol.Last, res.VolOfVol.Change5D)
 	var value float64
 	if res.VolOfVol.Last != nil {
 		value = *res.VolOfVol.Last
@@ -97,12 +97,12 @@ func (volOfVolStreaks) AttachStreak(res *rpc.RegimeSnapshotResult, s *rpc.Streak
 	res.VolOfVol.Streak = s
 }
 
-// HYGSPYStreaks — HYG vs SPY divergence band.
-type HYGSPYStreaks struct{}
+// hygspyStreaks — HYG vs SPY divergence band.
+type hygspyStreaks struct{}
 
-func (HYGSPYStreaks) Key() string { return StreakKeyHYGSPY }
+func (hygspyStreaks) Key() string { return StreakKeyHYGSPY }
 
-func (HYGSPYStreaks) BandAndValue(res *rpc.RegimeSnapshotResult) (string, float64) {
+func (hygspyStreaks) BandAndValue(res *rpc.RegimeSnapshotResult) (string, float64) {
 	if res.HYGSPYDivergence.Status != rpc.RegimeStatusOK && res.HYGSPYDivergence.Status != rpc.RegimeStatusStale {
 		return "", 0
 	}
@@ -114,7 +114,7 @@ func (HYGSPYStreaks) BandAndValue(res *rpc.RegimeSnapshotResult) (string, float6
 	return band, value
 }
 
-func (HYGSPYStreaks) AttachStreak(res *rpc.RegimeSnapshotResult, s *rpc.StreakInfo) {
+func (hygspyStreaks) AttachStreak(res *rpc.RegimeSnapshotResult, s *rpc.StreakInfo) {
 	res.HYGSPYDivergence.Streak = s
 }
 
@@ -148,7 +148,7 @@ func (fundingStressStreaks) BandAndValue(res *rpc.RegimeSnapshotResult) (string,
 	if res.FundingStress.Status != rpc.RegimeStatusOK && res.FundingStress.Status != rpc.RegimeStatusStale {
 		return "", 0
 	}
-	band := ClassifyFundingStressBand(res.FundingStress.SpreadBps, res.FundingStress.Change5Bps)
+	band := classifyFundingStressBand(res.FundingStress.SpreadBps, res.FundingStress.Change5Bps)
 	var value float64
 	if res.FundingStress.SpreadBps != nil {
 		value = *res.FundingStress.SpreadBps
@@ -247,13 +247,13 @@ func (vixTermStreaks) Fresh(res *rpc.RegimeSnapshotResult, _ time.Time) bool {
 // dissemination window runs 09:31 to close+15m.
 const vix3mDisseminationTail = 15 * time.Minute
 
-// VIX3MCrossSourceTolerance is how far the broker's VIX3M may sit from Cboe's
+// vix3mCrossSourceTolerance is how far the broker's VIX3M may sit from Cboe's
 // published close for the same session before the leg is called stuck, in index
 // points (Cboe quotes the file to two decimals). Heuristic and operator-owned,
 // like the band thresholds: sized to clear any rounding or mark-versus-
 // settlement difference while still catching a leg serving another session's
 // value, which normally moves VIX3M by several tenths of a point.
-const VIX3MCrossSourceTolerance = 0.25
+const vix3mCrossSourceTolerance = 0.25
 
 // vix3mWindow is the single definition of one session's VIX3M publication
 // window. Every VIX3M schedule question — cadence class, honest age, carry
@@ -275,10 +275,10 @@ func VIX3MDisseminating(nowNY time.Time) bool {
 	return !nowNY.Before(start) && nowNY.Before(end)
 }
 
-// VIX3MLastDisseminationWindow is the most recently completed publication
+// vix3mLastDisseminationWindow is the most recently completed publication
 // window. A frozen leg's value comes from it, and a carried value observed
 // before its start means a dead subscription rather than a slow one.
-func VIX3MLastDisseminationWindow(now time.Time) (start, end time.Time, ok bool) {
+func vix3mLastDisseminationWindow(now time.Time) (start, end time.Time, ok bool) {
 	date, _, found := lastCompletedOptionsSession(now)
 	if !found {
 		return time.Time{}, time.Time{}, false
@@ -310,7 +310,7 @@ const vix3mOpenGrace = 5 * time.Minute
 // vix3mHoldsLastSession reports a VIX3M leg observed inside the last
 // completed session's publication window: the prior close, typed.
 func vix3mHoldsLastSession(row rpc.RegimeVIXTerm, now time.Time) bool {
-	start, end, ok := VIX3MLastDisseminationWindow(now)
+	start, end, ok := vix3mLastDisseminationWindow(now)
 	if !ok || row.VIX3M == nil || *row.VIX3M <= 0 || row.VIX3MQuality == nil {
 		return false
 	}
@@ -343,12 +343,12 @@ func vix3mCurrentWindow(nowNY time.Time) (start, end time.Time, ok bool) {
 	return start, end, true
 }
 
-// VIX3MCarryWithinTolerance reports whether a VIX3M leg observed earlier in the
+// vix3mCarryWithinTolerance reports whether a VIX3M leg observed earlier in the
 // Current publication window may still stand in for a missed poll. It is the
 // single authority for that question: the carry site applies it before keeping
 // a value, and the cadence classifier applies it again before typing the row,
 // so a row assembled anywhere else cannot slip past the gate.
-func VIX3MCarryWithinTolerance(row rpc.RegimeVIXTerm, nowNY time.Time) bool {
+func vix3mCarryWithinTolerance(row rpc.RegimeVIXTerm, nowNY time.Time) bool {
 	if row.VIX == nil || row.VIX3M == nil || row.VIX3MQuality == nil || row.VIX3MAnchorVIX == nil {
 		return false
 	}
@@ -367,16 +367,16 @@ func VIX3MCarryWithinTolerance(row rpc.RegimeVIXTerm, nowNY time.Time) bool {
 	return math.Abs(*row.VIX-anchor)/anchor*100 <= vix3mCarryMaxVIXMovePct
 }
 
-// VIX3MTickQuality stamps a live leg when its tick arrived and a frozen leg at
+// vix3mTickQuality stamps a live leg when its tick arrived and a frozen leg at
 // the end of the window that produced it. A frozen quote's arrival instant is
 // essentially read time — the gateway re-sends the last known value on
 // request — so only the window end shows a frozen leg's true vintage.
-func VIX3MTickQuality(observedAt, now time.Time, dataType string) *rpc.Quality {
-	q := FirmTickQuality(observedAt, now, dataType, "VIX3M tick (thin CBOE; off-hours typically frozen)")
+func vix3mTickQuality(observedAt, now time.Time, dataType string) *rpc.Quality {
+	q := firmTickQuality(observedAt, now, dataType, "VIX3M tick (thin CBOE; off-hours typically frozen)")
 	if rpc.IsLiveDataType(dataType) {
 		return q
 	}
-	if _, end, ok := VIX3MLastDisseminationWindow(now); ok && end.Before(now) {
+	if _, end, ok := vix3mLastDisseminationWindow(now); ok && end.Before(now) {
 		q.AsOf = end
 	}
 	return q
@@ -412,7 +412,7 @@ func VIXTermCadenceClass(res *rpc.RegimeSnapshotResult, nowNY time.Time) string 
 			}
 			// A missed poll inside the window is a failed refresh: stale while
 			// overdue past it.
-			if vixClass == rpc.FreshnessLive && VIX3MCarryWithinTolerance(row, local) {
+			if vixClass == rpc.FreshnessLive && vix3mCarryWithinTolerance(row, local) {
 				return rpc.RegimeFreshnessStale
 			}
 			// The one exception: for vix3mOpenGrace from 09:31 VIX3M's first
@@ -645,18 +645,18 @@ func VolOfVolNextDue(res *rpc.RegimeSnapshotResult, now time.Time) *time.Time {
 }
 
 // Exit hysteresis: leave red below 115, five points under the red line as
-// before (see ClassifyVolOfVolBand).
+// before (see classifyVolOfVolBand).
 func (volOfVolStreaks) ExitHoldsRed(res *rpc.RegimeSnapshotResult) bool {
 	return res.VolOfVol.Last != nil && *res.VolOfVol.Last >= 115
 }
 
-func (h HYGSPYStreaks) DisplayBand(res *rpc.RegimeSnapshotResult) string {
+func (h hygspyStreaks) DisplayBand(res *rpc.RegimeSnapshotResult) string {
 	band, _ := h.BandAndValue(res)
 	return band
 }
 
 // Depth in percent below the 50DMA: (dma − price) / dma × 100.
-func (HYGSPYStreaks) Depth(res *rpc.RegimeSnapshotResult) *float64 {
+func (hygspyStreaks) Depth(res *rpc.RegimeSnapshotResult) *float64 {
 	r := res.HYGSPYDivergence
 	p := hygMeasuredPrice(r)
 	if p == nil || r.HYG50DMA == nil || *r.HYG50DMA <= 0 {
@@ -683,14 +683,14 @@ func hygMeasuredPrice(r rpc.RegimeHYGSPYDivergence) *float64 {
 
 // HYG freshness: an RTH tick or the latest official close (the off-hours
 // banding input) is the newest possible observation — both land status ok.
-func (HYGSPYStreaks) Fresh(res *rpc.RegimeSnapshotResult, _ time.Time) bool {
+func (hygspyStreaks) Fresh(res *rpc.RegimeSnapshotResult, _ time.Time) bool {
 	return res.HYGSPYDivergence.Status == rpc.RegimeStatusOK
 }
 
 // Exit hysteresis: leave red only after HYG closes back at or above its
 // 50DMA — SPY drifting off the near-high line alone does not end a credit
 // break.
-func (HYGSPYStreaks) ExitHoldsRed(res *rpc.RegimeSnapshotResult) bool {
+func (hygspyStreaks) ExitHoldsRed(res *rpc.RegimeSnapshotResult) bool {
 	r := res.HYGSPYDivergence
 	return r.HYGClose != nil && r.HYG50DMA != nil && *r.HYGClose < *r.HYG50DMA
 }
@@ -813,7 +813,7 @@ func (breadthStreaks) Depth(res *rpc.RegimeSnapshotResult) *float64 {
 
 // Breadth freshness: the post-close compute of the last completed session
 // is inherently the newest possible observation; the session-key staleness
-// check already runs in fetchRegimeBreadth, so status ok ⇔ fresh.
+// check already runs in BreadthRow, so status ok ⇔ fresh.
 func (breadthStreaks) Fresh(res *rpc.RegimeSnapshotResult, _ time.Time) bool {
 	return res.Breadth.Status == rpc.RegimeStatusOK
 }

@@ -100,3 +100,41 @@ func MeasureLiquidity(bars []ibkrlib.HistoricalBar) Liquidity20D {
 		AsOf:            asOf,
 	}
 }
+
+// AverageClose returns the simple average of the last N daily closes
+// from a bars slice (oldest-first). Returns 0 if the slice has
+// fewer than N rows so the caller can distinguish "computed" from
+// "insufficient data."
+func AverageClose(bars []ibkrlib.HistoricalBar, n int) float64 {
+	if len(bars) < n {
+		return 0
+	}
+	sum := 0.0
+	tail := bars[len(bars)-n:]
+	for _, b := range tail {
+		sum += b.Close
+	}
+	return sum / float64(n)
+}
+
+// HighestHigh returns the largest High over the last N daily bars
+// (oldest-first). If the slice has fewer than N rows the whole slice
+// is scanned — partial data is still useful for the 52w-high fallback
+// where the indicator needs a best-effort upper bound. Returns 0 only
+// on an empty slice.
+func HighestHigh(bars []ibkrlib.HistoricalBar, n int) float64 {
+	if len(bars) == 0 {
+		return 0
+	}
+	tail := bars
+	if len(bars) > n {
+		tail = bars[len(bars)-n:]
+	}
+	hi := 0.0
+	for _, b := range tail {
+		if b.High > hi {
+			hi = b.High
+		}
+	}
+	return hi
+}

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/broker"
+	"github.com/osauer/canary/v5/internal/daemon/datahealth"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/pkg/futu"
@@ -84,7 +85,7 @@ func (s *Server) opendDataHealth(rows []rpc.DataSourceHealth, scope string, now 
 		switch {
 		case row.ID == "broker_connection":
 			row.Provider = "OpenD"
-			row.CheckedAt, row.ValidUntil = now, now.Add(dataHealthObservationValidity)
+			row.CheckedAt, row.ValidUntil = now, now.Add(datahealth.ObservationValidity)
 			if ready {
 				row.State, row.Receiving, row.Availability = "current", "Connected", "available"
 				row.ProblemIDs, row.Action = nil, ""

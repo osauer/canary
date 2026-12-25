@@ -58,7 +58,7 @@ func (s *Server) installRiskPolicyManager() {
 	m.onTransition = func(prev, next string, c *risk.Constitution) {
 		s.journalRiskPolicyTransition(prev, next, c)
 		if next == rpc.RiskPolicyStatusActive {
-			if err := s.policies.nudges.migratePolicyIdentity(c); err != nil {
+			if err := s.policies.nudges.MigratePolicyIdentity(c); err != nil {
 				s.warnf("governance nudge identity migration: %v", err)
 			}
 		}

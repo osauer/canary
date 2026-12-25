@@ -130,7 +130,7 @@ func (c *SeriesCache) NoteFailure(seriesID string, err error, now time.Time) (re
 	}
 	f.text = text
 	f.Attempts++
-	f.Failure = SeriesSourceFailure(err, now)
+	f.Failure = seriesSourceFailure(err, now)
 	f.NextAttempt = now.Add(earnings.SourceRefusalBackoff(previousWait))
 	c.failures[seriesID] = f
 	if entry, ok := c.entryLocked(seriesID); ok {
@@ -187,10 +187,10 @@ func (c *SeriesCache) clearFailure(seriesID string) (attempts int, since time.Ti
 	return f.Attempts, f.Since, open
 }
 
-// SeriesSourceFailure types a fetch error on the shared source-failure
+// seriesSourceFailure types a fetch error on the shared source-failure
 // vocabulary. A publisher's HTTP refusal and every transport failure may
 // clear by themselves; an answer that does not parse needs a change.
-func SeriesSourceFailure(err error, at time.Time) rpc.SourceFailure {
+func seriesSourceFailure(err error, at time.Time) rpc.SourceFailure {
 	f := rpc.SourceFailure{Code: rpc.SourceFailureTransportFailed, Stage: rpc.SourceFailureStagePublicSourceRequest, FailedAt: at, Retryable: true}
 	switch {
 	case errors.Is(err, context.DeadlineExceeded) || isNetTimeout(err):
@@ -286,7 +286,7 @@ func (c *SeriesCache) Fetch(ctx context.Context, seriesID string, fetcher func(c
 	repeat := c.NoteFailure(seriesID, err, now)
 	if points, ok := c.cachedUsable(seriesID, now, false); ok {
 		if !repeat {
-			latest, _ := LatestSeriesPoint(points)
+			latest, _ := latestSeriesPoint(points)
 			c.warn("official series %s: fetch failed (%v); serving cached series ending %s (repeats of this failure stay quiet until it changes or recovers)", seriesID, err, latest.Date.Format("2006-01-02"))
 		}
 		return points, nil
@@ -334,7 +334,7 @@ func (c *SeriesCache) Put(seriesID string, points []SeriesPoint, fetchedAt time.
 	if len(points) == 0 {
 		return nil
 	}
-	candidate, _ := LatestSeriesPoint(points)
+	candidate, _ := latestSeriesPoint(points)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	existing, ok := c.mem[seriesID]
@@ -344,7 +344,7 @@ func (c *SeriesCache) Put(seriesID string, points []SeriesPoint, fetchedAt time.
 		}
 	}
 	if ok {
-		if prev, has := LatestSeriesPoint(existing.Points); has && prev.Date.After(candidate.Date) {
+		if prev, has := latestSeriesPoint(existing.Points); has && prev.Date.After(candidate.Date) {
 			c.warn("official series %s: refusing fetched series ending %s; keeping cached series ending %s",
 				seriesID, candidate.Date.Format("2006-01-02"), prev.Date.Format("2006-01-02"))
 			existing.FetchedAt = fetchedAt
@@ -391,7 +391,7 @@ func (c *SeriesCache) saveLocked(entry regimeSeriesCacheEntry) error {
 	if err != nil {
 		return err
 	}
-	latest, _ := LatestSeriesPoint(entry.Points)
+	latest, _ := latestSeriesPoint(entry.Points)
 	metadata, err := json.Marshal(struct {
 		Version    int       `json:"version"`
 		SeriesID   string    `json:"series_id"`
@@ -432,7 +432,7 @@ func regimeSeriesObservationSource(seriesID string) string {
 }
 
 func latestAge(points []SeriesPoint, now time.Time) time.Duration {
-	latest, ok := LatestSeriesPoint(points)
+	latest, ok := latestSeriesPoint(points)
 	if !ok || latest.Date.IsZero() {
 		return time.Duration(1<<63 - 1)
 	}

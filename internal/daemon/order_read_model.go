@@ -14,6 +14,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -522,7 +523,7 @@ func orderIntegrityPositionsFromCache(raw []*ibkrlib.RawPosition, scope stateio.
 			continue
 		}
 		view := rpc.PositionView{
-			Symbol: strings.ToUpper(strings.TrimSpace(position.Contract.Symbol)), SecType: positionSecType(position.Contract.SecType),
+			Symbol: strings.ToUpper(strings.TrimSpace(position.Contract.Symbol)), SecType: holdings.RowSecType(position.Contract.SecType),
 			ConID: position.Contract.ConID, Exchange: position.Contract.Exchange, Currency: position.Contract.Currency,
 			LocalSymbol: position.Contract.LocalSymbol, TradingClass: position.Contract.TradingClass, Quantity: position.Position,
 		}

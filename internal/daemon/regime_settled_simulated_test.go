@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/breadth/spx"
+	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/marketcal"
 )
 
@@ -29,7 +30,7 @@ func TestTheLastCloseStaysSettledUnderASimulatedOpenSession(t *testing.T) {
 	} {
 		marketcal.SimulateSession(marketcal.MarketUSEquity, marketcal.Window{Open: now.Add(-time.Hour), Close: now.Add(6*time.Hour + 30*time.Minute)})
 		latest := spx.CompletedSessionKey(now)
-		if settled := regimeGateSettledAt(latest, now); settled.IsZero() || now.Before(settled) {
+		if settled := regimecore.SettledAt(latest, now); settled.IsZero() || now.Before(settled) {
 			t.Errorf("%s: session %s reads as not settled until %s", now.Format("Mon 2006-01-02 15:04"), latest, settled.In(ny).Format("01-02 15:04"))
 		}
 	}

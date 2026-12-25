@@ -80,7 +80,7 @@ func (m *protectionPolicyManager) Run(ctx context.Context, logf func(string, ...
 func (m *protectionPolicyManager) Active() (policyfiles.Protection, rpc.ProtectionPolicyStatus) {
 	if m == nil {
 		p := policyfiles.DefaultProtection()
-		return p, protectionPolicyStatus(p, rpc.ProtectionPolicyStatusDefault, "", "", time.Now().UTC())
+		return p, policyfiles.ProtectionStatus(p, rpc.ProtectionPolicyStatusDefault, "", "", time.Now().UTC())
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -125,7 +125,7 @@ func (m *protectionPolicyManager) reloadHeld() {
 		// The policy in force keeps generating reduce-only proposals: a broken
 		// file never blocks exits or trims. Only pre-authorised submission
 		// pauses until the file reads again.
-		st := protectionPolicyStatus(m.active, rpc.ProtectionPolicyStatusError, read.Source, err.Error()+protectionPolicyInForceNote(m.fileAdopted), now)
+		st := policyfiles.ProtectionStatus(m.active, rpc.ProtectionPolicyStatusError, read.Source, err.Error()+policyfiles.ProtectionInForceNote(m.fileAdopted), now)
 		st.Path = m.path
 		st.Review = m.status.Review
 		m.status = st
@@ -138,7 +138,7 @@ func (m *protectionPolicyManager) reloadHeld() {
 	defer m.mu.Unlock()
 	adopt := func(statusKind string) {
 		m.active = policy
-		st := protectionPolicyStatus(policy, statusKind, source, policyfiles.RetiredProtectionNote(read.Retired), now)
+		st := policyfiles.ProtectionStatus(policy, statusKind, source, policyfiles.RetiredProtectionNote(read.Retired), now)
 		st.Path = m.path
 		st.Review = read.Review
 		m.status = st
@@ -158,14 +158,14 @@ func (m *protectionPolicyManager) reloadHeld() {
 
 	switch {
 	case source == "embedded-default":
-		st := protectionPolicyStatus(m.active, rpc.ProtectionPolicyStatusDrift, source, "the policy file was removed; the last policy read from it stays in force for proposals, and pre-authorised submission pauses until the file returns or the daemon restarts", now)
+		st := policyfiles.ProtectionStatus(m.active, rpc.ProtectionPolicyStatusDrift, source, "the policy file was removed; the last policy read from it stays in force for proposals, and pre-authorised submission pauses until the file returns or the daemon restarts", now)
 		st.Path = m.path
 		m.status = st
 	case policy.PolicyVersion > m.active.PolicyVersion:
 		adopt(rpc.ProtectionPolicyStatusActive)
 	case source == "file" && policy.PolicyVersion == m.active.PolicyVersion && policyfiles.SameEffective(policyfiles.EffectiveProtectionFingerprint(policy), policyfiles.EffectiveProtectionFingerprint(m.active)):
 		m.active, m.lastFingerprint = policy, fp
-		st := protectionPolicyStatus(m.active, m.status.Status, source, policyfiles.RetiredProtectionNote(read.Retired), now)
+		st := policyfiles.ProtectionStatus(m.active, m.status.Status, source, policyfiles.RetiredProtectionNote(read.Retired), now)
 		if st.Status == "" || st.Status == rpc.ProtectionPolicyStatusDrift || st.Status == rpc.ProtectionPolicyStatusError {
 			st.Status = rpc.ProtectionPolicyStatusActive
 		}
@@ -173,39 +173,9 @@ func (m *protectionPolicyManager) reloadHeld() {
 		st.Review = read.Review
 		m.status = st
 	case policy.PolicyVersion <= m.active.PolicyVersion && fp.Key != m.lastFingerprint.Key:
-		st := protectionPolicyStatus(m.active, rpc.ProtectionPolicyStatusDrift, source, "policy file changed without a higher policy_version; the policy in force keeps generating reduce-only proposals, and pre-authorised submission pauses until policy_version is raised", now)
+		st := policyfiles.ProtectionStatus(m.active, rpc.ProtectionPolicyStatusDrift, source, "policy file changed without a higher policy_version; the policy in force keeps generating reduce-only proposals, and pre-authorised submission pauses until policy_version is raised", now)
 		st.Path = m.path
 		st.Review = m.status.Review
 		m.status = st
-	}
-}
-
-// protectionPolicyInForceNote says which policy keeps generating proposals
-// while the file cannot be read.
-func protectionPolicyInForceNote(fileAdopted bool) string {
-	if fileAdopted {
-		return "; the last good policy stays in force for reduce-only proposals, and pre-authorised submission pauses until the file reads again"
-	}
-	return "; Canary's defaults stay in force for reduce-only proposals, and pre-authorised submission pauses until the file reads again"
-}
-
-func protectionPolicyStatus(p policyfiles.Protection, status, source, message string, at time.Time) rpc.ProtectionPolicyStatus {
-	// A drifted or unreadable file pauses only what would act on its own:
-	// pre-authorised submission. Reduce-only proposals keep flowing from the
-	// policy in force and stay previewable and submittable by hand, so a broken
-	// file never blocks an exit or a trim.
-	return rpc.ProtectionPolicyStatus{
-		Kind:                 policyfiles.ProtectionKind,
-		Status:               status,
-		PolicyID:             p.PolicyID,
-		PolicyVersion:        p.PolicyVersion,
-		Profile:              p.Profile,
-		Fingerprint:          policyfiles.ProtectionFingerprint(p),
-		EffectiveFingerprint: policyfiles.EffectiveProtectionFingerprint(p),
-		Source:               source,
-		LoadedAt:             at,
-		LastCheckedAt:        at,
-		Message:              message,
-		AutomationPaused:     status == rpc.ProtectionPolicyStatusDrift || status == rpc.ProtectionPolicyStatusError,
 	}
 }

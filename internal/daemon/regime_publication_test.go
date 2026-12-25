@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/datahealth"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -36,7 +37,7 @@ func cboePendingSnapshot(asOf time.Time, officialDate string) *rpc.RegimeSnapsho
 
 func regimeHealthRows(t *testing.T, r *rpc.RegimeSnapshotResult, now time.Time, lastSuccess time.Time) map[string]rpc.DataSourceHealth {
 	t.Helper()
-	regimecore.AnnotateMetadata(r, (&Server{}).populateStreaksWithStore(r, nil))
+	regimecore.AnnotateMetadata(r, regimecore.ApplyStreaks(r, nil))
 	r.Fingerprint = rpc.BuildRegimeFingerprint(r)
 	raw, _ := json.Marshal(r)
 	s := &Server{regime: regimeRuntime{regimeSnapshots: regimecore.NewSnapshotCacheForTest(regimecore.SnapshotCacheTestConfig{Raw: raw, Fingerprint: r.Fingerprint, Revision: 1, LastSuccessAt: lastSuccess, FreshFor: time.Hour, Now: func() time.Time { return now }})}}
@@ -44,7 +45,7 @@ func regimeHealthRows(t *testing.T, r *rpc.RegimeSnapshotResult, now time.Time, 
 		t.Fatalf("invalid fixture: %v", err)
 	}
 	rows := map[string]rpc.DataSourceHealth{}
-	for _, row := range s.regimeDataHealth(now) {
+	for _, row := range datahealth.RegimeRows(s.regime.regimeSnapshots, s.regime.regimeSeries, now) {
 		rows[row.ID] = row
 	}
 	return rows

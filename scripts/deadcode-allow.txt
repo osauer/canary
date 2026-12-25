@@ -32,8 +32,6 @@ internal/daemon/orderbook/testseams.go orderReadDiffers
 internal/daemon/orderbook/testseams.go orderReadsDisagree
 internal/daemon/regimecore/testseams.go NewPublicSourceStatusError
 internal/daemon/regimecore/testseams.go NewSnapshotCacheForTest
-internal/daemon/regimecore/testseams.go SetTreasuryBillRatesXMLURLForTest
-internal/daemon/regimecore/testseams.go SetTreasuryHTTPClientForTest
 internal/marketcal/simulated.go ClearSimulatedSessions
 internal/risk/rulebook.go WatchOnlyRule
 internal/rpc/method.go DeclaredMethods

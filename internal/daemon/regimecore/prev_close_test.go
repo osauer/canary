@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package regimecore
 
 import (
 	"context"
@@ -10,7 +10,6 @@ import (
 
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
-	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -19,7 +18,7 @@ import (
 // over a look in which the named symbols deliver nothing but the close tick
 // (the previous regular session's close) on a live feed, and every other
 // symbol delivers a current print.
-func prevCloseOnlyDeps(now time.Time, closeOnly ...string) *regimeDeps {
+func prevCloseOnlyDeps(now time.Time, closeOnly ...string) *Reader {
 	stale := map[string]bool{}
 	for _, sym := range closeOnly {
 		stale[sym] = true
@@ -37,7 +36,7 @@ func prevCloseOnlyDeps(now time.Time, closeOnly ...string) *regimeDeps {
 		d := now.AddDate(0, 0, i-59)
 		bars = append(bars, ibkrlib.HistoricalBar{Date: d.Format("2006-01-02"), Time: d, Close: 100, High: 110, Low: 90})
 	}
-	return &regimeDeps{
+	return &Reader{
 		snapshot: func(ctx context.Context, sym string, timeout time.Duration) quotes.BriefPrice {
 			return quotes.BriefPriceOf(quotes.ReadTicksFrom(ctx, look, sym, timeout, nil))
 		},
@@ -82,35 +81,35 @@ func TestRegimeNeverReadsThePreviousCloseAsLive(t *testing.T) {
 	now := regimeRTHInstant(t)
 	ctx := t.Context()
 
-	term := fetchRegimeVIXTerm(ctx, prevCloseOnlyDeps(now, "VIX3M"))
+	term := readVIXTerm(ctx, prevCloseOnlyDeps(now, "VIX3M"))
 	if term.Status == rpc.RegimeStatusOK || rpc.IsLiveDataType(term.DataType) || term.VIX3MAnchorVIX != nil {
 		t.Errorf("VIX3M at its previous close: status %q, data type %q, anchor %v; want a non-live, non-OK row without an anchor", term.Status, term.DataType, term.VIX3MAnchorVIX)
 	}
-	term = fetchRegimeVIXTerm(ctx, prevCloseOnlyDeps(now, "VIX"))
+	term = readVIXTerm(ctx, prevCloseOnlyDeps(now, "VIX"))
 	if term.Status == rpc.RegimeStatusOK || term.VIXChangePct != nil {
 		t.Errorf("VIX at its previous close: status %q, day change %v; want a non-OK row and no day change", term.Status, term.VIXChangePct)
 	}
 
-	credit := fetchRegimeHYGSPY(ctx, prevCloseOnlyDeps(now, "HYG"))
+	credit := readHYGSPY(ctx, prevCloseOnlyDeps(now, "HYG"))
 	if credit.Status == rpc.RegimeStatusOK {
 		t.Errorf("HYG at its previous close: status %q, want not OK", credit.Status)
 	}
-	credit = fetchRegimeHYGSPY(ctx, prevCloseOnlyDeps(now, "SPY"))
+	credit = readHYGSPY(ctx, prevCloseOnlyDeps(now, "SPY"))
 	if credit.Status == rpc.RegimeStatusOK || credit.SPYChangePct != nil {
 		t.Errorf("SPY at its previous close: status %q, day change %v; want a non-OK row and no day change", credit.Status, credit.SPYChangePct)
 	}
 
-	fx := fetchRegimeUSDJPY(ctx, prevCloseOnlyDeps(now, "USD.JPY"))
+	fx := readUSDJPY(ctx, prevCloseOnlyDeps(now, "USD.JPY"))
 	if fx.Status == rpc.RegimeStatusOK {
 		t.Errorf("USD/JPY at its previous close: status %q, want not OK", fx.Status)
 	}
 
 	// The control: with current prints everywhere the rows are live.
 	live := prevCloseOnlyDeps(now)
-	if got := fetchRegimeVIXTerm(ctx, live); got.Status != rpc.RegimeStatusOK {
+	if got := readVIXTerm(ctx, live); got.Status != rpc.RegimeStatusOK {
 		t.Errorf("VIX term on current prints: status %q, want ok", got.Status)
 	}
-	if got := fetchRegimeUSDJPY(ctx, live); got.Status != rpc.RegimeStatusOK {
+	if got := readUSDJPY(ctx, live); got.Status != rpc.RegimeStatusOK {
 		t.Errorf("USD/JPY on current prints: status %q, want ok", got.Status)
 	}
 }
@@ -119,7 +118,7 @@ func TestRegimeNeverReadsThePreviousCloseAsLive(t *testing.T) {
 // other old values.
 func TestRegimeAsOfNamesThePreviousClose(t *testing.T) {
 	now := regimeRTHInstant(t)
-	got := regimecore.GatewayAsOf(now, rpc.RegimeStatusStale, rpc.MarketDataPrevClose, "source")
+	got := gatewayAsOf(now, rpc.RegimeStatusStale, rpc.MarketDataPrevClose, "source")
 	if got == nil || got.Label != "previous close" || got.Freshness != rpc.FreshnessFrozen {
 		t.Fatalf("as-of for a previous close = %+v; want label %q, freshness %q", got, "previous close", rpc.FreshnessFrozen)
 	}

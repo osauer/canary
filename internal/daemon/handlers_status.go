@@ -12,9 +12,11 @@ import (
 
 	"github.com/osauer/canary/v5/internal/breadth/spx"
 	"github.com/osauer/canary/v5/internal/broker"
+	"github.com/osauer/canary/v5/internal/daemon/datahealth"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/markettape"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
+	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -237,7 +239,7 @@ func (s *Server) statusHealthSnapshot() *rpc.HealthResult {
 	}
 	res.GatewayRestart = s.gateway.gatewayRestart.snapshot(observedAt, res)
 	res.Strategies = s.strategyHealth()
-	res.Verdict = authoritativeHealthVerdict(res)
+	res.Verdict = datahealth.Verdict(res)
 	return res
 }
 
@@ -637,7 +639,7 @@ func (s *Server) buildBreadthSPX(req *rpc.Request, allowRefresh bool) (*rpc.Brea
 		}
 		res.AsOf = snap.AsOf
 		res.SessionKey = snap.SessionKey
-		res.Stale = breadthEnvelopeStale(res, time.Now())
+		res.Stale = regimecore.BreadthStale(res, time.Now())
 
 		history := s.breadthLane.breadth.History(historyDays)
 		res.History = make([]rpc.BreadthDailyValue, 0, len(history))

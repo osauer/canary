@@ -434,7 +434,7 @@ func classifyVIXTermBand(ratio *float64) string {
 	}
 }
 
-// ClassifyVolOfVolBand applies vvix_daily_v3: amber is a transition, not a
+// classifyVolOfVolBand applies vvix_daily_v3: amber is a transition, not a
 // zone. VVIX's structural floor sits at 85-90, so the v1 static 90-110 band
 // kept the row amber on 47% of calm days (10y Cboe replay);
 // requiring the level AND a +3% rise over 5 sessions cuts that to 17% while
@@ -447,7 +447,7 @@ func classifyVIXTermBand(ratio *float64) string {
 // early-warning sensitivity on the history replay (13% of days). The yellow
 // rule above is unchanged, and the band stays pending_backtest
 // (internal-docs/design/regime-calibration.md, Part 8).
-func ClassifyVolOfVolBand(vvix, rise5d *float64) string {
+func classifyVolOfVolBand(vvix, rise5d *float64) string {
 	if vvix == nil {
 		return ""
 	}
@@ -491,7 +491,7 @@ func classifyCreditSpreadsBand(r rpc.RegimeCreditSpreads) string {
 	return "green"
 }
 
-// ClassifyFundingStressBand applies funding_cp_tbill_v2: amber is a
+// classifyFundingStressBand applies funding_cp_tbill_v2: amber is a
 // transition, not a zone. The spread's calm level ranged 6-31 bp across rate
 // regimes, so the v1 static 25 bp gate was amber on 26.6% of calm days in an
 // 11-year replay; requiring the level AND a +10 bp rise over the last five CP
@@ -501,9 +501,9 @@ func classifyCreditSpreadsBand(r rpc.RegimeCreditSpreads) string {
 // rise is a data defect and holds amber, matching vvix_daily_v3.
 const fundingRise5Bps = 10.0
 
-// ClassifyFundingStressBand bands the commercial paper spread over bills by
+// classifyFundingStressBand bands the commercial paper spread over bills by
 // level and by its rise over five publications. No spread, no band.
-func ClassifyFundingStressBand(spreadBps, rise5Bps *float64) string {
+func classifyFundingStressBand(spreadBps, rise5Bps *float64) string {
 	if spreadBps == nil {
 		return ""
 	}
@@ -641,9 +641,9 @@ func NYDateNow() time.Time {
 	return now.In(marketcal.NewYork())
 }
 
-// USEquityRTHOpen reports whether the regular US cash-equity session is open
+// usEquityRTHOpen reports whether the regular US cash-equity session is open
 // at the given instant.
-func USEquityRTHOpen(now time.Time) bool {
+func usEquityRTHOpen(now time.Time) bool {
 	s, err := marketcal.New().SessionAt(marketcal.MarketUSEquity, now)
 	return err == nil && s.IsOpen
 }

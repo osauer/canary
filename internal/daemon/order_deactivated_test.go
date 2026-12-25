@@ -50,7 +50,7 @@ func TestDeactivatedOrdersStayVisibleWithoutProtectionOrWriteEligibility(t *test
 	if protectionCoverageOrderCounts(stale, rpc.PositionView{Quantity: 10}) {
 		t.Fatal("explicit deactivation lost to an older working status")
 	}
-	projected := protectionOrderViewFromSnapshot(stale, ibkrlib.OrderLifecycleEvent{Deactivated: new(true)}, now)
+	projected := orderbook.ViewWithBrokerOrder(stale, ibkrlib.OrderLifecycleEvent{Deactivated: new(true)}, now)
 	if projected.LifecycleStatus != rpc.OrderLifecycleDeactivated {
 		t.Fatal("snapshot flag without status did not deactivate protection")
 	}

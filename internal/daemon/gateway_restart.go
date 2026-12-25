@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/datahealth"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -166,7 +167,7 @@ func (m *gatewayRestartMonitor) snapshot(now time.Time, h *rpc.HealthResult) *rp
 	} else if !m.outageAt.IsZero() && m.recoveredAt.IsZero() {
 		// A live socket or 1102 does not prove data recovery. Reuse the
 		// existing authoritative verdict; the annotation never alters it.
-		if authoritativeHealthVerdict(h).State == "READY" {
+		if datahealth.Verdict(h).State == "READY" {
 			m.recoveredAt = now
 			r.State = "recovered"
 			r.Reason = "API and existing data-health checks have recovered"

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/accountday"
+	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -77,7 +78,7 @@ func lastCompletedUSEquitySessionDate(now time.Time) (string, bool) {
 		!sess.Close.IsZero() && !now.Before(sess.Close) {
 		return sess.Date, true
 	}
-	dates := regimePrevSessionDates(now, 1)
+	dates := regimecore.PrevSessionDates(now, 1)
 	if len(dates) == 0 {
 		return "", false
 	}

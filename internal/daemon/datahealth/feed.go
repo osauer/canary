@@ -1,10 +1,12 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package datahealth
 
 import (
+	"context"
 	"errors"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -14,18 +16,82 @@ import (
 	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
+func readFailure(err error, now time.Time) *rpc.SourceFailure {
+	if err == nil {
+		return nil
+	}
+	code := ""
+	var absent *ibkr.MarketDataAbsenceError
+	var missing *ibkr.ContractResolutionMissError
+	var historical *ibkr.HistoricalRequestError
+	switch {
+	case errors.As(err, &absent):
+		code = rpc.SourceFailureNotEntitled
+		if absent.Code == 200 {
+			code = rpc.SourceFailureContractUnavailable
+		}
+	case errors.As(err, &missing), errors.Is(err, ibkr.ErrContractNoDefinition), errors.Is(err, ibkr.ErrSymbolInactive):
+		code = rpc.SourceFailureContractUnavailable
+	case errors.Is(err, ibkr.ErrIBKRUnavailable):
+		code = rpc.SourceFailureGatewayUnavailable
+	case errors.Is(err, ibkr.ErrContractDetailsTimeout), errors.Is(err, ibkr.ErrHistoricalServiceStalled):
+		code = rpc.SourceFailureTimeout
+	case errors.Is(err, context.DeadlineExceeded):
+		code = rpc.SourceFailureTimeout
+	case errors.As(err, &historical):
+		code = historical.Category
+	}
+	if code == "" {
+		return nil
+	}
+	return &rpc.SourceFailure{Code: code, Stage: "quote_request", FailedAt: now, Retryable: true}
+}
+
+func QuoteRow(q *rpc.Quote, err error, now time.Time) rpc.DataSourceHealth {
+	row := feedRow(QuoteSource)
+	row.CheckedAt, row.ValidUntil = now, now.Add(FeedValidity)
+	row.Delivery = "producer_observation"
+	row.Failure = readFailure(err, now)
+	if q == nil || q.Price == nil || *q.Price <= 0 || math.IsNaN(*q.Price) || math.IsInf(*q.Price, 0) {
+		if row.Failure == nil {
+			row.Failure = &rpc.SourceFailure{Code: rpc.SourceFailureNoData, Stage: "quote_observation", FailedAt: now}
+		}
+		row.State = "unavailable"
+		return row
+	}
+	row.DataType = q.FeedType
+	if row.DataType == "" {
+		row.DataType = q.DataType
+	}
+	if row.DataType == "" {
+		row.DataType = rpc.MarketDataUnknown
+	}
+	// A service observation has no individual instrument's price clock.
+	row.ReceivedAt = q.ReceivedAt
+	if row.ReceivedAt.IsZero() {
+		row.ValidUntil = now
+	} else {
+		row.ValidUntil = row.ReceivedAt.Add(FeedValidity)
+	}
+	row.State = "current"
+	if row.DataType != rpc.MarketDataLive {
+		row.State = "limited"
+	}
+	return row
+}
+
 const (
-	quoteSourceID   = "ibkr:quotes"
-	historySourceID = "ibkr:history"
+	QuoteSource   = "ibkr:quotes"
+	HistorySource = "ibkr:history"
 )
 
-func instrumentHealthID(id string) bool {
+func isInstrument(id string) bool {
 	return strings.HasPrefix(id, "quote:") || strings.HasPrefix(id, "history:")
 }
 
-func feedSource(id string) rpc.DataSourceHealth {
+func feedRow(id string) rpc.DataSourceHealth {
 	name, kind, affects := "IBKR quote feed", "market_feed", "Market quotes"
-	if id == historySourceID {
+	if id == HistorySource {
 		name, kind, affects = "IBKR historical data", "history", "Price history"
 	}
 	row := rpc.UnknownDataSource(id, name, "IBKR", kind, affects)
@@ -37,11 +103,13 @@ func feedSource(id string) rpc.DataSourceHealth {
 // The health ledger is keyed only by source and bounded observation category.
 // Inactive contracts and absent instrument data belong to instrument evidence;
 // they cannot create, degrade, or schedule a data-source health record.
-func (s *Server) recordFeedHealth(row rpc.DataSourceHealth, session broker.Session, binding broker.SessionBinding) {
-	if row.ID != quoteSourceID && row.ID != historySourceID {
+//
+// farmOutage reports, read live, whether a historical-data farm is down.
+func (state *Ledger) RecordFeed(row rpc.DataSourceHealth, session broker.Session, binding broker.SessionBinding, clock func() time.Time, farmOutage func() bool) {
+	if row.ID != QuoteSource && row.ID != HistorySource {
 		return
 	}
-	if !s.orderNow().Before(row.ValidUntil) {
+	if !clock().Before(row.ValidUntil) {
 		return
 	}
 	if row.Access != nil && row.Access.Code == 200 {
@@ -63,7 +131,7 @@ func (s *Server) recordFeedHealth(row rpc.DataSourceHealth, session broker.Sessi
 		if row.Failure.Stage == feedFailureStageServiceStalled {
 			key = "failure:stalled"
 		}
-	} else if row.ID == quoteSourceID {
+	} else if row.ID == QuoteSource {
 		switch row.DataType {
 		case rpc.MarketDataLive, rpc.MarketDataDelayed, rpc.MarketDataFrozen, rpc.MarketDataDelayedFrozen, rpc.MarketDataPrevClose, rpc.MarketDataUnknown:
 		default:
@@ -76,40 +144,41 @@ func (s *Server) recordFeedHealth(row rpc.DataSourceHealth, session broker.Sessi
 	if row.Access != nil {
 		key += ":restricted"
 	}
-	s.marketCaches.dataHealth.mu.Lock()
-	if s.marketCaches.dataHealth.feedObservations == nil {
-		s.marketCaches.dataHealth.feedObservations = map[string]map[string]dataHealthObservation{}
+	state.mu.Lock()
+	if state.feedObservations == nil {
+		state.feedObservations = map[string]map[string]observation{}
 	}
-	if s.marketCaches.dataHealth.feedObservations[row.ID] == nil {
-		s.marketCaches.dataHealth.feedObservations[row.ID] = map[string]dataHealthObservation{}
+	if state.feedObservations[row.ID] == nil {
+		state.feedObservations[row.ID] = map[string]observation{}
 	}
-	observations := s.marketCaches.dataHealth.feedObservations[row.ID]
-	if row.Failure == nil && row.ID == historySourceID {
+	observations := state.feedObservations[row.ID]
+	if row.Failure == nil && row.ID == HistorySource {
 		delete(observations, "failure:stalled")
 	}
 	// A success in one feed segment cannot clear a different segment's
 	// restriction or failure. Each source-level category has its own expiry.
 	if !observations[key].row.CheckedAt.After(row.CheckedAt) {
-		observations[key] = dataHealthObservation{row: row, session: session, binding: binding, broker: session != nil}
+		observations[key] = observation{row: row, session: session, binding: binding, broker: session != nil}
 	}
-	s.marketCaches.dataHealth.mu.Unlock()
+	state.mu.Unlock()
 	// Persist only the source assessment, not the request or its contract.
-	s.recordDataHealth(s.feedDataHealth(row.ID, s.orderNow()), session, binding, session != nil)
+	state.record(state.Feed(row.ID, clock(), farmOutage), session, binding, session != nil, clock())
 }
 
-func (s *Server) feedDataHealth(id string, now time.Time) rpc.DataSourceHealth {
-	s.marketCaches.dataHealth.mu.Lock()
-	var observations []dataHealthObservation
-	for _, observation := range s.marketCaches.dataHealth.feedObservations[id] {
+// Feed rolls the source's current observations up into its one row.
+func (state *Ledger) Feed(id string, now time.Time, farmOutage func() bool) rpc.DataSourceHealth {
+	state.mu.Lock()
+	var observations []observation
+	for _, observation := range state.feedObservations[id] {
 		observations = append(observations, observation)
 	}
-	previous := s.marketCaches.dataHealth.observations[id].row
-	s.marketCaches.dataHealth.mu.Unlock()
-	row := feedSource(id)
+	previous := state.observations[id].row
+	state.mu.Unlock()
+	row := feedRow(id)
 	row.FirstObserved, row.LastSuccess, row.History = previous.FirstObserved, previous.LastSuccess, slices.Clone(previous.History)
 	row.HistoryTruncated = previous.HistoryTruncated
 	var truncated bool
-	row.History, truncated = retainDataHealthHistory(row.History, now)
+	row.History, truncated = retainHistory(row.History, now)
 	row.HistoryTruncated = row.HistoryTruncated || truncated
 	row.Availability = "unknown"
 	var modes []string
@@ -117,7 +186,7 @@ func (s *Server) feedDataHealth(id string, now time.Time) rpc.DataSourceHealth {
 	var lastSuccess, lastFailure time.Time
 	// A broken history farm makes its timeouts the service's. It is read
 	// live, once per roll-up.
-	farmOutage := id == historySourceID && s.historicalBarFarmOutage()
+	farmDown := id == HistorySource && farmOutage()
 	for _, observation := range observations {
 		o := observation.row
 		if !now.Before(o.ValidUntil) || observation.broker && (!observation.session.Current(observation.binding) || observation.session.Health().BackendDown) {
@@ -141,7 +210,7 @@ func (s *Server) feedDataHealth(id string, now time.Time) rpc.DataSourceHealth {
 		} else {
 			failed = true
 			serviceFailed = serviceFailed || feedFailureIsServiceWide(o.Failure) ||
-				farmOutage && o.Failure.Code == rpc.SourceFailureTimeout
+				farmDown && o.Failure.Code == rpc.SourceFailureTimeout
 			if at := o.Failure.FailedAt; at.IsZero() {
 				lastFailure = maxTime(lastFailure, o.CheckedAt)
 			} else {
@@ -168,7 +237,7 @@ func (s *Server) feedDataHealth(id string, now time.Time) rpc.DataSourceHealth {
 	// observation window around the failure, dated by when Canary checked:
 	// a shut market's tick clocks are old, and dating by them would make one
 	// failing line flap the row.
-	instrumentFailed := failed && success && !serviceFailed && !lastSuccess.Before(lastFailure.Add(-quoteHealthObservationValidity))
+	instrumentFailed := failed && success && !serviceFailed && !lastSuccess.Before(lastFailure.Add(-FeedValidity))
 	if failed && !instrumentFailed {
 		row.State, row.Receiving = "unavailable", "Service request failed"
 		row.Availability = "unavailable"
@@ -223,19 +292,19 @@ func (s *Server) feedDataHealth(id string, now time.Time) rpc.DataSourceHealth {
 
 // Record the acquisition service result, never a selected chart window's
 // completeness. A short listing history is not a provider outage.
-func (s *Server) observeHistorySource(received bool, err error, session broker.Session, binding broker.SessionBinding) {
+func (state *Ledger) RecordHistoryRead(received bool, err error, session broker.Session, binding broker.SessionBinding, clock func() time.Time, farmOutage func() bool) {
 	if session != nil && !session.Current(binding) {
 		return
 	}
-	row := feedSource(historySourceID)
-	row.CheckedAt = s.orderNow()
+	row := feedRow(HistorySource)
+	row.CheckedAt = clock()
 	row.ValidUntil = row.CheckedAt.Add(30 * time.Minute)
-	row.Failure = quoteHealthFailure(err, row.CheckedAt)
+	row.Failure = readFailure(err, row.CheckedAt)
 	if !received && row.Failure == nil {
 		return
 	}
 	if row.Failure != nil {
-		row.ValidUntil = row.CheckedAt.Add(quoteHealthObservationValidity)
+		row.ValidUntil = row.CheckedAt.Add(FeedValidity)
 		row.Failure.Stage = "history_request"
 		if errors.Is(err, ibkr.ErrHistoricalServiceStalled) {
 			row.Failure.Stage = feedFailureStageServiceStalled
@@ -243,7 +312,7 @@ func (s *Server) observeHistorySource(received bool, err error, session broker.S
 	} else {
 		row.ReceivedAt = row.CheckedAt
 	}
-	s.recordFeedHealth(row, session, binding)
+	state.RecordFeed(row, session, binding, clock, farmOutage)
 }
 
 // feedFailureIsServiceWide reports a failure of the service itself, which

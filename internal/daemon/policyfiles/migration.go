@@ -39,7 +39,7 @@ func previewPolicyFileMigration(k policyFileKind, data []byte, release string) (
 	if k.name == FileConstitution && bytes.Equal(out, data) && len(notes) > 0 {
 		return data, nil, notes, nil
 	}
-	kind := map[string]string{FileRulebook: risk.RulebookPolicyKind, FileProtection: ProtectionKind, FileOpportunity: OpportunityKind, FileConstitution: risk.ConstitutionKind}[k.name]
+	kind := map[string]string{FileRulebook: risk.RulebookPolicyKind, FileProtection: protectionKind, FileOpportunity: OpportunityKind, FileConstitution: risk.ConstitutionKind}[k.name]
 	var envelope struct {
 		Kind string `toml:"kind"`
 	}

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/broker"
+	"github.com/osauer/canary/v5/internal/daemon/datahealth"
 	"github.com/osauer/canary/v5/internal/daemon/marketevents"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -116,7 +117,7 @@ var syntheticBorrowSymbols = []string{"SYNC", "SYNL", "SYNS"}
 
 func eventHealthRow(t *testing.T, s *Server, id string, now time.Time) rpc.DataSourceHealth {
 	t.Helper()
-	row, ok := s.observedDataHealth(id, now)
+	row, ok := s.marketCaches.dataHealth.Observed(id, now)
 	if !ok {
 		t.Fatalf("%s was not recorded", id)
 	}
@@ -160,7 +161,7 @@ func TestBorrowHealthApplicabilityIndependentOfCadence(t *testing.T) {
 			m.retainDNSFailure(t, c)
 			result := c.Snapshot(t.Context(), syntheticBorrowSymbols, nil, nil, func() stateio.BrokerScope { return borrowHealthScope })
 			s := &Server{now: func() time.Time { return now }}
-			s.observeEventHealth(result, nil, broker.SessionBinding{})
+			s.marketCaches.dataHealth.RecordEvents(result, nil, broker.SessionBinding{}, s.orderNow)
 			fee := eventHealthRow(t, s, "events:borrow_fee", now)
 			inventory := eventHealthRow(t, s, "events:borrow_inventory", now)
 
@@ -180,7 +181,9 @@ func TestBorrowHealthApplicabilityIndependentOfCadence(t *testing.T) {
 			if fee.Required != tc.required || inventory.Required != tc.required {
 				t.Fatalf("required fee=%v inventory=%v, want %v (fee state=%s applicability=%q)", fee.Required, inventory.Required, tc.required, fee.State, fee.Applicability)
 			}
-			report, err := finalizeDataHealth([]rpc.DataSourceHealth{fee, inventory}, "current", now, rpc.DataHealthParams{})
+			report, err := s.marketCaches.dataHealth.Report(rpc.DataHealthParams{}, now, func() ([]rpc.DataSourceHealth, string) {
+				return []rpc.DataSourceHealth{fee, inventory}, "current"
+			})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -232,7 +235,7 @@ func TestBorrowApplicabilityBridgesPortfolioStreamGaps(t *testing.T) {
 		now, streamAt = at, received
 		cache.RememberCanonicalScope(symbols, nil, scope)
 		result := cache.Snapshot(t.Context(), symbols, nil, nil, func() stateio.BrokerScope { return scope })
-		s.observeEventHealth(result, nil, broker.SessionBinding{})
+		s.marketCaches.dataHealth.RecordEvents(result, nil, broker.SessionBinding{}, s.orderNow)
 		for _, id := range []string{"events:borrow_fee", "events:borrow_inventory"} {
 			if row := eventHealthRow(t, s, id, now); row.Required != wantRequired {
 				t.Fatalf("%s at +%s: required=%v applicability=%q, want required=%v", id, at.Sub(t0), row.Required, row.Applicability, wantRequired)
@@ -330,7 +333,7 @@ func TestLegacyDiagnosticsLastSuccessNotRestoredWithoutReceipt(t *testing.T) {
 				{"id":"macro:synthetic","first_observed":"2026-09-23T19:05:00Z","last_success":"2026-09-23T20:05:00Z","transitions":[{"at":"2026-09-23T20:05:00Z","state":"current"}]},
 				{"version":2,"id":"events:synthetic_versioned","first_observed":"2026-09-23T19:05:00Z","last_success":"2026-09-23T20:05:00Z","transitions":[{"at":"2026-09-23T20:05:00Z","state":"current"}]}
 			]`
-			if err := stateio.SaveMarketDocument(t.Context(), s.coreStore, "data-health-diagnostics", dataHealthHistoryKind, []byte(legacy)); err != nil {
+			if err := stateio.SaveMarketDocument(t.Context(), s.coreStore, "data-health-diagnostics", "data_health.diagnostics.v1", []byte(legacy)); err != nil {
 				t.Fatal(err)
 			}
 
@@ -342,7 +345,7 @@ func TestLegacyDiagnosticsLastSuccessNotRestoredWithoutReceipt(t *testing.T) {
 			s.loadDataHealthHistory()
 			// Outside the session the producer reports only its retained state.
 			_, health, _ := s.marketCaches.marketEvents.BorrowFees(t.Context())
-			s.observeEventHealth(rpc.MarketEventsResult{AsOf: now, SourceHealth: []rpc.SourceHealth{health}}, nil, broker.SessionBinding{})
+			s.marketCaches.dataHealth.RecordEvents(rpc.MarketEventsResult{AsOf: now, SourceHealth: []rpc.SourceHealth{health}}, nil, broker.SessionBinding{}, s.orderNow)
 
 			if fee := eventHealthRow(t, s, "events:borrow_fee", now); !fee.LastSuccess.Equal(tc.wantBorrow) {
 				t.Fatalf("borrow-fee last_success %s, want %s: a legacy clock outlived its producer receipts", fee.LastSuccess, tc.wantBorrow)
@@ -352,8 +355,8 @@ func TestLegacyDiagnosticsLastSuccessNotRestoredWithoutReceipt(t *testing.T) {
 					t.Fatalf("%s lost its genuine receipt clock: %s", id, row.LastSuccess)
 				}
 			}
-			s.persistDataHealthHistory(t.Context())
-			raw, _, err := stateio.LoadMarketState(s.coreStore, "data-health-diagnostics", dataHealthHistoryKind)
+			s.marketCaches.dataHealth.PersistHistory(t.Context(), s.coreStore, s.orderNow)
+			raw, _, err := stateio.LoadMarketState(s.coreStore, "data-health-diagnostics", "data_health.diagnostics.v1")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -399,7 +402,7 @@ func TestBorrowFeeNotDueWithoutDataHasNoSourceClock(t *testing.T) {
 			if !health.AsOf.IsZero() || health.AgeSeconds != 0 {
 				t.Fatalf("no-data borrow fee claims a source clock: as_of=%s age=%d", health.AsOf, health.AgeSeconds)
 			}
-			row := projectSourceHealth("events:borrow_fee", "borrow fee", "Canary market events", "market_events", health, tc.now)
+			row := datahealth.EventRow("events:borrow_fee", "borrow fee", "Canary market events", "market_events", health, tc.now)
 			if !row.SourceAt.IsZero() || !row.ReceivedAt.IsZero() || row.Failure == nil {
 				t.Fatalf("no-data row: source_at=%s received_at=%s failure=%+v", row.SourceAt, row.ReceivedAt, row.Failure)
 			}
@@ -435,7 +438,7 @@ func TestBorrowFeeIrrelevantScopePreservesProviderFailure(t *testing.T) {
 	if health.Status == rpc.SourceStatusOK || health.LastFailure == nil || !health.AsOf.IsZero() {
 		t.Fatalf("empty portfolio scope fabricated provider recovery: %+v", health)
 	}
-	if row := projectSourceHealth("events:borrow_fee", "borrow fee", "Canary market events", "market_events", health, now); !row.SourceAt.IsZero() || row.Availability != "unavailable" {
+	if row := datahealth.EventRow("events:borrow_fee", "borrow fee", "Canary market events", "market_events", health, now); !row.SourceAt.IsZero() || row.Availability != "unavailable" {
 		t.Fatalf("irrelevant scope row: source_at=%s availability=%q", row.SourceAt, row.Availability)
 	}
 }

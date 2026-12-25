@@ -187,22 +187,3 @@ func TestLendingMarketVerdictWithoutConIDHoldsForTheSession(t *testing.T) {
 		t.Fatalf("a new broker session did not ask again: reads=%d", reads)
 	}
 }
-
-func TestLendingContractVerdictIsTheBrokersAnswerOnly(t *testing.T) {
-	for _, tc := range []struct {
-		err  error
-		want bool
-	}{
-		{fmt.Errorf("chart: %w", ibkrlib.ErrContractNoDefinition), true},
-		{ibkrlib.ErrSymbolInactive, true},
-		{&ibkrlib.HistoricalRequestError{Code: 162, Message: "Historical Market Data Service error message:Unknown contract"}, true},
-		{&ibkrlib.HistoricalRequestError{Code: 162, Message: "Historical Market Data Service error message:HMDS query returned no data"}, false},
-		{&ibkrlib.HistoricalRequestError{Code: 162, Message: "historical data pacing violation"}, false},
-		{context.DeadlineExceeded, false},
-		{nil, false},
-	} {
-		if got := lendingContractVerdict(tc.err); got != tc.want {
-			t.Errorf("lendingContractVerdict(%v) = %t, want %t", tc.err, got, tc.want)
-		}
-	}
-}

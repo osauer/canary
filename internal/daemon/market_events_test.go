@@ -85,12 +85,12 @@ func TestRegimeHeldRedKeepsItsConfirmationLatch(t *testing.T) {
 	ny := marketcal.NewYork()
 	store := newStoredStreaks(t)
 	measured := time.Date(2026, 8, 4, 2, 24, 0, 0, ny)
-	(&Server{}).populateStreaksWithStore(hygSpyRedSnapshot(measured), store)
+	regimecore.ApplyStreaks(hygSpyRedSnapshot(measured), store)
 	store.Latch(regimecore.StreakKeyHYGSPY)
 	if !store.Latched(regimecore.StreakKeyHYGSPY) {
 		t.Fatal("fixture: the red streak did not latch")
 	}
-	policy := (&Server{}).populateStreaksWithStore(hygSpyBlindSnapshot(measured.Add(4*time.Minute)), store)[rpc.RegimeIndicatorHYGSPY]
+	policy := regimecore.ApplyStreaks(hygSpyBlindSnapshot(measured.Add(4*time.Minute)), store)[rpc.RegimeIndicatorHYGSPY]
 	e := policy.Eligibility
 	if !policy.Held || e == nil || e.Eligible || !e.Latched || !slices.Equal(e.Reasons, []string{rpc.RegimeEligibilityInputUnavailable}) {
 		t.Fatalf("held confirmed red: held=%v eligibility=%+v, want not eligible, latched, input_unavailable", policy.Held, e)
@@ -105,7 +105,7 @@ func TestRegimeBandHeldWhenInputsUnavailable(t *testing.T) {
 	store := newStoredStreaks(t)
 	measured := time.Date(2026, 8, 4, 2, 24, 0, 0, ny)
 
-	if p := (&Server{}).populateStreaksWithStore(hygSpyRedSnapshot(measured), store)[rpc.RegimeIndicatorHYGSPY]; p.Band != "red" || p.Held {
+	if p := regimecore.ApplyStreaks(hygSpyRedSnapshot(measured), store)[rpc.RegimeIndicatorHYGSPY]; p.Band != "red" || p.Held {
 		t.Fatalf("live pass: band=%q held=%v, want a computed red", p.Band, p.Held)
 	}
 	latchedBefore := store.Latched(regimecore.StreakKeyHYGSPY)
@@ -115,7 +115,7 @@ func TestRegimeBandHeldWhenInputsUnavailable(t *testing.T) {
 	}
 
 	blind := hygSpyBlindSnapshot(measured.Add(4 * time.Minute))
-	policy := (&Server{}).populateStreaksWithStore(blind, store)[rpc.RegimeIndicatorHYGSPY]
+	policy := regimecore.ApplyStreaks(blind, store)[rpc.RegimeIndicatorHYGSPY]
 
 	if policy.Band != "red" {
 		t.Fatalf("band=%q, want the last measured red held", policy.Band)
@@ -315,7 +315,7 @@ func TestRegimeStreakProjectionSurvivesNotDueFreezeAcrossRestart(t *testing.T) {
 	streaks := projectionRecoverySeedStreakStore(t, store, previous, map[string]regimecore.StreakEntry{regimecore.StreakKeyVIXTerm: prior})
 
 	evaluated := streaks.CloneForRegimeEvaluation()
-	regimecore.AnnotateMetadata(snapshot, (&Server{}).populateStreaksWithStore(snapshot, evaluated))
+	regimecore.AnnotateMetadata(snapshot, regimecore.ApplyStreaks(snapshot, evaluated))
 	snapshot.Fingerprint = rpc.BuildRegimeFingerprint(snapshot)
 	publication := regimecore.SnapshotPublication{Revision: 2, PublishedAt: asOf.UTC(), Fingerprint: snapshot.Fingerprint}
 	plan := regimeProjectionPlan{publication: publication, previous: &previous}

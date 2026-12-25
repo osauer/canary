@@ -85,6 +85,7 @@ say what belongs in a part and what stays in the daemon itself.
 | `corestore` | The store, `daemon.db`: schema, transactions, backup and recovery. |
 | `coreupgrade` | The schema upgrades of `daemon.db`. |
 | `dailybars` | Figures worked out from a contract's daily bars. |
+| `datahealth` | How the data sources are doing: what each last delivered, whether that still holds, and the report and verdict made of it. |
 | `decisioncloses` | The daily closes past decisions are judged on: which are due, read and kept. |
 | `earnings` | Earnings dates, and the evidence for them. |
 | `edgeview` | An Edge analysis as the reply a reader gets. |
@@ -96,7 +97,7 @@ say what belongs in a part and what stays in the daemon itself.
 | `gammazero` | The zero-gamma compute, its schedule and its served results. |
 | `holdings` | Held positions in base currency: the rows and their totals by underlying, asset class and sector. |
 | `ibkrpoll` | Budgeted reads of the connector's market data, and what the gateway's refusals and data-farm notices mean. |
-| `lendingmarket` | One stock's row of market context for the lending screens. |
+| `lendingmarket` | One stock's row of market context for the lending screens, and the exact contract it is about. |
 | `leveling` | The repayment plan for a borrowed currency: which currencies pay, how much each converts and what that saves. |
 | `mandatebook` | How much the held book may lose: the book as the mandate measures it. |
 | `mandatecut` | How much to sell when the book may lose too much. |
@@ -107,12 +108,12 @@ say what belongs in a part and what stays in the daemon itself.
 | `optionchain` | The live option chain a person looks at: the expiries with their volatility, or one expiry's strikes and legs, read under one ceiling of lines. |
 | `orderbook` | The record of orders: the journal of what was ordered and the fold that says what became of it. |
 | `policyedit` | What a change from Desk to the policy files means: the settings in scope, what a draft loosens, the terms the owner signs and the lines the files would hold. |
-| `policyfiles` | The policy files: types, parsing, templates, migration, the effective view and the plausibility check. |
+| `policyfiles` | The policy files: types, parsing, templates, migration, the status they are served with, the effective view and the plausibility check. |
 | `quotes` | What a contract trades at, how far to trust it, and the broker's answers kept while they stay usable. |
 | `reconcile` | The comparison of the statements with the declared ledger and the runtime book. |
-| `regimecore` | Regime scoring and its caches. |
+| `regimecore` | The market regime: its rows as the broker and the public sources give them, their scoring and the caches behind both. |
 | `regimequality` | What is stale or missing in a regime reading, in the words status uses. |
-| `riskcapital` | Capital facts and the drawdown latch. |
+| `riskcapital` | Capital facts, the drawdown latch and the counts the governance reminders rest on. |
 | `rulefacts` | The held book and the account as the trading rulebook measures them. |
 | `ruleresult` | What an evaluated rulebook says of an order draft and of one symbol. |
 | `settingsdoc` | The settings document: the preferences the owner changes while the daemon runs, each stored version of them, and what a patch may say. |

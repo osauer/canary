@@ -114,30 +114,30 @@ func TestNudgeIdentityMigrationKeepsCounterAcrossCosmeticEditAndRestart(t *testi
 	c.PolicyVersion = 5
 	c.Kind = "ibkr.risk_policy"
 	core := openFreshStateStore(t)
-	open := func() *nudgeStateStore {
-		store := &nudgeStateStore{now: time.Now}
-		if err := store.bindCore(t.Context(), core); err != nil {
+	open := func() *riskcapital.NudgeStore {
+		store := riskcapital.NewNudgeStore(time.Now)
+		if err := store.BindCore(t.Context(), core); err != nil {
 			t.Fatal(err)
 		}
 		return store
 	}
 	store := open()
 	old := stateio.OpaqueIdentity("risk-policy", c.FingerprintKey())
-	if err := store.recordShadow(old, "synthetic-latch", true, false, true); err != nil {
+	if err := store.RecordShadow(old, "synthetic-latch", true, false, true); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.migratePolicyIdentity(c); err != nil {
+	if err := store.MigratePolicyIdentity(c); err != nil {
 		t.Fatal(err)
 	}
 	c.Kind = risk.ConstitutionKind
 	c.PolicyVersion = 50
 	c.SchemaVersion = 2
 	reopened := open()
-	if _, count := reopened.shadowObservation(nudgePolicyIdentity(c), "synthetic-latch", true); count != 1 {
+	if _, count := reopened.ShadowObservation(riskcapital.NudgePolicyIdentity(c), "synthetic-latch", true); count != 1 {
 		t.Fatal("cosmetic edit/restart lost shadow observation")
 	}
 	c.Capital.ProtectedFloor = new(123456.0)
-	if _, count := reopened.shadowObservation(nudgePolicyIdentity(c), "synthetic-latch", true); count != 0 {
+	if _, count := reopened.ShadowObservation(riskcapital.NudgePolicyIdentity(c), "synthetic-latch", true); count != 0 {
 		t.Fatal("materially different policy inherited counter")
 	}
 }
@@ -161,7 +161,7 @@ func TestDrawdownRecoveryDoesNotDependOnReminderRevision(t *testing.T) {
 
 func TestLegacyPolicyRevisionReuseRequiresExactScopedEvidence(t *testing.T) {
 	policy := policyfiles.DefaultProtection()
-	status := protectionPolicyStatus(policy, rpc.ProtectionPolicyStatusActive, "file", "", time.Now())
+	status := policyfiles.ProtectionStatus(policy, rpc.ProtectionPolicyStatusActive, "file", "", time.Now())
 	scope := stateio.BrokerScope{Account: "SYNTHETIC", Mode: rpc.AccountModePaper}
 	rows := []rpc.TradeProposal{{Key: "synthetic", Quantity: 1, PositionEffect: "protect"}}
 	rulebook := risk.DefaultRulebookPolicy()
@@ -209,7 +209,7 @@ func TestLegacyPolicyRevisionReuseRequiresExactScopedEvidence(t *testing.T) {
 func TestLegacyOpportunityRevisionSurvivesCosmeticEditButNotChangedEvidence(t *testing.T) {
 	policy := policyfiles.DefaultOpportunity()
 	policy.Kind, policy.SchemaVersion = "ibkr.opportunity_policy", 1
-	status := opportunityPolicyStatus(policy, rpc.OpportunityPolicyStatusActive, "file", "", time.Now())
+	status := policyfiles.OpportunityStatus(policy, rpc.OpportunityPolicyStatusActive, "file", "", time.Now())
 	scope := stateio.BrokerScope{Account: "SYNTHETIC", Mode: rpc.AccountModePaper}
 	rows := []rpc.Opportunity{{Key: "synthetic", Quantity: 1, PositionEffect: rpc.ExercisePositionEffectReduce, ExpectedGain: 30}}
 	sources := rpc.OpportunitySourceFingerprints{Positions: &rpc.Fingerprint{Version: "synthetic", Key: "unchanged book"}}
@@ -229,7 +229,7 @@ func TestLegacyOpportunityRevisionSurvivesCosmeticEditButNotChangedEvidence(t *t
 		t.Fatal(err)
 	}
 	policy.Kind, policy.SchemaVersion, policy.PolicyVersion, policy.Profile = policyfiles.OpportunityKind, 2, 50, "display label"
-	status = opportunityPolicyStatus(policy, rpc.OpportunityPolicyStatusActive, "file", "", time.Now())
+	status = policyfiles.OpportunityStatus(policy, rpc.OpportunityPolicyStatusActive, "file", "", time.Now())
 	if got, _ := opportunityPolicyRevision(restored, status, sources, scope, rows); got != legacy {
 		t.Fatal("cosmetic edit or restart invalidated the opportunity")
 	}

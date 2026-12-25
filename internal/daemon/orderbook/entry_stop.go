@@ -128,7 +128,7 @@ func stockEntrySetState(parent, child *rpc.OrderView, proof stockEntryProof) {
 		child.EntryState = "activation_pending"
 		if proof.childWorkingAt > proof.parentFilledAt && child.Open && (child.LifecycleStatus == rpc.OrderLifecycleSubmitted || child.LifecycleStatus == rpc.OrderLifecyclePreSubmitted || child.LifecycleStatus == rpc.OrderLifecyclePartiallyFilled) && (child.Deactivated == nil || !*child.Deactivated) {
 			child.EntryState = "active"
-			child.ModifyEligible = OrderViewModifyEligible(*child)
+			child.ModifyEligible = orderViewModifyEligible(*child)
 		}
 		if !child.Open {
 			child.EntryState = "terminal"

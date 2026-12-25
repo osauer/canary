@@ -276,7 +276,7 @@ func (s *Server) simulatedRegimeStageOr(state rulesRegimeStageState) rulesRegime
 // simulatedRegimeSources are the regime's public inputs for a simulated or
 // test daemon: a steady, current daily series for every official series and
 // for Cboe's VVIX and VIX3M closes, so nothing reaches the network.
-func simulatedRegimeSources() regimeSources {
+func simulatedRegimeSources() regimecore.Sources {
 	series := func(level float64) []regimecore.SeriesPoint {
 		var points []regimecore.SeriesPoint
 		day := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -1)
@@ -290,18 +290,18 @@ func simulatedRegimeSources() regimeSources {
 		return points
 	}
 	levels := map[string]float64{
-		fredSeriesHYOAS: 3.1, fredSeriesIGOAS: 0.95, regimecore.FREDSeriesCP3M: 4.32, regimecore.FREDSeriesTBill3M: 4.18,
+		regimecore.FREDSeriesHYOAS: 3.1, regimecore.FREDSeriesIGOAS: 0.95, regimecore.FREDSeriesCP3M: 4.32, regimecore.FREDSeriesTBill3M: 4.18,
 	}
-	return regimeSources{
-		official: func(_ context.Context, id string) ([]regimecore.SeriesPoint, error) {
+	return regimecore.Sources{
+		Official: func(_ context.Context, id string) ([]regimecore.SeriesPoint, error) {
 			level, ok := levels[id]
 			if !ok {
 				return nil, errors.New("simulated regime sources: no series " + id)
 			}
 			return series(level), nil
 		},
-		vvix:  func(context.Context) ([]regimecore.SeriesPoint, error) { return series(88), nil },
-		vix3m: func(context.Context) ([]regimecore.SeriesPoint, error) { return series(19.4), nil },
+		VVIX:  func(context.Context) ([]regimecore.SeriesPoint, error) { return series(88), nil },
+		VIX3M: func(context.Context) ([]regimecore.SeriesPoint, error) { return series(19.4), nil },
 	}
 }
 
@@ -309,7 +309,7 @@ func simulatedRegimeSources() regimeSources {
 // curves (credit OAS, CP vs T-bill funding spread, VVIX, and VIX3M contango)
 // for the turnkey demo mode so Regime readings show real slopes, percentiles,
 // and spreads instead of constant numbers while keeping network calls disabled.
-func simulatedShowcaseRegimeSources() regimeSources {
+func simulatedShowcaseRegimeSources() regimecore.Sources {
 	wave := func(latest, drift, amp float64) []regimecore.SeriesPoint {
 		var points []regimecore.SeriesPoint
 		day := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -1)
@@ -326,20 +326,20 @@ func simulatedShowcaseRegimeSources() regimeSources {
 		return points
 	}
 	specs := map[string]struct{ latest, drift, amp float64 }{
-		fredSeriesHYOAS:              {3.18, 0.25, 0.35},
-		fredSeriesIGOAS:              {0.96, 0.08, 0.11},
+		regimecore.FREDSeriesHYOAS:   {3.18, 0.25, 0.35},
+		regimecore.FREDSeriesIGOAS:   {0.96, 0.08, 0.11},
 		regimecore.FREDSeriesCP3M:    {4.44, -0.06, 0.08},
 		regimecore.FREDSeriesTBill3M: {4.21, -0.04, 0.05},
 	}
-	return regimeSources{
-		official: func(_ context.Context, id string) ([]regimecore.SeriesPoint, error) {
+	return regimecore.Sources{
+		Official: func(_ context.Context, id string) ([]regimecore.SeriesPoint, error) {
 			spec, ok := specs[id]
 			if !ok {
 				return nil, errors.New("simulated showcase regime sources: no series " + id)
 			}
 			return wave(spec.latest, spec.drift, spec.amp), nil
 		},
-		vvix:  func(context.Context) ([]regimecore.SeriesPoint, error) { return wave(91.4, -2.5, 7.5), nil },
-		vix3m: func(context.Context) ([]regimecore.SeriesPoint, error) { return wave(20.1, -0.6, 1.4), nil },
+		VVIX:  func(context.Context) ([]regimecore.SeriesPoint, error) { return wave(91.4, -2.5, 7.5), nil },
+		VIX3M: func(context.Context) ([]regimecore.SeriesPoint, error) { return wave(20.1, -0.6, 1.4), nil },
 	}
 }

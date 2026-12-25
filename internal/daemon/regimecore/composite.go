@@ -575,7 +575,7 @@ func BandForVolOfVol(r rpc.RegimeVolOfVol) string {
 	if r.Status != rpc.RegimeStatusOK && r.Status != rpc.RegimeStatusStale {
 		return ""
 	}
-	return ClassifyVolOfVolBand(r.Last, r.Change5D)
+	return classifyVolOfVolBand(r.Last, r.Change5D)
 }
 
 // BandForHYGSPY classifies the HYG vs SPY row on settled closes
@@ -604,7 +604,7 @@ func BandForFundingStress(r rpc.RegimeFundingStress) string {
 	if r.Status != rpc.RegimeStatusOK && r.Status != rpc.RegimeStatusStale {
 		return ""
 	}
-	return ClassifyFundingStressBand(r.SpreadBps, r.Change5Bps)
+	return classifyFundingStressBand(r.SpreadBps, r.Change5Bps)
 }
 
 // BandForUSDJPY classifies the USD/JPY row. Unranked on

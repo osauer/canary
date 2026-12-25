@@ -110,7 +110,7 @@ func (s *Server) stopServerContextAndWait() {
 	}
 	s.storage.macroLoopWG.Wait()
 	s.marketCaches.marketLoopWG.Wait()
-	s.marketCaches.dataHealth.loopWG.Wait()
+	s.marketCaches.dataHealthLoopWG.Wait()
 	s.regime.regimeRefreshLoopWG.Wait()
 	s.rules.rulebookRefreshLoopWG.Wait()
 	s.alerts.alertShadowLoopWG.Wait()

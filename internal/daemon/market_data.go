@@ -218,7 +218,7 @@ func (s *Server) fetchMarketHistoryDays(ctx context.Context, p rpc.MarketHistory
 			// gateway incident, which logGatewayDependency joins.
 			return broker.BarSeries{}, s.brokerUnavailable("broker session changed during history read")
 		}
-		s.observeHistorySource(len(series.Bars) > 0, err, a, binding)
+		s.marketCaches.dataHealth.RecordHistoryRead(len(series.Bars) > 0, err, a, binding, s.orderNow, s.historicalBarFarmOutage)
 		return series, err
 	})
 }

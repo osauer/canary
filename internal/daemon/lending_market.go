@@ -6,10 +6,8 @@ package daemon
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -328,7 +326,7 @@ func (s *Server) refreshLendingMarketOnce(ctx context.Context, read lendingMarke
 				current.retry = verdictUntil
 			}
 			if current.row.Price == nil {
-				current.row = lendingContractUnknown(current.contract, now, current.retry)
+				current.row = lendingmarket.UnknownContractRow(current.contract, now, current.retry)
 			}
 			cache.entries[symbol] = current
 		}
@@ -342,10 +340,10 @@ func (s *Server) refreshLendingMarketOnce(ctx context.Context, read lendingMarke
 	row, daily, historyErr := read(readCtx, selected)
 	cancel()
 	var verdict *charthistory.Refusal
-	if lendingContractVerdict(historyErr) {
+	if lendingmarket.ContractUnknown(historyErr) {
 		verdict = new(s.charts().NewRefusal(s.now().UTC()))
 		if row.Price == nil {
-			row = lendingContractUnknown(selected.contract, verdict.At, verdict.At.Add(charthistory.RefusalFloor))
+			row = lendingmarket.UnknownContractRow(selected.contract, verdict.At, verdict.At.Add(charthistory.RefusalFloor))
 		}
 	}
 	cache.mu.Lock()
@@ -381,51 +379,6 @@ func (s *Server) refreshLendingMarketOnce(ctx context.Context, read lendingMarke
 	}
 }
 
-// lendingContractVerdict reports the broker's answer that it does not know a
-// contract, which holds for the broker session: no security definition or an
-// inactive symbol for the exact conID, or the historical service's "Unknown
-// contract" (code 162) for one that did resolve.
-func lendingContractVerdict(err error) bool {
-	if charthistory.IsRefusal(err) {
-		return true
-	}
-	hErr, ok := errors.AsType[*ibkrlib.HistoricalRequestError](err)
-	return ok && hErr.Code == 162 && strings.Contains(strings.ToUpper(hErr.Message), "UNKNOWN CONTRACT")
-}
-
-func lendingContractUnknown(c rpc.ContractParams, now, until time.Time) rpc.LendingMarketRow {
-	return rpc.LendingMarketRow{Symbol: c.Symbol, Contract: c, Status: "unavailable", CheckedAt: now, ValidUntil: until, Detail: "IBKR does not recognise this contract."}
-}
-
-type lendingIdentityResolver interface {
-	CaptureSession() (ibkrlib.ConnectorSessionBinding, bool)
-	SessionCurrent(ibkrlib.ConnectorSessionBinding) bool
-	ResolveOrderContractForSession(context.Context, ibkrlib.ConnectorSessionBinding, ibkrlib.Contract, time.Duration) (ibkrlib.ResolvedOrderContract, error)
-}
-
-func resolveLendingMarketIdentity(ctx context.Context, source rpc.ContractParams, c lendingIdentityResolver) (rpc.ContractParams, error) {
-	if c == nil {
-		return source, errors.New("gateway unavailable")
-	}
-	binding, ok := c.CaptureSession()
-	if !ok {
-		return source, errors.New("gateway unavailable")
-	}
-	resolved, err := c.ResolveOrderContractForSession(ctx, binding, ibkrlib.Contract{Symbol: source.Symbol, SecType: "STK", Exchange: "SMART", Currency: "USD"}, 4*time.Second)
-	if err != nil {
-		return source, err
-	}
-	r := resolved.Contract
-	if !c.SessionCurrent(binding) || r.ConID <= 0 || r.Symbol != source.Symbol || r.SecType != "STK" || r.Currency != "USD" {
-		return source, errors.New("exact stock identity unavailable")
-	}
-	out := rpc.ContractParams{Symbol: r.Symbol, ConID: r.ConID, SecType: r.SecType, Currency: r.Currency, Exchange: r.Exchange, PrimaryExch: r.PrimaryExch, LocalSymbol: r.LocalSymbol, TradingClass: r.TradingClass}
-	if !charthistory.USCalendar(out) {
-		return source, errors.New("unsupported stock calendar")
-	}
-	return out, nil
-}
-
 // readLendingMarketContext also returns the history read's error, so the
 // worker can tell a broker verdict on the contract from a transient failure.
 func (s *Server) readLendingMarketContext(ctx context.Context, e lendingMarketEntry) (rpc.LendingMarketRow, rpc.LendingMarketRow, error) {
@@ -434,11 +387,11 @@ func (s *Server) readLendingMarketContext(ctx context.Context, e lendingMarketEn
 	if c.ConID <= 0 {
 		connector := s.gatewayConnector()
 		if connector == nil {
-			return lendingIdentityUnavailable(c, now), rpc.LendingMarketRow{}, nil
+			return lendingmarket.UnresolvedRow(c, now), rpc.LendingMarketRow{}, nil
 		}
-		resolved, err := resolveLendingMarketIdentity(ctx, c, connector)
+		resolved, err := lendingmarket.ResolveIdentity(ctx, c, connector)
 		if err != nil {
-			return lendingIdentityUnavailable(c, s.now().UTC()), rpc.LendingMarketRow{}, nil
+			return lendingmarket.UnresolvedRow(c, s.now().UTC()), rpc.LendingMarketRow{}, nil
 		}
 		c = resolved
 	}
@@ -463,7 +416,7 @@ func (s *Server) readLendingMarketContext(ctx context.Context, e lendingMarketEn
 	daily.ValidUntil = daily.CheckedAt.Add(lendingmarket.Lifetime)
 	row := daily
 	// A contract the broker just disowned is not quoted either.
-	if ctx.Err() == nil && now.Before(e.quoteUntil) && !lendingContractVerdict(historyErr) {
+	if ctx.Err() == nil && now.Before(e.quoteUntil) && !lendingmarket.ContractUnknown(historyErr) {
 		raw, _ := json.Marshal(rpc.QuoteSnapshotParams{Contract: c, TimeoutMs: 1500})
 		q, _ := s.handleQuoteSnapshot(ctx, &rpc.Request{Params: raw})
 		row = lendingmarket.OverlayQuote(daily, c, q, s.now().UTC())
@@ -472,10 +425,6 @@ func (s *Server) readLendingMarketContext(ctx context.Context, e lendingMarketEn
 		}
 	}
 	return row, daily, historyErr
-}
-
-func lendingIdentityUnavailable(c rpc.ContractParams, now time.Time) rpc.LendingMarketRow {
-	return rpc.LendingMarketRow{Symbol: c.Symbol, Contract: c, Status: "unavailable", CheckedAt: now, ValidUntil: now.Add(lendingmarket.Lifetime), Detail: "Exact USD stock identity could not be resolved."}
 }
 
 // lendingReadsHistory reports whether reading the entry now asks the broker's

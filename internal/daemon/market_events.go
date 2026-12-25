@@ -75,7 +75,7 @@ func (s *Server) marketEventsForSymbols(ctx context.Context, symbols []string) r
 	}
 	result := s.marketCaches.marketEvents.Snapshot(ctx, symbols, hold, connector, s.currentBrokerStateScope)
 	if canonical {
-		s.observeEventHealth(result, sessionOf(a), binding)
+		s.marketCaches.dataHealth.RecordEvents(result, sessionOf(a), binding, s.orderNow)
 	}
 	return result
 }

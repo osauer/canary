@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package regimecore
 
 import (
 	"context"
@@ -10,10 +10,65 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/regimecore"
+	"github.com/osauer/canary/v5/internal/regimerows"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
+
+// A HYG price at the bottom of its trailing year is said in the credit row,
+// and the row's band is the one the 50-day rule gives either way. Synthetic
+// closes only.
+func TestHYGAtItsYearLowIsSaidWithoutChangingTheBand(t *testing.T) {
+	ny, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 8, 11, 3, 0, 0, 0, ny) // off-RTH: the latest daily close bands
+	read := func(last float64) rpc.RegimeHYGSPYDivergence {
+		bars := make([]ibkrlib.HistoricalBar, 0, 360)
+		for i := range 360 {
+			d := now.AddDate(0, 0, i-360)
+			bars = append(bars, ibkrlib.HistoricalBar{Date: d.Format("2006-01-02"), Time: d, Close: 80 - float64(i)/100, High: 81})
+		}
+		bars[len(bars)-1].Close = last
+		var warns []string
+		deps := hygSpotMissDeps(now, &warns)
+		deps.history = func(context.Context, string, int) ([]ibkrlib.HistoricalBar, error) { return bars, nil }
+		return readHYGSPY(context.Background(), deps)
+	}
+	low := read(75)
+	if low.HYGRange52W == nil || low.HYGRange52W.Pos != 0 || !low.HYGAt52WLow {
+		t.Fatalf("HYG at the year's lowest close: range %+v, at low %v", low.HYGRange52W, low.HYGAt52WLow)
+	}
+	if row := regimerows.HYGSPY(now, low); !strings.Contains(row.Value, "at 52w low") {
+		t.Errorf("credit row does not say HYG is at its 52-week low: %q", row.Value)
+	}
+	above := read(79)
+	if above.HYGAt52WLow || above.HYGRange52W == nil || above.HYGRange52W.Pos == 0 {
+		t.Fatalf("HYG above its low read as at the low: %+v", above.HYGRange52W)
+	}
+	if row := regimerows.HYGSPY(now, above); strings.Contains(row.Value, "at 52w low") {
+		t.Errorf("credit row claims a 52-week low: %q", row.Value)
+	}
+	unflagged := low
+	unflagged.HYGAt52WLow = false
+	if got, want := regimerows.HYGSPY(now, low).Band, regimerows.HYGSPY(now, unflagged).Band; got != want {
+		t.Errorf("the 52-week low changed the band: %v, want %v", got, want)
+	}
+	monitor := func(r rpc.RegimeHYGSPYDivergence) string {
+		m := rpc.CompactRegimeMonitor(&rpc.RegimeSnapshotResult{HYGSPYDivergence: r})
+		for _, row := range m.Indicators {
+			if row.Name == "HYG/SPY" {
+				return row.Reading
+			}
+		}
+		t.Fatal("no HYG/SPY monitor row")
+		return ""
+	}
+	if !strings.Contains(monitor(low), "at 52w low") || strings.Contains(monitor(above), "at 52w low") {
+		t.Errorf("monitor reading: at low %q, above %q", monitor(low), monitor(above))
+	}
+}
 
 // The credit row states the 50-day average it is judged against: its
 // level, HYG's distance from it and since which close HYG has been on that
@@ -29,7 +84,7 @@ func TestHYGRowStatesItsAverageAndSinceWhen(t *testing.T) {
 		var warns []string
 		deps := hygSpotMissDeps(now, &warns)
 		deps.history = func(context.Context, string, int) ([]ibkrlib.HistoricalBar, error) { return bars, nil }
-		return fetchRegimeHYGSPY(context.Background(), deps)
+		return readHYGSPY(context.Background(), deps)
 	}
 	series := func(n, below int) []ibkrlib.HistoricalBar {
 		bars := make([]ibkrlib.HistoricalBar, 0, n)
@@ -119,7 +174,7 @@ func TestHYGUnsettledBarNeverMovesTheAverage(t *testing.T) {
 	var warns []string
 	deps := hygSpotMissDeps(inSession, &warns)
 	deps.history = func(context.Context, string, int) ([]ibkrlib.HistoricalBar, error) { return bars, nil }
-	r := fetchRegimeHYGSPY(context.Background(), deps)
+	r := readHYGSPY(context.Background(), deps)
 	if r.HYG50DMA == nil || *r.HYG50DMA != 40 || r.HYGClose == nil || *r.HYGClose != 40 || r.CloseSession != "2026-08-10" {
 		t.Fatalf("average %v, close %v of %q; want 40 and 40 of 2026-08-10", r.HYG50DMA, r.HYGClose, r.CloseSession)
 	}
@@ -128,10 +183,10 @@ func TestHYGUnsettledBarNeverMovesTheAverage(t *testing.T) {
 	}
 
 	evening := time.Date(2026, 8, 11, 20, 0, 0, 0, ny) // the session has settled
-	if kept := settledBarsAt(bars, inSession, evening); regimecore.HistoryBarSessionDate(kept[len(kept)-1]) != "2026-08-10" {
+	if kept := settledBarsAt(bars, inSession, evening); HistoryBarSessionDate(kept[len(kept)-1]) != "2026-08-10" {
 		t.Errorf("a copy fetched mid-session kept its partial bar after the close")
 	}
-	if kept := settledBarsAt(bars, evening, evening); regimecore.HistoryBarSessionDate(kept[len(kept)-1]) != "2026-08-11" {
+	if kept := settledBarsAt(bars, evening, evening); HistoryBarSessionDate(kept[len(kept)-1]) != "2026-08-11" {
 		t.Errorf("a copy fetched after the settle lost the settled bar")
 	}
 
@@ -139,7 +194,7 @@ func TestHYGUnsettledBarNeverMovesTheAverage(t *testing.T) {
 	// judged as current on an older close.
 	old := bars[:len(bars)-3] // ends 2026-08-08, a Saturday: the last bar is Friday 7 Aug's
 	deps.history = func(context.Context, string, int) ([]ibkrlib.HistoricalBar, error) { return old, nil }
-	stale := fetchRegimeHYGSPY(context.Background(), deps)
+	stale := readHYGSPY(context.Background(), deps)
 	if stale.Status != rpc.RegimeStatusStale || !slices.Contains(stale.FieldsMissing, "hyg_history_stale") {
 		t.Errorf("a series ending before the last session: status %q, missing %v; want stale with hyg_history_stale", stale.Status, stale.FieldsMissing)
 	}
@@ -156,14 +211,14 @@ func TestHYGBandEntersAndLeavesOnClosesOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	streaks := regimecore.NewStreakStore().CloneForRegimeEvaluation()
+	streaks := NewStreakStore().CloneForRegimeEvaluation()
 	evaluate := func(day time.Time, now, close, spyClose float64) *rpc.RegimeSnapshotResult {
 		res := &rpc.RegimeSnapshotResult{AsOf: day, HYGSPYDivergence: rpc.RegimeHYGSPYDivergence{
 			Status: rpc.RegimeStatusOK, HYGPrice: new(now), HYGDataType: "live", HYG50DMA: new(40.0),
 			SPYPrice: new(spyClose), SPY52WHigh: new(100.0),
 			HYGClose: new(close), SPYClose: new(spyClose), SPYClose52WHigh: new(100.0), CloseSession: day.AddDate(0, 0, -1).Format("2006-01-02"),
 		}}
-		regimecore.AnnotateMetadata(res, (&Server{}).populateStreaksWithStore(res, streaks))
+		AnnotateMetadata(res, ApplyStreaks(res, streaks))
 		return res
 	}
 	day := func(d int) time.Time { return time.Date(2026, 3, d, 12, 0, 0, 0, ny) }

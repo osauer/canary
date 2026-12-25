@@ -164,27 +164,6 @@ func outsideHoursRefused(err error) bool {
 	return false
 }
 
-// Halts matter whenever stocks can trade: at night, and in the minutes
-// before a night session, when corporate-action halts are declared. Before,
-// only 04:00 to 20:00 was watched.
-func TestTradingHaltsWatchedFollowsTheTradeDay(t *testing.T) {
-	for at, want := range map[string]bool{
-		"2026-12-07 22:00": true,  // night
-		"2026-12-06 21:30": true,  // Sunday night
-		"2026-12-07 20:56": true,  // corporate-action halts for the night
-		"2026-12-07 20:30": false, // the pause
-		"2026-12-07 10:00": true,
-		"2026-12-07 05:00": true,
-		"2026-12-12 12:00": false, // Saturday
-		"2026-12-24 21:30": false, // no night before a holiday
-		"2026-11-18 22:00": false, // before the night session existed
-	} {
-		if got := usTradingHaltsWatched(nyInstant(t, at)); got != want {
-			t.Errorf("%s: watched %v, want %v", at, got, want)
-		}
-	}
-}
-
 // A fill after 20:00 New York carries the next trade date since the night
 // session began; every earlier decision keeps the sessions it had.
 func TestEdgeDecisionSessionsFollowTheTradeDate(t *testing.T) {
