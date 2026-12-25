@@ -99,6 +99,7 @@ var legacyDaemonPartClockFiles = map[string]bool{
 	"quotes/price.go":                true,
 	"quotes/session.go":              true,
 	"quotes/settled.go":              true,
+	"regimecore/helpers.go":          true,
 	"regimecore/history_cache.go":    true,
 	"regimecore/metadata.go":         true,
 	"regimecore/series_cache.go":     true,

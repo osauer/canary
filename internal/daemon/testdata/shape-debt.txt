@@ -1,0 +1,639 @@
+# What internal/daemon still owes the rules in
+# internal-docs/guides/daemon-shape.md, found from the code by
+# tools/daemonshape. Each line is an entry and its count. Everything but
+# [edge] only shrinks: make daemon-shape-check fails on a new or larger entry
+# and on one the code no longer needs. Shrink it with:
+#	go -C tools run ./daemonshape -write
+# [edge] is the design: which part may import which other part or a broker
+# client, and who outside the daemon may import a part. Edit it by hand.
+# [lock] is which lock is taken while another is held. A new pair fails until
+# you have read it and run: go -C tools run ./daemonshape -locks
+# [accepted] holds breaches that are right as they are, by hand too:
+#	<section>: <entry> <count> # <reason>
+
+[edge]
+alertshadow -> corestore 1
+alertshadow -> earnings 1
+alertshadow -> stateio 1
+coreupgrade -> corestore 1
+coreupgrade -> stateio 1
+earnings -> corestore 1
+earnings -> stateio 1
+gammastore -> corestore 1
+gammastore -> pkg/ibkr 1
+gammastore -> stateio 1
+internal/breadth/spx -> corestore 1
+markettape -> corestore 1
+regimecore -> corestore 1
+regimecore -> earnings 1
+regimecore -> pkg/ibkr 1
+regimecore -> stateio 1
+riskcapital -> corestore 1
+riskcapital -> pkg/ibkr 1
+riskcapital -> stateio 1
+stateio -> corestore 1
+
+[doc]
+
+[fanout]
+
+[misplaced]
+account_authority.go 176
+account_intraday.go 223
+add_market.go 413
+alert_shadow_cadence.go 245
+bond_directory.go 391
+bond_evidence.go 660
+bond_facts.go 603
+brief.go 978
+broker_opend.go 166
+broker_permissions.go 201
+cash_interest_rates.go 257
+cash_policy_device.go 212
+cash_policy_edit.go 877
+cash_policy_handlers.go 178
+cash_policy_presets.go 177
+cash_policy_settings.go 788
+cash_sweep_account.go 159
+cash_sweep_bills.go 238
+cash_sweep_german_bills.go 167
+cash_sweep_instruments.go 158
+cash_sweep_orders.go 292
+cash_sweep_universe.go 151
+chain.go 1132
+core_rebalance.go 423
+coverage.go 241
+currency_leveling_orders.go 242
+currency_leveling_policy.go 164
+daemon_statement_projection.go 313
+daily_pnl_close_capture.go 170
+daily_pnl_health.go 183
+data_health.go 391
+data_health_collect.go 235
+delta_reduction.go 605
+earnings_wsh.go 441
+edge_authority.go 958
+edge_learning.go 159
+edge_levels.go 305
+edge_protection_context.go 171
+fill_quotes.go 697
+flex_fetch.go 641
+flex_retained_cache.go 186
+fx.go 393
+fx_cache.go 281
+gamma_combine.go 331
+gamma_handler.go 1161
+gamma_insight.go 166
+gamma_quality.go 619
+gamma_zero_cache.go 1334
+gamma_zero_compute.go 595
+gamma_zero_diagnostics.go 252
+gamma_zero_fetch.go 703
+gamma_zero_selection.go 208
+handlers.go 196
+handlers_account.go 223
+handlers_positions_agg.go 722
+handlers_quote.go 1024
+index_hedge_order.go 348
+lending_market.go 330
+mandate_allocations.go 195
+mandate_defaults_policy_file.go 188
+mandate_exposure.go 159
+mandate_history.go 228
+mandate_loss.go 214
+mandate_options_gate.go 258
+mandate_reduction.go 267
+mandate_reduction_sizer.go 584
+mandate_verdict.go 600
+market_data.go 195
+market_events.go 1583
+market_events_fee_rate.go 967
+market_events_fee_rate_store.go 167
+market_events_inventory.go 214
+market_events_store.go 502
+market_history_store.go 413
+market_observation_store.go 187
+market_read.go 476
+market_read_held.go 171
+market_tape.go 294
+nudges.go 526
+opportunity_engine.go 449
+opportunity_policy.go 374
+option_exit_evidence.go 432
+option_exit_units.go 374
+order_journal.go 630
+order_lifecycle.go 302
+order_place_trading.go 164
+order_preview.go 1255
+order_read_incremental.go 198
+order_read_model.go 455
+order_read_model_fold.go 842
+order_read_model_status.go 442
+order_risk_authority.go 390
+order_staging_store.go 186
+order_uncovered_short.go 156
+order_write_helpers.go 242
+owner_exit_plan.go 293
+platform_settings.go 892
+policy_check.go 682
+policy_check_rules.go 1203
+policy_effective.go 856
+policy_files.go 1362
+policy_help_generated.go 186
+policy_migration.go 224
+policy_toml_doc.go 284
+portfolio_plan.go 220
+portfolio_snapshot.go 159
+proposal_automatic.go 369
+proposal_automatic_submit.go 229
+proposal_budget.go 999
+proposal_cash_sweep.go 1161
+proposal_currency_leveling.go 744
+proposal_currency_leveling_bundle.go 175
+proposal_generate.go 1134
+proposal_opportunity_store.go 523
+proposal_outcomes.go 360
+proposal_queue.go 567
+proposal_queue_executor.go 160
+proposal_safety_clone.go 461
+proposal_same_contract.go 313
+proposal_snapshot_state.go 374
+proposal_stop_risk.go 241
+proposal_strategy_legs.go 169
+protection_coverage.go 335
+protection_policy.go 1324
+protective_exit.go 321
+protective_oca.go 163
+protective_stop_guard.go 192
+recon_backtest.go 153
+recon_engine.go 391
+recon_valuation.go 223
+reduce.go 447
+reduce_portfolio.go 310
+reduce_scope.go 187
+regime.go 343
+regime_decisions.go 201
+regime_fetch_macro.go 432
+regime_fetch_market.go 470
+regime_projection_recovery.go 300
+reporting.go 295
+risk_policy_manager.go 186
+rulebook.go 1134
+rulebook_policy.go 280
+rulebook_policy_file.go 316
+rulebook_regime_stage.go 209
+scorecard_authority.go 367
+server_state.go 674
+server_test_seams.go 161
+setup_coverage.go 293
+setup_markouts.go 247
+setup_markouts_store.go 230
+setup_profiles.go 231
+short_interest_source.go 202
+snapshot.go 175
+spx_chain.go 236
+status_quality.go 621
+stock_add.go 339
+stock_entry_stop_lifecycle.go 169
+strategy_add.go 312
+strategy_orders.go 259
+strategy_target.go 267
+stress_decisions.go 152
+subs.go 472
+technical.go 324
+
+[global]
+TreasuryBillRatesXMLURL in regimecore/sources.go 1
+canonicalSchemaManifests in corestore/schema.go 1
+regimeTreasuryHTTPClient in regimecore/sources.go 1
+rulebookEditRelease in rulebook_policy_file.go 1
+testFastSync in corestore/store.go 1
+
+[clock]
+alertshadow/composer.go 6
+corestore/chart_cache.go 1
+corestore/earnings_events.go 1
+corestore/event_receipt.go 1
+corestore/events.go 2
+corestore/observations.go 3
+corestore/orders.go 4
+corestore/retention.go 1
+corestore/salvage.go 1
+corestore/setup_coverage.go 1
+corestore/state.go 1
+corestore/statements.go 1
+corestore/store.go 4
+corestore/upgrade.go 1
+earnings/cache.go 1
+earnings/releases.go 1
+gammastore/gamma_oi_store.go 1
+regimecore/helpers.go 1
+regimecore/history_cache.go 1
+regimecore/metadata.go 1
+regimecore/series_cache.go 2
+regimecore/snapshot_cache.go 1
+regimecore/sources.go 1
+regimecore/streaks.go 2
+regimecore/testseams.go 1
+
+[goroutine]
+account_authority.go 1
+alert_shadow_integration.go 1
+bond_evidence.go 1
+bond_facts.go 1
+cash_interest_rates.go 1
+core_store_logging.go 1
+earnings/refresh.go 2
+earnings/releases.go 1
+edge_flex_acquisition.go 1
+edge_levels.go 1
+flex_fetch.go 1
+gamma_combine.go 1
+gamma_zero_cache.go 2
+gateway_app_watch.go 1
+handlers_quote.go 1
+market_data.go 2
+market_read.go 2
+order_lifecycle.go 1
+protection_order_snapshot.go 1
+regime_fetch_macro.go 2
+regime_gate.go 1
+regimecore/snapshot_cache.go 1
+replay_history.go 1
+rulebook_concentration.go 1
+rulebook_regime_stage.go 1
+server.go 1
+server_breadth_lane.go 1
+server_connect.go 10
+server_transport.go 1
+setup_coverage.go 1
+simulation.go 1
+subs.go 1
+
+[write]
+
+[forward]
+
+[surface]
+BSVega in gammastore/blackscholes.go 1
+ChartCacheMaxBytes in corestore/chart_cache.go 1
+Composer.Status has a hidden type in alertshadow/composer.go 1
+ContractResolutionRetry in earnings/cache.go 1
+ErrAuthorityMismatch in corestore/types.go 1
+ErrCheckpointBusy in corestore/types.go 1
+ErrHeadWentBack in corestore/types.go 1
+ErrOrderIDFloor in corestore/types.go 1
+ErrOrderNotModifiable in corestore/types.go 1
+ErrProjectionConflict in corestore/types.go 1
+GapNoList in earnings/releases.go 1
+HistoryCache.Get has a hidden type in regimecore/history_cache.go 1
+LastCompletedOptionsSession in regimecore/helpers.go 1
+LeaderBasketShareLineCount in markettape/measures.go 1
+MethodToken in gammastore/settlement.go 1
+OICarryMaxAge in gammastore/gamma_oi_store.go 1
+PersistEvery in riskcapital/risk_capital_state.go 1
+ProjectionCurrent in regimecore/projection.go 1
+ProjectionInitial in regimecore/projection.go 1
+ProjectionPosition in regimecore/projection.go 1
+ProjectionPrevious in regimecore/projection.go 1
+PublicSourceStatusError in regimecore/sources.go 1
+SessionLegs in markettape/measures.go 1
+Store.OwnerSleeveForTest has a hidden type in riskcapital/risk_capital_state.go 1
+StreakInfo in regimecore/streaks.go 1
+StreakKeyUSDJPY in regimecore/streaks.go 1
+StreakKeyVolOfVol in regimecore/streaks.go 1
+SymbolStateV2 in earnings/cache.go 1
+SymbolStateV3 in earnings/cache.go 1
+TerminalClassIssuerDissolved in earnings/terminal.go 1
+TerminalRecordFingerprint in earnings/terminal.go 1
+TreasuryBillRatesXMLURL in regimecore/sources.go 1
+UpgradeRequiredError in corestore/types.go 1
+ValidOpaqueIdentityObservationID in earnings/resolve.go 1
+ValidRegistryFingerprint in alertshadow/episode_registry.go 1
+ValidSourceFailure in earnings/resolve.go 1
+VerifyBackup in corestore/backup.go 1
+WriteSyncedPrivateStateAtomic in stateio/stateio.go 1
+
+[total]
+lines that need nothing of Server 80852
+methods of Server and functions that take it 1779
+
+[lock]
+Server.mu -> gatewayAppWatch.mu 1
+accountIntradayAuthority.mu -> corestore.Store.healthMu 1
+accountIntradayAuthority.mu -> corestore.Store.writeMu 1
+alertRuntime.alertEvidenceMu -> corestore.Store.healthMu 1
+alertRuntime.alertEvidenceMu -> orderJournalStore.evidenceMu 1
+alertRuntime.alertEvidenceMu -> orderJournalStore.mu 1
+alertshadow.EpisodeRegistry.mu -> corestore.Store.healthMu 1
+alertshadow.EpisodeRegistry.mu -> corestore.Store.writeMu 1
+automaticSubmissionStore.mu -> corestore.Store.healthMu 1
+automaticSubmissionStore.mu -> corestore.Store.writeMu 1
+bondYieldRecords.mu -> corestore.Store.healthMu 1
+bondYieldRecords.mu -> corestore.Store.writeMu 1
+brokerPermissionStore.mu -> corestore.Store.healthMu 1
+brokerPermissionStore.mu -> corestore.Store.writeMu 1
+brokerWriteRuntime.brokerWriteMu -> Server.mu 1
+brokerWriteRuntime.brokerWriteMu -> accountSnapshotAuthority.mu 1
+brokerWriteRuntime.brokerWriteMu -> alertRuntime.alertEvidenceMu 1
+brokerWriteRuntime.brokerWriteMu -> alertRuntime.protectionOrderSnapshotMu 1
+brokerWriteRuntime.brokerWriteMu -> alertshadow.EpisodeRegistry.mu 1
+brokerWriteRuntime.brokerWriteMu -> automaticSubmissionStore.mu 1
+brokerWriteRuntime.brokerWriteMu -> bondDirectory.mu 1
+brokerWriteRuntime.brokerWriteMu -> bondEvidenceSources.mu 1
+brokerWriteRuntime.brokerWriteMu -> bondYieldRecords.mu 1
+brokerWriteRuntime.brokerWriteMu -> brokerPermissionStore.mu 1
+brokerWriteRuntime.brokerWriteMu -> brokerWriteRuntime.reduceDedupeMu 1
+brokerWriteRuntime.brokerWriteMu -> cashInterestTiersCache.mu 1
+brokerWriteRuntime.brokerWriteMu -> cashLedgerAuthority.mu 1
+brokerWriteRuntime.brokerWriteMu -> cashSweepBillUnitLatch.mu 1
+brokerWriteRuntime.brokerWriteMu -> cashSweepBonds.mu 1
+brokerWriteRuntime.brokerWriteMu -> cashSweepFeeMemory.mu 1
+brokerWriteRuntime.brokerWriteMu -> coreTargetStore.mu 1
+brokerWriteRuntime.brokerWriteMu -> corestore.Store.healthMu 1
+brokerWriteRuntime.brokerWriteMu -> corestore.Store.writeMu 1
+brokerWriteRuntime.brokerWriteMu -> currencyLevelingPairs.mu 1
+brokerWriteRuntime.brokerWriteMu -> currencyLevelingRatesCache.mu 1
+brokerWriteRuntime.brokerWriteMu -> dailyPnLObservationAuthority.mu 1
+brokerWriteRuntime.brokerWriteMu -> dataHealthState.mu 1
+brokerWriteRuntime.brokerWriteMu -> decisionLog.mu 1
+brokerWriteRuntime.brokerWriteMu -> earnings.Cache.mu 1
+brokerWriteRuntime.brokerWriteMu -> earnings.ReleaseList.mu 1
+brokerWriteRuntime.brokerWriteMu -> earnings.TerminalStore.mu 1
+brokerWriteRuntime.brokerWriteMu -> engineRuntime.reconMu 1
+brokerWriteRuntime.brokerWriteMu -> flexFetchState.mu 1
+brokerWriteRuntime.brokerWriteMu -> fxRateCache.mu 1
+brokerWriteRuntime.brokerWriteMu -> gatewayAppWatch.mu 1
+brokerWriteRuntime.brokerWriteMu -> gatewayRuntime.reviewedTerminalMu 1
+brokerWriteRuntime.brokerWriteMu -> gatewaySetupStore.mu 1
+brokerWriteRuntime.brokerWriteMu -> mandateEpisodeClock.mu 1
+brokerWriteRuntime.brokerWriteMu -> mandateHistoryStore.mu 1
+brokerWriteRuntime.brokerWriteMu -> mandateVerdictCache.mu 1
+brokerWriteRuntime.brokerWriteMu -> marketCacheRuntime.minTickMu 1
+brokerWriteRuntime.brokerWriteMu -> marketEventCache.borrowFeeFallbackMu 1
+brokerWriteRuntime.brokerWriteMu -> marketEventCache.mu 1
+brokerWriteRuntime.brokerWriteMu -> nudgeStateStore.mu 1
+brokerWriteRuntime.brokerWriteMu -> opendLineBudget.mu 1
+brokerWriteRuntime.brokerWriteMu -> opportunityEngine.mu 1
+brokerWriteRuntime.brokerWriteMu -> opportunityPolicyManager.mu 1
+brokerWriteRuntime.brokerWriteMu -> opportunityStore.mu 1
+brokerWriteRuntime.brokerWriteMu -> optionStockQuoteCache.mu 1
+brokerWriteRuntime.brokerWriteMu -> orderJournalStore.evidenceMu 1
+brokerWriteRuntime.brokerWriteMu -> orderJournalStore.historyMu 1
+brokerWriteRuntime.brokerWriteMu -> orderJournalStore.mu 1
+brokerWriteRuntime.brokerWriteMu -> orderLimitsNLVState.mu 1
+brokerWriteRuntime.brokerWriteMu -> orderReadCache.mu 1
+brokerWriteRuntime.brokerWriteMu -> orderRuntime.strategyLineageMu 1
+brokerWriteRuntime.brokerWriteMu -> orderStagingStore.mu 1
+brokerWriteRuntime.brokerWriteMu -> orderTokenSigner.mu 1
+brokerWriteRuntime.brokerWriteMu -> platformSettingsStore.mu 1
+brokerWriteRuntime.brokerWriteMu -> policyRuntime.configIssuesMu 1
+brokerWriteRuntime.brokerWriteMu -> proposalEngine.mu 1
+brokerWriteRuntime.brokerWriteMu -> proposalIndexLossCache.mu 1
+brokerWriteRuntime.brokerWriteMu -> proposalOutcomeStore.mu 1
+brokerWriteRuntime.brokerWriteMu -> proposalStore.mu 1
+brokerWriteRuntime.brokerWriteMu -> protectionPolicyManager.mu 1
+brokerWriteRuntime.brokerWriteMu -> queuedAuthStore.mu 1
+brokerWriteRuntime.brokerWriteMu -> reconEvaluationRecord.mu 1
+brokerWriteRuntime.brokerWriteMu -> reconFXQuoteCache.mu 1
+brokerWriteRuntime.brokerWriteMu -> regimeDecisionJournal.mu 1
+brokerWriteRuntime.brokerWriteMu -> regimeRuntime.regimeConsumerWakeMu 1
+brokerWriteRuntime.brokerWriteMu -> regimeRuntime.regimeProjectionRepairMu 1
+brokerWriteRuntime.brokerWriteMu -> regimecore.Gaps.mu 1
+brokerWriteRuntime.brokerWriteMu -> regimecore.SnapshotCache.mu 1
+brokerWriteRuntime.brokerWriteMu -> regimecore.StreakStore.mu 1
+brokerWriteRuntime.brokerWriteMu -> riskPolicyManager.mu 1
+brokerWriteRuntime.brokerWriteMu -> riskcapital.Store.mu 1
+brokerWriteRuntime.brokerWriteMu -> rulebookLiquidityWarmer.mu 1
+brokerWriteRuntime.brokerWriteMu -> rulebookPolicyManager.mu 1
+brokerWriteRuntime.brokerWriteMu -> rulesRuntime.rulesEvaluationMu 1
+brokerWriteRuntime.brokerWriteMu -> rulesRuntime.rulesMu 1
+brokerWriteRuntime.brokerWriteMu -> rulesRuntime.rulesRegimeStageMu 1
+brokerWriteRuntime.brokerWriteMu -> storageRuntime.holdingLocksMu 1
+brokerWriteRuntime.brokerWriteMu -> subEntry.mu 1
+brokerWriteRuntime.brokerWriteMu -> subManager.initMu 1
+brokerWriteRuntime.brokerWriteMu -> subManager.subsMu 1
+brokerWriteRuntime.brokerWriteMu -> ttlMap.mu 1
+brokerWriteRuntime.deskAuthorityMu -> Server.mu 1
+brokerWriteRuntime.deskAuthorityMu -> automaticSubmissionStore.mu 1
+brokerWriteRuntime.deskAuthorityMu -> coreTargetStore.mu 1
+brokerWriteRuntime.deskAuthorityMu -> corestore.Store.healthMu 1
+brokerWriteRuntime.deskAuthorityMu -> corestore.Store.writeMu 1
+brokerWriteRuntime.deskAuthorityMu -> gatewayAppWatch.mu 1
+brokerWriteRuntime.deskAuthorityMu -> mandateEpisodeClock.mu 1
+brokerWriteRuntime.deskAuthorityMu -> mandateVerdictCache.mu 1
+brokerWriteRuntime.deskAuthorityMu -> orderJournalStore.historyMu 1
+brokerWriteRuntime.deskAuthorityMu -> orderJournalStore.mu 1
+brokerWriteRuntime.deskAuthorityMu -> orderLimitsNLVState.mu 1
+brokerWriteRuntime.deskAuthorityMu -> orderReadCache.mu 1
+brokerWriteRuntime.deskAuthorityMu -> orderStagingStore.mu 1
+brokerWriteRuntime.deskAuthorityMu -> platformSettingsStore.mu 1
+brokerWriteRuntime.deskAuthorityMu -> policyRuntime.configIssuesMu 1
+brokerWriteRuntime.deskAuthorityMu -> proposalEngine.mu 1
+brokerWriteRuntime.deskAuthorityMu -> proposalIndexLossCache.mu 1
+brokerWriteRuntime.deskAuthorityMu -> proposalStore.mu 1
+brokerWriteRuntime.deskAuthorityMu -> protectionPolicyManager.mu 1
+brokerWriteRuntime.deskAuthorityMu -> queuedAuthStore.mu 1
+brokerWriteRuntime.deskAuthorityMu -> riskPolicyManager.mu 1
+brokerWriteRuntime.deskAuthorityMu -> riskcapital.Store.mu 1
+brokerWriteRuntime.deskAuthorityMu -> rulebookPolicyManager.mu 1
+brokerWriteRuntime.deskAuthorityMu -> rulesRuntime.rulesRegimeStageMu 1
+brokerWriteRuntime.deskExecutionMu -> corestore.Store.healthMu 1
+brokerWriteRuntime.deskExecutionMu -> corestore.Store.writeMu 1
+cashPolicyBookCache.mu -> Server.mu 1
+cashPolicyBookCache.mu -> accountSnapshotAuthority.mu 1
+cashPolicyBookCache.mu -> automaticSubmissionStore.mu 1
+cashPolicyBookCache.mu -> bondDirectory.mu 1
+cashPolicyBookCache.mu -> bondEvidenceSources.mu 1
+cashPolicyBookCache.mu -> bondYieldRecords.mu 1
+cashPolicyBookCache.mu -> cashInterestTiersCache.mu 1
+cashPolicyBookCache.mu -> cashLedgerAuthority.mu 1
+cashPolicyBookCache.mu -> cashSweepBonds.mu 1
+cashPolicyBookCache.mu -> coreTargetStore.mu 1
+cashPolicyBookCache.mu -> corestore.Store.healthMu 1
+cashPolicyBookCache.mu -> corestore.Store.writeMu 1
+cashPolicyBookCache.mu -> currencyLevelingRatesCache.mu 1
+cashPolicyBookCache.mu -> dailyPnLObservationAuthority.mu 1
+cashPolicyBookCache.mu -> dataHealthState.mu 1
+cashPolicyBookCache.mu -> earnings.TerminalStore.mu 1
+cashPolicyBookCache.mu -> engineRuntime.reconMu 1
+cashPolicyBookCache.mu -> flexFetchState.mu 1
+cashPolicyBookCache.mu -> fxRateCache.mu 1
+cashPolicyBookCache.mu -> gatewayAppWatch.mu 1
+cashPolicyBookCache.mu -> gatewayRuntime.reviewedTerminalMu 1
+cashPolicyBookCache.mu -> mandateVerdictCache.mu 1
+cashPolicyBookCache.mu -> opendLineBudget.mu 1
+cashPolicyBookCache.mu -> optionStockQuoteCache.mu 1
+cashPolicyBookCache.mu -> orderJournalStore.historyMu 1
+cashPolicyBookCache.mu -> orderJournalStore.mu 1
+cashPolicyBookCache.mu -> orderLimitsNLVState.mu 1
+cashPolicyBookCache.mu -> orderReadCache.mu 1
+cashPolicyBookCache.mu -> orderRuntime.strategyLineageMu 1
+cashPolicyBookCache.mu -> platformSettingsStore.mu 1
+cashPolicyBookCache.mu -> policyRuntime.configIssuesMu 1
+cashPolicyBookCache.mu -> proposalEngine.mu 1
+cashPolicyBookCache.mu -> proposalIndexLossCache.mu 1
+cashPolicyBookCache.mu -> proposalStore.mu 1
+cashPolicyBookCache.mu -> protectionPolicyManager.mu 1
+cashPolicyBookCache.mu -> queuedAuthStore.mu 1
+cashPolicyBookCache.mu -> reconEvaluationRecord.mu 1
+cashPolicyBookCache.mu -> reconFXQuoteCache.mu 1
+cashPolicyBookCache.mu -> riskPolicyManager.mu 1
+cashPolicyBookCache.mu -> riskcapital.Store.mu 1
+cashPolicyBookCache.mu -> rulebookPolicyManager.mu 1
+cashPolicyBookCache.mu -> rulesRuntime.rulesRegimeStageMu 1
+cashPolicyBookCache.mu -> ttlMap.mu 1
+cashSweepBonds.mu -> bondYieldRecords.mu 1
+cashSweepBonds.mu -> corestore.Store.healthMu 1
+cashSweepFeeMemory.mu -> corestore.Store.healthMu 1
+cashSweepFeeMemory.mu -> corestore.Store.writeMu 1
+coreTargetStore.mu -> corestore.Store.healthMu 1
+coreTargetStore.mu -> corestore.Store.writeMu 1
+corestore.Store.writeMu -> corestore.Store.healthMu 1
+currencyLevelingRatesCache.mu -> corestore.Store.healthMu 1
+dailyPnLCloseCaptureAuthority.mu -> corestore.Store.healthMu 1
+dailyPnLCloseCaptureAuthority.mu -> corestore.Store.writeMu 1
+dailyPnLObservationAuthority.mu -> corestore.Store.healthMu 1
+dailyPnLObservationAuthority.mu -> corestore.Store.writeMu 1
+earnings.Cache.mu -> corestore.Store.healthMu 1
+earnings.Cache.mu -> corestore.Store.writeMu 1
+earnings.Cache.secondaryProbeMu -> earnings.Cache.mu 1
+edgeProtectionJournal.mu -> corestore.Store.healthMu 1
+engineRuntime.reconMu -> corestore.Store.healthMu 1
+engineRuntime.reconMu -> corestore.Store.writeMu 1
+engineRuntime.reconMu -> flexFetchState.mu 1
+engineRuntime.reconMu -> reconEvaluationRecord.mu 1
+engineRuntime.reconMu -> riskPolicyManager.mu 1
+engineRuntime.reconMu -> riskcapital.Store.mu 1
+flexFetchState.mu -> corestore.Store.healthMu 1
+flexFetchState.mu -> corestore.Store.writeMu 1
+fxRateCache.mu -> corestore.Store.healthMu 1
+fxRateCache.mu -> corestore.Store.writeMu 1
+gammaZeroCache.mu -> corestore.Store.healthMu 1
+gammastore.ExpiryGridStore.mu -> corestore.Store.healthMu 1
+gammastore.ExpiryGridStore.mu -> corestore.Store.writeMu 1
+gammastore.OpenInterestStore.mu -> corestore.Store.healthMu 1
+gammastore.OpenInterestStore.mu -> corestore.Store.writeMu 1
+mandateEpisodeClock.mu -> Server.mu 1
+mandateEpisodeClock.mu -> automaticSubmissionStore.mu 1
+mandateEpisodeClock.mu -> coreTargetStore.mu 1
+mandateEpisodeClock.mu -> corestore.Store.healthMu 1
+mandateEpisodeClock.mu -> corestore.Store.writeMu 1
+mandateEpisodeClock.mu -> gatewayAppWatch.mu 1
+mandateEpisodeClock.mu -> mandateVerdictCache.mu 1
+mandateEpisodeClock.mu -> platformSettingsStore.mu 1
+mandateEpisodeClock.mu -> policyRuntime.configIssuesMu 1
+mandateEpisodeClock.mu -> proposalEngine.mu 1
+mandateEpisodeClock.mu -> proposalIndexLossCache.mu 1
+mandateEpisodeClock.mu -> proposalOutcomeStore.mu 1
+mandateEpisodeClock.mu -> proposalStore.mu 1
+mandateEpisodeClock.mu -> protectionPolicyManager.mu 1
+mandateEpisodeClock.mu -> queuedAuthStore.mu 1
+mandateEpisodeClock.mu -> riskPolicyManager.mu 1
+mandateEpisodeClock.mu -> rulebookPolicyManager.mu 1
+mandateEpisodeClock.mu -> rulesRuntime.rulesRegimeStageMu 1
+mandateHistoryStore.mu -> corestore.Store.healthMu 1
+mandateHistoryStore.mu -> corestore.Store.writeMu 1
+mandateStatusClock.mu -> corestore.Store.healthMu 1
+mandateStatusClock.mu -> corestore.Store.writeMu 1
+mandateStatusClock.mu -> riskcapital.Store.mu 1
+marketDataCache.storeMu -> Server.mu 1
+marketDataCache.storeMu -> corestore.Store.healthMu 1
+marketDataCache.storeMu -> corestore.Store.writeMu 1
+marketEventCache.borrowFeeFallbackMu -> corestore.Store.healthMu 1
+marketEventCache.borrowFeeFallbackMu -> corestore.Store.writeMu 1
+marketEventCache.borrowFeeFallbackMu -> marketEventCache.mu 1
+nudgeStateStore.mu -> corestore.Store.healthMu 1
+nudgeStateStore.mu -> corestore.Store.writeMu 1
+opportunityStore.mu -> corestore.Store.healthMu 1
+opportunityStore.mu -> corestore.Store.writeMu 1
+orderJournalStore.evidenceMu -> corestore.Store.healthMu 1
+orderJournalStore.evidenceMu -> corestore.Store.writeMu 1
+orderJournalStore.evidenceMu -> orderJournalStore.mu 1
+orderJournalStore.historyMu -> corestore.Store.healthMu 1
+orderReadCache.mu -> corestore.Store.healthMu 1
+orderReadCache.mu -> orderJournalStore.historyMu 1
+orderReadCache.mu -> orderJournalStore.mu 1
+orderRuntime.orderLifecycleHandlersMu -> Server.mu 1
+orderRuntime.strategyLineageMu -> corestore.Store.healthMu 1
+orderRuntime.strategyLineageMu -> orderJournalStore.historyMu 1
+orderRuntime.strategyLineageMu -> orderJournalStore.mu 1
+orderStagingStore.mu -> corestore.Store.healthMu 1
+orderStagingStore.mu -> corestore.Store.writeMu 1
+platformSettingsStore.mu -> corestore.Store.healthMu 1
+platformSettingsStore.mu -> corestore.Store.writeMu 1
+platformSettingsStore.mu -> protectionPolicyManager.mu 1
+proposalOutcomeStore.mu -> corestore.Store.healthMu 1
+proposalOutcomeStore.mu -> corestore.Store.writeMu 1
+proposalStore.mu -> corestore.Store.healthMu 1
+proposalStore.mu -> corestore.Store.writeMu 1
+protectionPolicyManager.fileMu -> corestore.Store.healthMu 1
+protectionPolicyManager.fileMu -> corestore.Store.writeMu 1
+protectionPolicyManager.fileMu -> protectionPolicyManager.mu 1
+protectionPolicyManager.fileMu -> riskPolicyManager.mu 1
+protectionPolicyManager.fileMu -> riskcapital.Store.mu 1
+pushDeliveryProofAuthority.mu -> corestore.Store.healthMu 1
+pushDeliveryProofAuthority.mu -> corestore.Store.writeMu 1
+queuedAuthStore.mu -> corestore.Store.healthMu 1
+queuedAuthStore.mu -> corestore.Store.writeMu 1
+regimeDecisionJournal.mu -> corestore.Store.healthMu 1
+regimeDecisionJournal.mu -> corestore.Store.writeMu 1
+regimeRuntime.regimeProjectionRepairMu -> corestore.Store.healthMu 1
+regimeRuntime.regimeProjectionRepairMu -> corestore.Store.writeMu 1
+regimeRuntime.regimeProjectionRepairMu -> platformSettingsStore.mu 1
+regimeRuntime.regimeProjectionRepairMu -> regimeDecisionJournal.mu 1
+regimeRuntime.regimeProjectionRepairMu -> regimeRuntime.regimeConsumerWakeMu 1
+regimeRuntime.regimeProjectionRepairMu -> regimecore.SnapshotCache.mu 1
+regimeRuntime.regimeProjectionRepairMu -> regimecore.StreakStore.mu 1
+regimeRuntime.regimeProjectionRepairMu -> rulesRuntime.rulesEvaluationMu 1
+regimeRuntime.regimeProjectionRepairMu -> rulesRuntime.rulesMu 1
+regimeRuntime.regimeProjectionRepairMu -> rulesRuntime.rulesRegimeStageMu 1
+regimecore.HistoryCache.mu -> corestore.Store.healthMu 1
+regimecore.HistoryCache.mu -> corestore.Store.writeMu 1
+regimecore.SeriesCache.mu -> corestore.Store.healthMu 1
+regimecore.SeriesCache.mu -> corestore.Store.writeMu 1
+regimecore.StreakStore.mu -> corestore.Store.healthMu 1
+regimecore.StreakStore.mu -> corestore.Store.writeMu 1
+riskPolicyManager.fileMu -> corestore.Store.healthMu 1
+riskPolicyManager.fileMu -> corestore.Store.writeMu 1
+riskPolicyManager.fileMu -> protectionPolicyManager.fileMu 1
+riskPolicyManager.fileMu -> protectionPolicyManager.mu 1
+riskPolicyManager.fileMu -> riskPolicyManager.mu 1
+riskPolicyManager.fileMu -> riskcapital.Store.mu 1
+riskcapital.Store.mu -> corestore.Store.healthMu 1
+riskcapital.Store.mu -> corestore.Store.writeMu 1
+rulesRuntime.rulesEvaluationMu -> regimeRuntime.regimeConsumerWakeMu 1
+rulesRuntime.rulesEvaluationMu -> rulesRuntime.rulesMu 1
+rulesRuntime.rulesEvaluationMu -> rulesRuntime.rulesRegimeStageMu 1
+rulesRuntime.rulesRegimeStageMu -> corestore.Store.healthMu 1
+rulesRuntime.rulesRegimeStageMu -> corestore.Store.writeMu 1
+setupCoverageRecorder.io -> setupCoverageRecorder.mu 1
+setupMarkoutStore.mu -> corestore.Store.healthMu 1
+setupMarkoutStore.mu -> corestore.Store.writeMu 1
+storageRuntime.holdingLocksMu -> Server.mu 1
+storageRuntime.holdingLocksMu -> accountSnapshotAuthority.mu 1
+storageRuntime.holdingLocksMu -> bondDirectory.mu 1
+storageRuntime.holdingLocksMu -> bondEvidenceSources.mu 1
+storageRuntime.holdingLocksMu -> bondYieldRecords.mu 1
+storageRuntime.holdingLocksMu -> cashSweepBonds.mu 1
+storageRuntime.holdingLocksMu -> corestore.Store.healthMu 1
+storageRuntime.holdingLocksMu -> corestore.Store.writeMu 1
+storageRuntime.holdingLocksMu -> dataHealthState.mu 1
+storageRuntime.holdingLocksMu -> earnings.TerminalStore.mu 1
+storageRuntime.holdingLocksMu -> fxRateCache.mu 1
+storageRuntime.holdingLocksMu -> gatewayAppWatch.mu 1
+storageRuntime.holdingLocksMu -> gatewayRuntime.reviewedTerminalMu 1
+storageRuntime.holdingLocksMu -> opendLineBudget.mu 1
+storageRuntime.holdingLocksMu -> optionStockQuoteCache.mu 1
+storageRuntime.holdingLocksMu -> orderJournalStore.historyMu 1
+storageRuntime.holdingLocksMu -> orderJournalStore.mu 1
+storageRuntime.holdingLocksMu -> orderReadCache.mu 1
+storageRuntime.holdingLocksMu -> orderRuntime.strategyLineageMu 1
+storageRuntime.holdingLocksMu -> protectionPolicyManager.mu 1
+storageRuntime.holdingLocksMu -> ttlMap.mu 1
+storageRuntime.watchlistMu -> corestore.Store.healthMu 1
+storageRuntime.watchlistMu -> corestore.Store.writeMu 1
+stressDecisionJournal.mu -> corestore.Store.healthMu 1
+stressDecisionJournal.mu -> corestore.Store.writeMu 1
+
+[accepted]

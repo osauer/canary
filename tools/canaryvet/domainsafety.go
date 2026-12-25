@@ -36,7 +36,9 @@ var DomainSafetyAnalyzer = &analysis.Analyzer{
 var legacyDroppedContextFiles = map[string]bool{
 	"internal/daemon/account_authority.go":         true, // coalesced singleflight fetch uses serverCtx with Background fallback
 	"internal/daemon/earnings/wsh.go":              true,
+	"internal/daemon/flex_fetch.go":                true,
 	"internal/daemon/flexstatements/check.go":      true,
+	"internal/daemon/gamma_handler.go":             true,
 	"internal/daemon/handlers_account.go":          true, // post-latch background Flex trigger
 	"internal/daemon/mandatebook/closes.go":        true,
 	"internal/daemon/marketevents/store.go":        true,

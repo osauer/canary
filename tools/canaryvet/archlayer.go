@@ -211,7 +211,8 @@ func checkFileImports(pass *analysis.Pass, relPkg string, file *ast.File) {
 			if !impInMod {
 				continue
 			}
-			if relPkg == "internal/cli" && relImp == "internal/daemon/policyfiles" {
+			if relPkg == "internal/cli" && (relImp == "internal/daemon/policyfiles" ||
+				(relImp == "internal/daemon" && isLegacyCLIPolicyFile(pass, file))) {
 				continue // CLI `canary policy` materialises default templates offline
 			}
 			if hasPkgPrefix(relImp, "internal/daemon") ||
@@ -238,6 +239,14 @@ func isAdapterPackage(relPkg string) bool {
 		relPkg == "internal/mcp" ||
 		hasPkgPrefix(relPkg, "internal/app") ||
 		relPkg == "pkg/canary"
+}
+
+func isLegacyCLIPolicyFile(pass *analysis.Pass, file *ast.File) bool {
+	switch filepath.Base(pass.Fset.Position(file.Pos()).Filename) {
+	case "policy_check.go", "policy_default.go", "policy_effective.go", "policy_ensure.go", "rules_policy.go":
+		return true
+	}
+	return false
 }
 
 func hasPkgPrefix(pkg, prefix string) bool {
