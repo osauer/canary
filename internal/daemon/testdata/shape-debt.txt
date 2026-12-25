@@ -57,6 +57,8 @@ fxcontrib -> corestore 1
 fxcontrib -> flexfetch 1
 fxcontrib -> flexstatements 1
 fxrates -> corestore 1
+fxrates -> pkg/ibkr 1
+fxrates -> quotes 1
 fxrates -> stateio 1
 gammastore -> corestore 1
 gammastore -> pkg/ibkr 1
@@ -68,7 +70,6 @@ gammazero -> pkg/ibkr 1
 gammazero -> stateio 1
 holdings -> bookdelta 1
 holdings -> pkg/ibkr 1
-holdings -> quotes 1
 ibkrpoll -> pkg/ibkr 1
 internal/breadth/spx -> corestore 1
 internal/cli -> policyfiles 1

@@ -87,10 +87,10 @@ say what belongs in a part and what stays in the daemon itself.
 | `flexfetch` | One request at a time to IBKR's Flex Web Service, and why one failed. |
 | `flexstatements` | The broker's Flex statements: when the day's report is due, whether the query gives what Canary needs, the files and the store's view of them. |
 | `fxcontrib` | The year's currency contribution and the backfill of the daily statements it lacks. |
-| `fxrates` | What a currency rate is read from: the major pair the broker lists, and the last known good rate. |
+| `fxrates` | Where a currency's rate comes from: the broker's ledger, the pair's quote where the ledger lacks one, and the last rate that was good. |
 | `gammastore` | Zero-gamma storage and settlement arithmetic. |
 | `gammazero` | The zero-gamma compute, its schedule and its served results. |
-| `holdings` | Held positions in base currency: the ledger's rates, the rows, and their totals by underlying, asset class and sector. |
+| `holdings` | Held positions in base currency: the rows and their totals by underlying, asset class and sector. |
 | `ibkrpoll` | Budgeted reads of the connector's market data, and what the gateway's refusals and data-farm notices mean. |
 | `lendingmarket` | One stock's row of market context for the lending screens. |
 | `leveling` | The repayment plan for a borrowed currency: which currencies pay, how much each converts and what that saves. |

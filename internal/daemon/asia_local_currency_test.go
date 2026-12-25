@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/osauer/canary/v5/internal/broker"
+	"github.com/osauer/canary/v5/internal/daemon/fxrates"
 	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -29,7 +30,7 @@ func localCurrencyBook(t *testing.T, base string, rates map[string]float64) (*rp
 	for ccy, rate := range rates {
 		ledger[ccy] = broker.CurrencyLedger{ExchangeRate: rate}
 	}
-	if missing := holdings.MissingRates(stocks, nil, ledger, base); len(missing) != 0 {
+	if missing := fxrates.MissingRates(stocks, nil, ledger, base); len(missing) != 0 {
 		t.Fatalf("%s base has no rate for %v", base, missing)
 	}
 	holdings.FillFXRates(stocks, ledger, base)
