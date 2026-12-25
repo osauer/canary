@@ -7,7 +7,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -35,7 +34,7 @@ func date(b ibkrlib.HistoricalBar) string {
 func Settled(bars []ibkrlib.HistoricalBar, exchange, primary string, now time.Time) []ibkrlib.HistoricalBar {
 	today := now.In(time.FixedZone("UTC+14", 14*60*60)).Format(time.DateOnly)
 	for _, venue := range []string{primary, exchange} {
-		market, ok := briefview.VenueMarket(venue)
+		market, ok := marketcal.VenueMarket(venue)
 		if !ok {
 			continue
 		}

@@ -15,10 +15,10 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/core"
-	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/strategymonth"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/register"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -308,7 +308,7 @@ func (s *Server) chooseLine(ctx context.Context, inst register.Instrument, name,
 	if k.Symbol == "" {
 		return nil, ids, fmt.Sprintf("IBKR's record of contract %d names no symbol to read its series by", k.ConID)
 	}
-	market, ok := briefview.VenueMarket(k.PrimaryExch)
+	market, ok := marketcal.VenueMarket(k.PrimaryExch)
 	if !ok {
 		return nil, ids, fmt.Sprintf("IBKR lists %s, and Canary carries no exchange calendar for %s", k.Label(), nonEmptyString(k.PrimaryExch, "a line without a primary exchange"))
 	}

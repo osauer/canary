@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
-	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/rulefacts"
@@ -815,7 +814,7 @@ func optionOnUSOptionsCalendar(row rpc.PositionView) bool {
 		return true
 	}
 	return slices.ContainsFunc([]string{row.PrimaryExch, row.Exchange}, func(venue string) bool {
-		m, ok := briefview.VenueMarket(venue)
+		m, ok := marketcal.VenueMarket(venue)
 		return ok && m == marketcal.MarketUSEquity
 	})
 }

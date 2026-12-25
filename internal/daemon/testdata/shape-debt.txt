@@ -45,7 +45,6 @@ cashplan -> reconcile 1
 cashplan -> stateio 1
 coreupgrade -> corestore 1
 coreupgrade -> stateio 1
-dailybars -> briefview 1
 dailybars -> ibkrpoll 1
 dailybars -> pkg/ibkr 1
 decisioncloses -> flexstatements 1
@@ -103,7 +102,6 @@ optionchain -> gammastore 1
 optionchain -> ibkrpoll 1
 optionchain -> pkg/ibkr 1
 optionchain -> quotes 1
-orderbook -> briefview 1
 orderbook -> corestore 1
 orderbook -> pkg/ibkr 1
 orderbook -> stateio 1
@@ -111,7 +109,6 @@ policyfiles -> bookdelta 1
 policyfiles -> pkg/ibkr 1
 policyfiles -> riskcapital 1
 policyfiles -> stateio 1
-quotes -> briefview 1
 quotes -> dailybars 1
 quotes -> ibkrpoll 1
 quotes -> pkg/ibkr 1

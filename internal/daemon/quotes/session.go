@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -22,7 +21,7 @@ func StockMarket(c rpc.ContractParams) marketcal.Market {
 	case "uk", "london", "lse":
 		return marketcal.MarketUKLSE
 	}
-	return briefview.ListingMarket(c.PrimaryExch, c.Exchange, c.Currency)
+	return marketcal.ListingMarket(c.PrimaryExch, c.Exchange, c.Currency)
 }
 
 // SessionMarket is the calendar a contract's regular session follows; false for

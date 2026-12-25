@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
-	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -121,7 +120,7 @@ func loggingPositionMarket(c ibkrlib.Contract) (marketcal.Market, bool) {
 	if venue == "" {
 		venue = c.Exchange
 	}
-	return briefview.VenueMarket(venue)
+	return marketcal.VenueMarket(venue)
 }
 
 // gatewayScopeEvidence tracks which connector and session the inventory that
