@@ -89,7 +89,7 @@ fx_cache.go 274
 handlers.go 196
 handlers_account.go 223
 handlers_positions_agg.go 672
-handlers_quote.go 1010
+handlers_quote.go 1006
 index_hedge_order.go 348
 lending_market.go 330
 mandate_allocations.go 195
@@ -101,7 +101,7 @@ mandate_reduction.go 267
 mandate_reduction_sizer.go 584
 mandate_verdict.go 584
 market_data.go 195
-market_events.go 1573
+market_events.go 1546
 market_events_fee_rate.go 967
 market_events_inventory.go 214
 market_events_store.go 491
@@ -335,7 +335,6 @@ marketDataCache in market_read.go 2
 marketDataCache in market_tape_collect.go 1
 marketDataCache in regime_authority_integration.go 1
 marketDataCache in short_interest.go 1
-marketEventCache in lending_screen.go 3
 opendRuntime in broker_opend.go 3
 orderRuntime in alert_shadow_cadence.go 2
 orderRuntime in cash_ledger_fill.go 4

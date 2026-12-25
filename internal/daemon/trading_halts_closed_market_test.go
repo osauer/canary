@@ -31,7 +31,8 @@ func TestTradingHaltsFeedIsNotDueWhileUSMarketsAreClosed(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := &Server{now: func() time.Time { return tc.at }}
-			health := marketEventSourceHealth("trading_halts", rpc.SourceStatusStale, tc.at.Add(-10*time.Minute), tc.at, marketEventsHaltsFreshFor, "medium-low", []string{"using stale cached Nasdaq trade-halt RSS feed: timeout"})
+			health := rpc.SourceHealth{Source: "trading_halts", Status: rpc.SourceStatusStale, AsOf: tc.at.Add(-10 * time.Minute), AgeSeconds: 600, MaxAgeSeconds: 60, Confidence: "medium-low",
+				FingerprintStability: rpc.FingerprintStabilitySemanticBuckets, Notes: []string{"using stale cached Nasdaq trade-halt RSS feed: timeout"}}
 			s.observeEventHealth(rpc.MarketEventsResult{AsOf: tc.at, SourceHealth: []rpc.SourceHealth{health}}, nil, broker.SessionBinding{})
 			row, ok := s.observedDataHealth("events:trading_halts", tc.at)
 			if !ok || row.State != tc.want {

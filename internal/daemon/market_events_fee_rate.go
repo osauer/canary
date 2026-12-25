@@ -205,7 +205,7 @@ func (c *marketEventCache) heldShortFeeRateCoverage(
 		return feeRateGapResult(primaryHealth, symbols, "scope_unavailable", now)
 	}
 	expectedScope := scopeProvider()
-	if !brokerScopeConcrete(expectedScope) {
+	if !expectedScope.Concrete() {
 		return feeRateGapResult(primaryHealth, symbols, "scope_unavailable", now)
 	}
 	var expectedSession ibkrlib.HistoricalSessionBinding
@@ -221,10 +221,10 @@ func (c *marketEventCache) heldShortFeeRateCoverage(
 		readPositions = connector.CachedPositionsWithHealth
 	}
 	raw, receipt, err := readPositions()
-	if err != nil || !sameBrokerScope(expectedScope, scopeProvider()) {
+	if err != nil || !expectedScope.Same(scopeProvider()) {
 		return feeRateGapResult(primaryHealth, symbols, "portfolio_stream_unavailable", now)
 	}
-	health := classifyPortfolioStreamHealth(expectedScope, receipt, now)
+	health := c.streamHealth(expectedScope, receipt, now)
 	if health != alertshadow.OrderIntegrityHealthCurrent {
 		reason := "portfolio_stream_unavailable"
 		if health == alertshadow.OrderIntegrityHealthStale {
@@ -232,7 +232,7 @@ func (c *marketEventCache) heldShortFeeRateCoverage(
 		}
 		return feeRateGapResult(primaryHealth, symbols, reason, now)
 	}
-	if !cachedPositionsMatchBrokerScope(raw, expectedScope) {
+	if !c.positionsInScope(raw, expectedScope) {
 		return feeRateGapResult(primaryHealth, symbols, "portfolio_scope_conflict", now)
 	}
 
@@ -255,7 +255,7 @@ func (c *marketEventCache) heldShortFeeRateCoverage(
 	}
 	resolvedTargets, routeFailures, routeGaps := c.resolveFeeRateTargetRoutes(ctx, connector, routeTargets, scopeFingerprint)
 	rows = append(rows, routeGaps...)
-	if ctx.Err() != nil || !sameBrokerScope(expectedScope, scopeProvider()) || !feeRateSessionCurrent(connector, expectedSession) {
+	if ctx.Err() != nil || !expectedScope.Same(scopeProvider()) || !feeRateSessionCurrent(connector, expectedSession) {
 		return feeRateGapResult(primaryHealth, symbols, "scope_changed_during_route_resolution", c.now().UTC())
 	}
 
@@ -285,7 +285,7 @@ func (c *marketEventCache) heldShortFeeRateCoverage(
 	wg.Wait()
 	results = append(results, routeFailures...)
 
-	if ctx.Err() != nil || !sameBrokerScope(expectedScope, scopeProvider()) || !feeRateSessionCurrent(connector, expectedSession) {
+	if ctx.Err() != nil || !expectedScope.Same(scopeProvider()) || !feeRateSessionCurrent(connector, expectedSession) {
 		return feeRateGapResult(primaryHealth, symbols, "scope_changed_during_fetch", now)
 	}
 
@@ -323,8 +323,8 @@ func (c *marketEventCache) heldShortFeeRateCoverage(
 			rows = append(rows, feeRateFailureRow(result.target, state.LastGood[result.target.stateKey], attempt))
 			continue
 		}
-		completedSession, _, _ := regimecore.LastCompletedMarketSession(completedAt, marketcal.MarketUSEquity)
-		if record.SessionDate != completedSession {
+		completed, _, _ := marketcal.LastCompletedSession(completedAt, marketcal.MarketUSEquity)
+		if record.SessionDate != completed.Date {
 			// A valid older bar is useful retained context, but it is not a
 			// successful observation of the latest completed publication. Keep
 			// only the 15-second identical-wire boundary durable; the longer
@@ -441,17 +441,17 @@ func (c *marketEventCache) borrowApplicability(symbols []string, canonical bool,
 		return ""
 	}
 	scope := scopeProvider()
-	if !brokerScopeConcrete(scope) {
+	if !scope.Concrete() {
 		return ""
 	}
 	raw, receipt, err := readPositions()
 	// The snapshot's start time can precede a receipt that arrived during its
 	// earlier source reads; classify the stream as of this read.
 	now := c.now().UTC()
-	if !sameBrokerScope(scope, scopeProvider()) {
+	if !scope.Same(scopeProvider()) {
 		return ""
 	}
-	if err != nil || classifyPortfolioStreamHealth(scope, receipt, now) != alertshadow.OrderIntegrityHealthCurrent || !cachedPositionsMatchBrokerScope(raw, scope) {
+	if err != nil || c.streamHealth(scope, receipt, now) != alertshadow.OrderIntegrityHealthCurrent || !c.positionsInScope(raw, scope) {
 		return c.retainedBorrowIrrelevance(symbols, scope, now)
 	}
 	short := holdsExactShortStock(raw, symbols)
@@ -493,7 +493,7 @@ func (c *marketEventCache) retainedBorrowIrrelevance(symbols []string, scope sta
 	verdict := c.borrowIrrelevant
 	c.mu.Unlock()
 	if verdict.derivedAt.IsZero() || verdict.derivedAt.After(now) || now.Sub(verdict.derivedAt) > marketEventsBorrowApplicabilityRetain ||
-		!sameBrokerScope(verdict.broker, scope) || !slices.Equal(verdict.symbols, symbols) {
+		!verdict.broker.Same(scope) || !slices.Equal(verdict.symbols, symbols) {
 		return ""
 	}
 	return "not_relevant"
@@ -619,15 +619,15 @@ func (c *marketEventCache) feeRateEvaluationStillCurrent(
 	binding ibkrlib.HistoricalSessionBinding,
 	evaluateAt time.Time,
 ) bool {
-	if scopeProvider == nil || !sameBrokerScope(expectedScope, scopeProvider()) || !feeRateSessionCurrent(connector, binding) {
+	if scopeProvider == nil || !expectedScope.Same(scopeProvider()) || !feeRateSessionCurrent(connector, binding) {
 		return false
 	}
 	raw, receipt, err := readPositions()
-	if err != nil || classifyPortfolioStreamHealth(expectedScope, receipt, evaluateAt.UTC()) != alertshadow.OrderIntegrityHealthCurrent ||
-		!cachedPositionsMatchBrokerScope(raw, expectedScope) {
+	if err != nil || c.streamHealth(expectedScope, receipt, evaluateAt.UTC()) != alertshadow.OrderIntegrityHealthCurrent ||
+		!c.positionsInScope(raw, expectedScope) {
 		return false
 	}
-	if !sameBrokerScope(expectedScope, scopeProvider()) || !feeRateSessionCurrent(connector, binding) {
+	if !expectedScope.Same(scopeProvider()) || !feeRateSessionCurrent(connector, binding) {
 		return false
 	}
 	return marketEventFeeRateRelevanceFingerprint(raw, symbols) == expectedRelevance
@@ -745,8 +745,8 @@ func (c *marketEventCache) reusableFeeRateRow(
 			if attempt.NextAttempt != nil && now.Before(*attempt.NextAttempt) {
 				return row, true
 			}
-			completedDate, _, current := regimecore.LastCompletedMarketSession(now, marketcal.MarketUSEquity)
-			if current && record.SessionDate == completedDate {
+			completed, _, current := marketcal.LastCompletedSession(now, marketcal.MarketUSEquity)
+			if current && record.SessionDate == completed.Date {
 				return row, true
 			}
 		}
@@ -780,7 +780,7 @@ func feeRateRecordRow(record marketEventFeeRateRecord, observedAt, evaluateAt ti
 	feeRate := record.FeeRate
 	status := rpc.BorrowFeeCoverageScaleUnknown
 	reason := "scale_not_commissioned"
-	if completedDate, _, ok := regimecore.LastCompletedMarketSession(evaluateAt, marketcal.MarketUSEquity); ok && record.SessionDate != completedDate {
+	if completed, _, ok := marketcal.LastCompletedSession(evaluateAt, marketcal.MarketUSEquity); ok && record.SessionDate != completed.Date {
 		status = rpc.BorrowFeeCoverageStale
 		reason = "completed_session_bar_stale"
 	}
@@ -899,7 +899,7 @@ func feeRateAggregateHealth(primary rpc.SourceHealth, rows []rpc.MarketEventBorr
 }
 
 func selectCompletedFeeRateRecord(target marketEventFeeRateTarget, scopeFingerprint string, bars []ibkrlib.HistoricalBar, observedAt time.Time) (marketEventFeeRateRecord, error) {
-	completedDate, _, ok := regimecore.LastCompletedMarketSession(observedAt, marketcal.MarketUSEquity)
+	completed, _, ok := marketcal.LastCompletedSession(observedAt, marketcal.MarketUSEquity)
 	if !ok {
 		return marketEventFeeRateRecord{}, &ibkrlib.HistoricalRequestError{Category: ibkrlib.HistoricalFailureNoData}
 	}
@@ -915,7 +915,7 @@ func selectCompletedFeeRateRecord(target marketEventFeeRateTarget, scopeFingerpr
 			return marketEventFeeRateRecord{}, &ibkrlib.HistoricalDataValidationError{Reason: "duplicate_session_date"}
 		}
 		seenDates[date] = struct{}{}
-		if date > completedDate || (selectedDate != "" && date < selectedDate) {
+		if date > completed.Date || (selectedDate != "" && date < selectedDate) {
 			continue
 		}
 		selected = bar
@@ -924,7 +924,7 @@ func selectCompletedFeeRateRecord(target marketEventFeeRateTarget, scopeFingerpr
 	if selectedDate == "" || math.IsNaN(selected.Close) || math.IsInf(selected.Close, 0) || selected.Close < 0 {
 		return marketEventFeeRateRecord{}, &ibkrlib.HistoricalRequestError{Category: ibkrlib.HistoricalFailureNoData}
 	}
-	asOf := marketCloseForDate(marketcal.MarketUSEquity, selectedDate, observedAt)
+	asOf := marketcal.SessionClose(marketcal.MarketUSEquity, selectedDate)
 	if asOf.IsZero() || asOf.After(observedAt) {
 		return marketEventFeeRateRecord{}, &ibkrlib.HistoricalDataValidationError{Reason: "invalid_daily_as_of"}
 	}

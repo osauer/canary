@@ -26,7 +26,6 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
-	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/publichttp"
@@ -118,10 +117,6 @@ func marketEventsNoRedirect(*http.Request, []*http.Request) error {
 	return http.ErrUseLastResponse
 }
 
-// fetchIBKRBorrowFees acquires the IBKR short-stock file. lastSourceURL names
-// the endpoint that served the retained last-good file, which is tried first.
-var fetchIBKRBorrowFees = fetchIBKRBorrowFeesFTP
-
 // borrowFeeFTPSource is the IBKR short-stock FTP distribution: endpoints in
 // preference order, the published anonymous login, the file and the time
 // budgets of one attempt.
@@ -146,12 +141,16 @@ var ibkrBorrowFeeFTP = borrowFeeFTPSource{
 	transferTimeout: marketEventsFTPTransferTimeout,
 }
 
+// marketEventCache holds the last good answer of every source, its failures and its
+// retry clocks. It is safe for concurrent use.
 type marketEventCache struct {
-	// noIBKRHosts keeps the IBKR borrow-fee FTP dial off under another broker.
-	noIBKRHosts bool
-	// offline keeps every public source off (Nasdaq Trader's Reg SHO list and
-	// halts, the borrow-fee FTP) in a simulated daemon; broker reads stay on.
-	offline                   bool
+	noIBKRHosts, offline      bool
+	infof, warnf              func(string, ...any)
+	streamHealth              func(stateio.BrokerScope, ibkrlib.PortfolioStreamHealth, time.Time) string
+	positionsInScope          func([]*ibkrlib.RawPosition, stateio.BrokerScope) bool
+	fetchRegSHO               func(context.Context, time.Time) (marketEventRegSHOEntry, error)
+	fetchHalts                func(context.Context) (marketEventHaltsEntry, error)
+	fetchBorrowFees           func(context.Context, string) (marketEventBorrowFeeEntry, error)
 	mu                        sync.Mutex
 	borrowFeesRefreshGate     chan struct{}
 	borrowInventoryGate       chan struct{}
@@ -201,10 +200,6 @@ type marketEventCache struct {
 	// shortableAbsent remain memory-only control state.
 	authority *corestore.Store
 
-	// logger reports borrow-fee failure-class changes and recovery; nil is
-	// silent.
-	logger *Logger
-
 	// canonical is the held-name scope last derived from the daemon's own
 	// positions read. Memory only; see marketEventCanonicalScope.
 	canonical marketEventCanonicalScope
@@ -247,7 +242,7 @@ func (c *marketEventCache) scopeFor(symbols []string, broker stateio.BrokerScope
 	c.mu.Lock()
 	scope := c.canonical
 	c.mu.Unlock()
-	if scope.derivedAt.IsZero() || scope.derivedAt.After(now) || now.Sub(scope.derivedAt) > marketEventsCanonicalScopeFor || !sameBrokerScope(scope.broker, broker) {
+	if scope.derivedAt.IsZero() || scope.derivedAt.After(now) || now.Sub(scope.derivedAt) > marketEventsCanonicalScopeFor || !scope.broker.Same(broker) {
 		return nil, false
 	}
 	for _, symbol := range scope.unquoted {
@@ -357,22 +352,20 @@ type marketEventBorrowFeeRecord struct {
 	RebateRateUnpublished bool `json:"rebate_rate_unpublished,omitempty"`
 }
 
-func newMarketEventCache(now func() time.Time) *marketEventCache {
-	if now == nil {
-		now = time.Now
-	}
-	return &marketEventCache{
-		regSHOFreshFor: marketEventsRegSHOFreshFor,
-		haltsFreshFor:  marketEventsHaltsFreshFor,
-		now:            now,
-	}
+func (s *Server) installMarketEventCache() {
+	s.marketCaches.marketEvents = newMarketEventCache(s.marketEventOptions())
 }
 
-func (s *Server) installMarketEventCache() {
-	s.marketCaches.marketEvents = newMarketEventCache(s.now)
-	s.marketCaches.marketEvents.logger = s.logger
-	s.marketCaches.marketEvents.noIBKRHosts = s.opendBroker.opend != nil
-	s.marketCaches.marketEvents.offline = s.sim.simulator
+// marketEventOptions binds the market-event cache to this daemon.
+func (s *Server) marketEventOptions() marketEventOptions {
+	o := marketEventOptions{
+		Now: s.now, NoIBKRHosts: s.opendBroker.opend != nil, Offline: s.sim.simulator,
+		StreamHealth: classifyPortfolioStreamHealth, PositionsInScope: cachedPositionsMatchBrokerScope,
+	}
+	if s.logger != nil {
+		o.Infof, o.Warnf = s.logger.Infof, s.logger.Warnf
+	}
+	return o
 }
 
 func (s *Server) handleMarketEventsSnapshot(ctx context.Context, req *rpc.Request) (*rpc.MarketEventsResult, error) {
@@ -417,14 +410,18 @@ func (s *Server) marketEventsForSymbols(ctx context.Context, symbols []string) r
 	// Fence the whole acquisition. Capturing after it would attach a late
 	// old-session inventory result to a newly connected broker session.
 	binding, _ := a.Capture()
-	result := s.marketCaches.marketEvents.snapshot(ctx, symbols, s.marketCaches.subs, connector, s.currentBrokerStateScope)
+	var hold marketEventHoldLine
+	if subs := s.marketCaches.subs; subs != nil {
+		hold = subs.Hold
+	}
+	result := s.marketCaches.marketEvents.snapshot(ctx, symbols, hold, connector, s.currentBrokerStateScope)
 	if canonical {
 		s.observeEventHealth(result, sessionOf(a), binding)
 	}
 	return result
 }
 
-func (c *marketEventCache) snapshot(ctx context.Context, symbols []string, subs *subManager, connector *ibkrlib.Connector, scopeProviders ...func() stateio.BrokerScope) rpc.MarketEventsResult {
+func (c *marketEventCache) snapshot(ctx context.Context, symbols []string, hold marketEventHoldLine, connector *ibkrlib.Connector, scopeProviders ...func() stateio.BrokerScope) rpc.MarketEventsResult {
 	now := c.now().UTC()
 	symbols = normalizeMarketEventSymbols(symbols)
 	res := rpc.MarketEventsResult{
@@ -485,7 +482,7 @@ func (c *marketEventCache) snapshot(ctx context.Context, symbols []string, subs 
 	// Portfolio applicability is independent of provider cadence, so it is
 	// derived once here for both borrow sources rather than by the fallback.
 	borrowApplicability := c.borrowApplicability(symbols, canonical, connector, scopeProvider)
-	borrowHealth := c.borrowInventory(ctx, symbols, unquoted, subs, connector, now, &res)
+	borrowHealth := c.borrowInventory(ctx, symbols, unquoted, hold, connector, now, &res)
 	borrowHealth.Applicability = borrowApplicability
 	res.SourceHealth = append(res.SourceHealth, borrowHealth)
 	borrowFees, borrowFeeHealth, err := c.loadBorrowFees(ctx)
@@ -550,7 +547,7 @@ func (c *marketEventCache) loadRegSHO(ctx context.Context, now time.Time) (marke
 	}
 	c.mu.Unlock()
 
-	entry, err := fetchLatestNasdaqRegSHO(ctx, now)
+	entry, err := c.fetchRegSHO(ctx, now)
 	if err != nil {
 		c.mu.Lock()
 		c.regSHOFailedAt = now
@@ -608,7 +605,7 @@ func (c *marketEventCache) loadHalts(ctx context.Context, now time.Time) (market
 	}
 	c.mu.Unlock()
 
-	entry, err := fetchNasdaqTradeHalts(ctx)
+	entry, err := c.fetchHalts(ctx)
 	if err != nil {
 		c.mu.Lock()
 		c.haltsFailedAt = now
@@ -716,7 +713,7 @@ func (c *marketEventCache) loadBorrowFees(ctx context.Context) (marketEventBorro
 	c.mu.Unlock()
 
 	attemptedAt := now.UTC()
-	entry, err := fetchIBKRBorrowFees(ctx, cached.SourceURL)
+	entry, err := c.fetchBorrowFees(ctx, cached.SourceURL)
 	if ctx.Err() != nil {
 		return c.canceledBorrowFeeRefresh(ctx.Err(), c.now().UTC())
 	}
@@ -818,7 +815,7 @@ func borrowFeeEntryNotes(entry marketEventBorrowFeeEntry, note string) []string 
 // logBorrowFeeFailure warns once per change of failure class (code and stage),
 // so a persistent outage is visible without logging every retry.
 func (c *marketEventCache) logBorrowFeeFailure(previous *marketEventBorrowFeeAttempt, failure rpc.SourceFailure, err error, next time.Time) {
-	if c.logger == nil {
+	if c.warnf == nil {
 		return
 	}
 	if previous != nil && previous.Outcome == marketEventBorrowFeeOutcomeFailure && previous.Failure != nil &&
@@ -829,16 +826,16 @@ func (c *marketEventCache) logBorrowFeeFailure(previous *marketEventBorrowFeeAtt
 	if sourceErr, ok := errors.AsType[*borrowFeeFetchError](err); ok && sourceErr.endpoint != "" {
 		endpoint = sourceErr.endpoint
 	}
-	c.logger.Warnf("borrow fees: IBKR short-stock refresh failed at %s (%s) on %s; retrying after %s",
+	c.warnf("borrow fees: IBKR short-stock refresh failed at %s (%s) on %s; retrying after %s",
 		failure.Stage, failure.Code, endpoint, next.Format(time.RFC3339))
 }
 
 // logBorrowFeeRecovery reports the first success after a failed attempt.
 func (c *marketEventCache) logBorrowFeeRecovery(previous *marketEventBorrowFeeAttempt, entry marketEventBorrowFeeEntry) {
-	if c.logger == nil || previous == nil || previous.Outcome != marketEventBorrowFeeOutcomeFailure {
+	if c.infof == nil || previous == nil || previous.Outcome != marketEventBorrowFeeOutcomeFailure {
 		return
 	}
-	c.logger.Infof("borrow fees: IBKR short-stock refresh recovered from %s: %d symbols as of %s",
+	c.infof("borrow fees: IBKR short-stock refresh recovered from %s: %d symbols as of %s",
 		entry.SourceURL, len(entry.Symbols), entry.AsOf.Format(time.RFC3339))
 }
 
@@ -879,9 +876,9 @@ func borrowFeesNotDue(cached marketEventBorrowFeeEntry, lastAttempt *marketEvent
 		return marketEventBorrowFeeEntry{}, health, nil
 	}
 	status := rpc.SourceStatusStale
-	if completedDate, _, ok := regimecore.LastCompletedMarketSession(now, marketcal.MarketUSEquity); ok && !cached.AsOf.IsZero() && !cached.AsOf.After(now) {
+	if completed, _, ok := marketcal.LastCompletedSession(now, marketcal.MarketUSEquity); ok && !cached.AsOf.IsZero() && !cached.AsOf.After(now) {
 		ny, err := time.LoadLocation("America/New_York")
-		if err == nil && cached.AsOf.In(ny).Format("2006-01-02") == completedDate {
+		if err == nil && cached.AsOf.In(ny).Format("2006-01-02") == completed.Date {
 			status = rpc.SourceStatusOK
 		}
 	} else if !cached.AsOf.IsZero() && !cached.AsOf.After(now) && now.Sub(cached.AsOf) <= marketEventsBorrowFeeMaxAge {
@@ -993,10 +990,6 @@ func parseNasdaqRegSHO(r io.Reader) (marketEventRegSHOEntry, error) {
 		}
 	}
 	return entry, nil
-}
-
-func fetchIBKRBorrowFeesFTP(ctx context.Context, lastSourceURL string) (marketEventBorrowFeeEntry, error) {
-	return ibkrBorrowFeeFTP.fetch(ctx, lastSourceURL)
 }
 
 // fetch tries each endpoint once, starting with the one that served
@@ -1608,7 +1601,7 @@ func marketEventRegSHOFlag(sym string, rec marketEventRegSHORecord, source marke
 		SourceURL:  source.SourceURL,
 		AsOf:       source.AsOf,
 		ObservedAt: now,
-		Details: compactNonEmptyStrings(
+		Details: rpc.CompactDetails(
 			"threshold security",
 			"market_category="+rec.MarketCategory,
 			"rule_3210="+rec.Rule3210,
@@ -1653,7 +1646,7 @@ func marketEventHaltFlag(sym string, rec marketEventHaltRecord, source marketEve
 		SourceURL:  source.SourceURL,
 		AsOf:       source.AsOf,
 		ObservedAt: now,
-		Details: compactNonEmptyStrings(
+		Details: rpc.CompactDetails(
 			"reason_code="+rec.ReasonCode,
 			rec.IssueName,
 			rec.Market,
@@ -1675,13 +1668,13 @@ func marketEventLULDReason(reason string) bool {
 	}
 }
 
-func (c *marketEventCache) borrowInventory(ctx context.Context, symbols, unquoted []string, subs *subManager, connector *ibkrlib.Connector, now time.Time, res *rpc.MarketEventsResult) rpc.SourceHealth {
+func (c *marketEventCache) borrowInventory(ctx context.Context, symbols, unquoted []string, hold marketEventHoldLine, connector *ibkrlib.Connector, now time.Time, res *rpc.MarketEventsResult) rpc.SourceHealth {
 	if c.noIBKRHosts {
 		return marketEventSourceHealth("borrow_inventory", rpc.SourceStatusNotApplicable, time.Time{}, now, marketEventsInventoryMaxAge, "none", []string{"IBKR only"})
 	}
 	open := c.openInventoryTransport
 	if open == nil {
-		open = func() (borrowInventoryTransport, bool) { return c.connectorInventoryTransport(subs, connector) }
+		open = func() (borrowInventoryTransport, bool) { return c.connectorInventoryTransport(hold, connector) }
 	}
 	transport, ok := open()
 	if !ok {
@@ -1701,9 +1694,9 @@ type borrowInventoryTransport struct {
 
 // connectorInventoryTransport binds the shortable-share read to connector's
 // ready session; false means no usable session.
-func (c *marketEventCache) connectorInventoryTransport(subs *subManager, connector *ibkrlib.Connector) (borrowInventoryTransport, bool) {
+func (c *marketEventCache) connectorInventoryTransport(hold marketEventHoldLine, connector *ibkrlib.Connector) (borrowInventoryTransport, bool) {
 	binding, ready := connector.CaptureSession()
-	if !ready || subs == nil || connector.BackendLink().Down {
+	if !ready || hold == nil || connector.BackendLink().Down {
 		return borrowInventoryTransport{}, false
 	}
 	peek := func(sym string) *ibkrlib.MarketData { return connector.MarketDataSnapshot()[sym] }
@@ -1712,7 +1705,7 @@ func (c *marketEventCache) connectorInventoryTransport(subs *subManager, connect
 		current: func() bool { return connector.SessionCurrent(binding) && !connector.BackendLink().Down },
 		peek:    peek,
 		probe: func(probeCtx context.Context, sym string) (*ibkrlib.MarketData, error) {
-			release, err := subs.Hold(probeCtx, sym)
+			release, err := hold(probeCtx, sym)
 			if err != nil {
 				return nil, err
 			}
@@ -1778,7 +1771,7 @@ func marketEventBorrowFeeFlag(sym string, rec marketEventBorrowFeeRecord, source
 		ObservedAt: now,
 		Value:      &value,
 		Unit:       "pct_annualized",
-		Details: compactNonEmptyStrings(
+		Details: rpc.CompactDetails(
 			fmt.Sprintf("fee_rate=%.4f%%", rec.FeeRate),
 			rebate,
 			available,
@@ -1852,18 +1845,6 @@ func cloneBorrowFeeEntry(in marketEventBorrowFeeEntry) marketEventBorrowFeeEntry
 	if in.Symbols != nil {
 		out.Symbols = make(map[string]marketEventBorrowFeeRecord, len(in.Symbols))
 		maps.Copy(out.Symbols, in.Symbols)
-	}
-	return out
-}
-
-func compactNonEmptyStrings(values ...string) []string {
-	out := []string{}
-	for _, value := range values {
-		value = strings.TrimSpace(value)
-		if value == "" || strings.HasSuffix(value, "=") {
-			continue
-		}
-		out = append(out, value)
 	}
 	return out
 }

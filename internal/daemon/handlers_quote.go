@@ -969,11 +969,7 @@ func marketCloseForDate(market marketcal.Market, date string, at time.Time) time
 	if date == "" {
 		return time.Time{}
 	}
-	res, err := marketcal.New().Query(marketcal.Query{Market: market, Date: date, Days: 1})
-	if err != nil || res.Session.Close.IsZero() {
-		return time.Time{}
-	}
-	return res.Session.Close
+	return marketcal.SessionClose(market, date)
 }
 
 func marketCloseForHistoricalBar(market marketcal.Market, bar ibkrlib.HistoricalBar, at time.Time) time.Time {

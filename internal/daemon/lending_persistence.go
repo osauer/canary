@@ -82,6 +82,14 @@ func mergeLendingBorrowDates(in []lendingBorrowDate, entry marketEventBorrowFeeE
 	return out
 }
 
+// borrowFeeDates returns the retained source dates with a just-read file merged
+// in.
+func (c *marketEventCache) borrowFeeDates(entry marketEventBorrowFeeEntry) []lendingBorrowDate {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return mergeLendingBorrowDates(c.borrowingDates, entry)
+}
+
 func lendingHighDates(dates []lendingBorrowDate, symbol, conID string, minRate float64, now time.Time) int {
 	if id, _ := strconv.Atoi(conID); id <= 0 {
 		return 0

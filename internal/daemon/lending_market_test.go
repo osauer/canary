@@ -93,8 +93,14 @@ func TestLendingMarketIntradayAndFrozenFallback(t *testing.T) {
 func TestLendingMarketBoundedInterestIdentityAndExpiry(t *testing.T) {
 	c, _, now := lendingMarketFixture(t)
 	s := &Server{now: func() time.Time { return now }}
-	s.marketCaches.marketEvents = offlineMarketEventCache(&now)
-	s.marketCaches.marketEvents.borrowFees = marketEventBorrowFeeEntry{AsOf: now.Add(-38 * time.Hour), FetchedAt: now, Symbols: map[string]marketEventBorrowFeeRecord{"AAA": {Symbol: "AAA", ConID: "91001", Currency: "USD"}}}
+	m := &syntheticMarketEvents{now: &now}
+	s.marketCaches.marketEvents = m.cache()
+	friday := time.Date(2026, 10, 2, 19, 0, 0, 0, time.UTC)
+	list := func(at time.Time, conID string) {
+		t.Helper()
+		m.deliver(t, s.marketCaches.marketEvents, at, marketEventBorrowFeeEntry{AsOf: at, SourceURL: "ftp://synthetic.invalid/usa.txt", Symbols: map[string]marketEventBorrowFeeRecord{"AAA": {Symbol: "AAA", ConID: conID, Currency: "USD"}}})
+	}
+	list(friday, "91001")
 	s.marketCaches.lendingMarket.entries = map[string]lendingMarketEntry{}
 	for i := range lendingMarketCapacity {
 		s.marketCaches.lendingMarket.entries[fmt.Sprint(i)] = lendingMarketEntry{until: now.Add(time.Minute)}
@@ -119,9 +125,7 @@ func TestLendingMarketBoundedInterestIdentityAndExpiry(t *testing.T) {
 	if r := read(); r.Price != nil || r.Status != "pending" {
 		t.Fatal("expired financial fields served")
 	}
-	rec := s.marketCaches.marketEvents.borrowFees.Symbols["AAA"]
-	rec.ConID = "91002"
-	s.marketCaches.marketEvents.borrowFees.Symbols["AAA"] = rec
+	list(friday.Add(time.Hour-time.Minute), "91002")
 	if r := read(); r.Contract.ConID != 91002 || r.Price != nil {
 		t.Fatal("contract identity change retained prior evidence")
 	}

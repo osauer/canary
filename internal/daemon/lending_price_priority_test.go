@@ -160,18 +160,21 @@ func TestLendingThinEnrichmentPreservesMatchingCompletedFields(t *testing.T) {
 func TestShortInterestFinalMarketRankingOwnsDisplayedPriority(t *testing.T) {
 	now := time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)
 	s := &Server{now: func() time.Time { return now }}
-	s.marketCaches.marketEvents = offlineMarketEventCache(&now)
-	s.marketCaches.marketEvents.borrowFees = marketEventBorrowFeeEntry{AsOf: now.Add(-38 * time.Hour), FetchedAt: now, Symbols: map[string]marketEventBorrowFeeRecord{}}
+	m := &syntheticMarketEvents{now: &now}
+	s.marketCaches.marketEvents = m.cache()
+	friday := time.Date(2026, 10, 2, 19, 55, 0, 0, time.UTC)
+	file := marketEventBorrowFeeEntry{AsOf: friday, SourceURL: "ftp://synthetic.invalid/usa.txt", Symbols: map[string]marketEventBorrowFeeRecord{}}
 	s.marketCaches.shortInterest.publication = shortInterestPublication{URL: "https://cdn.finra.org/equity/otcmarket/biweekly/shrt20260915.csv", SettlementDate: "2026-09-15", FetchedAt: now}
 	s.marketCaches.lendingMarket.entries = map[string]lendingMarketEntry{}
 	for i, symbol := range []string{"AAA", "BBB"} {
 		c := rpc.ContractParams{Symbol: symbol, SecType: "STK", Currency: "USD", ConID: 91001 + i, Exchange: "SMART"}
-		s.marketCaches.marketEvents.borrowFees.Symbols[symbol] = marketEventBorrowFeeRecord{Symbol: symbol, ConID: fmt.Sprint(c.ConID), Currency: "USD", FeeRate: 60}
+		file.Symbols[symbol] = marketEventBorrowFeeRecord{Symbol: symbol, ConID: fmt.Sprint(c.ConID), Currency: "USD", FeeRate: 60}
 		s.marketCaches.shortInterest.publication.Rows = append(s.marketCaches.shortInterest.publication.Rows, rpc.ShortInterestRow{Symbol: symbol, Name: "Synthetic " + symbol, Market: "NYSE", SettlementDate: "2026-09-15", ShortInterestShares: 100, AverageDailyVolume: 50})
 		price := float64(10 + i*90)
 		daily := rpc.LendingMarketRow{Symbol: symbol, Contract: c, Status: "partial", CheckedAt: now.Add(-time.Hour), ValidUntil: now.Add(-time.Minute), Price: &price, PriceKind: "close", PriceAt: time.Date(2026, 10, 2, 0, 0, 0, 0, time.UTC)}
 		s.marketCaches.lendingMarket.entries[symbol] = lendingMarketEntry{contract: c, family: "short_interest", daily: daily, row: daily, until: now.Add(time.Hour), attempted: now.Add(-time.Hour), pricePhaseDone: true}
 	}
+	m.deliver(t, s.marketCaches.marketEvents, friday, file)
 	// Raw source rows contain no prices, so the preliminary rank is AAA first.
 	// After cached context joins, BBB is the only visible match and must get focus.
 	p, _ := rpc.NormalizeShortInterestScreenParams(rpc.ShortInterestScreenParams{Limit: 1, MinPrice: 50, SortBy: "price", SortDir: "desc"})
@@ -192,8 +195,10 @@ func TestShortInterestFinalMarketRankingOwnsDisplayedPriority(t *testing.T) {
 func TestShortInterestFilteredKnownMatchRetainsProvisionalIdentity(t *testing.T) {
 	now := time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)
 	s := &Server{now: func() time.Time { return now }}
-	s.marketCaches.marketEvents = offlineMarketEventCache(&now)
-	s.marketCaches.marketEvents.borrowFees = marketEventBorrowFeeEntry{AsOf: now.Add(-38 * time.Hour), FetchedAt: now, Symbols: map[string]marketEventBorrowFeeRecord{"BBB": {Symbol: "BBB", ConID: "91002", Currency: "USD", FeeRate: 60}}}
+	m := &syntheticMarketEvents{now: &now}
+	s.marketCaches.marketEvents = m.cache()
+	friday := time.Date(2026, 10, 2, 19, 55, 0, 0, time.UTC)
+	m.deliver(t, s.marketCaches.marketEvents, friday, marketEventBorrowFeeEntry{AsOf: friday, SourceURL: "ftp://synthetic.invalid/usa.txt", Symbols: map[string]marketEventBorrowFeeRecord{"BBB": {Symbol: "BBB", ConID: "91002", Currency: "USD", FeeRate: 60}}})
 	s.marketCaches.shortInterest.publication = shortInterestPublication{URL: "https://cdn.finra.org/equity/otcmarket/biweekly/shrt20260915.csv", SettlementDate: "2026-09-15", FetchedAt: now, Rows: []rpc.ShortInterestRow{
 		{Symbol: "AAA", Name: "Synthetic Alpha", Market: "NYSE", ShortInterestShares: 200, AverageDailyVolume: 50, SettlementDate: "2026-09-15"},
 		{Symbol: "BBB", Name: "Synthetic Beta", Market: "NYSE", ShortInterestShares: 100, AverageDailyVolume: 50, SettlementDate: "2026-09-15"},

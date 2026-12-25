@@ -148,7 +148,7 @@ func validateMarketEventFeeRateRecord(key string, record marketEventFeeRateRecor
 	if _, err := time.Parse("2006-01-02", record.SessionDate); err != nil {
 		return fmt.Errorf("invalid TWS borrow-fee session %q", key)
 	}
-	expectedClose := marketCloseForDate(marketcal.MarketUSEquity, record.SessionDate, record.ObservedAt)
+	expectedClose := marketcal.SessionClose(marketcal.MarketUSEquity, record.SessionDate)
 	if expectedClose.IsZero() || !record.AsOf.Equal(expectedClose.UTC()) {
 		return fmt.Errorf("invalid TWS borrow-fee session close %q", key)
 	}

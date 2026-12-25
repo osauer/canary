@@ -11,7 +11,7 @@ import (
 func TestLendingHighDatesPersistDistinctAndReset(t *testing.T) {
 	store := openMarketTestCoreStore(t)
 	now := time.Date(2026, 10, 2, 18, 0, 0, 0, time.UTC)
-	cache := newMarketEventCache(func() time.Time { return now })
+	cache := newMarketEventCache(marketEventOptions{Now: func() time.Time { return now }})
 	if err := cache.UseCoreStore(store); err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +36,7 @@ func TestLendingHighDatesPersistDistinctAndReset(t *testing.T) {
 	if len(lendingFeeHistory(cache.borrowingDates, "AAA", "", now)) != 0 {
 		t.Fatal("unknown identity inherited history")
 	}
-	restarted := newMarketEventCache(func() time.Time { return now })
+	restarted := newMarketEventCache(marketEventOptions{Now: func() time.Time { return now }})
 	if err := restarted.UseCoreStore(store); err != nil {
 		t.Fatal(err)
 	}

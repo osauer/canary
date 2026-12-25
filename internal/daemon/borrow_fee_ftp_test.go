@@ -140,7 +140,7 @@ func TestBorrowFeeAuthorityLoadsVersion2AndRoundTripsVersion3(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 9, 24, 16, 0, 0, 0, time.UTC)
-	cache := newMarketEventCache(func() time.Time { return now })
+	cache := newMarketEventCache(marketEventOptions{Now: func() time.Time { return now }})
 	if err := cache.UseCoreStore(store); err != nil {
 		t.Fatalf("version 2 authority rejected: %v", err)
 	}
@@ -156,7 +156,7 @@ func TestBorrowFeeAuthorityLoadsVersion2AndRoundTripsVersion3(t *testing.T) {
 	if err := cache.persistBorrowFeeSuccess(ctx, entry, now, now); err != nil {
 		t.Fatal(err)
 	}
-	restarted := newMarketEventCache(func() time.Time { return now })
+	restarted := newMarketEventCache(marketEventOptions{Now: func() time.Time { return now }})
 	if err := restarted.UseCoreStore(store); err != nil {
 		t.Fatalf("version 3 authority rejected: %v", err)
 	}
@@ -172,7 +172,7 @@ func TestBorrowFeeAuthorityLoadsVersion2AndRoundTripsVersion3(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := newMarketEventCache(func() time.Time { return now }).UseCoreStore(other); err == nil {
+	if err := newMarketEventCache(marketEventOptions{Now: func() time.Time { return now }}).UseCoreStore(other); err == nil {
 		t.Fatal("version 2 authority carrying version 3 fields was accepted")
 	}
 }
@@ -368,13 +368,6 @@ func loopbackBorrowFTPSource(t *testing.T, endpoints []string, routes map[string
 	return src, dials
 }
 
-// useBorrowFTPSource installs src as the production source for one test.
-func useBorrowFTPSource(t *testing.T, src borrowFeeFTPSource) {
-	orig, origFetch := ibkrBorrowFeeFTP, fetchIBKRBorrowFees
-	ibkrBorrowFeeFTP, fetchIBKRBorrowFees = src, fetchIBKRBorrowFeesFTP
-	t.Cleanup(func() { ibkrBorrowFeeFTP, fetchIBKRBorrowFees = orig, origFetch })
-}
-
 const (
 	borrowFTPDocumented = "ftp3.interactivebrokers.com"
 	borrowFTPMirror     = "ftp2.interactivebrokers.com"
@@ -387,10 +380,9 @@ func TestBorrowFeeFTPFailsOverToSecondEndpoint(t *testing.T) {
 	src, dials := loopbackBorrowFTPSource(t, ibkrBorrowFeeFTP.endpoints, map[string]string{
 		borrowFTPDocumented: "", borrowFTPMirror: mirror.start(t),
 	})
-	useBorrowFTPSource(t, src)
 
 	store := openMarketTestCoreStore(t)
-	cache := newMarketEventCache(func() time.Time { return now })
+	cache := newMarketEventCache(marketEventOptions{Now: func() time.Time { return now }, Sources: marketEventSources{BorrowFees: src.fetch}})
 	if err := cache.UseCoreStore(store); err != nil {
 		t.Fatal(err)
 	}
@@ -426,7 +418,7 @@ func TestBorrowFeeFTPFailsOverToSecondEndpoint(t *testing.T) {
 		t.Fatalf("success did not replace the dns_failed attempt: %+v", state)
 	}
 
-	restarted := newMarketEventCache(func() time.Time { return now.Add(time.Minute) })
+	restarted := newMarketEventCache(marketEventOptions{Now: func() time.Time { return now.Add(time.Minute) }, Sources: marketEventSources{BorrowFees: src.fetch}})
 	if err := restarted.UseCoreStore(store); err != nil {
 		t.Fatal(err)
 	}
@@ -455,9 +447,8 @@ func TestBorrowFeeFTPBothEndpointsFailKeepsTypedBackoff(t *testing.T) {
 	src, dials := loopbackBorrowFTPSource(t, ibkrBorrowFeeFTP.endpoints, map[string]string{
 		borrowFTPDocumented: rejecting.start(t), borrowFTPMirror: "",
 	})
-	useBorrowFTPSource(t, src)
 	store := openMarketTestCoreStore(t)
-	cache := newMarketEventCache(func() time.Time { return now })
+	cache := newMarketEventCache(marketEventOptions{Now: func() time.Time { return now }, Sources: marketEventSources{BorrowFees: src.fetch}})
 	if err := cache.UseCoreStore(store); err != nil {
 		t.Fatal(err)
 	}
@@ -522,9 +513,8 @@ func TestBorrowFeeFTPCancellationMidTransferPersistsNothing(t *testing.T) {
 	now := time.Date(2026, 9, 24, 16, 0, 0, 0, time.UTC)
 	server := &fakeBorrowFTP{body: syntheticBorrowFeeBody("2026.09.24|11:58:00"), chunks: 50, chunkGap: 200 * time.Millisecond}
 	src, _ := loopbackBorrowFTPSource(t, []string{borrowFTPMirror}, map[string]string{borrowFTPMirror: server.start(t)})
-	useBorrowFTPSource(t, src)
 	store := openMarketTestCoreStore(t)
-	cache := newMarketEventCache(func() time.Time { return now })
+	cache := newMarketEventCache(marketEventOptions{Now: func() time.Time { return now }, Sources: marketEventSources{BorrowFees: src.fetch}})
 	if err := cache.UseCoreStore(store); err != nil {
 		t.Fatal(err)
 	}
@@ -586,7 +576,7 @@ func TestBorrowFeeNotDueCarriesNextOpen(t *testing.T) {
 		{"weekend", time.Date(2026, 9, 26, 15, 0, 0, 0, time.UTC), lastGood, failure, time.Date(2026, 9, 28, 13, 30, 0, 0, time.UTC)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			cache := newMarketEventCache(func() time.Time { return tc.now })
+			cache := newMarketEventCache(marketEventOptions{Now: func() time.Time { return tc.now }})
 			cache.borrowFees, cache.borrowFeesLastAttempt = tc.cached, tc.attempt
 			_, health, err := cache.loadBorrowFees(t.Context())
 			if err != nil || health.RefreshState != rpc.SourceRefreshNotDue {
@@ -604,11 +594,15 @@ func TestBorrowFeeNotDueCarriesNextOpen(t *testing.T) {
 
 func TestBorrowFeeLogsFailureClassChangeAndRecovery(t *testing.T) {
 	now := time.Date(2026, 9, 24, 14, 0, 0, 0, time.UTC)
-	cache := newMarketEventCache(func() time.Time { return now })
 	var buf bytes.Buffer
-	cache.logger = &Logger{l: slog.New(slog.NewTextHandler(&buf, nil))}
-	orig := fetchIBKRBorrowFees
-	t.Cleanup(func() { fetchIBKRBorrowFees = orig })
+	logger := slog.New(slog.NewTextHandler(&buf, nil))
+	var fetch func() (marketEventBorrowFeeEntry, error)
+	cache := newMarketEventCache(marketEventOptions{
+		Now:     func() time.Time { return now },
+		Infof:   func(f string, a ...any) { logger.Info(fmt.Sprintf(f, a...)) },
+		Warnf:   func(f string, a ...any) { logger.Warn(fmt.Sprintf(f, a...)) },
+		Sources: marketEventSources{BorrowFees: func(context.Context, string) (marketEventBorrowFeeEntry, error) { return fetch() }},
+	})
 	outcomes := []error{
 		newBorrowFeeFetchError(rpc.SourceFailureTimeout, rpc.SourceFailureStageFTPControlConnect, true),
 		newBorrowFeeFetchError(rpc.SourceFailureTimeout, rpc.SourceFailureStageFTPControlConnect, true),
@@ -618,7 +612,7 @@ func TestBorrowFeeLogsFailureClassChangeAndRecovery(t *testing.T) {
 	}
 	want := []struct{ warns, recoveries int }{{1, 0}, {1, 0}, {2, 0}, {2, 1}, {2, 1}}
 	for i, outcome := range outcomes {
-		fetchIBKRBorrowFees = func(context.Context, string) (marketEventBorrowFeeEntry, error) {
+		fetch = func() (marketEventBorrowFeeEntry, error) {
 			if outcome != nil {
 				return marketEventBorrowFeeEntry{}, outcome
 			}

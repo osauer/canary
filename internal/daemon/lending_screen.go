@@ -40,9 +40,7 @@ func (s *Server) handleLendingScreen(ctx context.Context, req *rpc.Request) (*rp
 			symbols = append(symbols, r.Symbol)
 		}
 		market := s.lendingMarketRowsForFamily(bulk, health, symbols, now, "lending", symbols[:min(p.Limit, len(symbols))])
-		s.marketCaches.marketEvents.mu.Lock()
-		dates := mergeLendingBorrowDates(s.marketCaches.marketEvents.borrowingDates, bulk)
-		s.marketCaches.marketEvents.mu.Unlock()
+		dates := s.marketCaches.marketEvents.borrowFeeDates(bulk)
 		for i := range result.Rows {
 			result.Rows[i].Market = &market[i]
 			result.Rows[i].History = lendingFeeHistory(dates, result.Rows[i].Symbol, bulk.Symbols[result.Rows[i].Symbol].ConID, now)
