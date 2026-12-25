@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -35,7 +36,7 @@ func newReducePreviewTestServer(t *testing.T, rows ...rpc.PositionView) (*Server
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
 	var stocks, options []rpc.PositionView
 	for _, row := range rows {
-		if positionWireSecType(row.SecType) == "OPT" {
+		if orderbook.WireSecType(row.SecType) == "OPT" {
 			options = append(options, row)
 		} else {
 			stocks = append(stocks, row)

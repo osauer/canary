@@ -438,7 +438,7 @@ func protectiveExitProposalBlocker(allowStockShort bool, p rpc.TradeProposal, in
 	}
 	contract := p.Contract
 	if strings.TrimSpace(contract.SecType) == "" {
-		contract.SecType = positionWireSecType(p.SecType)
+		contract.SecType = orderbook.WireSecType(p.SecType)
 	}
 	if !bookdelta.IsStockType(contract.SecType) {
 		return rpc.TradingBlocker{}, false
@@ -511,7 +511,7 @@ func (e *proposalEngine) protectiveExitRowBlocker(ctx context.Context, p rpc.Tra
 	if book.ok {
 		contract := p.Contract
 		if strings.TrimSpace(contract.SecType) == "" {
-			contract.SecType = positionWireSecType(p.SecType)
+			contract.SecType = orderbook.WireSecType(p.SecType)
 		}
 		inv = protectiveExitInventoryFromSnapshot(book.snapshot, journalInventory{}, book.scope, rpc.OrderDraft{Action: rpc.OrderActionSell, Contract: contract, Quantity: p.Quantity, OrderType: p.OrderType}, orderPreviewReplaceTarget{})
 	}

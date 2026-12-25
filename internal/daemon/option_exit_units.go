@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -356,7 +357,7 @@ func (e *proposalEngine) optionUnitQuotes(ctx context.Context, x *optionUnitExit
 		dte := optionExitDTE(row, now)
 		x.minDTE = min(x.minDTE, dte)
 		x.positionValue += leg.row.MarketValue
-		unitLeg := rpc.TradeProposalUnitLeg{Contract: proposalContractFromPosition(leg.row, "OPT"), Quantity: leg.row.Quantity, Ratio: leg.ratio, AvgCost: leg.row.AvgCost, DTE: dte}
+		unitLeg := rpc.TradeProposalUnitLeg{Contract: orderbook.HeldContract(leg.row, "OPT"), Quantity: leg.row.Quantity, Ratio: leg.ratio, AvgCost: leg.row.AvgCost, DTE: dte}
 		if row.OptionBid == nil || row.OptionAsk == nil || *row.OptionBid <= 0 || *row.OptionAsk <= 0 || *row.OptionAsk < *row.OptionBid {
 			x.twoSided = false
 		} else {

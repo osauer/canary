@@ -489,7 +489,7 @@ func appendTestLiveMark(t *testing.T, srv *Server, m liveMark) {
 // venue kept as the primary exchange, routed SMART; once only IBIS was, so
 // a reduction of an IBIS2 line quoted on the US calendar.
 func TestProposalContractFromAnIBIS2Position(t *testing.T) {
-	c := proposalContractFromPosition(rpc.PositionView{Symbol: "SYNX", SecType: rpc.SecTypeStock, ConID: 9041, Exchange: "IBIS2", Currency: "EUR", Quantity: 10, Multiplier: 1}, "STK")
+	c := orderbook.HeldContract(rpc.PositionView{Symbol: "SYNX", SecType: rpc.SecTypeStock, ConID: 9041, Exchange: "IBIS2", Currency: "EUR", Quantity: 10, Multiplier: 1}, "STK")
 	if c.Market != "de" || c.PrimaryExch != "IBIS2" || c.Exchange != "SMART" || c.Currency != "EUR" || quotes.StockMarket(c) != marketcal.MarketDEXetra {
 		t.Fatalf("contract %+v", c)
 	}

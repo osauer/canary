@@ -14,6 +14,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/mandatecut"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/mandate"
@@ -75,7 +76,7 @@ func mandateCycleQuantity(c *mandatecut.Cut, in mandateReductionInput, base stri
 		qty = min(qty, limit)
 	}
 	lifted := false
-	if contracts := in.MaxOptionContracts; contracts > 0 && positionWireSecType(c.Row.SecType) == "OPT" && qty > contracts {
+	if contracts := in.MaxOptionContracts; contracts > 0 && orderbook.WireSecType(c.Row.SecType) == "OPT" && qty > contracts {
 		if lifted = in.Exits.admits(c.Row, mandateAction(c.Row), qty); !lifted {
 			limit, qty = contracts, contracts
 		}

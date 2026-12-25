@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/mandatecut"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -170,7 +171,7 @@ func strategyUnitRow(policy policyfiles.Protection, status rpc.ProtectionPolicyS
 		netDebit += float64(leg.Ratio) * held.AvgCost
 		gross += float64(absUnit(leg.Ratio)) * math.Abs(held.Mark) * float64(max(held.Multiplier, 1))
 		value += held.MarketValue
-		legs = append(legs, rpc.TradeProposalUnitLeg{Contract: proposalContractFromPosition(held, "OPT"), Quantity: held.Quantity, Ratio: leg.Ratio, AvgCost: held.AvgCost, DTE: optionExitDTE(held, now)})
+		legs = append(legs, rpc.TradeProposalUnitLeg{Contract: orderbook.HeldContract(held, "OPT"), Quantity: held.Quantity, Ratio: leg.Ratio, AvgCost: held.AvgCost, DTE: optionExitDTE(held, now)})
 	}
 	underlying := normSym(s.Underlying)
 	contract := rpc.ContractParams{Symbol: underlying, SecType: "BAG", Exchange: "SMART", Currency: currency, LocalSymbol: s.ID}

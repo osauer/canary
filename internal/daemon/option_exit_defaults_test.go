@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
-
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -145,7 +145,7 @@ func TestOptionExitStandingCallFetchesExactQuoteWithoutManualDeclaration(t *test
 	f, pos, now := newOptionEvidenceFixture()
 	row := optionExitTestRow()
 	pos.Options[0] = row
-	f.scope.Positions[1].Contract = *previewIBKRContract(proposalContractFromPosition(row, "OPT"))
+	f.scope.Positions[1].Contract = *previewIBKRContract(orderbook.HeldContract(row, "OPT"))
 	f.models[row.ConID].Contract = f.scope.Positions[1].Contract
 	f.models[row.ConID].Delta = new(0.5)
 	engine := &proposalEngine{server: &Server{}, optionExitSource: f, now: func() time.Time { return now }}

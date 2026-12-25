@@ -17,6 +17,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/cashinterest"
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -266,11 +267,11 @@ func cashSweepInvestContract(cfg policyfiles.SweepCurrency, ccy, instrument stri
 // contract id. A bill keeps its own BILL or BOND type.
 func cashSweepHoldingContract(row rpc.PositionView) rpc.ContractParams {
 	if ibkrlib.IsBillOrBond(row.SecType) {
-		c := proposalContractFromPosition(row, ibkrlib.BillOrBondSecType(row.SecType))
+		c := orderbook.HeldContract(row, ibkrlib.BillOrBondSecType(row.SecType))
 		c.Exchange = nonEmptyString(row.Exchange, "SMART")
 		return c
 	}
-	return proposalContractFromPosition(row, positionWireSecType(row.SecType))
+	return orderbook.HeldContract(row, orderbook.WireSecType(row.SecType))
 }
 
 // cashSweepKey is a sweep row's stable key: currency, side, the planned

@@ -404,22 +404,8 @@ func (e *proposalEngine) resolveRowMinTick(row rpc.PositionView) float64 {
 	if e == nil || e.server == nil {
 		return 0
 	}
-	contract := proposalContractFromPosition(row, positionWireSecType(row.SecType))
+	contract := orderbook.HeldContract(row, orderbook.WireSecType(row.SecType))
 	return e.server.resolveContractMinTick(context.Background(), contract, previewMinTickTimeout)
-}
-
-// closeReduceQuantity sizes a close/reduce order for a possibly fractional
-// position: floor the magnitude (protect 10 of 10.5 shares) instead of
-// ceiling it, which would classify as a flip and be blocked with errors that
-// never mention fractions. The remainder is surfaced in proposal details.
-func closeReduceQuantity(position float64) (int, float64) {
-	abs := math.Abs(position)
-	qty := int(math.Floor(abs + 1e-9))
-	remainder := abs - float64(qty)
-	if remainder < 1e-9 {
-		remainder = 0
-	}
-	return qty, remainder
 }
 
 // duplicateProtectiveBlockers prevents two broker-working exits from
@@ -534,7 +520,7 @@ func (e *proposalEngine) shortStopOrderBlockers(ctx context.Context, p rpc.Trade
 	}
 	contract := p.Contract
 	if strings.TrimSpace(contract.SecType) == "" {
-		contract.SecType = positionWireSecType(p.SecType)
+		contract.SecType = orderbook.WireSecType(p.SecType)
 	}
 	draft := rpc.OrderDraft{Action: rpc.OrderActionBuy, Contract: contract, Quantity: p.Quantity, OrderType: p.OrderType}
 	other := protectiveExitInventoryFromSnapshot(snapshot, journal, scope, draft, orderPreviewReplaceTarget{}).OtherWorkingSameSide

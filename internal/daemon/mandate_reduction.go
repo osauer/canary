@@ -15,6 +15,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/mandatecut"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
@@ -168,8 +169,8 @@ func (e *proposalEngine) mandateReductionInput(ctx context.Context, policy polic
 		}
 		if snapshot, inventoryScope, err := s.brokerOpenOrderInventory(ctx, false); err == nil && sameBrokerScope(inventoryScope, scope) {
 			in.WorkingOrder = func(row rpc.PositionView, action string) (bool, bool) {
-				secType := positionWireSecType(row.SecType)
-				probe := rpc.TradeProposal{Action: action, SecType: secType, Contract: proposalContractFromPosition(row, secType)}
+				secType := orderbook.WireSecType(row.SecType)
+				probe := rpc.TradeProposal{Action: action, SecType: secType, Contract: orderbook.HeldContract(row, secType)}
 				order, found, _ := sameContractWorkingOrder(snapshot, inventoryScope, probe)
 				return found, found && mandateConditionalOrder(order.OrderType)
 			}
@@ -443,7 +444,7 @@ func (r *mandateReductionPass) cutRows() ([]rpc.TradeProposal, int) {
 		// outside the US options session, option rows are unmarked and cannot
 		// serve as a fresh quote for automated reduction sizing.
 		optionClosed := optionOnUSOptionsCalendar(c.Row) && !marketcal.USOptionsOpen(r.now)
-		staleOption := (c.Row.Stale || optionClosed) && strings.EqualFold(positionWireSecType(c.Row.SecType), "OPT")
+		staleOption := (c.Row.Stale || optionClosed) && strings.EqualFold(orderbook.WireSecType(c.Row.SecType), "OPT")
 		if !staleOption {
 			// A row blocked here is not sent, so the later rows are judged
 			// against the book without it.
@@ -566,7 +567,7 @@ func (e *proposalEngine) mandateHedgeCloses(in mandateReductionInput, pos *rpc.P
 		if qty <= 0 {
 			continue
 		}
-		key := proposalKey(rpc.TradeProposalBucketMandateReduction, proposalContractFromPosition(row, positionWireSecType(row.SecType)), rpc.OrderActionBuy)
+		key := proposalKey(rpc.TradeProposalBucketMandateReduction, orderbook.HeldContract(row, orderbook.WireSecType(row.SecType)), rpc.OrderActionBuy)
 		switch {
 		case in.Locked != nil && in.Locked(row.ConID):
 			leftOut = append(leftOut, name+" (locked: you keep it, past neutral as it is)")
@@ -798,7 +799,7 @@ func (e *proposalEngine) mandateCandidates(policy policyfiles.Protection, in man
 			continue
 		}
 		name := bookdelta.OptionDesc(row)
-		if positionWireSecType(row.SecType) == "STK" {
+		if orderbook.WireSecType(row.SecType) == "STK" {
 			name = normSym(row.Symbol)
 		}
 		action := mandateAction(row)
@@ -819,7 +820,7 @@ func (e *proposalEngine) mandateCandidates(policy policyfiles.Protection, in man
 		case in.Locked != nil && in.Locked(row.ConID):
 			leftOut = append(leftOut, name+" (locked: you keep it out of every reduction)")
 			continue
-		case in.Ignored != nil && in.Ignored(proposalKey(rpc.TradeProposalBucketMandateReduction, proposalContractFromPosition(row, positionWireSecType(row.SecType)), action)):
+		case in.Ignored != nil && in.Ignored(proposalKey(rpc.TradeProposalBucketMandateReduction, orderbook.HeldContract(row, orderbook.WireSecType(row.SecType)), action)):
 			leftOut = append(leftOut, name+" (its row is ignored)")
 			continue
 		}

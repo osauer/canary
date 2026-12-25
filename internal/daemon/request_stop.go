@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
@@ -52,7 +53,7 @@ func (e *proposalEngine) RequestStop(ctx context.Context, p rpc.TradeProposalReq
 	}
 	out.ConID = row.ConID
 	out.Symbol = strings.ToUpper(strings.TrimSpace(row.Symbol))
-	out.SecType = positionWireSecType(row.SecType)
+	out.SecType = orderbook.WireSecType(row.SecType)
 	if blockers := requestStopPositionBlockers(row); len(blockers) > 0 {
 		out.Blockers = blockers
 		return out, nil
@@ -73,7 +74,7 @@ func (e *proposalEngine) RequestStop(ctx context.Context, p rpc.TradeProposalReq
 	// An explicit request for this position's stop outranks a prior advisory
 	// dismissal. The clear is persisted so a restart does not resurrect it;
 	// when persistence fails the request fails closed, mirroring Ignore.
-	key := proposalKey(rpc.TradeProposalBucketTrailingStop, proposalContractFromPosition(row, positionWireSecType(row.SecType)), trailActionForPosition(row.Quantity))
+	key := proposalKey(rpc.TradeProposalBucketTrailingStop, orderbook.HeldContract(row, orderbook.WireSecType(row.SecType)), orderbook.CloseAction(row.Quantity))
 	scope := e.currentScope()
 	if brokerScopeConcrete(scope) && e.isIgnored(scope, key) {
 		ev := proposallog.Event{At: now, Type: "unignored", Key: key, AccountID: scope.Account, AccountMode: scope.Mode, Reason: "stop_requested", Message: "advisory ignore cleared by explicit stop request"}
@@ -127,11 +128,11 @@ func requestStopPositionBlockers(row rpc.PositionView) []rpc.TradingBlocker {
 	if !protectionCoveragePositionIsStockLike(row) {
 		return []rpc.TradingBlocker{{
 			Code:    "unsupported_security_type",
-			Message: fmt.Sprintf("%s %s is not a stock/ETF position; targeted stop requests cover stock/ETF only", row.Symbol, positionWireSecType(row.SecType)),
+			Message: fmt.Sprintf("%s %s is not a stock/ETF position; targeted stop requests cover stock/ETF only", row.Symbol, orderbook.WireSecType(row.SecType)),
 			Action:  "Option trailing stops are proposed automatically; see the protection proposals list.",
 		}}
 	}
-	if qty, _ := closeReduceQuantity(row.Quantity); qty == 0 {
+	if qty, _ := orderbook.CloseQuantity(row.Quantity); qty == 0 {
 		return []rpc.TradingBlocker{{
 			Code:    "position_not_protectable",
 			Message: fmt.Sprintf("%s holds less than one whole share; the integer stop path has nothing to protect", row.Symbol),
@@ -149,5 +150,5 @@ func requestStopProposalMatches(prop rpc.TradeProposal, row rpc.PositionView) bo
 		return prop.Contract.ConID == row.ConID
 	}
 	return strings.EqualFold(strings.TrimSpace(prop.Symbol), strings.TrimSpace(row.Symbol)) &&
-		strings.EqualFold(prop.SecType, positionWireSecType(row.SecType))
+		strings.EqualFold(prop.SecType, orderbook.WireSecType(row.SecType))
 }

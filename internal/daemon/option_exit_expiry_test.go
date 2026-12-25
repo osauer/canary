@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -34,7 +35,7 @@ func expiryCallFixture(t *testing.T, dte int, underlying, bid, ask float64) (*pr
 	row.Expiry = now.AddDate(0, 0, dte).Format("20060102")
 	row.LocalSymbol = fmt.Sprintf("TEST  %sC00100000", row.Expiry[2:])
 	pos.Options[0] = row
-	contract := *previewIBKRContract(proposalContractFromPosition(row, "OPT"))
+	contract := *previewIBKRContract(orderbook.HeldContract(row, "OPT"))
 	f.scope.Positions[1].Contract = contract
 	f.models[row.ConID].Contract = contract
 	f.models[row.ConID].Delta = new(0.5)
@@ -168,7 +169,7 @@ func TestOptionExitExpiryCloseNeverSellsProtection(t *testing.T) {
 			row := pos.Options[0]
 			row.Expiry = now.AddDate(0, 0, 5).Format("20060102")
 			pos.Options[0] = row
-			contract := *previewIBKRContract(proposalContractFromPosition(row, "OPT"))
+			contract := *previewIBKRContract(orderbook.HeldContract(row, "OPT"))
 			f.scope.Positions[1].Contract = contract
 			f.models[row.ConID].Contract = contract
 			f.models[row.ConID].Underlying = new(90.0) // put strike 100: in the money

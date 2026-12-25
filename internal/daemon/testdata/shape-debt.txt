@@ -204,7 +204,7 @@ portfolio_plan.go 220
 proposal_automatic.go 369
 proposal_automatic_submit.go 229
 proposal_budget.go 999
-proposal_generate.go 1126
+proposal_generate.go 1061
 proposal_queue.go 557
 proposal_queue_executor.go 159
 proposal_safety_clone.go 451
@@ -349,7 +349,7 @@ SymbolStateV3 in earnings/cache.go 1
 UpgradeRequiredError in corestore/types.go 1
 
 [total]
-lines that need nothing of Server 33881
+lines that need nothing of Server 33807
 methods of Server and functions that take it 1729
 
 [lock]

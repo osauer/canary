@@ -558,7 +558,7 @@ func (h *hedgePositions) add(c rpc.ContractParams, q float64) error {
 	if strings.EqualFold(strings.TrimSpace(c.SecType), "CASH") {
 		return nil
 	}
-	c.SecType = positionWireSecType(c.SecType)
+	c.SecType = orderbook.WireSecType(c.SecType)
 	if c.SecType == "BOND" || c.SecType == "BILL" || c.SecType == "CASH" {
 		return nil
 	}
@@ -593,7 +593,7 @@ func (s *Server) hedgePositionsFor(ctx context.Context, binding brokerWriteTrans
 		}
 		for _, rows := range [][]rpc.PositionView{pos.Stocks, pos.Options} {
 			for _, row := range rows {
-				if err := held.add(proposalContractFromPosition(row, row.SecType), row.Quantity); err != nil {
+				if err := held.add(orderbook.HeldContract(row, row.SecType), row.Quantity); err != nil {
 					return nil, err
 				}
 			}
@@ -664,7 +664,7 @@ func hedgeReceiptMatches(receipt []*ibkrlib.RawPosition, account string, held *h
 		if strings.EqualFold(strings.TrimSpace(c.SecType), "CASH") {
 			continue
 		}
-		sec := positionWireSecType(c.SecType)
+		sec := orderbook.WireSecType(c.SecType)
 		if sec == "BOND" || sec == "BILL" || sec == "CASH" {
 			continue
 		}

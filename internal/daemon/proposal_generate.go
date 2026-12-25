@@ -17,6 +17,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/dailybars"
 	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/marketevents"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/orderprice"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -391,11 +392,11 @@ func (e *proposalEngine) blockUnplaceableRows(ctx context.Context, out []rpc.Tra
 // whole-book verdict; any other protection leg covers a stock of its own
 // underlying, which is structural and needs no measurement.
 func optionHedgeRecord(row rpc.PositionView, pos *rpc.PositionsResult, pol risk.RulebookPolicy, economicRole string, evidence optionExitBookEvidence, now time.Time) rpc.OptionHedge {
-	secType := positionWireSecType(row.SecType)
+	secType := orderbook.WireSecType(row.SecType)
 	out := rpc.OptionHedge{
 		Symbol:            strings.ToUpper(strings.TrimSpace(row.Symbol)),
 		SecType:           secType,
-		Contract:          proposalContractFromPosition(row, secType),
+		Contract:          orderbook.HeldContract(row, secType),
 		Quantity:          row.Quantity,
 		Purpose:           "protection",
 		Role:              risk.IndexPutRoleProtection,
@@ -459,16 +460,9 @@ func (e *proposalEngine) marketEventsSnapshot(ctx context.Context, pos *rpc.Posi
 }
 
 func (e *proposalEngine) stockTrailSizing(ctx context.Context, cfg policyfiles.TrailAsset, row rpc.PositionView, now time.Time) *rpc.TradeProposalTrailSizing {
-	reference, source, refAt := trailingStopReference(row, trailActionForPosition(row.Quantity))
+	reference, source, refAt := trailingStopReference(row, orderbook.CloseAction(row.Quantity))
 	vol := e.stockTrailVolatility(ctx, row, now)
 	return buildStockTrailSizing(cfg, row, reference, source, refAt, vol, now)
-}
-
-func trailActionForPosition(qty float64) string {
-	if qty < 0 {
-		return rpc.OrderActionBuy
-	}
-	return rpc.OrderActionSell
 }
 
 func (e *proposalEngine) stockTrailVolatility(ctx context.Context, row rpc.PositionView, now time.Time) stockTrailVolatility {
@@ -505,7 +499,7 @@ func (e *proposalEngine) fetchStockTrailVolatility(ctx context.Context, row rpc.
 	}
 	fetchCtx, cancel := context.WithTimeout(ctx, stockTrailVolatilityTimeout)
 	defer cancel()
-	contractParams := proposalContractFromPosition(row, positionWireSecType(row.SecType))
+	contractParams := orderbook.HeldContract(row, orderbook.WireSecType(row.SecType))
 	contract, _, _, err := normaliseStockQuoteContract(contractParams)
 	var bars []ibkrlib.HistoricalBar
 	if err == nil {
@@ -707,7 +701,7 @@ func thetaProposal(policy policyfiles.Protection, status rpc.ProtectionPolicySta
 		// is also the correct outcome for a SHORT option whose extrinsic has
 		// already decayed away — there is no time value left to harvest by
 		// buying it back. Suppress and journal for floor calibration.
-		key := proposalKey(rpc.TradeProposalBucketThetaHygiene, proposalContractFromPosition(row, positionWireSecType(row.SecType)), action)
+		key := proposalKey(rpc.TradeProposalBucketThetaHygiene, orderbook.HeldContract(row, orderbook.WireSecType(row.SecType)), action)
 		msg := fmt.Sprintf("%s suppressed reason=intrinsic_dominated extrinsic_pct=%.1f dte=%d theta_per_day=%.0f qty=%.0f", strings.ToUpper(strings.TrimSpace(row.Symbol)), extrinsicPctOfMark, dte, thetaPerDay, row.Quantity)
 		return rpc.TradeProposal{}, false, &thetaSuppression{Key: key, Reason: "intrinsic_dominated", Message: msg}
 	}
@@ -765,7 +759,7 @@ func trailingStopStockProposal(policy policyfiles.Protection, status rpc.Protect
 		return rpc.TradeProposal{}, false
 	}
 	cfg := policy.Buckets.TrailingStop.StockETF
-	qty, fractionalRemainder := closeReduceQuantity(row.Quantity)
+	qty, fractionalRemainder := orderbook.CloseQuantity(row.Quantity)
 	if qty == 0 {
 		return rpc.TradeProposal{}, false
 	}
@@ -775,7 +769,7 @@ func trailingStopStockProposal(policy policyfiles.Protection, status rpc.Protect
 	// that says so instead of no row.
 	effect, fullyCovered := rpc.OrderPositionEffectClose, false
 	if covering > 0 {
-		if free, _ := closeReduceQuantity(math.Abs(row.Quantity) - covering); free >= 1 {
+		if free, _ := orderbook.CloseQuantity(math.Abs(row.Quantity) - covering); free >= 1 {
 			qty, fractionalRemainder, effect = free, 0, rpc.OrderPositionEffectReduce
 		} else {
 			fullyCovered = true
@@ -867,7 +861,7 @@ func optionExitProposal(policy policyfiles.Protection, status rpc.ProtectionPoli
 	dte := optionExitDTE(row, now)
 	qty, remainder := 0, 0.0
 	if !math.IsNaN(row.Quantity) && !math.IsInf(row.Quantity, 0) {
-		qty, remainder = closeReduceQuantity(row.Quantity)
+		qty, remainder = orderbook.CloseQuantity(row.Quantity)
 	}
 	bucket, reason := rpc.TradeProposalBucketOptionExitReview,
 		"option exit needs review; current intent or exact-contract evidence is incomplete"
@@ -1326,7 +1320,7 @@ func (e *proposalEngine) optionExitExactQuote(ctx context.Context, row rpc.Posit
 	if e == nil || e.server == nil || row.ConID <= 0 {
 		return row, ""
 	}
-	contract := proposalContractFromPosition(row, positionWireSecType(row.SecType))
+	contract := orderbook.HeldContract(row, orderbook.WireSecType(row.SecType))
 	var quote rpc.OrderQuoteSnapshot
 	var err error
 	if e.optionExitSource != nil {
@@ -1424,7 +1418,7 @@ func evaluateOptionExitRow(cfg policyfiles.TrailOption, row rpc.PositionView, no
 // optionExitTrailKey is the key a long leg's profit trail and profit take
 // publish under: the trailing-stop bucket's sell close of the exact contract.
 func optionExitTrailKey(row rpc.PositionView) string {
-	return proposalKey(rpc.TradeProposalBucketTrailingStop, proposalContractFromPosition(row, positionWireSecType(row.SecType)), rpc.OrderActionSell)
+	return proposalKey(rpc.TradeProposalBucketTrailingStop, orderbook.HeldContract(row, orderbook.WireSecType(row.SecType)), rpc.OrderActionSell)
 }
 
 // legHighWater carries a single option's profit-trail high-water mark across
@@ -1580,33 +1574,9 @@ func proposalBlock(p *rpc.TradeProposal, code, message string) {
 	p.Blockers = appendTradingBlockerOnce(p.Blockers, rpc.TradingBlocker{Code: code, Message: message})
 }
 
-// positionWireSecType maps PositionView.SecType — the canonical AssetType
-// enum carried on position rows ("STOCK", "OPTION", …; positionSecType is
-// the forward mapping) — to the IBKR wire security type for broker contract
-// fields. The enum forms are not valid on the wire: TWS rejects secType
-// "STOCK" with error 321 "Please enter a valid security type".
-func positionWireSecType(raw string) string {
-	switch {
-	case strings.EqualFold(raw, "OPTION") || strings.EqualFold(raw, "OPT"):
-		return "OPT"
-	case strings.EqualFold(raw, "ETF"):
-		return "ETF"
-	case strings.EqualFold(raw, rpc.SecTypeFuture) || strings.EqualFold(raw, "FUT"):
-		// A held future keeps its type: only the index hedge's own path
-		// trades one (index_hedge_order.go); every other gate refuses it.
-		return "FUT"
-	case ibkrlib.IsBillOrBond(raw):
-		// A held bill or bond keeps its own type: proposal gates refuse it
-		// (unsupported_security_type) outside a cash_sweep row's own bill.
-		return ibkrlib.BillOrBondSecType(raw)
-	default:
-		return "STK"
-	}
-}
-
 func baseProposal(policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, sources rpc.TradeProposalSourceFingerprints, now time.Time, bucket string, row rpc.PositionView, action string, qty int, effect string, reason string) rpc.TradeProposal {
-	secType := positionWireSecType(row.SecType)
-	contract := proposalContractFromPosition(row, secType)
+	secType := orderbook.WireSecType(row.SecType)
+	contract := orderbook.HeldContract(row, secType)
 	maxQuantity := 0
 	if !math.IsNaN(row.Quantity) && !math.IsInf(row.Quantity, 0) {
 		maxQuantity = int(math.Ceil(math.Abs(row.Quantity)))
@@ -1618,48 +1588,6 @@ func baseProposal(policy policyfiles.Protection, status rpc.ProtectionPolicyStat
 		p.Notional = math.Abs(row.Mark) * float64(qty) * float64(max(row.Multiplier, 1))
 	}
 	return p
-}
-
-func proposalContractFromPosition(row rpc.PositionView, secType string) rpc.ContractParams {
-	contract := rpc.ContractParams{
-		ConID:        row.ConID,
-		Symbol:       strings.ToUpper(strings.TrimSpace(row.Symbol)),
-		SecType:      secType,
-		Exchange:     nonEmptyString(row.Exchange, "SMART"),
-		Currency:     nonEmptyString(row.Currency, "USD"),
-		LocalSymbol:  row.LocalSymbol,
-		TradingClass: row.TradingClass,
-		Expiry:       row.Expiry,
-		Strike:       row.Strike,
-		Right:        row.Right,
-		Multiplier:   row.Multiplier,
-	}
-	if secType == "STK" || secType == "ETF" {
-		// msgPortfolioValue stores the *primary* exchange under row.Exchange
-		// (documented wire quirk); routing a protective order directly to it
-		// forfeits SMART routing. Route SMART and keep the venue as
-		// PrimaryExch — ConID anchors contract identity either way.
-		primary := strings.ToUpper(strings.TrimSpace(row.Exchange))
-		if primary != "" && primary != "SMART" {
-			contract.PrimaryExch = primary
-		}
-		contract.Exchange = "SMART"
-		if primary == "IBIS" || primary == "IBIS2" {
-			contract.Market = "de"
-			contract.Currency = nonEmptyString(row.Currency, "EUR")
-		}
-	}
-	if secType == "FUT" {
-		// A future is ordered on its listing exchange, never SMART, and the
-		// portfolio stream names that exchange only as the primary one: a
-		// held hedge's row has no Exchange. Without either the contract
-		// stays unnamed and the future preview says so.
-		contract.Exchange = strings.ToUpper(strings.TrimSpace(row.Exchange))
-		if contract.Exchange == "" || contract.Exchange == "SMART" {
-			contract.Exchange = strings.ToUpper(strings.TrimSpace(row.PrimaryExch))
-		}
-	}
-	return contract
 }
 
 func applyMarketEventFlagsToProposal(prop *rpc.TradeProposal, events *rpc.MarketEventsResult) {

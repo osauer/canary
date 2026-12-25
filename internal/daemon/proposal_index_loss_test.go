@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -281,8 +282,8 @@ func TestReducePlanOfProposalsScoresAsTheSweep(t *testing.T) {
 	s.testSeams.positionsForTest = func(context.Context) (*rpc.PositionsResult, error) { return pos, nil }
 	sell := func(key string, row rpc.PositionView, qty int) rpc.TradeProposal {
 		return rpc.TradeProposal{Key: key, Revision: "r1", State: "generated", Bucket: rpc.TradeProposalBucketRiskReduction, Action: rpc.OrderActionSell, Quantity: qty,
-			Symbol: row.Symbol, SecType: positionWireSecType(row.SecType), OrderType: rpc.OrderTypeLMT,
-			Contract: rpc.ContractParams{ConID: row.ConID, Symbol: row.Symbol, SecType: positionWireSecType(row.SecType), Currency: "EUR"}}
+			Symbol: row.Symbol, SecType: orderbook.WireSecType(row.SecType), OrderType: rpc.OrderTypeLMT,
+			Contract: rpc.ContractParams{ConID: row.ConID, Symbol: row.Symbol, SecType: orderbook.WireSecType(row.SecType), Currency: "EUR"}}
 	}
 	trail := sell("ts-SPY", rows[0], 100)
 	trail.Bucket, trail.OrderType = rpc.TradeProposalBucketTrailingStop, rpc.OrderTypeTRAIL

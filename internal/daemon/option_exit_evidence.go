@@ -19,6 +19,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/marketlines"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/rulefacts"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -268,8 +269,8 @@ func optionExitContract(row rpc.PositionView) (rpc.ContractParams, bool) {
 	default:
 		return rpc.ContractParams{}, false
 	}
-	typ := positionWireSecType(row.SecType)
-	c := proposalContractFromPosition(row, typ)
+	typ := orderbook.WireSecType(row.SecType)
+	c := orderbook.HeldContract(row, typ)
 	if row.ConID <= 0 || strings.TrimSpace(row.Symbol) == "" || strings.TrimSpace(row.Currency) == "" ||
 		math.IsNaN(row.Quantity) || math.IsInf(row.Quantity, 0) || row.Quantity == 0 || (typ != "OPT" && typ != "STK") {
 		return c, false
@@ -333,7 +334,7 @@ func optionExitScopeFailure(scope optionExitBookScope, pos *rpc.PositionsResult,
 		default:
 			return "position_identity_incomplete"
 		}
-		wire.SecType = positionWireSecType(wire.SecType)
+		wire.SecType = orderbook.WireSecType(wire.SecType)
 		if c.ConID != wire.ConID || c.Symbol != strings.ToUpper(strings.TrimSpace(wire.Symbol)) || c.SecType != wire.SecType ||
 			c.Currency != wire.Currency || c.LocalSymbol != wire.LocalSymbol || c.TradingClass != wire.TradingClass {
 			return "position_identity_mismatch"

@@ -11,6 +11,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -361,7 +362,7 @@ func (x *deltaExitPlan) measure(row rpc.PositionView, action string, qty int) (b
 		after = row.Quantity + float64(qty)
 	}
 	draft := rpc.OrderDraft{Action: action, Quantity: qty,
-		Contract: rpc.ContractParams{ConID: row.ConID, Symbol: row.Symbol, SecType: positionWireSecType(row.SecType)}}
+		Contract: rpc.ContractParams{ConID: row.ConID, Symbol: row.Symbol, SecType: orderbook.WireSecType(row.SecType)}}
 	position := rpc.OrderPositionImpact{Before: row.Quantity, After: after, Effect: classifyPositionEffect(row.Quantity, after)}
 	if !deltaReductionCandidate(draft, position) {
 		return bookdelta.Evidence{}, nil, false

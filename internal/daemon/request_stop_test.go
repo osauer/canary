@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -31,7 +32,7 @@ func TestRequestStopKeyMatchesGeneratedTrailingStopKey(t *testing.T) {
 			if !ok {
 				t.Fatalf("expected a trailing-stop proposal for %+v", row)
 			}
-			key := proposalKey(rpc.TradeProposalBucketTrailingStop, proposalContractFromPosition(row, positionWireSecType(row.SecType)), trailActionForPosition(row.Quantity))
+			key := proposalKey(rpc.TradeProposalBucketTrailingStop, orderbook.HeldContract(row, orderbook.WireSecType(row.SecType)), orderbook.CloseAction(row.Quantity))
 			if key != prop.Key {
 				t.Fatalf("request-stop un-ignore key %q does not match generated proposal key %q; an ignored stop could never be re-requested", key, prop.Key)
 			}

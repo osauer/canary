@@ -102,7 +102,7 @@ func (s *Server) validateReduceTokenForPlace(ctx context.Context, payload orderP
 	if len(blockers) > 0 {
 		return tradingBlockersError(blockers)
 	}
-	available, _ := closeReduceQuantity(free)
+	available, _ := orderbook.CloseQuantity(free)
 	if draft.Quantity > available {
 		return fmt.Errorf("%w: the reviewed reduction of %d exceeds the %d whole units left after Canary's working orders", ErrTradingDisabled, draft.Quantity, available)
 	}

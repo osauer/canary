@@ -14,6 +14,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/holdings"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/rulefacts"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -247,7 +248,7 @@ func (g *budgetGate) size(row rpc.PositionView, want int, maxOrderNotional float
 	if limit > 0 {
 		qty = min(qty, limit)
 	}
-	if g.contracts > 0 && positionWireSecType(row.SecType) == "OPT" && qty > g.contracts && !g.exits.admits(row, rpc.OrderActionSell, qty) {
+	if g.contracts > 0 && orderbook.WireSecType(row.SecType) == "OPT" && qty > g.contracts && !g.exits.admits(row, rpc.OrderActionSell, qty) {
 		limit, heldBy, qty = g.contracts, fmt.Sprintf("max_option_contracts %d", g.contracts), g.contracts
 	}
 	g.exits.record(row, rpc.OrderActionSell, qty)
@@ -408,7 +409,7 @@ func budgetMeasureLines(policy policyfiles.Protection, rulebook risk.RulebookPol
 	intents := directionalOptionIntents(policy.Buckets.TrailingStop.Options)
 	strategyLegs, ambiguous := optionExitStrategyScope(pos, intents, now)
 	for _, row := range pos.Options {
-		if row.Quantity <= 0 || math.IsNaN(row.Quantity) || math.IsInf(row.Quantity, 0) || positionWireSecType(row.SecType) != "OPT" {
+		if row.Quantity <= 0 || math.IsNaN(row.Quantity) || math.IsInf(row.Quantity, 0) || orderbook.WireSecType(row.SecType) != "OPT" {
 			continue
 		}
 		switch budgetLegRole(policy.Buckets.TrailingStop.Options, row, pos, strategyLegs, ambiguous, rulebook, now) {
@@ -527,7 +528,7 @@ func budgetTimeValuePct(row rpc.PositionView) *float64 {
 // budgetRowKey is the key a governor row for the line carries, so an ignore
 // can be matched before the row exists.
 func budgetRowKey(row rpc.PositionView) string {
-	return proposalKey(rpc.TradeProposalBucketBudgetReduction, proposalContractFromPosition(row, positionWireSecType(row.SecType)), rpc.OrderActionSell)
+	return proposalKey(rpc.TradeProposalBucketBudgetReduction, orderbook.HeldContract(row, orderbook.WireSecType(row.SecType)), rpc.OrderActionSell)
 }
 
 // budgetRank orders the lines a sale can come from by what the sale fixes:
@@ -647,7 +648,7 @@ func budgetRulebookMeasureLines(policy policyfiles.Protection, rulebook risk.Rul
 	intents := directionalOptionIntents(policy.Buckets.TrailingStop.Options)
 	strategyLegs, ambiguous := optionExitStrategyScope(pos, intents, now)
 	for _, row := range pos.Options {
-		if row.Quantity <= 0 || math.IsNaN(row.Quantity) || math.IsInf(row.Quantity, 0) || positionWireSecType(row.SecType) != "OPT" {
+		if row.Quantity <= 0 || math.IsNaN(row.Quantity) || math.IsInf(row.Quantity, 0) || orderbook.WireSecType(row.SecType) != "OPT" {
 			continue
 		}
 		fig, hasFig := popFigure(row)
@@ -1141,7 +1142,7 @@ func cloneBudgetCandidates(in []rpc.TradeProposalBudgetCandidate) []rpc.TradePro
 
 // budgetDisplayContract is the contract as the status names it.
 func budgetDisplayContract(row rpc.PositionView) rpc.ContractParams {
-	return rpc.ContractParams{ConID: row.ConID, Symbol: strings.ToUpper(strings.TrimSpace(row.Symbol)), SecType: positionWireSecType(row.SecType),
+	return rpc.ContractParams{ConID: row.ConID, Symbol: strings.ToUpper(strings.TrimSpace(row.Symbol)), SecType: orderbook.WireSecType(row.SecType),
 		Expiry: row.Expiry, Strike: row.Strike, Right: row.Right}
 }
 

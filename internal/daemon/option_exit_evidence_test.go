@@ -537,7 +537,7 @@ func TestOptionExitScopeFailureDistinguishesProjectionPrerequisites(t *testing.T
 
 func TestOptionExitStockWirePlaceholdersMatchPositionProjection(t *testing.T) {
 	f, pos, now := newOptionEvidenceFixture()
-	// Decoded portfolio shape, independent of proposalContractFromPosition.
+	// Decoded portfolio shape, independent of orderbook.HeldContract.
 	// The broker parser preserves derivative placeholders on stock rows;
 	// positions.list omits them while retaining the common stock identity.
 	stock := &ibkr.RawPosition{Account: f.scope.Scope.Account,

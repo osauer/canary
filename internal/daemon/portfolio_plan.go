@@ -14,6 +14,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -267,7 +268,7 @@ func portfolioTargetEvidence(policy *risk.PortfolioPlanPolicy, acct *rpc.Account
 		if rpc.PositionQuotesAsStock(p) {
 			secType = "STK"
 		}
-		c := proposalContractFromPosition(p, secType)
+		c := orderbook.HeldContract(p, secType)
 		if !configured(c) {
 			unassigned = append(unassigned, c)
 		}

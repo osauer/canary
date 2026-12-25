@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -393,7 +394,7 @@ func opportunityCoverageByUnderlying(summary *rpc.ProtectionCoverageSummary) map
 }
 
 func optionExerciseOpportunity(policy policyfiles.Opportunity, status rpc.OpportunityPolicyStatus, row, stock rpc.PositionView, sources rpc.OpportunitySourceFingerprints, now time.Time, coverageRows ...rpc.ProtectionCoverageRow) (rpc.Opportunity, bool) {
-	if !strings.EqualFold(positionWireSecType(row.SecType), "OPT") || row.Quantity <= 0 {
+	if !strings.EqualFold(orderbook.WireSecType(row.SecType), "OPT") || row.Quantity <= 0 {
 		return rpc.Opportunity{}, false
 	}
 	var coverage rpc.ProtectionCoverageRow
@@ -409,7 +410,7 @@ func optionExerciseOpportunity(policy policyfiles.Opportunity, status rpc.Opport
 		return rpc.Opportunity{}, false
 	}
 	policyBucket := policy.Buckets.OptionExercise
-	contract := proposalContractFromPosition(row, "OPT")
+	contract := orderbook.HeldContract(row, "OPT")
 	underlying := opportunityUnderlyingContract(row, stock)
 	multiplier := max(row.Multiplier, 1)
 	shareChange := float64(qty * multiplier)
@@ -556,7 +557,7 @@ func applyExerciseFundingPreflight(opp *rpc.Opportunity, account *rpc.AccountRes
 func opportunityUnderlyingContract(row, stock rpc.PositionView) rpc.ContractParams {
 	symbol := strings.ToUpper(strings.TrimSpace(row.Symbol))
 	if stock.Symbol != "" {
-		return proposalContractFromPosition(stock, positionWireSecType(stock.SecType))
+		return orderbook.HeldContract(stock, orderbook.WireSecType(stock.SecType))
 	}
 	return rpc.ContractParams{Symbol: symbol, SecType: "STK", Exchange: "SMART", Currency: nonEmptyString(row.Currency, "USD"), Multiplier: 1}
 }

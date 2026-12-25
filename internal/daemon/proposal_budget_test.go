@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -353,8 +354,8 @@ func TestBudgetReductionReevaluatesFromTheCurrentPosition(t *testing.T) {
 	first := budgetOptionLeg("AAA", 601, "C", 6, 2000, -1000)
 	second := first
 	second.Quantity = 4
-	if proposalKey(rpc.TradeProposalBucketBudgetReduction, proposalContractFromPosition(first, "OPT"), rpc.OrderActionSell) !=
-		proposalKey(rpc.TradeProposalBucketBudgetReduction, proposalContractFromPosition(second, "OPT"), rpc.OrderActionSell) {
+	if proposalKey(rpc.TradeProposalBucketBudgetReduction, orderbook.HeldContract(first, "OPT"), rpc.OrderActionSell) !=
+		proposalKey(rpc.TradeProposalBucketBudgetReduction, orderbook.HeldContract(second, "OPT"), rpc.OrderActionSell) {
 		t.Fatal("proposal key moved with the quantity")
 	}
 }
