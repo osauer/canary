@@ -43,5 +43,3 @@ internal/strategy/groups.go InferPositionStrategies
 
 # the floor an outage's blank puts under the rulebook's stage, held by its test;
 # the stored stage projection does not apply it yet
-internal/daemon/rulebook_regime_stage.go regimeBucketRank
-internal/daemon/rulebook_regime_stage.go rulesRegimeProjectedBucket

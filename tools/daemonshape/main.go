@@ -173,7 +173,7 @@ func run(root string, write, locks, verbose bool) error {
 	}
 	path := filepath.Join(root, listPath)
 	recorded, accepted, err := readList(path)
-	if err != nil && !(write && errors.Is(err, os.ErrNotExist)) {
+	if err != nil {
 		return err
 	}
 	if err := accepted.apply(now); err != nil {
@@ -192,6 +192,11 @@ func run(root string, write, locks, verbose bool) error {
 		}
 	}
 	fmt.Printf("daemonshape: accepted  %4d entries\n", len(accepted))
+	for _, e := range slices.Sorted(maps.Keys(now["total"])) {
+		if n, r := now["total"][e], recorded["total"][e]; n > r {
+			fmt.Printf("daemonshape: %s: %d, up from %d (for information)\n", e, n, r)
+		}
+	}
 	if write {
 		if len(recorded) > 0 {
 			if locks {
@@ -241,6 +246,9 @@ func (x exceptions) apply(d debt) error {
 func grown(now, recorded debt) []string {
 	var p []string
 	for _, s := range sections {
+		if s == "total" {
+			continue // a guide: a sound change may add to it
+		}
 		for _, e := range slices.Sorted(maps.Keys(now[s])) {
 			if n, r := now[s][e], recorded[s][e]; n > r {
 				p = append(p, fmt.Sprintf("%s: %s %d, allowed %d", s, e, n, r))

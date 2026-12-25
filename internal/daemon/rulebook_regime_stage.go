@@ -44,7 +44,8 @@ type rulesRegimeStageState struct {
 	// unexported so ordinary rule evaluation cannot confuse publication time
 	// with stage age. Custom JSON methods make both durable. A newly staged
 	// projection retains the prior latch until the all-projections receipt is
-	// committed and the in-memory publish barrier opens.
+	// committed and the in-memory publish barrier opens. The prior latch
+	// already carries an outage floor's raise (raisedByOutageFloor).
 	publication     regimecore.SnapshotPublication
 	previousPresent bool
 	previousBucket  string
@@ -273,34 +274,36 @@ func bucketRegimeStage(stage string) string {
 	}
 }
 
-// rulesRegimeProjectedBucket is the bucket a lifecycle latches, with the
-// stage it latches under; "" holds the previous latch. A stage blanked
-// because an outage hid a confirmation holds too, but never below the bucket
-// of the stage the blank replaced: a confirmation that arrived during the
-// outage must not leave a calm latch in place.
-func rulesRegimeProjectedBucket(lc rpc.LifecycleState, held string) (bucket, stage string) {
-	if bucket = bucketRegimeStage(lc.Stage); bucket != "" {
-		return bucket, lc.Stage
+// raisedByOutageFloor returns the latch a snapshot's projection starts from.
+// A stage blanked because an outage hid a confirmed stress holds the latch,
+// but never below the bucket of the stage the blank replaced: a confirmation
+// that arrived during the outage must not leave a calm latch in place. No
+// stage was read, so a raised latch has no time: every reader takes it as
+// carried, where a rule applies the worse of it and calm, and what waits for
+// a current stage waits. A latch that is not raised keeps its time.
+func raisedByOutageFloor(base rulesRegimeStageState, snapshot *rpc.RegimeSnapshotResult) rulesRegimeStageState {
+	if snapshot.TapeSessionState == rpc.TapeSessionClosedDate || bucketRegimeStage(snapshot.Lifecycle.Stage) != "" {
+		return base
 	}
-	for _, g := range lc.Governors {
+	for _, g := range snapshot.Lifecycle.Governors {
 		if g.Action != rpc.RegimeGovernorStageBlanked || g.Reason != rpc.RegimeGovernorOutageHidesConfirmation {
 			continue
 		}
-		if floor := bucketRegimeStage(g.From); regimeBucketRank(floor) > regimeBucketRank(held) {
-			return floor, g.From
+		if floor := bucketRegimeStage(g.From); regimeBucketRank(floor) > regimeBucketRank(base.Bucket) {
+			base.Bucket, base.Stage, base.AsOf = floor, g.From, time.Time{}
 		}
 	}
-	return "", ""
+	return base
 }
 
+// regimeBucketRank orders the buckets by severity. No bucket ranks as calm,
+// which is how the rules read a stage never observed.
 func regimeBucketRank(bucket string) int {
 	switch bucket {
-	case risk.RegimeBucketCalm:
-		return 1
 	case risk.RegimeBucketEarlyWarning:
-		return 2
+		return 1
 	case risk.RegimeBucketConfirmed:
-		return 3
+		return 2
 	default:
 		return 0
 	}

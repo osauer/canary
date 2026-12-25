@@ -29,6 +29,7 @@ All notable changes to this project are documented here. The project adheres to 
 - If IBKR sent the look-ahead margin but not the look-ahead excess liquidity, Canary could show a margin cushion of 0% that nobody had measured. It now shows none.
 - The stress history recorded a change several hundred times a day although nothing had changed, because two parts of Canary read the rules differently. One part now records it.
 - After the computer's clock was set back, even by two minutes, the daemon could refuse to start with "the daemon stays stopped so order safety state cannot roll back", although no order was involved. The cause was a stored currency rate, borrow fee or earnings date from those minutes. Canary now drops such an entry, says in the log how many there were, and asks the source again.
+- When a data outage hid a confirmed market stress, the rules could stay on their calm limits although the inputs still working already showed an early warning. Each rule now applies the stricter of its calm and early-warning limits, and stock additions and portfolio plan entries wait, until the market stage can be read again.
 - When IBKR's file of borrow fees was behind, Canary downloaded the whole file again every 20 to 30 seconds and wrote about 10 MB to disk each time. It now waits 15 minutes before it asks again. Fees from an old file are still marked as old.
 - The Claude Code plugin blocked every shell command in a folder with "canary" in its path when no `canary` program was installed.
 

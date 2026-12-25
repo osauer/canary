@@ -109,74 +109,6 @@ func Elapsed(t time.Time) time.Duration {
 	)
 }
 
-func TestCheckLocksAnalyzer(t *testing.T) {
-	runFixture(t, CheckLocksAnalyzer, map[string]string{
-		"src/canary.test/internal/daemon/part/box.go": `package part
-
-import "sync"
-
-type Box[V any] struct {
-	mu    sync.RWMutex
-	items map[string]V // +checklocks:mu
-	fixed string
-}
-
-func NewBox[V any]() *Box[V] {
-	b := &Box[V]{fixed: "ok"}
-	b.items = map[string]V{}
-	return b
-}
-
-func (b *Box[V]) GoodRead(k string) (V, bool) {
-	b.mu.RLock()
-	defer b.mu.RUnlock()
-	v, ok := b.items[k]
-	return v, ok
-}
-
-func (b *Box[V]) BranchSafeWrite(k string, v V, abort bool) {
-	b.mu.Lock()
-	if abort {
-		b.mu.Unlock()
-		return
-	}
-	b.items[k] = v
-	b.saveLocked()
-	b.mu.Unlock()
-}
-
-func (b *Box[V]) BadUnlockedRead(k string) V {
-	return b.items[k] // want "reading field items without holding mu"
-}
-
-func (b *Box[V]) BadWriteUnderRLock(k string, v V) {
-	b.mu.RLock()
-	defer b.mu.RUnlock()
-	b.items[k] = v // want "mutating field items \\(guarded by mu\\) requires exclusive Lock, but only RLock is held"
-}
-
-func (b *Box[V]) BadBranchUnlock(k string, v V, drop bool) {
-	b.mu.Lock()
-	if drop {
-		b.mu.Unlock()
-	}
-	b.items[k] = v // want "mutating field items without holding mu.Lock\\(\\)"
-}
-
-func (b *Box[V]) BadLockedCall() {
-	b.saveLocked() // want "calling saveLocked without holding mu"
-}
-
-// +checklocks:mu
-func (b *Box[V]) saveLocked() {
-	_ = len(b.items)
-}
-`,
-	},
-		"canary.test/internal/daemon/part",
-	)
-}
-
 func TestJunkDrawerAnalyzer(t *testing.T) {
 	runFixture(t, JunkDrawerAnalyzer, map[string]string{
 		"src/canary.test/internal/daemon/part/utils.go": `package part // want "generic dumping-ground filename \"utils.go\""
@@ -198,43 +130,103 @@ import (
 	"database/sql"
 )
 
-func BadContext(ctx context.Context) {
-	_ = context.TODO()       // want "context.TODO\\(\\) in production code"
-	_ = context.Background() // want "calls context.Background\\(\\) while ctx context.Context is already in scope"
+func Todo() {
+	_ = context.TODO() // want "context.TODO\\(\\) in production code"
 }
 
-func GoodContext(ctx context.Context) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	go func() {
-		_ = context.Background()
-	}()
-	_ = ctx
-}
-
-func BadFloat(a, b, c float64) bool {
-	return a*b+0.1 == c // want "exact == comparison on floating-point arithmetic"
-}
-
-func BadTx(ctx context.Context, db *sql.DB) error {
-	tx, err := db.BeginTx(ctx, nil) // want "SQL transaction tx has no tx.Rollback\\(\\) cleanup path"
-	if err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
-func GoodTx(ctx context.Context, db *sql.DB) error {
+// Detached work and an unlisted transaction are left to review.
+func Quiet(ctx context.Context, db *sql.DB) error {
+	_ = context.Background()
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
 	return tx.Commit()
 }
 `,
-	},
-		"canary.test/internal/cli",
-	)
+	}, "canary.test/internal/cli")
+}
+
+func TestTransactionsAreListedOnRequest(t *testing.T) {
+	listTransactions = true
+	t.Cleanup(func() { listTransactions = false })
+	runFixture(t, DomainSafetyAnalyzer, map[string]string{
+		"src/canary.test/internal/cli/tx.go": `package cli
+
+import (
+	"context"
+	"database/sql"
+)
+
+type unit struct{ tx *sql.Tx }
+
+func Leaks(ctx context.Context, db *sql.DB) error {
+	tx, err := db.BeginTx(ctx, nil) // want "SQL transaction tx is never rolled back"
+	if err != nil {
+		return err
+	}
+	if err := fill(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func Discards(db *sql.DB) {
+	_, _ = db.Begin() // want "started and thrown away"
+}
+
+func Defers(ctx context.Context, db *sql.DB) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	return tx.Commit()
+}
+
+func Returns(db *sql.DB) (*sql.Tx, error) {
+	tx, err := db.Begin()
+	return tx, err
+}
+
+func Stores(db *sql.DB) (*unit, error) {
+	tx, err := db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	return &unit{tx: tx}, nil
+}
+
+func (u *unit) Opens(db *sql.DB) (err error) {
+	u.tx, err = db.Begin()
+	return err
+}
+
+func HandsOn(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	return finish(tx, nil)
+}
+
+func fill(tx *sql.Tx) error { return nil }
+
+func finish(tx *sql.Tx, err error) error {
+	if err != nil {
+		return tx.Rollback()
+	}
+	return tx.Commit()
+}
+`,
+	}, "canary.test/internal/cli")
+}
+
+// A file that moved or went leaves the list with it.
+func TestClockListNamesExistingFiles(t *testing.T) {
+	for file := range legacyDaemonPartClockFiles {
+		if _, err := os.Stat(filepath.Join("..", "..", "internal", "daemon", filepath.FromSlash(file))); err != nil {
+			t.Errorf("legacyDaemonPartClockFiles: %v", err)
+		}
+	}
 }

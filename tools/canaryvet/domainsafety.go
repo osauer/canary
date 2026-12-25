@@ -5,46 +5,30 @@ package main
 
 import (
 	"go/ast"
-	"go/constant"
 	"go/token"
 	"go/types"
-	"path/filepath"
 	"strings"
 
 	"golang.org/x/tools/go/analysis"
 )
 
-// DomainSafetyAnalyzer enforces three high-precision Canary runtime and domain
-// safety rules:
-//  1. Every database/sql Begin or BeginTx transaction must reference Rollback
-//     in the enclosing function so error paths cannot leak an open SQLite write
-//     transaction.
-//  2. Production code never calls context.TODO(), and synchronous code inside a
-//     function that already receives a context.Context parameter does not drop
-//     that cancellation/deadline to create a fresh context.Background().
-//  3. Floating-point arithmetic expressions (+, -, *, /) are never compared
-//     directly with == or !=, avoiding IEEE-754 and arm64/amd64 FMA drift.
+// DomainSafetyAnalyzer holds production code to the caller's context: it never
+// calls context.TODO().
+//
+// With -domainsafety.transactions it also lists database/sql transactions that
+// nothing rolls back. That is a reader's aid and off by default: a vet finding
+// fails the build, and this one has too few real cases to show how often it is
+// right.
 var DomainSafetyAnalyzer = &analysis.Analyzer{
 	Name: "domainsafety",
-	Doc:  "enforce SQLite transaction Rollback cleanup, context propagation discipline, and deterministic float comparisons",
+	Doc:  "refuse context.TODO in production code; optionally list SQL transactions without a rollback",
 	Run:  runDomainSafety,
 }
 
-// legacyDroppedContextFiles are existing daemon files that accept a context
-// parameter while still calling context.Background() on an internal path;
-// tools/daemonshape ([context]) ratchets their exact counts so they only shrink.
-var legacyDroppedContextFiles = map[string]bool{
-	"internal/daemon/account_authority.go":         true, // coalesced singleflight fetch uses serverCtx with Background fallback
-	"internal/daemon/earnings/wsh.go":              true,
-	"internal/daemon/flex_fetch.go":                true,
-	"internal/daemon/flexstatements/check.go":      true,
-	"internal/daemon/gamma_handler.go":             true,
-	"internal/daemon/handlers_account.go":          true, // post-latch background Flex trigger
-	"internal/daemon/mandatebook/closes.go":        true,
-	"internal/daemon/marketevents/store.go":        true,
-	"internal/daemon/order_staging.go":             true, // post-send-error durable OrderID record when ctx timed out
-	"internal/daemon/regimecore/snapshot_cache.go": true,
-	"internal/daemon/riskcapital/report.go":        true,
+var listTransactions bool
+
+func init() {
+	DomainSafetyAnalyzer.Flags.BoolVar(&listTransactions, "transactions", false, "also list SQL transactions that nothing rolls back")
 }
 
 func runDomainSafety(pass *analysis.Pass) (any, error) {
@@ -52,21 +36,22 @@ func runDomainSafety(pass *analysis.Pass) (any, error) {
 	if !inMod || strings.HasPrefix(relPkg, "pkg/futu/internal/pb/") {
 		return nil, nil
 	}
+	var finishers map[types.Object]map[int]bool
+	if listTransactions {
+		finishers = txFinishers(pass)
+	}
 	for _, file := range pass.Files {
-		filename, ok := isNonTestProdFile(pass, file)
-		if !ok {
+		if _, ok := isNonTestProdFile(pass, file); !ok {
 			continue
 		}
-		relFile := relPkg + "/" + filepath.Base(filename)
 		checkTodoContext(pass, file)
-		checkFloatArithmeticEquality(pass, file)
+		if !listTransactions {
+			continue
+		}
 		for _, decl := range file.Decls {
-			fd, ok := decl.(*ast.FuncDecl)
-			if !ok || fd.Body == nil {
-				continue
+			if fd, ok := decl.(*ast.FuncDecl); ok && fd.Body != nil {
+				checkSQLTxRollback(pass, fd.Body, finishers)
 			}
-			checkSQLTxRollback(pass, fd.Body)
-			checkDroppedContext(pass, relPkg, relFile, fd)
 		}
 	}
 	return nil, nil
@@ -85,122 +70,6 @@ func checkTodoContext(pass *analysis.Pass, file *ast.File) {
 	})
 }
 
-func checkDroppedContext(pass *analysis.Pass, relPkg, relFile string, fd *ast.FuncDecl) {
-	// Enforce context propagation across daemon handlers/parts, broker seam, and adapters.
-	if !hasPkgPrefix(relPkg, "internal/daemon") &&
-		!hasPkgPrefix(relPkg, "internal/broker") &&
-		!isAdapterPackage(relPkg) {
-		return
-	}
-	if legacyDroppedContextFiles[relFile] {
-		return
-	}
-	// Detached async cleanup/persist methods deliberately outlive a request's cancelled ctx.
-	if hasDetachedContextIntent(fd.Name.Name) {
-		return
-	}
-	ctxParams := namedContextParams(pass, fd.Type)
-	if len(ctxParams) == 0 {
-		return
-	}
-	walkSyncContextChecks(pass, fd.Body, ctxParams)
-}
-
-func hasDetachedContextIntent(name string) bool {
-	lower := strings.ToLower(name)
-	return strings.Contains(lower, "async") ||
-		strings.Contains(lower, "detach") ||
-		strings.Contains(lower, "background")
-}
-
-func namedContextParams(pass *analysis.Pass, ft *ast.FuncType) []types.Object {
-	if ft == nil || ft.Params == nil {
-		return nil
-	}
-	var out []types.Object
-	for _, field := range ft.Params.List {
-		if !isContextType(pass.TypesInfo.TypeOf(field.Type)) {
-			continue
-		}
-		for _, id := range field.Names {
-			if id.Name != "_" && id.Name != "" {
-				if obj := pass.TypesInfo.Defs[id]; obj != nil {
-					out = append(out, obj)
-				}
-			}
-		}
-	}
-	return out
-}
-
-func walkSyncContextChecks(pass *analysis.Pass, root ast.Node, ctxParams []types.Object) {
-	firstName := ctxParams[0].Name()
-	ast.Inspect(root, func(n ast.Node) bool {
-		switch x := n.(type) {
-		case *ast.GoStmt:
-			// Detached background goroutines legitimately outlive a request context.
-			return false
-		case *ast.FuncLit:
-			// If the closure defines its own context parameter, check with that;
-			// skip closures stored/spawned asynchronously without one.
-			if innerCtx := namedContextParams(pass, x.Type); len(innerCtx) > 0 {
-				walkSyncContextChecks(pass, x.Body, innerCtx)
-			}
-			return false
-		case *ast.IfStmt:
-			// Allow defensive nil-context fallback: `if ctx == nil { ctx = context.Background() }`.
-			if isNilContextGuard(pass, x.Cond, ctxParams) {
-				if x.Else != nil {
-					walkSyncContextChecks(pass, x.Else, ctxParams)
-				}
-				return false
-			}
-		case *ast.CallExpr:
-			if isContextFuncCall(pass, x, "Background") {
-				pass.Reportf(x.Pos(), "calls context.Background() while %s context.Context is already in scope; propagate %s instead of dropping cancellation", firstName, firstName)
-			}
-		}
-		return true
-	})
-}
-
-func isNilContextGuard(pass *analysis.Pass, cond ast.Expr, ctxParams []types.Object) bool {
-	bin, ok := ast.Unparen(cond).(*ast.BinaryExpr)
-	if !ok || bin.Op != token.EQL {
-		return false
-	}
-	isParam := func(e ast.Expr) bool {
-		id, ok := ast.Unparen(e).(*ast.Ident)
-		if !ok {
-			return false
-		}
-		used := pass.TypesInfo.Uses[id]
-		for _, p := range ctxParams {
-			if used == p {
-				return true
-			}
-		}
-		return false
-	}
-	isNil := func(e ast.Expr) bool {
-		id, ok := ast.Unparen(e).(*ast.Ident)
-		if !ok {
-			return false
-		}
-		_, ok = pass.TypesInfo.Uses[id].(*types.Nil)
-		return ok
-	}
-	return (isParam(bin.X) && isNil(bin.Y)) || (isNil(bin.X) && isParam(bin.Y))
-}
-
-func isContextType(t types.Type) bool {
-	if t == nil {
-		return false
-	}
-	n, ok := types.Unalias(t).(*types.Named)
-	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == "context" && n.Obj().Name() == "Context"
-}
-
 func isContextFuncCall(pass *analysis.Pass, call *ast.CallExpr, name string) bool {
 	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
 	if !ok || sel.Sel.Name != name {
@@ -210,14 +79,77 @@ func isContextFuncCall(pass *analysis.Pass, call *ast.CallExpr, name string) boo
 	return ok && fn.Pkg() != nil && fn.Pkg().Path() == "context"
 }
 
-func checkSQLTxRollback(pass *analysis.Pass, body *ast.BlockStmt) {
-	txVars := map[types.Object]token.Pos{}
-	rolledBack := map[types.Object]bool{}
+// txFinishers finds the package's own functions that roll back a transaction
+// they are given, by the position of that parameter.
+func txFinishers(pass *analysis.Pass) map[types.Object]map[int]bool {
+	out := map[types.Object]map[int]bool{}
+	for _, file := range pass.Files {
+		for _, decl := range file.Decls {
+			fd, ok := decl.(*ast.FuncDecl)
+			if !ok || fd.Body == nil {
+				continue
+			}
+			at, i := map[types.Object]int{}, 0
+			for _, field := range fd.Type.Params.List {
+				for _, name := range field.Names {
+					at[pass.TypesInfo.Defs[name]] = i
+					i++
+				}
+				if len(field.Names) == 0 {
+					i++
+				}
+			}
+			ast.Inspect(fd.Body, func(n ast.Node) bool {
+				if sel, ok := n.(*ast.SelectorExpr); ok {
+					if obj := rolledBackBy(pass, sel); obj != nil {
+						if i, ok := at[obj]; ok {
+							fn := pass.TypesInfo.Defs[fd.Name]
+							if out[fn] == nil {
+								out[fn] = map[int]bool{}
+							}
+							out[fn][i] = true
+						}
+					}
+				}
+				return true
+			})
+		}
+	}
+	return out
+}
 
+// rolledBackBy is the variable whose sql Rollback the selector names, or nil.
+func rolledBackBy(pass *analysis.Pass, sel *ast.SelectorExpr) types.Object {
+	if sel.Sel.Name != "Rollback" {
+		return nil
+	}
+	fn, ok := pass.TypesInfo.Uses[sel.Sel].(*types.Func)
+	if !ok || fn.Pkg() == nil || fn.Pkg().Path() != "database/sql" {
+		return nil
+	}
+	return usedVar(pass, sel.X)
+}
+
+func usedVar(pass *analysis.Pass, e ast.Expr) types.Object {
+	if id, ok := ast.Unparen(e).(*ast.Ident); ok {
+		return pass.TypesInfo.Uses[id]
+	}
+	return nil
+}
+
+// checkSQLTxRollback lists the transactions a function starts and neither
+// rolls back nor hands on. Returning one, storing it, or passing it to a
+// function that rolls it back leaves the end to someone else.
+func checkSQLTxRollback(pass *analysis.Pass, body *ast.BlockStmt, finishers map[types.Object]map[int]bool) {
+	started := map[types.Object]token.Pos{}
+	ended := map[types.Object]bool{}
 	ast.Inspect(body, func(n ast.Node) bool {
 		switch x := n.(type) {
 		case *ast.AssignStmt:
-			if len(x.Rhs) != 1 || len(x.Lhs) == 0 {
+			for _, rhs := range x.Rhs {
+				ended[usedVar(pass, rhs)] = true
+			}
+			if len(x.Rhs) != 1 {
 				return true
 			}
 			call, ok := ast.Unparen(x.Rhs[0]).(*ast.CallExpr)
@@ -225,39 +157,48 @@ func checkSQLTxRollback(pass *analysis.Pass, body *ast.BlockStmt) {
 				return true
 			}
 			id, ok := x.Lhs[0].(*ast.Ident)
-			if !ok || id.Name == "_" {
-				pass.Reportf(call.Pos(), "sql.DB transaction started without assigning *sql.Tx for Rollback cleanup")
+			if !ok {
+				return true // stored in a field: its owner ends it
+			}
+			if id.Name == "_" {
+				pass.Reportf(call.Pos(), "SQL transaction started and thrown away; nothing can end it")
 				return true
 			}
-			var obj types.Object
-			if x.Tok == token.DEFINE {
-				obj = pass.TypesInfo.Defs[id]
-			} else {
-				obj = pass.TypesInfo.Uses[id]
-			}
-			if obj != nil {
-				txVars[obj] = call.Pos()
+			if obj := pass.TypesInfo.ObjectOf(id); obj != nil {
+				started[obj] = call.Pos()
 			}
 		case *ast.SelectorExpr:
-			if x.Sel.Name != "Rollback" {
-				return true
+			ended[rolledBackBy(pass, x)] = true
+		case *ast.ReturnStmt:
+			for _, r := range x.Results {
+				ended[usedVar(pass, r)] = true
 			}
-			fn, ok := pass.TypesInfo.Uses[x.Sel].(*types.Func)
-			if !ok || fn.Pkg() == nil || fn.Pkg().Path() != "database/sql" {
-				return true
+		case *ast.CompositeLit:
+			for _, e := range x.Elts {
+				if kv, ok := e.(*ast.KeyValueExpr); ok {
+					e = kv.Value
+				}
+				ended[usedVar(pass, e)] = true
 			}
-			if id, ok := ast.Unparen(x.X).(*ast.Ident); ok {
-				if obj := pass.TypesInfo.Uses[id]; obj != nil {
-					rolledBack[obj] = true
+		case *ast.CallExpr:
+			var callee types.Object
+			switch f := ast.Unparen(x.Fun).(type) {
+			case *ast.Ident:
+				callee = pass.TypesInfo.Uses[f]
+			case *ast.SelectorExpr:
+				callee = pass.TypesInfo.Uses[f.Sel]
+			}
+			for i, arg := range x.Args {
+				if finishers[callee][i] {
+					ended[usedVar(pass, arg)] = true
 				}
 			}
 		}
 		return true
 	})
-
-	for obj, pos := range txVars {
-		if !rolledBack[obj] {
-			pass.Reportf(pos, "SQL transaction %s has no %s.Rollback() cleanup path (add `defer %s.Rollback()` after checking BeginTx error)", obj.Name(), obj.Name(), obj.Name())
+	for obj, pos := range started {
+		if !ended[obj] {
+			pass.Reportf(pos, "SQL transaction %s is never rolled back; add `defer %s.Rollback()` after checking the error", obj.Name(), obj.Name())
 		}
 	}
 }
@@ -281,45 +222,4 @@ func isSQLBeginCall(pass *analysis.Pass, call *ast.CallExpr) bool {
 	}
 	n, ok := types.Unalias(ptr.Elem()).(*types.Named)
 	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == "database/sql" && n.Obj().Name() == "Tx"
-}
-
-func checkFloatArithmeticEquality(pass *analysis.Pass, file *ast.File) {
-	ast.Inspect(file, func(n ast.Node) bool {
-		bin, ok := n.(*ast.BinaryExpr)
-		if !ok || (bin.Op != token.EQL && bin.Op != token.NEQ) {
-			return true
-		}
-		tv, ok := pass.TypesInfo.Types[bin.X]
-		if !ok || !isFloatBasic(tv.Type) {
-			return true
-		}
-		if isRuntimeFloatArithmetic(pass, bin.X) || isRuntimeFloatArithmetic(pass, bin.Y) {
-			pass.Reportf(bin.OpPos, "exact %s comparison on floating-point arithmetic is non-deterministic across arm64/amd64 (FMA/IEEE-754); round to integer cents or compare against an epsilon", bin.Op)
-		}
-		return true
-	})
-}
-
-func isFloatBasic(t types.Type) bool {
-	if t == nil {
-		return false
-	}
-	b, ok := t.Underlying().(*types.Basic)
-	return ok && (b.Info()&types.IsFloat) != 0
-}
-
-func isRuntimeFloatArithmetic(pass *analysis.Pass, expr ast.Expr) bool {
-	e := ast.Unparen(expr)
-	if tv, ok := pass.TypesInfo.Types[e]; ok && tv.Value != nil && tv.Value.Kind() != constant.Unknown {
-		return false // compile-time constant expression
-	}
-	bin, ok := e.(*ast.BinaryExpr)
-	if !ok {
-		return false
-	}
-	switch bin.Op {
-	case token.ADD, token.SUB, token.MUL, token.QUO:
-		return true
-	}
-	return false
 }

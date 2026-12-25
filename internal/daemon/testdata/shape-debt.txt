@@ -222,9 +222,9 @@ regime.go 343
 regime_decisions.go 169
 regime_fetch_macro.go 386
 regime_fetch_market.go 470
-regime_projection_recovery.go 300
+regime_projection_recovery.go 303
 rulebook_policy_manager.go 155
-rulebook_regime_stage.go 209
+rulebook_regime_stage.go 208
 setup_coverage.go 293
 setup_profiles.go 231
 stock_add.go 339
@@ -347,8 +347,8 @@ SymbolStateV3 in earnings/cache.go 1
 UpgradeRequiredError in corestore/types.go 1
 
 [total]
-lines that need nothing of Server 35125
-methods of Server and functions that take it 1729
+lines that need nothing of Server 35127
+methods of Server and functions that take it 1731
 
 [lock]
 Server.mu -> gatewayAppWatch.mu 1

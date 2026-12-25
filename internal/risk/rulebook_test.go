@@ -361,6 +361,12 @@ func TestRegimeConditionalThresholds(t *testing.T) {
 			t.Errorf("carried-stage verdict must disclose provenance, notes = %v", r.Notes)
 		}
 
+		// A latch no stage was ever read for has no date to name.
+		in.RegimeStageAsOf = time.Time{}
+		if notes := strings.Join(rowByID(t, EvaluateRulebook(in, pol), RuleHedgeIntegrity).Notes, "; "); strings.Contains(notes, "Jan 1") || !strings.Contains(notes, "without a current regime read") {
+			t.Errorf("notes for a stage without a time = %q", notes)
+		}
+
 		in.RegimeStageCarried = false
 		in.RegimeStageAsOf = in.AsOf
 		ev = EvaluateRulebook(in, pol)
