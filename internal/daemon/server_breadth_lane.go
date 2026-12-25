@@ -13,6 +13,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/breadth/spx"
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/datafarms"
 	"github.com/osauer/canary/v5/internal/discover"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -114,7 +115,7 @@ func breadthLaneFarmImpaired(c *ibkrlib.Connector) (ibkrlib.DataFarmStatus, bool
 		if farmType != "historical" && farmType != "connectivity" {
 			continue
 		}
-		if dataFarmNeedsAttention(farm.Status) {
+		if datafarms.NeedsAttention(farm.Status) {
 			return farm, true
 		}
 	}

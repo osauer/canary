@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/datafarms"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -25,22 +26,22 @@ func stalledHistoryError() error {
 // its own, worse verdict.
 func TestHistoryStallTurnsHistoryRowDegraded(t *testing.T) {
 	since := time.Date(2026, 9, 28, 6, 31, 55, 0, time.Local)
-	ready := farmReadiness{status: "ready"}
+	ready := datafarms.Readiness{Status: "ready"}
 
-	row := statusSubsystemFromReadiness("history", historyStallReadiness(ready, since, true))
+	row := datafarms.Subsystem("history", datafarms.WithHistoryStall(ready, since, true))
 	if row.Status != "degraded" || row.LastError != "gateway_history_stalled" || !strings.Contains(row.Message, "06:31:55") {
 		t.Fatalf("stalled history row = %+v", row)
 	}
-	if got := historyStallReadiness(ready, time.Time{}, false); got != ready {
+	if got := datafarms.WithHistoryStall(ready, time.Time{}, false); got != ready {
 		t.Fatalf("unstalled readiness = %+v, want unchanged", got)
 	}
-	unavailable := farmReadiness{status: "unavailable"}
-	if got := historyStallReadiness(unavailable, since, true); got != unavailable {
+	unavailable := datafarms.Readiness{Status: "unavailable"}
+	if got := datafarms.WithHistoryStall(unavailable, since, true); got != unavailable {
 		t.Fatalf("a stall overrode an unavailable gateway: %+v", got)
 	}
 	// Without a connector the row keeps the farm verdict.
 	s := &Server{}
-	if got := s.historyReadiness(true, nil); got.status != "ready" {
+	if got := s.historyReadiness(true, nil); got.Status != "ready" {
 		t.Fatalf("history readiness without a connector = %+v", got)
 	}
 }

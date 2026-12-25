@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/breadth/spx"
+	"github.com/osauer/canary/v5/internal/daemon/datafarms"
 	"github.com/osauer/canary/v5/internal/daemon/gammazero"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
@@ -177,136 +178,16 @@ func (s *Server) currentDecisionReadyRegimeSnapshot(ctx context.Context) (*rpc.R
 	return view.Snapshot, nil
 }
 
-func statusDataFarms(farms []ibkrlib.DataFarmStatus) []rpc.DataFarmHealth {
-	out := make([]rpc.DataFarmHealth, 0, len(farms))
-	for _, farm := range farms {
-		if !dataFarmNeedsAttention(farm.Status) {
-			continue
-		}
-		out = append(out, rpc.DataFarmHealth{
-			Name:    farm.Name,
-			Type:    farm.Type,
-			Status:  farm.Status,
-			Code:    farm.Code,
-			Message: farm.Message,
-			AsOf:    farm.AsOf,
-		})
-	}
-	return out
-}
-
-type farmReadiness struct {
-	status      string
-	message     string
-	lastError   string
-	lastErrorAt time.Time
-}
-
-func statusSubsystemFromReadiness(name string, r farmReadiness) rpc.SubsystemHealth {
-	status := strings.TrimSpace(r.status)
-	if status == "" {
-		status = "ready"
-	}
-	return rpc.SubsystemHealth{
-		Name:        name,
-		Status:      status,
-		Message:     r.message,
-		LastError:   r.lastError,
-		LastErrorAt: r.lastErrorAt,
-	}
-}
-
-func marketDataFarmReadiness(connected bool, farms []ibkrlib.DataFarmStatus, quoteWitnessCurrent bool, impact string) farmReadiness {
-	return farmTypeReadiness(connected, farms, "market", "market-data", quoteWitnessCurrent, impact)
-}
-
-func historicalDataFarmReadiness(connected bool, farms []ibkrlib.DataFarmStatus) farmReadiness {
-	readiness := farmTypeReadiness(connected, farms, "historical", "historical-data", false, "history and technical screens may time out")
-	// TWS farm notices are informational, edge-triggered observations and may
-	// not be replayed to a daemon that connects after the farm is healthy.
-	// Missing positive notice evidence is therefore not impairment; explicit
-	// historical-farm or TWS/server failures above remain authoritative.
-	if readiness.status == "degraded" && readiness.lastError == "" {
-		return farmReadiness{status: "ready"}
-	}
-	return readiness
-}
-
 // historyReadiness is the history farm readiness plus the primary
 // connector's stall verdict. It reads the connector without the reconnect
 // that gatewayConnector triggers; a status read must not cause one.
-func (s *Server) historyReadiness(connected bool, farms []ibkrlib.DataFarmStatus) farmReadiness {
-	readiness := historicalDataFarmReadiness(connected, farms)
+func (s *Server) historyReadiness(connected bool, farms []ibkrlib.DataFarmStatus) datafarms.Readiness {
+	readiness := datafarms.Historical(connected, farms)
 	s.mu.Lock()
 	c := s.connector
 	s.mu.Unlock()
 	since, stalled := c.HistoricalServiceStalled()
-	return historyStallReadiness(readiness, since, stalled)
-}
-
-// historyStallReadiness adds what no farm notice reports: a Gateway that
-// accepts history requests and answers none. The farms have read healthy
-// while the Mini's Gateway held every history query for hours.
-func historyStallReadiness(readiness farmReadiness, since time.Time, stalled bool) farmReadiness {
-	if !stalled || readiness.status == "unavailable" {
-		return readiness
-	}
-	return farmReadiness{
-		status:      "degraded",
-		message:     "the Gateway has answered no historical data request since " + since.Format(time.TimeOnly) + "; recorded history is served and Canary probes every few minutes; restarting the Gateway has cleared this before",
-		lastError:   "gateway_history_stalled",
-		lastErrorAt: since,
-	}
-}
-
-func farmTypeReadiness(connected bool, farms []ibkrlib.DataFarmStatus, farmType, label string, directWitness bool, impact string) farmReadiness {
-	if !connected {
-		return farmReadiness{status: "unavailable"}
-	}
-	seenReady := false
-	for _, farm := range farms {
-		fType := strings.ToLower(strings.TrimSpace(farm.Type))
-		status := strings.ToLower(strings.TrimSpace(farm.Status))
-		if fType == "connectivity" && dataFarmNeedsAttention(status) {
-			return farmImpairedReadiness("unavailable", farm, "TWS/server connectivity")
-		}
-		if fType != farmType {
-			continue
-		}
-		switch status {
-		case "ok", "inactive":
-			seenReady = true
-		case "disconnected", "broken":
-			return farmImpairedReadiness("degraded", farm, label+" farm")
-		}
-	}
-	if seenReady {
-		return farmReadiness{status: "ready"}
-	}
-	if directWitness {
-		return farmReadiness{status: "ready", message: "successful quote observed without a farm connection notice"}
-	}
-	return farmReadiness{
-		status:  "degraded",
-		message: fmt.Sprintf("no %s farm connection notice observed; %s", label, impact),
-	}
-}
-
-func chainSubsystemHealth(connected bool, farms []ibkrlib.DataFarmStatus, quoteWitnessCurrent bool) rpc.SubsystemHealth {
-	market := marketDataFarmReadiness(connected, farms, quoteWitnessCurrent, "option quote enrichment may time out")
-	if market.status != "ready" {
-		return statusSubsystemFromReadiness("chain", market)
-	}
-	for _, farm := range farms {
-		if strings.ToLower(strings.TrimSpace(farm.Type)) != "security_definition" {
-			continue
-		}
-		status := strings.ToLower(strings.TrimSpace(farm.Status))
-		if dataFarmNeedsAttention(status) {
-			return statusSubsystemFromReadiness("chain", farmImpairedReadiness("degraded", farm, "security-definition farm"))
-		}
-	}
-	return rpc.SubsystemHealth{Name: "chain", Status: "ready"}
+	return datafarms.WithHistoryStall(readiness, since, stalled)
 }
 
 func (s *Server) observeMarketDataWitness(at time.Time) {
@@ -333,40 +214,6 @@ func (s *Server) marketDataWitnessCurrent(now time.Time) bool {
 
 func quoteCarriesMarketDataWitness(q *rpc.Quote) bool {
 	return q != nil && !q.Stale && (q.Bid != nil || q.Ask != nil || q.Last != nil)
-}
-
-func farmImpairedReadiness(status string, farm ibkrlib.DataFarmStatus, label string) farmReadiness {
-	farmName := strings.TrimSpace(farm.Name)
-	if farmName == "" {
-		farmName = strings.TrimSpace(farm.Type)
-	}
-	farmStatus := strings.TrimSpace(farm.Status)
-	if farmStatus == "" {
-		farmStatus = "unhealthy"
-	}
-	message := fmt.Sprintf("%s %s %s", label, farmName, farmStatus)
-	if detail := strings.TrimSpace(farm.Message); detail != "" {
-		message += ": " + detail
-	}
-	lastErr := farmStatus
-	if farm.Code != 0 {
-		lastErr = fmt.Sprintf("IBKR %d %s", farm.Code, farmStatus)
-	}
-	return farmReadiness{
-		status:      status,
-		message:     message,
-		lastError:   lastErr,
-		lastErrorAt: farm.AsOf,
-	}
-}
-
-func dataFarmNeedsAttention(status string) bool {
-	switch strings.ToLower(strings.TrimSpace(status)) {
-	case "broken", "disconnected":
-		return true
-	default:
-		return false
-	}
 }
 
 func regimeSnapshotDataQuality(r *rpc.RegimeSnapshotResult) []rpc.DataQualityHealth {

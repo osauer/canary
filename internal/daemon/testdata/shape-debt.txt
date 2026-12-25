@@ -17,6 +17,7 @@ alertshadow -> earnings 1
 alertshadow -> stateio 1
 coreupgrade -> corestore 1
 coreupgrade -> stateio 1
+datafarms -> pkg/ibkr 1
 earnings -> corestore 1
 earnings -> pkg/ibkr 1
 earnings -> stateio 1
@@ -181,7 +182,7 @@ setup_markouts.go 247
 setup_markouts_store.go 230
 setup_profiles.go 231
 snapshot.go 175
-status_quality.go 621
+status_quality.go 480
 stock_add.go 339
 stock_entry_stop_lifecycle.go 169
 strategy_add.go 312
@@ -373,7 +374,7 @@ subs.go 1
 [surface]
 
 [total]
-lines that need nothing of Server 62522
+lines that need nothing of Server 62381
 methods of Server and functions that take it 1426
 
 [lock]

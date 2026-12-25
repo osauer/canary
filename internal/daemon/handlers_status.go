@@ -12,6 +12,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/breadth/spx"
 	"github.com/osauer/canary/v5/internal/broker"
+	"github.com/osauer/canary/v5/internal/daemon/datafarms"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -110,7 +111,7 @@ func (s *Server) statusHealthSnapshot() *rpc.HealthResult {
 		res.ServerVersion = c.ServerVersion()
 		res.NegotiatedTLS = c.UsingTLS()
 		farmStatuses = c.DataFarmStatuses()
-		res.DataFarms = statusDataFarms(farmStatuses)
+		res.DataFarms = datafarms.Impaired(farmStatuses)
 		res.MarketDataAccess = statusMarketDataAccess(c.MarketDataAbsences())
 	}
 	localConnected, apiReady, backendDown := false, false, false
@@ -279,10 +280,10 @@ func (s *Server) subsystemHealth(connected bool, farms []ibkrlib.DataFarmStatus)
 		s.authoritySubsystemHealth(),
 		s.configSubsystemHealth(),
 		s.watchlistSubsystemHealth(),
-		statusSubsystemFromReadiness("quote", marketDataFarmReadiness(connected, farms, quoteWitnessCurrent, "quotes may time out")),
-		statusSubsystemFromReadiness("history", s.historyReadiness(connected, farms)),
+		datafarms.Subsystem("quote", datafarms.MarketData(connected, farms, quoteWitnessCurrent, "quotes may time out")),
+		datafarms.Subsystem("history", s.historyReadiness(connected, farms)),
 		s.edgeSubsystemHealth(),
-		chainSubsystemHealth(connected, farms, quoteWitnessCurrent),
+		datafarms.Chain(connected, farms, quoteWitnessCurrent),
 	}
 	gamma := rpc.SubsystemHealth{Name: "gamma", Status: gatewayStatus}
 	if s.gamma != nil && s.gamma.IsComputing() {
