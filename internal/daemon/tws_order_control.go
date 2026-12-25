@@ -363,6 +363,24 @@ func (s *Server) bindTWSChangeRisk(ctx context.Context, binding *brokerWriteTran
 	return nil
 }
 
+// lockTWSOrderControl acquires the final-wire read lease for a cancel of an
+// order placed in TWS and returns the manual-control switch it holds still. A
+// cancel passes a freeze, so neither the freeze nor the control generation is
+// returned. The caller must invoke release after the broker send returns.
+func (s *platformSettingsStore) lockTWSOrderControl() (enabled *bool, paperProvenAt *time.Time, release func()) {
+	s.mu.RLock()
+	ctl := s.data.Trading.TWSOrderControl
+	return ctl.Enabled, ctl.PaperProvenAt, s.mu.RUnlock
+}
+
+// leasedTWSOrderControl returns the manual-control switch to a caller that
+// holds the lease of lockTradingControlSnapshot. It takes no lock: a second
+// read lock would wait behind a settings write that waits for the first.
+func (s *platformSettingsStore) leasedTWSOrderControl() (enabled *bool, paperProvenAt *time.Time) {
+	ctl := s.data.Trading.TWSOrderControl
+	return ctl.Enabled, ctl.PaperProvenAt
+}
+
 // twsOrderControlWireGuard retains the ordinary first-byte authority and
 // additionally holds the manual-control switch stable through the send.
 func (s *Server) twsOrderControlWireGuard(binding brokerWriteTransactionBinding, status rpc.TradingStatus, cancel bool) (func() error, func()) {
@@ -377,12 +395,14 @@ func (s *Server) twsOrderControlWireGuard(binding brokerWriteTransactionBinding,
 			}
 			// The ordinary modify guard already holds this lease. Cancel bypasses
 			// freeze, so acquire its switch lease separately without a generation check.
+			var enabled *bool
+			var paperProvenAt *time.Time
 			if cancel {
-				s.policies.platformSettings.mu.RLock()
-				unlockControl = s.policies.platformSettings.mu.RUnlock
+				enabled, paperProvenAt, unlockControl = s.policies.platformSettings.lockTWSOrderControl()
+			} else {
+				enabled, paperProvenAt = s.policies.platformSettings.leasedTWSOrderControl()
 			}
-			ctl := s.policies.platformSettings.data.Trading.TWSOrderControl
-			if ctl.Enabled == nil || !*ctl.Enabled || (status.Mode == rpc.AccountModeLive && (ctl.PaperProvenAt == nil || ctl.PaperProvenAt.IsZero())) {
+			if enabled == nil || !*enabled || (status.Mode == rpc.AccountModeLive && (paperProvenAt == nil || paperProvenAt.IsZero())) {
 				return fmt.Errorf("%w: manual order control disabled or unproved", ErrTradingDisabled)
 			}
 			return nil

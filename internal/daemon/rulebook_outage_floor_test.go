@@ -349,3 +349,47 @@ func TestReadersTakeARaisedLatchAsCarried(t *testing.T) {
 		})
 	}
 }
+
+// A new stage reaches the Rulebook as one step: while an evaluation runs,
+// neither the stage nor the end of its cached result shows; afterwards both
+// do and the refresh loop has one wake. A publication the consumers have
+// already seen leaves the cached result alone.
+func TestRegimeStagePublicationWaitsForTheRulebookEvaluation(t *testing.T) {
+	s := &Server{}
+	cachedAt := time.Date(2030, 1, 2, 15, 0, 0, 0, time.UTC)
+	s.rules.lastRulesAt = cachedAt
+	wake := s.rulebookRefreshWakeChannel()
+	state := rulesRegimeStageState{Version: rulesRegimeStageStateVer, Bucket: risk.RegimeBucketConfirmed, Stage: rpc.LifecyclePanic, AsOf: cachedAt.AddDate(-10, 0, 0)}
+	read := func() (string, time.Time) {
+		s.rules.rulesMu.Lock()
+		defer s.rules.rulesMu.Unlock()
+		return s.rulesRegimeStageSnapshot().Bucket, s.rules.lastRulesAt
+	}
+
+	s.rules.rulesEvaluationMu.Lock()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.publishRulesRegimeStageState(state, regimecore.SnapshotPublication{Revision: 1})
+	}()
+	select {
+	case <-done:
+		t.Error("the publication did not wait for the evaluation")
+	case <-time.After(50 * time.Millisecond):
+	}
+	if bucket, at := read(); bucket != "" || !at.Equal(cachedAt) || len(wake) != 0 {
+		t.Errorf("during the evaluation: bucket %q, cached at %s, %d wakes", bucket, at, len(wake))
+	}
+	s.rules.rulesEvaluationMu.Unlock()
+	<-done
+	if bucket, at := read(); bucket != risk.RegimeBucketConfirmed || !at.IsZero() || len(wake) != 1 {
+		t.Fatalf("after the evaluation: bucket %q, cached at %s, %d wakes", bucket, at, len(wake))
+	}
+
+	<-wake
+	s.rules.lastRulesAt = cachedAt
+	s.publishRulesRegimeStageState(state, regimecore.SnapshotPublication{Revision: 1})
+	if _, at := read(); !at.Equal(cachedAt) || len(wake) != 0 {
+		t.Fatalf("a repeated publication ended the cached result: cached at %s, %d wakes", at, len(wake))
+	}
+}

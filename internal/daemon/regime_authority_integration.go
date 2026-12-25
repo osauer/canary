@@ -103,6 +103,7 @@ func (s *Server) stopServerContextAndWait() {
 	if cancel != nil {
 		cancel()
 	}
+	s.background.stopAndWait()
 	s.gateway.gatewaySchedule.wg.Wait()
 	// Before the regime waits below: a published gamma result wakes the regime.
 	if s.gamma != nil {
@@ -211,46 +212,6 @@ func (s *Server) wakeStressEvaluation() {
 	case wake <- struct{}{}:
 	default:
 	}
-}
-
-// publishRulesRegimeStageState makes the new Regime stage and Rulebook cache
-// boundary atomic with respect to a complete Rulebook evaluation. An
-// evaluation already in flight finishes first and is then invalidated; one
-// starting later sees the new stage. Interactive reads therefore cannot serve
-// an older cached Rulebook result after the Regime stage becomes visible.
-func (s *Server) publishRulesRegimeStageState(state rulesRegimeStageState, publication regimecore.SnapshotPublication) {
-	if s == nil {
-		return
-	}
-	state = s.simulatedRegimeStageOr(state)
-	s.rules.rulesEvaluationMu.Lock()
-	s.rules.rulesRegimeStageMu.Lock()
-	s.rules.rulesRegimeStage = state
-	s.rules.rulesRegimeStageMu.Unlock()
-
-	notify := s.claimRegimeConsumerPublication(publication)
-	var rulebookWake chan struct{}
-	if notify {
-		s.rules.rulesMu.Lock()
-		// Retain the prior result as the transition-journal baseline, but make it
-		// ineligible for every read and immediately due for replacement.
-		s.rules.lastRulesAt = time.Time{}
-		if s.rules.rulesRefreshWake == nil {
-			s.rules.rulesRefreshWake = make(chan struct{}, 1)
-		}
-		rulebookWake = s.rules.rulesRefreshWake
-		s.rules.rulesMu.Unlock()
-	}
-	s.rules.rulesEvaluationMu.Unlock()
-
-	if !notify {
-		return
-	}
-	select {
-	case rulebookWake <- struct{}{}:
-	default:
-	}
-	s.wakeStressEvaluation()
 }
 
 // claimRegimeConsumerPublication admits each monotonic publication revision at

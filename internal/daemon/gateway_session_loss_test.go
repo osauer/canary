@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"slices"
@@ -45,7 +46,13 @@ type fakeTWS struct {
 	// account is sent as managedAccounts after nextValidId. Without it the
 	// connector waits out its one-second startup grace for the list.
 	account string
+	// quoteSession, when set, answers each market-data request with a last
+	// price that names the session it was asked in (sessionPrice).
+	quoteSession bool
 }
+
+// sessionPrice is the last price the session'th session quotes (from 1).
+func sessionPrice(session int) float64 { return 100 + float64(session) }
 
 func startFakeTWS(t *testing.T) *fakeTWS {
 	t.Helper()
@@ -115,6 +122,14 @@ func (f *fakeTWS) serve(c net.Conn, session int) {
 			return
 		}
 		f.requests.Add(1)
+		if f.quoteSession && len(frame) >= 4 && binary.BigEndian.Uint32(frame[:4]) == 1 { // reqMktData
+			if fields := strings.Split(string(frame[4:]), "\x00"); len(fields) > 1 {
+				tick := binary.BigEndian.AppendUint32(nil, 1) // tickPrice, field 4: last
+				if err := writeTWSFrame(c, fmt.Appendf(tick, "6\x00%s\x004\x00%g\x00100\x000\x00", fields[1], sessionPrice(session))); err != nil {
+					return
+				}
+			}
+		}
 		if len(frame) >= 4 && binary.BigEndian.Uint32(frame[:4]) == 16 { // reqAllOpenOrders
 			f.openOrderRequests.Add(1)
 			nth++

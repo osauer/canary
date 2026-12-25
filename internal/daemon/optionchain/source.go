@@ -24,6 +24,8 @@ type Source struct {
 	Hold func(ctx context.Context, symbol string) (release func(), err error)
 	// Quote is the daemon's own quote, asked when the ticks carry no price.
 	Quote func(context.Context, rpc.QuoteSnapshotParams) (*rpc.Quote, error)
+	// Clock is the daemon's clock. Waits and deadlines run on real time.
+	Clock func() time.Time
 	// IVs keeps each expiry's volatility between reads.
 	IVs          *quotes.ExpiryIVCache
 	Infof, Warnf func(string, ...any)
@@ -47,13 +49,13 @@ func (src Source) Spot(ctx context.Context, c *ibkrlib.Connector, symbol string,
 	if spot := src.quoteSpot(ctx, sym, timeout); spot.Price > 0 {
 		return spot
 	}
-	if px, feedType := historicalSpot(ctx, c, sym, timeout); px > 0 {
+	if px, feedType := historicalSpot(ctx, c, sym, timeout, src.Clock()); px > 0 {
 		return Spot{
 			Price:    px,
 			DataType: rpc.MarketDataPrevClose,
 			FeedType: feedType,
 			Source:   "historical_close",
-			AsOf:     time.Now(),
+			AsOf:     src.Clock(),
 		}
 	}
 	return Spot{}
@@ -61,14 +63,14 @@ func (src Source) Spot(ctx context.Context, c *ibkrlib.Connector, symbol string,
 
 func (src Source) tickSpot(ctx context.Context, c *ibkrlib.Connector, symbol string, timeout time.Duration) Spot {
 	if src.Hold == nil {
-		return spotFromTicks(quotes.ReadTicks(ctx, c, symbol, timeout, src.Warnf), time.Now())
+		return spotFromTicks(quotes.ReadTicks(ctx, c, symbol, timeout, src.Warnf), src.Clock())
 	}
 	release, err := src.Hold(ctx, symbol)
 	if err != nil {
 		return Spot{}
 	}
 	defer release()
-	return spotFromTicks(quotes.ReadHeldTicks(ctx, c, symbol, timeout), time.Now())
+	return spotFromTicks(quotes.ReadHeldTicks(ctx, c, symbol, timeout), src.Clock())
 }
 
 func (src Source) quoteSpot(ctx context.Context, symbol string, timeout time.Duration) Spot {

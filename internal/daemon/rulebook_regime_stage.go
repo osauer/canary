@@ -336,6 +336,38 @@ func (s *Server) rulesRegimeStageSnapshot() rulesRegimeStageState {
 	return state
 }
 
+// publishRulesRegimeStageState makes the new Regime stage and Rulebook cache
+// boundary atomic with respect to a complete Rulebook evaluation. An
+// evaluation already in flight finishes first and is then invalidated; one
+// starting later sees the new stage. Interactive reads therefore cannot serve
+// an older cached Rulebook result after the Regime stage becomes visible.
+func (s *Server) publishRulesRegimeStageState(state rulesRegimeStageState, publication regimecore.SnapshotPublication) {
+	if s == nil {
+		return
+	}
+	state = s.simulatedRegimeStageOr(state)
+	s.rules.rulesEvaluationMu.Lock()
+	s.rules.rulesRegimeStageMu.Lock()
+	s.rules.rulesRegimeStage = state
+	s.rules.rulesRegimeStageMu.Unlock()
+
+	notify := s.claimRegimeConsumerPublication(publication)
+	var wake chan<- struct{}
+	if notify {
+		wake = s.rules.expireResult()
+	}
+	s.rules.rulesEvaluationMu.Unlock()
+
+	if !notify {
+		return
+	}
+	select {
+	case wake <- struct{}{}:
+	default:
+	}
+	s.wakeStressEvaluation()
+}
+
 // kickRulesRegimeStageRefresh schedules one background regime snapshot so a
 // cold or stale stage latch self-heals after one rules evaluation.
 // Single-flight with a cooldown: rules calls must never stampede the

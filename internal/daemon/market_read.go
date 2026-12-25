@@ -347,11 +347,11 @@ func (s *Server) requestMarketReadHistory(p rpc.MarketHistoryParams, now time.Ti
 	}
 	cache.requested[key] = now
 	cache.mu.Unlock()
-	go func() {
-		ctx, cancel := context.WithTimeout(ibkrlib.WithRequestPriority(context.Background(), ibkrlib.PriorityBackground), charthistory.RefreshWindow)
+	s.background.start(context.Background(), func(ctx context.Context) {
+		ctx, cancel := context.WithTimeout(ibkrlib.WithRequestPriority(ctx, ibkrlib.PriorityBackground), charthistory.RefreshWindow)
 		defer cancel()
 		_, _ = s.charts().Request(ctx, p)
-	}()
+	})
 }
 
 // seedMarketReadBaseline reads SPY's intraday window in full once per
@@ -367,9 +367,9 @@ func (s *Server) seedMarketReadBaseline(date string) {
 	}
 	cache.seeded = date
 	cache.mu.Unlock()
-	go func() {
-		ctx, cancel := context.WithTimeout(ibkrlib.WithRequestPriority(context.Background(), ibkrlib.PriorityBackground), charthistory.RefreshWindow)
+	s.background.start(context.Background(), func(ctx context.Context) {
+		ctx, cancel := context.WithTimeout(ibkrlib.WithRequestPriority(ctx, ibkrlib.PriorityBackground), charthistory.RefreshWindow)
 		defer cancel()
 		_ = s.charts().Seed(ctx, rpc.MarketHistoryParams{Contract: marketReadSPY, Range: "1D"})
-	}()
+	})
 }

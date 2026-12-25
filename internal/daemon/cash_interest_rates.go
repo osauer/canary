@@ -60,25 +60,16 @@ func (s *Server) cashInterestTiers(now time.Time) (rows []cashinterest.TierRow, 
 	same := !c.at.IsZero() && sameBrokerScope(c.scope, scope)
 	fresh := same && !c.stale && now.Sub(c.at) >= 0 && now.Sub(c.at) < cashInterestRatesTTL
 	if !fresh && !c.busy {
-		c.busy = true
-		go s.refreshCashInterestTiers(scope)
+		c.busy = s.background.start(context.Background(), func(ctx context.Context) {
+			ctx, cancel := context.WithTimeout(ctx, cashInterestRefreshTimeout)
+			defer cancel()
+			s.readCashInterestTiers(ctx, scope)
+		})
 	}
 	if !same {
 		return nil, false, "the broker's statements have not been read for the rates yet", time.Time{}
 	}
 	return c.rows, c.sectionSeen, c.reason, c.at
-}
-
-func (s *Server) refreshCashInterestTiers(scope stateio.BrokerScope) {
-	parent := context.Background()
-	s.mu.Lock()
-	if s.serverCtx != nil {
-		parent = s.serverCtx
-	}
-	s.mu.Unlock()
-	ctx, cancel := context.WithTimeout(parent, cashInterestRefreshTimeout)
-	defer cancel()
-	s.readCashInterestTiers(ctx, scope)
 }
 
 // readCashInterestTiers reads the retained statements for scope now and

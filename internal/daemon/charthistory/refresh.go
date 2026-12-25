@@ -38,7 +38,7 @@ func (h Reader) Follow(p rpc.MarketHistoryParams) {
 	if h.Cache.interest == nil {
 		h.Cache.interest = make(map[string]following)
 	}
-	now := time.Now()
+	now := h.Clock()
 	for key, item := range h.Cache.interest {
 		if now.After(item.Until) {
 			delete(h.Cache.interest, key)
@@ -158,7 +158,7 @@ func (h Reader) Waiting(now time.Time) bool {
 // within the last tick and not backing off, one being read ahead of the
 // rest, and within each the one taken up longest ago; it marks it taken up.
 func (h Reader) nextDue() (string, bool) {
-	now := h.now()
+	now := h.Clock()
 	h.Cache.mu.Lock()
 	defer h.Cache.mu.Unlock()
 	var best string
@@ -189,7 +189,7 @@ func (h Reader) nextDue() (string, bool) {
 // whose contract the broker has said it cannot define is not read at all
 // while that verdict holds; see rememberRefusal.
 func (h Reader) refresh(ctx context.Context, key string, request func(context.Context, rpc.MarketHistoryParams) (*rpc.MarketHistoryResult, error)) {
-	now := h.now()
+	now := h.Clock()
 	h.Cache.mu.Lock()
 	item, ok := h.Cache.interest[key]
 	miss, refused := h.Cache.refusals[item.Params.Contract]
@@ -209,7 +209,7 @@ func (h Reader) refresh(ctx context.Context, key string, request func(context.Co
 	}
 	// Pacing and the request itself can consume the refresh window. Start
 	// the existing retry interval when that attempt finishes, not before it.
-	now = h.now()
+	now = h.Clock()
 	verdict := IsRefusal(err)
 	h.Cache.mu.Lock()
 	// The series may have expired or been evicted during the read; it then

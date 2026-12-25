@@ -267,7 +267,7 @@ func (s *Server) scheduleEdgeRebuildAfter(delay time.Duration) {
 	if ctx == nil {
 		return
 	}
-	go func() {
+	s.background.start(ctx, func(ctx context.Context) {
 		timer := time.NewTimer(delay)
 		defer timer.Stop()
 		select {
@@ -275,7 +275,7 @@ func (s *Server) scheduleEdgeRebuildAfter(delay time.Duration) {
 		case <-timer.C:
 			s.kickEdgeRebuild()
 		}
-	}()
+	})
 }
 
 func firstNonEmptyEdgeReason(values ...string) string {

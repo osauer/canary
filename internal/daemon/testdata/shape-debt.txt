@@ -188,7 +188,7 @@ order_place_trading.go 164
 order_preview.go 1222
 order_read_model.go 398
 order_risk_authority.go 354
-order_staging_store.go 186
+order_staging_store.go 184
 order_uncovered_short.go 156
 order_write_helpers.go 218
 owner_exit_plan.go 293
@@ -230,9 +230,6 @@ bondsource/german_bills.go 1
 bondsource/german_cache.go 1
 bondsource/us_bills.go 1
 cashplan/ledger.go 1
-charthistory/reader.go 8
-charthistory/refresh.go 1
-charthistory/store.go 2
 corestore/chart_cache.go 1
 corestore/earnings_events.go 1
 corestore/event_receipt.go 1
@@ -267,13 +264,9 @@ marketevents/borrow_fee_ftp.go 1
 marketevents/inventory.go 1
 marketevents/options.go 1
 marketlines/marketlines.go 2
-optionchain/expiries.go 5
-optionchain/expiries_read.go 13
-optionchain/fetch.go 14
+optionchain/expiries.go 4
 optionchain/legs.go 3
 optionchain/lines.go 2
-optionchain/source.go 3
-optionchain/spot.go 1
 orderbook/journal.go 1
 policyfiles/check.go 1
 policyfiles/dir_adopt.go 1
@@ -295,35 +288,6 @@ regimequality/gamma.go 2
 rulefacts/names.go 1
 
 [goroutine]
-account_authority.go 1
-alert_shadow_integration.go 1
-bondline/directory.go 1
-bondsource/evidence.go 1
-cash_interest_rates.go 1
-core_store_logging.go 1
-earnings/refresh.go 2
-earnings/releases.go 1
-edge_flex_acquisition.go 1
-edge_levels.go 1
-gateway_app_watch.go 1
-handlers_quote.go 1
-market_data.go 2
-market_read.go 2
-marketlines/marketlines.go 1
-order_lifecycle.go 1
-protection_order_snapshot.go 1
-regime_gate.go 1
-regimecore/rows_macro.go 2
-regimecore/snapshot_cache.go 1
-replay_history.go 1
-rulebook_concentration.go 1
-rulebook_regime_stage.go 1
-server.go 1
-server_breadth_lane.go 1
-server_connect.go 9
-server_transport.go 1
-setup_coverage.go 1
-simulation.go 1
 
 [write]
 
@@ -339,8 +303,8 @@ SymbolStateV3 in earnings/cache.go 1
 UpgradeRequiredError in corestore/types.go 1
 
 [total]
-lines that need nothing of Server 32489
-methods of Server and functions that take it 1716
+lines that need nothing of Server 32544
+methods of Server and functions that take it 1715
 
 [lock]
 Server.mu -> gatewayAppWatch.mu 1
@@ -368,6 +332,7 @@ brokerWriteRuntime.brokerWriteMu -> alertRuntime.alertEvidenceMu 1
 brokerWriteRuntime.brokerWriteMu -> alertRuntime.protectionOrderSnapshotMu 1
 brokerWriteRuntime.brokerWriteMu -> alertshadow.EpisodeRegistry.mu 1
 brokerWriteRuntime.brokerWriteMu -> automaticSubmissionStore.mu 1
+brokerWriteRuntime.brokerWriteMu -> backgroundWork.mu 1
 brokerWriteRuntime.brokerWriteMu -> bondfacts.YieldRecords.mu 1
 brokerWriteRuntime.brokerWriteMu -> bondline.Directory.mu 1
 brokerWriteRuntime.brokerWriteMu -> bondsource.Issuers.mu 1
@@ -467,10 +432,12 @@ brokerWriteRuntime.deskAuthorityMu -> rulebookPolicyManager.mu 1
 brokerWriteRuntime.deskAuthorityMu -> rulesRuntime.rulesRegimeStageMu 1
 brokerWriteRuntime.deskExecutionMu -> corestore.Store.healthMu 1
 brokerWriteRuntime.deskExecutionMu -> corestore.Store.writeMu 1
+cashInterestTiersCache.mu -> backgroundWork.mu 1
 cashPolicyBookCache.mu -> Server.mu 1
 cashPolicyBookCache.mu -> accountSnapshotAuthority.mu 1
 cashPolicyBookCache.mu -> accountday.Feed.mu 1
 cashPolicyBookCache.mu -> automaticSubmissionStore.mu 1
+cashPolicyBookCache.mu -> backgroundWork.mu 1
 cashPolicyBookCache.mu -> bondfacts.YieldRecords.mu 1
 cashPolicyBookCache.mu -> bondline.Directory.mu 1
 cashPolicyBookCache.mu -> bondsource.Issuers.mu 1
@@ -541,6 +508,7 @@ gammastore.ExpiryGridStore.mu -> corestore.Store.writeMu 1
 gammastore.OpenInterestStore.mu -> corestore.Store.healthMu 1
 gammastore.OpenInterestStore.mu -> corestore.Store.writeMu 1
 gammazero.gammaZeroCache.mu -> corestore.Store.healthMu 1
+levelFillStore.mu -> backgroundWork.mu 1
 mandateEpisodeClock.mu -> Server.mu 1
 mandateEpisodeClock.mu -> automaticSubmissionStore.mu 1
 mandateEpisodeClock.mu -> coreTargetStore.mu 1
@@ -614,6 +582,7 @@ regimecore.SeriesCache.mu -> corestore.Store.healthMu 1
 regimecore.SeriesCache.mu -> corestore.Store.writeMu 1
 regimecore.StreakStore.mu -> corestore.Store.healthMu 1
 regimecore.StreakStore.mu -> corestore.Store.writeMu 1
+replayFetchStore.mu -> backgroundWork.mu 1
 riskPolicyManager.fileMu -> corestore.Store.healthMu 1
 riskPolicyManager.fileMu -> corestore.Store.writeMu 1
 riskPolicyManager.fileMu -> protectionPolicyManager.fileMu 1
@@ -660,6 +629,28 @@ stressDecisionJournal.mu -> corestore.Store.writeMu 1
 fanout: policyedit 6 # what a change means is said in the terms of each part whose settings it edits
 global: canonicalSchemaManifests in corestore/schema.go 1 # a memo of a pure function of the migration plan
 global: testFastSync in corestore/store.go 1 # only a test binary can set it
+goroutine: account_authority.go 1 # one account read at the broker, on a deadline of its own; shutdown must not wait for the broker
+goroutine: alert_shadow_integration.go 1 # counted in dataHealthObserveWG, which shutdown waits for
+goroutine: bondline/directory.go 1 # quotes a bond at the broker on a deadline of its own; shutdown must not wait for the broker
+goroutine: bondsource/evidence.go 1 # downloads the ECB list on a deadline of its own; shutdown must not wait for a third party
+goroutine: core_store_logging.go 1 # copies the files of a damaged store for up to five minutes; shutdown must not wait for it
+goroutine: earnings/refresh.go 2 # asks earnings providers on deadlines of their own; shutdown must not wait for a third party
+goroutine: earnings/releases.go 1 # downloads the release list on a deadline of its own; shutdown must not wait for a third party
+goroutine: gateway_app_watch.go 1 # ends with the server context or the outage it watches; a wait could sit behind the dial it starts
+goroutine: handlers_quote.go 1 # ends when its client connection closes, which ends the stream
+goroutine: marketlines/marketlines.go 1 # one loop per line, which ends with its line; Close ends every line at shutdown
+goroutine: order_lifecycle.go 1 # withdraws an unprotected entry at the broker, outside the reader's callback; shutdown must not wait for the broker
+goroutine: protection_order_snapshot.go 1 # one open-order read at the broker, on a deadline of its own; shutdown must not wait for the broker
+goroutine: regime_gate.go 1 # one measurement of at most 45 seconds; ended early it would publish a gate without readings
+goroutine: regimecore/rows_macro.go 2 # two reads the function waits for, each on its own budget
+goroutine: regimecore/snapshot_cache.go 1 # Wait waits for this refresh through the channel it closes
+goroutine: rulebook_concentration.go 1 # its contract lookup at the broker does not end with its context; shutdown must not wait for it
+goroutine: rulebook_regime_stage.go 1 # ends with the server context; the refresh it asks for is waited for by the snapshot cache
+goroutine: server.go 1 # the accept loop ends when Stop closes its listener
+goroutine: server_breadth_lane.go 1 # dials the bulk connection; shutdown must not wait for a handshake
+goroutine: server_connect.go 9 # steps of the broker connection: they end with the server context or the handshake, and a wait would hold the disconnect that ends their reads
+goroutine: server_transport.go 1 # one per client connection; a wait would let a client hold up the stop
+goroutine: setup_coverage.go 1 # one flusher at a time; closing the recorder waits for it through flushDone
 misplaced: account_authority.go 180 # the one account read every reader shares: a single flight bound to the session and the broker scope it was asked in
 misplaced: broker_permissions.go 210 # what a preview showed of the account's trading permissions, beside the refusal and the preview that rest on it
 misplaced: cash_sweep_orders.go 230 # what a bill order may be: its terms, the typed exception, the caps and the unit check, beside the sends they hold

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/settingsdoc"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -384,5 +385,59 @@ func TestTWSOrderControlRaiseIsHeldToTheOrderLimits(t *testing.T) {
 	}
 	if atSend == nil || !strings.Contains(atSend.Error(), "exceeds the order cap in force") {
 		t.Fatalf("first-byte guard after the cap was lowered: %v, want the cap's refusal", atSend)
+	}
+}
+
+// A settings write that lands between the last check and the end of the send
+// waits for the send, for a cancel as for a change: the guard's lease covers
+// the send, and only release ends it.
+func TestTWSOrderControlLeaseHoldsSettingsThroughTheSend(t *testing.T) {
+	for _, action := range []string{ibkrlib.TWSOrderControlCancel, ibkrlib.TWSOrderControlModify} {
+		t.Run(action, func(t *testing.T) {
+			rig := newTWSControlRig(t)
+			var guardErr error
+			var during, after bool
+			written := make(chan error, 1)
+			rig.srv.testSeams.twsOrderControlRun = func(_ context.Context, cfg ibkrlib.TWSOrderControlConfig, _ string, target ibkrlib.TWSOrderControlTarget, _ ibkrlib.TWSOrderControlReplacement) (ibkrlib.TWSOrderControlReceipt, error) {
+				guard, release := cfg.NewWireGuard()
+				guardErr = guard()
+				store := rig.srv.policies.platformSettings
+				go func() {
+					written <- store.updateWithAudit(context.Background(), time.Now(), rpc.OrderOriginHumanTTY, []string{"trading.tws_order_control.enabled"}, func(next *settingsdoc.Data) error {
+						next.Trading.TWSOrderControl.Enabled = new(false)
+						return nil
+					})
+				}()
+				select { // the send
+				case err := <-written:
+					during = true
+					written <- err
+				case <-time.After(100 * time.Millisecond):
+				}
+				release()
+				select {
+				case err := <-written:
+					after = err == nil
+				case <-time.After(5 * time.Second):
+				}
+				return ibkrlib.TWSOrderControlReceipt{Outcome: ibkrlib.TWSOrderControlRefused, PermID: target.PermID}, ibkrlib.ErrTWSOrderControlGate
+			}
+			params := twsControlTestParams("desk-lease-" + action)
+			if action == ibkrlib.TWSOrderControlModify {
+				params.Replacement = &rpc.OrderTWSControlReplacement{Quantity: 60, LimitPrice: 149.5}
+			}
+			if _, err := rig.srv.twsOrderControl(t.Context(), action, params); err != nil {
+				t.Fatal(err)
+			}
+			if guardErr != nil {
+				t.Fatalf("the guard refused: %v", guardErr)
+			}
+			if during {
+				t.Error("the switch changed between the check and the end of the send")
+			}
+			if !after {
+				t.Error("the settings write did not go through once the send was over")
+			}
+		})
 	}
 }

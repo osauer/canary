@@ -222,7 +222,7 @@ func (s *Server) replayMandateCloses(ctx context.Context, contract rpc.ContractP
 // one already in flight. The read runs for up to replayHistoryFetchWindow
 // whether or not a replay still waits for it, and keeps what it read merged
 // with the retained sources, so the next run finds the bars without the
-// broker.
+// broker. The daemon's stop ends it, and then none starts.
 func (s *Server) startReplayFetch(ctx context.Context, read *replayRead) *replayFetch {
 	key := replayHistoryScope(read.contract) + "|" + read.params.Range
 	st := &s.edge.replayFetches
@@ -242,8 +242,8 @@ func (s *Server) startReplayFetch(ctx context.Context, read *replayRead) *replay
 	}
 	contract, params := read.contract, read.params
 	others := slices.Clone(read.sources[1:])
-	go func() {
-		fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), replayHistoryFetchWindow)
+	if !s.background.start(ctx, func(ctx context.Context) {
+		fetchCtx, cancel := context.WithTimeout(ctx, replayHistoryFetchWindow)
 		defer cancel()
 		result, err := fetch(fetchCtx, params)
 		retained, revision := s.loadReplayHistory(fetchCtx, contract)
@@ -251,13 +251,19 @@ func (s *Server) startReplayFetch(ctx context.Context, read *replayRead) *replay
 		if err == nil && result != nil && (result.Cache == nil || !result.Cache.RefreshFailed) {
 			sources = append(sources, replayHistorySourceOf(*result))
 		}
-		s.saveReplayHistory(fetchCtx, contract, retained, revision, mergeReplaySources(sources), sources)
+		if ctx.Err() == nil { // the daemon's stop ended the read: it brought nothing to keep
+			s.saveReplayHistory(fetchCtx, contract, retained, revision, mergeReplaySources(sources), sources)
+		}
 		st.mu.Lock()
 		f.result, f.err = result, err
 		delete(st.inflight, key)
 		st.mu.Unlock()
 		close(f.done)
-	}()
+	}) {
+		f.err = context.Canceled
+		delete(st.inflight, key)
+		close(f.done)
+	}
 	return f
 }
 

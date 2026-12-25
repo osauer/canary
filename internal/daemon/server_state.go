@@ -24,6 +24,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/marketevents"
 	"github.com/osauer/canary/v5/internal/daemon/marketlines"
+	"github.com/osauer/canary/v5/internal/daemon/optionchain"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
@@ -515,6 +516,8 @@ type marketCacheRuntime struct {
 	// within the TTL window. The first call pays the per-expiry
 	// subscribe cost; subsequent calls are near-instant.
 	expiryIVs *quotes.ExpiryIVCache
+	// chains reads option chains; see installChains.
+	chains optionchain.Source
 	// quoteLiquidity memoises 20-day average volume / dollar volume derived
 	// from daily bars. Quote/watch can poll frequently, so this keeps the
 	// hard liquidity gate cheap after the first snapshot.

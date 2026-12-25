@@ -85,7 +85,9 @@ type Server struct {
 	// bgWG tracks every daemon-lifetime background worker launched from Start
 	// (and its helpers) so stopServerContextAndWait drains them before
 	// closeCoreStore closes SQLite.
-	bgWG        sync.WaitGroup
+	bgWG sync.WaitGroup
+	// background owns the jobs that requests and loops start and leave behind.
+	background  backgroundWork
 	idleTimer   *time.Timer
 	idleStop    chan struct{}
 	activeConns int
@@ -229,6 +231,7 @@ func New(opts Options) *Server {
 	}
 	s.gateway.attempterFactory = s.buildAttempter
 	s.installSubs()
+	s.installChains()
 	s.installBreadthEngine()
 	s.installMembersRefresher()
 	s.installContractStore()

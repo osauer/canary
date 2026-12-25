@@ -13,9 +13,11 @@ import (
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
-// chains is what a chain read takes from the daemon.
-func (s *Server) chains() optionchain.Source {
-	src := optionchain.Source{
+// installChains sets what a chain read takes from the daemon, once and after
+// installSubs: the caches are fixed by then, and the connector, the clock and
+// the logger are read at each use.
+func (s *Server) installChains() {
+	s.marketCaches.chains = optionchain.Source{
 		Connector:   func() *ibkrlib.Connector { return s.gatewayConnector() },
 		Unavailable: s.gatewayUnavailableError,
 		Quote: func(ctx context.Context, p rpc.QuoteSnapshotParams) (*rpc.Quote, error) {
@@ -25,14 +27,12 @@ func (s *Server) chains() optionchain.Source {
 			}
 			return s.handleQuoteSnapshot(ctx, &rpc.Request{ID: "chain-spot-fallback", Method: rpc.MethodQuoteSnapshot, Params: raw})
 		},
+		Hold:  s.marketCaches.subs.Hold,
+		Clock: s.gatewayLogClock,
 		IVs:   s.marketCaches.expiryIVs,
 		Infof: s.infof,
 		Warnf: s.warnf,
 	}
-	if s.marketCaches.subs != nil {
-		src.Hold = s.marketCaches.subs.Hold
-	}
-	return src
 }
 
 func (s *Server) handleChainExpiries(ctx context.Context, req *rpc.Request) (*rpc.ChainExpiriesResult, error) {
@@ -40,7 +40,7 @@ func (s *Server) handleChainExpiries(ctx context.Context, req *rpc.Request) (*rp
 	if err := decodeFor(api.ChainExpiries, req.Params, &p); err != nil {
 		return nil, err
 	}
-	return s.chains().Expiries(ctx, p)
+	return s.marketCaches.chains.Expiries(ctx, p)
 }
 
 func (s *Server) handleChainFetch(ctx context.Context, req *rpc.Request) (*rpc.ChainResult, error) {
@@ -48,5 +48,5 @@ func (s *Server) handleChainFetch(ctx context.Context, req *rpc.Request) (*rpc.C
 	if err := decodeFor(api.ChainFetch, req.Params, &p); err != nil {
 		return nil, err
 	}
-	return s.chains().Fetch(ctx, p)
+	return s.marketCaches.chains.Fetch(ctx, p)
 }

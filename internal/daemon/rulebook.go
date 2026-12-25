@@ -135,14 +135,29 @@ func (s *Server) cacheRulebookResultStable(result *rpc.RulesResult, binding rule
 	return true
 }
 
+// expireResult makes the cached result ineligible for every read and
+// immediately due for replacement, and returns the refresh loop's wake. The
+// result stays as the transition journal's baseline.
+func (r *rulesRuntime) expireResult() chan<- struct{} {
+	r.rulesMu.Lock()
+	defer r.rulesMu.Unlock()
+	r.lastRulesAt = time.Time{}
+	return r.refreshWakeLocked()
+}
+
+// refreshWakeLocked is the refresh loop's wake, made on first use. The caller
+// holds rulesMu.
+func (r *rulesRuntime) refreshWakeLocked() chan struct{} {
+	if r.rulesRefreshWake == nil {
+		r.rulesRefreshWake = make(chan struct{}, 1)
+	}
+	return r.rulesRefreshWake
+}
+
 func (s *Server) rulebookRefreshWakeChannel() <-chan struct{} {
 	s.rules.rulesMu.Lock()
-	if s.rules.rulesRefreshWake == nil {
-		s.rules.rulesRefreshWake = make(chan struct{}, 1)
-	}
-	wake := s.rules.rulesRefreshWake
-	s.rules.rulesMu.Unlock()
-	return wake
+	defer s.rules.rulesMu.Unlock()
+	return s.rules.refreshWakeLocked()
 }
 
 func (s *Server) rulebookNextRefreshDue(binding rulebookCacheBinding, now time.Time) time.Time {
