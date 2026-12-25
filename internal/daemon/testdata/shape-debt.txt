@@ -196,39 +196,28 @@ technical.go 324
 Server in broker_evidence.go 2
 Server in proposal_cash_sweep.go 4
 Server in proposal_currency_leveling.go 2
-alertRuntime in alert_shadow_cadence.go 14
-alertRuntime in alert_shadow_integration.go 44
-alertRuntime in broker_evidence.go 2
 alertRuntime in gateway_schedule.go 2
 alertRuntime in protection_order_snapshot.go 7
-alertRuntime in regime_authority_integration.go 1
 brokerWriteRuntime in answer_path.go 6
-brokerWriteRuntime in automatic_locks.go 1
-brokerWriteRuntime in broker_write_transaction.go 2
 brokerWriteRuntime in desk_authority.go 8
 brokerWriteRuntime in desk_authority_fence.go 4
-brokerWriteRuntime in desk_authority_standing.go 4
-brokerWriteRuntime in desk_execution.go 2
-brokerWriteRuntime in desk_execution_submit.go 8
+brokerWriteRuntime in desk_authority_standing.go 3
+brokerWriteRuntime in desk_execution_submit.go 4
 brokerWriteRuntime in exercise_reconcile.go 2
 brokerWriteRuntime in holding_locks.go 2
-brokerWriteRuntime in mandate_cut_step_trading.go 6
+brokerWriteRuntime in mandate_cut_step_trading.go 2
 brokerWriteRuntime in opportunity_engine.go 2
 brokerWriteRuntime in order_place_trading.go 4
 brokerWriteRuntime in order_staging.go 2
-brokerWriteRuntime in owner_exit_plan_executor.go 9
-brokerWriteRuntime in owner_queue_capacity.go 1
-brokerWriteRuntime in position_protection_mandate.go 3
-brokerWriteRuntime in proposal_automatic_submit.go 5
+brokerWriteRuntime in owner_exit_plan_executor.go 4
+brokerWriteRuntime in proposal_automatic_submit.go 2
 brokerWriteRuntime in proposal_currency_leveling_bundle.go 2
 brokerWriteRuntime in proposal_engine.go 2
-brokerWriteRuntime in proposal_queue_executor.go 7
-brokerWriteRuntime in protective_oca_trading.go 2
-brokerWriteRuntime in protective_stop_guard.go 9
-brokerWriteRuntime in protective_stop_guard_trading.go 4
-brokerWriteRuntime in reduce.go 12
+brokerWriteRuntime in proposal_queue_executor.go 2
+brokerWriteRuntime in protective_stop_guard_trading.go 2
+brokerWriteRuntime in reduce.go 2
 brokerWriteRuntime in reduce_portfolio.go 2
-brokerWriteRuntime in stock_entry_stop_trading.go 4
+brokerWriteRuntime in stock_entry_stop_trading.go 2
 brokerWriteRuntime in tws_order_control.go 2
 cashSweepBonds in bond_evidence.go 2
 cashSweepBonds in bond_facts.go 2
@@ -241,41 +230,19 @@ dataHealthState in data_health_collect.go 28
 dataHealthState in data_health_feeds.go 11
 dataHealthState in data_health_history.go 25
 dataHealthState in regime_authority_integration.go 1
-displayRuntime in display.go 17
-edgeRuntime in edge_authority.go 10
-edgeRuntime in edge_forward_tests.go 1
-edgeRuntime in edge_session_stamps.go 5
-edgeRuntime in regime_authority_integration.go 2
-edgeRuntime in scorecard_authority.go 8
-edgeRuntime in server_transport.go 2
 engineRuntime in recon_auto_extend.go 2
 engineRuntime in risk_policy_handlers.go 4
-engineRuntime in server.go 2
 flexRuntime in flex_fetch.go 2
-flexRuntime in fx.go 16
+flexRuntime in fx.go 2
 flexRuntime in reporting.go 2
 gammaComputation in gammazero/read.go 1
 gammaZeroCache in gammazero/service.go 6
-gatewayRuntime in broker_opend.go 2
-gatewayRuntime in data_health_check.go 2
-gatewayRuntime in gateway_diagnostics.go 2
-gatewayRuntime in gateway_logging.go 4
-gatewayRuntime in handlers_status.go 1
-gatewayRuntime in reviewed_terminal_holdings.go 6
-gatewayRuntime in server_connect.go 2
 gatewaySchedule in regime_authority_integration.go 1
 gatewaySchedule in server_connect.go 1
 lendingMarketCache in lending_contract_verdicts.go 17
 mandateEpisodeClock in proposal_snapshot_state.go 2
 mandateHistoryStore in mandate_history_identity.go 3
 mandateHistoryStore in replay_history.go 3
-marketCacheRuntime in market_tape.go 2
-marketCacheRuntime in market_tape_collect.go 5
-marketCacheRuntime in order_preview.go 8
-marketCacheRuntime in server_breadth_lane.go 4
-marketCacheRuntime in server_connect.go 1
-marketCacheRuntime in server_transport.go 1
-marketCacheRuntime in status_quality.go 2
 marketDataCache in lending_market.go 1
 marketDataCache in mandate_history.go 1
 marketDataCache in market_history_refresh.go 38
@@ -284,50 +251,27 @@ marketDataCache in market_read.go 2
 marketDataCache in market_tape_collect.go 1
 marketDataCache in regime_authority_integration.go 1
 marketDataCache in short_interest.go 1
-opendRuntime in broker_opend.go 3
-orderRuntime in alert_shadow_cadence.go 2
-orderRuntime in cash_ledger_fill.go 4
-orderRuntime in order_lifecycle.go 13
-orderRuntime in order_reconcile.go 6
-orderRuntime in order_write_helpers.go 1
-orderRuntime in server_connect.go 1
-orderRuntime in strategy_orders.go 11
 orderStagingStore in daemon_state_sqlite.go 3
 platformSettingsStore in cash_sweep_preferences.go 17
 platformSettingsStore in tws_order_control.go 3
-policyRuntime in config_issues.go 4
 proposalOutcomeStore in daemon_state_sqlite.go 3
 proposalStore in cash_sweep_trace.go 2
 protectionPolicyManager in cash_policy_handlers.go 6
 regimeDecisionJournal in regime_projection_recovery.go 4
-regimeRuntime in regime.go 2
-regimeRuntime in regime_authority_integration.go 15
-regimeRuntime in server_connect.go 2
-regimeRuntime in server_transport.go 1
-regimeRuntime in stress_decisions.go 1
 riskPolicyManager in cash_policy_handlers.go 7
-rulesRuntime in regime_authority_integration.go 10
-rulesRuntime in rulebook.go 22
+rulesRuntime in regime_authority_integration.go 9
+rulesRuntime in rulebook.go 17
 rulesRuntime in rulebook_concentration.go 2
-rulesRuntime in rulebook_refresh_scheduler.go 3
-rulesRuntime in rulebook_regime_stage.go 14
+rulesRuntime in rulebook_refresh_scheduler.go 2
+rulesRuntime in rulebook_regime_stage.go 12
 rulesRuntime in simulation.go 2
 setupMarkoutRuntime in setup_markouts_capture.go 5
 setupProfileCache in setup_current.go 15
-storageRuntime in broker_permissions.go 1
-storageRuntime in cash_sweep_universe.go 1
-storageRuntime in core_store_runtime.go 1
-storageRuntime in data_retention.go 1
-storageRuntime in holding_locks.go 2
-storageRuntime in macro.go 1
-storageRuntime in regime_authority_integration.go 2
-storageRuntime in watchlist.go 2
 
 [global]
 
 [goroutine]
 account_authority.go 1
-alert_shadow_cadence.go 6
 alert_shadow_integration.go 1
 bondline/directory.go 2
 bondsource/evidence.go 1
@@ -336,7 +280,6 @@ core_store_logging.go 1
 display.go 2
 earnings/refresh.go 2
 earnings/releases.go 1
-edge_authority.go 1
 edge_flex_acquisition.go 1
 edge_levels.go 1
 flex_fetch.go 1
@@ -357,7 +300,6 @@ replay_history.go 1
 revisions.go 1
 rulebook_concentration.go 1
 rulebook_regime_stage.go 1
-scorecard_authority.go 1
 server.go 1
 server_breadth_lane.go 1
 server_connect.go 9

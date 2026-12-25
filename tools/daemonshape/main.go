@@ -17,11 +17,15 @@
 //	            declarations that never reach Server
 //	state       what a type with a lock guards is read or written outside its
 //	            methods, its constructors and its own file; a field that is
-//	            itself an owner with methods may be reached to call it, and of
-//	            Server and the groups it holds by value only locks, atomics,
-//	            maps and channels count, since the rest is set once at start
+//	            itself an owner with methods may be reached to call it. Of
+//	            Server and the groups it holds by value only mutexes, maps
+//	            and channels count, and only those that more than one file
+//	            touches: the rest is set once at start, guards itself, or has
+//	            one file for its owner
 //	global      a package variable changes after it is declared
-//	goroutine   a go statement starts work nobody waits for by construction
+//	goroutine   a go statement starts work nobody waits for by construction;
+//	            one whose function calls Done on a WaitGroup field is waited
+//	            for by whoever holds that field
 //	write       a part calls a method that sends the broker an order
 //	forward     a declaration only renames or passes on what a part exports
 //	surface     a part exports a function, constant or variable that no other
@@ -497,14 +501,15 @@ func groups(p *packages.Package) map[*types.TypeName]bool {
 	return g
 }
 
-// shared reports whether a field is a lock, an atomic, a map or a channel.
+// shared reports whether a field is a mutex, a map or a channel: what needs a
+// discipline between its users. An atomic, a WaitGroup or a sync.Map keeps
+// its own.
 func shared(t types.Type) bool {
 	switch t.Underlying().(type) {
 	case *types.Map, *types.Chan:
 		return true
 	}
-	n := named(t)
-	return n != nil && n.Pkg() != nil && strings.HasPrefix(n.Pkg().Path(), "sync")
+	return isMutex(t)
 }
 
 // builds reports whether a function makes a value of t: T{…} or new(T). Only
@@ -530,6 +535,15 @@ func builds(p *packages.Package, fd *ast.FuncDecl, t *types.TypeName) bool {
 func state(p *packages.Package, d debt) {
 	owner := map[types.Object]*types.TypeName{}
 	group := groups(p)
+	users := map[types.Object]map[string]bool{} // field -> files that touch it
+	for id, o := range p.TypesInfo.Uses {
+		if v, ok := o.(*types.Var); ok && v.IsField() {
+			if users[v.Origin()] == nil {
+				users[v.Origin()] = map[string]bool{}
+			}
+			users[v.Origin()][where(p, id.Pos())] = true
+		}
+	}
 	for _, n := range p.Types.Scope().Names() {
 		t, ok := p.Types.Scope().Lookup(n).(*types.TypeName)
 		if !ok || t.IsAlias() {
@@ -537,7 +551,7 @@ func state(p *packages.Package, d debt) {
 		}
 		if s, ok := t.Type().Underlying().(*types.Struct); ok && guarded(s) {
 			for f := range s.Fields() {
-				if !service(f.Type()) && (!group[t] || shared(f.Type())) {
+				if !service(f.Type()) && (!group[t] || shared(f.Type()) && len(users[f]) > 1) {
 					owner[f] = t
 				}
 			}
@@ -764,10 +778,38 @@ func testUses(root string) (map[export]bool, error) {
 	return used, err
 }
 
+// waited reports whether a goroutine's own function calls Done on a WaitGroup
+// that is a field: the old spelling of the field's Go method.
+func waited(p *packages.Package, g *ast.GoStmt) bool {
+	lit, ok := g.Call.Fun.(*ast.FuncLit)
+	if !ok {
+		return false
+	}
+	found := false
+	ast.Inspect(lit.Body, func(n ast.Node) bool {
+		c, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		sel, ok := c.Fun.(*ast.SelectorExpr)
+		if !ok || sel.Sel.Name != "Done" {
+			return true
+		}
+		if x, ok := sel.X.(*ast.SelectorExpr); ok {
+			if v, ok := p.TypesInfo.Uses[x.Sel].(*types.Var); ok && v.IsField() {
+				n := named(v.Type())
+				found = found || n != nil && n.Pkg() != nil && n.Pkg().Path() == "sync" && n.Name() == "WaitGroup"
+			}
+		}
+		return true
+	})
+	return found
+}
+
 func goroutines(p *packages.Package, d debt) {
 	for _, f := range p.Syntax {
 		ast.Inspect(f, func(n ast.Node) bool {
-			if g, ok := n.(*ast.GoStmt); ok {
+			if g, ok := n.(*ast.GoStmt); ok && !waited(p, g) {
 				d.add("goroutine", where(p, g.Pos()), 1)
 			}
 			return true

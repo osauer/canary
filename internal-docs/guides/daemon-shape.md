@@ -32,8 +32,9 @@ Neither may grow.
 
 A breach that is right as it is moves to the list's `[accepted]` section with
 its reason: a validator beside the broker write it guards, a test seam, a path
-set once at start, a bounded fan-out its own function waits for. An empty list
-is worth nothing if the code got worse on the way. So do not add a `Server`
+set once at start, a bounded fan-out its own function waits for. The check is a first reader, not a judge: it finds code in the
+wrong place well, shared state and background work less well, and it cannot
+tell whether a part has one job. An empty list is worth nothing if the code got worse on the way. So do not add a `Server`
 parameter, split a file or hide a lock to satisfy the check.
 
 ## What stays in the root

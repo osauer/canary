@@ -32,7 +32,7 @@ func TestAnalyseFindsEachBreach(t *testing.T) {
 		"doc":       {"mute has no package comment": 1},
 		"misplaced": {"long.go": 164},
 		"state":     {"cacheRuntime in locks.go": 1, "cacheRuntime in reach.go": 1},
-		"total":     {"lines that need nothing of Server": 200, "methods of Server and functions that take it": 2},
+		"total":     {"lines that need nothing of Server": 206, "methods of Server and functions that take it": 3},
 		"lock":      {"pair.a -> pair.b": 1},
 		"global":    {"last in mute/mute.go": 1},
 		"goroutine": {"reach.go": 1},
