@@ -17,6 +17,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
 	"github.com/osauer/canary/v5/internal/daemon/flexstore"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/reconcile"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
@@ -313,7 +314,7 @@ func mergeSameContractProposals(proposals []rpc.TradeProposal, channel func(rpc.
 }
 
 func autoExtendEligible(policyStatus string, pol *risk.Constitution, rep *rpc.ReconResult, now time.Time) bool {
-	_, held := autoExtendHoldFor(policyStatus, pol, rep, now)
+	_, held := reconcile.HoldFor(policyStatus, pol, rep, now)
 	return !held
 }
 

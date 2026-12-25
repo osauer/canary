@@ -15,6 +15,7 @@ import (
 	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
+	"github.com/osauer/canary/v5/internal/daemon/reconcile"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -335,7 +336,7 @@ func (s *Server) accountCapitalReading(ctx context.Context, read accountSummaryR
 			pnl.Fills = func(from, to time.Time) ([]rpc.FillQuoteRecord, bool) { return s.mandateFillsBetween(scope, from, to) }
 		}
 		if currentPortfolioAuthority(res.Authority) && read.provenance == broker.ProvenanceRequest {
-			valuation = captureReconValuation(read.raw, positions, res.AsOf, s.marketCaches.reconFX.quotes(ctx, read.raw, s.nowUTC(), s.fetchReconFXQuote))
+			valuation = reconcile.CaptureValuation(read.raw, positions, res.AsOf, s.marketCaches.reconFX.quotes(ctx, read.raw, s.nowUTC(), s.fetchReconFXQuote))
 		}
 	}
 	return pnl, valuation

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package reconcile
 
 import (
 	"testing"
@@ -22,7 +22,7 @@ func TestReconStatementAsOfIsTheGenerationInstant(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got := mergeRetainedStatements(st).statementAsOf
+		got := Merge(st).StatementAsOf
 		if want, _ := time.Parse(time.RFC3339, tc.want); !got.Equal(want) {
 			t.Fatalf("label %s: statement time %s, want %s", tc.label, got.UTC().Format(time.RFC3339), tc.want)
 		}

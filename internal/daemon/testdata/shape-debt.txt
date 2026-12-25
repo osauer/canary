@@ -41,6 +41,9 @@ policyfiles -> briefview 1
 policyfiles -> pkg/ibkr 1
 policyfiles -> riskcapital 1
 policyfiles -> stateio 1
+reconcile -> pkg/ibkr 1
+reconcile -> riskcapital 1
+reconcile -> stateio 1
 regimecore -> corestore 1
 regimecore -> earnings 1
 regimecore -> pkg/ibkr 1
@@ -156,9 +159,6 @@ protection_policy_manager.go 197
 protective_exit.go 321
 protective_oca.go 163
 protective_stop_guard.go 192
-recon_backtest.go 153
-recon_engine.go 376
-recon_valuation.go 223
 reduce.go 447
 reduce_portfolio.go 310
 reduce_scope.go 187

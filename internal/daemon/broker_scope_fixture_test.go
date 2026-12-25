@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v5/internal/daemon/reconcile"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -58,7 +59,7 @@ func scopeFamilies(t *testing.T, scope stateio.BrokerScope) map[string]string {
 		"fee rate":             marketEventFeeRateScopeFingerprint(scope),
 		"alert authority":      alert.Authority(),
 		"risk capital":         must(riskcapital.ScopeKey(scope)),
-		"reconciliation":       reconScopeIdentity(scope),
+		"reconciliation":       reconcile.ScopeIdentity(scope),
 		"cash sweep trace":     cashSweepTraceScopeKey(scope),
 		"daily pnl":            dailyPnLScopeSource(scope),
 		"edge":                 edgeScopeFingerprint(scope),

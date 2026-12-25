@@ -25,6 +25,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/flexstore"
 	"github.com/osauer/canary/v5/internal/daemon/gammastore"
 	"github.com/osauer/canary/v5/internal/daemon/gammazero"
+	"github.com/osauer/canary/v5/internal/daemon/reconcile"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/discover"
@@ -608,7 +609,7 @@ func TestReconFiltersSiblingAccountsBeforeMerge(t *testing.T) {
 		cashLine("sibling-flow", "Deposits/Withdrawals", 900, "20260708")+"\n"+equityRow("20260708", 9000))
 
 	report := s.buildReconReport()
-	if report.Status != rpc.ReconStatusActive || report.Counts[reconSkippedSiblingStatementsCount] != 1 {
+	if report.Status != rpc.ReconStatusActive || report.Counts[reconcile.SkippedSiblings] != 1 {
 		t.Fatalf("account-scoped report status=%s counts=%v", report.Status, report.Counts)
 	}
 	if report.StatementCumFlowsBase == nil || *report.StatementCumFlowsBase != 100 || len(report.Confirmed) != 1 || report.Confirmed[0].LineID != "cash-selected-flow" {
@@ -619,7 +620,7 @@ func TestReconFiltersSiblingAccountsBeforeMerge(t *testing.T) {
 	}
 
 	backtest := s.buildReconBacktest()
-	if backtest.Status != rpc.ReconStatusActive || backtest.FlowCounts[reconSkippedSiblingStatementsCount] != 1 || len(backtest.Flows) != 1 || backtest.Flows[0].LineID != "cash-selected-flow" || backtest.EquityDays != 1 {
+	if backtest.Status != rpc.ReconStatusActive || backtest.FlowCounts[reconcile.SkippedSiblings] != 1 || len(backtest.Flows) != 1 || backtest.Flows[0].LineID != "cash-selected-flow" || backtest.EquityDays != 1 {
 		t.Fatalf("account-scoped backtest = %+v", backtest)
 	}
 	raw, err := json.Marshal(struct {

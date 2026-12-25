@@ -16,6 +16,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/reconcile"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -907,7 +908,7 @@ func stableNudgeTime(preferred, fallback time.Time) time.Time {
 }
 
 func reconReportStale(policy *risk.Constitution, report *rpc.ReconResult, now time.Time) bool {
-	rc := reconPolicyOf(policy)
+	rc := reconcile.PolicyOf(policy)
 	return rc == nil || report == nil || report.StatementAsOf.IsZero() || report.StatementAsOf.After(now) ||
 		now.Sub(report.StatementAsOf) > time.Duration(*rc.MaxReportAgeDays)*24*time.Hour
 }

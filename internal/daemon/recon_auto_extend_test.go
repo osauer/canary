@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/reconcile"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -92,11 +93,11 @@ func TestReconAutomationStatusNamesTheHold(t *testing.T) {
 		check(t, rep, rpc.ReconEvaluationStateWaiting, rpc.ReconEvaluationReasonEvaluationPending, "")
 	})
 	t.Run("a policy that is not active is named", func(t *testing.T) {
-		hold, held := autoExtendHoldFor(rpc.RiskPolicyStatusDrift, pol, cleanReconReport(now), now)
+		hold, held := reconcile.HoldFor(rpc.RiskPolicyStatusDrift, pol, cleanReconReport(now), now)
 		if !held || hold.Reason != rpc.ReconEvaluationReasonPolicyUnapproved || !strings.Contains(hold.Detail, "drift") {
 			t.Fatalf("drift policy hold = %+v", hold)
 		}
-		if _, held := autoExtendHoldFor(rpc.RiskPolicyStatusActive, pol, cleanReconReport(now), now); held {
+		if _, held := reconcile.HoldFor(rpc.RiskPolicyStatusActive, pol, cleanReconReport(now), now); held {
 			t.Fatal("a clean report under an active policy was held")
 		}
 	})
