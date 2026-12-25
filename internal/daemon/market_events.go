@@ -165,6 +165,9 @@ type marketEventCache struct {
 	borrowFeeFallback         marketEventFeeRateState
 	borrowFeeFallbackRevision int64
 	borrowFeeFallbackLoadedAt time.Time
+	// borrowFeeFallbackFromFuture counts the contracts whose stored fee read
+	// was dropped at load because it is dated after now.
+	borrowFeeFallbackFromFuture int
 	// borrowFeeFallbackCurrent binds runtime-only entitlement/failure reuse to
 	// the exact connector socket session that observed it. A reconnect leaves
 	// only the persisted 15-second identical-wire boundary in force.

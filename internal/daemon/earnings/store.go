@@ -25,77 +25,79 @@ type earningsStore struct {
 	revision  int64
 }
 
-func (s *earningsStore) useCoreStore(store *corestore.Store, now time.Time) (map[string]SymbolState, error) {
+// useCoreStore returns the stored symbols without the answers dated after now,
+// and counts the symbols that concerned.
+func (s *earningsStore) useCoreStore(store *corestore.Store, now time.Time) (loaded map[string]SymbolState, fromFuture int, err error) {
 	if s == nil {
-		return nil, errors.New("earnings store: nil store")
+		return nil, 0, errors.New("earnings store: nil store")
 	}
 	doc, ok, err := store.GetStateDocument(context.Background(), AuthorityScope, earningsStateKind)
 	if err != nil {
-		return nil, fmt.Errorf("read earnings authority: %w", err)
+		return nil, 0, fmt.Errorf("read earnings authority: %w", err)
 	}
-	loaded := map[string]SymbolState{}
+	loaded = map[string]SymbolState{}
 	if !ok {
 		raw, err := json.Marshal(earningsPersistEnvelope{Version: earningsPersistVersion, Symbols: loaded})
 		if err != nil {
-			return nil, fmt.Errorf("encode initial earnings authority: %w", err)
+			return nil, 0, fmt.Errorf("encode initial earnings authority: %w", err)
 		}
 		doc, err = store.CompareAndSwapStateDocument(context.Background(), corestore.StateDocumentCAS{
 			ScopeKey: AuthorityScope, Kind: earningsStateKind, JSON: raw,
 		})
 		if err != nil {
-			return nil, fmt.Errorf("initialize earnings authority: %w", err)
+			return nil, 0, fmt.Errorf("initialize earnings authority: %w", err)
 		}
 	} else {
 		if err := rejectDuplicateJSONKeys(doc.JSON); err != nil {
-			return nil, fmt.Errorf("decode earnings authority header: %w", err)
+			return nil, 0, fmt.Errorf("decode earnings authority header: %w", err)
 		}
 		var header struct {
 			Version int `json:"version"`
 		}
 		if err := json.Unmarshal(doc.JSON, &header); err != nil {
-			return nil, fmt.Errorf("decode earnings authority header: %w", err)
+			return nil, 0, fmt.Errorf("decode earnings authority header: %w", err)
 		}
 		switch header.Version {
 		case earningsLegacyVersion:
-			legacy, err := decodeEarningsEnvelopeV1(doc.JSON, now, true)
+			legacy, future, err := decodeEarningsEnvelopeV1(doc.JSON, now, true)
 			if err != nil {
-				return nil, fmt.Errorf("decode earnings authority v1: %w", err)
+				return nil, 0, fmt.Errorf("decode earnings authority v1: %w", err)
 			}
-			loaded = migrateEarningsV1(legacy, now)
+			loaded, fromFuture = migrateEarningsV1(legacy, now), future
 			if doc, err = persistMigratedEarnings(store, doc.Revision, loaded); err != nil {
-				return nil, err
+				return nil, 0, err
 			}
 		case earningsPreviousPersistVersion:
-			loaded, err = decodeEarningsEnvelopeV2(doc.JSON, now)
+			loaded, fromFuture, err = decodeEarningsEnvelopeV2(doc.JSON, now)
 			if err != nil {
-				return nil, fmt.Errorf("decode earnings authority v2: %w", err)
+				return nil, 0, fmt.Errorf("decode earnings authority v2: %w", err)
 			}
 			if doc, err = persistMigratedEarnings(store, doc.Revision, loaded); err != nil {
-				return nil, err
+				return nil, 0, err
 			}
 		case earningsIdentityPersistVersion:
-			loaded, err = decodeEarningsEnvelopeV3(doc.JSON, now)
+			loaded, fromFuture, err = decodeEarningsEnvelopeV3(doc.JSON, now)
 			if err != nil {
-				return nil, fmt.Errorf("decode earnings authority v3: %w", err)
+				return nil, 0, fmt.Errorf("decode earnings authority v3: %w", err)
 			}
 			if doc, err = persistMigratedEarnings(store, doc.Revision, loaded); err != nil {
-				return nil, err
+				return nil, 0, err
 			}
 		case earningsPersistVersion:
-			loaded, err = decodeEarningsEnvelopeV4(doc.JSON, now)
+			loaded, fromFuture, err = decodeEarningsEnvelopeV4(doc.JSON, now)
 			if err != nil {
-				return nil, fmt.Errorf("decode earnings authority v4: %w", err)
+				return nil, 0, fmt.Errorf("decode earnings authority v4: %w", err)
 			}
 		default:
-			return nil, fmt.Errorf("decode earnings authority: unsupported version %d", header.Version)
+			return nil, 0, fmt.Errorf("decode earnings authority: unsupported version %d", header.Version)
 		}
 	}
 	if err := validateEarningsIdentityProofObservations(context.Background(), store, loaded, doc.Revision); err != nil {
-		return nil, fmt.Errorf("validate earnings identity observation authority: %w", err)
+		return nil, 0, fmt.Errorf("validate earnings identity observation authority: %w", err)
 	}
 	s.authority = store
 	s.revision = doc.Revision
-	return loaded, nil
+	return loaded, fromFuture, nil
 }
 
 // persistMigratedEarnings writes symbols read from an older envelope back in
@@ -217,57 +219,60 @@ func (s *earningsStore) commitBound(
 	return candidate, nil
 }
 
-func decodeEarningsEnvelopeV1(data []byte, now time.Time, strict bool) (map[string]Entry, error) {
+func decodeEarningsEnvelopeV1(data []byte, now time.Time, strict bool) (entries map[string]Entry, fromFuture int, err error) {
 	var env earningsPersistEnvelopeV1
-	var err error
 	if strict {
 		if err := rejectDuplicateJSONKeys(data); err != nil {
-			return nil, fmt.Errorf("decode earnings cache: %w", err)
+			return nil, 0, fmt.Errorf("decode earnings cache: %w", err)
 		}
 		err = stateio.DecodeStrictJSON(data, &env)
 	} else {
 		err = json.Unmarshal(data, &env)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("decode earnings cache: %w", err)
+		return nil, 0, fmt.Errorf("decode earnings cache: %w", err)
 	}
 	if env.Version != earningsLegacyVersion {
 		if strict {
-			return nil, fmt.Errorf("invalid earnings version %d", env.Version)
+			return nil, 0, fmt.Errorf("invalid earnings version %d", env.Version)
 		}
-		return nil, nil
+		return nil, 0, nil
 	}
 	if strict && env.Entries == nil {
-		return nil, errors.New("earnings authority has no entries map")
+		return nil, 0, errors.New("earnings authority has no entries map")
 	}
-	entries := make(map[string]Entry, len(env.Entries))
+	entries = make(map[string]Entry, len(env.Entries))
 	for sym, entry := range env.Entries {
-		if err := validateEarningsRow(sym, entry, now); err != nil {
+		if err := validateEarningsRowShape(sym, entry); err != nil {
 			if strict {
-				return nil, err
+				return nil, 0, err
 			}
+			continue
+		}
+		if entry.ObservedAt.After(now) {
+			fromFuture++
 			continue
 		}
 		if now.Sub(entry.ObservedAt) <= earningsTTL {
 			entries[strings.ToUpper(sym)] = entry
 		}
 	}
-	return entries, nil
+	return entries, fromFuture, nil
 }
 
-func decodeEarningsEnvelopeV2(data []byte, now time.Time) (map[string]SymbolState, error) {
+func decodeEarningsEnvelopeV2(data []byte, now time.Time) (symbols map[string]SymbolState, fromFuture int, err error) {
 	var env earningsPersistEnvelopeV2
 	if err := rejectDuplicateJSONKeys(data); err != nil {
-		return nil, fmt.Errorf("decode earnings authority: %w", err)
+		return nil, 0, fmt.Errorf("decode earnings authority: %w", err)
 	}
 	if err := stateio.DecodeStrictJSON(data, &env); err != nil {
-		return nil, fmt.Errorf("decode earnings authority: %w", err)
+		return nil, 0, fmt.Errorf("decode earnings authority: %w", err)
 	}
 	if env.Version != earningsPreviousPersistVersion {
-		return nil, fmt.Errorf("invalid earnings version %d", env.Version)
+		return nil, 0, fmt.Errorf("invalid earnings version %d", env.Version)
 	}
 	if env.Symbols == nil {
-		return nil, errors.New("earnings authority has no symbols map")
+		return nil, 0, errors.New("earnings authority has no symbols map")
 	}
 	converted := make(map[string]SymbolState, len(env.Symbols))
 	for symbol, state := range env.Symbols {
@@ -275,25 +280,26 @@ func decodeEarningsEnvelopeV2(data []byte, now time.Time) (map[string]SymbolStat
 			Resolution: state.Resolution, Providers: migrateEarningsProviderStates(state.Providers), UpdatedAt: state.UpdatedAt,
 		}
 	}
-	if err := validateEarningsSymbols(converted, now); err != nil {
-		return nil, err
+	if err := validateEarningsSymbols(converted, stateio.EndOfTime); err != nil {
+		return nil, 0, err
 	}
-	return cloneEarningsSymbols(converted), nil
+	fromFuture = dropFutureEarnings(converted, now)
+	return cloneEarningsSymbols(converted), fromFuture, nil
 }
 
-func decodeEarningsEnvelopeV3(data []byte, now time.Time) (map[string]SymbolState, error) {
+func decodeEarningsEnvelopeV3(data []byte, now time.Time) (symbols map[string]SymbolState, fromFuture int, err error) {
 	var env earningsPersistEnvelopeV3
 	if err := rejectDuplicateJSONKeys(data); err != nil {
-		return nil, fmt.Errorf("decode earnings authority: %w", err)
+		return nil, 0, fmt.Errorf("decode earnings authority: %w", err)
 	}
 	if err := stateio.DecodeStrictJSON(data, &env); err != nil {
-		return nil, fmt.Errorf("decode earnings authority: %w", err)
+		return nil, 0, fmt.Errorf("decode earnings authority: %w", err)
 	}
 	if env.Version != earningsIdentityPersistVersion {
-		return nil, fmt.Errorf("invalid earnings version %d", env.Version)
+		return nil, 0, fmt.Errorf("invalid earnings version %d", env.Version)
 	}
 	if env.Symbols == nil {
-		return nil, errors.New("earnings authority has no symbols map")
+		return nil, 0, errors.New("earnings authority has no symbols map")
 	}
 	converted := make(map[string]SymbolState, len(env.Symbols))
 	for symbol, state := range env.Symbols {
@@ -302,30 +308,82 @@ func decodeEarningsEnvelopeV3(data []byte, now time.Time) (map[string]SymbolStat
 			Identity: state.Identity, UpdatedAt: state.UpdatedAt,
 		}
 	}
-	if err := validateEarningsSymbols(converted, now); err != nil {
-		return nil, err
+	if err := validateEarningsSymbols(converted, stateio.EndOfTime); err != nil {
+		return nil, 0, err
 	}
-	return cloneEarningsSymbols(converted), nil
+	fromFuture = dropFutureEarnings(converted, now)
+	return cloneEarningsSymbols(converted), fromFuture, nil
 }
 
-func decodeEarningsEnvelopeV4(data []byte, now time.Time) (map[string]SymbolState, error) {
+func decodeEarningsEnvelopeV4(data []byte, now time.Time) (symbols map[string]SymbolState, fromFuture int, err error) {
 	var env earningsPersistEnvelope
 	if err := rejectDuplicateJSONKeys(data); err != nil {
-		return nil, fmt.Errorf("decode earnings authority: %w", err)
+		return nil, 0, fmt.Errorf("decode earnings authority: %w", err)
 	}
 	if err := stateio.DecodeStrictJSON(data, &env); err != nil {
-		return nil, fmt.Errorf("decode earnings authority: %w", err)
+		return nil, 0, fmt.Errorf("decode earnings authority: %w", err)
 	}
 	if env.Version != earningsPersistVersion {
-		return nil, fmt.Errorf("invalid earnings version %d", env.Version)
+		return nil, 0, fmt.Errorf("invalid earnings version %d", env.Version)
 	}
 	if env.Symbols == nil {
-		return nil, errors.New("earnings authority has no symbols map")
+		return nil, 0, errors.New("earnings authority has no symbols map")
 	}
-	if err := validateEarningsSymbols(env.Symbols, now); err != nil {
-		return nil, err
+	if err := validateEarningsSymbols(env.Symbols, stateio.EndOfTime); err != nil {
+		return nil, 0, err
 	}
-	return cloneEarningsSymbols(env.Symbols), nil
+	fromFuture = dropFutureEarnings(env.Symbols, now)
+	return cloneEarningsSymbols(env.Symbols), fromFuture, nil
+}
+
+// dropFutureEarnings removes from validated symbols the answers dated after
+// now, which a clock set back leaves behind, and resolves what is left again.
+// A provider's failure from the future is dated now instead and keeps its full
+// wait: when it happened is unknown, and a source that refused must not be
+// asked sooner for that. It returns the number of symbols changed.
+func dropFutureEarnings(symbols map[string]SymbolState, now time.Time) int {
+	changed := 0
+	for symbol, state := range symbols {
+		future := state.UpdatedAt.After(now)
+		var newest time.Time
+		for provider, ps := range state.Providers {
+			if ps.LastGood != nil && ps.LastGood.ObservedAt.After(now) {
+				ps.LastGood, future = nil, true
+			}
+			attempt := &ps.LastAttempt
+			if attempt.CompletedAt.After(now) {
+				if attempt.LastFailure == nil {
+					delete(state.Providers, provider)
+					continue
+				}
+				attempt.NextAttempt = new(now.Add(attempt.NextAttempt.Sub(attempt.CompletedAt)))
+				attempt.AttemptedAt, attempt.CompletedAt, attempt.LastFailure.FailedAt = now, now, now
+			}
+			state.Providers[provider] = ps
+			if attempt.CompletedAt.After(newest) {
+				newest = attempt.CompletedAt
+			}
+		}
+		if !future {
+			continue // a valid state is never older than its attempts
+		}
+		changed++
+		if len(state.Providers) == 0 {
+			delete(symbols, symbol)
+			continue
+		}
+		if state.Identity != nil {
+			if at := state.Identity.LastAttempt.CompletedAt; at.After(now) {
+				state.Identity = nil
+			} else if at.After(newest) {
+				newest = at
+			}
+		}
+		state.UpdatedAt = newest
+		state.Resolution = resolveEarningsState(state.Providers, state.Identity, newest)
+		symbols[symbol] = state
+	}
+	return changed
 }
 
 func migrateEarningsProviderStates(legacy map[string]earningsProviderStateLegacy) map[string]ProviderState {
@@ -566,16 +624,6 @@ func validateEarningsIdentityState(state earningsIdentityState, now time.Time) e
 		}
 	} else if attempt.Outcome == IdentityNotApplicable && attempt.LastFailure == nil {
 		return errors.New("missing earnings identity proof")
-	}
-	return nil
-}
-
-func validateEarningsRow(sym string, entry Entry, now time.Time) error {
-	if err := validateEarningsRowShape(sym, entry); err != nil {
-		return err
-	}
-	if now.Before(entry.ObservedAt) {
-		return errors.New("invalid earnings row")
 	}
 	return nil
 }

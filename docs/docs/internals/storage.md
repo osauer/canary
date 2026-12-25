@@ -145,6 +145,12 @@ index and trigger inventory, `quick_check`, foreign keys, the `daemon.db.head`
 counter, and digests of selected payload columns. A database with no
 `daemon.db.head` does not start.
 
+A machine clock set back does not stop the start for stored currency rates,
+borrow fees and earnings dates. An entry dated after now is dropped, the log
+says how many were, and the source is asked again; a source that has just been
+asked or has refused keeps its full wait. An entry that is broken as well still
+stops the start.
+
 ### Schema upgrades
 
 A new installation is created at the binary's schema version. An existing

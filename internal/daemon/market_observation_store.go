@@ -90,6 +90,7 @@ func (s *Server) attachCoreMarketAuthority(store *corestore.Store) error {
 	if err := s.marketCaches.marketEvents.UseCoreStore(store); err != nil {
 		return fmt.Errorf("attach market-events authority: %w", err)
 	}
+	s.reportFutureMarketEntries()
 	if s.breadthLane.membersCachePath != "" {
 		if err := spx.UseCoreMembersStore(s.breadthLane.membersCachePath, store); err != nil {
 			return fmt.Errorf("attach SPX-members authority: %w", err)
@@ -99,6 +100,17 @@ func (s *Server) attachCoreMarketAuthority(store *corestore.Store) error {
 		}
 	}
 	return nil
+}
+
+// reportFutureMarketEntries says once per start that stored market data dated
+// after now was dropped. It gives counts only: symbols and currencies tell what
+// the account holds.
+func (s *Server) reportFutureMarketEntries() {
+	rates, fees, dates := s.marketCaches.fxRates.fromFuture, s.marketCaches.marketEvents.borrowFeeFallbackFromFuture, s.earningsState.earnings.FromFuture()
+	if total := rates + fees + dates; total > 0 {
+		s.warnf("daemon authority: dropped %d stored market entries dated in the future (currency rates %d, borrow fees %d, earnings dates %d); this machine's clock was probably set back, and their sources are asked again",
+			total, rates, fees, dates)
+	}
 }
 
 // expiryIVCache memoises per-(symbol, expiry) ATM implied-volatility lookups so

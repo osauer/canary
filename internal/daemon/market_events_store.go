@@ -131,7 +131,7 @@ func (c *marketEventCache) UseCoreStore(store *corestore.Store) error {
 		return err
 	}
 	loadedAt := c.now().UTC()
-	feeRates, feeRateRevision, err := loadMarketEventFeeRateState(store, loadedAt)
+	feeRates, feeRateRevision, feeRatesFromFuture, err := loadMarketEventFeeRateState(store, loadedAt)
 	if err != nil {
 		return err
 	}
@@ -146,6 +146,7 @@ func (c *marketEventCache) UseCoreStore(store *corestore.Store) error {
 	c.borrowFeeFallback = feeRates
 	c.borrowFeeFallbackRevision = feeRateRevision
 	c.borrowFeeFallbackLoadedAt = loadedAt
+	c.borrowFeeFallbackFromFuture = feeRatesFromFuture
 	c.borrowFeeFallbackCurrent = map[string]ibkrlib.HistoricalSessionBinding{}
 	c.shortableAbsent = nil
 	c.regSHOFailedAt = time.Time{}

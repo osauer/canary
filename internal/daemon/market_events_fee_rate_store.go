@@ -32,19 +32,45 @@ type marketEventFeeRateObservation struct {
 	Record   *marketEventFeeRateRecord
 }
 
-func loadMarketEventFeeRateState(store *corestore.Store, now time.Time) (marketEventFeeRateState, int64, error) {
-	state := newMarketEventFeeRateState()
+// loadMarketEventFeeRateState reads the stored history without what is dated
+// after now, and counts the contracts that concerned.
+func loadMarketEventFeeRateState(store *corestore.Store, now time.Time) (state marketEventFeeRateState, revision int64, fromFuture int, err error) {
+	state = newMarketEventFeeRateState()
 	doc, ok, err := store.GetStateDocument(context.Background(), marketEventFeeRateScope, marketEventFeeRateStateKind)
 	if err != nil || !ok {
-		return state, 0, err
+		return state, 0, 0, err
 	}
 	if err := stateio.DecodeStrictJSON(doc.JSON, &state); err != nil {
-		return marketEventFeeRateState{}, 0, fmt.Errorf("decode TWS borrow-fee authority: %w", err)
+		return marketEventFeeRateState{}, 0, 0, fmt.Errorf("decode TWS borrow-fee authority: %w", err)
 	}
-	if err := validateMarketEventFeeRateState(state, now); err != nil {
-		return marketEventFeeRateState{}, 0, fmt.Errorf("validate TWS borrow-fee authority: %w", err)
+	if err := validateMarketEventFeeRateState(state, stateio.EndOfTime); err != nil {
+		return marketEventFeeRateState{}, 0, 0, fmt.Errorf("validate TWS borrow-fee authority: %w", err)
 	}
-	return cloneMarketEventFeeRateState(state), doc.Revision, nil
+	fromFuture = dropFutureFeeRates(state, now)
+	return cloneMarketEventFeeRateState(state), doc.Revision, fromFuture, nil
+}
+
+// dropFutureFeeRates removes from a validated state the fees dated after now,
+// which a clock set back leaves behind. The request behind such an entry was
+// sent at an unknown time before now, and TWS counts an identical historical
+// request within 15 seconds as a pacing violation, so the contract keeps an
+// attempt that ends now and holds the next request for the full wait.
+func dropFutureFeeRates(state marketEventFeeRateState, now time.Time) int {
+	dropped := 0
+	for key, attempt := range state.LastAttempts {
+		if !attempt.CompletedAt.After(now) {
+			continue // a valid record is never newer than its attempt
+		}
+		if state.LastGood[key].ObservedAt.After(now) {
+			delete(state.LastGood, key)
+		}
+		next := now.Add(marketEventFeeRateWireBoundary)
+		state.LastAttempts[key] = marketEventFeeRateAttempt{
+			Outcome: marketEventFeeRateOutcomeFailure, AttemptedAt: now, CompletedAt: now, NextAttempt: &next,
+		}
+		dropped++
+	}
+	return dropped
 }
 
 func (c *marketEventCache) persistMarketEventFeeRateState(

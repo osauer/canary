@@ -77,7 +77,10 @@ type fxRateCache struct {
 	// persistFailing dedupes save-error WARNs to once per episode
 	// (markDegraded's transition pattern).
 	persistFailing bool
-	logger         *Logger
+	// fromFuture counts the stored rates UseCoreStore dropped because they
+	// are dated after now.
+	fromFuture int
+	logger     *Logger
 }
 
 func newFXRateCache() *fxRateCache {
@@ -114,11 +117,11 @@ func (f *fxRateCache) UseCoreStore(store *corestore.Store) error {
 	if f.store == nil {
 		f.store = newFXRateStore("")
 	}
-	loaded, err := f.store.useCoreStore(store, f.now())
+	loaded, fromFuture, err := f.store.useCoreStore(store, f.now())
 	if err != nil {
 		return err
 	}
-	f.rates = loaded
+	f.rates, f.fromFuture = loaded, fromFuture
 	f.degraded = map[string]bool{}
 	f.lastPersist = time.Time{}
 	f.persistFailing = false
@@ -328,51 +331,56 @@ func newFXRateStore(dir string) *fxRateStore {
 	return &fxRateStore{dir: dir}
 }
 
-func (s *fxRateStore) useCoreStore(store *corestore.Store, now time.Time) (map[string]fxCachedRate, error) {
+func (s *fxRateStore) useCoreStore(store *corestore.Store, now time.Time) (rates map[string]fxCachedRate, fromFuture int, err error) {
 	if s == nil {
-		return nil, errors.New("fx rate store: nil store")
+		return nil, 0, errors.New("fx rate store: nil store")
 	}
 	raw, ok, err := stateio.LoadMarketState(store, fxAuthorityScope, fxStateKind)
 	if err != nil {
-		return nil, fmt.Errorf("read FX authority: %w", err)
+		return nil, 0, fmt.Errorf("read FX authority: %w", err)
 	}
 	loaded := map[string]fxCachedRate{}
 	if ok {
-		loaded, err = decodeFXRateEnvelope(raw, now, true)
+		loaded, fromFuture, err = decodeFXRateEnvelope(raw, now, true)
 		if err != nil {
-			return nil, fmt.Errorf("decode FX authority: %w", err)
+			return nil, 0, fmt.Errorf("decode FX authority: %w", err)
 		}
 	}
 	s.authority = store
-	return loaded, nil
+	return loaded, fromFuture, nil
 }
 
 // decodeFXRateEnvelope returns the persisted rates still within fxCacheTTL of
-// now. Entries past the TTL are dropped: get would refuse to serve them. A
-// version mismatch is a cold start (nil, nil) and an invalid row is skipped;
+// now. Entries past the TTL are dropped: get would refuse to serve them. So are
+// entries dated after now, which a clock set back leaves behind; fromFuture
+// counts them. A version mismatch is a cold start and an invalid row is skipped;
 // strict turns both, and a missing rates map, into errors.
-func decodeFXRateEnvelope(data []byte, now time.Time, strict bool) (map[string]fxCachedRate, error) {
+func decodeFXRateEnvelope(data []byte, now time.Time, strict bool) (rates map[string]fxCachedRate, fromFuture int, err error) {
 	var env fxRatePersistEnvelope
 	if err := json.Unmarshal(data, &env); err != nil {
-		return nil, fmt.Errorf("decode fx rate cache: %w", err)
+		return nil, 0, fmt.Errorf("decode fx rate cache: %w", err)
 	}
 	if env.Version != fxRatePersistVersion {
 		if strict {
-			return nil, fmt.Errorf("invalid FX rate version %d", env.Version)
+			return nil, 0, fmt.Errorf("invalid FX rate version %d", env.Version)
 		}
-		return nil, nil
+		return nil, 0, nil
 	}
 	if strict && env.Rates == nil {
-		return nil, errors.New("FX rate authority has no rates map")
+		return nil, 0, errors.New("FX rate authority has no rates map")
 	}
-	rates := make(map[string]fxCachedRate, len(env.Rates))
+	rates = make(map[string]fxCachedRate, len(env.Rates))
 	for pair, entry := range env.Rates {
 		parts := strings.Split(pair, "/")
 		validPair := len(parts) == 2 && fxPairKey(parts[0], parts[1]) == pair
-		if !validPair || entry.Rate <= 0 || entry.At.IsZero() || now.Before(entry.At) {
+		if !validPair || entry.Rate <= 0 || entry.At.IsZero() {
 			if strict {
-				return nil, fmt.Errorf("invalid FX rate row %q", pair)
+				return nil, 0, fmt.Errorf("invalid FX rate row %q", pair)
 			}
+			continue
+		}
+		if entry.At.After(now) {
+			fromFuture++
 			continue
 		}
 		if now.Sub(entry.At) > fxCacheTTL {
@@ -380,7 +388,7 @@ func decodeFXRateEnvelope(data []byte, now time.Time, strict bool) (map[string]f
 		}
 		rates[pair] = fxCachedRate{rate: entry.Rate, at: entry.At}
 	}
-	return rates, nil
+	return rates, fromFuture, nil
 }
 
 // save atomically replaces the on-disk envelope with the given rates.
