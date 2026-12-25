@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -49,7 +50,7 @@ func TestInferDayOrderExpiryKeepsAnOutsideHoursOrderUntilTheEveningEnds(t *testi
 	}
 	for _, tc := range cases {
 		views := []rpc.OrderView{view(tc.outside)}
-		inferDayOrderExpiry(views, nil, nyInstant(t, tc.now))
+		orderbook.InferDayOrderExpiry(views, nil, nyInstant(t, tc.now))
 		if views[0].Open != tc.open || views[0].CancelEligible != tc.open {
 			t.Errorf("%s: open %v cancel-eligible %v, want %v", tc.name, views[0].Open, views[0].CancelEligible, tc.open)
 		}
@@ -58,7 +59,7 @@ func TestInferDayOrderExpiryKeepsAnOutsideHoursOrderUntilTheEveningEnds(t *testi
 	late := view(true)
 	late.UpdatedAt = nyInstant(t, "2026-12-07 20:30")
 	views := []rpc.OrderView{late}
-	inferDayOrderExpiry(views, nil, nyInstant(t, "2026-12-08 19:00"))
+	orderbook.InferDayOrderExpiry(views, nil, nyInstant(t, "2026-12-08 19:00"))
 	if !views[0].Open {
 		t.Error("a marked order placed after 20:00 was read as expired during the next day's after-hours")
 	}

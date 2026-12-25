@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/pkg/ibkr/twssim"
 )
@@ -76,7 +77,7 @@ func TestSimulatedTWSCanarysStopShrinksAfterASaleFills(t *testing.T) {
 	if stop.OCAGroup == "" {
 		t.Fatalf("the stop was placed outside a group: %+v", stop)
 	}
-	d.waitStatus(stop.OrderRef, func(v rpc.OrderView) bool { return v.Open && v.SendState == orderSendStateBrokerAcknowledged })
+	d.waitStatus(stop.OrderRef, func(v rpc.OrderView) bool { return v.Open && v.SendState == orderbook.OrderSendStateBrokerAcknowledged })
 	if _, _, err := d.srv.brokerOpenOrderInventory(t.Context(), true); err != nil {
 		t.Fatalf("open orders: %v", err)
 	}
@@ -113,7 +114,7 @@ func TestSimulatedTWSTrailingLimitRestsThenFills(t *testing.T) {
 	pct, offset := 5.0, 0.5
 	stop := d.previewPlace(rpc.OrderPreviewParams{Action: "SELL", Contract: synaContract, Quantity: 100, OrderType: rpc.OrderTypeTRAILLIMIT, TIF: "GTC",
 		Trail: &rpc.OrderTrailSpec{OffsetType: "percent", TrailingPercent: &pct, InitialStopPrice: 47.5, LimitOffset: &offset}})
-	d.waitStatus(stop.OrderRef, func(v rpc.OrderView) bool { return v.Open && v.SendState == orderSendStateBrokerAcknowledged })
+	d.waitStatus(stop.OrderRef, func(v rpc.OrderView) bool { return v.Open && v.SendState == orderbook.OrderSendStateBrokerAcknowledged })
 	sent := d.realPlaces()
 	if len(sent) != 1 || sent[0].OrderType != rpc.OrderTypeTRAILLIMIT || sent[0].LmtPriceOffset != offset {
 		t.Fatalf("the trailing limit on the wire: %+v", sent)

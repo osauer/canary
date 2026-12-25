@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package orderbook
 
 import (
 	"strings"
@@ -17,17 +17,17 @@ import (
 func TestRefusedStopWithdrawsOnlyAnUnacknowledgedEntryOnce(t *testing.T) {
 	pair := func() []rpc.OrderView {
 		parent := rpc.OrderView{OrderRef: "e1", ReservedOrderID: 10, ClientID: 15, Account: "U1", Endpoint: "x", Mode: "live", Action: "BUY", SecType: "STK",
-			AttachedStop: &rpc.AttachedStockStop{Price: 47}, Quantity: 10, Open: true, LifecycleStatus: rpc.OrderLifecyclePendingSubmit, SendState: orderSendStateSendAttempted, LastMessage: "parent note"}
+			AttachedStop: &rpc.AttachedStockStop{Price: 47}, Quantity: 10, Open: true, LifecycleStatus: rpc.OrderLifecyclePendingSubmit, SendState: OrderSendStateSendAttempted, LastMessage: "parent note"}
 		child := rpc.OrderView{OrderRef: "e1-stop", ReservedOrderID: 11, ClientID: 15, Account: "U1", Endpoint: "x", Mode: "live", Action: "SELL", OrderType: "STP",
 			EntryLink: &rpc.StockEntryLink{PairRef: "e1", ParentRef: "e1", ParentID: 10, EntryQuantity: 10}, Quantity: 10,
 			LifecycleStatus: rpc.OrderLifecycleRejected, LastMessage: "broker error 201: no"}
 		return []rpc.OrderView{parent, child}
 	}
-	cancel := []orderJournalEvent{{Type: orderJournalEventCancelRequested, OrderRef: "e1", ReservedOrderID: 10, ClientID: 15, Account: "U1", Endpoint: "x", Mode: "live"}}
+	cancel := []OrderJournalEvent{{Type: OrderJournalEventCancelRequested, OrderRef: "e1", ReservedOrderID: 10, ClientID: 15, Account: "U1", Endpoint: "x", Mode: "live"}}
 	for _, tc := range []struct {
 		name     string
 		edit     func(p *rpc.OrderView)
-		events   []orderJournalEvent
+		events   []OrderJournalEvent
 		withdraw bool
 		says     string // "" keeps each record's own message
 	}{
@@ -36,7 +36,7 @@ func TestRefusedStopWithdrawsOnlyAnUnacknowledgedEntryOnce(t *testing.T) {
 			p.LifecycleStatus, p.LastErrorCode = rpc.OrderLifecycleUnknownReconcileRequired, 10147
 		}, cancel, false, "the entry's withdrawal was sent to the broker"},
 		{"acknowledged and working", func(p *rpc.OrderView) {
-			p.PermID, p.SendState, p.LifecycleStatus = 7, orderSendStateBrokerAcknowledged, rpc.OrderLifecycleSubmitted
+			p.PermID, p.SendState, p.LifecycleStatus = 7, OrderSendStateBrokerAcknowledged, rpc.OrderLifecycleSubmitted
 		}, nil, false, "the entry is working without it"},
 		{"filled", func(p *rpc.OrderView) {
 			p.PermID, p.Filled, p.Open, p.LifecycleStatus = 7, 10, false, rpc.OrderLifecycleFilled
@@ -48,7 +48,7 @@ func TestRefusedStopWithdrawsOnlyAnUnacknowledgedEntryOnce(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			views := pair()
 			tc.edit(&views[0])
-			if got := stockEntryAwaitingWithdrawal(views, views[0], len(tc.events) > 0); got != tc.withdraw {
+			if got := StockEntryAwaitingWithdrawal(views, views[0], len(tc.events) > 0); got != tc.withdraw {
 				t.Fatalf("withdraw = %v, want %v", got, tc.withdraw)
 			}
 			deriveRefusedStopPairs(views, tc.events)
@@ -70,7 +70,30 @@ func TestRefusedStopWithdrawsOnlyAnUnacknowledgedEntryOnce(t *testing.T) {
 	}
 	views := pair()
 	views[1].LifecycleStatus, views[1].Open = rpc.OrderLifecyclePreSubmitted, true
-	if stockEntryAwaitingWithdrawal(views, views[0], false) {
+	if StockEntryAwaitingWithdrawal(views, views[0], false) {
 		t.Fatal("a held stop withdrew its entry")
+	}
+}
+
+func TestStockStopModifyAcknowledgementRequiresExactBrokerTerms(t *testing.T) {
+	intent := OrderJournalEvent{Type: OrderJournalEventModifyRequested, Action: "SELL", OrderType: "STP", TIF: "GTC", TriggerMethod: 2, Quantity: 8, FixedStopPrice: 76, EntryLink: &rpc.StockEntryLink{ParentID: 100}}
+	ack := intent
+	ack.Type = OrderJournalEventBrokerAcknowledged
+	ack.BrokerParentID = new(100)
+	if !orderModifyAcknowledgementMatches(intent, ack) {
+		t.Fatal("exact ack rejected")
+	}
+	ack.FixedStopPrice = 75
+	if orderModifyAcknowledgementMatches(intent, ack) {
+		t.Fatal("wrong stop accepted")
+	}
+	ack.FixedStopPrice = 76
+	ack.BrokerParentID = new(99)
+	if orderModifyAcknowledgementMatches(intent, ack) {
+		t.Fatal("wrong parent accepted")
+	}
+	ack.BrokerParentID = nil
+	if orderModifyAcknowledgementMatches(intent, ack) {
+		t.Fatal("missing parent accepted")
 	}
 }

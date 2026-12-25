@@ -13,6 +13,7 @@ import (
 	"syscall"
 
 	"github.com/osauer/canary/v5/internal/broker"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -112,14 +113,14 @@ func (s *Server) withCheckedBrokerEvidence(binding daemonBrokerEvidenceBinding, 
 // a head unchanged at the later check was unchanged at the earlier one, and
 // the broker check is the instant both held. False with nil error means
 // either frontier drifted and commit was not called.
-func (s *Server) withCheckedBrokerAndOrderEvidence(binding daemonBrokerEvidenceBinding, orderJournal *orderJournalStore, expectedOrderHead int64, commit func() error) (bool, error) {
+func (s *Server) withCheckedBrokerAndOrderEvidence(binding daemonBrokerEvidenceBinding, orderJournal *orderbook.OrderJournalStore, expectedOrderHead int64, commit func() error) (bool, error) {
 	if s == nil || orderJournal == nil || orderJournal != s.orders.orderJournal || expectedOrderHead < 0 || commit == nil {
 		return false, nil
 	}
 	return s.withCheckedEvidence(binding, orderJournal, expectedOrderHead, commit)
 }
 
-func (s *Server) withCheckedEvidence(binding daemonBrokerEvidenceBinding, orderJournal *orderJournalStore, expectedOrderHead int64, commit func() error) (bool, error) {
+func (s *Server) withCheckedEvidence(binding daemonBrokerEvidenceBinding, orderJournal *orderbook.OrderJournalStore, expectedOrderHead int64, commit func() error) (bool, error) {
 	if s != nil && s.testSeams.stableBrokerEvidenceForTest != nil {
 		return s.testSeams.stableBrokerEvidenceForTest(binding, commit)
 	}

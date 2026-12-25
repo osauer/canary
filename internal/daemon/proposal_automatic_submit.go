@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -222,7 +223,7 @@ func (e *proposalEngine) automaticSettlingBook(ctx context.Context, scope statei
 		}
 		hand := automaticHandOrder{Mark: automaticOrderMark(order.Order), Order: order.Order}
 		if order.Journal != nil {
-			hand.RequestedAt = latestOrderRequestAt(eventsByKey.events(orderViewKey(*order.Journal)))
+			hand.RequestedAt = latestOrderRequestAt(eventsByKey.Events(orderbook.OrderViewKey(*order.Journal)))
 		}
 		book.hand = append(book.hand, hand)
 	}
@@ -261,7 +262,7 @@ func automaticOrderMark(order ibkrlib.OrderLifecycleEvent) string {
 func latestOrderRequestAt(events []rpc.OrderEvent) time.Time {
 	var latest time.Time
 	for _, ev := range events {
-		if (ev.Type == orderJournalEventSendAttempted || ev.Type == orderJournalEventModifyRequested) && ev.At.After(latest) {
+		if (ev.Type == orderbook.OrderJournalEventSendAttempted || ev.Type == orderbook.OrderJournalEventModifyRequested) && ev.At.After(latest) {
 			latest = ev.At
 		}
 	}
@@ -718,7 +719,7 @@ func (e *proposalEngine) recoverAutomaticAfterRestart(ctx context.Context) {
 	if len(stuck) == 0 {
 		return
 	}
-	var events []orderJournalEvent
+	var events []orderbook.OrderJournalEvent
 	if e.server != nil && e.server.orders.orderJournal != nil {
 		loaded, err := e.server.orders.orderJournal.LoadEvents(0)
 		if err != nil {
@@ -759,7 +760,7 @@ func (e *proposalEngine) recoverAutomaticAfterRestart(ctx context.Context) {
 
 // automaticRestartOutcome classifies a submitting record from the journal
 // events that carry its preview token.
-func automaticRestartOutcome(events []orderJournalEvent, tokenID string) (state, orderRef, reason string) {
+func automaticRestartOutcome(events []orderbook.OrderJournalEvent, tokenID string) (state, orderRef, reason string) {
 	outcome, orderRef := orderJournalSendOutcome(events, tokenID)
 	switch outcome {
 	case orderSendReached:
@@ -791,7 +792,7 @@ const (
 
 // orderJournalSendOutcome classifies the send of tokenID from the journal
 // events that carry it, with the order reference they name.
-func orderJournalSendOutcome(events []orderJournalEvent, tokenID string) (orderSendOutcome, string) {
+func orderJournalSendOutcome(events []orderbook.OrderJournalEvent, tokenID string) (orderSendOutcome, string) {
 	if strings.TrimSpace(tokenID) == "" {
 		return orderSendNone, ""
 	}
@@ -801,14 +802,14 @@ func orderJournalSendOutcome(events []orderJournalEvent, tokenID string) (orderS
 			continue
 		}
 		switch ev.Type {
-		case orderJournalEventSendCompleted, orderJournalEventBrokerAcknowledged, orderJournalEventStatusUpdated:
+		case orderbook.OrderJournalEventSendCompleted, orderbook.OrderJournalEventBrokerAcknowledged, orderbook.OrderJournalEventStatusUpdated:
 			return orderSendReached, ev.OrderRef
-		case orderJournalEventSendAttempted:
+		case orderbook.OrderJournalEventSendAttempted:
 			attempted = true
 			if orderRef == "" {
 				orderRef = ev.OrderRef
 			}
-		case orderJournalEventSendError:
+		case orderbook.OrderJournalEventSendError:
 			if ev.SendDisposition == "" || ev.SendDisposition == "definitely_unsent" {
 				return orderSendFailedUnsent, ev.OrderRef
 			}

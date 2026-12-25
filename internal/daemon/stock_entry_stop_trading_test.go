@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -25,7 +26,7 @@ func TestAttachedStopGuardShrinksBelowWholePositionForExistingProtection(t *test
 func testAttachedStopGuardShrink(t *testing.T, original, filled, held, existing float64) {
 	r := newStopGuardRigIn(t, config.Trading{}, t.TempDir(), "127.0.0.1:4002", 4002, false)
 	r.position = held
-	parent := orderJournalEvent{At: r.now.Add(-time.Minute), Type: orderJournalEventBrokerAcknowledged, OrderRef: "entry-fixed", PreviewTokenID: "pair-fixed", ReservedOrderID: 1001, ClientID: 31, Account: "DU1234567", Endpoint: "127.0.0.1:4002", Mode: "paper", Symbol: "SYW", SecType: "STK", ConID: 910001, Exchange: "SMART", Currency: "USD", Action: "BUY", OrderType: "LMT", TIF: "DAY", Quantity: original, Filled: original, LimitPrice: 100, Status: "Filled", SendState: orderSendStateBrokerAcknowledged, AttachedStop: &rpc.AttachedStockStop{Price: 90}}
+	parent := orderbook.OrderJournalEvent{At: r.now.Add(-time.Minute), Type: orderbook.OrderJournalEventBrokerAcknowledged, OrderRef: "entry-fixed", PreviewTokenID: "pair-fixed", ReservedOrderID: 1001, ClientID: 31, Account: "DU1234567", Endpoint: "127.0.0.1:4002", Mode: "paper", Symbol: "SYW", SecType: "STK", ConID: 910001, Exchange: "SMART", Currency: "USD", Action: "BUY", OrderType: "LMT", TIF: "DAY", Quantity: original, Filled: original, LimitPrice: 100, Status: "Filled", SendState: orderbook.OrderSendStateBrokerAcknowledged, AttachedStop: &rpc.AttachedStockStop{Price: 90}}
 	child := parent
 	child.OrderRef = "child-fixed"
 	child.ReservedOrderID = 1002
@@ -42,7 +43,7 @@ func testAttachedStopGuardShrink(t *testing.T, original, filled, held, existing 
 	child.Remaining = original - filled
 	child.Status = "Submitted"
 	child.OpenClose = "C"
-	events := []orderJournalEvent{parent, child}
+	events := []orderbook.OrderJournalEvent{parent, child}
 	if existing > 0 {
 		old := child
 		old.OrderRef = "existing-stop"

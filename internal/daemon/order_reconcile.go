@@ -5,21 +5,16 @@ package daemon
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"math"
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
-
-// errOrderJournalHeadUnstable distinguishes "the journal kept advancing under
-// the reload" from real read failures: the former is a liveness race worth a
-// bounded retry, never evidence the journal is unreadable.
-var errOrderJournalHeadUnstable = errors.New("order journal changed during reconciliation reload")
 
 const (
 	// orderReconcileGrace keeps the sweep away from rows with recent journal
@@ -167,8 +162,8 @@ func orderReconcileCandidates(views []rpc.OrderView, scope stateio.BrokerScope, 
 // orderReconcileAbsentEvents closes the open rows in scope the complete
 // snapshot does not contain. A row inside the grace window is left alone,
 // unless a lifecycle callback failed to persist and the row has a PermID.
-func (s *Server) orderReconcileAbsentEvents(views []rpc.OrderView, snap ibkrlib.OpenOrderSnapshot, scope stateio.BrokerScope, now time.Time, persistenceUncertain bool) []orderJournalEvent {
-	var events []orderJournalEvent
+func (s *Server) orderReconcileAbsentEvents(views []rpc.OrderView, snap ibkrlib.OpenOrderSnapshot, scope stateio.BrokerScope, now time.Time, persistenceUncertain bool) []orderbook.OrderJournalEvent {
+	var events []orderbook.OrderJournalEvent
 	for _, v := range views {
 		if !v.Open || !orderViewMatchesBrokerScope(v, scope) || v.PermID == 0 && !orderReconcileUnacknowledgedCandidate(v, now) {
 			continue
@@ -179,14 +174,14 @@ func (s *Server) orderReconcileAbsentEvents(views []rpc.OrderView, snap ibkrlib.
 		if openOrderSnapshotContains(snap, v) {
 			continue
 		}
-		ev := orderJournalEventFromView(v, orderJournalEventReconciledAbsent, s.orderNow())
-		// orderJournalEventFromView copies neither PermID nor a clean Status:
+		ev := orderbook.OrderJournalEventFromView(v, orderbook.OrderJournalEventReconciledAbsent, s.orderNow())
+		// orderbook.OrderJournalEventFromView copies neither PermID nor a clean Status:
 		// carry the PermID as the row's stable identity key, and carry no
 		// broker Status so the sticky earlier Status stays visibly last-known
 		// while the reconciled-absent lifecycle branch closes the row.
 		ev.PermID = v.PermID
 		ev.Status = ""
-		ev.SendState = orderSendStateTerminal
+		ev.SendState = orderbook.OrderSendStateTerminal
 		ev.Message = "broker open-order snapshot did not include this order; closed by reconciliation. Final broker state unknown (cancelled or filled outside daemon view) — confirm against broker statements."
 		if v.PermID == 0 {
 			ev.Message = "the broker never acknowledged this order and its complete open-order snapshot does not include it; closed by reconciliation. Final broker state unknown (most likely never accepted; a fill outside daemon view is not excluded) — confirm against broker statements."
@@ -199,7 +194,7 @@ func (s *Server) orderReconcileAbsentEvents(views []rpc.OrderView, snap ibkrlib.
 // appendOrderReconcileAtHead appends the closing events only while the
 // journal still ends where the rows were read. With nothing to close it
 // checks the same, because a clean sweep may clear the persistence latch.
-func (s *Server) appendOrderReconcileAtHead(events []orderJournalEvent, head int64) error {
+func (s *Server) appendOrderReconcileAtHead(events []orderbook.OrderJournalEvent, head int64) error {
 	if len(events) > 0 {
 		return s.orders.orderJournal.AppendAllAtHead(events, head)
 	}
@@ -259,19 +254,12 @@ func orderReconcileUnacknowledgedCandidate(v rpc.OrderView, now time.Time) bool 
 	if v.UpdatedAt.IsZero() || now.Sub(v.UpdatedAt) < orderReconcileGrace {
 		return false
 	}
-	return v.LastEvent == orderJournalEventSendCompleted || v.LastEvent == orderJournalEventBrokerError && v.LastErrorCode != 0
+	return v.LastEvent == orderbook.OrderJournalEventSendCompleted || v.LastEvent == orderbook.OrderJournalEventBrokerError && v.LastErrorCode != 0
 }
 
-// orderJournalHeadSettle is how long a stable-head reload waits before
-// rereading after it caught the journal mid-write. Back-to-back rereads race
-// the same event burst they just observed; one beat of patience makes the
-// second attempt meaningful while staying negligible against every caller's
-// request budget.
-const orderJournalHeadSettle = 25 * time.Millisecond
-
-func (s *Server) loadOrderViewsAtStableHead() ([]rpc.OrderView, orderEventRows, int64, error) {
+func (s *Server) loadOrderViewsAtStableHead() ([]rpc.OrderView, orderbook.OrderEventRows, int64, error) {
 	var views []rpc.OrderView
-	var eventsByKey orderEventRows
+	var eventsByKey orderbook.OrderEventRows
 	head, err := s.readAtStableOrderHead(func() (err error) {
 		views, eventsByKey, err = s.loadOrderViews()
 		return err
@@ -301,7 +289,7 @@ func (s *Server) loadOrderViewListAtStableHead() ([]rpc.OrderView, int64, error)
 func (s *Server) readAtStableOrderHead(read func() error) (int64, error) {
 	for attempt := range 3 {
 		if attempt > 0 {
-			time.Sleep(orderJournalHeadSettle)
+			time.Sleep(orderbook.OrderJournalHeadSettle)
 		}
 		before, err := s.orders.orderJournal.AuthorityHead()
 		if err != nil {
@@ -318,7 +306,7 @@ func (s *Server) readAtStableOrderHead(read func() error) (int64, error) {
 			return after.LastEventSeq, nil
 		}
 	}
-	return 0, errOrderJournalHeadUnstable
+	return 0, orderbook.ErrOrderJournalHeadUnstable
 }
 
 func (s *Server) snapshotOpenOrdersFrom(ctx context.Context, c *ibkrlib.Connector) (ibkrlib.OpenOrderSnapshot, error) {

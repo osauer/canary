@@ -14,6 +14,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -241,7 +242,7 @@ func (s *Server) confirmPreviewTokenForPlaceWithOrderID(token string, reservedOr
 	if s.now != nil {
 		now = s.now().UTC()
 	}
-	if err := s.orders.orderJournal.StagePreTransmit(payload.TokenID, payload.AuthorityEpoch, payload.SignerGeneration, reservedOrderID, corestore.ActionPlace, corestore.OriginDaemon, []orderJournalEvent{previewTokenConfirmedEvent(payload, reservedOrderID, now, message)}); err != nil {
+	if err := s.orders.orderJournal.StagePreTransmit(payload.TokenID, payload.AuthorityEpoch, payload.SignerGeneration, reservedOrderID, corestore.ActionPlace, corestore.OriginDaemon, []orderbook.OrderJournalEvent{previewTokenConfirmedEvent(payload, reservedOrderID, now, message)}); err != nil {
 		return orderPreviewTokenPayload{}, fmt.Errorf("%w: %w", ErrTradingDisabled, err)
 	}
 	return payload, nil

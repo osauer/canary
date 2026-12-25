@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -716,15 +717,15 @@ func TestOrderPreviewWarningOrder(t *testing.T) {
 	})
 }
 
-func previewedJournalEvents(t *testing.T, srv *Server) []orderJournalEvent {
+func previewedJournalEvents(t *testing.T, srv *Server) []orderbook.OrderJournalEvent {
 	t.Helper()
 	events, err := srv.orders.orderJournal.LoadEvents(0)
 	if err != nil {
 		t.Fatalf("load order journal: %v", err)
 	}
-	var out []orderJournalEvent
+	var out []orderbook.OrderJournalEvent
 	for _, e := range events {
-		if e.Type == orderJournalEventPreviewed {
+		if e.Type == orderbook.OrderJournalEventPreviewed {
 			out = append(out, e)
 		}
 	}

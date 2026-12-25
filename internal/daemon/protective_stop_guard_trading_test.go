@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -153,7 +154,7 @@ func (r *stopGuardRig) writes() (int, int) {
 	return len(r.modified), len(r.cancelled)
 }
 
-func stopGuardJournalOrigin(t *testing.T, srv *Server, eventType string) (orderJournalEvent, bool) {
+func stopGuardJournalOrigin(t *testing.T, srv *Server, eventType string) (orderbook.OrderJournalEvent, bool) {
 	t.Helper()
 	events, err := srv.orders.orderJournal.LoadEvents(0)
 	if err != nil {
@@ -164,7 +165,7 @@ func stopGuardJournalOrigin(t *testing.T, srv *Server, eventType string) (orderJ
 			return events[i], true
 		}
 	}
-	return orderJournalEvent{}, false
+	return orderbook.OrderJournalEvent{}, false
 }
 
 // A hand sale leaves 50 shares under Canary's 100-share stop: the guard
@@ -188,7 +189,7 @@ func TestProtectiveStopGuardShrinksOwnStopToThePosition(t *testing.T) {
 		sent.AuxPrice != 8.5 || sent.TrailStopPrice != 90 {
 		t.Fatalf("modify = %+v, want order 1002 at 50 shares with trail 8.5, stop 90, GTC", sent)
 	}
-	ev, ok := stopGuardJournalOrigin(t, r.srv, orderJournalEventModifyRequested)
+	ev, ok := stopGuardJournalOrigin(t, r.srv, orderbook.OrderJournalEventModifyRequested)
 	if !ok || ev.Origin != rpc.OrderOriginDaemonProtectiveGuard || ev.Quantity != 50 {
 		t.Fatalf("journal modify = %+v (found %v), want the guard origin at 50", ev, ok)
 	}
@@ -208,7 +209,7 @@ func TestProtectiveStopGuardCancelsAtZeroEvenWhenFrozen(t *testing.T) {
 	if m, c := r.writes(); m != 0 || c != 1 || r.cancelled[0] != 1002 {
 		t.Fatalf("writes = %d modifies %v cancels, want one cancel of order 1002", m, r.cancelled)
 	}
-	ev, ok := stopGuardJournalOrigin(t, r.srv, orderJournalEventCancelRequested)
+	ev, ok := stopGuardJournalOrigin(t, r.srv, orderbook.OrderJournalEventCancelRequested)
 	if !ok || ev.Origin != rpc.OrderOriginDaemonProtectiveGuard {
 		t.Fatalf("journal cancel = %+v (found %v), want the guard origin", ev, ok)
 	}
@@ -362,11 +363,11 @@ func TestProtectiveStopGuardFollowsAStopPlacedThroughAnotherApp(t *testing.T) {
 	if sent := r.modified[0]; sent.OrderID != 1002 || sent.TotalQty != 50 {
 		t.Fatalf("modify = %+v, want order 1002 at 50 shares", sent)
 	}
-	modify, ok := stopGuardJournalOrigin(t, r.srv, orderJournalEventModifyRequested)
+	modify, ok := stopGuardJournalOrigin(t, r.srv, orderbook.OrderJournalEventModifyRequested)
 	if !ok || modify.Endpoint != "127.0.0.1:7496" || modify.Quantity != 50 {
 		t.Fatalf("journal modify = %+v (found %v), want it keyed to the socket the stop was placed through", modify, ok)
 	}
-	done, ok := stopGuardJournalOrigin(t, r.srv, orderJournalEventSendCompleted)
+	done, ok := stopGuardJournalOrigin(t, r.srv, orderbook.OrderJournalEventSendCompleted)
 	if !ok || done.Endpoint != "127.0.0.1:7496" {
 		t.Fatalf("journal send outcome = %+v (found %v), want it keyed to the same socket", done, ok)
 	}
@@ -381,7 +382,7 @@ func TestProtectiveStopGuardFollowsAStopPlacedThroughAnotherApp(t *testing.T) {
 	if _, c := owner.writes(); c != 1 || owner.cancelled[0] != 1002 {
 		t.Fatalf("cancels = %v, want order 1002", owner.cancelled)
 	}
-	cancel, ok := stopGuardJournalOrigin(t, owner.srv, orderJournalEventCancelRequested)
+	cancel, ok := stopGuardJournalOrigin(t, owner.srv, orderbook.OrderJournalEventCancelRequested)
 	if !ok || cancel.Endpoint != "127.0.0.1:7496" {
 		t.Fatalf("journal cancel = %+v (found %v), want it keyed to the socket the stop was placed through", cancel, ok)
 	}

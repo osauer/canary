@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
 	"github.com/osauer/canary/v5/internal/flexstmt"
@@ -43,10 +44,10 @@ type edgeProtectionJournal struct {
 
 type edgeExecutionEvent struct {
 	atMS int64
-	ev   orderJournalEvent
+	ev   orderbook.OrderJournalEvent
 }
 
-func (s *Server) edgeProtectionEvidence(ctx context.Context, scope stateio.BrokerScope) ([]orderJournalEvent, []proposalEvent, string) {
+func (s *Server) edgeProtectionEvidence(ctx context.Context, scope stateio.BrokerScope) ([]orderbook.OrderJournalEvent, []proposalEvent, string) {
 	if s == nil || s.coreStore == nil {
 		return nil, nil, ""
 	}
@@ -55,7 +56,7 @@ func (s *Server) edgeProtectionEvidence(ctx context.Context, scope stateio.Broke
 	if !ok {
 		return nil, nil, ""
 	}
-	events := make([]orderJournalEvent, 0, len(executions))
+	events := make([]orderbook.OrderJournalEvent, 0, len(executions))
 	for _, ev := range executions {
 		if orderJournalEventMatchesBrokerScope(ev, scope) {
 			events = append(events, ev)
@@ -68,7 +69,7 @@ func (s *Server) edgeProtectionEvidence(ctx context.Context, scope stateio.Broke
 		}
 	}
 	raw, err := json.Marshal(struct {
-		Orders    []orderJournalEvent
+		Orders    []orderbook.OrderJournalEvent
 		Proposals []proposalEvent
 	}{events, proposals})
 	if err != nil {
@@ -81,7 +82,7 @@ func (s *Server) edgeProtectionEvidence(ctx context.Context, scope stateio.Broke
 // read returns the execution events at or after fromMS and every submitted
 // proposal, or false when any page or row cannot be read: an incomplete read
 // withholds the context and a prefix is never treated as complete.
-func (c *edgeProtectionJournal) read(ctx context.Context, store *corestore.Store, fromMS int64) ([]orderJournalEvent, []proposalEvent, bool) {
+func (c *edgeProtectionJournal) read(ctx context.Context, store *corestore.Store, fromMS int64) ([]orderbook.OrderJournalEvent, []proposalEvent, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	head, err := store.AuthorityHead(ctx)
@@ -99,7 +100,7 @@ func (c *edgeProtectionJournal) read(ctx context.Context, store *corestore.Store
 				return nil, nil, false
 			}
 			for _, record := range page {
-				ev, err := decodeCoreOrderEvent(record)
+				ev, err := orderbook.DecodeCoreOrderEvent(record)
 				if err != nil {
 					return nil, nil, false
 				}
@@ -152,15 +153,15 @@ func (c *edgeProtectionJournal) read(ctx context.Context, store *corestore.Store
 		}
 	}
 	c.executions = kept
-	events := make([]orderJournalEvent, len(kept))
+	events := make([]orderbook.OrderJournalEvent, len(kept))
 	for i, ex := range kept {
 		events[i] = ex.ev
 	}
 	return events, append([]proposalEvent(nil), c.submitted...), true
 }
 
-func matchEdgeProtectionRecords(scope stateio.BrokerScope, statements []flexstmt.Statement, events []orderJournalEvent, proposals []proposalEvent) map[string]edgecore.ProtectionRecord {
-	byExecution := map[string][]orderJournalEvent{}
+func matchEdgeProtectionRecords(scope stateio.BrokerScope, statements []flexstmt.Statement, events []orderbook.OrderJournalEvent, proposals []proposalEvent) map[string]edgecore.ProtectionRecord {
+	byExecution := map[string][]orderbook.OrderJournalEvent{}
 	for _, ev := range events {
 		if ev.ExecID != "" && ev.ConID != 0 && orderJournalEventMatchesBrokerScope(ev, scope) {
 			byExecution[ev.ExecID] = append(byExecution[ev.ExecID], ev)

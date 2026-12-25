@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -98,8 +99,8 @@ func (r *cutStepRig) place(prop rpc.TradeProposal) {
 func (r *cutStepRig) report(filled float64) {
 	r.t.Helper()
 	view := r.view()
-	ev := orderJournalEventFromView(view, orderJournalEventBrokerAcknowledged, r.now)
-	ev.Status, ev.SendState = "Submitted", orderSendStateBrokerAcknowledged
+	ev := orderbook.OrderJournalEventFromView(view, orderbook.OrderJournalEventBrokerAcknowledged, r.now)
+	ev.Status, ev.SendState = "Submitted", orderbook.OrderSendStateBrokerAcknowledged
 	ev.Filled, ev.Remaining = filled, view.Quantity-filled
 	if err := r.server.orders.orderJournal.Append(ev); err != nil {
 		r.t.Fatalf("journal the broker's report: %v", err)
@@ -419,8 +420,8 @@ func TestMandateCutStepNeedsACurrentSnapshot(t *testing.T) {
 func TestMandateCutStepLeavesAnOrderTheOwnerChanged(t *testing.T) {
 	t.Parallel()
 	r := newCutStepRig(t)
-	ev := orderJournalEventFromView(r.view(), orderJournalEventModifyRequested, r.now)
-	ev.Status, ev.SendState, ev.LimitPrice, ev.Origin = "Submitted", orderSendStateBrokerAcknowledged, 25.05, rpc.OrderOriginHumanTTY
+	ev := orderbook.OrderJournalEventFromView(r.view(), orderbook.OrderJournalEventModifyRequested, r.now)
+	ev.Status, ev.SendState, ev.LimitPrice, ev.Origin = "Submitted", orderbook.OrderSendStateBrokerAcknowledged, 25.05, rpc.OrderOriginHumanTTY
 	if err := r.server.orders.orderJournal.Append(ev); err != nil {
 		t.Fatal(err)
 	}
@@ -441,8 +442,8 @@ func TestMandateCutStepLeavesAnOrderTheOwnerChanged(t *testing.T) {
 func TestMandateCutStepEndsWithTheOrder(t *testing.T) {
 	t.Parallel()
 	r := newCutStepRig(t)
-	ev := orderJournalEventFromView(r.view(), orderJournalEventBrokerAcknowledged, r.now)
-	ev.Status, ev.SendState, ev.Filled, ev.Remaining = "Filled", orderSendStateBrokerAcknowledged, 40, 0
+	ev := orderbook.OrderJournalEventFromView(r.view(), orderbook.OrderJournalEventBrokerAcknowledged, r.now)
+	ev.Status, ev.SendState, ev.Filled, ev.Remaining = "Filled", orderbook.OrderSendStateBrokerAcknowledged, 40, 0
 	if err := r.server.orders.orderJournal.Append(ev); err != nil {
 		t.Fatal(err)
 	}
@@ -479,8 +480,8 @@ func TestMandateCutStepIsSpentOnceUnlessProvenUnsent(t *testing.T) {
 		t.Fatalf("a step proven unsent stayed spent: %+v", rec.Step)
 	}
 	// The broker's next report shows the limit it still holds.
-	ev := orderJournalEventFromView(u.view(), orderJournalEventBrokerAcknowledged, u.now)
-	ev.Status, ev.SendState, ev.LimitPrice = "Submitted", orderSendStateBrokerAcknowledged, 24.95
+	ev := orderbook.OrderJournalEventFromView(u.view(), orderbook.OrderJournalEventBrokerAcknowledged, u.now)
+	ev.Status, ev.SendState, ev.LimitPrice = "Submitted", orderbook.OrderSendStateBrokerAcknowledged, 24.95
 	if err := u.server.orders.orderJournal.Append(ev); err != nil {
 		t.Fatal(err)
 	}

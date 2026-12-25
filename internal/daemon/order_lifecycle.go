@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -121,7 +122,7 @@ func (s *Server) appendOrderLifecycleEvent(ev ibkrlib.OrderLifecycleEvent) bool 
 	if s.now != nil {
 		now = s.now().UTC()
 	}
-	journalEvent, ok := orderJournalEventFromLifecycle(ev, now)
+	journalEvent, ok := orderbook.OrderJournalEventFromLifecycle(ev, now)
 	if !ok {
 		return true
 	}
@@ -149,7 +150,7 @@ func (s *Server) appendOrderLifecycleEvent(ev ibkrlib.OrderLifecycleEvent) bool 
 	if journalEvent.Mode == "" {
 		journalEvent.Mode = status.Mode
 	}
-	if !journalEvent.clientIDPresent {
+	if !journalEvent.ClientIDPresent {
 		// The current route supplies a client for scoping, but it cannot turn an
 		// omitted legacy callback field into exact broker-order identity.
 		journalEvent.ClientID = status.ClientID
@@ -187,7 +188,7 @@ func (s *Server) appendOrderLifecycleEvent(ev ibkrlib.OrderLifecycleEvent) bool 
 		s.warnf("append order lifecycle event: %v", persistErr)
 		return false
 	}
-	if (journalEvent.Type == orderJournalEventBrokerError || strings.EqualFold(journalEvent.Status, "Rejected") || strings.EqualFold(journalEvent.Status, "Inactive")) && s.serverCtx != nil {
+	if (journalEvent.Type == orderbook.OrderJournalEventBrokerError || strings.EqualFold(journalEvent.Status, "Rejected") || strings.EqualFold(journalEvent.Status, "Inactive")) && s.serverCtx != nil {
 		// A refused attached stop may leave its entry untransmitted at the
 		// broker. A broker error often carries no order reference, so any
 		// refusal triggers the check. The withdrawal runs outside this
@@ -216,21 +217,21 @@ func (s *Server) appendOrderLifecycleEvent(ev ibkrlib.OrderLifecycleEvent) bool 
 	return true
 }
 
-func normalizeOrderLifecycleJournalEvent(ev *orderJournalEvent) {
+func normalizeOrderLifecycleJournalEvent(ev *orderbook.OrderJournalEvent) {
 	if ev == nil {
 		return
 	}
-	if ev.Type != orderJournalEventStatusUpdated || !strings.EqualFold(ev.Status, "Execution") {
+	if ev.Type != orderbook.OrderJournalEventStatusUpdated || !strings.EqualFold(ev.Status, "Execution") {
 		return
 	}
 	if ev.Quantity > 0 && ev.Filled >= ev.Quantity-1e-9 {
 		ev.Status = "Filled"
 		ev.Remaining = 0
-		ev.SendState = orderSendStateTerminal
+		ev.SendState = orderbook.OrderSendStateTerminal
 		return
 	}
 	if ev.Remaining > 0 {
-		ev.SendState = orderSendStateBrokerAcknowledged
+		ev.SendState = orderbook.OrderSendStateBrokerAcknowledged
 	}
 }
 
@@ -238,7 +239,7 @@ func normalizeOrderLifecycleJournalEvent(ev *orderJournalEvent) {
 // journal view. matched reports whether an existing row claimed the event;
 // viewsLoaded distinguishes "no match" from "journal unreadable" so callers
 // can fail open on load errors instead of dropping broker evidence.
-func (s *Server) enrichOrderLifecycleEventFromJournal(ev *orderJournalEvent) (matched, viewsLoaded bool) {
+func (s *Server) enrichOrderLifecycleEventFromJournal(ev *orderbook.OrderJournalEvent) (matched, viewsLoaded bool) {
 	if s == nil || ev == nil || s.orders.orderJournal == nil {
 		return false, false
 	}
@@ -248,7 +249,7 @@ func (s *Server) enrichOrderLifecycleEventFromJournal(ev *orderJournalEvent) (ma
 	if err != nil {
 		return false, false
 	}
-	if view, ok := orderJournalViewForLifecycleEvent(*ev, projection.viewsAt(s.orderNow())); ok {
+	if view, ok := orderJournalViewForLifecycleEvent(*ev, projection.ViewsAt(s.orderNow())); ok {
 		// A callback arrives keyed to the current socket. Key it to the
 		// order's own route, the socket it was placed through, as a write's
 		// events are (orderJournalStatusFor): one order, one journal row.
@@ -281,7 +282,7 @@ func (s *Server) enrichOrderLifecycleEventFromJournal(ev *orderJournalEvent) (ma
 //
 // Error callbacks carry no client ID or permanent ID and never pair across
 // sockets; hand orders and other clients' orders are not in the journal.
-func orderJournalViewForLifecycleEvent(ev orderJournalEvent, views []rpc.OrderView) (rpc.OrderView, bool) {
+func orderJournalViewForLifecycleEvent(ev orderbook.OrderJournalEvent, views []rpc.OrderView) (rpc.OrderView, bool) {
 	scope := make([]rpc.OrderView, 0, len(views))
 	for _, view := range views {
 		if orderJournalEventScopeMatchesView(ev, view) {
@@ -302,7 +303,7 @@ func orderJournalViewForLifecycleEvent(ev orderJournalEvent, views []rpc.OrderVi
 	return view, true
 }
 
-func orderJournalViewForPermID(ev orderJournalEvent, scope []rpc.OrderView) (rpc.OrderView, bool) {
+func orderJournalViewForPermID(ev orderbook.OrderJournalEvent, scope []rpc.OrderView) (rpc.OrderView, bool) {
 	var holders, placed []rpc.OrderView
 	for _, view := range scope {
 		if view.PermID != ev.PermID {
@@ -323,7 +324,7 @@ func orderJournalViewForPermID(ev orderJournalEvent, scope []rpc.OrderView) (rpc
 		default:
 			return rpc.OrderView{}, false
 		}
-		if !orderJournalEventOnViewSocket(ev, holder) && !ev.clientIDPresent {
+		if !orderJournalEventOnViewSocket(ev, holder) && !ev.ClientIDPresent {
 			return rpc.OrderView{}, false
 		}
 		return holder, true
@@ -334,7 +335,7 @@ func orderJournalViewForPermID(ev orderJournalEvent, scope []rpc.OrderView) (rpc
 	// or execution without the reference could be another order of the same
 	// client ID behind the same order ID (another app on our client ID, an ID
 	// reset), and its fills and cancels would land on Canary's row.
-	if ev.Type != orderJournalEventBrokerAcknowledged || ev.OrderRef == "" {
+	if ev.Type != orderbook.OrderJournalEventBrokerAcknowledged || ev.OrderRef == "" {
 		return rpc.OrderView{}, false
 	}
 	var candidates []rpc.OrderView
@@ -355,10 +356,10 @@ func orderJournalViewForPermID(ev orderJournalEvent, scope []rpc.OrderView) (rpc
 	}
 	// Across sockets the order ID must agree too, named by the callback's
 	// own client ID.
-	return view, ev.clientIDPresent && orderJournalOrderIDNames(ev, view)
+	return view, ev.ClientIDPresent && orderJournalOrderIDNames(ev, view)
 }
 
-func orderJournalViewWithoutPermID(ev orderJournalEvent, scope []rpc.OrderView) (rpc.OrderView, bool) {
+func orderJournalViewWithoutPermID(ev orderbook.OrderJournalEvent, scope []rpc.OrderView) (rpc.OrderView, bool) {
 	if ev.OrderRef != "" {
 		for _, view := range scope {
 			if view.OrderRef == ev.OrderRef && orderJournalEventOnViewSocket(ev, view) {
@@ -366,7 +367,7 @@ func orderJournalViewWithoutPermID(ev orderJournalEvent, scope []rpc.OrderView) 
 			}
 		}
 	}
-	if ev.ReservedOrderID == 0 || !ev.clientIDPresent {
+	if ev.ReservedOrderID == 0 || !ev.ClientIDPresent {
 		return rpc.OrderView{}, false
 	}
 	matches := make([]rpc.OrderView, 0, 1)
@@ -395,7 +396,7 @@ func orderJournalViewWithoutPermID(ev orderJournalEvent, scope []rpc.OrderView) 
 // reference under another permanent ID. That no other row holds the
 // callback's permanent ID is structural: orderJournalViewForPermID pairs a
 // holder whenever one exists and enriches a row only when none does.
-func orderJournalPairingContradicted(ev orderJournalEvent, view rpc.OrderView, scope []rpc.OrderView) bool {
+func orderJournalPairingContradicted(ev orderbook.OrderJournalEvent, view rpc.OrderView, scope []rpc.OrderView) bool {
 	if orderJournalRefsDiffer(ev, view) {
 		return true
 	}
@@ -408,9 +409,9 @@ func orderJournalPairingContradicted(ev orderJournalEvent, view rpc.OrderView, s
 	if ev.PermID == 0 {
 		return false
 	}
-	key := orderViewKey(view)
+	key := orderbook.OrderViewKey(view)
 	for _, other := range scope {
-		if orderViewKey(other) == key {
+		if orderbook.OrderViewKey(other) == key {
 			continue
 		}
 		if ev.OrderRef != "" && other.OrderRef == ev.OrderRef && other.PermID != 0 && other.PermID != ev.PermID {
@@ -420,19 +421,19 @@ func orderJournalPairingContradicted(ev orderJournalEvent, view rpc.OrderView, s
 	return false
 }
 
-func orderJournalEventOnViewSocket(ev orderJournalEvent, view rpc.OrderView) bool {
+func orderJournalEventOnViewSocket(ev orderbook.OrderJournalEvent, view rpc.OrderView) bool {
 	return strings.TrimSpace(ev.Endpoint) == strings.TrimSpace(view.Endpoint)
 }
 
-func orderJournalRefsDiffer(ev orderJournalEvent, view rpc.OrderView) bool {
+func orderJournalRefsDiffer(ev orderbook.OrderJournalEvent, view rpc.OrderView) bool {
 	return ev.OrderRef != "" && view.OrderRef != "" && ev.OrderRef != view.OrderRef
 }
 
-func orderJournalRefNames(ev orderJournalEvent, view rpc.OrderView) bool {
+func orderJournalRefNames(ev orderbook.OrderJournalEvent, view rpc.OrderView) bool {
 	return ev.OrderRef != "" && view.OrderRef == ev.OrderRef
 }
 
-func orderJournalOrderIDNames(ev orderJournalEvent, view rpc.OrderView) bool {
+func orderJournalOrderIDNames(ev orderbook.OrderJournalEvent, view rpc.OrderView) bool {
 	return ev.ReservedOrderID > 0 && view.ReservedOrderID == ev.ReservedOrderID
 }
 
@@ -447,20 +448,20 @@ func orderViewPlacedByCanary(view rpc.OrderView) bool {
 // socket: client ID, account and mode. The socket an order was placed through
 // is not part of its identity for a write (validateOrderViewMatchesGate);
 // these three are.
-func orderJournalEventScopeMatchesView(ev orderJournalEvent, view rpc.OrderView) bool {
+func orderJournalEventScopeMatchesView(ev orderbook.OrderJournalEvent, view rpc.OrderView) bool {
 	return ev.ClientID == view.ClientID &&
 		strings.EqualFold(strings.TrimSpace(ev.Account), strings.TrimSpace(view.Account)) &&
 		strings.EqualFold(strings.TrimSpace(ev.Mode), strings.TrimSpace(view.Mode))
 }
 
-func copyOrderJournalIdentityFromView(ev *orderJournalEvent, view rpc.OrderView) {
+func copyOrderJournalIdentityFromView(ev *orderbook.OrderJournalEvent, view rpc.OrderView) {
 	if ev.EntryLink == nil {
 		ev.EntryLink = view.EntryLink
 	}
 	if ev.AttachedStop == nil {
 		ev.AttachedStop = view.AttachedStop
 	}
-	if ev.FixedStopPrice == 0 && ev.Type != orderJournalEventBrokerAcknowledged {
+	if ev.FixedStopPrice == 0 && ev.Type != orderbook.OrderJournalEventBrokerAcknowledged {
 		ev.FixedStopPrice = view.FixedStopPrice
 	}
 	if ev.OrderRef == "" {
@@ -490,11 +491,11 @@ func copyOrderJournalIdentityFromView(ev *orderJournalEvent, view rpc.OrderView)
 	if ev.Mode == "" {
 		ev.Mode = view.Mode
 	}
-	if !ev.clientIDPresent {
+	if !ev.ClientIDPresent {
 		ev.ClientID = view.ClientID
-		ev.clientIDPresent = true
+		ev.ClientIDPresent = true
 	}
-	if orderEventIsComboLegExecution(*ev, view) {
+	if orderbook.OrderEventIsComboLegExecution(*ev, view) {
 		// A leg's execution keeps the leg's own contract and takes nothing
 		// of the order's: with the order's quantity beside the leg's
 		// cumulative quantity it read as the whole order filled.
@@ -541,7 +542,7 @@ func copyOrderJournalIdentityFromView(ev *orderJournalEvent, view rpc.OrderView)
 	if ev.Multiplier == 0 {
 		ev.Multiplier = view.Multiplier
 	}
-	if ev.Type == orderJournalEventBrokerAcknowledged {
+	if ev.Type == orderbook.OrderJournalEventBrokerAcknowledged {
 		// openOrder carries the broker's actual mutable order snapshot. Filling
 		// absent fields from the locally attempted view would let an incomplete or
 		// stale callback falsely acknowledge a modify that IBKR has not reflected.
@@ -569,7 +570,7 @@ func copyOrderJournalIdentityFromView(ev *orderJournalEvent, view rpc.OrderView)
 		ev.LimitPrice = view.LimitPrice
 	}
 	if ev.Trail == nil {
-		ev.Trail = cloneTrailSpec(view.Trail)
+		ev.Trail = orderbook.CloneTrailSpec(view.Trail)
 	}
 	if ev.OpenClose == "" {
 		ev.OpenClose = view.OpenClose

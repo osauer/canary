@@ -14,6 +14,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/core"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -720,8 +721,8 @@ func scorecardStateOnlyResult(state, reason string) rpc.ScorecardResult {
 // automatic proposal bucket, or to a daemon-originated write, is the rule
 // sleeve with that origin. Every other fill (hand, TWS, console, or any fill
 // the bounded journal read could not see) is the owner's.
-func scorecardSleeveResolver(events []orderJournalEvent, proposals []proposalEvent) scorecard.SleeveResolver {
-	byExecution := map[string][]orderJournalEvent{}
+func scorecardSleeveResolver(events []orderbook.OrderJournalEvent, proposals []proposalEvent) scorecard.SleeveResolver {
+	byExecution := map[string][]orderbook.OrderJournalEvent{}
 	for _, ev := range events {
 		if ev.ExecID != "" {
 			byExecution[ev.ExecID] = append(byExecution[ev.ExecID], ev)
@@ -758,7 +759,7 @@ func scorecardSleeveResolver(events []orderJournalEvent, proposals []proposalEve
 // core's own row (core_rebalance) is the core sleeve's, reported as the
 // rule's fill under its rule id and never as the owner's decision
 // (core-sleeve.md, review S1); every other rule origin is the rule sleeve.
-func scorecardMachineSleeve(ev orderJournalEvent, bucketByRef map[string]string) (scorecard.Sleeve, bool) {
+func scorecardMachineSleeve(ev orderbook.OrderJournalEvent, bucketByRef map[string]string) (scorecard.Sleeve, bool) {
 	if ev.OrderRef != "" && bucketByRef[ev.OrderRef] == rpc.TradeProposalBucketCoreRebalance {
 		return scorecard.Sleeve{Name: rpc.ScorecardSleeveCore, Origin: "proposal:" + rpc.TradeProposalBucketCoreRebalance, StrategyRef: core.RuleID}, true
 	}
@@ -768,7 +769,7 @@ func scorecardMachineSleeve(ev orderJournalEvent, bucketByRef map[string]string)
 	return scorecard.Sleeve{}, false
 }
 
-func scorecardRuleOrigin(ev orderJournalEvent, bucketByRef map[string]string) string {
+func scorecardRuleOrigin(ev orderbook.OrderJournalEvent, bucketByRef map[string]string) string {
 	if bucket := bucketByRef[ev.OrderRef]; ev.OrderRef != "" && scorecardRuleBucket(bucket) {
 		return "proposal:" + bucket
 	}

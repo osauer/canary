@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -627,7 +628,7 @@ func cloneProposalSnapshot(in rpc.TradeProposalSnapshot) rpc.TradeProposalSnapsh
 		}
 	}
 	for i := range out.Proposals {
-		out.Proposals[i].Trail = cloneTrailSpec(in.Proposals[i].Trail)
+		out.Proposals[i].Trail = orderbook.CloneTrailSpec(in.Proposals[i].Trail)
 		out.Proposals[i].TrailSizing = cloneTrailSizing(in.Proposals[i].TrailSizing)
 		out.Proposals[i].OptionExit = cloneOptionExit(in.Proposals[i].OptionExit)
 		out.Proposals[i].ExecutionSemantics = cloneExecutionSemantics(in.Proposals[i].ExecutionSemantics)

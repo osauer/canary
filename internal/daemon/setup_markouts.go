@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -41,7 +42,7 @@ const (
 // and quote reads happen on the markout worker so fill handling never waits.
 type setupMarkoutRuntime struct {
 	store *setupMarkoutStore
-	fills chan orderJournalEvent
+	fills chan orderbook.OrderJournalEvent
 	// rescan latches when the queue overflowed; the worker then rebuilds
 	// any unscheduled fills from the order journal.
 	rescan atomic.Bool
@@ -56,12 +57,12 @@ type setupMarkoutRuntime struct {
 }
 
 func newSetupMarkoutRuntime(store *setupMarkoutStore) *setupMarkoutRuntime {
-	return &setupMarkoutRuntime{store: store, fills: make(chan orderJournalEvent, setupMarkoutFillQueue), inFlight: map[string]bool{}, reads: make(chan struct{}, setupMarkoutMaxReads)}
+	return &setupMarkoutRuntime{store: store, fills: make(chan orderbook.OrderJournalEvent, setupMarkoutFillQueue), inFlight: map[string]bool{}, reads: make(chan struct{}, setupMarkoutMaxReads)}
 }
 
 // offerSetupMarkoutFill is called after a lifecycle event is durably
 // journaled. It never blocks: a full queue latches a journal rescan.
-func (s *Server) offerSetupMarkoutFill(ev orderJournalEvent) {
+func (s *Server) offerSetupMarkoutFill(ev orderbook.OrderJournalEvent) {
 	if s == nil || s.setups.setupMarkouts == nil || !setupMarkoutEligibleFill(ev) {
 		return
 	}
@@ -75,8 +76,8 @@ func (s *Server) offerSetupMarkoutFill(ev orderJournalEvent) {
 // setupMarkoutEligibleFill accepts executions of orders Canary placed through
 // its own preview path. Manual TWS orders, bypass-preview flows and
 // instruments other than stocks and options are not entry evidence.
-func setupMarkoutEligibleFill(ev orderJournalEvent) bool {
-	if ev.Type != orderJournalEventStatusUpdated || strings.TrimSpace(ev.ExecID) == "" || strings.TrimSpace(ev.OrderRef) == "" {
+func setupMarkoutEligibleFill(ev orderbook.OrderJournalEvent) bool {
+	if ev.Type != orderbook.OrderJournalEventStatusUpdated || strings.TrimSpace(ev.ExecID) == "" || strings.TrimSpace(ev.OrderRef) == "" {
 		return false
 	}
 	if strings.TrimSpace(ev.PreviewTokenID) == "" || ev.BypassPreview {
@@ -96,7 +97,7 @@ func setupMarkoutEligibleFill(ev orderJournalEvent) bool {
 // stays the order's cumulative quantity. A fill
 // whose identity, quantity, price or calendar cannot be proven yields missing
 // targets with the failing condition; nothing is estimated.
-func setupMarkoutTargetsForFill(ev orderJournalEvent, cal *marketcal.Calendar, now time.Time) []rpc.SetupMarkoutTarget {
+func setupMarkoutTargetsForFill(ev orderbook.OrderJournalEvent, cal *marketcal.Calendar, now time.Time) []rpc.SetupMarkoutTarget {
 	base := rpc.SetupMarkoutTarget{
 		OrderRef: strings.TrimSpace(ev.OrderRef), ExecID: strings.TrimSpace(ev.ExecID), Status: rpc.SetupMarkoutPending,
 		Mode: strings.ToLower(strings.TrimSpace(ev.Mode)),
@@ -186,7 +187,7 @@ func setupMarkoutMarket(c rpc.ContractParams) (marketcal.Market, bool) {
 	return quoteSessionMarketForContract(c)
 }
 
-func setupMarkoutSide(ev orderJournalEvent) string {
+func setupMarkoutSide(ev orderbook.OrderJournalEvent) string {
 	switch strings.ToUpper(strings.TrimSpace(ev.ExecSide)) {
 	case "BOT", "BUY":
 		return rpc.OrderActionBuy
@@ -205,7 +206,7 @@ func setupMarkoutSide(ev orderJournalEvent) string {
 // setupMarkoutFillTime prefers the broker execution time when it carries an
 // explicit zone; otherwise the durable local receipt anchors the schedule and
 // the source says so.
-func setupMarkoutFillTime(ev orderJournalEvent) (time.Time, string) {
+func setupMarkoutFillTime(ev orderbook.OrderJournalEvent) (time.Time, string) {
 	receipt := ev.At.UTC()
 	if at, ok := parseIBKRExecTime(ev.ExecTime); ok && (receipt.IsZero() || !at.After(receipt.Add(setupMarkoutExecTimeSkew))) {
 		return at.UTC(), "broker_exec_time"
@@ -340,7 +341,7 @@ func (s *Server) setupMarkoutCalendar() *marketcal.Calendar {
 }
 
 // scheduleSetupMarkoutFill persists both horizons for one journaled fill.
-func (s *Server) scheduleSetupMarkoutFill(ctx context.Context, ev orderJournalEvent) {
+func (s *Server) scheduleSetupMarkoutFill(ctx context.Context, ev orderbook.OrderJournalEvent) {
 	rt := s.setups.setupMarkouts
 	if rt == nil || !setupMarkoutEligibleFill(ev) {
 		return
@@ -363,14 +364,14 @@ func (s *Server) rescanSetupMarkoutFills(ctx context.Context) {
 	if rt == nil || s.orders.orderJournal == nil {
 		return
 	}
-	history, err := s.orders.orderJournal.readHistory(ctx)
+	history, err := s.orders.orderJournal.ReadHistory(ctx)
 	if err != nil {
 		rt.rescan.Store(true)
 		s.warnf("setup markout journal rescan: %v", err)
 		return
 	}
 	since := rt.store.trackingSince()
-	for ev := range orderJournalRows(history.rows).all() {
+	for ev := range orderbook.OrderJournalRows(history.Rows).All() {
 		if ctx.Err() != nil {
 			return
 		}

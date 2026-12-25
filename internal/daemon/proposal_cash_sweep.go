@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -1284,7 +1285,7 @@ func (e *proposalEngine) cashSweepSettlement(scope stateio.BrokerScope, now time
 // fill it cannot attribute to one currency (no currency, a conversion) or
 // cannot value (a bond in a currency without a bill convention) makes that
 // currency unknown.
-func cashSweepSettlementFrom(views []rpc.OrderView, eventsByKey orderEventRows, scope stateio.BrokerScope, since time.Time) cashSweepSettlement {
+func cashSweepSettlementFrom(views []rpc.OrderView, eventsByKey orderbook.OrderEventRows, scope stateio.BrokerScope, since time.Time) cashSweepSettlement {
 	out := cashSweepSettlement{Known: true, Since: since, Unknown: map[string]string{},
 		SaleProceeds: map[string]float64{}, PurchaseCosts: map[string]float64{}, EquivalentSales: map[string]float64{}}
 	for _, view := range views {
@@ -1294,7 +1295,7 @@ func cashSweepSettlementFrom(views []rpc.OrderView, eventsByKey orderEventRows, 
 		ccy := normCcy(view.Currency)
 		secType := strings.ToUpper(strings.TrimSpace(view.SecType))
 		filled, cost := 0.0, 0.0
-		for ev := range eventsByKey.of(orderViewKey(view)) {
+		for ev := range eventsByKey.Of(orderbook.OrderViewKey(view)) {
 			if ev.Filled <= filled+1e-9 {
 				continue
 			}

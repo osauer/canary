@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -32,7 +33,7 @@ func TestProtectedAddScopeCannotFallBackToOrdinaryBuy(t *testing.T) {
 
 func TestStockEntryStopLifecycleRequiresFullFillAndLaterChildEvidence(t *testing.T) {
 	now := time.Date(2026, 10, 21, 15, 0, 0, 0, time.UTC)
-	entry := orderJournalEvent{At: now, Type: orderJournalEventSendAttempted, OrderRef: "entry", PreviewTokenID: "pair", ReservedOrderID: 100, ClientID: 41, Account: "synthetic", Endpoint: "localhost:7497", Mode: "paper", ConID: 10001, Symbol: "SYNX", SecType: "STK", Currency: "USD", Action: "BUY", OrderType: "LMT", Quantity: 10, LimitPrice: 80, TIF: "DAY", AttachedStop: &rpc.AttachedStockStop{Price: 76}}
+	entry := orderbook.OrderJournalEvent{At: now, Type: orderbook.OrderJournalEventSendAttempted, OrderRef: "entry", PreviewTokenID: "pair", ReservedOrderID: 100, ClientID: 41, Account: "synthetic", Endpoint: "localhost:7497", Mode: "paper", ConID: 10001, Symbol: "SYNX", SecType: "STK", Currency: "USD", Action: "BUY", OrderType: "LMT", Quantity: 10, LimitPrice: 80, TIF: "DAY", AttachedStop: &rpc.AttachedStockStop{Price: 76}}
 	child := entry
 	child.OrderRef = "child"
 	child.ReservedOrderID = 101
@@ -45,9 +46,9 @@ func TestStockEntryStopLifecycleRequiresFullFillAndLaterChildEvidence(t *testing
 	child.TIF = "GTC"
 	child.TriggerMethod = 2
 	child.OpenClose = "C"
-	ack := func(e orderJournalEvent, status string, filled float64) orderJournalEvent {
-		e.Type = orderJournalEventBrokerAcknowledged
-		e.SendState = orderSendStateBrokerAcknowledged
+	ack := func(e orderbook.OrderJournalEvent, status string, filled float64) orderbook.OrderJournalEvent {
+		e.Type = orderbook.OrderJournalEventBrokerAcknowledged
+		e.SendState = orderbook.OrderSendStateBrokerAcknowledged
 		e.Status = status
 		e.Filled = filled
 		e.Remaining = 10 - filled
@@ -56,7 +57,7 @@ func TestStockEntryStopLifecycleRequiresFullFillAndLaterChildEvidence(t *testing
 	parentAck := ack(entry, "Submitted", 0)
 	childAck := ack(child, "PreSubmitted", 0)
 	childAck.BrokerParentID = new(100)
-	events := []orderJournalEvent{entry, child, parentAck, childAck}
+	events := []orderbook.OrderJournalEvent{entry, child, parentAck, childAck}
 	check := func(want string) {
 		t.Helper()
 		views := everyReadOf(t, events)
@@ -85,7 +86,7 @@ func TestStockEntryStopLifecycleRequiresFullFillAndLaterChildEvidence(t *testing
 	events = append(events, ack(childAck, "Submitted", 0))
 	check("active")
 	execution := ack(childAck, "Execution", 2)
-	execution.Type = orderJournalEventStatusUpdated
+	execution.Type = orderbook.OrderJournalEventStatusUpdated
 	execution.BrokerParentID = nil
 	events = append(events, execution)
 	check("active")
@@ -100,31 +101,8 @@ func TestStockEntryStopLifecycleRequiresFullFillAndLaterChildEvidence(t *testing
 	events = append(events, wrong)
 	check("relationship_unknown")
 }
-
-func TestStockStopModifyAcknowledgementRequiresExactBrokerTerms(t *testing.T) {
-	intent := orderJournalEvent{Type: orderJournalEventModifyRequested, Action: "SELL", OrderType: "STP", TIF: "GTC", TriggerMethod: 2, Quantity: 8, FixedStopPrice: 76, EntryLink: &rpc.StockEntryLink{ParentID: 100}}
-	ack := intent
-	ack.Type = orderJournalEventBrokerAcknowledged
-	ack.BrokerParentID = new(100)
-	if !orderModifyAcknowledgementMatches(intent, ack) {
-		t.Fatal("exact ack rejected")
-	}
-	ack.FixedStopPrice = 75
-	if orderModifyAcknowledgementMatches(intent, ack) {
-		t.Fatal("wrong stop accepted")
-	}
-	ack.FixedStopPrice = 76
-	ack.BrokerParentID = new(99)
-	if orderModifyAcknowledgementMatches(intent, ack) {
-		t.Fatal("wrong parent accepted")
-	}
-	ack.BrokerParentID = nil
-	if orderModifyAcknowledgementMatches(intent, ack) {
-		t.Fatal("missing parent accepted")
-	}
-}
 func TestStockStopOpenOrderDoesNotInventStopPrice(t *testing.T) {
-	e := orderJournalEvent{Type: orderJournalEventBrokerAcknowledged, OrderType: "STP"}
+	e := orderbook.OrderJournalEvent{Type: orderbook.OrderJournalEventBrokerAcknowledged, OrderType: "STP"}
 	copyOrderJournalIdentityFromView(&e, rpc.OrderView{FixedStopPrice: 76})
 	if e.FixedStopPrice != 0 {
 		t.Fatal("local price substituted for broker evidence")

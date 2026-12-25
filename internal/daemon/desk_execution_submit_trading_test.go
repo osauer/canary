@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/core"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -61,7 +62,7 @@ func TestDeskExecutionSubmitSendsAServedRowOnceUnderTheMandate(t *testing.T) {
 	}
 	attempted := false
 	for _, ev := range events {
-		if ev.Type == orderJournalEventSendAttempted && ev.OrderRef == r.OrderRef {
+		if ev.Type == orderbook.OrderJournalEventSendAttempted && ev.OrderRef == r.OrderRef {
 			attempted = true
 			if ev.Origin != rpc.OrderOriginDeskAutomatic {
 				t.Fatalf("journaled origin %q", ev.Origin)
@@ -257,7 +258,7 @@ func TestDeskExecutionSubmitSendsTheCoreBuyUnderItsTypedException(t *testing.T) 
 	}
 	attempted := false
 	for _, ev := range events {
-		if ev.Type == orderJournalEventSendAttempted && ev.OrderRef == r.OrderRef {
+		if ev.Type == orderbook.OrderJournalEventSendAttempted && ev.OrderRef == r.OrderRef {
 			attempted = true
 			if ev.Origin != rpc.OrderOriginDeskAutomatic {
 				t.Fatalf("journaled origin %q", ev.Origin)

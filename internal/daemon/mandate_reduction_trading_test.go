@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -47,7 +48,7 @@ func TestMandateReductionPreAuthorisedSubmitsAfterTheVeto(t *testing.T) {
 	}
 	attempted := false
 	for _, ev := range journalEventsForToken(t, rig.server, rec.PreviewTokenID) {
-		if ev.Type == orderJournalEventSendAttempted {
+		if ev.Type == orderbook.OrderJournalEventSendAttempted {
 			attempted = true
 			if ev.Origin != rpc.OrderOriginDaemonPreAuthorised || ev.Source != proposalOrderSource {
 				t.Fatalf("journaled attempt origin %q source %q", ev.Origin, ev.Source)

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -94,7 +95,7 @@ type bondFactsInput struct {
 	dir         *bondDirectory
 	records     *bondYieldRecords
 	views       []rpc.OrderView
-	events      orderEventRows
+	events      orderbook.OrderEventRows
 	scope       stateio.BrokerScope
 	held        []rpc.PositionBond
 	policyISINs []string
@@ -103,7 +104,7 @@ type bondFactsInput struct {
 
 // bondFactsOrderViews loads the journal's order views once per read; a
 // journal that cannot be read leaves purchases to the broker's cost.
-func (s *Server) bondFactsOrderViews() ([]rpc.OrderView, orderEventRows) {
+func (s *Server) bondFactsOrderViews() ([]rpc.OrderView, orderbook.OrderEventRows) {
 	if s.orders.orderJournal == nil {
 		return nil, nil
 	}
@@ -436,7 +437,7 @@ func bondPurchaseLots(in bondFactsInput, b *rpc.PositionBond, row rpc.PositionVi
 		if stateio.BrokerScopeAccountConcrete(view.Account) && stateio.BrokerScopeAccountConcrete(in.scope.Account) && !strings.EqualFold(strings.TrimSpace(view.Account), strings.TrimSpace(in.scope.Account)) {
 			continue
 		}
-		at := bondFirstFillTime(in.events.events(orderViewKey(view)), view)
+		at := bondFirstFillTime(in.events.Events(orderbook.OrderViewKey(view)), view)
 		if at.IsZero() || at.After(in.now) {
 			continue
 		}
@@ -477,7 +478,7 @@ func bondPurchaseLots(in bondFactsInput, b *rpc.PositionBond, row rpc.PositionVi
 func bondFirstFillTime(events []rpc.OrderEvent, view rpc.OrderView) time.Time {
 	var first time.Time
 	for _, ev := range events {
-		if !(ev.Filled > 0) || (ev.Type != orderJournalEventStatusUpdated && ev.Type != orderJournalEventBrokerAcknowledged) {
+		if !(ev.Filled > 0) || (ev.Type != orderbook.OrderJournalEventStatusUpdated && ev.Type != orderbook.OrderJournalEventBrokerAcknowledged) {
 			continue
 		}
 		at := ev.At

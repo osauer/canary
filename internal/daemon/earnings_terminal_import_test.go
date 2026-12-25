@@ -16,6 +16,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/discover"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -163,7 +164,7 @@ func TestDaemonStartsWithAMalformedTerminalEvidenceImport(t *testing.T) {
 		Config: cfg, SocketPath: filepath.Join(dir, "ibkrd.sock"), Version: "test",
 		Logger: NewLogger(&bytes.Buffer{}, "error"), StateDatabasePath: filepath.Join(dir, "daemon.db"),
 	})
-	srv.orders.orderJournal = newOrderJournalStore(filepath.Join(dir, "order-journal.jsonl"))
+	srv.orders.orderJournal = orderbook.NewOrderJournalStore(filepath.Join(dir, "order-journal.jsonl"))
 	serving := make(chan struct{}, 1)
 	srv.testSeams.initialAcceptLoopStartedForTest = func() { serving <- struct{}{} }
 	srv.gateway.attempterFactory = func(_ discover.Endpoint) connectAttempter { return &fakeAttempter{blockUntilCtxDone: true} }

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
@@ -601,7 +602,7 @@ func (e *proposalEngine) bundleLegOutcome(leg rpc.TradeProposalSubmitResult, pla
 // what the submission recorded for it; where the journal holds no attempt,
 // it says whether the conversion was refused (attempted, or failed its
 // checks) or never attempted, and a recorded send stands.
-func bundleJournalOutcome(journal []orderJournalEvent, tokenID, recorded string) string {
+func bundleJournalOutcome(journal []orderbook.OrderJournalEvent, tokenID, recorded string) string {
 	if tokenID == "" {
 		// Without its preparation the journal cannot be asked; only a
 		// recorded final outcome stands.
@@ -665,7 +666,7 @@ func (e *proposalEngine) PreparedBundleStatus(ctx context.Context, reference str
 	}
 	out.BundleID, out.Revision, out.PreparationID, out.TermsDigest = record.BundleID, record.Revision, record.ID, record.TermsDigest
 	out.ExpiresAt, out.SubmittedAt = record.ExpiresAt, record.SubmittedAt
-	var journal []orderJournalEvent
+	var journal []orderbook.OrderJournalEvent
 	journalErr := errors.New("order journal is unavailable")
 	if e.server != nil && e.server.orders.orderJournal != nil {
 		journal, journalErr = e.server.orders.orderJournal.LoadEvents(0)

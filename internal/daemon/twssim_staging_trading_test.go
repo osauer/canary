@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -168,7 +169,7 @@ func TestSimulatedTWSStagedOrderWaitsForAPersonsTransmit(t *testing.T) {
 	}
 	followed := false
 	for _, row := range history.Orders {
-		if row.Order.Open || row.Order.SendState == orderSendStateSendAttempted {
+		if row.Order.Open || row.Order.SendState == orderbook.OrderSendStateSendAttempted {
 			t.Fatalf("the journal holds an order as open or uncertain: %+v", row.Order)
 		}
 		if row.Order.OrderRef == staged.Order.OrderRef {
@@ -387,7 +388,7 @@ func TestSimulatedTWSStagedOptionWaitsForAPersonsTransmit(t *testing.T) {
 	}
 	followed := false
 	for _, row := range history.Orders {
-		if row.Order.SendState == orderSendStateSendAttempted {
+		if row.Order.SendState == orderbook.OrderSendStateSendAttempted {
 			t.Fatalf("the journal holds an order as uncertain: %+v", row.Order)
 		}
 		if row.Order.OrderRef == staged.Order.OrderRef {

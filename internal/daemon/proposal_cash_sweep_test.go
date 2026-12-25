@@ -16,6 +16,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -779,11 +780,11 @@ func TestCashSweepSettlementFromJournal(t *testing.T) {
 	}
 	events := map[string][]rpc.OrderEvent{
 		// Two partial fills: one before the window (settled), one inside.
-		orderViewKey(views[0]): {{At: since.Add(-time.Hour), Filled: 10, AvgFillPrice: 100}, {At: since.Add(time.Hour), Filled: 30, AvgFillPrice: 110}},
-		orderViewKey(views[1]): {{At: now.Add(-time.Hour), Filled: 2, AvgFillPrice: 1.5}},
-		orderViewKey(views[2]): {{At: since.Add(-2 * time.Hour), Filled: 5, AvgFillPrice: 20}},
+		orderbook.OrderViewKey(views[0]): {{At: since.Add(-time.Hour), Filled: 10, AvgFillPrice: 100}, {At: since.Add(time.Hour), Filled: 30, AvgFillPrice: 110}},
+		orderbook.OrderViewKey(views[1]): {{At: now.Add(-time.Hour), Filled: 2, AvgFillPrice: 1.5}},
+		orderbook.OrderViewKey(views[2]): {{At: since.Add(-2 * time.Hour), Filled: 5, AvgFillPrice: 20}},
 	}
-	got := cashSweepSettlementFrom(views, orderRowsOf(events), scope, since)
+	got := cashSweepSettlementFrom(views, orderbook.OrderRowsForTest(events), scope, since)
 	// USD sale: cumulative 30×110 − 10×100 = 2,300 inside the window.
 	if !got.Known || math.Abs(got.SaleProceeds["USD"]-2300) > 1e-9 || math.Abs(got.PurchaseCosts["USD"]-300) > 1e-9 || got.SaleProceeds["EUR"] != 0 || len(got.Unknown) != 0 {
 		t.Fatalf("settlement = %+v", got)
@@ -791,16 +792,16 @@ func TestCashSweepSettlementFromJournal(t *testing.T) {
 	// A bond in a currency without a bill convention cannot be valued (a CAD
 	// bond is: cash_sweep_orders_test.go).
 	views = append(views, view("d", "BUY", "BOND", "CHF", 0), view("e", "BUY", "CASH", "USD", 0))
-	events[orderViewKey(views[3])] = []rpc.OrderEvent{{At: now, Filled: 1, AvgFillPrice: 99}}
-	events[orderViewKey(views[4])] = []rpc.OrderEvent{{At: now, Filled: 1000, AvgFillPrice: 1.1}}
-	got = cashSweepSettlementFrom(views, orderRowsOf(events), scope, since)
+	events[orderbook.OrderViewKey(views[3])] = []rpc.OrderEvent{{At: now, Filled: 1, AvgFillPrice: 99}}
+	events[orderbook.OrderViewKey(views[4])] = []rpc.OrderEvent{{At: now, Filled: 1000, AvgFillPrice: 1.1}}
+	got = cashSweepSettlementFrom(views, orderbook.OrderRowsForTest(events), scope, since)
 	if got.Unknown["CHF"] == "" || got.Unknown[""] == "" {
 		t.Fatalf("unknown = %+v", got.Unknown)
 	}
 	// Another account's fills do not count.
 	other := view("f", "SELL", "STK", "USD", 0)
 	other.Account = "DU7654321"
-	got = cashSweepSettlementFrom([]rpc.OrderView{other}, orderRowsOf(map[string][]rpc.OrderEvent{orderViewKey(other): {{At: now, Filled: 1, AvgFillPrice: 1}}}), scope, since)
+	got = cashSweepSettlementFrom([]rpc.OrderView{other}, orderbook.OrderRowsForTest(map[string][]rpc.OrderEvent{orderbook.OrderViewKey(other): {{At: now, Filled: 1, AvgFillPrice: 1}}}), scope, since)
 	if got.SaleProceeds["USD"] != 0 {
 		t.Fatalf("another account's fill counted: %+v", got)
 	}

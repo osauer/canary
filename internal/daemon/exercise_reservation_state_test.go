@@ -10,13 +10,14 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 func TestExerciseLegacyReservationAllowsUnrelatedCapacity(t *testing.T) {
-	legacy := orderJournalEvent{ConID: 101, Symbol: " syn "}
+	legacy := orderbook.OrderJournalEvent{ConID: 101, Symbol: " syn "}
 	if exerciseReservationConflicts(legacy, rpc.ContractParams{ConID: 900, Symbol: "OTHER"}, rpc.OrderActionBuy) {
 		t.Fatal("historical exercise freezes unrelated contract")
 	}
@@ -32,7 +33,7 @@ func TestExerciseReservationsSurviveReloadAndOnlyDefinitelyUnsentReleases(t *tes
 		t.Run(string(disposition), func(t *testing.T) {
 			s := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
 			scope := stateio.BrokerScope{Account: "DU1234567", Mode: rpc.AccountModePaper}
-			event := orderJournalEvent{At: time.Now(), Type: orderJournalEventSendAttempted, Endpoint: "127.0.0.1:4002", ClientID: 31, Action: rpc.OpportunityActionExercise, Account: scope.Account, Mode: scope.Mode, PreviewTokenID: "token", OrderRef: "request", AttemptID: "attempt", ActionKind: corestore.ActionExercise}
+			event := orderbook.OrderJournalEvent{At: time.Now(), Type: orderbook.OrderJournalEventSendAttempted, Endpoint: "127.0.0.1:4002", ClientID: 31, Action: rpc.OpportunityActionExercise, Account: scope.Account, Mode: scope.Mode, PreviewTokenID: "token", OrderRef: "request", AttemptID: "attempt", ActionKind: corestore.ActionExercise}
 			if err := s.orders.orderJournal.Append(event); err != nil {
 				t.Fatal(err)
 			}
@@ -47,7 +48,7 @@ func TestExerciseReservationsSurviveReloadAndOnlyDefinitelyUnsentReleases(t *tes
 			if err != nil || len(pending) != 1 {
 				t.Fatalf("restart pending=%v err=%v", pending, err)
 			}
-			event.Type = orderJournalEventSendCompleted
+			event.Type = orderbook.OrderJournalEventSendCompleted
 			if err := s.orders.orderJournal.Append(event); err != nil {
 				t.Fatal(err)
 			}
@@ -55,7 +56,7 @@ func TestExerciseReservationsSurviveReloadAndOnlyDefinitelyUnsentReleases(t *tes
 			if err != nil || len(pending) != 1 {
 				t.Fatalf("flushed send lost durable reservation: %v %v", pending, err)
 			}
-			event.Type = orderJournalEventSendError
+			event.Type = orderbook.OrderJournalEventSendError
 			event.SendDisposition = disposition
 			if err := s.orders.orderJournal.Append(event); err != nil {
 				t.Fatal(err)
@@ -87,7 +88,7 @@ func TestExerciseReservationsRespectDirectionAndStrategyLegs(t *testing.T) {
 	for _, side := range []string{rpc.OrderActionBuy, rpc.OrderActionSell} {
 		t.Run(side, func(t *testing.T) {
 			s := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
-			event := orderJournalEvent{At: s.orderNow(), Type: orderJournalEventSendAttempted, ActionKind: corestore.ActionExercise, Action: rpc.OpportunityActionExercise, Account: "DU1234567", Mode: rpc.AccountModePaper, Endpoint: "127.0.0.1:4002", ClientID: 31, AttemptID: "direction", PreviewTokenID: "token", OrderRef: "request", ExerciseReservation: &exerciseReservation{Option: rpc.ContractParams{ConID: 101}, Underlying: rpc.ContractParams{ConID: 102}, UnderlyingAction: side}}
+			event := orderbook.OrderJournalEvent{At: s.orderNow(), Type: orderbook.OrderJournalEventSendAttempted, ActionKind: corestore.ActionExercise, Action: rpc.OpportunityActionExercise, Account: "DU1234567", Mode: rpc.AccountModePaper, Endpoint: "127.0.0.1:4002", ClientID: 31, AttemptID: "direction", PreviewTokenID: "token", OrderRef: "request", ExerciseReservation: &orderbook.ExerciseReservation{Option: rpc.ContractParams{ConID: 101}, Underlying: rpc.ContractParams{ConID: 102}, UnderlyingAction: side}}
 			if err := s.orders.orderJournal.Append(event); err != nil {
 				t.Fatal(err)
 			}

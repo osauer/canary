@@ -16,6 +16,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -690,17 +691,17 @@ func TestAutomaticWindowWaitsForTheNotice(t *testing.T) {
 func TestAutomaticRestartRecoveryReadsTheOrderJournal(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
-		events    []orderJournalEvent
+		events    []orderbook.OrderJournalEvent
 		wantState string
 		wantRef   string
 		wantWords string
 	}{
 		"send completed before the crash": {
-			events:    []orderJournalEvent{{Type: orderJournalEventSendAttempted, PreviewTokenID: "tok-a", OrderRef: "ref-a"}, {Type: orderJournalEventSendCompleted, PreviewTokenID: "tok-a", OrderRef: "ref-a"}},
+			events:    []orderbook.OrderJournalEvent{{Type: orderbook.OrderJournalEventSendAttempted, PreviewTokenID: "tok-a", OrderRef: "ref-a"}, {Type: orderbook.OrderJournalEventSendCompleted, PreviewTokenID: "tok-a", OrderRef: "ref-a"}},
 			wantState: rpc.TradeProposalAutomaticSubmitted, wantRef: "ref-a", wantWords: "reached the broker",
 		},
 		"attempt staged, outcome unknown": {
-			events:    []orderJournalEvent{{Type: orderJournalEventSendAttempted, PreviewTokenID: "tok-a", OrderRef: "ref-a"}},
+			events:    []orderbook.OrderJournalEvent{{Type: orderbook.OrderJournalEventSendAttempted, PreviewTokenID: "tok-a", OrderRef: "ref-a"}},
 			wantState: rpc.TradeProposalAutomaticFailed, wantRef: "ref-a", wantWords: "unknown across the restart",
 		},
 		"nothing staged": {

@@ -28,6 +28,10 @@ ibkrpoll -> pkg/ibkr 1
 internal/breadth/spx -> corestore 1
 internal/cli -> policyfiles 1
 markettape -> corestore 1
+orderbook -> briefview 1
+orderbook -> corestore 1
+orderbook -> pkg/ibkr 1
+orderbook -> stateio 1
 policyfiles -> bookdelta 1
 policyfiles -> briefview 1
 policyfiles -> pkg/ibkr 1
@@ -115,18 +119,14 @@ opportunity_engine.go 449
 opportunity_policy_manager.go 173
 option_exit_evidence.go 432
 option_exit_units.go 374
-order_journal.go 630
 order_lifecycle.go 302
 order_place_trading.go 164
-order_preview.go 1244
-order_read_incremental.go 198
-order_read_model.go 451
-order_read_model_fold.go 842
-order_read_model_status.go 442
+order_preview.go 1222
+order_read_model.go 398
 order_risk_authority.go 390
 order_staging_store.go 186
 order_uncovered_short.go 156
-order_write_helpers.go 242
+order_write_helpers.go 218
 owner_exit_plan.go 293
 platform_settings.go 892
 portfolio_plan.go 220
@@ -142,7 +142,7 @@ proposal_opportunity_store.go 523
 proposal_outcomes.go 360
 proposal_queue.go 567
 proposal_queue_executor.go 160
-proposal_safety_clone.go 461
+proposal_safety_clone.go 451
 proposal_same_contract.go 313
 proposal_snapshot_state.go 374
 proposal_stop_risk.go 241
@@ -179,7 +179,6 @@ short_interest_source.go 202
 snapshot.go 175
 status_quality.go 621
 stock_add.go 339
-stock_entry_stop_lifecycle.go 169
 strategy_add.go 312
 strategy_orders.go 259
 strategy_target.go 267

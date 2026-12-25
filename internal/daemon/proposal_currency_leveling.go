@@ -784,13 +784,13 @@ func (e *proposalEngine) currencyLevelingInput(ctx context.Context, acct *rpc.Ac
 	ep := e.server.endpoint
 	e.server.mu.Unlock()
 	endpoint := e.server.tradingStatus(ep).Endpoint
-	staged, serr := e.server.waitingStagedOrders(scope, "", stagedOrderListedRefs(snapshot.Orders, journal.views))
+	staged, serr := e.server.waitingStagedOrders(scope, "", stagedOrderListedRefs(snapshot.Orders, journal.Views))
 	if serr != nil {
 		in.CommittedUnknown = map[string]string{"": "the record of orders Canary staged in TWS cannot be read, so committed cash is unknown"}
 		return in
 	}
 	in.Committed, in.CommittedUnknown = currencyLevelingCommitted(snapshot.Orders, e.queued.list(), scope,
-		cashSweepFeeEvidence{Events: journal.rows, Views: journal.views, Now: now, Endpoint: endpoint})
+		cashSweepFeeEvidence{Events: journal.Rows, Views: journal.Views, Now: now, Endpoint: endpoint})
 	addStagedLevelingCommitments(in.Committed, in.CommittedUnknown, staged)
 	return in
 }

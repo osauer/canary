@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package orderbook
 
 import (
 	"fmt"
@@ -22,7 +22,7 @@ import (
 
 // orderJournalKeyAliasesQuadratic is the alias pass as it was before it was
 // made linear, kept as the reference the linear pass must equal.
-func orderJournalKeyAliasesQuadratic(events []orderJournalEvent) map[string]string {
+func orderJournalKeyAliasesQuadratic(events []OrderJournalEvent) map[string]string {
 	aliases := map[string]string{}
 	ambiguousOrderIDs := ambiguousReservedOrderIDs(events)
 	prelinkedOrderIDs := reservedOrderIDsWithPrelinkedBrokerOnlyEvents(events)
@@ -70,9 +70,9 @@ func TestOrderJournalKeyAliasesMatchesTheReference(t *testing.T) {
 	r := rand.New(rand.NewPCG(7, 11))
 	base := time.Date(2026, 11, 1, 14, 0, 0, 0, time.UTC)
 	for round := range 300 {
-		var events []orderJournalEvent
+		var events []OrderJournalEvent
 		for i := range 2 + r.IntN(60) {
-			ev := orderJournalEvent{At: base.Add(time.Duration(i) * time.Second), Type: orderJournalEventStatusUpdated, Account: "U1234567",
+			ev := OrderJournalEvent{At: base.Add(time.Duration(i) * time.Second), Type: OrderJournalEventStatusUpdated, Account: "U1234567",
 				Endpoint: []string{"127.0.0.1:4001", "127.0.0.1:7496"}[r.IntN(2)], ClientID: 15 + r.IntN(2), Mode: "live"}
 			if r.IntN(3) > 0 {
 				ev.OrderRef = fmt.Sprintf("ref%d", r.IntN(8))
@@ -84,11 +84,11 @@ func TestOrderJournalKeyAliasesMatchesTheReference(t *testing.T) {
 				ev.PermID = 5000 + r.IntN(8)
 			}
 			if r.IntN(4) == 0 {
-				ev.Type = orderJournalEventSendAttempted
+				ev.Type = OrderJournalEventSendAttempted
 			}
 			events = append(events, ev)
 		}
-		want, got := orderJournalKeyAliasesQuadratic(events), orderJournalKeyAliases(events)
+		want, got := orderJournalKeyAliasesQuadratic(events), OrderJournalKeyAliases(events)
 		if !maps.Equal(want, got) {
 			t.Fatalf("round %d: aliases differ\nwant %v\n got %v", round, want, got)
 		}
@@ -97,22 +97,22 @@ func TestOrderJournalKeyAliasesMatchesTheReference(t *testing.T) {
 
 // syntheticOrderJournal is n events over n/10 working sell orders: a send
 // attempt and nine status updates each.
-func syntheticOrderJournal(n int) []orderJournalEvent {
+func syntheticOrderJournal(n int) []OrderJournalEvent {
 	base := time.Date(2026, 11, 1, 14, 0, 0, 0, time.UTC)
-	events := make([]orderJournalEvent, 0, n)
+	events := make([]OrderJournalEvent, 0, n)
 	for i := range n {
 		events = append(events, syntheticOrderJournalEvent(base, i))
 	}
 	return events
 }
 
-func syntheticOrderJournalEvent(base time.Time, i int) orderJournalEvent {
+func syntheticOrderJournalEvent(base time.Time, i int) OrderJournalEvent {
 	order := i / 10
-	ev := orderJournalEvent{At: base.Add(time.Duration(i) * time.Second), Type: orderJournalEventStatusUpdated, OrderRef: fmt.Sprintf("ref%05d", order),
+	ev := OrderJournalEvent{At: base.Add(time.Duration(i) * time.Second), Type: OrderJournalEventStatusUpdated, OrderRef: fmt.Sprintf("ref%05d", order),
 		ReservedOrderID: 1000 + order, ClientID: 15, Account: "U1234567", Endpoint: "127.0.0.1:4001", Mode: "live", Symbol: "SYNA", SecType: "STK", ConID: 900001,
 		Action: "SELL", OrderType: "LMT", Quantity: 10, Status: "Submitted", PermID: 500000 + order}
 	if i%10 == 0 {
-		ev.Type = orderJournalEventSendAttempted
+		ev.Type = OrderJournalEventSendAttempted
 	}
 	return ev
 }
@@ -146,12 +146,12 @@ const linearBound = 8
 // The alias pass and the projection build are linear in the journal.
 func TestOrderJournalProjectionBuildIsLinear(t *testing.T) {
 	const small, large = 12500, 50000
-	build := func(events []orderJournalEvent) func() {
+	build := func(events []OrderJournalEvent) func() {
 		return func() {
-			if views := buildOrderViews(events); len(views) != len(events)/10 {
+			if views := BuildOrderViews(events); len(views) != len(events)/10 {
 				t.Fatalf("%d views from %d events", len(views), len(events))
 			}
-			_ = buildOrderEventsByKey(events)
+			_ = BuildOrderEventsByKey(events)
 		}
 	}
 	smallEvents, largeEvents := syntheticOrderJournal(small), syntheticOrderJournal(large)
@@ -179,7 +179,7 @@ func TestLinearityBoundCatchesTheQuadraticAliasPass(t *testing.T) {
 }
 
 // openTestJournal is an order journal on an empty database.
-func openTestJournal(t *testing.T) *orderJournalStore {
+func openTestJournal(t *testing.T) *OrderJournalStore {
 	t.Helper()
 	dir := t.TempDir()
 	if err := os.Chmod(dir, 0o700); err != nil {
@@ -190,7 +190,7 @@ func openTestJournal(t *testing.T) *orderJournalStore {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	journal := newOrderJournalStore("")
+	journal := NewOrderJournalStore("")
 	if err := journal.UseCoreStore(store); err != nil {
 		t.Fatal(err)
 	}
@@ -200,26 +200,26 @@ func openTestJournal(t *testing.T) *orderJournalStore {
 // The read cache decodes only what was appended since its last read, and the
 // projection it builds equals one built from the whole journal.
 func TestOrderReadCacheDecodesOnlyNewEvents(t *testing.T) {
-	journal, cache := openTestJournal(t), &orderReadCache{}
+	journal, cache := openTestJournal(t), &OrderReadCache{}
 	now := time.Now().UTC()
 	load := func() []rpc.OrderView {
 		t.Helper()
-		projection, err := cache.load(journal)
+		projection, err := cache.Load(journal)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return projection.viewsAt(now)
+		return projection.ViewsAt(now)
 	}
 	base := time.Date(2026, 11, 1, 14, 0, 0, 0, time.UTC)
 	add := func(from, to int) {
-		var batch []orderJournalEvent
+		var batch []OrderJournalEvent
 		for i := from; i < to; i++ {
 			order := i / 4
-			ev := orderJournalEvent{At: base.Add(time.Duration(i) * time.Second), Type: orderJournalEventStatusUpdated, OrderRef: fmt.Sprintf("ref%04d", order),
+			ev := OrderJournalEvent{At: base.Add(time.Duration(i) * time.Second), Type: OrderJournalEventStatusUpdated, OrderRef: fmt.Sprintf("ref%04d", order),
 				ReservedOrderID: 1000 + order, ClientID: 15, Account: "U1234567", Endpoint: "127.0.0.1:4001", Mode: "live", Symbol: "SYNA", SecType: "STK", ConID: 900001,
 				Action: "SELL", OrderType: "LMT", Quantity: 10, Status: "Submitted"}
 			if i%4 == 0 {
-				ev.Type = orderJournalEventSendAttempted
+				ev.Type = OrderJournalEventSendAttempted
 			}
 			if i%4 == 3 {
 				ev.PermID = 70000 + order
@@ -235,18 +235,18 @@ func TestOrderReadCacheDecodesOnlyNewEvents(t *testing.T) {
 	first := journal.history
 	add(400, 410)
 	views := load()
-	if held := journal.history; held.seq <= first.seq || len(held.rows) != 410 || held.origin != first.origin {
-		t.Fatalf("cache holds %d events through %d (was %d), decoded again: %v", len(held.rows), held.seq, first.seq, held.origin != first.origin)
+	if held := journal.history; held.seq <= first.seq || len(held.Rows) != 410 || held.origin != first.origin {
+		t.Fatalf("cache holds %d events through %d (was %d), decoded again: %v", len(held.Rows), held.seq, first.seq, held.origin != first.origin)
 	}
 	all, err := journal.LoadEvents(0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := buildOrderViews(all)
+	want := BuildOrderViews(all)
 	key := func(v []rpc.OrderView) map[string]rpc.OrderView {
 		out := map[string]rpc.OrderView{}
 		for _, x := range v {
-			out[orderViewKey(x)] = x
+			out[OrderViewKey(x)] = x
 		}
 		return out
 	}
@@ -261,16 +261,16 @@ func TestOrderReadCacheDecodesOnlyNewEvents(t *testing.T) {
 	}
 }
 
-// inferredAt applies what viewsAt adds to a freshly built fold.
-func inferredAt(t *testing.T, views []rpc.OrderView, journal *orderJournalStore, now time.Time) []rpc.OrderView {
+// inferredAt applies what ViewsAt adds to a freshly built fold.
+func inferredAt(t *testing.T, views []rpc.OrderView, journal *OrderJournalStore, now time.Time) []rpc.OrderView {
 	t.Helper()
-	p := &orderReadProjection{views: views}
+	p := &OrderReadProjection{views: views}
 	all, err := journal.LoadEvents(0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.eventsByKey = buildOrderEventsByKey(all)
-	return p.viewsAt(now)
+	p.EventsByKey = BuildOrderEventsByKey(all)
+	return p.ViewsAt(now)
 }
 
 // Folding appended events into the kept state gives exactly what folding the
@@ -281,14 +281,14 @@ func TestOrderReadStateAppendEqualsAWholeFold(t *testing.T) {
 	r := rand.New(rand.NewPCG(3, 5))
 	base := time.Date(2026, 11, 1, 14, 0, 0, 0, time.UTC)
 	statuses := []string{"Submitted", "PreSubmitted", "Filled", "Cancelled", "Inactive", ""}
-	types := []string{orderJournalEventStatusUpdated, orderJournalEventBrokerAcknowledged, orderJournalEventSendAttempted, orderJournalEventSendCompleted, orderJournalEventBrokerError}
+	types := []string{OrderJournalEventStatusUpdated, OrderJournalEventBrokerAcknowledged, OrderJournalEventSendAttempted, OrderJournalEventSendCompleted, OrderJournalEventBrokerError}
 	inPlace := 0
 	for round := range 200 {
-		var all []orderJournalEvent
+		var all []OrderJournalEvent
 		state := newOrderReadState(nil)
 		for i := range 5 + r.IntN(80) {
 			order := r.IntN(10)
-			ev := orderJournalEvent{At: base.Add(time.Duration(i) * time.Second), Type: types[r.IntN(len(types))], Account: "U1234567", Endpoint: "127.0.0.1:4001",
+			ev := OrderJournalEvent{At: base.Add(time.Duration(i) * time.Second), Type: types[r.IntN(len(types))], Account: "U1234567", Endpoint: "127.0.0.1:4001",
 				ClientID: 15, Mode: "live", Symbol: "SYNA", SecType: "OPT", ConID: 910000 + order, Action: "SELL", OrderType: "LMT", Quantity: 20,
 				Status: statuses[r.IntN(len(statuses))]}
 			if r.IntN(5) > 0 {
@@ -306,11 +306,11 @@ func TestOrderReadStateAppendEqualsAWholeFold(t *testing.T) {
 			if r.IntN(3) == 0 {
 				ev.BrokerParentID = new(0)
 			}
-			if ev.Type == orderJournalEventSendAttempted || ev.Type == orderJournalEventSendCompleted {
+			if ev.Type == OrderJournalEventSendAttempted || ev.Type == OrderJournalEventSendCompleted {
 				ev.AttemptID, ev.ActionKind = fmt.Sprintf("a%d", order), "place"
 			}
 			all = append(all, ev)
-			if next, ok := state.apply([]orderJournalEvent{ev}); ok {
+			if next, ok := state.apply([]OrderJournalEvent{ev}); ok {
 				state = next
 				inPlace++
 			} else {
@@ -321,7 +321,7 @@ func TestOrderReadStateAppendEqualsAWholeFold(t *testing.T) {
 		byKey := func(v []rpc.OrderView) map[string]rpc.OrderView {
 			out := map[string]rpc.OrderView{}
 			for _, x := range v {
-				out[orderViewKey(x)] = x
+				out[OrderViewKey(x)] = x
 			}
 			return out
 		}
@@ -337,7 +337,7 @@ func TestOrderReadStateAppendEqualsAWholeFold(t *testing.T) {
 		if !reflect.DeepEqual(state.eventsBy, want.eventsBy) {
 			t.Fatalf("round %d: event history differs", round)
 		}
-		if !reflect.DeepEqual(buildOrderViewsByKey(buildOrderViews(all)), exp) {
+		if !reflect.DeepEqual(buildOrderViewsByKey(BuildOrderViews(all)), exp) {
 			t.Fatalf("round %d: the kept fold differs from buildOrderViews", round)
 		}
 	}
@@ -350,7 +350,7 @@ func TestOrderReadStateAppendEqualsAWholeFold(t *testing.T) {
 func buildOrderViewsByKey(v []rpc.OrderView) map[string]rpc.OrderView {
 	out := map[string]rpc.OrderView{}
 	for _, x := range v {
-		out[orderViewKey(x)] = x
+		out[OrderViewKey(x)] = x
 	}
 	return out
 }
@@ -369,7 +369,7 @@ func TestOrderReadStateAppendIsFast(t *testing.T) {
 	whole, batch := fastestAlternating(5, func() { state = newOrderReadState(events) }, func() {
 		st := state
 		for i := range appends {
-			next, ok := st.apply([]orderJournalEvent{syntheticOrderJournalEvent(base, n-10+i%10)})
+			next, ok := st.apply([]OrderJournalEvent{syntheticOrderJournalEvent(base, n-10+i%10)})
 			if !ok {
 				t.Fatal("an acknowledged order's status did not fold in place")
 			}

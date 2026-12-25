@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -27,7 +28,7 @@ func strategyBindingDraft(op string, units int) rpc.StrategyOrderDraft {
 			action = rpc.OrderActionBuy
 		}
 		before := float64(2 * ratio)
-		q := absOrderRatio(ratio) * units
+		q := orderbook.AbsOrderRatio(ratio) * units
 		legAfter := before + float64(q)
 		if action == rpc.OrderActionSell {
 			legAfter = before - float64(q)

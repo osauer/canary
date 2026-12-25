@@ -17,6 +17,7 @@ import (
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -248,10 +249,10 @@ func TestCashSweepValuesBondOrdersAndFills(t *testing.T) {
 	}
 	views := []rpc.OrderView{view("a", rpc.OrderActionSell, "USD"), view("b", rpc.OrderActionBuy, "CAD")}
 	events := map[string][]rpc.OrderEvent{
-		orderViewKey(views[0]): {{At: now, Filled: 2, AvgFillPrice: 99.5}},
-		orderViewKey(views[1]): {{At: now, Filled: 3000, AvgFillPrice: 99.9}},
+		orderbook.OrderViewKey(views[0]): {{At: now, Filled: 2, AvgFillPrice: 99.5}},
+		orderbook.OrderViewKey(views[1]): {{At: now, Filled: 3000, AvgFillPrice: 99.9}},
 	}
-	settled := cashSweepSettlementFrom(views, orderRowsOf(events), scope, since)
+	settled := cashSweepSettlementFrom(views, orderbook.OrderRowsForTest(events), scope, since)
 	if len(settled.Unknown) != 0 || math.Abs(settled.SaleProceeds["USD"]-1990) > 1e-9 || math.Abs(settled.EquivalentSales["USD"]-1990) > 1e-9 ||
 		math.Abs(settled.PurchaseCosts["CAD"]-2997) > 1e-9 || settled.EquivalentSales["CAD"] != 0 {
 		t.Fatalf("settlement = %+v", settled)

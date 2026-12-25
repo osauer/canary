@@ -14,9 +14,8 @@ import (
 
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
-	"github.com/osauer/canary/v5/internal/daemon/briefview"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
-	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -43,7 +42,7 @@ type orderIntegrityEvaluation struct {
 	connector             *ibkrlib.Connector
 	connectorEpoch        uint64
 	brokerEvidence        ibkrlib.BrokerEvidenceBinding
-	orderJournal          *orderJournalStore
+	orderJournal          *orderbook.OrderJournalStore
 	orderAuthorityHeadSeq int64
 }
 
@@ -68,7 +67,7 @@ func (s *Server) handleOrdersOpen(ctx context.Context, req *rpc.Request) (*rpc.O
 			out = append(out, v)
 		}
 	}
-	sortOrderViews(out)
+	orderbook.SortOrderViews(out)
 	s.attachTrailStops(ctx, out, scope)
 	result := &rpc.OrdersOpenResult{
 		Orders:             out,
@@ -109,15 +108,15 @@ func (s *Server) handleOrdersHistory(_ context.Context, req *rpc.Request) (*rpc.
 	if err != nil {
 		return nil, err
 	}
-	views := buildOrderViews(journalEvents)
-	eventsByKey := buildOrderEventsByKey(journalEvents)
-	inferDayOrderExpiry(views, eventsByKey, now)
+	views := orderbook.BuildOrderViews(journalEvents)
+	eventsByKey := orderbook.BuildOrderEventsByKey(journalEvents)
+	orderbook.InferDayOrderExpiry(views, eventsByKey, now)
 	rows := make([]rpc.OrdersHistoryRow, 0, len(views))
 	for _, view := range views {
 		if !orderViewMatchesBrokerScope(view, scope) {
 			continue
 		}
-		events := eventsByKey.events(orderViewKey(view))
+		events := eventsByKey.Events(orderbook.OrderViewKey(view))
 		if len(events) == 0 {
 			continue
 		}
@@ -184,7 +183,7 @@ func (s *Server) handleOrderStatus(ctx context.Context, req *rpc.Request) (*rpc.
 		if view.EntryLink != nil && id == view.PreviewTokenID {
 			continue
 		}
-		if !orderViewMatchesID(view, id) {
+		if !orderbook.OrderViewMatchesID(view, id) {
 			continue
 		}
 		if !orderViewMatchesBrokerScope(view, scope) {
@@ -203,7 +202,7 @@ func (s *Server) handleOrderStatus(ctx context.Context, req *rpc.Request) (*rpc.
 				}
 			}
 		}
-		events := append([]rpc.OrderEvent{}, eventsByKey.events(orderViewKey(view))...)
+		events := append([]rpc.OrderEvent{}, eventsByKey.Events(orderbook.OrderViewKey(view))...)
 		lastLocalEventAt := latestOrderEventAt(events)
 		rows := []rpc.OrderView{view}
 		if child != nil {
@@ -299,18 +298,18 @@ func orderHistoryEventLimit(limit int) (int, error) {
 	return limit, nil
 }
 
-func (s *Server) loadScopedOrderHistoryEvents(since, until time.Time, scope stateio.BrokerScope) ([]orderJournalEvent, error) {
+func (s *Server) loadScopedOrderHistoryEvents(since, until time.Time, scope stateio.BrokerScope) ([]orderbook.OrderJournalEvent, error) {
 	if s == nil || s.orders.orderJournal == nil {
 		return nil, fmt.Errorf("%w: %w", ErrTradingDisabled, errOrderJournalAbsent)
 	}
 	// daemon.db is the sole authority. The exact Go predicates remain the
 	// semantics-defining range/scope filter over event_seq-ordered rows.
-	history, err := s.orders.orderJournal.readHistory(context.Background())
+	history, err := s.orders.orderJournal.ReadHistory(context.Background())
 	if err != nil {
 		return nil, err
 	}
-	var out []orderJournalEvent
-	for ev := range orderJournalRows(history.rows).all() {
+	var out []orderbook.OrderJournalEvent
+	for ev := range orderbook.OrderJournalRows(history.Rows).All() {
 		if !orderJournalEventMatchesBrokerScope(ev, scope) || !orderJournalEventInRange(ev, since, until) {
 			continue
 		}
@@ -319,12 +318,12 @@ func (s *Server) loadScopedOrderHistoryEvents(since, until time.Time, scope stat
 	return out, nil
 }
 
-func orderJournalEventMatchesBrokerScope(ev orderJournalEvent, scope stateio.BrokerScope) bool {
+func orderJournalEventMatchesBrokerScope(ev orderbook.OrderJournalEvent, scope stateio.BrokerScope) bool {
 	return brokerScopedAccountMatches(ev.Account, scope) &&
 		stateio.BrokerScopedModeMatches(ev.Mode, scope.Mode)
 }
 
-func orderJournalEventInRange(ev orderJournalEvent, since, until time.Time) bool {
+func orderJournalEventInRange(ev orderbook.OrderJournalEvent, since, until time.Time) bool {
 	at := ev.At.UTC()
 	return !at.IsZero() && !at.Before(since) && at.Before(until)
 }
@@ -361,13 +360,13 @@ func latestOrderHistoryEventAt(row rpc.OrdersHistoryRow) time.Time {
 	return row.Events[len(row.Events)-1].At
 }
 
-func latestScopedOrderEventAt(views []rpc.OrderView, eventsByKey orderEventRows, scope stateio.BrokerScope) time.Time {
+func latestScopedOrderEventAt(views []rpc.OrderView, eventsByKey orderbook.OrderEventRows, scope stateio.BrokerScope) time.Time {
 	var latest time.Time
 	for _, view := range views {
 		if !orderViewMatchesBrokerScope(view, scope) {
 			continue
 		}
-		if at := eventsByKey.latestAt(orderViewKey(view)); at.After(latest) {
+		if at := eventsByKey.LatestAt(orderbook.OrderViewKey(view)); at.After(latest) {
 			latest = at
 		}
 	}
@@ -406,25 +405,25 @@ func (s *Server) loadOrderViewList() ([]rpc.OrderView, error) {
 	if err != nil {
 		return nil, err
 	}
-	return projection.viewsAt(s.orderNow()), nil
+	return projection.ViewsAt(s.orderNow()), nil
 }
 
 // loadOrderViews returns every order as of now, which the caller owns, and
 // each order's events, which it shares with other readers.
-func (s *Server) loadOrderViews() ([]rpc.OrderView, orderEventRows, error) {
+func (s *Server) loadOrderViews() ([]rpc.OrderView, orderbook.OrderEventRows, error) {
 	projection, err := s.loadOrderReadProjection()
 	if err != nil {
 		return nil, nil, err
 	}
-	return projection.viewsAt(s.orderNow()), maps.Clone(projection.eventsByKey), nil
+	return projection.ViewsAt(s.orderNow()), maps.Clone(projection.EventsByKey), nil
 }
 
-func (s *Server) loadOrderViewsReconciled(ctx context.Context) ([]rpc.OrderView, orderEventRows, error) {
+func (s *Server) loadOrderViewsReconciled(ctx context.Context) ([]rpc.OrderView, orderbook.OrderEventRows, error) {
 	views, eventsByKey, _, err := s.loadOrderViewsReconciledWithHealth(ctx)
 	return views, eventsByKey, err
 }
 
-func (s *Server) loadOrderViewsReconciledWithHealth(ctx context.Context) ([]rpc.OrderView, orderEventRows, orderIntegrityEvaluation, error) {
+func (s *Server) loadOrderViewsReconciledWithHealth(ctx context.Context) ([]rpc.OrderView, orderbook.OrderEventRows, orderIntegrityEvaluation, error) {
 	binding, bindingOK := s.captureOrderIntegrityEvidenceBinding()
 	views, eventsByKey, head, err := s.loadOrderViewsAtStableHead()
 	if err != nil {
@@ -752,12 +751,12 @@ func orderViewActionCanCloseQuantity(view rpc.OrderView, current, remaining floa
 // combination, or whose legs are not all named by contract ID: such a row
 // is judged as before.
 func comboCloseUnitsHeld(pos *rpc.PositionsResult, view rpc.OrderView) (units float64, known bool) {
-	if pos == nil || !orderViewIsCombination(view) || view.Combination == nil || len(view.Combination.Legs) == 0 {
+	if pos == nil || !orderbook.OrderViewIsCombination(view) || view.Combination == nil || len(view.Combination.Legs) == 0 {
 		return 0, false
 	}
 	units = math.Inf(1)
 	for _, leg := range view.Combination.Legs {
-		ratio := float64(absOrderRatio(leg.Ratio))
+		ratio := float64(orderbook.AbsOrderRatio(leg.Ratio))
 		if leg.ConID <= 0 || ratio <= 0 {
 			return 0, false
 		}
@@ -818,73 +817,4 @@ func positionViewMatchesOrderView(row rpc.PositionView, view rpc.OrderView) bool
 			math.Abs(row.Strike-view.Strike) < 1e-9
 	}
 	return equivalentStockSecType(row.SecType, view.SecType)
-}
-
-// inferDayOrderExpiry marks non-terminal stock/ETF DAY orders whose effective
-// session closed well in the past as expired_inferred. It complements the
-// broker open-order snapshot reconcile (order_reconcile.go): calendar
-// inference closes DAY rows immediately after their session, without waiting
-// for the next snapshot sweep, and works even while disconnected. The state
-// is local calendar inference, never broker-confirmed: rows are closed for
-// display and duplicate-suppression but stay cancel-ineligible.
-func inferDayOrderExpiry(views []rpc.OrderView, eventsByKey orderEventRows, now time.Time) {
-	cal := marketcal.New()
-	for i := range views {
-		view := &views[i]
-		if !view.Open || !strings.EqualFold(view.TIF, rpc.OrderTIFDay) {
-			continue
-		}
-		if !strings.EqualFold(view.SecType, "STK") && !strings.EqualFold(view.SecType, "ETF") {
-			continue
-		}
-		placed := orderViewPlacedAt(*view, eventsByKey)
-		if placed.IsZero() {
-			continue
-		}
-		deadline, ok := dayOrderSessionDeadline(cal, *view, placed)
-		// One hour of margin past the close absorbs late broker callbacks.
-		if !ok || now.Before(deadline.Add(time.Hour)) {
-			continue
-		}
-		view.LifecycleStatus = rpc.OrderLifecycleExpiredInferred
-		view.Open = false
-		view.ModifyEligible = false
-		view.CancelEligible = false
-		view.LastMessage = "DAY order is past its session close; expiry inferred locally (not broker-confirmed)"
-	}
-}
-
-func orderViewPlacedAt(view rpc.OrderView, eventsByKey orderEventRows) time.Time {
-	if view.OrderRef != "" {
-		if events := eventsByKey["ref:"+view.OrderRef]; len(events) > 0 {
-			return events[0].at
-		}
-	}
-	return view.UpdatedAt
-}
-
-// dayOrderSessionDeadline returns the close of the first session whose close
-// follows placement; a US stock order allowed outside regular hours ends
-// instead at the first 20:00 New York trade-day end after placement. An order
-// placed off-hours works the *next* session, so placement-day inference would
-// mark it dead prematurely and let the duplicate-suppression layer place a
-// doubled order at the open.
-func dayOrderSessionDeadline(cal *marketcal.Calendar, view rpc.OrderView, placed time.Time) (time.Time, bool) {
-	market := briefview.ListingMarket(view.PrimaryExch, view.Exchange, view.Currency)
-	// A US stock order marked to work outside regular hours is the broker's
-	// until the trade day ends at 20:00 New York, not until the 16:00 close.
-	if view.OutsideRTH && market == marketcal.MarketUSEquity {
-		return cal.USEquityExtendedEnd(placed)
-	}
-	ses, err := cal.SessionAt(market, placed)
-	if err != nil {
-		return time.Time{}, false
-	}
-	if !ses.Close.IsZero() && placed.Before(ses.Close) {
-		return ses.Close, true
-	}
-	if ses.NextClose != nil {
-		return *ses.NextClose, true
-	}
-	return time.Time{}, false
 }

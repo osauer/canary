@@ -11,22 +11,23 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // repeatedOrderJournal is a working stop whose acknowledgement and status the
 // broker repeats unchanged, as a long-lived order's journal is.
-func repeatedOrderJournal(repeats int) []orderJournalEvent {
+func repeatedOrderJournal(repeats int) []orderbook.OrderJournalEvent {
 	base := time.Date(2026, 11, 1, 14, 0, 0, 0, time.UTC)
-	event := func(i int, kind, status string) orderJournalEvent {
-		return orderJournalEvent{Version: 1, At: base.Add(time.Duration(i) * time.Second), Type: kind, OrderRef: "ref1", ReservedOrderID: 1001, ClientID: 15, clientIDPresent: true,
+	event := func(i int, kind, status string) orderbook.OrderJournalEvent {
+		return orderbook.OrderJournalEvent{Version: 1, At: base.Add(time.Duration(i) * time.Second), Type: kind, OrderRef: "ref1", ReservedOrderID: 1001, ClientID: 15, ClientIDPresent: true,
 			Account: "U1234567", Endpoint: "127.0.0.1:4001", Mode: "live", Symbol: "SYNA", SecType: "STK", ConID: 900001, Exchange: "SMART", Currency: "USD",
 			Action: "SELL", OrderType: "TRAIL", TIF: "GTC", Quantity: 10, Remaining: 10, Status: status, PermID: 70001,
 			Trail: &rpc.OrderTrailSpec{InitialStopPrice: 90}, ActionKind: corestore.ActionPlace}
 	}
-	events := []orderJournalEvent{event(0, orderJournalEventSendAttempted, "")}
+	events := []orderbook.OrderJournalEvent{event(0, orderbook.OrderJournalEventSendAttempted, "")}
 	for i := range repeats {
-		events = append(events, event(2*i+1, orderJournalEventBrokerAcknowledged, "Submitted"), event(2*i+2, orderJournalEventStatusUpdated, "Submitted"))
+		events = append(events, event(2*i+1, orderbook.OrderJournalEventBrokerAcknowledged, "Submitted"), event(2*i+2, orderbook.OrderJournalEventStatusUpdated, "Submitted"))
 	}
 	return events
 }
@@ -63,7 +64,7 @@ func TestWholeJournalReadsDecodeOnlyWhatIsNew(t *testing.T) {
 	if err := journal.AppendAll(events); err != nil {
 		t.Fatal(err)
 	}
-	read := func(want int) []orderJournalEvent {
+	read := func(want int) []orderbook.OrderJournalEvent {
 		t.Helper()
 		got, err := journal.LoadEvents(0)
 		if err != nil || len(got) != want {
@@ -156,9 +157,9 @@ func okError(ok bool) error {
 func TestOrderChecksDoNotReadAnInferredExpiry(t *testing.T) {
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
 	placed := srv.orderNow().AddDate(0, 0, -7)
-	ev := orderJournalEvent{At: placed, Version: 1, Type: orderJournalEventBrokerAcknowledged, OrderRef: "old-day", ReservedOrderID: 77, ClientID: 31, Account: "DU1234567",
+	ev := orderbook.OrderJournalEvent{At: placed, Version: 1, Type: orderbook.OrderJournalEventBrokerAcknowledged, OrderRef: "old-day", ReservedOrderID: 77, ClientID: 31, Account: "DU1234567",
 		Endpoint: "127.0.0.1:4002", Mode: "paper", Symbol: "SYNA", SecType: "STK", ConID: 900001, Exchange: "SMART", Currency: "USD", Action: "SELL", OrderType: "LMT", TIF: "DAY", Quantity: 10,
-		Remaining: 10, LimitPrice: 50, Status: "Submitted", SendState: orderSendStateBrokerAcknowledged}
+		Remaining: 10, LimitPrice: 50, Status: "Submitted", SendState: orderbook.OrderSendStateBrokerAcknowledged}
 	if err := srv.orders.orderJournal.Append(ev); err != nil {
 		t.Fatal(err)
 	}
@@ -167,8 +168,8 @@ func TestOrderChecksDoNotReadAnInferredExpiry(t *testing.T) {
 		t.Fatalf("display of a week-old DAY order: %+v, %v; want it inferred closed", shown, err)
 	}
 	journal, err := srv.readOrderJournal()
-	if err != nil || len(journal.views) != 1 || !journal.views[0].Open || len(journal.rows) != 1 {
-		t.Fatalf("order checks read %+v, %v; want the order still open", journal.views, err)
+	if err != nil || len(journal.Views) != 1 || !journal.Views[0].Open || len(journal.Rows) != 1 {
+		t.Fatalf("order checks read %+v, %v; want the order still open", journal.Views, err)
 	}
 	inventory, ok := srv.journalOrderViewsForInventory()
 	if !ok || len(inventory.views) != 1 || !inventory.views[0].Open {

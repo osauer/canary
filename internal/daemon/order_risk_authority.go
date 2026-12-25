@@ -13,6 +13,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -774,7 +775,7 @@ func validateStrategyReductionDraft(draft rpc.OrderDraft, position rpc.OrderPosi
 		return fmt.Errorf("strategy order does not reduce the current group")
 	}
 	for _, leg := range group.Legs {
-		wantQuantity := absOrderRatio(leg.Ratio) * group.Units
+		wantQuantity := orderbook.AbsOrderRatio(leg.Ratio) * group.Units
 		if wantQuantity <= 0 || leg.Quantity != wantQuantity || (leg.Quantity > maxOptionContracts && !capExempt) || !strings.EqualFold(leg.Contract.SecType, "OPT") {
 			return fmt.Errorf("strategy leg %d violates the proportional option quantity limit", leg.Contract.ConID)
 		}
@@ -865,7 +866,7 @@ func (s *Server) ensureNoOtherOpenStrategyOrder(status rpc.TradingStatus, strate
 	}
 	strategyByRef := make(map[string]string)
 	strategyByOrderID := make(map[int]string)
-	for event := range journal.rows.all() {
+	for event := range journal.Rows.All() {
 		if event.StrategyGroup == nil || event.StrategyGroup.StrategyID == "" {
 			continue
 		}
@@ -876,7 +877,7 @@ func (s *Server) ensureNoOtherOpenStrategyOrder(status rpc.TradingStatus, strate
 			strategyByOrderID[event.ReservedOrderID] = event.StrategyGroup.StrategyID
 		}
 	}
-	for _, view := range journal.views {
+	for _, view := range journal.Views {
 		if !view.Open || !strings.EqualFold(strings.TrimSpace(view.Account), strings.TrimSpace(status.Account)) || !strings.EqualFold(strings.TrimSpace(view.Mode), strings.TrimSpace(status.Mode)) {
 			continue
 		}

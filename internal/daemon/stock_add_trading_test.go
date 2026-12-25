@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -57,7 +58,7 @@ func TestStockAddTradingRechecksBeforeSendingAndNeverResizes(t *testing.T) {
 				}
 				found := false
 				for _, ev := range events {
-					if ev.Type == orderJournalEventSendAttempted && ev.Add != nil && ev.Add.Plan.Quantity == 3 {
+					if ev.Type == orderbook.OrderJournalEventSendAttempted && ev.Add != nil && ev.Add.Plan.Quantity == 3 {
 						found = true
 					}
 				}

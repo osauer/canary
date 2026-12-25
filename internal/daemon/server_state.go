@@ -13,6 +13,7 @@ import (
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -249,7 +250,7 @@ type regimeRuntime struct {
 type rulesRuntime struct {
 
 	// rulesJournalMu serializes the legacy file-backed rule-transition seam;
-	// daemon.db writes bypass it and commit transactionally in coreStore.
+	// daemon.db writes bypass it and commit transactionally in CoreStore.
 	rulesJournalMu sync.Mutex
 	// lastRules memoizes the most recent rulebook evaluation for advisory
 	// preview causes (rulesPreviewTTL) and the transitions journal.
@@ -442,8 +443,8 @@ type orderRuntime struct {
 	// orderJournal is the durable audit log for order intents and broker
 	// lifecycle events. It is installed before order writes exist so status
 	// and later handlers share one state primitive.
-	orderJournal *orderJournalStore
-	orderReads   orderReadCache
+	orderJournal *orderbook.OrderJournalStore
+	orderReads   orderbook.OrderReadCache
 	// strategyLineage is a read-through cache of durable submitted group
 	// drafts. Position polling uses it to detect broken leg ratios without
 	// rereading the complete order journal on every refresh.
@@ -674,7 +675,7 @@ type earningsRuntime struct {
 }
 
 type storageRuntime struct {
-	// coreStore is the daemon's sole live persistence authority. New resolves
+	// CoreStore is the daemon's sole live persistence authority. New resolves
 	// its path but never opens it: only the Start winner may touch daemon.db,
 	// after both the socket-specific instance lock and state-root persistence
 	// lock have been acquired.

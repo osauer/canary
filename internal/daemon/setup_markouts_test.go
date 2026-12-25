@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -25,9 +26,9 @@ func markoutET(t *testing.T, value string) time.Time {
 	return at
 }
 
-func markoutFill(at time.Time, orderRef, execID string) orderJournalEvent {
-	return orderJournalEvent{
-		Version: 1, At: at, Type: orderJournalEventStatusUpdated, Status: "Execution",
+func markoutFill(at time.Time, orderRef, execID string) orderbook.OrderJournalEvent {
+	return orderbook.OrderJournalEvent{
+		Version: 1, At: at, Type: orderbook.OrderJournalEventStatusUpdated, Status: "Execution",
 		OrderRef: orderRef, PreviewTokenID: "tok-" + orderRef, ReservedOrderID: 41, ClientID: 15, PermID: 7001,
 		Account: "DU1234567", Endpoint: "127.0.0.1:4002", Mode: "paper",
 		Symbol: "SYNX", SecType: "STK", ConID: 9001, Exchange: "SMART", Currency: "USD",
@@ -127,13 +128,13 @@ func TestSetupMarkoutAcceptsOnlyCanaryPreviewPathFills(t *testing.T) {
 	if !setupMarkoutEligibleFill(base) {
 		t.Fatal("preview-path stock execution was not eligible")
 	}
-	for name, mutate := range map[string]func(*orderJournalEvent){
-		"manual order":     func(ev *orderJournalEvent) { ev.PreviewTokenID = "" },
-		"bypass preview":   func(ev *orderJournalEvent) { ev.BypassPreview = true },
-		"order status":     func(ev *orderJournalEvent) { ev.ExecID = "" },
-		"no order ref":     func(ev *orderJournalEvent) { ev.OrderRef = "" },
-		"bond":             func(ev *orderJournalEvent) { ev.SecType = "BOND" },
-		"broker ack event": func(ev *orderJournalEvent) { ev.Type = orderJournalEventBrokerAcknowledged },
+	for name, mutate := range map[string]func(*orderbook.OrderJournalEvent){
+		"manual order":     func(ev *orderbook.OrderJournalEvent) { ev.PreviewTokenID = "" },
+		"bypass preview":   func(ev *orderbook.OrderJournalEvent) { ev.BypassPreview = true },
+		"order status":     func(ev *orderbook.OrderJournalEvent) { ev.ExecID = "" },
+		"no order ref":     func(ev *orderbook.OrderJournalEvent) { ev.OrderRef = "" },
+		"bond":             func(ev *orderbook.OrderJournalEvent) { ev.SecType = "BOND" },
+		"broker ack event": func(ev *orderbook.OrderJournalEvent) { ev.Type = orderbook.OrderJournalEventBrokerAcknowledged },
 	} {
 		ev := base
 		mutate(&ev)
@@ -142,13 +143,13 @@ func TestSetupMarkoutAcceptsOnlyCanaryPreviewPathFills(t *testing.T) {
 		}
 	}
 	for name, tc := range map[string]struct {
-		mutate func(*orderJournalEvent)
+		mutate func(*orderbook.OrderJournalEvent)
 		reason string
 	}{
-		"quantity": {func(ev *orderJournalEvent) { ev.ExecShares = 0 }, "fill_quantity_unknown"},
-		"price":    {func(ev *orderJournalEvent) { ev.LastFillPrice = 0 }, "fill_price_unknown"},
-		"side":     {func(ev *orderJournalEvent) { ev.ExecSide, ev.Action = "", "" }, "fill_side_unknown"},
-		"identity": {func(ev *orderJournalEvent) { ev.ConID = 0 }, "contract_identity_unknown"},
+		"quantity": {func(ev *orderbook.OrderJournalEvent) { ev.ExecShares = 0 }, "fill_quantity_unknown"},
+		"price":    {func(ev *orderbook.OrderJournalEvent) { ev.LastFillPrice = 0 }, "fill_price_unknown"},
+		"side":     {func(ev *orderbook.OrderJournalEvent) { ev.ExecSide, ev.Action = "", "" }, "fill_side_unknown"},
+		"identity": {func(ev *orderbook.OrderJournalEvent) { ev.ConID = 0 }, "contract_identity_unknown"},
 	} {
 		ev := base
 		tc.mutate(&ev)
@@ -188,7 +189,7 @@ func TestSetupMarkoutFillTimePrefersZonedBrokerTime(t *testing.T) {
 
 func TestOrderLifecycleExecutionKeepsItsOwnQuantityAndSide(t *testing.T) {
 	t.Parallel()
-	ev, ok := orderJournalEventFromLifecycle(ibkrlib.OrderLifecycleEvent{
+	ev, ok := orderbook.OrderJournalEventFromLifecycle(ibkrlib.OrderLifecycleEvent{
 		Type: ibkrlib.OrderLifecycleEventExecDetails, OrderID: 41, OrderRef: "ref-1", ExecID: "exec-1",
 		Shares: 40, CumQty: 100, Price: 10.5, ExecutionSide: "BOT", ExecTime: "20261001-14:00:00",
 	}, markoutET(t, "2026-10-01 10:00"))

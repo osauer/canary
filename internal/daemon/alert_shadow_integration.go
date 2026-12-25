@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
@@ -266,7 +267,7 @@ func alertShadowAutomaticNoticed(input alertshadow.ProtectionInput, snapshot rpc
 // it was either committed or failed terminally. False means the broker,
 // portfolio, or journal evidence advanced between read and commit and the
 // observation was dropped — a rebuild against the new evidence may land.
-func (s *Server) observeProtectionAlertShadowStable(ctx context.Context, binding daemonBrokerEvidenceBinding, orderJournal *orderJournalStore, orderHead int64, input alertshadow.ProtectionInput) bool {
+func (s *Server) observeProtectionAlertShadowStable(ctx context.Context, binding daemonBrokerEvidenceBinding, orderJournal *orderbook.OrderJournalStore, orderHead int64, input alertshadow.ProtectionInput) bool {
 	if s == nil || s.alerts.alertShadow == nil {
 		return true
 	}

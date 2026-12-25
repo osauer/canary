@@ -16,6 +16,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/discover"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -35,7 +36,7 @@ func TestDaemonStartsOnAnUnreadableConfigPartAndReportsIt(t *testing.T) {
 		Logger: NewLogger(&bytes.Buffer{}, "error"), StateDatabasePath: filepath.Join(dir, "daemon.db"),
 		ConfigIssues: []config.Issue{{Key: "flex.enabled", Problem: "cannot be read; Canary's default is in force"}},
 	})
-	srv.orders.orderJournal = newOrderJournalStore(filepath.Join(dir, "order-journal.jsonl"))
+	srv.orders.orderJournal = orderbook.NewOrderJournalStore(filepath.Join(dir, "order-journal.jsonl"))
 	serving := make(chan struct{}, 1)
 	srv.testSeams.initialAcceptLoopStartedForTest = func() { serving <- struct{}{} }
 	srv.gateway.attempterFactory = func(_ discover.Endpoint) connectAttempter { return &fakeAttempter{blockUntilCtxDone: true} }

@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -39,7 +40,7 @@ func (s *Server) protectiveStopGuardWrite(ctx context.Context, step protectiveSt
 		return errors.New("the step no longer applies to current evidence")
 	}
 	view := step.View
-	s.brokerWrites.protectiveStopGuardGrant.Store(&protectiveStopGuardWriteGrant{Kind: step.Kind, OrderRef: view.OrderRef, ReservedOrderID: view.ReservedOrderID, Quantity: step.Target, Trail: cloneTrailSpec(view.Trail), Filled: view.Filled, Position: step.Position, Remaining: step.Remaining})
+	s.brokerWrites.protectiveStopGuardGrant.Store(&protectiveStopGuardWriteGrant{Kind: step.Kind, OrderRef: view.OrderRef, ReservedOrderID: view.ReservedOrderID, Quantity: step.Target, Trail: orderbook.CloneTrailSpec(view.Trail), Filled: view.Filled, Position: step.Position, Remaining: step.Remaining})
 	defer s.brokerWrites.protectiveStopGuardGrant.Store(nil)
 	switch step.Kind {
 	case protectiveStopGuardCancel:
@@ -75,7 +76,7 @@ func protectiveStopGuardShrinkParams(view rpc.OrderView, target int) rpc.OrderPr
 		},
 		Quantity:      target,
 		OrderType:     view.OrderType,
-		Trail:         cloneTrailSpec(view.Trail),
+		Trail:         orderbook.CloneTrailSpec(view.Trail),
 		TriggerMethod: view.TriggerMethod,
 		Strategy:      rpc.OrderStrategyBrokerTrail,
 		TIF:           view.TIF,

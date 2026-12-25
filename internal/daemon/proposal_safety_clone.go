@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -22,7 +23,7 @@ func proposalOrderPreviewParams(prop rpc.TradeProposal, qty, timeoutMs int) rpc.
 	if orderType == rpc.OrderTypeTRAIL || orderType == rpc.OrderTypeTRAILLIMIT {
 		strategy = rpc.OrderStrategyBrokerTrail
 	}
-	trail := cloneTrailSpec(prop.Trail)
+	trail := orderbook.CloneTrailSpec(prop.Trail)
 	params := rpc.OrderPreviewParams{Action: prop.Action, Contract: prop.Contract, Quantity: qty, OrderType: orderType, Trail: trail, TriggerMethod: proposalTriggerMethod(prop), Strategy: strategy, TIF: proposalTIF(prop), OutsideRTH: prop.OutsideRTH, TimeoutMs: timeoutMs, Source: proposalOrderSource,
 		Bond: cashSweepOrderTerms(prop), FX: currencyLevelingOrderTerms(prop)}
 	if prop.Bucket == rpc.TradeProposalBucketStrategyRebalance && prop.Core != nil {
@@ -363,17 +364,6 @@ func isTrailOrderType(orderType string) bool {
 	default:
 		return false
 	}
-}
-
-func cloneTrailSpec(in *rpc.OrderTrailSpec) *rpc.OrderTrailSpec {
-	if in == nil {
-		return nil
-	}
-	out := *in
-	out.TrailingPercent = cloneFloat64Ptr(in.TrailingPercent)
-	out.TrailingAmount = cloneFloat64Ptr(in.TrailingAmount)
-	out.LimitOffset = cloneFloat64Ptr(in.LimitOffset)
-	return &out
 }
 
 func cloneTrailSizing(in *rpc.TradeProposalTrailSizing) *rpc.TradeProposalTrailSizing {

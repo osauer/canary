@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -20,7 +21,7 @@ func ocaTestStopView(ref string, orderID int, qty float64, group string, updated
 	v := rpc.OrderView{OrderRef: ref, PreviewTokenID: "tok-" + ref, ReservedOrderID: orderID, ClientID: 31, Account: "DU1234567",
 		Endpoint: "127.0.0.1:4002", Mode: "paper", Symbol: "SYW", SecType: "STK", ConID: 910001, Currency: "USD", Action: rpc.OrderActionSell,
 		OrderType: rpc.OrderTypeTRAIL, TIF: rpc.OrderTIFGTC, Quantity: qty, Remaining: qty, Status: "Submitted",
-		LifecycleStatus: rpc.OrderLifecycleSubmitted, SendState: orderSendStateBrokerAcknowledged, UpdatedAt: updated, Open: true, OCAGroup: group}
+		LifecycleStatus: rpc.OrderLifecycleSubmitted, SendState: orderbook.OrderSendStateBrokerAcknowledged, UpdatedAt: updated, Open: true, OCAGroup: group}
 	if group != "" {
 		v.OCAType = ibkrlib.OcaTypeReduceWithBlock
 	}
@@ -122,22 +123,22 @@ func TestPlanProtectiveOCA(t *testing.T) {
 func TestOCAMembershipSurvivesJournalReplay(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 10, 12, 15, 40, 0, 0, time.UTC)
-	base := orderJournalEvent{OrderRef: "ord-close", PreviewTokenID: "tok-close", ReservedOrderID: 1003, ClientID: 31,
+	base := orderbook.OrderJournalEvent{OrderRef: "ord-close", PreviewTokenID: "tok-close", ReservedOrderID: 1003, ClientID: 31,
 		Account: "DU1234567", Endpoint: "127.0.0.1:4002", Mode: "paper", Symbol: "SYW", SecType: "STK", ConID: 910001,
 		Currency: "USD", Action: rpc.OrderActionSell, OrderType: rpc.OrderTypeLMT, TIF: rpc.OrderTIFDay, Quantity: 70, LimitPrice: 100}
 	sent := base
-	sent.At, sent.Type, sent.SendState = now, orderJournalEventSendAttempted, orderSendStateSendAttempted
+	sent.At, sent.Type, sent.SendState = now, orderbook.OrderJournalEventSendAttempted, orderbook.OrderSendStateSendAttempted
 	sent.OCAGroup, sent.OCAType = "canary-oca-ord-prot", ibkrlib.OcaTypeReduceWithBlock
 	legacyAck := base
-	legacyAck.At, legacyAck.Type, legacyAck.SendState, legacyAck.Status = now.Add(time.Second), orderJournalEventBrokerAcknowledged, orderSendStateBrokerAcknowledged, "Submitted"
+	legacyAck.At, legacyAck.Type, legacyAck.SendState, legacyAck.Status = now.Add(time.Second), orderbook.OrderJournalEventBrokerAcknowledged, orderbook.OrderSendStateBrokerAcknowledged, "Submitted"
 	status := base
-	status.At, status.Type, status.Status, status.Remaining = now.Add(2*time.Second), orderJournalEventStatusUpdated, "Submitted", 70
-	views := everyReadOf(t, []orderJournalEvent{sent, legacyAck, status})
+	status.At, status.Type, status.Status, status.Remaining = now.Add(2*time.Second), orderbook.OrderJournalEventStatusUpdated, "Submitted", 70
+	views := everyReadOf(t, []orderbook.OrderJournalEvent{sent, legacyAck, status})
 	if len(views) != 1 || views[0].OCAGroup != "canary-oca-ord-prot" || views[0].OCAType != ibkrlib.OcaTypeReduceWithBlock || !views[0].Open {
 		t.Fatalf("views = %+v, want one open row still in canary-oca-ord-prot with type 2", views)
 	}
 
-	echo, ok := orderJournalEventFromLifecycle(ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, OrderID: 1003, ClientID: 31,
+	echo, ok := orderbook.OrderJournalEventFromLifecycle(ibkrlib.OrderLifecycleEvent{Type: ibkrlib.OrderLifecycleEventOpenOrder, OrderID: 1003, ClientID: 31,
 		ClientIDPresent: true, Symbol: "SYW", SecType: "STK", ConID: 910001, Currency: "USD", Action: rpc.OrderActionSell, OrderType: rpc.OrderTypeLMT,
 		TotalQuantity: 70, LimitPrice: 100, TIF: rpc.OrderTIFDay, Status: "Submitted", OcaGroup: "canary-oca-ord-prot", OcaType: 2}, now)
 	if !ok || echo.OCAGroup != "canary-oca-ord-prot" || echo.OCAType != 2 {

@@ -14,6 +14,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/register"
@@ -81,7 +82,7 @@ func (s *Server) strategyOwnFills(ctx context.Context, id string, conID int) str
 	if len(refs) == 0 {
 		return out
 	}
-	store, err := s.orders.orderJournal.coreStore()
+	store, err := s.orders.orderJournal.CoreStore()
 	if err != nil {
 		return strategyFills{ByRef: map[string]float64{}, Unread: true}
 	}
@@ -93,7 +94,7 @@ func (s *Server) strategyOwnFills(ctx context.Context, id string, conID int) str
 		seen := map[string]bool{}
 		side, execShares, execCash, statusFilled, avg := 0.0, 0.0, 0.0, 0.0, 0.0
 		for _, record := range records {
-			ev, err := decodeCoreOrderEvent(record)
+			ev, err := orderbook.DecodeCoreOrderEvent(record)
 			if err != nil {
 				continue
 			}
@@ -103,7 +104,7 @@ func (s *Server) strategyOwnFills(ctx context.Context, id string, conID int) str
 			case rpc.OrderActionSell:
 				side = -1
 			}
-			if ev.Type != orderJournalEventStatusUpdated {
+			if ev.Type != orderbook.OrderJournalEventStatusUpdated {
 				continue
 			}
 			if ev.Filled > statusFilled {

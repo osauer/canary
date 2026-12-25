@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -43,13 +44,13 @@ func TestMandateStopsRequireEffectiveProtection(t *testing.T) {
 			}
 			if tc.child {
 				order.ParentID = new(100)
-				parent := orderJournalEvent{At: mandateTestNow, Type: orderJournalEventBrokerAcknowledged, OrderRef: "entry", PreviewTokenID: "pair", ReservedOrderID: 100, ClientID: 41, Account: scope.Account, Endpoint: "localhost:7497", Mode: scope.Mode, ConID: row.ConID, Symbol: row.Symbol, SecType: "STK", Currency: "EUR", Action: "BUY", OrderType: "LMT", Quantity: 100, Remaining: 100, Status: "Submitted", AttachedStop: &rpc.AttachedStockStop{Price: 90}}
+				parent := orderbook.OrderJournalEvent{At: mandateTestNow, Type: orderbook.OrderJournalEventBrokerAcknowledged, OrderRef: "entry", PreviewTokenID: "pair", ReservedOrderID: 100, ClientID: 41, Account: scope.Account, Endpoint: "localhost:7497", Mode: scope.Mode, ConID: row.ConID, Symbol: row.Symbol, SecType: "STK", Currency: "EUR", Action: "BUY", OrderType: "LMT", Quantity: 100, Remaining: 100, Status: "Submitted", AttachedStop: &rpc.AttachedStockStop{Price: 90}}
 				child := parent
 				child.OrderRef, child.ReservedOrderID, child.Action, child.OrderType, child.Status = "child", 101, "SELL", "STP", "PreSubmitted"
 				child.AttachedStop = nil
 				child.EntryLink = &rpc.StockEntryLink{PairRef: "entry", ParentRef: "entry", ParentID: 100, EntryQuantity: 100}
 				child.BrokerParentID, child.FixedStopPrice, child.TIF, child.TriggerMethod = new(100), 90, "GTC", 2
-				events := []orderJournalEvent{parent, child}
+				events := []orderbook.OrderJournalEvent{parent, child}
 				if tc.parentFilled {
 					parent.Filled, parent.Remaining, parent.Status = 100, 0, "Filled"
 					events = append(events, parent)

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -67,7 +68,7 @@ func sentOrigins(t *testing.T, rig *automaticTestRig, tokenID string) []string {
 	t.Helper()
 	var out []string
 	for _, ev := range journalEventsForToken(t, rig.server, tokenID) {
-		if ev.Type == orderJournalEventSendAttempted {
+		if ev.Type == orderbook.OrderJournalEventSendAttempted {
 			out = append(out, ev.Origin)
 		}
 	}
@@ -533,17 +534,17 @@ func TestQueuedFollowsTheOrderToItsFill(t *testing.T) {
 			rig.now = queueWindowOpen
 			rig.queueCycle()
 			rec := rig.queued(id)
-			var attempt orderJournalEvent
+			var attempt orderbook.OrderJournalEvent
 			for _, ev := range journalEventsForToken(t, rig.server, rec.PreviewTokenID) {
-				if ev.Type == orderJournalEventSendAttempted {
+				if ev.Type == orderbook.OrderJournalEventSendAttempted {
 					attempt = ev
 				}
 			}
 			status := attempt
-			status.At, status.Type, status.PermID, status.Status = rig.now.Add(time.Minute), orderJournalEventStatusUpdated, 9001, tc.status
+			status.At, status.Type, status.PermID, status.Status = rig.now.Add(time.Minute), orderbook.OrderJournalEventStatusUpdated, 9001, tc.status
 			status.Filled, status.Remaining, status.AvgFillPrice = tc.filled, 10-tc.filled, 24.95
 			status.AttemptID, status.ActionKind = "", ""
-			if err := rig.server.orders.orderJournal.AppendAll([]orderJournalEvent{status}); err != nil {
+			if err := rig.server.orders.orderJournal.AppendAll([]orderbook.OrderJournalEvent{status}); err != nil {
 				t.Fatal(err)
 			}
 			rig.advance(2 * time.Minute)

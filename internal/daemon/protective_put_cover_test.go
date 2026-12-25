@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
@@ -121,7 +122,7 @@ func TestProtectivePutCoverCommitments(t *testing.T) {
 				prior := draft
 				prior.Contract.ConID, prior.Contract.Strike, prior.LimitPrice = 9011, 70, 2
 				prior.OrderRef = "authenticated-order"
-				event := orderJournalEventForDraft(prior, orderJournalEventBrokerAcknowledged, s.currentTradingStatus(), "checked-token", 2001, s.orderNow())
+				event := orderJournalEventForDraft(prior, orderbook.OrderJournalEventBrokerAcknowledged, s.currentTradingStatus(), "checked-token", 2001, s.orderNow())
 				event.Remaining, event.Status = 1, "Submitted"
 				order.ClientID = event.ClientID
 				if err := s.orders.orderJournal.Append(event); err != nil {
@@ -166,8 +167,8 @@ func TestProtectivePutRechecksCoverAtWire(t *testing.T) {
 	s.testSeams.orderWriteBeforeBrokerSend = func() {
 		other := preview.Draft
 		other.OrderRef = "other-cover"
-		event := orderJournalEventForDraft(other, orderJournalEventSendAttempted, s.currentTradingStatus(), "other-token", 1002, s.orderNow())
-		event.SendState = orderSendStateUncertainSend
+		event := orderJournalEventForDraft(other, orderbook.OrderJournalEventSendAttempted, s.currentTradingStatus(), "other-token", 1002, s.orderNow())
+		event.SendState = orderbook.OrderSendStateUncertainSend
 		if err := s.orders.orderJournal.Append(event); err != nil {
 			t.Fatal(err)
 		}
@@ -194,7 +195,7 @@ func TestProtectivePutRequiresReflectedFills(t *testing.T) {
 				draft.Action, draft.Quantity = "SELL", 100
 				draft.Contract = rpc.ContractParams{ConID: 9002, Symbol: "SYNB", SecType: "STK", Currency: "EUR"}
 			}
-			event := orderJournalEventForDraft(draft, orderJournalEventStatusUpdated, s.currentTradingStatus(), "fill-token", 1002, s.orderNow())
+			event := orderJournalEventForDraft(draft, orderbook.OrderJournalEventStatusUpdated, s.currentTradingStatus(), "fill-token", 1002, s.orderNow())
 			event.Status, event.Filled = "Filled", float64(draft.Quantity)
 			if name == "broker combination ahead of journal" {
 				event.SecType, event.ConID, event.Status, event.Filled, event.Quantity, event.Remaining = "BAG", 0, "Submitted", 0, 2, 2
@@ -240,8 +241,8 @@ func TestProtectivePutKeepsOnlyUnreservedCoverOpenUnderBrake(t *testing.T) {
 	}
 	other := preview.Draft
 	other.OrderRef = "already-protected"
-	event := orderJournalEventForDraft(other, orderJournalEventSendAttempted, s.currentTradingStatus(), "other-token", 1002, s.orderNow())
-	event.SendState = orderSendStateUncertainSend
+	event := orderJournalEventForDraft(other, orderbook.OrderJournalEventSendAttempted, s.currentTradingStatus(), "other-token", 1002, s.orderNow())
+	event.SendState = orderbook.OrderSendStateUncertainSend
 	if err := s.orders.orderJournal.Append(event); err != nil {
 		t.Fatal(err)
 	}
@@ -271,8 +272,8 @@ func TestProtectivePutModificationExcludesOnlyItsOwnReservation(t *testing.T) {
 	s, p := protectivePutTestServer(t)
 	p.Contract.Exchange = "SMART"
 	draft := rpc.OrderDraft{Contract: p.Contract, OrderRef: "held-protection", Action: "BUY", Quantity: 1, OrderType: "LMT", LimitPrice: 4, TIF: "DAY", OpenClose: "O"}
-	event := orderJournalEventForDraft(draft, orderJournalEventBrokerAcknowledged, s.currentTradingStatus(), "original-token", 1002, s.orderNow().Add(-time.Minute))
-	event.Remaining, event.Status, event.SendState = 1, "Submitted", orderSendStateBrokerAcknowledged
+	event := orderJournalEventForDraft(draft, orderbook.OrderJournalEventBrokerAcknowledged, s.currentTradingStatus(), "original-token", 1002, s.orderNow().Add(-time.Minute))
+	event.Remaining, event.Status, event.SendState = 1, "Submitted", orderbook.OrderSendStateBrokerAcknowledged
 	if err := s.orders.orderJournal.Append(event); err != nil {
 		t.Fatal(err)
 	}

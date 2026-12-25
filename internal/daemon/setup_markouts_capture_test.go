@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -110,7 +111,7 @@ func TestSetupMarkoutCaptureReadsOnlyInsideTheWindowAndResolvesEachFill(t *testi
 	call.SecType, call.ConID, call.Expiry, call.Strike, call.Right, call.Multiplier = "OPT", 9101, "20261120", 25, "C", 100
 	other := markoutFill(fillAt, "ref-4", "exec-4")
 	other.ConID = 9002
-	for _, ev := range []orderJournalEvent{stock, add, call, other} {
+	for _, ev := range []orderbook.OrderJournalEvent{stock, add, call, other} {
 		ev.At = clock.at
 		s.scheduleSetupMarkoutFill(t.Context(), ev)
 	}

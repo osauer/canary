@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -359,7 +360,7 @@ func (s *Server) observeOrderIntegrityAlertShadowHeartbeatWithReadContext(ctx co
 			orders = append(orders, view)
 		}
 	}
-	sortOrderViews(orders)
+	orderbook.SortOrderViews(orders)
 	evaluation.Orders = orders
 	if s.orders.orderLifecyclePersistenceUncertain.Load() {
 		evaluation.Status = alertshadow.OrderIntegrityHealthUnavailable
@@ -377,7 +378,7 @@ type alertEvidenceArmState struct {
 // the transition log; fallback labels the unclassified case per call site.
 func orderViewReadArm(err error, fallback string) string {
 	switch {
-	case errors.Is(err, errOrderJournalHeadUnstable):
+	case errors.Is(err, orderbook.ErrOrderJournalHeadUnstable):
 		return "order_journal_head_unstable"
 	case errors.Is(err, context.DeadlineExceeded):
 		return "order_view_read_deadline"
@@ -393,7 +394,7 @@ func orderViewReadArm(err error, fallback string) string {
 // reload, or the read budget expiring under machine load. Anything else is
 // treated as real and observed immediately.
 func orderViewReadTransient(err error) bool {
-	return errors.Is(err, errOrderJournalHeadUnstable) ||
+	return errors.Is(err, orderbook.ErrOrderJournalHeadUnstable) ||
 		errors.Is(err, context.DeadlineExceeded) ||
 		errors.Is(err, context.Canceled)
 }
@@ -718,23 +719,23 @@ func protectionOrderViewFromSnapshot(view rpc.OrderView, order ibkrlib.OrderLife
 		out.Quantity = order.TotalQuantity
 	}
 	if order.Deactivated != nil {
-		out.Deactivated = cloneBoolPtr(order.Deactivated)
+		out.Deactivated = orderbook.CloneBoolPtr(order.Deactivated)
 	}
 	if order.Status != "" {
 		out.Status = order.Status
 	}
 	if order.Status != "" || order.Deactivated != nil {
-		out.LifecycleStatus = mapBrokerOrderLifecycleWithDeactivation(out.Status, order.Filled, order.Remaining, out.Deactivated)
+		out.LifecycleStatus = orderbook.MapBrokerOrderLifecycleWithDeactivation(out.Status, order.Filled, order.Remaining, out.Deactivated)
 	}
 	out.Filled = order.Filled
 	if order.Remaining > 0 {
 		out.Remaining = order.Remaining
 	}
-	out.SendState = orderSendStateBrokerAcknowledged
-	out.Open = !orderLifecycleStatusIsTerminal(out.LifecycleStatus)
+	out.SendState = orderbook.OrderSendStateBrokerAcknowledged
+	out.Open = !orderbook.OrderLifecycleStatusIsTerminal(out.LifecycleStatus)
 	out.BrokerTruthAsOf = asOf.UTC()
 	out.UpdatedAt = asOf.UTC()
-	if trail := trailSpecFromLifecycle(order); trail != nil {
+	if trail := orderbook.TrailSpecFromLifecycle(order); trail != nil {
 		out.Trail = trail
 	}
 	if view.EntryLink != nil {
@@ -746,7 +747,7 @@ func protectionOrderViewFromSnapshot(view rpc.OrderView, order ibkrlib.OrderLife
 		} else if order.WhyHeld != "" || (order.Deactivated != nil && *order.Deactivated) || (order.Status != "Submitted" && order.Status != "PreSubmitted") {
 			out.EntryState = "activation_pending"
 		}
-		out.ModifyEligible = orderViewModifyEligible(out)
+		out.ModifyEligible = orderbook.OrderViewModifyEligible(out)
 	}
 	return out
 }

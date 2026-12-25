@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/discover"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -260,7 +261,7 @@ func stagedOrderRecord(draft rpc.OrderDraft) rpc.StagedOrder {
 	o := rpc.StagedOrder{Action: draft.Action, Quantity: draft.Quantity, Symbol: c.Symbol, Currency: c.Currency, LimitPrice: draft.LimitPrice, TIF: draft.TIF, ConID: c.ConID}
 	if strings.EqualFold(c.SecType, "OPT") {
 		o.SecType, o.Expiry, o.Strike = "OPT", c.Expiry, c.Strike
-		o.Right, o.TradingClass, o.LocalSymbol, o.Multiplier = strings.ToUpper(c.Right), c.TradingClass, c.LocalSymbol, contractMultiplier(c)
+		o.Right, o.TradingClass, o.LocalSymbol, o.Multiplier = strings.ToUpper(c.Right), c.TradingClass, c.LocalSymbol, orderbook.ContractMultiplier(c)
 	}
 	return o
 }

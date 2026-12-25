@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -282,7 +283,7 @@ func TestReduceHedgePlanCountsACombinationsSellingLeg(t *testing.T) {
 	leg := func(conID int, ratio int, action string) rpc.StrategyOrderLeg {
 		return rpc.StrategyOrderLeg{Contract: rpc.ContractParams{ConID: conID, Symbol: "SPY", SecType: "OPT"}, Ratio: ratio, Action: action}
 	}
-	if err := s.orders.orderJournal.Append(orderJournalEvent{Type: orderJournalEventSendAttempted, At: s.orderNow(), OrderRef: "synthetic-combo", PreviewTokenID: "synthetic-combo-token", ReservedOrderID: 301,
+	if err := s.orders.orderJournal.Append(orderbook.OrderJournalEvent{Type: orderbook.OrderJournalEventSendAttempted, At: s.orderNow(), OrderRef: "synthetic-combo", PreviewTokenID: "synthetic-combo-token", ReservedOrderID: 301,
 		Account: scope.Account, Mode: scope.Mode, ClientID: 31, Endpoint: "127.0.0.1:4002", Symbol: "SPY", SecType: "BAG", Currency: "EUR", Action: rpc.OrderActionSell, OrderType: rpc.OrderTypeLMT, LimitPrice: 1,
 		Quantity: 35, Remaining: 35, Status: "Submitted", StrategyGroup: &rpc.StrategyOrderDraft{Legs: []rpc.StrategyOrderLeg{leg(9201, 2, rpc.OrderActionSell), leg(9299, 1, rpc.OrderActionBuy)}}}); err != nil {
 		t.Fatal(err)

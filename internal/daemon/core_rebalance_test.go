@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/core"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
@@ -323,7 +324,7 @@ func TestCoreWindowSkipsSessionsTheUSIsClosed(t *testing.T) {
 // never the owner's and never the generic rule sleeve.
 func TestScorecardSleeveResolverKeepsCoreFillsInTheCoreSleeve(t *testing.T) {
 	t.Parallel()
-	events := []orderJournalEvent{{ExecID: "e-core", OrderRef: "canary-core-1", Origin: rpc.OrderOriginPairedDevice}}
+	events := []orderbook.OrderJournalEvent{{ExecID: "e-core", OrderRef: "canary-core-1", Origin: rpc.OrderOriginPairedDevice}}
 	proposals := []proposalEvent{{Type: "submitted", OrderRef: "canary-core-1", Bucket: rpc.TradeProposalBucketCoreRebalance}}
 	got := scorecardSleeveResolver(events, proposals)(edgecore.PositionChange{ExecutionIDs: []string{"e-core"}})
 	if got.Name != rpc.ScorecardSleeveCore || got.Origin != "proposal:core_rebalance" || got.StrategyRef != core.RuleID {

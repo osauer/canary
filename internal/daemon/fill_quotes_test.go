@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/discover"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -48,9 +49,9 @@ func newFillQuoteTestServer(t *testing.T, dbPath string) (*Server, *corestore.St
 	return s, core
 }
 
-func fillQuoteTestJournalFill(execID string) orderJournalEvent {
-	return orderJournalEvent{
-		Version: 1, At: fillQuoteTestAt, Type: orderJournalEventStatusUpdated, Status: "Execution",
+func fillQuoteTestJournalFill(execID string) orderbook.OrderJournalEvent {
+	return orderbook.OrderJournalEvent{
+		Version: 1, At: fillQuoteTestAt, Type: orderbook.OrderJournalEventStatusUpdated, Status: "Execution",
 		OrderRef: "synthetic-ref", PreviewTokenID: "tok-1", Account: "DU1234567", Endpoint: "127.0.0.1:4002", Mode: "paper",
 		Symbol: "SYNX", SecType: "OPT", ConID: 900001, Exchange: "CBOE", Currency: "USD", LocalSymbol: "SYNX  261016C00100000",
 		Expiry: "20261016", Strike: 100, Right: "C", Multiplier: 100, Action: "BUY", Quantity: 2, Filled: 2,
@@ -78,7 +79,7 @@ func TestFillQuoteAtEventDescribesThePreviewQuoteAndItsGap(t *testing.T) {
 		t.Fatal("an empty quote must not produce a record")
 	}
 	journal := newTestOrderJournalStore(t, filepath.Join(t.TempDir(), "orders.jsonl"))
-	if err := journal.Append(orderJournalEvent{At: eventAt, Type: orderJournalEventPreviewed, Account: "DU1234567", Endpoint: "127.0.0.1:4002", Mode: "paper", Quote: got}); err != nil {
+	if err := journal.Append(orderbook.OrderJournalEvent{At: eventAt, Type: orderbook.OrderJournalEventPreviewed, Account: "DU1234567", Endpoint: "127.0.0.1:4002", Mode: "paper", Quote: got}); err != nil {
 		t.Fatal(err)
 	}
 	stored, err := journal.LoadEvents(0)
@@ -108,7 +109,7 @@ func TestFillQuoteCaptureRetainsTheQuoteOnceAndSurvivesRestart(t *testing.T) {
 	fill := fillQuoteTestJournalFill("0000e0d5.01")
 	s.offerFillQuoteCapture(fill)
 	s.offerFillQuoteCapture(fill)
-	s.offerFillQuoteCapture(orderJournalEvent{Type: orderJournalEventBrokerAcknowledged, ExecID: "ignored", ExecShares: 1})
+	s.offerFillQuoteCapture(orderbook.OrderJournalEvent{Type: orderbook.OrderJournalEventBrokerAcknowledged, ExecID: "ignored", ExecShares: 1})
 	s.captureQueuedFillQuotes(t.Context())
 	if reads != 1 {
 		t.Fatalf("quote reads = %d, want exactly one per execution", reads)

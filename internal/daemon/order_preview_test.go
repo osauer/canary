@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -23,6 +22,7 @@ import (
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/gammazero"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/discover"
@@ -209,14 +209,14 @@ func TestConfirmPreviewTokenForPlaceIsSingleUse(t *testing.T) {
 		t.Fatalf("confirmed payload missing token/draft: %+v", payload)
 	}
 	_, err = srv.confirmPreviewTokenForPlaceWithOrderID(token, 1001, "test broker transmit")
-	if !errors.Is(err, ErrTradingDisabled) || !errors.Is(err, errOrderPreviewTokenAlreadyUsed) {
+	if !errors.Is(err, ErrTradingDisabled) || !errors.Is(err, orderbook.ErrOrderPreviewTokenAlreadyUsed) {
 		t.Fatalf("confirmPreviewTokenForPlace second use err = %v, want token-used blocker", err)
 	}
 	events, err := srv.orders.orderJournal.LoadEvents(0)
 	if err != nil {
 		t.Fatalf("LoadEvents: %v", err)
 	}
-	if len(events) != 1 || events[0].Type != orderJournalEventTokenConfirmed || events[0].PreviewTokenID != payload.TokenID {
+	if len(events) != 1 || events[0].Type != orderbook.OrderJournalEventTokenConfirmed || events[0].PreviewTokenID != payload.TokenID {
 		t.Fatalf("journal events = %+v, want one token-confirmed event", events)
 	}
 }
@@ -286,7 +286,7 @@ func newOrderPreviewTestServerIn(t *testing.T, trading config.Trading, dir strin
 		t.Fatalf("newOrderTokenSigner: %v", err)
 	}
 	journal := newTestOrderJournalStore(t, filepath.Join(dir, "order-journal.jsonl"))
-	authority, err := journal.coreStore()
+	authority, err := journal.CoreStore()
 	if err != nil {
 		t.Fatalf("test order authority: %v", err)
 	}
@@ -415,20 +415,33 @@ func testOrderAuthorityPath(path string) string {
 	return filepath.Join(filepath.Dir(path), "authority", filepath.Base(path)+".db")
 }
 
-func newTestOrderJournalStore(t *testing.T, path string) *orderJournalStore {
+func newTestOrderJournalStore(t *testing.T, path string) *orderbook.OrderJournalStore {
 	t.Helper()
 	store := openTestCoreStore(t, testOrderAuthorityPath(path))
 	t.Cleanup(func() { _ = store.Close() })
-	journal := newOrderJournalStore(path)
+	journal := orderbook.NewOrderJournalStore(path)
 	if err := journal.UseCoreStore(store); err != nil {
 		t.Fatalf("attach test order authority: %v", err)
 	}
 	return journal
 }
 
+// everyReadOf is orderbook.BuildOrderViews(events), once every other way to read the
+// same journal has given the same orders.
+func everyReadOf(t *testing.T, events []orderbook.OrderJournalEvent) []rpc.OrderView {
+	t.Helper()
+	store := openTestCoreStore(t, filepath.Join(privateTestDir(t), "daemon.db"))
+	defer func() { _ = store.Close() }()
+	views, err := orderbook.EveryReadForTest(store, events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return views
+}
+
 // closeTestOrderJournal closes the database a journal reads.
-func closeTestOrderJournal(journal *orderJournalStore) error {
-	store, err := journal.coreStore()
+func closeTestOrderJournal(journal *orderbook.OrderJournalStore) error {
+	store, err := journal.CoreStore()
 	if err != nil {
 		return err
 	}
@@ -467,78 +480,6 @@ func TestInitializeFreshTradingAuthorityNeverReadsAdjacentLegacyFiles(t *testing
 	}
 	if err := initializeFreshTradingAuthority(t.Context(), authority); !errors.Is(err, corestore.ErrFreshAuthorityConflict) {
 		t.Fatalf("second initialization error = %v, want fresh-authority conflict", err)
-	}
-}
-
-func TestPreviewTokenRedemptionHasOneWinnerAndSurvivesRestart(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	dbPath := filepath.Join(t.TempDir(), "authority", "daemon.db")
-	authority, err := corestore.Open(ctx, corestore.Options{Path: dbPath})
-	if err != nil {
-		t.Fatalf("open authority: %v", err)
-	}
-	journal := newOrderJournalStore(filepath.Join(t.TempDir(), "legacy.jsonl"))
-	if err := journal.UseCoreStore(authority); err != nil {
-		t.Fatalf("attach authority: %v", err)
-	}
-	head, err := authority.AuthorityHead(ctx)
-	if err != nil {
-		t.Fatalf("authority head: %v", err)
-	}
-	const contenders = 24
-	results := make(chan error, contenders)
-	var wg sync.WaitGroup
-	for i := range contenders {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
-			results <- journal.StagePreTransmit("one-token", head.AuthorityEpoch, head.SignerGeneration, 1001, corestore.ActionPlace, corestore.OriginAgentCLI, []orderJournalEvent{{
-				At: time.Date(2026, 7, 20, 11, 0, 0, i, time.UTC), Type: orderJournalEventSendAttempted,
-				OrderRef: "one-winner", PreviewTokenID: "one-token", ReservedOrderID: 1001,
-				Endpoint: "127.0.0.1:4002", ClientID: 31, Account: "DU123", Mode: "paper",
-			}})
-		}(i)
-	}
-	wg.Wait()
-	close(results)
-	winners, consumed := 0, 0
-	for err := range results {
-		switch {
-		case err == nil:
-			winners++
-		case errors.Is(err, errOrderPreviewTokenAlreadyUsed):
-			consumed++
-		default:
-			t.Fatalf("unexpected contender error: %v", err)
-		}
-	}
-	if winners != 1 || consumed != contenders-1 {
-		t.Fatalf("winners=%d consumed=%d, want 1/%d", winners, consumed, contenders-1)
-	}
-	if err := authority.Close(); err != nil {
-		t.Fatalf("close authority: %v", err)
-	}
-	authority, err = corestore.Open(ctx, corestore.Options{Path: dbPath})
-	if err != nil {
-		t.Fatalf("reopen authority: %v", err)
-	}
-	defer authority.Close()
-	reopened := newOrderJournalStore("")
-	if err := reopened.UseCoreStore(authority); err != nil {
-		t.Fatalf("attach reopened authority: %v", err)
-	}
-	head, err = authority.AuthorityHead(ctx)
-	if err != nil {
-		t.Fatalf("reopened head: %v", err)
-	}
-	err = reopened.StagePreTransmit("one-token", head.AuthorityEpoch, head.SignerGeneration, 1002, corestore.ActionPlace, corestore.OriginAgentCLI, []orderJournalEvent{{
-		At: time.Date(2026, 7, 20, 11, 1, 0, 0, time.UTC), Type: orderJournalEventSendAttempted,
-		OrderRef: "restart-loser", PreviewTokenID: "one-token", ReservedOrderID: 1002,
-		Endpoint: "127.0.0.1:7497", ClientID: 44, Account: "DU999", Mode: "paper",
-	}})
-	if !errors.Is(err, errOrderPreviewTokenAlreadyUsed) {
-		t.Fatalf("restarted redemption err = %v, want consumed", err)
 	}
 }
 
@@ -615,11 +556,11 @@ func newOrderReconcileTestServer(t *testing.T, now time.Time) *Server {
 	return withTestOrderLimits(srv)
 }
 
-func seedReconcileGhostRow(t *testing.T, srv *Server, ref string, permID int, at time.Time, extra ...orderJournalEvent) {
+func seedReconcileGhostRow(t *testing.T, srv *Server, ref string, permID int, at time.Time, extra ...orderbook.OrderJournalEvent) {
 	t.Helper()
-	base := orderJournalEvent{
+	base := orderbook.OrderJournalEvent{
 		At:              at,
-		Type:            orderJournalEventBrokerAcknowledged,
+		Type:            orderbook.OrderJournalEventBrokerAcknowledged,
 		OrderRef:        ref,
 		ReservedOrderID: 78,
 		ClientID:        15,
@@ -635,7 +576,7 @@ func seedReconcileGhostRow(t *testing.T, srv *Server, ref string, permID int, at
 		Quantity:        20,
 		Status:          "PreSubmitted",
 		Remaining:       20,
-		SendState:       orderSendStateBrokerAcknowledged,
+		SendState:       orderbook.OrderSendStateBrokerAcknowledged,
 	}
 	if err := srv.orders.orderJournal.Append(base); err != nil {
 		t.Fatalf("seed journal: %v", err)
@@ -694,11 +635,11 @@ func TestReconcileHeadCASRejectsLateJournalMutation(t *testing.T) {
 	seedReconcileGhostRow(t, srv, "ghost-cas", 558, now.Add(-2*time.Hour))
 	srv.testSeams.orderSnapshotFn = reconcileTestSnapshot(true)
 	srv.testSeams.orderReconcileBeforeCommit = func() {
-		if err := srv.orders.orderJournal.Append(orderJournalEvent{
-			At: now, Type: orderJournalEventStatusUpdated, OrderRef: "ghost-cas",
+		if err := srv.orders.orderJournal.Append(orderbook.OrderJournalEvent{
+			At: now, Type: orderbook.OrderJournalEventStatusUpdated, OrderRef: "ghost-cas",
 			ReservedOrderID: 78, ClientID: 15, PermID: 558, Account: "DU1234567",
 			Endpoint: "127.0.0.1:4001", Mode: "paper", Status: "Submitted",
-			Remaining: 20, SendState: orderSendStateBrokerAcknowledged,
+			Remaining: 20, SendState: orderbook.OrderSendStateBrokerAcknowledged,
 		}); err != nil {
 			t.Fatal(err)
 		}

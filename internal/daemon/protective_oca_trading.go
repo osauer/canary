@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -113,7 +114,7 @@ func (s *Server) protectiveOCAStranded(status rpc.TradingStatus, link protective
 func (s *Server) protectiveOCAStep(ctx context.Context, status rpc.TradingStatus, step protectiveStopGuardStep, draft rpc.OrderDraft) error {
 	view := step.View
 	s.brokerWrites.protectiveStopGuardGrant.Store(&protectiveStopGuardWriteGrant{Kind: step.Kind, OrderRef: view.OrderRef, ReservedOrderID: view.ReservedOrderID,
-		Quantity: step.Target, Trail: cloneTrailSpec(view.Trail), Filled: view.Filled})
+		Quantity: step.Target, Trail: orderbook.CloneTrailSpec(view.Trail), Filled: view.Filled})
 	defer s.brokerWrites.protectiveStopGuardGrant.Store(nil)
 	var err error
 	change := "a cancel"
@@ -174,7 +175,7 @@ func (s *Server) awaitProtectiveOCAStep(ctx context.Context, step protectiveStop
 				case !view.Open:
 					// Cancelled, or gone some other way: nothing competes.
 					return nil
-				case step.Kind == protectiveStopGuardShrink && view.SendState == orderSendStateBrokerAcknowledged &&
+				case step.Kind == protectiveStopGuardShrink && view.SendState == orderbook.OrderSendStateBrokerAcknowledged &&
 					orderViewRemainingQuantity(view) <= float64(step.Target)+1e-9:
 					return nil
 				}

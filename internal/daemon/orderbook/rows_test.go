@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package orderbook
 
 import (
 	"reflect"
@@ -15,17 +15,17 @@ import (
 
 // repeatedStopJournal is a working stop whose acknowledgement and status the
 // broker repeats unchanged, as a long-lived order's journal is.
-func repeatedStopJournal(repeats int) []orderJournalEvent {
+func repeatedStopJournal(repeats int) []OrderJournalEvent {
 	base := time.Date(2026, 11, 1, 14, 0, 0, 0, time.UTC)
-	event := func(i int, kind, status string) orderJournalEvent {
-		return orderJournalEvent{Version: orderJournalFileVersion, At: base.Add(time.Duration(i) * time.Second), Type: kind, OrderRef: "ref1", ReservedOrderID: 1001, ClientID: 15, clientIDPresent: true,
+	event := func(i int, kind, status string) OrderJournalEvent {
+		return OrderJournalEvent{Version: orderJournalFileVersion, At: base.Add(time.Duration(i) * time.Second), Type: kind, OrderRef: "ref1", ReservedOrderID: 1001, ClientID: 15, ClientIDPresent: true,
 			Account: "U1234567", Endpoint: "127.0.0.1:4001", Mode: "live", Symbol: "SYNA", SecType: "STK", ConID: 900001, Exchange: "SMART", Currency: "USD",
 			Action: "SELL", OrderType: "TRAIL", TIF: "GTC", Quantity: 10, Remaining: 10, Status: status, PermID: 70001,
 			Trail: &rpc.OrderTrailSpec{InitialStopPrice: 90}, ActionKind: corestore.ActionPlace}
 	}
-	events := []orderJournalEvent{event(0, orderJournalEventSendAttempted, "")}
+	events := []OrderJournalEvent{event(0, OrderJournalEventSendAttempted, "")}
 	for i := range repeats {
-		events = append(events, event(2*i+1, orderJournalEventBrokerAcknowledged, "Submitted"), event(2*i+2, orderJournalEventStatusUpdated, "Submitted"))
+		events = append(events, event(2*i+1, OrderJournalEventBrokerAcknowledged, "Submitted"), event(2*i+2, OrderJournalEventStatusUpdated, "Submitted"))
 	}
 	return events
 }
@@ -40,28 +40,28 @@ func TestRepeatedOrderRowsReadBackExactly(t *testing.T) {
 	back := events[2]
 	back.At = filled.At.Add(-time.Hour) // a broker clock that went back
 	events = append(events, filled, back)
-	var rows []timedRow[orderJournalEvent]
+	var rows []timedRow[OrderJournalEvent]
 	for _, ev := range events {
 		rows = appendJournalRow(rows, ev)
 	}
-	if got := journalEventsOf(rows); !reflect.DeepEqual(got, events) {
+	if got := JournalEventsOf(rows); !reflect.DeepEqual(got, events) {
 		t.Fatal("journal rows do not read back as the events they were made of")
 	}
-	byKey := buildOrderEventsByKey(events)
+	byKey := BuildOrderEventsByKey(events)
 	if len(byKey) != 1 {
 		t.Fatalf("%d orders, want 1", len(byKey))
 	}
-	shared := orderJournalRows(rows)
-	if got := slices.Collect(shared.all()); !reflect.DeepEqual(got, events) {
+	shared := OrderJournalRows(rows)
+	if got := slices.Collect(shared.All()); !reflect.DeepEqual(got, events) {
 		t.Fatal("the shared rows do not read forward as the events")
 	}
-	reversed := slices.Collect(shared.backward())
+	reversed := slices.Collect(shared.Backward())
 	slices.Reverse(reversed)
 	if !reflect.DeepEqual(reversed, events) {
 		t.Fatal("the shared rows do not read backward as the events")
 	}
 	for key := range byKey {
-		got := byKey.events(key)
+		got := byKey.Events(key)
 		want := make([]rpc.OrderEvent, len(events))
 		for i, ev := range events {
 			want[i] = orderEventFromJournal(ev)
@@ -69,11 +69,11 @@ func TestRepeatedOrderRowsReadBackExactly(t *testing.T) {
 		if !reflect.DeepEqual(got, want) {
 			t.Fatal("an order's events do not read back exactly")
 		}
-		if one := slices.Collect(byKey.of(key)); !reflect.DeepEqual(one, want) || !byKey.latestAt(key).Equal(want[len(want)-1].At) {
+		if one := slices.Collect(byKey.Of(key)); !reflect.DeepEqual(one, want) || !byKey.LatestAt(key).Equal(want[len(want)-1].At) {
 			t.Fatal("an order's shared events do not read as its own")
 		}
 		got[1].Trail.InitialStopPrice, got[1].Status = 1, "edited"
-		if again := byKey.events(key); !reflect.DeepEqual(again, want) {
+		if again := byKey.Events(key); !reflect.DeepEqual(again, want) {
 			t.Fatal("one reader's edit reached the retained events")
 		}
 	}

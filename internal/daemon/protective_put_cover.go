@@ -9,6 +9,7 @@ import (
 	"math"
 	"strings"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -65,7 +66,7 @@ func heldPutCoverIn(input *mandate.Input, symbol, currency string) (shares, cove
 // currentMandateCommitments is the already-prepared all-client receipt and
 // durable journal. Caller-supplied broker OrderRef text never establishes a
 // replacement identity; only the authenticated journal match can supply it.
-func (s *Server) currentMandateCommitments() (ibkr.OpenOrderSnapshot, journalInventory, orderJournalRows, error) {
+func (s *Server) currentMandateCommitments() (ibkr.OpenOrderSnapshot, journalInventory, orderbook.OrderJournalRows, error) {
 	scope := s.currentBrokerStateScope()
 	var snapshot ibkr.OpenOrderSnapshot
 	if s.testSeams.openOrderInventoryForTest != nil {
@@ -90,7 +91,7 @@ func (s *Server) currentMandateCommitments() (ibkr.OpenOrderSnapshot, journalInv
 	if err != nil {
 		return snapshot, journalInventory{}, nil, fmt.Errorf("durable purchase commitments are unavailable")
 	}
-	return snapshot, journalOrderInventoryFrom(journal), journal.rows, nil
+	return snapshot, journalOrderInventoryFrom(journal), journal.Rows, nil
 }
 
 // pendingPutCover reserves every remaining put buy and share sale, including
@@ -149,7 +150,7 @@ func (s *Server) pendingPutCover(draft rpc.OrderDraft) (sold, bought float64, er
 				if leg.Ratio == 0 {
 					return fmt.Errorf("a working combination has unknown leg quantities")
 				}
-				if err := addContract(leg.Contract, leg.Action, remaining*float64(absOrderRatio(leg.Ratio))); err != nil {
+				if err := addContract(leg.Contract, leg.Action, remaining*float64(orderbook.AbsOrderRatio(leg.Ratio))); err != nil {
 					return err
 				}
 			}

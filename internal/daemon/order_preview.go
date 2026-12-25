@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -645,17 +646,10 @@ func previewIBKRStrategyContract(draft rpc.OrderDraft) *ibkrlib.Contract {
 			exchange = "SMART"
 		}
 		contract.ComboLegs = append(contract.ComboLegs, ibkrlib.ComboLeg{
-			ConID: leg.Contract.ConID, Ratio: absOrderRatio(leg.Ratio), Action: action, Exchange: exchange,
+			ConID: leg.Contract.ConID, Ratio: orderbook.AbsOrderRatio(leg.Ratio), Action: action, Exchange: exchange,
 		})
 	}
 	return contract
-}
-
-func absOrderRatio(value int) int {
-	if value < 0 {
-		return -value
-	}
-	return value
 }
 
 func previewIBKROrder(draft rpc.OrderDraft) *ibkrlib.RawOrder {
@@ -934,7 +928,7 @@ func previewTrailSpec(action, orderType string, raw *rpc.OrderTrailSpec, contrac
 	if raw == nil {
 		return nil, errBadRequest("TRAIL order preview requires trail fields")
 	}
-	out := cloneTrailSpec(raw)
+	out := orderbook.CloneTrailSpec(raw)
 	// The current stop is the broker's to report on a read row; a request
 	// that echoes one back sends only its own terms.
 	out.StopPrice, out.StopPriceAt, out.StopPriceSource = 0, time.Time{}, ""
@@ -1612,23 +1606,6 @@ func trailingStopInitialPriceForContract(action string, reference, trailAbs floa
 	return roundStopPriceForContract(action, max(reference-trailAbs, 0.0001), contract)
 }
 
-func contractMultiplier(contract rpc.ContractParams) int {
-	switch strings.ToUpper(strings.TrimSpace(contract.SecType)) {
-	case "STK", "ETF":
-		return 1
-	case "OPT":
-		if contract.Multiplier > 0 {
-			return contract.Multiplier
-		}
-		return 100
-	default:
-		if contract.Multiplier > 0 {
-			return contract.Multiplier
-		}
-		return 1
-	}
-}
-
 func classifyPositionEffect(before, after float64) string {
 	switch {
 	case before == 0 && after > 0:
@@ -1782,7 +1759,7 @@ func replaceTargetFromView(view rpc.OrderView) orderPreviewReplaceTarget {
 		Filled:          view.Filled,
 		Remaining:       view.Remaining,
 		LimitPrice:      view.LimitPrice,
-		Trail:           cloneTrailSpec(view.Trail),
+		Trail:           orderbook.CloneTrailSpec(view.Trail),
 		OutsideRTH:      view.OutsideRTH,
 	}
 }

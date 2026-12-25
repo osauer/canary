@@ -12,19 +12,20 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 )
 
-func healthJournalFixture(t *testing.T) (*Server, orderJournalEvent) {
+func healthJournalFixture(t *testing.T) (*Server, orderbook.OrderJournalEvent) {
 	t.Helper()
 	s := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
-	ev := orderJournalEvent{
-		At: s.orderNow(), Type: orderJournalEventStatusUpdated,
+	ev := orderbook.OrderJournalEvent{
+		At: s.orderNow(), Type: orderbook.OrderJournalEventStatusUpdated,
 		OrderRef: "synthetic-health-order", ReservedOrderID: 41, ClientID: 31,
 		Account: "DU1234567", Endpoint: "127.0.0.1:4002", Mode: "paper",
 		Symbol: "SYNTH", SecType: "STK", Exchange: "SMART", PrimaryExch: "NASDAQ", Currency: "USD",
 		Action: "BUY", Quantity: 10, Remaining: 10, Status: "Submitted", TIF: "GTC",
 	}
-	var events []orderJournalEvent
+	var events []orderbook.OrderJournalEvent
 	for i := range 400 {
 		row := ev
 		row.At = row.At.Add(time.Duration(i) * time.Millisecond)
@@ -130,7 +131,7 @@ func TestHealthOrderJournalConcurrentReadsAndAuthorityReplacement(t *testing.T) 
 	if summary, err := s.orderJournalSummary(); err != nil || summary.OpenOrders != 0 || summary.LastEvent != "" {
 		t.Fatalf("replacement authority reused old history: %+v err=%v", summary, err)
 	}
-	store, err := s.orders.orderJournal.coreStore()
+	store, err := s.orders.orderJournal.CoreStore()
 	if err != nil {
 		t.Fatal(err)
 	}

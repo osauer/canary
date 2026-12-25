@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
 	"github.com/osauer/canary/v5/internal/flexstmt"
@@ -18,11 +19,11 @@ func TestEdgeProtectionRequiresUniquePriorSubmittedEvidence(t *testing.T) {
 	at := time.Date(2026, 1, 5, 12, 0, 0, 0, time.UTC)
 	scope := stateio.BrokerScope{Account: "U", Mode: "paper"}
 	statements := []flexstmt.Statement{{AccountID: "U", Trades: []*flexstmt.Trade{{RecordID: "trade", AccountID: "U", ConID: 123, ExecutionID: "exec", ExecutedAt: at}}}}
-	event := orderJournalEvent{Account: "U", Mode: "paper", ConID: 123, ExecID: "exec", OrderRef: "order", PreviewTokenID: "token", At: at}
+	event := orderbook.OrderJournalEvent{Account: "U", Mode: "paper", ConID: 123, ExecID: "exec", OrderRef: "order", PreviewTokenID: "token", At: at}
 	proposal := proposalEvent{Type: "submitted", AccountID: "U", AccountMode: "paper", OrderRef: "order", PreviewTokenID: "token", Bucket: "risk_reduction", Key: "proposal", Revision: "revision", PolicyID: "policy", PolicyVersion: 1, PolicyFingerprint: rpc.Fingerprint{Version: "1", Key: "fingerprint"}, At: at.Add(-time.Second)}
 	for _, kind := range []string{"exact", "future", "conflicting_policy", "conflicting_token", "wrong_account", "wrong_contract", "source_only", "missing_fingerprint"} {
 		t.Run(kind, func(t *testing.T) {
-			events := []orderJournalEvent{event}
+			events := []orderbook.OrderJournalEvent{event}
 			proposals := []proposalEvent{proposal}
 			switch kind {
 			case "future":
@@ -65,16 +66,16 @@ func TestEdgeProtectionLinkSurvivesALargeOrderJournal(t *testing.T) {
 	port := 4001
 	srv := &Server{cfg: &config.Resolved{Gateway: config.Gateway{Account: account, Port: &port}, Flex: config.Flex{Enabled: true, QueryID: "424242"}}, coreStore: store, now: func() time.Time { return now }}
 	scope := srv.currentBrokerStateScope()
-	journal := &orderJournalStore{}
+	journal := &orderbook.OrderJournalStore{}
 	if err := journal.UseCoreStore(store); err != nil {
 		t.Fatal(err)
 	}
-	route := orderJournalEvent{Endpoint: "127.0.0.1:4001", ClientID: 7, Account: account, Mode: scope.Mode}
+	route := orderbook.OrderJournalEvent{Endpoint: "127.0.0.1:4001", ClientID: 7, Account: account, Mode: scope.Mode}
 	const statusChanges = 10_500
-	batch := make([]orderJournalEvent, 0, 1_500)
+	batch := make([]orderbook.OrderJournalEvent, 0, 1_500)
 	for i := range statusChanges {
 		ev := route
-		ev.Type, ev.Status = orderJournalEventStatusUpdated, "Submitted"
+		ev.Type, ev.Status = orderbook.OrderJournalEventStatusUpdated, "Submitted"
 		ev.OrderRef, ev.ReservedOrderID = "synthetic-churn", 100+i%50
 		ev.At = now.AddDate(0, 0, -300).Add(time.Duration(i) * time.Minute)
 		batch = append(batch, ev)
@@ -87,7 +88,7 @@ func TestEdgeProtectionLinkSurvivesALargeOrderJournal(t *testing.T) {
 	}
 	sale := statementTradeByExecution(t, statements, "e-apex-exit")
 	exec := route
-	exec.Type, exec.Status = orderJournalEventStatusUpdated, "Filled"
+	exec.Type, exec.Status = orderbook.OrderJournalEventStatusUpdated, "Filled"
 	exec.OrderRef, exec.PreviewTokenID, exec.ReservedOrderID = "synthetic-protect", "synthetic-token", 900
 	exec.ConID, exec.ExecID, exec.At = int(sale.ConID), sale.ExecutionID, sale.ExecutedAt
 	if err := journal.Append(exec); err != nil {
@@ -130,7 +131,7 @@ func TestEdgeProtectionLinkSurvivesALargeOrderJournal(t *testing.T) {
 	// More status changes move the journal head without touching what the
 	// link uses: the reused evidence stays current.
 	more := route
-	more.Type, more.Status, more.OrderRef, more.ReservedOrderID, more.At = orderJournalEventStatusUpdated, "Cancelled", "synthetic-churn", 101, now.Add(-time.Hour)
+	more.Type, more.Status, more.OrderRef, more.ReservedOrderID, more.At = orderbook.OrderJournalEventStatusUpdated, "Cancelled", "synthetic-churn", 101, now.Add(-time.Hour)
 	if err := journal.Append(more); err != nil {
 		t.Fatal(err)
 	}

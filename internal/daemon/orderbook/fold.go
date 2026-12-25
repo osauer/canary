@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package orderbook
 
 import (
 	"math"
@@ -13,11 +13,11 @@ import (
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
-func buildOrderViews(events []orderJournalEvent) []rpc.OrderView {
-	aliases := orderJournalKeyAliases(events)
+func BuildOrderViews(events []OrderJournalEvent) []rpc.OrderView {
+	aliases := OrderJournalKeyAliases(events)
 	foldsByKey := map[string]*orderViewFold{}
 	for _, ev := range events {
-		key := orderJournalCanonicalKey(ev, aliases)
+		key := OrderJournalCanonicalKey(ev, aliases)
 		if key == "" {
 			continue
 		}
@@ -33,21 +33,21 @@ func buildOrderViews(events []orderJournalEvent) []rpc.OrderView {
 		view, last, attemptUncertain := fold.finish()
 		view.LifecycleStatus = mapOrderViewLifecycleStatus(view, last, attemptUncertain)
 		view.Open = orderViewIsOpen(view)
-		view.ModifyEligible = orderViewModifyEligible(view)
+		view.ModifyEligible = OrderViewModifyEligible(view)
 		view.CancelEligible = orderViewCancelEligibleWithAttemptTruth(view, attemptUncertain)
 		views = append(views, view)
 	}
 	deriveStockEntryStates(views, events)
 	deriveRefusedStopPairs(views, events)
-	sortOrderViews(views)
+	SortOrderViews(views)
 	return views
 }
 
 type orderAttemptFold struct {
 	action     corestore.ActionKind
-	intent     orderJournalEvent
+	intent     OrderJournalEvent
 	before     rpc.OrderView
-	beforeLast orderJournalEvent
+	beforeLast OrderJournalEvent
 	seq        int // the attempt's place among the order's attempts
 	completed  bool
 	resolved   bool
@@ -59,35 +59,35 @@ type orderAttemptFold struct {
 
 type orderViewFold struct {
 	view               rpc.OrderView
-	last               orderJournalEvent
+	last               OrderJournalEvent
 	attempts           map[string]*orderAttemptFold
 	terminal           bool
 	definitiveTerminal bool
 	worked             bool // the broker has reported the order working
 }
 
-func (f *orderViewFold) merge(ev orderJournalEvent) {
+func (f *orderViewFold) merge(ev OrderJournalEvent) {
 	if f == nil {
 		return
 	}
-	if orderEventIsComboLegExecution(ev, f.view) {
+	if OrderEventIsComboLegExecution(ev, f.view) {
 		// Evidence about a leg, kept in the order's history. It is not the
-		// order's contract, count or end (orderEventIsComboLegExecution),
+		// order's contract, count or end (OrderEventIsComboLegExecution),
 		// in a journal written today or one written before the leg was told
 		// apart.
 		return
 	}
 	// A callback that omits the flag cannot clear explicit deactivation evidence.
-	if (ev.Type == orderJournalEventStatusUpdated || ev.Type == orderJournalEventBrokerAcknowledged) && ev.Deactivated == nil {
-		ev.Deactivated = cloneBoolPtr(f.view.Deactivated)
-		if ev.Deactivated != nil && *ev.Deactivated && !orderLifecycleStatusIsTerminal(mapOrderJournalLifecycleStatus(ev)) {
-			ev.SendState = orderSendStateBrokerAcknowledged
+	if (ev.Type == OrderJournalEventStatusUpdated || ev.Type == OrderJournalEventBrokerAcknowledged) && ev.Deactivated == nil {
+		ev.Deactivated = CloneBoolPtr(f.view.Deactivated)
+		if ev.Deactivated != nil && *ev.Deactivated && !OrderLifecycleStatusIsTerminal(mapOrderJournalLifecycleStatus(ev)) {
+			ev.SendState = OrderSendStateBrokerAcknowledged
 		}
 	}
 	// Older status-only Inactive evidence cannot distinguish a retained order.
 	// Only an explicit later openOrder can correct it; actual terminal fills,
 	// cancellations and broker errors remain sticky.
-	if f.terminal && !f.definitiveTerminal && ev.Type == orderJournalEventBrokerAcknowledged && ev.Deactivated != nil && *ev.Deactivated &&
+	if f.terminal && !f.definitiveTerminal && ev.Type == OrderJournalEventBrokerAcknowledged && ev.Deactivated != nil && *ev.Deactivated &&
 		strings.EqualFold(f.view.Status, "Inactive") {
 		f.terminal = false
 	}
@@ -98,7 +98,7 @@ func (f *orderViewFold) merge(ev orderJournalEvent) {
 		return
 	}
 
-	if len(f.attempts) > 0 && (ev.Type == orderJournalEventPreviewed || ev.Type == orderJournalEventTokenConfirmed) {
+	if len(f.attempts) > 0 && (ev.Type == OrderJournalEventPreviewed || ev.Type == OrderJournalEventTokenConfirmed) {
 		// Reviewing a change sends nothing: an order already sent keeps its
 		// terms until the change is requested.
 		terms := f.view
@@ -116,7 +116,7 @@ func (f *orderViewFold) merge(ev orderJournalEvent) {
 		return
 	}
 
-	if ev.AttemptID != "" && (ev.Type == orderJournalEventSendCompleted || ev.Type == orderJournalEventSendError) {
+	if ev.AttemptID != "" && (ev.Type == OrderJournalEventSendCompleted || ev.Type == OrderJournalEventSendError) {
 		attempt := f.attempts[ev.AttemptID]
 		if attempt == nil {
 			// A typed outcome without its staged half is corrupted/incomplete
@@ -132,9 +132,9 @@ func (f *orderViewFold) merge(ev orderJournalEvent) {
 			// local send return. That stronger evidence dominates late uncertainty.
 			return
 		}
-		if ev.Type == orderJournalEventSendCompleted {
+		if ev.Type == OrderJournalEventSendCompleted {
 			attempt.completed = true
-			if f.last.Type == orderJournalEventBrokerError && (attempt.action == corestore.ActionPlace || attempt.action == corestore.ActionExercise) {
+			if f.last.Type == OrderJournalEventBrokerError && (attempt.action == corestore.ActionPlace || attempt.action == corestore.ActionExercise) {
 				// The broker answered this send before the local call
 				// returned. The return says only that the bytes were written,
 				// so the broker's error stays the order's latest word.
@@ -149,7 +149,7 @@ func (f *orderViewFold) merge(ev orderJournalEvent) {
 			attempt.resolved, attempt.unsent = true, true
 			if attempt.action == corestore.ActionPlace || attempt.action == corestore.ActionExercise {
 				mergeOrderJournalEventIntoView(&f.view, ev)
-				f.view.SendState = orderSendStateTerminal
+				f.view.SendState = OrderSendStateTerminal
 				f.last = ev
 				return
 			}
@@ -198,7 +198,7 @@ func (f *orderViewFold) merge(ev orderJournalEvent) {
 	if orderJournalEventIsTerminal(ev) {
 		// Once definitive finality was seen, a later Inactive callback cannot
 		// turn it into the ambiguous terminal state that retention may correct.
-		if ev.Type == orderJournalEventBrokerError || mapOrderJournalLifecycleStatus(ev) != rpc.OrderLifecycleInactive {
+		if ev.Type == OrderJournalEventBrokerError || mapOrderJournalLifecycleStatus(ev) != rpc.OrderLifecycleInactive {
 			f.definitiveTerminal = true
 		}
 		f.terminal = true
@@ -208,20 +208,20 @@ func (f *orderViewFold) merge(ev orderJournalEvent) {
 		return
 	}
 	switch {
-	case ev.Type == orderJournalEventBrokerAcknowledged:
+	case ev.Type == OrderJournalEventBrokerAcknowledged:
 		f.worked = true
-	case ev.Type == orderJournalEventStatusUpdated:
+	case ev.Type == OrderJournalEventStatusUpdated:
 		switch mapOrderJournalLifecycleStatus(ev) {
 		case rpc.OrderLifecyclePreSubmitted, rpc.OrderLifecycleSubmitted, rpc.OrderLifecyclePartiallyFilled:
 			f.worked = true
 		}
 	}
-	if ev.Type == orderJournalEventBrokerAcknowledged {
+	if ev.Type == OrderJournalEventBrokerAcknowledged {
 		f.resolveAttempts(corestore.ActionPlace)
 		f.resolveMatchingModifyAttempt(ev)
 		return
 	}
-	if ev.Type == orderJournalEventStatusUpdated && strings.EqualFold(strings.TrimSpace(ev.Status), "PendingCancel") {
+	if ev.Type == OrderJournalEventStatusUpdated && strings.EqualFold(strings.TrimSpace(ev.Status), "PendingCancel") {
 		f.resolveAttempts(corestore.ActionCancel, corestore.ActionSmokeCleanup)
 	}
 }
@@ -233,8 +233,8 @@ func (f *orderViewFold) merge(ev orderJournalEvent) {
 // rejection code alone never ends such an order; a final status, a
 // cancellation or its absence from the broker's list of open orders does. Any
 // other rejection is the order's own.
-func (f *orderViewFold) refusedChange(ev orderJournalEvent) *orderAttemptFold {
-	if !f.worked || ev.Type != orderJournalEventBrokerError || mapBrokerErrorLifecycleStatus(ev.ErrorCode, ev.Status) != rpc.OrderLifecycleRejected {
+func (f *orderViewFold) refusedChange(ev OrderJournalEvent) *orderAttemptFold {
+	if !f.worked || ev.Type != OrderJournalEventBrokerError || mapBrokerErrorLifecycleStatus(ev.ErrorCode, ev.Status) != rpc.OrderLifecycleRejected {
 		return nil
 	}
 	var latest *orderAttemptFold
@@ -257,13 +257,13 @@ func (f *orderViewFold) refusedChange(ev orderJournalEvent) *orderAttemptFold {
 func restoreOrderTerms(view *rpc.OrderView, before rpc.OrderView) {
 	view.OrderType, view.TIF, view.OpenClose = before.OrderType, before.TIF, before.OpenClose
 	view.Quantity, view.LimitPrice, view.FixedStopPrice = before.Quantity, before.LimitPrice, before.FixedStopPrice
-	view.Trail = cloneTrailSpec(before.Trail)
+	view.Trail = CloneTrailSpec(before.Trail)
 	view.TriggerMethod, view.OutsideRTH = before.TriggerMethod, before.OutsideRTH
 	view.AdaptivePriority, view.AlgoStrategy, view.AlgoKnown = before.AdaptivePriority, before.AlgoStrategy, before.AlgoKnown
 	view.Remaining = max(0, before.Remaining-(view.Filled-before.Filled))
 }
 
-func (f *orderViewFold) resolveMatchingModifyAttempt(ack orderJournalEvent) {
+func (f *orderViewFold) resolveMatchingModifyAttempt(ack OrderJournalEvent) {
 	for _, attempt := range f.attempts {
 		if attempt.action != corestore.ActionModify || attempt.resolved || !orderModifyAcknowledgementMatches(attempt.intent, ack) {
 			continue
@@ -279,8 +279,8 @@ func (f *orderViewFold) resolveMatchingModifyAttempt(ack orderJournalEvent) {
 	}
 }
 
-func orderModifyAcknowledgementMatches(intent, ack orderJournalEvent) bool {
-	if intent.Type != orderJournalEventModifyRequested || ack.Type != orderJournalEventBrokerAcknowledged {
+func orderModifyAcknowledgementMatches(intent, ack OrderJournalEvent) bool {
+	if intent.Type != OrderJournalEventModifyRequested || ack.Type != OrderJournalEventBrokerAcknowledged {
 		return false
 	}
 	equalText := func(a, b string) bool {
@@ -292,7 +292,7 @@ func orderModifyAcknowledgementMatches(intent, ack orderJournalEvent) bool {
 	return equalText(intent.Action, ack.Action) &&
 		equalText(intent.OrderType, ack.OrderType) &&
 		equalText(intent.TIF, ack.TIF) &&
-		orderAlgorithmMatches(intent.AdaptivePriority, ack.AdaptivePriority, ack.AlgoStrategy, ack.AlgoKnown) &&
+		OrderAlgorithmMatches(intent.AdaptivePriority, ack.AdaptivePriority, ack.AlgoStrategy, ack.AlgoKnown) &&
 		intent.TriggerMethod == ack.TriggerMethod &&
 		intent.OutsideRTH == ack.OutsideRTH &&
 		math.Abs(intent.Quantity-ack.Quantity) <= 1e-9 &&
@@ -306,7 +306,7 @@ func orderModifyAcknowledgementTrailMatches(intent, ack *rpc.OrderTrailSpec) boo
 	}
 	return strings.EqualFold(strings.TrimSpace(intent.Basis), strings.TrimSpace(ack.Basis)) &&
 		strings.EqualFold(strings.TrimSpace(intent.OffsetType), strings.TrimSpace(ack.OffsetType)) &&
-		trailSpecsEquivalent(intent, ack)
+		TrailSpecsEquivalent(intent, ack)
 }
 
 func (f *orderViewFold) resolveAttempts(actions ...corestore.ActionKind) {
@@ -322,9 +322,9 @@ func (f *orderViewFold) resolveAttempts(actions ...corestore.ActionKind) {
 	}
 }
 
-func (f *orderViewFold) finish() (rpc.OrderView, orderJournalEvent, bool) {
+func (f *orderViewFold) finish() (rpc.OrderView, OrderJournalEvent, bool) {
 	if f == nil {
-		return rpc.OrderView{}, orderJournalEvent{}, false
+		return rpc.OrderView{}, OrderJournalEvent{}, false
 	}
 	attemptUncertain := false
 	if !f.terminal {
@@ -335,7 +335,7 @@ func (f *orderViewFold) finish() (rpc.OrderView, orderJournalEvent, bool) {
 			// A stage without a correlated local return means the process may have
 			// died on either side of the wire call. Explicit may-have/unknown errors
 			// are the same conservative product state.
-			f.view.SendState = orderSendStateUncertainSend
+			f.view.SendState = OrderSendStateUncertainSend
 			attemptUncertain = true
 			break
 		}
@@ -343,41 +343,41 @@ func (f *orderViewFold) finish() (rpc.OrderView, orderJournalEvent, bool) {
 	return f.view, f.last, attemptUncertain
 }
 
-func orderJournalEventStartsAttempt(ev orderJournalEvent) bool {
+func orderJournalEventStartsAttempt(ev OrderJournalEvent) bool {
 	if ev.AttemptID == "" || ev.ActionKind == "" {
 		return false
 	}
 	switch ev.Type {
-	case orderJournalEventSendAttempted:
+	case OrderJournalEventSendAttempted:
 		return ev.ActionKind == corestore.ActionPlace || ev.ActionKind == corestore.ActionExercise ||
 			ev.ActionKind == corestore.ActionPurge || ev.ActionKind == corestore.ActionRestore
-	case orderJournalEventModifyRequested:
+	case OrderJournalEventModifyRequested:
 		return ev.ActionKind == corestore.ActionModify
-	case orderJournalEventCancelRequested:
+	case OrderJournalEventCancelRequested:
 		return ev.ActionKind == corestore.ActionCancel || ev.ActionKind == corestore.ActionSmokeCleanup
 	default:
 		return false
 	}
 }
 
-func orderJournalEventIsTerminal(ev orderJournalEvent) bool {
-	if ev.Type == orderJournalEventReconciledAbsent {
+func orderJournalEventIsTerminal(ev OrderJournalEvent) bool {
+	if ev.Type == OrderJournalEventReconciledAbsent {
 		return true
 	}
-	if ev.Type == orderJournalEventBrokerError {
-		return orderLifecycleStatusIsTerminal(mapBrokerErrorLifecycleStatus(ev.ErrorCode, ev.Status))
+	if ev.Type == OrderJournalEventBrokerError {
+		return OrderLifecycleStatusIsTerminal(mapBrokerErrorLifecycleStatus(ev.ErrorCode, ev.Status))
 	}
-	if ev.Type == orderJournalEventStatusUpdated || ev.Type == orderJournalEventBrokerAcknowledged {
-		return orderLifecycleStatusIsTerminal(mapOrderJournalLifecycleStatus(ev))
+	if ev.Type == OrderJournalEventStatusUpdated || ev.Type == OrderJournalEventBrokerAcknowledged {
+		return OrderLifecycleStatusIsTerminal(mapOrderJournalLifecycleStatus(ev))
 	}
-	return ev.SendState == orderSendStateTerminal
+	return ev.SendState == OrderSendStateTerminal
 }
 
-func buildOrderEventsByKey(events []orderJournalEvent) orderEventRows {
-	aliases := orderJournalKeyAliases(events)
-	out := orderEventRows{}
+func BuildOrderEventsByKey(events []OrderJournalEvent) OrderEventRows {
+	aliases := OrderJournalKeyAliases(events)
+	out := OrderEventRows{}
 	for _, ev := range events {
-		key := orderJournalCanonicalKey(ev, aliases)
+		key := OrderJournalCanonicalKey(ev, aliases)
 		if key == "" {
 			continue
 		}
@@ -389,13 +389,13 @@ func buildOrderEventsByKey(events []orderJournalEvent) orderEventRows {
 	return out
 }
 
-// orderJournalEventFromView projects a folded view back into a journal event
+// OrderJournalEventFromView projects a folded view back into a journal event
 // carrying the row's contract, order and routing identity; it does not copy
 // PermID, which a caller that needs it sets itself. Lives untagged (not in
 // the trading-build file) because the reconcile sweep needs it in read-only
 // builds too.
-func orderJournalEventFromView(view rpc.OrderView, eventType string, at time.Time) orderJournalEvent {
-	return orderJournalEvent{
+func OrderJournalEventFromView(view rpc.OrderView, eventType string, at time.Time) OrderJournalEvent {
+	return OrderJournalEvent{
 		AttachedStop: view.AttachedStop, EntryLink: view.EntryLink, FixedStopPrice: view.FixedStopPrice, BrokerParentID: view.BrokerParentID,
 		At:               at,
 		Type:             eventType,
@@ -428,12 +428,12 @@ func orderJournalEventFromView(view rpc.OrderView, eventType string, at time.Tim
 		AdaptivePriority: view.AdaptivePriority,
 		AlgoStrategy:     view.AlgoStrategy,
 		AlgoKnown:        view.AlgoKnown,
-		Deactivated:      cloneBoolPtr(view.Deactivated),
+		Deactivated:      CloneBoolPtr(view.Deactivated),
 		TriggerMethod:    view.TriggerMethod,
 		OutsideRTH:       view.OutsideRTH,
 		Quantity:         view.Quantity,
 		LimitPrice:       view.LimitPrice,
-		Trail:            cloneTrailSpec(view.Trail),
+		Trail:            CloneTrailSpec(view.Trail),
 		OpenClose:        view.OpenClose,
 		OCAGroup:         view.OCAGroup,
 		OCAType:          view.OCAType,
@@ -447,12 +447,12 @@ func orderJournalEventFromView(view rpc.OrderView, eventType string, at time.Tim
 	}
 }
 
-// orderSendAwaitingBrokerMessage is a completed send's note until the
+// OrderSendAwaitingBrokerMessage is a completed send's note until the
 // broker's first lifecycle event for the order.
-const orderSendAwaitingBrokerMessage = "broker transport returned after frame flush; waiting for broker lifecycle evidence"
+const OrderSendAwaitingBrokerMessage = "broker transport returned after frame flush; waiting for broker lifecycle evidence"
 
 // mergeOrderJournalContractIntoView takes the contract an event names.
-func mergeOrderJournalContractIntoView(view *rpc.OrderView, ev orderJournalEvent) {
+func mergeOrderJournalContractIntoView(view *rpc.OrderView, ev OrderJournalEvent) {
 	if ev.Symbol != "" {
 		view.Symbol = ev.Symbol
 	}
@@ -496,30 +496,30 @@ func mergeOrderJournalContractIntoView(view *rpc.OrderView, ev orderJournalEvent
 // row already says, but for the few that a broker's report also clears.
 // Whether a broker error leaves a working order standing is judged on the
 // row as it was, before its state is merged.
-func mergeOrderJournalEventIntoView(view *rpc.OrderView, ev orderJournalEvent) {
+func mergeOrderJournalEventIntoView(view *rpc.OrderView, ev OrderJournalEvent) {
 	mergeOrderJournalLinksIntoView(view, ev)
 	preserveWorkingOrderOnBrokerError := brokerErrorShouldPreserveWorkingOrder(*view, ev)
 	brokerErrorLifecycleStatus := ""
-	if ev.Type == orderJournalEventBrokerError {
+	if ev.Type == OrderJournalEventBrokerError {
 		brokerErrorLifecycleStatus = mapBrokerErrorLifecycleStatus(ev.ErrorCode, ev.Status)
 	}
 	mergeOrderJournalIdentityIntoView(view, ev)
 	// A combination's contract is the BAG it was sent as: once the row is
 	// one, no later callback renames it. Older journals hold acknowledgements
 	// and statuses stamped with a leg's contract.
-	if !orderViewIsCombination(*view) {
+	if !OrderViewIsCombination(*view) {
 		mergeOrderJournalContractIntoView(view, ev)
 	}
 	mergeOrderJournalTermsIntoView(view, ev)
 	if ev.Deactivated != nil {
-		view.Deactivated = cloneBoolPtr(ev.Deactivated)
+		view.Deactivated = CloneBoolPtr(ev.Deactivated)
 	}
 	if ev.Status != "" && !preserveWorkingOrderOnBrokerError &&
-		(ev.Type != orderJournalEventBrokerError || orderLifecycleStatusIsTerminal(brokerErrorLifecycleStatus)) {
+		(ev.Type != OrderJournalEventBrokerError || OrderLifecycleStatusIsTerminal(brokerErrorLifecycleStatus)) {
 		view.Status = ev.Status
 	}
 	mergeOrderJournalProgressIntoView(view, ev)
-	if ev.Type == orderJournalEventBrokerError {
+	if ev.Type == OrderJournalEventBrokerError {
 		mergeOrderJournalBrokerErrorIntoView(view, ev, preserveWorkingOrderOnBrokerError, brokerErrorLifecycleStatus)
 	} else {
 		view.LastErrorCode = 0
@@ -529,11 +529,11 @@ func mergeOrderJournalEventIntoView(view *rpc.OrderView, ev orderJournalEvent) {
 	}
 	if ev.Message != "" {
 		view.LastMessage = ev.Message
-	} else if (ev.Type == orderJournalEventBrokerAcknowledged || ev.Type == orderJournalEventStatusUpdated) && view.LastMessage == orderSendAwaitingBrokerMessage {
+	} else if (ev.Type == OrderJournalEventBrokerAcknowledged || ev.Type == OrderJournalEventStatusUpdated) && view.LastMessage == OrderSendAwaitingBrokerMessage {
 		// The broker's own evidence arrived; the send's wait is over.
 		view.LastMessage = ""
 	}
-	// buildOrderViews receives authoritative event_seq order. The last
+	// BuildOrderViews receives authoritative event_seq order. The last
 	// inserted event wins even when its broker timestamp moves backwards.
 	view.LastEvent = ev.Type
 	if !ev.At.IsZero() {
@@ -545,14 +545,14 @@ func mergeOrderJournalEventIntoView(view *rpc.OrderView, ev orderJournalEvent) {
 // attached stop or its entry, the broker's parent, and the strategy group it
 // was sent as. The first event to name a stop, entry or group keeps it; the
 // broker's parent and the stop price follow the latest event.
-func mergeOrderJournalLinksIntoView(view *rpc.OrderView, ev orderJournalEvent) {
+func mergeOrderJournalLinksIntoView(view *rpc.OrderView, ev OrderJournalEvent) {
 	if view.AttachedStop == nil && ev.AttachedStop != nil {
 		view.AttachedStop = new(*ev.AttachedStop)
 	}
 	if view.EntryLink == nil && ev.EntryLink != nil {
 		view.EntryLink = new(*ev.EntryLink)
 	}
-	if ev.FixedStopPrice > 0 || (ev.Type == orderJournalEventBrokerAcknowledged && view.EntryLink != nil) {
+	if ev.FixedStopPrice > 0 || (ev.Type == OrderJournalEventBrokerAcknowledged && view.EntryLink != nil) {
 		view.FixedStopPrice = ev.FixedStopPrice
 	}
 	if ev.BrokerParentID != nil {
@@ -566,7 +566,7 @@ func mergeOrderJournalLinksIntoView(view *rpc.OrderView, ev orderJournalEvent) {
 // mergeOrderJournalIdentityIntoView merges which order the row is and where
 // it was sent. Its reference, preview token and origin are the first ones
 // journaled; the broker's ids and route follow the latest event.
-func mergeOrderJournalIdentityIntoView(view *rpc.OrderView, ev orderJournalEvent) {
+func mergeOrderJournalIdentityIntoView(view *rpc.OrderView, ev OrderJournalEvent) {
 	if view.OrderRef == "" {
 		view.OrderRef = ev.OrderRef
 	}
@@ -610,17 +610,17 @@ func mergeOrderJournalIdentityIntoView(view *rpc.OrderView, ev orderJournalEvent
 
 // mergeOrderJournalTermsIntoView merges the order's own terms: side, type,
 // quantity, prices, routing algorithm and group.
-func mergeOrderJournalTermsIntoView(view *rpc.OrderView, ev orderJournalEvent) {
+func mergeOrderJournalTermsIntoView(view *rpc.OrderView, ev OrderJournalEvent) {
 	if ev.Action != "" {
 		view.Action = ev.Action
 	}
 	if ev.OrderType != "" {
 		view.OrderType = ev.OrderType
 	}
-	if ev.Type == orderJournalEventPreviewed || ev.Type == orderJournalEventSendAttempted || ev.Type == orderJournalEventModifyRequested {
+	if ev.Type == OrderJournalEventPreviewed || ev.Type == OrderJournalEventSendAttempted || ev.Type == OrderJournalEventModifyRequested {
 		view.AdaptivePriority = ev.AdaptivePriority
 	}
-	if ev.Type == orderJournalEventBrokerAcknowledged {
+	if ev.Type == OrderJournalEventBrokerAcknowledged {
 		view.AlgoStrategy, view.AlgoKnown = ev.AlgoStrategy, ev.AlgoKnown
 		if ev.AlgoKnown {
 			view.AdaptivePriority = ev.AdaptivePriority
@@ -642,7 +642,7 @@ func mergeOrderJournalTermsIntoView(view *rpc.OrderView, ev orderJournalEvent) {
 		view.LimitPrice = ev.LimitPrice
 	}
 	if ev.Trail != nil {
-		view.Trail = cloneTrailSpec(ev.Trail)
+		view.Trail = CloneTrailSpec(ev.Trail)
 	}
 	if ev.OpenClose != "" {
 		view.OpenClose = ev.OpenClose
@@ -657,7 +657,7 @@ func mergeOrderJournalTermsIntoView(view *rpc.OrderView, ev orderJournalEvent) {
 
 // mergeOrderJournalProgressIntoView merges fills, the remaining quantity and
 // why the broker holds the order.
-func mergeOrderJournalProgressIntoView(view *rpc.OrderView, ev orderJournalEvent) {
+func mergeOrderJournalProgressIntoView(view *rpc.OrderView, ev OrderJournalEvent) {
 	if ev.Filled != 0 {
 		view.Filled = ev.Filled
 	}
@@ -670,7 +670,7 @@ func mergeOrderJournalProgressIntoView(view *rpc.OrderView, ev orderJournalEvent
 	if ev.LastFillPrice != 0 {
 		view.LastFillPrice = ev.LastFillPrice
 	}
-	if ev.WhyHeld != "" || ev.Type == orderJournalEventBrokerAcknowledged || (ev.Type == orderJournalEventStatusUpdated && ev.Status != "Execution") {
+	if ev.WhyHeld != "" || ev.Type == OrderJournalEventBrokerAcknowledged || (ev.Type == OrderJournalEventStatusUpdated && ev.Status != "Execution") {
 		view.WhyHeld = ev.WhyHeld
 	}
 	if ev.MktCapPrice != 0 {
@@ -681,24 +681,24 @@ func mergeOrderJournalProgressIntoView(view *rpc.OrderView, ev orderJournalEvent
 // mergeOrderJournalBrokerErrorIntoView records a broker error's code and
 // what it leaves the send as: ended when the error is terminal, unchanged
 // when it is noise on an order the broker had acknowledged, else uncertain.
-func mergeOrderJournalBrokerErrorIntoView(view *rpc.OrderView, ev orderJournalEvent, preserveWorking bool, lifecycleStatus string) {
+func mergeOrderJournalBrokerErrorIntoView(view *rpc.OrderView, ev OrderJournalEvent, preserveWorking bool, lifecycleStatus string) {
 	view.LastErrorCode = ev.ErrorCode
 	switch {
 	case preserveWorking &&
 		lifecycleStatus == rpc.OrderLifecycleUnknownReconcileRequired &&
-		view.SendState == orderSendStateBrokerAcknowledged:
+		view.SendState == OrderSendStateBrokerAcknowledged:
 		// Nonterminal noise after a modify/cancel attempt does not erase
 		// the last broker-confirmed state of the working order.
 	case preserveWorking:
-		view.SendState = orderSendStateUncertainSend
-	case orderLifecycleStatusIsTerminal(lifecycleStatus):
-		view.SendState = orderSendStateTerminal
+		view.SendState = OrderSendStateUncertainSend
+	case OrderLifecycleStatusIsTerminal(lifecycleStatus):
+		view.SendState = OrderSendStateTerminal
 	default:
-		view.SendState = orderSendStateUncertainSend
+		view.SendState = OrderSendStateUncertainSend
 	}
 }
 
-func orderJournalEventCarriesZeroRemaining(ev orderJournalEvent) bool {
+func orderJournalEventCarriesZeroRemaining(ev OrderJournalEvent) bool {
 	if ev.Remaining != 0 {
 		return true
 	}
@@ -706,8 +706,8 @@ func orderJournalEventCarriesZeroRemaining(ev orderJournalEvent) bool {
 		(strings.EqualFold(ev.Status, "Cancelled") && ev.Filled == ev.Quantity && ev.Quantity > 0)
 }
 
-func brokerErrorShouldPreserveWorkingOrder(view rpc.OrderView, ev orderJournalEvent) bool {
-	if ev.Type != orderJournalEventBrokerError {
+func brokerErrorShouldPreserveWorkingOrder(view rpc.OrderView, ev OrderJournalEvent) bool {
+	if ev.Type != OrderJournalEventBrokerError {
 		return false
 	}
 	switch mapBrokerErrorLifecycleStatus(ev.ErrorCode, ev.Status) {
@@ -715,14 +715,14 @@ func brokerErrorShouldPreserveWorkingOrder(view rpc.OrderView, ev orderJournalEv
 		return false
 	}
 	switch view.LastEvent {
-	case orderJournalEventModifyRequested, orderJournalEventCancelRequested:
+	case OrderJournalEventModifyRequested, OrderJournalEventCancelRequested:
 		return true
 	default:
 		return false
 	}
 }
 
-func orderEventFromJournal(ev orderJournalEvent) rpc.OrderEvent {
+func orderEventFromJournal(ev OrderJournalEvent) rpc.OrderEvent {
 	return rpc.OrderEvent{
 		AttachedStop: ev.AttachedStop, EntryLink: ev.EntryLink, FixedStopPrice: ev.FixedStopPrice, BrokerParentID: ev.BrokerParentID,
 		At:               ev.At,
@@ -757,12 +757,12 @@ func orderEventFromJournal(ev orderJournalEvent) rpc.OrderEvent {
 		AdaptivePriority: ev.AdaptivePriority,
 		AlgoStrategy:     ev.AlgoStrategy,
 		AlgoKnown:        ev.AlgoKnown,
-		Deactivated:      cloneBoolPtr(ev.Deactivated),
+		Deactivated:      CloneBoolPtr(ev.Deactivated),
 		TriggerMethod:    ev.TriggerMethod,
 		OutsideRTH:       ev.OutsideRTH,
 		Quantity:         ev.Quantity,
 		LimitPrice:       ev.LimitPrice,
-		Trail:            cloneTrailSpec(ev.Trail),
+		Trail:            CloneTrailSpec(ev.Trail),
 		OpenClose:        ev.OpenClose,
 		Status:           ev.Status,
 		LifecycleStatus:  mapOrderJournalLifecycleStatus(ev),
@@ -786,8 +786,8 @@ func orderEventFromJournal(ev orderJournalEvent) rpc.OrderEvent {
 // or exercise (and the retired purge and restore actions) carrying the
 // request origin. Modify and cancel requests keep their origin on their own
 // events and never rewrite who placed the order.
-func orderJournalEventPlacesWithOrigin(ev orderJournalEvent) bool {
-	if ev.Type != orderJournalEventSendAttempted || ev.Origin == "" {
+func orderJournalEventPlacesWithOrigin(ev OrderJournalEvent) bool {
+	if ev.Type != OrderJournalEventSendAttempted || ev.Origin == "" {
 		return false
 	}
 	switch ev.ActionKind {
@@ -798,28 +798,14 @@ func orderJournalEventPlacesWithOrigin(ev orderJournalEvent) bool {
 	}
 }
 
-// orderOriginForRead passes a journaled request origin to read surfaces only
-// when it is one the write path journals (normalizedWriteOrigin). Anything
-// else reads as none instead of being guessed; read surfaces never infer an
-// origin a request did not record.
-func orderOriginForRead(origin string) string {
-	switch origin {
-	case rpc.OrderOriginAgent, rpc.OrderOriginHumanTTY, rpc.OrderOriginPairedDevice, rpc.OrderOriginDaemonPreAuthorised, rpc.OrderOriginDaemonOwnerQueued,
-		rpc.OrderOriginDaemonProtectiveGuard, rpc.OrderOriginDeskAutomatic:
-		return origin
-	default:
-		return ""
-	}
-}
-
-func orderJournalEventFromLifecycle(ev ibkrlib.OrderLifecycleEvent, at time.Time) (orderJournalEvent, bool) {
-	out := orderJournalEvent{
+func OrderJournalEventFromLifecycle(ev ibkrlib.OrderLifecycleEvent, at time.Time) (OrderJournalEvent, bool) {
+	out := OrderJournalEvent{
 		BrokerParentID:   ev.ParentID,
 		At:               at,
 		OrderRef:         ev.OrderRef,
 		ReservedOrderID:  ev.OrderID,
 		ClientID:         ev.ClientID,
-		clientIDPresent:  ev.ClientIDPresent,
+		ClientIDPresent:  ev.ClientIDPresent,
 		PermID:           ev.PermID,
 		Account:          ev.Account,
 		Symbol:           ev.Symbol,
@@ -839,12 +825,12 @@ func orderJournalEventFromLifecycle(ev ibkrlib.OrderLifecycleEvent, at time.Time
 		AdaptivePriority: ev.AdaptivePriority,
 		AlgoStrategy:     ev.AlgoStrategy,
 		AlgoKnown:        ev.AlgoKnown,
-		Deactivated:      cloneBoolPtr(ev.Deactivated),
+		Deactivated:      CloneBoolPtr(ev.Deactivated),
 		TriggerMethod:    ev.TriggerMethod,
 		OutsideRTH:       ev.OutsideRth,
 		Quantity:         ev.TotalQuantity,
 		LimitPrice:       ev.LimitPrice,
-		Trail:            trailSpecFromLifecycle(ev),
+		Trail:            TrailSpecFromLifecycle(ev),
 		OCAGroup:         ev.OcaGroup,
 		OCAType:          ev.OcaType,
 		Status:           ev.Status,
@@ -864,22 +850,22 @@ func orderJournalEventFromLifecycle(ev ibkrlib.OrderLifecycleEvent, at time.Time
 	}
 	switch ev.Type {
 	case ibkrlib.OrderLifecycleEventOpenOrder:
-		out.Type = orderJournalEventBrokerAcknowledged
-		out.SendState = orderSendStateBrokerAcknowledged
+		out.Type = OrderJournalEventBrokerAcknowledged
+		out.SendState = OrderSendStateBrokerAcknowledged
 		if out.Status == "" {
 			out.Status = "Submitted"
 		}
 	case ibkrlib.OrderLifecycleEventStatus:
-		out.Type = orderJournalEventStatusUpdated
-		if orderLifecycleStatusIsTerminal(mapBrokerOrderLifecycleWithDeactivation(ev.Status, ev.Filled, ev.Remaining, ev.Deactivated)) {
-			out.SendState = orderSendStateTerminal
+		out.Type = OrderJournalEventStatusUpdated
+		if OrderLifecycleStatusIsTerminal(MapBrokerOrderLifecycleWithDeactivation(ev.Status, ev.Filled, ev.Remaining, ev.Deactivated)) {
+			out.SendState = OrderSendStateTerminal
 		} else if brokerOrderStatusIsUncertainPending(ev.Status) {
-			out.SendState = orderSendStateUncertainSend
+			out.SendState = OrderSendStateUncertainSend
 		} else if ev.Status != "" {
-			out.SendState = orderSendStateBrokerAcknowledged
+			out.SendState = OrderSendStateBrokerAcknowledged
 		}
 	case ibkrlib.OrderLifecycleEventExecDetails:
-		out.Type = orderJournalEventStatusUpdated
+		out.Type = OrderJournalEventStatusUpdated
 		out.Status = "Execution"
 		out.Filled = ev.CumQty
 		out.LastFillPrice = ev.Price
@@ -889,43 +875,17 @@ func orderJournalEventFromLifecycle(ev ibkrlib.OrderLifecycleEvent, at time.Time
 		if out.Quantity > 0 && out.Filled >= out.Quantity-1e-9 {
 			out.Status = "Filled"
 			out.Remaining = 0
-			out.SendState = orderSendStateTerminal
+			out.SendState = OrderSendStateTerminal
 		}
 	case ibkrlib.OrderLifecycleEventError:
-		out.Type = orderJournalEventBrokerError
-		if orderLifecycleStatusIsTerminal(mapBrokerErrorLifecycleStatus(out.ErrorCode, out.Status)) {
-			out.SendState = orderSendStateTerminal
+		out.Type = OrderJournalEventBrokerError
+		if OrderLifecycleStatusIsTerminal(mapBrokerErrorLifecycleStatus(out.ErrorCode, out.Status)) {
+			out.SendState = OrderSendStateTerminal
 		} else {
-			out.SendState = orderSendStateUncertainSend
+			out.SendState = OrderSendStateUncertainSend
 		}
 	default:
-		return orderJournalEvent{}, false
+		return OrderJournalEvent{}, false
 	}
 	return out, out.ReservedOrderID > 0 || out.OrderRef != "" || out.PermID > 0
-}
-
-func trailSpecFromLifecycle(ev ibkrlib.OrderLifecycleEvent) *rpc.OrderTrailSpec {
-	switch strings.ToUpper(strings.TrimSpace(ev.OrderType)) {
-	case rpc.OrderTypeTRAIL, rpc.OrderTypeTRAILLIMIT:
-	default:
-		return nil
-	}
-	trail := &rpc.OrderTrailSpec{
-		Basis:            rpc.OrderTrailBasisInstrumentPrice,
-		InitialStopPrice: ev.TrailStopPrice,
-	}
-	if ev.TrailingPercent > 0 {
-		trail.OffsetType = rpc.OrderTrailOffsetPercent
-		trail.TrailingPercent = new(ev.TrailingPercent)
-	} else if ev.AuxPrice > 0 {
-		trail.OffsetType = rpc.OrderTrailOffsetAmount
-		trail.TrailingAmount = new(ev.AuxPrice)
-	}
-	if ev.LmtPriceOffset > 0 {
-		trail.LimitOffset = new(ev.LmtPriceOffset)
-	}
-	if trail.InitialStopPrice <= 0 && trail.TrailingPercent == nil && trail.TrailingAmount == nil && trail.LimitOffset == nil {
-		return nil
-	}
-	return trail
 }

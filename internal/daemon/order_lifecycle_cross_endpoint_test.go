@@ -6,6 +6,7 @@ package daemon
 import (
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -18,11 +19,11 @@ func TestCrossEndpointPairingRefusesAmbiguousOrContradictedRows(t *testing.T) {
 	row := func(endpoint, ref string, orderID, perm int) rpc.OrderView {
 		return rpc.OrderView{Endpoint: endpoint, ClientID: 31, Account: "DU1234567", Mode: "paper", OrderRef: ref, ReservedOrderID: orderID, PermID: perm, Open: true}
 	}
-	callback := orderJournalEvent{Type: orderJournalEventBrokerAcknowledged, Endpoint: "127.0.0.1:4002", ClientID: 31, clientIDPresent: true,
+	callback := orderbook.OrderJournalEvent{Type: orderbook.OrderJournalEventBrokerAcknowledged, Endpoint: "127.0.0.1:4002", ClientID: 31, ClientIDPresent: true,
 		Account: "DU1234567", Mode: "paper", OrderRef: "ord-prot", ReservedOrderID: 1002, PermID: 790001}
 	for _, tc := range []struct {
 		name     string
-		ev       func(orderJournalEvent) orderJournalEvent
+		ev       func(orderbook.OrderJournalEvent) orderbook.OrderJournalEvent
 		views    []rpc.OrderView
 		endpoint string // the paired row's endpoint, "" for no pairing
 	}{
@@ -31,10 +32,10 @@ func TestCrossEndpointPairingRefusesAmbiguousOrContradictedRows(t *testing.T) {
 		{"an unacknowledged row on another socket", nil,
 			[]rpc.OrderView{row("127.0.0.1:7497", "ord-prot", 1002, 0)}, "127.0.0.1:7497"},
 		{"an unacknowledged row under another order ID",
-			func(ev orderJournalEvent) orderJournalEvent { ev.ReservedOrderID = 1003; return ev },
+			func(ev orderbook.OrderJournalEvent) orderbook.OrderJournalEvent { ev.ReservedOrderID = 1003; return ev },
 			[]rpc.OrderView{row("127.0.0.1:7497", "ord-prot", 1002, 0)}, ""},
 		{"an unacknowledged row, callback without the order ID",
-			func(ev orderJournalEvent) orderJournalEvent { ev.ReservedOrderID = 0; return ev },
+			func(ev orderbook.OrderJournalEvent) orderbook.OrderJournalEvent { ev.ReservedOrderID = 0; return ev },
 			[]rpc.OrderView{row("127.0.0.1:7497", "ord-prot", 1002, 0)}, ""},
 		{"two unacknowledged rows naming the reference, one on this socket", nil,
 			[]rpc.OrderView{row("127.0.0.1:7497", "ord-prot", 1002, 0), row("127.0.0.1:4002", "ord-prot", 1002, 0)}, ""},
@@ -45,8 +46,8 @@ func TestCrossEndpointPairingRefusesAmbiguousOrContradictedRows(t *testing.T) {
 		{"the reference on this socket under another permanent ID", nil,
 			[]rpc.OrderView{row("127.0.0.1:7497", "ord-prot", 1002, 790001), row("127.0.0.1:4002", "ord-prot", 1002, 790002)}, ""},
 		{"an error callback without client or permanent ID",
-			func(ev orderJournalEvent) orderJournalEvent {
-				ev.Type, ev.OrderRef, ev.PermID, ev.clientIDPresent = orderJournalEventBrokerError, "", 0, false
+			func(ev orderbook.OrderJournalEvent) orderbook.OrderJournalEvent {
+				ev.Type, ev.OrderRef, ev.PermID, ev.ClientIDPresent = orderbook.OrderJournalEventBrokerError, "", 0, false
 				return ev
 			},
 			[]rpc.OrderView{row("127.0.0.1:7497", "ord-prot", 1002, 790001)}, ""},
@@ -82,10 +83,10 @@ func TestLifecyclePairingRespectsTheWholeScope(t *testing.T) {
 	}
 	stale := row("127.0.0.1:4002", "ord-stale", 40, 0, true)
 	other := row("127.0.0.1:7497", "ord-other", 40, 799999, true)
-	open := orderJournalEvent{Type: orderJournalEventBrokerAcknowledged, Endpoint: "127.0.0.1:4002", ClientID: 31, clientIDPresent: true,
+	open := orderbook.OrderJournalEvent{Type: orderbook.OrderJournalEventBrokerAcknowledged, Endpoint: "127.0.0.1:4002", ClientID: 31, ClientIDPresent: true,
 		Account: "DU1234567", Mode: "paper", OrderRef: "ord-other", ReservedOrderID: 40, PermID: 799999}
 	status := open
-	status.Type, status.OrderRef = orderJournalEventStatusUpdated, ""
+	status.Type, status.OrderRef = orderbook.OrderJournalEventStatusUpdated, ""
 	placed := row("127.0.0.1:7497", "ord-prot", 1002, 790001, true)
 	placed.PreviewTokenID = "tok-prot"
 	phantom := row("127.0.0.1:4002", "ord-prot", 1002, 790001, false)
@@ -93,7 +94,7 @@ func TestLifecyclePairingRespectsTheWholeScope(t *testing.T) {
 	stopAck.OrderRef, stopAck.ReservedOrderID, stopAck.PermID = "ord-prot", 1002, 790001
 	for _, tc := range []struct {
 		name     string
-		ev       orderJournalEvent
+		ev       orderbook.OrderJournalEvent
 		views    []rpc.OrderView
 		wantRef  string // the paired row's reference, "" for no pairing
 		wantSock string
@@ -105,7 +106,7 @@ func TestLifecyclePairingRespectsTheWholeScope(t *testing.T) {
 		{"orderStatus, a second never-acknowledged order 40 on another socket", status,
 			[]rpc.OrderView{stale, row("127.0.0.1:7497", "ord-other", 40, 0, true)}, "", ""},
 		{"orderStatus never introduces a permanent ID", status, []rpc.OrderView{stale}, "", ""},
-		{"openOrder naming the one never-acknowledged row (control)", func() orderJournalEvent { ev := open; ev.OrderRef = "ord-stale"; return ev }(), []rpc.OrderView{stale}, "ord-stale", "127.0.0.1:4002"},
+		{"openOrder naming the one never-acknowledged row (control)", func() orderbook.OrderJournalEvent { ev := open; ev.OrderRef = "ord-stale"; return ev }(), []rpc.OrderView{stale}, "ord-stale", "127.0.0.1:4002"},
 		{"a callback-born duplicate row loses to the placed row", stopAck, []rpc.OrderView{phantom, placed}, "ord-prot", "127.0.0.1:7497"},
 		{"two placed rows holding one permanent ID", stopAck, []rpc.OrderView{func() rpc.OrderView { v := phantom; v.PreviewTokenID = "tok-x"; return v }(), placed}, "", ""},
 	} {
@@ -128,18 +129,18 @@ func TestLifecyclePairingRespectsTheWholeScope(t *testing.T) {
 func TestOnlyAnOpenOrderNamingTheReferenceIntroducesAPermanentID(t *testing.T) {
 	t.Parallel()
 	row := rpc.OrderView{Endpoint: "127.0.0.1:4002", ClientID: 31, Account: "DU1234567", Mode: "paper", OrderRef: "ord-prot", ReservedOrderID: 1002, Open: true}
-	base := orderJournalEvent{Endpoint: "127.0.0.1:4002", ClientID: 31, clientIDPresent: true, Account: "DU1234567", Mode: "paper", ReservedOrderID: 1002, PermID: 799999}
+	base := orderbook.OrderJournalEvent{Endpoint: "127.0.0.1:4002", ClientID: 31, ClientIDPresent: true, Account: "DU1234567", Mode: "paper", ReservedOrderID: 1002, PermID: 799999}
 	for _, tc := range []struct {
 		name string
 		typ  string
 		ref  string
 		want bool
 	}{
-		{"orderStatus without a reference", orderJournalEventStatusUpdated, "", false},
-		{"execution without a reference", orderJournalEventStatusUpdated, "", false},
-		{"openOrder without a reference", orderJournalEventBrokerAcknowledged, "", false},
-		{"openOrder under another reference", orderJournalEventBrokerAcknowledged, "ord-other", false},
-		{"openOrder naming the reference", orderJournalEventBrokerAcknowledged, "ord-prot", true},
+		{"orderStatus without a reference", orderbook.OrderJournalEventStatusUpdated, "", false},
+		{"execution without a reference", orderbook.OrderJournalEventStatusUpdated, "", false},
+		{"openOrder without a reference", orderbook.OrderJournalEventBrokerAcknowledged, "", false},
+		{"openOrder under another reference", orderbook.OrderJournalEventBrokerAcknowledged, "ord-other", false},
+		{"openOrder naming the reference", orderbook.OrderJournalEventBrokerAcknowledged, "ord-prot", true},
 	} {
 		ev := base
 		ev.Type, ev.OrderRef = tc.typ, tc.ref

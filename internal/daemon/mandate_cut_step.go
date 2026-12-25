@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -135,7 +136,7 @@ func (e *proposalEngine) constitutionMandate() *risk.ConstitutionMandate {
 func (b automaticCutStep) bounded(contract rpc.ContractParams, fx float64) *rpc.OrderBoundedLimit {
 	out := &rpc.OrderBoundedLimit{Concession: 1, WorstPrice: b.WorstPrice, MaxSpreadPctOfMid: b.SpreadCapPct, ClampToWorst: true}
 	if b.GivePerUnitBase > 0 && positiveFinite(fx) {
-		out.MaxGive = b.GivePerUnitBase / (float64(contractMultiplier(contract)) * fx)
+		out.MaxGive = b.GivePerUnitBase / (float64(orderbook.ContractMultiplier(contract)) * fx)
 	}
 	return out
 }
@@ -254,10 +255,10 @@ func (e *proposalEngine) mandateCutSnapshotUnconfirmed(snap rpc.TradeProposalSna
 // did not issue. The order is then the owner's and keeps the limit it was
 // given. A change made in TWS itself leaves
 // no such event and is not seen here.
-func mandateCutChangedByHand(events orderEventRows, orderRef string) bool {
+func mandateCutChangedByHand(events orderbook.OrderEventRows, orderRef string) bool {
 	for key := range events {
-		for ev := range events.of(key) {
-			if ev.OrderRef == orderRef && ev.Type == orderJournalEventModifyRequested && ev.Origin != rpc.OrderOriginDaemonPreAuthorised {
+		for ev := range events.Of(key) {
+			if ev.OrderRef == orderRef && ev.Type == orderbook.OrderJournalEventModifyRequested && ev.Origin != rpc.OrderOriginDaemonPreAuthorised {
 				return true
 			}
 		}

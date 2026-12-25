@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -387,9 +388,9 @@ func (s *Server) journalOrderViewsForInventory() (journalInventory, bool) {
 
 // journalOrderInventoryFrom takes one journal read, so inventory consumers can
 // derive related evidence from that same frontier.
-func journalOrderInventoryFrom(journal orderJournalRead) journalInventory {
-	j := journalInventory{views: journal.views, legsByRef: map[string]map[int]rpc.StrategyOrderLeg{}, legsByOrderID: map[int]map[int]rpc.StrategyOrderLeg{}}
-	for event := range journal.rows.all() {
+func journalOrderInventoryFrom(journal orderbook.OrderJournalRead) journalInventory {
+	j := journalInventory{views: journal.Views, legsByRef: map[string]map[int]rpc.StrategyOrderLeg{}, legsByOrderID: map[int]map[int]rpc.StrategyOrderLeg{}}
+	for event := range journal.Rows.All() {
 		if event.StrategyGroup == nil || len(event.StrategyGroup.Legs) == 0 {
 			continue
 		}

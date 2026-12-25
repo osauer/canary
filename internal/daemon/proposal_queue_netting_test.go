@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -81,11 +82,11 @@ func TestQueuedIntentKeepsThePreAuthorisedSchedulerOffItsContract(t *testing.T) 
 // broker has or has not acknowledged, in the live synthetic account.
 func stagedJournalOrder(t *testing.T, srv *Server, ref string, conID int, symbol, action, sendState string, at time.Time) {
 	t.Helper()
-	typ := orderJournalEventSendAttempted
-	if sendState == orderSendStateBrokerAcknowledged {
-		typ = orderJournalEventBrokerAcknowledged
+	typ := orderbook.OrderJournalEventSendAttempted
+	if sendState == orderbook.OrderSendStateBrokerAcknowledged {
+		typ = orderbook.OrderJournalEventBrokerAcknowledged
 	}
-	if err := srv.orders.orderJournal.Append(orderJournalEvent{
+	if err := srv.orders.orderJournal.Append(orderbook.OrderJournalEvent{
 		At: at, Type: typ, OrderRef: ref, ReservedOrderID: 90 + conID%7, ClientID: 15, Account: "DU1234567", Endpoint: "127.0.0.1:4001",
 		Mode: rpc.AccountModeLive, Symbol: symbol, SecType: "OPT", ConID: conID, Action: action, OrderType: rpc.OrderTypeLMT,
 		TIF: rpc.OrderTIFDay, Quantity: 5, Remaining: 5, SendState: sendState, Source: proposalOrderSource,
@@ -102,11 +103,11 @@ func TestSameContractNettingSeesAnOrderCanarySentBeforeTheBrokerListsIt(t *testi
 		sendState string
 		want      string
 	}{
-		"sent, not yet acknowledged":     {601, rpc.OrderActionSell, orderSendStateSendAttempted, "existing_reduction_order"},
-		"sent, outcome unclear":          {601, rpc.OrderActionSell, orderSendStateUncertainSend, "existing_reduction_order"},
-		"acknowledged: broker's to list": {601, rpc.OrderActionSell, orderSendStateBrokerAcknowledged, ""},
-		"buying the contract":            {601, rpc.OrderActionBuy, orderSendStateSendAttempted, ""},
-		"another contract":               {602, rpc.OrderActionSell, orderSendStateSendAttempted, ""},
+		"sent, not yet acknowledged":     {601, rpc.OrderActionSell, orderbook.OrderSendStateSendAttempted, "existing_reduction_order"},
+		"sent, outcome unclear":          {601, rpc.OrderActionSell, orderbook.OrderSendStateUncertainSend, "existing_reduction_order"},
+		"acknowledged: broker's to list": {601, rpc.OrderActionSell, orderbook.OrderSendStateBrokerAcknowledged, ""},
+		"buying the contract":            {601, rpc.OrderActionBuy, orderbook.OrderSendStateSendAttempted, ""},
+		"another contract":               {602, rpc.OrderActionSell, orderbook.OrderSendStateSendAttempted, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			srv := newOrderReconcileTestServer(t, now)
@@ -145,7 +146,7 @@ func TestSameContractNettingSeesAnOrderCanarySentBeforeTheBrokerListsIt(t *testi
 	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: exitNow}, stateio.BrokerScope{Account: "DU1234567", Mode: rpc.AccountModeLive}, nil
 	}
-	stagedJournalOrder(t, srv, "synthetic-exit", 42, "TEST", rpc.OrderActionSell, orderSendStateSendAttempted, exitNow.Add(-time.Second))
+	stagedJournalOrder(t, srv, "synthetic-exit", 42, "TEST", rpc.OrderActionSell, orderbook.OrderSendStateSendAttempted, exitNow.Add(-time.Second))
 	exit.server = srv
 	by := rowsByBucket(t, generateSameContract(t, exit, exitPolicy, exitPos, exitNow), rpc.TradeProposalBucketOptionLossExit)
 	if !hasTradingBlocker(by[rpc.TradeProposalBucketOptionLossExit].Blockers, "existing_option_exit_order") {

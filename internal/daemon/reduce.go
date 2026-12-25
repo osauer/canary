@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -448,7 +449,7 @@ func (e *orderTransmitError) Unwrap() error { return e.err }
 // reads as "nothing was sent"; a consumed token and every error before the
 // transmit keep their codes.
 func reducePlaceBlocker(err error) rpc.TradingBlocker {
-	if errors.Is(err, errOrderPreviewTokenAlreadyUsed) {
+	if errors.Is(err, orderbook.ErrOrderPreviewTokenAlreadyUsed) {
 		return rpc.TradingBlocker{Code: "token_consumed", Message: err.Error(), Action: "This token was already submitted; check open orders, then preview again for a further reduction."}
 	}
 	if _, ok := errors.AsType[*orderTransmitError](err); ok && ibkrlib.SendDispositionOf(err) != ibkrlib.SendDispositionDefinitelyUnsent {

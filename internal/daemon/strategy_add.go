@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -103,7 +104,7 @@ func validateStrategyOpenVertical(g *rpc.StrategyOrderDraft, limit float64) erro
 	l, s := long.Contract, short.Contract
 	right := strings.ToUpper(strings.TrimSpace(l.Right))
 	for _, c := range []rpc.ContractParams{l, s} {
-		if !strings.EqualFold(c.SecType, "OPT") || c.ConID <= 0 || !strings.EqualFold(c.Currency, "USD") || !strings.EqualFold(c.Exchange, "SMART") || contractMultiplier(c) != 100 || !(c.Strike > 0) {
+		if !strings.EqualFold(c.SecType, "OPT") || c.ConID <= 0 || !strings.EqualFold(c.Currency, "USD") || !strings.EqualFold(c.Exchange, "SMART") || orderbook.ContractMultiplier(c) != 100 || !(c.Strike > 0) {
 			return fmt.Errorf("both legs of a spread must be exact US dollar options of 100 shares on SMART")
 		}
 	}
@@ -197,7 +198,7 @@ func strategyAddCovered(g *rpc.StrategyOrderDraft) bool {
 				break
 			}
 			l := leg.Contract
-			if room[i] <= 0 || !strings.EqualFold(l.Right, s.Right) || strings.TrimSpace(l.Expiry) != strings.TrimSpace(s.Expiry) || contractMultiplier(l) != contractMultiplier(s) ||
+			if room[i] <= 0 || !strings.EqualFold(l.Right, s.Right) || strings.TrimSpace(l.Expiry) != strings.TrimSpace(s.Expiry) || orderbook.ContractMultiplier(l) != orderbook.ContractMultiplier(s) ||
 				!strings.EqualFold(strings.TrimSpace(l.TradingClass), strings.TrimSpace(s.TradingClass)) {
 				continue
 			}
@@ -224,7 +225,7 @@ func strategyAddNetPremium(draft rpc.OrderDraft) float64 {
 	if g == nil || len(g.Legs) == 0 || !(draft.LimitPrice > 0) {
 		return 0
 	}
-	return float64(g.Units) * draft.LimitPrice * float64(contractMultiplier(g.Legs[0].Contract))
+	return float64(g.Units) * draft.LimitPrice * float64(orderbook.ContractMultiplier(g.Legs[0].Contract))
 }
 
 // strategyAddCapNotional is the notional the order cap reads for a strategy
@@ -298,7 +299,7 @@ func validateStrategyAddDraft(limits risk.OrderLimitsInForce, draft rpc.OrderDra
 	}
 	sells := false
 	for _, leg := range group.Legs {
-		wantQuantity := absOrderRatio(leg.Ratio) * group.Units
+		wantQuantity := orderbook.AbsOrderRatio(leg.Ratio) * group.Units
 		if wantQuantity <= 0 || leg.Quantity != wantQuantity || leg.Quantity > limits.MaxOptionContracts || !strings.EqualFold(leg.Contract.SecType, "OPT") {
 			return fmt.Errorf("strategy leg %d violates the proportional option quantity limit", leg.Contract.ConID)
 		}

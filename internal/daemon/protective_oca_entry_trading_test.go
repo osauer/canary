@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
@@ -21,7 +22,7 @@ func TestSaleDoesNotCancelHeldAttachedChild(t *testing.T) {
 			r := newCloseLinkRig(t, false, "")
 			r.position += filled
 			c := closeLinkContract(false)
-			parent := orderJournalEvent{At: r.now, Type: orderJournalEventBrokerAcknowledged, OrderRef: "synthetic-entry", PreviewTokenID: "synthetic-pair", ReservedOrderID: 1001, ClientID: 31, Account: "DU1234567", Endpoint: "127.0.0.1:4002", Mode: "paper", ConID: c.ConID, Symbol: c.Symbol, SecType: c.SecType, Exchange: c.Exchange, Currency: c.Currency, Action: "BUY", OrderType: "LMT", TIF: "DAY", Quantity: 70, Remaining: 70, LimitPrice: 100, AttachedStop: &rpc.AttachedStockStop{Price: 90}, Status: "Submitted", SendState: orderSendStateBrokerAcknowledged}
+			parent := orderbook.OrderJournalEvent{At: r.now, Type: orderbook.OrderJournalEventBrokerAcknowledged, OrderRef: "synthetic-entry", PreviewTokenID: "synthetic-pair", ReservedOrderID: 1001, ClientID: 31, Account: "DU1234567", Endpoint: "127.0.0.1:4002", Mode: "paper", ConID: c.ConID, Symbol: c.Symbol, SecType: c.SecType, Exchange: c.Exchange, Currency: c.Currency, Action: "BUY", OrderType: "LMT", TIF: "DAY", Quantity: 70, Remaining: 70, LimitPrice: 100, AttachedStop: &rpc.AttachedStockStop{Price: 90}, Status: "Submitted", SendState: orderbook.OrderSendStateBrokerAcknowledged}
 			parent.Filled, parent.Remaining = filled, 70-filled
 			if err := r.srv.orders.orderJournal.Append(parent); err != nil {
 				t.Fatal(err)

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -222,7 +223,7 @@ func TestFullPositionStopPlanTracksSizeAndRatchet(t *testing.T) {
 
 func TestOwnerQueueRecoveryRequiresDefiniteUnsentEvidence(t *testing.T) {
 	rec := queuedAuthRecord{Terms: rpc.QueuedAuthTerms{Version: 2}, PreviewTokenID: "token"}
-	base := []orderJournalEvent{{Type: orderJournalEventSendAttempted, PreviewTokenID: "token", OrderRef: "order"}}
+	base := []orderbook.OrderJournalEvent{{Type: orderbook.OrderJournalEventSendAttempted, PreviewTokenID: "token", OrderRef: "order"}}
 	for _, tc := range []struct {
 		disposition string
 		ack         bool
@@ -231,9 +232,9 @@ func TestOwnerQueueRecoveryRequiresDefiniteUnsentEvidence(t *testing.T) {
 		{"", false, orderSendUnclear}, {"definitely_unsent", false, orderSendFailedUnsent},
 		{"definitely_unsent", true, orderSendReached}, {"may_have_written", false, orderSendUnclear},
 	} {
-		events := append(append([]orderJournalEvent{}, base...), orderJournalEvent{Type: orderJournalEventSendError, PreviewTokenID: "token", SendDisposition: ibkrlib.SendDisposition(tc.disposition)})
+		events := append(append([]orderbook.OrderJournalEvent{}, base...), orderbook.OrderJournalEvent{Type: orderbook.OrderJournalEventSendError, PreviewTokenID: "token", SendDisposition: ibkrlib.SendDisposition(tc.disposition)})
 		if tc.ack {
-			events = append(events, orderJournalEvent{Type: orderJournalEventBrokerAcknowledged, PreviewTokenID: "token", OrderRef: "order"})
+			events = append(events, orderbook.OrderJournalEvent{Type: orderbook.OrderJournalEventBrokerAcknowledged, PreviewTokenID: "token", OrderRef: "order"})
 		}
 		if got, _ := queuedJournalSendOutcome(events, rec); got != tc.want {
 			t.Fatalf("%+v: got %v", tc, got)
@@ -376,14 +377,14 @@ func TestFullPositionStopResizesThroughBrokerPath(t *testing.T) {
 			}
 			rec := rig.queued(q.Queue.Terms.QueueID)
 			events := journalEventsForToken(t, rig.server, rec.PreviewTokenID)
-			var ack orderJournalEvent
+			var ack orderbook.OrderJournalEvent
 			for _, ev := range events {
-				if ev.Type == orderJournalEventSendAttempted {
+				if ev.Type == orderbook.OrderJournalEventSendAttempted {
 					ack = ev
 				}
 			}
-			ack.Type = orderJournalEventBrokerAcknowledged
-			ack.SendState = orderSendStateBrokerAcknowledged
+			ack.Type = orderbook.OrderJournalEventBrokerAcknowledged
+			ack.SendState = orderbook.OrderSendStateBrokerAcknowledged
 			ack.Status = "Submitted"
 			ack.Remaining = 100 - filled
 			ack.Filled = filled

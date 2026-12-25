@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -27,8 +28,8 @@ func TestBrokerPermissionRecoveryIncreasingModify(t *testing.T) {
 			s := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
 			contract := rpc.ContractParams{ConID: 910091, Symbol: "SYNTH", SecType: "OPT", Exchange: "SMART", Currency: "USD", Expiry: "20260619", Right: "C", Strike: 2, Multiplier: 100}
 			draft := rpc.OrderDraft{Contract: contract, OrderRef: "synthetic-permission-modify", Action: rpc.OrderActionBuy, Quantity: 2, OrderType: rpc.OrderTypeLMT, LimitPrice: 2.0, TIF: rpc.OrderTIFDay, OpenClose: "O"}
-			event := orderJournalEventForDraft(draft, orderJournalEventBrokerAcknowledged, s.currentTradingStatus(), "synthetic-original-preview", 1002, s.orderNow())
-			event.Remaining, event.Status, event.SendState = 2, "Submitted", orderSendStateBrokerAcknowledged
+			event := orderJournalEventForDraft(draft, orderbook.OrderJournalEventBrokerAcknowledged, s.currentTradingStatus(), "synthetic-original-preview", 1002, s.orderNow())
+			event.Remaining, event.Status, event.SendState = 2, "Submitted", orderbook.OrderSendStateBrokerAcknowledged
 			if err := s.orders.orderJournal.Append(event); err != nil {
 				t.Fatal(err)
 			}

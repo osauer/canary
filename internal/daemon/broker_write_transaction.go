@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -611,7 +612,7 @@ func (wg *brokerWireGuardRun) checkExerciseModifyAndDesk() error {
 		}
 	}
 	if wg.binding.orderID > 0 && wg.binding.orderEventSeq > 0 {
-		latest, err := s.orders.orderJournal.LatestOrderEventSeq(orderJournalEvent{
+		latest, err := s.orders.orderJournal.LatestOrderEventSeq(orderbook.OrderJournalEvent{
 			Endpoint: cmp.Or(wg.binding.orderEndpoint, wg.binding.endpoint), ClientID: wg.binding.clientID,
 			Account: wg.binding.scope.Account, Mode: wg.binding.scope.Mode,
 			ReservedOrderID: wg.binding.orderID,

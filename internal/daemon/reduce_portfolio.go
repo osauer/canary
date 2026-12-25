@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
 )
@@ -639,7 +640,7 @@ func reduceLegFromTokenOutcome(out reduceTokenOutcome) rpc.TradeProposalReduceLe
 		leg.PreviewTokenID = out.payload.TokenID
 		leg.SubmitEligible = true
 		leg.Terms = reduceTermsFor(draft, out.payload.Quote, out.payload.TokenID, out.payload.ExpiresAt, reduceAlgoNoteFor(draft))
-		leg.Notional = float64(draft.Quantity) * draft.LimitPrice * float64(contractMultiplier(draft.Contract))
+		leg.Notional = float64(draft.Quantity) * draft.LimitPrice * float64(orderbook.ContractMultiplier(draft.Contract))
 		leg.NotionalCurrency = draft.Contract.Currency
 	}
 	if out.rowFound {
