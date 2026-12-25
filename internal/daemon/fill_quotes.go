@@ -356,7 +356,7 @@ func (rt *fillQuoteRuntime) list(account, mode string) []rpc.FillQuoteRecord {
 		record := stored.Record
 		// All older rows used order-entry authority, including contradictory
 		// paper/live settings. The concrete stored account owns its identity.
-		record.Mode = accountModeForStatus(0, stored.Account)
+		record.Mode = stateio.AccountMode(0, stored.Account)
 		if mode != "" && !strings.EqualFold(record.Mode, mode) {
 			continue
 		}
@@ -639,7 +639,7 @@ func fillQuoteFillFromJournal(ev orderbook.OrderJournalEvent, source string) fil
 	execAt, execSource := fillQuoteExecTime(ev.ExecTime, ev.At.UTC())
 	rec := rpc.FillQuoteRecord{
 		Version: fillQuoteVersion, ExecID: strings.TrimSpace(ev.ExecID), Source: source, Seen: rpc.FillQuoteSeenCallback,
-		Mode: accountModeForStatus(0, ev.Account), OrderRef: strings.TrimSpace(ev.OrderRef), PermID: ev.PermID,
+		Mode: stateio.AccountMode(0, ev.Account), OrderRef: strings.TrimSpace(ev.OrderRef), PermID: ev.PermID,
 		Contract: fillQuoteContract(ev.ConID, ev.Symbol, ev.SecType, ev.Currency, ev.LocalSymbol, ev.TradingClass, ev.Expiry, ev.Strike, ev.Right, ev.Multiplier),
 		Venue:    strings.TrimSpace(ev.Exchange), Side: fillQuoteSide(ev.ExecSide, ev.Action), Quantity: ev.ExecShares, Price: ev.LastFillPrice,
 		ExecTime: execAt, ExecTimeSource: execSource, ObservedAt: ev.At.UTC(),
@@ -666,7 +666,7 @@ func fillQuoteFillFromExecution(ev ibkrlib.OrderLifecycleEvent, status rpc.Tradi
 	execAt, execSource := fillQuoteExecTime(ev.ExecTime, now)
 	rec := rpc.FillQuoteRecord{
 		Version: fillQuoteVersion, ExecID: strings.TrimSpace(ev.ExecID), Source: source, Seen: rpc.FillQuoteSeenPoll,
-		Mode: accountModeForStatus(status.GatewayPort, account), OrderRef: strings.TrimSpace(ev.OrderRef), PermID: ev.PermID,
+		Mode: stateio.AccountMode(status.GatewayPort, account), OrderRef: strings.TrimSpace(ev.OrderRef), PermID: ev.PermID,
 		Contract: fillQuoteContract(ev.ConID, ev.Symbol, ev.SecType, ev.Currency, ev.LocalSymbol, ev.TradingClass, ev.Expiry, ev.Strike, ev.Right, ev.Multiplier),
 		Venue:    strings.TrimSpace(ev.Exchange), Side: fillQuoteSide(ev.ExecutionSide, ""), Quantity: ev.Shares, Price: ev.Price,
 		ExecTime: execAt, ExecTimeSource: execSource, ObservedAt: now.UTC(),

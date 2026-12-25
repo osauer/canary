@@ -503,33 +503,13 @@ func originPinnedOrDefault(pinned bool) string {
 	return string(discover.OriginDefault)
 }
 
-// A concrete broker account determines mode; port conventions are only a
-// display fallback before identity arrives, never trading authorization.
 // brokerAccountMode is the mode of the daemon's account under its broker: IBKR's
 // from the account's own prefix, any other broker's as the session reported it.
 func (s *Server) brokerAccountMode(account string) string {
 	if s != nil && s.opendBroker.opend != nil {
 		return s.opendBroker.opend.Scope().Mode
 	}
-	return accountModeForStatus(0, account)
-}
-
-func accountModeForStatus(port int, account string) string {
-	account = strings.TrimSpace(account)
-	if stateio.BrokerScopeAccountConcrete(account) {
-		if strings.HasPrefix(strings.ToUpper(account), "DU") {
-			return rpc.AccountModePaper
-		}
-		return rpc.AccountModeLive
-	}
-	switch port {
-	case 4002, 7497:
-		return rpc.AccountModePaper
-	case 4001, 7496:
-		return rpc.AccountModeLive
-	default:
-		return rpc.AccountModeUnknown
-	}
+	return stateio.AccountMode(0, account)
 }
 
 func (s *Server) orderJournalSummary() (orderbook.OrderJournalSummary, error) {

@@ -172,7 +172,7 @@ func (s *Server) statusHealthSnapshot() *rpc.HealthResult {
 		lastErr,
 		time.Since(s.startedAt),
 	)
-	res.AccountMode = accountModeForStatus(ep.Port, accountForMode)
+	res.AccountMode = stateio.AccountMode(ep.Port, accountForMode)
 	if s.opendBroker.opend != nil {
 		res.AccountMode = s.opendBroker.opend.Scope().Mode
 	}

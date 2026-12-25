@@ -181,7 +181,7 @@ func statusMode(status rpc.TradingStatus) string {
 	if status.Broker != "" {
 		return status.AccountMode
 	}
-	return accountModeForStatus(status.GatewayPort, status.Account)
+	return stateio.AccountMode(status.GatewayPort, status.Account)
 }
 
 func (s *Server) currentBrokerStateScope() stateio.BrokerScope {
@@ -249,7 +249,7 @@ func brokerStateScopeFromSnapshot(configuredAccount, endpointAccount string, por
 	}
 	return stateio.BrokerScope{
 		Account: account,
-		Mode:    accountModeForStatus(port, account),
+		Mode:    stateio.AccountMode(port, account),
 	}
 }
 

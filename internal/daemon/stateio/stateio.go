@@ -363,3 +363,25 @@ func SaveMarketDocument(ctx context.Context, store *corestore.Store, scopeKey, s
 	}
 	return fmt.Errorf("save market document %s/%s: %w after %d attempts", scopeKey, stateKind, corestore.ErrRevisionConflict, MarketAuthorityWriteAttempts)
 }
+
+// AccountMode is the mode an account trades in: paper or live.
+//
+// A concrete broker account determines mode; port conventions are only a
+// display fallback before identity arrives, never trading authorization.
+func AccountMode(port int, account string) string {
+	account = strings.TrimSpace(account)
+	if BrokerScopeAccountConcrete(account) {
+		if strings.HasPrefix(strings.ToUpper(account), "DU") {
+			return rpc.AccountModePaper
+		}
+		return rpc.AccountModeLive
+	}
+	switch port {
+	case 4002, 7497:
+		return rpc.AccountModePaper
+	case 4001, 7496:
+		return rpc.AccountModeLive
+	default:
+		return rpc.AccountModeUnknown
+	}
+}

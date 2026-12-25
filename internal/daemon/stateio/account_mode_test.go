@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package stateio
 
 import (
 	"testing"
@@ -43,7 +43,7 @@ func TestAccountDecidesTheModeBeforeThePort(t *testing.T) {
 		{"an account with a blank inside", "DU 1234567", byPort},
 	} {
 		for i, port := range ports {
-			if got := accountModeForStatus(port, c.account); got != c.want[i] {
+			if got := AccountMode(port, c.account); got != c.want[i] {
 				t.Errorf("%s on port %d: %q, want %q", c.name, port, got, c.want[i])
 			}
 		}
