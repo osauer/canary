@@ -482,9 +482,12 @@ type marketCacheRuntime struct {
 	chainRecorder           chainRecorderRuntime
 	marketTapeArchiveFailed atomic.Bool
 	// marketRead answers market.read callers from one recent read.
-	marketRead    marketReadCache
-	dataHealth    dataHealthState
-	marketData    marketDataCache
+	marketRead marketReadCache
+	dataHealth dataHealthState
+	// charts is what chart history remembers between reads.
+	charts marketDataCache
+	// marketLoopWG joins the background readers of market data.
+	marketLoopWG  sync.WaitGroup
 	lendingMarket lendingMarketCache
 	shortInterest shortInterestCache
 	// minTickByConID caches broker-reported minimum price increments per

@@ -190,13 +190,11 @@ func (s *Server) replayHistoryHeld(ctx context.Context, underlying edgecore.Exit
 		}
 		read.sources = append(read.sources, src)
 	}
-	key, _, identityErr := marketHistoryIdentity(read.params)
-	if identityErr == nil {
-		if saved, _, err := s.loadMarketHistory(ctx, key); err == nil && saved != nil {
-			read.sources = append(read.sources, replayHistorySourceOf(saved.Result))
-		}
-	} else {
+	saved, identityErr := s.charts().retainedHistory(ctx, read.params)
+	if identityErr != nil {
 		read.note = edgecore.ExitReplayHistoryNote{Reason: rpc.EdgeReplayHistoryInstrumentUnavailable, Detail: identityErr.Error()}
+	} else if saved != nil {
+		read.sources = append(read.sources, replayHistorySourceOf(*saved))
 	}
 	read.merged = mergeReplaySources(read.sources)
 	return read
@@ -238,7 +236,7 @@ func (s *Server) startReplayFetch(ctx context.Context, read *replayRead) *replay
 	}
 	f := &replayFetch{done: make(chan struct{})}
 	st.inflight[key] = f
-	fetch := s.marketHistoryRequest
+	fetch := s.charts().marketHistoryRequest
 	if s.testSeams.replayHistoryFetchForTest != nil {
 		fetch = s.testSeams.replayHistoryFetchForTest
 	}

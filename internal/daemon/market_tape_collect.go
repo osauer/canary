@@ -26,7 +26,7 @@ func (s *Server) startMarketTapeCollection(ctx context.Context) {
 	if _, err := markettape.UpdateArchiveStatus(ctx, s.coreStore, time.Now(), false); err != nil {
 		s.marketCaches.marketTapeArchiveFailed.Store(true)
 	}
-	s.marketCaches.marketData.loopWG.Go(func() {
+	s.marketCaches.marketLoopWG.Go(func() {
 		ticker := time.NewTicker(10 * time.Minute)
 		defer ticker.Stop()
 		var lastAttempt time.Time
@@ -36,7 +36,7 @@ func (s *Server) startMarketTapeCollection(ctx context.Context) {
 				if s.collectMarketTape(ctx, func(ctx context.Context) (*rpc.MarketTapeResult, error) {
 					// Refresh the fixed benchmark/basket histories on the paced lane,
 					// without registering all-day interactive chart interest.
-					return s.buildAndArchiveMarketTape(ctx, rpc.MarketTapeParams{Sessions: 60}, s.marketHistoryRequest)
+					return s.buildAndArchiveMarketTape(ctx, rpc.MarketTapeParams{Sessions: 60}, s.charts().marketHistoryRequest)
 				}) {
 					lastAttempt = now
 				}

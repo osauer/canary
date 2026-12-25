@@ -125,7 +125,7 @@ func TestEdgeLevelsANameTheBrokerCannotReadIsLeftOutNotWaitedOn(t *testing.T) {
 func seedLevelDaily(t *testing.T, store *corestore.Store, now time.Time, symbol, historyRange string, from, to time.Time) {
 	t.Helper()
 	p := rpc.MarketHistoryParams{Contract: rpc.ContractParams{Symbol: symbol, SecType: "STK", Exchange: "SMART", Currency: "USD"}, Range: historyRange}
-	key, normalized, err := marketHistoryIdentity(p)
+	key, normalized, err := (&Server{}).charts().marketHistoryIdentity(p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +137,7 @@ func seedLevelDaily(t *testing.T, store *corestore.Store, now time.Time, symbol,
 		}
 	}
 	result.RequestedStart, result.Start, result.End = result.Points[0].At, result.Points[0].At, result.Points[len(result.Points)-1].At
-	payload, err := json.Marshal(storedMarketHistory{Version: 1, Identity: key, FullReadAt: now, Result: result})
+	payload, err := json.Marshal(map[string]any{"version": 1, "identity": key, "full_read_at": now, "result": result})
 	if err != nil {
 		t.Fatal(err)
 	}

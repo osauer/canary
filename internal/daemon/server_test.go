@@ -399,6 +399,17 @@ func privateTestDir(t *testing.T) string {
 	return dir
 }
 
+// storedServer is a server over a new state store and nothing else.
+func storedServer(t *testing.T) *Server {
+	t.Helper()
+	store, err := corestore.Open(t.Context(), corestore.Options{Path: filepath.Join(privateTestDir(t), "daemon.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	return &Server{coreStore: store}
+}
+
 func mustLocation(t *testing.T, name string) *time.Location {
 	t.Helper()
 	loc, err := time.LoadLocation(name)

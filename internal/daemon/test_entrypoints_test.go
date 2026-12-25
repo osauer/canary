@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
@@ -212,12 +211,6 @@ func mandateLastSessions(now time.Time) (last, previous string, ok bool) {
 func (c *mandateVerdictCache) current() (*rpc.MandateRiskResult, *mandate.Input, time.Time, string) {
 	k := c.kept()
 	return k.result, k.input, k.evaluatedAt, k.fingerprint
-}
-
-// fetchMarketHistory composes acquisition and selection around the broker reader;
-// the reader owns exact contract resolution and session continuity.
-func fetchMarketHistory(ctx context.Context, p rpc.MarketHistoryParams, tailDays int, now time.Time, fetch func(context.Context, broker.Instrument, int, string, time.Duration) (broker.BarSeries, error)) (*rpc.MarketHistoryResult, error) {
-	return readMarketHistoryBars(ctx, p, tailDays, now, fetch, false)
 }
 
 func (s *Server) confirmPreviewTokenForPlace(token string) (orderPreviewTokenPayload, error) {

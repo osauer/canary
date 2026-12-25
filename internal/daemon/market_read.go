@@ -202,11 +202,12 @@ func (s *Server) readMarket(ctx context.Context) (*rpc.MarketReadResult, error) 
 		mu.Unlock()
 	}
 	var wg sync.WaitGroup
+	charts := s.charts()
 	intraday := func(dst **rpc.MarketHistoryResult, c rpc.ContractParams) {
 		wg.Go(func() {
 			p := rpc.MarketHistoryParams{Contract: c, Range: "1D"}
-			s.rememberMarketHistory(p)
-			r := s.retainedHistory(ctx, p)
+			charts.rememberMarketHistory(p)
+			r, _ := charts.retainedHistory(ctx, p)
 			// A missing series, or one the refresh worker has let go stale,
 			// is read in the background, at most once per retry window.
 			if _, reason := marketReadIntraday(r, c.Symbol, state, now); reason != "" {
@@ -222,9 +223,9 @@ func (s *Server) readMarket(ctx context.Context) (*rpc.MarketReadResult, error) 
 		wg.Go(func() {
 			p := rpc.MarketHistoryParams{Contract: c, Range: "6M"}
 			if follow {
-				s.rememberMarketHistory(p)
+				charts.rememberMarketHistory(p)
 			}
-			r := s.retainedHistory(ctx, p)
+			r, _ := charts.retainedHistory(ctx, p)
 			if marketReadDailyBar(r, c.Symbol, prior.Date) == nil || state == rpc.MarketReadClosed && marketReadDailyBar(r, c.Symbol, session.Date) == nil {
 				s.requestMarketReadHistory(p, now)
 			}
@@ -242,7 +243,7 @@ func (s *Server) readMarket(ctx context.Context) (*rpc.MarketReadResult, error) 
 		daily(c, false, func(r *rpc.MarketHistoryResult) { src.Leaders[i].Daily = r })
 		wg.Go(func() {
 			p := rpc.MarketHistoryParams{Contract: c, Range: "1D"}
-			r := s.retainedHistory(ctx, p)
+			r, _ := charts.retainedHistory(ctx, p)
 			// The first bar is the open's fallback where the quote names
 			// none. A leader nothing else charts had no bars at all, so
 			// its gap went unread all session. In the session
@@ -379,7 +380,7 @@ func (s *Server) marketReadFrontLook(ctx context.Context, reads broker.Reads, ro
 // bounded, coalescing history request, at most once per retry window, on the
 // background pacing lane so it never waits ahead of an interactive request.
 func (s *Server) requestMarketReadHistory(p rpc.MarketHistoryParams, now time.Time) {
-	key, _, err := marketHistoryIdentity(p)
+	key, _, err := s.charts().marketHistoryIdentity(p)
 	if err != nil {
 		return
 	}
@@ -402,7 +403,7 @@ func (s *Server) requestMarketReadHistory(p rpc.MarketHistoryParams, now time.Ti
 	go func() {
 		ctx, cancel := context.WithTimeout(ibkrlib.WithRequestPriority(context.Background(), ibkrlib.PriorityBackground), marketHistoryRefreshWindow)
 		defer cancel()
-		_, _ = s.marketHistoryRequest(ctx, p)
+		_, _ = s.charts().marketHistoryRequest(ctx, p)
 	}()
 }
 
@@ -422,72 +423,8 @@ func (s *Server) seedMarketReadBaseline(date string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(ibkrlib.WithRequestPriority(context.Background(), ibkrlib.PriorityBackground), marketHistoryRefreshWindow)
 		defer cancel()
-		_ = s.seedIntradayHistory(ctx, rpc.MarketHistoryParams{Contract: marketReadSPY, Range: "1D"})
+		_ = s.charts().seedIntradayHistory(ctx, rpc.MarketHistoryParams{Contract: marketReadSPY, Range: "1D"})
 	}()
-}
-
-// seedIntradayHistory reads an intraday series' whole padded window from the
-// broker and adds it to the retained record, removing nothing recorded.
-func (s *Server) seedIntradayHistory(ctx context.Context, p rpc.MarketHistoryParams) error {
-	key, p, err := marketHistoryIdentity(p)
-	if err != nil {
-		return err
-	}
-	fetch := s.fetchMarketHistoryDays
-	if s.testSeams.marketHistoryFetchForTest != nil {
-		fetch = s.testSeams.marketHistoryFetchForTest
-	}
-	now := time.Now()
-	fresh, err := fetch(ctx, p, 0, now)
-	if err == nil && fresh == nil {
-		err = errors.New("history response absent")
-	}
-	if err == nil {
-		err = s.validStoredHistory(*fresh)
-	}
-	if err == nil && !historyResponseMatches(p, *fresh, now) {
-		err = errors.New("history response identity or clock changed")
-	}
-	if err != nil {
-		return err
-	}
-	s.marketCaches.marketData.storeMu.Lock()
-	defer s.marketCaches.marketData.storeMu.Unlock()
-	latest, _, err := s.loadMarketHistory(ctx, key)
-	if err != nil {
-		return err
-	}
-	if latest != nil && (latest.Result.Contract != fresh.Contract || latest.Result.PriceBasis != fresh.PriceBasis) {
-		return errors.New("retained series changed identity")
-	}
-	if latest != nil && latest.Result.AsOf.After(fresh.AsOf) {
-		return nil // a newer read landed meanwhile; the next seed can add the days
-	}
-	next := mergeMarketHistory(key, latest, *fresh, false, now)
-	if s.coreStore == nil {
-		return nil
-	}
-	payload, err := json.Marshal(next)
-	if err != nil {
-		return err
-	}
-	_, err = s.coreStore.SaveChartCache(ctx, key, payload)
-	return err
-}
-
-// retainedHistory is a series exactly as the chart cache retains it, every
-// recorded day included, or nil. It never asks the broker.
-func (s *Server) retainedHistory(ctx context.Context, p rpc.MarketHistoryParams) *rpc.MarketHistoryResult {
-	key, _, err := marketHistoryIdentity(p)
-	if err != nil {
-		return nil
-	}
-	saved, _, err := s.loadMarketHistory(ctx, key)
-	if err != nil || saved == nil {
-		return nil
-	}
-	r := saved.Result
-	return &r
 }
 
 // historyFetchedAt is when the bars of a history result were read from the

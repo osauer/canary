@@ -61,7 +61,7 @@ func TestMarketReadAnswersWithinItsBudgetWhileHistoryIsSlow(t *testing.T) {
 // window, however many reads find it missing meanwhile. The synthetic broker
 // answers every request at once with a failure, so its slots free and the
 // series stays missing; what reaches it is counted per series. Between reads
-// the history request's own short memo of results is aged past its expiry, as
+// the history request's own short memo of results is emptied, as
 // real time would, so only the read's rule can stop a repeat.
 func TestMarketReadAsksForAMissingSeriesOncePerRetryWindow(t *testing.T) {
 	store := tapeArchiveTestStore(t, filepath.Join(privateTestDir(t), "daemon.db"))
@@ -102,17 +102,16 @@ func TestMarketReadAsksForAMissingSeriesOncePerRetryWindow(t *testing.T) {
 		now = now.Add(d)
 		clock.Unlock()
 	}
+	// The request memo keeps sixty-four completed reads; as many others push
+	// out what it holds.
+	fill := 0
 	ageMemo := func() {
-		s.marketCaches.marketData.mu.Lock()
-		defer s.marketCaches.marketData.mu.Unlock()
-		for _, e := range s.marketCaches.marketData.history {
-			select {
-			case <-e.done:
-				e.expires = time.Time{}
-			default:
-			}
+		for range 64 {
+			fill++
+			_, _ = s.charts().marketHistoryRequest(t.Context(), rpc.MarketHistoryParams{Contract: rpc.ContractParams{Symbol: fmt.Sprintf("FILL%d", fill), SecType: "STK", Exchange: "SMART", Currency: "USD"}, Range: "1D"})
 		}
 	}
+
 	read := func() {
 		t.Helper()
 		if _, err := s.handleMarketRead(t.Context(), &rpc.Request{}); err != nil {
@@ -237,14 +236,14 @@ func TestMarketReadSeedsTheVolumeBaselineOnce(t *testing.T) {
 		},
 	}
 	p := rpc.MarketHistoryParams{Contract: marketReadSPY, Range: "1D"}
-	if err := s.seedIntradayHistory(t.Context(), p); err != nil {
+	if err := s.charts().seedIntradayHistory(t.Context(), p); err != nil {
 		t.Fatal(err)
 	}
 	if tail := <-fetches; tail != 0 {
 		t.Errorf("seed read the tail (%d days), not the whole window", tail)
 	}
-	got := s.retainedHistory(t.Context(), p)
-	if got == nil || len(got.Points) != 4 {
+	got, err := s.charts().retainedHistory(t.Context(), p)
+	if err != nil || got == nil || len(got.Points) != 4 {
 		t.Fatalf("seeded record: %+v", got)
 	}
 	s.seedMarketReadBaseline("2026-09-23")

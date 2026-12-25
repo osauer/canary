@@ -279,7 +279,7 @@ func lendingForegroundTier(e lendingMarketEntry, lastDay string) int {
 
 // One joined, background-priority worker; no fan-out from a screen read.
 func (s *Server) startLendingMarketRefresh(ctx context.Context) {
-	s.marketCaches.marketData.loopWG.Go(func() {
+	s.marketCaches.marketLoopWG.Go(func() {
 		ticker := time.NewTicker(2 * time.Second)
 		defer ticker.Stop()
 		for {
@@ -306,7 +306,7 @@ func (s *Server) refreshLendingMarketOnce(ctx context.Context, read lendingMarke
 	s.loadLendingContractVerdicts()
 	now := s.now().UTC()
 	cache := &s.marketCaches.lendingMarket
-	waiting := s.marketHistoryWaiting(now)
+	waiting := s.charts().marketHistoryWaiting(now)
 	lastDay := lendingmarket.CompletedSession(now)
 	cache.mu.Lock()
 	cache.historyHeld = waiting && now.Sub(cache.historyAt) < lendingHistoryYield
@@ -319,7 +319,7 @@ func (s *Server) refreshLendingMarketOnce(ctx context.Context, read lendingMarke
 	if symbol == "" {
 		return
 	}
-	if disowned || selected.verdict != nil && s.marketHistoryDefinitionMissHolds(*selected.verdict, now) {
+	if disowned || selected.verdict != nil && selected.verdict.holds(now) {
 		cache.mu.Lock()
 		if current, ok := cache.entries[symbol]; ok && current.contract == selected.contract {
 			current.retry = now.Add(marketHistoryDefinitionMissFloor)
@@ -342,7 +342,7 @@ func (s *Server) refreshLendingMarketOnce(ctx context.Context, read lendingMarke
 	cancel()
 	var verdict *marketHistoryDefinitionMiss
 	if lendingContractVerdict(historyErr) {
-		verdict = new(s.newMarketHistoryDefinitionMiss(s.now().UTC()))
+		verdict = new(s.charts().newMarketHistoryDefinitionMiss(s.now().UTC()))
 		if row.Price == nil {
 			row = lendingContractUnknown(selected.contract, verdict.At, verdict.At.Add(marketHistoryDefinitionMissFloor))
 		}
@@ -453,7 +453,7 @@ func (s *Server) readLendingMarketContext(ctx context.Context, e lendingMarketEn
 			readCtx, cancel = context.WithTimeout(ctx, 8*time.Second)
 		}
 		var h *rpc.MarketHistoryResult
-		h, historyErr = s.marketHistoryRequest(readCtx, rpc.MarketHistoryParams{Contract: c, Range: rangeName})
+		h, historyErr = s.charts().marketHistoryRequest(readCtx, rpc.MarketHistoryParams{Contract: c, Range: rangeName})
 		cancel()
 		fresh := lendingmarket.Project(c, h, nil, s.now().UTC())
 		daily = lendingmarket.RetainCompletedPrice(daily, fresh, lendingmarket.CompletedSession(s.now().UTC()))

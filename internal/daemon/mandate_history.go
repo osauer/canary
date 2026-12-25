@@ -170,7 +170,7 @@ func mandateOptionUnderlyingContract(sym, ccy string) rpc.ContractParams {
 }
 
 func (s *Server) startMandateHistoryRefresh(ctx context.Context) {
-	s.marketCaches.marketData.loopWG.Go(func() {
+	s.marketCaches.marketLoopWG.Go(func() {
 		ticker := time.NewTicker(mandateHistoryRefreshTick)
 		defer ticker.Stop()
 		for {

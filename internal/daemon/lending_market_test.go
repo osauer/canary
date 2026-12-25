@@ -87,7 +87,7 @@ func TestLendingMarketBoundedInterestIdentityAndExpiry(t *testing.T) {
 	cancel()
 	s.startLendingMarketRefresh(ctx)
 	done := make(chan struct{})
-	go func() { s.marketCaches.marketData.loopWG.Wait(); close(done) }()
+	go func() { s.marketCaches.marketLoopWG.Wait(); close(done) }()
 	select {
 	case <-done:
 	case <-time.After(time.Second):

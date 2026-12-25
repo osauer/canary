@@ -10,14 +10,17 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/rpc"
-	"github.com/osauer/canary/v5/internal/rpc/api"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
+// marketDataCache is what the daemon remembers of chart history between reads:
+// the series somebody follows, the contracts the broker refused and the reads
+// running now. The series themselves are in the store. The zero value is ready.
 type marketDataCache struct {
 	mu       sync.Mutex
 	storeMu  sync.Mutex
-	loopWG   sync.WaitGroup
 	interest map[string]marketHistoryInterest
 	// reconcileRetry bounds full-range attempts independently of tail updates.
 	reconcileRetry map[string]time.Time
@@ -28,6 +31,44 @@ type marketDataCache struct {
 	history          map[string]*marketHistoryEntry
 	slots            chan struct{}
 }
+
+// chartRoute turns the contract a request names into the one the broker is
+// asked for and the one the reply echoes.
+type chartRoute = func(rpc.ContractParams) (ibkrlib.Contract, rpc.ContractParams, bool, error)
+
+// chartReader reads chart history for the daemon: from the record, from the
+// broker, and in the background for the series somebody follows.
+type chartReader struct {
+	Cache *marketDataCache
+	// Store keeps the series; nil serves what is read and keeps nothing.
+	Store *corestore.Store
+	// Clock is the daemon's clock; nil reads the machine's.
+	Clock func() time.Time
+	Route chartRoute
+	// Fetch reads a series from the broker: tailDays of it when positive, that
+	// many days back when negative, and all the request spans when zero.
+	Fetch func(ctx context.Context, p rpc.MarketHistoryParams, tailDays int, now time.Time) (*rpc.MarketHistoryResult, error)
+	// ContractIDs says that the broker identifies a contract by number.
+	ContractIDs bool
+	// HoldSession captures the broker session and returns what reports whether
+	// it is still current.
+	HoldSession func() func() bool
+	// JoinsOutage reports that another owner has announced the outage a failed
+	// read belongs to; BarFarmDown that the broker's bar farm is broken. Both
+	// are asked while the cache's store lock is held.
+	JoinsOutage func(detail string) bool
+	BarFarmDown func() bool
+	// Warnf, Infof and Debugf are all nil when nothing is logged.
+	Warnf, Infof, Debugf func(string, ...any)
+}
+
+func (h chartReader) now() time.Time {
+	if h.Clock != nil {
+		return h.Clock()
+	}
+	return time.Now()
+}
+
 type marketHistoryEntry struct {
 	done    chan struct{}
 	expires time.Time
@@ -36,44 +77,39 @@ type marketHistoryEntry struct {
 	err     error
 }
 
-func (s *Server) handleMarketHistory(ctx context.Context, req *rpc.Request) (*rpc.MarketHistoryResult, error) {
-	var p rpc.MarketHistoryParams
-	if err := decodeFor(api.MarketHistory, req.Params, &p); err != nil {
-		return nil, err
-	}
-	s.rememberMarketHistory(p)
-	key, normalized, err := marketHistoryIdentity(p)
+// serveMarketHistory answers a reader: the series as recorded, or, when none
+// is, the broker's. It follows the series from here on.
+func (h chartReader) serveMarketHistory(ctx context.Context, p rpc.MarketHistoryParams) (*rpc.MarketHistoryResult, error) {
+	h.rememberMarketHistory(p)
+	key, normalized, err := h.marketHistoryIdentity(p)
 	if err != nil {
 		return nil, err
 	}
 	// A known series renders immediately, including during a broker outage.
 	// The joined daemon worker refreshes interest independently of browser life.
-	now := time.Now()
-	if s.now != nil {
-		now = s.now()
-	}
-	if saved, storedAt, err := s.loadMarketHistory(ctx, key); err != nil {
+	now := h.now()
+	if saved, storedAt, err := h.loadMarketHistory(ctx, key); err != nil {
 		return nil, err
 	} else if saved != nil {
 		return selectStoredHistory(saved, storedAt, normalized, now, "cache", "", false), nil
 	}
-	return s.marketHistoryRequest(ctx, p)
+	return h.marketHistoryRequest(ctx, p)
 }
 
-func (s *Server) marketHistoryRequest(ctx context.Context, p rpc.MarketHistoryParams) (*rpc.MarketHistoryResult, error) {
+func (h chartReader) marketHistoryRequest(ctx context.Context, p rpc.MarketHistoryParams) (*rpc.MarketHistoryResult, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	if _, _, err := marketHistoryWindow(p.Range, time.Now()); err != nil {
 		return nil, err
 	}
-	key, p, err := marketHistoryIdentity(p)
+	key, p, err := h.marketHistoryIdentity(p)
 	if err != nil {
 		return nil, err
 	}
 	requestBytes, _ := json.Marshal(p)
 	requestKey := string(requestBytes)
-	cache := &s.marketCaches.marketData
+	cache := h.Cache
 	cache.mu.Lock()
 	if cache.history == nil {
 		cache.history = map[string]*marketHistoryEntry{}
@@ -125,11 +161,7 @@ func (s *Server) marketHistoryRequest(ctx context.Context, p rpc.MarketHistoryPa
 	cache.mu.Unlock()
 	select {
 	case slots <- struct{}{}:
-		fetch := s.fetchMarketHistoryDays
-		if s.testSeams.marketHistoryFetchForTest != nil {
-			fetch = s.testSeams.marketHistoryFetchForTest
-		}
-		e.result, e.err = s.readRetainedHistory(ctx, key, p, time.Now(), fetch)
+		e.result, e.err = h.readRetainedHistory(ctx, key, p, time.Now(), h.Fetch)
 		<-slots
 	case <-ctx.Done():
 		e.err = ctx.Err()

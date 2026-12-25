@@ -16,6 +16,7 @@ import (
 	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/rpc/api"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
@@ -109,11 +110,12 @@ func (s *Server) handleMarketSnapshot(ctx context.Context, req *rpc.Request) (*r
 // following that shell would re-ask IBKR for a definition every session.
 // Opening a chart still registers interest through the history request.
 func (s *Server) followSnapshotHistory(result *rpc.MarketSnapshotResult) {
+	charts := s.charts()
 	for _, list := range [][]rpc.MarketInstrument{result.Instruments, result.Underlyings} {
 		for _, item := range list {
 			if item.Quote != nil && item.Quote.Contract.ConID > 0 && marketInstrumentCovered(item) {
-				s.rememberMarketHistory(rpc.MarketHistoryParams{Contract: item.Quote.Contract, Range: "1D"})
-				s.rememberMarketHistory(rpc.MarketHistoryParams{Contract: item.Quote.Contract, Range: "1Y"})
+				charts.rememberMarketHistory(rpc.MarketHistoryParams{Contract: item.Quote.Contract, Range: "1D"})
+				charts.rememberMarketHistory(rpc.MarketHistoryParams{Contract: item.Quote.Contract, Range: "1Y"})
 			}
 		}
 	}
@@ -172,8 +174,58 @@ func marketHistoryWindow(r string, now time.Time) (int, string, error) {
 	}
 }
 
+// charts reads chart history for the daemon, from its record and its broker.
+func (s *Server) charts() chartReader {
+	h := chartReader{
+		Cache:       &s.marketCaches.charts,
+		Store:       s.coreStore,
+		Clock:       s.now,
+		Route:       normaliseStockQuoteContract,
+		Fetch:       s.fetchMarketHistoryDays,
+		ContractIDs: s.opendBroker.opend == nil,
+		HoldSession: s.holdSession,
+		JoinsOutage: s.logGatewayDependency,
+		BarFarmDown: s.historicalBarFarmOutage,
+	}
+	if s.testSeams.marketHistoryFetchForTest != nil {
+		h.Fetch = s.testSeams.marketHistoryFetchForTest
+	}
+	if s.logger != nil {
+		h.Warnf, h.Infof, h.Debugf = s.logger.Warnf, s.logger.Infof, s.logger.Debugf
+	}
+	return h
+}
+
+// holdSession captures the broker session the daemon holds now and returns
+// what reports whether it is still current.
+func (s *Server) holdSession() func() bool {
+	session := s.brokerSession()
+	var binding broker.SessionBinding
+	if session != nil {
+		binding, _ = session.Capture()
+	}
+	return func() bool {
+		if s.testSeams.marketHistorySessionCurrentForTest != nil {
+			return s.testSeams.marketHistorySessionCurrentForTest(binding)
+		}
+		return session != nil && session.Current(binding)
+	}
+}
+
+func (s *Server) startMarketHistoryRefresh(ctx context.Context) {
+	s.marketCaches.marketLoopWG.Go(func() { s.charts().refreshMarketHistory(ctx) })
+}
+
+func (s *Server) handleMarketHistory(ctx context.Context, req *rpc.Request) (*rpc.MarketHistoryResult, error) {
+	var p rpc.MarketHistoryParams
+	if err := decodeFor(api.MarketHistory, req.Params, &p); err != nil {
+		return nil, err
+	}
+	return s.charts().serveMarketHistory(ctx, p)
+}
+
 func (s *Server) fetchMarketHistoryDays(ctx context.Context, p rpc.MarketHistoryParams, tailDays int, now time.Time) (*rpc.MarketHistoryResult, error) {
-	return fetchRetainedMarketHistory(ctx, p, tailDays, now, func(ctx context.Context, in broker.Instrument, days int, interval string, timeout time.Duration) (broker.BarSeries, error) {
+	return fetchRetainedMarketHistory(ctx, normaliseStockQuoteContract, p, tailDays, now, func(ctx context.Context, in broker.Instrument, days int, interval string, timeout time.Duration) (broker.BarSeries, error) {
 		a := s.brokerReads()
 		if a == nil {
 			return broker.BarSeries{}, s.sessionUnavailableError()
@@ -201,11 +253,11 @@ func (s *Server) fetchMarketHistoryDays(ctx context.Context, p rpc.MarketHistory
 // needs the prior sessions; without them it rested only on the days a series
 // happened to survive in the chart cache. Selection still serves the session
 // alone.
-func fetchRetainedMarketHistory(ctx context.Context, p rpc.MarketHistoryParams, tailDays int, now time.Time, fetch func(context.Context, broker.Instrument, int, string, time.Duration) (broker.BarSeries, error)) (*rpc.MarketHistoryResult, error) {
-	return readMarketHistoryBars(ctx, p, tailDays, now, fetch, true)
+func fetchRetainedMarketHistory(ctx context.Context, route chartRoute, p rpc.MarketHistoryParams, tailDays int, now time.Time, fetch func(context.Context, broker.Instrument, int, string, time.Duration) (broker.BarSeries, error)) (*rpc.MarketHistoryResult, error) {
+	return readMarketHistoryBars(ctx, route, p, tailDays, now, fetch, true)
 }
 
-func readMarketHistoryBars(ctx context.Context, p rpc.MarketHistoryParams, tailDays int, now time.Time, fetch func(context.Context, broker.Instrument, int, string, time.Duration) (broker.BarSeries, error), keepPadded bool) (*rpc.MarketHistoryResult, error) {
+func readMarketHistoryBars(ctx context.Context, route chartRoute, p rpc.MarketHistoryParams, tailDays int, now time.Time, fetch func(context.Context, broker.Instrument, int, string, time.Duration) (broker.BarSeries, error), keepPadded bool) (*rpc.MarketHistoryResult, error) {
 	days, interval, err := marketHistoryWindow(p.Range, now)
 	if err != nil {
 		return nil, err
@@ -225,7 +277,7 @@ func readMarketHistoryBars(ctx context.Context, p rpc.MarketHistoryParams, tailD
 	if isOptionQuoteContract(p.Contract) {
 		return nil, errBadRequest("price history currently supports underlyings; option history is not supplied")
 	}
-	contract, echo, _, err := normaliseStockQuoteContract(p.Contract)
+	contract, echo, _, err := route(p.Contract)
 	if err != nil {
 		return nil, err
 	}

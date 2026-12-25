@@ -16,19 +16,20 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/rpc"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 func TestHistoryReconciliationFailureAllowsTailAndLaterFullRecovery(t *testing.T) {
-	s, p, key, first, original := historyFixture(t)
+	h, p, key, first, original := historyFixture(t)
 	seed := func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
 		return &original, nil
 	}
-	if _, err := s.readRetainedHistory(t.Context(), key, p, first, seed); err != nil {
+	if _, err := h.readRetainedHistory(t.Context(), key, p, first, seed); err != nil {
 		t.Fatal(err)
 	}
 	clock := first.AddDate(0, 0, 10)
-	s.now = func() time.Time { return clock }
-	s.marketCaches.marketData.interest = map[string]marketHistoryInterest{key: {Params: p, Until: clock.Add(24 * time.Hour)}}
+	h.Clock = func() time.Time { return clock }
+	h.Cache.interest = map[string]marketHistoryInterest{key: {Params: p, Until: clock.Add(24 * time.Hour)}}
 	fullCalls, tailCalls := 0, 0
 	fullWorks := false
 	fetch := func(_ context.Context, _ rpc.MarketHistoryParams, tail int, at time.Time) (*rpc.MarketHistoryResult, error) {
@@ -52,19 +53,19 @@ func TestHistoryReconciliationFailureAllowsTailAndLaterFullRecovery(t *testing.T
 		return &r, nil
 	}
 	request := func(ctx context.Context, p rpc.MarketHistoryParams) (*rpc.MarketHistoryResult, error) {
-		return s.readRetainedHistory(ctx, key, p, clock, fetch)
+		return h.readRetainedHistory(ctx, key, p, clock, fetch)
 	}
-	s.refreshMarketHistoryInterest(t.Context(), key, request)
+	h.refreshMarketHistoryInterest(t.Context(), key, request)
 	clock = clock.Add(2 * time.Minute)
-	s.refreshMarketHistoryInterest(t.Context(), key, request)
-	saved, _, err := s.loadMarketHistory(t.Context(), key)
+	h.refreshMarketHistoryInterest(t.Context(), key, request)
+	saved, _, err := h.loadMarketHistory(t.Context(), key)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if fullCalls != 1 || tailCalls != 1 || !saved.Result.End.After(original.End) || !saved.FullReadAt.Equal(first) {
 		t.Fatalf("tail must advance without clearing full-read debt: full=%d tail=%d end=%s full_at=%s", fullCalls, tailCalls, saved.Result.End, saved.FullReadAt)
 	}
-	if item := s.marketCaches.marketData.interest[key]; item.Failures != 0 {
+	if item := h.Cache.interest[key]; item.Failures != 0 {
 		t.Fatalf("successful tail remained backed off: %+v", item)
 	}
 	got, err := request(t.Context(), p)
@@ -73,8 +74,8 @@ func TestHistoryReconciliationFailureAllowsTailAndLaterFullRecovery(t *testing.T
 	}
 	fullWorks = true
 	clock = clock.Add(14 * time.Minute)
-	s.refreshMarketHistoryInterest(t.Context(), key, request)
-	saved, _, err = s.loadMarketHistory(t.Context(), key)
+	h.refreshMarketHistoryInterest(t.Context(), key, request)
+	saved, _, err = h.loadMarketHistory(t.Context(), key)
 	if err != nil || fullCalls != 2 || !saved.FullReadAt.Equal(clock) {
 		t.Fatalf("full retry did not recover: full=%d saved=%+v err=%v", fullCalls, saved, err)
 	}
@@ -84,10 +85,10 @@ func TestHistoryReconciliationFailureAllowsTailAndLaterFullRecovery(t *testing.T
 }
 
 func TestHistoryReconciliationBackoffNeverSplicesChangedOverlap(t *testing.T) {
-	s, p, key, first, original := historyFixture(t)
+	h, p, key, first, original := historyFixture(t)
 	overlap := rpc.MarketHistoryPoint{At: original.End.AddDate(0, 0, -3), Value: 100}
 	original.Points = slices.Insert(original.Points, 1, overlap)
-	if _, err := s.readRetainedHistory(t.Context(), key, p, first, func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
+	if _, err := h.readRetainedHistory(t.Context(), key, p, first, func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
 		return &original, nil
 	}); err != nil {
 		t.Fatal(err)
@@ -106,27 +107,27 @@ func TestHistoryReconciliationBackoffNeverSplicesChangedOverlap(t *testing.T) {
 		r.Start, r.End = r.Points[0].At, r.Points[2].At
 		return &r, nil
 	}
-	if _, err := s.readRetainedHistory(t.Context(), key, p, clock, fetch); err != nil {
+	if _, err := h.readRetainedHistory(t.Context(), key, p, clock, fetch); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.readRetainedHistory(t.Context(), key, p, clock.Add(2*time.Minute), fetch)
+	got, err := h.readRetainedHistory(t.Context(), key, p, clock.Add(2*time.Minute), fetch)
 	if err != nil || !got.Cache.RefreshFailed || !got.End.Equal(original.End) || full != 1 || tails != 1 {
 		t.Fatalf("changed overlap bypassed full-read gate: result=%+v full=%d tails=%d err=%v", got, full, tails, err)
 	}
-	saved, _, err := s.loadMarketHistory(t.Context(), key)
+	saved, _, err := h.loadMarketHistory(t.Context(), key)
 	if err != nil || !slices.EqualFunc(saved.Result.Points, original.Points, func(a, b rpc.MarketHistoryPoint) bool { return a.At.Equal(b.At) && a.Value == b.Value }) {
 		t.Fatal("correction failure changed last-good history", err)
 	}
 }
 
 func TestHistoryReconciliationReservationBoundsConcurrentReaders(t *testing.T) {
-	s := &Server{}
+	h := testCharts(nil, "")
 	var admitted atomic.Int32
 	var wg sync.WaitGroup
 	now := time.Now()
 	for range 32 {
 		wg.Go(func() {
-			if s.reserveHistoryReconciliation("one-series", now) {
+			if h.reserveHistoryReconciliation("one-series", now) {
 				admitted.Add(1)
 			}
 		})
@@ -135,7 +136,7 @@ func TestHistoryReconciliationReservationBoundsConcurrentReaders(t *testing.T) {
 	if admitted.Load() != 1 {
 		t.Fatalf("concurrent full reads admitted: %d", admitted.Load())
 	}
-	if !s.reserveHistoryReconciliation("one-series", now.Add(15*time.Minute)) {
+	if !h.reserveHistoryReconciliation("one-series", now.Add(15*time.Minute)) {
 		t.Fatal("reservation never permits recovery")
 	}
 }
@@ -152,11 +153,11 @@ func TestHistoryReconciliationCancelledByReaderDoesNotWarn(t *testing.T) {
 		wantWarn int
 	}{{"reader cancelled", true, 0}, {"broker failed", false, 1}} {
 		t.Run(tc.name, func(t *testing.T) {
-			s, p, key, now, r := historyFixture(t)
+			h, p, key, now, r := historyFixture(t)
 			var buf bytes.Buffer
-			s.logger = NewLogger(&buf, "info")
+			logCharts(h, &buf, "info")
 			r.Points = append(r.Points[:1], rpc.MarketHistoryPoint{At: now.AddDate(0, 0, -5).Truncate(24 * time.Hour), Value: 105}, r.Points[1])
-			if _, err := s.readRetainedHistory(t.Context(), key, p, now, func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
+			if _, err := h.readRetainedHistory(t.Context(), key, p, now, func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
 				return &r, nil
 			}); err != nil {
 				t.Fatal(err)
@@ -165,7 +166,7 @@ func TestHistoryReconciliationCancelledByReaderDoesNotWarn(t *testing.T) {
 			defer cancel()
 			later := now.AddDate(0, 0, 3)
 			calls := 0
-			_, err := s.readRetainedHistory(ctx, key, p, later, func(ctx context.Context, _ rpc.MarketHistoryParams, days int, _ time.Time) (*rpc.MarketHistoryResult, error) {
+			_, err := h.readRetainedHistory(ctx, key, p, later, func(ctx context.Context, _ rpc.MarketHistoryParams, days int, _ time.Time) (*rpc.MarketHistoryResult, error) {
 				calls++
 				if days > 0 { // the tail: an older bar changed, so a full read follows
 					changed := r
@@ -190,5 +191,66 @@ func TestHistoryReconciliationCancelledByReaderDoesNotWarn(t *testing.T) {
 				t.Fatalf("abandoned read returned %v, want context.Canceled", err)
 			}
 		})
+	}
+}
+
+// Reads of one series that finish together each add what they read: the
+// record is read again, merged and written under one lock.
+func TestMarketHistoryReadsFinishingTogetherLoseNoSession(t *testing.T) {
+	h, p, key, now, r := historyFixture(t)
+	if _, err := h.readRetainedHistory(t.Context(), key, p, now, func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
+		return &r, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	const readers = 24
+	later := now.AddDate(0, 0, 3)
+	var ready, wg sync.WaitGroup
+	ready.Add(readers)
+	for i := range readers {
+		wg.Go(func() {
+			_, err := h.readRetainedHistory(t.Context(), key, p, later, func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error) {
+				fresh := r
+				fresh.AsOf = later
+				fresh.Points = []rpc.MarketHistoryPoint{{At: r.Start.Add(time.Duration(i+1) * time.Minute), Value: 200}, r.Points[1]}
+				fresh.RequestedStart, fresh.Start = r.End.AddDate(0, 0, -1), fresh.Points[0].At
+				ready.Done()
+				ready.Wait() // every read holds its answer before any is kept
+				return &fresh, nil
+			})
+			if err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	saved, _, err := h.loadMarketHistory(t.Context(), key)
+	if err != nil || len(saved.Result.Points) != len(r.Points)+readers {
+		t.Fatalf("%d sessions kept of %d: %v", len(saved.Result.Points), len(r.Points)+readers, err)
+	}
+}
+
+// Readers, the refresh worker and the lending worker use one cache at once.
+func TestMarketHistoryCacheServesItsReadersTogether(t *testing.T) {
+	h := testCharts(nil, "")
+	contract := func(i int) rpc.ContractParams {
+		return rpc.ContractParams{Symbol: fmt.Sprintf("SYN%d", i%5), SecType: "STK", Exchange: "NYSE", Currency: "USD"}
+	}
+	var wg sync.WaitGroup
+	for i := range 40 {
+		p := rpc.MarketHistoryParams{Contract: contract(i), Range: "1M"}
+		wg.Go(func() { h.rememberMarketHistory(p) })
+		wg.Go(func() { h.marketHistoryWaiting(time.Now()) })
+		wg.Go(func() { h.refreshMarketHistoryDue(t.Context()) })
+		wg.Go(func() { _, _ = h.marketHistoryRequest(t.Context(), p) })
+		wg.Go(func() {
+			h.rememberMarketHistoryDefinitionMiss(p.Contract, time.Now(), ibkrlib.ErrContractNoDefinition)
+			h.clearMarketHistoryDefinitionMiss(p.Contract)
+		})
+		wg.Go(func() { h.reserveHistoryReconciliation(p.Contract.Symbol, time.Now()) })
+	}
+	wg.Wait()
+	if len(h.Cache.interest) != 5 {
+		t.Fatalf("%d of 5 series followed", len(h.Cache.interest))
 	}
 }

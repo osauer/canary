@@ -309,7 +309,7 @@ func TestLegacyDiagnosticsLastSuccessNotRestoredWithoutReceipt(t *testing.T) {
 		{"authority_proves_earlier_receipt", true, fileAsOf},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s, _, _, _, _ := historyFixture(t)
+			s := storedServer(t)
 			now := time.Date(2026, 9, 24, 11, 14, 49, 0, time.UTC)
 			s.now = func() time.Time { return now }
 			// The borrow-fee authority as the previous daemon left it.

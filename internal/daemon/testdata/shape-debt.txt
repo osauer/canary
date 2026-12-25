@@ -175,7 +175,8 @@ lending_market.go 176
 mandate_options_gate.go 258
 mandate_verdict.go 384
 market_data.go 195
-market_history_store.go 413
+market_history_refresh.go 234
+market_history_store.go 697
 market_read.go 476
 market_read_held.go 171
 market_tape.go 294
@@ -273,8 +274,8 @@ simulation.go 1
 [surface]
 
 [total]
-lines that need nothing of Server 40636
-methods of Server and functions that take it 1742
+lines that need nothing of Server 41255
+methods of Server and functions that take it 1726
 
 [lock]
 Server.mu -> gatewayAppWatch.mu 1
@@ -495,7 +496,6 @@ mandateStatusClock.mu -> corestore.Store.writeMu 1
 mandateStatusClock.mu -> riskcapital.Store.mu 1
 mandatebook.CloseStore.mu -> corestore.Store.healthMu 1
 mandatebook.CloseStore.mu -> corestore.Store.writeMu 1
-marketDataCache.storeMu -> Server.mu 1
 marketDataCache.storeMu -> corestore.Store.healthMu 1
 marketDataCache.storeMu -> corestore.Store.writeMu 1
 marketevents.Cache.borrowFeeFallbackMu -> corestore.Store.healthMu 1

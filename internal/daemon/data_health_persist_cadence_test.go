@@ -16,7 +16,7 @@ import (
 // is persisted on the next check. Before 2026-12 the whole diagnostics
 // document was rewritten every 30 s for a moved last_success.
 func TestDataHealthReceiptClockAloneIsPersistedOnTheSlowerClock(t *testing.T) {
-	s, _, _, now, _ := historyFixture(t)
+	s, now := storedServer(t), time.Date(2026, 9, 11, 21, 0, 0, 0, time.UTC)
 	clock := now
 	s.now = func() time.Time { return clock }
 	revision := func() int64 {

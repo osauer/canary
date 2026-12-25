@@ -280,8 +280,8 @@ func TestMarketReadHeldSharesTheSnapshotSeries(t *testing.T) {
 		if rng == "6M" {
 			follow = "1Y" // market.snapshot follows the year; it is the same daily series
 		}
-		a, _, errA := marketHistoryIdentity(rpc.MarketHistoryParams{Contract: contract, Range: rng})
-		b, _, errB := marketHistoryIdentity(rpc.MarketHistoryParams{Contract: echoed, Range: follow})
+		a, _, errA := (&Server{}).charts().marketHistoryIdentity(rpc.MarketHistoryParams{Contract: contract, Range: rng})
+		b, _, errB := (&Server{}).charts().marketHistoryIdentity(rpc.MarketHistoryParams{Contract: echoed, Range: follow})
 		if errA != nil || errB != nil || a != b {
 			t.Fatalf("%s: read key %s, snapshot key %s (%v %v)", rng, a, b, errA, errB)
 		}

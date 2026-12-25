@@ -135,7 +135,7 @@ func (s *Server) startMarketReadHeld(ctx context.Context, reads broker.Reads, le
 		c := holdings[i].Contract
 		daily(c, false, func(r *rpc.MarketHistoryResult) { src.Held[i].Daily = r })
 		wg.Go(func() {
-			r := s.retainedHistory(ctx, rpc.MarketHistoryParams{Contract: c, Range: "1D"})
+			r, _ := s.charts().retainedHistory(ctx, rpc.MarketHistoryParams{Contract: c, Range: "1D"})
 			set(func() { src.Held[i].Intraday = r })
 		})
 		if h.Quote != nil || reads == nil && s.testSeams.marketReadLookForTest == nil {

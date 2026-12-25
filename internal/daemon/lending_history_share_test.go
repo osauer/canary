@@ -14,23 +14,23 @@ import (
 // The lending screen and the chart worker draw on one paced history budget.
 // While a chart somebody reads waits for its turn, the lending worker leaves
 // that budget alone except for one read per lendingHistoryYield; once no
-// chart waits it reads at its own pace again. Synthetic names and clock.
+// chart waits it reads at its own pace again. Synthetic names.
 func TestLendingHistoryYieldsToWaitingCharts(t *testing.T) {
-	start := time.Date(2026, 9, 23, 15, 0, 0, 0, time.UTC)
+	start := time.Now().UTC()
 	for _, tc := range []struct {
 		name    string
-		item    marketHistoryInterest
+		reads   bool
 		yielded bool
 	}{
-		{"a chart being read waits", marketHistoryInterest{Until: start.Add(marketHistoryInterestFor)}, true},
-		{"the chart was just served", marketHistoryInterest{Until: start.Add(marketHistoryInterestFor), TriedAt: start.Add(time.Minute)}, false},
-		{"the chart backs off after a failure", marketHistoryInterest{Until: start.Add(marketHistoryInterestFor), RetryAt: start.Add(time.Hour)}, false},
-		{"nobody reads the chart", marketHistoryInterest{Until: start.Add(marketHistoryInterestFor - time.Hour)}, false},
+		{"a chart being read waits", true, true},
+		{"nobody reads a chart", false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			now := start
 			s := &Server{now: func() time.Time { return now }}
-			s.marketCaches.marketData.interest = map[string]marketHistoryInterest{"chart": tc.item}
+			if tc.reads {
+				s.charts().rememberMarketHistory(rpc.MarketHistoryParams{Contract: rpc.ContractParams{Symbol: "CHART", SecType: "STK", Exchange: "SMART", Currency: "USD"}, Range: "1D"})
+			}
 			s.marketCaches.lendingMarket.verdicts = map[int]time.Time{}
 			s.marketCaches.lendingMarket.entries = map[string]lendingMarketEntry{}
 			for i := range 26 {

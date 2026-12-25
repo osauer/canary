@@ -62,7 +62,7 @@ func (s *Server) startShortInterestRefresh(ctx context.Context) {
 			}
 		}
 	}
-	s.marketCaches.marketData.loopWG.Go(func() {
+	s.marketCaches.marketLoopWG.Go(func() {
 		ticker := time.NewTicker(5 * time.Second)
 		defer ticker.Stop()
 		for {

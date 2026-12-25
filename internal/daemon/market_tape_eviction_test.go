@@ -51,7 +51,7 @@ func TestInteractiveTapeAfterChartCacheEvictionKeepsTheEveningCapture(t *testing
 	s := &Server{coreStore: store, now: func() time.Time { return now }, testSeams: serverTestSeams{marketHistoryFetchForTest: fetch}}
 
 	// The evening collection: every leg through the bounded request path.
-	evening, err := s.buildAndArchiveMarketTape(t.Context(), rpc.MarketTapeParams{Sessions: 5}, s.marketHistoryRequest)
+	evening, err := s.buildAndArchiveMarketTape(t.Context(), rpc.MarketTapeParams{Sessions: 5}, s.charts().marketHistoryRequest)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,9 +70,7 @@ func TestInteractiveTapeAfterChartCacheEvictionKeepsTheEveningCapture(t *testing
 	}
 	// The bounded request path keeps completed reads for a minute; an
 	// interactive call hours later finds none of them.
-	s.marketCaches.marketData.mu.Lock()
-	s.marketCaches.marketData.history = nil
-	s.marketCaches.marketData.mu.Unlock()
+	s.marketCaches.charts = marketDataCache{}
 
 	now = now.Add(time.Hour)
 	result, err := s.handleMarketTape(t.Context(), &rpc.Request{Params: []byte(`{"sessions":5}`)})

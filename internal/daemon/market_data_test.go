@@ -5,6 +5,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"math"
 	"slices"
 	"testing"
@@ -247,26 +248,26 @@ func TestMarketSnapshotFollowsHistoryOnlyForPricedRows(t *testing.T) {
 		{Key: "SYNP", Name: "SYNP", Kind: "underlying", Quote: &rpc.Quote{Symbol: "SYNP", Contract: priced, QuotePrice: new(12.5)}},
 		{Key: "SYNTHQ", Name: "SYNTHQ", Kind: "underlying", Quote: &rpc.Quote{Symbol: "SYNTHQ", Contract: dead, Stale: true, StaleReason: `subscription "SYNTHQ" rejected by gateway: code=200 msg=No security definition has been found for the request`}},
 	}}
-	s := &Server{}
-	s.followSnapshotHistory(result)
-	for _, r := range []string{"1D", "1Y"} {
-		key, _, err := marketHistoryIdentity(rpc.MarketHistoryParams{Contract: priced, Range: r})
-		if err != nil {
-			t.Fatal(err)
+	followed := map[string]bool{}
+	s := &Server{testSeams: serverTestSeams{marketHistoryFetchForTest: func(_ context.Context, p rpc.MarketHistoryParams, _ int, _ time.Time) (*rpc.MarketHistoryResult, error) {
+		if p.Contract.ConID != priced.ConID && p.Contract.ConID != dead.ConID {
+			t.Errorf("followed %+v", p.Contract)
 		}
-		if _, ok := s.marketCaches.marketData.interest[key]; !ok {
+		followed[p.Contract.Symbol+" "+p.Range] = true
+		return nil, errors.New("synthetic")
+	}}}
+	s.followSnapshotHistory(result)
+	s.charts().refreshMarketHistoryDue(t.Context())
+	for _, r := range []string{"1D", "1Y"} {
+		if !followed["SYNP "+r] {
 			t.Fatalf("priced row lost its %s history interest", r)
 		}
-		deadKey, _, err := marketHistoryIdentity(rpc.MarketHistoryParams{Contract: dead, Range: r})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, ok := s.marketCaches.marketData.interest[deadKey]; ok {
+		if followed["SYNTHQ "+r] {
 			t.Fatalf("code-200 shell registered %s history interest", r)
 		}
 	}
-	if len(s.marketCaches.marketData.interest) != 2 {
-		t.Fatalf("interest = %d series, want the priced row's 1D and 1Y", len(s.marketCaches.marketData.interest))
+	if len(followed) != 2 {
+		t.Fatalf("interest = %v, want the priced row's 1D and 1Y", followed)
 	}
 }
 
@@ -279,7 +280,7 @@ func TestMarketHistoryIntradayKeepsThePriorDaysTheBrokerSent(t *testing.T) {
 	ny, _ := time.LoadLocation("America/New_York")
 	now := time.Date(2026, 9, 23, 11, 0, 0, 0, ny)
 	p := rpc.MarketHistoryParams{Contract: rpc.ContractParams{Symbol: "SYNTH", SecType: "STK", Exchange: "SMART", Currency: "USD"}, Range: "1D"}
-	got, err := fetchRetainedMarketHistory(t.Context(), p, 0, now, func(_ context.Context, c broker.Instrument, _ int, _ string, _ time.Duration) (broker.BarSeries, error) {
+	got, err := fetchRetainedMarketHistory(t.Context(), routeForTest, p, 0, now, func(_ context.Context, c broker.Instrument, _ int, _ string, _ time.Duration) (broker.BarSeries, error) {
 		c.ID, c.Primary = "123456", "NYSE"
 		var bars []broker.Bar
 		for _, day := range []int{18, 21, 22, 23} {

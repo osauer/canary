@@ -70,7 +70,7 @@ type storedMarketHistory struct {
 	Result     rpc.MarketHistoryResult `json:"result"`
 }
 
-func marketHistoryIdentity(p rpc.MarketHistoryParams) (string, rpc.MarketHistoryParams, error) {
+func (h chartReader) marketHistoryIdentity(p rpc.MarketHistoryParams) (string, rpc.MarketHistoryParams, error) {
 	_, interval, err := marketHistoryWindow(p.Range, time.Now())
 	if err != nil {
 		return "", p, err
@@ -78,7 +78,7 @@ func marketHistoryIdentity(p rpc.MarketHistoryParams) (string, rpc.MarketHistory
 	if isOptionQuoteContract(p.Contract) {
 		return "", p, errBadRequest("option history is not supplied")
 	}
-	_, contract, _, err := normaliseStockQuoteContract(p.Contract)
+	_, contract, _, err := h.Route(p.Contract)
 	if err != nil {
 		return "", p, err
 	}
@@ -108,11 +108,11 @@ func marketHistoryIdentity(p rpc.MarketHistoryParams) (string, rpc.MarketHistory
 // contract matched it, and the refresh worker retried it for a day.
 var historyShareClassSymbol = regexp.MustCompile(`^\S+ [A-Z]$`)
 
-func (s *Server) loadMarketHistory(ctx context.Context, key string) (*storedMarketHistory, time.Time, error) {
-	if s.coreStore == nil {
+func (h chartReader) loadMarketHistory(ctx context.Context, key string) (*storedMarketHistory, time.Time, error) {
+	if h.Store == nil {
 		return nil, time.Time{}, nil
 	}
-	doc, ok, err := s.coreStore.LoadChartCache(ctx, key)
+	doc, ok, err := h.Store.LoadChartCache(ctx, key)
 	if err != nil || !ok {
 		return nil, time.Time{}, err
 	}
@@ -120,7 +120,7 @@ func (s *Server) loadMarketHistory(ctx context.Context, key string) (*storedMark
 	if err := json.Unmarshal(doc.JSON, &saved); err != nil {
 		return nil, time.Time{}, err
 	}
-	if saved.Version != 1 || saved.Identity != key || s.validStoredHistory(saved.Result) != nil {
+	if saved.Version != 1 || saved.Identity != key || h.validStoredHistory(saved.Result) != nil {
 		return nil, time.Time{}, errors.New("invalid retained chart history")
 	}
 	return &saved, doc.UpdatedAt, nil
@@ -129,8 +129,8 @@ func (s *Server) loadMarketHistory(ctx context.Context, key string) (*storedMark
 // validStoredHistory holds a series to an exact identity: a contract id on IBKR.
 // OpenD has none, and its code stands in the normalised symbol and venue the
 // record's key is built from.
-func (s *Server) validStoredHistory(r rpc.MarketHistoryResult) error {
-	if (r.Contract.ConID <= 0 && s.opendBroker.opend == nil) || r.Contract.Currency == "" || r.AsOf.IsZero() || r.RequestedStart.IsZero() || r.End.After(r.AsOf.Add(time.Minute)) || len(r.Points) == 0 || len(r.Points) > 8000 {
+func (h chartReader) validStoredHistory(r rpc.MarketHistoryResult) error {
+	if (r.Contract.ConID <= 0 && h.ContractIDs) || r.Contract.Currency == "" || r.AsOf.IsZero() || r.RequestedStart.IsZero() || r.End.After(r.AsOf.Add(time.Minute)) || len(r.Points) == 0 || len(r.Points) > 8000 {
 		return errors.New("chart identity, observation or size invalid")
 	}
 	if r.PriceBasis != "TRADES" && r.PriceBasis != "MIDPOINT" {
@@ -347,21 +347,21 @@ func historyIncrementalDays(saved *storedMarketHistory, now time.Time) int {
 // freshness. Reserve before dispatch, so concurrent range readers cannot each
 // launch a full retry. Failure leaves the last-good document and FullReadAt
 // untouched. Restart may try once again; no failure becomes a durable veto.
-func (s *Server) reserveHistoryReconciliation(key string, now time.Time) bool {
-	s.marketCaches.marketData.mu.Lock()
-	defer s.marketCaches.marketData.mu.Unlock()
-	if s.marketCaches.marketData.reconcileRetry == nil {
-		s.marketCaches.marketData.reconcileRetry = make(map[string]time.Time)
+func (h chartReader) reserveHistoryReconciliation(key string, now time.Time) bool {
+	h.Cache.mu.Lock()
+	defer h.Cache.mu.Unlock()
+	if h.Cache.reconcileRetry == nil {
+		h.Cache.reconcileRetry = make(map[string]time.Time)
 	}
-	for key, retryAt := range s.marketCaches.marketData.reconcileRetry {
+	for key, retryAt := range h.Cache.reconcileRetry {
 		if !now.Before(retryAt) {
-			delete(s.marketCaches.marketData.reconcileRetry, key)
+			delete(h.Cache.reconcileRetry, key)
 		}
 	}
-	if _, reserved := s.marketCaches.marketData.reconcileRetry[key]; reserved || len(s.marketCaches.marketData.reconcileRetry) >= marketHistoryInterestLimit {
+	if _, reserved := h.Cache.reconcileRetry[key]; reserved || len(h.Cache.reconcileRetry) >= marketHistoryInterestLimit {
 		return false
 	}
-	s.marketCaches.marketData.reconcileRetry[key] = now.Add(15 * time.Minute)
+	h.Cache.reconcileRetry[key] = now.Add(15 * time.Minute)
 	return true
 }
 
@@ -382,31 +382,32 @@ func historicalOverlapChanged(old, next rpc.MarketHistoryResult) bool {
 	return false
 }
 
-// logMarketHistoryFallback records why a refresh served recorded history
+// logMarketHistoryFallback records why a refresh served history recorded
+// through a time
 // instead of fresh bars: the RPC carries only a fixed detail, and a silent
 // refresh loop cannot be told apart from a broker that never answers.
-func (s *Server) logMarketHistoryFallback(p rpc.MarketHistoryParams, saved *storedMarketHistory, cause error) {
-	if s.logger == nil || saved == nil {
+func (h chartReader) logMarketHistoryFallback(p rpc.MarketHistoryParams, through time.Time, cause error) {
+	if h.Warnf == nil {
 		return
 	}
-	if errors.Is(cause, ibkrlib.ErrIBKRUnavailable) && s.logGatewayDependency("history refresh requires the broker; recorded history remains available") {
+	if errors.Is(cause, ibkrlib.ErrIBKRUnavailable) && h.JoinsOutage("history refresh requires the broker; recorded history remains available") {
 		return
 	}
-	if errors.Is(cause, ibkrlib.ErrHistoricalServiceStalled) || errors.Is(cause, context.DeadlineExceeded) && s.historicalBarFarmOutage() {
+	if errors.Is(cause, ibkrlib.ErrHistoricalServiceStalled) || errors.Is(cause, context.DeadlineExceeded) && h.BarFarmDown() {
 		// Announced once by the connector (a declared stall, or a bar farm
 		// broken past its attention threshold, whose recovery also warns);
 		// data health carries it per series. Each timed-out read warned on
 		// its own before: about 50 lines inside one ushmds break.
-		s.logger.Debugf("market history %s %s: %v; serving recorded history through %s", p.Contract.Symbol, p.Range, cause, saved.Result.End.UTC().Format("2006-01-02"))
+		h.Debugf("market history %s %s: %v; serving recorded history through %s", p.Contract.Symbol, p.Range, cause, through.UTC().Format("2006-01-02"))
 		return
 	}
-	s.logger.Warnf("market history %s %s: IBKR refresh failed: %v; serving recorded history through %s", p.Contract.Symbol, p.Range, cause, saved.Result.End.UTC().Format("2006-01-02"))
+	h.Warnf("market history %s %s: IBKR refresh failed: %v; serving recorded history through %s", p.Contract.Symbol, p.Range, cause, through.UTC().Format("2006-01-02"))
 }
 
 // readRetainedHistory is the daemon-owned acquisition/selection path. Requests
 // own fetch cancellation; the server owns the database and its short merge lock.
-func (s *Server) readRetainedHistory(ctx context.Context, key string, p rpc.MarketHistoryParams, now time.Time, fetch func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error)) (*rpc.MarketHistoryResult, error) {
-	saved, storedAt, err := s.loadMarketHistory(ctx, key)
+func (h chartReader) readRetainedHistory(ctx context.Context, key string, p rpc.MarketHistoryParams, now time.Time, fetch func(context.Context, rpc.MarketHistoryParams, int, time.Time) (*rpc.MarketHistoryResult, error)) (*rpc.MarketHistoryResult, error) {
+	saved, storedAt, err := h.loadMarketHistory(ctx, key)
 	if err != nil {
 		return nil, fmt.Errorf("chart cache integrity: %w", err)
 	}
@@ -414,7 +415,7 @@ func (s *Server) readRetainedHistory(ctx context.Context, key string, p rpc.Mark
 		return selectStoredHistory(saved, storedAt, p, now, "cache", "", false), nil
 	}
 	tail := historyTailDays(saved, p, now)
-	if saved != nil && historyReconcileDue(saved, now) && !s.reserveHistoryReconciliation(key, now) {
+	if saved != nil && historyReconcileDue(saved, now) && !h.reserveHistoryReconciliation(key, now) {
 		// A retry of old history must not monopolise acquisition. Do not use
 		// a tail to satisfy a missing prefix; that request still needs a full
 		// response. The retained selection explicitly reports its coverage.
@@ -433,21 +434,21 @@ func (s *Server) readRetainedHistory(ctx context.Context, key string, p rpc.Mark
 		if fresh == nil {
 			fetchErr = errors.New("history response absent")
 		} else {
-			fetchErr = s.validStoredHistory(*fresh)
+			fetchErr = h.validStoredHistory(*fresh)
 		}
 	}
 	if fetchErr == nil && !historyResponseMatches(p, *fresh, now) {
 		fetchErr = errors.New("history response identity or clock changed")
 	}
 	if fetchErr == nil && tail > 0 && historicalOverlapChanged(saved.Result, *fresh) {
-		if !s.reserveHistoryReconciliation(key, now) {
+		if !h.reserveHistoryReconciliation(key, now) {
 			// Never splice a changed price basis into an unreconciled prefix.
 			return selectStoredHistory(saved, storedAt, p, now, "cache", "Historical corrections await full reconciliation", true), nil
 		}
 		tail = -min(1830, max(1, int(math.Ceil(now.Sub(saved.Result.RequestedStart).Hours()/24))))
 		fresh, fetchErr = fetch(ctx, p, tail, now)
 		if fetchErr == nil && fresh != nil {
-			fetchErr = s.validStoredHistory(*fresh)
+			fetchErr = h.validStoredHistory(*fresh)
 		} else if fetchErr == nil {
 			fetchErr = errors.New("history response absent")
 		}
@@ -470,18 +471,18 @@ func (s *Server) readRetainedHistory(ctx context.Context, key string, p rpc.Mark
 			// The served fallback carries only a fixed detail, so the
 			// refresh worker cannot classify it. Relay the broker's verdict
 			// to its memory here, which says it once instead of per attempt.
-			s.rememberMarketHistoryDefinitionMiss(p.Contract, now, fetchErr)
+			h.rememberMarketHistoryDefinitionMiss(p.Contract, now, fetchErr)
 		} else {
-			s.logMarketHistoryFallback(p, saved, fetchErr)
+			h.logMarketHistoryFallback(p, saved.Result.End, fetchErr)
 		}
 		return selectStoredHistory(saved, storedAt, p, now, "cache", "IBKR refresh unavailable; showing recorded history", true), nil
 	}
 	// The broker defined the contract and answered with bars, so a remembered
 	// definition verdict for it no longer holds.
-	s.clearMarketHistoryDefinitionMiss(p.Contract)
+	h.clearMarketHistoryDefinitionMiss(p.Contract)
 	if saved != nil && tail <= 0 {
 		if compared, absent := historyAbsentRecorded(saved.Result, *fresh, now); historyResponseThin(*fresh, compared, absent) {
-			s.logMarketHistoryFallback(p, saved, fmt.Errorf("response lacks sessions the recorded history has: %s", historySessionsLabel(*fresh, compared, absent)))
+			h.logMarketHistoryFallback(p, saved.Result.End, fmt.Errorf("response lacks sessions the recorded history has: %s", historySessionsLabel(*fresh, compared, absent)))
 			return selectStoredHistory(saved, storedAt, p, now, "cache", "IBKR returned incomplete history; previous range retained", true), nil
 		}
 	}
@@ -490,9 +491,9 @@ func (s *Server) readRetainedHistory(ctx context.Context, key string, p rpc.Mark
 	}
 	// Different range requests may finish together. Re-read under this short
 	// lock so a shorter response cannot erase a concurrently retained long one.
-	s.marketCaches.marketData.storeMu.Lock()
-	defer s.marketCaches.marketData.storeMu.Unlock()
-	latest, latestAt, err := s.loadMarketHistory(ctx, key)
+	h.Cache.storeMu.Lock()
+	defer h.Cache.storeMu.Unlock()
+	latest, latestAt, err := h.loadMarketHistory(ctx, key)
 	if err != nil {
 		return nil, err
 	}
@@ -507,7 +508,7 @@ func (s *Server) readRetainedHistory(ctx context.Context, key string, p rpc.Mark
 	if latest != nil && tail <= 0 {
 		compared, absent := historyAbsentRecorded(latest.Result, *fresh, now)
 		if historyResponseThin(*fresh, compared, absent) {
-			s.logMarketHistoryFallback(p, latest, fmt.Errorf("response lacks sessions the recorded history has: %s", historySessionsLabel(*fresh, compared, absent)))
+			h.logMarketHistoryFallback(p, latest.Result.End, fmt.Errorf("response lacks sessions the recorded history has: %s", historySessionsLabel(*fresh, compared, absent)))
 			return selectStoredHistory(latest, latestAt, p, now, "cache", "IBKR returned incomplete history; previous range retained", true), nil
 		}
 		if len(absent) > 0 {
@@ -517,10 +518,10 @@ func (s *Server) readRetainedHistory(ctx context.Context, key string, p rpc.Mark
 			kept.Points = append(slices.Clone(fresh.Points), absent...)
 			slices.SortFunc(kept.Points, func(a, b rpc.MarketHistoryPoint) int { return a.At.Compare(b.At) })
 			fresh = &kept
-			if s.logger != nil {
-				log := s.logger.Warnf
+			if h.Warnf != nil {
+				log := h.Warnf
 				if len(historyCounted(*fresh, absent)) == 0 {
-					log = s.logger.Infof // sessions without trades only: the expected artefact
+					log = h.Infof // sessions without trades only: the expected artefact
 				}
 				log("market history %s %s: IBKR response lacks sessions the recorded history has: %s; kept the recorded bars", p.Contract.Symbol, p.Range, historySessionsLabel(*fresh, compared, absent))
 			}
@@ -529,12 +530,12 @@ func (s *Server) readRetainedHistory(ctx context.Context, key string, p rpc.Mark
 	next := mergeMarketHistory(key, latest, *fresh, tail <= 0, now)
 	storedAt = time.Time{}
 	detail := ""
-	if s.coreStore != nil {
+	if h.Store != nil {
 		payload, err := json.Marshal(next)
 		if err != nil {
 			return nil, err
 		}
-		doc, err := s.coreStore.SaveChartCache(ctx, key, payload)
+		doc, err := h.Store.SaveChartCache(ctx, key, payload)
 		if err == nil {
 			storedAt = doc.UpdatedAt
 		} else {
@@ -803,4 +804,88 @@ func historyMissingSessions(r rpc.MarketHistoryResult, start, now time.Time) int
 		day = day.AddDate(0, 0, 1)
 	}
 	return missing
+}
+
+// seedIntradayHistory reads an intraday series' whole padded window from the
+// broker and adds it to the retained record, removing nothing recorded.
+func (h chartReader) seedIntradayHistory(ctx context.Context, p rpc.MarketHistoryParams) error {
+	key, p, err := h.marketHistoryIdentity(p)
+	if err != nil {
+		return err
+	}
+	now := time.Now()
+	fresh, err := h.Fetch(ctx, p, 0, now)
+	if err == nil && fresh == nil {
+		err = errors.New("history response absent")
+	}
+	if err == nil {
+		err = h.validStoredHistory(*fresh)
+	}
+	if err == nil && !historyResponseMatches(p, *fresh, now) {
+		err = errors.New("history response identity or clock changed")
+	}
+	if err != nil {
+		return err
+	}
+	h.Cache.storeMu.Lock()
+	defer h.Cache.storeMu.Unlock()
+	latest, _, err := h.loadMarketHistory(ctx, key)
+	if err != nil {
+		return err
+	}
+	if latest != nil && (latest.Result.Contract != fresh.Contract || latest.Result.PriceBasis != fresh.PriceBasis) {
+		return errors.New("retained series changed identity")
+	}
+	if latest != nil && latest.Result.AsOf.After(fresh.AsOf) {
+		return nil // a newer read landed meanwhile; the next seed can add the days
+	}
+	next := mergeMarketHistory(key, latest, *fresh, false, now)
+	if h.Store == nil {
+		return nil
+	}
+	payload, err := json.Marshal(next)
+	if err != nil {
+		return err
+	}
+	_, err = h.Store.SaveChartCache(ctx, key, payload)
+	return err
+}
+
+// retainedHistory is a series exactly as the chart cache retains it, every
+// recorded day included, or nil when there is none to read. It never asks the
+// broker; the error says that p names no series.
+func (h chartReader) retainedHistory(ctx context.Context, p rpc.MarketHistoryParams) (*rpc.MarketHistoryResult, error) {
+	key, _, err := h.marketHistoryIdentity(p)
+	if err != nil {
+		return nil, err
+	}
+	saved, _, err := h.loadMarketHistory(ctx, key)
+	if err != nil || saved == nil {
+		return nil, nil
+	}
+	r := saved.Result
+	return &r, nil
+}
+
+// retainedOrRequestedHistory serves a research series from the chart cache
+// and reads it through the bounded history request only when the cache no
+// longer holds it. The cache keeps a bounded number of series and drops the
+// least recently written, so a series the evening collection wrote can be
+// gone by the next morning; reading that as a missing measurement made an
+// interactive tape archive a capture without SPY, VIX and the leaders. The
+// request registers no follow interest, so no all-day chart refresh starts,
+// and a retained series costs no broker request at all.
+func (h chartReader) retainedOrRequestedHistory(ctx context.Context, p rpc.MarketHistoryParams, now time.Time) (*rpc.MarketHistoryResult, error) {
+	key, params, err := h.marketHistoryIdentity(p)
+	if err != nil {
+		return nil, err
+	}
+	saved, storedAt, err := h.loadMarketHistory(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	if saved != nil {
+		return selectStoredHistory(saved, storedAt, params, now, "cache", "", false), nil
+	}
+	return h.marketHistoryRequest(ctx, p)
 }

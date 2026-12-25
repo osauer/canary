@@ -29,7 +29,7 @@ func TestDataHealthUnknownCoverageAndPassiveRead(t *testing.T) {
 	if r.Summary.Problems != 2 {
 		t.Fatalf("connection and reporting causes should remain distinct: %+v", r.Summary)
 	}
-	if s.marketCaches.dataHealth.wake != nil || s.connector != nil || s.marketCaches.marketData.interest != nil {
+	if s.marketCaches.dataHealth.wake != nil || s.connector != nil || s.charts().marketHistoryWaiting(time.Now()) {
 		t.Fatal("passive report started acquisition")
 	}
 	first := r
@@ -248,7 +248,7 @@ func TestDataHealthBoundedPageAndDiagnosticExpiry(t *testing.T) {
 }
 
 func TestDataHealthHistoryRestoresNoCurrentAccess(t *testing.T) {
-	s, _, _, now, _ := historyFixture(t)
+	s, now := storedServer(t), time.Date(2026, 9, 11, 21, 0, 0, 0, time.UTC)
 	s.now = func() time.Time { return now }
 	row := rpc.DataSourceHealth{ID: quoteSourceID, Name: "IBKR quote feed", State: "limited", DataType: "delayed-frozen", CheckedAt: now, ReceivedAt: now, ValidUntil: now.Add(time.Minute), Access: &rpc.DataAccessObservation{Code: 354, Reason: "not_subscribed", ObservedAt: now}}
 	s.recordDataHealth(row, nil, broker.SessionBinding{}, false)
