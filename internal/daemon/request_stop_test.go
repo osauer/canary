@@ -12,6 +12,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -104,7 +105,7 @@ func TestUnignoredEventReplayClearsIgnoreDurably(t *testing.T) {
 		t.Fatalf("bind writer engine: %v", err)
 	}
 	at := time.Date(2026, 8, 10, 12, 0, 0, 0, time.UTC)
-	events := []proposalEvent{
+	events := []proposallog.Event{
 		{At: at, Type: "ignored", Key: "trailing_stop:aaaa", AccountID: scope.Account, AccountMode: scope.Mode},
 		{At: at.Add(time.Minute), Type: "unignored", Key: "trailing_stop:aaaa", AccountID: scope.Account, AccountMode: scope.Mode, Reason: "stop_requested"},
 		{At: at.Add(2 * time.Minute), Type: "ignored", Key: "trailing_stop:bbbb", AccountID: scope.Account, AccountMode: scope.Mode},

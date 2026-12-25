@@ -17,6 +17,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
@@ -365,9 +366,9 @@ func (e *proposalEngine) preparedSubmitPlace(ctx context.Context, p rpc.TradePro
 		return nil
 	}
 	out.Accepted, out.Place, out.OrderRef, out.Message = place.Accepted, place, place.OrderRef, place.Message
-	e.appendEvent(proposalEventForProposal("submitted", prop, e.clock(), record.Preview.PreviewTokenID, place.OrderRef, "prepared proposal submitted through its original preview"))
+	e.appendEvent(proposallog.EventFor("submitted", prop, e.clock(), record.Preview.PreviewTokenID, place.OrderRef, "prepared proposal submitted through its original preview"))
 	if e.server.engines.proposalOutcomes != nil {
-		if err := e.server.engines.proposalOutcomes.AppendMark(proposalOutcomeSubmitted(prop, &record.Preview, place, e.clock())); err != nil {
+		if err := e.server.engines.proposalOutcomes.AppendMark(proposallog.SubmittedMark(prop, &record.Preview, place, e.clock())); err != nil {
 			e.server.warnf("trade proposal outcomes: append prepared submitted mark: %v", err)
 		}
 	}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -96,7 +97,7 @@ func TestOpportunityCosmeticEditsPreserveSnapshotAndRemovedFileRetainsSettings(t
 	writePolicyTestFile(t, path, edited)
 	m.reload()
 	_, current := m.Active()
-	if current.Status != rpc.OpportunityPolicyStatusActive || !sameOpportunityPolicy(snapshot, current) {
+	if current.Status != rpc.OpportunityPolicyStatusActive || !proposallog.OpportunitiesUnderPolicy(snapshot, current) {
 		t.Fatal("cosmetic edit invalidated current opportunity")
 	}
 	if err := os.Remove(path); err != nil {

@@ -16,13 +16,14 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
-func (e *proposalEngine) installSnapshot(snap rpc.TradeProposalSnapshot, show bool, extraEvents ...proposalEvent) error {
-	if e.server != nil && proposalSnapshotPersistable(snap) && proposalAuthoritySnapshotValid(snap) {
+func (e *proposalEngine) installSnapshot(snap rpc.TradeProposalSnapshot, show bool, extraEvents ...proposallog.Event) error {
+	if e.server != nil && proposallog.ProposalsPersistable(snap) && proposallog.ProposalsValid(snap) {
 		// The producer records every breach, even while no Desk reader is
 		// running. Keep the latch and publication ordered with authority reads:
 		// a failed receipt cannot publish a newer within view and forget a hold.
@@ -50,16 +51,16 @@ func (e *proposalEngine) installSnapshot(snap rpc.TradeProposalSnapshot, show bo
 	// proposal set; appending per-proposal duplicates would grow the
 	// event stream many times faster and rescan the outcomes journal per
 	// proposal per cycle for nothing. Marks still pass on a date
-	// change: their identity is daily (proposalOutcomeIdentity includes
+	// change: their identity is daily (proposallog.MarkIdentity includes
 	// MarkDate), so a revision frozen across midnight still owes the new
 	// day's mark.
 	newRevision := snap.Revision != prevRevision
 	newMarkDate := snap.AsOf.Format(time.DateOnly) != prevMarkDate
-	var generated []proposalEvent
+	var generated []proposallog.Event
 	if newRevision {
 		generated = append(generated, extraEvents...)
 		for _, prop := range snap.Proposals {
-			ev := proposalEventForProposal("generated", prop, snap.AsOf, "", "", "proposal generated")
+			ev := proposallog.EventFor("generated", prop, snap.AsOf, "", "", "proposal generated")
 			ev.AccountID = snap.AccountID
 			ev.AccountMode = snap.AccountMode
 			ev.Broker = snap.Broker
@@ -70,11 +71,11 @@ func (e *proposalEngine) installSnapshot(snap rpc.TradeProposalSnapshot, show bo
 	// one SQLite transaction before changing the served cache. A failed CAS,
 	// closed database, or latched integrity error therefore leaves both the
 	// previous current row and the in-memory view unchanged.
-	if proposalSnapshotPersistable(snap) {
+	if proposallog.ProposalsPersistable(snap) {
 		if e.store == nil {
 			return errors.New("proposal store is not attached")
 		}
-		digest, digestOK := proposalSnapshotContentDigest(snap)
+		digest, digestOK := proposallog.ProposalsDigest(snap)
 		e.mu.Lock()
 		skipSave := len(generated) == 0 && digestOK && e.lastPersisted && e.lastPersistedStore == e.store && e.lastPersistedDigest == digest
 		e.mu.Unlock()
@@ -92,7 +93,7 @@ func (e *proposalEngine) installSnapshot(snap rpc.TradeProposalSnapshot, show bo
 	e.replaceSnapshot(snap)
 	for _, prop := range snap.Proposals {
 		if (newRevision || newMarkDate) && e.server != nil && e.server.engines.proposalOutcomes != nil {
-			if err := e.server.engines.proposalOutcomes.AppendMark(proposalOutcomeMarked(prop, snap.AsOf)); err != nil {
+			if err := e.server.engines.proposalOutcomes.AppendMark(proposallog.DailyMark(prop, snap.AsOf)); err != nil {
 				e.server.warnf("trade proposal outcomes: append daily mark: %v", err)
 			}
 		}
@@ -129,7 +130,7 @@ func (e *proposalEngine) preserveSnapshotOnRefreshFailure(scope stateio.BrokerSc
 	e.mu.Lock()
 	snap := cloneProposalSnapshot(e.snapshot)
 	e.mu.Unlock()
-	if !proposalSnapshotUsable(snap) || !sameProposalPolicy(snap, policyStatus) {
+	if !proposallog.ProposalsUsable(snap) || !proposallog.ProposalsUnderPolicy(snap, policyStatus) {
 		return rpc.TradeProposalSnapshot{}, false
 	}
 	// Preserving last-good proposals through a transient fetch failure is
@@ -154,29 +155,9 @@ func (e *proposalEngine) preserveSnapshotOnRefreshFailure(scope stateio.BrokerSc
 	return snap, true
 }
 
-func proposalSnapshotUsable(snap rpc.TradeProposalSnapshot) bool {
-	return snap.Kind == rpc.TradeProposalSnapshotKind && snap.Revision != "" && snap.Revision != "empty" && len(snap.Proposals) > 0
-}
-
-// proposalSnapshotPersistable reports whether snap is a generated,
-// concretely scoped snapshot (including a legitimate zero-proposal
-// generation) rather than a transient error/unscoped shell. Only these
-// are written to disk; see replaceSnapshot.
-func proposalSnapshotPersistable(snap rpc.TradeProposalSnapshot) bool {
-	return snap.Revision != "" && snap.Revision != "empty" &&
-		brokerScopeConcrete(stateio.RecordScope(snap.Broker, snap.AccountID, snap.AccountMode))
-}
-
-func sameProposalPolicy(snap rpc.TradeProposalSnapshot, status rpc.ProtectionPolicyStatus) bool {
-	return samePolicyIdentity(
-		policyIdentity{snap.PolicyID, snap.PolicyVersion, snap.PolicyFingerprint, snap.EffectivePolicyFingerprint},
-		policyIdentity{status.PolicyID, status.PolicyVersion, status.Fingerprint, status.EffectiveFingerprint},
-	)
-}
-
 func (e *proposalEngine) appendShownEvents(snap rpc.TradeProposalSnapshot) {
 	for _, prop := range snap.Proposals {
-		e.appendEvent(proposalEventForProposal("shown", prop, e.clock(), "", "", "proposal shown"))
+		e.appendEvent(proposallog.EventFor("shown", prop, e.clock(), "", "", "proposal shown"))
 	}
 }
 
@@ -187,7 +168,7 @@ func (e *proposalEngine) appendBlocked(prop rpc.TradeProposal, key, revision str
 	} else if len(blockers) > 0 {
 		msg = blockers[0].Message
 	}
-	ev := proposalEventForProposal("blocked", prop, e.clock(), "", "", msg)
+	ev := proposallog.EventFor("blocked", prop, e.clock(), "", "", msg)
 	if ev.Key == "" {
 		ev.Key = strings.TrimSpace(key)
 	}
@@ -197,18 +178,7 @@ func (e *proposalEngine) appendBlocked(prop rpc.TradeProposal, key, revision str
 	e.appendEvent(ev)
 }
 
-func proposalEventForProposal(eventType string, prop rpc.TradeProposal, at time.Time, tokenID, orderRef, msg string) proposalEvent {
-	ev := proposalEvent{At: at, Type: eventType, Key: prop.Key, Revision: prop.Revision, Bucket: prop.Bucket, PolicyID: prop.PolicyID, PolicyVersion: prop.PolicyVersion, PolicyFingerprint: prop.PolicyFingerprint, PreviewTokenID: tokenID, OrderRef: orderRef, Message: msg, SourceFingerprints: prop.SourceFingerprints, Shadow: prop.Shadow}
-	if prop.Bucket == rpc.TradeProposalBucketStrategyRebalance && prop.Core != nil {
-		// The entry's id and sleeve go with its row's events, so its fills
-		// are found by the row's order reference (strategy_placement.go)
-		// and scored in its sleeve.
-		ev.Strategy, ev.Sleeve, ev.ConID = prop.Core.Strategy, prop.Core.Sleeve, prop.Core.ConID
-	}
-	return ev
-}
-
-func (e *proposalEngine) appendEvent(ev proposalEvent) error {
+func (e *proposalEngine) appendEvent(ev proposallog.Event) error {
 	if e == nil || e.store == nil {
 		return errors.New("proposal store is not attached")
 	}
@@ -235,12 +205,8 @@ func (e *proposalEngine) appendEvent(ev proposalEvent) error {
 func (e *proposalEngine) isIgnored(scope stateio.BrokerScope, key string) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	_, ok := e.ignored[scopedIgnoreKey(scope, key)]
+	_, ok := e.ignored[proposallog.IgnoreKey(scope, key)]
 	return ok
-}
-
-func scopedIgnoreKey(scope stateio.BrokerScope, key string) string {
-	return strings.ToUpper(strings.TrimSpace(scope.KeyAccount())) + "|" + strings.ToLower(strings.TrimSpace(scope.Mode)) + "|" + key
 }
 
 // currentScope resolves the connected broker session identity (account +
@@ -285,10 +251,6 @@ func (e *proposalEngine) clock() time.Time {
 		return e.now().UTC()
 	}
 	return time.Now().UTC()
-}
-
-func emptyProposalSnapshot(now time.Time) rpc.TradeProposalSnapshot {
-	return rpc.TradeProposalSnapshot{Kind: rpc.TradeProposalSnapshotKind, SchemaVersion: rpc.TradeProposalSnapshotSchemaVersion, AsOf: now, Revision: "empty", Proposals: []rpc.TradeProposal{}}
 }
 
 func proposalCounts(proposals []rpc.TradeProposal, baseCurrency string) rpc.TradeProposalCounts {

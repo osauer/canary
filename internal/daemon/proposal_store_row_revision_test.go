@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -24,17 +25,17 @@ func TestProposalStorePersistsRowsAtTheirOwnRevisions(t *testing.T) {
 			{Key: "trailing_stop:1", Revision: "sha256:row", State: rpc.TradeProposalStateGenerated, Bucket: rpc.TradeProposalBucketTrailingStop, Quantity: 100, PositionEffect: rpc.OrderPositionEffectClose},
 			{Key: "cash_sweep:1", Revision: "sha256:list", State: rpc.TradeProposalStateGenerated, Bucket: rpc.TradeProposalBucketCashSweep, Quantity: 1000, PositionEffect: rpc.OrderPositionEffectOpen},
 		}}
-	if !proposalAuthoritySnapshotValid(snap) {
+	if !proposallog.ProposalsValid(snap) {
 		t.Fatal("a snapshot with rows at their own revisions reads as malformed")
 	}
 	blank := snap
 	blank.Proposals = []rpc.TradeProposal{{Key: "trailing_stop:1", Bucket: rpc.TradeProposalBucketTrailingStop}}
-	if proposalAuthoritySnapshotValid(blank) {
+	if proposallog.ProposalsValid(blank) {
 		t.Fatal("a row without a revision reads as well-formed")
 	}
 	sweep := snap
 	sweep.Proposals = []rpc.TradeProposal{{Key: "cash_sweep:1", Revision: "sha256:row", Bucket: rpc.TradeProposalBucketCashSweep}}
-	if proposalAuthoritySnapshotValid(sweep) {
+	if proposallog.ProposalsValid(sweep) {
 		t.Fatal("a sweep row off the list revision reads as well-formed")
 	}
 	ctx := context.Background()

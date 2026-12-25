@@ -13,6 +13,7 @@ import (
 	"github.com/osauer/canary/v5/internal/core"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/daemon/strategymonth"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
@@ -301,7 +302,7 @@ func TestCoreRowSellsAllAndContinuesPastTheWindow(t *testing.T) {
 func TestScorecardSleeveResolverKeepsCoreFillsInTheCoreSleeve(t *testing.T) {
 	t.Parallel()
 	events := []orderbook.OrderJournalEvent{{ExecID: "e-core", OrderRef: "canary-core-1", Origin: rpc.OrderOriginPairedDevice}}
-	proposals := []proposalEvent{{Type: "submitted", OrderRef: "canary-core-1", Bucket: rpc.TradeProposalBucketCoreRebalance}}
+	proposals := []proposallog.Event{{Type: "submitted", OrderRef: "canary-core-1", Bucket: rpc.TradeProposalBucketCoreRebalance}}
 	got := scorecardSleeveResolver(events, proposals)(edgecore.PositionChange{ExecutionIDs: []string{"e-core"}})
 	if got.Name != rpc.ScorecardSleeveCore || got.Origin != "proposal:core_rebalance" || got.StrategyRef != core.RuleID {
 		t.Fatalf("a core fill resolved to %+v", got)
@@ -378,7 +379,7 @@ func TestCoreDecisionRecordReadsASendBeforeItsReRecord(t *testing.T) {
 	if _, _, err := engine.store.bindCore(t.Context(), srv.coreStore); err != nil {
 		t.Fatal(err)
 	}
-	sent := proposalEventForProposal("submitted", rows[0], srv.now(), "", "canary-core-1", "sent under the standing mandate")
+	sent := proposallog.EventFor("submitted", rows[0], srv.now(), "", "canary-core-1", "sent under the standing mandate")
 	sent.AccountID, sent.AccountMode = srv.currentBrokerStateScope().Account, srv.currentBrokerStateScope().Mode
 	if err := engine.appendEvent(sent); err != nil {
 		t.Fatal(err)

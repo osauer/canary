@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -76,7 +77,7 @@ func (e *proposalEngine) preview(ctx context.Context, p rpc.TradeProposalPreview
 		e.appendBlocked(prop, prop.Key, prop.Revision, blockers, err)
 		return rpc.TradeProposalPreviewResult{Proposal: prop, Blockers: blockers, AsOf: now}, nil
 	}
-	e.appendEvent(proposalEventForProposal("previewed", prop, now, preview.PreviewTokenID, preview.Draft.OrderRef, "proposal previewed"))
+	e.appendEvent(proposallog.EventFor("previewed", prop, now, preview.PreviewTokenID, preview.Draft.OrderRef, "proposal previewed"))
 	e.noteBillUnitCheck(prop, preview)
 	e.noteSweepFee(ctx, prop, preview, now)
 	if blockers := append(proposalPreviewSafetyBlockers(prop, preview), coreDueBlockers(prop, now)...); len(blockers) > 0 {
@@ -321,10 +322,10 @@ func (e *proposalEngine) submit(ctx context.Context, p rpc.TradeProposalSubmitPa
 		// cheap_leg_give_pct_of_loss); otherwise, or past its worst price,
 		// the cut gives nothing and goes at the mid, as before the give.
 		if cheap, why := e.mandateCheapLeg(ctx, prop, params, err); cheap != nil {
-			e.appendEvent(proposalEventForProposal("priced_at_bid", prop, now, "", "", "mandate reduction priced at the bid: "+why))
+			e.appendEvent(proposallog.EventFor("priced_at_bid", prop, now, "", "", "mandate reduction priced at the bid: "+why))
 			preview, err = cheap, nil
 		} else {
-			e.appendEvent(proposalEventForProposal("priced_at_mid", prop, now, "", "", "mandate reduction priced at the mid: "+nonEmptyString(why, err.Error())))
+			e.appendEvent(proposallog.EventFor("priced_at_mid", prop, now, "", "", "mandate reduction priced at the mid: "+nonEmptyString(why, err.Error())))
 			preview, err = e.server.previewOrder(ctx, patient)
 		}
 	}
@@ -333,7 +334,7 @@ func (e *proposalEngine) submit(ctx context.Context, p rpc.TradeProposalSubmitPa
 		e.appendBlocked(prop, prop.Key, prop.Revision, blockers, err)
 		return rpc.TradeProposalSubmitResult{Proposal: prop, Blockers: blockers, AsOf: now}, nil
 	}
-	e.appendEvent(proposalEventForProposal("previewed", prop, now, preview.PreviewTokenID, preview.Draft.OrderRef, "proposal fast-path previewed"))
+	e.appendEvent(proposallog.EventFor("previewed", prop, now, preview.PreviewTokenID, preview.Draft.OrderRef, "proposal fast-path previewed"))
 	e.noteBillUnitCheck(prop, preview)
 	e.noteSweepFee(ctx, prop, preview, now)
 	if blockers := append(proposalPreviewSafetyBlockers(prop, preview), coreDueBlockers(prop, now)...); len(blockers) > 0 {
@@ -380,9 +381,9 @@ func (e *proposalEngine) submit(ctx context.Context, p rpc.TradeProposalSubmitPa
 		e.appendBlocked(prop, prop.Key, prop.Revision, blockers, err)
 		return rpc.TradeProposalSubmitResult{Proposal: prop, Preview: sanitizeProposalPreviewForProposal(preview, prop), PreviewTokenID: preview.PreviewTokenID, Blockers: blockers, AsOf: now}, nil
 	}
-	e.appendEvent(proposalEventForProposal("submitted", prop, now, preview.PreviewTokenID, place.OrderRef, "proposal submitted through preview-backed fast path"))
+	e.appendEvent(proposallog.EventFor("submitted", prop, now, preview.PreviewTokenID, place.OrderRef, "proposal submitted through preview-backed fast path"))
 	if e.server.engines.proposalOutcomes != nil {
-		if err := e.server.engines.proposalOutcomes.AppendMark(proposalOutcomeSubmitted(prop, preview, place, now)); err != nil {
+		if err := e.server.engines.proposalOutcomes.AppendMark(proposallog.SubmittedMark(prop, preview, place, now)); err != nil {
 			e.server.warnf("trade proposal outcomes: append submitted mark: %v", err)
 		}
 	}
@@ -719,7 +720,7 @@ func (e *proposalEngine) Ignore(p rpc.TradeProposalIgnoreParams) rpc.TradePropos
 	// An omitted revision means the currently served proposal, never an
 	// arbitrary future key. Persist the revision the dismissal actually saw.
 	revision = served.Revision
-	ev := proposalEvent{At: now, Type: "ignored", Key: key, Revision: revision, Reason: strings.TrimSpace(p.Reason), Message: "proposal ignored",
+	ev := proposallog.Event{At: now, Type: "ignored", Key: key, Revision: revision, Reason: strings.TrimSpace(p.Reason), Message: "proposal ignored",
 		AccountID:   scope.Account,
 		AccountMode: scope.Mode,
 		Broker:      scope.BrokerField()}
@@ -730,7 +731,7 @@ func (e *proposalEngine) Ignore(p rpc.TradeProposalIgnoreParams) rpc.TradePropos
 	if e.ignored == nil {
 		e.ignored = map[string]struct{}{}
 	}
-	e.ignored[scopedIgnoreKey(scope, key)] = struct{}{}
+	e.ignored[proposallog.IgnoreKey(scope, key)] = struct{}{}
 	e.mu.Unlock()
 	return rpc.TradeProposalIgnoreResult{Accepted: true, Key: key, Revision: revision, Message: "proposal ignored", AsOf: now}
 }

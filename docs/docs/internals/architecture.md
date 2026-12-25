@@ -109,6 +109,7 @@ say what belongs in a part and what stays in the daemon itself.
 | `orderprice` | What price an order may carry: the grid the venue accepts, and for a trailing stop how far it trails, where it rests and what is then at risk. |
 | `policyedit` | What a change from Desk to the policy files means: the settings in scope, what a draft loosens, the terms the owner signs and the lines the files would hold. |
 | `policyfiles` | The policy files: types, parsing, templates, migration, the effective view and the plausibility check. |
+| `proposallog` | What Canary proposed and what became of it: the current proposals and opportunities, the events on each and the marks an outcome is measured by. |
 | `quotes` | What a contract trades at, how far to trust it, and the broker's answers kept while they stay usable. |
 | `reconcile` | The comparison of the statements with the declared ledger and the runtime book. |
 | `regimecore` | Regime scoring and its caches. |

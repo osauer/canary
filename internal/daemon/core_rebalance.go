@@ -13,6 +13,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/core"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/daemon/strategymonth"
@@ -617,7 +618,7 @@ func (s *Server) coreLastDecision(ctx context.Context, scope string) *rpc.CoreDe
 	return out
 }
 
-func coreDecisionEventMatchesScope(ev proposalEvent, scope string) bool {
+func coreDecisionEventMatchesScope(ev proposallog.Event, scope string) bool {
 	// Another entry's frozen scope is strategy|<id>|<account>|<mode>|<con>
 	// (frozenScopeFor); the broker scope is the same after its prefix.
 	if rest, ok := strings.CutPrefix(scope, "strategy|"); ok {

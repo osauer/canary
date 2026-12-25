@@ -12,6 +12,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -451,7 +452,7 @@ func TestBudgetIgnoredLineMovesThePlanToTheNextCandidate(t *testing.T) {
 	engine := &proposalEngine{ignored: map[string]struct{}{}}
 	for _, row := range book.Options {
 		if row.ConID == 701 {
-			engine.ignored[scopedIgnoreKey(stateio.BrokerScope{}, budgetRowKey(row))] = struct{}{}
+			engine.ignored[proposallog.IgnoreKey(stateio.BrokerScope{}, budgetRowKey(row))] = struct{}{}
 		}
 	}
 	rows, st := engine.budgetReductionProposals(budgetPlanPolicy(rpc.BudgetReductionModeActive, 1e9), rpc.ProtectionPolicyStatus{}, budgetPlanInput(), nil, book, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, optionExitTestTime())

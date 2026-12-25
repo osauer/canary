@@ -14,6 +14,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -180,7 +181,7 @@ func (s *Server) handlePortfolioPlan(ctx context.Context, req *rpc.Request) (*rp
 	proposalFingerprint := portfolioPlanProposalFingerprint(snap)
 	_, protectionStatus := s.policies.protectionPolicies.Active()
 	out.ProposalRevision, out.ProposalAsOf = snap.Revision, snap.AsOf
-	if !sameProposalPolicy(snap, protectionStatus) || !portfolioProposalEvidenceCurrent(snap, acct, pos, now, s.cfg.AutoTrade.WithDefaults().ProposalCadenceDuration(), planningPolicy) {
+	if !proposallog.ProposalsUnderPolicy(snap, protectionStatus) || !portfolioProposalEvidenceCurrent(snap, acct, pos, now, s.cfg.AutoTrade.WithDefaults().ProposalCadenceDuration(), planningPolicy) {
 		portfolioPlanHold(out, "portfolio_reductions_unavailable", "The reduction review must match this complete portfolio and broker session before a next action can be selected.")
 		return out, nil
 	}

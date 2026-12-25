@@ -14,6 +14,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/decisioncloses"
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -310,7 +311,7 @@ func scorecardStateOnlyResult(state, reason string) rpc.ScorecardResult {
 // automatic proposal bucket, or to a daemon-originated write, is the rule
 // sleeve with that origin. Every other fill (hand, TWS, console, or any fill
 // the bounded journal read could not see) is the owner's.
-func scorecardSleeveResolver(events []orderbook.OrderJournalEvent, proposals []proposalEvent) scorecard.SleeveResolver {
+func scorecardSleeveResolver(events []orderbook.OrderJournalEvent, proposals []proposallog.Event) scorecard.SleeveResolver {
 	byExecution := map[string][]orderbook.OrderJournalEvent{}
 	for _, ev := range events {
 		if ev.ExecID != "" {
@@ -318,7 +319,7 @@ func scorecardSleeveResolver(events []orderbook.OrderJournalEvent, proposals []p
 		}
 	}
 	bucketByRef := map[string]string{}
-	entryByRef := map[string]proposalEvent{}
+	entryByRef := map[string]proposallog.Event{}
 	for _, p := range proposals {
 		if p.Type == "submitted" && p.OrderRef != "" && p.Bucket != "" {
 			bucketByRef[p.OrderRef] = p.Bucket

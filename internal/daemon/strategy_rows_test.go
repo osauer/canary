@@ -17,6 +17,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
 	"github.com/osauer/canary/v5/internal/mandate"
@@ -112,7 +113,7 @@ func recordEntryFill(t *testing.T, srv *Server, ref, execID, side string, shares
 	scope := srv.currentBrokerStateScope()
 	st := srv.engines.tradeProposals.store
 	st.mu.Lock()
-	st.events = append(st.events, proposalEvent{At: at, Type: "submitted", Key: "strategy_rebalance:synthetic", Bucket: rpc.TradeProposalBucketStrategyRebalance,
+	st.events = append(st.events, proposallog.Event{At: at, Type: "submitted", Key: "strategy_rebalance:synthetic", Bucket: rpc.TradeProposalBucketStrategyRebalance,
 		AccountID: scope.Account, AccountMode: scope.Mode, OrderRef: ref, Strategy: trendFundID, Sleeve: trendLiveSleeve, ConID: trendFundConID})
 	st.mu.Unlock()
 	ev := originTestOrder(ref, 900+len(execID), at)

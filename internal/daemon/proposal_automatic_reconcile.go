@@ -11,6 +11,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -153,7 +154,7 @@ func (e *proposalEngine) automaticSupersedeReason(ctx context.Context, r *automa
 	case !rec.ArmedAt.Equal(r.armedAt):
 		reason = "armed again since this veto clock started; a new window starts"
 	case !ok:
-		reason, carry = "proposal disappeared from the current set", !r.disabled && !r.ignored[scopedIgnoreKey(r.scope, rec.Key)]
+		reason, carry = "proposal disappeared from the current set", !r.disabled && !r.ignored[proposallog.IgnoreKey(r.scope, rec.Key)]
 	case prop.Revision != rec.Revision && rec.Episode != "" && prop.Mandate != nil && prop.Mandate.Episode == rec.Episode:
 		reason, carry = automaticEpisodeResizedReason, true
 	case prop.Revision != rec.Revision:

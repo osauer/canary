@@ -12,6 +12,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -395,7 +396,7 @@ func TestMandateReductionIgnoredRowPassesNoClockOn(t *testing.T) {
 	rev := rig.install(a)
 	rig.cycle()
 	rig.engine.mu.Lock()
-	rig.engine.ignored[scopedIgnoreKey(rig.scope, a.Key)] = struct{}{}
+	rig.engine.ignored[proposallog.IgnoreKey(rig.scope, a.Key)] = struct{}{}
 	rig.engine.mu.Unlock()
 	rig.install()
 	rig.cycle()

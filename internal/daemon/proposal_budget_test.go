@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -323,7 +324,7 @@ func TestBudgetReductionBlockersAndBookIntegration(t *testing.T) {
 	// The journal records the shadow flag on generated events.
 	shadow := proposals[0]
 	shadow.Shadow = true
-	if ev := proposalEventForProposal("generated", shadow, now, "", "", ""); !ev.Shadow || ev.Bucket != rpc.TradeProposalBucketBudgetReduction {
+	if ev := proposallog.EventFor("generated", shadow, now, "", "", ""); !ev.Shadow || ev.Bucket != rpc.TradeProposalBucketBudgetReduction {
 		t.Fatalf("event = %+v", ev)
 	}
 }

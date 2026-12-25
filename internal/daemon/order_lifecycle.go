@@ -10,6 +10,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -198,7 +199,7 @@ func (s *Server) appendOrderLifecycleEvent(ev ibkrlib.OrderLifecycleEvent) bool 
 	s.offerSetupMarkoutFill(journalEvent)
 	s.offerFillQuoteCapture(journalEvent)
 	if journalEvent.Source == proposalOrderSource && s.engines.proposalOutcomes != nil && journalEvent.Filled > 0 {
-		var submitted proposalEvent
+		var submitted proposallog.Event
 		if s.engines.tradeProposals != nil && s.engines.tradeProposals.store != nil {
 			if ev, ok, err := s.engines.tradeProposals.store.FindSubmittedEvent(journalEvent.OrderRef, journalEvent.PreviewTokenID); err != nil {
 				s.warnf("lookup submitted proposal event: %v", err)
@@ -210,7 +211,7 @@ func (s *Server) appendOrderLifecycleEvent(ev ibkrlib.OrderLifecycleEvent) bool 
 			s.warnf("skip proposal outcome fill: no submitted proposal event for order_ref=%s token_id=%s", journalEvent.OrderRef, journalEvent.PreviewTokenID)
 			return true
 		}
-		if err := s.engines.proposalOutcomes.AppendMark(proposalOutcomeFilledFromJournal(journalEvent, submitted, now)); err != nil {
+		if err := s.engines.proposalOutcomes.AppendMark(proposallog.FilledMark(journalEvent, submitted, now)); err != nil {
 			s.warnf("append proposal outcome fill: %v", err)
 		}
 	}

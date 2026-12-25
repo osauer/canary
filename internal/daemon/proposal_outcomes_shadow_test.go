@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -19,7 +20,7 @@ func TestProposalOutcomesShadowMarksAreNotOffers(t *testing.T) {
 	offered := rpc.TradeProposal{Key: "trailing_stop:1", Bucket: rpc.TradeProposalBucketTrailingStop, Symbol: "TEST", LimitPrice: &price}
 	shadow := rpc.TradeProposal{Key: "budget_reduction:1", Bucket: rpc.TradeProposalBucketBudgetReduction, Symbol: "AAA", LimitPrice: &price, Shadow: true}
 	for _, prop := range []rpc.TradeProposal{offered, shadow} {
-		mark := proposalOutcomeMarked(prop, now)
+		mark := proposallog.DailyMark(prop, now)
 		if mark.Shadow != prop.Shadow {
 			t.Fatalf("mark shadow = %v for %s", mark.Shadow, prop.Key)
 		}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/cashinterest"
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/daemon/strategymonth"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -22,8 +23,7 @@ import (
 )
 
 const (
-	proposalEventFileVersion = 1
-	proposalOrderSource      = "trade_proposals"
+	proposalOrderSource = "trade_proposals"
 )
 
 type proposalEngine struct {
@@ -71,7 +71,7 @@ type proposalEngine struct {
 	// queue id (owner_exit_plan_executor.go); never persisted.
 	trailMu   sync.Mutex
 	trailLive map[string]queuedTrailLive
-	// ignored is keyed by scopedIgnoreKey (account|mode|proposal key):
+	// ignored is keyed by proposallog.IgnoreKey (account|mode|proposal key):
 	// proposal keys hash contract identity only, so an unscoped set would
 	// suppress the same contract across paper/live sessions.
 	ignored map[string]struct{}
@@ -181,34 +181,6 @@ const (
 	stockTrailVolatilityCacheTTL = 4 * time.Hour
 	optionExitQuoteTimeout       = 4 * time.Second
 )
-
-type proposalEvent struct {
-	Broker             string                              `json:"broker,omitempty"`
-	Version            int                                 `json:"version"`
-	At                 time.Time                           `json:"at"`
-	Type               string                              `json:"type"`
-	Key                string                              `json:"key,omitempty"`
-	Revision           string                              `json:"revision,omitempty"`
-	Bucket             string                              `json:"bucket,omitempty"`
-	AccountID          string                              `json:"account_id,omitempty"`
-	AccountMode        string                              `json:"account_mode,omitempty"`
-	PolicyID           string                              `json:"policy_id,omitempty"`
-	PolicyVersion      int                                 `json:"policy_version,omitempty"`
-	PolicyFingerprint  rpc.Fingerprint                     `json:"policy_fingerprint,omitzero"`
-	PreviewTokenID     string                              `json:"preview_token_id,omitempty"`
-	OrderRef           string                              `json:"order_ref,omitempty"`
-	Message            string                              `json:"message,omitempty"`
-	Reason             string                              `json:"reason,omitempty"`
-	SourceFingerprints rpc.TradeProposalSourceFingerprints `json:"source_fingerprints,omitzero"`
-	// Shadow records that the row was generated under a shadow-mode bucket,
-	// so the journal distinguishes observation from an offer to act.
-	Shadow bool `json:"shadow,omitempty"`
-	// Strategy, Sleeve and ConID name a strategy_rebalance row's register
-	// entry, its sleeve and its line.
-	Strategy string `json:"strategy,omitempty"`
-	Sleeve   string `json:"sleeve,omitempty"`
-	ConID    int    `json:"con_id,omitempty"`
-}
 
 func (s *Server) installProposalEngine() {
 	e := &proposalEngine{
@@ -437,13 +409,13 @@ func (e *proposalEngine) Snapshot(show bool) rpc.TradeProposalSnapshot {
 // Portfolio planning must not wake a refresh or its automatic submission cycle.
 func (e *proposalEngine) snapshotForRead(show, refresh bool) rpc.TradeProposalSnapshot {
 	if e == nil {
-		return emptyProposalSnapshot(time.Now().UTC())
+		return proposallog.EmptyProposals(time.Now().UTC())
 	}
 	e.mu.Lock()
 	snap := cloneProposalSnapshot(e.snapshot)
 	e.mu.Unlock()
 	if snap.Kind == "" {
-		snap = emptyProposalSnapshot(e.clock())
+		snap = proposallog.EmptyProposals(e.clock())
 	}
 	// Serve guard: proposals are generated from one account/mode session
 	// and must never surface under another (paper proposals shown on a
@@ -454,7 +426,7 @@ func (e *proposalEngine) snapshotForRead(show, refresh bool) rpc.TradeProposalSn
 	if bound || len(snap.Proposals) > 0 || snap.CashSweep != nil || snap.CurrencyLeveling != nil || snap.BudgetReduction != nil || snap.MandateReduction != nil || snap.CoreRebalance != nil || len(snap.StrategyRebalance) > 0 || len(snap.OptionHedges) > 0 {
 		scope := e.currentScope()
 		if blockers := proposalScopeBlockers(snap.Broker, snap.AccountID, snap.AccountMode, scope); len(blockers) > 0 {
-			shell := emptyProposalSnapshot(e.clock())
+			shell := proposallog.EmptyProposals(e.clock())
 			if brokerScopeConcrete(scope) {
 				shell.AccountID = scope.Account
 				shell.AccountMode = scope.Mode
@@ -606,7 +578,7 @@ func (e *proposalEngine) refreshFor(ctx context.Context, show bool, preparing st
 	cfg := e.server.cfg.AutoTrade.WithDefaults()
 	autoStatus := e.server.autoTradeStatus()
 	if !cfg.ProposalsEnabledResolved() {
-		snap := emptyProposalSnapshot(now)
+		snap := proposallog.EmptyProposals(now)
 		snap.AutoTrade = autoStatus
 		snap.PolicyStatus = autoStatus.Policy
 		snap.Blockers = []rpc.TradingBlocker{{Code: "proposals_disabled", Message: "manual protection proposals are disabled by config"}}
@@ -621,7 +593,7 @@ func (e *proposalEngine) refreshFor(ctx context.Context, show bool, preparing st
 		// policy in force keeps generating reduce-only proposals below, and
 		// only pre-authorised submission pauses. The event records the state
 		// on each refresh.
-		if err := e.appendEvent(proposalEvent{At: now, Type: "policy-" + policyStatus.Status, PolicyID: policyStatus.PolicyID, PolicyVersion: policyStatus.PolicyVersion, PolicyFingerprint: policyStatus.Fingerprint, Message: policyStatus.Message}); err != nil && e.server != nil && e.server.logger != nil {
+		if err := e.appendEvent(proposallog.Event{At: now, Type: "policy-" + policyStatus.Status, PolicyID: policyStatus.PolicyID, PolicyVersion: policyStatus.PolicyVersion, PolicyFingerprint: policyStatus.Fingerprint, Message: policyStatus.Message}); err != nil && e.server != nil && e.server.logger != nil {
 			e.server.logger.Warnf("protection policy %s event not journaled: %v", policyStatus.Status, err)
 		}
 	}
@@ -632,7 +604,7 @@ func (e *proposalEngine) refreshFor(ctx context.Context, show bool, preparing st
 	// session switches, which is exactly the leak this gate prevents.
 	scope := e.currentScope()
 	if !brokerScopeConcrete(scope) {
-		snap := emptyProposalSnapshot(now)
+		snap := proposallog.EmptyProposals(now)
 		snap.AutoTrade = autoStatus
 		snap.PolicyStatus = policyStatus
 		snap.Blockers = []rpc.TradingBlocker{proposalScopeUnscopedBlocker(scope)}
@@ -769,11 +741,6 @@ func (e *proposalEngine) refreshFor(ctx context.Context, show bool, preparing st
 	return e.installScoped(snap, scope, show, thetaSuppressions)
 }
 
-func proposalSnapshotContentDigest(snap rpc.TradeProposalSnapshot) ([sha256.Size]byte, bool) {
-	snap.AsOf = time.Time{}
-	return jsonContentDigest(snap)
-}
-
 // installScoped re-resolves the broker scope immediately before publishing a
 // generated snapshot. The un-pinned gateway can reconnect to a different TWS
 // session while Refresh fetches account/position data; installing that data
@@ -782,7 +749,7 @@ func proposalSnapshotContentDigest(snap rpc.TradeProposalSnapshot) ([sha256.Size
 // closed with a proposal-free shell instead.
 func (e *proposalEngine) installScoped(snap rpc.TradeProposalSnapshot, scope stateio.BrokerScope, show bool, thetaSuppressions []thetaSuppression) (rpc.TradeProposalSnapshot, error) {
 	if current := e.currentScope(); !sameBrokerScope(current, scope) {
-		shell := emptyProposalSnapshot(snap.AsOf)
+		shell := proposallog.EmptyProposals(snap.AsOf)
 		shell.AutoTrade = snap.AutoTrade
 		shell.PolicyStatus = snap.PolicyStatus
 		shell.Blockers = proposalScopeBlockers(scope.BrokerField(), scope.Account, scope.Mode, current)
@@ -800,13 +767,13 @@ func (e *proposalEngine) installScoped(snap rpc.TradeProposalSnapshot, scope sta
 // thetaSuppressionEvents records near-expiry options that were deliberately
 // not turned into close proposals. installSnapshot applies the revision-change
 // gate and commits these events atomically with the current snapshot.
-func (e *proposalEngine) thetaSuppressionEvents(snap rpc.TradeProposalSnapshot, suppressions []thetaSuppression) []proposalEvent {
+func (e *proposalEngine) thetaSuppressionEvents(snap rpc.TradeProposalSnapshot, suppressions []thetaSuppression) []proposallog.Event {
 	if len(suppressions) == 0 {
 		return nil
 	}
-	events := make([]proposalEvent, 0, len(suppressions))
+	events := make([]proposallog.Event, 0, len(suppressions))
 	for _, s := range suppressions {
-		events = append(events, proposalEvent{
+		events = append(events, proposallog.Event{
 			At:                 snap.AsOf,
 			Type:               "theta-suppressed",
 			Key:                s.Key,
@@ -834,7 +801,7 @@ func (s *Server) handleTradeProposalsSnapshot(req *rpc.Request) *rpc.TradePropos
 	var p rpc.TradeProposalSnapshotParams
 	_ = decodeFor(api.TradeProposalsSnapshot, req.Params, &p)
 	if s.engines.tradeProposals == nil {
-		snap := emptyProposalSnapshot(s.orderNow())
+		snap := proposallog.EmptyProposals(s.orderNow())
 		return &snap
 	}
 	snap := s.engines.tradeProposals.Snapshot(p.Show)
@@ -848,7 +815,7 @@ func (s *Server) handleTradeProposalsRefresh(ctx context.Context, req *rpc.Reque
 		return nil, err
 	}
 	if s.engines.tradeProposals == nil {
-		snap := emptyProposalSnapshot(s.orderNow())
+		snap := proposallog.EmptyProposals(s.orderNow())
 		return &snap, nil
 	}
 	snap, err := s.engines.tradeProposals.Refresh(ctx, p.Show)
@@ -956,7 +923,7 @@ func (e *proposalEngine) failRefresh(scope stateio.BrokerScope, now time.Time, a
 	if snap, ok := e.preserveSnapshotOnRefreshFailure(scope, autoStatus, policyStatus, blockers, show); ok {
 		return snap, nil
 	}
-	snap := emptyProposalSnapshot(now)
+	snap := proposallog.EmptyProposals(now)
 	snap.AutoTrade = autoStatus
 	snap.PolicyStatus = policyStatus
 	snap.AccountID = scope.Account

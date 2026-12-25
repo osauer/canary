@@ -19,6 +19,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -72,25 +73,6 @@ type opportunityRefreshHealth struct {
 	Since      time.Time
 	Codes      []string
 	ServedAsOf time.Time
-}
-
-type opportunityEvent struct {
-	Broker             string                            `json:"broker,omitempty"`
-	Version            int                               `json:"version"`
-	At                 time.Time                         `json:"at"`
-	Type               string                            `json:"type"`
-	Key                string                            `json:"key,omitempty"`
-	Revision           string                            `json:"revision,omitempty"`
-	AccountID          string                            `json:"account_id,omitempty"`
-	AccountMode        string                            `json:"account_mode,omitempty"`
-	PolicyID           string                            `json:"policy_id,omitempty"`
-	PolicyVersion      int                               `json:"policy_version,omitempty"`
-	PolicyFingerprint  rpc.Fingerprint                   `json:"policy_fingerprint,omitzero"`
-	PreviewTokenID     string                            `json:"preview_token_id,omitempty"`
-	OrderRef           string                            `json:"order_ref,omitempty"`
-	Message            string                            `json:"message,omitempty"`
-	Reason             string                            `json:"reason,omitempty"`
-	SourceFingerprints rpc.OpportunitySourceFingerprints `json:"source_fingerprints,omitzero"`
 }
 
 func (s *Server) installOpportunityEngine() {
@@ -157,13 +139,13 @@ func (e *opportunityEngine) kickCh() chan struct{} {
 
 func (e *opportunityEngine) Snapshot(show bool) rpc.OpportunitySnapshot {
 	if e == nil {
-		return emptyOpportunitySnapshot(time.Now().UTC())
+		return proposallog.EmptyOpportunities(time.Now().UTC())
 	}
 	e.mu.Lock()
 	snap := cloneOpportunitySnapshot(e.snapshot)
 	e.mu.Unlock()
 	if snap.Kind == "" {
-		snap = emptyOpportunitySnapshot(e.clock())
+		snap = proposallog.EmptyOpportunities(e.clock())
 	}
 	if show {
 		e.appendShownEvents(snap)
@@ -173,7 +155,7 @@ func (e *opportunityEngine) Snapshot(show bool) rpc.OpportunitySnapshot {
 
 func (e *opportunityEngine) Refresh(ctx context.Context, show bool) (rpc.OpportunitySnapshot, error) {
 	if e == nil {
-		return emptyOpportunitySnapshot(time.Now().UTC()), nil
+		return proposallog.EmptyOpportunities(time.Now().UTC()), nil
 	}
 	snap, err := e.refresh(ctx, show)
 	e.noteRefreshOutcome(snap, err)
@@ -242,7 +224,7 @@ func (e *opportunityEngine) refresh(ctx context.Context, show bool) (rpc.Opportu
 	cfg := e.server.cfg.Opportunities.WithDefaults()
 	status := e.server.opportunityStatus()
 	if !cfg.EnabledResolved() {
-		snap := emptyOpportunitySnapshot(now)
+		snap := proposallog.EmptyOpportunities(now)
 		snap.Status = status
 		snap.PolicyStatus = status.Policy
 		snap.Trading = status.Trading
@@ -259,13 +241,13 @@ func (e *opportunityEngine) refresh(ctx context.Context, show bool) (rpc.Opportu
 		// computed under the policy in force. Exercise is not an exit or a
 		// trim, so its preview and submit stay blocked by the policy blockers
 		// attached to the snapshot below.
-		if err := e.appendEvent(opportunityEvent{At: now, Type: "policy-" + policyStatus.Status, PolicyID: policyStatus.PolicyID, PolicyVersion: policyStatus.PolicyVersion, PolicyFingerprint: policyStatus.Fingerprint, Message: policyStatus.Message}); err != nil && e.server != nil && e.server.logger != nil {
+		if err := e.appendEvent(proposallog.OpportunityEvent{At: now, Type: "policy-" + policyStatus.Status, PolicyID: policyStatus.PolicyID, PolicyVersion: policyStatus.PolicyVersion, PolicyFingerprint: policyStatus.Fingerprint, Message: policyStatus.Message}); err != nil && e.server != nil && e.server.logger != nil {
 			e.server.logger.Warnf("opportunity policy %s event not journaled: %v", policyStatus.Status, err)
 		}
 	}
 	scope := e.currentScope()
 	if !brokerScopeConcrete(scope) {
-		snap := emptyOpportunitySnapshot(now)
+		snap := proposallog.EmptyOpportunities(now)
 		snap.Status = status
 		snap.PolicyStatus = policyStatus
 		snap.Trading = status.Trading
@@ -345,7 +327,7 @@ func (e *opportunityEngine) refresh(ctx context.Context, show bool) (rpc.Opportu
 
 func (e *opportunityEngine) installScoped(snap rpc.OpportunitySnapshot, scope stateio.BrokerScope, show bool) (rpc.OpportunitySnapshot, error) {
 	if current := e.currentScope(); !sameBrokerScope(current, scope) {
-		shell := emptyOpportunitySnapshot(snap.AsOf)
+		shell := proposallog.EmptyOpportunities(snap.AsOf)
 		shell.Status = snap.Status
 		shell.PolicyStatus = snap.PolicyStatus
 		shell.Trading = snap.Trading
@@ -806,7 +788,7 @@ func (e *opportunityEngine) Submit(ctx context.Context, p rpc.OpportunityExercis
 	preview.Accepted = preview.SubmitEligible
 	preview.Blockers = blockers
 	if !preview.SubmitEligible {
-		e.appendEvent(opportunityEvent{At: now, Type: "submit-blocked", Key: opp.Key, Revision: opp.Revision, PreviewTokenID: payload.TokenID, AccountID: e.currentScope().Account, PolicyID: opp.PolicyID, PolicyVersion: opp.PolicyVersion, PolicyFingerprint: opp.PolicyFingerprint, Message: firstTradingBlockerMessage(blockers), SourceFingerprints: opp.SourceFingerprints})
+		e.appendEvent(proposallog.OpportunityEvent{At: now, Type: "submit-blocked", Key: opp.Key, Revision: opp.Revision, PreviewTokenID: payload.TokenID, AccountID: e.currentScope().Account, PolicyID: opp.PolicyID, PolicyVersion: opp.PolicyVersion, PolicyFingerprint: opp.PolicyFingerprint, Message: firstTradingBlockerMessage(blockers), SourceFingerprints: opp.SourceFingerprints})
 		return rpc.OpportunityExerciseSubmitResult{Preview: &preview, Opportunity: opp, PreviewTokenID: payload.TokenID, Blockers: blockers, Message: "exercise submit blocked", AsOf: now}, nil
 	}
 	submitErr := e.server.submitOptionExercise(ctx, payload, opp, qty, origin)
@@ -819,10 +801,10 @@ func (e *opportunityEngine) recordExerciseSubmission(preview rpc.OpportunityExer
 	orderRef := payload.Draft.OrderRef
 	if err != nil {
 		blockers := []rpc.TradingBlocker{{Code: "exercise_submit_failed", Message: err.Error(), Action: "Reconcile in TWS before trying again."}}
-		e.appendEvent(opportunityEvent{At: now, Type: "submit-error", Key: opp.Key, Revision: opp.Revision, PreviewTokenID: payload.TokenID, OrderRef: orderRef, AccountID: e.currentScope().Account, PolicyID: opp.PolicyID, PolicyVersion: opp.PolicyVersion, PolicyFingerprint: opp.PolicyFingerprint, Message: err.Error(), SourceFingerprints: opp.SourceFingerprints})
+		e.appendEvent(proposallog.OpportunityEvent{At: now, Type: "submit-error", Key: opp.Key, Revision: opp.Revision, PreviewTokenID: payload.TokenID, OrderRef: orderRef, AccountID: e.currentScope().Account, PolicyID: opp.PolicyID, PolicyVersion: opp.PolicyVersion, PolicyFingerprint: opp.PolicyFingerprint, Message: err.Error(), SourceFingerprints: opp.SourceFingerprints})
 		return rpc.OpportunityExerciseSubmitResult{Preview: &preview, Opportunity: opp, PreviewTokenID: payload.TokenID, OrderRef: orderRef, Blockers: blockers, Message: "exercise submit failed; broker receipt may be uncertain, reconcile before retrying", AsOf: now}
 	}
-	e.appendEvent(opportunityEvent{At: now, Type: "submitted", Key: opp.Key, Revision: opp.Revision, PreviewTokenID: payload.TokenID, OrderRef: orderRef, AccountID: e.currentScope().Account, PolicyID: opp.PolicyID, PolicyVersion: opp.PolicyVersion, PolicyFingerprint: opp.PolicyFingerprint, Message: "option exercise instruction sent; reconcile status in TWS", SourceFingerprints: opp.SourceFingerprints})
+	e.appendEvent(proposallog.OpportunityEvent{At: now, Type: "submitted", Key: opp.Key, Revision: opp.Revision, PreviewTokenID: payload.TokenID, OrderRef: orderRef, AccountID: e.currentScope().Account, PolicyID: opp.PolicyID, PolicyVersion: opp.PolicyVersion, PolicyFingerprint: opp.PolicyFingerprint, Message: "option exercise instruction sent; reconcile status in TWS", SourceFingerprints: opp.SourceFingerprints})
 	return rpc.OpportunityExerciseSubmitResult{Accepted: true, Preview: &preview, Opportunity: opp, PreviewTokenID: payload.TokenID, OrderRef: orderRef, Message: "option exercise instruction sent; verify broker status in TWS", AsOf: now}
 }
 
@@ -872,7 +854,7 @@ func (e *opportunityEngine) Ignore(p rpc.OpportunityIgnoreParams) rpc.Opportunit
 	if !brokerScopeConcrete(scope) {
 		return rpc.OpportunityIgnoreResult{Accepted: false, Key: key, Revision: strings.TrimSpace(p.Revision), Message: "opportunity ignore requires a concrete account and paper/live mode", AsOf: now}
 	}
-	ev := opportunityEvent{At: now, Type: "ignored", Key: key, Revision: strings.TrimSpace(p.Revision), Reason: strings.TrimSpace(p.Reason), Message: "opportunity ignored",
+	ev := proposallog.OpportunityEvent{At: now, Type: "ignored", Key: key, Revision: strings.TrimSpace(p.Revision), Reason: strings.TrimSpace(p.Reason), Message: "opportunity ignored",
 		AccountID:   scope.Account,
 		AccountMode: scope.Mode,
 		Broker:      scope.BrokerField()}
@@ -883,7 +865,7 @@ func (e *opportunityEngine) Ignore(p rpc.OpportunityIgnoreParams) rpc.Opportunit
 	if e.ignored == nil {
 		e.ignored = map[string]struct{}{}
 	}
-	e.ignored[opportunityIgnoreKey(scope, key)] = struct{}{}
+	e.ignored[proposallog.OpportunityIgnoreKey(scope, key)] = struct{}{}
 	e.mu.Unlock()
 	return rpc.OpportunityIgnoreResult{Accepted: true, Key: key, Revision: strings.TrimSpace(p.Revision), Message: "opportunity ignored", AsOf: now}
 }
@@ -925,11 +907,11 @@ func (e *opportunityEngine) exerciseAuthorization(origin string) brokerWriteAuth
 }
 
 func (e *opportunityEngine) installSnapshot(snap rpc.OpportunitySnapshot, show bool) error {
-	if opportunitySnapshotPersistable(snap) {
+	if proposallog.OpportunitiesPersistable(snap) {
 		if e.store == nil {
 			return errors.New("opportunity store is not attached")
 		}
-		digest, digestOK := opportunitySnapshotContentDigest(snap)
+		digest, digestOK := proposallog.OpportunitiesDigest(snap)
 		e.mu.Lock()
 		skipSave := digestOK && e.lastPersisted && e.lastPersistedStore == e.store && e.lastPersistedDigest == digest
 		e.mu.Unlock()
@@ -951,11 +933,6 @@ func (e *opportunityEngine) installSnapshot(snap rpc.OpportunitySnapshot, show b
 	return nil
 }
 
-func opportunitySnapshotContentDigest(snap rpc.OpportunitySnapshot) ([sha256.Size]byte, bool) {
-	snap.AsOf = time.Time{}
-	return jsonContentDigest(snap)
-}
-
 // preserveSnapshotOnRefreshFailure keeps serving the last-good snapshot
 // through a transient fetch failure instead of clobbering it with an empty
 // blocker shell — without it, every daemon boot wiped the snapshot just
@@ -966,7 +943,7 @@ func (e *opportunityEngine) preserveSnapshotOnRefreshFailure(scope stateio.Broke
 	e.mu.Lock()
 	snap := cloneOpportunitySnapshot(e.snapshot)
 	e.mu.Unlock()
-	if !opportunitySnapshotUsable(snap) || !sameOpportunityPolicy(snap, policyStatus) {
+	if !proposallog.OpportunitiesUsable(snap) || !proposallog.OpportunitiesUnderPolicy(snap, policyStatus) {
 		return rpc.OpportunitySnapshot{}, false
 	}
 	// Preserving last-good opportunities through a transient fetch failure
@@ -991,20 +968,6 @@ func (e *opportunityEngine) preserveSnapshotOnRefreshFailure(scope stateio.Broke
 	return snap, true
 }
 
-// opportunitySnapshotUsable reports whether snap carries generated
-// opportunities worth preserving; blocker shells and never-generated
-// snapshots regenerate instead.
-func opportunitySnapshotUsable(snap rpc.OpportunitySnapshot) bool {
-	return snap.Kind == rpc.OpportunitySnapshotKind && snap.Revision != "" && snap.Revision != "empty" && len(snap.Opportunities) > 0
-}
-
-func sameOpportunityPolicy(snap rpc.OpportunitySnapshot, status rpc.OpportunityPolicyStatus) bool {
-	return samePolicyIdentity(
-		policyIdentity{snap.PolicyID, snap.PolicyVersion, snap.PolicyFingerprint, snap.EffectivePolicyFingerprint},
-		policyIdentity{status.PolicyID, status.PolicyVersion, status.Fingerprint, status.EffectiveFingerprint},
-	)
-}
-
 // installPreservedSnapshot swaps the served snapshot without persisting:
 // the preserved copy carries transient blockers that must not survive a
 // restart, and the on-disk last-good copy is exactly what preservation is
@@ -1022,17 +985,13 @@ func (e *opportunityEngine) replaceSnapshot(snap rpc.OpportunitySnapshot) {
 	e.mu.Unlock()
 }
 
-func opportunitySnapshotPersistable(snap rpc.OpportunitySnapshot) bool {
-	return snap.Kind == rpc.OpportunitySnapshotKind && snap.Revision != "" && snap.Revision != "empty" && brokerScopeConcrete(stateio.RecordScope(snap.Broker, snap.AccountID, snap.AccountMode))
-}
-
 func (e *opportunityEngine) appendShownEvents(snap rpc.OpportunitySnapshot) {
 	for _, opp := range snap.Opportunities {
-		e.appendEvent(opportunityEvent{At: e.clock(), Type: "shown", Key: opp.Key, Revision: opp.Revision, AccountID: snap.AccountID, PolicyID: opp.PolicyID, PolicyVersion: opp.PolicyVersion, PolicyFingerprint: opp.PolicyFingerprint, SourceFingerprints: opp.SourceFingerprints})
+		e.appendEvent(proposallog.OpportunityEvent{At: e.clock(), Type: "shown", Key: opp.Key, Revision: opp.Revision, AccountID: snap.AccountID, PolicyID: opp.PolicyID, PolicyVersion: opp.PolicyVersion, PolicyFingerprint: opp.PolicyFingerprint, SourceFingerprints: opp.SourceFingerprints})
 	}
 }
 
-func (e *opportunityEngine) appendEvent(ev opportunityEvent) error {
+func (e *opportunityEngine) appendEvent(ev proposallog.OpportunityEvent) error {
 	if e == nil || e.store == nil {
 		return errors.New("opportunity store is not attached")
 	}
@@ -1059,7 +1018,7 @@ func (e *opportunityEngine) appendEvent(ev opportunityEvent) error {
 func (e *opportunityEngine) isIgnored(scope stateio.BrokerScope, key string) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	_, ok := e.ignored[opportunityIgnoreKey(scope, key)]
+	_, ok := e.ignored[proposallog.OpportunityIgnoreKey(scope, key)]
 	return ok
 }
 
@@ -1075,10 +1034,6 @@ func (e *opportunityEngine) clock() time.Time {
 		return e.now().UTC()
 	}
 	return time.Now().UTC()
-}
-
-func emptyOpportunitySnapshot(now time.Time) rpc.OpportunitySnapshot {
-	return rpc.OpportunitySnapshot{Kind: rpc.OpportunitySnapshotKind, SchemaVersion: rpc.OpportunitySnapshotSchemaVersion, AsOf: now, Revision: "empty", Opportunities: []rpc.Opportunity{}}
 }
 
 func opportunityCounts(rows []rpc.Opportunity) rpc.OpportunityCounts {
@@ -1133,10 +1088,6 @@ func opportunityKey(bucket string, contract rpc.ContractParams, action string) s
 	return bucket + ":" + hex.EncodeToString(sum[:8])
 }
 
-func opportunityIgnoreKey(scope stateio.BrokerScope, key string) string {
-	return strings.ToUpper(strings.TrimSpace(scope.KeyAccount())) + "|" + strings.ToLower(strings.TrimSpace(scope.Mode)) + "|" + strings.TrimSpace(key)
-}
-
 func opportunityScopeBlockers(snapBroker, snapAccount, snapMode string, scope stateio.BrokerScope) []rpc.TradingBlocker {
 	if !brokerScopeConcrete(scope) {
 		return []rpc.TradingBlocker{opportunityScopeUnscopedBlocker(scope)}
@@ -1184,7 +1135,7 @@ func (s *Server) handleOpportunitiesSnapshot(req *rpc.Request) *rpc.OpportunityS
 	var p rpc.OpportunitySnapshotParams
 	_ = decodeFor(api.OpportunitiesSnapshot, req.Params, &p)
 	if s.engines.opportunities == nil {
-		snap := emptyOpportunitySnapshot(s.orderNow())
+		snap := proposallog.EmptyOpportunities(s.orderNow())
 		return &snap
 	}
 	snap := s.engines.opportunities.Snapshot(p.Show)
@@ -1197,7 +1148,7 @@ func (s *Server) handleOpportunitiesRefresh(ctx context.Context, req *rpc.Reques
 		return nil, err
 	}
 	if s.engines.opportunities == nil {
-		snap := emptyOpportunitySnapshot(s.orderNow())
+		snap := proposallog.EmptyOpportunities(s.orderNow())
 		return &snap, nil
 	}
 	snap, err := s.engines.opportunities.Refresh(ctx, p.Show)
@@ -1278,7 +1229,7 @@ func (e *opportunityEngine) failRefresh(scope stateio.BrokerScope, now time.Time
 	if snap, ok := e.preserveSnapshotOnRefreshFailure(scope, status, policyStatus, blockers, show); ok {
 		return snap, nil
 	}
-	snap := emptyOpportunitySnapshot(now)
+	snap := proposallog.EmptyOpportunities(now)
 	snap.Status = status
 	snap.Trading = status.Trading
 	snap.PolicyStatus = policyStatus

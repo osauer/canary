@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -29,14 +30,14 @@ type proposalStore struct {
 	mu       sync.Mutex
 	core     *corestore.Store
 	revision int64
-	events   []proposalEvent
+	events   []proposallog.Event
 }
 
 type opportunityStore struct {
 	mu       sync.Mutex
 	core     *corestore.Store
 	revision int64
-	events   []opportunityEvent
+	events   []proposallog.OpportunityEvent
 }
 
 // initializeCleanProposalOpportunityAuthority establishes the new semantic
@@ -78,12 +79,12 @@ func initializeCleanProposalOpportunityAuthority(ctx context.Context, core *core
 	}
 	now := time.Now().UTC()
 	if !proposalExists {
-		if err := writeCleanAuthorityDocument(ctx, core, proposalStateKind, emptyProposalSnapshot(now)); err != nil {
+		if err := writeCleanAuthorityDocument(ctx, core, proposalStateKind, proposallog.EmptyProposals(now)); err != nil {
 			return err
 		}
 	}
 	if !opportunityExists {
-		if err := writeCleanAuthorityDocument(ctx, core, opportunityStateKind, emptyOpportunitySnapshot(now)); err != nil {
+		if err := writeCleanAuthorityDocument(ctx, core, opportunityStateKind, proposallog.EmptyOpportunities(now)); err != nil {
 			return err
 		}
 	}
@@ -98,7 +99,7 @@ func validateCleanProposalDocument(doc corestore.StateDocument, exists bool) err
 	if err := json.Unmarshal(doc.JSON, &snap); err != nil {
 		return fmt.Errorf("decode clean proposal state: %w", err)
 	}
-	if !proposalSnapshotClean(snap) {
+	if !proposallog.ProposalsClean(snap) {
 		return errors.New("clean proposal authority contains a non-empty or malformed current snapshot")
 	}
 	return nil
@@ -112,7 +113,7 @@ func validateCleanOpportunityDocument(doc corestore.StateDocument, exists bool) 
 	if err := json.Unmarshal(doc.JSON, &snap); err != nil {
 		return fmt.Errorf("decode clean opportunity state: %w", err)
 	}
-	if !opportunitySnapshotClean(snap) {
+	if !proposallog.OpportunitiesClean(snap) {
 		return errors.New("clean opportunity authority contains a non-empty or malformed current snapshot")
 	}
 	return nil
@@ -171,11 +172,11 @@ func (e *proposalEngine) bindCore(ctx context.Context, core *corestore.Store) er
 		}
 		switch ev.Type {
 		case "ignored":
-			ignored[scopedIgnoreKey(scope, ev.Key)] = struct{}{}
+			ignored[proposallog.IgnoreKey(scope, ev.Key)] = struct{}{}
 		case "unignored":
 			// An explicit stop request cleared the dismissal; replay in
 			// event order so a later re-ignore still wins.
-			delete(ignored, scopedIgnoreKey(scope, ev.Key))
+			delete(ignored, proposallog.IgnoreKey(scope, ev.Key))
 		}
 	}
 	e.mu.Lock()
@@ -214,7 +215,7 @@ func (e *opportunityEngine) bindCore(ctx context.Context, core *corestore.Store)
 		if ev.Type == "ignored" && ev.Key != "" {
 			scope := stateio.RecordScope(ev.Broker, ev.AccountID, ev.AccountMode)
 			if brokerScopeConcrete(scope) {
-				ignored[opportunityIgnoreKey(scope, ev.Key)] = struct{}{}
+				ignored[proposallog.OpportunityIgnoreKey(scope, ev.Key)] = struct{}{}
 			}
 		}
 	}
@@ -228,7 +229,7 @@ func (e *opportunityEngine) bindCore(ctx context.Context, core *corestore.Store)
 	return nil
 }
 
-func (s *proposalStore) bindCore(ctx context.Context, core *corestore.Store) (rpc.TradeProposalSnapshot, []proposalEvent, error) {
+func (s *proposalStore) bindCore(ctx context.Context, core *corestore.Store) (rpc.TradeProposalSnapshot, []proposallog.Event, error) {
 	if s == nil || core == nil {
 		return rpc.TradeProposalSnapshot{}, nil, errors.New("proposal store is not attached")
 	}
@@ -243,7 +244,7 @@ func (s *proposalStore) bindCore(ctx context.Context, core *corestore.Store) (rp
 	if err := json.Unmarshal(doc.JSON, &snap); err != nil {
 		return snap, nil, fmt.Errorf("decode proposal state: %w", err)
 	}
-	if !proposalAuthoritySnapshotValid(snap) {
+	if !proposallog.ProposalsValid(snap) {
 		return snap, nil, errors.New("proposal state row is malformed")
 	}
 	events, err := loadProposalEvents(ctx, core)
@@ -251,13 +252,13 @@ func (s *proposalStore) bindCore(ctx context.Context, core *corestore.Store) (rp
 		return snap, nil, err
 	}
 	s.mu.Lock()
-	s.core, s.events = core, append([]proposalEvent(nil), events...)
+	s.core, s.events = core, append([]proposallog.Event(nil), events...)
 	s.revision = doc.Revision
 	s.mu.Unlock()
 	return snap, events, nil
 }
 
-func (s *opportunityStore) bindCore(ctx context.Context, core *corestore.Store) (rpc.OpportunitySnapshot, []opportunityEvent, error) {
+func (s *opportunityStore) bindCore(ctx context.Context, core *corestore.Store) (rpc.OpportunitySnapshot, []proposallog.OpportunityEvent, error) {
 	if s == nil || core == nil {
 		return rpc.OpportunitySnapshot{}, nil, errors.New("opportunity store is not attached")
 	}
@@ -272,7 +273,7 @@ func (s *opportunityStore) bindCore(ctx context.Context, core *corestore.Store) 
 	if err := json.Unmarshal(doc.JSON, &snap); err != nil {
 		return snap, nil, fmt.Errorf("decode opportunity state: %w", err)
 	}
-	if !opportunityAuthoritySnapshotValid(snap) {
+	if !proposallog.OpportunitiesValid(snap) {
 		return snap, nil, errors.New("opportunity state row is malformed")
 	}
 	events, err := loadOpportunityEvents(ctx, core)
@@ -280,79 +281,17 @@ func (s *opportunityStore) bindCore(ctx context.Context, core *corestore.Store) 
 		return snap, nil, err
 	}
 	s.mu.Lock()
-	s.core, s.events = core, append([]opportunityEvent(nil), events...)
+	s.core, s.events = core, append([]proposallog.OpportunityEvent(nil), events...)
 	s.revision = doc.Revision
 	s.mu.Unlock()
 	return snap, events, nil
 }
 
-func proposalSnapshotClean(snap rpc.TradeProposalSnapshot) bool {
-	return snap.Kind == rpc.TradeProposalSnapshotKind &&
-		snap.SchemaVersion == rpc.TradeProposalSnapshotSchemaVersion &&
-		!snap.LoadedFromState && !snap.AsOf.IsZero() && snap.Revision == "empty" &&
-		strings.TrimSpace(snap.AccountID) == "" && strings.TrimSpace(snap.AccountMode) == "" &&
-		len(snap.Proposals) == 0
-}
-
-func opportunitySnapshotClean(snap rpc.OpportunitySnapshot) bool {
-	return snap.Kind == rpc.OpportunitySnapshotKind &&
-		snap.SchemaVersion == rpc.OpportunitySnapshotSchemaVersion &&
-		!snap.LoadedFromState && !snap.AsOf.IsZero() && snap.Revision == "empty" &&
-		strings.TrimSpace(snap.AccountID) == "" && strings.TrimSpace(snap.AccountMode) == "" &&
-		len(snap.Opportunities) == 0
-}
-
-func proposalAuthoritySnapshotValid(snap rpc.TradeProposalSnapshot) bool {
-	if snap.LoadedFromState {
-		return false
-	}
-	if proposalSnapshotClean(snap) {
-		return true
-	}
-	if snap.Kind != rpc.TradeProposalSnapshotKind ||
-		snap.SchemaVersion != rpc.TradeProposalSnapshotSchemaVersion ||
-		snap.AsOf.IsZero() || !proposalSnapshotPersistable(snap) {
-		return false
-	}
-	// Each row carries its own revision (proposalRowRevision); only the
-	// cash-sweep row shares the list's. A row is malformed without a key or
-	// a revision, never for differing from the list.
-	for _, proposal := range snap.Proposals {
-		if strings.TrimSpace(proposal.Key) == "" || strings.TrimSpace(proposal.Revision) == "" {
-			return false
-		}
-		if proposal.Bucket == rpc.TradeProposalBucketCashSweep && proposal.Revision != snap.Revision {
-			return false
-		}
-	}
-	return true
-}
-
-func opportunityAuthoritySnapshotValid(snap rpc.OpportunitySnapshot) bool {
-	if snap.LoadedFromState {
-		return false
-	}
-	if opportunitySnapshotClean(snap) {
-		return true
-	}
-	if snap.Kind != rpc.OpportunitySnapshotKind ||
-		snap.SchemaVersion != rpc.OpportunitySnapshotSchemaVersion ||
-		snap.AsOf.IsZero() || !opportunitySnapshotPersistable(snap) {
-		return false
-	}
-	for _, opportunity := range snap.Opportunities {
-		if strings.TrimSpace(opportunity.Key) == "" || opportunity.Revision != snap.Revision {
-			return false
-		}
-	}
-	return true
-}
-
-func (s *proposalStore) SaveCurrentWithEvents(ctx context.Context, snap rpc.TradeProposalSnapshot, events []proposalEvent) error {
+func (s *proposalStore) SaveCurrentWithEvents(ctx context.Context, snap rpc.TradeProposalSnapshot, events []proposallog.Event) error {
 	// LoadedFromState describes this process's adapter cache, not the durable
 	// proposal document. It is restored only after a successful attach.
 	snap.LoadedFromState = false
-	if !proposalAuthoritySnapshotValid(snap) {
+	if !proposallog.ProposalsValid(snap) {
 		return errors.New("proposal state is malformed")
 	}
 	raw, err := json.Marshal(snap)
@@ -364,7 +303,7 @@ func (s *proposalStore) SaveCurrentWithEvents(ctx context.Context, snap rpc.Trad
 	if s.core == nil {
 		return errors.New("proposal store is not attached")
 	}
-	events = append([]proposalEvent(nil), events...)
+	events = append([]proposallog.Event(nil), events...)
 	for i := range events {
 		if events[i].AccountID == "" {
 			events[i].AccountID = snap.AccountID
@@ -397,9 +336,9 @@ func (s *opportunityStore) SaveCurrent(snap rpc.OpportunitySnapshot) error {
 	return s.SaveCurrentWithEvents(context.Background(), snap, nil)
 }
 
-func (s *opportunityStore) SaveCurrentWithEvents(ctx context.Context, snap rpc.OpportunitySnapshot, events []opportunityEvent) error {
+func (s *opportunityStore) SaveCurrentWithEvents(ctx context.Context, snap rpc.OpportunitySnapshot, events []proposallog.OpportunityEvent) error {
 	snap.LoadedFromState = false
-	if !opportunityAuthoritySnapshotValid(snap) {
+	if !proposallog.OpportunitiesValid(snap) {
 		return errors.New("opportunity state is malformed")
 	}
 	raw, err := json.Marshal(snap)
@@ -411,7 +350,7 @@ func (s *opportunityStore) SaveCurrentWithEvents(ctx context.Context, snap rpc.O
 	if s.core == nil {
 		return errors.New("opportunity store is not attached")
 	}
-	events = append([]opportunityEvent(nil), events...)
+	events = append([]proposallog.OpportunityEvent(nil), events...)
 	for i := range events {
 		if events[i].AccountID == "" {
 			events[i].AccountID = snap.AccountID
@@ -461,26 +400,26 @@ func (s *proposalStore) LoadCurrent() (rpc.TradeProposalSnapshot, error) {
 	if err := json.Unmarshal(doc.JSON, &snap); err != nil {
 		return snap, err
 	}
-	if !proposalAuthoritySnapshotValid(snap) {
+	if !proposallog.ProposalsValid(snap) {
 		return snap, errors.New("proposal state row is malformed")
 	}
 	return snap, nil
 }
 
-func (s *proposalStore) AppendEvent(ev proposalEvent) error {
+func (s *proposalStore) AppendEvent(ev proposallog.Event) error {
 	return s.appendEvent(context.Background(), ev)
 }
-func (s *opportunityStore) AppendEvent(ev opportunityEvent) error {
+func (s *opportunityStore) AppendEvent(ev proposallog.OpportunityEvent) error {
 	return s.appendEvent(context.Background(), ev)
 }
 
-func (s *proposalStore) appendEvent(ctx context.Context, ev proposalEvent) error {
+func (s *proposalStore) appendEvent(ctx context.Context, ev proposallog.Event) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.core == nil {
 		return errors.New("proposal store is not attached")
 	}
-	inputs, normalized, err := proposalEventInputs(ctx, s.core, []proposalEvent{ev})
+	inputs, normalized, err := proposalEventInputs(ctx, s.core, []proposallog.Event{ev})
 	if err != nil {
 		return err
 	}
@@ -494,13 +433,13 @@ func (s *proposalStore) appendEvent(ctx context.Context, ev proposalEvent) error
 	return nil
 }
 
-func (s *opportunityStore) appendEvent(ctx context.Context, ev opportunityEvent) error {
+func (s *opportunityStore) appendEvent(ctx context.Context, ev proposallog.OpportunityEvent) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.core == nil {
 		return errors.New("opportunity store is not attached")
 	}
-	inputs, normalized, err := opportunityEventInputs(ctx, s.core, []opportunityEvent{ev})
+	inputs, normalized, err := opportunityEventInputs(ctx, s.core, []proposallog.OpportunityEvent{ev})
 	if err != nil {
 		return err
 	}
@@ -515,13 +454,13 @@ func (s *opportunityStore) appendEvent(ctx context.Context, ev opportunityEvent)
 }
 
 // eventsSince returns the events at or after since, oldest first.
-func (s *proposalStore) eventsSince(since time.Time) []proposalEvent {
+func (s *proposalStore) eventsSince(since time.Time) []proposallog.Event {
 	if s == nil {
 		return nil
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var out []proposalEvent
+	var out []proposallog.Event
 	for _, ev := range s.events {
 		if !ev.At.Before(since) {
 			out = append(out, ev)
@@ -530,18 +469,18 @@ func (s *proposalStore) eventsSince(since time.Time) []proposalEvent {
 	return out
 }
 
-func (s *proposalStore) FindSubmittedEvent(orderRef, tokenID string) (proposalEvent, bool, error) {
+func (s *proposalStore) FindSubmittedEvent(orderRef, tokenID string) (proposallog.Event, bool, error) {
 	if s == nil {
-		return proposalEvent{}, false, nil
+		return proposallog.Event{}, false, nil
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.core == nil {
-		return proposalEvent{}, false, errors.New("proposal store is not attached")
+		return proposallog.Event{}, false, errors.New("proposal store is not attached")
 	}
 	orderRef, tokenID = strings.TrimSpace(orderRef), strings.TrimSpace(tokenID)
 	if orderRef == "" && tokenID == "" {
-		return proposalEvent{}, false, nil
+		return proposallog.Event{}, false, nil
 	}
 	for _, ev := range slices.Backward(s.events) {
 
@@ -549,23 +488,23 @@ func (s *proposalStore) FindSubmittedEvent(orderRef, tokenID string) (proposalEv
 			return ev, true, nil
 		}
 	}
-	return proposalEvent{}, false, nil
+	return proposallog.Event{}, false, nil
 }
 
-func proposalEventInputs(ctx context.Context, core *corestore.Store, events []proposalEvent) ([]corestore.EventInput, []proposalEvent, error) {
+func proposalEventInputs(ctx context.Context, core *corestore.Store, events []proposallog.Event) ([]corestore.EventInput, []proposallog.Event, error) {
 	inputs := make([]corestore.EventInput, 0, len(events))
-	normalized := make([]proposalEvent, 0, len(events))
+	normalized := make([]proposallog.Event, 0, len(events))
 	for i, ev := range events {
 		if ev.At.IsZero() {
 			ev.At = time.Now().UTC()
 		}
 		if ev.Version == 0 {
-			ev.Version = proposalEventFileVersion
+			ev.Version = proposallog.EventVersion
 		}
-		if !proposalEventValid(ev) {
+		if !proposallog.EventValid(ev) {
 			return nil, nil, errors.New("proposal event is malformed")
 		}
-		if !operationalProposalEvent(ev.Type) {
+		if !proposallog.OperationalEvent(ev.Type) {
 			continue
 		}
 		raw, err := json.Marshal(ev)
@@ -582,9 +521,9 @@ func proposalEventInputs(ctx context.Context, core *corestore.Store, events []pr
 	return inputs, normalized, nil
 }
 
-func opportunityEventInputs(ctx context.Context, core *corestore.Store, events []opportunityEvent) ([]corestore.EventInput, []opportunityEvent, error) {
+func opportunityEventInputs(ctx context.Context, core *corestore.Store, events []proposallog.OpportunityEvent) ([]corestore.EventInput, []proposallog.OpportunityEvent, error) {
 	inputs := make([]corestore.EventInput, 0, len(events))
-	normalized := make([]opportunityEvent, 0, len(events))
+	normalized := make([]proposallog.OpportunityEvent, 0, len(events))
 	for i, ev := range events {
 		if ev.At.IsZero() {
 			ev.At = time.Now().UTC()
@@ -592,10 +531,10 @@ func opportunityEventInputs(ctx context.Context, core *corestore.Store, events [
 		if ev.Version == 0 {
 			ev.Version = 1
 		}
-		if !opportunityEventValid(ev) {
+		if !proposallog.OpportunityEventValid(ev) {
 			return nil, nil, errors.New("opportunity event is malformed")
 		}
-		if !operationalOpportunityEvent(ev.Type) {
+		if !proposallog.OperationalOpportunityEvent(ev.Type) {
 			continue
 		}
 		raw, err := json.Marshal(ev)
@@ -612,67 +551,39 @@ func opportunityEventInputs(ctx context.Context, core *corestore.Store, events [
 	return inputs, normalized, nil
 }
 
-func operationalProposalEvent(eventType string) bool {
-	return eventType == "ignored" || eventType == "unignored" || eventType == "submitted"
-}
-
-func operationalOpportunityEvent(eventType string) bool {
-	return eventType == "ignored" || eventType == "submitted"
-}
-
-func loadProposalEvents(ctx context.Context, core *corestore.Store) ([]proposalEvent, error) {
+func loadProposalEvents(ctx context.Context, core *corestore.Store) ([]proposallog.Event, error) {
 	records, err := stateio.LoadAllEvents(ctx, core, proposalCoreEventType)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]proposalEvent, 0, len(records))
+	out := make([]proposallog.Event, 0, len(records))
 	for _, record := range records {
-		var ev proposalEvent
+		var ev proposallog.Event
 		if err := json.Unmarshal(record.PayloadJSON, &ev); err != nil {
 			return nil, fmt.Errorf("decode proposal event: %w", err)
 		}
-		if !proposalEventValid(ev) || !ev.At.Equal(record.OccurredAt) {
+		if !proposallog.EventValid(ev) || !ev.At.Equal(record.OccurredAt) {
 			return nil, errors.New("proposal event row is malformed")
 		}
 		out = append(out, ev)
 	}
 	return out, nil
 }
-func loadOpportunityEvents(ctx context.Context, core *corestore.Store) ([]opportunityEvent, error) {
+func loadOpportunityEvents(ctx context.Context, core *corestore.Store) ([]proposallog.OpportunityEvent, error) {
 	records, err := stateio.LoadAllEvents(ctx, core, opportunityCoreEventType)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]opportunityEvent, 0, len(records))
+	out := make([]proposallog.OpportunityEvent, 0, len(records))
 	for _, record := range records {
-		var ev opportunityEvent
+		var ev proposallog.OpportunityEvent
 		if err := json.Unmarshal(record.PayloadJSON, &ev); err != nil {
 			return nil, fmt.Errorf("decode opportunity event: %w", err)
 		}
-		if !opportunityEventValid(ev) || !ev.At.Equal(record.OccurredAt) {
+		if !proposallog.OpportunityEventValid(ev) || !ev.At.Equal(record.OccurredAt) {
 			return nil, errors.New("opportunity event row is malformed")
 		}
 		out = append(out, ev)
 	}
 	return out, nil
-}
-
-func proposalEventValid(ev proposalEvent) bool {
-	if ev.Version != proposalEventFileVersion || ev.At.IsZero() || strings.TrimSpace(ev.Type) == "" {
-		return false
-	}
-	if ev.Type == "ignored" || ev.Type == "unignored" {
-		return strings.TrimSpace(ev.Key) != "" && brokerScopeConcrete(stateio.RecordScope(ev.Broker, ev.AccountID, ev.AccountMode))
-	}
-	return true
-}
-
-func opportunityEventValid(ev opportunityEvent) bool {
-	if ev.Version != 1 || ev.At.IsZero() || strings.TrimSpace(ev.Type) == "" {
-		return false
-	}
-	if ev.Type == "ignored" {
-		return strings.TrimSpace(ev.Key) != "" && brokerScopeConcrete(stateio.RecordScope(ev.Broker, ev.AccountID, ev.AccountMode))
-	}
-	return true
 }

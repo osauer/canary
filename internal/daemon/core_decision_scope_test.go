@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -18,7 +19,7 @@ func TestCoreLastDecisionRejectsOtherAccountEvent(t *testing.T) {
 	scope := coreScope(stateio.BrokerScope{Account: "DU1111111", Mode: "paper"}, contract.ConID)
 	s := &Server{
 		engines: engineRuntime{
-			tradeProposals: &proposalEngine{store: &proposalStore{events: []proposalEvent{{At: at.Add(time.Hour), Type: "submitted", Key: key, AccountID: "DU2222222", AccountMode: "paper", OrderRef: "synthetic-other-account"}}}},
+			tradeProposals: &proposalEngine{store: &proposalStore{events: []proposallog.Event{{At: at.Add(time.Hour), Type: "submitted", Key: key, AccountID: "DU2222222", AccountMode: "paper", OrderRef: "synthetic-other-account"}}}},
 		},
 	}
 	if e := s.freezeCore(t.Context(), &coreFrozenTarget{Version: 1, Scope: scope, Decision: "2026-09-30", Row: &coreDecisionRow{DecidedAt: at, RowKey: key, Served: true}}); e != nil {

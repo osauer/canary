@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
 )
@@ -75,13 +76,13 @@ func (e *proposalEngine) RequestStop(ctx context.Context, p rpc.TradeProposalReq
 	key := proposalKey(rpc.TradeProposalBucketTrailingStop, proposalContractFromPosition(row, positionWireSecType(row.SecType)), trailActionForPosition(row.Quantity))
 	scope := e.currentScope()
 	if brokerScopeConcrete(scope) && e.isIgnored(scope, key) {
-		ev := proposalEvent{At: now, Type: "unignored", Key: key, AccountID: scope.Account, AccountMode: scope.Mode, Reason: "stop_requested", Message: "advisory ignore cleared by explicit stop request"}
+		ev := proposallog.Event{At: now, Type: "unignored", Key: key, AccountID: scope.Account, AccountMode: scope.Mode, Reason: "stop_requested", Message: "advisory ignore cleared by explicit stop request"}
 		if err := e.appendEvent(ev); err != nil {
 			out.Blockers = []rpc.TradingBlocker{{Code: "ignore_not_cleared", Message: "the prior advisory ignore for this stop could not be durably cleared", Action: "Retry the stop request."}}
 			return out, nil
 		}
 		e.mu.Lock()
-		delete(e.ignored, scopedIgnoreKey(scope, key))
+		delete(e.ignored, proposallog.IgnoreKey(scope, key))
 		e.mu.Unlock()
 		out.IgnoreCleared = true
 	}
@@ -104,7 +105,7 @@ func (e *proposalEngine) RequestStop(ctx context.Context, p rpc.TradeProposalReq
 		if out.Accepted {
 			out.Message = "trailing-stop proposal generated; preview and submit remain gated"
 		}
-		e.appendEvent(proposalEventForProposal("stop-requested", prop, now, "", "", "protective stop requested for "+out.Symbol))
+		e.appendEvent(proposallog.EventFor("stop-requested", prop, now, "", "", "protective stop requested for "+out.Symbol))
 		return out, nil
 	}
 	if len(snap.Blockers) > 0 {
