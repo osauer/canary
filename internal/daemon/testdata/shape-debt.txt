@@ -142,7 +142,7 @@ policy_files.go 1362
 policy_help_generated.go 186
 policy_migration.go 224
 policy_toml_doc.go 284
-portfolio_plan.go 220
+portfolio_plan.go 226
 portfolio_snapshot.go 159
 proposal_automatic.go 369
 proposal_automatic_submit.go 229
@@ -315,7 +315,7 @@ VerifyBackup in corestore/backup.go 1
 WriteSyncedPrivateStateAtomic in stateio/stateio.go 1
 
 [total]
-lines that need nothing of Server 80854
+lines that need nothing of Server 80860
 methods of Server and functions that take it 1778
 
 [lock]

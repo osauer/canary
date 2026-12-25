@@ -157,17 +157,14 @@ func (s *Server) handlePortfolioPlan(ctx context.Context, req *rpc.Request) (*rp
 	out.WatchlistRevision = watch.Revision
 	rulebook, status := s.activeRulebookPolicy()
 	stage, carried := s.rulebookRegimeStage(rulebook, now)
-	if status.Status != "active" || status.Review == rpc.PolicyReviewUnreviewed || carried || stage.AsOf.After(now) {
-		stage.Bucket = ""
-	}
-	out.Regime, out.RegimeAsOf = stage.Bucket, stage.AsOf
+	out.Regime, out.RegimeAsOf = portfolioPlanRegime(stage, carried, status, now), stage.AsOf
 	var nlv *float64
 	if acct.Authority.Fields != nil && acct.Authority.Fields.NetLiquidation {
 		nlv = new(acct.NetLiquidation)
 	}
 	evidence, unassigned := portfolioTargetEvidence(mandate, acct, pos, watch, now)
 	out.Unassigned = unassigned
-	out.Targets, err = risk.EvaluatePortfolioTargets(mandate, now, nlv, stage.Bucket, evidence)
+	out.Targets, err = risk.EvaluatePortfolioTargets(mandate, now, nlv, out.Regime, evidence)
 	if err != nil {
 		portfolioPlanHold(out, "portfolio_policy_invalid", err.Error())
 		return out, nil
@@ -191,6 +188,15 @@ func (s *Server) handlePortfolioPlan(ctx context.Context, req *rpc.Request) (*rp
 		portfolioPlanHold(out, code, reason)
 	}
 	return out, nil
+}
+
+// portfolioPlanRegime is the regime bucket a plan may enter under, empty
+// unless a current stage was read under a reviewed Rulebook policy.
+func portfolioPlanRegime(stage rulesRegimeStageState, carried bool, status rpc.RulebookPolicyStatus, now time.Time) string {
+	if status.Status != "active" || status.Review == rpc.PolicyReviewUnreviewed || carried || stage.AsOf.After(now) {
+		return ""
+	}
+	return stage.Bucket
 }
 
 // portfolioPlanBookComplete reports a complete, current account and portfolio

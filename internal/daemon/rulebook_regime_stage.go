@@ -279,9 +279,10 @@ func bucketRegimeStage(stage string) string {
 // raisedByOutageFloor returns the latch a snapshot's projection starts from.
 // A stage blanked because an outage hid a confirmed stress holds the latch,
 // but never below the bucket of the stage the blank replaced: a confirmation
-// that arrived during the outage must not leave a calm latch in place. The
-// raise proves no stage, so the latch keeps its age (none, if no stage was
-// ever observed): readers that stop on an old or missing stage still do.
+// that arrived during the outage must not leave a calm latch in place. No
+// stage was read, so a raised latch has no time: every reader takes it as
+// carried, where a rule applies the worse of it and calm, and what waits for
+// a current stage waits. A latch that is not raised keeps its time.
 func raisedByOutageFloor(base rulesRegimeStageState, snapshot *rpc.RegimeSnapshotResult) rulesRegimeStageState {
 	if snapshot.TapeSessionState == rpc.TapeSessionClosedDate || bucketRegimeStage(snapshot.Lifecycle.Stage) != "" {
 		return base
@@ -291,7 +292,7 @@ func raisedByOutageFloor(base rulesRegimeStageState, snapshot *rpc.RegimeSnapsho
 			continue
 		}
 		if floor := bucketRegimeStage(g.From); regimeBucketRank(floor) > regimeBucketRank(base.Bucket) {
-			base.Bucket, base.Stage = floor, g.From
+			base.Bucket, base.Stage, base.AsOf = floor, g.From, time.Time{}
 		}
 	}
 	return base

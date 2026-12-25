@@ -7,10 +7,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -178,27 +180,23 @@ func onClosedDate(snapshot *rpc.RegimeSnapshotResult) *rpc.RegimeSnapshotResult 
 // A stage blanked because an outage hid a confirmed stress holds the latch
 // the rules read, but never below the bucket of the stage it replaced. The
 // raise lasts until a stage is read again, over a restart, a plain
-// data_quality and a closed date. It proves no stage, so the latch keeps the
-// age it had: a raise that looked fresh would let stock additions through
-// that an old or missing stage stops.
+// data_quality and a closed date. No stage was read, so the raised latch has
+// no time and every reader takes it as carried.
 func TestOutageBlankRaisesTheRulebookLatch(t *testing.T) {
 	r := newOutageFloorRig(t)
 	r.publish(outageFloorSnapshot(rpc.LifecycleQuiet))
 	r.latch("quiet market", risk.RegimeBucketCalm, rpc.LifecycleQuiet, 1)
 	r.publish(outageBlank(rpc.LifecycleEarlyWarning))
-	r.latch("outage hid a confirmation", risk.RegimeBucketEarlyWarning, rpc.LifecycleEarlyWarning, 1)
+	r.latch("outage hid a confirmation", risk.RegimeBucketEarlyWarning, rpc.LifecycleEarlyWarning, 0)
 	r.restart()
-	r.latch("restart during the outage", risk.RegimeBucketEarlyWarning, rpc.LifecycleEarlyWarning, 1)
+	r.latch("restart during the outage", risk.RegimeBucketEarlyWarning, rpc.LifecycleEarlyWarning, 0)
 	r.publish(outageBlank(rpc.LifecycleQuiet))
-	r.latch("the outage goes on", risk.RegimeBucketEarlyWarning, rpc.LifecycleEarlyWarning, 1)
+	r.latch("the outage goes on", risk.RegimeBucketEarlyWarning, rpc.LifecycleEarlyWarning, 0)
 	r.publish(outageFloorSnapshot(rpc.LifecycleDataQuality))
-	r.latch("plain data_quality", risk.RegimeBucketEarlyWarning, rpc.LifecycleEarlyWarning, 1)
+	r.latch("plain data_quality", risk.RegimeBucketEarlyWarning, rpc.LifecycleEarlyWarning, 0)
 	r.publish(onClosedDate(outageFloorSnapshot(rpc.LifecycleQuiet)))
 	r.restart()
-	r.latch("closed date", risk.RegimeBucketEarlyWarning, rpc.LifecycleEarlyWarning, 1)
-	if _, carried := r.rulebookRegimeStage(risk.DefaultRulebookPolicy(), r.published[0].PublishedAt.Add(4*time.Hour+time.Minute)); !carried {
-		t.Fatal("a raise made the latch younger: it is not carried four hours after the last proven stage")
-	}
+	r.latch("closed date", risk.RegimeBucketEarlyWarning, rpc.LifecycleEarlyWarning, 0)
 	r.publish(outageFloorSnapshot(rpc.LifecycleQuiet))
 	r.latch("inputs back, quiet", risk.RegimeBucketCalm, rpc.LifecycleQuiet, 6)
 }
@@ -253,7 +251,7 @@ func TestStartRaisesTheLatchAnEarlierBuildLeftCalm(t *testing.T) {
 	r.store(projectionBeforeTheFloor(held, blank, r.published[1]))
 
 	r.restart()
-	r.latch("start on the earlier build's store", risk.RegimeBucketEarlyWarning, rpc.LifecycleEarlyWarning, 1)
+	r.latch("start on the earlier build's store", risk.RegimeBucketEarlyWarning, rpc.LifecycleEarlyWarning, 0)
 	r.earlierBuildAccepts(blank)
 	_, raised := r.stored()
 	r.restart()
@@ -261,7 +259,7 @@ func TestStartRaisesTheLatchAnEarlierBuildLeftCalm(t *testing.T) {
 		t.Fatalf("a second start wrote the latch again: revision %d, then %d", raised.Revision, again.Revision)
 	}
 	r.publish(outageFloorSnapshot(rpc.LifecycleDataQuality))
-	r.latch("the next publication holds", risk.RegimeBucketEarlyWarning, rpc.LifecycleEarlyWarning, 1)
+	r.latch("the next publication holds", risk.RegimeBucketEarlyWarning, rpc.LifecycleEarlyWarning, 0)
 
 	// A latch that neither build derives is still refused.
 	damaged, _ := r.stored()
@@ -269,5 +267,85 @@ func TestStartRaisesTheLatchAnEarlierBuildLeftCalm(t *testing.T) {
 	r.store(damaged)
 	if err := r.start(); err == nil || !strings.Contains(err.Error(), "content mismatch") {
 		t.Fatalf("start on a damaged latch: err=%v, want a content mismatch", err)
+	}
+}
+
+// What reads the regime must not take a raise for a current early warning:
+// a rule applies the worse of the early-warning and the calm limits, and what
+// waits for a current stage waits. A stage at least as strict that was read
+// before the outage stays the current one it was.
+func TestReadersTakeARaisedLatchAsCarried(t *testing.T) {
+	for _, tc := range []struct {
+		name, held, bucket string
+		current            bool
+		overHedge          string // rule 12 on protection at 80% of the longs
+	}{
+		{"calm raised to early warning", rpc.LifecycleQuiet, risk.RegimeBucketEarlyWarning, false, risk.RuleStatusAct},
+		{"early warning held", rpc.LifecycleEarlyWarning, risk.RegimeBucketEarlyWarning, true, risk.RuleStatusWatch},
+		{"confirmed stress held", rpc.LifecycleConfirmedStress, risk.RegimeBucketConfirmed, true, risk.RuleStatusWatch},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newOutageFloorRig(t)
+			r.publish(outageFloorSnapshot(tc.held))
+			r.publish(outageBlank(rpc.LifecycleEarlyWarning))
+			s := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
+			s.now = time.Now
+			s.policies.riskCapital = newTestRiskCapitalStore(t)
+			s.rules.rulesRegimeStage, s.rules.rulesRegimeStageLoaded = r.rulesRegimeStageSnapshot(), true
+
+			pol := risk.DefaultRulebookPolicy()
+			stage, carried := s.rulebookRegimeStage(pol, time.Now())
+			if stage.Bucket != tc.bucket || carried == tc.current {
+				t.Errorf("the latch reads %q, carried %v", stage.Bucket, carried)
+			}
+			book := risk.RuleInputs{
+				AsOf: time.Now(), BaseCurrency: "USD", NLVBase: new(100000.0),
+				Account: risk.SourceState{Healthy: true}, Positions: risk.SourceState{Healthy: true},
+				RegimeStage: stage.Bucket, RegimeStageAsOf: stage.AsOf, RegimeStageCarried: carried,
+				Names: []risk.NameInput{
+					{Symbol: "SYNA", ExposureBase: 100000, ExposureBaseComplete: true, Legs: []risk.LegInput{{
+						Desc: "SYNA", Quantity: 1000, Multiplier: 1, Mark: 100, MarketValueBase: 100000, FXToBase: new(1.0),
+					}}},
+					{Symbol: "SPY", ExposureBase: -80000, ExposureBaseComplete: true, Legs: []risk.LegInput{{
+						Desc: "SPY synthetic P", Right: "P", DTE: 101, Quantity: 1, Multiplier: 100, Mark: 5,
+						Underlying: new(1000.0), Delta: new(-0.8), MarketValueBase: 500, ExtrinsicBase: new(500.0),
+						CostBasisBase: new(500.0), FXToBase: new(1.0), HedgeListed: true,
+					}}},
+				},
+			}
+			for _, row := range risk.EvaluateRulebook(book, pol).Rows {
+				if row.ID == risk.RuleHedgeIntegrity && row.Status != tc.overHedge {
+					t.Errorf("rule 12 reads %s on an 80%% hedge, want %s: %s", row.Status, tc.overHedge, row.Evidence)
+				}
+			}
+
+			regime := portfolioPlanRegime(stage, carried, rpc.RulebookPolicyStatus{Status: "active"}, time.Now())
+			plan := &risk.PortfolioPlanPolicy{Contract: risk.PortfolioPlanContract, ValidUntil: time.Now().Add(time.Hour), Targets: []risk.PortfolioPlanTarget{{
+				Symbol: "SYNA", ConID: 101, Currency: "USD", Priority: 1, LowerPctNLV: new(4.0), TargetPctNLV: new(5.0), UpperPctNLV: new(6.0),
+				LimitPrice: new(100.0), EntryRegimes: []string{risk.RegimeBucketEarlyWarning, risk.RegimeBucketConfirmed}, Reason: "Owner target",
+			}}}
+			intents, err := risk.EvaluatePortfolioTargets(plan, time.Now(), new(100000.0), regime, []risk.PortfolioTargetEvidence{{
+				ConID: 101, Symbol: "SYNA", Currency: "USD", FX: 1, Complete: true, InUniverse: true,
+			}})
+			if err != nil || len(intents) != 1 || (intents[0].Decision == "add") != tc.current {
+				t.Errorf("plan entry for a stress regime: %+v err=%v, want an entry only on a current stage", intents, err)
+			}
+
+			reads := &stockAddReads{p: stockAddTestParams(), rulebook: pol, riskPolicy: s.policies.riskPolicies.snapshot(), now: time.Now(), base: "USD", basePerUnit: 1,
+				cash: &risk.StockAddCash{Spendable: 10000}, acct: &rpc.AccountResult{BaseCurrency: "USD", NetLiquidation: 100000, AsOf: time.Now()}, pos: &rpc.PositionsResult{}}
+			_, err = s.stockAddReadRules(t.Context(), reads, reads.p.Contract)
+			if refused := err != nil && strings.Contains(err.Error(), "current regime evidence is unavailable"); refused == tc.current {
+				t.Errorf("stock addition refused for its regime evidence: %v (%v)", refused, err)
+			}
+
+			want := "stale"
+			if tc.current {
+				want = "ok"
+			}
+			health := s.evaluateRulesModeLocked(t.Context(), false, false).InputHealth
+			if i := slices.IndexFunc(health, func(h rpc.SourceHealth) bool { return h.Source == "regime_stage" }); i < 0 || health[i].Status != want || health[i].AsOf.IsZero() == tc.current {
+				t.Errorf("regime source: %+v, want %s", health, want)
+			}
+		})
 	}
 }
