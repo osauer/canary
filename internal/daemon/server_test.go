@@ -11,7 +11,6 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -28,7 +27,6 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/discover"
-	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -401,46 +399,6 @@ func privateTestDir(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return dir
-}
-
-func TestDecorateQuoteMarksOldLivePriceStale(t *testing.T) {
-	t.Parallel()
-	srv := &Server{}
-	loc := mustLocation(t, "America/New_York")
-	last, prev := 652.10, 650.25
-	asOf := time.Date(2026, 5, 26, 10, 30, 0, 0, loc)
-	q := &rpc.Quote{
-		Symbol:    "SPY",
-		Last:      &last,
-		PrevClose: &prev,
-		DataType:  rpc.MarketDataLive,
-		PriceAt:   asOf.Add(-20 * time.Minute),
-		AsOf:      asOf,
-	}
-
-	srv.decorateQuote(q, marketcal.MarketUSEquity)
-
-	if q.Price == nil || *q.Price != last {
-		t.Fatalf("Price = %v, want last %.2f", q.Price, last)
-	}
-	if q.PriceSource != "last" {
-		t.Fatalf("PriceSource = %q, want last", q.PriceSource)
-	}
-	if q.Change == nil || math.Abs(*q.Change-1.85) > 0.0001 {
-		t.Fatalf("Change = %v, want 1.85", q.Change)
-	}
-	if !q.Stale {
-		t.Fatal("expected stale quote during open market")
-	}
-	if !strings.Contains(q.StaleReason, "20m old") {
-		t.Fatalf("StaleReason = %q, want age detail", q.StaleReason)
-	}
-	if got, want := q.PriceAsOf, "Frozen: May 26 at 10:10:00 AM EDT"; got != want {
-		t.Fatalf("PriceAsOf = %q, want %q", got, want)
-	}
-	if q.DataType != rpc.MarketDataFrozen {
-		t.Fatalf("DataType = %q, want frozen for stale selected price", q.DataType)
-	}
 }
 
 func mustLocation(t *testing.T, name string) *time.Location {

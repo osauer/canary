@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/broker"
+	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -192,7 +193,7 @@ func TestMarketSnapshotCountsDelayedPreviousCloseAsCovered(t *testing.T) {
 	offSession := time.Date(2026, 9, 25, 2, 0, 0, 0, time.UTC)
 	quote := func(dataType string) *rpc.Quote {
 		q := &rpc.Quote{Symbol: "SYNX", Contract: rpc.ContractParams{Symbol: "SYNX", SecType: "IND", Exchange: "NASDAQ", Currency: "USD"}, PrevClose: new(24000.5), DataType: dataType, AsOf: offSession}
-		new(Server).decorateQuote(q, marketcal.Market(""))
+		quotes.Decorate(q, marketcal.Market(""))
 		return q
 	}
 	delayed := quote(rpc.MarketDataDelayedFrozen)
@@ -203,7 +204,7 @@ func TestMarketSnapshotCountsDelayedPreviousCloseAsCovered(t *testing.T) {
 		t.Fatalf("delayed previous close lost its labels: quality=%q warnings=%+v", delayed.QuoteQuality, delayed.WarningDetails)
 	}
 	live := &rpc.Quote{Symbol: "SYNL", Contract: rpc.ContractParams{Symbol: "SYNL", SecType: "IND", Currency: "USD"}, Last: new(5000.0), PrevClose: new(4990.0), DataType: rpc.MarketDataFrozen, AsOf: offSession}
-	new(Server).decorateQuote(live, marketcal.Market(""))
+	quotes.Decorate(live, marketcal.Market(""))
 	snapshot := func(extra ...rpc.MarketInstrument) *rpc.MarketSnapshotResult {
 		result := &rpc.MarketSnapshotResult{CoverageStatus: "complete", Instruments: []rpc.MarketInstrument{
 			{Key: "nasdaq", Name: "Synthetic delayed index", Kind: "index", Quote: delayed},

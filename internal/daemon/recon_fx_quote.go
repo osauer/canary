@@ -11,6 +11,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/fxrates"
+	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/reconcile"
 )
 
@@ -127,7 +128,7 @@ func (s *Server) readReconFXQuote(ctx context.Context, currency, base string) (r
 	if authority == nil {
 		return reconcile.FXQuote{}, fmt.Errorf("no broker session for a %s/%s quote", base, currency)
 	}
-	quoteCtx, cancel := context.WithTimeout(ctx, fxRepairQuoteBudget)
+	quoteCtx, cancel := context.WithTimeout(ctx, holdings.RepairQuoteBudget)
 	defer cancel()
 	fx, err := s.liveExactSessionFX(quoteCtx, authority, currency, base)
 	if err != nil {

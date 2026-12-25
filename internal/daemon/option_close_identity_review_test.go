@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -19,7 +20,7 @@ func closeIdentityOption(currency string) rpc.PositionView {
 func TestOptionUnderlyingCloseSeparatesCurrenciesAndSharesMatchingStockClose(t *testing.T) {
 	s := &Server{
 		marketCaches: marketCacheRuntime{
-			prevCloses: newPrevCloseCache(),
+			prevCloses: quotes.NewPrevCloseCache(),
 		},
 	}
 	var mu sync.Mutex
@@ -56,7 +57,7 @@ func TestOptionUnderlyingCloseSeparatesCurrenciesAndSharesMatchingStockClose(t *
 func TestOptionUnderlyingCloseHeldOtherCurrencyDoesNotSuppressRead(t *testing.T) {
 	s := &Server{
 		marketCaches: marketCacheRuntime{
-			prevCloses: newPrevCloseCache(),
+			prevCloses: quotes.NewPrevCloseCache(),
 		},
 	}
 	asked := false
@@ -79,10 +80,10 @@ func TestOptionUnderlyingCloseHeldOtherCurrencyDoesNotSuppressRead(t *testing.T)
 func TestOptionUnderlyingCloseRejectsLegacyAndMissingCurrency(t *testing.T) {
 	s := &Server{
 		marketCaches: marketCacheRuntime{
-			prevCloses: newPrevCloseCache(),
+			prevCloses: quotes.NewPrevCloseCache(),
 		},
 	}
-	s.marketCaches.prevCloses.put("SYNA", prevCloseEntry{value: 99}, time.Now())
+	s.marketCaches.prevCloses.Put("SYNA", quotes.PrevClose{Value: 99}, time.Now())
 	options := []rpc.PositionView{closeIdentityOption("USD"), closeIdentityOption("")}
 	stocks := []rpc.PositionView{{Symbol: "SYNA", SecType: rpc.SecTypeStock, Currency: "USD", Mark: 105}}
 	s.fillOptionUnderlyingPrevClose(options)
@@ -104,7 +105,7 @@ func TestOptionUnderlyingCloseRejectsLegacyAndMissingCurrency(t *testing.T) {
 func TestOptionUnderlyingCloseFailedReadCannotReuseOtherCurrency(t *testing.T) {
 	s := &Server{
 		marketCaches: marketCacheRuntime{
-			prevCloses: newPrevCloseCache(),
+			prevCloses: quotes.NewPrevCloseCache(),
 		},
 	}
 	s.testSeams.optionUnderlyingCloseForTest = func(_ context.Context, c rpc.ContractParams) (float64, bool) { return 100, c.Currency == "USD" }
@@ -121,7 +122,7 @@ func TestOptionUnderlyingCloseFailedReadCannotReuseOtherCurrency(t *testing.T) {
 func TestOptionUnderlyingCloseUsesKnownIndexContract(t *testing.T) {
 	s := &Server{
 		marketCaches: marketCacheRuntime{
-			prevCloses: newPrevCloseCache(),
+			prevCloses: quotes.NewPrevCloseCache(),
 		},
 	}
 	var got []rpc.ContractParams
@@ -149,7 +150,7 @@ func TestOptionUnderlyingCloseUsesKnownIndexContract(t *testing.T) {
 func TestOptionUnderlyingCloseMissingCurrencyDoesNotRequestUSD(t *testing.T) {
 	s := &Server{
 		marketCaches: marketCacheRuntime{
-			prevCloses: newPrevCloseCache(),
+			prevCloses: quotes.NewPrevCloseCache(),
 		},
 	}
 	asked := false

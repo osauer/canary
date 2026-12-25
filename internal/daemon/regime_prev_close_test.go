@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/broker"
+	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -37,11 +38,11 @@ func prevCloseOnlyDeps(now time.Time, closeOnly ...string) *regimeDeps {
 		bars = append(bars, ibkrlib.HistoricalBar{Date: d.Format("2006-01-02"), Time: d, Close: 100, High: 110, Low: 90})
 	}
 	return &regimeDeps{
-		snapshot: func(ctx context.Context, sym string, timeout time.Duration) snapshotQuote {
-			return priceWithClose(briefTicks(ctx, look, sym, timeout, nil))
+		snapshot: func(ctx context.Context, sym string, timeout time.Duration) quotes.BriefPrice {
+			return quotes.BriefPriceOf(quotes.ReadTicksFrom(ctx, look, sym, timeout, nil))
 		},
-		snapshotWith52WHigh: func(ctx context.Context, sym string, timeout time.Duration) snapshotQuote {
-			return briefWith52WHigh(ctx, look, sym, timeout, nil)
+		snapshotWith52WHigh: func(ctx context.Context, sym string, timeout time.Duration) quotes.BriefPrice {
+			return quotes.ReadWith52WeekHigh(ctx, look, sym, timeout, nil)
 		},
 		history:  func(context.Context, string, int) ([]ibkrlib.HistoricalBar, error) { return bars, nil },
 		logWarnf: func(string, ...any) {},
@@ -61,18 +62,18 @@ func regimeRTHInstant(t *testing.T) time.Time {
 // A price that is only the previous session's close says so, whatever the
 // feed it arrived on.
 func TestSnapshotLadderLabelsThePreviousClose(t *testing.T) {
-	q := priceWithClose(snapshotTicks{closePx: 100, dataType: rpc.MarketDataLive})
-	if q.price != 100 || q.dataType != rpc.MarketDataPrevClose {
-		t.Fatalf("priceWithClose close-only = price %v, data type %q; want 100, %q", q.price, q.dataType, rpc.MarketDataPrevClose)
+	q := quotes.BriefPriceOf(quotes.Ticks{Close: 100, DataType: rpc.MarketDataLive})
+	if q.Price != 100 || q.DataType != rpc.MarketDataPrevClose {
+		t.Fatalf("priceWithClose close-only = price %v, data type %q; want 100, %q", q.Price, q.DataType, rpc.MarketDataPrevClose)
 	}
 	now := regimeRTHInstant(t)
 	deps := prevCloseOnlyDeps(now, "SPY")
 	q = deps.snapshotWith52WHigh(t.Context(), "SPY", time.Second)
-	if q.price != 100 || q.dataType != rpc.MarketDataPrevClose {
-		t.Fatalf("briefWith52WHigh close-only = price %v, data type %q; want 100, %q", q.price, q.dataType, rpc.MarketDataPrevClose)
+	if q.Price != 100 || q.DataType != rpc.MarketDataPrevClose {
+		t.Fatalf("briefWith52WHigh close-only = price %v, data type %q; want 100, %q", q.Price, q.DataType, rpc.MarketDataPrevClose)
 	}
-	if q := priceWithClose(snapshotTicks{last: 101, closePx: 100, dataType: rpc.MarketDataLive}); q.dataType != rpc.MarketDataLive {
-		t.Fatalf("a current print keeps its feed label, got %q", q.dataType)
+	if q := quotes.BriefPriceOf(quotes.Ticks{Last: 101, Close: 100, DataType: rpc.MarketDataLive}); q.DataType != rpc.MarketDataLive {
+		t.Fatalf("a current print keeps its feed label, got %q", q.DataType)
 	}
 }
 

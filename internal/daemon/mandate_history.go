@@ -20,6 +20,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/markettape"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
@@ -227,7 +228,7 @@ func mandateHistoryNeeds(pos *rpc.PositionsResult, base string, lines map[string
 	currencies := map[string]bool{}
 	if pos != nil {
 		for _, row := range pos.Stocks {
-			if !positionQuotesAsStock(row) || positionWarningHasCode(row.WarningDetails, bookdelta.ZeroValueStockCode) {
+			if !positionQuotesAsStock(row) || holdings.HasWarning(row.WarningDetails, bookdelta.ZeroValueStockCode) {
 				continue
 			}
 			sym := normSym(row.Symbol)

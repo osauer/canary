@@ -22,6 +22,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -664,7 +665,7 @@ func (e *proposalEngine) queuedTerms(prop rpc.TradeProposal, policy policyfiles.
 	unknown := func(message string) []rpc.TradingBlocker {
 		return []rpc.TradingBlocker{{Code: "queue_session_unknown", Message: message, Action: "Review the proposal when the market is open instead."}}
 	}
-	market, ok := quoteSessionMarketForContract(prop.Contract)
+	market, ok := quotes.SessionMarket(prop.Contract)
 	if !ok {
 		return rpc.QueuedAuthTerms{}, unknown("this contract's market has no embedded trading calendar, so no send window can be dated")
 	}

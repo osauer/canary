@@ -16,7 +16,9 @@ import (
 	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
+	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -100,7 +102,7 @@ func (s *Server) handlePositionsListCapturedForScope(ctx context.Context, req *r
 	}
 	// Pre-warm held-stock quotes before deriving daily change.
 	s.prewarmStockQuoteSummaries(ctx, c, res.Stocks)
-	flagZeroValueStockPositions(res.Stocks)
+	holdings.FlagZeroValueStocks(res.Stocks)
 	s.fillDailyChange(res.Stocks)
 	// Options reuse their underlying's cached previous close as context;
 	// a name held only through options reads its own.
@@ -113,11 +115,11 @@ func (s *Server) handlePositionsListCapturedForScope(ctx context.Context, req *r
 	// price then; needs the volatility the Greeks read filled.
 	s.fillOptionValueAtStock(res.Stocks, res.Options, time.Now())
 	// Compute option day change after previous-close enrichment.
-	fillOptionDayChangeMoney(res.Options)
+	holdings.FillOptionDayChange(res.Options)
 
 	baseCcy, netLiquidationBase, ledger := s.positionsBaseValuation(ctx, c, a, res, expectedScope.Account)
-	fillFXRates(res.Stocks, ledger, baseCcy)
-	fillFXRates(res.Options, ledger, baseCcy)
+	holdings.FillFXRates(res.Stocks, ledger, baseCcy)
+	holdings.FillFXRates(res.Options, ledger, baseCcy)
 
 	// Daily P&L: kick off reqPnLSingle subscriptions (idempotent — the
 	// connector cache shorts repeated calls) and fill view.DailyPnL from
@@ -127,17 +129,17 @@ func (s *Server) handlePositionsListCapturedForScope(ctx context.Context, req *r
 	// "DBL_MAX sentinel" — never zero-substituted.
 	s.fillDailyPnL(c, res.Stocks, conIDByPositionKey, expectedScope.Account, baseCcy)
 	s.fillDailyPnL(c, res.Options, conIDByPositionKey, expectedScope.Account, baseCcy)
-	fillBaseValues(res.Stocks, baseCcy)
-	fillBaseValues(res.Options, baseCcy)
-	flagClosedOptionSession(res.Options, res.AsOf)
-	flagOptionMarkOutsideBidAsk(res.Options)
+	holdings.FillBaseValues(res.Stocks, baseCcy)
+	holdings.FillBaseValues(res.Options, baseCcy)
+	holdings.FlagClosedOptionSession(res.Options, res.AsOf)
+	holdings.FlagOptionMarkOutsideBidAsk(res.Options)
 
-	res.ByUnderlying = groupByUnderlying(res.Stocks, res.Options, baseCcy, netLiquidationBase)
+	res.ByUnderlying = holdings.GroupByUnderlying(res.Stocks, res.Options, baseCcy, netLiquidationBase)
 	res.Strategies, res.StrategyIssues = positionstrategy.InferStrategies(res.Stocks, res.Options)
 	res.Strategies, res.StrategyIssues = s.reconcileJournaledStrategyGroups(res.Stocks, res.Options, res.Strategies, res.StrategyIssues)
-	res.Portfolio = buildPortfolioAggregatesWithBase(res.Stocks, res.Options, baseCcy)
-	addPortfolioBaseContext(res.Portfolio, res.ByUnderlying, baseCcy, netLiquidationBase)
-	addFXSensitivity(res.Portfolio, ledger, baseCcy)
+	res.Portfolio = holdings.Totals(res.Stocks, res.Options, baseCcy)
+	holdings.AddBaseContext(res.Portfolio, res.ByUnderlying, baseCcy, netLiquidationBase)
+	holdings.AddFXSensitivity(res.Portfolio, ledger, baseCcy)
 	s.attachProtectionCoverage(ctx, res, wantSym, wantType, health)
 	// BOND rows stay in Stocks for every valuation; the bonds section
 	// classifies them (bond_directory.go).
@@ -241,11 +243,11 @@ func (s *Server) positionsBaseValuation(ctx context.Context, c *ibkrlib.Connecto
 		}
 		if baseCcy != "" {
 			netLiquidationBase = cachedAccount.NetLiquidation
-			ledger = mergeCurrencyLedgers(brokerIBKR.Ledger(cachedAccount.CurrencyLedger), ledger)
+			ledger = holdings.MergeLedgers(brokerIBKR.Ledger(cachedAccount.CurrencyLedger), ledger)
 		}
 	}
 	ledger = s.repairCurrencyLedgerFXRatesCached(ctx, c, ledger, baseCcy)
-	missing := missingPositionFXCurrencies(res.Stocks, res.Options, ledger, baseCcy)
+	missing := holdings.MissingRates(res.Stocks, res.Options, ledger, baseCcy)
 	if baseCcy == "" || netLiquidationBase == nil || len(missing) > 0 {
 		// Reuse the shared account-snapshot flight across position polls.
 		refreshCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
@@ -260,7 +262,7 @@ func (s *Server) positionsBaseValuation(ctx context.Context, c *ibkrlib.Connecto
 			}
 			if baseCcy != "" {
 				freshLedger := s.repairCurrencyLedgerFXRatesCached(ctx, c, raw.CurrencyLedger, baseCcy)
-				ledger = mergeCurrencyLedgers(freshLedger, ledger)
+				ledger = holdings.MergeLedgers(freshLedger, ledger)
 			}
 		} else {
 			s.logger.Debugf("positions FX ledger refresh failed for %v: %v", missing, err)
@@ -463,7 +465,7 @@ func (s *Server) prewarmStockQuoteSummaries(ctx context.Context, c *ibkrlib.Conn
 		}
 		if !ok {
 			if s.marketCaches.prevCloses != nil {
-				s.marketCaches.prevCloses.put(prevCloseContractKey(j.contract), prevCloseEntry{}, time.Now())
+				s.marketCaches.prevCloses.Put(prevCloseContractKey(j.contract), quotes.PrevClose{}, time.Now())
 			}
 			return
 		}
@@ -472,7 +474,7 @@ func (s *Server) prewarmStockQuoteSummaries(ctx context.Context, c *ibkrlib.Conn
 			closeAnchor = q.PrevClose
 		}
 		if closeAnchor != nil && s.marketCaches.prevCloses != nil {
-			s.marketCaches.prevCloses.put(prevCloseContractKey(j.contract), prevCloseEntry{value: *closeAnchor}, time.Now())
+			s.marketCaches.prevCloses.Put(prevCloseContractKey(j.contract), quotes.PrevClose{Value: *closeAnchor}, time.Now())
 		}
 		p := &stocks[j.index]
 		p.DataType = q.DataType
@@ -561,7 +563,7 @@ func (s *Server) snapshotHeldStockQuote(ctx context.Context, c *ibkrlib.Connecto
 	if err != nil {
 		return rpc.Quote{}, false, false
 	}
-	sessionMarket, hasSessionMarket := quoteSessionMarketForContract(echoedContract)
+	sessionMarket, hasSessionMarket := quotes.SessionMarket(echoedContract)
 	sym := echoedContract.Symbol
 
 	pollKey := sym
@@ -593,30 +595,30 @@ func (s *Server) snapshotHeldStockQuote(ctx context.Context, c *ibkrlib.Connecto
 		AsOf:     time.Now(),
 	}
 	var seen bool
-	var burst quoteBurst
+	var burst quotes.Burst
 	pollStarted := time.Now()
 	_ = ibkrpoll.MarketData(ctx, c, pollKey, pollStarted.Add(timeout), func(d *ibkrlib.MarketData) bool {
-		fillQuoteMarketData(&q, d)
-		labelQuoteCurrency(&q, d)
+		quotes.FillTicks(&q, d)
+		quotes.LabelCurrency(&q, d)
 		seen = true
 		priced := q.Bid != nil || q.Ask != nil || q.Last != nil
-		fallback := quoteFallbackReady(&q, pollStarted, timeout)
+		fallback := quotes.FallbackReady(&q, pollStarted, timeout)
 		if priced || fallback {
-			q.DataType = quoteDataTypeName(d.FeedType, priced, fallback)
+			q.DataType = quotes.DataTypeName(d.FeedType, priced, fallback)
 		}
-		return burst.settled(&q, d, time.Now(), timeout) || !priced && fallback
+		return burst.Settled(&q, d, time.Now(), timeout) || !priced && fallback
 	})
 	if !seen {
 		return rpc.Quote{}, false, false
 	}
 	q.AsOf = time.Now()
-	if market, ok := quoteHistoryMarket(&q, sessionMarket, hasSessionMarket); ok {
+	if market, ok := quotes.BarsMarket(&q, sessionMarket, hasSessionMarket); ok {
 		s.fillQuoteHistoricalFallback(ctx, c, &q, market, timeout)
 	}
 	if hasSessionMarket {
 		s.attachQuoteSessionContext(&q, sessionMarket)
 	}
-	s.decorateQuote(&q, sessionMarket)
+	quotes.Decorate(&q, sessionMarket)
 	return q, true, false
 }
 

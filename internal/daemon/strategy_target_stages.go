@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/core"
+	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/register"
@@ -348,7 +349,7 @@ func (s *Server) strategyTargetMandate(t *strategyTargetRun) {
 		}
 	}
 	if age := t.now.Sub(at); age > mandateVerdictMaxAge {
-		t.hold(fmt.Sprintf("the mandate verdict is %s old", formatQuoteAge(age)))
+		t.hold(fmt.Sprintf("the mandate verdict is %s old", quotes.FormatAge(age)))
 	}
 }
 

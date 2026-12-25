@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package holdings
 
 import (
 	"testing"
@@ -18,7 +18,7 @@ func TestPortfolioAggregatesLeaveBondsOutOfEquityDelta(t *testing.T) {
 	bond := rpc.PositionView{Symbol: "SYNB", SecType: "BOND", Currency: "EUR", Quantity: 10000, Mark: 98.5, MarketValue: 9850}
 	bill := rpc.PositionView{Symbol: "SYNT", SecType: "BILL", Currency: "USD", Quantity: 10, Mark: 99.2, MarketValue: 9920}
 
-	got := buildPortfolioAggregatesWithBase([]rpc.PositionView{stock, bond, bill}, nil, "USD")
+	got := Totals([]rpc.PositionView{stock, bond, bill}, nil, "USD")
 	if got.EffectiveDelta == nil || *got.EffectiveDelta != 100 {
 		t.Fatalf("effective delta = %v, want 100 (the stock's shares only)", ptrValue(got.EffectiveDelta))
 	}
@@ -29,7 +29,7 @@ func TestPortfolioAggregatesLeaveBondsOutOfEquityDelta(t *testing.T) {
 		t.Fatalf("dollar delta currency = %q, want USD: a EUR bond must not mix the currency", got.DollarDeltaCurrency)
 	}
 
-	onlyBonds := buildPortfolioAggregatesWithBase([]rpc.PositionView{bond, bill}, nil, "USD")
+	onlyBonds := Totals([]rpc.PositionView{bond, bill}, nil, "USD")
 	if onlyBonds.EffectiveDelta != nil || onlyBonds.DollarDelta != nil {
 		t.Fatalf("a bonds-only book reports effective delta %v and dollar delta %v, want none", ptrValue(onlyBonds.EffectiveDelta), ptrValue(onlyBonds.DollarDelta))
 	}

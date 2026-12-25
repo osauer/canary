@@ -16,6 +16,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -172,7 +173,7 @@ func bondFactsFor(ctx context.Context, in bondFactsInput, b *rpc.PositionBond, r
 			f.QuoteNote = quote.StaleReason
 		}
 	}
-	f.Mark = ptrIfPos(b.Mark)
+	f.Mark = ibkrpoll.Positive(b.Mark)
 	switch {
 	case f.Bid != nil:
 		f.Price, f.PriceSource = f.Bid, rpc.BondPriceSourceBid

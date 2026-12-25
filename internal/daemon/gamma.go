@@ -35,8 +35,8 @@ func (s *Server) gammaDeps() gammazero.Deps {
 		},
 		PrevClose: func(symbol string, now time.Time) float64 {
 			if s.marketCaches.prevCloses != nil {
-				if entry, ok := s.marketCaches.prevCloses.get(symbol, now); ok && entry.value > 0 {
-					return entry.value
+				if entry, ok := s.marketCaches.prevCloses.Get(symbol, now); ok && entry.Value > 0 {
+					return entry.Value
 				}
 			}
 			return 0

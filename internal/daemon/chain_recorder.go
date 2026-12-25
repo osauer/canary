@@ -353,8 +353,8 @@ func (b *chainRecorderBroker) Quote(ctx context.Context, k chainrec.Contract, wi
 
 func readChainRecorderQuote(c *ibkrlib.Connector, key string, q *chainrec.Quote) {
 	if md, ok := c.MarketDataSnapshot()[key]; ok && md != nil {
-		q.Bid, q.Ask, q.Last = positivePtr(md.Bid), positivePtr(md.Ask), positivePtr(md.Last)
-		q.BidSize, q.AskSize = positivePtr(float64(md.BidSize)), positivePtr(float64(md.AskSize))
+		q.Bid, q.Ask, q.Last = ibkrpoll.Positive(md.Bid), ibkrpoll.Positive(md.Ask), ibkrpoll.Positive(md.Last)
+		q.BidSize, q.AskSize = ibkrpoll.Positive(float64(md.BidSize)), ibkrpoll.Positive(float64(md.AskSize))
 		if md.VolumeObserved {
 			q.Volume = new(md.Volume)
 		}
@@ -381,13 +381,6 @@ func readChainRecorderQuote(c *ibkrlib.Connector, key string, q *chainrec.Quote)
 	if px, ok := c.OptionUnderlyingPrice(key); ok && px > 0 {
 		q.UnderlyingPrice = new(px)
 	}
-}
-
-func positivePtr(v float64) *float64 {
-	if v > 0 {
-		return new(v)
-	}
-	return nil
 }
 
 // chainRecorderFailureStatus maps a refused option line onto a row status,

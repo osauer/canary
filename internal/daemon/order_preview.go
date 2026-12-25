@@ -21,6 +21,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -1206,13 +1207,13 @@ func (s *Server) readExactContractQuote(ctx context.Context, c *ibkrlib.Connecto
 	sidesReady := false
 	var model *ibkrlib.OptionRiskMeasurement
 	if err := ibkrpoll.MarketData(quoteCtx, c, key, started.Add(timeout), func(data *ibkrlib.MarketData) bool {
-		fillQuoteMarketData(q, data)
+		quotes.FillTicks(q, data)
 		if data != nil && data.LastPriceTickAt.After(out.priceTickAt) {
 			out.priceTickAt = data.LastPriceTickAt
 		}
 		hasPrice := q.Bid != nil || q.Ask != nil || q.Last != nil || q.Mark != nil
 		if hasPrice {
-			q.DataType = quoteDataTypeName(data.FeedType, true, false)
+			q.DataType = quotes.DataTypeName(data.FeedType, true, false)
 			out.bidAt, out.askAt = data.BidAt, data.AskAt
 		}
 		sidesReady = exactQuoteReady(q, requireBidAsk)
@@ -1244,9 +1245,9 @@ func (s *Server) finishExactContractQuote(read exactContractRead, contract rpc.C
 		// relabelled from a shared symbol/Greeks cache.
 		q.PriceAt = read.priceTickAt.UTC()
 		q.QuotePriceAt = read.priceTickAt.UTC()
-		if market, ok := quoteSessionMarketForContract(contract); ok {
-			q.PriceAsOf = quotePriceAsOf(q, market)
-			q.QuotePriceAsOf = quoteAsOfLabel(q, market, q.QuotePriceAt, q.QuotePriceSource, q.DataType)
+		if market, ok := quotes.SessionMarket(contract); ok {
+			q.PriceAsOf = quotes.PriceAsOfLabel(q, market)
+			q.QuotePriceAsOf = quotes.AsOfLabel(q, market, q.QuotePriceAt, q.QuotePriceSource, q.DataType)
 		}
 	}
 	return orderQuoteSnapshotFromQuote(q)
@@ -1280,15 +1281,15 @@ func (s *Server) exactBidAskQuoteSnapshot(q *rpc.Quote, contract rpc.ContractPar
 		}
 		view.QuotePriceAt = view.PriceAt
 	}
-	if market, ok := quoteSessionMarketForContract(contract); ok {
-		view.Stale, view.StaleReason = quoteStaleness(&view, market)
+	if market, ok := quotes.SessionMarket(contract); ok {
+		view.Stale, view.StaleReason = quotes.Staleness(&view, market)
 		if view.PriceAt.IsZero() {
 			view.Stale, view.StaleReason = true, "bid/ask source timestamp is unavailable"
 		}
-		view.DataType = quoteEffectiveDataType(&view, market, q.DataType)
-		view.PriceAsOf = quotePriceAsOf(&view, market)
-		view.QuoteQuality = quoteQuality(&view, market)
-		view.WarningDetails = quoteWarningDetails(&view, market)
+		view.DataType = quotes.EffectiveDataType(&view, market, q.DataType)
+		view.PriceAsOf = quotes.PriceAsOfLabel(&view, market)
+		view.QuoteQuality = quotes.Quality(&view, market)
+		view.WarningDetails = quotes.Warnings(&view, market)
 	}
 	out := orderQuoteSnapshotFromQuote(&view)
 	out.Last, out.Mark = q.Last, q.Mark
@@ -1296,9 +1297,9 @@ func (s *Server) exactBidAskQuoteSnapshot(q *rpc.Quote, contract rpc.ContractPar
 }
 
 func (s *Server) decorateExactPreviewQuote(q *rpc.Quote, contract rpc.ContractParams) {
-	if market, ok := quoteSessionMarketForContract(contract); ok {
+	if market, ok := quotes.SessionMarket(contract); ok {
 		s.attachQuoteSessionContext(q, market)
-		s.decorateQuote(q, market)
+		quotes.Decorate(q, market)
 	}
 }
 

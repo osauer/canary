@@ -19,6 +19,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/bondsource"
+	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
@@ -150,7 +151,7 @@ func mandateTestPositions(synaShares float64) *rpc.PositionsResult {
 // mandateTestGrouped adds the by-underlying groups the positions handler
 // serves, which the exposure view and the premium measure read.
 func mandateTestGrouped(pos *rpc.PositionsResult) *rpc.PositionsResult {
-	pos.ByUnderlying = groupByUnderlying(pos.Stocks, pos.Options, "EUR", nil)
+	pos.ByUnderlying = holdings.GroupByUnderlying(pos.Stocks, pos.Options, "EUR", nil)
 	return pos
 }
 

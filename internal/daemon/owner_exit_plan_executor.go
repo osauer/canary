@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -88,7 +89,7 @@ func (e *proposalEngine) trailSessionAt(rec queuedAuthRecord, now time.Time) tra
 	if s == nil || t.OwnerOrder == nil || t.OwnerOrder.StockTrail == nil {
 		return trailSession{in: !carry}
 	}
-	stockMarket, known := quoteSessionMarketForContract(t.OwnerOrder.StockTrail.Underlying)
+	stockMarket, known := quotes.SessionMarket(t.OwnerOrder.StockTrail.Underlying)
 	opt, ok := s.previewSession(marketcal.Market(t.Market), now)
 	stk, sok := s.previewSession(stockMarket, now)
 	if !known || !ok || !sok || opt.State == marketcal.StateUnknown || stk.State == marketcal.StateUnknown {

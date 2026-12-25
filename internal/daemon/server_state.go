@@ -18,6 +18,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/fxrates"
 	"github.com/osauer/canary/v5/internal/daemon/marketevents"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -502,18 +503,18 @@ type marketCacheRuntime struct {
 	// resource subscribers. Initialized in New (depends only on Server's
 	// own pointer for the connector lookup).
 	subs *subManager
-	// expiryIVCache memoises per-(symbol, expiry) ATM IV so a fresh
+	// quotes.ExpiryIVCache memoises per-(symbol, expiry) ATM IV so a fresh
 	// chain read for SYM (chain.go) reuses results from earlier calls
 	// within the TTL window. The first call pays the per-expiry
 	// subscribe cost; subsequent calls are near-instant.
-	expiryIVs *expiryIVCache
+	expiryIVs *quotes.ExpiryIVCache
 	// quoteLiquidity memoises 20-day average volume / dollar volume derived
 	// from daily bars. Quote/watch can poll frequently, so this keeps the
 	// hard liquidity gate cheap after the first snapshot.
-	quoteLiquidity *quoteLiquidityCache
+	quoteLiquidity *quotes.LiquidityCache
 	// quoteHistory memoises the daily bars behind closed-market quote context
 	// per contract until the market's next close.
-	quoteHistory *quoteHistoryCache
+	quoteHistory *quotes.HistoryCache
 	// marketDataWitnessAt is the last successful broker price observation.
 	// It lets status distinguish a missing informational farm notice from a
 	// failed quote path without treating the witness as durable entitlement.
@@ -522,7 +523,7 @@ type marketCacheRuntime struct {
 	// so the positions handler can render daily-change deltas without
 	// re-subscribing on every invocation. The first `canary positions`
 	// call after daemon startup pre-warms; later calls are instant.
-	prevCloses *prevCloseCache
+	prevCloses *quotes.PrevCloseCache
 	// optionStockQuotes keeps the last off-hours price the positions read
 	// took for each option-only underlying (option_value_at_stock.go).
 	optionStockQuotes optionStockQuoteCache
@@ -533,7 +534,7 @@ type marketCacheRuntime struct {
 	// positions handler doesn't re-subscribe to each option leg on
 	// every invocation. Short TTL (60 s) because Greeks shift with
 	// spot, but long enough to make back-to-back calls free.
-	greeks *greeksCache
+	greeks *quotes.GreeksCache
 	// contractStore persists symbol→conID resolutions across daemon
 	// restarts. IBKR caps reqContractDetails at ~50 per 10 minutes
 	// per ACCOUNT (the per-clientID isolation breadthConnector enables

@@ -11,6 +11,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/breadth/spx"
 	"github.com/osauer/canary/v5/internal/daemon/gammazero"
+	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -224,7 +225,7 @@ func fetchRegimeUSDJPY(ctx context.Context, deps *regimeDeps) rpc.RegimeUSDJPY {
 	// if HMDS can provide daily MIDPOINT history below, rank from that as
 	// stale daily context instead.
 	fx := boundedSnapshot(ctx, deps, "USD.JPY", 5*time.Second)
-	last, dt := fx.price, fx.dataType
+	last, dt := fx.Price, fx.DataType
 
 	// Latest and 7-trading-days-ago close. FX history uses MIDPOINT bars
 	// (defaultHistoricalWhat for CASH). See USDJPYLookbackDays for
@@ -259,7 +260,7 @@ func fetchRegimeUSDJPY(ctx context.Context, deps *regimeDeps) rpc.RegimeUSDJPY {
 
 	if last > 0 {
 		out.Last = new(last)
-		out.LastQuality = regimecore.FirmTickQuality(fx.observedAt, regimeNow(deps), dt, "USD.JPY CASH tick (IDEALPRO)")
+		out.LastQuality = regimecore.FirmTickQuality(fx.ObservedAt, regimeNow(deps), dt, "USD.JPY CASH tick (IDEALPRO)")
 		out.DataType = dt
 	} else if latestHistoryClose > 0 {
 		out.Last = new(latestHistoryClose)
@@ -472,7 +473,7 @@ func warnDeps(d *regimeDeps, format string, args ...any) {
 	// An input the broker refuses is named in the publication
 	// (regimecore.GapWarnings), not logged as a fault on every refresh.
 	for _, arg := range args {
-		if err, ok := arg.(error); ok && brokerRefusal(err) != nil {
+		if err, ok := arg.(error); ok && quotes.BrokerRefusal(err) != nil {
 			return
 		}
 	}

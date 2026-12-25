@@ -17,6 +17,8 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
+	"github.com/osauer/canary/v5/internal/daemon/holdings"
+	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -476,7 +478,7 @@ func mandateLegsFromPositions(pos *rpc.PositionsResult, base string, now time.Ti
 		case secType == "CASH":
 			notModelled = append(notModelled, fmt.Sprintf("%s (currency conversion)", row.Symbol))
 			continue
-		case positionWarningHasCode(row.WarningDetails, bookdelta.ZeroValueStockCode):
+		case holdings.HasWarning(row.WarningDetails, bookdelta.ZeroValueStockCode):
 			notModelled = append(notModelled, fmt.Sprintf("%s (zero-value row, likely inactive)", row.Symbol))
 			continue
 		}
@@ -575,7 +577,7 @@ func (s *Server) mandateGateView(res *rpc.MandateRiskResult, now time.Time) *rpc
 		return &rpc.MandateGateView{}
 	}
 	if age := now.Sub(res.AsOf); age > mandateVerdictMaxAge {
-		reason := fmt.Sprintf("the verdict is %s old; the gate trusts one up to %s", formatQuoteAge(age), mandateVerdictMaxAge)
+		reason := fmt.Sprintf("the verdict is %s old; the gate trusts one up to %s", quotes.FormatAge(age), mandateVerdictMaxAge)
 		return &rpc.MandateGateView{RefusesAdditions: true, Reason: reason, Options: &rpc.MandateOptionsGateView{RefusesAdditions: true, Reason: reason}}
 	}
 	ccy := res.Verdict.BaseCurrency
@@ -832,7 +834,7 @@ func (s *Server) mandateBudgetJudgement(draft rpc.OrderDraft, position rpc.Order
 		return &rpc.TradingBlocker{Code: mandateBudgetCode, Message: "Mandate budget: no verdict has been measured for the policy in force yet; this order adds risk." + open, Action: action}, nil
 	}
 	if age := now.Sub(at); age > mandateVerdictMaxAge {
-		return &rpc.TradingBlocker{Code: mandateBudgetCode, Message: fmt.Sprintf("Mandate budget: the verdict is %s old and cannot be shown current; this order adds risk.", formatQuoteAge(age)) + open, Action: action}, nil
+		return &rpc.TradingBlocker{Code: mandateBudgetCode, Message: fmt.Sprintf("Mandate budget: the verdict is %s old and cannot be shown current; this order adds risk.", quotes.FormatAge(age)) + open, Action: action}, nil
 	}
 	ccy := result.Verdict.BaseCurrency
 	// A live entry's line is the entry's to add to: a hand buy of it would

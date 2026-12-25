@@ -19,6 +19,7 @@ import (
 	"github.com/osauer/canary/v5/internal/broker"
 	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/dailybars"
 	"github.com/osauer/canary/v5/internal/daemon/decisionreview"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
 	"github.com/osauer/canary/v5/internal/flexstmt"
@@ -373,7 +374,7 @@ func levelDayInput(d edgecore.LevelStockDay, daily []edgecore.UnderlyingBar, bar
 		for _, b := range daily[:priorIdx+1] {
 			hist = append(hist, ibkrlib.HistoricalBar{Time: b.Day, High: b.High, Low: b.Low, Close: b.Close})
 		}
-		in.ATR14 = technicalATR(hist, 14)
+		in.ATR14 = dailybars.AverageTrueRange(hist, 14)
 	} else {
 		in.Unavailable = edgecore.LevelExcludedPriorBar
 	}

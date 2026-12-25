@@ -78,6 +78,7 @@ say what belongs in a part and what stays in the daemon itself.
 | `briefview` | The brief's prose. |
 | `corestore` | The store, `daemon.db`: schema, transactions, backup and recovery. |
 | `coreupgrade` | The schema upgrades of `daemon.db`. |
+| `dailybars` | Figures worked out from a contract's daily bars. |
 | `decisionreview` | The reviews of past decisions, Edge, scorecard and level replay: the daily closes they judge on and the replies they give. |
 | `earnings` | Earnings dates. |
 | `flexstatements` | The broker's Flex statements: asking IBKR for them, judging the query, keeping the files and the store's view of them. |
@@ -85,12 +86,15 @@ say what belongs in a part and what stays in the daemon itself.
 | `fxrates` | The last known good currency rates. |
 | `gammastore` | Zero-gamma storage and settlement arithmetic. |
 | `gammazero` | The zero-gamma compute, its schedule and its served results. |
+| `holdings` | Held positions in base currency: the ledger's rates, the rows, their totals and groups. |
 | `ibkrpoll` | Budgeted reads of the connector's market data, and what the gateway's refusals and data-farm notices mean. |
 | `lendingmarket` | One stock's row of market context for the lending screens. |
 | `marketevents` | Borrow availability and fees, the threshold list and trading halts. |
 | `markettape` | The session archive. |
+| `optionchain` | The live option chain: its legs, its lines and what it is fit for. |
 | `orderbook` | The record of orders: the journal of what was ordered and the fold that says what became of it. |
 | `policyfiles` | The policy files: types, parsing, templates, migration, the effective view and the plausibility check. |
+| `quotes` | What a contract trades at, how far to trust it, and the broker's answers kept while they stay usable. |
 | `reconcile` | The comparison of the statements with the declared ledger and the runtime book. |
 | `regimecore` | Regime scoring and its caches. |
 | `regimequality` | What is stale or missing in a regime reading, in the words status uses. |

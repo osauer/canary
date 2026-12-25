@@ -13,6 +13,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -59,7 +60,7 @@ func (e *proposalEngine) proposalSessionAt(prop rpc.TradeProposal, at time.Time,
 		session, known = idealproSessionAt(at)
 		return idealproSessionMarket, session, true, known
 	}
-	market, hasMarket = quoteSessionMarketForContract(prop.Contract)
+	market, hasMarket = quotes.SessionMarket(prop.Contract)
 	if isIndexFutureContract(prop.Contract) {
 		// The future trades nearly around the clock, but the hedge and its
 		// close only in US regular hours (indexFutureSessionRefusal).

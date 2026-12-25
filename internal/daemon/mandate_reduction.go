@@ -15,6 +15,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
@@ -401,7 +402,7 @@ func (r *mandateReductionPass) untrusted() string {
 		}
 		return why
 	case r.in.EvaluatedAt.IsZero() || age > mandateVerdictMaxAge:
-		return fmt.Sprintf("the verdict is %s old; the batch trusts one up to %s", formatQuoteAge(age), mandateVerdictMaxAge)
+		return fmt.Sprintf("the verdict is %s old; the batch trusts one up to %s", quotes.FormatAge(age), mandateVerdictMaxAge)
 	}
 	return ""
 }

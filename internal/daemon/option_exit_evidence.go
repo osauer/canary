@@ -16,6 +16,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
+	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/ruledata"
@@ -450,9 +451,9 @@ func collectOptionExitEvidence(ctx context.Context, src optionExitEvidenceSource
 	if ctx.Err() != nil || completed.Sub(started) > optionExitEvidenceBudget || !marketcal.USOptionsOpen(completed) || !src.current(scope) {
 		return fail("portfolio_scope_invalid")
 	}
-	fillBaseValues(measured.Stocks, scope.BaseCurrency)
-	fillBaseValues(measured.Options, scope.BaseCurrency)
-	measured.ByUnderlying = groupByUnderlying(measured.Stocks, measured.Options, scope.BaseCurrency, nil)
+	holdings.FillBaseValues(measured.Stocks, scope.BaseCurrency)
+	holdings.FillBaseValues(measured.Options, scope.BaseCurrency)
+	measured.ByUnderlying = holdings.GroupByUnderlying(measured.Stocks, measured.Options, scope.BaseCurrency, nil)
 	classified, ok := risk.ClassifyCompleteIndexPutRoles(risk.RuleInputs{BaseCurrency: scope.BaseCurrency, Positions: risk.SourceState{Healthy: true}, Names: ruledata.Names(measured, pol, scope.BaseCurrency)}, pol)
 	if !ok {
 		return fail("portfolio_scope_invalid")

@@ -13,6 +13,7 @@ import (
 	"github.com/osauer/canary/v5/internal/core"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -312,10 +313,10 @@ func TestCoreWindowSkipsSessionsTheUSIsClosed(t *testing.T) {
 	}
 	// Xetra's second segment (IBIS2, the trend fund's EUR line) quotes on
 	// the Xetra calendar; it once fell through to the US one.
-	if market := quoteMarketForStockContract(rpc.ContractParams{Symbol: "SYNX", SecType: "STK", Exchange: "SMART", PrimaryExch: "IBIS2", Currency: "EUR"}); market != marketcal.MarketDEXetra {
+	if market := quotes.StockMarket(rpc.ContractParams{Symbol: "SYNX", SecType: "STK", Exchange: "SMART", PrimaryExch: "IBIS2", Currency: "EUR"}); market != marketcal.MarketDEXetra {
 		t.Fatalf("an IBIS2 line quotes on %s", market)
 	}
-	if market := quoteMarketForStockContract(rpc.ContractParams{Symbol: "IXSE", SecType: "STK", Exchange: "SMART", PrimaryExch: "LSEETF", Currency: "EUR"}); market != marketcal.MarketUKLSE {
+	if market := quotes.StockMarket(rpc.ContractParams{Symbol: "IXSE", SecType: "STK", Exchange: "SMART", PrimaryExch: "LSEETF", Currency: "EUR"}); market != marketcal.MarketUKLSE {
 		t.Fatalf("a London line reads the %s calendar", market)
 	}
 }

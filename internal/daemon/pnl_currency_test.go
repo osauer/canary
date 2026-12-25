@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/fxrates"
+	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -122,7 +123,7 @@ func TestPositionDailyPnLCurrencyConversion(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			rows := []rpc.PositionView{{Currency: tc.native, FXRate: tc.rate}}
 			fillPositionDailyPnL(&rows[0], tc.amount, tc.base)
-			fillBaseValues(rows, tc.base)
+			holdings.FillBaseValues(rows, tc.base)
 			for name, pair := range map[string][2]*float64{"native": {rows[0].DailyPnL, tc.wantNative}, "base": {rows[0].DailyPnLBase, tc.wantBase}} {
 				got, want := pair[0], pair[1]
 				if want == nil {

@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/dailybars"
+	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/marketevents"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -514,8 +516,8 @@ func (e *proposalEngine) fetchStockTrailVolatility(ctx context.Context, row rpc.
 	if err != nil {
 		return stockTrailVolatility{MissingReasons: []string{"atr_14_unavailable", "history_unavailable"}}
 	}
-	atr := technicalATR(bars, 14)
-	latest, ok := latestTechnicalBar(bars)
+	atr := dailybars.AverageTrueRange(bars, 14)
+	latest, ok := dailybars.Latest(bars)
 	if atr <= 0 || !ok || latest.Close <= 0 {
 		return stockTrailVolatility{MissingReasons: []string{"atr_14_unavailable"}}
 	}
@@ -783,7 +785,7 @@ func trailingStopStockProposal(policy policyfiles.Protection, status rpc.Protect
 		action = rpc.OrderActionBuy
 	}
 	reference, refSource, refAt := trailingStopReference(row, action)
-	if reference <= 0 && stockPositionLooksInactive(row) {
+	if reference <= 0 && holdings.LooksInactive(row) {
 		return rpc.TradeProposal{}, false
 	}
 	sizing := firstStockTrailSizing(sizingInput)
@@ -1143,15 +1145,6 @@ func trailingStopSizingDetail(sizing *rpc.TradeProposalTrailSizing) string {
 		return fmt.Sprintf("trail_sizing=%s %.1f%%", sizing.SelectedBy, sizing.ChosenPct)
 	}
 	return ""
-}
-
-func stockPositionLooksInactive(row rpc.PositionView) bool {
-	return row.Mark <= 0 &&
-		row.ValuationMark <= 0 &&
-		row.MarketValue == 0 &&
-		(row.QuotePrice == nil || *row.QuotePrice <= 0) &&
-		(row.Bid == nil || *row.Bid <= 0) &&
-		(row.Ask == nil || *row.Ask <= 0)
 }
 
 func optionTrailReference(row rpc.PositionView, action string) (reference float64, spreadAbs float64, ok bool) {

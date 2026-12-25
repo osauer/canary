@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
@@ -30,12 +31,12 @@ func hygSpotMissDeps(now time.Time, warns *[]string) *regimeDeps {
 		})
 	}
 	return &regimeDeps{
-		snapshot: func(_ context.Context, sym string, _ time.Duration) snapshotQuote {
+		snapshot: func(_ context.Context, sym string, _ time.Duration) quotes.BriefPrice {
 			// HYG delivers nothing; the test only exercises the HYG row.
-			return snapshotQuote{}
+			return quotes.BriefPrice{}
 		},
-		snapshotWith52WHigh: func(_ context.Context, sym string, _ time.Duration) snapshotQuote {
-			return snapshotQuote{price: 530, prevClose: 529, week52High: 560, dataType: "live", observedAt: now}
+		snapshotWith52WHigh: func(_ context.Context, sym string, _ time.Duration) quotes.BriefPrice {
+			return quotes.BriefPrice{Price: 530, PrevClose: 529, Week52High: 560, DataType: "live", ObservedAt: now}
 		},
 		history: func(_ context.Context, sym string, days int) ([]ibkrlib.HistoricalBar, error) {
 			return bars, nil

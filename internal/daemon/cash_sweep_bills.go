@@ -14,6 +14,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/bondsource"
+	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -522,9 +523,9 @@ func cashSweepBillFrom(cand cashSweepBillCandidate, line ibkrlib.BondContractDet
 		bill.CUSIP = cand.id
 	}
 	if line.Complete {
-		bill.MinSize, bill.SizeIncrement = ptrIfPos(line.MinSize), ptrIfPos(line.SizeIncrement)
+		bill.MinSize, bill.SizeIncrement = ibkrpoll.Positive(line.MinSize), ibkrpoll.Positive(line.SizeIncrement)
 	}
-	bill.MinTick = ptrIfPos(line.MinTick)
+	bill.MinTick = ibkrpoll.Positive(line.MinTick)
 	bill.Session = bondline.SessionOf(&line, cand.instrument, now)
 	for _, p := range []struct {
 		name string
