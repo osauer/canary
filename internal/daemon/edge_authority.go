@@ -18,6 +18,8 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/decisioncloses"
 	"github.com/osauer/canary/v5/internal/daemon/edgeview"
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
 	"github.com/osauer/canary/v5/internal/financing"
@@ -221,7 +223,7 @@ func (s *Server) rebuildEdgePublication(ctx context.Context) error {
 	}
 
 	localEvents, localProposals, localFingerprint := s.edgeProtectionEvidence(ctx, scope)
-	protectionRecords := matchEdgeProtectionRecords(scope, statements, localEvents, localProposals)
+	protectionRecords := proposallog.LinkProtection(scope, statements, localEvents, localProposals)
 	windows, err := decisioncloses.AnalyzeEdgeWindows(statements, cache, protectionRecords)
 	if err != nil {
 		return err
@@ -700,4 +702,14 @@ func (s *Server) edgeSnapshotResult(ctx context.Context, req *rpc.Request) (*rpc
 		return nil, nil, fmt.Errorf("invalid Edge publication: %w", err)
 	}
 	return result, forward, nil
+}
+
+// edgeProtectionEvidence is what Canary recorded of its own protective sales
+// inside the Edge lookback, and the fingerprint a stored review is held to.
+func (s *Server) edgeProtectionEvidence(ctx context.Context, scope stateio.BrokerScope) ([]orderbook.OrderJournalEvent, []proposallog.Event, string) {
+	if s == nil || s.coreStore == nil {
+		return nil, nil, ""
+	}
+	fromMS := s.edgeNow().AddDate(0, 0, -decisioncloses.FullLookbackDays).Truncate(24 * time.Hour).UnixMilli()
+	return s.edge.edgeProtection.Evidence(ctx, s.coreStore, fromMS, scope)
 }

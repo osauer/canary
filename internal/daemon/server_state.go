@@ -145,7 +145,7 @@ type alertRuntime struct {
 type edgeRuntime struct {
 	// edgeProtection keeps the records the Edge protection link reads
 	// (edge_protection_context.go).
-	edgeProtection edgeProtectionJournal
+	edgeProtection proposallog.ProtectionJournal
 	// replayFetches holds the replay's broker history reads in flight.
 	replayFetches replayFetchStore
 	// levelFill holds the level replay's background read of five-minute

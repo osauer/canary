@@ -723,7 +723,7 @@ func (e *proposalEngine) refreshFor(ctx context.Context, show bool, preparing st
 	}
 	snap.Counts.OptionHedges = len(hedges)
 	if planningPolicy != "" && planningPolicy == e.server.portfolioPlanningPolicyFingerprint(e.clock()) {
-		snap.PlanningEvidence = portfolioPlanBookFingerprint(acct, pos)
+		snap.PlanningEvidence = proposallog.PlanBookFingerprint(acct, pos)
 		snap.PlanningAuthority = pos.Authority
 		snap.PlanningPolicyFingerprint = planningPolicy
 	}

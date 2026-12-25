@@ -4,7 +4,6 @@
 package daemon
 
 import (
-	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -21,48 +20,6 @@ import (
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
-
-// Deliberately stronger than the bucketed display fingerprints: a planning
-// generation cannot outlive a change in the actual financial observations.
-func portfolioPlanBookFingerprint(account *rpc.AccountResult, positions *rpc.PositionsResult) string {
-	if account == nil || positions == nil {
-		return ""
-	}
-	a, p := *account, *positions
-	a.AsOf, p.AsOf = time.Time{}, time.Time{}
-	a.Authority, p.Authority = nil, nil
-	if a.StreamObservation != nil {
-		observation := *a.StreamObservation
-		observation.ReadAt = time.Time{}
-		a.StreamObservation = &observation
-	}
-	if a.DailyPnLObservation != nil && a.DailyPnLObservation.Status == rpc.DailyPnLObservationNotDue {
-		observation := *a.DailyPnLObservation
-		observation.AsOf = time.Time{}
-		a.DailyPnLObservation = &observation
-	}
-	// These decorations are read-time UI context, not financial evidence.
-	// Coverage is independently fenced by the working-order generation.
-	p.ProtectionCoverage, p.ByUnderlying = nil, nil
-	normalize := func(rows []rpc.PositionView) []rpc.PositionView {
-		rows = slices.Clone(rows)
-		for i := range rows {
-			rows[i].SessionContext = nil
-			rows[i].PriceAsOf, rows[i].QuotePriceAsOf = "", ""
-		}
-		slices.SortFunc(rows, func(a, b rpc.PositionView) int { return cmp.Compare(a.ConID, b.ConID) })
-		return rows
-	}
-	p.Stocks, p.Options = normalize(p.Stocks), normalize(p.Options)
-	raw, err := json.Marshal(struct {
-		Account   rpc.AccountResult
-		Positions rpc.PositionsResult
-	}{a, p})
-	if err != nil {
-		return ""
-	}
-	return fmt.Sprintf("%x", sha256.Sum256(raw))
-}
 
 func portfolioPlanHold(out *rpc.PortfolioPlanResult, code, reason string) {
 	out.State, out.Reason, out.Next = "held", reason, nil
@@ -86,25 +43,6 @@ func (s *Server) portfolioPlanningPolicyFingerprint(now time.Time) string {
 		AsOf                       time.Time
 		Carried                    bool
 	}{mgr.policy.FingerprintKey(), rules.FingerprintKey(), ps.Fingerprint.Key, [6]string{string(mgr.status), mgr.review, rs.Status, rs.Review, ps.Status, ps.Review}, stage.Bucket, stage.AsOf, carried})
-	if err != nil {
-		return ""
-	}
-	return fmt.Sprintf("%x", sha256.Sum256(raw))
-}
-
-// Served automatic/queue state can change without changing the proposal's
-// immutable row revision. Include it in the plan's final concurrency fence.
-func portfolioPlanProposalFingerprint(snap rpc.TradeProposalSnapshot) string {
-	snap.Proposals = slices.Clone(snap.Proposals)
-	for i := range snap.Proposals {
-		snap.Proposals[i].Readiness = nil
-		snap.Proposals[i].IndexLoss = nil
-	}
-	raw, err := json.Marshal(struct {
-		Rows     []rpc.TradeProposal
-		Blockers []rpc.TradingBlocker
-		Loaded   bool
-	}{snap.Proposals, snap.Blockers, snap.LoadedFromState})
 	if err != nil {
 		return ""
 	}
@@ -175,10 +113,10 @@ func (s *Server) handlePortfolioPlan(ctx context.Context, req *rpc.Request) (*rp
 	}
 	snap := s.engines.tradeProposals.snapshotForRead(false, false)
 	planningPolicy := s.portfolioPlanningPolicyFingerprint(now)
-	proposalFingerprint := portfolioPlanProposalFingerprint(snap)
+	proposalFingerprint := proposallog.PlanRowsFingerprint(snap)
 	_, protectionStatus := s.policies.protectionPolicies.Active()
 	out.ProposalRevision, out.ProposalAsOf = snap.Revision, snap.AsOf
-	if !proposallog.ProposalsUnderPolicy(snap, protectionStatus) || !portfolioProposalEvidenceCurrent(snap, acct, pos, now, s.cfg.AutoTrade.WithDefaults().ProposalCadenceDuration(), planningPolicy) {
+	if !proposallog.ProposalsUnderPolicy(snap, protectionStatus) || !proposallog.PlanEvidenceCurrent(snap, acct, pos, now, s.cfg.AutoTrade.WithDefaults().ProposalCadenceDuration(), planningPolicy) {
 		portfolioPlanHold(out, "portfolio_reductions_unavailable", "The reduction review must match this complete portfolio and broker session before a next action can be selected.")
 		return out, nil
 	}
@@ -241,21 +179,13 @@ func (s *Server) portfolioPlanChanged(ctx context.Context, out *rpc.PortfolioPla
 	_, protectionStatusAfter := s.policies.protectionPolicies.Active()
 	stageAfter, carriedAfter := s.rulebookRegimeStage(rulebookAfter, s.orderNow())
 	snapAfter := s.engines.tradeProposals.snapshotForRead(false, false)
-	if in.proposalFingerprint == "" || portfolioPlanProposalFingerprint(snapAfter) != in.proposalFingerprint || s.portfolioPlanningPolicyFingerprint(s.orderNow()) != in.planningPolicy || !portfolioProposalEvidenceCurrent(snapAfter, in.acct, in.pos, s.orderNow(), s.cfg.AutoTrade.WithDefaults().ProposalCadenceDuration(), in.planningPolicy) {
+	if in.proposalFingerprint == "" || proposallog.PlanRowsFingerprint(snapAfter) != in.proposalFingerprint || s.portfolioPlanningPolicyFingerprint(s.orderNow()) != in.planningPolicy || !proposallog.PlanEvidenceCurrent(snapAfter, in.acct, in.pos, s.orderNow(), s.cfg.AutoTrade.WithDefaults().ProposalCadenceDuration(), in.planningPolicy) {
 		return "portfolio_proposals_changed", "The reduction or existing-instruction evidence changed or expired during planning; calculate again."
 	}
 	if ctx.Err() != nil || watchErr != nil || watchAfter.Revision != in.watchRevision || after.policy == nil || after.status != rpc.RiskPolicyStatusActive || after.review == rpc.PolicyReviewUnreviewed || after.policy.FingerprintKey() != out.PolicyFingerprint || !s.orderNow().Before(in.mandate.ValidUntil) || !s.orderPreviewBrokerAuthorityCurrent(in.broker) || in.broker.connector.PortfolioProjectionGeneration() != in.projectionGeneration || in.accountFingerprint == "" || stockAddAccountFingerprint(in.broker) != in.accountFingerprint || s.currentProtectionOrderSnapshotBinding().generation != in.ordersGeneration || snapAfter.Revision != in.snap.Revision || snapAfter.PlanningEvidence != in.snap.PlanningEvidence || stageAfter.Bucket != out.Regime || !stageAfter.AsOf.Equal(out.RegimeAsOf) || carriedAfter || rulebookAfter.FingerprintKey() != in.rulebookFingerprint || rulebookStatusAfter.Status != in.rulebookStatus.Status || rulebookStatusAfter.Review != in.rulebookStatus.Review || protectionStatusAfter.Fingerprint != in.protectionStatus.Fingerprint || protectionStatusAfter.Status != in.protectionStatus.Status || protectionStatusAfter.Review != in.protectionStatus.Review {
 		return "portfolio_evidence_changed", "Portfolio, orders, policy, watchlist or regime changed during planning; calculate again."
 	}
 	return "", ""
-}
-
-func portfolioProposalEvidenceCurrent(snap rpc.TradeProposalSnapshot, acct *rpc.AccountResult, pos *rpc.PositionsResult, now time.Time, cadence time.Duration, policy string) bool {
-	a := snap.PlanningAuthority
-	if policy == "" || snap.PlanningPolicyFingerprint != policy {
-		return false
-	}
-	return acct != nil && pos != nil && stateio.AccountDataCurrent(pos.Authority) && stateio.AccountDataCurrent(a) && a.PortfolioComplete && !a.BrokerReadSession.DaemonStartedAt.IsZero() && a.BrokerReadSession.ConnectorGeneration > 0 && a.BrokerReadSession.SocketEpoch > 0 && a.Scope == pos.Authority.Scope && a.BrokerReadSession == pos.Authority.BrokerReadSession && snap.AccountID == a.Scope.AccountID && snap.AccountMode == a.Scope.AccountMode && !snap.LoadedFromState && len(snap.Blockers) == 0 && cadence > 0 && !snap.AsOf.IsZero() && !snap.AsOf.After(now) && now.Sub(snap.AsOf) <= cadence && snap.PlanningEvidence != "" && snap.PlanningEvidence == portfolioPlanBookFingerprint(acct, pos)
 }
 
 func portfolioTargetEvidence(policy *risk.PortfolioPlanPolicy, acct *rpc.AccountResult, pos *rpc.PositionsResult, watch *rpc.Watchlist, now time.Time) ([]risk.PortfolioTargetEvidence, []rpc.ContractParams) {

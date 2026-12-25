@@ -200,7 +200,6 @@ leveling 6
 [misplaced]
 add_market.go 413
 cash_policy_device.go 212
-edge_protection_context.go 171
 fill_quotes.go 697
 index_hedge_order.go 345
 opportunity_engine.go 409
@@ -215,7 +214,7 @@ order_uncovered_short.go 156
 order_write_helpers.go 218
 owner_exit_plan.go 293
 platform_settings.go 264
-portfolio_plan.go 220
+portfolio_plan.go 158
 proposal_automatic.go 369
 proposal_automatic_submit.go 229
 proposal_queue.go 557
@@ -313,7 +312,7 @@ SymbolStateV3 in earnings/cache.go 1
 UpgradeRequiredError in corestore/types.go 1
 
 [total]
-lines that need nothing of Server 27331
+lines that need nothing of Server 27098
 methods of Server and functions that take it 1709
 
 [lock]
@@ -502,7 +501,6 @@ currencyLevelingRatesCache.mu -> corestore.Store.healthMu 1
 earnings.Cache.mu -> corestore.Store.healthMu 1
 earnings.Cache.mu -> corestore.Store.writeMu 1
 earnings.Cache.secondaryProbeMu -> earnings.Cache.mu 1
-edgeProtectionJournal.mu -> corestore.Store.healthMu 1
 engineRuntime.reconMu -> corestore.Store.healthMu 1
 engineRuntime.reconMu -> corestore.Store.writeMu 1
 engineRuntime.reconMu -> flexstatements.DailyCheck.mu 1
@@ -565,6 +563,7 @@ proposallog.Outcomes.mu -> corestore.Store.healthMu 1
 proposallog.Outcomes.mu -> corestore.Store.writeMu 1
 proposallog.Proposals.mu -> corestore.Store.healthMu 1
 proposallog.Proposals.mu -> corestore.Store.writeMu 1
+proposallog.ProtectionJournal.mu -> corestore.Store.healthMu 1
 protectionPolicyManager.fileMu -> corestore.Store.healthMu 1
 protectionPolicyManager.fileMu -> corestore.Store.writeMu 1
 protectionPolicyManager.fileMu -> protectionPolicyManager.mu 1

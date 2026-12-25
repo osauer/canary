@@ -20,7 +20,7 @@ import (
 
 const (
 	proposalStateKind    = "trade_proposals_current"
-	ProposalEventType    = "trade_proposal_event"
+	proposalEventType    = "trade_proposal_event"
 	opportunityStateKind = "opportunities_current"
 	opportunityEventType = "opportunity_event"
 )
@@ -69,7 +69,7 @@ func writeCleanAuthorityDocument(ctx context.Context, core *corestore.Store, kin
 }
 
 func loadProposalEvents(ctx context.Context, core *corestore.Store) ([]Event, error) {
-	records, err := stateio.LoadAllEvents(ctx, core, ProposalEventType)
+	records, err := stateio.LoadAllEvents(ctx, core, proposalEventType)
 	if err != nil {
 		return nil, err
 	}
@@ -79,7 +79,7 @@ func loadProposalEvents(ctx context.Context, core *corestore.Store) ([]Event, er
 		if err := json.Unmarshal(record.PayloadJSON, &ev); err != nil {
 			return nil, fmt.Errorf("decode proposal event: %w", err)
 		}
-		if !EventValid(ev) || !ev.At.Equal(record.OccurredAt) {
+		if !eventValid(ev) || !ev.At.Equal(record.OccurredAt) {
 			return nil, errors.New("proposal event row is malformed")
 		}
 		out = append(out, ev)
@@ -174,7 +174,7 @@ func InitializeEmpty(ctx context.Context, core *corestore.Store, now time.Time) 
 	if err := validateCleanOpportunityDocument(opportunityDoc, opportunityExists); err != nil {
 		return err
 	}
-	if events, err := stateio.LoadAllEvents(ctx, core, ProposalEventType); err != nil {
+	if events, err := stateio.LoadAllEvents(ctx, core, proposalEventType); err != nil {
 		return fmt.Errorf("inspect clean proposal events: %w", err)
 	} else if len(events) != 0 {
 		return fmt.Errorf("clean proposal authority already has %d events", len(events))
@@ -470,7 +470,7 @@ func (s *Proposals) eventInputs(ctx context.Context, events []Event) ([]corestor
 		if ev.Version == 0 {
 			ev.Version = eventVersion
 		}
-		if !EventValid(ev) {
+		if !eventValid(ev) {
 			return nil, nil, errors.New("proposal event is malformed")
 		}
 		if !operationalEvent(ev.Type) {
@@ -484,7 +484,7 @@ func (s *Proposals) eventInputs(ctx context.Context, events []Event) ([]corestor
 		if err != nil {
 			return nil, nil, err
 		}
-		inputs = append(inputs, corestore.EventInput{ScopeKey: stateio.DaemonStateScope, EventKey: key, Type: ProposalEventType, Action: stateio.CoreEventActionRecord, Origin: stateio.CoreEventOriginDaemon, OccurredAt: ev.At, PayloadJSON: raw})
+		inputs = append(inputs, corestore.EventInput{ScopeKey: stateio.DaemonStateScope, EventKey: key, Type: proposalEventType, Action: stateio.CoreEventActionRecord, Origin: stateio.CoreEventOriginDaemon, OccurredAt: ev.At, PayloadJSON: raw})
 		normalized = append(normalized, ev)
 	}
 	return inputs, normalized, nil
