@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
@@ -30,34 +31,41 @@ func (s *Server) platformCashSweepSettings(data settingsdoc.Data) rpc.PlatformCa
 	return rpc.PlatformCashSweepSettings{CurrencyPriority: settingsString(value, rpc.SettingsAccessWrite, source, "ordering only; reserve policy, cash readiness and execution authority are unchanged")}
 }
 
-func (s *Server) cashPreferencesLocked() rpc.CashSweepPreferences {
-	policy, _ := s.policies.protectionPolicies.Active()
-	value, source := cashplan.EffectivePriority(s.policies.platformSettings.data.CashSweep.CurrencyPriority, policy.Cash.Sweep)
-	var configured *string
-	if s.policies.platformSettings.data.CashSweep.CurrencyPriority != nil {
-		value := *s.policies.platformSettings.data.CashSweep.CurrencyPriority
-		configured = &value
-	}
-	return rpc.CashSweepPreferences{Revision: s.policies.platformSettings.revision, CurrencyPriority: configured,
-		EffectivePriority: value, Source: source, Writable: s.policies.platformSettings.core != nil && s.policies.platformSettings.core.Health().Ready, AsOf: s.orderNow()}
-}
-
 func (s *Server) handleCashSweepPreferencesContext(ctx context.Context) (*rpc.CashSweepPreferences, error) {
 	if s.policies.platformSettings == nil {
 		return nil, errBadRequest("runtime settings unavailable")
 	}
-	store := s.policies.platformSettings
-	store.mu.Lock()
-	defer store.mu.Unlock()
-	if store.core != nil && store.core.Health().Ready {
-		if out, err := s.acceptCashPriorityLocked(ctx, "", 0, false); err == nil {
-			return out, nil
+	return s.policies.platformSettings.cashPriority(ctx, s.policies.protectionPolicies, s.orderNow), nil
+}
+
+// cashPriority rereads the accepted settings and answers with their cash
+// priority. While the store cannot confirm them it answers with the last ones
+// it accepted, and says so.
+func (s *platformSettingsStore) cashPriority(ctx context.Context, protection *protectionPolicyManager, now func() time.Time) *rpc.CashSweepPreferences {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.core != nil && s.core.Health().Ready {
+		if out, err := s.acceptCashPriorityLocked(ctx, "", 0, false, protection, now); err == nil {
+			return out
 		}
 	}
-	out := s.cashPreferencesLocked()
+	out := s.cashPriorityLocked(protection, now)
 	out.Writable = false
 	out.Reason = "Durable settings unavailable; previous accepted priority shown"
-	return &out, nil
+	return &out
+}
+
+// cashPriorityLocked is the priority the store holds and the one that applies
+// beside the protection policy in force. The caller holds the lock.
+func (s *platformSettingsStore) cashPriorityLocked(protection *protectionPolicyManager, now func() time.Time) rpc.CashSweepPreferences {
+	policy, _ := protection.Active()
+	value, source := cashplan.EffectivePriority(s.data.CashSweep.CurrencyPriority, policy.Cash.Sweep)
+	var configured *string
+	if s.data.CashSweep.CurrencyPriority != nil {
+		configured = new(*s.data.CashSweep.CurrencyPriority)
+	}
+	return rpc.CashSweepPreferences{Revision: s.revision, CurrencyPriority: configured,
+		EffectivePriority: value, Source: source, Writable: s.core != nil && s.core.Health().Ready, AsOf: now()}
 }
 
 type cashPriorityReceipt struct {
@@ -88,21 +96,27 @@ func (s *Server) handleCashSweepPrioritySet(ctx context.Context, req *rpc.Reques
 		return nil, errBadRequest(err.Error())
 	}
 	in := rpc.SetCashSweepPriorityRequest{CurrencyPriority: priority, ExpectedRevision: *wire.ExpectedRevision, RequestID: wire.RequestID}
+	if s.policies.platformSettings == nil {
+		return nil, errBadRequest("runtime settings unavailable")
+	}
+	return s.policies.platformSettings.setCashPriority(ctx, in, s.policies.protectionPolicies, s.orderNow)
+}
+
+// setCashPriority saves the cash priority with its receipt in one
+// transaction, at the revision the request names. A request id already saved
+// answers with its receipt and writes nothing.
+func (s *platformSettingsStore) setCashPriority(ctx context.Context, in rpc.SetCashSweepPriorityRequest, protection *protectionPolicyManager, now func() time.Time) (*rpc.CashSweepPreferences, error) {
 	rawRequest, _ := json.Marshal(in)
 	digest := sha256.Sum256(rawRequest)
 	requestDigest := hex.EncodeToString(digest[:])
 	idHash := sha256.Sum256([]byte(in.RequestID))
 	eventKey := "cash-sweep-priority:" + hex.EncodeToString(idHash[:])
-	store := s.policies.platformSettings
-	if store == nil {
-		return nil, errBadRequest("runtime settings unavailable")
-	}
-	store.mu.Lock()
-	defer store.mu.Unlock()
-	if store.core == nil || !store.core.Health().Ready {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.core == nil || !s.core.Health().Ready {
 		return nil, fmt.Errorf("cash priority durability unavailable")
 	}
-	event, found, err := store.core.GetEvent(ctx, stateio.DaemonStateScope, eventKey)
+	event, found, err := s.core.GetEvent(ctx, stateio.DaemonStateScope, eventKey)
 	if err != nil {
 		return nil, fmt.Errorf("cash priority receipt unavailable")
 	}
@@ -119,32 +133,32 @@ func (s *Server) handleCashSweepPrioritySet(ctx context.Context, req *rpc.Reques
 		if receipt.RequestDigest != requestDigest {
 			return nil, errBadRequest("request id already names different cash priority terms")
 		}
-		return s.acceptCashPriorityLocked(ctx, in.RequestID, receipt.SavedRevision, true)
+		return s.acceptCashPriorityLocked(ctx, in.RequestID, receipt.SavedRevision, true, protection, now)
 	}
-	if in.ExpectedRevision != store.revision {
+	if in.ExpectedRevision != s.revision {
 		return nil, &rpc.Error{Code: rpc.CodeSettingsConflict, Message: "Cash priority changed; refresh settings before saving"}
 	}
-	next := store.data
+	next := s.data
 	next.Version = settingsdoc.Version
-	next.CashSweep.CurrencyPriority = priority
-	before, _ := json.Marshal(store.data.CashSweep.CurrencyPriority)
-	after, _ := json.Marshal(priority)
+	next.CashSweep.CurrencyPriority = in.CurrencyPriority
+	before, _ := json.Marshal(s.data.CashSweep.CurrencyPriority)
+	after, _ := json.Marshal(in.CurrencyPriority)
 	changed := !bytes.Equal(before, after)
-	revision := store.revision
+	revision := s.revision
 	if changed {
 		revision++
 	}
-	rawReceipt, _ := json.Marshal(cashPriorityReceipt{Version: 1, Request: in, RequestDigest: requestDigest, Before: store.data.CashSweep.CurrencyPriority, SavedRevision: revision})
-	input := corestore.EventInput{ScopeKey: stateio.DaemonStateScope, EventKey: eventKey, Type: cashPriorityReceiptType, Action: coreEventActionUpdate, Origin: rpc.OrderOriginAgent, OccurredAt: s.orderNow().UTC(), PayloadJSON: rawReceipt}
-	cas := corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: stateKindPlatformSettings, ExpectedRevision: store.revision}
+	rawReceipt, _ := json.Marshal(cashPriorityReceipt{Version: 1, Request: in, RequestDigest: requestDigest, Before: s.data.CashSweep.CurrencyPriority, SavedRevision: revision})
+	input := corestore.EventInput{ScopeKey: stateio.DaemonStateScope, EventKey: eventKey, Type: cashPriorityReceiptType, Action: coreEventActionUpdate, Origin: rpc.OrderOriginAgent, OccurredAt: now().UTC(), PayloadJSON: rawReceipt}
+	cas := corestore.StateDocumentCAS{ScopeKey: stateio.DaemonStateScope, Kind: stateKindPlatformSettings, ExpectedRevision: s.revision}
 	if changed {
 		cas.JSON, err = json.Marshal(next)
 		if err != nil {
 			return nil, err
 		}
-		_, _, err = store.core.CompareAndSwapStateDocumentWithEvents(ctx, cas, []corestore.EventInput{input})
+		_, _, err = s.core.CompareAndSwapStateDocumentWithEvents(ctx, cas, []corestore.EventInput{input})
 	} else {
-		_, err = store.core.AppendEventsAtStateRevision(ctx, cas, []corestore.EventInput{input})
+		_, err = s.core.AppendEventsAtStateRevision(ctx, cas, []corestore.EventInput{input})
 	}
 	if errors.Is(err, corestore.ErrRevisionConflict) {
 		return nil, &rpc.Error{Code: rpc.CodeSettingsConflict, Message: "Cash priority changed; refresh settings before saving"}
@@ -152,25 +166,24 @@ func (s *Server) handleCashSweepPrioritySet(ctx context.Context, req *rpc.Reques
 	if err != nil {
 		return nil, fmt.Errorf("cash priority save unconfirmed")
 	}
-	return s.acceptCashPriorityLocked(ctx, in.RequestID, revision, false)
+	return s.acceptCashPriorityLocked(ctx, in.RequestID, revision, false, protection, now)
 }
 
 // The settings mutex is held by the caller. The authority write lock keeps a
 // different writer's watermark failure from racing publication of this view.
-func (s *Server) acceptCashPriorityLocked(ctx context.Context, requestID string, savedRevision int64, replay bool) (*rpc.CashSweepPreferences, error) {
-	store := s.policies.platformSettings
+func (s *platformSettingsStore) acceptCashPriorityLocked(ctx context.Context, requestID string, savedRevision int64, replay bool, protection *protectionPolicyManager, now func() time.Time) (*rpc.CashSweepPreferences, error) {
 	var out rpc.CashSweepPreferences
-	err := store.core.WithAcceptedStateDocument(ctx, stateio.DaemonStateScope, stateKindPlatformSettings, func(doc corestore.StateDocument, found bool) error {
+	err := s.core.WithAcceptedStateDocument(ctx, stateio.DaemonStateScope, stateKindPlatformSettings, func(doc corestore.StateDocument, found bool) error {
 		if found {
 			data, err := settingsdoc.Decode(doc.JSON)
 			if err != nil {
 				return err
 			}
-			store.data, store.revision = data, doc.Revision
-		} else if store.revision != 0 {
+			s.data, s.revision = data, doc.Revision
+		} else if s.revision != 0 {
 			return fmt.Errorf("runtime settings disappeared")
 		}
-		out = s.cashPreferencesLocked()
+		out = s.cashPriorityLocked(protection, now)
 		out.RequestID, out.SavedRevision, out.Replay = requestID, savedRevision, replay
 		return nil
 	})
