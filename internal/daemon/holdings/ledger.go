@@ -12,6 +12,7 @@ import (
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
@@ -34,11 +35,11 @@ func RepairLedgerWith(ctx context.Context, ledger map[string]broker.CurrencyLedg
 	if len(ledger) == 0 {
 		return nil
 	}
-	baseCcy = normCcy(baseCcy)
+	baseCcy = wording.Code(baseCcy)
 	out := make(map[string]broker.CurrencyLedger, len(ledger))
 	needsRepair := make([]string, 0)
 	for ccy, row := range ledger {
-		ccy = normCcy(ccy)
+		ccy = wording.Code(ccy)
 		if ccy == "" {
 			continue
 		}
@@ -84,8 +85,8 @@ func BasePerCurrency(ctx context.Context, c *ibkrlib.Connector, baseCcy, ccy str
 	if c == nil {
 		return 0, false
 	}
-	baseCcy = normCcy(baseCcy)
-	ccy = normCcy(ccy)
+	baseCcy = wording.Code(baseCcy)
+	ccy = wording.Code(ccy)
 	if baseCcy == "" || ccy == "" {
 		return 0, false
 	}
@@ -116,12 +117,12 @@ func MergeLedgers(primary, fallback map[string]broker.CurrencyLedger) map[string
 	}
 	out := make(map[string]broker.CurrencyLedger, len(primary)+len(fallback))
 	for ccy, row := range primary {
-		if ccy = normCcy(ccy); ccy != "" {
+		if ccy = wording.Code(ccy); ccy != "" {
 			out[ccy] = row
 		}
 	}
 	for ccy, row := range fallback {
-		ccy = normCcy(ccy)
+		ccy = wording.Code(ccy)
 		if ccy == "" {
 			continue
 		}
@@ -134,11 +135,11 @@ func MergeLedgers(primary, fallback map[string]broker.CurrencyLedger) map[string
 
 // MissingRates lists the currencies held positions trade in that have no rate.
 func MissingRates(stocks, options []rpc.PositionView, ledger map[string]broker.CurrencyLedger, baseCcy string) []string {
-	baseCcy = normCcy(baseCcy)
+	baseCcy = wording.Code(baseCcy)
 	missing := map[string]struct{}{}
 	check := func(rows []rpc.PositionView) {
 		for _, row := range rows {
-			ccy := normCcy(row.Currency)
+			ccy := wording.Code(row.Currency)
 			if ccy == "" || ccy == baseCcy {
 				continue
 			}

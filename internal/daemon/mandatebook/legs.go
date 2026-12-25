@@ -17,6 +17,7 @@ import (
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 )
 
 // Epsilon is the rounding slack of a comparison between two measured figures.
@@ -119,7 +120,7 @@ func MergedLegs(legs []mandate.Leg) []mandate.Leg {
 func Legs(pos *rpc.PositionsResult, base string, now time.Time) (legs []mandate.Leg, notModelled []string, fxNow map[string]float64, reasons []string) {
 	fxNow = map[string]float64{}
 	noteFX := func(row rpc.PositionView) {
-		ccy := normCcy(row.Currency)
+		ccy := wording.Code(row.Currency)
 		if ccy == "" || ccy == base {
 			return
 		}
@@ -149,7 +150,7 @@ func Legs(pos *rpc.PositionsResult, base string, now time.Time) (legs []mandate.
 			}
 			noteFX(row)
 			legs = append(legs, mandate.Leg{ID: legID(row), Symbol: bookdelta.FutureSymbol(row), Underlying: mandate.MicroSP500Future, Kind: mandate.KindStock,
-				Quantity: row.Quantity, Multiplier: float64(row.Multiplier), Currency: normCcy(row.Currency), Spot: row.Mark})
+				Quantity: row.Quantity, Multiplier: float64(row.Multiplier), Currency: wording.Code(row.Currency), Spot: row.Mark})
 			continue
 		}
 		if !rpc.PositionQuotesAsStock(row) {
@@ -160,8 +161,8 @@ func Legs(pos *rpc.PositionsResult, base string, now time.Time) (legs []mandate.
 			reasons = append(reasons, fmt.Sprintf("%s has a stale quote (%s)", row.Symbol, nonEmptyString(row.StaleReason, "no reason given")))
 		}
 		noteFX(row)
-		legs = append(legs, mandate.Leg{ID: legID(row), Symbol: normSym(row.Symbol), Underlying: normSym(row.Symbol), Kind: mandate.KindStock,
-			Quantity: row.Quantity, Multiplier: 1, Currency: normCcy(row.Currency), Spot: row.Mark})
+		legs = append(legs, mandate.Leg{ID: legID(row), Symbol: wording.Code(row.Symbol), Underlying: wording.Code(row.Symbol), Kind: mandate.KindStock,
+			Quantity: row.Quantity, Multiplier: 1, Currency: wording.Code(row.Currency), Spot: row.Mark})
 	}
 	for _, row := range pos.Options {
 		if row.Stale {
@@ -174,9 +175,9 @@ func Legs(pos *rpc.PositionsResult, base string, now time.Time) (legs []mandate.
 		} else if row.PrevClose != nil && *row.PrevClose > 0 {
 			spot = *row.PrevClose
 		}
-		leg := mandate.Leg{ID: legID(row), Symbol: fmt.Sprintf("%s %s %g %s", normSym(row.Symbol), row.Expiry, row.Strike, strings.ToUpper(row.Right)),
-			Underlying: normSym(row.Symbol), Kind: mandate.KindOption, Quantity: row.Quantity, Multiplier: float64(bookdelta.OptionMultiplier(row)),
-			Currency: normCcy(row.Currency), Spot: spot, Right: strings.ToUpper(strings.TrimSpace(row.Right)), Strike: row.Strike,
+		leg := mandate.Leg{ID: legID(row), Symbol: fmt.Sprintf("%s %s %g %s", wording.Code(row.Symbol), row.Expiry, row.Strike, strings.ToUpper(row.Right)),
+			Underlying: wording.Code(row.Symbol), Kind: mandate.KindOption, Quantity: row.Quantity, Multiplier: float64(bookdelta.OptionMultiplier(row)),
+			Currency: wording.Code(row.Currency), Spot: spot, Right: strings.ToUpper(strings.TrimSpace(row.Right)), Strike: row.Strike,
 			TimeToExpiryYears: YearsToExpiry(row.Expiry, now), IV: row.IV}
 		optionLoss(&leg, row, base)
 		fallbackIV(&leg, row)
@@ -215,7 +216,7 @@ func LegID(row rpc.PositionView) string {
 	if row.ConID > 0 {
 		return fmt.Sprintf("con:%d", row.ConID)
 	}
-	return "sym:" + normSym(row.Symbol) + ":" + normCcy(row.Currency) + ":" + row.Expiry + ":" + row.Right + ":" + fmt.Sprint(row.Strike)
+	return "sym:" + wording.Code(row.Symbol) + ":" + wording.Code(row.Currency) + ":" + row.Expiry + ":" + row.Right + ":" + fmt.Sprint(row.Strike)
 }
 
 // YearsToExpiry measures to the close of the expiry day in New York;

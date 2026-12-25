@@ -32,3 +32,11 @@ func TestWordsFollowTheirCount(t *testing.T) {
 		t.Error("a failed read is not told in its own words")
 	}
 }
+
+func TestACodeIsComparedInOneForm(t *testing.T) {
+	for _, raw := range []string{"eur", " EUR ", "Eur\n"} {
+		if got := Code(raw); got != "EUR" {
+			t.Errorf("Code(%q) = %q", raw, got)
+		}
+	}
+}

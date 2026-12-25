@@ -16,6 +16,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
@@ -704,7 +705,7 @@ func snapshotUnderlyingForGamma(ctx context.Context, c *ibkrlib.Connector, sym s
 	if c == nil {
 		return 0, "", ibkrlib.ErrIBKRUnavailable
 	}
-	sym = normSym(sym)
+	sym = wording.Code(sym)
 	var quote ibkrlib.MarketData
 	pollErr = ibkrpoll.MarketData(ctx, c, sym, time.Now().Add(timeout), func(d *ibkrlib.MarketData) bool {
 		quote = *d
@@ -885,8 +886,4 @@ func gammaOIForLegResult(
 		return 0, false, false, false, time.Time{}
 	}
 	return rec.OpenInterest, true, false, true, rec.ObservedAt
-}
-
-func normSym(s string) string {
-	return strings.ToUpper(strings.TrimSpace(s))
 }

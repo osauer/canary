@@ -12,6 +12,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 )
 
 // Settlement carries a legacy estimate from journal fills. The live
@@ -52,7 +53,7 @@ func SettlementFrom(views []rpc.OrderView, eventsByKey orderbook.OrderEventRows,
 		if !viewInScope(view, scope) {
 			continue
 		}
-		ccy := normCcy(view.Currency)
+		ccy := wording.Code(view.Currency)
 		secType := strings.ToUpper(strings.TrimSpace(view.SecType))
 		filled, cost := 0.0, 0.0
 		for ev := range eventsByKey.Of(orderbook.OrderViewKey(view)) {

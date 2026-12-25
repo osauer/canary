@@ -14,6 +14,7 @@ import (
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 )
 
 // The loss measure's inputs: every bought option counts at today's value, what
@@ -111,7 +112,7 @@ func netSpreadLosses(legs []mandate.Leg, rows []rpc.PositionView, base string) {
 			in.Expiry = expiry
 		}
 		inputs[i] = in
-		byName[normSym(row.Symbol)] = append(byName[normSym(row.Symbol)], i)
+		byName[wording.Code(row.Symbol)] = append(byName[wording.Code(row.Symbol)], i)
 	}
 	for _, idx := range byName {
 		if len(idx) < 2 {

@@ -14,6 +14,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
@@ -219,7 +220,7 @@ func quotedLine(ctx context.Context, dir *bondline.Directory, b *rpc.PositionBon
 func priorSessionDay(instrument, currency string, now time.Time) (time.Time, string) {
 	zone := bondline.ConventionOf(instrument).TimeZone
 	if zone == "" {
-		zone = currencyZone[normCcy(currency)]
+		zone = currencyZone[wording.Code(currency)]
 	}
 	loc := time.UTC
 	if zone != "" {

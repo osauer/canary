@@ -15,6 +15,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
@@ -48,7 +49,7 @@ func germanCandidate(ctx context.Context, src GermanBillSource, lines []ibkrlib.
 		if sibling.ConID != line.ConID {
 			return fail("the ISIN query returned conflicting broker contracts")
 		}
-		if !sibling.Complete || sibling.SecType != ibkrlib.SecTypeBill || normCcy(sibling.Currency) != "EUR" || sibling.Coupon != 0 {
+		if !sibling.Complete || sibling.SecType != ibkrlib.SecTypeBill || wording.Code(sibling.Currency) != "EUR" || sibling.Coupon != 0 {
 			return fail("the exact query did not resolve a complete zero-coupon EUR BILL")
 		}
 		for _, raw := range []string{sibling.CUSIPField, sibling.SecIDs[ibkrlib.BondIdentifierISIN], sibling.SecIDs[ibkrlib.BondIdentifierCUSIP]} {

@@ -15,6 +15,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
@@ -73,7 +74,7 @@ func InstrumentOf(line ibkrlib.BondContractDetails) string {
 func Pick(lines []ibkrlib.BondContractDetails, ccy string, conID int) (ibkrlib.BondContractDetails, int, error) {
 	seen := map[int]ibkrlib.BondContractDetails{}
 	for _, line := range lines {
-		if line.ConID <= 0 || (conID > 0 && line.ConID != conID) || normCcy(line.Currency) != normCcy(ccy) ||
+		if line.ConID <= 0 || (conID > 0 && line.ConID != conID) || wording.Code(line.Currency) != wording.Code(ccy) ||
 			(line.SecType != "" && !ibkrlib.IsBillOrBond(line.SecType)) {
 			continue
 		}
@@ -83,13 +84,13 @@ func Pick(lines []ibkrlib.BondContractDetails, ccy string, conID int) (ibkrlib.B
 	}
 	switch len(seen) {
 	case 0:
-		return ibkrlib.BondContractDetails{}, 0, fmt.Errorf("no BILL or BOND line in %s", normCcy(ccy))
+		return ibkrlib.BondContractDetails{}, 0, fmt.Errorf("no BILL or BOND line in %s", wording.Code(ccy))
 	case 1:
 		for _, line := range seen {
 			return line, 1, nil
 		}
 	}
-	return ibkrlib.BondContractDetails{}, len(seen), fmt.Errorf("%d BILL or BOND lines in %s; the identifier is ambiguous", len(seen), normCcy(ccy))
+	return ibkrlib.BondContractDetails{}, len(seen), fmt.Errorf("%d BILL or BOND lines in %s; the identifier is ambiguous", len(seen), wording.Code(ccy))
 }
 
 // LookupReason words a lookup failure. A contract search that found no
@@ -132,7 +133,7 @@ func IdentifierFor(identifier, currency string) (idType, id, ccy string, err err
 	default:
 		return "", "", "", fmt.Errorf("identifier %q is neither an ISIN (12 characters) nor a CUSIP (9) with a valid check digit", identifier)
 	}
-	if ccy = normCcy(currency); ccy != "" {
+	if ccy = wording.Code(currency); ccy != "" {
 		if len(ccy) != 3 {
 			return "", "", "", fmt.Errorf("currency %q is not a three-letter code", currency)
 		}

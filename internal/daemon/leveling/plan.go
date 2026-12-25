@@ -102,7 +102,7 @@ type planner struct {
 // PlanFor plans every ledger currency. It generates no
 // proposals; rows carry the pair, not yet its contract id.
 func PlanFor(bucket *policyfiles.CurrencyLeveling, in Input) Plan {
-	base := normCcy(in.BaseCurrency)
+	base := wording.Code(in.BaseCurrency)
 	plan := Plan{Status: rpc.TradeProposalCurrencyLevelingStatus{
 		BaseCurrency: base, BalanceSource: rpc.CurrencyLevelingBalanceTradeDate, NeedsYourNumber: bucket.MissingNumbers(),
 		Reason: in.LedgerReason, RatesSource: rpc.CurrencyLevelingRatesBrokerStatements, RatesThrough: in.RatesThrough, RatesReason: in.RatesReason,
@@ -582,12 +582,12 @@ func WorkingFrom(orders []ibkrlib.OrderLifecycleEvent, scope stateio.BrokerScope
 		if account := strings.TrimSpace(o.Account); account != "" && !strings.EqualFold(account, strings.TrimSpace(scope.Account)) {
 			continue
 		}
-		for _, ccy := range []string{normCcy(o.Symbol), normCcy(o.Currency)} {
+		for _, ccy := range []string{wording.Code(o.Symbol), wording.Code(o.Currency)} {
 			if ccy != "" {
 				out[ccy] = true
 			}
 		}
-		if sym, quote, ok := strings.Cut(normCcy(o.LocalSymbol), "."); ok {
+		if sym, quote, ok := strings.Cut(wording.Code(o.LocalSymbol), "."); ok {
 			out[sym], out[quote] = true, true
 		}
 	}

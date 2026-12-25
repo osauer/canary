@@ -30,10 +30,6 @@ type RowPolicy struct {
 	ExitHeld    bool
 }
 
-func normSym(s string) string {
-	return strings.ToUpper(strings.TrimSpace(s))
-}
-
 // FirmTickQuality builds a Quality for a value that came directly from
 // a gateway tick. FreshnessClass tracks live vs frozen based on the
 // data-type the gateway labelled the subscription with; Confidence is

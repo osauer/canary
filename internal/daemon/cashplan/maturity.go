@@ -13,6 +13,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
@@ -30,7 +31,7 @@ func HeldMaturity(src BillSource, lines []ibkrlib.BondContractDetails, line ibkr
 	source, at := rpc.CashSweepMaturitySourceBroker, time.Time{}
 	var candidate BillCandidate
 	if !hasDate {
-		if src == nil || bondline.InstrumentOf(line) != policyfiles.SweepUSTBill || line.SecType != ibkrlib.SecTypeBill || normCcy(line.Currency) != "USD" {
+		if src == nil || bondline.InstrumentOf(line) != policyfiles.SweepUSTBill || line.SecType != ibkrlib.SecTypeBill || wording.Code(line.Currency) != "USD" {
 			return "", "", at, fmt.Errorf("the held bill has no broker maturity or supported public source")
 		}
 		bills, fetchedAt, reason := src.USBills(now)
@@ -64,7 +65,7 @@ func HeldMaturity(src BillSource, lines []ibkrlib.BondContractDetails, line ibkr
 		if !identifierChannelsAgree(sibling) {
 			return "", "", at, fmt.Errorf("the held contract's broker identifier channels contradict each other")
 		}
-		if normCcy(sibling.Currency) != normCcy(line.Currency) || !strings.EqualFold(sibling.SecType, line.SecType) || sibling.CUSIP() != line.CUSIP() || sibling.ISIN() != line.ISIN() || sibling.Coupon != line.Coupon {
+		if wording.Code(sibling.Currency) != wording.Code(line.Currency) || !strings.EqualFold(sibling.SecType, line.SecType) || sibling.CUSIP() != line.CUSIP() || sibling.ISIN() != line.ISIN() || sibling.Coupon != line.Coupon {
 			return "", "", at, fmt.Errorf("the held contract's identity frames contradict each other")
 		}
 		if !hasDate {

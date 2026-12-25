@@ -14,6 +14,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
@@ -42,7 +43,7 @@ func workingAttempt(o ibkrlib.OrderLifecycleEvent, scope stateio.BrokerScope, ev
 			continue
 		}
 		if ev.At.IsZero() || ev.At.After(e.Now) || !marketcal.UTCDay(ev.At).Equal(marketcal.UTCDay(e.Now)) || ev.TIF != rpc.OrderTIFDay || o.TIF != rpc.OrderTIFDay ||
-			ev.ConID != o.ConID || ev.SecType != o.SecType || normCcy(ev.Currency) != normCcy(o.Currency) || ev.Multiplier != o.Multiplier || ev.Exchange != o.Exchange ||
+			ev.ConID != o.ConID || ev.SecType != o.SecType || wording.Code(ev.Currency) != wording.Code(o.Currency) || ev.Multiplier != o.Multiplier || ev.Exchange != o.Exchange ||
 			!orderbook.OrderAlgorithmMatches(ev.AdaptivePriority, o.AdaptivePriority, o.AlgoStrategy, o.AlgoKnown) || ev.Action != o.Action || ev.OrderType != o.OrderType || ev.Quantity != o.TotalQuantity || ev.LimitPrice != o.LimitPrice || ev.TriggerMethod != o.TriggerMethod || ev.OutsideRTH != o.OutsideRth || ev.Trail != nil || ev.StrategyGroup != nil {
 			return orderbook.OrderJournalEvent{}, false
 		}
@@ -53,7 +54,7 @@ func workingAttempt(o ibkrlib.OrderLifecycleEvent, scope stateio.BrokerScope, ev
 
 func workingFee(o ibkrlib.OrderLifecycleEvent, scope stateio.BrokerScope, evidence []SendEvidence) (float64, bool) {
 	ev, ok := workingAttempt(o, scope, evidence)
-	if !ok || ev.FeeUpper == nil || !finite(*ev.FeeUpper) || *ev.FeeUpper < 0 || *ev.FeeUpper == math.MaxFloat64 || normCcy(ev.FeeCurrency) != normCcy(o.Currency) || strings.TrimSpace(ev.FeeCurrency) == "" {
+	if !ok || ev.FeeUpper == nil || !finite(*ev.FeeUpper) || *ev.FeeUpper < 0 || *ev.FeeUpper == math.MaxFloat64 || wording.Code(ev.FeeCurrency) != wording.Code(o.Currency) || strings.TrimSpace(ev.FeeCurrency) == "" {
 		return 0, false
 	}
 	// Retain the whole fee bound after a partial fill; pruning it proportionally
@@ -200,7 +201,7 @@ func CommitmentsFrom(orders []ibkrlib.OrderLifecycleEvent, queued []QueuedBuy, s
 		if !strings.EqualFold(strings.TrimSpace(o.Action), rpc.OrderActionBuy) {
 			continue
 		}
-		ccy := normCcy(o.Currency)
+		ccy := wording.Code(o.Currency)
 		secType := strings.ToUpper(strings.TrimSpace(o.SecType))
 		fee, feeKnown := workingFee(o, scope, evidence)
 		if !feeKnown {
@@ -303,7 +304,7 @@ func PrincipalCommitted(orders []ibkrlib.OrderLifecycleEvent, queued []QueuedBuy
 			continue
 		}
 		if isBond(secType) {
-			ccy := normCcy(o.Currency)
+			ccy := wording.Code(o.Currency)
 			amount, known := workingBondCommitment(o, scope, evidence)
 			if !known || ccy == "" || !positiveFinite(committed[ccy]+amount) {
 				unknown[ccy] = "a working bond buy has no current bound for its principal and accrued interest, so committed cash is unknown"
@@ -317,7 +318,7 @@ func PrincipalCommitted(orders []ibkrlib.OrderLifecycleEvent, queued []QueuedBuy
 			remaining = o.TotalQuantity - o.Filled
 		}
 		orderType := strings.ToUpper(strings.TrimSpace(o.OrderType))
-		add(normCcy(o.Currency), secType, remaining, o.LimitPrice, o.Multiplier, orderType == "LMT" || orderType == "STP LMT")
+		add(wording.Code(o.Currency), secType, remaining, o.LimitPrice, o.Multiplier, orderType == "LMT" || orderType == "STP LMT")
 	}
 	for _, q := range queued {
 		if isBond(q.SecType) {
@@ -338,7 +339,7 @@ func AddStagedPrincipal(committed map[string]float64, unknown map[string]string,
 		if !strings.EqualFold(strings.TrimSpace(o.Action), rpc.OrderActionBuy) {
 			continue
 		}
-		ccy := normCcy(o.Currency)
+		ccy := wording.Code(o.Currency)
 		secType := "STK"
 		if o.IsOption() {
 			secType = "OPT"

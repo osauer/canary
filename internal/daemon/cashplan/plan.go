@@ -16,6 +16,7 @@ import (
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
@@ -142,7 +143,7 @@ func PlanFor(policy policyfiles.Protection, in Input, now time.Time) Plan {
 		AccountReceiptAt:   in.AccountReceiptAt, PositionsReceiptAt: in.PositionsReceiptAt,
 		PlanningSessionEpoch: in.PlanningSessionEpoch, PlanningDaemonStartedAt: in.PlanningDaemonStartedAt,
 		Mode: mode, Shadow: mode == rpc.CashSweepModeShadow, Reason: in.LedgerReason,
-		BaseCurrency: normCcy(in.BaseCurrency), TaxReviewedAt: string(bucket.TaxReviewedAt), TaxReviewed: bucket != nil && bucket.TaxReviewedAt != "",
+		BaseCurrency: wording.Code(in.BaseCurrency), TaxReviewedAt: string(bucket.TaxReviewedAt), TaxReviewed: bucket != nil && bucket.TaxReviewedAt != "",
 		NeedsYourNumber: bucket.MissingNumbers(), Currencies: []rpc.TradeProposalCashSweepCurrency{},
 	}}
 	sizing, sizingReason := sizingFor(bucket, in)
@@ -195,13 +196,13 @@ func PlanFor(policy policyfiles.Protection, in Input, now time.Time) Plan {
 func Currencies(bucket *policyfiles.CashSweep, in Input) []string {
 	set := map[string]bool{}
 	for ccy := range in.Ledger {
-		set[normCcy(ccy)] = true
+		set[wording.Code(ccy)] = true
 	}
 	for ccy := range in.Holdings {
-		set[normCcy(ccy)] = true
+		set[wording.Code(ccy)] = true
 	}
 	for ccy := range in.Unclassified {
-		set[normCcy(ccy)] = true
+		set[wording.Code(ccy)] = true
 	}
 	if bucket != nil && (in.LedgerReason != "" || bucket.ReserveDesign()) {
 		for ccy := range bucket.Currency {
@@ -285,7 +286,7 @@ func planCurrency(bucket *policyfiles.CashSweep, in Input, ccy string, now time.
 	if sizing != nil && cp.Rate > 0 {
 		// The reserve is held in the base currency first (rate 1 there); the
 		// part keep_cash already holds is not kept twice.
-		if ccy == normCcy(sizing.BaseCurrency) {
+		if ccy == wording.Code(sizing.BaseCurrency) {
 			cp.BandKeep = max(keep, sizing.ReserveBase/cp.Rate)
 			st.ReserveHeld = new(cp.BandKeep - keep)
 		} else if carry > 0 {
@@ -389,7 +390,7 @@ func sizingFor(bucket *policyfiles.CashSweep, in Input) (*rpc.CashSweepSizing, s
 	if !bucket.On() || len(bucket.MissingNumbers()) > 0 {
 		return nil, ""
 	}
-	base := normCcy(in.BaseCurrency)
+	base := wording.Code(in.BaseCurrency)
 	if base == "" {
 		return nil, "the account's base currency is unknown, so the reserve and order bounds cannot be computed; nothing is bought or sold"
 	}
@@ -437,7 +438,7 @@ func carryReserve(bucket *policyfiles.CashSweep, in Input, now time.Time, sizing
 	if sizing == nil || sizing.ReserveBase <= 0 {
 		return
 	}
-	base := normCcy(sizing.BaseCurrency)
+	base := wording.Code(sizing.BaseCurrency)
 	bp, ok := plans[base]
 	known := ok && bp.Status.Cash != nil && bp.Status.Committed != nil && bp.Rate > 0
 	shortfall := 0.0

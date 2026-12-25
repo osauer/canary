@@ -10,6 +10,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
@@ -144,14 +145,14 @@ func IdentifierInstrument(idType, id string) string {
 // has none and stays unvalued.
 func LineConvention(secType, ccy string) (Convention, bool) {
 	for _, instrument := range slices.Sorted(maps.Keys(policyfiles.SweepBillCurrency)) {
-		if policyfiles.SweepBillCurrency[instrument] != normCcy(ccy) {
+		if policyfiles.SweepBillCurrency[instrument] != wording.Code(ccy) {
 			continue
 		}
 		conv := cashSweepInstrumentConventions[instrument]
 		if ibkrlib.BillOrBondSecType(secType) == ibkrlib.SecTypeBill {
 			return conv, true
 		}
-		face := cashSweepBondFacePerUnit[normCcy(ccy)]
+		face := cashSweepBondFacePerUnit[wording.Code(ccy)]
 		conv.FacePerUnit, conv.QuantityUnit = face, rpc.BondQuantityUnitFace1
 		if face == 1000 {
 			conv.QuantityUnit = rpc.BondQuantityUnitFace1000

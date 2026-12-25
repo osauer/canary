@@ -1,8 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-// Package wording spells words and numbers the way Canary writes them in a
-// sentence.
+// Package wording spells words, numbers and codes the way Canary writes them.
 package wording
 
 import (
@@ -59,3 +58,7 @@ func ErrorText(err error) string {
 	}
 	return err.Error()
 }
+
+// Code is a ticker or a currency code as Canary writes and compares it:
+// upper case, without spaces around it.
+func Code(s string) string { return strings.ToUpper(strings.TrimSpace(s)) }

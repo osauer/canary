@@ -50,7 +50,7 @@ func classify(bucket *policyfiles.CashSweep, pos *rpc.PositionsResult) (map[stri
 		if row.Quantity == 0 {
 			continue
 		}
-		ccy := normCcy(row.Currency)
+		ccy := wording.Code(row.Currency)
 		switch strings.ToUpper(strings.TrimSpace(row.SecType)) {
 		case "BOND", "BILL":
 			b, ok := classified[row.ConID]

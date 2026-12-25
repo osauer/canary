@@ -14,6 +14,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
@@ -90,9 +91,9 @@ func bondRequestKey(r ibkrlib.BondContractRequest) string {
 	secTypes, _ := r.AskedSecTypes()
 	asked := strings.Join(secTypes, "+") + "|"
 	if r.ConID > 0 {
-		return asked + "CONID:" + strconv.Itoa(r.ConID) + "|" + normCcy(r.Currency)
+		return asked + "CONID:" + strconv.Itoa(r.ConID) + "|" + wording.Code(r.Currency)
 	}
-	return asked + strings.ToUpper(strings.TrimSpace(r.IDType)) + ":" + strings.ToUpper(strings.TrimSpace(r.ID)) + "|" + normCcy(r.Currency)
+	return asked + strings.ToUpper(strings.TrimSpace(r.IDType)) + ":" + strings.ToUpper(strings.TrimSpace(r.ID)) + "|" + wording.Code(r.Currency)
 }
 
 // Lookup returns the lines a request names, from the cache when it is fresh.

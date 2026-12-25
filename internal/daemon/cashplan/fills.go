@@ -12,6 +12,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 )
 
 var ErrFillsUnknown = errors.New("cash ledger fill evidence is unavailable")
@@ -126,7 +127,7 @@ func DropPreFillCash(acct *rpc.AccountResult, scope rpc.AccountDataScope, in *In
 		if !dropWeb && !dropSchedule {
 			return
 		}
-		ccy := normCcy(row.Currency)
+		ccy := wording.Code(row.Currency)
 		if _, ok := in.Ledger[ccy]; !ok {
 			return
 		}
@@ -149,7 +150,7 @@ func DropPreFillCash(acct *rpc.AccountResult, scope rpc.AccountDataScope, in *In
 		in.Ledger[ccy] = native
 	}
 	for _, row := range acct.CurrencyExposure {
-		if normCcy(row.Currency) != normCcy(acct.BaseCurrency) {
+		if wording.Code(row.Currency) != wording.Code(acct.BaseCurrency) {
 			apply(row)
 		}
 	}

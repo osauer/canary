@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 )
 
 // Seven source dates, each with the latest rate and minimum rate actually
@@ -125,7 +126,7 @@ func validateBorrowFeeDates(dates []BorrowFeeDate) error {
 			return bad()
 		}
 		for symbol, r := range d.Rows {
-			if symbol == "" || symbol != normSym(symbol) || math.IsNaN(r.Rate) || math.IsInf(r.Rate, 0) || math.IsNaN(r.Minimum) || math.IsInf(r.Minimum, 0) || r.Rate < 0 || r.Minimum < 0 || r.Minimum > r.Rate {
+			if symbol == "" || symbol != wording.Code(symbol) || math.IsNaN(r.Rate) || math.IsInf(r.Rate, 0) || math.IsNaN(r.Minimum) || math.IsInf(r.Minimum, 0) || r.Rate < 0 || r.Minimum < 0 || r.Minimum > r.Rate {
 				return bad()
 			}
 		}

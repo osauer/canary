@@ -15,6 +15,7 @@ import (
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 )
 
 // SeriesVersion is the version a series is stored at.
@@ -45,7 +46,7 @@ type CloseSeries struct {
 // kept without its contract is one from before the pair order was fixed,
 // when every pair was asked for quoted in the converted currency.
 func SeriesQuotedIn(series *CloseSeries, ccy string) bool {
-	return normCcy(series.Contract.Symbol) != normCcy(ccy)
+	return wording.Code(series.Contract.Symbol) != wording.Code(ccy)
 }
 
 // CompletedSeries is series without the bars of sessions still open at its read. It

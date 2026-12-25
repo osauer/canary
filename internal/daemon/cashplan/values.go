@@ -13,8 +13,6 @@ import (
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
-func normCcy(s string) string { return strings.ToUpper(strings.TrimSpace(s)) }
-
 func nonEmptyString(v, fallback string) string {
 	if strings.TrimSpace(v) != "" {
 		return v

@@ -15,6 +15,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
@@ -420,7 +421,7 @@ func validateRegSHOEntry(entry RegSHOEntry) error {
 		return errors.New("invalid Reg SHO envelope")
 	}
 	for key, row := range entry.Symbols {
-		if key == "" || key != normSym(key) || row.Symbol != key {
+		if key == "" || key != wording.Code(key) || row.Symbol != key {
 			return fmt.Errorf("invalid Reg SHO row %q", key)
 		}
 	}
@@ -432,7 +433,7 @@ func validateHaltsEntry(entry HaltsEntry) error {
 		return errors.New("invalid trading-halts envelope")
 	}
 	for i, row := range entry.Records {
-		if row.Symbol == "" || row.Symbol != normSym(row.Symbol) || row.HaltedAt.IsZero() || strings.TrimSpace(row.ReasonCode) == "" {
+		if row.Symbol == "" || row.Symbol != wording.Code(row.Symbol) || row.HaltedAt.IsZero() || strings.TrimSpace(row.ReasonCode) == "" {
 			return fmt.Errorf("invalid trading-halts row %d", i)
 		}
 	}
@@ -444,7 +445,7 @@ func validateBorrowFeeEntry(entry BorrowFeeEntry) error {
 		return errors.New("invalid borrow-fees envelope")
 	}
 	for key, row := range entry.Symbols {
-		if key == "" || key != normSym(key) || row.Symbol != key || row.Available < 0 ||
+		if key == "" || key != wording.Code(key) || row.Symbol != key || row.Available < 0 ||
 			(row.FeeRateUnpublished && row.FeeRate != 0) || (row.RebateRateUnpublished && row.RebateRate != 0) {
 			return fmt.Errorf("invalid borrow-fees row %q", key)
 		}
@@ -546,7 +547,7 @@ func validateBorrowInventoryState(state borrowInventoryState) error {
 		return errors.New("invalid borrow-inventory envelope")
 	}
 	for key, row := range state.Records {
-		if key == "" || key != normSym(key) || row.Symbol != key || row.ShortableShares < 0 || row.AsOf.IsZero() {
+		if key == "" || key != wording.Code(key) || row.Symbol != key || row.ShortableShares < 0 || row.AsOf.IsZero() {
 			return fmt.Errorf("invalid borrow-inventory row %q", key)
 		}
 	}

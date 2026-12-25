@@ -17,6 +17,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
@@ -644,7 +645,7 @@ func (s *Service) runUnderlyingPhaseOnce(
 // Canary holds: the served result's spot, else the previous close. Zero when
 // it holds neither.
 func (s *Service) lastOptionsSessionSpot(underlying string, now time.Time) float64 {
-	sym := normSym(underlying)
+	sym := wording.Code(underlying)
 	scope := strings.ToLower(sym)
 	if env, ok := s.snapshotCombinedSlice(scope, func() time.Time { return now }); ok && env.Result != nil && env.Result.SpotUnderlying > 0 {
 		return env.Result.SpotUnderlying

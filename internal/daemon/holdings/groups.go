@@ -11,6 +11,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 )
 
 // GroupByUnderlying produces one PositionGroup per underlying symbol present
@@ -92,7 +93,7 @@ func finalizeGroup(g *rpc.PositionGroup, stockRows []rpc.PositionView, baseCcy s
 	if g == nil {
 		return
 	}
-	baseCcy = normCcy(baseCcy)
+	baseCcy = wording.Code(baseCcy)
 	var marketBase, unrealizedBase, dailyBase, dollarDeltaBase convertedSum
 	var effectiveDelta, dollarDelta float64
 	var haveEffectiveDelta, haveDollarDelta bool
@@ -121,7 +122,7 @@ func finalizeGroup(g *rpc.PositionGroup, stockRows []rpc.PositionView, baseCcy s
 		dollarDelta += localDollarDelta
 		haveDollarDelta = true
 		dollarDeltaBase.add(localDollarDelta, row, baseCcy)
-		ccy := normCcy(row.Currency)
+		ccy := wording.Code(row.Currency)
 		if dollarCcy == "" {
 			dollarCcy = ccy
 		} else if ccy != dollarCcy {
@@ -166,7 +167,7 @@ func finalizeGroup(g *rpc.PositionGroup, stockRows []rpc.PositionView, baseCcy s
 // base market value is dropped rather than zeroed, so the names are the only
 // evidence a consumer has that the returned rows are not the whole book.
 func exposuresOf(groups []rpc.PositionGroup, baseCcy string) ([]rpc.UnderlyingExposure, []string) {
-	baseCcy = normCcy(baseCcy)
+	baseCcy = wording.Code(baseCcy)
 	out := make([]rpc.UnderlyingExposure, 0, len(groups))
 	var unmeasured []string
 	for _, g := range groups {

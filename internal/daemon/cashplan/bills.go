@@ -19,6 +19,7 @@ import (
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
@@ -438,7 +439,7 @@ func feeWords(known bool) string {
 func usBillMaturity(cand BillCandidate, line ibkrlib.BondContractDetails, now time.Time) (string, error) {
 	if cand.source != rpc.CashSweepBillSourceTreasuryDirect || cand.instrument != policyfiles.SweepUSTBill ||
 		!ibkrlib.ValidCUSIP(cand.ID) || !bondline.IsUSTreasuryBillCUSIP(cand.ID) || line.CUSIP() != cand.ID ||
-		!strings.EqualFold(strings.TrimSpace(line.SecType), ibkrlib.SecTypeBill) || normCcy(line.Currency) != "USD" || line.Coupon != 0 {
+		!strings.EqualFold(strings.TrimSpace(line.SecType), ibkrlib.SecTypeBill) || wording.Code(line.Currency) != "USD" || line.Coupon != 0 {
 		return "", fmt.Errorf("the broker did not confirm the exact USD Treasury BILL CUSIP without a contradictory coupon")
 	}
 	// CUSIP() chooses one identifier channel; a conflicting valid channel
