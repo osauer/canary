@@ -86,7 +86,7 @@ func TestHistoryIdentityMandateGateAcceptsWrongContractHistory(t *testing.T) {
 func TestHistoryIdentityRequestsDoNotSuppressDistinctContract(t *testing.T) {
 	srv := &Server{now: func() time.Time { return mandateTestNow }}
 	wanted := mandateHistoryNeed{Key: "u:SYNA", Contract: rpc.ContractParams{ConID: 9100, Symbol: "SYNA", SecType: "STK", Currency: "USD", Exchange: "SMART"}}
-	srv.requestMandateHistory(wanted)
+	srv.engines.mandateHistory.request(srv.nowUTC(), wanted)
 	needs := srv.mandateHistoryNeedsWithRequests(t.Context(), mandateTestPositions(100), "EUR", mandateTestNow)
 	found := false
 	for _, n := range needs {

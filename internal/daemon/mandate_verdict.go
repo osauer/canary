@@ -717,7 +717,7 @@ func (s *Server) mandateVolatilityGate(draft rpc.OrderDraft, position rpc.OrderP
 			}
 		}
 		if len(needs) > 0 {
-			s.requestMandateHistory(needs...)
+			s.engines.mandateHistory.request(s.nowUTC(), needs...)
 		}
 		return &rpc.TradingBlocker{Code: mandateBudgetCode, Message: "Mandate budget: this order cannot be measured: " + strings.Join(why, "; ") + "." + open,
 			Action: "Retry once the history has arrived (the background lane reads it within minutes); `canary mandate` has the measurement."}

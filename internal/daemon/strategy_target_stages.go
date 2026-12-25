@@ -177,9 +177,9 @@ func (s *Server) strategyTargetSeries(ctx context.Context, t *strategyTargetRun)
 		ev.Closes, ev.LastClose, ev.FetchedAt, ev.Source, ev.Stale = len(candidate.Closes), candidate.Dates[len(candidate.Dates)-1], candidate.FetchedAt, candidate.Source, mandateSeriesStale(candidate, t.now)
 	}
 	refused := ""
-	if ev.ReadError, ev.ReadErrorAt = s.mandateSeriesFailure(bindMandateHistoryNeed(need).Key); ev.ReadError != "" {
+	if ev.ReadError, ev.ReadErrorAt = s.engines.mandateHistory.failure(s.closeAccess(), bindMandateHistoryNeed(need).Key); ev.ReadError != "" {
 		refused = fmt.Sprintf("the last read of %s failed at %s UTC: %s", contract.Label(), ev.ReadErrorAt.UTC().Format(time.DateTime), ev.ReadError)
-		if _, ok := s.mandateHistoryRefusalFor(ctx, bindMandateHistoryNeed(need).Key); ok {
+		if _, ok := s.engines.mandateHistory.refusal(ctx, s.closeAccess(), bindMandateHistoryNeed(need).Key); ok {
 			refused += "; IBKR serves neither live nor delayed bars for it without the exchange's market data subscription; add it at IBKR, and Canary reads it at the next trading session"
 		}
 	}

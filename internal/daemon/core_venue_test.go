@@ -131,7 +131,7 @@ func TestCoreHoldNamesTheRefusedRead(t *testing.T) {
 		return nil, ibkrlib.ErrIBKRUnavailable
 	}
 	srv.readMandateSeries(t.Context(), coreSeriesNeed(k), mandateTestNow.Add(time.Minute))
-	if err, at := srv.mandateSeriesFailure(bindMandateHistoryNeed(coreSeriesNeed(k)).Key); err != refusal.Error() || !at.Equal(mandateTestNow) {
+	if err, at := srv.engines.mandateHistory.failure(srv.closeAccess(), bindMandateHistoryNeed(coreSeriesNeed(k)).Key); err != refusal.Error() || !at.Equal(mandateTestNow) {
 		t.Fatalf("after a down gateway: %q at %s", err, at)
 	}
 	dates := coreTestDatesOn(t, marketcal.MarketUKLSE)
@@ -146,7 +146,7 @@ func TestCoreHoldNamesTheRefusedRead(t *testing.T) {
 	if !srv.readMandateSeries(t.Context(), coreSeriesNeed(k), mandateTestNow.Add(2*time.Minute)) {
 		t.Fatal("the read did not succeed")
 	}
-	if err, _ := srv.mandateSeriesFailure(bindMandateHistoryNeed(coreSeriesNeed(k)).Key); err != "" {
+	if err, _ := srv.engines.mandateHistory.failure(srv.closeAccess(), bindMandateHistoryNeed(coreSeriesNeed(k)).Key); err != "" {
 		t.Fatalf("a successful read left the refusal: %q", err)
 	}
 	if got := srv.mandateHistoryForNeed(t.Context(), coreSeriesNeed(k)); got == nil || got.Market != marketcal.MarketUKLSE {
@@ -185,7 +185,7 @@ func TestMandateMeasuresTheFundsLondonLineAsTheIndex(t *testing.T) {
 	if blocker := srv.mandateBudgetGate(buy, mandateOpen); blocker != nil {
 		t.Fatalf("a buy of the London line: %+v", blocker)
 	}
-	if got := srv.mandateHistoryRequests(mandateTestNow); len(got) != 0 {
+	if got := srv.engines.mandateHistory.requests(mandateTestNow); len(got) != 0 {
 		t.Fatalf("a buy of the London line requested a series: %+v", got)
 	}
 	// The core's own target sees the holding.

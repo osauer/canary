@@ -66,7 +66,7 @@ func TestMandateHistoryPermissionRefusalIsFinalForTheSession(t *testing.T) {
 	if reads != 1 {
 		t.Fatalf("one session, a reconnect and a restart asked %d times, want once", reads)
 	}
-	if why, _ := srv.mandateSeriesFailure(bindMandateHistoryNeed(need).Key); !strings.Contains(why, "No market data permissions") {
+	if why, _ := srv.engines.mandateHistory.failure(srv.closeAccess(), bindMandateHistoryNeed(need).Key); !strings.Contains(why, "No market data permissions") {
 		t.Fatalf("after the restart the verdict cannot name the refusal: %q", why)
 	}
 
@@ -90,7 +90,8 @@ func TestMandateHistoryPermissionRefusalIsFinalForTheSession(t *testing.T) {
 	if reads != 3 || srv.mandateHistoryForNeed(t.Context(), need) == nil {
 		t.Fatalf("reads %d, series kept %v; want the series read once it is served", reads, srv.mandateHistoryForNeed(t.Context(), need) != nil)
 	}
-	if why, _ := newServer().mandateSeriesFailure(bindMandateHistoryNeed(need).Key); why != "" {
+	srv = newServer()
+	if why, _ := srv.engines.mandateHistory.failure(srv.closeAccess(), bindMandateHistoryNeed(need).Key); why != "" {
 		t.Fatalf("a served series still carries the refusal: %q", why)
 	}
 }

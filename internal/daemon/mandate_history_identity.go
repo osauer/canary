@@ -93,24 +93,24 @@ func mandateSeriesMatchesNeed(series *mandateHistorySeries, need mandateHistoryN
 	return need.Market == "" || mandateSeriesMarket(series) == need.Market
 }
 
-func (s *Server) mandateHistoryForNeed(ctx context.Context, need mandateHistoryNeed) *mandateHistorySeries {
+// forNeed is the kept series whose contract and calendar are need's.
+func (st *mandateHistoryStore) forNeed(ctx context.Context, a closeAccess, need mandateHistoryNeed) *mandateHistorySeries {
 	if need.Ambiguous {
 		return nil
 	}
 	need = bindMandateHistoryNeed(need)
-	if series := s.mandateHistorySeries(ctx, need.Key); mandateSeriesMatchesNeed(series, need) {
+	if series := st.kept(ctx, a, need.Key); mandateSeriesMatchesNeed(series, need) {
 		return series
 	}
 	// Old symbol-only documents remain reusable only with complete, matching
 	// broker identity. Never relabel their closes to satisfy a different need.
-	if series := s.mandateHistorySeries(ctx, mandateHistoryLogicalKey(need.Key)); mandateSeriesMatchesNeed(series, need) {
+	if series := st.kept(ctx, a, mandateHistoryLogicalKey(need.Key)); mandateSeriesMatchesNeed(series, need) {
 		return series
 	}
 	// A concrete held contract may already have been loaded with a more
 	// detailed routing hint. Reuse only a proven matching positive ConID;
 	// unresolved symbol requests must obtain their own broker resolution.
 	if need.Contract.ConID > 0 {
-		st := &s.engines.mandateHistory
 		st.mu.Lock()
 		defer st.mu.Unlock()
 		var latest *mandateHistorySeries
@@ -127,4 +127,26 @@ func (s *Server) mandateHistoryForNeed(ctx context.Context, need mandateHistoryN
 
 func mandateIndexHistoryNeed() mandateHistoryNeed {
 	return mandateHistoryNeed{Key: "u:" + mandate.IndexSymbol, Contract: rpc.ContractParams{Symbol: mandate.IndexSymbol, SecType: "STK", Currency: "USD", Exchange: "SMART", PrimaryExch: "ARCA"}}
+}
+
+// agreed is the series loaded for need's symbol that match it, when all of
+// them name one contract ID: the latest read. Two distinct contracts serve
+// none.
+func (st *mandateHistoryStore) agreed(need mandateHistoryNeed) *mandateHistorySeries {
+	logical := mandateHistoryLogicalKey(need.Key)
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	var found *mandateHistorySeries
+	for key, candidate := range st.series {
+		if candidate == nil || mandateHistoryLogicalKey(key) != logical || !mandateSeriesMatchesNeed(candidate, need) {
+			continue
+		}
+		if found != nil && found.Contract.ConID != candidate.Contract.ConID {
+			return nil
+		}
+		if found == nil || candidate.FetchedAt.After(found.FetchedAt) {
+			found = candidate
+		}
+	}
+	return found
 }

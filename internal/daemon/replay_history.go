@@ -216,23 +216,7 @@ func (s *Server) replayMandateCloses(ctx context.Context, contract rpc.ContractP
 	if series := s.mandateHistoryForNeed(ctx, need); series != nil {
 		return series
 	}
-	logical := mandateHistoryLogicalKey(need.Key)
-	st := &s.engines.mandateHistory
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	var found *mandateHistorySeries
-	for key, candidate := range st.series {
-		if candidate == nil || mandateHistoryLogicalKey(key) != logical || !mandateSeriesMatchesNeed(candidate, need) {
-			continue
-		}
-		if found != nil && found.Contract.ConID != candidate.Contract.ConID {
-			return nil
-		}
-		if found == nil || candidate.FetchedAt.After(found.FetchedAt) {
-			found = candidate
-		}
-	}
-	return found
+	return s.engines.mandateHistory.agreed(need)
 }
 
 // startReplayFetch starts the broker read for an underlying, or returns the

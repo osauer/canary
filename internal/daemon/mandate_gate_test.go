@@ -417,7 +417,7 @@ func TestMandateGateMeasuresANameTheBookDoesNotHold(t *testing.T) {
 	}
 	requested := func() []string {
 		var keys []string
-		for _, need := range srv.mandateHistoryRequests(mandateTestNow) {
+		for _, need := range srv.engines.mandateHistory.requests(mandateTestNow) {
 			keys = append(keys, mandateHistoryLogicalKey(need.Key))
 		}
 		return keys
@@ -465,7 +465,7 @@ func TestMandateGateMeasuresANameTheBookDoesNotHold(t *testing.T) {
 		t.Fatalf("a currency, history arrived, within budget: %+v", blocker)
 	}
 	// A request lapses after a day.
-	if got := srv.mandateHistoryRequests(mandateTestNow.Add(25 * time.Hour)); len(got) != 0 {
+	if got := srv.engines.mandateHistory.requests(mandateTestNow.Add(25 * time.Hour)); len(got) != 0 {
 		t.Fatalf("requests outlived a day: %+v", got)
 	}
 }
@@ -992,7 +992,7 @@ func TestMandateMeasuresIBCFOnTheIndex(t *testing.T) {
 	if blocker := srv.mandateBudgetGate(buy, mandateOpen); blocker != nil {
 		t.Fatalf("an IBCF buy at a limit: %+v", blocker)
 	}
-	if got := srv.mandateHistoryRequests(mandateTestNow); len(got) != 0 {
+	if got := srv.engines.mandateHistory.requests(mandateTestNow); len(got) != 0 {
 		t.Fatalf("an IBCF buy requested a series: %+v", got)
 	}
 	buy.Quantity = 20000
