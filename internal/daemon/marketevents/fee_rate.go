@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package marketevents
 
 import (
 	"cmp"
@@ -26,16 +26,16 @@ import (
 )
 
 const (
-	marketEventFeeRateLookbackDays = 10
-	marketEventFeeRateTimeout      = 20 * time.Second
-	marketEventFeeRateRetryAfter   = 15 * time.Minute
-	marketEventFeeRateWireBoundary = 15 * time.Second
+	feeRateLookbackDays = 10
+	feeRateTimeout      = 20 * time.Second
+	feeRateRetryAfter   = 15 * time.Minute
+	feeRateWireBoundary = 15 * time.Second
 )
 
-// borrowFeeFTPPolicyUsable is deliberately strict. A stale last-good returned with
+// BorrowFeePolicyUsable is deliberately strict. A stale last-good returned with
 // a nil error after a failed/backed-off refresh is context, not a current
 // negative and cannot keep the held-short fallback suppressed.
-func borrowFeeFTPPolicyUsable(health rpc.SourceHealth) bool {
+func BorrowFeePolicyUsable(health rpc.SourceHealth) bool {
 	if health.Status != rpc.SourceStatusOK {
 		return false
 	}
@@ -43,20 +43,20 @@ func borrowFeeFTPPolicyUsable(health rpc.SourceHealth) bool {
 }
 
 func borrowFeeFTPSuppressesFallback(health rpc.SourceHealth) bool {
-	return health.RefreshState == rpc.SourceRefreshNotDue || borrowFeeFTPPolicyUsable(health)
+	return health.RefreshState == rpc.SourceRefreshNotDue || BorrowFeePolicyUsable(health)
 }
 
-func (c *marketEventCache) borrowFeeCoverage(
+func (c *Cache) borrowFeeCoverage(
 	ctx context.Context,
 	symbols []string,
 	connector *ibkrlib.Connector,
 	scopeProvider func() stateio.BrokerScope,
 	now time.Time,
-	bulk marketEventBorrowFeeEntry,
+	bulk BorrowFeeEntry,
 	bulkHealth rpc.SourceHealth,
 ) ([]rpc.MarketEventBorrowFeeCoverage, rpc.SourceHealth) {
 	if borrowFeeFTPSuppressesFallback(bulkHealth) {
-		return bulkBorrowFeeCoverage(symbols, bulk, bulkHealth)
+		return BulkBorrowFeeCoverage(symbols, bulk, bulkHealth)
 	}
 	var historical feeRateHistoricalConnector
 	if connector != nil {
@@ -65,8 +65,8 @@ func (c *marketEventCache) borrowFeeCoverage(
 	return c.heldShortFeeRateCoverage(ctx, symbols, historical, scopeProvider, now, bulkHealth)
 }
 
-func bulkBorrowFeeCoverage(symbols []string, bulk marketEventBorrowFeeEntry, health rpc.SourceHealth) ([]rpc.MarketEventBorrowFeeCoverage, rpc.SourceHealth) {
-	policyUsable := borrowFeeFTPPolicyUsable(health)
+func BulkBorrowFeeCoverage(symbols []string, bulk BorrowFeeEntry, health rpc.SourceHealth) ([]rpc.MarketEventBorrowFeeCoverage, rpc.SourceHealth) {
+	policyUsable := BorrowFeePolicyUsable(health)
 	rows := make([]rpc.MarketEventBorrowFeeCoverage, 0, len(symbols))
 	observed := 0
 	for _, symbol := range symbols {
@@ -118,7 +118,7 @@ func bulkBorrowFeeCoverage(symbols []string, bulk marketEventBorrowFeeEntry, hea
 	return rows, health
 }
 
-type marketEventFeeRateContract struct {
+type feeRateContract struct {
 	ConID        int     `json:"conid"`
 	Symbol       string  `json:"symbol"`
 	SecType      string  `json:"sec_type"`
@@ -135,19 +135,19 @@ type marketEventFeeRateContract struct {
 	SecID        string  `json:"sec_id,omitempty"`
 }
 
-type marketEventFeeRateRecord struct {
-	ScopeFingerprint    string                     `json:"scope_fingerprint"`
-	IdentityFingerprint string                     `json:"identity_fingerprint"`
-	ContractFingerprint string                     `json:"contract_fingerprint"`
-	Contract            marketEventFeeRateContract `json:"contract"`
-	SessionDate         string                     `json:"session_date"`
-	AsOf                time.Time                  `json:"as_of"`
-	ObservedAt          time.Time                  `json:"observed_at"`
-	FeeRate             float64                    `json:"fee_rate"`
-	ScaleStatus         string                     `json:"scale_status"`
+type feeRateRecord struct {
+	ScopeFingerprint    string          `json:"scope_fingerprint"`
+	IdentityFingerprint string          `json:"identity_fingerprint"`
+	ContractFingerprint string          `json:"contract_fingerprint"`
+	Contract            feeRateContract `json:"contract"`
+	SessionDate         string          `json:"session_date"`
+	AsOf                time.Time       `json:"as_of"`
+	ObservedAt          time.Time       `json:"observed_at"`
+	FeeRate             float64         `json:"fee_rate"`
+	ScaleStatus         string          `json:"scale_status"`
 }
 
-type marketEventFeeRateAttempt struct {
+type feeRateAttempt struct {
 	Outcome            string             `json:"outcome"`
 	AttemptedAt        time.Time          `json:"attempted_at"`
 	CompletedAt        time.Time          `json:"completed_at"`
@@ -156,27 +156,27 @@ type marketEventFeeRateAttempt struct {
 	Failure            *rpc.SourceFailure `json:"-"`
 }
 
-type marketEventFeeRateState struct {
-	Version      int                                  `json:"version"`
-	LastGood     map[string]marketEventFeeRateRecord  `json:"last_good"`
-	LastAttempts map[string]marketEventFeeRateAttempt `json:"last_attempts"`
+type feeRateState struct {
+	Version      int                       `json:"version"`
+	LastGood     map[string]feeRateRecord  `json:"last_good"`
+	LastAttempts map[string]feeRateAttempt `json:"last_attempts"`
 }
 
 const (
-	marketEventFeeRateStateVersion   = 3
-	marketEventFeeRateOutcomeSuccess = "success"
-	marketEventFeeRateOutcomeFailure = "failure"
+	feeRateStateVersion   = 3
+	feeRateOutcomeSuccess = "success"
+	feeRateOutcomeFailure = "failure"
 )
 
-type marketEventFeeRateTarget struct {
+type feeRateTarget struct {
 	contract            ibkrlib.Contract
 	identityFingerprint string
 	contractFingerprint string
 	stateKey            string
 }
 
-type marketEventFeeRateFetchResult struct {
-	target marketEventFeeRateTarget
+type feeRateFetchResult struct {
+	target feeRateTarget
 	bars   []ibkrlib.HistoricalBar
 	err    error
 }
@@ -189,7 +189,7 @@ type feeRateHistoricalConnector interface {
 	FetchHistoricalDailyFeeRates(context.Context, ibkrlib.Contract, int, time.Duration) ([]ibkrlib.HistoricalBar, error)
 }
 
-func (c *marketEventCache) heldShortFeeRateCoverage(
+func (c *Cache) heldShortFeeRateCoverage(
 	ctx context.Context,
 	symbols []string,
 	connector feeRateHistoricalConnector,
@@ -236,16 +236,16 @@ func (c *marketEventCache) heldShortFeeRateCoverage(
 		return feeRateGapResult(primaryHealth, symbols, "portfolio_scope_conflict", now)
 	}
 
-	scopeFingerprint := marketEventFeeRateScopeFingerprint(expectedScope)
-	relevanceFingerprint := marketEventFeeRateRelevanceFingerprint(raw, symbols)
+	scopeFingerprint := FeeRateScopeFingerprint(expectedScope)
+	relevanceFingerprint := feeRateRelevanceFingerprint(raw, symbols)
 	targets, gaps := exactHeldShortFeeRateTargets(raw, symbols, scopeFingerprint)
-	state := cloneMarketEventFeeRateState(c.borrowFeeFallback)
+	state := cloneFeeRateState(c.borrowFeeFallback)
 	if state.Version == 0 {
-		state = newMarketEventFeeRateState()
+		state = newFeeRateState()
 	}
 
 	rows := append([]rpc.MarketEventBorrowFeeCoverage(nil), gaps...)
-	routeTargets := make([]marketEventFeeRateTarget, 0, len(targets))
+	routeTargets := make([]feeRateTarget, 0, len(targets))
 	for _, target := range targets {
 		if row, ok := c.reusableFeeRateRow(state, target, now, connector, expectedSession); ok {
 			rows = append(rows, row)
@@ -266,7 +266,7 @@ func (c *marketEventCache) heldShortFeeRateCoverage(
 		}
 		fetch = connector.FetchHistoricalDailyFeeRates
 	}
-	results := make([]marketEventFeeRateFetchResult, len(resolvedTargets))
+	results := make([]feeRateFetchResult, len(resolvedTargets))
 	var wg sync.WaitGroup
 	limit := make(chan struct{}, 2)
 	for i, target := range resolvedTargets {
@@ -275,11 +275,11 @@ func (c *marketEventCache) heldShortFeeRateCoverage(
 			case limit <- struct{}{}:
 				defer func() { <-limit }()
 			case <-ctx.Done():
-				results[i] = marketEventFeeRateFetchResult{target: target, err: ctx.Err()}
+				results[i] = feeRateFetchResult{target: target, err: ctx.Err()}
 				return
 			}
-			bars, fetchErr := fetch(ctx, target.contract, marketEventFeeRateLookbackDays, marketEventFeeRateTimeout)
-			results[i] = marketEventFeeRateFetchResult{target: target, bars: bars, err: fetchErr}
+			bars, fetchErr := fetch(ctx, target.contract, feeRateLookbackDays, feeRateTimeout)
+			results[i] = feeRateFetchResult{target: target, bars: bars, err: fetchErr}
 		})
 	}
 	wg.Wait()
@@ -293,33 +293,33 @@ func (c *marketEventCache) heldShortFeeRateCoverage(
 	if completedAt.Before(now) {
 		completedAt = now
 	}
-	observations := make([]marketEventFeeRateObservation, 0, len(results))
+	observations := make([]feeRateObservation, 0, len(results))
 	for _, result := range results {
 		attemptedAt := now
 		if result.err != nil {
 			failure := feeRateSourceFailure(result.err, completedAt)
-			wireNext := completedAt.Add(marketEventFeeRateWireBoundary)
-			runtimeNext := completedAt.Add(marketEventFeeRateRetryAfter)
-			if requestErr, ok := errors.AsType[*ibkrlib.HistoricalRequestError](result.err); ok && requestErr.RetryAfter > marketEventFeeRateRetryAfter {
+			wireNext := completedAt.Add(feeRateWireBoundary)
+			runtimeNext := completedAt.Add(feeRateRetryAfter)
+			if requestErr, ok := errors.AsType[*ibkrlib.HistoricalRequestError](result.err); ok && requestErr.RetryAfter > feeRateRetryAfter {
 				runtimeNext = completedAt.Add(requestErr.RetryAfter)
 			}
-			attempt := marketEventFeeRateAttempt{
-				Outcome: marketEventFeeRateOutcomeFailure, AttemptedAt: attemptedAt,
+			attempt := feeRateAttempt{
+				Outcome: feeRateOutcomeFailure, AttemptedAt: attemptedAt,
 				CompletedAt: completedAt, NextAttempt: &wireNext, RuntimeNextAttempt: &runtimeNext, Failure: &failure,
 			}
 			state.LastAttempts[result.target.stateKey] = attempt
-			observations = append(observations, marketEventFeeRateObservation{StateKey: result.target.stateKey, Attempt: attempt})
+			observations = append(observations, feeRateObservation{StateKey: result.target.stateKey, Attempt: attempt})
 			rows = append(rows, feeRateFailureRow(result.target, state.LastGood[result.target.stateKey], attempt))
 			continue
 		}
 		record, selectErr := selectCompletedFeeRateRecord(result.target, scopeFingerprint, result.bars, completedAt)
 		if selectErr != nil {
 			failure := feeRateSourceFailure(selectErr, completedAt)
-			wireNext := completedAt.Add(marketEventFeeRateWireBoundary)
-			runtimeNext := completedAt.Add(marketEventFeeRateRetryAfter)
-			attempt := marketEventFeeRateAttempt{Outcome: marketEventFeeRateOutcomeFailure, AttemptedAt: attemptedAt, CompletedAt: completedAt, NextAttempt: &wireNext, RuntimeNextAttempt: &runtimeNext, Failure: &failure}
+			wireNext := completedAt.Add(feeRateWireBoundary)
+			runtimeNext := completedAt.Add(feeRateRetryAfter)
+			attempt := feeRateAttempt{Outcome: feeRateOutcomeFailure, AttemptedAt: attemptedAt, CompletedAt: completedAt, NextAttempt: &wireNext, RuntimeNextAttempt: &runtimeNext, Failure: &failure}
 			state.LastAttempts[result.target.stateKey] = attempt
-			observations = append(observations, marketEventFeeRateObservation{StateKey: result.target.stateKey, Attempt: attempt})
+			observations = append(observations, feeRateObservation{StateKey: result.target.stateKey, Attempt: attempt})
 			rows = append(rows, feeRateFailureRow(result.target, state.LastGood[result.target.stateKey], attempt))
 			continue
 		}
@@ -330,32 +330,32 @@ func (c *marketEventCache) heldShortFeeRateCoverage(
 			// only the 15-second identical-wire boundary durable; the longer
 			// publication retry is runtime/session-local.
 			failure := feeRateSourceFailure(&ibkrlib.HistoricalRequestError{Category: ibkrlib.HistoricalFailureNoData}, completedAt)
-			wireNext := completedAt.Add(marketEventFeeRateWireBoundary)
-			runtimeNext := completedAt.Add(marketEventFeeRateRetryAfter)
-			attempt := marketEventFeeRateAttempt{
-				Outcome: marketEventFeeRateOutcomeFailure, AttemptedAt: attemptedAt,
+			wireNext := completedAt.Add(feeRateWireBoundary)
+			runtimeNext := completedAt.Add(feeRateRetryAfter)
+			attempt := feeRateAttempt{
+				Outcome: feeRateOutcomeFailure, AttemptedAt: attemptedAt,
 				CompletedAt: completedAt, NextAttempt: &wireNext, RuntimeNextAttempt: &runtimeNext, Failure: &failure,
 			}
 			retained, retainedOK := state.LastGood[result.target.stateKey]
-			var observedRecord *marketEventFeeRateRecord
+			var observedRecord *feeRateRecord
 			if !retainedOK || retained.IdentityFingerprint != result.target.identityFingerprint || record.SessionDate >= retained.SessionDate {
 				state.LastGood[result.target.stateKey] = record
 				retained = record
 				observedRecord = &record
 			}
 			state.LastAttempts[result.target.stateKey] = attempt
-			observations = append(observations, marketEventFeeRateObservation{StateKey: result.target.stateKey, Attempt: attempt, Record: observedRecord})
+			observations = append(observations, feeRateObservation{StateKey: result.target.stateKey, Attempt: attempt, Record: observedRecord})
 			row := feeRateFailureRow(result.target, retained, attempt)
 			row.Reason = "completed_session_bar_stale_no_new_data"
 			row.Entitlement = rpc.BorrowFeeEntitlementObserved
 			rows = append(rows, row)
 			continue
 		}
-		next := completedAt.Add(marketEventFeeRateWireBoundary)
-		attempt := marketEventFeeRateAttempt{Outcome: marketEventFeeRateOutcomeSuccess, AttemptedAt: attemptedAt, CompletedAt: completedAt, NextAttempt: &next}
+		next := completedAt.Add(feeRateWireBoundary)
+		attempt := feeRateAttempt{Outcome: feeRateOutcomeSuccess, AttemptedAt: attemptedAt, CompletedAt: completedAt, NextAttempt: &next}
 		state.LastGood[result.target.stateKey] = record
 		state.LastAttempts[result.target.stateKey] = attempt
-		observations = append(observations, marketEventFeeRateObservation{StateKey: result.target.stateKey, Attempt: attempt, Record: &record})
+		observations = append(observations, feeRateObservation{StateKey: result.target.stateKey, Attempt: attempt, Record: &record})
 		rows = append(rows, feeRateRecordRow(record, completedAt, completedAt))
 	}
 
@@ -363,7 +363,7 @@ func (c *marketEventCache) heldShortFeeRateCoverage(
 		if !c.feeRateEvaluationStillCurrent(readPositions, expectedScope, scopeProvider, symbols, relevanceFingerprint, connector, expectedSession, c.now().UTC()) {
 			return feeRateGapResult(primaryHealth, symbols, "scope_changed_before_authority_persist", c.now().UTC())
 		}
-		revision, persistErr := c.persistMarketEventFeeRateState(ctx, state, c.borrowFeeFallbackRevision, observations)
+		revision, persistErr := c.persistFeeRateState(ctx, state, c.borrowFeeFallbackRevision, observations)
 		if persistErr != nil {
 			failure := &rpc.SourceFailure{Code: rpc.SourceFailureAuthorityWriteFailed, Stage: rpc.SourceFailureStageAuthorityPersist, FailedAt: now, Retryable: false}
 			failedRows := feeRateSymbolGaps(symbols, "authority_write_failed")
@@ -373,7 +373,7 @@ func (c *marketEventCache) heldShortFeeRateCoverage(
 			return failedRows, feeRateAggregateHealth(primaryHealth, failedRows, now)
 		}
 		c.mu.Lock()
-		c.borrowFeeFallback = cloneMarketEventFeeRateState(state)
+		c.borrowFeeFallback = cloneFeeRateState(state)
 		c.borrowFeeFallbackRevision = revision
 		c.mu.Unlock()
 		if !c.feeRateEvaluationStillCurrent(readPositions, expectedScope, scopeProvider, symbols, relevanceFingerprint, connector, expectedSession, c.now().UTC()) {
@@ -395,8 +395,8 @@ func (c *marketEventCache) heldShortFeeRateCoverage(
 	return rows, feeRateAggregateHealth(primaryHealth, rows, completedAt)
 }
 
-func newMarketEventFeeRateState() marketEventFeeRateState {
-	return marketEventFeeRateState{Version: marketEventFeeRateStateVersion, LastGood: map[string]marketEventFeeRateRecord{}, LastAttempts: map[string]marketEventFeeRateAttempt{}}
+func newFeeRateState() feeRateState {
+	return feeRateState{Version: feeRateStateVersion, LastGood: map[string]feeRateRecord{}, LastAttempts: map[string]feeRateAttempt{}}
 }
 
 // exactHeldShortStock returns the normalized contract of a held short stock
@@ -425,14 +425,14 @@ type borrowIrrelevance struct {
 // While the stream is not current, as during a reconnect, resubscription or
 // quiet period, the last verdict derived from a current stream still answers
 // for the same concrete broker scope and symbols for
-// marketEventsBorrowApplicabilityRetain. After that, or with no such verdict,
+// borrowApplicabilityRetain. After that, or with no such verdict,
 // the answer is required: irrelevance is never assumed.
 //
 // Only a canonical read (see scopeFor) stores or replaces that verdict, because
 // it is the one the recorded source health describes; an ad-hoc read of other
 // names must not erase it. Any current read that shows an exact short stock
 // among the verdict's names ends it.
-func (c *marketEventCache) borrowApplicability(symbols []string, canonical bool, connector *ibkrlib.Connector, scopeProvider func() stateio.BrokerScope) string {
+func (c *Cache) borrowApplicability(symbols []string, canonical bool, connector *ibkrlib.Connector, scopeProvider func() stateio.BrokerScope) string {
 	readPositions := c.readCachedPositions
 	if readPositions == nil && connector != nil {
 		readPositions = connector.CachedPositionsWithHealth
@@ -488,23 +488,23 @@ func holdsExactShortStock(raw []*ibkrlib.RawPosition, symbols []string) bool {
 
 // retainedBorrowIrrelevance answers for a portfolio stream that is not
 // current; see borrowApplicability.
-func (c *marketEventCache) retainedBorrowIrrelevance(symbols []string, scope stateio.BrokerScope, now time.Time) string {
+func (c *Cache) retainedBorrowIrrelevance(symbols []string, scope stateio.BrokerScope, now time.Time) string {
 	c.mu.Lock()
 	verdict := c.borrowIrrelevant
 	c.mu.Unlock()
-	if verdict.derivedAt.IsZero() || verdict.derivedAt.After(now) || now.Sub(verdict.derivedAt) > marketEventsBorrowApplicabilityRetain ||
+	if verdict.derivedAt.IsZero() || verdict.derivedAt.After(now) || now.Sub(verdict.derivedAt) > borrowApplicabilityRetain ||
 		!verdict.broker.Same(scope) || !slices.Equal(verdict.symbols, symbols) {
 		return ""
 	}
 	return "not_relevant"
 }
 
-func exactHeldShortFeeRateTargets(raw []*ibkrlib.RawPosition, symbols []string, scopeFingerprint string) ([]marketEventFeeRateTarget, []rpc.MarketEventBorrowFeeCoverage) {
+func exactHeldShortFeeRateTargets(raw []*ibkrlib.RawPosition, symbols []string, scopeFingerprint string) ([]feeRateTarget, []rpc.MarketEventBorrowFeeCoverage) {
 	wanted := make(map[string]bool, len(symbols))
 	for _, symbol := range symbols {
 		wanted[symbol] = true
 	}
-	targets := []marketEventFeeRateTarget{}
+	targets := []feeRateTarget{}
 	gaps := []rpc.MarketEventBorrowFeeCoverage{}
 	seenTarget := map[string]bool{}
 	seenGap := map[string]bool{}
@@ -521,7 +521,7 @@ func exactHeldShortFeeRateTargets(raw []*ibkrlib.RawPosition, symbols []string, 
 			}
 			continue
 		}
-		identityFingerprint := marketEventFeeRateIdentityFingerprint(contract)
+		identityFingerprint := feeRateIdentityFingerprint(contract)
 		identityKey := scopeFingerprint + ":" + identityFingerprint
 		if seenTarget[identityKey] {
 			continue
@@ -547,7 +547,7 @@ func exactHeldShortFeeRateTargets(raw []*ibkrlib.RawPosition, symbols []string, 
 			})
 			continue
 		}
-		target := marketEventFeeRateTarget{
+		target := feeRateTarget{
 			contract: contract, identityFingerprint: identityFingerprint, stateKey: identityKey,
 		}
 		if contract.Exchange != "" {
@@ -555,7 +555,7 @@ func exactHeldShortFeeRateTargets(raw []*ibkrlib.RawPosition, symbols []string, 
 		}
 		targets = append(targets, target)
 	}
-	slices.SortFunc(targets, func(a, b marketEventFeeRateTarget) int {
+	slices.SortFunc(targets, func(a, b feeRateTarget) int {
 		if a.contract.Symbol != b.contract.Symbol {
 			return strings.Compare(a.contract.Symbol, b.contract.Symbol)
 		}
@@ -564,16 +564,16 @@ func exactHeldShortFeeRateTargets(raw []*ibkrlib.RawPosition, symbols []string, 
 	return targets, gaps
 }
 
-func bindFeeRateTargetRoute(target marketEventFeeRateTarget, scopeFingerprint string, routed ibkrlib.Contract) marketEventFeeRateTarget {
+func bindFeeRateTargetRoute(target feeRateTarget, scopeFingerprint string, routed ibkrlib.Contract) feeRateTarget {
 	target.contract = normalizeFeeRateContract(routed)
-	target.contractFingerprint = marketEventFeeRateContractFingerprint(target.contract)
+	target.contractFingerprint = feeRateContractFingerprint(target.contract)
 	if target.stateKey == "" {
 		target.stateKey = scopeFingerprint + ":" + target.identityFingerprint
 	}
 	return target
 }
 
-func feeRateTargetFingerprint(target marketEventFeeRateTarget) string {
+func feeRateTargetFingerprint(target feeRateTarget) string {
 	if target.contractFingerprint != "" {
 		return target.contractFingerprint
 	}
@@ -584,7 +584,7 @@ func feeRateSessionCurrent(connector feeRateHistoricalConnector, binding ibkrlib
 	return connector == nil || connector.HistoricalSessionCurrent(binding)
 }
 
-func marketEventFeeRateRelevanceFingerprint(raw []*ibkrlib.RawPosition, symbols []string) string {
+func feeRateRelevanceFingerprint(raw []*ibkrlib.RawPosition, symbols []string) string {
 	wanted := make(map[string]bool, len(symbols))
 	for _, symbol := range symbols {
 		wanted[strings.ToUpper(strings.TrimSpace(symbol))] = true
@@ -596,7 +596,7 @@ func marketEventFeeRateRelevanceFingerprint(raw []*ibkrlib.RawPosition, symbols 
 			continue
 		}
 		if contract.ConID > 0 {
-			entries = append(entries, marketEventFeeRateIdentityFingerprint(contract))
+			entries = append(entries, feeRateIdentityFingerprint(contract))
 			continue
 		}
 		entries = append(entries, strings.Join([]string{
@@ -609,7 +609,7 @@ func marketEventFeeRateRelevanceFingerprint(raw []*ibkrlib.RawPosition, symbols 
 	return "sha256:" + hex.EncodeToString(digest[:])
 }
 
-func (c *marketEventCache) feeRateEvaluationStillCurrent(
+func (c *Cache) feeRateEvaluationStillCurrent(
 	readPositions func() ([]*ibkrlib.RawPosition, ibkrlib.PortfolioStreamHealth, error),
 	expectedScope stateio.BrokerScope,
 	scopeProvider func() stateio.BrokerScope,
@@ -630,15 +630,15 @@ func (c *marketEventCache) feeRateEvaluationStillCurrent(
 	if !expectedScope.Same(scopeProvider()) || !feeRateSessionCurrent(connector, binding) {
 		return false
 	}
-	return marketEventFeeRateRelevanceFingerprint(raw, symbols) == expectedRelevance
+	return feeRateRelevanceFingerprint(raw, symbols) == expectedRelevance
 }
 
-func (c *marketEventCache) resolveFeeRateTargetRoutes(ctx context.Context, connector feeRateHistoricalConnector, targets []marketEventFeeRateTarget, scopeFingerprint string) ([]marketEventFeeRateTarget, []marketEventFeeRateFetchResult, []rpc.MarketEventBorrowFeeCoverage) {
+func (c *Cache) resolveFeeRateTargetRoutes(ctx context.Context, connector feeRateHistoricalConnector, targets []feeRateTarget, scopeFingerprint string) ([]feeRateTarget, []feeRateFetchResult, []rpc.MarketEventBorrowFeeCoverage) {
 	resolver := c.resolveHistoricalFeeRoute
 	if resolver == nil && connector != nil {
 		resolver = connector.ResolveExactHistoricalStockRoute
 	}
-	resolved := make([]marketEventFeeRateTarget, len(targets))
+	resolved := make([]feeRateTarget, len(targets))
 	failures := make([]error, len(targets))
 	unsupported := make([]bool, len(targets))
 	var wg sync.WaitGroup
@@ -660,7 +660,7 @@ func (c *marketEventCache) resolveFeeRateTargetRoutes(ctx context.Context, conne
 				failures[i] = ctx.Err()
 				return
 			}
-			route, err := resolver(ctx, target.contract, min(marketEventFeeRateTimeout, 5*time.Second))
+			route, err := resolver(ctx, target.contract, min(feeRateTimeout, 5*time.Second))
 			if err != nil {
 				failures[i] = err
 				return
@@ -679,8 +679,8 @@ func (c *marketEventCache) resolveFeeRateTargetRoutes(ctx context.Context, conne
 		})
 	}
 	wg.Wait()
-	ready := make([]marketEventFeeRateTarget, 0, len(targets))
-	failed := make([]marketEventFeeRateFetchResult, 0)
+	ready := make([]feeRateTarget, 0, len(targets))
+	failed := make([]feeRateFetchResult, 0)
 	gaps := make([]rpc.MarketEventBorrowFeeCoverage, 0)
 	for i, target := range targets {
 		if unsupported[i] {
@@ -698,14 +698,14 @@ func (c *marketEventCache) resolveFeeRateTargetRoutes(ctx context.Context, conne
 			ready = append(ready, resolved[i])
 			continue
 		}
-		failed = append(failed, marketEventFeeRateFetchResult{target: target, err: failures[i]})
+		failed = append(failed, feeRateFetchResult{target: target, err: failures[i]})
 	}
 	return ready, failed, gaps
 }
 
-func (c *marketEventCache) reusableFeeRateRow(
-	state marketEventFeeRateState,
-	target marketEventFeeRateTarget,
+func (c *Cache) reusableFeeRateRow(
+	state feeRateState,
+	target feeRateTarget,
 	now time.Time,
 	connector feeRateHistoricalConnector,
 	expectedSession ibkrlib.HistoricalSessionBinding,
@@ -730,7 +730,7 @@ func (c *marketEventCache) reusableFeeRateRow(
 		}
 		return rpc.MarketEventBorrowFeeCoverage{}, false
 	}
-	if attempt.Outcome == marketEventFeeRateOutcomeFailure {
+	if attempt.Outcome == feeRateOutcomeFailure {
 		next := attempt.NextAttempt
 		if attempt.RuntimeNextAttempt != nil {
 			next = attempt.RuntimeNextAttempt
@@ -739,7 +739,7 @@ func (c *marketEventCache) reusableFeeRateRow(
 			return feeRateFailureRow(target, state.LastGood[target.stateKey], attempt), true
 		}
 	}
-	if attempt.Outcome == marketEventFeeRateOutcomeSuccess {
+	if attempt.Outcome == feeRateOutcomeSuccess {
 		if record, ok := state.LastGood[target.stateKey]; ok {
 			row := feeRateRecordRow(record, record.ObservedAt, now)
 			if attempt.NextAttempt != nil && now.Before(*attempt.NextAttempt) {
@@ -754,7 +754,7 @@ func (c *marketEventCache) reusableFeeRateRow(
 	return rpc.MarketEventBorrowFeeCoverage{}, false
 }
 
-func feeRateRestartCooldownRow(target marketEventFeeRateTarget, retained marketEventFeeRateRecord, attempt marketEventFeeRateAttempt) rpc.MarketEventBorrowFeeCoverage {
+func feeRateRestartCooldownRow(target feeRateTarget, retained feeRateRecord, attempt feeRateAttempt) rpc.MarketEventBorrowFeeCoverage {
 	row := rpc.MarketEventBorrowFeeCoverage{
 		Symbol: target.contract.Symbol, ContractConID: target.contract.ConID,
 		ContractFingerprint: feeRateTargetFingerprint(target), CoverageScope: rpc.BorrowFeeCoveragePortfolioOnly,
@@ -776,7 +776,7 @@ func feeRateRestartCooldownRow(target marketEventFeeRateTarget, retained marketE
 	return row
 }
 
-func feeRateRecordRow(record marketEventFeeRateRecord, observedAt, evaluateAt time.Time) rpc.MarketEventBorrowFeeCoverage {
+func feeRateRecordRow(record feeRateRecord, observedAt, evaluateAt time.Time) rpc.MarketEventBorrowFeeCoverage {
 	feeRate := record.FeeRate
 	status := rpc.BorrowFeeCoverageScaleUnknown
 	reason := "scale_not_commissioned"
@@ -794,7 +794,7 @@ func feeRateRecordRow(record marketEventFeeRateRecord, observedAt, evaluateAt ti
 	}
 }
 
-func feeRateFailureRow(target marketEventFeeRateTarget, retained marketEventFeeRateRecord, attempt marketEventFeeRateAttempt) rpc.MarketEventBorrowFeeCoverage {
+func feeRateFailureRow(target feeRateTarget, retained feeRateRecord, attempt feeRateAttempt) rpc.MarketEventBorrowFeeCoverage {
 	row := rpc.MarketEventBorrowFeeCoverage{
 		Symbol: target.contract.Symbol, ContractConID: target.contract.ConID,
 		ContractFingerprint: feeRateTargetFingerprint(target), CoverageScope: rpc.BorrowFeeCoveragePortfolioOnly,
@@ -898,10 +898,10 @@ func feeRateAggregateHealth(primary rpc.SourceHealth, rows []rpc.MarketEventBorr
 	return health
 }
 
-func selectCompletedFeeRateRecord(target marketEventFeeRateTarget, scopeFingerprint string, bars []ibkrlib.HistoricalBar, observedAt time.Time) (marketEventFeeRateRecord, error) {
+func selectCompletedFeeRateRecord(target feeRateTarget, scopeFingerprint string, bars []ibkrlib.HistoricalBar, observedAt time.Time) (feeRateRecord, error) {
 	completed, _, ok := marketcal.LastCompletedSession(observedAt, marketcal.MarketUSEquity)
 	if !ok {
-		return marketEventFeeRateRecord{}, &ibkrlib.HistoricalRequestError{Category: ibkrlib.HistoricalFailureNoData}
+		return feeRateRecord{}, &ibkrlib.HistoricalRequestError{Category: ibkrlib.HistoricalFailureNoData}
 	}
 	var selected ibkrlib.HistoricalBar
 	selectedDate := ""
@@ -909,10 +909,10 @@ func selectCompletedFeeRateRecord(target marketEventFeeRateTarget, scopeFingerpr
 	for _, bar := range bars {
 		date := regimecore.HistoryBarSessionDate(bar)
 		if date == "" {
-			return marketEventFeeRateRecord{}, &ibkrlib.HistoricalDataValidationError{Reason: "invalid_daily_as_of"}
+			return feeRateRecord{}, &ibkrlib.HistoricalDataValidationError{Reason: "invalid_daily_as_of"}
 		}
 		if _, duplicate := seenDates[date]; duplicate {
-			return marketEventFeeRateRecord{}, &ibkrlib.HistoricalDataValidationError{Reason: "duplicate_session_date"}
+			return feeRateRecord{}, &ibkrlib.HistoricalDataValidationError{Reason: "duplicate_session_date"}
 		}
 		seenDates[date] = struct{}{}
 		if date > completed.Date || (selectedDate != "" && date < selectedDate) {
@@ -922,13 +922,13 @@ func selectCompletedFeeRateRecord(target marketEventFeeRateTarget, scopeFingerpr
 		selectedDate = date
 	}
 	if selectedDate == "" || math.IsNaN(selected.Close) || math.IsInf(selected.Close, 0) || selected.Close < 0 {
-		return marketEventFeeRateRecord{}, &ibkrlib.HistoricalRequestError{Category: ibkrlib.HistoricalFailureNoData}
+		return feeRateRecord{}, &ibkrlib.HistoricalRequestError{Category: ibkrlib.HistoricalFailureNoData}
 	}
 	asOf := marketcal.SessionClose(marketcal.MarketUSEquity, selectedDate)
 	if asOf.IsZero() || asOf.After(observedAt) {
-		return marketEventFeeRateRecord{}, &ibkrlib.HistoricalDataValidationError{Reason: "invalid_daily_as_of"}
+		return feeRateRecord{}, &ibkrlib.HistoricalDataValidationError{Reason: "invalid_daily_as_of"}
 	}
-	return marketEventFeeRateRecord{
+	return feeRateRecord{
 		ScopeFingerprint: scopeFingerprint, IdentityFingerprint: target.identityFingerprint,
 		ContractFingerprint: target.contractFingerprint,
 		Contract:            feeRateStoredContract(target.contract), SessionDate: selectedDate,
@@ -988,9 +988,9 @@ func normalizeFeeRateContract(contract ibkrlib.Contract) ibkrlib.Contract {
 	return contract
 }
 
-func feeRateStoredContract(contract ibkrlib.Contract) marketEventFeeRateContract {
+func feeRateStoredContract(contract ibkrlib.Contract) feeRateContract {
 	contract = normalizeFeeRateContract(contract)
-	return marketEventFeeRateContract{
+	return feeRateContract{
 		ConID: contract.ConID, Symbol: contract.Symbol, SecType: contract.SecType,
 		Expiry: contract.Expiry, Strike: contract.Strike, Right: contract.Right, Multiplier: contract.Multiplier,
 		Exchange: contract.Exchange, PrimaryExch: contract.PrimaryExch, Currency: contract.Currency,
@@ -999,14 +999,14 @@ func feeRateStoredContract(contract ibkrlib.Contract) marketEventFeeRateContract
 	}
 }
 
-func marketEventFeeRateContractFingerprint(contract ibkrlib.Contract) string {
+func feeRateContractFingerprint(contract ibkrlib.Contract) string {
 	contract = normalizeFeeRateContract(contract)
 	payload, _ := json.Marshal(feeRateStoredContract(contract))
 	digest := sha256.Sum256(append([]byte("market-event-fee-rate-route-v2\x00"), payload...))
 	return "sha256:" + hex.EncodeToString(digest[:])
 }
 
-func marketEventFeeRateIdentityFingerprint(contract ibkrlib.Contract) string {
+func feeRateIdentityFingerprint(contract ibkrlib.Contract) string {
 	contract = normalizeFeeRateContract(contract)
 	identity := struct {
 		ConID     int    `json:"conid"`
@@ -1024,7 +1024,7 @@ func marketEventFeeRateIdentityFingerprint(contract ibkrlib.Contract) string {
 	return "sha256:" + hex.EncodeToString(digest[:])
 }
 
-func marketEventFeeRateScopeFingerprint(scope stateio.BrokerScope) string {
+func FeeRateScopeFingerprint(scope stateio.BrokerScope) string {
 	payload := strings.ToUpper(strings.TrimSpace(scope.KeyAccount())) + "\x00" + strings.ToLower(strings.TrimSpace(scope.Mode))
 	digest := sha256.Sum256([]byte("market-event-fee-rate-scope-v1\x00" + payload))
 	return "sha256:" + hex.EncodeToString(digest[:])
@@ -1042,8 +1042,8 @@ func sortFeeRateCoverage(rows []rpc.MarketEventBorrowFeeCoverage) {
 	})
 }
 
-func cloneMarketEventFeeRateState(in marketEventFeeRateState) marketEventFeeRateState {
-	out := newMarketEventFeeRateState()
+func cloneFeeRateState(in feeRateState) feeRateState {
+	out := newFeeRateState()
 	if in.Version != 0 {
 		out.Version = in.Version
 	}

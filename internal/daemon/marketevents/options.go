@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package marketevents
 
 import (
 	"context"
@@ -11,8 +11,8 @@ import (
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
-// marketEventOptions is what the daemon gives a cache once, at construction.
-type marketEventOptions struct {
+// Options is what the daemon gives a cache once, at construction.
+type Options struct {
 	Now func() time.Time // nil is the wall clock
 	// NoIBKRHosts keeps the IBKR borrow-fee FTP dial off under another broker.
 	NoIBKRHosts bool
@@ -27,35 +27,35 @@ type marketEventOptions struct {
 	// stream's receipt, and whether every held row belongs to the scope.
 	StreamHealth     func(stateio.BrokerScope, ibkrlib.PortfolioStreamHealth, time.Time) string
 	PositionsInScope func([]*ibkrlib.RawPosition, stateio.BrokerScope) bool
-	Sources          marketEventSources
+	Sources          Sources
 }
 
-// marketEventSources replaces reads of the outside world in tests. A nil field is the
+// Sources replaces reads of the outside world in tests. A nil field is the
 // production read: Nasdaq Trader, IBKR's FTP hosts, and the connector handed
 // to the snapshot.
-type marketEventSources struct {
-	RegSHO func(ctx context.Context, now time.Time) (marketEventRegSHOEntry, error)
-	Halts  func(ctx context.Context) (marketEventHaltsEntry, error)
+type Sources struct {
+	RegSHO func(ctx context.Context, now time.Time) (RegSHOEntry, error)
+	Halts  func(ctx context.Context) (HaltsEntry, error)
 	// BorrowFees acquires the IBKR short-stock file. lastSourceURL names the
 	// endpoint that served the retained last-good file, which is tried first.
-	BorrowFees         func(ctx context.Context, lastSourceURL string) (marketEventBorrowFeeEntry, error)
+	BorrowFees         func(ctx context.Context, lastSourceURL string) (BorrowFeeEntry, error)
 	HistoricalFeeRates func(context.Context, ibkrlib.Contract, int, time.Duration) ([]ibkrlib.HistoricalBar, error)
 	Positions          func() ([]*ibkrlib.RawPosition, ibkrlib.PortfolioStreamHealth, error)
-	Inventory          func() (borrowInventoryTransport, bool)
+	Inventory          func() (InventoryTransport, bool)
 }
 
-// marketEventHoldLine borrows the daemon's market-data line of a symbol until release.
-type marketEventHoldLine func(ctx context.Context, symbol string) (release func(), err error)
+// HoldLine borrows the daemon's market-data line of a symbol until release.
+type HoldLine func(ctx context.Context, symbol string) (release func(), err error)
 
-func newMarketEventCache(o marketEventOptions) *marketEventCache {
-	c := &marketEventCache{
+func New(o Options) *Cache {
+	c := &Cache{
 		noIBKRHosts: o.NoIBKRHosts, offline: o.Offline, infof: o.Infof, warnf: o.Warnf,
 		streamHealth: o.StreamHealth, positionsInScope: o.PositionsInScope,
 		fetchRegSHO: o.Sources.RegSHO, fetchHalts: o.Sources.Halts, fetchBorrowFees: o.Sources.BorrowFees,
 		fetchHistoricalFeeRates: o.Sources.HistoricalFeeRates, readCachedPositions: o.Sources.Positions,
 		openInventoryTransport: o.Sources.Inventory,
-		regSHOFreshFor:         marketEventsRegSHOFreshFor,
-		haltsFreshFor:          marketEventsHaltsFreshFor,
+		regSHOFreshFor:         regSHOFreshFor,
+		haltsFreshFor:          haltsFreshFor,
 		now:                    o.Now,
 	}
 	if c.now == nil {

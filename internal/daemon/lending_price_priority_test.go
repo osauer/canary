@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/marketevents"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -18,12 +19,12 @@ import (
 func TestLendingDisplayedPriorityBeyondFullBackgroundQueue(t *testing.T) {
 	now := time.Date(2026, 10, 4, 10, 0, 0, 0, time.UTC)
 	s := &Server{}
-	bulk := marketEventBorrowFeeEntry{AsOf: now.Add(-38 * time.Hour), FetchedAt: now, Symbols: map[string]marketEventBorrowFeeRecord{}}
+	bulk := marketevents.BorrowFeeEntry{AsOf: now.Add(-38 * time.Hour), FetchedAt: now, Symbols: map[string]marketevents.BorrowFeeRecord{}}
 	background := []string{}
 	for i := range 150 {
 		symbol := fmt.Sprintf("A%03d", i)
 		background = append(background, symbol)
-		bulk.Symbols[symbol] = marketEventBorrowFeeRecord{Symbol: symbol, ConID: fmt.Sprint(91000 + i), Currency: "USD"}
+		bulk.Symbols[symbol] = marketevents.BorrowFeeRecord{Symbol: symbol, ConID: fmt.Sprint(91000 + i), Currency: "USD"}
 	}
 	health := rpc.SourceHealth{Status: rpc.SourceStatusOK, RefreshState: rpc.SourceRefreshNotDue}
 	s.lendingMarketRowsForFamily(bulk, health, background, now, "short_interest")
@@ -163,12 +164,12 @@ func TestShortInterestFinalMarketRankingOwnsDisplayedPriority(t *testing.T) {
 	m := &syntheticMarketEvents{now: &now}
 	s.marketCaches.marketEvents = m.cache()
 	friday := time.Date(2026, 10, 2, 19, 55, 0, 0, time.UTC)
-	file := marketEventBorrowFeeEntry{AsOf: friday, SourceURL: "ftp://synthetic.invalid/usa.txt", Symbols: map[string]marketEventBorrowFeeRecord{}}
+	file := marketevents.BorrowFeeEntry{AsOf: friday, SourceURL: "ftp://synthetic.invalid/usa.txt", Symbols: map[string]marketevents.BorrowFeeRecord{}}
 	s.marketCaches.shortInterest.publication = shortInterestPublication{URL: "https://cdn.finra.org/equity/otcmarket/biweekly/shrt20260915.csv", SettlementDate: "2026-09-15", FetchedAt: now}
 	s.marketCaches.lendingMarket.entries = map[string]lendingMarketEntry{}
 	for i, symbol := range []string{"AAA", "BBB"} {
 		c := rpc.ContractParams{Symbol: symbol, SecType: "STK", Currency: "USD", ConID: 91001 + i, Exchange: "SMART"}
-		file.Symbols[symbol] = marketEventBorrowFeeRecord{Symbol: symbol, ConID: fmt.Sprint(c.ConID), Currency: "USD", FeeRate: 60}
+		file.Symbols[symbol] = marketevents.BorrowFeeRecord{Symbol: symbol, ConID: fmt.Sprint(c.ConID), Currency: "USD", FeeRate: 60}
 		s.marketCaches.shortInterest.publication.Rows = append(s.marketCaches.shortInterest.publication.Rows, rpc.ShortInterestRow{Symbol: symbol, Name: "Synthetic " + symbol, Market: "NYSE", SettlementDate: "2026-09-15", ShortInterestShares: 100, AverageDailyVolume: 50})
 		price := float64(10 + i*90)
 		daily := rpc.LendingMarketRow{Symbol: symbol, Contract: c, Status: "partial", CheckedAt: now.Add(-time.Hour), ValidUntil: now.Add(-time.Minute), Price: &price, PriceKind: "close", PriceAt: time.Date(2026, 10, 2, 0, 0, 0, 0, time.UTC)}
@@ -198,7 +199,7 @@ func TestShortInterestFilteredKnownMatchRetainsProvisionalIdentity(t *testing.T)
 	m := &syntheticMarketEvents{now: &now}
 	s.marketCaches.marketEvents = m.cache()
 	friday := time.Date(2026, 10, 2, 19, 55, 0, 0, time.UTC)
-	m.deliver(t, s.marketCaches.marketEvents, friday, marketEventBorrowFeeEntry{AsOf: friday, SourceURL: "ftp://synthetic.invalid/usa.txt", Symbols: map[string]marketEventBorrowFeeRecord{"BBB": {Symbol: "BBB", ConID: "91002", Currency: "USD", FeeRate: 60}}})
+	m.deliver(t, s.marketCaches.marketEvents, friday, marketevents.BorrowFeeEntry{AsOf: friday, SourceURL: "ftp://synthetic.invalid/usa.txt", Symbols: map[string]marketevents.BorrowFeeRecord{"BBB": {Symbol: "BBB", ConID: "91002", Currency: "USD", FeeRate: 60}}})
 	s.marketCaches.shortInterest.publication = shortInterestPublication{URL: "https://cdn.finra.org/equity/otcmarket/biweekly/shrt20260915.csv", SettlementDate: "2026-09-15", FetchedAt: now, Rows: []rpc.ShortInterestRow{
 		{Symbol: "AAA", Name: "Synthetic Alpha", Market: "NYSE", ShortInterestShares: 200, AverageDailyVolume: 50, SettlementDate: "2026-09-15"},
 		{Symbol: "BBB", Name: "Synthetic Beta", Market: "NYSE", ShortInterestShares: 100, AverageDailyVolume: 50, SettlementDate: "2026-09-15"},

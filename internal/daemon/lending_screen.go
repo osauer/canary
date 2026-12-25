@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/marketevents"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
 )
@@ -27,7 +28,7 @@ func (s *Server) handleLendingScreen(ctx context.Context, req *rpc.Request) (*rp
 	}
 	// Reuse the source refresh gate, session calendar, durable cache and backoff.
 	// No per-symbol broker requests or historical FEE_RATE fallback are made.
-	bulk, health, _ := s.marketCaches.marketEvents.loadBorrowFees(ctx)
+	bulk, health, _ := s.marketCaches.marketEvents.BorrowFees(ctx)
 	now := s.now().UTC()
 	result := lendingScreenCandidates(bulk, health, p, now)
 	if result.Status == "observed" {
@@ -40,11 +41,11 @@ func (s *Server) handleLendingScreen(ctx context.Context, req *rpc.Request) (*rp
 			symbols = append(symbols, r.Symbol)
 		}
 		market := s.lendingMarketRowsForFamily(bulk, health, symbols, now, "lending", symbols[:min(p.Limit, len(symbols))])
-		dates := s.marketCaches.marketEvents.borrowFeeDates(bulk)
+		dates := s.marketCaches.marketEvents.BorrowFeeDates(bulk)
 		for i := range result.Rows {
 			result.Rows[i].Market = &market[i]
-			result.Rows[i].History = lendingFeeHistory(dates, result.Rows[i].Symbol, bulk.Symbols[result.Rows[i].Symbol].ConID, now)
-			result.Rows[i].HighDates = lendingHighDates(dates, result.Rows[i].Symbol, bulk.Symbols[result.Rows[i].Symbol].ConID, p.MinRate, now)
+			result.Rows[i].History = marketevents.FeeHistory(dates, result.Rows[i].Symbol, bulk.Symbols[result.Rows[i].Symbol].ConID, now)
+			result.Rows[i].HighDates = marketevents.HighFeeDates(dates, result.Rows[i].Symbol, bulk.Symbols[result.Rows[i].Symbol].ConID, p.MinRate, now)
 		}
 		finishLendingScreen(&result, p)
 		if len(result.Rows) > 0 {
@@ -59,14 +60,14 @@ func (s *Server) handleLendingScreen(ctx context.Context, req *rpc.Request) (*rp
 	return &result, nil
 }
 
-func lendingScreenCandidates(bulk marketEventBorrowFeeEntry, health rpc.SourceHealth, p rpc.LendingScreenParams, now time.Time) rpc.LendingScreenResult {
+func lendingScreenCandidates(bulk marketevents.BorrowFeeEntry, health rpc.SourceHealth, p rpc.LendingScreenParams, now time.Time) rpc.LendingScreenResult {
 	out := rpc.LendingScreenResult{Kind: "lending_screen", Universe: "us_short_stock", Status: "unavailable", AsOf: bulk.AsOf, ObservedAt: bulk.FetchedAt, Params: p, SkippedRows: bulk.SkippedRows, Rows: []rpc.LendingScreenRow{}, SourceHealth: health}
 	for _, rec := range bulk.Symbols {
 		if rec.Currency == "USD" {
 			out.Total++
 		}
 	}
-	if !borrowFeeFTPPolicyUsable(health) || bulk.AsOf.IsZero() || bulk.FetchedAt.IsZero() || bulk.AsOf.After(bulk.FetchedAt) || bulk.FetchedAt.After(now) || now.Sub(bulk.AsOf) > 96*time.Hour || now.Sub(bulk.FetchedAt) > 96*time.Hour {
+	if !marketevents.BorrowFeePolicyUsable(health) || bulk.AsOf.IsZero() || bulk.FetchedAt.IsZero() || bulk.AsOf.After(bulk.FetchedAt) || bulk.FetchedAt.After(now) || now.Sub(bulk.AsOf) > 96*time.Hour || now.Sub(bulk.FetchedAt) > 96*time.Hour {
 		return out
 	}
 	out.Status = "observed"
@@ -79,7 +80,7 @@ func lendingScreenCandidates(bulk marketEventBorrowFeeEntry, health rpc.SourceHe
 		if rec.FeeRate < p.MinRate || slices.Contains(p.Exclude, symbol) {
 			continue
 		}
-		coverage, _ := bulkBorrowFeeCoverage([]string{symbol}, bulk, health)
+		coverage, _ := marketevents.BulkBorrowFeeCoverage([]string{symbol}, bulk, health)
 		out.Rows = append(out.Rows, rpc.LendingScreenRow{MarketEventBorrowFeeCoverage: coverage[0], Name: rec.Name, Currency: rec.Currency})
 	}
 	return out

@@ -48,7 +48,7 @@ import (
 //     (risk.EvaluateUnreconciledClock);
 //   - no public site is asked: the regime sources above, the earnings
 //     provider (simulatorOfflineURL), Nasdaq Trader's Reg SHO list and halts
-//     and the borrow-fee FTP (marketEventCache.offline) and the S&P 500
+//     and the borrow-fee FTP (Cache.offline) and the S&P 500
 //     members refresh (embedded list only); macro and Treasury bill readers
 //     are off (a simulated daemon forces Options.DisableMacroSources), and
 //     the config is refused with the Flex fetch on or a cash-ledger web

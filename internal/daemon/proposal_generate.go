@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/marketevents"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -1702,7 +1703,7 @@ func proposalMarketEventFlags(prop rpc.TradeProposal, events *rpc.MarketEventsRe
 		out = append(out, flag)
 	}
 	slices.SortFunc(out, func(a, b rpc.MarketEventFlag) int {
-		if c := cmpMarketEventSeverity(a.Severity, b.Severity); c != 0 {
+		if c := marketevents.CompareSeverity(a.Severity, b.Severity); c != 0 {
 			return c
 		}
 		return strings.Compare(a.ID, b.ID)

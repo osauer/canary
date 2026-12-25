@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package marketevents
 
 import (
 	"context"
@@ -20,41 +20,41 @@ import (
 )
 
 const (
-	marketEventFeeRateScope           = "market/events/borrow-fees-tws"
-	marketEventFeeRateStateKind       = "borrow_fee_tws.current.v1"
-	marketEventFeeRateObservationKind = "borrow_fee_tws.fetch_outcome.v1"
-	marketEventFeeRateSource          = "ibkr.tws.historical_fee_rate"
+	feeRateScope           = "market/events/borrow-fees-tws"
+	feeRateStateKind       = "borrow_fee_tws.current.v1"
+	feeRateObservationKind = "borrow_fee_tws.fetch_outcome.v1"
+	feeRateSource          = "ibkr.tws.historical_fee_rate"
 )
 
-type marketEventFeeRateObservation struct {
+type feeRateObservation struct {
 	StateKey string
-	Attempt  marketEventFeeRateAttempt
-	Record   *marketEventFeeRateRecord
+	Attempt  feeRateAttempt
+	Record   *feeRateRecord
 }
 
-func loadMarketEventFeeRateState(store *corestore.Store, now time.Time) (marketEventFeeRateState, int64, error) {
-	state := newMarketEventFeeRateState()
-	doc, ok, err := store.GetStateDocument(context.Background(), marketEventFeeRateScope, marketEventFeeRateStateKind)
+func loadFeeRateState(store *corestore.Store, now time.Time) (feeRateState, int64, error) {
+	state := newFeeRateState()
+	doc, ok, err := store.GetStateDocument(context.Background(), feeRateScope, feeRateStateKind)
 	if err != nil || !ok {
 		return state, 0, err
 	}
 	if err := stateio.DecodeStrictJSON(doc.JSON, &state); err != nil {
-		return marketEventFeeRateState{}, 0, fmt.Errorf("decode TWS borrow-fee authority: %w", err)
+		return feeRateState{}, 0, fmt.Errorf("decode TWS borrow-fee authority: %w", err)
 	}
-	if err := validateMarketEventFeeRateState(state, now); err != nil {
-		return marketEventFeeRateState{}, 0, fmt.Errorf("validate TWS borrow-fee authority: %w", err)
+	if err := validateFeeRateState(state, now); err != nil {
+		return feeRateState{}, 0, fmt.Errorf("validate TWS borrow-fee authority: %w", err)
 	}
-	return cloneMarketEventFeeRateState(state), doc.Revision, nil
+	return cloneFeeRateState(state), doc.Revision, nil
 }
 
-func (c *marketEventCache) persistMarketEventFeeRateState(
+func (c *Cache) persistFeeRateState(
 	ctx context.Context,
-	state marketEventFeeRateState,
+	state feeRateState,
 	revision int64,
-	observations []marketEventFeeRateObservation,
+	observations []feeRateObservation,
 ) (int64, error) {
 	now := c.now().UTC()
-	if err := validateMarketEventFeeRateState(state, now); err != nil {
+	if err := validateFeeRateState(state, now); err != nil {
 		return 0, err
 	}
 	c.mu.Lock()
@@ -73,7 +73,7 @@ func (c *marketEventCache) persistMarketEventFeeRateState(
 		return 0, err
 	}
 	saved, err := store.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
-		ScopeKey: marketEventFeeRateScope, Kind: marketEventFeeRateStateKind,
+		ScopeKey: feeRateScope, Kind: feeRateStateKind,
 		ExpectedRevision: revision, JSON: statePayload,
 	})
 	if err != nil {
@@ -82,13 +82,13 @@ func (c *marketEventCache) persistMarketEventFeeRateState(
 	return saved.Revision, nil
 }
 
-func validateMarketEventFeeRateState(state marketEventFeeRateState, now time.Time) error {
-	if state.Version != marketEventFeeRateStateVersion || state.LastGood == nil || state.LastAttempts == nil {
+func validateFeeRateState(state feeRateState, now time.Time) error {
+	if state.Version != feeRateStateVersion || state.LastGood == nil || state.LastAttempts == nil {
 		return errors.New("invalid TWS borrow-fee envelope")
 	}
 	now = now.UTC()
 	for key, record := range state.LastGood {
-		if err := validateMarketEventFeeRateRecord(key, record, now); err != nil {
+		if err := validateFeeRateRecord(key, record, now); err != nil {
 			return err
 		}
 		if _, ok := state.LastAttempts[key]; !ok {
@@ -103,14 +103,14 @@ func validateMarketEventFeeRateState(state marketEventFeeRateState, now time.Tim
 			return fmt.Errorf("invalid runtime TWS borrow-fee boundary %q", key)
 		}
 		switch attempt.Outcome {
-		case marketEventFeeRateOutcomeSuccess:
+		case feeRateOutcomeSuccess:
 			record, ok := state.LastGood[key]
 			if !ok || record.ObservedAt != attempt.CompletedAt || attempt.Failure != nil || attempt.RuntimeNextAttempt != nil || attempt.NextAttempt == nil || !attempt.NextAttempt.After(attempt.CompletedAt) {
 				return fmt.Errorf("invalid successful TWS borrow-fee attempt %q", key)
 			}
-		case marketEventFeeRateOutcomeFailure:
+		case feeRateOutcomeFailure:
 			if attempt.NextAttempt == nil || !attempt.NextAttempt.After(attempt.CompletedAt) ||
-				(attempt.Failure != nil && (!validMarketEventFeeRateFailure(attempt.Failure) || attempt.Failure.FailedAt != attempt.CompletedAt)) {
+				(attempt.Failure != nil && (!validFeeRateFailure(attempt.Failure) || attempt.Failure.FailedAt != attempt.CompletedAt)) {
 				return fmt.Errorf("invalid failed TWS borrow-fee attempt %q", key)
 			}
 			if record, ok := state.LastGood[key]; ok && attempt.CompletedAt.Before(record.ObservedAt) {
@@ -123,7 +123,7 @@ func validateMarketEventFeeRateState(state marketEventFeeRateState, now time.Tim
 	return nil
 }
 
-func validateMarketEventFeeRateRecord(key string, record marketEventFeeRateRecord, now time.Time) error {
+func validateFeeRateRecord(key string, record feeRateRecord, now time.Time) error {
 	contract := ibkrlib.Contract{
 		ConID: record.Contract.ConID, Symbol: record.Contract.Symbol, SecType: record.Contract.SecType,
 		Expiry: record.Contract.Expiry, Strike: record.Contract.Strike, Right: record.Contract.Right, Multiplier: record.Contract.Multiplier,
@@ -134,8 +134,8 @@ func validateMarketEventFeeRateRecord(key string, record marketEventFeeRateRecor
 	normalized := normalizeFeeRateContract(contract)
 	if !stateio.ValidSHA256Fingerprint(record.ScopeFingerprint) || !stateio.ValidSHA256Fingerprint(record.IdentityFingerprint) || !stateio.ValidSHA256Fingerprint(record.ContractFingerprint) ||
 		key != record.ScopeFingerprint+":"+record.IdentityFingerprint ||
-		record.IdentityFingerprint != marketEventFeeRateIdentityFingerprint(normalized) ||
-		record.ContractFingerprint != marketEventFeeRateContractFingerprint(normalized) ||
+		record.IdentityFingerprint != feeRateIdentityFingerprint(normalized) ||
+		record.ContractFingerprint != feeRateContractFingerprint(normalized) ||
 		record.Contract != feeRateStoredContract(normalized) || normalized.ConID <= 0 || normalized.SecType != "STK" || normalized.Symbol == "" || normalized.Exchange == "" || normalized.Currency == "" ||
 		!ibkrlib.HistoricalFeeRateUSRouteSupported(normalized, true) ||
 		math.IsNaN(normalized.Strike) || math.IsInf(normalized.Strike, 0) {
@@ -155,7 +155,7 @@ func validateMarketEventFeeRateRecord(key string, record marketEventFeeRateRecor
 	return nil
 }
 
-func validMarketEventFeeRateFailure(failure *rpc.SourceFailure) bool {
+func validFeeRateFailure(failure *rpc.SourceFailure) bool {
 	if !rpc.ValidSourceFailure(failure) {
 		return false
 	}

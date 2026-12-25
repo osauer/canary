@@ -1,16 +1,24 @@
-diff --git a/internal/daemon/market_events.go b/internal/daemon/market_events.go
---- a/internal/daemon/market_events.go
-+++ b/internal/daemon/market_events.go
-@@ -907,7 +907,12 @@ func parseIBKRBorrowFees(body string) (marketEventBorrowFeeEntry, error) {
+diff --git a/internal/daemon/marketevents/borrow_fee_ftp.go b/internal/daemon/marketevents/borrow_fee_ftp.go
+--- a/internal/daemon/marketevents/borrow_fee_ftp.go
++++ b/internal/daemon/marketevents/borrow_fee_ftp.go
+@@ -6,6 +6,7 @@
+ import (
+ 	"bufio"
+ 	"context"
++	"encoding/csv"
+ 	"errors"
+ 	"fmt"
+ 	"io"
+@@ -152,7 +153,12 @@
  		if seenEOF {
- 			return marketEventBorrowFeeEntry{}, invalid
+ 			return BorrowFeeEntry{}, invalid
  		}
 -		fields := strings.Split(line, "|")
 +		reader := csv.NewReader(strings.NewReader(line))
 +		reader.Comma = '|'
 +		fields, err := reader.Read()
 +		if err != nil {
-+			return marketEventBorrowFeeEntry{}, invalid
++			return BorrowFeeEntry{}, invalid
 +		}
  		switch tag := strings.TrimSpace(fields[0]); {
  		case tag == "#BOF":

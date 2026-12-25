@@ -1,13 +1,13 @@
-diff --git a/internal/daemon/market_events.go b/internal/daemon/market_events.go
---- a/internal/daemon/market_events.go
-+++ b/internal/daemon/market_events.go
-@@ -758,8 +758,7 @@ func borrowFeesNotDue(cached marketEventBorrowFeeEntry, lastAttempt *marketEvent
+diff --git a/internal/daemon/marketevents/borrow_fees.go b/internal/daemon/marketevents/borrow_fees.go
+--- a/internal/daemon/marketevents/borrow_fees.go
++++ b/internal/daemon/marketevents/borrow_fees.go
+@@ -247,8 +247,7 @@
  		nextAttempt = new(lastAttempt.NextAttempt.UTC())
  	}
  	if len(cached.Symbols) == 0 {
 -		// No source clock: nothing was ever delivered.
--		health := marketEventSourceHealth("borrow_fee", rpc.SourceStatusUnknown, time.Time{}, now, marketEventsBorrowFeeMaxAge, "low", []string{"IBKR borrow-fee source is outside its official US-equity refresh window"})
-+		health := marketEventSourceHealth("borrow_fee", rpc.SourceStatusUnknown, now, now, marketEventsBorrowFeeMaxAge, "low", []string{"IBKR borrow-fee source is outside its official US-equity refresh window"})
+-		health := sourceHealth("borrow_fee", rpc.SourceStatusUnknown, time.Time{}, now, borrowFeeMaxAge, "low", []string{"IBKR borrow-fee source is outside its official US-equity refresh window"})
++		health := sourceHealth("borrow_fee", rpc.SourceStatusUnknown, now, now, borrowFeeMaxAge, "low", []string{"IBKR borrow-fee source is outside its official US-equity refresh window"})
  		health.RefreshState = rpc.SourceRefreshNotDue
  		health.NextAttempt = nextAttempt
  		applyBorrowFeeLastFailure(&health, lastAttempt)

@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/marketevents"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
@@ -181,7 +182,7 @@ func (s *Server) handleShortInterestScreen(ctx context.Context, req *rpc.Request
 	if s.marketCaches.marketEvents == nil {
 		s.installMarketEventCache()
 	}
-	bulk, health, _ := s.marketCaches.marketEvents.loadBorrowFees(ctx)
+	bulk, health, _ := s.marketCaches.marketEvents.BorrowFees(ctx)
 	symbols := make([]string, len(candidates))
 	for i, row := range candidates {
 		symbols[i] = row.Symbol
@@ -280,8 +281,8 @@ func countShortInterestCoverage(coverage *rpc.ShortInterestCoverage, m *rpc.Lend
 
 // shortInterestFeeUsable reports a published USD borrow fee for the symbol
 // from a source that is current by its own clock.
-func shortInterestFeeUsable(bulk marketEventBorrowFeeEntry, health rpc.SourceHealth, rec marketEventBorrowFeeRecord, symbol string, now time.Time) bool {
-	return borrowFeeFTPPolicyUsable(health) && !bulk.AsOf.IsZero() && !bulk.AsOf.After(bulk.FetchedAt) && !bulk.FetchedAt.After(now) && now.Sub(bulk.AsOf) <= 96*time.Hour && rec.Symbol == symbol && rec.Currency == "USD" && !rec.FeeRateUnpublished && rec.FeeRate >= 0 && !math.IsNaN(rec.FeeRate) && !math.IsInf(rec.FeeRate, 0)
+func shortInterestFeeUsable(bulk marketevents.BorrowFeeEntry, health rpc.SourceHealth, rec marketevents.BorrowFeeRecord, symbol string, now time.Time) bool {
+	return marketevents.BorrowFeePolicyUsable(health) && !bulk.AsOf.IsZero() && !bulk.AsOf.After(bulk.FetchedAt) && !bulk.FetchedAt.After(now) && now.Sub(bulk.AsOf) <= 96*time.Hour && rec.Symbol == symbol && rec.Currency == "USD" && !rec.FeeRateUnpublished && rec.FeeRate >= 0 && !math.IsNaN(rec.FeeRate) && !math.IsInf(rec.FeeRate, 0)
 }
 
 // shortInterestMarketPasses applies the market filters; a filter whose figure

@@ -27,6 +27,12 @@ gammazero -> stateio 1
 ibkrpoll -> pkg/ibkr 1
 internal/breadth/spx -> corestore 1
 internal/cli -> policyfiles 1
+marketevents -> alertshadow 1
+marketevents -> corestore 1
+marketevents -> ibkrpoll 1
+marketevents -> pkg/ibkr 1
+marketevents -> regimecore 1
+marketevents -> stateio 1
 markettape -> corestore 1
 policyfiles -> bookdelta 1
 policyfiles -> briefview 1
@@ -101,10 +107,6 @@ mandate_reduction.go 267
 mandate_reduction_sizer.go 584
 mandate_verdict.go 584
 market_data.go 195
-market_events.go 1546
-market_events_fee_rate.go 967
-market_events_inventory.go 214
-market_events_store.go 491
 market_history_store.go 413
 market_observation_store.go 187
 market_read.go 476

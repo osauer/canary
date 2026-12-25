@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/marketevents"
 	"github.com/osauer/canary/v5/internal/daemon/markettape"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -75,14 +76,14 @@ func (s *Server) handleLendingMarket(ctx context.Context, req *rpc.Request) (*rp
 	if s.marketCaches.marketEvents == nil {
 		s.installMarketEventCache()
 	}
-	bulk, health, _ := s.marketCaches.marketEvents.loadBorrowFees(ctx)
+	bulk, health, _ := s.marketCaches.marketEvents.BorrowFees(ctx)
 	now := s.now().UTC()
 	rows := s.lendingMarketRowsForFamily(bulk, health, symbols, now, "named")
 	return &rpc.LendingMarketResult{Kind: "lending_market", Symbols: symbols, Rows: rows}, nil
 }
 
-func (s *Server) lendingMarketRowsForFamily(bulk marketEventBorrowFeeEntry, health rpc.SourceHealth, symbols []string, now time.Time, family string, displayed ...[]string) []rpc.LendingMarketRow {
-	usable := borrowFeeFTPPolicyUsable(health) && !bulk.AsOf.IsZero() && !bulk.FetchedAt.IsZero() && !bulk.FetchedAt.After(now) && !bulk.AsOf.After(bulk.FetchedAt) && now.Sub(bulk.AsOf) <= 96*time.Hour
+func (s *Server) lendingMarketRowsForFamily(bulk marketevents.BorrowFeeEntry, health rpc.SourceHealth, symbols []string, now time.Time, family string, displayed ...[]string) []rpc.LendingMarketRow {
+	usable := marketevents.BorrowFeePolicyUsable(health) && !bulk.AsOf.IsZero() && !bulk.FetchedAt.IsZero() && !bulk.FetchedAt.After(now) && !bulk.AsOf.After(bulk.FetchedAt) && now.Sub(bulk.AsOf) <= 96*time.Hour
 	out := make([]rpc.LendingMarketRow, 0, len(symbols))
 	cache := &s.marketCaches.lendingMarket
 	cache.mu.Lock()

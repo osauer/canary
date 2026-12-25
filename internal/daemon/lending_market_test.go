@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/broker"
+	"github.com/osauer/canary/v5/internal/daemon/marketevents"
 	"github.com/osauer/canary/v5/internal/daemon/markettape"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -98,7 +99,7 @@ func TestLendingMarketBoundedInterestIdentityAndExpiry(t *testing.T) {
 	friday := time.Date(2026, 10, 2, 19, 0, 0, 0, time.UTC)
 	list := func(at time.Time, conID string) {
 		t.Helper()
-		m.deliver(t, s.marketCaches.marketEvents, at, marketEventBorrowFeeEntry{AsOf: at, SourceURL: "ftp://synthetic.invalid/usa.txt", Symbols: map[string]marketEventBorrowFeeRecord{"AAA": {Symbol: "AAA", ConID: conID, Currency: "USD"}}})
+		m.deliver(t, s.marketCaches.marketEvents, at, marketevents.BorrowFeeEntry{AsOf: at, SourceURL: "ftp://synthetic.invalid/usa.txt", Symbols: map[string]marketevents.BorrowFeeRecord{"AAA": {Symbol: "AAA", ConID: conID, Currency: "USD"}}})
 	}
 	list(friday, "91001")
 	s.marketCaches.lendingMarket.entries = map[string]lendingMarketEntry{}

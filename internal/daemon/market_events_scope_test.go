@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/marketevents"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -21,20 +22,20 @@ import (
 func TestEventHealthStableAcrossCallerScopes(t *testing.T) {
 	now := time.Date(2026, 9, 24, 15, 0, 0, 0, time.UTC)
 	s := &Server{now: func() time.Time { return now }}
-	file := map[string]marketEventBorrowFeeRecord{}
+	file := map[string]marketevents.BorrowFeeRecord{}
 	for _, symbol := range []string{"SYNA", "SYNB", "SYNC", "SYND"} {
-		file[symbol] = marketEventBorrowFeeRecord{Symbol: symbol, FeeRate: 0.25, Available: 100000}
+		file[symbol] = marketevents.BorrowFeeRecord{Symbol: symbol, FeeRate: 0.25, Available: 100000}
 	}
 	ticks := map[string]*ibkr.MarketData{}
-	m := &syntheticMarketEvents{now: &now, inventory: func() (borrowInventoryTransport, bool) {
-		return borrowInventoryTransport{
-			current: func() bool { return true },
-			peek:    func(sym string) *ibkr.MarketData { return ticks[sym] },
-			probe:   func(context.Context, string) (*ibkr.MarketData, error) { return nil, context.DeadlineExceeded },
+	m := &syntheticMarketEvents{now: &now, inventory: func() (marketevents.InventoryTransport, bool) {
+		return marketevents.InventoryTransport{
+			Current: func() bool { return true },
+			Peek:    func(sym string) *ibkr.MarketData { return ticks[sym] },
+			Probe:   func(context.Context, string) (*ibkr.MarketData, error) { return nil, context.DeadlineExceeded },
 		}, true
 	}}
 	s.marketCaches.marketEvents = m.cache()
-	m.deliver(t, s.marketCaches.marketEvents, now.Add(-time.Minute), marketEventBorrowFeeEntry{AsOf: now.Add(-time.Minute), SourceURL: "ftp://synthetic.invalid/usa.txt", Symbols: file})
+	m.deliver(t, s.marketCaches.marketEvents, now.Add(-time.Minute), marketevents.BorrowFeeEntry{AsOf: now.Add(-time.Minute), SourceURL: "ftp://synthetic.invalid/usa.txt", Symbols: file})
 	terminal := rpc.PositionView{Symbol: "SYND", SecType: "STK", Quantity: 5, QuoteExpectation: rpc.QuoteExpectationNone, QuoteExpectationReason: rpc.QuoteExpectationReasonTerminal}
 	book := &rpc.PositionsResult{
 		Stocks:  []rpc.PositionView{{Symbol: "SYNA", SecType: "STK", Quantity: 10}, terminal},

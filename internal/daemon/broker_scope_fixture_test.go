@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v5/internal/daemon/marketevents"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -55,7 +56,7 @@ func scopeFamilies(t *testing.T, scope stateio.BrokerScope) map[string]string {
 		"proposal ignored":     scopedIgnoreKey(scope, "key"),
 		"opportunity revision": opportunityRevision(rpc.Fingerprint{}, rpc.OpportunitySourceFingerprints{}, scope, nil),
 		"proposal revision":    proposalRevisionProjection{Policy: rpc.Fingerprint{}, Account: proposalRevisionAccount(scope), Mode: "paper"}.hash(),
-		"fee rate":             marketEventFeeRateScopeFingerprint(scope),
+		"fee rate":             marketevents.FeeRateScopeFingerprint(scope),
 		"alert authority":      alert.Authority(),
 		"risk capital":         must(riskcapital.ScopeKey(scope)),
 		"reconciliation":       reconScopeIdentity(scope),

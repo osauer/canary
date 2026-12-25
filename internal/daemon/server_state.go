@@ -13,6 +13,7 @@ import (
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
+	"github.com/osauer/canary/v5/internal/daemon/marketevents"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -559,7 +560,7 @@ type marketCacheRuntime struct {
 	// reconnect; without the Once a second postConnectSetup would
 	// spawn a duplicate save goroutine racing the first.
 	contractCacheSaveStarted sync.Once
-	marketEvents             *marketEventCache
+	marketEvents             *marketevents.Cache
 }
 
 type accountRuntime struct {

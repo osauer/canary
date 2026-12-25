@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package marketevents
 
 import (
 	"bufio"
@@ -88,11 +88,11 @@ func TestParseIBKRBorrowFeesProviderFormat2026(t *testing.T) {
 	// flags; only a published extreme fee does, with the bound disclosed.
 	now := entry.AsOf.Add(time.Minute)
 	for _, sym := range []string{"SYNL", "SYNN"} {
-		if flag, ok := marketEventBorrowFeeFlag(sym, entry.Symbols[sym], entry, now); ok {
+		if flag, ok := borrowFeeFlag(sym, entry.Symbols[sym], entry, now); ok {
 			t.Fatalf("%s produced flag %+v", sym, flag)
 		}
 	}
-	flag, ok := marketEventBorrowFeeFlag("SYNX", entry.Symbols["SYNX"], entry, now)
+	flag, ok := borrowFeeFlag("SYNX", entry.Symbols["SYNX"], entry, now)
 	if !ok || flag.ID != rpc.MarketEventBorrowFeeExtreme || !slices.Contains(flag.Details, "available>=10000000") {
 		t.Fatalf("extreme fee flag lost its lower-bound disclosure: ok=%v %+v", ok, flag)
 	}
@@ -117,7 +117,7 @@ func TestBorrowFeeUnpublishedRateIsNotAnObservedZero(t *testing.T) {
 	}
 	entry.FetchedAt = entry.AsOf
 	health := rpc.SourceHealth{Source: "borrow_fee", Status: rpc.SourceStatusOK, RefreshState: rpc.SourceRefreshCurrent}
-	rows, aggregate := bulkBorrowFeeCoverage([]string{"SYNA", "SYNN"}, entry, health)
+	rows, aggregate := BulkBorrowFeeCoverage([]string{"SYNA", "SYNN"}, entry, health)
 	if len(rows) != 2 || rows[0].Status != rpc.BorrowFeeCoverageObserved || rows[0].FeeRate == nil || !rows[0].PolicyEligible {
 		t.Fatalf("published fee row = %+v", rows)
 	}
@@ -135,12 +135,12 @@ func TestBorrowFeeAuthorityLoadsVersion2AndRoundTripsVersion3(t *testing.T) {
 	store := openMarketTestCoreStore(t)
 	v2 := `{"version":2,"last_good":{"fetched_at":"2026-09-23T15:00:00Z","as_of":"2026-09-23T14:58:00Z","source_url":"ftp://ftp3.interactivebrokers.com/usa.txt","symbols":{"SYNA":{"symbol":"SYNA","rebate_rate":3.63,"fee_rate":0.25,"available":300000}}},"last_attempt":{"outcome":"success","attempted_at":"2026-09-23T14:59:00Z","completed_at":"2026-09-23T15:00:00Z"}}`
 	if _, err := store.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
-		ScopeKey: marketEventBorrowFeesScope, Kind: marketEventBorrowFeesStateKind, JSON: []byte(v2),
+		ScopeKey: borrowFeesScope, Kind: borrowFeesStateKind, JSON: []byte(v2),
 	}); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 9, 24, 16, 0, 0, 0, time.UTC)
-	cache := newMarketEventCache(marketEventOptions{Now: func() time.Time { return now }})
+	cache := New(Options{Now: func() time.Time { return now }})
 	if err := cache.UseCoreStore(store); err != nil {
 		t.Fatalf("version 2 authority rejected: %v", err)
 	}
@@ -156,7 +156,7 @@ func TestBorrowFeeAuthorityLoadsVersion2AndRoundTripsVersion3(t *testing.T) {
 	if err := cache.persistBorrowFeeSuccess(ctx, entry, now, now); err != nil {
 		t.Fatal(err)
 	}
-	restarted := newMarketEventCache(marketEventOptions{Now: func() time.Time { return now }})
+	restarted := New(Options{Now: func() time.Time { return now }})
 	if err := restarted.UseCoreStore(store); err != nil {
 		t.Fatalf("version 3 authority rejected: %v", err)
 	}
@@ -168,11 +168,11 @@ func TestBorrowFeeAuthorityLoadsVersion2AndRoundTripsVersion3(t *testing.T) {
 	forged := strings.Replace(v2, `"available":300000`, `"available":300000,"available_lower_bound":true`, 1)
 	other := openMarketTestCoreStore(t)
 	if _, err := other.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
-		ScopeKey: marketEventBorrowFeesScope, Kind: marketEventBorrowFeesStateKind, JSON: []byte(forged),
+		ScopeKey: borrowFeesScope, Kind: borrowFeesStateKind, JSON: []byte(forged),
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := newMarketEventCache(marketEventOptions{Now: func() time.Time { return now }}).UseCoreStore(other); err == nil {
+	if err := New(Options{Now: func() time.Time { return now }}).UseCoreStore(other); err == nil {
 		t.Fatal("version 2 authority carrying version 3 fields was accepted")
 	}
 }
@@ -382,20 +382,20 @@ func TestBorrowFeeFTPFailsOverToSecondEndpoint(t *testing.T) {
 	})
 
 	store := openMarketTestCoreStore(t)
-	cache := newMarketEventCache(marketEventOptions{Now: func() time.Time { return now }, Sources: marketEventSources{BorrowFees: src.fetch}})
+	cache := New(Options{Now: func() time.Time { return now }, Sources: Sources{BorrowFees: src.fetch}})
 	if err := cache.UseCoreStore(store); err != nil {
 		t.Fatal(err)
 	}
 	failedAt := now.Add(-time.Hour)
-	next := failedAt.Add(marketEventsBorrowFeeRetryAfter)
-	if err := cache.persistBorrowFeeFailure(ctx, marketEventBorrowFeeEntry{}, marketEventBorrowFeeAttempt{
-		Outcome: marketEventBorrowFeeOutcomeFailure, AttemptedAt: failedAt, CompletedAt: failedAt, NextAttempt: &next,
+	next := failedAt.Add(borrowFeeRetryAfter)
+	if err := cache.persistBorrowFeeFailure(ctx, BorrowFeeEntry{}, borrowFeeAttempt{
+		Outcome: borrowFeeOutcomeFailure, AttemptedAt: failedAt, CompletedAt: failedAt, NextAttempt: &next,
 		Failure: &rpc.SourceFailure{Code: rpc.SourceFailureDNSFailed, Stage: rpc.SourceFailureStageFTPControlConnect, FailedAt: failedAt, Retryable: true},
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	entry, health, err := cache.loadBorrowFees(ctx)
+	entry, health, err := cache.BorrowFees(ctx)
 	if err != nil || health.Status != rpc.SourceStatusOK || health.LastFailure != nil {
 		t.Fatalf("failover did not recover: err=%v health=%+v", err, health)
 	}
@@ -405,24 +405,24 @@ func TestBorrowFeeFTPFailsOverToSecondEndpoint(t *testing.T) {
 	if !slices.ContainsFunc(health.Notes, func(note string) bool { return strings.HasPrefix(note, "1 malformed") }) {
 		t.Fatalf("skipped provider row not disclosed: %v", health.Notes)
 	}
-	doc, ok, err := store.GetStateDocument(ctx, marketEventBorrowFeesScope, marketEventBorrowFeesStateKind)
+	doc, ok, err := store.GetStateDocument(ctx, borrowFeesScope, borrowFeesStateKind)
 	if err != nil || !ok {
 		t.Fatalf("authority ok=%v err=%v", ok, err)
 	}
-	var state marketEventBorrowFeesState
+	var state borrowFeesState
 	if err := stateio.DecodeStrictJSON(doc.JSON, &state); err != nil {
 		t.Fatal(err)
 	}
-	if state.LastAttempt == nil || state.LastAttempt.Outcome != marketEventBorrowFeeOutcomeSuccess || state.LastAttempt.Failure != nil ||
+	if state.LastAttempt == nil || state.LastAttempt.Outcome != borrowFeeOutcomeSuccess || state.LastAttempt.Failure != nil ||
 		state.LastGood == nil || state.LastGood.SourceURL != entry.SourceURL {
 		t.Fatalf("success did not replace the dns_failed attempt: %+v", state)
 	}
 
-	restarted := newMarketEventCache(marketEventOptions{Now: func() time.Time { return now.Add(time.Minute) }, Sources: marketEventSources{BorrowFees: src.fetch}})
+	restarted := New(Options{Now: func() time.Time { return now.Add(time.Minute) }, Sources: Sources{BorrowFees: src.fetch}})
 	if err := restarted.UseCoreStore(store); err != nil {
 		t.Fatal(err)
 	}
-	served, health, err := restarted.loadBorrowFees(ctx)
+	served, health, err := restarted.BorrowFees(ctx)
 	if err != nil || health.LastFailure != nil || served.SourceURL != entry.SourceURL ||
 		!served.Symbols["SYNL"].AvailableLowerBound || len(dials.snapshot()) != 2 {
 		t.Fatalf("restart lost the receipt: err=%v health=%+v dials=%v", err, health, dials.snapshot())
@@ -430,7 +430,7 @@ func TestBorrowFeeFTPFailsOverToSecondEndpoint(t *testing.T) {
 
 	// Once the retained file ages out, the endpoint that served it goes first.
 	restarted.now = func() time.Time { return now.Add(20 * time.Minute) }
-	if _, _, err := restarted.loadBorrowFees(ctx); err != nil {
+	if _, _, err := restarted.BorrowFees(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if got := dials.snapshot(); !slices.Equal(got[2:], []string{borrowFTPMirror}) {
@@ -448,20 +448,20 @@ func TestBorrowFeeFTPBothEndpointsFailKeepsTypedBackoff(t *testing.T) {
 		borrowFTPDocumented: rejecting.start(t), borrowFTPMirror: "",
 	})
 	store := openMarketTestCoreStore(t)
-	cache := newMarketEventCache(marketEventOptions{Now: func() time.Time { return now }, Sources: marketEventSources{BorrowFees: src.fetch}})
+	cache := New(Options{Now: func() time.Time { return now }, Sources: Sources{BorrowFees: src.fetch}})
 	if err := cache.UseCoreStore(store); err != nil {
 		t.Fatal(err)
 	}
-	_, health, err := cache.loadBorrowFees(ctx)
+	_, health, err := cache.BorrowFees(ctx)
 	if err == nil || health.LastFailure == nil || health.LastFailure.Code != rpc.SourceFailureAuthenticationRejected ||
 		health.LastFailure.Stage != rpc.SourceFailureStageFTPAuthenticate || health.RefreshState != rpc.SourceRefreshFetchFailed {
 		t.Fatalf("typed failure lost: err=%v health=%+v", err, health)
 	}
-	if want := now.Add(marketEventsBorrowFeeRetryAfter); health.NextAttempt == nil || !health.NextAttempt.Equal(want) {
+	if want := now.Add(borrowFeeRetryAfter); health.NextAttempt == nil || !health.NextAttempt.Equal(want) {
 		t.Fatalf("backoff next attempt = %v, want %s", health.NextAttempt, want)
 	}
 	cache.now = func() time.Time { return now.Add(5 * time.Minute) }
-	_, health, _ = cache.loadBorrowFees(ctx)
+	_, health, _ = cache.BorrowFees(ctx)
 	if health.RefreshState != rpc.SourceRefreshFetchFailedBackoff || len(dials.snapshot()) != 2 {
 		t.Fatalf("backoff not honoured: health=%+v dials=%v", health, dials.snapshot())
 	}
@@ -494,7 +494,7 @@ func TestBorrowFeeFTPRetriesStalledPassOnce(t *testing.T) {
 
 func TestBorrowFeeFTPSlowTransferWithinBudget(t *testing.T) {
 	body := syntheticBorrowFeeBody("2026.09.24|11:58:00")
-	slow := func(t *testing.T, transfer time.Duration) (marketEventBorrowFeeEntry, error) {
+	slow := func(t *testing.T, transfer time.Duration) (BorrowFeeEntry, error) {
 		server := &fakeBorrowFTP{body: body, chunks: 8, chunkGap: 100 * time.Millisecond}
 		src, _ := loopbackBorrowFTPSource(t, []string{"ftp-a.test"}, map[string]string{"ftp-a.test": server.start(t)})
 		src.controlTimeout = 250 * time.Millisecond
@@ -514,7 +514,7 @@ func TestBorrowFeeFTPCancellationMidTransferPersistsNothing(t *testing.T) {
 	server := &fakeBorrowFTP{body: syntheticBorrowFeeBody("2026.09.24|11:58:00"), chunks: 50, chunkGap: 200 * time.Millisecond}
 	src, _ := loopbackBorrowFTPSource(t, []string{borrowFTPMirror}, map[string]string{borrowFTPMirror: server.start(t)})
 	store := openMarketTestCoreStore(t)
-	cache := newMarketEventCache(marketEventOptions{Now: func() time.Time { return now }, Sources: marketEventSources{BorrowFees: src.fetch}})
+	cache := New(Options{Now: func() time.Time { return now }, Sources: Sources{BorrowFees: src.fetch}})
 	if err := cache.UseCoreStore(store); err != nil {
 		t.Fatal(err)
 	}
@@ -522,7 +522,7 @@ func TestBorrowFeeFTPCancellationMidTransferPersistsNothing(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		_, _, err := cache.loadBorrowFees(ctx)
+		_, _, err := cache.BorrowFees(ctx)
 		done <- err
 	}()
 	select {
@@ -548,37 +548,37 @@ func TestBorrowFeeFTPCancellationMidTransferPersistsNothing(t *testing.T) {
 			t.Fatalf("sockets left open after cancellation: %v", closed)
 		}
 	}
-	if _, ok, err := store.GetStateDocument(t.Context(), marketEventBorrowFeesScope, marketEventBorrowFeesStateKind); err != nil || ok || cache.borrowFeesLastAttempt != nil {
+	if _, ok, err := store.GetStateDocument(t.Context(), borrowFeesScope, borrowFeesStateKind); err != nil || ok || cache.borrowFeesLastAttempt != nil {
 		t.Fatalf("canceled transfer persisted an attempt: ok=%v err=%v attempt=%+v", ok, err, cache.borrowFeesLastAttempt)
 	}
 }
 
 func TestBorrowFeeNotDueCarriesNextOpen(t *testing.T) {
 	failedAt := time.Date(2026, 9, 23, 19, 48, 36, 0, time.UTC)
-	backoff := failedAt.Add(marketEventsBorrowFeeRetryAfter)
-	failure := &marketEventBorrowFeeAttempt{
-		Outcome: marketEventBorrowFeeOutcomeFailure, AttemptedAt: failedAt, CompletedAt: failedAt, NextAttempt: &backoff,
+	backoff := failedAt.Add(borrowFeeRetryAfter)
+	failure := &borrowFeeAttempt{
+		Outcome: borrowFeeOutcomeFailure, AttemptedAt: failedAt, CompletedAt: failedAt, NextAttempt: &backoff,
 		Failure: &rpc.SourceFailure{Code: rpc.SourceFailureDNSFailed, Stage: rpc.SourceFailureStageFTPControlConnect, FailedAt: failedAt, Retryable: true},
 	}
-	lastGood := marketEventBorrowFeeEntry{
+	lastGood := BorrowFeeEntry{
 		FetchedAt: time.Date(2026, 9, 24, 19, 55, 0, 0, time.UTC), AsOf: time.Date(2026, 9, 24, 19, 50, 0, 0, time.UTC),
-		SourceURL: "ftp://" + borrowFTPMirror + "/usa.txt", Symbols: map[string]marketEventBorrowFeeRecord{"SYNA": {Symbol: "SYNA", FeeRate: 0.25}},
+		SourceURL: "ftp://" + borrowFTPMirror + "/usa.txt", Symbols: map[string]BorrowFeeRecord{"SYNA": {Symbol: "SYNA", FeeRate: 0.25}},
 	}
 	for _, tc := range []struct {
 		name    string
 		now     time.Time
-		cached  marketEventBorrowFeeEntry
-		attempt *marketEventBorrowFeeAttempt
+		cached  BorrowFeeEntry
+		attempt *borrowFeeAttempt
 		next    time.Time
 	}{
-		{"premarket_retained_failure", time.Date(2026, 9, 24, 11, 15, 0, 0, time.UTC), marketEventBorrowFeeEntry{}, failure, time.Date(2026, 9, 24, 13, 30, 0, 0, time.UTC)},
+		{"premarket_retained_failure", time.Date(2026, 9, 24, 11, 15, 0, 0, time.UTC), BorrowFeeEntry{}, failure, time.Date(2026, 9, 24, 13, 30, 0, 0, time.UTC)},
 		{"after_close_last_good", time.Date(2026, 9, 24, 22, 0, 0, 0, time.UTC), lastGood, nil, time.Date(2026, 9, 25, 13, 30, 0, 0, time.UTC)},
 		{"weekend", time.Date(2026, 9, 26, 15, 0, 0, 0, time.UTC), lastGood, failure, time.Date(2026, 9, 28, 13, 30, 0, 0, time.UTC)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			cache := newMarketEventCache(marketEventOptions{Now: func() time.Time { return tc.now }})
+			cache := New(Options{Now: func() time.Time { return tc.now }})
 			cache.borrowFees, cache.borrowFeesLastAttempt = tc.cached, tc.attempt
-			_, health, err := cache.loadBorrowFees(t.Context())
+			_, health, err := cache.BorrowFees(t.Context())
 			if err != nil || health.RefreshState != rpc.SourceRefreshNotDue {
 				t.Fatalf("not-due read err=%v health=%+v", err, health)
 			}
@@ -596,34 +596,34 @@ func TestBorrowFeeLogsFailureClassChangeAndRecovery(t *testing.T) {
 	now := time.Date(2026, 9, 24, 14, 0, 0, 0, time.UTC)
 	var buf bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&buf, nil))
-	var fetch func() (marketEventBorrowFeeEntry, error)
-	cache := newMarketEventCache(marketEventOptions{
+	var fetch func() (BorrowFeeEntry, error)
+	cache := New(Options{
 		Now:     func() time.Time { return now },
 		Infof:   func(f string, a ...any) { logger.Info(fmt.Sprintf(f, a...)) },
 		Warnf:   func(f string, a ...any) { logger.Warn(fmt.Sprintf(f, a...)) },
-		Sources: marketEventSources{BorrowFees: func(context.Context, string) (marketEventBorrowFeeEntry, error) { return fetch() }},
+		Sources: Sources{BorrowFees: func(context.Context, string) (BorrowFeeEntry, error) { return fetch() }},
 	})
 	outcomes := []error{
-		newBorrowFeeFetchError(rpc.SourceFailureTimeout, rpc.SourceFailureStageFTPControlConnect, true),
-		newBorrowFeeFetchError(rpc.SourceFailureTimeout, rpc.SourceFailureStageFTPControlConnect, true),
-		newBorrowFeeFetchError(rpc.SourceFailureAuthenticationRejected, rpc.SourceFailureStageFTPAuthenticate, true),
+		NewBorrowFeeFetchError(rpc.SourceFailureTimeout, rpc.SourceFailureStageFTPControlConnect, true),
+		NewBorrowFeeFetchError(rpc.SourceFailureTimeout, rpc.SourceFailureStageFTPControlConnect, true),
+		NewBorrowFeeFetchError(rpc.SourceFailureAuthenticationRejected, rpc.SourceFailureStageFTPAuthenticate, true),
 		nil,
 		nil,
 	}
 	want := []struct{ warns, recoveries int }{{1, 0}, {1, 0}, {2, 0}, {2, 1}, {2, 1}}
 	for i, outcome := range outcomes {
-		fetch = func() (marketEventBorrowFeeEntry, error) {
+		fetch = func() (BorrowFeeEntry, error) {
 			if outcome != nil {
-				return marketEventBorrowFeeEntry{}, outcome
+				return BorrowFeeEntry{}, outcome
 			}
-			return marketEventBorrowFeeEntry{AsOf: now, SourceURL: "ftp://" + borrowFTPMirror + "/usa.txt",
-				Symbols: map[string]marketEventBorrowFeeRecord{"SYNA": {Symbol: "SYNA", FeeRate: 0.25}}}, nil
+			return BorrowFeeEntry{AsOf: now, SourceURL: "ftp://" + borrowFTPMirror + "/usa.txt",
+				Symbols: map[string]BorrowFeeRecord{"SYNA": {Symbol: "SYNA", FeeRate: 0.25}}}, nil
 		}
-		_, _, _ = cache.loadBorrowFees(t.Context())
+		_, _, _ = cache.BorrowFees(t.Context())
 		logged := buf.String()
 		if warns, recoveries := strings.Count(logged, "level=WARN"), strings.Count(logged, "recovered"); warns != want[i].warns || recoveries != want[i].recoveries {
 			t.Fatalf("after outcome %d: warns=%d recoveries=%d, want %+v\n%s", i, warns, recoveries, want[i], logged)
 		}
-		now = now.Add(marketEventsBorrowFeeRetryAfter + time.Minute)
+		now = now.Add(borrowFeeRetryAfter + time.Minute)
 	}
 }
