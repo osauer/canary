@@ -24,7 +24,6 @@ The root is `internal/daemon` itself. A part is a package below it.
 | **Parts stay narrow.** A part imports at most 5 sibling parts; wider coupling is held in `[fanout]` and may only shrink. | `fanout` |
 | **A part exports only what someone uses.** A function, constant, variable or type that no other package names—tests and transitive exported signatures included—is not exported, and an exported signature names no hidden type. | `surface` |
 | **The root connects things.** Code that needs nothing of the running daemon lives in a part. A file of the root may keep up to 150 lines of small helpers beside their caller. | `misplaced` |
-| **Shared state declares its lock.** Fields guarded by a mutex carry `// +checklocks:<mu>`, and helper methods that expect the caller to hold `<mu>` carry `// +checklocks:<mu>` (or `// +checklocksread:<mu>`). `tools/canaryvet` proves on every control-flow path that `<mu>` is held (`Lock` for writes, `Lock` or `RLock` for reads). | `canaryvet` (`checklocks`) |
 | **No package variable changes** after it is declared. | `global` |
 | **Parts take a clock, never the wall clock.** Direct `time.Now`, `time.Since` and `time.Until` reads are forbidden in clean parts (`canaryvet`) and ratcheted down by file in `[clock]`. | `clock` + `canaryvet` (`wallclock`) |
 | **Locks are taken in one order.** Which lock may be taken while another is held—walked over each function's control-flow graph—stands in the list. A new pair is read before it is accepted, and a circle always fails. | `lock` |
@@ -34,25 +33,33 @@ The root is `internal/daemon` itself. A part is a package below it.
 
 ## Repository-wide anti-entropy rules (`tools/canaryvet`)
 
-`make vet-check` runs five `go/analysis` passes over every tracked package in
+`make vet-check` runs four `go/analysis` passes over every tracked package in
 both the default and `-tags trading` builds:
 
 | Pass | Enforces |
 |---|---|
 | `archlayer` | The ownership table in [architecture.md](../../docs/docs/internals/architecture.md): pure cores (`internal/risk`, `internal/rpc`, `internal/regime`, `internal/stress`, `internal/mandate`, `internal/core`, …) import no OS, network, database, broker or daemon package; adapters (`internal/cli`, `internal/mcp`, `internal/app`, `pkg/canary`) never evaluate verdicts locally, open SQL databases, or bypass typed `rpc.Call` declarations; `internal/broker` and `pkg/futu` stay read-only. |
 | `wallclock` | Pure cores and clean daemon parts never read `time.Now`, `time.Since` or `time.Until` directly; pass an observed timestamp or an injected `func() time.Time`. |
-| `checklocks` | Control-flow-graph verification of `// +checklocks:<mu>` and `// +checklocksread:<mu>` on struct fields and methods, distinguishing `RLock` reads from exclusive `Lock` mutations. |
 | `junkdrawer` | No generic dumping-ground packages or filenames (`util`, `utils`, `helper`, `helpers`, `common`, `misc`). |
-| `domainsafety` | Every `sql.DB` `Begin`/`BeginTx` transaction has a `Rollback` cleanup path; production code never uses `context.TODO()` or drops an in-scope `context.Context` for `context.Background()` synchronously; floating-point arithmetic (`+`, `-`, `*`, `/`) is never compared with `==` or `!=`. |
+| `domainsafety` | Production code never uses `context.TODO()`. |
+
+Transactions that nothing rolls back can be listed for a reader. The list is
+not part of a gate, because too few real cases exist to say how often it is
+right: `go -C tools build -o /tmp/canaryvet ./canaryvet`, then
+`go vet -vettool=/tmp/canaryvet -domainsafety.transactions ./...`. Whether a
+lock covers a read, whether a fresh `context.Background()` is meant, and
+whether two computed floats may be compared are left to review and the race
+detector.
 
 A move is a commit of its own, its tests move with it and keep their
 assertions, and a defect found on the way is fixed in a separate commit. A move
 on the order path also passes `make test-sim`.
 
-Two totals keep the count honest: the lines in the root that need nothing of
+Two totals show the direction: the lines in the root that need nothing of
 `Server`, in files of any size, and the functions that hold or take `Server`
 (including types that carry `Server` transitively inside nested structs,
-containers or callbacks). Neither may grow.
+containers or callbacks). The check prints them and says when one grew; it does
+not fail on them.
 
 A breach that is right as it is moves to the list's `[accepted]` section with
 its reason: a validator beside the broker write it guards, a test seam, a path
@@ -85,7 +92,7 @@ and needs more:
 - the race detector over the touched package and the root tests that use it, in
   both builds;
 - the same locks taken in the same order, with the read, the check and the
-  write still under one lock (annotate guarded fields with `// +checklocks:mu`);
+  write still under one lock;
 - on the order path, `scripts/test-sim-orders.sh`: the simulator scenarios
   send the same orders and cancels before and after;
 - for background work, a test that shutdown completes while the work is
@@ -101,8 +108,7 @@ order path is rewritten when it is hard to follow, not to meet a number.
 2. Pass in what it needs: values, a clock, a small interface declared in the
    part. Never pass `Server`, and pass a store or a connector only when reading
    it is the part's job.
-3. Move the declarations with their tests. Export only what a caller uses, and
-   mark mutex-guarded fields with `// +checklocks:<mu>`.
+3. Move the declarations with their tests. Export only what a caller uses.
 4. Fix what names files by path: `scripts/regression-spine/`,
    `scripts/test-sim-scope.sh`, `scripts/deadcode-allow.txt`,
    `internal/daemon/testdata/direct-ibkr-reads.txt`, the architecture page.

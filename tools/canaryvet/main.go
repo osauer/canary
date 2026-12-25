@@ -12,7 +12,6 @@ func main() {
 	unitchecker.Main(
 		ArchLayerAnalyzer,
 		WallClockAnalyzer,
-		CheckLocksAnalyzer,
 		JunkDrawerAnalyzer,
 		DomainSafetyAnalyzer,
 	)

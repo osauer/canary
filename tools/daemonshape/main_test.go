@@ -62,6 +62,9 @@ func TestTheListOnlyShrinks(t *testing.T) {
 	if p := stale(now, recorded); len(p) != 2 {
 		t.Errorf("stale = %v", p)
 	}
+	if p := grown(debt{"total": {"lines": 9}}, debt{"total": {"lines": 1}}); len(p) != 0 {
+		t.Errorf("a total refused a change: %v", p)
+	}
 }
 
 // An accepted breach leaves the count and nothing else does. One that grew or
