@@ -63,7 +63,7 @@ func TestFlexQueryRotationKeepsRetiredEvidenceOutOfActiveProjection(t *testing.T
 	if err != nil || len(oldRecords) != 1 {
 		t.Fatalf("legacy active projection records=%d err=%v", len(oldRecords), err)
 	}
-	oldStatements, err := reportingStatementsFromMetadata(oldRecords)
+	oldStatements, err := flexstore.Headers(oldRecords)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestFlexQueryRotationKeepsRetiredEvidenceOutOfActiveProjection(t *testing.T
 	if err != nil || len(newRecords) != 1 {
 		t.Fatalf("replacement active projection records=%d err=%v", len(newRecords), err)
 	}
-	statements, err := reportingStatementsFromMetadata(newRecords)
+	statements, err := flexstore.Headers(newRecords)
 	if err != nil {
 		t.Fatal(err)
 	}

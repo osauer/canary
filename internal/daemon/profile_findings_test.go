@@ -55,7 +55,7 @@ func TestReportingMetadataSkipsUnusedPositionAndFinancingArrays(t *testing.T) {
 	records := []corestore.StatementRecord{{Kind: corestore.StatementRecordMetadata, RawJSON: raw, GeneratedAt: now, AccountKey: "SYNTHETIC"}}
 	result := testing.Benchmark(func(b *testing.B) {
 		for b.Loop() {
-			rows, err := reportingStatementsFromMetadata(records)
+			rows, err := flexstore.Headers(records)
 			if err != nil || len(rows) != 1 || !rows[0].ToDate.Equal(now) || rows[0].ManifestVersion != flexstmt.ManifestVersion {
 				b.Fatalf("reporting header lost: %v", err)
 			}
@@ -67,7 +67,7 @@ func TestReportingMetadataSkipsUnusedPositionAndFinancingArrays(t *testing.T) {
 	}
 	for _, bad := range []string{`{`, `{"version":0}`, `{"version":8,"coverage":"invalid"}`} {
 		records[0].RawJSON = []byte(bad)
-		if _, err := reportingStatementsFromMetadata(records); err == nil {
+		if _, err := flexstore.Headers(records); err == nil {
 			t.Fatal("invalid reporting metadata accepted")
 		}
 	}
