@@ -106,7 +106,7 @@ func TestFlexQueryRotationKeepsRetiredEvidenceOutOfActiveProjection(t *testing.T
 	if tradeStatus != flexstmt.QueryRequirementEmpty {
 		t.Fatalf("retired complete Trades evidence certified replacement: status=%q", tradeStatus)
 	}
-	restartFlexCheckWith(t, srv, store, flexFetchStateV2{
+	restartFlexCheckWith(t, srv, store, flexCheckDocument{
 		QueryFingerprint: oldSelection.ActiveQueryFingerprint,
 		Stage:            rpc.ReconReportStateActionRequired, LastReason: rpc.ReconReportReasonQueryInvalid,
 		LastBrokerCode: "1012",

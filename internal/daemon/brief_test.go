@@ -429,8 +429,8 @@ func TestRestartAfterRawRetentionResumesProjectionWithoutRedownload(t *testing.T
 	if err := os.Chtimes(filepath.Join(dir, fixtureName), now, now); err != nil {
 		t.Fatal(err)
 	}
-	target, _ := flexDailyWindow(now)
-	writeFlexCheckState(t, firstCore, flexFetchStateV2{
+	target := latestCompletedFlexDate(now)
+	writeFlexCheckState(t, firstCore, flexCheckDocument{
 		Stage: rpc.ReconReportStateChecking, QueryFingerprint: queryFingerprint, LastAttempt: now, TargetDate: target,
 	})
 	if err := firstCore.Close(); err != nil {
@@ -460,7 +460,7 @@ func TestRestartAfterRawRetentionResumesProjectionWithoutRedownload(t *testing.T
 	if !restarted.startFlexFetch(t.Context(), false) {
 		t.Fatal("projection recovery did not start")
 	}
-	restarted.flex.flexFetch.wait()
+	waitFlexCheck(t, restarted)
 	if fetchCalls != 0 || projectionCalls != 1 || restarted.flexFetchStatusAt(now).State != rpc.ReconReportStateCurrent {
 		t.Fatalf("recovery fetch=%d projection=%d status=%+v", fetchCalls, projectionCalls, restarted.flexFetchStatusAt(now))
 	}
@@ -482,7 +482,7 @@ func TestDrawdownLatchFlexRechecksBackOffUntilCoverage(t *testing.T) {
 		logger:    NewLogger(&bytes.Buffer{}, "error"),
 	}
 	latchAt := current.Add(-30 * time.Minute)
-	restartFlexCheckWith(t, s, core, flexFetchStateV2{LastAttempt: latchAt.Add(-time.Hour)})
+	restartFlexCheckWith(t, s, core, flexCheckDocument{LastAttempt: latchAt.Add(-time.Hour)})
 	var fetchCalls int
 	s.testSeams.flexFetchOnceFn = func(context.Context, time.Time) (flexFetchOutcome, error) {
 		fetchCalls++
@@ -493,7 +493,7 @@ func TestDrawdownLatchFlexRechecksBackOffUntilCoverage(t *testing.T) {
 		if got := s.maybeFetchFlexForLatch(t.Context(), latchAt); got != want {
 			t.Fatalf("%s: recheck fired=%v, want %v (calls=%d)", note, got, want, fetchCalls)
 		}
-		s.flex.flexFetch.wait()
+		waitFlexCheck(t, s)
 	}
 
 	fire(true, "first post-latch recheck")
@@ -525,7 +525,7 @@ func TestDrawdownLatchFlexRechecksBackOffUntilCoverage(t *testing.T) {
 
 func berlinTestTime(t *testing.T, year int, month time.Month, day, hour, minute int) time.Time {
 	t.Helper()
-	berlin, err := time.LoadLocation(flexScheduleZone)
+	berlin, err := time.LoadLocation("Europe/Berlin")
 	if err != nil {
 		t.Fatal(err)
 	}

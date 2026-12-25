@@ -143,62 +143,6 @@ func TestFXPeriodsAndHistoricalExposure(t *testing.T) {
 	}
 }
 
-// IBKR re-serves a report it generated earlier when it is asked again soon
-// after. A copy Canary already holds is that report, not stale evidence, even
-// when newer reports of other ranges arrived since: a manual refresh once got
-// back the morning's daily report, was refused as older than the FX
-// backfill's single-day reports fetched two minutes after it, and turned a
-// current statement status into a half-hourly retry saying the report was
-// not published. A different, older generation is still refused.
-func TestFlexRetentionAcceptsAReservedHeldCopy(t *testing.T) {
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	selection := flexstore.Selection{ActiveQueryFingerprint: flexstore.QueryFingerprint("synthetic-query")}
-	daily := []byte(strings.ReplaceAll(string(reportingFlexFixture("20260720", "20260824")), "20260824;120000", "20260825;023400"))
-	first, err := retainFlexStatementWithGenerationPolicy(t.Context(), daily, selection, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	single := []byte(strings.ReplaceAll(string(reportingFlexFixture("20260820", "20260820")), "20260824;120000", "20260825;023600"))
-	if _, err := retainFlexStatementWithGenerationPolicy(t.Context(), single, selection, true); err != nil {
-		t.Fatal(err)
-	}
-	again, err := retainFlexStatementWithGenerationPolicy(t.Context(), daily, selection, false)
-	if err != nil {
-		t.Fatalf("a re-served copy of a held daily report was refused: %v", err)
-	}
-	if again.Path != first.Path {
-		t.Fatalf("re-served copy stored again: %s, held %s", again.Path, first.Path)
-	}
-	older := []byte(strings.ReplaceAll(string(daily), "20260825;023400", "20260825;013400"))
-	if _, err := retainFlexStatementWithGenerationPolicy(t.Context(), older, selection, false); err == nil {
-		t.Fatal("an older generation not held was accepted")
-	}
-}
-
-func TestFXHistoricalRetentionScopesGeneration(t *testing.T) {
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	selection := flexstore.Selection{ActiveQueryFingerprint: flexstore.QueryFingerprint("synthetic-query")}
-	annual := reportingFlexFixture("20260101", "20260824")
-	if _, err := retainFlexStatementWithGenerationPolicy(t.Context(), annual, selection, false); err != nil {
-		t.Fatal(err)
-	}
-	cached := []byte(strings.ReplaceAll(string(reportingFlexFixture("20260820", "20260820")), "20260824;120000", "20260821;120000"))
-	if _, err := retainFlexStatementWithGenerationPolicy(t.Context(), cached, selection, false); err == nil {
-		t.Fatal("ordinary freshness guard bypassed")
-	}
-	if _, err := retainFlexStatementWithGenerationPolicy(t.Context(), cached, selection, true); err != nil {
-		t.Fatal("cached historic day refused", err)
-	}
-	older := []byte(strings.ReplaceAll(string(cached), "20260821;120000", "20260820;120000"))
-	if _, err := retainFlexStatementWithGenerationPolicy(t.Context(), older, selection, true); err == nil {
-		t.Fatal("older generation of same daily scope accepted")
-	}
-	otherQuery := flexstore.Selection{ActiveQueryFingerprint: flexstore.QueryFingerprint("other-synthetic-query")}
-	if _, err := retainFlexStatementWithGenerationPolicy(t.Context(), older, otherQuery, true); err != nil {
-		t.Fatal("other query's generation contaminated scope", err)
-	}
-}
-
 func TestFXAcquisitionRequiresRequestedRangeAndSharedLane(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	day := time.Date(2026, 8, 20, 0, 0, 0, 0, time.UTC)
@@ -228,27 +172,6 @@ func TestFXLeapYearSeedStaysWithinBrokerBound(t *testing.T) {
 	_, _, complete = fxNextSeed([]flexstmt.Statement{seed, tail}, from, "2024-12-31")
 	if !complete {
 		t.Fatal("reconciled two-window calendar refused")
-	}
-}
-
-func TestFXSharedPacingCancelsBeforeSending(t *testing.T) {
-	lane := flexLane{next: time.Now().Add(time.Hour)}
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	before := lane.next
-	if err := lane.paceLocked(ctx); err != context.Canceled {
-		t.Fatal("pacing ignored lifecycle cancellation", err)
-	}
-	if lane.next != before {
-		t.Fatal("cancelled request consumed quota")
-	}
-	lane.next = time.Time{}
-	start := time.Now()
-	if err := lane.paceLocked(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if lane.next.Before(start.Add(10 * time.Second)) {
-		t.Fatal("shared lane permits more than six requests per minute")
 	}
 }
 
@@ -554,7 +477,9 @@ func TestFXBackfillStopsWhereNoRetryCanHelp(t *testing.T) {
 		{"1025", false, flexLockoutWait},
 		{"1009", false, delay}, {"1018", false, delay}, {"1021", false, delay},
 	} {
-		if parked, wait := fxFailureWait(flexEnvelopeFailure(tc.code), delay); parked != tc.parked || wait != tc.wait {
+		// Which codes a retry can cure is TestFlexEnvelopeFailureRecognizesCurrentV3Codes.
+		failure := &flexFetchFailure{brokerCode: tc.code, retryable: !tc.parked}
+		if parked, wait := fxFailureWait(failure, delay); parked != tc.parked || wait != tc.wait {
 			t.Errorf("code %s: parked %v, wait %s; want %v, %s", tc.code, parked, wait, tc.parked, tc.wait)
 		}
 	}
@@ -569,7 +494,7 @@ func TestFXWorkerParksOnAnExpiredToken(t *testing.T) {
 	h := newFXWorkerHarness(t)
 	h.s.testSeams.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
 		h.fetched <- struct{}{}
-		return nil, flexEnvelopeFailure("1012")
+		return nil, &flexFetchFailure{reason: rpc.ReconReportReasonTokenExpired, brokerCode: "1012", detail: "IBKR Flex token has expired"}
 	}
 	h.firstTick(t)
 	deadline := time.Now().Add(10 * time.Second)

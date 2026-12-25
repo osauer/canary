@@ -111,7 +111,13 @@ func TestFlexEnvelopeFailureRecognizesCurrentV3Codes(t *testing.T) {
 		reason    string
 		retryable bool
 	}{
+		{code: "1009", reason: rpc.ReconReportReasonServiceBusy, retryable: true},
+		{code: "1011", reason: rpc.ReconReportReasonServiceInactive},
+		{code: "1012", reason: rpc.ReconReportReasonTokenExpired},
+		{code: "1013", reason: rpc.ReconReportReasonIPRestricted},
+		{code: "1015", reason: rpc.ReconReportReasonTokenInvalid},
 		{code: "1017", reason: rpc.ReconReportReasonResponseInvalid, retryable: true},
+		{code: "1018", reason: rpc.ReconReportReasonRateLimited, retryable: true},
 		{code: "1020", reason: rpc.ReconReportReasonResponseInvalid, retryable: true},
 		{code: "1021", reason: rpc.ReconReportReasonReportNotReady, retryable: true},
 		{code: "1025", reason: rpc.ReconReportReasonResponseInvalid, retryable: true},

@@ -19,7 +19,7 @@ func TestFlexStatusUsesCommittedProjectionUnderPollingLoad(t *testing.T) {
 	s, _ := newFlexScheduleTestServer(t, &now)
 	name := "flex-" + flexstore.QueryFingerprint("daily-report") + "-friday.xml"
 	writeFlexFixture(t, name, "20260919;070700", "20250919", "20260918", "")
-	persistFlexScheduleTestState(t, s, flexFetchStateV2{
+	persistFlexScheduleTestState(t, s, flexCheckDocument{
 		Stage: rpc.ReconReportStateCurrent, LastAttempt: now, LastSuccess: now,
 		TargetDate: utcDate(2026, 9, 18), CoverageTo: utcDate(2026, 9, 18),
 	})

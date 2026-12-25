@@ -18,12 +18,38 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 )
 
+// flexCheckDocument is the statement check's document in daemon.db, with the
+// keys a stored one has.
+type flexCheckDocument struct {
+	Version          int       `json:"version"`
+	QueryFingerprint string    `json:"query_fingerprint,omitempty"`
+	Stage            string    `json:"stage,omitempty"`
+	LastAttempt      time.Time `json:"last_attempt,omitzero"`
+	LastSuccess      time.Time `json:"last_success,omitzero"`
+	LastReason       string    `json:"last_reason,omitempty"`
+	LastBrokerCode   string    `json:"last_broker_code,omitempty"`
+	LastRetryable    bool      `json:"last_retryable,omitempty"`
+	TargetDate       time.Time `json:"target_date,omitzero"`
+	CoverageTo       time.Time `json:"coverage_to,omitzero"`
+	NextAttempt      time.Time `json:"next_attempt,omitzero"`
+}
+
+// waitFlexCheck returns once no statement check is running.
+func waitFlexCheck(t *testing.T, s *Server) {
+	t.Helper()
+	for deadline := time.Now().Add(30 * time.Second); s.flex.flexFetch.isBusy(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the statement check does not end")
+		}
+	}
+}
+
 // writeFlexCheckState stores the statement check's document, as a check that
 // ended in state would have left it. A check already bound to core takes it
 // up at its next bindCore, the way a restarted daemon does.
-func writeFlexCheckState(t *testing.T, core *corestore.Store, state flexFetchStateV2) {
+func writeFlexCheckState(t *testing.T, core *corestore.Store, state flexCheckDocument) {
 	t.Helper()
-	state.Version = flexFetchStateVersion
+	state.Version = 2
 	raw, err := json.Marshal(state)
 	if err != nil {
 		t.Fatal(err)
@@ -38,7 +64,7 @@ func writeFlexCheckState(t *testing.T, core *corestore.Store, state flexFetchSta
 }
 
 // restartFlexCheckWith is a daemon that starts on a stored check state.
-func restartFlexCheckWith(t *testing.T, s *Server, core *corestore.Store, state flexFetchStateV2) {
+func restartFlexCheckWith(t *testing.T, s *Server, core *corestore.Store, state flexCheckDocument) {
 	t.Helper()
 	writeFlexCheckState(t, core, state)
 	if err := s.flex.flexFetch.bindCore(t.Context(), core); err != nil {
@@ -47,13 +73,13 @@ func restartFlexCheckWith(t *testing.T, s *Server, core *corestore.Store, state 
 }
 
 // readFlexCheckState is the statement check's stored document.
-func readFlexCheckState(t *testing.T, core *corestore.Store) flexFetchStateV2 {
+func readFlexCheckState(t *testing.T, core *corestore.Store) flexCheckDocument {
 	t.Helper()
 	doc, ok, err := core.GetStateDocument(t.Context(), stateio.DaemonStateScope, "flex_fetch")
 	if err != nil || !ok {
 		t.Fatalf("statement check state: stored=%v err=%v", ok, err)
 	}
-	var state flexFetchStateV2
+	var state flexCheckDocument
 	if err := json.Unmarshal(doc.JSON, &state); err != nil {
 		t.Fatal(err)
 	}

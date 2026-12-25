@@ -247,11 +247,8 @@ func (st *flexFetchState) stopAndWait() {
 	if cancel != nil {
 		cancel()
 	}
-	st.wait()
+	st.wg.Wait()
 }
-
-// wait returns once no check is running.
-func (st *flexFetchState) wait() { st.wg.Wait() }
 
 func (st *flexFetchState) isBusy() bool {
 	if st == nil {

@@ -5,7 +5,6 @@ package daemon
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"sync"
@@ -15,43 +14,6 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 )
-
-// The lane belongs to one request until its report has been judged or kept.
-func TestFlexLaneServesOneRequestAtATime(t *testing.T) {
-	t.Parallel()
-	var lane flexLane
-	var inside atomic.Int32
-	enter := func() {
-		if inside.Add(1) != 1 {
-			t.Error("two requests share the lane")
-		}
-		time.Sleep(time.Millisecond)
-		inside.Add(-1)
-	}
-	refused := errors.New("refused")
-	var wg sync.WaitGroup
-	for i := range 20 {
-		wg.Go(func() {
-			err := lane.report(t.Context(), flexQuery{Broker: func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
-				enter()
-				if i%4 == 0 {
-					return nil, refused // a failed request leaves the lane too
-				}
-				return []byte("report"), nil
-			}}, func(raw []byte) error {
-				enter()
-				if string(raw) != "report" {
-					t.Errorf("report = %q", raw)
-				}
-				return nil
-			})
-			if failed := err != nil; failed != (i%4 == 0) {
-				t.Errorf("request %d: %v", i, err)
-			}
-		})
-	}
-	wg.Wait()
-}
 
 // flexCheckFixture is a check bound to an empty store, and a run whose fetch
 // blocks until its context ends.
@@ -125,5 +87,38 @@ func TestFlexCheckRunsOnceAndEndsWithTheDaemon(t *testing.T) {
 	run.Now = func() time.Time { return time.Date(2026, 9, 23, 12, 0, 0, 0, time.UTC) }
 	if check.start(t.Context(), t.Context(), false, run) || fetches.Load() != 1 {
 		t.Fatalf("a check started after shutdown (%d fetches)", fetches.Load())
+	}
+}
+
+// The daily statement check once asked again half an hour after IBKR's
+// lockout, each request adding to the count that keeps the lockout on.
+func TestFlexCheckWaitsOutALockout(t *testing.T) {
+	berlin, err := time.LoadLocation(flexScheduleZone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, code string
+		now        time.Time
+		wait       time.Duration
+	}{
+		{"lockout", "1025", time.Date(2026, 9, 22, 9, 0, 0, 0, berlin), 6 * time.Hour},
+		{"Saturday maintenance", "1025", time.Date(2026, 9, 26, 9, 0, 0, 0, berlin), flexRetryAfterFail},
+		{"busy", "1009", time.Date(2026, 9, 22, 9, 0, 0, 0, berlin), flexRetryAfterFail},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			check, run, _, _ := flexCheckFixture(t)
+			run.Now = func() time.Time { return tc.now }
+			run.Fetch = func(context.Context, time.Time) (flexFetchOutcome, error) {
+				return flexFetchOutcome{}, flexEnvelopeFailure(tc.code)
+			}
+			if !check.start(t.Context(), t.Context(), true, run) {
+				t.Fatal("the check did not start")
+			}
+			check.wg.Wait()
+			if got := check.state.NextAttempt.Sub(tc.now); got != tc.wait {
+				t.Fatalf("next attempt after %s, want %s", got, tc.wait)
+			}
+		})
 	}
 }

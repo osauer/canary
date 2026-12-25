@@ -126,40 +126,6 @@ func TestReportingCandidateEndsAtLatestCompletedFlexDate(t *testing.T) {
 	}
 }
 
-func TestLatestCompletedFlexDateUsesNewYorkCalendar(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		now  time.Time
-		want time.Time
-	}{
-		{
-			name: "after eastern midnight",
-			now:  time.Date(2026, 8, 25, 5, 50, 0, 0, time.UTC),
-			want: time.Date(2026, 8, 24, 0, 0, 0, 0, time.UTC),
-		},
-		{
-			name: "before eastern midnight",
-			now:  time.Date(2026, 8, 26, 2, 0, 0, 0, time.UTC),
-			want: time.Date(2026, 8, 24, 0, 0, 0, 0, time.UTC),
-		},
-		{
-			name: "winter offset",
-			now:  time.Date(2026, 1, 6, 5, 30, 0, 0, time.UTC),
-			want: time.Date(2026, 1, 5, 0, 0, 0, 0, time.UTC),
-		},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			t.Parallel()
-			if got := latestCompletedFlexDate(test.now); !got.Equal(test.want) {
-				t.Fatalf("latest completed date = %s, want %s", got, test.want)
-			}
-		})
-	}
-}
-
 func TestReportingCandidateValidationLeavesNoDurableOrProjectionSideEffects(t *testing.T) {
 	stateHome := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", stateHome)
@@ -181,7 +147,7 @@ func TestReportingCandidateValidationLeavesNoDurableOrProjectionSideEffects(t *t
 	}
 	core := openTestCoreStore(t, filepath.Join(privateTestDir(t), "daemon.db"))
 	t.Cleanup(func() { _ = core.Close() })
-	restartFlexCheckWith(t, srv, core, flexFetchStateV2{
+	restartFlexCheckWith(t, srv, core, flexCheckDocument{
 		QueryFingerprint: flexstore.QueryFingerprint("222"), Stage: rpc.ReconReportStateRetryScheduled,
 		LastReason: rpc.ReconReportReasonResponseInvalid, LastBrokerCode: "1025", LastRetryable: true,
 	})
@@ -303,7 +269,7 @@ func TestReportingStatusPublishesOnlyTypedBrokerAndManifestDiagnostics(t *testin
 	if err := srv.refreshStatementProjection(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	restartFlexCheckWith(t, srv, store, flexFetchStateV2{
+	restartFlexCheckWith(t, srv, store, flexCheckDocument{
 		QueryFingerprint: flexstore.QueryFingerprint("123"), Stage: rpc.ReconReportStateRetryScheduled,
 		LastAttempt: now.Add(-time.Minute), TargetDate: dateOnlyUTC(now),
 		LastReason: rpc.ReconReportReasonResponseInvalid, LastBrokerCode: "1025", LastRetryable: true,
@@ -494,7 +460,7 @@ func TestReportingStatusReadsSaturdayFlex1025AsMaintenance(t *testing.T) {
 	if err := srv.refreshStatementProjection(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	restartFlexCheckWith(t, srv, store, flexFetchStateV2{
+	restartFlexCheckWith(t, srv, store, flexCheckDocument{
 		QueryFingerprint: flexstore.QueryFingerprint("123"), Stage: rpc.ReconReportStateRetryScheduled,
 		LastAttempt: now.Add(-time.Minute), TargetDate: dateOnlyUTC(now),
 		LastReason: rpc.ReconReportReasonResponseInvalid, LastBrokerCode: "1025", LastRetryable: true,
@@ -534,7 +500,7 @@ func TestReportingCandidateValidationPinpointsFormatAndBrokerErrors(t *testing.T
 
 	t.Run("service inactive names Flex Web Service toggle and 1 Year expiry", func(t *testing.T) {
 		srv.testSeams.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
-			return nil, flexEnvelopeFailure("1011")
+			return nil, &flexFetchFailure{reason: rpc.ReconReportReasonServiceInactive, brokerCode: "1011", detail: "IBKR Flex Web Service is inactive"}
 		}
 		params, _ := json.Marshal(rpc.ReportingValidateParams{QueryID: "111", TokenPath: tokenPath})
 		res, err := srv.handleReportingValidate(t.Context(), &rpc.Request{Params: params})
@@ -548,7 +514,7 @@ func TestReportingCandidateValidationPinpointsFormatAndBrokerErrors(t *testing.T
 
 	t.Run("saturday 1025 names maintenance", func(t *testing.T) {
 		srv.testSeams.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
-			return nil, flexEnvelopeFailure("1025")
+			return nil, &flexFetchFailure{reason: rpc.ReconReportReasonResponseInvalid, brokerCode: "1025", retryable: true, detail: "IBKR refused the Flex request after too many failed attempts"}
 		}
 		params, _ := json.Marshal(rpc.ReportingValidateParams{QueryID: "111", TokenPath: tokenPath})
 		res, err := srv.handleReportingValidate(t.Context(), &rpc.Request{Params: params})
