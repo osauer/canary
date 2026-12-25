@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/mandate"
 )
 
@@ -14,7 +15,7 @@ func TestReviewHeldFutureMissingMultiplierUnknown(t *testing.T) {
 	row := mandateReductionFuture(750001, -2, 6000)
 	in := *mandateReductionFixture(t, mandateReductionBook(row), 0.5, 1000000, 0).Input
 	row.Multiplier = positionViewMultiplier("FUT", 0)
-	in.Legs, in.NotModelled, in.FXNow, in.Reasons = mandateLegsFromPositions(mandateReductionBook(row), "EUR", mandateTestNow)
+	in.Legs, in.NotModelled, in.FXNow, in.Reasons = mandatebook.Legs(mandateReductionBook(row), "EUR", mandateTestNow)
 	v := mandate.Evaluate(in)
 	if v.Status != mandate.StatusUnknown {
 		t.Fatalf("missing multiplier measured as %s: loss=%+v stresses=%+v", v.Status, v.Loss, v.Stresses)

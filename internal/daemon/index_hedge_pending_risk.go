@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -72,7 +73,7 @@ func hedgeBookWithWorkingSales(input mandate.Input, sales []hedgeLineSale) (mand
 	}
 	sold, unread := map[string]float64{}, ""
 	for _, sale := range sales {
-		id := mandateConLegID(sale.conID)
+		id := mandatebook.ContractLegID(sale.conID)
 		mayTouch := held[id] > 0
 		if sale.conID <= 0 {
 			mayTouch = sale.symbol == "" || long[sale.symbol]
@@ -99,14 +100,14 @@ func hedgeBookWithWorkingSales(input mandate.Input, sales []hedgeLineSale) (mand
 		}
 		delete(sold, l.ID) // two rows of one contract close once
 		l.Quantity = -quantity
-		closed := mandate.Evaluate(mandateInputWithLegs(input, []mandate.Leg{l}))
+		closed := mandate.Evaluate(mandatebook.WithLegs(input, []mandate.Leg{l}))
 		switch {
 		case closed.Stresses == nil:
 			if unread == "" {
 				unread = "the mandate cannot measure the book with the working sale of " + l.Symbol
 			}
-		case closed.Stresses.IndexLossBase < base.Stresses.IndexLossBase-mandateReductionEpsilon:
-			book, lines = mandateInputWithLegs(book, []mandate.Leg{l}), lines+1
+		case closed.Stresses.IndexLossBase < base.Stresses.IndexLossBase-mandatebook.Epsilon:
+			book, lines = mandatebook.WithLegs(book, []mandate.Leg{l}), lines+1
 		}
 	}
 	return book, lines, unread
@@ -141,9 +142,9 @@ func indexHedgeProjectedRiskRefusal(input *mandate.Input, draft rpc.OrderDraft, 
 	if !ok {
 		return unknown("the reviewed hedge sale has incomplete terms")
 	}
-	beforeInput := mandateInputWithLegs(*input, pending)
+	beforeInput := mandatebook.WithLegs(*input, pending)
 	before := mandate.Evaluate(beforeInput)
-	after := mandate.Evaluate(mandateInputWithLegs(beforeInput, []mandate.Leg{leg}))
+	after := mandate.Evaluate(mandatebook.WithLegs(beforeInput, []mandate.Leg{leg}))
 	for _, v := range []mandate.Verdict{before, after} {
 		if v.Stresses == nil || v.Loss == nil || v.Status == mandate.StatusUnknown {
 			why := "the mandate cannot measure the projected book"
@@ -179,9 +180,9 @@ type hedgeSaleBar struct{ code, leaves string }
 func indexHedgeSaleRefusal(before *mandate.Verdict, after mandate.Verdict, ccy string) *hedgeSaleBar {
 	fall, rise := after.Stresses.IndexLossBase, after.Stresses.IndexRiseLossBase
 	switch {
-	case after.HedgeFallBase() < -mandateReductionEpsilon || fall >= before.Stresses.IndexLossBase-mandateReductionEpsilon:
+	case after.HedgeFallBase() < -mandatebook.Epsilon || fall >= before.Stresses.IndexLossBase-mandatebook.Epsilon:
 		return &hedgeSaleBar{"index_hedge_past_neutral", "pass neutral or not reduce the loss in the index fall"}
-	case rise > max(0, before.Stresses.IndexRiseLossBase)+mandateReductionEpsilon:
+	case rise > max(0, before.Stresses.IndexRiseLossBase)+mandatebook.Epsilon:
 		return &hedgeSaleBar{"index_hedge_rise_loss", fmt.Sprintf("lose %s in a %g%% index rise", riskcapital.FormatMoney(rise, ccy), mandate.IndexShockPct)}
 	}
 	return nil

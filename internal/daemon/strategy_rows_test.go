@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/core"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
@@ -262,8 +263,8 @@ func TestStrategyLineIsPlacedByLineage(t *testing.T) {
 	if err := srv.saveMandateSeries(t.Context(), &own); err != nil {
 		t.Fatal(err)
 	}
-	line := mandateConLegID(trendFundConID)
-	split := strategyLegID(trendLiveSleeve, trendFundConID)
+	line := mandatebook.ContractLegID(trendFundConID)
+	split := mandatebook.SleeveLegID(trendLiveSleeve, trendFundConID)
 
 	// The owner's 500 units, the entry with no fill: the owner's line; the
 	// entry holds, names them and serves no row; protection keeps the line.
@@ -299,7 +300,7 @@ func TestStrategyLineIsPlacedByLineage(t *testing.T) {
 	}
 	// The forced reduction sizes a split line as one line on the broker's
 	// position, so the entry's units are within its reach (refuter R2).
-	merged := mandateMergedLegs(input.Legs)
+	merged := mandatebook.MergedLegs(input.Legs)
 	if i := slices.IndexFunc(merged, func(l mandate.Leg) bool { return l.ID == line }); i < 0 || merged[i].Quantity != 659 ||
 		slices.ContainsFunc(merged, func(l mandate.Leg) bool { return strings.HasPrefix(l.ID, "sleeve:") }) {
 		t.Fatalf("R2: the reduction's legs %+v", merged)
@@ -383,7 +384,7 @@ func TestStrategyUnitsReadAfreshEachVerdict(t *testing.T) {
 		t.Fatalf("before the position updates: %+v", input.Legs)
 	}
 	// The position catches up: the line is the entry's, whole.
-	if input := withPositions(t, srv, withSYNF(base, 159, 90)); input.Allocations.SleeveOf(mandateConLegID(trendFundConID)) != trendLiveSleeve || strategyUnitsInBook(input, trendLiveSleeve, trendFundConID) != 159 {
+	if input := withPositions(t, srv, withSYNF(base, 159, 90)); input.Allocations.SleeveOf(mandatebook.ContractLegID(trendFundConID)) != trendLiveSleeve || strategyUnitsInBook(input, trendLiveSleeve, trendFundConID) != 159 {
 		t.Fatalf("after the position updates: %+v", input.Allocations.Placed)
 	}
 	// The journal cannot be read: the entry holds and names it.
@@ -395,7 +396,7 @@ func TestStrategyUnitsReadAfreshEachVerdict(t *testing.T) {
 	}
 	// ...and the verdict keeps the line the entry's, so protection's
 	// automatic sales and the owner's sleeve never take its units (P1).
-	if input := withPositions(t, srv, withSYNF(base, 159, 90)); input.Allocations.SleeveOf(mandateConLegID(trendFundConID)) != trendLiveSleeve {
+	if input := withPositions(t, srv, withSYNF(base, 159, 90)); input.Allocations.SleeveOf(mandatebook.ContractLegID(trendFundConID)) != trendLiveSleeve {
 		t.Fatalf("P1: with the journal unreadable the line is placed %+v", input.Allocations.Placed)
 	}
 }
@@ -724,7 +725,7 @@ func TestStrategyPlacementInventsNoBookDrift(t *testing.T) {
 	if strategyUnitsInBook(input, trendLiveSleeve, trendFundConID) != 159 || strategyOwnerUnitsInBook(input, trendFundConID) != 500 {
 		t.Fatal("the fixture did not split the holding")
 	}
-	if drift := mandateBookDrift(*input, pos, coreDecisionNow); drift != "" {
+	if drift := mandatebook.Drift(*input, pos, coreDecisionNow); drift != "" {
 		t.Fatalf("a fresh verdict invents book drift: %s", drift)
 	}
 }

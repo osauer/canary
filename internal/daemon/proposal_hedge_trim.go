@@ -13,6 +13,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/mandate"
@@ -124,7 +125,7 @@ func mandateMarkProtectionExcess(legs []mandate.Leg, pos *rpc.PositionsResult, p
 		if !found {
 			continue
 		}
-		id := mandateLegID(row)
+		id := mandatebook.LegID(row)
 		for i := range legs {
 			if legs[i].ID == id && legs[i].Protection {
 				legs[i].ProtectionExcess = line.Sell
@@ -250,7 +251,7 @@ func hedgeTrimRow(pos *rpc.PositionsResult, pol risk.RulebookPolicy, line risk.H
 		return rpc.PositionView{}, false
 	}
 	for _, row := range pos.Options {
-		if mandateHedgePut(pol, row) && strings.EqualFold(strings.TrimSpace(row.Symbol), line.Symbol) && bookdelta.OptionDesc(row) == line.Leg {
+		if mandatebook.HedgePut(pol, row) && strings.EqualFold(strings.TrimSpace(row.Symbol), line.Symbol) && bookdelta.OptionDesc(row) == line.Leg {
 			return row, true
 		}
 	}

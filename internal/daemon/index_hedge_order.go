@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -500,7 +501,7 @@ func (h *hedgeCommitmentRead) addFuture(c rpc.ContractParams, action string, rem
 	if !positiveFinite(remaining) || !positiveFinite(price) {
 		return fmt.Errorf("a Micro S&P sale has unmeasured remaining quantity or price")
 	}
-	h.out.pending = append(h.out.pending, mandate.Leg{ID: mandateConLegID(c.ConID), Symbol: c.LocalSymbol, Underlying: mandate.MicroSP500Future, Kind: mandate.KindStock, Quantity: -remaining, Multiplier: float64(c.Multiplier), Currency: normCcy(c.Currency), Spot: price})
+	h.out.pending = append(h.out.pending, mandate.Leg{ID: mandatebook.ContractLegID(c.ConID), Symbol: c.LocalSymbol, Underlying: mandate.MicroSP500Future, Kind: mandate.KindStock, Quantity: -remaining, Multiplier: float64(c.Multiplier), Currency: normCcy(c.Currency), Spot: price})
 	return nil
 }
 

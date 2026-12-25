@@ -14,6 +14,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/core"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -305,10 +306,10 @@ func (s *Server) withStrategySeries(in *mandate.Input, r register.Resolved, k *c
 func shadowBook(in *mandate.Input, k *coreContract, sleeve string, reserved []int, held int, price, scalePct float64) *mandate.Input {
 	book := *in
 	book.Legs = nil
-	template := mandate.Leg{ID: mandateConLegID(k.ConID), Symbol: k.Symbol, Underlying: k.Symbol, Kind: mandate.KindStock, Multiplier: 1, Currency: k.Currency, Spot: price, ISIN: k.ISIN}
+	template := mandate.Leg{ID: mandatebook.ContractLegID(k.ConID), Symbol: k.Symbol, Underlying: k.Symbol, Kind: mandate.KindStock, Multiplier: 1, Currency: k.Currency, Spot: price, ISIN: k.ISIN}
 	ids := map[string]bool{}
 	for _, id := range reserved {
-		ids[mandateConLegID(id)] = true
+		ids[mandatebook.ContractLegID(id)] = true
 	}
 	placed := ""
 	for _, l := range in.Legs {
@@ -326,7 +327,7 @@ func shadowBook(in *mandate.Input, k *coreContract, sleeve string, reserved []in
 	if len(reserved) == 0 {
 		// Not reserved: the paper position is a leg of its own in the
 		// strategy's sleeve, beside the owner's real units.
-		template.ID = strategyLegID(sleeve, k.ConID)
+		template.ID = mandatebook.SleeveLegID(sleeve, k.ConID)
 		placed = sleeve
 	}
 	if held > 0 {

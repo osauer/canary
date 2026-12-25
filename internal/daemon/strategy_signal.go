@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/core"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/register"
@@ -316,7 +317,7 @@ func (s *Server) withStrategyRiskSeries(ctx context.Context, resolved []register
 			continue
 		}
 		k, _, _, _ := s.instrumentPinState(s.requestedInstrument(r))
-		if k == nil || !slices.ContainsFunc(in.Legs, func(l mandate.Leg) bool { return mandateLegConID(l.ID) == k.ConID }) {
+		if k == nil || !slices.ContainsFunc(in.Legs, func(l mandate.Leg) bool { return mandatebook.LegContract(l.ID) == k.ConID }) {
 			continue
 		}
 		if kept, ok := in.Series[k.Symbol]; ok && len(kept.Closes) >= mandate.Closes && !kept.Stale {

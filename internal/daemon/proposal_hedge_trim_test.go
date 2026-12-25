@@ -11,6 +11,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -261,8 +262,8 @@ func TestMandateCountsTheProtectionTheTrimNames(t *testing.T) {
 	if !ok || base != "EUR" {
 		t.Fatalf("no plan for an over-hedged book: %+v", plan)
 	}
-	legs, _, _, _ := mandateLegsFromPositions(pos, "EUR", mandateTestNow)
-	mandateMarkProtection(legs, pol)
+	legs, _, _, _ := mandatebook.Legs(pos, "EUR", mandateTestNow)
+	mandatebook.MarkProtection(legs, pol)
 	mandateMarkProtectionExcess(legs, pos, pol, plan)
 	excess := map[string]float64{}
 	for _, l := range legs {
@@ -271,7 +272,7 @@ func TestMandateCountsTheProtectionTheTrimNames(t *testing.T) {
 		}
 		excess[l.ID] = l.ProtectionExcess
 	}
-	if excess[mandateLegID(pos.Options[2])] != 2 || excess[mandateLegID(pos.Options[1])] != 13 || excess[mandateLegID(pos.Options[0])] != 0 {
+	if excess[mandatebook.LegID(pos.Options[2])] != 2 || excess[mandatebook.LegID(pos.Options[1])] != 13 || excess[mandatebook.LegID(pos.Options[0])] != 0 {
 		t.Fatalf("excess by leg: %v, want both near puts, 13 far puts and no calls", excess)
 	}
 	sizing := mandateBookWithoutShortHedges(mandate.Input{Legs: legs})
@@ -332,8 +333,8 @@ func TestHedgeTrimPlanLeavesOutAReviewedDeadStock(t *testing.T) {
 func TestMandateCountsPutsThatProtectNothingAndRefusesUnmeasuredOnes(t *testing.T) {
 	engine := &proposalEngine{server: &Server{}}
 	legsFor := func(pos *rpc.PositionsResult, pol risk.RulebookPolicy) []mandate.Leg {
-		legs, _, _, _ := mandateLegsFromPositions(pos, "EUR", mandateTestNow)
-		mandateMarkProtection(legs, pol)
+		legs, _, _, _ := mandatebook.Legs(pos, "EUR", mandateTestNow)
+		mandatebook.MarkProtection(legs, pol)
 		return legs
 	}
 

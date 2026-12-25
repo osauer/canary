@@ -17,6 +17,7 @@ import (
 	"github.com/osauer/canary/v5/internal/core"
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/register"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -522,14 +523,14 @@ func (s *Server) registerFundLines(ctx context.Context) map[string]string {
 			continue
 		}
 		if used := s.coreUsed(ctx, inst.ISIN, inst.Currency); used != nil {
-			out[mandateConLegID(used.ConID)] = inst.ISIN
+			out[mandatebook.ContractLegID(used.ConID)] = inst.ISIN
 		}
 		pin := s.pinOf(instrumentRequestKey(inst))
 		if pin.contract != nil {
-			out[mandateConLegID(pin.contract.ConID)] = inst.ISIN
+			out[mandatebook.ContractLegID(pin.contract.ConID)] = inst.ISIN
 		}
 		for _, id := range pin.lines {
-			out[mandateConLegID(id)] = inst.ISIN
+			out[mandatebook.ContractLegID(id)] = inst.ISIN
 		}
 	}
 	if len(out) == 0 {
@@ -537,9 +538,6 @@ func (s *Server) registerFundLines(ctx context.Context) map[string]string {
 	}
 	return out
 }
-
-// mandateConLegID is the mandate leg ID of a contract.
-func mandateConLegID(conID int) string { return fmt.Sprintf("con:%d", conID) }
 
 // coreContractIDs are the contracts protection's automatic sales leave out:
 // the core's line in use and

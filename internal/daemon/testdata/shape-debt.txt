@@ -60,6 +60,10 @@ ibkrpoll -> pkg/ibkr 1
 internal/breadth/spx -> corestore 1
 internal/cli -> policyfiles 1
 lendingmarket -> markettape 1
+mandatebook -> bookdelta 1
+mandatebook -> holdings 1
+mandatebook -> riskcapital 1
+mandatebook -> ruledata 1
 marketevents -> alertshadow 1
 marketevents -> corestore 1
 marketevents -> ibkrpoll 1
@@ -135,14 +139,11 @@ handlers.go 196
 handlers_account.go 223
 index_hedge_order.go 348
 lending_market.go 176
-mandate_allocations.go 195
-mandate_exposure.go 159
 mandate_history.go 228
-mandate_loss.go 214
 mandate_options_gate.go 258
-mandate_reduction.go 267
+mandate_reduction.go 195
 mandate_reduction_sizer.go 584
-mandate_verdict.go 584
+mandate_verdict.go 384
 market_data.go 195
 market_history_store.go 413
 market_read.go 476
@@ -204,7 +205,7 @@ setup_profiles.go 231
 stock_add.go 339
 strategy_add.go 312
 strategy_orders.go 259
-strategy_target.go 267
+strategy_target.go 264
 stress_decisions.go 152
 subs.go 472
 
@@ -327,7 +328,7 @@ subs.go 1
 [surface]
 
 [total]
-lines that need nothing of Server 48095
+lines that need nothing of Server 47362
 methods of Server and functions that take it 1420
 
 [lock]

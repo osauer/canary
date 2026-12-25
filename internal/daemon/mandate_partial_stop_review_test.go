@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -20,7 +21,7 @@ func TestMandatePartialStopsCountCoveredLoss(t *testing.T) {
 			row := mandateReductionStock("SYNA", 9001, tc.quantity, 100)
 			pos := mandateReductionBook(row)
 			in := *mandateReductionFixture(t, pos, 0.5, 100000, 0).Input
-			in.Legs, _ = mandateApplyStops(in.Legs, pos, "EUR", map[string][]mandateArmedStop{mandateLegID(row): {{StopPrice: tc.stop, Quantity: 50}}}, "")
+			in.Legs, _ = mandatebook.ApplyStops(in.Legs, pos, "EUR", map[string][]mandatebook.ArmedStop{mandatebook.LegID(row): {{StopPrice: tc.stop, Quantity: 50}}}, "")
 			if in.Legs[0].StopArmed {
 				t.Fatal("partial cover must not read fully armed")
 			}
@@ -50,14 +51,14 @@ func TestMandatePartialStopsSellTheUncoveredSharesFirst(t *testing.T) {
 	}{{"long", 100, 80}, {"short", -100, 120}} {
 		t.Run(tc.name, func(t *testing.T) {
 			sign := tc.quantity / 100
-			stops := func(row rpc.PositionView) map[string][]mandateArmedStop {
-				return map[string][]mandateArmedStop{mandateLegID(row): {{StopPrice: tc.stop, Quantity: 50}}}
+			stops := func(row rpc.PositionView) map[string][]mandatebook.ArmedStop {
+				return map[string][]mandatebook.ArmedStop{mandatebook.LegID(row): {{StopPrice: tc.stop, Quantity: 50}}}
 			}
 			held := func(qty float64) mandate.Input {
 				row := mandateReductionStock("SYNA", 9001, qty, 100)
 				pos := mandateReductionBook(row)
 				in := *mandateReductionFixture(t, pos, 0.5, 100000, 0).Input
-				in.Legs, _ = mandateApplyStops(in.Legs, pos, "EUR", stops(row), "")
+				in.Legs, _ = mandatebook.ApplyStops(in.Legs, pos, "EUR", stops(row), "")
 				return in
 			}
 			loss := func(in mandate.Input) float64 {
@@ -82,7 +83,7 @@ func TestMandatePartialStopsSellTheUncoveredSharesFirst(t *testing.T) {
 						t.Fatalf("selling %g: the line after the fill counts %g, want %g", cut.sold, got, cut.want)
 					}
 				}
-				closing := mandateInputWithLegs(in, []mandate.Leg{{ID: in.Legs[0].ID, Symbol: "SYNA", Underlying: "SYNA", Kind: mandate.KindStock, Quantity: -sign * cut.sold, Multiplier: 1, Currency: in.Legs[0].Currency, Spot: 100}})
+				closing := mandatebook.WithLegs(in, []mandate.Leg{{ID: in.Legs[0].ID, Symbol: "SYNA", Underlying: "SYNA", Kind: mandate.KindStock, Quantity: -sign * cut.sold, Multiplier: 1, Currency: in.Legs[0].Currency, Spot: 100}})
 				if got := loss(closing); got != cut.want {
 					t.Fatalf("a closing line of %g counts %g, want %g", cut.sold, got, cut.want)
 				}
@@ -90,7 +91,7 @@ func TestMandatePartialStopsSellTheUncoveredSharesFirst(t *testing.T) {
 			if v := mandate.Evaluate(mandateInputWithTrades(in, map[int]float64{9001: -sign * 50})); len(v.Loss.Unstopped) != 0 {
 				t.Fatalf("the stopped remainder reads unstopped: %v", v.Loss.Unstopped)
 			}
-			added := mandateInputWithLegs(in, []mandate.Leg{{ID: in.Legs[0].ID, Symbol: "SYNA", Underlying: "SYNA", Kind: mandate.KindStock, Quantity: sign * 50, Multiplier: 1, Currency: in.Legs[0].Currency, Spot: 100}})
+			added := mandatebook.WithLegs(in, []mandate.Leg{{ID: in.Legs[0].ID, Symbol: "SYNA", Underlying: "SYNA", Kind: mandate.KindStock, Quantity: sign * 50, Multiplier: 1, Currency: in.Legs[0].Currency, Spot: 100}})
 			if got := loss(added); got != 1000 {
 				t.Fatalf("adding 50 unstopped shares counts %g, want the stop's 1,000", got)
 			}

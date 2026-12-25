@@ -4,40 +4,12 @@
 package daemon
 
 import (
-	"math"
 	"testing"
 
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/risk"
-	"github.com/osauer/canary/v5/internal/rpc"
 )
-
-// An option row without a volatility is priced at the one its own mark
-// implies, tagged so the evaluator can tell.
-func TestMandateFallbackIVInvertsTheMark(t *testing.T) {
-	const years, spot, strike = 0.25, 100.0, 105.0
-	price := mandate.OptionPrice(true, spot, strike, years, 0.42)
-	leg := mandate.Leg{Kind: mandate.KindOption, Right: "C", Spot: spot, Strike: strike, TimeToExpiryYears: years}
-	row := rpc.PositionView{Mark: price, PriceAt: mandateTestNow}
-	mandateFallbackIV(&leg, row)
-	if leg.IV == nil || math.Abs(*leg.IV-0.42) > 1e-3 || leg.IVSource != mandate.IVSourceMark || !leg.IVAsOf.Equal(mandateTestNow) {
-		t.Fatalf("leg = %+v, want IV 0.42 from the mark", leg)
-	}
-
-	live := 0.3
-	held := mandate.Leg{Kind: mandate.KindOption, Right: "C", Spot: spot, Strike: strike, TimeToExpiryYears: years, IV: &live}
-	mandateFallbackIV(&held, row)
-	if *held.IV != 0.3 || held.IVSource != "" {
-		t.Fatalf("a row's own volatility is kept: %+v", held)
-	}
-
-	intrinsic := mandate.Leg{Kind: mandate.KindOption, Right: "C", Spot: 120, Strike: strike, TimeToExpiryYears: years}
-	mandateFallbackIV(&intrinsic, rpc.PositionView{Mark: 15})
-	if intrinsic.IV != nil {
-		t.Fatalf("a mark at intrinsic implies no volatility: %+v", intrinsic)
-	}
-}
 
 // The fallback binds only once every key of [mandate.iv_fallback] is
 // written; a half-written table keeps it off.

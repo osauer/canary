@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/core"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -370,7 +371,7 @@ func (s *Server) strategyTargetHolding(ctx context.Context, t *strategyTargetRun
 		}
 	}
 	if input != nil && contract != nil {
-		id := mandateConLegID(contract.ConID)
+		id := mandatebook.ContractLegID(contract.ConID)
 		qty := 0.0
 		for _, l := range input.Legs {
 			if l.ID == id && l.Spot > 0 {

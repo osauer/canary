@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -89,7 +90,7 @@ func TestMandateOwnerStopSeriesFollowsTheBookLessTheMachine(t *testing.T) {
 	if s == nil || !s.Known || s.Engaged || s.HWMRiskBase != 230000 || s.RiskBase != 230000 || s.DrawdownPct != 0 || s.StopPct != 25 || s.StartedAt != c.Mandate.StartedAt {
 		t.Fatalf("seeded stop %+v", s)
 	}
-	if st := srv.policies.riskCapital.OwnerSleeveForTest(); st == nil || !st.Seeded || len(st.Marks) != 1 || st.Marks[mandateConLegID(coreTestConID)].Quantity != 1000 {
+	if st := srv.policies.riskCapital.OwnerSleeveForTest(); st == nil || !st.Seeded || len(st.Marks) != 1 || st.Marks[mandatebook.ContractLegID(coreTestConID)].Quantity != 1000 {
 		t.Fatalf("state %+v", st)
 	}
 	// The fund falls 10%: 10,000 of machine P&L, the whole move of the equity.
@@ -369,7 +370,7 @@ func TestMandateOwnerStopCutsHalfTheOwnersRiskAndNothingOfTheMachine(t *testing.
 	}
 	for conID, units := range cuts {
 		less := maps.Clone(cuts)
-		lot := float64(mandateShareLot(int(math.Abs(mandatePositionRows(pos)[mandateLegID(rpc.PositionView{ConID: conID})].Quantity))))
+		lot := float64(mandateShareLot(int(math.Abs(mandatebook.Rows(pos)[mandatebook.LegID(rpc.PositionView{ConID: conID})].Quantity))))
 		less[conID] = units - lot
 		if mandateOwnerUseAfter(t, in, less) <= v.OwnerStop.TargetUseBase+1e-6 {
 			t.Fatalf("one lot less on %d still reaches the target: the cut is not the smallest", conID)
@@ -391,7 +392,7 @@ func mandateOwnerUseAfter(t *testing.T, in mandateReductionInput, cuts map[int]f
 	book.Legs = append([]mandate.Leg(nil), book.Legs...)
 	for i := range book.Legs {
 		for conID, units := range cuts {
-			if book.Legs[i].ID == mandateLegID(rpc.PositionView{ConID: conID}) {
+			if book.Legs[i].ID == mandatebook.LegID(rpc.PositionView{ConID: conID}) {
 				book.Legs[i].Quantity -= units
 			}
 		}
@@ -494,7 +495,7 @@ func TestMandateOwnerStopKey(t *testing.T) {
 	if got.policy.FingerprintKey() == without.FingerprintKey() {
 		t.Fatal("writing owner_stop_pct left the fingerprint unchanged")
 	}
-	if v := mandatePolicyView(got.policy.Mandate); v.Sleeves == nil || v.Sleeves.OwnerStopPct == nil || *v.Sleeves.OwnerStopPct != 25 {
+	if v := mandatebook.PolicyView(got.policy.Mandate); v.Sleeves == nil || v.Sleeves.OwnerStopPct == nil || *v.Sleeves.OwnerStopPct != 25 {
 		t.Fatalf("view %+v", v.Sleeves)
 	}
 	good := got.policy

@@ -16,6 +16,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/marketevents"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
@@ -171,10 +172,10 @@ func mandateAllocationPlan(c *risk.Constitution, resolved []register.Resolved, c
 	placed := map[string]string{}
 	if c != nil && c.Mandate != nil && c.Mandate.Core != nil {
 		for _, id := range coreContracts {
-			placed[mandateConLegID(id)] = mandate.SleeveCore
+			placed[mandatebook.ContractLegID(id)] = mandate.SleeveCore
 		}
 	}
-	return mandateAllocationPlanPlaced(c, resolved, placed, legs)
+	return mandatebook.AllocationPlan(c, resolved, placed, legs)
 }
 
 // mandateOrderSleeve places an order by its contract id, which the order

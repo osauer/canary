@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -74,7 +75,7 @@ func TestHoldingLockByNameHoldsTheAutomaticSweeps(t *testing.T) {
 	// Mandate: the stock is locked by name alone.
 	pos := reductionRoleBook(100)
 	policy := budgetTestPolicy(rpc.BudgetReductionModeActive, 0, 0)
-	in := mandateReductionInput{Input: &mandate.Input{Legs: []mandate.Leg{{ID: mandateConLegID(990002), Symbol: "SYNTH", Underlying: "SYNTH", Kind: mandate.KindStock, Quantity: 100, Multiplier: 1}}}}
+	in := mandateReductionInput{Input: &mandate.Input{Legs: []mandate.Leg{{ID: mandatebook.ContractLegID(990002), Symbol: "SYNTH", Underlying: "SYNTH", Kind: mandate.KindStock, Quantity: 100, Multiplier: 1}}}}
 	in.Locked = rpc.HoldingLocks{Locks: []rpc.HoldingLock{{Symbol: "SYNTH", Role: rpc.HoldingLockRoleCore}}}.Resolve(pos).Locked
 	candidates, leftOut, _ := (&proposalEngine{}).mandateCandidates(policy, in, pos, optionExitTestTime())
 	if len(candidates) != 0 || len(leftOut) != 1 || !strings.Contains(leftOut[0], "locked") {

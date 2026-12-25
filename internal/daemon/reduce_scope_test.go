@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -235,7 +236,7 @@ func scopeBlockerCode(blockers []rpc.TradingBlocker) string {
 func TestMandateReductionLeavesALockedLineOut(t *testing.T) {
 	pos := reductionRoleBook(100)
 	policy := budgetTestPolicy(rpc.BudgetReductionModeActive, 0, 0)
-	in := mandateReductionInput{Input: &mandate.Input{Legs: []mandate.Leg{{ID: mandateConLegID(990002), Symbol: "SYNTH", Underlying: "SYNTH", Kind: mandate.KindStock, Quantity: 100, Multiplier: 1}}}}
+	in := mandateReductionInput{Input: &mandate.Input{Legs: []mandate.Leg{{ID: mandatebook.ContractLegID(990002), Symbol: "SYNTH", Underlying: "SYNTH", Kind: mandate.KindStock, Quantity: 100, Multiplier: 1}}}}
 	candidates, _, _ := (&proposalEngine{}).mandateCandidates(policy, in, pos, optionExitTestTime())
 	if len(candidates) != 1 {
 		t.Fatalf("precondition: the unlocked stock is a candidate, got %d", len(candidates))
@@ -248,7 +249,7 @@ func TestMandateReductionLeavesALockedLineOut(t *testing.T) {
 }
 
 func TestMandateInputWithTradesMovesOnlyTheTradedLines(t *testing.T) {
-	in := mandate.Input{Legs: []mandate.Leg{{ID: mandateConLegID(1), Quantity: 100}, {ID: mandateConLegID(1), Quantity: 20}, {ID: mandateConLegID(3), Quantity: -50}, {ID: mandateConLegID(9), Quantity: 4}}}
+	in := mandate.Input{Legs: []mandate.Leg{{ID: mandatebook.ContractLegID(1), Quantity: 100}, {ID: mandatebook.ContractLegID(1), Quantity: 20}, {ID: mandatebook.ContractLegID(3), Quantity: -50}, {ID: mandatebook.ContractLegID(9), Quantity: 4}}}
 	out := mandateInputWithTrades(in, map[int]float64{1: -25, 3: 50, 77: -1})
 	if out.Legs[0].Quantity != 75 || out.Legs[1].Quantity != 20 || out.Legs[2].Quantity != 0 || out.Legs[3].Quantity != 4 {
 		t.Fatalf("legs = %+v", out.Legs)

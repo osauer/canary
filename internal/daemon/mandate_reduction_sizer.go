@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -102,7 +103,7 @@ func mandateSizeBatch(verdictBook mandate.Input, candidates map[string]*mandateC
 // against the standing batch.
 func mandateSizeBatchBy(verdictBook mandate.Input, candidates map[string]*mandateCut, standing []rpc.TradeProposal, now time.Time) mandateBatch {
 	in := verdictBook
-	in.Legs = mandateMergedLegs(verdictBook.Legs)
+	in.Legs = mandatebook.MergedLegs(verdictBook.Legs)
 	z := &mandateSizer{in: in, candidates: candidates, expiry: map[string]int{}, sessions: map[string]int{}}
 	base := mandate.Evaluate(in)
 	z.budget = mandate.LossRoomBase(in.Policy, in.Capital)
@@ -186,7 +187,7 @@ func boolRank(b bool) int {
 // risk does not re-size, and re-revise, a row every verdict.
 func mandateKeepStanding(z *mandateSizer, standing []rpc.TradeProposal) {
 	for _, p := range standing {
-		c, ok := z.candidates[mandateLegID(rpc.PositionView{ConID: p.Contract.ConID})]
+		c, ok := z.candidates[mandatebook.LegID(rpc.PositionView{ConID: p.Contract.ConID})]
 		if !ok || p.PositionQuantity != c.row.Quantity {
 			continue
 		}
@@ -238,7 +239,7 @@ func (z *mandateSizer) sizeMain() {
 		}
 		// The book at its target: only the owner sleeve's stop can be left,
 		// and it is cut in its own sleeve alone, nothing of the machine's.
-		stopPhase := mandateLoss(v) <= z.target+mandateReductionEpsilon
+		stopPhase := mandateLoss(v) <= z.target+mandatebook.Epsilon
 		if stopPhase && !riskcapital.MandateStopOver(v) {
 			return
 		}
@@ -250,7 +251,7 @@ func (z *mandateSizer) sizeMain() {
 			}
 			for _, id := range z.ids {
 				c := z.candidates[id]
-				if z.in.Allocations.SleeveOf(c.id) != v.OwnerStop.Sleeve || c.units >= c.full || exhausted[c.id] || contribution[c.id] <= mandateReductionEpsilon {
+				if z.in.Allocations.SleeveOf(c.id) != v.OwnerStop.Sleeve || c.units >= c.full || exhausted[c.id] || contribution[c.id] <= mandatebook.Epsilon {
 					continue
 				}
 				if top == nil || contribution[c.id] > contribution[top.id] {
@@ -311,7 +312,7 @@ func (z *mandateSizer) cheapestPremium(v mandate.Verdict, exhausted map[string]b
 	var top *mandateCut
 	for _, id := range z.ids {
 		c := z.candidates[id]
-		if c.units >= c.full || exhausted[c.id] || legLoss[c.id] <= mandateReductionEpsilon {
+		if c.units >= c.full || exhausted[c.id] || legLoss[c.id] <= mandatebook.Epsilon {
 			continue
 		}
 		if top == nil {
@@ -331,7 +332,7 @@ func (z *mandateSizer) cheapestPremium(v mandate.Verdict, exhausted map[string]b
 // mandateRelief is a cut's loss removed per unit of value given up; a leg
 // worth nothing removes its loss for free.
 func mandateRelief(loss, value float64) float64 {
-	if value <= mandateReductionEpsilon {
+	if value <= mandatebook.Epsilon {
 		return math.Inf(1)
 	}
 	return loss / value
@@ -412,7 +413,7 @@ func (z *mandateSizer) gapStep(v mandate.Verdict, name string) bool {
 		if c.units >= c.full || c.leg.Underlying != name {
 			continue
 		}
-		if l := mandateLegGapLoss(z.in, c.leg, math.Abs(c.leg.Quantity)-float64(c.units), shock, up); l > mandateReductionEpsilon {
+		if l := mandateLegGapLoss(z.in, c.leg, math.Abs(c.leg.Quantity)-float64(c.units), shock, up); l > mandatebook.Epsilon {
 			losers = append(losers, c)
 			losses[c.id] = l
 		}
@@ -431,7 +432,7 @@ func (z *mandateSizer) gapStep(v mandate.Verdict, name string) bool {
 	for _, c := range losers {
 		units, ok := z.move(c, func(over map[string]int) float64 {
 			after := z.eval(over)
-			if mandateRisk(after) > riskNow+mandateReductionEpsilon {
+			if mandateRisk(after) > riskNow+mandatebook.Epsilon {
 				return math.Inf(1)
 			}
 			l, _ := mandateGapLoss(after, name)
@@ -492,13 +493,13 @@ func (z *mandateSizer) expiryGate(now time.Time) bool {
 // shares carry no premium, so the exercise is judged by the sizing input
 // the loss measure does not see.
 func mandateExerciseOverBudget(v mandate.Verdict, volBudget float64) bool {
-	return mandateRisk(v) > volBudget+mandateReductionEpsilon || v.Stresses != nil && len(v.Stresses.GapBreaches) > 0
+	return mandateRisk(v) > volBudget+mandatebook.Epsilon || v.Stresses != nil && len(v.Stresses.GapBreaches) > 0
 }
 
 // mandateExerciseFits reports an exercised book with its volatility at or
 // under the sizing target and no gap breach.
 func mandateExerciseFits(v mandate.Verdict, volBudget float64) bool {
-	return mandateRisk(v) <= mandateReductionTargetFactor*volBudget+mandateReductionEpsilon && (v.Stresses == nil || len(v.Stresses.GapBreaches) == 0)
+	return mandateRisk(v) <= mandateReductionTargetFactor*volBudget+mandatebook.Epsilon && (v.Stresses == nil || len(v.Stresses.GapBreaches) == 0)
 }
 
 // mandateRisk is a verdict's annual risk; +Inf when it was not measured.
@@ -522,7 +523,7 @@ func mandateLoss(v mandate.Verdict) float64 {
 // nothing left to cut: the book the next verdict reads within and sizes
 // nothing on.
 func mandateTargetReached(v mandate.Verdict, target float64) bool {
-	return mandateLoss(v) <= target+mandateReductionEpsilon && (v.Stresses == nil || len(v.Stresses.GapBreaches) == 0) && !riskcapital.MandateStopOver(v)
+	return mandateLoss(v) <= target+mandatebook.Epsilon && (v.Stresses == nil || len(v.Stresses.GapBreaches) == 0) && !riskcapital.MandateStopOver(v)
 }
 
 // mandateGapLoss is one name's gap loss on a verdict; zero when it holds
@@ -593,7 +594,7 @@ func mandateArgMin(cuts []int, f func(int) float64) int {
 	lo, hi := 0, len(cuts)-1
 	for lo < hi {
 		mid := lo + (hi-lo)/2
-		if f(cuts[mid+1]) >= f(cuts[mid])-mandateReductionEpsilon {
+		if f(cuts[mid+1]) >= f(cuts[mid])-mandatebook.Epsilon {
 			hi = mid
 		} else {
 			lo = mid + 1
@@ -617,11 +618,11 @@ func mandateCutTo(c *mandateCut, from int, f func(int) float64, limit float64) (
 		return v
 	}
 	best := mandateArgMin(cuts, g)
-	if best == 0 || g(cuts[best]) >= g(from)-mandateReductionEpsilon {
+	if best == 0 || g(cuts[best]) >= g(from)-mandatebook.Epsilon {
 		return from, false
 	}
-	if g(cuts[best]) <= limit+mandateReductionEpsilon {
-		first := mandateFirst(cuts[1:best+1], func(u int) bool { return g(u) <= limit+mandateReductionEpsilon })
+	if g(cuts[best]) <= limit+mandatebook.Epsilon {
+		first := mandateFirst(cuts[1:best+1], func(u int) bool { return g(u) <= limit+mandatebook.Epsilon })
 		return cuts[1+first], true
 	}
 	return cuts[best], true
@@ -631,7 +632,7 @@ func mandateCutTo(c *mandateCut, from int, f func(int) float64, limit float64) (
 // than holding the option: more annual risk, or a gap breach the held book
 // does not have.
 func mandateExerciseAddsRisk(exercised, held mandate.Verdict) bool {
-	if mandateRisk(exercised) > mandateRisk(held)+mandateReductionEpsilon {
+	if mandateRisk(exercised) > mandateRisk(held)+mandatebook.Epsilon {
 		return true
 	}
 	if exercised.Stresses == nil {

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -22,7 +23,7 @@ func TestIndexHedgeProjectedRiskCountsPendingSales(t *testing.T) {
 		return in
 	}
 	pending := func(n int, conID int) mandate.Leg {
-		return mandate.Leg{ID: mandateConLegID(conID), Symbol: "MESZ6", Underlying: mandate.MicroSP500Future, Kind: mandate.KindStock, Quantity: -float64(n), Multiplier: 5, Currency: "USD", Spot: 6000}
+		return mandate.Leg{ID: mandatebook.ContractLegID(conID), Symbol: "MESZ6", Underlying: mandate.MicroSP500Future, Kind: mandate.KindStock, Quantity: -float64(n), Multiplier: 5, Currency: "USD", Spot: 6000}
 	}
 	for _, tc := range []struct {
 		name    string

@@ -13,6 +13,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/holdings"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -314,7 +315,7 @@ const reduceLegQuoteTimeoutMs = 2000
 func mandateInputWithTrades(in mandate.Input, trades map[int]float64) mandate.Input {
 	in.Legs = slices.Clone(in.Legs)
 	for conID, change := range trades {
-		id := mandateConLegID(conID)
+		id := mandatebook.ContractLegID(conID)
 		if i := slices.IndexFunc(in.Legs, func(l mandate.Leg) bool { return l.ID == id }); i >= 0 {
 			in.Legs[i].Quantity += change
 		}

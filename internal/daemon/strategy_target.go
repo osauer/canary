@@ -16,6 +16,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/core"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -608,13 +609,6 @@ func digestLabel(r register.Resolved) string {
 	return e.Rule + "|" + e.SpecHash + "|" + e.Signal + "|" + e.ISIN + "|" + e.Currency
 }
 
-// strategyLegID is a non-core strategy's own leg in a hypothetical book: its
-// units beside the owner's real units of the same contract, which stay the
-// owner's (strategy-evaluator.md §5).
-func strategyLegID(sleeve string, conID int) string {
-	return "sleeve:" + sleeve + ":" + mandateConLegID(conID)
-}
-
 // strategyHeadroomFits reports whether the book with q more shares of the
 // strategy's contract stays at most at core.HeadroomFactor of the budget,
 // carries no gap-cap breach, keeps the strategy's own gap at most at that
@@ -631,13 +625,13 @@ func strategyHeadroomFits(book *mandate.Input, k *coreContract, sleeve string, q
 	if q <= 0 {
 		return true
 	}
-	real := mandateConLegID(k.ConID)
+	real := mandatebook.ContractLegID(k.ConID)
 	leg := mandate.Leg{ID: real, Symbol: k.Symbol, Underlying: k.Symbol, Kind: mandate.KindStock, Quantity: float64(q), Multiplier: 1, Currency: k.Currency, Spot: price, ISIN: k.ISIN}
 	// A line the plan reserves to the sleeve is the sleeve's leg itself
 	// (strategy_placement.go); otherwise a non-core strategy's units are a
 	// leg of their own beside the owner's real units, which stay the owner's.
 	if sleeve != mandate.SleeveCore && book.Allocations.SleeveOf(real) != sleeve {
-		leg.ID = strategyLegID(sleeve, k.ConID)
+		leg.ID = mandatebook.SleeveLegID(sleeve, k.ConID)
 	}
 	for _, l := range book.Legs {
 		if l.ID == real || l.ID == leg.ID {
@@ -661,11 +655,11 @@ func strategyHeadroomFits(book *mandate.Input, k *coreContract, sleeve string, q
 	// inside its own allocation; no gap-cap
 	// breach created or deepened, and the strategy's own gap at most at
 	// that share of its cap; the sleeve inside its allocation by use and on
-	// its own risk (mandateSleeveOver), as the gate binds it.
+	// its own risk (mandatebook.SleeveOver), as the gate binds it.
 	if !overBudget && with.Risk.SDAnnualBase > core.HeadroomFactor*with.Capital.BudgetAnnualSD {
 		return false
 	}
-	if _, added := mandateGapBreachAdded(standing, with); added {
+	if _, added := mandatebook.GapBreachAdded(standing, with); added {
 		return false
 	}
 	for _, u := range with.Underlyings {
@@ -674,7 +668,7 @@ func strategyHeadroomFits(book *mandate.Input, k *coreContract, sleeve string, q
 		}
 	}
 	if allocation, ok := with.Allocation(sleeve); ok {
-		if over, _ := mandateSleeveOver(allocation); over {
+		if over, _ := mandatebook.SleeveOver(allocation); over {
 			return false
 		}
 	}

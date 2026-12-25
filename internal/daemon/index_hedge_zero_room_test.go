@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -388,7 +389,7 @@ func TestHedgeCloseRowWaitsForTheUSSession(t *testing.T) {
 // hedgeReviewInput is a book at a stated loss room, with the index gap shocked.
 func hedgeReviewInput(t *testing.T, pos *rpc.PositionsResult, room float64) mandateReductionInput {
 	t.Helper()
-	legs, notModelled, fxNow, reasons := mandateLegsFromPositions(pos, "EUR", mandateTestNow)
+	legs, notModelled, fxNow, reasons := mandatebook.Legs(pos, "EUR", mandateTestNow)
 	if len(reasons) > 0 {
 		t.Fatal(reasons)
 	}

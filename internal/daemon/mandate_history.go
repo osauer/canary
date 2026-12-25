@@ -21,6 +21,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/holdings"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/markettape"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
@@ -233,7 +234,7 @@ func mandateHistoryNeeds(pos *rpc.PositionsResult, base string, lines map[string
 			}
 			sym := normSym(row.Symbol)
 			currencies[normCcy(row.Currency)] = true
-			if mandate.ReturnsSeriesFor(sym, row.Currency, lines[mandateLegID(row)]) != sym {
+			if mandate.ReturnsSeriesFor(sym, row.Currency, lines[mandatebook.LegID(row)]) != sym {
 				continue // moved by its proxy's returns (mandate.ReturnsProxies), which the book always reads
 			}
 			add(mandateHistoryNeed{Key: "u:" + sym, Contract: rpc.ContractParams{ConID: row.ConID, Symbol: sym, SecType: "STK", Currency: normCcy(row.Currency), Exchange: "SMART", PrimaryExch: strings.ToUpper(strings.TrimSpace(row.PrimaryExch))}})

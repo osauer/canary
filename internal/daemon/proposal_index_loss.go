@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -41,14 +42,7 @@ func (s *Server) mandateCurrentInput() (*mandate.Input, time.Time, string) {
 // indexLossWithLegs measures the index stress on the kept book now and
 // with the given order legs added.
 func indexLossWithLegs(in mandate.Input, add []mandate.Leg) rpc.IndexLoss {
-	return indexLossBetween(in, mandateInputWithLegs(in, add))
-}
-
-// mandateInputWithLegs is the input with the given order legs added; a leg
-// of a held contract sums with it.
-func mandateInputWithLegs(in mandate.Input, add []mandate.Leg) mandate.Input {
-	in.Legs = slices.Concat(in.Legs, add)
-	return in
+	return indexLossBetween(in, mandatebook.WithLegs(in, add))
 }
 
 // indexLossBetween measures the index stress, fall and rise, on the book
@@ -306,7 +300,7 @@ func (s *Server) reduceProposalsPlan(ctx context.Context, p rpc.TradeProposalRed
 	case len(res.Legs) == 0:
 		unknown("no proposal was named")
 	default:
-		after := mandateInputWithLegs(*input, legs)
+		after := mandatebook.WithLegs(*input, legs)
 		res.IndexLoss, res.PlanLossMeasure = indexLossBetween(*input, after), planLossMeasureBetween(*input, after)
 		var pos *rpc.PositionsResult
 		if read, err := s.mandatePositions(ctx); err == nil {

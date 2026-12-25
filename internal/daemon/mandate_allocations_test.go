@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/core"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/register"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -62,7 +63,7 @@ func TestMandateAllocationPlanGivesTheMachineWhatItRuns(t *testing.T) {
 // later entry reserves its own allocation at its scale.
 func TestMandateAllocationPlanFollowsTheRegister(t *testing.T) {
 	sends := &Server{}
-	held := []mandate.Leg{{ID: mandateConLegID(coreTestConID), Quantity: 10}}
+	held := []mandate.Leg{{ID: mandatebook.ContractLegID(coreTestConID), Quantity: 10}}
 	plan := func(c *risk.Constitution, legs []mandate.Leg) mandate.MachineAllocation {
 		return mandateAllocationPlan(c, sends.resolvedRegister(c), []int{coreTestConID}, legs).Machine[0]
 	}
@@ -242,7 +243,7 @@ func mandateAllocationedFixture(t *testing.T, pos *rpc.PositionsResult, ratio fl
 	book := *in.Input
 	placed := map[string]string{}
 	for _, id := range coreConIDs {
-		placed[mandateLegID(rpc.PositionView{ConID: id})] = mandate.SleeveCore
+		placed[mandatebook.LegID(rpc.PositionView{ConID: id})] = mandate.SleeveCore
 	}
 	target := coreAllocation * book.Capital.BudgetAnnualSD / book.Capital.BudgetBase * 100
 	book.Allocations = &mandate.AllocationPlan{Machine: []mandate.MachineAllocation{{Sleeve: mandate.SleeveCore, TargetPct: target, StagePct: 100}, {Sleeve: mandate.SleeveOverlay, TargetPct: 4}}, Placed: placed}

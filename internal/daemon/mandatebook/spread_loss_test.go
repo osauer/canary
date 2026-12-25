@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package mandatebook
 
 import (
 	"math"
@@ -20,7 +20,7 @@ func mandateSpreadRow(conID int, qty, mark, avgCost, strike float64, right strin
 
 func mandateLegLoss(legs []mandate.Leg, conID int) float64 {
 	for _, l := range legs {
-		if l.ID == mandateConLegID(conID) {
+		if l.ID == ContractLegID(conID) {
 			return l.LossPerUnitBase * math.Abs(l.Quantity)
 		}
 	}
@@ -45,7 +45,7 @@ func TestMandateLossCountsAHeldSpreadAtItsNetValue(t *testing.T) {
 		{"bought leg alone", []rpc.PositionView{mandateSpreadRow(1, 1, 5, 350, 100, "C")}, 500},
 	}
 	for _, tc := range cases {
-		legs, _, _, _ := mandateLegsFromPositions(&rpc.PositionsResult{Options: tc.rows}, "USD", mandateTestNow)
+		legs, _, _, _ := Legs(&rpc.PositionsResult{Options: tc.rows}, "USD", mandateTestNow)
 		if got := mandateLegLoss(legs, 1); math.Abs(got-tc.want) > 1e-6 {
 			t.Errorf("%s: bought leg counts %v, want %v", tc.name, got, tc.want)
 		}

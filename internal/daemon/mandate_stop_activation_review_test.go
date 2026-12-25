@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -72,7 +73,7 @@ func TestMandateStopsRequireEffectiveProtection(t *testing.T) {
 			if why != "" {
 				t.Fatal(why)
 			}
-			if got := len(stops[mandateLegID(row)]) > 0; got != tc.want {
+			if got := len(stops[mandatebook.LegID(row)]) > 0; got != tc.want {
 				t.Fatalf("armed=%t want=%t; stops=%+v", got, tc.want, stops)
 			}
 		})

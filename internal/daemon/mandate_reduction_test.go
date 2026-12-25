@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
@@ -67,7 +68,7 @@ func mandateReductionBook(rows ...rpc.PositionView) *rpc.PositionsResult {
 func mandateReductionFixture(t *testing.T, pos *rpc.PositionsResult, ratio, budgetBase float64, streak int) mandateReductionInput {
 	t.Helper()
 	now := mandateTestNow
-	legs, notModelled, fxNow, reasons := mandateLegsFromPositions(pos, "EUR", now)
+	legs, notModelled, fxNow, reasons := mandatebook.Legs(pos, "EUR", now)
 	if len(reasons) > 0 {
 		t.Fatalf("fixture legs: %v", reasons)
 	}
@@ -101,7 +102,7 @@ func mandateArmTestStops(t *testing.T, legs []mandate.Leg, pos *rpc.PositionsRes
 		if row.SecType == rpc.SecTypeFuture {
 			continue // a future counts its index-move loss, never a test stop
 		}
-		marks[mandateLegID(row)] = row.Mark
+		marks[mandatebook.LegID(row)] = row.Mark
 		value += math.Abs(row.Quantity) * row.Mark
 	}
 	if want < -1e-6 {
@@ -124,7 +125,7 @@ func mandateArmTestStops(t *testing.T, legs []mandate.Leg, pos *rpc.PositionsRes
 func mandateReductionRelegs(t *testing.T, in mandateReductionInput, pos *rpc.PositionsResult) mandate.Input {
 	t.Helper()
 	book := *in.Input
-	legs, _, _, reasons := mandateLegsFromPositions(pos, "EUR", book.Now)
+	legs, _, _, reasons := mandatebook.Legs(pos, "EUR", book.Now)
 	if len(reasons) > 0 {
 		t.Fatalf("fixture legs: %v", reasons)
 	}
@@ -159,7 +160,7 @@ func mandateBookCut(in mandateReductionInput, cuts map[int]float64) mandate.Inpu
 	book.Legs = slices.Clone(book.Legs)
 	for i := range book.Legs {
 		for conID, units := range cuts {
-			if book.Legs[i].ID == mandateLegID(rpc.PositionView{ConID: conID}) {
+			if book.Legs[i].ID == mandatebook.LegID(rpc.PositionView{ConID: conID}) {
 				if book.Legs[i].Quantity > 0 {
 					book.Legs[i].Quantity -= units
 				} else {
@@ -259,7 +260,7 @@ func TestMandateReductionDominantFirstSizedToTargetSecondOnlyWhenNeeded(t *testi
 	if less := mandateLossAfter(t, in, map[int]float64{9001: float64(m.Units - 100)}); less <= target {
 		t.Fatalf("one lot less (%d shares) already reaches the target: %.2f <= %.2f", m.Units-100, less, target)
 	}
-	if m.VerdictFingerprint != mandateVerdictFingerprint(in.Result) || m.VerdictFingerprint == "" || m.VerdictStatus != mandate.StatusReduce ||
+	if m.VerdictFingerprint != mandatebook.Fingerprint(in.Result) || m.VerdictFingerprint == "" || m.VerdictStatus != mandate.StatusReduce ||
 		!m.VerdictAt.Equal(in.Result.Verdict.AsOf) || st.VerdictFingerprint != m.VerdictFingerprint || m.Held {
 		t.Fatalf("row does not carry its verdict: %+v status %+v", m, st)
 	}
@@ -306,7 +307,7 @@ func mandateExercisedRisk(t *testing.T, in mandateReductionInput, cuts map[int]f
 	var opt mandate.Leg
 	for i := range book.Legs {
 		for conID, units := range cuts {
-			if book.Legs[i].ID == mandateLegID(rpc.PositionView{ConID: conID}) {
+			if book.Legs[i].ID == mandatebook.LegID(rpc.PositionView{ConID: conID}) {
 				if book.Legs[i].Quantity > 0 {
 					book.Legs[i].Quantity -= units
 				} else {
@@ -314,7 +315,7 @@ func mandateExercisedRisk(t *testing.T, in mandateReductionInput, cuts map[int]f
 				}
 			}
 		}
-		if book.Legs[i].ID == mandateLegID(rpc.PositionView{ConID: optConID}) {
+		if book.Legs[i].ID == mandatebook.LegID(rpc.PositionView{ConID: optConID}) {
 			opt = book.Legs[i]
 		}
 	}
@@ -600,7 +601,7 @@ func TestMandateReductionStandingBatchShrinksAndGrows(t *testing.T) {
 	if over := mandateLossAfter(t, eased, map[int]float64{9001: float64(keptSyna.Mandate.Units - 100)}); over <= target {
 		t.Fatalf("the served cut is larger than the eased verdict needs: %d", keptSyna.Mandate.Units)
 	}
-	if keptSyna.Mandate.Episode != bigSyna.Mandate.Episode || keptSyna.Mandate.VerdictFingerprint != mandateVerdictFingerprint(eased.Result) {
+	if keptSyna.Mandate.Episode != bigSyna.Mandate.Episode || keptSyna.Mandate.VerdictFingerprint != mandatebook.Fingerprint(eased.Result) {
 		t.Fatalf("episode %q → %q, verdict %q", bigSyna.Mandate.Episode, keptSyna.Mandate.Episode, keptSyna.Mandate.VerdictFingerprint)
 	}
 
@@ -673,7 +674,7 @@ func TestMandateReductionReduceOnlyNeverFlips(t *testing.T) {
 // mandateRowRelief is a row's loss removed per unit of value given up, from
 // the verdict's own leg report.
 func mandateRowRelief(in mandateReductionInput, row rpc.TradeProposal) float64 {
-	id := mandateLegID(rpc.PositionView{ConID: row.Contract.ConID})
+	id := mandatebook.LegID(rpc.PositionView{ConID: row.Contract.ConID})
 	for _, rep := range in.Result.Verdict.Legs {
 		if rep.ID == id {
 			return mandateRelief(rep.LossBase, math.Abs(rep.ValueBase))
@@ -870,7 +871,7 @@ func TestMandateCycleQuantityKeptOrderNamesItsOwnSize(t *testing.T) {
 	// The row distinguishes the kept order from the full planned cut, and
 	// explains why the currently offered quantity remains below that plan.
 	engine := &proposalEngine{}
-	kept := &mandateCut{id: mandateLegID(row), leg: mandate.Leg{ID: mandateLegID(row), Kind: mandate.KindOption, Quantity: 150}, row: row, full: 150, step: 1, units: 150, prevUnits: 150, prevQty: 94, rank: 1, phase: rpc.MandatePhasePremium}
+	kept := &mandateCut{id: mandatebook.LegID(row), leg: mandate.Leg{ID: mandatebook.LegID(row), Kind: mandate.KindOption, Quantity: 150}, row: row, full: 150, step: 1, units: 150, prevUnits: 150, prevQty: 94, rank: 1, phase: rpc.MandatePhasePremium}
 	fixture := mandateReductionFixture(t, mandateReductionBook(row), 1.3, 1e9, 2)
 	qty, waits = mandateCycleQuantity(kept, fixture, "EUR")
 	p := engine.mandateReductionRow(policyfiles.DefaultProtection(), rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, mandateTestNow, fixture, &rpc.TradeProposalMandateStatus{}, mandateBatch{cuts: []*mandateCut{kept}}, kept, qty, waits, "EUR")
@@ -966,9 +967,9 @@ func TestMandateBookDriftReadsASplitHoldingAsOneLine(t *testing.T) {
 	book := *original.Input
 	book.Legs = slices.Clone(book.Legs)
 	for i := range book.Legs {
-		if book.Legs[i].ID == mandateConLegID(9001) {
+		if book.Legs[i].ID == mandatebook.ContractLegID(9001) {
 			split := book.Legs[i]
-			split.ID, split.Quantity = strategyLegID("overlay", 9001), 1000
+			split.ID, split.Quantity = mandatebook.SleeveLegID("overlay", 9001), 1000
 			book.Legs[i].Quantity -= split.Quantity
 			book.Legs = append(book.Legs, split)
 			break

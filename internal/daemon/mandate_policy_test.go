@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -177,7 +178,7 @@ func TestMandateIndexGapShockKey(t *testing.T) {
 	if p := riskcapital.MandatePolicyNumbers(got.policy); p.GapShockPctFor(true) != 12 || p.GapShockPctFor(false) != 25 {
 		t.Fatalf("written key: %+v", p)
 	}
-	if v := mandatePolicyView(got.policy.Mandate); v.IndexGapShockPct == nil || *v.IndexGapShockPct != 12 || len(v.Unapproved) != 0 {
+	if v := mandatebook.PolicyView(got.policy.Mandate); v.IndexGapShockPct == nil || *v.IndexGapShockPct != 12 || len(v.Unapproved) != 0 {
 		t.Fatalf("view %+v", v)
 	}
 	good := got.policy

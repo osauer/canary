@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/holdings"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/ruledata"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
@@ -57,7 +58,7 @@ func TestReductionUsesRulebookIndexPutClassification(t *testing.T) {
 			if protective && len(rows) != 0 {
 				t.Errorf("closed=%t: actual protection offered for reduction", closed)
 			}
-			candidateInput := mandateReductionInput{Input: &mandate.Input{Legs: []mandate.Leg{{ID: mandateConLegID(990001), Underlying: "SPY", Kind: mandate.KindOption, Quantity: 40, Multiplier: 100, Right: "P"}}}}
+			candidateInput := mandateReductionInput{Input: &mandate.Input{Legs: []mandate.Leg{{ID: mandatebook.ContractLegID(990001), Underlying: "SPY", Kind: mandate.KindOption, Quantity: 40, Multiplier: 100, Right: "P"}}}}
 			candidates, _, _ := engine.mandateCandidates(policy, candidateInput, pos, now)
 			if len(candidates) != 0 {
 				t.Errorf("closed=%t protective=%t: mandate may sell the index put: %d candidates", closed, protective, len(candidates))
@@ -137,7 +138,7 @@ func TestMandateReductionNeverSellsAHedgeListedPut(t *testing.T) {
 	pos := reductionRoleBook(100) // a small long book: the put measures directional
 	policy := budgetTestPolicy(rpc.BudgetReductionModeActive, 0, 0)
 	policy.Buckets.TrailingStop.Options.DefaultIndexPutsProtection = true
-	in := mandateReductionInput{Input: &mandate.Input{Legs: []mandate.Leg{{ID: mandateConLegID(990001), Underlying: "SPY", Kind: mandate.KindOption, Quantity: 40, Multiplier: 100, Right: "P"}}}}
+	in := mandateReductionInput{Input: &mandate.Input{Legs: []mandate.Leg{{ID: mandatebook.ContractLegID(990001), Underlying: "SPY", Kind: mandate.KindOption, Quantity: 40, Multiplier: 100, Right: "P"}}}}
 	candidates, leftOut, _ := (&proposalEngine{}).mandateCandidates(policy, in, pos, optionExitTestTime())
 	if len(candidates) != 0 {
 		t.Fatalf("the reduction may sell the index put: %+v", candidates)
