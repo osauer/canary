@@ -62,37 +62,3 @@ func TestStatementProjectionHasALocalBudgetAndAFailureIsSeen(t *testing.T) {
 		t.Fatalf("status after the local retry interval = %+v, want due", got)
 	}
 }
-
-// The FX backfill spaces its retries while one failure lasts and warns when
-// it starts, when its reason changes and when it recovers, never on every
-// attempt: one Flex outage wrote 870 identical warnings a minute apart.
-func TestFXBackfillBacksOffAndWarnsOnChange(t *testing.T) {
-	var b fxBackoff
-	var delays []time.Duration
-	warned := 0
-	for range 8 {
-		d, changed := b.fail("backfill_network_unavailable")
-		delays = append(delays, d)
-		if changed {
-			warned++
-		}
-	}
-	want := []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 16 * time.Minute, flexfetch.RetryAfterFail, flexfetch.RetryAfterFail, flexfetch.RetryAfterFail}
-	for i := range want {
-		if delays[i] != want[i] {
-			t.Fatalf("retry delays %v, want %v", delays, want)
-		}
-	}
-	if warned != 1 {
-		t.Fatalf("one outage warned %d times, want once", warned)
-	}
-	if d, changed := b.fail("backfill_response_invalid"); !changed || d != time.Minute {
-		t.Fatalf("a new reason: delay %s changed %v, want a minute and a warning", d, changed)
-	}
-	if n, reason := b.succeed(); n != 1 || reason != "backfill_response_invalid" {
-		t.Fatalf("recovery = %d %q", n, reason)
-	}
-	if d, changed := b.fail("backfill_network_unavailable"); !changed || d != time.Minute {
-		t.Fatalf("after recovery: delay %s changed %v, want a fresh start", d, changed)
-	}
-}

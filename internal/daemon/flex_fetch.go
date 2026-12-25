@@ -124,7 +124,7 @@ func (s *Server) flexCheckRun() flexfetch.CheckRun {
 // whole statement check's budget, never the 30-second HTTP timeout it once
 // borrowed, which a slow morning exceeded. A failure
 // names its class and elapsed time, never the error text, which can quote
-// broker values (fxProjectionFailure).
+// broker values (projectionFailure).
 func (s *Server) projectRetainedStatements(ctx context.Context, what string) error {
 	started := time.Now()
 	projectionCtx, cancel := context.WithTimeout(ctx, flexfetch.Timeout)

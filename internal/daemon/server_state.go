@@ -15,6 +15,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
 	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
 	"github.com/osauer/canary/v5/internal/daemon/flexstore"
+	"github.com/osauer/canary/v5/internal/daemon/fxcontrib"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -180,8 +181,8 @@ type flexRuntime struct {
 	// lane serializes the daily report, Edge's paced historical ranges, the FX
 	// backfill and candidate validation.
 	lane flexfetch.Lane
-	// fxBackfill fetches the daily statements the FX contribution lacks.
-	fxBackfill fxBackfill
+	// fxcontrib.Backfill fetches the daily statements the FX contribution lacks.
+	fxBackfill fxcontrib.Backfill
 }
 
 type regimeRuntime struct {
