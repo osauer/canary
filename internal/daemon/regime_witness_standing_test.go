@@ -4,7 +4,6 @@
 package daemon
 
 import (
-	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -184,56 +183,5 @@ func TestServedSnapshotCarriesRowStandings(t *testing.T) {
 		if row.Name == "HYG/SPY" && (row.Band != "red" || row.Role != "co_sign" || row.Red != "context" || row.Note != want.Note) {
 			t.Fatalf("monitor row %+v; want the served standing beside the red band", row)
 		}
-	}
-}
-
-// The summary words a usable row by its served band and each co-sign by its
-// own row: a red held by exit hysteresis reads stressed, not constructive,
-// and the proxy red beside a cash red that may not confirm is context.
-func TestRegimeSummaryReadsServedBandsRowByRow(t *testing.T) {
-	r := coSignRedSnapshot()
-	r.HYGSPYDivergence.HYGClose = new(81.0) // closed back above its average: calm
-	r.VolOfVol.Last = new(116.0)
-	annotateCurrentRows(r)
-	r.VolOfVol.Band = "red" // held by exit hysteresis since a close at 121
-	r.VolOfVol.Eligibility = &rpc.RegimeEligibility{Eligible: true}
-	if got := regimecore.BuildSummary(r).PunchLine; !strings.HasPrefix(got, "vol-of-vol is stressed; ") {
-		t.Fatalf("punch line %q; want the held VVIX red named as stressed", got)
-	}
-
-	r = coSignRedSnapshot()
-	r.CreditSpreads.HYOAS = new(5.8)
-	annotateCurrentRows(r)
-	r.CreditSpreads.Eligibility = &rpc.RegimeEligibility{Reasons: []string{"data_overdue"}}
-	r.HYGSPYDivergence.Eligibility = &rpc.RegimeEligibility{Eligible: true}
-	summary := regimecore.BuildSummary(r)
-	if !strings.HasPrefix(summary.PunchLine, "cash credit spreads is stressed; ") ||
-		!strings.HasSuffix(summary.PunchLine, "Context, not a stress reading on its own: ETF credit proxy.") {
-		t.Fatalf("punch line %q; want the cash row stressed and the proxy as context", summary.PunchLine)
-	}
-}
-
-// The row notes read the one role list: each co-sign row carries the role
-// sentence and no witness row does.
-func TestRowNotesFollowTheRoleList(t *testing.T) {
-	notes := map[string]string{
-		rpc.RegimeIndicatorVIXTerm: vixTermNotes, rpc.RegimeIndicatorVolOfVol: volOfVolNotes,
-		rpc.RegimeIndicatorHYGSPY: hygSpyNotes, rpc.RegimeIndicatorCredit: creditSpreadsNotes,
-		rpc.RegimeIndicatorFunding: fundingStressNotes, rpc.RegimeIndicatorUSDJPY: usdJpyNotes,
-		rpc.RegimeIndicatorGammaZero: gammaNotes(), rpc.RegimeIndicatorBreadth: regimecore.BreadthRow(nil, context.DeadlineExceeded, time.Now).Notes,
-	}
-	coSigns := map[string]bool{rpc.RegimeIndicatorHYGSPY: true, rpc.RegimeIndicatorUSDJPY: true, rpc.RegimeIndicatorGammaZero: true, rpc.RegimeIndicatorBreadth: true}
-	for indicator, text := range notes {
-		if got := strings.Contains(text, "This row is a co-sign"); got != coSigns[indicator] {
-			t.Errorf("%s notes carry the co-sign sentence: %v, want %v", indicator, got, coSigns[indicator])
-		}
-	}
-}
-
-// The gamma statement prints figures only, so why SPY and SPX keep separate
-// levels is said in the row's notes.
-func TestGammaNotesExplainTheSeparateLevels(t *testing.T) {
-	if !strings.Contains(gammaNotes(), "price scales differ") {
-		t.Fatal("the gamma row's notes no longer explain why SPY and SPX keep separate levels")
 	}
 }

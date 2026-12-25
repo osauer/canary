@@ -33,14 +33,10 @@ import (
 const (
 	// regimeGateEvery is how often the gate is measured again.
 	regimeGateEvery = 15 * time.Minute
-	// regimeGateSettle is how long after a session's scheduled close its
-	// daily bar is taken as final.
-	regimeGateSettle = 20 * time.Minute
 	// regimeGateBreadthDays is the breadth history requested. If it carries
 	// no confirming run, the reading remains unavailable and counts off.
 	regimeGateBreadthDays = 45
 	regimeGateSPYDays     = 400
-	regimeGateHYGDays     = HYGLookbackDays
 )
 
 type regimeGateCache struct {
@@ -105,7 +101,7 @@ func (s *Server) measureRegimeGate(ctx context.Context, c *risk.Constitution, no
 	in := regimeGateInputs{Now: now, Latest: spx.CompletedSessionKey(now)}
 	reads := s.brokerReads()
 	in.SPY, in.SPYFetched = s.regimeGateBars(ctx, reads, "SPY", regimeGateSPYDays, now)
-	in.HYG, in.HYGFetched = s.regimeGateBars(ctx, reads, "HYG", regimeGateHYGDays, now)
+	in.HYG, in.HYGFetched = s.regimeGateBars(ctx, reads, "HYG", regimecore.HYGLookbackDays, now)
 	if env, err := s.handleBreadthSPX(ctx, &rpc.Request{Method: rpc.MethodBreadthSPX, Params: json.RawMessage(`{"history_days":` + strconv.Itoa(regimeGateBreadthDays) + `}`)}); err == nil {
 		in.Breadth = env
 	}
@@ -116,77 +112,17 @@ func (s *Server) measureRegimeGate(ctx context.Context, c *risk.Constitution, no
 // afresh when the cached copy predates the latest session's settle, and
 // reports when the bars were fetched.
 func (s *Server) regimeGateBars(ctx context.Context, reads broker.Reads, sym string, days int, now time.Time) ([]ibkrlib.HistoricalBar, time.Time) {
-	bars, fetched, _ := regimeSettledFetch(ctx, s.regime.regimeHistory, reads, sym, days, now)
+	bars, fetched, _ := regimecore.FetchSettled(ctx, s.regime.regimeHistory, reads, sym, days, now)
 	return bars, fetched
 }
 
-// regimeSettledFetch reads the regime engine's cached bars for sym, fetching
-// afresh when the cached copy predates the latest session's settle, and
-// reports when the bars were fetched, so settledBars can drop a partial bar.
-func regimeSettledFetch(ctx context.Context, cache *regimecore.HistoryCache, reads broker.Reads, sym string, days int, now time.Time) ([]ibkrlib.HistoricalBar, time.Time, error) {
-	fetch := regimeDailyBars(reads)
-	if cache == nil {
-		bars, err := fetch(ctx, sym, days)
-		return bars, now, err
-	}
-	settled := regimeGateSettledAt(spx.CompletedSessionKey(now), now)
-	if e, ok := cache.Get(sym, days); ok && e.FetchedAt.Before(settled) && reads != nil {
-		if bars, err := fetch(ctx, sym, days); err == nil && len(bars) >= regimecore.HistoryMinBars(days) {
-			cache.Put(sym, days, bars, now)
-			return bars, now, nil
-		}
-	}
-	bars, err := cache.Fetch(ctx, sym, days, fetch)
-	if err != nil {
-		return nil, time.Time{}, err
-	}
-	if e, ok := cache.Get(sym, days); ok {
-		return bars, e.FetchedAt, nil
-	}
-	return bars, now, nil
-}
-
-// regimeGateSettledAt is when the session's daily bar is final: its
-// scheduled close plus regimeGateSettle. Zero when the calendar does not
-// know the session, so no copy is taken as too early.
-func regimeGateSettledAt(session string, now time.Time) time.Time {
-	cal := marketcal.NewWithClock(func() time.Time { return now })
-	res, err := cal.Query(marketcal.Query{Market: marketcal.MarketUSEquity, Date: session, Days: 1})
-	if err != nil || res.Session.Close.IsZero() {
-		return time.Time{}
-	}
-	return res.Session.Close.Add(regimeGateSettle)
-}
-
-// settledBars is the bars on or before latest; a copy fetched before latest
-// settled loses its bar for that session, which was partial. It is the one
-// settled-bar rule: the gate and the regime's HYG/SPY row both read it.
-func settledBars(bars []ibkrlib.HistoricalBar, fetched time.Time, latest string, settled time.Time) []ibkrlib.HistoricalBar {
-	var out []ibkrlib.HistoricalBar
-	for _, b := range bars {
-		d := regimecore.HistoryBarSessionDate(b)
-		if d == "" || d > latest || (d == latest && fetched.Before(settled)) {
-			continue
-		}
-		out = append(out, b)
-	}
-	return out
-}
-
-// settledSeries is settledBars' closes.
+// settledSeries is regimecore.SettledBars' closes.
 func settledSeries(bars []ibkrlib.HistoricalBar, fetched time.Time, latest string, settled time.Time) core.Series {
 	var s core.Series
-	for _, b := range settledBars(bars, fetched, latest, settled) {
+	for _, b := range regimecore.SettledBars(bars, fetched, latest, settled) {
 		s.Dates, s.Closes = append(s.Dates, regimecore.HistoryBarSessionDate(b)), append(s.Closes, b.Close)
 	}
 	return s
-}
-
-// settledBarsAt is settledBars at now: the latest completed session and its
-// settle time come from the calendar.
-func settledBarsAt(bars []ibkrlib.HistoricalBar, fetched, now time.Time) []ibkrlib.HistoricalBar {
-	latest := spx.CompletedSessionKey(now)
-	return settledBars(bars, fetched, latest, regimeGateSettledAt(latest, now))
 }
 
 // regimeGateInputs is what one measurement read.
@@ -203,7 +139,7 @@ type regimeGateInputs struct {
 // fetched before the latest session settled loses its bar for that session.
 func regimeGateFrom(in regimeGateInputs, p core.GateParams) *rpc.RegimeGateView {
 	out := &rpc.RegimeGateView{EvaluatedAt: in.Now}
-	settled := regimeGateSettledAt(in.Latest, in.Now)
+	settled := regimecore.SettledAt(in.Latest, in.Now)
 	gi := core.GateInput{SPY: settledSeries(in.SPY, in.SPYFetched, in.Latest, settled), HYG: settledSeries(in.HYG, in.HYGFetched, in.Latest, settled), Breadth: map[string]float64{}}
 	if b := in.Breadth; b != nil && (b.State == rpc.BreadthStateReady || b.State == rpc.BreadthStateDegraded) {
 		for _, v := range b.History {

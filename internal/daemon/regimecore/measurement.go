@@ -12,9 +12,9 @@ import (
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
-// HistoryCurrent reports whether the last bar is from the last completed
+// historyCurrent reports whether the last bar is from the last completed
 // session or today's.
-func HistoryCurrent(bars []ibkrlib.HistoricalBar, now time.Time) bool {
+func historyCurrent(bars []ibkrlib.HistoricalBar, now time.Time) bool {
 	if len(bars) == 0 {
 		return false
 	}
@@ -26,8 +26,8 @@ func HistoryCurrent(bars []ibkrlib.HistoricalBar, now time.Time) bool {
 // those closes; the live quotes carry their own times in their qualities. A
 // Current quote cannot freshen a stale SMA or annual-high baseline in the
 // source summary.
-func HYGSPYRowAsOf(now time.Time, r rpc.RegimeHYGSPYDivergence) *rpc.RegimeAsOfSummary {
-	out := GatewayAsOf(now, r.Status, r.HYGDataType, "IBKR HYG/SPY quotes plus HMDS daily bars", r.HYGQuality, r.HYG50DMAQuality, r.SPYQuality, r.SPY52WHighQuality)
+func hygspyRowAsOf(now time.Time, r rpc.RegimeHYGSPYDivergence) *rpc.RegimeAsOfSummary {
+	out := gatewayAsOf(now, r.Status, r.HYGDataType, "IBKR HYG/SPY quotes plus HMDS daily bars", r.HYGQuality, r.HYG50DMAQuality, r.SPYQuality, r.SPY52WHighQuality)
 	if r.CloseSession != "" && (r.Status == rpc.RegimeStatusOK || r.Status == rpc.RegimeStatusStale) {
 		out = officialRowAsOf(now, r.CloseSession, "IBKR HMDS settled daily closes (HYG, SPY); live quotes shown, not banded", r.Status)
 	}

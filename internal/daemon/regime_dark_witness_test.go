@@ -5,7 +5,6 @@ package daemon
 
 import (
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -147,34 +146,6 @@ func TestDarkWitnessWarningMovesTheRulebookBucket(t *testing.T) {
 				t.Fatalf("openers %v before source health, %v after; want one list", early, late)
 			}
 		})
-	}
-}
-
-// The regime summary says why the dark-witness warning flashes: the reading
-// that is unavailable, and the co-sign beside it as weak, not as context.
-func TestRegimeSummaryNamesTheDarkWitnessCause(t *testing.T) {
-	r := coSignRedSnapshot()
-	r.VIXTermStructure = rpc.RegimeVIXTerm{Status: rpc.RegimeStatusError}
-	annotateCurrentRows(r)
-	punch := regimecore.BuildSummary(r).PunchLine
-	if !strings.Contains(punch, "ETF credit proxy is weak") ||
-		!strings.Contains(punch, "volatility term structure and dealer gamma are unavailable") || strings.Contains(punch, "Context") {
-		t.Fatalf("punch line %q; want the unavailable term structure and the weak proxy named", punch)
-	}
-}
-
-// annotateCurrentRows classifies the rows as a direct test caller does, with
-// no policy pass, and stamps each row current, as the policy pass does for a
-// row read on its cadence. A row without a currency is overdue.
-func annotateCurrentRows(r *rpc.RegimeSnapshotResult) {
-	regimecore.AnnotateMetadata(r, nil)
-	for _, meta := range []*rpc.RegimeIndicatorMeta{
-		&r.VIXTermStructure.RegimeIndicatorMeta, &r.VolOfVol.RegimeIndicatorMeta,
-		&r.HYGSPYDivergence.RegimeIndicatorMeta, &r.CreditSpreads.RegimeIndicatorMeta,
-		&r.FundingStress.RegimeIndicatorMeta, &r.USDJPY.RegimeIndicatorMeta,
-		&r.GammaZero.RegimeIndicatorMeta, &r.Breadth.RegimeIndicatorMeta,
-	} {
-		meta.Freshness = &rpc.RegimeFreshness{Class: rpc.RegimeFreshnessFresh}
 	}
 }
 
@@ -388,7 +359,7 @@ func TestCarriedVIX3MInsideToleranceIsNotADarkWitness(t *testing.T) {
 			prev.VIXTermStructure.VIX3MQuality = &rpc.Quality{AsOf: now.Add(-carriedFor), FreshnessClass: rpc.FreshnessLive}
 			r.VIXTermStructure.Status = rpc.RegimeStatusError
 			r.VIXTermStructure.VIX3M, r.VIXTermStructure.Ratio = nil, nil
-			carryVIXTermFromLastGood(r, &prev, now)
+			regimecore.CarryVIXTerm(r, &prev, now)
 		}
 		r.VIXTermStructure.Freshness = &rpc.RegimeFreshness{Class: regimecore.VIXTermCadenceClass(r, now)}
 		assembleRegimeRead(r)

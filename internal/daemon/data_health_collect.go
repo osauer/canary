@@ -519,7 +519,7 @@ func (s *Server) applyRegimeSeriesRefusal(row *rpc.DataSourceHealth, id string, 
 	case "vvix":
 		s.regime.regimeSeries.ApplyRefusal(row, now, "CBOE_VVIX")
 	case "credit":
-		s.regime.regimeSeries.ApplyRefusal(row, now, fredSeriesHYOAS, fredSeriesIGOAS)
+		s.regime.regimeSeries.ApplyRefusal(row, now, regimecore.FREDSeriesHYOAS, regimecore.FREDSeriesIGOAS)
 	case "funding":
 		s.regime.regimeSeries.ApplyRefusal(row, now, regimecore.FREDSeriesCP3M, regimecore.FREDSeriesTBill3M)
 	}

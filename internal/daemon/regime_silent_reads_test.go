@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/broker"
+	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -28,9 +29,9 @@ func (r silentRegimeReads) DailyBars(context.Context, broker.Instrument, int) ([
 }
 
 // readSilentRegime reads the six rows the reader owns.
-func readSilentRegime(t *testing.T, deps *regimeDeps) *rpc.RegimeSnapshotResult {
+func readSilentRegime(t *testing.T, deps *regimecore.Reader) *rpc.RegimeSnapshotResult {
 	t.Helper()
-	got := deps.readRows(t.Context(),
+	got := deps.Read(t.Context(),
 		func(context.Context) rpc.RegimeGammaZero { return rpc.RegimeGammaZero{} },
 		func(context.Context) rpc.RegimeBreadth { return rpc.RegimeBreadth{} },
 		func() string { return "deadline" })

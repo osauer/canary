@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package regimecore
 
 import (
 	"context"
@@ -37,7 +37,7 @@ func (listedOnlyReads) DailyBars(_ context.Context, in broker.Instrument, _ int)
 // or currency pairs refuses it instead of reading another security under the
 // same letters, and the refused inputs are named.
 func TestRegimeReaderNamesWhatABrokerDoesNotSupply(t *testing.T) {
-	deps := productionRegimeDeps(listedOnlyReads{}, regimeSources{}, t.Logf, nil, nil, time.Now)
+	deps := NewReader(listedOnlyReads{}, Sources{}, t.Logf, nil, nil, time.Now)
 	ctx := t.Context()
 	for _, sym := range []string{"HYG", "SPY"} {
 		if q := deps.snapshot(ctx, sym, 5*time.Second); q.Price <= 0 || q.Refusal != nil {
@@ -58,7 +58,7 @@ func TestRegimeReaderNamesWhatABrokerDoesNotSupply(t *testing.T) {
 	if q := deps.snapshotWith52WHigh(ctx, "SPY", 5*time.Second); q.Price <= 0 {
 		t.Errorf("SPY with 52-week high: %+v", q)
 	}
-	if got := deps.gaps.List(); !slices.Equal(got, []string{"USD.JPY", "VIX", "VIX3M"}) {
+	if got := deps.Gaps.List(); !slices.Equal(got, []string{"USD.JPY", "VIX", "VIX3M"}) {
 		t.Errorf("refused inputs %v", got)
 	}
 }

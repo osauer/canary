@@ -30,7 +30,7 @@ type RowPolicy struct {
 	ExitHeld    bool
 }
 
-// FirmTickQuality builds a Quality for a value that came directly from
+// firmTickQuality builds a Quality for a value that came directly from
 // a gateway tick. FreshnessClass tracks live vs frozen based on the
 // data-type the gateway labelled the subscription with; Confidence is
 // "firm" because the value is a direct gateway measurement (not
@@ -48,7 +48,7 @@ type RowPolicy struct {
 // tick arrives during the several-second subscribe window that follows, so an
 // earlier clock makes every live observation look future-dated and every
 // served as_of collapses to zero.
-func FirmTickQuality(observedAt, now time.Time, dataType, source string) *rpc.Quality {
+func firmTickQuality(observedAt, now time.Time, dataType, source string) *rpc.Quality {
 	cls := rpc.FreshnessLive
 	if !rpc.IsLiveDataType(dataType) {
 		cls = rpc.FreshnessFrozen
@@ -64,8 +64,8 @@ func FirmTickQuality(observedAt, now time.Time, dataType, source string) *rpc.Qu
 	}
 }
 
-// HistoryBarAsOf is the bar's own time, else its date, else fallback.
-func HistoryBarAsOf(bar ibkrlib.HistoricalBar, fallback time.Time) time.Time {
+// historyBarAsOf is the bar's own time, else its date, else fallback.
+func historyBarAsOf(bar ibkrlib.HistoricalBar, fallback time.Time) time.Time {
 	if !bar.Time.IsZero() {
 		return bar.Time
 	}

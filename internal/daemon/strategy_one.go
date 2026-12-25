@@ -45,7 +45,7 @@ func (s *Server) handleStrategyOne(ctx context.Context) (*rpc.StrategyOneResult,
 		return hold("the breadth engine is not running, so the constituents' history cannot be read")
 	}
 	latest := spx.CompletedSessionKey(now)
-	settled := regimeGateSettledAt(latest, now)
+	settled := regimecore.SettledAt(latest, now)
 	reads := s.brokerReads()
 	spyBars, spyFetched := s.regimeGateBars(ctx, reads, "SPY", regimeGateSPYDays, now)
 	spy := settledSeries(spyBars, spyFetched, latest, settled)

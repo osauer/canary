@@ -53,8 +53,8 @@ func TestOpenDRegimeReadsListedInputsAndRefusesIndicesAndFX(t *testing.T) {
 	}
 
 	// HYG and SPY are read: a quote and settled bars of each.
-	deps := productionRegimeDeps(reads, offlineRegimeSources(), t.Logf, nil, nil, time.Now)
-	credit := deps.readRows(ctx,
+	deps := regimecore.NewReader(reads, offlineRegimeSources(), t.Logf, nil, nil, time.Now)
+	credit := deps.Read(ctx,
 		func(context.Context) rpc.RegimeGammaZero { return rpc.RegimeGammaZero{} },
 		func(context.Context) rpc.RegimeBreadth { return rpc.RegimeBreadth{} },
 		func() string { return "deadline" }).Snapshot.HYGSPYDivergence
@@ -67,15 +67,15 @@ func TestOpenDRegimeReadsListedInputsAndRefusesIndicesAndFX(t *testing.T) {
 
 	// The refused inputs are named for the publication. VIX3M is not asked for
 	// once VIX is refused; TestRegimeReaderNamesWhatABrokerDoesNotSupply asks.
-	if got := deps.gaps.List(); !slices.Equal(got, []string{"USD.JPY", "VIX"}) {
+	if got := deps.Gaps.List(); !slices.Equal(got, []string{"USD.JPY", "VIX"}) {
 		t.Errorf("refused inputs %v", got)
 	}
 	// Gamma needs option chains, which OpenD does not serve; the fan-out names
 	// it from the coverage table, as acquireRegimeSnapshot does.
 	if srv.notServedHere(api.GammaZeroSPX.Name) {
-		deps.gaps.Add(regimecore.GammaInput, broker.ErrNotSupplied)
+		deps.Gaps.Add(regimecore.GammaInput, broker.ErrNotSupplied)
 	}
-	warnings := regimecore.GapWarnings(reads.Kind(), deps.gaps)
+	warnings := regimecore.GapWarnings(reads.Kind(), deps.Gaps)
 	var scopes []string
 	for _, w := range warnings {
 		scopes = append(scopes, w.Scope)
@@ -101,7 +101,7 @@ func TestOpenDRegimeReadsListedInputsAndRefusesIndicesAndFX(t *testing.T) {
 
 // offlineRegimeSources stand in for the regime's public sites in a test
 // daemon, as for a simulated one.
-func offlineRegimeSources() regimeSources { return simulatedRegimeSources() }
+func offlineRegimeSources() regimecore.Sources { return simulatedRegimeSources() }
 
 // regimeSimWithHYG is the simulator's book with HYG listed beside SPY.
 func regimeSimWithHYG(t *testing.T) *futusim.Server {

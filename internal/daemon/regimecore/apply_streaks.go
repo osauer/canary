@@ -144,9 +144,9 @@ func ApplyStreaks(res *rpc.RegimeSnapshotResult, streaks *StreakStore) map[strin
 	return policies
 }
 
-// RoleNote is the role sentence a co-sign row carries beside its own
+// roleNote is the role sentence a co-sign row carries beside its own
 // confirmation gate. It reads the one role list (rpc.RegimeIndicatorRole).
-func RoleNote(indicator string) string {
+func roleNote(indicator string) string {
 	if rpc.RegimeIndicatorRole(indicator) != rpc.RegimeRoleCoSign {
 		return ""
 	}

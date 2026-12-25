@@ -116,8 +116,8 @@ No number in this table is calibrated. The code is the copy that counts:
 HYG's latest settled close with the mean of its 50 settled closes. They
 compare SPY's close of that session with its highest high of 252 settled
 sessions. A bar of a session not yet settled is never read; a session
-settles at the close plus `regimeGateSettle`
-(`internal/daemon/regime_gate.go`). Live quotes stay on the row and are
+settles at the close plus `settleAfterClose`
+(`internal/daemon/regimecore/settled.go`). Live quotes stay on the row and are
 never banded.
 
 **Dealer gamma depth.** A wholly short profile with no crossing is the

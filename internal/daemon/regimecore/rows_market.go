@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package regimecore
 
 import (
 	"context"
@@ -9,16 +9,47 @@ import (
 	"slices"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/regimecore"
+	"github.com/osauer/canary/v5/internal/daemon/dailybars"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
+
+// averageRun is the current run of closes on one side of their n-close
+// average, each close against the average that includes it and on the row's
+// own rule (at or above reads above). Nil when the bars do not reach back to
+// the close that started the run, so a since date is never a guess.
+func averageRun(bars []ibkrlib.HistoricalBar, n int) *rpc.RegimeAverageRun {
+	side := func(i int) string {
+		if bars[i].Close >= dailybars.AverageClose(bars[:i+1], n) {
+			return "above"
+		}
+		return "below"
+	}
+	last := len(bars) - 1
+	if last < n {
+		return nil
+	}
+	want := side(last)
+	start := last
+	for start > n-1 && side(start-1) == want {
+		start--
+	}
+	if start == n-1 {
+		return nil
+	}
+	since, through := HistoryBarSessionDate(bars[start]), HistoryBarSessionDate(bars[last])
+	if since == "" || through == "" {
+		return nil
+	}
+	return &rpc.RegimeAverageRun{Side: want, Since: since, Sessions: last - start + 1, Through: through}
+}
 
 const vixTermNotes = "VIX (30-day implied vol) divided by VIX3M (3-month implied vol). Spec thresholds: <0.92 green (healthy contango), 0.92-1.00 yellow (flattening), >1.00 red (backwardation — acute stress pricing). Signal requires sustained inversion over 2-3 sessions, not a single Fed-day spike. Confirmation gate: a red may confirm stress only after 2 consecutive NY trading sessions of inversion (or ratio >= 1.05 day one) on a fresh same-session tick; earlier or stale reds are provisional and warn only. In session VIX3M comes from the gateway; outside Cboe's publication window the served VIX3M is Cboe's official dated close, and comparing it against the gateway's own reading (vix3m_cross_check) is what makes a stuck or lapsed index subscription visible — an uncorroborated or contradicted leg reads overdue, never not_due. On official non-trading dates the VIX day-change fields are pinned to the official daily closes of the last two completed sessions (vix_change_basis names them); frozen weekend prints and reset prev-close anchors never serve as day-change inputs."
 
 // officialVIX3MClose is Cboe's latest published VIX3M daily close. problem
 // carries why there is none, for the caller to log — this value crosses a
-// goroutine boundary, and every other regimeDeps callback is invoked from the
+// goroutine boundary, and every other Reader callback is invoked from the
 // fetcher's own goroutine.
 type officialVIX3MClose struct {
 	value   float64
@@ -30,7 +61,7 @@ type officialVIX3MClose struct {
 // fetchOfficialVIX3MClose reads Cboe's published VIX3M series. Failure is not
 // an error for the caller: the row still has the gateway leg, and the missing
 // corroboration is reported through the cross-check verdict instead.
-func fetchOfficialVIX3MClose(ctx context.Context, deps *regimeDeps) officialVIX3MClose {
+func fetchOfficialVIX3MClose(ctx context.Context, deps *Reader) officialVIX3MClose {
 	if deps == nil || deps.vix3mSeries == nil {
 		return officialVIX3MClose{problem: "no Cboe official VIX3M series fetcher configured"}
 	}
@@ -40,7 +71,7 @@ func fetchOfficialVIX3MClose(ctx context.Context, deps *regimeDeps) officialVIX3
 	if err != nil {
 		return officialVIX3MClose{problem: "Cboe official VIX3M close unavailable: " + err.Error()}
 	}
-	latest, ok := regimecore.LatestSeriesPoint(points)
+	latest, ok := latestSeriesPoint(points)
 	if !ok || latest.Value <= 0 {
 		return officialVIX3MClose{problem: "Cboe official VIX3M file carried no usable observation"}
 	}
@@ -69,7 +100,7 @@ func resolveVIX3MOffWindow(row *rpc.RegimeVIXTerm, official officialVIX3MClose, 
 	if row == nil {
 		return
 	}
-	lastStart, lastEnd, ok := regimecore.VIX3MLastDisseminationWindow(now)
+	lastStart, lastEnd, ok := vix3mLastDisseminationWindow(now)
 	if !ok {
 		// Outside embedded calendar coverage there is no window to date a
 		// close against; the cadence classifier already reads overdue.
@@ -95,7 +126,7 @@ func resolveVIX3MOffWindow(row *rpc.RegimeVIXTerm, official officialVIX3MClose, 
 		switch {
 		case gateway == nil:
 			row.VIX3MCrossCheck = rpc.VIX3MCrossCheckOfficialOnly
-		case math.Abs(*gateway-official.value) <= regimecore.VIX3MCrossSourceTolerance:
+		case math.Abs(*gateway-official.value) <= vix3mCrossSourceTolerance:
 			row.VIX3MCrossCheck = rpc.VIX3MCrossCheckAgree
 		default:
 			row.VIX3MCrossCheck = rpc.VIX3MCrossCheckDisagree
@@ -111,14 +142,14 @@ func resolveVIX3MOffWindow(row *rpc.RegimeVIXTerm, official officialVIX3MClose, 
 // starting at lastStart. Reading the calendar a second before that start makes
 // the session before it the "last completed" one.
 func previousVIX3MSessionDate(lastStart time.Time) string {
-	start, _, ok := regimecore.VIX3MLastDisseminationWindow(lastStart.Add(-time.Second))
+	start, _, ok := vix3mLastDisseminationWindow(lastStart.Add(-time.Second))
 	if !ok {
 		return ""
 	}
 	return start.Format("2006-01-02")
 }
 
-// carryVIXTermFromLastGood repairs a VIX term row that lost only its VIX3M leg
+// CarryVIXTerm repairs a VIX term row that lost only its VIX3M leg
 // to a fetch timeout. Blanking the row over one missed poll of a thin index
 // costs the whole vol cluster, and the missed poll says nothing about the live
 // VIX leg beside it.
@@ -135,7 +166,7 @@ func previousVIX3MSessionDate(lastStart time.Time) string {
 // the last completed window either — exactly the evening gap the official close
 // cannot cover. A carried leg is still uncorroborated, so it keeps whatever
 // cross-check verdict this snapshot's official evidence produced.
-func carryVIXTermFromLastGood(res, prev *rpc.RegimeSnapshotResult, now time.Time) bool {
+func CarryVIXTerm(res, prev *rpc.RegimeSnapshotResult, now time.Time) bool {
 	if res == nil || prev == nil {
 		return false
 	}
@@ -147,16 +178,16 @@ func carryVIXTermFromLastGood(res, prev *rpc.RegimeSnapshotResult, now time.Time
 	if carried.VIX3M == nil || *carried.VIX3M <= 0 || carried.VIX3MQuality == nil {
 		return false
 	}
-	if regimecore.VIX3MDisseminating(marketcal.NYTime(now)) {
+	if VIX3MDisseminating(marketcal.NYTime(now)) {
 		candidate := *row
 		candidate.VIX3M = carried.VIX3M
 		candidate.VIX3MQuality = carried.VIX3MQuality
 		candidate.VIX3MAnchorVIX = carried.VIX3MAnchorVIX
-		if !regimecore.VIX3MCarryWithinTolerance(candidate, marketcal.NYTime(now)) {
+		if !vix3mCarryWithinTolerance(candidate, marketcal.NYTime(now)) {
 			return false
 		}
 	} else {
-		start, _, ok := regimecore.VIX3MLastDisseminationWindow(now)
+		start, _, ok := vix3mLastDisseminationWindow(now)
 		if !ok || carried.VIX3MQuality.AsOf.Before(start) {
 			return false
 		}
@@ -175,7 +206,7 @@ func carryVIXTermFromLastGood(res, prev *rpc.RegimeSnapshotResult, now time.Time
 	return true
 }
 
-func fetchRegimeVIXTerm(ctx context.Context, deps *regimeDeps) rpc.RegimeVIXTerm {
+func readVIXTerm(ctx context.Context, deps *Reader) rpc.RegimeVIXTerm {
 	out := rpc.RegimeVIXTerm{Notes: vixTermNotes}
 	now := deps.now()
 
@@ -188,7 +219,7 @@ func fetchRegimeVIXTerm(ctx context.Context, deps *regimeDeps) rpc.RegimeVIXTerm
 	// after: serialising it would add its budget to a row that already spends 13s.
 	// The goroutine touches no other dep and does not log — a background failure
 	// is reported once, by this fetcher, after the join.
-	offWindow := !regimecore.VIX3MDisseminating(marketcal.NYTime(now))
+	offWindow := !VIX3MDisseminating(marketcal.NYTime(now))
 	officialCh := make(chan officialVIX3MClose, 1)
 	if offWindow {
 		go func() { officialCh <- fetchOfficialVIX3MClose(ctx, deps) }()
@@ -210,7 +241,7 @@ func fetchRegimeVIXTerm(ctx context.Context, deps *regimeDeps) rpc.RegimeVIXTerm
 	// frozen print and the tick-9 anchor may each have reset
 	// independently since the last session.
 	if state, reason, _ := rpc.TapeSessionFor(now); state == rpc.TapeSessionClosedDate {
-		if pin, ok := regimeClosedDateTapePin(ctx, deps, "VIX", now, reason); ok {
+		if pin, ok := closedDateTapePin(ctx, deps, "VIX", now, reason); ok {
 			out.VIXPrevClose = new(pin.prev)
 			chg := (pin.last - pin.prev) / pin.prev * 100
 			out.VIXChangePct = &chg
@@ -239,7 +270,7 @@ func fetchRegimeVIXTerm(ctx context.Context, deps *regimeDeps) rpc.RegimeVIXTerm
 	vix3mQ := boundedSnapshot(ctx, deps, "VIX3M", 8*time.Second)
 	if vix3mQ.Price > 0 {
 		out.VIX3M = new(vix3mQ.Price)
-		out.VIX3MQuality = regimecore.VIX3MTickQuality(vix3mQ.ObservedAt, deps.now(), vix3mQ.DataType)
+		out.VIX3MQuality = vix3mTickQuality(vix3mQ.ObservedAt, deps.now(), vix3mQ.DataType)
 		out.VIX3MSource = rpc.VIX3MSourceGateway
 	}
 	if offWindow {
@@ -251,7 +282,7 @@ func fetchRegimeVIXTerm(ctx context.Context, deps *regimeDeps) rpc.RegimeVIXTerm
 	}
 
 	out.VIX = new(vixQ.Price)
-	out.VIXQuality = regimecore.FirmTickQuality(vixQ.ObservedAt, deps.now(), vixQ.DataType, "VIX tick")
+	out.VIXQuality = firmTickQuality(vixQ.ObservedAt, deps.now(), vixQ.DataType, "VIX tick")
 	if out.VIX3M == nil {
 		// One arm of the pair is enough to be informative, but the
 		// ratio cannot be computed; surface VIX alone with an
@@ -297,7 +328,7 @@ func fetchRegimeVIXTerm(ctx context.Context, deps *regimeDeps) rpc.RegimeVIXTerm
 
 const volOfVolNotes = "VVIX (Cboe VIX-of-VIX) from Cboe's official daily VVIX time series. Bands (vvix_daily_v3): green below 90, or at 90-120 without upward motion; yellow when at or above 90 AND risen at least 3% over the last 5 sessions (amber is a transition, not a resting zone — VVIX's structural floor sits near 85-90, and the v1 static band was amber on 47% of calm days in a 10-year replay); red at or above 120 regardless of trend, held until a close below 115. A missing 5-session change holds yellow at level rather than softening the warning. This is an evidence-balance input, not a volatility forecast; use with VIX term structure because both live in the equity-vol cluster and can disagree. Confirmation gate: a red is at 120 or more on its first session, the gate's day-one depth, so it is eligible at once on a current official close; a red held between 115 and 120 keeps that eligibility."
 
-func fetchRegimeVolOfVol(ctx context.Context, deps *regimeDeps) rpc.RegimeVolOfVol {
+func readVolOfVol(ctx context.Context, deps *Reader) rpc.RegimeVolOfVol {
 	out := rpc.RegimeVolOfVol{
 		Symbol: "VVIX",
 		Notes:  volOfVolNotes,
@@ -316,7 +347,7 @@ func fetchRegimeVolOfVol(ctx context.Context, deps *regimeDeps) rpc.RegimeVolOfV
 		out.ErrorMessage = "VVIX: " + err.Error()
 		return out
 	}
-	latest, ok := regimecore.LatestSeriesPoint(points)
+	latest, ok := latestSeriesPoint(points)
 	if !ok || latest.Value <= 0 {
 		out.Status = rpc.RegimeStatusError
 		out.ErrorMessage = "VVIX: no usable observation"
@@ -325,20 +356,20 @@ func fetchRegimeVolOfVol(ctx context.Context, deps *regimeDeps) rpc.RegimeVolOfV
 	out.Last = new(latest.Value)
 	out.AsOfDate = latest.Date.Format("2006-01-02")
 	out.ValueQuality = officialDailyQuality(latest.Date, "Cboe VVIX daily close")
-	if lagged, ok := regimecore.LaggedSeriesPoint(points, 20); ok && lagged.Value > 0 {
+	if lagged, ok := LaggedSeriesPoint(points, 20); ok && lagged.Value > 0 {
 		chg := (latest.Value - lagged.Value) / lagged.Value * 100
 		out.Change20D = &chg
 	}
-	if lagged, ok := regimecore.LaggedSeriesPoint(points, 5); ok && lagged.Value > 0 {
+	if lagged, ok := LaggedSeriesPoint(points, 5); ok && lagged.Value > 0 {
 		chg := (latest.Value - lagged.Value) / lagged.Value * 100
 		out.Change5D = &chg
 	}
-	out.Range52W = regimecore.Range52WFromSeries(points, latest.Value, deps.now())
+	out.Range52W = range52WFromSeries(points, latest.Value, deps.now())
 	out.Status = statusForOfficialDaily(latest.Date, deps.now())
 	return out
 }
 
-var hygSpyNotes = "HYG (high-yield corporate bond ETF) vs SPY context. Spec thresholds: green when HYG is above its 50-day SMA; yellow when HYG breaks below its 50-day SMA; red when HYG is below its 50-day SMA while SPY remains within 3% of its 52-week high. Use the row's streak.sessions to distinguish an early one-session divergence from a sustained 5+ session credit downtrend. Observation window 2-4 weeks; single-day moves are noise. Confirmation gate: a red is eligible only when HYG is at least 0.25% below the 50DMA for 2 sessions (or 1.0% below day one); the band is judged on settled daily closes only: HYG's latest settled close (hyg_close) against the mean of the 50 settled closes to it, and SPY's close of the same session (spy_close) against its highest high over the 252 settled sessions to it (spy_close_52w_high); a bar of a session not yet settled is never read, by the regime gate's own rule. hyg_price, spy_price and spy_52w_high are the live quotes, shown and never banded. When the live HYG spot is unavailable the row is marked stale. On official non-trading dates the SPY day-change fields are pinned to the official daily closes of the last two completed sessions (spy_change_basis names them), so a closed-date header shows the last completed session's true change, never a drifted weekend anchor. Exit rule: once red, the row stays red until HYG closes at or above its 50-day average, even after SPY falls more than 3% from its high (red_held says so; streak.since is the session the red began). The 50-day average and the close are the mandate regime gate's credit reading's, on the same settled bars; the gate reads above only when strictly above and flips only after two closes agree, so its since date can trail hyg_50dma_run.since by a session." + regimecore.RoleNote(rpc.RegimeIndicatorHYGSPY)
+var hygSpyNotes = "HYG (high-yield corporate bond ETF) vs SPY context. Spec thresholds: green when HYG is above its 50-day SMA; yellow when HYG breaks below its 50-day SMA; red when HYG is below its 50-day SMA while SPY remains within 3% of its 52-week high. Use the row's streak.sessions to distinguish an early one-session divergence from a sustained 5+ session credit downtrend. Observation window 2-4 weeks; single-day moves are noise. Confirmation gate: a red is eligible only when HYG is at least 0.25% below the 50DMA for 2 sessions (or 1.0% below day one); the band is judged on settled daily closes only: HYG's latest settled close (hyg_close) against the mean of the 50 settled closes to it, and SPY's close of the same session (spy_close) against its highest high over the 252 settled sessions to it (spy_close_52w_high); a bar of a session not yet settled is never read, by the regime gate's own rule. hyg_price, spy_price and spy_52w_high are the live quotes, shown and never banded. When the live HYG spot is unavailable the row is marked stale. On official non-trading dates the SPY day-change fields are pinned to the official daily closes of the last two completed sessions (spy_change_basis names them), so a closed-date header shows the last completed session's true change, never a drifted weekend anchor. Exit rule: once red, the row stays red until HYG closes at or above its 50-day average, even after SPY falls more than 3% from its high (red_held says so; streak.since is the session the red began). The 50-day average and the close are the mandate regime gate's credit reading's, on the same settled bars; the gate reads above only when strictly above and flips only after two closes agree, so its since date can trail hyg_50dma_run.since by a session." + roleNote(rpc.RegimeIndicatorHYGSPY)
 
 // HYGLookbackDays is the calendar-day window passed to the HMDS
 // history fetch. The 50-day SMA needs only the newest 50 bars; the
@@ -349,7 +380,7 @@ var hygSpyNotes = "HYG (high-yield corporate bond ETF) vs SPY context. Spec thre
 // from 90 in the range-context change.
 const HYGLookbackDays = 365
 
-func fetchRegimeHYGSPY(ctx context.Context, deps *regimeDeps) rpc.RegimeHYGSPYDivergence {
+func readHYGSPY(ctx context.Context, deps *Reader) rpc.RegimeHYGSPYDivergence {
 	out := rpc.RegimeHYGSPYDivergence{Notes: hygSpyNotes}
 	now := deps.now()
 
@@ -359,7 +390,7 @@ func fetchRegimeHYGSPY(ctx context.Context, deps *regimeDeps) rpc.RegimeHYGSPYDi
 	if !hygSpotMissing {
 		out.HYGPrice = new(hyg)
 		out.HYGDataType = hygQ.DataType
-		out.HYGQuality = regimecore.FirmTickQuality(hygQ.ObservedAt, deps.now(), hygQ.DataType, "HYG tick (ARCA)")
+		out.HYGQuality = firmTickQuality(hygQ.ObservedAt, deps.now(), hygQ.DataType, "HYG tick (ARCA)")
 	}
 
 	// SPY: pull spot + 52-week high in one combined subscribe so tick
@@ -373,7 +404,7 @@ func fetchRegimeHYGSPY(ctx context.Context, deps *regimeDeps) rpc.RegimeHYGSPYDi
 	spy, spyPrev, spy52 := spyQ.Price, spyQ.PrevClose, spyQ.Week52High
 	if spy > 0 {
 		out.SPYPrice = new(spy)
-		out.SPYQuality = regimecore.FirmTickQuality(spyQ.ObservedAt, deps.now(), spyQ.DataType, "SPY tick")
+		out.SPYQuality = firmTickQuality(spyQ.ObservedAt, deps.now(), spyQ.DataType, "SPY tick")
 	}
 	// SPY day-change anchor. Trading dates: the same tick-9 close the
 	// subscribe captures alongside the price triple, so the dashboard
@@ -383,7 +414,7 @@ func fetchRegimeHYGSPY(ctx context.Context, deps *regimeDeps) rpc.RegimeHYGSPYDi
 	// SPY +0.00% beside VIX +12.19% after the SPY anchor rolled forward
 	// alone.
 	if state, reason, _ := rpc.TapeSessionFor(now); state == rpc.TapeSessionClosedDate {
-		if pin, ok := regimeClosedDateTapePin(ctx, deps, "SPY", now, reason); ok {
+		if pin, ok := closedDateTapePin(ctx, deps, "SPY", now, reason); ok {
 			out.SPYPrevClose = new(pin.prev)
 			diff := pin.last - pin.prev
 			out.SPYChange = &diff
@@ -407,11 +438,11 @@ func fetchRegimeHYGSPY(ctx context.Context, deps *regimeDeps) rpc.RegimeHYGSPYDi
 	// and the 52-week high's fallback when tick 165 is absent. Request 400
 	// calendar days (broker duration 2 Y) to cover 252 observations.
 	sctx, scancel := context.WithTimeout(ctx, 20*time.Second)
-	spyBars, spyErr := regimeSettledHistory(sctx, deps, "SPY", 400)
+	spyBars, spyErr := settledHistoryOf(sctx, deps, "SPY", 400)
 	scancel()
 	if spy52 > 0 {
 		out.SPY52WHigh = new(spy52)
-		out.SPY52WHighQuality = regimecore.FirmTickQuality(spyQ.ObservedAt, deps.now(), spyQ.DataType, "SPY tick 165 (Misc Stats)")
+		out.SPY52WHighQuality = firmTickQuality(spyQ.ObservedAt, deps.now(), spyQ.DataType, "SPY tick 165 (Misc Stats)")
 	} else {
 		// Frozen-mode fallback: in MarketDataType=2 the gateway sends
 		// the price triple as one static snapshot then goes silent —
@@ -426,11 +457,11 @@ func fetchRegimeHYGSPY(ctx context.Context, deps *regimeDeps) rpc.RegimeHYGSPYDi
 		case len(spyBars) < 252:
 			warnDeps(deps, "regime: SPY 52w high insufficient bars: got %d, want ~252", len(spyBars))
 		default:
-			hi := maxHigh(spyBars, 252)
+			hi := dailybars.HighestHigh(spyBars, 252)
 			if hi > 0 {
 				out.SPY52WHigh = new(hi)
-				out.SPY52WHighQuality = regimecore.DerivedQuality(regimecore.HistoryBarAsOf(spyBars[len(spyBars)-1], time.Time{}), "SPY 252-session max(High) fallback")
-				if !regimecore.HistoryCurrent(spyBars, now) {
+				out.SPY52WHighQuality = DerivedQuality(historyBarAsOf(spyBars[len(spyBars)-1], time.Time{}), "SPY 252-session max(High) fallback")
+				if !historyCurrent(spyBars, now) {
 					out.FieldsMissing = append(out.FieldsMissing, "spy_history_stale")
 				}
 			}
@@ -440,7 +471,7 @@ func fetchRegimeHYGSPY(ctx context.Context, deps *regimeDeps) rpc.RegimeHYGSPYDi
 	// 50-day SMA on HYG. HYGLookbackDays explains the calendar-day
 	// window it is drawn from.
 	hctx, hcancel := context.WithTimeout(ctx, 20*time.Second)
-	bars, err := regimeSettledHistory(hctx, deps, "HYG", HYGLookbackDays)
+	bars, err := settledHistoryOf(hctx, deps, "HYG", HYGLookbackDays)
 	hcancel()
 	switch {
 	case err != nil:
@@ -448,10 +479,10 @@ func fetchRegimeHYGSPY(ctx context.Context, deps *regimeDeps) rpc.RegimeHYGSPYDi
 	case len(bars) < 50:
 		warnDeps(deps, "regime: HYG 50DMA insufficient bars: got %d, need 50", len(bars))
 	default:
-		sma := averageClose(bars, 50)
+		sma := dailybars.AverageClose(bars, 50)
 		if sma > 0 {
 			out.HYG50DMA = new(sma)
-			out.HYG50DMAQuality = regimecore.DerivedQuality(regimecore.HistoryBarAsOf(bars[len(bars)-1], now), "HYG 50-bar SMA")
+			out.HYG50DMAQuality = DerivedQuality(historyBarAsOf(bars[len(bars)-1], now), "HYG 50-bar SMA")
 			out.HYG50DMARun = averageRun(bars, 50)
 		}
 	}
@@ -467,7 +498,7 @@ func fetchRegimeHYGSPY(ctx context.Context, deps *regimeDeps) rpc.RegimeHYGSPYDi
 	// keeps its tick: on trading dates the SPY day-change tape fields must
 	// keep reflecting the live tape (closed dates pin those fields to
 	// official closes above).
-	if (out.HYGPrice == nil || !regimecore.USEquityRTHOpen(now)) && len(bars) > 0 {
+	if (out.HYGPrice == nil || !usEquityRTHOpen(now)) && len(bars) > 0 {
 		if c := bars[len(bars)-1].Close; c > 0 {
 			out.HYGPrice = new(c)
 			out.HYGDataType = "close"
@@ -478,11 +509,11 @@ func fetchRegimeHYGSPY(ctx context.Context, deps *regimeDeps) rpc.RegimeHYGSPYDi
 				// Off-RTH a subscribe delivering no tick is the expected thin
 				// tape, recorded in FieldsMissing/quality; warning is reserved
 				// for the RTH case, where a dead HYG spot is a real feed fault.
-				if regimecore.USEquityRTHOpen(now) {
+				if usEquityRTHOpen(now) {
 					warnDeps(deps, "regime: HYG spot subscribe delivered no tick; latest official close is serving as banding input")
 				}
 			}
-			out.HYGQuality = regimecore.DerivedQuality(regimecore.HistoryBarAsOf(bars[len(bars)-1], now), qualityLabel)
+			out.HYGQuality = DerivedQuality(historyBarAsOf(bars[len(bars)-1], now), qualityLabel)
 		}
 	}
 
@@ -492,26 +523,26 @@ func fetchRegimeHYGSPY(ctx context.Context, deps *regimeDeps) rpc.RegimeHYGSPYDi
 	// never banded.
 	if len(bars) > 0 && bars[len(bars)-1].Close > 0 {
 		last := bars[len(bars)-1]
-		out.HYGClose, out.CloseSession = new(last.Close), regimecore.HistoryBarSessionDate(last)
+		out.HYGClose, out.CloseSession = new(last.Close), HistoryBarSessionDate(last)
 		if out.HYG50DMA != nil {
 			pct := (last.Close - *out.HYG50DMA) / *out.HYG50DMA * 100
 			out.HYGVs50DMAPct = &pct
 		}
-		out.HYGRange52W = regimecore.Range52WFromBars(bars, last.Close, now)
+		out.HYGRange52W = range52WFromBars(bars, last.Close, now)
 		// The range folds the close into its low, so a close at or under the
 		// year's lowest close lands exactly on 0.
 		out.HYGAt52WLow = out.HYGRange52W != nil && out.HYGRange52W.Pos == 0
 	}
 	if spyErr == nil && len(spyBars) >= 252 && out.CloseSession != "" {
 		last := spyBars[len(spyBars)-1]
-		if regimecore.HistoryBarSessionDate(last) == out.CloseSession && last.Close > 0 {
+		if HistoryBarSessionDate(last) == out.CloseSession && last.Close > 0 {
 			out.SPYClose = new(last.Close)
-			if hi := maxHigh(spyBars, 252); hi > 0 {
+			if hi := dailybars.HighestHigh(spyBars, 252); hi > 0 {
 				out.SPYClose52WHigh = new(hi)
 			}
 		}
 	}
-	if out.HYG50DMA != nil && !regimecore.HistoryCurrent(spyBars, now) && !slices.Contains(out.FieldsMissing, "spy_history_stale") {
+	if out.HYG50DMA != nil && !historyCurrent(spyBars, now) && !slices.Contains(out.FieldsMissing, "spy_history_stale") {
 		out.FieldsMissing = append(out.FieldsMissing, "spy_history_stale")
 	}
 
@@ -527,7 +558,7 @@ func fetchRegimeHYGSPY(ctx context.Context, deps *regimeDeps) rpc.RegimeHYGSPYDi
 	if spyQ.DataType == rpc.MarketDataPrevClose {
 		out.Status = rpc.RegimeStatusStale
 	}
-	if out.HYG50DMA != nil && !regimecore.HistoryCurrent(bars, now) {
+	if out.HYG50DMA != nil && !historyCurrent(bars, now) {
 		out.Status = rpc.RegimeStatusStale
 		out.FieldsMissing = append(out.FieldsMissing, "hyg_history_stale")
 	}

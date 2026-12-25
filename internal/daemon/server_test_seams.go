@@ -10,6 +10,7 @@ import (
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/policyedit"
+	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -68,7 +69,7 @@ type serverTestSeams struct {
 	protectiveStopGuardPositionsForTest func(ctx context.Context, scope stateio.BrokerScope) ([]*ibkrlib.RawPosition, bool)
 	// regimeSourcesForTest replaces the regime's public sources (FRED, the
 	// Federal Reserve, Treasury, Cboe); nil reads the public sites.
-	regimeSourcesForTest *regimeSources
+	regimeSourcesForTest *regimecore.Sources
 	// protectiveOCAConfirmWaitForTest shortens how long a sale waits for the
 	// broker to confirm the change to Canary's own stop; zero keeps
 	// protectiveOCAConfirmWait.

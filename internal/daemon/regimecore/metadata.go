@@ -13,7 +13,7 @@ import (
 
 const (
 	regimeFreshnessDelayed     = "delayed"
-	FreshnessDailyClose        = "daily_close"
+	freshnessDailyClose        = "daily_close"
 	regimeFreshnessCached      = "cached"
 	regimeFreshnessUnavailable = "unavailable"
 	regimeFreshnessComputing   = "computing"
@@ -72,7 +72,7 @@ func AnnotateMetadata(r *rpc.RegimeSnapshotResult, policies map[string]RowPolicy
 		Band:        band(StreakKeyVIXTerm, vixRaw),
 		BandReason:  reason(StreakKeyVIXTerm, vixRaw, vixBandReason(r.VIXTermStructure)),
 		Thresholds:  rpc.RegimeThresholdsFor(rpc.RegimeIndicatorVIXTerm),
-		AsOf:        GatewayAsOf(now, r.VIXTermStructure.Status, r.VIXTermStructure.DataType, "Cboe VIX and VIX3M via IBKR index market data", r.VIXTermStructure.VIXQuality, r.VIXTermStructure.VIX3MQuality),
+		AsOf:        gatewayAsOf(now, r.VIXTermStructure.Status, r.VIXTermStructure.DataType, "Cboe VIX and VIX3M via IBKR index market data", r.VIXTermStructure.VIXQuality, r.VIXTermStructure.VIX3MQuality),
 		Eligibility: vixElig,
 		Freshness:   vixFresh,
 	}
@@ -92,7 +92,7 @@ func AnnotateMetadata(r *rpc.RegimeSnapshotResult, policies map[string]RowPolicy
 		Band:        band(StreakKeyHYGSPY, hygRaw),
 		BandReason:  reason(StreakKeyHYGSPY, hygRaw, hygSPYBandReason(r.HYGSPYDivergence)),
 		Thresholds:  rpc.RegimeThresholdsFor(rpc.RegimeIndicatorHYGSPY),
-		AsOf:        HYGSPYRowAsOf(now, r.HYGSPYDivergence),
+		AsOf:        hygspyRowAsOf(now, r.HYGSPYDivergence),
 		Eligibility: hygElig,
 		Freshness:   hygFresh,
 	}
@@ -136,7 +136,7 @@ func AnnotateMetadata(r *rpc.RegimeSnapshotResult, policies map[string]RowPolicy
 		Band:        band(streakKeyUSDJPY, fxRaw),
 		BandReason:  reason(streakKeyUSDJPY, fxRaw, usdJPYBandReason(r.USDJPY)),
 		Thresholds:  rpc.RegimeThresholdsFor(rpc.RegimeIndicatorUSDJPY),
-		AsOf:        GatewayAsOf(now, r.USDJPY.Status, r.USDJPY.DataType, "IBKR CASH/IDEALPRO USD.JPY plus HMDS midpoint bars", r.USDJPY.LastQuality, r.USDJPY.Close7DAgoQuality),
+		AsOf:        gatewayAsOf(now, r.USDJPY.Status, r.USDJPY.DataType, "IBKR CASH/IDEALPRO USD.JPY plus HMDS midpoint bars", r.USDJPY.LastQuality, r.USDJPY.Close7DAgoQuality),
 		Eligibility: fxElig,
 		Freshness:   fxFresh,
 	}
@@ -367,9 +367,9 @@ func shortMetaReason(s, fallback string) string {
 	return s[:93] + "..."
 }
 
-// GatewayAsOf labels a broker-fed row from its status and market-data type.
+// gatewayAsOf labels a broker-fed row from its status and market-data type.
 // The time is the first dated leg's, or now.
-func GatewayAsOf(now time.Time, status, dataType, source string, qs ...*rpc.Quality) *rpc.RegimeAsOfSummary {
+func gatewayAsOf(now time.Time, status, dataType, source string, qs ...*rpc.Quality) *rpc.RegimeAsOfSummary {
 	source = ifEmpty(source, qualitySource(qs...))
 	switch status {
 	case rpc.RegimeStatusUnavailable, rpc.RegimeStatusError:
@@ -421,7 +421,7 @@ func officialRowAsOf(now time.Time, dateText, source, status string) *rpc.Regime
 	} else if ageDays > 1 {
 		label = fmt.Sprintf("%dd old", ageDays)
 	}
-	return asOfSummary(label, FreshnessDailyClose, source, date, date.Format("2006-01-02"), now)
+	return asOfSummary(label, freshnessDailyClose, source, date, date.Format("2006-01-02"), now)
 }
 
 func gammaAsOf(now time.Time, r rpc.RegimeGammaZero) *rpc.RegimeAsOfSummary {

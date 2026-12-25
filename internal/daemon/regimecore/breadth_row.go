@@ -10,7 +10,7 @@ import (
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
-var breadthNotes = "S&P 500 constituent breadth, method constituent-fanout-50/200dma+nh-v3: 50- and 200-session SMA participation plus latest close versus the preceding 252 closes. Each measurement discloses its own coverage. Missing history is unavailable, not zero. Refresh follows the equity close plus a 35-minute settle pad. Existing 50-DMA bands are >55 green, 40–55 yellow, <40 red; eligibility requires <=38% for two sessions or <=30% on day one. Secondary breadth adds context without changing policy." + RoleNote(rpc.RegimeIndicatorBreadth)
+var breadthNotes = "S&P 500 constituent breadth, method constituent-fanout-50/200dma+nh-v3: 50- and 200-session SMA participation plus latest close versus the preceding 252 closes. Each measurement discloses its own coverage. Missing history is unavailable, not zero. Refresh follows the equity close plus a 35-minute settle pad. Existing 50-DMA bands are >55 green, 40–55 yellow, <40 red; eligibility requires <=38% for two sessions or <=30% on day one. Secondary breadth adds context without changing policy." + roleNote(rpc.RegimeIndicatorBreadth)
 
 // BreadthRow is the breadth row of the reading, from the breadth
 // engine's answer or the error it gave.

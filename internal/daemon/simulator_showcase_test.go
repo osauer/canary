@@ -21,8 +21,8 @@ import (
 func TestSimulatedShowcaseRegimeSourcesNonFlatWaveform(t *testing.T) {
 	t.Parallel()
 	src := simulatedShowcaseRegimeSources()
-	for _, id := range []string{fredSeriesHYOAS, fredSeriesIGOAS, regimecore.FREDSeriesCP3M, regimecore.FREDSeriesTBill3M} {
-		pts, err := src.official(t.Context(), id)
+	for _, id := range []string{regimecore.FREDSeriesHYOAS, regimecore.FREDSeriesIGOAS, regimecore.FREDSeriesCP3M, regimecore.FREDSeriesTBill3M} {
+		pts, err := src.Official(t.Context(), id)
 		if err != nil || len(pts) != 400 {
 			t.Fatalf("series %s: len=%d err=%v", id, len(pts), err)
 		}
@@ -31,8 +31,8 @@ func TestSimulatedShowcaseRegimeSourcesNonFlatWaveform(t *testing.T) {
 		}
 	}
 	for name, fn := range map[string]func(context.Context) ([]regimecore.SeriesPoint, error){
-		"vvix":  src.vvix,
-		"vix3m": src.vix3m,
+		"vvix":  src.VVIX,
+		"vix3m": src.VIX3M,
 	} {
 		pts, err := fn(t.Context())
 		if err != nil || len(pts) != 400 {

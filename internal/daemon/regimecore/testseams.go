@@ -5,19 +5,12 @@ package regimecore
 
 import (
 	"context"
-	"net/http"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // Seams for tests in other packages. Production code never calls them.
-
-func SetTreasuryHTTPClientForTest(c *http.Client) *http.Client {
-	prev := regimeTreasuryHTTPClient
-	regimeTreasuryHTTPClient = c
-	return prev
-}
 
 func (c *SeriesCache) SetNowForTest(now func() time.Time) {
 	c.mu.Lock()
@@ -103,12 +96,6 @@ func (cache *SnapshotCache) FingerprintForTest() rpc.Fingerprint {
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
 	return cache.fingerprint
-}
-
-func SetTreasuryBillRatesXMLURLForTest(fn func(string) string) func(string) string {
-	prev := treasuryBillRatesXMLURL
-	treasuryBillRatesXMLURL = fn
-	return prev
 }
 
 func (s *StreakStore) SeedEntriesAndSavePublicationForTest(ctx context.Context, entries map[string]StreakEntry, publication SnapshotPublication) error {

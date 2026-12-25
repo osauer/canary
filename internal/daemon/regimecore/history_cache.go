@@ -90,7 +90,7 @@ func (c *HistoryCache) Fetch(ctx context.Context, sym string, days int, fetcher 
 		return bars, nil
 	}
 	bars, err := fetcher(ctx, sym, days)
-	if err == nil && len(bars) >= HistoryMinBars(days) {
+	if err == nil && len(bars) >= historyMinBars(days) {
 		c.Put(sym, days, bars, now)
 		return bars, nil
 	}
@@ -117,7 +117,7 @@ func (c *HistoryCache) WarnFallback(sym string, days int, live []ibkrlib.Histori
 	}
 	reason := fmt.Sprintf("live fetch failed: %v", err)
 	if err == nil {
-		reason = fmt.Sprintf("live fetch returned %d bars, want at least %d", len(live), HistoryMinBars(days))
+		reason = fmt.Sprintf("live fetch returned %d bars, want at least %d", len(live), historyMinBars(days))
 	}
 	c.logWarnf("regime history cache: %s %dd: %s; serving bars fetched %s, newest %s",
 		sym, days, reason, entry.FetchedAt.Format(time.RFC3339), newestHistoryBarLabel(entry.Bars))
@@ -264,9 +264,9 @@ func regimeHistoryCacheKey(sym string, days int) string {
 	return fmt.Sprintf("%s-%dd", wording.Code(sym), days)
 }
 
-// HistoryMinBars is the fewest bars a request for days must return to count as
+// historyMinBars is the fewest bars a request for days must return to count as
 // an answer.
-func HistoryMinBars(days int) int {
+func historyMinBars(days int) int {
 	switch {
 	case days >= 365:
 		return 50
@@ -281,7 +281,7 @@ func HistoryMinBars(days int) int {
 
 func latestHistoricalBarAge(bars []ibkrlib.HistoricalBar, now time.Time) time.Duration {
 	for _, bar := range slices.Backward(bars) {
-		at := HistoryBarAsOf(bar, now)
+		at := historyBarAsOf(bar, now)
 		if !at.IsZero() {
 			return now.Sub(at)
 		}

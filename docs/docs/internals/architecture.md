@@ -110,7 +110,7 @@ say what belongs in a part and what stays in the daemon itself.
 | `policyfiles` | The policy files: types, parsing, templates, migration, the effective view and the plausibility check. |
 | `quotes` | What a contract trades at, how far to trust it, and the broker's answers kept while they stay usable. |
 | `reconcile` | The comparison of the statements with the declared ledger and the runtime book. |
-| `regimecore` | Regime scoring and its caches. |
+| `regimecore` | The market regime: its rows as the broker and the public sources give them, their scoring and the caches behind both. |
 | `regimequality` | What is stale or missing in a regime reading, in the words status uses. |
 | `riskcapital` | Capital facts and the drawdown latch. |
 | `rulefacts` | The held book and the account as the trading rulebook measures them. |

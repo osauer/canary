@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/dailybars"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/regimequality"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -26,7 +27,7 @@ import (
 
 const (
 	// regimeReplayWarmup is the first row the replay votes on. SPY's 52-week
-	// high needs 252 bars (the bar fallback in fetchRegimeHYGSPY), the longest
+	// high needs 252 bars (the bar fallback in regimecore.readHYGSPY), the longest
 	// lookback of any row; the rows before it only feed the averages.
 	regimeReplayWarmup = 251
 	// regimeReplayAhead is how far the outcome columns look, in sessions.
@@ -323,7 +324,7 @@ func (in *regimeReplayInputs) snapshot(t *testing.T, i int, at time.Time, ownDat
 	live := &rpc.Quality{AsOf: at, FreshnessClass: rpc.FreshnessLive, Confidence: rpc.ConfidenceFirm}
 	snap := &rpc.RegimeSnapshotResult{AsOf: at}
 
-	// fetchRegimeVIXTerm: ratio VIX / VIX3M from two live legs, and VIX's
+	// regimecore.readVIXTerm: ratio VIX / VIX3M from two live legs, and VIX's
 	// day change against the previous close.
 	snap.VIXTermStructure = rpc.RegimeVIXTerm{
 		Status: rpc.RegimeStatusOK, DataType: rpc.MarketDataLive, VIX3MSource: rpc.VIX3MSourceGateway,
@@ -332,23 +333,23 @@ func (in *regimeReplayInputs) snapshot(t *testing.T, i int, at time.Time, ownDat
 		VIXQuality: live, VIX3MQuality: live,
 	}
 
-	// fetchRegimeVolOfVol: the latest official close and its change over
+	// regimecore.readVolOfVol: the latest official close and its change over
 	// five observations.
 	snap.VolOfVol = rpc.RegimeVolOfVol{Status: rpc.RegimeStatusOK, Symbol: "VVIX", Last: new(d.vvix), AsOfDate: today}
 	if lagged, ok := regimecore.LaggedSeriesPoint(in.vvix[:i+1], 5); ok && lagged.Value > 0 {
 		snap.VolOfVol.Change5D = new((d.vvix - lagged.Value) / lagged.Value * 100)
 	}
 
-	// fetchRegimeHYGSPY: HYG against the average of its last 50 closes, SPY
+	// regimecore.readHYGSPY: HYG against the average of its last 50 closes, SPY
 	// against the highest of its last 252 bars, and SPY's day change.
 	snap.HYGSPYDivergence = rpc.RegimeHYGSPYDivergence{
 		Status: rpc.RegimeStatusOK, HYGDataType: rpc.MarketDataLive, HYGQuality: live, SPYQuality: live,
-		HYGPrice: new(d.hyg), HYG50DMA: new(averageClose(in.hyg[:i+1], 50)),
-		SPYPrice: new(d.spy), SPY52WHigh: new(maxHigh(in.spy[:i+1], 252)),
+		HYGPrice: new(d.hyg), HYG50DMA: new(dailybars.AverageClose(in.hyg[:i+1], 50)),
+		SPYPrice: new(d.spy), SPY52WHigh: new(dailybars.HighestHigh(in.spy[:i+1], 252)),
 		SPYPrevClose: new(prev.spy), SPYChange: new(d.spy - prev.spy), SPYChangePct: new((d.spy - prev.spy) / prev.spy * 100),
 	}
 
-	// fetchRegimeCreditSpreads: the latest HY OAS and its change over 20
+	// regimecore.readCreditSpreads: the latest HY OAS and its change over 20
 	// observations. The band reads nothing else, so IG OAS is left out.
 	snap.CreditSpreads = rpc.RegimeCreditSpreads{Status: rpc.RegimeStatusError, ErrorMessage: regimeReplayNoHistory}
 	if d.hyOAS != nil {
@@ -358,21 +359,21 @@ func (in *regimeReplayInputs) snapshot(t *testing.T, i int, at time.Time, ownDat
 		}
 	}
 
-	// fetchRegimeFundingStress itself, over the publications up to the
+	// regimecore.readFundingStress itself, over the publications up to the
 	// session. It joins the sparse commercial-paper leg to the bill leg by
 	// date, so it runs only where the session keeps its own date.
 	snap.FundingStress = rpc.RegimeFundingStress{Status: rpc.RegimeStatusError, ErrorMessage: regimeReplayNoHistory}
 	if ownDate && i <= in.fundingLast {
-		sources := regimeSources{official: func(_ context.Context, id string) ([]regimecore.SeriesPoint, error) {
+		sources := regimecore.Sources{Official: func(_ context.Context, id string) ([]regimecore.SeriesPoint, error) {
 			if id == regimecore.FREDSeriesCP3M {
 				return in.cp, nil
 			}
 			return in.tbill, nil
 		}}
-		snap.FundingStress = readSilentRegime(t, productionRegimeDeps(silentRegimeReads{}, sources, nil, nil, nil, func() time.Time { return at })).FundingStress
+		snap.FundingStress = readSilentRegime(t, regimecore.NewReader(silentRegimeReads{}, sources, nil, nil, nil, func() time.Time { return at })).FundingStress
 	}
 
-	// fetchRegimeUSDJPY: the change against the close seven bars back.
+	// regimecore.readUSDJPY: the change against the close seven bars back.
 	week := in.days[i-7].usdjpy
 	snap.USDJPY = rpc.RegimeUSDJPY{
 		Status: rpc.RegimeStatusOK, Symbol: "USD.JPY", DataType: rpc.MarketDataLive, LastQuality: live,

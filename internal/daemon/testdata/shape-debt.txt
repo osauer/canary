@@ -138,8 +138,10 @@ reconcile -> pkg/ibkr 1
 reconcile -> riskcapital 1
 reconcile -> stateio 1
 regimecore -> corestore 1
+regimecore -> dailybars 1
 regimecore -> earnings 1
 regimecore -> pkg/ibkr 1
+regimecore -> quotes 1
 regimecore -> stateio 1
 regimequality -> gammazero 1
 regimequality -> regimecore 1
@@ -218,10 +220,7 @@ protective_stop_guard.go 192
 reduce.go 447
 reduce_portfolio.go 306
 reduce_scope.go 187
-regime.go 339
 regime_decisions.go 169
-regime_fetch_macro.go 370
-regime_fetch_market.go 470
 regime_projection_recovery.go 300
 rulebook_policy_manager.go 155
 rulebook_regime_stage.go 209
@@ -320,8 +319,8 @@ market_read.go 2
 marketlines/marketlines.go 1
 order_lifecycle.go 1
 protection_order_snapshot.go 1
-regime_fetch_macro.go 2
 regime_gate.go 1
+regimecore/rows_macro.go 2
 regimecore/snapshot_cache.go 1
 replay_history.go 1
 rulebook_concentration.go 1
@@ -347,7 +346,7 @@ SymbolStateV3 in earnings/cache.go 1
 UpgradeRequiredError in corestore/types.go 1
 
 [total]
-lines that need nothing of Server 35105
+lines that need nothing of Server 33879
 methods of Server and functions that take it 1727
 
 [lock]
@@ -667,9 +666,7 @@ stressDecisionJournal.mu -> corestore.Store.writeMu 1
 [accepted]
 fanout: policyedit 6 # what a change means is said in the terms of each part whose settings it edits
 global: canonicalSchemaManifests in corestore/schema.go 1 # a memo of a pure function of the migration plan
-global: regimeTreasuryHTTPClient in regimecore/sources.go 1 # only a test replaces it, through testseams.go
 global: testFastSync in corestore/store.go 1 # only a test binary can set it
-global: treasuryBillRatesXMLURL in regimecore/sources.go 1 # only a test replaces it, through testseams.go
 misplaced: cash_sweep_orders.go 230 # what a bill order may be: its terms, the typed exception, the caps and the unit check, beside the sends they hold
 misplaced: core_rebalance.go 230 # turns a month's plan into a proposal and holds its preview to the row's exception
 misplaced: currency_leveling_orders.go 220 # what a conversion may be: its terms, its limit price and the typed exception
