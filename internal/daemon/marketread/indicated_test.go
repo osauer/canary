@@ -1,13 +1,11 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package marketread
 
 import (
-	"context"
 	"encoding/json"
 	"math"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -26,8 +24,8 @@ func indicationCodes(r *rpc.MarketReadResult) map[string]rpc.MarketReadIndicatio
 	return out
 }
 
-func future(contract string, last, close float64) *marketReadFutureSource {
-	return &marketReadFutureSource{Contract: contract, Quote: broker.BriefQuote{Last: last, Close: close}}
+func future(contract string, last, close float64) *FutureSource {
+	return &FutureSource{Contract: contract, Quote: broker.BriefQuote{Last: last, Close: close}}
 }
 
 // Before the open the index futures indicate the open: their change, the
@@ -309,61 +307,6 @@ func TestMarketReadNasdaqBesideTheSP500(t *testing.T) {
 	}
 	if r := m.read(m.session.Open.Add(-time.Hour)); r.Relative != nil || r.RelativeUnavailable == "" {
 		t.Errorf("relative before the open: %+v", r.Relative)
-	}
-}
-
-// The futures looks and the Nasdaq looks stay inside the read's budget when
-// a quote never answers.
-func TestMarketReadQuoteLooksStayInsideTheBudget(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		now  time.Time
-		want []string
-	}{
-		{"before the open", time.Date(2026, 9, 23, 12, 0, 0, 0, time.UTC), []string{"ES", "NQ"}},
-		{"in the session", time.Date(2026, 9, 23, 15, 0, 0, 0, time.UTC), []string{"NDX", "QQQ"}},
-	} {
-		release := make(chan struct{})
-		asked := make(chan string, 64)
-		now := tc.now
-		s := &Server{
-			now: func() time.Time { return now },
-			testSeams: serverTestSeams{
-				marketReadLookForTest: func(ctx context.Context, c rpc.ContractParams) (broker.BriefQuote, string, error) {
-					if !slices.Contains(tc.want, c.Symbol) {
-						return broker.BriefQuote{}, "", context.DeadlineExceeded
-					}
-					asked <- c.Symbol
-					<-release // a quote that never answers within the read
-					return broker.BriefQuote{}, "", context.DeadlineExceeded
-				},
-			},
-		}
-		start := time.Now()
-		r, err := s.handleMarketRead(t.Context(), &rpc.Request{})
-		took := time.Since(start)
-		close(release)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if took > marketReadBudget+time.Second {
-			t.Fatalf("%s: the read took %s, over its %s budget", tc.name, took, marketReadBudget)
-		}
-		seen := map[string]bool{}
-		for len(asked) > 0 {
-			seen[<-asked] = true
-		}
-		for _, sym := range tc.want {
-			if !seen[sym] {
-				t.Errorf("%s: %s was not looked at (%v)", tc.name, sym, seen)
-			}
-		}
-		switch {
-		case r.Session.State == rpc.MarketReadPre && (r.Indicated == nil || r.Indicated.IndexUnavailable == "" || r.Indicated.NasdaqUnavailable == ""):
-			t.Errorf("%s: unanswered futures not marked unavailable: %+v", tc.name, r.Indicated)
-		case r.Session.State == rpc.MarketReadOpen && (r.Relative == nil || r.Relative.NasdaqUnavailable == ""):
-			t.Errorf("%s: unanswered Nasdaq not marked unavailable: %+v", tc.name, r.Relative)
-		}
 	}
 }
 

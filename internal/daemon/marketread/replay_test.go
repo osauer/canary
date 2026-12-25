@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package marketread
 
 import (
 	"encoding/json"
@@ -105,7 +105,7 @@ func TestMarketReadReplay(t *testing.T) {
 			continue
 		}
 		session, prior := sessions[i], sessions[i-1]
-		set, step, label := fine, markettape.ReadBar, "5-minute"
+		set, step, label := fine, readBar, "5-minute"
 		if !fineDates[date] {
 			set, step, label = coarse, 30*time.Minute, "COARSE 30-minute"
 		}
@@ -131,34 +131,34 @@ func TestMarketReadReplay(t *testing.T) {
 		baselineDays := map[string]bool{}
 		if spy != nil {
 			for _, p := range spy.Points {
-				if d := p.At.In(ny).Format(time.DateOnly); d < date && markettape.ReadRegular(sessionOn(sessions, d), p.At) {
+				if d := p.At.In(ny).Format(time.DateOnly); d < date && readRegular(sessionOn(sessions, d), p.At) {
 					baselineDays[d] = true
 				}
 			}
 		}
 		var vixPrior *broker.BriefQuote
-		if bar := marketReadDailyBar(vixDaily, "VIX", prior.Date); bar != nil {
+		if bar := DailyBar(vixDaily, "VIX", prior.Date); bar != nil {
 			vixPrior = &broker.BriefQuote{Close: bar.Value}
 		}
 		read := func(now time.Time, closed bool) *rpc.MarketReadResult {
-			src := marketReadSources{SPXDaily: spxDaily, SPXIntraday: cut(spx, now, sameDay), SPYIntraday: cut(spy, now, beforeOrSameDay), VIXIntraday: cut(vix, now, sameDay)}
+			src := Sources{SPXDaily: spxDaily, SPXIntraday: cut(spx, now, sameDay), SPYIntraday: cut(spy, now, beforeOrSameDay), VIXIntraday: cut(vix, now, sameDay)}
 			if vixPrior != nil {
 				q := *vixPrior
 				src.VIXQuote = &q
 			}
 			if closed {
-				for _, c := range marketReadLeaderContracts() {
-					src.Leaders = append(src.Leaders, marketReadLeaderSource{Symbol: c.Symbol, Daily: leaders[c.Symbol]})
+				for _, c := range Leaders() {
+					src.Leaders = append(src.Leaders, LeaderSource{Symbol: c.Symbol, Daily: leaders[c.Symbol]})
 				}
 			}
-			r, err := assembleMarketRead(now, sessions, src)
+			r, err := Assemble(now, sessions, src)
 			if err != nil {
 				t.Fatal(err)
 			}
 			// The read serves five-minute bars only and dates a bar's close
 			// at its start plus five minutes. Coarse bars close later: move
 			// every bar-derived close time to the bar's real end.
-			if shift := step - markettape.ReadBar; shift > 0 {
+			if shift := step - readBar; shift > 0 {
 				move := func(at *time.Time) {
 					if !at.IsZero() {
 						*at = at.Add(shift)
@@ -191,7 +191,7 @@ func TestMarketReadReplay(t *testing.T) {
 		}
 		fmt.Fprintf(&summary, "== %s (prior %s) %s bars; baseline sessions recorded: %d\n", date, prior.Date, label, len(baselineDays))
 		moments := map[string]bool{"0945": true, "1030": true, "1200": true, "1400": true, "1555": true}
-		for now := session.Open.Add(markettape.ReadBar); !now.After(session.Close); now = now.Add(markettape.ReadBar) {
+		for now := session.Open.Add(readBar); !now.After(session.Close); now = now.Add(readBar) {
 			hhmm := now.In(ny).Format("1504")
 			r := read(now, false)
 			if moments[hhmm] {

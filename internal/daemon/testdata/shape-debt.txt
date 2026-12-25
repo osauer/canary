@@ -105,6 +105,8 @@ marketevents -> regimecore 1
 marketevents -> stateio 1
 marketlines -> ibkrpoll 1
 marketlines -> pkg/ibkr 1
+marketread -> charthistory 1
+marketread -> markettape 1
 markettape -> charthistory 1
 markettape -> corestore 1
 optionchain -> gammastore 1
@@ -178,8 +180,6 @@ index_hedge_order.go 348
 lending_market.go 176
 mandate_options_gate.go 258
 mandate_verdict.go 384
-market_read.go 476
-market_read_held.go 171
 nudges.go 526
 opportunity_engine.go 449
 opportunity_policy_manager.go 173
@@ -274,7 +274,7 @@ simulation.go 1
 [surface]
 
 [total]
-lines that need nothing of Server 39541
+lines that need nothing of Server 38923
 methods of Server and functions that take it 1725
 
 [lock]
