@@ -715,10 +715,7 @@ func TestSimulatedTWSStrategyPartialComboFill(t *testing.T) {
 func TestSimulatedTWSStrategyPreviewRefusesMidPreviewFreeze(t *testing.T) {
 	d, _ := optionDesk(t, nil, true)
 	st := d.heldVertical()
-	store, err := newPlatformSettingsStore(t.TempDir() + "/platform-settings.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	store := newStoredPlatformSettings(t)
 	d.srv.policies.platformSettings = store
 
 	var freezeOnce sync.Once

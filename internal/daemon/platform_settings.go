@@ -27,8 +27,7 @@ import (
 )
 
 type platformSettingsStore struct {
-	path     string // legacy importer/test helper only; live daemon binds core
-	core     *corestore.Store
+	core     *corestore.Store // nil until bindCore; every update is refused before
 	revision int64
 	mu       sync.RWMutex
 	data     platformSettingsData
@@ -445,9 +444,7 @@ func defaultPlatformSettingsPath() (string, error) {
 	return stateio.DefaultTradingStatePath("platform-settings.json")
 }
 
-// flexstatements.Bind switches the live store to SQLite authority. The legacy path is
-// deliberately ignored after binding; cutover imports happen before this
-// method and runtime never falls back to the old file.
+// bindCore attaches daemon.db and takes the settings it holds.
 func (s *platformSettingsStore) bindCore(ctx context.Context, core *corestore.Store) error {
 	if s == nil || core == nil {
 		return fmt.Errorf("platform settings SQLite authority is unavailable")
@@ -524,6 +521,9 @@ func (s *platformSettingsStore) updateWithAudit(ctx context.Context, at time.Tim
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.core == nil {
+		return errBadRequest("runtime settings store is unavailable")
+	}
 	next := s.data
 	if next.Version == 0 {
 		next.Version = platformSettingsDocVersion
@@ -557,13 +557,6 @@ func (s *platformSettingsStore) updateWithAudit(ctx context.Context, at time.Tim
 		after[key] = newValue
 	}
 	if len(changed) == 0 {
-		return nil
-	}
-	if s.core == nil {
-		if err := s.saveLocked(next); err != nil {
-			return err
-		}
-		s.data = next
 		return nil
 	}
 	rawState, err := json.Marshal(next)
@@ -665,30 +658,6 @@ func sameOptionalTime(a, b *time.Time) bool {
 
 func sameOptionalBool(a, b *bool) bool {
 	return (a == nil && b == nil) || (a != nil && b != nil && *a == *b)
-}
-
-func (s *platformSettingsStore) saveLocked(next platformSettingsData) error {
-	raw, err := json.Marshal(next)
-	if err != nil {
-		return err
-	}
-	if s.core != nil {
-		saved, err := s.core.CompareAndSwapStateDocument(context.Background(), corestore.StateDocumentCAS{
-			ScopeKey: stateio.DaemonStateScope, Kind: stateKindPlatformSettings,
-			ExpectedRevision: s.revision, JSON: raw,
-		})
-		if err != nil {
-			return fmt.Errorf("persist platform settings in SQLite: %w", err)
-		}
-		s.revision = saved.Revision
-		return nil
-	}
-	// This branch exists only for legacy importer/unit-test constructors.
-	pretty, err := json.MarshalIndent(next, "", "  ")
-	if err != nil {
-		return err
-	}
-	return stateio.WritePrivateStateAtomic(s.path, append(pretty, '\n'))
 }
 
 func (s *Server) handleSettingsGet() (*rpc.PlatformSettings, error) {

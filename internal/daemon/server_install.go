@@ -63,11 +63,7 @@ func (s *Server) installEarningsTerminalStore() {
 // Start attaches daemon.db to both.
 func (s *Server) installStreakStore() {
 	s.regime.streaks = regimecore.NewStreakStore()
-	if path, err := regimeDecisionsDefaultPath(); err != nil {
-		s.logger.Warnf("regime decisions: resolve state path: %v (journal disabled)", err)
-	} else {
-		s.regime.regimeDecisions = &regimeDecisionJournal{path: path}
-	}
+	s.regime.regimeDecisions = &regimeDecisionJournal{}
 }
 
 func (s *Server) installOrderJournalStore() {
@@ -80,16 +76,7 @@ func (s *Server) installOrderJournalStore() {
 }
 
 func (s *Server) installPlatformSettingsStore() {
-	path, err := defaultPlatformSettingsPath()
-	if err != nil {
-		s.warnf("platform settings: resolve state path: %v (runtime settings disabled)", err)
-		return
-	}
-	// New runs before the instance/persistence locks are won. Resolve the
-	// legacy path for the explicit cutover only; never read it here. The Start
-	// winner imports it into an unpublished daemon.db, then flexstatements.Bind publishes
-	// the authoritative value.
-	s.policies.platformSettings = &platformSettingsStore{path: path, data: platformSettingsData{Version: platformSettingsDocVersion}}
+	s.policies.platformSettings = &platformSettingsStore{data: platformSettingsData{Version: platformSettingsDocVersion}}
 }
 
 func (s *Server) installRegimeSeriesCache() {

@@ -252,9 +252,7 @@ func TestRegimeProjectionReceiptIdentityAndGapRejection(t *testing.T) {
 			server := &Server{
 				coreStore: store,
 				logger:    NewLogger(&bytes.Buffer{}, "error"),
-				rules: rulesRuntime{
-					rulesRegimeStageLoaded: true,
-				},
+				rules:     rulesRuntime{},
 			}
 			if test.receiptRevision > 0 {
 				receiptPublication := publication
@@ -421,7 +419,7 @@ func projectionRecoverySeedExactProjections(t *testing.T, server *Server, snapsh
 	projectionRecoverySeedRuleProjection(t, server.coreStore, snapshot, publication)
 	server.regime.regimeDecisions = &regimeDecisionJournal{core: server.coreStore}
 	if decisionEvent == regimeDecisionEventRecorded {
-		if err := server.regime.regimeDecisions.appendPublicationContext(t.Context(), publication.PublishedAt, snapshot, publication); err != nil {
+		if err := server.regime.regimeDecisions.appendPublicationContext(t.Context(), snapshot, publication); err != nil {
 			t.Fatalf("seed exact decision event: %v", err)
 		}
 	}
@@ -527,18 +525,18 @@ func runStressAuthorityTick(t *testing.T, reader *stressAuthorityTestReader) str
 			stressEvaluationSourceReaderForTest: reader,
 		},
 		regime: regimeRuntime{
-			stressDecisions: &stressDecisionJournal{path: filepath.Join(t.TempDir(), "canary-decisions.jsonl")},
+			stressDecisions: &stressDecisionJournal{core: openMarketTestCoreStore(t)},
 		},
 	}
 	if !server.stressEvaluationTick(t.Context()) {
 		t.Fatal("stress evaluation tick did not publish")
 	}
-	raw, err := os.ReadFile(server.regime.stressDecisions.path)
-	if err != nil {
-		t.Fatalf("read stress decision: %v", err)
+	events, err := loadAllCoreEvents(t.Context(), server.regime.stressDecisions.core, coreEventStressDecision)
+	if err != nil || len(events) != 1 {
+		t.Fatalf("read stress decision: %d events, %v; want one", len(events), err)
 	}
 	var line stressDecisionLine
-	if err := json.Unmarshal(bytes.TrimSpace(raw), &line); err != nil {
+	if err := json.Unmarshal(events[0].PayloadJSON, &line); err != nil {
 		t.Fatalf("decode stress decision: %v", err)
 	}
 	return line

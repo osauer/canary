@@ -23,7 +23,6 @@ func stampTestServer(t *testing.T, path string, now *time.Time) *Server {
 	t.Helper()
 	s := forwardTestServer(t, path, now)
 	s.version = "v0.0.0-test"
-	s.rules.rulesRegimeStageLoaded = true
 	s.rules.rulesRegimeStage = rulesRegimeStageState{Version: rulesRegimeStageStateVer, Bucket: risk.RegimeBucketEarlyWarning, Stage: rpc.LifecycleEarlyWarning, AsOf: time.Date(2026, 1, 2, 15, 0, 0, 0, time.UTC)}
 	return s
 }

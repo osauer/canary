@@ -6,7 +6,6 @@
 package daemon
 
 import (
-	"path/filepath"
 	"testing"
 
 	"github.com/osauer/canary/v5/internal/config"
@@ -16,10 +15,7 @@ import (
 
 func TestBrokerWireGuardReleaseBeforeGuardDoesNotLeakControlLock(t *testing.T) {
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
-	store, err := newPlatformSettingsStore(filepath.Join(t.TempDir(), "platform-settings.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	store := newStoredPlatformSettings(t)
 	srv.policies.platformSettings = store
 	status := srv.currentTradingStatus()
 	_, gen, _, unlock := srv.lockEffectiveTradingControlSnapshot()

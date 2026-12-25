@@ -148,7 +148,7 @@ market_history_store.go 413
 market_read.go 476
 market_read_held.go 171
 market_tape.go 294
-nudges.go 526
+nudges.go 467
 opportunity_engine.go 449
 opportunity_policy_manager.go 173
 option_exit_evidence.go 432
@@ -162,7 +162,7 @@ order_staging_store.go 186
 order_uncovered_short.go 156
 order_write_helpers.go 218
 owner_exit_plan.go 293
-platform_settings.go 892
+platform_settings.go 864
 portfolio_plan.go 220
 portfolio_snapshot.go 159
 proposal_automatic.go 369
@@ -173,7 +173,7 @@ proposal_currency_leveling.go 744
 proposal_currency_leveling_bundle.go 175
 proposal_generate.go 1126
 proposal_opportunity_store.go 523
-proposal_outcomes.go 360
+proposal_outcomes.go 281
 proposal_queue.go 567
 proposal_queue_executor.go 159
 proposal_safety_clone.go 451
@@ -190,7 +190,7 @@ reduce.go 447
 reduce_portfolio.go 310
 reduce_scope.go 187
 regime.go 343
-regime_decisions.go 201
+regime_decisions.go 169
 regime_fetch_macro.go 386
 regime_fetch_market.go 470
 regime_projection_recovery.go 300
@@ -205,7 +205,6 @@ stock_add.go 339
 strategy_add.go 312
 strategy_orders.go 259
 strategy_target.go 267
-stress_decisions.go 152
 subs.go 472
 
 [state]
@@ -270,13 +269,12 @@ platformSettingsStore in tws_order_control.go 3
 proposalOutcomeStore in daemon_state_sqlite.go 3
 proposalStore in cash_sweep_trace.go 2
 protectionPolicyManager in cash_policy_handlers.go 6
-regimeDecisionJournal in regime_projection_recovery.go 4
 riskPolicyManager in cash_policy_handlers.go 7
 rulesRuntime in regime_authority_integration.go 9
 rulesRuntime in rulebook.go 17
 rulesRuntime in rulebook_concentration.go 2
 rulesRuntime in rulebook_refresh_scheduler.go 2
-rulesRuntime in rulebook_regime_stage.go 12
+rulesRuntime in rulebook_regime_stage.go 6
 rulesRuntime in simulation.go 2
 setupMarkoutRuntime in setup_markouts_capture.go 5
 setupProfileCache in setup_current.go 15
@@ -327,8 +325,8 @@ subs.go 1
 [surface]
 
 [total]
-lines that need nothing of Server 48095
-methods of Server and functions that take it 1419
+lines that need nothing of Server 47886
+methods of Server and functions that take it 1417
 
 [lock]
 Server.mu -> gatewayAppWatch.mu 1
@@ -412,7 +410,6 @@ brokerWriteRuntime.brokerWriteMu -> reconFXQuoteCache.mu 1
 brokerWriteRuntime.brokerWriteMu -> regimeDecisionJournal.mu 1
 brokerWriteRuntime.brokerWriteMu -> regimeRuntime.regimeConsumerWakeMu 1
 brokerWriteRuntime.brokerWriteMu -> regimeRuntime.regimeProjectionRepairMu 1
-brokerWriteRuntime.brokerWriteMu -> regimecore.Gaps.mu 1
 brokerWriteRuntime.brokerWriteMu -> regimecore.SnapshotCache.mu 1
 brokerWriteRuntime.brokerWriteMu -> regimecore.StreakStore.mu 1
 brokerWriteRuntime.brokerWriteMu -> riskPolicyManager.mu 1

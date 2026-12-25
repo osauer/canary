@@ -6,7 +6,6 @@ package daemon
 import (
 	"context"
 	"encoding/json"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -150,10 +149,7 @@ func TestTWSOrderControlSettingsDocumentUpgradesStrictly(t *testing.T) {
 	if _, err := decodePlatformSettings([]byte(leaked)); err == nil {
 		t.Fatal("a v4 document carrying tws_order_control decoded")
 	}
-	store, err := newPlatformSettingsStore(filepath.Join(t.TempDir(), "platform-settings.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	store := newStoredPlatformSettings(t)
 	at := time.Date(2026, 10, 11, 17, 36, 0, 0, time.UTC)
 	if err := store.updateWithAudit(context.Background(), at, rpc.OrderOriginHumanTTY, []string{"trading.tws_order_control.enabled", "trading.tws_order_control.paper_proven_at"}, func(next *platformSettingsData) error {
 		next.Trading.TWSOrderControl.Enabled = new(true)
@@ -162,10 +158,7 @@ func TestTWSOrderControlSettingsDocumentUpgradesStrictly(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("save: %v", err)
 	}
-	reloaded, err := newPlatformSettingsStore(store.path)
-	if err != nil {
-		t.Fatalf("reload: %v", err)
-	}
+	reloaded := openPlatformSettings(t, store.core)
 	got := reloaded.snapshot().Trading.TWSOrderControl
 	if got.Enabled == nil || !*got.Enabled || got.PaperProvenAt == nil || !got.PaperProvenAt.Equal(at) {
 		t.Fatalf("reloaded control = %+v, want enabled with the proof at %v", got, at)

@@ -193,19 +193,15 @@ type regimeRuntime struct {
 	// streaks persists each regime indicator's consecutive-sessions-in-band
 	// tally in daemon.db. It is loaded lazily on first Tick and keeps its own
 	// invalidation rules: entries persist across days and counters change only
-	// on band transitions. The path-backed form exists only for legacy import
-	// and isolated unit tests.
+	// on band transitions.
 	streaks *regimecore.StreakStore
 
 	// regimeDecisions appends typed regime lifecycle events to daemon.db for
-	// threshold calibration. Its path-backed form exists only for legacy import
-	// and isolated unit tests; journaling remains best-effort and never fails a
-	// snapshot.
+	// threshold calibration.
 	regimeDecisions *regimeDecisionJournal
 
 	// stressDecisions is the daemon.db-backed portfolio-stress evidence corpus
-	// written by the brief hook and the five-minute cadence loop. Its path-backed
-	// form has the same legacy import/test-only contract as regimeDecisions.
+	// written by the five-minute evaluator.
 	stressDecisions *stressDecisionJournal
 	// regimeGate keeps the last measured regime gate (regime_gate.go).
 	regimeGate regimeGateCache
@@ -269,14 +265,13 @@ type rulesRuntime struct {
 	rulebookLiquidity *rulebookLiquidityWarmer
 	// rulesRegimeStage latches the bucketed regime lifecycle stage for the
 	// rulebook's regime-conditional thresholds, persisted across restarts
-	// (rules-regime-stage.json) so a bounce mid-stress cannot reset
+	// in daemon.db so a bounce mid-stress cannot reset
 	// thresholds to calm. The kick fields single-flight the async refresh.
-	rulesRegimeStageMu     sync.Mutex
-	rulesRegimeStage       rulesRegimeStageState
-	rulesRegimeStageLoaded bool
-	rulesRegimeKickAt      time.Time
-	rulesRegimeKickBusy    atomic.Bool
-	rulebookRefreshLoopWG  sync.WaitGroup
+	rulesRegimeStageMu    sync.Mutex
+	rulesRegimeStage      rulesRegimeStageState
+	rulesRegimeKickAt     time.Time
+	rulesRegimeKickBusy   atomic.Bool
+	rulebookRefreshLoopWG sync.WaitGroup
 }
 
 type gatewayRuntime struct {

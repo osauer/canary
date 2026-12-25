@@ -567,15 +567,10 @@ func (s *Server) reconcileRegimeDecisionProjection(ctx context.Context, snapshot
 			if plan.validateOnly {
 				return "", fmt.Errorf("regime decision event is missing at receipted snapshot revision %d", publication.Revision)
 			}
-			if err := s.regime.regimeDecisions.appendPublicationContext(ctx, publication.PublishedAt, snapshot, publication); err != nil {
+			if err := s.regime.regimeDecisions.appendPublicationContext(ctx, snapshot, publication); err != nil {
 				return "", fmt.Errorf("repair regime decision projection: %w", err)
 			}
-			currentLine = buildRegimeDecisionLine(publication.PublishedAt, snapshot, publication)
 		}
-		s.regime.regimeDecisions.mu.Lock()
-		s.regime.regimeDecisions.lastFingerprint = currentLine.Fingerprint
-		s.regime.regimeDecisions.lastWrite = currentLine.TS
-		s.regime.regimeDecisions.mu.Unlock()
 	case regimeDecisionEventDisabled:
 		if currentOK {
 			return "", fmt.Errorf("regime decision event exists at disabled snapshot revision %d", publication.Revision)

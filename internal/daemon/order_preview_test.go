@@ -695,10 +695,7 @@ func TestPlatformSettingsTradingPatchOriginMatrix(t *testing.T) {
 
 func newPlatformSettingsTestServer(t *testing.T, tr config.Trading) *Server {
 	t.Helper()
-	store, err := newPlatformSettingsStore(filepath.Join(t.TempDir(), "platform-settings.json"))
-	if err != nil {
-		t.Fatalf("newPlatformSettingsStore: %v", err)
-	}
+	store := newStoredPlatformSettings(t)
 	return &Server{
 		cfg: &config.Resolved{Trading: tr},
 		policies: policyRuntime{

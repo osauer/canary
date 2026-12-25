@@ -117,10 +117,7 @@ func TestChainRecorderSettingsPatch(t *testing.T) {
 	if got := chainRecorderSettingsFrom(srv.policies.platformSettings.snapshot()); got.Symbols == nil || len(got.Symbols) != 0 {
 		t.Fatalf("an empty list must record held underlyings only, got %+v", got.Symbols)
 	}
-	reloaded, err := newPlatformSettingsStore(srv.policies.platformSettings.path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	reloaded := openPlatformSettings(t, srv.policies.platformSettings.core)
 	if data := reloaded.snapshot(); data.Version != platformSettingsDocVersion || data.Chains.Recorder.Enabled == nil || !*data.Chains.Recorder.Enabled ||
 		data.Chains.Recorder.Symbols == nil || len(*data.Chains.Recorder.Symbols) != 0 {
 		t.Fatalf("reloaded = %+v", data.Chains)

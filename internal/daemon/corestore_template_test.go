@@ -74,3 +74,29 @@ func openTestCoreStore(t *testing.T, path string) *corestore.Store {
 	}
 	return store
 }
+
+// openFreshStateStore is a daemon.db as a first start leaves it.
+func openFreshStateStore(t *testing.T) *corestore.Store {
+	t.Helper()
+	core := openTestCoreStore(t, filepath.Join(privateTestDir(t), "daemon.db"))
+	t.Cleanup(func() { _ = core.Close() })
+	if err := initializeFreshDaemonState(t.Context(), core); err != nil {
+		t.Fatal(err)
+	}
+	return core
+}
+
+func newStoredPlatformSettings(t *testing.T) *platformSettingsStore {
+	t.Helper()
+	return openPlatformSettings(t, openFreshStateStore(t))
+}
+
+// openPlatformSettings reads the settings core holds, as a start does.
+func openPlatformSettings(t *testing.T, core *corestore.Store) *platformSettingsStore {
+	t.Helper()
+	s := &platformSettingsStore{}
+	if err := s.bindCore(t.Context(), core); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}

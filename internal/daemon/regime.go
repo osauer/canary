@@ -45,33 +45,21 @@ import (
 // snapshot time — see the per-indicator notes for the disposition.
 func (s *Server) handleRegimeSnapshot(ctx context.Context, _ *rpc.Request) (*rpc.RegimeSnapshotResult, error) {
 	brokerScope := s.currentBrokerStateScope()
-	if s.regime.regimeSnapshots != nil {
-		if err := s.repairRegimeSnapshotProjections(ctx); err != nil {
-			return nil, regimecore.NewSnapshotCacheUnavailableError(err)
-		}
-		view, err := s.regime.regimeSnapshots.Serve(ctx, s.acquireRegimeSnapshot)
-		if err != nil {
-			return nil, err
-		}
-		if view.Snapshot == nil {
-			return nil, regimecore.NewSnapshotCacheUnavailableError(regimecore.ErrSnapshotRefreshIncomplete)
-		}
-		s.observeRegimeAlertShadow(ctx, view.Snapshot, brokerScope)
-		return view.Snapshot, nil
+	if s.regime.regimeSnapshots == nil {
+		return nil, regimecore.NewSnapshotCacheUnavailableError(errors.New("regime snapshot authority is not attached"))
 	}
-
-	// Legacy unit fixtures may construct Server directly without attaching
-	// daemon.db. They still exercise acquisition, but production never reaches
-	// this branch because Start binds the authority before publishing the RPC
-	// socket.
-	res, complete, afterPublish, err := s.acquireRegimeSnapshot(ctx)
-	if err == nil && complete && afterPublish != nil {
-		err = afterPublish(ctx, regimecore.SnapshotPublication{PublishedAt: res.AsOf, Fingerprint: res.Fingerprint})
+	if err := s.repairRegimeSnapshotProjections(ctx); err != nil {
+		return nil, regimecore.NewSnapshotCacheUnavailableError(err)
 	}
-	if err == nil && res != nil {
-		s.observeRegimeAlertShadow(ctx, res, brokerScope)
+	view, err := s.regime.regimeSnapshots.Serve(ctx, s.acquireRegimeSnapshot)
+	if err != nil {
+		return nil, err
 	}
-	return res, err
+	if view.Snapshot == nil {
+		return nil, regimecore.NewSnapshotCacheUnavailableError(regimecore.ErrSnapshotRefreshIncomplete)
+	}
+	s.observeRegimeAlertShadow(ctx, view.Snapshot, brokerScope)
+	return view.Snapshot, nil
 }
 
 func (s *Server) repairRegimeSnapshotProjections(ctx context.Context) error {
@@ -163,20 +151,7 @@ func (s *Server) acquireRegimeSnapshot(ctx context.Context) (*rpc.RegimeSnapshot
 	res.Posture = regime.BuildPosture(res)
 	res.Fingerprint = rpc.BuildRegimeFingerprint(res)
 	afterPublish := func(publishContext context.Context, publication regimecore.SnapshotPublication) error {
-		if publication.Revision > 0 {
-			return s.commitRegimeSnapshotProjections(publishContext, res, evaluatedStreaks, publication)
-		}
-		// Revision zero is confined to legacy unit/import helpers which do not
-		// own the SQLite snapshot/receipt barrier.
-		var projectionErrors []error
-		if s.regime.streaks != nil && evaluatedStreaks != nil {
-			projectionErrors = append(projectionErrors, s.regime.streaks.CommitLegacyRegimeEvaluation(publishContext, evaluatedStreaks, publication.PublishedAt))
-		}
-		projectionErrors = append(projectionErrors,
-			s.projectRulesRegimeStageAt(publishContext, res, publication.PublishedAt),
-			s.journalRegimeDecisionPublicationContext(publishContext, res, publication),
-		)
-		return errors.Join(projectionErrors...)
+		return s.commitRegimeSnapshotProjections(publishContext, res, evaluatedStreaks, publication)
 	}
 	return res, true, afterPublish, nil
 }

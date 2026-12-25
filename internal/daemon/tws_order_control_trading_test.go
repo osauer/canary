@@ -9,7 +9,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -44,10 +43,7 @@ type twsControlRun struct {
 func newTWSControlRig(t *testing.T) *twsControlRig {
 	t.Helper()
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
-	store, err := newPlatformSettingsStore(filepath.Join(t.TempDir(), "platform-settings.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	store := newStoredPlatformSettings(t)
 	srv.policies.platformSettings = store
 	if err := enableTWSOrderControl(t, srv, rpc.OrderOriginHumanTTY); err != nil {
 		t.Fatalf("enable: %v", err)

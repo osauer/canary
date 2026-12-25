@@ -481,10 +481,7 @@ func TestOrderPreviewRefusesWhenTradingControlsChangeDuringIt(t *testing.T) {
 func TestOrderPreviewRefusesWhenFreezeEngagesDuringRulebookRead(t *testing.T) {
 	t.Parallel()
 	srv, _ := previewOrderOfWorkServer(t)
-	store, err := newPlatformSettingsStore(t.TempDir() + "/platform-settings.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	store := newStoredPlatformSettings(t)
 	srv.policies.platformSettings = store
 
 	whatIfDone := make(chan struct{})
@@ -535,10 +532,7 @@ func TestProposalPreviewRefusesWhenFreezeEngagesAfterOrderPreview(t *testing.T) 
 	t.Parallel()
 	srv, _ := previewOrderOfWorkServer(t)
 	srv.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(10, 0, rpc.OrderPositionEffectClose)
-	store, err := newPlatformSettingsStore(t.TempDir() + "/platform-settings.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	store := newStoredPlatformSettings(t)
 	srv.policies.platformSettings = store
 
 	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {

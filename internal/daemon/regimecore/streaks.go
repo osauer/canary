@@ -180,15 +180,7 @@ func (s *StreakStore) loadLocked() {
 // publication treats an exact-tuple write failure as a projection-barrier
 // failure and withholds the snapshot until recovery succeeds.
 func (s *StreakStore) saveLocked() error {
-	return s.saveLockedContext(context.Background())
-}
-
-func (s *StreakStore) saveLockedContext(ctx context.Context) error {
-	return s.saveLockedContextAt(ctx, time.Now().UTC())
-}
-
-func (s *StreakStore) saveLockedContextAt(ctx context.Context, now time.Time) error {
-	return s.saveLockedContextPublication(ctx, SnapshotPublication{PublishedAt: now})
+	return s.saveLockedContextPublication(context.Background(), SnapshotPublication{PublishedAt: time.Now().UTC()})
 }
 
 // saveLockedContextPublication persists both streak content and, for runtime

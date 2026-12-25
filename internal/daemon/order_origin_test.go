@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -222,10 +221,7 @@ func TestTradingStatusReportsFreezeAndControlGeneration(t *testing.T) {
 			srv := newTestServer(t)
 			srv.cfg.Gateway.Account = "DU1234567"
 			srv.cfg.Trading.Mode = mode
-			store, err := newPlatformSettingsStore(filepath.Join(t.TempDir(), "platform-settings.json"))
-			if err != nil {
-				t.Fatal(err)
-			}
+			store := newStoredPlatformSettings(t)
 			srv.policies.platformSettings = store
 			if st := srv.handleTradingStatus(); st.Freeze || st.TradingControlGeneration != 0 {
 				t.Fatalf("fresh status freeze=%v generation=%d", st.Freeze, st.TradingControlGeneration)

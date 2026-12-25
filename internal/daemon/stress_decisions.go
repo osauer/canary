@@ -6,6 +6,7 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"sync"
 	"time"
 
@@ -19,38 +20,14 @@ import (
 )
 
 // stressDecisionJournal appends one typed SQLite event per decision-relevant
-// portfolio-stress snapshot. It mirrors regimeDecisionJournal's fingerprint
-// dedupe and hourly heartbeat. The path branch and writer lock remain only for
-// legacy unit/import oracles.
+// portfolio-stress snapshot, deduped on the fingerprint with an hourly
+// heartbeat.
 type stressDecisionJournal struct {
-	path string // legacy unit/import helper only
 	core *corestore.Store
 
 	mu              sync.Mutex
 	lastFingerprint string
 	lastWrite       time.Time
-}
-
-// legacyStressDecisionsFile is the pre-rename on-disk name of the portfolio-
-// stress decision journal. It is deliberately NOT renamed to stress-decisions.
-// The daemon has not appended to this file since the SQLite authority cutover
-// (append() takes the corestore branch whenever core is bound, which production
-// Start always does). What remains on an operator's disk is frozen legacy
-// evidence that the cutover importer reads once and then seals under this exact
-// basename into legacy-sealed/<cutover-id>/.
-//
-// Renaming it is not merely low-value, it is unsafe: rotation derives its
-// archive prefix from this basename (journalArchiveBase), so a renamed live
-// file makes every rotated canary-decisions-*.jsonl.gz archive invisible to
-// existingArchiveNames and backfillArchives, and makes validateRotationArchives
-// reject any rotation intent a crash left pending. recoverLegacyDecisionRotations
-// treats an unresolvable intent as a hard startup failure, so the rename would
-// brick startup for exactly the operator who crashed mid-rotation. The name is
-// an evidence identifier, not a sensor name.
-const legacyStressDecisionsFile = "canary-decisions.jsonl"
-
-func stressDecisionsDefaultPath() (string, error) {
-	return stateio.DefaultTradingStatePath(legacyStressDecisionsFile)
 }
 
 const (
@@ -107,12 +84,7 @@ type stressDecisionLine struct {
 }
 
 func (s *Server) installStressDecisionJournal() {
-	path, err := stressDecisionsDefaultPath()
-	if err != nil {
-		s.logger.Warnf("stress decisions: resolve state path: %v (journal disabled)", err)
-		return
-	}
-	s.regime.stressDecisions = &stressDecisionJournal{path: path}
+	s.regime.stressDecisions = &stressDecisionJournal{}
 }
 
 // journalStressDecision feeds the stress alert source and appends the stress
@@ -146,13 +118,13 @@ func (s *Server) stressJournalEnabled() bool {
 	return stressJournalEnabledFrom(s.policies.platformSettings.snapshot())
 }
 
-// append journals one deduped stress decision. The mutex is held across
-// marshal, directory ensure, open, write, and close — the writer-quiescence
-// contract rotation relies on (a live-file rename is invisible to an
-// open-per-append writer only while no append is in flight).
+// append journals one deduped stress decision.
 func (j *stressDecisionJournal) append(now time.Time, account, accountMode string, res *rpc.StressResult) error {
 	if j == nil || res == nil {
 		return nil
+	}
+	if j.core == nil {
+		return errors.New("stress decision authority is not attached")
 	}
 	j.mu.Lock()
 	defer j.mu.Unlock()
@@ -195,29 +167,25 @@ func (j *stressDecisionJournal) append(now time.Time, account, accountMode strin
 	if err != nil {
 		return err
 	}
-	if j.core != nil {
-		key, err := stateio.CoreStoreEventKey(context.Background(), j.core, coreEventStressDecision, now, b, 0)
-		if err != nil {
-			return err
-		}
-		_, err = j.core.AppendEvents(context.Background(), []corestore.EventInput{{
-			ScopeKey: stateio.DaemonStateScope, EventKey: key, Type: coreEventStressDecision,
-			Action: stateio.CoreEventActionRecord, Origin: stateio.CoreEventOriginDaemon,
-			OccurredAt: now, PayloadJSON: b,
-			Projection: corestore.EventProjection{StressTransition: &corestore.StressTransitionProjection{
-				Action: line.Action, Severity: string(line.Severity), Direction: string(line.Direction),
-				MarketStage: line.Market.RegimePosture.Stage, InputHealth: line.InputHealth,
-				PortfolioAlertRelevant: line.PortfolioAlertRelevant,
-			}},
-		}})
-		if err != nil {
-			return err
-		}
-		j.lastFingerprint, j.lastWrite = fp, now
-		return nil
+	key, err := stateio.CoreStoreEventKey(context.Background(), j.core, coreEventStressDecision, now, b, 0)
+	if err != nil {
+		return err
+	}
+	_, err = j.core.AppendEvents(context.Background(), []corestore.EventInput{{
+		ScopeKey: stateio.DaemonStateScope, EventKey: key, Type: coreEventStressDecision,
+		Action: stateio.CoreEventActionRecord, Origin: stateio.CoreEventOriginDaemon,
+		OccurredAt: now, PayloadJSON: b,
+		Projection: corestore.EventProjection{StressTransition: &corestore.StressTransitionProjection{
+			Action: line.Action, Severity: string(line.Severity), Direction: string(line.Direction),
+			MarketStage: line.Market.RegimePosture.Stage, InputHealth: line.InputHealth,
+			PortfolioAlertRelevant: line.PortfolioAlertRelevant,
+		}},
+	}})
+	if err != nil {
+		return err
 	}
 	j.lastFingerprint, j.lastWrite = fp, now
-	return stateio.AppendPrivateLine(j.path, b)
+	return nil
 }
 
 // startStressEvaluationLoop starts the daemon-owned Stress evaluator. The

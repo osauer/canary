@@ -5,9 +5,7 @@ package daemon
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -226,31 +224,6 @@ func (s *Server) confirmPreviewTokenForPlaceWithOrderID(token string, reservedOr
 		return orderPreviewTokenPayload{}, fmt.Errorf("%w: %w", ErrTradingDisabled, err)
 	}
 	return payload, nil
-}
-
-func newPlatformSettingsStore(path string) (*platformSettingsStore, error) {
-	s := &platformSettingsStore{path: path}
-	if err := s.load(); err != nil {
-		return nil, err
-	}
-	return s, nil
-}
-
-func (s *platformSettingsStore) load() error {
-	raw, err := os.ReadFile(s.path)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			s.data.Version = platformSettingsDocVersion
-			return nil
-		}
-		return fmt.Errorf("read platform settings: %w", err)
-	}
-	data, err := decodePlatformSettings(raw)
-	if err != nil {
-		return fmt.Errorf("decode platform settings: %w", err)
-	}
-	s.data = data
-	return nil
 }
 
 // tradingControlGeneration returns the durable generation of the runtime

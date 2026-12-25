@@ -113,8 +113,15 @@ func TestNudgeIdentityMigrationKeepsCounterAcrossCosmeticEditAndRestart(t *testi
 	c := testConstitutionV3()
 	c.PolicyVersion = 5
 	c.Kind = "ibkr.risk_policy"
-	path := filepath.Join(t.TempDir(), "nudges.json")
-	store := &nudgeStateStore{path: path, now: time.Now}
+	core := openFreshStateStore(t)
+	open := func() *nudgeStateStore {
+		store := &nudgeStateStore{now: time.Now}
+		if err := store.bindCore(t.Context(), core); err != nil {
+			t.Fatal(err)
+		}
+		return store
+	}
+	store := open()
 	old := stateio.OpaqueIdentity("risk-policy", c.FingerprintKey())
 	if err := store.recordShadow(old, "synthetic-latch", true, false, true); err != nil {
 		t.Fatal(err)
@@ -125,7 +132,7 @@ func TestNudgeIdentityMigrationKeepsCounterAcrossCosmeticEditAndRestart(t *testi
 	c.Kind = risk.ConstitutionKind
 	c.PolicyVersion = 50
 	c.SchemaVersion = 2
-	reopened := &nudgeStateStore{path: path, now: time.Now}
+	reopened := open()
 	if _, count := reopened.shadowObservation(nudgePolicyIdentity(c), "synthetic-latch", true); count != 1 {
 		t.Fatal("cosmetic edit/restart lost shadow observation")
 	}
