@@ -15,6 +15,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
+	"github.com/osauer/canary/v5/internal/daemon/fxrates"
 	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/marketlines"
@@ -164,7 +165,7 @@ func (b optionExitBrokerSource) fx(ctx context.Context, currency, base string) (
 // on the given broker session, as base units per unit of currency. A delayed,
 // stale or one-sided quote is no evidence.
 func (s *Server) liveExactSessionFX(ctx context.Context, authority *orderPreviewBrokerAuthority, currency, base string) (orderNotionalAuthority, error) {
-	contract, inverted, err := orderFXEvidenceContract(currency, base)
+	contract, inverted, err := fxrates.ReadPair(currency, base)
 	if err != nil {
 		return orderNotionalAuthority{}, err
 	}
@@ -338,7 +339,7 @@ func collectOptionExitEvidence(ctx context.Context, src optionExitEvidenceSource
 			continue
 		}
 		if row.Currency != scope.BaseCurrency {
-			if _, _, err := orderFXEvidenceContract(row.Currency, scope.BaseCurrency); err != nil {
+			if _, _, err := fxrates.ReadPair(row.Currency, scope.BaseCurrency); err != nil {
 				return fail("currency_data_unavailable")
 			}
 		}

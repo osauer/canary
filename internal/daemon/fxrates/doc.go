@@ -10,5 +10,7 @@
 // here that asks the broker), and a rate it cannot find is zero, never 1.
 // Cache holds the last rate that was real, says how old it is and stores it in
 // daemon.db, so a restart does not start cold; it asks nobody. MajorPair is
-// the pair the broker lists for two major currencies.
+// the pair the broker lists for two major currencies, and ReadPair adds the
+// Hong Kong and Singapore dollar pairs a rate is read from and nothing is
+// converted on.
 package fxrates

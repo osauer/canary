@@ -82,7 +82,7 @@ func SettlementFrom(views []rpc.OrderView, eventsByKey orderbook.OrderEventRows,
 				out.Unknown[ccy] = fmt.Sprintf("a fill in %s inside the settlement window has no fill price", ccy)
 				continue
 			}
-			multiplier, ok := Multiplier(secType, view.Multiplier, ccy)
+			multiplier, ok := cashMultiplier(secType, view.Multiplier, ccy)
 			if !ok && isBond(secType) {
 				out.Unknown[ccy] = fmt.Sprintf("a bond fill in %s inside the settlement window has no bill convention to value it", ccy)
 				continue

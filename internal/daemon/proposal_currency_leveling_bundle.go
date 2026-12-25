@@ -606,12 +606,12 @@ func bundleJournalOutcome(journal []orderbook.OrderJournalEvent, tokenID, record
 		}
 		return rpc.BundleOutcomeUnknown
 	}
-	switch outcome, _ := orderJournalSendOutcome(journal, tokenID); outcome {
-	case orderSendReached:
+	switch outcome, _ := orderbook.OrderJournalSendOutcome(journal, tokenID); outcome {
+	case orderbook.OrderSendReached:
 		return rpc.BundleOutcomeSent
-	case orderSendFailedUnsent:
+	case orderbook.OrderSendFailedUnsent:
 		return rpc.BundleOutcomeRefused
-	case orderSendUnclear:
+	case orderbook.OrderSendUnclear:
 		return rpc.BundleOutcomeUnknown
 	}
 	switch recorded {

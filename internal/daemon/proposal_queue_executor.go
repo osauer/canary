@@ -453,11 +453,11 @@ func (e *proposalEngine) recoverQueuedAfterRestart(ctx context.Context) {
 			}
 			var ev queuedAuthEvent
 			switch {
-			case outcome == orderSendReached:
+			case outcome == orderbook.OrderSendReached:
 				r.SentAt = now
 				ev = r.transition(queuedEventRecovered, rpc.QueuedAuthSent, now)
 				ev.Reason = "the order reached the broker; confirmed from the order journal " + across
-			case outcome == orderSendUnclear:
+			case outcome == orderbook.OrderSendUnclear:
 				if queuedFollowsHeldAttempt(r.Terms) {
 					r.HoldCode, r.HoldReason = queuedReasonSendUnclear, "Broker acceptance is unconfirmed; checking the existing attempt, never resending it."
 					ev = r.transition(queuedEventHeld, rpc.QueuedAuthHeld, now)
@@ -725,7 +725,7 @@ type queuedSendRun struct {
 	res        rpc.TradeProposalSubmitResult
 	err        error
 	finish     time.Time
-	outcome    orderSendOutcome
+	outcome    orderbook.OrderSendOutcome
 	journalRef string
 }
 
@@ -937,16 +937,16 @@ func (e *proposalEngine) queuedSendHandleUnstaged(ctx context.Context, qs *queue
 // attempt reached the broker, was refused before any wire write (such as by the
 // trading freeze), or ended with an unconfirmed journal disposition.
 func (e *proposalEngine) queuedSendResolveOutcome(qs *queuedSendRun) {
-	qs.outcome, qs.journalRef = orderSendReached, ""
+	qs.outcome, qs.journalRef = orderbook.OrderSendReached, ""
 	if qs.err == nil && qs.res.Accepted {
 		return
 	}
 	// A staged send that did not return accepted may still have reached
 	// the broker; the order journal says what went out. The freeze's
 	// typed refusal proves by itself that nothing did.
-	qs.outcome = orderSendUnclear
+	qs.outcome = orderbook.OrderSendUnclear
 	if automaticFrozenRefusal(qs.res, qs.err, qs.placeErr) {
-		qs.outcome = orderSendNone
+		qs.outcome = orderbook.OrderSendNone
 		return
 	}
 	if e.server.orders.orderJournal != nil {
@@ -969,11 +969,11 @@ func (e *proposalEngine) queuedSendCommitAndLog(ctx context.Context, qs *queuedS
 		}
 		var ev queuedAuthEvent
 		switch qs.outcome {
-		case orderSendReached:
+		case orderbook.OrderSendReached:
 			r.SentAt, r.OrderRef = qs.finish.UTC(), nonEmptyString(qs.res.OrderRef, nonEmptyString(qs.journalRef, r.OrderRef))
 			ev = r.transition(queuedEventSent, rpc.QueuedAuthSent, qs.finish)
 			ev.QtySent, ev.Limit, ev.Late, ev.Origin = r.QuantitySent, r.LimitPrice, r.Late, rpc.OrderOriginDaemonOwnerQueued
-		case orderSendNone, orderSendFailedUnsent:
+		case orderbook.OrderSendNone, orderbook.OrderSendFailedUnsent:
 			// Nothing reached the broker: the freeze or a gate refused the
 			// place before its first frame, or before it staged anything.
 			// The record waits again with its spent token proven unsent; the

@@ -26,9 +26,9 @@ func ownerQueueProtection(t rpc.QueuedAuthTerms) bool {
 
 // V2 never interprets a legacy error without a send disposition as proof
 // that nothing went out. An acknowledgement always takes precedence.
-func queuedJournalSendOutcome(events []orderbook.OrderJournalEvent, rec queuedAuthRecord) (orderSendOutcome, string) {
+func queuedJournalSendOutcome(events []orderbook.OrderJournalEvent, rec queuedAuthRecord) (orderbook.OrderSendOutcome, string) {
 	if !queuedOwnerOrder(rec.Terms) {
-		return orderJournalSendOutcome(events, rec.PreviewTokenID)
+		return orderbook.OrderJournalSendOutcome(events, rec.PreviewTokenID)
 	}
 	var attempted, unsent, unknown bool
 	var ref string
@@ -41,7 +41,7 @@ func queuedJournalSendOutcome(events []orderbook.OrderJournalEvent, rec queuedAu
 		}
 		switch ev.Type {
 		case orderbook.OrderJournalEventSendCompleted, orderbook.OrderJournalEventBrokerAcknowledged, orderbook.OrderJournalEventStatusUpdated:
-			return orderSendReached, ref
+			return orderbook.OrderSendReached, ref
 		case orderbook.OrderJournalEventSendAttempted:
 			attempted = true
 		case orderbook.OrderJournalEventSendError:
@@ -53,12 +53,12 @@ func queuedJournalSendOutcome(events []orderbook.OrderJournalEvent, rec queuedAu
 		}
 	}
 	if unknown || attempted && !unsent {
-		return orderSendUnclear, ref
+		return orderbook.OrderSendUnclear, ref
 	}
 	if unsent {
-		return orderSendFailedUnsent, ref
+		return orderbook.OrderSendFailedUnsent, ref
 	}
-	return orderSendNone, ref
+	return orderbook.OrderSendNone, ref
 }
 
 func ownerQueueProblem(t rpc.QueuedAuthTerms) string {

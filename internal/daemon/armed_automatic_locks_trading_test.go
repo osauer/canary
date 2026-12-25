@@ -44,7 +44,7 @@ func TestArmedAutomaticLockFullPositionShrinkReachesBroker(t *testing.T) {
 			rig, broker := newQueueTradingRig(t)
 			position := 100.0
 			rig.server.testSeams.orderPreviewPositionImpact = func(_ context.Context, _ rpc.ContractParams, _ string, qty int) (rpc.OrderPositionImpact, error) {
-				return rpc.OrderPositionImpact{Before: position, After: position - float64(qty), Effect: classifyPositionEffect(position, position-float64(qty))}, nil
+				return rpc.OrderPositionImpact{Before: position, After: position - float64(qty), Effect: orderbook.ClassifyPositionEffect(position, position-float64(qty))}, nil
 			}
 			p := rig.stopProposal()
 			p.Quantity, p.PositionQuantity = 100, 100

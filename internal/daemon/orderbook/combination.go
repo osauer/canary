@@ -71,7 +71,7 @@ func orderViewIsCombination(view rpc.OrderView) bool {
 	return strings.EqualFold(strings.TrimSpace(view.SecType), "BAG")
 }
 
-// OrderEventIsComboLegExecution reports whether ev is the broker's execution
+// orderEventIsComboLegExecution reports whether ev is the broker's execution
 // report for one leg of the combination order view: an execution (it has an
 // execution ID) on a contract that is not the BAG. IBKR's execution message
 // (ExecutionDetails.proto) is a contract and an execution, and the
@@ -83,7 +83,7 @@ func orderViewIsCombination(view rpc.OrderView) bool {
 // A status callback is not one, even when an older journal stamped it with a
 // leg's contract from a row the leg had overwritten: it has no execution ID,
 // and its counts are the order's own.
-func OrderEventIsComboLegExecution(ev OrderJournalEvent, view rpc.OrderView) bool {
+func orderEventIsComboLegExecution(ev OrderJournalEvent, view rpc.OrderView) bool {
 	return orderViewIsCombination(view) && ev.ExecID != "" && strings.TrimSpace(ev.SecType) != "" && !strings.EqualFold(strings.TrimSpace(ev.SecType), "BAG")
 }
 

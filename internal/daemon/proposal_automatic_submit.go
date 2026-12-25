@@ -763,68 +763,17 @@ func (e *proposalEngine) recoverAutomaticAfterRestart(ctx context.Context) {
 // automaticRestartOutcome classifies a submitting record from the journal
 // events that carry its preview token.
 func automaticRestartOutcome(events []orderbook.OrderJournalEvent, tokenID string) (state, orderRef, reason string) {
-	outcome, orderRef := orderJournalSendOutcome(events, tokenID)
+	outcome, orderRef := orderbook.OrderJournalSendOutcome(events, tokenID)
 	switch outcome {
-	case orderSendReached:
+	case orderbook.OrderSendReached:
 		return rpc.TradeProposalAutomaticSubmitted, orderRef, "order reached the broker before the daemon restarted; confirmed from the order journal"
-	case orderSendFailedUnsent:
+	case orderbook.OrderSendFailedUnsent:
 		return rpc.TradeProposalAutomaticFailed, orderRef, "broker send failed before the daemon restarted; not retried"
-	case orderSendUnclear:
+	case orderbook.OrderSendUnclear:
 		return rpc.TradeProposalAutomaticFailed, orderRef, "broker send outcome unknown across the restart; confirm against the order journal and broker statements, not retried"
 	default:
 		return rpc.TradeProposalAutomaticFailed, "", "daemon restarted before the broker send; not retried"
 	}
-}
-
-// orderSendOutcome is what the order journal proves about one preview
-// token's broker send.
-type orderSendOutcome int
-
-const (
-	// orderSendNone: the journal holds no attempt, so no frame was sent;
-	// the place path stages its attempt before the first frame.
-	orderSendNone orderSendOutcome = iota
-	// orderSendFailedUnsent: the attempt failed and provably sent nothing.
-	orderSendFailedUnsent
-	// orderSendUnclear: an attempt was staged without a known outcome.
-	orderSendUnclear
-	// orderSendReached: the send completed or the broker answered it.
-	orderSendReached
-)
-
-// orderJournalSendOutcome classifies the send of tokenID from the journal
-// events that carry it, with the order reference they name.
-func orderJournalSendOutcome(events []orderbook.OrderJournalEvent, tokenID string) (orderSendOutcome, string) {
-	if strings.TrimSpace(tokenID) == "" {
-		return orderSendNone, ""
-	}
-	attempted, orderRef := false, ""
-	for _, ev := range events {
-		if ev.PreviewTokenID != tokenID {
-			continue
-		}
-		switch ev.Type {
-		case orderbook.OrderJournalEventSendCompleted, orderbook.OrderJournalEventBrokerAcknowledged, orderbook.OrderJournalEventStatusUpdated:
-			return orderSendReached, ev.OrderRef
-		case orderbook.OrderJournalEventSendAttempted:
-			attempted = true
-			if orderRef == "" {
-				orderRef = ev.OrderRef
-			}
-		case orderbook.OrderJournalEventSendError:
-			if ev.SendDisposition == "" || ev.SendDisposition == "definitely_unsent" {
-				return orderSendFailedUnsent, ev.OrderRef
-			}
-			attempted = true
-			if orderRef == "" {
-				orderRef = ev.OrderRef
-			}
-		}
-	}
-	if attempted {
-		return orderSendUnclear, orderRef
-	}
-	return orderSendNone, ""
 }
 
 // Veto marks the pending automatic submission for a key vetoed. Only a human

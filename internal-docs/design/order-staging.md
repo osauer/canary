@@ -186,7 +186,7 @@ code is in `pkg/ibkr/stage_order.go`, `internal/daemon/order_staging.go`,
   - Stock-entry admission (`stockAddEvidence`). A waiting buy commits its
     cost and commission bound as cash and margin headroom, and its shares
     count in the book and in `max_stock_pct_nlv`. A waiting sale or option
-    holds the Add, as a working one does (`stagedCommitments`,
+    holds the Add, as a working one does (`cashplan.StagedCommitments`,
     `stagedOrderEvents`).
   - The protective-put cover (`pendingPutCover`). A waiting put buy uses
     cover, and a waiting share sale removes it.

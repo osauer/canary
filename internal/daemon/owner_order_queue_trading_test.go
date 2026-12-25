@@ -227,10 +227,10 @@ func TestOwnerQueueRecoveryRequiresDefiniteUnsentEvidence(t *testing.T) {
 	for _, tc := range []struct {
 		disposition string
 		ack         bool
-		want        orderSendOutcome
+		want        orderbook.OrderSendOutcome
 	}{
-		{"", false, orderSendUnclear}, {"definitely_unsent", false, orderSendFailedUnsent},
-		{"definitely_unsent", true, orderSendReached}, {"may_have_written", false, orderSendUnclear},
+		{"", false, orderbook.OrderSendUnclear}, {"definitely_unsent", false, orderbook.OrderSendFailedUnsent},
+		{"definitely_unsent", true, orderbook.OrderSendReached}, {"may_have_written", false, orderbook.OrderSendUnclear},
 	} {
 		events := append(append([]orderbook.OrderJournalEvent{}, base...), orderbook.OrderJournalEvent{Type: orderbook.OrderJournalEventSendError, PreviewTokenID: "token", SendDisposition: ibkrlib.SendDisposition(tc.disposition)})
 		if tc.ack {
@@ -261,7 +261,7 @@ func TestOwnerQueueBuyAndAddUseFreshCapacity(t *testing.T) {
 					return stockAddTestWhatIf(5), nil
 				}
 				s.testSeams.orderPreviewPositionImpact = func(_ context.Context, _ rpc.ContractParams, _ string, q int) (rpc.OrderPositionImpact, error) {
-					return rpc.OrderPositionImpact{Before: before, After: before + float64(q), Effect: classifyPositionEffect(before, before+float64(q))}, nil
+					return rpc.OrderPositionImpact{Before: before, After: before + float64(q), Effect: orderbook.ClassifyPositionEffect(before, before+float64(q))}, nil
 				}
 				scope := rig.engine.currentScope()
 				price := 25.01
@@ -358,7 +358,7 @@ func TestFullPositionStopResizesThroughBrokerPath(t *testing.T) {
 			rig, broker := newQueueTradingRig(t)
 			position := 100.0
 			rig.server.testSeams.orderPreviewPositionImpact = func(_ context.Context, _ rpc.ContractParams, _ string, qty int) (rpc.OrderPositionImpact, error) {
-				return rpc.OrderPositionImpact{Before: position, After: position - float64(qty), Effect: classifyPositionEffect(position, position-float64(qty))}, nil
+				return rpc.OrderPositionImpact{Before: position, After: position - float64(qty), Effect: orderbook.ClassifyPositionEffect(position, position-float64(qty))}, nil
 			}
 			p := rig.stopProposal()
 			p.Quantity = 100

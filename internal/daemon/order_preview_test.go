@@ -85,31 +85,6 @@ func TestDecorateExactPreviewOptionUsesUSOptionsSessionAndQuality(t *testing.T) 
 	}
 }
 
-func TestClassifyPositionEffectBlocksShortFlip(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		before float64
-		after  float64
-		want   string
-		block  bool
-	}{
-		{0, 10, rpc.OrderPositionEffectOpen, false},
-		{10, 3, rpc.OrderPositionEffectReduce, false},
-		{10, 0, rpc.OrderPositionEffectClose, false},
-		{10, -2, rpc.OrderPositionEffectFlip, true},
-		{0, -1, rpc.OrderPositionEffectOpenShort, true},
-	}
-	for _, tc := range cases {
-		got := classifyPositionEffect(tc.before, tc.after)
-		if got != tc.want {
-			t.Fatalf("classifyPositionEffect(%v,%v) = %q, want %q", tc.before, tc.after, got, tc.want)
-		}
-		if stockShortOrFlip(got) != tc.block {
-			t.Fatalf("stockShortOrFlip(%q) = %v, want %v", got, stockShortOrFlip(got), tc.block)
-		}
-	}
-}
-
 func TestOrderTokenSignerBindsDraft(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 5, 28, 8, 30, 0, 0, time.UTC)

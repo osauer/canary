@@ -424,7 +424,7 @@ func (s *Server) previewDraft(pv *orderPreviewRun) error {
 		OutsideRTH:       pv.p.OutsideRTH,
 		Strategy:         pv.strategy,
 		OrderRef:         previewOrderRef(pv.now),
-		OpenClose:        orderOpenCloseForEffect(pv.position.Effect),
+		OpenClose:        orderbook.OrderOpenCloseForEffect(pv.position.Effect),
 		Source:           strings.TrimSpace(pv.p.Source),
 		RegisterEntry:    pv.p.RegisterEntry,
 		Bond:             pv.bondTerms,

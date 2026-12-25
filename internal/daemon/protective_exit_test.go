@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -36,7 +37,7 @@ func protectiveExitTestPosition(before float64, action string, qty int) rpc.Orde
 	if action == rpc.OrderActionSell {
 		delta = -delta
 	}
-	return rpc.OrderPositionImpact{Before: before, After: before + delta, Effect: classifyPositionEffect(before, before+delta)}
+	return rpc.OrderPositionImpact{Before: before, After: before + delta, Effect: orderbook.ClassifyPositionEffect(before, before+delta)}
 }
 
 func protectiveExitTestNotional(base float64) orderNotionalAuthority {

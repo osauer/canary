@@ -13,6 +13,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -49,7 +50,7 @@ func stockAddTestServer(t *testing.T) (*Server, *risk.StockAddInput) {
 	}
 	s.testSeams.orderPreviewQuote = fixedPreviewQuote(99, 101)
 	s.testSeams.orderPreviewPositionImpact = func(_ context.Context, _ rpc.ContractParams, _ string, q int) (rpc.OrderPositionImpact, error) {
-		return rpc.OrderPositionImpact{Before: in.CurrentQuantity, After: in.CurrentQuantity + float64(q), Effect: classifyPositionEffect(in.CurrentQuantity, in.CurrentQuantity+float64(q))}, nil
+		return rpc.OrderPositionImpact{Before: in.CurrentQuantity, After: in.CurrentQuantity + float64(q), Effect: orderbook.ClassifyPositionEffect(in.CurrentQuantity, in.CurrentQuantity+float64(q))}, nil
 	}
 	return s, &in
 }

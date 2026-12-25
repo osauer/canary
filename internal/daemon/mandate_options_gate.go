@@ -211,7 +211,7 @@ func (s *Server) mandatePremiumGate(draft rpc.OrderDraft, result *rpc.MandateRis
 // it must never initiate broker I/O while holding the transport lock.
 func (s *Server) prepareMandatePremium(ctx context.Context, draft rpc.OrderDraft, position rpc.OrderPositionImpact) (*protectionOrderSnapshotBinding, error) {
 	combination := strategyAdd(draft)
-	if s == nil || s.policies.riskPolicies == nil || s.policies.riskCapital == nil || (!mandateOptionAddition(draft) && combination == nil) || isRiskReducing(position.Effect) || !s.policies.riskPolicies.snapshot().policy.MandateActive() {
+	if s == nil || s.policies.riskPolicies == nil || s.policies.riskCapital == nil || (!mandateOptionAddition(draft) && combination == nil) || orderbook.IsRiskReducing(position.Effect) || !s.policies.riskPolicies.snapshot().policy.MandateActive() {
 		return nil, nil
 	}
 	putCover := strings.EqualFold(draft.Contract.Right, "P") && !s.rulebookPolicy().IsHedgeSymbol(draft.Contract.Symbol)

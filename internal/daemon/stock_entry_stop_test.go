@@ -103,7 +103,7 @@ func TestStockEntryStopLifecycleRequiresFullFillAndLaterChildEvidence(t *testing
 }
 func TestStockStopOpenOrderDoesNotInventStopPrice(t *testing.T) {
 	e := orderbook.OrderJournalEvent{Type: orderbook.OrderJournalEventBrokerAcknowledged, OrderType: "STP"}
-	copyOrderJournalIdentityFromView(&e, rpc.OrderView{FixedStopPrice: 76})
+	orderbook.CopyOrderJournalIdentityFromView(&e, rpc.OrderView{FixedStopPrice: 76})
 	if e.FixedStopPrice != 0 {
 		t.Fatal("local price substituted for broker evidence")
 	}

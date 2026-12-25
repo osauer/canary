@@ -1,13 +1,11 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package fxrates
 
 import (
 	"strings"
 	"testing"
-
-	"github.com/osauer/canary/v5/internal/daemon/fxrates"
 )
 
 // The rate behind a cross-currency order's limit check comes from the pair the
@@ -38,7 +36,7 @@ func TestOrderFXEvidenceAsksForTheListedPair(t *testing.T) {
 		{"EUR", "USD", "EUR", "USD", false},
 		{"USD", "EUR", "EUR", "USD", true},
 	} {
-		got, inverted, err := orderFXEvidenceContract(tc.contract, tc.base)
+		got, inverted, err := ReadPair(tc.contract, tc.base)
 		if err != nil {
 			t.Errorf("%s order, %s base: %v", tc.contract, tc.base, err)
 			continue
@@ -54,7 +52,7 @@ func TestOrderFXEvidenceAsksForTheListedPair(t *testing.T) {
 func TestOrderFXEvidenceRefusesAPairTheBrokerDoesNotList(t *testing.T) {
 	for _, pair := range [][2]string{{"HKD", "NZD"}, {"HKD", "CHF"}, {"SGD", "NZD"}, {"SGD", "CAD"}, {"SGD", "CHF"}, {"HKD", "SEK"}} {
 		for _, order := range [][2]string{pair, {pair[1], pair[0]}} {
-			if got, _, err := orderFXEvidenceContract(order[0], order[1]); err == nil {
+			if got, _, err := ReadPair(order[0], order[1]); err == nil {
 				t.Errorf("%s order, %s base read %s.%s", order[0], order[1], got.Symbol, got.Currency)
 			} else if !strings.Contains(err.Error(), "no currency pair") {
 				t.Errorf("%s order, %s base: %v", order[0], order[1], err)
@@ -67,10 +65,10 @@ func TestOrderFXEvidenceRefusesAPairTheBrokerDoesNotList(t *testing.T) {
 // the cash engine's pairs, and the row saying a currency has one, are unchanged.
 func TestReadingAnAsianPairWidensNoConversion(t *testing.T) {
 	for _, currency := range []string{"HKD", "SGD"} {
-		if _, _, err := fxrates.MajorPair(currency, "USD"); err == nil {
+		if _, _, err := MajorPair(currency, "USD"); err == nil {
 			t.Errorf("%s became a pair the cash engine converts", currency)
 		}
-		if fxrates.IsMajor(currency) {
+		if IsMajor(currency) {
 			t.Errorf("%s shows as a currency with a conversion pair", currency)
 		}
 	}

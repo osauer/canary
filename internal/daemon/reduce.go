@@ -271,7 +271,7 @@ func reduceTargetRowWithCover(pos, coverPos *rpc.PositionsResult, conID int, sym
 		if coverPos == nil {
 			coverPos = pos
 		}
-		if covered := sharesCoveringShortOptions(coverPos, row); covered > 0 {
+		if covered := bookdelta.SharesCoveringShortOptions(coverPos, row); covered > 0 {
 			free := max(0, math.Abs(row.Quantity)-covered)
 			if free < 1 {
 				return row, []rpc.TradingBlocker{{
@@ -960,7 +960,7 @@ func reduceCloseReduceBlockers(preview *rpc.OrderPreviewResult) []rpc.TradingBlo
 	if preview == nil {
 		return []rpc.TradingBlocker{{Code: "preview_missing", Message: "order preview result is unavailable", Action: "Preview the reduce again."}}
 	}
-	if !isRiskReducing(preview.Position.Effect) {
+	if !orderbook.IsRiskReducing(preview.Position.Effect) {
 		return []rpc.TradingBlocker{{Code: "effect_not_close_reduce", Message: fmt.Sprintf("preview effect %q is not close/reduce", preview.Position.Effect), Action: "Refresh positions and preview again; the reduce never opens, increases, or flips exposure."}}
 	}
 	return nil
