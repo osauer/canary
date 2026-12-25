@@ -10,7 +10,7 @@ import (
 )
 
 // A holding the broker reports as terminal and values at zero carries no
-// exposure (defunctHolding): it neither blanks the book's delta as "unknown"
+// exposure (holdings.Defunct): it neither blanks the book's delta as "unknown"
 // nor appears as a row; a stock with no mark and no such verdict still reads
 // unknown.
 func TestMandateExposureSkipsADefunctHolding(t *testing.T) {

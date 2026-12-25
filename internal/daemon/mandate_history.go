@@ -228,7 +228,7 @@ func mandateHistoryNeeds(pos *rpc.PositionsResult, base string, lines map[string
 	currencies := map[string]bool{}
 	if pos != nil {
 		for _, row := range pos.Stocks {
-			if !positionQuotesAsStock(row) || holdings.HasWarning(row.WarningDetails, bookdelta.ZeroValueStockCode) {
+			if !rpc.PositionQuotesAsStock(row) || holdings.HasWarning(row.WarningDetails, bookdelta.ZeroValueStockCode) {
 				continue
 			}
 			sym := normSym(row.Symbol)

@@ -912,7 +912,7 @@ func mandatePositionRows(pos *rpc.PositionsResult) map[string]rpc.PositionView {
 		return out
 	}
 	for _, row := range pos.Stocks {
-		if positionQuotesAsStock(row) {
+		if rpc.PositionQuotesAsStock(row) {
 			if _, seen := out[mandateLegID(row)]; !seen {
 				out[mandateLegID(row)] = row
 			}

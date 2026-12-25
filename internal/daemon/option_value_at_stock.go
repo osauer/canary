@@ -113,7 +113,7 @@ func (s *Server) fillOptionValueAtStock(stocks, options []rpc.PositionView, now 
 	}
 	held := map[string]optionStockQuote{}
 	for _, row := range stocks {
-		if !positionQuotesAsStock(row) {
+		if !rpc.PositionQuotesAsStock(row) {
 			continue
 		}
 		key := prevCloseContractKey(rpc.ContractParams{Symbol: row.Symbol, SecType: "STK", Currency: row.Currency})

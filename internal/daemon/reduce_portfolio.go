@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
@@ -64,7 +65,7 @@ func netPortfolioDollarDelta(pos *rpc.PositionsResult) (net float64, complete bo
 	}
 	complete = true
 	add := func(row rpc.PositionView, isOption bool) {
-		if !isOption && defunctHolding(row) {
+		if !isOption && holdings.Defunct(row) {
 			return // no market and no value: no exposure to measure
 		}
 		if row.Stale {
@@ -95,15 +96,6 @@ func netPortfolioDollarDelta(pos *rpc.PositionsResult) (net float64, complete bo
 		add(st, false)
 	}
 	return net, complete
-}
-
-// defunctHolding is a stock the broker reports as having no market (terminal
-// non-reporting) and values at zero: it carries no exposure, so it neither
-// blocks the book's reduction nor is reduced. A zero mark without that
-// verdict is still unknown exposure and blocks.
-func defunctHolding(row rpc.PositionView) bool {
-	return positionWireSecType(row.SecType) != "OPT" && row.QuoteExpectation == rpc.QuoteExpectationNone &&
-		row.QuoteExpectationReason == rpc.QuoteExpectationReasonTerminal && row.MarketValue == 0 && (row.MarketValueBase == nil || *row.MarketValueBase == 0)
 }
 
 // reduceSweepMaterialityFloor scales the net-delta materiality floor off net
@@ -158,7 +150,7 @@ func reduceSweepCandidates(pos, exposure *rpc.PositionsResult, percent int, cove
 	}
 	var raw []rawCandidate
 	for _, row := range rows {
-		if defunctHolding(row) {
+		if holdings.Defunct(row) {
 			cands = append(cands, reduceSweepCandidate{row: row, blockers: []rpc.TradingBlocker{{Code: "defunct_holding", Message: fmt.Sprintf("%s has no market and the broker values it at zero, so it carries no exposure to reduce", strings.ToUpper(strings.TrimSpace(row.Symbol))), Action: "Nothing to reduce; reconcile the holding with the broker's records."}}})
 			continue
 		}

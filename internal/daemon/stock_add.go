@@ -19,6 +19,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -840,9 +841,9 @@ func stockAddHeldStocks(input *risk.StockAddInput, pos *rpc.PositionsResult, con
 			return &stockAddProblem{kind: "unsupported", message: fmt.Sprintf("cross-asset issuer concentration for held %s is not yet supported by equity Add", stock.SecType)}
 		}
 		// A holding the broker reports as terminal and values at zero carries
-		// no exposure (defunctHolding, the shared verdict): it neither blocks
+		// no exposure (holdings.Defunct, the shared verdict): it neither blocks
 		// an Add nor counts.
-		if defunctHolding(stock) {
+		if holdings.Defunct(stock) {
 			continue
 		}
 		rate, ok := bookdelta.BaseRate(stock, base)

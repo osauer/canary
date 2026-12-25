@@ -124,3 +124,12 @@ func LooksInactive(row rpc.PositionView) bool {
 		(row.Bid == nil || *row.Bid <= 0) &&
 		(row.Ask == nil || *row.Ask <= 0)
 }
+
+// Defunct reports a stock the broker reports as having no market (terminal
+// non-reporting) and values at zero: it carries no exposure, so it neither
+// blocks the book's reduction nor is reduced. A zero mark without that
+// verdict is still unknown exposure and blocks.
+func Defunct(row rpc.PositionView) bool {
+	return !strings.EqualFold(row.SecType, "OPTION") && !strings.EqualFold(row.SecType, "OPT") && row.QuoteExpectation == rpc.QuoteExpectationNone &&
+		row.QuoteExpectationReason == rpc.QuoteExpectationReasonTerminal && row.MarketValue == 0 && (row.MarketValueBase == nil || *row.MarketValueBase == 0)
+}

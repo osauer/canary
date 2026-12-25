@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -130,7 +131,7 @@ func reduceScopedCandidates(pos *rpc.PositionsResult, p rpc.TradeProposalReduceP
 	rows = append(rows, pos.Options...)
 	for _, row := range rows {
 		symbol := normSym(row.Symbol)
-		if defunctHolding(row) || !reduceEligible(row) {
+		if holdings.Defunct(row) || !reduceEligible(row) {
 			continue
 		}
 		block := func(code, msg, action string) {

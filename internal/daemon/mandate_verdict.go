@@ -493,7 +493,7 @@ func mandateLegsFromPositions(pos *rpc.PositionsResult, base string, now time.Ti
 				Quantity: row.Quantity, Multiplier: float64(row.Multiplier), Currency: normCcy(row.Currency), Spot: row.Mark})
 			continue
 		}
-		if !positionQuotesAsStock(row) {
+		if !rpc.PositionQuotesAsStock(row) {
 			reasons = append(reasons, fmt.Sprintf("%s carries security type %s, which the mandate does not model", row.Symbol, secType))
 			continue
 		}

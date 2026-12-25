@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/ruledata"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -147,9 +148,9 @@ func mandateExposureName(g rpc.PositionGroup, base string, betas map[string]mand
 	}
 	var stockSpot float64
 	// A holding the broker reports as terminal and values at zero carries no
-	// exposure (defunctHolding, the shared verdict): it is not a row and does
+	// exposure (holdings.Defunct, the shared verdict): it is not a row and does
 	// not blank the book.
-	if st := g.Stock; st != nil && st.Quantity != 0 && !defunctHolding(*st) {
+	if st := g.Stock; st != nil && st.Quantity != 0 && !holdings.Defunct(*st) {
 		row.Legs++
 		desc := st.Symbol + " shares"
 		switch {
