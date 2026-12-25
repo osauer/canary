@@ -81,7 +81,7 @@ say what belongs in a part and what stays in the daemon itself.
 | `corestore` | The store, `daemon.db`: schema, transactions, backup and recovery. |
 | `coreupgrade` | The schema upgrades of `daemon.db`. |
 | `dailybars` | Figures worked out from a contract's daily bars. |
-| `decisionreview` | The reviews of past decisions, Edge, scorecard and level replay: the daily closes they judge on and the replies they give. |
+| `decisionreview` | The reviews of past decisions, Edge and scorecard: the daily closes they judge on and the replies they give. |
 | `earnings` | Earnings dates, and the evidence for them. |
 | `flexstatements` | The broker's Flex statements: asking IBKR for them, judging the query, keeping the files and the store's view of them. |
 | `fxcontrib` | The year's currency contribution and the backfill of the daily statements it lacks. |

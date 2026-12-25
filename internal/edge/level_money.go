@@ -300,7 +300,7 @@ type levelOptModel struct {
 }
 
 func levelYears(day, expiry string) float64 {
-	return max(parseDay(expiry).Sub(parseDay(day)).Hours()/24, 0) / 365
+	return max(ParseDay(expiry).Sub(ParseDay(day)).Hours()/24, 0) / 365
 }
 
 // levelOptVols backs each held contract's volatility out of its recorded
@@ -648,10 +648,10 @@ func (b *LevelOptionBook) levelOwnerAdds(fills []levelOptFill, day5 string) []rp
 	return out
 }
 
-// LevelReplayEntries counts the buys by kind and half: the later buy backs
+// levelReplayEntries counts the buys by kind and half: the later buy backs
 // under each reading (after the cuts of the rule in halves) and the adds on
 // every day. The days must carry their half.
-func LevelReplayEntries(days []rpc.EdgeLevelsDay) []rpc.EdgeLevelsEntrySum {
+func levelReplayEntries(days []rpc.EdgeLevelsDay) []rpc.EdgeLevelsEntrySum {
 	var out []rpc.EdgeLevelsEntrySum
 	halves := []string{rpc.EdgeLevelsHalfAll, rpc.EdgeLevelsHalfFirst, rpc.EdgeLevelsHalfSecond}
 	sum := func(kind, reading, half string, pick func(*rpc.EdgeLevelsDay) []rpc.EdgeLevelsEntry) {
@@ -719,9 +719,9 @@ func LevelReplayEntries(days []rpc.EdgeLevelsDay) []rpc.EdgeLevelsEntrySum {
 	return out
 }
 
-// LevelReplayOptionShare counts how much of the days' option figures rests
+// levelReplayOptionShare counts how much of the days' option figures rests
 // on recorded prices, read off each day's held result at the look.
-func LevelReplayOptionShare(days []rpc.EdgeLevelsDay) rpc.EdgeLevelsOptionShare {
+func levelReplayOptionShare(days []rpc.EdgeLevelsDay) rpc.EdgeLevelsOptionShare {
 	var s rpc.EdgeLevelsOptionShare
 	for i := range days {
 		d := &days[i]

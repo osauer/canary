@@ -13,15 +13,15 @@ import (
 // levelInsuranceVersions are the versions whose cut is read as insurance.
 var levelInsuranceVersions = []string{rpc.EdgeLevelsVersionRule, rpc.EdgeLevelsVersionBuyBack, rpc.EdgeLevelsVersionIndex, rpc.EdgeLevelsVersionNearTrim}
 
-// LevelReplayInsurance reads the rule's sales as insurance, by the terms of
+// levelReplayInsurance reads the rule's sales as insurance, by the terms of
 // the trading-loop review's test: a cut is a fall that turned when the stock
 // closed that session above the cut level and a fall that kept going when it
 // closed at or under it; what the plan cost in the first and saved in the
 // second is the version's result less held's on those days, at the close and
 // five sessions on; and the worst result over the group's days, held and
 // with the plan. Days is every drafted day of the group, cut or not. The
-// days must carry their half (LevelReplaySummary sets it).
-func LevelReplayInsurance(days []rpc.EdgeLevelsDay) []rpc.EdgeLevelsInsurance {
+// days must carry their half (levelReplaySummary sets it).
+func levelReplayInsurance(days []rpc.EdgeLevelsDay) []rpc.EdgeLevelsInsurance {
 	var out []rpc.EdgeLevelsInsurance
 	for _, reading := range []string{rpc.EdgeLevelsReadingPriorLow, rpc.EdgeLevelsReadingDownOnDay} {
 		for _, size := range []string{rpc.EdgeLevelsSizeHalves, rpc.EdgeLevelsSizeThirds} {
@@ -182,12 +182,12 @@ func (c levelMoneyCell) cell() rpc.EdgeLevelsMoneyCell {
 	return out
 }
 
-// LevelReplayActual sets the owner's own trades beside holding and beside
+// levelReplayActual sets the owner's own trades beside holding and beside
 // the rule in halves, weighted by money, over the days he traded the stock's
 // calls whose result is valued and reconciles with the statements: every
 // day of the sample, then the drafted days of each reading. The days must
 // carry their half.
-func LevelReplayActual(days []rpc.EdgeLevelsDay) []rpc.EdgeLevelsActualSum {
+func levelReplayActual(days []rpc.EdgeLevelsDay) []rpc.EdgeLevelsActualSum {
 	var out []rpc.EdgeLevelsActualSum
 	for _, reading := range []string{"", rpc.EdgeLevelsReadingPriorLow, rpc.EdgeLevelsReadingDownOnDay} {
 		for _, half := range []string{rpc.EdgeLevelsHalfAll, rpc.EdgeLevelsHalfFirst, rpc.EdgeLevelsHalfSecond} {

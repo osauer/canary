@@ -50,7 +50,7 @@ var flatAfterLook = [4]float64{97, 97.3, 96.6, 97}
 
 func levelOne(t *testing.T, in LevelDayInput, index []LevelBar) rpc.EdgeLevelsDay {
 	t.Helper()
-	out := LevelReplay(LevelReplayInput{Days: []LevelDayInput{in}, Index: map[string][]LevelBar{in.Day.Session.Date: index}})
+	out := levelReplay(LevelReplayInput{Days: []LevelDayInput{in}, Index: map[string][]LevelBar{in.Day.Session.Date: index}})
 	if len(out.Days) != 1 {
 		t.Fatalf("replayed %d days, excluded %v", len(out.Days), out.Excluded)
 	}
@@ -89,7 +89,7 @@ func TestLevelReplayDraftsALosingRowAtTheLookWithFrozenLevels(t *testing.T) {
 
 func TestLevelReplayLookAtHalfAnHourFreezesTheLevelsThen(t *testing.T) {
 	in := levelTestDay(levelTestBars(cutAndBack, flatAfterLook), levelTestPrior, 98)
-	out := LevelReplay(LevelReplayInput{Days: []LevelDayInput{in}, LookMinutes: 30})
+	out := levelReplay(LevelReplayInput{Days: []LevelDayInput{in}, LookMinutes: 30})
 	if len(out.Days) != 1 {
 		t.Fatalf("excluded %v", out.Excluded)
 	}
@@ -190,12 +190,12 @@ func TestLevelReplayWorkingRowIsNotDrafted(t *testing.T) {
 func TestLevelReplayLeavesOutADayWhoseDailyBarDisagreesWithItsBars(t *testing.T) {
 	in := levelTestDay(levelTestBars(nil, flatAfterLook), levelTestPrior, 98)
 	in.DayHigh = 150
-	out := LevelReplay(LevelReplayInput{Days: []LevelDayInput{in}})
+	out := levelReplay(LevelReplayInput{Days: []LevelDayInput{in}})
 	if len(out.Days) != 0 || out.Excluded[LevelExcludedBasis] != 1 {
 		t.Fatalf("days %d excluded %v", len(out.Days), out.Excluded)
 	}
 	in = levelTestDay(levelTestBars(nil, flatAfterLook)[13:], levelTestPrior, 98)
-	out = LevelReplay(LevelReplayInput{Days: []LevelDayInput{in}})
+	out = levelReplay(LevelReplayInput{Days: []LevelDayInput{in}})
 	if out.Excluded[LevelExcludedFirstHour] != 1 {
 		t.Fatalf("excluded %v", out.Excluded)
 	}
@@ -205,8 +205,8 @@ func TestLevelReplayCountsCrossingsStallsAndRoundTrips(t *testing.T) {
 	// A crossing that comes back (95.9 traded, closed 96.4), then one that
 	// holds and is bought back.
 	set := map[int][4]float64{12: {96.5, 96.8, 95.9, 96.4}, 20: {96.5, 96.7, 95.4, 95.5}, 21: {95.5, 95.8, 94.9, 95.0}, 22: {95, 96.6, 94.9, 96.5}, 23: {96.5, 97.2, 96.3, 97.0}}
-	out := LevelReplay(LevelReplayInput{Days: []LevelDayInput{levelTestDay(levelTestBars(set, flatAfterLook), levelTestPrior, 98)}})
-	_, tallies, split := LevelReplaySummary(out)
+	out := levelReplay(LevelReplayInput{Days: []LevelDayInput{levelTestDay(levelTestBars(set, flatAfterLook), levelTestPrior, 98)}})
+	_, tallies, split := levelReplaySummary(out)
 	if split != "2026-03-10" {
 		t.Fatalf("split %s", split)
 	}
@@ -228,8 +228,8 @@ func TestLevelReplaySummarySplitsTheSampleInHalves(t *testing.T) {
 	early := levelTestDay(levelTestBars(cutAndBack, flatAfterLook), levelTestPrior, 98)
 	late := early
 	late.Day.Session.Date = "2026-06-10"
-	out := LevelReplay(LevelReplayInput{Days: []LevelDayInput{early, late}})
-	sums, _, split := LevelReplaySummary(out)
+	out := levelReplay(LevelReplayInput{Days: []LevelDayInput{early, late}})
+	sums, _, split := levelReplaySummary(out)
 	if split != "2026-06-10" || out.Days[0].Half != rpc.EdgeLevelsHalfFirst || out.Days[1].Half != rpc.EdgeLevelsHalfSecond {
 		t.Fatalf("split %s halves %s %s", split, out.Days[0].Half, out.Days[1].Half)
 	}

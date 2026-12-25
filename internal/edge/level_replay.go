@@ -217,17 +217,17 @@ type LevelReplayInput struct {
 // on one side only).
 const levelBasisPct = 2.0
 
-// LevelReplayOutput is the replayed days and the reasons days left out.
-type LevelReplayOutput struct {
+// levelReplayOutput is the replayed days and the reasons days left out.
+type levelReplayOutput struct {
 	Days     []rpc.EdgeLevelsDay
 	Excluded map[string]int
 	// tallies keeps the path counts of each day drafted at the look.
 	tallies map[int]levelPath
 }
 
-// LevelReplay replays every day and returns one row each.
-func LevelReplay(in LevelReplayInput) LevelReplayOutput {
-	out := LevelReplayOutput{Excluded: map[string]int{}, tallies: map[int]levelPath{}}
+// levelReplay replays every day and returns one row each.
+func levelReplay(in LevelReplayInput) levelReplayOutput {
+	out := levelReplayOutput{Excluded: map[string]int{}, tallies: map[int]levelPath{}}
 	look := time.Duration(in.LookMinutes) * time.Minute
 	if look <= 0 {
 		look = time.Hour
@@ -640,11 +640,11 @@ func levelPathOf(bars []LevelBar, lv levels, close float64) levelPath {
 	return p
 }
 
-// LevelReplaySummary groups the days by reading, row, half and size and
+// levelReplaySummary groups the days by reading, row, half and size and
 // tallies the counts by reading and half. Split is the first session of the
 // second half: the sample's sessions in order, cut where half its stock-days
 // lie before.
-func LevelReplaySummary(out LevelReplayOutput) (sums []rpc.EdgeLevelsSum, tallies []rpc.EdgeLevelsTally, split string) {
+func levelReplaySummary(out levelReplayOutput) (sums []rpc.EdgeLevelsSum, tallies []rpc.EdgeLevelsTally, split string) {
 	days := out.Days
 	dates := make([]string, 0, len(days))
 	for _, d := range days {

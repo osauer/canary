@@ -1,12 +1,11 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package decisionreview
+package edge
 
 import (
 	"maps"
 
-	edgecore "github.com/osauer/canary/v5/internal/edge"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -17,17 +16,17 @@ const levelMethodHistory = "Five-minute regular-session TRADES bars from the bro
 
 // LevelLook replays one look length and tallies its sample; every list is
 // present on the wire, empty when it has no rows.
-func LevelLook(in edgecore.LevelReplayInput, common map[string]int) rpc.EdgeLevelsLook {
+func LevelLook(in LevelReplayInput, common map[string]int) rpc.EdgeLevelsLook {
 	minutes := in.LookMinutes
-	out := edgecore.LevelReplay(in)
+	out := levelReplay(in)
 	look := rpc.EdgeLevelsLook{LookMinutes: minutes, Sample: rpc.EdgeLevelsSample{Rows: map[string]int{}, Excluded: maps.Clone(common)}}
 	for reason, n := range out.Excluded {
 		look.Sample.Excluded[reason] += n
 	}
-	look.Summary, look.Counts, look.Split = edgecore.LevelReplaySummary(out)
+	look.Summary, look.Counts, look.Split = levelReplaySummary(out)
 	look.Days = out.Days
-	look.Insurance, look.Entries, look.Option = edgecore.LevelReplayInsurance(out.Days), edgecore.LevelReplayEntries(out.Days), edgecore.LevelReplayOptionShare(out.Days)
-	look.Actual = edgecore.LevelReplayActual(out.Days)
+	look.Insurance, look.Entries, look.Option = levelReplayInsurance(out.Days), levelReplayEntries(out.Days), levelReplayOptionShare(out.Days)
+	look.Actual = levelReplayActual(out.Days)
 	if look.Insurance == nil {
 		look.Insurance = []rpc.EdgeLevelsInsurance{}
 	}
