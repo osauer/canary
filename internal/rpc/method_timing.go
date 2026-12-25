@@ -145,7 +145,6 @@ var methodTimings = []MethodTiming{
 	{Method: MethodOrderTWSCancel, Lifetime: MethodLifetimeUnary, DaemonTimeout: 40 * time.Second},
 	{Method: MethodOrderTWSModify, Lifetime: MethodLifetimeUnary, DaemonTimeout: 40 * time.Second},
 	{Method: MethodAlertCandidates, Lifetime: MethodLifetimeUnary, DaemonTimeout: 2 * time.Second},
-	{Method: MethodAlertStatus, Lifetime: MethodLifetimeUnary, DaemonTimeout: 2 * time.Second},
 	{Method: MethodAlertDeliveryProof, Lifetime: MethodLifetimeUnary, DaemonTimeout: 2 * time.Second},
 	{Method: MethodRulesHistory, Lifetime: MethodLifetimeUnary, DaemonTimeout: 15 * time.Second},
 	{Method: MethodReconEquity, Lifetime: MethodLifetimeUnary, DaemonTimeout: 15 * time.Second},

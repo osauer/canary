@@ -89,55 +89,6 @@ func unavailableAlertCandidateSnapshot(asOf time.Time, authorityScope string) rp
 	}
 }
 
-func (s *Server) handleAlertStatus(ctx context.Context, req *rpc.Request) (*rpc.AlertStatusResult, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if len(req.Params) > 0 {
-		var params rpc.AlertStatusParams
-		if err := decodeFor(api.AlertStatus, req.Params, &params); err != nil {
-			return nil, err
-		}
-	}
-	if s == nil || s.alerts.alertShadow == nil {
-		return nil, errors.New("alert authority is unavailable")
-	}
-	scope, err := alertshadow.NewBrokerScope(s.currentBrokerStateScope())
-	if err != nil {
-		return nil, errors.New("alert authority scope is unavailable")
-	}
-	status := s.alerts.alertShadow.Status(scope)
-	result := &rpc.AlertStatusResult{
-		AsOf:            status.AsOf,
-		ExpectedSources: append([]rpc.AlertSource(nil), status.ExpectedSources...),
-		Evaluations:     status.Evaluations, RegistryApplyFailures: status.RegistryApplyFailures,
-		Equivocations: status.Equivocations, LastErrorCode: status.LastErrorCode,
-		Sources: make([]rpc.AlertSourceStatus, 0, len(status.Sources)),
-	}
-	for _, source := range status.Sources {
-		m := source.Measurements
-		result.Sources = append(result.Sources, rpc.AlertSourceStatus{
-			Source: source.Source, Status: source.Status, Reason: source.Reason,
-			AuthorityUniverse: source.AuthorityUniverse,
-			InputAsOf:         source.InputAsOf, ObservedAt: source.ObservedAt, Covered: source.Covered,
-			UncoveredRules: append([]string(nil), source.UncoveredRules...), Active: source.Active,
-			Measurements: rpc.AlertMeasurements{
-				Evaluations: m.Evaluations, CoveredEvaluations: m.CoveredEvaluations,
-				ActiveEvaluations: m.ActiveEvaluations, ActiveObservations: m.ActiveObservations,
-				EpisodesOpened: m.EpisodesOpened, EpisodesEscalated: m.EpisodesEscalated,
-				EpisodesRecovered: m.EpisodesRecovered, EpisodesReopened: m.EpisodesReopened,
-				DuplicateInputs: m.DuplicateInputs, DuplicateCandidates: m.DuplicateCandidates,
-				RepeatedActive: m.RepeatedActive, ActiveEvidenceChurn: m.ActiveEvidenceChurn,
-				Equivocations: m.Equivocations, StaleSuppressions: m.StaleSuppressions,
-				CoverageFailures: m.CoverageFailures, TimeToObserveSamples: m.TimeToObserveSamples,
-				TimeToObserveTotalSecond: m.TimeToObserveTotal.Seconds(),
-				TimeToObserveMaxSecond:   m.TimeToObserveMax.Seconds(),
-			},
-		})
-	}
-	return result, nil
-}
-
 func (s *Server) observeStressAlertShadow(result *rpc.StressResult, brokerScope stateio.BrokerScope) {
 	if s == nil || s.alerts.alertShadow == nil || result == nil {
 		return

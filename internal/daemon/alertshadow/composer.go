@@ -66,8 +66,6 @@ const (
 	alertShadowDecisionDataHealthActive            = "data_health_active"
 	alertShadowDecisionClassifiedClear             = "classified_clear"
 	alertShadowDecisionClassifiedNegativeUntrusted = "classified_negative_untrusted"
-
-	alertShadowHumanLabelUnlabelled = "unlabelled"
 )
 
 // alertShadowExpectedSources is deliberately fixed. Delivery is not a producer
@@ -120,7 +118,10 @@ const (
 	alertShadowDataHealthSilenceHorizon = time.Minute
 	HotPollRefreshInterval              = 30 * time.Second
 	alertShadowReasonProducerSilent     = "producer_silent"
-	ProtectionOrderUniverseJournaledAPI = string(rpc.AlertAuthorityUniverseJournaledAPIOrders)
+	// ProtectionOrderUniverseJournaledAPI limits Protection coverage to
+	// daemon-journaled API orders checked against the all-client broker
+	// inventory. It does not claim coverage over manual or unjournaled orders.
+	ProtectionOrderUniverseJournaledAPI = "daemon_journaled_api_orders_checked_against_all_client_inventory"
 	ProtectionOrderSnapshotMaxAge       = time.Minute
 )
 
@@ -296,7 +297,6 @@ type SourceBatch struct {
 	Source                      rpc.AlertSource
 	Status                      string
 	Reason                      string
-	AuthorityUniverse           rpc.AlertAuthorityUniverse
 	InputAsOf                   time.Time
 	ObservedAt                  time.Time
 	EvidenceAsOf                time.Time
@@ -327,34 +327,6 @@ type SourceBatch struct {
 	// held episode is emitted with non-current evidence so the registry retains
 	// it instead of recovering on ignorance.
 	NegativeHold map[string]struct{}
-}
-
-// StatusReport is the producer operational view. Counts are
-// descriptive registry measurements only: human precision and recall stay
-// explicitly unlabelled until an operator supplies outcome labels.
-type StatusReport struct {
-	AsOf                  time.Time                 `json:"as_of,omitzero"`
-	ExpectedSources       []rpc.AlertSource         `json:"expected_sources"`
-	Evaluations           uint64                    `json:"evaluations"`
-	RegistryApplyFailures uint64                    `json:"registry_apply_failures"`
-	Equivocations         uint64                    `json:"equivocations"`
-	LastErrorCode         string                    `json:"last_error_code,omitempty"`
-	HumanPrecision        string                    `json:"human_precision"`
-	HumanRecall           string                    `json:"human_recall"`
-	Sources               []alertShadowSourceStatus `json:"sources"`
-}
-
-type alertShadowSourceStatus struct {
-	Source            rpc.AlertSource            `json:"source"`
-	Status            string                     `json:"status"`
-	Reason            string                     `json:"reason"`
-	AuthorityUniverse rpc.AlertAuthorityUniverse `json:"authority_universe,omitempty"`
-	InputAsOf         time.Time                  `json:"input_as_of,omitzero"`
-	ObservedAt        time.Time                  `json:"observed_at,omitzero"`
-	Covered           bool                       `json:"covered"`
-	UncoveredRules    []string                   `json:"uncovered_rules,omitempty"`
-	Active            int                        `json:"active_candidates"`
-	Measurements      alertShadowSourceMetrics   `json:"measurements"`
 }
 
 type alertShadowSourceMetrics struct {
@@ -389,9 +361,6 @@ func defaultAlertShadowSources(scope BrokerScope) map[rpc.AlertSource]SourceBatc
 		batch := SourceBatch{
 			Source: source, Status: alertShadowStatusNotObserved, Reason: alertShadowReasonNotObserved,
 			EvidenceHealth: rpc.AlertEvidenceUnavailable, Scope: scope, Observations: []EpisodeObservation{},
-		}
-		if source == rpc.AlertSourceProtection {
-			batch.AuthorityUniverse = rpc.AlertAuthorityUniverseJournaledAPIOrders
 		}
 		out[source] = batch
 	}
@@ -845,72 +814,6 @@ func (c *Composer) Snapshot(scope BrokerScope) (rpc.AlertCandidateSnapshot, bool
 	}
 	snapshot, err = c.projectProcessSnapshotLocked(snapshot, state, now)
 	return snapshot, true, err
-}
-
-// Status reports, per expected source, what the last evaluation in scope
-// found.
-func (c *Composer) Status(scope BrokerScope) StatusReport {
-	report := StatusReport{ExpectedSources: ExpectedSourceSlice(), HumanPrecision: alertShadowHumanLabelUnlabelled,
-		HumanRecall: alertShadowHumanLabelUnlabelled, Sources: make([]alertShadowSourceStatus, 0, len(alertShadowExpectedSources))}
-	if c == nil || c.registry == nil || !scope.valid() {
-		return report
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	now := c.nowLocked()
-	state, _ := c.scopeStateLocked(scope)
-	durable, ok, err := c.registry.scopeState(scope.authority)
-	if err != nil {
-		report.LastErrorCode = alertShadowReasonRegistryApplyFailed
-		return report
-	}
-	metricsBySource := make(map[rpc.AlertSource]alertShadowSourceMetrics)
-	if ok {
-		report.AsOf, report.Evaluations = durable.Metrics.AsOf, durable.Metrics.Evaluations
-		report.RegistryApplyFailures, report.Equivocations = durable.Metrics.RegistryApplyFailures, durable.Metrics.Equivocations
-		report.LastErrorCode = durable.Metrics.LastErrorCode
-		for _, row := range durable.Metrics.Sources {
-			metricsBySource[row.Source] = row.Measurements
-		}
-	}
-	clockInvalid := ok && !durable.AsOf.IsZero() && durable.AsOf.After(now)
-	if clockInvalid {
-		report.LastErrorCode = alertShadowReasonSourceTimeInvalid
-	}
-	if state != nil && state.pendingApplyFailures > 0 {
-		report.RegistryApplyFailures += state.pendingApplyFailures
-		report.LastErrorCode = alertShadowReasonRegistryApplyFailed
-	}
-	activeBySource := make(map[rpc.AlertSource]int)
-	if snapshot, snapshotOK, snapshotErr := c.registry.Snapshot(scope.authority, now); snapshotErr == nil && snapshotOK {
-		for _, candidate := range snapshot.Candidates {
-			if candidate.State != rpc.AlertEpisodeRecovered {
-				activeBySource[candidate.Source]++
-			}
-		}
-	}
-	defaults := defaultAlertShadowSources(scope)
-	for _, source := range alertShadowExpectedSources {
-		batch := defaults[source]
-		if state != nil {
-			batch = state.sources[source]
-		}
-		covered := batch.Covered
-		if covered && !batch.FreshUntil.IsZero() && now.After(batch.FreshUntil) {
-			covered = false
-			batch.Status, batch.Reason = alertShadowStatusStale, alertShadowReasonProducerSilent
-		}
-		if clockInvalid || (!batch.InputAsOf.IsZero() && batch.InputAsOf.After(now)) || (!batch.ObservedAt.IsZero() && batch.ObservedAt.After(now)) {
-			covered = false
-			batch.Status, batch.Reason = alertShadowStatusError, alertShadowReasonSourceTimeInvalid
-		}
-		report.Sources = append(report.Sources, alertShadowSourceStatus{
-			Source: source, Status: batch.Status, Reason: batch.Reason, AuthorityUniverse: batch.AuthorityUniverse, InputAsOf: batch.InputAsOf,
-			ObservedAt: batch.ObservedAt, Covered: covered, UncoveredRules: append([]string(nil), batch.UncoveredRules...),
-			Active: activeBySource[source], Measurements: metricsBySource[source],
-		})
-	}
-	return report
 }
 
 func (c *Composer) handleInputCursorLocked(ctx context.Context, state *alertShadowScopeState, cursor *alertShadowInputCursor, asOf time.Time, fingerprint string, sources []rpc.AlertSource, observedAt time.Time) (rpc.AlertCandidateSnapshot, bool, error) {

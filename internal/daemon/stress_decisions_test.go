@@ -153,13 +153,7 @@ func TestBriefLeavesStressJournalAndAlertAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	stressEvaluations := func() uint64 {
-		for _, source := range r.alerts.alertShadow.Status(scope).Sources {
-			if source.Source == rpc.AlertSourceStress {
-				return source.Measurements.Evaluations
-			}
-		}
-		t.Fatal("no stress source")
-		return 0
+		return r.alerts.alertShadow.SourceEvaluationsForTest(scope, rpc.AlertSourceStress)
 	}
 	if got := stressEvaluations(); got != 0 {
 		t.Fatalf("a brief fed the stress alert source %d times", got)
