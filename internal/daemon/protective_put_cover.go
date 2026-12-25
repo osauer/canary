@@ -9,6 +9,7 @@ import (
 	"math"
 	"strings"
 
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
@@ -48,7 +49,7 @@ func heldPutCoverIn(input *mandate.Input, symbol, currency string) (shares, cove
 		}
 		// A symbol alone cannot establish that another currency's listing
 		// supplies the option's deliverable. Unknown identity gets no exemption.
-		if ccy == "" || normCcy(l.Currency) != ccy || !positiveFinite(l.Quantity) || mandateLegConID(l.ID) <= 0 {
+		if ccy == "" || normCcy(l.Currency) != ccy || !positiveFinite(l.Quantity) || mandatebook.LegContract(l.ID) <= 0 {
 			return 0, 0, false
 		}
 		if l.Kind == mandate.KindStock {

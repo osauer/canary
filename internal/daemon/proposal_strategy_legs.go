@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -147,7 +148,7 @@ func strategyUnitCut(pos *rpc.PositionsResult, s rpc.PositionStrategy, row rpc.P
 	sizing.Exits = nil
 	unit := row
 	unit.Mark, unit.ValuationMark, unit.Quantity = gross, gross, float64(s.Units)
-	units, waits = mandateCycleQuantity(&mandateCut{row: unit, full: s.Units, step: 1, units: wanted}, sizing, baseCcy)
+	units, waits = mandateCycleQuantity(&mandatebook.Cut{Row: unit, Full: s.Units, Step: 1, Units: wanted}, sizing, baseCcy)
 	return units, waits, units > 0
 }
 

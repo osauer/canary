@@ -14,8 +14,10 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/daemon/strategymonth"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/register"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -212,7 +214,7 @@ func (s *Server) mandateStrategyPlacement(ctx context.Context, c *risk.Constitut
 	if c != nil && c.Mandate != nil && c.Mandate.Core != nil {
 		for _, id := range s.mandateCoreContracts(ctx, c) {
 			core[id] = true
-			out.Placed[mandateConLegID(id)] = mandate.SleeveCore
+			out.Placed[mandatebook.ContractLegID(id)] = mandate.SleeveCore
 		}
 	}
 	split := false
@@ -224,7 +226,7 @@ func (s *Server) mandateStrategyPlacement(ctx context.Context, c *risk.Constitut
 			if core[conID] {
 				continue
 			}
-			id := mandateConLegID(conID)
+			id := mandatebook.ContractLegID(conID)
 			i := slices.IndexFunc(out.Legs, func(l mandate.Leg) bool { return l.ID == id })
 			if i < 0 {
 				continue // not held: nothing to place
@@ -249,7 +251,7 @@ func (s *Server) mandateStrategyPlacement(ctx context.Context, c *risk.Constitut
 				}
 				leg := out.Legs[i]
 				out.Legs[i].Quantity = owner
-				leg.ID, leg.Quantity = strategyLegID(r.Entry.Sleeve, conID), entry
+				leg.ID, leg.Quantity = mandatebook.SleeveLegID(r.Entry.Sleeve, conID), entry
 				out.Legs = append(out.Legs, leg)
 				out.Placed[leg.ID] = r.Entry.Sleeve
 			}
@@ -265,7 +267,7 @@ func strategyUnitsInBook(in *mandate.Input, sleeve string, conID int) float64 {
 	if in == nil {
 		return 0
 	}
-	id, own := mandateConLegID(conID), strategyLegID(sleeve, conID)
+	id, own := mandatebook.ContractLegID(conID), mandatebook.SleeveLegID(sleeve, conID)
 	units := 0.0
 	for _, l := range in.Legs {
 		if l.ID == own || l.ID == id && in.Allocations.SleeveOf(id) == sleeve {
@@ -281,7 +283,7 @@ func strategyOwnerUnitsInBook(in *mandate.Input, conID int) float64 {
 	if in == nil {
 		return 0
 	}
-	id := mandateConLegID(conID)
+	id := mandatebook.ContractLegID(conID)
 	units := 0.0
 	for _, l := range in.Legs {
 		if l.ID == id && in.Allocations.SleeveOf(id) == mandate.SleeveOwner {
@@ -402,7 +404,7 @@ func (s *Server) strategyHealth() []rpc.StrategyHealth {
 // strategyLineSeries is the fresh decision-grade series a register entry
 // keeps for one of its lines, read by contract id; nil when no entry trades
 // the line or its series is missing, stale or short.
-func (s *Server) strategyLineSeries(conID int, now time.Time) *mandateHistorySeries {
+func (s *Server) strategyLineSeries(conID int, now time.Time) *mandatebook.CloseSeries {
 	if s == nil || s.policies.riskPolicies == nil || conID <= 0 {
 		return nil
 	}
@@ -413,10 +415,10 @@ func (s *Server) strategyLineSeries(conID int, now time.Time) *mandateHistorySer
 		}
 		k, _, _, _ := s.instrumentPinState(s.requestedInstrument(r))
 		if k == nil || k.ConID != conID {
-			k = &coreContract{ConID: conID}
+			k = &strategymonth.Line{ConID: conID}
 		}
 		series, _ := s.strategyRiskSeries(ctx, r, k, now)
-		if series != nil && !mandateSeriesStale(series, now) && len(series.Closes) >= mandate.Closes {
+		if series != nil && !mandatebook.SeriesStale(series, now) && len(series.Closes) >= mandate.Closes {
 			return series
 		}
 	}
@@ -434,7 +436,7 @@ func mandateOrderPlacement(plan *mandate.AllocationPlan, draft rpc.OrderDraft, e
 	if draft.Contract.ConID <= 0 {
 		return mandate.SleeveOwner, ""
 	}
-	id := mandateConLegID(draft.Contract.ConID)
+	id := mandatebook.ContractLegID(draft.Contract.ConID)
 	placed := plan.SleeveOf(id)
 	switch {
 	case placed == mandate.SleeveCore:
@@ -442,7 +444,7 @@ func mandateOrderPlacement(plan *mandate.AllocationPlan, draft rpc.OrderDraft, e
 	case entrySleeve != "" && placed == entrySleeve:
 		return entrySleeve, ""
 	case entrySleeve != "":
-		return entrySleeve, strategyLegID(entrySleeve, draft.Contract.ConID)
+		return entrySleeve, mandatebook.SleeveLegID(entrySleeve, draft.Contract.ConID)
 	case placed != mandate.SleeveOwner:
 		return mandate.SleeveOwner, id + ":owner"
 	}
@@ -470,26 +472,13 @@ func (s *Server) mandateEntryOrderRefusal(c *risk.Constitution, draft rpc.OrderD
 	case !ok:
 		return "the order names strategy " + draft.RegisterEntry + ", which is not in the register"
 	case r.State != register.StateLive:
-		return strategyName(r.Entry) + " is " + string(r.State) + " and sends nothing"
+		return strategymonth.Name(r.Entry) + " is " + string(r.State) + " and sends nothing"
 	case !strings.EqualFold(strings.TrimSpace(draft.Contract.SecType), "STK"):
-		return strategyName(r.Entry) + " trades only its own fund line; a " + nonEmptyString(draft.Contract.SecType, "non-stock") + " order is never its own"
+		return strategymonth.Name(r.Entry) + " trades only its own fund line; a " + nonEmptyString(draft.Contract.SecType, "non-stock") + " order is never its own"
 	case draft.Contract.ConID <= 0 || !slices.Contains(s.strategyLines(context.Background(), r), draft.Contract.ConID):
-		return strategyName(r.Entry) + " trades only its own fund line; this order is on another contract"
+		return strategymonth.Name(r.Entry) + " trades only its own fund line; this order is on another contract"
 	}
 	return ""
-}
-
-// mandateLegConID is the contract id a stock leg's units are of, whichever
-// sleeve's leg they are: con:<id>, a split line's sleeve:<sleeve>:con:<id>,
-// or an order's con:<id>:owner. Zero for any other id.
-func mandateLegConID(legID string) int {
-	if _, after, found := strings.CutLast(legID, "con:"); found {
-		raw, _, _ := strings.Cut(after, ":")
-		if id, err := strconv.Atoi(raw); err == nil && id > 0 {
-			return id
-		}
-	}
-	return 0
 }
 
 // mandateEntryLineRefusal says why an order no entry sent may not add to a
@@ -505,7 +494,7 @@ func (s *Server) mandateEntryLineRefusal(c *risk.Constitution, draft rpc.OrderDr
 			continue
 		}
 		if slices.Contains(s.strategyLines(context.Background(), r), draft.Contract.ConID) {
-			return "this fund line is " + strategyName(r.Entry) + "'s while it is live: it buys the line by its own rows only, so a hand buy would mix your units into its line"
+			return "this fund line is " + strategymonth.Name(r.Entry) + "'s while it is live: it buys the line by its own rows only, so a hand buy would mix your units into its line"
 		}
 	}
 	return ""

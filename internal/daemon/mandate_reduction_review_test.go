@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -200,8 +201,8 @@ func TestMandateReductionAtTheMaximumLoss(t *testing.T) {
 	if err := json.Unmarshal(raw, &back); err != nil || back.Verdict.Status != mandate.StatusReduce || !math.IsInf(back.Verdict.Risk.RatioToBudget, 1) || !math.IsInf(back.Verdict.Loss.RatioToRoom, 1) {
 		t.Fatalf("round trip at room 0: %+v %v", back.Verdict, err)
 	}
-	if !strings.Contains(mandateStatusSentence(v, "EUR"), "maximum") {
-		t.Fatalf("sentence %q", mandateStatusSentence(v, "EUR"))
+	if !strings.Contains(mandatebook.StatusSentence(v, "EUR"), "maximum") {
+		t.Fatalf("sentence %q", mandatebook.StatusSentence(v, "EUR"))
 	}
 	rows, st := mandateReductionRun(t, in, pos)
 	assertMandateStepsLowerRisk(t, in, rows)

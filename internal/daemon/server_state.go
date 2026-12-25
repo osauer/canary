@@ -16,6 +16,8 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/fxcontrib"
 	"github.com/osauer/canary/v5/internal/daemon/fxrates"
+	"github.com/osauer/canary/v5/internal/daemon/holdings"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/marketevents"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
@@ -529,7 +531,7 @@ type marketCacheRuntime struct {
 	optionStockQuotes optionStockQuoteCache
 	// classifications memoises the broker's business classification of
 	// held stock contracts for one connector session.
-	classifications *classificationCache[ibkrlib.ConnectorSessionBinding]
+	classifications *holdings.ClassificationCache[ibkrlib.ConnectorSessionBinding]
 	// greeks memoises per-option model-computation Greeks so the
 	// positions handler doesn't re-subscribe to each option leg on
 	// every invocation. Short TTL (60 s) because Greeks shift with
@@ -629,7 +631,7 @@ type engineRuntime struct {
 	// mandateHistory holds the decision-grade daily closes and
 	// mandateVerdicts the kept mandate verdict (mandate_history.go,
 	// mandate_verdict.go).
-	mandateHistory  mandateHistoryStore
+	mandateHistory  mandatebook.CloseStore
 	mandateVerdicts mandateVerdictCache
 	// coreTargets keeps every registered strategy's frozen monthly decisions
 	// and contract pins (strategy_target.go, core_resolve.go).

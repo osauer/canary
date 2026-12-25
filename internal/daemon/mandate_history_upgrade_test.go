@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -37,7 +38,7 @@ func TestRetainedIntradayHistoryUpgrade(t *testing.T) {
 				}
 				store := openMarketTestCoreStore(t)
 				now := parse(tc.after)
-				old := mandateHistorySeries{Version: 1, Key: "u:SYNX", Contract: rpc.ContractParams{Symbol: "SYNX", SecType: "STK", Currency: "USD"}, Dates: []string{tc.previous, tc.day}, Closes: []float64{99, 100}, FetchedAt: parse(tc.fetched), Market: tc.market}
+				old := mandatebook.CloseSeries{Version: 1, Key: "u:SYNX", Contract: rpc.ContractParams{Symbol: "SYNX", SecType: "STK", Currency: "USD"}, Dates: []string{tc.previous, tc.day}, Closes: []float64{99, 100}, FetchedAt: parse(tc.fetched), Market: tc.market}
 				if onlyIncomplete {
 					old.Dates = old.Dates[1:]
 					old.Closes = old.Closes[1:]
@@ -46,7 +47,7 @@ func TestRetainedIntradayHistoryUpgrade(t *testing.T) {
 				if e != nil {
 					t.Fatal(e)
 				}
-				doc, e := store.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: mandateHistoryScope(old.Key), Kind: stateKindMandateHistory, ExpectedRevision: 0, JSON: raw})
+				doc, e := store.CompareAndSwapStateDocument(t.Context(), corestore.StateDocumentCAS{ScopeKey: mandatebook.SeriesScopeKey(old.Key), Kind: mandatebook.SeriesStateKind, ExpectedRevision: 0, JSON: raw})
 				if e != nil {
 					t.Fatal(e)
 				}
@@ -59,10 +60,7 @@ func TestRetainedIntradayHistoryUpgrade(t *testing.T) {
 				} else if got == nil || len(got.Dates) != 1 || got.Dates[0] != tc.previous || got.Closes[0] != 99 {
 					t.Fatalf("load did not sanitize retained series: %+v", got)
 				}
-				if srv.engines.mandateHistory.revisions[old.Key] != doc.Revision {
-					t.Fatal("CAS revision lost")
-				}
-				unchanged, ok, e := store.GetStateDocument(t.Context(), mandateHistoryScope(old.Key), stateKindMandateHistory)
+				unchanged, ok, e := store.GetStateDocument(t.Context(), mandatebook.SeriesScopeKey(old.Key), mandatebook.SeriesStateKind)
 				if e != nil || !ok || string(unchanged.JSON) != string(raw) {
 					t.Fatal("sanitization overwrote original observation")
 				}
@@ -72,7 +70,7 @@ func TestRetainedIntradayHistoryUpgrade(t *testing.T) {
 					day, _ := time.Parse(time.DateOnly, tc.day)
 					return &rpc.MarketHistoryResult{Contract: p.Contract, Interval: "1 day", AsOf: at, Source: "synthetic", Points: []rpc.MarketHistoryPoint{{At: day, Value: 120}}}, nil
 				}
-				need := mandateHistoryNeed{Key: old.Key, Contract: old.Contract, Market: tc.market}
+				need := mandatebook.SeriesNeed{Key: old.Key, Contract: old.Contract, Market: tc.market}
 				srv.refreshMandateSeries(t.Context(), &fakeSetupSource{}, need)
 				fresh := srv.mandateHistoryForNeed(t.Context(), need)
 				if reads != 1 || fresh == nil || len(fresh.Closes) != 1 || fresh.Closes[0] != 120 {
@@ -80,11 +78,10 @@ func TestRetainedIntradayHistoryUpgrade(t *testing.T) {
 				}
 				again := &Server{coreStore: store, now: func() time.Time { return now }}
 				retained := again.mandateHistoryForNeed(t.Context(), need)
-				boundKey := bindMandateHistoryNeed(need).Key
-				if retained == nil || retained.Closes[0] != 120 || again.engines.mandateHistory.revisions[boundKey] == 0 {
+				if retained == nil || retained.Closes[0] != 120 {
 					t.Fatalf("fresh result not durable: %+v", retained)
 				}
-				unchanged, ok, e = store.GetStateDocument(t.Context(), mandateHistoryScope(old.Key), stateKindMandateHistory)
+				unchanged, ok, e = store.GetStateDocument(t.Context(), mandatebook.SeriesScopeKey(old.Key), mandatebook.SeriesStateKind)
 				if e != nil || !ok || unchanged.Revision != doc.Revision || string(unchanged.JSON) != string(raw) {
 					t.Fatal("identity-bound refresh overwrote the legacy observation")
 				}

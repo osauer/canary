@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package holdings
 
 import (
 	"strings"
@@ -18,10 +18,10 @@ const (
 	sectorFunds        = "Funds (no look-through)"
 )
 
-// underlyingClassification is what the sector projection knows about one
+// Classification is what the sector projection knows about one
 // underlying symbol. Fund reports a pooled vehicle; LookThrough is present
 // only for the funds whose sector weights are embedded below.
-type underlyingClassification struct {
+type Classification struct {
 	Sector      string
 	Fund        bool
 	LookThrough *fundSectorWeights
@@ -71,21 +71,21 @@ var fundLookThrough = map[string]fundSectorWeights{
 // classifyUnderlying resolves one symbol in precedence order: embedded fund
 // table, broker stock type, Wikipedia GICS sector, broker industry map. The
 // broker fields may be zero when no lookup ran; the free sources still apply.
-func classifyUnderlying(symbol string, mc ibkrlib.MarketClassification) underlyingClassification {
+func classifyUnderlying(symbol string, mc ibkrlib.MarketClassification) Classification {
 	key := strings.ToUpper(strings.TrimSpace(symbol))
 	if w, ok := fundLookThrough[key]; ok {
-		return underlyingClassification{Fund: true, LookThrough: &w}
+		return Classification{Fund: true, LookThrough: &w}
 	}
 	if isFundStockType(mc.StockType) {
-		return underlyingClassification{Fund: true}
+		return Classification{Fund: true}
 	}
 	if s, ok := spx.SectorOf(key); ok {
-		return underlyingClassification{Sector: s}
+		return Classification{Sector: s}
 	}
 	if s, ok := gicsFromIBKR(mc.Industry, mc.Category); ok {
-		return underlyingClassification{Sector: s}
+		return Classification{Sector: s}
 	}
-	return underlyingClassification{}
+	return Classification{}
 }
 
 // classificationSettledWithoutBroker reports whether the free sources alone

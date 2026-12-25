@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -19,7 +20,7 @@ import (
 func TestMandateRateSeriesForAUSDBaseHoldingEUR(t *testing.T) {
 	pos := &rpc.PositionsResult{Stocks: []rpc.PositionView{{Symbol: "SYNB", SecType: "STK", ConID: 9002, Currency: "EUR", Quantity: 10}}}
 	needs := mandateHistoryNeeds(pos, "USD", nil)
-	i := slices.IndexFunc(needs, func(n mandateHistoryNeed) bool { return n.Key == "fx:EUR" })
+	i := slices.IndexFunc(needs, func(n mandatebook.SeriesNeed) bool { return n.Key == "fx:EUR" })
 	if i < 0 {
 		t.Fatalf("no rate series asked for: %+v", needs)
 	}
@@ -29,11 +30,11 @@ func TestMandateRateSeriesForAUSDBaseHoldingEUR(t *testing.T) {
 	}
 	series := mandateTestSeries("fx:EUR", 0.08, 9, 0)
 	series.Contract = needs[i].Contract
-	series.Key = bindMandateHistoryNeed(needs[i]).Key
+	series.Key = mandatebook.BindNeed(needs[i]).Key
 	for j := range series.Closes {
 		series.Closes[j] = 1.25
 	}
-	if got := mandateSeriesInput(series, mandateTestNow).Closes[0]; got != 1.25 {
+	if got := mandatebook.SeriesInput(series, mandateTestNow).Closes[0]; got != 1.25 {
 		t.Fatalf("one euro reads as %v dollars on an EUR.USD close of 1.25, want 1.25", got)
 	}
 
@@ -51,17 +52,17 @@ func TestMandateRateSeriesForAUSDBaseHoldingEUR(t *testing.T) {
 // included, so the series it has kept stay in use; its closes (dollars per
 // euro) are turned over to euros per dollar.
 func TestMandateRateSeriesForAEURBaseHoldingUSDIsUnchanged(t *testing.T) {
-	old := mandateHistoryNeed{Key: "fx:USD", Contract: rpc.ContractParams{Symbol: "EUR", SecType: "CASH", Currency: "USD", Exchange: "IDEALPRO"}}
+	old := mandatebook.SeriesNeed{Key: "fx:USD", Contract: rpc.ContractParams{Symbol: "EUR", SecType: "CASH", Currency: "USD", Exchange: "IDEALPRO"}}
 	now := mandateFXNeed("EUR", "USD")
-	if now.Contract != old.Contract || bindMandateHistoryNeed(now).Key != bindMandateHistoryNeed(old).Key {
-		t.Fatalf("the EUR account's rate request changed: %+v (key %s), was %+v (key %s)", now.Contract, bindMandateHistoryNeed(now).Key, old.Contract, bindMandateHistoryNeed(old).Key)
+	if now.Contract != old.Contract || mandatebook.BindNeed(now).Key != mandatebook.BindNeed(old).Key {
+		t.Fatalf("the EUR account's rate request changed: %+v (key %s), was %+v (key %s)", now.Contract, mandatebook.BindNeed(now).Key, old.Contract, mandatebook.BindNeed(old).Key)
 	}
 	series := mandateTestSeries("fx:USD", 0.08, 9, 0)
-	series.Key = bindMandateHistoryNeed(now).Key
+	series.Key = mandatebook.BindNeed(now).Key
 	for j := range series.Closes {
 		series.Closes[j] = 1.25
 	}
-	if got := mandateSeriesInput(series, mandateTestNow).Closes[0]; got != 0.8 {
+	if got := mandatebook.SeriesInput(series, mandateTestNow).Closes[0]; got != 0.8 {
 		t.Fatalf("one dollar reads as %v euros on an EUR.USD close of 1.25, want 0.8", got)
 	}
 	// A pair outside the listed majors is asked for as before.
@@ -78,8 +79,8 @@ func TestSignalRateForAUSDLineMeasuredInEUR(t *testing.T) {
 	if need.Contract.Symbol != "EUR" || need.Contract.Currency != "USD" {
 		t.Fatalf("a USD line measured in EUR asks for %s.%s; the broker lists EUR.USD only", need.Contract.Symbol, need.Contract.Currency)
 	}
-	series := func(n mandateHistoryNeed) *mandateHistorySeries {
-		return &mandateHistorySeries{Key: n.Key, Contract: n.Contract, Dates: []string{"2026-09-29", "2026-09-30"}, Closes: []float64{1.25, 1.25}}
+	series := func(n mandatebook.SeriesNeed) *mandatebook.CloseSeries {
+		return &mandatebook.CloseSeries{Key: n.Key, Contract: n.Contract, Dates: []string{"2026-09-29", "2026-09-30"}, Closes: []float64{1.25, 1.25}}
 	}
 	if rate, ok := strategyRateOn(series(need), "USD", "2026-09-30"); !ok || rate != 0.8 {
 		t.Fatalf("one dollar measures as %v euros (found %t) on an EUR.USD close of 1.25, want 0.8", rate, ok)
@@ -88,9 +89,9 @@ func TestSignalRateForAUSDLineMeasuredInEUR(t *testing.T) {
 		t.Fatalf("the hold names the pair %s, the series read is EUR.USD", got)
 	}
 
-	old := mandateHistoryNeed{Key: need.Key[:len(need.Key)-len("USDEUR")] + "GBPUSD", Contract: rpc.ContractParams{Symbol: "GBP", SecType: "CASH", Currency: "USD", Exchange: "IDEALPRO"}}
+	old := mandatebook.SeriesNeed{Key: need.Key[:len(need.Key)-len("USDEUR")] + "GBPUSD", Contract: rpc.ContractParams{Symbol: "GBP", SecType: "CASH", Currency: "USD", Exchange: "IDEALPRO"}}
 	same := strategyFXNeed("fund", "GBP", "USD")
-	if same.Contract != old.Contract || bindMandateHistoryNeed(same).Key != bindMandateHistoryNeed(old).Key {
+	if same.Contract != old.Contract || mandatebook.BindNeed(same).Key != mandatebook.BindNeed(old).Key {
 		t.Fatalf("the GBP line's rate request changed: %+v, was %+v", same, old)
 	}
 	if rate, ok := strategyRateOn(series(same), "GBP", "2026-09-30"); !ok || rate != 1.25 {
@@ -104,11 +105,11 @@ func TestSignalRateForAUSDLineMeasuredInEUR(t *testing.T) {
 func TestSignalRateOutsideTheMajorsIsAskedAsBefore(t *testing.T) {
 	for _, pair := range [][2]string{{"EUR", "SEK"}, {"USD", "HKD"}, {"SEK", "EUR"}} {
 		need := strategyFXNeed("fund", pair[0], pair[1])
-		old := mandateHistoryNeed{Key: need.Key, Contract: rpc.ContractParams{Symbol: pair[0], SecType: "CASH", Currency: pair[1], Exchange: "IDEALPRO"}}
-		if need.Contract != old.Contract || bindMandateHistoryNeed(need).Key != bindMandateHistoryNeed(old).Key {
+		old := mandatebook.SeriesNeed{Key: need.Key, Contract: rpc.ContractParams{Symbol: pair[0], SecType: "CASH", Currency: pair[1], Exchange: "IDEALPRO"}}
+		if need.Contract != old.Contract || mandatebook.BindNeed(need).Key != mandatebook.BindNeed(old).Key {
 			t.Fatalf("a %s line measured in %s asks for %s.%s, was %s.%s", pair[0], pair[1], need.Contract.Symbol, need.Contract.Currency, pair[0], pair[1])
 		}
-		series := &mandateHistorySeries{Key: need.Key, Contract: need.Contract, Dates: []string{"2026-09-29", "2026-09-30"}, Closes: []float64{11.5, 11.5}}
+		series := &mandatebook.CloseSeries{Key: need.Key, Contract: need.Contract, Dates: []string{"2026-09-29", "2026-09-30"}, Closes: []float64{11.5, 11.5}}
 		if rate, ok := strategyRateOn(series, pair[0], "2026-09-30"); !ok || rate != 11.5 {
 			t.Fatalf("%s.%s at 11.5 converts one %s at %v (found %t), want 11.5 as before", pair[0], pair[1], pair[0], rate, ok)
 		}

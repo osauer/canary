@@ -18,6 +18,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/fxrates"
 	"github.com/osauer/canary/v5/internal/daemon/gammazero"
+	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/dial"
 	"github.com/osauer/canary/v5/internal/discover"
@@ -209,7 +210,7 @@ func New(opts Options) *Server {
 			quoteLiquidity:  quotes.NewLiquidityCache(),
 			quoteHistory:    quotes.NewHistoryCache(),
 			prevCloses:      quotes.NewPrevCloseCache(),
-			classifications: newClassificationCache[ibkrlib.ConnectorSessionBinding](),
+			classifications: holdings.NewClassificationCache[ibkrlib.ConnectorSessionBinding](),
 			greeks:          quotes.NewGreeksCache(),
 			fxRates:         fxrates.New(time.Now),
 		},

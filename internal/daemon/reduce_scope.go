@@ -12,6 +12,8 @@ import (
 	"strings"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/holdings"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -93,13 +95,13 @@ func (s *Server) reduceScopeFacts(ctx context.Context, pos *rpc.PositionsResult,
 		}
 	}
 	if len(p.Sectors) > 0 && pos != nil {
-		var resolve classificationResolver
+		var resolve holdings.ClassificationResolver
 		if c := s.gatewayConnector(); c != nil {
 			if binding, ok := c.CaptureSession(); ok {
 				resolve = s.brokerClassificationResolver(c, binding)
 			}
 		}
-		for key, class := range resolveUnderlyingClassifications(ctx, pos, resolve) {
+		for key, class := range holdings.ClassifyUnderlyings(ctx, pos, classificationRoute, resolve) {
 			facts.sectors[normSym(key)] = class.Sector
 		}
 	}
@@ -130,7 +132,7 @@ func reduceScopedCandidates(pos *rpc.PositionsResult, p rpc.TradeProposalReduceP
 	rows = append(rows, pos.Options...)
 	for _, row := range rows {
 		symbol := normSym(row.Symbol)
-		if defunctHolding(row) || !reduceEligible(row) {
+		if holdings.Defunct(row) || !reduceEligible(row) {
 			continue
 		}
 		block := func(code, msg, action string) {
@@ -313,7 +315,7 @@ const reduceLegQuoteTimeoutMs = 2000
 func mandateInputWithTrades(in mandate.Input, trades map[int]float64) mandate.Input {
 	in.Legs = slices.Clone(in.Legs)
 	for conID, change := range trades {
-		id := mandateConLegID(conID)
+		id := mandatebook.ContractLegID(conID)
 		if i := slices.IndexFunc(in.Legs, func(l mandate.Leg) bool { return l.ID == id }); i >= 0 {
 			in.Legs[i].Quantity += change
 		}

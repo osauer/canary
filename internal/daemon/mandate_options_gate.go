@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -85,7 +86,7 @@ func mandateHardHolds(v *mandate.Verdict, sleeve, ccy, open string) *rpc.Trading
 		return nil
 	}
 	if v.Capital.Known && !(v.Capital.Room > 0) {
-		return &rpc.TradingBlocker{Code: mandateBudgetCode, Message: "Mandate budget: " + mandateStatusSentence(v, ccy) + "; at the maximum loss no sleeve adds." + open,
+		return &rpc.TradingBlocker{Code: mandateBudgetCode, Message: "Mandate budget: " + mandatebook.StatusSentence(v, ccy) + "; at the maximum loss no sleeve adds." + open,
 			Action: "Reduce or close instead; the book goes to its hedges at the maximum loss."}
 	}
 	if why := riskcapital.MandateOwnerStopHolds(v, sleeve, ccy); why != "" {
@@ -180,7 +181,7 @@ func (s *Server) mandatePremiumGate(draft rpc.OrderDraft, result *rpc.MandateRis
 	}
 	nameNow += pending[sym]
 	nameCap := nameCapPct / 100 * nlv
-	if after := nameNow + premium; after > nameCap+mandateReductionEpsilon {
+	if after := nameNow + premium; after > nameCap+mandatebook.Epsilon {
 		return refuse(fmt.Sprintf("with this order the premium at risk in %s would be %s, %s of net liquidation %s, over the %s limit for one name (now %s).",
 			sym, riskcapital.FormatMoney(after, ccy), mandatePremiumPct(after/nlv*100), riskcapital.FormatMoney(nlv, ccy), mandatePremiumPct(nameCapPct), mandatePremiumPct(nameNow/nlv*100)),
 			fmt.Sprintf("Size it smaller: %s has room for %s more premium under the limit. %s", sym, riskcapital.FormatMoney(max(0, nameCap-nameNow), ccy), measure))
@@ -193,7 +194,7 @@ func (s *Server) mandatePremiumGate(draft rpc.OrderDraft, result *rpc.MandateRis
 		bookNow += amount
 	}
 	bookCap := bookCapPct / 100 * nlv
-	if after := bookNow + premium; after > bookCap+mandateReductionEpsilon {
+	if after := bookNow + premium; after > bookCap+mandatebook.Epsilon {
 		set := ""
 		if bookSet != "" {
 			set = " of the " + bookSet + " set"
@@ -265,7 +266,7 @@ func mandatePremiumModeledHoldings(input *mandate.Input, draft rpc.OrderDraft, p
 		if leg.Kind != mandate.KindOption && !(putCover && leg.Kind == mandate.KindStock && normSym(leg.Underlying) == normSym(draft.Contract.Symbol)) {
 			continue
 		}
-		id := mandateLegConID(leg.ID)
+		id := mandatebook.LegContract(leg.ID)
 		if id <= 0 || math.IsNaN(leg.Quantity) || math.IsInf(leg.Quantity, 0) {
 			return nil, fmt.Errorf("premium or protection position identity is unknown")
 		}
@@ -618,7 +619,7 @@ func mandateOptionWarning(vol *rpc.TradingBlocker) *rpc.DataWarning {
 
 // mandateOverrideSentence names an active override on the gate view.
 func mandateOverrideSentence(o *rpc.MandateOverrideView, v *mandate.Verdict, ccy string) string {
-	return fmt.Sprintf("your override of %s lifts the volatility budget and the premium limits until %s (%q); the verdict reads: %s", o.Control, o.ExpiresAt.UTC().Format("2006-01-02 15:04 UTC"), o.Reason, mandateStatusSentence(v, ccy))
+	return fmt.Sprintf("your override of %s lifts the volatility budget and the premium limits until %s (%q); the verdict reads: %s", o.Control, o.ExpiresAt.UTC().Format("2006-01-02 15:04 UTC"), o.Reason, mandatebook.StatusSentence(v, ccy))
 }
 
 // mandateOverrideWarning carries an active override on a preview the

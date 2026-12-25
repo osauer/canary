@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-// Refresh-fund-sectors rewrites internal/daemon/fund_sectors_data.go
+// Refresh-fund-sectors rewrites internal/daemon/holdings/fund_sectors_data.go
 // with SPY's GICS sector split. It downloads State Street's daily SPY
 // holdings workbook, sums each holding's weight under the sector the
 // embedded S&P 500 table (internal/breadth/spx) gives its ticker, and stamps
@@ -9,7 +9,7 @@
 // column is empty, so the sector comes from the spx table.
 //
 // Invoked by the Make target refresh-fund-sectors. QQQ and IWM stay
-// hand-maintained in internal/daemon/portfolio_sector.go; see the comment
+// hand-maintained in internal/daemon/holdings/sector_classification.go; see the comment
 // there for why.
 //
 // The output is written only after every guard passes; a failed run exits
@@ -41,7 +41,7 @@ import (
 
 const (
 	holdingsURL = "https://www.ssga.com/us/en/intermediary/library-content/products/fund-data/etfs/us/holdings-daily-us-en-spy.xlsx"
-	outputPath  = "internal/daemon/fund_sectors_data.go"
+	outputPath  = "internal/daemon/holdings/fund_sectors_data.go"
 	source      = "State Street SPY daily holdings weighted by Wikipedia GICS sectors"
 
 	// State Street serves the workbook to browser-like clients; Go's default
@@ -302,7 +302,7 @@ func render(asOf time.Time, weights map[string]float64) ([]byte, error) {
 //
 // To refresh: ` + "`make refresh-fund-sectors`" + `.
 
-package daemon
+package holdings
 
 // spyLookThrough is SPY's GICS sector split: each holding in State Street's
 // daily workbook, summed under the sector the embedded S&P 500 table gives

@@ -5,8 +5,6 @@ package daemon
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"maps"
 	"math"
@@ -15,14 +13,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
-	"github.com/osauer/canary/v5/internal/daemon/holdings"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/mandate"
-	"github.com/osauer/canary/v5/internal/marketcal"
-	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -212,31 +207,6 @@ func (c *mandateVerdictCache) lastScheduled() time.Time {
 	return c.scheduledAt
 }
 
-// mandateVerdictFingerprint names one verdict for the rows sized on it: the
-// evaluation time, the status, the risk and budget figures, the policy and
-// the book's leg quantities. Two evaluations of the same book at the same
-// instant share it; any other reading has its own.
-func mandateVerdictFingerprint(res *rpc.MandateRiskResult) string {
-	if res == nil || res.Verdict == nil {
-		return ""
-	}
-	v := res.Verdict
-	var b strings.Builder
-	fmt.Fprintf(&b, "%s|%s|", v.AsOf.UTC().Format(time.RFC3339Nano), v.Status)
-	if v.Risk != nil {
-		fmt.Fprintf(&b, "%.6f|", v.Risk.SDAnnualBase)
-	}
-	fmt.Fprintf(&b, "%.6f|", v.Capital.BudgetAnnualSD)
-	if res.PolicyFingerprint != nil {
-		b.WriteString(res.PolicyFingerprint.Key)
-	}
-	for _, l := range v.Legs {
-		fmt.Fprintf(&b, "|%s=%g", l.ID, l.Quantity)
-	}
-	sum := sha256.Sum256([]byte(b.String()))
-	return hex.EncodeToString(sum[:6])
-}
-
 // mandateInactiveResult is the payload while the constitution carries no
 // [mandate] table: nothing is measured and the gate is inactive.
 func mandateInactiveResult(now time.Time, mgr riskPolicySnapshot) *rpc.MandateRiskResult {
@@ -345,9 +315,9 @@ func (s *Server) evaluateMandate(ctx context.Context, refreshAccount bool) *rpc.
 	if pos != nil {
 		evidence.PositionsAsOf = pos.AsOf
 		var reasons []string
-		in.Legs, in.NotModelled, in.FXNow, reasons = mandateLegsFromPositions(pos, base, now)
+		in.Legs, in.NotModelled, in.FXNow, reasons = mandatebook.Legs(pos, base, now)
 		rulebook := s.rulebookPolicy()
-		mandateMarkProtection(in.Legs, rulebook)
+		mandatebook.MarkProtection(in.Legs, rulebook)
 		// The same list for the legs an order adds later (mandateOrderLeg),
 		// which carry no mark: a previewed hedge put stays out of the up-gap.
 		in.ProtectionUnderlyings = rulebook.HedgeSymbols
@@ -363,7 +333,7 @@ func (s *Server) evaluateMandate(ctx context.Context, refreshAccount bool) *rpc.
 		// The share lines' stops, for the loss measure (mandate_loss.go).
 		stops, stopsWhy := s.mandateArmedStops(ctx, pos, scope)
 		var stopNote string
-		in.Legs, stopNote = mandateApplyStops(in.Legs, pos, base, stops, stopsWhy)
+		in.Legs, stopNote = mandatebook.ApplyStops(in.Legs, pos, base, stops, stopsWhy)
 		if stopNote != "" {
 			in.NotModelled = append(in.NotModelled, stopNote)
 		}
@@ -377,8 +347,8 @@ func (s *Server) evaluateMandate(ctx context.Context, refreshAccount bool) *rpc.
 			row := rpc.MandateSeriesEvidence{Key: need.Key, Missing: series == nil}
 			if series != nil {
 				row.Closes, row.LastClose, row.FetchedAt, row.Source = len(series.Closes), series.Dates[len(series.Dates)-1], series.FetchedAt, series.Source
-				row.Stale = mandateSeriesStale(series, now)
-				conv := mandateSeriesInput(series, now)
+				row.Stale = mandatebook.SeriesStale(series, now)
+				conv := mandatebook.SeriesInput(series, now)
 				if ccy, ok := strings.CutPrefix(need.Key, "fx:"); ok {
 					in.FX[ccy] = conv
 				} else {
@@ -397,7 +367,7 @@ func (s *Server) evaluateMandate(ctx context.Context, refreshAccount bool) *rpc.
 	s.withStrategyRiskSeries(ctx, resolved, &in, evidence, now)
 	placement := s.mandateStrategyPlacement(ctx, c, resolved, in.Legs)
 	in.Legs = placement.Legs
-	in.Allocations = mandateAllocationPlanPlaced(c, resolved, placement.Placed, in.Legs)
+	in.Allocations = mandatebook.AllocationPlan(c, resolved, placement.Placed, in.Legs)
 	if !s.mandateBookBindingCurrent(binding) {
 		in.Reasons = append(in.Reasons, "the broker account, session or positions changed during the mandate measurement")
 	}
@@ -413,7 +383,7 @@ func (s *Server) evaluateMandate(ctx context.Context, refreshAccount bool) *rpc.
 	fp := c.FingerprintKey()
 	res := &rpc.MandateRiskResult{AsOf: now, Active: true, Verdict: &verdict, Evidence: evidence,
 		PolicyFingerprint: &rpc.Fingerprint{Version: rpc.RiskConstitutionFingerprintVersion, Key: fp},
-		Policy:            mandatePolicyView(c.Mandate)}
+		Policy:            mandatebook.PolicyView(c.Mandate)}
 	if pos != nil && currentPortfolioAuthority(pos.Authority) {
 		res.Exposure = s.mandateExposure(pos, &verdict, base, now)
 	}
@@ -428,7 +398,7 @@ func (s *Server) evaluateMandate(ctx context.Context, refreshAccount bool) *rpc.
 		res.Exposure = nil
 	}
 	res.Gate = s.mandateGateView(res, now)
-	res.Register = mandateRegisterView(resolved)
+	res.Register = mandatebook.RegisterView(resolved)
 	res.StatusSince = s.mandateStatusSince(ctx, verdict.Status, now)
 	if !s.keepMandateVerdict(binding, res, &in, now, fp, !refreshAccount) {
 		if verdict.Status != mandate.StatusUnknown {
@@ -439,136 +409,6 @@ func (s *Server) evaluateMandate(ctx context.Context, refreshAccount bool) *rpc.
 		res.Gate = s.mandateGateView(res, now)
 	}
 	return res
-}
-
-func mandatePolicyView(m *risk.ConstitutionMandate) *rpc.MandatePolicyView {
-	if m == nil {
-		return nil
-	}
-	v := &rpc.MandatePolicyView{MaxLossPct: riskcapital.ValueOrZero(m.MaxLossPct), VolTargetPct: riskcapital.ValueOrZero(m.VolTargetPct), TaxReserveBase: riskcapital.ValueOrZero(m.TaxReserveBase),
-		StartedAt: m.StartedAt, GapShockPct: riskcapital.ValueOrZero(m.GapShockPct), IndexGapShockPct: m.IndexGapShockPct, GapRoomPct: riskcapital.ValueOrZero(m.GapRoomPct), Unapproved: m.UnapprovedKeys()}
-	if m.Sleeves != nil {
-		v.Sleeves = &rpc.MandateSleevesView{OwnerVolPct: m.Sleeves.OwnerVolPct, CoreVolPct: m.Sleeves.CoreVolPct, OverlayVolPct: m.Sleeves.OverlayVolPct, OwnerStopPct: m.Sleeves.OwnerStopPct}
-	}
-	return v
-}
-
-// mandateLegsFromPositions maps one positions read to the evaluator's legs.
-// Bills, bonds and conversions are listed as not modelled; a stale row, a
-// row without a price, spot or FX rate, and any other security type are
-// reasons for an unknown verdict, named per line.
-func mandateLegsFromPositions(pos *rpc.PositionsResult, base string, now time.Time) (legs []mandate.Leg, notModelled []string, fxNow map[string]float64, reasons []string) {
-	fxNow = map[string]float64{}
-	noteFX := func(row rpc.PositionView) {
-		ccy := normCcy(row.Currency)
-		if ccy == "" || ccy == base {
-			return
-		}
-		if rate, ok := bookdelta.BaseRate(row, base); ok {
-			fxNow[ccy] = rate
-		}
-	}
-	legID := mandateLegID
-	for _, row := range pos.Stocks {
-		secType := strings.ToUpper(strings.TrimSpace(row.SecType))
-		switch {
-		case secType == "BILL" || secType == "BOND":
-			notModelled = append(notModelled, fmt.Sprintf("%s (%s, no equity risk modelled)", row.Symbol, strings.ToLower(secType)))
-			continue
-		case secType == "CASH":
-			notModelled = append(notModelled, fmt.Sprintf("%s (currency conversion)", row.Symbol))
-			continue
-		case holdings.HasWarning(row.WarningDetails, bookdelta.ZeroValueStockCode):
-			notModelled = append(notModelled, fmt.Sprintf("%s (zero-value row, likely inactive)", row.Symbol))
-			continue
-		}
-		if bookdelta.IsIndexFuture(row) {
-			// A held Micro S&P future is the hedge's own line: a linear leg at its
-			// multiplier under the MES FUT key, moved by the index.
-			if row.Stale {
-				reasons = append(reasons, fmt.Sprintf("%s has a stale quote (%s)", bookdelta.FutureSymbol(row), nonEmptyString(row.StaleReason, "no reason given")))
-			}
-			noteFX(row)
-			legs = append(legs, mandate.Leg{ID: legID(row), Symbol: bookdelta.FutureSymbol(row), Underlying: mandate.MicroSP500Future, Kind: mandate.KindStock,
-				Quantity: row.Quantity, Multiplier: float64(row.Multiplier), Currency: normCcy(row.Currency), Spot: row.Mark})
-			continue
-		}
-		if !positionQuotesAsStock(row) {
-			reasons = append(reasons, fmt.Sprintf("%s carries security type %s, which the mandate does not model", row.Symbol, secType))
-			continue
-		}
-		if row.Stale {
-			reasons = append(reasons, fmt.Sprintf("%s has a stale quote (%s)", row.Symbol, nonEmptyString(row.StaleReason, "no reason given")))
-		}
-		noteFX(row)
-		legs = append(legs, mandate.Leg{ID: legID(row), Symbol: normSym(row.Symbol), Underlying: normSym(row.Symbol), Kind: mandate.KindStock,
-			Quantity: row.Quantity, Multiplier: 1, Currency: normCcy(row.Currency), Spot: row.Mark})
-	}
-	for _, row := range pos.Options {
-		if row.Stale {
-			reasons = append(reasons, fmt.Sprintf("%s %s %g %s has a stale quote (%s)", row.Symbol, row.Expiry, row.Strike, row.Right, nonEmptyString(row.StaleReason, "no reason given")))
-		}
-		noteFX(row)
-		spot := 0.0
-		if row.Underlying != nil && *row.Underlying > 0 {
-			spot = *row.Underlying
-		} else if row.PrevClose != nil && *row.PrevClose > 0 {
-			spot = *row.PrevClose
-		}
-		leg := mandate.Leg{ID: legID(row), Symbol: fmt.Sprintf("%s %s %g %s", normSym(row.Symbol), row.Expiry, row.Strike, strings.ToUpper(row.Right)),
-			Underlying: normSym(row.Symbol), Kind: mandate.KindOption, Quantity: row.Quantity, Multiplier: float64(bookdelta.OptionMultiplier(row)),
-			Currency: normCcy(row.Currency), Spot: spot, Right: strings.ToUpper(strings.TrimSpace(row.Right)), Strike: row.Strike,
-			TimeToExpiryYears: mandateYearsToExpiry(row.Expiry, now), IV: row.IV}
-		mandateOptionLoss(&leg, row, base)
-		mandateFallbackIV(&leg, row)
-		legs = append(legs, leg)
-	}
-	// A bought option a sold one caps counts at what the pair can lose.
-	mandateNetSpreadLosses(legs, pos.Options, base)
-	return legs, notModelled, fxNow, reasons
-}
-
-// mandateFallbackIV prices an option the position row carries no volatility
-// for at the volatility its own mark implies, tagged as such with the mark's
-// time. Before a session's first
-// model tick, after a daemon restart or in another market's hours the row has
-// none, and one such leg used to leave the whole book unknown. The evaluator
-// counts the tag only under the owner's [mandate.iv_fallback]; a mark it
-// cannot invert (none, or at or below intrinsic) leaves the leg as it was.
-func mandateFallbackIV(leg *mandate.Leg, row rpc.PositionView) {
-	if leg.IV != nil || leg.Spot <= 0 || leg.Strike <= 0 || leg.TimeToExpiryYears <= 0 || (leg.Right != "C" && leg.Right != "P") {
-		return
-	}
-	iv, ok := mandate.ImpliedVolatility(leg.Right == "C", row.Mark, leg.Spot, leg.Strike, leg.TimeToExpiryYears)
-	if !ok {
-		return
-	}
-	leg.IV, leg.IVSource = &iv, mandate.IVSourceMark
-	leg.IVAsOf = row.PriceAt
-	if leg.IVAsOf.IsZero() {
-		leg.IVAsOf = row.QuotePriceAt
-	}
-}
-
-// mandateLegID identifies a position row as the evaluator's leg: the exact
-// contract id, or the identity fields when the row carries none.
-func mandateLegID(row rpc.PositionView) string {
-	if row.ConID > 0 {
-		return fmt.Sprintf("con:%d", row.ConID)
-	}
-	return "sym:" + normSym(row.Symbol) + ":" + normCcy(row.Currency) + ":" + row.Expiry + ":" + row.Right + ":" + fmt.Sprint(row.Strike)
-}
-
-// mandateYearsToExpiry measures to the close of the expiry day in New York;
-// an unreadable expiry reads zero, so the leg prices at intrinsic.
-func mandateYearsToExpiry(expiryYMD string, now time.Time) float64 {
-	ny := marketcal.NewYork()
-	day, err := time.ParseInLocation("20060102", strings.TrimSpace(expiryYMD), ny)
-	if err != nil {
-		return 0
-	}
-	close := time.Date(day.Year(), day.Month(), day.Day(), 16, 0, 0, 0, ny)
-	return math.Max(0, close.Sub(now).Hours()/24/365)
 }
 
 // mandateGateView says how the gate reads a result right now.
@@ -610,14 +450,14 @@ func mandateVolatilityGateView(v *mandate.Verdict, ccy string) *rpc.MandateGateV
 		// Over budget, your sleeve keeps adding while it is inside its own
 		// allocation.
 		if why := mandateOverBudgetHolds(v, mandate.SleeveOwner, ccy); why != "" {
-			return &rpc.MandateGateView{RefusesAdditions: true, Reason: mandateStatusSentence(v, ccy) + "; " + why}
+			return &rpc.MandateGateView{RefusesAdditions: true, Reason: mandatebook.StatusSentence(v, ccy) + "; " + why}
 		}
 		if why := riskcapital.MandateOwnerStopHolds(v, mandate.SleeveOwner, ccy); why != "" {
-			return &rpc.MandateGateView{RefusesAdditions: true, Reason: mandateStatusSentence(v, ccy) + "; " + why}
+			return &rpc.MandateGateView{RefusesAdditions: true, Reason: mandatebook.StatusSentence(v, ccy) + "; " + why}
 		}
-		return &rpc.MandateGateView{Reason: mandateStatusSentence(v, ccy) + ", but your sleeve is inside its allocation: an addition that keeps it there passes"}
+		return &rpc.MandateGateView{Reason: mandatebook.StatusSentence(v, ccy) + ", but your sleeve is inside its allocation: an addition that keeps it there passes"}
 	default:
-		return &rpc.MandateGateView{RefusesAdditions: true, Reason: mandateStatusSentence(v, ccy)}
+		return &rpc.MandateGateView{RefusesAdditions: true, Reason: mandatebook.StatusSentence(v, ccy)}
 	}
 	// Your sleeve's own drawdown stop holds your additions while engaged.
 	if why := riskcapital.MandateOwnerStopHolds(v, mandate.SleeveOwner, ccy); why != "" {
@@ -625,60 +465,11 @@ func mandateVolatilityGateView(v *mandate.Verdict, ccy string) *rpc.MandateGateV
 	}
 	// Within the budget, your additions still stop at your allocation.
 	if allocation, ok := v.Allocation(mandate.SleeveOwner); ok {
-		if over, alone := mandateSleeveOver(allocation); over {
-			return &rpc.MandateGateView{RefusesAdditions: true, Reason: mandateAllocationOverSentence(mandate.SleeveOwner, allocation, mandateMachineAllocations(*v), "", mandateSleeveUse(allocation, alone), alone, v.BaseCurrency)}
+		if over, alone := mandatebook.SleeveOver(allocation); over {
+			return &rpc.MandateGateView{RefusesAdditions: true, Reason: mandatebook.AllocationOverSentence(mandate.SleeveOwner, allocation, mandatebook.MachineAllocations(*v), "", mandatebook.SleeveUse(allocation, alone), alone, v.BaseCurrency)}
 		}
 	}
 	return &rpc.MandateGateView{}
-}
-
-// mandateStatusSentence states a verdict in one sentence for a refusal.
-func mandateStatusSentence(v *mandate.Verdict, ccy string) string {
-	switch v.Status {
-	case mandate.StatusUnknown:
-		why := "no reason given"
-		if len(v.Reasons) > 0 {
-			why = v.Reasons[0]
-		}
-		return "the mandate risk cannot be measured: " + why
-	case mandate.StatusOver, mandate.StatusReduce:
-		var parts []string
-		if l := v.Loss; l != nil && (l.TotalBase > l.RoomBase || v.Capital.Known && !(v.Capital.Room > 0)) {
-			parts = append(parts, mandateLossSentence(l, ccy))
-		} else if l == nil && v.Risk != nil {
-			// A verdict kept by an older daemon: the volatility was its headline.
-			parts = append(parts, fmt.Sprintf("the mandate risk %s a year is over the budget %s", riskcapital.FormatMoney(v.Risk.SDAnnualBase, ccy), riskcapital.FormatMoney(v.Capital.BudgetAnnualSD, ccy)))
-		}
-		if v.Stresses != nil && len(v.Stresses.GapBreaches) > 0 {
-			parts = append(parts, "a gap in "+strings.Join(v.Stresses.GapBreaches, ", ")+" would lose more than the gap cap "+riskcapital.FormatMoney(v.Stresses.GapCapBase, ccy))
-		}
-		if len(parts) == 0 {
-			return "the mandate reads " + v.Status
-		}
-		return strings.Join(parts, "; ")
-	}
-	return "the loss measure is within the mandate's maximum loss"
-}
-
-// mandateLossSentence states the loss measure against the loss room: "the
-// loss measure 140,000 EUR (options at today's value 120,000 EUR, stop loss
-// 20,000 EUR; protection 9,000 EUR is not counted) is over the mandate's
-// loss room 69,000 EUR (203%)".
-func mandateLossSentence(l *mandate.LossMeasure, ccy string) string {
-	parts := fmt.Sprintf("options at today's value %s, stop loss %s", riskcapital.FormatMoney(l.PremiumBase, ccy), riskcapital.FormatMoney(l.StopLossBase, ccy))
-	if l.ProtectionExcessBase > 0 {
-		parts += fmt.Sprintf(", of which %s is index puts past the hedge band", riskcapital.FormatMoney(l.ProtectionExcessBase, ccy))
-	}
-	if l.ProtectionBase > 0 {
-		parts += fmt.Sprintf("; protection %s is not counted", riskcapital.FormatMoney(l.ProtectionBase, ccy))
-	}
-	sentence := fmt.Sprintf("the loss measure %s (%s) is over the mandate's loss room %s", riskcapital.FormatMoney(l.TotalBase, ccy), parts, riskcapital.FormatMoney(l.RoomBase, ccy))
-	if l.RoomBase > 0 && !math.IsInf(l.RatioToRoom, 0) {
-		sentence += fmt.Sprintf(" (%.0f%%)", l.RatioToRoom*100)
-	} else if !(l.RoomBase > 0) {
-		sentence += " (the loss has reached the mandate's maximum, so no loss room is left)"
-	}
-	return sentence
 }
 
 // riskAddingOrder is the one classification the drawdown brake and the
@@ -764,7 +555,7 @@ func (s *Server) indexHedgeReduces(draft rpc.OrderDraft) bool {
 	if !ok {
 		return false
 	}
-	before, after := mandate.Evaluate(*input), mandate.Evaluate(mandateInputWithLegs(*input, []mandate.Leg{leg}))
+	before, after := mandate.Evaluate(*input), mandate.Evaluate(mandatebook.WithLegs(*input, []mandate.Leg{leg}))
 	if before.Stresses == nil || after.Stresses == nil {
 		return false
 	}
@@ -918,7 +709,7 @@ func (s *Server) mandateVolatilityGate(draft rpc.OrderDraft, position rpc.OrderP
 	book, missing := s.mandateOrderBook(draft, input, now)
 	if len(missing) > 0 {
 		var why []string
-		var needs []mandateHistoryNeed
+		var needs []mandatebook.SeriesNeed
 		for _, m := range missing {
 			why = append(why, m.reason)
 			if m.need.Key != "" {
@@ -926,7 +717,7 @@ func (s *Server) mandateVolatilityGate(draft rpc.OrderDraft, position rpc.OrderP
 			}
 		}
 		if len(needs) > 0 {
-			s.requestMandateHistory(needs...)
+			s.engines.mandateHistory.Request(s.nowUTC(), needs...)
 		}
 		return &rpc.TradingBlocker{Code: mandateBudgetCode, Message: "Mandate budget: this order cannot be measured: " + strings.Join(why, "; ") + "." + open,
 			Action: "Retry once the history has arrived (the background lane reads it within minutes); `canary mandate` has the measurement."}
@@ -959,7 +750,7 @@ func (s *Server) mandateVolatilityGate(draft rpc.OrderDraft, position rpc.OrderP
 	for _, leg := range legs {
 		book.Allocations = book.Allocations.WithPlaced(leg.ID, sleeve)
 	}
-	with := mandate.Evaluate(mandateInputWithLegs(book, legs))
+	with := mandate.Evaluate(mandatebook.WithLegs(book, legs))
 	if with.Status == mandate.StatusUnknown || with.Risk == nil {
 		why := "no reason given"
 		if len(with.Reasons) > 0 {
@@ -972,7 +763,7 @@ func (s *Server) mandateVolatilityGate(draft rpc.OrderDraft, position rpc.OrderP
 	// book is over it already and the order's sleeve adds inside its own
 	// allocation (checked below). The volatility with the order is measured
 	// for the allocation check, never judged against the volatility budget.
-	if l := with.Loss; !overBudget && l != nil && l.TotalBase > l.RoomBase+mandateReductionEpsilon {
+	if l := with.Loss; !overBudget && l != nil && l.TotalBase > l.RoomBase+mandatebook.Epsilon {
 		now := 0.0
 		if result.Verdict.Loss != nil {
 			now = result.Verdict.Loss.TotalBase
@@ -985,7 +776,7 @@ func (s *Server) mandateVolatilityGate(draft rpc.OrderDraft, position rpc.OrderP
 	// would create a gap-cap breach, or deepen one, is refused, or the
 	// forced reduction would sell it back on the next readings
 	// (core-sleeve.md, review B1).
-	if u, ok := mandateGapBreachAdded(result.Verdict, with); ok {
+	if u, ok := mandatebook.GapBreachAdded(result.Verdict, with); ok {
 		return &rpc.TradingBlocker{Code: mandateBudgetCode,
 			Message: fmt.Sprintf("Mandate budget: with this order a %s gap in %s would lose %s, over the gap cap %s.", mandateGapPct(u.GapShockPct), u.Underlying, riskcapital.FormatMoney(u.GapLossBase, ccy), riskcapital.FormatMoney(u.GapCapBase, ccy)) + open,
 			Action:  "Size it smaller; `canary mandate` has each name's gap against its cap."}
@@ -1037,8 +828,8 @@ func mandateUnpricedOrderGate(draft rpc.OrderDraft, standing *mandate.Verdict, b
 			"Size it smaller; `canary mandate` has each name's gap against its cap.")
 	}
 	if allocation, ok := standing.Allocation(sleeve); ok {
-		if worst := allocation.StandaloneBase + (b.riskAnnual - standing.Risk.SDAnnualBase); worst > allocation.AllocationBase+mandateReductionEpsilon {
-			return refuse("with this order "+mandateAllocationOverSentence(sleeve, allocation, mandateMachineAllocations(*standing), "could", worst, false, ccy)+
+		if worst := allocation.StandaloneBase + (b.riskAnnual - standing.Risk.SDAnnualBase); worst > allocation.AllocationBase+mandatebook.Epsilon {
+			return refuse("with this order "+mandatebook.AllocationOverSentence(sleeve, allocation, mandatebook.MachineAllocations(*standing), "could", worst, false, ccy)+
 				": the option's limit gives no volatility, so the allocation is bounded by its own risk plus "+sym+"'s full daily moves.",
 				"Size it smaller, or buy at a limit the volatility can be solved from; `canary mandate` has each allocation.")
 		}
@@ -1150,40 +941,6 @@ func mandateLongOptionBound(draft rpc.OrderDraft, book mandate.Input, standing *
 	return b, ""
 }
 
-// mandateGapBreachAdded finds the first underlying whose gap loss breaches
-// its cap with the order and did not before it, or breaches by more than it
-// did: an addition that creates or deepens a gap-cap breach. A broad-index
-// line is judged by the index gap group it moves with: a hedge that leaves
-// the group's standing breach smaller adds none, though its own line is new.
-func mandateGapBreachAdded(before *mandate.Verdict, with mandate.Verdict) (mandate.UnderlyingReport, bool) {
-	prior := map[string]mandate.UnderlyingReport{}
-	var index *mandate.IndexGapReport
-	if before != nil {
-		for _, u := range before.Underlyings {
-			prior[u.Underlying] = u
-		}
-		if before.Stresses != nil {
-			index = before.Stresses.IndexGap
-		}
-	}
-	for _, u := range with.Underlyings {
-		if !u.GapBreach {
-			continue
-		}
-		if u.BroadIndex {
-			if index == nil || !index.Breach || u.GapLossBase > index.LossBase+1e-6 {
-				return u, true
-			}
-			continue
-		}
-		was, held := prior[u.Underlying]
-		if !held || !was.GapBreach || u.GapLossBase > was.GapLossBase+1e-6 {
-			return u, true
-		}
-	}
-	return mandate.UnderlyingReport{}, false
-}
-
 // mandateGapPct names a gap shock in a refusal: "−25%".
 func mandateGapPct(v float64) string {
 	return "−" + strconv.FormatFloat(v, 'f', -1, 64) + "%"
@@ -1202,7 +959,7 @@ func (s *Server) mandateBudgetGateError(draft rpc.OrderDraft, position rpc.Order
 // mandateMissing is one series an order needs that the store cannot give
 // fresh, and why; need is empty when nothing can be fetched for it.
 type mandateMissing struct {
-	need   mandateHistoryNeed
+	need   mandatebook.SeriesNeed
 	reason string
 }
 
@@ -1236,18 +993,18 @@ func (s *Server) mandateOrderBook(draft rpc.OrderDraft, in *mandate.Input, now t
 	if ccy == "" {
 		return book, []mandateMissing{{reason: "the order names no currency for " + sym}}
 	}
-	fresh := func(need mandateHistoryNeed) (*mandateHistorySeries, bool) {
+	fresh := func(need mandatebook.SeriesNeed) (*mandatebook.CloseSeries, bool) {
 		series := s.mandateHistoryForNeed(context.Background(), need)
-		return series, series != nil && !mandateSeriesStale(series, now) && len(series.Closes) >= mandate.Closes
+		return series, series != nil && !mandatebook.SeriesStale(series, now) && len(series.Closes) >= mandate.Closes
 	}
 	var missing []mandateMissing
-	if returns := mandate.ReturnsSeriesFor(sym, ccy, in.LineISINs[mandateConLegID(draft.Contract.ConID)]); returns != sym {
+	if returns := mandate.ReturnsSeriesFor(sym, ccy, in.LineISINs[mandatebook.ContractLegID(draft.Contract.ConID)]); returns != sym {
 		// A line moved by its proxy's returns (mandate.ReturnsProxies): the
 		// proxy is the index, which every verdict reads; its price is the
 		// held line's or the order's limit, never the proxy's close.
-		proxy := mandateIndexHistoryNeed()
+		proxy := mandatebook.IndexSeriesNeed()
 		if series, ok := fresh(proxy); ok && returns == proxy.Contract.Symbol {
-			book.Series[returns] = mandateSeriesInput(series, now)
+			book.Series[returns] = mandatebook.SeriesInput(series, now)
 		} else {
 			missing = append(missing, mandateMissing{reason: "no daily history for " + returns + ", whose returns " + sym + " is measured by"})
 		}
@@ -1271,7 +1028,7 @@ func (s *Server) mandateOrderBook(draft rpc.OrderDraft, in *mandate.Input, now t
 		if contract.ConID == 0 {
 			for _, leg := range in.Legs {
 				if leg.Underlying == sym && leg.Kind == mandate.KindStock {
-					id := mandateLegConID(leg.ID)
+					id := mandatebook.LegContract(leg.ID)
 					if id <= 0 || (contract.ConID > 0 && contract.ConID != id) {
 						return book, []mandateMissing{{reason: "daily history for " + sym + " is ambiguous across distinct contracts"}}
 					}
@@ -1283,24 +1040,24 @@ func (s *Server) mandateOrderBook(draft rpc.OrderDraft, in *mandate.Input, now t
 			if leg.Underlying != sym {
 				continue
 			}
-			if normCcy(leg.Currency) != ccy || leg.Kind == mandate.KindStock && contract.ConID > 0 && mandateLegConID(leg.ID) != contract.ConID {
+			if normCcy(leg.Currency) != ccy || leg.Kind == mandate.KindStock && contract.ConID > 0 && mandatebook.LegContract(leg.ID) != contract.ConID {
 				return book, []mandateMissing{{reason: "daily history for " + sym + " is ambiguous across distinct contracts"}}
 			}
 		}
-		if series, ok := fresh(mandateHistoryNeed{Key: "u:" + sym, Contract: contract}); ok {
-			book.Series[sym] = mandateSeriesInput(series, now)
+		if series, ok := fresh(mandatebook.SeriesNeed{Key: "u:" + sym, Contract: contract}); ok {
+			book.Series[sym] = mandatebook.SeriesInput(series, now)
 		} else if series := s.strategyLineSeries(draft.Contract.ConID, now); series != nil {
 			// A registered strategy's line the book does not hold yet is
 			// measured on the strategy's own closes, as its verdict's
 			// headroom was, so its first row is never refused unmeasured.
-			book.Series[sym] = mandateSeriesInput(series, now)
+			book.Series[sym] = mandatebook.SeriesInput(series, now)
 		} else {
-			missing = append(missing, mandateMissing{need: mandateHistoryNeed{Key: "u:" + sym, Contract: contract}, reason: "no daily history for " + sym + " yet; the desk is fetching it"})
+			missing = append(missing, mandateMissing{need: mandatebook.SeriesNeed{Key: "u:" + sym, Contract: contract}, reason: "no daily history for " + sym + " yet; the desk is fetching it"})
 		}
 	}
 	if base := normCcy(in.BaseCurrency); ccy != base {
 		if series, ok := fresh(mandateFXNeed(base, ccy)); ok {
-			book.FX[ccy] = mandateSeriesInput(series, now)
+			book.FX[ccy] = mandatebook.SeriesInput(series, now)
 		} else {
 			missing = append(missing, mandateMissing{need: mandateFXNeed(base, ccy),
 				reason: "no daily history for the " + base + "/" + ccy + " exchange rate yet; the desk is fetching it"})
@@ -1415,7 +1172,7 @@ func (o mandateOrderLine) optionLeg(draft rpc.OrderDraft, in *mandate.Input) (ma
 	if mult <= 0 {
 		mult = 100
 	}
-	t := mandateYearsToExpiry(draft.Contract.Expiry, in.Now)
+	t := mandatebook.YearsToExpiry(draft.Contract.Expiry, in.Now)
 	if o.underlyingSpot <= 0 || draft.Contract.Strike <= 0 || (right != "C" && right != "P") || draft.LimitPrice <= 0 || t <= 0 || o.qty == 0 {
 		return mandate.Leg{}, false
 	}

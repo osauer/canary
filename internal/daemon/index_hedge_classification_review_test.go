@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -36,7 +37,7 @@ func TestIndexHedgeToNeutralPassesTheDrawdownBrakeAndPastItDoesNot(t *testing.T)
 		t.Fatal("fixture hedge unpriced")
 	}
 	before := mandate.Evaluate(*in)
-	after := mandate.Evaluate(mandateInputWithLegs(*in, []mandate.Leg{leg}))
+	after := mandate.Evaluate(mandatebook.WithLegs(*in, []mandate.Leg{leg}))
 	if after.Loss.TotalBase <= before.Loss.TotalBase || after.Loss.TotalBase > after.Loss.RoomBase {
 		t.Fatal("fixture must add loss within room")
 	}

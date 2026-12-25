@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
@@ -85,9 +86,9 @@ func hedgeFallWith(t *testing.T, s *Server, sold map[int]float64) float64 {
 	book := *in
 	for conID, qty := range sold {
 		for _, l := range in.Legs {
-			if l.ID == mandateConLegID(conID) {
+			if l.ID == mandatebook.ContractLegID(conID) {
 				l.Quantity = -qty
-				book = mandateInputWithLegs(book, []mandate.Leg{l})
+				book = mandatebook.WithLegs(book, []mandate.Leg{l})
 				break
 			}
 		}

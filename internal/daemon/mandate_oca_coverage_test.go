@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -110,13 +111,13 @@ func TestMandateOCACoverageUsesWholeGroup(t *testing.T) {
 					t.Fatal(why)
 				}
 				covered := 0.0
-				for _, stop := range stops[mandateLegID(row)] {
+				for _, stop := range stops[mandatebook.LegID(row)] {
 					covered += stop.Quantity
 				}
 				if covered != tc.wantQty {
 					t.Fatalf("proven coverage=%g want=%g", covered, tc.wantQty)
 				}
-				legs, _ := mandateApplyStops([]mandate.Leg{{ID: mandateLegID(row), Symbol: "SYNA", Kind: mandate.KindStock, Quantity: qty}}, pos, "EUR", stops, "")
+				legs, _ := mandatebook.ApplyStops([]mandate.Leg{{ID: mandatebook.LegID(row), Symbol: "SYNA", Kind: mandate.KindStock, Quantity: qty}}, pos, "EUR", stops, "")
 				// A partly covered line carries its loss per covered share.
 				units := 100.0
 				if legs[0].StoppedUnits > 0 {

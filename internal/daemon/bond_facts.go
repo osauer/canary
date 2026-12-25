@@ -484,7 +484,7 @@ func bondFirstFillTime(events []rpc.OrderEvent, view rpc.OrderView) time.Time {
 			continue
 		}
 		at := ev.At
-		if exec, ok := parseIBKRExecTime(ev.ExecTime); ok {
+		if exec, ok := orderbook.ParseExecTime(ev.ExecTime); ok {
 			at = exec
 		}
 		if !at.IsZero() && (first.IsZero() || at.Before(first)) {

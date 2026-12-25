@@ -738,8 +738,8 @@ refresh-spx-members: ## Refresh internal/breadth/spx/members_data.go from Wikipe
 	go run ./internal/cmd/refresh-spx-members
 
 # SPY's GICS sector split for the portfolio look-through (#45). Not part of
-# `make release`; QQQ and IWM stay hand-maintained in portfolio_sector.go.
-refresh-fund-sectors: ## Refresh internal/daemon/fund_sectors_data.go (SPY sector weights) from State Street
+# `make release`; QQQ and IWM stay hand-maintained in holdings/sector_classification.go.
+refresh-fund-sectors: ## Refresh internal/daemon/holdings/fund_sectors_data.go (SPY sector weights) from State Street
 	go run ./internal/cmd/refresh-fund-sectors
 
 fmt: ## Apply gofmt -w to every tracked / non-gitignored .go file

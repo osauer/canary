@@ -14,6 +14,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
@@ -54,18 +55,10 @@ import (
 // lists mandate_reduction under [authority].pre_authorised.
 
 const (
-	// mandateReductionTargetFactor sizes the batch to this share of the
-	// loss room, so the next verdict reads within rather than over by a hair.
-	mandateReductionTargetFactor = 0.95
-	// mandateReductionExpirySessions is how close to expiry an in-the-money
-	// long option is judged by its exercise.
-	mandateReductionExpirySessions = 3
+
 	// mandateReductionOverReadings is how many consecutive scheduled over or
 	// reduce verdicts, gap-cap breaches included, start the batch.
 	mandateReductionOverReadings = 2
-	// mandateReductionMaxCuts bounds the sizing loop.
-	mandateReductionMaxCuts = 64
-	mandateReductionEpsilon = 1e-6
 )
 
 // mandateSizingHeldCode is the preview and submit refusal of a held row.
@@ -220,61 +213,6 @@ func (e *proposalEngine) standingMandateRows(scope stateio.BrokerScope) ([]rpc.T
 	return out, episode
 }
 
-// mandateCut is one leg of the batch: the evaluator leg, the position row
-// the order reduces, and the cut in whole units (contracts or shares).
-type mandateCut struct {
-	id   string
-	leg  mandate.Leg
-	row  rpc.PositionView
-	full int // the whole units held, the most the cut may reach
-	step int // the lot the cut moves in: 1 contract, or 1, 10 or 100 shares
-	// units is the cut; rank its place in the batch (1 = first); phase why;
-	// sleeve the allocation the leg is placed in.
-	units  int
-	rank   int
-	phase  string
-	sleeve string
-	// loss is the leg's part of the loss measure on the verdict and lossCut
-	// what the cut takes off it in its place in the batch; contribution the
-	// leg's Euler share of the variance and riskCut the volatility the cut
-	// removes; gapLoss and gapCap a gap row's figures; sessions an expiry
-	// row's sessions to expiry.
-	loss   float64
-	value  float64
-	relief float64
-	// paid is a bought option's premium at risk as the Rulebook counts the
-	// line, the higher of the price paid and its value: the cut order's
-	// measure of what the line has cost against what it is worth. Zero for
-	// shares, and for an option whose figure cannot be read, which then ranks
-	// on its loss.
-	paid         float64
-	lossCut      float64
-	contribution float64
-	gapLoss      *float64
-	gapCap       *float64
-	sessions     *int
-	riskCut      float64
-	// prevUnits and prevQty are the last generation's cut and order on this
-	// line, when its position has not moved since.
-	prevUnits int
-	prevQty   int
-}
-
-// mandateBatch is the sized batch: the loss measure before and after it,
-// the loss room (budget) and the target it sizes to, and the volatility
-// before and after it, reported beside.
-type mandateBatch struct {
-	cuts       []*mandateCut
-	lossBefore float64
-	lossAfter  float64
-	riskBefore float64
-	riskAfter  float64
-	budget     float64
-	target     float64
-	reached    bool
-	leftOut    []string
-}
-
 // mandateReductionProposals sizes the batch afresh from the kept verdict,
 // holds the standing rows while no verdict can be trusted for the book as
 // held, and withdraws them once the risk is back within budget. It returns
@@ -285,7 +223,7 @@ func (e *proposalEngine) mandateReductionProposals(policy policyfiles.Protection
 		return nil, nil
 	}
 	r := &mandateReductionPass{engine: e, policy: policy, status: status, in: in, acct: acct, pos: pos, sources: sources, marketEvents: marketEvents, now: now,
-		st: &rpc.TradeProposalMandateStatus{BaseCurrency: protectionCoverageBaseCurrency(pos), Episode: in.Episode}, standing: mandateStandingRows(in.Previous)}
+		st: &rpc.TradeProposalMandateStatus{BaseCurrency: protectionCoverageBaseCurrency(pos), Episode: in.Episode}, standing: mandatebook.StandingRows(in.Previous)}
 	st := r.st
 	if in.LocksUnknown != "" {
 		return r.hold(rpc.MandateReductionUnknown, in.LocksUnknown)
@@ -305,7 +243,7 @@ func (e *proposalEngine) mandateReductionProposals(policy policyfiles.Protection
 	}
 	// A verdict sizes only the book it measured: after a fill or a hand trade
 	// it would cut what is already gone.
-	if drift := mandateBookDrift(*in.Input, pos, now); drift != "" {
+	if drift := mandatebook.Drift(*in.Input, pos, now); drift != "" {
 		return r.hold(rpc.MandateReductionBookChanged, fmt.Sprintf("the positions changed since the verdict of %s (%s); the batch waits for a verdict on the book as it is", mandateClock(v.AsOf), drift))
 	}
 	if in.Episode == "" && in.OverStreak < mandateReductionOverReadings {
@@ -317,11 +255,11 @@ func (e *proposalEngine) mandateReductionProposals(policy policyfiles.Protection
 		st.Episode = "mandate-" + v.AsOf.UTC().Format("20060102T150405Z") + "-" + st.VerdictFingerprint
 	}
 	r.size()
-	if len(r.batch.cuts) == 0 && len(r.closes) == 0 {
+	if len(r.batch.Cuts) == 0 && len(r.closes) == 0 {
 		r.nothingReducible()
 		return nil, st
 	}
-	st.ProjectedLossBase, st.ProjectedRiskAnnualBase = new(r.batch.lossAfter), new(r.batch.riskAfter)
+	st.ProjectedLossBase, st.ProjectedRiskAnnualBase = new(r.batch.LossAfter), new(r.batch.RiskAfter)
 	out, partialOrders := r.cutRows()
 	out = append(out, r.hedgeCloseRows()...)
 	st.Rows = len(out)
@@ -355,7 +293,7 @@ type mandateReductionPass struct {
 	// back; covered the positions only a hand can reduce; futureLoss and
 	// excessLoss the parts of the measure no call sale takes off: the short
 	// index hedge's loss in a rise, and index puts past the hedge band.
-	batch      mandateBatch
+	batch      mandatebook.Batch
 	closes     []mandateHedgeClose
 	covered    []string
 	futureLoss float64
@@ -374,7 +312,7 @@ func (r *mandateReductionPass) readVerdict(res *rpc.MandateRiskResult) {
 	v, st := res.Verdict, r.st
 	r.v = v
 	r.ccy = nonEmptyString(v.BaseCurrency, st.BaseCurrency)
-	st.VerdictStatus, st.VerdictAt, st.VerdictFingerprint, st.ConsecutiveOver = v.Status, v.AsOf, mandateVerdictFingerprint(res), r.in.OverStreak
+	st.VerdictStatus, st.VerdictAt, st.VerdictFingerprint, st.ConsecutiveOver = v.Status, v.AsOf, mandatebook.Fingerprint(res), r.in.OverStreak
 	// The owner sleeve's drawdown stop acts through this same batch: engaged
 	// with risk to cut, it is a breach reading whatever the book reads
 	// (mandate_sleeve_stop.go).
@@ -386,7 +324,7 @@ func (r *mandateReductionPass) readVerdict(res *rpc.MandateRiskResult) {
 		st.RiskAnnualBase = v.Risk.SDAnnualBase
 	}
 	if v.Loss != nil {
-		st.LossBase, st.LossRoomBase, st.LossTargetBase = v.Loss.TotalBase, v.Loss.RoomBase, mandateReductionTargetFactor*v.Loss.RoomBase
+		st.LossBase, st.LossRoomBase, st.LossTargetBase = v.Loss.TotalBase, v.Loss.RoomBase, mandatebook.ReductionTargetFactor*v.Loss.RoomBase
 	}
 }
 
@@ -440,9 +378,9 @@ func (r *mandateReductionPass) size() {
 	// call sale takes that off, and selling a call to offset it would only leave
 	// the hedge further past neutral. It stays out of the gap steps for the same
 	// reason: selling a call raises a neutral book's volatility.
-	sizing := mandateBookWithoutShortHedges(*r.in.Input)
+	sizing := mandatebook.WithoutShortHedges(*r.in.Input)
 	alone := mandate.Evaluate(sizing)
-	hedgeLoss := max(0, mandateLoss(*v)-mandateLoss(alone))
+	hedgeLoss := max(0, mandatebook.LossOf(*v)-mandatebook.LossOf(alone))
 	// The sizing book also leaves out the protection the book has outgrown
 	// (Leg.ProtectionExcess): that part is the trim's to sell, not a short
 	// hedge to buy back, and the reason names each for what it is.
@@ -453,15 +391,15 @@ func (r *mandateReductionPass) size() {
 	if hedgeLoss > 0 && !r.stopOver && alone.Status == mandate.StatusWithin {
 		candidates = nil
 	}
-	batch := mandateSizeBatch(sizing, candidates, r.standing, r.now)
+	batch := mandatebook.SizeBatch(sizing, candidates, r.standing, r.now)
 	if hedgeLoss > 0 {
-		batch.lossBefore, batch.lossAfter = batch.lossBefore+hedgeLoss, batch.lossAfter+hedgeLoss
-		batch.reached = batch.reached && batch.lossAfter <= batch.target+mandateReductionEpsilon
+		batch.LossBefore, batch.LossAfter = batch.LossBefore+hedgeLoss, batch.LossAfter+hedgeLoss
+		batch.Reached = batch.Reached && batch.LossAfter <= batch.Target+mandatebook.Epsilon
 	}
-	batch.leftOut = append(leftOut, batch.leftOut...)
-	st.LeftOut = batch.leftOut
-	st.LossRoomBase, st.LossTargetBase, st.LossBase, st.RiskAnnualBase = batch.budget, batch.target, batch.lossBefore, batch.riskBefore
-	st.TargetReached = batch.reached
+	batch.LeftOut = append(leftOut, batch.LeftOut...)
+	st.LeftOut = batch.LeftOut
+	st.LossRoomBase, st.LossTargetBase, st.LossBase, st.RiskAnnualBase = batch.Budget, batch.Target, batch.LossBefore, batch.RiskBefore
+	st.TargetReached = batch.Reached
 	closes, hedgesLeft := r.engine.mandateHedgeCloses(r.in, r.pos)
 	st.LeftOut = append(st.LeftOut, hedgesLeft...)
 	r.batch, r.closes = batch, closes
@@ -472,15 +410,15 @@ func (r *mandateReductionPass) size() {
 func (r *mandateReductionPass) nothingReducible() {
 	st, batch, ccy := r.st, r.batch, r.ccy
 	st.State = rpc.MandateReductionNothingReducible
-	st.Reason = fmt.Sprintf("%s, but no held leg can be reduced", mandateBreachSentence(r.v, batch.budget, ccy))
+	st.Reason = fmt.Sprintf("%s, but no held leg can be reduced", mandateBreachSentence(r.v, batch.Budget, ccy))
 	if r.futureLoss > 0 {
 		st.Reason += fmt.Sprintf("; %s of the measure is the index hedge's loss in a rise, which goes when it is bought back", riskcapital.FormatMoney(r.futureLoss, ccy))
 	}
 	if r.excessLoss > 0 {
 		st.Reason += fmt.Sprintf("; %s of the measure is index puts past the hedge band, which the hedge trim offers to sell for your confirmation", riskcapital.FormatMoney(r.excessLoss, ccy))
 	}
-	if len(batch.leftOut) > 0 {
-		st.Reason += ": " + strings.Join(batch.leftOut, "; ")
+	if len(batch.LeftOut) > 0 {
+		st.Reason += ": " + strings.Join(batch.LeftOut, "; ")
 	}
 	if len(r.covered) > 0 {
 		st.Reason += "; a covered position needs your hand: " + strings.Join(r.covered, "; ")
@@ -493,35 +431,35 @@ func (r *mandateReductionPass) cutRows() ([]rpc.TradeProposal, int) {
 	st, in := r.st, r.in
 	var out []rpc.TradeProposal
 	partialOrders := 0
-	for _, c := range r.batch.cuts {
+	for _, c := range r.batch.Cuts {
 		qty, waits := mandateCycleQuantity(c, in, st.BaseCurrency)
-		st.Plan = append(st.Plan, rpc.TradeProposalMandatePlanOrder{Rank: c.rank, Contract: budgetDisplayContract(c.row), Action: mandateAction(c.row),
-			Units: c.units, Quantity: qty, Waits: waits, Phase: c.phase, LossBase: c.loss, LossCutBase: c.lossCut, ContributionPct: c.contribution, RiskCutAnnualBase: c.riskCut, Sleeve: c.sleeve})
+		st.Plan = append(st.Plan, rpc.TradeProposalMandatePlanOrder{Rank: c.Rank, Contract: budgetDisplayContract(c.Row), Action: mandateAction(c.Row),
+			Units: c.Units, Quantity: qty, Waits: waits, Phase: c.Phase, LossBase: c.Loss, LossCutBase: c.LossCut, ContributionPct: c.Contribution, RiskCutAnnualBase: c.RiskCut, Sleeve: c.Sleeve})
 		if qty <= 0 {
 			continue
 		}
 		// 23/5 mixed-mark policy:
 		// outside the US options session, option rows are unmarked and cannot
 		// serve as a fresh quote for automated reduction sizing.
-		optionClosed := optionOnUSOptionsCalendar(c.row) && !marketcal.USOptionsOpen(r.now)
-		staleOption := (c.row.Stale || optionClosed) && strings.EqualFold(positionWireSecType(c.row.SecType), "OPT")
+		optionClosed := optionOnUSOptionsCalendar(c.Row) && !marketcal.USOptionsOpen(r.now)
+		staleOption := (c.Row.Stale || optionClosed) && strings.EqualFold(positionWireSecType(c.Row.SecType), "OPT")
 		if !staleOption {
 			// A row blocked here is not sent, so the later rows are judged
 			// against the book without it.
-			in.Exits.record(c.row, mandateAction(c.row), qty)
+			in.Exits.record(c.Row, mandateAction(c.Row), qty)
 		}
-		if qty < c.units {
+		if qty < c.Units {
 			partialOrders++
 		}
 		p := r.engine.mandateReductionRow(r.policy, r.status, r.sources, r.now, in, st, r.batch, c, qty, waits, r.ccy)
 		if staleOption {
 			msg := "the position mark is stale, so the order cannot be priced from it"
-			if !c.row.Stale && optionClosed {
+			if !c.Row.Stale && optionClosed {
 				msg = "the US options session is closed, so the option mark is not a fresh quote for order sizing"
 			}
 			budgetBlock(&p, rpc.TradingBlocker{Code: "fresh_option_quote_required", Message: msg, Action: "Refresh during the options session (09:30-16:15 ET) so the mark is current before acting."})
 		}
-		enrichProposalPositionContext(&p, c.row, r.acct)
+		enrichProposalPositionContext(&p, c.Row, r.acct)
 		applyMarketEventFlagsToProposal(&p, r.marketEvents)
 		out = append(out, p)
 	}
@@ -549,7 +487,7 @@ func (r *mandateReductionPass) hedgeCloseRows() []rpc.TradeProposal {
 func (r *mandateReductionPass) reducing(orders, partialOrders int) {
 	st, v, batch, ccy := r.st, r.v, r.batch, r.ccy
 	st.State = rpc.MandateReductionReducing
-	st.Reason = fmt.Sprintf("%s; the full plan of %d %s is sized to take the loss measure to %s if all planned units fill", mandateBreachSentence(v, batch.budget, ccy), len(batch.cuts), briefview.PluralNoun(len(batch.cuts), "cut"), riskcapital.FormatMoney(batch.lossAfter, ccy))
+	st.Reason = fmt.Sprintf("%s; the full plan of %d %s is sized to take the loss measure to %s if all planned units fill", mandateBreachSentence(v, batch.Budget, ccy), len(batch.Cuts), briefview.PluralNoun(len(batch.Cuts), "cut"), riskcapital.FormatMoney(batch.LossAfter, ccy))
 	if len(r.closes) > 0 {
 		st.Reason += fmt.Sprintf("; the index hedge is more than the book needs, so %d of its contracts are bought back", mandateHedgeCloseUnits(r.closes))
 	}
@@ -560,13 +498,13 @@ func (r *mandateReductionPass) reducing(orders, partialOrders int) {
 		st.Reason += fmt.Sprintf("; %s of the measure is index puts past the hedge band, which the hedge trim offers to sell for your confirmation", riskcapital.FormatMoney(r.excessLoss, ccy))
 	}
 	switch {
-	case len(batch.cuts) == 0:
-	case batch.reached && v.Status == mandate.StatusWithin && r.stopOver:
+	case len(batch.Cuts) == 0:
+	case batch.Reached && v.Status == mandate.StatusWithin && r.stopOver:
 		st.Reason += fmt.Sprintf(", the sleeve's risk to its stop target %s", riskcapital.FormatMoney(v.OwnerStop.TargetUseBase, ccy))
-	case batch.reached:
-		st.Reason += fmt.Sprintf(", inside the %s target", riskcapital.FormatMoney(batch.target, ccy))
+	case batch.Reached:
+		st.Reason += fmt.Sprintf(", inside the %s target", riskcapital.FormatMoney(batch.Target, ccy))
 	default:
-		st.Reason += fmt.Sprintf("; even the full plan does not reach the %s target, with no further eligible cut on this verdict", riskcapital.FormatMoney(batch.target, ccy))
+		st.Reason += fmt.Sprintf("; even the full plan does not reach the %s target, with no further eligible cut on this verdict", riskcapital.FormatMoney(batch.Target, ccy))
 		if len(r.covered) > 0 {
 			st.Reason += "; a covered position needs your hand: " + strings.Join(r.covered, "; ")
 		}
@@ -574,19 +512,6 @@ func (r *mandateReductionPass) reducing(orders, partialOrders int) {
 	if partialOrders > 0 {
 		st.Reason += fmt.Sprintf("; this cycle offers %d %s, including %d partial %s; after fills, a fresh verdict measures the remaining cuts", orders, briefview.PluralNoun(orders, "order"), partialOrders, briefview.PluralNoun(partialOrders, "installment"))
 	}
-}
-
-// mandateBookWithoutShortHedges is the book the cuts are sized on: its held
-// short index futures taken out, and no protection counted as outgrown. Both
-// are in the verdict's measure and neither is the reduction's to sell, so
-// sizing on them would sell calls to offset a hedge, which leaves the hedge
-// larger still against what remains.
-func mandateBookWithoutShortHedges(book mandate.Input) mandate.Input {
-	book.Legs = slices.DeleteFunc(slices.Clone(book.Legs), func(l mandate.Leg) bool { return mandate.IsIndexFuture(l) && l.Quantity < 0 })
-	for i := range book.Legs {
-		book.Legs[i].ProtectionExcess = 0
-	}
-	return book
 }
 
 // mandateHedgeClose is one held index hedge's buy-back.
@@ -626,7 +551,7 @@ func (e *proposalEngine) mandateHedgeCloses(in mandateReductionInput, pos *rpc.P
 	var leftOut []string
 	book := *in.Input
 	for _, row := range rows {
-		id := mandateLegID(row)
+		id := mandatebook.LegID(row)
 		i := slices.IndexFunc(book.Legs, func(l mandate.Leg) bool { return l.ID == id && mandate.IsIndexFuture(l) })
 		if i < 0 {
 			continue
@@ -636,7 +561,7 @@ func (e *proposalEngine) mandateHedgeCloses(in mandateReductionInput, pos *rpc.P
 		if full <= 0 {
 			continue
 		}
-		qty, fall := mandateHedgeExcess(book, leg, full)
+		qty, fall := mandatebook.HedgeExcess(book, leg, full)
 		if qty <= 0 {
 			continue
 		}
@@ -665,46 +590,15 @@ func (e *proposalEngine) mandateHedgeCloses(in mandateReductionInput, pos *rpc.P
 		}
 		out = append(out, mandateHedgeClose{row: row, qty: qty, full: int(math.Ceil(math.Abs(row.Quantity))), fall: fall, lossCut: float64(qty) * mandate.IndexFutureLossPerUnit(leg, fx)})
 		leg.Quantity = float64(qty)
-		book = mandateInputWithLegs(book, []mandate.Leg{leg})
+		book = mandatebook.WithLegs(book, []mandate.Leg{leg})
 	}
 	return out, leftOut
-}
-
-// mandateHedgeExcess is how many of the held contracts are past neutral, and
-// the book's loss in the fall as held: a contract goes while the book without
-// it is still even or ahead in the fall, so the hedge rests less than one
-// contract past neutral and a small move does not trade it, or while the
-// hedge makes the rise lose more than the book would without any of it. Both
-// are the sale's own rule read from the other side, so a sale to neutral is
-// never bought back by the next pass. An unmeasured book buys nothing.
-func mandateHedgeExcess(book mandate.Input, leg mandate.Leg, held int) (int, float64) {
-	eval := func(bought int) *mandate.Stresses {
-		leg.Quantity = float64(bought)
-		return mandate.Evaluate(mandateInputWithLegs(book, []mandate.Leg{leg})).Stresses
-	}
-	now, none := eval(0), eval(held)
-	if now == nil || none == nil {
-		return 0, 0
-	}
-	riseRoom := max(0, none.IndexRiseLossBase)
-	excess, at := 0, now
-	for excess < held {
-		next := eval(excess + 1)
-		if next == nil {
-			return 0, 0
-		}
-		if next.IndexLossBase > mandateReductionEpsilon && at.IndexRiseLossBase <= riseRoom+mandateReductionEpsilon {
-			break
-		}
-		excess, at = excess+1, next
-	}
-	return excess, now.IndexLossBase
 }
 
 // mandateHedgeCloseRow is the buy-back as a row of the batch: same bucket and
 // veto as a cut, rank 0 so it keeps its own clock, neither waiting behind the
 // cuts nor holding them (mandateWaitsForBetterRank).
-func (e *proposalEngine) mandateHedgeCloseRow(policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, sources rpc.TradeProposalSourceFingerprints, now time.Time, in mandateReductionInput, st *rpc.TradeProposalMandateStatus, batch mandateBatch, c mandateHedgeClose, ccy string) rpc.TradeProposal {
+func (e *proposalEngine) mandateHedgeCloseRow(policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, sources rpc.TradeProposalSourceFingerprints, now time.Time, in mandateReductionInput, st *rpc.TradeProposalMandateStatus, batch mandatebook.Batch, c mandateHedgeClose, ccy string) rpc.TradeProposal {
 	v := in.Result.Verdict
 	effect := rpc.OrderPositionEffectReduce
 	if c.qty == c.full {
@@ -726,10 +620,10 @@ func (e *proposalEngine) mandateHedgeCloseRow(policy policyfiles.Protection, sta
 	p.Score = c.lossCut
 	p.NeverSkipVeto = true
 	p.Mandate = &rpc.TradeProposalMandate{
-		BatchRows: len(batch.cuts), Phase: rpc.MandatePhaseHedge, Units: c.qty,
-		LossBase: batch.lossBefore, LossRoomBase: batch.budget, LossTargetBase: batch.target,
-		LegLossBase: c.lossCut, LossCutBase: c.lossCut, LossAfterBase: batch.lossAfter - c.lossCut,
-		RiskAnnualBase: batch.riskBefore, BudgetAnnualSD: v.Capital.BudgetAnnualSD, RiskAfterAnnualBase: batch.riskAfter,
+		BatchRows: len(batch.Cuts), Phase: rpc.MandatePhaseHedge, Units: c.qty,
+		LossBase: batch.LossBefore, LossRoomBase: batch.Budget, LossTargetBase: batch.Target,
+		LegLossBase: c.lossCut, LossCutBase: c.lossCut, LossAfterBase: batch.LossAfter - c.lossCut,
+		RiskAnnualBase: batch.RiskBefore, BudgetAnnualSD: v.Capital.BudgetAnnualSD, RiskAfterAnnualBase: batch.RiskAfter,
 		VerdictStatus: v.Status, VerdictAt: v.AsOf, VerdictFingerprint: st.VerdictFingerprint, Episode: st.Episode, BaseCurrency: ccy,
 		Lot: 1, Session: riskcapital.MandateSessionDate(v.AsOf),
 	}
@@ -785,52 +679,6 @@ func mandateLossOf(v *mandate.Verdict) float64 {
 	return v.Loss.TotalBase
 }
 
-// mandateBookDrift compares the book the verdict measured with the positions
-// held now, leg by leg; empty when they agree, else the first differences.
-func mandateBookDrift(in mandate.Input, pos *rpc.PositionsResult, now time.Time) string {
-	held, _, _, _ := mandateLegsFromPositions(pos, in.BaseCurrency, now)
-	sum := func(legs []mandate.Leg) (map[string]float64, map[string]string) {
-		qty, names := map[string]float64{}, map[string]string{}
-		for _, l := range legs {
-			qty[l.ID] += l.Quantity
-			names[l.ID] = l.Symbol
-		}
-		return qty, names
-	}
-	// The verdict splits a holding the owner and a strategy share; the broker
-	// holds it whole.
-	was, wasNames := sum(mandateMergedLegs(in.Legs))
-	is, isNames := sum(held)
-	var diffs []string
-	for id, q := range was {
-		if math.Abs(q-is[id]) > 1e-9 {
-			diffs = append(diffs, fmt.Sprintf("%s %g → %g", wasNames[id], q, is[id]))
-		}
-	}
-	for id, q := range is {
-		if _, ok := was[id]; !ok && math.Abs(q) > 1e-9 {
-			diffs = append(diffs, fmt.Sprintf("%s 0 → %g", isNames[id], q))
-		}
-	}
-	slices.Sort(diffs)
-	if len(diffs) > 3 {
-		diffs = append(diffs[:3], fmt.Sprintf("%d more", len(diffs)-3))
-	}
-	return strings.Join(diffs, "; ")
-}
-
-// mandateStandingRows keeps the standing batch's rows, in rank order.
-func mandateStandingRows(previous []rpc.TradeProposal) []rpc.TradeProposal {
-	var out []rpc.TradeProposal
-	for _, p := range previous {
-		if p.Bucket == rpc.TradeProposalBucketMandateReduction && p.Mandate != nil && p.Contract.ConID > 0 && p.Quantity > 0 {
-			out = append(out, p)
-		}
-	}
-	slices.SortStableFunc(out, func(a, b rpc.TradeProposal) int { return cmp.Compare(a.Mandate.Rank, b.Mandate.Rank) })
-	return out
-}
-
 // mandateHeldRows carries the standing batch forward, unsent, while no
 // verdict can confirm its sizing: every row keeps its key, quantity and
 // effect (so its revision and its veto window stand) and says why it waits.
@@ -841,22 +689,22 @@ func (e *proposalEngine) mandateHeldRows(policy policyfiles.Protection, status r
 		return nil, st
 	}
 	note := "held: " + why + "; not sent, by the daemon or by hand, until a fresh verdict confirms the sizing; the veto window keeps running"
-	rows := mandatePositionRows(pos)
+	rows := mandatebook.Rows(pos)
 	// The hedge's close holds with the cuts and keeps its clock. It is no cut
-	// candidate, which is why mandatePositionRows leaves futures out.
+	// candidate, which is why mandatebook.Rows leaves futures out.
 	for _, row := range pos.Stocks {
 		if heldIndexHedge(row) {
-			rows[mandateLegID(row)] = row
+			rows[mandatebook.LegID(row)] = row
 		}
 	}
 	pol := e.rulebookPolicy()
 	var out []rpc.TradeProposal
 	for _, prev := range standing {
-		row, ok := rows[mandateLegID(rpc.PositionView{ConID: prev.Contract.ConID})]
+		row, ok := rows[mandatebook.LegID(rpc.PositionView{ConID: prev.Contract.ConID})]
 		if !ok || row.Quantity != prev.PositionQuantity {
 			continue
 		}
-		if mandateHedgePut(pol, row) {
+		if mandatebook.HedgePut(pol, row) {
 			st.LeftOut = append(st.LeftOut, bookdelta.OptionDesc(row)+mandateProtectionLeftOut)
 			continue
 		}
@@ -898,59 +746,6 @@ func (e *proposalEngine) mandateHeldRows(policy policyfiles.Protection, status r
 
 const mandateProtectionLeftOut = " (protection: the reduction never sells it)"
 
-// mandateHedgePut is a hedge-listed long put, which stays whatever it measures
-// as, in a fresh batch and in one held over from before: the mandate flattens
-// to its hedges.
-func mandateHedgePut(pol risk.RulebookPolicy, row rpc.PositionView) bool {
-	return row.Quantity > 0 && strings.EqualFold(strings.TrimSpace(row.Right), "P") && pol.IsHedgeSymbol(row.Symbol)
-}
-
-// mandatePositionRows indexes the held stock and option rows by leg id.
-func mandatePositionRows(pos *rpc.PositionsResult) map[string]rpc.PositionView {
-	out := map[string]rpc.PositionView{}
-	if pos == nil {
-		return out
-	}
-	for _, row := range pos.Stocks {
-		if positionQuotesAsStock(row) {
-			if _, seen := out[mandateLegID(row)]; !seen {
-				out[mandateLegID(row)] = row
-			}
-		}
-	}
-	for _, row := range pos.Options {
-		if _, seen := out[mandateLegID(row)]; !seen {
-			out[mandateLegID(row)] = row
-		}
-	}
-	return out
-}
-
-// mandateMergedLegs sums the verdict's legs per contract, in their order. A
-// line the owner and a register entry both hold is split in the verdict
-// (strategy_placement.go); the reduction sizes it as one line, its row on
-// the position the broker holds, so the entry's units are within its reach,
-// and its fill takes the owner's units first, then the entry's (placement
-// rule 2, strategy_ledger.go).
-func mandateMergedLegs(legs []mandate.Leg) []mandate.Leg {
-	index := map[string]int{}
-	var out []mandate.Leg
-	for _, l := range legs {
-		if strings.HasPrefix(l.ID, "sleeve:") {
-			if id := mandateLegConID(l.ID); id > 0 {
-				l.ID = mandateConLegID(id)
-			}
-		}
-		if i, ok := index[l.ID]; ok {
-			out[i].Quantity += l.Quantity
-			continue
-		}
-		index[l.ID] = len(out)
-		out = append(out, l)
-	}
-	return out
-}
-
 // mandateCandidates lists the legs the batch may cut, each stock no further
 // than the shares its own options leave free. Never cut: a short option
 // (buying it back is the owner's: short options come from hand trades, and
@@ -961,15 +756,15 @@ func mandateMergedLegs(legs []mandate.Leg) []mandate.Leg {
 // stock, a leg the option policy derives as protection: the budget
 // governor's test), a leg of a multi-leg unit (the strategy workflow reduces
 // it), a row the owner ignored, and a line a working stop or trail holds
-// (netting would hold the row for as long as it works). leftOut names what
+// (netting would hold the row for as long as it works). mandatebook.LeftOut names what
 // was left out and why; covered names each covered position the batch
 // leaves to the owner.
-func (e *proposalEngine) mandateCandidates(policy policyfiles.Protection, in mandateReductionInput, pos *rpc.PositionsResult, now time.Time) (map[string]*mandateCut, []string, []string) {
-	rows := mandatePositionRows(pos)
+func (e *proposalEngine) mandateCandidates(policy policyfiles.Protection, in mandateReductionInput, pos *rpc.PositionsResult, now time.Time) (map[string]*mandatebook.Cut, []string, []string) {
+	rows := mandatebook.Rows(pos)
 	cfg := policy.Buckets.TrailingStop.Options
 	unitLegs, ambiguous := optionExitStrategyScope(pos, directionalOptionIntents(cfg), now)
 	pol := e.rulebookPolicy()
-	legs := mandateMergedLegs(in.Input.Legs)
+	legs := mandatebook.MergedLegs(in.Input.Legs)
 	// What each underlying's options hold of its shares, in shares.
 	type optionHold struct{ shortCalls, shortPuts, longCalls, longPuts float64 }
 	holds := map[string]*optionHold{}
@@ -994,7 +789,7 @@ func (e *proposalEngine) mandateCandidates(policy policyfiles.Protection, in man
 			h.longPuts += shares
 		}
 	}
-	out := map[string]*mandateCut{}
+	out := map[string]*mandatebook.Cut{}
 	var leftOut, covered []string
 	for _, leg := range legs {
 		row, held := rows[leg.ID]
@@ -1011,7 +806,7 @@ func (e *proposalEngine) mandateCandidates(policy policyfiles.Protection, in man
 		case option && leg.Quantity < 0:
 			leftOut = append(leftOut, name+" (a short option: buying it back is yours, the reduction never does)")
 			continue
-		case option && (mandateHedgePut(pol, row) || budgetLegRole(cfg, row, pos, unitLegs, ambiguous, pol, now) == risk.IndexPutRoleProtection):
+		case option && (mandatebook.HedgePut(pol, row) || budgetLegRole(cfg, row, pos, unitLegs, ambiguous, pol, now) == risk.IndexPutRoleProtection):
 			leftOut = append(leftOut, name+mandateProtectionLeftOut)
 			continue
 		case option && budgetLegRole(cfg, row, pos, unitLegs, ambiguous, pol, now) == risk.IndexPutRoleUnclassified:
@@ -1062,27 +857,13 @@ func (e *proposalEngine) mandateCandidates(policy policyfiles.Protection, in man
 		if full <= 0 {
 			continue
 		}
-		c := &mandateCut{id: leg.ID, leg: leg, row: row, full: full, step: 1}
+		c := &mandatebook.Cut{ID: leg.ID, Leg: leg, Row: row, Full: full, Step: 1}
 		if leg.Kind == mandate.KindStock {
-			c.step = mandateShareLot(full)
-		} else if paid, _, ok, _ := risk.PremiumAtRiskLeg(mandateOptionPremiumInput(row, in.Input.BaseCurrency)); ok {
-			c.paid = paid
+			c.Step = mandatebook.ShareLot(full)
+		} else if paid, _, ok, _ := risk.PremiumAtRiskLeg(mandatebook.PremiumInput(row, in.Input.BaseCurrency)); ok {
+			c.Paid = paid
 		}
 		out[leg.ID] = c
 	}
 	return out, leftOut, covered
-}
-
-// mandateShareLot is the lot a stock cut moves in: a tenth of the line at
-// most, in round numbers, so a cut is a whole number of shares a trader
-// would type and small moves in the risk do not re-size it.
-func mandateShareLot(shares int) int {
-	switch {
-	case shares >= 1000:
-		return 100
-	case shares >= 100:
-		return 10
-	default:
-		return 1
-	}
 }

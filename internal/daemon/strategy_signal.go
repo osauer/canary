@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/core"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
+	"github.com/osauer/canary/v5/internal/daemon/strategymonth"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/register"
@@ -39,13 +41,13 @@ func strategySignalSeriesKey(id string, conID int) string {
 
 // strategyFXNeed is the exchange-rate series that converts an entry's signal
 // closes from the listing's currency to the one they are measured in.
-func strategyFXNeed(id, from, to string) mandateHistoryNeed {
-	return mandateHistoryNeed{Key: fmt.Sprintf("%s%s:fx:%s%s", strategySeriesKeyPrefix, id, from, to),
+func strategyFXNeed(id, from, to string) mandatebook.SeriesNeed {
+	return mandatebook.SeriesNeed{Key: fmt.Sprintf("%s%s:fx:%s%s", strategySeriesKeyPrefix, id, from, to),
 		Contract: fxHistoryContract(from, to)}
 }
 
 // strategyFXPair names the pair a rate need reads, as the broker lists it.
-func strategyFXPair(need mandateHistoryNeed) string {
+func strategyFXPair(need mandatebook.SeriesNeed) string {
 	return need.Contract.Symbol + "." + need.Contract.Currency
 }
 
@@ -57,7 +59,7 @@ const strategyFXMaxGap = 4 * 24 * time.Hour
 // strategyMeasure is the series a month is measured on when it is not the
 // traded line's own: the signal line, its converted closes and calendar.
 type strategyMeasure struct {
-	Contract *coreContract
+	Contract *strategymonth.Line
 	Dates    []string
 	Closes   []float64
 	Market   marketcal.Market
@@ -68,11 +70,11 @@ type strategyMeasure struct {
 // strategyOwnSessions is how many of the window's sessions the traded
 // line's own closes cover: the calendar's sessions from its first close to
 // the decision day.
-func strategyOwnSessions(series *mandateHistorySeries, decision string, now time.Time, market marketcal.Market) int {
+func strategyOwnSessions(series *mandatebook.CloseSeries, decision string, now time.Time, market marketcal.Market) int {
 	if series == nil || len(series.Dates) == 0 || decision == "" {
 		return 0
 	}
-	sessions, _ := coreCalendar(series.Dates, decision, now, market)
+	sessions, _ := strategymonth.Sessions(series.Dates, decision, now, market)
 	return len(sessions)
 }
 
@@ -117,7 +119,7 @@ func (s *Server) strategySignalSeries(ctx context.Context, r register.Resolved, 
 	case series.Contract.ConID > 0 && series.Contract.ConID != k.ConID:
 		hold("the signal series' contract %d is not the signal line's %d", series.Contract.ConID, k.ConID)
 		series = nil
-	case mandateSeriesStale(series, now):
+	case mandatebook.SeriesStale(series, now):
 		hold("the signal line %s's daily history is stale: last close %s on the %s calendar", k.Symbol, series.Dates[len(series.Dates)-1], venue)
 		series = nil
 	}
@@ -138,7 +140,7 @@ func (s *Server) strategySignalSeries(ctx context.Context, r register.Resolved, 
 	case fx == nil:
 		hold("no daily %s rate yet to measure the signal line %s in %s; the desk reads it on IDEALPRO on the background lane", pair, k.Symbol, r.SignalIn)
 		return nil, holds
-	case mandateSeriesStale(fx, now):
+	case mandatebook.SeriesStale(fx, now):
 		hold("the %s rate series is stale: last close %s", pair, fx.Dates[len(fx.Dates)-1])
 		return nil, holds
 	}
@@ -147,7 +149,7 @@ func (s *Server) strategySignalSeries(ctx context.Context, r register.Resolved, 
 	// on an older rate a later read would replace.
 	decision := ""
 	if forDecision {
-		decision, _, _ = coreDecisionDays(now, k.Market)
+		decision, _, _ = strategymonth.DecisionDays(now, k.Market)
 	}
 	if decision != "" {
 		want := strategyPrevWeekday(decision)
@@ -210,7 +212,7 @@ func (s *Server) strategySignalSeries(ctx context.Context, r register.Resolved, 
 // fixed when the month freezes. The rate converts out of from: a series
 // whose pair is quoted in from (EUR.USD for a dollar line measured in euros)
 // is turned over.
-func strategyRateOn(fx *mandateHistorySeries, from, date string) (float64, bool) {
+func strategyRateOn(fx *mandatebook.CloseSeries, from, date string) (float64, bool) {
 	day, err := time.Parse(time.DateOnly, date)
 	if err != nil {
 		return 0, false
@@ -227,7 +229,7 @@ func strategyRateOn(fx *mandateHistorySeries, from, date string) (float64, bool)
 	if !(rate > 0) {
 		return 0, false
 	}
-	if fx.Contract.Symbol != "" && fxSeriesQuotedIn(fx, from) {
+	if fx.Contract.Symbol != "" && mandatebook.SeriesQuotedIn(fx, from) {
 		rate = 1 / rate
 	}
 	return rate, true
@@ -247,7 +249,7 @@ func strategyPrevWeekday(date string) string {
 
 // strategyLineCloseOn is the traded line's own close on or before a date in
 // its series, with that session's date.
-func strategyLineCloseOn(series *mandateHistorySeries, date string) (float64, string, bool) {
+func strategyLineCloseOn(series *mandatebook.CloseSeries, date string) (float64, string, bool) {
 	if series == nil {
 		return 0, "", false
 	}
@@ -269,7 +271,7 @@ func (s *Server) refreshStrategySignal(ctx context.Context, r register.Resolved)
 	if r.Signal.ISIN == "" {
 		return
 	}
-	k := s.resolveInstrument(ctx, r.Signal, strategyName(r.Entry)+"'s signal line", strategyTable(r.Entry))
+	k := s.resolveInstrument(ctx, r.Signal, strategymonth.Name(r.Entry)+"'s signal line", strategyTable(r.Entry))
 	conn := s.brokerReads()
 	if k == nil || conn == nil {
 		return
@@ -286,15 +288,15 @@ func (s *Server) refreshStrategySignal(ctx context.Context, r register.Resolved)
 // older class, whose returns stand for the line's as SPY's stand for the
 // core's fund (mandate.ReturnsProxies); nil while neither can be read. from
 // names the signal line when it stands in.
-func (s *Server) strategyRiskSeries(ctx context.Context, r register.Resolved, k *coreContract, now time.Time) (series *mandateHistorySeries, from string) {
+func (s *Server) strategyRiskSeries(ctx context.Context, r register.Resolved, k *strategymonth.Line, now time.Time) (series *mandatebook.CloseSeries, from string) {
 	if k == nil {
 		return nil, ""
 	}
 	own := s.mandateHistorySeries(ctx, seriesKeyFor(r, k.ConID))
-	if own != nil && !mandateSeriesStale(own, now) && len(own.Closes) >= mandate.Closes || r.Signal.ISIN == "" {
+	if own != nil && !mandatebook.SeriesStale(own, now) && len(own.Closes) >= mandate.Closes || r.Signal.ISIN == "" {
 		return own, ""
 	}
-	m, holds := s.strategySignalSeries(ctx, r, strategyName(r.Entry), now, false)
+	m, holds := s.strategySignalSeries(ctx, r, strategymonth.Name(r.Entry), now, false)
 	if m == nil || len(holds) > 0 || len(m.Closes) < mandate.Closes {
 		return own, ""
 	}
@@ -302,7 +304,7 @@ func (s *Server) strategyRiskSeries(ctx context.Context, r register.Resolved, k 
 	if raw := s.mandateHistorySeries(ctx, m.Evidence.SeriesKey); raw != nil {
 		fetched = raw.FetchedAt
 	}
-	return &mandateHistorySeries{Version: mandateHistoryDocVer, Key: m.Evidence.SeriesKey, Dates: m.Dates, Closes: m.Closes, FetchedAt: fetched, Source: "signal series", Market: m.Market,
+	return &mandatebook.CloseSeries{Version: mandatebook.SeriesVersion, Key: m.Evidence.SeriesKey, Dates: m.Dates, Closes: m.Closes, FetchedAt: fetched, Source: "signal series", Market: m.Market,
 		Contract: rpc.ContractParams{ConID: m.Contract.ConID, Symbol: m.Contract.Symbol, SecType: "STK", Currency: m.Contract.Currency, Exchange: m.Contract.PrimaryExch, PrimaryExch: m.Contract.PrimaryExch}}, m.Contract.Symbol
 }
 
@@ -316,7 +318,7 @@ func (s *Server) withStrategyRiskSeries(ctx context.Context, resolved []register
 			continue
 		}
 		k, _, _, _ := s.instrumentPinState(s.requestedInstrument(r))
-		if k == nil || !slices.ContainsFunc(in.Legs, func(l mandate.Leg) bool { return mandateLegConID(l.ID) == k.ConID }) {
+		if k == nil || !slices.ContainsFunc(in.Legs, func(l mandate.Leg) bool { return mandatebook.LegContract(l.ID) == k.ConID }) {
 			continue
 		}
 		if kept, ok := in.Series[k.Symbol]; ok && len(kept.Closes) >= mandate.Closes && !kept.Stale {
@@ -326,33 +328,12 @@ func (s *Server) withStrategyRiskSeries(ctx context.Context, resolved []register
 		if from == "" || series == nil {
 			continue
 		}
-		in.Series[k.Symbol] = mandateSeriesInput(series, now)
+		in.Series[k.Symbol] = mandatebook.SeriesInput(series, now)
 		if evidence != nil {
 			evidence.Series = append(evidence.Series, rpc.MandateSeriesEvidence{Key: series.Key, Closes: len(series.Closes), LastClose: series.Dates[len(series.Dates)-1], FetchedAt: series.FetchedAt,
 				Source: "returns of " + from + ", standing in for " + k.Symbol + " until its own closes fill the history"})
 		}
 	}
-}
-
-// strategyLastSessionOnOrBefore is a market's last session on or before a
-// date, "" when the calendar does not cover the days before it.
-func strategyLastSessionOnOrBefore(date string, market marketcal.Market, now time.Time) string {
-	day, err := time.Parse(time.DateOnly, date)
-	if err != nil {
-		return ""
-	}
-	cal := marketcal.NewWithClock(func() time.Time { return now })
-	for range 10 {
-		res, err := cal.Query(marketcal.Query{Market: market, Date: day.Format(time.DateOnly), Days: 1})
-		if err != nil || res.Session.State == marketcal.StateUnknown {
-			return ""
-		}
-		if res.Session.State == marketcal.StateRegular || res.Session.State == marketcal.StateEarlyClose {
-			return res.Session.Date
-		}
-		day = day.AddDate(0, 0, -1)
-	}
-	return ""
 }
 
 // strategyFXRoll is the instant an IDEALPRO daily bar of a date is final:

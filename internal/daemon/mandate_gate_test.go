@@ -20,6 +20,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/bondsource"
 	"github.com/osauer/canary/v5/internal/daemon/holdings"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
@@ -102,14 +103,14 @@ func mandateTestDates(n int) []string {
 // mandateTestSeries is a seeded random walk with the given annualised
 // volatility ending on the last completed session; lag drops that many
 // newest dates.
-func mandateTestSeries(key string, vol float64, seed uint64, lag int) *mandateHistorySeries {
+func mandateTestSeries(key string, vol float64, seed uint64, lag int) *mandatebook.CloseSeries {
 	dates := mandateTestDates(300)
 	dates = dates[:len(dates)-lag]
 	r := rand.New(rand.NewPCG(seed, seed+1))
-	s := &mandateHistorySeries{Version: mandateHistoryDocVer, Key: key, Dates: dates, FetchedAt: mandateTestNow.Add(-time.Hour), Source: "test"}
+	s := &mandatebook.CloseSeries{Version: mandatebook.SeriesVersion, Key: key, Dates: dates, FetchedAt: mandateTestNow.Add(-time.Hour), Source: "test"}
 	switch key {
 	case "u:SPY":
-		s.Contract = mandateIndexHistoryNeed().Contract
+		s.Contract = mandatebook.IndexSeriesNeed().Contract
 	case "u:SYNA":
 		s.Contract = rpc.ContractParams{ConID: 9001, Symbol: "SYNA", SecType: "STK", Currency: "USD", Exchange: "SMART"}
 	case "u:SYNC":
@@ -135,7 +136,7 @@ func mandateTestSeries(key string, vol float64, seed uint64, lag int) *mandateHi
 
 func seedMandateHistory(t *testing.T, srv *Server, lag int) {
 	t.Helper()
-	for _, s := range []*mandateHistorySeries{
+	for _, s := range []*mandatebook.CloseSeries{
 		mandateTestSeries("u:SPY", 0.16, 1, 0), mandateTestSeries("u:SYNA", 0.30, 2, lag), mandateTestSeries("u:SYNB", 0.40, 3, 0), mandateTestSeries("fx:USD", 0.08, 4, 0),
 	} {
 		if err := srv.saveMandateSeries(t.Context(), s); err != nil {
@@ -417,8 +418,8 @@ func TestMandateGateMeasuresANameTheBookDoesNotHold(t *testing.T) {
 	}
 	requested := func() []string {
 		var keys []string
-		for _, need := range srv.mandateHistoryRequests(mandateTestNow) {
-			keys = append(keys, mandateHistoryLogicalKey(need.Key))
+		for _, need := range srv.engines.mandateHistory.Requests(mandateTestNow) {
+			keys = append(keys, mandatebook.SeriesLogicalKey(need.Key))
 		}
 		return keys
 	}
@@ -433,8 +434,8 @@ func TestMandateGateMeasuresANameTheBookDoesNotHold(t *testing.T) {
 		t.Fatalf("requested %v", got)
 	}
 	needs := srv.mandateHistoryNeedsWithRequests(t.Context(), mandateTestPositions(100), "EUR", mandateTestNow)
-	if !slices.ContainsFunc(needs, func(n mandateHistoryNeed) bool {
-		return mandateHistoryLogicalKey(n.Key) == "u:SYNC" && n.Contract.Symbol == "SYNC" && n.Contract.ConID == 9100
+	if !slices.ContainsFunc(needs, func(n mandatebook.SeriesNeed) bool {
+		return mandatebook.SeriesLogicalKey(n.Key) == "u:SYNC" && n.Contract.Symbol == "SYNC" && n.Contract.ConID == 9100
 	}) {
 		t.Fatalf("the background pass does not read the request: %+v", needs)
 	}
@@ -465,7 +466,7 @@ func TestMandateGateMeasuresANameTheBookDoesNotHold(t *testing.T) {
 		t.Fatalf("a currency, history arrived, within budget: %+v", blocker)
 	}
 	// A request lapses after a day.
-	if got := srv.mandateHistoryRequests(mandateTestNow.Add(25 * time.Hour)); len(got) != 0 {
+	if got := srv.engines.mandateHistory.Requests(mandateTestNow.Add(25 * time.Hour)); len(got) != 0 {
 		t.Fatalf("requests outlived a day: %+v", got)
 	}
 }
@@ -830,7 +831,7 @@ func TestMandateRealisedVolatility(t *testing.T) {
 // judges freshness against the last completed session.
 func TestMandateHistoryRefreshOncePerSessionAndFreshness(t *testing.T) {
 	srv, _ := mandateTestServer(t, testMandateConstitution())
-	dates := mandateTestDates(mandateHistoryKeep + 10)
+	dates := mandateTestDates(mandatebook.SeriesKeep + 10)
 	fetches := 0
 	srv.testSeams.marketHistoryFetchForTest = func(_ context.Context, p rpc.MarketHistoryParams, tail int, now time.Time) (*rpc.MarketHistoryResult, error) {
 		fetches++
@@ -844,22 +845,22 @@ func TestMandateHistoryRefreshOncePerSessionAndFreshness(t *testing.T) {
 		}
 		return res, nil
 	}
-	need := mandateHistoryNeed{Key: "u:SYNA", Contract: rpc.ContractParams{Symbol: "SYNA", SecType: "STK", Currency: "USD"}}
+	need := mandatebook.SeriesNeed{Key: "u:SYNA", Contract: rpc.ContractParams{Symbol: "SYNA", SecType: "STK", Currency: "USD"}}
 	fresh, err := srv.fetchMandateSeries(t.Context(), need, mandateTestNow)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(fresh.Closes) != mandateHistoryKeep || fresh.Dates[len(fresh.Dates)-1] != dates[len(dates)-1] || fresh.FetchedAt.IsZero() || fresh.Source == "" {
+	if len(fresh.Closes) != mandatebook.SeriesKeep || fresh.Dates[len(fresh.Dates)-1] != dates[len(dates)-1] || fresh.FetchedAt.IsZero() || fresh.Source == "" {
 		t.Fatalf("fetched series %d closes through %s", len(fresh.Closes), fresh.Dates[len(fresh.Dates)-1])
 	}
-	if mandateSeriesStale(fresh, mandateTestNow) || mandateSeriesDue(fresh, mandateTestNow) {
+	if mandatebook.SeriesStale(fresh, mandateTestNow) || mandatebook.SeriesDue(fresh, mandateTestNow) {
 		t.Fatal("a series through the last completed session read stale or due")
 	}
 	lagged := mandateTestSeries("u:SYNA", 0.3, 5, 1)
-	if mandateSeriesStale(lagged, mandateTestNow) || !mandateSeriesDue(lagged, mandateTestNow) {
+	if mandatebook.SeriesStale(lagged, mandateTestNow) || !mandatebook.SeriesDue(lagged, mandateTestNow) {
 		t.Fatal("a series one session behind must be due and not yet stale")
 	}
-	if !mandateSeriesStale(mandateTestSeries("u:SYNA", 0.3, 5, 2), mandateTestNow) || !mandateSeriesStale(nil, mandateTestNow) {
+	if !mandatebook.SeriesStale(mandateTestSeries("u:SYNA", 0.3, 5, 2), mandateTestNow) || !mandatebook.SeriesStale(nil, mandateTestNow) {
 		t.Fatal("a series two sessions behind, or none, must be stale")
 	}
 	// The needs of a book: every underlying, the index and the base pair.
@@ -877,16 +878,16 @@ func TestMandateHistoryRefreshOncePerSessionAndFreshness(t *testing.T) {
 		}
 	}
 	// An FX series is inverted to base units per unit of the currency.
-	pair := &mandateHistorySeries{Key: "fx:USD", Dates: []string{"2026-10-12", "2026-10-13"}, Closes: []float64{1.25, 1.0}, FetchedAt: mandateTestNow}
-	if conv := mandateSeriesInput(pair, mandateTestNow); conv.Closes[0] != 0.8 || conv.Closes[1] != 1 {
+	pair := &mandatebook.CloseSeries{Key: "fx:USD", Dates: []string{"2026-10-12", "2026-10-13"}, Closes: []float64{1.25, 1.0}, FetchedAt: mandateTestNow}
+	if conv := mandatebook.SeriesInput(pair, mandateTestNow); conv.Closes[0] != 0.8 || conv.Closes[1] != 1 {
 		t.Fatalf("inverted pair %v", conv.Closes)
 	}
 	// Persistence round trip through the core store.
 	if err := srv.saveMandateSeries(t.Context(), fresh); err != nil {
 		t.Fatal(err)
 	}
-	srv.engines.mandateHistory = mandateHistoryStore{}
-	if loaded := srv.mandateHistoryForNeed(t.Context(), need); loaded == nil || len(loaded.Closes) != mandateHistoryKeep || !loaded.FetchedAt.Equal(fresh.FetchedAt) {
+	srv.engines.mandateHistory = mandatebook.CloseStore{}
+	if loaded := srv.mandateHistoryForNeed(t.Context(), need); loaded == nil || len(loaded.Closes) != mandatebook.SeriesKeep || !loaded.FetchedAt.Equal(fresh.FetchedAt) {
 		t.Fatalf("reloaded series %+v", loaded)
 	}
 }
@@ -900,7 +901,7 @@ func TestMandateGateRefusesAnAdditionThatBreachesAGapCap(t *testing.T) {
 	c := testMandateConstitution()
 	srv, _ := mandateTestServer(t, c)
 	seedMandateHistory(t, srv, 0)
-	for _, s := range []*mandateHistorySeries{mandateTestSeries("u:SYNC", 0.25, 5, 0), mandateTestSeries("u:SXR8", 0.12, 9, 0)} {
+	for _, s := range []*mandatebook.CloseSeries{mandateTestSeries("u:SYNC", 0.25, 5, 0), mandateTestSeries("u:SXR8", 0.12, 9, 0)} {
 		if err := srv.saveMandateSeries(t.Context(), s); err != nil {
 			t.Fatal(err)
 		}
@@ -956,49 +957,6 @@ func TestMandateGateRefusesAnAdditionThatBreachesAGapCap(t *testing.T) {
 	}
 }
 
-// A breach the book already carries is never deepened by an addition, and
-// a gap-cap check never refuses an order that leaves the breach as it was.
-// A broad-index line is judged by the index gap group (owner decision
-// "1. A"): a new hedge line in a group whose standing breach it lessens adds
-// none; one that leaves the group losing more, or breaches a group that fit
-// before, does.
-func TestMandateGapBreachAddedJudgesTheIndexGroup(t *testing.T) {
-	verdict := func(loss float64, breach bool, rows ...string) mandate.Verdict {
-		v := mandate.Verdict{Stresses: &mandate.Stresses{GapCapBase: 20000, IndexGap: &mandate.IndexGapReport{Members: rows, LossBase: loss, Breach: breach}}}
-		for _, r := range rows {
-			v.Underlyings = append(v.Underlyings, mandate.UnderlyingReport{Underlying: r, BroadIndex: true, GapLossBase: loss, GapCapBase: 20000, GapBreach: breach})
-		}
-		return v
-	}
-	before := verdict(30000, true, "SPY")
-	if u, ok := mandateGapBreachAdded(&before, verdict(25000, true, "SPY", mandate.MicroSP500Future)); ok {
-		t.Fatalf("a hedge lessening the index breach added %+v", u)
-	}
-	if _, ok := mandateGapBreachAdded(&before, verdict(31000, true, "SPY", mandate.MicroSP500Future)); !ok {
-		t.Fatal("a deeper index breach was not reported")
-	}
-	fit := verdict(10000, false, "SPY")
-	if u, ok := mandateGapBreachAdded(&fit, verdict(21000, true, "SPY", mandate.MicroSP500Future)); !ok || u.Underlying != "SPY" {
-		t.Fatalf("an over-hedge breaching a fitting group: %+v %v", u, ok)
-	}
-}
-
-func TestMandateGapBreachAddedComparesWithTheStandingBook(t *testing.T) {
-	before := &mandate.Verdict{Underlyings: []mandate.UnderlyingReport{{Underlying: "SYNA", GapLossBase: 30000, GapCapBase: 20000, GapBreach: true}, {Underlying: "SYNB", GapLossBase: 1000, GapCapBase: 20000}}}
-	same := mandate.Verdict{Underlyings: []mandate.UnderlyingReport{{Underlying: "SYNA", GapLossBase: 30000, GapCapBase: 20000, GapBreach: true}, {Underlying: "SYNB", GapLossBase: 5000, GapCapBase: 20000}}}
-	if u, ok := mandateGapBreachAdded(before, same); ok {
-		t.Fatalf("an addition elsewhere refused for a standing breach: %+v", u)
-	}
-	deeper := mandate.Verdict{Underlyings: []mandate.UnderlyingReport{{Underlying: "SYNA", GapLossBase: 31000, GapCapBase: 20000, GapBreach: true}}}
-	if u, ok := mandateGapBreachAdded(before, deeper); !ok || u.Underlying != "SYNA" {
-		t.Fatal("a deeper breach passed")
-	}
-	created := mandate.Verdict{Underlyings: []mandate.UnderlyingReport{{Underlying: "SYNC", GapLossBase: 21000, GapCapBase: 20000, GapBreach: true}}}
-	if u, ok := mandateGapBreachAdded(before, created); !ok || u.Underlying != "SYNC" {
-		t.Fatal("a new breach passed")
-	}
-}
-
 // A held IBCF line is measured on SPY's returns (review S5): the book reads
 // no IBCF series, so none can make its verdict stale; an IBCF order the
 // book does not hold is priced at its limit, and one without a limit is
@@ -1035,7 +993,7 @@ func TestMandateMeasuresIBCFOnTheIndex(t *testing.T) {
 	if blocker := srv.mandateBudgetGate(buy, mandateOpen); blocker != nil {
 		t.Fatalf("an IBCF buy at a limit: %+v", blocker)
 	}
-	if got := srv.mandateHistoryRequests(mandateTestNow); len(got) != 0 {
+	if got := srv.engines.mandateHistory.Requests(mandateTestNow); len(got) != 0 {
 		t.Fatalf("an IBCF buy requested a series: %+v", got)
 	}
 	buy.Quantity = 20000

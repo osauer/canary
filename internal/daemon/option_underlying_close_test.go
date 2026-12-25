@@ -7,6 +7,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -45,7 +46,7 @@ func TestOptionOnlyUnderlyingGetsItsClose(t *testing.T) {
 	if options[0].PrevClose == nil || *options[0].PrevClose != 7.5 || options[1].PrevClose == nil {
 		t.Fatalf("option rows carry no underlying close: %+v", options[0].PrevClose)
 	}
-	legs, _, _, reasons := mandateLegsFromPositions(&rpc.PositionsResult{Stocks: stocks, Options: options[:1]}, "USD", mandateTestNow)
+	legs, _, _, reasons := mandatebook.Legs(&rpc.PositionsResult{Stocks: stocks, Options: options[:1]}, "USD", mandateTestNow)
 	if len(reasons) > 0 {
 		t.Fatal(reasons)
 	}

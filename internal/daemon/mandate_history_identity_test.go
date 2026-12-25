@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -22,7 +23,7 @@ func TestHistoryIdentityRetainedFXPairCannotChangeBase(t *testing.T) {
 	}
 	stock := mandateTestSeries("u:SYNA", 0.30, 2, 0)
 	stock.Contract = rpc.ContractParams{ConID: 9001, Symbol: "SYNA", SecType: "STK", Currency: "USD"}
-	for _, s := range []*mandateHistorySeries{fx, stock} {
+	for _, s := range []*mandatebook.CloseSeries{fx, stock} {
 		if e := prior.saveMandateSeries(t.Context(), s); e != nil {
 			t.Fatal(e)
 		}
@@ -33,7 +34,7 @@ func TestHistoryIdentityRetainedFXPairCannotChangeBase(t *testing.T) {
 		reads++
 		return nil, nil
 	}
-	srv.refreshMandateSeries(t.Context(), &fakeSetupSource{}, mandateHistoryNeed{Key: "fx:USD", Contract: rpc.ContractParams{Symbol: "GBP", SecType: "CASH", Currency: "USD", Exchange: "IDEALPRO"}})
+	srv.refreshMandateSeries(t.Context(), &fakeSetupSource{}, mandatebook.SeriesNeed{Key: "fx:USD", Contract: rpc.ContractParams{Symbol: "GBP", SecType: "CASH", Currency: "USD", Exchange: "IDEALPRO"}})
 	retained := srv.mandateHistorySeries(t.Context(), "fx:USD")
 	in := &mandate.Input{BaseCurrency: "GBP", Series: map[string]mandate.Series{}, FX: map[string]mandate.Series{}, FXNow: map[string]float64{}}
 	book, missing := srv.mandateOrderBook(mandateBuy(10), in, mandateTestNow)
@@ -85,12 +86,12 @@ func TestHistoryIdentityMandateGateAcceptsWrongContractHistory(t *testing.T) {
 
 func TestHistoryIdentityRequestsDoNotSuppressDistinctContract(t *testing.T) {
 	srv := &Server{now: func() time.Time { return mandateTestNow }}
-	wanted := mandateHistoryNeed{Key: "u:SYNA", Contract: rpc.ContractParams{ConID: 9100, Symbol: "SYNA", SecType: "STK", Currency: "USD", Exchange: "SMART"}}
-	srv.requestMandateHistory(wanted)
+	wanted := mandatebook.SeriesNeed{Key: "u:SYNA", Contract: rpc.ContractParams{ConID: 9100, Symbol: "SYNA", SecType: "STK", Currency: "USD", Exchange: "SMART"}}
+	srv.engines.mandateHistory.Request(srv.nowUTC(), wanted)
 	needs := srv.mandateHistoryNeedsWithRequests(t.Context(), mandateTestPositions(100), "EUR", mandateTestNow)
 	found := false
 	for _, n := range needs {
-		if bindMandateHistoryNeed(n).Key == bindMandateHistoryNeed(wanted).Key {
+		if mandatebook.BindNeed(n).Key == mandatebook.BindNeed(wanted).Key {
 			found = true
 		}
 	}
@@ -106,7 +107,7 @@ func TestHistoryIdentityRejectsIncompleteLegacyMetadata(t *testing.T) {
 	if err := srv.saveMandateSeries(t.Context(), series); err != nil {
 		t.Fatal(err)
 	}
-	need := mandateHistoryNeed{Key: "u:SYNA", Contract: rpc.ContractParams{ConID: 9001, Symbol: "SYNA", SecType: "STK", Currency: "USD"}}
+	need := mandatebook.SeriesNeed{Key: "u:SYNA", Contract: rpc.ContractParams{ConID: 9001, Symbol: "SYNA", SecType: "STK", Currency: "USD"}}
 	if srv.mandateHistoryForNeed(t.Context(), need) != nil {
 		t.Fatal("identity-free retained history admitted")
 	}
@@ -133,9 +134,9 @@ func TestHistoryIdentityDuplicateSymbolsFailClosed(t *testing.T) {
 
 func TestHistoryIdentityHeldStockBindsOptionUnderlying(t *testing.T) {
 	srv := &Server{now: func() time.Time { return mandateTestNow }}
-	need := mandateHistoryNeed{Key: "u:SYNA", Contract: rpc.ContractParams{ConID: 9001, Symbol: "SYNA", SecType: "STK", Currency: "USD", Exchange: "SMART", PrimaryExch: "NASDAQ"}}
+	need := mandatebook.SeriesNeed{Key: "u:SYNA", Contract: rpc.ContractParams{ConID: 9001, Symbol: "SYNA", SecType: "STK", Currency: "USD", Exchange: "SMART", PrimaryExch: "NASDAQ"}}
 	series := mandateTestSeries("u:SYNA", .3, 2, 0)
-	series.Key = bindMandateHistoryNeed(need).Key
+	series.Key = mandatebook.BindNeed(need).Key
 	series.Contract = need.Contract
 	if err := srv.saveMandateSeries(t.Context(), series); err != nil {
 		t.Fatal(err)
@@ -151,8 +152,8 @@ func TestHistoryIdentityHeldStockBindsOptionUnderlying(t *testing.T) {
 	// The option's contract is never an underlying identity.
 	bad := *series
 	bad.Contract.ConID = 99999
-	bad.Key = bindMandateHistoryNeed(mandateHistoryNeed{Key: "u:SYNA", Contract: bad.Contract}).Key
-	srv.engines.mandateHistory = mandateHistoryStore{}
+	bad.Key = mandatebook.BindNeed(mandatebook.SeriesNeed{Key: "u:SYNA", Contract: bad.Contract}).Key
+	srv.engines.mandateHistory = mandatebook.CloseStore{}
 	if err := srv.saveMandateSeries(t.Context(), &bad); err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +171,7 @@ func TestHistoryIdentityIndexOptionUnderlyingIsTheIndex(t *testing.T) {
 	iv := 0.9
 	pos.Options = append(pos.Options, rpc.PositionView{Symbol: "VIX", SecType: rpc.SecTypeOption, ConID: 9005, Currency: "USD", Quantity: 1, Multiplier: 100, Mark: 2, Expiry: "20270120", Strike: 20, Right: "C", IV: &iv, Underlying: new(18.0)})
 	want := rpc.ContractParams{Symbol: "VIX", SecType: "IND", Exchange: "CBOE", Currency: "USD"}
-	var vix, syna *mandateHistoryNeed
+	var vix, syna *mandatebook.SeriesNeed
 	for _, need := range mandateHistoryNeeds(pos, "EUR", nil) {
 		switch need.Key {
 		case "u:VIX":

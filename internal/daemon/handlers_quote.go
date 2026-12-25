@@ -251,7 +251,7 @@ func normaliseStockQuoteContract(in rpc.ContractParams) (ibkrlib.Contract, rpc.C
 		}
 	case "uk", "london", "lse":
 		// The London line (the core's fund on LSEETF, core_rebalance.go
-		// coreContractMarket): its row names market "uk"; without this case
+		// contractMarket): its row names market "uk"; without this case
 		// every preview of it was refused here as unsupported.
 		if currency == "" {
 			currency = "GBP"

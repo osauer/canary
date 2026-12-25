@@ -15,6 +15,8 @@ import (
 
 	"github.com/osauer/canary/v5/internal/core"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
+	"github.com/osauer/canary/v5/internal/daemon/strategymonth"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -70,7 +72,7 @@ func TestCoreTargetOnTheLondonLine(t *testing.T) {
 	// The same closes on Xetra's calendar: a bar on a day Xetra was shut
 	// and a missing close on a day it traded.
 	series := srv.mandateHistoryForNeed(t.Context(), coreSeriesNeed(srv.coreContractInUse()))
-	sessions, off := coreCalendar(series.Dates, "2026-09-30", mandateTestNow, marketcal.MarketDEXetra)
+	sessions, off := strategymonth.Sessions(series.Dates, "2026-09-30", mandateTestNow, marketcal.MarketDEXetra)
 	if !slices.Contains(off, "2026-05-01") {
 		t.Fatalf("Xetra's calendar takes London's 1 May bar: %v", off)
 	}
@@ -79,17 +81,17 @@ func TestCoreTargetOnTheLondonLine(t *testing.T) {
 	}
 	// Month-ends differ: London's last August session is the 28th.
 	at := time.Date(2026, 9, 2, 12, 0, 0, 0, time.UTC)
-	if london, _, _ := coreDecisionDays(at, marketcal.MarketUKLSE); london != "2026-08-28" {
+	if london, _, _ := strategymonth.DecisionDays(at, marketcal.MarketUKLSE); london != "2026-08-28" {
 		t.Fatalf("London's August decision %s", london)
 	}
-	if xetra, _, _ := coreDecisionDays(at, marketcal.MarketDEXetra); xetra != "2026-08-31" {
+	if xetra, _, _ := strategymonth.DecisionDays(at, marketcal.MarketDEXetra); xetra != "2026-08-31" {
 		t.Fatalf("Xetra's August decision %s", xetra)
 	}
 	// A London close counts from half an hour after its 16:30 London close.
-	if latest, _, _ := coreDecisionDays(time.Date(2026, 9, 30, 15, 59, 0, 0, time.UTC), marketcal.MarketUKLSE); latest != "2026-08-28" {
+	if latest, _, _ := strategymonth.DecisionDays(time.Date(2026, 9, 30, 15, 59, 0, 0, time.UTC), marketcal.MarketUKLSE); latest != "2026-08-28" {
 		t.Fatalf("before 17:00 London on 30 September: %s", latest)
 	}
-	if latest, _, _ := coreDecisionDays(time.Date(2026, 9, 30, 16, 0, 0, 0, time.UTC), marketcal.MarketUKLSE); latest != "2026-09-30" {
+	if latest, _, _ := strategymonth.DecisionDays(time.Date(2026, 9, 30, 16, 0, 0, 0, time.UTC), marketcal.MarketUKLSE); latest != "2026-09-30" {
 		t.Fatalf("from 17:00 London on 30 September: %s", latest)
 	}
 	// A series kept for another calendar is not used: it is read again.
@@ -130,7 +132,7 @@ func TestCoreHoldNamesTheRefusedRead(t *testing.T) {
 		return nil, ibkrlib.ErrIBKRUnavailable
 	}
 	srv.readMandateSeries(t.Context(), coreSeriesNeed(k), mandateTestNow.Add(time.Minute))
-	if err, at := srv.mandateSeriesFailure(bindMandateHistoryNeed(coreSeriesNeed(k)).Key); err != refusal.Error() || !at.Equal(mandateTestNow) {
+	if err, at := srv.engines.mandateHistory.Failure(srv.closeAccess(), mandatebook.BindNeed(coreSeriesNeed(k)).Key); err != refusal.Error() || !at.Equal(mandateTestNow) {
 		t.Fatalf("after a down gateway: %q at %s", err, at)
 	}
 	dates := coreTestDatesOn(t, marketcal.MarketUKLSE)
@@ -145,7 +147,7 @@ func TestCoreHoldNamesTheRefusedRead(t *testing.T) {
 	if !srv.readMandateSeries(t.Context(), coreSeriesNeed(k), mandateTestNow.Add(2*time.Minute)) {
 		t.Fatal("the read did not succeed")
 	}
-	if err, _ := srv.mandateSeriesFailure(bindMandateHistoryNeed(coreSeriesNeed(k)).Key); err != "" {
+	if err, _ := srv.engines.mandateHistory.Failure(srv.closeAccess(), mandatebook.BindNeed(coreSeriesNeed(k)).Key); err != "" {
 		t.Fatalf("a successful read left the refusal: %q", err)
 	}
 	if got := srv.mandateHistoryForNeed(t.Context(), coreSeriesNeed(k)); got == nil || got.Market != marketcal.MarketUKLSE {
@@ -184,7 +186,7 @@ func TestMandateMeasuresTheFundsLondonLineAsTheIndex(t *testing.T) {
 	if blocker := srv.mandateBudgetGate(buy, mandateOpen); blocker != nil {
 		t.Fatalf("a buy of the London line: %+v", blocker)
 	}
-	if got := srv.mandateHistoryRequests(mandateTestNow); len(got) != 0 {
+	if got := srv.engines.mandateHistory.Requests(mandateTestNow); len(got) != 0 {
 		t.Fatalf("a buy of the London line requested a series: %+v", got)
 	}
 	// The core's own target sees the holding.
@@ -193,7 +195,7 @@ func TestMandateMeasuresTheFundsLondonLineAsTheIndex(t *testing.T) {
 	}
 	// Without the core table the symbol is a single name.
 	plain, _ := mandateTestServer(t, testMandateConstitution())
-	if needs := plain.mandateHistoryNeedsWithRequests(t.Context(), pos, "EUR", mandateTestNow); !slices.ContainsFunc(needs, func(n mandateHistoryNeed) bool { return n.Key == "u:IXSE" }) {
+	if needs := plain.mandateHistoryNeedsWithRequests(t.Context(), pos, "EUR", mandateTestNow); !slices.ContainsFunc(needs, func(n mandatebook.SeriesNeed) bool { return n.Key == "u:IXSE" }) {
 		t.Fatalf("without the core the line reads its own series: %+v", needs)
 	}
 	if mandate.IsBroadIndexLine("IXSE", "EUR", "") || !mandate.IsBroadIndexLine("IXSE", "EUR", core.ISIN) || mandate.ReturnsSeriesFor("IXSE", "EUR", core.ISIN) != mandate.IndexSymbol || mandate.ReturnsSeriesFor("IXSE", "GBP", core.ISIN) != "IXSE" {
@@ -225,7 +227,7 @@ func TestProtectionLeavesTheCoreToTheForcedReduction(t *testing.T) {
 	}
 	// The core resolves the line.
 	rig.server.policies.riskPolicies = &riskPolicyManager{active: testCoreConstitution()}
-	if err := rig.server.rememberCore(t.Context(), &coreContract{Version: coreContractDocVer, ISIN: core.ISIN, ConID: 103, Symbol: "SYC", PrimaryExch: "IBIS", Currency: core.Currency, Market: marketcal.MarketDEXetra}); err != nil {
+	if err := rig.server.rememberCore(t.Context(), &strategymonth.Line{Version: coreContractDocVer, ISIN: core.ISIN, ConID: 103, Symbol: "SYC", PrimaryExch: "IBIS", Currency: core.Currency, Market: marketcal.MarketDEXetra}); err != nil {
 		t.Fatal(err)
 	}
 	rig.advance(time.Minute)
@@ -264,7 +266,7 @@ func TestDeskSubmitLeavesTheCoreLineToTheOwner(t *testing.T) {
 	t.Parallel()
 	rig := newAutomaticTestRig(t, `pre_authorised = ["trailing_stop", "mandate_reduction"]`)
 	rig.server.policies.riskPolicies = &riskPolicyManager{active: testCoreConstitution()}
-	if err := rig.server.rememberCore(t.Context(), &coreContract{Version: coreContractDocVer, ISIN: core.ISIN, ConID: 103, Symbol: "SYC", PrimaryExch: "IBIS", Currency: core.Currency, Market: marketcal.MarketDEXetra}); err != nil {
+	if err := rig.server.rememberCore(t.Context(), &strategymonth.Line{Version: coreContractDocVer, ISIN: core.ISIN, ConID: 103, Symbol: "SYC", PrimaryExch: "IBIS", Currency: core.Currency, Market: marketcal.MarketDEXetra}); err != nil {
 		t.Fatal(err)
 	}
 	reserved := func(blockers []rpc.TradingBlocker) bool {

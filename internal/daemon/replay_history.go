@@ -19,6 +19,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/markettape"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -203,7 +204,7 @@ func (s *Server) replayHistoryHeld(ctx context.Context, underlying edgecore.Exit
 
 // replayMandateCloses is the mandate's retained daily series for the
 // contract the replay reads, through the mandate's own identity rules
-// (mandate_history_identity.go): the document under the identity-bound key
+// (mandatebook.SeriesNeed): the document under the identity-bound key
 // of that contract, which is where the mandate keeps an underlying held only
 // through options (mandateOptionUnderlyingContract asks the same contract),
 // else a legacy symbol-only document whose contract matches, as the mandate
@@ -211,28 +212,12 @@ func (s *Server) replayHistoryHeld(ctx context.Context, underlying edgecore.Exit
 // and listing, which the replay does not know: the series the mandate has
 // loaded for the symbol serve when they match the contract and all name one
 // contract ID, and two distinct contracts serve none.
-func (s *Server) replayMandateCloses(ctx context.Context, contract rpc.ContractParams) *mandateHistorySeries {
-	need := bindMandateHistoryNeed(mandateHistoryNeed{Key: "u:" + contract.Symbol, Contract: contract})
+func (s *Server) replayMandateCloses(ctx context.Context, contract rpc.ContractParams) *mandatebook.CloseSeries {
+	need := mandatebook.BindNeed(mandatebook.SeriesNeed{Key: "u:" + contract.Symbol, Contract: contract})
 	if series := s.mandateHistoryForNeed(ctx, need); series != nil {
 		return series
 	}
-	logical := mandateHistoryLogicalKey(need.Key)
-	st := &s.engines.mandateHistory
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	var found *mandateHistorySeries
-	for key, candidate := range st.series {
-		if candidate == nil || mandateHistoryLogicalKey(key) != logical || !mandateSeriesMatchesNeed(candidate, need) {
-			continue
-		}
-		if found != nil && found.Contract.ConID != candidate.Contract.ConID {
-			return nil
-		}
-		if found == nil || candidate.FetchedAt.After(found.FetchedAt) {
-			found = candidate
-		}
-	}
-	return found
+	return s.engines.mandateHistory.AgreedFor(need)
 }
 
 // startReplayFetch starts the broker read for an underlying, or returns the

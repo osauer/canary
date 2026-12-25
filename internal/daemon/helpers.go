@@ -27,3 +27,10 @@ func nonEmptyString(v, fallback string) string {
 	}
 	return fallback
 }
+
+func boolRank(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}

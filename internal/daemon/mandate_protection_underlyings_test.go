@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -54,7 +55,7 @@ func TestOrderedPutOnAListedUnderlyingHasNoUpGap(t *testing.T) {
 		if !ok {
 			t.Fatal("fixture put unpriced")
 		}
-		v := mandate.Evaluate(mandateInputWithLegs(in, []mandate.Leg{leg}))
+		v := mandate.Evaluate(mandatebook.WithLegs(in, []mandate.Leg{leg}))
 		for _, u := range v.Underlyings {
 			if u.Underlying == "SYNB" {
 				return u.GapUpLossBase

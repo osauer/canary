@@ -86,9 +86,10 @@ say what belongs in a part and what stays in the daemon itself.
 | `fxrates` | The last known good currency rates. |
 | `gammastore` | Zero-gamma storage and settlement arithmetic. |
 | `gammazero` | The zero-gamma compute, its schedule and its served results. |
-| `holdings` | Held positions in base currency: the ledger's rates, the rows, their totals and groups. |
+| `holdings` | Held positions in base currency: the ledger's rates, the rows, and their totals by underlying, asset class and sector. |
 | `ibkrpoll` | Budgeted reads of the connector's market data, and what the gateway's refusals and data-farm notices mean. |
 | `lendingmarket` | One stock's row of market context for the lending screens. |
+| `mandatebook` | How much the held book may lose: the book as the mandate measures it, the daily closes it is judged on and the size of a forced cut. |
 | `marketevents` | Borrow availability and fees, the threshold list and trading halts. |
 | `markettape` | The session archive. |
 | `optionchain` | The live option chain: its legs, its lines and what it is fit for. |
@@ -100,8 +101,10 @@ say what belongs in a part and what stays in the daemon itself.
 | `regimequality` | What is stale or missing in a regime reading, in the words status uses. |
 | `riskcapital` | Capital facts and the drawdown latch. |
 | `ruledata` | The trading rulebook as data: its inputs from the daemon's snapshots, and what an evaluated one says. |
+| `setupmarkouts` | Entry markouts: when the targets of a fill fall, what a quote must show to resolve one, and their schedule. |
 | `shortinterest` | FINRA's short-interest publication. |
 | `stateio` | Shared persistence and scope helpers. |
+| `strategymonth` | One register strategy's month: its line, its decision day and window, and whether a row stands. |
 
 Three test tools sit beside the product binary and ship in no release:
 `cmd/canary-sim` (the real daemon against the TWS simulator in

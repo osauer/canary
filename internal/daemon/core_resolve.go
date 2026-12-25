@@ -17,7 +17,8 @@ import (
 	"github.com/osauer/canary/v5/internal/core"
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
-	"github.com/osauer/canary/v5/internal/marketcal"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
+	"github.com/osauer/canary/v5/internal/daemon/strategymonth"
 	"github.com/osauer/canary/v5/internal/register"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -57,52 +58,13 @@ const (
 // first named the fund.
 var coreResolveVenues = []ibkrlib.ListingVenue{{Exchange: "IBIS"}, {Exchange: "IBIS2"}, {Exchange: "SMART", PrimaryExch: "IBIS"}}
 
-// coreContract is the line the core reads and would trade, as IBKR's
-// contract record names it, with the exchange calendar of its primary
-// exchange.
-type coreContract struct {
-	Version      int              `json:"version"`
-	ISIN         string           `json:"isin"`
-	ConID        int              `json:"con_id"`
-	Symbol       string           `json:"symbol"`
-	LocalSymbol  string           `json:"local_symbol,omitempty"`
-	TradingClass string           `json:"trading_class,omitempty"`
-	PrimaryExch  string           `json:"primary_exchange"`
-	Currency     string           `json:"currency"`
-	Market       marketcal.Market `json:"market"`
-	// At is when IBKR answered it.
-	At time.Time `json:"at"`
-}
-
-// sameLine reports whether two records name one line on one venue.
-func (k *coreContract) sameLine(o *coreContract) bool {
-	return k != nil && o != nil && k.ConID == o.ConID && strings.EqualFold(k.PrimaryExch, o.PrimaryExch)
-}
-
-func (k *coreContract) label() string {
-	if k == nil {
-		return ""
-	}
-	return coreListingLabel(ibkrlib.Listing{ConID: k.ConID, Symbol: k.Symbol, TradingClass: k.TradingClass, PrimaryExch: k.PrimaryExch})
-}
-
-// coreListingLabel names a line for a hold: "contract 9031 IUSE (class
-// EUET) on LSEETF".
-func coreListingLabel(l ibkrlib.Listing) string {
-	out := fmt.Sprintf("contract %d %s", l.ConID, nonEmptyString(l.Symbol, "(no symbol)"))
-	if l.TradingClass != "" && !strings.EqualFold(l.TradingClass, l.Symbol) {
-		out += " (class " + l.TradingClass + ")"
-	}
-	return out + " on " + nonEmptyString(l.PrimaryExch, nonEmptyString(l.Exchange, "no exchange"))
-}
-
 // corePin is the last resolution of the policy's request (ISIN, currency
 // and any con_id).
 type corePin struct {
 	request string
 	at      time.Time
 	// contract is the line in use; nil while the core holds on it.
-	contract *coreContract
+	contract *strategymonth.Line
 	// lines are every line IBKR listed under the ISIN in the currency, the
 	// same fund whatever their symbol.
 	lines []int
@@ -232,7 +194,7 @@ func (s *Server) handleCoreResolve(ctx context.Context, req *rpc.Request) (*rpc.
 
 // coreResolve finds the core's contract on the background lane:
 // resolveInstrument on the policy's fund and currency.
-func (s *Server) coreResolve(ctx context.Context, c *risk.Constitution) *coreContract {
+func (s *Server) coreResolve(ctx context.Context, c *risk.Constitution) *strategymonth.Line {
 	if c == nil || c.Mandate == nil || c.Mandate.Core == nil {
 		return nil
 	}
@@ -245,7 +207,7 @@ func (s *Server) coreResolve(ctx context.Context, c *risk.Constitution) *coreCon
 // keeps what the last one found and is retried after corePinRetryAfter. It
 // returns the contract in use, nil while the strategy holds on it. name is
 // how the strategy is named in holds ("the core"), table its policy table.
-func (s *Server) resolveInstrument(ctx context.Context, inst register.Instrument, name, table string) *coreContract {
+func (s *Server) resolveInstrument(ctx context.Context, inst register.Instrument, name, table string) *strategymonth.Line {
 	if inst.ISIN == "" {
 		return nil
 	}
@@ -299,7 +261,7 @@ func (s *Server) pinOf(request string) corePin {
 // holds on none, on several, on a line Canary has no calendar for, on a
 // written exchange IBKR does not list it on, and, without a pin, on a line
 // other than the one the strategy last used. The line in use is remembered.
-func (s *Server) chooseLine(ctx context.Context, inst register.Instrument, name, table string, listings []ibkrlib.Listing, now time.Time) (*coreContract, []int, string) {
+func (s *Server) chooseLine(ctx context.Context, inst register.Instrument, name, table string, listings []ibkrlib.Listing, now time.Time) (*strategymonth.Line, []int, string) {
 	isin, ccy, pinned := inst.ISIN, inst.Currency, inst.ConID
 	var lines []ibkrlib.Listing
 	var ids []int
@@ -312,7 +274,7 @@ func (s *Server) chooseLine(ctx context.Context, inst register.Instrument, name,
 	listed := func() string {
 		labels := make([]string, len(lines))
 		for i, l := range lines {
-			labels[i] = coreListingLabel(l)
+			labels[i] = strategymonth.ListingLabel(l)
 		}
 		return strings.Join(labels, "; ")
 	}
@@ -337,27 +299,27 @@ func (s *Server) chooseLine(ctx context.Context, inst register.Instrument, name,
 	default:
 		chosen = &lines[0]
 	}
-	k := &coreContract{Version: coreContractDocVer, ISIN: isin, ConID: chosen.ConID, Symbol: strings.ToUpper(strings.TrimSpace(chosen.Symbol)), LocalSymbol: chosen.LocalSymbol,
+	k := &strategymonth.Line{Version: coreContractDocVer, ISIN: isin, ConID: chosen.ConID, Symbol: strings.ToUpper(strings.TrimSpace(chosen.Symbol)), LocalSymbol: chosen.LocalSymbol,
 		TradingClass: chosen.TradingClass, PrimaryExch: strings.ToUpper(strings.TrimSpace(chosen.PrimaryExch)), Currency: normCcy(chosen.Currency), At: now}
 	if t := strings.ToUpper(strings.TrimSpace(chosen.SecType)); t != "" && t != "STK" {
-		return nil, ids, fmt.Sprintf("IBKR lists %s as %s, not a fund line", k.label(), t)
+		return nil, ids, fmt.Sprintf("IBKR lists %s as %s, not a fund line", k.Label(), t)
 	}
 	if k.Symbol == "" {
 		return nil, ids, fmt.Sprintf("IBKR's record of contract %d names no symbol to read its series by", k.ConID)
 	}
 	market, ok := briefview.VenueMarket(k.PrimaryExch)
 	if !ok {
-		return nil, ids, fmt.Sprintf("IBKR lists %s, and Canary carries no exchange calendar for %s", k.label(), nonEmptyString(k.PrimaryExch, "a line without a primary exchange"))
+		return nil, ids, fmt.Sprintf("IBKR lists %s, and Canary carries no exchange calendar for %s", k.Label(), nonEmptyString(k.PrimaryExch, "a line without a primary exchange"))
 	}
 	k.Market = market
 	if want := strings.ToUpper(strings.TrimSpace(inst.Exchange)); want != "" && want != k.PrimaryExch && !coreListedOn(*chosen, want) {
-		return nil, ids, fmt.Sprintf("the policy names exchange %s, and IBKR does not list %s there; remove exchange from %s or write one IBKR lists, with a higher policy_version", want, k.label(), table)
+		return nil, ids, fmt.Sprintf("the policy names exchange %s, and IBKR does not list %s there; remove exchange from %s or write one IBKR lists, with a higher policy_version", want, k.Label(), table)
 	}
 	used := s.coreUsed(ctx, isin, ccy)
-	if pinned == 0 && used != nil && !used.sameLine(k) {
-		return nil, ids, fmt.Sprintf("IBKR now lists %s under %s in %s; %s last used %s. Write con_id = %d into %s with a higher policy_version to use the new line", k.label(), isin, ccy, name, used.label(), k.ConID, table)
+	if pinned == 0 && used != nil && !used.SameLine(k) {
+		return nil, ids, fmt.Sprintf("IBKR now lists %s under %s in %s; %s last used %s. Write con_id = %d into %s with a higher policy_version to use the new line", k.Label(), isin, ccy, name, used.Label(), k.ConID, table)
 	}
-	if !used.sameLine(k) || used.Symbol != k.Symbol || used.TradingClass != k.TradingClass || used.Market != k.Market {
+	if !used.SameLine(k) || used.Symbol != k.Symbol || used.TradingClass != k.TradingClass || used.Market != k.Market {
 		if err := s.rememberCore(ctx, k); err != nil && s.logger != nil {
 			s.logger.Warnf("core contract %d: kept in memory, the database save failed: %v", k.ConID, err)
 		}
@@ -386,20 +348,20 @@ func coreUsedScope(isin, ccy string) string {
 
 // coreUsed is the contract the core last used for an ISIN and currency,
 // loaded once from the database.
-func (s *Server) coreUsed(ctx context.Context, isin, ccy string) *coreContract {
+func (s *Server) coreUsed(ctx context.Context, isin, ccy string) *strategymonth.Line {
 	key := isin + "|" + ccy
 	st := &s.engines.coreTargets
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if st.used == nil {
-		st.used, st.usedRevisions, st.usedLoaded = map[string]*coreContract{}, map[string]int64{}, map[string]bool{}
+		st.used, st.usedRevisions, st.usedLoaded = map[string]*strategymonth.Line{}, map[string]int64{}, map[string]bool{}
 	}
 	if !st.usedLoaded[key] {
 		st.usedLoaded[key] = true
 		if s.coreStore != nil {
 			doc, ok, err := s.coreStore.GetStateDocument(ctx, coreUsedScope(isin, ccy), stateKindCoreContract)
 			if err == nil && ok {
-				var saved coreContract
+				var saved strategymonth.Line
 				if json.Unmarshal(doc.JSON, &saved) == nil && saved.Version == coreContractDocVer && saved.ISIN == isin && saved.Currency == ccy && saved.ConID > 0 {
 					st.used[key] = &saved
 					st.usedRevisions[key] = doc.Revision
@@ -416,13 +378,13 @@ func (s *Server) coreUsed(ctx context.Context, isin, ccy string) *coreContract {
 
 // rememberCore keeps the contract in use; a failed write keeps it in memory
 // for this process and says so.
-func (s *Server) rememberCore(ctx context.Context, k *coreContract) error {
+func (s *Server) rememberCore(ctx context.Context, k *strategymonth.Line) error {
 	key := k.ISIN + "|" + k.Currency
 	st := &s.engines.coreTargets
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if st.used == nil {
-		st.used, st.usedRevisions, st.usedLoaded = map[string]*coreContract{}, map[string]int64{}, map[string]bool{}
+		st.used, st.usedRevisions, st.usedLoaded = map[string]*strategymonth.Line{}, map[string]int64{}, map[string]bool{}
 	}
 	saved := *k
 	st.used[key], st.usedLoaded[key] = &saved, true
@@ -447,7 +409,7 @@ func (s *Server) rememberCore(ctx context.Context, k *coreContract) error {
 
 // coreContractInUse is the core's line of its last resolution, nil while
 // the core holds on its contract or none was resolved.
-func (s *Server) coreContractInUse() *coreContract {
+func (s *Server) coreContractInUse() *strategymonth.Line {
 	if s.policies.riskPolicies == nil {
 		return nil
 	}
@@ -461,7 +423,7 @@ func (s *Server) coreContractInUse() *coreContract {
 
 // instrumentInUse is the line any strategy's last resolution uses for an
 // ISIN, nil while none does.
-func (s *Server) instrumentInUse(isin string) *coreContract {
+func (s *Server) instrumentInUse(isin string) *strategymonth.Line {
 	st := &s.engines.coreTargets
 	st.mu.Lock()
 	defer st.mu.Unlock()
@@ -476,14 +438,14 @@ func (s *Server) instrumentInUse(isin string) *coreContract {
 
 // corePinState is the last resolution of the core's request
 // (instrumentPinState on the policy's fund).
-func (s *Server) corePinState(p *risk.ConstitutionMandateCore) (contract *coreContract, hold, lookupErr string, asked bool) {
+func (s *Server) corePinState(p *risk.ConstitutionMandateCore) (contract *strategymonth.Line, hold, lookupErr string, asked bool) {
 	return s.instrumentPinState(coreInstrument(p))
 }
 
 // instrumentPinState is the last resolution of an instrument's request: the
 // line in use, why the strategy holds on its contract, the last lookup that
 // got no answer, and whether IBKR was asked for this request at all.
-func (s *Server) instrumentPinState(inst register.Instrument) (contract *coreContract, hold, lookupErr string, asked bool) {
+func (s *Server) instrumentPinState(inst register.Instrument) (contract *strategymonth.Line, hold, lookupErr string, asked bool) {
 	if inst.ISIN == "" {
 		return nil, "", "", false
 	}
@@ -522,14 +484,14 @@ func (s *Server) registerFundLines(ctx context.Context) map[string]string {
 			continue
 		}
 		if used := s.coreUsed(ctx, inst.ISIN, inst.Currency); used != nil {
-			out[mandateConLegID(used.ConID)] = inst.ISIN
+			out[mandatebook.ContractLegID(used.ConID)] = inst.ISIN
 		}
 		pin := s.pinOf(instrumentRequestKey(inst))
 		if pin.contract != nil {
-			out[mandateConLegID(pin.contract.ConID)] = inst.ISIN
+			out[mandatebook.ContractLegID(pin.contract.ConID)] = inst.ISIN
 		}
 		for _, id := range pin.lines {
-			out[mandateConLegID(id)] = inst.ISIN
+			out[mandatebook.ContractLegID(id)] = inst.ISIN
 		}
 	}
 	if len(out) == 0 {
@@ -537,9 +499,6 @@ func (s *Server) registerFundLines(ctx context.Context) map[string]string {
 	}
 	return out
 }
-
-// mandateConLegID is the mandate leg ID of a contract.
-func mandateConLegID(conID int) string { return fmt.Sprintf("con:%d", conID) }
 
 // coreContractIDs are the contracts protection's automatic sales leave out:
 // the core's line in use and

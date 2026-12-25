@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -388,18 +389,18 @@ func TestHedgeCloseRowWaitsForTheUSSession(t *testing.T) {
 // hedgeReviewInput is a book at a stated loss room, with the index gap shocked.
 func hedgeReviewInput(t *testing.T, pos *rpc.PositionsResult, room float64) mandateReductionInput {
 	t.Helper()
-	legs, notModelled, fxNow, reasons := mandateLegsFromPositions(pos, "EUR", mandateTestNow)
+	legs, notModelled, fxNow, reasons := mandatebook.Legs(pos, "EUR", mandateTestNow)
 	if len(reasons) > 0 {
 		t.Fatal(reasons)
 	}
 	in := mandate.Input{Now: mandateTestNow, BaseCurrency: "EUR", Policy: mandate.Policy{MaxLossPct: 30, VolTargetPct: 15, GapShockPct: 25, GapRoomPct: 33.3, IndexGapShockPct: 12},
 		Capital: mandate.Capital{Known: true, BaseCurrency: "EUR", BudgetBase: room / 0.3, Room: 1, BudgetAnnualSD: 1e9},
-		Legs:    legs, NotModelled: notModelled, FXNow: fxNow, Series: map[string]mandate.Series{"SPY": mandateSeriesInput(mandateTestSeries("u:SPY", 0.16, 1, 0), mandateTestNow)}, FX: map[string]mandate.Series{}}
+		Legs:    legs, NotModelled: notModelled, FXNow: fxNow, Series: map[string]mandate.Series{"SPY": mandatebook.SeriesInput(mandateTestSeries("u:SPY", 0.16, 1, 0), mandateTestNow)}, FX: map[string]mandate.Series{}}
 	for _, name := range hedgeReviewNames {
-		in.Series[name] = mandateSeriesInput(mandateTestSeries("u:SPY", 0.22, 1, 0), mandateTestNow)
+		in.Series[name] = mandatebook.SeriesInput(mandateTestSeries("u:SPY", 0.22, 1, 0), mandateTestNow)
 	}
 	if _, ok := fxNow["USD"]; ok {
-		in.FX["USD"] = mandateSeriesInput(mandateTestSeries("fx:USD", 0.08, 9, 0), mandateTestNow)
+		in.FX["USD"] = mandatebook.SeriesInput(mandateTestSeries("fx:USD", 0.08, 9, 0), mandateTestNow)
 	}
 	return mandateReductionVerdict(in, 2)
 }

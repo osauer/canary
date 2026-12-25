@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -137,7 +138,7 @@ func TestMandateCycleQuantityFollowsTheOrderGate(t *testing.T) {
 	pos := protectionTestBook()
 	calls := pos.Options[0]
 	in := input(pos, pol)
-	c := &mandateCut{row: calls, full: 100, step: 1, units: 100}
+	c := &mandatebook.Cut{Row: calls, Full: 100, Step: 1, Units: 100}
 	qty, waits := mandateCycleQuantity(c, in, "EUR")
 	if qty != 40 || !strings.Contains(waits, "hold one order to 40") {
 		t.Fatalf("cut the gate admits: %d %q, want 40 by the money cap", qty, waits)
@@ -162,11 +163,11 @@ func TestMandateCycleQuantityFollowsTheOrderGate(t *testing.T) {
 
 	// An order last held within the contract cap is sized again once the
 	// gate lifts the cap; one the money cap set is kept through a mark move.
-	c = &mandateCut{row: calls, full: 100, step: 1, units: 100, prevUnits: 100, prevQty: 5}
+	c = &mandatebook.Cut{Row: calls, Full: 100, Step: 1, Units: 100, PrevUnits: 100, PrevQty: 5}
 	if qty, _ := mandateCycleQuantity(c, in, "EUR"); qty != 40 {
 		t.Fatalf("order kept at the lifted contract cap: %d, want 40", qty)
 	}
-	c = &mandateCut{row: calls, full: 100, step: 1, units: 100, prevUnits: 100, prevQty: 38}
+	c = &mandatebook.Cut{Row: calls, Full: 100, Step: 1, Units: 100, PrevUnits: 100, PrevQty: 38}
 	if qty, waits := mandateCycleQuantity(c, in, "EUR"); qty != 38 || !strings.Contains(waits, "kept at 38") {
 		t.Fatalf("order kept through a mark move: %d %q, want 38", qty, waits)
 	}
@@ -177,15 +178,15 @@ func TestMandateCycleQuantityFollowsTheOrderGate(t *testing.T) {
 	// is smaller, and a second call sale from there raises its delta.
 	short := protectionTestBook(rpc.PositionView{Symbol: "SYNC", SecType: rpc.SecTypeStock, ConID: protectionTestShort, Currency: "EUR", Quantity: -6500, Multiplier: 1, Mark: 100, MarketValue: -650000})
 	in = input(short, pol)
-	first := &mandateCut{row: short.Options[0], full: 100, step: 1, units: 100}
-	second := &mandateCut{row: short.Options[1], full: 60, step: 1, units: 60}
+	first := &mandatebook.Cut{Row: short.Options[0], Full: 100, Step: 1, Units: 100}
+	second := &mandatebook.Cut{Row: short.Options[1], Full: 60, Step: 1, Units: 60}
 	if qty, _ := mandateCycleQuantity(second, in, "EUR"); qty != 40 {
 		t.Fatalf("second line judged alone: %d, want 40", qty)
 	}
 	if qty, _ = mandateCycleQuantity(first, in, "EUR"); qty != 40 {
 		t.Fatalf("first line: %d, want 40", qty)
 	}
-	in.Exits.record(first.row, rpc.OrderActionSell, qty)
+	in.Exits.record(first.Row, rpc.OrderActionSell, qty)
 	if qty, _ := mandateCycleQuantity(second, in, "EUR"); qty != 5 {
 		t.Fatalf("second line after the first has taken the book short: %d, want the contract cap", qty)
 	}

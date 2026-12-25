@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/core"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/markettape"
+	"github.com/osauer/canary/v5/internal/daemon/strategymonth"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/register"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -56,7 +58,7 @@ func (s *Server) handleStrategyReplay(ctx context.Context, req *rpc.Request) (*r
 	if !ok {
 		return nil, errBadRequest(unknownStrategyMessage(id, s.resolvedRegister(c)))
 	}
-	name := strategyName(r.Entry)
+	name := strategymonth.Name(r.Entry)
 	inst := s.requestedInstrument(r)
 	if inst.ISIN == "" {
 		return nil, errBadRequest(fmt.Sprintf("%s names no instrument to replay; `canary strategy %s` says why it holds", name, id))
@@ -84,16 +86,16 @@ func (s *Server) handleStrategyReplay(ctx context.Context, req *rpc.Request) (*r
 	if s.testSeams.marketHistoryFetchForTest != nil {
 		fetch = s.testSeams.marketHistoryFetchForTest
 	}
-	need := bindMandateHistoryNeed(instrumentSeriesNeed(seriesKeyFor(r, contract.ConID), contract))
+	need := mandatebook.BindNeed(instrumentSeriesNeed(seriesKeyFor(r, contract.ConID), contract))
 	hist, err := fetch(ctx, rpc.MarketHistoryParams{Contract: need.Contract, Range: strategyReplayRange}, 0, now)
 	if err != nil {
-		return nil, fmt.Errorf("no %s daily history for the replay: %w", contract.label(), err)
+		return nil, fmt.Errorf("no %s daily history for the replay: %w", contract.Label(), err)
 	}
 	dates, closes, err := replaySeries(hist, need.Contract)
 	if err != nil {
-		return nil, fmt.Errorf("the %s daily history cannot be replayed: %w", contract.label(), err)
+		return nil, fmt.Errorf("the %s daily history cannot be replayed: %w", contract.Label(), err)
 	}
-	latest, _, why := coreDecisionDays(now, contract.Market)
+	latest, _, why := strategymonth.DecisionDays(now, contract.Market)
 	if why != "" {
 		return nil, errBadRequest(why)
 	}
@@ -123,7 +125,7 @@ func replaySeries(hist *rpc.MarketHistoryResult, want rpc.ContractParams) (dates
 	if hist == nil || len(hist.Points) == 0 {
 		return nil, nil, errors.New("no daily bars")
 	}
-	if !mandateHistoryContractMatches(hist.Contract, want) {
+	if !mandatebook.ContractMatches(hist.Contract, want) {
 		return nil, nil, errors.New("the daily history belongs to a different or unproven contract")
 	}
 	if hist.Interval != "1 day" {
@@ -143,14 +145,14 @@ func replaySeries(hist *rpc.MarketHistoryResult, want rpc.ContractParams) (dates
 }
 
 // replayStrategySeries runs core.Replay over a series on the entry's
-// exchange calendar, as the monthly evaluation reads it (coreCalendar: the
+// exchange calendar, as the monthly evaluation reads it (strategymonth.Sessions: the
 // official sessions where the embedded calendar covers them, the series'
 // own dates before), under the entry's terms and the fixed replay sizing.
 // The handler calls it after the broker read; the series-file harness
 // (strategy_replay_test.go) calls it on a `canary market --json` dump, so
 // the two never differ.
-func replayStrategySeries(r register.Resolved, contract *coreContract, trend core.Trend, dates []string, closes []float64, from, to string, now time.Time) *rpc.StrategyReplayResult {
-	sessions, off := coreCalendar(dates, to, now, contract.Market)
+func replayStrategySeries(r register.Resolved, contract *strategymonth.Line, trend core.Trend, dates []string, closes []float64, from, to string, now time.Time) *rpc.StrategyReplayResult {
+	sessions, off := strategymonth.Sessions(dates, to, now, contract.Market)
 	terms := core.ReplayTerms{BandPct: r.Terms.BandPct, MinOrderBase: r.Terms.MinOrderBase}
 	ruleID, specHash := r.Entry.Rule, nonEmptyString(r.SpecHash, r.Entry.SpecHash)
 	if r.Rule != nil {

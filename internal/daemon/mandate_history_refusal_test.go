@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -45,18 +46,18 @@ func TestMandateHistoryPermissionRefusalIsFinalForTheSession(t *testing.T) {
 			if refused {
 				return nil, &ibkrlib.HistoricalRequestError{Code: 162, Message: "Historical Market Data Service error message:No market data permissions for IBIS2 STK"}
 			}
-			day, _, _ := mandateLastSessionsIn(at, marketcal.MarketDEXetra)
+			day, _, _ := mandatebook.LastSessions(at, marketcal.MarketDEXetra)
 			stamp, _ := time.Parse(time.DateOnly, day)
 			return &rpc.MarketHistoryResult{Contract: p.Contract, Interval: "1 day", AsOf: at, Source: "synthetic", Points: []rpc.MarketHistoryPoint{{At: stamp, Value: 100}}}, nil
 		}
 		return srv
 	}
-	need := mandateHistoryNeed{Key: "strategy:s6-trend:con:7001", Contract: rpc.ContractParams{ConID: 7001, Symbol: "SYNE", SecType: "STK", Exchange: "IBIS2", Currency: "EUR"}, Market: marketcal.MarketDEXetra}
+	need := mandatebook.SeriesNeed{Key: "strategy:s6-trend:con:7001", Contract: rpc.ContractParams{ConID: 7001, Symbol: "SYNE", SecType: "STK", Exchange: "IBIS2", Currency: "EUR"}, Market: marketcal.MarketDEXetra}
 	source := &fakeSetupSource{}
 	srv := newServer()
 	for range 5 {
 		srv.refreshMandateSeries(t.Context(), source, need)
-		now = now.Add(mandateHistoryRetryAfter)
+		now = now.Add(mandatebook.ReadRetryAfter)
 	}
 	source.stale = true // a reconnect
 	srv.refreshMandateSeries(t.Context(), source, need)
@@ -66,7 +67,7 @@ func TestMandateHistoryPermissionRefusalIsFinalForTheSession(t *testing.T) {
 	if reads != 1 {
 		t.Fatalf("one session, a reconnect and a restart asked %d times, want once", reads)
 	}
-	if why, _ := srv.mandateSeriesFailure(bindMandateHistoryNeed(need).Key); !strings.Contains(why, "No market data permissions") {
+	if why, _ := srv.engines.mandateHistory.Failure(srv.closeAccess(), mandatebook.BindNeed(need).Key); !strings.Contains(why, "No market data permissions") {
 		t.Fatalf("after the restart the verdict cannot name the refusal: %q", why)
 	}
 
@@ -74,7 +75,7 @@ func TestMandateHistoryPermissionRefusalIsFinalForTheSession(t *testing.T) {
 	// INFO, not as a new warning.
 	now = time.Date(2026, 10, 19, 22, 0, 0, 0, time.UTC)
 	srv.refreshMandateSeries(t.Context(), source, need)
-	now = now.Add(mandateHistoryRetryAfter)
+	now = now.Add(mandatebook.ReadRetryAfter)
 	srv.refreshMandateSeries(t.Context(), source, need)
 	if reads != 2 {
 		t.Fatalf("the next session asked %d times in all, want 2", reads)
@@ -90,7 +91,8 @@ func TestMandateHistoryPermissionRefusalIsFinalForTheSession(t *testing.T) {
 	if reads != 3 || srv.mandateHistoryForNeed(t.Context(), need) == nil {
 		t.Fatalf("reads %d, series kept %v; want the series read once it is served", reads, srv.mandateHistoryForNeed(t.Context(), need) != nil)
 	}
-	if why, _ := newServer().mandateSeriesFailure(bindMandateHistoryNeed(need).Key); why != "" {
+	srv = newServer()
+	if why, _ := srv.engines.mandateHistory.Failure(srv.closeAccess(), mandatebook.BindNeed(need).Key); why != "" {
 		t.Fatalf("a served series still carries the refusal: %q", why)
 	}
 }
@@ -104,12 +106,12 @@ func TestMandateHistoryOtherFailuresKeepTheirRetries(t *testing.T) {
 		reads++
 		return nil, &ibkrlib.HistoricalRequestError{Code: 162, Message: "HMDS query returned no data"}
 	}
-	need := mandateHistoryNeed{Key: "u:SYNX", Contract: rpc.ContractParams{Symbol: "SYNX", SecType: "STK", Currency: "USD"}}
+	need := mandatebook.SeriesNeed{Key: "u:SYNX", Contract: rpc.ContractParams{Symbol: "SYNX", SecType: "STK", Currency: "USD"}}
 	for range 5 {
 		srv.refreshMandateSeries(t.Context(), &fakeSetupSource{}, need)
-		now = now.Add(mandateHistoryRetryAfter)
+		now = now.Add(mandatebook.ReadRetryAfter)
 	}
-	if reads != mandateHistoryAttemptsPerSession {
-		t.Fatalf("reads %d, want the session budget %d", reads, mandateHistoryAttemptsPerSession)
+	if reads != mandatebook.ReadAttemptsPerSession {
+		t.Fatalf("reads %d, want the session budget %d", reads, mandatebook.ReadAttemptsPerSession)
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -108,7 +109,7 @@ func (s *Server) reduceHedgePlan(ctx context.Context, p rpc.TradeProposalReduceP
 	} else {
 		lines := 0
 		book, lines, unread = hedgeBookWithWorkingSales(book, commitments.lineSales)
-		book = mandateInputWithLegs(book, commitments.pending)
+		book = mandatebook.WithLegs(book, commitments.pending)
 		for _, l := range commitments.pending {
 			working -= l.Quantity
 		}
@@ -161,13 +162,13 @@ func (s *Server) reduceHedgePlan(ctx context.Context, p rpc.TradeProposalReduceP
 		unchanged()
 		return block("hedge_unsized", contract.LocalSymbol+" has no multiplier or rate to the base currency", "Retry once the positions carry the rate.")
 	}
-	id := mandateConLegID(contract.ConID)
+	id := mandatebook.ContractLegID(contract.ConID)
 	hedge := mandate.Leg{ID: id, Symbol: contract.LocalSymbol, Underlying: mandate.MicroSP500Future, Kind: mandate.KindStock, Quantity: -1, Multiplier: mult,
 		Currency: normCcy(contract.Currency), Spot: price}
 	// A held copy of this contract keeps its mandate valuation when quantities
 	// merge. Measure one unit on that same book, rather than mix its held mark
 	// with the new quote and size past the model's neutral point.
-	one := mandate.Evaluate(mandateInputWithLegs(book, []mandate.Leg{hedge}))
+	one := mandate.Evaluate(mandatebook.WithLegs(book, []mandate.Leg{hedge}))
 	if one.Stresses == nil {
 		unchanged()
 		return block("hedge_unsized", "the mandate cannot measure one hedge contract", "Retry once the mandate has measured the book.")
@@ -223,7 +224,7 @@ func (s *Server) reduceHedgePlan(ctx context.Context, p rpc.TradeProposalReduceP
 	res.Legs = append(res.Legs, leg)
 	res.LegCount = 1
 	hedge.Quantity = -float64(n)
-	after := mandateInputWithLegs(book, []mandate.Leg{hedge})
+	after := mandatebook.WithLegs(book, []mandate.Leg{hedge})
 	res.IndexLoss, res.PlanLossMeasure = indexLossBetween(book, after), planLossMeasureBetween(book, after)
 	if quote != nil && quote.Bid != nil && quote.Ask != nil && *quote.Bid > 0 && *quote.Ask >= *quote.Bid {
 		res.TradeCostBase = new((*quote.Ask - *quote.Bid) / 2 * float64(n) * mult * fx)
@@ -281,7 +282,7 @@ const hedgeUnmeasured = "unmeasured"
 func hedgeSaleRefusal(input mandate.Input, hedge mandate.Leg, n int) string {
 	hedge.Quantity = -float64(n)
 	before := mandate.Evaluate(input)
-	v := mandate.Evaluate(mandateInputWithLegs(input, []mandate.Leg{hedge}))
+	v := mandate.Evaluate(mandatebook.WithLegs(input, []mandate.Leg{hedge}))
 	if v.Stresses == nil || v.Status == mandate.StatusUnknown || before.Stresses == nil {
 		return hedgeUnmeasured
 	}

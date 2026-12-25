@@ -16,6 +16,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/daemon/strategymonth"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/register"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -50,55 +51,10 @@ const (
 	coreLimitDistanceCode      = "core_limit_far_from_decision_close"
 )
 
-// coreLimitRule says how the row's limit is priced at preview (D2).
-const coreLimitRule = "the live mid, snapped to the tick grid, never crossing the mid"
-
-// coreRowInput is what the core's rows read: the core's verdict of this
-// refresh, its contract, its register state and the mandate's state. The
-// engine gathers it; tests build it directly.
-type coreRowInput struct {
-	// Active is true while the constitution carries [mandate.core].
-	Active   bool
-	Result   *rpc.CoreTargetResult
-	Contract *coreContract
-	State    register.State
-	ScalePct float64
-	Scope    stateio.BrokerScope
-	// ReductionStands says a mandate_reduction row of the core's contract
-	// stands this generation: no core buy beside it. An open breach episode
-	// does not hold buys: a sleeve inside its allocation adds while the
-	// reduction runs, as the gate admits.
-	ReductionStands bool
-	// Entry is the register entry the row is for; its zero value (and the
-	// core's own entry) is the core.
-	Entry register.Resolved
-}
-
-// isCore reports whether the input is the core's.
-func (in coreRowInput) isCore() bool {
-	return in.Entry.Entry.Form == "" || in.Entry.Entry.Form == risk.StrategyFormCore
-}
-
-// bucket is the proposal bucket of the input's rows.
-func (in coreRowInput) bucket() string {
-	if in.isCore() {
-		return rpc.TradeProposalBucketCoreRebalance
-	}
-	return rpc.TradeProposalBucketStrategyRebalance
-}
-
-// name is how the input's rows name their strategy.
-func (in coreRowInput) name() string {
-	if in.isCore() {
-		return "the core"
-	}
-	return strategyName(in.Entry.Entry)
-}
-
 // resolveCoreInput honours the test seam, else reads the daemon's own core
 // verdict; the mandate's state comes from this generation's rows.
-func (e *proposalEngine) resolveCoreInput(ctx context.Context, scope stateio.BrokerScope, mandateStatus *rpc.TradeProposalMandateStatus, rows []rpc.TradeProposal, now time.Time) coreRowInput {
-	var in coreRowInput
+func (e *proposalEngine) resolveCoreInput(ctx context.Context, scope stateio.BrokerScope, mandateStatus *rpc.TradeProposalMandateStatus, rows []rpc.TradeProposal, now time.Time) strategymonth.RowInput {
+	var in strategymonth.RowInput
 	switch {
 	case e != nil && e.coreInput != nil:
 		in = e.coreInput(now)
@@ -116,15 +72,15 @@ func (e *proposalEngine) resolveCoreInput(ctx context.Context, scope stateio.Bro
 
 // coreRowInput evaluates the core on the kept mandate verdict, as
 // core.target does, and resolves its register entry.
-func (s *Server) coreRowInput(ctx context.Context, now time.Time) coreRowInput {
+func (s *Server) coreRowInput(ctx context.Context, now time.Time) strategymonth.RowInput {
 	if s == nil || s.policies.riskPolicies == nil {
-		return coreRowInput{}
+		return strategymonth.RowInput{}
 	}
 	c := s.policies.riskPolicies.snapshot().policy
 	if c == nil || c.Mandate == nil || c.Mandate.Core == nil {
-		return coreRowInput{}
+		return strategymonth.RowInput{}
 	}
-	in := coreRowInput{Active: true, Result: s.evaluateCoreTarget(ctx, now)}
+	in := strategymonth.RowInput{Active: true, Result: s.evaluateCoreTarget(ctx, now)}
 	if reg, ok := resolvedCore(s.resolvedRegister(c)); ok {
 		in.State, in.ScalePct = reg.State, reg.ScalePct
 	}
@@ -136,8 +92,8 @@ func (s *Server) coreRowInput(ctx context.Context, now time.Time) coreRowInput {
 // generation, by id: the entry's verdict on the kept mandate verdict, its
 // line and its register state, with the mandate's state from this
 // generation's rows. The engine's test seam answers for the server.
-func (e *proposalEngine) resolveStrategyInputs(ctx context.Context, scope stateio.BrokerScope, mandateStatus *rpc.TradeProposalMandateStatus, rows []rpc.TradeProposal, now time.Time) []coreRowInput {
-	var ins []coreRowInput
+func (e *proposalEngine) resolveStrategyInputs(ctx context.Context, scope stateio.BrokerScope, mandateStatus *rpc.TradeProposalMandateStatus, rows []rpc.TradeProposal, now time.Time) []strategymonth.RowInput {
+	var ins []strategymonth.RowInput
 	switch {
 	case e != nil && e.strategyInputs != nil:
 		ins = e.strategyInputs(now)
@@ -158,17 +114,17 @@ func (e *proposalEngine) resolveStrategyInputs(ctx context.Context, scope statei
 
 // strategyRowInputs evaluates every register entry but the core, as
 // strategy.target does, each with its resolved line.
-func (s *Server) strategyRowInputs(ctx context.Context, now time.Time) []coreRowInput {
+func (s *Server) strategyRowInputs(ctx context.Context, now time.Time) []strategymonth.RowInput {
 	if s == nil || s.policies.riskPolicies == nil {
 		return nil
 	}
 	c := s.policies.riskPolicies.snapshot().policy
-	var out []coreRowInput
+	var out []strategymonth.RowInput
 	for _, r := range s.resolvedRegister(c) {
 		if r.Entry.Form == risk.StrategyFormCore {
 			continue
 		}
-		in := coreRowInput{Active: true, Entry: r, State: r.State, ScalePct: r.ScalePct, Result: s.evaluateStrategyTarget(ctx, now, r)}
+		in := strategymonth.RowInput{Active: true, Entry: r, State: r.State, ScalePct: r.ScalePct, Result: s.evaluateStrategyTarget(ctx, now, r)}
 		if r.Instrument.ISIN != "" {
 			in.Contract, _, _, _ = s.instrumentPinState(s.requestedInstrument(r))
 		}
@@ -177,278 +133,18 @@ func (s *Server) strategyRowInputs(ctx context.Context, now time.Time) []coreRow
 	return out
 }
 
-// coreWindow lists the sessions a decision's row is served for: the first
-// core.WindowSessions sessions on the line's calendar after the decision
-// day that the US also trades (review S8). On the London line an early
-// close ends before the US open and is skipped like a US holiday; on Xetra
-// an early close stays a session. Ends early past the calendars' coverage.
-func coreWindow(decision string, market marketcal.Market, now time.Time) []string {
-	day, err := time.Parse(time.DateOnly, decision)
-	if err != nil {
-		return nil
-	}
-	cal := marketcal.NewWithClock(func() time.Time { return now })
-	var out []string
-	for range 45 {
-		day = day.AddDate(0, 0, 1)
-		d := day.Format(time.DateOnly)
-		line, err := cal.Query(marketcal.Query{Market: market, Date: d, Days: 1})
-		if err != nil || line.Session.State == marketcal.StateUnknown {
-			return out
-		}
-		us, err := cal.Query(marketcal.Query{Market: marketcal.MarketUSEquity, Date: d, Days: 1})
-		if err != nil || us.Session.State == marketcal.StateUnknown {
-			return out
-		}
-		lineOpen := line.Session.State == marketcal.StateRegular || line.Session.State == marketcal.StateEarlyClose && market != marketcal.MarketUKLSE
-		usOpen := us.Session.State == marketcal.StateRegular || us.Session.State == marketcal.StateEarlyClose
-		if lineOpen && usOpen {
-			out = append(out, d)
-			if len(out) == core.WindowSessions {
-				return out
-			}
-		}
-	}
-	return out
-}
-
-// coreSessionClose is the scheduled close of a session on the line's
-// calendar; false when the calendar does not cover it.
-func coreSessionClose(date string, market marketcal.Market, now time.Time) (time.Time, bool) {
-	cal := marketcal.NewWithClock(func() time.Time { return now })
-	res, err := cal.Query(marketcal.Query{Market: market, Date: date, Days: 1})
-	if err != nil || res.Session.Close.IsZero() {
-		return time.Time{}, false
-	}
-	return res.Session.Close, true
-}
-
-// coreWindowSession is the window session the row is for at now: the first
-// whose close is still ahead. ok is false once the window has ended.
-func coreWindowSession(window []string, market marketcal.Market, now time.Time) (session string, ok bool) {
-	for _, d := range window {
-		if closeAt, known := coreSessionClose(d, market, now); known && now.Before(closeAt) {
-			return d, true
-		}
-	}
-	return "", false
-}
-
-// coreOpenSession is the session a sale to zero continues in past the
-// window: today's session on the line's calendar while it has not closed,
-// else the next one the US also trades.
-func coreOpenSession(market marketcal.Market, now time.Time) string {
-	cal := marketcal.NewWithClock(func() time.Time { return now })
-	probe, err := cal.Query(marketcal.Query{Market: market, At: now, Days: 1})
-	if err != nil {
-		return ""
-	}
-	loc, err := time.LoadLocation(probe.Session.Timezone)
-	if err != nil {
-		return ""
-	}
-	day := now.In(loc).AddDate(0, 0, -1)
-	for range 45 {
-		day = day.AddDate(0, 0, 1)
-		d := day.Format(time.DateOnly)
-		line, err := cal.Query(marketcal.Query{Market: market, Date: d, Days: 1})
-		if err != nil || line.Session.State == marketcal.StateUnknown {
-			return ""
-		}
-		if line.Session.State != marketcal.StateRegular && line.Session.State != marketcal.StateEarlyClose || !now.Before(line.Session.Close) {
-			continue
-		}
-		us, err := cal.Query(marketcal.Query{Market: marketcal.MarketUSEquity, Date: d, Days: 1})
-		if err != nil || us.Session.State == marketcal.StateUnknown {
-			return ""
-		}
-		if us.Session.State == marketcal.StateRegular || us.Session.State == marketcal.StateEarlyClose {
-			return d
-		}
-	}
-	return ""
-}
-
-// coreEpisode keys a month's rows: core:<account>:<mode>:<YYYY-MM>.
-func coreEpisode(scope stateio.BrokerScope, decision string) string {
-	month := decision
-	if len(decision) >= 7 {
-		month = decision[:7]
-	}
-	return fmt.Sprintf("core:%s:%s:%s", strings.TrimSpace(scope.KeyAccount()), scope.Mode, month)
-}
-
-// strategyEpisode keys a month's rows of the input's entry: the core's
-// episode, or strategy:<id>:<account>:<mode>:<YYYY-MM> for another entry,
-// so two entries' rows of one month never share an episode.
-func strategyEpisode(in coreRowInput, scope stateio.BrokerScope, decision string) string {
-	if in.isCore() {
-		return coreEpisode(scope, decision)
-	}
-	return "strategy:" + in.Entry.Entry.ID + ":" + strings.TrimPrefix(coreEpisode(scope, decision), "core:")
-}
-
-// coreRowTerms builds the order terms of a decision's row: the one builder
-// the live row and the shadow intent share, so a shadow intent carries the
-// terms its live row would (strategy-register.md, section 3).
-func coreRowTerms(k *coreContract, decision string, scope stateio.BrokerScope, now time.Time) rpc.CoreRowTerms {
-	return strategyRowTerms(coreRowInput{}, k, decision, scope, now)
-}
-
-// strategyRowTerms is coreRowTerms for the input's entry: the same terms,
-// under the entry's episode.
-func strategyRowTerms(in coreRowInput, k *coreContract, decision string, scope stateio.BrokerScope, now time.Time) rpc.CoreRowTerms {
-	terms := rpc.CoreRowTerms{OrderType: rpc.OrderTypeLMT, TIF: rpc.OrderTIFDay, Limit: coreLimitRule, Exchange: "SMART", Episode: strategyEpisode(in, scope, decision)}
-	if k != nil {
-		terms.PrimaryExchange = k.PrimaryExch
-		terms.Window = coreWindow(decision, k.Market, now)
-	}
-	return terms
-}
-
-// coreContractParams is the core's contract as its row orders it: by
-// contract id, routed SMART with the line's venue as IBKR names it.
-func coreContractParams(k *coreContract) rpc.ContractParams {
-	return rpc.ContractParams{ConID: k.ConID, Symbol: k.Symbol, SecType: "STK", Market: coreContractMarket(k.Market), Exchange: "SMART", PrimaryExch: k.PrimaryExch,
-		Currency: k.Currency, LocalSymbol: k.LocalSymbol, TradingClass: k.TradingClass, Multiplier: 1}
-}
-
-// coreContractMarket names the line's market the way quote and readiness
-// code read it from a contract.
-func coreContractMarket(market marketcal.Market) string {
-	switch market {
-	case marketcal.MarketDEXetra:
-		return "de"
-	case marketcal.MarketUKLSE:
-		return "uk"
-	default:
-		return ""
-	}
-}
-
-// corePlan is the row builder's decision for one generation: the action
-// and why, the window, the session the row is for, and why no row is
-// served when none is.
-type corePlan struct {
-	Kind     string
-	Quantity int
-	Why      string
-	Window   []string
-	Session  string
-	// Hold says the decision holds and only the sale to zero the frozen
-	// month wants is served, for review (review S6).
-	Hold    bool
-	Reasons []string
-}
-
-// corePlanFor applies the register, the window and the rule's action to a
-// generation: a row only while the core is live, the month is decided, the
-// rule wants a buy, a sell or a sale to zero, and the window stands (a sale
-// to zero continues past it until sold).
-func corePlanFor(in coreRowInput, now time.Time) corePlan {
-	res := in.Result
-	var plan corePlan
-	if !in.Active || res == nil || !res.Active {
-		plan.Reasons = append(plan.Reasons, "the core sleeve is inactive")
-		return plan
-	}
-	if !in.isCore() {
-		return strategyPlanGate(in, now)
-	}
-	if in.State != register.StateLive {
-		plan.Reasons = append(plan.Reasons, fmt.Sprintf("the core runs in %s and serves no row; its decision reaches the shadow record only", nonEmptyString(string(in.State), "no stage")))
-		return plan
-	}
-	if in.Contract == nil {
-		plan.Reasons = append(plan.Reasons, "the core's contract is not resolved")
-		return plan
-	}
-	return corePlanDecided(in, now)
-}
-
-// strategyPlanGate is corePlanFor's register and contract test for another
-// entry, in the entry's own words: a row only while it is live, never in
-// another stage (a hold names its reasons, suspended serves none).
-func strategyPlanGate(in coreRowInput, now time.Time) corePlan {
-	var plan corePlan
-	name := in.name()
-	switch in.State {
-	case register.StateLive:
-	case register.StateHold:
-		plan.Reasons = append(plan.Reasons, name+" holds and serves no row: "+strings.Join(in.Entry.Reasons, "; "))
-		return plan
-	default:
-		plan.Reasons = append(plan.Reasons, fmt.Sprintf("%s is %s and serves no row", name, nonEmptyString(string(in.State), "unwritten")))
-		return plan
-	}
-	if in.Contract == nil {
-		plan.Reasons = append(plan.Reasons, name+"'s contract is not resolved")
-		return plan
-	}
-	return corePlanDecided(in, now)
-}
-
-// corePlanDecided is corePlanFor past the register: the month's action, the
-// window and the session.
-func corePlanDecided(in coreRowInput, now time.Time) corePlan {
-	res := in.Result
-	var plan corePlan
-	d, a := res.Decision, res.Action
-	if d == nil || d.Decision == "" || a == nil {
-		plan.Reasons = append(plan.Reasons, "no month is decided")
-		plan.Reasons = append(plan.Reasons, res.Reasons...)
-		return plan
-	}
-	held := 0
-	if res.Holding != nil {
-		held = res.Holding.Shares
-	}
-	plan.Window = coreWindow(d.Decision, in.Contract.Market, now)
-	switch {
-	case res.Status == rpc.CoreStatusReady && (a.Kind == core.ActionBuy || a.Kind == core.ActionSell || a.Kind == core.ActionSellAll) && a.Quantity > 0:
-		plan.Kind, plan.Quantity, plan.Why = a.Kind, a.Quantity, a.Why
-	case res.Status == rpc.CoreStatusHold && d.Status == core.StatusOK && !d.TrendOn && !d.Drift && held > 0:
-		// Review S6: a data hold stops buys, and the sale to zero the frozen
-		// month wants goes to the owner for review, with the hold named.
-		plan.Kind, plan.Quantity, plan.Hold = core.ActionSellAll, held, true
-		plan.Why = "the trend is off and " + in.name() + " holds: the sale to zero goes to you for review (" + strings.Join(res.Reasons, "; ") + ")"
-	default:
-		plan.Kind, plan.Why = a.Kind, a.Why
-		plan.Reasons = append(plan.Reasons, a.Why)
-		if res.Status == rpc.CoreStatusHold {
-			plan.Reasons = append(plan.Reasons, res.Reasons...)
-		}
-		return plan
-	}
-	session, open := coreWindowSession(plan.Window, in.Contract.Market, now)
-	switch {
-	case open:
-		plan.Session = session
-	case plan.Kind == core.ActionSellAll:
-		plan.Session = coreOpenSession(in.Contract.Market, now)
-		if plan.Session == "" {
-			plan.Reasons = append(plan.Reasons, "no session the US also trades is within the calendar's coverage")
-		}
-	case len(plan.Window) == 0:
-		plan.Reasons = append(plan.Reasons, fmt.Sprintf("no window session after %s is within the calendars' coverage", d.Decision))
-	default:
-		plan.Reasons = append(plan.Reasons, fmt.Sprintf("the %d-session window after %s ended with %s; what is left waits for the next decision", core.WindowSessions, d.Decision, plan.Window[len(plan.Window)-1]))
-	}
-	return plan
-}
-
 // coreRebalanceProposals serves the core's row for this generation, or
 // none, with the core's status. Nil status while the constitution carries no
 // [mandate.core]. A buy is served blocked while a reduction of the line
 // stands, and any row while an order for the contract works, so nobody
 // sends it; the refusal is on the row.
-func (e *proposalEngine) coreRebalanceProposals(ctx context.Context, policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, in coreRowInput, sources rpc.TradeProposalSourceFingerprints, now time.Time) ([]rpc.TradeProposal, *rpc.TradeProposalCoreStatus) {
+func (e *proposalEngine) coreRebalanceProposals(ctx context.Context, policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, in strategymonth.RowInput, sources rpc.TradeProposalSourceFingerprints, now time.Time) ([]rpc.TradeProposal, *rpc.TradeProposalCoreStatus) {
 	if !in.Active {
 		return nil, nil
 	}
-	plan := corePlanFor(in, now)
+	plan := strategymonth.PlanFor(in, now)
 	st := &rpc.TradeProposalCoreStatus{State: nonEmptyString(string(in.State), "inactive"), Kind: plan.Kind, Quantity: plan.Quantity, Why: plan.Why, Window: plan.Window, Reasons: plan.Reasons}
-	if !in.isCore() {
+	if !in.IsCore() {
 		st.Strategy, st.Sleeve = in.Entry.Entry.ID, in.Entry.Entry.Sleeve
 	}
 	if in.Result != nil && in.Result.Decision != nil {
@@ -469,8 +165,8 @@ func (e *proposalEngine) coreRebalanceProposals(ctx context.Context, policy poli
 		// own, and the decision step judges the buy by its sleeve as the
 		// gate does.
 		what, line := "core buy", "the core's line"
-		if !in.isCore() {
-			what, line = in.Entry.Entry.ID+" buy", in.name()+"'s line"
+		if !in.IsCore() {
+			what, line = in.Entry.Entry.ID+" buy", in.Name()+"'s line"
 		}
 		proposalBlock(&p, coreBuyBesideReductionCode, "a mandate reduction of "+line+" stands this generation: no "+what+" beside it")
 	}
@@ -504,10 +200,70 @@ func (e *proposalEngine) coreWorkingOrderBlockers(ctx context.Context, p rpc.Tra
 	return out
 }
 
+// coreLimitRule says how the row's limit is priced at preview (D2).
+const coreLimitRule = "the live mid, snapped to the tick grid, never crossing the mid"
+
+// coreEpisode keys a month's rows: core:<account>:<mode>:<YYYY-MM>.
+func coreEpisode(scope stateio.BrokerScope, decision string) string {
+	month := decision
+	if len(decision) >= 7 {
+		month = decision[:7]
+	}
+	return fmt.Sprintf("core:%s:%s:%s", strings.TrimSpace(scope.KeyAccount()), scope.Mode, month)
+}
+
+// strategyEpisode keys a month's rows of the input's entry: the core's
+// episode, or strategy:<id>:<account>:<mode>:<YYYY-MM> for another entry,
+// so two entries' rows of one month never share an episode.
+func strategyEpisode(in strategymonth.RowInput, scope stateio.BrokerScope, decision string) string {
+	if in.IsCore() {
+		return coreEpisode(scope, decision)
+	}
+	return "strategy:" + in.Entry.Entry.ID + ":" + strings.TrimPrefix(coreEpisode(scope, decision), "core:")
+}
+
+// coreRowTerms builds the order terms of a decision's row: the one builder
+// the live row and the shadow intent share, so a shadow intent carries the
+// terms its live row would (strategy-register.md, section 3).
+func coreRowTerms(k *strategymonth.Line, decision string, scope stateio.BrokerScope, now time.Time) rpc.CoreRowTerms {
+	return strategyRowTerms(strategymonth.RowInput{}, k, decision, scope, now)
+}
+
+// strategyRowTerms is coreRowTerms for the input's entry: the same terms,
+// under the entry's episode.
+func strategyRowTerms(in strategymonth.RowInput, k *strategymonth.Line, decision string, scope stateio.BrokerScope, now time.Time) rpc.CoreRowTerms {
+	terms := rpc.CoreRowTerms{OrderType: rpc.OrderTypeLMT, TIF: rpc.OrderTIFDay, Limit: coreLimitRule, Exchange: "SMART", Episode: strategyEpisode(in, scope, decision)}
+	if k != nil {
+		terms.PrimaryExchange = k.PrimaryExch
+		terms.Window = strategymonth.Window(decision, k.Market, now)
+	}
+	return terms
+}
+
+// coreContractParams is the core's contract as its row orders it: by
+// contract id, routed SMART with the line's venue as IBKR names it.
+func coreContractParams(k *strategymonth.Line) rpc.ContractParams {
+	return rpc.ContractParams{ConID: k.ConID, Symbol: k.Symbol, SecType: "STK", Market: coreContractMarket(k.Market), Exchange: "SMART", PrimaryExch: k.PrimaryExch,
+		Currency: k.Currency, LocalSymbol: k.LocalSymbol, TradingClass: k.TradingClass, Multiplier: 1}
+}
+
+// coreContractMarket names the line's market the way quote and readiness
+// code read it from a contract.
+func coreContractMarket(market marketcal.Market) string {
+	switch market {
+	case marketcal.MarketDEXetra:
+		return "de"
+	case marketcal.MarketUKLSE:
+		return "uk"
+	default:
+		return ""
+	}
+}
+
 // coreRow builds the month's row: the order the rule wants on the confirmed
 // holding, with the decision's figures and the terms, for the owner's
 // review.
-func coreRow(policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, sources rpc.TradeProposalSourceFingerprints, now time.Time, in coreRowInput, plan corePlan) rpc.TradeProposal {
+func coreRow(policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, sources rpc.TradeProposalSourceFingerprints, now time.Time, in strategymonth.RowInput, plan strategymonth.Plan) rpc.TradeProposal {
 	res, k := in.Result, in.Contract
 	contract := coreContractParams(k)
 	held, price := 0, 0.0
@@ -534,7 +290,7 @@ func coreRow(policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, s
 		trend = "trend off"
 	}
 	head, confirm := "core sleeve", "you confirm this row on your device, or Desk's controller sends it under the standing mandate you confirmed there; nothing else sends it, and it is never pre-authorised"
-	if !in.isCore() {
+	if !in.IsCore() {
 		head = fmt.Sprintf("%s strategy (sleeve %s)", in.Entry.Entry.ID, in.Entry.Entry.Sleeve)
 	}
 	if plan.Hold {
@@ -566,12 +322,12 @@ func coreRow(policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, s
 		details = append(details, fmt.Sprintf("sized on the %s mandate verdict of %s, afresh at every generation", res.Mandate.Status, mandateClock(res.Mandate.EvaluatedAt)))
 	}
 	if res.Action != nil && res.Action.HeadroomCut {
-		details = append(details, fmt.Sprintf("cut to the mandate's headroom: the book at most at %.0f%% of the budget and of each gap cap, %s inside its allocation", core.HeadroomFactor*100, in.name()))
+		details = append(details, fmt.Sprintf("cut to the mandate's headroom: the book at most at %.0f%% of the budget and of each gap cap, %s inside its allocation", core.HeadroomFactor*100, in.Name()))
 	}
 	if plan.Hold {
-		details = append(details, in.name()+" holds: "+strings.Join(res.Reasons, "; "))
+		details = append(details, in.Name()+" holds: "+strings.Join(res.Reasons, "; "))
 	}
-	bucket := in.bucket()
+	bucket := in.Bucket()
 	p := rpc.TradeProposal{Key: proposalKey(bucket, contract, action), State: rpc.TradeProposalStateGenerated, Bucket: bucket,
 		Symbol: contract.Symbol, SecType: "STK", Action: action, Quantity: plan.Quantity, MaxQuantity: plan.Quantity, PositionQuantity: float64(held), PositionEffect: effect,
 		OrderType: rpc.OrderTypeLMT, TIF: rpc.OrderTIFDay, Contract: contract, Reason: reason, Details: details,
@@ -583,7 +339,7 @@ func coreRow(policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, s
 	}
 	p.Core = &rpc.TradeProposalCore{Decision: d.Decision, TrendOn: d.TrendOn, Kind: plan.Kind, Target: target, Held: held, ScalePct: in.ScalePct,
 		ConID: k.ConID, Currency: k.Currency, DecisionClose: d.LineClose(), Session: plan.Session, Sleeve: risk.CoreStrategyID, Stage: string(in.State), Terms: terms, OwnerReview: plan.Hold}
-	if !in.isCore() {
+	if !in.IsCore() {
 		p.Core.Sleeve, p.Core.Strategy = in.Entry.Entry.Sleeve, in.Entry.Entry.ID
 		if in.Entry.Rule != nil {
 			p.Core.Rule = in.Entry.Rule.ID
@@ -716,11 +472,11 @@ func (s *Server) recordStrategyDecision(ctx context.Context, res *rpc.CoreTarget
 	if f == nil || f.Decision != res.Decision.Decision {
 		return
 	}
-	in := coreRowInput{Active: true, Result: res, Contract: contract, State: reg.State, ScalePct: reg.ScalePct, Scope: scope}
+	in := strategymonth.RowInput{Active: true, Result: res, Contract: contract, State: reg.State, ScalePct: reg.ScalePct, Scope: scope}
 	if reg.Entry.Form != risk.StrategyFormCore {
 		in.Entry = reg
 	}
-	plan := corePlanFor(in, now)
+	plan := strategymonth.PlanFor(in, now)
 	if res.Status != rpc.CoreStatusReady && !plan.Hold {
 		return // the month may still clear; nothing is recorded for a hold
 	}
@@ -736,7 +492,7 @@ func (s *Server) recordStrategyDecision(ctx context.Context, res *rpc.CoreTarget
 		if plan.Kind != core.ActionBuy {
 			action = rpc.OrderActionSell
 		}
-		row.Served, row.RowKey = true, proposalKey(in.bucket(), coreContractParams(contract), action)
+		row.Served, row.RowKey = true, proposalKey(in.Bucket(), coreContractParams(contract), action)
 	}
 	// The record follows the row the window actually serves: a month first
 	// recorded as "no buy" (the verdict read reduce, a breach stood) is
@@ -790,7 +546,7 @@ func (s *Server) coreDecisionSubmitted(f *coreFrozenTarget, scope string) bool {
 // the pending row as the proposal engine serves it, and the recorded
 // decision with what became of its row in the proposal journal. Suspended
 // or on hold the verdict stays read-only.
-func (s *Server) coreFinish(ctx context.Context, res *rpc.CoreTargetResult, contract *coreContract, reg register.Resolved) *rpc.CoreTargetResult {
+func (s *Server) coreFinish(ctx context.Context, res *rpc.CoreTargetResult, contract *strategymonth.Line, reg register.Resolved) *rpc.CoreTargetResult {
 	res.ReadOnly = reg.State != register.StateLive
 	if res.ReadOnly || contract == nil {
 		return res
@@ -806,7 +562,7 @@ func (s *Server) coreFinish(ctx context.Context, res *rpc.CoreTargetResult, cont
 
 // strategyPendingRow is an entry's row in the served snapshot: its bucket,
 // its line and, for another entry, its id.
-func (s *Server) strategyPendingRow(bucket, id string, contract *coreContract) *rpc.CoreRowView {
+func (s *Server) strategyPendingRow(bucket, id string, contract *strategymonth.Line) *rpc.CoreRowView {
 	e := s.engines.tradeProposals
 	if e == nil || contract == nil {
 		return nil

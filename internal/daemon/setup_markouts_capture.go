@@ -8,10 +8,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"slices"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/setupmarkouts"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -19,81 +19,13 @@ const (
 	// setupMarkoutQuoteBudget is the read budget. The read starts this long
 	// before the target so the accepted quote is at or before the target.
 	setupMarkoutQuoteBudget = 5 * time.Second
-	// setupMarkoutMaxQuoteAge is the oldest quote, measured at the target, a
-	// capture may use.
-	setupMarkoutMaxQuoteAge = 60 * time.Second
+
 	// setupMarkoutMaxReads bounds concurrent market-data lines; a target that
 	// cannot get a line before its clock is recorded missing.
 	setupMarkoutMaxReads = 4
 )
 
 var errSetupMarkoutBrokerUnavailable = errors.New("broker session unavailable")
-
-// setupMarkoutQuote is one exact-contract read. AsOf is the older of the two
-// side receipts on the request-owned subscription and is zero when the feed
-// does not establish source freshness (frozen, delayed or cached sides).
-type setupMarkoutQuote struct {
-	Bid, Ask         *float64
-	BidSize, AskSize *float64
-	AsOf             time.Time
-	DataType         string
-	ReadStartedAt    time.Time
-	ReadAt           time.Time
-}
-
-// applySetupMarkoutRule resolves one pending target against one read. The
-// quote must be live, two-sided, finite, positive and non-crossed, at or
-// before the target and no older than 60 seconds there, with displayed size
-// on the marking side covering the fill quantity. Otherwise the target is
-// missing with the first failing condition and carries no prices.
-func applySetupMarkoutRule(t rpc.SetupMarkoutTarget, q setupMarkoutQuote, now time.Time) rpc.SetupMarkoutTarget {
-	t.ReadStartedAt, t.ReadAt, t.DataType = q.ReadStartedAt.UTC(), q.ReadAt.UTC(), q.DataType
-	if !q.AsOf.IsZero() {
-		t.QuoteAsOf = q.AsOf.UTC()
-	}
-	markSize := q.BidSize
-	if t.Side == rpc.OrderActionSell {
-		markSize = q.AskSize
-	}
-	reason := ""
-	switch {
-	case q.Bid == nil || q.Ask == nil:
-		reason = "quote_not_two_sided"
-	case !positiveFinite(*q.Bid) || !positiveFinite(*q.Ask):
-		reason = "quote_not_positive_finite"
-	case *q.Ask < *q.Bid:
-		reason = "quote_crossed"
-	case q.DataType != rpc.MarketDataLive:
-		reason = "quote_not_live"
-	case q.AsOf.IsZero():
-		reason = "quote_time_unavailable"
-	case q.AsOf.After(t.TargetAt):
-		reason = "quote_after_target"
-	case t.TargetAt.Sub(q.AsOf) > setupMarkoutMaxQuoteAge:
-		reason = "quote_too_old"
-	case markSize == nil || !positiveFinite(*markSize):
-		reason = "displayed_size_unavailable"
-	case *markSize < t.FillQuantity:
-		reason = "displayed_size_insufficient"
-	case t.Side != rpc.OrderActionBuy && t.Side != rpc.OrderActionSell:
-		reason = "fill_side_unknown"
-	case t.Contract.Multiplier <= 0:
-		reason = "multiplier_unknown"
-	}
-	if reason != "" {
-		return setupMarkoutMissing(t, reason, now)
-	}
-	mark, signed := *q.Bid, t.FillQuantity
-	if t.Side == rpc.OrderActionSell {
-		mark, signed = *q.Ask, -t.FillQuantity
-	}
-	markout := math.Round((mark-t.FillPrice)*signed*float64(t.Contract.Multiplier)*1e6) / 1e6
-	t.Status, t.Reason, t.ResolvedAt = rpc.SetupMarkoutCaptured, "", now.UTC()
-	t.Bid, t.Ask = new(*q.Bid), new(*q.Ask)
-	t.BidSize, t.AskSize = cloneFloat64Ptr(q.BidSize), cloneFloat64Ptr(q.AskSize)
-	t.MarkPrice, t.Markout = new(mark), new(markout)
-	return t
-}
 
 // setupMarkoutBrokerAuthority pins the current connector session without the
 // reconnect side effect of order preview: a markout read never steers the
@@ -119,22 +51,22 @@ func (s *Server) setupMarkoutBrokerAuthority() (*orderPreviewBrokerAuthority, er
 // readSetupMarkoutQuote reads the exact contract through the same
 // request-owned exact-session read used for option-exit evidence, waiting for
 // both sides and their displayed sizes within budget.
-func (s *Server) readSetupMarkoutQuote(ctx context.Context, contract rpc.ContractParams, budget time.Duration) (setupMarkoutQuote, error) {
+func (s *Server) readSetupMarkoutQuote(ctx context.Context, contract rpc.ContractParams, budget time.Duration) (setupmarkouts.Quote, error) {
 	if rt := s.setups.setupMarkouts; rt != nil && rt.quote != nil {
 		return rt.quote(ctx, contract, budget)
 	}
 	authority, err := s.setupMarkoutBrokerAuthority()
 	if err != nil {
-		return setupMarkoutQuote{}, err
+		return setupmarkouts.Quote{}, err
 	}
 	snap, sizes, err := s.exactSessionContractQuote(ctx, authority, contract, budget, true, true)
 	if err != nil {
 		if !s.orderPreviewBrokerAuthorityCurrent(authority) {
-			return setupMarkoutQuote{}, errSetupMarkoutBrokerUnavailable
+			return setupmarkouts.Quote{}, errSetupMarkoutBrokerUnavailable
 		}
-		return setupMarkoutQuote{}, err
+		return setupmarkouts.Quote{}, err
 	}
-	out := setupMarkoutQuote{Bid: snap.Bid, Ask: snap.Ask, DataType: snap.DataType, AsOf: snap.PriceAt}
+	out := setupmarkouts.Quote{Bid: snap.Bid, Ask: snap.Ask, DataType: snap.DataType, AsOf: snap.PriceAt}
 	if sizes.Bid != nil {
 		out.BidSize = new(float64(*sizes.Bid))
 	}
@@ -154,7 +86,7 @@ func (s *Server) captureDueSetupMarkouts(ctx context.Context, now time.Time) {
 		return
 	}
 	groups := map[string][]rpc.SetupMarkoutTarget{}
-	for _, t := range rt.store.pending() {
+	for _, t := range rt.store.Pending() {
 		if now.Before(t.TargetAt.Add(-setupMarkoutQuoteBudget)) || now.After(t.TargetAt) || rt.isInFlight(t) {
 			continue
 		}
@@ -200,12 +132,12 @@ func (s *Server) captureSetupMarkoutGroup(ctx context.Context, group []rpc.Setup
 				reason = "broker_unavailable"
 			}
 			t.ReadStartedAt, t.ReadAt = started.UTC(), now.UTC()
-			resolved = append(resolved, setupMarkoutMissing(t, reason, now))
+			resolved = append(resolved, setupmarkouts.Missing(t, reason, now))
 			continue
 		}
-		resolved = append(resolved, applySetupMarkoutRule(t, q, now))
+		resolved = append(resolved, setupmarkouts.Resolve(t, q, now))
 	}
-	if err := s.setups.setupMarkouts.store.resolve(ctx, resolved); err != nil {
+	if err := s.setups.setupMarkouts.store.Resolve(ctx, resolved); err != nil {
 		s.warnf("setup markout capture: %v", err)
 	}
 }
@@ -215,9 +147,9 @@ func (rt *setupMarkoutRuntime) setInFlight(group []rpc.SetupMarkoutTarget, on bo
 	defer rt.inFlightMu.Unlock()
 	for _, t := range group {
 		if on {
-			rt.inFlight[setupMarkoutKey(t)] = true
+			rt.inFlight[setupmarkouts.Key(t)] = true
 		} else {
-			delete(rt.inFlight, setupMarkoutKey(t))
+			delete(rt.inFlight, setupmarkouts.Key(t))
 		}
 	}
 }

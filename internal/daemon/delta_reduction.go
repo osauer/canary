@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -46,7 +47,7 @@ import (
 //
 // Protection is left out of the book: the
 // book's net delta is measured without the hedge-listed long puts
-// (mandateHedgePut, the lines the mandate's loss measure leaves out too),
+// (mandatebook.HedgePut, the lines the mandate's loss measure leaves out too),
 // unless the order sells one of them, which is judged against the whole
 // book as before. Index puts sized for the book made it lean short as soon
 // as the first calls were sold, and from then every sale of a long call
@@ -203,7 +204,7 @@ func measureDeltaReduction(pos *rpc.PositionsResult, scope stateio.BrokerScope, 
 	}
 	sellsProtection := slices.ContainsFunc(pos.Options, func(row rpc.PositionView) bool {
 		_, want := wanted[row.ConID]
-		return want && mandateHedgePut(pol, row)
+		return want && mandatebook.HedgePut(pol, row)
 	})
 	visit := func(row rpc.PositionView, isOption bool) string {
 		if row.Quantity == 0 {
@@ -213,7 +214,7 @@ func measureDeltaReduction(pos *rpc.PositionsResult, scope stateio.BrokerScope, 
 		if why != "" {
 			return deltaReductionLegDesc(row, isOption) + " " + why
 		}
-		if isOption && !sellsProtection && mandateHedgePut(pol, row) {
+		if isOption && !sellsProtection && mandatebook.HedgePut(pol, row) {
 			ev.ProtectionLeftOut += base
 		} else {
 			ev.BookBefore += base
@@ -487,7 +488,7 @@ func (x *deltaExitPlan) measure(row rpc.PositionView, action string, qty int) (b
 			ev.NetBefore += change
 		}
 	}
-	if !mandateHedgePut(x.pol, row) {
+	if !mandatebook.HedgePut(x.pol, row) {
 		ev.BookBefore -= x.soldProtection
 	}
 	return ev, deltaReductionChanges(draft, position), true
@@ -515,7 +516,7 @@ func (x *deltaExitPlan) record(row rpc.PositionView, action string, qty int) {
 			x.sold = map[string]float64{}
 		}
 		x.sold[ev.Underlying] += after - ev.NetBefore
-		if mandateHedgePut(x.pol, row) {
+		if mandatebook.HedgePut(x.pol, row) {
 			x.soldProtection += after - ev.NetBefore
 		}
 	}

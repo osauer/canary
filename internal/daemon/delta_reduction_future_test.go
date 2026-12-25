@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -44,7 +45,7 @@ func TestDeltaExitCountsAHeldIndexFuture(t *testing.T) {
 	}
 	in := mandateReductionInput{MaxOrderNotional: 1e9, OrderCapBase: limits.CapBase, MaxOptionContracts: limits.MaxOptionContracts,
 		Exits: &deltaExitPlan{pos: pos, pol: pol}}
-	if qty, _ := mandateCycleQuantity(&mandateCut{row: calls, full: 100, step: 1, units: 100}, in, "EUR"); qty != 40 {
+	if qty, _ := mandateCycleQuantity(&mandatebook.Cut{Row: calls, Full: 100, Step: 1, Units: 100}, in, "EUR"); qty != 40 {
 		t.Fatalf("forced cut beside a held hedge: %d contracts, want 40 by the money cap", qty)
 	}
 
@@ -56,7 +57,7 @@ func TestDeltaExitCountsAHeldIndexFuture(t *testing.T) {
 		t.Fatalf("call sale in a book the hedge has tipped short: exempt %v %q, want capped", ok, why)
 	}
 	in.Exits = &deltaExitPlan{pos: pos, pol: pol}
-	if qty, _ := mandateCycleQuantity(&mandateCut{row: calls, full: 100, step: 1, units: 100}, in, "EUR"); qty != 5 {
+	if qty, _ := mandateCycleQuantity(&mandatebook.Cut{Row: calls, Full: 100, Step: 1, Units: 100}, in, "EUR"); qty != 5 {
 		t.Fatalf("forced cut in a book the hedge has tipped short: %d contracts, want the contract cap", qty)
 	}
 

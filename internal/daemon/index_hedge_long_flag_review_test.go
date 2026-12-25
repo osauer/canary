@@ -6,6 +6,7 @@ package daemon
 import (
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -18,7 +19,7 @@ func TestIndexHedgeNotNeededKeepsExternalLongFuture(t *testing.T) {
 	s := hedgeOrderServer(t, 25, mandateReductionStock("SPY", 9101, 3000, 50), short, long)
 	result, in, at, fp := s.currentMandateVerdict()
 	for i := range in.Legs {
-		if in.Legs[i].ID == mandateConLegID(long.ConID) {
+		if in.Legs[i].ID == mandatebook.ContractLegID(long.ConID) {
 			in.Legs[i].Quantity = 120
 		}
 	}

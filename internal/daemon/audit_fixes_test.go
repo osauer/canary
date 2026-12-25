@@ -4,11 +4,9 @@
 package daemon
 
 import (
-	"math"
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -61,24 +59,5 @@ func TestOutsideHoursRefusalAllowsNonUSDStockOnSMART(t *testing.T) {
 	eurStock := rpc.ContractParams{Symbol: "SAP", SecType: "STK", Exchange: "SMART", Currency: "EUR"}
 	if err := night.outsideHoursRefusal(eurStock, rpc.OrderTypeLMT, true, time.Unix(1, 0)); err != nil {
 		t.Fatalf("EUR stock on SMART refused during US night: %v", err)
-	}
-}
-
-func TestMandateNetSpreadLossesFallsBackToCostWhenUnmarked(t *testing.T) {
-	longRow := rpc.PositionView{
-		Symbol: "AAPL", SecType: "OPT", ConID: 3001, Right: "C", Strike: 100, Expiry: "20270115",
-		Multiplier: 100, Quantity: 2, Currency: "USD", AvgCost: 500, MarketValueBase: new(0.0),
-	}
-	shortRow := rpc.PositionView{
-		Symbol: "AAPL", SecType: "OPT", ConID: 3002, Right: "C", Strike: 110, Expiry: "20270115",
-		Multiplier: 100, Quantity: -2, Currency: "USD", AvgCost: 200, MarketValueBase: new(0.0),
-	}
-	legs := []mandate.Leg{
-		{ID: mandateLegID(longRow), Underlying: "AAPL", Kind: mandate.KindOption, Right: "C", Quantity: 2, LossPerUnitBase: 500},
-		{ID: mandateLegID(shortRow), Underlying: "AAPL", Kind: mandate.KindOption, Right: "C", Quantity: -2},
-	}
-	mandateNetSpreadLosses(legs, []rpc.PositionView{longRow, shortRow}, "USD")
-	if math.Abs(legs[0].LossPerUnitBase-300) > 1e-6 {
-		t.Fatalf("unmarked debit spread LossPerUnitBase = %v, want 300 (net cost per contract)", legs[0].LossPerUnitBase)
 	}
 }

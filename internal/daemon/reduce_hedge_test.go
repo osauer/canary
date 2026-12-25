@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -27,7 +28,7 @@ func hedgeServer(t *testing.T, rows ...rpc.PositionView) *Server {
 func hedgeServerOn(t *testing.T, s *Server, rows ...rpc.PositionView) *Server {
 	t.Helper()
 	in := keepMandateEvaluation(t, s, mandateReductionBook(rows...))
-	in.FX["USD"] = mandateSeriesInput(mandateTestSeries("fx:USD", 0.08, 9, 0), mandateTestNow)
+	in.FX["USD"] = mandatebook.SeriesInput(mandateTestSeries("fx:USD", 0.08, 9, 0), mandateTestNow)
 	if in.FXNow == nil {
 		in.FXNow = map[string]float64{}
 	}
@@ -139,7 +140,7 @@ func TestReduceHedgePlanStaysWithinWhatPlacementAdmits(t *testing.T) {
 	if len(res.Blockers) > 0 || len(res.Legs) != 1 || res.Legs[0].ReduceQuantity != 5 {
 		t.Fatalf("plan = %d legs %+v, message %q; want SELL 5 to neutral", len(res.Legs), res.Blockers, res.Message)
 	}
-	if why := hedgeSaleRefusal(*in, mandate.Leg{ID: mandateConLegID(750001), Symbol: "MESZ6", Underlying: mandate.MicroSP500Future, Kind: mandate.KindStock, Multiplier: 5, Currency: "USD", Spot: 6000}, 5); why != "" {
+	if why := hedgeSaleRefusal(*in, mandate.Leg{ID: mandatebook.ContractLegID(750001), Symbol: "MESZ6", Underlying: mandate.MicroSP500Future, Kind: mandate.KindStock, Multiplier: 5, Currency: "USD", Spot: 6000}, 5); why != "" {
 		t.Fatalf("the planned sale would be refused at placement: %s", why)
 	}
 

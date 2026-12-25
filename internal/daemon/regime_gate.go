@@ -15,6 +15,7 @@ import (
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/core"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
+	"github.com/osauer/canary/v5/internal/daemon/strategymonth"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -223,7 +224,7 @@ func regimeGateFrom(in regimeGateInputs, p core.GateParams) *rpc.RegimeGateView 
 		out.Reason = "no SPY or HYG daily history could be read; the regime gate reads off"
 		return out
 	}
-	gi.Calendar, _ = coreCalendar(dates, in.Latest, in.Now, marketcal.MarketUSEquity)
+	gi.Calendar, _ = strategymonth.Sessions(dates, in.Latest, in.Now, marketcal.MarketUSEquity)
 	out.Gate = core.MeasureGate(gi, p)
 	return out
 }

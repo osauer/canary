@@ -15,6 +15,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/core"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -138,7 +139,7 @@ func TestCoreRowIsServedInsideItsAllocationWhileTheBookIsOverBudget(t *testing.T
 		t.Fatalf("the fixture's book reads %s, want over budget", verdict.Status)
 	}
 	allocation, ok := verdict.Allocation(mandate.SleeveCore)
-	if isOver, _ := mandateSleeveOver(allocation); !ok || isOver {
+	if isOver, _ := mandatebook.SleeveOver(allocation); !ok || isOver {
 		t.Fatalf("the fixture's core is over its allocation: %+v", allocation)
 	}
 	rows, st := coreRows(t, srv, engine, over)

@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/core"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
+	"github.com/osauer/canary/v5/internal/daemon/strategymonth"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/register"
@@ -40,11 +42,11 @@ type strategyTargetRun struct {
 	// The traded line: its contract (nil while unresolved), how the holds
 	// name it and its exchange, its latest decision day and its closes (nil
 	// while they cannot be used).
-	contract *coreContract
+	contract *strategymonth.Line
 	sym      string
 	venue    string
 	latest   string
-	series   *mandateHistorySeries
+	series   *mandatebook.CloseSeries
 
 	// The month's signal, and the same signal with the close the target is
 	// sized on.
@@ -67,7 +69,7 @@ type strategyTargetRun struct {
 // strategyTargetLine is the line a month is measured on: the traded line,
 // or the entry's signal series (signal) while it stands in for it.
 type strategyTargetLine struct {
-	contract *coreContract
+	contract *strategymonth.Line
 	dates    []string
 	closes   []float64
 	market   marketcal.Market
@@ -147,7 +149,7 @@ func (s *Server) strategyTargetContract(t *strategyTargetRun) {
 	if contract := t.contract; contract != nil {
 		t.venue = nonEmptyString(marketcal.Label(contract.Market), contract.PrimaryExch)
 		var next, why string
-		t.latest, next, why = coreDecisionDays(t.now, contract.Market)
+		t.latest, next, why = strategymonth.DecisionDays(t.now, contract.Market)
 		res.NextDecision = next
 		if why != "" {
 			t.hold(why)
@@ -172,12 +174,12 @@ func (s *Server) strategyTargetSeries(ctx context.Context, t *strategyTargetRun)
 	}
 	ev := &rpc.CoreEvidence{SeriesKey: need.Key, Missing: series == nil, Calendar: string(contract.Market)}
 	if candidate != nil {
-		ev.Closes, ev.LastClose, ev.FetchedAt, ev.Source, ev.Stale = len(candidate.Closes), candidate.Dates[len(candidate.Dates)-1], candidate.FetchedAt, candidate.Source, mandateSeriesStale(candidate, t.now)
+		ev.Closes, ev.LastClose, ev.FetchedAt, ev.Source, ev.Stale = len(candidate.Closes), candidate.Dates[len(candidate.Dates)-1], candidate.FetchedAt, candidate.Source, mandatebook.SeriesStale(candidate, t.now)
 	}
 	refused := ""
-	if ev.ReadError, ev.ReadErrorAt = s.mandateSeriesFailure(bindMandateHistoryNeed(need).Key); ev.ReadError != "" {
-		refused = fmt.Sprintf("the last read of %s failed at %s UTC: %s", contract.label(), ev.ReadErrorAt.UTC().Format(time.DateTime), ev.ReadError)
-		if _, ok := s.mandateHistoryRefusalFor(ctx, bindMandateHistoryNeed(need).Key); ok {
+	if ev.ReadError, ev.ReadErrorAt = s.engines.mandateHistory.Failure(s.closeAccess(), mandatebook.BindNeed(need).Key); ev.ReadError != "" {
+		refused = fmt.Sprintf("the last read of %s failed at %s UTC: %s", contract.Label(), ev.ReadErrorAt.UTC().Format(time.DateTime), ev.ReadError)
+		if _, ok := s.engines.mandateHistory.Refusal(ctx, s.closeAccess(), mandatebook.BindNeed(need).Key); ok {
 			refused += "; IBKR serves neither live nor delayed bars for it without the exchange's market data subscription; add it at IBKR, and Canary reads it at the next trading session"
 		}
 	}
@@ -192,7 +194,7 @@ func (s *Server) strategyTargetSeries(ctx context.Context, t *strategyTargetRun)
 		series = nil
 	case candidate.Contract.ConID > 0 && candidate.Contract.ConID != contract.ConID:
 		t.hold(fmt.Sprintf("the series' contract %d is not %s's contract %d", candidate.Contract.ConID, t.name, contract.ConID))
-	case !mandateHistoryContractMatches(candidate.Contract, need.Contract):
+	case !mandatebook.ContractMatches(candidate.Contract, need.Contract):
 		t.hold(fmt.Sprintf("the kept %s history does not match its resolved contract identity; the desk reads it again", sym))
 		series = nil
 	case ev.Stale && refused != "":
@@ -235,7 +237,7 @@ func (s *Server) strategyTargetMeasuredLine(ctx context.Context, t *strategyTarg
 		if m != nil {
 			ev = m.Evidence
 			ev.OwnSessions = own
-			sLatest, sNext, why := coreDecisionDays(now, m.Market)
+			sLatest, sNext, why := strategymonth.DecisionDays(now, m.Market)
 			if why != "" {
 				t.hold(why)
 			}
@@ -265,7 +267,7 @@ func (s *Server) strategyTargetDecision(ctx context.Context, t *strategyTargetRu
 	if len(line.dates) == 0 || line.latest == "" || !trendOK {
 		return
 	}
-	sessions, off := coreCalendar(line.dates, line.latest, t.now, line.market)
+	sessions, off := strategymonth.Sessions(line.dates, line.latest, t.now, line.market)
 	for _, d := range off {
 		t.hold(fmt.Sprintf("the %s history carries a bar on %s, when %s was closed", line.sym, d, line.venue))
 	}
@@ -287,7 +289,7 @@ func (s *Server) strategyTargetDecision(ctx context.Context, t *strategyTargetRu
 		t.res.Decision.SignalFrom = fmt.Sprintf("%s (%s) in %s", line.sym, t.r.Signal.ISIN, nonEmptyString(t.r.SignalIn, t.r.Signal.Currency))
 		// The traded line's close of its own last session on or before the
 		// decision day, never an older one.
-		want := strategyLastSessionOnOrBefore(sig.Decision, t.contract.Market, t.now)
+		want := strategymonth.LastSession(sig.Decision, t.contract.Market, t.now)
 		if c, d, ok := strategyLineCloseOn(t.series, sig.Decision); ok && d == want {
 			t.res.Decision.TradedClose = c
 		} else {
@@ -298,14 +300,14 @@ func (s *Server) strategyTargetDecision(ctx context.Context, t *strategyTargetRu
 
 // strategyTargetGuard corroborates a jump on the instrument's returns proxy
 // where the mandate has one; without one a jump holds for review.
-func (s *Server) strategyTargetGuard(ctx context.Context, t *strategyTargetRun, measured *coreContract, window core.Window) {
+func (s *Server) strategyTargetGuard(ctx context.Context, t *strategyTargetRun, measured *strategymonth.Line, window core.Window) {
 	proxy := mandate.ReturnsSeriesFor(measured.Symbol, measured.Currency, measured.ISIN)
 	if proxy == measured.Symbol {
 		proxy = ""
 	}
 	index := core.Series{}
 	if proxy != "" {
-		if spy := s.mandateHistoryForNeed(ctx, mandateIndexHistoryNeed()); spy != nil && proxy == mandate.IndexSymbol {
+		if spy := s.mandateHistoryForNeed(ctx, mandatebook.IndexSeriesNeed()); spy != nil && proxy == mandate.IndexSymbol {
 			index = core.Series{Dates: spy.Dates, Closes: spy.Closes}
 		}
 	}
@@ -370,7 +372,7 @@ func (s *Server) strategyTargetHolding(ctx context.Context, t *strategyTargetRun
 		}
 	}
 	if input != nil && contract != nil {
-		id := mandateConLegID(contract.ConID)
+		id := mandatebook.ContractLegID(contract.ConID)
 		qty := 0.0
 		for _, l := range input.Legs {
 			if l.ID == id && l.Spot > 0 {
@@ -380,7 +382,7 @@ func (s *Server) strategyTargetHolding(ctx context.Context, t *strategyTargetRun
 			case isCore && l.ID == id:
 				qty += l.Quantity
 			case isCore && (input.LineISINs[l.ID] == contract.ISIN || (l.Underlying == core.Symbol || l.Underlying == contract.Symbol) && normCcy(l.Currency) == contract.Currency):
-				t.hold(fmt.Sprintf("a second line of the fund (%s) is held under %s; the core counts only %s", l.Symbol, l.ID, contract.label()))
+				t.hold(fmt.Sprintf("a second line of the fund (%s) is held under %s; the core counts only %s", l.Symbol, l.ID, contract.Label()))
 			}
 		}
 		if !isCore {
@@ -478,7 +480,9 @@ func (s *Server) strategyTargetAct(t *strategyTargetRun) {
 				// keeps none, as the shadow record's hypothetical book is.
 				book = s.withStrategySeries(t.input, r, contract)
 			}
-			add := core.Headroom(want, func(q int) bool { return strategyHeadroomFits(book, contract, e.Sleeve, q, price, verdict, overBudget) })
+			add := core.Headroom(want, func(q int) bool {
+				return strategymonth.HeadroomFits(book, contract, e.Sleeve, q, price, verdict, overBudget)
+			})
 			in.Holdable = held + add
 			res.Sizing.Holdable = &in.Holdable
 		}

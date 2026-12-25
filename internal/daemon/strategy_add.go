@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -390,7 +391,7 @@ func mandateStrategyAddLegs(draft rpc.OrderDraft, in *mandate.Input) (legs []man
 		netBase = strategyAddNetPremium(draft) * fx
 	}
 	for _, leg := range g.Legs {
-		id := mandateConLegID(leg.Contract.ConID)
+		id := mandatebook.ContractLegID(leg.Contract.ConID)
 		var held *mandate.Leg
 		for i := range in.Legs {
 			if in.Legs[i].ID == id && in.Legs[i].Kind == mandate.KindOption {
@@ -452,7 +453,7 @@ func strategyAddBoughtPremiumBase(g *rpc.StrategyOrderDraft, in *mandate.Input) 
 		if leg.Ratio <= 0 {
 			continue
 		}
-		id, value := mandateConLegID(leg.Contract.ConID), 0.0
+		id, value := mandatebook.ContractLegID(leg.Contract.ConID), 0.0
 		for i := range in.Legs {
 			if in.Legs[i].ID == id && in.Legs[i].Kind == mandate.KindOption && in.Legs[i].Quantity > 0 {
 				value = in.Legs[i].LossPerUnitBase

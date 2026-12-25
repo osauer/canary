@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -30,7 +31,7 @@ func mandateReductionFuture(conID int, contracts, mark float64) rpc.PositionView
 // never listed as unstopped.
 func TestMandateHeldIndexFutureCountsInTheBook(t *testing.T) {
 	pos := mandateReductionBook(mandateReductionStock("SPY", 9101, 3000, 50), mandateReductionFuture(750001, -2, 6000))
-	legs, notModelled, fxNow, reasons := mandateLegsFromPositions(pos, "EUR", mandateTestNow)
+	legs, notModelled, fxNow, reasons := mandatebook.Legs(pos, "EUR", mandateTestNow)
 	if len(reasons) > 0 || len(notModelled) > 0 || len(legs) != 2 {
 		t.Fatalf("legs %d, not modelled %v, reasons %v; want two modelled legs", len(legs), notModelled, reasons)
 	}
@@ -55,29 +56,5 @@ func TestMandateHeldIndexFutureCountsInTheBook(t *testing.T) {
 	}
 	if dd, ok := bookdelta.DollarDelta(pos.Stocks[1], false); !ok || !near(dd, -60000) {
 		t.Fatalf("dollar delta %v %v, want -60,000 (quantity × price × multiplier)", dd, ok)
-	}
-}
-
-// A stop that covers the whole future bounds its loss at the stop's
-// distance, at contract value per point: a buy stop 100 points above two
-// short contracts loses 100 × 5 × 2 × 0.9 = 900, which replaces the 5,400
-// index-move figure.
-func TestMandateHeldIndexFutureStopCountsPerPoint(t *testing.T) {
-	pos := mandateReductionBook(mandateReductionFuture(750001, -2, 6000))
-	legs, _, fxNow, reasons := mandateLegsFromPositions(pos, "EUR", mandateTestNow)
-	if len(reasons) > 0 || len(legs) != 1 {
-		t.Fatalf("legs %v reasons %v", legs, reasons)
-	}
-	armed, note := mandateApplyStops(legs, pos, "EUR", map[string][]mandateArmedStop{"con:750001": {{StopPrice: 6100, Quantity: 2}}}, "")
-	if note != "" || len(armed) != 1 || !armed[0].StopArmed || math.Abs(armed[0].LossPerUnitBase-450) > 1e-9 {
-		t.Fatalf("armed = %+v (%q), want 450 a contract and armed", armed, note)
-	}
-	m, why := mandate.MeasureLoss(mandate.Input{BaseCurrency: "EUR", Capital: mandate.Capital{Known: true, Room: 1, BudgetBase: 1000000}, Policy: mandate.Policy{MaxLossPct: 30}, Legs: armed, FXNow: fxNow})
-	if len(why) > 0 || m == nil || math.Abs(m.IndexHedgeBase-900) > 1e-9 || math.Abs(m.TotalBase-900) > 1e-9 {
-		t.Fatalf("measure = %+v (%v), want 900 to the stop", m, why)
-	}
-	unstopped, _ := mandate.MeasureLoss(mandate.Input{BaseCurrency: "EUR", Capital: mandate.Capital{Known: true, Room: 1, BudgetBase: 1000000}, Policy: mandate.Policy{MaxLossPct: 30}, Legs: legs, FXNow: fxNow})
-	if unstopped == nil || math.Abs(unstopped.IndexHedgeBase-5400) > 1e-9 {
-		t.Fatalf("without a stop = %+v, want the 5,400 index-move loss", unstopped)
 	}
 }

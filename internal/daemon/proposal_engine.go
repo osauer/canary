@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/daemon/strategymonth"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
@@ -45,10 +46,10 @@ type proposalEngine struct {
 	// coreInput resolves the core sleeve's verdict and contract for its
 	// monthly row (core_rebalance.go). Test seam; nil evaluates the daemon's
 	// own core target.
-	coreInput func(now time.Time) coreRowInput
+	coreInput func(now time.Time) strategymonth.RowInput
 	// strategyInputs resolves every other register entry's input, by id;
 	// a test seam like coreInput.
-	strategyInputs func(now time.Time) []coreRowInput
+	strategyInputs func(now time.Time) []strategymonth.RowInput
 	// resolve returns the proposal a preview or submit names. Test seam; nil
 	// re-validates against a fresh refresh (revalidatedProposal).
 	resolve  func(ctx context.Context, key, revision string) (rpc.TradeProposal, []rpc.TradingBlocker, error)
