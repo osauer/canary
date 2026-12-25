@@ -130,7 +130,7 @@ func TestFreezeCoreConflictRereadsTheStore(t *testing.T) {
 }
 
 // The London line's quote contract: the core's row names market "uk"
-// (strategymonth.ContractParams), which the quote normaliser once refused as
+// (coreContractParams), which the quote normaliser once refused as
 // unsupported, so no preview of the row could run. It now routes SMART with
 // the line's own venue and currency, and defaults a bare London request to
 // LSE in GBP.

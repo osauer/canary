@@ -17,6 +17,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/daemon/strategymonth"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/register"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -35,7 +36,7 @@ import (
 // confirms it on a device, Canary re-checks it at preview, prepare and
 // submit, and the daemon never sends it by itself. In shadow the same
 // decision reaches only the shadow record, with the same order terms from
-// the one builder here (strategymonth.CoreTerms).
+// the one builder here (coreRowTerms).
 //
 // Every other live register entry ([mandate.strategies.<id>]) is served the
 // same way by the same code (strategy-register.md, section 2; Desk
@@ -199,12 +200,72 @@ func (e *proposalEngine) coreWorkingOrderBlockers(ctx context.Context, p rpc.Tra
 	return out
 }
 
+// coreLimitRule says how the row's limit is priced at preview (D2).
+const coreLimitRule = "the live mid, snapped to the tick grid, never crossing the mid"
+
+// coreEpisode keys a month's rows: core:<account>:<mode>:<YYYY-MM>.
+func coreEpisode(scope stateio.BrokerScope, decision string) string {
+	month := decision
+	if len(decision) >= 7 {
+		month = decision[:7]
+	}
+	return fmt.Sprintf("core:%s:%s:%s", strings.TrimSpace(scope.KeyAccount()), scope.Mode, month)
+}
+
+// strategyEpisode keys a month's rows of the input's entry: the core's
+// episode, or strategy:<id>:<account>:<mode>:<YYYY-MM> for another entry,
+// so two entries' rows of one month never share an episode.
+func strategyEpisode(in strategymonth.RowInput, scope stateio.BrokerScope, decision string) string {
+	if in.IsCore() {
+		return coreEpisode(scope, decision)
+	}
+	return "strategy:" + in.Entry.Entry.ID + ":" + strings.TrimPrefix(coreEpisode(scope, decision), "core:")
+}
+
+// coreRowTerms builds the order terms of a decision's row: the one builder
+// the live row and the shadow intent share, so a shadow intent carries the
+// terms its live row would (strategy-register.md, section 3).
+func coreRowTerms(k *strategymonth.Line, decision string, scope stateio.BrokerScope, now time.Time) rpc.CoreRowTerms {
+	return strategyRowTerms(strategymonth.RowInput{}, k, decision, scope, now)
+}
+
+// strategyRowTerms is coreRowTerms for the input's entry: the same terms,
+// under the entry's episode.
+func strategyRowTerms(in strategymonth.RowInput, k *strategymonth.Line, decision string, scope stateio.BrokerScope, now time.Time) rpc.CoreRowTerms {
+	terms := rpc.CoreRowTerms{OrderType: rpc.OrderTypeLMT, TIF: rpc.OrderTIFDay, Limit: coreLimitRule, Exchange: "SMART", Episode: strategyEpisode(in, scope, decision)}
+	if k != nil {
+		terms.PrimaryExchange = k.PrimaryExch
+		terms.Window = strategymonth.Window(decision, k.Market, now)
+	}
+	return terms
+}
+
+// coreContractParams is the core's contract as its row orders it: by
+// contract id, routed SMART with the line's venue as IBKR names it.
+func coreContractParams(k *strategymonth.Line) rpc.ContractParams {
+	return rpc.ContractParams{ConID: k.ConID, Symbol: k.Symbol, SecType: "STK", Market: coreContractMarket(k.Market), Exchange: "SMART", PrimaryExch: k.PrimaryExch,
+		Currency: k.Currency, LocalSymbol: k.LocalSymbol, TradingClass: k.TradingClass, Multiplier: 1}
+}
+
+// coreContractMarket names the line's market the way quote and readiness
+// code read it from a contract.
+func coreContractMarket(market marketcal.Market) string {
+	switch market {
+	case marketcal.MarketDEXetra:
+		return "de"
+	case marketcal.MarketUKLSE:
+		return "uk"
+	default:
+		return ""
+	}
+}
+
 // coreRow builds the month's row: the order the rule wants on the confirmed
 // holding, with the decision's figures and the terms, for the owner's
 // review.
 func coreRow(policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, sources rpc.TradeProposalSourceFingerprints, now time.Time, in strategymonth.RowInput, plan strategymonth.Plan) rpc.TradeProposal {
 	res, k := in.Result, in.Contract
-	contract := strategymonth.ContractParams(k)
+	contract := coreContractParams(k)
 	held, price := 0, 0.0
 	if res.Holding != nil {
 		held, price = res.Holding.Shares, res.Holding.Price
@@ -223,7 +284,7 @@ func coreRow(policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, s
 		action, effect, verb = rpc.OrderActionSell, rpc.OrderPositionEffectReduce, "sell"
 	}
 	d := res.Decision
-	terms := strategymonth.Terms(in, k, d.Decision, in.Scope, now)
+	terms := strategyRowTerms(in, k, d.Decision, in.Scope, now)
 	trend := "trend on"
 	if !d.TrendOn {
 		trend = "trend off"
@@ -241,7 +302,7 @@ func coreRow(policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, s
 		head, d.Decision, trend, briefview.PluralNoun(target, "share"), briefview.PluralNoun(held, "share"), verb, briefview.PluralNoun(plan.Quantity, "share"), plan.Session, plan.Why)
 	details := []string{
 		confirm,
-		fmt.Sprintf("the limit is %s; the mandate gate, funding and every other gate re-check the order at preview and submit", strategymonth.LimitRule),
+		fmt.Sprintf("the limit is %s; the mandate gate, funding and every other gate re-check the order at preview and submit", coreLimitRule),
 	}
 	if len(plan.Window) > 0 {
 		window := fmt.Sprintf("window %s to %s (%d %s the US also trades)", plan.Window[0], plan.Window[len(plan.Window)-1], len(plan.Window), briefview.PluralNoun(len(plan.Window), "session"))
@@ -431,7 +492,7 @@ func (s *Server) recordStrategyDecision(ctx context.Context, res *rpc.CoreTarget
 		if plan.Kind != core.ActionBuy {
 			action = rpc.OrderActionSell
 		}
-		row.Served, row.RowKey = true, proposalKey(in.Bucket(), strategymonth.ContractParams(contract), action)
+		row.Served, row.RowKey = true, proposalKey(in.Bucket(), coreContractParams(contract), action)
 	}
 	// The record follows the row the window actually serves: a month first
 	// recorded as "no buy" (the verdict read reduce, a breach stood) is

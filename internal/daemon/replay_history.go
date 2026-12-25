@@ -204,7 +204,7 @@ func (s *Server) replayHistoryHeld(ctx context.Context, underlying edgecore.Exit
 
 // replayMandateCloses is the mandate's retained daily series for the
 // contract the replay reads, through the mandate's own identity rules
-// (mandate_history_identity.go): the document under the identity-bound key
+// (mandatebook.SeriesNeed): the document under the identity-bound key
 // of that contract, which is where the mandate keeps an underlying held only
 // through options (mandateOptionUnderlyingContract asks the same contract),
 // else a legacy symbol-only document whose contract matches, as the mandate

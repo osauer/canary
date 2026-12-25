@@ -13,7 +13,6 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/reconcile"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
-	"github.com/osauer/canary/v5/internal/daemon/strategymonth"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -52,7 +51,7 @@ func scopeFamilies(t *testing.T, scope stateio.BrokerScope) map[string]string {
 		"desk executions":      deskExecutionKey(scope, "kind", "id", "suffix"),
 		"tws order control":    twsOrderControlKey(scope, "kind", "id"),
 		"core frozen scope":    coreScope(scope, 42),
-		"core episode":         strategymonth.CoreEpisode(scope, "2026-11-04"),
+		"core episode":         coreEpisode(scope, "2026-11-04"),
 		"strategy mark":        mark.scopeKey(),
 		"opportunity ignored":  opportunityIgnoreKey(scope, "key"),
 		"proposal ignored":     scopedIgnoreKey(scope, "key"),

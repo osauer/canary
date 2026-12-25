@@ -203,7 +203,7 @@ func (s *Server) recordShadowDecision(ctx context.Context, res *rpc.StrategyTarg
 		// The core's session and order terms come from its live row's
 		// builder, so the shadow intent carries what its row would
 		// (core_rebalance.go); an entry's rows are not built yet.
-		t := strategymonth.CoreTerms(contract, d.Decision, s.currentBrokerStateScope(), now)
+		t := coreRowTerms(contract, d.Decision, s.currentBrokerStateScope(), now)
 		terms = &t
 		if len(t.Window) > 0 {
 			forSession = t.Window[0]

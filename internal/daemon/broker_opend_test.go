@@ -21,7 +21,6 @@ import (
 	brokerOpenD "github.com/osauer/canary/v5/internal/broker/opend"
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
-	"github.com/osauer/canary/v5/internal/daemon/strategymonth"
 	"github.com/osauer/canary/v5/internal/discover"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/pkg/futu"
@@ -65,7 +64,7 @@ func TestTheSameAccountIDNeverCollidesAcrossBrokers(t *testing.T) {
 		t.Fatal("two brokers compared equal")
 	}
 	// The kind sits inside the account field, never in front of a family prefix.
-	if got := strategymonth.CoreEpisode(opend, "2026-11-04"); got != "core:opend:U1234567:live:2026-11" {
+	if got := coreEpisode(opend, "2026-11-04"); got != "core:opend:U1234567:live:2026-11" {
 		t.Fatalf("core episode %s", got)
 	}
 	if got := coreScope(opend, 42); got != "opend:U1234567|live|42" {

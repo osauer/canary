@@ -11,12 +11,12 @@ import (
 	"github.com/osauer/canary/v5/internal/marketcal"
 )
 
-// window lists the sessions a decision's row is served for: the first
+// Window lists the sessions a decision's row is served for: the first
 // core.WindowSessions sessions on the line's calendar after the decision
 // day that the US also trades (review S8). On the London line an early
 // close ends before the US open and is skipped like a US holiday; on Xetra
 // an early close stays a session. Ends early past the calendars' coverage.
-func window(decision string, market marketcal.Market, now time.Time) []string {
+func Window(decision string, market marketcal.Market, now time.Time) []string {
 	day, err := time.Parse(time.DateOnly, decision)
 	if err != nil {
 		return nil
