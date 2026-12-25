@@ -471,12 +471,23 @@ const IndexFutureSymbol = "MES"
 // OptionDesc names an option line by symbol, expiry, right and strike:
 // "SYNB 20261218 C 75".
 func OptionDesc(o rpc.PositionView) string {
-	return fmt.Sprintf("%s %s %s %s", o.Symbol, o.Expiry, o.Right, trimFloat(o.Strike))
+	return fmt.Sprintf("%s %s %s %s", o.Symbol, o.Expiry, o.Right, TrimFloat(o.Strike))
 }
 
-// trimFloat renders two decimals without trailing zeros.
-func trimFloat(v float64) string {
+// TrimFloat renders two decimals without trailing zeros.
+func TrimFloat(v float64) string {
 	return strings.TrimRight(strings.TrimRight(fmt.Sprintf("%.2f", v), "0"), ".")
 }
 
 func norm(s string) string { return strings.ToUpper(strings.TrimSpace(s)) }
+
+// IsStockType reports whether a security type names a share: a stock or an
+// ETF.
+func IsStockType(secType string) bool {
+	switch strings.ToUpper(strings.TrimSpace(secType)) {
+	case "STK", "STOCK", "ETF":
+		return true
+	default:
+		return false
+	}
+}

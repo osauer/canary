@@ -137,7 +137,7 @@ order_read_incremental.go 198
 order_read_model.go 455
 order_read_model_fold.go 842
 order_read_model_status.go 442
-order_risk_authority.go 390
+order_risk_authority.go 382
 order_staging_store.go 186
 order_uncovered_short.go 156
 order_write_helpers.go 242
@@ -179,7 +179,7 @@ regime_fetch_market.go 470
 regime_projection_recovery.go 300
 reporting.go 295
 risk_policy_manager.go 185
-rulebook.go 1125
+rulebook.go 1120
 rulebook_policy_manager.go 155
 rulebook_regime_stage.go 209
 scorecard_authority.go 367
@@ -379,7 +379,7 @@ subs.go 1
 [surface]
 
 [total]
-lines that need nothing of Server 60973
+lines that need nothing of Server 60960
 methods of Server and functions that take it 1426
 
 [lock]

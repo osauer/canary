@@ -172,7 +172,7 @@ func reduceSweepCandidates(pos, exposure *rpc.PositionsResult, percent int, cove
 		if soldAgainstBlocker(pos, row) != nil {
 			continue
 		}
-		if isStockLikeSecType(row.SecType) {
+		if bookdelta.IsStockType(row.SecType) {
 			if covered := sharesCoveringShortOptions(coverPos, row); covered > 0 {
 				free := max(0, math.Abs(row.Quantity)-covered)
 				if free < 1 {

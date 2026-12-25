@@ -777,7 +777,7 @@ func rulebookDailyPnLState(account *rpc.AccountResult, dailyPnLDue bool) (failed
 }
 
 func rulebookBaseCurrency(raw string) (string, bool) {
-	currency := normCcy(raw)
+	currency := strings.ToUpper(strings.TrimSpace(raw))
 	if len(currency) != 3 || currency == "BASE" {
 		return "", false
 	}
@@ -1157,7 +1157,7 @@ func rulebookExactStocksBySymbol(pos *rpc.PositionsResult) (map[string]rulebookE
 	for _, stock := range pos.Stocks {
 		symbol := strings.ToUpper(strings.TrimSpace(stock.Symbol))
 		secType := strings.ToUpper(strings.TrimSpace(stock.SecType))
-		if symbol == "" || stock.ConID <= 0 || !isStockLikeSecType(secType) {
+		if symbol == "" || stock.ConID <= 0 || !bookdelta.IsStockType(secType) {
 			if symbol != "" {
 				identity := identities[symbol]
 				identity.ambiguous = true
@@ -1178,7 +1178,7 @@ func rulebookExactStocksBySymbol(pos *rpc.PositionsResult) (map[string]rulebookE
 }
 
 func sameRulebookStockSecurityType(got, want string) bool {
-	return isStockLikeSecType(got) && isStockLikeSecType(want)
+	return bookdelta.IsStockType(got) && bookdelta.IsStockType(want)
 }
 
 // nonBaseExposure sums base-normalized NLV held outside the account's base
@@ -1244,12 +1244,6 @@ func positionsCarryNonBase(pos *rpc.PositionsResult, base string) bool {
 		return true
 	}
 	return false
-}
-
-func trimFloat(v float64) string {
-	s := fmt.Sprintf("%.2f", v)
-	s = strings.TrimRight(s, "0")
-	return strings.TrimRight(s, ".")
 }
 
 // assembleEarnings merges manual overrides with the cache, applies reviewed
@@ -1912,7 +1906,7 @@ func rulebookPercentText(v *float64, lowerBound bool) string {
 	if v == nil {
 		return "an unmeasured share"
 	}
-	text := trimFloat(*v) + "%"
+	text := bookdelta.TrimFloat(*v) + "%"
 	if lowerBound {
 		return "at least " + text
 	}
@@ -2032,7 +2026,7 @@ func rulebookPreviewWarnings(res *rpc.RulesResult, draft rpc.OrderDraft, positio
 	// causes entirely.
 	if r, ok := breached(risk.RuleExitDiscipline); ok && isBuy && isOption {
 		draftDesc := fmt.Sprintf("%s %s %s %s", sym,
-			strings.ReplaceAll(draft.Contract.Expiry, "-", ""), strings.ToUpper(draft.Contract.Right), trimFloat(draft.Contract.Strike))
+			strings.ReplaceAll(draft.Contract.Expiry, "-", ""), strings.ToUpper(draft.Contract.Right), bookdelta.TrimFloat(draft.Contract.Strike))
 		for _, o := range r.Offenders {
 			if strings.EqualFold(o.Leg, draftDesc) {
 				out = append(out, warn(r, fmt.Sprintf("%s is already past the exit-discipline loss fence; averaging down resets the basis and hides the loss.", draftDesc)))
@@ -2067,7 +2061,7 @@ func rulebookPreviewWarnings(res *rpc.RulesResult, draft rpc.OrderDraft, positio
 // security type do not count.
 func draftSellsShortOnMargin(draft rpc.OrderDraft, position rpc.OrderPositionImpact) bool {
 	if !strings.EqualFold(draft.Action, rpc.OrderActionSell) ||
-		!(isStockLikeSecType(draft.Contract.SecType) || strings.EqualFold(draft.Contract.SecType, "OPT")) {
+		!(bookdelta.IsStockType(draft.Contract.SecType) || strings.EqualFold(draft.Contract.SecType, "OPT")) {
 		return false
 	}
 	switch position.Effect {

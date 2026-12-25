@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -266,7 +267,7 @@ func reduceTargetRowWithCover(pos, coverPos *rpc.PositionsResult, conID int, sym
 		return row, []rpc.TradingBlocker{*b}
 	}
 	row.Quantity = line
-	if isStockLikeSecType(row.SecType) {
+	if bookdelta.IsStockType(row.SecType) {
 		if coverPos == nil {
 			coverPos = pos
 		}

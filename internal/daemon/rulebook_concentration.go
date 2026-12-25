@@ -59,7 +59,7 @@ func rulebookStockLines(pos *rpc.PositionsResult, baseCcy string) map[string]rul
 	}
 	sums := map[string]*agg{}
 	for _, p := range pos.Stocks {
-		if p.Quantity == 0 || !isStockLikeSecType(p.SecType) {
+		if p.Quantity == 0 || !bookdelta.IsStockType(p.SecType) {
 			continue
 		}
 		sym := strings.ToUpper(strings.TrimSpace(p.Symbol))
@@ -170,7 +170,7 @@ func (s *Server) attachRulebookLiquidity(ctx context.Context, names []risk.NameI
 	options := map[string]rpc.PositionView{}
 	if pos != nil {
 		for _, p := range pos.Stocks {
-			if sym := strings.ToUpper(strings.TrimSpace(p.Symbol)); sym != "" && isStockLikeSecType(p.SecType) {
+			if sym := strings.ToUpper(strings.TrimSpace(p.Symbol)); sym != "" && bookdelta.IsStockType(p.SecType) {
 				if _, seen := stocks[sym]; !seen {
 					stocks[sym] = p
 				}
@@ -330,7 +330,7 @@ func rulebookRiskCapitalFrom(c *risk.Constitution, baseCcy string, report func()
 	if len(missing) > 0 {
 		return &risk.RiskCapitalInput{Missing: strings.Join(missing, " and ") + " in risk-policy.toml"}
 	}
-	if want, have := normCcy(c.Capital.BaseCurrency), normCcy(baseCcy); want != "" && have != "" && want != have {
+	if want, have := strings.ToUpper(strings.TrimSpace(c.Capital.BaseCurrency)), strings.ToUpper(strings.TrimSpace(baseCcy)); want != "" && have != "" && want != have {
 		return &risk.RiskCapitalInput{Missing: fmt.Sprintf("risk capital in the account's base currency (the constitution declares %s, the account reports %s)", want, have)}
 	}
 	rep := report()

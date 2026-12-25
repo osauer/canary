@@ -46,7 +46,7 @@ const previewUncoveredShortCode = "uncovered_short_option"
 func uncoveredShortBlocker(pos *rpc.PositionsResult, scope stateio.BrokerScope, draft rpc.OrderDraft, inv protectiveExitInventory) *rpc.TradingBlocker {
 	underlying := normSym(draft.Contract.Symbol)
 	option := strings.EqualFold(strings.TrimSpace(draft.Contract.SecType), "OPT")
-	if draft.StrategyGroup != nil || draft.Quantity <= 0 || draft.Contract.ConID <= 0 || underlying == "" || (!option && !isStockLikeSecType(draft.Contract.SecType)) {
+	if draft.StrategyGroup != nil || draft.Quantity <= 0 || draft.Contract.ConID <= 0 || underlying == "" || (!option && !bookdelta.IsStockType(draft.Contract.SecType)) {
 		return nil
 	}
 	wait := func(why string) *rpc.TradingBlocker {
@@ -190,7 +190,7 @@ func (s *Server) uncoveredShortRefusal(ctx context.Context, status rpc.TradingSt
 	}
 	sells := strings.EqualFold(strings.TrimSpace(draft.Action), rpc.OrderActionSell)
 	sellsLong := sells && position.Before > 0
-	buysBackShortShares := !sells && position.Before < 0 && isStockLikeSecType(draft.Contract.SecType)
+	buysBackShortShares := !sells && position.Before < 0 && bookdelta.IsStockType(draft.Contract.SecType)
 	if !sellsLong && !buysBackShortShares {
 		return nil
 	}
