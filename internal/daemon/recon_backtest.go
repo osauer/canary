@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"sort"
 	"strings"
 	"time"
@@ -176,40 +175,9 @@ func (s *Server) buildReconBacktest() *rpc.ReconBacktestResult {
 	return res
 }
 
-func earliestCapitalWarnAt() time.Time {
-	path, err := stateio.DefaultTradingStatePath(riskcapital.RiskPolicyJournal)
-	if err != nil {
-		return time.Time{}
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return time.Time{}
-	}
-	var earliest time.Time
-	for line := range strings.SplitSeq(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		var entry struct {
-			At   time.Time `json:"at"`
-			Kind string    `json:"kind"`
-			To   string    `json:"to"`
-		}
-		if json.Unmarshal([]byte(line), &entry) != nil || entry.Kind != "capital_tier" || entry.To != "warn" || entry.At.IsZero() {
-			continue
-		}
-		if earliest.IsZero() || entry.At.Before(earliest) {
-			earliest = entry.At
-		}
-	}
-	return earliest
-}
-
 func (s *Server) earliestCapitalWarnAt(scope stateio.BrokerScope) time.Time {
 	if s == nil || s.policies.riskCapital == nil || !s.policies.riskCapital.HasCore() {
-		// Legacy unit/import helper only; Start binds core before runtime.
-		return earliestCapitalWarnAt()
+		return time.Time{}
 	}
 	payloads, err := s.policies.riskCapital.GovernanceEventPayloadsForScope(context.Background(), scope)
 	if err != nil {

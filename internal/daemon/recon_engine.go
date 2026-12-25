@@ -8,9 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"os"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
@@ -227,16 +225,15 @@ func (s *Server) nudgeScanCheck(ctx context.Context, _ string) error {
 // applyReconDismissals folds journaled human dismissals into the exception
 // list. The journal is the source of truth; nothing else stores them.
 func (s *Server) applyReconDismissalsContext(ctx context.Context, exceptions []rpc.ReconException, checkpoint func(string) error, scope stateio.BrokerScope) error {
-	if s == nil || s.policies.riskCapital == nil || !s.policies.riskCapital.HasCore() {
-		// Legacy unit/import helper only; Start binds core before runtime.
-		return applyReconDismissalsContext(ctx, exceptions, checkpoint)
-	}
 	if checkpoint != nil {
 		if err := checkpoint("recon_dismissals_start"); err != nil {
 			return err
 		}
 	} else if err := ctx.Err(); err != nil {
 		return err
+	}
+	if s == nil || s.policies.riskCapital == nil || !s.policies.riskCapital.HasCore() {
+		return nil
 	}
 	payloads, err := s.policies.riskCapital.GovernanceEventPayloadsForScope(ctx, scope)
 	if err != nil {
@@ -257,52 +254,6 @@ func (s *Server) applyReconDismissalsContext(ctx context.Context, exceptions []r
 		}
 	}
 	for i := range exceptions {
-		if reason, ok := reasons[exceptions[i].LineID]; ok {
-			exceptions[i].Dismissed = true
-			exceptions[i].DismissReason = reason
-		}
-	}
-	return nil
-}
-
-func applyReconDismissalsContext(ctx context.Context, exceptions []rpc.ReconException, checkpoint func(string) error) error {
-	if checkpoint != nil {
-		if err := checkpoint("recon_dismissals_start"); err != nil {
-			return err
-		}
-	} else if err := ctx.Err(); err != nil {
-		return err
-	}
-	path, err := stateio.DefaultTradingStatePath(riskcapital.RiskPolicyJournal)
-	if err != nil {
-		return nil
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil
-	}
-	reasons := map[string]string{}
-	for line := range strings.SplitSeq(string(data), "\n") {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		var entry struct {
-			Kind   string `json:"kind"`
-			LineID string `json:"line_id"`
-			Reason string `json:"reason"`
-		}
-		if json.Unmarshal([]byte(line), &entry) == nil && entry.Kind == "recon_dismiss" && entry.LineID != "" {
-			reasons[entry.LineID] = entry.Reason
-		}
-	}
-	for i := range exceptions {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
 		if reason, ok := reasons[exceptions[i].LineID]; ok {
 			exceptions[i].Dismissed = true
 			exceptions[i].DismissReason = reason

@@ -254,18 +254,12 @@ func (st *Store) journalScopeRejectionLocked(scope stateio.BrokerScope, equityBa
 	_ = st.persistLocked(true)
 }
 
-// CorrectPeak lowers a corrupted adjusted peak to an evidence-anchored value.
-// Human-only (caller-verified); reason mandatory. It deliberately never
-// touches the latch: the latch records a real engagement, and clearing it
-// stays ResetDrawdown's job. Corrections may only lower the peak — higher
-// peaks come exclusively from scoped observations.
-func (st *Store) CorrectPeak(peakBase float64, peakAsOf time.Time, source, reason string, c *risk.Constitution) (float64, error) {
-	return st.CorrectPeakForScope(peakBase, peakAsOf, source, reason, c, stateio.BrokerScope{})
-}
-
-// CorrectPeakForScope lowers the equity peak to an evidenced value and
-// journals why; a higher peak only comes from an observation. It returns the
-// previous peak and leaves the brake's latch alone.
+// CorrectPeakForScope lowers a corrupted adjusted peak to an evidence-anchored
+// value and returns the previous one. Human-only (caller-verified); reason
+// mandatory. It deliberately never touches the latch: the latch records a real
+// engagement, and clearing it stays ResetDrawdownForScope's job. Corrections
+// may only lower the peak — higher peaks come exclusively from scoped
+// observations.
 func (st *Store) CorrectPeakForScope(peakBase float64, peakAsOf time.Time, source, reason string, c *risk.Constitution, scope stateio.BrokerScope) (float64, error) {
 	reason = strings.TrimSpace(reason)
 	if reason == "" {
@@ -401,16 +395,11 @@ func (st *Store) ApplyCapitalEventForPolicyScope(p rpc.CapitalEventParams, origi
 	return ev, nil
 }
 
-// ApplyAutomaticReconcile appends daemon-owned evidence while holding the
-// same serialization lock as human capital events. The report id is checked
-// and recorded atomically, so concurrent startup/fetch evaluations cannot
-// append the same pinned report twice.
-func (st *Store) ApplyAutomaticReconcile(reportID string, coverageTo time.Time) (CapitalEventV1, bool, error) {
-	return st.ApplyAutomaticReconcileForScope(reportID, coverageTo, stateio.BrokerScope{})
-}
-
-// ApplyAutomaticReconcileForScope is ApplyAutomaticReconcile for one account
-// and mode. The bool is false when the report was already recorded.
+// ApplyAutomaticReconcileForScope appends daemon-owned evidence for one account
+// and mode while holding the same serialization lock as human capital events.
+// The report id is checked and recorded atomically, so concurrent startup/fetch
+// evaluations cannot append the same pinned report twice. The bool is false
+// when the report was already recorded.
 func (st *Store) ApplyAutomaticReconcileForScope(reportID string, coverageTo time.Time, scope stateio.BrokerScope) (CapitalEventV1, bool, error) {
 	reportID = strings.TrimSpace(reportID)
 	if reportID == "" {
