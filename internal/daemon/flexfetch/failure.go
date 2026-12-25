@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package flexstatements
+package flexfetch
 
 import (
 	"strings"
@@ -26,7 +26,7 @@ func (e *Failure) Error() string {
 }
 
 func envelopeFailure(code string) error {
-	brokerCode := normalizeBrokerCode(code)
+	brokerCode := BrokerCode(code)
 	failure := func(reason string, retryable bool, detail string) error {
 		return &Failure{Reason: reason, BrokerCode: brokerCode, Retryable: retryable, Detail: detail}
 	}
@@ -64,14 +64,16 @@ func envelopeFailure(code string) error {
 
 // CodeTooManyFailures is IBKR's "Too many failed attempts": a temporary
 // lockout that a new token does not lift. The service also answers it during
-// its Saturday maintenance (saturdayMaintenance).
+// its Saturday maintenance, which flexstatements tells apart.
 const CodeTooManyFailures = "1025"
 
 // LockoutWait is the wait after IBKR answers 1025, too many failed
 // attempts: asking again soon can only add to the count.
 const LockoutWait = 6 * time.Hour
 
-func normalizeBrokerCode(code string) string {
+// BrokerCode is code when it has the form of an IBKR Flex code, four ASCII
+// digits, and empty otherwise, so no broker text passes as one.
+func BrokerCode(code string) string {
 	code = strings.TrimSpace(code)
 	if len(code) != 4 {
 		return ""
@@ -95,35 +97,7 @@ func FailureStatus(err error) (string, bool) {
 // FailureBrokerCode is IBKR's code behind err, empty when it gave none.
 func FailureBrokerCode(err error) string {
 	if failure, ok := err.(*Failure); ok && failure != nil {
-		return normalizeBrokerCode(failure.BrokerCode)
+		return BrokerCode(failure.BrokerCode)
 	}
 	return ""
-}
-
-// ReasonMessage says a served reason in words.
-func ReasonMessage(reason string) string {
-	switch reason {
-	case rpc.ReconReportReasonReportNotReady, rpc.ReconReportReasonCoveragePending:
-		return "IBKR has not published the complete daily report yet"
-	case rpc.ReconReportReasonServiceBusy, rpc.ReconReportReasonRateLimited:
-		return "IBKR is temporarily busy"
-	case rpc.ReconReportReasonNetworkUnavailable:
-		return "IBKR Flex service could not be reached"
-	case rpc.ReconReportReasonFlexDisabled:
-		return "daily Flex report checks are disabled"
-	case rpc.ReconReportReasonQueryMissing, rpc.ReconReportReasonQueryInvalid:
-		return "the Flex report query needs attention"
-	case rpc.ReconReportReasonTokenMissing, rpc.ReconReportReasonTokenInvalid, rpc.ReconReportReasonTokenExpired:
-		return "the Flex token needs attention"
-	case rpc.ReconReportReasonIPRestricted:
-		return "the Flex token does not allow this network"
-	case rpc.ReconReportReasonServiceInactive:
-		return "IBKR Flex Web Service is inactive"
-	case rpc.ReconReportReasonReportInvalid, rpc.ReconReportReasonResponseInvalid:
-		return "the IBKR report response could not be verified"
-	case rpc.ReconReportReasonStorageFailed, rpc.ReconReportReasonProjectionFailed, rpc.ReconReportReasonAuthorityUnavailable:
-		return "the report could not be processed locally"
-	default:
-		return ""
-	}
 }

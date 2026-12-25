@@ -13,6 +13,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/decisioncloses"
+	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/flexstmt"
@@ -223,17 +224,17 @@ func (s *Server) handleReportingValidate(ctx context.Context, req *rpc.Request) 
 	from := to.AddDate(0, 0, -(decisioncloses.DailyLookbackDays - 1))
 	result := flexstatements.NewCandidate()
 
-	query := flexstatements.Query{From: from, To: to, PollAttempts: reportingValidationPollAttempts, QueryID: queryID, TokenPath: tokenPath, Broker: s.testSeams.flexRawDateRangeLockedFn}
+	query := flexfetch.Query{From: from, To: to, PollAttempts: reportingValidationPollAttempts, QueryID: queryID, TokenPath: tokenPath, Broker: s.testSeams.flexRawDateRangeLockedFn}
 	err = s.flex.lane.Report(ctx, query, func(raw []byte) error {
 		defer clear(raw)
 		s.judgeReportingCandidate(result, raw)
 		return nil
 	})
 	if err != nil {
-		reason, _ := flexstatements.FailureStatus(err)
+		reason, _ := flexfetch.FailureStatus(err)
 		result.Outcome = rpc.ReportingValidationActionRequired
 		result.Reason = reason
-		result.BrokerCode = flexstatements.FailureBrokerCode(err)
+		result.BrokerCode = flexfetch.FailureBrokerCode(err)
 		result.Action = flexstatements.CandidateFailureAction(reason, result.BrokerCode, now)
 	}
 	return result, nil

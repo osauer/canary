@@ -11,6 +11,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/decisioncloses"
+	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -145,13 +146,13 @@ func (s *Server) advanceEdgeFlexAcquisition(ctx context.Context, scopeFingerprin
 		outcome, err = s.fetchFlexDateRangeWithPollAttempts(ctx, current.From, current.To, edgeFlexPollAttempts, true)
 	}
 	if err == nil && !flexOutcomeCoversRange(outcome, current) {
-		err = &flexstatements.Failure{Reason: rpc.ReconReportReasonReportNotReady, Retryable: true, Detail: "IBKR Flex response did not prove the requested date range"}
+		err = &flexfetch.Failure{Reason: rpc.ReconReportReasonReportNotReady, Retryable: true, Detail: "IBKR Flex response did not prove the requested date range"}
 	}
 	if err == nil {
 		err = s.projectRetainedStatements(ctx, "Edge statement projection refresh")
 	}
 	if err != nil {
-		reason, retryable := flexstatements.FailureStatus(err)
+		reason, retryable := flexfetch.FailureStatus(err)
 		state.LastReason = reason
 		state.NextAttempt = time.Time{}
 		if retryable {

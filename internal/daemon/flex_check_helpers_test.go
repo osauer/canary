@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 )
@@ -92,7 +93,7 @@ func requireFlexLaneHeld(t *testing.T, s *Server, message string) {
 	t.Helper()
 	entered := make(chan struct{})
 	go func() {
-		_ = s.flex.lane.Report(context.Background(), flexstatements.Query{Broker: func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
+		_ = s.flex.lane.Report(context.Background(), flexfetch.Query{Broker: func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
 			close(entered)
 			return nil, errors.New("probe")
 		}}, nil)
