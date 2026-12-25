@@ -176,7 +176,6 @@ order_write_helpers.go 218
 owner_exit_plan.go 293
 platform_settings.go 892
 portfolio_plan.go 220
-portfolio_snapshot.go 159
 proposal_automatic.go 369
 proposal_automatic_submit.go 229
 proposal_budget.go 999
@@ -334,7 +333,7 @@ subs.go 1
 [surface]
 
 [total]
-lines that need nothing of Server 45448
+lines that need nothing of Server 45069
 methods of Server and functions that take it 1414
 
 [lock]

@@ -2,7 +2,7 @@
 //
 // To refresh: `make refresh-fund-sectors`.
 
-package daemon
+package holdings
 
 // spyLookThrough is SPY's GICS sector split: each holding in State Street's
 // daily workbook, summed under the sector the embedded S&P 500 table gives

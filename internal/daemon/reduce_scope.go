@@ -95,13 +95,13 @@ func (s *Server) reduceScopeFacts(ctx context.Context, pos *rpc.PositionsResult,
 		}
 	}
 	if len(p.Sectors) > 0 && pos != nil {
-		var resolve classificationResolver
+		var resolve holdings.ClassificationResolver
 		if c := s.gatewayConnector(); c != nil {
 			if binding, ok := c.CaptureSession(); ok {
 				resolve = s.brokerClassificationResolver(c, binding)
 			}
 		}
-		for key, class := range resolveUnderlyingClassifications(ctx, pos, resolve) {
+		for key, class := range holdings.ClassifyUnderlyings(ctx, pos, classificationRoute, resolve) {
 			facts.sectors[normSym(key)] = class.Sector
 		}
 	}

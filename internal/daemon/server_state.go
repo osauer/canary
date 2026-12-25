@@ -17,6 +17,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/fxcontrib"
 	"github.com/osauer/canary/v5/internal/daemon/fxrates"
+	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/marketevents"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
@@ -530,7 +531,7 @@ type marketCacheRuntime struct {
 	optionStockQuotes optionStockQuoteCache
 	// classifications memoises the broker's business classification of
 	// held stock contracts for one connector session.
-	classifications *classificationCache[ibkrlib.ConnectorSessionBinding]
+	classifications *holdings.ClassificationCache[ibkrlib.ConnectorSessionBinding]
 	// greeks memoises per-option model-computation Greeks so the
 	// positions handler doesn't re-subscribe to each option leg on
 	// every invocation. Short TTL (60 s) because Greeks shift with

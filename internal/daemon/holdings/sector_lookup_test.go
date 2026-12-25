@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package holdings
 
 import (
 	"context"
@@ -26,10 +26,15 @@ func syntheticStockBook(n int) *rpc.PositionsResult {
 	return p
 }
 
+// asListed asks for a synthetic stock as its row names it.
+func asListed(c rpc.ContractParams) (ibkrlib.Contract, error) {
+	return ibkrlib.Contract{Symbol: c.Symbol, SecType: "STK", Currency: c.Currency, Exchange: c.Exchange, PrimaryExch: c.PrimaryExch}, nil
+}
+
 // A second snapshot in the same session must not ask the broker again; a
 // new session must. A failed lookup is never remembered.
 func TestClassificationCacheCannotRepeatALookupWithinASessionOrKeepOneAcrossSessions(t *testing.T) {
-	cache := newClassificationCache[string]()
+	cache := NewClassificationCache[string]()
 	var calls atomic.Int32
 	fail := atomic.Bool{}
 	lookup := func(_ context.Context, c ibkrlib.Contract) (ibkrlib.MarketClassification, error) {
@@ -40,21 +45,21 @@ func TestClassificationCacheCannotRepeatALookupWithinASessionOrKeepOneAcrossSess
 		return ibkrlib.MarketClassification{Industry: "Technology", Category: "Software"}, nil
 	}
 	book := syntheticStockBook(3)
-	first := resolveUnderlyingClassifications(context.Background(), book, cachedClassificationResolver(cache, "session-a", lookup, nil))
+	first := ClassifyUnderlyings(context.Background(), book, asListed, CachedClassifications(cache, "session-a", lookup, t.Logf))
 	if calls.Load() != 3 || first["ZZQ00"].Sector != "Information Technology" {
 		t.Fatalf("first pass calls=%d classes=%+v", calls.Load(), first)
 	}
-	resolveUnderlyingClassifications(context.Background(), book, cachedClassificationResolver(cache, "session-a", lookup, nil))
+	ClassifyUnderlyings(context.Background(), book, asListed, CachedClassifications(cache, "session-a", lookup, t.Logf))
 	if calls.Load() != 3 {
 		t.Fatalf("second pass in the same session re-resolved: calls=%d", calls.Load())
 	}
 	fail.Store(true)
-	third := resolveUnderlyingClassifications(context.Background(), book, cachedClassificationResolver(cache, "session-b", lookup, nil))
+	third := ClassifyUnderlyings(context.Background(), book, asListed, CachedClassifications(cache, "session-b", lookup, t.Logf))
 	if calls.Load() != 6 || third["ZZQ00"].Sector != "" {
 		t.Fatalf("session change kept the old cache or a failure became a sector: calls=%d classes=%+v", calls.Load(), third)
 	}
 	fail.Store(false)
-	fourth := resolveUnderlyingClassifications(context.Background(), book, cachedClassificationResolver(cache, "session-b", lookup, nil))
+	fourth := ClassifyUnderlyings(context.Background(), book, asListed, CachedClassifications(cache, "session-b", lookup, t.Logf))
 	if calls.Load() != 9 || fourth["ZZQ00"].Sector != "Information Technology" {
 		t.Fatalf("failed lookups were remembered: calls=%d classes=%+v", calls.Load(), fourth)
 	}
@@ -66,7 +71,7 @@ func TestClassificationCannotStopAtTwelveNames(t *testing.T) {
 	resolve := func(_ context.Context, c ibkrlib.Contract) (ibkrlib.MarketClassification, bool) {
 		return ibkrlib.MarketClassification{Industry: "Financial", Category: "Banks"}, true
 	}
-	classes := resolveUnderlyingClassifications(context.Background(), book, resolve)
+	classes := ClassifyUnderlyings(context.Background(), book, asListed, resolve)
 	if len(classes) != 15 {
 		t.Fatalf("classes=%d", len(classes))
 	}
@@ -80,22 +85,22 @@ func TestClassificationCannotStopAtTwelveNames(t *testing.T) {
 // The broker's own "no security definition" answer is a confirmed empty
 // classification for the session, not a failure to retry on every snapshot.
 func TestClassificationRemembersTheBrokersDefinitionVerdictForTheSession(t *testing.T) {
-	cache := newClassificationCache[string]()
+	cache := NewClassificationCache[string]()
 	var calls atomic.Int32
 	lookup := func(_ context.Context, c ibkrlib.Contract) (ibkrlib.MarketClassification, error) {
 		calls.Add(1)
 		return ibkrlib.MarketClassification{}, fmt.Errorf("resolve: %w", ibkrlib.ErrContractNoDefinition)
 	}
 	book := syntheticStockBook(2)
-	first := resolveUnderlyingClassifications(context.Background(), book, cachedClassificationResolver(cache, "session-a", lookup, nil))
+	first := ClassifyUnderlyings(context.Background(), book, asListed, CachedClassifications(cache, "session-a", lookup, t.Logf))
 	if calls.Load() != 2 || first["ZZQ00"].Sector != "" {
 		t.Fatalf("first pass calls=%d classes=%+v", calls.Load(), first)
 	}
-	resolveUnderlyingClassifications(context.Background(), book, cachedClassificationResolver(cache, "session-a", lookup, nil))
+	ClassifyUnderlyings(context.Background(), book, asListed, CachedClassifications(cache, "session-a", lookup, t.Logf))
 	if calls.Load() != 2 {
 		t.Fatalf("the verdict was asked for again within the session: calls=%d", calls.Load())
 	}
-	resolveUnderlyingClassifications(context.Background(), book, cachedClassificationResolver(cache, "session-b", lookup, nil))
+	ClassifyUnderlyings(context.Background(), book, asListed, CachedClassifications(cache, "session-b", lookup, t.Logf))
 	if calls.Load() != 4 {
 		t.Fatalf("a new session must ask again: calls=%d", calls.Load())
 	}

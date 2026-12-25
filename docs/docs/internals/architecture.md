@@ -87,7 +87,7 @@ say what belongs in a part and what stays in the daemon itself.
 | `fxrates` | The last known good currency rates. |
 | `gammastore` | Zero-gamma storage and settlement arithmetic. |
 | `gammazero` | The zero-gamma compute, its schedule and its served results. |
-| `holdings` | Held positions in base currency: the ledger's rates, the rows, their totals and groups. |
+| `holdings` | Held positions in base currency: the ledger's rates, the rows, and their totals by underlying, asset class and sector. |
 | `ibkrpoll` | Budgeted reads of the connector's market data, and what the gateway's refusals and data-farm notices mean. |
 | `lendingmarket` | One stock's row of market context for the lending screens. |
 | `mandatebook` | The held book as the mandate measures it: its legs, their loss, its allocations, and the words for a verdict. |
