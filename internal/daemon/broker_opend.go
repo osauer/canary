@@ -14,7 +14,7 @@ import (
 	"github.com/osauer/canary/v5/internal/broker"
 	brokerOpenD "github.com/osauer/canary/v5/internal/broker/opend"
 	"github.com/osauer/canary/v5/internal/config"
-	"github.com/osauer/canary/v5/internal/daemon/positionrows"
+	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/discover"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -394,7 +394,7 @@ func (s *Server) opendPositions(ctx context.Context, p rpc.PositionsListParams, 
 			PriceSource:   priceSource,
 		})
 	}
-	positionrows.FlagZeroValueStocks(res.Stocks)
+	holdings.FlagZeroValueStocks(res.Stocks)
 	baseCcy := ""
 	var netLiquidationBase *float64
 	var ledger map[string]broker.CurrencyLedger
@@ -406,13 +406,13 @@ func (s *Server) opendPositions(ctx context.Context, p rpc.PositionsListParams, 
 		netLiquidationBase = raw.NetLiquidation
 		ledger = raw.CurrencyLedger
 	}
-	positionrows.FillFXRates(res.Stocks, ledger, baseCcy)
-	positionrows.FillBaseValues(res.Stocks, baseCcy)
-	positionrows.FillBaseValues(res.NotServed, baseCcy)
-	res.ByUnderlying = positionrows.GroupByUnderlying(res.Stocks, res.Options, baseCcy, netLiquidationBase)
-	res.Portfolio = positionrows.Totals(res.Stocks, res.Options, baseCcy)
-	positionrows.AddBaseContext(res.Portfolio, res.ByUnderlying, baseCcy, netLiquidationBase)
-	positionrows.AddFXSensitivity(res.Portfolio, ledger, baseCcy)
+	holdings.FillFXRates(res.Stocks, ledger, baseCcy)
+	holdings.FillBaseValues(res.Stocks, baseCcy)
+	holdings.FillBaseValues(res.NotServed, baseCcy)
+	res.ByUnderlying = holdings.GroupByUnderlying(res.Stocks, res.Options, baseCcy, netLiquidationBase)
+	res.Portfolio = holdings.Totals(res.Stocks, res.Options, baseCcy)
+	holdings.AddBaseContext(res.Portfolio, res.ByUnderlying, baseCcy, netLiquidationBase)
+	holdings.AddFXSensitivity(res.Portfolio, ledger, baseCcy)
 	completedAt := time.Now().UTC()
 	res.Authority = positionsResultDataAuthority(expectedScope, health, completedAt)
 	res.Authority.PortfolioComplete = wantSym == "" && strings.TrimSpace(p.Type) == "" && len(res.NotServed) == 0 && currentPortfolioAuthority(res.Authority)

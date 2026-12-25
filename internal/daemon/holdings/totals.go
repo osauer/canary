@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package positionrows
+package holdings
 
 import (
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"

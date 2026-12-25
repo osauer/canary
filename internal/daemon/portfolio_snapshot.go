@@ -16,7 +16,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/breadth/spx"
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
-	"github.com/osauer/canary/v5/internal/daemon/positionrows"
+	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -107,7 +107,7 @@ func projectPortfolio(a *rpc.AccountResult, p *rpc.PositionsResult, classes map[
 			r.DefunctExcluded++
 			return
 		}
-		if !isOption && positionrows.HasWarning(row.WarningDetails, "zero_value_stock_position") {
+		if !isOption && holdings.HasWarning(row.WarningDetails, "zero_value_stock_position") {
 			r.UnquotedExcluded++
 			return
 		}

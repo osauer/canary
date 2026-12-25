@@ -1,12 +1,11 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package fxledger
+package holdings
 
 import (
 	"context"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -16,26 +15,22 @@ import (
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
-// normCcy is a currency code as ledgers and rows are compared by: upper case,
-// trimmed.
-func normCcy(s string) string { return strings.ToUpper(strings.TrimSpace(s)) }
-
 // RepairQuoteBudget bounds each currency-pair quote a repair waits for.
 const RepairQuoteBudget = 1200 * time.Millisecond
 
 // RateResolver finds how much of the base currency one unit of ccy is worth.
 type RateResolver func(context.Context, string, string, time.Duration) (float64, bool)
 
-// Repair fills missing exchange rates by reading currency-pair quotes.
-func Repair(ctx context.Context, c *ibkrlib.Connector, ledger map[string]broker.CurrencyLedger, baseCcy string) map[string]broker.CurrencyLedger {
-	return RepairWith(ctx, ledger, baseCcy, RepairQuoteBudget, func(ctx context.Context, baseCcy, ccy string, timeout time.Duration) (float64, bool) {
+// RepairLedger fills missing exchange rates by reading currency-pair quotes.
+func RepairLedger(ctx context.Context, c *ibkrlib.Connector, ledger map[string]broker.CurrencyLedger, baseCcy string) map[string]broker.CurrencyLedger {
+	return RepairLedgerWith(ctx, ledger, baseCcy, RepairQuoteBudget, func(ctx context.Context, baseCcy, ccy string, timeout time.Duration) (float64, bool) {
 		return BasePerCurrency(ctx, c, baseCcy, ccy, timeout)
 	})
 }
 
-// RepairWith is Repair over any resolver. A rate that is missing, or 1 for a
+// RepairLedgerWith is RepairLedger over any resolver. A rate that is missing, or 1 for a
 // currency other than the base, is looked up; one that cannot be found is zero.
-func RepairWith(ctx context.Context, ledger map[string]broker.CurrencyLedger, baseCcy string, timeout time.Duration, resolver RateResolver) map[string]broker.CurrencyLedger {
+func RepairLedgerWith(ctx context.Context, ledger map[string]broker.CurrencyLedger, baseCcy string, timeout time.Duration, resolver RateResolver) map[string]broker.CurrencyLedger {
 	if len(ledger) == 0 {
 		return nil
 	}
@@ -114,8 +109,8 @@ func pairPrice(ctx context.Context, c *ibkrlib.Connector, pair string, timeout t
 	return q.Price, true
 }
 
-// Merge takes primary's rows and fallback's for the currencies it lacks.
-func Merge(primary, fallback map[string]broker.CurrencyLedger) map[string]broker.CurrencyLedger {
+// MergeLedgers takes primary's rows and fallback's for the currencies it lacks.
+func MergeLedgers(primary, fallback map[string]broker.CurrencyLedger) map[string]broker.CurrencyLedger {
 	if len(primary) == 0 {
 		return fallback
 	}

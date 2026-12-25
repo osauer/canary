@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
-	"github.com/osauer/canary/v5/internal/daemon/positionrows"
+	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/mandate"
@@ -477,7 +477,7 @@ func mandateLegsFromPositions(pos *rpc.PositionsResult, base string, now time.Ti
 		case secType == "CASH":
 			notModelled = append(notModelled, fmt.Sprintf("%s (currency conversion)", row.Symbol))
 			continue
-		case positionrows.HasWarning(row.WarningDetails, bookdelta.ZeroValueStockCode):
+		case holdings.HasWarning(row.WarningDetails, bookdelta.ZeroValueStockCode):
 			notModelled = append(notModelled, fmt.Sprintf("%s (zero-value row, likely inactive)", row.Symbol))
 			continue
 		}

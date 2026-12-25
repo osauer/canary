@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
-	"github.com/osauer/canary/v5/internal/daemon/positionrows"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -42,7 +42,7 @@ func (s *Server) fillDailyChange(stocks []rpc.PositionView) {
 			p.RegularClose = &v
 		}
 		p.PrevClose = &v
-		p.DayChange, p.DayChangePct = positionrows.DayChange(p.Mark, anchor)
+		p.DayChange, p.DayChangePct = holdings.DayChange(p.Mark, anchor)
 		if p.DayChange != nil {
 			money := p.Quantity * *p.DayChange
 			p.DayChangeMoney = &money

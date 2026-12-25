@@ -6,7 +6,7 @@ package daemon
 import (
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/positionrows"
+	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -44,9 +44,9 @@ func (s *Server) analysisPositions(pos *rpc.PositionsResult, now time.Time) *rpc
 		baseCcy = pos.Portfolio.BaseCurrency
 		netLiquidationBase = pos.Portfolio.NetLiquidationBase
 	}
-	out.ByUnderlying = positionrows.GroupByUnderlying(out.Stocks, out.Options, baseCcy, netLiquidationBase)
-	out.Portfolio = positionrows.Totals(out.Stocks, out.Options, baseCcy)
-	positionrows.AddBaseContext(out.Portfolio, out.ByUnderlying, baseCcy, netLiquidationBase)
+	out.ByUnderlying = holdings.GroupByUnderlying(out.Stocks, out.Options, baseCcy, netLiquidationBase)
+	out.Portfolio = holdings.Totals(out.Stocks, out.Options, baseCcy)
+	holdings.AddBaseContext(out.Portfolio, out.ByUnderlying, baseCcy, netLiquidationBase)
 	if pos.Portfolio != nil {
 		// This is account-currency sensitivity, not a position aggregate; it
 		// comes from the currency ledger and remains valid for the analysis view.

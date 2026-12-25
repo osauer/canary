@@ -15,7 +15,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
-	"github.com/osauer/canary/v5/internal/daemon/fxledger"
+	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/xdgcache"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -238,7 +238,7 @@ func (f *fxRateCache) markDegraded(baseCcy, ccy string, degraded bool) bool {
 }
 
 // repairCurrencyLedgerFXRatesCached is the Server-scoped variant of
-// fxledger.Repair: same suspicious-rate policy, but resolution
+// holdings.RepairLedger: same suspicious-rate policy, but resolution
 // consults the last-known-good cache. Before this cache, one transient FX
 // snapshot failure zeroed the rate and stripped every *_base field from
 // that single response — flipping SPA money formats between consecutive
@@ -246,10 +246,10 @@ func (f *fxRateCache) markDegraded(baseCcy, ccy string, degraded bool) bool {
 // fresher than fxCacheFreshWindow short-circuits the quote entirely.
 func (s *Server) repairCurrencyLedgerFXRatesCached(ctx context.Context, c *ibkrlib.Connector, ledger map[string]broker.CurrencyLedger, baseCcy string) map[string]broker.CurrencyLedger {
 	if s == nil || s.marketCaches.fxRates == nil {
-		return fxledger.Repair(ctx, c, ledger, baseCcy)
+		return holdings.RepairLedger(ctx, c, ledger, baseCcy)
 	}
 	s.marketCaches.fxRates.harvest(ledger, baseCcy)
-	return fxledger.RepairWith(ctx, ledger, baseCcy, fxledger.RepairQuoteBudget, s.cachedFXResolver(c))
+	return holdings.RepairLedgerWith(ctx, ledger, baseCcy, holdings.RepairQuoteBudget, s.cachedFXResolver(c))
 }
 
 // portfolioFootingFXRate gives the portfolio completeness check a real rate. It
@@ -260,12 +260,12 @@ func (s *Server) portfolioFootingFXRate(baseCcy, ccy string) (float64, bool) {
 	return rate, ok
 }
 
-func (s *Server) cachedFXResolver(c *ibkrlib.Connector) fxledger.RateResolver {
+func (s *Server) cachedFXResolver(c *ibkrlib.Connector) holdings.RateResolver {
 	return func(ctx context.Context, baseCcy, ccy string, timeout time.Duration) (float64, bool) {
 		if rate, _, ok := s.marketCaches.fxRates.get(baseCcy, ccy, fxCacheFreshWindow); ok {
 			return rate, true
 		}
-		if rate, ok := fxledger.BasePerCurrency(ctx, c, baseCcy, ccy, timeout); ok && rate > 0 {
+		if rate, ok := holdings.BasePerCurrency(ctx, c, baseCcy, ccy, timeout); ok && rate > 0 {
 			s.marketCaches.fxRates.put(baseCcy, ccy, rate)
 			if s.marketCaches.fxRates.markDegraded(baseCcy, ccy, false) && s.logger != nil {
 				s.logger.Infof("fx rate %s: live resolution recovered", fxPairKey(baseCcy, ccy))

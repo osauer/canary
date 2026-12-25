@@ -22,8 +22,6 @@ dailybars -> ibkrpoll 1
 dailybars -> pkg/ibkr 1
 earnings -> corestore 1
 earnings -> stateio 1
-fxledger -> pkg/ibkr 1
-fxledger -> quotes 1
 gammastore -> corestore 1
 gammastore -> pkg/ibkr 1
 gammastore -> stateio 1
@@ -33,6 +31,9 @@ gammazero -> gammastore 1
 gammazero -> ibkrpoll 1
 gammazero -> pkg/ibkr 1
 gammazero -> stateio 1
+holdings -> bookdelta 1
+holdings -> pkg/ibkr 1
+holdings -> quotes 1
 ibkrpoll -> pkg/ibkr 1
 internal/breadth/spx -> corestore 1
 internal/cli -> policyfiles 1
@@ -53,8 +54,6 @@ policyfiles -> briefview 1
 policyfiles -> pkg/ibkr 1
 policyfiles -> riskcapital 1
 policyfiles -> stateio 1
-positionrows -> bookdelta 1
-positionrows -> pkg/ibkr 1
 quotes -> briefview 1
 quotes -> dailybars 1
 quotes -> ibkrpoll 1

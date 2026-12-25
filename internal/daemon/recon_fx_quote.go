@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/broker"
-	"github.com/osauer/canary/v5/internal/daemon/fxledger"
+	"github.com/osauer/canary/v5/internal/daemon/holdings"
 )
 
 // IBKR's account rows answer ExchangeRate 1 for every currency of this account
@@ -145,7 +145,7 @@ func (s *Server) readReconFXQuote(ctx context.Context, currency, base string) (r
 	if authority == nil {
 		return reconFXQuote{}, fmt.Errorf("no broker session for a %s/%s quote", base, currency)
 	}
-	quoteCtx, cancel := context.WithTimeout(ctx, fxledger.RepairQuoteBudget)
+	quoteCtx, cancel := context.WithTimeout(ctx, holdings.RepairQuoteBudget)
 	defer cancel()
 	fx, err := s.liveExactSessionFX(quoteCtx, authority, currency, base)
 	if err != nil {

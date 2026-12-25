@@ -352,7 +352,7 @@ func TestMeasureDeltaReductionReadsTheDaemonsDeltas(t *testing.T) {
 
 // An option whose symbol differs from the stock it relates to (an adjusted
 // option after a corporate action keeps a numbered symbol) is measured under
-// its own symbol, as the daemon's by-underlying grouping (positionrows.GroupByUnderlying)
+// its own symbol, as the daemon's by-underlying grouping (holdings.GroupByUnderlying)
 // measures it: the stock's delta does not enter, and the option's close is
 // judged on the option lines alone.
 func TestMeasureDeltaReductionGroupsBySymbolAsTheDaemonDoes(t *testing.T) {

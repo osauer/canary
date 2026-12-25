@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
-	"github.com/osauer/canary/v5/internal/daemon/fxledger"
+	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/discover"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -1008,7 +1008,7 @@ func (s *Server) fillQuoteFX(ctx context.Context, currency string) (base string,
 	if c != nil && c.IsReady() {
 		fxCtx, cancel := context.WithTimeout(ibkrlib.WithRequestPriority(ctx, ibkrlib.PriorityBackground), fillQuoteFXBudget)
 		defer cancel()
-		if r, ok := fxledger.BasePerCurrency(fxCtx, c, base, ccy, fillQuoteFXBudget); ok && r > 0 {
+		if r, ok := holdings.BasePerCurrency(fxCtx, c, base, ccy, fillQuoteFXBudget); ok && r > 0 {
 			if s.marketCaches.fxRates != nil {
 				s.marketCaches.fxRates.put(base, ccy, r)
 			}

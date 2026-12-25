@@ -15,9 +15,9 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/dailybars"
+	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/marketevents"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
-	"github.com/osauer/canary/v5/internal/daemon/positionrows"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -785,7 +785,7 @@ func trailingStopStockProposal(policy policyfiles.Protection, status rpc.Protect
 		action = rpc.OrderActionBuy
 	}
 	reference, refSource, refAt := trailingStopReference(row, action)
-	if reference <= 0 && positionrows.LooksInactive(row) {
+	if reference <= 0 && holdings.LooksInactive(row) {
 		return rpc.TradeProposal{}, false
 	}
 	sizing := firstStockTrailSizing(sizingInput)
