@@ -90,6 +90,7 @@ say what belongs in a part and what stays in the daemon itself.
 | `ibkrpoll` | Budgeted reads of the connector's market data, and what the gateway's refusals and data-farm notices mean. |
 | `lendingmarket` | One stock's row of market context for the lending screens. |
 | `mandatebook` | The held book as the mandate measures it: its legs, their loss, its allocations, and the words for a verdict. |
+| `mandatecut` | The size of the mandate's forced reduction: which held lines go, how much of each and in what order. |
 | `marketevents` | Borrow availability and fees, the threshold list and trading halts. |
 | `markettape` | The session archive. |
 | `optionchain` | The live option chain: its legs, its lines and what it is fit for. |

@@ -12,6 +12,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
+	"github.com/osauer/canary/v5/internal/daemon/mandatecut"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -275,7 +276,7 @@ func TestMandateCountsTheProtectionTheTrimNames(t *testing.T) {
 	if excess[mandatebook.LegID(pos.Options[2])] != 2 || excess[mandatebook.LegID(pos.Options[1])] != 13 || excess[mandatebook.LegID(pos.Options[0])] != 0 {
 		t.Fatalf("excess by leg: %v, want both near puts, 13 far puts and no calls", excess)
 	}
-	sizing := mandateBookWithoutShortHedges(mandate.Input{Legs: legs})
+	sizing := mandatecut.WithoutShortHedges(mandate.Input{Legs: legs})
 	for _, l := range sizing.Legs {
 		if l.ProtectionExcess != 0 {
 			t.Fatalf("the cuts are sized on outgrown protection: %+v", l)

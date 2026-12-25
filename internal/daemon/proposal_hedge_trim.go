@@ -14,6 +14,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
+	"github.com/osauer/canary/v5/internal/daemon/mandatecut"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/mandate"
@@ -175,7 +176,7 @@ func hedgeTrimRows(policy policyfiles.Protection, status rpc.ProtectionPolicySta
 				continue
 			}
 		}
-		qty, waits := mandateCycleQuantity(&mandateCut{row: row, full: full, step: 1, units: units}, sizing, baseCcy)
+		qty, waits := mandateCycleQuantity(&mandatecut.Cut{Row: row, Full: full, Step: 1, Units: units}, sizing, baseCcy)
 		if qty <= 0 {
 			continue
 		}

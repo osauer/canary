@@ -64,6 +64,8 @@ mandatebook -> bookdelta 1
 mandatebook -> holdings 1
 mandatebook -> riskcapital 1
 mandatebook -> ruledata 1
+mandatecut -> mandatebook 1
+mandatecut -> riskcapital 1
 marketevents -> alertshadow 1
 marketevents -> corestore 1
 marketevents -> ibkrpoll 1
@@ -141,8 +143,6 @@ index_hedge_order.go 348
 lending_market.go 176
 mandate_history.go 228
 mandate_options_gate.go 258
-mandate_reduction.go 195
-mandate_reduction_sizer.go 584
 mandate_verdict.go 384
 market_data.go 195
 market_history_store.go 413
@@ -328,7 +328,7 @@ subs.go 1
 [surface]
 
 [total]
-lines that need nothing of Server 47362
+lines that need nothing of Server 46683
 methods of Server and functions that take it 1420
 
 [lock]

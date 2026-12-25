@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
+	"github.com/osauer/canary/v5/internal/daemon/mandatecut"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
@@ -319,7 +320,7 @@ func mandateExercisedRisk(t *testing.T, in mandateReductionInput, cuts map[int]f
 			opt = book.Legs[i]
 		}
 	}
-	v := mandate.Evaluate(mandateExercise(book, opt, int(opt.Quantity)))
+	v := mandate.Evaluate(mandatecut.Exercise(book, opt, int(opt.Quantity)))
 	if v.Risk == nil {
 		t.Fatalf("unmeasured exercised book: %v", v.Reasons)
 	}
@@ -677,7 +678,7 @@ func mandateRowRelief(in mandateReductionInput, row rpc.TradeProposal) float64 {
 	id := mandatebook.LegID(rpc.PositionView{ConID: row.Contract.ConID})
 	for _, rep := range in.Result.Verdict.Legs {
 		if rep.ID == id {
-			return mandateRelief(rep.LossBase, math.Abs(rep.ValueBase))
+			return mandatecut.Relief(rep.LossBase, math.Abs(rep.ValueBase))
 		}
 	}
 	return 0
@@ -761,7 +762,7 @@ func TestMandateReductionGapBreachCutToCap(t *testing.T) {
 	// base puts SYNA's 25% gap over it while the loss measure is inside target.
 	in := mandateReductionFixture(t, pos, 0.5, 600000, 2)
 	v := in.Result.Verdict
-	if v.Status != mandate.StatusReduce || v.Stresses == nil || !slices.Contains(v.Stresses.GapBreaches, "SYNA") || mandateLoss(*v) > 0.95*mandateLossRoom(in) {
+	if v.Status != mandate.StatusReduce || v.Stresses == nil || !slices.Contains(v.Stresses.GapBreaches, "SYNA") || mandatecut.LossOf(*v) > 0.95*mandateLossRoom(in) {
 		t.Fatalf("fixture %s breaches %+v", v.Status, v.Stresses)
 	}
 	rows, st := mandateReductionRun(t, in, pos)
@@ -846,7 +847,7 @@ func TestMandateCycleQuantityKeptOrderNamesItsOwnSize(t *testing.T) {
 	in := mandateReductionInput{MaxOrderNotional: 1e9}
 	// The cap no longer binds (a notional of 1e9 admits the whole cut): the
 	// order kept from last cycle must still say so.
-	c := &mandateCut{row: row, full: 150, step: 1, units: 150, prevUnits: 150, prevQty: 94}
+	c := &mandatecut.Cut{Row: row, Full: 150, Step: 1, Units: 150, PrevUnits: 150, PrevQty: 94}
 	qty, waits := mandateCycleQuantity(c, in, "EUR")
 	if qty != 94 || !strings.Contains(waits, "kept at 94") {
 		t.Fatalf("kept under a cap that no longer binds: %d %q", qty, waits)
@@ -854,13 +855,13 @@ func TestMandateCycleQuantityKeptOrderNamesItsOwnSize(t *testing.T) {
 	// The cap binds at 111 now (111 × 1,000 per contract) and the order is
 	// kept at 110: the clause names 110.
 	in.MaxOrderNotional = 111 * 1000
-	c = &mandateCut{row: row, full: 150, step: 1, units: 150, prevUnits: 150, prevQty: 110}
+	c = &mandatecut.Cut{Row: row, Full: 150, Step: 1, Units: 150, PrevUnits: 150, PrevQty: 110}
 	qty, waits = mandateCycleQuantity(c, in, "EUR")
 	if qty != 110 || !strings.Contains(waits, "hold one order to 111") || !strings.Contains(waits, "kept at 110") {
 		t.Fatalf("kept under a moved cap: %d %q", qty, waits)
 	}
 	// Nothing kept: the cap alone speaks; a whole cut says nothing.
-	c = &mandateCut{row: row, full: 150, step: 1, units: 150}
+	c = &mandatecut.Cut{Row: row, Full: 150, Step: 1, Units: 150}
 	if qty, waits = mandateCycleQuantity(c, in, "EUR"); qty != 111 || !strings.Contains(waits, "hold one order to 111") || strings.Contains(waits, "kept") {
 		t.Fatalf("capped: %d %q", qty, waits)
 	}
@@ -871,61 +872,15 @@ func TestMandateCycleQuantityKeptOrderNamesItsOwnSize(t *testing.T) {
 	// The row distinguishes the kept order from the full planned cut, and
 	// explains why the currently offered quantity remains below that plan.
 	engine := &proposalEngine{}
-	kept := &mandateCut{id: mandatebook.LegID(row), leg: mandate.Leg{ID: mandatebook.LegID(row), Kind: mandate.KindOption, Quantity: 150}, row: row, full: 150, step: 1, units: 150, prevUnits: 150, prevQty: 94, rank: 1, phase: rpc.MandatePhasePremium}
+	kept := &mandatecut.Cut{ID: mandatebook.LegID(row), Leg: mandate.Leg{ID: mandatebook.LegID(row), Kind: mandate.KindOption, Quantity: 150}, Row: row, Full: 150, Step: 1, Units: 150, PrevUnits: 150, PrevQty: 94, Rank: 1, Phase: rpc.MandatePhasePremium}
 	fixture := mandateReductionFixture(t, mandateReductionBook(row), 1.3, 1e9, 2)
 	qty, waits = mandateCycleQuantity(kept, fixture, "EUR")
-	p := engine.mandateReductionRow(policyfiles.DefaultProtection(), rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, mandateTestNow, fixture, &rpc.TradeProposalMandateStatus{}, mandateBatch{cuts: []*mandateCut{kept}}, kept, qty, waits, "EUR")
+	p := engine.mandateReductionRow(policyfiles.DefaultProtection(), rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, mandateTestNow, fixture, &rpc.TradeProposalMandateStatus{}, mandatecut.Batch{Cuts: []*mandatecut.Cut{kept}}, kept, qty, waits, "EUR")
 	if p.Quantity != 94 || p.Mandate == nil || p.Mandate.Units != 150 || !strings.Contains(p.Reason, "kept at 94") ||
 		!slices.ContainsFunc(p.Details, func(detail string) bool {
 			return strings.Contains(detail, "planned cut") && strings.Contains(detail, "150 planned contracts")
 		}) {
 		t.Fatalf("kept order and full plan were not explained separately: quantity=%d mandate=%+v reason=%s details=%q", p.Quantity, p.Mandate, p.Reason, p.Details)
-	}
-}
-
-// A cut's place in the batch is its relief on the verdict: a later pass
-// that re-reads the leg's loss as what is left of it does not move it (a
-// call cut in the gap phase was once re-read as its remainder and ranked
-// behind every other row).
-func TestMandateReductionRankIsTheVerdictRelief(t *testing.T) {
-	t.Parallel()
-	cheap := &mandateCut{id: "con:1", loss: 9500, value: 4600}
-	dear := &mandateCut{id: "con:2", loss: 7200, value: 7150}
-	for _, c := range []*mandateCut{cheap, dear} {
-		c.relief = mandateRelief(c.loss, c.value)
-	}
-	cheap.loss = 1000 // a later pass's remainder
-	cuts := []*mandateCut{dear, cheap}
-	slices.SortStableFunc(cuts, mandateCheaperFirst)
-	if cuts[0] != cheap {
-		t.Fatalf("the re-read remainder moved the cheaper cut behind: %s first", cuts[0].id)
-	}
-}
-
-// The batch sells the nearest expiry first, whatever its relief: a November
-// call worth about its cost goes before a January call deep out of the
-// money, and options before shares; within one expiry the cheaper relief
-// goes first.
-func TestMandateReductionSellsTheNearestExpiryFirst(t *testing.T) {
-	t.Parallel()
-	cut := func(id, kind, expiry string, loss, value float64) *mandateCut {
-		c := &mandateCut{id: id, leg: mandate.Leg{Kind: kind}, row: rpc.PositionView{Expiry: expiry}, loss: loss, value: value}
-		c.relief = mandateRelief(loss, value)
-		return c
-	}
-	novDear := cut("con:1", mandate.KindOption, "20261120", 7200, 7150)
-	novCheap := cut("con:2", mandate.KindOption, "20261120", 9500, 4600)
-	janCheap := cut("con:3", mandate.KindOption, "20270115", 9400, 420)
-	feb := cut("con:4", mandate.KindOption, "2027-02-19", 18000, 14000)
-	shares := cut("con:5", mandate.KindStock, "", 1500, 12000)
-	cuts := []*mandateCut{shares, feb, janCheap, novDear, novCheap}
-	slices.SortStableFunc(cuts, mandateCheaperFirst)
-	var got []string
-	for _, c := range cuts {
-		got = append(got, c.id)
-	}
-	if want := []string{"con:2", "con:1", "con:3", "con:4", "con:5"}; !slices.Equal(got, want) {
-		t.Fatalf("order %v, want %v", got, want)
 	}
 }
 
@@ -939,20 +894,20 @@ func TestMandateCycleQuantityHoldsAnOptionToTheContractCap(t *testing.T) {
 	t.Parallel()
 	row := mandateReductionCall("SYNA", 9701, 150, 100, 100, 10, "20270115")
 	in := mandateReductionInput{MaxOrderNotional: 1e9, MaxOptionContracts: 5}
-	c := &mandateCut{row: row, full: 150, step: 1, units: 18}
+	c := &mandatecut.Cut{Row: row, Full: 150, Step: 1, Units: 18}
 	if qty, waits := mandateCycleQuantity(c, in, "EUR"); qty != 5 || !strings.Contains(waits, "hold one order to 5") {
 		t.Fatalf("option cut over the contract cap: %d %q", qty, waits)
 	}
-	c = &mandateCut{row: row, full: 150, step: 1, units: 18, prevUnits: 18, prevQty: 18}
+	c = &mandatecut.Cut{Row: row, Full: 150, Step: 1, Units: 18, PrevUnits: 18, PrevQty: 18}
 	if qty, _ := mandateCycleQuantity(c, in, "EUR"); qty != 5 {
 		t.Fatalf("kept order above the contract cap: %d", qty)
 	}
-	c = &mandateCut{row: row, full: 150, step: 1, units: 4}
+	c = &mandatecut.Cut{Row: row, Full: 150, Step: 1, Units: 4}
 	if qty, waits := mandateCycleQuantity(c, in, "EUR"); qty != 4 || waits != "" {
 		t.Fatalf("option cut under the contract cap: %d %q", qty, waits)
 	}
 	stock := rpc.PositionView{SecType: "STK", Currency: "EUR", Mark: 10, Multiplier: 1}
-	s := &mandateCut{row: stock, full: 150, step: 1, units: 18}
+	s := &mandatecut.Cut{Row: stock, Full: 150, Step: 1, Units: 18}
 	if qty, waits := mandateCycleQuantity(s, in, "EUR"); qty != 18 || waits != "" {
 		t.Fatalf("stock cut under the contract cap: %d %q", qty, waits)
 	}

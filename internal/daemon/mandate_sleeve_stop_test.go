@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
+	"github.com/osauer/canary/v5/internal/daemon/mandatecut"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -370,7 +371,7 @@ func TestMandateOwnerStopCutsHalfTheOwnersRiskAndNothingOfTheMachine(t *testing.
 	}
 	for conID, units := range cuts {
 		less := maps.Clone(cuts)
-		lot := float64(mandateShareLot(int(math.Abs(mandatebook.Rows(pos)[mandatebook.LegID(rpc.PositionView{ConID: conID})].Quantity))))
+		lot := float64(mandatecut.ShareLot(int(math.Abs(mandatebook.Rows(pos)[mandatebook.LegID(rpc.PositionView{ConID: conID})].Quantity))))
 		less[conID] = units - lot
 		if mandateOwnerUseAfter(t, in, less) <= v.OwnerStop.TargetUseBase+1e-6 {
 			t.Fatalf("one lot less on %d still reaches the target: the cut is not the smallest", conID)
@@ -426,7 +427,7 @@ func TestMandateOwnerStopInsideABudgetBreach(t *testing.T) {
 	if after := mandateOwnerUseAfter(t, in, cuts); after > v.OwnerStop.TargetUseBase+1e-6 {
 		t.Fatalf("owner use after the batch %.0f, target %.0f", after, v.OwnerStop.TargetUseBase)
 	}
-	if loss := mandateLossAfter(t, in, cuts); loss > mandateReductionTargetFactor*mandateLossRoom(in)+1e-6 {
+	if loss := mandateLossAfter(t, in, cuts); loss > mandatecut.TargetFactor*mandateLossRoom(in)+1e-6 {
 		t.Fatalf("loss after the batch %.0f, room %.0f", loss, mandateLossRoom(in))
 	}
 }
