@@ -16,6 +16,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/edgebars"
 	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
 	"github.com/osauer/canary/v5/internal/daemon/flexstore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -63,81 +64,21 @@ func TestEdgeFlexSchemaChangeRestartsOnlyCompletedAcquisition(t *testing.T) {
 	}
 }
 
-func TestEdgeBarRefreshPlanRequiresContractSpecificFullSeed(t *testing.T) {
-	now := time.Date(2026, time.August, 27, 12, 0, 0, 0, time.UTC)
-	recent := now.Add(-time.Hour)
-	proved := now.Add(-24 * time.Hour)
-	cases := map[string]struct {
-		globalFullDue bool
-		series        edgeBarSeries
-		wantLookback  int
-		wantFetch     bool
-	}{
-		"new contract despite recent global refresh": {
-			series: edgeBarSeries{FetchedAt: recent}, wantLookback: edgeFullLookbackDays, wantFetch: true,
-		},
-		"recent contract proof skips duplicate refresh": {
-			series: edgeBarSeries{FetchedAt: recent, FullRevalidatedAt: proved}, wantFetch: false,
-		},
-		"stale daily refresh keeps proven contract bounded": {
-			series: edgeBarSeries{FetchedAt: now.Add(-edgeDailyRefreshAfter), FullRevalidatedAt: proved}, wantLookback: edgeDailyLookbackDays, wantFetch: true,
-		},
-		"expired contract proof forces full refresh": {
-			series: edgeBarSeries{FetchedAt: recent, FullRevalidatedAt: now.Add(-edgeFullRevalidateAfter)}, wantLookback: edgeFullLookbackDays, wantFetch: true,
-		},
-		"global refresh forces full refresh": {
-			globalFullDue: true, series: edgeBarSeries{FetchedAt: recent, FullRevalidatedAt: proved}, wantLookback: edgeFullLookbackDays, wantFetch: true,
-		},
-	}
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			lookback, fetch := edgeBarRefreshPlan(now, tc.globalFullDue, tc.series)
-			if lookback != tc.wantLookback || fetch != tc.wantFetch {
-				t.Fatalf("plan=(lookback=%d fetch=%v) want (%d %v)", lookback, fetch, tc.wantLookback, tc.wantFetch)
-			}
-		})
-	}
-}
-
 func TestFetchEdgeMarketBarsUsesTheFixedSymbolAndNormalizesDailyEvidence(t *testing.T) {
 	t.Parallel()
 	srv := &Server{}
 	srv.testSeams.edgeFetchMarketBarsFn = func(_ context.Context, symbol string, lookback int) ([]ibkrlib.HistoricalBar, error) {
-		if symbol != "VIX" || lookback != edgeFullLookbackDays {
+		if symbol != "VIX" || lookback != edgebars.FullLookbackDays {
 			t.Fatalf("fetch=%s/%d", symbol, lookback)
 		}
 		return []ibkrlib.HistoricalBar{{Date: "2026-08-24", Close: 14.5}, {Date: "bad", Close: 20}, {Date: "2026-08-25", Close: 0}}, nil
 	}
-	bars, err := srv.fetchEdgeMarketBars(t.Context(), "VIX", edgeFullLookbackDays)
+	bars, err := srv.fetchEdgeMarketBars(t.Context(), "VIX", edgebars.FullLookbackDays)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(bars) != 1 || bars[0].ConID != 0 || bars[0].Day.Format("2006-01-02") != "2026-08-24" || bars[0].Close != 14.5 {
 		t.Fatalf("market bars=%+v", bars)
-	}
-}
-
-func TestEdgeBarCacheMigratesV1WithoutInventingContractProof(t *testing.T) {
-	now := time.Date(2026, time.August, 27, 12, 0, 0, 0, time.UTC)
-	legacy := edgeBarCache{
-		Version: 1, LastFullRevalidation: now.Add(-time.Hour),
-		Contracts: map[string]edgeBarSeries{"1": {ConID: 1, FetchedAt: now.Add(-time.Hour)}},
-	}
-	raw, err := json.Marshal(legacy)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cache, err := decodeEdgeBarCache(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	series := cache.Contracts["1"]
-	if cache.Version != edgeBarCacheVersion || !series.FullRevalidatedAt.IsZero() || cache.MarketContext == nil {
-		t.Fatalf("migrated cache invented contract proof: %+v", cache)
-	}
-	lookback, fetch := edgeBarRefreshPlan(now, false, series)
-	if !fetch || lookback != edgeFullLookbackDays {
-		t.Fatalf("migrated series plan=(lookback=%d fetch=%v)", lookback, fetch)
 	}
 }
 
@@ -262,7 +203,7 @@ func TestEdgeFlexChunkAcceptsCachedGenerationOfItsOwnRange(t *testing.T) {
 		return []byte(strings.ReplaceAll(raw, "20260824;120000", generated))
 	}
 	anchor := flexfetch.LatestCompletedDate(now)
-	daily := report(anchor.AddDate(0, 0, -(edgeDailyLookbackDays-1)), anchor, "20260825;003343")
+	daily := report(anchor.AddDate(0, 0, -(edgebars.DailyLookbackDays-1)), anchor, "20260825;003343")
 	if _, err := retainFlexStatementSelected(t.Context(), daily, srv.flexEvidenceSelection()); err != nil {
 		t.Fatal(err)
 	}
@@ -470,7 +411,7 @@ func TestEdgeFlexAcquisitionAdoptsRecentCompleteReceiptWhenSchemaBasisChanges(t 
 	dailyDigest := sha256.Sum256([]byte("daily-schema-evidence"))
 	dailyRaw, err := json.Marshal(flexstore.Metadata{
 		Version: flexstore.ProjectionVersion, QueryFingerprint: queryFingerprint,
-		FromDate: anchor.AddDate(0, 0, -(edgeDailyLookbackDays - 1)), ToDate: anchor,
+		FromDate: anchor.AddDate(0, 0, -(edgebars.DailyLookbackDays - 1)), ToDate: anchor,
 		ManifestVersion: flexstmt.ManifestVersion,
 	})
 	if err != nil {

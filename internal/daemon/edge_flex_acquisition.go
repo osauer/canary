@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/edgebars"
 	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
 	"github.com/osauer/canary/v5/internal/daemon/flexstore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -109,7 +110,7 @@ func (s *Server) advanceEdgeFlexAcquisition(ctx context.Context, scopeFingerprin
 		}
 	}
 	progress.LastFullRevalidation = state.LastFullRevalidation
-	fullDue := state.LastFullRevalidation.IsZero() || now.Sub(state.LastFullRevalidation) >= edgeFullRevalidateAfter
+	fullDue := state.LastFullRevalidation.IsZero() || now.Sub(state.LastFullRevalidation) >= edgebars.FullRevalidateAfter
 	if !fullDue {
 		return progress, nil
 	}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/edgebars"
 	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
 	"github.com/osauer/canary/v5/internal/daemon/flexstore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -150,14 +151,14 @@ func latestReportingStatements(statements []flexstmt.Statement) []flexstmt.State
 	}
 	preferDaily := false
 	for _, statement := range statements {
-		if statement.ToDate.Equal(latestTo) && reportingStatementWindowDays(statement) <= edgeDailyLookbackDays {
+		if statement.ToDate.Equal(latestTo) && reportingStatementWindowDays(statement) <= edgebars.DailyLookbackDays {
 			preferDaily = true
 			break
 		}
 	}
 	var latestGeneration time.Time
 	for _, statement := range statements {
-		if !statement.ToDate.Equal(latestTo) || preferDaily && reportingStatementWindowDays(statement) > edgeDailyLookbackDays {
+		if !statement.ToDate.Equal(latestTo) || preferDaily && reportingStatementWindowDays(statement) > edgebars.DailyLookbackDays {
 			continue
 		}
 		if statement.WhenGenerated.After(latestGeneration) {
@@ -167,7 +168,7 @@ func latestReportingStatements(statements []flexstmt.Statement) []flexstmt.State
 	latest := make([]flexstmt.Statement, 0, len(statements))
 	for _, statement := range statements {
 		if statement.ToDate.Equal(latestTo) && statement.WhenGenerated.Equal(latestGeneration) &&
-			(!preferDaily || reportingStatementWindowDays(statement) <= edgeDailyLookbackDays) {
+			(!preferDaily || reportingStatementWindowDays(statement) <= edgebars.DailyLookbackDays) {
 			latest = append(latest, statement)
 		}
 	}
@@ -253,7 +254,7 @@ func (s *Server) handleReportingValidate(ctx context.Context, req *rpc.Request) 
 		now = s.now()
 	}
 	to := flexfetch.LatestCompletedDate(now)
-	from := to.AddDate(0, 0, -(edgeDailyLookbackDays - 1))
+	from := to.AddDate(0, 0, -(edgebars.DailyLookbackDays - 1))
 	result := newReportingValidationResult()
 
 	query := flexfetch.Query{From: from, To: to, PollAttempts: reportingValidationPollAttempts, QueryID: queryID, TokenPath: tokenPath, Broker: s.testSeams.flexRawDateRangeLockedFn}

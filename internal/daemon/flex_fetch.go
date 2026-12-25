@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/edgebars"
 	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
 	"github.com/osauer/canary/v5/internal/daemon/flexstore"
 	"github.com/osauer/canary/v5/internal/flexstmt"
@@ -165,7 +166,7 @@ func (s *Server) fetchFlexOnce(ctx context.Context, target time.Time) (flexfetch
 			to = flexfetch.LatestCompletedDate(s.now())
 		}
 	}
-	return s.fetchFlexDateRange(ctx, to.AddDate(0, 0, -(edgeDailyLookbackDays-1)), to)
+	return s.fetchFlexDateRange(ctx, to.AddDate(0, 0, -(edgebars.DailyLookbackDays-1)), to)
 }
 
 // fetchFlexDateRange requests one explicit inclusive window. The caller owns

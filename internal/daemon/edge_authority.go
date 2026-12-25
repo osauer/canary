@@ -8,25 +8,20 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"maps"
 	"slices"
-	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/edgebars"
 	"github.com/osauer/canary/v5/internal/daemon/edgeview"
 	"github.com/osauer/canary/v5/internal/daemon/flexstore"
-	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
 	"github.com/osauer/canary/v5/internal/financing"
 	"github.com/osauer/canary/v5/internal/flexstmt"
-	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -36,15 +31,6 @@ const (
 	edgePublicationStateKind = "edge_publication"
 	edgeBarCacheStateKind    = "edge_bar_cache"
 	edgePublicationVersion   = 13
-	edgeBarCacheVersion      = 3
-	edgeDailyLookbackDays    = 35
-	edgeFullLookbackDays     = 400
-	edgeFullRevalidateAfter  = 30 * 24 * time.Hour
-	edgeDailyRefreshAfter    = 18 * time.Hour
-	// edgeOptionRetryAfter paces a second ask for an option's closes after a
-	// failed one. Engineering pacing, not policy: a rebuild runs on every
-	// statement fetch and broker reconnect.
-	edgeOptionRetryAfter     = time.Hour
 	edgeStatementLoadTimeout = 30 * time.Second
 )
 
@@ -70,53 +56,6 @@ type edgePublicationHealthCache struct {
 	digest [sha256.Size]byte
 	valid  bool
 	state  string
-}
-
-type edgeBarCache struct {
-	Version              int                      `json:"version"`
-	ScopeFingerprint     string                   `json:"scope_fingerprint"`
-	LastFullRevalidation time.Time                `json:"last_full_revalidation,omitzero"`
-	Contracts            map[string]edgeBarSeries `json:"contracts"`
-	MarketContext        map[string]edgeBarSeries `json:"market_context"`
-	// Parked holds, by scope fingerprint, the option series of scopes other
-	// than the current one. The broker deletes an option's closes at
-	// expiry, so a switch of account or mode sets them aside where it
-	// drops everything else (edgeBarCacheForScope).
-	Parked map[string]map[string]edgeBarSeries `json:"parked,omitempty"`
-}
-
-type edgeBarSeries struct {
-	ConID             int64               `json:"conid"`
-	Symbol            string              `json:"symbol"`
-	Currency          string              `json:"currency"`
-	FetchedAt         time.Time           `json:"fetched_at"`
-	FullRevalidatedAt time.Time           `json:"full_revalidated_at,omitzero"`
-	Bars              []edgecore.DailyBar `json:"bars"`
-	// Option marks an option contract's series: closes that cannot be
-	// fetched again once the contract has expired.
-	Option bool `json:"option,omitempty"`
-	// FailedAt is the last failed ask for an option's closes; the next one
-	// waits edgeOptionRetryAfter. FailReason is that failure's error text.
-	// FailedRead is the edgeOptionReadVersion that failure was made with: a
-	// refusal of an older request shape says nothing about this one and
-	// does not hold the contract back.
-	FailedAt   time.Time `json:"failed_at,omitzero"`
-	FailReason string    `json:"fail_reason,omitempty"`
-	FailedRead int       `json:"failed_read,omitempty"`
-	// Read is the edgeOptionReadVersion an option's bars were last read
-	// with; a series read with an older one is read in full once more.
-	Read int `json:"read,omitempty"`
-}
-
-type edgeContractSpec struct {
-	ConID    int64
-	Symbol   string
-	Currency string
-	// Option marks a live option contract. Its closes are worth keeping
-	// because the broker drops them at expiry. They are read by contract
-	// id alone, and a failed read never degrades the publication: the
-	// statement marks still score the contract.
-	Option bool
 }
 
 func (s *Server) startEdgeWorker(ctx context.Context) {
@@ -149,7 +88,7 @@ func (s *Server) startEdgeWorker(ctx context.Context) {
 			// A live option's close is read after each US close: the
 			// broker deletes the series at expiry, so the expiry-day
 			// close has one evening to be read in.
-			afterClose := time.NewTimer(time.Until(edgeNextOptionCloseRead(s.edgeNow())))
+			afterClose := time.NewTimer(time.Until(edgebars.NextOptionCloseRead(s.edgeNow())))
 			select {
 			case <-ctx.Done():
 				afterClose.Stop()
@@ -262,16 +201,16 @@ func (s *Server) rebuildEdgePublication(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	cache = edgeBarCacheForScope(cache, scopeFingerprint)
-	contracts := edgeContracts(statements, s.edgeNow().AddDate(0, 0, -edgeFullLookbackDays), s.edgeNow())
+	cache = edgebars.ForScope(cache, scopeFingerprint)
+	contracts := edgebars.Contracts(statements, s.edgeNow().AddDate(0, 0, -edgebars.FullLookbackDays), s.edgeNow())
 	now := s.edgeNow()
-	full := cache.LastFullRevalidation.IsZero() || now.Sub(cache.LastFullRevalidation) >= edgeFullRevalidateAfter
-	fetchFailures, options, err := refreshEdgeContractBars(ctx, cache, contracts, now, full, s.fetchEdgeBars, s.saveEdgeBarCache)
+	full := cache.LastFullRevalidation.IsZero() || now.Sub(cache.LastFullRevalidation) >= edgebars.FullRevalidateAfter
+	fetchFailures, options, err := edgebars.RefreshContracts(ctx, cache, contracts, now, full, s.fetchEdgeBars, s.saveEdgeBarCache)
 	if err != nil {
 		return err
 	}
 	s.reportEdgeOptionReads(options)
-	if err := refreshEdgeMarketContext(ctx, cache, now, full, s.fetchEdgeMarketBars, s.saveEdgeBarCache); err != nil {
+	if err := edgebars.RefreshMarketContext(ctx, cache, now, full, s.fetchEdgeMarketBars, s.saveEdgeBarCache); err != nil {
 		return err
 	}
 	if full && fetchFailures == 0 {
@@ -283,7 +222,7 @@ func (s *Server) rebuildEdgePublication(ctx context.Context) error {
 
 	localEvents, localProposals, localFingerprint := s.edgeProtectionEvidence(ctx, scope)
 	protectionRecords := matchEdgeProtectionRecords(scope, statements, localEvents, localProposals)
-	windows, err := analyzeEdgeWindows(statements, cache, protectionRecords)
+	windows, err := edgebars.AnalyzeWindows(statements, cache, protectionRecords)
 	if err != nil {
 		return err
 	}
@@ -339,120 +278,6 @@ func (s *Server) degradeChangedEdgePublication(ctx context.Context, scopeFingerp
 	return nil
 }
 
-// edgeOptionReads counts one rebuild's option history requests. unreachable
-// stops the asking without a stamp; firstErr is the first failure's.
-type edgeOptionReads struct {
-	asked, failed, skipped int
-	unreachable            bool
-	firstErr               error
-}
-
-// looksBroken reports that the first asks all failed and none answered.
-func (r edgeOptionReads) looksBroken() bool {
-	return edgeOptionReadLooksBroken(r.failed, r.asked-r.failed)
-}
-
-// refreshEdgeContractBars reads the daily bars every due contract still needs
-// into the cache, saving after each contract. It returns how many stock and
-// ETF reads failed and how the option reads went; an option that cannot be
-// read degrades nothing.
-func refreshEdgeContractBars(ctx context.Context, cache edgeBarCache, contracts []edgeContractSpec, now time.Time, full bool,
-	fetch func(ctx context.Context, spec edgeContractSpec, lookback int) ([]edgecore.DailyBar, error), save func(ctx context.Context, cache edgeBarCache) error) (int, edgeOptionReads, error) {
-	fetchFailures := 0
-	var options edgeOptionReads
-	for _, spec := range contracts {
-		key := strconv.FormatInt(spec.ConID, 10)
-		series := cache.Contracts[key]
-		lookback, due := edgeBarRefreshPlan(now, full, series)
-		if spec.Option {
-			lookback, due = edgeOptionRefreshPlan(now, lookback, due, series)
-		}
-		if !due || !edgeFetchDueAfterFailure(now, spec, series) {
-			continue
-		}
-		if spec.Option {
-			if options.unreachable {
-				// No gateway: nothing can be asked, and nothing is
-				// stamped. The reconnect's rebuild asks.
-				continue
-			}
-			if options.looksBroken() {
-				// The read itself is failing: do not send the rest of
-				// the list after it. They are not stamped, so the next
-				// rebuild starts with them.
-				options.skipped++
-				continue
-			}
-			options.asked++
-		}
-		bars, fetchErr := fetch(ctx, spec, lookback)
-		if fetchErr != nil {
-			if !spec.Option {
-				fetchFailures++
-				continue
-			}
-			// An option that cannot be read keeps what it has and is
-			// asked again after edgeOptionRetryAfter. A contract with no
-			// trade in the window is such a failure too.
-			if errors.Is(fetchErr, ibkrlib.ErrIBKRUnavailable) {
-				// Nothing was asked, so nothing failed: a daemon start
-				// rebuilds before its gateway is up, and counting that
-				// warned "0 answered" at every restart. The reconnect's rebuild asks at once.
-				options.asked--
-				options.unreachable = true
-				continue
-			}
-			options.failed++
-			if options.firstErr == nil {
-				options.firstErr = fetchErr
-			}
-			series.ConID, series.Symbol, series.Currency, series.Option, series.FailedAt = spec.ConID, spec.Symbol, spec.Currency, true, now
-			series.FailReason, series.FailedRead = edgeFailReason(fetchErr), edgeOptionReadVersion
-			cache.Contracts[key] = series
-			if err := save(ctx, cache); err != nil {
-				return fetchFailures, options, err
-			}
-			continue
-		}
-		read := 0
-		if spec.Option {
-			read = edgeOptionReadVersion
-		}
-		series = edgeBarSeries{
-			ConID: spec.ConID, Symbol: spec.Symbol, Currency: spec.Currency, Option: spec.Option, Read: read,
-			FetchedAt: now, FullRevalidatedAt: series.FullRevalidatedAt,
-			Bars: mergeEdgeBars(series.Bars, bars),
-		}
-		if lookback == edgeFullLookbackDays {
-			series.FullRevalidatedAt = now
-		}
-		cache.Contracts[key] = series
-		if err := save(ctx, cache); err != nil {
-			return fetchFailures, options, err
-		}
-	}
-	return fetchFailures, options, nil
-}
-
-// summary is the rebuild's option requests in one line, empty when it made
-// none, and the reason the read looks broken, empty when it does not.
-func (r edgeOptionReads) summary() (line, broken string) {
-	if r.asked == 0 {
-		return "", ""
-	}
-	line = fmt.Sprintf("Canary Edge: asked IBKR for the closes of %d live option contracts, %d answered", r.asked, r.asked-r.failed)
-	if r.failed > 0 {
-		line += fmt.Sprintf("; first failure: %s", edgeFailReason(r.firstErr))
-	}
-	if r.skipped > 0 {
-		line += fmt.Sprintf("; %d more were not asked because the first %d all failed", r.skipped, edgeOptionBrokenAfter)
-	}
-	if r.looksBroken() {
-		broken = edgeFailReason(r.firstErr)
-	}
-	return line, broken
-}
-
 // reportEdgeOptionReads logs one summary line for the rebuild's option
 // requests.
 //
@@ -460,8 +285,8 @@ func (r edgeOptionReads) summary() (line, broken string) {
 // read that looks broken (the first asks all failed, none answered) warns,
 // once per distinct reason; every failure's reason is also kept on its series.
 // A rebuild in which contracts answered is routine and stays at info.
-func (s *Server) reportEdgeOptionReads(options edgeOptionReads) {
-	line, reason := options.summary()
+func (s *Server) reportEdgeOptionReads(options edgebars.OptionReads) {
+	line, reason := options.Summary()
 	if line == "" {
 		return
 	}
@@ -472,203 +297,7 @@ func (s *Server) reportEdgeOptionReads(options edgeOptionReads) {
 	}
 }
 
-// refreshEdgeMarketContext reads the benchmark series into the cache.
-//
-// Benchmarks are explanatory context for every decision, and the three
-// ETF proxies are also the US session calendar an option's horizons are
-// counted on. A failed refresh keeps the last usable series and never
-// degrades the publication: stock and ETF scores do not need it, a
-// missing context series stays explicit by omission from the typed
-// context arrays, and an option horizon past the last benchmark close
-// has no figure until a later refresh brings the days.
-func refreshEdgeMarketContext(ctx context.Context, cache edgeBarCache, now time.Time, full bool,
-	fetch func(ctx context.Context, symbol string, lookback int) ([]edgecore.DailyBar, error), save func(ctx context.Context, cache edgeBarCache) error) error {
-	for _, benchmark := range edgecore.MarketBenchmarks() {
-		series := cache.MarketContext[benchmark.Symbol]
-		lookback, due := edgeBarRefreshPlan(now, full, series)
-		if !due {
-			continue
-		}
-		contextBars, fetchErr := fetch(ctx, benchmark.Symbol, lookback)
-		if fetchErr != nil {
-			continue
-		}
-		series = edgeBarSeries{
-			Symbol: benchmark.Symbol, Currency: "USD", FetchedAt: now,
-			FullRevalidatedAt: series.FullRevalidatedAt,
-			Bars:              mergeEdgeBars(series.Bars, contextBars),
-		}
-		if lookback == edgeFullLookbackDays {
-			series.FullRevalidatedAt = now
-		}
-		cache.MarketContext[benchmark.Symbol] = series
-		if err := save(ctx, cache); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// analyzeEdgeWindows runs the Edge analysis over both published windows on the
-// cached bars.
-func analyzeEdgeWindows(statements []flexstmt.Statement, cache edgeBarCache, protectionRecords map[string]edgecore.ProtectionRecord) (map[string]edgecore.Result, error) {
-	bars := make(map[int64][]edgecore.DailyBar, len(cache.Contracts))
-	for _, series := range cache.Contracts {
-		bars[series.ConID] = append([]edgecore.DailyBar(nil), series.Bars...)
-	}
-	contextBars := make(map[string][]edgecore.DailyBar, len(cache.MarketContext))
-	for symbol, series := range cache.MarketContext {
-		contextBars[symbol] = append([]edgecore.DailyBar(nil), series.Bars...)
-	}
-	baseCurrency := flexstore.BaseCurrency(statements)
-	windows := make(map[string]edgecore.Result, 2)
-	for _, window := range []struct {
-		key  string
-		days int
-	}{{"90d", 90}, {"365d", 365}} {
-		result, analyzeErr := edgecore.Analyze(edgecore.Input{WindowDays: window.days, BaseCurrency: baseCurrency, Statements: statements, Bars: bars, ContextBars: contextBars, ProtectionRecords: protectionRecords})
-		if analyzeErr != nil {
-			return nil, analyzeErr
-		}
-		windows[window.key] = result
-	}
-	return windows, nil
-}
-
-// edgeBarRefreshPlan keeps full-history authority at contract granularity.
-// A recent global cache refresh cannot prove a contract that appeared only
-// after a corrected or expanded statement query received the 400-day seed.
-func edgeBarRefreshPlan(now time.Time, globalFullDue bool, series edgeBarSeries) (lookback int, fetch bool) {
-	seriesFullDue := series.FullRevalidatedAt.IsZero() || now.Sub(series.FullRevalidatedAt) >= edgeFullRevalidateAfter
-	if !globalFullDue && !seriesFullDue && !series.FetchedAt.IsZero() && now.Sub(series.FetchedAt) < edgeDailyRefreshAfter {
-		return 0, false
-	}
-	if globalFullDue || seriesFullDue {
-		return edgeFullLookbackDays, true
-	}
-	return edgeDailyLookbackDays, true
-}
-
-// edgeOptionCloseReadAt is when a US session's last hourly bar is taken to be
-// readable, in New York time: twenty minutes after the 16:00 close.
-// Engineering allowance.
-const edgeOptionCloseReadHour, edgeOptionCloseReadMinute = 16, 20
-
-// edgeLastOptionCloseRead is the latest such instant at or before now, and
-// edgeNextOptionCloseRead the first after it. Weekends and holidays are not
-// skipped: a read on such an evening costs one request per live contract and
-// returns what is already stored.
-func edgeLastOptionCloseRead(now time.Time) time.Time {
-	local := now.In(marketcal.NewYork())
-	at := time.Date(local.Year(), local.Month(), local.Day(), edgeOptionCloseReadHour, edgeOptionCloseReadMinute, 0, 0, local.Location())
-	if at.After(local) {
-		at = at.AddDate(0, 0, -1)
-	}
-	return at
-}
-
-func edgeNextOptionCloseRead(now time.Time) time.Time {
-	return edgeLastOptionCloseRead(now).AddDate(0, 0, 1)
-}
-
-// edgeOptionCloseDue reports an option series last read before the latest US
-// close: that session's close is not in it yet. The 18-hour refresh alone
-// let a contract's last sessions pass unread before it expired.
-func edgeOptionCloseDue(now time.Time, series edgeBarSeries) bool {
-	return !series.FetchedAt.IsZero() && series.FetchedAt.Before(edgeLastOptionCloseRead(now))
-}
-
-// edgeFetchDueAfterFailure holds back an option whose last ask failed less
-// than edgeOptionRetryAfter ago. A stock is never held back: its failure
-// reads as backfilling and is retried by the rebuild that follows.
-func edgeFetchDueAfterFailure(now time.Time, spec edgeContractSpec, series edgeBarSeries) bool {
-	return !spec.Option || series.FailedAt.IsZero() || series.FailedRead != edgeOptionReadVersion || now.Sub(series.FailedAt) >= edgeOptionRetryAfter
-}
-
-// edgeOptionReadVersion names the shape of the option read. 1 asked for
-// daily bars, which IBKR does not serve for an option; 2 asked for hourly
-// TRADES bars, which went unanswered on thin contracts; 3 asked for hourly
-// MIDPOINT bars and kept each day's last, 30 sessions back; 4 reads a full
-// look back in steps, about six months.
-const edgeOptionReadVersion = 4
-
-// edgeOptionRefreshSessions is a routine option refresh: one request.
-const edgeOptionRefreshSessions = 30
-
-// edgeOptionRefreshPlan adjusts the stock refresh plan for an option series.
-// One read with an older request shape is repeated in full, so a contract
-// still alive gets the sessions the older read could not reach. A series
-// last read before the latest US close is read again. A routine refresh
-// asks for one request's worth.
-func edgeOptionRefreshPlan(now time.Time, lookback int, fetch bool, series edgeBarSeries) (int, bool) {
-	if !series.FetchedAt.IsZero() && series.Read != edgeOptionReadVersion {
-		return edgeFullLookbackDays, true
-	}
-	if !fetch && edgeOptionCloseDue(now, series) {
-		fetch = true
-	}
-	if fetch && lookback != edgeFullLookbackDays {
-		lookback = edgeOptionRefreshSessions
-	}
-	return lookback, fetch
-}
-
-// edgeOptionBrokenAfter is how many option reads may fail in one rebuild,
-// with none answered, before the rest of the list is left unasked. On its
-// first live rebuild all 38 reads failed and the broker session
-// was redialled three minutes in; whatever a failing read costs the session,
-// three an hour bounds it. Engineering bound.
-const edgeOptionBrokenAfter = 3
-
-func edgeOptionReadLooksBroken(failed, answered int) bool {
-	return answered == 0 && failed >= edgeOptionBrokenAfter
-}
-
-// edgeFailReason is a failed read's error as one bounded line.
-func edgeFailReason(err error) string {
-	reason := strings.Join(strings.Fields(err.Error()), " ")
-	if len(reason) > 240 {
-		reason = reason[:240]
-	}
-	return reason
-}
-
-// edgeBarCacheForScope returns the bar cache for scope. A cache of another
-// scope starts afresh, as it always did, with one exception: option series
-// are set aside under their own scope and brought back when that scope
-// returns. Stock and benchmark bars can be fetched again; an expired
-// option's cannot. A parked series is never handed to another scope's
-// analysis.
-func edgeBarCacheForScope(cache edgeBarCache, scope string) edgeBarCache {
-	if cache.ScopeFingerprint == scope {
-		return cache
-	}
-	out := edgeBarCache{Version: edgeBarCacheVersion, ScopeFingerprint: scope, Contracts: map[string]edgeBarSeries{}, MarketContext: map[string]edgeBarSeries{}, Parked: map[string]map[string]edgeBarSeries{}}
-	for parkedScope, series := range cache.Parked {
-		if parkedScope == scope {
-			maps.Copy(out.Contracts, series)
-			continue
-		}
-		out.Parked[parkedScope] = series
-	}
-	if cache.ScopeFingerprint != "" {
-		leaving := map[string]edgeBarSeries{}
-		for key, series := range cache.Contracts {
-			if series.Option {
-				leaving[key] = series
-			}
-		}
-		if len(leaving) > 0 {
-			out.Parked[cache.ScopeFingerprint] = leaving
-		}
-	}
-	if len(out.Parked) == 0 {
-		out.Parked = nil
-	}
-	return out
-}
-
-func (s *Server) fetchEdgeBars(ctx context.Context, spec edgeContractSpec, lookback int) ([]edgecore.DailyBar, error) {
+func (s *Server) fetchEdgeBars(ctx context.Context, spec edgebars.Contract, lookback int) ([]edgecore.DailyBar, error) {
 	contract := ibkrlib.Contract{ConID: int(spec.ConID), Symbol: spec.Symbol, SecType: "STK", Exchange: "SMART", Currency: spec.Currency}
 	if spec.Option {
 		// The contract id is the option's whole identity. The symbol stays
@@ -697,7 +326,7 @@ func (s *Server) fetchEdgeBars(ctx context.Context, spec edgeContractSpec, lookb
 	if err != nil {
 		return nil, err
 	}
-	return edgeDailyBarsFromHistory(raw, spec.ConID)
+	return edgebars.FromHistory(raw, spec.ConID)
 }
 
 func (s *Server) fetchEdgeMarketBars(ctx context.Context, symbol string, lookback int) ([]edgecore.DailyBar, error) {
@@ -717,97 +346,7 @@ func (s *Server) fetchEdgeMarketBars(ctx context.Context, symbol string, lookbac
 	if err != nil {
 		return nil, err
 	}
-	return edgeDailyBarsFromHistory(raw, 0)
-}
-
-func edgeDailyBarsFromHistory(raw []ibkrlib.HistoricalBar, conid int64) ([]edgecore.DailyBar, error) {
-	out := make([]edgecore.DailyBar, 0, len(raw))
-	for _, bar := range raw {
-		label := regimecore.HistoryBarSessionDate(bar)
-		day, parseErr := time.Parse("2006-01-02", label)
-		if parseErr != nil || bar.Close <= 0 {
-			continue
-		}
-		out = append(out, edgecore.DailyBar{ConID: conid, Day: day, Close: bar.Close})
-	}
-	if len(out) == 0 {
-		return nil, fmt.Errorf("no usable daily bars")
-	}
-	return out, nil
-}
-
-func edgeContracts(statements []flexstmt.Statement, from, now time.Time) []edgeContractSpec {
-	byConID := map[int64]edgeContractSpec{}
-	expiry := map[int64]string{}
-	for _, statement := range statements {
-		for _, instrument := range statement.Instruments {
-			if instrument.ConID != 0 && instrument.Expiry != "" {
-				expiry[instrument.ConID] = instrument.Expiry
-			}
-		}
-	}
-	// An option is listed through its expiry day in New York: its last
-	// bar forms at that day's close, which UTC's date leaves three hours
-	// later.
-	today := now.In(marketcal.NewYork()).Format("2006-01-02")
-	for _, statement := range statements {
-		for _, trade := range statement.Trades {
-			if trade.ConID == 0 || trade.ExecutedAt.Before(from) {
-				continue
-			}
-			switch {
-			case trade.AssetClass == "STK" || trade.AssetClass == "ETF":
-				byConID[trade.ConID] = edgeContractSpec{ConID: trade.ConID, Symbol: trade.Symbol, Currency: trade.Currency}
-			case trade.AssetClass == "OPT" && edgeExpiryDay(expiry[trade.ConID]) >= today:
-				// Only a contract still alive has history at the broker.
-				byConID[trade.ConID] = edgeContractSpec{ConID: trade.ConID, Symbol: trade.Symbol, Currency: trade.Currency, Option: true}
-			}
-		}
-	}
-	ids := make([]int64, 0, len(byConID))
-	for conid := range byConID {
-		ids = append(ids, conid)
-	}
-	slices.Sort(ids)
-	out := make([]edgeContractSpec, 0, len(ids))
-	for _, conid := range ids {
-		out = append(out, byConID[conid])
-	}
-	return out
-}
-
-// edgeExpiryDay normalises a statement expiry (2026-03-20 or 20260320) to
-// 2006-01-02, or "" when it is absent or unreadable.
-func edgeExpiryDay(value string) string {
-	value = strings.ReplaceAll(strings.TrimSpace(value), "-", "")
-	if len(value) != 8 {
-		return ""
-	}
-	return value[:4] + "-" + value[4:6] + "-" + value[6:]
-}
-
-func mergeEdgeBars(old, fresh []edgecore.DailyBar) []edgecore.DailyBar {
-	byDay := map[string]edgecore.DailyBar{}
-	for _, rows := range [][]edgecore.DailyBar{old, fresh} {
-		for _, row := range rows {
-			if row.Close > 0 && !row.Day.IsZero() {
-				byDay[row.Day.UTC().Format("2006-01-02")] = row
-			}
-		}
-	}
-	keys := make([]string, 0, len(byDay))
-	for key := range byDay {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	if len(keys) > 500 {
-		keys = keys[len(keys)-500:]
-	}
-	out := make([]edgecore.DailyBar, 0, len(keys))
-	for _, key := range keys {
-		out = append(out, byDay[key])
-	}
-	return out
+	return edgebars.FromHistory(raw, 0)
 }
 
 func missingEdgeManifestSections(statements []flexstmt.Statement) []string {
@@ -987,51 +526,16 @@ func (s *Server) edgeSubsystemHealth() rpc.SubsystemHealth {
 	return sub
 }
 
-func (s *Server) loadEdgeBarCache(ctx context.Context) (edgeBarCache, error) {
+func (s *Server) loadEdgeBarCache(ctx context.Context) (edgebars.Cache, error) {
 	doc, ok, err := s.coreStore.GetStateDocument(ctx, stateio.DaemonStateScope, edgeBarCacheStateKind)
 	if err != nil || !ok {
-		return newEdgeBarCache(), err
+		return edgebars.New(), err
 	}
-	return decodeEdgeBarCache(doc.JSON)
+	return edgebars.Decode(doc.JSON)
 }
 
-func newEdgeBarCache() edgeBarCache {
-	return edgeBarCache{Version: edgeBarCacheVersion, Contracts: map[string]edgeBarSeries{}, MarketContext: map[string]edgeBarSeries{}}
-}
-
-// decodeEdgeBarCache reads a stored cache of this or an earlier version.
-func decodeEdgeBarCache(raw []byte) (edgeBarCache, error) {
-	out := newEdgeBarCache()
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return out, fmt.Errorf("decode Edge bar cache: %w", err)
-	}
-	if out.Version != 1 && out.Version != edgeBarCacheVersion {
-		if out.Version != 2 {
-			return out, fmt.Errorf("unsupported Edge bar cache version")
-		}
-	}
-	// Version 1 tracked only a global full refresh. Existing contract series
-	// therefore remain deliberately unproved until each one earns its own
-	// marker. Versions 1 and 2 predate the optional market-context cache, which
-	// starts empty and is regenerated without weakening the decision result.
-	out.Version = edgeBarCacheVersion
-	if out.Contracts == nil {
-		out.Contracts = map[string]edgeBarSeries{}
-	}
-	if out.MarketContext == nil {
-		out.MarketContext = map[string]edgeBarSeries{}
-	}
-	return out, nil
-}
-
-// encode is the cache as it is stored.
-func (c edgeBarCache) encode() ([]byte, error) {
-	c.Version = edgeBarCacheVersion
-	return json.Marshal(c)
-}
-
-func (s *Server) saveEdgeBarCache(ctx context.Context, cache edgeBarCache) error {
-	raw, err := cache.encode()
+func (s *Server) saveEdgeBarCache(ctx context.Context, cache edgebars.Cache) error {
+	raw, err := cache.Encode()
 	if err != nil {
 		return err
 	}

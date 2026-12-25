@@ -14,6 +14,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/core"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/edgebars"
 	"github.com/osauer/canary/v5/internal/daemon/flexstore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
@@ -436,7 +437,7 @@ func (s *Server) fetchScorecardSeries(ctx context.Context, prev scorecardBarSeri
 	if need.market || need.sector {
 		bars, err = s.fetchEdgeMarketBars(readCtx, need.symbol, need.lookback)
 	} else {
-		bars, err = s.fetchEdgeBars(readCtx, edgeContractSpec{ConID: need.conid, Symbol: need.symbol, Currency: need.currency}, need.lookback)
+		bars, err = s.fetchEdgeBars(readCtx, edgebars.Contract{ConID: need.conid, Symbol: need.symbol, Currency: need.currency}, need.lookback)
 		if err != nil && need.symbol != "" && readCtx.Err() == nil && !errors.Is(err, ibkrlib.ErrIBKRUnavailable) {
 			bars, err = s.fetchEdgeMarketBars(readCtx, need.symbol, need.lookback)
 		}
