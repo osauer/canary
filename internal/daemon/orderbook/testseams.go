@@ -86,7 +86,7 @@ func orderReadsDisagree(store *corestore.Store, events []OrderJournalEvent) erro
 		// An hour after the newest event, and long after a DAY order's session.
 		for _, now := range []time.Time{stored[to-1].At.Add(time.Hour), stored[to-1].At.Add(240 * time.Hour)} {
 			views, eventsByKey := BuildOrderViews(stored), BuildOrderEventsByKey(stored)
-			InferDayOrderExpiry(views, eventsByKey, now)
+			InferDayOrderExpiry(views, now)
 			fresh := NewOrderJournalStore("")
 			if err := fresh.UseCoreStore(store); err != nil {
 				return err

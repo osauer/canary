@@ -110,7 +110,7 @@ func (s *Server) handleOrdersHistory(_ context.Context, req *rpc.Request) (*rpc.
 	}
 	views := orderbook.BuildOrderViews(journalEvents)
 	eventsByKey := orderbook.BuildOrderEventsByKey(journalEvents)
-	orderbook.InferDayOrderExpiry(views, eventsByKey, now)
+	orderbook.InferDayOrderExpiry(views, now)
 	rows := make([]rpc.OrdersHistoryRow, 0, len(views))
 	for _, view := range views {
 		if !orderViewMatchesBrokerScope(view, scope) {

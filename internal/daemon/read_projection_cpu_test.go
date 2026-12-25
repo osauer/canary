@@ -32,7 +32,7 @@ func uncachedOrderReadAllocations(t *testing.T, s *Server) float64 {
 			t.Fatal(err)
 		}
 		views, byKey := orderbook.BuildOrderViews(events), orderbook.BuildOrderEventsByKey(events)
-		orderbook.InferDayOrderExpiry(views, byKey, s.orderNow())
+		orderbook.InferDayOrderExpiry(views, s.orderNow())
 		if len(views) != 1 || len(byKey) == 0 {
 			t.Fatal("missing synthetic order evidence")
 		}

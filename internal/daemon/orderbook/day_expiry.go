@@ -19,7 +19,14 @@ import (
 // for the next snapshot sweep, and works even while disconnected. The state
 // is local calendar inference, never broker-confirmed: rows are closed for
 // display and duplicate-suppression but stay cancel-ineligible.
-func InferDayOrderExpiry(views []rpc.OrderView, eventsByKey OrderEventRows, now time.Time) {
+//
+// The session counts from the order's last evidence, not from its first
+// event. The first can be a preview from before the close of an order sent
+// after it, and an order the broker reports working after the close may be
+// held for the next session: read as expired, it could be placed twice. An
+// order that is gone although a late report came is closed by the broker's
+// open-order snapshot.
+func InferDayOrderExpiry(views []rpc.OrderView, now time.Time) {
 	cal := marketcal.New()
 	for i := range views {
 		view := &views[i]
@@ -29,11 +36,10 @@ func InferDayOrderExpiry(views []rpc.OrderView, eventsByKey OrderEventRows, now 
 		if !strings.EqualFold(view.SecType, "STK") && !strings.EqualFold(view.SecType, "ETF") {
 			continue
 		}
-		placed := orderViewPlacedAt(*view, eventsByKey)
-		if placed.IsZero() {
+		if view.UpdatedAt.IsZero() {
 			continue
 		}
-		deadline, ok := dayOrderSessionDeadline(cal, *view, placed)
+		deadline, ok := dayOrderSessionDeadline(cal, *view, view.UpdatedAt)
 		// One hour of margin past the close absorbs late broker callbacks.
 		if !ok || now.Before(deadline.Add(time.Hour)) {
 			continue
@@ -44,15 +50,6 @@ func InferDayOrderExpiry(views []rpc.OrderView, eventsByKey OrderEventRows, now 
 		view.CancelEligible = false
 		view.LastMessage = "DAY order is past its session close; expiry inferred locally (not broker-confirmed)"
 	}
-}
-
-func orderViewPlacedAt(view rpc.OrderView, eventsByKey OrderEventRows) time.Time {
-	if view.OrderRef != "" {
-		if events := eventsByKey["ref:"+view.OrderRef]; len(events) > 0 {
-			return events[0].at
-		}
-	}
-	return view.UpdatedAt
 }
 
 // dayOrderSessionDeadline returns the close of the first session whose close

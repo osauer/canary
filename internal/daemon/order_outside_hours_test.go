@@ -50,7 +50,7 @@ func TestInferDayOrderExpiryKeepsAnOutsideHoursOrderUntilTheEveningEnds(t *testi
 	}
 	for _, tc := range cases {
 		views := []rpc.OrderView{view(tc.outside)}
-		orderbook.InferDayOrderExpiry(views, nil, nyInstant(t, tc.now))
+		orderbook.InferDayOrderExpiry(views, nyInstant(t, tc.now))
 		if views[0].Open != tc.open || views[0].CancelEligible != tc.open {
 			t.Errorf("%s: open %v cancel-eligible %v, want %v", tc.name, views[0].Open, views[0].CancelEligible, tc.open)
 		}
@@ -59,9 +59,33 @@ func TestInferDayOrderExpiryKeepsAnOutsideHoursOrderUntilTheEveningEnds(t *testi
 	late := view(true)
 	late.UpdatedAt = nyInstant(t, "2026-12-07 20:30")
 	views := []rpc.OrderView{late}
-	orderbook.InferDayOrderExpiry(views, nil, nyInstant(t, "2026-12-08 19:00"))
+	orderbook.InferDayOrderExpiry(views, nyInstant(t, "2026-12-08 19:00"))
 	if !views[0].Open {
 		t.Error("a marked order placed after 20:00 was read as expired during the next day's after-hours")
+	}
+}
+
+// An order sent seconds before the close can reach the broker after it and
+// work the next session. While the broker reports it working after the close,
+// the calendar alone does not read it as expired.
+func TestADayOrderReportedAfterTheCloseIsNotReadAsExpired(t *testing.T) {
+	view := func(at string) []rpc.OrderView {
+		return []rpc.OrderView{{Open: true, CancelEligible: true, TIF: rpc.OrderTIFDay, SecType: "STK", Symbol: "SYNTH", Exchange: "SMART", Currency: "USD",
+			OrderRef: "day1", UpdatedAt: nyInstant(t, at)}}
+	}
+	late := view("2026-12-07 16:30")
+	orderbook.InferDayOrderExpiry(late, nyInstant(t, "2026-12-08 10:00"))
+	if !late[0].Open || !late[0].CancelEligible {
+		t.Errorf("an order the broker reported after the close was read as expired: %+v", late[0])
+	}
+	orderbook.InferDayOrderExpiry(late, nyInstant(t, "2026-12-08 17:01"))
+	if late[0].Open {
+		t.Error("it outlived the next session too")
+	}
+	early := view("2026-12-07 15:00")
+	orderbook.InferDayOrderExpiry(early, nyInstant(t, "2026-12-07 17:01"))
+	if early[0].Open {
+		t.Error("an order last heard of before the close was not read as expired")
 	}
 }
 

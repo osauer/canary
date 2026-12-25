@@ -126,7 +126,7 @@ func orderReadHistoryUnchanged(ctx context.Context, store *corestore.Store, befo
 // fold and its event map are immutable, including across broker reconciliation.
 func (p *OrderReadProjection) ViewsAt(now time.Time) []rpc.OrderView {
 	views := p.JournaledViews()
-	InferDayOrderExpiry(views, p.EventsByKey, now)
+	InferDayOrderExpiry(views, now)
 	return views
 }
 
