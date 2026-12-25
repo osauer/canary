@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
+	"github.com/osauer/canary/v5/internal/daemon/leveling"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -94,7 +95,7 @@ type proposalEngine struct {
 	// levelingRates keeps the interest rates measured from the broker's
 	// statements for an hour; levelingRatesForTest replaces the read in tests.
 	levelingRates        currencyLevelingRatesCache
-	levelingRatesForTest func(now time.Time) (map[string]currencyLevelingRate, string, string)
+	levelingRatesForTest func(now time.Time) (map[string]leveling.Rate, string, string)
 	// indexLoss keeps the served rows' index-fall figures for one snapshot
 	// and evaluation (proposal_index_loss.go).
 	indexLoss proposalIndexLossCache

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
+	"github.com/osauer/canary/v5/internal/daemon/leveling"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -150,7 +151,7 @@ func TestCashCommitmentBondRequiresExactDurableTerms(t *testing.T) {
 			if in.CommittedUnknown["EUR"] == "" && in.CommittedUnknown[""] == "" {
 				t.Fatalf("unproven bond interest became spendable: %v", in.Committed)
 			}
-			if b := levelingBundleFor(currencyLevelingPlanFor(levelingPolicy(), in), "USD"); b != nil {
+			if b := levelingBundleFor(leveling.PlanFor(levelingPolicy(), in), "USD"); b != nil {
 				t.Fatalf("repayment spent unproven bond funding: %+v", b)
 			}
 			sweepInput := cashSweepTestInput(map[string]float64{"EUR": 60000})
@@ -205,7 +206,7 @@ func TestCashCommitmentBondQueuedOrUnacknowledgedHoldsFunding(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			in := levelingInput(-50000, 60000)
 			in.Committed, in.CommittedUnknown = cashplan.PrincipalCommitted(nil, queuedBuys(tc.queued, scope), scope, tc.evidence...)
-			if len(in.CommittedUnknown) == 0 || levelingBundleFor(currencyLevelingPlanFor(levelingPolicy(), in), "USD") != nil {
+			if len(in.CommittedUnknown) == 0 || levelingBundleFor(leveling.PlanFor(levelingPolicy(), in), "USD") != nil {
 				t.Fatalf("leveling lost an unbounded or unseen bond buy: %v %v", in.Committed, in.CommittedUnknown)
 			}
 			if sweep := cashplan.CommitmentsFrom(nil, queuedBuys(tc.queued, scope), scope, tc.evidence...); len(sweep.Unknown) == 0 {

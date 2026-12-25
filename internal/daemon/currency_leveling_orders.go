@@ -14,6 +14,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/fxrates"
+	"github.com/osauer/canary/v5/internal/daemon/leveling"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -334,13 +335,13 @@ func (x currencyLevelingException) previewBlockers(preview *rpc.OrderPreviewResu
 	if x.Cash+received > x.Target+cashplan.MoneyEpsilon {
 		out = append(out, rpc.TradingBlocker{Code: rpc.CurrencyLevelingBlockerBeyondTarget,
 			Message: fmt.Sprintf("at the quote's far side the conversion brings in up to %s, taking %s to %s, above its share of the target, %s",
-				currencyLevelingMoney(received, x.Currency, false), x.Currency, currencyLevelingMoney(x.Cash+received, x.Currency, true), currencyLevelingMoney(x.Target, x.Currency, true)),
+				leveling.Money(received, x.Currency, false), x.Currency, leveling.Money(x.Cash+received, x.Currency, true), leveling.Money(x.Target, x.Currency, true)),
 			Action: "Refresh proposals; the next cycle sizes the conversion at the current rate."})
 	}
 	if spent > x.Available+cashplan.MoneyEpsilon {
 		out = append(out, rpc.TradingBlocker{Code: rpc.CurrencyLevelingBlockerFundingShort,
 			Message: fmt.Sprintf("the conversion spends up to %s, more than the %s allotted to it",
-				currencyLevelingMoney(spent, x.Funding, false), currencyLevelingMoney(x.Available, x.Funding, false)),
+				leveling.Money(spent, x.Funding, false), leveling.Money(x.Available, x.Funding, false)),
 			Action: "Refresh proposals; leveling never borrows one currency to repay another."})
 	}
 	return out
@@ -371,7 +372,7 @@ func (e *proposalEngine) currencyLevelingOrderBlockers(ctx context.Context, p rp
 	if err != nil {
 		return unavailable("complete, current open-order inventory from every client is unavailable, so a conversion already working cannot be ruled out")
 	}
-	working := currencyLevelingWorkingFrom(snapshot.Orders, scope)
+	working := leveling.WorkingFrom(snapshot.Orders, scope)
 	if working[b.Currency] || working[b.FundingCurrency] {
 		return []rpc.TradingBlocker{{Code: rpc.CurrencyLevelingBlockerWorking,
 			Message: fmt.Sprintf("a conversion in %s or %s is already working at the broker; this row waits until it fills or is cancelled, then recomputes from the new balances", b.Currency, b.FundingCurrency),

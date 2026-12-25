@@ -90,6 +90,7 @@ say what belongs in a part and what stays in the daemon itself.
 | `holdings` | Held positions in base currency: the ledger's rates, the rows, their totals and groups. |
 | `ibkrpoll` | Budgeted reads of the connector's market data, and what the gateway's refusals and data-farm notices mean. |
 | `lendingmarket` | One stock's row of market context for the lending screens. |
+| `leveling` | The repayment plan for a borrowed currency: which currencies pay, how much each converts and what that saves. |
 | `marketevents` | Borrow availability and fees, the threshold list and trading halts. |
 | `markettape` | The session archive. |
 | `optionchain` | The live option chain: its legs, its lines and what it is fit for. |

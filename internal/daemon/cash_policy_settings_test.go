@@ -20,6 +20,7 @@ import (
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/leveling"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -80,7 +81,7 @@ func cashPolicyTestBook() cashPolicyBook {
 	return cashPolicyBook{at: cashPolicyTestNow, base: "EUR", nlv: 200000,
 		cash: map[string]float64{"EUR": 60000, "USD": -20000}, fx: map[string]float64{"EUR": 1, "USD": 0.8}, orderCap: 25000,
 		sweep: cashplan.Input{BaseCurrency: "EUR", Ledger: map[string]cashplan.LedgerRow{"EUR": {Observed: true, TradeDate: 60000, ExchangeRate: 1}, "USD": {Observed: true, TradeDate: -20000, ExchangeRate: 0.8}}},
-		rates: map[string]currencyLevelingRate{
+		rates: map[string]leveling.Rate{
 			"EUR": {Cash: new(0.014), CashThrough: "2026-10-03"},
 			"USD": {Loan: new(0.051), LoanThrough: "2026-10-03", Cash: new(0.033), CashThrough: "2026-09-12"},
 		},

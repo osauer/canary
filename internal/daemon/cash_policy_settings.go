@@ -15,6 +15,7 @@ import (
 	"github.com/BurntSushi/toml"
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/fxrates"
+	"github.com/osauer/canary/v5/internal/daemon/leveling"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -461,7 +462,7 @@ type cashPolicyBook struct {
 	// rates are the figures currency leveling measures for its own decision
 	// (currency_leveling_rates.go); they are labelled as measured and never
 	// shown as the rate.
-	rates        map[string]currencyLevelingRate
+	rates        map[string]leveling.Rate
 	ratesThrough string
 	ratesReason  string
 	// tiers are the broker's own rates (cashplan.InterestTiersFrom), as the

@@ -452,7 +452,7 @@ func carryReserve(bucket *policyfiles.CashSweep, in Input, now time.Time, sizing
 		}
 	}
 	slices.SortFunc(others, func(a, b string) int {
-		if c := CmpFloatDesc(plans[a].Free*plans[a].Rate, plans[b].Free*plans[b].Rate); c != 0 {
+		if c := cmpFloatDesc(plans[a].Free*plans[a].Rate, plans[b].Free*plans[b].Rate); c != 0 {
 			return c
 		}
 		return strings.Compare(a, b)
@@ -475,7 +475,7 @@ func carryReserve(bucket *policyfiles.CashSweep, in Input, now time.Time, sizing
 	}
 }
 
-func CmpFloatDesc(a, b float64) int {
+func cmpFloatDesc(a, b float64) int {
 	switch {
 	case a > b:
 		return -1

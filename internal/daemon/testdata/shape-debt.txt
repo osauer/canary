@@ -70,6 +70,13 @@ ibkrpoll -> pkg/ibkr 1
 internal/breadth/spx -> corestore 1
 internal/cli -> policyfiles 1
 lendingmarket -> markettape 1
+leveling -> briefview 1
+leveling -> cashplan 1
+leveling -> fxrates 1
+leveling -> orderbook 1
+leveling -> pkg/ibkr 1
+leveling -> policyfiles 1
+leveling -> stateio 1
 marketevents -> alertshadow 1
 marketevents -> corestore 1
 marketevents -> ibkrpoll 1
@@ -176,8 +183,7 @@ proposal_automatic.go 369
 proposal_automatic_submit.go 229
 proposal_budget.go 999
 proposal_cash_sweep.go 223
-proposal_currency_leveling.go 666
-proposal_currency_leveling_bundle.go 175
+proposal_currency_leveling_bundle.go 172
 proposal_generate.go 1126
 proposal_opportunity_store.go 523
 proposal_outcomes.go 360
@@ -334,7 +340,7 @@ subs.go 1
 [surface]
 
 [total]
-lines that need nothing of Server 45573
+lines that need nothing of Server 44933
 methods of Server and functions that take it 1419
 
 [lock]
