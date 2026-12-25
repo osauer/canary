@@ -13,6 +13,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/cashinterest"
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
+	"github.com/osauer/canary/v5/internal/daemon/orderprice"
 	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/daemon/strategymonth"
@@ -160,22 +161,11 @@ type proposalSubmitOptions struct {
 }
 
 type cachedStockTrailVolatility struct {
-	value     stockTrailVolatility
+	value     orderprice.Volatility
 	fetchedAt time.Time
 }
 
-type stockTrailVolatility struct {
-	ATR14          *float64
-	ATRPct         *float64
-	AsOf           time.Time
-	MissingReasons []string
-}
-
 const (
-	stockTrailSizingMethod       = "atr-spread-policy"
-	stockTrailSizingVersion      = "stock-trail-sizing-v1"
-	stockTrailATRMultiplier      = 1.2
-	stockTrailSpreadMultiplier   = 3.0
 	stockTrailVolatilityDays     = 45
 	stockTrailVolatilityTimeout  = 4 * time.Second
 	stockTrailVolatilityCacheTTL = 4 * time.Hour

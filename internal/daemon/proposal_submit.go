@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/orderprice"
 	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -432,7 +433,7 @@ func (e *proposalEngine) duplicateProtectiveBlockers(ctx context.Context, p rpc.
 	// and not yet acknowledged) for its exact bill and side holds it, so a
 	// buy or a redemption is never sent twice.
 	reduction := proposalIsReduction(p) || p.Bucket == rpc.TradeProposalBucketCashSweep
-	if !optionExit && !reduction && (p.Bucket != "" && p.Bucket != rpc.TradeProposalBucketTrailingStop || !isTrailOrderType(p.OrderType)) {
+	if !optionExit && !reduction && (p.Bucket != "" && p.Bucket != rpc.TradeProposalBucketTrailingStop || !orderprice.IsTrail(p.OrderType)) {
 		return nil
 	}
 	if ctx == nil {

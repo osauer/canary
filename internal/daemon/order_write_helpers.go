@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/orderprice"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -211,7 +212,7 @@ func validateModifyDraft(view rpc.OrderView, draft rpc.OrderDraft) error {
 	if view.TriggerMethod != draft.TriggerMethod {
 		return errBadRequest("order modify cannot change trigger_method")
 	}
-	if isTrailOrderType(viewType) || viewType == "STP" {
+	if orderprice.IsTrail(viewType) || viewType == "STP" {
 		if !strings.EqualFold(view.TIF, rpc.OrderTIFDay) && !strings.EqualFold(view.TIF, rpc.OrderTIFGTC) {
 			return errBadRequest("order modify supports DAY or GTC time-in-force for TRAIL orders")
 		}
@@ -225,7 +226,7 @@ func validateModifyDraft(view rpc.OrderView, draft rpc.OrderDraft) error {
 		if view.EntryState != "active" || view.EntryLink == nil || !orderbook.StockEntryLinksEqual(view.EntryLink, draft.EntryLink) || !positiveFinite(draft.FixedStopPrice) || draft.FixedStopPrice != view.FixedStopPrice || draft.LimitPrice != 0 || draft.Trail != nil || view.Action != "SELL" || view.TIF != "GTC" || view.OutsideRTH || view.TriggerMethod != 2 || float64(draft.Quantity) >= orderbook.Remaining(view) {
 			return errBadRequest("attached stop replacement may only reduce quantity with its fixed price and parent unchanged")
 		}
-	} else if isTrailOrderType(draftType) {
+	} else if orderprice.IsTrail(draftType) {
 		if err := validateModifyTrailDraft(draftType, draft); err != nil {
 			return err
 		}

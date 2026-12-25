@@ -14,6 +14,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/bondfacts"
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/orderprice"
 	"github.com/osauer/canary/v5/internal/daemon/ruleresult"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -285,7 +286,7 @@ func (s *Server) previewOrderTerms(pv *orderPreviewRun) error {
 	if pv.tif == "" {
 		pv.tif = rpc.OrderTIFDay
 	}
-	if pv.tif != rpc.OrderTIFDay && !(pv.tif == rpc.OrderTIFGTC && (isTrailOrderType(pv.orderType) || pv.fixedChild)) {
+	if pv.tif != rpc.OrderTIFDay && !(pv.tif == rpc.OrderTIFGTC && (orderprice.IsTrail(pv.orderType) || pv.fixedChild)) {
 		return errBadRequest("order preview supports DAY time-in-force, or GTC for TRAIL and TRAIL LIMIT orders")
 	}
 	var err error

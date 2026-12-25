@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderprice"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -43,7 +44,7 @@ func (s *Server) outsideHoursRefusal(contract rpc.ContractParams, orderType stri
 	refuse := func(message, action string) error {
 		return refusePreview(errBadRequest(message), rpc.TradingBlocker{Code: previewOutsideHoursCode, Message: message, Action: action})
 	}
-	if isTrailOrderType(orderType) {
+	if orderprice.IsTrail(orderType) {
 		return refuse("a trailing stop cannot be marked to work outside regular hours: the broker does not say what such an order does there",
 			"Preview the trailing stop without the outside-hours mark.")
 	}

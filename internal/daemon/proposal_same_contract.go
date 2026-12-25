@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/orderprice"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -182,7 +183,7 @@ func hedgeTrimCarries(proposals []rpc.TradeProposal, channels []sameContractChan
 // sameContractStanding reports a standing conditional order (a trailing
 // stop), as against an immediate sale.
 func sameContractStanding(p rpc.TradeProposal) bool {
-	return isTrailOrderType(p.OrderType)
+	return orderprice.IsTrail(p.OrderType)
 }
 
 // sameContractPrecedence breaks a tie between immediate rows of one size.

@@ -15,6 +15,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/orderprice"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -248,7 +249,7 @@ func planProtectiveStopGuard(working []orderbook.WorkingOrder, positions []*ibkr
 			// a committed sale beside a stop larger than the position, the
 			// stop first follows the position; the next pass takes the sale
 			// off it.
-			if !isTrailOrderType(step.View.OrderType) || step.View.Trail == nil || !positiveFinite(order.TrailStopPrice) || order.TrailStopPrice < step.View.Trail.InitialStopPrice ||
+			if !orderprice.IsTrail(step.View.OrderType) || step.View.Trail == nil || !positiveFinite(order.TrailStopPrice) || order.TrailStopPrice < step.View.Trail.InitialStopPrice ||
 				math.Trunc(position) != position || math.Trunc(step.View.Filled) != step.View.Filled {
 				continue
 			}
@@ -265,7 +266,7 @@ func planProtectiveStopGuard(working []orderbook.WorkingOrder, positions []*ibkr
 		default:
 			step.Kind = protectiveStopGuardShrink
 			step.Target = int(math.Floor(headroom + 1e-9))
-			if follows && isTrailOrderType(step.View.OrderType) && step.View.Trail != nil && positiveFinite(order.TrailStopPrice) && order.TrailStopPrice >= step.View.Trail.InitialStopPrice {
+			if follows && orderprice.IsTrail(step.View.OrderType) && step.View.Trail != nil && positiveFinite(order.TrailStopPrice) && order.TrailStopPrice >= step.View.Trail.InitialStopPrice {
 				// A mandated stop keeps the broker's current ratchet through
 				// the shrink.
 				step.View.Trail = orderbook.CloneTrailSpec(step.View.Trail)

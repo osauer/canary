@@ -460,15 +460,15 @@ func (e *proposalEngine) marketEventsSnapshot(ctx context.Context, pos *rpc.Posi
 }
 
 func (e *proposalEngine) stockTrailSizing(ctx context.Context, cfg policyfiles.TrailAsset, row rpc.PositionView, now time.Time) *rpc.TradeProposalTrailSizing {
-	reference, source, refAt := trailingStopReference(row, orderbook.CloseAction(row.Quantity))
+	reference, source, refAt := orderprice.StopReference(row, orderbook.CloseAction(row.Quantity))
 	vol := e.stockTrailVolatility(ctx, row, now)
-	return buildStockTrailSizing(cfg, row, reference, source, refAt, vol, now)
+	return orderprice.StockTrailSizing(cfg, row, reference, source, refAt, vol, now)
 }
 
-func (e *proposalEngine) stockTrailVolatility(ctx context.Context, row rpc.PositionView, now time.Time) stockTrailVolatility {
+func (e *proposalEngine) stockTrailVolatility(ctx context.Context, row rpc.PositionView, now time.Time) orderprice.Volatility {
 	key := stockTrailVolatilityKey(row)
 	if key == "" {
-		return stockTrailVolatility{MissingReasons: []string{"volatility_symbol_missing"}}
+		return orderprice.Volatility{MissingReasons: []string{"volatility_symbol_missing"}}
 	}
 	e.mu.Lock()
 	if e.trailVolCache != nil {
@@ -489,13 +489,13 @@ func (e *proposalEngine) stockTrailVolatility(ctx context.Context, row rpc.Posit
 	return value
 }
 
-func (e *proposalEngine) fetchStockTrailVolatility(ctx context.Context, row rpc.PositionView, now time.Time) stockTrailVolatility {
+func (e *proposalEngine) fetchStockTrailVolatility(ctx context.Context, row rpc.PositionView, now time.Time) orderprice.Volatility {
 	if e == nil || e.server == nil {
-		return stockTrailVolatility{MissingReasons: []string{"volatility_daemon_unavailable"}}
+		return orderprice.Volatility{MissingReasons: []string{"volatility_daemon_unavailable"}}
 	}
 	c := e.server.gatewayConnector()
 	if c == nil {
-		return stockTrailVolatility{MissingReasons: []string{"volatility_gateway_unavailable"}}
+		return orderprice.Volatility{MissingReasons: []string{"volatility_gateway_unavailable"}}
 	}
 	fetchCtx, cancel := context.WithTimeout(ctx, stockTrailVolatilityTimeout)
 	defer cancel()
@@ -509,19 +509,19 @@ func (e *proposalEngine) fetchStockTrailVolatility(ctx context.Context, row rpc.
 		bars, err = c.FetchHistoricalDailyBars(fetchCtx, row.Symbol, stockTrailVolatilityDays, 0)
 	}
 	if err != nil {
-		return stockTrailVolatility{MissingReasons: []string{"atr_14_unavailable", "history_unavailable"}}
+		return orderprice.Volatility{MissingReasons: []string{"atr_14_unavailable", "history_unavailable"}}
 	}
 	atr := dailybars.AverageTrueRange(bars, 14)
 	latest, ok := dailybars.Latest(bars)
 	if atr <= 0 || !ok || latest.Close <= 0 {
-		return stockTrailVolatility{MissingReasons: []string{"atr_14_unavailable"}}
+		return orderprice.Volatility{MissingReasons: []string{"atr_14_unavailable"}}
 	}
 	atrPct := atr / latest.Close * 100
 	asOf := now
 	if !latest.Time.IsZero() {
 		asOf = latest.Time
 	}
-	return stockTrailVolatility{ATR14: &atr, ATRPct: &atrPct, AsOf: asOf}
+	return orderprice.Volatility{ATR14: &atr, ATRPct: &atrPct, AsOf: asOf}
 }
 
 func stockTrailVolatilityKey(row rpc.PositionView) string {
@@ -540,81 +540,6 @@ func stockTrailVolatilityKey(row rpc.PositionView) string {
 		strings.ToUpper(strings.TrimSpace(row.LocalSymbol)),
 		strings.ToUpper(strings.TrimSpace(row.TradingClass)),
 	}, ":")
-}
-
-func buildStockTrailSizing(cfg policyfiles.TrailAsset, row rpc.PositionView, reference float64, source string, refAt time.Time, vol stockTrailVolatility, now time.Time) *rpc.TradeProposalTrailSizing {
-	fallbackPct := cfg.FallbackPct
-	if fallbackPct <= 0 {
-		fallbackPct = 10
-	}
-	sizing := &rpc.TradeProposalTrailSizing{
-		Method:            stockTrailSizingMethod,
-		Version:           stockTrailSizingVersion,
-		ReferenceSource:   source,
-		ReferenceAsOf:     refAt,
-		PolicyMinPct:      cfg.MinPct,
-		PolicyDefaultPct:  cfg.DefaultPct,
-		PolicyFallbackPct: fallbackPct,
-		PolicyMaxPct:      cfg.MaxPct,
-		ATRMultiplier:     new(stockTrailATRMultiplier),
-		SpreadMultiplier:  new(stockTrailSpreadMultiplier),
-		SpreadPct:         cloneFloat64Ptr(row.SpreadPct),
-		MissingReasons:    append([]string(nil), vol.MissingReasons...),
-		AsOf:              now,
-	}
-	if reference > 0 {
-		sizing.ReferencePrice = new(reference)
-	}
-	if vol.ATR14 != nil && vol.ATRPct != nil && *vol.ATRPct > 0 {
-		sizing.ATR14 = cloneFloat64Ptr(vol.ATR14)
-		sizing.ATRPct = cloneFloat64Ptr(vol.ATRPct)
-		sizing.AsOf = nonZeroTime(vol.AsOf, now)
-		atrCandidate := *vol.ATRPct * stockTrailATRMultiplier
-		sizing.ATRCandidatePct = new(atrCandidate)
-	}
-	if row.SpreadPct != nil && *row.SpreadPct > 0 {
-		spreadFloor := *row.SpreadPct * stockTrailSpreadMultiplier
-		sizing.SpreadFloorPct = new(spreadFloor)
-	}
-	chosen, selected := fallbackPct, "fallback"
-	if sizing.ATRCandidatePct != nil {
-		chosen, selected = cfg.DefaultPct, "policy_default"
-		if *sizing.ATRCandidatePct > chosen {
-			chosen, selected = *sizing.ATRCandidatePct, "atr"
-		}
-	}
-	if sizing.SpreadFloorPct != nil && *sizing.SpreadFloorPct > chosen {
-		chosen, selected = *sizing.SpreadFloorPct, "spread_floor"
-	}
-	if chosen < cfg.MinPct {
-		chosen = cfg.MinPct
-		selected = "policy_min"
-	}
-	if chosen > cfg.MaxPct {
-		chosen = cfg.MaxPct
-		sizing.Capped = true
-	}
-	sizing.ChosenPct = chosen
-	sizing.SelectedBy = selected
-	sizing.Fallback = selected == "fallback"
-	if sizing.Fallback {
-		sizing.DataQuality = "fallback"
-		if len(sizing.MissingReasons) == 0 {
-			sizing.MissingReasons = append(sizing.MissingReasons, "atr_14_unavailable")
-		}
-	} else if len(sizing.MissingReasons) > 0 {
-		sizing.DataQuality = "partial"
-	} else {
-		sizing.DataQuality = "ok"
-	}
-	return sizing
-}
-
-func nonZeroTime(v, fallback time.Time) time.Time {
-	if v.IsZero() {
-		return fallback
-	}
-	return v
 }
 
 func (e *proposalEngine) regimeFingerprint(ctx context.Context) (rpc.Fingerprint, bool) {
@@ -779,13 +704,13 @@ func trailingStopStockProposal(policy policyfiles.Protection, status rpc.Protect
 	if row.Quantity < 0 {
 		action = rpc.OrderActionBuy
 	}
-	reference, refSource, refAt := trailingStopReference(row, action)
+	reference, refSource, refAt := orderprice.StopReference(row, action)
 	if reference <= 0 && holdings.LooksInactive(row) {
 		return rpc.TradeProposal{}, false
 	}
-	sizing := firstStockTrailSizing(sizingInput)
+	sizing := orderprice.FirstSizing(sizingInput)
 	if sizing == nil {
-		sizing = buildStockTrailSizing(cfg, row, reference, refSource, refAt, stockTrailVolatility{MissingReasons: []string{"atr_14_unavailable"}}, now)
+		sizing = orderprice.StockTrailSizing(cfg, row, reference, refSource, refAt, orderprice.Volatility{MissingReasons: []string{"atr_14_unavailable"}}, now)
 	}
 	trailPct := cfg.DefaultPct
 	if sizing.ChosenPct > 0 {
@@ -808,13 +733,13 @@ func trailingStopStockProposal(policy policyfiles.Protection, status rpc.Protect
 	if fractionalRemainder > 0 {
 		p.Details = append(p.Details, fmt.Sprintf("fractional %.4g shares stay unprotected under the integer order path", fractionalRemainder))
 	}
-	applyTrailToProposal(&p, cfg.OrderType, trailPct, reference, action, cfg.LimitOffsetAbs)
-	completeTrailSizingFromProposal(sizing, p.Trail)
+	orderprice.ApplyTrail(&p, cfg.OrderType, trailPct, reference, action, cfg.LimitOffsetAbs)
+	orderprice.CompleteSizing(sizing, p.Trail)
 	p.TrailSizing = sizing
 	p.TriggerMethod = rpc.OrderTriggerMethodLast
 	p.Score = math.Abs(row.MarketValue)
-	p.Details = append(p.Details, trailingStopTrailDetail(trailPct, p.Trail, p.Contract.Currency))
-	if detail := trailingStopSizingDetail(p.TrailSizing); detail != "" {
+	p.Details = append(p.Details, orderprice.TrailDetail(trailPct, p.Trail, p.Contract.Currency))
+	if detail := orderprice.SizingDetail(p.TrailSizing); detail != "" {
 		p.Details = append(p.Details, detail)
 	}
 	p.Details = append(p.Details, trailingStopTIFDetail(p.TIF, false))
@@ -838,13 +763,6 @@ func trailingStopStockProposal(policy policyfiles.Protection, status rpc.Protect
 		proposalBlock(&p, "wide_spread", fmt.Sprintf("stock/ETF spread %.1f%% exceeds policy max %.1f%% of mid", *row.SpreadPct, cfg.MaxSpreadPctOfMid))
 	}
 	return p, true
-}
-
-func firstStockTrailSizing(in []*rpc.TradeProposalTrailSizing) *rpc.TradeProposalTrailSizing {
-	if len(in) == 0 {
-		return nil
-	}
-	return cloneTrailSizing(in[0])
 }
 
 // optionExitProposal turns one exact-contract decision into its row. The loss
@@ -968,7 +886,7 @@ func optionExitProposal(policy policyfiles.Protection, status rpc.ProtectionPoli
 	if trailRef > 0 {
 		chosenPct = trailAmount / trailRef * 100
 	}
-	applyNativeTrailPercentToProposal(&p, cfg.OrderType, chosenPct, trailAmount, trailRef, rpc.OrderActionSell, cfg.LimitOffsetAbs)
+	orderprice.ApplyPercentTrail(&p, cfg.OrderType, chosenPct, trailAmount, trailRef, rpc.OrderActionSell, cfg.LimitOffsetAbs)
 	initialLockPct := 0.0
 	if decision.CostPremium > 0 && p.Trail != nil {
 		initialLockPct = (p.Trail.InitialStopPrice/decision.CostPremium - 1) * 100
@@ -992,7 +910,7 @@ func optionExitProposal(policy policyfiles.Protection, status rpc.ProtectionPoli
 		SpreadPct: cloneFloat64Ptr(&decision.SpreadPctOfMid), SpreadMultiplier: cloneFloat64Ptr(&cfg.SpreadMultiple), AsOf: now,
 	}
 	p.Details = append(p.Details,
-		trailingStopPremiumTrailDetail(chosenPct, p.Trail, p.Contract.Currency),
+		orderprice.PremiumTrailDetail(chosenPct, p.Trail, p.Contract.Currency),
 		fmt.Sprintf("profit_arm=+%.1f%% locked_gain>=+%.1f%% initial=+%.1f%%", cfg.ProfitArmGainPct, cfg.LockedGainPct, initialLockPct),
 		trailingStopTIFDetail(p.TIF, true))
 	if referenceSource == "high_water" {
@@ -1013,144 +931,6 @@ func optionExitHeldReason(decision risk.OptionExitDecision, cfg policyfiles.Trai
 	default:
 		return "option exit needs review; current intent or exact-contract evidence is incomplete"
 	}
-}
-
-// applyNativeTrailPercentToProposal sends the option profit-lock distance as
-// IBKR's broker-managed percentage trail. initialAmount is the exact-tick
-// activation distance used to seed and verify the initial stop; it is not sent
-// as a second trail field because IBKR requires amount xor percentage.
-func applyNativeTrailPercentToProposal(p *rpc.TradeProposal, orderType string, pct, initialAmount, reference float64, action string, limitOffset float64) {
-	if p == nil {
-		return
-	}
-	p.OrderType = strings.ToUpper(strings.TrimSpace(orderType))
-	p.Trail = &rpc.OrderTrailSpec{
-		Basis:            rpc.OrderTrailBasisInstrumentPrice,
-		OffsetType:       rpc.OrderTrailOffsetPercent,
-		TrailingPercent:  cloneFloat64Ptr(&pct),
-		InitialStopPrice: orderprice.TrailStart(action, reference, initialAmount, p.Contract),
-	}
-	if strings.EqualFold(p.OrderType, rpc.OrderTypeTRAILLIMIT) && limitOffset > 0 {
-		p.Trail.LimitOffset = cloneFloat64Ptr(&limitOffset)
-	}
-	p.LimitPrice = nil
-}
-
-func applyTrailToProposal(p *rpc.TradeProposal, orderType string, pct, reference float64, action string, limitOffset float64) {
-	if p == nil {
-		return
-	}
-	p.OrderType = strings.ToUpper(strings.TrimSpace(orderType))
-	if p.OrderType == "" {
-		p.OrderType = rpc.OrderTypeTRAIL
-	}
-	trail := &rpc.OrderTrailSpec{
-		Basis:      rpc.OrderTrailBasisInstrumentPrice,
-		OffsetType: rpc.OrderTrailOffsetPercent,
-	}
-	if reference > 0 {
-		amount := orderprice.CeilToTick(reference*pct/100, orderprice.StopTick(p.Contract, reference))
-		trail.OffsetType = rpc.OrderTrailOffsetAmount
-		trail.TrailingAmount = cloneFloat64Ptr(&amount)
-		trail.InitialStopPrice = orderprice.TrailStart(action, reference, amount, p.Contract)
-	} else {
-		trail.TrailingPercent = cloneFloat64Ptr(&pct)
-	}
-	if strings.EqualFold(p.OrderType, rpc.OrderTypeTRAILLIMIT) && limitOffset > 0 {
-		trail.LimitOffset = cloneFloat64Ptr(&limitOffset)
-	}
-	p.Trail = trail
-	if isTrailOrderType(p.OrderType) {
-		p.LimitPrice = nil
-	}
-}
-
-func trailingStopTrailDetail(pct float64, trail *rpc.OrderTrailSpec, currency string) string {
-	return trailingStopTrailDetailWithLabel("trail", pct, trail, currency)
-}
-
-func trailingStopPremiumTrailDetail(pct float64, trail *rpc.OrderTrailSpec, currency string) string {
-	return trailingStopTrailDetailWithLabel("premium trail", pct, trail, currency)
-}
-
-func trailingStopTrailDetailWithLabel(label string, pct float64, trail *rpc.OrderTrailSpec, currency string) string {
-	if trail != nil && trail.TrailingAmount != nil {
-		unit := strings.ToUpper(strings.TrimSpace(currency))
-		if unit == "" {
-			unit = "currency"
-		}
-		return fmt.Sprintf("%s=%.1f%% initial -> fixed %.2f %s broker trail", label, pct, *trail.TrailingAmount, unit)
-	}
-	return fmt.Sprintf("%s=%.1f%%", label, pct)
-}
-
-func trailingStopReference(row rpc.PositionView, action string) (float64, string, time.Time) {
-	at := row.QuotePriceAt
-	if at.IsZero() {
-		at = row.PriceAt
-	}
-	if strings.EqualFold(action, rpc.OrderActionBuy) {
-		if row.Ask != nil && *row.Ask > 0 {
-			return *row.Ask, "ask", at
-		}
-	} else if row.Bid != nil && *row.Bid > 0 {
-		return *row.Bid, "bid", at
-	}
-	if row.QuotePrice != nil && *row.QuotePrice > 0 {
-		source := strings.TrimSpace(row.QuotePriceSource)
-		if source == "" {
-			source = "quote_price"
-		}
-		return *row.QuotePrice, source, row.QuotePriceAt
-	}
-	if row.Mark > 0 {
-		return row.Mark, "mark", row.PriceAt
-	}
-	if row.ValuationMark > 0 {
-		return row.ValuationMark, "valuation_mark", row.PriceAt
-	}
-	return 0, "", time.Time{}
-}
-
-func completeTrailSizingFromProposal(sizing *rpc.TradeProposalTrailSizing, trail *rpc.OrderTrailSpec) {
-	if sizing == nil || trail == nil {
-		return
-	}
-	sizing.ChosenAmount = cloneFloat64Ptr(trail.TrailingAmount)
-	if trail.InitialStopPrice > 0 {
-		sizing.InitialStopPrice = new(trail.InitialStopPrice)
-	}
-}
-
-func trailingStopSizingDetail(sizing *rpc.TradeProposalTrailSizing) string {
-	if sizing == nil {
-		return ""
-	}
-	if sizing.Fallback {
-		fallbackPct := sizing.PolicyFallbackPct
-		if fallbackPct <= 0 {
-			fallbackPct = sizing.ChosenPct
-		}
-		return fmt.Sprintf("trail_sizing=fallback %.1f%%: ATR unavailable, %.1f%% policy fallback used", sizing.ChosenPct, fallbackPct)
-	}
-	if sizing.Capped {
-		return fmt.Sprintf("trail_sizing=%s %.1f%% capped at policy max %.1f%%", sizing.SelectedBy, sizing.ChosenPct, sizing.PolicyMaxPct)
-	}
-	if sizing.SelectedBy != "" {
-		return fmt.Sprintf("trail_sizing=%s %.1f%%", sizing.SelectedBy, sizing.ChosenPct)
-	}
-	return ""
-}
-
-func optionTrailReference(row rpc.PositionView, action string) (reference float64, spreadAbs float64, ok bool) {
-	if row.OptionBid == nil || row.OptionAsk == nil || *row.OptionBid <= 0 || *row.OptionAsk <= 0 || *row.OptionAsk < *row.OptionBid {
-		return 0, 0, false
-	}
-	spreadAbs = *row.OptionAsk - *row.OptionBid
-	if strings.EqualFold(action, rpc.OrderActionBuy) {
-		return *row.OptionAsk, spreadAbs, true
-	}
-	return *row.OptionBid, spreadAbs, true
 }
 
 func directionalOptionIntents(cfg policyfiles.TrailOption) map[int]policyfiles.DirectionalIntent {

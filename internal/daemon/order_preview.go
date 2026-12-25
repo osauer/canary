@@ -859,7 +859,7 @@ func supportedOrderType(orderType string) bool {
 
 func previewOrderTriggerMethod(orderType string, contract rpc.ContractParams, requested int) (int, error) {
 	if requested != rpc.OrderTriggerMethodDefault {
-		if !isTrailOrderType(orderType) && orderType != "STP" {
+		if !orderprice.IsTrail(orderType) && orderType != "STP" {
 			return 0, errBadRequest("trigger_method is supported for TRAIL and TRAIL LIMIT orders only")
 		}
 		if !validOrderTriggerMethod(requested) {
@@ -867,7 +867,7 @@ func previewOrderTriggerMethod(orderType string, contract rpc.ContractParams, re
 		}
 		return requested, nil
 	}
-	if isTrailOrderType(orderType) && trailTriggerDefaultsToLast(contract) {
+	if orderprice.IsTrail(orderType) && trailTriggerDefaultsToLast(contract) {
 		return rpc.OrderTriggerMethodLast, nil
 	}
 	return rpc.OrderTriggerMethodDefault, nil

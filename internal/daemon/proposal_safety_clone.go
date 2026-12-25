@@ -55,7 +55,7 @@ func proposalTriggerMethod(prop rpc.TradeProposal) int {
 	if prop.TriggerMethod != rpc.OrderTriggerMethodDefault {
 		return prop.TriggerMethod
 	}
-	if isTrailOrderType(prop.OrderType) && trailTriggerDefaultsToLast(prop.Contract) {
+	if orderprice.IsTrail(prop.OrderType) && trailTriggerDefaultsToLast(prop.Contract) {
 		return rpc.OrderTriggerMethodLast
 	}
 	return rpc.OrderTriggerMethodDefault
@@ -211,7 +211,7 @@ func proposalPreviewSafetyBlockers(prop rpc.TradeProposal, preview *rpc.OrderPre
 	if strings.ToUpper(strings.TrimSpace(preview.Draft.OrderType)) != propOrderType {
 		add("order_type_drift", fmt.Sprintf("preview order type %q does not match proposal order type %q", preview.Draft.OrderType, prop.OrderType), "Refresh proposals and preview again.")
 	}
-	if isTrailOrderType(preview.Draft.OrderType) {
+	if orderprice.IsTrail(preview.Draft.OrderType) {
 		switch {
 		case prop.Trail == nil:
 			add("proposal_trail_missing", "proposal is missing broker-side trail fields", "Refresh proposals and preview again.")
@@ -357,34 +357,6 @@ func floatPtrEqual(a, b *float64) bool {
 
 func floatEqual(a, b float64) bool {
 	return math.Abs(a-b) < 1e-9
-}
-
-func isTrailOrderType(orderType string) bool {
-	switch strings.ToUpper(strings.TrimSpace(orderType)) {
-	case rpc.OrderTypeTRAIL, rpc.OrderTypeTRAILLIMIT:
-		return true
-	default:
-		return false
-	}
-}
-
-func cloneTrailSizing(in *rpc.TradeProposalTrailSizing) *rpc.TradeProposalTrailSizing {
-	if in == nil {
-		return nil
-	}
-	out := *in
-	out.ReferencePrice = cloneFloat64Ptr(in.ReferencePrice)
-	out.ChosenAmount = cloneFloat64Ptr(in.ChosenAmount)
-	out.InitialStopPrice = cloneFloat64Ptr(in.InitialStopPrice)
-	out.ATR14 = cloneFloat64Ptr(in.ATR14)
-	out.ATRPct = cloneFloat64Ptr(in.ATRPct)
-	out.ATRMultiplier = cloneFloat64Ptr(in.ATRMultiplier)
-	out.ATRCandidatePct = cloneFloat64Ptr(in.ATRCandidatePct)
-	out.SpreadPct = cloneFloat64Ptr(in.SpreadPct)
-	out.SpreadMultiplier = cloneFloat64Ptr(in.SpreadMultiplier)
-	out.SpreadFloorPct = cloneFloat64Ptr(in.SpreadFloorPct)
-	out.MissingReasons = append([]string(nil), in.MissingReasons...)
-	return &out
 }
 
 func cloneOptionExit(in *rpc.TradeProposalOptionExit) *rpc.TradeProposalOptionExit {
