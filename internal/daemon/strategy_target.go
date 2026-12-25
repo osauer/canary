@@ -16,10 +16,8 @@ import (
 
 	"github.com/osauer/canary/v5/internal/core"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
-	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
-	"github.com/osauer/canary/v5/internal/mandate"
-	"github.com/osauer/canary/v5/internal/marketcal"
+	"github.com/osauer/canary/v5/internal/daemon/strategymonth"
 	"github.com/osauer/canary/v5/internal/register"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -50,10 +48,6 @@ const (
 	strategySeriesKeyPrefix = "strategy:"
 	stateKindCoreTarget     = "core_target"
 	coreTargetDocVer        = 1
-	// coreDecisionAfter is how long after a decision day's scheduled close
-	// its close counts as in: the closing auction's end with margin (18:00
-	// Berlin on a regular Xetra or London day).
-	coreDecisionAfter = 30 * time.Minute
 )
 
 // coreSeriesKey keys the core's series by its contract id.
@@ -78,12 +72,12 @@ func seriesKeyFor(r register.Resolved, conID int) string {
 // coreSeriesNeed is the core's series need: the contract IBKR lists under
 // the ISIN, asked by its id with IBKR's symbol on its primary exchange,
 // never SMART, and judged fresh on that exchange's calendar.
-func coreSeriesNeed(k *coreContract) mandateHistoryNeed {
+func coreSeriesNeed(k *strategymonth.Line) mandateHistoryNeed {
 	return instrumentSeriesNeed(coreSeriesKey(k.ConID), k)
 }
 
 // instrumentSeriesNeed is a strategy instrument's series need under a key.
-func instrumentSeriesNeed(key string, k *coreContract) mandateHistoryNeed {
+func instrumentSeriesNeed(key string, k *strategymonth.Line) mandateHistoryNeed {
 	return mandateHistoryNeed{Key: key, Market: k.Market, Contract: rpc.ContractParams{ConID: k.ConID, Symbol: k.Symbol, SecType: "STK",
 		Currency: k.Currency, Exchange: k.PrimaryExch, PrimaryExch: k.PrimaryExch}}
 }
@@ -118,7 +112,7 @@ type coreTargetStore struct {
 	// by request key, and used the contract each last used per ISIN and
 	// currency (core_resolve.go).
 	pins          map[string]corePin
-	used          map[string]*coreContract
+	used          map[string]*strategymonth.Line
 	usedRevisions map[string]int64
 	usedLoaded    map[string]bool
 }
@@ -184,100 +178,6 @@ func (s *Server) freezeCore(ctx context.Context, f *coreFrozenTarget) error {
 	}
 	st.revisions[f.Scope] = saved.Revision
 	return nil
-}
-
-// coreDecisionDays returns the latest decided month-end (the last session
-// of a month on the core's exchange calendar whose close is in: an earlier
-// day, or the same day from coreDecisionAfter past its scheduled close) and
-// the next one. Empty with a reason when the calendar does not cover them.
-func coreDecisionDays(now time.Time, market marketcal.Market) (latest, next string, why string) {
-	cal := marketcal.NewWithClock(func() time.Time { return now })
-	probe, err := cal.Query(marketcal.Query{Market: market, At: now, Days: 1})
-	if err != nil {
-		return "", "", "no exchange calendar for " + string(market)
-	}
-	loc, err := time.LoadLocation(probe.Session.Timezone)
-	if err != nil {
-		return "", "", "the " + probe.Session.Timezone + " time zone is not available"
-	}
-	label := nonEmptyString(marketcal.Label(market), string(market))
-	local := now.In(loc)
-	type monthEndSession struct {
-		date  string
-		close time.Time
-	}
-	monthEnd := func(year int, month time.Month) (monthEndSession, bool) {
-		first := time.Date(year, month, 1, 12, 0, 0, 0, loc)
-		for day := first.AddDate(0, 1, -1); !day.Before(first); day = day.AddDate(0, 0, -1) {
-			res, err := cal.Query(marketcal.Query{Market: market, Date: day.Format(time.DateOnly), Days: 1})
-			if err != nil || res.Session.State == marketcal.StateUnknown {
-				return monthEndSession{}, false
-			}
-			if res.Session.State == marketcal.StateRegular || res.Session.State == marketcal.StateEarlyClose {
-				return monthEndSession{date: res.Session.Date, close: res.Session.Close}, true
-			}
-		}
-		return monthEndSession{}, false
-	}
-	this, ok := monthEnd(local.Year(), local.Month())
-	if !ok {
-		return "", "", "the " + label + " calendar does not cover " + local.Format("January 2006")
-	}
-	if !now.Before(this.close.Add(coreDecisionAfter)) {
-		nextMonth := time.Date(local.Year(), local.Month()+1, 1, 12, 0, 0, 0, loc)
-		after, _ := monthEnd(nextMonth.Year(), nextMonth.Month())
-		return this.date, after.date, ""
-	}
-	prevMonth := time.Date(local.Year(), local.Month()-1, 1, 12, 0, 0, 0, loc)
-	before, ok := monthEnd(prevMonth.Year(), prevMonth.Month())
-	if !ok {
-		return "", this.date, "the " + label + " calendar does not cover " + prevMonth.Format("January 2006")
-	}
-	return before.date, this.date, ""
-}
-
-// coreCalendar is the session list Measure reads: the core exchange's
-// official sessions where the embedded calendar covers them, the series'
-// own dates before its coverage starts. It also names any bar dated on a
-// day the exchange was closed.
-func coreCalendar(dates []string, to string, now time.Time, market marketcal.Market) (sessions []string, offCalendar []string) {
-	if len(dates) == 0 {
-		return nil, nil
-	}
-	cal := marketcal.NewWithClock(func() time.Time { return now })
-	have := make(map[string]bool, len(dates))
-	for _, d := range dates {
-		have[d] = true
-	}
-	start, err := time.Parse(time.DateOnly, dates[0])
-	if err != nil {
-		return nil, nil
-	}
-	end, err := time.Parse(time.DateOnly, to)
-	if err != nil {
-		return nil, nil
-	}
-	for day := start; !day.After(end); day = day.AddDate(0, 0, 1) {
-		d := day.Format(time.DateOnly)
-		res, err := cal.Query(marketcal.Query{Market: market, Date: d, Days: 1})
-		state := marketcal.StateUnknown
-		if err == nil {
-			state = res.Session.State
-		}
-		switch state {
-		case marketcal.StateRegular, marketcal.StateEarlyClose:
-			sessions = append(sessions, d)
-		case marketcal.StateUnknown:
-			if have[d] {
-				sessions = append(sessions, d)
-			}
-		default:
-			if have[d] {
-				offCalendar = append(offCalendar, d)
-			}
-		}
-	}
-	return sessions, offCalendar
 }
 
 // coreInactiveResult is the payload while the constitution carries no
@@ -411,7 +311,7 @@ func (s *Server) refreshStrategies(ctx context.Context) {
 		if r.Entry.Form == risk.StrategyFormCore || r.Rule == nil || r.Instrument.ISIN == "" {
 			continue
 		}
-		if k := s.resolveInstrument(ctx, r.Instrument, strategyName(r.Entry), strategyTable(r.Entry)); k != nil {
+		if k := s.resolveInstrument(ctx, r.Instrument, strategymonth.Name(r.Entry), strategyTable(r.Entry)); k != nil {
 			if conn := s.brokerReads(); conn != nil {
 				s.refreshMandateSeries(ctx, conn, instrumentSeriesNeed(seriesKeyFor(r, k.ConID), k))
 			}
@@ -429,7 +329,7 @@ func (s *Server) refreshStrategyTarget(ctx context.Context, r register.Resolved)
 		return // nothing to decide on; a read names the hold
 	}
 	now := s.nowUTC()
-	latest, _, why := coreDecisionDays(now, contract.Market)
+	latest, _, why := strategymonth.DecisionDays(now, contract.Market)
 	if why != "" {
 		return
 	}
@@ -471,15 +371,6 @@ func frozenScopeFor(r register.Resolved, scope stateio.BrokerScope, conID int) s
 		return coreScope(scope, conID)
 	}
 	return "strategy|" + r.Entry.ID + "|" + coreScope(scope, conID)
-}
-
-// strategyName is how a verdict names a strategy: "the core", or "the
-// <id> strategy".
-func strategyName(e risk.StrategyEntry) string {
-	if e.Form == risk.StrategyFormCore {
-		return "the core"
-	}
-	return "the " + e.ID + " strategy"
 }
 
 // strategyTable is the policy table an entry is written in.
@@ -549,7 +440,7 @@ func (s *Server) newStrategyTargetRun(ctx context.Context, now time.Time, c *ris
 	}
 	res.Stage = &rpc.CoreStageView{Written: e.Stage, State: string(r.State), ReservedPct: r.ReservedPct, SpecHashCited: e.SpecHash != "", Notes: r.Notes}
 	res.Shadow = s.shadowView(ctx, e.ID, r.State)
-	return &strategyTargetRun{now: now, policy: c, r: r, isCore: isCore, name: strategyName(e), inst: inst, res: res}
+	return &strategyTargetRun{now: now, policy: c, r: r, isCore: isCore, name: strategymonth.Name(e), inst: inst, res: res}
 }
 
 // strategyTargetKill is the kill rule's drawdown test, on a live entry's own
@@ -607,72 +498,6 @@ func digestLabel(r register.Resolved) string {
 		return core.CoreLabel
 	}
 	return e.Rule + "|" + e.SpecHash + "|" + e.Signal + "|" + e.ISIN + "|" + e.Currency
-}
-
-// strategyHeadroomFits reports whether the book with q more shares of the
-// strategy's contract stays at most at core.HeadroomFactor of the budget,
-// carries no gap-cap breach, keeps the strategy's own gap at most at that
-// share of its cap, and keeps its sleeve inside its allocation: the forced
-// reduction's target with margin, so a buy cannot set up a forced sale by
-// itself (core-sleeve.md §3; review B1), and the gate's allocation check
-// (allocations). The leg is judged in the strategy's sleeve; a
-// non-core strategy's leg is its own, so the owner's real units of the fund
-// are never moved into its sleeve.
-func strategyHeadroomFits(book *mandate.Input, k *coreContract, sleeve string, q int, price float64, standing *mandate.Verdict, overBudget bool) bool {
-	if book == nil || k == nil {
-		return false
-	}
-	if q <= 0 {
-		return true
-	}
-	real := mandatebook.ContractLegID(k.ConID)
-	leg := mandate.Leg{ID: real, Symbol: k.Symbol, Underlying: k.Symbol, Kind: mandate.KindStock, Quantity: float64(q), Multiplier: 1, Currency: k.Currency, Spot: price, ISIN: k.ISIN}
-	// A line the plan reserves to the sleeve is the sleeve's leg itself
-	// (strategy_placement.go); otherwise a non-core strategy's units are a
-	// leg of their own beside the owner's real units, which stay the owner's.
-	if sleeve != mandate.SleeveCore && book.Allocations.SleeveOf(real) != sleeve {
-		leg.ID = mandatebook.SleeveLegID(sleeve, k.ConID)
-	}
-	for _, l := range book.Legs {
-		if l.ID == real || l.ID == leg.ID {
-			leg.Symbol, leg.Underlying = l.Symbol, l.Underlying // the held line's names, so the merged leg is one underlying
-			if l.Spot > 0 {
-				leg.Spot = l.Spot
-			}
-		}
-	}
-	judged := mandate.WithLeg(*book, leg)
-	if sleeve != mandate.SleeveCore {
-		judged.Allocations = judged.Allocations.WithPlaced(leg.ID, sleeve)
-	}
-	with := mandate.Evaluate(judged)
-	if with.Status == mandate.StatusUnknown || with.Risk == nil || with.Stresses == nil {
-		return false
-	}
-	// The whole-book checks as the gate applies them (mandate_verdict.go),
-	// with the row's margin: the book at most at HeadroomFactor of the
-	// budget, unless it is over the budget already and the sleeve adds
-	// inside its own allocation; no gap-cap
-	// breach created or deepened, and the strategy's own gap at most at
-	// that share of its cap; the sleeve inside its allocation by use and on
-	// its own risk (mandatebook.SleeveOver), as the gate binds it.
-	if !overBudget && with.Risk.SDAnnualBase > core.HeadroomFactor*with.Capital.BudgetAnnualSD {
-		return false
-	}
-	if _, added := mandatebook.GapBreachAdded(standing, with); added {
-		return false
-	}
-	for _, u := range with.Underlyings {
-		if u.Underlying == leg.Underlying && u.GapLossBase > core.HeadroomFactor*u.GapCapBase {
-			return false
-		}
-	}
-	if allocation, ok := with.Allocation(sleeve); ok {
-		if over, _ := mandatebook.SleeveOver(allocation); over {
-			return false
-		}
-	}
-	return true
 }
 
 // strategyPolicyView is the entry as the daemon read it: [mandate.core]

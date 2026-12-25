@@ -17,6 +17,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/daemon/strategymonth"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/register"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -414,7 +415,7 @@ func (s *Server) strategyLineSeries(conID int, now time.Time) *mandateHistorySer
 		}
 		k, _, _, _ := s.instrumentPinState(s.requestedInstrument(r))
 		if k == nil || k.ConID != conID {
-			k = &coreContract{ConID: conID}
+			k = &strategymonth.Line{ConID: conID}
 		}
 		series, _ := s.strategyRiskSeries(ctx, r, k, now)
 		if series != nil && !mandateSeriesStale(series, now) && len(series.Closes) >= mandate.Closes {
@@ -471,11 +472,11 @@ func (s *Server) mandateEntryOrderRefusal(c *risk.Constitution, draft rpc.OrderD
 	case !ok:
 		return "the order names strategy " + draft.RegisterEntry + ", which is not in the register"
 	case r.State != register.StateLive:
-		return strategyName(r.Entry) + " is " + string(r.State) + " and sends nothing"
+		return strategymonth.Name(r.Entry) + " is " + string(r.State) + " and sends nothing"
 	case !strings.EqualFold(strings.TrimSpace(draft.Contract.SecType), "STK"):
-		return strategyName(r.Entry) + " trades only its own fund line; a " + nonEmptyString(draft.Contract.SecType, "non-stock") + " order is never its own"
+		return strategymonth.Name(r.Entry) + " trades only its own fund line; a " + nonEmptyString(draft.Contract.SecType, "non-stock") + " order is never its own"
 	case draft.Contract.ConID <= 0 || !slices.Contains(s.strategyLines(context.Background(), r), draft.Contract.ConID):
-		return strategyName(r.Entry) + " trades only its own fund line; this order is on another contract"
+		return strategymonth.Name(r.Entry) + " trades only its own fund line; this order is on another contract"
 	}
 	return ""
 }
@@ -493,7 +494,7 @@ func (s *Server) mandateEntryLineRefusal(c *risk.Constitution, draft rpc.OrderDr
 			continue
 		}
 		if slices.Contains(s.strategyLines(context.Background(), r), draft.Contract.ConID) {
-			return "this fund line is " + strategyName(r.Entry) + "'s while it is live: it buys the line by its own rows only, so a hand buy would mix your units into its line"
+			return "this fund line is " + strategymonth.Name(r.Entry) + "'s while it is live: it buys the line by its own rows only, so a hand buy would mix your units into its line"
 		}
 	}
 	return ""

@@ -14,6 +14,7 @@ import (
 	"github.com/osauer/canary/v5/internal/core"
 	"github.com/osauer/canary/v5/internal/daemon/dailybars"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
+	"github.com/osauer/canary/v5/internal/daemon/strategymonth"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -51,7 +52,7 @@ func (s *Server) handleStrategyOne(ctx context.Context) (*rpc.StrategyOneResult,
 	if len(spy.Dates) == 0 {
 		return hold("SPY's daily history could not be read")
 	}
-	sessions, _ := coreCalendar(spy.Dates, latest, now, marketcal.MarketUSEquity)
+	sessions, _ := strategymonth.Sessions(spy.Dates, latest, now, marketcal.MarketUSEquity)
 	in := core.StrongNamesInput{SPY: spy, Names: map[string]core.NameSeries{}, ATR: map[string]float64{}, Held: map[string]int{}}
 	for sym, w := range s.breadthLane.breadth.Windows() {
 		series, ok := strategyOneSeries(w, sessions, latest)

@@ -106,6 +106,9 @@ ruledata -> bookdelta 1
 ruledata -> earnings 1
 ruledata -> pkg/ibkr 1
 stateio -> corestore 1
+strategymonth -> mandatebook 1
+strategymonth -> pkg/ibkr 1
+strategymonth -> stateio 1
 
 [doc]
 
@@ -127,7 +130,7 @@ cash_sweep_account.go 159
 cash_sweep_bills.go 238
 cash_sweep_orders.go 257
 chain.go 164
-core_rebalance.go 423
+core_rebalance.go 181
 coverage.go 241
 currency_leveling_orders.go 242
 daily_pnl_close_capture.go 170
@@ -205,7 +208,6 @@ setup_profiles.go 231
 stock_add.go 339
 strategy_add.go 312
 strategy_orders.go 259
-strategy_target.go 264
 stress_decisions.go 152
 subs.go 472
 
@@ -328,7 +330,7 @@ subs.go 1
 [surface]
 
 [total]
-lines that need nothing of Server 46683
+lines that need nothing of Server 46184
 methods of Server and functions that take it 1420
 
 [lock]

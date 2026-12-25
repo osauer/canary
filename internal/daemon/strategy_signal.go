@@ -11,6 +11,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/core"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
+	"github.com/osauer/canary/v5/internal/daemon/strategymonth"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/register"
@@ -58,7 +59,7 @@ const strategyFXMaxGap = 4 * 24 * time.Hour
 // strategyMeasure is the series a month is measured on when it is not the
 // traded line's own: the signal line, its converted closes and calendar.
 type strategyMeasure struct {
-	Contract *coreContract
+	Contract *strategymonth.Line
 	Dates    []string
 	Closes   []float64
 	Market   marketcal.Market
@@ -73,7 +74,7 @@ func strategyOwnSessions(series *mandateHistorySeries, decision string, now time
 	if series == nil || len(series.Dates) == 0 || decision == "" {
 		return 0
 	}
-	sessions, _ := coreCalendar(series.Dates, decision, now, market)
+	sessions, _ := strategymonth.Sessions(series.Dates, decision, now, market)
 	return len(sessions)
 }
 
@@ -148,7 +149,7 @@ func (s *Server) strategySignalSeries(ctx context.Context, r register.Resolved, 
 	// on an older rate a later read would replace.
 	decision := ""
 	if forDecision {
-		decision, _, _ = coreDecisionDays(now, k.Market)
+		decision, _, _ = strategymonth.DecisionDays(now, k.Market)
 	}
 	if decision != "" {
 		want := strategyPrevWeekday(decision)
@@ -270,7 +271,7 @@ func (s *Server) refreshStrategySignal(ctx context.Context, r register.Resolved)
 	if r.Signal.ISIN == "" {
 		return
 	}
-	k := s.resolveInstrument(ctx, r.Signal, strategyName(r.Entry)+"'s signal line", strategyTable(r.Entry))
+	k := s.resolveInstrument(ctx, r.Signal, strategymonth.Name(r.Entry)+"'s signal line", strategyTable(r.Entry))
 	conn := s.brokerReads()
 	if k == nil || conn == nil {
 		return
@@ -287,7 +288,7 @@ func (s *Server) refreshStrategySignal(ctx context.Context, r register.Resolved)
 // older class, whose returns stand for the line's as SPY's stand for the
 // core's fund (mandate.ReturnsProxies); nil while neither can be read. from
 // names the signal line when it stands in.
-func (s *Server) strategyRiskSeries(ctx context.Context, r register.Resolved, k *coreContract, now time.Time) (series *mandateHistorySeries, from string) {
+func (s *Server) strategyRiskSeries(ctx context.Context, r register.Resolved, k *strategymonth.Line, now time.Time) (series *mandateHistorySeries, from string) {
 	if k == nil {
 		return nil, ""
 	}
@@ -295,7 +296,7 @@ func (s *Server) strategyRiskSeries(ctx context.Context, r register.Resolved, k 
 	if own != nil && !mandateSeriesStale(own, now) && len(own.Closes) >= mandate.Closes || r.Signal.ISIN == "" {
 		return own, ""
 	}
-	m, holds := s.strategySignalSeries(ctx, r, strategyName(r.Entry), now, false)
+	m, holds := s.strategySignalSeries(ctx, r, strategymonth.Name(r.Entry), now, false)
 	if m == nil || len(holds) > 0 || len(m.Closes) < mandate.Closes {
 		return own, ""
 	}
@@ -333,27 +334,6 @@ func (s *Server) withStrategyRiskSeries(ctx context.Context, resolved []register
 				Source: "returns of " + from + ", standing in for " + k.Symbol + " until its own closes fill the history"})
 		}
 	}
-}
-
-// strategyLastSessionOnOrBefore is a market's last session on or before a
-// date, "" when the calendar does not cover the days before it.
-func strategyLastSessionOnOrBefore(date string, market marketcal.Market, now time.Time) string {
-	day, err := time.Parse(time.DateOnly, date)
-	if err != nil {
-		return ""
-	}
-	cal := marketcal.NewWithClock(func() time.Time { return now })
-	for range 10 {
-		res, err := cal.Query(marketcal.Query{Market: market, Date: day.Format(time.DateOnly), Days: 1})
-		if err != nil || res.Session.State == marketcal.StateUnknown {
-			return ""
-		}
-		if res.Session.State == marketcal.StateRegular || res.Session.State == marketcal.StateEarlyClose {
-			return res.Session.Date
-		}
-		day = day.AddDate(0, 0, -1)
-	}
-	return ""
 }
 
 // strategyFXRoll is the instant an IDEALPRO daily bar of a date is final:

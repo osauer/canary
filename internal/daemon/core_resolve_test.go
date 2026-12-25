@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/core"
+	"github.com/osauer/canary/v5/internal/daemon/strategymonth"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -156,7 +157,7 @@ func TestCoreContractFromIBKRsRecordForTheISIN(t *testing.T) {
 func TestCoreContractHoldsOnWhatItCannotUse(t *testing.T) {
 	c := testCoreConstitution()
 	srv, _ := mandateTestServer(t, c)
-	resolve := func(listings []ibkrlib.Listing, err error) (*coreContract, string) {
+	resolve := func(listings []ibkrlib.Listing, err error) (*strategymonth.Line, string) {
 		t.Helper()
 		srv.testSeams.coreListingsForTest = (&coreFakeListings{listings: listings, err: err}).lookup
 		srv.engines.coreTargets.mu.Lock()

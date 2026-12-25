@@ -15,6 +15,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/core"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/strategymonth"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -70,7 +71,7 @@ func TestCoreTargetOnTheLondonLine(t *testing.T) {
 	// The same closes on Xetra's calendar: a bar on a day Xetra was shut
 	// and a missing close on a day it traded.
 	series := srv.mandateHistoryForNeed(t.Context(), coreSeriesNeed(srv.coreContractInUse()))
-	sessions, off := coreCalendar(series.Dates, "2026-09-30", mandateTestNow, marketcal.MarketDEXetra)
+	sessions, off := strategymonth.Sessions(series.Dates, "2026-09-30", mandateTestNow, marketcal.MarketDEXetra)
 	if !slices.Contains(off, "2026-05-01") {
 		t.Fatalf("Xetra's calendar takes London's 1 May bar: %v", off)
 	}
@@ -79,17 +80,17 @@ func TestCoreTargetOnTheLondonLine(t *testing.T) {
 	}
 	// Month-ends differ: London's last August session is the 28th.
 	at := time.Date(2026, 9, 2, 12, 0, 0, 0, time.UTC)
-	if london, _, _ := coreDecisionDays(at, marketcal.MarketUKLSE); london != "2026-08-28" {
+	if london, _, _ := strategymonth.DecisionDays(at, marketcal.MarketUKLSE); london != "2026-08-28" {
 		t.Fatalf("London's August decision %s", london)
 	}
-	if xetra, _, _ := coreDecisionDays(at, marketcal.MarketDEXetra); xetra != "2026-08-31" {
+	if xetra, _, _ := strategymonth.DecisionDays(at, marketcal.MarketDEXetra); xetra != "2026-08-31" {
 		t.Fatalf("Xetra's August decision %s", xetra)
 	}
 	// A London close counts from half an hour after its 16:30 London close.
-	if latest, _, _ := coreDecisionDays(time.Date(2026, 9, 30, 15, 59, 0, 0, time.UTC), marketcal.MarketUKLSE); latest != "2026-08-28" {
+	if latest, _, _ := strategymonth.DecisionDays(time.Date(2026, 9, 30, 15, 59, 0, 0, time.UTC), marketcal.MarketUKLSE); latest != "2026-08-28" {
 		t.Fatalf("before 17:00 London on 30 September: %s", latest)
 	}
-	if latest, _, _ := coreDecisionDays(time.Date(2026, 9, 30, 16, 0, 0, 0, time.UTC), marketcal.MarketUKLSE); latest != "2026-09-30" {
+	if latest, _, _ := strategymonth.DecisionDays(time.Date(2026, 9, 30, 16, 0, 0, 0, time.UTC), marketcal.MarketUKLSE); latest != "2026-09-30" {
 		t.Fatalf("from 17:00 London on 30 September: %s", latest)
 	}
 	// A series kept for another calendar is not used: it is read again.
@@ -225,7 +226,7 @@ func TestProtectionLeavesTheCoreToTheForcedReduction(t *testing.T) {
 	}
 	// The core resolves the line.
 	rig.server.policies.riskPolicies = &riskPolicyManager{active: testCoreConstitution()}
-	if err := rig.server.rememberCore(t.Context(), &coreContract{Version: coreContractDocVer, ISIN: core.ISIN, ConID: 103, Symbol: "SYC", PrimaryExch: "IBIS", Currency: core.Currency, Market: marketcal.MarketDEXetra}); err != nil {
+	if err := rig.server.rememberCore(t.Context(), &strategymonth.Line{Version: coreContractDocVer, ISIN: core.ISIN, ConID: 103, Symbol: "SYC", PrimaryExch: "IBIS", Currency: core.Currency, Market: marketcal.MarketDEXetra}); err != nil {
 		t.Fatal(err)
 	}
 	rig.advance(time.Minute)
@@ -264,7 +265,7 @@ func TestDeskSubmitLeavesTheCoreLineToTheOwner(t *testing.T) {
 	t.Parallel()
 	rig := newAutomaticTestRig(t, `pre_authorised = ["trailing_stop", "mandate_reduction"]`)
 	rig.server.policies.riskPolicies = &riskPolicyManager{active: testCoreConstitution()}
-	if err := rig.server.rememberCore(t.Context(), &coreContract{Version: coreContractDocVer, ISIN: core.ISIN, ConID: 103, Symbol: "SYC", PrimaryExch: "IBIS", Currency: core.Currency, Market: marketcal.MarketDEXetra}); err != nil {
+	if err := rig.server.rememberCore(t.Context(), &strategymonth.Line{Version: coreContractDocVer, ISIN: core.ISIN, ConID: 103, Symbol: "SYC", PrimaryExch: "IBIS", Currency: core.Currency, Market: marketcal.MarketDEXetra}); err != nil {
 		t.Fatal(err)
 	}
 	reserved := func(blockers []rpc.TradingBlocker) bool {

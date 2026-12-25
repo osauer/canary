@@ -104,6 +104,7 @@ say what belongs in a part and what stays in the daemon itself.
 | `ruledata` | The trading rulebook as data: its inputs from the daemon's snapshots, and what an evaluated one says. |
 | `shortinterest` | FINRA's short-interest publication. |
 | `stateio` | Shared persistence and scope helpers. |
+| `strategymonth` | One register strategy's month: its line, its decision day and window, and whether a row stands. |
 
 Three test tools sit beside the product binary and ship in no release:
 `cmd/canary-sim` (the real daemon against the TWS simulator in

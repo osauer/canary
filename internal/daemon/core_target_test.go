@@ -16,6 +16,7 @@ import (
 	"github.com/osauer/canary/v5/internal/core"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/daemon/strategymonth"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -415,13 +416,13 @@ func TestCoreTargetHolds(t *testing.T) {
 	// (30 October 2026 is on CET, UTC+1).
 	c := testCoreConstitution()
 	srv := coreTestServer(t, c, mandateTestPositions(100), 0.25)
-	if latest, _, _ := coreDecisionDays(time.Date(2026, 10, 30, 15, 0, 0, 0, time.UTC), marketcal.MarketDEXetra); latest != "2026-09-30" {
+	if latest, _, _ := strategymonth.DecisionDays(time.Date(2026, 10, 30, 15, 0, 0, 0, time.UTC), marketcal.MarketDEXetra); latest != "2026-09-30" {
 		t.Fatalf("before 18:00 on 30 October the latest decision is %s", latest)
 	}
-	if latest, next, _ := coreDecisionDays(time.Date(2026, 10, 30, 16, 59, 0, 0, time.UTC), marketcal.MarketDEXetra); latest != "2026-09-30" || next != "2026-10-30" {
+	if latest, next, _ := strategymonth.DecisionDays(time.Date(2026, 10, 30, 16, 59, 0, 0, time.UTC), marketcal.MarketDEXetra); latest != "2026-09-30" || next != "2026-10-30" {
 		t.Fatalf("at 17:59 on 30 October: %s next %s", latest, next)
 	}
-	if latest, next, _ := coreDecisionDays(time.Date(2026, 10, 30, 17, 30, 0, 0, time.UTC), marketcal.MarketDEXetra); latest != "2026-10-30" || next != "2026-11-30" {
+	if latest, next, _ := strategymonth.DecisionDays(time.Date(2026, 10, 30, 17, 30, 0, 0, time.UTC), marketcal.MarketDEXetra); latest != "2026-10-30" || next != "2026-11-30" {
 		t.Fatalf("after 18:00 on 30 October: %s next %s", latest, next)
 	}
 	srv.now = func() time.Time { return time.Date(2026, 10, 30, 17, 30, 0, 0, time.UTC) }

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/core"
+	"github.com/osauer/canary/v5/internal/daemon/strategymonth"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/register"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -90,7 +91,7 @@ func TestStrategyReplayRunsTheRuleOverTheStoredMonthEnds(t *testing.T) {
 	if len(asked) != 1 || asked[0].Range != strategyReplayRange || asked[0].Contract.ConID != coreTestConID {
 		t.Fatalf("broker asked %+v", asked)
 	}
-	latest, _, _ := coreDecisionDays(mandateTestNow, marketcal.MarketDEXetra)
+	latest, _, _ := strategymonth.DecisionDays(mandateTestNow, marketcal.MarketDEXetra)
 	if res.To != latest || res.From != "2022-01-01" {
 		t.Fatalf("span %s to %s; the last decided month-end is %s", res.From, res.To, latest)
 	}
@@ -207,7 +208,7 @@ func TestStrategyReplayFromSeriesFile(t *testing.T) {
 		t.Fatal("no core entry")
 	}
 	k := hist.Contract
-	contract := &coreContract{Version: 1, ISIN: core.ISIN, ConID: k.ConID, Symbol: k.Symbol, LocalSymbol: k.LocalSymbol, TradingClass: k.TradingClass, PrimaryExch: k.PrimaryExch, Currency: k.Currency,
+	contract := &strategymonth.Line{Version: 1, ISIN: core.ISIN, ConID: k.ConID, Symbol: k.Symbol, LocalSymbol: k.LocalSymbol, TradingClass: k.TradingClass, PrimaryExch: k.PrimaryExch, Currency: k.Currency,
 		Market: marketcal.Market(os.Getenv("CANARY_REPLAY_MARKET")), At: hist.AsOf}
 	from, to := os.Getenv("CANARY_REPLAY_FROM"), os.Getenv("CANARY_REPLAY_TO")
 	if _, _, err := replaySpan(from, to); err != nil {

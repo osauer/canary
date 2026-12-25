@@ -24,6 +24,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/markettape"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/daemon/strategymonth"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -409,7 +410,7 @@ func mandateLastSessionsIn(now time.Time, market marketcal.Market) (last, previo
 }
 
 // mandateSettledSessionsIn is mandateLastSessionsIn for a broker read: a
-// session's daily bar is its close only once coreDecisionAfter has passed
+// session's daily bar is its close only once strategymonth.DecisionAfter has passed
 // since the scheduled close. Until then the closing auction may still run
 // and the bar carries the last continuous print, which the next read
 // replaces. The store therefore neither asks for a session's bar nor keeps
@@ -417,7 +418,7 @@ func mandateLastSessionsIn(now time.Time, market marketcal.Market) (last, previo
 // (once the core's London line read 40 seconds after the close at
 // 155.62, final 155.64, and the month held with core_target_drift).
 func mandateSettledSessionsIn(at time.Time, market marketcal.Market) (last, previous string, ok bool) {
-	return mandateLastSessionsIn(at.Add(-coreDecisionAfter), market)
+	return mandateLastSessionsIn(at.Add(-strategymonth.DecisionAfter), market)
 }
 
 // mandateSeriesMarket is the calendar a series' freshness is judged on:

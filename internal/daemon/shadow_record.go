@@ -14,10 +14,9 @@ import (
 
 	"github.com/osauer/canary/v5/internal/core"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
-	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/daemon/strategymonth"
 	"github.com/osauer/canary/v5/internal/mandate"
-	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/register"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -166,7 +165,7 @@ func (s *Server) requestedInstrument(r register.Resolved) register.Instrument {
 // recordShadowDecision writes the month's decision and intent once the
 // month is frozen, or its hold when the decision was measured and not
 // frozen, and returns the records with what it wrote.
-func (s *Server) recordShadowDecision(ctx context.Context, res *rpc.StrategyTargetResult, r register.Resolved, base rpc.ShadowRecord, records []rpc.ShadowRecord, contract *coreContract, now time.Time) []rpc.ShadowRecord {
+func (s *Server) recordShadowDecision(ctx context.Context, res *rpc.StrategyTargetResult, r register.Resolved, base rpc.ShadowRecord, records []rpc.ShadowRecord, contract *strategymonth.Line, now time.Time) []rpc.ShadowRecord {
 	d := res.Decision
 	if d == nil || d.Decision == "" || shadowRecorded(records, rpc.ShadowKindDecision, d.Decision) {
 		return records
@@ -197,13 +196,13 @@ func (s *Server) recordShadowDecision(ctx context.Context, res *rpc.StrategyTarg
 	intent := base
 	intent.Kind, intent.Session = rpc.ShadowKindIntent, d.Decision
 	action := s.shadowDecide(res, r, contract, held)
-	forSession := coreNextSession(d.Decision, contract.Market, now)
+	forSession := strategymonth.NextSession(d.Decision, contract.Market, now)
 	var terms *rpc.CoreRowTerms
 	if r.Entry.Form == risk.StrategyFormCore {
 		// The core's session and order terms come from its live row's
 		// builder, so the shadow intent carries what its row would
 		// (core_rebalance.go); an entry's rows are not built yet.
-		t := coreRowTerms(contract, d.Decision, s.currentBrokerStateScope(), now)
+		t := strategymonth.CoreTerms(contract, d.Decision, s.currentBrokerStateScope(), now)
 		terms = &t
 		if len(t.Window) > 0 {
 			forSession = t.Window[0]
@@ -231,7 +230,7 @@ func (s *Server) recordShadowDecision(ctx context.Context, res *rpc.StrategyTarg
 // strategy's paper position in its sleeve, and its allocation counted as if
 // reserved at its written scale. The kept verdict is read, never changed;
 // the hypothetical book is a copy that is never kept.
-func (s *Server) shadowDecide(res *rpc.StrategyTargetResult, r register.Resolved, k *coreContract, held int) core.Decision {
+func (s *Server) shadowDecide(res *rpc.StrategyTargetResult, r register.Resolved, k *strategymonth.Line, held int) core.Decision {
 	e := r.Entry
 	isCore := e.Form == risk.StrategyFormCore
 	price := 0.0
@@ -240,7 +239,7 @@ func (s *Server) shadowDecide(res *rpc.StrategyTargetResult, r register.Resolved
 	}
 	in := core.DecideInput{Target: res.Sizing.Target, TrendOn: res.Decision.TrendOn, Held: held, Price: price, BandPct: r.Terms.BandPct, MinOrderBase: r.Terms.MinOrderBase, Holdable: held}
 	if !isCore {
-		in.Symbol, in.Name = k.Symbol, strategyName(e)
+		in.Symbol, in.Name = k.Symbol, strategymonth.Name(e)
 	}
 	result, kept, _, _ := s.currentMandateVerdict()
 	var verdict *mandate.Verdict
@@ -262,11 +261,11 @@ func (s *Server) shadowDecide(res *rpc.StrategyTargetResult, r register.Resolved
 			if isCore {
 				reserved = s.mandateCoreContracts(context.Background(), s.policies.riskPolicies.snapshot().policy)
 			}
-			book := shadowBook(kept, k, e.Sleeve, reserved, held, price, r.ScalePct)
+			book := strategymonth.ShadowBook(kept, k, e.Sleeve, reserved, held, price, r.ScalePct)
 			if !isCore {
 				book = s.withStrategySeries(book, r, k)
 			}
-			in.Holdable = held + core.Headroom(want, func(q int) bool { return strategyHeadroomFits(book, k, e.Sleeve, q, price, verdict, overBudget) })
+			in.Holdable = held + core.Headroom(want, func(q int) bool { return strategymonth.HeadroomFits(book, k, e.Sleeve, q, price, verdict, overBudget) })
 		}
 	}
 	return core.Decide(in)
@@ -276,7 +275,7 @@ func (s *Server) shadowDecide(res *rpc.StrategyTargetResult, r register.Resolved
 // its own closes, the strategy's series, where the book keeps none (the fund
 // is not held, so the mandate's history pass never read it): the hypothetical
 // book of the shadow record and the live entry's headroom read it alike.
-func (s *Server) withStrategySeries(in *mandate.Input, r register.Resolved, k *coreContract) *mandate.Input {
+func (s *Server) withStrategySeries(in *mandate.Input, r register.Resolved, k *strategymonth.Line) *mandate.Input {
 	if in == nil || k == nil {
 		return in
 	}
@@ -293,59 +292,6 @@ func (s *Server) withStrategySeries(in *mandate.Input, r register.Resolved, k *c
 		book.Series = map[string]mandate.Series{}
 	}
 	book.Series[k.Symbol] = mandateSeriesInput(own, s.nowUTC())
-	return &book
-}
-
-// shadowBook is the book a live strategy would be judged on: a copy of the
-// kept book with the strategy's paper position in its sleeve, and its
-// allocation counted as if reserved at scalePct. The account's units of the
-// strategy's reserved contracts (the core's fund: every unit is the core's,
-// so real units would otherwise count twice) are replaced by the paper
-// position; a strategy that reserves nothing keeps the owner's real units of
-// the fund beside its own leg, placed in its sleeve.
-func shadowBook(in *mandate.Input, k *coreContract, sleeve string, reserved []int, held int, price, scalePct float64) *mandate.Input {
-	book := *in
-	book.Legs = nil
-	template := mandate.Leg{ID: mandatebook.ContractLegID(k.ConID), Symbol: k.Symbol, Underlying: k.Symbol, Kind: mandate.KindStock, Multiplier: 1, Currency: k.Currency, Spot: price, ISIN: k.ISIN}
-	ids := map[string]bool{}
-	for _, id := range reserved {
-		ids[mandatebook.ContractLegID(id)] = true
-	}
-	placed := ""
-	for _, l := range in.Legs {
-		if l.ID == template.ID {
-			template.Symbol, template.Underlying = l.Symbol, l.Underlying
-			if l.Spot > 0 {
-				template.Spot = l.Spot
-			}
-		}
-		if ids[l.ID] || l.ID == template.ID && len(reserved) > 0 {
-			continue
-		}
-		book.Legs = append(book.Legs, l)
-	}
-	if len(reserved) == 0 {
-		// Not reserved: the paper position is a leg of its own in the
-		// strategy's sleeve, beside the owner's real units.
-		template.ID = mandatebook.SleeveLegID(sleeve, k.ConID)
-		placed = sleeve
-	}
-	if held > 0 {
-		template.Quantity = float64(held)
-		book.Legs = append(book.Legs, template)
-	}
-	if plan := in.Allocations; plan != nil {
-		copied := &mandate.AllocationPlan{Placed: plan.Placed, Machine: slices.Clone(plan.Machine)}
-		for i := range copied.Machine {
-			if copied.Machine[i].Sleeve == sleeve {
-				copied.Machine[i].StagePct = scalePct
-			}
-		}
-		if placed != "" {
-			copied = copied.WithPlaced(template.ID, placed)
-		}
-		book.Allocations = copied
-	}
 	return &book
 }
 
@@ -366,27 +312,6 @@ func coreShadowFill(intent rpc.ShadowRecord, series *mandateHistorySeries, held 
 	fill.Quantity, fill.Price = intent.Intent.Quantity, series.Closes[i]
 	fill.HoldingAfter = held + fill.Quantity
 	return fill, true
-}
-
-// coreNextSession is the first session after a date on the core's exchange
-// calendar, or empty past its coverage.
-func coreNextSession(date string, market marketcal.Market, now time.Time) string {
-	day, err := time.Parse(time.DateOnly, date)
-	if err != nil {
-		return ""
-	}
-	cal := marketcal.NewWithClock(func() time.Time { return now })
-	for range 14 {
-		day = day.AddDate(0, 0, 1)
-		res, err := cal.Query(marketcal.Query{Market: market, Date: day.Format(time.DateOnly), Days: 1})
-		if err != nil {
-			return ""
-		}
-		if res.Session.State == marketcal.StateRegular || res.Session.State == marketcal.StateEarlyClose {
-			return day.Format(time.DateOnly)
-		}
-	}
-	return ""
 }
 
 // shadowView is a strategy's shadow record as a read serves it: the paper

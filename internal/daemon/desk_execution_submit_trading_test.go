@@ -14,6 +14,7 @@ import (
 	"github.com/osauer/canary/v5/internal/core"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/daemon/strategymonth"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -180,7 +181,7 @@ func TestDeskExecutionBindingCarriesTheFenceToTheWire(t *testing.T) {
 // 28 May 2026) the rig's clock sits before at 08:45Z.
 func (r *automaticTestRig) coreBuyProposal() rpc.TradeProposal {
 	contract := rpc.ContractParams{ConID: 900001, Symbol: "SYNX", SecType: "STK", Currency: "USD", Exchange: "SMART", PrimaryExch: "LSEETF", Market: "uk", Multiplier: 1}
-	terms := rpc.CoreRowTerms{OrderType: rpc.OrderTypeLMT, TIF: rpc.OrderTIFDay, Limit: coreLimitRule, Exchange: "SMART", PrimaryExchange: "LSEETF",
+	terms := rpc.CoreRowTerms{OrderType: rpc.OrderTypeLMT, TIF: rpc.OrderTIFDay, Limit: strategymonth.LimitRule, Exchange: "SMART", PrimaryExchange: "LSEETF",
 		Episode: "core:DU1234567:paper:2026-04", Window: []string{"2026-05-01", "2026-05-04", "2026-05-05", "2026-05-06", "2026-05-07"}}
 	return rpc.TradeProposal{Key: proposalKey(rpc.TradeProposalBucketCoreRebalance, contract, rpc.OrderActionBuy), State: rpc.TradeProposalStateGenerated,
 		Bucket: rpc.TradeProposalBucketCoreRebalance, Symbol: "SYNX", SecType: "STK", Action: rpc.OrderActionBuy, Quantity: 10, MaxQuantity: 10,
