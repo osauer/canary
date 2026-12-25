@@ -13,6 +13,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/rulefacts"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -32,12 +33,12 @@ func (e *proposalEngine) issuerConcentrationInputs(ctx context.Context, acct *rp
 		return risk.RuleInputs{}, pol, false
 	}
 	baseCcy := normCcy(acct.BaseCurrency)
-	names := mapRuleNames(pos, pol, baseCcy)
+	names := rulefacts.Names(pos, pol, baseCcy)
 	var earnings map[string]risk.EarningsInput
 	if e != nil && e.server != nil {
 		e.server.attachRulebookLiquidity(ctx, names, pos, now, false)
 		earnings, _ = e.server.assembleEarnings(ctx, names, pol, marketcal.New(), now, false)
-		names = rulebookEconomicNames(names, earnings)
+		names = rulefacts.EconomicNames(names, earnings)
 	}
 	return risk.RuleInputs{
 		AsOf: now, BaseCurrency: baseCcy,

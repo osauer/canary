@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
+	"github.com/osauer/canary/v5/internal/daemon/rulefacts"
 	"github.com/osauer/canary/v5/internal/earningsdates"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -138,7 +139,7 @@ func TestAssembleEarningsUsesExpectedWindowsWithoutACurrentDate(t *testing.T) {
 		t.Fatalf("UNLISTED = %+v, want the reason there is no window", info)
 	}
 
-	health, degraded := rulesEarningsSourceHealth(infos[:2], now)
+	health, degraded := rulefacts.EarningsHealth(infos[:2], now)
 	if !degraded || health.Status != rpc.SourceStatusPartial || !strings.Contains(strings.Join(health.Notes, " "), "expected 2027-01-12 to") {
 		t.Fatalf("earnings input = %+v (degraded %v), want partial and still not ok", health, degraded)
 	}
@@ -181,28 +182,5 @@ func writeReleaseList(t *testing.T, dir string, builtAt time.Time, symbols ...st
 	}
 	if err := os.WriteFile(filepath.Join(dir, "earnings-releases.json"), raw, 0o600); err != nil {
 		t.Fatal(err)
-	}
-}
-
-// Only a US listing in USD may be looked up by its US ticker.
-func TestRulebookUSListed(t *testing.T) {
-	stock := func(currency, venue string) rpc.PositionGroup {
-		return rpc.PositionGroup{Stock: &rpc.PositionView{SecType: "STK", Currency: currency, PrimaryExch: venue}}
-	}
-	for name, tc := range map[string]struct {
-		group rpc.PositionGroup
-		want  bool
-	}{
-		"nasdaq":              {stock("USD", "NASDAQ"), true},
-		"venue not named":     {stock("USD", ""), true},
-		"xetra":               {stock("EUR", "IBIS"), false},
-		"dollar line, London": {stock("USD", "LSE"), false},
-		"US option only":      {rpc.PositionGroup{Options: []rpc.PositionView{{SecType: "OPT", Currency: "USD"}}}, true},
-		"euro option only":    {rpc.PositionGroup{Options: []rpc.PositionView{{SecType: "OPT", Currency: "EUR"}}}, false},
-		"empty":               {rpc.PositionGroup{}, false},
-	} {
-		if got := rulebookUSListed(tc.group); got != tc.want {
-			t.Errorf("%s: %v, want %v", name, got, tc.want)
-		}
 	}
 }

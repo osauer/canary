@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/osauer/canary/v5/internal/broker"
+	"github.com/osauer/canary/v5/internal/daemon/rulefacts"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -18,7 +19,7 @@ func TestNonBaseExposureIsUnknownWithoutAnObservedNetLiquidation(t *testing.T) {
 	exposure := func(row broker.CurrencyLedger) (*float64, []string) {
 		acct := &rpc.AccountResult{BaseCurrency: "EUR"}
 		acct.CurrencyExposure = buildCurrencyExposure(map[string]broker.CurrencyLedger{"EUR": {ExchangeRate: 1}, "USD": row}, "EUR")
-		return nonBaseExposure(acct, &rpc.PositionsResult{})
+		return rulefacts.NonBaseExposure(acct, &rpc.PositionsResult{})
 	}
 	for _, tc := range []struct {
 		name string

@@ -9,45 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/rulefacts"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
-
-// Rule 1 values every held share of a symbol: the flat stock rows are summed
-// at a share-weighted mark with their common FX rate, and rows whose rates
-// disagree leave the line unmeasured rather than guessed. Option gamma rides
-// along for rule 16.
-func TestMapRuleNamesSumsStockRowsForTheIssuerMeasure(t *testing.T) {
-	gamma := 0.02
-	a1 := rpc.PositionView{Symbol: "AAA", SecType: "STK", ConID: 1, Currency: "USD", Quantity: 100, Mark: 50, Multiplier: 1, FXRate: new(0.9)}
-	a2 := rpc.PositionView{Symbol: "AAA", SecType: "STK", ConID: 2, Currency: "USD", Quantity: 50, Mark: 56, Multiplier: 1, FXRate: new(0.9)}
-	b1 := rpc.PositionView{Symbol: "BBB", SecType: "STK", ConID: 3, Currency: "USD", Quantity: 10, Mark: 20, Multiplier: 1, FXRate: new(0.9)}
-	b2 := rpc.PositionView{Symbol: "BBB", SecType: "STK", ConID: 4, Currency: "CAD", Quantity: 10, Mark: 20, Multiplier: 1, FXRate: new(0.7)}
-	opt := rpc.PositionView{Symbol: "AAA", SecType: "OPT", ConID: 5, Currency: "USD", Quantity: 1, Multiplier: 100, Mark: 2, Right: "C", Strike: 60, Expiry: "20261218", Gamma: &gamma}
-	pos := &rpc.PositionsResult{
-		Stocks:  []rpc.PositionView{a1, a2, b1, b2},
-		Options: []rpc.PositionView{opt},
-		ByUnderlying: []rpc.PositionGroup{
-			{Underlying: "AAA", Stock: &a2, Options: []rpc.PositionView{opt}},
-			{Underlying: "BBB", Stock: &b2},
-		},
-	}
-	names := mapRuleNames(pos, risk.DefaultRulebookPolicy(), "EUR")
-	if len(names) != 2 {
-		t.Fatalf("names = %+v", names)
-	}
-	aaa, bbb := names[0], names[1]
-	if aaa.StockQuantity != 150 || aaa.StockMark != 52 || aaa.StockFXToBase == nil || *aaa.StockFXToBase != 0.9 {
-		t.Fatalf("AAA line = qty %v mark %v fx %v, want 150 at 52 × 0.9", aaa.StockQuantity, aaa.StockMark, aaa.StockFXToBase)
-	}
-	if len(aaa.Legs) != 1 || aaa.Legs[0].Gamma == nil || *aaa.Legs[0].Gamma != gamma {
-		t.Fatalf("option gamma not carried: %+v", aaa.Legs)
-	}
-	if bbb.StockQuantity != 20 || bbb.StockFXToBase != nil {
-		t.Fatalf("BBB rows in two currencies must leave the line unmeasured: qty %v fx %v", bbb.StockQuantity, bbb.StockFXToBase)
-	}
-}
 
 func liquidityTestServer() *Server {
 	return &Server{
@@ -118,22 +84,22 @@ func TestRulebookRiskCapitalNamesTheMissingNumber(t *testing.T) {
 	}
 	effective := 20000.0
 	report := func() *rpc.CapitalStateReport { return &rpc.CapitalStateReport{EffectiveRiskCapitalBase: &effective} }
-	if got := rulebookRiskCapitalFrom(nil, "EUR", report); !strings.Contains(got.Missing, "no constitution is loaded") {
+	if got := rulefacts.RiskCapital(nil, "EUR", report); !strings.Contains(got.Missing, "no constitution is loaded") {
 		t.Fatalf("absent constitution = %+v", got)
 	}
 	c := approvedTestConstitution()
 	c.Capital.DeclaredRiskCapital = nil
-	if got := rulebookRiskCapitalFrom(c, "EUR", report); got.EffectiveBase != nil || got.Missing != "capital.declared_risk_capital in risk-policy.toml" {
+	if got := rulefacts.RiskCapital(c, "EUR", report); got.EffectiveBase != nil || got.Missing != "capital.declared_risk_capital in risk-policy.toml" {
 		t.Fatalf("missing declared capital = %+v", got)
 	}
 	c = approvedTestConstitution()
-	if got := rulebookRiskCapitalFrom(c, "USD", report); !strings.Contains(got.Missing, "declares EUR") {
+	if got := rulefacts.RiskCapital(c, "USD", report); !strings.Contains(got.Missing, "declares EUR") {
 		t.Fatalf("currency mismatch = %+v", got)
 	}
-	if got := rulebookRiskCapitalFrom(c, "EUR", func() *rpc.CapitalStateReport { return &rpc.CapitalStateReport{} }); !strings.Contains(got.Missing, "equity observation") {
+	if got := rulefacts.RiskCapital(c, "EUR", func() *rpc.CapitalStateReport { return &rpc.CapitalStateReport{} }); !strings.Contains(got.Missing, "equity observation") {
 		t.Fatalf("no equity observation = %+v", got)
 	}
-	if got := rulebookRiskCapitalFrom(c, "EUR", report); got.EffectiveBase == nil || *got.EffectiveBase != 20000 {
+	if got := rulefacts.RiskCapital(c, "EUR", report); got.EffectiveBase == nil || *got.EffectiveBase != 20000 {
 		t.Fatalf("complete input = %+v", got)
 	}
 }

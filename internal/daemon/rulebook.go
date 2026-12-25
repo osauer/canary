@@ -10,18 +10,16 @@ import (
 	"fmt"
 	"math"
 	"os"
-	"sort"
 	"strings"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
-	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
+	"github.com/osauer/canary/v5/internal/daemon/rulefacts"
 	"github.com/osauer/canary/v5/internal/daemon/ruleresult"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
-	"github.com/osauer/canary/v5/internal/earningsdates"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -412,7 +410,7 @@ func (s *Server) evaluateRulesModeLocked(ctx context.Context, includeTape, allow
 		in.ExcessLiquidityBase, in.LookAheadExcessLiquidityBase, in.InitialMarginBase, in.MaintenanceMarginBase = rulebookMarginInputs(acct, accountAuthority)
 		in.DailyPnLBase = acct.DailyPnL
 		if accountAuthority.BaseCurrencyAvailable {
-			if baseCurrency, ok := rulebookBaseCurrency(acct.BaseCurrency); ok {
+			if baseCurrency, ok := rulefacts.BaseCurrency(acct.BaseCurrency); ok {
 				in.BaseCurrency = baseCurrency
 				res.BaseCurrency = baseCurrency
 			}
@@ -447,7 +445,7 @@ func (s *Server) evaluateRulesModeLocked(ctx context.Context, includeTape, allow
 		if !in.Positions.Healthy {
 			corr = nil
 		}
-		in.NonBaseNLVBase, in.NonBaseCurrencies = nonBaseExposure(acct, corr)
+		in.NonBaseNLVBase, in.NonBaseCurrencies = rulefacts.NonBaseExposure(acct, corr)
 		in.CashLike = s.rulebookCashLike(acct, corr, corr != nil)
 	}
 
@@ -474,13 +472,13 @@ func (s *Server) evaluateRulesModeLocked(ctx context.Context, includeTape, allow
 
 	earningsDegraded := false
 	if in.Positions.Healthy && pos != nil {
-		in.Names = mapRuleNames(pos, pol, in.BaseCurrency)
+		in.Names = rulefacts.Names(pos, pol, in.BaseCurrency)
 		s.attachRulebookLiquidity(ctx, in.Names, pos, now, allowMaintenance)
 		earnings, infos := s.assembleEarnings(ctx, in.Names, pol, cal, now, allowMaintenance)
 		in.Earnings = earnings
-		in.Names = rulebookEconomicNames(in.Names, earnings)
+		in.Names = rulefacts.EconomicNames(in.Names, earnings)
 		res.Earnings = infos
-		earningsHealth, degraded := rulesEarningsSourceHealth(infos, now)
+		earningsHealth, degraded := rulefacts.EarningsHealth(infos, now)
 		earningsDegraded = degraded
 		health = append(health, earningsHealth)
 	} else {
@@ -497,7 +495,7 @@ func (s *Server) evaluateRulesModeLocked(ctx context.Context, includeTape, allow
 	// Rule 18 reads the constitution's effective risk capital; every gap is
 	// named on the row rather than passed.
 	in.RiskCapital = s.rulebookRiskCapital(acct, acctErr, in.BaseCurrency, now)
-	health = append(health, rulebookTapeSourceHealth(includeTape, in.SessionOpen, in.Positions.Healthy, in.SPYDayChangePct, now))
+	health = append(health, rulefacts.TapeHealth(includeTape, in.SessionOpen, in.Positions.Healthy, in.SPYDayChangePct, now))
 
 	ev := risk.EvaluateRulebook(in, pol)
 	res.Rules = ev.Rows
@@ -509,7 +507,7 @@ func (s *Server) evaluateRulesModeLocked(ctx context.Context, includeTape, allow
 		counts[r.Status]++
 	}
 	res.BreachCounts = counts
-	if !in.Positions.Healthy || !in.Account.Healthy || earningsDegraded || rulebookInputHealthDegraded(health) {
+	if !in.Positions.Healthy || !in.Account.Healthy || earningsDegraded || rulefacts.Degraded(health) {
 		res.Status = "degraded"
 	}
 	// The envelope is the completion boundary for the assembled inputs. Some
@@ -518,62 +516,6 @@ func (s *Server) evaluateRulesModeLocked(ctx context.Context, includeTape, allow
 	// same-call evidence appear to come from the future to strict consumers.
 	res.AsOf = time.Now().UTC()
 	return res
-}
-
-// rulebookEconomicNames removes economic exposure only after exact-contract
-// authority has established that a stock-only holding is terminal and
-// non-reporting. Identity remains on the row so earnings rules 6-8 can render
-// their explicit exemption. Missing, stale, conflicted, or option-bearing
-// evidence remains untouched and therefore fails closed in the pure rules.
-func rulebookEconomicNames(names []risk.NameInput, earnings map[string]risk.EarningsInput) []risk.NameInput {
-	var out []risk.NameInput
-	for i, name := range names {
-		evidence, ok := earnings[strings.ToUpper(name.Symbol)]
-		if !ok || !evidence.TerminalNonReporting || evidence.Stale || evidence.Source != "verified_terminal" || evidence.Reason == "" || len(name.Legs) != 0 {
-			continue
-		}
-		if out == nil {
-			out = append([]risk.NameInput(nil), names...)
-		}
-		out[i] = risk.NameInput{
-			Symbol:               name.Symbol,
-			StockConID:           name.StockConID,
-			StockSecType:         name.StockSecType,
-			UnderlyingSecType:    name.UnderlyingSecType,
-			ExposureBaseComplete: true,
-		}
-	}
-	if out == nil {
-		return names
-	}
-	return out
-}
-
-func rulebookInputHealthDegraded(health []rpc.SourceHealth) bool {
-	for _, source := range health {
-		if source.Status != rpc.SourceStatusOK {
-			return true
-		}
-	}
-	return false
-}
-
-func rulebookTapeSourceHealth(includeTape, sessionOpen, positionsHealthy bool, dayChange *float64, now time.Time) rpc.SourceHealth {
-	switch {
-	case !includeTape:
-		return rpc.SourceHealth{Source: "tape", Status: "unavailable", Notes: []string{"canonical tape read was not requested"}}
-	case !sessionOpen:
-		return rpc.SourceHealth{
-			Source: "tape", Status: rpc.SourceStatusOK, AsOf: now.UTC(), RefreshState: rpc.SourceRefreshNotDue,
-			Notes: []string{"US equity tape rules are not due outside the live session"},
-		}
-	case !positionsHealthy:
-		return rpc.SourceHealth{Source: "tape", Status: "unavailable", Notes: []string{"tape rules require a current scoped portfolio"}}
-	case dayChange == nil:
-		return rpc.SourceHealth{Source: "tape", Status: "unavailable", AsOf: now.UTC(), Notes: []string{"current SPY tape quote is unavailable"}}
-	default:
-		return rpc.SourceHealth{Source: "tape", Status: rpc.SourceStatusOK, AsOf: now.UTC()}
-	}
 }
 
 func rulebookAccountSourceHealth(scope stateio.BrokerScope, account *rpc.AccountResult, authority accountSummaryAuthority, dailyPnLDue bool, completedAt time.Time) (risk.SourceState, rpc.SourceHealth) {
@@ -599,7 +541,7 @@ func rulebookAccountSourceHealth(scope stateio.BrokerScope, account *rpc.Account
 	if !authority.NetLiquidationAvailable || account.NetLiquidation <= 0 || math.IsNaN(account.NetLiquidation) || math.IsInf(account.NetLiquidation, 0) {
 		missing = append(missing, "positive net liquidation")
 	}
-	if _, ok := rulebookBaseCurrency(account.BaseCurrency); !authority.BaseCurrencyAvailable || !ok {
+	if _, ok := rulefacts.BaseCurrency(account.BaseCurrency); !authority.BaseCurrencyAvailable || !ok {
 		missing = append(missing, "base currency")
 	}
 	if !authority.AvailableFundsAvailable || math.IsNaN(account.AvailableFunds) || math.IsInf(account.AvailableFunds, 0) {
@@ -666,19 +608,6 @@ func rulebookDailyPnLState(account *rpc.AccountResult, dailyPnLDue bool) (failed
 	return math.IsNaN(*account.DailyPnL) || math.IsInf(*account.DailyPnL, 0), false
 }
 
-func rulebookBaseCurrency(raw string) (string, bool) {
-	currency := strings.ToUpper(strings.TrimSpace(raw))
-	if len(currency) != 3 || currency == "BASE" {
-		return "", false
-	}
-	for i := range len(currency) {
-		if currency[i] < 'A' || currency[i] > 'Z' {
-			return "", false
-		}
-	}
-	return currency, true
-}
-
 func rulebookPortfolioSourceHealth(scope stateio.BrokerScope, receipt ibkrlib.PortfolioStreamHealth, now time.Time) (risk.SourceState, rpc.SourceHealth) {
 	evidenceAt := portfolioStreamEvidenceAsOf(receipt)
 	health := rpc.SourceHealth{
@@ -710,432 +639,6 @@ func rulebookPortfolioSourceHealth(scope stateio.BrokerScope, receipt ibkrlib.Po
 	}
 }
 
-func rulesEarningsSourceHealth(infos []rpc.EarningsInfo, now time.Time) (rpc.SourceHealth, bool) {
-	status := rpc.SourceStatusOK
-	degraded := false
-	var lastFailure *rpc.SourceFailure
-	var nextAttempt *time.Time
-	var notes []string
-	informational := map[string]struct{}{}
-	for _, info := range infos {
-		resolved := info.Status == rpc.EarningsStatusDate || info.Status == rpc.EarningsStatusTerminalNonReporting || info.Status == rpc.EarningsStatusNotApplicable
-		definitive := earningsSingleSourceDefinitive(info)
-		if info.Source == "unknown" || info.Stale || (!resolved && !((info.Status == rpc.EarningsStatusNoDatePublished || info.Status == rpc.EarningsStatusReported || info.Status == rpc.EarningsStatusUnsupportedSecurity) && definitive)) {
-			degraded = true
-			note := info.Symbol + ": " + nonEmptyString(info.Reason, nonEmptyString(info.Status, "not_observed"))
-			if x := info.Expected; x != nil {
-				// An expected window is part of the answer: the rules can
-				// warn on it, and still have no date to pass on.
-				note += fmt.Sprintf(" (expected %s to %s, from SEC filings)", x.From, x.To)
-				if status == rpc.SourceStatusOK {
-					status = rpc.SourceStatusPartial
-				}
-			} else {
-				status = rpc.SourceStatusDegraded
-			}
-			notes = append(notes, note)
-		} else if !resolved && definitive {
-			// Policy: the primary vendor's definitive
-			// no-date or unsupported verdict is accepted, and an unentitled
-			// secondary provider is nonexistent for this decision. The gap is
-			// disclosed per name in the notes; the health status stays ok so a
-			// routine post-report gap cannot relabel the whole rulebook result
-			// degraded. The affected name's rules still read unknown — the
-			// row, not the source, carries the missing-date truth.
-			notes = append(notes, info.Symbol+": "+nonEmptyString(info.Reason, info.Status)+" (vendor definitive; disclosed gap)")
-		} else if info.Reason == earnings.ReasonSingleSource && !definitive && status == rpc.SourceStatusOK {
-			status = rpc.SourceStatusPartial
-		}
-		providers := info.Providers
-		if info.Status == rpc.EarningsStatusTerminalNonReporting || info.Status == rpc.EarningsStatusNotApplicable {
-			// No date is expected for an exempt name, so what a provider last
-			// said about it is history, not an input issue.
-			providers = nil
-		}
-		for _, provider := range providers {
-			failure := provider.LastFailure
-			// A permanently-unentitled provider is an account notice, never a
-			// source failure: it must neither stamp LastFailure/NextAttempt nor
-			// emit a per-symbol retained-issue note.
-			if earnings.ProviderUnentitled(provider.Status, failure) {
-				continue
-			}
-			if failure != nil && (lastFailure == nil || failure.FailedAt.After(lastFailure.FailedAt)) {
-				copyFailure := *failure
-				lastFailure = &copyFailure
-				nextAttempt = earnings.CloneTimePointer(provider.NextAttempt)
-			}
-			if (resolved || definitive) && failure != nil {
-				retry := "retry=scheduled"
-				if !failure.Retryable {
-					retry = "retry=daily"
-				}
-				note := fmt.Sprintf("retained provider issue: source=%s code=%s stage=%s %s", provider.Provider, failure.Code, failure.Stage, retry)
-				informational[note] = struct{}{}
-			}
-		}
-		if failure := func() *rpc.SourceFailure {
-			if info.Identity == nil {
-				return nil
-			}
-			return info.Identity.LastFailure
-		}(); failure != nil && (lastFailure == nil || failure.FailedAt.After(lastFailure.FailedAt)) {
-			copyFailure := *failure
-			lastFailure = &copyFailure
-			nextAttempt = earnings.CloneTimePointer(info.Identity.NextAttempt)
-		}
-		if resolved && info.Identity != nil && info.Identity.NotApplicable && info.Identity.LastFailure != nil {
-			failure := info.Identity.LastFailure
-			note := fmt.Sprintf("retained broker identity issue: code=%s stage=%s retry=scheduled", failure.Code, failure.Stage)
-			informational[note] = struct{}{}
-		}
-	}
-	infoNotes := make([]string, 0, len(informational))
-	for note := range informational {
-		infoNotes = append(infoNotes, note)
-	}
-	sort.Strings(infoNotes)
-	notes = append(notes, infoNotes...)
-	return rpc.SourceHealth{Source: "earnings", Status: status, AsOf: now, NextAttempt: nextAttempt, LastFailure: lastFailure, Notes: notes}, degraded
-}
-
-// earningsSingleSourceDefinitive reports that an active provider answered
-// definitively and no reachable second opinion exists to contradict it: every
-// other configured provider is either permanently unentitled (which policy
-// treats as nonexistent) or in sustained refusal at the backoff cap. A peer
-// that is merely transiently down still withholds the verdict, so a brief
-// outage of an active feed cannot be laundered into a definitive answer.
-func earningsSingleSourceDefinitive(info rpc.EarningsInfo) bool {
-	if info.Status != rpc.EarningsStatusDate && info.Status != rpc.EarningsStatusNoDatePublished && info.Status != rpc.EarningsStatusReported && info.Status != rpc.EarningsStatusUnsupportedSecurity {
-		return false
-	}
-	seenDefinitive := false
-	for _, provider := range info.Providers {
-		if provider.Provider != earnings.NasdaqProvider && provider.Provider != earnings.WSHProvider {
-			return false
-		}
-		if provider.Status == rpc.EarningsStatusDate || provider.Status == rpc.EarningsStatusNoDatePublished || provider.Status == rpc.EarningsStatusUnsupportedSecurity {
-			seenDefinitive = true
-			continue
-		}
-		if earnings.ProviderUnentitled(provider.Status, provider.LastFailure) || earningsProviderInfoSustainedFailure(provider) {
-			continue
-		}
-		return false
-	}
-	return seenDefinitive
-}
-
-func earningsProviderInfoSustainedFailure(provider rpc.EarningsProviderInfo) bool {
-	if provider.Status != rpc.EarningsStatusTransportFailure && provider.Status != rpc.EarningsStatusFormatChange {
-		return false
-	}
-	failure := provider.LastFailure
-	if failure == nil {
-		return false
-	}
-	if !failure.Retryable {
-		return true
-	}
-	if provider.NextAttempt == nil || failure.FailedAt.IsZero() {
-		return false
-	}
-	return provider.NextAttempt.Sub(failure.FailedAt) >= earnings.SourceRefusalRetryMax
-}
-
-// rulebookUSListed reports whether a group is quoted in USD on a US venue. A
-// venue the broker did not name counts as one; a named one must be.
-func rulebookUSListed(g rpc.PositionGroup) bool {
-	row := g.Stock
-	if row == nil {
-		if len(g.Options) == 0 {
-			return false
-		}
-		row = &g.Options[0]
-	}
-	if !strings.EqualFold(row.Currency, "USD") {
-		return false
-	}
-	if !row.IsStock() {
-		return true
-	}
-	switch strings.ToUpper(strings.TrimSpace(row.PrimaryExch)) {
-	case "", "NYSE", "NASDAQ", "ISLAND", "ARCA", "AMEX", "BATS", "IEX":
-		return true
-	}
-	return false
-}
-
-// mapRuleNames converts the positions snapshot into pure rule inputs. The
-// exposure figure is the same DollarDeltaBase the Stress read uses — one
-// aggregation, several bars.
-func mapRuleNames(pos *rpc.PositionsResult, pol risk.RulebookPolicy, baseCcy string) []risk.NameInput {
-	loc := marketcal.NewYork()
-	today := time.Now().In(loc)
-	exactStocks, stocksAuthoritative := rulebookExactStocksBySymbol(pos)
-	stockLines := rulebookStockLines(pos, baseCcy)
-	names := make([]risk.NameInput, 0, len(pos.ByUnderlying))
-	for _, g := range pos.ByUnderlying {
-		n := risk.NameInput{Symbol: g.Underlying}
-		if stocksAuthoritative {
-			identity, ok := exactStocks[strings.ToUpper(strings.TrimSpace(g.Underlying))]
-			if ok && !identity.ambiguous && g.Stock != nil && g.Stock.ConID == identity.conID &&
-				sameRulebookStockSecurityType(g.Stock.SecType, identity.secType) {
-				n.StockConID = identity.conID
-				n.StockSecType = identity.secType
-			}
-		} else if g.Stock != nil {
-			n.StockConID = g.Stock.ConID
-			n.StockSecType = g.Stock.SecType
-		}
-		if g.Stock != nil {
-			// Deliberately outside the equity-identity gate above: this field
-			// exists to recognize the non-equity types, which that gate rejects.
-			n.UnderlyingSecType = g.Stock.SecType
-		}
-		n.USListed = rulebookUSListed(g)
-		// ExposureBaseComplete guards rule 1's lower bound: the group sum
-		// excludes legs the aggregator couldn't price (delta without spot,
-		// markless stock, missing FX) — a bound seeded from a partial sum
-		// could overstate, and "proven ≥" must never overstate.
-		n.ExposureBaseComplete = g.GroupDollarDeltaBase != nil
-		if g.GroupDollarDeltaBase != nil {
-			n.ExposureBase = *g.GroupDollarDeltaBase
-		}
-		if g.GroupMarketValueBase != nil {
-			n.MarketValueBase = *g.GroupMarketValueBase
-		}
-		var stockSpot *float64
-		if g.Stock != nil && g.Stock.Quantity != 0 {
-			n.HasStockLeg = true
-			n.StockDayChangePct = g.Stock.DayChangePct
-			// Rule 1 values every held share of the symbol at its mark. The
-			// flat stock rows are the share authority; a result built without
-			// them falls back to the group's one stock pointer.
-			if line, ok := stockLines[strings.ToUpper(strings.TrimSpace(g.Underlying))]; ok {
-				n.StockQuantity, n.StockMark, n.StockFXToBase = line.quantity, line.mark, line.fx
-			} else {
-				n.StockQuantity = g.Stock.Quantity
-				if g.Stock.Mark > 0 {
-					n.StockMark = g.Stock.Mark
-				}
-				if rate, ok := bookdelta.BaseRate(*g.Stock, baseCcy); ok {
-					n.StockFXToBase = new(rate)
-				}
-			}
-			// The account mark that values the book is good enough to assess
-			// an option leg's OTM-ness/extrinsic when the leg's own greeks
-			// tick carried no spot (routine off-session). Stale marks are
-			// not: nil stays nil rather than valuing against a dead price.
-			// Indicative is deliberately NOT gated: it describes the quote
-			// enrichment layer, not the account mark, and pre-market — where
-			// every stock row is indicative — is exactly when this join
-			// earns its keep.
-			if g.Stock.Mark > 0 && !g.Stock.Stale {
-				stockSpot = new(g.Stock.Mark)
-			}
-			if g.Stock.Mark <= 0 {
-				n.ExposureBaseComplete = false
-			}
-		}
-		for _, o := range g.Options {
-			if o.Quantity == 0 {
-				continue
-			}
-			leg := risk.LegInput{
-				Desc:       bookdelta.OptionDesc(o),
-				Right:      o.Right,
-				Strike:     o.Strike,
-				Quantity:   o.Quantity,
-				Multiplier: float64(max(o.Multiplier, 1)),
-				// The pair rules read the class: a sold option of another
-				// class caps nothing (risk.spreadCovers).
-				TradingClass: o.TradingClass,
-				Mark:         o.Mark,
-				Underlying:   o.Underlying,
-				Delta:        o.Delta,
-				Gamma:        o.Gamma,
-				HedgeListed:  pol.IsHedgeSymbol(g.Underlying),
-			}
-			if o.Delta != nil && o.Underlying == nil {
-				// The aggregator can't pair this delta with a spot, so the
-				// group sum excluded the leg — no lower bound may build on it.
-				n.ExposureBaseComplete = false
-			}
-			if leg.Underlying == nil && stockSpot != nil {
-				leg.Underlying = stockSpot
-				leg.UnderlyingSource = risk.UnderlyingSourceStockLegMark
-			}
-			if o.MarketValueBase != nil {
-				leg.MarketValueBase = *o.MarketValueBase
-			} else {
-				// No FX rate for this leg, so the raw contract-currency figure
-				// stands in. It is only right when the leg's currency is already
-				// the base, and otherwise wrong by the exchange rate — in either
-				// direction. Marked so the thresholds that read it can refuse to
-				// compare rather than let an understating pair silence them, and
-				// no lower bound may be built on it.
-				leg.MarketValueBase = o.MarketValue
-				leg.MarketValueBaseSource = risk.MarketValueBaseSourceSubstituted
-				n.ExposureBaseComplete = false
-			}
-			// FX path: same-currency is implicitly 1 and non-base uses the
-			// gateway rate (bookdelta.BaseRate) — the MV ratio is only a
-			// fallback and is undefined on a zero-marked leg, which is
-			// exactly the −100% line rule 13 exists to catch.
-			if rate, ok := bookdelta.BaseRate(o, baseCcy); ok {
-				leg.FXToBase = &rate
-			} else if o.MarketValueBase != nil && o.MarketValue != 0 {
-				leg.FXToBase = new(*o.MarketValueBase / o.MarketValue)
-			}
-			// IBKR AvgCost is multiplier-inclusive on options: cost basis is
-			// AvgCost × |contracts| × fx, with NO extra multiplier.
-			if leg.FXToBase != nil && o.AvgCost > 0 {
-				leg.CostBasisBase = new(o.AvgCost * math.Abs(o.Quantity) * *leg.FXToBase)
-			}
-			if exp, err := time.ParseInLocation("20060102", o.Expiry, loc); err == nil {
-				leg.Expiry = exp
-				leg.DTE = int(exp.Sub(time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, loc)).Hours() / 24)
-			}
-			// A substituted leg (MarketValueBase nil) has no FX path, so its
-			// extrinsic cannot be converted either: serving the raw
-			// contract-currency figure here would feed rule 4's base-currency
-			// budget a number wrong by the exchange rate, while the rule's
-			// substitution guard sits inside its ExtrinsicBase == nil branch —
-			// unreachable for a leg this line filled. Nil routes the leg into
-			// that guarded branch, where it is disclosed as uncomputable.
-			if extPerShare, ok := risk.OptionExtrinsicPerShare(o.Right, leg.Underlying, o.Strike, o.Mark); ok && o.Quantity > 0 && o.MarketValueBase != nil {
-				ext := extPerShare * o.Quantity * leg.Multiplier
-				if o.MarketValue != 0 {
-					ext *= *o.MarketValueBase / o.MarketValue
-				}
-				leg.ExtrinsicBase = &ext
-			}
-			if o.Delta == nil {
-				gap := leg.MarketValueBase
-				if gap < 0 {
-					gap = -gap
-				}
-				n.GreeksGapNotionalBase += gap
-			}
-			n.Legs = append(n.Legs, leg)
-		}
-		if n.HasStockLeg || len(n.Legs) > 0 {
-			names = append(names, n)
-		}
-	}
-	return names
-}
-
-type rulebookExactStockIdentity struct {
-	conID     int
-	secType   string
-	ambiguous bool
-}
-
-// rulebookExactStocksBySymbol uses the ungrouped position rows as identity
-// authority. PositionGroup is intentionally symbol-aggregated and has room
-// for only one stock pointer, so it cannot prove exact identity when two
-// listings share a ticker. A non-nil Stocks slice means the full projection
-// was supplied; any missing, malformed, or conflicting identity then stays
-// unclassified instead of falling back to the group's overwritten pointer.
-func rulebookExactStocksBySymbol(pos *rpc.PositionsResult) (map[string]rulebookExactStockIdentity, bool) {
-	if pos == nil || pos.Stocks == nil {
-		return nil, false
-	}
-	identities := make(map[string]rulebookExactStockIdentity, len(pos.Stocks))
-	for _, stock := range pos.Stocks {
-		symbol := strings.ToUpper(strings.TrimSpace(stock.Symbol))
-		secType := strings.ToUpper(strings.TrimSpace(stock.SecType))
-		if symbol == "" || stock.ConID <= 0 || !bookdelta.IsStockType(secType) {
-			if symbol != "" {
-				identity := identities[symbol]
-				identity.ambiguous = true
-				identities[symbol] = identity
-			}
-			continue
-		}
-		secType = "STK"
-		identity, exists := identities[symbol]
-		if exists && (identity.ambiguous || identity.conID != stock.ConID || identity.secType != secType) {
-			identity.ambiguous = true
-			identities[symbol] = identity
-			continue
-		}
-		identities[symbol] = rulebookExactStockIdentity{conID: stock.ConID, secType: secType}
-	}
-	return identities, true
-}
-
-func sameRulebookStockSecurityType(got, want string) bool {
-	return bookdelta.IsStockType(got) && bookdelta.IsStockType(want)
-}
-
-// nonBaseExposure sums base-normalized NLV held outside the account's base
-// currency (rule 14). nil = unavailable: an empty currency report is only
-// trusted as "base-only" when the positions snapshot corroborates it —
-// $LEDGER flakes must degrade to unknown, never pass a 90%-USD book.
-func nonBaseExposure(acct *rpc.AccountResult, pos *rpc.PositionsResult) (*float64, []string) {
-	base := strings.ToUpper(strings.TrimSpace(acct.BaseCurrency))
-	if base == "" {
-		return nil, nil
-	}
-	if len(acct.CurrencyExposure) == 0 {
-		if positionsCarryNonBase(pos, base) {
-			return nil, nil // report absent but the book visibly holds non-base legs
-		}
-		return new(0.0), nil // documented same-currency shape, corroborated
-	}
-	total := 0.0
-	var ccys []string
-	for _, row := range acct.CurrencyExposure {
-		ccy := strings.ToUpper(strings.TrimSpace(row.Currency))
-		if ccy == "" || ccy == base || ccy == "BASE" {
-			continue
-		}
-		if row.ExchangeRate == 0 || (row.NetLiquidationBase == 0 && row.NetLiquidationCcy != 0) {
-			return nil, nil // FX conversion unavailable for this slice of NLV
-		}
-		if !row.NetLiquidationObserved && (row.CashCcy != 0 || row.StockMarketValueCcy != 0 || row.OptionMarketValueCcy != 0) {
-			// The broker sent cash, stock, or options in this currency and no
-			// net liquidation for it: the zero is a missing figure, not a
-			// measurement, and summing it would pass a book that holds
-			// foreign currency.
-			return nil, nil
-		}
-		total += row.NetLiquidationBase
-		ccys = append(ccys, ccy)
-	}
-	return &total, ccys
-}
-
-func positionsCarryNonBase(pos *rpc.PositionsResult, base string) bool {
-	if pos == nil {
-		return true // can't corroborate — stay unknown
-	}
-	// Walk the flat lists, not ByUnderlying. Only equities anchor a group, so a
-	// bond, bill, fund, future or cash leg never appears there — and this
-	// function decides whether an absent currency report may be read as a
-	// corroborated base-only book. Missing those rows meant a desk holding a
-	// foreign bond looked same-currency, and rule 14 asserted a clean 0.0% on a
-	// book it had not measured. A false pass is the one direction the rulebook
-	// must never take, so every held leg is inspected regardless of grouping.
-	for _, p := range pos.Stocks {
-		if p.Currency != "" && !strings.EqualFold(p.Currency, base) {
-			return true
-		}
-	}
-	for _, o := range pos.Options {
-		if o.Currency != "" && !strings.EqualFold(o.Currency, base) {
-			return true
-		}
-	}
-	if pos.Portfolio != nil && pos.Portfolio.FXSensitivityPerPct != nil {
-		return true
-	}
-	return false
-}
-
 // assembleEarnings merges manual overrides with the cache, applies reviewed
 // exact-contract terminal evidence, kicks the async refresher for gaps, and
 // computes ET session distances. Overrides remain authoritative over ordinary
@@ -1154,8 +657,8 @@ func (s *Server) assembleEarnings(ctx context.Context, names []risk.NameInput, p
 		info := rpc.EarningsInfo{Symbol: sym, Source: "unknown", Reason: "not_observed"}
 		override, hasOverride := risk.EarningsInput{}, false
 		if raw, ok := overrides[sym]; ok {
-			override, hasOverride = parseEarningsOverride(raw, loc)
-			if hasOverride && earningsOverrideElapsed(override.Date, now.In(loc)) {
+			override, hasOverride = rulefacts.ParseOverride(raw, loc)
+			if hasOverride && rulefacts.OverrideElapsed(override.Date, now.In(loc)) {
 				// A pin whose date has passed is a print that happened, not
 				// the next date. The name resolves from the providers as if
 				// no override were set, and the info discloses the elapsed
@@ -1223,7 +726,7 @@ func (s *Server) assembleEarnings(ctx context.Context, names []risk.NameInput, p
 		if hasOverride {
 			override.Source = "override"
 			override.Reason = "override"
-			override.SessionsUntil = sessionsUntil(cal, now.In(loc), override.Date)
+			override.SessionsUntil = rulefacts.SessionsUntil(cal, now.In(loc), override.Date)
 			bySymbol[sym] = override
 			info.Source = "override"
 			info.Status = rpc.EarningsStatusDate
@@ -1237,7 +740,7 @@ func (s *Server) assembleEarnings(ctx context.Context, names []risk.NameInput, p
 		// Broad-market option underlyings have no issuer earnings event. Option-
 		// only groups do not carry an underlying stock identity, so recognize the
 		// closed built-in index/fund vocabulary before polling issuer providers.
-		secType, nonIssuer := rulebookIndexUnderlyingSecurityType(sym)
+		secType, nonIssuer := rulefacts.IndexSecurityType(sym)
 		if !nonIssuer {
 			secType, nonIssuer = earnings.NonIssuerSecurityType(n.UnderlyingSecType)
 		}
@@ -1264,7 +767,7 @@ func (s *Server) assembleEarnings(ctx context.Context, names []risk.NameInput, p
 				if d, err := time.ParseInLocation("2006-01-02", entry.Date, loc); err == nil {
 					e := risk.EarningsInput{Known: true, Date: d, TimeOfDay: entry.TimeOfDay,
 						Estimated: entry.Estimated, Stale: view.Stale, Source: "fetched", Reason: view.Reason,
-						SessionsUntil: sessionsUntil(cal, now.In(loc), d)}
+						SessionsUntil: rulefacts.SessionsUntil(cal, now.In(loc), d)}
 					bySymbol[sym] = e
 					info.Source = "fetched"
 					info.Date = entry.Date
@@ -1335,7 +838,7 @@ func (s *Server) assembleEarnings(ctx context.Context, names []risk.NameInput, p
 // the last published date that has passed: once it falls inside the window
 // that quarter has reported, and the list has yet to receive the filing.
 func (s *Server) expectedEarnings(sym, reportedOn string, cal *marketcal.Calendar, today time.Time) (*risk.ExpectedEarnings, *rpc.EarningsExpected, string) {
-	window, gap := s.earningsState.releases.Expected(sym, usEquitySession(cal))
+	window, gap := s.earningsState.releases.Expected(sym, rulefacts.EquitySession(cal))
 	if gap != "" {
 		return nil, nil, string(gap)
 	}
@@ -1352,86 +855,10 @@ func (s *Server) expectedEarnings(sym, reportedOn string, cal *marketcal.Calenda
 	if day >= from {
 		x.SessionsUntilOpen = new(0)
 	} else {
-		x.SessionsUntilOpen = sessionsUntil(cal, today, x.From)
+		x.SessionsUntilOpen = rulefacts.SessionsUntil(cal, today, x.From)
 	}
 	return x, &rpc.EarningsExpected{Date: window.Estimate.Format(time.DateOnly), From: from, To: to, Open: day >= from,
 		Overdue: x.Overdue, Irregular: x.Irregular, Source: rpc.EarningsExpectedSourceSECFilings, FilingsThrough: window.FilingsThrough}, ""
-}
-
-// usEquitySession tells whether a date is a US equity session, by weekday
-// where the calendar does not reach.
-func usEquitySession(cal *marketcal.Calendar) earningsdates.IsSession {
-	return func(day time.Time) bool {
-		at := time.Date(day.Year(), day.Month(), day.Day(), 16, 30, 0, 0, marketcal.NewYork())
-		session, err := cal.SessionAt(marketcal.MarketUSEquity, at)
-		if err != nil {
-			return earningsdates.Weekdays(day)
-		}
-		switch session.State {
-		case marketcal.StateRegular, marketcal.StateEarlyClose:
-			return true
-		case marketcal.StateUnknown:
-			return earningsdates.Weekdays(day)
-		}
-		return false
-	}
-}
-
-func rulebookIndexUnderlyingSecurityType(symbol string) (string, bool) {
-	switch strings.ToUpper(strings.TrimSpace(symbol)) {
-	case "SPX", "SPXW":
-		return rpc.SecTypeIndex, true
-	case "SPY", "QQQ", "IWM":
-		return "FUND", true
-	default:
-		return "", false
-	}
-}
-
-// earningsOverrideElapsed reports whether an override date is strictly before
-// the current ET day. The day itself is not elapsed: an amc print is still
-// ahead, and the window rules count it as one session inside the window.
-func earningsOverrideElapsed(date, nowET time.Time) bool {
-	today := time.Date(nowET.Year(), nowET.Month(), nowET.Day(), 0, 0, 0, 0, nowET.Location())
-	return date.Before(today)
-}
-
-// parseEarningsOverride accepts "YYYY-MM-DD" or "YYYY-MM-DDTamc"/"Tbmo".
-func parseEarningsOverride(raw string, loc *time.Location) (risk.EarningsInput, bool) {
-	tod := ""
-	if date, half, found := strings.Cut(raw, "T"); found {
-		half = strings.ToLower(strings.TrimSpace(half))
-		if half == "amc" || half == "bmo" {
-			tod = half
-		}
-		raw = date
-	}
-	d, err := time.ParseInLocation("2006-01-02", strings.TrimSpace(raw), loc)
-	if err != nil {
-		return risk.EarningsInput{}, false
-	}
-	return risk.EarningsInput{Known: true, Date: d, TimeOfDay: tod}, true
-}
-
-// sessionsUntil counts US equity sessions from today to target inclusive,
-// in ET; nil when the target is behind us or unreasonably far.
-func sessionsUntil(cal *marketcal.Calendar, today time.Time, target time.Time) *int {
-	start := time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, today.Location())
-	end := time.Date(target.Year(), target.Month(), target.Day(), 0, 0, 0, 0, today.Location())
-	if end.Before(start) {
-		return nil
-	}
-	count := 0
-	for d := start; !d.After(end) && count <= 40; d = d.AddDate(0, 0, 1) {
-		session, err := cal.SessionAt(marketcal.MarketUSEquity, d.Add(16*time.Hour+30*time.Minute))
-		if err != nil {
-			return nil
-		}
-		if session.State == marketcal.StateRegular || session.State == marketcal.StateEarlyClose {
-			count++
-		}
-	}
-	return &count
 }
 
 // spyDayChangePct fetches one best-effort SPY snapshot quote for the tape

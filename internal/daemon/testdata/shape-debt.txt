@@ -60,6 +60,8 @@ regimequality -> regimecore 1
 riskcapital -> corestore 1
 riskcapital -> pkg/ibkr 1
 riskcapital -> stateio 1
+rulefacts -> bookdelta 1
+rulefacts -> earnings 1
 ruleresult -> bookdelta 1
 ruleresult -> earnings 1
 ruleresult -> pkg/ibkr 1
@@ -182,7 +184,6 @@ regime_fetch_market.go 470
 regime_projection_recovery.go 300
 reporting.go 295
 risk_policy_manager.go 185
-rulebook.go 649
 rulebook_policy_manager.go 155
 rulebook_regime_stage.go 209
 scorecard_authority.go 367
@@ -382,7 +383,7 @@ subs.go 1
 [surface]
 
 [total]
-lines that need nothing of Server 60489
+lines that need nothing of Server 59892
 methods of Server and functions that take it 1426
 
 [lock]
