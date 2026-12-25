@@ -106,7 +106,7 @@ say what belongs in a part and what stays in the daemon itself.
 | `marketread` | The US session so far: what one look at the market says of the index, its volume, VIX, the leaders and the held names, and the tags it draws. |
 | `markettape` | The daily market tape: one row per completed US session, its measures, their reading and the archive. |
 | `optionchain` | The live option chain a person looks at: the expiries with their volatility, or one expiry's strikes and legs, read under one ceiling of lines. |
-| `optionexit` | What a held option is for and when it should be sold: which legs belong together, what each protects, and the exit a leg or a combination needs. |
+| `optionexit` | What a held option is for and when it should be sold: which legs belong together, what each protects, and the exit a leg or a combination needs, by sale or by exercise. |
 | `orderbook` | The record of orders: the journal of what was ordered and the fold that says what became of it. |
 | `orderprice` | What price an order may carry: the grid the venue accepts, and for a trailing stop how far it trails, where it rests and what is then at risk. |
 | `policyedit` | What a change from Desk to the policy files means: the settings in scope, what a draft loosens, the terms the owner signs and the lines the files would hold. |

@@ -370,7 +370,7 @@ func coverSameContract(primary, covered *rpc.TradeProposal) {
 		blocker.Message = fmt.Sprintf("covered by %s: %s asks to %s now; the sale goes first, and this trailing stop re-proposes for what is left once it fills or is cancelled", primary.Key, SameContractRule(*primary), sale)
 	}
 	covered.State = rpc.TradeProposalStateBlocked
-	covered.Blockers = appendTradingBlockerOnce(covered.Blockers, blocker)
+	covered.Blockers = AddBlocker(covered.Blockers, blocker)
 	if covered.OptionExit != nil {
 		SetOptionExitReadiness(covered, false)
 	}

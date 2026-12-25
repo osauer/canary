@@ -205,7 +205,6 @@ add_market.go 413
 cash_policy_device.go 212
 fill_quotes.go 697
 index_hedge_order.go 345
-opportunity_engine.go 409
 option_exit_evidence.go 269
 order_lifecycle.go 302
 order_place_trading.go 164
@@ -313,7 +312,7 @@ SymbolStateV3 in earnings/cache.go 1
 UpgradeRequiredError in corestore/types.go 1
 
 [total]
-lines that need nothing of Server 26634
+lines that need nothing of Server 26359
 methods of Server and functions that take it 1709
 
 [lock]
