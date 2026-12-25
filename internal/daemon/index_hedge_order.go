@@ -121,7 +121,7 @@ func indexFuturePreviewRefusal(p rpc.OrderPreviewParams, scope, action, orderTyp
 		if action != rpc.OrderActionSell || p.Allowance.Pct != 0 {
 			return errBadRequest("the index hedge sells at the bid")
 		}
-	case reduceOrderSource, proposalOrderSource:
+	case reduceOrderSource, orderbook.SourceProposals:
 		if action != rpc.OrderActionBuy || !(position.Before < 0) {
 			return errBadRequest("a future reduce only buys back a held short hedge")
 		}

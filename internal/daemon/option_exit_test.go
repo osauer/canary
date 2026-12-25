@@ -177,7 +177,7 @@ func TestOptionExitPreviewRequiresFullExactContractQuantity(t *testing.T) {
 		Draft: rpc.OrderDraft{
 			Action: proposal.Action, Contract: proposal.Contract, Quantity: 1,
 			OrderType: proposal.OrderType, Trail: orderbook.CloneTrailSpec(proposal.Trail), TIF: proposal.TIF,
-			TriggerMethod: proposalTriggerMethod(proposal), Source: proposalOrderSource,
+			TriggerMethod: proposalTriggerMethod(proposal), Source: orderbook.SourceProposals,
 		},
 		Position: rpc.OrderPositionImpact{Effect: rpc.OrderPositionEffectClose},
 	}
@@ -292,7 +292,7 @@ func approvedOptionExitPreview(proposal rpc.TradeProposal, now time.Time) *rpc.O
 		Draft: rpc.OrderDraft{
 			Action: proposal.Action, Contract: proposal.Contract, Quantity: proposal.Quantity,
 			OrderType: proposal.OrderType, Trail: orderbook.CloneTrailSpec(proposal.Trail), TIF: proposal.TIF,
-			TriggerMethod: proposalTriggerMethod(proposal), Source: proposalOrderSource,
+			TriggerMethod: proposalTriggerMethod(proposal), Source: orderbook.SourceProposals,
 		},
 		Quote: rpc.OrderQuoteSnapshot{
 			Bid: row.OptionBid, Ask: row.OptionAsk, DataType: rpc.MarketDataLive, PriceAt: now, AsOf: now,

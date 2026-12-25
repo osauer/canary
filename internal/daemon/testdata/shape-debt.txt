@@ -88,6 +88,7 @@ gammazero -> ibkrpoll 1
 gammazero -> pkg/ibkr 1
 gammazero -> stateio 1
 holdings -> bookdelta 1
+holdings -> orderbook 1
 holdings -> pkg/ibkr 1
 ibkrpoll -> pkg/ibkr 1
 internal/breadth/spx -> corestore 1
@@ -221,7 +222,6 @@ proposal_automatic_submit.go 229
 proposal_queue.go 557
 proposal_queue_executor.go 159
 proposal_safety_clone.go 312
-protection_coverage.go 322
 protective_exit.go 312
 protective_oca.go 163
 protective_stop_guard.go 192
@@ -313,7 +313,7 @@ SymbolStateV3 in earnings/cache.go 1
 UpgradeRequiredError in corestore/types.go 1
 
 [total]
-lines that need nothing of Server 27053
+lines that need nothing of Server 26634
 methods of Server and functions that take it 1709
 
 [lock]

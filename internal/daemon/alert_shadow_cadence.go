@@ -576,7 +576,7 @@ func (s *Server) observeProtectionAlertShadowHeartbeatOnce(ctx context.Context, 
 		}
 		input.Status = alertshadow.OrderIntegrityHealthUnavailable
 		input.StatusArm = orderViewReadArm(orderErr, "order_journal_unavailable")
-		input.Summary = *buildProtectionCoverage(positions, nil, false, "order journal unavailable", now)
+		input.Summary = *holdings.Protection(positions, nil, false, "order journal unavailable", now)
 		s.observeProtectionAlertShadow(ctx, input)
 		return true
 	}
@@ -593,11 +593,11 @@ func (s *Server) observeProtectionAlertShadowHeartbeatOnce(ctx context.Context, 
 			continue
 		}
 		matchedInventory[index] = true
-		if protectionCoverageOrderIsStockLike(view) {
+		if holdings.StockOrder(view) {
 			orders = append(orders, orderbook.ViewWithBrokerOrder(view, brokerOrder, snapshot.AsOf))
 		}
 	}
-	if protectionHeartbeatIdentityAmbiguous(positions, orders) {
+	if holdings.ProtectionIdentityAmbiguous(positions, orders) {
 		input.Status = alertshadow.OrderIntegrityHealthUnavailable
 		input.StatusArm = "contract_identity_ambiguous"
 		input.Summary = rpc.ProtectionCoverageSummary{
@@ -608,20 +608,20 @@ func (s *Server) observeProtectionAlertShadowHeartbeatOnce(ctx context.Context, 
 		return true
 	}
 	reconcileFlatPositionProtectiveOrders(orders, positions, now)
-	input.Summary = *buildProtectionCoverage(positions, orders, true, "", now)
-	input.Summary.WarningCodes = appendCoverageCode(input.Summary.WarningCodes, "daemon_journaled_api_orders_checked")
-	input.Summary.WarningCodes = appendCoverageCode(input.Summary.WarningCodes, "manual_tws_orders_uncovered")
-	input.Summary.WarningCodes = appendCoverageCode(input.Summary.WarningCodes, "unmatched_api_orders_uncovered")
+	input.Summary = *holdings.Protection(positions, orders, true, "", now)
+	input.Summary.WarningCodes = holdings.AppendProtectionCode(input.Summary.WarningCodes, "daemon_journaled_api_orders_checked")
+	input.Summary.WarningCodes = holdings.AppendProtectionCode(input.Summary.WarningCodes, "manual_tws_orders_uncovered")
+	input.Summary.WarningCodes = holdings.AppendProtectionCode(input.Summary.WarningCodes, "unmatched_api_orders_uncovered")
 	input.Summary.Message = "alert authority covers daemon-journaled API protective orders checked against all-client API inventory; manual TWS and unmatched other-client API orders remain uncovered"
 	for _, matched := range matchedInventory {
 		if !matched {
-			markProtectionSummaryUnmatchedInventory(&input.Summary)
+			holdings.MarkInventoryUnmatched(&input.Summary)
 			break
 		}
 	}
-	markProtectionSummaryJournalOrdersAbsent(&input.Summary, missingJournalOrders)
+	holdings.MarkJournalOrdersAbsent(&input.Summary, missingJournalOrders)
 	if s.orders.orderLifecyclePersistenceUncertain.Load() {
-		markProtectionSummaryPersistenceUncertain(&input.Summary)
+		holdings.MarkJournalIncomplete(&input.Summary)
 	}
 	brokerBinding := ibkrlib.BrokerEvidenceBinding{
 		Session: receiptBinding.session, OrderLifecycleGeneration: receiptBinding.generation,
@@ -630,59 +630,6 @@ func (s *Server) observeProtectionAlertShadowHeartbeatOnce(ctx context.Context, 
 	return s.observeProtectionAlertShadowStable(ctx, daemonBrokerEvidenceBinding{
 		scope: scope, connector: c, connectorEpoch: connectorEpoch, broker: brokerBinding,
 	}, s.orders.orderJournal, orderHead, input)
-}
-
-func markProtectionSummaryJournalOrdersAbsent(summary *rpc.ProtectionCoverageSummary, orders []rpc.OrderView) {
-	if summary == nil || len(orders) == 0 {
-		return
-	}
-	for _, order := range orders {
-		underlying := strings.ToUpper(strings.TrimSpace(order.Symbol))
-		if underlying == "" {
-			underlying = "JOURNAL_ORDER"
-		}
-		coverageOrder := protectionCoverageOrder(order)
-		summary.ByUnderlying = append(summary.ByUnderlying, rpc.ProtectionCoverageRow{
-			Underlying: underlying, State: rpc.ProtectionCoverageStateUnknown,
-			Orders:       []rpc.ProtectionCoverageOrder{coverageOrder},
-			WarningCodes: []string{"journal_order_absent_from_broker_snapshot", "reconcile_required"},
-			Message:      "an open daemon-journaled order was absent from the complete broker API snapshot; terminal state is unknown",
-		})
-		summary.Counts.Unknown++
-	}
-	summary.Status = rpc.ProtectionCoverageStateUnknown
-	summary.WarningCodes = appendCoverageCode(summary.WarningCodes, "journal_order_absent_from_broker_snapshot")
-	sortProtectionCoverageRows(summary.ByUnderlying)
-}
-
-func markProtectionSummaryUnmatchedInventory(summary *rpc.ProtectionCoverageSummary) {
-	if summary == nil {
-		return
-	}
-	summary.ByUnderlying = append(summary.ByUnderlying, rpc.ProtectionCoverageRow{
-		Underlying: "UNMATCHED_API_ORDER", State: rpc.ProtectionCoverageStateUnknown,
-		WarningCodes: []string{"unmatched_api_orders_uncovered"},
-		Message:      "an all-client API open-order row is outside the daemon journal authority",
-	})
-	summary.Counts.Unknown++
-	summary.Status = rpc.ProtectionCoverageStateUnknown
-	summary.WarningCodes = appendCoverageCode(summary.WarningCodes, "unmatched_api_orders_uncovered")
-	sortProtectionCoverageRows(summary.ByUnderlying)
-}
-
-func markProtectionSummaryPersistenceUncertain(summary *rpc.ProtectionCoverageSummary) {
-	if summary == nil {
-		return
-	}
-	summary.ByUnderlying = append(summary.ByUnderlying, rpc.ProtectionCoverageRow{
-		Underlying: "ORDER_JOURNAL", State: rpc.ProtectionCoverageStateUnknown,
-		WarningCodes: []string{"order_lifecycle_persistence_incomplete"},
-		Message:      "a broker lifecycle callback was not durably recorded; authoritative reconciliation is required",
-	})
-	summary.Counts.Unknown++
-	summary.Status = rpc.ProtectionCoverageStateUnknown
-	summary.WarningCodes = appendCoverageCode(summary.WarningCodes, "order_lifecycle_persistence_incomplete")
-	sortProtectionCoverageRows(summary.ByUnderlying)
 }
 
 func protectionHeartbeatPositions(raw []*ibkrlib.RawPosition, scope stateio.BrokerScope, asOf time.Time) (*rpc.PositionsResult, bool) {
@@ -699,60 +646,9 @@ func protectionHeartbeatPositions(raw []*ibkrlib.RawPosition, scope stateio.Brok
 			ConID: position.Contract.ConID, Exchange: position.Contract.Exchange, Currency: position.Contract.Currency,
 			LocalSymbol: position.Contract.LocalSymbol, TradingClass: position.Contract.TradingClass, Quantity: position.Position,
 		}
-		if protectionCoveragePositionIsStockLike(view) {
+		if holdings.StockLike(view) {
 			result.Stocks = append(result.Stocks, view)
 		}
 	}
 	return result, true
-}
-
-// protectionHeartbeatIdentityAmbiguous rejects every relevant match that would
-// fall back to a symbol because either side lacks a contract ID. Distinct
-// positive ConIDs remain safe because the coverage matcher uses exact contract
-// identity first.
-func protectionHeartbeatIdentityAmbiguous(positions *rpc.PositionsResult, orders []rpc.OrderView) bool {
-	if positions == nil {
-		return true
-	}
-	bySymbol := make(map[string][]rpc.PositionView)
-	for _, position := range positions.Stocks {
-		if !protectionCoveragePositionIsStockLike(position) || position.Quantity == 0 {
-			continue
-		}
-		symbol := strings.ToUpper(strings.TrimSpace(position.Symbol))
-		if symbol == "" {
-			return true
-		}
-		bySymbol[symbol] = append(bySymbol[symbol], position)
-	}
-	for symbol, sameSymbol := range bySymbol {
-		seenConIDs := make(map[int]struct{}, len(sameSymbol))
-		for _, position := range sameSymbol {
-			if position.ConID > 0 {
-				if _, duplicate := seenConIDs[position.ConID]; duplicate {
-					return true
-				}
-				seenConIDs[position.ConID] = struct{}{}
-			} else if len(sameSymbol) > 1 {
-				return true
-			}
-		}
-		for _, order := range orders {
-			if !protectionCoverageOrderIsStopProtective(order) {
-				continue
-			}
-			if !strings.EqualFold(strings.TrimSpace(order.Symbol), symbol) {
-				continue
-			}
-			if order.ConID <= 0 {
-				return true
-			}
-			for _, position := range sameSymbol {
-				if position.ConID <= 0 {
-					return true
-				}
-			}
-		}
-	}
-	return false
 }

@@ -27,10 +27,6 @@ import (
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
-const (
-	proposalOrderSource = "trade_proposals"
-)
-
 type proposalEngine struct {
 	optionExitSource       optionExitEvidenceSource // in-process synthetic evidence seam
 	lastOptionExitEvidence optionexit.Evidence

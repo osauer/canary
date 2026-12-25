@@ -81,7 +81,7 @@ func seedCanarySellStop(t *testing.T, srv *Server, now time.Time, option bool, q
 	ev := orderbook.OrderJournalEvent{
 		At: now.Add(-time.Minute), Type: orderbook.OrderJournalEventBrokerAcknowledged,
 		OrderRef: "ord-prot", PreviewTokenID: "tok-prot", ReservedOrderID: 1002, ClientID: 31,
-		Account: "DU1234567", Endpoint: "127.0.0.1:4002", Mode: "paper", Source: proposalOrderSource, OpenClose: "C",
+		Account: "DU1234567", Endpoint: "127.0.0.1:4002", Mode: "paper", Source: orderbook.SourceProposals, OpenClose: "C",
 		Symbol: contract.Symbol, SecType: contract.SecType, ConID: contract.ConID, Exchange: contract.Exchange, Currency: contract.Currency,
 		Expiry: contract.Expiry, Strike: contract.Strike, Right: contract.Right, Multiplier: contract.Multiplier,
 		Action: rpc.OrderActionSell, OrderType: rpc.OrderTypeTRAIL, TIF: tif,

@@ -26,7 +26,7 @@ func proposalOrderPreviewParams(prop rpc.TradeProposal, qty, timeoutMs int) rpc.
 		strategy = rpc.OrderStrategyBrokerTrail
 	}
 	trail := orderbook.CloneTrailSpec(prop.Trail)
-	params := rpc.OrderPreviewParams{Action: prop.Action, Contract: prop.Contract, Quantity: qty, OrderType: orderType, Trail: trail, TriggerMethod: proposalTriggerMethod(prop), Strategy: strategy, TIF: proposalTIF(prop), OutsideRTH: prop.OutsideRTH, TimeoutMs: timeoutMs, Source: proposalOrderSource,
+	params := rpc.OrderPreviewParams{Action: prop.Action, Contract: prop.Contract, Quantity: qty, OrderType: orderType, Trail: trail, TriggerMethod: proposalTriggerMethod(prop), Strategy: strategy, TIF: proposalTIF(prop), OutsideRTH: prop.OutsideRTH, TimeoutMs: timeoutMs, Source: orderbook.SourceProposals,
 		Bond: cashSweepOrderTerms(prop), FX: currencyLevelingOrderTerms(prop)}
 	if prop.Bucket == rpc.TradeProposalBucketStrategyRebalance && prop.Core != nil {
 		// The entry's own row: the mandate gate places its units in the
@@ -208,7 +208,7 @@ func proposalPreviewSafetyBlockers(prop rpc.TradeProposal, preview *rpc.OrderPre
 			}
 		}
 	}
-	if strings.TrimSpace(preview.Draft.Source) != proposalOrderSource {
+	if strings.TrimSpace(preview.Draft.Source) != orderbook.SourceProposals {
 		add("source_drift", "proposal preview source does not match the protection proposal engine", "Refresh proposals and preview again.")
 	}
 	return blockers

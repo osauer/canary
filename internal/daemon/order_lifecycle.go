@@ -198,7 +198,7 @@ func (s *Server) appendOrderLifecycleEvent(ev ibkrlib.OrderLifecycleEvent) bool 
 	}
 	s.offerSetupMarkoutFill(journalEvent)
 	s.offerFillQuoteCapture(journalEvent)
-	if journalEvent.Source == proposalOrderSource && s.engines.proposalOutcomes != nil && journalEvent.Filled > 0 {
+	if journalEvent.Source == orderbook.SourceProposals && s.engines.proposalOutcomes != nil && journalEvent.Filled > 0 {
 		var submitted proposallog.Event
 		if s.engines.tradeProposals != nil && s.engines.tradeProposals.store != nil {
 			if ev, ok, err := s.engines.tradeProposals.store.FindSubmittedEvent(journalEvent.OrderRef, journalEvent.PreviewTokenID); err != nil {

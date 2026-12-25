@@ -348,7 +348,7 @@ func TestSameContractImmediateSaleGoesBeforeTrailingStop(t *testing.T) {
 	// While Canary's sale works, a stock trail waits for it rather than
 	// standing oversized beside it; a hand-placed limit keeps the old rule.
 	now := time.Date(2026, 7, 19, 15, 0, 0, 0, time.UTC)
-	for source, want := range map[string]bool{proposalOrderSource: true, "": false} {
+	for source, want := range map[string]bool{orderbook.SourceProposals: true, "": false} {
 		srv := newOrderReconcileTestServer(t, now)
 		if err := srv.orders.orderJournal.Append(orderbook.OrderJournalEvent{
 			At: now.Add(-time.Minute), Type: orderbook.OrderJournalEventBrokerAcknowledged, OrderRef: "synthetic-sale", ReservedOrderID: 82, ClientID: 15, PermID: 882,

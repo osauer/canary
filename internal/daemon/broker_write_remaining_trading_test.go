@@ -289,7 +289,7 @@ func seedProtectiveTrailJournalPlacedThrough(t *testing.T, srv *Server, now time
 		Account:         "DU1234567",
 		Endpoint:        endpoint,
 		Mode:            "paper",
-		Source:          proposalOrderSource,
+		Source:          orderbook.SourceProposals,
 		OpenClose:       "C",
 		Symbol:          "SYW",
 		SecType:         "STK",
@@ -320,7 +320,7 @@ func protectiveReduceDraft(quantity int) rpc.OrderDraft {
 		Strategy:  rpc.OrderStrategyBrokerTrail,
 		OrderRef:  "ord-prot",
 		OpenClose: "C",
-		Source:    proposalOrderSource,
+		Source:    orderbook.SourceProposals,
 		Trail:     &rpc.OrderTrailSpec{TrailingAmount: &amount, InitialStopPrice: 90},
 	}
 }
@@ -333,7 +333,7 @@ func protectiveViewForToken(quantity float64) rpc.OrderView {
 		Account:         "DU1234567",
 		Endpoint:        "127.0.0.1:4002",
 		Mode:            "paper",
-		Source:          proposalOrderSource,
+		Source:          orderbook.SourceProposals,
 		OpenClose:       "C",
 		Symbol:          "SYW",
 		SecType:         "STK",

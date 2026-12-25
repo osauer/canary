@@ -709,7 +709,7 @@ func orderViewIsCloseProtective(view rpc.OrderView) bool {
 	if view.EntryLink != nil {
 		return view.EntryState == "active" && view.OrderType == "STP"
 	}
-	if !strings.EqualFold(view.OpenClose, "C") && !strings.EqualFold(view.Source, proposalOrderSource) {
+	if !strings.EqualFold(view.OpenClose, "C") && !strings.EqualFold(view.Source, orderbook.SourceProposals) {
 		return false
 	}
 	switch strings.ToUpper(strings.TrimSpace(view.OrderType)) {

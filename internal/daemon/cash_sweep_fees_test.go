@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -24,7 +25,7 @@ func sweepFeePreview(free, principal, fee float64) (rpc.TradeProposal, *rpc.Orde
 			QuantityUnit: rpc.BondQuantityUnitFace1000, Free: free, ExchangeRate: 1, MaxOrderNotionalBase: principal,
 			SettlementDays: new(1), SettlementExchange: "SMART", SettlementValidThrough: "2027-12-31", Bill: &rpc.TradeProposalCashSweepBill{ConID: 7101, Instrument: policyfiles.SweepUSTBill}}}
 	preview := &rpc.OrderPreviewResult{Draft: rpc.OrderDraft{Contract: prop.Contract, Action: rpc.OrderActionBuy, Quantity: 1,
-		OrderType: rpc.OrderTypeLMT, TIF: rpc.OrderTIFDay, Source: proposalOrderSource, LimitPrice: principal / 10, Bond: cashSweepOrderTerms(prop)},
+		OrderType: rpc.OrderTypeLMT, TIF: rpc.OrderTIFDay, Source: orderbook.SourceProposals, LimitPrice: principal / 10, Bond: cashSweepOrderTerms(prop)},
 		Position: rpc.OrderPositionImpact{Effect: rpc.OrderPositionEffectOpen}, BaseCurrency: "USD", NotionalCurrency: "USD", Notional: principal, NotionalBase: principal,
 		AsOf: cashSweepTestNow(), WhatIf: rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true,
 			Margin: &rpc.OrderMarginImpact{Currency: "USD", InitialMarginBefore: new(0.0), InitialMarginAfter: new(principal),

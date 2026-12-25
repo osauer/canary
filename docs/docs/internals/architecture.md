@@ -95,7 +95,7 @@ say what belongs in a part and what stays in the daemon itself.
 | `fxrates` | Where a currency's rate comes from: the broker's ledger, the pair's quote where the ledger lacks one, and the last rate that was good. |
 | `gammastore` | Zero-gamma storage and settlement arithmetic. |
 | `gammazero` | The zero-gamma compute, its schedule and its served results. |
-| `holdings` | Held positions in base currency: the rows and their totals by underlying, asset class and sector. |
+| `holdings` | Held positions in base currency: the rows, their totals by underlying, asset class and sector, and how much of each stock a working stop protects. |
 | `ibkrpoll` | Budgeted reads of the connector's market data, and what the gateway's refusals and data-farm notices mean. |
 | `lendingmarket` | One stock's row of market context for the lending screens, and the exact contract it is about. |
 | `leveling` | The repayment plan for a borrowed currency: which currencies pay, how much each converts and what that saves. |

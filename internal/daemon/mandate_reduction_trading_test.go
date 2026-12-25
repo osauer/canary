@@ -50,7 +50,7 @@ func TestMandateReductionPreAuthorisedSubmitsAfterTheVeto(t *testing.T) {
 	for _, ev := range journalEventsForToken(t, rig.server, rec.PreviewTokenID) {
 		if ev.Type == orderbook.OrderJournalEventSendAttempted {
 			attempted = true
-			if ev.Origin != rpc.OrderOriginDaemonPreAuthorised || ev.Source != proposalOrderSource {
+			if ev.Origin != rpc.OrderOriginDaemonPreAuthorised || ev.Source != orderbook.SourceProposals {
 				t.Fatalf("journaled attempt origin %q source %q", ev.Origin, ev.Source)
 			}
 		}

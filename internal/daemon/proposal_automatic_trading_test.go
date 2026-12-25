@@ -130,7 +130,7 @@ func TestAutomaticPreAuthorisedBucketSubmitsExactlyOncePerKeyAndRevision(t *test
 	for _, ev := range journalEventsForToken(t, rig.server, rec.PreviewTokenID) {
 		if ev.Type == orderbook.OrderJournalEventSendAttempted {
 			attempted = true
-			if ev.Origin != rpc.OrderOriginDaemonPreAuthorised || ev.Source != proposalOrderSource || ev.OrderRef != rec.OrderRef {
+			if ev.Origin != rpc.OrderOriginDaemonPreAuthorised || ev.Source != orderbook.SourceProposals || ev.OrderRef != rec.OrderRef {
 				t.Fatalf("journaled attempt = origin %q source %q ref %q", ev.Origin, ev.Source, ev.OrderRef)
 			}
 		}
