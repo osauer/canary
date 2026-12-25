@@ -371,7 +371,7 @@ func (h *hedgeCommitmentRead) addJournalOnly() error {
 		}
 		remaining := 0.0
 		if view.Open {
-			remaining = orderViewRemainingQuantity(view)
+			remaining = orderbook.Remaining(view)
 		} else if view.Filled <= 0 && !strings.EqualFold(view.Status, "Filled") {
 			continue
 		}

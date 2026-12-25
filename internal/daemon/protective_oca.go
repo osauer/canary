@@ -116,7 +116,7 @@ func canaryWorkingSellStops(views []rpc.OrderView, snapshot *ibkrlib.OpenOrderSn
 			!journalOrderIdentity(*view).sameContract(draft.Contract) {
 			continue
 		}
-		stop := protectiveOCAStop{View: *view, Remaining: orderViewRemainingQuantity(*view)}
+		stop := protectiveOCAStop{View: *view, Remaining: orderbook.Remaining(*view)}
 		if snapshot != nil {
 			echoed := false
 			for _, row := range working {
@@ -238,7 +238,7 @@ func journalUnseenWorkingSales(snapshot ibkrlib.OpenOrderSnapshot, views []rpc.O
 		unseen = append(unseen, brokerWorkingOrder{Journal: view, Unseen: true, Order: ibkrlib.OrderLifecycleEvent{
 			Type: ibkrlib.OrderLifecycleEventOpenOrder, OrderID: view.ReservedOrderID, PermID: view.PermID, ClientID: view.ClientID, ClientIDPresent: true,
 			Symbol: view.Symbol, SecType: view.SecType, ConID: view.ConID, Currency: view.Currency, Action: view.Action, OrderType: view.OrderType,
-			TotalQuantity: view.Quantity, Filled: view.Filled, Remaining: orderViewRemainingQuantity(*view), Status: view.Status,
+			TotalQuantity: view.Quantity, Filled: view.Filled, Remaining: orderbook.Remaining(*view), Status: view.Status,
 			OcaGroup: view.OCAGroup, OcaType: view.OCAType,
 		}})
 	}

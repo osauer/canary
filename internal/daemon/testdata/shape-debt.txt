@@ -189,7 +189,7 @@ option_exit_units.go 374
 order_lifecycle.go 302
 order_place_trading.go 164
 order_preview.go 1143
-order_read_model.go 398
+order_read_model.go 310
 order_risk_authority.go 354
 order_staging_store.go 186
 order_uncovered_short.go 156
@@ -347,7 +347,7 @@ SymbolStateV3 in earnings/cache.go 1
 UpgradeRequiredError in corestore/types.go 1
 
 [total]
-lines that need nothing of Server 35036
+lines that need nothing of Server 34934
 methods of Server and functions that take it 1729
 
 [lock]

@@ -187,7 +187,7 @@ func (s *Server) pendingPutCover(draft rpc.OrderDraft) (sold, bought float64, er
 		if seen[i] || !view.Open || !orderViewMatchesBrokerScope(view, scope) {
 			continue
 		}
-		if err := add(view, orderViewRemainingQuantity(view), legsOf(&view)); err != nil {
+		if err := add(view, orderbook.Remaining(view), legsOf(&view)); err != nil {
 			return 0, 0, err
 		}
 	}

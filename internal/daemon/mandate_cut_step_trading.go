@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -76,7 +77,7 @@ func (e *proposalEngine) stepMandateCut(ctx context.Context, rec automaticSubmis
 	if err != nil {
 		return "", err
 	}
-	remaining := orderViewRemainingQuantity(view)
+	remaining := orderbook.Remaining(view)
 	if !view.ModifyEligible || !strings.EqualFold(view.OrderType, rpc.OrderTypeLMT) || !strings.EqualFold(view.Action, rpc.OrderActionSell) ||
 		remaining <= 0 || remaining != math.Trunc(remaining) {
 		return "", errors.New("the order is not a working sale limit that can be changed")
@@ -205,7 +206,7 @@ func (s *Server) automaticStepGrantCovers(origin string, view rpc.OrderView, dra
 		return refuse("does not name this order")
 	case !strings.EqualFold(view.OrderType, rpc.OrderTypeLMT) || !strings.EqualFold(view.Action, rpc.OrderActionSell) || !strings.EqualFold(draft.Action, rpc.OrderActionSell):
 		return refuse("steps a sale limit only")
-	case float64(draft.Quantity) != orderViewRemainingQuantity(view):
+	case float64(draft.Quantity) != orderbook.Remaining(view):
 		return refuse("may change the limit only, never the quantity")
 	case draft.LimitPrice != grant.Step.Limit || !positiveFinite(grant.Step.Floor) || draft.LimitPrice < grant.Step.Floor-1e-9:
 		return refuse("is outside the granted limit or below the worst price the order was placed under")

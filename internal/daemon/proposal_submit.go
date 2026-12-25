@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -616,7 +617,7 @@ func proposalDuplicateOrderIsOptionExit(v rpc.OrderView, p rpc.TradeProposal) bo
 	if !v.Open || !strings.EqualFold(v.Action, p.Action) || !orderViewMatchesProposalContract(v, p) {
 		return false
 	}
-	return orderViewRemainingQuantity(v) > 0
+	return orderbook.Remaining(v) > 0
 }
 
 func proposalDuplicateOrderIsProtective(v rpc.OrderView, p rpc.TradeProposal) bool {
@@ -632,7 +633,7 @@ func proposalDuplicateOrderIsProtective(v rpc.OrderView, p rpc.TradeProposal) bo
 	if !orderViewMatchesProposalContract(v, p) {
 		return false
 	}
-	return orderViewActionCanCloseQuantity(v, p.PositionQuantity, orderViewRemainingQuantity(v))
+	return orderbook.CanCloseHolding(v, p.PositionQuantity, orderbook.Remaining(v))
 }
 
 func orderViewMatchesProposalContract(v rpc.OrderView, p rpc.TradeProposal) bool {
@@ -646,27 +647,12 @@ func orderViewMatchesProposalContract(v rpc.OrderView, p rpc.TradeProposal) bool
 			return strings.EqualFold(v.LocalSymbol, p.Contract.LocalSymbol)
 		}
 		return strings.EqualFold(v.Symbol, p.Symbol) &&
-			equivalentStockSecType(v.SecType, p.SecType) &&
+			orderbook.EquivalentStockType(v.SecType, p.SecType) &&
 			strings.EqualFold(v.Expiry, p.Contract.Expiry) &&
 			strings.EqualFold(v.Right, p.Contract.Right) &&
 			math.Abs(v.Strike-p.Contract.Strike) < 1e-9
 	}
-	return strings.EqualFold(v.Symbol, p.Symbol) && equivalentStockSecType(v.SecType, p.SecType)
-}
-
-func equivalentStockSecType(a, b string) bool {
-	norm := func(s string) string {
-		s = strings.ToUpper(strings.TrimSpace(s))
-		// Position rows carry the wire label "STOCK"; order views carry
-		// "STK". Both must normalize together or conid-less orders (manual
-		// CLI previews, especially non-US) match no position and get falsely
-		// classified as uncovered (seen live in a paper rehearsal).
-		if s == "ETF" || s == "STOCK" {
-			return "STK"
-		}
-		return s
-	}
-	return norm(a) == norm(b)
+	return strings.EqualFold(v.Symbol, p.Symbol) && orderbook.EquivalentStockType(v.SecType, p.SecType)
 }
 
 // previewNotSubmitEligibleBlockers keeps the stable blocker code but carries

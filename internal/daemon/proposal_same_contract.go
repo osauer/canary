@@ -525,7 +525,7 @@ func (e *proposalEngine) reductionOrderBlockers(ctx context.Context, p rpc.Trade
 		return []rpc.TradingBlocker{{
 			Code: reductionOrderExistingCode,
 			Message: fmt.Sprintf("Canary sent an order to %s %s of this contract that the broker has not confirmed yet; this row waits until it fills or is cancelled, then recomputes from the new position",
-				strings.ToLower(p.Action), strconv.FormatFloat(orderViewRemainingQuantity(staged), 'f', -1, 64)),
+				strings.ToLower(p.Action), strconv.FormatFloat(orderbook.Remaining(staged), 'f', -1, 64)),
 			Action: "Wait for the broker's answer on that order; this row then recomputes.",
 		}}
 	}
@@ -552,7 +552,7 @@ func (e *proposalEngine) sameContractUnacknowledgedOrder(p rpc.TradeProposal, sc
 		if !v.Open || v.SendState != orderbook.OrderSendStateSendAttempted && v.SendState != orderbook.OrderSendStateUncertainSend {
 			continue
 		}
-		if !strings.EqualFold(v.Action, p.Action) || orderViewRemainingQuantity(v) <= 0 || !orderViewMatchesBrokerScope(v, scope) {
+		if !strings.EqualFold(v.Action, p.Action) || orderbook.Remaining(v) <= 0 || !orderViewMatchesBrokerScope(v, scope) {
 			continue
 		}
 		if orderViewMatchesProposalContract(v, p) {
@@ -653,7 +653,7 @@ func (e *proposalEngine) liveIntentBlockers(p rpc.TradeProposal) []rpc.TradingBl
 // sale fills or is cancelled, instead of standing oversized beside it.
 func proposalDuplicateOrderIsCanaryReduction(v rpc.OrderView, p rpc.TradeProposal) bool {
 	return v.Open && strings.EqualFold(v.Action, p.Action) && strings.EqualFold(v.Source, proposalOrderSource) &&
-		!protectionCoverageOrderIsStopLike(v) && orderViewMatchesProposalContract(v, p) && orderViewRemainingQuantity(v) > 0
+		!protectionCoverageOrderIsStopLike(v) && orderViewMatchesProposalContract(v, p) && orderbook.Remaining(v) > 0
 }
 
 func proposalBlockWith(p *rpc.TradeProposal, blockers []rpc.TradingBlocker) {

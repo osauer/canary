@@ -499,7 +499,7 @@ func (s *Server) protectiveStopGuardGrantCovers(origin, kind string, view rpc.Or
 		return fmt.Errorf("%w: full-position resize mandate is no longer current", ErrTradingDisabled)
 	}
 	if grant == nil || grant.Kind != kind || grant.OrderRef != view.OrderRef || grant.ReservedOrderID != view.ReservedOrderID ||
-		(kind == protectiveStopGuardShrink && (grant.Quantity != quantity || float64(quantity) >= orderViewRemainingQuantity(view))) {
+		(kind == protectiveStopGuardShrink && (grant.Quantity != quantity || float64(quantity) >= orderbook.Remaining(view))) {
 		return fmt.Errorf("%w: the protective stop guard holds no grant for this order change", ErrTradingDisabled)
 	}
 	return nil

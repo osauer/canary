@@ -222,7 +222,7 @@ func validateModifyDraft(view rpc.OrderView, draft rpc.OrderDraft) error {
 		return errBadRequest("order modify cannot change outside_rth")
 	}
 	if draftType == "STP" {
-		if view.EntryState != "active" || view.EntryLink == nil || !orderbook.StockEntryLinksEqual(view.EntryLink, draft.EntryLink) || !positiveFinite(draft.FixedStopPrice) || draft.FixedStopPrice != view.FixedStopPrice || draft.LimitPrice != 0 || draft.Trail != nil || view.Action != "SELL" || view.TIF != "GTC" || view.OutsideRTH || view.TriggerMethod != 2 || float64(draft.Quantity) >= orderViewRemainingQuantity(view) {
+		if view.EntryState != "active" || view.EntryLink == nil || !orderbook.StockEntryLinksEqual(view.EntryLink, draft.EntryLink) || !positiveFinite(draft.FixedStopPrice) || draft.FixedStopPrice != view.FixedStopPrice || draft.LimitPrice != 0 || draft.Trail != nil || view.Action != "SELL" || view.TIF != "GTC" || view.OutsideRTH || view.TriggerMethod != 2 || float64(draft.Quantity) >= orderbook.Remaining(view) {
 			return errBadRequest("attached stop replacement may only reduce quantity with its fixed price and parent unchanged")
 		}
 	} else if isTrailOrderType(draftType) {
@@ -297,8 +297,8 @@ func validateProtectiveModifyQuantity(view rpc.OrderView, draft rpc.OrderDraft, 
 	if !orderViewIsCloseProtective(view) {
 		return nil
 	}
-	remaining := orderViewRemainingQuantity(view)
-	if orderViewActionCanCloseQuantity(view, current, remaining) {
+	remaining := orderbook.Remaining(view)
+	if orderbook.CanCloseHolding(view, current, remaining) {
 		return nil
 	}
 	coverage := protectiveCloseCoverage(view, current)

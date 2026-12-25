@@ -176,7 +176,7 @@ func (s *Server) awaitProtectiveOCAStep(ctx context.Context, step protectiveStop
 					// Cancelled, or gone some other way: nothing competes.
 					return nil
 				case step.Kind == protectiveStopGuardShrink && view.SendState == orderbook.OrderSendStateBrokerAcknowledged &&
-					orderViewRemainingQuantity(view) <= float64(step.Target)+1e-9:
+					orderbook.Remaining(view) <= float64(step.Target)+1e-9:
 					return nil
 				}
 				break

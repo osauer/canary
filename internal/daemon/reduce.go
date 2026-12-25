@@ -477,7 +477,7 @@ func (s *Server) reduceCommittedSales(contract rpc.ContractParams, action string
 			continue
 		}
 		order := journalOrderIdentity(*v)
-		order.Remaining = orderViewRemainingQuantity(*v)
+		order.Remaining = orderbook.Remaining(*v)
 		order.Legs = inventory.legsOf(v)
 		quantity := order.competesWith(contract, action)
 		if math.IsNaN(quantity) || math.IsInf(quantity, 0) {

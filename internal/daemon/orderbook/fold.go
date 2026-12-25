@@ -507,7 +507,7 @@ func mergeOrderJournalEventIntoView(view *rpc.OrderView, ev OrderJournalEvent) {
 	// A combination's contract is the BAG it was sent as: once the row is
 	// one, no later callback renames it. Older journals hold acknowledgements
 	// and statuses stamped with a leg's contract.
-	if !OrderViewIsCombination(*view) {
+	if !orderViewIsCombination(*view) {
 		mergeOrderJournalContractIntoView(view, ev)
 	}
 	mergeOrderJournalTermsIntoView(view, ev)

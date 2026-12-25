@@ -7,7 +7,6 @@ import (
 	"context"
 	"fmt"
 	"maps"
-	"math"
 	"slices"
 	"strings"
 	"time"
@@ -510,7 +509,7 @@ func (s *Server) reconcileOrderViewsFromCachedPositionsBound(ctx context.Context
 }
 
 // orderIntegrityPositionsFromCache projects only the identity fields read by
-// positionViewMatchesOrderView plus quantity. Any non-zero row from another
+// orderbook.HoldingMatches plus quantity. Any non-zero row from another
 // account makes the atomic cache unusable for a scoped negative.
 func orderIntegrityPositionsFromCache(raw []*ibkrlib.RawPosition, scope stateio.BrokerScope, asOf time.Time) (*rpc.PositionsResult, bool) {
 	result := &rpc.PositionsResult{AsOf: asOf.UTC(), Stocks: []rpc.PositionView{}, Options: []rpc.PositionView{}}
@@ -639,10 +638,10 @@ func reconcileFlatPositionProtectiveOrders(views []rpc.OrderView, pos *rpc.Posit
 		if !view.Open || !orderViewIsCloseProtective(*view) {
 			continue
 		}
-		current := positionQuantityForOrderView(pos, *view)
-		remaining := orderViewRemainingQuantity(*view)
+		current := orderbook.HeldQuantity(pos, *view)
+		remaining := orderbook.Remaining(*view)
 		var message string
-		if units, known := comboCloseUnitsHeld(pos, *view); known {
+		if units, known := orderbook.CombinationUnitsHeld(pos, *view); known {
 			// A combination has no position line of its own: it closes
 			// what its legs hold. Read as a line it always held nothing, so
 			// every resting combination close was flagged as a short entry.
@@ -657,7 +656,7 @@ func reconcileFlatPositionProtectiveOrders(views []rpc.OrderView, pos *rpc.Posit
 			}
 			message = fmt.Sprintf("the held legs support %.4g units of this combination close, which has %.4g remaining; broker reconciliation required", units, remaining)
 		} else {
-			if orderViewActionCanCloseQuantity(*view, current, remaining) {
+			if orderbook.CanCloseHolding(*view, current, remaining) {
 				continue
 			}
 			message = fmt.Sprintf("current position %.4g no longer supports close-only protective order remaining %.4g; broker reconciliation required", current, remaining)
@@ -718,103 +717,4 @@ func orderViewIsCloseProtective(view rpc.OrderView) bool {
 	default:
 		return false
 	}
-}
-
-func orderViewRemainingQuantity(view rpc.OrderView) float64 {
-	if view.Remaining > 0 {
-		return view.Remaining
-	}
-	if view.Quantity > 0 && view.Filled < view.Quantity {
-		return view.Quantity - view.Filled
-	}
-	return view.Quantity
-}
-
-func orderViewActionCanCloseQuantity(view rpc.OrderView, current, remaining float64) bool {
-	if remaining <= 0 {
-		return false
-	}
-	switch strings.ToUpper(strings.TrimSpace(view.Action)) {
-	case rpc.OrderActionSell:
-		return current > 0 && current+1e-9 >= remaining
-	case rpc.OrderActionBuy:
-		return current < 0 && math.Abs(current)+1e-9 >= remaining
-	default:
-		return false
-	}
-}
-
-// comboCloseUnitsHeld is how many units of a combination close the held
-// legs support: for each leg, the position on its side of the close (long
-// for a leg the order sells, short for one it buys back) over its ratio,
-// and the smallest of those. known is false for an order that is no
-// combination, or whose legs are not all named by contract ID: such a row
-// is judged as before.
-func comboCloseUnitsHeld(pos *rpc.PositionsResult, view rpc.OrderView) (units float64, known bool) {
-	if pos == nil || !orderbook.OrderViewIsCombination(view) || view.Combination == nil || len(view.Combination.Legs) == 0 {
-		return 0, false
-	}
-	units = math.Inf(1)
-	for _, leg := range view.Combination.Legs {
-		ratio := float64(orderbook.AbsOrderRatio(leg.Ratio))
-		if leg.ConID <= 0 || ratio <= 0 {
-			return 0, false
-		}
-		held := 0.0
-		for _, rows := range [][]rpc.PositionView{pos.Options, pos.Stocks} {
-			for _, row := range rows {
-				if row.ConID == leg.ConID {
-					held += row.Quantity
-				}
-			}
-		}
-		switch strings.ToUpper(strings.TrimSpace(leg.Action)) {
-		case rpc.OrderActionSell:
-		case rpc.OrderActionBuy:
-			held = -held
-		default:
-			return 0, false
-		}
-		units = math.Min(units, math.Floor(math.Max(held, 0)/ratio+1e-9))
-	}
-	return units, true
-}
-
-func positionQuantityForOrderView(pos *rpc.PositionsResult, view rpc.OrderView) float64 {
-	if pos == nil {
-		return 0
-	}
-	if strings.EqualFold(view.SecType, "OPT") || strings.EqualFold(view.SecType, "OPTION") {
-		for _, row := range pos.Options {
-			if positionViewMatchesOrderView(row, view) {
-				return row.Quantity
-			}
-		}
-		return 0
-	}
-	var qty float64
-	for _, row := range pos.Stocks {
-		if positionViewMatchesOrderView(row, view) {
-			qty += row.Quantity
-		}
-	}
-	return qty
-}
-
-func positionViewMatchesOrderView(row rpc.PositionView, view rpc.OrderView) bool {
-	if view.ConID != 0 && row.ConID != 0 {
-		return view.ConID == row.ConID
-	}
-	if !strings.EqualFold(row.Symbol, view.Symbol) {
-		return false
-	}
-	if strings.EqualFold(view.SecType, "OPT") || strings.EqualFold(view.SecType, "OPTION") {
-		if !strings.EqualFold(row.SecType, "OPT") && !strings.EqualFold(row.SecType, "OPTION") {
-			return false
-		}
-		return strings.EqualFold(row.Expiry, view.Expiry) &&
-			strings.EqualFold(row.Right, view.Right) &&
-			math.Abs(row.Strike-view.Strike) < 1e-9
-	}
-	return equivalentStockSecType(row.SecType, view.SecType)
 }
