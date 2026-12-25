@@ -24,7 +24,6 @@ bondfacts -> policyfiles 1
 bondfacts -> stateio 1
 bondline -> pkg/ibkr 1
 bondline -> policyfiles 1
-bondsource -> bondline 1
 bondsource -> corestore 1
 bondsource -> pkg/ibkr 1
 bondsource -> stateio 1

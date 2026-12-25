@@ -23,9 +23,9 @@ const (
 	// A lookup the gateway answered with "no such line" is retried after
 	// this, so an identifier IBKR does not list is not asked every cycle; any
 	// other failure (no gateway, a timeout, a session change) is retried
-	// after DetailsTransientRetry.
+	// after detailsTransientRetry.
 	bondDetailsRetry      = 10 * time.Minute
-	DetailsTransientRetry = 30 * time.Second
+	detailsTransientRetry = 30 * time.Second
 	DetailsWait           = 5 * time.Second
 	// A quote is reused for a minute: the proposal cadence is 30 seconds and
 	// a bill's price does not need a line per cycle.
@@ -165,7 +165,7 @@ func bondLinesTTL(err error) time.Duration {
 	case errors.Is(err, ibkrlib.ErrContractNoDefinition), errors.Is(err, ibkrlib.ErrBondContractNotFound):
 		return bondDetailsRetry
 	}
-	return DetailsTransientRetry
+	return detailsTransientRetry
 }
 
 // QuoteFor reads one quote for a line, reusing a recent one.
