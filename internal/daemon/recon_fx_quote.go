@@ -6,6 +6,7 @@ package daemon
 import (
 	"context"
 	"fmt"
+	"math"
 	"sync"
 	"time"
 
@@ -45,7 +46,7 @@ type reconFXQuote struct {
 // rate) or that is too far from the sample in either direction: the read that
 // takes the quote finishes just after the sample's own clock.
 func (q reconFXQuote) validAt(asOf time.Time) bool {
-	if !positiveFinite(q.Rate) || q.Rate == 1 || q.At.IsZero() || q.Source == "" {
+	if !(q.Rate > 0) || math.IsInf(q.Rate, 0) || q.Rate == 1 || q.At.IsZero() || q.Source == "" {
 		return false
 	}
 	return q.At.Sub(asOf).Abs() <= reconFXQuoteMaxAge

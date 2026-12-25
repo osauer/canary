@@ -4,6 +4,7 @@
 package daemon
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"strings"
@@ -169,7 +170,7 @@ func autoExtendHoldFor(policyStatus string, pol *risk.Constitution, rep *rpc.Rec
 	case rep.Status == rpc.ReconStatusDegraded:
 		return failed(rpc.ReconEvaluationReasonEvaluationFailed, "a retained statement could not be read, so the report is degraded and extends nothing; canary recon show names the input health")
 	case rep.Status != rpc.ReconStatusActive:
-		return failed(rpc.ReconEvaluationReasonEvaluationFailed, nonEmptyString(rep.Message, "the report is "+rep.Status))
+		return failed(rpc.ReconEvaluationReasonEvaluationFailed, cmp.Or(rep.Message, "the report is "+rep.Status))
 	case !statementsHealthOK(rep.InputHealth):
 		return failed(rpc.ReconEvaluationReasonEvaluationFailed, "the retained statements are not healthy; canary recon show names the input health")
 	case rep.Unresolved != 0:

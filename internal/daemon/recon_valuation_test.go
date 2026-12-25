@@ -102,7 +102,7 @@ func TestReconMissingOrChangedBasisCannotPass(t *testing.T) {
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
-			row, st, v := reconValuationFixture()
+			row, st, v := valuationSample()
 			mutate(&st, &v)
 			got := compareReconValuation(row, st, v)
 			if got.DivergencePct != nil || got.Comparability == "comparable" || got.Evidence == nil {
@@ -219,7 +219,7 @@ func TestReconReportIdentityPinsValuationEvidence(t *testing.T) {
 }
 
 func TestReconCapturesBrokerBasisWithoutInventingMissingRates(t *testing.T) {
-	_, _, sample := reconValuationFixture()
+	_, _, sample := valuationSample()
 	raw := &broker.AccountSummary{BaseCurrency: "EUR", BaseCurrencyProvenance: broker.BaseCurrencyExplicitTag, NetLiquidation: new(sample.EquityBase), CurrencyLedger: map[string]broker.CurrencyLedger{
 		"EUR": {NetLiquidationByCurrency: 50000, NetLiquidationObserved: true},
 		"USD": {NetLiquidationByCurrency: 50000, NetLiquidationObserved: true, StockMarketValue: 10000, StockMarketValueText: "10000", ExchangeRate: .96, ExchangeRateObserved: true},
@@ -249,7 +249,7 @@ func TestReconCapturesBrokerBasisWithoutInventingMissingRates(t *testing.T) {
 }
 
 func TestReconBacktestSeparatesRawFromComparableDifference(t *testing.T) {
-	row, st, sample := reconValuationFixture()
+	row, st, sample := valuationSample()
 	merged := mergeRetainedStatements([]flexstmt.Statement{st})
 	ctx := riskcapital.CapitalReplayContext{DailyEquity: map[string]float64{"2026-09-23": sample.EquityBase}, DailyValuation: map[string]rpc.ReconRuntimeValuation{"2026-09-23": sample}}
 	got := buildCapitalReplay(merged, ctx, 10, 20, 100000, time.Time{})
@@ -280,7 +280,7 @@ func TestReconLatestStatementCannotBorrowOlderComparableEvidence(t *testing.T) {
 }
 
 func TestReconCaptureRespectsPublishedWholeUnitPrecision(t *testing.T) {
-	_, _, sample := reconValuationFixture()
+	_, _, sample := valuationSample()
 	raw := &broker.AccountSummary{BaseCurrency: "EUR", BaseCurrencyProvenance: broker.BaseCurrencyExplicitTag, NetLiquidation: new(sample.EquityBase), Raw: map[string]string{"$LEDGER:StockMarketValue_USD": "10000"}, CurrencyLedger: map[string]broker.CurrencyLedger{
 		"EUR": {NetLiquidationByCurrency: 50000, NetLiquidationObserved: true},
 		"USD": {NetLiquidationByCurrency: 50000, NetLiquidationObserved: true, StockMarketValue: 10000, StockMarketValueText: "10000", ExchangeRate: .96, ExchangeRateObserved: true},
@@ -344,7 +344,7 @@ func TestReconClosingBasisComesFromTheSingleDayStatement(t *testing.T) {
 // rounds to zero at the cent, the broker's monetary precision, is no
 // balance; anything at a cent or more still needs a runtime slice.
 func TestReconSubCentClosingDustNeedsNoRuntimeSlice(t *testing.T) {
-	row, st, sample := reconValuationFixture()
+	row, st, sample := valuationSample()
 	st.FX.Book["CHF"], st.FX.Rates["CHF"] = 0.000004, 1.07
 	st.FX.Book["HKD"], st.FX.Rates["HKD"] = 0.0009, 0.11
 	if got := compareReconValuation(row, st, sample); got.Comparability != "comparable" {
@@ -395,7 +395,7 @@ func TestReconValuationNamesTheFirstInputItCannotCompare(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			row, st, sample := reconValuationFixture()
+			row, st, sample := valuationSample()
 			st.Positions[0].MarkPrice = new(101.0)
 			tc.edit(&st, &sample)
 			got := compareReconValuation(row, st, sample)

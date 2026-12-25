@@ -29,7 +29,7 @@ func captureReconValuation(raw *broker.AccountSummary, positions []*ibkrlib.RawP
 	if raw == nil || raw.NetLiquidation == nil || !reconFinite(*raw.NetLiquidation) {
 		return nil
 	}
-	v := &rpc.ReconRuntimeValuation{AsOf: asOf, BaseCurrency: normCcy(raw.BaseCurrency), EquityBase: *raw.NetLiquidation, Currencies: map[string]rpc.ReconNativeValuation{}}
+	v := &rpc.ReconRuntimeValuation{AsOf: asOf, BaseCurrency: strings.ToUpper(strings.TrimSpace(raw.BaseCurrency)), EquityBase: *raw.NetLiquidation, Currencies: map[string]rpc.ReconNativeValuation{}}
 	fail := func(reason string) *rpc.ReconRuntimeValuation { v.Reason = reason; return v }
 	if !raw.BaseCurrencyProvenance.Proven() || asOf.IsZero() || !reconFinite(v.EquityBase) {
 		return fail("runtime_basis_missing")

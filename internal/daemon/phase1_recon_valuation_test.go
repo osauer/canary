@@ -128,8 +128,8 @@ func TestOperationalReconForeignUnitFXUsesLiveQuoteOfTheSample(t *testing.T) {
 	}
 
 	for name, quote := range map[string]reconFXQuote{
-		"older than the window": {Rate: .96, At: sample.AsOf.Add(-reconFXQuoteMaxAge - time.Second), Source: orderFXSourceExactSessionQuote},
-		"later than the window": {Rate: .96, At: sample.AsOf.Add(reconFXQuoteMaxAge + time.Second), Source: orderFXSourceExactSessionQuote},
+		"older than the window": {Rate: .96, At: sample.AsOf.Add(-5*time.Minute - time.Second), Source: orderFXSourceExactSessionQuote},
+		"later than the window": {Rate: .96, At: sample.AsOf.Add(5*time.Minute + time.Second), Source: orderFXSourceExactSessionQuote},
 		"a unit quote":          {Rate: 1, At: quoteAt, Source: orderFXSourceExactSessionQuote},
 		"no observation time":   {Rate: .96, Source: orderFXSourceExactSessionQuote},
 		"no source":             {Rate: .96, At: quoteAt},
