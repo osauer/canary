@@ -444,7 +444,7 @@ func executionCoverageFrom(events []ibkrlib.OrderLifecycleEvent, account string,
 			}
 			continue
 		}
-		at, ok := parseIBKRExecTime(ev.ExecTime)
+		at, ok := orderbook.ParseExecTime(ev.ExecTime)
 		if !ok || at.After(requestedAt) {
 			return time.Time{}, false
 		}
@@ -720,7 +720,7 @@ func fillQuoteSide(executionSide, action string) string {
 // fillQuoteExecTime prefers the broker's execution time when it parses and
 // does not sit implausibly after the local receipt; otherwise the receipt.
 func fillQuoteExecTime(raw string, receipt time.Time) (time.Time, string) {
-	if at, ok := parseIBKRExecTime(raw); ok && (receipt.IsZero() || !at.After(receipt.Add(fillQuoteExecTimeSkew))) {
+	if at, ok := orderbook.ParseExecTime(raw); ok && (receipt.IsZero() || !at.After(receipt.Add(fillQuoteExecTimeSkew))) {
 		return at.UTC(), "broker_exec_time"
 	}
 	return receipt.UTC(), "receipt"

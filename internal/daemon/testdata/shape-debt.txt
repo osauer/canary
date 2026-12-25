@@ -105,6 +105,9 @@ riskcapital -> stateio 1
 ruledata -> bookdelta 1
 ruledata -> earnings 1
 ruledata -> pkg/ibkr 1
+setupmarkouts -> corestore 1
+setupmarkouts -> orderbook 1
+setupmarkouts -> quotes 1
 stateio -> corestore 1
 strategymonth -> mandatebook 1
 strategymonth -> pkg/ibkr 1
@@ -202,8 +205,6 @@ risk_policy_manager.go 185
 rulebook_policy_manager.go 155
 rulebook_regime_stage.go 209
 setup_coverage.go 293
-setup_markouts.go 247
-setup_markouts_store.go 230
 setup_profiles.go 231
 stock_add.go 339
 strategy_add.go 312
@@ -330,7 +331,7 @@ subs.go 1
 [surface]
 
 [total]
-lines that need nothing of Server 46184
+lines that need nothing of Server 45675
 methods of Server and functions that take it 1420
 
 [lock]
@@ -621,8 +622,8 @@ rulesRuntime.rulesEvaluationMu -> regimeRuntime.regimeConsumerWakeMu 1
 rulesRuntime.rulesEvaluationMu -> rulesRuntime.rulesMu 1
 rulesRuntime.rulesEvaluationMu -> rulesRuntime.rulesRegimeStageMu 1
 setupCoverageRecorder.io -> setupCoverageRecorder.mu 1
-setupMarkoutStore.mu -> corestore.Store.healthMu 1
-setupMarkoutStore.mu -> corestore.Store.writeMu 1
+setupmarkouts.Store.mu -> corestore.Store.healthMu 1
+setupmarkouts.Store.mu -> corestore.Store.writeMu 1
 storageRuntime.holdingLocksMu -> Server.mu 1
 storageRuntime.holdingLocksMu -> accountSnapshotAuthority.mu 1
 storageRuntime.holdingLocksMu -> bondYieldRecords.mu 1
