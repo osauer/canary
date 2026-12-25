@@ -44,7 +44,7 @@ const (
 	NasdaqParserContract                   = 5
 	FreshWindow                            = 24 * time.Hour
 	earningsTTL                            = 45 * 24 * time.Hour
-	FetchTimeout                           = 8 * time.Second
+	fetchTimeout                           = 8 * time.Second
 	// A source that refuses every request is asked half as often after each
 	// refusal, up to a cap; its first answer returns to the daily cadence.
 	// Without it, when Nasdaq's edge refused every request, the daemon asked
@@ -59,7 +59,7 @@ const (
 	// Format, entitlement, protocol, and other non-retryable provider failures
 	// remain due failures, but one failed read is enough for the daily source
 	// cadence. Their typed outcome and next attempt survive daemon restart.
-	NonRetryableFailureRetry = 24 * time.Hour
+	nonRetryableFailureRetry = 24 * time.Hour
 	// A subscription added after a not-entitled answer must not wait for the
 	// daily retry, so the account is asked again hourly: one metadata read,
 	// however many names are followed.
@@ -96,9 +96,9 @@ const (
 )
 
 const (
-	IdentityNotApplicable = "not_applicable"
-	IdentityIssuer        = "issuer"
-	IdentityUnknown       = "unknown"
+	identityNotApplicable = "not_applicable"
+	identityIssuer        = "issuer"
+	identityUnknown       = "unknown"
 )
 
 // Entry is one provider's next earnings date.
@@ -354,7 +354,7 @@ func NewCacheMemory(logf, debugf func(string, ...any)) *Cache {
 		symbols:                 map[string]SymbolState{},
 		events:                  map[string][]Event{},
 		inflight:                map[string]bool{},
-		client:                  &http.Client{Timeout: FetchTimeout},
+		client:                  &http.Client{Timeout: fetchTimeout},
 		logf:                    logf,
 		debugf:                  debugf,
 		clock:                   time.Now,
@@ -369,8 +369,8 @@ type SecondaryAccess string
 
 const (
 	SecondaryUnknown     SecondaryAccess = ""
-	SecondaryEntitled    SecondaryAccess = "entitled"
-	SecondaryNotEntitled SecondaryAccess = "not_entitled"
+	secondaryEntitled    SecondaryAccess = "entitled"
+	secondaryNotEntitled SecondaryAccess = "not_entitled"
 )
 
 // SecondaryProbe asks whether the account may read the secondary feed. The
@@ -414,11 +414,11 @@ func earningsSecondaryAccessCurrent(access SecondaryAccess, checkedAt, now time.
 	if checkedAt.IsZero() || now.Before(checkedAt) {
 		return false
 	}
-	ttl := NonRetryableFailureRetry
+	ttl := nonRetryableFailureRetry
 	switch access {
 	case SecondaryUnknown:
 		ttl = contractResolutionRetry
-	case SecondaryNotEntitled:
+	case secondaryNotEntitled:
 		ttl = secondaryEntitlementRecheck
 	}
 	return now.Sub(checkedAt) < ttl
@@ -430,9 +430,9 @@ func earningsSecondaryAccessCurrent(access SecondaryAccess, checkedAt, now time.
 func (c *Cache) noteSecondaryAnswerLocked(attempt ProviderAttempt) {
 	switch {
 	case ProviderUnentitled(attempt.Status, attempt.LastFailure):
-		c.secondaryAccess, c.secondaryCheckedAt = SecondaryNotEntitled, attempt.CompletedAt
+		c.secondaryAccess, c.secondaryCheckedAt = secondaryNotEntitled, attempt.CompletedAt
 	case attempt.LastFailure == nil:
-		c.secondaryAccess, c.secondaryCheckedAt = SecondaryEntitled, attempt.CompletedAt
+		c.secondaryAccess, c.secondaryCheckedAt = secondaryEntitled, attempt.CompletedAt
 	}
 }
 
@@ -578,7 +578,7 @@ func applyEarningsEvents(view *ResolutionView, events []Event, now time.Time) {
 	if view.Status != rpc.EarningsStatusNoDatePublished {
 		return
 	}
-	today := CalendarDate(now)
+	today := calendarDate(now)
 	var reported, withdrawn *Event
 	for i := range events {
 		ev := &events[i]
@@ -611,7 +611,7 @@ func applyEarningsEvents(view *ResolutionView, events []Event, now time.Time) {
 // withdrawn: the vendor rolling over on the day is the print happening, not
 // the print being cancelled.
 func earningsEventRecords(sym string, completed []earningsCompletedProvider, events []Event, now time.Time) []corestore.EarningsEventRecord {
-	today := CalendarDate(now)
+	today := calendarDate(now)
 	var records []corestore.EarningsEventRecord
 	for _, item := range completed {
 		attempt := item.attempt

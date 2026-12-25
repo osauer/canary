@@ -25,7 +25,6 @@ import (
 	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
-	"github.com/osauer/canary/v5/internal/daemon/earnings"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/discover"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -41,80 +40,6 @@ func shortTempDir(t *testing.T) string {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(d) })
 	return d
-}
-
-type wshContractClient struct {
-	payload string
-	err     error
-	detail  *ibkrlib.ContractDetailsLite
-}
-
-func (c wshContractClient) FetchWSHEarnings(context.Context, string) (string, error) {
-	return c.payload, c.err
-}
-
-func (c wshContractClient) ResolveWSHStockIdentity(context.Context, string, int) (*ibkrlib.ContractDetailsLite, error) {
-	return c.detail, c.err
-}
-
-func TestWSHProviderAndIdentityContracts(t *testing.T) {
-	now := time.Date(2026, 8, 9, 12, 0, 0, 0, time.UTC)
-	for _, payload := range []string{
-		`[{"event_type":"wshe_ed","data":{"earnings_date":"20260810","time_of_day":"AFTER MARKET"}}]`,
-		`{"events":[{"event_code":"wsh_ed","date":"2026-08-10","time":"AMC"}]}`,
-	} {
-		got, err := parseWSHEarningsPayload([]byte(payload), now)
-		if err != nil || got.Status != rpc.EarningsStatusDate || got.Entry.Date != "2026-08-10" || got.Entry.TimeOfDay != "amc" {
-			t.Fatalf("valid WSH payload result = %+v, err=%v", got, err)
-		}
-	}
-	for _, payload := range []string{
-		`[] {}`,
-		`{"data":[]}`,
-		`[{"earnings_date":"20260810","date":"2026-08-11"}]`,
-	} {
-		got, err := parseWSHEarningsPayload([]byte(payload), now)
-		if !errors.Is(err, errWSHEarningsPayloadInvalid) || got.Status != rpc.EarningsStatusFormatChange || got.Failure == nil || got.Failure.Retryable {
-			t.Fatalf("invalid WSH payload result = %+v, err=%v", got, err)
-		}
-	}
-
-	for _, tc := range []struct {
-		err       error
-		status    string
-		code      string
-		stage     string
-		retryable bool
-	}{
-		{&ibkrlib.WSHError{Kind: ibkrlib.WSHErrorEntitlementRequired, Operation: "event_data"}, rpc.EarningsStatusTransportFailure, rpc.SourceFailureNotEntitled, rpc.SourceFailureStageWSHEvent, false},
-		{&ibkrlib.WSHError{Kind: ibkrlib.WSHErrorMalformedResponse, Operation: "event_data"}, rpc.EarningsStatusFormatChange, rpc.SourceFailureInvalidPayload, rpc.SourceFailureStageWSHDecode, false},
-		{context.DeadlineExceeded, rpc.EarningsStatusTransportFailure, rpc.SourceFailureTimeout, rpc.SourceFailureStageWSHEvent, true},
-	} {
-		got := classifyWSHEarningsError(tc.err, now)
-		if got.Status != tc.status || got.Failure == nil || got.Failure.Code != tc.code || got.Failure.Stage != tc.stage || got.Failure.Retryable != tc.retryable {
-			t.Fatalf("WSH error %v classified as %+v", tc.err, got)
-		}
-	}
-
-	for _, tc := range []struct {
-		detail  *ibkrlib.ContractDetailsLite
-		outcome string
-		fails   bool
-	}{
-		{&ibkrlib.ContractDetailsLite{ConID: 42, SecType: "STK", StockType: "COMMON"}, earnings.IdentityIssuer, false},
-		{&ibkrlib.ContractDetailsLite{ConID: 42, SecType: "STK", StockType: "ETF"}, earnings.IdentityNotApplicable, false},
-		{&ibkrlib.ContractDetailsLite{ConID: 43, SecType: "STK", StockType: "COMMON"}, earnings.IdentityUnknown, true},
-	} {
-		got, err := fetchEarningsIdentityFrom(t.Context(), "SYNTH", 42, now, wshContractClient{detail: tc.detail})
-		if got.Outcome != tc.outcome || (err != nil) != tc.fails || (got.Failure != nil) != tc.fails {
-			t.Fatalf("WSH identity %+v result = %+v, err=%v", tc.detail, got, err)
-		}
-	}
-
-	got, err := fetchWSHEarningsProviderFrom(t.Context(), "SYNTH", now, wshContractClient{payload: `[{"earnings_date":"20260810"}]`})
-	if err != nil || got.Status != rpc.EarningsStatusDate {
-		t.Fatalf("WSH provider result = %+v, err=%v", got, err)
-	}
 }
 
 func TestDispatchMethodsMatchRPCTimingCatalog(t *testing.T) {

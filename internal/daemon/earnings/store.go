@@ -387,7 +387,7 @@ func validEarningsIdentityProofObservation(state earningsIdentityState, proof ea
 		return false
 	}
 	attempt := payload.Attempt
-	if attempt.ConID != proof.ConID || attempt.SecType != "STK" || attempt.Outcome != IdentityNotApplicable ||
+	if attempt.ConID != proof.ConID || attempt.SecType != "STK" || attempt.Outcome != identityNotApplicable ||
 		attempt.AttemptedAt.IsZero() || attempt.CompletedAt.IsZero() || attempt.CompletedAt.Before(attempt.AttemptedAt) ||
 		!attempt.CompletedAt.Equal(proof.ObservedAt) || attempt.LastFailure != nil || attempt.NextAttempt == nil ||
 		!attempt.NextAttempt.Equal(attempt.CompletedAt.Add(FreshWindow)) {
@@ -538,14 +538,14 @@ func validateEarningsIdentityState(state earningsIdentityState, now time.Time) e
 	}
 	wantNext := attempt.CompletedAt.Add(FreshWindow)
 	if attempt.LastFailure != nil {
-		if attempt.Outcome != IdentityUnknown || !validSourceFailure(*attempt.LastFailure) ||
+		if attempt.Outcome != identityUnknown || !validSourceFailure(*attempt.LastFailure) ||
 			!attempt.LastFailure.FailedAt.Equal(attempt.CompletedAt) {
 			return errors.New("invalid earnings identity failure")
 		}
 		if attempt.LastFailure.Stage == rpc.SourceFailureStageWSHContractResolve {
 			wantNext = attempt.CompletedAt.Add(contractResolutionRetry)
 		}
-	} else if attempt.Outcome != IdentityNotApplicable && attempt.Outcome != IdentityIssuer && attempt.Outcome != IdentityUnknown {
+	} else if attempt.Outcome != identityNotApplicable && attempt.Outcome != identityIssuer && attempt.Outcome != identityUnknown {
 		return errors.New("invalid earnings identity outcome")
 	}
 	if !attempt.NextAttempt.Equal(wantNext) {
@@ -561,10 +561,10 @@ func validateEarningsIdentityState(state earningsIdentityState, now time.Time) e
 		if attempt.LastFailure != nil && (attempt.LastFailure.Stage != rpc.SourceFailureStageWSHContractResolve || !attempt.LastFailure.Retryable) {
 			return errors.New("invalid earnings identity proof retention")
 		}
-		if attempt.LastFailure == nil && (attempt.Outcome != IdentityNotApplicable || !proof.ObservedAt.Equal(attempt.CompletedAt)) {
+		if attempt.LastFailure == nil && (attempt.Outcome != identityNotApplicable || !proof.ObservedAt.Equal(attempt.CompletedAt)) {
 			return errors.New("invalid earnings identity proof")
 		}
-	} else if attempt.Outcome == IdentityNotApplicable && attempt.LastFailure == nil {
+	} else if attempt.Outcome == identityNotApplicable && attempt.LastFailure == nil {
 		return errors.New("missing earnings identity proof")
 	}
 	return nil

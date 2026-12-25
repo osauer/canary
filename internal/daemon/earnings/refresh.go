@@ -91,7 +91,7 @@ func (c *Cache) kickSecondaryRecheckLocked(ctx context.Context, targets []Refres
 // providerDueLocked is earningsProviderDue, except that a name's not-entitled
 // answer is out of date as soon as the account proves it holds the feed.
 func (c *Cache) providerDueLocked(provider string, state ProviderState, now time.Time) bool {
-	if provider == c.secondaryProvider && c.secondaryAccess == SecondaryEntitled &&
+	if provider == c.secondaryProvider && c.secondaryAccess == secondaryEntitled &&
 		ProviderUnentitled(state.LastAttempt.Status, state.LastAttempt.LastFailure) {
 		return true
 	}
@@ -201,7 +201,7 @@ func (c *Cache) RefreshTarget(ctx context.Context, target RefreshTarget) {
 		case NasdaqProvider:
 			result, err = c.fetchNasdaqProvider(ctx, sym)
 		case secondaryProvider:
-			if access, checkedAt := c.secondaryAccessFor(ctx); access == SecondaryNotEntitled {
+			if access, checkedAt := c.secondaryAccessFor(ctx); access == secondaryNotEntitled {
 				// The account holds no subscription, so no request leaves for
 				// this name. It records the account's verdict, which the
 				// Resolution reads as a feed that does not exist.
@@ -332,7 +332,7 @@ func (c *Cache) RefreshTarget(ctx context.Context, target RefreshTarget) {
 				identityCopy := *completedIdentity
 				identityState := &earningsIdentityState{LastAttempt: identityCopy}
 				switch {
-				case identityCopy.Outcome == IdentityNotApplicable && identityCopy.LastFailure == nil:
+				case identityCopy.Outcome == identityNotApplicable && identityCopy.LastFailure == nil:
 					if identityReceipt == nil {
 						return nil, errors.New("earnings identity observation receipt missing")
 					}
@@ -385,7 +385,7 @@ func normalizeEarningsAttempt(provider, symbol string, result ProviderFetchResul
 			status = rpc.EarningsStatusFormatChange
 			result.Entry = Entry{}
 			result.Failure = &rpc.SourceFailure{Code: rpc.SourceFailureInvalidPayload, Stage: earningsProviderDecodeStage(provider), Retryable: false}
-		} else if result.Entry.Date < CalendarDate(completedAt) {
+		} else if result.Entry.Date < calendarDate(completedAt) {
 			status = rpc.EarningsStatusNoDatePublished
 			result.Entry = Entry{}
 			result.Failure = nil
@@ -420,7 +420,7 @@ func normalizeEarningsIdentityAttempt(target RefreshTarget, result IdentityFetch
 	}
 	outcome := strings.TrimSpace(result.Outcome)
 	if !validEarningsIdentityOutcome(outcome) {
-		outcome = IdentityUnknown
+		outcome = identityUnknown
 		result.Failure = &rpc.SourceFailure{Code: rpc.SourceFailureInvalidPayload, Stage: rpc.SourceFailureStageAuthorityPersist, Retryable: false}
 	}
 	attempt := earningsIdentityAttempt{
@@ -434,7 +434,7 @@ func normalizeEarningsIdentityAttempt(target RefreshTarget, result IdentityFetch
 			failure = rpc.SourceFailure{Code: rpc.SourceFailureInvalidPayload, Stage: rpc.SourceFailureStageAuthorityPersist, FailedAt: completedAt, Retryable: false}
 		}
 		attempt.LastFailure = &failure
-		attempt.Outcome = IdentityUnknown
+		attempt.Outcome = identityUnknown
 	}
 	next := completedAt.Add(FreshWindow)
 	if attempt.LastFailure != nil && attempt.LastFailure.Stage == rpc.SourceFailureStageWSHContractResolve {
@@ -461,10 +461,10 @@ func earningsNextAttempt(status string, failure *rpc.SourceFailure, completedAt 
 	case rpc.EarningsStatusUnsupportedSecurity:
 		return completedAt.Add(earningsTTL)
 	case rpc.EarningsStatusFormatChange:
-		return completedAt.Add(NonRetryableFailureRetry)
+		return completedAt.Add(nonRetryableFailureRetry)
 	case rpc.EarningsStatusTransportFailure:
 		if failure != nil && !failure.Retryable {
-			return completedAt.Add(NonRetryableFailureRetry)
+			return completedAt.Add(nonRetryableFailureRetry)
 		}
 		if failure != nil && failure.Stage == rpc.SourceFailureStageWSHContractResolve {
 			return completedAt.Add(contractResolutionRetry)

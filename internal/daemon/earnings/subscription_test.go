@@ -50,7 +50,7 @@ func TestNewWSHSubscriptionIsNoticedWithinTheHour(t *testing.T) {
 	}
 	defer store.Close()
 	now := time.Date(2026, 10, 31, 10, 0, 0, 0, time.UTC)
-	access := SecondaryNotEntitled
+	access := secondaryNotEntitled
 	var fetches, probes atomic.Int32
 	targets := []RefreshTarget{{Symbol: "SYNTHA"}, {Symbol: "SYNTHB"}}
 	start := func() *Cache {
@@ -98,7 +98,7 @@ func TestNewWSHSubscriptionIsNoticedWithinTheHour(t *testing.T) {
 		t.Fatalf("an unchanged answer rewrote the name's attempt at %s", got)
 	}
 
-	access = SecondaryEntitled
+	access = secondaryEntitled
 	now = now.Add(time.Minute)
 	restarted := start()
 	refresh(restarted)

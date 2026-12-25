@@ -75,7 +75,7 @@ func (c *Cache) fetchOne(ctx context.Context, sym string) (Entry, error) {
 	if providerSymbol == "" {
 		return Entry{}, providerOutcomeError(rpc.EarningsStatusUnsupportedSecurity, "", "", false, errors.New("symbol unsupported by Nasdaq earnings provider"))
 	}
-	ctx, cancel := context.WithTimeout(ctx, FetchTimeout)
+	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
 	url := fmt.Sprintf(c.fetchURL, providerSymbol)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
@@ -173,7 +173,7 @@ func parseNasdaqEarnings(body []byte, providerSymbol string, now time.Time) (Ent
 	if !ok {
 		return Entry{}, providerOutcomeError(rpc.EarningsStatusFormatChange, rpc.SourceFailureInvalidPayload, rpc.SourceFailureStageNasdaqSchema, false, errors.New("nasdaq announcement date is invalid"))
 	}
-	if t.Format(time.DateOnly) < CalendarDate(now) {
+	if t.Format(time.DateOnly) < calendarDate(now) {
 		// The vendor still carries last quarter's date. That is the ordinary gap
 		// between a report and the next date being published — the same fact the
 		// Resolution ladder already reads as date_elapsed on a cached entry, not
@@ -370,4 +370,4 @@ func scanUniqueJSONValue(decoder *json.Decoder) error {
 	}
 }
 
-// CalendarDate is now's date in New York, where earnings dates are kept.
+// calendarDate is now's date in New York, where earnings dates are kept.

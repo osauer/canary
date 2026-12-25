@@ -18,6 +18,7 @@ alertshadow -> stateio 1
 coreupgrade -> corestore 1
 coreupgrade -> stateio 1
 earnings -> corestore 1
+earnings -> pkg/ibkr 1
 earnings -> stateio 1
 gammastore -> corestore 1
 gammastore -> pkg/ibkr 1
@@ -87,7 +88,6 @@ daily_pnl_health.go 183
 data_health.go 391
 data_health_collect.go 235
 delta_reduction.go 337
-earnings_wsh.go 441
 edge_authority.go 958
 edge_learning.go 159
 edge_levels.go 305
@@ -373,7 +373,7 @@ subs.go 1
 [surface]
 
 [total]
-lines that need nothing of Server 62963
+lines that need nothing of Server 62522
 methods of Server and functions that take it 1426
 
 [lock]

@@ -124,7 +124,7 @@ func TestEarningsBackoffReadsStoredAttempt(t *testing.T) {
 		{"no previous attempt", ProviderAttempt{}, earningsFailureRetry},
 		{"after one refusal", refused(rpc.SourceFailureStageNasdaqRequest, true, earningsFailureRetry), 2 * earningsFailureRetry},
 		{"at the cap", refused(rpc.SourceFailureStageNasdaqRequest, true, SourceRefusalRetryMax), SourceRefusalRetryMax},
-		{"after a non-retryable failure", refused(rpc.SourceFailureStageNasdaqRequest, false, NonRetryableFailureRetry), earningsFailureRetry},
+		{"after a non-retryable failure", refused(rpc.SourceFailureStageNasdaqRequest, false, nonRetryableFailureRetry), earningsFailureRetry},
 		{"after a contract-resolution retry", refused(rpc.SourceFailureStageWSHContractResolve, true, contractResolutionRetry), earningsFailureRetry},
 	} {
 		got := earningsNextAttempt(rpc.EarningsStatusTransportFailure, failure, later, tc.previous).Sub(later)
@@ -199,7 +199,7 @@ func TestEarningsDataHealthUsesEntitledWSHDuringNasdaqRefusal(t *testing.T) {
 	now := start
 	cache.clock = func() time.Time { return now }
 
-	wshAccess := SecondaryNotEntitled
+	wshAccess := secondaryNotEntitled
 	failBroken := false
 	cache.SetSecondaryEntitlementProbe(func(context.Context) SecondaryAccess {
 		return wshAccess
@@ -241,8 +241,8 @@ func TestEarningsDataHealthUsesEntitledWSHDuringNasdaqRefusal(t *testing.T) {
 	}
 
 	// Account enables WSH: next day WSH answers for every followed name while Nasdaq still refuses.
-	wshAccess = SecondaryEntitled
-	now = now.Add(NonRetryableFailureRetry + time.Hour)
+	wshAccess = secondaryEntitled
+	now = now.Add(nonRetryableFailureRetry + time.Hour)
 	cache.RefreshTarget(context.Background(), RefreshTarget{Symbol: "SYNTH"})
 	cache.RefreshTarget(context.Background(), RefreshTarget{Symbol: "PRINTED"})
 
