@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
@@ -382,10 +383,29 @@ func (s *platformSettingsStore) leasedTWSOrderControl() (enabled *bool, paperPro
 }
 
 // twsOrderControlWireGuard retains the ordinary first-byte authority and
-// additionally holds the manual-control switch stable through the send.
+// additionally holds the manual-control switch stable through the send. A
+// guard that runs after its release, or twice, refuses and keeps no lease:
+// the caller may have given up while the send still waited for its turn.
 func (s *Server) twsOrderControlWireGuard(binding brokerWriteTransactionBinding, status rpc.TradingStatus, cancel bool) (func() error, func()) {
 	guard, release := s.brokerWireGuard(binding, status, cancel)
-	var unlockControl func()
+	var (
+		leaseMu  sync.Mutex
+		released bool
+		unlock   func()
+	)
+	// keepLease holds a cancel's lease until the release. A cancel passes the
+	// freeze and so takes none in the ordinary guard; a change already holds it
+	// there.
+	keepLease := func(lease func()) error {
+		leaseMu.Lock()
+		defer leaseMu.Unlock()
+		if released || unlock != nil {
+			lease()
+			return fmt.Errorf("%w: manual order control guard is spent", ErrTradingDisabled)
+		}
+		unlock = lease
+		return nil
+	}
 	return func() error {
 			if err := guard(); err != nil {
 				return err
@@ -393,12 +413,14 @@ func (s *Server) twsOrderControlWireGuard(binding brokerWriteTransactionBinding,
 			if s.policies.platformSettings == nil {
 				return fmt.Errorf("%w: manual order control unavailable", ErrTradingDisabled)
 			}
-			// The ordinary modify guard already holds this lease. Cancel bypasses
-			// freeze, so acquire its switch lease separately without a generation check.
 			var enabled *bool
 			var paperProvenAt *time.Time
 			if cancel {
-				enabled, paperProvenAt, unlockControl = s.policies.platformSettings.lockTWSOrderControl()
+				var lease func()
+				enabled, paperProvenAt, lease = s.policies.platformSettings.lockTWSOrderControl()
+				if err := keepLease(lease); err != nil {
+					return err
+				}
 			} else {
 				enabled, paperProvenAt = s.policies.platformSettings.leasedTWSOrderControl()
 			}
@@ -407,10 +429,13 @@ func (s *Server) twsOrderControlWireGuard(binding brokerWriteTransactionBinding,
 			}
 			return nil
 		}, func() {
-			if unlockControl != nil {
-				unlockControl()
-				unlockControl = nil
+			leaseMu.Lock()
+			released = true
+			if unlock != nil {
+				unlock()
+				unlock = nil
 			}
+			leaseMu.Unlock()
 			release()
 		}
 }
