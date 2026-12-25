@@ -24,6 +24,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/marketevents"
 	"github.com/osauer/canary/v5/internal/daemon/marketlines"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
@@ -627,7 +628,7 @@ type engineRuntime struct {
 	// proposalOutcomes is the append-only measurement book for protection
 	// proposals. It records submitted/fill/mark evidence keyed to proposal
 	// identity and order-journal refs without storing raw preview tokens.
-	proposalOutcomes *proposalOutcomeStore
+	proposalOutcomes *proposallog.Outcomes
 	tradeProposals   *proposalEngine
 	opportunities    *opportunityEngine
 	// mandateHistory holds the decision-grade daily closes and

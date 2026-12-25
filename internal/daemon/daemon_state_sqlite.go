@@ -21,10 +21,10 @@ const (
 	stateKindNudges           = "governance_nudges"
 	stateKindRulesRegimeStage = "rules_regime_stage"
 
-	coreEventRegimeDecision   = "regime_decision"
-	coreEventStressDecision   = "stress_decision"
-	coreEventRuleTransition   = "rule_transition"
-	coreEventProposalOutcome  = "proposal_outcome"
+	coreEventRegimeDecision = "regime_decision"
+	coreEventStressDecision = "stress_decision"
+	coreEventRuleTransition = "rule_transition"
+
 	coreEventPlatformSettings = "platform_settings_update"
 
 	coreEventActionUpdate = "update"
@@ -126,7 +126,7 @@ func (s *Server) bindDecisionStores(ctx context.Context, core *corestore.Store) 
 	}
 	s.regime.regimeDecisions.core = core
 	s.regime.stressDecisions.core = core
-	if err := s.engines.proposalOutcomes.bindCore(core); err != nil {
+	if err := s.engines.proposalOutcomes.BindCore(core); err != nil {
 		return fmt.Errorf("load proposal outcomes from SQLite: %w", err)
 	}
 	// Force an early read of each fresh-epoch decision stream so corrupt

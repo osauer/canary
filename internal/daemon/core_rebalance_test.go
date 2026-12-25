@@ -39,7 +39,7 @@ func coreRowServer(t *testing.T, c *risk.Constitution, pos *rpc.PositionsResult,
 	t.Helper()
 	srv := coreTestServer(t, c, pos, drift)
 	srv.now = func() time.Time { return now }
-	engine := &proposalEngine{server: srv, now: srv.now, queued: &queuedAuthStore{}, store: newProposalStore(nil, time.Now)}
+	engine := &proposalEngine{server: srv, now: srv.now, queued: &queuedAuthStore{}, store: proposallog.NewProposals(nil, time.Now)}
 	srv.engines.tradeProposals = engine
 	if res := srv.evaluateMandate(t.Context(), false); res.Verdict == nil {
 		t.Fatal("no mandate verdict")
@@ -373,10 +373,10 @@ func TestCoreDecisionRecordReadsASendBeforeItsReRecord(t *testing.T) {
 	}
 	// The controller sends the served row before the strategy cadence
 	// re-records the month.
-	if err := initializeCleanProposalOpportunityAuthority(t.Context(), srv.coreStore, time.Now().UTC()); err != nil {
+	if err := proposallog.InitializeEmpty(t.Context(), srv.coreStore, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := engine.store.bindCore(t.Context(), srv.coreStore); err != nil {
+	if _, _, err := engine.store.BindCore(t.Context(), srv.coreStore); err != nil {
 		t.Fatal(err)
 	}
 	sent := proposallog.EventFor("submitted", rows[0], srv.now(), "", "canary-core-1", "sent under the standing mandate")

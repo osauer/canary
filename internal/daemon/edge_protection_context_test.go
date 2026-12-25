@@ -95,7 +95,7 @@ func TestEdgeProtectionLinkSurvivesALargeOrderJournal(t *testing.T) {
 	if err := journal.Append(exec); err != nil {
 		t.Fatal(err)
 	}
-	proposals := newProposalStore(store, time.Now)
+	proposals := proposallog.NewProposals(store, time.Now)
 	if err := proposals.AppendEvent(proposallog.Event{Type: "submitted", At: sale.ExecutedAt.Add(-time.Hour), AccountID: account, AccountMode: scope.Mode, Bucket: rpc.TradeProposalBucketRiskReduction, Key: "synthetic-proposal", Revision: "r1", PolicyID: "policy", PolicyVersion: 1, PolicyFingerprint: rpc.Fingerprint{Version: "1", Key: "fingerprint"}, OrderRef: exec.OrderRef, PreviewTokenID: exec.PreviewTokenID}); err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +215,7 @@ func TestEdgePublicationWithholdsChangedProtectionWithoutChangingPrices(t *testi
 		t.Fatal(err)
 	}
 	before := read("current")
-	ps := newProposalStore(store, time.Now)
+	ps := proposallog.NewProposals(store, time.Now)
 	if err := ps.AppendEvent(proposallog.Event{Type: "submitted", At: now, AccountID: account, AccountMode: scope.Mode, Key: "changed", OrderRef: "synthetic", PreviewTokenID: "different"}); err != nil {
 		t.Fatal(err)
 	}

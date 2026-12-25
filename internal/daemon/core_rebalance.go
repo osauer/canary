@@ -535,7 +535,7 @@ func (s *Server) coreDecisionSubmitted(f *coreFrozenTarget, scope string) bool {
 		return false
 	}
 	r := f.Row
-	for _, ev := range e.store.eventsSince(f.FrozenAt) {
+	for _, ev := range e.store.EventsSince(f.FrozenAt) {
 		if ev.Key == r.RowKey && ev.Type == "submitted" && coreDecisionEventMatchesScope(ev, scope) {
 			return true
 		}
@@ -603,7 +603,7 @@ func (s *Server) coreLastDecision(ctx context.Context, scope string) *rpc.CoreDe
 	// last record, so a send between the row's serve and its re-record is
 	// read (coreDecisionSubmitted).
 	if e := s.engines.tradeProposals; e != nil && e.store != nil && r.RowKey != "" {
-		for _, ev := range e.store.eventsSince(f.FrozenAt) {
+		for _, ev := range e.store.EventsSince(f.FrozenAt) {
 			if ev.Key != r.RowKey || !coreDecisionEventMatchesScope(ev, scope) {
 				continue
 			}

@@ -64,7 +64,7 @@ func liveTrendServer(t *testing.T, c *risk.Constitution, pos *rpc.PositionsResul
 		t.Fatal(err)
 	}
 	srv.orders.orderJournal = newTestOrderJournalStore(t, filepath.Join(t.TempDir(), "orders"))
-	engine := &proposalEngine{server: srv, now: srv.now, queued: &queuedAuthStore{}, store: newProposalStore(openMarketTestCoreStore(t), time.Now)}
+	engine := &proposalEngine{server: srv, now: srv.now, queued: &queuedAuthStore{}, store: proposallog.NewProposals(openMarketTestCoreStore(t), time.Now)}
 	srv.engines.tradeProposals = engine
 	measure(t, srv)
 	return srv, engine
@@ -366,7 +366,7 @@ func TestStrategyLineIsPlacedByLineage(t *testing.T) {
 			t.Fatalf("F8: %s named as the entry's own passed: %+v", name, b)
 		}
 	}
-	resolver := scorecardSleeveResolver([]orderbook.OrderJournalEvent{{ExecID: "exec-trend-1", OrderRef: "synthetic-trend-1"}}, srv.engines.tradeProposals.store.eventsSince(time.Time{}))
+	resolver := scorecardSleeveResolver([]orderbook.OrderJournalEvent{{ExecID: "exec-trend-1", OrderRef: "synthetic-trend-1"}}, srv.engines.tradeProposals.store.EventsSince(time.Time{}))
 	if got := resolver(edgecore.PositionChange{ExecutionIDs: []string{"exec-trend-1"}}); got.Name != trendLiveSleeve || got.StrategyRef != trendFundID || got.Origin != "proposal:strategy_rebalance" {
 		t.Fatalf("scorecard sleeve %+v", got)
 	}
@@ -545,7 +545,7 @@ func signalTrendServer(t *testing.T, ownSessions int, withRate bool) *Server {
 		}
 	}
 	srv.orders.orderJournal = newTestOrderJournalStore(t, filepath.Join(t.TempDir(), "orders"))
-	srv.engines.tradeProposals = &proposalEngine{server: srv, now: srv.now, queued: &queuedAuthStore{}, store: newProposalStore(openMarketTestCoreStore(t), time.Now)}
+	srv.engines.tradeProposals = &proposalEngine{server: srv, now: srv.now, queued: &queuedAuthStore{}, store: proposallog.NewProposals(openMarketTestCoreStore(t), time.Now)}
 	measure(t, srv)
 	return srv
 }

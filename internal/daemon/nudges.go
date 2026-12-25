@@ -64,7 +64,7 @@ type nudgeConfirmedEventState struct {
 
 type nudgeStateStore struct {
 	mu        sync.Mutex
-	core      *corestore.Store // nil until bindCore; every use is refused before
+	core      *corestore.Store // nil until proposallog.BindCore; every use is refused before
 	revision  int64
 	now       func() time.Time
 	fault     bool

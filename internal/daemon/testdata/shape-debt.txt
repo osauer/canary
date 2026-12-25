@@ -205,7 +205,6 @@ proposal_automatic.go 369
 proposal_automatic_submit.go 229
 proposal_budget.go 999
 proposal_generate.go 1126
-proposal_opportunity_store.go 377
 proposal_queue.go 557
 proposal_queue_executor.go 159
 proposal_safety_clone.go 451
@@ -350,7 +349,7 @@ SymbolStateV3 in earnings/cache.go 1
 UpgradeRequiredError in corestore/types.go 1
 
 [total]
-lines that need nothing of Server 34396
+lines that need nothing of Server 33881
 methods of Server and functions that take it 1729
 
 [lock]
@@ -418,7 +417,6 @@ brokerWriteRuntime.brokerWriteMu -> nudgeStateStore.mu 1
 brokerWriteRuntime.brokerWriteMu -> opendLineBudget.mu 1
 brokerWriteRuntime.brokerWriteMu -> opportunityEngine.mu 1
 brokerWriteRuntime.brokerWriteMu -> opportunityPolicyManager.mu 1
-brokerWriteRuntime.brokerWriteMu -> opportunityStore.mu 1
 brokerWriteRuntime.brokerWriteMu -> optionStockQuoteCache.mu 1
 brokerWriteRuntime.brokerWriteMu -> orderLimitsNLVState.mu 1
 brokerWriteRuntime.brokerWriteMu -> orderRuntime.strategyLineageMu 1
@@ -432,8 +430,9 @@ brokerWriteRuntime.brokerWriteMu -> platformSettingsStore.mu 1
 brokerWriteRuntime.brokerWriteMu -> policyRuntime.configIssuesMu 1
 brokerWriteRuntime.brokerWriteMu -> proposalEngine.mu 1
 brokerWriteRuntime.brokerWriteMu -> proposalIndexLossCache.mu 1
-brokerWriteRuntime.brokerWriteMu -> proposalOutcomeStore.mu 1
-brokerWriteRuntime.brokerWriteMu -> proposalStore.mu 1
+brokerWriteRuntime.brokerWriteMu -> proposallog.Opportunities.mu 1
+brokerWriteRuntime.brokerWriteMu -> proposallog.Outcomes.mu 1
+brokerWriteRuntime.brokerWriteMu -> proposallog.Proposals.mu 1
 brokerWriteRuntime.brokerWriteMu -> protectionPolicyManager.mu 1
 brokerWriteRuntime.brokerWriteMu -> queuedAuthStore.mu 1
 brokerWriteRuntime.brokerWriteMu -> quotes.ttlMap.mu 1
@@ -469,7 +468,7 @@ brokerWriteRuntime.deskAuthorityMu -> platformSettingsStore.mu 1
 brokerWriteRuntime.deskAuthorityMu -> policyRuntime.configIssuesMu 1
 brokerWriteRuntime.deskAuthorityMu -> proposalEngine.mu 1
 brokerWriteRuntime.deskAuthorityMu -> proposalIndexLossCache.mu 1
-brokerWriteRuntime.deskAuthorityMu -> proposalStore.mu 1
+brokerWriteRuntime.deskAuthorityMu -> proposallog.Proposals.mu 1
 brokerWriteRuntime.deskAuthorityMu -> protectionPolicyManager.mu 1
 brokerWriteRuntime.deskAuthorityMu -> queuedAuthStore.mu 1
 brokerWriteRuntime.deskAuthorityMu -> riskPolicyManager.mu 1
@@ -511,7 +510,7 @@ cashPolicyBookCache.mu -> platformSettingsStore.mu 1
 cashPolicyBookCache.mu -> policyRuntime.configIssuesMu 1
 cashPolicyBookCache.mu -> proposalEngine.mu 1
 cashPolicyBookCache.mu -> proposalIndexLossCache.mu 1
-cashPolicyBookCache.mu -> proposalStore.mu 1
+cashPolicyBookCache.mu -> proposallog.Proposals.mu 1
 cashPolicyBookCache.mu -> protectionPolicyManager.mu 1
 cashPolicyBookCache.mu -> queuedAuthStore.mu 1
 cashPolicyBookCache.mu -> quotes.ttlMap.mu 1
@@ -563,8 +562,8 @@ mandateEpisodeClock.mu -> platformSettingsStore.mu 1
 mandateEpisodeClock.mu -> policyRuntime.configIssuesMu 1
 mandateEpisodeClock.mu -> proposalEngine.mu 1
 mandateEpisodeClock.mu -> proposalIndexLossCache.mu 1
-mandateEpisodeClock.mu -> proposalOutcomeStore.mu 1
-mandateEpisodeClock.mu -> proposalStore.mu 1
+mandateEpisodeClock.mu -> proposallog.Outcomes.mu 1
+mandateEpisodeClock.mu -> proposallog.Proposals.mu 1
 mandateEpisodeClock.mu -> protectionPolicyManager.mu 1
 mandateEpisodeClock.mu -> queuedAuthStore.mu 1
 mandateEpisodeClock.mu -> riskPolicyManager.mu 1
@@ -578,8 +577,6 @@ marketevents.Cache.borrowFeeFallbackMu -> corestore.Store.writeMu 1
 marketevents.Cache.borrowFeeFallbackMu -> marketevents.Cache.mu 1
 nudgeStateStore.mu -> corestore.Store.healthMu 1
 nudgeStateStore.mu -> corestore.Store.writeMu 1
-opportunityStore.mu -> corestore.Store.healthMu 1
-opportunityStore.mu -> corestore.Store.writeMu 1
 orderRuntime.orderLifecycleHandlersMu -> Server.mu 1
 orderRuntime.strategyLineageMu -> corestore.Store.healthMu 1
 orderRuntime.strategyLineageMu -> orderbook.OrderJournalStore.historyMu 1
@@ -596,10 +593,12 @@ orderbook.OrderReadCache.mu -> orderbook.OrderJournalStore.mu 1
 platformSettingsStore.mu -> corestore.Store.healthMu 1
 platformSettingsStore.mu -> corestore.Store.writeMu 1
 platformSettingsStore.mu -> protectionPolicyManager.mu 1
-proposalOutcomeStore.mu -> corestore.Store.healthMu 1
-proposalOutcomeStore.mu -> corestore.Store.writeMu 1
-proposalStore.mu -> corestore.Store.healthMu 1
-proposalStore.mu -> corestore.Store.writeMu 1
+proposallog.Opportunities.mu -> corestore.Store.healthMu 1
+proposallog.Opportunities.mu -> corestore.Store.writeMu 1
+proposallog.Outcomes.mu -> corestore.Store.healthMu 1
+proposallog.Outcomes.mu -> corestore.Store.writeMu 1
+proposallog.Proposals.mu -> corestore.Store.healthMu 1
+proposallog.Proposals.mu -> corestore.Store.writeMu 1
 protectionPolicyManager.fileMu -> corestore.Store.healthMu 1
 protectionPolicyManager.fileMu -> corestore.Store.writeMu 1
 protectionPolicyManager.fileMu -> protectionPolicyManager.mu 1

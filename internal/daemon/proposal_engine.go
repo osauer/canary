@@ -31,7 +31,7 @@ type proposalEngine struct {
 	lastOptionExitEvidence optionExitBookEvidence
 	mu                     sync.Mutex
 	server                 *Server
-	store                  *proposalStore
+	store                  *proposallog.Proposals
 	cadence                time.Duration
 	now                    func() time.Time
 	// scope resolves the connected broker session identity. Test seam;
@@ -61,7 +61,7 @@ type proposalEngine struct {
 	cashAsOf            map[int64]time.Time
 	lastPersisted       bool
 	lastPersistedDigest [sha256.Size]byte
-	lastPersistedStore  *proposalStore
+	lastPersistedStore  *proposallog.Proposals
 	// cutStepNext paces the stepping attempts of a placed mandate cut, by
 	// record key (mandate_cut_step.go).
 	cutStepMu     sync.Mutex
@@ -185,7 +185,7 @@ const (
 func (s *Server) installProposalEngine() {
 	e := &proposalEngine{
 		server:    s,
-		store:     newProposalStore(nil, time.Now),
+		store:     proposallog.NewProposals(nil, time.Now),
 		automatic: &automaticSubmissionStore{},
 		queued:    &queuedAuthStore{},
 		cadence:   s.cfg.AutoTrade.WithDefaults().ProposalCadenceDuration(),

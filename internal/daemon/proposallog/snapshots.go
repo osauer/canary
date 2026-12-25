@@ -88,7 +88,7 @@ func ProposalsValid(snap rpc.TradeProposalSnapshot) bool {
 	return true
 }
 
-func OpportunitiesValid(snap rpc.OpportunitySnapshot) bool {
+func opportunitiesValid(snap rpc.OpportunitySnapshot) bool {
 	if snap.LoadedFromState {
 		return false
 	}

@@ -1,14 +1,13 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package proposallog
 
 import (
 	"context"
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -24,26 +23,26 @@ func TestProposalStorePersistsRowsAtTheirOwnRevisions(t *testing.T) {
 			{Key: "trailing_stop:1", Revision: "sha256:row", State: rpc.TradeProposalStateGenerated, Bucket: rpc.TradeProposalBucketTrailingStop, Quantity: 100, PositionEffect: rpc.OrderPositionEffectClose},
 			{Key: "cash_sweep:1", Revision: "sha256:list", State: rpc.TradeProposalStateGenerated, Bucket: rpc.TradeProposalBucketCashSweep, Quantity: 1000, PositionEffect: rpc.OrderPositionEffectOpen},
 		}}
-	if !proposallog.ProposalsValid(snap) {
+	if !ProposalsValid(snap) {
 		t.Fatal("a snapshot with rows at their own revisions reads as malformed")
 	}
 	blank := snap
 	blank.Proposals = []rpc.TradeProposal{{Key: "trailing_stop:1", Bucket: rpc.TradeProposalBucketTrailingStop}}
-	if proposallog.ProposalsValid(blank) {
+	if ProposalsValid(blank) {
 		t.Fatal("a row without a revision reads as well-formed")
 	}
 	sweep := snap
 	sweep.Proposals = []rpc.TradeProposal{{Key: "cash_sweep:1", Revision: "sha256:row", Bucket: rpc.TradeProposalBucketCashSweep}}
-	if proposallog.ProposalsValid(sweep) {
+	if ProposalsValid(sweep) {
 		t.Fatal("a sweep row off the list revision reads as well-formed")
 	}
 	ctx := context.Background()
-	core := openMarketTestCoreStore(t)
-	if err := initializeCleanProposalOpportunityAuthority(ctx, core, time.Now().UTC()); err != nil {
+	core := openTestCore(t)
+	if err := InitializeEmpty(ctx, core, time.Now().UTC()); err != nil {
 		t.Fatalf("initialize clean authority: %v", err)
 	}
-	store := newProposalStore(nil, time.Now)
-	if _, _, err := store.bindCore(ctx, core); err != nil {
+	store := NewProposals(nil, time.Now)
+	if _, _, err := store.BindCore(ctx, core); err != nil {
 		t.Fatalf("bind core: %v", err)
 	}
 	if err := store.SaveCurrentWithEvents(ctx, snap, nil); err != nil {

@@ -1,21 +1,20 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package proposallog
 
 import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // A shadow row's daily mark keeps its baseline for the retrospective but is
 // never an offer: the brief's offered-versus-acted count leaves it out.
 func TestProposalOutcomesShadowMarksAreNotOffers(t *testing.T) {
-	store := newProposalOutcomeStore(time.Now)
-	if err := store.bindCore(openMarketTestCoreStore(t)); err != nil {
+	store := NewOutcomes(time.Now)
+	if err := store.BindCore(openTestCore(t)); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, time.September, 21, 14, 0, 0, 0, time.UTC)
@@ -23,7 +22,7 @@ func TestProposalOutcomesShadowMarksAreNotOffers(t *testing.T) {
 	offered := rpc.TradeProposal{Key: "trailing_stop:1", Bucket: rpc.TradeProposalBucketTrailingStop, Symbol: "TEST", LimitPrice: &price}
 	shadow := rpc.TradeProposal{Key: "budget_reduction:1", Bucket: rpc.TradeProposalBucketBudgetReduction, Symbol: "AAA", LimitPrice: &price, Shadow: true}
 	for _, prop := range []rpc.TradeProposal{offered, shadow} {
-		mark := proposallog.DailyMark(prop, now)
+		mark := DailyMark(prop, now)
 		if mark.Shadow != prop.Shadow {
 			t.Fatalf("mark shadow = %v for %s", mark.Shadow, prop.Key)
 		}

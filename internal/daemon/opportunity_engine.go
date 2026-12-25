@@ -43,7 +43,7 @@ const opportunityRefreshBackoffCap = 15 * time.Minute
 
 type opportunityEngine struct {
 	server  *Server
-	store   *opportunityStore
+	store   *proposallog.Opportunities
 	cadence time.Duration
 	now     func() time.Time
 
@@ -51,7 +51,7 @@ type opportunityEngine struct {
 	snapshot            rpc.OpportunitySnapshot
 	lastPersisted       bool
 	lastPersistedDigest [sha256.Size]byte
-	lastPersistedStore  *opportunityStore
+	lastPersistedStore  *proposallog.Opportunities
 	ignored             map[string]struct{}
 
 	refreshFailStreak int
@@ -78,7 +78,7 @@ type opportunityRefreshHealth struct {
 func (s *Server) installOpportunityEngine() {
 	e := &opportunityEngine{
 		server:  s,
-		store:   newOpportunityStore(time.Now),
+		store:   proposallog.NewOpportunities(time.Now),
 		cadence: s.cfg.Opportunities.WithDefaults().RefreshCadenceDuration(),
 		now:     s.now,
 		ignored: map[string]struct{}{},

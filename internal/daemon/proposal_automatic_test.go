@@ -18,6 +18,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/leveling"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/settingsdoc"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -92,7 +93,7 @@ func newAutomaticTestRig(t *testing.T, authority string) *automaticTestRig {
 		t.Fatalf("open corestore: %v", err)
 	}
 	t.Cleanup(func() { _ = core.Close() })
-	if err := initializeCleanProposalOpportunityAuthority(ctx, core, time.Now().UTC()); err != nil {
+	if err := proposallog.InitializeEmpty(ctx, core, time.Now().UTC()); err != nil {
 		t.Fatalf("initialize clean authority: %v", err)
 	}
 	rig := &automaticTestRig{t: t, core: core, now: time.Date(2026, 9, 21, 14, 0, 0, 0, time.UTC), scope: stateio.BrokerScope{Account: "DU1234567", Mode: "paper"}}
@@ -115,7 +116,7 @@ func newAutomaticTestRig(t *testing.T, authority string) *automaticTestRig {
 // newEngine binds a fresh engine to the same daemon.db: a restarted daemon.
 func (r *automaticTestRig) newEngine() *proposalEngine {
 	r.t.Helper()
-	e := &proposalEngine{server: r.server, store: newProposalStore(nil, time.Now), automatic: &automaticSubmissionStore{}, queued: &queuedAuthStore{}, now: r.server.now, ignored: map[string]struct{}{}}
+	e := &proposalEngine{server: r.server, store: proposallog.NewProposals(nil, time.Now), automatic: &automaticSubmissionStore{}, queued: &queuedAuthStore{}, now: r.server.now, ignored: map[string]struct{}{}}
 	e.scope = func() stateio.BrokerScope { return r.scope }
 	e.queuedRefreshForTest = func(context.Context) (rpc.TradeProposalSnapshot, error) {
 		r.count(&r.queuedRefreshes)

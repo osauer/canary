@@ -34,7 +34,7 @@ func OpportunityIgnoreKey(scope stateio.BrokerScope, key string) string {
 	return strings.ToUpper(strings.TrimSpace(scope.KeyAccount())) + "|" + strings.ToLower(strings.TrimSpace(scope.Mode)) + "|" + strings.TrimSpace(key)
 }
 
-const EventVersion = 1
+const eventVersion = 1
 
 type Event struct {
 	Broker             string                              `json:"broker,omitempty"`
@@ -64,16 +64,16 @@ type Event struct {
 	ConID    int    `json:"con_id,omitempty"`
 }
 
-func OperationalEvent(eventType string) bool {
+func operationalEvent(eventType string) bool {
 	return eventType == "ignored" || eventType == "unignored" || eventType == "submitted"
 }
 
-func OperationalOpportunityEvent(eventType string) bool {
+func operationalOpportunityEvent(eventType string) bool {
 	return eventType == "ignored" || eventType == "submitted"
 }
 
 func EventValid(ev Event) bool {
-	if ev.Version != EventVersion || ev.At.IsZero() || strings.TrimSpace(ev.Type) == "" {
+	if ev.Version != eventVersion || ev.At.IsZero() || strings.TrimSpace(ev.Type) == "" {
 		return false
 	}
 	if ev.Type == "ignored" || ev.Type == "unignored" {
@@ -82,7 +82,7 @@ func EventValid(ev Event) bool {
 	return true
 }
 
-func OpportunityEventValid(ev OpportunityEvent) bool {
+func opportunityEventValid(ev OpportunityEvent) bool {
 	if ev.Version != 1 || ev.At.IsZero() || strings.TrimSpace(ev.Type) == "" {
 		return false
 	}

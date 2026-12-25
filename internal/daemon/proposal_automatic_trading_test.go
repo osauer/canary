@@ -17,6 +17,7 @@ import (
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -32,7 +33,7 @@ func newAutomaticTradingRig(t *testing.T, authority string) *automaticTestRig {
 	// short check only with allow_stock_short, as on the desk's own config.
 	srv := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper, AllowStockShort: new(true)})
 	ctx := context.Background()
-	if err := initializeCleanProposalOpportunityAuthority(ctx, srv.coreStore, time.Now().UTC()); err != nil {
+	if err := proposallog.InitializeEmpty(ctx, srv.coreStore, time.Now().UTC()); err != nil {
 		t.Fatalf("initialize clean authority: %v", err)
 	}
 	// The preview-token signer runs on the server's fixed clock; the rig

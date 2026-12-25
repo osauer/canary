@@ -31,7 +31,7 @@ func (e *proposalEngine) persistCashSweepTrace(ctx context.Context, policy polic
 	if e == nil || e.store == nil {
 		return errors.New("sweep SQLite authority unavailable")
 	}
-	return e.store.withCore(func(core *corestore.Store) error {
+	return e.store.WithCore(func(core *corestore.Store) error {
 		if core == nil {
 			return errors.New("sweep SQLite authority unavailable")
 		}

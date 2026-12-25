@@ -17,6 +17,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/settingsdoc"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -72,7 +73,7 @@ func (s *Server) createAndPublishCoreStore(ctx context.Context) (*corestore.Stor
 	if err := store.ReplaceStatementProjection(ctx, flexstatements.BaseScope, nil, nil, nil, nil); err != nil {
 		return nil, fmt.Errorf("initialize fresh statement projection: %w", err)
 	}
-	if err := initializeCleanProposalOpportunityAuthority(ctx, store, time.Now().UTC()); err != nil {
+	if err := proposallog.InitializeEmpty(ctx, store, time.Now().UTC()); err != nil {
 		return nil, err
 	}
 	if _, err := writeInitialState(ctx, store, v3BootstrapKind, v3Bootstrap{Version: 1, CreatedAt: s.nowUTC()}); err != nil {

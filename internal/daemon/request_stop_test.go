@@ -96,11 +96,11 @@ func TestUnignoredEventReplayClearsIgnoreDurably(t *testing.T) {
 		t.Fatalf("open corestore: %v", err)
 	}
 	defer core.Close()
-	if err := initializeCleanProposalOpportunityAuthority(ctx, core, time.Now().UTC()); err != nil {
+	if err := proposallog.InitializeEmpty(ctx, core, time.Now().UTC()); err != nil {
 		t.Fatalf("initialize clean authority: %v", err)
 	}
 	scope := stateio.BrokerScope{Account: "DU111", Mode: "paper"}
-	writer := &proposalEngine{store: newProposalStore(nil, time.Now)}
+	writer := &proposalEngine{store: proposallog.NewProposals(nil, time.Now)}
 	if err := writer.bindCore(ctx, core); err != nil {
 		t.Fatalf("bind writer engine: %v", err)
 	}
@@ -117,7 +117,7 @@ func TestUnignoredEventReplayClearsIgnoreDurably(t *testing.T) {
 			t.Fatalf("append %s %s: %v", ev.Type, ev.Key, err)
 		}
 	}
-	restarted := &proposalEngine{store: newProposalStore(nil, time.Now)}
+	restarted := &proposalEngine{store: proposallog.NewProposals(nil, time.Now)}
 	if err := restarted.bindCore(ctx, core); err != nil {
 		t.Fatalf("bind restarted engine: %v", err)
 	}
