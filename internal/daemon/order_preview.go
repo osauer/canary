@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
+	"github.com/osauer/canary/v5/internal/daemon/marketlines"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -1193,7 +1194,7 @@ func (s *Server) readExactContractQuote(ctx context.Context, c *ibkrlib.Connecto
 	quoteCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	started := time.Now()
-	key, err := c.SubscribeMarketDataWithContractForSession(quoteCtx, session, *previewIBKRQuoteContract(contract), defaultGenericTicks)
+	key, err := c.SubscribeMarketDataWithContractForSession(quoteCtx, session, *previewIBKRQuoteContract(contract), marketlines.GenericTicks())
 	if err != nil {
 		return exactContractRead{}, fmt.Errorf("%w: exact contract quote request failed: %v", ErrTradingDisabled, err)
 	}

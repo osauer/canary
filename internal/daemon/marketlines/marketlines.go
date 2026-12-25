@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package marketlines
 
 import (
 	"context"
@@ -18,13 +18,13 @@ import (
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
-// defaultCoalesceInterval is the cadence at which the per-symbol tick loop
+// coalesceInterval is the cadence at which the per-symbol tick loop
 // reads the IBKR market-data cache and (on change) emits a frame to its
 // taps. Matches the value used by the pre-fan-out implementation; chosen
 // to amortize render churn without lagging visibly behind the gateway.
-const defaultCoalesceInterval = 150 * time.Millisecond
+const coalesceInterval = 150 * time.Millisecond
 
-// defaultGenericTicks is the generic-tick list the daemon requests on every
+// GenericTicks is the generic-tick list the daemon requests on every
 // symbol subscription. Picked to cover the fields the CLI / MCP consumers
 // expect to render: 100 = option volume, 101 = option open interest,
 // 104 = historical volatility, 106 = option implied volatility (averaged
@@ -33,22 +33,22 @@ const defaultCoalesceInterval = 150 * time.Millisecond
 // with tick types 15-20), and 236 = shortable shares. 106 and 165 enrich
 // the technical and monitor reads; 236 is evidence for the
 // market-event borrow-inventory flag.
-var defaultGenericTicks = []string{"100", "101", "104", "106", "165", "236"}
+func GenericTicks() []string { return []string{"100", "101", "104", "106", "165", "236"} }
 
-// The manager reads the broker through broker.Quotes, the read seam's
+// Quotes is how the manager reads the broker: broker.Quotes, the read seam's
 // quote surface (the IBKR adapter in production, a fake in unit tests, as
 // the project's "no mocks for daemon-internal data, but transport seams are
 // fair game" rule allows). A subscribe returns the line's key and the
 // session binding it was opened in; the entry keeps that binding and the
 // manager rechecks it with Current on every tick and at teardown.
-type marketQuotes interface {
+type Quotes interface {
 	broker.Quotes
 	Current(broker.SessionBinding) bool
 }
 
-type marketSubscribeFunc func(context.Context, marketQuotes) (string, broker.SessionBinding, error)
+type subscribeFunc func(context.Context, Quotes) (string, broker.SessionBinding, error)
 
-// subManager owns the daemon's per-symbol market-data subscriptions and
+// Manager owns the daemon's per-symbol market-data subscriptions and
 // fans tick frames out to multiple consumers (quote.subscribe streams, such
 // as the app's live quotes, plus concurrent snapshot holds). At most one IBKR
 // market-data line is held per symbol regardless of consumer count; the line
@@ -64,7 +64,7 @@ type marketSubscribeFunc func(context.Context, marketQuotes) (string, broker.Ses
 //   - Per-entry locks (subEntry.mu) guard refcount, taps, and the cached
 //     change-detection state. Tick fan-out and refcount changes for symbol
 //     A do not block any operation on symbol B.
-type subManager struct {
+type Manager struct {
 	subsMu   sync.Mutex
 	subs     map[string]*subEntry
 	coalesce time.Duration
@@ -78,12 +78,12 @@ type subManager struct {
 	// subscription. A nil return, or a seam that no longer reports the
 	// entry's session current, means the gateway line is gone and tick loops
 	// translate that into a terminal gateway_lost frame.
-	connector func() marketQuotes
+	connector func() Quotes
 }
 
 type subEntry struct {
 	sym   string
-	owner marketQuotes
+	owner Quotes
 	// binding is the session the line was opened in; the entry is current
 	// while owner still reports it so.
 	binding  broker.SessionBinding
@@ -107,10 +107,12 @@ type frameTap struct {
 	ch chan rpc.Frame
 }
 
-func newSubManager(connector func() marketQuotes) *subManager {
-	return &subManager{
+// New is a manager that reads the broker through what connector returns at each
+// use; nil while there is no session.
+func New(connector func() Quotes) *Manager {
+	return &Manager{
 		subs:      map[string]*subEntry{},
-		coalesce:  defaultCoalesceInterval,
+		coalesce:  coalesceInterval,
 		initLocks: map[string]*sync.Mutex{},
 		connector: connector,
 	}
@@ -120,7 +122,7 @@ func newSubManager(connector func() marketQuotes) *subManager {
 // Callers hold it for the duration of an IBKR SubscribeMarketData /
 // UnsubscribeMarketData call so the IBKR-side state for that symbol is
 // serialised, without blocking operations on other symbols.
-func (m *subManager) symInitLock(sym string) *sync.Mutex {
+func (m *Manager) symInitLock(sym string) *sync.Mutex {
 	m.initMu.Lock()
 	defer m.initMu.Unlock()
 	if m.initLocks == nil {
@@ -144,7 +146,7 @@ func (m *subManager) symInitLock(sym string) *sync.Mutex {
 // holders may pass context.Background(). Subsequent references to the
 // same symbol skip the IBKR-side subscribe (refcount bump only), so ctx
 // is effectively a no-op past the first call.
-func (m *subManager) acquire(ctx context.Context, sym string, addTap bool, subscribe marketSubscribeFunc) (*frameTap, string, *subEntry, error) {
+func (m *Manager) acquire(ctx context.Context, sym string, addTap bool, subscribe subscribeFunc) (*frameTap, string, *subEntry, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -255,13 +257,13 @@ func (m *subManager) acquire(ctx context.Context, sym string, addTap bool, subsc
 // callers attach a new tap onto the existing fan-out.
 //
 // ctx bounds the cold-path slot-acquire on first reference; see acquire.
-func (m *subManager) Subscribe(ctx context.Context, sym string) (<-chan rpc.Frame, func(), error) {
+func (m *Manager) Subscribe(ctx context.Context, sym string) (<-chan rpc.Frame, func(), error) {
 	sym = strings.ToUpper(strings.TrimSpace(sym))
 	if sym == "" {
 		return nil, func() {}, errors.New("subscribe: symbol required")
 	}
-	tap, key, entry, err := m.acquire(ctx, sym, true, func(subCtx context.Context, c marketQuotes) (string, broker.SessionBinding, error) {
-		return c.SubscribeSymbol(subCtx, sym, defaultGenericTicks)
+	tap, key, entry, err := m.acquire(ctx, sym, true, func(subCtx context.Context, c Quotes) (string, broker.SessionBinding, error) {
+		return c.SubscribeSymbol(subCtx, sym, GenericTicks())
 	})
 	if err != nil {
 		return nil, func() {}, err
@@ -280,14 +282,14 @@ func (m *subManager) Subscribe(ctx context.Context, sym string) (<-chan rpc.Fram
 // SubscribeContract streams an exact instrument. Callers hand over the IBKR
 // contract they already hold; the manager maps it onto the seam's identity
 // at this boundary, so the broker-neutral manager keeps one caller contract.
-func (m *subManager) SubscribeContract(ctx context.Context, contract ibkrlib.Contract) (<-chan rpc.Frame, func(), error) {
+func (m *Manager) SubscribeContract(ctx context.Context, contract ibkrlib.Contract) (<-chan rpc.Frame, func(), error) {
 	key := ibkrlib.MarketDataKeyForContract(contract)
 	if key == "" {
 		return nil, func() {}, errors.New("subscribe: contract symbol required")
 	}
 	in := brokerIBKR.Instrument(contract)
-	tap, actualKey, entry, err := m.acquire(ctx, key, true, func(subCtx context.Context, c marketQuotes) (string, broker.SessionBinding, error) {
-		return c.Subscribe(subCtx, in, defaultGenericTicks)
+	tap, actualKey, entry, err := m.acquire(ctx, key, true, func(subCtx context.Context, c Quotes) (string, broker.SessionBinding, error) {
+		return c.Subscribe(subCtx, in, GenericTicks())
 	})
 	if err != nil {
 		return nil, func() {}, err
@@ -309,13 +311,13 @@ func (m *subManager) SubscribeContract(ctx context.Context, contract ibkrlib.Con
 // it doesn't consume per-tick frames.
 //
 // ctx bounds the cold-path slot-acquire; see acquire.
-func (m *subManager) Hold(ctx context.Context, sym string) (func(), error) {
+func (m *Manager) Hold(ctx context.Context, sym string) (func(), error) {
 	sym = strings.ToUpper(strings.TrimSpace(sym))
 	if sym == "" {
 		return func() {}, errors.New("hold: symbol required")
 	}
-	_, key, entry, err := m.acquire(ctx, sym, false, func(subCtx context.Context, c marketQuotes) (string, broker.SessionBinding, error) {
-		return c.SubscribeSymbol(subCtx, sym, defaultGenericTicks)
+	_, key, entry, err := m.acquire(ctx, sym, false, func(subCtx context.Context, c Quotes) (string, broker.SessionBinding, error) {
+		return c.SubscribeSymbol(subCtx, sym, GenericTicks())
 	})
 	if err != nil {
 		return func() {}, err
@@ -333,10 +335,10 @@ func (m *subManager) Hold(ctx context.Context, sym string) (func(), error) {
 // release drops a reference. If tap is non-nil it is also removed from the
 // fan-out and its channel closed. On the last reference, the IBKR line is
 // unsubscribed and the tick loop stopped.
-func (m *subManager) release(sym string, tap *frameTap, expected *subEntry) {
+func (m *Manager) release(sym string, tap *frameTap, expected *subEntry) {
 	m.releaseContext(context.Background(), sym, tap, expected)
 }
-func (m *subManager) releaseContext(ctx context.Context, sym string, tap *frameTap, expected *subEntry) {
+func (m *Manager) releaseContext(ctx context.Context, sym string, tap *frameTap, expected *subEntry) {
 	initLock := m.symInitLock(sym)
 	initLock.Lock()
 	defer initLock.Unlock()
@@ -370,7 +372,7 @@ func (m *subManager) releaseContext(ctx context.Context, sym string, tap *frameT
 	}
 }
 
-func entryCurrent(e *subEntry, c marketQuotes) bool {
+func entryCurrent(e *subEntry, c Quotes) bool {
 	return e.owner == c && c.Current(e.binding)
 }
 
@@ -378,11 +380,11 @@ func entryCurrent(e *subEntry, c marketQuotes) bool {
 // call happens under the per-symbol init lock (held by the caller) so a
 // concurrent Subscribe for the same symbol waits for unsubscribe to
 // complete before issuing a fresh subscribe.
-func (m *subManager) teardown(e *subEntry, sym string) {
+func (m *Manager) teardown(e *subEntry, sym string) {
 	m.teardownContext(context.Background(), e, sym)
 }
 
-func (m *subManager) teardownContext(ctx context.Context, e *subEntry, sym string) {
+func (m *Manager) teardownContext(ctx context.Context, e *subEntry, sym string) {
 	e.stopOnce.Do(func() {
 		close(e.stop)
 		e.mu.Lock()
@@ -406,7 +408,7 @@ func (m *subManager) teardownContext(ctx context.Context, e *subEntry, sym strin
 
 // deferRelease releases a line after its minimum hold, unless the session ended or
 // a new reference took the line back. A retry that is itself refused waits again.
-func (m *subManager) deferRelease(c marketQuotes, binding broker.SessionBinding, sym string, after time.Duration) {
+func (m *Manager) deferRelease(c Quotes, binding broker.SessionBinding, sym string, after time.Duration) {
 	time.AfterFunc(after, func() {
 		initLock := m.symInitLock(sym)
 		initLock.Lock()
@@ -433,10 +435,10 @@ func (m *subManager) deferRelease(c marketQuotes, binding broker.SessionBinding,
 // Gateway-loss detection is the connector() returning nil mid-stream: in
 // that case the loop emits a terminal gateway_lost frame to every tap,
 // closes them, and returns.
-func (m *subManager) tickLoop(e *subEntry) {
+func (m *Manager) tickLoop(e *subEntry) {
 	coalesce := m.coalesce
 	if coalesce <= 0 {
-		coalesce = defaultCoalesceInterval
+		coalesce = coalesceInterval
 	}
 	t := time.NewTicker(coalesce)
 	defer t.Stop()
@@ -506,10 +508,10 @@ func (m *subManager) tickLoop(e *subEntry) {
 // tap channels, removes the entry, and unsubscribes the IBKR line. Idempotent
 // against double-call: a second invocation against an already-torn-down sym
 // is a no-op.
-func (m *subManager) emitError(sym string, code, message string) {
+func (m *Manager) emitError(sym string, code, message string) {
 	m.emitEntryError(sym, nil, code, message)
 }
-func (m *subManager) emitEntryError(sym string, expected *subEntry, code, message string) {
+func (m *Manager) emitEntryError(sym string, expected *subEntry, code, message string) {
 	initLock := m.symInitLock(sym)
 	initLock.Lock()
 	defer initLock.Unlock()
@@ -552,7 +554,7 @@ func (m *subManager) emitEntryError(sym string, expected *subEntry, code, messag
 // Close emits a daemon_shutdown frame to every active subscription and
 // tears them down. Called from Server.Stop so MCP clients and CLI watchers
 // see a structured terminal frame instead of an opaque socket close.
-func (m *subManager) Close() {
+func (m *Manager) Close() {
 	m.subsMu.Lock()
 	syms := make([]string, 0, len(m.subs))
 	for sym := range m.subs {
@@ -564,9 +566,9 @@ func (m *subManager) Close() {
 	}
 }
 
-// heldKeys lists the keys of the lines the manager holds now, the keys the
+// HeldKeys lists the keys of the lines the manager holds now, the keys the
 // broker's quote cache files them under.
-func (m *subManager) heldKeys() []string {
+func (m *Manager) HeldKeys() []string {
 	m.subsMu.Lock()
 	defer m.subsMu.Unlock()
 	out := make([]string, 0, len(m.subs))
@@ -597,14 +599,14 @@ func buildFrame(md *broker.Quote, dt string) rpc.Frame {
 }
 
 // HoldContract retains a shared routed line without a polling frame tap.
-func (m *subManager) HoldContract(ctx context.Context, contract ibkrlib.Contract) (string, func(context.Context), error) {
+func (m *Manager) HoldContract(ctx context.Context, contract ibkrlib.Contract) (string, func(context.Context), error) {
 	key := ibkrlib.MarketDataKeyForContract(contract)
 	if key == "" {
 		return "", func(context.Context) {}, errors.New("contract symbol required")
 	}
 	in := brokerIBKR.Instrument(contract)
-	_, actual, entry, err := m.acquire(ctx, key, false, func(ctx context.Context, c marketQuotes) (string, broker.SessionBinding, error) {
-		return c.Subscribe(ctx, in, defaultGenericTicks)
+	_, actual, entry, err := m.acquire(ctx, key, false, func(ctx context.Context, c Quotes) (string, broker.SessionBinding, error) {
+		return c.Subscribe(ctx, in, GenericTicks())
 	})
 	if err != nil {
 		return "", func(context.Context) {}, err

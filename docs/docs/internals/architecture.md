@@ -94,6 +94,7 @@ say what belongs in a part and what stays in the daemon itself.
 | `leveling` | The repayment plan for a borrowed currency: which currencies pay, how much each converts and what that saves. |
 | `mandatebook` | How much the held book may lose: the book as the mandate measures it, the daily closes it is judged on and the size of a forced cut. |
 | `marketevents` | Borrow availability and fees, the threshold list and trading halts. |
+| `marketlines` | The broker's market-data lines, one per instrument however many read it: their ticks, their release and their end with the session. |
 | `markettape` | The session archive. |
 | `optionchain` | The live option chain: its legs, its lines and what it is fit for. |
 | `orderbook` | The record of orders: the journal of what was ordered and the fold that says what became of it. |

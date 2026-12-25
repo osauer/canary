@@ -100,6 +100,8 @@ marketevents -> ibkrpoll 1
 marketevents -> pkg/ibkr 1
 marketevents -> regimecore 1
 marketevents -> stateio 1
+marketlines -> ibkrpoll 1
+marketlines -> pkg/ibkr 1
 markettape -> corestore 1
 optionchain -> gammastore 1
 optionchain -> ibkrpoll 1
@@ -231,7 +233,6 @@ stock_add.go 339
 strategy_add.go 312
 strategy_orders.go 259
 stress_decisions.go 152
-subs.go 472
 
 [global]
 
@@ -250,6 +251,7 @@ gateway_app_watch.go 1
 handlers_quote.go 1
 market_data.go 2
 market_read.go 2
+marketlines/marketlines.go 1
 order_lifecycle.go 1
 protection_order_snapshot.go 1
 regime_fetch_macro.go 2
@@ -264,7 +266,6 @@ server_connect.go 9
 server_transport.go 1
 setup_coverage.go 1
 simulation.go 1
-subs.go 1
 
 [write]
 
@@ -273,7 +274,7 @@ subs.go 1
 [surface]
 
 [total]
-lines that need nothing of Server 41319
+lines that need nothing of Server 40847
 methods of Server and functions that take it 1744
 
 [lock]
@@ -330,6 +331,9 @@ brokerWriteRuntime.brokerWriteMu -> mandatebook.CloseStore.mu 1
 brokerWriteRuntime.brokerWriteMu -> marketCacheRuntime.minTickMu 1
 brokerWriteRuntime.brokerWriteMu -> marketevents.Cache.borrowFeeFallbackMu 1
 brokerWriteRuntime.brokerWriteMu -> marketevents.Cache.mu 1
+brokerWriteRuntime.brokerWriteMu -> marketlines.Manager.initMu 1
+brokerWriteRuntime.brokerWriteMu -> marketlines.Manager.subsMu 1
+brokerWriteRuntime.brokerWriteMu -> marketlines.subEntry.mu 1
 brokerWriteRuntime.brokerWriteMu -> nudgeStateStore.mu 1
 brokerWriteRuntime.brokerWriteMu -> opendLineBudget.mu 1
 brokerWriteRuntime.brokerWriteMu -> opportunityEngine.mu 1
@@ -369,9 +373,6 @@ brokerWriteRuntime.brokerWriteMu -> rulesRuntime.rulesEvaluationMu 1
 brokerWriteRuntime.brokerWriteMu -> rulesRuntime.rulesMu 1
 brokerWriteRuntime.brokerWriteMu -> rulesRuntime.rulesRegimeStageMu 1
 brokerWriteRuntime.brokerWriteMu -> storageRuntime.holdingLocksMu 1
-brokerWriteRuntime.brokerWriteMu -> subEntry.mu 1
-brokerWriteRuntime.brokerWriteMu -> subManager.initMu 1
-brokerWriteRuntime.brokerWriteMu -> subManager.subsMu 1
 brokerWriteRuntime.deskAuthorityMu -> Server.mu 1
 brokerWriteRuntime.deskAuthorityMu -> automaticSubmissionStore.mu 1
 brokerWriteRuntime.deskAuthorityMu -> coreTargetStore.mu 1

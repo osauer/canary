@@ -109,7 +109,7 @@ func (s *Server) startMarketReadHeld(ctx context.Context, reads broker.Reads, le
 	var keys []string
 	var lines map[string]*broker.Quote
 	if len(holdings) > 0 && reads != nil && s.marketCaches.subs != nil {
-		keys, lines = s.marketCaches.subs.heldKeys(), reads.Snapshot()
+		keys, lines = s.marketCaches.subs.HeldKeys(), reads.Snapshot()
 	}
 	held := make([]marketReadHeldSource, len(holdings))
 	for i, h := range holdings {

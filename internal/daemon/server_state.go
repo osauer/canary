@@ -19,6 +19,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/marketevents"
+	"github.com/osauer/canary/v5/internal/daemon/marketlines"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
@@ -504,7 +505,7 @@ type marketCacheRuntime struct {
 	// streaming quote handler, the snapshot quote handler, and any MCP
 	// resource subscribers. Initialized in New (depends only on Server's
 	// own pointer for the connector lookup).
-	subs *subManager
+	subs *marketlines.Manager
 	// quotes.ExpiryIVCache memoises per-(symbol, expiry) ATM IV so a fresh
 	// chain read for SYM (chain.go) reuses results from earlier calls
 	// within the TTL window. The first call pays the per-expiry

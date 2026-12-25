@@ -1311,7 +1311,7 @@ func (c *Connector) unsubscribeQuoteReader(ctx context.Context, symbol string, b
 
 // AcquireBriefQuote ensures a market-data subscription exists for symbol
 // without disturbing a shared line held by another subscriber (such as
-// subManager or display). The returned release function unsubscribes only when
+// marketlines.Manager or display). The returned release function unsubscribes only when
 // no external subscriber and no other brief reader remain.
 //
 // The reader is counted under the same lock hold that finds or records the

@@ -350,11 +350,3 @@ func (s *Server) riskPolicyBrakeError(draft rpc.OrderDraft, position rpc.OrderPo
 // legacyLiveMarkScope is where v3.25.4 and earlier kept a strategy's
 // marks, for every account alike. Nothing reads it as a measure.
 func legacyLiveMarkScope(id string) string { return "strategy/" + id }
-
-// activeCount reports the number of distinct symbols currently held by
-// the manager. Used by tests; safe to call concurrently.
-func (m *subManager) activeCount() int {
-	m.subsMu.Lock()
-	defer m.subsMu.Unlock()
-	return len(m.subs)
-}
