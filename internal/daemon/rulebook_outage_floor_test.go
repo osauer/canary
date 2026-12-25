@@ -319,7 +319,7 @@ func TestReadersTakeARaisedLatchAsCarried(t *testing.T) {
 				}
 			}
 
-			regime := portfolioPlanRegime(stage, carried, rpc.RulebookPolicyStatus{Status: "active"}, time.Now())
+			regime, _ := s.portfolioPlanRegime(pol, rpc.RulebookPolicyStatus{Status: "active"}, time.Now())
 			plan := &risk.PortfolioPlanPolicy{Contract: risk.PortfolioPlanContract, ValidUntil: time.Now().Add(time.Hour), Targets: []risk.PortfolioPlanTarget{{
 				Symbol: "SYNA", ConID: 101, Currency: "USD", Priority: 1, LowerPctNLV: new(4.0), TargetPctNLV: new(5.0), UpperPctNLV: new(6.0),
 				LimitPrice: new(100.0), EntryRegimes: []string{risk.RegimeBucketEarlyWarning, risk.RegimeBucketConfirmed}, Reason: "Owner target",
