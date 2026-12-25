@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/cashinterest"
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/leveling"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
@@ -441,7 +442,7 @@ func TestCurrencyLevelingEngineRowsCountsAndClone(t *testing.T) {
 		c.ConID, c.MinTick = 12087792, 0.00005
 		return c, resolveErr
 	}
-	rates := func(time.Time) (map[string]leveling.Rate, string, string) {
+	rates := func(time.Time) (map[string]cashinterest.MeasuredRate, string, string) {
 		return levelingRates(), "2026-10-05", ""
 	}
 	engine := &proposalEngine{server: srv, now: func() time.Time { return now }, queued: &queuedAuthStore{}, levelingRatesForTest: rates}

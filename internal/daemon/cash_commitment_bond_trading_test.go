@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/cashinterest"
 	"github.com/osauer/canary/v5/internal/daemon/leveling"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -43,7 +44,7 @@ func TestCashCommitmentBondEngineReadsUnacknowledgedJournal(t *testing.T) {
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: evidence.Now}, scope, nil
 	}
 	engine := &proposalEngine{server: srv, now: srv.now, queued: &queuedAuthStore{},
-		levelingRatesForTest: func(time.Time) (map[string]leveling.Rate, string, string) {
+		levelingRatesForTest: func(time.Time) (map[string]cashinterest.MeasuredRate, string, string) {
 			return levelingRates(), "2026-10-05", ""
 		}}
 	acct := &rpc.AccountResult{AccountID: scope.Account, BaseCurrency: "EUR",

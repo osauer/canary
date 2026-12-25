@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/cashinterest"
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/leveling"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
@@ -28,13 +29,13 @@ func levelingPolicy() *policyfiles.CurrencyLeveling {
 }
 
 // levelingRate is a currency measured on both sides through 2026-10-05.
-func levelingRate(loan, cash float64) leveling.Rate {
-	return leveling.Rate{Loan: new(loan), Cash: new(cash), LoanThrough: "2026-10-05", CashThrough: "2026-10-05"}
+func levelingRate(loan, cash float64) cashinterest.MeasuredRate {
+	return cashinterest.MeasuredRate{Loan: new(loan), Cash: new(cash), LoanThrough: "2026-10-05", CashThrough: "2026-10-05"}
 }
 
 // levelingRates are the illustrative rates of every synthetic currency.
-func levelingRates() map[string]leveling.Rate {
-	return map[string]leveling.Rate{
+func levelingRates() map[string]cashinterest.MeasuredRate {
+	return map[string]cashinterest.MeasuredRate{
 		"EUR": levelingRate(0.034, 0.014), "USD": levelingRate(0.051, 0.033), "CHF": levelingRate(0.015, 0),
 		"AUD": levelingRate(0.056, 0.036), "GBP": levelingRate(0.055, 0.035), "JPY": levelingRate(0.016, 0),
 	}

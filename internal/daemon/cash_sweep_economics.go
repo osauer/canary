@@ -111,7 +111,7 @@ func cashSweepEconomicsAdvisory(prop rpc.TradeProposal, preview *rpc.OrderPrevie
 		return out
 	}
 	// The cash interest forgone is the broker's own credit rate on this
-	// currency (cashplan.CreditSide); without it the estimate makes no
+	// currency (cashinterest.CreditSide); without it the estimate makes no
 	// claim and never assumes a number.
 	cashRate, rateReason := policyfiles.UsableCashRate(s.CashInterest, s.Currency)
 	if cashRate == nil {

@@ -77,6 +77,7 @@ say what belongs in a part and what stays in the daemon itself.
 | `bookdelta` | A held line's base dollar delta and the delta-reducing exit rule. |
 | `briefrows` | The brief's rows, judged and ranked from the snapshots. |
 | `briefview` | The brief's prose. |
+| `cashinterest` | What a currency's cash earns and what borrowing it costs, read from the broker's statements. |
 | `cashplan` | The cash sweep's plan: from each currency's cash, as the broker reports it, to the bill it should buy or sell. |
 | `closeseries` | The daily closes a decision is taken on: whose they are, how fresh, and when to read them again. |
 | `corestore` | The store, `daemon.db`: schema, transactions, backup and recovery. |

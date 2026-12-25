@@ -14,6 +14,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/bondsource"
+	"github.com/osauer/canary/v5/internal/daemon/cashinterest"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -427,7 +428,7 @@ type billPick struct {
 // catches). gainKnown is false without a usable cash rate or maturity.
 func planGain(cp *CurrencyPlan, bill rpc.TradeProposalCashSweepBill, units int, conv bondline.Convention, feeRates map[string]float64) (float64, bool, bool) {
 	ccy := cp.Status.Currency
-	rate, _ := policyfiles.UsableCashRate(CreditSide(cp.Interest, ccy), ccy)
+	rate, _ := policyfiles.UsableCashRate(cashinterest.CreditSide(cp.Interest, ccy), ccy)
 	if rate == nil || bill.Price == nil || !positiveFinite(*bill.Price) || bill.DaysToMaturity <= 0 || !positiveFinite(cp.Rate) || cp.Sizing == nil {
 		return 0, false, false
 	}

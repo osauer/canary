@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
+	"github.com/osauer/canary/v5/internal/daemon/cashinterest"
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -94,7 +95,7 @@ func cashSweepRow(policy policyfiles.Protection, status rpc.ProtectionPolicyStat
 		Cash: cp.Cash, Committed: cp.Committed, KeepCash: cp.Keep, Free: cp.Free, MinTranche: cp.Tranche,
 		MinOrderNotionalBase: sizing.MinOrderBase, MinNetGainBase: bucket.MinNetGain,
 		ReserveHeld: cp.BandKeep - cp.Keep + cp.Carry, Sizing: rpc.CloneCashSweepSizing(cp.Sizing),
-		CashInterest:   cashplan.CreditSide(cp.Interest, ccy),
+		CashInterest:   cashinterest.CreditSide(cp.Interest, ccy),
 		SettlementDays: route.Days, SettlementExchange: route.Exchange, SettlementValidThrough: route.ValidThrough, SettlementSource: route.Source,
 		Session: rpc.CloneBondSession(cp.Session),
 	}
@@ -108,7 +109,7 @@ func cashSweepRow(policy policyfiles.Protection, status rpc.ProtectionPolicyStat
 	var blockers []rpc.TradingBlocker
 	switch cp.Side {
 	case rpc.CashSweepSideInvest:
-		details = append(details, cashplan.CreditWords(block.CashInterest, ccy))
+		details = append(details, cashinterest.CreditWords(block.CashInterest, ccy))
 		block.Rung, block.TargetDays = cp.Rung, cp.TargetDays
 		block.MinMaturityDays, block.MaxMaturityDays = cfg.MinMaturityDays, cfg.MaxMaturityDays
 		block.MaxOrderNotionalBase, block.ExchangeRate, block.HeldToCap = sizing.MaxOrderBase, cp.Rate, cp.HeldToCap

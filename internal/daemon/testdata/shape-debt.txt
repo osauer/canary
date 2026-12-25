@@ -34,15 +34,17 @@ briefrows -> briefview 1
 briefrows -> earnings 1
 briefrows -> gammazero 1
 briefrows -> regimecore 1
+cashinterest -> policyfiles 1
+cashinterest -> reconcile 1
 cashplan -> bondline 1
 cashplan -> bondsource 1
 cashplan -> briefview 1
+cashplan -> cashinterest 1
 cashplan -> corestore 1
 cashplan -> ibkrpoll 1
 cashplan -> orderbook 1
 cashplan -> pkg/ibkr 1
 cashplan -> policyfiles 1
-cashplan -> reconcile 1
 cashplan -> stateio 1
 closeseries -> briefview 1
 closeseries -> corestore 1
@@ -84,6 +86,7 @@ internal/breadth/spx -> corestore 1
 internal/cli -> policyfiles 1
 lendingmarket -> markettape 1
 leveling -> briefview 1
+leveling -> cashinterest 1
 leveling -> cashplan 1
 leveling -> fxrates 1
 leveling -> orderbook 1

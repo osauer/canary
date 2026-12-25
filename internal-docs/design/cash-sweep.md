@@ -9,7 +9,7 @@ The funding-weighted reserve is built but not commissioned: it is not in use
 yet. The ETF fallback is not built.
 
 Code: `internal/daemon/cashplan` (the plan), `proposal_cash_sweep.go` and
-`cash_sweep_*.go` (its inputs, rows and order checks), `bondline`,
+`cash_sweep_*.go` (its inputs, rows and order checks), `cashinterest`, `bondline`,
 `order_preview_bond.go`, `policyfiles/protection.go` (the settings),
 `internal/rpc/cash_sweep.go`, `pkg/ibkr/bond*.go` and
 `internal/risk/cash_sweep_*.go`. Authority and policy rules are in the root

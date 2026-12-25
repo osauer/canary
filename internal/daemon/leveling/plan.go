@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
+	"github.com/osauer/canary/v5/internal/daemon/cashinterest"
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/fxrates"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
@@ -55,7 +56,7 @@ type Input struct {
 	// Rates are each currency's interest rates measured from the broker's
 	// statements; RatesThrough is the latest statement day read and
 	// RatesReason says why none are available.
-	Rates        map[string]Rate
+	Rates        map[string]cashinterest.MeasuredRate
 	RatesThrough string
 	RatesReason  string
 	// Unpaired names the IDEALPRO pairs (EUR.USD) that did not resolve to a
@@ -202,7 +203,7 @@ func (p *planner) run() []Bundle {
 	rates := map[string]float64{}
 	var ready []string
 	for _, ccy := range loans {
-		rate, through, bound, ok := p.in.Rates[ccy].loanRate()
+		rate, through, bound, ok := p.in.Rates[ccy].LoanRate()
 		c := p.cur(ccy)
 		switch {
 		case !ok:
@@ -310,7 +311,7 @@ func (p *planner) payers(candidates []string) map[string]float64 {
 			note(p.in.CommittedUnknown[""])
 			continue
 		}
-		rate, through, bound, ok := p.in.Rates[ccy].cashRate()
+		rate, through, bound, ok := p.in.Rates[ccy].CashRate()
 		if !ok {
 			note("what its cash earns is not in the broker's statements yet")
 			continue

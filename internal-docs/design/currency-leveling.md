@@ -9,7 +9,7 @@ Leveling is off by default. Its broker assumptions A1 to A7 are
 `proof pending: first live conversion`.
 
 Code: `internal/daemon/leveling` (the plan), `proposal_currency_leveling*.go`
-and `currency_leveling_*.go` (its inputs, rows and order checks),
+and `currency_leveling_*.go` (its inputs, rows and order checks), `cashinterest` (the rates),
 `policyfiles/currency_leveling.go` (the settings)
 and `internal/rpc/currency_leveling.go`. Authority and policy rules are in the
 root [AGENTS.md](../../AGENTS.md).
