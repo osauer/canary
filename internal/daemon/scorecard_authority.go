@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/core"
+	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
@@ -442,7 +443,7 @@ func (s *Server) fetchScorecardSeries(ctx context.Context, prev scorecardBarSeri
 	}
 	if err != nil {
 		series.Failures = prev.Failures + 1
-		series.Failure, series.FailedAt = errText(err), now
+		series.Failure, series.FailedAt = briefview.ErrorText(err), now
 		series.RetryAt = now.Add(scorecardRetryAfter(series.Failures))
 		return series, err
 	}

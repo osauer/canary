@@ -67,7 +67,7 @@ alert_shadow_cadence.go 245
 bond_directory.go 391
 bond_evidence.go 660
 bond_facts.go 603
-brief.go 978
+brief.go 977
 broker_opend.go 166
 broker_permissions.go 201
 cash_interest_rates.go 246
@@ -175,7 +175,7 @@ regime_fetch_market.go 470
 regime_projection_recovery.go 300
 reporting.go 295
 risk_policy_manager.go 185
-rulebook.go 1131
+rulebook.go 1125
 rulebook_policy_manager.go 155
 rulebook_regime_stage.go 209
 scorecard_authority.go 367
@@ -375,7 +375,7 @@ subs.go 1
 [surface]
 
 [total]
-lines that need nothing of Server 61933
+lines that need nothing of Server 61926
 methods of Server and functions that take it 1426
 
 [lock]

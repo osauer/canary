@@ -224,9 +224,9 @@ func (s *Server) briefEdgeRow(ctx context.Context) rpc.BriefEdgeRow {
 	row.State, row.Headline, row.Fingerprint = result.State, result.Headline, result.Fingerprint
 	switch result.State {
 	case rpc.EdgeStateCurrent:
-		row.BriefRowState = briefOK("broker-truth decision review current")
+		row.BriefRowState = briefview.OKState("broker-truth decision review current")
 	case rpc.EdgeStateDegraded, rpc.EdgeStateBackfilling, rpc.EdgeStateInsufficient:
-		row.BriefRowState = briefDegraded("broker-truth decision review " + result.State)
+		row.BriefRowState = briefview.DegradedState("broker-truth decision review " + result.State)
 	default:
 		row.BriefRowState = briefview.UnavailableState("broker-truth decision review " + result.State)
 	}
@@ -265,7 +265,7 @@ func (s *Server) composeBriefLastSession(now time.Time) rpc.BriefLastSessionRow 
 		row.BriefRowState = briefview.UnavailableState(fmt.Sprintf("not captured for %s — the daemon records this figure only while running and connected at the official close", date))
 		return row
 	}
-	row.BriefRowState = briefOK("account Daily P&L pinned at the official close; unlike the live row it does not move on off-session marks")
+	row.BriefRowState = briefview.OKState("account Daily P&L pinned at the official close; unlike the live row it does not move on off-session marks")
 	row.DailyPnLBase = new(capture.DailyPnL)
 	row.BaseCurrency = capture.BaseCurrency
 	row.SessionClose = capture.SessionClose
@@ -334,7 +334,7 @@ func briefReadyRows(ready rpc.BriefReadySection) []briefReadyRow {
 		{rpc.BriefReadyRowPolicyDrift, ready.PolicyDrift.Status},
 	}
 	if ready.MonthlyPulse != nil {
-		rows = append(rows, briefReadyRow{rpc.BriefReadyRowMonthlyPulse, briefMonthlyPulseRollupState(ready.MonthlyPulse.Status).Status})
+		rows = append(rows, briefReadyRow{rpc.BriefReadyRowMonthlyPulse, briefview.MonthlyPulseState(ready.MonthlyPulse.Status).Status})
 	}
 	if ready.Config != nil {
 		rows = append(rows, briefReadyRow{rpc.BriefReadyRowConfig, ready.Config.Status})
@@ -450,7 +450,7 @@ func briefReadySectionState(ready rpc.BriefReadySection) rpc.BriefRowState {
 		ready.PremiumAtRisk.BriefRowState, ready.HedgeCost.BriefRowState,
 		ready.Proposals.BriefRowState, ready.PolicyDrift.BriefRowState)
 	if ready.MonthlyPulse != nil {
-		rows = append(rows, briefMonthlyPulseRollupState(ready.MonthlyPulse.Status))
+		rows = append(rows, briefview.MonthlyPulseState(ready.MonthlyPulse.Status))
 	}
 	if ready.Config != nil {
 		rows = append(rows, ready.Config.BriefRowState)
@@ -464,7 +464,7 @@ func briefReadySectionState(ready rpc.BriefReadySection) rpc.BriefRowState {
 // latch or an absent constitution never reads as a clean "no events" line.
 func briefCapitalEvents(capital rpc.BriefCapitalRow, latch rpc.BriefLatchRow) rpc.BriefCapitalEventsRow {
 	row := rpc.BriefCapitalEventsRow{
-		BriefRowState:      briefOK("no capital events this session; adjusted-peak provenance shown"),
+		BriefRowState:      briefview.OKState("no capital events this session; adjusted-peak provenance shown"),
 		Latched:            latch.Latched,
 		LatchedAt:          latch.At,
 		LatchProvisional:   latch.Provisional,
@@ -480,11 +480,11 @@ func briefCapitalEvents(capital rpc.BriefCapitalRow, latch rpc.BriefLatchRow) rp
 	case capital.Status == rpc.BriefStatusUnavailable:
 		row.BriefRowState = briefview.UnavailableState("risk constitution absent; capital events cannot be evaluated")
 	case latch.Latched && latch.Provisional:
-		row.BriefRowState = briefAttention("drawdown latch engaged provisionally; awaiting the broker statement that covers the latch day")
+		row.BriefRowState = briefview.AttentionState("drawdown latch engaged provisionally; awaiting the broker statement that covers the latch day")
 	case latch.Latched && latch.Release == risk.DrawdownReleaseAutomatic:
-		row.BriefRowState = briefAttention("drawdown brake engaged this episode; verified recovery below the block threshold releases it automatically")
+		row.BriefRowState = briefview.AttentionState("drawdown brake engaged this episode; verified recovery below the block threshold releases it automatically")
 	case latch.Latched:
-		row.BriefRowState = briefAttention("drawdown latch engaged this episode and remains open until a human reset")
+		row.BriefRowState = briefview.AttentionState("drawdown latch engaged this episode and remains open until a human reset")
 	}
 	return row
 }
@@ -501,10 +501,10 @@ func (s *Server) briefProposals(_ time.Time) rpc.BriefProposalsRow {
 		return rpc.BriefProposalsRow{BriefRowState: briefview.UnavailableState("proposal outcome journal could not be read")}
 	}
 	if !ok {
-		return rpc.BriefProposalsRow{BriefRowState: briefOK("no protection proposals recorded yet")}
+		return rpc.BriefProposalsRow{BriefRowState: briefview.OKState("no protection proposals recorded yet")}
 	}
 	return rpc.BriefProposalsRow{
-		BriefRowState: briefOK(fmt.Sprintf("%d offered, %d acted in the last recorded session (%s)", offered, acted, day)),
+		BriefRowState: briefview.OKState(fmt.Sprintf("%d offered, %d acted in the last recorded session (%s)", offered, acted, day)),
 		Day:           day, Offered: offered, Acted: acted,
 	}
 }
@@ -537,11 +537,11 @@ func (s *Server) briefReadyProposals() rpc.BriefReadyProposalsRow {
 	}
 	switch {
 	case actionable > 0:
-		row.BriefRowState = briefAttention(fmt.Sprintf("%d protection proposal(s) ready to act, %d blocked%s", actionable, blocked, also))
+		row.BriefRowState = briefview.AttentionState(fmt.Sprintf("%d protection proposal(s) ready to act, %d blocked%s", actionable, blocked, also))
 	case blocked > 0 || queued > 0:
-		row.BriefRowState = briefOK(fmt.Sprintf("no protection proposal is ready to act; %d blocked%s", blocked, also))
+		row.BriefRowState = briefview.OKState(fmt.Sprintf("no protection proposal is ready to act; %d blocked%s", blocked, also))
 	default:
-		row.BriefRowState = briefOK("no protection proposals are staged")
+		row.BriefRowState = briefview.OKState("no protection proposals are staged")
 	}
 	return row
 }
@@ -555,26 +555,26 @@ func composeBriefMarket(now time.Time, acct *rpc.AccountResult, pos *rpc.Positio
 	acctErr, posErr, regimeErr, breadthErr, eventsErr error, sessionOpen bool) (rpc.BriefMarketSection, rpc.StressResult) {
 	out := rpc.BriefMarketSection{}
 	if regimeErr != nil || regime == nil {
-		out.Regime.BriefRowState = briefview.UnavailableState("regime snapshot unavailable: " + errText(regimeErr))
+		out.Regime.BriefRowState = briefview.UnavailableState("regime snapshot unavailable: " + briefview.ErrorText(regimeErr))
 	} else {
-		out.Regime.BriefRowState = briefOK("daemon regime lifecycle and composite verdict")
+		out.Regime.BriefRowState = briefview.OKState("daemon regime lifecycle and composite verdict")
 		out.Regime.Stage = regime.Posture.Stage
 		if out.Regime.Stage == "" {
 			out.Regime.Stage = regime.Lifecycle.Stage
 		}
 		out.Regime.Verdict = regime.Composite.Verdict
 		if len(regime.WarningDetails) > 0 || out.Regime.Stage == "" || out.Regime.Verdict == "" {
-			out.Regime.BriefRowState = briefDegraded("regime returned partial or unclassified evidence")
+			out.Regime.BriefRowState = briefview.DegradedState("regime returned partial or unclassified evidence")
 		}
 		if health := regime.AuthorityHealth; health != nil {
 			switch health.Status {
 			case rpc.RegimeAuthorityUnavailable:
 				out.Regime.BriefRowState = briefview.UnavailableState("daemon Regime last-good authority is unavailable")
 			case rpc.RegimeAuthorityStale:
-				out.Regime.BriefRowState = briefDegraded("daemon Regime verdict is retained stale last-good context")
+				out.Regime.BriefRowState = briefview.DegradedState("daemon Regime verdict is retained stale last-good context")
 			case rpc.RegimeAuthorityFresh:
 				if health.FailureCode != rpc.RegimeAuthorityFailureNone {
-					out.Regime.BriefRowState = briefDegraded("daemon Regime last-good is fresh but its latest authority operation failed")
+					out.Regime.BriefRowState = briefview.DegradedState("daemon Regime last-good is fresh but its latest authority operation failed")
 				}
 			default:
 				out.Regime.BriefRowState = briefview.UnavailableState("daemon Regime authority health is invalid")
@@ -582,9 +582,9 @@ func composeBriefMarket(now time.Time, acct *rpc.AccountResult, pos *rpc.Positio
 		}
 	}
 	if breadthErr != nil || breadth == nil {
-		out.Breadth.BriefRowState = briefview.UnavailableState("breadth snapshot unavailable: " + errText(breadthErr))
+		out.Breadth.BriefRowState = briefview.UnavailableState("breadth snapshot unavailable: " + briefview.ErrorText(breadthErr))
 	} else if breadth.State != rpc.BreadthStateReady {
-		out.Breadth.BriefRowState = briefDegraded("breadth source is " + string(breadth.State))
+		out.Breadth.BriefRowState = briefview.DegradedState("breadth source is " + string(breadth.State))
 	} else {
 		// Name the session on every row. A reading is one trading day's close
 		// and the engine keeps serving the last converged one rather than
@@ -593,14 +593,14 @@ func composeBriefMarket(now time.Time, acct *rpc.AccountResult, pos *rpc.Positio
 		detail := "S&P 500 constituent breadth · " + breadth.SessionKey + " session"
 		switch {
 		case !breadth.Stale:
-			out.Breadth.BriefRowState = briefOK(detail)
+			out.Breadth.BriefRowState = briefview.OKState(detail)
 		case spx.PublicationPending(breadth.SessionKey, breadth.Refreshing, now):
 			// The ordinary post-close window: the newer session's fan-out is
 			// running and still inside its bounded deadline. Degrading here
 			// would light the row for ~90 min after every close.
-			out.Breadth.BriefRowState = briefOK(detail + "; the newer session is still computing")
+			out.Breadth.BriefRowState = briefview.OKState(detail + "; the newer session is still computing")
 		default:
-			out.Breadth.BriefRowState = briefDegraded(detail + "; a newer session is overdue")
+			out.Breadth.BriefRowState = briefview.DegradedState(detail + "; a newer session is overdue")
 		}
 		out.Breadth.PctAbove50DMA = new(breadth.PctAbove50DMA)
 		out.Breadth.PctAbove200DMA = breadth.PctAbove200DMA
@@ -630,11 +630,11 @@ func composeBriefMarket(now time.Time, acct *rpc.AccountResult, pos *rpc.Positio
 	stressInput.MarginHeadroom = margin
 	can := stress.ComputeStress(stressInput)
 	out.Stress = rpc.BriefStressRow{
-		BriefRowState: briefOK("pure stress composition over daemon snapshots"),
+		BriefRowState: briefview.OKState("pure stress composition over daemon snapshots"),
 		Action:        can.Action, Severity: string(can.Severity), Summary: can.Summary,
 	}
 	if acctErr != nil || posErr != nil || regimeErr != nil || eventsErr != nil || can.InputHealth != "ok" {
-		out.Stress.BriefRowState = briefDegraded("stress inputs are partial; unavailable sources remain explicit")
+		out.Stress.BriefRowState = briefview.DegradedState("stress inputs are partial; unavailable sources remain explicit")
 	}
 	out.BriefRowState = briefSectionState("market", out.Regime.BriefRowState, out.Breadth.BriefRowState, out.Gamma.BriefRowState, out.Stress.BriefRowState)
 	return out, can
@@ -647,7 +647,7 @@ func composeBriefGamma(env *rpc.GammaZeroSPXResult, sessionOpen bool, now time.T
 	}
 	if env.Status != rpc.GammaZeroStatusReady || env.Result == nil {
 		cadence := regimecore.GammaOperationalCadence(env, now)
-		row.BriefRowState = briefDegraded("dealer gamma source is " + env.Status + " (" + cadence + ")")
+		row.BriefRowState = briefview.DegradedState("dealer gamma source is " + env.Status + " (" + cadence + ")")
 		return row
 	}
 	computed := env.Result
@@ -660,29 +660,29 @@ func composeBriefGamma(env *rpc.GammaZeroSPXResult, sessionOpen bool, now time.T
 	row.Quality = computed.Quality
 	row.WarningDetails = append([]rpc.GammaWarningDetail(nil), computed.WarningDetails...)
 	row.ProfileMetrics = computed.ProfileMetrics
-	row.BriefRowState = briefOK(row.Underlying + " modeled gamma versus spot")
+	row.BriefRowState = briefview.OKState(row.Underlying + " modeled gamma versus spot")
 	if computed.SpotUnderlying > 0 {
 		row.Spot = new(computed.SpotUnderlying)
 	}
 	row.ZeroGamma, row.GapPct, row.GammaSign, row.AsOf = computed.ZeroGamma, computed.GapPct, computed.GammaSign, computed.AsOf
 	cadence := regimecore.GammaOperationalCadence(env, now)
 	if !sessionOpen && cadence == rpc.DataCadenceNotDue {
-		row.BriefRowState = briefOK("dealer gamma is last-completed-session context; no newer regular-session compute is due")
+		row.BriefRowState = briefview.OKState("dealer gamma is last-completed-session context; no newer regular-session compute is due")
 	} else if cadence == rpc.DataCadenceMissedSession || cadence == rpc.DataCadenceUnknown {
-		row.BriefRowState = briefDegraded("dealer gamma process health is " + cadence)
+		row.BriefRowState = briefview.DegradedState("dealer gamma process health is " + cadence)
 	}
 	if row.Spot == nil || (row.ZeroGamma == nil && row.GammaSign == "") {
-		row.BriefRowState = briefDegraded("gamma result lacks a complete spot/zero-crossing classification")
+		row.BriefRowState = briefview.DegradedState("gamma result lacks a complete spot/zero-crossing classification")
 	}
 	if computed.Quality != nil && computed.Quality.Rankability != rpc.GammaRankabilityRankable &&
 		!(cadence == rpc.DataCadenceNotDue && !sessionOpen && gammaRankabilityCadenceOnly(computed.Quality)) {
-		row.BriefRowState = briefDegraded("gamma is context-only: " + computed.Quality.RankabilityReason)
+		row.BriefRowState = briefview.DegradedState("gamma is context-only: " + computed.Quality.RankabilityReason)
 	}
 	if computed.Quality == nil {
-		row.BriefRowState = briefDegraded("gamma quality is unavailable")
+		row.BriefRowState = briefview.DegradedState("gamma quality is unavailable")
 	}
 	if computed.Scope == rpc.GammaZeroScopeSPY {
-		row.BriefRowState = briefDegraded("SPY proxy context only; canonical SPX gamma is unavailable")
+		row.BriefRowState = briefview.DegradedState("SPY proxy context only; canonical SPX gamma is unavailable")
 	}
 	return row
 }
@@ -698,10 +698,14 @@ func gammaRankabilityCadenceOnly(quality *rpc.GammaSignalQuality) bool {
 func composeBriefCalendar(cal *rpc.MarketCalendarResult, events *rpc.MarketEventsResult, rules *rpc.RulesResult, calErr, eventsErr error, sessionOpen bool, borrowRelevant ...*bool) rpc.BriefCalendarSection {
 	out := rpc.BriefCalendarSection{}
 	if calErr != nil || cal == nil {
-		out.Session.BriefRowState = briefview.UnavailableState("market calendar unavailable: " + errText(calErr))
+		out.Session.BriefRowState = briefview.UnavailableState("market calendar unavailable: " + briefview.ErrorText(calErr))
 	} else {
 		s := cal.Session
-		out.Session = rpc.BriefSessionRow{BriefRowState: briefOK(nonEmptyString(s.Reason, "official session calendar")),
+		reason := s.Reason
+		if strings.TrimSpace(reason) == "" {
+			reason = "official session calendar"
+		}
+		out.Session = rpc.BriefSessionRow{BriefRowState: briefview.OKState(reason),
 			Market: s.Market, State: s.State, IsOpen: s.IsOpen, Open: s.Open, Close: s.Close}
 		if s.NextOpen != nil {
 			out.Session.NextOpen = *s.NextOpen
@@ -761,16 +765,16 @@ func briefMarketEventRows(events *rpc.MarketEventsResult, rules *rpc.RulesResult
 		if kind == "earnings" {
 			flagged = fmt.Sprintf("%d held %s with earnings context", len(syms), briefview.PluralNoun(len(syms), "symbol"))
 		}
-		state := briefOK(flagged)
+		state := briefview.OKState(flagged)
 		if kind == "borrow" && len(borrowRelevant) > 0 && borrowRelevant[0] != nil && !*borrowRelevant[0] {
-			state = briefOK(flagged + "; borrow-fee coverage is not required because there is no short-stock exposure")
+			state = briefview.OKState(flagged + "; borrow-fee coverage is not required because there is no short-stock exposure")
 			rows = append(rows, rpc.BriefMarketEventRow{BriefRowState: state, Kind: kind, Count: len(syms), Symbols: syms})
 			continue
 		}
 		worst, refreshState, lastChecked := briefEventKindHealth(events, kind)
 		switch {
 		case hardErr || (kind == "earnings" && rules == nil):
-			state = briefDegraded(fmt.Sprintf("%d known; one or more event sources are degraded", len(syms)))
+			state = briefview.DegradedState(fmt.Sprintf("%d known; one or more event sources are degraded", len(syms)))
 		case worst == "" || worst == "ok":
 			// healthy source: flagged copy stands as-is
 		case !sessionOpen && (worst == rpc.SourceStatusStale || worst == rpc.SourceStatusUnknown) &&
@@ -783,17 +787,17 @@ func briefMarketEventRows(events *rpc.MarketEventsResult, rules *rpc.RulesResult
 			if len(syms) == 0 {
 				inLast = "no flags in the last good data"
 			}
-			state = briefOK(inLast + "; no fresh update expected while the market is closed (source health " + worst + briefLastChecked(lastChecked) + ")")
+			state = briefview.OKState(inLast + "; no fresh update expected while the market is closed (source health " + worst + briefLastChecked(lastChecked) + ")")
 		default:
 			// Everything else — degraded, partial, any status outside the
 			// known vocabulary, or any non-ok state during an open session —
 			// keeps its weight: a source that misbehaved is not idle.
-			state = briefDegraded(flagged + "; source health is " + worst + briefLastChecked(lastChecked))
+			state = briefview.DegradedState(flagged + "; source health is " + worst + briefLastChecked(lastChecked))
 		}
 		if kind == "earnings" && len(syms) > 0 {
 			unresolved := briefUnresolvedEarnings(rules)
 			if len(unresolved) > 0 {
-				state = briefDegraded(fmt.Sprintf("%d held earnings context unresolved (%s)", len(unresolved), strings.Join(unresolved, ", ")))
+				state = briefview.DegradedState(fmt.Sprintf("%d held earnings context unresolved (%s)", len(unresolved), strings.Join(unresolved, ", ")))
 			}
 			if unknown := briefUnknownEarningsRules(rules); len(unknown) > 0 {
 				verb := "report"
@@ -801,10 +805,10 @@ func briefMarketEventRows(events *rpc.MarketEventsResult, rules *rpc.RulesResult
 					verb = "reports"
 				}
 				if len(unresolved) > 0 {
-					state = briefAttention(fmt.Sprintf("%d held earnings context unresolved (%s) while the %s %s %s unknown; the rulebook cannot confirm the held-name earnings controls",
+					state = briefview.AttentionState(fmt.Sprintf("%d held earnings context unresolved (%s) while the %s %s %s unknown; the rulebook cannot confirm the held-name earnings controls",
 						len(unresolved), strings.Join(unresolved, ", "), strings.Join(unknown, " and "), briefview.PluralNoun(len(unknown), "rule"), verb))
 				} else {
-					state = briefAttention(fmt.Sprintf("%d held earnings upcoming while the %s %s %s unknown; the rulebook cannot confirm the held-name earnings controls",
+					state = briefview.AttentionState(fmt.Sprintf("%d held earnings upcoming while the %s %s %s unknown; the rulebook cannot confirm the held-name earnings controls",
 						len(syms), strings.Join(unknown, " and "), briefview.PluralNoun(len(unknown), "rule"), verb))
 				}
 			}
@@ -993,7 +997,13 @@ func briefUnresolvedEarnings(rules *rpc.RulesResult) []string {
 			unresolved = append(unresolved, strings.ToUpper(row.Symbol)+" (reported on "+row.ReportedOn+"; next date not yet published)")
 			continue
 		}
-		reason := nonEmptyString(row.Reason, nonEmptyString(row.Status, "not_observed"))
+		reason := row.Reason
+		if strings.TrimSpace(reason) == "" {
+			reason = row.Status
+		}
+		if strings.TrimSpace(reason) == "" {
+			reason = "not_observed"
+		}
 		if reason == earnings.ReasonDateWithdrawn {
 			reason = "published date withdrawn before the day"
 		}
@@ -1012,7 +1022,7 @@ func (s *Server) composeBriefPortfolio(acct *rpc.AccountResult, pos *rpc.Positio
 	if acctErr != nil || acct == nil || !briefAccountDataCurrent(acct.Authority) {
 		detail := "account summary unavailable"
 		if acctErr != nil {
-			detail += ": " + errText(acctErr)
+			detail += ": " + briefview.ErrorText(acctErr)
 		} else if acct != nil {
 			detail += ": current account data is not proven"
 		}
@@ -1022,13 +1032,13 @@ func (s *Server) composeBriefPortfolio(acct *rpc.AccountResult, pos *rpc.Positio
 		if !sessionOpen {
 			detail = "account summary in base currency; market closed — daily P&L is the broker's running since-close value at off-session marks, not a completed-session result"
 		}
-		out.Account = rpc.BriefAccountRow{BriefRowState: briefOK(detail),
+		out.Account = rpc.BriefAccountRow{BriefRowState: briefview.OKState(detail),
 			DailyPnLBase: acct.DailyPnL, BaseCurrency: acct.BaseCurrency, AsOf: acct.AsOf}
 		if acct.NetLiquidation > 0 {
 			out.Account.EquityBase = new(acct.NetLiquidation)
 		}
 		if out.Account.EquityBase == nil || acct.DailyPnL == nil {
-			out.Account.BriefRowState = briefDegraded("daily P&L is unavailable; equity remains present")
+			out.Account.BriefRowState = briefview.DegradedState("daily P&L is unavailable; equity remains present")
 			if out.Account.EquityBase == nil {
 				out.Account.Detail = "account equity is unavailable; zero was not substituted"
 			}
@@ -1037,7 +1047,7 @@ func (s *Server) composeBriefPortfolio(acct *rpc.AccountResult, pos *rpc.Positio
 	if posErr != nil || pos == nil || !briefAccountDataCurrent(pos.Authority) {
 		detail := "positions unavailable"
 		if posErr != nil {
-			detail += ": " + errText(posErr)
+			detail += ": " + briefview.ErrorText(posErr)
 		} else if pos != nil {
 			detail += ": current position data is not proven"
 		}
@@ -1053,7 +1063,7 @@ func (s *Server) composeBriefPortfolio(acct *rpc.AccountResult, pos *rpc.Positio
 		// that premium is unknown, so the row's confidence must say so even
 		// though the amount itself is complete.
 		if out.HedgeCost.ExcludedLegs > 0 && out.PremiumAtRisk.Status == rpc.BriefStatusOK {
-			out.PremiumAtRisk.BriefRowState = briefDegraded(fmt.Sprintf(
+			out.PremiumAtRisk.BriefRowState = briefview.DegradedState(fmt.Sprintf(
 				"long-option market value in base currency; %d hedge-candidate %s cannot be classified, so the protective share of this premium is unknown",
 				out.HedgeCost.ExcludedLegs, briefview.PluralNoun(out.HedgeCost.ExcludedLegs, "leg")))
 		}
@@ -1074,7 +1084,7 @@ func briefMovers(pos *rpc.PositionsResult, sessionOpen bool) rpc.BriefMoversRow 
 	if !sessionOpen {
 		detail += " (market closed — broker running values at off-session marks)"
 	}
-	row := rpc.BriefMoversRow{BriefRowState: briefOK(detail)}
+	row := rpc.BriefMoversRow{BriefRowState: briefview.OKState(detail)}
 	for _, group := range pos.ByUnderlying {
 		if group.GroupDailyPnLBase != nil {
 			row.Rows = append(row.Rows, rpc.BriefMover{Symbol: strings.ToUpper(group.Underlying), DailyPnLBase: *group.GroupDailyPnLBase})
@@ -1093,13 +1103,13 @@ func briefMovers(pos *rpc.PositionsResult, sessionOpen bool) rpc.BriefMoversRow 
 		row.Rows = row.Rows[:briefMoverLimit]
 	}
 	if len(row.Rows) == 0 {
-		row.BriefRowState = briefDegraded("no per-underlying daily P&L values are available")
+		row.BriefRowState = briefview.DegradedState("no per-underlying daily P&L values are available")
 	}
 	return row
 }
 
 func briefPremiumAtRisk(pos *rpc.PositionsResult, base string) rpc.BriefMoneyCoverageRow {
-	row := rpc.BriefMoneyCoverageRow{BriefRowState: briefOK("long-option market value in base currency"), BaseCurrency: base}
+	row := rpc.BriefMoneyCoverageRow{BriefRowState: briefview.OKState("long-option market value in base currency"), BaseCurrency: base}
 	var sum float64
 	for _, p := range pos.Options {
 		if p.Quantity <= 0 {
@@ -1116,9 +1126,9 @@ func briefPremiumAtRisk(pos *rpc.PositionsResult, base string) rpc.BriefMoneyCov
 		row.AmountBase = new(sum)
 	}
 	if row.ExcludedLegs > 0 {
-		row.BriefRowState = briefDegraded(fmt.Sprintf("%d long option %s excluded because base market value is unavailable", row.ExcludedLegs, briefview.PluralNoun(row.ExcludedLegs, "leg")))
+		row.BriefRowState = briefview.DegradedState(fmt.Sprintf("%d long option %s excluded because base market value is unavailable", row.ExcludedLegs, briefview.PluralNoun(row.ExcludedLegs, "leg")))
 	} else if row.IncludedLegs == 0 {
-		row.BriefRowState = briefOK("no long option positions")
+		row.BriefRowState = briefview.OKState("no long option positions")
 		zero := 0.0
 		row.AmountBase = &zero
 	}
@@ -1126,7 +1136,7 @@ func briefPremiumAtRisk(pos *rpc.PositionsResult, base string) rpc.BriefMoneyCov
 }
 
 func briefHedgeCost(pos *rpc.PositionsResult, base string, pol risk.RulebookPolicy) rpc.BriefMoneyCoverageRow {
-	row := rpc.BriefMoneyCoverageRow{BriefRowState: briefOK("daily theta of long index puts"), BaseCurrency: base}
+	row := rpc.BriefMoneyCoverageRow{BriefRowState: briefview.OKState("daily theta of long index puts"), BaseCurrency: base}
 	var sum float64
 	for _, p := range pos.Options {
 		candidate := p.Quantity > 0 && strings.EqualFold(p.Right, "P") && pol.IsHedgeSymbol(p.Symbol)
@@ -1151,9 +1161,9 @@ func briefHedgeCost(pos *rpc.PositionsResult, base string, pol risk.RulebookPoli
 		row.AmountBase = new(sum)
 	}
 	if row.ExcludedLegs > 0 {
-		row.BriefRowState = briefDegraded(fmt.Sprintf("%d long index-put %s excluded because Greeks, theta, or FX are unavailable", row.ExcludedLegs, briefview.PluralNoun(row.ExcludedLegs, "leg")))
+		row.BriefRowState = briefview.DegradedState(fmt.Sprintf("%d long index-put %s excluded because Greeks, theta, or FX are unavailable", row.ExcludedLegs, briefview.PluralNoun(row.ExcludedLegs, "leg")))
 	} else if row.IncludedLegs == 0 {
-		row.BriefRowState = briefOK("no long index puts")
+		row.BriefRowState = briefview.OKState("no long index puts")
 		zero := 0.0
 		row.AmountBase = &zero
 	}
@@ -1172,7 +1182,7 @@ func (s *Server) briefWorkingOrders() rpc.BriefCountRow {
 			count++
 		}
 	}
-	return rpc.BriefCountRow{BriefRowState: briefOK("daemon open-orders journal view"), Count: &count}
+	return rpc.BriefCountRow{BriefRowState: briefview.OKState("daemon open-orders journal view"), Count: &count}
 }
 
 // composeBriefRisk frames the constitution's capital state. constitution is
@@ -1188,7 +1198,7 @@ func composeBriefRisk(policy *rpc.RiskPolicyResult, constitution *risk.Constitut
 		return out
 	}
 	c := policy.Capital
-	out.Capital = rpc.BriefCapitalRow{BriefRowState: briefOK("constitution capital state"), Tier: c.Tier,
+	out.Capital = rpc.BriefCapitalRow{BriefRowState: briefview.OKState("constitution capital state"), Tier: c.Tier,
 		Enforcement: c.Enforcement, ConsumedPct: c.ConsumedPct, DrawdownBase: c.DrawdownBase,
 		AdjustedPeakBase: c.AdjustedPeakBase, PeakAsOf: c.PeakAsOf, BaseCurrency: c.BaseCurrency}
 	briefCapitalRowFigures(&out.Capital, policy, constitution)
@@ -1199,15 +1209,15 @@ func composeBriefRisk(policy *rpc.RiskPolicyResult, constitution *risk.Constitut
 	blockDetail := "drawdown block tier is breached; risk-adding orders are refused until it clears, and reductions, closes, cancels and hedges stay open"
 	switch {
 	case c.Tier == risk.CapitalTierBlock || c.BlockLatched || (c.ConsumedPct != nil && *c.ConsumedPct >= 100):
-		out.Capital.BriefRowState = briefAttention(blockDetail)
+		out.Capital.BriefRowState = briefview.AttentionState(blockDetail)
 	case c.Tier == risk.CapitalTierWarn:
-		out.Capital.BriefRowState = briefAttention("advisory drawdown tier is breached; consumed risk capital needs eyes")
+		out.Capital.BriefRowState = briefview.AttentionState("advisory drawdown tier is breached; consumed risk capital needs eyes")
 	case len(policy.Unapproved) > 0 || c.Tier == risk.CapitalTierUnapproved || c.ConsumedPct == nil:
-		out.Capital.BriefRowState = briefDegraded("one or more capital inputs or policy decisions are unapproved")
+		out.Capital.BriefRowState = briefview.DegradedState("one or more capital inputs or policy decisions are unapproved")
 	case c.Tier == risk.CapitalTierUnknown:
-		out.Capital.BriefRowState = briefDegraded("capital state cannot be evaluated from current inputs")
+		out.Capital.BriefRowState = briefview.DegradedState("capital state cannot be evaluated from current inputs")
 	}
-	out.Latch = rpc.BriefLatchRow{BriefRowState: briefOK("drawdown latch is not engaged"), Latched: c.BlockLatched, At: c.LatchedAt,
+	out.Latch = rpc.BriefLatchRow{BriefRowState: briefview.OKState("drawdown latch is not engaged"), Latched: c.BlockLatched, At: c.LatchedAt,
 		Provisional: c.LatchProvisional, ConsumedPctAtLatch: c.LatchConsumedPct}
 	if constitution != nil {
 		out.Latch.Release = constitution.EffectiveDrawdownRelease()
@@ -1219,14 +1229,14 @@ func composeBriefRisk(policy *rpc.RiskPolicyResult, constitution *risk.Constitut
 		// state; it holds attention until the journaled human reset or, under
 		// automatic release, verified recovery below the block threshold.
 		if c.LatchProvisional {
-			out.Latch.BriefRowState = briefAttention("drawdown latch is engaged provisionally; the broker statement covering the latch day will confirm it or dissolve it")
+			out.Latch.BriefRowState = briefview.AttentionState("drawdown latch is engaged provisionally; the broker statement covering the latch day will confirm it or dissolve it")
 		} else if constitution.ReleasesAutomatically() {
-			out.Latch.BriefRowState = briefAttention("drawdown brake is engaged; verified recovery below the block threshold releases it automatically without resetting the peak")
+			out.Latch.BriefRowState = briefview.AttentionState("drawdown brake is engaged; verified recovery below the block threshold releases it automatically without resetting the peak")
 		} else {
-			out.Latch.BriefRowState = briefAttention("drawdown latch is engaged and remains so until a human reset")
+			out.Latch.BriefRowState = briefview.AttentionState("drawdown latch is engaged and remains so until a human reset")
 		}
 	}
-	out.Overrides.BriefRowState = briefOK("no active overrides")
+	out.Overrides.BriefRowState = briefview.OKState("no active overrides")
 	for _, o := range policy.Overrides {
 		if o.Active && !now.After(o.ExpiresAt) {
 			out.Overrides.Rows = append(out.Overrides.Rows, rpc.BriefOverride{Control: o.Control, ExpiresAt: o.ExpiresAt})
@@ -1237,12 +1247,12 @@ func composeBriefRisk(policy *rpc.RiskPolicyResult, constitution *risk.Constitut
 		if len(out.Overrides.Rows) == 1 {
 			verb = "widens"
 		}
-		out.Overrides.BriefRowState = briefAttention(fmt.Sprintf("%d active %s temporarily %s policy controls",
+		out.Overrides.BriefRowState = briefview.AttentionState(fmt.Sprintf("%d active %s temporarily %s policy controls",
 			len(out.Overrides.Rows), briefview.PluralNoun(len(out.Overrides.Rows), "override"), verb))
 	}
 	out.PolicyDrift.SignoffRequired = policy.SignoffRequired
 	out.PolicyDrift.PolicyID, out.PolicyDrift.PolicyVersion = policy.PolicyID, policy.PolicyVersion
-	out.PolicyDrift.BriefRowState = briefOK("all approval pins match")
+	out.PolicyDrift.BriefRowState = briefview.OKState("all approval pins match")
 	unavailable := 0
 	for _, pin := range policy.Inventory {
 		if pin.Status != "match" {
@@ -1254,12 +1264,12 @@ func composeBriefRisk(policy *rpc.RiskPolicyResult, constitution *risk.Constitut
 	}
 	switch {
 	case unavailable > 0:
-		out.PolicyDrift.BriefRowState = briefDegraded(fmt.Sprintf("%d sibling-policy pin(s) cannot read a live identity", unavailable))
+		out.PolicyDrift.BriefRowState = briefview.DegradedState(fmt.Sprintf("%d sibling-policy pin(s) cannot read a live identity", unavailable))
 	case len(out.PolicyDrift.Rows) == 0:
 	case policy.SignoffRequired:
-		out.PolicyDrift.BriefRowState = briefDegraded(fmt.Sprintf("%d sibling-policy approval pin(s) do not match", len(out.PolicyDrift.Rows)))
+		out.PolicyDrift.BriefRowState = briefview.DegradedState(fmt.Sprintf("%d sibling-policy approval pin(s) do not match", len(out.PolicyDrift.Rows)))
 	default:
-		out.PolicyDrift.BriefRowState = briefOK(fmt.Sprintf("%d sibling-policy pin(s) differ from live; sign-off is not required", len(out.PolicyDrift.Rows)))
+		out.PolicyDrift.BriefRowState = briefview.OKState(fmt.Sprintf("%d sibling-policy pin(s) differ from live; sign-off is not required", len(out.PolicyDrift.Rows)))
 	}
 	out.BriefRowState = briefSectionState("risk and limits", out.Capital.BriefRowState, out.Latch.BriefRowState,
 		out.Overrides.BriefRowState, out.PolicyDrift.BriefRowState)
@@ -1277,11 +1287,17 @@ func briefCapitalRowFigures(row *rpc.BriefCapitalRow, policy *rpc.RiskPolicyResu
 	if policy.Capital.Tier == risk.CapitalTierUnapproved || len(policy.Unapproved) > 0 || len(constitution.UnapprovedKeys()) > 0 {
 		return
 	}
-	row.WarnPct = cloneFloat64Ptr(constitution.Drawdown.WarnConsumedPct)
-	row.BlockPct = cloneFloat64Ptr(constitution.Drawdown.BlockConsumedPct)
-	row.ProtectedFloorBase = cloneFloat64Ptr(constitution.Capital.ProtectedFloor)
-	row.DeclaredRiskCapitalBase = cloneFloat64Ptr(constitution.Capital.DeclaredRiskCapital)
-	row.EffectiveRiskCapitalBase = cloneFloat64Ptr(policy.Capital.EffectiveRiskCapitalBase)
+	own := func(v *float64) *float64 {
+		if v == nil {
+			return nil
+		}
+		return new(*v)
+	}
+	row.WarnPct = own(constitution.Drawdown.WarnConsumedPct)
+	row.BlockPct = own(constitution.Drawdown.BlockConsumedPct)
+	row.ProtectedFloorBase = own(constitution.Capital.ProtectedFloor)
+	row.DeclaredRiskCapitalBase = own(constitution.Capital.DeclaredRiskCapital)
+	row.EffectiveRiskCapitalBase = own(policy.Capital.EffectiveRiskCapitalBase)
 	if row.ConsumedPct != nil && !math.IsNaN(*row.ConsumedPct) && !math.IsInf(*row.ConsumedPct, 0) {
 		if row.WarnPct != nil {
 			remWarn := math.Round((*row.WarnPct-*row.ConsumedPct)*100) / 100
@@ -1315,24 +1331,24 @@ func (s *Server) composeBriefProcessForAuthority(policy *rpc.RiskPolicyResult, c
 		out.Reconcile.BriefRowState = briefview.UnavailableState("risk policy unavailable")
 	} else {
 		capital := policy.Capital
-		out.Reconcile = rpc.BriefReconcileRow{BriefRowState: briefOK("reconcile evidence and shared constitution clock"),
+		out.Reconcile = rpc.BriefReconcileRow{BriefRowState: briefview.OKState("reconcile evidence and shared constitution clock"),
 			LastReconciledAt: capital.LastReconciledAt, Source: capital.LastReconcileSource}
 		clock := s.policies.riskCapital.UnreconciledClockForScope(constitution, now, authority.scope)
 		if !clock.Approved {
-			out.Reconcile.BriefRowState = briefDegraded("capital.max_unreconciled_days is unapproved")
+			out.Reconcile.BriefRowState = briefview.DegradedState("capital.max_unreconciled_days is unapproved")
 		} else if capital.LastReconciledAt.IsZero() {
-			out.Reconcile.BriefRowState = briefDegraded("no reconcile evidence has been recorded")
+			out.Reconcile.BriefRowState = briefview.DegradedState("no reconcile evidence has been recorded")
 		} else {
 			out.Reconcile.Deadline, out.Reconcile.DaysRemaining = clock.Deadline, clock.DaysRemaining
 			if clock.Stale {
-				out.Reconcile.BriefRowState = briefDegraded("reconcile evidence is past its declared horizon")
+				out.Reconcile.BriefRowState = briefview.DegradedState("reconcile evidence is past its declared horizon")
 			}
 		}
 	}
 	if recon == nil {
 		out.AutoExtend.BriefRowState = briefview.UnavailableState("reconciliation report unavailable")
 	} else {
-		out.AutoExtend = rpc.BriefAutoExtendRow{BriefRowState: briefOK("no automatic extension recorded"),
+		out.AutoExtend = rpc.BriefAutoExtendRow{BriefRowState: briefview.OKState("no automatic extension recorded"),
 			ReportID: recon.LastAutoExtendReportID, At: recon.LastAutoExtendedAt}
 		if recon.LastAutoExtendReportID != "" {
 			out.AutoExtend.Detail = "latest clean-report automatic extension"
@@ -1355,21 +1371,9 @@ func briefProcessSectionState(process rpc.BriefProcessSection) rpc.BriefRowState
 		process.Rules.BriefRowState,
 	}
 	if process.MonthlyPulse != nil {
-		rows = append(rows, briefMonthlyPulseRollupState(process.MonthlyPulse.Status))
+		rows = append(rows, briefview.MonthlyPulseState(process.MonthlyPulse.Status))
 	}
 	return briefSectionState("process", rows...)
-}
-
-// briefMonthlyPulseRollupState maps the monthly-pulse status vocabulary onto a
-// section-rollup row state. Shared so the Ready movement and the legacy process
-// rollup treat a blocked pulse identically.
-func briefMonthlyPulseRollupState(status string) rpc.BriefRowState {
-	switch status {
-	case rpc.BriefMonthlyPulseNotDue, rpc.BriefMonthlyPulseCompleted:
-		return briefOK("monthly pulse is current")
-	default:
-		return briefDegraded("monthly pulse is blocked by policy evidence")
-	}
 }
 
 func policyPinsReady(inventory []rpc.PolicyPinStatus) bool {
@@ -1392,7 +1396,7 @@ func policyPinsReadable(inventory []rpc.PolicyPinStatus, requireMatch bool) bool
 }
 
 func briefRulesStatus(current *rpc.RulesResult) rpc.BriefRulesRow {
-	row := rpc.BriefRulesRow{BriefRowState: briefOK("all due current rulebook checks pass")}
+	row := rpc.BriefRulesRow{BriefRowState: briefview.OKState("all due current rulebook checks pass")}
 	if current == nil {
 		row.BriefRowState = briefview.UnavailableState("rulebook snapshot unavailable")
 		return row
@@ -1436,9 +1440,9 @@ func briefRulesStatus(current *rpc.RulesResult) rpc.BriefRulesRow {
 	}
 	switch {
 	case row.Act > 0:
-		row.BriefRowState = briefAttention(fmt.Sprintf("%d current %s %s action", row.Act, briefview.PluralNoun(row.Act, "rule"), briefview.Verb(row.Act, "requires", "require")))
+		row.BriefRowState = briefview.AttentionState(fmt.Sprintf("%d current %s %s action", row.Act, briefview.PluralNoun(row.Act, "rule"), briefview.Verb(row.Act, "requires", "require")))
 	case row.Watch > 0 || row.Unknown > 0 || current.Status == "degraded":
-		row.BriefRowState = briefDegraded(fmt.Sprintf("current rulebook: %d watch, %d unknown, %d not evaluated", row.Watch, row.Unknown, row.NotEvaluated))
+		row.BriefRowState = briefview.DegradedState(fmt.Sprintf("current rulebook: %d watch, %d unknown, %d not evaluated", row.Watch, row.Unknown, row.NotEvaluated))
 	case row.Track > 0:
 		row.Detail = fmt.Sprintf("no alerting rule needs attention; %d tracked finding(s), %d not evaluated", row.Track, row.NotEvaluated)
 	case row.NotEvaluated > 0:
@@ -1455,16 +1459,6 @@ func briefContentFingerprint(res *rpc.BriefResult) string {
 	raw, _ := json.Marshal(projection)
 	sum := sha256.Sum256(raw)
 	return "sha256:" + hex.EncodeToString(sum[:])
-}
-
-func briefOK(detail string) rpc.BriefRowState {
-	return rpc.BriefRowState{Status: rpc.BriefStatusOK, Detail: nonEmptyString(detail, "available")}
-}
-func briefAttention(detail string) rpc.BriefRowState {
-	return rpc.BriefRowState{Status: rpc.BriefStatusAttention, Detail: nonEmptyString(detail, "needs attention")}
-}
-func briefDegraded(detail string) rpc.BriefRowState {
-	return rpc.BriefRowState{Status: rpc.BriefStatusDegraded, Detail: nonEmptyString(detail, "degraded")}
 }
 
 // briefSectionState rolls a section up to its worst child — attention
@@ -1495,12 +1489,12 @@ func briefSectionState(name string, rows ...rpc.BriefRowState) rpc.BriefRowState
 		if degraded+unavailable > 0 {
 			detail += fmt.Sprintf("; %d degraded or unavailable", degraded+unavailable)
 		}
-		return briefAttention(detail)
+		return briefview.AttentionState(detail)
 	}
 	if ok != len(rows) {
-		return briefDegraded(fmt.Sprintf("%s: %d of %d %s degraded or unavailable", name, degraded+unavailable, len(rows), briefview.PluralNoun(len(rows), "row")))
+		return briefview.DegradedState(fmt.Sprintf("%s: %d of %d %s degraded or unavailable", name, degraded+unavailable, len(rows), briefview.PluralNoun(len(rows), "row")))
 	}
-	return briefOK(name + " section complete")
+	return briefview.OKState(name + " section complete")
 }
 
 func mapKeysSorted(set map[string]struct{}) []string {

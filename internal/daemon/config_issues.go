@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -105,7 +106,7 @@ func (s *Server) briefConfigRow() *rpc.BriefConfigRow {
 	if len(issues) == 0 {
 		return nil
 	}
-	row := &rpc.BriefConfigRow{BriefRowState: briefAttention(s.configIssueSummary())}
+	row := &rpc.BriefConfigRow{BriefRowState: briefview.AttentionState(s.configIssueSummary())}
 	for _, issue := range issues {
 		row.Issues = append(row.Issues, issue.String())
 	}

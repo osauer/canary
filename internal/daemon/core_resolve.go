@@ -266,7 +266,7 @@ func (s *Server) resolveInstrument(ctx context.Context, inst register.Instrument
 		next.contract, next.lines, next.hold = pin.contract, pin.lines, pin.hold
 	}
 	if err != nil && !errors.Is(err, ibkrlib.ErrNoListing) {
-		next.err = errText(err)
+		next.err = briefview.ErrorText(err)
 		if s.logger != nil && ctx.Err() == nil {
 			s.logger.Warnf("%s's contract for %s in %s: IBKR gave no answer: %s; asked again in %s", name, inst.ISIN, inst.Currency, next.err, corePinRetryAfter)
 		}

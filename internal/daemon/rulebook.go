@@ -19,6 +19,7 @@ import (
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/earningsdates"
@@ -505,7 +506,7 @@ func (s *Server) evaluateRulesModeLocked(ctx context.Context, includeTape, allow
 	accountCompletedAt := time.Now().UTC()
 	if acctErr != nil || acct == nil {
 		in.Account = risk.SourceState{Healthy: false, Reason: "account_unavailable"}
-		health = append(health, rpc.SourceHealth{Source: "account", Status: "unavailable", Notes: []string{errText(acctErr)}})
+		health = append(health, rpc.SourceHealth{Source: "account", Status: "unavailable", Notes: []string{briefview.ErrorText(acctErr)}})
 	} else {
 		accountState, accountHealth := rulebookAccountSourceHealth(brokerScope, acct, accountAuthority, dailyPnLDue, accountCompletedAt)
 		in.Account = accountState
@@ -535,7 +536,7 @@ func (s *Server) evaluateRulesModeLocked(ctx context.Context, includeTape, allow
 	switch {
 	case posErr != nil || pos == nil:
 		in.Positions = risk.SourceState{Healthy: false, Reason: "positions_unavailable"}
-		health = append(health, rpc.SourceHealth{Source: "positions", Status: "unavailable", Notes: []string{errText(posErr)}})
+		health = append(health, rpc.SourceHealth{Source: "positions", Status: "unavailable", Notes: []string{briefview.ErrorText(posErr)}})
 	case proposalPositionsUnprimed(pos, acct, portfolioHealth):
 		in.Positions = risk.SourceState{Healthy: false, Reason: "positions_pending"}
 		health = append(health, rpc.SourceHealth{Source: "positions", Status: "pending",
@@ -1873,13 +1874,6 @@ func (s *Server) journalRuleTransitionsBound(res *rpc.RulesResult, binding ruleb
 	}
 	_ = f.Close()
 	s.rules.rulesJournalMu.Unlock()
-}
-
-func errText(err error) string {
-	if err == nil {
-		return "unavailable"
-	}
-	return err.Error()
 }
 
 // netExposureSide names the side rule 15 flags, from its contributors' signed
