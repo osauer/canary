@@ -313,7 +313,7 @@ func edgeForwardToday(id string, latest *edgeSessionStamp, now time.Time) *rpc.E
 	// The line is recorded; premium at risk at the last statement is not
 	// worked out, so a buy now is not sorted.
 	out.Group = edgecore.ForwardGroupNotSorted
-	out.PremiumBudgetActPct, out.PremiumBudgetSet = cloneAmount(latest.PremiumBudgetActPct), latest.PremiumBudgetSet
+	out.PremiumBudgetActPct, out.PremiumBudgetSet = cloneFloat64Ptr(latest.PremiumBudgetActPct), latest.PremiumBudgetSet
 	return out
 }
 

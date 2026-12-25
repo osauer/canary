@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"math"
 	"slices"
 	"sort"
 	"strconv"
@@ -19,8 +18,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/edgeview"
 	"github.com/osauer/canary/v5/internal/daemon/flexstore"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -1069,14 +1068,14 @@ func (s *Server) edgeSnapshotResult(ctx context.Context, req *rpc.Request) (*rpc
 	}
 	window, horizon, limit := params.Window, params.HorizonSessions, params.Limit
 	if !s.flexQueryConfigured() && !s.simulatorLocalStatementsLoaded(ctx) {
-		return edgeStateOnlyResult(rpc.EdgeStateActionRequired, "flex_configuration_required", window, horizon, params.AutomaticHorizon), nil, nil
+		return edgeview.StateOnly(rpc.EdgeStateActionRequired, "flex_configuration_required", window, horizon, params.AutomaticHorizon), nil, nil
 	}
 	if s.coreStore == nil {
 		return nil, nil, fmt.Errorf("edge authority is unavailable")
 	}
 	scope := s.currentBrokerStateScope()
 	if !brokerScopeConcrete(scope) {
-		return edgeStateOnlyResult(rpc.EdgeStateUnavailable, "account_scope_unavailable", window, horizon, params.AutomaticHorizon), nil, nil
+		return edgeview.StateOnly(rpc.EdgeStateUnavailable, "account_scope_unavailable", window, horizon, params.AutomaticHorizon), nil, nil
 	}
 	scopeFingerprint := edgeScopeFingerprint(scope)
 	publication, ok, err := s.loadEdgePublication(ctx)
@@ -1085,10 +1084,10 @@ func (s *Server) edgeSnapshotResult(ctx context.Context, req *rpc.Request) (*rpc
 	}
 	if !ok {
 		state, reason := rpc.EdgeStateBackfilling, "snapshot_pending"
-		return edgeStateOnlyResult(state, reason, window, horizon, params.AutomaticHorizon), nil, nil
+		return edgeview.StateOnly(state, reason, window, horizon, params.AutomaticHorizon), nil, nil
 	}
 	if publication.ScopeFingerprint != scopeFingerprint {
-		return edgeStateOnlyResult(rpc.EdgeStateUnavailable, "account_scope_changed", window, horizon, params.AutomaticHorizon), nil, nil
+		return edgeview.StateOnly(rpc.EdgeStateUnavailable, "account_scope_changed", window, horizon, params.AutomaticHorizon), nil, nil
 	}
 	currentEvidence, fingerprintErr := s.edgeProjectionFingerprint(ctx, scope, scopeFingerprint)
 	if fingerprintErr != nil {
@@ -1098,15 +1097,15 @@ func (s *Server) edgeSnapshotResult(ctx context.Context, req *rpc.Request) (*rpc
 	}
 	coreResult, haveWindow := publication.Windows[window]
 	if haveWindow && params.AutomaticHorizon {
-		horizon = selectAutomaticEdgeHorizon(coreResult)
+		horizon = edgeview.SelectHorizon(coreResult)
 	}
-	result := edgeStateOnlyResult(publication.State, publication.Reason, window, horizon, params.AutomaticHorizon)
+	result := edgeview.StateOnly(publication.State, publication.Reason, window, horizon, params.AutomaticHorizon)
 	if result.Setup != nil {
 		result.Setup.MissingRequirements = append([]string(nil), publication.MissingRequirements...)
 	}
 	result.LastFullRevalidation = publication.LastFullRevalidation
 	if haveWindow {
-		populateRPCEdgeResult(result, coreResult, horizon, limit, params.OptionOffset, params.OptionLimit, params.AutomaticHorizon)
+		edgeview.Populate(result, coreResult, horizon, limit, params.OptionOffset, params.OptionLimit, params.AutomaticHorizon)
 		result.State, result.Reason = publication.State, publication.Reason
 	}
 	if params.ChangeID != "" {
@@ -1116,7 +1115,7 @@ func (s *Server) edgeSnapshotResult(ctx context.Context, req *rpc.Request) (*rpc
 		found := false
 		for _, change := range coreResult.Changes {
 			if change.ID == params.ChangeID {
-				result.Change = rpcEdgeChange(change)
+				result.Change = edgeview.Change(change)
 				result.Change.PriorSession, result.Change.DecisionSession = s.edgeChangeSessionStamps(ctx, change.ExecutedAt)
 				found = true
 				break
@@ -1130,7 +1129,7 @@ func (s *Server) edgeSnapshotResult(ctx context.Context, req *rpc.Request) (*rpc
 		if !haveWindow {
 			return nil, nil, errBadRequest("edge option is unavailable before a snapshot is published")
 		}
-		if detail := rpcEdgeOptionDetail(coreResult.Options, params.OptionID); detail != nil {
+		if detail := edgeview.OptionDetail(coreResult.Options, params.OptionID); detail != nil {
 			result.Option = detail
 		} else {
 			return nil, nil, errBadRequest("edge option id was not found in this window")
@@ -1145,7 +1144,7 @@ func (s *Server) edgeSnapshotResult(ctx context.Context, req *rpc.Request) (*rpc
 		result.ProtectionState = "changed"
 	}
 	if result.ProtectionState != "current" {
-		withholdEdgeProtectionContext(result)
+		edgeview.WithholdProtection(result)
 	}
 	if fingerprintErr == nil && currentEvidence == publication.EvidenceFingerprint && result.Account != nil && result.Account.ActualTo.After(result.Account.ActualFrom) {
 		projectionScope := s.activeStatementProjectionScope()
@@ -1158,7 +1157,7 @@ func (s *Server) edgeSnapshotResult(ctx context.Context, req *rpc.Request) (*rpc
 		}
 	}
 	if !sameBrokerScope(scope, s.currentBrokerStateScope()) {
-		return edgeStateOnlyResult(rpc.EdgeStateUnavailable, "account_scope_changed", window, horizon, params.AutomaticHorizon), nil, nil
+		return edgeview.StateOnly(rpc.EdgeStateUnavailable, "account_scope_changed", window, horizon, params.AutomaticHorizon), nil, nil
 	}
 	// The forward tests count from the full review window whatever window
 	// the reader asked for, with protection evidence only where the reply
@@ -1171,470 +1170,4 @@ func (s *Server) edgeSnapshotResult(ctx context.Context, req *rpc.Request) (*rpc
 		return nil, nil, fmt.Errorf("invalid Edge publication: %w", err)
 	}
 	return result, forward, nil
-}
-
-func edgeStateOnlyResult(state, reason, window string, horizon int, automatic bool) *rpc.EdgeResult {
-	mode := "explicit"
-	if automatic {
-		mode = "automatic"
-	}
-	result := &rpc.EdgeResult{
-		SchemaVersion: edgecore.SchemaVersion, State: state, Reason: reason, Window: window,
-		HorizonSessions: horizon, AutomaticHorizon: automatic,
-		HorizonSelection: rpc.EdgeHorizonSelection{Mode: mode, Reason: "snapshot_unavailable", MinimumSample: edgecore.MinimumPatternSample, MinimumCoveragePct: edgecore.MinimumAutomaticCoveragePct},
-		MarketContext:    []rpc.EdgeMarketContextRollup{}, MarketContextMissing: []string{},
-		ActionRollups: []rpc.EdgeActionRollup{}, Findings: []rpc.EdgeFinding{},
-		Verdicts: rpc.EdgeVerdicts{Counts: []rpc.EdgeVerdictCount{}, Recent: []rpc.EdgeTradeVerdict{}}, ForwardTests: []rpc.EdgeForwardTest{},
-		Options: rpc.EdgeOptionReview{Realized: rpc.EdgeOptionRealizedReview{Episodes: []rpc.EdgeOptionEpisodeSummary{}}, Open: rpc.EdgeOptionOpenReview{Positions: []rpc.EdgeOptionOpenPositionSummary{}},
-			Decisions: rpc.EdgeOptionDecisions{Reasons: map[string]int{}, Actions: []rpc.EdgeOptionDecisionRoll{}}},
-		Coverage: rpc.EdgeCoverage{ScoredByHorizon: map[int]int{}, ReasonCounts: map[string]int{}}, NotExecution: true,
-	}
-	if state == rpc.EdgeStateActionRequired || state == rpc.EdgeStateInsufficient && reason == "trade_history_unproved" {
-		result.Setup = edgeSetup(reason)
-	}
-	return result
-}
-
-func edgeSetup(reason string) *rpc.EdgeSetup {
-	steps := flexstmt.SetupSteps()
-	if reason == "trade_history_unproved" {
-		steps = []string{
-			"Open the saved Activity Flex Query in IBKR Client Portal.",
-			"Under Trades choose Executions, choose Select All fields, and save the query.",
-			"Canary detects the corrected report and rebuilds the 365-day database automatically; use canary reporting status to follow it. Edge needs no parameters or debug export.",
-		}
-	}
-	setup := &rpc.EdgeSetup{ManifestVersion: flexstmt.ManifestVersion, Steps: steps}
-	for _, section := range flexstmt.CanonicalQueryManifest() {
-		setup.Sections = append(setup.Sections, rpc.EdgeSectionRequirement{Key: section.Key, Label: section.Label, LevelOfDetail: section.LevelOfDetail, Fields: append([]string(nil), section.RequiredFields...)})
-	}
-	return setup
-}
-
-func populateRPCEdgeResult(out *rpc.EdgeResult, in edgecore.Result, horizon, limit, optionOffset, optionLimit int, automatic bool) {
-	out.AsOf, out.Account, out.Fingerprint = in.AsOf, rpcEdgeAccount(in.Account), in.Fingerprint
-	out.HorizonSessions, out.AutomaticHorizon = horizon, automatic
-	out.HorizonSelection = edgeHorizonSelection(in, horizon, automatic)
-	out.Coverage = rpc.EdgeCoverage{TradeChanges: in.Coverage.TradeChanges, EligibleChanges: in.Coverage.EligibleChanges, ScoredByHorizon: cloneIntMap(in.Coverage.ScoredByHorizon), ReasonCounts: cloneStringIntMap(in.Coverage.ReasonCounts), PresentSections: append([]string(nil), in.Coverage.PresentSections...), MissingSections: append([]string(nil), in.Coverage.MissingSections...)}
-	out.Method = rpc.EdgeMethod{Metric: in.Method.Metric, Counterfactual: in.Method.Counterfactual, HorizonDefinition: in.Method.HorizonDefinition, HeadlineSelection: in.Method.HeadlineSelection, FindingRanking: in.Method.FindingRanking, MaterialityGate: in.Method.MaterialityGate, AutomaticHorizon: in.Method.AutomaticHorizon, MarketContext: in.Method.MarketContext, AccountDefinition: in.Method.AccountDefinition, Exclusions: in.Method.Exclusions, OptionsMethod: in.Method.OptionsMethod, NoCausalClaim: in.Method.NoCausalClaim, NoPredictiveClaim: in.Method.NoPredictiveClaim, NotInvestmentAdvice: in.Method.NotInvestmentAdvice}
-	for _, rollup := range in.Rollups {
-		row := rpc.EdgeActionRollup{Action: rollup.Action}
-		for _, item := range rollup.Horizons {
-			row.Horizons = append(row.Horizons, rpc.EdgeHorizonRollup{Sessions: item.Sessions, SampleCount: item.SampleCount, TotalBase: cloneAmount(item.TotalBase), MedianBase: cloneAmount(item.MedianBase), MarketContext: rpcEdgeMarketContextRollups(item.MarketContext)})
-		}
-		out.ActionRollups = append(out.ActionRollups, row)
-	}
-	for _, finding := range in.Findings {
-		if finding.HorizonSessions != horizon || len(out.Findings) >= limit {
-			continue
-		}
-		out.Findings = append(out.Findings, rpc.EdgeFinding{ChangeID: finding.ChangeID, Symbol: finding.Symbol, Action: finding.Action, Direction: finding.Direction, ExecutedAt: finding.ExecutedAt, HorizonSessions: finding.HorizonSessions, DecisionNotionalBase: finding.DecisionNotionalBase, DecisionImpactBase: finding.DecisionImpactBase, DecisionImpactPct: finding.DecisionImpactPct, MarketContext: rpcEdgeMarketContext(finding.MarketContext)})
-	}
-	out.Patterns = make([]rpc.EdgeDecisionPattern, 0, len(in.Patterns))
-	for _, pattern := range in.Patterns {
-		out.Patterns = append(out.Patterns, rpcEdgeDecisionPattern(pattern))
-	}
-	out.Options = rpcEdgeOptionReview(in.Options, optionOffset, optionLimit)
-	out.Verdicts = rpcEdgeVerdicts(in)
-	out.Headline = edgeHeadline(out)
-}
-
-func selectAutomaticEdgeHorizon(in edgecore.Result) int {
-	bestHorizon, bestScored, bestLargest := 20, -1, -1
-	for _, horizon := range []int{20, 5, 1} {
-		selection := edgeHorizonSelection(in, horizon, true)
-		if selection.Adequate {
-			return horizon
-		}
-		if selection.ScoredChanges > bestScored || selection.ScoredChanges == bestScored && selection.LargestActionSample > bestLargest {
-			bestHorizon, bestScored, bestLargest = horizon, selection.ScoredChanges, selection.LargestActionSample
-		}
-	}
-	return bestHorizon
-}
-
-func edgeHorizonSelection(in edgecore.Result, horizon int, automatic bool) rpc.EdgeHorizonSelection {
-	mode, reason := "explicit", "explicit_override"
-	if automatic {
-		mode, reason = "automatic", "best_available"
-	}
-	eligible, scored := in.Coverage.EligibleChanges, in.Coverage.ScoredByHorizon[horizon]
-	coveragePct := 0.0
-	if eligible > 0 {
-		coveragePct = float64(scored) / float64(eligible) * 100
-	}
-	largest := 0
-	for _, rollup := range in.Rollups {
-		for _, item := range rollup.Horizons {
-			if item.Sessions == horizon && item.SampleCount > largest {
-				largest = item.SampleCount
-			}
-		}
-	}
-	adequate := scored >= edgecore.MinimumPatternSample && largest >= edgecore.MinimumPatternSample && coveragePct >= edgecore.MinimumAutomaticCoveragePct
-	if automatic && adequate {
-		reason = "longest_adequately_covered"
-	}
-	return rpc.EdgeHorizonSelection{Mode: mode, Reason: reason, EligibleChanges: eligible, ScoredChanges: scored, CoveragePct: coveragePct, LargestActionSample: largest, MinimumSample: edgecore.MinimumPatternSample, MinimumCoveragePct: edgecore.MinimumAutomaticCoveragePct, Adequate: adequate}
-}
-
-func edgeHeadline(result *rpc.EdgeResult) string {
-	result.ReviewAction, result.ReviewDirection, result.ReviewNote = "", "", ""
-	result.MarketContext = []rpc.EdgeMarketContextRollup{}
-	result.MarketContextMissing = []string{}
-	result.Headline = edgeUnselectedHeadline(result)
-	populateEdgeLearningSummary(result)
-	return result.Headline
-}
-
-func edgeUnselectedHeadline(result *rpc.EdgeResult) string {
-	if slices.Contains(result.Coverage.MissingSections, "trades") {
-		return "The completed one-year broker report returned no Trades section, so Canary cannot reconstruct past decisions. If this account traded during the period, verify Trades at execution detail in the saved Activity Flex Query; otherwise there is no trade history to score."
-	}
-	if result.Coverage.TradeChanges == 0 {
-		return fmt.Sprintf("No position changes were observed in returned IBKR evidence for this %s window; account P/L remains separate when proven.", result.Window)
-	}
-	selection := result.HorizonSelection
-	if result.Account == nil || result.Account.StartingEquityBase <= 0 {
-		return fmt.Sprintf("No repeated %d-session pattern can clear the account-relative materiality gate because starting equity is unavailable; %d of %d eligible changes were scored.", result.HorizonSessions, selection.ScoredChanges, selection.EligibleChanges)
-	}
-	scored := fmt.Sprintf("%d of %d eligible changes were scored", selection.ScoredChanges, selection.EligibleChanges)
-	if !selection.Adequate {
-		// Name every evidence gate that failed. A reader must be able to tell
-		// a coverage shortfall from a thin action sample without the JSON.
-		parts := []string{scored}
-		if selection.ScoredChanges < edgecore.MinimumPatternSample {
-			parts = append(parts, fmt.Sprintf("at least %d scored changes are required", edgecore.MinimumPatternSample))
-		}
-		if selection.LargestActionSample < edgecore.MinimumPatternSample {
-			parts = append(parts, fmt.Sprintf("the largest action sample is %d; at least %d is required within one action and direction", selection.LargestActionSample, edgecore.MinimumPatternSample))
-		}
-		if selection.CoveragePct < edgecore.MinimumAutomaticCoveragePct {
-			parts = append(parts, fmt.Sprintf("coverage is %.1f%%; at least %.0f%% is required", selection.CoveragePct, edgecore.MinimumAutomaticCoveragePct))
-		}
-		return fmt.Sprintf("No repeated %d-session pattern clears the evidence gates: %s.", result.HorizonSessions, strings.Join(parts, "; "))
-	}
-	// Patterns split each action by direction, so the largest group can be
-	// smaller than the pooled action sample the selection reports. A result
-	// without typed patterns falls back to that pooled sample.
-	largest, split := 0, false
-	for _, p := range result.Patterns {
-		for _, h := range p.Horizons {
-			if h.Sessions == result.HorizonSessions {
-				largest, split = max(largest, h.SampleCount), true
-			}
-		}
-	}
-	if !split {
-		largest = selection.LargestActionSample
-	}
-	if largest < edgecore.MinimumPatternSample {
-		return fmt.Sprintf("No repeated %d-session pattern clears the evidence gates: %s, but the largest action and direction group has %d %s; at least %d is required.", result.HorizonSessions, scored, largest, briefview.PluralNoun(largest, "observation"), edgecore.MinimumPatternSample)
-	}
-	return fmt.Sprintf("No repeated %d-session pattern clears the account-materiality gates: %s and the largest action and direction group has %d observations, but no group reaches %.2f%% of starting equity in total impact and %.2f%% in median impact.", result.HorizonSessions, scored, largest, edgecore.MinimumPatternTotalImpactEquityPct, edgecore.MinimumFindingImpactEquityPct)
-}
-
-func edgeActionPlural(action string) string {
-	switch action {
-	case edgecore.ActionOpen:
-		return "opens"
-	case edgecore.ActionAdd:
-		return "adds"
-	case edgecore.ActionTrim:
-		return "trims"
-	case edgecore.ActionExit:
-		return "exits"
-	default:
-		return "changes"
-	}
-}
-
-func rpcEdgeAccount(in *edgecore.AccountResult) *rpc.EdgeAccountResult {
-	if in == nil {
-		return nil
-	}
-	return &rpc.EdgeAccountResult{BaseCurrency: in.BaseCurrency, RequestedFrom: in.RequestedFrom, ActualFrom: in.ActualFrom, ActualTo: in.ActualTo, StartingEquityBase: in.StartingEquityBase, EndingEquityBase: in.EndingEquityBase, ExternalFlowsBase: in.ExternalFlowsBase, ProfitLossBase: in.ProfitLossBase, Definition: in.Definition}
-}
-
-// rpcEdgeOptionReview projects one page of each option list. Counts and
-// known totals always describe every row; offset and limit pick rows from
-// one canonical order, so pages of any size walk each list without a gap or
-// a repeat.
-func rpcEdgeOptionReview(in edgecore.OptionReview, offset, limit int) rpc.EdgeOptionReview {
-	out := rpc.EdgeOptionReview{
-		Cycles:    rpcEdgeOptionCycles(in.Cycles, offset, limit),
-		Decisions: rpcEdgeOptionDecisions(in.Decisions),
-		Coverage: rpc.EdgeOptionCoverage{
-			ExecutionEpisodes: in.Coverage.ExecutionEpisodes, OpeningEpisodes: in.Coverage.OpeningEpisodes,
-			OpeningOnlyZeroEpisodes: in.Coverage.OpeningOnlyZeroEpisodes, ClosingEpisodes: in.Coverage.ClosingEpisodes,
-			MixedEpisodes: in.Coverage.MixedEpisodes, UnknownEpisodes: in.Coverage.UnknownEpisodes, EventEpisodes: in.Coverage.EventEpisodes,
-		},
-		Realized: rpc.EdgeOptionRealizedReview{
-			KnownPNLBase: cloneAmount(in.Realized.KnownPNLBase), PositiveCount: in.Realized.PositiveCount, NegativeCount: in.Realized.NegativeCount,
-			FlatCount: in.Realized.FlatCount, CompleteCount: in.Realized.CompleteCount, PartialCount: in.Realized.PartialCount,
-			UnavailableCount: in.Realized.UnavailableCount, TotalCount: len(in.Realized.Episodes), Episodes: []rpc.EdgeOptionEpisodeSummary{},
-		},
-		Open: rpc.EdgeOptionOpenReview{
-			SnapshotDate: in.Open.SnapshotDate, KnownPNLBase: cloneAmount(in.Open.KnownPNLBase), PositiveCount: in.Open.PositiveCount,
-			NegativeCount: in.Open.NegativeCount, FlatCount: in.Open.FlatCount, CompleteCount: in.Open.CompleteCount,
-			UnavailableCount: in.Open.UnavailableCount, TotalCount: len(in.Open.Positions), Positions: []rpc.EdgeOptionOpenPositionSummary{},
-		},
-	}
-	episodes, next := edgeOptionPage(orderEdgeOptionEpisodes(in.Realized.Episodes), offset, limit)
-	for _, episode := range episodes {
-		out.Realized.Episodes = append(out.Realized.Episodes, rpcEdgeOptionEpisodeSummary(episode))
-	}
-	out.Realized.Offset, out.Realized.NextOffset = offset, next
-	out.Realized.Truncated = out.Realized.TotalCount > len(out.Realized.Episodes)
-	positions, next := edgeOptionPage(orderEdgeOptionOpenPositions(in.Open.Positions), offset, limit)
-	for _, position := range positions {
-		out.Open.Positions = append(out.Open.Positions, rpcEdgeOptionOpenSummary(position))
-	}
-	out.Open.Offset, out.Open.NextOffset = offset, next
-	out.Open.Truncated = out.Open.TotalCount > len(out.Open.Positions)
-	return out
-}
-
-// edgeOptionPage returns rows [offset, offset+limit) of an ordered list and
-// the offset of the next page, nil when no row remains.
-func edgeOptionPage[T any](ordered []T, offset, limit int) ([]T, *int) {
-	start := min(max(offset, 0), len(ordered))
-	end := min(len(ordered), start+limit)
-	if end < len(ordered) {
-		return ordered[start:end], &end
-	}
-	return ordered[start:end], nil
-}
-
-// orderEdgeOptionEpisodes is the canonical realized order: episodes with a
-// numeric P/L ranked as the default page shows them, then the rest, which
-// are counted but never magnitude-ranked, in their dated order.
-func orderEdgeOptionEpisodes(in []edgecore.OptionEpisode) []edgecore.OptionEpisode {
-	out := rankEdgeOptionEpisodes(in, rpc.MaxEdgeOptionResults)
-	for _, episode := range in {
-		if episode.RealizedPNLBase == nil {
-			out = append(out, episode)
-		}
-	}
-	return out
-}
-
-func orderEdgeOptionOpenPositions(in []edgecore.OptionOpenPosition) []edgecore.OptionOpenPosition {
-	out := rankEdgeOptionOpenPositions(in, rpc.MaxEdgeOptionResults)
-	for _, position := range in {
-		if position.OpenPNLBase == nil {
-			out = append(out, position)
-		}
-	}
-	return out
-}
-
-func rankEdgeOptionEpisodes(in []edgecore.OptionEpisode, seat int) []edgecore.OptionEpisode {
-	candidates := make([]edgecore.OptionEpisode, 0, len(in))
-	for _, episode := range in {
-		if episode.RealizedPNLBase != nil {
-			candidates = append(candidates, episode)
-		}
-	}
-	sort.Slice(candidates, func(i, j int) bool {
-		left, right := math.Abs(*candidates[i].RealizedPNLBase), math.Abs(*candidates[j].RealizedPNLBase)
-		if math.Abs(left-right) > 1e-12 {
-			return left > right
-		}
-		return candidates[i].ID < candidates[j].ID
-	})
-	return seatEdgeOptionSigns(candidates, seat, func(row edgecore.OptionEpisode) float64 { return *row.RealizedPNLBase })
-}
-
-func rankEdgeOptionOpenPositions(in []edgecore.OptionOpenPosition, seat int) []edgecore.OptionOpenPosition {
-	candidates := make([]edgecore.OptionOpenPosition, 0, len(in))
-	for _, position := range in {
-		if position.OpenPNLBase != nil {
-			candidates = append(candidates, position)
-		}
-	}
-	sort.Slice(candidates, func(i, j int) bool {
-		left, right := math.Abs(*candidates[i].OpenPNLBase), math.Abs(*candidates[j].OpenPNLBase)
-		if math.Abs(left-right) > 1e-12 {
-			return left > right
-		}
-		return candidates[i].ID < candidates[j].ID
-	})
-	return seatEdgeOptionSigns(candidates, seat, func(row edgecore.OptionOpenPosition) float64 { return *row.OpenPNLBase })
-}
-
-// seatEdgeOptionSigns returns every row of a magnitude-sorted list, with a
-// gain and a loss inside the first seat rows when both exist: the first row
-// of a missing sign moves into the last seat and the rows it passes shift
-// down one place, so the order stays a permutation and paging stays whole.
-func seatEdgeOptionSigns[T any](sorted []T, seat int, value func(T) float64) []T {
-	out := append([]T{}, sorted...)
-	if seat <= 0 || len(out) <= seat {
-		return out
-	}
-	hasPositive, hasNegative := false, false
-	for _, row := range out[:seat] {
-		hasPositive = hasPositive || value(row) > 0
-		hasNegative = hasNegative || value(row) < 0
-	}
-	if hasPositive && hasNegative {
-		return out
-	}
-	for j := seat; j < len(out); j++ {
-		if row := out[j]; !hasPositive && value(row) > 0 || !hasNegative && value(row) < 0 {
-			copy(out[seat:j+1], out[seat-1:j])
-			out[seat-1] = row
-			break
-		}
-	}
-	sort.SliceStable(out[:seat], func(i, j int) bool { return math.Abs(value(out[i])) > math.Abs(value(out[j])) })
-	return out
-}
-
-func rpcEdgeOptionEpisodeSummary(in edgecore.OptionEpisode) rpc.EdgeOptionEpisodeSummary {
-	out := rpc.EdgeOptionEpisodeSummary{
-		ID: in.ID, Grouping: in.Grouping, Lifecycle: in.Lifecycle, EventType: in.EventType, Underlying: in.Underlying,
-		ActivityFrom: in.ActivityFrom, ActivityTo: in.ActivityTo, RealizedPNLBase: cloneAmount(in.RealizedPNLBase), PNLStatus: in.PNLStatus,
-		MissingEvidence: append([]string(nil), in.MissingEvidence...), Legs: []rpc.EdgeOptionLegIdentity{},
-	}
-	for _, leg := range in.Legs {
-		out.Legs = append(out.Legs, rpc.EdgeOptionLegIdentity{Symbol: leg.Symbol, Underlying: leg.Underlying, Expiry: leg.Expiry, Strike: cloneAmount(leg.Strike), PutCall: leg.PutCall})
-	}
-	return out
-}
-
-func rpcEdgeOptionOpenSummary(in edgecore.OptionOpenPosition) rpc.EdgeOptionOpenPositionSummary {
-	return rpc.EdgeOptionOpenPositionSummary{
-		ID: in.ID, Symbol: in.Symbol, Underlying: in.Underlying, SnapshotDate: in.SnapshotDate, Expiry: in.Expiry,
-		Strike: cloneAmount(in.Strike), PutCall: in.PutCall, OpenPNLBase: cloneAmount(in.OpenPNLBase), PNLStatus: in.PNLStatus,
-		MissingEvidence: append([]string(nil), in.MissingEvidence...),
-	}
-}
-
-func rpcEdgeOptionDetail(in edgecore.OptionReview, id string) *rpc.EdgeOptionDetail {
-	for _, episode := range in.Realized.Episodes {
-		if episode.ID != id {
-			continue
-		}
-		detail := rpcEdgeOptionEpisodeDetail(episode)
-		return &rpc.EdgeOptionDetail{ID: id, Kind: "realized_episode", Episode: &detail}
-	}
-	for _, position := range in.Open.Positions {
-		if position.ID != id {
-			continue
-		}
-		detail := rpcEdgeOptionOpenDetail(position)
-		return &rpc.EdgeOptionDetail{ID: id, Kind: "open_position", OpenPosition: &detail}
-	}
-	return nil
-}
-
-func rpcEdgeOptionEpisodeDetail(in edgecore.OptionEpisode) rpc.EdgeOptionEpisodeDetail {
-	out := rpc.EdgeOptionEpisodeDetail{
-		ID: in.ID, Grouping: in.Grouping, Lifecycle: in.Lifecycle, EventType: in.EventType, Underlying: in.Underlying,
-		ActivityFrom: in.ActivityFrom, ActivityTo: in.ActivityTo, RealizedPNLBase: cloneAmount(in.RealizedPNLBase), PNLStatus: in.PNLStatus,
-		MissingEvidence: append([]string(nil), in.MissingEvidence...), Legs: []rpc.EdgeOptionEpisodeLeg{},
-	}
-	for _, leg := range in.Legs {
-		out.Legs = append(out.Legs, rpc.EdgeOptionEpisodeLeg{
-			ID: leg.ID, Symbol: leg.Symbol, Underlying: leg.Underlying, Expiry: leg.Expiry, Strike: cloneAmount(leg.Strike), PutCall: leg.PutCall,
-			Multiplier: cloneAmount(leg.Multiplier), Side: leg.Side, OpenClose: leg.OpenClose, Quantity: cloneAmount(leg.Quantity), ExecutionPrice: cloneAmount(leg.ExecutionPrice),
-			Currency: leg.Currency, RealizedPNLBase: cloneAmount(leg.RealizedPNLBase), DirectCostsBase: cloneAmount(leg.DirectCostsBase), MissingEvidence: append([]string(nil), leg.MissingEvidence...),
-		})
-	}
-	return out
-}
-
-func rpcEdgeOptionOpenDetail(in edgecore.OptionOpenPosition) rpc.EdgeOptionOpenPositionDetail {
-	return rpc.EdgeOptionOpenPositionDetail{
-		EdgeOptionOpenPositionSummary: rpcEdgeOptionOpenSummary(in), Multiplier: cloneAmount(in.Multiplier), Side: in.Side,
-		Quantity: cloneAmount(in.Quantity), MarkPrice: cloneAmount(in.MarkPrice), CostBasisMoney: cloneAmount(in.CostBasisMoney), Currency: in.Currency,
-	}
-}
-
-func rpcEdgeChange(in edgecore.Change) *rpc.EdgeChangeDetail {
-	out := &rpc.EdgeChangeDetail{ProtectionContext: rpcEdgeProtectionContext(in.ProtectionContext), ID: in.ID, Symbol: in.Symbol, AssetClass: in.AssetClass, Currency: in.Currency, Action: in.Action, Direction: in.Direction, ExecutedAt: in.ExecutedAt, DeltaQuantity: in.DeltaQuantity, PositionBefore: in.PositionBefore, PositionAfter: in.PositionAfter, ExecutionVWAP: cloneAmount(in.ExecutionVWAP), Multiplier: cloneAmount(in.Multiplier), ExecutionNotionalBase: cloneAmount(in.ExecutionNotionalBase), DirectCostsBase: cloneAmount(in.DirectCostsBase)}
-	for _, score := range in.Scores {
-		row := rpc.EdgeHorizonScore{Sessions: score.Sessions, HorizonClose: cloneAmount(score.HorizonClose), CloseSource: score.CloseSource, HorizonFX: cloneAmount(score.HorizonFX), DecisionNotionalBase: cloneAmount(score.DecisionNotionalBase), DecisionImpactBase: cloneAmount(score.DecisionImpactBase), DecisionImpactPct: cloneAmount(score.DecisionImpactPct), MarketContext: rpcEdgeMarketContext(score.MarketContext), Reason: score.Reason}
-		if score.HorizonDay != nil {
-			day := *score.HorizonDay
-			row.HorizonDay = &day
-		}
-		out.Scores = append(out.Scores, row)
-	}
-	out.Verdict = rpcEdgeVerdict(in.Verdict)
-	out.Position = rpcEdgeChangePosition(in.Position)
-	return out
-}
-
-// rpcEdgeChangePosition serves what an option decision's position says
-// about it. The price the kept contracts fetched later stays out: the price
-// after a sale is collected for sell-or-hold rules, read in aggregate
-// (options.decisions), and is not said row by row.
-func rpcEdgeChangePosition(in *edgecore.PositionOutcome) *rpc.EdgeChangePosition {
-	if in == nil {
-		return nil
-	}
-	return &rpc.EdgeChangePosition{State: in.State, Reason: in.Reason, PositionID: in.PositionID, ClosedBy: in.ClosedBy, PositionGrade: in.PositionGrade,
-		PositionPNLBase: cloneAmount(in.PositionPNLBase), ReferenceKind: in.ReferenceKind, ResultPct: cloneAmount(in.ResultPct)}
-}
-
-func rpcEdgeVerdict(in edgecore.Verdict) rpc.EdgeVerdict {
-	if in.Label == "" {
-		// A publication written before verdicts existed.
-		return rpc.EdgeVerdict{Label: edgecore.VerdictNone}
-	}
-	return rpc.EdgeVerdict{Label: in.Label, Basis: in.Basis, Sessions: in.Sessions, ImpactBase: cloneAmount(in.ImpactBase), Reason: in.Reason}
-}
-
-// rpcEdgeVerdicts lists the newest decisions first; in.Changes is in
-// execution order.
-func rpcEdgeVerdicts(in edgecore.Result) rpc.EdgeVerdicts {
-	out := rpc.EdgeVerdicts{Counts: []rpc.EdgeVerdictCount{}, Recent: []rpc.EdgeTradeVerdict{}}
-	for _, row := range in.Verdicts {
-		out.Counts = append(out.Counts, rpc.EdgeVerdictCount{AssetClass: row.AssetClass, Helped: row.Helped, Hurt: row.Hurt, NoDifference: row.NoDifference, None: row.None})
-	}
-	for _, change := range slices.Backward(in.Changes) {
-		if len(out.Recent) == rpc.MaxEdgeRecentVerdicts {
-			break
-		}
-		out.Recent = append(out.Recent, rpc.EdgeTradeVerdict{ChangeID: change.ID, Symbol: change.Symbol, AssetClass: change.AssetClass, Action: change.Action, Direction: change.Direction, ExecutedAt: change.ExecutedAt, Verdict: rpcEdgeVerdict(change.Verdict), Position: rpcEdgeChangePosition(change.Position)})
-	}
-	return out
-}
-
-func rpcEdgeMarketContext(in []edgecore.MarketContext) []rpc.EdgeMarketContext {
-	out := make([]rpc.EdgeMarketContext, 0, len(in))
-	for _, row := range in {
-		out = append(out, rpc.EdgeMarketContext{Key: row.Key, Label: row.Label, Kind: row.Kind, StartDay: row.StartDay, EndDay: row.EndDay, StartClose: row.StartClose, EndClose: row.EndClose, ChangePct: row.ChangePct, ChangePoints: cloneAmount(row.ChangePoints)})
-	}
-	return out
-}
-
-func rpcEdgeMarketContextRollups(in []edgecore.MarketContextRollup) []rpc.EdgeMarketContextRollup {
-	out := make([]rpc.EdgeMarketContextRollup, 0, len(in))
-	for _, row := range in {
-		out = append(out, rpc.EdgeMarketContextRollup{Key: row.Key, Label: row.Label, Kind: row.Kind, SampleCount: row.SampleCount, MedianChangePct: cloneAmount(row.MedianChangePct), MedianChangePoints: cloneAmount(row.MedianChangePoints)})
-	}
-	return out
-}
-
-func cloneAmount(value *float64) *float64 {
-	if value == nil {
-		return nil
-	}
-	copy := *value
-	return &copy
-}
-
-func cloneIntMap(in map[int]int) map[int]int {
-	out := make(map[int]int, len(in))
-	maps.Copy(out, in)
-	return out
-}
-
-func cloneStringIntMap(in map[string]int) map[string]int {
-	out := make(map[string]int, len(in))
-	maps.Copy(out, in)
-	return out
 }

@@ -15,6 +15,7 @@ coreupgrade -> corestore 1
 coreupgrade -> stateio 1
 earnings -> corestore 1
 earnings -> stateio 1
+edgeview -> briefview 1
 flexfetch -> corestore 1
 flexfetch -> flexstore 1
 flexfetch -> stateio 1
@@ -87,8 +88,7 @@ data_health.go 391
 data_health_collect.go 235
 delta_reduction.go 337
 earnings_wsh.go 441
-edge_authority.go 749
-edge_learning.go 159
+edge_authority.go 332
 edge_levels.go 305
 edge_protection_context.go 171
 fill_quotes.go 697

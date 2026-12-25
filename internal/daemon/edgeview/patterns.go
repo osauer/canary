@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package edgeview
 
 import (
 	"fmt"
@@ -151,7 +151,9 @@ func rpcEdgeOptionCycles(in edgecore.OptionCycles, offset, limit int) rpc.EdgeOp
 	return out
 }
 
-func withholdEdgeProtectionContext(out *rpc.EdgeResult) {
+// WithholdProtection removes the protection evidence from a reply whose local
+// records are not the ones the analysis was made with.
+func WithholdProtection(out *rpc.EdgeResult) {
 	for i := range out.Patterns {
 		for j := range out.Patterns[i].Horizons {
 			out.Patterns[i].Horizons[j].LinkedProtectionCount = 0

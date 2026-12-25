@@ -20,7 +20,6 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/reconcile"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
-	edgecore "github.com/osauer/canary/v5/internal/edge"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -95,16 +94,6 @@ func edgeStatementsForScope(statements []flexstmt.Statement, scope stateio.Broke
 		}
 	}
 	return out
-}
-
-func selectEdgeOptionEpisodes(in []edgecore.OptionEpisode, limit int) []edgecore.OptionEpisode {
-	ranked := rankEdgeOptionEpisodes(in, limit)
-	return ranked[:min(len(ranked), max(limit, 0))]
-}
-
-func selectEdgeOptionOpenPositions(in []edgecore.OptionOpenPosition, limit int) []edgecore.OptionOpenPosition {
-	ranked := rankEdgeOptionOpenPositions(in, limit)
-	return ranked[:min(len(ranked), max(limit, 0))]
 }
 
 // loadRetainedFlexStatements parses every retained raw statement, newest

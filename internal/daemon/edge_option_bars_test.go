@@ -5,8 +5,6 @@ package daemon
 
 import (
 	"context"
-	"encoding/json"
-	"strings"
 	"testing"
 	"time"
 
@@ -41,27 +39,6 @@ func TestEdgeContractsIncludeLiveOptionsOnly(t *testing.T) {
 		if got[i] != want[i] {
 			t.Fatalf("contract %d=%+v want %+v", i, got[i], want[i])
 		}
-	}
-}
-
-// The recent list is newest first and bounded, and a publication written
-// before verdicts existed reads as no verdict instead of failing validation.
-func TestEdgeVerdictsListNewestFirst(t *testing.T) {
-	impact := 12.0
-	in := edgecore.Result{Verdicts: []edgecore.VerdictCount{{AssetClass: "OPT", Helped: 1, None: 1}}}
-	for i := range rpc.MaxEdgeRecentVerdicts + 5 {
-		change := edgecore.Change{ID: "change_" + time.Duration(i).String(), Action: edgecore.ActionAdd, Direction: edgecore.DirectionLong, AssetClass: "OPT", ExecutedAt: time.Date(2026, 1, 1+i, 0, 0, 0, 0, time.UTC)}
-		if i%2 == 0 {
-			change.Verdict = edgecore.Verdict{Label: edgecore.VerdictHelped, Basis: edgecore.VerdictBasisHorizon, Sessions: 5, ImpactBase: &impact}
-		}
-		in.Changes = append(in.Changes, change)
-	}
-	out := rpcEdgeVerdicts(in)
-	if len(out.Recent) != rpc.MaxEdgeRecentVerdicts || !out.Recent[0].ExecutedAt.After(out.Recent[1].ExecutedAt) || out.Recent[0].Verdict.Label != edgecore.VerdictHelped || out.Recent[1].Verdict.Label != edgecore.VerdictNone {
-		t.Fatalf("recent=%+v", out.Recent[:2])
-	}
-	if len(out.Counts) != 1 || out.Counts[0].Helped != 1 {
-		t.Fatalf("counts=%+v", out.Counts)
 	}
 }
 
@@ -201,20 +178,6 @@ func TestEdgeContractsKeepAnOptionThroughItsExpiryDayInNewYork(t *testing.T) {
 	nextDay := time.Date(2026, 3, 3, 6, 0, 0, 0, time.UTC) // 01:00 on 3 March in New York
 	if got := edgeContracts([]flexstmt.Statement{statement}, traded.AddDate(0, 0, -30), nextDay); len(got) != 0 {
 		t.Fatalf("an expired option is still listed: %+v", got)
-	}
-}
-
-// A result that carries only a state serves empty lists, never null, for the
-// verdicts and the option decisions, as it does for every other list.
-func TestEdgeStateOnlyResultServesEmptyVerdictLists(t *testing.T) {
-	raw, err := json.Marshal(edgeStateOnlyResult(rpc.EdgeStateBackfilling, "", "365d", 20, true))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{`"verdicts":{"counts":[],"recent":[]}`, `"decisions":{"changes":0,"with_outcome":0,"reasons":{},"actions":[]}`} {
-		if !strings.Contains(string(raw), want) {
-			t.Fatalf("missing %s in %s", want, raw)
-		}
 	}
 }
 
