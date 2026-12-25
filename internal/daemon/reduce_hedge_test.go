@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/osauer/canary/v5/internal/daemon/closeseries"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -29,7 +28,7 @@ func hedgeServer(t *testing.T, rows ...rpc.PositionView) *Server {
 func hedgeServerOn(t *testing.T, s *Server, rows ...rpc.PositionView) *Server {
 	t.Helper()
 	in := keepMandateEvaluation(t, s, mandateReductionBook(rows...))
-	in.FX["USD"] = closeseries.Input(mandateTestSeries("fx:USD", 0.08, 9, 0), mandateTestNow)
+	in.FX["USD"] = mandatebook.SeriesInput(mandateTestSeries("fx:USD", 0.08, 9, 0), mandateTestNow)
 	if in.FXNow == nil {
 		in.FXNow = map[string]float64{}
 	}

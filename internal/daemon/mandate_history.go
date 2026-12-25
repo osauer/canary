@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
-	"github.com/osauer/canary/v5/internal/daemon/closeseries"
 	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/mandate"
@@ -39,32 +38,32 @@ const (
 )
 
 // closeAccess hands the store of daily closes the database and the log.
-func (s *Server) closeAccess() closeseries.Access {
-	return closeseries.Access{Core: s.coreStore, Warnf: s.warnf, Infof: s.infof}
+func (s *Server) closeAccess() mandatebook.StoreAccess {
+	return mandatebook.StoreAccess{Core: s.coreStore, Warnf: s.warnf, Infof: s.infof}
 }
 
 // mandateHistorySeries is the kept series under key.
-func (s *Server) mandateHistorySeries(ctx context.Context, key string) *closeseries.Series {
+func (s *Server) mandateHistorySeries(ctx context.Context, key string) *mandatebook.CloseSeries {
 	return s.engines.mandateHistory.Get(ctx, s.closeAccess(), key)
 }
 
 // mandateHistoryForNeed is the kept series that proves to be need's.
-func (s *Server) mandateHistoryForNeed(ctx context.Context, need closeseries.Need) *closeseries.Series {
+func (s *Server) mandateHistoryForNeed(ctx context.Context, need mandatebook.SeriesNeed) *mandatebook.CloseSeries {
 	return s.engines.mandateHistory.ForNeed(ctx, s.closeAccess(), need)
 }
 
 // saveMandateSeries keeps one series.
-func (s *Server) saveMandateSeries(ctx context.Context, series *closeseries.Series) error {
+func (s *Server) saveMandateSeries(ctx context.Context, series *mandatebook.CloseSeries) error {
 	return s.engines.mandateHistory.Save(ctx, s.closeAccess(), series)
 }
 
 // mandateHistoryNeedsWithRequests is what one background pass reads: the
 // book's needs, then the standing requests the book does not already need.
-func (s *Server) mandateHistoryNeedsWithRequests(ctx context.Context, pos *rpc.PositionsResult, base string, now time.Time) []closeseries.Need {
+func (s *Server) mandateHistoryNeedsWithRequests(ctx context.Context, pos *rpc.PositionsResult, base string, now time.Time) []mandatebook.SeriesNeed {
 	needs := mandateHistoryNeeds(pos, base, s.registerFundLines(ctx))
 	for _, req := range s.engines.mandateHistory.Requests(now) {
-		if !slices.ContainsFunc(needs, func(n closeseries.Need) bool {
-			return closeseries.Bind(n).Key == closeseries.Bind(req).Key
+		if !slices.ContainsFunc(needs, func(n mandatebook.SeriesNeed) bool {
+			return mandatebook.BindNeed(n).Key == mandatebook.BindNeed(req).Key
 		}) {
 			needs = append(needs, req)
 		}
@@ -77,12 +76,12 @@ func (s *Server) mandateHistoryNeedsWithRequests(ctx context.Context, pos *rpc.P
 // index, also when lines names its ISIN by leg ID), the underlying of every
 // held option, the index proxy and the base currency's pair against every
 // other held currency.
-func mandateHistoryNeeds(pos *rpc.PositionsResult, base string, lines map[string]string) []closeseries.Need {
+func mandateHistoryNeeds(pos *rpc.PositionsResult, base string, lines map[string]string) []mandatebook.SeriesNeed {
 	base = normCcy(base)
-	needs := map[string]closeseries.Need{}
-	add := func(need closeseries.Need) {
+	needs := map[string]mandatebook.SeriesNeed{}
+	add := func(need mandatebook.SeriesNeed) {
 		if existing, ok := needs[need.Key]; ok {
-			if existing.Ambiguous || closeseries.ContractsConflict(existing.Contract, need.Contract) {
+			if existing.Ambiguous || mandatebook.ContractsConflict(existing.Contract, need.Contract) {
 				existing.Ambiguous = true
 				needs[need.Key] = existing
 				return
@@ -96,7 +95,7 @@ func mandateHistoryNeeds(pos *rpc.PositionsResult, base string, lines map[string
 		}
 		needs[need.Key] = need
 	}
-	add(closeseries.IndexNeed())
+	add(mandatebook.IndexSeriesNeed())
 	currencies := map[string]bool{}
 	if pos != nil {
 		for _, row := range pos.Stocks {
@@ -108,11 +107,11 @@ func mandateHistoryNeeds(pos *rpc.PositionsResult, base string, lines map[string
 			if mandate.ReturnsSeriesFor(sym, row.Currency, lines[mandatebook.LegID(row)]) != sym {
 				continue // moved by its proxy's returns (mandate.ReturnsProxies), which the book always reads
 			}
-			add(closeseries.Need{Key: "u:" + sym, Contract: rpc.ContractParams{ConID: row.ConID, Symbol: sym, SecType: "STK", Currency: normCcy(row.Currency), Exchange: "SMART", PrimaryExch: strings.ToUpper(strings.TrimSpace(row.PrimaryExch))}})
+			add(mandatebook.SeriesNeed{Key: "u:" + sym, Contract: rpc.ContractParams{ConID: row.ConID, Symbol: sym, SecType: "STK", Currency: normCcy(row.Currency), Exchange: "SMART", PrimaryExch: strings.ToUpper(strings.TrimSpace(row.PrimaryExch))}})
 		}
 		for _, row := range pos.Options {
 			sym := normSym(row.Symbol)
-			add(closeseries.Need{Key: "u:" + sym, Contract: mandateOptionUnderlyingContract(sym, normCcy(row.Currency))})
+			add(mandatebook.SeriesNeed{Key: "u:" + sym, Contract: mandateOptionUnderlyingContract(sym, normCcy(row.Currency))})
 			currencies[normCcy(row.Currency)] = true
 		}
 	}
@@ -122,18 +121,18 @@ func mandateHistoryNeeds(pos *rpc.PositionsResult, base string, lines map[string
 		}
 		add(mandateFXNeed(base, ccy))
 	}
-	out := make([]closeseries.Need, 0, len(needs))
+	out := make([]mandatebook.SeriesNeed, 0, len(needs))
 	for _, need := range needs {
 		out = append(out, need)
 	}
-	slices.SortFunc(out, func(a, b closeseries.Need) int { return strings.Compare(a.Key, b.Key) })
+	slices.SortFunc(out, func(a, b mandatebook.SeriesNeed) int { return strings.Compare(a.Key, b.Key) })
 	return out
 }
 
 // mandateFXNeed is the rate series a book in base reads for a line in ccy.
-// closeseries.Input turns its closes into base units per unit of ccy.
-func mandateFXNeed(base, ccy string) closeseries.Need {
-	return closeseries.Need{Key: "fx:" + ccy, Contract: fxHistoryContract(base, ccy)}
+// mandatebook.SeriesInput turns its closes into base units per unit of ccy.
+func mandateFXNeed(base, ccy string) mandatebook.SeriesNeed {
+	return mandatebook.SeriesNeed{Key: "fx:" + ccy, Contract: fxHistoryContract(base, ccy)}
 }
 
 // fxHistoryContract is the pair symbol.currency as the broker lists it. A
@@ -144,14 +143,14 @@ func mandateFXNeed(base, ccy string) closeseries.Need {
 // whichever way it was asked. A pair outside those majors comes back as
 // asked, as every pair did before: for it nothing here knows the listed
 // order. Whoever reads the closes checks which way the pair runs
-// (closeseries.QuotedIn).
+// (mandatebook.SeriesQuotedIn).
 func fxHistoryContract(symbol, currency string) rpc.ContractParams {
 	symbol, currency = normCcy(symbol), normCcy(currency)
 	if listed, _, err := canonicalOrderFXContract(symbol, currency); err == nil {
 		symbol, currency = listed.Symbol, listed.Currency
 	}
 	// The venue is left out, as it always was: a kept series is found again
-	// by this identity (closeseries.Bind).
+	// by this identity (mandatebook.BindNeed).
 	return rpc.ContractParams{Symbol: symbol, SecType: "CASH", Currency: currency, Exchange: "IDEALPRO"}
 }
 
@@ -223,12 +222,12 @@ func (s *Server) refreshMandateHistoryOnce(ctx context.Context) {
 
 // refreshMandateSeries reads one series when it is due and the session
 // budget allows: one complete read per completed market session, failed attempts
-// retried after closeseries.RetryAfter up to closeseries.AttemptsPerSession.
-func (s *Server) refreshMandateSeries(ctx context.Context, c closeseries.Session, need closeseries.Need) {
+// retried after mandatebook.ReadRetryAfter up to mandatebook.ReadAttemptsPerSession.
+func (s *Server) refreshMandateSeries(ctx context.Context, c mandatebook.BrokerSession, need mandatebook.SeriesNeed) {
 	if need.Ambiguous {
 		return
 	}
-	need = closeseries.Bind(need)
+	need = mandatebook.BindNeed(need)
 	now := s.nowUTC()
 	st := &s.engines.mandateHistory
 	completed, due := st.Begin(ctx, s.closeAccess(), c, need, now)
@@ -242,8 +241,8 @@ func (s *Server) refreshMandateSeries(ctx context.Context, c closeseries.Session
 // A failed read, other than a gateway that is down or a stop, is kept as
 // the series' last failure (the broker's answer, for a hold to name) until
 // a read succeeds.
-func (s *Server) readMandateSeries(ctx context.Context, need closeseries.Need, now time.Time) bool {
-	need = closeseries.Bind(need)
+func (s *Server) readMandateSeries(ctx context.Context, need mandatebook.SeriesNeed, now time.Time) bool {
+	need = mandatebook.BindNeed(need)
 	readCtx, cancel := context.WithTimeout(ibkrlib.WithRequestPriority(ctx, ibkrlib.PriorityBackground), mandateHistoryRefreshWindow)
 	fresh, err := s.fetchMandateSeries(readCtx, need, now)
 	cancel()
@@ -263,8 +262,8 @@ func (s *Server) readMandateSeries(ctx context.Context, need closeseries.Need, n
 
 // fetchMandateSeries reads mandateHistoryFetchDays of daily closes through
 // the charts' broker fetch helper.
-func (s *Server) fetchMandateSeries(ctx context.Context, need closeseries.Need, now time.Time) (*closeseries.Series, error) {
-	need = closeseries.Bind(need)
+func (s *Server) fetchMandateSeries(ctx context.Context, need mandatebook.SeriesNeed, now time.Time) (*mandatebook.CloseSeries, error) {
+	need = mandatebook.BindNeed(need)
 	if need.Ambiguous {
 		return nil, errors.New("history identity is ambiguous")
 	}
@@ -276,7 +275,7 @@ func (s *Server) fetchMandateSeries(ctx context.Context, need closeseries.Need, 
 	if err != nil {
 		return nil, err
 	}
-	return closeseries.FromHistory(res, need, now)
+	return mandatebook.SeriesFromHistory(res, need, now)
 }
 
 // mandatePositions is the positions read the mandate uses: the full view

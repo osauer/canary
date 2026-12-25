@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package closeseries
+package mandatebook
 
 import (
 	"crypto/sha256"
@@ -14,27 +14,27 @@ import (
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
-// Need is one series the book needs: its key, the contract the broker is asked
+// SeriesNeed is one series the book needs: its key, the contract the broker is asked
 // for and, for the core's series, the calendar of its listing exchange.
-type Need struct {
+type SeriesNeed struct {
 	Key       string
 	Contract  rpc.ContractParams
 	Market    marketcal.Market
 	Ambiguous bool
 }
 
-// LogicalKey is the symbol part of a series key.
+// SeriesLogicalKey is the symbol part of a series key.
 //
 // A logical symbol is a display/risk-factor key, never a history identity.
 // Retain old documents for validated migration, while new requests, attempts
 // and documents use an identity-specific key. Missing identity fails closed.
-func LogicalKey(key string) string {
+func SeriesLogicalKey(key string) string {
 	key, _, _ = strings.Cut(key, "@")
 	return key
 }
 
-// Bind normalises need's contract and keys the need by its identity.
-func Bind(need Need) Need {
+// BindNeed normalises need's contract and keys the need by its identity.
+func BindNeed(need SeriesNeed) SeriesNeed {
 	c := need.Contract
 	c.Symbol, c.Currency = normSym(c.Symbol), normCcy(c.Currency)
 	c.SecType = strings.ToUpper(strings.TrimSpace(c.SecType))
@@ -54,7 +54,7 @@ func Bind(need Need) Need {
 		Market                                           marketcal.Market
 	}{c.ConID, c.Symbol, c.SecType, c.Currency, c.Exchange, c.PrimaryExch, market})
 	sum := sha256.Sum256(raw)
-	need.Key = LogicalKey(need.Key) + "@" + hex.EncodeToString(sum[:])
+	need.Key = SeriesLogicalKey(need.Key) + "@" + hex.EncodeToString(sum[:])
 	return need
 }
 
@@ -98,17 +98,17 @@ func ContractsConflict(a, b rpc.ContractParams) bool {
 	return a.PrimaryExch != "" && b.PrimaryExch != "" && !strings.EqualFold(a.PrimaryExch, b.PrimaryExch)
 }
 
-// matches reports whether series is need's, on need's calendar.
-func matches(series *Series, need Need) bool {
+// seriesMatches reports whether series is need's, on need's calendar.
+func seriesMatches(series *CloseSeries, need SeriesNeed) bool {
 	if series == nil || need.Ambiguous || !ContractMatches(series.Contract, need.Contract) {
 		return false
 	}
 	// Generic book needs do not declare a listing calendar. A matching
 	// retained contract can carry its own; strategy needs pin theirs explicitly.
-	return need.Market == "" || MarketOf(series) == need.Market
+	return need.Market == "" || SeriesMarket(series) == need.Market
 }
 
-// IndexNeed is the index proxy's series, which every book reads.
-func IndexNeed() Need {
-	return Need{Key: "u:" + mandate.IndexSymbol, Contract: rpc.ContractParams{Symbol: mandate.IndexSymbol, SecType: "STK", Currency: "USD", Exchange: "SMART", PrimaryExch: "ARCA"}}
+// IndexSeriesNeed is the index proxy's series, which every book reads.
+func IndexSeriesNeed() SeriesNeed {
+	return SeriesNeed{Key: "u:" + mandate.IndexSymbol, Contract: rpc.ContractParams{Symbol: mandate.IndexSymbol, SecType: "STK", Currency: "USD", Exchange: "SMART", PrimaryExch: "ARCA"}}
 }

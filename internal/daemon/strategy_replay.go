@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/core"
-	"github.com/osauer/canary/v5/internal/daemon/closeseries"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/markettape"
 	"github.com/osauer/canary/v5/internal/daemon/strategymonth"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -86,7 +86,7 @@ func (s *Server) handleStrategyReplay(ctx context.Context, req *rpc.Request) (*r
 	if s.testSeams.marketHistoryFetchForTest != nil {
 		fetch = s.testSeams.marketHistoryFetchForTest
 	}
-	need := closeseries.Bind(instrumentSeriesNeed(seriesKeyFor(r, contract.ConID), contract))
+	need := mandatebook.BindNeed(instrumentSeriesNeed(seriesKeyFor(r, contract.ConID), contract))
 	hist, err := fetch(ctx, rpc.MarketHistoryParams{Contract: need.Contract, Range: strategyReplayRange}, 0, now)
 	if err != nil {
 		return nil, fmt.Errorf("no %s daily history for the replay: %w", contract.Label(), err)
@@ -125,7 +125,7 @@ func replaySeries(hist *rpc.MarketHistoryResult, want rpc.ContractParams) (dates
 	if hist == nil || len(hist.Points) == 0 {
 		return nil, nil, errors.New("no daily bars")
 	}
-	if !closeseries.ContractMatches(hist.Contract, want) {
+	if !mandatebook.ContractMatches(hist.Contract, want) {
 		return nil, nil, errors.New("the daily history belongs to a different or unproven contract")
 	}
 	if hist.Interval != "1 day" {

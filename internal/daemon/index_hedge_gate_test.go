@@ -6,7 +6,7 @@ package daemon
 import (
 	"testing"
 
-	"github.com/osauer/canary/v5/internal/daemon/closeseries"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -18,7 +18,7 @@ func keepMandateEvaluationAt(t *testing.T, s *Server, pos *rpc.PositionsResult, 
 	t.Helper()
 	keepMandateEvaluation(t, s, pos)
 	fixture := mandateReductionFixture(t, pos, ratio, 1000000, 0)
-	fixture.Input.FX["USD"] = closeseries.Input(mandateTestSeries("fx:USD", 0.08, 9, 0), mandateTestNow)
+	fixture.Input.FX["USD"] = mandatebook.SeriesInput(mandateTestSeries("fx:USD", 0.08, 9, 0), mandateTestNow)
 	if fixture.Input.FXNow == nil {
 		fixture.Input.FXNow = map[string]float64{}
 	}

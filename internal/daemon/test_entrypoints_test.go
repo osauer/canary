@@ -14,7 +14,6 @@ import (
 
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
-	"github.com/osauer/canary/v5/internal/daemon/closeseries"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
@@ -192,7 +191,7 @@ func mandateOrderSleeve(coreContracts []int, draft rpc.OrderDraft) string {
 // mandateLastSessions returns the dates of the last completed US equity
 // session and the one before it.
 func mandateLastSessions(now time.Time) (last, previous string, ok bool) {
-	return closeseries.LastSessions(now, marketcal.MarketUSEquity)
+	return mandatebook.LastSessions(now, marketcal.MarketUSEquity)
 }
 
 func (c *mandateVerdictCache) current() (*rpc.MandateRiskResult, *mandate.Input, time.Time, string) {

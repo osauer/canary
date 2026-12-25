@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/core"
-	"github.com/osauer/canary/v5/internal/daemon/closeseries"
+	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/strategymonth"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/register"
@@ -35,7 +35,7 @@ import (
 // carry a bar too, so the calendar has something to skip and name.
 func replayTestBars(t *testing.T, start string) (dates []string, closes []float64) {
 	t.Helper()
-	last, _, ok := closeseries.LastSessions(mandateTestNow, marketcal.MarketDEXetra)
+	last, _, ok := mandatebook.LastSessions(mandateTestNow, marketcal.MarketDEXetra)
 	if !ok {
 		t.Fatal("no last Xetra session")
 	}

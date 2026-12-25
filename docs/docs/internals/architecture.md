@@ -76,7 +76,6 @@ say what belongs in a part and what stays in the daemon itself.
 | `bookdelta` | A held line's base dollar delta and the delta-reducing exit rule. |
 | `briefrows` | The brief's rows, judged and ranked from the snapshots. |
 | `briefview` | The brief's prose. |
-| `closeseries` | The daily closes a decision may rest on: whose they are, how fresh, and when a read is due. |
 | `corestore` | The store, `daemon.db`: schema, transactions, backup and recovery. |
 | `coreupgrade` | The schema upgrades of `daemon.db`. |
 | `dailybars` | Figures worked out from a contract's daily bars. |
@@ -90,8 +89,7 @@ say what belongs in a part and what stays in the daemon itself.
 | `holdings` | Held positions in base currency: the ledger's rates, the rows, and their totals by underlying, asset class and sector. |
 | `ibkrpoll` | Budgeted reads of the connector's market data, and what the gateway's refusals and data-farm notices mean. |
 | `lendingmarket` | One stock's row of market context for the lending screens. |
-| `mandatebook` | The held book as the mandate measures it: its legs, their loss, its allocations, and the words for a verdict. |
-| `mandatecut` | The size of the mandate's forced reduction: which held lines go, how much of each and in what order. |
+| `mandatebook` | How much the held book may lose: the book as the mandate measures it, the daily closes it is judged on and the size of a forced cut. |
 | `marketevents` | Borrow availability and fees, the threshold list and trading halts. |
 | `markettape` | The session archive. |
 | `optionchain` | The live option chain: its legs, its lines and what it is fit for. |
