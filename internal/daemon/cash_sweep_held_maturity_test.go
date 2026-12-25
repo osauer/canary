@@ -13,6 +13,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -20,7 +21,7 @@ import (
 func TestCashSweepHeldPublicMaturityFlowsThroughLadderAndRedemption(t *testing.T) {
 	now := cashSweepTestNow()
 	src := usBillSource(now)
-	line := bondline.LineForTest(8401, synthCUSIP35, "USD", bondline.Day(now).AddDate(0, 0, 35))
+	line := bondline.LineForTest(8401, synthCUSIP35, "USD", marketcal.UTCDay(now).AddDate(0, 0, 35))
 	line.Maturity = ""
 	src.heldLines = map[int][]ibkrlib.BondContractDetails{8401: {line}}
 	s := &Server{}

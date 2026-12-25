@@ -16,6 +16,7 @@ import (
 	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/fxrates"
 	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
@@ -243,11 +244,11 @@ func (s *Server) positionsBaseValuation(ctx context.Context, c *ibkrlib.Connecto
 		}
 		if baseCcy != "" {
 			netLiquidationBase = cachedAccount.NetLiquidation
-			ledger = holdings.MergeLedgers(brokerIBKR.Ledger(cachedAccount.CurrencyLedger), ledger)
+			ledger = fxrates.MergeLedgers(brokerIBKR.Ledger(cachedAccount.CurrencyLedger), ledger)
 		}
 	}
 	ledger = s.repairCurrencyLedgerFXRatesCached(ctx, c, ledger, baseCcy)
-	missing := holdings.MissingRates(res.Stocks, res.Options, ledger, baseCcy)
+	missing := fxrates.MissingRates(res.Stocks, res.Options, ledger, baseCcy)
 	if baseCcy == "" || netLiquidationBase == nil || len(missing) > 0 {
 		// Reuse the shared account-snapshot flight across position polls.
 		refreshCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
@@ -262,7 +263,7 @@ func (s *Server) positionsBaseValuation(ctx context.Context, c *ibkrlib.Connecto
 			}
 			if baseCcy != "" {
 				freshLedger := s.repairCurrencyLedgerFXRatesCached(ctx, c, raw.CurrencyLedger, baseCcy)
-				ledger = holdings.MergeLedgers(freshLedger, ledger)
+				ledger = fxrates.MergeLedgers(freshLedger, ledger)
 			}
 		} else {
 			s.logger.Debugf("positions FX ledger refresh failed for %v: %v", missing, err)

@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -17,7 +17,7 @@ import (
 // country's bill is not; an unresolved row makes its currency unclassified.
 func TestCashSweepClassifiesHeldBills(t *testing.T) {
 	now := testNow()
-	day := bondline.Day(now)
+	day := marketcal.UTCDay(now)
 	bucket := &policyfiles.CashSweep{Enabled: true}
 	pos := &rpc.PositionsResult{
 		Stocks: []rpc.PositionView{
@@ -37,7 +37,7 @@ func TestCashSweepClassifiesHeldBills(t *testing.T) {
 	}
 	holdings, unclassified := classify(bucket, pos)
 	if len(holdings["USD"]) != 1 || holdings["USD"][0].Instrument != policyfiles.SweepUSTBill || holdings["USD"][0].FaceValue != 5000 ||
-		bondline.DaysLeft(day, holdings["USD"][0].Maturity) != 35 {
+		marketcal.DaysUntil(day, holdings["USD"][0].Maturity) != 35 {
 		t.Fatalf("USD holdings = %+v", holdings["USD"])
 	}
 	if len(holdings["EUR"]) != 1 || holdings["EUR"][0].Instrument != policyfiles.SweepDEBubill || holdings["EUR"][0].FaceValue != 20000 {

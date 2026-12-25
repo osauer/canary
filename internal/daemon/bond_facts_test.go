@@ -15,6 +15,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -59,7 +60,7 @@ func bondFactsQuote(bid, close float64) rpc.BondQuote {
 // no spread.
 func TestBondFactsUSBillFromJournal(t *testing.T) {
 	now := time.Date(2026, 10, 11, 12, 0, 0, 0, time.UTC) // a Sunday
-	maturity := bondline.Day(now).AddDate(0, 0, 54)
+	maturity := marketcal.UTCDay(now).AddDate(0, 0, 54)
 	cusip := bondline.IdentifierForTest("912797ZZ")
 	line := bondline.LineForTest(7701, cusip, "USD", maturity)
 	line.SecType, line.MinSize, line.SizeIncrement = ibkrlib.SecTypeBill, 1, 1
@@ -122,7 +123,7 @@ func TestBondFactsUSBillFromJournal(t *testing.T) {
 // The records persist in daemon.db.
 func TestBondFactsBTFSpreadFromBenchmarkRecord(t *testing.T) {
 	now := time.Date(2026, 10, 12, 10, 0, 0, 0, time.UTC) // a Monday
-	today := bondline.Day(now)
+	today := marketcal.UTCDay(now)
 	btf := bondline.LineForTest(7601, synthFRBill, "EUR", today.AddDate(0, 0, 94))
 	bubill := bondline.LineForTest(7602, synthDEBill, "EUR", today.AddDate(0, 0, 100))
 	farBubill := bondline.LineForTest(7603, synthDEBill2, "EUR", today.AddDate(0, 0, 200))
@@ -205,7 +206,7 @@ func TestBondFactsBTFSpreadFromBenchmarkRecord(t *testing.T) {
 // Without a cached quote the mark prices the facts and a quote is requested.
 func TestBondFactsBrokerCostWithoutJournal(t *testing.T) {
 	now := time.Date(2026, 10, 13, 12, 0, 0, 0, time.UTC)
-	maturity := bondline.Day(now).AddDate(0, 0, 54)
+	maturity := marketcal.UTCDay(now).AddDate(0, 0, 54)
 	cusip := bondline.IdentifierForTest("912797ZY")
 	srv := bondFactsTestServer(t, now, map[int]ibkrlib.BondContractDetails{7702: bondline.LineForTest(7702, cusip, "USD", maturity)}, nil)
 	bonds := []rpc.PositionBond{{ConID: 7702, Symbol: "SYNTH", Currency: "USD", Class: rpc.BondClassBill, CUSIP: cusip, Maturity: maturity.Format(time.DateOnly), Quantity: 50, Mark: 99.40, MarketValue: 49700}}
@@ -232,7 +233,7 @@ func TestBondFactsBrokerCostWithoutJournal(t *testing.T) {
 // rates without a benchmark.
 func TestBondFactsCouponBond(t *testing.T) {
 	now := time.Date(2026, 10, 13, 12, 0, 0, 0, time.UTC)
-	maturity := bondline.Day(now).AddDate(7, 0, 0)
+	maturity := marketcal.UTCDay(now).AddDate(7, 0, 0)
 	cusip := bondline.IdentifierForTest("91282CZY")
 	line := bondline.LineForTest(7801, cusip, "USD", maturity)
 	line.Coupon = 4

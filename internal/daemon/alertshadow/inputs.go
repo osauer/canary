@@ -18,6 +18,10 @@ func brokerScopeConcrete(scope stateio.BrokerScope) bool {
 
 // AutomaticNotice names one waiting pre-authorised submission record for the
 // alert producer. It carries no symbol, quantity, or order data.
+//
+// Deferred and Hold say what a waiting record waits for: trading.freeze, or the
+// settling rule (AutomaticNoticeHoldHandOrder, AutomaticNoticeHoldUnverified).
+// Either keeps the notice open under the same episode; neither is a recovery.
 type AutomaticNotice struct {
 	Key           string
 	Revision      string

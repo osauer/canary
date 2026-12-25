@@ -12,6 +12,7 @@ import (
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 )
 
 // Need is one series the book needs: its key, the contract the broker is asked
@@ -36,7 +37,7 @@ func LogicalKey(key string) string {
 // BindNeed normalises need's contract and keys the need by its identity.
 func BindNeed(need Need) Need {
 	c := need.Contract
-	c.Symbol, c.Currency = normSym(c.Symbol), normCcy(c.Currency)
+	c.Symbol, c.Currency = wording.Code(c.Symbol), wording.Code(c.Currency)
 	c.SecType = strings.ToUpper(strings.TrimSpace(c.SecType))
 	if c.SecType == "ETF" {
 		c.SecType = "STK"
@@ -68,8 +69,8 @@ func ContractMatches(actual, want rpc.ContractParams) bool {
 		}
 		return v
 	}
-	if normSym(want.Symbol) == "" || normCcy(want.Currency) == "" || secType(want.SecType) == "" ||
-		normSym(actual.Symbol) != normSym(want.Symbol) || normCcy(actual.Currency) != normCcy(want.Currency) || secType(actual.SecType) != secType(want.SecType) {
+	if wording.Code(want.Symbol) == "" || wording.Code(want.Currency) == "" || secType(want.SecType) == "" ||
+		wording.Code(actual.Symbol) != wording.Code(want.Symbol) || wording.Code(actual.Currency) != wording.Code(want.Currency) || secType(actual.SecType) != secType(want.SecType) {
 		return false
 	}
 	if want.ConID > 0 && actual.ConID != want.ConID {

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -103,7 +104,7 @@ func MarketCheck(ctx context.Context, dir *Directory, idType, id, ccy string, se
 		return res
 	}
 	res.Resolved = true
-	view := ContractView(line, Day(now))
+	view := ContractView(line, marketcal.UTCDay(now))
 	res.Contract = &view
 	res.Session = SessionOf(&line, InstrumentOf(line), now)
 	quoteCtx, cancel := context.WithTimeout(ctx, timeout+2*time.Second)

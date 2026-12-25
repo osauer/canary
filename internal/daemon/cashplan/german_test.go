@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/bondsource"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
@@ -28,10 +28,10 @@ func TestCashSweepGermanBindingRejectsAmbiguityAndContradictions(t *testing.T) {
 			s.issuer.FetchedAt = now.Add(time.Second)
 		},
 		"not issued": func(s *fakeGermanBillSource, _ *[]ibkrlib.BondContractDetails) {
-			s.issuer.IssueDate = bondline.Day(now).AddDate(0, 0, 1)
+			s.issuer.IssueDate = marketcal.UTCDay(now).AddDate(0, 0, 1)
 		},
 		"matured": func(s *fakeGermanBillSource, _ *[]ibkrlib.BondContractDetails) {
-			s.issuer.MaturityDate = bondline.Day(now)
+			s.issuer.MaturityDate = marketcal.UTCDay(now)
 		},
 		"maturity contradiction": func(_ *fakeGermanBillSource, l *[]ibkrlib.BondContractDetails) { (*l)[0].Maturity = "20260230" },
 		"ISIN contradiction": func(_ *fakeGermanBillSource, l *[]ibkrlib.BondContractDetails) {

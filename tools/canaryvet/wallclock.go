@@ -68,7 +68,7 @@ var legacyDaemonPartClockFiles = map[string]bool{
 	"earnings/cache.go":              true,
 	"earnings/releases.go":           true,
 	"flexstatements/check.go":        true,
-	"flexstatements/lane.go":         true,
+	"flexfetch/lane.go":              true,
 	"flexstatements/retain.go":       true,
 	"fxrates/store.go":               true,
 	"gammastore/gamma_oi_store.go":   true,
@@ -108,7 +108,7 @@ var legacyDaemonPartClockFiles = map[string]bool{
 	"regimecore/streaks.go":          true,
 	"regimecore/testseams.go":        true,
 	"regimequality/gamma.go":         true,
-	"ruledata/names.go":              true,
+	"rulefacts/names.go":             true,
 }
 
 func runWallClock(pass *analysis.Pass) (any, error) {

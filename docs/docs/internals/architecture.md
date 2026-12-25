@@ -59,7 +59,7 @@ Every local mode ships in the one `canary` binary (`cmd/canary`).
 | `internal/mcp` | MCP tools over daemon contracts: reads, the statement setup launcher and order staging. Tool descriptions are product surface. | Expose a transmitting order, a limit or policy write, or a stream. |
 | `internal/app`, `internal/app/web` | The HTTP host, device auth, app state, SSE, Web Push, the relay connector; the embedded no-build PWA. | Re-evaluate risk or reach the broker. |
 | `cloudflare/remote-relay` | A Worker and Durable Object that forward framed HTTP and SSE. | Hold device grants, sessions, daemon access or broker credentials. |
-| `internal/config`, `internal/dial`, `internal/discover`, `internal/update`, `internal/procinfo`, `internal/feedback`, `internal/redact`, `internal/publichttp`, `internal/loglevel`, `internal/logrotate`, `internal/logepisode`, `internal/xdgcache`, `internal/productidentity` | Support: operator TOML, the socket client, autostart and the daemon's instance lock, gateway discovery, self-update, process identity, the diagnostics report, the one text redactor, anonymous identity toward public sources, logging, file primitives, product naming. | Hold broker or runtime state. |
+| `internal/config`, `internal/dial`, `internal/discover`, `internal/update`, `internal/procinfo`, `internal/feedback`, `internal/redact`, `internal/publichttp`, `internal/loglevel`, `internal/logrotate`, `internal/logepisode`, `internal/xdgcache`, `internal/productidentity`, `internal/wording` | Support: operator TOML, the socket client, autostart and the daemon's instance lock, gateway discovery, self-update, process identity, the diagnostics report, the one text redactor, anonymous identity toward public sources, logging, file primitives, product naming, the spelling of words, numbers and codes. | Hold broker or runtime state. |
 | `pkg/canary`, `pkg/canaryrpc`, `pkg/canarytest` | The public Go client (`github.com/osauer/canary/v5/pkg/canary`): the tool catalogue plus the methods a desk console uses to act through the daemon; `canaryrpc` holds the wire types it shares with the daemon; `canarytest` serves them on a temporary socket for a client's tests. | Evaluate policy. The daemon checks every request against its own gates. |
 
 ### Parts of the daemon
@@ -83,14 +83,16 @@ say what belongs in a part and what stays in the daemon itself.
 | `corestore` | The store, `daemon.db`: schema, transactions, backup and recovery. |
 | `coreupgrade` | The schema upgrades of `daemon.db`. |
 | `dailybars` | Figures worked out from a contract's daily bars. |
-| `decisionreview` | The reviews of past decisions, Edge, scorecard and level replay: the daily closes they judge on and the replies they give. |
-| `earnings` | Earnings dates. |
-| `flexstatements` | The broker's Flex statements: asking IBKR for them, judging the query, keeping the files and the store's view of them. |
+| `decisioncloses` | The daily closes past decisions are judged on: which are due, read and kept. |
+| `earnings` | Earnings dates, and the evidence for them. |
+| `edgeview` | An Edge analysis as the reply a reader gets. |
+| `flexfetch` | One request at a time to IBKR's Flex Web Service, and why one failed. |
+| `flexstatements` | The broker's Flex statements: when the day's report is due, whether the query gives what Canary needs, the files and the store's view of them. |
 | `fxcontrib` | The year's currency contribution and the backfill of the daily statements it lacks. |
-| `fxrates` | What a currency rate is read from: the major pair the broker lists, and the last known good rate. |
+| `fxrates` | Where a currency's rate comes from: the broker's ledger, the pair's quote where the ledger lacks one, and the last rate that was good. |
 | `gammastore` | Zero-gamma storage and settlement arithmetic. |
 | `gammazero` | The zero-gamma compute, its schedule and its served results. |
-| `holdings` | Held positions in base currency: the ledger's rates, the rows, and their totals by underlying, asset class and sector. |
+| `holdings` | Held positions in base currency: the rows and their totals by underlying, asset class and sector. |
 | `ibkrpoll` | Budgeted reads of the connector's market data, and what the gateway's refusals and data-farm notices mean. |
 | `lendingmarket` | One stock's row of market context for the lending screens. |
 | `leveling` | The repayment plan for a borrowed currency: which currencies pay, how much each converts and what that saves. |
@@ -106,7 +108,8 @@ say what belongs in a part and what stays in the daemon itself.
 | `regimecore` | Regime scoring and its caches. |
 | `regimequality` | What is stale or missing in a regime reading, in the words status uses. |
 | `riskcapital` | Capital facts and the drawdown latch. |
-| `ruledata` | The trading rulebook as data: its inputs from the daemon's snapshots, and what an evaluated one says. |
+| `rulefacts` | The held book and the account as the trading rulebook measures them. |
+| `ruleresult` | What an evaluated rulebook says of an order draft and of one symbol. |
 | `setupmarkouts` | Entry markouts: when the targets of a fill fall, what a quote must show to resolve one, and their schedule. |
 | `shortinterest` | FINRA's short-interest publication. |
 | `stateio` | Shared persistence and scope helpers. |

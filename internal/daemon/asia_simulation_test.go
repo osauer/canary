@@ -19,7 +19,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/briefrows"
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
-	"github.com/osauer/canary/v5/internal/daemon/ruledata"
+	"github.com/osauer/canary/v5/internal/daemon/rulefacts"
 	"github.com/osauer/canary/v5/internal/dial"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -112,7 +112,7 @@ func asiaSimRules(acct *rpc.AccountResult, pos *rpc.PositionsResult, now time.Ti
 		ExcessLiquidityBase: new(acct.ExcessLiquidity), DailyPnLBase: acct.DailyPnL,
 		SessionOpen: true,
 	}
-	in.Names = ruledata.Names(pos, pol, acct.BaseCurrency)
+	in.Names = rulefacts.Names(pos, pol, acct.BaseCurrency)
 	ev := risk.EvaluateRulebook(in, pol)
 	fp := rpc.Fingerprint{Version: rpc.RulebookPolicyFingerprintVersion, Key: pol.FingerprintKey()}
 	counts := map[string]int{}

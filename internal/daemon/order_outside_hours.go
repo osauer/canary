@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -95,7 +94,7 @@ func tradesUSStockDay(contract rpc.ContractParams) bool {
 	}
 	if ccy := normCcy(contract.Currency); ccy != "" && ccy != "USD" {
 		for _, venue := range []string{contract.PrimaryExch, contract.Exchange} {
-			if m, ok := briefview.VenueMarket(venue); ok && m == marketcal.MarketUSEquity {
+			if m, ok := marketcal.VenueMarket(venue); ok && m == marketcal.MarketUSEquity {
 				return true
 			}
 		}

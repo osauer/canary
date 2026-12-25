@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
-	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/mandatecut"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
@@ -24,6 +23,7 @@ import (
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 )
 
 // The mandate's forced reduction (internal-docs/design/mandate-risk-budget.md,
@@ -316,7 +316,7 @@ func (r *mandateReductionPass) readVerdict(res *rpc.MandateRiskResult) {
 	st.VerdictStatus, st.VerdictAt, st.VerdictFingerprint, st.ConsecutiveOver = v.Status, v.AsOf, mandatebook.Fingerprint(res), r.in.OverStreak
 	// The owner sleeve's drawdown stop acts through this same batch: engaged
 	// with risk to cut, it is a breach reading whatever the book reads
-	// (mandate_sleeve_stop.go).
+	// (riskcapital/mandate_sleeve_stop.go).
 	r.stopOver = riskcapital.MandateStopOver(*v)
 	if v.Capital.Known {
 		st.BudgetAnnualSD = v.Capital.BudgetAnnualSD
@@ -363,7 +363,7 @@ func (r *mandateReductionPass) release() {
 		st.Episode = ""
 	}
 	if st.Withdrawn > 0 {
-		st.Reason += fmt.Sprintf("; %d standing %s withdrawn, orders already at the broker are untouched", st.Withdrawn, briefview.PluralNoun(st.Withdrawn, "row"))
+		st.Reason += fmt.Sprintf("; %d standing %s withdrawn, orders already at the broker are untouched", st.Withdrawn, wording.PluralNoun(st.Withdrawn, "row"))
 	}
 }
 
@@ -488,7 +488,7 @@ func (r *mandateReductionPass) hedgeCloseRows() []rpc.TradeProposal {
 func (r *mandateReductionPass) reducing(orders, partialOrders int) {
 	st, v, batch, ccy := r.st, r.v, r.batch, r.ccy
 	st.State = rpc.MandateReductionReducing
-	st.Reason = fmt.Sprintf("%s; the full plan of %d %s is sized to take the loss measure to %s if all planned units fill", mandateBreachSentence(v, batch.Budget, ccy), len(batch.Cuts), briefview.PluralNoun(len(batch.Cuts), "cut"), riskcapital.FormatMoney(batch.LossAfter, ccy))
+	st.Reason = fmt.Sprintf("%s; the full plan of %d %s is sized to take the loss measure to %s if all planned units fill", mandateBreachSentence(v, batch.Budget, ccy), len(batch.Cuts), wording.PluralNoun(len(batch.Cuts), "cut"), riskcapital.FormatMoney(batch.LossAfter, ccy))
 	if len(r.closes) > 0 {
 		st.Reason += fmt.Sprintf("; the index hedge is more than the book needs, so %d of its contracts are bought back", mandateHedgeCloseUnits(r.closes))
 	}
@@ -511,7 +511,7 @@ func (r *mandateReductionPass) reducing(orders, partialOrders int) {
 		}
 	}
 	if partialOrders > 0 {
-		st.Reason += fmt.Sprintf("; this cycle offers %d %s, including %d partial %s; after fills, a fresh verdict measures the remaining cuts", orders, briefview.PluralNoun(orders, "order"), partialOrders, briefview.PluralNoun(partialOrders, "installment"))
+		st.Reason += fmt.Sprintf("; this cycle offers %d %s, including %d partial %s; after fills, a fresh verdict measures the remaining cuts", orders, wording.PluralNoun(orders, "order"), partialOrders, wording.PluralNoun(partialOrders, "installment"))
 	}
 }
 
@@ -606,10 +606,10 @@ func (e *proposalEngine) mandateHedgeCloseRow(policy policyfiles.Protection, sta
 		effect = rpc.OrderPositionEffectClose
 	}
 	reason := fmt.Sprintf("the index hedge is past neutral: the book gains %s in a %g%% S&P fall, so what it hedged has gone; buy back %d of %d %s",
-		riskcapital.FormatMoney(-c.fall, ccy), mandate.IndexShockPct, c.qty, c.full, briefview.PluralNoun(c.full, "contract"))
+		riskcapital.FormatMoney(-c.fall, ccy), mandate.IndexShockPct, c.qty, c.full, wording.PluralNoun(c.full, "contract"))
 	if c.fall >= 0 {
 		reason = fmt.Sprintf("the index hedge would make the book lose in a %g%% S&P rise, because what it holds no longer gains enough to pay for it; buy back %d of %d %s",
-			mandate.IndexShockPct, c.qty, c.full, briefview.PluralNoun(c.full, "contract"))
+			mandate.IndexShockPct, c.qty, c.full, wording.PluralNoun(c.full, "contract"))
 	}
 	p := baseProposal(policy, status, sources, now, rpc.TradeProposalBucketMandateReduction, c.row, rpc.OrderActionBuy, c.qty, effect, reason)
 	p.Details = []string{
@@ -741,7 +741,7 @@ func (e *proposalEngine) mandateHeldRows(policy policyfiles.Protection, status r
 	if st.Episode == "" {
 		st.Episode = first.Episode
 	}
-	st.Reason = fmt.Sprintf("%d standing %s held: %s", len(out), briefview.PluralNoun(len(out), "row"), why)
+	st.Reason = fmt.Sprintf("%d standing %s held: %s", len(out), wording.PluralNoun(len(out), "row"), why)
 	return out, st
 }
 
@@ -757,7 +757,7 @@ const mandateProtectionLeftOut = " (protection: the reduction never sells it)"
 // stock, a leg the option policy derives as protection: the budget
 // governor's test), a leg of a multi-leg unit (the strategy workflow reduces
 // it), a row the owner ignored, and a line a working stop or trail holds
-// (netting would hold the row for as long as it works). mandatebook.LeftOut names what
+// (netting would hold the row for as long as it works). leftOut names what
 // was left out and why; covered names each covered position the batch
 // leaves to the owner.
 func (e *proposalEngine) mandateCandidates(policy policyfiles.Protection, in mandateReductionInput, pos *rpc.PositionsResult, now time.Time) (map[string]*mandatecut.Cut, []string, []string) {

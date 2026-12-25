@@ -14,7 +14,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/bondfacts"
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
-	"github.com/osauer/canary/v5/internal/daemon/ruledata"
+	"github.com/osauer/canary/v5/internal/daemon/ruleresult"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -607,7 +607,7 @@ func (s *Server) previewStockAdd(ctx context.Context, pv *orderPreviewRun) error
 // committed while the Rulebook evaluates still refuses the preview without
 // minting a token or recording a previewed event.
 func (s *Server) previewRulebookWarnings(ctx context.Context, pv *orderPreviewRun) {
-	pv.rulebookWarnings = ruledata.PreviewWarnings(s.rulesForPreview(ctx), pv.draft, pv.position)
+	pv.rulebookWarnings = ruleresult.PreviewWarnings(s.rulesForPreview(ctx), pv.draft, pv.position)
 }
 
 // previewMintToken signs the preview. Immediately before, it refuses when the

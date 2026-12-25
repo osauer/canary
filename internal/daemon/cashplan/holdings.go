@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
-	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 )
 
 // Holding is one classified cash equivalent: a vocabulary bill with
@@ -50,7 +50,7 @@ func classify(bucket *policyfiles.CashSweep, pos *rpc.PositionsResult) (map[stri
 		if row.Quantity == 0 {
 			continue
 		}
-		ccy := normCcy(row.Currency)
+		ccy := wording.Code(row.Currency)
 		switch strings.ToUpper(strings.TrimSpace(row.SecType)) {
 		case "BOND", "BILL":
 			b, ok := classified[row.ConID]
@@ -83,7 +83,7 @@ func classify(bucket *policyfiles.CashSweep, pos *rpc.PositionsResult) (map[stri
 	}
 	for ccy, n := range bills {
 		label := nonEmptyString(ccy, "an unknown currency")
-		unclassified[ccy] = fmt.Sprintf("%d bond or bill %s in %s could not be classified: its contract identity or maturity is unavailable (see the positions' bonds section)", n, briefview.PluralNoun(n, "holding"), label)
+		unclassified[ccy] = fmt.Sprintf("%d bond or bill %s in %s could not be classified: its contract identity or maturity is unavailable (see the positions' bonds section)", n, wording.PluralNoun(n, "holding"), label)
 	}
 	return holdings, unclassified
 }

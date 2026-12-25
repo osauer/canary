@@ -41,7 +41,7 @@ func levelMoneyPrice(t *testing.T) float64 {
 
 func levelMoneyOne(t *testing.T, in LevelDayInput, book *LevelOptionBook, index []LevelBar) rpc.EdgeLevelsDay {
 	t.Helper()
-	out := LevelReplay(LevelReplayInput{Days: []LevelDayInput{in}, Index: map[string][]LevelBar{in.Day.Session.Date: index}, Book: book})
+	out := levelReplay(LevelReplayInput{Days: []LevelDayInput{in}, Index: map[string][]LevelBar{in.Day.Session.Date: index}, Book: book})
 	if len(out.Days) != 1 {
 		t.Fatalf("replayed %d days, excluded %v", len(out.Days), out.Excluded)
 	}
@@ -91,7 +91,7 @@ func TestLevelMoneyValuesEachResultOnTheCallsHeldAndSaysWhatIsRecorded(t *testin
 	if held, _ = levelResult(&d.Look, rpc.EdgeLevelsVersionHeld, ""); held.Option != nil {
 		t.Fatalf("a stock without held calls was priced: %+v", held.Option)
 	}
-	if share := LevelReplayOptionShare([]rpc.EdgeLevelsDay{d}); share.Unavailable != 1 || share.Days != 0 {
+	if share := levelReplayOptionShare([]rpc.EdgeLevelsDay{d}); share.Unavailable != 1 || share.Days != 0 {
 		t.Fatalf("share = %+v", share)
 	}
 
@@ -185,7 +185,7 @@ func TestLevelLaterBuyBackIsTheFirstCloseBackAboveTheCutLevelWithinFiveSessions(
 	if e = levelOne(t, quiet, nil).Look.LaterBuyBack; e != nil {
 		t.Fatalf("a day without a cut carries %+v", e)
 	}
-	sums := LevelReplayEntries([]rpc.EdgeLevelsDay{d})
+	sums := levelReplayEntries([]rpc.EdgeLevelsDay{d})
 	if s := sums[0]; s.Kind != rpc.EdgeLevelsEntryLaterBuyBack || s.Cuts != 1 || s.Bought != 1 || s.Judged != 1 || s.H5Wins != 1 {
 		t.Fatalf("entries = %+v", s)
 	}
@@ -237,7 +237,7 @@ func TestLevelInsuranceSplitsTheCutsIntoFallsThatTurnedAndFallsThatKeptGoing(t *
 	kept := levelOne(t, levelTestDay(levelTestBars(map[int][4]float64{12: cutAndBack[12], 13: cutAndBack[13]}, [4]float64{95, 95.2, 93.9, 94}), levelTestPrior, 94), nil)
 	kept.Session = "2026-03-11"
 	var row rpc.EdgeLevelsInsurance
-	for _, r := range LevelReplayInsurance([]rpc.EdgeLevelsDay{turned, kept}) {
+	for _, r := range levelReplayInsurance([]rpc.EdgeLevelsDay{turned, kept}) {
 		if r.Reading == rpc.EdgeLevelsReadingPriorLow && r.Size == rpc.EdgeLevelsSizeHalves && r.Half == rpc.EdgeLevelsHalfAll && r.Version == rpc.EdgeLevelsVersionRule && r.Basis == rpc.EdgeLevelsBasisStock {
 			row = r
 		}
@@ -265,7 +265,7 @@ func TestLevelInsuranceWeightsTheOptionFiguresByTheCallsValueAtTheMoment(t *test
 		}}}
 	}
 	days := []rpc.EdgeLevelsDay{day("2026-03-10", 1000, 5, -5), day("2026-03-11", 10, 150, -50)}
-	for _, r := range LevelReplayInsurance(days) {
+	for _, r := range levelReplayInsurance(days) {
 		if r.Reading != rpc.EdgeLevelsReadingPriorLow || r.Size != rpc.EdgeLevelsSizeHalves || r.Half != rpc.EdgeLevelsHalfAll || r.Version != rpc.EdgeLevelsVersionRule || r.Basis != rpc.EdgeLevelsBasisOption {
 			continue
 		}
@@ -316,7 +316,7 @@ func TestLevelMoneyActualCountsOrdersAndReconcilesWithTheStatement(t *testing.T)
 	}
 	near(t, "his add at the order's average price", *owner[0].OptionH5Pct, (6/4.5-1)*100)
 	d.Half = rpc.EdgeLevelsHalfFirst
-	if sums := LevelReplayActual([]rpc.EdgeLevelsDay{d}); sums[0].Traded != 1 || sums[0].Days != 1 || sums[0].VsHeldClose.Days != 1 {
+	if sums := levelReplayActual([]rpc.EdgeLevelsDay{d}); sums[0].Traded != 1 || sums[0].Days != 1 || sums[0].VsHeldClose.Days != 1 {
 		t.Fatalf("aggregate = %+v", sums[0])
 	}
 	// A statement that holds four: a row is missing or read twice, and the
@@ -325,10 +325,10 @@ func TestLevelMoneyActualCountsOrdersAndReconcilesWithTheStatement(t *testing.T)
 	if d.Actual == nil || d.Actual.Reconciled {
 		t.Fatalf("actual against a statement of four = %+v", d.Actual)
 	}
-	if sums := LevelReplayActual([]rpc.EdgeLevelsDay{d}); sums[0].Traded != 1 || sums[0].Days != 0 {
+	if sums := levelReplayActual([]rpc.EdgeLevelsDay{d}); sums[0].Traded != 1 || sums[0].Days != 0 {
 		t.Fatalf("aggregate = %+v", sums[0])
 	}
-	if share := LevelReplayOptionShare([]rpc.EdgeLevelsDay{d}); share.ActualDays != 1 || share.ActualUnreconciled != 1 {
+	if share := levelReplayOptionShare([]rpc.EdgeLevelsDay{d}); share.ActualDays != 1 || share.ActualUnreconciled != 1 {
 		t.Fatalf("share = %+v", share)
 	}
 }

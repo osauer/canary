@@ -383,11 +383,6 @@ func (e *proposalEngine) markAutomaticNoticed(ctx context.Context, keys []alerts
 	}
 }
 
-// alertshadow.AutomaticNotice names one record for the alert producer. Deferred and
-// Hold say what a waiting record waits for: trading.freeze, or the settling
-// rule (AutomaticNoticeHoldHandOrder, AutomaticNoticeHoldUnverified). Either
-// keeps the notice open under the same episode; neither is a recovery.
-
 // automaticPendingNotices lists the waiting records in scope for the
 // Protection alert producer: pending in the veto window, deferred by
 // trading.freeze, or held by the settling rule. A waiting record may still

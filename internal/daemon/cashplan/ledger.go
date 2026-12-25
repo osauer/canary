@@ -15,6 +15,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/ibkrledger"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
@@ -45,12 +46,12 @@ func observeCash(row rpc.CurrencyExposure, account *rpc.AccountResult, now time.
 		}
 	}
 	native := out.Settled != nil
-	if normCcy(row.Currency) == normCcy(account.BaseCurrency) {
+	if wording.Code(row.Currency) == wording.Code(account.BaseCurrency) {
 		out.ExchangeRate = 1
 	}
 	if web := row.WebCash; web != nil {
 		out.WebCashOriginalAsOf = web.AsOf
-		if account.Authority == nil || web.Scope != account.Authority.Scope || web.Currency != normCcy(row.Currency) ||
+		if account.Authority == nil || web.Scope != account.Authority.Scope || web.Currency != wording.Code(row.Currency) ||
 			web.AsOf.IsZero() || web.AsOf.After(now) || now.Sub(web.AsOf) > ibkrledger.MaxAge ||
 			!finite(web.CashBalance) || !finite(web.SettledCash) {
 			out.SettledReason = "supplemental broker cash evidence is stale or outside the current account/mode"
@@ -70,7 +71,7 @@ func observeCash(row rpc.CurrencyExposure, account *rpc.AccountResult, now time.
 			}
 		}
 	} else if out.Settled == nil && account.CashLedger != nil {
-		out.SettledReason = "supplemental broker cash evidence unavailable: " + nonEmptyString(account.CashLedger.Reason, "no explicit row for "+normCcy(row.Currency))
+		out.SettledReason = "supplemental broker cash evidence unavailable: " + nonEmptyString(account.CashLedger.Reason, "no explicit row for "+wording.Code(row.Currency))
 	}
 	return out
 }
@@ -88,12 +89,12 @@ func AnnotateLedgerCash(res *rpc.AccountResult, ledger map[string]broker.Currenc
 		res.CurrencyExposure[i].CashObserved = ledgerCashObserved(raw, res.CurrencyExposure[i].Currency)
 		res.CurrencyExposure[i].SettledCashCcy = ledgerSettledCash(ledger, res.CurrencyExposure[i].Currency)
 	}
-	base := normCcy(res.BaseCurrency)
+	base := wording.Code(res.BaseCurrency)
 	if base == "" {
 		return
 	}
 	for ccy, row := range ledger {
-		if normCcy(ccy) != base {
+		if wording.Code(ccy) != base {
 			continue
 		}
 		res.BaseCurrencyLedger = &rpc.CurrencyExposure{
@@ -131,7 +132,7 @@ func AnnotateSettledSchedules(res *rpc.AccountResult, capture *ibkrlib.SettledCa
 		return
 	}
 	apply := func(row *rpc.CurrencyExposure) {
-		if s, ok := capture.Schedules[normCcy(row.Currency)]; ok {
+		if s, ok := capture.Schedules[wording.Code(row.Currency)]; ok {
 			row.SettledCashSchedule = judgeSettledSchedule(*row, s, capture)
 		}
 	}
@@ -146,7 +147,7 @@ func AnnotateSettledSchedules(res *rpc.AccountResult, capture *ibkrlib.SettledCa
 func judgeSettledSchedule(row rpc.CurrencyExposure, s ibkrlib.SettledCashSchedule, capture *ibkrlib.SettledCashScheduleCapture) *rpc.SettledCashSchedule {
 	out := &rpc.SettledCashSchedule{Status: rpc.SettledCashScheduleHeld, ReceivedAt: s.ReceivedAt.UTC(),
 		Points: settledCashPoints(s.Points), SegmentPoints: settledCashPoints(s.SegmentPoints)}
-	ccy := normCcy(row.Currency)
+	ccy := wording.Code(row.Currency)
 	switch {
 	case capture.StreamStatus != "initial_complete":
 		out.Reason = "the TWS account stream is " + strings.ReplaceAll(capture.StreamStatus, "_", " ")
@@ -183,9 +184,9 @@ func settledCashPoints(in []ibkrlib.SettledCashPoint) []rpc.SettledCashPoint {
 // when the gateway sent none. That $LEDGER:ALL sends it per currency is an
 // assumption the post-install proof checks (internal-docs/design/cash-sweep.md).
 func ledgerSettledCash(ledger map[string]broker.CurrencyLedger, ccy string) *float64 {
-	ccy = normCcy(ccy)
+	ccy = wording.Code(ccy)
 	for key, row := range ledger {
-		if normCcy(key) == ccy && ccy != "" && row.SettledCashObserved {
+		if wording.Code(key) == ccy && ccy != "" && row.SettledCashObserved {
 			return new(row.SettledCash)
 		}
 	}
@@ -198,7 +199,7 @@ func ledgerSettledCash(ledger map[string]broker.CurrencyLedger, ccy string) *flo
 // "CashBalance_<CCY>". CashBalance is never an account-level tag, so the
 // suffix alone identifies a ledger cash row.
 func ledgerCashObserved(raw map[string]string, ccy string) bool {
-	ccy = normCcy(ccy)
+	ccy = wording.Code(ccy)
 	if ccy == "" {
 		return false
 	}
@@ -284,13 +285,13 @@ func LedgerAt(acct *rpc.AccountResult, now time.Time) (string, map[string]Ledger
 		return "", nil, "the account summary is not current for the connected account; cash is unavailable, not zero"
 	}
 	fields := acct.Authority.Fields
-	base := normCcy(acct.BaseCurrency)
+	base := wording.Code(acct.BaseCurrency)
 	if fields == nil || !fields.BaseCurrency || !fields.CurrencyExposure || base == "" {
 		return base, nil, "the account's per-currency ledger is not proven current; cash is unavailable, not zero"
 	}
 	ledger := map[string]LedgerRow{}
 	for _, row := range acct.CurrencyExposure {
-		if ccy := normCcy(row.Currency); ccy != "" && ccy != base {
+		if ccy := wording.Code(row.Currency); ccy != "" && ccy != base {
 			ledger[ccy] = observeCash(row, acct, now)
 		}
 	}

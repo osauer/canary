@@ -91,33 +91,57 @@ func TestTreasuryBillUniverseAging(t *testing.T) {
 }
 
 // A stopped daemon waits for the loop: it must end while a read is blocked,
-// without a warning, and read nothing more.
+// without a warning, and read nothing more, though another read is asked for
+// and the list is due. Which of the stop and the request the loop sees first
+// is chance, so the stop is tried often.
 func TestUSBillsStopWhileAReadIsBlocked(t *testing.T) {
-	reading := make(chan struct{})
-	fetches := 0
+	for range 50 {
+		reading := make(chan struct{}, 1)
+		fetches := 0
+		u := LoadUSBills(nil)
+		u.fetch = func(ctx context.Context) ([]USBill, error) {
+			fetches++
+			select {
+			case reading <- struct{}{}:
+			default:
+			}
+			<-ctx.Done()
+			u.mu.Lock()
+			u.lastAttempt = time.Time{}
+			u.mu.Unlock()
+			return nil, ctx.Err()
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			u.KeepFresh(ctx, nil, func() bool { return true }, func(format string, _ ...any) { t.Errorf("warned: %s", format) })
+		}()
+		<-reading
+		u.RequestRefresh()
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the loop outlived its context")
+		}
+		if !u.due(time.Now()) {
+			t.Fatal("the list is not due, so the count below proves nothing")
+		}
+		if fetches != 1 {
+			t.Fatalf("the list was read %d times, want once", fetches)
+		}
+	}
+}
+
+// A loop started after the stop reads nothing at all.
+func TestUSBillsReadNothingOnceStopped(t *testing.T) {
 	u := LoadUSBills(nil)
-	u.fetch = func(ctx context.Context) ([]USBill, error) {
-		fetches++
-		close(reading)
-		<-ctx.Done()
-		return nil, ctx.Err()
+	u.fetch = func(context.Context) ([]USBill, error) {
+		t.Error("the list was read after the stop")
+		return nil, context.Canceled
 	}
 	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		u.KeepFresh(ctx, nil, func() bool { return true }, func(format string, _ ...any) { t.Errorf("warned: %s", format) })
-	}()
-	<-reading
-	u.RequestRefresh()
 	cancel()
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the loop outlived its context")
-	}
-	if fetches != 1 {
-		t.Fatalf("the list was read %d times, want once", fetches)
-	}
+	u.KeepFresh(ctx, nil, func() bool { return true }, t.Logf)
 }

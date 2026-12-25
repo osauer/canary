@@ -13,6 +13,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -180,7 +181,7 @@ func TestFXWorkerParksOnAnExpiredToken(t *testing.T) {
 	h := newFXWorkerHarness(t)
 	h.s.testSeams.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
 		h.fetched <- struct{}{}
-		return nil, &flexstatements.Failure{Reason: rpc.ReconReportReasonTokenExpired, BrokerCode: "1012", Detail: "IBKR Flex token has expired"}
+		return nil, &flexfetch.Failure{Reason: rpc.ReconReportReasonTokenExpired, BrokerCode: "1012", Detail: "IBKR Flex token has expired"}
 	}
 	h.firstTick(t)
 	deadline := time.Now().Add(10 * time.Second)

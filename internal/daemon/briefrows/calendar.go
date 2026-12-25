@@ -13,6 +13,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 )
 
 // Calendar states the session row and one row per kind of held-name event.
@@ -20,7 +21,7 @@ import (
 func Calendar(cal *rpc.MarketCalendarResult, events *rpc.MarketEventsResult, rules *rpc.RulesResult, calErr, eventsErr error, sessionOpen bool, borrowRelevant ...*bool) rpc.BriefCalendarSection {
 	out := rpc.BriefCalendarSection{}
 	if calErr != nil || cal == nil {
-		out.Session.BriefRowState = briefview.UnavailableState("market calendar unavailable: " + briefview.ErrorText(calErr))
+		out.Session.BriefRowState = briefview.UnavailableState("market calendar unavailable: " + wording.ErrorText(calErr))
 	} else {
 		s := cal.Session
 		reason := s.Reason
@@ -83,9 +84,9 @@ func briefMarketEventRows(events *rpc.MarketEventsResult, rules *rpc.RulesResult
 	hardErr := sourceErr != nil || events == nil
 	for _, kind := range kinds {
 		syms := mapKeysSorted(sets[kind])
-		flagged := fmt.Sprintf("%d held %s flagged", len(syms), briefview.PluralNoun(len(syms), "symbol"))
+		flagged := fmt.Sprintf("%d held %s flagged", len(syms), wording.PluralNoun(len(syms), "symbol"))
 		if kind == "earnings" {
-			flagged = fmt.Sprintf("%d held %s with earnings context", len(syms), briefview.PluralNoun(len(syms), "symbol"))
+			flagged = fmt.Sprintf("%d held %s with earnings context", len(syms), wording.PluralNoun(len(syms), "symbol"))
 		}
 		state := briefview.OKState(flagged)
 		if kind == "borrow" && len(borrowRelevant) > 0 && borrowRelevant[0] != nil && !*borrowRelevant[0] {
@@ -105,7 +106,7 @@ func briefMarketEventRows(events *rpc.MarketEventsResult, rules *rpc.RulesResult
 			// update is expected, and the copy claims only what the code
 			// verified — counts come from the last good data, not a fresh
 			// check, so a zero is never asserted as current fact.
-			inLast := fmt.Sprintf("%d held %s flagged in the last good data", len(syms), briefview.PluralNoun(len(syms), "symbol"))
+			inLast := fmt.Sprintf("%d held %s flagged in the last good data", len(syms), wording.PluralNoun(len(syms), "symbol"))
 			if len(syms) == 0 {
 				inLast = "no flags in the last good data"
 			}
@@ -128,10 +129,10 @@ func briefMarketEventRows(events *rpc.MarketEventsResult, rules *rpc.RulesResult
 				}
 				if len(unresolved) > 0 {
 					state = briefview.AttentionState(fmt.Sprintf("%d held earnings context unresolved (%s) while the %s %s %s unknown; the rulebook cannot confirm the held-name earnings controls",
-						len(unresolved), strings.Join(unresolved, ", "), strings.Join(unknown, " and "), briefview.PluralNoun(len(unknown), "rule"), verb))
+						len(unresolved), strings.Join(unresolved, ", "), strings.Join(unknown, " and "), wording.PluralNoun(len(unknown), "rule"), verb))
 				} else {
 					state = briefview.AttentionState(fmt.Sprintf("%d held earnings upcoming while the %s %s %s unknown; the rulebook cannot confirm the held-name earnings controls",
-						len(syms), strings.Join(unknown, " and "), briefview.PluralNoun(len(unknown), "rule"), verb))
+						len(syms), strings.Join(unknown, " and "), wording.PluralNoun(len(unknown), "rule"), verb))
 				}
 			}
 			if applicability := briefEarningsApplicabilitySummary(rules); applicability != "" {

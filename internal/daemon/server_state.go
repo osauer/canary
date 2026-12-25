@@ -14,6 +14,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/closeseries"
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
+	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/fxcontrib"
 	"github.com/osauer/canary/v5/internal/daemon/fxrates"
@@ -185,7 +186,7 @@ type flexRuntime struct {
 	cashInterest cashInterestTiersCache
 	// lane serializes the daily report, Edge's paced historical ranges, the FX
 	// backfill and candidate validation.
-	lane flexstatements.Lane
+	lane flexfetch.Lane
 	// fxcontrib.Backfill fetches the daily statements the FX contribution lacks.
 	fxBackfill fxcontrib.Backfill
 }

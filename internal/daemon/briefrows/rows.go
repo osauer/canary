@@ -12,6 +12,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 )
 
 // ProcessState rolls the process rows up into the section's state.
@@ -73,7 +74,7 @@ func Rules(current *rpc.RulesResult) rpc.BriefRulesRow {
 	}
 	switch {
 	case row.Act > 0:
-		row.BriefRowState = briefview.AttentionState(fmt.Sprintf("%d current %s %s action", row.Act, briefview.PluralNoun(row.Act, "rule"), briefview.Verb(row.Act, "requires", "require")))
+		row.BriefRowState = briefview.AttentionState(fmt.Sprintf("%d current %s %s action", row.Act, wording.PluralNoun(row.Act, "rule"), wording.Plural(row.Act, "requires", "require")))
 	case row.Watch > 0 || row.Unknown > 0 || current.Status == "degraded":
 		row.BriefRowState = briefview.DegradedState(fmt.Sprintf("current rulebook: %d watch, %d unknown, %d not evaluated", row.Watch, row.Unknown, row.NotEvaluated))
 	case row.Track > 0:
@@ -119,14 +120,14 @@ func SectionState(name string, rows ...rpc.BriefRowState) rpc.BriefRowState {
 		if attention == 1 {
 			verb = "needs"
 		}
-		detail := fmt.Sprintf("%s: %d of %d %s %s attention", name, attention, len(rows), briefview.PluralNoun(len(rows), "row"), verb)
+		detail := fmt.Sprintf("%s: %d of %d %s %s attention", name, attention, len(rows), wording.PluralNoun(len(rows), "row"), verb)
 		if degraded+unavailable > 0 {
 			detail += fmt.Sprintf("; %d degraded or unavailable", degraded+unavailable)
 		}
 		return briefview.AttentionState(detail)
 	}
 	if ok != len(rows) {
-		return briefview.DegradedState(fmt.Sprintf("%s: %d of %d %s degraded or unavailable", name, degraded+unavailable, len(rows), briefview.PluralNoun(len(rows), "row")))
+		return briefview.DegradedState(fmt.Sprintf("%s: %d of %d %s degraded or unavailable", name, degraded+unavailable, len(rows), wording.PluralNoun(len(rows), "row")))
 	}
 	return briefview.OKState(name + " section complete")
 }

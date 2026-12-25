@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/osauer/canary/v5/internal/daemon/briefview"
+	"github.com/osauer/canary/v5/internal/wording"
 )
 
 // Percent is an annual decimal rate as a percentage.
@@ -20,7 +20,7 @@ func Percent(r float64) string {
 // minus sign; signed adds a plus to a positive balance.
 func Money(v float64, ccy string, signed bool) string {
 	rounded := math.Round(v)
-	text := briefview.Thousands(rounded, 0)
+	text := wording.Thousands(rounded, 0)
 	switch {
 	case rounded == 0:
 		text = "0"

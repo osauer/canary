@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
+	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // flexCheckFixture is a check bound to an empty store, and a run whose fetch
@@ -110,7 +112,7 @@ func TestFlexCheckWaitsOutALockout(t *testing.T) {
 			check, run, _, _ := flexCheckFixture(t)
 			run.Now = func() time.Time { return tc.now }
 			run.Fetch = func(context.Context, time.Time) (Outcome, error) {
-				return Outcome{}, envelopeFailure(tc.code)
+				return Outcome{}, &flexfetch.Failure{Reason: rpc.ReconReportReasonResponseInvalid, BrokerCode: tc.code, Retryable: true}
 			}
 			if !check.Start(t.Context(), t.Context(), true, run) {
 				t.Fatal("the check did not start")

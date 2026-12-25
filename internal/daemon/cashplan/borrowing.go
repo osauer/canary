@@ -8,9 +8,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 )
 
 // No bill buys while any currency is borrowed. The sweep judges each currency
@@ -96,7 +96,7 @@ func borrowingWords(b *rpc.CashSweepBorrowing) (string, string) {
 		}
 		return msg + "; bill buys wait until " + them + " repaid",
 			fmt.Sprintf("Repay the %s debit by converting another currency or depositing %s; the sweep never converts. Bill buys resume on the next cycle once no currency is below −%s of its own unit. Selling bills to cover cash is still allowed.",
-				strings.Join(debitCcys, " and "), strings.Join(debitCcys, " or "), briefview.Thousands(b.ToleranceUnits, 0))
+				strings.Join(debitCcys, " and "), strings.Join(debitCcys, " or "), wording.Thousands(b.ToleranceUnits, 0))
 	case rpc.CashSweepBorrowingUnknown:
 		msg := "the cash of " + strings.Join(unknown, ", ") + " cannot be read, so the sweep cannot prove that no currency is borrowed"
 		if off {

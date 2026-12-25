@@ -72,7 +72,7 @@ const simulatorOfflineURL = "http://127.0.0.1:9"
 // placeholder live account the TWS simulator's book answers for, listed as
 // synthetic for the account-data gate. A simulated daemon runs in live mode
 // because Monday's orders run the live path, and paper mode cannot add at all
-// (the capital store observes no paper equity, risk_capital_state.go:808).
+// (the capital store observes no paper equity, riskcapital/observe.go).
 const SimulatorAccount = "U1234567"
 
 // checkSimulatorConfig refuses a simulated daemon whose broker endpoint could

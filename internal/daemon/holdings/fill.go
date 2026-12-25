@@ -4,16 +4,11 @@
 package holdings
 
 import (
-	"strings"
-
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 )
-
-// normCcy is a currency code as rows and ledgers are compared by: upper case,
-// trimmed.
-func normCcy(s string) string { return strings.ToUpper(strings.TrimSpace(s)) }
 
 // FillFXRates copies the per-currency ExchangeRate into each non-base
 // position's FXRate field. Same-currency rows keep it nil because the
@@ -21,7 +16,7 @@ func normCcy(s string) string { return strings.ToUpper(strings.TrimSpace(s)) }
 func FillFXRates(rows []rpc.PositionView, ledger map[string]broker.CurrencyLedger, baseCcy string) {
 	for i := range rows {
 		p := &rows[i]
-		ccy := normCcy(p.Currency)
+		ccy := wording.Code(p.Currency)
 		if ccy == "" || ccy == baseCcy {
 			continue
 		}
@@ -64,14 +59,14 @@ func AddFXSensitivity(p *rpc.PositionsPortfolio, ledger map[string]broker.Curren
 	if p == nil || len(ledger) == 0 {
 		return
 	}
-	baseCcy = normCcy(baseCcy)
+	baseCcy = wording.Code(baseCcy)
 	if baseCcy == "" {
 		return
 	}
 	var sens float64
 	any := false
 	for ccy, row := range ledger {
-		if normCcy(ccy) == baseCcy {
+		if wording.Code(ccy) == baseCcy {
 			continue
 		}
 		if row.NetLiquidationByCurrency == 0 || row.ExchangeRate <= 0 {

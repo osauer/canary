@@ -9,6 +9,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -22,7 +23,7 @@ func TestPreviewRefusesABillItsTermsDoNotName(t *testing.T) {
 	now := cashSweepTestNow()
 	const staleGerman = "German issuer evidence is not current, issued, and exact"
 	const changedGerman = "the German bill's reviewed issuer maturity or instrument changed"
-	german := rpc.OrderBondTerms{Instrument: policyfiles.SweepDEBubill, ISIN: synthDEBill, Maturity: bondline.Day(now).AddDate(0, 0, 100).Format(time.DateOnly),
+	german := rpc.OrderBondTerms{Instrument: policyfiles.SweepDEBubill, ISIN: synthDEBill, Maturity: marketcal.UTCDay(now).AddDate(0, 0, 100).Format(time.DateOnly),
 		MaturitySource: rpc.CashSweepMaturitySourceGermanIssuer}
 	for name, tc := range map[string]struct {
 		change func(*fakeGermanBillSource, *rpc.OrderBondTerms)
@@ -52,7 +53,7 @@ func TestPreviewRefusesABillItsTermsDoNotName(t *testing.T) {
 	}
 
 	const staleList = "the held bill needs a current dated TreasuryDirect list"
-	us := rpc.OrderBondTerms{CUSIP: synthCUSIP35, Maturity: bondline.Day(now).AddDate(0, 0, 35).Format(time.DateOnly)}
+	us := rpc.OrderBondTerms{CUSIP: synthCUSIP35, Maturity: marketcal.UTCDay(now).AddDate(0, 0, 35).Format(time.DateOnly)}
 	for name, tc := range map[string]struct {
 		change func(*fakeBillSource, *rpc.OrderBondTerms)
 		want   string
@@ -70,7 +71,7 @@ func TestPreviewRefusesABillItsTermsDoNotName(t *testing.T) {
 	} {
 		t.Run("treasury "+name, func(t *testing.T) {
 			src := usBillSource(now)
-			line := bondline.LineForTest(8401, synthCUSIP35, "USD", bondline.Day(now).AddDate(0, 0, 35))
+			line := bondline.LineForTest(8401, synthCUSIP35, "USD", marketcal.UTCDay(now).AddDate(0, 0, 35))
 			line.Maturity = ""
 			terms := us
 			tc.change(src, &terms)

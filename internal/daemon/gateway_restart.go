@@ -13,7 +13,7 @@ import (
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
-// This client negotiates at most protocol 203 (connection.go). IBKR's
+// This client negotiates at most protocol 203 (pkg/ibkr/connection.go). IBKR's
 // configuration request is a newer protobuf capability, not an existing wire
 // request we can safely send. No request, config update, or raw response is
 // emitted/retained here. Adding discovery requires a separately tested protocol

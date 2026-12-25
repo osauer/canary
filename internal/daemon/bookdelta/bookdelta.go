@@ -19,6 +19,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 )
 
 // Leg is one held line the order touches: the quantity the
@@ -126,7 +127,7 @@ func LegBase(row rpc.PositionView, isOption bool, baseCcy string) (float64, stri
 	}
 	rate, ok := BaseRate(row, baseCcy)
 	if !ok {
-		return 0, "has no exchange rate to " + norm(baseCcy)
+		return 0, "has no exchange rate to " + wording.Code(baseCcy)
 	}
 	base := dd * rate
 	if math.IsNaN(base) || math.IsInf(base, 0) {
@@ -375,8 +376,8 @@ func ContractCount(v float64) string {
 // the base currency itself, else the row's own FX rate. ok is false when
 // either currency or the rate is missing.
 func BaseRate(p rpc.PositionView, baseCcy string) (rate float64, ok bool) {
-	baseCcy = norm(baseCcy)
-	ccy := norm(p.Currency)
+	baseCcy = wording.Code(baseCcy)
+	ccy := wording.Code(p.Currency)
 	if baseCcy == "" || ccy == "" {
 		return 0, false
 	}
@@ -453,7 +454,7 @@ func isFuture(row rpc.PositionView) bool {
 // IsIndexFuture reports a held Micro E-mini S&P 500 future: the
 // hedge's contract root in USD. Any other future stays unmodelled.
 func IsIndexFuture(row rpc.PositionView) bool {
-	return isFuture(row) && norm(row.Symbol) == IndexFutureSymbol && norm(row.Currency) == "USD"
+	return isFuture(row) && wording.Code(row.Symbol) == IndexFutureSymbol && wording.Code(row.Currency) == "USD"
 }
 
 // FutureSymbol names a future's line as the owner knows it: its
@@ -462,7 +463,7 @@ func FutureSymbol(row rpc.PositionView) string {
 	if sym := strings.ToUpper(strings.TrimSpace(row.LocalSymbol)); sym != "" {
 		return sym
 	}
-	return strings.TrimSpace(norm(row.Symbol) + " " + row.Expiry)
+	return strings.TrimSpace(wording.Code(row.Symbol) + " " + row.Expiry)
 }
 
 // IndexFutureSymbol is the hedge's contract root on CME.
@@ -478,8 +479,6 @@ func OptionDesc(o rpc.PositionView) string {
 func TrimFloat(v float64) string {
 	return strings.TrimRight(strings.TrimRight(fmt.Sprintf("%.2f", v), "0"), ".")
 }
-
-func norm(s string) string { return strings.ToUpper(strings.TrimSpace(s)) }
 
 // IsStockType reports whether a security type names a share: a stock or an
 // ETF.

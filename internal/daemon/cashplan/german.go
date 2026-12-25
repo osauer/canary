@@ -13,7 +13,9 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/bondsource"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
@@ -39,7 +41,7 @@ func GermanCandidate(ctx context.Context, src GermanBillSource, lines []ibkrlib.
 	if err != nil {
 		return BillCandidate{}, err
 	}
-	today := bondline.Day(now)
+	today := marketcal.UTCDay(now)
 	if issuer.ISIN != isin || issuer.FetchedAt.IsZero() || issuer.FetchedAt.After(now) || now.Sub(issuer.FetchedAt) > bondsource.ReceiptMaxAge || issuer.IssueDate.IsZero() || issuer.IssueDate.After(today) || !issuer.IssueDate.Before(issuer.MaturityDate) || !issuer.MaturityDate.After(today) {
 		return fail("German issuer evidence is not current, issued, and exact")
 	}
@@ -47,7 +49,7 @@ func GermanCandidate(ctx context.Context, src GermanBillSource, lines []ibkrlib.
 		if sibling.ConID != line.ConID {
 			return fail("the ISIN query returned conflicting broker contracts")
 		}
-		if !sibling.Complete || sibling.SecType != ibkrlib.SecTypeBill || normCcy(sibling.Currency) != "EUR" || sibling.Coupon != 0 {
+		if !sibling.Complete || sibling.SecType != ibkrlib.SecTypeBill || wording.Code(sibling.Currency) != "EUR" || sibling.Coupon != 0 {
 			return fail("the exact query did not resolve a complete zero-coupon EUR BILL")
 		}
 		for _, raw := range []string{sibling.CUSIPField, sibling.SecIDs[ibkrlib.BondIdentifierISIN], sibling.SecIDs[ibkrlib.BondIdentifierCUSIP]} {
@@ -70,7 +72,7 @@ func GermanCandidate(ctx context.Context, src GermanBillSource, lines []ibkrlib.
 		}
 	}
 	return BillCandidate{idType: ibkrlib.BondIdentifierISIN, ID: isin, instrument: policyfiles.SweepDEBubill,
-		source: rpc.CashSweepBillSourcePolicyISINs, Maturity: issuer.MaturityDate, Days: bondline.DaysLeft(today, issuer.MaturityDate),
+		source: rpc.CashSweepBillSourcePolicyISINs, Maturity: issuer.MaturityDate, Days: marketcal.DaysUntil(today, issuer.MaturityDate),
 		MaturitySource: rpc.CashSweepMaturitySourceGermanIssuer, PublicFetchedAt: issuer.FetchedAt.UTC(), ResolutionSource: ResolutionRequestBound, line: &line}, nil
 }
 

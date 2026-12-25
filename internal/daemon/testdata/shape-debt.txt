@@ -18,14 +18,12 @@ alertshadow -> stateio 1
 bondfacts -> bondline 1
 bondfacts -> bondsource 1
 bondfacts -> corestore 1
-bondfacts -> ibkrpoll 1
 bondfacts -> orderbook 1
 bondfacts -> pkg/ibkr 1
 bondfacts -> policyfiles 1
 bondfacts -> stateio 1
 bondline -> pkg/ibkr 1
 bondline -> policyfiles 1
-bondsource -> bondline 1
 bondsource -> corestore 1
 bondsource -> pkg/ibkr 1
 bondsource -> stateio 1
@@ -40,41 +38,39 @@ cashinterest -> policyfiles 1
 cashinterest -> reconcile 1
 cashplan -> bondline 1
 cashplan -> bondsource 1
-cashplan -> briefview 1
 cashplan -> cashinterest 1
 cashplan -> corestore 1
-cashplan -> ibkrpoll 1
 cashplan -> orderbook 1
 cashplan -> pkg/ibkr 1
 cashplan -> policyfiles 1
 cashplan -> stateio 1
-closeseries -> briefview 1
 closeseries -> corestore 1
 closeseries -> markettape 1
 closeseries -> pkg/ibkr 1
 closeseries -> stateio 1
 coreupgrade -> corestore 1
 coreupgrade -> stateio 1
-dailybars -> briefview 1
-dailybars -> ibkrpoll 1
 dailybars -> pkg/ibkr 1
-decisionreview -> briefview 1
-decisionreview -> flexstatements 1
-decisionreview -> pkg/ibkr 1
-decisionreview -> regimecore 1
+decisioncloses -> flexstatements 1
+decisioncloses -> pkg/ibkr 1
+decisioncloses -> regimecore 1
 earnings -> corestore 1
 earnings -> pkg/ibkr 1
 earnings -> stateio 1
+flexfetch -> stateio 1
 flexstatements -> corestore 1
+flexstatements -> flexfetch 1
 flexstatements -> stateio 1
 fxcontrib -> corestore 1
+fxcontrib -> flexfetch 1
 fxcontrib -> flexstatements 1
 fxrates -> corestore 1
+fxrates -> pkg/ibkr 1
+fxrates -> quotes 1
 fxrates -> stateio 1
 gammastore -> corestore 1
 gammastore -> pkg/ibkr 1
 gammastore -> stateio 1
-gammazero -> briefview 1
 gammazero -> corestore 1
 gammazero -> gammastore 1
 gammazero -> ibkrpoll 1
@@ -82,12 +78,10 @@ gammazero -> pkg/ibkr 1
 gammazero -> stateio 1
 holdings -> bookdelta 1
 holdings -> pkg/ibkr 1
-holdings -> quotes 1
 ibkrpoll -> pkg/ibkr 1
 internal/breadth/spx -> corestore 1
 internal/cli -> policyfiles 1
 lendingmarket -> markettape 1
-leveling -> briefview 1
 leveling -> cashinterest 1
 leveling -> cashplan 1
 leveling -> fxrates 1
@@ -99,7 +93,7 @@ mandatebook -> bookdelta 1
 mandatebook -> holdings 1
 mandatebook -> orderbook 1
 mandatebook -> riskcapital 1
-mandatebook -> ruledata 1
+mandatebook -> rulefacts 1
 mandatecut -> mandatebook 1
 mandatecut -> riskcapital 1
 marketevents -> alertshadow 1
@@ -113,16 +107,13 @@ optionchain -> gammastore 1
 optionchain -> ibkrpoll 1
 optionchain -> pkg/ibkr 1
 optionchain -> quotes 1
-orderbook -> briefview 1
 orderbook -> corestore 1
 orderbook -> pkg/ibkr 1
 orderbook -> stateio 1
 policyfiles -> bookdelta 1
-policyfiles -> briefview 1
 policyfiles -> pkg/ibkr 1
 policyfiles -> riskcapital 1
 policyfiles -> stateio 1
-quotes -> briefview 1
 quotes -> dailybars 1
 quotes -> ibkrpoll 1
 quotes -> pkg/ibkr 1
@@ -138,9 +129,9 @@ regimequality -> regimecore 1
 riskcapital -> corestore 1
 riskcapital -> pkg/ibkr 1
 riskcapital -> stateio 1
-ruledata -> bookdelta 1
-ruledata -> earnings 1
-ruledata -> pkg/ibkr 1
+rulefacts -> bookdelta 1
+ruleresult -> bookdelta 1
+ruleresult -> pkg/ibkr 1
 setupmarkouts -> corestore 1
 setupmarkouts -> orderbook 1
 setupmarkouts -> quotes 1
@@ -153,9 +144,9 @@ strategymonth -> stateio 1
 [doc]
 
 [fanout]
-bondfacts 7
-cashplan 9
-leveling 7
+bondfacts 6
+cashplan 7
+leveling 6
 
 [misplaced]
 account_authority.go 176
@@ -260,8 +251,8 @@ corestore/store.go 4
 corestore/upgrade.go 1
 earnings/cache.go 1
 earnings/releases.go 1
+flexfetch/lane.go 2
 flexstatements/check.go 1
-flexstatements/lane.go 2
 flexstatements/retain.go 1
 fxrates/store.go 1
 gammastore/gamma_oi_store.go 1
@@ -300,7 +291,7 @@ regimecore/sources.go 1
 regimecore/streaks.go 2
 regimecore/testseams.go 1
 regimequality/gamma.go 2
-ruledata/names.go 1
+rulefacts/names.go 1
 
 [goroutine]
 account_authority.go 1

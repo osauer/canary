@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/cashinterest"
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/fxrates"
@@ -18,6 +17,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
@@ -103,7 +103,7 @@ type planner struct {
 // PlanFor plans every ledger currency. It generates no
 // proposals; rows carry the pair, not yet its contract id.
 func PlanFor(bucket *policyfiles.CurrencyLeveling, in Input) Plan {
-	base := normCcy(in.BaseCurrency)
+	base := wording.Code(in.BaseCurrency)
 	plan := Plan{Status: rpc.TradeProposalCurrencyLevelingStatus{
 		BaseCurrency: base, BalanceSource: rpc.CurrencyLevelingBalanceTradeDate, NeedsYourNumber: bucket.MissingNumbers(),
 		Reason: in.LedgerReason, RatesSource: rpc.CurrencyLevelingRatesBrokerStatements, RatesThrough: in.RatesThrough, RatesReason: in.RatesReason,
@@ -254,7 +254,7 @@ func (p *planner) run() []Bundle {
 	for _, ccy := range slices.Sorted(maps.Keys(pays)) {
 		c := p.cur(ccy)
 		c.State = rpc.CurrencyLevelingStatePays
-		c.Reason = fmt.Sprintf("%s pays about %s of the %s %s, earning %s a year", ccy, Money(c.PaysBase, p.base, false), strings.Join(pays[ccy], " and "), briefview.PluralNoun(len(pays[ccy]), "loan"), Percent(*c.CashRate))
+		c.Reason = fmt.Sprintf("%s pays about %s of the %s %s, earning %s a year", ccy, Money(c.PaysBase, p.base, false), strings.Join(pays[ccy], " and "), wording.PluralNoun(len(pays[ccy]), "loan"), Percent(*c.CashRate))
 	}
 	for _, ccy := range slices.Sorted(maps.Keys(spendable)) {
 		if c := p.cur(ccy); c.State != rpc.CurrencyLevelingStatePays && c.CashRate != nil {
@@ -583,12 +583,12 @@ func WorkingFrom(orders []ibkrlib.OrderLifecycleEvent, scope stateio.BrokerScope
 		if account := strings.TrimSpace(o.Account); account != "" && !strings.EqualFold(account, strings.TrimSpace(scope.Account)) {
 			continue
 		}
-		for _, ccy := range []string{normCcy(o.Symbol), normCcy(o.Currency)} {
+		for _, ccy := range []string{wording.Code(o.Symbol), wording.Code(o.Currency)} {
 			if ccy != "" {
 				out[ccy] = true
 			}
 		}
-		if sym, quote, ok := strings.Cut(normCcy(o.LocalSymbol), "."); ok {
+		if sym, quote, ok := strings.Cut(wording.Code(o.LocalSymbol), "."); ok {
 			out[sym], out[quote] = true, true
 		}
 	}

@@ -12,10 +12,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/gammastore"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
@@ -749,9 +749,9 @@ func gammaIndexStatement(s rpc.GammaIndexSummary) string {
 // level stays on the per-index summary.
 func gammaStatementPrice(v float64) string {
 	if math.Abs(v) >= 1000 {
-		return "$" + briefview.Thousands(v, 0)
+		return "$" + wording.Thousands(v, 0)
 	}
-	return "$" + briefview.Thousands(v, 2)
+	return "$" + wording.Thousands(v, 2)
 }
 
 func gammaZeroStatusAndRegime(c *rpc.GammaZeroComputed) (string, string) {

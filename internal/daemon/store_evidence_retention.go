@@ -18,7 +18,7 @@ import (
 
 // The daemon's own copies of daemon.db (about as
 // large as the live file each) are kept in check after every successful
-// start, the same way policy backups are (policy_backups.go):
+// start, the same way policy backups are (policyfiles/backups.go):
 //
 //   - damaged/: the newest storeEvidenceKeepDamaged quarantines stay, and so
 //     does any younger than storeEvidenceMinAge, so an incident still under

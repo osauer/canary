@@ -14,6 +14,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/wording"
 )
 
 // feeRatesKind is the daemon.db state document that keeps the sweep's
@@ -134,5 +135,5 @@ func (m *FeeMemory) Note(ctx context.Context, key string, rate FeeRate) error {
 // BillUnitKey names the unit assumption a check speaks for: one
 // instrument in one currency.
 func BillUnitKey(ccy, instrument string) string {
-	return normCcy(ccy) + "|" + instrument
+	return wording.Code(ccy) + "|" + instrument
 }

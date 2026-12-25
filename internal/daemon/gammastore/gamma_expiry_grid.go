@@ -11,6 +11,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/wording"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
@@ -67,7 +68,7 @@ const (
 )
 
 func expiryGridAuthorityScope(sym string) string {
-	return "market/gamma/expiry-grid/" + normSym(sym)
+	return "market/gamma/expiry-grid/" + wording.Code(sym)
 }
 
 // gammaExpiryGridMaxAge bounds how old a fallback grid may be. Five
@@ -99,7 +100,7 @@ func (g *ExpiryGridStore) NoteFetched(sym string, classed map[string][]ibkrlib.E
 	if g == nil || len(classed) == 0 {
 		return nil
 	}
-	sym = normSym(sym)
+	sym = wording.Code(sym)
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if held, ok := g.heldLocked(sym); ok && len(classed)*2 < len(held.classed) {
@@ -123,7 +124,7 @@ func (g *ExpiryGridStore) Fallback(sym string, now time.Time) (map[string][]ibkr
 	if g == nil {
 		return nil, time.Time{}, false
 	}
-	sym = normSym(sym)
+	sym = wording.Code(sym)
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	entry, ok := g.heldLocked(sym)

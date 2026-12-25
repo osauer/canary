@@ -10,9 +10,11 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
-	"github.com/osauer/canary/v5/internal/daemon/decisionreview"
+	"github.com/osauer/canary/v5/internal/daemon/decisioncloses"
+	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -109,7 +111,7 @@ func (s *Server) advanceEdgeFlexAcquisition(ctx context.Context, scopeFingerprin
 		}
 	}
 	progress.LastFullRevalidation = state.LastFullRevalidation
-	fullDue := state.LastFullRevalidation.IsZero() || now.Sub(state.LastFullRevalidation) >= decisionreview.FullRevalidateAfter
+	fullDue := state.LastFullRevalidation.IsZero() || now.Sub(state.LastFullRevalidation) >= decisioncloses.FullRevalidateAfter
 	if !fullDue {
 		return progress, nil
 	}
@@ -145,13 +147,13 @@ func (s *Server) advanceEdgeFlexAcquisition(ctx context.Context, scopeFingerprin
 		outcome, err = s.fetchFlexDateRangeWithPollAttempts(ctx, current.From, current.To, edgeFlexPollAttempts, true)
 	}
 	if err == nil && !flexOutcomeCoversRange(outcome, current) {
-		err = &flexstatements.Failure{Reason: rpc.ReconReportReasonReportNotReady, Retryable: true, Detail: "IBKR Flex response did not prove the requested date range"}
+		err = &flexfetch.Failure{Reason: rpc.ReconReportReasonReportNotReady, Retryable: true, Detail: "IBKR Flex response did not prove the requested date range"}
 	}
 	if err == nil {
 		err = s.projectRetainedStatements(ctx, "Edge statement projection refresh")
 	}
 	if err != nil {
-		reason, retryable := flexstatements.FailureStatus(err)
+		reason, retryable := flexfetch.FailureStatus(err)
 		state.LastReason = reason
 		state.NextAttempt = time.Time{}
 		if retryable {
@@ -199,9 +201,9 @@ func (s *Server) advanceEdgeFlexAcquisition(ctx context.Context, scopeFingerprin
 }
 
 func flexOutcomeCoversRange(outcome flexstatements.Outcome, requested edgeFlexRange) bool {
-	from := flexstatements.DateUTC(outcome.CoverageFrom)
-	to := flexstatements.DateUTC(outcome.CoverageTo)
-	return !from.IsZero() && !to.IsZero() && !from.After(flexstatements.DateUTC(requested.From)) && !to.Before(flexstatements.DateUTC(requested.To))
+	from := marketcal.UTCDay(outcome.CoverageFrom)
+	to := marketcal.UTCDay(outcome.CoverageTo)
+	return !from.IsZero() && !to.IsZero() && !from.After(marketcal.UTCDay(requested.From)) && !to.Before(marketcal.UTCDay(requested.To))
 }
 
 type edgeFlexRange struct {
@@ -210,7 +212,7 @@ type edgeFlexRange struct {
 }
 
 func edgeFlexRanges(anchor time.Time) []edgeFlexRange {
-	anchor = flexstatements.DateUTC(anchor)
+	anchor = marketcal.UTCDay(anchor)
 	start := anchor.AddDate(0, 0, -364)
 	sizes := [...]int{92, 91, 91, 91}
 	ranges := make([]edgeFlexRange, 0, len(sizes))
@@ -315,7 +317,7 @@ func (s *Server) recentCompletedEdgeFlexReceipt(ctx context.Context, queryFinger
 			continue
 		}
 		for i, expected := range want {
-			if flexstatements.DateUTC(item.FromDate).Equal(expected.From) && flexstatements.DateUTC(item.ToDate).Equal(expected.To) && record.GeneratedAt.After(generations[i]) {
+			if marketcal.UTCDay(item.FromDate).Equal(expected.From) && marketcal.UTCDay(item.ToDate).Equal(expected.To) && record.GeneratedAt.After(generations[i]) {
 				generations[i] = record.GeneratedAt.UTC()
 			}
 		}

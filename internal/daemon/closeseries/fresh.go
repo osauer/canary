@@ -40,7 +40,7 @@ func settledSessions(at time.Time, market marketcal.Market) (last, previous stri
 }
 
 // MarketOf is the calendar a series' freshness is judged on:
-// the one its read named (the core sleeve's own series, core_target.go, on
+// the one its read named (the core sleeve's own series, on
 // its listing exchange's), else the US one every series the book reads is
 // judged on.
 func MarketOf(series *Series) marketcal.Market {

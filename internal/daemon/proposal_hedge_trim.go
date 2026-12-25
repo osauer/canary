@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
-	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/mandatecut"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
@@ -21,6 +20,7 @@ import (
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 )
 
 // The hedge trim is rule 12's remedy in the risk-reduction bucket, beside rule 1's
@@ -186,7 +186,7 @@ func hedgeTrimRows(policy policyfiles.Protection, status rpc.ProtectionPolicySta
 		if qty == full {
 			effect = rpc.OrderPositionEffectClose
 		}
-		reason := fmt.Sprintf("%s; the trim back to the band top sells %d of this line's %d %s", lead, units, full, briefview.PluralNoun(full, "contract"))
+		reason := fmt.Sprintf("%s; the trim back to the band top sells %d of this line's %d %s", lead, units, full, wording.PluralNoun(full, "contract"))
 		if qty < units {
 			reason += fmt.Sprintf(", %d in this order", qty)
 		}
@@ -234,7 +234,7 @@ func hedgeTrimUnitRow(policy policyfiles.Protection, status rpc.ProtectionPolicy
 		return rpc.TradeProposal{}, false
 	}
 	reason := fmt.Sprintf("%s; the trim back to the band top sells %d of the %d %s put %s, held as %d %s of one strategy, so it sells %d %s of the strategy",
-		lead, cut, full, bookdelta.OptionDesc(row), briefview.PluralNoun(full, "contract"), s.Units, briefview.PluralNoun(s.Units, "unit"), units, briefview.PluralNoun(units, "unit"))
+		lead, cut, full, bookdelta.OptionDesc(row), wording.PluralNoun(full, "contract"), s.Units, wording.PluralNoun(s.Units, "unit"), units, wording.PluralNoun(units, "unit"))
 	p := strategyUnitRow(policy, status, sources, now, rpc.TradeProposalBucketRiskReduction, pos, s, units, reason)
 	p.Details = append(p.Details, fmt.Sprintf("the puts' short delta is %s against a long book of %s; the %s%% band top allows %s (Rulebook rule 12)",
 		riskcapital.FormatMoney(plan.ShortBase, baseCcy), riskcapital.FormatMoney(plan.GrossLongBase, baseCcy), rulebookLimitText(plan.TopPct), riskcapital.FormatMoney(plan.TargetBase, baseCcy)),

@@ -15,14 +15,15 @@ import (
 
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
-	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
-	"github.com/osauer/canary/v5/internal/daemon/ruledata"
+	"github.com/osauer/canary/v5/internal/daemon/rulefacts"
+	"github.com/osauer/canary/v5/internal/daemon/ruleresult"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
+	"github.com/osauer/canary/v5/internal/wording"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
@@ -100,7 +101,7 @@ func (s *Server) cachedRulebookResult(binding rulebookCacheBinding, maxAge time.
 	if cached.PolicyFingerprint == nil || cached.PolicyFingerprint.Key != s.rulebookPolicy().FingerprintKey() {
 		return nil, false
 	}
-	return ruledata.Clone(cached), true
+	return ruleresult.Clone(cached), true
 }
 
 // cacheRulebookResultStable publishes after the caller has either validated
@@ -111,7 +112,7 @@ func (s *Server) cachedRulebookResult(binding rulebookCacheBinding, maxAge time.
 // currentRulebookBinding under a Connector evidence barrier, which would
 // recursively acquire its read side.
 func (s *Server) cacheRulebookResultStable(result *rpc.RulesResult, binding rulebookCacheBinding, cachedAt time.Time) bool {
-	copyResult := ruledata.Clone(result)
+	copyResult := ruleresult.Clone(result)
 	if copyResult == nil {
 		return false
 	}
@@ -178,7 +179,7 @@ func (s *Server) publishCanonicalRulebookResult(ctx context.Context, result *rpc
 		// account nor portfolio authority is available. Preserve that useful
 		// diagnostic and the test seam, but make the candidate copy explicitly
 		// uncovered so an injected/current-looking result can never recover.
-		shadowResult := ruledata.Clone(result)
+		shadowResult := ruleresult.Clone(result)
 		if shadowResult.Status == "ok" {
 			shadowResult.Status = "degraded"
 		}
@@ -265,13 +266,13 @@ func (s *Server) handleRulesSnapshot(ctx context.Context, req *rpc.Request) (*rp
 	binding := s.currentRulebookBinding()
 	if cached, ok := s.cachedRulebookResult(binding, rulesPreviewTTL, s.orderNow().UTC()); ok {
 		if params.Symbol != "" {
-			ruledata.OnlySymbol(cached, strings.ToUpper(strings.TrimSpace(params.Symbol)))
+			ruleresult.OnlySymbol(cached, strings.ToUpper(strings.TrimSpace(params.Symbol)))
 		}
 		return cached, nil
 	}
 	res := s.canonicalRulebookResult(ctx, binding)
 	if params.Symbol != "" {
-		ruledata.OnlySymbol(res, strings.ToUpper(strings.TrimSpace(params.Symbol)))
+		ruleresult.OnlySymbol(res, strings.ToUpper(strings.TrimSpace(params.Symbol)))
 	}
 	return res, nil
 }
@@ -318,7 +319,7 @@ func (s *Server) canonicalRulebookResult(ctx context.Context, binding rulebookCa
 	if !s.publishCanonicalRulebookResult(ctx, result, binding) {
 		return s.rulebookUnavailableResult("canonical_publish_interrupted")
 	}
-	return ruledata.Clone(result)
+	return ruleresult.Clone(result)
 }
 
 func (s *Server) lockRulesEvaluation(ctx context.Context) bool {
@@ -393,7 +394,7 @@ func (s *Server) evaluateRulesModeLocked(ctx context.Context, includeTape, allow
 	accountCompletedAt := time.Now().UTC()
 	if acctErr != nil || acct == nil {
 		in.Account = risk.SourceState{Healthy: false, Reason: "account_unavailable"}
-		health = append(health, rpc.SourceHealth{Source: "account", Status: "unavailable", Notes: []string{briefview.ErrorText(acctErr)}})
+		health = append(health, rpc.SourceHealth{Source: "account", Status: "unavailable", Notes: []string{wording.ErrorText(acctErr)}})
 	} else {
 		accountState, accountHealth := rulebookAccountSourceHealth(brokerScope, acct, accountAuthority, dailyPnLDue, accountCompletedAt)
 		in.Account = accountState
@@ -409,7 +410,7 @@ func (s *Server) evaluateRulesModeLocked(ctx context.Context, includeTape, allow
 		in.ExcessLiquidityBase, in.LookAheadExcessLiquidityBase, in.InitialMarginBase, in.MaintenanceMarginBase = rulebookMarginInputs(acct, accountAuthority)
 		in.DailyPnLBase = acct.DailyPnL
 		if accountAuthority.BaseCurrencyAvailable {
-			if baseCurrency, ok := ruledata.BaseCurrency(acct.BaseCurrency); ok {
+			if baseCurrency, ok := rulefacts.BaseCurrency(acct.BaseCurrency); ok {
 				in.BaseCurrency = baseCurrency
 				res.BaseCurrency = baseCurrency
 			}
@@ -423,7 +424,7 @@ func (s *Server) evaluateRulesModeLocked(ctx context.Context, includeTape, allow
 	switch {
 	case posErr != nil || pos == nil:
 		in.Positions = risk.SourceState{Healthy: false, Reason: "positions_unavailable"}
-		health = append(health, rpc.SourceHealth{Source: "positions", Status: "unavailable", Notes: []string{briefview.ErrorText(posErr)}})
+		health = append(health, rpc.SourceHealth{Source: "positions", Status: "unavailable", Notes: []string{wording.ErrorText(posErr)}})
 	case proposalPositionsUnprimed(pos, acct, portfolioHealth):
 		in.Positions = risk.SourceState{Healthy: false, Reason: "positions_pending"}
 		health = append(health, rpc.SourceHealth{Source: "positions", Status: "pending",
@@ -444,7 +445,7 @@ func (s *Server) evaluateRulesModeLocked(ctx context.Context, includeTape, allow
 		if !in.Positions.Healthy {
 			corr = nil
 		}
-		in.NonBaseNLVBase, in.NonBaseCurrencies = ruledata.NonBaseExposure(acct, corr)
+		in.NonBaseNLVBase, in.NonBaseCurrencies = rulefacts.NonBaseExposure(acct, corr)
 		in.CashLike = s.rulebookCashLike(acct, corr, corr != nil)
 	}
 
@@ -471,13 +472,13 @@ func (s *Server) evaluateRulesModeLocked(ctx context.Context, includeTape, allow
 
 	earningsDegraded := false
 	if in.Positions.Healthy && pos != nil {
-		in.Names = ruledata.Names(pos, pol, in.BaseCurrency)
+		in.Names = rulefacts.Names(pos, pol, in.BaseCurrency)
 		s.attachRulebookLiquidity(ctx, in.Names, pos, now, allowMaintenance)
-		earnings, infos := s.assembleEarnings(ctx, in.Names, pol, cal, now, allowMaintenance)
-		in.Earnings = earnings
-		in.Names = ruledata.EconomicNames(in.Names, earnings)
+		dates, infos := s.assembleEarnings(ctx, in.Names, pol, cal, now, allowMaintenance)
+		in.Earnings = dates
+		in.Names = rulefacts.EconomicNames(in.Names, dates)
 		res.Earnings = infos
-		earningsHealth, degraded := ruledata.EarningsHealth(infos, now)
+		earningsHealth, degraded := earnings.BookHealth(infos, now)
 		earningsDegraded = degraded
 		health = append(health, earningsHealth)
 	} else {
@@ -494,7 +495,7 @@ func (s *Server) evaluateRulesModeLocked(ctx context.Context, includeTape, allow
 	// Rule 18 reads the constitution's effective risk capital; every gap is
 	// named on the row rather than passed.
 	in.RiskCapital = s.rulebookRiskCapital(acct, acctErr, in.BaseCurrency, now)
-	health = append(health, ruledata.TapeHealth(includeTape, in.SessionOpen, in.Positions.Healthy, in.SPYDayChangePct, now))
+	health = append(health, rulefacts.TapeHealth(includeTape, in.SessionOpen, in.Positions.Healthy, in.SPYDayChangePct, now))
 
 	ev := risk.EvaluateRulebook(in, pol)
 	res.Rules = ev.Rows
@@ -506,7 +507,7 @@ func (s *Server) evaluateRulesModeLocked(ctx context.Context, includeTape, allow
 		counts[r.Status]++
 	}
 	res.BreachCounts = counts
-	if !in.Positions.Healthy || !in.Account.Healthy || earningsDegraded || ruledata.Degraded(health) {
+	if !in.Positions.Healthy || !in.Account.Healthy || earningsDegraded || rulefacts.Degraded(health) {
 		res.Status = "degraded"
 	}
 	// The envelope is the completion boundary for the assembled inputs. Some
@@ -540,7 +541,7 @@ func rulebookAccountSourceHealth(scope stateio.BrokerScope, account *rpc.Account
 	if !authority.NetLiquidationAvailable || account.NetLiquidation <= 0 || math.IsNaN(account.NetLiquidation) || math.IsInf(account.NetLiquidation, 0) {
 		missing = append(missing, "positive net liquidation")
 	}
-	if _, ok := ruledata.BaseCurrency(account.BaseCurrency); !authority.BaseCurrencyAvailable || !ok {
+	if _, ok := rulefacts.BaseCurrency(account.BaseCurrency); !authority.BaseCurrencyAvailable || !ok {
 		missing = append(missing, "base currency")
 	}
 	if !authority.AvailableFundsAvailable || math.IsNaN(account.AvailableFunds) || math.IsInf(account.AvailableFunds, 0) {
@@ -656,8 +657,8 @@ func (s *Server) assembleEarnings(ctx context.Context, names []risk.NameInput, p
 		info := rpc.EarningsInfo{Symbol: sym, Source: "unknown", Reason: "not_observed"}
 		override, hasOverride := risk.EarningsInput{}, false
 		if raw, ok := overrides[sym]; ok {
-			override, hasOverride = ruledata.ParseOverride(raw, loc)
-			if hasOverride && ruledata.OverrideElapsed(override.Date, now.In(loc)) {
+			override, hasOverride = earnings.ParseOverride(raw, loc)
+			if hasOverride && earnings.OverrideElapsed(override.Date, now.In(loc)) {
 				// A pin whose date has passed is a print that happened, not
 				// the next date. The name resolves from the providers as if
 				// no override were set, and the info discloses the elapsed
@@ -725,7 +726,7 @@ func (s *Server) assembleEarnings(ctx context.Context, names []risk.NameInput, p
 		if hasOverride {
 			override.Source = "override"
 			override.Reason = "override"
-			override.SessionsUntil = ruledata.SessionsUntil(cal, now.In(loc), override.Date)
+			override.SessionsUntil = earnings.SessionsUntil(cal, now.In(loc), override.Date)
 			bySymbol[sym] = override
 			info.Source = "override"
 			info.Status = rpc.EarningsStatusDate
@@ -739,7 +740,7 @@ func (s *Server) assembleEarnings(ctx context.Context, names []risk.NameInput, p
 		// Broad-market option underlyings have no issuer earnings event. Option-
 		// only groups do not carry an underlying stock identity, so recognize the
 		// closed built-in index/fund vocabulary before polling issuer providers.
-		secType, nonIssuer := ruledata.IndexSecurityType(sym)
+		secType, nonIssuer := rulefacts.IndexSecurityType(sym)
 		if !nonIssuer {
 			secType, nonIssuer = earnings.NonIssuerSecurityType(n.UnderlyingSecType)
 		}
@@ -766,7 +767,7 @@ func (s *Server) assembleEarnings(ctx context.Context, names []risk.NameInput, p
 				if d, err := time.ParseInLocation("2006-01-02", entry.Date, loc); err == nil {
 					e := risk.EarningsInput{Known: true, Date: d, TimeOfDay: entry.TimeOfDay,
 						Estimated: entry.Estimated, Stale: view.Stale, Source: "fetched", Reason: view.Reason,
-						SessionsUntil: ruledata.SessionsUntil(cal, now.In(loc), d)}
+						SessionsUntil: earnings.SessionsUntil(cal, now.In(loc), d)}
 					bySymbol[sym] = e
 					info.Source = "fetched"
 					info.Date = entry.Date
@@ -837,7 +838,7 @@ func (s *Server) assembleEarnings(ctx context.Context, names []risk.NameInput, p
 // the last published date that has passed: once it falls inside the window
 // that quarter has reported, and the list has yet to receive the filing.
 func (s *Server) expectedEarnings(sym, reportedOn string, cal *marketcal.Calendar, today time.Time) (*risk.ExpectedEarnings, *rpc.EarningsExpected, string) {
-	window, gap := s.earningsState.releases.Expected(sym, ruledata.EquitySession(cal))
+	window, gap := s.earningsState.releases.Expected(sym, earnings.EquitySession(cal))
 	if gap != "" {
 		return nil, nil, string(gap)
 	}
@@ -854,7 +855,7 @@ func (s *Server) expectedEarnings(sym, reportedOn string, cal *marketcal.Calenda
 	if day >= from {
 		x.SessionsUntilOpen = new(0)
 	} else {
-		x.SessionsUntilOpen = ruledata.SessionsUntil(cal, today, x.From)
+		x.SessionsUntilOpen = earnings.SessionsUntil(cal, today, x.From)
 	}
 	return x, &rpc.EarningsExpected{Date: window.Estimate.Format(time.DateOnly), From: from, To: to, Open: day >= from,
 		Overdue: x.Overdue, Irregular: x.Irregular, Source: rpc.EarningsExpectedSourceSECFilings, FilingsThrough: window.FilingsThrough}, ""
@@ -912,8 +913,8 @@ func (s *Server) journalRuleTransitionsBound(res *rpc.RulesResult, binding ruleb
 	if res.PolicyFingerprint != nil {
 		policyFingerprint = res.PolicyFingerprint.Key
 	}
-	terminalAuthorities := ruledata.TerminalAuthorities(res)
-	identityAuthorities := ruledata.IdentityAuthorities(res)
+	terminalAuthorities := earnings.TerminalAuthorities(res)
+	identityAuthorities := earnings.IdentityAuthorities(res)
 	prevStatus := map[string]string{}
 	if prev != nil {
 		for _, r := range prev.Rules {

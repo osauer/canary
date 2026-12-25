@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -34,7 +35,7 @@ func TestMarketBondCheck(t *testing.T) {
 		}
 	}
 	now := testNow()
-	day := Day(now)
+	day := marketcal.UTCDay(now)
 	dir := &Directory{
 		fetch: FetchForTest(func(_ context.Context, r ibkrlib.BondContractRequest) ([]ibkrlib.BondContractDetails, error) {
 			switch r.ID {
@@ -193,7 +194,7 @@ func TestMarketBondCheckFindsABillAskedAsBond(t *testing.T) {
 		fetch: FetchForTest(func(_ context.Context, r ibkrlib.BondContractRequest) ([]ibkrlib.BondContractDetails, error) {
 			asked = append(asked, r.SecTypes)
 			if slices.Contains(r.SecTypes, "BILL") {
-				return []ibkrlib.BondContractDetails{LineForTest(7101, "912797SK4", "USD", Day(now).AddDate(0, 0, 60))}, nil
+				return []ibkrlib.BondContractDetails{LineForTest(7101, "912797SK4", "USD", marketcal.UTCDay(now).AddDate(0, 0, 60))}, nil
 			}
 			return nil, &ibkrlib.BondLookupError{Request: "BOND CUSIP 912797SK4 on SMART in USD", Attempts: []ibkrlib.BondLookupAttempt{
 				{Form: "BOND by symbol", Message: "the search ended without a line"},
@@ -233,7 +234,7 @@ func TestMarketBondCheckFindsABillAskedAsBond(t *testing.T) {
 // still lists the attempts its error names.
 func TestMarketBondCheckCarriesAttempts(t *testing.T) {
 	now := testNow()
-	line := LineForTest(7101, synthCUSIP35, "USD", Day(now).AddDate(0, 0, 60))
+	line := LineForTest(7101, synthCUSIP35, "USD", marketcal.UTCDay(now).AddDate(0, 0, 60))
 	trace := &ibkrlib.BondLookupTrace{Request: "BILL CUSIP " + synthCUSIP35 + " on SMART in USD", ServerVersion: 203, Attempts: []ibkrlib.BondLookupAttempt{
 		{Form: "BILL by symbol", ReqID: 41, SecType: "BILL", Symbol: synthCUSIP35, Exchange: "SMART", Currency: "USD", Outcome: ibkrlib.BondAttemptNoLine,
 			Message: "the search ended without a line: IBKR sent 1 contract frame that did not decode (bondContractData: the frame carries no positive contract id)",

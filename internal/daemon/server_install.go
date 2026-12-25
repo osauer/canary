@@ -88,11 +88,8 @@ func (s *Server) installRegimeHistoryCache() {
 	s.regime.regimeHistory.SetOpenD(s.opendBroker.opend != nil)
 }
 
-// infof / warnf are nil-safe wrappers around s.logger. The tests that
-// construct a zero-value Server directly (breadth_connector_test.go)
-// reach installBreadthEngine / installMembersRefresher with logger=nil;
-// these wrappers let those tests keep working without seeding a logger
-// the test doesn't need.
+// infof / warnf are nil-safe wrappers around s.logger: a test that constructs a
+// Server directly needs no logger.
 func (s *Server) infof(format string, args ...any) {
 	if s.logger != nil {
 		s.logger.Infof(format, args...)

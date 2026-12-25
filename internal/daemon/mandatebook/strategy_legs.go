@@ -12,6 +12,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 )
 
 // Covered reports a combination whose every sold contract is
@@ -108,7 +109,7 @@ func StrategyLegs(g *rpc.StrategyOrderDraft, currency string, netPremium float64
 	netBase := 0.0
 	if covered {
 		fx := 1.0
-		if ccy := normCcy(currency); ccy != "" && ccy != normCcy(in.BaseCurrency) {
+		if ccy := wording.Code(currency); ccy != "" && ccy != wording.Code(in.BaseCurrency) {
 			fx = in.FXNow[ccy]
 			if !(fx > 0) {
 				return nil, "no " + in.BaseCurrency + "/" + ccy + " exchange rate for its premium"

@@ -9,12 +9,11 @@ import (
 
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/fxrates"
-	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
 // repairCurrencyLedgerFXRatesCached is the Server-scoped variant of
-// holdings.RepairLedger: same suspicious-rate policy, but resolution
+// fxrates.RepairLedger: same suspicious-rate policy, but resolution
 // consults the last-known-good cache. Before this cache, one transient FX
 // snapshot failure zeroed the rate and stripped every *_base field from
 // that single response — flipping SPA money formats between consecutive
@@ -22,10 +21,10 @@ import (
 // fresher than fxrates.FreshWindow short-circuits the quote entirely.
 func (s *Server) repairCurrencyLedgerFXRatesCached(ctx context.Context, c *ibkrlib.Connector, ledger map[string]broker.CurrencyLedger, baseCcy string) map[string]broker.CurrencyLedger {
 	if s == nil || s.marketCaches.fxRates == nil {
-		return holdings.RepairLedger(ctx, c, ledger, baseCcy)
+		return fxrates.RepairLedger(ctx, c, ledger, baseCcy)
 	}
 	s.marketCaches.fxRates.Harvest(ledger, baseCcy)
-	return holdings.RepairLedgerWith(ctx, ledger, baseCcy, holdings.RepairQuoteBudget, s.cachedFXResolver(c))
+	return fxrates.RepairLedgerWith(ctx, ledger, baseCcy, fxrates.RepairQuoteBudget, s.cachedFXResolver(c))
 }
 
 // portfolioFootingFXRate gives the portfolio completeness check a real rate. It
@@ -36,12 +35,12 @@ func (s *Server) portfolioFootingFXRate(baseCcy, ccy string) (float64, bool) {
 	return rate, ok
 }
 
-func (s *Server) cachedFXResolver(c *ibkrlib.Connector) holdings.RateResolver {
+func (s *Server) cachedFXResolver(c *ibkrlib.Connector) fxrates.RateResolver {
 	return func(ctx context.Context, baseCcy, ccy string, timeout time.Duration) (float64, bool) {
 		if rate, _, ok := s.marketCaches.fxRates.Get(baseCcy, ccy, fxrates.FreshWindow); ok {
 			return rate, true
 		}
-		if rate, ok := holdings.BasePerCurrency(ctx, c, baseCcy, ccy, timeout); ok && rate > 0 {
+		if rate, ok := fxrates.BasePerCurrency(ctx, c, baseCcy, ccy, timeout); ok && rate > 0 {
 			s.marketCaches.fxRates.Put(baseCcy, ccy, rate)
 			if s.marketCaches.fxRates.MarkDegraded(baseCcy, ccy, false) && s.logger != nil {
 				s.logger.Infof("fx rate %s: live resolution recovered", fxrates.PairKey(baseCcy, ccy))

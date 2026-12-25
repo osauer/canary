@@ -21,6 +21,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 )
 
 // borrowFeeFTPSource is the IBKR short-stock FTP distribution: endpoints in
@@ -204,7 +205,7 @@ func parseIBKRBorrowFeeRow(fields []string) (BorrowFeeRecord, bool) {
 		return BorrowFeeRecord{}, false
 	}
 	record := BorrowFeeRecord{
-		Symbol:   normSym(fields[0]),
+		Symbol:   wording.Code(fields[0]),
 		Currency: strings.TrimSpace(fields[1]),
 		Name:     strings.TrimSpace(fields[2]),
 		ConID:    strings.TrimSpace(fields[3]),

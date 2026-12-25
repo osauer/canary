@@ -17,6 +17,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -91,7 +92,7 @@ func (f *fakeBillSource) Quote(_ context.Context, line ibkrlib.BondContractDetai
 // usBillSource lists four issued bills (20, 35, 60 and 90 days) and one
 // announced but not yet issued, each resolvable and quoted live.
 func usBillSource(now time.Time) *fakeBillSource {
-	day := bondline.Day(now)
+	day := marketcal.UTCDay(now)
 	bill := func(cusip string, days, issuedDaysAgo int) bondsource.USBill {
 		return bondsource.USBill{CUSIP: cusip, IssueDate: day.AddDate(0, 0, -issuedDaysAgo).Format(time.DateOnly), MaturityDate: day.AddDate(0, 0, days).Format(time.DateOnly)}
 	}
@@ -128,7 +129,7 @@ func TestCashSweepHeldBillMissingMaturityBlocksCurrency(t *testing.T) {
 	now := cashSweepTestNow()
 	for _, raw := range []string{"2026-11", "2026-02-30"} {
 		t.Run(nonEmptyString(raw, "omitted"), func(t *testing.T) {
-			line := bondline.LineForTest(8401, synthCUSIP35, "USD", bondline.Day(now).AddDate(0, 0, 35))
+			line := bondline.LineForTest(8401, synthCUSIP35, "USD", marketcal.UTCDay(now).AddDate(0, 0, 35))
 			line.Maturity = raw
 			s := &Server{}
 			s.accounts.cashSweepB.dir = bondline.NewDirectory(bondline.FetchForTest(func(context.Context, ibkrlib.BondContractRequest) ([]ibkrlib.BondContractDetails, error) {
@@ -321,7 +322,7 @@ func TestCashSweepBillResolutionFailsClosed(t *testing.T) {
 	in := func() cashplan.Input { return cashSweepTestInput(map[string]float64{"USD": 60000}) }
 
 	src := usBillSource(now)
-	src.byID[synthCUSIP35][0].Maturity = bondline.Day(now).AddDate(0, 0, 36).Format("20060102")
+	src.byID[synthCUSIP35][0].Maturity = marketcal.UTCDay(now).AddDate(0, 0, 36).Format("20060102")
 	_, got := planAndResolve(t, policy, in(), src)
 	if b := got["USD"].Bill; b == nil || b.CUSIP != synthCUSIP60 {
 		t.Fatalf("maturity mismatch did not move to the next bill: %+v", got["USD"].Status)
@@ -372,7 +373,7 @@ func TestCashSweepBillResolutionFailsClosed(t *testing.T) {
 // nearest confirmed bill of a declared instrument is named.
 func TestCashSweepResolvesListedEURBills(t *testing.T) {
 	now := cashSweepTestNow()
-	day := bondline.Day(now)
+	day := marketcal.UTCDay(now)
 	policy := cashSweepTestPolicy(rpc.CashSweepModeShadow, 1e9)
 	in := func() cashplan.Input { return cashSweepTestInput(map[string]float64{"EUR": 60000}) }
 
@@ -421,7 +422,7 @@ func TestCashSweepResolvesListedEURBills(t *testing.T) {
 // a row the gateway cannot describe is unresolved and says why.
 func TestClassifyBondPositions(t *testing.T) {
 	now := cashSweepTestNow()
-	day := bondline.Day(now)
+	day := marketcal.UTCDay(now)
 	coupon := bondline.LineForTest(7402, "91282CZZ7", "USD", day.AddDate(0, 0, 200))
 	coupon.Coupon = 4.25
 	coupon.IssueDate = day.AddDate(-2, 0, 0).Format("20060102")

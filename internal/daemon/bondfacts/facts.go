@@ -8,11 +8,13 @@ import (
 	"math"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
-	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
@@ -43,13 +45,13 @@ type Input struct {
 func For(ctx context.Context, in Input, b *rpc.PositionBond, row rpc.PositionView) *rpc.BondFacts {
 	f := &rpc.BondFacts{Currency: b.Currency, PriceConvention: rpc.BondPriceConventionPer100, ScenarioModel: rpc.BondScenarioModel}
 	instrument := bondline.HeldBillInstrument(*b, b.Currency)
-	today := bondline.Day(in.Now)
+	today := marketcal.UTCDay(in.Now)
 	maturity, err := time.Parse(time.DateOnly, b.Maturity)
 	if err != nil || !maturity.After(today) {
 		f.Unavailable = "the maturity is unknown or has passed"
 		return f
 	}
-	days := bondline.DaysLeft(today, maturity)
+	days := marketcal.DaysUntil(today, maturity)
 
 	// Face and what it pays at maturity.
 	facePerUnit := 0.0
@@ -81,7 +83,7 @@ func For(ctx context.Context, in Input, b *rpc.PositionBond, row rpc.PositionVie
 			f.QuoteNote = quote.StaleReason
 		}
 	}
-	f.Mark = ibkrpoll.Positive(b.Mark)
+	f.Mark = broker.Positive(b.Mark)
 	switch {
 	case f.Bid != nil:
 		f.Price, f.PriceSource = f.Bid, rpc.BondPriceSourceBid
@@ -218,7 +220,7 @@ func quotedLine(ctx context.Context, dir *bondline.Directory, b *rpc.PositionBon
 func priorSessionDay(instrument, currency string, now time.Time) (time.Time, string) {
 	zone := bondline.ConventionOf(instrument).TimeZone
 	if zone == "" {
-		zone = currencyZone[normCcy(currency)]
+		zone = currencyZone[wording.Code(currency)]
 	}
 	loc := time.UTC
 	if zone != "" {

@@ -12,6 +12,7 @@ import (
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/bondsource"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -30,7 +31,7 @@ func TestMeasureBondPositions(t *testing.T) {
 		}
 		return []bondsource.TreasurySecurity{{CUSIP: c, SecurityType: "Note", MaturityDate: "2033-09-30T00:00:00", InterestRate: "5"}}, nil
 	}, nil, func(context.Context, time.Time) (*bondsource.ECBList, error) {
-		return &bondsource.ECBList{Published: bondline.Day(now), Assets: map[string]bondsource.ECBAsset{}}, nil
+		return &bondsource.ECBList{Published: marketcal.UTCDay(now), Assets: map[string]bondsource.ECBAsset{}}, nil
 	})
 	billISIN := bondline.IdentifierForTest("DE000SYN000")
 	linked := bondline.IdentifierForTest("DE000SYN001")
@@ -81,7 +82,7 @@ func TestBondBuyPreviewStatesRateRisk(t *testing.T) {
 	rig := newBondRequestRig(t)
 	cusip := bondline.IdentifierForTest("91282CZZ")
 	rig.line(cusip, "USD", 8101)
-	rig.treasury[cusip] = []bondsource.TreasurySecurity{{CUSIP: cusip, SecurityType: "Note", MaturityDate: bondline.Day(rig.now).AddDate(7, 0, 0).Format(time.DateOnly) + "T00:00:00", InterestRate: "5"}}
+	rig.treasury[cusip] = []bondsource.TreasurySecurity{{CUSIP: cusip, SecurityType: "Note", MaturityDate: marketcal.UTCDay(rig.now).AddDate(7, 0, 0).Format(time.DateOnly) + "T00:00:00", InterestRate: "5"}}
 	res, err := rig.preview(rpc.OrderActionBuy, cusip, "BOND", "USD", 10000)
 	if err != nil {
 		t.Fatalf("preview: %v", err)

@@ -69,7 +69,7 @@ func LatestCompletedDate(now time.Time) time.Time {
 // morning window on the day after the next session day. It is zero when the
 // embedded calendar cannot vouch for the days that follow target.
 func nextDailyWindow(target time.Time) time.Time {
-	target = DateUTC(target)
+	target = marketcal.UTCDay(target)
 	if target.IsZero() {
 		return time.Time{}
 	}
@@ -144,13 +144,4 @@ func ReportingLocation() *time.Location {
 		return location
 	}
 	return time.FixedZone("EST", -5*60*60)
-}
-
-// DateUTC is value's UTC calendar date at midnight, zero for a zero value.
-func DateUTC(value time.Time) time.Time {
-	if value.IsZero() {
-		return time.Time{}
-	}
-	value = value.UTC()
-	return time.Date(value.Year(), value.Month(), value.Day(), 0, 0, 0, 0, time.UTC)
 }

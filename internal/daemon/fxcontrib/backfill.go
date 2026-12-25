@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -136,7 +137,7 @@ func (b *Backfill) Start(ctx context.Context, d BackfillDeps) {
 					delete(attempted, attemptedDay)
 				}
 				b.reason = "backfill_fetch_or_acceptance_failed"
-				if failure, ok := errors.AsType[*flexstatements.Failure](err); ok {
+				if failure, ok := errors.AsType[*flexfetch.Failure](err); ok {
 					b.reason = "backfill_" + failure.Reason
 				}
 				// err is a read code, a redacted Flex failure, a redacted
@@ -280,14 +281,14 @@ func (b *retryBackoff) succeed() (int, string) {
 // brings: every further request counts as a failed attempt at IBKR, which
 // then locks the account's Flex service, for a new token too.
 func failureWait(err error, delay time.Duration) (parked bool, wait time.Duration) {
-	failure, ok := errors.AsType[*flexstatements.Failure](err)
+	failure, ok := errors.AsType[*flexfetch.Failure](err)
 	switch {
 	case !ok:
 		return false, delay
 	case !failure.Retryable:
 		return true, 0
-	case failure.BrokerCode == flexstatements.CodeTooManyFailures:
-		return false, max(delay, flexstatements.LockoutWait)
+	case failure.BrokerCode == flexfetch.CodeTooManyFailures:
+		return false, max(delay, flexfetch.LockoutWait)
 	}
 	return false, delay
 }
@@ -299,7 +300,7 @@ func projectionFailure(err error) error {
 	if err == nil {
 		return nil
 	}
-	failure := &flexstatements.Failure{Reason: rpc.ReconReportReasonProjectionFailed, Retryable: true, Detail: "statement projection refresh failed"}
+	failure := &flexfetch.Failure{Reason: rpc.ReconReportReasonProjectionFailed, Retryable: true, Detail: "statement projection refresh failed"}
 	if errors.Is(err, corestore.ErrBlocked) {
 		return fmt.Errorf("%w: %w", failure, corestore.ErrBlocked)
 	}

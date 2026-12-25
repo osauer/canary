@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/closeseries"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
@@ -23,6 +22,7 @@ import (
 	"github.com/osauer/canary/v5/internal/register"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 )
 
 // Placement for the register's other entries (internal-docs/design/
@@ -326,7 +326,7 @@ func strategyForeignHold(name, sym string, owner float64) string {
 		return ""
 	}
 	return fmt.Sprintf("%g %s of %s are yours (bought by hand, not by %s): they stay in your sleeve, and %s trades only a line it holds alone, so it holds until you sell them",
-		owner, briefview.PluralNoun(int(math.Round(owner)), "unit"), sym, name, name)
+		owner, wording.PluralNoun(int(math.Round(owner)), "unit"), sym, name, name)
 }
 
 // mandateEntryByID is a resolved register entry other than the core by id.

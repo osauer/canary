@@ -11,6 +11,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 )
 
 // LongBound is a volatility-free bound on a long option the
@@ -47,14 +48,14 @@ func LongOptionBound(draft rpc.OrderDraft, book mandate.Input, standing *mandate
 	if standing == nil || standing.Risk == nil || standing.Stresses == nil {
 		return b, "the standing verdict carries no risk to add the bound to"
 	}
-	sym := normSym(draft.Contract.Symbol)
-	ccy := normCcy(draft.Contract.Currency)
+	sym := wording.Code(draft.Contract.Symbol)
+	ccy := wording.Code(draft.Contract.Currency)
 	spot := 0.0
 	for _, l := range book.Legs {
 		if l.Underlying == sym && l.Spot > 0 {
 			spot = l.Spot
 			if ccy == "" {
-				ccy = normCcy(l.Currency)
+				ccy = wording.Code(l.Currency)
 			}
 		}
 	}
@@ -83,7 +84,7 @@ func LongOptionBound(draft rpc.OrderDraft, book mandate.Input, standing *mandate
 	}
 	priceRMS, _ := moves(series.Closes)
 	fx, fxRMS, fxMax := 1.0, 0.0, 1.0
-	if ccy != "" && ccy != normCcy(book.BaseCurrency) {
+	if ccy != "" && ccy != wording.Code(book.BaseCurrency) {
 		rate, ok := book.FXNow[ccy]
 		fxSeries, okSeries := book.FX[ccy]
 		if !ok || !(rate > 0) || !okSeries || len(fxSeries.Closes) < mandate.Closes {
@@ -129,7 +130,7 @@ func OrderLeg(draft rpc.OrderDraft, in *mandate.Input) (mandate.Leg, bool) {
 		qty = -qty
 	}
 	sym := OrderUnderlying(draft)
-	ccy := normCcy(draft.Contract.Currency)
+	ccy := wording.Code(draft.Contract.Currency)
 	id := ""
 	if draft.Contract.ConID > 0 {
 		id = fmt.Sprintf("con:%d", draft.Contract.ConID)
@@ -282,5 +283,5 @@ func OrderUnderlying(draft rpc.OrderDraft) string {
 	if bookdelta.IsIndexFutureContract(draft.Contract) {
 		return mandate.MicroSP500Future
 	}
-	return normSym(draft.Contract.Symbol)
+	return wording.Code(draft.Contract.Symbol)
 }

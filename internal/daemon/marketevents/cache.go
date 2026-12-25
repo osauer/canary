@@ -23,6 +23,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
@@ -354,7 +355,7 @@ func NormalizeSymbols(raw []string) []string {
 	out := []string{}
 	for _, token := range raw {
 		for part := range strings.SplitSeq(token, ",") {
-			sym := normSym(part)
+			sym := wording.Code(part)
 			if sym == "" || seen[sym] {
 				continue
 			}
@@ -381,5 +382,3 @@ func CompareSeverity(a, b string) int {
 	}
 	return rank(a) - rank(b)
 }
-
-func normSym(s string) string { return strings.ToUpper(strings.TrimSpace(s)) }

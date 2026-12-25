@@ -12,7 +12,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
@@ -22,9 +24,9 @@ const (
 	// A lookup the gateway answered with "no such line" is retried after
 	// this, so an identifier IBKR does not list is not asked every cycle; any
 	// other failure (no gateway, a timeout, a session change) is retried
-	// after DetailsTransientRetry.
+	// after detailsTransientRetry.
 	bondDetailsRetry      = 10 * time.Minute
-	DetailsTransientRetry = 30 * time.Second
+	detailsTransientRetry = 30 * time.Second
 	DetailsWait           = 5 * time.Second
 	// A quote is reused for a minute: the proposal cadence is 30 seconds and
 	// a bill's price does not need a line per cycle.
@@ -89,9 +91,9 @@ func bondRequestKey(r ibkrlib.BondContractRequest) string {
 	secTypes, _ := r.AskedSecTypes()
 	asked := strings.Join(secTypes, "+") + "|"
 	if r.ConID > 0 {
-		return asked + "CONID:" + strconv.Itoa(r.ConID) + "|" + normCcy(r.Currency)
+		return asked + "CONID:" + strconv.Itoa(r.ConID) + "|" + wording.Code(r.Currency)
 	}
-	return asked + strings.ToUpper(strings.TrimSpace(r.IDType)) + ":" + strings.ToUpper(strings.TrimSpace(r.ID)) + "|" + normCcy(r.Currency)
+	return asked + strings.ToUpper(strings.TrimSpace(r.IDType)) + ":" + strings.ToUpper(strings.TrimSpace(r.ID)) + "|" + wording.Code(r.Currency)
 }
 
 // Lookup returns the lines a request names, from the cache when it is fresh.
@@ -164,7 +166,7 @@ func bondLinesTTL(err error) time.Duration {
 	case errors.Is(err, ibkrlib.ErrContractNoDefinition), errors.Is(err, ibkrlib.ErrBondContractNotFound):
 		return bondDetailsRetry
 	}
-	return DetailsTransientRetry
+	return detailsTransientRetry
 }
 
 // QuoteFor reads one quote for a line, reusing a recent one.
@@ -198,7 +200,7 @@ func (d *Directory) QuoteFor(ctx context.Context, line ibkrlib.BondContractDetai
 // FillQuote copies a market-data observation into a bond quote and
 // judges freshness: only a live bid or ask is fresh.
 func FillQuote(q *rpc.BondQuote, d *ibkrlib.MarketData) {
-	q.Bid, q.Ask, q.Last, q.Close = ptrIfPos(d.Bid), ptrIfPos(d.Ask), ptrIfPos(d.Last), ptrIfPos(d.Close)
+	q.Bid, q.Ask, q.Last, q.Close = broker.Positive(d.Bid), broker.Positive(d.Ask), broker.Positive(d.Last), broker.Positive(d.Close)
 	q.BidYield, q.AskYield, q.LastYield = cloneFloat64Ptr(d.BidYield), cloneFloat64Ptr(d.AskYield), cloneFloat64Ptr(d.LastYield)
 	q.DataType = bondFeedName(d.FeedType)
 	twoSided := q.Bid != nil || q.Ask != nil

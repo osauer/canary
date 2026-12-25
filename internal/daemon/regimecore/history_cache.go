@@ -15,6 +15,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/wording"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
@@ -260,7 +261,7 @@ func (c *HistoryCache) source() (source, method string) {
 }
 
 func regimeHistoryCacheKey(sym string, days int) string {
-	return fmt.Sprintf("%s-%dd", normSym(sym), days)
+	return fmt.Sprintf("%s-%dd", wording.Code(sym), days)
 }
 
 // HistoryMinBars is the fewest bars a request for days must return to count as

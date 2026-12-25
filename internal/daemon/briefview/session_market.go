@@ -11,30 +11,6 @@ import (
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
-// VenueMarket maps an IBKR venue code to a Canary market calendar.
-func VenueMarket(venue string) (marketcal.Market, bool) {
-	switch strings.ToUpper(strings.TrimSpace(venue)) {
-	case "NYSE", "NASDAQ", "ISLAND", "ARCA", "AMEX", "BATS", "IEX", "EDGEA", "EDGX":
-		return marketcal.MarketUSEquity, true
-	case "IBIS", "IBIS2", "XETRA":
-		return marketcal.MarketDEXetra, true
-	case "LSE", "LSEETF":
-		return marketcal.MarketUKLSE, true
-	case "TSEJ":
-		return marketcal.MarketJPTSE, true
-	case "SEHK":
-		return marketcal.MarketHKHKEX, true
-	case "SGX":
-		return marketcal.MarketSGSGX, true
-	case "ASX", "CHIXAU":
-		return marketcal.MarketAUASX, true
-	case "SEHKNTL", "SEHKSZSE", "SEHKSTAR", "CHINEXT":
-		return marketcal.MarketCNAShares, true
-	default:
-		return "", false
-	}
-}
-
 // SessionMarket is the exchange calendar the brief reads its session
 // from: the venue holding the largest share of the book's stock and option
 // value among the calendars Canary embeds.
@@ -48,7 +24,7 @@ func SessionMarket(pos *rpc.PositionsResult) marketcal.Market {
 			if !rpc.PositionQuotesAsStock(p) && !strings.EqualFold(p.SecType, rpc.SecTypeOption) && !strings.EqualFold(p.SecType, "OPT") {
 				continue
 			}
-			weights[ListingMarket(p.PrimaryExch, p.Exchange, p.Currency)] += positionWeight(p)
+			weights[marketcal.ListingMarket(p.PrimaryExch, p.Exchange, p.Currency)] += positionWeight(p)
 		}
 	}
 	best, bestWeight := marketcal.MarketUSEquity, weights[marketcal.MarketUSEquity]
@@ -71,29 +47,4 @@ func positionWeight(p rpc.PositionView) float64 {
 		return math.Abs(p.MarketValue)
 	}
 	return 1
-}
-
-// ListingMarket is VenueMarket with the contract currency as the fallback
-// for a row IBKR reports without a listing venue, as option rows often are.
-// Tokyo is TSEJ in IBKR's naming; TSE is Toronto and stays on the US default
-// like every venue without a calendar.
-func ListingMarket(primaryExch, exchange, currency string) marketcal.Market {
-	for _, venue := range []string{primaryExch, exchange} {
-		if market, ok := VenueMarket(venue); ok {
-			return market
-		}
-	}
-	switch strings.ToUpper(strings.TrimSpace(currency)) {
-	case "HKD":
-		return marketcal.MarketHKHKEX
-	case "SGD":
-		return marketcal.MarketSGSGX
-	case "JPY":
-		return marketcal.MarketJPTSE
-	case "AUD":
-		return marketcal.MarketAUASX
-	case "CNH", "CNY":
-		return marketcal.MarketCNAShares
-	}
-	return marketcal.MarketUSEquity
 }

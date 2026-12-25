@@ -49,3 +49,17 @@ func TestAMoveIsEqualAndAChangeIsNot(t *testing.T) {
 		t.Error("a changed number compared equal")
 	}
 }
+
+// A command line that names no two trees is an error to print, not a panic.
+func TestArgumentsAreCheckedBeforeATreeIsRead(t *testing.T) {
+	root := tree(t, map[string]string{"a.go": "package daemon\n"})
+	for _, args := range [][]string{nil, {root}, {root, root, root}, {root, t.TempDir()}, {root, root, "-r"}, {root, root, "-r", "a"}, {root, root, "-test"}} {
+		if _, _, _, _, err := arguments(args); err == nil {
+			t.Errorf("%q was accepted", args)
+		}
+	}
+	old, now, tests, ren, err := arguments([]string{"-r", "Old=New,a=b", root, "-tests", root})
+	if err != nil || old != root || now != root || !tests || len(ren) != 2 || ren["old"] != "new" || ren["a"] != "b" {
+		t.Errorf("got %q %q %t %v %v", old, now, tests, ren, err)
+	}
+}

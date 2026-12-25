@@ -10,6 +10,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
@@ -43,11 +44,11 @@ func Measure(pos *rpc.PositionsResult, scope stateio.BrokerScope, symbol string,
 		!strings.EqualFold(strings.TrimSpace(pos.Authority.Scope.AccountMode), strings.TrimSpace(scope.Mode)):
 		ev.Reason = "the positions Canary read are not this account's; preview again"
 		return ev
-	case pos.Portfolio == nil || norm(pos.Portfolio.BaseCurrency) == "":
+	case pos.Portfolio == nil || wording.Code(pos.Portfolio.BaseCurrency) == "":
 		ev.Reason = "the account base currency is unknown"
 		return ev
 	}
-	ev.BaseCurrency = norm(pos.Portfolio.BaseCurrency)
+	ev.BaseCurrency = wording.Code(pos.Portfolio.BaseCurrency)
 	wanted := make(map[int]struct{}, len(changes))
 	for _, change := range changes {
 		wanted[change.ConID] = struct{}{}

@@ -106,7 +106,7 @@ func (c *Cache) healthSummary(now time.Time) earningsHealthSummary {
 			}
 		}
 		if ws, ok := state.Providers[WSHProvider]; ok && stillFollowed(ws.LastAttempt, now) &&
-			!ProviderUnentitled(ws.LastAttempt.Status, ws.LastAttempt.LastFailure) {
+			!providerUnentitled(ws.LastAttempt.Status, ws.LastAttempt.LastFailure) {
 			symAttempted = true
 			s.wshEntitledAttempts++
 			ans := observeProviderAttempt(&s.wsh, ws, now)

@@ -11,8 +11,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
@@ -44,16 +47,16 @@ func ContractView(line ibkrlib.BondContractDetails, today time.Time) rpc.BondCon
 		Class: ClassOf(line), Currency: line.Currency, Exchange: line.Exchange, PriceConvention: rpc.BondPriceConventionPer100}
 	if maturity, ok := line.MaturityDate(); ok {
 		out.Maturity = maturity.Format(time.DateOnly)
-		out.DaysToMaturity = new(DaysLeft(today, maturity))
+		out.DaysToMaturity = new(marketcal.DaysUntil(today, maturity))
 	}
 	if issue, ok := line.IssueDateValue(); ok {
 		out.IssueDate = issue.Format(time.DateOnly)
 	}
 	out.Coupon = new(line.Coupon)
 	if line.Complete {
-		out.MinSize, out.SizeIncrement = ptrIfPos(line.MinSize), ptrIfPos(line.SizeIncrement)
+		out.MinSize, out.SizeIncrement = broker.Positive(line.MinSize), broker.Positive(line.SizeIncrement)
 	}
-	out.MinTick = ptrIfPos(line.MinTick)
+	out.MinTick = broker.Positive(line.MinTick)
 	if instrument := InstrumentOf(line); instrument != "" {
 		out.QuantityUnit = ConventionOf(instrument).QuantityUnit
 	}
@@ -71,7 +74,7 @@ func InstrumentOf(line ibkrlib.BondContractDetails) string {
 func Pick(lines []ibkrlib.BondContractDetails, ccy string, conID int) (ibkrlib.BondContractDetails, int, error) {
 	seen := map[int]ibkrlib.BondContractDetails{}
 	for _, line := range lines {
-		if line.ConID <= 0 || (conID > 0 && line.ConID != conID) || normCcy(line.Currency) != normCcy(ccy) ||
+		if line.ConID <= 0 || (conID > 0 && line.ConID != conID) || wording.Code(line.Currency) != wording.Code(ccy) ||
 			(line.SecType != "" && !ibkrlib.IsBillOrBond(line.SecType)) {
 			continue
 		}
@@ -81,13 +84,13 @@ func Pick(lines []ibkrlib.BondContractDetails, ccy string, conID int) (ibkrlib.B
 	}
 	switch len(seen) {
 	case 0:
-		return ibkrlib.BondContractDetails{}, 0, fmt.Errorf("no BILL or BOND line in %s", normCcy(ccy))
+		return ibkrlib.BondContractDetails{}, 0, fmt.Errorf("no BILL or BOND line in %s", wording.Code(ccy))
 	case 1:
 		for _, line := range seen {
 			return line, 1, nil
 		}
 	}
-	return ibkrlib.BondContractDetails{}, len(seen), fmt.Errorf("%d BILL or BOND lines in %s; the identifier is ambiguous", len(seen), normCcy(ccy))
+	return ibkrlib.BondContractDetails{}, len(seen), fmt.Errorf("%d BILL or BOND lines in %s; the identifier is ambiguous", len(seen), wording.Code(ccy))
 }
 
 // LookupReason words a lookup failure. A contract search that found no
@@ -130,7 +133,7 @@ func IdentifierFor(identifier, currency string) (idType, id, ccy string, err err
 	default:
 		return "", "", "", fmt.Errorf("identifier %q is neither an ISIN (12 characters) nor a CUSIP (9) with a valid check digit", identifier)
 	}
-	if ccy = normCcy(currency); ccy != "" {
+	if ccy = wording.Code(currency); ccy != "" {
 		if len(ccy) != 3 {
 			return "", "", "", fmt.Errorf("currency %q is not a three-letter code", currency)
 		}
@@ -150,15 +153,4 @@ var bondISINCurrency = map[string]string{
 	"US": "USD", "GB": "GBP", "CA": "CAD", "CH": "CHF", "JP": "JPY",
 	"DE": "EUR", "FR": "EUR", "IT": "EUR", "ES": "EUR", "NL": "EUR", "BE": "EUR", "AT": "EUR", "FI": "EUR",
 	"IE": "EUR", "PT": "EUR", "LU": "EUR", "GR": "EUR", "SK": "EUR", "SI": "EUR", "LT": "EUR", "LV": "EUR", "EE": "EUR",
-}
-
-// Day is now's calendar day in UTC.
-func Day(now time.Time) time.Time {
-	now = now.UTC()
-	return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
-}
-
-// DaysLeft counts calendar days from today to a maturity date.
-func DaysLeft(today, maturity time.Time) int {
-	return int(math.Ceil(Day(maturity).Sub(today).Hours() / 24))
 }

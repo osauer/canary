@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/core"
-	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -21,6 +20,7 @@ import (
 	"github.com/osauer/canary/v5/internal/register"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 )
 
 // The core sleeve's monthly rows (internal-docs/design/core-sleeve.md, phase
@@ -28,7 +28,7 @@ import (
 // submission comes later). While [mandate.core] is
 // live in the strategy register, each month's decision becomes at most one
 // core_rebalance proposal row: the rule's buy, sell or sale to zero of the
-// core's contract, sized by core_target.go (the frozen target lowered to
+// core's contract, sized by strategyTargetSize (the frozen target lowered to
 // today's capital, the band, the minimum and the mandate's headroom), a
 // plain DAY limit at the live mid (D2), served for the first sessions after
 // the decision that the US also trades. The row goes through the
@@ -299,13 +299,13 @@ func coreRow(policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, s
 		confirm = "this row goes to you for review: you confirm it on your device, and the standing mandate never sends it; nothing else sends it, and it is never pre-authorised"
 	}
 	reason := fmt.Sprintf("%s, decision %s (%s, target %s, %s held): %s %s for the %s session, a DAY limit at the live mid; %s",
-		head, d.Decision, trend, briefview.PluralNoun(target, "share"), briefview.PluralNoun(held, "share"), verb, briefview.PluralNoun(plan.Quantity, "share"), plan.Session, plan.Why)
+		head, d.Decision, trend, wording.PluralNoun(target, "share"), wording.PluralNoun(held, "share"), verb, wording.PluralNoun(plan.Quantity, "share"), plan.Session, plan.Why)
 	details := []string{
 		confirm,
 		fmt.Sprintf("the limit is %s; the mandate gate, funding and every other gate re-check the order at preview and submit", coreLimitRule),
 	}
 	if len(plan.Window) > 0 {
-		window := fmt.Sprintf("window %s to %s (%d %s the US also trades)", plan.Window[0], plan.Window[len(plan.Window)-1], len(plan.Window), briefview.PluralNoun(len(plan.Window), "session"))
+		window := fmt.Sprintf("window %s to %s (%d %s the US also trades)", plan.Window[0], plan.Window[len(plan.Window)-1], len(plan.Window), wording.PluralNoun(len(plan.Window), "session"))
 		if plan.Kind == core.ActionSellAll {
 			window += "; a sale to zero continues in the next sessions until the holding is zero"
 		} else {
@@ -316,7 +316,7 @@ func coreRow(policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, s
 	if res.Sizing != nil {
 		on := res.Sizing.CurrentOn
 		details = append(details, fmt.Sprintf("target %s: %s%% of %s × room %s ÷ %s volatility, at most %s%%, at scale %s%%; frozen %s, lowered to today's capital",
-			briefview.PluralNoun(target, "share"), fmtPct(on.AllocationPct), riskcapital.FormatMoney(on.BudgetBase, k.Currency), fmtPct(on.Room*100), fmtPct(d.Sigma*100), fmtPct(on.MaxValuePct), fmtPct(on.ScalePct), d.FrozenAt.UTC().Format(time.DateTime)))
+			wording.PluralNoun(target, "share"), fmtPct(on.AllocationPct), riskcapital.FormatMoney(on.BudgetBase, k.Currency), fmtPct(on.Room*100), fmtPct(d.Sigma*100), fmtPct(on.MaxValuePct), fmtPct(on.ScalePct), d.FrozenAt.UTC().Format(time.DateTime)))
 	}
 	if res.Mandate != nil {
 		details = append(details, fmt.Sprintf("sized on the %s mandate verdict of %s, afresh at every generation", res.Mandate.Status, mandateClock(res.Mandate.EvaluatedAt)))

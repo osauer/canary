@@ -20,6 +20,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -77,7 +78,7 @@ func cashSweepTestBill(conID int, ccy, instrument string, units float64, days in
 	mv := units * 1000 * 0.99
 	return cashplan.Holding{
 		Row:        rpc.PositionView{Symbol: "BBB", SecType: "BOND", ConID: conID, Currency: ccy, Quantity: units, MarketValue: mv},
-		Instrument: instrument, Maturity: bondline.Day(cashSweepTestNow()).AddDate(0, 0, days), FaceValue: units * 1000, MarketValue: mv,
+		Instrument: instrument, Maturity: marketcal.UTCDay(cashSweepTestNow()).AddDate(0, 0, days), FaceValue: units * 1000, MarketValue: mv,
 	}
 }
 
@@ -192,7 +193,7 @@ func TestCashSweepResolvedRowsAreOrdinaryProposals(t *testing.T) {
 		}
 		setSweepCcy(policy.Cash.Sweep, "EUR", func(c *policyfiles.SweepCurrency) { c.ISINs = []string{synthDEBill} })
 		src := usBillSource(now)
-		src.byID[synthDEBill] = []ibkrlib.BondContractDetails{bondline.LineForTest(7301, synthDEBill, "EUR", bondline.Day(now).AddDate(0, 0, 40))}
+		src.byID[synthDEBill] = []ibkrlib.BondContractDetails{bondline.LineForTest(7301, synthDEBill, "EUR", marketcal.UTCDay(now).AddDate(0, 0, 40))}
 		src.quotes[7301] = bondline.QuoteForTest(99.8)
 		plan, _ := planAndResolve(t, policy, cashSweepTestInput(map[string]float64{"USD": 60000, "EUR": 60000, "CHF": 60000}), src)
 		var rows []rpc.TradeProposal

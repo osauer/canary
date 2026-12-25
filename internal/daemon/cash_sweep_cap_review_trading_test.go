@@ -14,6 +14,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -31,7 +32,7 @@ func sweepRedemptionCapRig(t *testing.T, cap, limit float64, authority string) (
 	policy := cashSweepTestPolicy(rpc.CashSweepModeActive, cap)
 	setSweepCcy(policy.Cash.Sweep, "EUR", func(c *policyfiles.SweepCurrency) { c.MinTranche = new(900.0) })
 	in := eurRedeemInput(10000)
-	maturity := bondline.Day(rig.now).AddDate(0, 0, 60)
+	maturity := marketcal.UTCDay(rig.now).AddDate(0, 0, 60)
 	in.Holdings["EUR"][0].Maturity = maturity
 	line := bondline.LineForTest(7401, synthDEBill2, "EUR", maturity)
 	src := &fakeBillSource{heldLines: map[int][]ibkrlib.BondContractDetails{7401: {line}}}

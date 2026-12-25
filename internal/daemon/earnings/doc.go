@@ -12,4 +12,8 @@
 // without a current date the window its next report is expected in.
 // TerminalStore holds reviewed, expiring evidence that a contract's issuer no
 // longer reports.
+//
+// Of the names in the book it says how good their dates are (BookHealth) and
+// which reviewed or broker evidence an evaluated rulebook rested on
+// (TerminalAuthorities, IdentityAuthorities).
 package earnings

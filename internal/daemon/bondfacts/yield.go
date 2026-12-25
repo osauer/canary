@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/bondline"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -43,7 +43,7 @@ func (m yieldModel) basisNote() string {
 func (m yieldModel) yield(price float64, day time.Time) (float64, error) {
 	if m.bill() {
 		_, count := risk.BillYieldBasis(m.currency)
-		return risk.BillYieldPct(price, bondline.DaysLeft(bondline.Day(day), m.maturity), count)
+		return risk.BillYieldPct(price, marketcal.DaysUntil(marketcal.UTCDay(day), m.maturity), count)
 	}
 	measure, err := risk.MeasureBond(price, m.coupon, m.maturity, day, risk.BondCouponsPerYear(m.currency))
 	if err != nil {
@@ -57,7 +57,7 @@ func (m yieldModel) yield(price float64, day time.Time) (float64, error) {
 func (m yieldModel) scenario(face, price float64, day time.Time) (up, down, dv01 float64) {
 	if m.bill() {
 		_, count := risk.BillYieldBasis(m.currency)
-		days := bondline.DaysLeft(bondline.Day(day), m.maturity)
+		days := marketcal.DaysUntil(marketcal.UTCDay(day), m.maturity)
 		y, err := risk.BillYieldPct(price, days, count)
 		if err != nil {
 			return 0, 0, 0
@@ -77,7 +77,7 @@ func (m yieldModel) scenario(face, price float64, day time.Time) (up, down, dv01
 func (m yieldModel) split(lots []risk.BondLot, price float64, day time.Time, benchNow *float64) (risk.BondPnLSplit, error) {
 	if m.bill() {
 		_, count := risk.BillYieldBasis(m.currency)
-		return risk.SplitBillPnL(lots, price, bondline.DaysLeft(bondline.Day(day), m.maturity), count, m.maturity, benchNow)
+		return risk.SplitBillPnL(lots, price, marketcal.DaysUntil(marketcal.UTCDay(day), m.maturity), count, m.maturity, benchNow)
 	}
 	return risk.SplitBondPnL(lots, price, m.coupon, m.maturity, day, risk.BondCouponsPerYear(m.currency))
 }

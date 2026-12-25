@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/fxrates"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
@@ -217,7 +218,7 @@ func projectDisplay(snapshot ibkr.DisplaySnapshot, holds []displayHold, scope rp
 		if p.Account != scope.AccountID || p.Position == 0 {
 			continue
 		}
-		row := rpc.DisplayPosition{UnrealizedAt: p.ValuationAt, ValuationAt: p.ValuationAt, Contract: displayContract(p.Contract), Quantity: p.Position, AverageCost: displayNumber(p.AverageCost), Mark: ibkrpoll.Positive(p.MarketPrice), MarketValue: displayNumber(p.MarketValue), UnrealizedPnL: displayNumber(p.UnrealizedPNL)}
+		row := rpc.DisplayPosition{UnrealizedAt: p.ValuationAt, ValuationAt: p.ValuationAt, Contract: displayContract(p.Contract), Quantity: p.Position, AverageCost: displayNumber(p.AverageCost), Mark: broker.Positive(p.MarketPrice), MarketValue: displayNumber(p.MarketValue), UnrealizedPnL: displayNumber(p.UnrealizedPNL)}
 		if base != "" && snapshot.PnLAccount == scope.AccountID {
 			pnl := snapshot.PositionPnL[p.Contract.ConID]
 			ccy := normCcy(p.Contract.Currency)
@@ -242,22 +243,22 @@ func projectDisplay(snapshot ibkr.DisplaySnapshot, holds []displayHold, scope rp
 	for _, h := range holds {
 		q := rpc.DisplayQuote{Contract: displayContract(h.item.contract), Kind: h.item.kind, Key: h.item.key, DataType: ibkrpoll.DataTypeName(snapshot.DataTypes[h.cacheKey])}
 		if md := snapshot.Quotes[h.cacheKey]; md != nil {
-			q.Last = ibkrpoll.Positive(md.Last)
-			q.Bid = ibkrpoll.Positive(md.Bid)
-			q.Ask = ibkrpoll.Positive(md.Ask)
-			q.PreviousClose = ibkrpoll.Positive(md.Close)
+			q.Last = broker.Positive(md.Last)
+			q.Bid = broker.Positive(md.Bid)
+			q.Ask = broker.Positive(md.Ask)
+			q.PreviousClose = broker.Positive(md.Close)
 			q.TradeAt = md.LastTradeTime
 			q.TradePhase = quotes.TradePhase(q.Contract, q.TradeAt)
 			q.Price = q.Last
 			q.PriceSource = "last"
 			q.PriceReceivedAt = md.LastAt
 			if q.Price == nil && md.MarkPrice > 0 {
-				q.Price = ibkrpoll.Positive(md.MarkPrice)
+				q.Price = broker.Positive(md.MarkPrice)
 				q.PriceSource = "mark"
 				q.PriceReceivedAt = md.MarkAt
 			}
 			if q.Price == nil && md.Bid > 0 && md.Ask >= md.Bid {
-				q.Price = ibkrpoll.Positive((md.Bid + md.Ask) / 2)
+				q.Price = broker.Positive((md.Bid + md.Ask) / 2)
 				q.PriceSource = "midpoint"
 				q.PriceReceivedAt = md.BidAt
 				if md.AskAt.Before(md.BidAt) {
@@ -265,7 +266,7 @@ func projectDisplay(snapshot ibkr.DisplaySnapshot, holds []displayHold, scope rp
 				}
 			}
 			if q.Price == nil && md.Close > 0 {
-				q.Price, q.PriceSource, q.PriceReceivedAt = ibkrpoll.Positive(md.Close), "prev_close", md.CloseAt
+				q.Price, q.PriceSource, q.PriceReceivedAt = broker.Positive(md.Close), "prev_close", md.CloseAt
 			}
 
 			if md.VolumeObserved && md.Volume >= 0 {

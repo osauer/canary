@@ -11,7 +11,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/core"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
-	"github.com/osauer/canary/v5/internal/daemon/decisionreview"
+	"github.com/osauer/canary/v5/internal/daemon/decisioncloses"
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -64,7 +64,7 @@ func (s *Server) startScorecardWorker(ctx context.Context) {
 	s.mu.Unlock()
 	go func() {
 		defer s.edge.scorecardWorkerWG.Done()
-		ticker := time.NewTicker(decisionreview.ScorecardPassInterval)
+		ticker := time.NewTicker(decisioncloses.ScorecardPassInterval)
 		defer ticker.Stop()
 		for {
 			s.edge.scorecardBusy.Store(true)
@@ -155,15 +155,15 @@ func (s *Server) rebuildScorecard(ctx context.Context) error {
 		return err
 	}
 	if cache.ScopeFingerprint != scopeFingerprint {
-		cache = decisionreview.NewScorecardCloses()
+		cache = decisioncloses.NewScorecardCloses()
 		cache.ScopeFingerprint = scopeFingerprint
 	}
 	sectorFunds, sectorNames := scorecardSectorMap(ledger, nil)
-	pending, err := cache.Fill(ctx, ledger, sectorFunds, now, decisionreview.ScorecardReads{Contract: s.fetchEdgeBars, Symbol: s.fetchEdgeMarketBars, Save: s.saveScorecardBarCache, Warnf: s.warnf})
+	pending, err := cache.Fill(ctx, ledger, sectorFunds, now, decisioncloses.ScorecardReads{Contract: s.fetchEdgeBars, Symbol: s.fetchEdgeMarketBars, Save: s.saveScorecardBarCache, Warnf: s.warnf})
 	if err != nil {
 		return err
 	}
-	history, state := decisionreview.ScorecardHistory(cache, pending)
+	history, state := decisioncloses.ScorecardHistory(cache, pending)
 	history.SectorFunds, history.SectorNames = sectorFunds, sectorNames
 	result := scorecard.Evaluate(scorecard.Input{
 		AsOf: now, EvidenceTo: scorecardEvidenceTo(projected), BaseCurrency: base, Decisions: ledger, History: history,
@@ -239,15 +239,15 @@ func (s *Server) appendScorecardDecisions(ctx context.Context, scopeKey string, 
 	return nil
 }
 
-func (s *Server) loadScorecardBarCache(ctx context.Context) (decisionreview.ScorecardCloses, error) {
+func (s *Server) loadScorecardBarCache(ctx context.Context) (decisioncloses.ScorecardCloses, error) {
 	doc, ok, err := s.coreStore.GetStateDocument(ctx, stateio.DaemonStateScope, scorecardBarsStateKind)
 	if err != nil || !ok {
-		return decisionreview.NewScorecardCloses(), err
+		return decisioncloses.NewScorecardCloses(), err
 	}
-	return decisionreview.DecodeScorecardCloses(doc.JSON)
+	return decisioncloses.DecodeScorecardCloses(doc.JSON)
 }
 
-func (s *Server) saveScorecardBarCache(ctx context.Context, cache decisionreview.ScorecardCloses) error {
+func (s *Server) saveScorecardBarCache(ctx context.Context, cache decisioncloses.ScorecardCloses) error {
 	raw, err := cache.Encode()
 	if err != nil {
 		return err

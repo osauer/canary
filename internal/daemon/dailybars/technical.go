@@ -7,7 +7,7 @@ import (
 	"math"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
+	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -27,7 +27,7 @@ func TechnicalRow(symbol string, bars []ibkrlib.HistoricalBar, bench63, bench126
 		row.MissingReasons = []string{"price_unavailable", "insufficient_history"}
 		return row
 	}
-	row.Price = ibkrpoll.Positive(latest.Close)
+	row.Price = broker.Positive(latest.Close)
 	row.PriceAsOf = date(latest)
 	row.SMA50 = movingAverage(bars, 50)
 	row.SMA200 = movingAverage(bars, 200)

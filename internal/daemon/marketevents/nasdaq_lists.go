@@ -18,6 +18,7 @@ import (
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/publichttp"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 )
 
 var httpClient = &http.Client{
@@ -278,7 +279,7 @@ func parseNasdaqRegSHO(r io.Reader) (RegSHOEntry, error) {
 		if flag != "Y" {
 			continue
 		}
-		sym := normSym(rec[0])
+		sym := wording.Code(rec[0])
 		if sym == "" {
 			continue
 		}
@@ -356,7 +357,7 @@ func parseNasdaqTradeHalts(r io.Reader) (HaltsEntry, error) {
 		}
 	}
 	for _, item := range feed.Channel.Items {
-		sym := normSym(item.IssueSymbol)
+		sym := wording.Code(item.IssueSymbol)
 		if sym == "" {
 			continue
 		}

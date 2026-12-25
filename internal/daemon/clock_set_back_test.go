@@ -20,7 +20,6 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
 	"github.com/osauer/canary/v5/internal/daemon/fxrates"
 	"github.com/osauer/canary/v5/internal/daemon/marketevents"
-	"github.com/osauer/canary/v5/internal/daemon/ruledata"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -214,7 +213,7 @@ func TestLostEarningsAnswerLeavesNoVerdict(t *testing.T) {
 				s := &Server{earningsState: earningsRuntime{earnings: cache}}
 				_, infos := s.assembleEarnings(t.Context(), []risk.NameInput{{Symbol: "SYNTH"}}, risk.DefaultRulebookPolicy(),
 					marketcal.NewWithClock(func() time.Time { return now }), now, false)
-				health, degraded := ruledata.EarningsHealth(infos, now)
+				health, degraded := earnings.BookHealth(infos, now)
 				return infos[0], health, degraded
 			}
 

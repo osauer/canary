@@ -16,8 +16,10 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/flexstmt"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -271,7 +273,7 @@ func TestReportingStatusPublishesOnlyTypedBrokerAndManifestDiagnostics(t *testin
 	}
 	restartFlexCheckWith(t, srv, store, flexCheckDocument{
 		QueryFingerprint: flexstatements.QueryFingerprint("123"), Stage: rpc.ReconReportStateRetryScheduled,
-		LastAttempt: now.Add(-time.Minute), TargetDate: flexstatements.DateUTC(now),
+		LastAttempt: now.Add(-time.Minute), TargetDate: marketcal.UTCDay(now),
 		LastReason: rpc.ReconReportReasonResponseInvalid, LastBrokerCode: "1025", LastRetryable: true,
 		NextAttempt: now.Add(flexstatements.RetryAfterFail),
 	})
@@ -424,7 +426,7 @@ func TestReportingStatusReadsSaturdayFlex1025AsMaintenance(t *testing.T) {
 	}
 	restartFlexCheckWith(t, srv, store, flexCheckDocument{
 		QueryFingerprint: flexstatements.QueryFingerprint("123"), Stage: rpc.ReconReportStateRetryScheduled,
-		LastAttempt: now.Add(-time.Minute), TargetDate: flexstatements.DateUTC(now),
+		LastAttempt: now.Add(-time.Minute), TargetDate: marketcal.UTCDay(now),
 		LastReason: rpc.ReconReportReasonResponseInvalid, LastBrokerCode: "1025", LastRetryable: true,
 		NextAttempt: now.Add(flexstatements.RetryAfterFail),
 	})
@@ -462,7 +464,7 @@ func TestReportingCandidateValidationPinpointsFormatAndBrokerErrors(t *testing.T
 
 	t.Run("service inactive names Flex Web Service toggle and 1 Year expiry", func(t *testing.T) {
 		srv.testSeams.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
-			return nil, &flexstatements.Failure{Reason: rpc.ReconReportReasonServiceInactive, BrokerCode: "1011", Detail: "IBKR Flex Web Service is inactive"}
+			return nil, &flexfetch.Failure{Reason: rpc.ReconReportReasonServiceInactive, BrokerCode: "1011", Detail: "IBKR Flex Web Service is inactive"}
 		}
 		params, _ := json.Marshal(rpc.ReportingValidateParams{QueryID: "111", TokenPath: tokenPath})
 		res, err := srv.handleReportingValidate(t.Context(), &rpc.Request{Params: params})
@@ -476,7 +478,7 @@ func TestReportingCandidateValidationPinpointsFormatAndBrokerErrors(t *testing.T
 
 	t.Run("saturday 1025 names maintenance", func(t *testing.T) {
 		srv.testSeams.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
-			return nil, &flexstatements.Failure{Reason: rpc.ReconReportReasonResponseInvalid, BrokerCode: "1025", Retryable: true, Detail: "IBKR refused the Flex request after too many failed attempts"}
+			return nil, &flexfetch.Failure{Reason: rpc.ReconReportReasonResponseInvalid, BrokerCode: "1025", Retryable: true, Detail: "IBKR refused the Flex request after too many failed attempts"}
 		}
 		params, _ := json.Marshal(rpc.ReportingValidateParams{QueryID: "111", TokenPath: tokenPath})
 		res, err := srv.handleReportingValidate(t.Context(), &rpc.Request{Params: params})

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -126,7 +127,7 @@ func (st *DailyCheck) Bind(ctx context.Context, core *corestore.Store) error {
 			return fmt.Errorf("initialize Flex fetch state: %w", err)
 		}
 	}
-	if normalized := normalizeBrokerCode(state.LastBrokerCode); normalized != state.LastBrokerCode {
+	if normalized := flexfetch.BrokerCode(state.LastBrokerCode); normalized != state.LastBrokerCode {
 		state.LastBrokerCode = normalized
 		migrated = true
 	}
@@ -169,7 +170,7 @@ func (st *DailyCheck) persistLocked(ctx context.Context) error {
 		return fmt.Errorf("flex fetch state authority is unavailable")
 	}
 	st.state.Version = stateVersion
-	st.state.LastBrokerCode = normalizeBrokerCode(st.state.LastBrokerCode)
+	st.state.LastBrokerCode = flexfetch.BrokerCode(st.state.LastBrokerCode)
 	raw, err := json.Marshal(st.state)
 	if err != nil {
 		return err
@@ -291,7 +292,7 @@ func (st *DailyCheck) Start(ctx, parent context.Context, manual bool, run CheckR
 		st.mu.Unlock()
 		return false
 	}
-	operationCtx, operationCancel := context.WithTimeout(parent, Timeout)
+	operationCtx, operationCancel := context.WithTimeout(parent, flexfetch.Timeout)
 	failedTarget := st.state.TargetDate
 	st.busy = true
 	st.done = make(chan struct{})
@@ -348,7 +349,7 @@ func (st *DailyCheck) check(ctx context.Context, targetDate, failedTarget time.T
 			persistErr := st.persistLocked(context.WithoutCancel(ctx))
 			st.mu.Unlock()
 			if persistErr != nil {
-				err = &Failure{Reason: rpc.ReconReportReasonAuthorityUnavailable, Detail: "Flex fetch progress could not be retained"}
+				err = &flexfetch.Failure{Reason: rpc.ReconReportReasonAuthorityUnavailable, Detail: "Flex fetch progress could not be retained"}
 			}
 		}
 	}
@@ -362,12 +363,12 @@ func (st *DailyCheck) check(ctx context.Context, targetDate, failedTarget time.T
 	finished := run.Now()
 	st.mu.Lock()
 	if err != nil {
-		reason, retryable := FailureStatus(err)
+		reason, retryable := flexfetch.FailureStatus(err)
 		st.state.Stage = rpc.ReconReportStateRetryScheduled
 		if !retryable {
 			st.state.Stage = rpc.ReconReportStateActionRequired
 		}
-		st.state.LastReason, st.state.LastBrokerCode, st.state.LastRetryable = reason, FailureBrokerCode(err), retryable
+		st.state.LastReason, st.state.LastBrokerCode, st.state.LastRetryable = reason, flexfetch.FailureBrokerCode(err), retryable
 		switch {
 		case !retryable:
 			st.state.NextAttempt = time.Time{}
@@ -380,7 +381,7 @@ func (st *DailyCheck) check(ctx context.Context, targetDate, failedTarget time.T
 		}
 		// The daemon logs at WARN; a failed check at INFO left no line. The detail is the failure's redacted one.
 		detail := ""
-		if failure, ok := errors.AsType[*Failure](err); ok && failure.Detail != "" {
+		if failure, ok := errors.AsType[*flexfetch.Failure](err); ok && failure.Detail != "" {
 			detail = ": " + failure.Detail
 		}
 		run.Warnf("Flex report check failed: %s%s; next attempt %s", reason, detail, st.state.NextAttempt.Format(time.RFC3339))
@@ -412,8 +413,8 @@ func (st *DailyCheck) check(ctx context.Context, targetDate, failedTarget time.T
 // a Saturday 1025 is the service's maintenance, which ends within hours, so
 // the check keeps its ordinary pace.
 func retryWait(brokerCode string, at time.Time) time.Duration {
-	if brokerCode == CodeTooManyFailures && !saturdayMaintenance(at) {
-		return LockoutWait
+	if brokerCode == flexfetch.CodeTooManyFailures && !saturdayMaintenance(at) {
+		return flexfetch.LockoutWait
 	}
 	return RetryAfterFail
 }
@@ -431,7 +432,7 @@ func (st *DailyCheck) Status(status rpc.ReconFetchStatus, evidenceOK bool, selec
 		busy = false
 	}
 	status.LastAttempt, status.LastSuccess = persisted.LastAttempt, persisted.LastSuccess
-	status.BrokerCode = normalizeBrokerCode(persisted.LastBrokerCode)
+	status.BrokerCode = flexfetch.BrokerCode(persisted.LastBrokerCode)
 	status.Busy = busy
 	if busy {
 		status.State = rpc.ReconReportStateChecking

@@ -18,10 +18,6 @@ const MethodToken = "bs-gamma-profile-v4-local-sign-class-skew"
 // boundary semantics stay consistent across the SPX/SPXW split.
 const ClassSettlementBuffer = 15 * time.Minute
 
-func normSym(s string) string {
-	return strings.ToUpper(strings.TrimSpace(s))
-}
-
 // DisplayExpiry formats YYYYMMDD as YYYY-MM-DD and leaves anything else alone.
 func DisplayExpiry(expiryYMD string) string {
 	if len(expiryYMD) == 8 {

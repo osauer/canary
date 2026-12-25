@@ -13,6 +13,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 )
 
 const (
@@ -72,7 +73,7 @@ func PremiumAtRisk(pos *rpc.PositionsResult, base string) rpc.BriefMoneyCoverage
 		row.AmountBase = new(sum)
 	}
 	if row.ExcludedLegs > 0 {
-		row.BriefRowState = briefview.DegradedState(fmt.Sprintf("%d long option %s excluded because base market value is unavailable", row.ExcludedLegs, briefview.PluralNoun(row.ExcludedLegs, "leg")))
+		row.BriefRowState = briefview.DegradedState(fmt.Sprintf("%d long option %s excluded because base market value is unavailable", row.ExcludedLegs, wording.PluralNoun(row.ExcludedLegs, "leg")))
 	} else if row.IncludedLegs == 0 {
 		row.BriefRowState = briefview.OKState("no long option positions")
 		zero := 0.0
@@ -109,7 +110,7 @@ func HedgeCost(pos *rpc.PositionsResult, base string, pol risk.RulebookPolicy) r
 		row.AmountBase = new(sum)
 	}
 	if row.ExcludedLegs > 0 {
-		row.BriefRowState = briefview.DegradedState(fmt.Sprintf("%d long index-put %s excluded because Greeks, theta, or FX are unavailable", row.ExcludedLegs, briefview.PluralNoun(row.ExcludedLegs, "leg")))
+		row.BriefRowState = briefview.DegradedState(fmt.Sprintf("%d long index-put %s excluded because Greeks, theta, or FX are unavailable", row.ExcludedLegs, wording.PluralNoun(row.ExcludedLegs, "leg")))
 	} else if row.IncludedLegs == 0 {
 		row.BriefRowState = briefview.OKState("no long index puts")
 		zero := 0.0

@@ -6,6 +6,7 @@ package holdings
 import (
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
@@ -62,7 +63,7 @@ type accumulator struct {
 }
 
 func newAccumulator(baseCcy string) *accumulator {
-	return &accumulator{baseCcy: normCcy(baseCcy)}
+	return &accumulator{baseCcy: wording.Code(baseCcy)}
 }
 
 func (a *accumulator) addOption(o rpc.PositionView) {
@@ -170,7 +171,7 @@ func hasGreek(row rpc.PositionView) bool {
 }
 
 func trackCurrency(current *string, mixed *bool, ccy string) {
-	ccy = normCcy(ccy)
+	ccy = wording.Code(ccy)
 	if *current == "" {
 		*current = ccy
 	} else if ccy != *current {
@@ -184,7 +185,7 @@ func AddBaseContext(p *rpc.PositionsPortfolio, groups []rpc.PositionGroup, baseC
 	if p == nil {
 		return
 	}
-	baseCcy = normCcy(baseCcy)
+	baseCcy = wording.Code(baseCcy)
 	p.BaseCurrency = baseCcy
 	p.NetLiquidationBase = netLiquidationBase
 	p.ExposureBase, p.ExposureUnmeasured = exposuresOf(groups, baseCcy)

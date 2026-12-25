@@ -8,8 +8,6 @@ import (
 	"strings"
 )
 
-func normCcy(s string) string { return strings.ToUpper(strings.TrimSpace(s)) }
-
 func nonEmptyString(v, fallback string) string {
 	if strings.TrimSpace(v) != "" {
 		return v

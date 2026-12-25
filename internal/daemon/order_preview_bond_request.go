@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
+	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -182,7 +183,7 @@ func (s *Server) admitBondBuy(ctx context.Context, req previewBondRequest, line 
 		return refuse(fmt.Sprintf("%s cannot be bought: %v", req.identifier, err),
 			"Canary buys US Treasuries, UK gilts, Government of Canada bonds and bonds on the ECB's list of eligible assets (government or investment grade).")
 	}
-	today := bondline.Day(now)
+	today := marketcal.UTCDay(now)
 	switch {
 	case ev.Currency != req.currency:
 		return refuse(fmt.Sprintf("%s is a %s bond by %s, not %s", req.identifier, ev.Currency, ev.Source, req.currency), "Preview again with the bond's own currency.")
@@ -224,7 +225,7 @@ func bondBuyYieldRefusal(price float64, terms *rpc.OrderBondTerms, now time.Time
 	if terms.Coupon != nil {
 		coupon = *terms.Coupon
 	}
-	years := maturity.Sub(bondline.Day(now)).Hours() / 24 / 365.25
+	years := maturity.Sub(marketcal.UTCDay(now)).Hours() / 24 / 365.25
 	pays := 100 + coupon*max(years, 0)
 	if price < pays {
 		return nil

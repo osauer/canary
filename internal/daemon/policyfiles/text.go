@@ -10,8 +10,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
+	"github.com/osauer/canary/v5/internal/wording"
 )
 
 // DurationText renders a duration without zero units: 30m, 1h.
@@ -84,7 +84,7 @@ func joinWith(names []string, conjunction string) string {
 // SignedMoney is an amount with thousands separators and a true
 // minus sign, for example "−20,000 USD".
 func SignedMoney(v float64, ccy string) string {
-	text := briefview.Thousands(v, 0)
+	text := wording.Thousands(v, 0)
 	if rest, ok := strings.CutPrefix(text, "-"); ok {
 		text = "−" + rest
 	}

@@ -16,6 +16,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/reconcile"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/wording"
 )
 
 // Broker cash interest rates (rpc.CashInterestRates): credit and debit rates
@@ -223,11 +224,11 @@ func Annotate(res *rpc.AccountResult, rows []TierRow, sectionSeen bool, reason s
 		if row.CashObserved {
 			cash = new(row.CashCcy)
 		}
-		rates := RatesFor(rows, sectionSeen, reason, normCcy(row.Currency), cash, readAt, now)
+		rates := RatesFor(rows, sectionSeen, reason, wording.Code(row.Currency), cash, readAt, now)
 		if rates.Debit.State != rpc.CashInterestStateAvailable && cash != nil && *cash < 0 {
 			if day := interestChargedFrom(row.SettledCashSchedule, now); day != "" {
 				rates.Debit.ChargedFrom = day
-				rates.Debit.Reason = fmt.Sprintf("not charged yet: the broker charges interest on settled cash, and %s settles below zero on %s", normCcy(row.Currency), day)
+				rates.Debit.Reason = fmt.Sprintf("not charged yet: the broker charges interest on settled cash, and %s settles below zero on %s", wording.Code(row.Currency), day)
 			}
 		}
 		row.Interest = &rates

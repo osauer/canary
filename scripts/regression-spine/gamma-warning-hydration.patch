@@ -1,7 +1,8 @@
 diff --git a/internal/daemon/gammazero/read.go b/internal/daemon/gammazero/read.go
+index d4df72f..55f7029 100644
 --- a/internal/daemon/gammazero/read.go
 +++ b/internal/daemon/gammazero/read.go
-@@ -1260,11 +1260,6 @@
+@@ -1029,11 +1029,6 @@ func gammaWarningDetail(c *rpc.GammaZeroComputed, code string) rpc.GammaWarningD
  		d.Severity = "data_quality"
  		d.Message = "The retained gamma snapshot failed validation."
  		d.Impact = "Gamma is unavailable until a new snapshot passes the existing quality gates."

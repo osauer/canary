@@ -227,7 +227,8 @@ func LoadUSBills(store *corestore.Store) *USBills {
 }
 
 // KeepFresh reads the list when it is due, while wanted says someone needs it,
-// and keeps it in store. It returns when ctx ends; the caller runs it.
+// and keeps it in store. It returns when ctx ends and starts no read after
+// that; the caller runs it.
 func (u *USBills) KeepFresh(ctx context.Context, store *corestore.Store, wanted func() bool, warnf func(string, ...any)) {
 	persist := func(ctx context.Context, rec treasuryBillUniverseRecord) error {
 		raw, err := json.Marshal(rec)
@@ -238,7 +239,7 @@ func (u *USBills) KeepFresh(ctx context.Context, store *corestore.Store, wanted 
 	}
 	ticker := time.NewTicker(treasuryBillUniverseRetry)
 	defer ticker.Stop()
-	for {
+	for ctx.Err() == nil {
 		if now := time.Now(); wanted() && u.due(now) {
 			readCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 			if err := u.refresh(readCtx, now, persist); err != nil && ctx.Err() == nil {

@@ -121,7 +121,7 @@ func historySpans(days []string, first, last string) bool {
 	if len(days) == 0 {
 		return false
 	}
-	return days[0] <= dayKey(parseDay(first).AddDate(0, 0, ExitReplayHistorySlackDays)) && days[len(days)-1] >= dayKey(parseDay(last).AddDate(0, 0, -ExitReplayHistorySlackDays))
+	return days[0] <= dayKey(ParseDay(first).AddDate(0, 0, ExitReplayHistorySlackDays)) && days[len(days)-1] >= dayKey(ParseDay(last).AddDate(0, 0, -ExitReplayHistorySlackDays))
 }
 
 // Mark sources, in the order a day's price is chosen.
@@ -251,8 +251,8 @@ func ExitReplay(in ExitReplayInput) rpc.EdgeReplayResult {
 		}
 		return out
 	}
-	out.From, out.To = parseDay(r.days[0]), parseDay(r.to)
-	out.StartStateDate = parseDay(r.start)
+	out.From, out.To = ParseDay(r.days[0]), ParseDay(r.to)
+	out.StartStateDate = ParseDay(r.start)
 	out.BaseCurrency = r.base
 	out.StatementDays = len(r.days)
 	out.Scope = r.scope
@@ -544,7 +544,7 @@ func (r *replay) fx(currency, day string) (float64, bool) {
 		return rate, rate > 0
 	}
 	value := 0.0
-	if rate := baseConversionFX(currency, r.base, parseDay(day), nil, r.ev.fxRates); rate != nil && *rate > 0 {
+	if rate := baseConversionFX(currency, r.base, ParseDay(day), nil, r.ev.fxRates); rate != nil && *rate > 0 {
 		value = *rate
 	}
 	if r.fxCache == nil {
@@ -924,12 +924,12 @@ func (r *replay) leaveOutMissingHistory() {
 			continue
 		}
 		note := r.in.HistoryNotes[name]
-		gap := rpc.EdgeReplayMissingHistory{Underlying: name, Reason: note.Reason, Detail: note.Detail, NeededFrom: parseDay(n.first), NeededTo: parseDay(n.last)}
+		gap := rpc.EdgeReplayMissingHistory{Underlying: name, Reason: note.Reason, Detail: note.Detail, NeededFrom: ParseDay(n.first), NeededTo: ParseDay(n.last)}
 		if gap.Reason == "" {
 			gap.Reason = rpc.EdgeReplayHistoryNotRetained
 		}
 		if len(days) > 0 {
-			gap.HistoryFrom, gap.HistoryTo = parseDay(days[0]), parseDay(days[len(days)-1])
+			gap.HistoryFrom, gap.HistoryTo = ParseDay(days[0]), ParseDay(days[len(days)-1])
 		}
 		for _, conid := range n.conids {
 			for _, lot := range r.contracts[conid].lots {
@@ -1080,7 +1080,7 @@ func replayYears(day, expiry string) float64 {
 }
 
 func replayDTE(day, expiry string) int {
-	return int(math.Round(parseDay(expiry).Sub(parseDay(day)).Hours() / 24))
+	return int(math.Round(ParseDay(expiry).Sub(ParseDay(day)).Hours() / 24))
 }
 
 // actualRun is set A: the owner's own exits.
@@ -1136,7 +1136,7 @@ func (r *replay) notePeak(run *rpc.EdgeReplayRun, value float64, day string) {
 	if value <= run.PeakValueBase {
 		return
 	}
-	run.PeakValueBase, run.PeakDate = value, parseDay(day)
+	run.PeakValueBase, run.PeakDate = value, ParseDay(day)
 	run.PeakNLVBase, run.PeakPctNLV = nil, nil
 	if nlv, ok := r.nlv[day]; ok && nlv > 0 {
 		run.PeakNLVBase = new(nlv)
@@ -1726,7 +1726,7 @@ func (r *replay) reconcile(actualPNL float64) rpc.EdgeReplayReconciliation {
 		}
 		symbols[trade.Symbol] = trade.ConID
 	}
-	cycles := buildOptionCycles(scoped, parseDay(r.from), parseDay(r.to), r.base, nil, initial, unbalanced)
+	cycles := buildOptionCycles(scoped, ParseDay(r.from), ParseDay(r.to), r.base, nil, initial, unbalanced)
 	out.EdgeCycles = cycles.CompletedCount
 	type cycleSum struct {
 		pnl        float64
@@ -1876,7 +1876,8 @@ func exitReplayMethod(historySource string) rpc.EdgeReplayMethod {
 	}
 }
 
-func parseDay(day string) time.Time {
+// ParseDay reads a calendar date (2006-01-02), zero when it is none.
+func ParseDay(day string) time.Time {
 	value, err := time.Parse(time.DateOnly, day)
 	if err != nil {
 		return time.Time{}
@@ -1885,7 +1886,7 @@ func parseDay(day string) time.Time {
 }
 
 func nextDayKey(day string) string {
-	return dayKey(parseDay(day).AddDate(0, 0, 1))
+	return dayKey(ParseDay(day).AddDate(0, 0, 1))
 }
 
 type replayDayPrice struct {
@@ -1936,7 +1937,7 @@ func ExitReplayUnderlyings(statements []flexstmt.Statement, from, to time.Time, 
 		if day.Before(u.First) {
 			u.First = day
 		}
-		expiry := parseDay(optionExpiry(inst.Expiry))
+		expiry := ParseDay(optionExpiry(inst.Expiry))
 		unknownExpiry[symbol] = unknownExpiry[symbol] || expiry.IsZero()
 		u.Last = maxTime(u.Last, expiry)
 	}

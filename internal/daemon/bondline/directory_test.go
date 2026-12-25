@@ -64,7 +64,7 @@ func TestBondDirectoryCachesAndDetaches(t *testing.T) {
 		t.Fatalf("retry after ten minutes: %v calls %d", err, calls.Load())
 	}
 	// A transient failure (no gateway) is retried after thirty seconds.
-	if bondLinesTTL(ibkrlib.ErrIBKRUnavailable) != DetailsTransientRetry || bondLinesTTL(context.DeadlineExceeded) != DetailsTransientRetry {
+	if bondLinesTTL(ibkrlib.ErrIBKRUnavailable) != detailsTransientRetry || bondLinesTTL(context.DeadlineExceeded) != detailsTransientRetry {
 		t.Fatal("a transient failure is cached like a missing line")
 	}
 	slow := ibkrlib.BondContractRequest{IDType: "CUSIP", ID: synthCUSIP60, Currency: "USD"}

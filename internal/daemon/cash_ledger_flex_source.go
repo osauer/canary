@@ -14,11 +14,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/flexstmt"
+	"github.com/osauer/canary/v5/internal/marketcal"
 )
 
 type flexCashSourceStatement struct {
@@ -123,7 +123,7 @@ func selectFlexCashBaseline(query string, scope stateio.BrokerScope, statements 
 		}
 		activityFrom := time.Date(st.ToDate.Year(), st.ToDate.Month(), st.ToDate.Day(), 0, 0, 0, 0, flexstatements.ReportingLocation())
 		generationDay := time.Date(st.WhenGenerated.Year(), st.WhenGenerated.Month(), st.WhenGenerated.Day(), 0, 0, 0, 0, time.UTC)
-		if item.AcceptedAt.Before(activityFrom) || generationDay.Before(st.ToDate) || generationDay.After(bondline.Day(now).AddDate(0, 0, 1)) {
+		if item.AcceptedAt.Before(activityFrom) || generationDay.Before(st.ToDate) || generationDay.After(marketcal.UTCDay(now).AddDate(0, 0, 1)) {
 			return fail("Flex cash baseline has contradictory receipt or generation dates")
 		}
 		// A timezone-less label represents possible instants, not UTC. Even
