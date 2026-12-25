@@ -3,7 +3,10 @@
 
 package marketcal
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // LastCompletedSession returns market's last session completed at now, with its
 // open and close, and the calendar entry for now's date, which may be a closed
@@ -40,6 +43,9 @@ func LastCompletedSession(now time.Time, market Market) (Session, Session, bool)
 // SessionClose returns when market's session on date (YYYY-MM-DD) closes. It
 // is zero when the calendar has no session close for that date.
 func SessionClose(market Market, date string) time.Time {
+	if strings.TrimSpace(date) == "" {
+		return time.Time{} // an empty query date means today
+	}
 	res, err := New().Query(Query{Market: market, Date: date, Days: 1})
 	if err != nil || res.Session.Close.IsZero() {
 		return time.Time{}

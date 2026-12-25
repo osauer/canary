@@ -113,20 +113,19 @@ type Cache struct {
 	borrowFees                BorrowFeeEntry
 	borrowFeesLastAttempt     *borrowFeeAttempt
 	borrowFeesRevision        int64
-	borrowingDates            []borrowFeeDate
+	borrowingDates            []BorrowFeeDate
 	borrowFeeFallback         feeRateState
 	borrowFeeFallbackRevision int64
 	borrowFeeFallbackLoadedAt time.Time
 	// borrowFeeFallbackCurrent binds runtime-only entitlement/failure reuse to
 	// the exact connector socket session that observed it. A reconnect leaves
 	// only the persisted 15-second identical-wire boundary in force.
-	borrowFeeFallbackCurrent  map[string]ibkrlib.HistoricalSessionBinding
-	fetchHistoricalFeeRates   func(context.Context, ibkrlib.Contract, int, time.Duration) ([]ibkrlib.HistoricalBar, error)
-	resolveHistoricalFeeRoute func(context.Context, ibkrlib.Contract, time.Duration) (ibkrlib.Contract, error)
-	readCachedPositions       func() ([]*ibkrlib.RawPosition, ibkrlib.PortfolioStreamHealth, error)
-	regSHOFreshFor            time.Duration
-	haltsFreshFor             time.Duration
-	now                       func() time.Time
+	borrowFeeFallbackCurrent map[string]ibkrlib.HistoricalSessionBinding
+	fetchHistoricalFeeRates  func(context.Context, ibkrlib.Contract, int, time.Duration) ([]ibkrlib.HistoricalBar, error)
+	readCachedPositions      func() ([]*ibkrlib.RawPosition, ibkrlib.PortfolioStreamHealth, error)
+	regSHOFreshFor           time.Duration
+	haltsFreshFor            time.Duration
+	now                      func() time.Time
 
 	// shortableAbsent remembers symbols whose shortable tick (236) did not
 	// arrive within a full poll budget. Non-US listings never deliver the

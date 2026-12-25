@@ -31,7 +31,7 @@ func TestAnalyseFindsEachBreach(t *testing.T) {
 		"goroutine": {"reach.go": 1},
 		"write":     {"mute calls SubmitOrder in mute/mute.go": 1},
 		"forward":   {"limit in server.go": 1, "twice in server.go": 1},
-		"surface":   {"NewBox in good/good.go": 1, "Send in mute/mute.go": 1},
+		"surface":   {"NewBox in good/good.go": 1, "Reveal in mute/mute.go": 1, "Reveal has a hidden type in mute/mute.go": 1, "Send in mute/mute.go": 1},
 	}
 	for _, s := range sections {
 		if !maps.Equal(got[s], want[s]) {

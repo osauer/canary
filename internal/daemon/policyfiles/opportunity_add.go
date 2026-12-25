@@ -8,13 +8,13 @@ import (
 	"math"
 )
 
-// opportunityAddPolicy is the Add picker's horizons and delta bands, one list
+// AddPolicy is the Add picker's horizons and delta bands, one list
 // per side, in the opportunity policy's [add] table. Canary writes useful
 // defaults at startup and uses them unless the operator overrides them. The
 // bands pick which listed contract Add offers; they grant no order
 // authority, so they stay outside the exercise policy's identity and take
 // effect at the next reload.
-type opportunityAddPolicy struct {
+type AddPolicy struct {
 	// Calls are the call horizons Add offers (Canary default 14, 30, 60 and 120 days). Each picks the expiry nearest `days` within `dte` and the listed call whose live delta lies in `delta`, nearest `target`.
 	Calls []AddHorizon `toml:"calls" json:"calls"`
 	// Puts are the protective put horizons Add offers (Canary default 30, 60, 90 and 120 days), on the same terms; put deltas are written without their sign.
@@ -73,11 +73,11 @@ const addHorizonLimit = 4
 // keeps 0.50–0.70; floors 0.15 under each cap; target the cap, at the money
 // for 14 days. Puts: the protective put recommendation, nearer the money for
 // the shorter horizons.
-func DefaultAddHorizons() opportunityAddPolicy {
+func DefaultAddHorizons() AddPolicy {
 	h := func(days, minDTE, maxDTE int, lo, hi, target float64) AddHorizon {
 		return AddHorizon{Days: days, DTE: []int{minDTE, maxDTE}, Delta: []float64{lo, hi}, Target: target}
 	}
-	return opportunityAddPolicy{
+	return AddPolicy{
 		Calls: []AddHorizon{h(14, 8, 21, .5, .7, .5), h(30, 22, 45, .35, .5, .5), h(60, 46, 90, .25, .4, .4), h(120, 91, 150, .25, .4, .4)},
 		Puts:  []AddHorizon{h(30, 22, 45, .3, .4, .35), h(60, 46, 75, .25, .35, .3), h(90, 76, 105, .2, .3, .25), h(120, 106, 150, .2, .3, .25)},
 	}
@@ -85,7 +85,7 @@ func DefaultAddHorizons() opportunityAddPolicy {
 
 // ValidateAddHorizons refuses a side with no horizon, too many, or one whose
 // dte or delta band is malformed or overlaps the one before.
-func ValidateAddHorizons(p opportunityAddPolicy) error {
+func ValidateAddHorizons(p AddPolicy) error {
 	for _, side := range []struct {
 		name     string
 		horizons []AddHorizon

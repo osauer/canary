@@ -25,7 +25,8 @@
 //	write       a part calls a method that sends the broker an order
 //	forward     a declaration only renames or passes on what a part exports
 //	surface     a part exports a function, constant or variable that no other
-//	            package uses, its tests included
+//	            package uses, its tests included, or a signature with a type
+//	            that has no exported name
 //
 //	total       the root's lines that need nothing of Server, in all files, and
 //	            the methods of Server with the functions that take it; so
@@ -634,6 +635,9 @@ func surface(root string, pkgs []*packages.Package, d debt) error {
 		}
 		for _, n := range p.Types.Scope().Names() {
 			o := p.Types.Scope().Lookup(n)
+			for _, m := range hiddenIn(o) {
+				d.add("surface", m+" in "+where(p, o.Pos()), 1)
+			}
 			if _, isType := o.(*types.TypeName); isType || !o.Exported() || used[export{p.PkgPath, n}] {
 				continue
 			}
@@ -641,6 +645,57 @@ func surface(root string, pkgs []*packages.Package, d debt) error {
 		}
 	}
 	return nil
+}
+
+// hiddenIn names the exported function, or the exported methods of the
+// exported type, that take or return an unexported type of their own part:
+// a caller can hold such a value but not name it.
+func hiddenIn(o types.Object) []string {
+	if !o.Exported() {
+		return nil
+	}
+	var fns []*types.Func
+	switch o := o.(type) {
+	case *types.Func:
+		fns = append(fns, o)
+	case *types.TypeName:
+		if n, ok := o.Type().(*types.Named); ok && !types.IsInterface(n) {
+			for m := range n.Methods() {
+				if m.Exported() {
+					fns = append(fns, m)
+				}
+			}
+		}
+	}
+	var out []string
+	for _, f := range fns {
+		sig := f.Type().(*types.Signature)
+		hidden := false
+		for _, vars := range []*types.Tuple{sig.Params(), sig.Results()} {
+			for v := range vars.Variables() {
+				t := types.Unalias(v.Type())
+				for {
+					e, ok := t.(interface{ Elem() types.Type }) // pointer, slice, array, map, channel
+					if !ok {
+						break
+					}
+					t = types.Unalias(e.Elem())
+				}
+				if n := named(t); n != nil && n.Pkg() == f.Pkg() && !n.Exported() {
+					hidden = true
+				}
+			}
+		}
+		if !hidden {
+			continue
+		}
+		if r := recvNamed(f); r != nil {
+			out = append(out, r.Name()+"."+f.Name()+" has a hidden type")
+		} else {
+			out = append(out, f.Name()+" has a hidden type")
+		}
+	}
+	return out
 }
 
 type export struct{ path, name string }

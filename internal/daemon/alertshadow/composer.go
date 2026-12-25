@@ -329,10 +329,10 @@ type SourceBatch struct {
 	NegativeHold map[string]struct{}
 }
 
-// alertShadowStatusReport is the producer operational view. Counts are
+// StatusReport is the producer operational view. Counts are
 // descriptive registry measurements only: human precision and recall stay
 // explicitly unlabelled until an operator supplies outcome labels.
-type alertShadowStatusReport struct {
+type StatusReport struct {
 	AsOf                  time.Time                 `json:"as_of,omitzero"`
 	ExpectedSources       []rpc.AlertSource         `json:"expected_sources"`
 	Evaluations           uint64                    `json:"evaluations"`
@@ -849,8 +849,8 @@ func (c *Composer) Snapshot(scope BrokerScope) (rpc.AlertCandidateSnapshot, bool
 
 // Status reports, per expected source, what the last evaluation in scope
 // found.
-func (c *Composer) Status(scope BrokerScope) alertShadowStatusReport {
-	report := alertShadowStatusReport{ExpectedSources: ExpectedSourceSlice(), HumanPrecision: alertShadowHumanLabelUnlabelled,
+func (c *Composer) Status(scope BrokerScope) StatusReport {
+	report := StatusReport{ExpectedSources: ExpectedSourceSlice(), HumanPrecision: alertShadowHumanLabelUnlabelled,
 		HumanRecall: alertShadowHumanLabelUnlabelled, Sources: make([]alertShadowSourceStatus, 0, len(alertShadowExpectedSources))}
 	if c == nil || c.registry == nil || !scope.valid() {
 		return report

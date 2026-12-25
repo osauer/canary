@@ -25,7 +25,7 @@ func (st *Store) MarshalStateForTest() ([]byte, error) {
 	return json.Marshal(st.state)
 }
 
-func (st *Store) OwnerSleeveForTest() *mandateOwnerSleeveStateV1 {
+func (st *Store) OwnerSleeveForTest() *MandateOwnerSleeveStateV1 {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	return st.state.OwnerSleeve

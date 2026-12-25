@@ -58,9 +58,9 @@ import (
 
 const mandateOwnerSleeveStateVer = 1
 
-// mandateOwnerSleeveStateV1 is the owner sleeve's part of
+// MandateOwnerSleeveStateV1 is the owner sleeve's part of
 // StateFileV1, persisted beside the book's high-water mark.
-type mandateOwnerSleeveStateV1 struct {
+type MandateOwnerSleeveStateV1 struct {
 	Version int `json:"version"`
 	// StartedAt is the mandate's started_at this series counts from; a
 	// different value starts it again.
@@ -189,7 +189,7 @@ func (st *Store) ObserveOwnerSleeveStop(c *risk.Constitution, scope stateio.Brok
 		// Seeded from the book's own mark: with the machine holding nothing
 		// the sleeve's series is the book's, and the machine's P&L counts
 		// from here.
-		m = &mandateOwnerSleeveStateV1{Version: mandateOwnerSleeveStateVer, StartedAt: c.Mandate.StartedAt, Seeded: true,
+		m = &MandateOwnerSleeveStateV1{Version: mandateOwnerSleeveStateVer, StartedAt: c.Mandate.StartedAt, Seeded: true,
 			HWMAdjusted: book.HWMAdjustedEquity, HWMAsOf: book.HWMAsOf, Marks: marks, LastAt: now}
 		st.state.OwnerSleeve = m
 		st.appendPolicyJournalLocked(map[string]any{

@@ -36,7 +36,7 @@ type HistoryCache struct {
 	mu             sync.Mutex
 	dir            string // sealed legacy cache; never used after UseCoreStore
 	authority      *corestore.Store
-	mem            map[string]regimeHistoryCacheEntry
+	mem            map[string]HistoryCacheEntry
 	freshFor       time.Duration
 	maxFallbackAge time.Duration
 	logWarnf       func(format string, args ...any)
@@ -47,7 +47,7 @@ type HistoryCache struct {
 	opend bool
 }
 
-type regimeHistoryCacheEntry struct {
+type HistoryCacheEntry struct {
 	Key       string                  `json:"key"`
 	Symbol    string                  `json:"symbol"`
 	Days      int                     `json:"days"`
@@ -59,7 +59,7 @@ type regimeHistoryCacheEntry struct {
 func NewHistoryCache(dir string, logWarnf func(format string, args ...any)) *HistoryCache {
 	return &HistoryCache{
 		dir:            dir,
-		mem:            map[string]regimeHistoryCacheEntry{},
+		mem:            map[string]HistoryCacheEntry{},
 		freshFor:       regimeHistoryCacheFreshFor,
 		maxFallbackAge: regimeHistoryCacheMaxFallbackAge,
 		logWarnf:       logWarnf,
@@ -78,7 +78,7 @@ func (c *HistoryCache) UseCoreStore(store *corestore.Store) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.authority = store
-	c.mem = map[string]regimeHistoryCacheEntry{}
+	c.mem = map[string]HistoryCacheEntry{}
 	return nil
 }
 
@@ -160,7 +160,7 @@ func (c *HistoryCache) CachedUsable(sym string, days int, now time.Time, require
 }
 
 // Get returns a copy of the cached entry, whatever its age.
-func (c *HistoryCache) Get(sym string, days int) (regimeHistoryCacheEntry, bool) {
+func (c *HistoryCache) Get(sym string, days int) (HistoryCacheEntry, bool) {
 	key := c.key(sym, days)
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -169,7 +169,7 @@ func (c *HistoryCache) Get(sym string, days int) (regimeHistoryCacheEntry, bool)
 	}
 	entry, err := c.loadLocked(sym, days)
 	if err != nil {
-		return regimeHistoryCacheEntry{}, false
+		return HistoryCacheEntry{}, false
 	}
 	c.mem[key] = entry
 	return cloneRegimeHistoryEntry(entry), true
@@ -180,7 +180,7 @@ func (c *HistoryCache) Put(sym string, days int, bars []ibkrlib.HistoricalBar, f
 	if len(bars) == 0 {
 		return
 	}
-	entry := regimeHistoryCacheEntry{
+	entry := HistoryCacheEntry{
 		Key:       c.key(sym, days),
 		Symbol:    sym,
 		Days:      days,
@@ -193,7 +193,7 @@ func (c *HistoryCache) Put(sym string, days int, bars []ibkrlib.HistoricalBar, f
 	_ = c.saveLocked(entry)
 }
 
-func (c *HistoryCache) loadLocked(sym string, days int) (regimeHistoryCacheEntry, error) {
+func (c *HistoryCache) loadLocked(sym string, days int) (HistoryCacheEntry, error) {
 	key := c.key(sym, days)
 	var data []byte
 	if c.authority != nil {
@@ -201,29 +201,29 @@ func (c *HistoryCache) loadLocked(sym string, days int) (regimeHistoryCacheEntry
 		var err error
 		data, ok, err = stateio.LoadMarketState(c.authority, c.scope(sym, days), HistoryStateKind)
 		if err != nil {
-			return regimeHistoryCacheEntry{}, fmt.Errorf("read regime HMDS authority for %s: %w", key, err)
+			return HistoryCacheEntry{}, fmt.Errorf("read regime HMDS authority for %s: %w", key, err)
 		}
 		if !ok {
-			return regimeHistoryCacheEntry{}, os.ErrNotExist
+			return HistoryCacheEntry{}, os.ErrNotExist
 		}
 	} else {
 		var err error
 		data, err = os.ReadFile(c.path(sym, days))
 		if err != nil {
-			return regimeHistoryCacheEntry{}, err
+			return HistoryCacheEntry{}, err
 		}
 	}
-	var entry regimeHistoryCacheEntry
+	var entry HistoryCacheEntry
 	if err := json.Unmarshal(data, &entry); err != nil {
-		return regimeHistoryCacheEntry{}, err
+		return HistoryCacheEntry{}, err
 	}
 	if entry.Key != key || entry.Symbol != sym || entry.Days != days || len(entry.Bars) == 0 {
-		return regimeHistoryCacheEntry{}, fmt.Errorf("regime history cache: bad entry for %s", key)
+		return HistoryCacheEntry{}, fmt.Errorf("regime history cache: bad entry for %s", key)
 	}
 	return entry, nil
 }
 
-func (c *HistoryCache) saveLocked(entry regimeHistoryCacheEntry) error {
+func (c *HistoryCache) saveLocked(entry HistoryCacheEntry) error {
 	source, method := c.source()
 	if c.authority != nil {
 		payload, err := json.Marshal(entry)
@@ -326,7 +326,7 @@ func latestHistoricalBarAge(bars []ibkrlib.HistoricalBar, now time.Time) time.Du
 	return time.Duration(1<<63 - 1)
 }
 
-func cloneRegimeHistoryEntry(entry regimeHistoryCacheEntry) regimeHistoryCacheEntry {
+func cloneRegimeHistoryEntry(entry HistoryCacheEntry) HistoryCacheEntry {
 	entry.Bars = cloneHistoricalBars(entry.Bars)
 	return entry
 }

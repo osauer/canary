@@ -634,10 +634,6 @@ func (c *Cache) feeRateEvaluationStillCurrent(
 }
 
 func (c *Cache) resolveFeeRateTargetRoutes(ctx context.Context, connector feeRateHistoricalConnector, targets []feeRateTarget, scopeFingerprint string) ([]feeRateTarget, []feeRateFetchResult, []rpc.MarketEventBorrowFeeCoverage) {
-	resolver := c.resolveHistoricalFeeRoute
-	if resolver == nil && connector != nil {
-		resolver = connector.ResolveExactHistoricalStockRoute
-	}
 	resolved := make([]feeRateTarget, len(targets))
 	failures := make([]error, len(targets))
 	unsupported := make([]bool, len(targets))
@@ -649,7 +645,7 @@ func (c *Cache) resolveFeeRateTargetRoutes(ctx context.Context, connector feeRat
 				resolved[i] = target
 				return
 			}
-			if resolver == nil {
+			if connector == nil {
 				failures[i] = &ibkrlib.HistoricalRequestError{Category: ibkrlib.HistoricalFailureGatewayUnavailable}
 				return
 			}
@@ -660,7 +656,7 @@ func (c *Cache) resolveFeeRateTargetRoutes(ctx context.Context, connector feeRat
 				failures[i] = ctx.Err()
 				return
 			}
-			route, err := resolver(ctx, target.contract, min(feeRateTimeout, 5*time.Second))
+			route, err := connector.ResolveExactHistoricalStockRoute(ctx, target.contract, min(feeRateTimeout, 5*time.Second))
 			if err != nil {
 				failures[i] = err
 				return

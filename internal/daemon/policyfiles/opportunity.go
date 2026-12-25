@@ -38,7 +38,7 @@ type Opportunity struct {
 	Authority opportunityPolicyAuthority `toml:"authority" json:"authority"`
 	Buckets   opportunityPolicyBuckets   `toml:"buckets" json:"buckets"`
 	// Add sets the horizons and delta bands of the options Add offers: `calls` and `puts`, each a list of `{ days, dte = [min, max], delta = [min, max], target }`, put deltas without their sign. Canary writes its defaults where the file has none. Edits apply at the next reload without a higher policy_version; the table grants no order authority and never pauses option exercise.
-	Add opportunityAddPolicy `toml:"add" json:"add"`
+	Add AddPolicy `toml:"add" json:"add"`
 }
 
 // Diagnostics says what reading the file ignored, filled in or fell back on.

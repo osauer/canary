@@ -70,7 +70,7 @@ type borrowFeesStateV1 struct {
 }
 
 type borrowFeesState struct {
-	Dates       []borrowFeeDate   `json:"dates,omitempty"`
+	Dates       []BorrowFeeDate   `json:"dates,omitempty"`
 	Version     int               `json:"version"`
 	LastGood    *BorrowFeeEntry   `json:"last_good,omitempty"`
 	LastAttempt *borrowFeeAttempt `json:"last_attempt,omitempty"`

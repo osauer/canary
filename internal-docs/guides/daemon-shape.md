@@ -13,7 +13,7 @@ The root is `internal/daemon` itself. A part is a package below it.
 |---|---|
 | **One job per package.** A part says its job in its package comment and stands in the [architecture page](../../docs/docs/internals/architecture.md)'s table. | `doc` |
 | **Dependencies point one way.** A part never imports the root. It imports another part, or a broker client, only where the list's `[edge]` section says so. That section is the design and changes by hand. | `edge` |
-| **A part exports only what someone uses.** A function, constant or variable no other package names, tests included, is not exported. | `surface` |
+| **A part exports only what someone uses.** A function, constant or variable no other package names, tests included, is not exported, and an exported signature names no hidden type. | `surface` |
 | **The root connects things.** Code that needs nothing of the running daemon lives in a part. A file of the root may keep up to 150 lines of small helpers beside their caller. | `misplaced` |
 | **Shared state has one owner.** What a type with a lock guards is touched by its methods, its constructors and its own file. Everyone else calls a method. | `state` |
 | **No package variable changes** after it is declared. | `global` |

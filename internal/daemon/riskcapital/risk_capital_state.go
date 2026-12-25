@@ -104,7 +104,7 @@ type StateFileV1 struct {
 	// OwnerSleeve is the owner sleeve's drawdown-stop series
 	// (mandate_sleeve_stop.go); nil until the owner writes
 	// [mandate.sleeves] owner_stop_pct.
-	OwnerSleeve *mandateOwnerSleeveStateV1 `json:"mandate_owner_sleeve,omitempty"`
+	OwnerSleeve *MandateOwnerSleeveStateV1 `json:"mandate_owner_sleeve,omitempty"`
 }
 
 // CapitalEventV1 is one declared deposit, withdrawal or reconciliation.
