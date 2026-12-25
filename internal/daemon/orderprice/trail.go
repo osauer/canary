@@ -291,3 +291,18 @@ func CloneSizing(in *rpc.TradeProposalTrailSizing) *rpc.TradeProposalTrailSizing
 	out.MissingReasons = append([]string(nil), in.MissingReasons...)
 	return &out
 }
+
+// TIFDetail spells out the lifetime consequence of the bucket
+// TIF on the proposal itself, where the operator reviews it.
+func TIFDetail(tif string, optionPremiumTrail bool) string {
+	if strings.EqualFold(tif, rpc.OrderTIFGTC) {
+		if optionPremiumTrail {
+			return "tif=GTC: stop persists until filled or cancelled; theta decay alone walks the premium into the stop eventually"
+		}
+		return "tif=GTC: stop persists across sessions until filled or cancelled"
+	}
+	if optionPremiumTrail {
+		return "tif=DAY: option trail expires at the session close and provides no overnight order; GTC is unsupported in option-exit V1"
+	}
+	return "tif=DAY: stop expires at the session close and does not cover overnight gaps; set tif = \"GTC\" in [buckets.trailing_stop] to persist"
+}

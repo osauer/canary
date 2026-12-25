@@ -30,7 +30,7 @@ import (
 // generateBookWithStrategies is generateBook with a seventh value: every
 // other register entry's row status, by id (core_rebalance.go).
 func (e *proposalEngine) generateBookWithStrategies(ctx context.Context, policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, acct *rpc.AccountResult, pos *rpc.PositionsResult, sources rpc.TradeProposalSourceFingerprints, marketEvents *rpc.MarketEventsResult, scope stateio.BrokerScope, now time.Time) ([]rpc.TradeProposal, []proposalrow.ThetaSuppression, []rpc.OptionHedge, *rpc.TradeProposalBudgetStatus, *rpc.TradeProposalMandateStatus, *rpc.TradeProposalCoreStatus, []rpc.TradeProposalCoreStatus) {
-	in := proposalBookInputs{policy: policy, status: status, acct: acct, pos: pos, sources: sources, marketEvents: marketEvents, scope: scope, now: now}
+	in := proposalrow.Inputs{Policy: policy, Status: status, Acct: acct, Pos: pos, Sources: sources, MarketEvents: marketEvents, Scope: scope, Now: now}
 	var strategyStatus []rpc.TradeProposalCoreStatus
 	var hedges []rpc.OptionHedge
 	var out []rpc.TradeProposal
@@ -86,36 +86,22 @@ func (e *proposalEngine) generateBookWithStrategies(ctx context.Context, policy 
 	return out, suppressions, hedges, budget, mandateStatus, coreStatus, strategyStatus
 }
 
-// proposalBookInputs is what one refresh generates its rows from: the
-// protection policy in force and one read of the account, its positions and
-// the market's events. No generator changes it.
-type proposalBookInputs struct {
-	policy       policyfiles.Protection
-	status       rpc.ProtectionPolicyStatus
-	acct         *rpc.AccountResult
-	pos          *rpc.PositionsResult
-	sources      rpc.TradeProposalSourceFingerprints
-	marketEvents *rpc.MarketEventsResult
-	scope        stateio.BrokerScope
-	now          time.Time
-}
-
 // thetaHygieneRows raises the theta rows, and records why a decaying option
 // raised none.
-func (e *proposalEngine) thetaHygieneRows(in proposalBookInputs) ([]rpc.TradeProposal, []proposalrow.ThetaSuppression) {
+func (e *proposalEngine) thetaHygieneRows(in proposalrow.Inputs) ([]rpc.TradeProposal, []proposalrow.ThetaSuppression) {
 	var out []rpc.TradeProposal
 	var suppressions []proposalrow.ThetaSuppression
-	baseCcy := holdings.BaseCurrency(in.pos)
-	for _, row := range in.pos.Options {
-		p, ok, supp := proposalrow.ThetaRow(in.policy, in.status, row, in.sources, in.now)
+	baseCcy := holdings.BaseCurrency(in.Pos)
+	for _, row := range in.Pos.Options {
+		p, ok, supp := proposalrow.ThetaRow(in.Policy, in.Status, row, in.Sources, in.Now)
 		if ok {
 			if rate, rateOK := bookdelta.BaseRate(row, baseCcy); rateOK && p.ThetaPerDay > 0 {
 				base := p.ThetaPerDay * rate
 				p.ThetaPerDayBase = &base
 			}
-			proposalrow.AddPositionContext(&p, row, in.acct)
-			proposalrow.ApplyMarketEvents(&p, in.marketEvents)
-			if !e.isIgnored(in.scope, p.Key) {
+			proposalrow.AddPositionContext(&p, row, in.Acct)
+			proposalrow.ApplyMarketEvents(&p, in.MarketEvents)
+			if !e.isIgnored(in.Scope, p.Key) {
 				out = append(out, p)
 			}
 		} else if supp != nil {
@@ -128,13 +114,13 @@ func (e *proposalEngine) thetaHygieneRows(in proposalBookInputs) ([]rpc.TradePro
 // riskTrimRows raises the issuer trims and, after them, rule 12's trim of
 // over-sized index protection, which shares the bucket
 // (proposal_hedge_trim.go).
-func (e *proposalEngine) riskTrimRows(ctx context.Context, in proposalBookInputs) []rpc.TradeProposal {
+func (e *proposalEngine) riskTrimRows(ctx context.Context, in proposalrow.Inputs) []rpc.TradeProposal {
 	var out []rpc.TradeProposal
-	trims := e.riskReductionProposals(ctx, in.policy, in.status, in.acct, in.pos, in.sources, in.now)
-	trims = append(trims, e.hedgeTrimProposals(ctx, in.policy, in.status, in.acct, in.pos, in.sources, in.now)...)
+	trims := e.riskReductionProposals(ctx, in.Policy, in.Status, in.Acct, in.Pos, in.Sources, in.Now)
+	trims = append(trims, e.hedgeTrimProposals(ctx, in.Policy, in.Status, in.Acct, in.Pos, in.Sources, in.Now)...)
 	for _, p := range trims {
-		proposalrow.ApplyMarketEvents(&p, in.marketEvents)
-		if !e.isIgnored(in.scope, p.Key) {
+		proposalrow.ApplyMarketEvents(&p, in.MarketEvents)
+		if !e.isIgnored(in.Scope, p.Key) {
 			out = append(out, p)
 		}
 	}
@@ -144,9 +130,9 @@ func (e *proposalEngine) riskTrimRows(ctx context.Context, in proposalBookInputs
 // stockStopRows raises the trailing stop of every held stock and ETF. A row
 // whose shares may cover a pending sold call, or that competes with an order
 // already protecting them, is raised blocked, never dropped.
-func (e *proposalEngine) stockStopRows(ctx context.Context, in proposalBookInputs) []rpc.TradeProposal {
+func (e *proposalEngine) stockStopRows(ctx context.Context, in proposalrow.Inputs) []rpc.TradeProposal {
 	var out []rpc.TradeProposal
-	pos := in.pos
+	pos := in.Pos
 	stockEnabled := true
 	if e != nil && e.server != nil {
 		stockEnabled = e.server.stockProtectionEnabled()
@@ -154,17 +140,17 @@ func (e *proposalEngine) stockStopRows(ctx context.Context, in proposalBookInput
 	var exitBook protectiveExitBook
 	coverPos, coverErr := pos, error(nil)
 	if e != nil && e.server != nil {
-		coverPos, coverErr = e.server.positionsWithPendingSoldCalls(ctx, pos, in.scope, &exitBook)
+		coverPos, coverErr = e.server.positionsWithPendingSoldCalls(ctx, pos, in.Scope, &exitBook)
 		if coverPos == nil {
 			coverPos = pos
 		}
 	}
 	for _, row := range pos.Stocks {
-		trailSizing := e.stockTrailSizing(ctx, in.policy.Buckets.TrailingStop.StockETF, row, in.now)
-		if p, ok := trailingStopStockProposal(in.policy, in.status, row, in.sources, in.now, stockEnabled, e.resolveRowMinTick(row), sharesCoveringShortOptions(coverPos, row), trailSizing); ok {
-			enrichProtectiveStopProposal(&p, row, in.acct)
-			proposalrow.AddPositionContext(&p, row, in.acct)
-			proposalrow.ApplyMarketEvents(&p, in.marketEvents)
+		trailSizing := e.stockTrailSizing(ctx, in.Policy.Buckets.TrailingStop.StockETF, row, in.Now)
+		if p, ok := trailingStopStockProposal(in.Policy, in.Status, row, in.Sources, in.Now, stockEnabled, e.resolveRowMinTick(row), sharesCoveringShortOptions(coverPos, row), trailSizing); ok {
+			enrichProtectiveStopProposal(&p, row, in.Acct)
+			proposalrow.AddPositionContext(&p, row, in.Acct)
+			proposalrow.ApplyMarketEvents(&p, in.MarketEvents)
 			if coverErr != nil {
 				proposalrow.BlockWith(&p, []rpc.TradingBlocker{{
 					Code:    previewUncoveredShortCode,
@@ -178,7 +164,7 @@ func (e *proposalEngine) stockStopRows(ctx context.Context, in proposalBookInput
 			if b, ok := e.protectiveExitRowBlocker(ctx, p, &exitBook); ok {
 				proposalrow.BlockWith(&p, []rpc.TradingBlocker{b})
 			}
-			if !e.isIgnored(in.scope, p.Key) {
+			if !e.isIgnored(in.Scope, p.Key) {
 				out = append(out, p)
 			}
 		}
@@ -202,11 +188,11 @@ type optionExitBook struct {
 // optionExitRows raises the exits of the held options, single contracts
 // first and then units, and returns the ones held as protection, which raise
 // no exit.
-func (e *proposalEngine) optionExitRows(ctx context.Context, in proposalBookInputs) ([]rpc.TradeProposal, []rpc.OptionHedge) {
+func (e *proposalEngine) optionExitRows(ctx context.Context, in proposalrow.Inputs) ([]rpc.TradeProposal, []rpc.OptionHedge) {
 	var out []rpc.TradeProposal
 	var hedges []rpc.OptionHedge
 	book := e.optionExitBookFor(ctx, in)
-	for _, row := range in.pos.Options {
+	for _, row := range in.Pos.Options {
 		if row.Quantity == 0 || book.unitCovered[row.ConID] {
 			continue
 		}
@@ -216,10 +202,10 @@ func (e *proposalEngine) optionExitRows(ctx context.Context, in proposalBookInpu
 			// Missing measurements remain source-health work; they do not
 			// turn a retained hedge into a routine owner declaration. The
 			// hedge is still a held fact: record it so it is visible.
-			hedges = append(hedges, optionHedgeRecord(row, in.pos, book.rulebook, leg.economicRole, book.evidence, in.now))
+			hedges = append(hedges, optionHedgeRecord(row, in.Pos, book.rulebook, leg.economicRole, book.evidence, in.Now))
 			continue
 		}
-		if p, ok := e.optionExitLegProposal(ctx, in, book, leg); ok && !e.isIgnored(in.scope, p.Key) {
+		if p, ok := e.optionExitLegProposal(ctx, in, book, leg); ok && !e.isIgnored(in.Scope, p.Key) {
 			proposalrow.SetOptionExitReadiness(&p, leg.evidence.Closed)
 			out = append(out, p)
 		}
@@ -231,18 +217,18 @@ func (e *proposalEngine) optionExitRows(ctx context.Context, in proposalBookInpu
 // optionExitBookFor reads the exit book once per refresh. The whole-book
 // measurement is made only when a unit or an unprotected single contract
 // needs it.
-func (e *proposalEngine) optionExitBookFor(ctx context.Context, in proposalBookInputs) optionExitBook {
-	cfg := in.policy.Buckets.TrailingStop.Options
+func (e *proposalEngine) optionExitBookFor(ctx context.Context, in proposalrow.Inputs) optionExitBook {
+	cfg := in.Policy.Buckets.TrailingStop.Options
 	book := optionExitBook{intents: directionalOptionIntents(cfg)}
-	book.legs, book.ambiguous = optionExitStrategyScope(in.pos, book.intents, in.now)
+	book.legs, book.ambiguous = optionExitStrategyScope(in.Pos, book.intents, in.Now)
 	book.rulebook = e.rulebookPolicy()
 	// Every current strategy and every ambiguous underlying is one unit,
 	// evaluated as one position; its legs never raise per-leg questions.
-	book.units = optionExitUnitsFromBook(in.pos, book.legs, book.ambiguous)
+	book.units = optionExitUnitsFromBook(in.Pos, book.legs, book.ambiguous)
 	book.unitCovered = optionExitUnitCovered(book.units)
 	needEvidence := len(book.units) > 0
-	for _, row := range in.pos.Options {
-		purpose := optionExitPurpose(cfg, row, in.pos, book.legs, book.ambiguous, book.rulebook, in.now)
+	for _, row := range in.Pos.Options {
+		purpose := optionExitPurpose(cfg, row, in.Pos, book.legs, book.ambiguous, book.rulebook, in.Now)
 		if purpose != "unconfirmed" && row.Quantity > 0 && !book.unitCovered[row.ConID] {
 			needEvidence = true
 			break
@@ -251,7 +237,7 @@ func (e *proposalEngine) optionExitBookFor(ctx context.Context, in proposalBookI
 	if needEvidence {
 		// One complete book per refresh; independent exits and units
 		// participate together in the same exposure calculation.
-		book.evidence = e.optionExitEvidence(ctx, in.pos, in.now)
+		book.evidence = e.optionExitEvidence(ctx, in.Pos, in.Now)
 	}
 	return book
 }
@@ -275,9 +261,9 @@ type optionExitLeg struct {
 // current measurement of the whole book outranks it: a put the book does not
 // need as a hedge is a directional position and is managed as one. No owner
 // declaration is involved.
-func (e *proposalEngine) optionExitLegFor(in proposalBookInputs, book optionExitBook, row rpc.PositionView) optionExitLeg {
+func (e *proposalEngine) optionExitLegFor(in proposalrow.Inputs, book optionExitBook, row rpc.PositionView) optionExitLeg {
 	leg := optionExitLeg{row: row}
-	leg.purpose = optionExitPurpose(in.policy.Buckets.TrailingStop.Options, row, in.pos, book.legs, book.ambiguous, book.rulebook, in.now)
+	leg.purpose = optionExitPurpose(in.Policy.Buckets.TrailingStop.Options, row, in.Pos, book.legs, book.ambiguous, book.rulebook, in.Now)
 	leg.standalone = !book.legs[row.ConID] && !book.ambiguous[strings.ToUpper(strings.TrimSpace(row.Symbol))]
 	leg.evidence = optionExitEvidenceAt(book.evidence, e.clock())
 	leg.roleAllowed, leg.economicRole = optionExitEconomicRole(row, book.rulebook, leg.evidence)
@@ -294,8 +280,8 @@ func (e *proposalEngine) optionExitLegFor(in proposalBookInputs, book optionExit
 // optionExitLegProposal evaluates one option against the exit rules and
 // writes its row: an exit, or the review work its missing evidence leaves.
 // No row when no rule applies.
-func (e *proposalEngine) optionExitLegProposal(ctx context.Context, in proposalBookInputs, book optionExitBook, leg optionExitLeg) (rpc.TradeProposal, bool) {
-	cfg, row := in.policy.Buckets.TrailingStop.Options, leg.row
+func (e *proposalEngine) optionExitLegProposal(ctx context.Context, in proposalrow.Inputs, book optionExitBook, leg optionExitLeg) (rpc.TradeProposal, bool) {
+	cfg, row := in.Policy.Buckets.TrailingStop.Options, leg.row
 	exactRow := optionExitWithoutQuote(row)
 	intentCurrent := leg.purpose == "directional"
 	// Missing intent still creates review work, without spending a broker
@@ -310,7 +296,7 @@ func (e *proposalEngine) optionExitLegProposal(ctx context.Context, in proposalB
 	// The expiry window reads moneyness from this refresh's exact book
 	// evidence only, and the profit trail resumes from the high water its
 	// last published row carried.
-	decision := evaluateOptionExitRow(cfg, exactRow, in.now, optionExitRowContext{
+	decision := evaluateOptionExitRow(cfg, exactRow, in.Now, optionExitRowContext{
 		directionalIntent: intentCurrent, standalone: leg.standalone, roleAllowed: leg.roleAllowed, quoteSkipped: !quoteRequested,
 		lossExitPct: book.rulebook.ExitActLossPct, expiryCloseDTE: book.rulebook.RunwayActDTE,
 		underlying: optionExitUnderlying(leg.evidence, row.ConID), highWater: e.legHighWater(optionExitTrailKey(row)),
@@ -322,18 +308,18 @@ func (e *proposalEngine) optionExitLegProposal(ctx context.Context, in proposalB
 	if decision.Action == risk.OptionExitActionProfitTrail {
 		minTick = e.resolveRowMinTick(exactRow)
 	}
-	p, ok := optionExitProposal(in.policy, in.status, exactRow, in.sources, in.now, decision, leg.economicRole, minTick, book.rulebook)
+	p, ok := optionExitProposal(in.Policy, in.Status, exactRow, in.Sources, in.Now, decision, leg.economicRole, minTick, book.rulebook)
 	if !ok {
 		return rpc.TradeProposal{}, false
 	}
-	leg.explain(&p, cfg, book.intents[row.ConID], quoteFailure, in.now)
+	leg.explain(&p, cfg, book.intents[row.ConID], quoteFailure, in.Now)
 	if p.Trail != nil {
 		p.ExecutionSemantics = buildProposalExecutionSemantics(p, "bid", decision.ReferencePrice, exactRow.PriceAt)
 	}
-	proposalrow.AddPositionContext(&p, exactRow, in.acct)
-	proposalrow.ApplyMarketEvents(&p, in.marketEvents)
+	proposalrow.AddPositionContext(&p, exactRow, in.Acct)
+	proposalrow.ApplyMarketEvents(&p, in.MarketEvents)
 	if decision.Action != "" {
-		for _, b := range e.duplicateProtectiveBlockers(ctx, p, in.pos) {
+		for _, b := range e.duplicateProtectiveBlockers(ctx, p, in.Pos) {
 			proposalrow.Block(&p, b.Code, b.Message)
 		}
 	}
@@ -627,7 +613,7 @@ func trailingStopStockProposal(policy policyfiles.Protection, status rpc.Protect
 	if detail := orderprice.SizingDetail(p.TrailSizing); detail != "" {
 		p.Details = append(p.Details, detail)
 	}
-	p.Details = append(p.Details, trailingStopTIFDetail(p.TIF, false))
+	p.Details = append(p.Details, orderprice.TIFDetail(p.TIF, false))
 	enrichProtectiveStopProposal(&p, row, nil)
 	if !stockProtectionEnabled {
 		proposalrow.Block(&p, "stock_protection_disabled", "stock/ETF protection is disabled in platform settings")
@@ -797,7 +783,7 @@ func optionExitProposal(policy policyfiles.Protection, status rpc.ProtectionPoli
 	p.Details = append(p.Details,
 		orderprice.PremiumTrailDetail(chosenPct, p.Trail, p.Contract.Currency),
 		fmt.Sprintf("profit_arm=+%.1f%% locked_gain>=+%.1f%% initial=+%.1f%%", cfg.ProfitArmGainPct, cfg.LockedGainPct, initialLockPct),
-		trailingStopTIFDetail(p.TIF, true))
+		orderprice.TIFDetail(p.TIF, true))
 	if referenceSource == "high_water" {
 		p.Details = append(p.Details, fmt.Sprintf("high_water=%.2f carried from the last published row (fresh bid %.2f); it resets when the cost basis or quantity changes, when a refresh cannot measure this option, and on a daemon restart", trailRef, decision.ReferencePrice))
 	}

@@ -13,6 +13,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/marketevents"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -247,4 +248,18 @@ func AddGroupContext(prop *rpc.TradeProposal, group rpc.PositionGroup, acct *rpc
 			prop.PositionDayChangePct = &pct
 		}
 	}
+}
+
+// Inputs is what one refresh generates its rows from: the
+// protection policy in force and one read of the account, its positions and
+// the market's events. No generator changes it.
+type Inputs struct {
+	Policy       policyfiles.Protection
+	Status       rpc.ProtectionPolicyStatus
+	Acct         *rpc.AccountResult
+	Pos          *rpc.PositionsResult
+	Sources      rpc.TradeProposalSourceFingerprints
+	MarketEvents *rpc.MarketEventsResult
+	Scope        stateio.BrokerScope
+	Now          time.Time
 }

@@ -236,15 +236,15 @@ func optionExitUnitRoute(unit optionExitUnit) string {
 // manages itself from the unit's high-water close value, since a broker trail
 // cannot follow a combo. A unit held as a hedge raises nothing, and neither
 // does one no rule applies to yet.
-func (e *proposalEngine) unitExitProposals(ctx context.Context, in proposalBookInputs, book optionExitBook) []rpc.TradeProposal {
+func (e *proposalEngine) unitExitProposals(ctx context.Context, in proposalrow.Inputs, book optionExitBook) []rpc.TradeProposal {
 	var out []rpc.TradeProposal
 	for _, unit := range book.units {
-		if hedge, _ := e.optionExitUnitHedge(unit, in.pos, book.rulebook, book.evidence); hedge {
+		if hedge, _ := e.optionExitUnitHedge(unit, in.Pos, book.rulebook, book.evidence); hedge {
 			continue
 		}
-		x := &optionUnitExit{unit: unit, cfg: in.policy.Buckets.TrailingStop.Options, lossExitPct: book.rulebook.ExitActLossPct}
+		x := &optionUnitExit{unit: unit, cfg: in.Policy.Buckets.TrailingStop.Options, lossExitPct: book.rulebook.ExitActLossPct}
 		x.costBasis()
-		e.optionUnitQuotes(ctx, x, in.now, book.evidence.Closed)
+		e.optionUnitQuotes(ctx, x, in.Now, book.evidence.Closed)
 		x.quoteBlockers()
 		x.contract = rpc.ContractParams{Symbol: unit.underlying, SecType: "BAG", Exchange: "SMART", Currency: nonEmptyString(x.currency, "USD"), LocalSymbol: unit.id}
 		key := proposalrow.Key(rpc.TradeProposalBucketStrategyExit, x.contract, rpc.OrderActionSell)
@@ -256,8 +256,8 @@ func (e *proposalEngine) unitExitProposals(ctx context.Context, in proposalBookI
 			continue
 		}
 		proposalrow.SetOptionExitReadiness(&p, book.evidence.Closed)
-		proposalrow.ApplyMarketEvents(&p, in.marketEvents)
-		if !e.isIgnored(in.scope, p.Key) {
+		proposalrow.ApplyMarketEvents(&p, in.MarketEvents)
+		if !e.isIgnored(in.Scope, p.Key) {
 			out = append(out, p)
 		}
 	}
@@ -462,9 +462,9 @@ func (x *optionUnitExit) reason() string {
 // proposal writes the unit's row: an exit, or the review work a blocked or
 // armed unit leaves. No row when every measurement is complete and no
 // threshold is reached.
-func (x *optionUnitExit) proposal(in proposalBookInputs, key string) (rpc.TradeProposal, bool) {
+func (x *optionUnitExit) proposal(in proposalrow.Inputs, key string) (rpc.TradeProposal, bool) {
 	unit := x.unit
-	p := rpc.TradeProposal{Key: key, State: rpc.TradeProposalStateGenerated, Bucket: rpc.TradeProposalBucketStrategyExit, Symbol: unit.underlying, SecType: "BAG", Action: rpc.OrderActionSell, Quantity: unit.units, MaxQuantity: unit.units, PositionQuantity: float64(unit.units), PositionEffect: rpc.OrderPositionEffectClose, OrderType: rpc.OrderTypeLMT, TIF: rpc.OrderTIFDay, Contract: x.contract, Reason: x.reason(), PolicyID: in.policy.PolicyID, PolicyVersion: in.policy.PolicyVersion, PolicyFingerprint: in.status.Fingerprint, SourceFingerprints: in.sources, CreatedAt: in.now,
+	p := rpc.TradeProposal{Key: key, State: rpc.TradeProposalStateGenerated, Bucket: rpc.TradeProposalBucketStrategyExit, Symbol: unit.underlying, SecType: "BAG", Action: rpc.OrderActionSell, Quantity: unit.units, MaxQuantity: unit.units, PositionQuantity: float64(unit.units), PositionEffect: rpc.OrderPositionEffectClose, OrderType: rpc.OrderTypeLMT, TIF: rpc.OrderTIFDay, Contract: x.contract, Reason: x.reason(), PolicyID: in.Policy.PolicyID, PolicyVersion: in.Policy.PolicyVersion, PolicyFingerprint: in.Status.Fingerprint, SourceFingerprints: in.Sources, CreatedAt: in.Now,
 		Score:                     math.Abs(x.positionValue),
 		PositionMarketValue:       x.positionValue,
 		PositionDayChangeCurrency: x.contract.Currency}
