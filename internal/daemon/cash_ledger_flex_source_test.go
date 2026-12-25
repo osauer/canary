@@ -14,6 +14,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
 	"github.com/osauer/canary/v5/internal/daemon/flexstore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/flexstmt"
@@ -59,7 +60,7 @@ func TestFlexCashBaselineAcceptedQueryScopedEvidence(t *testing.T) {
 	if err != nil || baseline.Currencies["EUR"].EndingSettledCash == nil || *baseline.Currencies["EUR"].EndingSettledCash != 11000 || baseline.Currencies["USD"].EndingSettledCash == nil || *baseline.Currencies["USD"].EndingSettledCash != 0 {
 		t.Fatalf("baseline %+v error %v", baseline, err)
 	}
-	expected := time.Date(2026, 9, 30, 0, 0, 0, 0, flexReportingLocation())
+	expected := time.Date(2026, 9, 30, 0, 0, 0, 0, flexfetch.ReportingLocation())
 	if !baseline.ActivityFrom.Equal(expected) || !baseline.AcceptedAt.Equal(now) || baseline.QueryFingerprint != s.configuredFlexQueryFingerprint() || baseline.ReportFingerprint == "" || !sameBrokerScope(baseline.Scope, scope) {
 		t.Fatalf("unbound source identity: %+v", baseline)
 	}

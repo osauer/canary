@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
 	"github.com/osauer/canary/v5/internal/daemon/flexstore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/financing"
@@ -61,7 +62,7 @@ func (s *Server) attachLendingAnnotations(ctx context.Context, positions *rpc.Po
 	if err != nil {
 		return
 	}
-	annotations := financing.LoanAnnotations(statements, latestCompletedFlexDate(s.edgeNow()))
+	annotations := financing.LoanAnnotations(statements, flexfetch.LatestCompletedDate(s.edgeNow()))
 	for i := range positions.Stocks {
 		row := &positions.Stocks[i]
 		annotation, ok := annotations[int64(row.ConID)]
@@ -85,7 +86,7 @@ func (s *Server) attachLendingAnnotations(ctx context.Context, positions *rpc.Po
 }
 
 func (s *Server) financingPeriod(ctx context.Context, scope stateio.BrokerScope, window string) (time.Time, time.Time, string) {
-	to := latestCompletedFlexDate(s.edgeNow())
+	to := flexfetch.LatestCompletedDate(s.edgeNow())
 	days := 365
 	if window == "90d" {
 		days = 90

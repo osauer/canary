@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/broker"
+	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -99,13 +100,13 @@ type serverTestSeams struct {
 	replayHistoryFetchForTest func(context.Context, rpc.MarketHistoryParams) (*rpc.MarketHistoryResult, error)
 	// Test-only seams for the broker fetch and retained-statement projection.
 	// Production leaves both nil and uses the concrete implementations.
-	flexFetchOnceFn          func(context.Context, time.Time) (flexFetchOutcome, error)
+	flexFetchOnceFn          func(context.Context, time.Time) (flexfetch.Outcome, error)
 	flexProjectionFn         func(context.Context) error
 	flexRawDateRangeLockedFn func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error)
-	flexRetainRawFn          func([]byte) (flexFetchOutcome, error)
+	flexRetainRawFn          func([]byte) (flexfetch.Outcome, error)
 	edgeFetchBarsFn          func(context.Context, ibkrlib.Contract, int) ([]ibkrlib.HistoricalBar, error)
 	edgeFetchMarketBarsFn    func(context.Context, string, int) ([]ibkrlib.HistoricalBar, error)
-	edgeFlexFetchRangeFn     func(context.Context, time.Time, time.Time) (flexFetchOutcome, error)
+	edgeFlexFetchRangeFn     func(context.Context, time.Time, time.Time) (flexfetch.Outcome, error)
 	edgeScheduleRebuildFn    func(time.Duration)
 	// previewSessionAt replaces the official calendar behind the preview
 	// session gate and proposal readiness; nil reads marketcal.

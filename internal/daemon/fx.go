@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
 	"github.com/osauer/canary/v5/internal/daemon/flexstore"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -90,7 +91,7 @@ func buildFX(rows []flexstmt.Statement, now time.Time) rpc.FXResult {
 		dates = append(dates, d)
 	}
 	sort.Strings(dates)
-	latest := latestCompletedFlexDate(now).Format(performanceDayFormat)
+	latest := flexfetch.LatestCompletedDate(now).Format(performanceDayFormat)
 	expectedSnapshots := map[string]bool{}
 	for index, d := range dates {
 		if d < start || d > latest {
@@ -459,7 +460,7 @@ func (b *fxBackfill) start(ctx context.Context, d fxBackfillDeps) {
 			}
 			if err == nil {
 				now := d.Now()
-				latest := latestCompletedFlexDate(now)
+				latest := flexfetch.LatestCompletedDate(now)
 				from := time.Date(now.Year(), 1, 1, 0, 0, 0, 0, time.UTC)
 				seedFrom, seedTo, seeded := fxNextSeed(rows, from, latest.Format(performanceDayFormat))
 				if !seeded {
@@ -489,8 +490,8 @@ func (b *fxBackfill) start(ctx context.Context, d fxBackfillDeps) {
 					delete(attempted, attemptedDay)
 				}
 				b.reason = "backfill_fetch_or_acceptance_failed"
-				if failure, ok := errors.AsType[*flexFetchFailure](err); ok {
-					b.reason = "backfill_" + failure.reason
+				if failure, ok := errors.AsType[*flexfetch.Failure](err); ok {
+					b.reason = "backfill_" + failure.Reason
 				}
 				// err is a read code, a redacted Flex failure, a redacted
 				// projection failure or a context error: no broker values.
@@ -596,7 +597,7 @@ func fxBackfillDates(rows []flexstmt.Statement, result rpc.FXResult, attempted m
 
 // fxBackoff spaces the FX backfill's retries while one failure lasts: a
 // minute after the first, doubling to the Flex check's own retry interval
-// (flexRetryAfterFail). The worker warns when the failure starts or its
+// (flexfetch.RetryAfterFail). The worker warns when the failure starts or its
 // reason changes and once when it recovers, never on every attempt
 // (an outage of the Flex service once wrote 870 identical warnings a minute
 // apart). A wake (the owner's backfill) retries at once and starts
@@ -616,7 +617,7 @@ func (b *fxBackoff) fail(reason string) (time.Duration, bool) {
 	b.reason = reason
 	b.failures++
 	delay := time.Minute << min(b.failures-1, 10)
-	return min(delay, flexRetryAfterFail), changed
+	return min(delay, flexfetch.RetryAfterFail), changed
 }
 
 // succeed ends a failure, returning how many attempts it lasted and its
@@ -633,14 +634,14 @@ func (b *fxBackoff) succeed() (int, string) {
 // brings: every further request counts as a failed attempt at IBKR, which
 // then locks the account's Flex service, for a new token too.
 func fxFailureWait(err error, delay time.Duration) (parked bool, wait time.Duration) {
-	failure, ok := errors.AsType[*flexFetchFailure](err)
+	failure, ok := errors.AsType[*flexfetch.Failure](err)
 	switch {
 	case !ok:
 		return false, delay
-	case !failure.retryable:
+	case !failure.Retryable:
 		return true, 0
-	case failure.brokerCode == flexCodeTooManyFailures:
-		return false, max(delay, flexLockoutWait)
+	case failure.BrokerCode == flexfetch.CodeTooManyFailures:
+		return false, max(delay, flexfetch.LockoutWait)
 	}
 	return false, delay
 }
@@ -652,7 +653,7 @@ func fxProjectionFailure(err error) error {
 	if err == nil {
 		return nil
 	}
-	failure := &flexFetchFailure{reason: rpc.ReconReportReasonProjectionFailed, retryable: true, detail: "statement projection refresh failed"}
+	failure := &flexfetch.Failure{Reason: rpc.ReconReportReasonProjectionFailed, Retryable: true, Detail: "statement projection refresh failed"}
 	if errors.Is(err, corestore.ErrBlocked) {
 		return fmt.Errorf("%w: %w", failure, corestore.ErrBlocked)
 	}
@@ -661,23 +662,23 @@ func fxProjectionFailure(err error) error {
 
 // fetchFXStatement retains only a broker-authenticated response matching
 // the requested historical range. It serializes on the same lane as ordinary Flex fetches.
-func (s *Server) fetchFXStatement(ctx context.Context, from, to time.Time) (flexFetchOutcome, error) {
+func (s *Server) fetchFXStatement(ctx context.Context, from, to time.Time) (flexfetch.Outcome, error) {
 	if from.IsZero() || to.IsZero() || from.After(to) || int(to.Sub(from)/(24*time.Hour))+1 > 365 {
-		return flexFetchOutcome{}, &flexFetchFailure{reason: rpc.ReconReportReasonQueryInvalid, detail: "historical FX request range invalid"}
+		return flexfetch.Outcome{}, &flexfetch.Failure{Reason: rpc.ReconReportReasonQueryInvalid, Detail: "historical FX request range invalid"}
 	}
 	query := s.cfg.Flex.QueryID
-	var outcome flexFetchOutcome
-	err := s.flex.lane.report(ctx, flexQuery{From: from, To: to, PollAttempts: flexPollAttempts, QueryID: query, TokenPath: s.cfg.Flex.TokenPath, Broker: s.testSeams.flexRawDateRangeLockedFn}, func(raw []byte) error {
+	var outcome flexfetch.Outcome
+	err := s.flex.lane.Report(ctx, flexfetch.Query{From: from, To: to, PollAttempts: flexfetch.PollAttempts, QueryID: query, TokenPath: s.cfg.Flex.TokenPath, Broker: s.testSeams.flexRawDateRangeLockedFn}, func(raw []byte) error {
 		rows, err := flexstmt.Parse(raw)
 		if err != nil {
-			return &flexFetchFailure{reason: rpc.ReconReportReasonReportInvalid, detail: "daily FX report could not be parsed"}
+			return &flexfetch.Failure{Reason: rpc.ReconReportReasonReportInvalid, Detail: "daily FX report could not be parsed"}
 		}
 		for _, row := range rows {
 			if !row.FromDate.Equal(from) || !row.ToDate.Equal(to) {
-				return &flexFetchFailure{reason: rpc.ReconReportReasonReportInvalid, detail: "historical FX report does not match requested range"}
+				return &flexfetch.Failure{Reason: rpc.ReconReportReasonReportInvalid, Detail: "historical FX report does not match requested range"}
 			}
 		}
-		outcome, err = retainFlexStatementAgainst(ctx, raw, flexstore.Selection{ActiveQueryFingerprint: flexstore.QueryFingerprint(query)}, true, s.loadCachedRetainedFlexStatements)
+		outcome, err = flexfetch.Retain(ctx, raw, flexstore.Selection{ActiveQueryFingerprint: flexstore.QueryFingerprint(query)}, true, s.loadCachedRetainedFlexStatements)
 		return err
 	})
 	return outcome, err

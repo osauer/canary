@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package flexfetch
 
 import (
 	"time"
@@ -23,38 +23,38 @@ import (
 // a broker call and names the next window instead.
 
 const (
-	flexScheduleZone  = "Europe/Berlin"
-	flexReportingZone = "America/New_York"
+	scheduleZone  = "Europe/Berlin"
+	reportingZone = "America/New_York"
 	// IBKR says securities statements are available around midnight New
 	// York. 06:30 Berlin is 00:30 there, or 01:30 during the weeks when
 	// only one side observes daylight saving, so the date has always closed.
-	flexMorningHour   = 6
-	flexMorningMinute = 30
-	// flexSessionLookbackDays bounds the walk back to the latest session
+	morningHour   = 6
+	morningMinute = 30
+	// sessionLookbackDays bounds the walk back to the latest session
 	// day. The longest closure the embedded calendar models is a holiday
 	// beside a weekend, so ten days is generous.
-	flexSessionLookbackDays = 10
+	sessionLookbackDays = 10
 )
 
-// flexDailyWindow names the daily broker check at now: the latest completed
+// DailyWindow names the daily broker check at now: the latest completed
 // statement date and the local morning window in which its first attempt
 // may run. The check is evaluated every calendar day; the target only moves
 // on session days, so an unchanged target means nothing new is due.
-func flexDailyWindow(now time.Time) (targetDate, firstAttempt time.Time) {
-	return latestCompletedFlexDate(now), flexMorningWindow(now.In(flexScheduleLocation()))
+func DailyWindow(now time.Time) (targetDate, firstAttempt time.Time) {
+	return LatestCompletedDate(now), morningWindow(now.In(scheduleLocation()))
 }
 
-// latestCompletedFlexDate returns the most recent New York calendar date
+// LatestCompletedDate returns the most recent New York calendar date
 // that has closed and carried a US equity session, as a UTC midnight date.
 // IBKR documents its reporting window in Eastern time, so a Canary host must
 // not derive this date from its own local calendar. A date the embedded
 // calendar does not cover falls back to the plain completed date rather than
 // blocking the check.
-func latestCompletedFlexDate(now time.Time) time.Time {
-	completed := completedFlexReportingDate(now)
-	for offset := range flexSessionLookbackDays {
+func LatestCompletedDate(now time.Time) time.Time {
+	completed := completedReportingDate(now)
+	for offset := range sessionLookbackDays {
 		day := completed.AddDate(0, 0, -offset)
-		sessionDay, vouched := flexStatementDay(day)
+		sessionDay, vouched := statementDay(day)
 		if !vouched {
 			return completed
 		}
@@ -65,40 +65,40 @@ func latestCompletedFlexDate(now time.Time) time.Time {
 	return completed
 }
 
-// nextFlexDailyWindow returns when the check after target first runs: the
+// nextDailyWindow returns when the check after target first runs: the
 // morning window on the day after the next session day. It is zero when the
 // embedded calendar cannot vouch for the days that follow target.
-func nextFlexDailyWindow(target time.Time) time.Time {
-	target = dateOnlyUTC(target)
+func nextDailyWindow(target time.Time) time.Time {
+	target = DateUTC(target)
 	if target.IsZero() {
 		return time.Time{}
 	}
-	for offset := range flexSessionLookbackDays {
+	for offset := range sessionLookbackDays {
 		day := target.AddDate(0, 0, offset+1)
-		sessionDay, vouched := flexStatementDay(day)
+		sessionDay, vouched := statementDay(day)
 		if !vouched {
 			return time.Time{}
 		}
 		if sessionDay {
-			return flexMorningWindow(day.AddDate(0, 0, 1))
+			return morningWindow(day.AddDate(0, 0, 1))
 		}
 	}
 	return time.Time{}
 }
 
-// completedFlexReportingDate is the New York calendar date before now, as a
+// completedReportingDate is the New York calendar date before now, as a
 // UTC midnight date, whether or not it carried a session.
-func completedFlexReportingDate(now time.Time) time.Time {
-	completed := now.In(flexReportingLocation()).AddDate(0, 0, -1)
+func completedReportingDate(now time.Time) time.Time {
+	completed := now.In(ReportingLocation()).AddDate(0, 0, -1)
 	return time.Date(completed.Year(), completed.Month(), completed.Day(), 0, 0, 0, 0, time.UTC)
 }
 
-// flexStatementDay reports whether IBKR publishes a securities statement for
+// statementDay reports whether IBKR publishes a securities statement for
 // the New York calendar date, which is exactly on US equity session days
 // including early closes. vouched is false when the date lies outside the
 // embedded official calendar's coverage.
-func flexStatementDay(date time.Time) (sessionDay, vouched bool) {
-	noon := time.Date(date.Year(), date.Month(), date.Day(), 12, 0, 0, 0, flexReportingLocation())
+func statementDay(date time.Time) (sessionDay, vouched bool) {
+	noon := time.Date(date.Year(), date.Month(), date.Day(), 12, 0, 0, 0, ReportingLocation())
 	session, err := marketcal.New().SessionAt(marketcal.MarketUSEquity, noon)
 	if err != nil {
 		return false, false
@@ -113,34 +113,44 @@ func flexStatementDay(date time.Time) (sessionDay, vouched bool) {
 	}
 }
 
-// flexMorningWindow is the Berlin morning window on day's calendar date, as
+// morningWindow is the Berlin morning window on day's calendar date, as
 // UTC. Only day's year, month, and day fields are read.
-func flexMorningWindow(day time.Time) time.Time {
-	return time.Date(day.Year(), day.Month(), day.Day(), flexMorningHour, flexMorningMinute, 0, 0, flexScheduleLocation()).UTC()
+func morningWindow(day time.Time) time.Time {
+	return time.Date(day.Year(), day.Month(), day.Day(), morningHour, morningMinute, 0, 0, scheduleLocation()).UTC()
 }
 
-func flexScheduleLocation() *time.Location {
-	if location, err := time.LoadLocation(flexScheduleZone); err == nil {
+func scheduleLocation() *time.Location {
+	if location, err := time.LoadLocation(scheduleZone); err == nil {
 		return location
 	}
 	return time.FixedZone("CET", 60*60)
 }
 
-// flexSaturdayMaintenance reports an instant on a Saturday, New York date,
+// SaturdayMaintenance reports an instant on a Saturday, New York date,
 // when IBKR's Flex service answers code 1025 for its weekend maintenance. It
 // did so from 00:10 to about 02:10 New York time on 17 Oct, 7 Nov and 14 Nov
 // 2026, and past 03:30 on 21 Nov, so the whole Saturday counts. It is IBKR's
 // schedule, not owner policy.
-func flexSaturdayMaintenance(at time.Time) bool {
+func SaturdayMaintenance(at time.Time) bool {
 	if at.IsZero() {
 		return false
 	}
-	return at.In(flexReportingLocation()).Weekday() == time.Saturday
+	return at.In(ReportingLocation()).Weekday() == time.Saturday
 }
 
-func flexReportingLocation() *time.Location {
-	if location, err := time.LoadLocation(flexReportingZone); err == nil {
+// ReportingLocation is the clock IBKR dates its reports on.
+func ReportingLocation() *time.Location {
+	if location, err := time.LoadLocation(reportingZone); err == nil {
 		return location
 	}
 	return time.FixedZone("EST", -5*60*60)
+}
+
+// DateUTC is value's UTC calendar date at midnight, zero for a zero value.
+func DateUTC(value time.Time) time.Time {
+	if value.IsZero() {
+		return time.Time{}
+	}
+	value = value.UTC()
+	return time.Date(value.Year(), value.Month(), value.Day(), 0, 0, 0, 0, time.UTC)
 }

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -25,8 +26,8 @@ func TestStatementProjectionHasALocalBudgetAndAFailureIsSeen(t *testing.T) {
 	s, _ := newFlexScheduleTestServer(t, &now)
 	var logs bytes.Buffer
 	s.logger = NewLogger(&logs, "warn")
-	s.testSeams.flexFetchOnceFn = func(context.Context, time.Time) (flexFetchOutcome, error) {
-		return flexFetchOutcome{Path: "flex-test.xml", CoverageTo: utcDate(2026, 11, 23)}, nil
+	s.testSeams.flexFetchOnceFn = func(context.Context, time.Time) (flexfetch.Outcome, error) {
+		return flexfetch.Outcome{Path: "flex-test.xml", CoverageTo: utcDate(2026, 11, 23)}, nil
 	}
 	var budget time.Duration
 	projection := func(ctx context.Context) error {
@@ -47,8 +48,8 @@ func TestStatementProjectionHasALocalBudgetAndAFailureIsSeen(t *testing.T) {
 	if state.LastReason != rpc.ReconReportReasonProjectionFailed || !state.LastRetryable {
 		t.Fatalf("state = %+v, want a retryable projection failure", state)
 	}
-	if next := state.NextAttempt.Sub(now); next != flexCheckInterval {
-		t.Fatalf("a local projection failure retries in %s, want the check loop's %s", next, flexCheckInterval)
+	if next := state.NextAttempt.Sub(now); next != flexfetch.CheckInterval {
+		t.Fatalf("a local projection failure retries in %s, want the check loop's %s", next, flexfetch.CheckInterval)
 	}
 	line := logs.String()
 	if !strings.Contains(line, "level=WARN") || !strings.Contains(line, "Flex report check failed: projection_failed") || !strings.Contains(line, "ran out of time") {
@@ -56,7 +57,7 @@ func TestStatementProjectionHasALocalBudgetAndAFailureIsSeen(t *testing.T) {
 	}
 
 	// The local retry is due on the check loop's cadence, not the download's.
-	now = now.Add(flexCheckInterval)
+	now = now.Add(flexfetch.CheckInterval)
 	if got := s.flexFetchStatusAt(now); got.State != rpc.ReconReportStateDue {
 		t.Fatalf("status after the local retry interval = %+v, want due", got)
 	}
@@ -76,7 +77,7 @@ func TestFXBackfillBacksOffAndWarnsOnChange(t *testing.T) {
 			warned++
 		}
 	}
-	want := []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 16 * time.Minute, flexRetryAfterFail, flexRetryAfterFail, flexRetryAfterFail}
+	want := []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 16 * time.Minute, flexfetch.RetryAfterFail, flexfetch.RetryAfterFail, flexfetch.RetryAfterFail}
 	for i := range want {
 		if delays[i] != want[i] {
 			t.Fatalf("retry delays %v, want %v", delays, want)

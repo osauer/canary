@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
 	"github.com/osauer/canary/v5/internal/daemon/flexstore"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -89,7 +90,7 @@ func (s *Server) buildReconReportWithSnapshotContext(ctx context.Context) (*rpc.
 		res.Message = "reconciliation needs one selected broker account"
 		res.Fetch.State = rpc.ReconReportStateUnavailable
 		res.Fetch.Reason = rpc.ReconReportReasonAuthorityUnavailable
-		res.Fetch.LastError = flexReasonMessage(res.Fetch.Reason)
+		res.Fetch.LastError = flexfetch.ReasonMessage(res.Fetch.Reason)
 		res.InputHealth = append(health, rpc.SourceHealth{Source: "account_scope", Status: "unavailable", Notes: []string{rpc.ReconReportReasonAuthorityUnavailable}})
 		return res, nil, nil
 	}
@@ -108,7 +109,7 @@ func (s *Server) buildReconReportWithSnapshotContext(ctx context.Context) (*rpc.
 		res.Message = "retained statements are temporarily unavailable"
 		res.Fetch.State = rpc.ReconReportStateUnavailable
 		res.Fetch.Reason = rpc.ReconReportReasonStorageFailed
-		res.Fetch.LastError = flexReasonMessage(res.Fetch.Reason)
+		res.Fetch.LastError = flexfetch.ReasonMessage(res.Fetch.Reason)
 		res.InputHealth = append(health, rpc.SourceHealth{Source: "statements", Status: "unavailable", Notes: []string{rpc.ReconReportReasonStorageFailed}})
 		return res, nil, nil
 	case len(statements) == 0:
@@ -124,7 +125,7 @@ func (s *Server) buildReconReportWithSnapshotContext(ctx context.Context) (*rpc.
 		res.Message = "no retained Flex statements belong to the selected account"
 		res.Fetch.State = rpc.ReconReportStateUnavailable
 		res.Fetch.Reason = rpc.ReconReportReasonReportInvalid
-		res.Fetch.LastError = flexReasonMessage(res.Fetch.Reason)
+		res.Fetch.LastError = flexfetch.ReasonMessage(res.Fetch.Reason)
 		res.InputHealth = append(health, rpc.SourceHealth{Source: "statements", Status: "unavailable", Notes: []string{
 			rpc.ReconReportReasonReportInvalid,
 			fmt.Sprintf("%s=%d", reconSkippedSiblingStatementsCount, skipped),

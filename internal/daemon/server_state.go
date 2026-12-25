@@ -13,6 +13,7 @@ import (
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
+	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
 	"github.com/osauer/canary/v5/internal/daemon/flexstore"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
@@ -170,7 +171,7 @@ type flexRuntime struct {
 	// flexFetch tracks the daily Flex statement ingestion for post-trade
 	// reconciliation (internal-docs/design/post-trade-truth.md). Read-only toward
 	// the broker; sanitized status only, never the token.
-	flexFetch flexFetchState
+	flexFetch flexfetch.DailyCheck
 	// retainedFlex reuses parsed, content-verified evidence for recurring reads.
 	retainedFlex flexstore.Cache
 	// cashInterest keeps the broker's cash interest tiers read from the
@@ -178,7 +179,7 @@ type flexRuntime struct {
 	cashInterest cashInterestTiersCache
 	// lane serializes the daily report, Edge's paced historical ranges, the FX
 	// backfill and candidate validation.
-	lane flexLane
+	lane flexfetch.Lane
 	// fxBackfill fetches the daily statements the FX contribution lacks.
 	fxBackfill fxBackfill
 }

@@ -13,6 +13,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
 	"github.com/osauer/canary/v5/internal/daemon/flexstore"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -39,13 +40,13 @@ func newFlexScheduleTestServer(t *testing.T, clock *time.Time) (*Server, *[]time
 		cfg:       &config.Resolved{Flex: config.Flex{Enabled: true, QueryID: "daily-report"}},
 		logger:    NewLogger(&bytes.Buffer{}, "error"),
 	}
-	if err := s.flex.flexFetch.bindCore(t.Context(), core); err != nil {
+	if err := s.flex.flexFetch.Bind(t.Context(), core); err != nil {
 		t.Fatal(err)
 	}
 	targets := &[]time.Time{}
-	s.testSeams.flexFetchOnceFn = func(_ context.Context, target time.Time) (flexFetchOutcome, error) {
+	s.testSeams.flexFetchOnceFn = func(_ context.Context, target time.Time) (flexfetch.Outcome, error) {
 		*targets = append(*targets, target)
-		return flexFetchOutcome{}, errors.New("test fetch stopped")
+		return flexfetch.Outcome{}, errors.New("test fetch stopped")
 	}
 	return s, targets
 }

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
 	"github.com/osauer/canary/v5/internal/daemon/flexstore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/flexstmt"
@@ -112,7 +113,7 @@ func selectFlexCashBaseline(query string, scope stateio.BrokerScope, statements 
 	if len(latest) == 0 {
 		return fail("no accepted current-query Flex statement is available")
 	}
-	target := latestCompletedFlexDate(now)
+	target := flexfetch.LatestCompletedDate(now)
 	if !latest[0].ToDate.Equal(target) {
 		return fail("Flex cash baseline must cover the latest completed reporting day")
 	}
@@ -136,7 +137,7 @@ func selectFlexCashBaseline(query string, scope stateio.BrokerScope, statements 
 		if st.FromDate.IsZero() || st.FromDate.After(st.ToDate) || st.WhenGenerated.IsZero() || item.AcceptedAt.IsZero() || item.AcceptedAt.After(now) {
 			return fail("Flex cash baseline dates or acceptance receipt are invalid")
 		}
-		activityFrom := time.Date(st.ToDate.Year(), st.ToDate.Month(), st.ToDate.Day(), 0, 0, 0, 0, flexReportingLocation())
+		activityFrom := time.Date(st.ToDate.Year(), st.ToDate.Month(), st.ToDate.Day(), 0, 0, 0, 0, flexfetch.ReportingLocation())
 		generationDay := time.Date(st.WhenGenerated.Year(), st.WhenGenerated.Month(), st.WhenGenerated.Day(), 0, 0, 0, 0, time.UTC)
 		if item.AcceptedAt.Before(activityFrom) || generationDay.Before(st.ToDate) || generationDay.After(cashSweepDay(now).AddDate(0, 0, 1)) {
 			return fail("Flex cash baseline has contradictory receipt or generation dates")
@@ -175,7 +176,7 @@ func selectFlexCashBaseline(query string, scope stateio.BrokerScope, statements 
 		digests = append(digests, hex.EncodeToString(item.Digest[:]))
 		if selected.Currencies == nil || item.AcceptedAt.After(selected.AcceptedAt) {
 			selected = flexCashBaseline{QueryFingerprint: query, Scope: scope, FromDate: st.FromDate, ToDate: st.ToDate, ReportDate: st.ToDate, GeneratedAt: st.WhenGenerated, AcceptedAt: item.AcceptedAt, Currencies: currencies,
-				ActivityFrom: time.Date(st.ToDate.Year(), st.ToDate.Month(), st.ToDate.Day(), 0, 0, 0, 0, flexReportingLocation())}
+				ActivityFrom: time.Date(st.ToDate.Year(), st.ToDate.Month(), st.ToDate.Day(), 0, 0, 0, 0, flexfetch.ReportingLocation())}
 		}
 	}
 	if selected.Currencies == nil {

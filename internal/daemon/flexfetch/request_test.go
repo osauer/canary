@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package flexfetch
 
 import (
 	"context"
@@ -40,15 +40,15 @@ func TestFlexRawCallUsesDocumentedGET(t *testing.T) {
 		if len(body) != 0 {
 			t.Errorf("body = %q, want empty", body)
 		}
-		if got := r.Header.Get("User-Agent"); got != flexUserAgent {
-			t.Errorf("User-Agent = %q, want %q", got, flexUserAgent)
+		if got := r.Header.Get("User-Agent"); got != userAgent {
+			t.Errorf("User-Agent = %q, want %q", got, userAgent)
 		}
 		w.WriteHeader(http.StatusOK)
 		_, _ = io.WriteString(w, "ok")
 	}))
 	t.Cleanup(server.Close)
 
-	got, err := flexRawCall(context.Background(), server.Client(), server.URL, want)
+	got, err := rawCall(context.Background(), server.Client(), server.URL, want)
 	if err != nil {
 		t.Fatalf("flexRawCall: %v", err)
 	}
@@ -72,7 +72,7 @@ func TestFlexRawCallRefusesRedirectAndRedactsSecrets(t *testing.T) {
 	}))
 	t.Cleanup(first.Close)
 
-	_, err := flexRawCall(context.Background(), first.Client(), first.URL, url.Values{"t": {token}, "q": {query}, "v": {"3"}})
+	_, err := rawCall(context.Background(), first.Client(), first.URL, url.Values{"t": {token}, "q": {query}, "v": {"3"}})
 	if err == nil {
 		t.Fatal("redirect returned no error")
 	}
@@ -94,7 +94,7 @@ func TestFlexRawCallRedactsRequestOnHTTPFailure(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	_, err := flexRawCall(context.Background(), server.Client(), server.URL, url.Values{"t": {token}, "q": {reference}, "v": {"3"}})
+	_, err := rawCall(context.Background(), server.Client(), server.URL, url.Values{"t": {token}, "q": {reference}, "v": {"3"}})
 	if err == nil {
 		t.Fatal("HTTP failure returned no error")
 	}
@@ -124,17 +124,17 @@ func TestFlexEnvelopeFailureRecognizesCurrentV3Codes(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.code, func(t *testing.T) {
-			failure, ok := flexEnvelopeFailure(test.code).(*flexFetchFailure)
+			failure, ok := envelopeFailure(test.code).(*Failure)
 			if !ok {
-				t.Fatalf("failure type = %T", flexEnvelopeFailure(test.code))
+				t.Fatalf("failure type = %T", envelopeFailure(test.code))
 			}
-			if failure.reason != test.reason || failure.retryable != test.retryable {
-				t.Fatalf("failure = reason %q retryable %t, want %q %t", failure.reason, failure.retryable, test.reason, test.retryable)
+			if failure.Reason != test.reason || failure.Retryable != test.retryable {
+				t.Fatalf("failure = reason %q retryable %t, want %q %t", failure.Reason, failure.Retryable, test.reason, test.retryable)
 			}
-			if failure.brokerCode != test.code {
-				t.Fatalf("broker code = %q, want %q", failure.brokerCode, test.code)
+			if failure.BrokerCode != test.code {
+				t.Fatalf("broker code = %q, want %q", failure.BrokerCode, test.code)
 			}
-			if strings.Contains(failure.detail, "unrecognized") {
+			if strings.Contains(failure.Detail, "unrecognized") {
 				t.Fatalf("documented code %s was classified as unrecognized", test.code)
 			}
 		})
@@ -145,9 +145,9 @@ func TestFlexEnvelopeFailureSanitizesBrokerCode(t *testing.T) {
 	t.Parallel()
 
 	for _, code := range []string{"", "123", "12345", "12a4", "１２３４", "1025 broker text"} {
-		failure := flexEnvelopeFailure(code).(*flexFetchFailure)
-		if failure.brokerCode != "" {
-			t.Fatalf("code %q retained as %q", code, failure.brokerCode)
+		failure := envelopeFailure(code).(*Failure)
+		if failure.BrokerCode != "" {
+			t.Fatalf("code %q retained as %q", code, failure.BrokerCode)
 		}
 	}
 }

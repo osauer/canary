@@ -17,6 +17,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
 	"github.com/osauer/canary/v5/internal/daemon/flexstore"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -453,8 +454,8 @@ func TestFXBackfillWarnsWhenProjectionStaysBehind(t *testing.T) {
 // authority incident) instead of reading as a catch-all.
 func TestFXProjectionFailureKeepsStoreBlockVisible(t *testing.T) {
 	err := fxProjectionFailure(fmt.Errorf("replace statement projection: %w", corestore.ErrBlocked))
-	failure, ok := errors.AsType[*flexFetchFailure](err)
-	if !ok || failure.reason != rpc.ReconReportReasonProjectionFailed || !errors.Is(err, corestore.ErrBlocked) ||
+	failure, ok := errors.AsType[*flexfetch.Failure](err)
+	if !ok || failure.Reason != rpc.ReconReportReasonProjectionFailed || !errors.Is(err, corestore.ErrBlocked) ||
 		err.Error() != "statement projection refresh failed: corestore: health is blocked" {
 		t.Fatalf("blocked projection failure=%v", err)
 	}
@@ -474,11 +475,11 @@ func TestFXBackfillStopsWhereNoRetryCanHelp(t *testing.T) {
 		wait   time.Duration
 	}{
 		{"1011", true, 0}, {"1012", true, 0}, {"1013", true, 0}, {"1015", true, 0},
-		{"1025", false, flexLockoutWait},
+		{"1025", false, flexfetch.LockoutWait},
 		{"1009", false, delay}, {"1018", false, delay}, {"1021", false, delay},
 	} {
-		// Which codes a retry can cure is TestFlexEnvelopeFailureRecognizesCurrentV3Codes.
-		failure := &flexFetchFailure{brokerCode: tc.code, retryable: !tc.parked}
+		// Which codes a retry can cure is flexfetch.TestFlexEnvelopeFailureRecognizesCurrentV3Codes.
+		failure := &flexfetch.Failure{BrokerCode: tc.code, Retryable: !tc.parked}
 		if parked, wait := fxFailureWait(failure, delay); parked != tc.parked || wait != tc.wait {
 			t.Errorf("code %s: parked %v, wait %s; want %v, %s", tc.code, parked, wait, tc.parked, tc.wait)
 		}
@@ -494,7 +495,7 @@ func TestFXWorkerParksOnAnExpiredToken(t *testing.T) {
 	h := newFXWorkerHarness(t)
 	h.s.testSeams.flexRawDateRangeLockedFn = func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
 		h.fetched <- struct{}{}
-		return nil, &flexFetchFailure{reason: rpc.ReconReportReasonTokenExpired, brokerCode: "1012", detail: "IBKR Flex token has expired"}
+		return nil, &flexfetch.Failure{Reason: rpc.ReconReportReasonTokenExpired, BrokerCode: "1012", Detail: "IBKR Flex token has expired"}
 	}
 	h.firstTick(t)
 	deadline := time.Now().Add(10 * time.Second)

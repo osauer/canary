@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
 	"github.com/osauer/canary/v5/internal/daemon/flexstore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 )
@@ -37,7 +38,7 @@ type flexCheckDocument struct {
 // waitFlexCheck returns once no statement check is running.
 func waitFlexCheck(t *testing.T, s *Server) {
 	t.Helper()
-	for deadline := time.Now().Add(30 * time.Second); s.flex.flexFetch.isBusy(); time.Sleep(time.Millisecond) {
+	for deadline := time.Now().Add(30 * time.Second); s.flex.flexFetch.Busy(); time.Sleep(time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("the statement check does not end")
 		}
@@ -46,7 +47,7 @@ func waitFlexCheck(t *testing.T, s *Server) {
 
 // writeFlexCheckState stores the statement check's document, as a check that
 // ended in state would have left it. A check already bound to core takes it
-// up at its next bindCore, the way a restarted daemon does.
+// up at its next flexfetch.Bind, the way a restarted daemon does.
 func writeFlexCheckState(t *testing.T, core *corestore.Store, state flexCheckDocument) {
 	t.Helper()
 	state.Version = 2
@@ -67,7 +68,7 @@ func writeFlexCheckState(t *testing.T, core *corestore.Store, state flexCheckDoc
 func restartFlexCheckWith(t *testing.T, s *Server, core *corestore.Store, state flexCheckDocument) {
 	t.Helper()
 	writeFlexCheckState(t, core, state)
-	if err := s.flex.flexFetch.bindCore(t.Context(), core); err != nil {
+	if err := s.flex.flexFetch.Bind(t.Context(), core); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -92,7 +93,7 @@ func requireFlexLaneHeld(t *testing.T, s *Server, message string) {
 	t.Helper()
 	entered := make(chan struct{})
 	go func() {
-		_ = s.flex.lane.report(context.Background(), flexQuery{Broker: func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
+		_ = s.flex.lane.Report(context.Background(), flexfetch.Query{Broker: func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
 			close(entered)
 			return nil, errors.New("probe")
 		}}, nil)

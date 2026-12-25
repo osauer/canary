@@ -56,7 +56,7 @@ func (m *cashSweepFeeMemory) snapshot() map[string]float64 {
 	return out
 }
 
-// bindCore loads the stored rates; an implausible stored rate is dropped.
+// flexfetch.Bind loads the stored rates; an implausible stored rate is dropped.
 func (m *cashSweepFeeMemory) bindCore(ctx context.Context, core *corestore.Store) error {
 	if core == nil {
 		return errors.New("sweep fee store is not attached")

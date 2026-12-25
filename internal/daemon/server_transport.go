@@ -400,7 +400,7 @@ func (s *Server) runIdleWatcher(ctx context.Context) {
 // (possibly empty) so consumers can rely on len()==0 to mean idle.
 //
 // This is the single source of truth for "what background work is in
-// flight." Three callers ride it: isBusy() (idle-watcher gate),
+// flight." Three callers ride it: flexfetch.Busy() (idle-watcher gate),
 // handleStatusHealth (wire-emitted BackgroundTasks list), and the
 // regime partial-envelope path (names the contending task in the
 // ErrorMessage). Adding a new long-running task means adding one
@@ -431,7 +431,7 @@ func (s *Server) backgroundTasks() []rpc.BackgroundTaskStatus {
 	if s.regime.regimeSnapshots != nil && s.regime.regimeSnapshots.Refreshing() {
 		tasks = append(tasks, rpc.BackgroundTaskStatus{Name: "regime-refresh", Status: "computing"})
 	}
-	if s.flex.flexFetch.isBusy() {
+	if s.flex.flexFetch.Busy() {
 		tasks = append(tasks, rpc.BackgroundTaskStatus{Name: "flex-report", Status: "checking"})
 	}
 	if s.edge.edgeBusy.Load() {
@@ -489,7 +489,7 @@ func (s *Server) openBrokerOrderCounts() (scoped, total int, err error) {
 	return scoped, total, nil
 }
 
-// isBusy reports whether the daemon has daemon-internal background work
+// flexfetch.Busy reports whether the daemon has daemon-internal background work
 // that should defer idle shutdown. Derived from backgroundTasks() so
 // the idle watcher and the status surface never disagree about what's
 // running.

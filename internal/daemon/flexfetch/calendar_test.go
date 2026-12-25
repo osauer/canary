@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package flexfetch
 
 import (
 	"testing"
@@ -14,7 +14,7 @@ func day(year int, month time.Month, day int) time.Time {
 
 func berlinTime(t *testing.T, year int, month time.Month, day, hour, minute int) time.Time {
 	t.Helper()
-	berlin, err := time.LoadLocation(flexScheduleZone)
+	berlin, err := time.LoadLocation(scheduleZone)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func TestLatestCompletedFlexDateTargetsTheLatestSessionDay(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			if got := latestCompletedFlexDate(test.now); !got.Equal(test.want) {
+			if got := LatestCompletedDate(test.now); !got.Equal(test.want) {
 				t.Fatalf("latest completed date = %s, want %s", got, test.want)
 			}
 		})
@@ -66,7 +66,7 @@ func TestNextFlexDailyWindowFollowsTheNextSessionDay(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			got := nextFlexDailyWindow(test.target)
+			got := nextDailyWindow(test.target)
 			if test.want.IsZero() {
 				if !got.IsZero() {
 					t.Fatalf("next window = %s, want none", got)
@@ -107,7 +107,7 @@ func TestLatestCompletedFlexDateUsesNewYorkCalendar(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			if got := latestCompletedFlexDate(test.now); !got.Equal(test.want) {
+			if got := LatestCompletedDate(test.now); !got.Equal(test.want) {
 				t.Fatalf("latest completed date = %s, want %s", got, test.want)
 			}
 		})

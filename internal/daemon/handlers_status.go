@@ -179,7 +179,7 @@ func (s *Server) statusHealthSnapshot() *rpc.HealthResult {
 	// its accessor returns busy; idle/ready/cold tasks are omitted.
 	// Always emitted as a (possibly empty) slice so consumers can
 	// rely on `len() == 0` to mean idle. Read from s.backgroundTasks
-	// — the same source isBusy() and the regime partial-envelope
+	// — the same source flexfetch.Busy() and the regime partial-envelope
 	// contention message ride, so the three surfaces never diverge.
 	res.BackgroundTasks = s.backgroundTasks()
 	res.AnswerPath = s.answerPaths(s.orderNow())

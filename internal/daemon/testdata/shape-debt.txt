@@ -15,6 +15,9 @@ coreupgrade -> corestore 1
 coreupgrade -> stateio 1
 earnings -> corestore 1
 earnings -> stateio 1
+flexfetch -> corestore 1
+flexfetch -> flexstore 1
+flexfetch -> stateio 1
 flexstore -> corestore 1
 flexstore -> stateio 1
 gammastore -> corestore 1
@@ -83,7 +86,6 @@ edge_learning.go 159
 edge_levels.go 305
 edge_protection_context.go 171
 fill_quotes.go 697
-flex_fetch.go 771
 fx.go 536
 fx_cache.go 274
 handlers.go 196

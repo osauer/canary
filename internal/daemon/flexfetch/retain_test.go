@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package flexfetch
 
 import (
 	"context"
@@ -13,8 +13,8 @@ import (
 )
 
 // retainReport judges raw against every report the selection holds.
-func retainReport(ctx context.Context, raw []byte, selection flexstore.Selection, historical bool) (flexFetchOutcome, error) {
-	return retainFlexStatementAgainst(ctx, raw, selection, historical, func(ctx context.Context) ([]flexstmt.Statement, []string, error) {
+func retainReport(ctx context.Context, raw []byte, selection flexstore.Selection, historical bool) (Outcome, error) {
+	return Retain(ctx, raw, selection, historical, func(ctx context.Context) ([]flexstmt.Statement, []string, error) {
 		return (&flexstore.Cache{}).Load(ctx, nil, selection)
 	})
 }

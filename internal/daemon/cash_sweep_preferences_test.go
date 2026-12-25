@@ -236,7 +236,7 @@ func TestCashSweepPreferencesAbsentStateReceiptAndCancelledRead(t *testing.T) {
 	}
 	defer core.Close()
 	// Synthetic pre-document shape for the revision-zero receipt contract.
-	// Production bindCore separately requires completed cutover bootstrap.
+	// Production flexfetch.Bind separately requires completed cutover bootstrap.
 	settings := &platformSettingsStore{core: core, data: platformSettingsData{Version: platformSettingsDocVersion}}
 	s := &Server{
 		policies: policyRuntime{

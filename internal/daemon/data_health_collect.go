@@ -14,6 +14,7 @@ import (
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
+	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -268,8 +269,8 @@ func statementMaintenanceCoversGap(coverage, now time.Time) bool {
 	if coverage.IsZero() {
 		return false
 	}
-	target := latestCompletedFlexDate(now)
-	previous := latestCompletedFlexDate(time.Date(target.Year(), target.Month(), target.Day(), 12, 0, 0, 0, flexReportingLocation()))
+	target := flexfetch.LatestCompletedDate(now)
+	previous := flexfetch.LatestCompletedDate(time.Date(target.Year(), target.Month(), target.Day(), 12, 0, 0, 0, flexfetch.ReportingLocation()))
 	return !coverage.Before(previous)
 }
 
@@ -279,15 +280,15 @@ func statementCoverageOnSchedule(coverage, now time.Time) bool {
 	if coverage.IsZero() {
 		return false
 	}
-	target, first := flexDailyWindow(now)
+	target, first := flexfetch.DailyWindow(now)
 	if first.After(now) {
 		first = first.AddDate(0, 0, -1)
 	}
-	if latestCompletedFlexDate(first).Equal(target) {
+	if flexfetch.LatestCompletedDate(first).Equal(target) {
 		// The last check ran after target was due and should have it.
 		return !coverage.Before(target)
 	}
-	previous := latestCompletedFlexDate(time.Date(target.Year(), target.Month(), target.Day(), 12, 0, 0, 0, flexReportingLocation()))
+	previous := flexfetch.LatestCompletedDate(time.Date(target.Year(), target.Month(), target.Day(), 12, 0, 0, 0, flexfetch.ReportingLocation()))
 	return !coverage.Before(previous)
 }
 

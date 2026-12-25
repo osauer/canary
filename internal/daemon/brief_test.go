@@ -21,6 +21,7 @@ import (
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
 	"github.com/osauer/canary/v5/internal/daemon/flexstore"
 	"github.com/osauer/canary/v5/internal/daemon/gammastore"
 	"github.com/osauer/canary/v5/internal/daemon/gammazero"
@@ -419,7 +420,7 @@ func TestRestartAfterRawRetentionResumesProjectionWithoutRedownload(t *testing.T
 		t.Fatal(err)
 	}
 	first := &Server{now: func() time.Time { return now }, cfg: &config.Resolved{Flex: config.Flex{Enabled: true, QueryID: "daily-report"}}, logger: NewLogger(&bytes.Buffer{}, "error")}
-	if err := first.flex.flexFetch.bindCore(t.Context(), firstCore); err != nil {
+	if err := first.flex.flexFetch.Bind(t.Context(), firstCore); err != nil {
 		t.Fatal(err)
 	}
 	queryFingerprint := flexstore.QueryFingerprint("daily-report")
@@ -429,7 +430,7 @@ func TestRestartAfterRawRetentionResumesProjectionWithoutRedownload(t *testing.T
 	if err := os.Chtimes(filepath.Join(dir, fixtureName), now, now); err != nil {
 		t.Fatal(err)
 	}
-	target := latestCompletedFlexDate(now)
+	target := flexfetch.LatestCompletedDate(now)
 	writeFlexCheckState(t, firstCore, flexCheckDocument{
 		Stage: rpc.ReconReportStateChecking, QueryFingerprint: queryFingerprint, LastAttempt: now, TargetDate: target,
 	})
@@ -437,14 +438,14 @@ func TestRestartAfterRawRetentionResumesProjectionWithoutRedownload(t *testing.T
 		t.Fatal(err)
 	}
 
-	now = now.Add(flexRetryAfterFail - time.Second)
+	now = now.Add(flexfetch.RetryAfterFail - time.Second)
 	restartedCore, err := corestore.Open(t.Context(), corestore.Options{Path: dbPath})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = restartedCore.Close() })
 	restarted := &Server{coreStore: restartedCore, now: func() time.Time { return now }, cfg: first.cfg, logger: NewLogger(&bytes.Buffer{}, "error")}
-	if err := restarted.flex.flexFetch.bindCore(t.Context(), restartedCore); err != nil {
+	if err := restarted.flex.flexFetch.Bind(t.Context(), restartedCore); err != nil {
 		t.Fatal(err)
 	}
 	if got := restarted.flexFetchStatusAt(now); got.State != rpc.ReconReportStateRetryScheduled || got.Reason != rpc.ReconReportReasonProjectionFailed {
@@ -452,9 +453,9 @@ func TestRestartAfterRawRetentionResumesProjectionWithoutRedownload(t *testing.T
 	}
 	now = now.Add(time.Second)
 	var fetchCalls, projectionCalls int
-	restarted.testSeams.flexFetchOnceFn = func(context.Context, time.Time) (flexFetchOutcome, error) {
+	restarted.testSeams.flexFetchOnceFn = func(context.Context, time.Time) (flexfetch.Outcome, error) {
 		fetchCalls++
-		return flexFetchOutcome{}, errors.New("broker redownload must not run")
+		return flexfetch.Outcome{}, errors.New("broker redownload must not run")
 	}
 	restarted.testSeams.flexProjectionFn = func(ctx context.Context) error { projectionCalls++; return restarted.refreshStatementProjection(ctx) }
 	if !restarted.startFlexFetch(t.Context(), false) {
@@ -484,9 +485,9 @@ func TestDrawdownLatchFlexRechecksBackOffUntilCoverage(t *testing.T) {
 	latchAt := current.Add(-30 * time.Minute)
 	restartFlexCheckWith(t, s, core, flexCheckDocument{LastAttempt: latchAt.Add(-time.Hour)})
 	var fetchCalls int
-	s.testSeams.flexFetchOnceFn = func(context.Context, time.Time) (flexFetchOutcome, error) {
+	s.testSeams.flexFetchOnceFn = func(context.Context, time.Time) (flexfetch.Outcome, error) {
 		fetchCalls++
-		return flexFetchOutcome{}, errors.New("test fetch stopped")
+		return flexfetch.Outcome{}, errors.New("test fetch stopped")
 	}
 	fire := func(want bool, note string) {
 		t.Helper()

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package flexfetch
 
 import (
 	"context"
@@ -15,7 +15,7 @@ import (
 // The lane belongs to one request until its report has been judged or kept.
 func TestFlexLaneServesOneRequestAtATime(t *testing.T) {
 	t.Parallel()
-	var lane flexLane
+	var lane Lane
 	var inside atomic.Int32
 	enter := func() {
 		if inside.Add(1) != 1 {
@@ -28,7 +28,7 @@ func TestFlexLaneServesOneRequestAtATime(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range 20 {
 		wg.Go(func() {
-			err := lane.report(t.Context(), flexQuery{Broker: func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
+			err := lane.Report(t.Context(), Query{Broker: func(context.Context, time.Time, time.Time, int, string, string) ([]byte, error) {
 				enter()
 				if i%4 == 0 {
 					return nil, refused // a failed request leaves the lane too
@@ -50,7 +50,7 @@ func TestFlexLaneServesOneRequestAtATime(t *testing.T) {
 }
 
 func TestFXSharedPacingCancelsBeforeSending(t *testing.T) {
-	lane := flexLane{next: time.Now().Add(time.Hour)}
+	lane := Lane{next: time.Now().Add(time.Hour)}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	before := lane.next

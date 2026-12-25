@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
 	"github.com/osauer/canary/v5/internal/daemon/flexstore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/flexstmt"
@@ -251,21 +252,21 @@ func (s *Server) handleReportingValidate(ctx context.Context, req *rpc.Request) 
 	if s != nil && s.now != nil {
 		now = s.now()
 	}
-	to := latestCompletedFlexDate(now)
+	to := flexfetch.LatestCompletedDate(now)
 	from := to.AddDate(0, 0, -(edgeDailyLookbackDays - 1))
 	result := newReportingValidationResult()
 
-	query := flexQuery{From: from, To: to, PollAttempts: reportingValidationPollAttempts, QueryID: queryID, TokenPath: tokenPath, Broker: s.testSeams.flexRawDateRangeLockedFn}
-	err = s.flex.lane.report(ctx, query, func(raw []byte) error {
+	query := flexfetch.Query{From: from, To: to, PollAttempts: reportingValidationPollAttempts, QueryID: queryID, TokenPath: tokenPath, Broker: s.testSeams.flexRawDateRangeLockedFn}
+	err = s.flex.lane.Report(ctx, query, func(raw []byte) error {
 		defer clear(raw)
 		s.judgeReportingCandidate(result, raw)
 		return nil
 	})
 	if err != nil {
-		reason, _ := flexFailureStatus(err)
+		reason, _ := flexfetch.FailureStatus(err)
 		result.Outcome = rpc.ReportingValidationActionRequired
 		result.Reason = reason
-		result.BrokerCode = flexFailureBrokerCode(err)
+		result.BrokerCode = flexfetch.FailureBrokerCode(err)
 		result.Action = reportingValidationFailureAction(reason, result.BrokerCode, now)
 	}
 	return result, nil
@@ -399,7 +400,7 @@ func reportingValidationFailureAction(reason, brokerCode string, now time.Time) 
 	if brokerCode == "1003" {
 		return "IBKR reports that no statement is available for the latest completed reporting date; retry after the next statement publication, or review the query/account selection if it persists."
 	}
-	if brokerCode == "1025" && flexSaturdayMaintenance(now) {
+	if brokerCode == "1025" && flexfetch.SaturdayMaintenance(now) {
 		return "IBKR's Flex Web Service is in its scheduled Saturday maintenance window (code 1025). Keep the active query and run canary setup reporting again after maintenance."
 	}
 	if brokerCode == "1025" {
@@ -478,7 +479,7 @@ func setReportingOverallStatus(result *rpc.ReportingStatusResult, evidenceLoadFa
 		result.State, result.Reason = rpc.ReportingStateUnavailable, rpc.ReconReportReasonAuthorityUnavailable
 		result.Action = "Canary could not inspect retained broker evidence; check local reporting storage."
 		return
-	case result.Broker.BrokerCode == "1025" && flexSaturdayMaintenance(result.Broker.LastAttempt):
+	case result.Broker.BrokerCode == "1025" && flexfetch.SaturdayMaintenance(result.Broker.LastAttempt):
 		result.State, result.Reason = rpc.ReportingStateBackfilling, rpc.ReportingReasonBrokerMaintenance
 		result.Action = "IBKR's Flex service is in its Saturday maintenance; Canary retries automatically."
 		return

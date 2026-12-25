@@ -445,7 +445,7 @@ func defaultPlatformSettingsPath() (string, error) {
 	return stateio.DefaultTradingStatePath("platform-settings.json")
 }
 
-// bindCore switches the live store to SQLite authority. The legacy path is
+// flexfetch.Bind switches the live store to SQLite authority. The legacy path is
 // deliberately ignored after binding; cutover imports happen before this
 // method and runtime never falls back to the old file.
 func (s *platformSettingsStore) bindCore(ctx context.Context, core *corestore.Store) error {

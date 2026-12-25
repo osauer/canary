@@ -16,6 +16,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
 	"github.com/osauer/canary/v5/internal/daemon/flexstore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
@@ -191,9 +192,9 @@ func TestEdgeFlexAcquisitionResumesDurablyOnePacedChunkAtATime(t *testing.T) {
 	var scheduled []time.Duration
 	newServer := func() *Server {
 		srv := &Server{coreStore: store, now: func() time.Time { return now }}
-		srv.testSeams.edgeFlexFetchRangeFn = func(_ context.Context, from, to time.Time) (flexFetchOutcome, error) {
+		srv.testSeams.edgeFlexFetchRangeFn = func(_ context.Context, from, to time.Time) (flexfetch.Outcome, error) {
 			fetched = append(fetched, edgeFlexRange{From: from, To: to})
-			return flexFetchOutcome{Path: "/private/raw/account-statement.xml", CoverageFrom: from, CoverageTo: to, WhenGenerated: now}, nil
+			return flexfetch.Outcome{Path: "/private/raw/account-statement.xml", CoverageFrom: from, CoverageTo: to, WhenGenerated: now}, nil
 		}
 		srv.testSeams.flexProjectionFn = func(context.Context) error { projectionCalls++; return nil }
 		srv.testSeams.edgeScheduleRebuildFn = func(delay time.Duration) { scheduled = append(scheduled, delay) }
@@ -227,7 +228,7 @@ func TestEdgeFlexAcquisitionResumesDurablyOnePacedChunkAtATime(t *testing.T) {
 		now = now.Add(edgeFlexPace)
 	}
 
-	want := edgeFlexRanges(latestCompletedFlexDate(time.Date(2026, time.August, 24, 12, 0, 0, 0, time.UTC)))
+	want := edgeFlexRanges(flexfetch.LatestCompletedDate(time.Date(2026, time.August, 24, 12, 0, 0, 0, time.UTC)))
 	if len(fetched) != len(want) || projectionCalls != 4 {
 		t.Fatalf("fetched=%d projection calls=%d", len(fetched), projectionCalls)
 	}
@@ -271,7 +272,7 @@ func TestEdgeFlexChunkAcceptsCachedGenerationOfItsOwnRange(t *testing.T) {
 		raw = strings.ReplaceAll(raw, `reportDate="20260824"`, `reportDate="`+to.Format("20060102")+`"`)
 		return []byte(strings.ReplaceAll(raw, "20260824;120000", generated))
 	}
-	anchor := latestCompletedFlexDate(now)
+	anchor := flexfetch.LatestCompletedDate(now)
 	daily := report(anchor.AddDate(0, 0, -(edgeDailyLookbackDays-1)), anchor, "20260825;003343")
 	if _, err := retainFlexStatementSelected(t.Context(), daily, srv.flexEvidenceSelection()); err != nil {
 		t.Fatal(err)
@@ -305,8 +306,8 @@ func TestEdgeFlexAcquisitionDoesNotAdvanceWithoutReturnedRangeProof(t *testing.T
 	now := time.Date(2026, time.August, 24, 12, 0, 0, 0, time.UTC)
 	projectionCalls := 0
 	srv := &Server{coreStore: store, now: func() time.Time { return now }}
-	srv.testSeams.edgeFlexFetchRangeFn = func(_ context.Context, from, to time.Time) (flexFetchOutcome, error) {
-		return flexFetchOutcome{CoverageFrom: from.AddDate(0, 0, 1), CoverageTo: to, WhenGenerated: now}, nil
+	srv.testSeams.edgeFlexFetchRangeFn = func(_ context.Context, from, to time.Time) (flexfetch.Outcome, error) {
+		return flexfetch.Outcome{CoverageFrom: from.AddDate(0, 0, 1), CoverageTo: to, WhenGenerated: now}, nil
 	}
 	srv.testSeams.flexProjectionFn = func(context.Context) error { projectionCalls++; return nil }
 	srv.testSeams.edgeScheduleRebuildFn = func(time.Duration) {}
@@ -345,9 +346,9 @@ func TestEdgeFlexAcquisitionRestartsWhenCanonicalQueryChanges(t *testing.T) {
 		coreStore: store,
 		now:       func() time.Time { return now },
 	}
-	srv.testSeams.edgeFlexFetchRangeFn = func(_ context.Context, from, to time.Time) (flexFetchOutcome, error) {
+	srv.testSeams.edgeFlexFetchRangeFn = func(_ context.Context, from, to time.Time) (flexfetch.Outcome, error) {
 		fetched = append(fetched, edgeFlexRange{From: from, To: to})
-		return flexFetchOutcome{CoverageFrom: from, CoverageTo: to, WhenGenerated: now}, nil
+		return flexfetch.Outcome{CoverageFrom: from, CoverageTo: to, WhenGenerated: now}, nil
 	}
 	srv.testSeams.flexProjectionFn = func(context.Context) error { return nil }
 	srv.testSeams.edgeScheduleRebuildFn = func(time.Duration) {}
@@ -370,7 +371,7 @@ func TestEdgeFlexAcquisitionRestartsWhenCanonicalQueryChanges(t *testing.T) {
 	if !progress.Pending || len(fetched) != edgeFlexChunkCount+1 {
 		t.Fatalf("query replacement did not restart backfill: progress=%+v fetched=%d", progress, len(fetched))
 	}
-	wantFirst := edgeFlexRanges(latestCompletedFlexDate(now))[0]
+	wantFirst := edgeFlexRanges(flexfetch.LatestCompletedDate(now))[0]
 	if fetched[len(fetched)-1] != wantFirst {
 		t.Fatalf("replacement first range=%+v want %+v", fetched[len(fetched)-1], wantFirst)
 	}
@@ -435,9 +436,9 @@ func TestEdgeFlexAcquisitionMigratesV1AndRestartsWhenSameQuerySchemaChanged(t *t
 		t.Fatal(err)
 	}
 	fetches := 0
-	srv.testSeams.edgeFlexFetchRangeFn = func(_ context.Context, from, to time.Time) (flexFetchOutcome, error) {
+	srv.testSeams.edgeFlexFetchRangeFn = func(_ context.Context, from, to time.Time) (flexfetch.Outcome, error) {
 		fetches++
-		return flexFetchOutcome{CoverageFrom: from, CoverageTo: to, WhenGenerated: now}, nil
+		return flexfetch.Outcome{CoverageFrom: from, CoverageTo: to, WhenGenerated: now}, nil
 	}
 	srv.testSeams.flexProjectionFn = func(context.Context) error { return nil }
 	srv.testSeams.edgeScheduleRebuildFn = func(time.Duration) {}
@@ -472,7 +473,7 @@ func TestEdgeFlexAcquisitionAdoptsRecentCompleteReceiptWhenSchemaBasisChanges(t 
 		now:       func() time.Time { return now },
 	}
 	queryFingerprint := flexstore.QueryFingerprint(srv.cfg.Flex.QueryID)
-	anchor := latestCompletedFlexDate(now)
+	anchor := flexfetch.LatestCompletedDate(now)
 	ranges := edgeFlexRanges(anchor)
 	files := make([]corestore.StatementFileRecord, 0, len(ranges)+1)
 	records := make([]corestore.StatementRecord, 0, len(ranges)+1)
@@ -535,9 +536,9 @@ func TestEdgeFlexAcquisitionAdoptsRecentCompleteReceiptWhenSchemaBasisChanges(t 
 		t.Fatal(err)
 	}
 	fetches := 0
-	srv.testSeams.edgeFlexFetchRangeFn = func(context.Context, time.Time, time.Time) (flexFetchOutcome, error) {
+	srv.testSeams.edgeFlexFetchRangeFn = func(context.Context, time.Time, time.Time) (flexfetch.Outcome, error) {
 		fetches++
-		return flexFetchOutcome{}, nil
+		return flexfetch.Outcome{}, nil
 	}
 
 	progress, err := srv.advanceEdgeFlexAcquisition(t.Context(), "scope_test")
@@ -570,9 +571,9 @@ func TestEdgeSnapshotReadMakesNoFlexOrMarketDataRequest(t *testing.T) {
 		now:       func() time.Time { return now },
 	}
 	var flexCalls, marketCalls int
-	srv.testSeams.edgeFlexFetchRangeFn = func(context.Context, time.Time, time.Time) (flexFetchOutcome, error) {
+	srv.testSeams.edgeFlexFetchRangeFn = func(context.Context, time.Time, time.Time) (flexfetch.Outcome, error) {
 		flexCalls++
-		return flexFetchOutcome{}, nil
+		return flexfetch.Outcome{}, nil
 	}
 	srv.testSeams.edgeFetchBarsFn = func(context.Context, ibkrlib.Contract, int) ([]ibkrlib.HistoricalBar, error) {
 		marketCalls++
@@ -651,9 +652,9 @@ func TestEdgeSnapshotMarksChangedProjectionDegradedWithoutBrokerRequest(t *testi
 		t.Fatal(err)
 	}
 	var flexCalls, marketCalls int
-	srv.testSeams.edgeFlexFetchRangeFn = func(context.Context, time.Time, time.Time) (flexFetchOutcome, error) {
+	srv.testSeams.edgeFlexFetchRangeFn = func(context.Context, time.Time, time.Time) (flexfetch.Outcome, error) {
 		flexCalls++
-		return flexFetchOutcome{}, nil
+		return flexfetch.Outcome{}, nil
 	}
 	srv.testSeams.edgeFetchBarsFn = func(context.Context, ibkrlib.Contract, int) ([]ibkrlib.HistoricalBar, error) {
 		marketCalls++
