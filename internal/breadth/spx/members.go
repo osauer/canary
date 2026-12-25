@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -38,9 +37,8 @@ var externalMembersAuthorities = struct {
 	byPath map[string]*corestore.Store
 }{byPath: map[string]*corestore.Store{}}
 
-// MembersDefaultPath resolves the canonical legacy members-cache path. During
-// normal daemon runtime the path is only the stable binding key for daemon.db;
-// it is not read or written after UseCoreMembersStore succeeds.
+// MembersDefaultPath is the key UseCoreMembersStore binds daemon.db under: the
+// path of the file older releases kept. Nothing reads or writes it.
 func MembersDefaultPath() (string, error) {
 	dir, err := xdgcache.CacheDir("spx-members")
 	if err != nil {
@@ -49,11 +47,9 @@ func MembersDefaultPath() (string, error) {
 	return filepath.Join(dir, MembersFilename), nil
 }
 
-// UseCoreMembersStore binds the exact runtime cache path to daemon.db. The
-// existing document is fully validated before the binding is published. Once
-// bound, LoadExternal, SaveExternal, and MembersFileExists never touch the
-// legacy JSON path. A missing document is the intended clean-slate state and
-// lets callers use the embedded release-time fallback.
+// UseCoreMembersStore binds path to daemon.db. The existing document is fully
+// validated before the binding is published. A missing document is the intended
+// clean-slate state and lets callers use the embedded release-time fallback.
 func UseCoreMembersStore(path string, store *corestore.Store) error {
 	if store == nil {
 		return errors.New("SPX members: nil corestore")
@@ -67,7 +63,7 @@ func UseCoreMembersStore(path string, store *corestore.Store) error {
 		return fmt.Errorf("read SPX members authority: %w", err)
 	}
 	if ok {
-		if _, err := decodeMembersEnvelope(doc.JSON, true); err != nil {
+		if _, err := decodeMembersEnvelope(doc.JSON); err != nil {
 			return fmt.Errorf("decode SPX members authority: %w", err)
 		}
 	}
@@ -83,7 +79,7 @@ func UseCoreMembersStore(path string, store *corestore.Store) error {
 // timestamp.
 //
 // MemberList is the embedded-fallback accessor — it does not consult the
-// attached daemon.db membership projection or the legacy import file.
+// attached daemon.db membership projection.
 // Callers that want runtime-current membership should:
 //   - try LoadExternal first, fall back to MemberList on miss (this
 //     is what the daemon's deferred members resolver does, see
@@ -104,13 +100,12 @@ func MemberList() (members []string, asOf time.Time) {
 	return out, sp500AsOf
 }
 
-// LoadExternal reads the attached daemon.db projection, or the legacy file
-// when no authority has been attached, and returns
-// (members, asOf, true) when it passes every gate, or (nil, zero,
-// false) otherwise. Gates (any failure → cached file is treated as
+// LoadExternal reads the member list daemon.db holds under the binding of
+// path and returns (members, asOf, true) when it passes every gate, or (nil,
+// zero, false) otherwise. Gates (any failure → the stored list is treated as
 // absent):
 //
-//   - File missing or unreadable.
+//   - No binding, or no stored document.
 //   - Corrupt JSON.
 //   - Version mismatch (future schema bump triggers cold rebuild).
 //   - Sanity bounds: MinMembers ≤ count ≤ MaxMembers. A 600-name list
@@ -119,15 +114,19 @@ func MemberList() (members []string, asOf time.Time) {
 //     nonsense.
 //
 // The function returns no error — every gate-fail collapses to "use
-// embedded". The daemon's refresh path logs WHY a file was rejected
+// embedded". The daemon's refresh path logs WHY a list was rejected
 // before falling through; this helper is intentionally silent so it
 // stays usable from non-daemon contexts (CLI, tests).
 func LoadExternal(path string) (members []string, asOf time.Time, ok bool) {
-	data, strict, ok := loadMembersPayload(path)
-	if !ok {
+	authority := membersAuthority(path)
+	if authority == nil {
 		return nil, time.Time{}, false
 	}
-	env, err := decodeMembersEnvelope(data, strict)
+	doc, found, err := authority.GetStateDocument(context.Background(), membersAuthorityScope, membersStateKind)
+	if err != nil || !found {
+		return nil, time.Time{}, false
+	}
+	env, err := decodeMembersEnvelope(doc.JSON)
 	if err != nil {
 		return nil, time.Time{}, false
 	}
@@ -135,65 +134,39 @@ func LoadExternal(path string) (members []string, asOf time.Time, ok bool) {
 	return out, env.AsOf, true
 }
 
-// SaveExternal writes members + asOf atomically to daemon.db after attachment.
-// Its file branch remains for the cutover codec and isolated legacy tests.
+// SaveExternal writes members + asOf atomically to daemon.db under the binding
+// of path, and refuses without one.
 func SaveExternal(path string, members []string, asOf time.Time) error {
-	if authority := membersAuthority(path); authority != nil {
-		normalized, err := normalizeMembers(members)
-		if err != nil {
-			return err
-		}
-		env := membersFile{
-			Version: currentMembersFileVersion, AsOf: asOf,
-			Source: "wikipedia", URL: WikipediaURL,
-			Count: len(normalized), Members: normalized,
-		}
-		if _, err := validateMembersEnvelope(env, true); err != nil {
-			return err
-		}
-		payload, err := json.Marshal(env)
-		if err != nil {
-			return fmt.Errorf("marshal members authority: %w", err)
-		}
-		metadata, err := json.Marshal(struct {
-			Version int    `json:"version"`
-			Count   int    `json:"count"`
-			Source  string `json:"source"`
-			URL     string `json:"url"`
-		}{currentMembersFileVersion, len(normalized), "Wikipedia", WikipediaURL})
-		if err != nil {
-			return fmt.Errorf("marshal members metadata: %w", err)
-		}
-		return saveMembersAuthority(context.Background(), authority, payload, metadata, asOf)
+	authority := membersAuthority(path)
+	if authority == nil {
+		return errors.New("SPX members authority is not attached")
+	}
+	normalized, err := normalizeMembers(members)
+	if err != nil {
+		return err
 	}
 	env := membersFile{
-		Version: currentMembersFileVersion,
-		AsOf:    asOf,
-		Source:  "wikipedia",
-		URL:     WikipediaURL,
-		Count:   len(members),
-		Members: members,
+		Version: currentMembersFileVersion, AsOf: asOf,
+		Source: "wikipedia", URL: WikipediaURL,
+		Count: len(normalized), Members: normalized,
 	}
-	data, err := json.MarshalIndent(env, "", "  ")
+	if _, err := validateMembersEnvelope(env); err != nil {
+		return err
+	}
+	payload, err := json.Marshal(env)
 	if err != nil {
-		return fmt.Errorf("marshal members file: %w", err)
+		return fmt.Errorf("marshal members authority: %w", err)
 	}
-	return xdgcache.WriteAtomic(path, data)
-}
-
-func loadMembersPayload(path string) (payload []byte, strict, ok bool) {
-	if authority := membersAuthority(path); authority != nil {
-		doc, found, err := authority.GetStateDocument(context.Background(), membersAuthorityScope, membersStateKind)
-		if err != nil || !found {
-			return nil, true, false
-		}
-		return append([]byte(nil), doc.JSON...), true, true
-	}
-	data, err := os.ReadFile(path)
+	metadata, err := json.Marshal(struct {
+		Version int    `json:"version"`
+		Count   int    `json:"count"`
+		Source  string `json:"source"`
+		URL     string `json:"url"`
+	}{currentMembersFileVersion, len(normalized), "Wikipedia", WikipediaURL})
 	if err != nil {
-		return nil, false, false
+		return fmt.Errorf("marshal members metadata: %w", err)
 	}
-	return data, false, true
+	return saveMembersAuthority(context.Background(), authority, payload, metadata, asOf)
 }
 
 func membersAuthority(path string) *corestore.Store {
@@ -218,15 +191,15 @@ func canonicalMembersPath(path string) (string, error) {
 	return filepath.Clean(abs), nil
 }
 
-func decodeMembersEnvelope(payload []byte, strict bool) (membersFile, error) {
+func decodeMembersEnvelope(payload []byte) (membersFile, error) {
 	var env membersFile
 	if err := json.Unmarshal(payload, &env); err != nil {
 		return membersFile{}, err
 	}
-	return validateMembersEnvelope(env, strict)
+	return validateMembersEnvelope(env)
 }
 
-func validateMembersEnvelope(env membersFile, strict bool) (membersFile, error) {
+func validateMembersEnvelope(env membersFile) (membersFile, error) {
 	if env.Version != currentMembersFileVersion || env.AsOf.IsZero() {
 		return membersFile{}, fmt.Errorf("invalid members envelope: version=%d as_of=%s", env.Version, env.AsOf)
 	}
@@ -237,11 +210,9 @@ func validateMembersEnvelope(env membersFile, strict bool) (membersFile, error) 
 	if err != nil {
 		return membersFile{}, err
 	}
-	if strict && (env.Count != len(normalized) || env.Source != "wikipedia" || env.URL != WikipediaURL || !slices.Equal(env.Members, normalized)) {
+	if env.Count != len(normalized) || env.Source != "wikipedia" || env.URL != WikipediaURL || !slices.Equal(env.Members, normalized) {
 		return membersFile{}, errors.New("members authority envelope is not canonical")
 	}
-	env.Count = len(normalized)
-	env.Members = normalized
 	return env, nil
 }
 
@@ -293,7 +264,7 @@ func saveAuthorityDocument(ctx context.Context, authority *corestore.Store, kind
 	return fmt.Errorf("save SPX %s authority: %w", kind, corestore.ErrRevisionConflict)
 }
 
-// membersFile is the on-disk envelope. Mirrors the gamma-zero store's
+// membersFile is the stored envelope. Mirrors the gamma-zero store's
 // shape (version + descriptive fields + payload) but kept distinct
 // because there's no benefit to sharing the type (the consumers are
 // disjoint and the gate semantics differ).

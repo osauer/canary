@@ -9,14 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
-	"github.com/osauer/canary/v5/internal/xdgcache"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
@@ -34,7 +32,6 @@ const (
 // history.
 type HistoryCache struct {
 	mu             sync.Mutex
-	dir            string // sealed legacy cache; never used after UseCoreStore
 	authority      *corestore.Store
 	mem            map[string]HistoryCacheEntry
 	freshFor       time.Duration
@@ -56,9 +53,8 @@ type HistoryCacheEntry struct {
 }
 
 // HistoryCache exported constructors & methods.
-func NewHistoryCache(dir string, logWarnf func(format string, args ...any)) *HistoryCache {
+func NewHistoryCache(logWarnf func(format string, args ...any)) *HistoryCache {
 	return &HistoryCache{
-		dir:            dir,
 		mem:            map[string]HistoryCacheEntry{},
 		freshFor:       regimeHistoryCacheFreshFor,
 		maxFallbackAge: regimeHistoryCacheMaxFallbackAge,
@@ -66,8 +62,8 @@ func NewHistoryCache(dir string, logWarnf func(format string, args ...any)) *His
 	}
 }
 
-// UseCoreStore makes daemon.db the only authority; the cache directory is no
-// longer read.
+// UseCoreStore attaches daemon.db. Without it the cache keeps bars in memory
+// only.
 func (c *HistoryCache) UseCoreStore(store *corestore.Store) error {
 	if c == nil {
 		return fmt.Errorf("regime history cache: nil store")
@@ -80,11 +76,6 @@ func (c *HistoryCache) UseCoreStore(store *corestore.Store) error {
 	c.authority = store
 	c.mem = map[string]HistoryCacheEntry{}
 	return nil
-}
-
-// HistoryCacheDefaultDir is the legacy cache directory.
-func HistoryCacheDefaultDir() (string, error) {
-	return xdgcache.CacheDir("regime-history")
 }
 
 // Fetch returns fresh cached bars or calls fetcher. A failed or thin answer
@@ -195,23 +186,12 @@ func (c *HistoryCache) Put(sym string, days int, bars []ibkrlib.HistoricalBar, f
 
 func (c *HistoryCache) loadLocked(sym string, days int) (HistoryCacheEntry, error) {
 	key := c.key(sym, days)
-	var data []byte
-	if c.authority != nil {
-		var ok bool
-		var err error
-		data, ok, err = stateio.LoadMarketState(c.authority, c.scope(sym, days), HistoryStateKind)
-		if err != nil {
-			return HistoryCacheEntry{}, fmt.Errorf("read regime HMDS authority for %s: %w", key, err)
-		}
-		if !ok {
-			return HistoryCacheEntry{}, os.ErrNotExist
-		}
-	} else {
-		var err error
-		data, err = os.ReadFile(c.path(sym, days))
-		if err != nil {
-			return HistoryCacheEntry{}, err
-		}
+	data, ok, err := stateio.LoadMarketState(c.authority, c.scope(sym, days), HistoryStateKind)
+	if err != nil {
+		return HistoryCacheEntry{}, fmt.Errorf("read regime HMDS authority for %s: %w", key, err)
+	}
+	if !ok {
+		return HistoryCacheEntry{}, os.ErrNotExist
 	}
 	var entry HistoryCacheEntry
 	if err := json.Unmarshal(data, &entry); err != nil {
@@ -225,45 +205,30 @@ func (c *HistoryCache) loadLocked(sym string, days int) (HistoryCacheEntry, erro
 
 func (c *HistoryCache) saveLocked(entry HistoryCacheEntry) error {
 	source, method := c.source()
-	if c.authority != nil {
-		payload, err := json.Marshal(entry)
-		if err != nil {
-			return err
-		}
-		metadata, err := json.Marshal(struct {
-			Version   int       `json:"version"`
-			Symbol    string    `json:"symbol"`
-			Days      int       `json:"days"`
-			FetchedAt time.Time `json:"fetched_at"`
-			BarCount  int       `json:"bar_count"`
-			Method    string    `json:"method"`
-		}{
-			Version: 1, Symbol: entry.Symbol, Days: entry.Days,
-			FetchedAt: entry.FetchedAt, BarCount: len(entry.Bars), Method: method,
-		})
-		if err != nil {
-			return err
-		}
-		scope := c.scope(entry.Symbol, entry.Days)
-		return stateio.SaveMarketState(c.authority, scope, HistoryStateKind, corestore.ObservationInput{
-			ScopeKey: scope, Source: source, Kind: regimeHistoryObservationKind,
-			ObservedAt: entry.FetchedAt, ContentType: "application/json",
-			Payload: payload, MetadataJSON: metadata, DecisionEligible: true,
-		})
-	}
-	if err := os.MkdirAll(c.dir, 0o755); err != nil {
-		return err
-	}
-	data, err := json.Marshal(entry)
+	payload, err := json.Marshal(entry)
 	if err != nil {
 		return err
 	}
-	path := c.path(entry.Symbol, entry.Days)
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+	metadata, err := json.Marshal(struct {
+		Version   int       `json:"version"`
+		Symbol    string    `json:"symbol"`
+		Days      int       `json:"days"`
+		FetchedAt time.Time `json:"fetched_at"`
+		BarCount  int       `json:"bar_count"`
+		Method    string    `json:"method"`
+	}{
+		Version: 1, Symbol: entry.Symbol, Days: entry.Days,
+		FetchedAt: entry.FetchedAt, BarCount: len(entry.Bars), Method: method,
+	})
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	scope := c.scope(entry.Symbol, entry.Days)
+	return stateio.SaveMarketState(c.authority, scope, HistoryStateKind, corestore.ObservationInput{
+		ScopeKey: scope, Source: source, Kind: regimeHistoryObservationKind,
+		ObservedAt: entry.FetchedAt, ContentType: "application/json",
+		Payload: payload, MetadataJSON: metadata, DecisionEligible: true,
+	})
 }
 
 func regimeHistoryAuthorityScope(sym string, days int) string {
@@ -291,10 +256,6 @@ func (c *HistoryCache) source() (source, method string) {
 		return "futu.opend", "moomoo OpenD daily bars"
 	}
 	return regimeHistorySource, "IBKR HMDS daily bars"
-}
-
-func (c *HistoryCache) path(sym string, days int) string {
-	return filepath.Join(c.dir, sanitizeRegimeSeriesID(c.key(sym, days))+".json")
 }
 
 func regimeHistoryCacheKey(sym string, days int) string {

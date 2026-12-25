@@ -63,7 +63,6 @@ func TestPostReleaseBookPremiumCapContextInvalidatesAdmission(t *testing.T) {
 			writeRulebookTestFile(t, path, text)
 			manager.reload()
 			if kind == "regime transition" {
-				s.rules.rulesRegimeStageLoaded = true
 				s.rules.rulesRegimeStage = rulesRegimeStageState{Version: 1, Bucket: "confirmed", Stage: "PANIC", AsOf: s.orderNow()}
 			}
 			pol := s.rulebookPolicy()
@@ -89,7 +88,6 @@ func TestCurrentPremiumCapsRecheckedAtWire(t *testing.T) {
 			manager, path, _ := rulebookTestManager(t)
 			manager.reload()
 			s.policies.rulebookPolicies = manager
-			s.rules.rulesRegimeStageLoaded = true
 			s.rules.rulesRegimeStage = rulesRegimeStageState{}
 			if kind == "regime" {
 				writeRulebookTestFile(t, path, "policy_version = 4\n[regime_confirmed]\npremium_budget_watch_pct = 10\npremium_budget_act_pct = 12\n")

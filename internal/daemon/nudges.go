@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -64,30 +63,20 @@ type nudgeConfirmedEventState struct {
 }
 
 type nudgeStateStore struct {
-	mu       sync.Mutex
-	path     string // legacy importer/test helper only
-	core     *corestore.Store
-	revision int64
-	now      func() time.Time
-	// writeState is a test seam for atomic-write/rename failures. Production
-	// uses stateio.WritePrivateStateAtomic.
-	writeState func(string, []byte) error
-	loaded     bool
-	loadErr    bool
-	fault      bool
-	state      nudgeStateFileV1
-	committed  nudgeStateFileV1
+	mu        sync.Mutex
+	core      *corestore.Store // nil until bindCore; every use is refused before
+	revision  int64
+	now       func() time.Time
+	fault     bool
+	state     nudgeStateFileV1
+	committed nudgeStateFileV1
 }
 
 func (s *Server) installNudgeStateStore() {
 	if s == nil {
 		return
 	}
-	path, err := stateio.DefaultTradingStatePath(governanceNudgeStateFile)
-	if err != nil {
-		s.warnf("governance nudges: resolve state path: %v (durable one-shot facts unavailable)", err)
-	}
-	s.policies.nudges = &nudgeStateStore{path: path, now: s.now}
+	s.policies.nudges = &nudgeStateStore{now: s.now}
 	if s.policies.riskCapital != nil {
 		s.policies.riskCapital.SetObserveConfirmedFlows(s.observeConfirmedFlows)
 	}
@@ -116,8 +105,8 @@ func (st *nudgeStateStore) bindCore(ctx context.Context, core *corestore.Store) 
 		return fmt.Errorf("governance nudge state is missing from SQLite; initialization was not completed")
 	}
 	st.mu.Lock()
-	st.core, st.revision, st.loaded = core, revision, true
-	st.loadErr, st.fault = false, false
+	st.core, st.revision = core, revision
+	st.fault = false
 	st.state = cloneNudgeState(state)
 	st.committed = cloneNudgeState(state)
 	st.mu.Unlock()
@@ -142,41 +131,7 @@ func normalizeNudgeState(persisted *nudgeStateFileV1) {
 	}
 }
 
-func (st *nudgeStateStore) loadLocked() {
-	if st.loaded {
-		return
-	}
-	st.loaded = true
-	st.state = nudgeStateFileV1{Version: governanceNudgeStateVersion}
-	st.committed = cloneNudgeState(st.state)
-	if strings.TrimSpace(st.path) == "" {
-		st.loadErr = true
-		return
-	}
-	raw, err := os.ReadFile(st.path)
-	if os.IsNotExist(err) {
-		return
-	}
-	if err != nil {
-		st.loadErr = true
-		return
-	}
-	var persisted nudgeStateFileV1
-	if json.Unmarshal(raw, &persisted) != nil || persisted.Version != governanceNudgeStateVersion {
-		st.loadErr = true
-		return
-	}
-	normalizeNudgeState(&persisted)
-	st.state = persisted
-	st.committed = cloneNudgeState(persisted)
-}
-
 func (st *nudgeStateStore) persistLocked() error {
-	if st.loadErr || (st.core == nil && strings.TrimSpace(st.path) == "") {
-		st.fault = true
-		st.state = cloneNudgeState(st.committed)
-		return fmt.Errorf("governance nudge persistence is unavailable")
-	}
 	st.state.Version = governanceNudgeStateVersion
 	raw, err := json.Marshal(st.state)
 	if err != nil {
@@ -184,30 +139,16 @@ func (st *nudgeStateStore) persistLocked() error {
 		st.state = cloneNudgeState(st.committed)
 		return err
 	}
-	if st.core != nil {
-		saved, err := st.core.CompareAndSwapStateDocument(context.Background(), corestore.StateDocumentCAS{
-			ScopeKey: stateio.DaemonStateScope, Kind: stateKindNudges,
-			ExpectedRevision: st.revision, JSON: raw,
-		})
-		if err != nil {
-			st.fault = true
-			st.state = cloneNudgeState(st.committed)
-			return err
-		}
-		st.revision = saved.Revision
-		st.committed = cloneNudgeState(st.state)
-		st.fault = false
-		return nil
-	}
-	writeState := st.writeState
-	if writeState == nil {
-		writeState = stateio.WritePrivateStateAtomic
-	}
-	if err := writeState(st.path, raw); err != nil {
+	saved, err := st.core.CompareAndSwapStateDocument(context.Background(), corestore.StateDocumentCAS{
+		ScopeKey: stateio.DaemonStateScope, Kind: stateKindNudges,
+		ExpectedRevision: st.revision, JSON: raw,
+	})
+	if err != nil {
 		st.fault = true
 		st.state = cloneNudgeState(st.committed)
 		return err
 	}
+	st.revision = saved.Revision
 	st.committed = cloneNudgeState(st.state)
 	st.fault = false
 	return nil
@@ -219,8 +160,7 @@ func (st *nudgeStateStore) healthOK() bool {
 	}
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	st.loadLocked()
-	return !st.loadErr && !st.fault && (st.core == nil || st.core.Health().Ready)
+	return st.core != nil && !st.fault && st.core.Health().Ready
 }
 
 func (st *nudgeStateStore) recordShadow(policyIdentity, latchEpisode string, riskIncreasing, exempt, wouldBlock bool) error {
@@ -231,8 +171,7 @@ func (st *nudgeStateStore) recordShadow(policyIdentity, latchEpisode string, ris
 	latchEpisode = strings.TrimSpace(latchEpisode)
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	st.loadLocked()
-	if st.loadErr {
+	if st.core == nil {
 		return fmt.Errorf("governance nudge persistence is unavailable")
 	}
 	before := cloneNudgeState(st.state)
@@ -279,9 +218,8 @@ func (st *nudgeStateStore) shadowObservation(policyIdentity, latchEpisode string
 	}
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	st.loadLocked()
 	shadow := st.state.Shadow
-	if st.loadErr || st.fault || shadow.Count <= 0 || shadow.PolicyIdentity != policyIdentity || shadow.LatchEpisode != latchEpisode {
+	if st.core == nil || st.fault || shadow.Count <= 0 || shadow.PolicyIdentity != policyIdentity || shadow.LatchEpisode != latchEpisode {
 		return nil, 0
 	}
 	return risk.EvaluateShadowWouldBlock(risk.ShadowWouldBlockInput{
@@ -313,9 +251,8 @@ func (st *nudgeStateStore) observeConfirmedFlows(snapshot riskcapital.NudgeConfi
 
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	st.loadLocked()
 	before := cloneNudgeState(st.state)
-	if st.loadErr {
+	if st.core == nil {
 		return fmt.Errorf("governance nudge persistence is unavailable")
 	}
 	if st.state.ConfirmedCoverage == nil {
@@ -399,8 +336,7 @@ func (st *nudgeStateStore) confirmedSnapshotContext(ctx context.Context, current
 	}
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	st.loadLocked()
-	if st.loadErr || st.fault || st.state.ConfirmedCoverage == nil {
+	if st.core == nil || st.fault || st.state.ConfirmedCoverage == nil {
 		return nil, nil, false, nil
 	}
 	coverageState := st.state.ConfirmedCoverage
@@ -455,8 +391,7 @@ func (st *nudgeStateStore) migratePolicyIdentity(c *risk.Constitution) error {
 	}
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	st.loadLocked()
-	if st.loadErr {
+	if st.core == nil {
 		return fmt.Errorf("governance nudge persistence is unavailable")
 	}
 	if st.state.Shadow.PolicyIdentity != stateio.OpaqueIdentity("risk-policy", c.FingerprintKey()) {

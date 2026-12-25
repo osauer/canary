@@ -246,7 +246,6 @@ func (s *Server) latchSimulatedRegimeStage(ctx context.Context) {
 			return
 		}
 		s.rules.rulesRegimeStage = rulesRegimeStageState{Version: rulesRegimeStageStateVer, Bucket: risk.RegimeBucketCalm, Stage: rpc.LifecycleQuiet, AsOf: now}
-		s.rules.rulesRegimeStageLoaded = true
 	}
 	latch()
 	go func() {

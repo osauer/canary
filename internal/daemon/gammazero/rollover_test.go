@@ -182,11 +182,7 @@ func newGammaRolloverRun(t *testing.T, retainedAt, startedAt string) *gammaRollo
 		retainedAt: gammaRolloverNY(t, retainedAt),
 	}
 	retained := hydrateGammaComputed(gammaRolloverResult(r.retainedAt, "unclassified_data_warning"))
-	seed := gammastore.NewZeroStore("")
-	if err := seed.UseCoreStore(r.store); err != nil {
-		t.Fatal(err)
-	}
-	if err := seed.Save(rpc.GammaZeroScopeCombined, stateio.NYSessionKey(r.retainedAt), retained); err != nil {
+	if err := gammastore.NewZeroStore(r.store).Save(rpc.GammaZeroScopeCombined, stateio.NYSessionKey(r.retainedAt), retained); err != nil {
 		t.Fatal(err)
 	}
 	r.cache = newGammaRolloverCache(t, r.store, gammaRolloverNY(t, startedAt))
@@ -349,7 +345,7 @@ func openGammaRolloverStore(t *testing.T) *corestore.Store {
 // constructor followed by the daemon.db attachment.
 func newGammaRolloverCache(t *testing.T, store *corestore.Store, now time.Time) *gammaZeroCache {
 	t.Helper()
-	cache := newGammaZeroCacheWithStore(gammastore.NewZeroStore(""), now, nil)
+	cache := newGammaZeroCacheWithStore(nil, now, nil)
 	if err := cache.useCoreStore(store); err != nil {
 		t.Fatal(err)
 	}

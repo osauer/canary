@@ -32,7 +32,7 @@ func TestGammaPrewarmFailureStreakWarnsOnce(t *testing.T) {
 		}
 		return outage
 	}
-	log := gammaLogf{inner: New("", deps).log}
+	log := gammaLogf{inner: New(deps).log}
 	expiries := []string{"20261016", "20261019", "20261020", "20261021", "20261022", "20261023"}
 	cause := errors.New("IBKR 200 on contract details")
 	warns := func() []string {
@@ -84,7 +84,7 @@ func TestGammaPrewarmFailureStreakWarnsOnce(t *testing.T) {
 // once, not once per retry.
 func TestGammaCombineSPYUnavailableWarnsOncePerStreak(t *testing.T) {
 	buf := &gammaCaptureLog{}
-	s := New("", testDeps(buf))
+	s := New(testDeps(buf))
 	old := runGammaUnderlyingPhase
 	t.Cleanup(func() { runGammaUnderlyingPhase = old })
 	runGammaUnderlyingPhase = func(_ *Service, _ context.Context, _ *ibkrlib.Connector, underlying string, _ rpc.GammaZeroParams, _ *atomic.Int32, _ int32) (*rpc.GammaZeroComputed, error) {

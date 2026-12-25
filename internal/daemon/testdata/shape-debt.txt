@@ -155,7 +155,7 @@ cash_policy_edit.go 877
 cash_policy_handlers.go 178
 cash_policy_presets.go 177
 cash_policy_settings.go 773
-cash_sweep_orders.go 225
+cash_sweep_orders.go 224
 chain.go 164
 core_rebalance.go 220
 coverage.go 241
@@ -178,7 +178,7 @@ market_history_store.go 413
 market_read.go 476
 market_read_held.go 171
 market_tape.go 294
-nudges.go 526
+nudges.go 467
 opportunity_engine.go 449
 opportunity_policy_manager.go 173
 option_exit_evidence.go 432
@@ -192,7 +192,7 @@ order_staging_store.go 186
 order_uncovered_short.go 156
 order_write_helpers.go 218
 owner_exit_plan.go 293
-platform_settings.go 892
+platform_settings.go 864
 portfolio_plan.go 220
 proposal_automatic.go 369
 proposal_automatic_submit.go 229
@@ -201,9 +201,9 @@ proposal_cash_sweep.go 223
 proposal_currency_leveling_bundle.go 172
 proposal_generate.go 1126
 proposal_opportunity_store.go 523
-proposal_outcomes.go 360
+proposal_outcomes.go 281
 proposal_queue.go 567
-proposal_queue_executor.go 160
+proposal_queue_executor.go 159
 proposal_safety_clone.go 451
 proposal_same_contract.go 313
 proposal_snapshot_state.go 374
@@ -218,7 +218,7 @@ reduce.go 447
 reduce_portfolio.go 306
 reduce_scope.go 187
 regime.go 343
-regime_decisions.go 201
+regime_decisions.go 169
 regime_fetch_macro.go 386
 regime_fetch_market.go 470
 regime_projection_recovery.go 300
@@ -230,7 +230,6 @@ setup_profiles.go 231
 stock_add.go 339
 strategy_add.go 312
 strategy_orders.go 259
-stress_decisions.go 152
 subs.go 472
 
 [global]
@@ -273,8 +272,8 @@ subs.go 1
 [surface]
 
 [total]
-lines that need nothing of Server 41319
-methods of Server and functions that take it 1744
+lines that need nothing of Server 41032
+methods of Server and functions that take it 1741
 
 [lock]
 Server.mu -> gatewayAppWatch.mu 1
@@ -358,7 +357,6 @@ brokerWriteRuntime.brokerWriteMu -> reconFXQuoteCache.mu 1
 brokerWriteRuntime.brokerWriteMu -> regimeDecisionJournal.mu 1
 brokerWriteRuntime.brokerWriteMu -> regimeRuntime.regimeConsumerWakeMu 1
 brokerWriteRuntime.brokerWriteMu -> regimeRuntime.regimeProjectionRepairMu 1
-brokerWriteRuntime.brokerWriteMu -> regimecore.Gaps.mu 1
 brokerWriteRuntime.brokerWriteMu -> regimecore.SnapshotCache.mu 1
 brokerWriteRuntime.brokerWriteMu -> regimecore.StreakStore.mu 1
 brokerWriteRuntime.brokerWriteMu -> riskPolicyManager.mu 1

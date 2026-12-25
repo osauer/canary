@@ -7,22 +7,15 @@ import (
 	"context"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/gammastore"
 	"github.com/osauer/canary/v5/internal/daemon/gammazero"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
-// installGamma builds the zero-gamma service on the user's cache directory.
-// Without one (neither XDG_CACHE_HOME nor HOME is set) the service has no
-// stores, and Start fails when it attaches daemon.db to them.
+// installGamma builds the zero-gamma service; Start attaches daemon.db to it.
 func (s *Server) installGamma() {
-	dir, err := gammastore.ZeroStoreDefaultDir()
-	if err != nil {
-		s.logger.Warnf("gamma cache: resolve dir: %v (persistence disabled)", err)
-	}
-	s.gamma = gammazero.New(dir, s.gammaDeps())
+	s.gamma = gammazero.New(s.gammaDeps())
 }
 
 // gammaDeps binds the zero-gamma service to this daemon.

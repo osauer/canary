@@ -42,8 +42,7 @@ const (
 	// morning, 0.96 by midday, on constant leg coverage), so a sub-preferred
 	// median is disclosure-worthy but not rank-blocking. Below the
 	// block bar the fitted curves the sweep repriced with are bad
-	// enough to hard-block ranking. Both bars are heuristic pending
-	// calibration from the gamma-skew-diagnostics journal.
+	// enough to hard-block ranking. Both bars are heuristic.
 	gammaPreferredSPYSkewRSquared = 0.70
 	gammaPreferredSkewRSquared    = 0.75
 	gammaBlockSkewRSquared        = 0.50

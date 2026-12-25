@@ -42,6 +42,15 @@ func openMarketTestCoreStore(t *testing.T) *corestore.Store {
 	return store
 }
 
+func newStoredStreaks(t *testing.T) *regimecore.StreakStore {
+	t.Helper()
+	streaks := regimecore.NewStreakStore()
+	if err := streaks.UseCoreStore(openMarketTestCoreStore(t)); err != nil {
+		t.Fatal(err)
+	}
+	return streaks
+}
+
 func hygSpyRedSnapshot(at time.Time) *rpc.RegimeSnapshotResult {
 	return &rpc.RegimeSnapshotResult{
 		AsOf: at,
@@ -74,7 +83,7 @@ func hygSpyBlindSnapshot(at time.Time) *rpc.RegimeSnapshotResult {
 // market (rpc.regimeLifecycleOutageHidesConfirmation).
 func TestRegimeHeldRedKeepsItsConfirmationLatch(t *testing.T) {
 	ny := marketcal.NewYork()
-	store := regimecore.NewStreakStore(t.TempDir())
+	store := newStoredStreaks(t)
 	measured := time.Date(2026, 8, 4, 2, 24, 0, 0, ny)
 	(&Server{}).populateStreaksWithStore(hygSpyRedSnapshot(measured), store)
 	store.Latch(regimecore.StreakKeyHYGSPY)
@@ -93,7 +102,7 @@ func TestRegimeHeldRedKeepsItsConfirmationLatch(t *testing.T) {
 
 func TestRegimeBandHeldWhenInputsUnavailable(t *testing.T) {
 	ny := marketcal.NewYork()
-	store := regimecore.NewStreakStore(t.TempDir())
+	store := newStoredStreaks(t)
 	measured := time.Date(2026, 8, 4, 2, 24, 0, 0, ny)
 
 	if p := (&Server{}).populateStreaksWithStore(hygSpyRedSnapshot(measured), store)[rpc.RegimeIndicatorHYGSPY]; p.Band != "red" || p.Held {
@@ -243,9 +252,7 @@ func TestRegimeProjectionReceiptIdentityAndGapRejection(t *testing.T) {
 			server := &Server{
 				coreStore: store,
 				logger:    NewLogger(&bytes.Buffer{}, "error"),
-				rules: rulesRuntime{
-					rulesRegimeStageLoaded: true,
-				},
+				rules:     rulesRuntime{},
 			}
 			if test.receiptRevision > 0 {
 				receiptPublication := publication
@@ -323,7 +330,7 @@ func TestRegimeStreakProjectionSurvivesNotDueFreezeAcrossRestart(t *testing.T) {
 		t.Fatalf("commit regime evaluation: %v", err)
 	}
 
-	restarted := regimecore.NewStreakStore("")
+	restarted := regimecore.NewStreakStore()
 	if err := restarted.UseCoreStore(store); err != nil {
 		t.Fatal(err)
 	}
@@ -388,7 +395,7 @@ func projectionRecoveryPersistSnapshot(t *testing.T, store *corestore.Store, sna
 
 func projectionRecoverySeedStreakStore(t *testing.T, store *corestore.Store, publication regimecore.SnapshotPublication, entries map[string]regimecore.StreakEntry) *regimecore.StreakStore {
 	t.Helper()
-	streaks := regimecore.NewStreakStore("")
+	streaks := regimecore.NewStreakStore()
 	if err := streaks.UseCoreStore(store); err != nil {
 		t.Fatal(err)
 	}
@@ -400,7 +407,7 @@ func projectionRecoverySeedStreakStore(t *testing.T, store *corestore.Store, pub
 
 func projectionRecoverySeedExactProjections(t *testing.T, server *Server, snapshot *rpc.RegimeSnapshotResult, publication regimecore.SnapshotPublication, decisionEvent string) {
 	t.Helper()
-	streaks := regimecore.NewStreakStore("")
+	streaks := regimecore.NewStreakStore()
 	if err := streaks.UseCoreStore(server.coreStore); err != nil {
 		t.Fatal(err)
 	}
@@ -412,7 +419,7 @@ func projectionRecoverySeedExactProjections(t *testing.T, server *Server, snapsh
 	projectionRecoverySeedRuleProjection(t, server.coreStore, snapshot, publication)
 	server.regime.regimeDecisions = &regimeDecisionJournal{core: server.coreStore}
 	if decisionEvent == regimeDecisionEventRecorded {
-		if err := server.regime.regimeDecisions.appendPublicationContext(t.Context(), publication.PublishedAt, snapshot, publication); err != nil {
+		if err := server.regime.regimeDecisions.appendPublicationContext(t.Context(), snapshot, publication); err != nil {
 			t.Fatalf("seed exact decision event: %v", err)
 		}
 	}
@@ -518,18 +525,18 @@ func runStressAuthorityTick(t *testing.T, reader *stressAuthorityTestReader) str
 			stressEvaluationSourceReaderForTest: reader,
 		},
 		regime: regimeRuntime{
-			stressDecisions: &stressDecisionJournal{path: filepath.Join(t.TempDir(), "canary-decisions.jsonl")},
+			stressDecisions: &stressDecisionJournal{core: openMarketTestCoreStore(t)},
 		},
 	}
 	if !server.stressEvaluationTick(t.Context()) {
 		t.Fatal("stress evaluation tick did not publish")
 	}
-	raw, err := os.ReadFile(server.regime.stressDecisions.path)
-	if err != nil {
-		t.Fatalf("read stress decision: %v", err)
+	events, err := loadAllCoreEvents(t.Context(), server.regime.stressDecisions.core, coreEventStressDecision)
+	if err != nil || len(events) != 1 {
+		t.Fatalf("read stress decision: %d events, %v; want one", len(events), err)
 	}
 	var line stressDecisionLine
-	if err := json.Unmarshal(bytes.TrimSpace(raw), &line); err != nil {
+	if err := json.Unmarshal(events[0].PayloadJSON, &line); err != nil {
 		t.Fatalf("decode stress decision: %v", err)
 	}
 	return line

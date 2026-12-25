@@ -31,7 +31,8 @@ import (
 // evidence) are replayed on every bind; statement facts come from retained
 // broker evidence. A versioned CAS document owns what those sources cannot
 // rebuild: peak, latch, applied statement corrections, daily equity samples,
-// overrides. The legacy files below are read only by the importer and tests.
+// overrides. The JSON files below are used only by a store that tests build
+// without daemon.db.
 //
 // The drawdown brake reads this state, and its block tier refuses risk-adding
 // orders at preview, at admission and at the final send. A fact this store
@@ -142,7 +143,8 @@ type capitalEventReplay struct {
 // SQLiteDocument is the complete authoritative capital state.
 // Capital declarations and governance evidence live with the current facts
 // so a state transition and the evidence explaining it commit under one CAS.
-// The old JSONL files are read only by the explicit cutover importer.
+// The JSONL files are read only by a store without daemon.db, which tests alone
+// build.
 type SQLiteDocument struct {
 	Version     int         `json:"version"`
 	State       StateFileV1 `json:"state"`
@@ -553,7 +555,7 @@ func (st *Store) appendPolicyJournalLocked(entry map[string]any) {
 		}
 		return
 	}
-	AppendRiskPolicyJournal(entry)
+	appendRiskPolicyJournal(entry)
 }
 
 func integerAny(value any) (int64, bool) {

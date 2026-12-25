@@ -115,7 +115,6 @@ func (s *Server) routeTable() map[string]route {
 		api.StrategyReplay.Name:       serve(api.StrategyReplay, "strategy", s.handleStrategyReplay),
 		api.CoreResolve.Name:          serve(api.CoreResolve, "core listing lookup", s.handleCoreResolve),
 		api.AlertCandidates.Name:      serve(api.AlertCandidates, "alerts", s.handleAlertCandidates),
-		api.AlertStatus.Name:          serve(api.AlertStatus, "alerts", s.handleAlertStatus),
 		api.AlertDeliveryProof.Name:   serve(api.AlertDeliveryProof, "alerts", s.handleAlertDeliveryProof),
 		api.RulesHistory.Name:         serve(api.RulesHistory, "rules, mandate and risk policy", s.handleRulesHistory),
 		api.ReconEquity.Name:          serve(api.ReconEquity, "reconciliation", s.handleReconEquity),

@@ -24,7 +24,6 @@ import (
 // unavailable to Desk for it, never a silent fallback to another write path.
 const (
 	MethodDeskExecutionCapabilities = "desk.execution.capabilities"
-	MethodDeskExecutionPrepareBatch = "desk.execution.prepare_batch"
 	MethodDeskExecutionSubmit       = "desk.execution.submit"
 	MethodDeskExecutionLookup       = "desk.execution.lookup"
 )
@@ -110,21 +109,6 @@ type DeskExecutionAdd = canaryrpc.DeskExecutionAdd
 
 // DeskExecutionItem is [canaryrpc.DeskExecutionItem].
 type DeskExecutionItem = canaryrpc.DeskExecutionItem
-
-// DeskExecutionPrepareBatchParams is [canaryrpc.DeskExecutionPrepareBatchParams].
-type DeskExecutionPrepareBatchParams = canaryrpc.DeskExecutionPrepareBatchParams
-
-// DeskExecutionBatchTerms is [canaryrpc.DeskExecutionBatchTerms].
-type DeskExecutionBatchTerms = canaryrpc.DeskExecutionBatchTerms
-
-// DeskExecutionBatchTermsKind names DeskExecutionBatchTerms.
-const DeskExecutionBatchTermsKind = "canary.desk_batch"
-
-// DeskExecutionBatchItem is [canaryrpc.DeskExecutionBatchItem].
-type DeskExecutionBatchItem = canaryrpc.DeskExecutionBatchItem
-
-// DeskExecutionPrepareBatchResult is [canaryrpc.DeskExecutionPrepareBatchResult].
-type DeskExecutionPrepareBatchResult = canaryrpc.DeskExecutionPrepareBatchResult
 
 // DeskBatchAuthorization is [canaryrpc.DeskBatchAuthorization].
 type DeskBatchAuthorization = canaryrpc.DeskBatchAuthorization

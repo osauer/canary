@@ -38,6 +38,9 @@ func TestNudgeSnapshotGradesEachSourceByItsOwnEvidence(t *testing.T) {
 			now := time.Now().Add(time.Second)
 			s.now = func() time.Time { return now }
 			s.installNudgeStateStore()
+			if err := s.policies.nudges.bindCore(t.Context(), openFreshStateStore(t)); err != nil {
+				t.Fatal(err)
+			}
 			store, policy := s.policies.riskCapital, s.policies.riskPolicies.active
 			reconcileNow(t, store)
 			if tc.equity > 0 {

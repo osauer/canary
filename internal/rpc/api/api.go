@@ -61,7 +61,6 @@ var (
 	StrategyReplay                       = rpc.Define[rpc.StrategyReplayParams, rpc.StrategyReplayResult](rpc.MethodStrategyReplay)
 	CoreResolve                          = rpc.Define[rpc.CoreResolveParams, rpc.CoreResolveResult](rpc.MethodCoreResolve)
 	AlertCandidates                      = rpc.Define[rpc.AlertCandidatesParams, rpc.AlertCandidateSnapshot](rpc.MethodAlertCandidates)
-	AlertStatus                          = rpc.Define[rpc.AlertStatusParams, rpc.AlertStatusResult](rpc.MethodAlertStatus)
 	AlertDeliveryProof                   = rpc.Define[rpc.PushDeliveryProof, rpc.AlertDeliveryProofResult](rpc.MethodAlertDeliveryProof)
 	RulesHistory                         = rpc.Define[rpc.RulesHistoryParams, rpc.RulesHistoryResult](rpc.MethodRulesHistory)
 	ReconEquity                          = rpc.Define[rpc.ReconEquityParams, rpc.ReconEquityResult](rpc.MethodReconEquity)

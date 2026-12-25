@@ -45,10 +45,6 @@ import (
 const (
 	liveMarkType  = "strategy.mark.v2"
 	liveMarkLimit = 10000
-	// legacyLiveMarkType is the mark v3.25.4 and earlier kept under scope
-	// strategy/<id>, naming no account, mode or line. Those rows stay in the
-	// event log for audit and are never read as a measure (liveMarkBinding).
-	legacyLiveMarkType = "strategy.mark.v1"
 )
 
 // errLiveMarkScopeUnresolved is the kill test's answer while the account or

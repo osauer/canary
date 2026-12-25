@@ -19,7 +19,6 @@ const (
 
 	stateKindNudges           = "governance_nudges"
 	stateKindRulesRegimeStage = "rules_regime_stage"
-	stateKindProposalOutcomes = "proposal_outcomes"
 
 	coreEventRegimeDecision   = "regime_decision"
 	coreEventStressDecision   = "stress_decision"
@@ -65,8 +64,7 @@ func eachCoreEventPage(ctx context.Context, core *corestore.Store, eventType str
 
 // bindAuthoritativeDaemonState is called by Start after the daemon owns the
 // process/state locks and before it publishes a socket or touches the broker.
-// Every attached store replaces any value loaded by a legacy test/import
-// helper and from this point onward has no file fallback.
+// None of these stores keeps anything before it is attached.
 func (s *Server) bindAuthoritativeDaemonState(ctx context.Context, core *corestore.Store) error {
 	if s == nil || core == nil {
 		return fmt.Errorf("daemon SQLite authority is unavailable")

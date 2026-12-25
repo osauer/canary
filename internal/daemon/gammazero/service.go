@@ -69,10 +69,9 @@ type Service struct {
 	startOnce sync.Once
 }
 
-// New returns a service that persists under dir until UseCoreStore
-// attaches daemon.db. With an empty dir it keeps results in memory only,
-// carries neither open interest nor expiry grids between computes and has no
-// stores to attach: UseCoreStore then fails, and a daemon does not start on it.
+// New returns a service without stores: until UseCoreStore attaches daemon.db
+// it keeps results in memory only and carries neither open interest nor expiry
+// grids between computes.
 //
 // When a store is attached, the cache's first use loads any persisted result
 // from today's NY session as the current one, so the first caller after a
@@ -80,22 +79,11 @@ type Service struct {
 // is served as last-good context. See docs/docs/internals/gamma-cache.md for
 // the cost/benefit rationale (cold combined runs can cross the 5-min
 // threshold).
-func New(dir string, deps Deps) *Service {
+func New(deps Deps) *Service {
 	s := &Service{deps: deps}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	log := &gammaStreakLog{deps: deps}
-	if dir == "" {
-		s.gammaZeroCache = newGammaZeroCacheWithStore(nil, time.Now(), log)
-	} else {
-		s.gammaZeroCache = newGammaZeroCacheWithStore(gammastore.NewZeroStore(dir), time.Now(), log)
-		if diagPath, err := gammaSkewDiagDefaultPath(); err == nil {
-			s.skewDiag = &gammaSkewDiagJournal{path: diagPath}
-		} else {
-			deps.Warnf("gamma skew diag: resolve path: %v (journaling disabled)", err)
-		}
-		s.openInterest = gammastore.NewOpenInterestStore(dir)
-		s.grids = gammastore.NewExpiryGridStore(dir)
-	}
+	s.gammaZeroCache = newGammaZeroCacheWithStore(nil, time.Now(), log)
 	s.setPublicationCallback(deps.Published)
 	return s
 }
@@ -106,12 +94,8 @@ func (s *Service) UseCoreStore(store *corestore.Store) error {
 	if err := s.useCoreStore(store); err != nil {
 		return fmt.Errorf("attach gamma authority: %w", err)
 	}
-	if err := s.openInterest.UseCoreStore(store); err != nil {
-		return fmt.Errorf("attach gamma OI authority: %w", err)
-	}
-	if err := s.grids.UseCoreStore(store); err != nil {
-		return fmt.Errorf("attach gamma expiry-grid authority: %w", err)
-	}
+	s.openInterest = gammastore.NewOpenInterestStore(store)
+	s.grids = gammastore.NewExpiryGridStore(store)
 	return nil
 }
 

@@ -4,11 +4,9 @@
 package daemon
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -28,7 +26,6 @@ const (
 )
 
 type proposalOutcomeStore struct {
-	Path        string // legacy unit/import helper only
 	core        *corestore.Store
 	mu          sync.Mutex
 	outcomeKeys map[string]struct{}
@@ -64,26 +61,13 @@ type proposalOutcomeMark struct {
 	Shadow bool `json:"shadow,omitempty"`
 }
 
-func defaultProposalOutcomesPath() (string, error) {
-	return stateio.DefaultTradingStatePath("trade-proposal-outcomes.jsonl")
-}
-
-func newProposalOutcomeStore(path string) *proposalOutcomeStore {
-	return &proposalOutcomeStore{Path: path}
-}
-
 func (s *Server) installProposalOutcomeStore() {
-	path, err := defaultProposalOutcomesPath()
-	if err != nil {
-		s.warnf("trade proposal outcomes: resolve state path: %v (outcome book disabled)", err)
-		return
-	}
-	s.engines.proposalOutcomes = newProposalOutcomeStore(path)
+	s.engines.proposalOutcomes = &proposalOutcomeStore{}
 }
 
 func (s *proposalOutcomeStore) AppendMark(mark proposalOutcomeMark) error {
-	if s == nil || (s.core == nil && s.Path == "") {
-		return fmt.Errorf("proposal outcome path is empty")
+	if s == nil || s.core == nil {
+		return fmt.Errorf("proposal outcome authority is not attached")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -121,41 +105,21 @@ func (s *proposalOutcomeStore) appendMarkLocked(mark proposalOutcomeMark) error 
 	if err != nil {
 		return fmt.Errorf("marshal proposal outcome: %w", err)
 	}
-	if s.core != nil {
-		key, err := stateio.CoreStoreEventKey(context.Background(), s.core, coreEventProposalOutcome, mark.At, data, 0)
-		if err != nil {
-			return err
-		}
-		if _, err := s.core.AppendEvents(context.Background(), []corestore.EventInput{{
-			ScopeKey: stateio.DaemonStateScope, EventKey: key, Type: coreEventProposalOutcome,
-			Action: stateio.CoreEventActionRecord, Origin: stateio.CoreEventOriginDaemon,
-			OccurredAt: mark.At, PayloadJSON: data,
-			Projection: corestore.EventProjection{ProposalOutcome: &corestore.ProposalOutcomeProjection{
-				ProposalKey: proposalOutcomeSubject(mark), Revision: mark.Revision,
-				Bucket: mark.Bucket, Symbol: mark.Symbol, SecType: mark.SecType,
-				Action: mark.Action, State: mark.State,
-			}},
-		}}); err != nil {
-			return fmt.Errorf("append proposal outcome to SQLite: %w", err)
-		}
-		s.outcomeKeys[identity] = struct{}{}
-		return nil
-	}
-	if err := stateio.EnsurePrivateStateDir(s.Path); err != nil {
+	key, err := stateio.CoreStoreEventKey(context.Background(), s.core, coreEventProposalOutcome, mark.At, data, 0)
+	if err != nil {
 		return err
 	}
-	data = append(data, '\n')
-	f, err := os.OpenFile(s.Path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-	if err != nil {
-		return fmt.Errorf("open proposal outcomes %s: %w", s.Path, err)
-	}
-	defer func() { _ = f.Close() }()
-	if err := f.Chmod(0o600); err != nil {
-		return fmt.Errorf("chmod proposal outcomes: %w", err)
-	}
-	if _, err := f.Write(data); err != nil {
-		s.outcomeKeys = nil
-		return fmt.Errorf("append proposal outcome: %w", err)
+	if _, err := s.core.AppendEvents(context.Background(), []corestore.EventInput{{
+		ScopeKey: stateio.DaemonStateScope, EventKey: key, Type: coreEventProposalOutcome,
+		Action: stateio.CoreEventActionRecord, Origin: stateio.CoreEventOriginDaemon,
+		OccurredAt: mark.At, PayloadJSON: data,
+		Projection: corestore.EventProjection{ProposalOutcome: &corestore.ProposalOutcomeProjection{
+			ProposalKey: proposalOutcomeSubject(mark), Revision: mark.Revision,
+			Bucket: mark.Bucket, Symbol: mark.Symbol, SecType: mark.SecType,
+			Action: mark.Action, State: mark.State,
+		}},
+	}}); err != nil {
+		return fmt.Errorf("append proposal outcome to SQLite: %w", err)
 	}
 	s.outcomeKeys[identity] = struct{}{}
 	return nil
@@ -163,42 +127,16 @@ func (s *proposalOutcomeStore) appendMarkLocked(mark proposalOutcomeMark) error 
 
 func (s *proposalOutcomeStore) loadOutcomeKeysLocked() (map[string]struct{}, error) {
 	out := map[string]struct{}{}
-	if s.core != nil {
-		events, err := loadAllCoreEvents(context.Background(), s.core, coreEventProposalOutcome)
-		if err != nil {
-			return nil, err
-		}
-		for _, event := range events {
-			var mark proposalOutcomeMark
-			if err := json.Unmarshal(event.PayloadJSON, &mark); err != nil {
-				return nil, fmt.Errorf("decode proposal outcome event %d: %w", event.EventSeq, err)
-			}
-			out[proposalOutcomeIdentity(mark)] = struct{}{}
-		}
-		return out, nil
-	}
-	f, err := os.Open(s.Path)
+	events, err := loadAllCoreEvents(context.Background(), s.core, coreEventProposalOutcome)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return out, nil
-		}
-		return nil, fmt.Errorf("open proposal outcomes %s: %w", s.Path, err)
+		return nil, err
 	}
-	defer func() { _ = f.Close() }()
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if line == "" {
-			continue
-		}
+	for _, event := range events {
 		var mark proposalOutcomeMark
-		if err := json.Unmarshal([]byte(line), &mark); err != nil {
-			return nil, fmt.Errorf("decode proposal outcome: %w", err)
+		if err := json.Unmarshal(event.PayloadJSON, &mark); err != nil {
+			return nil, fmt.Errorf("decode proposal outcome event %d: %w", event.EventSeq, err)
 		}
 		out[proposalOutcomeIdentity(mark)] = struct{}{}
-	}
-	if err := sc.Err(); err != nil {
-		return nil, fmt.Errorf("read proposal outcomes: %w", err)
 	}
 	return out, nil
 }
@@ -212,46 +150,20 @@ func (s *proposalOutcomeStore) loadOutcomeKeysLocked() (map[string]struct{}, err
 // offer and does not count. Raw proposal identities are used only to count
 // distinct subjects and never returned.
 func (s *proposalOutcomeStore) SessionSummary() (offered, acted int, day string, ok bool, err error) {
-	if s == nil || (s.core == nil && s.Path == "") {
+	if s == nil || s.core == nil {
 		return 0, 0, "", false, nil
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var marks []proposalOutcomeMark
-	if s.core != nil {
-		events, loadErr := loadAllCoreEvents(context.Background(), s.core, coreEventProposalOutcome)
-		if loadErr != nil {
-			return 0, 0, "", false, loadErr
-		}
-		for _, event := range events {
-			var mark proposalOutcomeMark
-			if json.Unmarshal(event.PayloadJSON, &mark) == nil {
-				marks = append(marks, mark)
-			}
-		}
-	} else {
-		f, err := os.Open(s.Path)
-		if err != nil {
-			if os.IsNotExist(err) {
-				return 0, 0, "", false, nil
-			}
-			return 0, 0, "", false, fmt.Errorf("open proposal outcomes %s: %w", s.Path, err)
-		}
-		defer func() { _ = f.Close() }()
-		sc := bufio.NewScanner(f)
-		sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-		for sc.Scan() {
-			line := strings.TrimSpace(sc.Text())
-			if line == "" {
-				continue
-			}
-			var mark proposalOutcomeMark
-			if json.Unmarshal([]byte(line), &mark) == nil {
-				marks = append(marks, mark)
-			}
-		}
-		if err := sc.Err(); err != nil {
-			return 0, 0, "", false, fmt.Errorf("read proposal outcomes: %w", err)
+	events, loadErr := loadAllCoreEvents(context.Background(), s.core, coreEventProposalOutcome)
+	if loadErr != nil {
+		return 0, 0, "", false, loadErr
+	}
+	for _, event := range events {
+		var mark proposalOutcomeMark
+		if json.Unmarshal(event.PayloadJSON, &mark) == nil {
+			marks = append(marks, mark)
 		}
 	}
 	offeredByDay := map[string]map[string]struct{}{}

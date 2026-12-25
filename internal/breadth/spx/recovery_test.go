@@ -90,7 +90,7 @@ func TestRecoveryGateStopsOnLaterFailureAndKeepsProgress(t *testing.T) {
 	if e.windows["SYNTA"].LastBarAt != "2026-09-25" {
 		t.Fatal("successful progress lost")
 	}
-	if reloaded := New(e.store, fake, Options{}); reloaded.windows["SYNTA"].LastBarAt != "2026-09-25" {
+	if reloaded := newStoredEngine(t, e.store.authority, fake, Options{}); reloaded.windows["SYNTA"].LastBarAt != "2026-09-25" {
 		t.Fatal("progress not checkpointed")
 	}
 }

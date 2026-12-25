@@ -28,13 +28,12 @@ import (
 // Hold reasons of the settling rule for a queued record. Neither names an
 // order, symbol or account.
 const (
-	queuedHoldHandOrderReason   = "an order placed outside Canary's gate after the owner signed, or modified since, is still working at the broker; this sends once it fills or is cancelled, inside the window"
-	queuedHoldUnverifiedReason  = "the broker's open-order inventory is unavailable, so a new or modified hand order cannot be ruled out; this sends once it can, inside the window"
-	queuedHoldBrokerLinkReason  = "the broker link to IBKR Gateway/TWS is not ready"
-	queuedHoldUnscopedReason    = "the broker session has no concrete account and paper/live mode yet"
-	queuedHoldSessionReason     = "the regular session is not open"
-	queuedMinWake               = time.Second
-	queuedIntentNotStagedReason = "the send intent could not be persisted; nothing was sent"
+	queuedHoldHandOrderReason  = "an order placed outside Canary's gate after the owner signed, or modified since, is still working at the broker; this sends once it fills or is cancelled, inside the window"
+	queuedHoldUnverifiedReason = "the broker's open-order inventory is unavailable, so a new or modified hand order cannot be ruled out; this sends once it can, inside the window"
+	queuedHoldBrokerLinkReason = "the broker link to IBKR Gateway/TWS is not ready"
+	queuedHoldUnscopedReason   = "the broker session has no concrete account and paper/live mode yet"
+	queuedHoldSessionReason    = "the regular session is not open"
+	queuedMinWake              = time.Second
 	// queuedSendingStale is how long a record may stay sending in this
 	// process before its outcome write is taken as lost and the order journal
 	// decides, as after a restart. The executor sends synchronously, so

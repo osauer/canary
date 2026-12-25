@@ -642,7 +642,5 @@ func (s *Server) journalRiskPolicyTransition(prev, next string, c *risk.Constitu
 	}
 	if s.policies.riskCapital != nil {
 		_ = s.policies.riskCapital.RecordDeskGovernanceEvent(entry)
-	} else {
-		riskcapital.AppendRiskPolicyJournal(entry)
 	}
 }

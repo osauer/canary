@@ -6,6 +6,7 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -18,20 +19,12 @@ import (
 )
 
 // regimeDecisionJournal appends one typed SQLite event per decision-relevant
-// snapshot. It is the forward-collection corpus for threshold calibration;
-// the path branch survives only as a unit/import oracle. Events are deduped on
-// the semantic fingerprint with an hourly heartbeat for time-in-state data.
+// snapshot. It is the forward-collection corpus for threshold calibration.
+// Which snapshots are due is decided by the projection that calls it: a new
+// semantic fingerprint, with an hourly heartbeat for time-in-state data.
 type regimeDecisionJournal struct {
-	path string // legacy unit/import helper only
+	mu   sync.Mutex
 	core *corestore.Store
-
-	mu              sync.Mutex
-	lastFingerprint string
-	lastWrite       time.Time
-}
-
-func regimeDecisionsDefaultPath() (string, error) {
-	return stateio.DefaultTradingStatePath("regime-decisions.jsonl")
 }
 
 const regimeDecisionHeartbeat = time.Hour
@@ -63,8 +56,8 @@ type regimeDecisionLine struct {
 	// blending pre- and post-cutover behaviour.
 	CurrencyPolicy string `json:"currency_policy,omitempty"`
 	// SnapshotRevision binds a due journal event to the authoritative Regime
-	// publication that produced it. Zero is retained only for legacy/import
-	// helpers; runtime events use a stable per-revision event key.
+	// publication that produced it, and gives it a stable per-revision event
+	// key. Zero on events older than that binding.
 	SnapshotRevision int64 `json:"snapshot_revision,omitempty"`
 	// Runtime revisions carry the complete authoritative tuple. Fingerprint
 	// remains below as the legacy/history-index key, while this typed value
@@ -101,114 +94,71 @@ type regimeDecisionIndicator struct {
 	ThresholdsLabel string   `json:"thresholds_label,omitempty"`
 }
 
-func (s *Server) journalRegimeDecisionPublicationContext(ctx context.Context, res *rpc.RegimeSnapshotResult, publication regimecore.SnapshotPublication) error {
-	if s == nil || s.regime.regimeDecisions == nil || res == nil {
-		return nil
-	}
-	if !s.regimeJournalEnabled() {
-		return nil
-	}
-	when := publication.PublishedAt.UTC()
-	if when.IsZero() {
-		when = time.Now().UTC()
-	}
-	if err := s.regime.regimeDecisions.appendPublicationContext(ctx, when, res, publication); err != nil {
-		s.logger.Warnf("regime: decisions journal append failed: %v", err)
-		return err
-	}
-	return nil
-}
-
 func (s *Server) regimeJournalEnabled() bool {
 	return regimeJournalEnabledFrom(s.policies.platformSettings.snapshot())
 }
 
-// append journals one deduped regime decision. Since phase 2 the mutex is
-// held across marshal, directory ensure, open, write, and close — the
-// writer-quiescence contract journal rotation relies on (a live-file
-// rename is invisible to an open-per-append writer only while no append
-// is in flight).
-func (j *regimeDecisionJournal) appendPublicationContext(ctx context.Context, now time.Time, res *rpc.RegimeSnapshotResult, publication regimecore.SnapshotPublication) error {
+// appendPublicationContext journals the decision of one authoritative
+// publication. Publications reach this writer only after the durable projection
+// marker selected the recorded disposition. They use a revision-stable event
+// key; equal-fingerprint skips are represented by that marker and never enter
+// this append path.
+func (j *regimeDecisionJournal) appendPublicationContext(ctx context.Context, res *rpc.RegimeSnapshotResult, publication regimecore.SnapshotPublication) error {
 	if j == nil || res == nil {
 		return nil
 	}
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	if publication.Revision > 0 {
-		publication.PublishedAt = publication.PublishedAt.UTC()
-		if err := regimecore.ValidateSnapshotPublication(publication); err != nil {
-			return err
-		}
-		if res.Fingerprint != publication.Fingerprint {
-			return fmt.Errorf("regime decision snapshot fingerprint does not match publication revision %d", publication.Revision)
-		}
-		now = publication.PublishedAt
+	if j.core == nil {
+		return errors.New("regime decision authority is not attached")
 	}
-	fp := res.Fingerprint.Key
-	// Authoritative publications reach this writer only after the durable
-	// projection marker selected the recorded disposition. They use a
-	// revision-stable event key; equal-fingerprint skips are represented by
-	// that marker and never enter this append path. Legacy/import callers have
-	// no publication identity, so they retain process-local heartbeat dedupe.
-	if publication.Revision == 0 && fp != "" && fp == j.lastFingerprint && now.Sub(j.lastWrite) < regimeDecisionHeartbeat {
-		return nil
+	publication.PublishedAt = publication.PublishedAt.UTC()
+	if err := regimecore.ValidateSnapshotPublication(publication); err != nil {
+		return err
 	}
+	if res.Fingerprint != publication.Fingerprint {
+		return fmt.Errorf("regime decision snapshot fingerprint does not match publication revision %d", publication.Revision)
+	}
+	now := publication.PublishedAt
 	line := buildRegimeDecisionLine(now, res, publication)
 	b, err := json.Marshal(line)
 	if err != nil {
 		return err
 	}
-	if j.core != nil {
-		indicators := make([]corestore.RegimeIndicatorProjection, 0, len(line.Indicators))
-		for _, indicator := range regimecore.StreakIndicators {
-			key := indicator.Key()
-			value, ok := line.Indicators[key]
-			if !ok {
-				continue
-			}
-			var streak *int64
-			if value.StreakSessions != 0 {
-				v := int64(value.StreakSessions)
-				streak = &v
-			}
-			indicators = append(indicators, corestore.RegimeIndicatorProjection{
-				Indicator: key, Status: value.Status, Band: value.Band,
-				Value: value.Value, Depth: value.Depth, StreakSessions: streak,
-				Freshness: value.Freshness, Eligible: value.Eligible,
-				Latched: value.Latched, ThresholdsLabel: value.ThresholdsLabel,
-			})
+	indicators := make([]corestore.RegimeIndicatorProjection, 0, len(line.Indicators))
+	for _, indicator := range regimecore.StreakIndicators {
+		key := indicator.Key()
+		value, ok := line.Indicators[key]
+		if !ok {
+			continue
 		}
-		key := ""
-		if publication.Revision > 0 {
-			key = fmt.Sprintf("%s:snapshot:%020d", coreEventRegimeDecision, publication.Revision)
-		} else {
-			var err error
-			key, err = stateio.CoreStoreEventKey(ctx, j.core, coreEventRegimeDecision, now, b, 0)
-			if err != nil {
-				return err
-			}
+		var streak *int64
+		if value.StreakSessions != 0 {
+			v := int64(value.StreakSessions)
+			streak = &v
 		}
-		projection := corestore.EventProjection{}
-		if line.Stage != "" {
-			projection.RegimeDecision = &corestore.RegimeDecisionProjection{
-				DecisionKey: key, Stage: line.Stage, Severity: line.Severity,
-				Readiness: line.Readiness, Confidence: line.Confidence,
-				Verdict: line.Verdict, Fingerprint: line.Fingerprint, Indicators: indicators,
-			}
-		}
-		_, err = j.core.AppendEvents(ctx, []corestore.EventInput{{
-			ScopeKey: stateio.DaemonStateScope, EventKey: key, Type: coreEventRegimeDecision,
-			Action: stateio.CoreEventActionRecord, Origin: stateio.CoreEventOriginDaemon,
-			OccurredAt: now, PayloadJSON: b, Projection: projection,
-		}})
-		if err != nil {
-			return err
-		}
-		j.lastFingerprint, j.lastWrite = fp, now
-		return nil
+		indicators = append(indicators, corestore.RegimeIndicatorProjection{
+			Indicator: key, Status: value.Status, Band: value.Band,
+			Value: value.Value, Depth: value.Depth, StreakSessions: streak,
+			Freshness: value.Freshness, Eligible: value.Eligible,
+			Latched: value.Latched, ThresholdsLabel: value.ThresholdsLabel,
+		})
 	}
-	j.lastFingerprint, j.lastWrite = fp, now
-	return stateio.AppendPrivateLine(j.path, b)
+	key := fmt.Sprintf("%s:snapshot:%020d", coreEventRegimeDecision, publication.Revision)
+	projection := corestore.EventProjection{}
+	if line.Stage != "" {
+		projection.RegimeDecision = &corestore.RegimeDecisionProjection{
+			DecisionKey: key, Stage: line.Stage, Severity: line.Severity,
+			Readiness: line.Readiness, Confidence: line.Confidence,
+			Verdict: line.Verdict, Fingerprint: line.Fingerprint, Indicators: indicators,
+		}
+	}
+	_, err = j.core.AppendEvents(ctx, []corestore.EventInput{{
+		ScopeKey: stateio.DaemonStateScope, EventKey: key, Type: coreEventRegimeDecision,
+		Action: stateio.CoreEventActionRecord, Origin: stateio.CoreEventOriginDaemon,
+		OccurredAt: now, PayloadJSON: b, Projection: projection,
+	}})
+	return err
 }
 
 func buildRegimeDecisionLine(now time.Time, res *rpc.RegimeSnapshotResult, publication regimecore.SnapshotPublication) regimeDecisionLine {

@@ -55,7 +55,7 @@ func regimeVotes(t *testing.T, days []regimeHistoryDay, first int) map[int]*rpc.
 		in.spy = append(in.spy, ibkrlib.HistoricalBar{Date: d.date, Close: d.spy, High: d.spy})
 		in.vvix = append(in.vvix, regimecore.SeriesPoint{Date: d.day, Value: d.vvix})
 	}
-	streaks := regimecore.NewStreakStore(t.TempDir()).CloneForRegimeEvaluation()
+	streaks := regimecore.NewStreakStore().CloneForRegimeEvaluation()
 	out := map[int]*rpc.RegimeSnapshotResult{}
 	for i, d := range days {
 		in.hyOAS = append(in.hyOAS, regimecore.SeriesPoint{Date: d.day, Value: *d.hyOAS})

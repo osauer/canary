@@ -6,15 +6,11 @@ package gammastore
 import (
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
-	"github.com/osauer/canary/v5/internal/xdgcache"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
@@ -30,23 +26,21 @@ import (
 // dailies listed since the snapshot — never produces an already-settled
 // pick.
 //
-// Layering mirrors OpenInterestStore: in-memory map in front,
-// JSON-per-symbol files behind (same cache dir as the gamma-zero
-// result store), lazy disk reads. The fallback path is the ONLY
+// Layering mirrors OpenInterestStore: in-memory map in front, one daemon.db
+// document per symbol behind, read lazily. The fallback path is the ONLY
 // consumer — a successful live fetch always wins, so this cache can
 // never serve stale data while the gateway is healthy. Persistence
 // matters because the June 9 daemon restarted mid-outage; a memory-only
 // grid would not have survived to help.
 type ExpiryGridStore struct {
-	dir       string // sealed legacy cache; never used after UseCoreStore
 	authority *corestore.Store
 
 	mu  sync.Mutex
 	mem map[string]expiryGridEntry
-	// diskChecked marks symbols whose file was already read (or found
-	// absent) so repeated fallbacks during one outage don't re-stat the
-	// disk on every compute.
-	diskChecked map[string]bool
+	// storeChecked marks symbols whose document was already read (or found
+	// absent) so repeated fallbacks during one outage don't read the
+	// database on every compute.
+	storeChecked map[string]bool
 }
 
 type expiryGridEntry struct {
@@ -54,7 +48,7 @@ type expiryGridEntry struct {
 	asOf    time.Time
 }
 
-// expiryGridPersistEnvelope is the on-disk shape. Version bumps on
+// expiryGridPersistEnvelope is the stored shape. Version bumps on
 // incompatible changes; the classed map reuses the wire type the
 // connector returns so load → use needs no conversion.
 type expiryGridPersistEnvelope struct {
@@ -82,35 +76,16 @@ func expiryGridAuthorityScope(sym string) string {
 // still contains today's near expiries.
 const gammaExpiryGridMaxAge = 5 * 24 * time.Hour
 
-// NewExpiryGridStore returns a store over the legacy cache directory dir until
-// UseCoreStore attaches daemon.db.
-func NewExpiryGridStore(dir string) *ExpiryGridStore {
+// NewExpiryGridStore returns a store over daemon.db.
+func NewExpiryGridStore(core *corestore.Store) *ExpiryGridStore {
 	return &ExpiryGridStore{
-		dir:         dir,
-		mem:         map[string]expiryGridEntry{},
-		diskChecked: map[string]bool{},
+		authority:    core,
+		mem:          map[string]expiryGridEntry{},
+		storeChecked: map[string]bool{},
 	}
 }
 
-// UseCoreStore makes daemon.db the only authority; dir is no longer read.
-func (g *ExpiryGridStore) UseCoreStore(store *corestore.Store) error {
-	if g == nil {
-		return fmt.Errorf("expiry grid: nil store")
-	}
-	if store == nil {
-		return fmt.Errorf("expiry grid: nil corestore")
-	}
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	g.authority = store
-	// An attachment is an authority boundary: discard anything that may have
-	// been hydrated from legacy files before the daemon acquired its lock.
-	g.mem = map[string]expiryGridEntry{}
-	g.diskChecked = map[string]bool{}
-	return nil
-}
-
-// NoteFetched records a successful live fetch, in memory and on disk.
+// NoteFetched records a successful live fetch, in memory and in daemon.db.
 // Nil-safe receiver so the compute path needs no store wiring in tests.
 //
 // Poisoning guard: fetchOptionExpiriesData returns partial frames as
@@ -132,8 +107,8 @@ func (g *ExpiryGridStore) NoteFetched(sym string, classed map[string][]ibkrlib.E
 			sym, len(held.classed), len(classed))
 	}
 	g.mem[sym] = expiryGridEntry{classed: classed, asOf: now}
-	g.diskChecked[sym] = true // memory is now at least as fresh as disk
-	return g.writeAtomicLocked(sym, expiryGridPersistEnvelope{
+	g.storeChecked[sym] = true // memory is now at least as fresh as the store
+	return g.saveLocked(sym, expiryGridPersistEnvelope{
 		Version: currentExpiryGridPersistVersion,
 		Symbol:  sym,
 		AsOf:    now,
@@ -142,8 +117,8 @@ func (g *ExpiryGridStore) NoteFetched(sym string, classed map[string][]ibkrlib.E
 }
 
 // Fallback returns the freshest known grid for sym when it is no older
-// than gammaExpiryGridMaxAge. Memory first, then a lazy one-time disk
-// read. Nil-safe receiver.
+// than gammaExpiryGridMaxAge. Memory first, then a lazy one-time read
+// of daemon.db. Nil-safe receiver.
 func (g *ExpiryGridStore) Fallback(sym string, now time.Time) (map[string][]ibkrlib.ExpiryClassedStrikes, time.Time, bool) {
 	if g == nil {
 		return nil, time.Time{}, false
@@ -161,33 +136,22 @@ func (g *ExpiryGridStore) Fallback(sym string, now time.Time) (map[string][]ibkr
 	return entry.classed, entry.asOf, true
 }
 
-// heldLocked returns the in-memory entry, hydrating it from disk on the
-// first miss. Caller holds g.mu.
+// heldLocked returns the in-memory entry, hydrating it from daemon.db
+// on the first miss. Caller holds g.mu.
 func (g *ExpiryGridStore) heldLocked(sym string) (expiryGridEntry, bool) {
 	if entry, ok := g.mem[sym]; ok {
 		return entry, true
 	}
-	if g.diskChecked[sym] || (g.authority == nil && g.dir == "") {
+	if g.storeChecked[sym] {
 		return expiryGridEntry{}, false
 	}
-	g.diskChecked[sym] = true
-	var data []byte
-	if g.authority != nil {
-		var ok bool
-		var err error
-		data, ok, err = stateio.LoadMarketState(g.authority, expiryGridAuthorityScope(sym), ExpiryGridStateKind)
-		if err != nil || !ok {
-			return expiryGridEntry{}, false
-		}
-	} else {
-		var err error
-		data, err = os.ReadFile(filepath.Join(g.dir, expiryGridFilename(sym)))
-		if err != nil {
-			// Missing file is the normal cold case; read errors degrade to
-			// "no fallback available" — the caller already holds the live
-			// fetch error, which is the one worth surfacing.
-			return expiryGridEntry{}, false
-		}
+	g.storeChecked[sym] = true
+	// A missing document is the normal cold case; a failed read degrades to
+	// "no fallback available" — the caller already holds the live fetch error,
+	// which is the one worth surfacing.
+	data, ok, err := stateio.LoadMarketState(g.authority, expiryGridAuthorityScope(sym), ExpiryGridStateKind)
+	if err != nil || !ok {
+		return expiryGridEntry{}, false
 	}
 	var env expiryGridPersistEnvelope
 	if err := json.Unmarshal(data, &env); err != nil {
@@ -201,40 +165,28 @@ func (g *ExpiryGridStore) heldLocked(sym string) (expiryGridEntry, bool) {
 	return entry, true
 }
 
-// writeAtomicLocked mirrors ZeroStore.writeAtomic — per the
-// convention there, the small duplication is preferred over a generic
-// shared store layer. Caller holds g.mu.
-func (g *ExpiryGridStore) writeAtomicLocked(sym string, env expiryGridPersistEnvelope) error {
-	if g.authority != nil {
-		payload, err := json.Marshal(env)
-		if err != nil {
-			return fmt.Errorf("encode expiry grid authority for %s: %w", sym, err)
-		}
-		metadata, err := json.Marshal(struct {
-			Version    int       `json:"version"`
-			Symbol     string    `json:"symbol"`
-			AsOf       time.Time `json:"as_of"`
-			Method     string    `json:"method"`
-			ExpiryDays int       `json:"expiry_days"`
-		}{
-			Version: currentExpiryGridPersistVersion, Symbol: sym, AsOf: env.AsOf,
-			Method: "IBKR security-definition option parameters", ExpiryDays: len(env.Classed),
-		})
-		if err != nil {
-			return fmt.Errorf("encode expiry grid metadata for %s: %w", sym, err)
-		}
-		return stateio.SaveMarketState(g.authority, expiryGridAuthorityScope(sym), ExpiryGridStateKind, corestore.ObservationInput{
-			ScopeKey: expiryGridAuthorityScope(sym), Source: expiryGridSource,
-			Kind: expiryGridObservationKind, ObservedAt: env.AsOf,
-			ContentType: "application/json", Payload: payload, MetadataJSON: metadata, DecisionEligible: true,
-		})
+// saveLocked writes one symbol's document. Caller holds g.mu.
+func (g *ExpiryGridStore) saveLocked(sym string, env expiryGridPersistEnvelope) error {
+	payload, err := json.Marshal(env)
+	if err != nil {
+		return fmt.Errorf("encode expiry grid authority for %s: %w", sym, err)
 	}
-	if g.dir == "" {
-		return nil
+	metadata, err := json.Marshal(struct {
+		Version    int       `json:"version"`
+		Symbol     string    `json:"symbol"`
+		AsOf       time.Time `json:"as_of"`
+		Method     string    `json:"method"`
+		ExpiryDays int       `json:"expiry_days"`
+	}{
+		Version: currentExpiryGridPersistVersion, Symbol: sym, AsOf: env.AsOf,
+		Method: "IBKR security-definition option parameters", ExpiryDays: len(env.Classed),
+	})
+	if err != nil {
+		return fmt.Errorf("encode expiry grid metadata for %s: %w", sym, err)
 	}
-	return xdgcache.WriteJSONAtomic(filepath.Join(g.dir, expiryGridFilename(sym)), env)
-}
-
-func expiryGridFilename(sym string) string {
-	return "expiry-grid-" + strings.ToLower(sym) + ".json"
+	return stateio.SaveMarketState(g.authority, expiryGridAuthorityScope(sym), ExpiryGridStateKind, corestore.ObservationInput{
+		ScopeKey: expiryGridAuthorityScope(sym), Source: expiryGridSource,
+		Kind: expiryGridObservationKind, ObservedAt: env.AsOf,
+		ContentType: "application/json", Payload: payload, MetadataJSON: metadata, DecisionEligible: true,
+	})
 }

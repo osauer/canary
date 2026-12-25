@@ -226,7 +226,6 @@ func (s *Server) publishRulesRegimeStageState(state rulesRegimeStageState, publi
 	s.rules.rulesEvaluationMu.Lock()
 	s.rules.rulesRegimeStageMu.Lock()
 	s.rules.rulesRegimeStage = state
-	s.rules.rulesRegimeStageLoaded = true
 	s.rules.rulesRegimeStageMu.Unlock()
 
 	notify := s.claimRegimeConsumerPublication(publication)

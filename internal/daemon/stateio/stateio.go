@@ -197,23 +197,6 @@ func EnsurePrivateStateDir(path string) error {
 	return nil
 }
 
-// AppendPrivateLine appends line and a newline to the owner-only file at path,
-// creating the file and its directory when they are missing.
-func AppendPrivateLine(path string, line []byte) error {
-	if err := EnsurePrivateStateDir(path); err != nil {
-		return err
-	}
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	if _, err := f.Write(append(line, '\n')); err != nil {
-		_ = f.Close()
-		return err
-	}
-	return f.Close()
-}
-
 // WritePrivateStateAtomic writes data to path atomically with mode 0600.
 func WritePrivateStateAtomic(path string, data []byte) error {
 	return writePrivateState(path, data, false)

@@ -41,8 +41,7 @@ func MapProtection(input ProtectionInput, observedAt time.Time) SourceBatch {
 	}
 	batch := SourceBatch{
 		Source: rpc.AlertSourceProtection, Status: alertShadowStatusUnavailable, Reason: alertShadowReasonPortfolioEvidenceUnavailable,
-		AuthorityUniverse: rpc.AlertAuthorityUniverseJournaledAPIOrders,
-		InputAsOf:         input.AsOf.UTC(), ObservedAt: observedAt.UTC(), EvidenceAsOf: evidenceAsOf,
+		InputAsOf: input.AsOf.UTC(), ObservedAt: observedAt.UTC(), EvidenceAsOf: evidenceAsOf,
 		EvidenceHealth: rpc.AlertEvidenceUnavailable, FreshUntil: observedAt.UTC().Add(alertShadowProtectionSilenceHorizon),
 		PolicyFingerprint: policyFingerprint, NegativeSeverity: rpc.AlertSeverityWatch,
 		NegativeDestination: rpc.AlertDestinationAlerts, Scope: input.Scope, Observations: []EpisodeObservation{},

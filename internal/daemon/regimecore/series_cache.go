@@ -11,7 +11,6 @@ import (
 	"net"
 	"net/url"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -21,7 +20,6 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
-	"github.com/osauer/canary/v5/internal/xdgcache"
 )
 
 const (
@@ -53,7 +51,6 @@ const (
 // because one HTTP request timed out.
 type SeriesCache struct {
 	mu             sync.Mutex
-	dir            string // sealed legacy cache; never used after UseCoreStore
 	authority      *corestore.Store
 	mem            map[string]regimeSeriesCacheEntry
 	freshFor       time.Duration
@@ -95,9 +92,8 @@ type regimeSeriesCacheEntry struct {
 }
 
 // SeriesCache exported constructors & methods.
-func NewSeriesCache(dir string, warnf func(format string, args ...any)) *SeriesCache {
+func NewSeriesCache(warnf func(format string, args ...any)) *SeriesCache {
 	return &SeriesCache{
-		dir:            dir,
 		mem:            map[string]regimeSeriesCacheEntry{},
 		freshFor:       regimeSeriesCacheFreshFor,
 		maxFallbackAge: regimeSeriesCacheMaxFallbackAge,
@@ -231,8 +227,8 @@ func isTransportError(err error) bool {
 	return ok || errors.Is(err, context.Canceled)
 }
 
-// UseCoreStore makes daemon.db the only authority; the cache directory is no
-// longer read.
+// UseCoreStore attaches daemon.db. Without it the cache keeps series in memory
+// only.
 func (c *SeriesCache) UseCoreStore(store *corestore.Store) error {
 	if c == nil {
 		return fmt.Errorf("regime series cache: nil store")
@@ -245,11 +241,6 @@ func (c *SeriesCache) UseCoreStore(store *corestore.Store) error {
 	c.authority = store
 	c.mem = map[string]regimeSeriesCacheEntry{}
 	return nil
-}
-
-// SeriesCacheDefaultDir is the legacy cache directory.
-func SeriesCacheDefaultDir() (string, error) {
-	return xdgcache.CacheDir("regime-series")
 }
 
 // Fetch returns the cached series while it is fresh, otherwise calls fetcher.
@@ -377,23 +368,12 @@ func (c *SeriesCache) Put(seriesID string, points []SeriesPoint, fetchedAt time.
 }
 
 func (c *SeriesCache) loadLocked(seriesID string) (regimeSeriesCacheEntry, error) {
-	var data []byte
-	if c.authority != nil {
-		var ok bool
-		var err error
-		data, ok, err = stateio.LoadMarketState(c.authority, regimeSeriesAuthorityScope(seriesID), SeriesStateKind)
-		if err != nil {
-			return regimeSeriesCacheEntry{}, fmt.Errorf("read official series authority for %s: %w", seriesID, err)
-		}
-		if !ok {
-			return regimeSeriesCacheEntry{}, os.ErrNotExist
-		}
-	} else {
-		var err error
-		data, err = os.ReadFile(c.path(seriesID))
-		if err != nil {
-			return regimeSeriesCacheEntry{}, err
-		}
+	data, ok, err := stateio.LoadMarketState(c.authority, regimeSeriesAuthorityScope(seriesID), SeriesStateKind)
+	if err != nil {
+		return regimeSeriesCacheEntry{}, fmt.Errorf("read official series authority for %s: %w", seriesID, err)
+	}
+	if !ok {
+		return regimeSeriesCacheEntry{}, os.ErrNotExist
 	}
 	var entry regimeSeriesCacheEntry
 	if err := json.Unmarshal(data, &entry); err != nil {
@@ -406,46 +386,31 @@ func (c *SeriesCache) loadLocked(seriesID string) (regimeSeriesCacheEntry, error
 }
 
 func (c *SeriesCache) saveLocked(entry regimeSeriesCacheEntry) error {
-	if c.authority != nil {
-		payload, err := json.Marshal(entry)
-		if err != nil {
-			return err
-		}
-		latest, _ := LatestSeriesPoint(entry.Points)
-		metadata, err := json.Marshal(struct {
-			Version    int       `json:"version"`
-			SeriesID   string    `json:"series_id"`
-			FetchedAt  time.Time `json:"fetched_at"`
-			LatestDate time.Time `json:"latest_date"`
-			PointCount int       `json:"point_count"`
-			Method     string    `json:"method"`
-		}{
-			Version: 1, SeriesID: entry.SeriesID, FetchedAt: entry.FetchedAt,
-			LatestDate: latest.Date, PointCount: len(entry.Points), Method: "official published daily series",
-		})
-		if err != nil {
-			return err
-		}
-		scope := regimeSeriesAuthorityScope(entry.SeriesID)
-		return stateio.SaveMarketState(c.authority, scope, SeriesStateKind, corestore.ObservationInput{
-			ScopeKey: scope, Source: regimeSeriesObservationSource(entry.SeriesID),
-			Kind: regimeSeriesObservationKind, ObservedAt: entry.FetchedAt,
-			ContentType: "application/json", Payload: payload, MetadataJSON: metadata, DecisionEligible: true,
-		})
-	}
-	if err := os.MkdirAll(c.dir, 0o755); err != nil {
-		return err
-	}
-	data, err := json.Marshal(entry)
+	payload, err := json.Marshal(entry)
 	if err != nil {
 		return err
 	}
-	path := c.path(entry.SeriesID)
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+	latest, _ := LatestSeriesPoint(entry.Points)
+	metadata, err := json.Marshal(struct {
+		Version    int       `json:"version"`
+		SeriesID   string    `json:"series_id"`
+		FetchedAt  time.Time `json:"fetched_at"`
+		LatestDate time.Time `json:"latest_date"`
+		PointCount int       `json:"point_count"`
+		Method     string    `json:"method"`
+	}{
+		Version: 1, SeriesID: entry.SeriesID, FetchedAt: entry.FetchedAt,
+		LatestDate: latest.Date, PointCount: len(entry.Points), Method: "official published daily series",
+	})
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	scope := regimeSeriesAuthorityScope(entry.SeriesID)
+	return stateio.SaveMarketState(c.authority, scope, SeriesStateKind, corestore.ObservationInput{
+		ScopeKey: scope, Source: regimeSeriesObservationSource(entry.SeriesID),
+		Kind: regimeSeriesObservationKind, ObservedAt: entry.FetchedAt,
+		ContentType: "application/json", Payload: payload, MetadataJSON: metadata, DecisionEligible: true,
+	})
 }
 
 func regimeSeriesAuthorityScope(seriesID string) string {
@@ -463,26 +428,6 @@ func regimeSeriesObservationSource(seriesID string) string {
 	default:
 		return "fred"
 	}
-}
-
-func (c *SeriesCache) path(seriesID string) string {
-	return filepath.Join(c.dir, sanitizeRegimeSeriesID(seriesID)+".json")
-}
-
-func sanitizeRegimeSeriesID(seriesID string) string {
-	var b strings.Builder
-	for _, r := range seriesID {
-		switch {
-		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_', r == '.':
-			b.WriteRune(r)
-		default:
-			b.WriteByte('_')
-		}
-	}
-	if b.Len() == 0 {
-		return "series"
-	}
-	return b.String()
 }
 
 func latestAge(points []SeriesPoint, now time.Time) time.Duration {

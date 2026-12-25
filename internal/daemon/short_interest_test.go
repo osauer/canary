@@ -17,6 +17,14 @@ import (
 	"github.com/osauer/canary/v5/internal/xdgcache"
 )
 
+func writeShortInterestFile(dir string, publication any) error {
+	raw, err := json.Marshal(publication)
+	if err != nil {
+		return err
+	}
+	return xdgcache.WriteAtomic(filepath.Join(dir, "short-interest.json"), raw)
+}
+
 func TestShortInterestCachedSourceAndFullUniverse(t *testing.T) {
 	now := time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)
 	s := &Server{now: func() time.Time { return now }}
@@ -79,7 +87,7 @@ func TestShortInterestDurableCacheAndShutdown(t *testing.T) {
 	if !shortinterest.Valid(p, now) {
 		t.Fatal("valid cache rejected")
 	}
-	if err := xdgcache.WriteJSONAtomic(filepath.Join(dir, "short-interest.json"), p); err != nil {
+	if err := writeShortInterestFile(dir, p); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
@@ -117,7 +125,7 @@ func TestShortInterestFirstReadAfterQuietSpellWaitsForRefresh(t *testing.T) {
 	s := &Server{socketPath: filepath.Join(dir, "canary.sock"), now: func() time.Time { return now }}
 	s.marketCaches.marketEvents = offlineMarketEventCache(&now)
 	saved := shortinterest.Publication{URL: "https://cdn.finra.org/equity/otcmarket/biweekly/shrt20261030.csv", SettlementDate: "2026-10-30", FetchedAt: now.Add(-30 * 24 * time.Hour), Rows: []rpc.ShortInterestRow{{Symbol: "AAA", Market: "NYSE", ShortInterestShares: 100, SettlementDate: "2026-10-30"}}}
-	if err := xdgcache.WriteJSONAtomic(filepath.Join(dir, "short-interest.json"), saved); err != nil {
+	if err := writeShortInterestFile(dir, saved); err != nil {
 		t.Fatal(err)
 	}
 	fresh := shortinterest.Publication{URL: "https://cdn.finra.org/equity/otcmarket/biweekly/shrt20261113.csv", SettlementDate: "2026-11-13", Rows: []rpc.ShortInterestRow{{Symbol: "BBB", Market: "NYSE", ShortInterestShares: 200, SettlementDate: "2026-11-13"}}}
@@ -171,7 +179,7 @@ func TestShortInterestFirstReadAfterQuietSpellWaitsForRefresh(t *testing.T) {
 	now = time.Date(2026, 11, 29, 9, 0, 0, 0, time.UTC)
 	s = &Server{socketPath: filepath.Join(dir, "canary.sock"), now: func() time.Time { return now }}
 	s.marketCaches.marketEvents = offlineMarketEventCache(&now)
-	if err := xdgcache.WriteJSONAtomic(filepath.Join(dir, "short-interest.json"), saved); err != nil {
+	if err := writeShortInterestFile(dir, saved); err != nil {
 		t.Fatal(err)
 	}
 	fetchErr = errors.New("synthetic FINRA outage")

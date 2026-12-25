@@ -27,10 +27,7 @@ import (
 func TestAssembleEarningsCarriesTheWindowVerdict(t *testing.T) {
 	berlin, _ := time.LoadLocation("Europe/Berlin")
 	now := time.Date(2026, 10, 30, 16, 37, 0, 0, berlin) // Friday, a US session
-	store, err := newPlatformSettingsStore(filepath.Join(t.TempDir(), "platform-settings.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	store := newStoredPlatformSettings(t)
 	if err := store.updateWithAudit(context.Background(), now, rpc.OrderOriginHumanTTY, []string{"features.rulebook.earnings_overrides"}, func(next *platformSettingsData) error {
 		next.Features.Rulebook.EarningsOverrides = map[string]string{"NEAR": "2026-11-02Tbmo", "FAR": "2026-11-20Tamc"}
 		return nil

@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -20,9 +21,12 @@ import (
 // month-start failure 146 times in a day.)
 func TestRegimeSeriesCacheRepeatedFailureWarnsOnce(t *testing.T) {
 	var warned []string
-	cache := NewSeriesCache(t.TempDir(), func(format string, args ...any) {
+	cache := NewSeriesCache(func(format string, args ...any) {
 		warned = append(warned, fmt.Sprintf(format, args...))
 	})
+	if err := cache.UseCoreStore(openTestCoreStore(t, filepath.Join(privateTestDir(t), "daemon.db"))); err != nil {
+		t.Fatal(err)
+	}
 	// Each read below happens after the refusal backoff has lapsed, so every
 	// one of them asks the publisher.
 	clock := time.Now()

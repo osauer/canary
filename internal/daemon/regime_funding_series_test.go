@@ -249,7 +249,7 @@ func TestFetchTreasury13WeekBillSameFailureReadsTheSame(t *testing.T) {
 // the caller's read uses the retained series, not the regressed fetch.
 func TestRegimeSeriesCacheRefusesRegression(t *testing.T) {
 	var warned []string
-	cache := regimecore.NewSeriesCache(t.TempDir(), func(format string, args ...any) {
+	cache := newStoredSeriesCache(t, openMarketTestCoreStore(t), func(format string, args ...any) {
 		warned = append(warned, fmt.Sprintf(format, args...))
 	})
 	day := func(d int) time.Time { return time.Date(2026, 8, d, 0, 0, 0, 0, time.UTC) }
@@ -301,7 +301,7 @@ func TestRegimeSeriesCacheFlagsBehindCadenceWrite(t *testing.T) {
 	defer srv.Close()
 
 	var warned []string
-	cache := regimecore.NewSeriesCache(t.TempDir(), func(format string, args ...any) {
+	cache := newStoredSeriesCache(t, openMarketTestCoreStore(t), func(format string, args ...any) {
 		warned = append(warned, fmt.Sprintf(format, args...))
 	})
 	points, err := cache.Fetch(context.Background(), "BAMLH0A0HYM2", func(ctx context.Context, _ string) ([]regimecore.SeriesPoint, error) {
@@ -320,7 +320,7 @@ func TestRegimeSeriesCacheFlagsBehindCadenceWrite(t *testing.T) {
 // silent path is what let a transient upstream failure go undiagnosed.
 func TestRegimeSeriesCacheLogsFallback(t *testing.T) {
 	var warned []string
-	cache := regimecore.NewSeriesCache(t.TempDir(), func(format string, args ...any) {
+	cache := newStoredSeriesCache(t, openMarketTestCoreStore(t), func(format string, args ...any) {
 		warned = append(warned, fmt.Sprintf(format, args...))
 	})
 	recent := []regimecore.SeriesPoint{{Date: time.Now().Add(-24 * time.Hour), Value: 4.0}}

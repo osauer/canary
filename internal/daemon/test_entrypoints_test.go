@@ -5,9 +5,7 @@ package daemon
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -58,6 +56,10 @@ func resolveSweep(src cashplan.BillSource, bucket *policyfiles.CashSweep, cp cas
 	cashplan.ResolveBills(context.Background(), src, bucket, &plan, now)
 	return plan.Currencies[0]
 }
+
+// cashSweepAssumedSessionDays is how many calendar days of assumed windows
+// the session below carries: a week covers any weekend.
+const cashSweepAssumedSessionDays = 8
 
 // cashSweepAssumedSession is the instrument's assumed session (A5) for the
 // days from now: one window a weekday, holidays not modelled.
@@ -240,31 +242,6 @@ func (s *Server) confirmPreviewTokenForPlaceWithOrderID(token string, reservedOr
 	return payload, nil
 }
 
-func newPlatformSettingsStore(path string) (*platformSettingsStore, error) {
-	s := &platformSettingsStore{path: path}
-	if err := s.load(); err != nil {
-		return nil, err
-	}
-	return s, nil
-}
-
-func (s *platformSettingsStore) load() error {
-	raw, err := os.ReadFile(s.path)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			s.data.Version = platformSettingsDocVersion
-			return nil
-		}
-		return fmt.Errorf("read platform settings: %w", err)
-	}
-	data, err := decodePlatformSettings(raw)
-	if err != nil {
-		return fmt.Errorf("decode platform settings: %w", err)
-	}
-	s.data = data
-	return nil
-}
-
 // tradingControlGeneration returns the durable generation of the runtime
 // controls that can change whether a broker write is permitted: freeze and
 // the TWS order control (its switch and its paper proof); the four limit
@@ -346,6 +323,11 @@ func (s *Server) recordRegimeProjectionReceipt(ctx context.Context, publication 
 func (s *Server) riskPolicyBrakeError(draft rpc.OrderDraft, position rpc.OrderPositionImpact) error {
 	return s.riskPolicyBrakeErrorFor(draft, position, false)
 }
+
+// legacyLiveMarkType is the mark v3.25.4 and earlier kept under
+// legacyLiveMarkScope, naming no account, mode or line. Those rows stay in the
+// event log for audit and are never read as a measure (liveMarkBinding).
+const legacyLiveMarkType = "strategy.mark.v1"
 
 // legacyLiveMarkScope is where v3.25.4 and earlier kept a strategy's
 // marks, for every account alike. Nothing reads it as a measure.

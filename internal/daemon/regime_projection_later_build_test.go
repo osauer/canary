@@ -48,7 +48,7 @@ func TestStartReplacesAStreakValueALaterBuildMeasuredDifferently(t *testing.T) {
 	store := openRegimeSnapshotTestStore(t)
 	projectionRecoverySeedStreakStore(t, store, publication, map[string]regimecore.StreakEntry{regimecore.StreakKeyHYGSPY: stored})
 
-	restarted := regimecore.NewStreakStore("")
+	restarted := regimecore.NewStreakStore()
 	if err := restarted.UseCoreStore(store); err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func TestStartReplacesAStreakValueALaterBuildMeasuredDifferently(t *testing.T) {
 	want := stored
 	want.LastValue = 41.20
 	// The replacement is durable: a second start reads it back unchanged.
-	again := regimecore.NewStreakStore("")
+	again := regimecore.NewStreakStore()
 	if err := again.UseCoreStore(store); err != nil {
 		t.Fatal(err)
 	}

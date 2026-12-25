@@ -32,7 +32,7 @@ func TestEarningsSecondaryFeedIsCheckedOncePerAccount(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	cache := NewCacheCold(t.TempDir(), nil, nil)
+	cache := newStoredCache(t, nil, nil)
 	cache.SetFetchURL(srv.URL + "/api/analyst/%s/earnings-date")
 	now := time.Date(2026, 10, 31, 10, 0, 0, 0, time.UTC)
 	cache.SetClockForTest(func() time.Time { return now })

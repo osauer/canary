@@ -156,7 +156,7 @@ func TestHYGBandEntersAndLeavesOnClosesOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	streaks := regimecore.NewStreakStore(t.TempDir()).CloneForRegimeEvaluation()
+	streaks := regimecore.NewStreakStore().CloneForRegimeEvaluation()
 	evaluate := func(day time.Time, now, close, spyClose float64) *rpc.RegimeSnapshotResult {
 		res := &rpc.RegimeSnapshotResult{AsOf: day, HYGSPYDivergence: rpc.RegimeHYGSPYDivergence{
 			Status: rpc.RegimeStatusOK, HYGPrice: new(now), HYGDataType: "live", HYG50DMA: new(40.0),

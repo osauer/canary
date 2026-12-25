@@ -1163,13 +1163,16 @@ func TestRiskPolicyManagerLoadsV3AndRejectsV3KeyUnderV2(t *testing.T) {
 func TestBriefGammaSnapshotServesCurrentCompletedResult(t *testing.T) {
 	now := time.Date(2026, 8, 9, 12, 0, 0, 0, time.UTC)
 	asOf := now.Add(-48 * time.Hour)
-	dir := t.TempDir()
+	core := openMarketTestCoreStore(t)
 	result := &rpc.GammaZeroComputed{Scope: rpc.GammaZeroScopeCombined, AsOf: asOf, Method: gammastore.MethodToken}
-	if err := gammastore.NewZeroStore(dir).Save(rpc.GammaZeroScopeCombined, "2026-08-07", result); err != nil {
+	if err := gammastore.NewZeroStore(core).Save(rpc.GammaZeroScopeCombined, "2026-08-07", result); err != nil {
 		t.Fatal(err)
 	}
 	s := &Server{now: func() time.Time { return now }}
-	s.gamma = gammazero.New(dir, s.gammaDeps())
+	s.gamma = gammazero.New(s.gammaDeps())
+	if err := s.gamma.UseCoreStore(core); err != nil {
+		t.Fatal(err)
+	}
 
 	got := s.briefGammaSnapshot()
 	if got == nil || got.Status != rpc.GammaZeroStatusReady || got.Result == nil || !got.Result.AsOf.Equal(asOf) {

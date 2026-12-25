@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
@@ -250,7 +249,6 @@ func (s *Server) bindRulesRegimeStage(ctx context.Context, core *corestore.Store
 	}
 	s.rules.rulesRegimeStageMu.Lock()
 	s.rules.rulesRegimeStage = visible
-	s.rules.rulesRegimeStageLoaded = true
 	s.rules.rulesRegimeStageMu.Unlock()
 	return nil
 }
@@ -308,69 +306,6 @@ func regimeBucketRank(bucket string) int {
 	}
 }
 
-func (s *Server) projectRulesRegimeStageAt(ctx context.Context, res *rpc.RegimeSnapshotResult, projectedAt time.Time) error {
-	if res == nil {
-		return nil
-	}
-	if res.TapeSessionState == rpc.TapeSessionClosedDate {
-		// Closed-date snapshots hold the previous latch: with tape terms gated, a
-		// weekend/holiday stage is cluster-only and must neither re-freshen
-		// nor relax the rulebook bucket. The last trading-date stage instead
-		// ages past RegimeStageMaxAgeMinutes into the existing carried
-		// worse-of(carried, calm) path — stale regime data can hold or
-		// tighten a verdict but never relax it — and the first live snapshot
-		// at the next open re-latches fresh.
-		return nil
-	}
-	bucket, stage := rulesRegimeProjectedBucket(res.Lifecycle, s.rulesRegimeStageSnapshot().Bucket)
-	if bucket == "" {
-		return nil // hold the previous latch
-	}
-	st := rulesRegimeStageState{Version: rulesRegimeStageStateVer, Bucket: bucket, Stage: stage, AsOf: projectedAt.UTC()}
-	s.rules.rulesRegimeStageMu.Lock()
-	if s.rules.rulesRegimeStage == st {
-		s.rules.rulesRegimeStageMu.Unlock()
-		return nil
-	}
-	if s.coreStore != nil {
-		doc, ok, err := s.coreStore.GetStateDocument(ctx, stateio.DaemonStateScope, stateKindRulesRegimeStage)
-		if err != nil || !ok {
-			s.rules.rulesRegimeStageMu.Unlock()
-			s.warnf("rules regime stage: SQLite authority read failed: %v", err)
-			if err != nil {
-				return fmt.Errorf("read rules regime stage projection: %w", err)
-			}
-			return fmt.Errorf("read rules regime stage projection: state is missing")
-		}
-		raw, err := json.Marshal(st)
-		if err == nil {
-			_, err = s.coreStore.CompareAndSwapStateDocument(ctx, corestore.StateDocumentCAS{
-				ScopeKey: stateio.DaemonStateScope, Kind: stateKindRulesRegimeStage,
-				ExpectedRevision: doc.Revision, JSON: raw,
-			})
-		}
-		if err != nil {
-			s.rules.rulesRegimeStageMu.Unlock()
-			s.warnf("rules regime stage: SQLite authority write failed: %v", err)
-			return fmt.Errorf("write rules regime stage projection: %w", err)
-		}
-		s.rules.rulesRegimeStage = st
-		s.rules.rulesRegimeStageLoaded = true
-		s.rules.rulesRegimeStageMu.Unlock()
-		return nil
-	}
-	// Legacy unit/import helper only.
-	s.rules.rulesRegimeStage = st
-	s.rules.rulesRegimeStageLoaded = true
-	s.rules.rulesRegimeStageMu.Unlock()
-	if path, err := stateio.DefaultTradingStatePath(rulesRegimeStageFile); err == nil {
-		if data, err := json.Marshal(st); err == nil {
-			_ = stateio.WritePrivateStateAtomic(path, data)
-		}
-	}
-	return nil
-}
-
 // rulebookRegimeStage is the latched regime stage the regime-conditional
 // rules read, and whether it is carried: older than the policy's
 // regime_stage_max_age_minutes at now. An empty bucket means no stage was
@@ -384,27 +319,11 @@ func (s *Server) rulebookRegimeStage(pol risk.RulebookPolicy, now time.Time) (ru
 	return st, now.Sub(st.AsOf) > time.Duration(pol.RegimeStageMaxAgeMinutes)*time.Minute
 }
 
-// rulesRegimeStageSnapshot returns the latched bucket, lazily restoring the
-// persisted state on first use. Zero state means "never observed".
+// rulesRegimeStageSnapshot returns the latched bucket. Zero state means "never
+// observed".
 func (s *Server) rulesRegimeStageSnapshot() rulesRegimeStageState {
 	s.rules.rulesRegimeStageMu.Lock()
 	defer s.rules.rulesRegimeStageMu.Unlock()
-	if !s.rules.rulesRegimeStageLoaded {
-		s.rules.rulesRegimeStageLoaded = true
-		// A started daemon binds this latch eagerly from SQLite. Reaching the
-		// lazy path is confined to legacy unit/import helpers.
-		if path, err := stateio.DefaultTradingStatePath(rulesRegimeStageFile); err == nil {
-			if data, err := os.ReadFile(path); err == nil {
-				var st rulesRegimeStageState
-				if json.Unmarshal(data, &st) == nil && st.Version == rulesRegimeStageStateVer && bucketRegimeStage(st.Stage) != "" {
-					// Never trust the stored bucket: a skewed or hand-edited
-					// file must not serve calm for a panic stage.
-					st.Bucket = bucketRegimeStage(st.Stage)
-					s.rules.rulesRegimeStage = st
-				}
-			}
-		}
-	}
 	state := s.rules.rulesRegimeStage
 	now := time.Now().UTC()
 	if (!state.AsOf.IsZero() && state.AsOf.After(now)) ||

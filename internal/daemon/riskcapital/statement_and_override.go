@@ -201,12 +201,6 @@ func (st *Store) resolveLegacyLatchLocked(snap StatementCapitalSnapshot, c *risk
 	st.state.LatchEquityBase = 0
 }
 
-// ActivateStatementAuthorityWithoutStatements is the ForScope form without a
-// scope. With daemon.db attached it does nothing, and the error is dropped.
-func (st *Store) ActivateStatementAuthorityWithoutStatements() {
-	_ = st.ActivateStatementAuthorityWithoutStatementsForScope(stateio.BrokerScope{})
-}
-
 // ActivateStatementAuthorityWithoutStatementsForScope makes statements the
 // authority for capital flows before the first one has arrived.
 func (st *Store) ActivateStatementAuthorityWithoutStatementsForScope(scope stateio.BrokerScope) error {

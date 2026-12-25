@@ -70,11 +70,6 @@ type Options struct {
 	// persistence authority and out of the shared log. An empty return falls back
 	// to MemberList()'s embedded list. Ignored when Members is set.
 	MembersFn func() []string
-	// DeferStoreLoad constructs the engine cold without reading Store. The
-	// daemon uses this before it owns the persistence lock, then calls
-	// Engine.UseCoreStore to attach and load daemon.db before serving. Legacy
-	// and isolated callers keep the historical eager-load default.
-	DeferStoreLoad bool
 	// HealthGate is consulted before and during refresh. Ordinary errors
 	// refuse every read; RecoveryGateError allows bounded serial recovery
 	// reads while preserving the warning. The gate must be cheap.
@@ -92,8 +87,8 @@ type Options struct {
 // concurrent use.
 //
 // Lifecycle:
-//   - New() loads persisted state. If the cache is fresh, Get()
-//     returns it immediately and no fetch is needed.
+//   - New() starts cold; UseCoreStore() loads persisted state. If it is
+//     fresh, Get() returns it immediately and no fetch is needed.
 //   - Refresh(ctx) is the long-running operation. Serialised against
 //     concurrent calls (the second caller waits behind the first).
 //   - Get() / Status() are fast read-only views; safe to call during
@@ -177,16 +172,12 @@ type Engine struct {
 	kick chan struct{}
 }
 
-// New constructs an Engine. Unless Options.DeferStoreLoad is set, it
-// loads any persisted state from store (best effort — a corrupted or
-// missing cache results in a cold start, not an error). Members come
+// New constructs a cold Engine; UseCoreStore attaches daemon.db and loads what
+// it holds. Members come
 // from Options: an explicit Members list, a deferred MembersFn resolver,
 // or the checked-in embedded list in members_data.go as the fallback. Runtime updates
 // arrive only via SetMembers (the daemon's members refresher).
-func New(store *Store, fetcher BarFetcher, opts Options) *Engine {
-	if store == nil {
-		panic("spx.New: store is required")
-	}
+func New(fetcher BarFetcher, opts Options) *Engine {
 	if fetcher == nil {
 		panic("spx.New: fetcher is required")
 	}
@@ -199,7 +190,7 @@ func New(store *Store, fetcher BarFetcher, opts Options) *Engine {
 	}
 	members = slices.Clone(members)
 	e := &Engine{
-		store:        store,
+		store:        &Store{},
 		fetcher:      fetcher,
 		logger:       opts.Logger,
 		clock:        opts.Clock,
@@ -230,25 +221,6 @@ func New(store *Store, fetcher BarFetcher, opts Options) *Engine {
 		e.warmLookback = 2
 	}
 
-	if !opts.DeferStoreLoad {
-		// Best-effort legacy/standalone load. Errors are logged but never
-		// propagated — the engine remains useful on cold start.
-		if snap, err := store.LoadSnapshot(); err != nil {
-			e.warnf("breadth: load snapshot: %v", err)
-		} else if snap != nil {
-			e.snapshot = snap
-		}
-		if windows, err := store.LoadWindows(); err != nil {
-			e.warnf("breadth: load windows: %v", err)
-		} else if windows != nil {
-			e.windows = windows
-		}
-		if hist, err := store.LoadHistory(); err != nil {
-			e.warnf("breadth: load history: %v", err)
-		} else {
-			e.history = hist
-		}
-	}
 	return e
 }
 

@@ -69,14 +69,10 @@ type NudgeSnapshot struct {
 	OccurredAt time.Time
 }
 
-// NudgeSnapshot captures the policy-derived capital report and latch episode
-// from one state generation. Snapshot composition cannot pair an old capital
-// magnitude with a reset or rearmed latch.
-func (st *Store) NudgeSnapshot(c *risk.Constitution, obs *risk.CapitalObservation) NudgeSnapshot {
-	return st.NudgeSnapshotForScope(c, obs, stateio.BrokerScope{})
-}
-
-// NudgeSnapshotForScope returns the reminder inputs for one account and mode.
+// NudgeSnapshotForScope captures the policy-derived capital report and latch
+// episode of one account and mode from one state generation. Snapshot
+// composition cannot pair an old capital magnitude with a reset or rearmed
+// latch.
 func (st *Store) NudgeSnapshotForScope(c *risk.Constitution, obs *risk.CapitalObservation, scope stateio.BrokerScope) NudgeSnapshot {
 	if st == nil {
 		return NudgeSnapshot{}
@@ -243,12 +239,6 @@ func latchConsumedPct(state StateFileV1) *float64 {
 	return &pct
 }
 
-// ActiveOverrides prunes expired overrides and returns the full record list
-// (active first ordering is the caller's concern; expiry is journaled once).
-func (st *Store) ActiveOverrides() []rpc.OverrideRecord {
-	return st.ActiveOverridesForScope(stateio.BrokerScope{})
-}
-
 // ActiveOverridesForScope marks overdue overrides inactive, journals that, and
 // returns every recorded override; check Active before relying on one.
 func (st *Store) ActiveOverridesForScope(scope stateio.BrokerScope) []rpc.OverrideRecord {
@@ -280,15 +270,10 @@ func (st *Store) ActiveOverridesForScope(scope stateio.BrokerScope) []rpc.Overri
 	return out
 }
 
-// OverridesSnapshot returns the persisted override rows without expiring or
-// journaling them. Read-only compositions use this instead of ActiveOverrides,
-// whose expiry maintenance is intentionally write-bearing.
-func (st *Store) OverridesSnapshot() []rpc.OverrideRecord {
-	return st.OverridesSnapshotForScope(stateio.BrokerScope{})
-}
-
-// OverridesSnapshotForScope returns every recorded override without expiring
-// any.
+// OverridesSnapshotForScope returns every recorded override without expiring or
+// journaling any. Read-only compositions use this instead of
+// ActiveOverridesForScope, whose expiry maintenance is intentionally
+// write-bearing.
 func (st *Store) OverridesSnapshotForScope(scope stateio.BrokerScope) []rpc.OverrideRecord {
 	st.mu.Lock()
 	defer st.mu.Unlock()
@@ -303,14 +288,8 @@ func (st *Store) OverridesSnapshotForScope(scope stateio.BrokerScope) []rpc.Over
 	return out
 }
 
-// UnreconciledClock returns the evaluator's exact deadline projection without
-// mutating runtime state.
-func (st *Store) UnreconciledClock(c *risk.Constitution, now time.Time) risk.UnreconciledClock {
-	return st.UnreconciledClockForScope(c, now, stateio.BrokerScope{})
-}
-
 // UnreconciledClockForScope reports how long capital has gone without a
-// reconciliation.
+// reconciliation, without mutating runtime state.
 func (st *Store) UnreconciledClockForScope(c *risk.Constitution, now time.Time, scope stateio.BrokerScope) risk.UnreconciledClock {
 	st.mu.Lock()
 	defer st.mu.Unlock()
@@ -328,13 +307,9 @@ func (st *Store) UnreconciledClockForScope(c *risk.Constitution, now time.Time, 
 	return risk.EvaluateUnreconciledClock(maxDays, rt.LastReconciledAt, rt.UnreconciledOverrideUntil, now)
 }
 
-// NudgeLatch returns only an opaque episode identity plus the authoritative
-// open/occurred facts. It never exposes capital values or changes latch state.
-func (st *Store) NudgeLatch() (open bool, episode string, occurredAt time.Time) {
-	return st.NudgeLatchForScope(stateio.BrokerScope{})
-}
-
-// NudgeLatchForScope is NudgeLatch for one account and mode.
+// NudgeLatchForScope returns only an opaque episode identity plus the
+// authoritative open/occurred facts of one account and mode. It never exposes
+// capital values or changes latch state.
 func (st *Store) NudgeLatchForScope(scope stateio.BrokerScope) (open bool, episode string, occurredAt time.Time) {
 	if st == nil {
 		return false, "", time.Time{}
@@ -376,13 +351,9 @@ func (st *Store) BrakeEpisodeForScope(scope stateio.BrokerScope) (episode uint64
 	return st.state.LatchEpisodeSeq, st.state.BlockLatched, nil
 }
 
-// LastEquity returns the persisted last equity observation for the recon
-// equity-divergence check; zero when never observed.
-func (st *Store) LastEquity() (float64, time.Time) {
-	return st.LastEquityForScope(stateio.BrokerScope{})
-}
-
-// LastEquityForScope is LastEquity for one account and mode.
+// LastEquityForScope returns the persisted last equity observation of one
+// account and mode for the recon equity-divergence check; zero when never
+// observed.
 func (st *Store) LastEquityForScope(scope stateio.BrokerScope) (float64, time.Time) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
@@ -393,28 +364,6 @@ func (st *Store) LastEquityForScope(scope stateio.BrokerScope) (float64, time.Ti
 		}
 	}
 	return st.state.LastEquityBase, st.state.LastEquityAsOf
-}
-
-// DailySample returns the runtime equity sample for one UTC day key.
-func (st *Store) DailySample(day string) (float64, bool) {
-	return st.DailySampleForScope(day, stateio.BrokerScope{})
-}
-
-// DailySampleForScope is DailySample for one account and mode.
-func (st *Store) DailySampleForScope(day string, scope stateio.BrokerScope) (float64, bool) {
-	if st == nil {
-		return 0, false
-	}
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	st.loadLocked()
-	if st.core != nil {
-		if err := st.selectScopeLocked(scope); err != nil {
-			return 0, false
-		}
-	}
-	equity, ok := st.state.DailyEquity[day]
-	return equity, ok
 }
 
 // CapitalReplayContext is the read-only snapshot the backtest replay and
@@ -430,14 +379,8 @@ type CapitalReplayContext struct {
 	DailyValuation   map[string]rpc.ReconRuntimeValuation // deep copy
 }
 
-// ReplayContext returns an isolated copy of the runtime facts used by the
-// capital-ladder backtest.
-func (st *Store) ReplayContext() CapitalReplayContext {
-	ctx, _ := st.ReplayContextForScope(stateio.BrokerScope{})
-	return ctx
-}
-
-// ReplayContextForScope is ReplayContext for one account and mode.
+// ReplayContextForScope returns an isolated copy of the runtime facts of one
+// account and mode used by the capital-ladder backtest.
 func (st *Store) ReplayContextForScope(scope stateio.BrokerScope) (CapitalReplayContext, error) {
 	if st == nil {
 		return CapitalReplayContext{}, fmt.Errorf("risk capital store is unavailable")
@@ -467,13 +410,6 @@ func (st *Store) ReplayContextForScope(scope stateio.BrokerScope) (CapitalReplay
 		ctx.DailyValuation[day] = CloneReconValuation(sample)
 	}
 	return ctx, nil
-}
-
-// CapitalFlowEventsContext is CapitalFlowEventsContextForScope without a
-// scope. It works only on a store without daemon.db; with one attached it is
-// refused.
-func (st *Store) CapitalFlowEventsContext(ctx context.Context, checkpoint func(string) error) ([]CapitalEventV1, error) {
-	return st.CapitalFlowEventsContextForScope(ctx, checkpoint, stateio.BrokerScope{})
 }
 
 // CapitalFlowEventsContextForScope returns the declared deposits and
@@ -514,12 +450,6 @@ func (st *Store) CapitalFlowEventsContextForScope(ctx context.Context, checkpoin
 	return out, nil
 }
 
-// GovernanceEventPayloads passes no scope, so it always returns an error; use
-// GovernanceEventPayloadsForScope.
-func (st *Store) GovernanceEventPayloads(ctx context.Context) ([][]byte, error) {
-	return st.GovernanceEventPayloadsForScope(ctx, stateio.BrokerScope{})
-}
-
 // GovernanceEventPayloadsForScope returns copies of the raw governance journal
 // entries, oldest first.
 func (st *Store) GovernanceEventPayloadsForScope(ctx context.Context, scope stateio.BrokerScope) ([][]byte, error) {
@@ -541,12 +471,6 @@ func (st *Store) GovernanceEventPayloadsForScope(ctx context.Context, scope stat
 		out = append(out, append([]byte(nil), event.PayloadJSON...))
 	}
 	return out, nil
-}
-
-// LastAutoExtend is LastAutoExtendForScope without a scope. With daemon.db
-// attached it returns zero values.
-func (st *Store) LastAutoExtend() (string, time.Time) {
-	return st.LastAutoExtendForScope(stateio.BrokerScope{})
 }
 
 // LastAutoExtendForScope returns the last report that reconciled
@@ -607,11 +531,11 @@ func appendCapitalEvent(ev CapitalEventV1) error {
 	return json.NewEncoder(f).Encode(ev)
 }
 
-// AppendRiskPolicyJournal is the legacy file-backed test/import seam. Runtime
+// appendRiskPolicyJournal is the legacy file-backed test/import seam. Runtime
 // governance events use the Store method and daemon.db. The payload
 // always carries the policy fingerprint so replay can prove which exact policy
 // produced a transition. Best-effort: journaling never fails the caller.
-func AppendRiskPolicyJournal(entry map[string]any) {
+func appendRiskPolicyJournal(entry map[string]any) {
 	path, err := stateio.DefaultTradingStatePath(RiskPolicyJournal)
 	if err != nil {
 		return
@@ -625,12 +549,6 @@ func AppendRiskPolicyJournal(entry map[string]any) {
 	}
 	defer f.Close()
 	_ = json.NewEncoder(f).Encode(entry)
-}
-
-// RecordGovernanceEvent is RecordGovernanceEventForScope without a scope. It
-// works only on a store without daemon.db; with one attached it is refused.
-func (st *Store) RecordGovernanceEvent(entry map[string]any) error {
-	return st.RecordGovernanceEventForScope(entry, stateio.BrokerScope{})
 }
 
 // RecordGovernanceEventForScope journals one governance act and persists it
@@ -659,7 +577,7 @@ func (st *Store) RecordDeskGovernanceEvent(entry map[string]any) error {
 		return fmt.Errorf("risk capital persistence is unavailable")
 	}
 	if st.core == nil {
-		AppendRiskPolicyJournal(entry)
+		appendRiskPolicyJournal(entry)
 		return nil
 	}
 	st.mu.Lock()

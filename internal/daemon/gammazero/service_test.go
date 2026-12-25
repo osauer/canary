@@ -22,7 +22,7 @@ func TestGammaStartKicksOnceAndNeedsAConnector(t *testing.T) {
 		callers = append(callers, caller)
 		return nil
 	}
-	s := New("", deps)
+	s := New(deps)
 	s.Start(t.Context())
 	s.Start(t.Context())
 	if len(callers) != 1 || callers[0] != "startup" {
@@ -46,7 +46,7 @@ func TestGammaClosedSessionSpotFallsBackToThePreviousClose(t *testing.T) {
 		}
 		return 585.25
 	}
-	if got := New("", deps).lastOptionsSessionSpot("spy ", time.Now()); got != 585.25 {
+	if got := New(deps).lastOptionsSessionSpot("spy ", time.Now()); got != 585.25 {
 		t.Fatalf("lastOptionsSessionSpot = %.2f, want 585.25", got)
 	}
 }
@@ -61,7 +61,7 @@ func TestGammaStartContextEndsAComputeAskedForBeforeStart(t *testing.T) {
 			<-ctx.Done()
 			return nil, ctx.Err()
 		}
-		s := New("", deps)
+		s := New(deps)
 		request, hangUp := context.WithCancel(t.Context())
 		if _, err := s.Read(request, nil, rpc.GammaZeroSPXParams{Force: true}); err != nil {
 			t.Fatal(err)
@@ -90,7 +90,7 @@ func TestGammaNothingStartsAfterWait(t *testing.T) {
 			t.Error("a compute ran after Wait")
 			return func() {}, nil
 		}
-		s := New("", deps)
+		s := New(deps)
 		s.Start(t.Context())
 		s.Wait()
 		s.Wait()

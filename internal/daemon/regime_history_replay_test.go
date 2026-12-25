@@ -136,7 +136,7 @@ func TestRegimeHistoryReplay(t *testing.T) {
 
 	// The streak state lives in the evaluator the daemon itself uses between
 	// publications: the real Tick and Latch, nothing written to disk.
-	streaks := regimecore.NewStreakStore(t.TempDir()).CloneForRegimeEvaluation()
+	streaks := regimecore.NewStreakStore().CloneForRegimeEvaluation()
 	var sessions []regimeReplaySession
 	for i, d := range days {
 		if d.hyOAS != nil {

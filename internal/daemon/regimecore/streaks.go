@@ -8,9 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"sync"
 	"time"
 
@@ -18,7 +15,6 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
-	"github.com/osauer/canary/v5/internal/xdgcache"
 )
 
 // StreakEntry is one indicator's persisted band history. LastBand is
@@ -26,7 +22,7 @@ import (
 // LastSession is the NY-tz session key (YYYY-MM-DD) the tick happened
 // in. Sessions counts how many NY sessions in a row the indicator has
 // reported LastBand. LastValue is the raw measurement at LastSession
-// — kept for diagnostics so a human inspecting the file can verify the
+// — kept for diagnostics so a human inspecting the document can verify the
 // classification.
 type StreakEntry struct {
 	LastBand    string  `json:"last_band"`
@@ -50,9 +46,9 @@ type StreakEntry struct {
 	LastBandAt time.Time `json:"last_band_at"`
 }
 
-// streakStoreFile is the on-disk shape. Version field for future
+// streakStoreFile is the stored shape. Version field for future
 // migrations; Notes documents the daemon-side band classification
-// choice so a human reading the file knows it's spec-default bands
+// choice so a human reading it knows it's spec-default bands
 // (a slight violation of the daemon's "no derived bands on the wire"
 // posture, accepted because streak persistence requires a stable
 // daemon-side classification).
@@ -68,7 +64,6 @@ type streakStoreFile struct {
 
 const (
 	streakStoreVersion    = 1
-	streakStoreFileN      = "regime-streaks.json"
 	streakStateKind       = "regime_streaks.current.v1"
 	streakObservationKind = "regime_streaks.snapshot.v1"
 	streakAuthorityScope  = "market/regime/streaks"
@@ -76,10 +71,9 @@ const (
 	streakStoreNotes      = "Per-indicator consecutive-sessions-in-band tally. The daemon classifies bands using the spec's default thresholds (see docs/docs/internals/regime-dashboard.md) — slightly violating the wire-shape posture that derived bands belong in the renderer, accepted because streak persistence requires a stable daemon-side classification. Breadth bands are simplified to value-only (<40=red, 40-55=yellow, >55=green) for streak purposes; the renderer can still apply the spec's 'SPX near highs' modifier for display colour."
 )
 
-// StreakStore persists the streak counters across daemon restarts.
-// Storage shape matches the contract-store convention from 2fbd614:
-// a single JSON file with a version field, atomic temp+rename writes,
-// per-indicator entries keyed on a stable token.
+// StreakStore persists the streak counters across daemon restarts: one
+// daemon.db document with a version field and per-indicator entries keyed on a
+// stable token.
 //
 // The store is its own persistence domain — distinct from the contract
 // store, gamma cache, and breadth windows — because the invalidation
@@ -88,7 +82,6 @@ const (
 // or reset on a long gap (which the Tick logic handles via session
 // counting).
 type StreakStore struct {
-	dir       string // sealed legacy cache; never used after UseCoreStore
 	authority *corestore.Store
 	// volatile marks a detached evaluation clone. It applies the exact Tick
 	// and latch semantics in memory but cannot publish until the enclosing
@@ -107,19 +100,13 @@ type StreakStore struct {
 	loadErr     error
 }
 
-// NewStreakStore returns a store rooted at dir. Construction is lazy
-// — the on-disk file is read on the first Tick or Get call, not at
-// construction time, so a daemon that constructs the store before
-// touching disk doesn't pay the read cost upfront.
-func NewStreakStore(dir string) *StreakStore {
-	return &StreakStore{
-		dir:     dir,
-		entries: map[string]StreakEntry{},
-	}
+// NewStreakStore returns a store without daemon.db; UseCoreStore attaches it.
+func NewStreakStore() *StreakStore {
+	return &StreakStore{entries: map[string]StreakEntry{}}
 }
 
-// UseCoreStore makes daemon.db the sole runtime persistence authority and
-// discards any legacy state that may have been loaded before attachment.
+// UseCoreStore attaches daemon.db and discards what was held before. The
+// stored counters are read on the first use, not here.
 func (s *StreakStore) UseCoreStore(store *corestore.Store) error {
 	if s == nil {
 		return fmt.Errorf("regime streaks: nil store")
@@ -139,55 +126,33 @@ func (s *StreakStore) UseCoreStore(store *corestore.Store) error {
 	return nil
 }
 
-// load reads the on-disk file into s.entries. Idempotent — subsequent
-// calls after the first are no-ops. Caller MUST hold s.mu.
+// loadLocked reads the stored document into s.entries. Idempotent —
+// subsequent calls after the first are no-ops. Caller MUST hold s.mu.
 //
-// Cold-start (file missing) is non-error: every counter begins at zero
-// on a fresh install. Unknown versions are treated as no-cache so a
-// future format bump triggers a graceful rebuild rather than corrupting
-// the counters.
+// A missing document is no error: every counter begins at zero on a fresh
+// install. A document that cannot be read or decoded is kept as loadErr, which
+// refuses the next regime projection.
 func (s *StreakStore) loadLocked() {
 	if s.loaded {
 		return
 	}
 	s.loaded = true // mark loaded even on parse failure, so we don't retry every call
-	var data []byte
-	if s.authority != nil {
-		var ok bool
-		var err error
-		data, ok, err = stateio.LoadMarketState(s.authority, streakAuthorityScope, streakStateKind)
-		if err != nil {
-			s.loadErr = fmt.Errorf("load regime streak state: %w", err)
-			return
-		}
-		if !ok {
-			return
-		}
-		s.stateExists = true
-	} else {
-		path := filepath.Join(s.dir, streakStoreFileN)
-		var err error
-		data, err = os.ReadFile(path)
-		if err != nil {
-			if !errors.Is(err, fs.ErrNotExist) {
-				// Legacy import/test mode deliberately degrades corrupt files
-				// to an empty state; runtime authority errors never fall back.
-				_ = err
-			}
-			return
-		}
+	data, ok, err := stateio.LoadMarketState(s.authority, streakAuthorityScope, streakStateKind)
+	if err != nil {
+		s.loadErr = fmt.Errorf("load regime streak state: %w", err)
+		return
 	}
+	if !ok {
+		return
+	}
+	s.stateExists = true
 	var f streakStoreFile
 	if err := json.Unmarshal(data, &f); err != nil {
-		if s.authority != nil {
-			s.loadErr = fmt.Errorf("decode regime streak state: %w", err)
-		}
+		s.loadErr = fmt.Errorf("decode regime streak state: %w", err)
 		return
 	}
 	if f.Version != streakStoreVersion {
-		if s.authority != nil {
-			s.loadErr = fmt.Errorf("decode regime streak state: unsupported version %d", f.Version)
-		}
+		s.loadErr = fmt.Errorf("decode regime streak state: unsupported version %d", f.Version)
 		return
 	}
 	s.asOf = f.AsOf.UTC()
@@ -215,15 +180,7 @@ func (s *StreakStore) loadLocked() {
 // publication treats an exact-tuple write failure as a projection-barrier
 // failure and withholds the snapshot until recovery succeeds.
 func (s *StreakStore) saveLocked() error {
-	return s.saveLockedContext(context.Background())
-}
-
-func (s *StreakStore) saveLockedContext(ctx context.Context) error {
-	return s.saveLockedContextAt(ctx, time.Now().UTC())
-}
-
-func (s *StreakStore) saveLockedContextAt(ctx context.Context, now time.Time) error {
-	return s.saveLockedContextPublication(ctx, SnapshotPublication{PublishedAt: now})
+	return s.saveLockedContextPublication(context.Background(), SnapshotPublication{PublishedAt: time.Now().UTC()})
 }
 
 // saveLockedContextPublication persists both streak content and, for runtime
@@ -254,42 +211,32 @@ func (s *StreakStore) saveLockedContextPublication(ctx context.Context, publicat
 		Notes:               streakStoreNotes,
 		Entries:             s.entries,
 	}
-	if s.authority != nil {
-		payload, err := json.Marshal(file)
-		if err != nil {
-			return fmt.Errorf("encode streak state: %w", err)
-		}
-		metadata, err := json.Marshal(struct {
-			Version             int             `json:"version"`
-			AsOf                time.Time       `json:"as_of"`
-			SnapshotRevision    int64           `json:"snapshot_revision,omitempty"`
-			SnapshotPublishedAt time.Time       `json:"snapshot_published_at"`
-			SnapshotFingerprint rpc.Fingerprint `json:"snapshot_fingerprint"`
-			EntryCount          int             `json:"entry_count"`
-			Method              string          `json:"method"`
-		}{
-			Version: streakStoreVersion, AsOf: now,
-			SnapshotRevision: publication.Revision, SnapshotPublishedAt: publication.PublishedAt,
-			SnapshotFingerprint: publication.Fingerprint, EntryCount: len(s.entries),
-			Method: "versioned daemon regime-band streak classifier",
-		})
-		if err != nil {
-			return fmt.Errorf("encode streak metadata: %w", err)
-		}
-		if err := stateio.SaveMarketStateContext(ctx, s.authority, streakAuthorityScope, streakStateKind, corestore.ObservationInput{
-			ScopeKey: streakAuthorityScope, Source: streakSource, Kind: streakObservationKind,
-			ObservedAt: now, ContentType: "application/json",
-			Payload: payload, MetadataJSON: metadata, DecisionEligible: true,
-		}); err != nil {
-			return err
-		}
-		s.asOf = now
-		s.publication = publication
-		s.stateExists = true
-		s.loadErr = nil
-		return nil
+	payload, err := json.Marshal(file)
+	if err != nil {
+		return fmt.Errorf("encode streak state: %w", err)
 	}
-	if err := xdgcache.WriteJSONAtomic(filepath.Join(s.dir, streakStoreFileN), file); err != nil {
+	metadata, err := json.Marshal(struct {
+		Version             int             `json:"version"`
+		AsOf                time.Time       `json:"as_of"`
+		SnapshotRevision    int64           `json:"snapshot_revision,omitempty"`
+		SnapshotPublishedAt time.Time       `json:"snapshot_published_at"`
+		SnapshotFingerprint rpc.Fingerprint `json:"snapshot_fingerprint"`
+		EntryCount          int             `json:"entry_count"`
+		Method              string          `json:"method"`
+	}{
+		Version: streakStoreVersion, AsOf: now,
+		SnapshotRevision: publication.Revision, SnapshotPublishedAt: publication.PublishedAt,
+		SnapshotFingerprint: publication.Fingerprint, EntryCount: len(s.entries),
+		Method: "versioned daemon regime-band streak classifier",
+	})
+	if err != nil {
+		return fmt.Errorf("encode streak metadata: %w", err)
+	}
+	if err := stateio.SaveMarketStateContext(ctx, s.authority, streakAuthorityScope, streakStateKind, corestore.ObservationInput{
+		ScopeKey: streakAuthorityScope, Source: streakSource, Kind: streakObservationKind,
+		ObservedAt: now, ContentType: "application/json",
+		Payload: payload, MetadataJSON: metadata, DecisionEligible: true,
+	}); err != nil {
 		return err
 	}
 	s.asOf = now
@@ -301,7 +248,7 @@ func (s *StreakStore) saveLockedContextPublication(ctx context.Context, publicat
 
 // Tick advances the streak counter for indicatorKey using the supplied
 // (value, band) observation, returns a *StreakInfo representing the
-// updated state, and persists the file. Empty band freezes the counter
+// updated state, and persists it. Empty band freezes the counter
 // — pass band="" for computing/unavailable/error states so a stale tick
 // doesn't reset a real streak.
 //

@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
 )
 
 func makeSeries(start, step float64, n int, anchor time.Time) []Bar {
@@ -23,13 +25,24 @@ func makeSeries(start, step float64, n int, anchor time.Time) []Bar {
 
 func newTestEngine(t *testing.T, fetcher *FakeBarFetcher, clock func() time.Time, members []string) *Engine {
 	t.Helper()
-	store := NewStore(t.TempDir())
-	e := New(store, fetcher, Options{
+	_, core := openTestAuthority(t)
+	e := newStoredEngine(t, core, fetcher, Options{
 		Clock:   clock,
 		Workers: 4,
 	})
 
 	e.members = members
+	return e
+}
+
+// newStoredEngine models a daemon start on core: a cold engine, then the
+// attachment that loads what core holds.
+func newStoredEngine(t *testing.T, core *corestore.Store, fetcher BarFetcher, opts Options) *Engine {
+	t.Helper()
+	e := New(fetcher, opts)
+	if err := e.UseCoreStore(core); err != nil {
+		t.Fatal(err)
+	}
 	return e
 }
 
@@ -130,9 +143,8 @@ func TestEngineRefreshBelowCoverageThresholdIsNotPersisted(t *testing.T) {
 			"F5": errors.New("gateway: pacing"),
 		},
 	}
-	dir := t.TempDir()
-	store := NewStore(dir)
-	e := New(store, fake, Options{Clock: frozenClock(now), Workers: 4})
+	_, core := openTestAuthority(t)
+	e := newStoredEngine(t, core, fake, Options{Clock: frozenClock(now), Workers: 4})
 	e.members = members
 
 	if err := e.Refresh(context.Background()); err != nil {
@@ -142,7 +154,7 @@ func TestEngineRefreshBelowCoverageThresholdIsNotPersisted(t *testing.T) {
 		t.Error("Get should return false after a below-threshold refresh — 50% coverage must not produce a published snapshot")
 	}
 
-	if snap, err := NewStore(dir).LoadSnapshot(); err != nil {
+	if snap, err := (&Store{authority: core}).LoadSnapshot(); err != nil {
 		t.Errorf("LoadSnapshot: %v", err)
 	} else if snap != nil {
 		t.Errorf("snapshot persisted despite below-threshold coverage: %+v", snap)
@@ -173,13 +185,13 @@ func (f *checkpointBlockingFetcher) FetchDaily(ctx context.Context, symbol strin
 func TestEngineCheckpointsBatchAndRestartResumesWithoutSnapshot(t *testing.T) {
 	now := time.Date(2026, 5, 18, 21, 30, 0, 0, time.UTC)
 	members := []string{"S00", "S01", "S02", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S10"}
-	dir := t.TempDir()
+	_, core := openTestAuthority(t)
 	fetcher := &checkpointBlockingFetcher{
 		bars:    makeSeries(100, 1, WindowSize, now),
 		blockAt: windowCheckpointBatchSize + 1,
 		blocked: make(chan struct{}),
 	}
-	e := New(NewStore(dir), fetcher, Options{Clock: frozenClock(now), Workers: 1, Members: members})
+	e := newStoredEngine(t, core, fetcher, Options{Clock: frozenClock(now), Workers: 1, Members: members})
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- e.Refresh(ctx) }()
@@ -198,7 +210,7 @@ func TestEngineCheckpointsBatchAndRestartResumesWithoutSnapshot(t *testing.T) {
 		t.Fatalf("progress=%+v, want deterministic cancelled 11/%d attempt", progress, len(members))
 	}
 
-	store := NewStore(dir)
+	store := &Store{authority: core}
 	windows, err := store.LoadWindows()
 	if err != nil {
 		t.Fatalf("load checkpoint: %v", err)
@@ -212,7 +224,7 @@ func TestEngineCheckpointsBatchAndRestartResumesWithoutSnapshot(t *testing.T) {
 		t.Fatalf("mid-refresh checkpoint published snapshot: %+v", snap)
 	}
 
-	restarted := New(NewStore(dir), &FakeBarFetcher{}, Options{Clock: frozenClock(now), Workers: 1, Members: members})
+	restarted := newStoredEngine(t, core, &FakeBarFetcher{}, Options{Clock: frozenClock(now), Workers: 1, Members: members})
 	plan := restarted.planFetches(members, maps.Clone(restarted.windows))
 	if len(plan) != len(members)-windowCheckpointBatchSize {
 		t.Fatalf("restart plan=%+v, want only %d unfinished names", plan, len(members)-windowCheckpointBatchSize)
@@ -231,17 +243,15 @@ func TestEngineSnapshotPersistsAcrossRestart(t *testing.T) {
 			"BBB": makeSeries(50, 1, WindowSize, now),
 		},
 	}
-	dir := t.TempDir()
-	store := NewStore(dir)
-	e1 := New(store, fake, Options{Clock: frozenClock(now), Workers: 4})
+	_, core := openTestAuthority(t)
+	e1 := newStoredEngine(t, core, fake, Options{Clock: frozenClock(now), Workers: 4})
 	e1.members = members
 	if err := e1.Refresh(context.Background()); err != nil {
 		t.Fatalf("first engine refresh: %v", err)
 	}
 	want, _ := e1.Get()
 
-	store2 := NewStore(dir)
-	e2 := New(store2, &FakeBarFetcher{}, Options{Clock: frozenClock(now)})
+	e2 := newStoredEngine(t, core, &FakeBarFetcher{}, Options{Clock: frozenClock(now)})
 	got, ok := e2.Get()
 	if !ok {
 		t.Fatal("restart engine should load persisted snapshot")
