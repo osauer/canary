@@ -5,6 +5,7 @@ package daemon
 
 import (
 	"context"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -244,7 +245,7 @@ func orderViewModifyEligible(view rpc.OrderView) bool {
 	}
 	switch strings.ToUpper(strings.TrimSpace(view.OrderType)) {
 	case "STP":
-		return view.EntryLink != nil && view.EntryState == "active" && view.TIF == "GTC" && view.TriggerMethod == 2 && !view.OutsideRTH && positiveFinite(view.FixedStopPrice)
+		return view.EntryLink != nil && view.EntryState == "active" && view.TIF == "GTC" && view.TriggerMethod == 2 && !view.OutsideRTH && view.FixedStopPrice > 0 && !math.IsInf(view.FixedStopPrice, 0)
 	case rpc.OrderTypeLMT:
 		return strings.EqualFold(view.TIF, rpc.OrderTIFDay)
 	case rpc.OrderTypeTRAIL, rpc.OrderTypeTRAILLIMIT:

@@ -279,3 +279,24 @@ func TestBriefPolicyDriftRowNamesTheConstitutionVersion(t *testing.T) {
 		t.Fatalf("ready drift row = %+v", ready.PolicyDrift)
 	}
 }
+
+// The write path names an origin once (normalizedWriteOrigin) and the journal
+// files it under a durable one. Both read a request the same way: an origin
+// one of them knows and the other does not would file the daemon's own order
+// as an agent's.
+func TestTheJournalFilesAnOriginAsTheWritePathReadsIt(t *testing.T) {
+	want := map[string]corestore.TransmitOrigin{
+		rpc.OrderOriginHumanTTY: corestore.OriginHumanCLI, rpc.OrderOriginPairedDevice: corestore.OriginHumanCLI, rpc.OrderOriginAgent: corestore.OriginAgentCLI,
+		rpc.OrderOriginDaemonPreAuthorised: corestore.OriginDaemon, rpc.OrderOriginDaemonOwnerQueued: corestore.OriginDaemon,
+		rpc.OrderOriginDaemonProtectiveGuard: corestore.OriginDaemon, rpc.OrderOriginDeskAutomatic: corestore.OriginDaemon,
+		"unheard-of": corestore.OriginAgentCLI, " " + rpc.OrderOriginHumanTTY: corestore.OriginAgentCLI,
+	}
+	for origin, durable := range want {
+		if got, normalized := coreOrderOrigin(origin), coreOrderOrigin(normalizedWriteOrigin(origin)); got != durable || normalized != durable {
+			t.Errorf("origin %q is filed as %q, normalized first as %q; want %q", origin, got, normalized, durable)
+		}
+	}
+	if got := coreOrderOrigin("  "); got != corestore.OriginDaemon {
+		t.Errorf("an event without an origin is filed as %q, want the daemon's", got)
+	}
+}

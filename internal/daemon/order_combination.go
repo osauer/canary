@@ -30,7 +30,11 @@ func orderCombinationFromGroup(g *rpc.StrategyOrderDraft) *rpc.OrderCombination 
 	}
 	if inferred, _ := positionstrategy.InferStrategies(nil, rows); len(inferred) == 1 {
 		out.Kind = inferred[0].Kind
-		out.Strategy = strings.ReplaceAll(nonEmptyString(inferred[0].Name, inferred[0].Kind), " ", "_")
+		name := inferred[0].Name
+		if strings.TrimSpace(name) == "" {
+			name = inferred[0].Kind
+		}
+		out.Strategy = strings.ReplaceAll(name, " ", "_")
 	}
 	return out
 }

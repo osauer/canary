@@ -14,6 +14,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -869,11 +870,7 @@ func orderViewPlacedAt(view rpc.OrderView, eventsByKey orderEventRows) time.Time
 // mark it dead prematurely and let the duplicate-suppression layer place a
 // doubled order at the open.
 func dayOrderSessionDeadline(cal *marketcal.Calendar, view rpc.OrderView, placed time.Time) (time.Time, bool) {
-	market := quoteMarketForStockContract(rpc.ContractParams{
-		Exchange:    view.Exchange,
-		PrimaryExch: view.PrimaryExch,
-		Currency:    view.Currency,
-	})
+	market := briefview.ListingMarket(view.PrimaryExch, view.Exchange, view.Currency)
 	// A US stock order marked to work outside regular hours is the broker's
 	// until the trade day ends at 20:00 New York, not until the 16:00 close.
 	if view.OutsideRTH && market == marketcal.MarketUSEquity {

@@ -916,13 +916,13 @@ func trailSpecFromLifecycle(ev ibkrlib.OrderLifecycleEvent) *rpc.OrderTrailSpec 
 	}
 	if ev.TrailingPercent > 0 {
 		trail.OffsetType = rpc.OrderTrailOffsetPercent
-		trail.TrailingPercent = cloneFloat64Ptr(&ev.TrailingPercent)
+		trail.TrailingPercent = new(ev.TrailingPercent)
 	} else if ev.AuxPrice > 0 {
 		trail.OffsetType = rpc.OrderTrailOffsetAmount
-		trail.TrailingAmount = cloneFloat64Ptr(&ev.AuxPrice)
+		trail.TrailingAmount = new(ev.AuxPrice)
 	}
 	if ev.LmtPriceOffset > 0 {
-		trail.LimitOffset = cloneFloat64Ptr(&ev.LmtPriceOffset)
+		trail.LimitOffset = new(ev.LmtPriceOffset)
 	}
 	if trail.InitialStopPrice <= 0 && trail.TrailingPercent == nil && trail.TrailingAmount == nil && trail.LimitOffset == nil {
 		return nil

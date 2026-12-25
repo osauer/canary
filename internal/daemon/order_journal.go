@@ -599,10 +599,10 @@ func coreOrderOrigin(origin string) corestore.TransmitOrigin {
 	if strings.TrimSpace(origin) == "" {
 		return corestore.OriginDaemon
 	}
-	switch normalizedWriteOrigin(origin) {
+	switch orderOriginForRead(origin) {
 	case rpc.OrderOriginHumanTTY, rpc.OrderOriginPairedDevice:
 		return corestore.OriginHumanCLI
-	case rpc.OrderOriginAgent:
+	case rpc.OrderOriginAgent, "": // an origin nobody declared is an agent's
 		return corestore.OriginAgentCLI
 	default:
 		return corestore.OriginDaemon
