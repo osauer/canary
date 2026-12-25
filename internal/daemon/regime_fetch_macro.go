@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/breadth/spx"
-	"github.com/osauer/canary/v5/internal/daemon/briefquote"
 	"github.com/osauer/canary/v5/internal/daemon/gammazero"
+	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -473,7 +473,7 @@ func warnDeps(d *regimeDeps, format string, args ...any) {
 	// An input the broker refuses is named in the publication
 	// (regimecore.GapWarnings), not logged as a fault on every refresh.
 	for _, arg := range args {
-		if err, ok := arg.(error); ok && briefquote.BrokerRefusal(err) != nil {
+		if err, ok := arg.(error); ok && quotes.BrokerRefusal(err) != nil {
 			return
 		}
 	}

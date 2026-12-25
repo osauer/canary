@@ -15,8 +15,7 @@ import (
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/dailybars"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
-	"github.com/osauer/canary/v5/internal/daemon/quotecache"
-	"github.com/osauer/canary/v5/internal/daemon/quoterow"
+	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
@@ -83,7 +82,7 @@ func (s *Server) handleQuoteSnapshot(ctx context.Context, req *rpc.Request) (res
 		q.Contract.Exchange = "IDEALPRO"
 		q.Contract.Currency = quote
 	}
-	sessionMarket, hasSessionMarket := quoterow.SessionMarket(q.Contract)
+	sessionMarket, hasSessionMarket := quotes.SessionMarket(q.Contract)
 
 	pollKey := sym
 	var releaseSub func()
@@ -118,13 +117,13 @@ func (s *Server) handleQuoteSnapshot(ctx context.Context, req *rpc.Request) (res
 	}
 	defer releaseSub()
 
-	var burst quoterow.Burst
+	var burst quotes.Burst
 	pollStarted := time.Now()
 	if err := ibkrpoll.MarketData(ctx, c, pollKey, pollStarted.Add(timeout), func(d *ibkrlib.MarketData) bool {
-		quoterow.FillTicks(q, d)
-		quoterow.LabelCurrency(q, d)
+		quotes.FillTicks(q, d)
+		quotes.LabelCurrency(q, d)
 		priced := q.Bid != nil || q.Ask != nil || q.Last != nil
-		fallback := quoterow.FallbackReady(q, pollStarted, timeout)
+		fallback := quotes.FallbackReady(q, pollStarted, timeout)
 		if priced || fallback {
 			// Capture the gateway's feed state while the subscription is
 			// still live — once the deferred unsubscribe fires, the
@@ -133,7 +132,7 @@ func (s *Server) handleQuoteSnapshot(ctx context.Context, req *rpc.Request) (res
 			// fallback ticks landed, label the row frozen so JSON consumers
 			// don't mistake mark/close-only data for a live quote. A read
 			// that ends at its deadline mid-burst keeps this label too.
-			q.DataType = quoterow.DataTypeName(d.FeedType, priced, fallback)
+			q.DataType = quotes.DataTypeName(d.FeedType, priced, fallback)
 		}
 		// A mark or close alone ends the read after its grace; beside a
 		// price it must not, or a late line's lone bid would end it too.
@@ -164,7 +163,7 @@ func (s *Server) handleQuoteSnapshot(ctx context.Context, req *rpc.Request) (res
 	}
 	q.AsOf = time.Now()
 	var historicalBars []ibkrlib.HistoricalBar
-	if market, ok := quoterow.BarsMarket(q, sessionMarket, hasSessionMarket); ok {
+	if market, ok := quotes.BarsMarket(q, sessionMarket, hasSessionMarket); ok {
 		historicalBars = s.fillQuoteHistoricalFallback(ctx, c, q, market, timeout)
 	}
 	if p.IncludeLiquidity && strings.EqualFold(q.Contract.SecType, "STK") {
@@ -173,7 +172,7 @@ func (s *Server) handleQuoteSnapshot(ctx context.Context, req *rpc.Request) (res
 	if hasSessionMarket {
 		s.attachQuoteSessionContext(q, sessionMarket)
 	}
-	quoterow.Decorate(q, sessionMarket)
+	quotes.Decorate(q, sessionMarket)
 	if quoteCarriesMarketDataWitness(q) {
 		s.observeMarketDataWitness(q.AsOf)
 	}
@@ -198,7 +197,7 @@ func (s *Server) absentQuoteShell(q *rpc.Quote, err error, market marketcal.Mark
 	if hasSessionMarket {
 		s.attachQuoteSessionContext(q, market)
 	}
-	quoterow.Decorate(q, market)
+	quotes.Decorate(q, market)
 	q.Stale = true
 	q.StaleReason = absent.Error()
 	return q
@@ -340,7 +339,7 @@ func (s *Server) handleOptionQuoteSnapshot(ctx context.Context, c *ibkrlib.Conne
 	}
 	if err := ibkrpoll.UntilWithReject(ctx, time.Now().Add(timeout), c.SubscriptionRejectCh(key), key, func() bool {
 		if d, ok := c.MarketDataSnapshot()[key]; ok {
-			quoterow.FillTicks(q, d)
+			quotes.FillTicks(q, d)
 		}
 		if bid, ask, ok := c.OptionQuoteBidAsk(key); ok {
 			q.Bid = ibkrpoll.Positive(bid)
@@ -369,7 +368,7 @@ func (s *Server) handleOptionQuoteSnapshot(ctx context.Context, c *ibkrlib.Conne
 	}
 	q.AsOf = time.Now()
 	s.attachQuoteSessionContext(q, marketcal.MarketUSOptions)
-	quoterow.Decorate(q, marketcal.MarketUSOptions)
+	quotes.Decorate(q, marketcal.MarketUSOptions)
 	return q, nil
 }
 
@@ -377,7 +376,7 @@ func (s *Server) attachQuoteSessionContext(q *rpc.Quote, market marketcal.Market
 	if q == nil {
 		return
 	}
-	q.TradePhase = quoterow.TradePhase(q.Contract, q.TradeAt)
+	q.TradePhase = quotes.TradePhase(q.Contract, q.TradeAt)
 	session, err := marketcal.New().SessionAt(market, q.AsOf)
 	if err != nil {
 		if s.logger != nil {
@@ -389,7 +388,7 @@ func (s *Server) attachQuoteSessionContext(q *rpc.Quote, market marketcal.Market
 	if session.IsOpen && rpc.IsLiveDataType(q.DataType) && !priceMissing {
 		return
 	}
-	converted := quoterow.SessionRow(session)
+	converted := quotes.SessionRow(session)
 	q.SessionContext = &converted
 }
 
@@ -520,8 +519,8 @@ func (s *Server) fillQuoteHistoricalFallback(ctx context.Context, c *ibkrlib.Con
 	if c == nil || q == nil || q.Symbol == "" {
 		return nil
 	}
-	bars, err := s.quoteHistoryBars(quoterow.KeyOf(q), market, time.Now(), func() ([]ibkrlib.HistoricalBar, error) {
-		return quoterow.FetchBars(ctx, c, q, timeout, 400)
+	bars, err := s.quoteHistoryBars(quotes.KeyOf(q), market, time.Now(), func() ([]ibkrlib.HistoricalBar, error) {
+		return quotes.FetchBars(ctx, c, q, timeout, 400)
 	})
 	if err != nil {
 		if s.logger != nil {
@@ -529,7 +528,7 @@ func (s *Server) fillQuoteHistoricalFallback(ctx context.Context, c *ibkrlib.Con
 		}
 		return nil
 	}
-	quoterow.FillFromBars(q, market, bars)
+	quotes.FillFromBars(q, market, bars)
 	return bars
 }
 
@@ -537,12 +536,12 @@ func (s *Server) fillQuoteHistoricalFallback(ctx context.Context, c *ibkrlib.Con
 // cache, or reads them once and keeps them until the market's next close.
 // A failed read is kept too, briefly, so one refused symbol does not spend a
 // paced broker read on every quote request.
-func (s *Server) quoteHistoryBars(key quotecache.ContractKey, market marketcal.Market, now time.Time, fetch func() ([]ibkrlib.HistoricalBar, error)) ([]ibkrlib.HistoricalBar, error) {
+func (s *Server) quoteHistoryBars(key quotes.ContractKey, market marketcal.Market, now time.Time, fetch func() ([]ibkrlib.HistoricalBar, error)) ([]ibkrlib.HistoricalBar, error) {
 	if e, ok := s.marketCaches.quoteHistory.Get(key, now); ok {
 		return e.Bars, e.Err
 	}
 	bars, err := fetch()
-	s.marketCaches.quoteHistory.Put(key, quotecache.History{Bars: bars, Fetched: now, Until: quoterow.BarsValidUntil(market, now), Err: err}, now)
+	s.marketCaches.quoteHistory.Put(key, quotes.History{Bars: bars, Fetched: now, Until: quotes.BarsValidUntil(market, now), Err: err}, now)
 	return bars, err
 }
 
@@ -550,18 +549,18 @@ func (s *Server) fillQuoteLiquidity(ctx context.Context, c *ibkrlib.Connector, q
 	if q == nil {
 		return
 	}
-	key := quoterow.KeyOf(q)
+	key := quotes.KeyOf(q)
 	if cached, ok := s.marketCaches.quoteLiquidity.Get(key, time.Now()); ok {
-		quoterow.FillLiquidity(q, cached)
+		quotes.FillLiquidity(q, cached)
 		return
 	}
 	if len(bars) == 0 {
 		var err error
-		bars, err = quoterow.FetchBars(ctx, c, q, timeout, 45)
+		bars, err = quotes.FetchBars(ctx, c, q, timeout, 45)
 		if err != nil {
-			entry := quotecache.Liquidity{Status: "unavailable"}
+			entry := quotes.Liquidity{Status: "unavailable"}
 			s.marketCaches.quoteLiquidity.Put(key, entry, time.Now())
-			quoterow.FillLiquidity(q, entry)
+			quotes.FillLiquidity(q, entry)
 			if s.logger != nil {
 				s.logger.Debugf("quote liquidity %s: %v", q.Symbol, err)
 			}
@@ -570,12 +569,12 @@ func (s *Server) fillQuoteLiquidity(ctx context.Context, c *ibkrlib.Connector, q
 	}
 	liq := dailybars.MeasureLiquidity(bars)
 	if liq.SampleDays == 0 {
-		entry := quotecache.Liquidity{Status: "unavailable"}
+		entry := quotes.Liquidity{Status: "unavailable"}
 		s.marketCaches.quoteLiquidity.Put(key, entry, time.Now())
-		quoterow.FillLiquidity(q, entry)
+		quotes.FillLiquidity(q, entry)
 		return
 	}
-	entry := quotecache.Liquidity{
+	entry := quotes.Liquidity{
 		Status:     "ok",
 		Source:     "daily_bars",
 		SampleDays: liq.SampleDays,
@@ -592,9 +591,9 @@ func (s *Server) fillQuoteLiquidity(ctx context.Context, c *ibkrlib.Connector, q
 	}
 	if entry.AsOf.IsZero() {
 		if last, ok := dailybars.Latest(bars); ok {
-			entry.AsOf = quoterow.CloseForBar(market, last, q.AsOf)
+			entry.AsOf = quotes.CloseForBar(market, last, q.AsOf)
 		}
 	}
 	s.marketCaches.quoteLiquidity.Put(key, entry, time.Now())
-	quoterow.FillLiquidity(q, entry)
+	quotes.FillLiquidity(q, entry)
 }

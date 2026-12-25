@@ -9,8 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/quotecache"
-	"github.com/osauer/canary/v5/internal/daemon/quoterow"
+	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -18,7 +17,7 @@ import (
 func TestQuoteHistoryBarsAreReadOncePerContractUntilTheNextClose(t *testing.T) {
 	s := &Server{
 		marketCaches: marketCacheRuntime{
-			quoteHistory: quotecache.NewHistoryCache(),
+			quoteHistory: quotes.NewHistoryCache(),
 		},
 	}
 	saturday := time.Date(2026, 9, 19, 14, 0, 0, 0, time.UTC)
@@ -27,7 +26,7 @@ func TestQuoteHistoryBarsAreReadOncePerContractUntilTheNextClose(t *testing.T) {
 		reads++
 		return []ibkr.HistoricalBar{{Date: "20260918", Close: 100 + float64(reads)}}, nil
 	}
-	spy := quotecache.ContractKey{Symbol: "SPY", Exchange: "SMART", Currency: "USD"}
+	spy := quotes.ContractKey{Symbol: "SPY", Exchange: "SMART", Currency: "USD"}
 	bars, err := s.quoteHistoryBars(spy, marketcal.MarketUSEquity, saturday, fetch)
 	if err != nil || len(bars) != 1 || reads != 1 {
 		t.Fatalf("first read: %v %v reads=%d", bars, err, reads)
@@ -36,14 +35,14 @@ func TestQuoteHistoryBarsAreReadOncePerContractUntilTheNextClose(t *testing.T) {
 	if reads != 1 || again[0].Close != 101 {
 		t.Fatalf("a second quote request on the same closed weekend must not read again: reads=%d %v", reads, again)
 	}
-	if _, _ = s.quoteHistoryBars(quotecache.ContractKey{Symbol: "SYNB", Exchange: "SMART", Currency: "USD"}, marketcal.MarketUSEquity, saturday, fetch); reads != 2 {
+	if _, _ = s.quoteHistoryBars(quotes.ContractKey{Symbol: "SYNB", Exchange: "SMART", Currency: "USD"}, marketcal.MarketUSEquity, saturday, fetch); reads != 2 {
 		t.Fatalf("another contract is its own read: reads=%d", reads)
 	}
 	mondayOpen := time.Date(2026, 9, 21, 19, 50, 0, 0, time.UTC) // 15:50 New York, session open
 	if _, _ = s.quoteHistoryBars(spy, marketcal.MarketUSEquity, mondayOpen, fetch); reads != 2 {
 		t.Fatalf("completed sessions stay current through the next session: reads=%d", reads)
 	}
-	amd := quotecache.ContractKey{Symbol: "SYW", Exchange: "SMART", Currency: "USD"}
+	amd := quotes.ContractKey{Symbol: "SYW", Exchange: "SMART", Currency: "USD"}
 	if _, _ = s.quoteHistoryBars(amd, marketcal.MarketUSEquity, mondayOpen, fetch); reads != 3 {
 		t.Fatalf("a contract first read during a session is read: reads=%d", reads)
 	}
@@ -75,14 +74,14 @@ func TestQuoteHistoryBarsAreReadOncePerContractUntilTheNextClose(t *testing.T) {
 func TestQuoteHistoryKeepsAFailedReadBrieflyAndWorksWithoutACache(t *testing.T) {
 	s := &Server{
 		marketCaches: marketCacheRuntime{
-			quoteHistory: quotecache.NewHistoryCache(),
+			quoteHistory: quotes.NewHistoryCache(),
 		},
 	}
 	now := time.Date(2026, 9, 19, 14, 0, 0, 0, time.UTC)
 	reads := 0
 	refused := errors.New("historical rate limit: context deadline exceeded")
 	fetch := func() ([]ibkr.HistoricalBar, error) { reads++; return nil, refused }
-	key := quotecache.ContractKey{Symbol: "SYNTHQ", Exchange: "SMART", Currency: "USD"}
+	key := quotes.ContractKey{Symbol: "SYNTHQ", Exchange: "SMART", Currency: "USD"}
 	if _, err := s.quoteHistoryBars(key, marketcal.MarketUSEquity, now, fetch); !errors.Is(err, refused) || reads != 1 {
 		t.Fatalf("first read: %v reads=%d", err, reads)
 	}
@@ -92,10 +91,10 @@ func TestQuoteHistoryKeepsAFailedReadBrieflyAndWorksWithoutACache(t *testing.T) 
 	if _, _ = s.quoteHistoryBars(key, marketcal.MarketUSEquity, now.Add(6*time.Minute), fetch); reads != 2 {
 		t.Fatalf("after five minutes it is tried again: reads=%d", reads)
 	}
-	if until := quoterow.BarsValidUntil("", now); !until.IsZero() {
+	if until := quotes.BarsValidUntil("", now); !until.IsZero() {
 		t.Fatalf("an unknown market has no close to wait for: %v", until)
 	}
-	if until := quoterow.BarsValidUntil(marketcal.MarketUSEquity, now); !until.Equal(time.Date(2026, 9, 21, 20, 0, 0, 0, time.UTC)) {
+	if until := quotes.BarsValidUntil(marketcal.MarketUSEquity, now); !until.Equal(time.Date(2026, 9, 21, 20, 0, 0, 0, time.UTC)) {
 		t.Fatalf("a weekend's bars stand until Monday's close: %v", until)
 	}
 	bare := &Server{}
@@ -110,14 +109,14 @@ func TestQuoteHistoryKeepsAFailedReadBrieflyAndWorksWithoutACache(t *testing.T) 
 func TestQuoteHistoryKeepsTheBrokersDefinitionVerdictLonger(t *testing.T) {
 	s := &Server{
 		marketCaches: marketCacheRuntime{
-			quoteHistory: quotecache.NewHistoryCache(),
+			quoteHistory: quotes.NewHistoryCache(),
 		},
 	}
 	now := time.Date(2026, 9, 19, 14, 0, 0, 0, time.UTC)
 	reads := 0
 	verdict := fmt.Errorf("contract details unresolved for SYNTHQ: %w", ibkr.ErrContractNoDefinition)
 	fetch := func() ([]ibkr.HistoricalBar, error) { reads++; return nil, verdict }
-	key := quotecache.ContractKey{Symbol: "SYNTHQ", Exchange: "SMART", Currency: "USD"}
+	key := quotes.ContractKey{Symbol: "SYNTHQ", Exchange: "SMART", Currency: "USD"}
 	if _, err := s.quoteHistoryBars(key, marketcal.MarketUSEquity, now, fetch); !errors.Is(err, ibkr.ErrContractNoDefinition) || reads != 1 {
 		t.Fatalf("first read: %v reads=%d", err, reads)
 	}

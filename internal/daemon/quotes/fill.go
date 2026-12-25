@@ -1,14 +1,13 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package quoterow
+package quotes
 
 import (
 	"strings"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
-	"github.com/osauer/canary/v5/internal/daemon/quotecache"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -66,15 +65,15 @@ func LabelCurrency(q *rpc.Quote, d *ibkrlib.MarketData) {
 }
 
 // KeyOf is the cache key of the listing a quote names.
-func KeyOf(q *rpc.Quote) quotecache.ContractKey {
+func KeyOf(q *rpc.Quote) ContractKey {
 	if q == nil {
-		return quotecache.ContractKey{}
+		return ContractKey{}
 	}
 	symbol := strings.ToUpper(strings.TrimSpace(q.Contract.Symbol))
 	if symbol == "" {
 		symbol = strings.ToUpper(strings.TrimSpace(q.Symbol))
 	}
-	return quotecache.ContractKey{
+	return ContractKey{
 		Symbol:   symbol,
 		Market:   strings.ToLower(strings.TrimSpace(q.Contract.Market)),
 		Exchange: strings.ToUpper(strings.TrimSpace(q.Contract.Exchange)),
@@ -84,7 +83,7 @@ func KeyOf(q *rpc.Quote) quotecache.ContractKey {
 }
 
 // FillLiquidity copies a listing's measured volume onto its quote.
-func FillLiquidity(q *rpc.Quote, e quotecache.Liquidity) {
+func FillLiquidity(q *rpc.Quote, e Liquidity) {
 	if q == nil {
 		return
 	}

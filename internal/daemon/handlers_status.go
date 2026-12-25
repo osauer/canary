@@ -12,7 +12,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/breadth/spx"
 	"github.com/osauer/canary/v5/internal/broker"
-	"github.com/osauer/canary/v5/internal/daemon/quoterow"
+	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -541,11 +541,11 @@ func (s *Server) handleMarketCalendar(req *rpc.Request) (*rpc.MarketCalendarResu
 		CoverageEnd:   res.CoverageEnd,
 		Source:        res.Source,
 		SourceURL:     res.SourceURL,
-		Session:       quoterow.SessionRow(res.Session),
+		Session:       quotes.SessionRow(res.Session),
 		Sessions:      make([]rpc.MarketSession, 0, len(res.Sessions)),
 	}
 	for _, s := range res.Sessions {
-		out.Sessions = append(out.Sessions, quoterow.SessionRow(s))
+		out.Sessions = append(out.Sessions, quotes.SessionRow(s))
 	}
 	return out, nil
 }

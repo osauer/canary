@@ -14,10 +14,9 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/chainrec"
-	"github.com/osauer/canary/v5/internal/daemon/briefquote"
 	"github.com/osauer/canary/v5/internal/daemon/gammastore"
 	"github.com/osauer/canary/v5/internal/daemon/optionchain"
-	"github.com/osauer/canary/v5/internal/daemon/quotecache"
+	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
@@ -171,7 +170,7 @@ func (s *Server) handleChainExpiries(ctx context.Context, req *rpc.Request) (*rp
 			row.IVAsOf = now
 			rows[i] = row
 			// Negative-cache so we don't re-poll every refresh.
-			s.marketCaches.expiryIVs.Put(sym, e, quotecache.ExpiryIV{Status: "unavailable", Source: "unavailable", Quality: "unavailable", AsOf: now}, now)
+			s.marketCaches.expiryIVs.Put(sym, e, quotes.ExpiryIV{Status: "unavailable", Source: "unavailable", Quality: "unavailable", AsOf: now}, now)
 			continue
 		}
 		atm := optionchain.ClosestStrike(strikes, spot.Price)
@@ -193,7 +192,7 @@ func (s *Server) handleChainExpiries(ctx context.Context, req *rpc.Request) (*rp
 	}
 	optionchain.RunOnLines(ctx, liveChainLines, c.MarketDataLoad, linesUntil, jobs, func(j job, ticket *optionchain.LineTicket) {
 		obs := optionchain.ReadExpiryIV(ctx, c, ticket, sym, j.expiryYMD, j.atm, chainExpiryIVWindow)
-		entry := quotecache.ExpiryIV{Status: obs.Status, Source: obs.Source, Quality: obs.Quality, AsOf: obs.AsOf}
+		entry := quotes.ExpiryIV{Status: obs.Status, Source: obs.Source, Quality: obs.Quality, AsOf: obs.AsOf}
 		if obs.IV != nil {
 			entry.IV = *obs.IV
 		}
@@ -429,14 +428,14 @@ func (s *Server) chainSnapshotSpot(ctx context.Context, c *ibkrlib.Connector, sy
 		if s != nil {
 			warnf = s.warnf
 		}
-		return optionchain.SpotFromTicks(briefquote.Read(ctx, c, symbol, timeout, warnf), time.Now())
+		return optionchain.SpotFromTicks(quotes.ReadTicks(ctx, c, symbol, timeout, warnf), time.Now())
 	}
 	release, err := s.marketCaches.subs.Hold(ctx, symbol)
 	if err != nil {
 		return optionchain.Spot{}
 	}
 	defer release()
-	return optionchain.SpotFromTicks(briefquote.ReadHeld(ctx, c, symbol, timeout), time.Now())
+	return optionchain.SpotFromTicks(quotes.ReadHeldTicks(ctx, c, symbol, timeout), time.Now())
 }
 
 func (s *Server) chainQuoteSpotFallback(ctx context.Context, symbol string, timeout time.Duration) optionchain.Spot {

@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
-	"github.com/osauer/canary/v5/internal/daemon/quoterow"
+	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -153,7 +153,7 @@ func (s *Server) exitPlanContract(ctx context.Context, r *exitPlanPrepareRun) []
 // the session gives.
 func (s *Server) exitPlanStart(r *exitPlanPrepareRun) []rpc.TradingBlocker {
 	plan, now := r.plan, r.now
-	market, known := quoterow.SessionMarket(r.contract)
+	market, known := quotes.SessionMarket(r.contract)
 	session, ok := s.previewSession(market, now)
 	if !known || !ok || session.State == marketcal.StateUnknown {
 		return preparedBlocker("queue_session_unknown", "The current exchange session cannot be verified.")
@@ -214,7 +214,7 @@ func (s *Server) exitPlanWindow(ctx context.Context, r *exitPlanPrepareRun) []rp
 	if err != nil || underlying.ConID <= 0 || underlying.SecType != "STK" {
 		return preparedBlocker("queue_underlying_unresolved", "The option's underlying stock could not be resolved at the broker.")
 	}
-	stockMarket, known := quoterow.SessionMarket(underlying)
+	stockMarket, known := quotes.SessionMarket(underlying)
 	stockDay, ok := s.previewSession(stockMarket, start)
 	if !known || !ok || !stockDay.IsOpen || stockDay.Close.IsZero() {
 		return preparedBlocker("queue_session_unknown", "The stock's regular session cannot be verified for the plan's day.")

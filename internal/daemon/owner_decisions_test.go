@@ -13,7 +13,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
-	"github.com/osauer/canary/v5/internal/daemon/quotecache"
+	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -208,10 +208,10 @@ func TestOvernightMixedMarkPolicyFreezesPeaksAndBlocksSizingWhileBrakeStaysLive(
 	// 4) Change 16: the gamma compute's closed-session spot reads Canary's retained prior session price.
 	srv := &Server{
 		marketCaches: marketCacheRuntime{
-			prevCloses: quotecache.NewPrevCloseCache(),
+			prevCloses: quotes.NewPrevCloseCache(),
 		},
 	}
-	srv.marketCaches.prevCloses.Put("SPY", quotecache.PrevClose{Value: 585.25}, nightTime)
+	srv.marketCaches.prevCloses.Put("SPY", quotes.PrevClose{Value: 585.25}, nightTime)
 	if got := srv.gammaDeps().PrevClose("SPY", nightTime); got != 585.25 {
 		t.Fatalf("retained previous close = %.2f, want 585.25", got)
 	}

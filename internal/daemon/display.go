@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
-	"github.com/osauer/canary/v5/internal/daemon/quoterow"
+	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -246,7 +246,7 @@ func projectDisplay(snapshot ibkr.DisplaySnapshot, holds []displayHold, scope rp
 			q.Ask = ibkrpoll.Positive(md.Ask)
 			q.PreviousClose = ibkrpoll.Positive(md.Close)
 			q.TradeAt = md.LastTradeTime
-			q.TradePhase = quoterow.TradePhase(q.Contract, q.TradeAt)
+			q.TradePhase = quotes.TradePhase(q.Contract, q.TradeAt)
 			q.Price = q.Last
 			q.PriceSource = "last"
 			q.PriceReceivedAt = md.LastAt

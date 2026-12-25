@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/broker"
-	"github.com/osauer/canary/v5/internal/daemon/briefquote"
+	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -107,7 +107,7 @@ func BasePerCurrency(ctx context.Context, c *ibkrlib.Connector, baseCcy, ccy str
 }
 
 func pairPrice(ctx context.Context, c *ibkrlib.Connector, pair string, timeout time.Duration) (float64, bool) {
-	q := briefquote.ReadPrice(ctx, c, pair, timeout, nil)
+	q := quotes.ReadBriefPrice(ctx, c, pair, timeout, nil)
 	if q.Price <= 0 {
 		return 0, false
 	}

@@ -14,7 +14,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
-	"github.com/osauer/canary/v5/internal/daemon/quoterow"
+	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -870,7 +870,7 @@ func orderViewPlacedAt(view rpc.OrderView, eventsByKey orderEventRows) time.Time
 // mark it dead prematurely and let the duplicate-suppression layer place a
 // doubled order at the open.
 func dayOrderSessionDeadline(cal *marketcal.Calendar, view rpc.OrderView, placed time.Time) (time.Time, bool) {
-	market := quoterow.StockMarket(rpc.ContractParams{
+	market := quotes.StockMarket(rpc.ContractParams{
 		Exchange:    view.Exchange,
 		PrimaryExch: view.PrimaryExch,
 		Currency:    view.Currency,

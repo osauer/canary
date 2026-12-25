@@ -19,8 +19,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/fxledger"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/positionrows"
-	"github.com/osauer/canary/v5/internal/daemon/quotecache"
-	"github.com/osauer/canary/v5/internal/daemon/quoterow"
+	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -467,7 +466,7 @@ func (s *Server) prewarmStockQuoteSummaries(ctx context.Context, c *ibkrlib.Conn
 		}
 		if !ok {
 			if s.marketCaches.prevCloses != nil {
-				s.marketCaches.prevCloses.Put(prevCloseContractKey(j.contract), quotecache.PrevClose{}, time.Now())
+				s.marketCaches.prevCloses.Put(prevCloseContractKey(j.contract), quotes.PrevClose{}, time.Now())
 			}
 			return
 		}
@@ -476,7 +475,7 @@ func (s *Server) prewarmStockQuoteSummaries(ctx context.Context, c *ibkrlib.Conn
 			closeAnchor = q.PrevClose
 		}
 		if closeAnchor != nil && s.marketCaches.prevCloses != nil {
-			s.marketCaches.prevCloses.Put(prevCloseContractKey(j.contract), quotecache.PrevClose{Value: *closeAnchor}, time.Now())
+			s.marketCaches.prevCloses.Put(prevCloseContractKey(j.contract), quotes.PrevClose{Value: *closeAnchor}, time.Now())
 		}
 		p := &stocks[j.index]
 		p.DataType = q.DataType
@@ -565,7 +564,7 @@ func (s *Server) snapshotHeldStockQuote(ctx context.Context, c *ibkrlib.Connecto
 	if err != nil {
 		return rpc.Quote{}, false, false
 	}
-	sessionMarket, hasSessionMarket := quoterow.SessionMarket(echoedContract)
+	sessionMarket, hasSessionMarket := quotes.SessionMarket(echoedContract)
 	sym := echoedContract.Symbol
 
 	pollKey := sym
@@ -597,16 +596,16 @@ func (s *Server) snapshotHeldStockQuote(ctx context.Context, c *ibkrlib.Connecto
 		AsOf:     time.Now(),
 	}
 	var seen bool
-	var burst quoterow.Burst
+	var burst quotes.Burst
 	pollStarted := time.Now()
 	_ = ibkrpoll.MarketData(ctx, c, pollKey, pollStarted.Add(timeout), func(d *ibkrlib.MarketData) bool {
-		quoterow.FillTicks(&q, d)
-		quoterow.LabelCurrency(&q, d)
+		quotes.FillTicks(&q, d)
+		quotes.LabelCurrency(&q, d)
 		seen = true
 		priced := q.Bid != nil || q.Ask != nil || q.Last != nil
-		fallback := quoterow.FallbackReady(&q, pollStarted, timeout)
+		fallback := quotes.FallbackReady(&q, pollStarted, timeout)
 		if priced || fallback {
-			q.DataType = quoterow.DataTypeName(d.FeedType, priced, fallback)
+			q.DataType = quotes.DataTypeName(d.FeedType, priced, fallback)
 		}
 		return burst.Settled(&q, d, time.Now(), timeout) || !priced && fallback
 	})
@@ -614,13 +613,13 @@ func (s *Server) snapshotHeldStockQuote(ctx context.Context, c *ibkrlib.Connecto
 		return rpc.Quote{}, false, false
 	}
 	q.AsOf = time.Now()
-	if market, ok := quoterow.BarsMarket(&q, sessionMarket, hasSessionMarket); ok {
+	if market, ok := quotes.BarsMarket(&q, sessionMarket, hasSessionMarket); ok {
 		s.fillQuoteHistoricalFallback(ctx, c, &q, market, timeout)
 	}
 	if hasSessionMarket {
 		s.attachQuoteSessionContext(&q, sessionMarket)
 	}
-	quoterow.Decorate(&q, sessionMarket)
+	quotes.Decorate(&q, sessionMarket)
 	return q, true, false
 }
 

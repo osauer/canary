@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/quoterow"
+	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -37,7 +37,7 @@ func TestQuoteTradePhaseBelongsToTradeNotWeekendReceipt(t *testing.T) {
 		}
 	}
 	contract.SecType = "FUT"
-	if quoterow.TradePhase(contract, time.Now()) != "" {
+	if quotes.TradePhase(contract, time.Now()) != "" {
 		t.Fatal("futures inherited a cash-equity session")
 	}
 }

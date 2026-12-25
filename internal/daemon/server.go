@@ -17,7 +17,7 @@ import (
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/gammazero"
-	"github.com/osauer/canary/v5/internal/daemon/quotecache"
+	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/dial"
 	"github.com/osauer/canary/v5/internal/discover"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -204,12 +204,12 @@ func New(opts Options) *Server {
 			opend: newOpenDBroker(opts.Config, opts.Version),
 		},
 		marketCaches: marketCacheRuntime{
-			expiryIVs:       quotecache.NewExpiryIVCache(),
-			quoteLiquidity:  quotecache.NewLiquidityCache(),
-			quoteHistory:    quotecache.NewHistoryCache(),
-			prevCloses:      quotecache.NewPrevCloseCache(),
+			expiryIVs:       quotes.NewExpiryIVCache(),
+			quoteLiquidity:  quotes.NewLiquidityCache(),
+			quoteHistory:    quotes.NewHistoryCache(),
+			prevCloses:      quotes.NewPrevCloseCache(),
 			classifications: newClassificationCache[ibkrlib.ConnectorSessionBinding](),
-			greeks:          quotecache.NewGreeksCache(),
+			greeks:          quotes.NewGreeksCache(),
 			fxRates:         newFXRateCache(),
 		},
 	}

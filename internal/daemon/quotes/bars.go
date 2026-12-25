@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package quoterow
+package quotes
 
 import (
 	"context"
@@ -242,11 +242,11 @@ func FillFromBars(q *rpc.Quote, market marketcal.Market, bars []ibkrlib.Historic
 			}
 		}
 	}
-	if lo, hi := dailybars.Range(bars, 252); lo > 0 && hi > 0 && (q.Week52Low == nil || q.Week52High == nil) {
+	if lo, hi := barRange(bars, 252); lo > 0 && hi > 0 && (q.Week52Low == nil || q.Week52High == nil) {
 		q.Week52Low = &lo
 		q.Week52High = &hi
 	}
-	if avg := dailybars.AverageVolume(bars, 30); avg > 0 && q.AvgVolume == nil {
+	if avg := averageVolume(bars, 30); avg > 0 && q.AvgVolume == nil {
 		q.AvgVolume = &avg
 	}
 }
@@ -290,4 +290,44 @@ func normalizeHistoricalDate(raw string) string {
 		}
 	}
 	return raw
+}
+
+// barRange is the lowest low and highest high of the last n bars, or of all when
+// there are fewer.
+func barRange(bars []ibkrlib.HistoricalBar, n int) (float64, float64) {
+	if n <= 0 || len(bars) < n {
+		n = len(bars)
+	}
+	start := len(bars) - n
+	var lo, hi float64
+	for _, b := range bars[start:] {
+		if b.Low > 0 && (lo == 0 || b.Low < lo) {
+			lo = b.Low
+		}
+		if b.High > hi {
+			hi = b.High
+		}
+	}
+	return lo, hi
+}
+
+// averageVolume is the mean volume of those of the last n bars that traded.
+func averageVolume(bars []ibkrlib.HistoricalBar, n int) int64 {
+	if n <= 0 || len(bars) < n {
+		n = len(bars)
+	}
+	start := len(bars) - n
+	var sum int64
+	var count int64
+	for _, b := range bars[start:] {
+		if b.Volume <= 0 {
+			continue
+		}
+		sum += b.Volume
+		count++
+	}
+	if count == 0 {
+		return 0
+	}
+	return sum / count
 }

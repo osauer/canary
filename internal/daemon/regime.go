@@ -12,7 +12,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/broker"
 	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
-	"github.com/osauer/canary/v5/internal/daemon/briefquote"
+	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/regime"
@@ -513,8 +513,8 @@ type regimeDeps struct {
 	// a live subscription that has gone quiet reads as a growing age instead
 	// of snapshot-build time. Zero means no tick ever arrived, and stays a
 	// missing as_of rather than becoming a fresh one.
-	snapshot            func(ctx context.Context, sym string, timeout time.Duration) briefquote.Quote
-	snapshotWith52WHigh func(ctx context.Context, sym string, timeout time.Duration) briefquote.Quote
+	snapshot            func(ctx context.Context, sym string, timeout time.Duration) quotes.BriefPrice
+	snapshotWith52WHigh func(ctx context.Context, sym string, timeout time.Duration) quotes.BriefPrice
 	// history takes ctx instead of an explicit timeout so cancellation
 	// from handleRegimeSnapshot's outer deadline propagates into the
 	// HMDS fetch. The fetcher wraps each call in context.WithTimeout
@@ -579,16 +579,16 @@ func productionRegimeDeps(reads broker.Reads, sources regimeSources, logWarnf fu
 		return reads.BriefQuote(ctx, regimeInstrument(symbol), fields, timeout, done)
 	}
 	gaps := &regimecore.Gaps{}
-	noted := func(sym string, q briefquote.Quote) briefquote.Quote {
+	noted := func(sym string, q quotes.BriefPrice) quotes.BriefPrice {
 		gaps.Add(sym, q.Refusal)
 		return q
 	}
 	return &regimeDeps{
-		snapshot: func(ctx context.Context, sym string, timeout time.Duration) briefquote.Quote {
-			return noted(sym, briefquote.PriceOf(briefquote.ReadLook(ctx, look, sym, timeout, logWarnf)))
+		snapshot: func(ctx context.Context, sym string, timeout time.Duration) quotes.BriefPrice {
+			return noted(sym, quotes.BriefPriceOf(quotes.ReadTicksFrom(ctx, look, sym, timeout, logWarnf)))
 		},
-		snapshotWith52WHigh: func(ctx context.Context, sym string, timeout time.Duration) briefquote.Quote {
-			return noted(sym, briefquote.With52WeekHigh(ctx, look, sym, timeout, logWarnf))
+		snapshotWith52WHigh: func(ctx context.Context, sym string, timeout time.Duration) quotes.BriefPrice {
+			return noted(sym, quotes.ReadWith52WeekHigh(ctx, look, sym, timeout, logWarnf))
 		},
 		history: func(ctx context.Context, sym string, days int) ([]ibkrlib.HistoricalBar, error) {
 			fetch := regimeDailyBars(reads)
@@ -599,13 +599,13 @@ func productionRegimeDeps(reads broker.Reads, sources regimeSources, logWarnf fu
 			} else {
 				bars, err = fetch(ctx, sym, days)
 			}
-			gaps.Add(sym, briefquote.BrokerRefusal(err))
+			gaps.Add(sym, quotes.BrokerRefusal(err))
 			return bars, err
 		},
 		settledHistory: func(ctx context.Context, sym string, days int) ([]ibkrlib.HistoricalBar, error) {
 			now := time.Now()
 			bars, fetched, err := regimeSettledFetch(ctx, historyCache, reads, sym, days, now)
-			gaps.Add(sym, briefquote.BrokerRefusal(err))
+			gaps.Add(sym, quotes.BrokerRefusal(err))
 			return settledBarsAt(bars, fetched, now), err
 		},
 		gaps:           gaps,
@@ -700,18 +700,18 @@ func regimeInstrument(symbol string) broker.Instrument {
 // callers map zero values to a row-level "no spot tick" status.
 var boundedSnapshotSlack = time.Second
 
-func boundedSnapshot(ctx context.Context, deps *regimeDeps, sym string, budget time.Duration) briefquote.Quote {
-	return boundedSnapshotCall(ctx, budget, func() briefquote.Quote { return deps.snapshot(ctx, sym, budget) })
+func boundedSnapshot(ctx context.Context, deps *regimeDeps, sym string, budget time.Duration) quotes.BriefPrice {
+	return boundedSnapshotCall(ctx, budget, func() quotes.BriefPrice { return deps.snapshot(ctx, sym, budget) })
 }
 
 // boundedSnapshotWith52WHigh is the boundedSnapshot wrapper for the
 // snapshotWith52WHigh dep variant. Same rationale and structure.
-func boundedSnapshotWith52WHigh(ctx context.Context, deps *regimeDeps, sym string, budget time.Duration) briefquote.Quote {
-	return boundedSnapshotCall(ctx, budget, func() briefquote.Quote { return deps.snapshotWith52WHigh(ctx, sym, budget) })
+func boundedSnapshotWith52WHigh(ctx context.Context, deps *regimeDeps, sym string, budget time.Duration) quotes.BriefPrice {
+	return boundedSnapshotCall(ctx, budget, func() quotes.BriefPrice { return deps.snapshotWith52WHigh(ctx, sym, budget) })
 }
 
-func boundedSnapshotCall(ctx context.Context, budget time.Duration, call func() briefquote.Quote) briefquote.Quote {
-	resCh := make(chan briefquote.Quote, 1)
+func boundedSnapshotCall(ctx context.Context, budget time.Duration, call func() quotes.BriefPrice) quotes.BriefPrice {
+	resCh := make(chan quotes.BriefPrice, 1)
 	go func() { resCh <- call() }()
 	// Slack over budget so the dep has a chance to return its own deadline
 	// error before we bail. The slack matters when the inner code DOES
@@ -721,9 +721,9 @@ func boundedSnapshotCall(ctx context.Context, budget time.Duration, call func() 
 	case got := <-resCh:
 		return got
 	case <-time.After(budget + boundedSnapshotSlack):
-		return briefquote.Quote{}
+		return quotes.BriefPrice{}
 	case <-ctx.Done():
-		return briefquote.Quote{}
+		return quotes.BriefPrice{}
 	}
 }
 

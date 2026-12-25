@@ -10,7 +10,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/positionrows"
-	"github.com/osauer/canary/v5/internal/daemon/quotecache"
+	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -147,7 +147,7 @@ func (s *Server) prewarmOptionUnderlyingCloses(ctx context.Context, c *ibkrlib.C
 			}
 		}
 		if ok && positiveFinite(value) {
-			s.marketCaches.prevCloses.Put(prevCloseContractKey(contract), quotecache.PrevClose{Value: value}, time.Now())
+			s.marketCaches.prevCloses.Put(prevCloseContractKey(contract), quotes.PrevClose{Value: value}, time.Now())
 		}
 	})
 }
@@ -204,8 +204,8 @@ func (s *Server) prewarmOptionGreeks(ctx context.Context, c *ibkrlib.Connector, 
 // when no valid model-computation tick arrived before the deadline.
 // Honors ctx cancellation so a daemon-shutdown mid-prewarm tears the
 // subscription down promptly.
-func captureOptionGreeks(ctx context.Context, c *ibkrlib.Connector, under, expiryYMD string, strike float64, right string, budget time.Duration) quotecache.Greeks {
-	out := quotecache.Greeks{}
+func captureOptionGreeks(ctx context.Context, c *ibkrlib.Connector, under, expiryYMD string, strike float64, right string, budget time.Duration) quotes.Greeks {
+	out := quotes.Greeks{}
 	if under == "" || expiryYMD == "" || strike <= 0 || right == "" {
 		return out
 	}

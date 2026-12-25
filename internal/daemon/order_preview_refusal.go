@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/quoterow"
+	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -154,7 +154,7 @@ func (s *Server) previewMarketClosedRefusal(contract rpc.ContractParams, orderTy
 	if !previewNeedsOpenSession(orderType, strategy, limit, trail) {
 		return nil
 	}
-	market, ok := quoterow.SessionMarket(contract)
+	market, ok := quotes.SessionMarket(contract)
 	if !ok {
 		return nil
 	}

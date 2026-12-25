@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
-	"github.com/osauer/canary/v5/internal/daemon/quoterow"
+	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -316,7 +316,7 @@ func runAddSnapshotScenario(t *testing.T, scenario string) {
 	if burst == "no-last" {
 		wantSource = "mid"
 	}
-	spot, source := quoterow.CurrentPrice(got.Quote)
+	spot, source := quotes.CurrentPrice(got.Quote)
 	if spot == nil || *spot != 110 || source != wantSource {
 		// A pointer says nothing: print the price and the ticks it was built from.
 		show := func(v *float64) string {

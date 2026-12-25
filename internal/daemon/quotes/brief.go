@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package briefquote
+package quotes
 
 import (
 	"context"
@@ -33,12 +33,12 @@ type Ticks struct {
 	refusal error
 }
 
-// Quote is a resolved snapshot price: the last → mid → bid → ask →
+// BriefPrice is a resolved snapshot price: the last → mid → bid → ask →
 // mark → close ladder applied to a [Ticks], carrying the same
 // provenance; a price taken from the close is labelled prev_close.
 // Week52High is populated only by With52WeekHigh; the plain price path
 // never requests tick 165.
-type Quote struct {
+type BriefPrice struct {
 	Price, PrevClose, Week52High float64
 	DataType                     string
 	ObservedAt                   time.Time
@@ -81,7 +81,7 @@ func BrokerRefusal(err error) error {
 	return nil
 }
 
-// ReadPrice wraps Read and returns the price
+// ReadBriefPrice wraps ReadTicks and returns the price
 // (last → mid → bid → ask → mark → close), the previous regular-
 // session close (tick 9), the gateway data-type, and the tick observation
 // instant. It keeps the close
@@ -90,15 +90,15 @@ func BrokerRefusal(err error) error {
 //
 // Used by the regime VIX fetcher so the dashboard header can carry
 // "VIX 18.4 −1.2%" alongside the term-structure ratio.
-func ReadPrice(ctx context.Context, c *ibkrlib.Connector, symbol string, timeout time.Duration, warnf func(string, ...any)) Quote {
+func ReadBriefPrice(ctx context.Context, c *ibkrlib.Connector, symbol string, timeout time.Duration, warnf func(string, ...any)) BriefPrice {
 	if c == nil {
-		return Quote{}
+		return BriefPrice{}
 	}
-	return PriceOf(ReadLook(ctx, connectorLook(c), symbol, timeout, warnf))
+	return BriefPriceOf(ReadTicksFrom(ctx, connectorLook(c), symbol, timeout, warnf))
 }
 
-// PriceOf resolves a look's ticks to a price by the ladder above.
-func PriceOf(t Ticks) Quote {
+// BriefPriceOf resolves a look's ticks to a price by the ladder above.
+func BriefPriceOf(t Ticks) BriefPrice {
 	if t.DataType == "" {
 		t.DataType = "live"
 	}
@@ -119,16 +119,16 @@ func PriceOf(t Ticks) Quote {
 		// stand in for a missing print, but never under the feed's label.
 		price, t.DataType = t.Close, rpc.MarketDataPrevClose
 	default:
-		return Quote{Refusal: t.refusal}
+		return BriefPrice{Refusal: t.refusal}
 	}
-	return Quote{Price: price, PrevClose: t.Close, DataType: t.DataType, ObservedAt: t.observedAt}
+	return BriefPrice{Price: price, PrevClose: t.Close, DataType: t.DataType, ObservedAt: t.observedAt}
 }
 
-// With52WeekHigh asks for generic ticks 100/101/104 (option vol / OI / HV,
+// ReadWith52WeekHigh asks for generic ticks 100/101/104 (option vol / OI / HV,
 // irrelevant here) and 165 (Misc Stats) for the 52-week high, and keeps each
 // tick's last positive value across reads.
-func With52WeekHigh(ctx context.Context, look Look, symbol string, timeout time.Duration, warnf func(string, ...any)) Quote {
-	var out Quote
+func ReadWith52WeekHigh(ctx context.Context, look Look, symbol string, timeout time.Duration, warnf func(string, ...any)) BriefPrice {
+	var out BriefPrice
 	var bid, ask, last, mark float64
 	// 165 (Misc Stats) is the only addition over Read's
 	// list; the others are kept for API consistency with the
@@ -185,7 +185,7 @@ func With52WeekHigh(ctx context.Context, look Look, symbol string, timeout time.
 	return out
 }
 
-// Read takes one brief look at a symbol (brokerIBKR.BriefQuote),
+// ReadTicks takes one brief look at a symbol (brokerIBKR.BriefQuote),
 // polls until a live tick (bid/ask/last/mark) lands, and returns the raw
 // quintuple (bid, ask, last, mark, close) plus the gateway's data-type name
 // (live, frozen, delayed, delayed-frozen, or "" when nothing arrived) and the
@@ -206,16 +206,16 @@ func With52WeekHigh(ctx context.Context, look Look, symbol string, timeout time.
 // callers fall back to it as a last resort. The data-type field is
 // populated regardless of which ticks landed so the renderer can
 // truthfully label the row "frozen" instead of pretending it's live.
-func Read(ctx context.Context, c *ibkrlib.Connector, symbol string, timeout time.Duration, warnf func(string, ...any)) Ticks {
+func ReadTicks(ctx context.Context, c *ibkrlib.Connector, symbol string, timeout time.Duration, warnf func(string, ...any)) Ticks {
 	if c == nil {
 		return Ticks{}
 	}
-	return ReadLook(ctx, connectorLook(c), symbol, timeout, warnf)
+	return ReadTicksFrom(ctx, connectorLook(c), symbol, timeout, warnf)
 }
 
-// ReadLook is Read over any brief look: each read replaces the
+// ReadTicksFrom is ReadTicks over any brief look: each read replaces the
 // ticks, and only a live tick ends the wait.
-func ReadLook(ctx context.Context, look Look, symbol string, timeout time.Duration, warnf func(string, ...any)) Ticks {
+func ReadTicksFrom(ctx context.Context, look Look, symbol string, timeout time.Duration, warnf func(string, ...any)) Ticks {
 	var out Ticks
 	_, err := look(ctx, symbol, []string{"100", "101", "104"}, timeout, func(d broker.BriefQuote) bool {
 		// Capture every tick we've seen so far; on timeout the final
@@ -237,8 +237,8 @@ func ReadLook(ctx context.Context, look Look, symbol string, timeout time.Durati
 	return out
 }
 
-// ReadHeld is Read over a line the caller already holds.
-func ReadHeld(ctx context.Context, c *ibkrlib.Connector, symbol string, timeout time.Duration) Ticks {
+// ReadHeldTicks is ReadTicks over a line the caller already holds.
+func ReadHeldTicks(ctx context.Context, c *ibkrlib.Connector, symbol string, timeout time.Duration) Ticks {
 	if c == nil {
 		return Ticks{}
 	}

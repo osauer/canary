@@ -15,7 +15,7 @@ import (
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
-	"github.com/osauer/canary/v5/internal/daemon/quoterow"
+	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -715,7 +715,7 @@ func (s *Server) observeDisplayDataHealth(snapshot ibkr.DisplaySnapshot, holds [
 			continue
 		}
 		q := &rpc.Quote{Contract: displayContract(hold.item.contract), AsOf: now, DataType: ibkrpoll.DataTypeName(md.FeedType)}
-		quoterow.FillTicks(q, md)
+		quotes.FillTicks(q, md)
 		switch {
 		case q.Last != nil:
 			q.Price, q.PriceSource = q.Last, "last"

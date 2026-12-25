@@ -12,46 +12,6 @@ import (
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
-// Range is the lowest low and highest high of the last n bars, or of all when
-// there are fewer.
-func Range(bars []ibkrlib.HistoricalBar, n int) (float64, float64) {
-	if n <= 0 || len(bars) < n {
-		n = len(bars)
-	}
-	start := len(bars) - n
-	var lo, hi float64
-	for _, b := range bars[start:] {
-		if b.Low > 0 && (lo == 0 || b.Low < lo) {
-			lo = b.Low
-		}
-		if b.High > hi {
-			hi = b.High
-		}
-	}
-	return lo, hi
-}
-
-// AverageVolume is the mean volume of those of the last n bars that traded.
-func AverageVolume(bars []ibkrlib.HistoricalBar, n int) int64 {
-	if n <= 0 || len(bars) < n {
-		n = len(bars)
-	}
-	start := len(bars) - n
-	var sum int64
-	var count int64
-	for _, b := range bars[start:] {
-		if b.Volume <= 0 {
-			continue
-		}
-		sum += b.Volume
-		count++
-	}
-	if count == 0 {
-		return 0
-	}
-	return sum / count
-}
-
 // date returns the bar's date as YYYY-MM-DD. IBKR's daily bar dates arrive
 // as YYYYMMDD strings; the parsed Time field is best-effort.
 func date(b ibkrlib.HistoricalBar) string {

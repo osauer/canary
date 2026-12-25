@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/quotecache"
+	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -53,8 +53,8 @@ func TestMapRuleNamesSumsStockRowsForTheIssuerMeasure(t *testing.T) {
 func liquidityTestServer() *Server {
 	return &Server{
 		marketCaches: marketCacheRuntime{
-			quoteLiquidity: quotecache.NewLiquidityCache(),
-			quoteHistory:   quotecache.NewHistoryCache(),
+			quoteLiquidity: quotes.NewLiquidityCache(),
+			quoteHistory:   quotes.NewHistoryCache(),
 		},
 	}
 }
@@ -69,12 +69,12 @@ func TestRulebookADV20ReadsCachesNeverTheBroker(t *testing.T) {
 		t.Fatal("an empty cache produced a volume")
 	}
 	key, _, _ := rulebookLiquidityKey("AAA", "", "USD")
-	s.marketCaches.quoteLiquidity.Put(key, quotecache.Liquidity{Status: "ok", SampleDays: 20, AvgVolume: 123456}, now)
+	s.marketCaches.quoteLiquidity.Put(key, quotes.Liquidity{Status: "ok", SampleDays: 20, AvgVolume: 123456}, now)
 	if adv, ok := s.rulebookADV20("AAA", "", "USD", now); !ok || adv != 123456 {
 		t.Fatalf("liquidity entry = %v %v", adv, ok)
 	}
 	partial, _, _ := rulebookLiquidityKey("PPP", "", "USD")
-	s.marketCaches.quoteLiquidity.Put(partial, quotecache.Liquidity{Status: "partial", SampleDays: 12, AvgVolume: 5}, now)
+	s.marketCaches.quoteLiquidity.Put(partial, quotes.Liquidity{Status: "partial", SampleDays: 12, AvgVolume: 5}, now)
 	if _, ok := s.rulebookADV20("PPP", "", "USD", now); ok {
 		t.Fatal("a partial sample served as a 20-day average")
 	}
@@ -89,7 +89,7 @@ func TestRulebookADV20ReadsCachesNeverTheBroker(t *testing.T) {
 	}
 	bars = append(bars, ibkrlib.HistoricalBar{Time: time.Date(2026, 9, 25, 0, 0, 0, 0, loc), Close: 10, Volume: 10}) // today, in progress
 	bbb, _, _ := rulebookLiquidityKey("BBB", "", "USD")
-	s.marketCaches.quoteHistory.Put(bbb, quotecache.History{Bars: bars, Fetched: now, Until: now.Add(time.Hour)}, now)
+	s.marketCaches.quoteHistory.Put(bbb, quotes.History{Bars: bars, Fetched: now, Until: now.Add(time.Hour)}, now)
 	if adv, ok := s.rulebookADV20("BBB", "", "USD", now); !ok || adv != 1000 {
 		t.Fatalf("history bars = %v %v, want 1000 with today's partial bar dropped", adv, ok)
 	}
@@ -101,7 +101,7 @@ func TestAttachRulebookLiquidityLeavesGapsUnknown(t *testing.T) {
 	now := time.Date(2026, 9, 25, 15, 0, 0, 0, time.UTC)
 	s := liquidityTestServer()
 	key, _, _ := rulebookLiquidityKey("AAA", "", "USD")
-	s.marketCaches.quoteLiquidity.Put(key, quotecache.Liquidity{Status: "ok", SampleDays: 20, AvgVolume: 900}, now)
+	s.marketCaches.quoteLiquidity.Put(key, quotes.Liquidity{Status: "ok", SampleDays: 20, AvgVolume: 900}, now)
 	pos := &rpc.PositionsResult{Stocks: []rpc.PositionView{{Symbol: "AAA", SecType: "STK", Currency: "USD", Quantity: 1}}}
 	names := []risk.NameInput{{Symbol: "AAA"}, {Symbol: "BBB"}, {Symbol: "SPX"}}
 	s.attachRulebookLiquidity(context.Background(), names, pos, now, false)

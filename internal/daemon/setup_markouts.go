@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/quoterow"
+	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -184,7 +184,7 @@ func setupMarkoutMarket(c rpc.ContractParams) (marketcal.Market, bool) {
 		}
 		return marketcal.MarketUSEquity, true
 	}
-	return quoterow.SessionMarket(c)
+	return quotes.SessionMarket(c)
 }
 
 func setupMarkoutSide(ev orderJournalEvent) string {

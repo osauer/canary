@@ -13,8 +13,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/dailybars"
-	"github.com/osauer/canary/v5/internal/daemon/quotecache"
-	"github.com/osauer/canary/v5/internal/daemon/quoterow"
+	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -101,13 +100,13 @@ func rulebookStockLines(pos *rpc.PositionsResult, baseCcy string) map[string]rul
 
 // rulebookLiquidityKey is the liquidity cache key the quote path uses for a
 // symbol's stock, so a value either path cached serves both.
-func rulebookLiquidityKey(symbol, exchange, currency string) (quotecache.ContractKey, rpc.ContractParams, bool) {
+func rulebookLiquidityKey(symbol, exchange, currency string) (quotes.ContractKey, rpc.ContractParams, bool) {
 	contract := rpc.ContractParams{Symbol: normSym(symbol), SecType: "STK", Exchange: exchange, Currency: currency}
 	_, echo, _, err := normaliseStockQuoteContract(contract)
 	if err != nil {
-		return quotecache.ContractKey{}, rpc.ContractParams{}, false
+		return quotes.ContractKey{}, rpc.ContractParams{}, false
 	}
-	return quoterow.KeyOf(&rpc.Quote{Symbol: echo.Symbol, Contract: echo}), echo, true
+	return quotes.KeyOf(&rpc.Quote{Symbol: echo.Symbol, Contract: echo}), echo, true
 }
 
 // completedDailyBars drops a bar for a US session still in progress: its
@@ -215,14 +214,14 @@ func (s *Server) attachRulebookLiquidity(ctx context.Context, names []risk.NameI
 type rulebookLiquidityWarmer struct {
 	mu       sync.Mutex
 	inflight bool
-	retryAt  map[quotecache.ContractKey]time.Time
+	retryAt  map[quotes.ContractKey]time.Time
 }
 
 func (s *Server) liquidityWarmer() *rulebookLiquidityWarmer {
 	s.rules.rulesMu.Lock()
 	defer s.rules.rulesMu.Unlock()
 	if s.rules.rulebookLiquidity == nil {
-		s.rules.rulebookLiquidity = &rulebookLiquidityWarmer{retryAt: map[quotecache.ContractKey]time.Time{}}
+		s.rules.rulebookLiquidity = &rulebookLiquidityWarmer{retryAt: map[quotes.ContractKey]time.Time{}}
 	}
 	return s.rules.rulebookLiquidity
 }
@@ -234,7 +233,7 @@ func (s *Server) liquidityWarmer() *rulebookLiquidityWarmer {
 func (s *Server) kickRulebookLiquidityWarm(ctx context.Context, targets []rulebookLiquidityTarget, now time.Time) {
 	w := s.liquidityWarmer()
 	type job struct {
-		key   quotecache.ContractKey
+		key   quotes.ContractKey
 		quote rpc.Quote
 	}
 	var jobs []job
@@ -275,7 +274,7 @@ func (s *Server) kickRulebookLiquidityWarm(ctx context.Context, targets []rulebo
 				return
 			}
 			q := j.quote
-			bars, err := quoterow.FetchBars(ctx, c, &q, rulebookLiquidityReadBudget, 45)
+			bars, err := quotes.FetchBars(ctx, c, &q, rulebookLiquidityReadBudget, 45)
 			if err != nil {
 				if s.logger != nil {
 					s.logger.Debugf("rulebook volume %s: %v", q.Symbol, err)
@@ -286,7 +285,7 @@ func (s *Server) kickRulebookLiquidityWarm(ctx context.Context, targets []rulebo
 			if liq.SampleDays == 0 || liq.AvgVolume == nil {
 				continue
 			}
-			entry := quotecache.Liquidity{Status: "ok", Source: "daily_bars", SampleDays: liq.SampleDays, AsOf: liq.AsOf, AvgVolume: *liq.AvgVolume}
+			entry := quotes.Liquidity{Status: "ok", Source: "daily_bars", SampleDays: liq.SampleDays, AsOf: liq.AsOf, AvgVolume: *liq.AvgVolume}
 			if liq.AvgDollarVolume != nil {
 				entry.AvgDollarVolume = *liq.AvgDollarVolume
 			}

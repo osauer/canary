@@ -8,7 +8,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/briefquote"
+	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -25,7 +25,7 @@ type Spot struct {
 
 // SpotFromTicks resolves a brief look to a spot: last, mid, bid, ask, mark, then
 // the previous close.
-func SpotFromTicks(t briefquote.Ticks, asOf time.Time) Spot {
+func SpotFromTicks(t quotes.Ticks, asOf time.Time) Spot {
 	dataType := t.DataType
 	if dataType == "" {
 		dataType = rpc.MarketDataLive
