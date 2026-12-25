@@ -16,6 +16,7 @@ import (
 	"github.com/osauer/canary/v5/internal/broker"
 	brokerIBKR "github.com/osauer/canary/v5/internal/broker/ibkr"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
+	"github.com/osauer/canary/v5/internal/daemon/optionchain"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/orderprice"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -72,10 +73,10 @@ func (s *Server) handleStrategySpreads(ctx context.Context, req *rpc.Request) (*
 	}
 	under := exact.Contract
 	now := s.orderNow()
-	class := &addClassSession{calendar: addOptionsCalendar(now), now: now}
+	class := optionchain.NewClassSession(optionchain.SessionAt(now), now)
 	rule := s.addSpreadRule()
 	out := &rpc.StrategySpreadsResult{Version: 1, Underlying: setupOptionContract(under), Rule: rule, Default: -1, Candidates: []rpc.StrategySpreadCandidate{}}
-	if class.calendar.mode == "unavailable" {
+	if class.Calendar.Mode == "unavailable" {
 		out.OptionMode, out.DefaultReason, out.AsOf = "unavailable", "the options calendar is unavailable", time.Now()
 		return out, nil
 	}
@@ -122,9 +123,9 @@ func (s *Server) handleStrategySpreads(ctx context.Context, req *rpc.Request) (*
 	if !c.HistoricalSessionCurrent(binding) || s.brokerReads() != reads {
 		return nil, fmt.Errorf("broker session changed during spread discovery")
 	}
-	_, out.DTE = addHorizonExpiry([]rpc.SetupOptionExpiry{{Date: p.Long.Expiry}}, 0, 0, 10000, time.Now())
+	_, out.DTE = optionchain.HorizonExpiry([]rpc.SetupOptionExpiry{{Date: p.Long.Expiry}}, 0, 0, 10000, time.Now())
 	priceSpreads(out, rows)
-	out.OptionMode, out.AsOf = class.result().mode, time.Now()
+	out.OptionMode, out.AsOf = class.Result().Mode, time.Now()
 	return out, nil
 }
 
@@ -138,7 +139,7 @@ func (s *Server) spreadShortContracts(ctx context.Context, c *ibkr.Connector, bi
 			beyond = append(beyond, k)
 		}
 	}
-	slices.SortFunc(beyond, func(a, b float64) int { return compareDistance(a, b, long.Strike) })
+	slices.SortFunc(beyond, func(a, b float64) int { return optionchain.CompareDistance(a, b, long.Strike) })
 	beyond = beyond[:min(len(beyond), spreadResolveWidth)]
 	found := make([]*ibkr.ResolvedOrderContract, len(beyond))
 	var wg sync.WaitGroup
@@ -164,11 +165,11 @@ func (s *Server) spreadShortContracts(ctx context.Context, c *ibkr.Connector, bi
 // spreadLeg is one leg's contract and quote: the live quote and model
 // while its options session is open, the broker's frozen closing quote
 // while it is closed (planning, context only).
-func (s *Server) spreadLeg(ctx context.Context, c *ibkr.Connector, binding ibkr.ConnectorSessionBinding, exact ibkr.ResolvedOrderContract, class *addClassSession) rpc.AddCallCandidate {
+func (s *Server) spreadLeg(ctx context.Context, c *ibkr.Connector, binding ibkr.ConnectorSessionBinding, exact ibkr.ResolvedOrderContract, class *optionchain.ClassSession) rpc.AddCallCandidate {
 	contract := setupOptionContract(exact.Contract)
 	contract.MinTick = exact.MinTick
 	row := rpc.AddCallCandidate{Contract: &contract, PriceIncrements: addPriceRules(ctx, c, binding, exact)}
-	switch class.of(exact).mode {
+	switch class.Of(exact).Mode {
 	case "live":
 		row.Quote = s.spreadOptionQuote(ctx, c, binding, contract, true)
 	case "planning":

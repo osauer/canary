@@ -306,7 +306,7 @@ func TestCashSweepCloseReduceOnlyException(t *testing.T) {
 	}
 	preview := func(qty int, limit float64, effect string) *rpc.OrderPreviewResult {
 		p := &rpc.OrderPreviewResult{AsOf: now, Draft: rpc.OrderDraft{Action: rpc.OrderActionBuy, Quantity: qty, OrderType: rpc.OrderTypeLMT, TIF: rpc.OrderTIFDay, LimitPrice: limit,
-			Contract: row.Contract, Source: proposalOrderSource, Bond: cashSweepOrderTerms(row)}, BaseCurrency: "EUR", NotionalCurrency: "USD",
+			Contract: row.Contract, Source: orderbook.SourceProposals, Bond: cashSweepOrderTerms(row)}, BaseCurrency: "EUR", NotionalCurrency: "USD",
 			Notional: float64(qty) * 1000 * limit / 100, NotionalBase: float64(qty) * 1000 * limit / 100 * 0.9,
 			WhatIf: rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true, Margin: &rpc.OrderMarginImpact{
 				Currency: "EUR", InitialMarginBefore: new(0.0), InitialMarginAfter: new(float64(qty) * 1000 * limit / 100 * 0.9),

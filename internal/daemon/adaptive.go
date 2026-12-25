@@ -17,7 +17,7 @@ import (
 // a listing on its own exchange) goes as a plain limit at the same reviewed
 // price. The preview and add sizing refuse Adaptive on such a contract; the
 // owner queue leaves it off. Reduce applies stricter conditions of its own
-// (reduceAdaptiveSupported).
+// (reduction.adaptiveSupported).
 func adaptiveSupported(contract rpc.ContractParams) bool {
 	switch strings.ToUpper(strings.TrimSpace(contract.SecType)) {
 	case "STK", "ETF":

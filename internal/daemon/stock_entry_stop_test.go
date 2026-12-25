@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -70,7 +71,7 @@ func TestStockEntryStopLifecycleRequiresFullFillAndLaterChildEvidence(t *testing
 					t.Fatal("generic modify detached child")
 				}
 				row := rpc.PositionView{Quantity: 10}
-				if protectionCoverageOrderCounts(v, row) != (want == "active") {
+				if holdings.StopCounts(v, row) != (want == "active") {
 					t.Fatalf("coverage for %s", want)
 				}
 				return

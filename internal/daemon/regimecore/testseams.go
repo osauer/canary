@@ -7,6 +7,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -113,4 +114,15 @@ func (s *StreakStore) EntryForTest(key string) (StreakEntry, bool) {
 	defer s.mu.Unlock()
 	e, ok := s.entries[key]
 	return e, ok
+}
+
+// SeedDecisionForTest stores the decision projection of a publication as a
+// run of the daemon leaves it: the event when it was recorded, and the marker.
+func SeedDecisionForTest(ctx context.Context, core *corestore.Store, snapshot *rpc.RegimeSnapshotResult, publication SnapshotPublication, disposition string) error {
+	if disposition == DecisionEventRecorded {
+		if err := (&DecisionJournal{core: core}).appendPublicationContext(ctx, snapshot, publication); err != nil {
+			return err
+		}
+	}
+	return persistDecisionProjectionState(ctx, core, corestore.StateDocument{}, false, publication, disposition)
 }

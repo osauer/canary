@@ -13,6 +13,7 @@ import (
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/bondfacts"
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
+	"github.com/osauer/canary/v5/internal/daemon/fillquotes"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/orderprice"
 	"github.com/osauer/canary/v5/internal/daemon/ruleresult"
@@ -658,7 +659,7 @@ func (s *Server) previewMintToken(pv *orderPreviewRun) error {
 func (s *Server) previewRecord(pv *orderPreviewRun) error {
 	ev := orderJournalHeaderForDraft(pv.draft, orderbook.OrderJournalEventPreviewed, pv.status, pv.tokenID, pv.now)
 	ev.Message = previewWhatIfJournalMessage(pv.whatIf)
-	ev.Quote = fillQuoteAtEvent(pv.quote, pv.now)
+	ev.Quote = fillquotes.QuoteAtEvent(pv.quote, pv.now)
 	if err := s.orders.orderJournal.Append(ev); err != nil {
 		return refusePreviewCode("order_journal_unavailable", fmt.Errorf("%w: append preview journal: %v", ErrTradingDisabled, err))
 	}

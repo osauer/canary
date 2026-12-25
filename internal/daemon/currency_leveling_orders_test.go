@@ -15,6 +15,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/cashinterest"
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/leveling"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -64,7 +65,7 @@ func levelingPreview(t *testing.T, row rpc.TradeProposal, bid, ask float64) *rpc
 	fx := currencyLevelingOrderTerms(row)
 	fx.Bid, fx.Ask = &bid, &ask
 	return &rpc.OrderPreviewResult{Draft: rpc.OrderDraft{Action: row.Action, Contract: row.Contract, Quantity: row.Quantity, OrderType: rpc.OrderTypeLMT,
-		LimitPrice: limit, TIF: rpc.OrderTIFDay, Strategy: rpc.OrderStrategyBoundedLimit, Source: proposalOrderSource, FX: fx},
+		LimitPrice: limit, TIF: rpc.OrderTIFDay, Strategy: rpc.OrderStrategyBoundedLimit, Source: orderbook.SourceProposals, FX: fx},
 		Position: rpc.OrderPositionImpact{Effect: rpc.OrderPositionEffectOpenShort}}
 }
 

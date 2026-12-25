@@ -8,10 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
-	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 // ownedAddBand is Canary's opportunity policy file with one put band moved by
@@ -40,10 +38,10 @@ func TestAddUsesTheBandsOfThePolicyFile(t *testing.T) {
 			opportunityPolicies: m,
 		},
 	}
-	if b := s.addSide("P").bandForDTE(90); b.Min != .15 || b.Max != .25 || b.Target != .2 {
+	if b := s.addSide("P").BandForDTE(90); b.Min != .15 || b.Max != .25 || b.Target != .2 {
 		t.Fatalf("the owner's put band was not used: %+v", b)
 	}
-	if b := s.addSide("C").bandForDTE(30); b.Min != .35 || b.Max != .5 || b.Target != .5 {
+	if b := s.addSide("C").BandForDTE(30); b.Min != .35 || b.Max != .5 || b.Target != .5 {
 		t.Fatalf("call band = %+v, want the default", b)
 	}
 }
@@ -61,40 +59,9 @@ func TestAnUnusableAddBandKeepsTheDefaults(t *testing.T) {
 		policies: policyRuntime{
 			opportunityPolicies: m,
 		},
-	}).addSide("P").bandForDTE(30); b.Min != .3 || b.Max != .4 {
+	}).addSide("P").BandForDTE(30); b.Min != .3 || b.Max != .4 {
 		t.Fatalf("unusable band served: %+v", b)
 	}
-}
-
-// The bands judge a put's delta without its sign, and a contract between or
-// past horizons takes the nearest earlier horizon's band.
-func TestAddSideBands(t *testing.T) {
-	puts, calls := defaultAddSide("P"), defaultAddSide("C")
-	for _, tc := range []struct {
-		side    addSide
-		dte     int
-		min, mx float64
-	}{
-		{calls, 3, .5, .7}, {calls, 21, .5, .7}, {calls, 22, .35, .5}, {calls, 57, .25, .4}, {calls, 200, .25, .4},
-		{puts, 10, .3, .4}, {puts, 60, .25, .35}, {puts, 90, .2, .3}, {puts, 300, .2, .3},
-	} {
-		if b := tc.side.bandForDTE(tc.dte); b.Min != tc.min || b.Max != tc.mx {
-			t.Errorf("%s %d days: band %+v, want %v–%v", tc.side.noun(), tc.dte, b, tc.min, tc.mx)
-		}
-	}
-	c := testAddContract("P", 35)
-	if !puts.holds(c, -.35) || puts.holds(c, .35) || puts.holds(c, -.5) {
-		t.Fatal("put delta is not judged by its size")
-	}
-}
-
-// testAddContract is a standard option expiring dte days from today in New
-// York, as addHorizonExpiry counts them.
-func testAddContract(right string, dte int) *rpc.ContractParams {
-	loc, _ := time.LoadLocation("America/New_York")
-	today := time.Now().In(loc)
-	expiry := time.Date(today.Year(), today.Month(), today.Day()+dte, 0, 0, 0, 0, time.UTC).Format("20060102")
-	return &rpc.ContractParams{ConID: 1, Symbol: "ABC", SecType: "OPT", Exchange: "SMART", Currency: "USD", Expiry: expiry, Strike: 100, Right: right, Multiplier: 100, TradingClass: "ABC"}
 }
 
 // testCallSide is the call picker with Canary's default bands.

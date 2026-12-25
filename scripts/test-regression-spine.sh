@@ -94,14 +94,6 @@ while IFS=$'\t' read -r id fix mutation_patch package test_name expected_failure
 	mkdir -p "$case_root"
 	tar -xf "$candidate_tar" -C "$case_root"
 
-	# The focused spine can be uncommitted while it is first introduced. Overlay
-	# only that file; all other tests and production stay at the same committed
-	# candidate so unrelated work in a shared checkout cannot create false kills.
-	spine_test=internal/daemon/regression_spine_test.go
-	if [ -f "$repo_root/$spine_test" ]; then
-		cp "$repo_root/$spine_test" "$case_root/$spine_test"
-	fi
-
 	(cd "$case_root" && git apply "$repo_root/$mutation_patch") || {
 		echo "regression-spine: $id historical mutation no longer applies" >&2
 		exit 1

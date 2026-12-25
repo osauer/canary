@@ -4,6 +4,7 @@
 package daemon
 
 import (
+	"context"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/closeseries"
 	"github.com/osauer/canary/v5/internal/daemon/datahealth"
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
+	"github.com/osauer/canary/v5/internal/daemon/fillquotes"
 	"github.com/osauer/canary/v5/internal/daemon/flexfetch"
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/fxcontrib"
@@ -30,6 +32,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
+	"github.com/osauer/canary/v5/internal/daemon/setuprecord"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/discover"
 	"github.com/osauer/canary/v5/internal/logepisode"
@@ -145,7 +148,7 @@ type alertRuntime struct {
 type edgeRuntime struct {
 	// edgeProtection keeps the records the Edge protection link reads
 	// (edge_protection_context.go).
-	edgeProtection edgeProtectionJournal
+	edgeProtection proposallog.ProtectionJournal
 	// replayFetches holds the replay's broker history reads in flight.
 	replayFetches replayFetchStore
 	// levelFill holds the level replay's background read of five-minute
@@ -207,7 +210,7 @@ type regimeRuntime struct {
 
 	// regimeDecisions appends typed regime lifecycle events to daemon.db for
 	// threshold calibration.
-	regimeDecisions *regimeDecisionJournal
+	regimeDecisions *regimecore.DecisionJournal
 
 	// stressDecisions is the daemon.db-backed portfolio-stress evidence corpus
 	// written by the five-minute evaluator.
@@ -585,7 +588,11 @@ type accountRuntime struct {
 	dailyPnLObservations accountday.Feed
 	// fillQuotes retains the quote at every fill Canary places or observes and
 	// polls the account's executions; nil until daemon.db is bound.
-	fillQuotes *fillQuoteRuntime
+	fillQuotes *fillquotes.Store[*orderPreviewBrokerAuthority]
+	// fillQuoteRead and fillQuoteFXRead replace the broker reads for a captured
+	// fill in tests.
+	fillQuoteRead   func(context.Context, rpc.ContractParams, time.Duration) (fillquotes.Read, error)
+	fillQuoteFXRead func(context.Context, string) (base string, rate *float64, source, reason string)
 	// dailyPnLCloseCaptures pins each scope's account Daily P&L at the
 	// official close, the only figure that may serve as the last completed
 	// session's result.
@@ -663,8 +670,10 @@ type engineRuntime struct {
 }
 
 type setupRuntime struct {
-	setupProfiles setupProfileCache
-	setupCoverage setupCoverageRecorder
+	setupProfiles setuprecord.Bars
+	setupCoverage setuprecord.Coverage
+	// setupCoverageDB replaces daemon.db behind the coverage in tests.
+	setupCoverageDB setuprecord.CoverageStore
 	// setupResolutions remembers exact setup underlyings per broker session.
 	setupResolutions setupResolutionCache
 	// setupMarkouts schedules and captures post-fill entry markouts for

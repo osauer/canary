@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/setupmarkouts"
+	"github.com/osauer/canary/v5/internal/daemon/setuprecord"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
 )
@@ -29,7 +29,7 @@ func (s *Server) handleSetupMarkouts(ctx context.Context, req *rpc.Request) (*rp
 	if rt == nil || rt.store == nil {
 		return nil, fmt.Errorf("setup markout ledger is unavailable")
 	}
-	rows, doc, err := rt.store.List(ctx, setupmarkouts.Filter{OrderRef: p.OrderRef, Since: since, Symbol: p.Symbol})
+	rows, doc, err := rt.store.List(ctx, setuprecord.MarkoutFilter{OrderRef: p.OrderRef, Since: since, Symbol: p.Symbol})
 	if err != nil {
 		return nil, err
 	}
@@ -37,9 +37,9 @@ func (s *Server) handleSetupMarkouts(ctx context.Context, req *rpc.Request) (*rp
 		Version: 1, Kind: rpc.SetupMarkoutsKind, AsOf: s.setupMarkoutNow(), Targets: rows,
 		Note: "Entry diagnostic: a displayed quote marked against the actual fill, not a fill, realized profit or accounting. Missing targets are never estimated.",
 		Clock: rpc.SetupMarkoutsClock{
-			TrackingSince: doc.TrackingSince, Pending: len(doc.Pending), MaxPending: setupmarkouts.MaxPending,
-			CaptureLeadSeconds: int(setupMarkoutQuoteBudget / time.Second), MaxQuoteAgeSeconds: int(setupmarkouts.MaxQuoteAge / time.Second),
-			RegularMinutes: int(setupmarkouts.RegularMinutes / time.Minute),
+			TrackingSince: doc.TrackingSince, Pending: len(doc.Pending), MaxPending: setuprecord.MaxPendingMarkouts,
+			CaptureLeadSeconds: int(setupMarkoutQuoteBudget / time.Second), MaxQuoteAgeSeconds: int(setuprecord.MaxMarkoutQuoteAge / time.Second),
+			RegularMinutes: int(setuprecord.MarkoutMinutes / time.Minute),
 		},
 	}
 	for _, t := range doc.Pending {

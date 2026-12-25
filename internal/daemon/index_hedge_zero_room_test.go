@@ -13,6 +13,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/closeseries"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -352,7 +353,7 @@ func TestHedgeCloseRowPreviewsThroughTheFuturePath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("preview: %v", err)
 	}
-	if !preview.SubmitEligible || preview.Draft.Action != rpc.OrderActionBuy || preview.Draft.Quantity != 4 || preview.Draft.Source != proposalOrderSource {
+	if !preview.SubmitEligible || preview.Draft.Action != rpc.OrderActionBuy || preview.Draft.Quantity != 4 || preview.Draft.Source != orderbook.SourceProposals {
 		t.Fatalf("preview = %+v", preview.Draft)
 	}
 	if blockers := proposalPreviewSafetyBlockers(row, preview); len(blockers) > 0 {

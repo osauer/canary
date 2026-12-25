@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/fillquotes"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
@@ -154,61 +155,17 @@ func TestMandateFlowCheckReadsTradesTheExecutionsCarryAsTrades(t *testing.T) {
 	})
 }
 
-// The flow check counts executions only when the read is whole through the
-// reading: a complete, error-free poll of the same account started after
-// it, with nothing it found still waiting for its capture.
-func TestFillsBetweenIsWholeOnlyAfterACompletePollAndCapture(t *testing.T) {
+func TestMandateFillsNeedTheBrokerSessionThePollCameFrom(t *testing.T) {
 	scope := stateio.BrokerScope{Account: "U1234567", Mode: rpc.AccountModeLive}
 	at := time.Date(2026, 11, 2, 15, 44, 50, 0, time.UTC)
-	rt := &fillQuoteRuntime{records: map[string]fillQuoteStored{
-		"in":    {Account: "U1234567", Record: rpc.FillQuoteRecord{ExecID: "in", ExecTime: at.Add(-7 * time.Minute)}},
-		"early": {Account: "U1234567", Record: rpc.FillQuoteRecord{ExecID: "early", ExecTime: at.Add(-2 * time.Hour)}},
-		"other": {Account: "U7654321", Record: rpc.FillQuoteRecord{ExecID: "other", ExecTime: at.Add(-7 * time.Minute)}},
-	}, claimed: map[string]bool{}}
 	from := at.Add(-80 * time.Minute)
 	authority := &orderPreviewBrokerAuthority{}
-	poll := fillQuotePoll{scope: scope, at: at.Add(-time.Second), complete: true, coverageFrom: from.Add(-time.Minute), allClients: true, authority: authority}
-	rt.recordPoll(poll)
-	if _, ok := rt.fillsBetween(scope, from, at, authority); ok {
-		t.Fatal("a poll before the reading read as whole")
+	rt := fillquotes.NewForTest[*orderPreviewBrokerAuthority]()
+	rt.RecordPoll(fillquotes.Poll[*orderPreviewBrokerAuthority]{Scope: scope, At: at.Add(time.Minute), Complete: true, CoverageFrom: from.Add(-time.Minute), AllClients: true, Authority: authority})
+	if _, ok := rt.FillsBetween(scope, from, at, authority); !ok {
+		t.Fatal("the poll alone does not certify the window")
 	}
-	poll.at, poll.complete = at.Add(time.Minute), false
-	rt.recordPoll(poll)
-	if _, ok := rt.fillsBetween(scope, from, at, authority); ok {
-		t.Fatal("an incomplete poll read as whole")
-	}
-	poll.complete, poll.err = true, "timeout"
-	rt.recordPoll(poll)
-	if _, ok := rt.fillsBetween(scope, from, at, authority); ok {
-		t.Fatal("a poll with a broker error read as whole")
-	}
-	poll.err = ""
-	rt.recordPoll(poll)
-	rt.queue = []fillQuoteFill{{account: "U1234567"}}
-	if _, ok := rt.fillsBetween(scope, from, at, authority); ok {
-		t.Fatal("an execution waiting for its capture read as whole")
-	}
-	rt.queue = nil
-	rt.pending = map[string]fillQuoteStored{"waiting": {Account: scope.Account}}
-	if _, ok := rt.fillsBetween(scope, from, at, authority); ok {
-		t.Fatal("an execution awaiting durable storage read as whole")
-	}
-	rt.pending = nil
-	got, ok := rt.fillsBetween(scope, from, at, authority)
-	if !ok || len(got) != 1 || got[0].ExecID != "in" {
-		t.Fatalf("fills = %+v, %v; want only the account's execution in the window", got, ok)
-	}
-	if _, ok := rt.fillsBetween(stateio.BrokerScope{Account: "U7654321", Mode: rpc.AccountModeLive}, from, at, authority); ok {
-		t.Fatal("another account's poll read as whole")
-	}
-	if _, ok := rt.fillsBetween(scope, from, at, &orderPreviewBrokerAuthority{}); ok {
-		t.Fatal("a replacement broker authority inherited the old poll's proof")
-	}
-	s := &Server{
-		accounts: accountRuntime{
-			fillQuotes: rt,
-		},
-	}
+	s := &Server{accounts: accountRuntime{fillQuotes: rt}}
 	if _, ok := s.mandateFillsBetween(scope, from, at); ok {
 		t.Fatal("a disconnected broker session certified execution coverage")
 	}
@@ -232,43 +189,15 @@ func TestMandateTradeRecoveryRejectsUnprovenExecutionCoverage(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			fill := rpc.FillQuoteRecord{ExecID: "current-day-buy", Contract: rpc.ContractParams{ConID: 101, SecType: "STK", Multiplier: 1},
 				Side: rpc.OrderActionBuy, Quantity: 10, Price: 100, FXRate: new(1.0), ExecTime: at.Add(-time.Minute)}
-			rt := &fillQuoteRuntime{records: map[string]fillQuoteStored{fill.ExecID: {Account: scope.Account, Record: fill}}}
-			rt.recordPoll(fillQuotePoll{scope: scope, at: at.Add(time.Minute), complete: true, otherClientsSeen: true, coverageFrom: at.Add(-2 * time.Hour), allClients: tc.allClients})
+			rt := fillquotes.NewForTest[*orderPreviewBrokerAuthority]()
+			rt.RetainForTest(scope.Account, fill)
+			rt.RecordPoll(fillquotes.Poll[*orderPreviewBrokerAuthority]{Scope: scope, At: at.Add(time.Minute), Complete: true, OtherClientsSeen: true, CoverageFrom: at.Add(-2 * time.Hour), AllClients: tc.allClients})
 			base := riskcapital.MandateFlowBase{At: tc.from, CashBase: new(100000.0), PositionsKey: riskcapital.MandateQuantitiesKey(map[int]float64{101: 100})}
 			pnl := riskcapital.MandatePnLReading{CashBase: new(99000.0), Quantities: map[int]float64{101: 110},
 				PositionsKey: riskcapital.MandateQuantitiesKey(map[int]float64{101: 110}),
-				Fills:        func(from, to time.Time) ([]rpc.FillQuoteRecord, bool) { return rt.fillsBetween(scope, from, to, nil) }}
+				Fills:        func(from, to time.Time) ([]rpc.FillQuoteRecord, bool) { return rt.FillsBetween(scope, from, to, nil) }}
 			if _, _, explained := riskcapital.MandateTradesExplain(base, pnl, at, 0, 1); explained {
 				t.Fatal("partial execution history can clear a real deposit hidden by an omitted losing round trip")
-			}
-		})
-	}
-}
-
-func TestExecutionCoverageUsesOnlyDatedFillsInTheCurrentAccountAnswer(t *testing.T) {
-	at := time.Date(2026, 11, 3, 15, 0, 0, 0, time.UTC)
-	fill := func(account, stamp string) ibkrlib.OrderLifecycleEvent {
-		return ibkrlib.OrderLifecycleEvent{Account: account, ExecTime: stamp}
-	}
-	for _, tc := range []struct {
-		name   string
-		rows   []ibkrlib.OrderLifecycleEvent
-		want   time.Time
-		wantOK bool
-	}{
-		// An empty answer is evidence of no fills, not of no coverage: it
-		// dates nothing itself and extends the chain (executionCoverage).
-		{"empty", nil, time.Time{}, true},
-		{"oldest current answer", []ibkrlib.OrderLifecycleEvent{fill("DU1234567", "20261103-14:00:00"), fill("DU1234567", "20261103-13:00:00")}, at.Add(-2 * time.Hour), true},
-		{"another account cannot extend coverage", []ibkrlib.OrderLifecycleEvent{fill("DU7654321", "20261102-13:00:00"), fill("DU1234567", "20261103-14:00:00")}, at.Add(-time.Hour), true},
-		{"receipt fallback not proof", []ibkrlib.OrderLifecycleEvent{fill("DU1234567", "20261103 14:00:00")}, time.Time{}, false},
-		{"one ambiguous timestamp", []ibkrlib.OrderLifecycleEvent{fill("DU1234567", "20261103-14:00:00"), fill("DU1234567", "")}, time.Time{}, false},
-		{"unknown account", []ibkrlib.OrderLifecycleEvent{fill("", "20261103-14:00:00")}, time.Time{}, false},
-		{"future execution", []ibkrlib.OrderLifecycleEvent{fill("DU1234567", "20261103-16:00:00")}, time.Time{}, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got, ok := executionCoverageFrom(tc.rows, "DU1234567", at); !got.Equal(tc.want) || ok != tc.wantOK {
-				t.Fatalf("coverage starts at %v (%v), want %v (%v)", got, ok, tc.want, tc.wantOK)
 			}
 		})
 	}

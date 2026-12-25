@@ -13,6 +13,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/reduction"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -184,8 +185,8 @@ func TestIndexFutureOrderRule(t *testing.T) {
 		{"no table", risk.OrderLimitsInForce{IndexHedgeRefusal: "the risk constitution carries no [mandate.index_hedge] table"}, sell(1), pos(0, -1), "[mandate.index_hedge]"},
 		{"a sale not from the hedge", limits, rpc.OrderDraft{Action: rpc.OrderActionSell, Contract: mes, Quantity: 1}, pos(0, -1), "only as the index hedge"},
 		{"selling a long future", limits, sell(1), pos(2, 1), "never from a long future"},
-		{"buying back a held hedge", limits, rpc.OrderDraft{Action: rpc.OrderActionBuy, Contract: mes, Quantity: 2, Source: reduceOrderSource}, pos(-2, 0), ""},
-		{"buying past flat", limits, rpc.OrderDraft{Action: rpc.OrderActionBuy, Contract: mes, Quantity: 3, Source: reduceOrderSource}, pos(-2, 1), "only closes or shrinks"},
+		{"buying back a held hedge", limits, rpc.OrderDraft{Action: rpc.OrderActionBuy, Contract: mes, Quantity: 2, Source: orderbook.SourceReduction}, pos(-2, 0), ""},
+		{"buying past flat", limits, rpc.OrderDraft{Action: rpc.OrderActionBuy, Contract: mes, Quantity: 3, Source: orderbook.SourceReduction}, pos(-2, 1), "only closes or shrinks"},
 		{"buying from flat", limits, rpc.OrderDraft{Action: rpc.OrderActionBuy, Contract: mes, Quantity: 1}, pos(0, 1), "only closes or shrinks"},
 		{"another future", limits, rpc.OrderDraft{Action: rpc.OrderActionSell, Contract: rpc.ContractParams{ConID: 9, Symbol: "ES", SecType: "FUT", Currency: "USD"}, Quantity: 1, Source: hedgeOrderSource}, pos(0, -1), "only future"},
 	} {
@@ -214,7 +215,7 @@ func TestIndexHedgeCloseIsADeliberateReduce(t *testing.T) {
 	if err != nil || !res.Accepted || res.PreviewToken == "" || res.Terms == nil || res.Terms.Action != rpc.OrderActionBuy || res.Terms.Quantity != 2 || res.Terms.Contract.SecType != "FUT" || res.Terms.Contract.Exchange != "CME" {
 		t.Fatalf("close = %+v %v, want BUY 2 on CME with a token", res, err)
 	}
-	if reduceEligible(mandateReductionFuture(hedgeTestConID, -2, 6000)) {
+	if reduction.Eligible(mandateReductionFuture(hedgeTestConID, -2, 6000)) {
 		t.Fatal("the portfolio sweep may select the hedge")
 	}
 }

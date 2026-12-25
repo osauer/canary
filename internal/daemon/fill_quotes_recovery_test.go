@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/fillquotes"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -31,7 +32,7 @@ func TestFillQuoteRecoversAfterTransientWatermarkFailure(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer core.Close()
-	rt, e := bindFillQuoteRuntime(t.Context(), core)
+	rt, e := fillquotes.Open[*orderPreviewBrokerAuthority](t.Context(), core)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -43,15 +44,15 @@ func TestFillQuoteRecoversAfterTransientWatermarkFailure(t *testing.T) {
 		},
 	}
 	reads := 0
-	rt.quote = func(context.Context, rpc.ContractParams, time.Duration) (fillQuoteRead, error) {
+	srv.accounts.fillQuoteRead = func(context.Context, rpc.ContractParams, time.Duration) (fillquotes.Read, error) {
 		reads++
-		return fillQuoteRead{Bid: new(1.20), Ask: new(1.30), DataType: rpc.MarketDataLive, QuoteAt: fillQuoteTestAt}, nil
+		return fillquotes.Read{Bid: new(1.20), Ask: new(1.30), DataType: rpc.MarketDataLive, QuoteAt: fillQuoteTestAt}, nil
 	}
-	rt.fx = func(context.Context, string) (string, *float64, string, string) {
+	srv.accounts.fillQuoteFXRead = func(context.Context, string) (string, *float64, string, string) {
 		return "USD", new(1.0), "same_currency", ""
 	}
-	fill := fillQuoteFillFromJournal(fillQuoteTestJournalFill("synthetic-recovery-1"), rpc.FillQuoteSourceCanary)
-	if !rt.enqueue(fill) {
+	fill := fillquotes.FromJournal(fillQuoteTestJournalFill("synthetic-recovery-1"), rpc.FillQuoteSourceCanary)
+	if !rt.Enqueue(fill) {
 		t.Fatal("initial enqueue failed")
 	}
 	fail = true
@@ -63,15 +64,15 @@ func TestFillQuoteRecoversAfterTransientWatermarkFailure(t *testing.T) {
 	}
 	srv.captureQueuedFillQuotes(t.Context())
 	srv.captureQueuedFillQuotes(t.Context())
-	rows, e := core.ListObservations(t.Context(), corestore.ObservationQuery{ScopeKey: fillQuoteScopeKey, Kind: fillQuoteKind, Limit: 10})
+	rows, e := core.ListObservations(t.Context(), corestore.ObservationQuery{ScopeKey: "fill-quotes", Kind: "fill_quote", Limit: 10})
 	if e != nil {
 		t.Fatal(e)
 	}
-	requeued := rt.enqueue(fill)
-	visible := rt.list(fill.account, "paper")
-	t.Logf("store ready=%v durable fill rows=%d report fills=%d next poll requeued=%v claimed=%v", core.Health().Ready, len(rows), len(visible), requeued, rt.claimed[fill.record.ExecID])
-	if len(rows) != 1 || len(visible) != 1 || requeued || reads != 1 || len(rt.pending) != 0 {
-		t.Fatalf("recovery must publish the original capture exactly once: reads=%d pending=%d", reads, len(rt.pending))
+	requeued := rt.Enqueue(fill)
+	visible := rt.List(fill.Account, "paper")
+	t.Logf("store ready=%v durable fill rows=%d report fills=%d next poll requeued=%v", core.Health().Ready, len(rows), len(visible), requeued)
+	if len(rows) != 1 || len(visible) != 1 || requeued || reads != 1 || rt.PendingForTest() != 0 {
+		t.Fatalf("recovery must publish the original capture exactly once: reads=%d pending=%d", reads, rt.PendingForTest())
 	}
 	if visible[0].Quote.Bid == nil || *visible[0].Quote.Bid != 1.20 {
 		t.Fatal("original quote lost")

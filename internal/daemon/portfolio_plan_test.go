@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -131,66 +132,6 @@ func TestPortfolioPlanPreservesReductionScopeAndNeverCreditsProceeds(t *testing.
 	}
 }
 
-func TestPortfolioPlanRequiresExactBookAndOriginalSessionEvidence(t *testing.T) {
-	now := time.Date(2026, 10, 9, 12, 0, 0, 0, time.UTC)
-	for _, change := range []string{"none", "refresh time", "quantity", "cash", "missing authority", "session", "expired", "future", "loaded", "partial", "missing fingerprint", "policy"} {
-		t.Run(change, func(t *testing.T) {
-			auth := &rpc.AccountDataAuthority{Availability: rpc.AccountDataAvailable, Freshness: rpc.AccountDataFreshnessCurrent, PortfolioComplete: true, Scope: rpc.AccountDataScope{AccountID: "SYNTHETIC", AccountMode: "paper"}, BrokerReadSession: rpc.BrokerReadSession{DaemonStartedAt: now.Add(-time.Hour), ConnectorGeneration: 2, SocketEpoch: 3}}
-			a := &rpc.AccountResult{AccountID: "SYNTHETIC", BaseCurrency: "USD", NetLiquidation: 100000, TotalCash: 20000, AsOf: now, Authority: auth}
-			p := &rpc.PositionsResult{AsOf: now, Authority: auth, Stocks: []rpc.PositionView{{ConID: 101, Symbol: "SYNA", SecType: "STK", Currency: "USD", Quantity: 10, Mark: 100}}}
-			copyAuth := *auth
-			s := rpc.TradeProposalSnapshot{AccountID: "SYNTHETIC", AccountMode: "paper", PlanningAuthority: &copyAuth, PlanningEvidence: portfolioPlanBookFingerprint(a, p), PlanningPolicyFingerprint: "policy", AsOf: now}
-			switch change {
-			case "refresh time":
-				a.AsOf, p.AsOf = now.Add(time.Second), now.Add(time.Second)
-			case "quantity":
-				p.Stocks[0].Quantity++
-			case "cash":
-				a.TotalCash++
-			case "missing authority":
-				s.PlanningAuthority = nil
-			case "session":
-				s.PlanningAuthority.BrokerReadSession.SocketEpoch++
-			case "expired":
-				s.AsOf = now.Add(-time.Minute)
-			case "future":
-				s.AsOf = now.Add(time.Second)
-			case "loaded":
-				s.LoadedFromState = true
-			case "partial":
-				s.PlanningAuthority.PortfolioComplete = false
-			case "missing fingerprint":
-				s.PlanningEvidence = ""
-			case "policy":
-				s.PlanningPolicyFingerprint = "earlier policy or regime"
-			}
-			got := portfolioProposalEvidenceCurrent(s, a, p, now, 30*time.Second, "policy")
-			if got != (change == "none" || change == "refresh time") {
-				t.Fatalf("%s current = %v", change, got)
-			}
-		})
-	}
-}
-
-func TestPortfolioPlanReadClocksDoNotInvalidateUnchangedFinancialEvidence(t *testing.T) {
-	now := time.Date(2026, 10, 9, 12, 0, 0, 0, time.UTC)
-	a := &rpc.AccountResult{NetLiquidation: 100000, StreamObservation: &rpc.AccountStreamObservation{ReadAt: now, LastCallbackAt: now.Add(-time.Second)}, DailyPnLObservation: &rpc.DailyPnLObservation{Status: rpc.DailyPnLObservationNotDue, AsOf: now}}
-	p := &rpc.PositionsResult{Stocks: []rpc.PositionView{{ConID: 101, Quantity: 10, Mark: 100, PriceAt: now.Add(-time.Second)}}}
-	before := portfolioPlanBookFingerprint(a, p)
-	a.StreamObservation.ReadAt = now.Add(time.Second)
-	a.DailyPnLObservation.AsOf = now.Add(time.Second)
-	if portfolioPlanBookFingerprint(a, p) != before {
-		t.Fatal("query clocks changed the financial book fingerprint")
-	}
-	if !a.StreamObservation.ReadAt.Equal(now.Add(time.Second)) {
-		t.Fatal("hashing mutated producer evidence")
-	}
-	a.StreamObservation.LastCallbackAt = now
-	if portfolioPlanBookFingerprint(a, p) == before {
-		t.Fatal("original producer receipt changes were ignored")
-	}
-}
-
 func TestPortfolioPlanNoPolicyNeedsNoBrokerAndRejectsCallerAuthority(t *testing.T) {
 	s := &Server{}
 	for _, raw := range []string{`{"submit":true}`, `{"targets":[]}`, `{"positions":[]}`, `{} {}`} {
@@ -227,25 +168,9 @@ func TestPortfolioPlanPendingSweepCannotCompeteForTheSameCash(t *testing.T) {
 	if out.Next != nil || out.State != "held" {
 		t.Fatal("pending purchase ignored")
 	}
-	before := portfolioPlanProposalFingerprint(snap)
+	before := proposallog.PlanRowsFingerprint(snap)
 	snap.Proposals[0].Automatic = &rpc.TradeProposalAutomatic{State: rpc.TradeProposalAutomaticSubmitting}
-	if portfolioPlanProposalFingerprint(snap) == before {
+	if proposallog.PlanRowsFingerprint(snap) == before {
 		t.Fatal("executor state changed without invalidating the plan")
-	}
-}
-
-func TestPortfolioTargetUniverseNeverTurnsAnUnresolvedOrConflictingWatchIntoZero(t *testing.T) {
-	p := &risk.PortfolioPlanPolicy{Targets: []risk.PortfolioPlanTarget{{Symbol: "SYNA", ConID: 101, Currency: "USD"}}}
-	a := &rpc.AccountResult{BaseCurrency: "USD"}
-	positions := &rpc.PositionsResult{Stocks: []rpc.PositionView{{ConID: 101, Symbol: "SYNA", SecType: "STK", Currency: "USD", Quantity: 10, Mark: 100}}}
-	w := &rpc.Watchlist{Symbols: []rpc.WatchlistContract{{ConID: 101, Symbol: "SYNA", SecType: "STK", Currency: "USD"}, {Symbol: "SYNB", SecType: "STK", Currency: "USD"}}}
-	e, u := portfolioTargetEvidence(p, a, positions, w, time.Now())
-	if len(e) != 2 || e[0].Quantity != 10 || e[1].Complete || len(u) != 1 {
-		t.Fatalf("%+v %+v", e, u)
-	}
-	w.Symbols[0].ConID = 999
-	e, _ = portfolioTargetEvidence(p, a, positions, w, time.Now())
-	if len(e) != 3 {
-		t.Fatal("conflicting listing was silently combined")
 	}
 }

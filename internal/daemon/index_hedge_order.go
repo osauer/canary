@@ -14,6 +14,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/reduction"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -121,7 +122,7 @@ func indexFuturePreviewRefusal(p rpc.OrderPreviewParams, scope, action, orderTyp
 		if action != rpc.OrderActionSell || p.Allowance.Pct != 0 {
 			return errBadRequest("the index hedge sells at the bid")
 		}
-	case reduceOrderSource, proposalOrderSource:
+	case orderbook.SourceReduction, orderbook.SourceProposals:
 		if action != rpc.OrderActionBuy || !(position.Before < 0) {
 			return errBadRequest("a future reduce only buys back a held short hedge")
 		}
@@ -170,11 +171,11 @@ func heldIndexHedge(row rpc.PositionView) bool {
 	return bookdelta.IsIndexFuture(row) && row.Quantity < 0
 }
 
-// reduceSingleEligible is reduceEligible plus the held hedge: a percent
+// reduceSingleEligible is reduction.Eligible plus the held hedge: a percent
 // reduce of one line may buy the hedge back; a portfolio sweep never selects
 // it (the mandate reduction sizes its own close, mandateHedgeCloses).
 func reduceSingleEligible(row rpc.PositionView) bool {
-	return reduceEligible(row) || heldIndexHedge(row)
+	return reduction.Eligible(row) || heldIndexHedge(row)
 }
 
 // indexHedgeShortHeld is the whole book's short Micro S&P contracts, every

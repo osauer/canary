@@ -11,7 +11,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/setupmarkouts"
+	"github.com/osauer/canary/v5/internal/daemon/setuprecord"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -51,22 +51,22 @@ func (s *Server) setupMarkoutBrokerAuthority() (*orderPreviewBrokerAuthority, er
 // readSetupMarkoutQuote reads the exact contract through the same
 // request-owned exact-session read used for option-exit evidence, waiting for
 // both sides and their displayed sizes within budget.
-func (s *Server) readSetupMarkoutQuote(ctx context.Context, contract rpc.ContractParams, budget time.Duration) (setupmarkouts.Quote, error) {
+func (s *Server) readSetupMarkoutQuote(ctx context.Context, contract rpc.ContractParams, budget time.Duration) (setuprecord.MarkoutQuote, error) {
 	if rt := s.setups.setupMarkouts; rt != nil && rt.quote != nil {
 		return rt.quote(ctx, contract, budget)
 	}
 	authority, err := s.setupMarkoutBrokerAuthority()
 	if err != nil {
-		return setupmarkouts.Quote{}, err
+		return setuprecord.MarkoutQuote{}, err
 	}
 	snap, sizes, err := s.exactSessionContractQuote(ctx, authority, contract, budget, true, true)
 	if err != nil {
 		if !s.orderPreviewBrokerAuthorityCurrent(authority) {
-			return setupmarkouts.Quote{}, errSetupMarkoutBrokerUnavailable
+			return setuprecord.MarkoutQuote{}, errSetupMarkoutBrokerUnavailable
 		}
-		return setupmarkouts.Quote{}, err
+		return setuprecord.MarkoutQuote{}, err
 	}
-	out := setupmarkouts.Quote{Bid: snap.Bid, Ask: snap.Ask, DataType: snap.DataType, AsOf: snap.PriceAt}
+	out := setuprecord.MarkoutQuote{Bid: snap.Bid, Ask: snap.Ask, DataType: snap.DataType, AsOf: snap.PriceAt}
 	if sizes.Bid != nil {
 		out.BidSize = new(float64(*sizes.Bid))
 	}
@@ -132,10 +132,10 @@ func (s *Server) captureSetupMarkoutGroup(ctx context.Context, group []rpc.Setup
 				reason = "broker_unavailable"
 			}
 			t.ReadStartedAt, t.ReadAt = started.UTC(), now.UTC()
-			resolved = append(resolved, setupmarkouts.Missing(t, reason, now))
+			resolved = append(resolved, setuprecord.MissingMarkout(t, reason, now))
 			continue
 		}
-		resolved = append(resolved, setupmarkouts.Resolve(t, q, now))
+		resolved = append(resolved, setuprecord.ResolveMarkout(t, q, now))
 	}
 	if err := s.setups.setupMarkouts.store.Resolve(ctx, resolved); err != nil {
 		s.warnf("setup markout capture: %v", err)
@@ -147,9 +147,9 @@ func (rt *setupMarkoutRuntime) setInFlight(group []rpc.SetupMarkoutTarget, on bo
 	defer rt.inFlightMu.Unlock()
 	for _, t := range group {
 		if on {
-			rt.inFlight[setupmarkouts.Key(t)] = true
+			rt.inFlight[setuprecord.MarkoutKey(t)] = true
 		} else {
-			delete(rt.inFlight, setupmarkouts.Key(t))
+			delete(rt.inFlight, setuprecord.MarkoutKey(t))
 		}
 	}
 }

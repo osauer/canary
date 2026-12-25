@@ -9,6 +9,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/optionexit"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/reduction"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/strategy"
@@ -27,7 +28,7 @@ func TestBulkReductionNeverSellsTheLongLegOfASpread(t *testing.T) {
 	}
 	pos := reduceTestPortfolio([]rpc.PositionView{{Symbol: "OTHER", SecType: "STOCK", ConID: 1, Currency: "USD", Quantity: 100, Mark: 50}}, opts)
 	pos.Strategies, pos.StrategyIssues = strategy.InferStrategies(pos.Stocks, pos.Options)
-	check := func(mode string, cands []reduceSweepCandidate) {
+	check := func(mode string, cands []reduction.Candidate) {
 		t.Helper()
 		if leg, ok := reduceFindCandidate(cands, 2); ok {
 			t.Errorf("%s: spread's long call is a candidate: %+v", mode, leg)
@@ -35,18 +36,18 @@ func TestBulkReductionNeverSellsTheLongLegOfASpread(t *testing.T) {
 		// The held spread never turns the reduction of the other lines
 		// into a refusal: no candidate carries a blocker for it.
 		for _, c := range cands {
-			if len(c.blockers) > 0 {
-				t.Errorf("%s: candidate %d is blocked: %+v", mode, c.row.ConID, c.blockers)
+			if len(c.Blockers) > 0 {
+				t.Errorf("%s: candidate %d is blocked: %+v", mode, c.Row.ConID, c.Blockers)
 			}
 		}
-		if alone, ok := reduceFindCandidate(cands, 4); !ok || alone.qty < 1 {
+		if alone, ok := reduceFindCandidate(cands, 4); !ok || alone.Qty < 1 {
 			t.Errorf("%s: a long call with nothing sold against it = %+v (found %v), want a sale", mode, alone, ok)
 		}
 	}
-	net, _, _, _, _ := reduceSweepCandidates(pos, pos, 50)
+	net, _, _, _, _ := reduction.NetSweep(pos, pos, 50, coveredIn(pos))
 	check("net", net)
 	for _, mode := range []string{rpc.ReduceModeLongs, rpc.ReduceModeAll} {
-		cands, _ := reduceScopedCandidates(pos, rpc.TradeProposalReducePortfolioParams{Mode: mode, Percent: 50}, reduceScopeFacts{})
+		cands, _ := reduction.ScopedSweep(pos, rpc.TradeProposalReducePortfolioParams{Mode: mode, Percent: 50}, reduction.ScopeFacts{}, coveredIn(pos))
 		check(mode, cands)
 	}
 	// The single reduction refuses the leg at preview and again at submit.

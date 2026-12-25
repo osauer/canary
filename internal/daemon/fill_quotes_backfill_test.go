@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/fillquotes"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -31,11 +32,11 @@ func TestExecutionsBackfillRunsOncePerBrokerSessionAndRetainsWithoutAQuote(t *te
 	s, _ := newFillQuoteTestServer(t, filepath.Join(t.TempDir(), "daemon.db"))
 	rt := s.accounts.fillQuotes
 	quoteReads := 0
-	rt.quote = func(context.Context, rpc.ContractParams, time.Duration) (fillQuoteRead, error) {
+	s.accounts.fillQuoteRead = func(context.Context, rpc.ContractParams, time.Duration) (fillquotes.Read, error) {
 		quoteReads++
-		return fillQuoteRead{Bid: new(99.9), Ask: new(100.1), QuoteAt: fillQuoteTestAt}, nil
+		return fillquotes.Read{Bid: new(99.9), Ask: new(100.1), QuoteAt: fillQuoteTestAt}, nil
 	}
-	rt.fx = func(context.Context, string) (string, *float64, string, string) { return "USD", new(1.0), "cached", "" }
+	s.accounts.fillQuoteFXRead = func(context.Context, string) (string, *float64, string, string) { return "USD", new(1.0), "cached", "" }
 
 	status := rpc.TradingStatus{Account: "DU1234567", Mode: rpc.AccountModePaper, ClientID: 15, GatewayPort: 4002}
 	scope := stateio.BrokerScope{Account: status.Account, Mode: status.Mode}
@@ -57,7 +58,7 @@ func TestExecutionsBackfillRunsOncePerBrokerSessionAndRetainsWithoutAQuote(t *te
 	poll := func(epoch uint64) {
 		t.Helper()
 		filters = nil
-		s.pollExecutionsFrom(t.Context(), status, epoch, fetch, fillQuotePoll{at: fillQuoteTestAt, scope: scope, clientID: status.ClientID})
+		s.pollExecutionsFrom(t.Context(), status, epoch, fetch, fillquotes.Poll[*orderPreviewBrokerAuthority]{At: fillQuoteTestAt, Scope: scope, ClientID: status.ClientID})
 		s.captureQueuedFillQuotes(t.Context())
 	}
 
@@ -68,18 +69,18 @@ func TestExecutionsBackfillRunsOncePerBrokerSessionAndRetainsWithoutAQuote(t *te
 	if quoteReads != 1 {
 		t.Fatalf("quote reads %d, want one for the current-day fill and none for the backfilled one", quoteReads)
 	}
-	got := rt.records["exec-today"].Record
+	got, _ := rt.ByExecID("exec-today")
 	if got.Seen != rpc.FillQuoteSeenPoll || got.Quote.Status != rpc.FillQuoteQuoted {
 		t.Fatalf("current-day fill: seen %q status %q", got.Seen, got.Quote.Status)
 	}
-	got = rt.records["exec-earlier"].Record
+	got, _ = rt.ByExecID("exec-earlier")
 	if got.Seen != rpc.FillQuoteSeenBackfill || got.Quote.Status != rpc.FillQuoteUnavailable || got.Quote.Reason != fillQuoteReasonBackfilled || got.Quote.Mid != nil {
 		t.Fatalf("backfilled fill: seen %q status %q reason %q mid %v", got.Seen, got.Quote.Status, got.Quote.Reason, got.Quote.Mid)
 	}
 	if got.Source != rpc.FillQuoteSourceBroker || !got.ExecTime.Equal(time.Date(2026, 9, 2, 15, 30, 0, 0, time.UTC)) {
 		t.Fatalf("backfilled fill keeps the broker's execution time and source: %+v", got)
 	}
-	if p := rt.pollFor(status); !p.otherClientsSeen {
+	if p := rt.PollFor(status); !p.OtherClientsSeen {
 		t.Fatal("a backfilled fill from another client proves execution visibility")
 	}
 
@@ -92,8 +93,8 @@ func TestExecutionsBackfillRunsOncePerBrokerSessionAndRetainsWithoutAQuote(t *te
 	if len(filters) != 2 || filters[1].LastNDays != fillQuoteBackfillDays {
 		t.Fatalf("new broker session: filters %+v, want the backfill again", filters)
 	}
-	if len(rt.records) != 2 || quoteReads != 1 {
-		t.Fatalf("re-found fills are not retained twice: %d records, %d quote reads", len(rt.records), quoteReads)
+	if records := rt.List(status.Account, status.Mode); len(records) != 2 || quoteReads != 1 {
+		t.Fatalf("re-found fills are not retained twice: %d records, %d quote reads", len(records), quoteReads)
 	}
 
 	backfillComplete = false
@@ -125,8 +126,8 @@ func TestExecutionsBackfillWaitsForACurrentDayAnswer(t *testing.T) {
 		filters = append(filters, filter)
 		return fetch(ctx, account, filter, timeout)
 	}
-	s.pollExecutionsFrom(t.Context(), status, 1, wrapped, fillQuotePoll{at: fillQuoteTestAt, scope: scope, clientID: status.ClientID})
-	if len(filters) != 1 || s.accounts.fillQuotes.pollFor(status).err != "timeout" {
-		t.Fatalf("a failed current-day request sends no backfill: filters %+v, poll %+v", filters, s.accounts.fillQuotes.pollFor(status))
+	s.pollExecutionsFrom(t.Context(), status, 1, wrapped, fillquotes.Poll[*orderPreviewBrokerAuthority]{At: fillQuoteTestAt, Scope: scope, ClientID: status.ClientID})
+	if len(filters) != 1 || s.accounts.fillQuotes.PollFor(status).Err != "timeout" {
+		t.Fatalf("a failed current-day request sends no backfill: filters %+v, poll %+v", filters, s.accounts.fillQuotes.PollFor(status))
 	}
 }

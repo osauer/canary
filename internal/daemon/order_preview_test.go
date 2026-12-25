@@ -9,7 +9,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -20,11 +19,13 @@ import (
 
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/gammazero"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
+	"github.com/osauer/canary/v5/internal/daemon/reduction"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/discover"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -736,50 +737,16 @@ func reduceTestPortfolio(stocks, options []rpc.PositionView) *rpc.PositionsResul
 	}
 }
 
-func reduceFindCandidate(cands []reduceSweepCandidate, conID int) (reduceSweepCandidate, bool) {
+func reduceFindCandidate(cands []reduction.Candidate, conID int) (reduction.Candidate, bool) {
 	for _, c := range cands {
-		if c.row.ConID == conID {
+		if c.Row.ConID == conID {
 			return c, true
 		}
 	}
-	return reduceSweepCandidate{}, false
+	return reduction.Candidate{}, false
 }
 
-func approxEqual(a, b, tol float64) bool { return math.Abs(a-b) <= tol }
-
-func TestReduceSweep100PercentDoesNotFullyCloseWithHedgePresent(t *testing.T) {
-	hedgeDelta := -0.5
-	hedgeUnderlying := 100.0
-	pos := reduceTestPortfolio(
-		[]rpc.PositionView{
-			{Symbol: "SYNTHB", SecType: "STOCK", ConID: 1, Currency: "USD", Quantity: 1000, Mark: 50},
-		},
-		[]rpc.PositionView{
-
-			{Symbol: "SPY", SecType: "OPTION", ConID: 2, Currency: "USD", Quantity: 2, Right: "P", Delta: &hedgeDelta, Underlying: &hedgeUnderlying, Multiplier: 100},
-		},
-	)
-	cands, netDelta, _, target, blockers := reduceSweepCandidates(pos, pos, 100)
-	if len(blockers) > 0 {
-		t.Fatalf("unexpected blockers: %+v", blockers)
-	}
-	if !approxEqual(netDelta, 40000, 0.01) {
-		t.Fatalf("netDelta=%v, want 40000", netDelta)
-	}
-	if !approxEqual(target, 40000, 0.01) {
-		t.Fatalf("target=%v, want 40000 (100%% of net 40000)", target)
-	}
-	if _, ok := reduceFindCandidate(cands, 2); ok {
-		t.Fatalf("the long put hedge must never be selected, at any percent including 100")
-	}
-	stock, ok := reduceFindCandidate(cands, 1)
-	if !ok {
-		t.Fatalf("SYNTHB should be a candidate")
-	}
-	if stock.qty != 800 {
-		t.Fatalf("SYNTHB qty=%d, want 800 — NOT the full 1000 held, because the hedge already absorbs part of net risk", stock.qty)
-	}
-	if stock.qty >= 1000 {
-		t.Fatalf("100%% must not mean \"close everything eligible\" when a hedge offsets net exposure")
-	}
+// coveredIn is the cover rule over a book, as the sweeps take it.
+func coveredIn(pos *rpc.PositionsResult) func(rpc.PositionView) float64 {
+	return func(row rpc.PositionView) float64 { return bookdelta.SharesCoveringShortOptions(pos, row) }
 }

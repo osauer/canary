@@ -9,9 +9,11 @@ import (
 	"fmt"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/fillquotes"
+	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/settingsdoc"
-	"github.com/osauer/canary/v5/internal/daemon/setupmarkouts"
+	"github.com/osauer/canary/v5/internal/daemon/setuprecord"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 )
 
@@ -19,7 +21,6 @@ const (
 	stateKindPlatformSettings = "platform_settings"
 	stateKindRulesRegimeStage = "rules_regime_stage"
 
-	coreEventRegimeDecision = "regime_decision"
 	coreEventStressDecision = "stress_decision"
 	coreEventRuleTransition = "rule_transition"
 
@@ -86,12 +87,12 @@ func (s *Server) bindAuthoritativeDaemonState(ctx context.Context, core *coresto
 	if err := s.bindRulesRegimeStage(ctx, core); err != nil {
 		return err
 	}
-	markouts, err := setupmarkouts.Open(ctx, core, s.setupMarkoutNow())
+	markouts, err := setuprecord.OpenMarkouts(ctx, core, s.setupMarkoutNow())
 	if err != nil {
 		return err
 	}
 	s.setups.setupMarkouts = newSetupMarkoutRuntime(markouts)
-	fillQuotes, err := bindFillQuoteRuntime(ctx, core)
+	fillQuotes, err := fillquotes.Open[*orderPreviewBrokerAuthority](ctx, core)
 	if err != nil {
 		return err
 	}
@@ -109,7 +110,7 @@ func (s *Server) bindAuthoritativeDaemonState(ctx context.Context, core *coresto
 
 func (s *Server) bindDecisionStores(ctx context.Context, core *corestore.Store) error {
 	if s.regime.regimeDecisions == nil {
-		s.regime.regimeDecisions = &regimeDecisionJournal{}
+		s.regime.regimeDecisions = &regimecore.DecisionJournal{}
 	}
 	if s.regime.stressDecisions == nil {
 		s.regime.stressDecisions = &stressDecisionJournal{}
@@ -117,7 +118,7 @@ func (s *Server) bindDecisionStores(ctx context.Context, core *corestore.Store) 
 	if s.engines.proposalOutcomes == nil {
 		s.installProposalOutcomeStore()
 	}
-	s.regime.regimeDecisions.core = core
+	s.regime.regimeDecisions.Attach(core)
 	s.regime.stressDecisions.core = core
 	if err := s.engines.proposalOutcomes.BindCore(core); err != nil {
 		return fmt.Errorf("load proposal outcomes from SQLite: %w", err)
@@ -125,7 +126,7 @@ func (s *Server) bindDecisionStores(ctx context.Context, core *corestore.Store) 
 	// Force an early read of each fresh-epoch decision stream so corrupt
 	// payloads fail startup rather than appearing as a partial history later.
 	// The read is the check; no page is kept.
-	for _, kind := range []string{coreEventRegimeDecision, coreEventRuleTransition, coreEventStressDecision} {
+	for _, kind := range []string{regimecore.DecisionEventType, coreEventRuleTransition, coreEventStressDecision} {
 		if err := stateio.EachEventPage(ctx, core, kind, stateio.EventPageSize, func([]corestore.EventRecord) {}); err != nil {
 			return fmt.Errorf("load %s events from SQLite: %w", kind, err)
 		}

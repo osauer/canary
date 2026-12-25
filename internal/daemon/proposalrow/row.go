@@ -53,7 +53,7 @@ func BlockBy(p *rpc.TradeProposal, blocker rpc.TradingBlocker) {
 		return
 	}
 	p.State = rpc.TradeProposalStateBlocked
-	p.Blockers = appendTradingBlockerOnce(p.Blockers, blocker)
+	p.Blockers = AddBlocker(p.Blockers, blocker)
 }
 
 // Block blocks a row.
@@ -62,7 +62,7 @@ func Block(p *rpc.TradeProposal, code, message string) {
 		return
 	}
 	p.State = rpc.TradeProposalStateBlocked
-	p.Blockers = appendTradingBlockerOnce(p.Blockers, rpc.TradingBlocker{Code: code, Message: message})
+	p.Blockers = AddBlocker(p.Blockers, rpc.TradingBlocker{Code: code, Message: message})
 }
 
 // New is the row that closes or reduces qty of a held row, as a day limit at
@@ -151,7 +151,7 @@ func blockForMarketEvent(prop *rpc.TradeProposal, flag rpc.MarketEventFlag, reas
 	if flag.Source != "" {
 		message += " (" + flag.Source + ")"
 	}
-	prop.Blockers = appendTradingBlockerOnce(prop.Blockers, rpc.TradingBlocker{
+	prop.Blockers = AddBlocker(prop.Blockers, rpc.TradingBlocker{
 		Code:    code,
 		Message: message + "; refresh proposals after the market event clears.",
 		Action:  "Wait for fresh tradability context before previewing or submitting this protection proposal.",
@@ -162,7 +162,7 @@ func blockForMarketEvent(prop *rpc.TradeProposal, flag rpc.MarketEventFlag, reas
 func MergeBlockers(first, second []rpc.TradingBlocker) []rpc.TradingBlocker {
 	out := append([]rpc.TradingBlocker(nil), first...)
 	for _, blocker := range second {
-		out = appendTradingBlockerOnce(out, blocker)
+		out = AddBlocker(out, blocker)
 	}
 	return out
 }
@@ -194,7 +194,7 @@ func IsReduction(p rpc.TradeProposal) bool {
 func BlockWith(p *rpc.TradeProposal, blockers []rpc.TradingBlocker) {
 	for _, b := range blockers {
 		p.State = rpc.TradeProposalStateBlocked
-		p.Blockers = appendTradingBlockerOnce(p.Blockers, b)
+		p.Blockers = AddBlocker(p.Blockers, b)
 	}
 }
 

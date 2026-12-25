@@ -94,9 +94,9 @@ func TestMandateReductionCheapLegGoesAtTheBid(t *testing.T) {
 			c.Mandate.Reduction = &risk.ConstitutionMandateReduction{CheapLegGivePctOfLoss: new(2.0)}
 		}
 		rig.server.policies.riskPolicies = &riskPolicyManager{active: c}
-		rig.server.accounts.fillQuotes = &fillQuoteRuntime{fx: func(context.Context, string) (string, *float64, string, string) {
+		rig.server.accounts.fillQuoteFXRead = func(context.Context, string) (string, *float64, string, string) {
 			return "EUR", new(0.9), "test", ""
-		}}
+		}
 		rig.server.testSeams.orderPreviewSidesQuoteForTest = func(_ context.Context, contract rpc.ContractParams, _ time.Duration) (rpc.OrderQuoteSnapshot, error) {
 			bid, ask, mid := 0.30, 0.70, 0.50
 			return rpc.OrderQuoteSnapshot{Symbol: contract.Symbol, Bid: &bid, Ask: &ask, Midpoint: &mid, DataType: rpc.MarketDataLive, QuoteQuality: "firm"}, nil

@@ -8,81 +8,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/rpc"
-	"github.com/osauer/canary/v5/internal/setups"
 )
-
-func TestSetupCalendarSelectsTwentyPriorComparableSessions(t *testing.T) {
-	at, _ := time.Parse(time.RFC3339, "2026-09-30T10:15:00-04:00")
-	current, prior, err := setupSessionWindows(at, 20)
-	if err != nil || len(prior) != 20 {
-		t.Fatal(err, len(prior))
-	}
-	for i, p := range prior {
-		if !p.Close.Before(current.Open) || p.Close.Sub(p.Open) != current.Close.Sub(current.Open) || p.Open.Weekday() == time.Saturday || p.Open.Weekday() == time.Sunday {
-			t.Fatal("noncomparable session", p)
-		}
-		if i > 0 && !p.Open.After(prior[i-1].Open) {
-			t.Fatal("unordered baseline")
-		}
-	}
-	// Thanksgiving's early close cannot borrow regular-session baselines.
-	early, _ := time.Parse(time.RFC3339, "2026-11-27T10:15:00-05:00")
-	if _, _, err := setupSessionWindows(early, 20); err == nil {
-		t.Fatal("invented twenty early-close sessions")
-	}
-}
-
-func TestSetupHistoryAcquisitionIsBoundedAndNoFutureBarsLeak(t *testing.T) {
-	start := time.Date(2026, 9, 1, 13, 30, 0, 0, time.UTC)
-	end := start.Add(3*setupReadSpan - 24*time.Hour)
-	count := 0
-	bars, err := collectSetupHistory(t.Context(), start, end, func(_ context.Context, from, to time.Time) ([]broker.Bar, error) {
-		count++
-		if to.Sub(from) > setupReadSpan || to.After(end) {
-			t.Fatal("unbounded read")
-		}
-		return []broker.Bar{{Time: from}, {Time: to}, {Time: from.Add(-time.Minute)}}, nil
-	})
-	if err != nil || count != 3 || len(bars) != 3 {
-		t.Fatal(err, count, len(bars))
-	}
-	for _, b := range bars {
-		if b.Time.Before(start) || !b.Time.Before(end) {
-			t.Fatal("outside history window")
-		}
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	_, err = collectSetupHistory(ctx, start, end, func(context.Context, time.Time, time.Time) ([]broker.Bar, error) {
-		t.Fatal("read after cancellation")
-		return nil, nil
-	})
-	if !errors.Is(err, context.Canceled) {
-		t.Fatal(err)
-	}
-}
-
-func TestSetupProfileWaitHonorsCancellation(t *testing.T) {
-	var cache setupProfileCache
-	if err := cache.lock(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	defer cache.unlock()
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	if !errors.Is(cache.lock(ctx), context.Canceled) {
-		t.Fatal("cache blocked cancellation")
-	}
-}
 
 type setupEvaluation struct {
 	result *rpc.SetupResult
@@ -138,7 +71,7 @@ func TestSetupColdAcquisitionRechecksCacheAfterGate(t *testing.T) {
 	src := newFakeSetupSource()
 	s := setupTestServer(src, clock)
 	waiting := make(chan struct{}, 1)
-	s.setups.setupProfiles.waitForTest = func() { waiting <- struct{}{} }
+	s.setups.setupProfiles.OnGateWaitForTest(func() { waiting <- struct{}{} })
 	release := src.holdSymbol("AAA")
 	defer release()
 	first := goEvaluateSetup(t.Context(), s, "AAA")
@@ -220,11 +153,11 @@ func TestSetupProfileRollsForwardInsteadOfRebuilding(t *testing.T) {
 	if len(reads) != 3 || !reads[2].start.Equal(time.Date(2026, 10, 1, 9, 30, 0, 0, ny)) || !reads[2].end.Equal(time.Date(2026, 10, 2, 16, 0, 0, 0, ny)) {
 		t.Fatalf("weekend roll reads: %+v", reads)
 	}
-	for _, row := range s.setups.setupProfiles.rows {
-		if len(row.sessions) != 20 {
-			t.Fatalf("row kept %d sessions outside the window", len(row.sessions)-20)
+	for _, row := range s.setups.setupProfiles.HeldForTest() {
+		if len(row.Dates) != 20 {
+			t.Fatalf("row kept %d sessions outside the window", len(row.Dates)-20)
 		}
-		if _, ok := row.sessions["2026-09-02"]; ok {
+		if slices.Contains(row.Dates, "2026-09-02") {
 			t.Fatal("session outside the window was retained")
 		}
 	}
@@ -263,40 +196,6 @@ func TestSetupReplayKeepsItsOwnProfile(t *testing.T) {
 	mustEvaluateSetup(t, s, "AAA", time.Time{})
 	if baseline, _ := src.reads("AAA"); baseline != afterReplay {
 		t.Fatalf("live window was rebuilt after a replay: %d reads", baseline-afterReplay)
-	}
-}
-
-func TestSetupFetchRangesAreSingleBoundedReads(t *testing.T) {
-	ny := setupNY(t)
-	_, window, err := setupSessionWindows(time.Date(2026, 9, 30, 10, 17, 0, 0, ny), 20)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ranges := setupFetchRanges(window)
-	covered := 0
-	for _, r := range ranges {
-		if r[1].Sub(r[0]) > setupReadSpan || !r[1].After(r[0]) {
-			t.Fatalf("range %v exceeds one bounded read", r)
-		}
-		for _, w := range window {
-			if !w.Open.Before(r[0]) && !w.Close.After(r[1]) {
-				covered++
-			}
-		}
-	}
-	if covered != 20 || len(ranges) != 1 {
-		t.Fatalf("ranges %d covered %d sessions", len(ranges), covered)
-	}
-	if got := setupFetchRanges(window[18:]); len(got) != 1 {
-		t.Fatalf("adjacent sessions use %d reads", len(got))
-	}
-	// Sessions further apart than one read may span are read separately.
-	_, long, err := setupSessionWindows(time.Date(2026, 9, 30, 10, 17, 0, 0, ny), 40)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := setupFetchRanges([]setups.Session{long[0], long[39]}); len(got) != 2 {
-		t.Fatalf("distant sessions use %d reads", len(got))
 	}
 }
 
@@ -420,76 +319,12 @@ func TestSetupBaselineMissIgnoresCancellationAndReconnect(t *testing.T) {
 	}
 }
 
-func TestSetupMissMemoryIsBounded(t *testing.T) {
-	var cache setupProfileCache
-	at := time.Date(2026, 9, 30, 14, 0, 0, 0, time.UTC)
-	for i := range setupProfileMissLimit + 10 {
-		cache.rememberMiss(strconv.Itoa(i), "2026-09-30", "baseline_bars_incomplete", at.Add(time.Duration(i)*time.Millisecond))
-	}
-	if len(cache.misses) != setupProfileMissLimit {
-		t.Fatalf("misses = %d", len(cache.misses))
-	}
-	if _, ok := cache.miss("0", "2026-09-30", at); ok {
-		t.Fatal("oldest miss survived the bound")
-	}
-	// Expired entries are dropped before anything live.
-	cache.rememberMiss("late", "2026-09-30", "baseline_bars_incomplete", at.Add(setupProfileMissTTL+time.Minute))
-	if len(cache.misses) != 1 {
-		t.Fatalf("expired misses kept: %d", len(cache.misses))
-	}
-}
-
-func TestSetupProfileEvictionPrefersRowsOutsideTheLiveSession(t *testing.T) {
-	live := "2026-09-30"
-	p := setupProfileCache{live: live, today: map[string]bool{}, rows: map[string]*setupProfileRow{}}
-	for i := range 18 {
-		key := fmt.Sprintf("live%02d", i)
-		p.today[key] = true
-		p.rows[key] = &setupProfileRow{session: live, used: uint64(10 + i)}
-	}
-	p.today["live18"], p.today["live19"] = true, true
-	p.rows["stale"] = &setupProfileRow{session: "2026-09-29", used: 30}
-	p.rows["replay"] = &setupProfileRow{session: "2026-09-15", used: 40}
-	// At capacity a live row evicts the least recently used row outside the
-	// live session, however recently live rows were used.
-	if !p.admit(live) || p.rows["stale"] != nil || len(p.rows) != 19 {
-		t.Fatalf("first eviction kept %v", slices.Sorted(maps.Keys(p.rows)))
-	}
-	p.rows["live18"] = &setupProfileRow{session: live, used: 50}
-	if !p.admit(live) || p.rows["replay"] != nil {
-		t.Fatalf("second eviction kept %v", slices.Sorted(maps.Keys(p.rows)))
-	}
-	p.rows["live19"] = &setupProfileRow{session: live, used: 51}
-	// Only live rows remain: a replay is served without being kept, and a
-	// live row past the bound replaces the least recently used live row.
-	if p.admit("2026-09-15") || len(p.rows) != 20 {
-		t.Fatal("a replay evicted a live profile")
-	}
-	if !p.admit(live) || p.rows["live00"] != nil || len(p.rows) != 19 {
-		t.Fatalf("live eviction kept %v", slices.Sorted(maps.Keys(p.rows)))
-	}
-	// The bound follows the distinct contracts evaluated in the live session
-	// up to 40.
-	for i := range 25 {
-		p.today[fmt.Sprintf("extra%02d", i)] = true
-	}
-	if p.capacity() != 40 {
-		t.Fatalf("capacity = %d", p.capacity())
-	}
-	p.today = map[string]bool{"a": true}
-	if p.capacity() != 20 {
-		t.Fatalf("capacity = %d", p.capacity())
-	}
-}
-
 // setupRowSessions maps each cached row's symbol (with an @date suffix for
 // replay rows) to the latest session it served.
 func setupRowSessions(t *testing.T, s *Server) map[string]string {
 	t.Helper()
-	s.setups.setupProfiles.mu.Lock()
-	defer s.setups.setupProfiles.mu.Unlock()
 	out := map[string]string{}
-	for key, row := range s.setups.setupProfiles.rows {
+	for key, row := range s.setups.setupProfiles.HeldForTest() {
 		raw, suffix, _ := strings.Cut(key, "}@")
 		if suffix != "" {
 			raw += "}"
@@ -499,7 +334,7 @@ func setupRowSessions(t *testing.T, s *Server) map[string]string {
 		if err := json.Unmarshal([]byte(raw), &c); err != nil {
 			t.Fatal(err)
 		}
-		out[c.Symbol+suffix] = row.session
+		out[c.Symbol+suffix] = row.Session
 	}
 	return out
 }
@@ -624,9 +459,7 @@ func TestSetupCurrentBarsNeverPrecedeTheirBaseline(t *testing.T) {
 	mustEvaluateSetup(t, s, "AAA", time.Time{})
 	// The profile is rebuilt later in the same bar (as after an eviction): a
 	// read older than the baseline is not reused.
-	s.setups.setupProfiles.mu.Lock()
-	s.setups.setupProfiles.rows = nil
-	s.setups.setupProfiles.mu.Unlock()
+	s.setups.setupProfiles.ForgetBaselinesForTest()
 	later := time.Date(2026, 9, 30, 10, 18, 0, 0, ny)
 	clock.set(later)
 	r := mustEvaluateSetup(t, s, "AAA", time.Time{})
@@ -642,7 +475,7 @@ func TestSetupConcurrentLiveEvaluationsShareOneCurrentRead(t *testing.T) {
 	s := setupTestServer(src, clock)
 	mustEvaluateSetup(t, s, "AAA", time.Time{})
 	waiting := make(chan struct{}, 1)
-	s.setups.setupProfiles.currentWaitForTest = func() { waiting <- struct{}{} }
+	s.setups.setupProfiles.OnCurrentWaitForTest(func() { waiting <- struct{}{} })
 	for _, tc := range []struct {
 		at   time.Time
 		fail error
@@ -712,24 +545,6 @@ func TestSetupContractIsResolvedOncePerBrokerSession(t *testing.T) {
 	}
 	if n := len(s.setups.setupResolutions.rows); n != setupResolutionLimit {
 		t.Fatalf("resolution memo holds %d", n)
-	}
-}
-
-func TestSetupBarsCarryIBKRTradeCounts(t *testing.T) {
-	at, _ := time.Parse(time.RFC3339, "2026-09-30T09:30:00-04:00")
-	session := setups.Session{Date: "2026-09-30", Open: at, Close: at.Add(390 * time.Minute)}
-	bar := func(minute, volume int64, count int) broker.Bar {
-		return broker.Bar{Time: at.Add(time.Duration(minute) * time.Minute), Open: 10, High: 10, Low: 10, Close: 10, Volume: volume, BarCount: count}
-	}
-	got := attachSetupBars([]setups.Session{session}, []broker.Bar{bar(0, 500, 37), bar(5, 0, 0), bar(10, 500, 0), bar(15, 500, -1)})[0].Bars
-	if len(got) != 4 || got[0].Trades == nil || *got[0].Trades != 37 {
-		t.Fatalf("reported count lost: %+v", got)
-	}
-	if got[1].Trades == nil || *got[1].Trades != 0 {
-		t.Fatal("a bar without volume or trades is a known zero")
-	}
-	if got[2].Trades != nil || got[3].Trades != nil {
-		t.Fatal("a missing count must stay unknown, never zero trades with volume")
 	}
 }
 

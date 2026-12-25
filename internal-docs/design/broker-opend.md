@@ -219,7 +219,7 @@ A few pieces exist already: `ErrTradingDisabled`, the two protocol ids in
   `trading-package-scope-check` stays exact. Every order request carries
   `Common.PacketID`.
 - **Before the first write.** These change first:
-  - Readers that take the mode by the IBKR rule (`fill_quotes.go`) and scopes
+  - Readers that take the mode by the IBKR rule (`fillquotes`) and scopes
     without a kind (`proposal_prepared.go`) go through the scope constructor.
   - `orderJournalRouteIdentity` gains the kind.
   - `broker` joins the signed-term allowlists of Desk and the companion for

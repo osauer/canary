@@ -613,10 +613,10 @@ func proposalDuplicateOrderIsProtective(v rpc.OrderView, p rpc.TradeProposal) bo
 	if !v.Open || !strings.EqualFold(v.Action, p.Action) {
 		return false
 	}
-	if !protectionCoverageOrderIsStopLike(v) || protectionCoverageOrderIsProblem(v) {
+	if !orderbook.IsStop(v) || orderbook.NeedsReconciling(v) {
 		return false
 	}
-	if !strings.EqualFold(v.OpenClose, "C") && !strings.EqualFold(v.Source, proposalOrderSource) {
+	if !strings.EqualFold(v.OpenClose, "C") && !strings.EqualFold(v.Source, orderbook.SourceProposals) {
 		return false
 	}
 	if !orderViewMatchesProposalContract(v, p) {

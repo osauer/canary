@@ -255,6 +255,6 @@ func (e *proposalEngine) liveIntentBlockers(p rpc.TradeProposal) []rpc.TradingBl
 // it and re-proposes for what is left once the
 // sale fills or is cancelled, instead of standing oversized beside it.
 func proposalDuplicateOrderIsCanaryReduction(v rpc.OrderView, p rpc.TradeProposal) bool {
-	return v.Open && strings.EqualFold(v.Action, p.Action) && strings.EqualFold(v.Source, proposalOrderSource) &&
-		!protectionCoverageOrderIsStopLike(v) && orderViewMatchesProposalContract(v, p) && orderbook.Remaining(v) > 0
+	return v.Open && strings.EqualFold(v.Action, p.Action) && strings.EqualFold(v.Source, orderbook.SourceProposals) &&
+		!orderbook.IsStop(v) && orderViewMatchesProposalContract(v, p) && orderbook.Remaining(v) > 0
 }

@@ -13,16 +13,12 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
-	"github.com/osauer/canary/v5/internal/marketcal"
+	"github.com/osauer/canary/v5/internal/daemon/reduction"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
-
-// reduceOrderSource tags the order journal so a discretionary percentage trim
-// is distinguishable from a daemon-generated protection proposal in audit.
-const reduceOrderSource = "manual_reduce"
 
 // A percent reduction is priced as a worst price (not a band around the
 // reviewed mid): its limit sits the policy's allowance beyond the touch
@@ -33,11 +29,6 @@ const reduceOrderSource = "manual_reduce"
 // limit the owner confirmed never moves. A tokened submit refuses only when
 // the market is already beyond it (beyond_worst_price); a market that moved
 // the other way is no reason to refuse.
-
-// reduceAdaptiveNote is the terms' plain statement when a reduction asked for
-// or would default to Adaptive on a contract the broker layer does not send
-// it for; the order is then a plain limit at the mid.
-const reduceAdaptiveNote = "Adaptive not supported for this contract"
 
 // reduceDedupeTTL is how long a submit RequestRef is remembered so a
 // double-tap or client retry replays the prior result instead of placing again.
@@ -50,183 +41,18 @@ type reduceDedupeEntry struct {
 	basket *rpc.TradeProposalReducePortfolioResult
 }
 
-// isProtectiveShort reports whether a holding carries short (bearish) delta
-// and is therefore treated as a protective hedge: long puts, short calls, or
-// short stock. Used only by the single-position reduce path (IncludeHedges
-// opts a specific holding in deliberately); the portfolio sweep instead
-// excludes opposite-sign-to-net positions structurally via dollar-delta
-// sign-matching, with no separate hedge flag. When the broker delta is known
-// we trust its sign; otherwise we fall back to the option right and position
-// sign, which is deterministic and always present (Greeks can be nil
-// off-hours). A nil delta on an option still classifies as a hedge so the
-// exclusion fails safe toward protecting the position rather than silently
-// exposing it to a trim.
-func isProtectiveShort(row rpc.PositionView) bool {
-	if row.Quantity == 0 {
-		return false
-	}
-	if orderbook.WireSecType(row.SecType) == "OPT" {
-		if row.Delta != nil {
-			return *row.Delta < 0
-		}
-		right := strings.ToUpper(strings.TrimSpace(row.Right))
-		return (right == "P" && row.Quantity > 0) || (right == "C" && row.Quantity < 0)
-	}
-	if row.Delta != nil {
-		return *row.Delta < 0
-	}
-	return row.Quantity < 0
-}
-
-// reduceEligible scopes the discretionary trim to stocks/ETFs (long or short)
-// and long options, matching the agreed feature scope. Short options are out of
-// scope; daemon-generated theta/trailing proposals cover them.
-func reduceEligible(row rpc.PositionView) bool {
-	switch strings.ToUpper(strings.TrimSpace(row.SecType)) {
-	case rpc.SecTypeOption, "OPT":
-		return row.Quantity > 0
-	case rpc.SecTypeStock, "STK", "ETF":
-		return row.Quantity != 0
-	default:
-		return false
-	}
-}
-
-// findReducePosition resolves the holding the trim acts on. ConID is the
-// unambiguous key; a bare Symbol is accepted only when it matches exactly one
-// stock position (options always require ConID because a symbol spans legs).
-func findReducePosition(pos *rpc.PositionsResult, conID int, symbol string) (rpc.PositionView, []rpc.TradingBlocker) {
-	if pos == nil {
-		return rpc.PositionView{}, []rpc.TradingBlocker{{Code: "positions_unavailable", Message: "current positions are unavailable", Action: "Retry once the daemon has refreshed positions."}}
-	}
-	rows := make([]rpc.PositionView, 0, len(pos.Stocks)+len(pos.Options))
-	rows = append(rows, pos.Stocks...)
-	rows = append(rows, pos.Options...)
-	if conID > 0 {
-		for _, row := range rows {
-			if row.ConID == conID {
-				return row, nil
-			}
-		}
-		return rpc.PositionView{}, []rpc.TradingBlocker{{Code: "position_not_found", Message: fmt.Sprintf("no held position matches con_id %d", conID), Action: "Refresh positions and choose a current holding."}}
-	}
-	symbol = strings.ToUpper(strings.TrimSpace(symbol))
-	if symbol == "" {
-		return rpc.PositionView{}, []rpc.TradingBlocker{{Code: "bad_request", Message: "reduce requires con_id or a stock symbol", Action: "Pass con_id (preferred) or a unique stock symbol."}}
-	}
-	var matches []rpc.PositionView
-	for _, row := range pos.Stocks {
-		if strings.EqualFold(strings.TrimSpace(row.Symbol), symbol) {
-			matches = append(matches, row)
-		}
-	}
-	switch len(matches) {
-	case 0:
-		return rpc.PositionView{}, []rpc.TradingBlocker{{Code: "position_not_found", Message: fmt.Sprintf("no held stock matches symbol %q", symbol), Action: "Pass con_id to target an option leg, or choose a current stock holding."}}
-	case 1:
-		return matches[0], nil
-	default:
-		return rpc.PositionView{}, []rpc.TradingBlocker{{Code: "ambiguous_symbol", Message: fmt.Sprintf("symbol %q matches %d stock positions", symbol, len(matches)), Action: "Pass con_id to disambiguate."}}
-	}
-}
-
-// reduceQuantityForPercent floors percent×|position| to whole units so the trim
-// never rounds up into a flip, and treats 100 as an exact close. It returns a
-// blocker when the position is not reducible or the percentage rounds to zero.
-func reduceQuantityForPercent(position float64, percent int) (int, []rpc.TradingBlocker) {
-	posAbsInt, _ := orderbook.CloseQuantity(position)
-	unit := "shares"
-	if posAbsInt == 1 {
-		unit = "share"
-	}
-	if posAbsInt < 1 {
-		return 0, []rpc.TradingBlocker{{Code: "position_not_reducible", Message: "position magnitude is below one whole unit", Action: "There is nothing whole to reduce."}}
-	}
-	if percent <= 0 || percent > 100 {
-		return 0, []rpc.TradingBlocker{{Code: "bad_request", Message: fmt.Sprintf("percent %d must be between 1 and 100", percent), Action: "Choose 25, 50, 75, or 100."}}
-	}
-	if percent >= 100 {
-		return posAbsInt, nil
-	}
-	qty := int(math.Floor(float64(percent)/100.0*float64(posAbsInt) + 1e-9))
-	if qty < 1 {
-		return 0, []rpc.TradingBlocker{{Code: "percent_too_small", Message: fmt.Sprintf("reducing %d%% of %d %s rounds to zero units", percent, posAbsInt, unit), Action: "Choose a larger percentage, or 100% to close the position."}}
-	}
-	if qty > posAbsInt {
-		qty = posAbsInt
-	}
-	return qty, nil
-}
-
-// reduceAdaptivePriority resolves the priority a reduce asks for. Empty means
-// Normal (the reduction default); "none" asks for a plain limit; Normal,
-// Patient and Urgent are IBKR's priorities. Anything else is refused rather
-// than silently mapped to a default.
-func reduceAdaptivePriority(requested string) (string, []rpc.TradingBlocker) {
-	switch strings.ToLower(strings.TrimSpace(requested)) {
-	case "":
-		return "Normal", nil
-	case "none", "off", "plain":
-		return "", nil
-	case "normal":
-		return "Normal", nil
-	case "patient":
-		return "Patient", nil
-	case "urgent":
-		return "Urgent", nil
-	default:
-		return "", []rpc.TradingBlocker{{Code: "bad_request", Message: fmt.Sprintf("adaptive_priority %q is not Normal, Patient, Urgent or none", strings.TrimSpace(requested)), Action: "Choose Normal, Patient or Urgent, or none for a plain limit."}}
-	}
-}
-
-// reduceAdaptiveSupported reports whether the reduce order for this contract
-// can carry IBKR's Adaptive algorithm as Canary sends it: a US stock or ETF
-// limit routed SMART for the regular session, the one shape the broker layer
-// admits (pkg/ibkr validateAdaptiveOrder). An option cannot: the broker layer
-// refuses an Adaptive option order, so the reduction sends a plain limit at
-// the mid and its terms say so. Nor can a dollar line listed abroad, which the
-// order path may move off SMART once the broker has named its routes.
-func reduceAdaptiveSupported(contract rpc.ContractParams) bool {
-	switch strings.ToUpper(strings.TrimSpace(contract.SecType)) {
-	case "STK", "ETF":
-	default:
-		return false
-	}
-	if exchange := strings.ToUpper(strings.TrimSpace(contract.Exchange)); exchange != "" && exchange != "SMART" {
-		return false
-	}
-	if market, listed := marketcal.VenueMarket(contract.PrimaryExch); listed && market != marketcal.MarketUSEquity {
-		return false
-	}
-	return strings.EqualFold(strings.TrimSpace(contract.Currency), "USD")
-}
-
-// preparedReduce holds the resolved order intent and disclosure for a trim.
-type preparedReduce struct {
-	row      rpc.PositionView
-	params   rpc.OrderPreviewParams
-	secType  string
-	action   string
-	qty      int
-	hedge    bool
-	algoNote string
-	// committed is what Canary's own working orders already sell of the
-	// line, disclosed beside the size.
-	committed float64
-}
-
 // prepareReduce resolves the holding for a single-position trim and delegates to
 // prepareReduceForRow. Any returned blockers are terminal (no token minted) and
 // carry remediation. It performs no broker write — the caller routes the result
 // through previewOrder/placeOrder.
-func (s *Server) prepareReduce(ctx context.Context, p rpc.TradeProposalReduceParams) (preparedReduce, []rpc.TradingBlocker, error) {
+func (s *Server) prepareReduce(ctx context.Context, p rpc.TradeProposalReduceParams) (reduction.Prepared, []rpc.TradingBlocker, error) {
 	posResult, err := s.reducePositions(ctx)
 	if err != nil {
-		return preparedReduce{}, nil, err
+		return reduction.Prepared{}, nil, err
 	}
 	coverPos, cerr := s.positionsWithPendingSoldCalls(ctx, posResult, s.currentBrokerStateScope(), nil)
 	if cerr != nil {
-		return preparedReduce{}, []rpc.TradingBlocker{{
+		return reduction.Prepared{}, []rpc.TradingBlocker{{
 			Code:    previewUncoveredShortCode,
 			Message: "Canary cannot tell whether this reduction takes the cover from a pending short call: " + cerr.Error() + "; preview again",
 			Action:  "Refresh open orders and preview the reduction again; nothing was sent.",
@@ -234,7 +60,7 @@ func (s *Server) prepareReduce(ctx context.Context, p rpc.TradeProposalReducePar
 	}
 	row, blockers := reduceTargetRowWithCover(posResult, coverPos, p.ConID, p.Symbol)
 	if len(blockers) > 0 {
-		return preparedReduce{row: row}, blockers, nil
+		return reduction.Prepared{Row: row}, blockers, nil
 	}
 	free := row.Quantity
 	if reduceSingleEligible(row) {
@@ -247,16 +73,16 @@ func (s *Server) prepareReduce(ctx context.Context, p rpc.TradeProposalReducePar
 			free, blockers = reduceFreeQuantity(row.Quantity, committed, row.Symbol)
 		}
 		if len(blockers) > 0 {
-			return preparedReduce{row: row, hedge: isProtectiveShort(row)}, blockers, nil
+			return reduction.Prepared{Row: row, Hedge: reduction.ProtectiveShort(row)}, blockers, nil
 		}
 	}
 	prep, blockers := prepareReduceForRow(row, p, s.reduceOrderLimits(), free)
-	prep.committed = math.Abs(row.Quantity) - math.Abs(free)
+	prep.Committed = math.Abs(row.Quantity) - math.Abs(free)
 	return prep, blockers, nil
 }
 
 func reduceTargetRowWithCover(pos, coverPos *rpc.PositionsResult, conID int, symbol string) (rpc.PositionView, []rpc.TradingBlocker) {
-	row, blockers := findReducePosition(pos, conID, symbol)
+	row, blockers := reduction.Find(pos, conID, symbol)
 	if len(blockers) > 0 {
 		return rpc.PositionView{}, blockers
 	}
@@ -302,16 +128,6 @@ func (s *Server) reduceOrderLimits() *risk.ConstitutionOrderLimits {
 	return nil
 }
 
-// reduceAllowanceFor is the policy's allowance for the holding's security
-// type, or the blocker naming the key that is not written.
-func reduceAllowanceFor(limits *risk.ConstitutionOrderLimits, row rpc.PositionView) (float64, []rpc.TradingBlocker) {
-	pct, err := limits.ReduceAllowancePctFor(orderbook.WireSecType(row.SecType))
-	if err != nil {
-		return 0, []rpc.TradingBlocker{{Code: "reduce_allowance_unset", Message: err.Error(), Action: "Restart Canary so it writes the owner's allowances, then preview again; nothing was sent."}}
-	}
-	return pct, nil
-}
-
 // reducePositions is the one positions read behind a reduce preview, sweep
 // and tokened submit; tests replace it through positionsForTest.
 func (s *Server) reducePositions(ctx context.Context) (*rpc.PositionsResult, error) {
@@ -346,86 +162,29 @@ func (s *Server) reducePositions(ctx context.Context) (*rpc.PositionsResult, err
 // ...) come back with the row echoed so callers can disclose what was acted on.
 // free is the part of the line Canary's own working orders do not already
 // sell; the percentage applies to it.
-func prepareReduceForRow(row rpc.PositionView, p rpc.TradeProposalReduceParams, limits *risk.ConstitutionOrderLimits, free float64) (preparedReduce, []rpc.TradingBlocker) {
-	hedge := isProtectiveShort(row)
+func prepareReduceForRow(row rpc.PositionView, p rpc.TradeProposalReduceParams, limits *risk.ConstitutionOrderLimits, free float64) (reduction.Prepared, []rpc.TradingBlocker) {
+	hedge := reduction.ProtectiveShort(row)
 	if !reduceSingleEligible(row) {
-		return preparedReduce{row: row, hedge: hedge}, []rpc.TradingBlocker{{Code: "not_reducible", Message: fmt.Sprintf("%s %s is not eligible for a percentage reduce", row.Symbol, orderbook.WireSecType(row.SecType)), Action: "The reduce action covers stocks/ETFs, long options and a held short index hedge."}}
+		return reduction.Prepared{Row: row, Hedge: hedge}, []rpc.TradingBlocker{{Code: "not_reducible", Message: fmt.Sprintf("%s %s is not eligible for a percentage reduce", row.Symbol, orderbook.WireSecType(row.SecType)), Action: "The reduce action covers stocks/ETFs, long options and a held short index hedge."}}
 	}
 	if hedge && !p.IncludeHedges {
-		return preparedReduce{row: row, hedge: hedge}, []rpc.TradingBlocker{{Code: "hedge_excluded", Message: fmt.Sprintf("%s is a protective short (hedge) and is excluded from the reduce workflow", row.Symbol), Action: "Set include_hedges to trim this hedge deliberately."}}
+		return reduction.Prepared{Row: row, Hedge: hedge}, []rpc.TradingBlocker{{Code: "hedge_excluded", Message: fmt.Sprintf("%s is a protective short (hedge) and is excluded from the reduce workflow", row.Symbol), Action: "Set include_hedges to trim this hedge deliberately."}}
 	}
-	adaptive, blockers := reduceAdaptivePriority(p.AdaptivePriority)
+	adaptive, blockers := reduction.AdaptivePriority(p.AdaptivePriority)
 	if len(blockers) > 0 {
-		return preparedReduce{row: row, hedge: hedge}, blockers
+		return reduction.Prepared{Row: row, Hedge: hedge}, blockers
 	}
-	qty, blockers := reduceQuantityForPercent(free, p.Percent)
+	qty, blockers := reduction.QuantityForPercent(free, p.Percent)
 	if len(blockers) > 0 {
-		return preparedReduce{row: row, hedge: hedge}, blockers
+		return reduction.Prepared{Row: row, Hedge: hedge}, blockers
 	}
-	allowance, blockers := reduceAllowanceFor(limits, row)
+	allowance, blockers := reduction.AllowanceFor(limits, row)
 	if len(blockers) > 0 {
-		return preparedReduce{row: row, hedge: hedge}, blockers
+		return reduction.Prepared{Row: row, Hedge: hedge}, blockers
 	}
-	prep := buildPreparedReduce(row, qty, p.TimeoutMs, adaptive, allowance)
-	prep.hedge = hedge
+	prep := reduction.Prepare(row, qty, p.TimeoutMs, adaptive, allowance)
+	prep.Hedge = hedge
 	return prep, nil
-}
-
-// buildPreparedReduce assembles the gated order-preview params for a row whose
-// quantity has already been resolved — by reduceQuantityForPercent (single
-// position) or by the portfolio sweep's dollar-delta pro-rata allocator. It is
-// the shared tail both sizing paths converge on. adaptive is the resolved
-// priority ("" for a plain limit); it rides on the draft only where the
-// contract supports Adaptive, otherwise the terms carry reduceAdaptiveNote.
-// allowance is the policy's percent beyond the touch the limit is priced at.
-func buildPreparedReduce(row rpc.PositionView, qty int, timeoutMs int, adaptive string, allowance float64) preparedReduce {
-	secType := orderbook.WireSecType(row.SecType)
-	action := rpc.OrderActionSell
-	if row.Quantity < 0 {
-		action = rpc.OrderActionBuy
-	}
-	contract := orderbook.HeldContract(row, secType)
-	params := rpc.OrderPreviewParams{
-		Action:    action,
-		Contract:  contract,
-		Quantity:  qty,
-		OrderType: rpc.OrderTypeLMT,
-		Strategy:  rpc.OrderStrategyAllowanceLimit,
-		Allowance: &rpc.OrderAllowanceLimit{Pct: allowance},
-		TIF:       rpc.OrderTIFDay,
-		TimeoutMs: timeoutMs,
-		Source:    reduceOrderSource,
-	}
-	prep := preparedReduce{row: row, params: params, secType: secType, action: action, qty: qty}
-	switch {
-	case adaptive == "":
-	case reduceAdaptiveSupported(contract):
-		prep.params.AdaptivePriority = adaptive
-	default:
-		prep.algoNote = reduceAdaptiveNote
-	}
-	return prep
-}
-
-// preparedReduceWithQty is the portfolio sweep's entry point: qty is already
-// sized by the caller's dollar-delta pro-rata allocation, so this only
-// re-checks eligibility and a positive quantity (defense-in-depth — the
-// caller should never offer an out-of-scope row or a zero qty) and reads the
-// policy's allowance for the security type, refusing when it is not written,
-// before building the same gated order shape prepareReduceForRow produces
-// from a percent.
-func preparedReduceWithQty(row rpc.PositionView, qty int, timeoutMs int, adaptive string, limits *risk.ConstitutionOrderLimits) (preparedReduce, []rpc.TradingBlocker) {
-	if !reduceEligible(row) {
-		return preparedReduce{row: row}, []rpc.TradingBlocker{{Code: "not_reducible", Message: fmt.Sprintf("%s %s is not eligible for a portfolio trim", row.Symbol, orderbook.WireSecType(row.SecType)), Action: "The sweep covers stocks/ETFs and long options."}}
-	}
-	if qty < 1 {
-		return preparedReduce{row: row}, []rpc.TradingBlocker{{Code: "qty_zero", Message: "this holding's allocated risk share rounded to less than one unit", Action: "Nothing to trim at this percentage; choose a larger percentage."}}
-	}
-	allowance, blockers := reduceAllowanceFor(limits, row)
-	if len(blockers) > 0 {
-		return preparedReduce{row: row}, blockers
-	}
-	return buildPreparedReduce(row, qty, timeoutMs, adaptive, allowance), nil
 }
 
 // reduceClock returns the daemon clock, honoring the test override.
@@ -501,63 +260,11 @@ func reduceFreeQuantity(held float64, committed float64, symbol string) (float64
 	return free, nil
 }
 
-// reduceResultBase seeds the result with the resolved disclosure fields shared
-// by preview and submit. It derives the holding identity from the resolved row
-// so blocker-only results (hedge_excluded, percent_too_small) still disclose
-// what was being acted on.
-func reduceResultBase(prep preparedReduce, percent int, now time.Time) rpc.TradeProposalReduceResult {
-	secType := prep.secType
-	if secType == "" && prep.row.SecType != "" {
-		secType = orderbook.WireSecType(prep.row.SecType)
-	}
-	return rpc.TradeProposalReduceResult{
-		ConID:             prep.row.ConID,
-		Symbol:            strings.ToUpper(strings.TrimSpace(prep.row.Symbol)),
-		SecType:           secType,
-		Action:            prep.action,
-		Percent:           percent,
-		PositionQuantity:  prep.row.Quantity,
-		ReduceQuantity:    prep.qty,
-		CommittedQuantity: prep.committed,
-		HedgeLike:         prep.hedge,
-		AsOf:              now,
-	}
-}
-
-// reduceQuoteMid is the mid of a quote, for the review: the quote's own
-// midpoint, else the bid-ask mid.
-func reduceQuoteMid(quote rpc.OrderQuoteSnapshot) (float64, bool) {
-	if quote.Midpoint != nil && *quote.Midpoint > 0 && !math.IsInf(*quote.Midpoint, 0) {
-		return *quote.Midpoint, true
-	}
-	if quote.Bid != nil && quote.Ask != nil && *quote.Bid > 0 && *quote.Ask >= *quote.Bid {
-		return (*quote.Bid + *quote.Ask) / 2, true
-	}
-	return 0, false
-}
-
-// reducePriceBound states the worst price the signed draft trades at: its
-// limit, the allowance and the touch it was priced from, and the mid of the
-// reviewed quote. A draft without an allowance (a token from before the
-// worst-price rule) has none.
-func reducePriceBound(draft rpc.OrderDraft, reviewed rpc.OrderQuoteSnapshot) (rpc.TradeProposalReducePriceBound, bool) {
-	a := draft.Allowance
-	if a == nil || !(a.Pct >= 0) || math.IsInf(a.Pct, 0) || !positiveFinite(a.Reference) || !positiveFinite(draft.LimitPrice) {
-		return rpc.TradeProposalReducePriceBound{}, false
-	}
-	side := "bid"
-	if strings.EqualFold(draft.Action, rpc.OrderActionBuy) {
-		side = "ask"
-	}
-	mid, _ := reduceQuoteMid(reviewed)
-	return rpc.TradeProposalReducePriceBound{Side: side, Reference: a.Reference, ReferenceMid: mid, AllowancePct: a.Pct, WorstPrice: draft.LimitPrice}, true
-}
-
 // reducePriceBoundCheck holds the market to the reviewed worst price: a sale
 // is refused when the current bid is already below its limit, a purchase
 // when the ask is above it. The reviewed limit is never re-priced.
 func reducePriceBoundCheck(draft rpc.OrderDraft, reviewed, current rpc.OrderQuoteSnapshot) (rpc.TradeProposalReducePriceBound, []rpc.TradingBlocker) {
-	bound, ok := reducePriceBound(draft, reviewed)
+	bound, ok := reduction.PriceBound(draft, reviewed)
 	if !ok {
 		return bound, []rpc.TradingBlocker{{Code: "price_bound_unavailable", Message: "the reviewed terms state no worst price", Action: "Preview again; nothing was sent."}}
 	}
@@ -578,37 +285,6 @@ func reducePriceBoundCheck(draft rpc.OrderDraft, reviewed, current rpc.OrderQuot
 	return bound, nil
 }
 
-// reduceAlgoNoteFor says, for a draft without Adaptive, whether the contract
-// is the reason.
-func reduceAlgoNoteFor(draft rpc.OrderDraft) string {
-	if draft.AdaptivePriority == "" && !reduceAdaptiveSupported(draft.Contract) {
-		return reduceAdaptiveNote
-	}
-	return ""
-}
-
-// reduceTermsFor is the exact-terms block a token binds, written from the
-// signed draft and the quote it was priced from.
-func reduceTermsFor(draft rpc.OrderDraft, quote rpc.OrderQuoteSnapshot, tokenID string, expiresAt time.Time, algoNote string) *rpc.TradeProposalReduceTerms {
-	terms := &rpc.TradeProposalReduceTerms{
-		PreviewTokenID:   tokenID,
-		ExpiresAt:        expiresAt,
-		Contract:         draft.Contract,
-		Action:           draft.Action,
-		Quantity:         draft.Quantity,
-		OrderType:        draft.OrderType,
-		LimitPrice:       draft.LimitPrice,
-		TIF:              draft.TIF,
-		AdaptivePriority: draft.AdaptivePriority,
-		AlgoNote:         algoNote,
-	}
-	if draft.AdaptivePriority != "" {
-		terms.Algo = "Adaptive"
-	}
-	terms.PriceBound, _ = reducePriceBound(draft, quote)
-	return terms
-}
-
 // reduceAttachPreview fills the token, terms and sanitized preview of one
 // minted reduce preview into the result.
 func reduceAttachPreview(res *rpc.TradeProposalReduceResult, preview *rpc.OrderPreviewResult, algoNote string) {
@@ -617,7 +293,7 @@ func reduceAttachPreview(res *rpc.TradeProposalReduceResult, preview *rpc.OrderP
 	res.PreviewTokenExpiresAt = preview.PreviewTokenExpiresAt
 	res.SubmitEligible = preview.SubmitEligible
 	res.Preview = sanitizeProposalPreviewForProposal(preview, rpc.TradeProposal{})
-	res.Terms = reduceTermsFor(preview.Draft, preview.Quote, preview.PreviewTokenID, preview.PreviewTokenExpiresAt, algoNote)
+	res.Terms = reduction.TermsFor(preview.Draft, preview.Quote, preview.PreviewTokenID, preview.PreviewTokenExpiresAt, algoNote)
 }
 
 func (s *Server) tradeProposalReducePreview(ctx context.Context, p rpc.TradeProposalReduceParams) (*rpc.TradeProposalReduceResult, error) {
@@ -627,22 +303,22 @@ func (s *Server) tradeProposalReducePreview(ctx context.Context, p rpc.TradeProp
 		return nil, err
 	}
 	if len(blockers) > 0 {
-		res := reduceResultBase(prep, p.Percent, now)
+		res := reduction.ResultBase(prep, p.Percent, now)
 		res.Blockers = blockers
 		return &res, nil
 	}
-	preview, err := s.previewOrder(ctx, prep.params)
+	preview, err := s.previewOrder(ctx, prep.Params)
 	if err != nil {
-		res := reduceResultBase(prep, p.Percent, now)
+		res := reduction.ResultBase(prep, p.Percent, now)
 		res.Blockers = []rpc.TradingBlocker{{Code: "preview_failed", Message: err.Error(), Action: "Refresh positions and preview again."}}
 		return &res, nil
 	}
-	res := reduceResultBase(prep, p.Percent, now)
+	res := reduction.ResultBase(prep, p.Percent, now)
 	if blockers := reduceCloseReduceBlockers(preview); len(blockers) > 0 {
 		res.Blockers = blockers
 		return &res, nil
 	}
-	reduceAttachPreview(&res, preview, prep.algoNote)
+	reduceAttachPreview(&res, preview, prep.AlgoNote)
 	if !preview.SubmitEligible {
 		res.PreviewToken = ""
 		res.Blockers = previewNotSubmitEligibleBlockers(preview)
@@ -679,18 +355,18 @@ func (s *Server) tradeProposalReduceSubmit(ctx context.Context, p rpc.TradePropo
 		return nil, err
 	}
 	if len(blockers) > 0 {
-		res := reduceResultBase(prep, p.Percent, now)
+		res := reduction.ResultBase(prep, p.Percent, now)
 		res.Blockers = blockers
 		return &res, nil
 	}
-	preview, err := s.previewOrder(ctx, prep.params)
+	preview, err := s.previewOrder(ctx, prep.Params)
 	if err != nil {
-		res := reduceResultBase(prep, p.Percent, now)
+		res := reduction.ResultBase(prep, p.Percent, now)
 		res.Blockers = []rpc.TradingBlocker{{Code: "preview_failed", Message: err.Error(), Action: "Refresh positions and preview again."}}
 		return &res, nil
 	}
-	res := reduceResultBase(prep, p.Percent, now)
-	reduceAttachPreview(&res, preview, prep.algoNote)
+	res := reduction.ResultBase(prep, p.Percent, now)
+	reduceAttachPreview(&res, preview, prep.AlgoNote)
 	res.PreviewToken = "" // consumed below; a submit never hands the token out
 	if blockers := reduceCloseReduceBlockers(preview); len(blockers) > 0 {
 		res.Blockers = blockers
@@ -743,7 +419,7 @@ func (s *Server) reduceVerifyToken(token string) (orderPreviewTokenPayload, []rp
 		}
 		return orderPreviewTokenPayload{}, []rpc.TradingBlocker{{Code: code, Message: err.Error(), Action: "Preview the reduction again and submit the new token; nothing was sent."}}
 	}
-	if payload.Draft.Source != reduceOrderSource && payload.Draft.Source != hedgeOrderSource {
+	if payload.Draft.Source != orderbook.SourceReduction && payload.Draft.Source != hedgeOrderSource {
 		return orderPreviewTokenPayload{}, []rpc.TradingBlocker{{Code: "token_not_reduce", Message: "the preview token is not a reduce preview", Action: "Submit a token from `proposals reduce`; an order preview goes through `order place`."}}
 	}
 	return payload, nil
@@ -755,7 +431,7 @@ func (s *Server) reduceVerifyToken(token string) (orderPreviewTokenPayload, []rp
 // confirmed long is admitted). A changed
 // position refuses in plain words; the quantity is never resized.
 func reduceTokenPositionCheck(pos *rpc.PositionsResult, draft rpc.OrderDraft) (rpc.PositionView, []rpc.TradingBlocker) {
-	row, blockers := findReducePosition(pos, draft.Contract.ConID, "")
+	row, blockers := reduction.Find(pos, draft.Contract.ConID, "")
 	if len(blockers) > 0 {
 		for i := range blockers {
 			if blockers[i].Code == "position_not_found" {
@@ -903,11 +579,11 @@ func reduceApplyTokenOutcome(res *rpc.TradeProposalReduceResult, out reduceToken
 		res.PreviewTokenID = out.payload.TokenID
 		res.PreviewTokenExpiresAt = out.payload.ExpiresAt
 		res.SubmitEligible = true
-		res.Terms = reduceTermsFor(draft, out.payload.Quote, out.payload.TokenID, out.payload.ExpiresAt, reduceAlgoNoteFor(draft))
+		res.Terms = reduction.TermsFor(draft, out.payload.Quote, out.payload.TokenID, out.payload.ExpiresAt, reduction.AlgoNoteFor(draft))
 	}
 	if out.rowFound {
 		res.PositionQuantity = out.row.Quantity
-		res.HedgeLike = isProtectiveShort(out.row)
+		res.HedgeLike = reduction.ProtectiveShort(out.row)
 	}
 	if len(out.blockers) > 0 {
 		res.Blockers = out.blockers

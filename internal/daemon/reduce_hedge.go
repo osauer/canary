@@ -13,6 +13,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
+	"github.com/osauer/canary/v5/internal/daemon/reduction"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -242,7 +243,7 @@ func (s *Server) reduceHedgePlan(ctx context.Context, p rpc.TradeProposalReduceP
 	// A preview prices the leg through the one order path and hands back
 	// its signed token, as a cut's leg does; the plan's figures stay.
 	res.Legs[0] = s.reduceHedgePreviewLeg(ctx, p, leg, input, unread)
-	aggregateBasket(res, false)
+	reduction.Aggregate(res, false)
 	if len(res.Legs[0].Blockers) == 0 && n == neutral {
 		res.Message = fmt.Sprintf("sell %d %s to neutral%s", n, contract.LocalSymbol, workingNote)
 	}
@@ -405,7 +406,7 @@ func (s *Server) reduceHedgePreviewLeg(ctx context.Context, p rpc.TradeProposalR
 	leg.PreviewTokenID = preview.PreviewTokenID
 	leg.SubmitEligible = preview.SubmitEligible
 	leg.Preview = sanitizeProposalPreviewForProposal(preview, rpc.TradeProposal{})
-	leg.Terms = reduceTermsFor(preview.Draft, preview.Quote, preview.PreviewTokenID, preview.PreviewTokenExpiresAt, "")
+	leg.Terms = reduction.TermsFor(preview.Draft, preview.Quote, preview.PreviewTokenID, preview.PreviewTokenExpiresAt, "")
 	if !preview.SubmitEligible {
 		leg.Blockers = previewNotSubmitEligibleBlockers(preview)
 		return leg

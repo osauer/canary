@@ -68,6 +68,10 @@ decisioncloses -> regimecore 1
 earnings -> corestore 1
 earnings -> pkg/ibkr 1
 earnings -> stateio 1
+fillquotes -> corestore 1
+fillquotes -> orderbook 1
+fillquotes -> pkg/ibkr 1
+fillquotes -> stateio 1
 flexfetch -> stateio 1
 flexstatements -> corestore 1
 flexstatements -> flexfetch 1
@@ -88,6 +92,7 @@ gammazero -> ibkrpoll 1
 gammazero -> pkg/ibkr 1
 gammazero -> stateio 1
 holdings -> bookdelta 1
+holdings -> orderbook 1
 holdings -> pkg/ibkr 1
 ibkrpoll -> pkg/ibkr 1
 internal/breadth/spx -> corestore 1
@@ -124,6 +129,7 @@ markettape -> corestore 1
 optionchain -> gammastore 1
 optionchain -> ibkrpoll 1
 optionchain -> pkg/ibkr 1
+optionchain -> policyfiles 1
 optionchain -> quotes 1
 optionexit -> holdings 1
 optionexit -> orderbook 1
@@ -167,6 +173,11 @@ quotes -> pkg/ibkr 1
 reconcile -> pkg/ibkr 1
 reconcile -> riskcapital 1
 reconcile -> stateio 1
+reduction -> bookdelta 1
+reduction -> holdings 1
+reduction -> optionexit 1
+reduction -> orderbook 1
+reduction -> stateio 1
 regimecore -> corestore 1
 regimecore -> dailybars 1
 regimecore -> earnings 1
@@ -179,11 +190,14 @@ riskcapital -> corestore 1
 riskcapital -> pkg/ibkr 1
 riskcapital -> stateio 1
 rulefacts -> bookdelta 1
+rulefacts -> cashplan 1
+rulefacts -> orderbook 1
 ruleresult -> bookdelta 1
 ruleresult -> pkg/ibkr 1
-setupmarkouts -> corestore 1
-setupmarkouts -> orderbook 1
-setupmarkouts -> quotes 1
+setuprecord -> corestore 1
+setuprecord -> orderbook 1
+setuprecord -> pkg/ibkr 1
+setuprecord -> quotes 1
 stateio -> corestore 1
 strategymonth -> closeseries 1
 strategymonth -> mandatebook 1
@@ -198,20 +212,6 @@ cashplan 7
 leveling 6
 
 [misplaced]
-add_market.go 413
-edge_protection_context.go 171
-fill_quotes.go 697
-opportunity_engine.go 409
-portfolio_plan.go 220
-protection_coverage.go 322
-reduce.go 447
-reduce_portfolio.go 306
-reduce_scope.go 187
-regime_decisions.go 169
-regime_projection_recovery.go 303
-rulebook_regime_stage.go 208
-setup_coverage.go 293
-setup_profiles.go 231
 
 [global]
 
@@ -286,7 +286,6 @@ rulefacts/names.go 1
 [forward]
 
 [surface]
-ProjectionPosition in regimecore/projection.go 1
 PublicSourceStatusError in regimecore/sources.go 1
 Route in charthistory/reader.go 1
 StreakInfo in regimecore/streaks.go 1
@@ -295,8 +294,8 @@ SymbolStateV3 in earnings/cache.go 1
 UpgradeRequiredError in corestore/types.go 1
 
 [total]
-lines that need nothing of Server 27287
-methods of Server and functions that take it 1714
+lines that need nothing of Server 23462
+methods of Server and functions that take it 1702
 
 [lock]
 Server.mu -> gatewayAppWatch.mu 1
@@ -384,9 +383,9 @@ brokerWriteRuntime.brokerWriteMu -> queuedAuthStore.mu 1
 brokerWriteRuntime.brokerWriteMu -> quotes.ttlMap.mu 1
 brokerWriteRuntime.brokerWriteMu -> reconEvaluationRecord.mu 1
 brokerWriteRuntime.brokerWriteMu -> reconFXQuoteCache.mu 1
-brokerWriteRuntime.brokerWriteMu -> regimeDecisionJournal.mu 1
 brokerWriteRuntime.brokerWriteMu -> regimeRuntime.regimeConsumerWakeMu 1
 brokerWriteRuntime.brokerWriteMu -> regimeRuntime.regimeProjectionRepairMu 1
+brokerWriteRuntime.brokerWriteMu -> regimecore.DecisionJournal.mu 1
 brokerWriteRuntime.brokerWriteMu -> regimecore.SnapshotCache.mu 1
 brokerWriteRuntime.brokerWriteMu -> regimecore.StreakStore.mu 1
 brokerWriteRuntime.brokerWriteMu -> riskPolicyManager.mu 1
@@ -484,7 +483,6 @@ currencyLevelingRatesCache.mu -> corestore.Store.healthMu 1
 earnings.Cache.mu -> corestore.Store.healthMu 1
 earnings.Cache.mu -> corestore.Store.writeMu 1
 earnings.Cache.secondaryProbeMu -> earnings.Cache.mu 1
-edgeProtectionJournal.mu -> corestore.Store.healthMu 1
 engineRuntime.reconMu -> corestore.Store.healthMu 1
 engineRuntime.reconMu -> corestore.Store.writeMu 1
 engineRuntime.reconMu -> flexstatements.DailyCheck.mu 1
@@ -547,6 +545,7 @@ proposallog.Outcomes.mu -> corestore.Store.healthMu 1
 proposallog.Outcomes.mu -> corestore.Store.writeMu 1
 proposallog.Proposals.mu -> corestore.Store.healthMu 1
 proposallog.Proposals.mu -> corestore.Store.writeMu 1
+proposallog.ProtectionJournal.mu -> corestore.Store.healthMu 1
 protectionPolicyManager.fileMu -> corestore.Store.healthMu 1
 protectionPolicyManager.fileMu -> corestore.Store.writeMu 1
 protectionPolicyManager.fileMu -> protectionPolicyManager.mu 1
@@ -556,18 +555,18 @@ pushDeliveryProofAuthority.mu -> corestore.Store.healthMu 1
 pushDeliveryProofAuthority.mu -> corestore.Store.writeMu 1
 queuedAuthStore.mu -> corestore.Store.healthMu 1
 queuedAuthStore.mu -> corestore.Store.writeMu 1
-regimeDecisionJournal.mu -> corestore.Store.healthMu 1
-regimeDecisionJournal.mu -> corestore.Store.writeMu 1
 regimeRuntime.regimeProjectionRepairMu -> corestore.Store.healthMu 1
 regimeRuntime.regimeProjectionRepairMu -> corestore.Store.writeMu 1
 regimeRuntime.regimeProjectionRepairMu -> platformSettingsStore.mu 1
-regimeRuntime.regimeProjectionRepairMu -> regimeDecisionJournal.mu 1
 regimeRuntime.regimeProjectionRepairMu -> regimeRuntime.regimeConsumerWakeMu 1
+regimeRuntime.regimeProjectionRepairMu -> regimecore.DecisionJournal.mu 1
 regimeRuntime.regimeProjectionRepairMu -> regimecore.SnapshotCache.mu 1
 regimeRuntime.regimeProjectionRepairMu -> regimecore.StreakStore.mu 1
 regimeRuntime.regimeProjectionRepairMu -> rulesRuntime.rulesEvaluationMu 1
 regimeRuntime.regimeProjectionRepairMu -> rulesRuntime.rulesMu 1
 regimeRuntime.regimeProjectionRepairMu -> rulesRuntime.rulesRegimeStageMu 1
+regimecore.DecisionJournal.mu -> corestore.Store.healthMu 1
+regimecore.DecisionJournal.mu -> corestore.Store.writeMu 1
 regimecore.HistoryCache.mu -> corestore.Store.healthMu 1
 regimecore.HistoryCache.mu -> corestore.Store.writeMu 1
 regimecore.SeriesCache.mu -> corestore.Store.healthMu 1
@@ -588,9 +587,9 @@ riskcapital.Store.mu -> corestore.Store.writeMu 1
 rulesRuntime.rulesEvaluationMu -> regimeRuntime.regimeConsumerWakeMu 1
 rulesRuntime.rulesEvaluationMu -> rulesRuntime.rulesMu 1
 rulesRuntime.rulesEvaluationMu -> rulesRuntime.rulesRegimeStageMu 1
-setupCoverageRecorder.io -> setupCoverageRecorder.mu 1
-setupmarkouts.Store.mu -> corestore.Store.healthMu 1
-setupmarkouts.Store.mu -> corestore.Store.writeMu 1
+setuprecord.Coverage.io -> setuprecord.Coverage.mu 1
+setuprecord.Markouts.mu -> corestore.Store.healthMu 1
+setuprecord.Markouts.mu -> corestore.Store.writeMu 1
 storageRuntime.holdingLocksMu -> Server.mu 1
 storageRuntime.holdingLocksMu -> accountSnapshotAuthority.mu 1
 storageRuntime.holdingLocksMu -> bondfacts.YieldRecords.mu 1
@@ -643,7 +642,7 @@ goroutine: server.go 1 # the accept loop ends when Stop closes its listener
 goroutine: server_breadth_lane.go 1 # dials the bulk connection; shutdown must not wait for a handshake
 goroutine: server_connect.go 9 # steps of the broker connection: they end with the server context or the handshake, and a wait would hold the disconnect that ends their reads
 goroutine: server_transport.go 1 # one per client connection; a wait would let a client hold up the stop
-goroutine: setup_coverage.go 1 # one flusher at a time; closing the recorder waits for it through flushDone
+goroutine: setuprecord/coverage.go 1 # one flusher at a time; closing the recorder waits for it through flushDone
 misplaced: account_authority.go 180 # the one account read every reader shares: a single flight bound to the session and the broker scope it was asked in
 misplaced: broker_permissions.go 210 # what a preview showed of the account's trading permissions, beside the refusal and the preview that rest on it
 misplaced: cash_policy_device.go 220 # proves that the owner's pinned device signed exactly these terms; without that proof a save from Desk changes no order cap
@@ -675,6 +674,8 @@ misplaced: proposal_safety_clone.go 320 # refuses a proposal whose preview diffe
 misplaced: protective_exit.go 320 # decides whether a stop passes the order cap: it counts every order that sells the same line, and doubt counts against the stop
 misplaced: protective_oca.go 170 # decides whether a sale joins the group of Canary's own stop, shrinks the stop first or is refused, so no share is sold twice
 misplaced: protective_stop_guard.go 200 # decides which of Canary's own stops is shrunk or cancelled when the holding no longer covers it
+misplaced: reduce.go 215 # the checks a reviewed reduction passes again right before it is sent and what each refusal says; sizing and terms are in reduction
+misplaced: rulebook_regime_stage.go 215 # the stage the rules are judged under: its stored form, the outage floor and the publication that waits for a running evaluation, read as one
 misplaced: server_state.go 700 # the fields of Server in named groups; they are Server
 misplaced: server_test_seams.go 180 # the one place that holds every test hook of Server
 misplaced: stock_add.go 310 # what an add is sized on and may spend; an order, holding, margin or cash it cannot measure holds the add

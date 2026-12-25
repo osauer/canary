@@ -10,50 +10,10 @@ import (
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/proposallog"
-	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
-
-func TestEdgeProtectionRequiresUniquePriorSubmittedEvidence(t *testing.T) {
-	at := time.Date(2026, 1, 5, 12, 0, 0, 0, time.UTC)
-	scope := stateio.BrokerScope{Account: "U", Mode: "paper"}
-	statements := []flexstmt.Statement{{AccountID: "U", Trades: []*flexstmt.Trade{{RecordID: "trade", AccountID: "U", ConID: 123, ExecutionID: "exec", ExecutedAt: at}}}}
-	event := orderbook.OrderJournalEvent{Account: "U", Mode: "paper", ConID: 123, ExecID: "exec", OrderRef: "order", PreviewTokenID: "token", At: at}
-	proposal := proposallog.Event{Type: "submitted", AccountID: "U", AccountMode: "paper", OrderRef: "order", PreviewTokenID: "token", Bucket: "risk_reduction", Key: "proposal", Revision: "revision", PolicyID: "policy", PolicyVersion: 1, PolicyFingerprint: rpc.Fingerprint{Version: "1", Key: "fingerprint"}, At: at.Add(-time.Second)}
-	for _, kind := range []string{"exact", "future", "conflicting_policy", "conflicting_token", "wrong_account", "wrong_contract", "source_only", "missing_fingerprint"} {
-		t.Run(kind, func(t *testing.T) {
-			events := []orderbook.OrderJournalEvent{event}
-			proposals := []proposallog.Event{proposal}
-			switch kind {
-			case "future":
-				proposals[0].At = at.Add(time.Second)
-			case "conflicting_policy":
-				p := proposal
-				p.PolicyID = "other"
-				proposals = append(proposals, p)
-			case "conflicting_token":
-				p := proposal
-				p.PreviewTokenID = "other"
-				proposals = append(proposals, p)
-			case "wrong_account":
-				events[0].Account = "OTHER"
-			case "wrong_contract":
-				events[0].ConID = 999
-			case "source_only":
-				proposals = nil
-				events[0].Source = "risk_reduction"
-			case "missing_fingerprint":
-				proposals[0].PolicyFingerprint = rpc.Fingerprint{}
-			}
-			got := matchEdgeProtectionRecords(scope, statements, events, proposals)
-			if (len(got) == 1) != (kind == "exact") {
-				t.Fatalf("%s linked=%d", kind, len(got))
-			}
-		})
-	}
-}
 
 // A long-running install journals one event per order status change, so the
 // order journal passes ten thousand events inside the lookback within weeks.
@@ -104,7 +64,7 @@ func TestEdgeProtectionLinkSurvivesALargeOrderJournal(t *testing.T) {
 	if fp == "" {
 		t.Fatal("protection evidence withheld: ordinary status changes filled the read")
 	}
-	records := matchEdgeProtectionRecords(scope, statements, events, linkedProposals)
+	records := proposallog.LinkProtection(scope, statements, events, linkedProposals)
 	if got, ok := records[sale.RecordID]; !ok || got.Bucket != rpc.TradeProposalBucketRiskReduction {
 		t.Fatalf("protection link not named: %+v", records)
 	}

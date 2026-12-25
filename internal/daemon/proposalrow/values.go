@@ -26,7 +26,8 @@ func cloneFloat64Ptr(in *float64) *float64 {
 
 func positiveFinite(v float64) bool { return v > 0 && !math.IsNaN(v) && !math.IsInf(v, 0) }
 
-func appendTradingBlockerOnce(blockers []rpc.TradingBlocker, next rpc.TradingBlocker) []rpc.TradingBlocker {
+// AddBlocker adds a blocker unless its code stands already.
+func AddBlocker(blockers []rpc.TradingBlocker, next rpc.TradingBlocker) []rpc.TradingBlocker {
 	for _, blocker := range blockers {
 		if blocker.Code == next.Code {
 			return blockers

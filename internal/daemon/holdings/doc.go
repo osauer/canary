@@ -7,5 +7,6 @@
 // tables by asset class and GICS sector, with index funds spread over their
 // published weights. What has no rate stays unknown and is named, a stock no
 // source classifies is unclassified, and a total that lacks a row is never
-// served as the whole.
+// served as the whole. Protection adds, line by line, how much of the held
+// stock a working stop would sell.
 package holdings

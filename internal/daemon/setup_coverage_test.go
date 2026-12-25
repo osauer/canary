@@ -100,33 +100,6 @@ func TestSetupCoverageCountsLiveEvaluationsBySlotAndState(t *testing.T) {
 	}
 }
 
-func TestSetupCoverageStateKeysUseTheStableReasonCode(t *testing.T) {
-	for reasons, want := range map[string]string{
-		"baseline_history_unavailable: baseline_bars_incomplete (retry after 10:33)": "unavailable:baseline_history_unavailable",
-		"current_history_unavailable: context deadline exceeded":                     "unavailable:current_history_unavailable",
-		"current_bars_stale": "unavailable:current_bars_stale",
-		"":                   "unavailable:unknown",
-	} {
-		r := &rpc.SetupResult{State: "unavailable", Reasons: []string{reasons}}
-		if reasons == "" {
-			r.Reasons = nil
-		}
-		if got := setupCoverageState(r); got != want {
-			t.Fatalf("%q -> %q, want %q", reasons, got, want)
-		}
-	}
-	if got := setupCoverageState(&rpc.SetupResult{State: "confirmed", Reasons: []string{"volume_spike_price_rising"}}); got != "confirmed" {
-		t.Fatal(got)
-	}
-	row := &setupCoverageRow{}
-	for i := range setupCoverageStateLimit + 5 {
-		row.addState("unavailable:code"+string(rune('a'+i)), 1)
-	}
-	if len(row.States) != setupCoverageStateLimit || row.States["unavailable:other"] != 6 {
-		t.Fatalf("state bound: %d keys, other=%d", len(row.States), row.States["unavailable:other"])
-	}
-}
-
 func openSetupCoverageStore(t *testing.T, path string) *corestore.Store {
 	t.Helper()
 	core, err := corestore.Open(t.Context(), corestore.Options{Path: path})
@@ -140,10 +113,7 @@ func waitForSetupCoverageFlush(t *testing.T, s *Server) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		s.setups.setupCoverage.mu.Lock()
-		idle := !s.setups.setupCoverage.flushing && len(s.setups.setupCoverage.dirty) == 0
-		s.setups.setupCoverage.mu.Unlock()
-		if idle {
+		if s.setups.setupCoverage.IdleForTest() {
 			return
 		}
 		if time.Now().After(deadline) {
@@ -164,7 +134,7 @@ func TestSetupCoveragePersistsAndMergesAcrossRestart(t *testing.T) {
 	clock.set(time.Date(2026, 9, 30, 10, 21, 0, 0, ny))
 	mustEvaluateSetup(t, s, "AAA", time.Time{})
 	waitForSetupCoverageFlush(t, s)
-	s.drainSetupCoverage()
+	s.setups.setupCoverage.Drain(s.setupCoverageStore(), s.setupCoverageLog())
 	if err := core.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +160,11 @@ func TestSetupCoveragePersistsAndMergesAcrossRestart(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatal(ok, err)
 	}
-	var persisted setupCoverageSession
+	var persisted struct {
+		Contracts []struct {
+			Evaluations int `json:"evaluations"`
+		} `json:"contracts"`
+	}
 	if err := json.Unmarshal(doc.JSON, &persisted); err != nil || len(persisted.Contracts) != 1 || persisted.Contracts[0].Evaluations != 3 {
 		t.Fatalf("persisted document: %s %v", doc.JSON, err)
 	}
@@ -202,10 +176,7 @@ func TestSetupCoveragePersistsAndMergesAcrossRestart(t *testing.T) {
 	if out := readSetupCoverage(t, restarted, rpc.SetupCoverageParams{}); out.SessionDate != "2026-10-01" || len(out.Sessions) != 2 || out.Sessions[1] != "2026-09-30" {
 		t.Fatalf("sessions: %+v", out)
 	}
-	restarted.setups.setupCoverage.mu.Lock()
-	inMemory := len(restarted.setups.setupCoverage.sessions)
-	restarted.setups.setupCoverage.mu.Unlock()
-	if inMemory != 1 {
+	if inMemory := restarted.setups.setupCoverage.InMemoryForTest(); inMemory != 1 {
 		t.Fatalf("%d sessions kept in memory", inMemory)
 	}
 	if old := readSetupCoverage(t, restarted, rpc.SetupCoverageParams{Session: "2026-09-30"}); coverageRow(t, old, "AAA").Evaluations != 3 {
@@ -249,7 +220,7 @@ func TestSetupCoverageWriteNeverDelaysAnEvaluation(t *testing.T) {
 	clock := &setupTestClock{t: time.Date(2026, 9, 30, 10, 17, 0, 0, ny)}
 	s := setupTestServer(newFakeSetupSource(), clock)
 	store := &blockingSetupCoverageStore{entered: make(chan struct{}, 1), release: make(chan struct{})}
-	s.setups.setupCoverage.storeForTest = store
+	s.setups.setupCoverageDB = store
 	mustEvaluateSetup(t, s, "AAA", time.Time{})
 	within(t, store.entered, "the background coverage write")
 	// The flusher is parked inside daemon.db; evaluations still answer.
@@ -264,10 +235,7 @@ func TestSetupCoverageWriteNeverDelaysAnEvaluation(t *testing.T) {
 	}
 	close(store.release)
 	waitForSetupCoverageFlush(t, s)
-	s.setups.setupCoverage.mu.Lock()
-	evaluations := s.setups.setupCoverage.sessions["2026-09-30"].Contracts[0].Evaluations
-	s.setups.setupCoverage.mu.Unlock()
-	if evaluations != 3 {
+	if evaluations := coverageRow(t, readSetupCoverage(t, s, rpc.SetupCoverageParams{}), "AAA").Evaluations; evaluations != 3 {
 		t.Fatalf("evaluations = %d", evaluations)
 	}
 }

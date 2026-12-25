@@ -244,7 +244,7 @@ func TestCoreRowServesBuysBlockedBesideReductionsAndWorkingOrders(t *testing.T) 
 	}
 	preview := func(edit func(*rpc.OrderPreviewResult)) *rpc.OrderPreviewResult {
 		p := &rpc.OrderPreviewResult{Draft: rpc.OrderDraft{Action: rpc.OrderActionBuy, Quantity: row.Quantity, OrderType: rpc.OrderTypeLMT, TIF: rpc.OrderTIFDay, LimitPrice: row.Core.DecisionClose * 1.01,
-			TriggerMethod: rpc.OrderTriggerMethodDefault, Source: proposalOrderSource, Contract: row.Contract}, Position: rpc.OrderPositionImpact{Before: 0, After: float64(row.Quantity), Effect: rpc.OrderPositionEffectOpen}}
+			TriggerMethod: rpc.OrderTriggerMethodDefault, Source: orderbook.SourceProposals, Contract: row.Contract}, Position: rpc.OrderPositionImpact{Before: 0, After: float64(row.Quantity), Effect: rpc.OrderPositionEffectOpen}}
 		edit(p)
 		return p
 	}

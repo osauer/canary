@@ -258,7 +258,7 @@ func TestRegimeProjectionReceiptIdentityAndGapRejection(t *testing.T) {
 				receiptPublication := publication
 				receiptPublication.Revision = test.receiptRevision
 				receiptPublication.PublishedAt = publication.PublishedAt.Add(-time.Duration(publication.Revision-test.receiptRevision) * time.Second)
-				projectionRecoverySeedExactProjections(t, server, snapshot, receiptPublication, regimeDecisionEventRecorded)
+				projectionRecoverySeedExactProjections(t, server, snapshot, receiptPublication, regimecore.DecisionEventRecorded)
 				if test.mutateReceipt != nil {
 					receiptPublication = test.mutateReceipt(receiptPublication)
 				}
@@ -277,7 +277,7 @@ func TestRegimeProjectionReceiptIdentityAndGapRejection(t *testing.T) {
 			if err != nil {
 				t.Fatalf("reconcile projections: %v", err)
 			}
-			receipt, ok, err := server.loadRegimeProjectionReceipt(t.Context())
+			receipt, ok, err := regimecore.LoadProjectionReceipt(t.Context(), store)
 			if err != nil || !ok {
 				t.Fatalf("load reconciled receipt: ok=%v err=%v", ok, err)
 			}
@@ -318,7 +318,7 @@ func TestRegimeStreakProjectionSurvivesNotDueFreezeAcrossRestart(t *testing.T) {
 	regimecore.AnnotateMetadata(snapshot, regimecore.ApplyStreaks(snapshot, evaluated))
 	snapshot.Fingerprint = rpc.BuildRegimeFingerprint(snapshot)
 	publication := regimecore.SnapshotPublication{Revision: 2, PublishedAt: asOf.UTC(), Fingerprint: snapshot.Fingerprint}
-	plan := regimeProjectionPlan{publication: publication, previous: &previous}
+	plan := regimecore.StreakProjectionPlan{Publication: publication, Previous: &previous}
 
 	if class := snapshot.VIXTermStructure.Freshness; class == nil || class.Class != rpc.RegimeFreshnessNotDue {
 		t.Fatalf("vix_term freshness=%+v, want not_due", class)
@@ -326,7 +326,7 @@ func TestRegimeStreakProjectionSurvivesNotDueFreezeAcrossRestart(t *testing.T) {
 	if snapshot.VIXTermStructure.Streak == nil {
 		t.Fatal("vix_term served no streak; the frozen row cannot be reconciled")
 	}
-	if err := streaks.CommitRegimeEvaluation(t.Context(), evaluated, plan.streakPlan()); err != nil {
+	if err := streaks.CommitRegimeEvaluation(t.Context(), evaluated, plan); err != nil {
 		t.Fatalf("commit regime evaluation: %v", err)
 	}
 
@@ -334,7 +334,7 @@ func TestRegimeStreakProjectionSurvivesNotDueFreezeAcrossRestart(t *testing.T) {
 	if err := restarted.UseCoreStore(store); err != nil {
 		t.Fatal(err)
 	}
-	if err := restarted.ReconcileRegimeProjection(t.Context(), snapshot, plan.streakPlan()); err != nil {
+	if err := restarted.ReconcileRegimeProjection(t.Context(), snapshot, plan); err != nil {
 		t.Fatalf("startup reconcile after a not_due freeze: %v", err)
 	}
 	got, _ := restarted.EntryForTest(regimecore.StreakKeyVIXTerm)
@@ -354,7 +354,7 @@ func TestRegimeStreakProjectionSurvivesNotDueFreezeAcrossRestart(t *testing.T) {
 		map[string]regimecore.StreakEntry{regimecore.StreakKeyVIXTerm: prior})
 	// A fresh row never keeps the frozen value: start replaces a stored
 	// value it measures differently and leaves the rest of the streak alone.
-	if err := stale.ReconcileRegimeProjection(t.Context(), fresh, (regimeProjectionPlan{publication: freshPublication}).streakPlan()); err != nil {
+	if err := stale.ReconcileRegimeProjection(t.Context(), fresh, regimecore.StreakProjectionPlan{Publication: freshPublication}); err != nil {
 		t.Fatalf("fresh row with a stale stored value: %v", err)
 	}
 	replaced, _ := stale.EntryForTest(regimecore.StreakKeyVIXTerm)
@@ -417,14 +417,8 @@ func projectionRecoverySeedExactProjections(t *testing.T, server *Server, snapsh
 	server.regime.streaks = streaks
 
 	projectionRecoverySeedRuleProjection(t, server.coreStore, snapshot, publication)
-	server.regime.regimeDecisions = &regimeDecisionJournal{core: server.coreStore}
-	if decisionEvent == regimeDecisionEventRecorded {
-		if err := server.regime.regimeDecisions.appendPublicationContext(t.Context(), snapshot, publication); err != nil {
-			t.Fatalf("seed exact decision event: %v", err)
-		}
-	}
-	if err := server.persistRegimeDecisionProjectionState(t.Context(), corestore.StateDocument{}, false, publication, decisionEvent); err != nil {
-		t.Fatalf("seed exact decision projection marker: %v", err)
+	if err := regimecore.SeedDecisionForTest(t.Context(), server.coreStore, snapshot, publication, decisionEvent); err != nil {
+		t.Fatalf("seed exact decision projection: %v", err)
 	}
 }
 

@@ -60,7 +60,7 @@ func TestHedgeClosePreAuthorisedSubmitsAfterTheVeto(t *testing.T) {
 		t.Fatalf("record after submission = %+v", rec)
 	}
 	for _, ev := range journalEventsForToken(t, rig.server, rec.PreviewTokenID) {
-		if ev.Type == orderbook.OrderJournalEventSendAttempted && (ev.Origin != rpc.OrderOriginDaemonPreAuthorised || ev.Source != proposalOrderSource) {
+		if ev.Type == orderbook.OrderJournalEventSendAttempted && (ev.Origin != rpc.OrderOriginDaemonPreAuthorised || ev.Source != orderbook.SourceProposals) {
 			t.Fatalf("journaled attempt origin %q source %q", ev.Origin, ev.Source)
 		}
 	}

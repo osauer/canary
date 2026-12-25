@@ -9,6 +9,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/optionchain"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
 	ibkr "github.com/osauer/canary/v5/pkg/ibkr"
@@ -27,18 +28,18 @@ func (s *Server) handleAddCallPlan(ctx context.Context, req *rpc.Request) (*rpc.
 	side := s.addSide(c.Right)
 	windows, hoursOK := s.addCallHours(ctx, c)
 	if !addCallSessionLive(windows, hoursOK, s.orderNow()) {
-		return nil, errBadRequest("Options session must be open to plan a " + side.noun())
+		return nil, errBadRequest("Options session must be open to plan a " + side.Word())
 	}
 	// A put is sized within the shares it may still protect, so the plan
 	// never offers more than the protective put gate accepts.
 	optionCap, room := s.addOptionCap(), -1
 	var index *rpc.AddIndexProtection
-	if side.right == "P" && s.rulebookPolicy().IsHedgeSymbol(c.Symbol) {
+	if side.Right == "P" && s.rulebookPolicy().IsHedgeSymbol(c.Symbol) {
 		// An index put protects the whole long book (add_index_put.go).
 		if room, index, err = s.addIndexPutRoom(ctx, c, optionCap); err != nil {
 			return nil, err
 		}
-	} else if side.right == "P" {
+	} else if side.Right == "P" {
 		cover := s.readAddPutCover(ctx, c)
 		if cover == nil {
 			return nil, errBadRequest("The held shares and working orders cannot be read to size a protective put")
@@ -56,7 +57,7 @@ func (s *Server) handleAddCallPlan(ctx context.Context, req *rpc.Request) (*rpc.
 	// A preview can straddle the close. A completed plan must still belong
 	// to the open options session; broker data_type alone is not authority.
 	if !addCallSessionLive(windows, hoursOK, s.orderNow()) {
-		return nil, errBadRequest("Options session must be open to plan a " + side.noun())
+		return nil, errBadRequest("Options session must be open to plan a " + side.Word())
 	}
 	return plan, nil
 }
@@ -80,7 +81,7 @@ func (s *Server) addCallHours(ctx context.Context, call rpc.ContractParams) ([]i
 }
 
 func addCallSessionLive(windows []ibkr.TradingWindow, hoursOK bool, now time.Time) bool {
-	return addClassOptionsCalendar(addOptionsCalendar(now), windows, hoursOK, now).mode == "live"
+	return optionchain.ClassSessionAt(optionchain.SessionAt(now), windows, hoursOK, now).Mode == "live"
 }
 
 // addOptionCap is the option contracts one order may carry under the order

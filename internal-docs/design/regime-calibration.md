@@ -218,10 +218,10 @@ is the evidence a threshold set needs before it can leave
 
 - `daemon.db` holds one append-only typed event per regime snapshot whose
   semantic fingerprint changed, plus an hourly heartbeat
-  (`internal/daemon/regime_decisions.go`). Events are never read back as
+  (`internal/daemon/regimecore/decision_journal.go`). Events are never read back as
   current decision authority. There is no file journal, rotation or second
   store.
-- The payload version is `regimeDecisionLineVersion`. Each event carries
+- The payload version is `decisionLineVersion`. Each event carries
   `currency_policy`, and each row its `thresholds_label`. So the corpus can
   be split by the policy and thresholds a decision ran under. Never pool
   days across either.

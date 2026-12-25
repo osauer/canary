@@ -8,6 +8,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/closeseries"
 	"github.com/osauer/canary/v5/internal/daemon/mandatebook"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -65,7 +66,7 @@ func TestIndexHedgeSaleIsAReductionOnlyTowardNeutral(t *testing.T) {
 	s := &Server{}
 	keepMandateEvaluationAt(t, s, book, 0.5)
 	buy := hedgeSale(2)
-	buy.Action, buy.Source = rpc.OrderActionBuy, reduceOrderSource
+	buy.Action, buy.Source = rpc.OrderActionBuy, orderbook.SourceReduction
 	if s.riskAddingOrder(buy, rpc.OrderPositionImpact{Before: -2, After: 0, Effect: rpc.OrderPositionEffectClose}) {
 		t.Error("buying back the hedge read as risk-adding")
 	}

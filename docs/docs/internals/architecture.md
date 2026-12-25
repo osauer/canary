@@ -89,40 +89,42 @@ say what belongs in a part and what stays in the daemon itself.
 | `decisioncloses` | The daily closes past decisions are judged on: which are due, read and kept. |
 | `earnings` | Earnings dates, and the evidence for them. |
 | `edgeview` | An Edge analysis as the reply a reader gets. |
+| `fillquotes` | What the market showed at each fill: the retained quotes, what the spread cost and how far back the executions are known. |
 | `flexfetch` | One request at a time to IBKR's Flex Web Service, and why one failed. |
 | `flexstatements` | The broker's Flex statements: when the day's report is due, whether the query gives what Canary needs, the files and the store's view of them. |
 | `fxcontrib` | The year's currency contribution and the backfill of the daily statements it lacks. |
 | `fxrates` | Where a currency's rate comes from: the broker's ledger, the pair's quote where the ledger lacks one, and the last rate that was good. |
 | `gammastore` | Zero-gamma storage and settlement arithmetic. |
 | `gammazero` | The zero-gamma compute, its schedule and its served results. |
-| `holdings` | Held positions in base currency: the rows and their totals by underlying, asset class and sector. |
+| `holdings` | Held positions in base currency: the rows, their totals by underlying, asset class and sector, and how much of each stock a working stop protects. |
 | `ibkrpoll` | Budgeted reads of the connector's market data, and what the gateway's refusals and data-farm notices mean. |
 | `lendingmarket` | One stock's row of market context for the lending screens, and the exact contract it is about. |
 | `leveling` | The repayment plan for a borrowed currency: which currencies pay, how much each converts and what that saves. |
-| `mandatebook` | How much the held book may lose: the book as the mandate measures it. |
+| `mandatebook` | How much the held book may lose: the book as the mandate measures it, now and with planned trades. |
 | `mandatecut` | How much to sell when the book may lose too much. |
 | `marketevents` | Borrow availability and fees, the threshold list and trading halts. |
 | `marketlines` | The broker's market-data lines, one per instrument however many read it: their ticks, their release and their end with the session. |
 | `marketread` | The US session so far: what one look at the market says of the index, its volume, VIX, the leaders and the held names, and the tags it draws. |
 | `markettape` | The daily market tape: one row per completed US session, its measures, their reading and the archive. |
-| `optionchain` | The live option chain a person looks at: the expiries with their volatility, or one expiry's strikes and legs, read under one ceiling of lines. |
-| `optionexit` | What a held option is for and when it should be sold: which legs belong together, what each protects, and the exit a leg or a combination needs. |
+| `optionchain` | The live option chain a person looks at: the expiries with their volatility, or one expiry's strikes and legs, read under one ceiling of lines, and the contract that fits an add's horizon. |
+| `optionexit` | What a held option is for and when it should be sold: which legs belong together, what each protects, and the exit a leg or a combination needs, by sale or by exercise. |
 | `orderbook` | The record of orders: the journal of what was ordered and the fold that says what became of it. |
 | `orderprice` | What price an order may carry: the grid the venue accepts, and for a trailing stop how far it trails, where it rests and what is then at risk. |
 | `policyedit` | What a change from Desk to the policy files means: the settings in scope, what a draft loosens, the terms the owner signs and the lines the files would hold. |
 | `policyfiles` | The policy files: types, parsing, templates, migration, the status they are served with, the effective view and the plausibility check. |
 | `premiumbudget` | What the held options cost against the premium budget, and what to sell when it is exceeded. |
-| `proposallog` | What Canary proposed and what became of it: the current proposals and opportunities, the events on each and the marks an outcome is measured by. |
+| `proposallog` | What Canary proposed and what became of it: the current proposals and opportunities, the events on each, the marks an outcome is measured by and the trades they led to. |
 | `proposalrow` | What a proposal row is: how it is made from a held row, its identity, what blocks it and which of several rows for one contract stands. |
 | `quotes` | What a contract trades at, how far to trust it, and the broker's answers kept while they stay usable. |
 | `reconcile` | The comparison of the statements with the declared ledger and the runtime book. |
-| `regimecore` | The market regime: its rows as the broker and the public sources give them, their scoring and the caches behind both. |
+| `reduction` | What the owner's reduction of held positions sells: which lines it may touch, how much of each and the terms that are reviewed. |
+| `regimecore` | The market regime: its rows as the broker and the public sources give them, their scoring, the caches behind both and what each published snapshot leaves in the store. |
 | `regimequality` | What is stale or missing in a regime reading, in the words status uses. |
 | `riskcapital` | Capital facts, the drawdown latch and the counts the governance reminders rest on. |
 | `rulefacts` | The held book and the account as the trading rulebook measures them. |
 | `ruleresult` | What an evaluated rulebook says of an order draft and of one symbol. |
 | `settingsdoc` | The settings document: the preferences the owner changes while the daemon runs, each stored version of them, and what a patch may say. |
-| `setupmarkouts` | Entry markouts: when the targets of a fill fall, what a quote must show to resolve one, and their schedule. |
+| `setuprecord` | What the setup evaluations leave behind: the session bars they read, how much of each session they covered, and the markouts of the fills that followed. |
 | `shortinterest` | FINRA's short-interest publication. |
 | `stateio` | Shared persistence and scope helpers. |
 | `strategymonth` | One register strategy's month: its line, its decision day and window, and whether a row stands. |

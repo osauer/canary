@@ -27,10 +27,6 @@ import (
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
-const (
-	proposalOrderSource = "trade_proposals"
-)
-
 type proposalEngine struct {
 	optionExitSource       optionExitEvidenceSource // in-process synthetic evidence seam
 	lastOptionExitEvidence optionexit.Evidence
@@ -723,7 +719,7 @@ func (e *proposalEngine) refreshFor(ctx context.Context, show bool, preparing st
 	}
 	snap.Counts.OptionHedges = len(hedges)
 	if planningPolicy != "" && planningPolicy == e.server.portfolioPlanningPolicyFingerprint(e.clock()) {
-		snap.PlanningEvidence = portfolioPlanBookFingerprint(acct, pos)
+		snap.PlanningEvidence = proposallog.PlanBookFingerprint(acct, pos)
 		snap.PlanningAuthority = pos.Authority
 		snap.PlanningPolicyFingerprint = planningPolicy
 	}

@@ -24,6 +24,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/gammastore"
 	"github.com/osauer/canary/v5/internal/daemon/gammazero"
+	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/reconcile"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -304,7 +305,7 @@ func TestProtectionPersistenceUncertaintyIsPartialAndCannotClear(t *testing.T) {
 		AsOf: base, Status: "ok", Counts: rpc.ProtectionCoverageCounts{Covered: 1},
 		ByUnderlying: []rpc.ProtectionCoverageRow{{Underlying: "AAA", State: rpc.ProtectionCoverageStateCovered}},
 	}
-	markProtectionSummaryPersistenceUncertain(&summary)
+	holdings.MarkJournalIncomplete(&summary)
 	batch := alertshadow.MapProtection(alertshadow.ProtectionInput{
 		AsOf: base, EvidenceAsOf: base, OrderSnapshotAsOf: base, OrderSnapshotComplete: true,
 		OrderUniverse: alertshadow.ProtectionOrderUniverseJournaledAPI, Status: alertshadow.OrderIntegrityHealthCurrent,

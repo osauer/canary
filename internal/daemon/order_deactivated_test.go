@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -32,7 +33,7 @@ func TestDeactivatedOrdersStayVisibleWithoutProtectionOrWriteEligibility(t *test
 		if !v.Open || v.LifecycleStatus != rpc.OrderLifecycleDeactivated || v.ModifyEligible || v.CancelEligible {
 			t.Fatalf("unsafe deactivated projection: %+v", v)
 		}
-		if protectionCoverageOrderCounts(v, rpc.PositionView{Quantity: 10}) {
+		if holdings.StopCounts(v, rpc.PositionView{Quantity: 10}) {
 			t.Fatal("paused stop counted as protection")
 		}
 	}
@@ -47,7 +48,7 @@ func TestDeactivatedOrdersStayVisibleWithoutProtectionOrWriteEligibility(t *test
 	assertPaused()
 	stale := everyReadOf(t, events)[0]
 	stale.LifecycleStatus = rpc.OrderLifecycleSubmitted
-	if protectionCoverageOrderCounts(stale, rpc.PositionView{Quantity: 10}) {
+	if holdings.StopCounts(stale, rpc.PositionView{Quantity: 10}) {
 		t.Fatal("explicit deactivation lost to an older working status")
 	}
 	projected := orderbook.ViewWithBrokerOrder(stale, ibkrlib.OrderLifecycleEvent{Deactivated: new(true)}, now)

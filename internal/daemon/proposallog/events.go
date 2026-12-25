@@ -72,7 +72,7 @@ func operationalOpportunityEvent(eventType string) bool {
 	return eventType == "ignored" || eventType == "submitted"
 }
 
-func EventValid(ev Event) bool {
+func eventValid(ev Event) bool {
 	if ev.Version != eventVersion || ev.At.IsZero() || strings.TrimSpace(ev.Type) == "" {
 		return false
 	}

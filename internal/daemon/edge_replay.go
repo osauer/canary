@@ -12,6 +12,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/chainrec"
 	"github.com/osauer/canary/v5/internal/daemon/charthistory"
+	"github.com/osauer/canary/v5/internal/daemon/fillquotes"
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
@@ -275,8 +276,8 @@ func (s *Server) replayHalfSpread() (*float64, int, string) {
 		return nil, 0, none
 	}
 	var pcts []float64
-	for _, record := range s.accounts.fillQuotes.list(status.Account, status.Mode) {
-		fill := costFillFromRecord(record)
+	for _, record := range s.accounts.fillQuotes.List(status.Account, status.Mode) {
+		fill := fillquotes.CostOf(record)
 		if fill.SecType != "OPT" || fill.Status != rpc.CostFillMeasured || fill.HalfSpread == nil || fill.Price <= 0 || fill.Quantity <= 0 || fill.Multiplier <= 0 {
 			continue
 		}
