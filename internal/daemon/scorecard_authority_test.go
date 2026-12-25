@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/edgebars"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -241,22 +242,25 @@ func TestScorecardFailedSeriesIsRetriedAtItsRetryTimeNotTomorrow(t *testing.T) {
 // session stamp alone; a gateway that is away ends the pass with no mark
 // against any name. The result lists every failure with its retry time.
 func TestScorecardFetchPassKeepsBarsOnFailureAndStopsWhenTheGatewayIsAway(t *testing.T) {
-	store, err := corestore.Open(t.Context(), corestore.Options{Path: filepath.Join(privateTestDir(t), "daemon.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
 	now := time.Date(2026, 10, 18, 1, 24, 0, 0, time.UTC)
 	yesterday := now.AddDate(0, 0, -1)
-	srv := &Server{coreStore: store}
-	srv.testSeams.edgeFetchMarketBarsFn = func(context.Context, string, int) ([]ibkrlib.HistoricalBar, error) {
-		return nil, errors.New("historical data timeout for SPY after 45s")
-	}
-	srv.testSeams.edgeFetchBarsFn = func(_ context.Context, contract ibkrlib.Contract, _ int) ([]ibkrlib.HistoricalBar, error) {
-		if contract.ConID == 1 {
-			return []ibkrlib.HistoricalBar{{Date: "2026-10-16", Close: 101}, {Date: "2026-10-17", Close: 102}}, nil
-		}
-		return nil, fmt.Errorf("gateway unavailable: %w", ibkrlib.ErrIBKRUnavailable)
+	day := func(d int) time.Time { return time.Date(2026, 10, d, 0, 0, 0, 0, time.UTC) }
+	var stored []byte
+	reads := scorecardBarReads{
+		Symbol: func(context.Context, string, int) ([]edgecore.DailyBar, error) {
+			return nil, errors.New("historical data timeout for SPY after 45s")
+		},
+		Contract: func(_ context.Context, contract edgebars.Contract, _ int) ([]edgecore.DailyBar, error) {
+			if contract.ConID == 1 {
+				return []edgecore.DailyBar{{ConID: 1, Day: day(16), Close: 101}, {ConID: 1, Day: day(17), Close: 102}}, nil
+			}
+			return nil, fmt.Errorf("gateway unavailable: %w", ibkrlib.ErrIBKRUnavailable)
+		},
+		Save: func(_ context.Context, cache scorecardBarCache) (err error) {
+			stored, err = cache.encode()
+			return err
+		},
+		Warnf: t.Logf,
 	}
 	kept := []edgecore.DailyBar{{Day: yesterday.AddDate(0, 0, -1), Close: 500}, {Day: yesterday, Close: 501}}
 	cache := scorecardBarCache{Version: scorecardBarsVersion, ScopeFingerprint: "scope_test", Names: map[string]scorecardBarSeries{}, Market: scorecardBarSeries{Symbol: "SPY", Currency: "USD", FetchedAt: yesterday, Lookback: 400, Bars: kept}}
@@ -266,7 +270,7 @@ func TestScorecardFetchPassKeepsBarsOnFailureAndStopsWhenTheGatewayIsAway(t *tes
 		{conid: 2, symbol: "SYNB", currency: "USD", lookback: 400},
 		{conid: 3, symbol: "SYNC", currency: "USD", lookback: 400},
 	}
-	pending, err := srv.fetchScorecardNeeds(t.Context(), &cache, needs, now)
+	pending, err := fetchScorecardNeeds(t.Context(), &cache, needs, now, reads)
 	if err != nil || pending != 2 {
 		t.Fatalf("pending = %d, %v; want 2 (the pass ends when the gateway is away)", pending, err)
 	}
@@ -281,7 +285,7 @@ func TestScorecardFetchPassKeepsBarsOnFailureAndStopsWhenTheGatewayIsAway(t *tes
 	if _, ok := cache.Names["2"]; ok {
 		t.Fatal("a name the gateway could not serve was marked")
 	}
-	reloaded, err := srv.loadScorecardBarCache(t.Context())
+	reloaded, err := decodeScorecardBarCache(stored)
 	if err != nil || len(reloaded.Market.Bars) != 2 || reloaded.Market.Failure != market.Failure || len(reloaded.Names) != 1 {
 		t.Fatalf("saved cache = %+v, %v", reloaded, err)
 	}
@@ -294,14 +298,14 @@ func TestScorecardFetchPassKeepsBarsOnFailureAndStopsWhenTheGatewayIsAway(t *tes
 	}
 	// A second failure doubles the wait and keeps the bars; a success
 	// clears the failure and stamps the session.
-	again, err := srv.fetchScorecardSeries(t.Context(), cache.Market, needs[0], now.Add(2*time.Hour))
+	again, err := fetchScorecardSeries(t.Context(), cache.Market, needs[0], now.Add(2*time.Hour), reads)
 	if err == nil || len(again.Bars) != 2 || again.Failures != 2 || !again.RetryAt.Equal(now.Add(6*time.Hour)) {
 		t.Fatalf("second failure = %+v, %v", again, err)
 	}
-	srv.testSeams.edgeFetchMarketBarsFn = func(context.Context, string, int) ([]ibkrlib.HistoricalBar, error) {
-		return []ibkrlib.HistoricalBar{{Date: "2026-10-17", Close: 503}}, nil
+	reads.Symbol = func(context.Context, string, int) ([]edgecore.DailyBar, error) {
+		return []edgecore.DailyBar{{Day: day(17), Close: 503}}, nil
 	}
-	fixed, err := srv.fetchScorecardSeries(t.Context(), again, needs[0], now.Add(6*time.Hour))
+	fixed, err := fetchScorecardSeries(t.Context(), again, needs[0], now.Add(6*time.Hour), reads)
 	if err != nil || len(fixed.Bars) != 1 || fixed.Failure != "" || fixed.Failures != 0 || !fixed.RetryAt.IsZero() || !fixed.FetchedAt.Equal(now.Add(6*time.Hour)) {
 		t.Fatalf("recovered series = %+v, %v", fixed, err)
 	}

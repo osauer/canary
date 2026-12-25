@@ -211,10 +211,11 @@ func (s *Server) rebuildScorecard(ctx context.Context) error {
 		return err
 	}
 	if cache.ScopeFingerprint != scopeFingerprint {
-		cache = scorecardBarCache{Version: scorecardBarsVersion, ScopeFingerprint: scopeFingerprint, Names: map[string]scorecardBarSeries{}}
+		cache = newScorecardBarCache()
+		cache.ScopeFingerprint = scopeFingerprint
 	}
 	sectorFunds, sectorNames := scorecardSectorMap(ledger, nil)
-	pending, err := s.fetchScorecardNeeds(ctx, &cache, scorecardHistoryNeeds(ledger, sectorFunds, cache, now), now)
+	pending, err := cache.fill(ctx, ledger, sectorFunds, now, scorecardBarReads{Contract: s.fetchEdgeBars, Symbol: s.fetchEdgeMarketBars, Save: s.saveScorecardBarCache, Warnf: s.warnf})
 	if err != nil {
 		return err
 	}
@@ -368,7 +369,11 @@ func scorecardSeriesStale(series scorecardBarSeries, earliest, latest, now time.
 	}
 	last := series.Bars[len(series.Bars)-1].Day
 	maturity := latest.AddDate(0, 0, scorecardMaturityCalendarDays)
-	return last.Before(maturity) && series.FetchedAt.Before(minTime(maturity, now).Add(-18*time.Hour))
+	settled := now
+	if maturity.Before(now) {
+		settled = maturity
+	}
+	return last.Before(maturity) && series.FetchedAt.Before(settled.Add(-18*time.Hour))
 }
 
 func scorecardLookback(earliest, now time.Time) int {
@@ -376,12 +381,28 @@ func scorecardLookback(earliest, now time.Time) int {
 	return max(scorecardLookbackCalendarDays, min(scorecardMaxLookbackDays, days))
 }
 
+// scorecardBarReads is what filling the cache needs from the daemon.
+type scorecardBarReads struct {
+	// Contract reads a contract's daily closes, Symbol a fund's or an index's.
+	Contract func(ctx context.Context, contract edgebars.Contract, lookback int) ([]edgecore.DailyBar, error)
+	Symbol   func(ctx context.Context, symbol string, lookback int) ([]edgecore.DailyBar, error)
+	// Save keeps the cache; it is called after every read.
+	Save  func(ctx context.Context, cache scorecardBarCache) error
+	Warnf func(format string, args ...any)
+}
+
+// fill reads the history the ledger still needs into the cache, within one
+// pass's budget, and returns how many reads are left for the next pass.
+func (c *scorecardBarCache) fill(ctx context.Context, ledger []scorecard.Decision, sectorFunds map[int64]string, now time.Time, reads scorecardBarReads) (int, error) {
+	return fetchScorecardNeeds(ctx, c, scorecardHistoryNeeds(ledger, sectorFunds, *c, now), now, reads)
+}
+
 // fetchScorecardNeeds reads the needs in order, at most
 // scorecardMaxFetchesPerPass, and keeps each answer in the cache as it
 // arrives. A gateway that is away ends the pass without a mark against any
 // name: the needs it did not reach are pending for the next pass. It returns
 // how many needs were not read.
-func (s *Server) fetchScorecardNeeds(ctx context.Context, cache *scorecardBarCache, needs []scorecardHistoryNeed, now time.Time) (int, error) {
+func fetchScorecardNeeds(ctx context.Context, cache *scorecardBarCache, needs []scorecardHistoryNeed, now time.Time, reads scorecardBarReads) (int, error) {
 	fetched := 0
 	for _, need := range needs {
 		if fetched >= scorecardMaxFetchesPerPass || ctx.Err() != nil {
@@ -395,13 +416,13 @@ func (s *Server) fetchScorecardNeeds(ctx context.Context, cache *scorecardBarCac
 		case !need.market:
 			prev = cache.Names[key]
 		}
-		series, err := s.fetchScorecardSeries(ctx, prev, need, now)
+		series, err := fetchScorecardSeries(ctx, prev, need, now, reads)
 		if errors.Is(err, ibkrlib.ErrIBKRUnavailable) || ctx.Err() != nil {
 			break
 		}
 		fetched++
 		if err != nil && scorecardFailureWarnDue(prev, now) {
-			s.warnf("decision scorecard: history read for %s (conid %d) failed: %v; %s, next try %s", need.symbol, need.conid, err, scorecardKeptWords(prev), series.RetryAt.UTC().Format(time.RFC3339))
+			reads.Warnf("decision scorecard: history read for %s (conid %d) failed: %v; %s, next try %s", need.symbol, need.conid, err, scorecardKeptWords(prev), series.RetryAt.UTC().Format(time.RFC3339))
 		}
 		switch {
 		case need.market:
@@ -414,7 +435,7 @@ func (s *Server) fetchScorecardNeeds(ctx context.Context, cache *scorecardBarCac
 		default:
 			cache.Names[key] = series
 		}
-		if err := s.saveScorecardBarCache(ctx, *cache); err != nil {
+		if err := reads.Save(ctx, *cache); err != nil {
 			return 0, err
 		}
 	}
@@ -427,7 +448,7 @@ func (s *Server) fetchScorecardNeeds(ctx context.Context, cache *scorecardBarCac
 // A success replaces the bars and stamps the session; a failure keeps the
 // last success's bars and records the broker's answer with the time the
 // name is asked again. The error is returned for the caller's own decision.
-func (s *Server) fetchScorecardSeries(ctx context.Context, prev scorecardBarSeries, need scorecardHistoryNeed, now time.Time) (scorecardBarSeries, error) {
+func fetchScorecardSeries(ctx context.Context, prev scorecardBarSeries, need scorecardHistoryNeed, now time.Time, reads scorecardBarReads) (scorecardBarSeries, error) {
 	readCtx, cancel := context.WithTimeout(ibkrlib.WithRequestPriority(ctx, ibkrlib.PriorityBackground), scorecardFetchTimeout)
 	defer cancel()
 	series := prev
@@ -435,16 +456,16 @@ func (s *Server) fetchScorecardSeries(ctx context.Context, prev scorecardBarSeri
 	var bars []edgecore.DailyBar
 	var err error
 	if need.market || need.sector {
-		bars, err = s.fetchEdgeMarketBars(readCtx, need.symbol, need.lookback)
+		bars, err = reads.Symbol(readCtx, need.symbol, need.lookback)
 	} else {
-		bars, err = s.fetchEdgeBars(readCtx, edgebars.Contract{ConID: need.conid, Symbol: need.symbol, Currency: need.currency}, need.lookback)
+		bars, err = reads.Contract(readCtx, edgebars.Contract{ConID: need.conid, Symbol: need.symbol, Currency: need.currency}, need.lookback)
 		if err != nil && need.symbol != "" && readCtx.Err() == nil && !errors.Is(err, ibkrlib.ErrIBKRUnavailable) {
-			bars, err = s.fetchEdgeMarketBars(readCtx, need.symbol, need.lookback)
+			bars, err = reads.Symbol(readCtx, need.symbol, need.lookback)
 		}
 	}
 	if err != nil {
 		series.Failures = prev.Failures + 1
-		series.Failure, series.FailedAt = errText(err), now
+		series.Failure, series.FailedAt = err.Error(), now
 		series.RetryAt = now.Add(scorecardRetryAfter(series.Failures))
 		return series, err
 	}
@@ -641,16 +662,26 @@ func (s *Server) appendScorecardDecisions(ctx context.Context, scopeKey string, 
 }
 
 func (s *Server) loadScorecardBarCache(ctx context.Context) (scorecardBarCache, error) {
-	out := scorecardBarCache{Version: scorecardBarsVersion, Names: map[string]scorecardBarSeries{}}
 	doc, ok, err := s.coreStore.GetStateDocument(ctx, stateio.DaemonStateScope, scorecardBarsStateKind)
 	if err != nil || !ok {
-		return out, err
+		return newScorecardBarCache(), err
 	}
-	if err := json.Unmarshal(doc.JSON, &out); err != nil {
+	return decodeScorecardBarCache(doc.JSON)
+}
+
+func newScorecardBarCache() scorecardBarCache {
+	return scorecardBarCache{Version: scorecardBarsVersion, Names: map[string]scorecardBarSeries{}}
+}
+
+// decodeScorecardBarCache reads a stored cache. One of another version starts
+// afresh.
+func decodeScorecardBarCache(raw []byte) (scorecardBarCache, error) {
+	out := newScorecardBarCache()
+	if err := json.Unmarshal(raw, &out); err != nil {
 		return out, fmt.Errorf("decode scorecard history cache: %w", err)
 	}
 	if out.Version != scorecardBarsVersion {
-		return scorecardBarCache{Version: scorecardBarsVersion, Names: map[string]scorecardBarSeries{}}, nil
+		return newScorecardBarCache(), nil
 	}
 	if out.Names == nil {
 		out.Names = map[string]scorecardBarSeries{}
@@ -658,9 +689,14 @@ func (s *Server) loadScorecardBarCache(ctx context.Context) (scorecardBarCache, 
 	return out, nil
 }
 
+// encode is the cache as it is stored.
+func (c scorecardBarCache) encode() ([]byte, error) {
+	c.Version = scorecardBarsVersion
+	return json.Marshal(c)
+}
+
 func (s *Server) saveScorecardBarCache(ctx context.Context, cache scorecardBarCache) error {
-	cache.Version = scorecardBarsVersion
-	raw, err := json.Marshal(cache)
+	raw, err := cache.encode()
 	if err != nil {
 		return err
 	}
