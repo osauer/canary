@@ -74,7 +74,7 @@ type statementMetadataProjectionPayload struct {
 	Financing        *flexstmt.FinancingStatement `json:"financing,omitempty"`
 }
 
-// refreshStatementProjection fingerprints the complete retained Flex XML set,
+// refresh fingerprints the complete retained Flex XML set,
 // parses every changed source before publishing anything, and transactionally
 // replaces only the current inventory/equity winners. The original XML remains
 // the broker evidence; SQLite is its typed derived view.
@@ -82,40 +82,45 @@ type statementMetadataProjectionPayload struct {
 // A read or parse failure leaves the last complete SQLite projection intact.
 // Same-name, same-size restatements are detected by SHA-256, and a removed file
 // retracts the rows that only that file supplied.
-func (s *Server) refreshStatementProjection(ctx context.Context) error {
-	if s == nil || s.coreStore == nil {
-		return fmt.Errorf("statement SQLite authority is unavailable")
-	}
-	selection := s.flexEvidenceSelection()
+func (c *retainedFlexCache) refresh(ctx context.Context, core *corestore.Store, selection flexEvidenceSelection, now func() time.Time) error {
 	projectionScope := statementProjectionScopeForSelection(selection)
-	if err := s.flex.retainedFlex.lock(ctx); err != nil {
+	if err := c.lock(ctx); err != nil {
 		return err
 	}
-	defer func() { <-s.flex.retainedFlex.gate }()
+	defer func() { <-c.gate }()
 	files, err := readStatementProjectionFiles(ctx, selection)
 	if err != nil {
 		return err
 	}
-	recorded, err := s.coreStore.LoadStatementFiles(ctx, projectionScope)
+	recorded, err := core.LoadStatementFiles(ctx, projectionScope)
 	if err != nil {
 		return fmt.Errorf("load statement projection inventory: %w", err)
 	}
 	// Populate the cache even when SQLite already has this inventory, so a
 	// cold refresh does not keep allocating full XML on every retry.
-	if _, err := s.flex.retainedFlex.parseLocked(ctx, files); err != nil {
+	if _, err := c.parseLocked(ctx, files); err != nil {
 		return err
 	}
 	if statementProjectionInventoryMatches(recorded, files) {
 		return nil
 	}
-	fileRecords, days, records, recordVersions, err := buildStatementProjection(files, s.statementProjectionNow(), selection.ActiveQueryFingerprint)
+	fileRecords, days, records, recordVersions, err := buildStatementProjection(files, now(), selection.ActiveQueryFingerprint)
 	if err != nil {
 		return err
 	}
-	if err := s.coreStore.ReplaceStatementProjection(ctx, projectionScope, fileRecords, days, records, recordVersions); err != nil {
+	if err := core.ReplaceStatementProjection(ctx, projectionScope, fileRecords, days, records, recordVersions); err != nil {
 		return fmt.Errorf("replace statement projection: %w", err)
 	}
 	return nil
+}
+
+// refreshStatementProjection brings the store's view of the statements up to
+// the retained files (retainedFlexCache.refresh).
+func (s *Server) refreshStatementProjection(ctx context.Context) error {
+	if s == nil || s.coreStore == nil {
+		return fmt.Errorf("statement SQLite authority is unavailable")
+	}
+	return s.flex.retainedFlex.refresh(ctx, s.coreStore, s.flexEvidenceSelection(), s.statementProjectionNow)
 }
 
 func (s *Server) statementProjectionNow() time.Time {

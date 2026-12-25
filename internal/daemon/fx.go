@@ -19,14 +19,9 @@ import (
 
 const fxMethod = "closing_native_book_v1"
 
-// The retained XML no longer matches its SQLite projection (or the authority
-// moved during the read). The backfill worker tells these apart from other
-// read failures: the projection may still be catching up with a report
-// another lane has just saved.
-var (
-	errFXInventoryChanged = errors.New("accepted_inventory_changed")
-	errFXAuthorityChanged = errors.New("reporting_authority_changed")
-)
+// errFXAuthorityChanged: the authority moved during the read. The backfill
+// worker tells it and errFlexInventoryChanged apart from other read failures.
+var errFXAuthorityChanged = errors.New("reporting_authority_changed")
 
 // fxStatements binds reads to the accepted, active-query inventory and current
 // account. Neither uploaded files nor unaccepted disk bytes certify FX values.
@@ -39,28 +34,19 @@ func (s *Server) fxStatements(ctx context.Context) ([]flexstmt.Statement, error)
 	if !brokerScopeConcrete(scope) || !validFlexQueryFingerprint(selection.ActiveQueryFingerprint) {
 		return nil, fmt.Errorf("reporting_scope_unavailable")
 	}
-	projectionScope := statementProjectionScopeForSelection(selection)
-	recorded, err := s.coreStore.LoadStatementFiles(ctx, projectionScope)
+	accepted, err := s.flex.retainedFlex.accepted(ctx, s.coreStore, selection)
 	if err != nil {
-		return nil, fmt.Errorf("accepted_inventory_unavailable")
-	}
-	if err := s.flex.retainedFlex.lock(ctx); err != nil {
 		return nil, err
 	}
-	defer func() { <-s.flex.retainedFlex.gate }()
-	files, err := readStatementProjectionFiles(ctx, selection)
-	if err != nil || !statementProjectionInventoryMatches(recorded, files) {
-		return nil, errFXInventoryChanged
-	}
-	out, err := s.flex.retainedFlex.parseLocked(ctx, files)
+	defer accepted.close()
+	out, err := accepted.parse(ctx)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
 		return nil, fmt.Errorf("accepted_statement_invalid")
 	}
-	final, err := s.coreStore.LoadStatementFiles(ctx, projectionScope)
-	if err != nil || !statementProjectionInventoryMatches(final, files) || selection != s.flexEvidenceSelection() || !sameBrokerScope(scope, s.currentBrokerStateScope()) {
+	if !accepted.current(ctx) || selection != s.flexEvidenceSelection() || !sameBrokerScope(scope, s.currentBrokerStateScope()) {
 		return nil, errFXAuthorityChanged
 	}
 	out, _ = retainedStatementsForScope(out, scope)
@@ -404,7 +390,7 @@ func (s *Server) startFXWorker(ctx context.Context) {
 				activeQuery = query
 			}
 			rows, err := s.fxStatements(ctx)
-			if errors.Is(err, errFXInventoryChanged) || errors.Is(err, errFXAuthorityChanged) {
+			if errors.Is(err, errFlexInventoryChanged) || errors.Is(err, errFXAuthorityChanged) {
 				// The daily Flex check saves its report under flexBrokerMu and
 				// refreshes the projection only after releasing it, so a read in
 				// between sees files the projection does not list yet. Reconcile

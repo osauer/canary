@@ -231,7 +231,7 @@ func TestRetainedFlexReadersShareParsingWithoutSharingAcceptance(t *testing.T) {
 	if got, problems, err := s.loadActiveRetainedFlexStatementsContext(t.Context(), nil); err != nil || len(problems) != 0 || len(got) != 1 {
 		t.Fatalf("changed raw evidence: problems=%v err=%v", problems, err)
 	}
-	if _, err := s.fxStatements(t.Context()); !errors.Is(err, errFXInventoryChanged) {
+	if _, err := s.fxStatements(t.Context()); !errors.Is(err, errFlexInventoryChanged) {
 		t.Fatalf("unaccepted cached bytes certified FX: %v", err)
 	}
 	if _, err := s.flexSettledCashBaseline(scope, now); err == nil {

@@ -34,11 +34,18 @@ type retainedFlexEntry struct {
 	statements []flexstmt.Statement
 }
 
+// loadActiveRetainedFlexStatementsContext returns the retained statements of
+// the configured query (retainedFlexCache.load).
+func (s *Server) loadActiveRetainedFlexStatementsContext(ctx context.Context, checkpoint func(string) error) ([]flexstmt.Statement, []string, error) {
+	return s.flex.retainedFlex.load(ctx, checkpoint, s.flexEvidenceSelection())
+}
+
+// load returns the retained statements of selection and names each file that
+// no longer parses. checkpoint, when set, may stop the read between files.
 // The returned outer slice is caller-owned. Nested statement evidence is
 // immutable and shared; all consumers filter, merge or project it without
 // editing the parsed records.
-func (s *Server) loadActiveRetainedFlexStatementsContext(ctx context.Context, checkpoint func(string) error) ([]flexstmt.Statement, []string, error) {
-	c := &s.flex.retainedFlex
+func (c *retainedFlexCache) load(ctx context.Context, checkpoint func(string) error, selection flexEvidenceSelection) ([]flexstmt.Statement, []string, error) {
 	if err := c.lock(ctx); err != nil {
 		return nil, nil, err
 	}
@@ -46,7 +53,7 @@ func (s *Server) loadActiveRetainedFlexStatementsContext(ctx context.Context, ch
 	// Hash unchanged files with one reusable buffer, without allocating their
 	// complete XML or trusting names, size, modification time or broker dates.
 	buffer := make([]byte, 32*1024)
-	return loadRetainedFlexStatementsWith(ctx, checkpoint, s.flexEvidenceSelection(), c.retainFiles, func(ctx context.Context, path string) ([]flexstmt.Statement, error) {
+	return loadRetainedFlexStatementsWith(ctx, checkpoint, selection, c.retainFiles, func(ctx context.Context, path string) ([]flexstmt.Statement, error) {
 		entry, err := c.read(ctx, path, buffer)
 		if err != nil {
 			return nil, err

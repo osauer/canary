@@ -605,7 +605,7 @@ func TestFXBackfillStopsWhereNoRetryCanHelp(t *testing.T) {
 			t.Errorf("code %s: parked %v, wait %s; want %v, %s", tc.code, parked, wait, tc.parked, tc.wait)
 		}
 	}
-	if parked, wait := fxFailureWait(errFXInventoryChanged, delay); parked || wait != delay {
+	if parked, wait := fxFailureWait(errFlexInventoryChanged, delay); parked || wait != delay {
 		t.Errorf("a local read failure: parked %v, wait %s", parked, wait)
 	}
 }

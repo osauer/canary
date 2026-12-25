@@ -8,12 +8,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 )
@@ -61,37 +61,29 @@ func (s *Server) flexSettledCashBaseline(scope stateio.BrokerScope, now time.Tim
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	projectionScope := statementProjectionScopeForSelection(selection)
-	recorded, err := s.coreStore.LoadStatementFiles(ctx, projectionScope)
-	if err != nil {
+	accepted, err := s.flex.retainedFlex.accepted(ctx, s.coreStore, selection)
+	switch {
+	case errors.Is(err, errFlexInventoryUnavailable):
 		return fail("accepted Flex statement inventory is unavailable")
-	}
-	if err := s.flex.retainedFlex.lock(ctx); err != nil {
+	case errors.Is(err, errFlexInventoryChanged):
+		return fail("Flex statement bytes do not match accepted active-query evidence")
+	case err != nil:
 		return fail("Flex cash baseline read exceeded its budget")
 	}
-	defer func() { <-s.flex.retainedFlex.gate }()
-	files, err := readStatementProjectionFiles(ctx, selection)
-	if err != nil || !statementProjectionInventoryMatches(recorded, files) {
-		return fail("Flex statement bytes do not match accepted active-query evidence")
-	}
-	if _, err := s.flex.retainedFlex.parseLocked(ctx, files); err != nil {
+	defer accepted.close()
+	if _, err := accepted.parse(ctx); err != nil {
 		return fail("accepted Flex statement could not be parsed")
 	}
-	byName := map[string]corestore.StatementFileRecord{}
-	for _, record := range recorded {
-		byName[record.FileKey] = record
-	}
 	statements := []flexCashSourceStatement{}
-	for _, file := range files {
+	for _, report := range accepted.reports() {
 		if ctx.Err() != nil {
 			return fail("Flex cash baseline read exceeded its budget")
 		}
-		record := byName[file.name]
-		if record.IngestedAt == nil || record.IngestedAt.IsZero() || record.IngestedAt.After(now) {
+		if report.AcceptedAt == nil || report.AcceptedAt.IsZero() || report.AcceptedAt.After(now) {
 			return fail("Flex cash statement has no valid local acceptance receipt")
 		}
-		for _, statement := range file.statements {
-			statements = append(statements, flexCashSourceStatement{Statement: statement, Digest: file.digest, AcceptedAt: record.IngestedAt.UTC()})
+		for _, statement := range report.Statements {
+			statements = append(statements, flexCashSourceStatement{Statement: statement, Digest: report.Digest, AcceptedAt: report.AcceptedAt.UTC()})
 		}
 	}
 	baseline, err := selectFlexCashBaseline(selection.ActiveQueryFingerprint, scope, statements, now)
@@ -100,8 +92,7 @@ func (s *Server) flexSettledCashBaseline(scope stateio.BrokerScope, now time.Tim
 	}
 	// Scope, query rotation and accepted inventory can change while local files
 	// are read. Recheck all three before returning any historical cash values.
-	finalRecorded, err := s.coreStore.LoadStatementFiles(ctx, projectionScope)
-	if err != nil || !statementProjectionInventoryMatches(finalRecorded, files) || s.flexEvidenceSelection() != selection || !sameBrokerScope(scope, s.currentBrokerStateScope()) {
+	if !accepted.current(ctx) || s.flexEvidenceSelection() != selection || !sameBrokerScope(scope, s.currentBrokerStateScope()) {
 		return fail("Flex cash baseline authority changed during the read")
 	}
 	return baseline, nil
