@@ -7,13 +7,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/rpc"
+	"github.com/osauer/canary/v5/internal/setups"
 )
 
 func readSetupCoverage(t *testing.T, s *Server, params rpc.SetupCoverageParams) *rpc.SetupCoverageResult {
@@ -164,7 +167,7 @@ func TestSetupCoveragePersistsAndMergesAcrossRestart(t *testing.T) {
 	clock.set(time.Date(2026, 9, 30, 10, 21, 0, 0, ny))
 	mustEvaluateSetup(t, s, "AAA", time.Time{})
 	waitForSetupCoverageFlush(t, s)
-	s.drainSetupCoverage()
+	s.setups.setupCoverage.drain(s.setupCoverageStore(), s.setupCoverageLog())
 	if err := core.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +252,7 @@ func TestSetupCoverageWriteNeverDelaysAnEvaluation(t *testing.T) {
 	clock := &setupTestClock{t: time.Date(2026, 9, 30, 10, 17, 0, 0, ny)}
 	s := setupTestServer(newFakeSetupSource(), clock)
 	store := &blockingSetupCoverageStore{entered: make(chan struct{}, 1), release: make(chan struct{})}
-	s.setups.setupCoverage.storeForTest = store
+	s.testSeams.setupCoverageStoreForTest = store
 	mustEvaluateSetup(t, s, "AAA", time.Time{})
 	within(t, store.entered, "the background coverage write")
 	// The flusher is parked inside daemon.db; evaluations still answer.
@@ -269,5 +272,78 @@ func TestSetupCoverageWriteNeverDelaysAnEvaluation(t *testing.T) {
 	s.setups.setupCoverage.mu.Unlock()
 	if evaluations != 3 {
 		t.Fatalf("evaluations = %d", evaluations)
+	}
+}
+
+func setupCoverageTestEvent(day, minute int) setupCoverageEvent {
+	open := time.Date(2026, 9, day, 13, 30, 0, 0, time.UTC)
+	return setupCoverageEvent{live: true, session: setups.Session{Date: open.Format(time.DateOnly), Open: open, Close: open.Add(390 * time.Minute)},
+		contract: rpc.ContractParams{Symbol: "AAA", ConID: 1}, at: open.Add(time.Duration(minute) * time.Minute), state: "watching"}
+}
+
+// The stop waits a bounded time for a write that daemon.db holds up, and an
+// evaluation that ends after it starts no writer.
+func TestSetupCoverageStopsWhileAWriteIsBlocked(t *testing.T) {
+	var c setupCoverageRecorder
+	log := setupCoverageLog{warnf: t.Logf, infof: t.Logf}
+	store := &blockingSetupCoverageStore{entered: make(chan struct{}, 1), release: make(chan struct{})}
+	c.count(setupCoverageTestEvent(30, 6), store, log)
+	within(t, store.entered, "the background coverage write")
+	stopped := make(chan struct{})
+	go func() { defer close(stopped); c.drain(store, log) }()
+	within(t, stopped, "the stop beside a blocked write")
+	close(store.release)
+	c.mu.Lock()
+	done := c.flushDone
+	c.mu.Unlock()
+	within(t, done, "the released writer")
+	c.count(setupCoverageTestEvent(30, 11), store, log)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.flushing || c.sessions["2026-09-30"].Contracts[0].Evaluations != 2 {
+		t.Fatalf("an evaluation after the stop: writer started %v, session %+v", c.flushing, c.sessions["2026-09-30"])
+	}
+}
+
+// Evaluations count while the writer stores and a reader reports. The race
+// detector is what fails here when one of them leaves the lock out.
+func TestSetupCoverageCountsWritesAndReportsTogether(t *testing.T) {
+	core := openSetupCoverageStore(t, filepath.Join(privateTestDir(t), "daemon.db"))
+	defer core.Close()
+	var c setupCoverageRecorder
+	log := setupCoverageLog{warnf: t.Errorf, infof: t.Logf}
+	closed := time.Date(2026, 9, 30, 20, 0, 0, 0, time.UTC)
+	done := make(chan struct{})
+	var readers, writers sync.WaitGroup
+	readers.Go(func() {
+		for {
+			select {
+			case <-done:
+				return
+			default:
+				if _, err := c.report(t.Context(), nil, rpc.SetupCoverageParams{}, closed); err != nil {
+					t.Error(err)
+					return
+				}
+			}
+		}
+	})
+	for i := range 4 {
+		writers.Go(func() {
+			for k := range 5 {
+				c.count(setupCoverageTestEvent(21+i, 5*k+6), core, log)
+				time.Sleep(time.Millisecond)
+			}
+		})
+	}
+	writers.Wait()
+	close(done)
+	readers.Wait()
+	c.drain(core, log)
+	for i := range 4 {
+		out, err := (&setupCoverageRecorder{}).report(t.Context(), core, rpc.SetupCoverageParams{Session: fmt.Sprintf("2026-09-%d", 21+i)}, closed)
+		if err != nil || len(out.Contracts) != 1 || out.Contracts[0].Evaluations != 5 || out.Contracts[0].SlotsCovered != 5 {
+			t.Fatalf("stored coverage %+v, %v; want 5 evaluations in 5 slots", out, err)
+		}
 	}
 }

@@ -56,8 +56,12 @@ type setupCoverageRecorder struct {
 	// io serializes persisted loads and writes; it is never held by an
 	// evaluation.
 	io sync.Mutex
-	// storeForTest replaces daemon.db.
-	storeForTest setupCoverageStore
+}
+
+// setupCoverageLog is where a recorder says that its writes fail and when they
+// work again.
+type setupCoverageLog struct {
+	warnf, infof func(format string, args ...any)
 }
 
 // setupCoverageSession is one session's coverage, as persisted.
@@ -135,8 +139,8 @@ func setupCoverageState(r *rpc.SetupResult) string {
 }
 
 func (s *Server) setupCoverageStore() setupCoverageStore {
-	if s.setups.setupCoverage.storeForTest != nil {
-		return s.setups.setupCoverage.storeForTest
+	if s.testSeams.setupCoverageStoreForTest != nil {
+		return s.testSeams.setupCoverageStoreForTest
 	}
 	if s.coreStore != nil {
 		return s.coreStore
@@ -144,12 +148,11 @@ func (s *Server) setupCoverageStore() setupCoverageStore {
 	return nil
 }
 
-// recordSetupCoverage counts ev in memory and, when daemon.db is attached,
+// count counts ev in memory and, when daemon.db is attached,
 // makes sure a background flusher will write it. It never blocks on I/O.
-func (s *Server) recordSetupCoverage(ev setupCoverageEvent) {
-	store := s.setupCoverageStore()
-	if s.setups.setupCoverage.record(ev, store != nil) {
-		go s.flushSetupCoverage(store)
+func (c *setupCoverageRecorder) count(ev setupCoverageEvent, store setupCoverageStore, log setupCoverageLog) {
+	if c.record(ev, store != nil) {
+		go c.flush(store, log)
 	}
 }
 
@@ -278,9 +281,8 @@ func decodeSetupCoverage(doc corestore.StateDocument, date string) *setupCoverag
 	return &sess
 }
 
-// flushSetupCoverage writes changed sessions until none are left.
-func (s *Server) flushSetupCoverage(store setupCoverageStore) {
-	c := &s.setups.setupCoverage
+// flush writes changed sessions until none are left.
+func (c *setupCoverageRecorder) flush(store setupCoverageStore, log setupCoverageLog) {
 	for {
 		c.mu.Lock()
 		dates := slices.Sorted(maps.Keys(c.dirty))
@@ -293,7 +295,7 @@ func (s *Server) flushSetupCoverage(store setupCoverageStore) {
 		}
 		c.mu.Unlock()
 		for _, date := range dates {
-			s.noteSetupCoverageWrite(date, c.persist(store, date, setupCoverageWriteTimeout))
+			c.noteWrite(log, date, c.persist(store, date, setupCoverageWriteTimeout))
 		}
 	}
 }
@@ -359,28 +361,23 @@ func (c *setupCoverageRecorder) loadLocked(ctx context.Context, store setupCover
 	return nil
 }
 
-func (s *Server) noteSetupCoverageWrite(date string, err error) {
-	c := &s.setups.setupCoverage
+func (c *setupCoverageRecorder) noteWrite(log setupCoverageLog, date string, err error) {
 	c.mu.Lock()
 	was := c.failing
 	c.failing = err != nil
 	c.mu.Unlock()
-	if s.logger == nil {
-		return
-	}
 	switch {
 	case err != nil && !was:
-		s.logger.Warnf("setups coverage: persist session %s: %v", date, err)
+		log.warnf("setups coverage: persist session %s: %v", date, err)
 	case err == nil && was:
-		s.logger.Infof("setups coverage: persistence recovered for session %s", date)
+		log.infof("setups coverage: persistence recovered for session %s", date)
 	}
 }
 
-// drainSetupCoverage stops background coverage writes and persists what is
+// drain stops background coverage writes and persists what is
 // left before daemon.db closes. It is bounded: coverage never holds up
 // shutdown for long.
-func (s *Server) drainSetupCoverage() {
-	c := &s.setups.setupCoverage
+func (c *setupCoverageRecorder) drain(store setupCoverageStore, log setupCoverageLog) {
 	c.mu.Lock()
 	c.closed = true
 	flushing, done := c.flushing, c.flushDone
@@ -392,7 +389,6 @@ func (s *Server) drainSetupCoverage() {
 			return
 		}
 	}
-	store := s.setupCoverageStore()
 	if store == nil {
 		return
 	}
@@ -401,7 +397,7 @@ func (s *Server) drainSetupCoverage() {
 	clear(c.dirty)
 	c.mu.Unlock()
 	for _, date := range dates {
-		s.noteSetupCoverageWrite(date, c.persist(store, date, setupCoverageDrainTimeout))
+		c.noteWrite(log, date, c.persist(store, date, setupCoverageDrainTimeout))
 	}
 }
 
@@ -464,9 +460,18 @@ func (s *Server) handleSetupsCoverage(ctx context.Context, req *rpc.Request) (*r
 	if err != nil {
 		return nil, errBadRequest(err.Error())
 	}
-	now := s.setupClock()
-	store := s.setupCoverageStore()
-	sessions, err := s.setups.setupCoverage.retained(ctx, store)
+	return s.setups.setupCoverage.report(ctx, s.setupCoverageStore(), p, s.setupClock())
+}
+
+// setupCoverageLog says a failing or recovered write in the daemon's log.
+func (s *Server) setupCoverageLog() setupCoverageLog {
+	return setupCoverageLog{warnf: s.warnf, infof: s.infof}
+}
+
+// report is one session's coverage as of now, the latest when p names none,
+// with the sessions still kept.
+func (c *setupCoverageRecorder) report(ctx context.Context, store setupCoverageStore, p rpc.SetupCoverageParams, now time.Time) (*rpc.SetupCoverageResult, error) {
+	sessions, err := c.retained(ctx, store)
 	if err != nil {
 		return nil, err
 	}
@@ -477,7 +482,7 @@ func (s *Server) handleSetupsCoverage(ctx context.Context, req *rpc.Request) (*r
 	if out.SessionDate == "" {
 		return out, nil
 	}
-	sess, err := s.setups.setupCoverage.snapshot(ctx, store, out.SessionDate)
+	sess, err := c.snapshot(ctx, store, out.SessionDate)
 	if err != nil || sess == nil {
 		return out, err
 	}

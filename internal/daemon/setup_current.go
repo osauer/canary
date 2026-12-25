@@ -59,10 +59,9 @@ func newSetupCurrentBars(binding broker.SessionBinding, current setups.Session, 
 // liveCurrentBars returns the current session's bars for a live evaluation
 // decided at at, reading at most once per contract per completed bar. read
 // reports whether this call performed the broker read.
-func (s *Server) liveCurrentBars(ctx context.Context, c setupBarSource, binding broker.SessionBinding, contract broker.Instrument, key string, current setups.Session, at, baseline time.Time) (bars setupCurrentBars, read bool, err error) {
-	p := &s.setups.setupProfiles
+func (p *setupProfileCache) liveCurrentBars(ctx context.Context, c setupSessionReader, clock func() time.Time, binding broker.SessionBinding, contract broker.Instrument, key string, current setups.Session, at, baseline time.Time) (bars setupCurrentBars, read bool, err error) {
 	for {
-		now := s.setupClock()
+		now := clock()
 		p.mu.Lock()
 		if m := p.current[key]; m.servable(binding, current.Date, now, baseline) {
 			p.tick++
@@ -96,7 +95,7 @@ func (s *Server) liveCurrentBars(ctx context.Context, c setupBarSource, binding 
 
 		raw, err := c.SessionBars(ctx, contract, current.Open, at, 20*time.Second)
 		if err == nil {
-			bars = newSetupCurrentBars(binding, current, raw, at, s.setupClock())
+			bars = newSetupCurrentBars(binding, current, raw, at, clock())
 		}
 		p.mu.Lock()
 		delete(p.flights, key)

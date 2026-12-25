@@ -5,9 +5,11 @@ package daemon
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/setups"
 )
 
@@ -298,6 +300,87 @@ func (p *setupProfileCache) fill(key, session string, window []setups.Session, c
 		}
 	}
 	return assembleSetupRow(row, window)
+}
+
+// baseline returns the window's complete sessions for one contract, read at
+// most once, and the oldest acquisition among them. Otherwise it says why there
+// is no baseline.
+func (p *setupProfileCache) baseline(ctx context.Context, c setupSessionReader, clock func() time.Time, binding broker.SessionBinding, contract broker.Instrument, contractKey, session string, window []setups.Session, now time.Time, historical bool) ([]setups.Session, time.Time, string) {
+	key := p.rowKey(contractKey, session, historical)
+	// A cached profile is read without the gate. Cold collection is serialized
+	// so one watchlist cannot fan out into hundreds of HMDS reads; the
+	// underlying client retains its own pacing.
+	profile, observed, missing := p.assemble(key, session, window)
+	if len(missing) > 0 {
+		// A remembered miss answers without a read until it expires.
+		if reason, ok := p.miss(contractKey, session, now); ok {
+			return nil, time.Time{}, "baseline_history_unavailable: " + reason
+		}
+		if err := p.lock(ctx); err != nil {
+			return nil, time.Time{}, "profile_acquisition_cancelled"
+		}
+		// Another request may have filled the profile, or failed to, while
+		// this one waited.
+		profile, observed, missing = p.assemble(key, session, window)
+		var reason string
+		if len(missing) > 0 {
+			reason, _ = p.miss(contractKey, session, clock())
+		}
+		if len(missing) > 0 && reason == "" {
+			var e error
+			profile, observed, e = p.acquire(ctx, c, clock, contract, key, session, window, missing)
+			switch {
+			case e == nil:
+				p.clearMiss(contractKey, session)
+			case ctx.Err() != nil || !c.Current(binding):
+				// The caller's cancellation or a broker reconnect says nothing
+				// about the history; the next evaluation reads again.
+				reason = e.Error()
+			default:
+				reason = p.rememberMiss(contractKey, session, e.Error(), clock())
+			}
+		}
+		p.unlock()
+		if reason != "" {
+			return nil, time.Time{}, "baseline_history_unavailable: " + reason
+		}
+	}
+	return profile, observed, ""
+}
+
+// acquire reads only the window sessions the cache lacks, keeps
+// every complete session it received, and reports an incomplete window.
+func (p *setupProfileCache) acquire(ctx context.Context, c setupSessionReader, clock func() time.Time, contract broker.Instrument, key, session string, window, missing []setups.Session) ([]setups.Session, time.Time, error) {
+	var bars []broker.Bar
+	var readErr error
+	for _, r := range setupFetchRanges(missing) {
+		got, err := collectSetupHistory(ctx, r[0], r[1], func(ctx context.Context, start, end time.Time) ([]broker.Bar, error) {
+			return c.SessionBars(ctx, contract, start, end, setupBaselineReadTimeout)
+		})
+		if err == nil && len(bars)+len(got) > 2000 {
+			err = fmt.Errorf("setup_history_exceeds_2000_bars")
+		}
+		if err != nil {
+			readErr = err
+			break
+		}
+		bars = append(bars, got...)
+	}
+	acquired := clock()
+	var complete []setupProfileSession
+	for _, session := range attachSetupBars(missing, bars) {
+		if setups.ValidateSession(session, true) == nil {
+			complete = append(complete, setupProfileSession{session: session, acquired: acquired})
+		}
+	}
+	prior, observed, still := p.fill(key, session, window, complete)
+	if readErr != nil {
+		return nil, time.Time{}, readErr
+	}
+	if len(still) > 0 {
+		return nil, time.Time{}, fmt.Errorf("baseline_bars_incomplete")
+	}
+	return prior, observed, nil
 }
 
 // setupFetchRanges groups sessions (ordered by open) into reads spanning at

@@ -41,6 +41,12 @@ type setupBarSource interface {
 	SessionBars(context.Context, broker.Instrument, time.Time, time.Time, time.Duration) ([]broker.Bar, error)
 }
 
+// setupSessionReader is what the profile cache reads of that surface.
+type setupSessionReader interface {
+	Current(broker.SessionBinding) bool
+	SessionBars(context.Context, broker.Instrument, time.Time, time.Time, time.Duration) ([]broker.Bar, error)
+}
+
 // setupSource returns the test override, else the live broker, else nil.
 func (s *Server) setupSource() setupBarSource {
 	if s.testSeams.setupSourceForTest != nil {
@@ -75,7 +81,7 @@ func (s *Server) handleSetupsEvaluate(ctx context.Context, req *rpc.Request) (*r
 	r, err := s.evaluateSetup(ctx, p, now, &ev)
 	if err == nil && ev.live {
 		ev.state = setupCoverageState(r)
-		s.recordSetupCoverage(ev)
+		s.setups.setupCoverage.count(ev, s.setupCoverageStore(), s.setupCoverageLog())
 	}
 	return r, err
 }
@@ -147,44 +153,9 @@ func (s *Server) evaluateSetup(ctx context.Context, p rpc.SetupEvaluateParams, n
 	ev.contract = base.Contract
 	rawKey, _ := json.Marshal(base.Contract)
 	contractKey := string(rawKey)
-	key := s.setups.setupProfiles.rowKey(contractKey, current.Date, historical)
-	// A cached profile is read without the gate. Cold collection is serialized
-	// so one watchlist cannot fan out into hundreds of HMDS reads; the
-	// underlying client retains its own pacing.
-	profile, observed, missing := s.setups.setupProfiles.assemble(key, current.Date, prior)
-	if len(missing) > 0 {
-		// A remembered miss answers without a read until it expires.
-		if reason, ok := s.setups.setupProfiles.miss(contractKey, current.Date, now); ok {
-			return unavailable("baseline_history_unavailable: " + reason), nil
-		}
-		if err := s.setups.setupProfiles.lock(ctx); err != nil {
-			return unavailable("profile_acquisition_cancelled"), nil
-		}
-		// Another request may have filled the profile, or failed to, while
-		// this one waited.
-		profile, observed, missing = s.setups.setupProfiles.assemble(key, current.Date, prior)
-		var reason string
-		if len(missing) > 0 {
-			reason, _ = s.setups.setupProfiles.miss(contractKey, current.Date, s.setupClock())
-		}
-		if len(missing) > 0 && reason == "" {
-			var e error
-			profile, observed, e = s.acquireSetupProfile(ctx, c, contract, key, current.Date, prior, missing)
-			switch {
-			case e == nil:
-				s.setups.setupProfiles.clearMiss(contractKey, current.Date)
-			case ctx.Err() != nil || !c.Current(binding):
-				// The caller's cancellation or a broker reconnect says nothing
-				// about the history; the next evaluation reads again.
-				reason = e.Error()
-			default:
-				reason = s.setups.setupProfiles.rememberMiss(contractKey, current.Date, e.Error(), s.setupClock())
-			}
-		}
-		s.setups.setupProfiles.unlock()
-		if reason != "" {
-			return unavailable("baseline_history_unavailable: " + reason), nil
-		}
+	profile, observed, reason := s.setups.setupProfiles.baseline(ctx, c, s.setupClock, binding, contract, contractKey, current.Date, prior, now, historical)
+	if reason != "" {
+		return unavailable(reason), nil
 	}
 	if !c.Current(binding) {
 		return unavailable("broker_session_changed"), nil
@@ -200,7 +171,7 @@ func (s *Server) evaluateSetup(ctx context.Context, p rpc.SetupEvaluateParams, n
 		// A live evaluation reads the current session at most once per
 		// completed bar. Reused bars reproduce the evaluation at their own
 		// decision and acquisition clocks.
-		bars, _, err := s.liveCurrentBars(ctx, c, binding, contract, contractKey, current, at, observed)
+		bars, _, err := s.setups.setupProfiles.liveCurrentBars(ctx, c, s.setupClock, binding, contract, contractKey, current, at, observed)
 		if err != nil {
 			return unavailable("current_history_unavailable: " + err.Error()), nil
 		}
@@ -228,41 +199,6 @@ const setupReadSpan = ibkrlib.SetupBarsMaxSpan
 // setupBaselineReadTimeout is the broker's time to answer one baseline
 // request, which may carry a whole window.
 const setupBaselineReadTimeout = time.Minute
-
-// acquireSetupProfile reads only the window sessions the cache lacks, keeps
-// every complete session it received, and reports an incomplete window.
-func (s *Server) acquireSetupProfile(ctx context.Context, c setupBarSource, contract broker.Instrument, key, session string, window, missing []setups.Session) ([]setups.Session, time.Time, error) {
-	var bars []broker.Bar
-	var readErr error
-	for _, r := range setupFetchRanges(missing) {
-		got, err := collectSetupHistory(ctx, r[0], r[1], func(ctx context.Context, start, end time.Time) ([]broker.Bar, error) {
-			return c.SessionBars(ctx, contract, start, end, setupBaselineReadTimeout)
-		})
-		if err == nil && len(bars)+len(got) > 2000 {
-			err = fmt.Errorf("setup_history_exceeds_2000_bars")
-		}
-		if err != nil {
-			readErr = err
-			break
-		}
-		bars = append(bars, got...)
-	}
-	acquired := s.setupClock()
-	var complete []setupProfileSession
-	for _, session := range attachSetupBars(missing, bars) {
-		if setups.ValidateSession(session, true) == nil {
-			complete = append(complete, setupProfileSession{session: session, acquired: acquired})
-		}
-	}
-	prior, observed, still := s.setups.setupProfiles.fill(key, session, window, complete)
-	if readErr != nil {
-		return nil, time.Time{}, readErr
-	}
-	if len(still) > 0 {
-		return nil, time.Time{}, fmt.Errorf("baseline_bars_incomplete")
-	}
-	return prior, observed, nil
-}
 
 var errOutsideRegularSession = errors.New("outside_regular_session")
 

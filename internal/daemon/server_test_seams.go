@@ -25,6 +25,8 @@ type serverTestSeams struct {
 	// setupSourceForTest replaces the gateway connector behind setup
 	// evaluations; nil reads the live connector.
 	setupSourceForTest setupBarSource
+	// setupCoverageStoreForTest replaces daemon.db behind the setup coverage.
+	setupCoverageStoreForTest setupCoverageStore
 	// backendLink overrides the connector's TWS-to-IBKR link report for tests;
 	// nil reads the current connector.
 	backendLink func() ibkrlib.BackendLinkReport

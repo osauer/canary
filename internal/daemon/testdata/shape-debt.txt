@@ -232,8 +232,8 @@ proposal_safety_clone.go 312
 protective_exit.go 312
 protective_oca.go 163
 protective_stop_guard.go 192
-setup_coverage.go 293
-setup_profiles.go 231
+setup_coverage.go 390
+setup_profiles.go 305
 stock_add.go 339
 
 [global]
@@ -317,8 +317,8 @@ SymbolStateV3 in earnings/cache.go 1
 UpgradeRequiredError in corestore/types.go 1
 
 [total]
-lines that need nothing of Server 24940
-methods of Server and functions that take it 1707
+lines that need nothing of Server 25166
+methods of Server and functions that take it 1702
 
 [lock]
 Server.mu -> gatewayAppWatch.mu 1
