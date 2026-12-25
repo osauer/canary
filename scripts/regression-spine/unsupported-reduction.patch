@@ -5,7 +5,7 @@ diff --git a/internal/daemon/reduce.go b/internal/daemon/reduce.go
  func reduceEligible(row rpc.PositionView) bool {
 -	switch strings.ToUpper(strings.TrimSpace(row.SecType)) {
 -	case rpc.SecTypeOption, "OPT":
-+	switch positionWireSecType(row.SecType) {
++	switch orderbook.WireSecType(row.SecType) {
 +	case "OPT":
 -		return row.Quantity > 0
 +		return row.Quantity > 0

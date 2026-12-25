@@ -12,7 +12,7 @@ index c557c7a..b4a88d5 100644
 -		if acct.Authority.Fields.NetLiquidation && positiveFinite(acct.NetLiquidation) {
 +	if acct != nil {
 +		in.AccountBaseCurrency = acct.BaseCurrency
-+		if acct.NetLiquidation > 0 {
++		if acct.NetLiquidation > 0 && !math.IsNaN(acct.NetLiquidation) {
  			in.NLVBase = new(acct.NetLiquidation)
 -		}
 -		// Legacy scalar zeros are not evidence that the broker observed zero.
