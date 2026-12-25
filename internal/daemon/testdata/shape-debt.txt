@@ -199,30 +199,11 @@ leveling 6
 
 [misplaced]
 add_market.go 413
-cash_policy_device.go 212
 edge_protection_context.go 171
 fill_quotes.go 697
-index_hedge_order.go 345
 opportunity_engine.go 409
-option_exit_evidence.go 269
-order_place_trading.go 164
-order_preview.go 1100
-order_read_model.go 310
-order_risk_authority.go 332
-order_staging_store.go 184
-order_write_helpers.go 218
-owner_exit_plan.go 293
-platform_settings.go 264
 portfolio_plan.go 220
-proposal_automatic.go 369
-proposal_automatic_submit.go 192
-proposal_queue.go 557
-proposal_queue_executor.go 159
-proposal_safety_clone.go 312
 protection_coverage.go 322
-protective_exit.go 312
-protective_oca.go 163
-protective_stop_guard.go 192
 reduce.go 447
 reduce_portfolio.go 306
 reduce_scope.go 187
@@ -231,7 +212,6 @@ regime_projection_recovery.go 303
 rulebook_regime_stage.go 208
 setup_coverage.go 293
 setup_profiles.go 231
-stock_add.go 301
 
 [global]
 
@@ -666,17 +646,37 @@ goroutine: server_transport.go 1 # one per client connection; a wait would let a
 goroutine: setup_coverage.go 1 # one flusher at a time; closing the recorder waits for it through flushDone
 misplaced: account_authority.go 180 # the one account read every reader shares: a single flight bound to the session and the broker scope it was asked in
 misplaced: broker_permissions.go 210 # what a preview showed of the account's trading permissions, beside the refusal and the preview that rest on it
+misplaced: cash_policy_device.go 220 # proves that the owner's pinned device signed exactly these terms; without that proof a save from Desk changes no order cap
 misplaced: cash_sweep_orders.go 230 # what a bill order may be: its terms, the typed exception, the caps and the unit check, beside the sends they hold
 misplaced: core_rebalance.go 230 # turns a month's plan into a proposal and holds its preview to the row's exception
 misplaced: coverage.go 250 # the table of what each broker serves: dispatch refuses by it, the routes name its rows and the coverage page is generated from it
 misplaced: currency_leveling_orders.go 220 # what a conversion may be: its terms, its limit price and the typed exception
 misplaced: delta_reduction.go 240 # decides whether an exit passes the order caps; the measuring is in bookdelta
 misplaced: handlers_account.go 190 # the account reply: its fields and its authority are set where the session is checked
+misplaced: index_hedge_order.go 355 # holds a future to the index hedge or its close, and refuses one whose contracts, orders or positions are not all known
 misplaced: mandate_options_gate.go 265 # refuses an option buy past the premium limits; each step of its count is a refusal
 misplaced: mandate_verdict.go 170 # refuses an order the mandate has no room for; the pricing is in mandatebook
+misplaced: option_exit_evidence.go 280 # binds the sale of a hedge-listed put to one session and one portfolio, and refuses a proof that aged or no longer fits
+misplaced: order_place_trading.go 170 # refuses a change whose order moved since its preview, and carries a send from its token to its journal row
+misplaced: order_preview.go 1120 # signs and verifies the token an order needs, refuses a quote or terms it cannot price, and builds the order the broker is asked about and sent
+misplaced: order_read_model.go 320 # decides whether the position cache may be trusted, and takes the right to change from a close order the holding no longer supports
+misplaced: order_risk_authority.go 340 # refuses an order past the caps in force, or one whose position, currency rate or session is not proven current
+misplaced: order_staging_store.go 195 # the record the staging switch, the account pin and both staging caps are judged on; unreadable, it refuses every staging
+misplaced: order_write_helpers.go 225 # refuses a change or a cancel of an order it cannot prove is the one named, and every change but the few that are allowed
+misplaced: owner_exit_plan.go 300 # what an exit plan's signed terms may say, when its line rises and how much it may sell; other terms are refused or ended unsent
+misplaced: platform_settings.go 275 # holds the freeze and the lock a send keeps while it reads the freeze for the last time, and says who may change which setting
+misplaced: proposal_automatic.go 380 # the notice, veto window and due time an unattended send rests on, and which rows may have one at all
+misplaced: proposal_automatic_submit.go 200 # decides whether an unattended send waits for an order placed by hand, and whether a refused one is tried again
 misplaced: proposal_cash_sweep.go 230 # turns the cash plan into a proposal and hands the plan its inputs
 misplaced: proposal_currency_leveling_bundle.go 180 # the exact terms one approval signs, and what became of each conversion
+misplaced: proposal_queue.go 570 # what the owner signed for a later send and the one record that may send it; a record it cannot fully read is ended, never sent
+misplaced: proposal_queue_executor.go 165 # holds each send to the terms the owner signed, and decides whether a refusal is waited out or ends the record
+misplaced: proposal_safety_clone.go 320 # refuses a proposal whose preview differs from its row or does more than the row may
+misplaced: protective_exit.go 320 # decides whether a stop passes the order cap: it counts every order that sells the same line, and doubt counts against the stop
+misplaced: protective_oca.go 170 # decides whether a sale joins the group of Canary's own stop, shrinks the stop first or is refused, so no share is sold twice
+misplaced: protective_stop_guard.go 200 # decides which of Canary's own stops is shrunk or cancelled when the holding no longer covers it
 misplaced: server_state.go 700 # the fields of Server in named groups; they are Server
 misplaced: server_test_seams.go 180 # the one place that holds every test hook of Server
+misplaced: stock_add.go 310 # what an add is sized on and may spend; an order, holding, margin or cash it cannot measure holds the add
 misplaced: strategy_add.go 180 # what a combination may be when it opens or adds, beside its preview
 misplaced: strategy_orders.go 265 # prices a combination's preview and ties what is held to what Canary placed
