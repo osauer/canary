@@ -16,7 +16,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
-	"github.com/osauer/canary/v5/internal/daemon/ruledata"
+	"github.com/osauer/canary/v5/internal/daemon/rulefacts"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -615,7 +615,7 @@ func budgetRulebookMeasureLines(policy policyfiles.Protection, rulebook risk.Rul
 	if len(book.ByUnderlying) == 0 {
 		book.ByUnderlying = holdings.GroupByUnderlying(book.Stocks, book.Options, st.BaseCurrency, nil)
 	}
-	names := ruledata.Names(&book, rulebook, st.BaseCurrency)
+	names := rulefacts.Names(&book, rulebook, st.BaseCurrency)
 	type figKey struct {
 		sym  string
 		desc string
@@ -781,7 +781,7 @@ func budgetLegRole(cfg policyfiles.TrailOption, row rpc.PositionView, pos *rpc.P
 		if len(book.ByUnderlying) == 0 {
 			book.ByUnderlying = holdings.GroupByUnderlying(book.Stocks, book.Options, base, nil)
 		}
-		classified := risk.ClassifyIndexPutRoles(risk.RuleInputs{Names: ruledata.Names(&book, pol, base)}, pol)
+		classified := risk.ClassifyIndexPutRoles(risk.RuleInputs{Names: rulefacts.Names(&book, pol, base)}, pol)
 		for _, name := range classified.Names {
 			for _, leg := range name.Legs {
 				if leg.Desc == bookdelta.OptionDesc(row) {

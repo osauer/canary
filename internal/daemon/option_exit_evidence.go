@@ -19,7 +19,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
-	"github.com/osauer/canary/v5/internal/daemon/ruledata"
+	"github.com/osauer/canary/v5/internal/daemon/rulefacts"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -102,7 +102,7 @@ func (b optionExitBrokerSource) capture(ctx context.Context) (optionExitBookScop
 	if !account.BaseCurrencyProvenance.Proven() {
 		return optionExitBookScope{}, optionExitScopeError("account_currency_unproven")
 	}
-	base, ok := ruledata.BaseCurrency(account.BaseCurrency)
+	base, ok := rulefacts.BaseCurrency(account.BaseCurrency)
 	if !ok {
 		return optionExitBookScope{}, optionExitScopeError("account_currency_unproven")
 	}
@@ -454,7 +454,7 @@ func collectOptionExitEvidence(ctx context.Context, src optionExitEvidenceSource
 	holdings.FillBaseValues(measured.Stocks, scope.BaseCurrency)
 	holdings.FillBaseValues(measured.Options, scope.BaseCurrency)
 	measured.ByUnderlying = holdings.GroupByUnderlying(measured.Stocks, measured.Options, scope.BaseCurrency, nil)
-	classified, ok := risk.ClassifyCompleteIndexPutRoles(risk.RuleInputs{BaseCurrency: scope.BaseCurrency, Positions: risk.SourceState{Healthy: true}, Names: ruledata.Names(measured, pol, scope.BaseCurrency)}, pol)
+	classified, ok := risk.ClassifyCompleteIndexPutRoles(risk.RuleInputs{BaseCurrency: scope.BaseCurrency, Positions: risk.SourceState{Healthy: true}, Names: rulefacts.Names(measured, pol, scope.BaseCurrency)}, pol)
 	if !ok {
 		return fail("portfolio_scope_invalid")
 	}

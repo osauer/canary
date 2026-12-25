@@ -103,7 +103,8 @@ say what belongs in a part and what stays in the daemon itself.
 | `regimecore` | Regime scoring and its caches. |
 | `regimequality` | What is stale or missing in a regime reading, in the words status uses. |
 | `riskcapital` | Capital facts and the drawdown latch. |
-| `ruledata` | The trading rulebook as data: its inputs from the daemon's snapshots, and what an evaluated one says. |
+| `rulefacts` | The held book and the account as the trading rulebook measures them. |
+| `ruleresult` | What an evaluated rulebook says of an order draft and of one symbol. |
 | `setupmarkouts` | Entry markouts: when the targets of a fill fall, what a quote must show to resolve one, and their schedule. |
 | `shortinterest` | FINRA's short-interest publication. |
 | `stateio` | Shared persistence and scope helpers. |

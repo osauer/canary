@@ -92,7 +92,7 @@ mandatebook -> holdings 1
 mandatebook -> markettape 1
 mandatebook -> pkg/ibkr 1
 mandatebook -> riskcapital 1
-mandatebook -> ruledata 1
+mandatebook -> rulefacts 1
 mandatebook -> stateio 1
 marketevents -> alertshadow 1
 marketevents -> corestore 1
@@ -130,8 +130,9 @@ regimequality -> regimecore 1
 riskcapital -> corestore 1
 riskcapital -> pkg/ibkr 1
 riskcapital -> stateio 1
-ruledata -> bookdelta 1
-ruledata -> pkg/ibkr 1
+rulefacts -> bookdelta 1
+ruleresult -> bookdelta 1
+ruleresult -> pkg/ibkr 1
 setupmarkouts -> corestore 1
 setupmarkouts -> orderbook 1
 setupmarkouts -> quotes 1
