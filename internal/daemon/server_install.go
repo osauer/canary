@@ -14,28 +14,17 @@ import (
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
-// installFXRateCache installs the legacy codec path without reading it.
-// Server.New runs before the persistence lock; only the unpublished cutover
-// importer may read legacy JSON. Start later attaches daemon.db and loads its
-// current FX projection.
+// installFXRateCache builds the cold rate cache. Server.New runs before the
+// persistence lock; Start attaches daemon.db and loads its current rates.
 func (s *Server) installFXRateCache() {
-	dir, err := xdgcache.Root()
-	if err != nil {
-		s.logger.Warnf("fx rate cache: resolve dir: %v (persistence disabled)", err)
-		return
-	}
-	s.marketCaches.fxRates = fxrates.NewWithStoreCold(fxrates.NewStore(dir), time.Now, s.logger.Infof, s.logger.Warnf)
+	s.marketCaches.fxRates = fxrates.NewLogged(time.Now, s.logger.Infof, s.logger.Warnf)
 }
 
-// installEarningsCache installs the legacy codec path cold for the same
-// pre-lock reason as installFXRateCache. Start replaces it with daemon.db.
+// installEarningsCache builds the cold earnings cache for the same pre-lock
+// reason as installFXRateCache, and the release list, which keeps a file of
+// its own.
 func (s *Server) installEarningsCache() {
-	dir, err := xdgcache.Root()
-	if err != nil {
-		s.logger.Warnf("earnings cache: resolve dir: %v (persistence disabled)", err)
-		dir = ""
-	}
-	cache := earnings.NewCacheCold(dir, s.logger.Warnf, s.logger.Debugf)
+	cache := earnings.NewCacheMemory(s.logger.Warnf, s.logger.Debugf)
 	// The WSH feed comes through the IBKR connector; under OpenD each held name
 	// would warn of a gateway outage on every read.
 	if s.opendBroker.opend == nil {
@@ -46,6 +35,11 @@ func (s *Server) installEarningsCache() {
 	}
 	if err := cache.SetIdentityFetcher(s.fetchEarningsIdentity); err != nil {
 		s.logger.Warnf("earnings cache: install broker identity reader: %v", err)
+	}
+	dir, err := xdgcache.Root()
+	if err != nil {
+		s.logger.Warnf("earnings release list: resolve dir: %v (persistence disabled)", err)
+		dir = ""
 	}
 	releases := earnings.NewReleaseList(dir, s.logger.Warnf)
 	if s.storage.disableMacroSources {
@@ -65,18 +59,10 @@ func (s *Server) installEarningsTerminalStore() {
 	s.earningsState.earningsTerminal = earnings.NewTerminalStore(path)
 }
 
-// installStreakStore constructs the regime-streak persistence layer.
-// Best-effort: a missing XDG_CACHE_HOME / HOME pair leaves streaks
-// nil and the daemon runs without persistence (every restart resets
-// the counters). The regime-snapshot path nil-guards before calling
-// Tick so the rest of the row population continues unaffected.
+// installStreakStore builds the regime-streak store and the decision journal;
+// Start attaches daemon.db to both.
 func (s *Server) installStreakStore() {
-	dir, err := xdgcache.Root()
-	if err != nil {
-		s.logger.Warnf("regime streaks: resolve cache dir: %v (counters disabled)", err)
-		return
-	}
-	s.regime.streaks = regimecore.NewStreakStore(dir)
+	s.regime.streaks = regimecore.NewStreakStore()
 	if path, err := regimeDecisionsDefaultPath(); err != nil {
 		s.logger.Warnf("regime decisions: resolve state path: %v (journal disabled)", err)
 	} else {
@@ -107,21 +93,11 @@ func (s *Server) installPlatformSettingsStore() {
 }
 
 func (s *Server) installRegimeSeriesCache() {
-	dir, err := regimecore.SeriesCacheDefaultDir()
-	if err != nil {
-		s.logger.Warnf("regime series cache: resolve dir: %v (persistence disabled)", err)
-		return
-	}
-	s.regime.regimeSeries = regimecore.NewSeriesCache(dir, s.warnf)
+	s.regime.regimeSeries = regimecore.NewSeriesCache(s.warnf)
 }
 
 func (s *Server) installRegimeHistoryCache() {
-	dir, err := regimecore.HistoryCacheDefaultDir()
-	if err != nil {
-		s.logger.Warnf("regime history cache: resolve dir: %v (persistence disabled)", err)
-		return
-	}
-	s.regime.regimeHistory = regimecore.NewHistoryCache(dir, s.warnf)
+	s.regime.regimeHistory = regimecore.NewHistoryCache(s.warnf)
 	s.regime.regimeHistory.SetOpenD(s.opendBroker.opend != nil)
 }
 

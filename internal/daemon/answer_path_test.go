@@ -80,7 +80,10 @@ func TestBreadthFetchFailuresAreClassified(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.err.Error(), func(t *testing.T) {
 			now := time.Date(2026, 5, 18, 21, 30, 0, 0, time.UTC)
-			e := spx.New(spx.NewStore(t.TempDir()), failingBarFetcher{err: tc.err}, spx.Options{Clock: func() time.Time { return now }, Workers: 1, Members: []string{"AAA"}})
+			e := spx.New(failingBarFetcher{err: tc.err}, spx.Options{Clock: func() time.Time { return now }, Workers: 1, Members: []string{"AAA"}})
+			if err := e.UseCoreStore(openMarketTestCoreStore(t)); err != nil {
+				t.Fatal(err)
+			}
 			_ = e.Refresh(context.Background())
 			if progress, ok := e.Progress(); !ok || progress.LastFailure != tc.want {
 				t.Fatalf("last failure = %+v (ok %v), want %s", progress, ok, tc.want)

@@ -60,7 +60,7 @@ func TestVVIXHolidayContextPropagatesWithoutConfirming(t *testing.T) {
 		},
 		VolOfVol: rpc.RegimeVolOfVol{Status: rpc.RegimeStatusOK, AsOfDate: "2026-09-04", Last: &vvix},
 	}
-	streaks := regimecore.NewStreakStore(t.TempDir())
+	streaks := newStoredStreaks(t)
 	policies := (&Server{}).populateStreaksWithStore(res, streaks)
 	regimecore.AnnotateMetadata(res, policies)
 	if res.VolOfVol.Freshness.Class != rpc.RegimeFreshnessNotDue || res.VolOfVol.Streak != nil {

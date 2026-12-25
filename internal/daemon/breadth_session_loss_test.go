@@ -26,10 +26,13 @@ func TestTWSRestartEndsBreadthRefreshWithTheSession(t *testing.T) {
 	s, out := sessionLossServer(t, f, "2026-10-07T18:00:00Z") // on duty: a warning would show
 	lane := startBreadthLaneForTest(t, s)
 	members := []string{"AAA", "BBB", "CCC", "DDD"}
-	s.breadthLane.breadth = spx.New(spx.NewStore(t.TempDir()), newBreadthFetcher(s.breadthGatewayConnector), spx.Options{
+	s.breadthLane.breadth = spx.New(newBreadthFetcher(s.breadthGatewayConnector), spx.Options{
 		Logger: s.logger, Clock: s.now, Members: members, Workers: 2,
 		HealthGate: s.breadthLaneHealth, ConnectionOutage: s.breadthConnectionOutage,
 	})
+	if err := s.breadthLane.breadth.UseCoreStore(openMarketTestCoreStore(t)); err != nil {
+		t.Fatal(err)
+	}
 	for i, sym := range members {
 		lane.SeedContractDetails(sym, ibkrlib.ContractDetailsLite{Symbol: sym, SecType: "STK", Exchange: "SMART", PrimaryExch: "NASDAQ", Currency: "USD", ConID: 70001 + i})
 	}

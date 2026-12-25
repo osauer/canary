@@ -30,7 +30,7 @@ func TestShutdownWaitsForTheGammaCompute(t *testing.T) {
 			unwound = true
 			return nil, ctx.Err()
 		}
-		s.gamma = gammazero.New("", deps)
+		s.gamma = gammazero.New(deps)
 		s.gamma.Start(s.serverCtx)
 		if _, err := s.gamma.Read(t.Context(), nil, rpc.GammaZeroSPXParams{Force: true}); err != nil {
 			t.Fatal(err)

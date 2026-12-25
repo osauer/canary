@@ -24,7 +24,6 @@ import (
 // never a guessed date.
 
 const (
-	earningsStoreFilename              = "earnings-dates.json"
 	earningsPersistVersion             = 4
 	earningsIdentityPersistVersion     = 3
 	earningsPreviousPersistVersion     = 2
@@ -112,8 +111,8 @@ type Entry struct {
 	ObservedAt time.Time `json:"observed_at"`
 }
 
-// earningsPersistEnvelopeV1 is deliberately pinned for the unpublished JSON
-// cutover importer. Never point it at the live v4 authority.
+// earningsPersistEnvelopeV1 is the shape of a version 1 document an older
+// daemon left in daemon.db; attaching the store migrates it once.
 type earningsPersistEnvelopeV1 struct {
 	Version int              `json:"version"`
 	Entries map[string]Entry `json:"entries"`
@@ -333,16 +332,8 @@ type Cache struct {
 	authorityRetryNotBefore map[string]time.Time
 }
 
-// NewCacheCold installs the legacy codec without reading it. Server
-// construction runs before the persistence lock, so production uses this and
-// leaves legacy reads exclusively to the unpublished cutover importer.
-func NewCacheCold(dir string, logf, debugf func(string, ...any)) *Cache {
-	c := NewCacheMemory(logf, debugf)
-	c.store = &earningsStore{dir: dir}
-	return c
-}
-
-// NewCacheMemory returns a cache that persists nothing.
+// NewCacheMemory returns a cache that holds nothing and persists nothing until
+// UseCoreStore attaches daemon.db.
 func NewCacheMemory(logf, debugf func(string, ...any)) *Cache {
 	if logf == nil {
 		logf = func(string, ...any) {}
@@ -465,9 +456,8 @@ func (c *Cache) SetIdentityFetcher(fetch IdentityFetcher) error {
 	return nil
 }
 
-// UseCoreStore replaces any legacy JSON projection loaded by construction
-// with the current daemon.db document. Missing state initializes a cold v4
-// document. Failure is returned before the authority pointer or in-memory
+// UseCoreStore attaches daemon.db and takes the earnings document it holds.
+// Missing state initializes a cold v4 document. Failure is returned before the authority pointer or in-memory
 // projection changes.
 func (c *Cache) UseCoreStore(store *corestore.Store) error {
 	if c == nil {

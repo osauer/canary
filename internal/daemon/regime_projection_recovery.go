@@ -163,7 +163,7 @@ func (s *Server) regimeProjectionStreakStore() (*regimecore.StreakStore, error) 
 		return nil, errors.New("regime streak SQLite authority is unavailable")
 	}
 	if s.regime.streaks == nil {
-		streaks := regimecore.NewStreakStore("")
+		streaks := regimecore.NewStreakStore()
 		if err := streaks.UseCoreStore(s.coreStore); err != nil {
 			return nil, err
 		}

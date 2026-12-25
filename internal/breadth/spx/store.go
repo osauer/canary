@@ -9,23 +9,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
-	"github.com/osauer/canary/v5/internal/xdgcache"
 )
 
 // Store persists the engine's current snapshot, constituent windows, and
-// rolling history. UseCoreStore binds normal daemon operation to typed
-// daemon.db state and observations. The directory supplied to NewStore remains
-// for explicit legacy import and isolated codec use.
+// rolling history in daemon.db.
 type Store struct {
-	dir       string // sealed legacy cache; never used after UseCoreStore
 	authority *corestore.Store
 }
+
+// errStoreNotAttached refuses a read or a write before UseCoreStore.
+var errStoreNotAttached = errors.New("breadth authority is not attached")
 
 const (
 	breadthAuthorityScope          = "market/breadth/spx"
@@ -38,34 +34,11 @@ const (
 	breadthHistoryObservationKind  = "breadth_spx.history.v2"
 )
 
-// NewStore returns a Store rooted at dir. The directory is created on
-// first write (lazy mkdir keeps tests that pass an unwritable dir
-// from failing at construction time). dir must be an absolute path
-// or relative to the daemon's working directory; the store does not
-// resolve XDG paths itself — that's the caller's job (see DefaultDir).
-func NewStore(dir string) *Store {
-	return &Store{dir: dir}
-}
-
-// UseCoreStore makes daemon.db the sole runtime persistence path. NewStore's
-// directory remains available only to the explicit cutover importer and
-// isolated legacy codec tests.
-func (s *Store) UseCoreStore(store *corestore.Store) error {
-	if s == nil {
-		return errors.New("breadth store: nil store")
-	}
-	if store == nil {
-		return errors.New("breadth store: nil corestore")
-	}
-	s.authority = store
-	return nil
-}
-
 // LoadSnapshot returns the persisted snapshot or (nil, nil) when no current
 // state exists. A methodology-token mismatch is also treated as no state so an
 // incompatible payload cannot publish zero-valued measurements as current.
 func (s *Store) LoadSnapshot() (*Snapshot, error) {
-	data, ok, err := s.load("snapshot.json", breadthSnapshotStateKind)
+	data, ok, err := s.load(breadthSnapshotStateKind)
 	if err != nil || !ok {
 		return nil, err
 	}
@@ -81,34 +54,31 @@ func (s *Store) LoadSnapshot() (*Snapshot, error) {
 	return &snap, nil
 }
 
-// SaveSnapshot writes snap atomically. Existing file is replaced.
+// SaveSnapshot replaces the stored snapshot.
 func (s *Store) SaveSnapshot(snap Snapshot) error {
-	if s.authority != nil {
-		metadata, err := json.Marshal(struct {
-			Version    int       `json:"version"`
-			AsOf       time.Time `json:"as_of"`
-			SessionKey string    `json:"session_key"`
-			Method     string    `json:"method"`
-			Coverage   int       `json:"coverage"`
-			Members    int       `json:"member_count"`
-		}{
-			Version: 1, AsOf: snap.AsOf, SessionKey: snap.SessionKey,
-			Method: snap.Method, Coverage: snap.Coverage, Members: snap.MemberCount,
-		})
-		if err != nil {
-			return err
-		}
-		return s.saveAuthority(breadthSnapshotStateKind, breadthSnapshotObservationKind, snap.AsOf, snap, metadata)
+	metadata, err := json.Marshal(struct {
+		Version    int       `json:"version"`
+		AsOf       time.Time `json:"as_of"`
+		SessionKey string    `json:"session_key"`
+		Method     string    `json:"method"`
+		Coverage   int       `json:"coverage"`
+		Members    int       `json:"member_count"`
+	}{
+		Version: 1, AsOf: snap.AsOf, SessionKey: snap.SessionKey,
+		Method: snap.Method, Coverage: snap.Coverage, Members: snap.MemberCount,
+	})
+	if err != nil {
+		return err
 	}
-	return s.writeAtomic("snapshot.json", snap)
+	return s.saveAuthority(breadthSnapshotStateKind, breadthSnapshotObservationKind, snap.AsOf, snap, metadata)
 }
 
 // LoadWindows returns the persisted constituent windows, or (nil, nil)
-// when no file exists or the on-disk schema version doesn't match. The
+// when none are stored or the stored schema version doesn't match. The
 // version-mismatch case is intentionally non-fatal: a future format
 // bump triggers a cold-rebuild rather than a daemon error.
 func (s *Store) LoadWindows() (map[string]ConstituentWindow, error) {
-	data, ok, err := s.load("windows.json", breadthWindowsStateKind)
+	data, ok, err := s.load(breadthWindowsStateKind)
 	if err != nil || !ok {
 		return nil, err
 	}
@@ -117,7 +87,7 @@ func (s *Store) LoadWindows() (map[string]ConstituentWindow, error) {
 		return nil, fmt.Errorf("decode windows: %w", err)
 	}
 	if set.Version != CurrentWindowSetVersion {
-		// Future-version files are treated as no-cache: safer to
+		// A future version is treated as no cache: safer to
 		// cold-rebuild than to mis-interpret an unknown schema.
 		return nil, nil
 	}
@@ -131,29 +101,26 @@ func (s *Store) SaveWindows(windows map[string]ConstituentWindow, asOf time.Time
 		AsOf:    asOf,
 		Windows: windows,
 	}
-	if s.authority != nil {
-		metadata, err := json.Marshal(struct {
-			Version     int       `json:"version"`
-			AsOf        time.Time `json:"as_of"`
-			WindowCount int       `json:"window_count"`
-			Method      string    `json:"method"`
-		}{
-			Version: CurrentWindowSetVersion, AsOf: asOf,
-			WindowCount: len(windows), Method: methodConstituentFanout,
-		})
-		if err != nil {
-			return err
-		}
-		return s.saveAuthority(breadthWindowsStateKind, breadthWindowsObservationKind, asOf, set, metadata)
+	metadata, err := json.Marshal(struct {
+		Version     int       `json:"version"`
+		AsOf        time.Time `json:"as_of"`
+		WindowCount int       `json:"window_count"`
+		Method      string    `json:"method"`
+	}{
+		Version: CurrentWindowSetVersion, AsOf: asOf,
+		WindowCount: len(windows), Method: methodConstituentFanout,
+	})
+	if err != nil {
+		return err
 	}
-	return s.writeAtomic("windows.json", set)
+	return s.saveAuthority(breadthWindowsStateKind, breadthWindowsObservationKind, asOf, set, metadata)
 }
 
 // checkpointWindows replaces the resumable window projection without
 // appending a full-map immutable observation. The finalise path calls
 // SaveWindows once per completed pass to retain the canonical observation;
 // interim batches are crash-recovery coordination, not separate market
-// evidence. Legacy standalone mode keeps the same atomic-file behavior.
+// evidence.
 func (s *Store) checkpointWindows(windows map[string]ConstituentWindow, asOf time.Time) error {
 	set := WindowSet{
 		Version: CurrentWindowSetVersion,
@@ -161,7 +128,7 @@ func (s *Store) checkpointWindows(windows map[string]ConstituentWindow, asOf tim
 		Windows: windows,
 	}
 	if s.authority == nil {
-		return s.writeAtomic("windows.json", set)
+		return errStoreNotAttached
 	}
 	payload, err := json.Marshal(set)
 	if err != nil {
@@ -189,11 +156,11 @@ func (s *Store) checkpointWindows(windows map[string]ConstituentWindow, asOf tim
 }
 
 // LoadHistory returns the persisted rolling-history series or (nil,
-// nil) when no file exists yet. Like the other loaders, an unknown
+// nil) when none is stored yet. Like the other loaders, an unknown
 // schema version triggers a cold rebuild rather than an error so a
 // future format bump doesn't poison startup.
 func (s *Store) LoadHistory() ([]HistoryPoint, error) {
-	data, ok, err := s.load("history.json", breadthHistoryStateKind)
+	data, ok, err := s.load(breadthHistoryStateKind)
 	if err != nil || !ok {
 		return nil, err
 	}
@@ -211,49 +178,39 @@ func (s *Store) LoadHistory() ([]HistoryPoint, error) {
 // wipe.
 func (s *Store) SaveHistory(points []HistoryPoint) error {
 	set := HistorySet{Version: CurrentHistorySetVersion, Points: points}
-	if s.authority != nil {
-		now := time.Now().UTC()
-		var latest string
-		if len(points) > 0 {
-			latest = points[len(points)-1].Date
-		}
-		metadata, err := json.Marshal(struct {
-			Version    int       `json:"version"`
-			RecordedAt time.Time `json:"recorded_at"`
-			LatestDate string    `json:"latest_date,omitempty"`
-			PointCount int       `json:"point_count"`
-			Method     string    `json:"method"`
-		}{
-			Version: CurrentHistorySetVersion, RecordedAt: now, LatestDate: latest,
-			PointCount: len(points), Method: methodConstituentFanout,
-		})
-		if err != nil {
-			return err
-		}
-		return s.saveAuthority(breadthHistoryStateKind, breadthHistoryObservationKind, now, set, metadata)
+	now := time.Now().UTC()
+	var latest string
+	if len(points) > 0 {
+		latest = points[len(points)-1].Date
 	}
-	return s.writeAtomic("history.json", set)
+	metadata, err := json.Marshal(struct {
+		Version    int       `json:"version"`
+		RecordedAt time.Time `json:"recorded_at"`
+		LatestDate string    `json:"latest_date,omitempty"`
+		PointCount int       `json:"point_count"`
+		Method     string    `json:"method"`
+	}{
+		Version: CurrentHistorySetVersion, RecordedAt: now, LatestDate: latest,
+		PointCount: len(points), Method: methodConstituentFanout,
+	})
+	if err != nil {
+		return err
+	}
+	return s.saveAuthority(breadthHistoryStateKind, breadthHistoryObservationKind, now, set, metadata)
 }
 
-func (s *Store) load(legacyName, stateKind string) ([]byte, bool, error) {
-	if s.authority != nil {
-		doc, ok, err := s.authority.GetStateDocument(context.Background(), breadthAuthorityScope, stateKind)
-		if err != nil {
-			return nil, false, fmt.Errorf("read breadth authority %s: %w", stateKind, err)
-		}
-		if !ok {
-			return nil, false, nil
-		}
-		return append([]byte(nil), doc.JSON...), true, nil
+func (s *Store) load(stateKind string) ([]byte, bool, error) {
+	if s.authority == nil {
+		return nil, false, errStoreNotAttached
 	}
-	data, err := os.ReadFile(filepath.Join(s.dir, legacyName))
+	doc, ok, err := s.authority.GetStateDocument(context.Background(), breadthAuthorityScope, stateKind)
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil, false, nil
-		}
-		return nil, false, fmt.Errorf("read legacy breadth %s: %w", legacyName, err)
+		return nil, false, fmt.Errorf("read breadth authority %s: %w", stateKind, err)
 	}
-	return data, true, nil
+	if !ok {
+		return nil, false, nil
+	}
+	return append([]byte(nil), doc.JSON...), true, nil
 }
 
 func (s *Store) saveAuthority(stateKind, observationKind string, observedAt time.Time, value any, metadata []byte) error {
@@ -268,6 +225,9 @@ func (s *Store) saveAuthorityPayload(ctx context.Context, stateKind, observation
 	_ = observationKind
 	_ = observedAt
 	_ = metadata
+	if s.authority == nil {
+		return errStoreNotAttached
+	}
 	digest := sha256.Sum256(payload)
 	for range 4 {
 		revision, stored, ok, err := s.authority.StateDocumentDigest(ctx, breadthAuthorityScope, stateKind)
@@ -289,17 +249,17 @@ func (s *Store) saveAuthorityPayload(ctx context.Context, stateKind, observation
 }
 
 // UseCoreStore attaches daemon.db and loads the engine projection from it.
-// Production constructs the engine with Options.DeferStoreLoad so no legacy
-// cache is read before the daemon acquires its persistence lock.
+// The daemon calls it once it holds the persistence lock.
 func (e *Engine) UseCoreStore(store *corestore.Store) error {
 	if e == nil || e.store == nil {
 		return errors.New("breadth engine: nil store")
 	}
+	if store == nil {
+		return errors.New("breadth store: nil corestore")
+	}
 	e.refreshMu.Lock()
 	defer e.refreshMu.Unlock()
-	if err := e.store.UseCoreStore(store); err != nil {
-		return err
-	}
+	e.store.authority = store
 	snapshot, err := e.store.LoadSnapshot()
 	if err != nil {
 		return err
@@ -321,24 +281,4 @@ func (e *Engine) UseCoreStore(store *corestore.Store) error {
 	e.history = history
 	e.mu.Unlock()
 	return nil
-}
-
-// writeAtomic encodes v as JSON and replaces dir/name with the result
-// in a single atomic os.Rename. Pretty-printed (indent=2) so a human
-// debugging the cache can `cat` the file and read it.
-func (s *Store) writeAtomic(name string, v any) error {
-	return xdgcache.WriteJSONAtomic(filepath.Join(s.dir, name), v)
-}
-
-// DefaultDir returns the on-disk cache root the daemon uses by
-// default: $XDG_CACHE_HOME/ibkr/breadth-spx/, falling back to
-// $HOME/.cache/ibkr/breadth-spx/ when XDG_CACHE_HOME is unset (the
-// XDG spec's documented default).
-//
-// Returns an error only if neither XDG_CACHE_HOME nor HOME is set,
-// which on a real OS user account doesn't happen. Tests that need
-// a deterministic path should construct NewStore directly with
-// t.TempDir() rather than relying on this function.
-func DefaultDir() (string, error) {
-	return xdgcache.CacheDir("breadth-spx")
 }

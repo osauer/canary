@@ -114,7 +114,7 @@ func TestGammaCombinedSkipsSPXAfterBackendLinkLoss(t *testing.T) {
 		phases = append(phases, underlying)
 		return nil, errGammaBackendLinkDown
 	}
-	_, err := New("", testDeps(&gammaCaptureLog{})).computeGammaCombined(t.Context(), nil, rpc.GammaZeroParams{}, &atomic.Int32{})
+	_, err := New(testDeps(&gammaCaptureLog{})).computeGammaCombined(t.Context(), nil, rpc.GammaZeroParams{}, &atomic.Int32{})
 	if !errors.Is(err, errGammaBackendLinkDown) {
 		t.Fatalf("err = %v, want errGammaBackendLinkDown", err)
 	}

@@ -42,6 +42,15 @@ func openMarketTestCoreStore(t *testing.T) *corestore.Store {
 	return store
 }
 
+func newStoredStreaks(t *testing.T) *regimecore.StreakStore {
+	t.Helper()
+	streaks := regimecore.NewStreakStore()
+	if err := streaks.UseCoreStore(openMarketTestCoreStore(t)); err != nil {
+		t.Fatal(err)
+	}
+	return streaks
+}
+
 func hygSpyRedSnapshot(at time.Time) *rpc.RegimeSnapshotResult {
 	return &rpc.RegimeSnapshotResult{
 		AsOf: at,
@@ -74,7 +83,7 @@ func hygSpyBlindSnapshot(at time.Time) *rpc.RegimeSnapshotResult {
 // market (rpc.regimeLifecycleOutageHidesConfirmation).
 func TestRegimeHeldRedKeepsItsConfirmationLatch(t *testing.T) {
 	ny := marketcal.NewYork()
-	store := regimecore.NewStreakStore(t.TempDir())
+	store := newStoredStreaks(t)
 	measured := time.Date(2026, 8, 4, 2, 24, 0, 0, ny)
 	(&Server{}).populateStreaksWithStore(hygSpyRedSnapshot(measured), store)
 	store.Latch(regimecore.StreakKeyHYGSPY)
@@ -93,7 +102,7 @@ func TestRegimeHeldRedKeepsItsConfirmationLatch(t *testing.T) {
 
 func TestRegimeBandHeldWhenInputsUnavailable(t *testing.T) {
 	ny := marketcal.NewYork()
-	store := regimecore.NewStreakStore(t.TempDir())
+	store := newStoredStreaks(t)
 	measured := time.Date(2026, 8, 4, 2, 24, 0, 0, ny)
 
 	if p := (&Server{}).populateStreaksWithStore(hygSpyRedSnapshot(measured), store)[rpc.RegimeIndicatorHYGSPY]; p.Band != "red" || p.Held {
@@ -323,7 +332,7 @@ func TestRegimeStreakProjectionSurvivesNotDueFreezeAcrossRestart(t *testing.T) {
 		t.Fatalf("commit regime evaluation: %v", err)
 	}
 
-	restarted := regimecore.NewStreakStore("")
+	restarted := regimecore.NewStreakStore()
 	if err := restarted.UseCoreStore(store); err != nil {
 		t.Fatal(err)
 	}
@@ -388,7 +397,7 @@ func projectionRecoveryPersistSnapshot(t *testing.T, store *corestore.Store, sna
 
 func projectionRecoverySeedStreakStore(t *testing.T, store *corestore.Store, publication regimecore.SnapshotPublication, entries map[string]regimecore.StreakEntry) *regimecore.StreakStore {
 	t.Helper()
-	streaks := regimecore.NewStreakStore("")
+	streaks := regimecore.NewStreakStore()
 	if err := streaks.UseCoreStore(store); err != nil {
 		t.Fatal(err)
 	}
@@ -400,7 +409,7 @@ func projectionRecoverySeedStreakStore(t *testing.T, store *corestore.Store, pub
 
 func projectionRecoverySeedExactProjections(t *testing.T, server *Server, snapshot *rpc.RegimeSnapshotResult, publication regimecore.SnapshotPublication, decisionEvent string) {
 	t.Helper()
-	streaks := regimecore.NewStreakStore("")
+	streaks := regimecore.NewStreakStore()
 	if err := streaks.UseCoreStore(server.coreStore); err != nil {
 		t.Fatal(err)
 	}

@@ -72,9 +72,12 @@ func TestHistoryStallFallbacksStayQuiet(t *testing.T) {
 	}
 
 	var warns []string
-	cache := regimecore.NewHistoryCache(t.TempDir(), func(format string, args ...any) {
+	cache := regimecore.NewHistoryCache(func(format string, args ...any) {
 		warns = append(warns, fmt.Sprintf(format, args...))
 	})
+	if err := cache.UseCoreStore(openMarketTestCoreStore(t)); err != nil {
+		t.Fatal(err)
+	}
 	cache.Put("HYG", 365, []ibkrlib.HistoricalBar{{Date: "20260925", Close: 80}}, time.Now())
 	cache.WarnFallback("HYG", 365, nil, stalledHistoryError())
 	if len(warns) != 0 {

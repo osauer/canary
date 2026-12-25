@@ -424,6 +424,3 @@ func validEarningsIdentityOutcome(outcome string) bool {
 func validSourceFailure(failure rpc.SourceFailure) bool {
 	return rpc.ValidSourceFailure(&failure) && !failure.FailedAt.IsZero()
 }
-
-// earningsStore persists v4 state across restarts. The JSON save/load methods
-// remain v1-only for the sealed legacy cutover path and isolated tests.

@@ -17,11 +17,9 @@ import (
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
-// attachCoreMarketAuthority is the single startup switch for every
-// market-observation projection. The Server constructors still build legacy
-// codecs so the cutover importer can read them, but startup must call this
+// attachCoreMarketAuthority attaches daemon.db to every market-observation
+// projection. The Server constructors build them cold; startup must call this
 // under the persistence lock before opening the daemon socket or gateway.
-// After success, no listed store reads or writes a legacy path.
 func (s *Server) attachCoreMarketAuthority(store *corestore.Store) error {
 	if s == nil {
 		return errors.New("attach market authority: nil server")

@@ -70,16 +70,11 @@ type gammaZeroCache struct {
 	// the three scopes can't step on each other's state.
 	slots map[string]*gammaSlot
 
-	// store is the optional on-disk persistence layer. nil = pure
-	// in-memory (tests use this). Set once at construction by
-	// newGammaZeroCacheWithStore — never modified after, so reads
+	// store is the optional persistence layer. nil = pure in-memory
+	// (tests use this). Set at construction or by useCoreStore, before
+	// the cache serves callers, and never modified after, so reads
 	// from the spawnJob goroutine don't need the cache mutex.
 	store *gammastore.ZeroStore
-	// skewDiag is the optional skew-fit calibration journal. nil = no
-	// journaling (tests, store-less constructions). Set once before
-	// the cache serves callers and never modified after, so the
-	// spawnJob goroutine reads it lock-less like store.
-	skewDiag *gammaSkewDiagJournal
 	// log is the logger used for persistence warnings. nil-safe via
 	// gammaLogf wrapper.
 	log gammaLogger
@@ -923,26 +918,18 @@ func (c *gammaZeroCache) spawnJob(parent context.Context, scope, key string, now
 		// shutdown, force() supersede) must not overwrite the last
 		// cleanly-computed snapshot on disk.
 		//
-		// Persistence runs off the cache mutex; c.store is set once
-		// at construction and never modified, so reading it lock-
-		// less is safe. Save errors degrade to warnings only — the
+		// Persistence runs off the cache mutex; c.store is set
+		// before the first compute and never modified after, so
+		// reading it lockless is safe. Save errors degrade to warnings only — the
 		// in-memory cache still serves callers correctly.
 		if c.store != nil && bgCtx.Err() == nil {
 			if saveErr := c.store.Save(scope, key, res); saveErr != nil {
 				gammaLogf{inner: c.log}.Warnf("gamma cache: persist scope=%s: %v", scope, saveErr)
 			}
 		}
-		// Skew-fit calibration journal, under the same cancellation
-		// guard as Save: a force()-superseded or shutdown-torn result
-		// must not enter the calibration set either.
-		if c.skewDiag != nil && bgCtx.Err() == nil {
-			if diagErr := c.skewDiag.append(time.Now(), scope, key, job.result); diagErr != nil {
-				gammaLogf{inner: c.log}.Warnf("gamma skew diag: append scope=%s: %v", scope, diagErr)
-			}
-		}
 		// Use the caller's clock origin plus elapsed wall time. Production gets
 		// the real publication time, while tests that use synthetic dates stay
-		// deterministic. This is deliberately after persistence/journaling: a
+		// deterministic. This is deliberately after persistence: a
 		// successful result earns its full quiet period only once it is publishable.
 		job.completedAt = now.Add(time.Since(wallStartedAt))
 	})
@@ -1738,22 +1725,14 @@ func gammaProgressStage(scope string, progress int32) string {
 	}
 }
 
-// useCoreStore attaches both the served gamma snapshot store and the skew
-// diagnostics stream without relying on legacy path resolution.
+// useCoreStore attaches the store of served snapshots, before the first use of
+// the cache.
 func (c *gammaZeroCache) useCoreStore(store *corestore.Store) error {
-	if c == nil {
-		return errors.New("gamma cache: nil cache")
+	if store == nil {
+		return errors.New("gamma-zero cache: nil corestore")
 	}
-	if c.store == nil {
-		c.store = gammastore.NewZeroStore("")
-	}
-	if err := c.store.UseCoreStore(store); err != nil {
-		return err
-	}
-	if c.skewDiag == nil {
-		c.skewDiag = &gammaSkewDiagJournal{}
-	}
-	return c.skewDiag.UseCoreStore(store)
+	c.store = gammastore.NewZeroStore(store)
+	return nil
 }
 
 // expiryGridFallbackInfo travels from buildPickedExpirations back to

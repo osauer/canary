@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -19,10 +20,19 @@ import (
 
 // refusedSeriesCache is a cache holding a series whose 12-hour fresh window
 // has lapsed, on a clock the test moves.
-func refusedSeriesCache(t *testing.T, dir string, clock *time.Time) *regimecore.SeriesCache {
+func refusedSeriesCache(t *testing.T, core *corestore.Store, clock *time.Time) *regimecore.SeriesCache {
 	t.Helper()
-	cache := regimecore.NewSeriesCache(dir, nil)
+	cache := newStoredSeriesCache(t, core, nil)
 	cache.SetNowForTest(func() time.Time { return *clock })
+	return cache
+}
+
+func newStoredSeriesCache(t *testing.T, core *corestore.Store, warnf func(format string, args ...any)) *regimecore.SeriesCache {
+	t.Helper()
+	cache := regimecore.NewSeriesCache(warnf)
+	if err := cache.UseCoreStore(core); err != nil {
+		t.Fatal(err)
+	}
 	return cache
 }
 
@@ -31,8 +41,8 @@ func refusedSeriesCache(t *testing.T, dir string, clock *time.Time) *regimecore.
 // about 30 times an hour for both.
 func TestRegimeSeriesCacheBacksOffARefusingPublisher(t *testing.T) {
 	clock := time.Date(2026, 12, 19, 6, 45, 0, 0, time.UTC)
-	dir := t.TempDir()
-	cache := refusedSeriesCache(t, dir, &clock)
+	core := openMarketTestCoreStore(t)
+	cache := refusedSeriesCache(t, core, &clock)
 	cache.Put(fredSeriesHYOAS, []regimecore.SeriesPoint{{Date: clock.Add(-48 * time.Hour), Value: 3.71}}, clock.Add(-13*time.Hour))
 
 	asked := 0
@@ -70,7 +80,7 @@ func TestRegimeSeriesCacheBacksOffARefusingPublisher(t *testing.T) {
 
 	// A restart keeps the backoff: the next attempt is stored with the series.
 	asked = 0
-	restarted := refusedSeriesCache(t, dir, &clock)
+	restarted := refusedSeriesCache(t, core, &clock)
 	if _, waiting := restarted.BackingOffForTest(fredSeriesHYOAS, clock); !waiting {
 		t.Fatal("a restarted daemon forgot the open refusal")
 	}
@@ -96,7 +106,7 @@ func TestRegimeSeriesCacheBacksOffARefusingPublisher(t *testing.T) {
 // With nothing retained, a read inside the backoff fails without a request.
 func TestRegimeSeriesCacheBackoffWithoutRetainedSeries(t *testing.T) {
 	clock := time.Date(2026, 12, 19, 6, 45, 0, 0, time.UTC)
-	cache := refusedSeriesCache(t, t.TempDir(), &clock)
+	cache := refusedSeriesCache(t, openMarketTestCoreStore(t), &clock)
 	asked := 0
 	refuse := func(context.Context, string) ([]regimecore.SeriesPoint, error) {
 		asked++
@@ -117,7 +127,7 @@ func TestRegimeSeriesCacheBackoffWithoutRetainedSeries(t *testing.T) {
 // must not delay the next start's read or mark the publisher.
 func TestRegimeSeriesCacheIgnoresACancelledRead(t *testing.T) {
 	clock := time.Date(2026, 12, 19, 6, 45, 0, 0, time.UTC)
-	cache := refusedSeriesCache(t, t.TempDir(), &clock)
+	cache := refusedSeriesCache(t, openMarketTestCoreStore(t), &clock)
 	cache.Put(fredSeriesHYOAS, []regimecore.SeriesPoint{{Date: clock.Add(-48 * time.Hour), Value: 3.71}}, clock.Add(-13*time.Hour))
 	ctx, cancel := context.WithCancel(t.Context())
 	points, err := cache.Fetch(ctx, fredSeriesHYOAS, func(ctx context.Context, _ string) ([]regimecore.SeriesPoint, error) {
@@ -141,7 +151,7 @@ func TestRegimeSeriesCacheIgnoresACancelledRead(t *testing.T) {
 func TestRegimeSeriesRefusalShowsOnDataHealthRow(t *testing.T) {
 	lastAnswer := time.Date(2026, 12, 18, 17, 45, 0, 0, time.UTC)
 	clock := lastAnswer.Add(13 * time.Hour)
-	cache := refusedSeriesCache(t, t.TempDir(), &clock)
+	cache := refusedSeriesCache(t, openMarketTestCoreStore(t), &clock)
 	for _, id := range []string{fredSeriesHYOAS, fredSeriesIGOAS} {
 		cache.Put(id, []regimecore.SeriesPoint{{Date: time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC), Value: 3.71}}, lastAnswer)
 	}
@@ -234,9 +244,9 @@ func TestRefusedCreditSeriesReachesTheDataHealthReport(t *testing.T) {
 		}})
 	}
 
-	want := credit(regimecore.NewSeriesCache(t.TempDir(), nil), func(_ context.Context, id string) ([]regimecore.SeriesPoint, error) { return answered[id], nil })
+	want := credit(newStoredSeriesCache(t, openMarketTestCoreStore(t), nil), func(_ context.Context, id string) ([]regimecore.SeriesPoint, error) { return answered[id], nil })
 
-	cache := regimecore.NewSeriesCache(t.TempDir(), nil)
+	cache := newStoredSeriesCache(t, openMarketTestCoreStore(t), nil)
 	for id, points := range answered {
 		cache.Put(id, points, now.Add(-30*time.Hour))
 	}
@@ -322,7 +332,7 @@ func TestRegimeSeriesRefusalRowShowsTheMoreSevereSibling(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			clock := now
-			cache := refusedSeriesCache(t, t.TempDir(), &clock)
+			cache := refusedSeriesCache(t, openMarketTestCoreStore(t), &clock)
 			tc.setup(cache)
 			row := currentRow()
 			cache.ApplyRefusal(&row, now, fredSeriesHYOAS, fredSeriesIGOAS)
@@ -339,7 +349,7 @@ func TestRegimeSeriesRefusalRowShowsTheMoreSevereSibling(t *testing.T) {
 func TestRegimeDataHealthNamesEveryCachedSeriesRefusal(t *testing.T) {
 	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
 	clock := now
-	cache := refusedSeriesCache(t, t.TempDir(), &clock)
+	cache := refusedSeriesCache(t, openMarketTestCoreStore(t), &clock)
 	forbidden := regimecore.NewPublicSourceStatusError("https://cboe.example/file", "403 Forbidden")
 	rows := map[string]string{"regime:vix_term": "CBOE_VIX3M", "regime:vvix": "CBOE_VVIX", "regime:credit": fredSeriesHYOAS, "regime:funding": regimecore.FREDSeriesCP3M}
 	for _, id := range rows {

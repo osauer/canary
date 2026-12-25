@@ -43,7 +43,7 @@ func TestRegimeStartsOnAStoreWrittenBeforeClosesOnly(t *testing.T) {
 		Sessions: 9, LastValue: price, EligibleLatched: true,
 	}
 	projectionRecoverySeedStreakStore(t, store, publication, map[string]regimecore.StreakEntry{regimecore.StreakKeyHYGSPY: stored})
-	restarted := regimecore.NewStreakStore("")
+	restarted := regimecore.NewStreakStore()
 	if err := restarted.UseCoreStore(store); err != nil {
 		t.Fatal(err)
 	}

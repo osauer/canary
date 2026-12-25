@@ -16,6 +16,11 @@ import (
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
+// carriedOISource names the kept open-interest records in the diagnostics
+// output. The records are in daemon.db; the value is the name of the file older
+// releases kept them in.
+const carriedOISource = "gamma-open-interest.json"
+
 // gammaLogger is the minimal logging surface computeGammaZeroFor uses to
 // emit kickoff / progress / abort lines. Defined as an interface so tests
 // can drive the compute with a no-op recorder; production passes the
@@ -238,7 +243,7 @@ func (d *gammaCollectionDiagnostics) notePriced(j gammaLegSpec, ivSource string,
 	case oiCarried:
 		row.OICarriedForwardLegs++
 		if row.CarriedForwardSource == "" {
-			row.CarriedForwardSource = gammastore.OIStateFilename
+			row.CarriedForwardSource = carriedOISource
 		}
 		if row.CarriedForwardObservedAt == "" && !observedAt.IsZero() {
 			row.CarriedForwardObservedAt = observedAt.Format(time.RFC3339)

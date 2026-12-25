@@ -39,7 +39,7 @@ func TestGammaWaitDoesNotSitOutASilentBroker(t *testing.T) {
 		}
 		return func() { _ = c.UnsubscribeMarketData(symbol) }, nil
 	}
-	s := New("", deps)
+	s := New(deps)
 	if _, err := s.Read(t.Context(), c, rpc.GammaZeroSPXParams{Force: true, Scope: rpc.GammaZeroScopeSPY}); err != nil {
 		t.Fatal(err)
 	}

@@ -44,14 +44,9 @@ import (
 // breadth use, so a human triaging breadth values can still confirm
 // which list is in play.
 func (s *Server) installBreadthEngine() {
-	dir, err := spx.DefaultDir()
-	if err != nil {
-		s.logger.Warnf("breadth: resolve cache dir: %v (engine disabled)", err)
-		return
-	}
 	fetcher := newBreadthFetcher(s.breadthGatewayConnector)
-	s.breadthLane.breadth = spx.New(spx.NewStore(dir), fetcher, spx.Options{
-		Logger: s.logger, MembersFn: s.resolveBreadthMembers, DeferStoreLoad: true,
+	s.breadthLane.breadth = spx.New(fetcher, spx.Options{
+		Logger: s.logger, MembersFn: s.resolveBreadthMembers,
 		HealthGate: s.breadthLaneHealth, ConnectionOutage: s.breadthConnectionOutage,
 	})
 }
@@ -148,7 +143,7 @@ func (s *Server) resolveBreadthMembers() []string {
 // pushes new lists into the breadth engine.
 //
 // Construction is best-effort:
-//   - breadth engine missing (cache-dir failure) → no refresher.
+//   - breadth engine missing → no refresher.
 //   - members cache path unresolvable (HOME unset) → no refresher.
 //
 // The CANARY_SPX_MEMBERS_AUTO_REFRESH env var (symmetric override:

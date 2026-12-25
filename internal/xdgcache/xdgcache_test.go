@@ -10,21 +10,17 @@ import (
 	"testing"
 )
 
-func TestWriteJSONAtomicAndLock(t *testing.T) {
+func TestWriteAtomicAndLock(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "sub", "cache.json")
-	payload := struct {
-		Version int    `json:"version"`
-		Symbol  string `json:"symbol"`
-	}{Version: 1, Symbol: "SYNTH"}
-	if err := WriteJSONAtomic(target, payload); err != nil {
-		t.Fatalf("WriteJSONAtomic: %v", err)
+	const want = "{\n  \"version\": 1,\n  \"symbol\": \"SYNTH\"\n}\n"
+	if err := WriteAtomic(target, []byte(want)); err != nil {
+		t.Fatalf("WriteAtomic: %v", err)
 	}
 	raw, err := os.ReadFile(target)
 	if err != nil {
 		t.Fatalf("ReadFile: %v", err)
 	}
-	const want = "{\n  \"version\": 1,\n  \"symbol\": \"SYNTH\"\n}\n"
 	if string(raw) != want {
 		t.Fatalf("got %q, want %q", string(raw), want)
 	}

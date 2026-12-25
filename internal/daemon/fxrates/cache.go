@@ -55,7 +55,7 @@ type Cache struct {
 	degraded map[string]bool
 	// store persists last-known-good rates across daemon restarts; nil
 	// (New) keeps the cache memory-only.
-	store *Store
+	store *store
 	// lastPersist throttles store flushes to persistMinInterval (or
 	// persistUnchangedInterval when no rate value changed).
 	lastPersist time.Time
@@ -71,18 +71,15 @@ func New(now func() time.Time) *Cache {
 	return &Cache{now: now, rates: map[string]cachedRate{}, degraded: map[string]bool{}}
 }
 
-// NewWithStoreCold installs the legacy codec path without reading
-// it; the unpublished cutover importer is the only production legacy reader.
-func NewWithStoreCold(store *Store, now func() time.Time, infof, warnf func(format string, args ...any)) *Cache {
+// NewLogged is New with the lines a failing store and its recovery write.
+func NewLogged(now func() time.Time, infof, warnf func(format string, args ...any)) *Cache {
 	c := New(now)
-	c.store = store
 	c.infof, c.warnf = infof, warnf
 	return c
 }
 
-// UseCoreStore replaces any eagerly loaded legacy projection with daemon.db.
-// Missing SQLite state is an intentional cold start. Once this succeeds the
-// attached Store cannot fall back to or mirror fx-rates.json.
+// UseCoreStore attaches daemon.db and takes the rates it holds; none is a cold
+// start.
 func (f *Cache) UseCoreStore(store *corestore.Store) error {
 	if f == nil {
 		return errors.New("fx rate cache: nil cache")
@@ -92,13 +89,11 @@ func (f *Cache) UseCoreStore(store *corestore.Store) error {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.store == nil {
-		f.store = NewStore("")
-	}
-	loaded, err := f.store.useCoreStore(store, f.now())
+	attached, loaded, err := attachStore(store, f.now())
 	if err != nil {
 		return err
 	}
+	f.store = attached
 	f.rates = loaded
 	f.degraded = map[string]bool{}
 	f.lastPersist = time.Time{}

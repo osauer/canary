@@ -46,7 +46,7 @@ func TestEarningsRefusedProviderBacksOff(t *testing.T) {
 	var requests atomic.Int32
 	refuse.Store(true)
 	srv := refusingEarningsServer(t, &refuse, &requests)
-	cache := NewCacheCold(t.TempDir(), nil, nil)
+	cache := newStoredCache(t, nil, nil)
 	cache.fetchURL = srv.URL + "/api/analyst/%s/earnings-date"
 	now := time.Date(2026, 12, 19, 6, 0, 0, 0, time.UTC)
 	cache.clock = func() time.Time { return now }
@@ -143,7 +143,7 @@ func TestEarningsDataHealthRow(t *testing.T) {
 	var refuse atomic.Bool
 	var requests atomic.Int32
 	srv := refusingEarningsServer(t, &refuse, &requests)
-	cache := NewCacheCold(t.TempDir(), nil, nil)
+	cache := newStoredCache(t, nil, nil)
 	cache.fetchURL = srv.URL + "/api/analyst/%s/earnings-date"
 	start := time.Date(2026, 12, 19, 6, 0, 0, 0, time.UTC)
 	now := start
@@ -174,7 +174,7 @@ func TestEarningsDataHealthRow(t *testing.T) {
 		t.Fatalf("refused past the daily cadence: %+v, want limited with the failure and next attempt", row)
 	}
 
-	fresh := NewCacheCold(t.TempDir(), nil, nil)
+	fresh := newStoredCache(t, nil, nil)
 	fresh.fetchURL = cache.fetchURL
 	fresh.clock = cache.clock
 	fresh.RefreshTarget(context.Background(), RefreshTarget{Symbol: "SYNTH"})
@@ -193,7 +193,7 @@ func TestEarningsDataHealthUsesEntitledWSHDuringNasdaqRefusal(t *testing.T) {
 	var refuse atomic.Bool
 	var requests atomic.Int32
 	srv := refusingEarningsServer(t, &refuse, &requests)
-	cache := NewCacheCold(t.TempDir(), nil, nil)
+	cache := newStoredCache(t, nil, nil)
 	cache.fetchURL = srv.URL + "/api/analyst/%s/earnings-date"
 	start := time.Date(2026, 12, 16, 15, 0, 0, 0, time.UTC)
 	now := start

@@ -132,14 +132,18 @@ func TestRatesSurviveARestartUntilTheyAreTooOld(t *testing.T) {
 func TestAFailingStoreWarnsOnceAndKeepsTheRates(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 11, 6, 21, 0, 0, 0, time.UTC)
-	dir := filepath.Join(t.TempDir(), "cache")
-	if err := os.WriteFile(dir, nil, 0o600); err != nil { // a file where the directory must be
-		t.Fatal(err)
-	}
+	path := storePath(t)
+	core := openStore(t, path)
 	var infos, warns []string
-	cache := NewWithStoreCold(NewStore(dir), func() time.Time { return now },
+	cache := NewLogged(func() time.Time { return now },
 		func(f string, a ...any) { infos = append(infos, fmt.Sprintf(f, a...)) },
 		func(f string, a ...any) { warns = append(warns, fmt.Sprintf(f, a...)) })
+	if err := cache.UseCoreStore(core); err != nil {
+		t.Fatal(err)
+	}
+	if err := core.Close(); err != nil { // a closed store refuses every save
+		t.Fatal(err)
+	}
 	for _, rate := range []float64{0.80, 0.81, 0.82} {
 		cache.Put("EUR", "USD", rate)
 		now = now.Add(persistMinInterval)
@@ -150,9 +154,7 @@ func TestAFailingStoreWarnsOnceAndKeepsTheRates(t *testing.T) {
 	if rate, _, ok := cache.Get("EUR", "USD", TTL); !ok || rate != 0.82 {
 		t.Fatalf("rate %v held=%v while the store fails", rate, ok)
 	}
-	if err := os.Remove(dir); err != nil {
-		t.Fatal(err)
-	}
+	cache.store.authority = openStore(t, path)
 	cache.Put("EUR", "USD", 0.9)
 	if len(warns) != 1 || len(infos) != 1 {
 		t.Fatalf("after recovery: warnings %q, infos %q", warns, infos)

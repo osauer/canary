@@ -9,18 +9,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
-	"github.com/osauer/canary/v5/internal/xdgcache"
 )
 
+// earningsStore persists v4 state in daemon.db across restarts.
 type earningsStore struct {
-	dir       string
 	authority *corestore.Store
 	revision  int64
 }
@@ -57,7 +55,7 @@ func (s *earningsStore) useCoreStore(store *corestore.Store, now time.Time) (map
 		}
 		switch header.Version {
 		case earningsLegacyVersion:
-			legacy, err := decodeEarningsEnvelopeV1(doc.JSON, now, true)
+			legacy, err := decodeEarningsEnvelopeV1(doc.JSON, now)
 			if err != nil {
 				return nil, fmt.Errorf("decode earnings authority v1: %w", err)
 			}
@@ -115,8 +113,7 @@ func persistMigratedEarnings(store *corestore.Store, revision int64, symbols map
 	return doc, nil
 }
 
-// loadEvents reads the kept events by symbol from the authority; a cache
-// without one (tests, tools) keeps events in memory only.
+// loadEvents reads the kept events by symbol from the authority.
 func (s *earningsStore) loadEvents(ctx context.Context) (map[string][]Event, error) {
 	out := map[string][]Event{}
 	if s == nil || s.authority == nil {
@@ -155,17 +152,7 @@ func (s *earningsStore) commitBound(
 		return nil, errors.New("earnings state builder is required")
 	}
 	if s.authority == nil {
-		candidate, err := build(0, nil)
-		if err != nil {
-			return nil, err
-		}
-		if err := validateEarningsSymbols(candidate, now); err != nil {
-			return nil, err
-		}
-		if err := s.save(resolvedEarningsEntries(candidate, now)); err != nil {
-			return nil, err
-		}
-		return candidate, nil
+		return nil, errors.New("earnings authority is not attached")
 	}
 	if len(observations) == 0 {
 		candidate, err := build(s.revision+1, nil)
@@ -217,36 +204,24 @@ func (s *earningsStore) commitBound(
 	return candidate, nil
 }
 
-func decodeEarningsEnvelopeV1(data []byte, now time.Time, strict bool) (map[string]Entry, error) {
+func decodeEarningsEnvelopeV1(data []byte, now time.Time) (map[string]Entry, error) {
 	var env earningsPersistEnvelopeV1
-	var err error
-	if strict {
-		if err := rejectDuplicateJSONKeys(data); err != nil {
-			return nil, fmt.Errorf("decode earnings cache: %w", err)
-		}
-		err = stateio.DecodeStrictJSON(data, &env)
-	} else {
-		err = json.Unmarshal(data, &env)
+	if err := rejectDuplicateJSONKeys(data); err != nil {
+		return nil, fmt.Errorf("decode earnings cache: %w", err)
 	}
-	if err != nil {
+	if err := stateio.DecodeStrictJSON(data, &env); err != nil {
 		return nil, fmt.Errorf("decode earnings cache: %w", err)
 	}
 	if env.Version != earningsLegacyVersion {
-		if strict {
-			return nil, fmt.Errorf("invalid earnings version %d", env.Version)
-		}
-		return nil, nil
+		return nil, fmt.Errorf("invalid earnings version %d", env.Version)
 	}
-	if strict && env.Entries == nil {
+	if env.Entries == nil {
 		return nil, errors.New("earnings authority has no entries map")
 	}
 	entries := make(map[string]Entry, len(env.Entries))
 	for sym, entry := range env.Entries {
 		if err := validateEarningsRow(sym, entry, now); err != nil {
-			if strict {
-				return nil, err
-			}
-			continue
+			return nil, err
 		}
 		if now.Sub(entry.ObservedAt) <= earningsTTL {
 			entries[strings.ToUpper(sym)] = entry
@@ -597,15 +572,6 @@ func validateEarningsRowShape(sym string, entry Entry) error {
 	}
 }
 
-// save writes only the sealed v1 JSON format used by the cutover importer.
-func (s *earningsStore) save(entries map[string]Entry) error {
-	if s.authority != nil {
-		return errors.New("legacy earnings save unavailable after SQLite authority attachment")
-	}
-	env := earningsPersistEnvelopeV1{Version: earningsLegacyVersion, Entries: entries}
-	return xdgcache.WriteJSONAtomic(filepath.Join(s.dir, earningsStoreFilename), env)
-}
-
 func migrateEarningsV1(entries map[string]Entry, now time.Time) map[string]SymbolState {
 	symbols := make(map[string]SymbolState, len(entries))
 	for symbol, entry := range entries {
@@ -624,17 +590,6 @@ func migrateEarningsV1(entries map[string]Entry, now time.Time) map[string]Symbo
 		}
 	}
 	return symbols
-}
-
-func resolvedEarningsEntries(symbols map[string]SymbolState, now time.Time) map[string]Entry {
-	entries := map[string]Entry{}
-	for symbol, state := range symbols {
-		resolution := resolveEarningsState(state.Providers, state.Identity, now)
-		if resolution.Status == rpc.EarningsStatusDate && resolution.Entry != nil {
-			entries[symbol] = *resolution.Entry
-		}
-	}
-	return entries
 }
 
 func cloneEarningsSymbols(in map[string]SymbolState) map[string]SymbolState {

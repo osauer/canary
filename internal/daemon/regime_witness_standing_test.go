@@ -36,7 +36,7 @@ func TestConfirmedStressHoldsThroughTheTermRowsNotDueWindow(t *testing.T) {
 		in.spy = append(in.spy, ibkrlib.HistoricalBar{Date: d.date, Close: d.spy, High: d.spy})
 		in.vvix = append(in.vvix, regimecore.SeriesPoint{Date: d.day, Value: d.vvix})
 	}
-	streaks := regimecore.NewStreakStore(t.TempDir()).CloneForRegimeEvaluation()
+	streaks := regimecore.NewStreakStore().CloneForRegimeEvaluation()
 	evaluate := func(snap *rpc.RegimeSnapshotResult) *rpc.RegimeSnapshotResult {
 		snap.TapeSessionState, snap.TapeSessionReason, snap.TapeNextOpen = rpc.TapeSessionFor(snap.AsOf)
 		vote, policies := regimeReplayVoteOnly(snap, (&Server{}).populateStreaksWithStore(snap, streaks))

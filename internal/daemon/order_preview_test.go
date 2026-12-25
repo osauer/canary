@@ -47,7 +47,7 @@ func newTestServer(t *testing.T) *Server {
 		},
 	}
 	s.installSubs()
-	s.gamma = gammazero.New("", s.gammaDeps())
+	s.gamma = gammazero.New(s.gammaDeps())
 	return s
 }
 

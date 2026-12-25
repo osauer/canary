@@ -5,11 +5,7 @@ package gammastore
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,12 +14,10 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
-	"github.com/osauer/canary/v5/internal/xdgcache"
 )
 
 const (
 	gammaOIPersistVersion  = 1
-	OIStateFilename        = "gamma-open-interest.json"
 	gammaOIStateKind       = "gamma_open_interest.current.v1"
 	gammaOIObservationKind = "gamma_open_interest.snapshot.v1"
 	gammaOIAuthorityScope  = "market/gamma/open-interest"
@@ -38,7 +32,6 @@ const (
 // the hours when the broker serves none.
 type OpenInterestStore struct {
 	mu        sync.Mutex
-	dir       string // sealed legacy cache; never used after UseCoreStore
 	authority *corestore.Store
 }
 
@@ -63,24 +56,9 @@ type OIRecord struct {
 	GatewaySource string    `json:"gateway_source,omitempty"`
 }
 
-// NewOpenInterestStore returns a store over the legacy cache directory dir
-// until UseCoreStore attaches daemon.db.
-func NewOpenInterestStore(dir string) *OpenInterestStore {
-	return &OpenInterestStore{dir: dir}
-}
-
-// UseCoreStore makes daemon.db the only authority; dir is no longer read.
-func (s *OpenInterestStore) UseCoreStore(store *corestore.Store) error {
-	if s == nil {
-		return errors.New("gamma OI: nil store")
-	}
-	if store == nil {
-		return errors.New("gamma OI: nil corestore")
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.authority = store
-	return nil
+// NewOpenInterestStore returns a store over daemon.db.
+func NewOpenInterestStore(core *corestore.Store) *OpenInterestStore {
+	return &OpenInterestStore{authority: core}
 }
 
 // OIKey identifies one option leg across sessions.
@@ -124,27 +102,12 @@ func (s *OpenInterestStore) Load() (map[string]OIRecord, error) {
 }
 
 func (s *OpenInterestStore) loadLocked() (map[string]OIRecord, error) {
-	var data []byte
-	if s.authority != nil {
-		var ok bool
-		var err error
-		data, ok, err = stateio.LoadMarketState(s.authority, gammaOIAuthorityScope, gammaOIStateKind)
-		if err != nil {
-			return nil, fmt.Errorf("read gamma OI authority: %w", err)
-		}
-		if !ok {
-			return map[string]OIRecord{}, nil
-		}
-	} else {
-		path := filepath.Join(s.dir, OIStateFilename)
-		var err error
-		data, err = os.ReadFile(path)
-		if err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
-				return map[string]OIRecord{}, nil
-			}
-			return nil, fmt.Errorf("read legacy gamma OI state: %w", err)
-		}
+	data, ok, err := stateio.LoadMarketState(s.authority, gammaOIAuthorityScope, gammaOIStateKind)
+	if err != nil {
+		return nil, fmt.Errorf("read gamma OI authority: %w", err)
+	}
+	if !ok {
+		return map[string]OIRecord{}, nil
 	}
 	var env gammaOIStateEnvelope
 	if err := json.Unmarshal(data, &env); err != nil {
@@ -210,32 +173,29 @@ func (s *OpenInterestStore) SaveMerged(updates map[string]OIRecord) error {
 		UpdatedAt: now,
 		Contracts: current,
 	}
-	if s.authority != nil {
-		payload, err := json.Marshal(env)
-		if err != nil {
-			return fmt.Errorf("encode gamma OI authority: %w", err)
-		}
-		metadata, err := json.Marshal(struct {
-			Version       int       `json:"version"`
-			UpdatedAt     time.Time `json:"updated_at"`
-			ContractCount int       `json:"contract_count"`
-			UpdateCount   int       `json:"update_count"`
-			Method        string    `json:"method"`
-		}{
-			Version: gammaOIPersistVersion, UpdatedAt: now,
-			ContractCount: len(current), UpdateCount: len(updates),
-			Method: "IBKR generic tick 101 openInterest",
-		})
-		if err != nil {
-			return fmt.Errorf("encode gamma OI metadata: %w", err)
-		}
-		return stateio.SaveMarketState(s.authority, gammaOIAuthorityScope, gammaOIStateKind, corestore.ObservationInput{
-			ScopeKey: gammaOIAuthorityScope, Source: gammaOISource,
-			Kind: gammaOIObservationKind, ObservedAt: now,
-			ContentType: "application/json", Payload: payload, MetadataJSON: metadata, DecisionEligible: true,
-		})
+	payload, err := json.Marshal(env)
+	if err != nil {
+		return fmt.Errorf("encode gamma OI authority: %w", err)
 	}
-	return xdgcache.WriteJSONAtomic(filepath.Join(s.dir, OIStateFilename), env)
+	metadata, err := json.Marshal(struct {
+		Version       int       `json:"version"`
+		UpdatedAt     time.Time `json:"updated_at"`
+		ContractCount int       `json:"contract_count"`
+		UpdateCount   int       `json:"update_count"`
+		Method        string    `json:"method"`
+	}{
+		Version: gammaOIPersistVersion, UpdatedAt: now,
+		ContractCount: len(current), UpdateCount: len(updates),
+		Method: "IBKR generic tick 101 openInterest",
+	})
+	if err != nil {
+		return fmt.Errorf("encode gamma OI metadata: %w", err)
+	}
+	return stateio.SaveMarketState(s.authority, gammaOIAuthorityScope, gammaOIStateKind, corestore.ObservationInput{
+		ScopeKey: gammaOIAuthorityScope, Source: gammaOISource,
+		Kind: gammaOIObservationKind, ObservedAt: now,
+		ContentType: "application/json", Payload: payload, MetadataJSON: metadata, DecisionEligible: true,
+	})
 }
 
 // ValidCarriedOI reports whether rec may still stand in for a live reading:

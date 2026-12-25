@@ -29,6 +29,21 @@ func privateTestDir(t *testing.T) string {
 	return dir
 }
 
+// newStoredCache is a cache on a daemon.db of its own.
+func newStoredCache(t *testing.T, logf, debugf func(string, ...any)) *Cache {
+	t.Helper()
+	store, err := corestore.Open(t.Context(), corestore.Options{Path: filepath.Join(privateTestDir(t), "daemon.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	cache := NewCacheMemory(logf, debugf)
+	if err := cache.UseCoreStore(store); err != nil {
+		t.Fatal(err)
+	}
+	return cache
+}
+
 // A typed provider answer (no_date_published, unsupported_security) is the
 // provider responding, not breaking. Only attempts carrying a failure record
 // may reach the log, and the line must name the symbol it is about.
@@ -51,7 +66,7 @@ func TestEarningsProviderOutcomeLogGate(t *testing.T) {
 		lines = append(lines, fmt.Sprintf(format, args...))
 	}
 	// One sink for both levels: a benign answer may not log at either.
-	cache := NewCacheCold(t.TempDir(), record, record)
+	cache := newStoredCache(t, record, record)
 	cache.fetchURL = srv.URL + "/api/analyst/%s/earnings-date"
 
 	cache.RefreshTarget(context.Background(), RefreshTarget{Symbol: "SYNTH"})
@@ -98,7 +113,7 @@ func TestEarningsUnentitledProviderWarnsOncePerVerdict(t *testing.T) {
 			*dst = append(*dst, fmt.Sprintf(format, args...))
 		}
 	}
-	cache := NewCacheCold(t.TempDir(), sink(&warns), sink(&debugs))
+	cache := newStoredCache(t, sink(&warns), sink(&debugs))
 	cache.fetchURL = srv.URL + "/api/analyst/%s/earnings-date"
 	now := time.Date(2026, 10, 6, 4, 0, 0, 0, time.UTC)
 	cache.clock = func() time.Time { return now }
@@ -185,7 +200,7 @@ func TestEarningsLearnedDateIsKeptAsAReportedEvent(t *testing.T) {
 	berlin, _ := time.LoadLocation("Europe/Berlin")
 	now := time.Date(2026, 10, 28, 16, 36, 0, 0, berlin)
 	open := func() *Cache {
-		cache := NewCacheCold(t.TempDir(), nil, nil)
+		cache := NewCacheMemory(nil, nil)
 		cache.fetchURL = srv.URL + "/api/analyst/%s/earnings-date"
 		cache.clock = func() time.Time { return now }
 		if err := cache.UseCoreStore(store); err != nil {
@@ -339,7 +354,7 @@ func TestEntitledWSHSurvivesSustainedNasdaqRefusal(t *testing.T) {
 	wshAccess := secondaryNotEntitled
 	wshResults := map[string]ProviderFetchResult{}
 	open := func() *Cache {
-		cache := NewCacheCold(t.TempDir(), nil, nil)
+		cache := NewCacheMemory(nil, nil)
 		cache.fetchURL = srv.URL + "/api/analyst/%s/earnings-date"
 		cache.clock = func() time.Time { return now }
 		cache.SetSecondaryEntitlementProbe(func(context.Context) SecondaryAccess {

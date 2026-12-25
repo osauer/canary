@@ -14,11 +14,11 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 )
 
-func newSectorsTestAuthority(t *testing.T) (string, *corestore.Store) {
+func openTestAuthority(t *testing.T) (dir string, store *corestore.Store) {
 	t.Helper()
 	// The store refuses a database whose directory others can read; the
 	// per-test temp directory is created 0755, so use a private child.
-	dir := filepath.Join(t.TempDir(), "private")
+	dir = filepath.Join(t.TempDir(), "private")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -30,6 +30,12 @@ func newSectorsTestAuthority(t *testing.T) (string, *corestore.Store) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
+	return dir, store
+}
+
+func newSectorsTestAuthority(t *testing.T) (string, *corestore.Store) {
+	t.Helper()
+	dir, store := openTestAuthority(t)
 	path := filepath.Join(dir, MembersFilename)
 	if err := UseCoreMembersStore(path, store); err != nil {
 		t.Fatal(err)
