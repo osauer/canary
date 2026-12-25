@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
-	"github.com/osauer/canary/v5/internal/daemon/decisionreview"
+	"github.com/osauer/canary/v5/internal/daemon/decisioncloses"
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -165,7 +165,7 @@ func (s *Server) fetchFlexOnce(ctx context.Context, target time.Time) (flexstate
 			to = flexstatements.LatestCompletedDate(s.now())
 		}
 	}
-	return s.fetchFlexDateRange(ctx, to.AddDate(0, 0, -(decisionreview.DailyLookbackDays-1)), to)
+	return s.fetchFlexDateRange(ctx, to.AddDate(0, 0, -(decisioncloses.DailyLookbackDays-1)), to)
 }
 
 // fetchFlexDateRange requests one explicit inclusive window. The caller owns

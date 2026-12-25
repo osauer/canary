@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package decisionreview
+package edgeview
 
 import (
 	"fmt"
@@ -13,9 +13,9 @@ import (
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
-// SelectEdgeHorizon picks the longest horizon with an adequate sample, else the
+// SelectHorizon picks the longest horizon with an adequate sample, else the
 // one with the most scored changes.
-func SelectEdgeHorizon(in edgecore.Result) int {
+func SelectHorizon(in edgecore.Result) int {
 	bestHorizon, bestScored, bestLargest := 20, -1, -1
 	for _, horizon := range []int{20, 5, 1} {
 		selection := edgeHorizonSelection(in, horizon, true)

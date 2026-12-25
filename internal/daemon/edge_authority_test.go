@@ -16,7 +16,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
-	"github.com/osauer/canary/v5/internal/daemon/decisionreview"
+	"github.com/osauer/canary/v5/internal/daemon/decisioncloses"
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
@@ -67,12 +67,12 @@ func TestFetchEdgeMarketBarsUsesTheFixedSymbolAndNormalizesDailyEvidence(t *test
 	t.Parallel()
 	srv := &Server{}
 	srv.testSeams.edgeFetchMarketBarsFn = func(_ context.Context, symbol string, lookback int) ([]ibkrlib.HistoricalBar, error) {
-		if symbol != "VIX" || lookback != decisionreview.FullLookbackDays {
+		if symbol != "VIX" || lookback != decisioncloses.FullLookbackDays {
 			t.Fatalf("fetch=%s/%d", symbol, lookback)
 		}
 		return []ibkrlib.HistoricalBar{{Date: "2026-08-24", Close: 14.5}, {Date: "bad", Close: 20}, {Date: "2026-08-25", Close: 0}}, nil
 	}
-	bars, err := srv.fetchEdgeMarketBars(t.Context(), "VIX", decisionreview.FullLookbackDays)
+	bars, err := srv.fetchEdgeMarketBars(t.Context(), "VIX", decisioncloses.FullLookbackDays)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +202,7 @@ func TestEdgeFlexChunkAcceptsCachedGenerationOfItsOwnRange(t *testing.T) {
 		return []byte(strings.ReplaceAll(raw, "20260824;120000", generated))
 	}
 	anchor := flexstatements.LatestCompletedDate(now)
-	daily := report(anchor.AddDate(0, 0, -(decisionreview.DailyLookbackDays-1)), anchor, "20260825;003343")
+	daily := report(anchor.AddDate(0, 0, -(decisioncloses.DailyLookbackDays-1)), anchor, "20260825;003343")
 	if _, err := retainFlexStatementSelected(t.Context(), daily, srv.flexEvidenceSelection()); err != nil {
 		t.Fatal(err)
 	}
@@ -410,7 +410,7 @@ func TestEdgeFlexAcquisitionAdoptsRecentCompleteReceiptWhenSchemaBasisChanges(t 
 	dailyDigest := sha256.Sum256([]byte("daily-schema-evidence"))
 	dailyRaw, err := json.Marshal(flexstatements.Metadata{
 		Version: flexstatements.ProjectionVersion, QueryFingerprint: queryFingerprint,
-		FromDate: anchor.AddDate(0, 0, -(decisionreview.DailyLookbackDays - 1)), ToDate: anchor,
+		FromDate: anchor.AddDate(0, 0, -(decisioncloses.DailyLookbackDays - 1)), ToDate: anchor,
 		ManifestVersion: flexstmt.ManifestVersion,
 	})
 	if err != nil {

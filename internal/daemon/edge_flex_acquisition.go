@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
-	"github.com/osauer/canary/v5/internal/daemon/decisionreview"
+	"github.com/osauer/canary/v5/internal/daemon/decisioncloses"
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -109,7 +109,7 @@ func (s *Server) advanceEdgeFlexAcquisition(ctx context.Context, scopeFingerprin
 		}
 	}
 	progress.LastFullRevalidation = state.LastFullRevalidation
-	fullDue := state.LastFullRevalidation.IsZero() || now.Sub(state.LastFullRevalidation) >= decisionreview.FullRevalidateAfter
+	fullDue := state.LastFullRevalidation.IsZero() || now.Sub(state.LastFullRevalidation) >= decisioncloses.FullRevalidateAfter
 	if !fullDue {
 		return progress, nil
 	}

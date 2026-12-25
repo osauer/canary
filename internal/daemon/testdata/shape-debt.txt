@@ -49,13 +49,13 @@ coreupgrade -> stateio 1
 dailybars -> briefview 1
 dailybars -> ibkrpoll 1
 dailybars -> pkg/ibkr 1
-decisionreview -> briefview 1
-decisionreview -> flexstatements 1
-decisionreview -> pkg/ibkr 1
-decisionreview -> regimecore 1
+decisioncloses -> flexstatements 1
+decisioncloses -> pkg/ibkr 1
+decisioncloses -> regimecore 1
 earnings -> corestore 1
 earnings -> pkg/ibkr 1
 earnings -> stateio 1
+edgeview -> briefview 1
 flexstatements -> corestore 1
 flexstatements -> stateio 1
 fxcontrib -> corestore 1

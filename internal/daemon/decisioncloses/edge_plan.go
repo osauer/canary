@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package decisionreview
+package decisioncloses
 
 import (
 	"time"

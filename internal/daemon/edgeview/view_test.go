@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package decisionreview
+package edgeview
 
 import (
 	"encoding/json"
@@ -65,7 +65,7 @@ func TestAutomaticEdgeHorizonChoosesLongestAdequatelyCoveredLens(t *testing.T) {
 			{Sessions: 20, SampleCount: 2, TotalBase: &total, MedianBase: &median},
 		}}},
 	}
-	if got := SelectEdgeHorizon(result); got != 5 {
+	if got := SelectHorizon(result); got != 5 {
 		t.Fatalf("automatic horizon=%d want 5", got)
 	}
 	selection := edgeHorizonSelection(result, 5, true)
@@ -77,7 +77,7 @@ func TestAutomaticEdgeHorizonChoosesLongestAdequatelyCoveredLens(t *testing.T) {
 	result.Rollups[0].Horizons[0].SampleCount = 2
 	result.Rollups[0].Horizons[1].SampleCount = 2
 	result.Rollups[0].Horizons[2].SampleCount = 1
-	if got := SelectEdgeHorizon(result); got != 1 {
+	if got := SelectHorizon(result); got != 1 {
 		t.Fatalf("best available horizon=%d want 1", got)
 	}
 }
@@ -125,8 +125,8 @@ func TestPopulateEdgeResultDisclosesOptionTruncation(t *testing.T) {
 		}
 	}
 	in.Options.Realized.KnownPNLBase = &known
-	out := EdgeStateOnly(rpc.EdgeStateCurrent, "", "365d", 20, true)
-	PopulateEdge(out, in, 20, 3, 0, rpc.MaxEdgeOptionResults, true)
+	out := StateOnly(rpc.EdgeStateCurrent, "", "365d", 20, true)
+	Populate(out, in, 20, 3, 0, rpc.MaxEdgeOptionResults, true)
 	if len(out.Options.Realized.Episodes) != rpc.MaxEdgeOptionResults || out.Options.Realized.TotalCount != rpc.MaxEdgeOptionResults+5 || !out.Options.Realized.Truncated {
 		t.Fatalf("option disclosure=%d/%d truncated=%v", len(out.Options.Realized.Episodes), out.Options.Realized.TotalCount, out.Options.Realized.Truncated)
 	}
@@ -171,8 +171,8 @@ func TestPopulateEdgeResultNamesEveryUnavailableMarketBenchmark(t *testing.T) {
 		Patterns: []edgecore.DecisionPattern{{Action: "add", Direction: "long", EligibleChanges: 3, Horizons: []edgecore.PatternHorizon{{Sessions: 20, SampleCount: 3, TotalBase: &total, MedianBase: &median}}}},
 		Rollups:  []edgecore.ActionRollup{{Action: edgecore.ActionAdd, Horizons: []edgecore.HorizonRollup{{Sessions: 20, SampleCount: 3, TotalBase: &total, MedianBase: &median}}}},
 	}
-	out := EdgeStateOnly(rpc.EdgeStateDegraded, "context_test", "365d", 20, true)
-	PopulateEdge(out, in, 20, 3, 0, rpc.MaxEdgeOptionResults, true)
+	out := StateOnly(rpc.EdgeStateDegraded, "context_test", "365d", 20, true)
+	Populate(out, in, 20, 3, 0, rpc.MaxEdgeOptionResults, true)
 	if !slices.Equal(out.MarketContextMissing, []string{"spy", "qqq", "dia", "vix"}) || len(out.MarketContext) != 0 {
 		t.Fatalf("market context disclosure=%+v missing=%v", out.MarketContext, out.MarketContextMissing)
 	}
@@ -180,7 +180,7 @@ func TestPopulateEdgeResultNamesEveryUnavailableMarketBenchmark(t *testing.T) {
 
 func TestUnprovedTradeHistoryCarriesSetupWithoutHidingAccountEvidence(t *testing.T) {
 	t.Parallel()
-	result := EdgeStateOnly(rpc.EdgeStateInsufficient, "trade_history_unproved", "365d", 20, true)
+	result := StateOnly(rpc.EdgeStateInsufficient, "trade_history_unproved", "365d", 20, true)
 	if result.Setup == nil || len(result.Setup.Steps) != 3 || len(result.Setup.Sections) == 0 {
 		t.Fatalf("unproved trade setup=%+v", result.Setup)
 	}
@@ -251,7 +251,7 @@ func TestEdgeVerdictsListNewestFirst(t *testing.T) {
 // A result that carries only a state serves empty lists, never null, for the
 // verdicts and the option decisions, as it does for every other list.
 func TestEdgeStateOnlyResultServesEmptyVerdictLists(t *testing.T) {
-	raw, err := json.Marshal(EdgeStateOnly(rpc.EdgeStateBackfilling, "", "365d", 20, true))
+	raw, err := json.Marshal(StateOnly(rpc.EdgeStateBackfilling, "", "365d", 20, true))
 	if err != nil {
 		t.Fatal(err)
 	}
