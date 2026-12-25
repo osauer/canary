@@ -233,12 +233,12 @@ func (s *Server) bindRulesRegimeStage(ctx context.Context, core *corestore.Store
 	// projections. Any ambiguous state is explicit fail-closed for internal
 	// startup callers.
 	visible := failClosedRulesRegimeStageState()
-	receipt, receiptOK, receiptErr := s.loadRegimeProjectionReceipt(ctx)
+	receipt, receiptOK, receiptErr := regimecore.LoadProjectionReceipt(ctx, s.coreStore)
 	if receiptErr != nil {
 		return fmt.Errorf("load rules regime stage receipt: %w", receiptErr)
 	}
 	if receiptOK {
-		publication := publicationFromRegimeProjectionReceipt(receipt)
+		publication := regimecore.PublicationOfReceipt(receipt)
 		switch {
 		case regimecore.ExactSnapshotPublication(state.publication, publication):
 			visible = state.withoutProjectionHistory()

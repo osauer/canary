@@ -228,9 +228,6 @@ protective_stop_guard.go 192
 reduce.go 447
 reduce_portfolio.go 306
 reduce_scope.go 187
-regime_decisions.go 181
-regime_projection_recovery.go 303
-rulebook_regime_stage.go 208
 setup_coverage.go 293
 setup_profiles.go 231
 stock_add.go 339
@@ -308,7 +305,6 @@ rulefacts/names.go 1
 [forward]
 
 [surface]
-ProjectionPosition in regimecore/projection.go 1
 PublicSourceStatusError in regimecore/sources.go 1
 Route in charthistory/reader.go 1
 StreakInfo in regimecore/streaks.go 1
@@ -317,8 +313,8 @@ SymbolStateV3 in earnings/cache.go 1
 UpgradeRequiredError in corestore/types.go 1
 
 [total]
-lines that need nothing of Server 27756
-methods of Server and functions that take it 1714
+lines that need nothing of Server 27331
+methods of Server and functions that take it 1709
 
 [lock]
 Server.mu -> gatewayAppWatch.mu 1
@@ -406,9 +402,9 @@ brokerWriteRuntime.brokerWriteMu -> queuedAuthStore.mu 1
 brokerWriteRuntime.brokerWriteMu -> quotes.ttlMap.mu 1
 brokerWriteRuntime.brokerWriteMu -> reconEvaluationRecord.mu 1
 brokerWriteRuntime.brokerWriteMu -> reconFXQuoteCache.mu 1
-brokerWriteRuntime.brokerWriteMu -> regimeDecisionJournal.mu 1
 brokerWriteRuntime.brokerWriteMu -> regimeRuntime.regimeConsumerWakeMu 1
 brokerWriteRuntime.brokerWriteMu -> regimeRuntime.regimeProjectionRepairMu 1
+brokerWriteRuntime.brokerWriteMu -> regimecore.DecisionJournal.mu 1
 brokerWriteRuntime.brokerWriteMu -> regimecore.SnapshotCache.mu 1
 brokerWriteRuntime.brokerWriteMu -> regimecore.StreakStore.mu 1
 brokerWriteRuntime.brokerWriteMu -> riskPolicyManager.mu 1
@@ -578,18 +574,18 @@ pushDeliveryProofAuthority.mu -> corestore.Store.healthMu 1
 pushDeliveryProofAuthority.mu -> corestore.Store.writeMu 1
 queuedAuthStore.mu -> corestore.Store.healthMu 1
 queuedAuthStore.mu -> corestore.Store.writeMu 1
-regimeDecisionJournal.mu -> corestore.Store.healthMu 1
-regimeDecisionJournal.mu -> corestore.Store.writeMu 1
 regimeRuntime.regimeProjectionRepairMu -> corestore.Store.healthMu 1
 regimeRuntime.regimeProjectionRepairMu -> corestore.Store.writeMu 1
 regimeRuntime.regimeProjectionRepairMu -> platformSettingsStore.mu 1
-regimeRuntime.regimeProjectionRepairMu -> regimeDecisionJournal.mu 1
 regimeRuntime.regimeProjectionRepairMu -> regimeRuntime.regimeConsumerWakeMu 1
+regimeRuntime.regimeProjectionRepairMu -> regimecore.DecisionJournal.mu 1
 regimeRuntime.regimeProjectionRepairMu -> regimecore.SnapshotCache.mu 1
 regimeRuntime.regimeProjectionRepairMu -> regimecore.StreakStore.mu 1
 regimeRuntime.regimeProjectionRepairMu -> rulesRuntime.rulesEvaluationMu 1
 regimeRuntime.regimeProjectionRepairMu -> rulesRuntime.rulesMu 1
 regimeRuntime.regimeProjectionRepairMu -> rulesRuntime.rulesRegimeStageMu 1
+regimecore.DecisionJournal.mu -> corestore.Store.healthMu 1
+regimecore.DecisionJournal.mu -> corestore.Store.writeMu 1
 regimecore.HistoryCache.mu -> corestore.Store.healthMu 1
 regimecore.HistoryCache.mu -> corestore.Store.writeMu 1
 regimecore.SeriesCache.mu -> corestore.Store.healthMu 1
@@ -678,6 +674,7 @@ misplaced: mandate_options_gate.go 265 # refuses an option buy past the premium 
 misplaced: mandate_verdict.go 170 # refuses an order the mandate has no room for; the pricing is in mandatebook
 misplaced: proposal_cash_sweep.go 230 # turns the cash plan into a proposal and hands the plan its inputs
 misplaced: proposal_currency_leveling_bundle.go 180 # the exact terms one approval signs, and what became of each conversion
+misplaced: rulebook_regime_stage.go 215 # the stage the rules are judged under: its stored form, the outage floor and the publication that waits for a running evaluation, read as one
 misplaced: server_state.go 700 # the fields of Server in named groups; they are Server
 misplaced: server_test_seams.go 180 # the one place that holds every test hook of Server
 misplaced: strategy_add.go 180 # what a combination may be when it opens or adds, beside its preview

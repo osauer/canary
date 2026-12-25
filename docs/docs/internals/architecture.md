@@ -116,7 +116,7 @@ say what belongs in a part and what stays in the daemon itself.
 | `proposalrow` | What a proposal row is: how it is made from a held row, its identity, what blocks it and which of several rows for one contract stands. |
 | `quotes` | What a contract trades at, how far to trust it, and the broker's answers kept while they stay usable. |
 | `reconcile` | The comparison of the statements with the declared ledger and the runtime book. |
-| `regimecore` | The market regime: its rows as the broker and the public sources give them, their scoring and the caches behind both. |
+| `regimecore` | The market regime: its rows as the broker and the public sources give them, their scoring, the caches behind both and what each published snapshot leaves in the store. |
 | `regimequality` | What is stale or missing in a regime reading, in the words status uses. |
 | `riskcapital` | Capital facts, the drawdown latch and the counts the governance reminders rest on. |
 | `rulefacts` | The held book and the account as the trading rulebook measures them. |

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package regimecore
 
 import (
 	"context"
@@ -12,32 +12,33 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
-	"github.com/osauer/canary/v5/internal/daemon/regimecore"
-	"github.com/osauer/canary/v5/internal/daemon/settingsdoc"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
-// regimeDecisionJournal appends one typed SQLite event per decision-relevant
+// DecisionEventType is the type of a regime decision in the event log.
+const DecisionEventType = "regime_decision"
+
+// DecisionJournal appends one typed SQLite event per decision-relevant
 // snapshot. It is the forward-collection corpus for threshold calibration.
 // Which snapshots are due is decided by the projection that calls it: a new
 // semantic fingerprint, with an hourly heartbeat for time-in-state data.
-type regimeDecisionJournal struct {
+type DecisionJournal struct {
 	mu   sync.Mutex
 	core *corestore.Store
 }
 
-// attach makes core the journal's authority, in place of any before it.
-func (j *regimeDecisionJournal) attach(core *corestore.Store) {
+// Attach makes core the journal's authority, in place of any before it.
+func (j *DecisionJournal) Attach(core *corestore.Store) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	j.core = core
 }
 
-// attachIfDetached gives a journal without an authority this one. A journal
+// AttachIfDetached gives a journal without an authority this one. A journal
 // that has one keeps it.
-func (j *regimeDecisionJournal) attachIfDetached(core *corestore.Store) {
+func (j *DecisionJournal) AttachIfDetached(core *corestore.Store) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	if j.core == nil {
@@ -45,9 +46,9 @@ func (j *regimeDecisionJournal) attachIfDetached(core *corestore.Store) {
 	}
 }
 
-const regimeDecisionHeartbeat = time.Hour
+const decisionHeartbeat = time.Hour
 
-// regimeDecisionLineVersion advances whenever the replay payload's rendered
+// decisionLineVersion advances whenever the replay payload's rendered
 // contract changes. Version 2 predates the complete per-indicator depth scale
 // and later label/replay additions. Versions 3 and 4 carried a shadow scoring
 // block, which was removed: 4 is the last version that renders one, so lines
@@ -59,12 +60,12 @@ const regimeDecisionHeartbeat = time.Hour
 // renders from the same snapshot advances the version. Version 6 measures
 // the HYG/SPY row's value and depth on HYG's settled close where the snapshot
 // carries one.
-const regimeDecisionLineVersion = 6
+const decisionLineVersion = 6
 
-// regimeDecisionLine is the v1 event payload: enough raw measurement,
+// DecisionLine is the v1 event payload: enough raw measurement,
 // gate evidence, and decision output to measure false-alarm and recall
 // rates offline and to replay incidents.
-type regimeDecisionLine struct {
+type DecisionLine struct {
 	V           int       `json:"v"`
 	TS          time.Time `json:"ts"`
 	SessionKey  string    `json:"session_key"`
@@ -86,21 +87,21 @@ type regimeDecisionLine struct {
 	// terms ran under ("trading_date"/"closed_date"; empty outside embedded
 	// coverage), so weekend/holiday journal lines are self-explaining in
 	// calibration audits.
-	TapeSession string                             `json:"tape_session,omitempty"`
-	Stage       string                             `json:"stage"`
-	Severity    string                             `json:"severity"`
-	Readiness   string                             `json:"readiness"`
-	Confidence  string                             `json:"confidence"`
-	Verdict     string                             `json:"verdict"`
-	ConfirmedBy []string                           `json:"confirmed_by,omitempty"`
-	Unconfirmed []string                           `json:"unconfirmed,omitempty"`
-	Governors   []rpc.GovernorAction               `json:"governors,omitempty"`
-	Composite   rpc.RegimeComposite                `json:"composite"`
-	Indicators  map[string]regimeDecisionIndicator `json:"indicators"`
-	DataQuality []rpc.DataQualityHealth            `json:"data_quality,omitempty"`
+	TapeSession string                       `json:"tape_session,omitempty"`
+	Stage       string                       `json:"stage"`
+	Severity    string                       `json:"severity"`
+	Readiness   string                       `json:"readiness"`
+	Confidence  string                       `json:"confidence"`
+	Verdict     string                       `json:"verdict"`
+	ConfirmedBy []string                     `json:"confirmed_by,omitempty"`
+	Unconfirmed []string                     `json:"unconfirmed,omitempty"`
+	Governors   []rpc.GovernorAction         `json:"governors,omitempty"`
+	Composite   rpc.RegimeComposite          `json:"composite"`
+	Indicators  map[string]DecisionIndicator `json:"indicators"`
+	DataQuality []rpc.DataQualityHealth      `json:"data_quality,omitempty"`
 }
 
-type regimeDecisionIndicator struct {
+type DecisionIndicator struct {
 	Status          string   `json:"status,omitempty"`
 	Band            string   `json:"band,omitempty"`
 	Value           *float64 `json:"value,omitempty"`
@@ -112,16 +113,12 @@ type regimeDecisionIndicator struct {
 	ThresholdsLabel string   `json:"thresholds_label,omitempty"`
 }
 
-func (s *Server) regimeJournalEnabled() bool {
-	return settingsdoc.RegimeJournalEnabled(s.policies.platformSettings.snapshot())
-}
-
 // appendPublicationContext journals the decision of one authoritative
 // publication. Publications reach this writer only after the durable projection
 // marker selected the recorded disposition. They use a revision-stable event
 // key; equal-fingerprint skips are represented by that marker and never enter
 // this append path.
-func (j *regimeDecisionJournal) appendPublicationContext(ctx context.Context, res *rpc.RegimeSnapshotResult, publication regimecore.SnapshotPublication) error {
+func (j *DecisionJournal) appendPublicationContext(ctx context.Context, res *rpc.RegimeSnapshotResult, publication SnapshotPublication) error {
 	if j == nil || res == nil {
 		return nil
 	}
@@ -131,20 +128,20 @@ func (j *regimeDecisionJournal) appendPublicationContext(ctx context.Context, re
 		return errors.New("regime decision authority is not attached")
 	}
 	publication.PublishedAt = publication.PublishedAt.UTC()
-	if err := regimecore.ValidateSnapshotPublication(publication); err != nil {
+	if err := ValidateSnapshotPublication(publication); err != nil {
 		return err
 	}
 	if res.Fingerprint != publication.Fingerprint {
 		return fmt.Errorf("regime decision snapshot fingerprint does not match publication revision %d", publication.Revision)
 	}
 	now := publication.PublishedAt
-	line := buildRegimeDecisionLine(now, res, publication)
+	line := BuildDecisionLine(now, res, publication)
 	b, err := json.Marshal(line)
 	if err != nil {
 		return err
 	}
 	indicators := make([]corestore.RegimeIndicatorProjection, 0, len(line.Indicators))
-	for _, indicator := range regimecore.StreakIndicators {
+	for _, indicator := range StreakIndicators {
 		key := indicator.Key()
 		value, ok := line.Indicators[key]
 		if !ok {
@@ -162,7 +159,7 @@ func (j *regimeDecisionJournal) appendPublicationContext(ctx context.Context, re
 			Latched: value.Latched, ThresholdsLabel: value.ThresholdsLabel,
 		})
 	}
-	key := fmt.Sprintf("%s:snapshot:%020d", coreEventRegimeDecision, publication.Revision)
+	key := fmt.Sprintf("%s:snapshot:%020d", DecisionEventType, publication.Revision)
 	projection := corestore.EventProjection{}
 	if line.Stage != "" {
 		projection.RegimeDecision = &corestore.RegimeDecisionProjection{
@@ -172,19 +169,20 @@ func (j *regimeDecisionJournal) appendPublicationContext(ctx context.Context, re
 		}
 	}
 	_, err = j.core.AppendEvents(ctx, []corestore.EventInput{{
-		ScopeKey: stateio.DaemonStateScope, EventKey: key, Type: coreEventRegimeDecision,
+		ScopeKey: stateio.DaemonStateScope, EventKey: key, Type: DecisionEventType,
 		Action: stateio.CoreEventActionRecord, Origin: stateio.CoreEventOriginDaemon,
 		OccurredAt: now, PayloadJSON: b, Projection: projection,
 	}})
 	return err
 }
 
-func buildRegimeDecisionLine(now time.Time, res *rpc.RegimeSnapshotResult, publication regimecore.SnapshotPublication) regimeDecisionLine {
-	line := regimeDecisionLine{
-		V:                regimeDecisionLineVersion,
+// BuildDecisionLine renders the decision a publication records.
+func BuildDecisionLine(now time.Time, res *rpc.RegimeSnapshotResult, publication SnapshotPublication) DecisionLine {
+	line := DecisionLine{
+		V:                decisionLineVersion,
 		CurrencyPolicy:   rpc.RegimeCurrencyPolicyVersion,
 		TS:               now,
-		SessionKey:       regimecore.NYTradingSessionKey(marketcal.NYTime(now)),
+		SessionKey:       NYTradingSessionKey(marketcal.NYTime(now)),
 		Fingerprint:      res.Fingerprint.Key,
 		SnapshotRevision: publication.Revision,
 		TapeSession:      res.TapeSessionState,
@@ -197,7 +195,7 @@ func buildRegimeDecisionLine(now time.Time, res *rpc.RegimeSnapshotResult, publi
 		Unconfirmed:      res.Lifecycle.Unconfirmed,
 		Governors:        res.Lifecycle.Governors,
 		Composite:        res.Composite,
-		Indicators:       regimeDecisionIndicators(res),
+		Indicators:       decisionIndicators(res),
 		DataQuality:      res.DataQuality,
 	}
 	if publication.Revision > 0 {
@@ -207,13 +205,13 @@ func buildRegimeDecisionLine(now time.Time, res *rpc.RegimeSnapshotResult, publi
 	return line
 }
 
-func regimeDecisionIndicators(res *rpc.RegimeSnapshotResult) map[string]regimeDecisionIndicator {
-	out := make(map[string]regimeDecisionIndicator, len(regimecore.StreakIndicators))
-	for _, ind := range regimecore.StreakIndicators {
+func decisionIndicators(res *rpc.RegimeSnapshotResult) map[string]DecisionIndicator {
+	out := make(map[string]DecisionIndicator, len(StreakIndicators))
+	for _, ind := range StreakIndicators {
 		key := ind.Key()
 		_, value := ind.BandAndValue(res)
-		status, meta, streak := regimecore.DecisionRowView(res, key)
-		entry := regimeDecisionIndicator{
+		status, meta, streak := DecisionRowView(res, key)
+		entry := DecisionIndicator{
 			Status: status,
 			Band:   meta.Band,
 			Depth:  ind.Depth(res),

@@ -66,13 +66,13 @@ func (r *regimePublicationRig) mustPublish(stage string, pause time.Duration) {
 func (r *regimePublicationRig) forge(key string, revision int64, at time.Time) {
 	r.t.Helper()
 	snapshot := r.snapshot(rpc.LifecycleQuiet)
-	line := buildRegimeDecisionLine(at, snapshot, regimecore.SnapshotPublication{Revision: revision, PublishedAt: at, Fingerprint: snapshot.Fingerprint})
+	line := regimecore.BuildDecisionLine(at, snapshot, regimecore.SnapshotPublication{Revision: revision, PublishedAt: at, Fingerprint: snapshot.Fingerprint})
 	payload, err := json.Marshal(line)
 	if err != nil {
 		r.t.Fatal(err)
 	}
 	if _, err := r.coreStore.AppendEvents(r.t.Context(), []corestore.EventInput{{
-		ScopeKey: stateio.DaemonStateScope, EventKey: key, Type: coreEventRegimeDecision,
+		ScopeKey: stateio.DaemonStateScope, EventKey: key, Type: regimecore.DecisionEventType,
 		Action: stateio.CoreEventActionRecord, Origin: stateio.CoreEventOriginDaemon, OccurredAt: at, PayloadJSON: payload,
 	}}); err != nil {
 		r.t.Fatal(err)
@@ -80,7 +80,7 @@ func (r *regimePublicationRig) forge(key string, revision int64, at time.Time) {
 }
 
 func regimeDecisionTestKey(revision int64) string {
-	return fmt.Sprintf("%s:snapshot:%020d", coreEventRegimeDecision, revision)
+	return fmt.Sprintf("%s:snapshot:%020d", regimecore.DecisionEventType, revision)
 }
 
 // A publication records a change and the hourly heartbeat, and skips the rest.
@@ -90,13 +90,13 @@ func TestRegimePublicationRecordsChangesAndHeartbeats(t *testing.T) {
 	for i := range 6 * 12 {
 		r.mustPublish(stages[i/18%2], regimePublicationTestEvery)
 	}
-	journal, err := stateio.LoadAllEvents(t.Context(), r.coreStore, coreEventRegimeDecision)
+	journal, err := stateio.LoadAllEvents(t.Context(), r.coreStore, regimecore.DecisionEventType)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var recorded []int64
 	for _, event := range journal {
-		var line regimeDecisionLine
+		var line regimecore.DecisionLine
 		if err := json.Unmarshal(event.PayloadJSON, &line); err != nil {
 			t.Fatal(err)
 		}
@@ -109,11 +109,11 @@ func TestRegimePublicationRecordsChangesAndHeartbeats(t *testing.T) {
 
 	// A start checks the whole journal and agrees with the last disposition.
 	snapshot := r.snapshot(rpc.LifecycleEarlyWarning)
-	plan, err := r.prepareRegimeProjectionPlan(t.Context(), regimecore.SnapshotPublication{Revision: r.revision, PublishedAt: r.at, Fingerprint: snapshot.Fingerprint})
+	plan, err := regimecore.PrepareProjectionPlan(t.Context(), r.coreStore, regimecore.SnapshotPublication{Revision: r.revision, PublishedAt: r.at, Fingerprint: snapshot.Fingerprint})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := r.reconcileRegimeDecisionProjection(t.Context(), snapshot, plan); err != nil || got != regimeDecisionEventSkippedUnchanged {
+	if got, err := r.reconcileRegimeDecisionProjection(t.Context(), snapshot, plan); err != nil || got != regimecore.DecisionEventSkippedUnchanged {
 		t.Fatalf("the start check reads disposition %q: %v", got, err)
 	}
 }

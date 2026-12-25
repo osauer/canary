@@ -311,7 +311,7 @@ func (s *Server) regimeRefreshLoop(ctx context.Context, pollEvery time.Duration,
 }
 
 func (s *Server) recordRegimeProjectionReceipt(ctx context.Context, publication regimecore.SnapshotPublication) error {
-	return s.recordRegimeProjectionReceiptWithDecision(ctx, publication, regimeDecisionEventRecorded)
+	return regimecore.RecordProjectionReceipt(ctx, s.coreStore, publication, regimecore.DecisionEventRecorded)
 }
 
 // riskPolicyBrakeError is the brake as the admission and wire-guard checks

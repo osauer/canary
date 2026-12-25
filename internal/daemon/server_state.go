@@ -207,7 +207,7 @@ type regimeRuntime struct {
 
 	// regimeDecisions appends typed regime lifecycle events to daemon.db for
 	// threshold calibration.
-	regimeDecisions *regimeDecisionJournal
+	regimeDecisions *regimecore.DecisionJournal
 
 	// stressDecisions is the daemon.db-backed portfolio-stress evidence corpus
 	// written by the five-minute evaluator.
