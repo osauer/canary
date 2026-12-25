@@ -8,10 +8,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"math"
 	"os"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -21,6 +19,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
+	"github.com/osauer/canary/v5/internal/daemon/ruleresult"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/earningsdates"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -104,7 +103,7 @@ func (s *Server) cachedRulebookResult(binding rulebookCacheBinding, maxAge time.
 	if cached.PolicyFingerprint == nil || cached.PolicyFingerprint.Key != s.rulebookPolicy().FingerprintKey() {
 		return nil, false
 	}
-	return cloneRulesResult(cached), true
+	return ruleresult.Clone(cached), true
 }
 
 // cacheRulebookResultStable publishes after the caller has either validated
@@ -115,7 +114,7 @@ func (s *Server) cachedRulebookResult(binding rulebookCacheBinding, maxAge time.
 // currentRulebookBinding under a Connector evidence barrier, which would
 // recursively acquire its read side.
 func (s *Server) cacheRulebookResultStable(result *rpc.RulesResult, binding rulebookCacheBinding, cachedAt time.Time) bool {
-	copyResult := cloneRulesResult(result)
+	copyResult := ruleresult.Clone(result)
 	if copyResult == nil {
 		return false
 	}
@@ -182,7 +181,7 @@ func (s *Server) publishCanonicalRulebookResult(ctx context.Context, result *rpc
 		// account nor portfolio authority is available. Preserve that useful
 		// diagnostic and the test seam, but make the candidate copy explicitly
 		// uncovered so an injected/current-looking result can never recover.
-		shadowResult := cloneRulesResult(result)
+		shadowResult := ruleresult.Clone(result)
 		if shadowResult.Status == "ok" {
 			shadowResult.Status = "degraded"
 		}
@@ -195,115 +194,6 @@ func (s *Server) publishCanonicalRulebookResult(ctx context.Context, result *rpc
 		scope: binding.scope, connector: binding.connector, connectorEpoch: binding.connectorEpoch, broker: binding.broker,
 	}, func() error { return commit(result) })
 	return committed && err == nil
-}
-
-func cloneRulesResult(in *rpc.RulesResult) *rpc.RulesResult {
-	if in == nil {
-		return nil
-	}
-	out := *in
-	out.Rules = append([]risk.RuleRow(nil), in.Rules...)
-	for i := range out.Rules {
-		out.Rules[i].Offenders = append([]risk.RuleOffender(nil), in.Rules[i].Offenders...)
-		out.Rules[i].Exempt = append([]risk.RuleOffender(nil), in.Rules[i].Exempt...)
-		out.Rules[i].Notes = append([]string(nil), in.Rules[i].Notes...)
-		if in.Rules[i].Observed != nil {
-			value := *in.Rules[i].Observed
-			out.Rules[i].Observed = &value
-		}
-		if in.Rules[i].Threshold != nil {
-			value := *in.Rules[i].Threshold
-			out.Rules[i].Threshold = &value
-		}
-		if in.Rules[i].WatchThreshold != nil {
-			value := *in.Rules[i].WatchThreshold
-			out.Rules[i].WatchThreshold = &value
-		}
-		if in.Rules[i].ActThreshold != nil {
-			value := *in.Rules[i].ActThreshold
-			out.Rules[i].ActThreshold = &value
-		}
-	}
-	out.Ranked = append([]int(nil), in.Ranked...)
-	out.SellOnly.Rules = append([]string(nil), in.SellOnly.Rules...)
-	if in.BreachCounts != nil {
-		out.BreachCounts = make(map[string]int, len(in.BreachCounts))
-		maps.Copy(out.BreachCounts, in.BreachCounts)
-	}
-	out.InputHealth = append([]rpc.SourceHealth(nil), in.InputHealth...)
-	for i := range out.InputHealth {
-		out.InputHealth[i].Notes = append([]string(nil), in.InputHealth[i].Notes...)
-		if in.InputHealth[i].Fingerprint != nil {
-			value := *in.InputHealth[i].Fingerprint
-			out.InputHealth[i].Fingerprint = &value
-		}
-		if in.InputHealth[i].NextAttempt != nil {
-			value := *in.InputHealth[i].NextAttempt
-			out.InputHealth[i].NextAttempt = &value
-		}
-		if in.InputHealth[i].LastFailure != nil {
-			value := *in.InputHealth[i].LastFailure
-			out.InputHealth[i].LastFailure = &value
-		}
-	}
-	out.Earnings = append([]rpc.EarningsInfo(nil), in.Earnings...)
-	for i := range out.Earnings {
-		out.Earnings[i].Providers = append([]rpc.EarningsProviderInfo(nil), in.Earnings[i].Providers...)
-		for j := range out.Earnings[i].Providers {
-			provider := &out.Earnings[i].Providers[j]
-			if in.Earnings[i].Providers[j].NextAttempt != nil {
-				value := *in.Earnings[i].Providers[j].NextAttempt
-				provider.NextAttempt = &value
-			}
-			if in.Earnings[i].Providers[j].LastFailure != nil {
-				value := *in.Earnings[i].Providers[j].LastFailure
-				provider.LastFailure = &value
-			}
-		}
-		if in.Earnings[i].Expected != nil {
-			out.Earnings[i].Expected = new(*in.Earnings[i].Expected)
-		}
-		if in.Earnings[i].SessionsUntil != nil {
-			out.Earnings[i].SessionsUntil = new(*in.Earnings[i].SessionsUntil)
-		}
-		if in.Earnings[i].Terminal != nil {
-			terminal := *in.Earnings[i].Terminal
-			terminal.Evidence = append([]rpc.EarningsEvidenceReference(nil), in.Earnings[i].Terminal.Evidence...)
-			out.Earnings[i].Terminal = &terminal
-		}
-		if in.Earnings[i].Identity != nil {
-			identity := *in.Earnings[i].Identity
-			if in.Earnings[i].Identity.NextAttempt != nil {
-				value := *in.Earnings[i].Identity.NextAttempt
-				identity.NextAttempt = &value
-			}
-			if in.Earnings[i].Identity.LastFailure != nil {
-				value := *in.Earnings[i].Identity.LastFailure
-				identity.LastFailure = &value
-			}
-			out.Earnings[i].Identity = &identity
-		}
-	}
-	if in.PolicyFingerprint != nil {
-		value := *in.PolicyFingerprint
-		out.PolicyFingerprint = &value
-	}
-	if in.PolicyStatus != nil {
-		value := *in.PolicyStatus
-		value.Overrides = append([]string(nil), in.PolicyStatus.Overrides...)
-		out.PolicyStatus = &value
-	}
-	if in.Policy != nil {
-		value := *in.Policy
-		value.Modes = maps.Clone(in.Policy.Modes)
-		value.HedgeSymbols = append([]string(nil), in.Policy.HedgeSymbols...)
-		out.Policy = &value
-	}
-	if in.TerminalEvidence != nil {
-		value := *in.TerminalEvidence
-		out.TerminalEvidence = &value
-	}
-	return &out
 }
 
 // terminalEvidenceStatus reports the terminal-evidence authority rules 6-8
@@ -378,13 +268,13 @@ func (s *Server) handleRulesSnapshot(ctx context.Context, req *rpc.Request) (*rp
 	binding := s.currentRulebookBinding()
 	if cached, ok := s.cachedRulebookResult(binding, rulesPreviewTTL, s.orderNow().UTC()); ok {
 		if params.Symbol != "" {
-			filterRuleOffenders(cached, strings.ToUpper(strings.TrimSpace(params.Symbol)))
+			ruleresult.OnlySymbol(cached, strings.ToUpper(strings.TrimSpace(params.Symbol)))
 		}
 		return cached, nil
 	}
 	res := s.canonicalRulebookResult(ctx, binding)
 	if params.Symbol != "" {
-		filterRuleOffenders(res, strings.ToUpper(strings.TrimSpace(params.Symbol)))
+		ruleresult.OnlySymbol(res, strings.ToUpper(strings.TrimSpace(params.Symbol)))
 	}
 	return res, nil
 }
@@ -431,7 +321,7 @@ func (s *Server) canonicalRulebookResult(ctx context.Context, binding rulebookCa
 	if !s.publishCanonicalRulebookResult(ctx, result, binding) {
 		return s.rulebookUnavailableResult("canonical_publish_interrupted")
 	}
-	return cloneRulesResult(result)
+	return ruleresult.Clone(result)
 }
 
 func (s *Server) lockRulesEvaluation(ctx context.Context) bool {
@@ -1567,221 +1457,6 @@ func (s *Server) spyDayChangePct(ctx context.Context) *float64 {
 	return q.ChangePct
 }
 
-// filterRuleOffenders narrows offender/exempt lists to one symbol without
-// changing verdicts — scoping is presentation, not policy.
-func filterRuleOffenders(res *rpc.RulesResult, sym string) {
-	for i := range res.Rules {
-		res.Rules[i].Offenders = filterOffenders(res.Rules[i].Offenders, sym)
-		res.Rules[i].Exempt = filterOffenders(res.Rules[i].Exempt, sym)
-	}
-}
-
-func filterOffenders(list []risk.RuleOffender, sym string) []risk.RuleOffender {
-	if len(list) == 0 {
-		return list
-	}
-	out := list[:0:0]
-	for _, o := range list {
-		// An issuer group's offender stays when the symbol is one of its
-		// lines: rule 1 and its watches name the issuer, not the line.
-		if strings.EqualFold(o.Symbol, sym) || (o.Issuer != nil && slices.ContainsFunc(o.Issuer.Lines, func(line string) bool { return strings.EqualFold(line, sym) })) {
-			out = append(out, o)
-		}
-	}
-	return out
-}
-
-// issuerOffenderFor finds the rule 1 offender whose issuer holds sym: the
-// issuer itself or one of its grouped lines.
-func issuerOffenderFor(r risk.RuleRow, sym string) (risk.RuleOffender, bool) {
-	for _, o := range r.Offenders {
-		if o.Status != risk.RuleStatusAct && o.Status != risk.RuleStatusWatch {
-			continue
-		}
-		if strings.EqualFold(o.Symbol, sym) || (o.Issuer != nil && slices.ContainsFunc(o.Issuer.Lines, func(line string) bool { return strings.EqualFold(line, sym) })) {
-			return o, true
-		}
-	}
-	return risk.RuleOffender{}, false
-}
-
-// draftGainsAtWorstPrice reports whether an opening order gains at the
-// issuer's worst price, so it lowers rule 1's worst-case loss instead of
-// adding to it: a bought put or a sold call when the worst case is a fall, a
-// bought call, a sold put or bought stock when it is a rise. A bought put
-// counts only when it could be credited as protection (at least
-// hedge_min_days to expiry; earnings are checked by the Rulebook itself). An
-// unknown worst price never exempts an order.
-func draftGainsAtWorstPrice(res *rpc.RulesResult, draft rpc.OrderDraft, x *risk.IssuerExposure) bool {
-	if x == nil || x.WorstMovePct == nil || *x.WorstMovePct == 0 {
-		return false
-	}
-	fall := *x.WorstMovePct < 0
-	isBuy := strings.EqualFold(draft.Action, "BUY")
-	if !strings.EqualFold(draft.Contract.SecType, "OPT") {
-		return !fall && isBuy
-	}
-	switch strings.ToUpper(strings.TrimSpace(draft.Contract.Right)) {
-	case "P", "PUT":
-		if fall && isBuy {
-			return putOutlastsHedgeMinimum(res, draft)
-		}
-		return !fall && !isBuy
-	case "C", "CALL":
-		return fall != isBuy
-	}
-	return false
-}
-
-// putOutlastsHedgeMinimum reports whether a drafted put expires at least
-// hedge_min_days after the Rulebook's evaluation date.
-func putOutlastsHedgeMinimum(res *rpc.RulesResult, draft rpc.OrderDraft) bool {
-	minDays := risk.DefaultRulebookPolicy().HedgeMinDays
-	if res.Policy != nil {
-		minDays = res.Policy.HedgeMinDays
-	}
-	expiry, err := time.Parse("20060102", strings.ReplaceAll(draft.Contract.Expiry, "-", ""))
-	if err != nil {
-		return false
-	}
-	asOf := res.AsOf
-	if asOf.IsZero() {
-		return false
-	}
-	days := int(expiry.Sub(time.Date(asOf.Year(), asOf.Month(), asOf.Day(), 0, 0, 0, 0, time.UTC)).Hours() / 24)
-	return days >= minDays
-}
-
-// ruleTransitionTerminalAuthority is the minimum exact-contract linkage a
-// rule transition needs to name the accepted terminal/non-reporting authority
-// it consumed. Human-facing issuer text and source-document references remain
-// on the live RulesResult; immutable transition evidence carries only typed
-// identities, revisions, timestamps, and fingerprints.
-type ruleTransitionTerminalAuthority struct {
-	ContractConID        int       `json:"contract_con_id"`
-	AuthorityRevision    int64     `json:"authority_revision"`
-	AuthorityFingerprint string    `json:"authority_fingerprint"`
-	AuthorityBinding     string    `json:"authority_binding"`
-	AuthorityReviewedAt  time.Time `json:"authority_reviewed_at"`
-	VerifiedAt           time.Time `json:"verified_at"`
-	RevalidateAfter      time.Time `json:"revalidate_after"`
-	Classification       string    `json:"classification"`
-}
-
-// ruleTransitionIdentityAuthority links an accepted broker-nonissuer proof to
-// its exact append-only observation and state revision without exposing the
-// held contract identifier.
-type ruleTransitionIdentityAuthority struct {
-	AuthorityRevision    int64     `json:"authority_revision"`
-	AuthorityFingerprint string    `json:"authority_fingerprint"`
-	ObservationID        string    `json:"observation_id"`
-	AuthorityBinding     string    `json:"authority_binding"`
-	ObservedAt           time.Time `json:"observed_at"`
-	Outcome              string    `json:"outcome"`
-}
-
-func acceptedRuleTransitionIdentityAuthorities(res *rpc.RulesResult) []ruleTransitionIdentityAuthority {
-	out := make([]ruleTransitionIdentityAuthority, 0)
-	if res == nil || res.AsOf.IsZero() {
-		return out
-	}
-	type candidate struct {
-		symbol    string
-		authority ruleTransitionIdentityAuthority
-	}
-	candidates := make([]candidate, 0, len(res.Earnings))
-	receipts := make(map[string]candidate)
-	conflictedReceipts := make(map[string]bool)
-	for _, info := range res.Earnings {
-		if !earnings.ValidBrokerEarningsAuthority(info, res.AsOf.UTC()) {
-			continue
-		}
-		identity := info.Identity
-		authority := ruleTransitionIdentityAuthority{
-			AuthorityRevision: identity.AuthorityRevision, AuthorityFingerprint: identity.AuthorityFingerprint,
-			ObservationID: identity.ObservationID, AuthorityBinding: identity.AuthorityBinding,
-			ObservedAt: identity.ProofObservedAt.UTC(), Outcome: identity.ProofOutcome,
-		}
-		item := candidate{symbol: info.Symbol, authority: authority}
-		if previous, exists := receipts[authority.ObservationID]; exists && previous != item {
-			conflictedReceipts[authority.ObservationID] = true
-		}
-		receipts[authority.ObservationID] = item
-		candidates = append(candidates, item)
-	}
-
-	byRevision := make(map[int64]ruleTransitionIdentityAuthority)
-	conflicted := make(map[int64]bool)
-	for _, item := range candidates {
-		authority := item.authority
-		if conflictedReceipts[authority.ObservationID] || conflicted[authority.AuthorityRevision] {
-			continue
-		}
-		if previous, exists := byRevision[authority.AuthorityRevision]; exists && previous != authority {
-			delete(byRevision, authority.AuthorityRevision)
-			conflicted[authority.AuthorityRevision] = true
-			continue
-		}
-		byRevision[authority.AuthorityRevision] = authority
-	}
-	for _, authority := range byRevision {
-		out = append(out, authority)
-	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].AuthorityRevision != out[j].AuthorityRevision {
-			return out[i].AuthorityRevision < out[j].AuthorityRevision
-		}
-		return out[i].AuthorityFingerprint < out[j].AuthorityFingerprint
-	})
-	return out
-}
-
-func acceptedRuleTransitionTerminalAuthorities(res *rpc.RulesResult) []ruleTransitionTerminalAuthority {
-	// A non-nil empty slice deliberately serializes as [] on every transition:
-	// omission must not be mistaken for a writer-version or ingest failure.
-	out := make([]ruleTransitionTerminalAuthority, 0)
-	if res == nil || res.AsOf.IsZero() {
-		return out
-	}
-	byConID := make(map[int]ruleTransitionTerminalAuthority)
-	conflicted := make(map[int]bool)
-	for _, info := range res.Earnings {
-		if !earnings.ValidTerminalEarningsAuthority(info, res.AsOf.UTC()) {
-			continue
-		}
-		terminal := info.Terminal
-		authority := ruleTransitionTerminalAuthority{
-			ContractConID:        terminal.ContractConID,
-			AuthorityRevision:    terminal.AuthorityRevision,
-			AuthorityFingerprint: terminal.AuthorityFingerprint,
-			AuthorityBinding:     terminal.AuthorityBinding,
-			AuthorityReviewedAt:  terminal.AuthorityReviewedAt.UTC(),
-			VerifiedAt:           terminal.VerifiedAt.UTC(),
-			RevalidateAfter:      terminal.RevalidateAfter.UTC(),
-			Classification:       terminal.Classification,
-		}
-		if conflicted[authority.ContractConID] {
-			continue
-		}
-		if previous, exists := byConID[authority.ContractConID]; exists && previous != authority {
-			delete(byConID, authority.ContractConID)
-			conflicted[authority.ContractConID] = true
-			continue
-		}
-		byConID[authority.ContractConID] = authority
-	}
-	for _, authority := range byConID {
-		out = append(out, authority)
-	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].ContractConID != out[j].ContractConID {
-			return out[i].ContractConID < out[j].ContractConID
-		}
-		return out[i].AuthorityFingerprint < out[j].AuthorityFingerprint
-	})
-	return out
-}
-
 func (s *Server) journalRuleTransitionsForBinding(res *rpc.RulesResult, binding rulebookCacheBinding) {
 	s.journalRuleTransitionsBound(res, binding, true)
 }
@@ -1811,8 +1486,8 @@ func (s *Server) journalRuleTransitionsBound(res *rpc.RulesResult, binding ruleb
 	if res.PolicyFingerprint != nil {
 		policyFingerprint = res.PolicyFingerprint.Key
 	}
-	terminalAuthorities := acceptedRuleTransitionTerminalAuthorities(res)
-	identityAuthorities := acceptedRuleTransitionIdentityAuthorities(res)
+	terminalAuthorities := ruleresult.TerminalAuthorities(res)
+	identityAuthorities := ruleresult.IdentityAuthorities(res)
 	prevStatus := map[string]string{}
 	if prev != nil {
 		for _, r := range prev.Rules {
@@ -1868,206 +1543,4 @@ func (s *Server) journalRuleTransitionsBound(res *rpc.RulesResult, binding ruleb
 	}
 	_ = f.Close()
 	s.rules.rulesJournalMu.Unlock()
-}
-
-// netExposureSide names the side rule 15 flags, from its contributors' signed
-// shares of NLV; a row without one reads long, the side a buy most often adds.
-func netExposureSide(r risk.RuleRow) string {
-	for _, o := range r.Offenders {
-		if o.Observed < 0 {
-			return "short"
-		}
-		if o.Observed > 0 {
-			return "long"
-		}
-	}
-	return "long"
-}
-
-// draftNetExposureSide is the side an opening or adding order pushes the
-// book's net exposure: a stock or call bought
-// and a put sold add long, a stock or call sold and a put bought add short.
-// A bill or bond never enters rule 15's measure and pushes no side. Close
-// and reduce never reach here.
-func draftNetExposureSide(draft rpc.OrderDraft) string {
-	if ibkrlib.IsBillOrBond(draft.Contract.SecType) {
-		return ""
-	}
-	put := strings.EqualFold(draft.Contract.SecType, "OPT") && strings.HasPrefix(strings.ToUpper(strings.TrimSpace(draft.Contract.Right)), "P")
-	if strings.EqualFold(draft.Action, "BUY") != put {
-		return "long"
-	}
-	return "short"
-}
-
-// rulebookPercentText renders a row figure for a preview sentence: "31.2%",
-// "at least 31.2%" on a lower bound, "an unmeasured share" without one.
-func rulebookPercentText(v *float64, lowerBound bool) string {
-	if v == nil {
-		return "an unmeasured share"
-	}
-	text := bookdelta.TrimFloat(*v) + "%"
-	if lowerBound {
-		return "at least " + text
-	}
-	return text
-}
-
-func rulebookLevelWord(status string) string {
-	if status == risk.RuleStatusAct {
-		return "act level"
-	}
-	return "watch level"
-}
-
-// rulebookPreviewWarnings maps currently breached rules to advisory
-// DataWarnings on an order preview — only when the draft would WORSEN the
-// breached metric. Reduce/close intents never warn; submit eligibility is
-// never touched (advisory-only, internal-docs/design/trading-rulebook.md).
-func rulebookPreviewWarnings(res *rpc.RulesResult, draft rpc.OrderDraft, position rpc.OrderPositionImpact) []rpc.DataWarning {
-	if res == nil || !res.Enabled {
-		return nil
-	}
-	var out []rpc.DataWarning
-	if res.Status != "ok" {
-		out = append(out, rpc.DataWarning{
-			Code:     "rulebook_unavailable",
-			Scope:    "rulebook",
-			Severity: "warning",
-			Message:  "The canonical Rulebook evaluation is unavailable or incomplete for this broker scope.",
-			Impact:   "Rulebook causes may be missing from this advisory preview; submit eligibility is unaffected.",
-			Action:   "Resolve the reported account, portfolio, earnings, regime, or tape input gap and preview again.",
-		})
-	}
-	if len(res.Rules) == 0 {
-		return out
-	}
-	switch position.Effect {
-	case "close", "reduce":
-		return out
-	}
-	sym := strings.ToUpper(draft.Contract.Symbol)
-	isBuy := strings.EqualFold(draft.Action, "BUY")
-	isOption := strings.EqualFold(draft.Contract.SecType, "OPT")
-	rows := map[string]risk.RuleRow{}
-	for _, r := range res.Rules {
-		rows[r.ID] = r
-	}
-	breached := func(id string) (risk.RuleRow, bool) {
-		r, found := rows[id]
-		return r, found && (r.Status == risk.RuleStatusWatch || r.Status == risk.RuleStatusAct)
-	}
-	offends := func(r risk.RuleRow) bool {
-		for _, o := range r.Offenders {
-			if strings.EqualFold(o.Symbol, sym) {
-				return true
-			}
-		}
-		return false
-	}
-	warn := func(r risk.RuleRow, msg string) rpc.DataWarning {
-		return rpc.DataWarning{
-			Code:     "rule_" + r.ID,
-			Scope:    "rulebook",
-			Severity: r.Status,
-			Message:  msg,
-			Impact:   fmt.Sprintf("Advisory rulebook cause (rule %d, as of %s); submit eligibility is unaffected.", r.Number, res.AsOf.Format(time.RFC3339)),
-			Action:   "Run `canary rules` for the full checklist.",
-		}
-	}
-	if r, ok := breached(risk.RuleSingleNameExposure); ok {
-		if o, found := issuerOffenderFor(r, sym); found && !draftGainsAtWorstPrice(res, draft, o.Issuer) {
-			level, part := "watch level", ""
-			if o.Status == risk.RuleStatusAct {
-				level = "cap"
-			}
-			if !strings.EqualFold(o.Symbol, sym) {
-				part = " (part of " + o.Symbol + ")"
-			}
-			w := warn(r, fmt.Sprintf("%s%s is already at or above its rule 1 %s on worst-case loss; this order loses more at the issuer's worst price.", sym, part, level))
-			if o.Status != "" {
-				w.Severity = o.Status
-			}
-			out = append(out, w)
-		}
-	}
-	if r, ok := breached(risk.RuleOptionLinePremium); ok && isBuy && isOption && offends(r) {
-		out = append(out, warn(r, fmt.Sprintf("%s already holds an option line over the premium cap; this adds premium.", sym)))
-	}
-	// Rules 3 and 15 hold the orders that work against them. Rule 3 warns a buy
-	// that adds option premium; rule 15 warns an opening or adding order,
-	// bought or sold, that pushes the side it flags.
-	if r, ok := breached(risk.RuleCashSellOnly); ok && isBuy && isOption {
-		out = append(out, warn(r, fmt.Sprintf("Option premium at risk is %s of NLV, at or above the premium budget's %s %s; this option buy adds premium.",
-			rulebookPercentText(r.Observed, r.ObservedIsLowerBound), rulebookPercentText(r.Threshold, false), rulebookLevelWord(r.Status))))
-	}
-	if r, ok := breached(risk.RuleNetExposure); ok && draftNetExposureSide(draft) == netExposureSide(r) {
-		out = append(out, warn(r, fmt.Sprintf("The book is net %s %s of NLV, at or above the net-exposure %s %s; this order adds to the net %s.",
-			netExposureSide(r), rulebookPercentText(r.Observed, r.ObservedIsLowerBound), rulebookPercentText(r.Threshold, false), rulebookLevelWord(r.Status), netExposureSide(r))))
-	}
-	if r, ok := breached(risk.RuleExtrinsicBudget); ok && isBuy && isOption {
-		out = append(out, warn(r, "Portfolio extrinsic already exceeds its budget; buying options adds nightly decay."))
-	}
-	if r, ok := breached(risk.RuleEarningsSizeFreeze); ok && offends(r) {
-		where := "inside its pre-earnings freeze window"
-		if r.Status == risk.RuleStatusWatch {
-			where = "and may be inside its pre-earnings freeze window; the date is expected, not published"
-		}
-		out = append(out, warn(r, fmt.Sprintf("%s is oversized %s; adding is the opposite of at-size.", sym, where)))
-	}
-	if r, ok := breached(risk.RuleEarningsPremiumFreeze); ok && isBuy && isOption && offends(r) {
-		out = append(out, warn(r, fmt.Sprintf("%s carries option premium at risk inside the pre-earnings window or without a current earnings date; this buy adds premium into the print.", sym)))
-	}
-	// Averaging down is the one behavior that resets rule 13's loss fence —
-	// warn when the drafted option leg matches a line already past it. Rule
-	// 14 (fx_exposure) deliberately has no preview cause: at structurally
-	// high non-base exposure it would fire on every ordinary order, and a
-	// warning with a 100% base rate trains the operator to ignore rule_*
-	// causes entirely.
-	if r, ok := breached(risk.RuleExitDiscipline); ok && isBuy && isOption {
-		draftDesc := fmt.Sprintf("%s %s %s %s", sym,
-			strings.ReplaceAll(draft.Contract.Expiry, "-", ""), strings.ToUpper(draft.Contract.Right), bookdelta.TrimFloat(draft.Contract.Strike))
-		for _, o := range r.Offenders {
-			if strings.EqualFold(o.Leg, draftDesc) {
-				out = append(out, warn(r, fmt.Sprintf("%s is already past the exit-discipline loss fence; averaging down resets the basis and hides the loss.", draftDesc)))
-				break
-			}
-		}
-	}
-	// Rule 19 reads downward (amendment 19): while margin headroom is at
-	// watch or act, every buy warns, because a buy consumes margin, and so
-	// does a sale that opens or adds to a short stock or option position
-	// (R4). A sale that closes or reduces returned above.
-	if r, ok := breached(risk.RuleMarginHeadroom); ok {
-		consumes := ""
-		switch {
-		case isBuy:
-			consumes = "a buy consumes margin"
-		case draftSellsShortOnMargin(draft, position):
-			consumes = "a sale that opens or adds to a short position consumes margin"
-		}
-		if consumes != "" {
-			out = append(out, warn(r, fmt.Sprintf("Excess liquidity is %s of NLV, below the margin-headroom %s %s; %s, so this order shrinks the headroom further.",
-				rulebookPercentText(r.Observed, false), rulebookPercentText(r.Threshold, false), rulebookLevelWord(r.Status), consumes)))
-		}
-	}
-	return out
-}
-
-// draftSellsShortOnMargin reports whether a SELL opens or increases a short
-// stock or option position, on the preview's own position-effect
-// classification: open_short, flip (through zero to short) or increase (a
-// larger short). A close or reduce, an unclassified effect and any other
-// security type do not count.
-func draftSellsShortOnMargin(draft rpc.OrderDraft, position rpc.OrderPositionImpact) bool {
-	if !strings.EqualFold(draft.Action, rpc.OrderActionSell) ||
-		!(bookdelta.IsStockType(draft.Contract.SecType) || strings.EqualFold(draft.Contract.SecType, "OPT")) {
-		return false
-	}
-	switch position.Effect {
-	case rpc.OrderPositionEffectOpenShort, rpc.OrderPositionEffectFlip, rpc.OrderPositionEffectIncrease:
-		return true
-	default:
-		return false
-	}
 }

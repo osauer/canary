@@ -664,7 +664,7 @@ func (c *Composer) ObserveRulebook(ctx context.Context, scope BrokerScope, resul
 		return snapshot, err
 	}
 	previous := state.sources[rpc.AlertSourceRulebook]
-	state.sources[rpc.AlertSourceRulebook] = MapRulebook(scope, result, observedAt)
+	state.sources[rpc.AlertSourceRulebook] = mapRulebook(scope, result, observedAt)
 	cursor := alertShadowInputCursor{AsOf: result.AsOf.UTC(), Fingerprint: inputFingerprint}
 	snapshot, err := c.applyLocked(ctx, state, observedAt, []rpc.AlertSource{rpc.AlertSourceRulebook}, alertShadowCursorRulebook, cursor)
 	if err != nil {

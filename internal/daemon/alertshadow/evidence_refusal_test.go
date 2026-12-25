@@ -81,7 +81,7 @@ func TestRulebookEvidenceStates(t *testing.T) {
 			result := rulebookModeTestResult(now)
 			result.Rules[len(result.Rules)-1].Status = risk.RuleStatusAct
 			tt.edit(&result)
-			got := MapRulebook(BrokerScope{account: "redacted", mode: "paper"}, result, now)
+			got := mapRulebook(BrokerScope{account: "redacted", mode: "paper"}, result, now)
 			if got.Covered || got.Status != tt.status || got.Reason != tt.reason || got.EvidenceHealth != tt.evidence {
 				t.Fatalf("covered %v status %s reason %s evidence %s, want %s %s %s", got.Covered, got.Status, got.Reason, got.EvidenceHealth, tt.status, tt.reason, tt.evidence)
 			}
@@ -100,7 +100,7 @@ func TestRulebookEvidenceStates(t *testing.T) {
 		rule(&result, risk.RuleSingleNameExposure).Status = risk.RuleStatusWatch
 		rule(&result, risk.RuleLossBudget).Status = risk.RuleStatusUnknown
 		result.InputHealth[0].MaxAgeSeconds = 30
-		got := MapRulebook(BrokerScope{account: "redacted", mode: "paper"}, result, now)
+		got := mapRulebook(BrokerScope{account: "redacted", mode: "paper"}, result, now)
 		want := []string{risk.RuleRedOnGreen, risk.RuleWinnerTrim, risk.RuleLossBudget}
 		slices.Sort(want)
 		if !got.Covered || got.Reason != alertShadowReasonRuleGapDisclosed || !slices.Equal(got.UncoveredRules, want) || len(got.NegativeHold) != 3 {
@@ -221,7 +221,7 @@ func evidenceTestRegistryDocument(t *testing.T) alertEpisodeRegistryDocument {
 		scope := BrokerScope{account: account, mode: "paper"}
 		result := rulebookModeTestResult(evidenceTestNow)
 		result.Rules[0].Status, result.Rules[1].Status = risk.RuleStatusWatch, risk.RuleStatusAct
-		batch := MapRulebook(scope, result, evidenceTestNow)
+		batch := mapRulebook(scope, result, evidenceTestNow)
 		authority, err := rpc.BuildAlertAuthorityScope(scope.account, scope.mode)
 		if err != nil {
 			t.Fatal(err)

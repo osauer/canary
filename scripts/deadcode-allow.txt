@@ -17,7 +17,6 @@ internal/mcp/catalogue.go ToolCallTimeout
 internal/cli/cli.go Commands
 internal/core/core.go Measure
 internal/daemon/alertshadow/testseams.go BrokerScopeForTest
-internal/daemon/alertshadow/testseams.go RulebookModeTestResult
 internal/daemon/briefview/narrative.go NewTopic
 internal/daemon/corestore/store.go SetTestFastSync
 internal/daemon/earnings/testseams.go NewTerminalStoreForTest

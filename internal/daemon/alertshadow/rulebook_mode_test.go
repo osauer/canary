@@ -21,7 +21,7 @@ func TestAlertShadowRulebookEmitsOnlyAlertMode(t *testing.T) {
 	result.Rules[2].Mode = risk.RuleModeOff
 	result.Rules[2].Status = risk.RuleStatusWatch
 
-	got := MapRulebook(BrokerScope{account: "redacted", mode: "paper"}, result, now)
+	got := mapRulebook(BrokerScope{account: "redacted", mode: "paper"}, result, now)
 	if !got.Covered || got.EvidenceHealth != rpc.AlertEvidenceCurrent {
 		t.Fatalf("batch=%+v, want current covered Rulebook", got)
 	}
@@ -35,7 +35,7 @@ func TestAlertShadowRulebookRejectsUnknownMode(t *testing.T) {
 	result := rulebookModeTestResult(now)
 	result.Rules[0].Mode = "future"
 
-	got := MapRulebook(BrokerScope{account: "redacted", mode: "paper"}, result, now)
+	got := mapRulebook(BrokerScope{account: "redacted", mode: "paper"}, result, now)
 	if got.Covered || got.EvidenceHealth != rpc.AlertEvidenceError {
 		t.Fatalf("batch=%+v, want fail-closed invalid mode", got)
 	}
