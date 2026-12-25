@@ -103,6 +103,7 @@ func (s *Server) stopServerContextAndWait() {
 	if cancel != nil {
 		cancel()
 	}
+	s.background.stopAndWait()
 	s.gateway.gatewaySchedule.wg.Wait()
 	// Before the regime waits below: a published gamma result wakes the regime.
 	if s.gamma != nil {

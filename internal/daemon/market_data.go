@@ -53,7 +53,6 @@ func (s *Server) handleMarketSnapshot(ctx context.Context, req *rpc.Request) (*r
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, 4)
 	fetch := func(item *rpc.MarketInstrument) {
-		defer wg.Done()
 		select {
 		case sem <- struct{}{}:
 		case <-ctx.Done():
@@ -83,12 +82,10 @@ func (s *Server) handleMarketSnapshot(ctx context.Context, req *rpc.Request) (*r
 		}
 	}
 	for i := range result.Instruments {
-		wg.Add(1)
-		go fetch(&result.Instruments[i])
+		wg.Go(func() { fetch(&result.Instruments[i]) })
 	}
 	for i := range result.Underlyings {
-		wg.Add(1)
-		go fetch(&result.Underlyings[i])
+		wg.Go(func() { fetch(&result.Underlyings[i]) })
 	}
 	wg.Wait()
 	markMarketSnapshotCoverage(result)

@@ -248,7 +248,7 @@ func (s *Server) latchSimulatedRegimeStage(ctx context.Context) {
 		s.rules.rulesRegimeStage = rulesRegimeStageState{Version: rulesRegimeStageStateVer, Bucket: risk.RegimeBucketCalm, Stage: rpc.LifecycleQuiet, AsOf: now}
 	}
 	latch()
-	go func() {
+	s.background.start(ctx, func(ctx context.Context) {
 		t := time.NewTicker(simulatorRegimeStageEvery / 4)
 		defer t.Stop()
 		for {
@@ -259,7 +259,7 @@ func (s *Server) latchSimulatedRegimeStage(ctx context.Context) {
 				latch()
 			}
 		}
-	}()
+	})
 }
 
 // simulatedRegimeStageOr keeps a simulated daemon's calm latch when a

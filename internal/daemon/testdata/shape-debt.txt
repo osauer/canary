@@ -300,23 +300,17 @@ account_authority.go 1
 alert_shadow_integration.go 1
 bondline/directory.go 1
 bondsource/evidence.go 1
-cash_interest_rates.go 1
 core_store_logging.go 1
 earnings/refresh.go 2
 earnings/releases.go 1
-edge_flex_acquisition.go 1
-edge_levels.go 1
 gateway_app_watch.go 1
 handlers_quote.go 1
-market_data.go 2
-market_read.go 2
 marketlines/marketlines.go 1
 order_lifecycle.go 1
 protection_order_snapshot.go 1
 regime_fetch_macro.go 2
 regime_gate.go 1
 regimecore/snapshot_cache.go 1
-replay_history.go 1
 rulebook_concentration.go 1
 rulebook_regime_stage.go 1
 server.go 1
@@ -324,7 +318,6 @@ server_breadth_lane.go 1
 server_connect.go 9
 server_transport.go 1
 setup_coverage.go 1
-simulation.go 1
 
 [write]
 
@@ -340,8 +333,8 @@ SymbolStateV3 in earnings/cache.go 1
 UpgradeRequiredError in corestore/types.go 1
 
 [total]
-lines that need nothing of Server 35148
-methods of Server and functions that take it 1731
+lines that need nothing of Server 35182
+methods of Server and functions that take it 1730
 
 [lock]
 Server.mu -> gatewayAppWatch.mu 1
@@ -369,6 +362,7 @@ brokerWriteRuntime.brokerWriteMu -> alertRuntime.alertEvidenceMu 1
 brokerWriteRuntime.brokerWriteMu -> alertRuntime.protectionOrderSnapshotMu 1
 brokerWriteRuntime.brokerWriteMu -> alertshadow.EpisodeRegistry.mu 1
 brokerWriteRuntime.brokerWriteMu -> automaticSubmissionStore.mu 1
+brokerWriteRuntime.brokerWriteMu -> backgroundWork.mu 1
 brokerWriteRuntime.brokerWriteMu -> bondfacts.YieldRecords.mu 1
 brokerWriteRuntime.brokerWriteMu -> bondline.Directory.mu 1
 brokerWriteRuntime.brokerWriteMu -> bondsource.Issuers.mu 1
@@ -468,10 +462,12 @@ brokerWriteRuntime.deskAuthorityMu -> rulebookPolicyManager.mu 1
 brokerWriteRuntime.deskAuthorityMu -> rulesRuntime.rulesRegimeStageMu 1
 brokerWriteRuntime.deskExecutionMu -> corestore.Store.healthMu 1
 brokerWriteRuntime.deskExecutionMu -> corestore.Store.writeMu 1
+cashInterestTiersCache.mu -> backgroundWork.mu 1
 cashPolicyBookCache.mu -> Server.mu 1
 cashPolicyBookCache.mu -> accountSnapshotAuthority.mu 1
 cashPolicyBookCache.mu -> accountday.Feed.mu 1
 cashPolicyBookCache.mu -> automaticSubmissionStore.mu 1
+cashPolicyBookCache.mu -> backgroundWork.mu 1
 cashPolicyBookCache.mu -> bondfacts.YieldRecords.mu 1
 cashPolicyBookCache.mu -> bondline.Directory.mu 1
 cashPolicyBookCache.mu -> bondsource.Issuers.mu 1
@@ -542,6 +538,7 @@ gammastore.ExpiryGridStore.mu -> corestore.Store.writeMu 1
 gammastore.OpenInterestStore.mu -> corestore.Store.healthMu 1
 gammastore.OpenInterestStore.mu -> corestore.Store.writeMu 1
 gammazero.gammaZeroCache.mu -> corestore.Store.healthMu 1
+levelFillStore.mu -> backgroundWork.mu 1
 mandateEpisodeClock.mu -> Server.mu 1
 mandateEpisodeClock.mu -> automaticSubmissionStore.mu 1
 mandateEpisodeClock.mu -> coreTargetStore.mu 1
@@ -617,6 +614,7 @@ regimecore.SeriesCache.mu -> corestore.Store.healthMu 1
 regimecore.SeriesCache.mu -> corestore.Store.writeMu 1
 regimecore.StreakStore.mu -> corestore.Store.healthMu 1
 regimecore.StreakStore.mu -> corestore.Store.writeMu 1
+replayFetchStore.mu -> backgroundWork.mu 1
 riskPolicyManager.fileMu -> corestore.Store.healthMu 1
 riskPolicyManager.fileMu -> corestore.Store.writeMu 1
 riskPolicyManager.fileMu -> protectionPolicyManager.fileMu 1

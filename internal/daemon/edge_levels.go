@@ -465,7 +465,8 @@ func (s *Server) levelMissing(ctx context.Context, need map[string][]edgecore.Le
 // the daily history first, then windows of at most seven calendar days of
 // five-minute bars, and keeps each as it lands. A name whose read fails is
 // logged and passed over; the gateway going away ends the fill, and the next
-// run starts again from what is kept.
+// run starts again from what is kept. The daemon's stop ends it too, and then
+// none starts.
 func (s *Server) startLevelFill(ctx context.Context, daily []*replayRead, missing map[string][]edgecore.LevelSession) <-chan struct{} {
 	st := &s.edge.levelFill
 	st.mu.Lock()
@@ -475,7 +476,7 @@ func (s *Server) startLevelFill(ctx context.Context, daily []*replayRead, missin
 	}
 	done := make(chan struct{})
 	st.done, st.lastErr = done, nil
-	go func() {
+	if !s.background.start(ctx, func(ctx context.Context) {
 		var err error
 		defer func() {
 			st.mu.Lock()
@@ -483,13 +484,15 @@ func (s *Server) startLevelFill(ctx context.Context, daily []*replayRead, missin
 			st.mu.Unlock()
 			close(done)
 		}()
-		fillCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), levelFillWindow)
+		fillCtx, cancel := context.WithTimeout(ctx, levelFillWindow)
 		defer cancel()
 		note := func(what, symbol string, e error) {
 			if err == nil {
 				err = e
 			}
-			s.levelFillStopped(what, symbol, e)
+			if ctx.Err() == nil { // else the daemon is stopping: the read was ended, not failed
+				s.levelFillStopped(what, symbol, e)
+			}
 		}
 		for _, read := range daily {
 			if fillCtx.Err() != nil || s.brokerReads() == nil {
@@ -518,7 +521,10 @@ func (s *Server) startLevelFill(ctx context.Context, daily []*replayRead, missin
 			}
 			st.mark(&st.failed, symbol, e != nil)
 		}
-	}()
+	}) {
+		st.done = nil
+		close(done)
+	}
 	return done
 }
 
