@@ -122,6 +122,28 @@ func cashPolicyCoveredValues(st cashPolicyState) map[string]any {
 	return out
 }
 
+// cashPolicyPresetOf names the preset the two policies' values are, custom for
+// none.
+func cashPolicyPresetOf(p policyfiles.Protection, c *risk.Constitution) string {
+	return cashPolicyStance(cashPolicyPresetTables(), cashPolicyCoveredValues(cashPolicyState{p: p, c: c})).ID
+}
+
+// cashPolicyRestoreValues is the covered keys' values a preset replaced: what
+// the save's receipt says each was, completed from the preset for a key that
+// save left alone.
+func cashPolicyRestoreValues(id string, before map[string]any) map[string]any {
+	preset, _ := cashPolicyPresetByID(id)
+	values := map[string]any{}
+	for _, key := range cashPolicyCoveredKeys {
+		if v, ok := before[key]; ok && v != nil {
+			values[key] = v
+			continue
+		}
+		values[key] = preset.values[key]
+	}
+	return values
+}
+
 // cashPolicyStance derives the preset from the covered values: the stance is
 // the first table, current first, whose values every written covered key
 // matches by value (15 and 15.0 are equal). While the sweep writes neither

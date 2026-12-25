@@ -47,6 +47,7 @@ type cashPolicyEdit struct {
 // the protection policy and its bytes, and the constitution and its bytes
 // (the read ones when no order-limit key changes).
 type cashPolicyDraft struct {
+	read         cashPolicyRead
 	edits        []cashPolicyEdit
 	errors       map[string]string
 	policy       policyfiles.Protection
@@ -69,6 +70,110 @@ func (d cashPolicyDraft) capEdits() []cashPolicyEdit {
 	return slices.DeleteFunc(slices.Clone(d.edits), func(e cashPolicyEdit) bool { return e.spec.section != rpc.CashPolicySectionOrderLimits })
 }
 
+func (d cashPolicyDraft) empty() bool { return len(d.edits) == 0 }
+
+// changesCaps reports whether the draft edits the risk constitution.
+func (d cashPolicyDraft) changesCaps() bool { return len(d.capEdits()) > 0 }
+
+// changes lists the edits in the review's words.
+func (d cashPolicyDraft) changes(b cashPolicyBook) []rpc.CashPolicyChange {
+	out := []rpc.CashPolicyChange{}
+	for _, e := range d.edits {
+		out = append(out, rpc.CashPolicyChange{Key: e.key, Label: e.spec.label, Unit: e.spec.unit, Currency: e.ccy, From: e.from, FromSource: e.fromSource, To: e.to,
+			FromText: e.spec.fromText(e.from, e.fromSource, b.base, e.ccy), ToText: e.spec.valueText(e.to, b.base, e.ccy)})
+	}
+	return out
+}
+
+// facts is the line beside each cash setting, worked out from the draft.
+func (d cashPolicyDraft) facts(b cashPolicyBook) map[string]string {
+	facts, _ := cashPolicyFacts(d.policy, b)
+	return facts
+}
+
+// preset names the preset the draft lands on, custom for none.
+func (d cashPolicyDraft) preset() string { return cashPolicyPresetOf(d.policy, d.constitution) }
+
+// consequences says what the draft lets reach the broker that the files do
+// not (cashPolicyConsequences).
+func (d cashPolicyDraft) consequences(b cashPolicyBook) []string {
+	return cashPolicyConsequences(d.read.view(), d.state(), d.edits, b)
+}
+
+// terms are the draft's canonical terms and their digest.
+func (d cashPolicyDraft) terms() (string, string) {
+	return cashPolicyTermsFor(d.read.revision, d.edits)
+}
+
+// replaced is each edited key's value as the files write it, nil for one they
+// do not.
+func (d cashPolicyDraft) replaced() map[string]any {
+	before := map[string]any{}
+	for _, e := range d.edits {
+		if e.fromSource == rpc.CashPolicySourceFile {
+			before[e.key] = e.from
+		} else {
+			before[e.key] = nil
+		}
+	}
+	return before
+}
+
+// capChanges is each order cap before and after.
+func (d cashPolicyDraft) capChanges() map[string]any {
+	changes := map[string]any{}
+	for _, e := range d.capEdits() {
+		changes[e.key] = map[string]any{"from": e.from, "to": e.to}
+	}
+	return changes
+}
+
+// cashPolicyRendered is a draft as the files will hold it: each edited file's
+// bytes and what they read as. A file without an edit has none.
+type cashPolicyRendered struct {
+	constitution      []byte
+	constitutionAfter *risk.Constitution
+	protection        []byte
+	protectionAfter   policyfiles.Protection
+}
+
+// render writes the draft into the files' bytes, each changed line with its
+// provenance, and proves that each file then says what the draft means and
+// nothing else.
+func (d cashPolicyDraft) render(note cashPolicyNote) (cashPolicyRendered, error) {
+	note.preset = cashPolicyPresetProvenance(d.preset())
+	r := d.read
+	var out cashPolicyRendered
+	var err error
+	if caps := d.capEdits(); len(caps) > 0 {
+		out.constitution, err = editConstitutionFile(r.con.data, caps, r.con.file.PolicyVersion, &note)
+		if err != nil {
+			return cashPolicyRendered{}, err
+		}
+		out.constitutionAfter, err = policyfiles.ParseConstitution(out.constitution)
+		if err != nil {
+			return cashPolicyRendered{}, fmt.Errorf("the saved risk policy file would not parse; nothing written: %w", err)
+		}
+		if err := verifyConstitutionEdit(r.con.file, out.constitutionAfter, caps); err != nil {
+			return cashPolicyRendered{}, fmt.Errorf("the saved risk policy file would not say what the changes mean (%v); nothing written", err)
+		}
+	}
+	if cash := d.cashEdits(); len(cash) > 0 {
+		out.protection, err = editCashPolicyFile(r.data, cash, r.file.PolicyVersion, &note)
+		if err != nil {
+			return cashPolicyRendered{}, err
+		}
+		out.protectionAfter, _, err = policyfiles.ParseProtection(out.protection)
+		if err != nil {
+			return cashPolicyRendered{}, fmt.Errorf("the saved file would not parse; nothing written: %w", err)
+		}
+		if err := verifyCashPolicyEdit(r.file, out.protectionAfter, cash); err != nil {
+			return cashPolicyRendered{}, fmt.Errorf("the saved file would not say what the changes mean (%v); nothing written", err)
+		}
+	}
+	return out, nil
+}
+
 // planCashPolicyDraft checks a draft against the file: each key must be in
 // scope and of its type, a change that changes nothing is dropped, owner
 // question 3's rule applies, and the loader's own validation runs on each
@@ -78,7 +183,7 @@ func planCashPolicyDraft(r cashPolicyRead, changes map[string]json.RawMessage) c
 	// Without a cap edit the draft's constitution is the one in view (the
 	// policy in force while the file is not writable), so the stance after a
 	// cash-only change reads as the screen does.
-	d := cashPolicyDraft{errors: map[string]string{}, policy: r.file, data: r.data, constitution: st.c, conData: r.con.data}
+	d := cashPolicyDraft{read: r, errors: map[string]string{}, policy: r.file, data: r.data, constitution: st.c, conData: r.con.data}
 	for _, key := range slices.Sorted(maps.Keys(changes)) {
 		sp, ccy, ok := cashPolicySpecFor(key)
 		if !ok || (sp.section == rpc.CashPolicySectionOrderLimits && (!r.con.present || r.con.file == nil)) {
@@ -1039,13 +1144,13 @@ func cashPolicyDigest(raw []byte) string {
 func decodeCashPolicyTerms(terms string) (cashPolicyTerms, error) {
 	var t cashPolicyTerms
 	if err := stateio.DecodeStrictJSON([]byte(terms), &t); err != nil {
-		return t, errBadRequest("cash policy terms do not decode")
+		return t, errors.New("cash policy terms do not decode")
 	}
 	if t.Kind != cashPolicyTermsKind || t.Version != 1 || t.ExpectedRevision == "" || len(t.Changes) == 0 {
-		return t, errBadRequest("cash policy terms are not a cash policy change")
+		return t, errors.New("cash policy terms are not a cash policy change")
 	}
 	if canonical, _ := json.Marshal(t); string(canonical) != terms {
-		return t, errBadRequest("cash policy terms are not in Canary's canonical form")
+		return t, errors.New("cash policy terms are not in Canary's canonical form")
 	}
 	return t, nil
 }

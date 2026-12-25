@@ -17,7 +17,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/BurntSushi/toml"
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
@@ -46,177 +45,22 @@ const (
 	orderLimitsRevisionEventKind = "order_limits_revision"
 )
 
-// cashPolicyRead is one read of the two files these settings edit: the
-// protection policy file (its bytes and revision, its state against the
-// policy Canary runs, the parsed file when it parses, and the keys it writes,
-// legacy places counting at the new ones) and, under con, the risk
-// constitution. revision names both files' bytes.
-type cashPolicyRead struct {
-	path     string
-	data     []byte
-	revision string
-	state    string
-	message  string
-	legacy   bool
-	file     policyfiles.Protection
-	defined  map[string]bool
-	inForce  policyfiles.Protection
-	con      cashPolicyConstitutionRead
-}
-
-// cashPolicyConstitutionRead is the risk constitution as these settings read
-// it. present is false while no constitution manager runs, and the order
-// limits are then out of scope. file is nil when the file is missing or
-// refused; inForce is the policy the manager runs, nil when none does.
-type cashPolicyConstitutionRead struct {
-	present  bool
-	path     string
-	data     []byte
-	revision string
-	state    string
-	message  string
-	file     *risk.Constitution
-	defined  map[string]bool
-	inForce  *risk.Constitution
-}
-
-// writable reports whether a save may write the protection file: Canary runs
-// it as written, or adopts it at its next reread.
-func (r cashPolicyRead) writable() bool {
-	return r.state == rpc.CashPolicyFileOK || r.state == rpc.CashPolicyFileAhead
-}
-
-// writable reports the same for the constitution.
-func (c cashPolicyConstitutionRead) writable() bool {
-	return c.present && c.file != nil && (c.state == rpc.CashPolicyFileOK || c.state == rpc.CashPolicyFileAhead)
-}
-
-// view is what the settings show: each file when a save may write it, else
-// the policy in force.
-func (r cashPolicyRead) view() cashPolicyState {
-	st := cashPolicyState{p: r.inForce}
-	if r.writable() {
-		st.p = r.file
-	}
-	if r.con.present {
-		st.c = r.con.inForce
-		if r.con.writable() {
-			st.c = r.con.file
-		}
-	}
-	return st
-}
-
-// definedKey reports whether the viewed file writes a key.
-func (r cashPolicyRead) definedKey(key string) bool {
-	if strings.HasPrefix(key, risk.OrderLimitsTable+".") {
-		if r.con.writable() {
-			return r.con.defined[key]
-		}
-		return cashPolicyDefinedIn(cashPolicyState{c: r.con.inForce})(key)
-	}
-	if r.writable() {
-		return r.defined[key]
-	}
-	return cashPolicyDefinedIn(cashPolicyState{p: r.inForce})(key)
-}
-
 // readCashPolicy reads the file the protection policy manager reads and the
 // constitution the risk policy manager reads, and states each against the
-// policy in force.
+// policy in force. Without a risk policy manager the order limits are out of
+// scope.
 func (s *Server) readCashPolicy() (cashPolicyRead, error) {
-	r, err := s.readProtectionFile()
-	if err != nil {
-		return r, err
-	}
-	r.con = s.readConstitutionFile()
-	if r.con.present {
-		r.revision += "+" + r.con.revision
-	}
-	return r, nil
-}
-
-// readProtectionFile reads the protection policy file alone; revision is
-// its digest.
-func (s *Server) readProtectionFile() (cashPolicyRead, error) {
 	m := s.policies.protectionPolicies
 	if m == nil || strings.TrimSpace(m.path) == "" {
 		return cashPolicyRead{}, errBadRequest("no protection policy file is configured")
 	}
 	active, _ := m.Active()
-	r := cashPolicyRead{path: m.path, inForce: active, revision: "none"}
-	data, err := os.ReadFile(m.path)
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-		r.state, r.message = rpc.CashPolicyFileMissing, "there is no protection policy file yet; Canary writes it at its next start"
-		return r, nil
-	case err != nil:
-		r.state, r.message = rpc.CashPolicyFileRefused, err.Error()
-		return r, nil
-	}
-	r.data, r.revision = data, cashPolicyDigest(data)
-	p, _, err := policyfiles.ParseProtection(data)
-	if err != nil {
-		r.state, r.message = rpc.CashPolicyFileRefused, err.Error()
-		return r, nil
-	}
-	var raw map[string]any
-	md, _ := toml.Decode(string(data), &raw)
-	r.file, r.defined, r.legacy = p, policyfiles.DefinedKeys(data), md.IsDefined("buckets", "cash_sweep")
-	switch {
-	case p.PolicyVersion == active.PolicyVersion && policyfiles.SameEffective(policyfiles.EffectiveProtectionFingerprint(p), policyfiles.EffectiveProtectionFingerprint(active)):
-		r.state = rpc.CashPolicyFileOK
-	case p.PolicyVersion > active.PolicyVersion || !m.adoptedFromFile():
-		r.state = rpc.CashPolicyFileAhead
-		r.message = fmt.Sprintf("the file holds version %d; Canary runs version %d and adopts the file at its next reread%s", p.PolicyVersion, active.PolicyVersion, m.rereadWithin())
-	default:
-		r.state = rpc.CashPolicyFileDrift
-		r.message = fmt.Sprintf("the file was edited without raising policy_version, so Canary keeps version %d in force and has not adopted the edits", active.PolicyVersion)
+	r := readProtectionFile(m.path, active, m.adoptedFromFile, m.rereadWithin())
+	if rm := s.policies.riskPolicies; rm != nil && strings.TrimSpace(rm.path) != "" {
+		snap := rm.snapshot()
+		r.readConstitution(rm.path, snap.policy, snap.reloadInterval)
 	}
 	return r, nil
-}
-
-// readConstitutionFile reads the risk constitution the way its manager does
-// and states it against the policy in force. Without a manager the order
-// limits are out of scope.
-func (s *Server) readConstitutionFile() cashPolicyConstitutionRead {
-	m := s.policies.riskPolicies
-	if m == nil || strings.TrimSpace(m.path) == "" {
-		return cashPolicyConstitutionRead{}
-	}
-	snap := m.snapshot()
-	c := cashPolicyConstitutionRead{present: true, path: m.path, inForce: snap.policy, revision: "none"}
-	data, err := os.ReadFile(m.path)
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-		c.state, c.message = rpc.CashPolicyFileMissing, "there is no risk policy file yet; Canary writes it at its next start"
-		return c
-	case err != nil:
-		c.state, c.message = rpc.CashPolicyFileRefused, err.Error()
-		return c
-	}
-	c.data, c.revision = data, cashPolicyDigest(data)
-	parsed, err := policyfiles.ParseConstitution(data)
-	if err != nil {
-		c.state, c.message = rpc.CashPolicyFileRefused, err.Error()
-		return c
-	}
-	c.file, c.defined = parsed, policyfiles.DefinedKeys(data)
-	within := ", within " + cashPolicyDuration(snap.reloadInterval)
-	switch {
-	case snap.policy == nil:
-		c.state = rpc.CashPolicyFileAhead
-		c.message = fmt.Sprintf("the file holds version %d; Canary runs no risk policy yet and adopts the file at its next reread%s", parsed.PolicyVersion, within)
-	case parsed.PolicyVersion == snap.policy.PolicyVersion && parsed.EffectiveFingerprintKey() == snap.policy.EffectiveFingerprintKey():
-		c.state = rpc.CashPolicyFileOK
-	case parsed.PolicyVersion > snap.policy.PolicyVersion:
-		c.state = rpc.CashPolicyFileAhead
-		c.message = fmt.Sprintf("the file holds version %d; Canary runs version %d and adopts the file at its next reread%s", parsed.PolicyVersion, snap.policy.PolicyVersion, within)
-	default:
-		c.state = rpc.CashPolicyFileDrift
-		c.message = fmt.Sprintf("the file was edited without raising policy_version, so Canary keeps version %d in force and has not adopted the edits", snap.policy.PolicyVersion)
-	}
-	return c
 }
 
 // rereadWithin says how soon the manager rereads the file: within its reload
@@ -291,7 +135,7 @@ func (s *Server) cashPolicyBook(ctx context.Context) cashPolicyBook {
 	}
 	if e := s.engines.tradeProposals; e != nil {
 		toBase := func(ccy string) (float64, bool) { r := b.fx[ccy]; return r, r > 0 }
-		b.rates, b.ratesThrough, b.ratesReason = e.currencyLevelingRates(ctx, s.currentBrokerStateScope(), toBase, now)
+		_, b.ratesThrough, b.ratesReason = e.currencyLevelingRates(ctx, s.currentBrokerStateScope(), toBase, now)
 		b.leveling = e.Snapshot(false).CurrencyLeveling
 	} else {
 		b.ratesReason = "the broker's statements are not read in this process"
@@ -338,17 +182,7 @@ func (s *Server) cashPolicyFindingsFor(path string, data, conData []byte, b cash
 // cashPolicySnapshot assembles policy.cash.get's answer from one read.
 func (s *Server) cashPolicySnapshot(ctx context.Context, r cashPolicyRead) rpc.CashPolicySnapshot {
 	b := s.cashPolicyBook(ctx)
-	view := r.view()
-	facts, sections := cashPolicyFacts(view.p, b)
-	sections.Leveling.Present, sections.Sweep.Present = view.p.Cash.Leveling != nil, view.p.Cash.Sweep != nil
-	currencies := b.currencies(view.p)
-	rows, ratesThrough := cashPolicyCurrencyRows(view.p, b, currencies)
-	out := rpc.CashPolicySnapshot{Revision: r.revision, Path: r.path, FileState: r.state, Message: r.message, LegacyLayout: r.legacy,
-		PolicyVersion: r.file.PolicyVersion, InForceVersion: r.inForce.PolicyVersion, Writable: r.writable(), AsOf: b.at, BaseCurrency: b.base,
-		Sections: sections, Settings: cashPolicySettingsFor(view, r.definedKey, currencies, facts), Currencies: rows,
-		RatesSource: rpc.CashInterestSourceFlexTiers, RatesThrough: ratesThrough, Findings: []rpc.CashPolicyFinding{}}
-	window := r.inForce.Cash.ConfirmationDuration()
-	out.ConfirmationWindowSeconds, out.Confirmation = int64(window/time.Second), cashPolicyConfirmationSentence(window)
+	out := r.snapshot(b)
 	if r.writable() {
 		out.Findings = s.cashPolicyFindingsFor(r.path, r.data, r.con.data, b)
 		if !s.cashPolicyReceiptsReady() {
@@ -356,15 +190,8 @@ func (s *Server) cashPolicySnapshot(ctx context.Context, r cashPolicyRead) rpc.C
 			out.Message = "Canary's state store is unavailable, so a save could not be recorded"
 		}
 	}
-	if r.con.present {
-		con := &rpc.CashPolicyFile{Path: r.con.path, FileState: r.con.state, Message: r.con.message, Writable: r.con.writable() && s.cashPolicyReceiptsReady()}
-		if r.con.file != nil {
-			con.PolicyVersion = r.con.file.PolicyVersion
-		}
-		if r.con.inForce != nil {
-			con.InForceVersion = r.con.inForce.PolicyVersion
-		}
-		out.Constitution = con
+	if out.Constitution != nil {
+		out.Constitution.Writable = out.Constitution.Writable && s.cashPolicyReceiptsReady()
 		limits := s.orderLimitsInForce(b.base)
 		out.Sections.OrderLimits = rpc.CashPolicySection{Present: limits.Complete, Fact: "Order cap in force: " + limits.Summary + "."}
 		if !limits.Complete {
@@ -377,25 +204,8 @@ func (s *Server) cashPolicySnapshot(ctx context.Context, r cashPolicyRead) rpc.C
 		}
 		out.Device = device
 	}
-	preset := s.cashPolicyPresetFor(r)
-	out.Preset = &preset
-	out.Presets = cashPolicyPresetOptions(view, b)
-	out.Restore = s.cashPolicyRestore(ctx, r, preset)
+	out.Restore = s.cashPolicyRestore(ctx, r, *out.Preset)
 	return out
-}
-
-// cashPolicyPresetFor derives the stance of one read: from each file when a
-// save may write it, else from the policy in force, with a note naming the
-// file in another state.
-func (s *Server) cashPolicyPresetFor(r cashPolicyRead) rpc.CashPolicyPreset {
-	var notes []string
-	if !r.writable() {
-		notes = append(notes, "the cash settings are compared from the policy in force ("+nonEmptyString(r.message, r.state)+")")
-	}
-	if r.con.present && !r.con.writable() {
-		notes = append(notes, "the order caps are compared from the policy in force ("+nonEmptyString(r.con.message, r.con.state)+")")
-	}
-	return cashPolicyStance(cashPolicyPresetTables(), cashPolicyCoveredValues(r.view()), notes...)
 }
 
 func (s *Server) cashPolicyReceiptsReady() bool {
@@ -442,44 +252,29 @@ func (s *Server) handleCashPolicyCheck(ctx context.Context, req *rpc.Request) (*
 	}
 	d := planCashPolicyDraft(r, in.Changes)
 	out.Errors = d.errors
-	caps := d.capEdits()
-	if len(caps) > 0 && !r.con.writable() {
+	if d.changesCaps() && !r.con.writable() {
 		return nil, &rpc.Error{Code: rpc.CodePolicyUnwritable, Message: "Order caps: " + cashPolicyMessage(nonEmptyString(r.con.message, "the risk policy file cannot be written from here"), "")}
 	}
 	b := s.cashPolicyBook(ctx)
-	for _, e := range d.edits {
-		out.Changes = append(out.Changes, rpc.CashPolicyChange{Key: e.key, Label: e.spec.label, Unit: e.spec.unit, Currency: e.ccy, From: e.from, FromSource: e.fromSource, To: e.to,
-			FromText: e.spec.fromText(e.from, e.fromSource, b.base, e.ccy), ToText: e.spec.valueText(e.to, b.base, e.ccy)})
-	}
-	facts, _ := cashPolicyFacts(d.policy, b)
-	out.Facts = facts
-	before := s.cashPolicyPresetFor(r)
+	out.Changes = d.changes(b)
+	out.Facts = d.facts(b)
+	before := r.preset()
 	out.PresetFrom = before.ID
-	if len(d.errors) > 0 || len(d.edits) == 0 {
+	if len(d.errors) > 0 || d.empty() {
 		out.PresetTo = before.ID
 		return out, nil
 	}
-	out.PresetTo = cashPolicyStance(cashPolicyPresetTables(), cashPolicyCoveredValues(d.state())).ID
-	out.Consequences = cashPolicyConsequences(r.view(), d.state(), d.edits, b)
+	out.PresetTo = d.preset()
+	out.Consequences = d.consequences(b)
 	out.Findings = s.cashPolicyFindingsFor(r.path, d.data, d.conData, b)
 	out.SavedVersion = r.file.PolicyVersion + 1
-	if len(caps) > 0 {
+	if d.changesCaps() {
 		out.ConstitutionPolicyVersion, out.ConstitutionSavedVersion = r.con.file.PolicyVersion, r.con.file.PolicyVersion+1
 	}
-	out.DeviceRequired = len(out.Consequences) > 0 || len(caps) > 0
-	out.Terms, out.Digest = cashPolicyTermsFor(r.revision, d.edits)
+	out.DeviceRequired = len(out.Consequences) > 0 || d.changesCaps()
+	out.Terms, out.Digest = d.terms()
 	out.BaseCurrency = b.base
 	return out, nil
-}
-
-// cashPolicyConfirmationSentence says what [cash] confirmation_window in
-// force means for a save from Desk; the file decides it.
-func cashPolicyConfirmationSentence(window time.Duration) string {
-	if window <= 0 {
-		return "Every save asks your passkey or companion. You can allow a few minutes without asking in Canary's protection policy file (confirmation_window in [cash])."
-	}
-	d := cashPolicyDuration(window)
-	return "For " + d + " after your passkey or companion confirms a save, further saves from the same Desk console that let no more reach the broker need no new confirmation. You can change the " + d + " in Canary's protection policy file (confirmation_window in [cash]). A change to an order cap always asks your device."
 }
 
 // cashPolicyReliance lets a recent device confirmation cover later saves for
@@ -594,7 +389,7 @@ func (s *Server) handleCashPolicyApply(ctx context.Context, req *rpc.Request) (*
 	}
 	terms, err := decodeCashPolicyTerms(in.Terms)
 	if err != nil {
-		return nil, err
+		return nil, errBadRequest(err.Error())
 	}
 	if in.Digest != cashPolicyDigest([]byte(in.Terms)) {
 		return nil, errBadRequest("the digest does not match the terms")
@@ -685,97 +480,62 @@ func (s *Server) applyCashPolicy(ctx context.Context, m *protectionPolicyManager
 		}
 		return cashPolicyReceipt{}, false, &rpc.Error{Code: rpc.CodePolicyInvalid, Message: strings.Join(parts, "; ")}
 	}
-	if again, _ := cashPolicyTermsFor(r.revision, d.edits); again != in.Terms {
+	if again, _ := d.terms(); again != in.Terms {
 		return cashPolicyReceipt{}, false, errBadRequest("the terms are not what Canary's check of this file returns")
 	}
-	caps, cash := d.capEdits(), d.cashEdits()
-	if len(caps) > 0 && !r.con.writable() {
+	if d.changesCaps() && !r.con.writable() {
 		return cashPolicyReceipt{}, false, &rpc.Error{Code: rpc.CodePolicyUnwritable, Message: "Order caps: " + cashPolicyMessage(nonEmptyString(r.con.message, "the risk policy file cannot be written from here"), "") + " Nothing was written."}
 	}
 	now := s.nowUTC()
 	window := r.inForce.Cash.ConfirmationDuration()
-	consequences := len(cashPolicyConsequences(r.view(), d.state(), d.edits, cashPolicyBook{}))
-	relied, until, verified, err := s.cashPolicyConfirm(ctx, r, in, len(caps) > 0, consequences, window, now)
+	consequences := len(d.consequences(cashPolicyBook{}))
+	relied, until, verified, err := s.cashPolicyConfirm(ctx, r, in, d.changesCaps(), consequences, window, now)
 	if err != nil {
 		return cashPolicyReceipt{}, false, err
 	}
 	if relied == nil && window > 0 {
 		until = now.Add(window)
 	}
-	presetBefore := s.cashPolicyPresetFor(r).ID
-	presetAfter := cashPolicyStance(cashPolicyPresetTables(), cashPolicyCoveredValues(d.state())).ID
-	note := &cashPolicyNote{at: cashPolicyStamp(now), confirmed: cashPolicyConfirmedBy(in.Confirmation, relied, until), preset: cashPolicyPresetProvenance(presetAfter)}
-	before := map[string]any{}
-	for _, e := range d.edits {
-		if e.fromSource == rpc.CashPolicySourceFile {
-			before[e.key] = e.from
-		} else {
-			before[e.key] = nil
-		}
-	}
-	receipt := cashPolicyReceipt{Version: cashPolicyReceiptVersion, RequestID: in.RequestID, Terms: in.Terms, Digest: in.Digest, Before: before, FromVersion: r.file.PolicyVersion,
+	presetBefore := r.preset().ID
+	presetAfter := d.preset()
+	receipt := cashPolicyReceipt{Version: cashPolicyReceiptVersion, RequestID: in.RequestID, Terms: in.Terms, Digest: in.Digest, Before: d.replaced(), FromVersion: r.file.PolicyVersion,
 		SavedVersion: r.file.PolicyVersion, DeskActionID: in.Confirmation.DeskActionID, Credential: in.Confirmation.Credential, Envelope: in.Confirmation.Envelope,
 		ConfirmedBy: in.Confirmation.ConfirmedBy, ConfirmedUntil: until, PresetBefore: presetBefore, PresetAfter: presetAfter, Verified: verified}
 	protectionData, conData := r.data, r.con.data
 
 	// Both files are prepared before either is written, so a draft either
 	// file refuses writes nothing.
-	var conOut, cashOut []byte
-	var conAfter *risk.Constitution
-	if len(caps) > 0 {
-		conOut, err = editConstitutionFile(r.con.data, caps, r.con.file.PolicyVersion, note)
-		if err != nil {
-			return cashPolicyReceipt{}, false, err
-		}
-		conAfter, err = policyfiles.ParseConstitution(conOut)
-		if err != nil {
-			return cashPolicyReceipt{}, false, fmt.Errorf("the saved risk policy file would not parse; nothing written: %w", err)
-		}
-		if err := verifyConstitutionEdit(r.con.file, conAfter, caps); err != nil {
-			return cashPolicyReceipt{}, false, fmt.Errorf("the saved risk policy file would not say what the changes mean (%v); nothing written", err)
-		}
-	}
-	var cashAfter policyfiles.Protection
-	if len(cash) > 0 {
-		cashOut, err = editCashPolicyFile(r.data, cash, r.file.PolicyVersion, note)
-		if err != nil {
-			return cashPolicyReceipt{}, false, err
-		}
-		cashAfter, _, err = policyfiles.ParseProtection(cashOut)
-		if err != nil {
-			return cashPolicyReceipt{}, false, fmt.Errorf("the saved file would not parse; nothing written: %w", err)
-		}
-		if err := verifyCashPolicyEdit(r.file, cashAfter, cash); err != nil {
-			return cashPolicyReceipt{}, false, fmt.Errorf("the saved file would not say what the changes mean (%v); nothing written", err)
-		}
+	out, err := d.render(cashPolicyNote{at: cashPolicyStamp(now), confirmed: cashPolicyConfirmedBy(in.Confirmation, relied, until)})
+	if err != nil {
+		return cashPolicyReceipt{}, false, err
 	}
 
 	// The constitution first, in both directions (design §7.2).
-	if len(caps) > 0 {
+	if out.constitution != nil {
 		backup, err := writeCashPolicyBackup(r.con.path, r.con.data, now)
 		if err != nil {
 			return cashPolicyReceipt{}, false, fmt.Errorf("backup before saving the risk policy file: %w; nothing written", err)
 		}
-		if err := policyfiles.WritePrivate(r.con.path, conOut); err != nil {
+		if err := policyfiles.WritePrivate(r.con.path, out.constitution); err != nil {
 			return cashPolicyReceipt{}, false, fmt.Errorf("write %s: %w; nothing written", r.con.path, err)
 		}
 		s.policies.riskPolicies.reloadHeld()
-		conData = conOut
-		receipt.Constitution = &cashPolicyConstitutionReceipt{FromVersion: r.con.file.PolicyVersion, SavedVersion: conAfter.PolicyVersion, WrittenRevision: cashPolicyDigest(conOut), Backup: backup}
-		receipt.Constitution.GovernanceEvent = s.journalOrderLimitsRevision(ctx, now, in, r.con.file, conAfter, caps, receipt)
+		conData = out.constitution
+		receipt.Constitution = &cashPolicyConstitutionReceipt{FromVersion: r.con.file.PolicyVersion, SavedVersion: out.constitutionAfter.PolicyVersion, WrittenRevision: cashPolicyDigest(out.constitution), Backup: backup}
+		receipt.Constitution.GovernanceEvent = s.journalOrderLimitsRevision(ctx, now, in, r.con.file, out.constitutionAfter, d.capChanges(), receipt)
 	}
-	if len(cash) > 0 {
-		err = s.writeCashPolicyHalf(m, r, cashOut, now, &receipt)
+	if out.protection != nil {
+		err = s.writeCashPolicyHalf(m, r, out.protection, now, &receipt)
 		switch {
 		case err == nil:
-			protectionData = cashOut
-			receipt.SavedVersion = cashAfter.PolicyVersion
+			protectionData = out.protection
+			receipt.SavedVersion = out.protectionAfter.PolicyVersion
 		case receipt.Constitution != nil:
 			// The constitution is written and in force; the cash half is not.
 			// The stance now reads by value, and the receipt and the result
 			// say which half saved (design §7.2).
 			receipt.Partial = &rpc.CashPolicyPartial{Saved: rpc.CashPolicySectionOrderLimits, NotSaved: "cash", Reason: cashPolicyMessage(err.Error(), "")}
-			receipt.PresetAfter = cashPolicyStance(cashPolicyPresetTables(), cashPolicyCoveredValues(cashPolicyState{p: r.file, c: conAfter})).ID
+			receipt.PresetAfter = cashPolicyPresetOf(r.file, out.constitutionAfter)
 		default:
 			return cashPolicyReceipt{}, false, err
 		}
@@ -865,11 +625,7 @@ func (s *Server) cashPolicyConfirm(ctx context.Context, r cashPolicyRead, in rpc
 // returns "recorded", or why the event could not be recorded, for the
 // receipt: the store was checked ready before the write, so a failure here
 // is the append itself, after the file is in force.
-func (s *Server) journalOrderLimitsRevision(ctx context.Context, now time.Time, in rpc.CashPolicyApplyRequest, before, after *risk.Constitution, caps []cashPolicyEdit, receipt cashPolicyReceipt) string {
-	changes := map[string]any{}
-	for _, e := range caps {
-		changes[e.key] = map[string]any{"from": e.from, "to": e.to}
-	}
+func (s *Server) journalOrderLimitsRevision(ctx context.Context, now time.Time, in rpc.CashPolicyApplyRequest, before, after *risk.Constitution, changes map[string]any, receipt cashPolicyReceipt) string {
 	entry := map[string]any{
 		"version": 1, "at": now, "kind": orderLimitsRevisionEventKind,
 		"request_id": in.RequestID, "desk_action_id": in.Confirmation.DeskActionID, "credential": in.Confirmation.Credential, "verified": receipt.Verified,
@@ -956,16 +712,7 @@ func (s *Server) cashPolicyRestore(ctx context.Context, r cashPolicyRead, stance
 		if rc.PresetBefore != rpc.CashPolicyPresetCustom || !cashPolicyPresetIsPreset(rc.PresetAfter) {
 			continue
 		}
-		preset, _ := cashPolicyPresetByID(rc.PresetAfter)
-		values := map[string]any{}
-		for _, key := range cashPolicyCoveredKeys {
-			if v, ok := rc.Before[key]; ok && v != nil {
-				values[key] = v
-				continue
-			}
-			values[key] = preset.values[key]
-		}
-		return &rpc.CashPolicyRestore{SavedAt: sv.at, Preset: rc.PresetAfter, Values: values}
+		return &rpc.CashPolicyRestore{SavedAt: sv.at, Preset: rc.PresetAfter, Values: cashPolicyRestoreValues(rc.PresetAfter, rc.Before)}
 	}
 	return nil
 }
