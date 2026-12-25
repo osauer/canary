@@ -152,9 +152,11 @@ func TestSimulatedTWSBrokerRejectsTheProtectedPair(t *testing.T) {
 				return parent.LifecycleStatus == tc.parentState
 			})
 			stop := d.waitStatus(placed.AttachedStopOrderRef, func(v rpc.OrderView) bool { return !v.Open })
-			if b := brokerOrder(t, d.sim, sent[0].OrderID); b.Status != tc.brokerParent {
-				t.Fatalf("broker parent %+v", b)
-			}
+			// The record says pending cancel before the cancel leaves, so the
+			// broker may still be about to act on it.
+			d.waitFor("the broker's entry "+tc.brokerParent, 15*time.Second, func() bool {
+				return brokerOrder(t, d.sim, sent[0].OrderID).Status == tc.brokerParent
+			})
 			if b := brokerOrder(t, d.sim, sent[1].OrderID); b.Status != tc.brokerChild {
 				t.Fatalf("broker child %+v", b)
 			}
