@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/premiumbudget"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -100,7 +101,7 @@ func TestOwnerQueuePrepareFromARow(t *testing.T) {
 	shadow := row
 	shadow.Shadow = true
 	p.Revision = rig.install(shadow)
-	if got := ownerQueueRefusal(t, rig, *p); got.Code != budgetShadowBlocker().Code {
+	if got := ownerQueueRefusal(t, rig, *p); got.Code != premiumbudget.ShadowBlocker().Code {
 		t.Fatalf("a shadow row: %+v", got)
 	}
 	p.Revision = rig.install(row)

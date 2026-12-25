@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/premiumbudget"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -166,7 +167,7 @@ func TestBudgetRulebookBasisCutsThePremiumBudgetBackToWatch(t *testing.T) {
 	// AAA 6×2,000 (loss 1,000), BBB 4×2,500 (loss 4,000), CCC 2×3,000 (gain);
 	// 35,000 total Rule 3 premium at risk (protection included, never sold).
 	pos := budgetTestBook()
-	input := budgetGovernorInput{Rulebook: risk.DefaultRulebookPolicy(), RulebookStatus: reviewedRulebookStatus(), NLVBase: new(100000.0), AccountBaseCurrency: "EUR"}
+	input := premiumbudget.Input{Rulebook: risk.DefaultRulebookPolicy(), RulebookStatus: reviewedRulebookStatus(), NLVBase: new(100000.0), AccountBaseCurrency: "EUR"}
 	rows, st := (&proposalEngine{}).budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, input, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, optionExitTestTime())
 	// 35,000 is 35% of 100,000: exactly the calm act level, so the total pass
 	// runs. Line limit 10% = 10,000: AAA sells 1 (2,000 at risk). Back to the
@@ -258,7 +259,7 @@ func TestBudgetRulebookBasisCountsALosingLineAtItsPricePaid(t *testing.T) {
 	pos := &rpc.PositionsResult{Portfolio: &rpc.PositionsPortfolio{BaseCurrency: "EUR"}, Options: []rpc.PositionView{leg}}
 	rb := risk.DefaultRulebookPolicy()
 	rb.OptionLineActPct = 50
-	input := budgetGovernorInput{Rulebook: rb, RulebookStatus: reviewedRulebookStatus(), NLVBase: new(100000.0), AccountBaseCurrency: "EUR", RegimeStage: risk.RegimeBucketConfirmed}
+	input := premiumbudget.Input{Rulebook: rb, RulebookStatus: reviewedRulebookStatus(), NLVBase: new(100000.0), AccountBaseCurrency: "EUR", RegimeStage: risk.RegimeBucketConfirmed}
 	rows, st := (&proposalEngine{}).budgetReductionProposals(policy, rpc.ProtectionPolicyStatus{}, input, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, optionExitTestTime())
 	// 36,000 at risk (price paid, over a 10,000 value) is 36% ≥ 35: back to
 	// 15% is 21,000, which 6 contracts at 3,600 cover; at value it would be

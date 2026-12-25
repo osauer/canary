@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/premiumbudget"
 	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -116,7 +117,7 @@ func TestSameContractNettingSeesAnOrderCanarySentBeforeTheBrokerListsIt(t *testi
 			srv.testSeams.openOrderInventoryForTest = sameContractInventory() // the broker lists nothing yet
 			stagedJournalOrder(t, srv, "synthetic-staged", tc.conID, "AAA", tc.action, tc.sendState, now.Add(-time.Second))
 			engine := &proposalEngine{server: srv, now: func() time.Time { return now },
-				budgetInput: func(*rpc.AccountResult, time.Time) budgetGovernorInput { return budgetLatchedInput() }}
+				budgetInput: func(*rpc.AccountResult, time.Time) premiumbudget.Input { return budgetLatchedInput() }}
 			rows := generateSameContract(t, engine, policy, pos, now)
 			by := rowsByBucket(t, rows, rpc.TradeProposalBucketBudgetReduction, rpc.TradeProposalBucketThetaHygiene)
 			theta := by[rpc.TradeProposalBucketThetaHygiene]

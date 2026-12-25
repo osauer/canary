@@ -19,6 +19,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/optionexit"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/premiumbudget"
 	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
@@ -446,7 +447,7 @@ func (r *mandateReductionPass) cutRows() ([]rpc.TradeProposal, int) {
 		// 23/5 mixed-mark policy:
 		// outside the US options session, option rows are unmarked and cannot
 		// serve as a fresh quote for automated reduction sizing.
-		optionClosed := optionOnUSOptionsCalendar(c.Row) && !marketcal.USOptionsOpen(r.now)
+		optionClosed := premiumbudget.OnUSOptionsCalendar(c.Row) && !marketcal.USOptionsOpen(r.now)
 		staleOption := (c.Row.Stale || optionClosed) && strings.EqualFold(orderbook.WireSecType(c.Row.SecType), "OPT")
 		if !staleOption {
 			// A row blocked here is not sent, so the later rows are judged
@@ -811,10 +812,10 @@ func (e *proposalEngine) mandateCandidates(policy policyfiles.Protection, in man
 		case option && leg.Quantity < 0:
 			leftOut = append(leftOut, name+" (a short option: buying it back is yours, the reduction never does)")
 			continue
-		case option && (mandatebook.HedgePut(pol, row) || budgetLegRole(cfg, row, pos, unitLegs, ambiguous, pol, now) == risk.IndexPutRoleProtection):
+		case option && (mandatebook.HedgePut(pol, row) || premiumbudget.LegRole(cfg, row, pos, unitLegs, ambiguous, pol, now) == risk.IndexPutRoleProtection):
 			leftOut = append(leftOut, name+mandateProtectionLeftOut)
 			continue
-		case option && budgetLegRole(cfg, row, pos, unitLegs, ambiguous, pol, now) == risk.IndexPutRoleUnclassified:
+		case option && premiumbudget.LegRole(cfg, row, pos, unitLegs, ambiguous, pol, now) == risk.IndexPutRoleUnclassified:
 			leftOut = append(leftOut, name+" (index-put classification unavailable; reduction waits for complete position data)")
 			continue
 		case option && (unitLegs[row.ConID] || ambiguous[normSym(row.Symbol)]):

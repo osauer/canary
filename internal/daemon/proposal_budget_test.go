@@ -13,6 +13,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/premiumbudget"
 	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -35,8 +36,8 @@ func budgetTestPolicy(mode string, totalPct, perLinePct float64) policyfiles.Pro
 
 // budgetLatchedInput is an approved constitution (50,000 EUR declared) with the
 // drawdown block tier latched.
-func budgetLatchedInput() budgetGovernorInput {
-	return budgetGovernorInput{
+func budgetLatchedInput() premiumbudget.Input {
+	return premiumbudget.Input{
 		Constitution: approvedTestConstitution(),
 		Capital:      rpc.CapitalStateReport{Tier: risk.CapitalTierBlock, BlockLatched: true, Enforcement: risk.EnforcementHard, BaseCurrency: "EUR"},
 	}
@@ -226,27 +227,27 @@ func TestBudgetReductionGatesNameWhyNothingIsGenerated(t *testing.T) {
 	policy := budgetTestPolicy(rpc.BudgetReductionModeActive, 20, 15)
 	now := optionExitTestTime()
 	for name, tc := range map[string]struct {
-		input func() budgetGovernorInput
+		input func() premiumbudget.Input
 		want  string
 	}{
-		"no constitution": {func() budgetGovernorInput { return budgetGovernorInput{} }, rpc.BudgetStateConstitutionUnapproved},
-		"unapproved key": {func() budgetGovernorInput {
+		"no constitution": {func() premiumbudget.Input { return premiumbudget.Input{} }, rpc.BudgetStateConstitutionUnapproved},
+		"unapproved key": {func() premiumbudget.Input {
 			in := budgetLatchedInput()
 			in.Constitution.Capital.DeclaredRiskCapital = nil
 			in.Unapproved = in.Constitution.UnapprovedKeys()
 			return in
 		}, rpc.BudgetStateConstitutionUnapproved},
-		"unapproved tier": {func() budgetGovernorInput {
+		"unapproved tier": {func() premiumbudget.Input {
 			in := budgetLatchedInput()
 			in.Capital.Tier, in.Capital.BlockLatched = risk.CapitalTierUnapproved, false
 			return in
 		}, rpc.BudgetStateConstitutionUnapproved},
-		"not latched": {func() budgetGovernorInput {
+		"not latched": {func() premiumbudget.Input {
 			in := budgetLatchedInput()
 			in.Capital.Tier, in.Capital.BlockLatched = risk.CapitalTierWarn, false
 			return in
 		}, rpc.BudgetStateNotLatched},
-		"currency mismatch": {func() budgetGovernorInput {
+		"currency mismatch": {func() premiumbudget.Input {
 			in := budgetLatchedInput()
 			in.Constitution.Capital.BaseCurrency = "USD"
 			return in
@@ -307,7 +308,7 @@ func TestBudgetReductionBlockersAndBookIntegration(t *testing.T) {
 	// Through the book: the governor's rows sit beside the other buckets'
 	// output, the status reaches the caller, and a snapshot copy owns them.
 	pos = budgetTestBook()
-	engine.budgetInput = func(*rpc.AccountResult, time.Time) budgetGovernorInput { return budgetLatchedInput() }
+	engine.budgetInput = func(*rpc.AccountResult, time.Time) premiumbudget.Input { return budgetLatchedInput() }
 	proposals, _, hedges, status, _, _ := engine.generateBook(context.Background(), policy, rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, now)
 	if len(proposals) != 2 || status == nil || status.Rows != 2 || len(hedges) != 0 {
 		t.Fatalf("book: %d proposals, %d hedges, status %+v", len(proposals), len(hedges), status)
@@ -378,7 +379,7 @@ func TestBudgetReductionReasonStatesTheHeldQuantity(t *testing.T) {
 	}
 	rb := risk.DefaultRulebookPolicy()
 	rb.OptionLineActPct = 40
-	input := budgetGovernorInput{Rulebook: rb, RulebookStatus: reviewedRulebookStatus(), NLVBase: new(70000.0), AvailableFundsBase: new(45000.0), AccountBaseCurrency: "EUR", RegimeStage: risk.RegimeBucketConfirmed}
+	input := premiumbudget.Input{Rulebook: rb, RulebookStatus: reviewedRulebookStatus(), NLVBase: new(70000.0), AvailableFundsBase: new(45000.0), AccountBaseCurrency: "EUR", RegimeStage: risk.RegimeBucketConfirmed}
 	policy := budgetTestPolicy(rpc.BudgetReductionModeActive, 0, 0)
 	policy.Buckets.BudgetReduction.Basis = rpc.BudgetBasisRulebook
 
@@ -415,7 +416,7 @@ func TestBudgetReductionReasonStatesTheHeldQuantity(t *testing.T) {
 		if basis == rpc.BudgetBasisRulebook {
 			p = budgetTestPolicy(rpc.BudgetReductionModeActive, 0, 0)
 			p.Buckets.BudgetReduction.Basis = basis
-			in = budgetGovernorInput{Rulebook: risk.DefaultRulebookPolicy(), RulebookStatus: reviewedRulebookStatus(), NLVBase: new(80000.0), AccountBaseCurrency: "EUR"}
+			in = premiumbudget.Input{Rulebook: risk.DefaultRulebookPolicy(), RulebookStatus: reviewedRulebookStatus(), NLVBase: new(80000.0), AccountBaseCurrency: "EUR"}
 		}
 		p.Buckets.BudgetReduction.MaxOrderNotional = 100
 		rows, _ := (&proposalEngine{}).budgetReductionProposals(p, rpc.ProtectionPolicyStatus{}, in, nil, budgetTestBook(), rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, optionExitTestTime())
@@ -474,7 +475,7 @@ func TestBudgetReductionWithoutTheOwnersNumbersSwitchesItselfOff(t *testing.T) {
 		t.Fatalf("an enabled governor without its caps failed the whole file: %v", err)
 	}
 	rowsFor := func() ([]rpc.TradeProposal, rpc.TradeProposalBudgetStatus) {
-		return budgetRows(proposalrow.Inputs{Policy: p, Pos: budgetTestBook(), Now: optionExitTestTime()}, budgetLatchedInput(), budgetOrderGate)
+		return premiumbudget.Rows(proposalrow.Inputs{Policy: p, Pos: budgetTestBook(), Now: optionExitTestTime()}, budgetLatchedInput(), budgetOrderGate)
 	}
 	rows, st := rowsFor()
 	if st.State != rpc.BudgetStateNeedsYourNumber || !strings.Contains(st.Reason, "premium_at_risk_pct_of_risk_capital") ||

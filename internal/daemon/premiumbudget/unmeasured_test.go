@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package premiumbudget
 
 import (
 	"strings"
@@ -37,23 +37,23 @@ func TestAnUnmeasuredBudgetIsNeverZero(t *testing.T) {
 		Override: risk.ConstitutionOverride{MaxDurationHours: new(72)},
 		Recon:    risk.ConstitutionRecon{AmountTolerancePct: new(1.0), AmountToleranceMin: new(25.0), DateWindowBusinessDays: new(3), MaxReportAgeDays: new(7)},
 	}
-	unbounded := func(budgetGovernorInput, *rpc.PositionsResult) budgetOrderSize {
+	unbounded := func(Input, *rpc.PositionsResult) OrderSize {
 		return func(rpc.PositionView, int, float64) (int, string) { return 0, "" }
 	}
 	for _, c := range []struct {
 		name  string
 		basis string
-		input budgetGovernorInput
+		input Input
 		pos   *rpc.PositionsResult
 		state string
 	}{
-		{"rulebook, no leg has a value", rpc.BudgetBasisRulebook, budgetGovernorInput{NLVBase: new(100000.0)}, book(leg(1, nil), leg(2, nil)), rpc.BudgetStateUnmeasurable},
-		{"rulebook, no net liquidation", rpc.BudgetBasisRulebook, budgetGovernorInput{}, book(leg(1, new(2000.0))), rpc.BudgetStateAccountUnavailable},
-		{"declared capital, no leg has a value", rpc.BudgetBasisDeclaredRiskCapital, budgetGovernorInput{Constitution: constitution, Capital: rpc.CapitalStateReport{BlockLatched: true, Tier: risk.CapitalTierBlock}},
+		{"rulebook, no leg has a value", rpc.BudgetBasisRulebook, Input{NLVBase: new(100000.0)}, book(leg(1, nil), leg(2, nil)), rpc.BudgetStateUnmeasurable},
+		{"rulebook, no net liquidation", rpc.BudgetBasisRulebook, Input{}, book(leg(1, new(2000.0))), rpc.BudgetStateAccountUnavailable},
+		{"declared capital, no leg has a value", rpc.BudgetBasisDeclaredRiskCapital, Input{Constitution: constitution, Capital: rpc.CapitalStateReport{BlockLatched: true, Tier: risk.CapitalTierBlock}},
 			book(leg(1, nil), leg(2, nil)), rpc.BudgetStateUnmeasurable},
-		{"declared capital, nobody declared it", rpc.BudgetBasisDeclaredRiskCapital, budgetGovernorInput{}, book(leg(1, new(2000.0))), rpc.BudgetStateConstitutionUnapproved},
+		{"declared capital, nobody declared it", rpc.BudgetBasisDeclaredRiskCapital, Input{}, book(leg(1, new(2000.0))), rpc.BudgetStateConstitutionUnapproved},
 	} {
-		rows, st := budgetRows(proposalrow.Inputs{Policy: policy(c.basis), Pos: c.pos, Now: now}, c.input, unbounded)
+		rows, st := Rows(proposalrow.Inputs{Policy: policy(c.basis), Pos: c.pos, Now: now}, c.input, unbounded)
 		if len(rows) != 0 || st.State != c.state || st.Reason == "" {
 			t.Errorf("%s: %d rows, status %+v; want no row and %s", c.name, len(rows), st, c.state)
 		}
@@ -63,8 +63,8 @@ func TestAnUnmeasuredBudgetIsNeverZero(t *testing.T) {
 	}
 
 	// One leg without a value leaves a measured budget that says what it leaves out.
-	_, st := budgetRows(proposalrow.Inputs{Policy: policy(rpc.BudgetBasisRulebook), Pos: book(leg(1, new(2000.0)), leg(2, nil)), Now: now},
-		budgetGovernorInput{NLVBase: new(100000.0)}, unbounded)
+	_, st := Rows(proposalrow.Inputs{Policy: policy(rpc.BudgetBasisRulebook), Pos: book(leg(1, new(2000.0)), leg(2, nil)), Now: now},
+		Input{NLVBase: new(100000.0)}, unbounded)
 	if st.MeasuredPremiumBase == nil || *st.MeasuredPremiumBase != 2000 || st.IncludedLegs != 1 || st.ExcludedLegs != 1 || !strings.Contains(st.Reason, "1 long option leg excluded") {
 		t.Errorf("a partly measured budget = %+v", st)
 	}

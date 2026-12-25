@@ -16,6 +16,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/optionexit"
 	"github.com/osauer/canary/v5/internal/daemon/orderprice"
+	"github.com/osauer/canary/v5/internal/daemon/premiumbudget"
 	"github.com/osauer/canary/v5/internal/daemon/proposallog"
 	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -44,7 +45,7 @@ type proposalEngine struct {
 	// budgetInput resolves the risk constitution and its capital verdict for
 	// the premium budget governor. Test seam; nil reads the daemon's own
 	// risk-policy manager and capital state.
-	budgetInput func(acct *rpc.AccountResult, now time.Time) budgetGovernorInput
+	budgetInput func(acct *rpc.AccountResult, now time.Time) premiumbudget.Input
 	// mandateInput resolves the kept mandate verdict and the order caps for
 	// the forced reduction (mandate_reduction.go). Test seam; nil reads the
 	// daemon's own verdict cache.

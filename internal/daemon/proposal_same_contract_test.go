@@ -13,6 +13,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/premiumbudget"
 	"github.com/osauer/canary/v5/internal/daemon/proposalrow"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -111,7 +112,7 @@ func budgetThetaFixture(t *testing.T) (*proposalEngine, policyfiles.Protection, 
 	srv, _, _ := watchlistServer(t)
 	srv.testSeams.openOrderInventoryForTest = sameContractInventory()
 	engine := &proposalEngine{server: withTestOrderLimits(srv), now: func() time.Time { return now },
-		budgetInput: func(*rpc.AccountResult, time.Time) budgetGovernorInput { return budgetLatchedInput() }}
+		budgetInput: func(*rpc.AccountResult, time.Time) premiumbudget.Input { return budgetLatchedInput() }}
 	return engine, policy, pos, now
 }
 
