@@ -7,9 +7,11 @@ package daemon
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/osauer/canary/v5/internal/daemon/gammastore"
+	"github.com/osauer/canary/v5/internal/daemon/optionchain"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -36,13 +38,16 @@ func TestSimulatedTWSLiveChainRead(t *testing.T) {
 			t.Fatalf("row %d: strike %v atm %v", i, row.Strike, row.IsATM)
 		}
 		for _, right := range []string{"C", "P"} {
-			leg := chainLegOf(&row, right)
+			values, oi, conID := []*float64{row.CallBid, row.CallAsk, row.CallIV, row.CallDelta, row.CallGamma, row.CallTheta, row.CallVega}, row.CallOI, row.CallConID
+			if right == "P" {
+				values, oi, conID = []*float64{row.PutBid, row.PutAsk, row.PutIV, row.PutDelta, row.PutGamma, row.PutTheta, row.PutVega}, row.PutOI, row.PutConID
+			}
 			id, _ := d.sim.Book().OptionConIDFor(900001, exps[2], row.Strike, right)
-			if *leg.bid == nil || *leg.ask == nil || *leg.iv == nil || *leg.delta == nil || *leg.gamma == nil || *leg.theta == nil || *leg.vega == nil || *leg.oi == nil {
+			if slices.Contains(values, nil) || oi == nil {
 				t.Fatalf("%v%s incomplete: %+v", row.Strike, right, row)
 			}
-			if *leg.conID != id || id == 0 {
-				t.Fatalf("%v%s con id %d, listed %d", row.Strike, right, *leg.conID, id)
+			if conID != id || id == 0 {
+				t.Fatalf("%v%s con id %d, listed %d", row.Strike, right, conID, id)
 			}
 		}
 	}
@@ -59,7 +64,7 @@ func TestSimulatedTWSLiveChainRead(t *testing.T) {
 	}
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
-	if !prewarmChainContracts(cancelled, c, "SYNA", "SYNA", exps[2], []rpc.ChainStrike{{Strike: 52.5}}, true, true) {
+	if !optionchain.Prewarm(cancelled, c, "SYNA", "SYNA", exps[2], []rpc.ChainStrike{{Strike: 52.5}}, true, true) {
 		t.Fatal("prewarmChainContracts did not short-circuit for an already-prewarmed expiry")
 	}
 }

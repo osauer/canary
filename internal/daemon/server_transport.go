@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/optionchain"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/pkg/futu"
@@ -289,7 +290,7 @@ func failureOf(err error) *rpc.Error {
 func classifyError(err error) (string, string) {
 	var bad *badRequestError
 	var settingsConflict *rpc.Error
-	var contractTimeout *chainContractTimeoutError
+	var contractTimeout *optionchain.ContractTimeoutError
 	var mdAbsent *ibkrlib.MarketDataAbsenceError
 	var noQuoteRight *futu.QuoteRightError
 	var regimeUnavailable *regimecore.SnapshotCacheUnavailable

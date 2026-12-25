@@ -46,6 +46,10 @@ marketevents -> pkg/ibkr 1
 marketevents -> regimecore 1
 marketevents -> stateio 1
 markettape -> corestore 1
+optionchain -> briefquote 1
+optionchain -> gammastore 1
+optionchain -> ibkrpoll 1
+optionchain -> pkg/ibkr 1
 policyfiles -> bookdelta 1
 policyfiles -> briefview 1
 policyfiles -> pkg/ibkr 1
@@ -92,7 +96,7 @@ cash_sweep_bills.go 238
 cash_sweep_german_bills.go 167
 cash_sweep_orders.go 292
 cash_sweep_universe.go 151
-chain.go 1076
+chain.go 164
 core_rebalance.go 423
 coverage.go 241
 currency_leveling_orders.go 242
@@ -383,7 +387,7 @@ subs.go 1
 [surface]
 
 [total]
-lines that need nothing of Server 60814
+lines that need nothing of Server 59902
 methods of Server and functions that take it 1424
 
 [lock]
