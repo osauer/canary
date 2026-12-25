@@ -672,19 +672,24 @@ func (s *Server) bondYieldRecords() *bondYieldRecords {
 	if b.yields == nil {
 		b.yields = &bondYieldRecords{}
 	}
-	r := b.yields
+	b.yields.load(s.coreStore)
+	return b.yields
+}
+
+// load reads the records from daemon.db, once. Without a store or a document
+// they start empty.
+func (r *bondYieldRecords) load(store *corestore.Store) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if !r.loaded {
 		r.loaded = true
-		if raw, ok, err := stateio.LoadMarketState(s.coreStore, bondYieldRecordsScope, bondYieldRecordsKind); err == nil && ok {
+		if raw, ok, err := stateio.LoadMarketState(store, bondYieldRecordsScope, bondYieldRecordsKind); err == nil && ok {
 			_ = json.Unmarshal(raw, &r.doc)
 		}
 	}
 	if r.doc.Lines == nil {
 		r.doc.Lines = map[string][]bondYieldRecord{}
 	}
-	return r
 }
 
 // note records today's yield for a line, replacing an earlier record of the
