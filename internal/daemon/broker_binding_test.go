@@ -80,11 +80,14 @@ func TestBrokerBindingIsNotCurrentAcrossSessionLossAndRebuild(t *testing.T) {
 // loss ends the stream with the gateway_lost frame as before, and the next
 // subscriber after the rebuild opens a fresh line on the new adapter rather
 // than reusing the entry of the old one (today's resubscribe behaviour,
-// now decided by Current on the neutral binding).
+// now decided by Current on the neutral binding). Each session quotes its own
+// price, so the price on the new stream says which session feeds it.
 func TestSubscriptionLineFollowsTheSessionAcrossARebuild(t *testing.T) {
 	f := startFakeTWS(t)
+	f.quoteSession = true
 	s, _ := sessionLossServer(t, f, "2026-10-07T18:00:00Z")
 	t.Cleanup(s.marketCaches.subs.Close)
+	lost := int(f.accepted.Load())
 
 	frames, release, err := s.marketCaches.subs.Subscribe(t.Context(), "SPY")
 	if err != nil {
@@ -94,6 +97,7 @@ func TestSubscriptionLineFollowsTheSessionAcrossARebuild(t *testing.T) {
 	if len(s.marketCaches.subs.HeldKeys()) != 1 {
 		t.Fatal("no line held")
 	}
+	requireSessionPrice(t, frames, lost)
 
 	f.drop()
 	waitSessionLost(t, s.gatewayConnectorForTest())
@@ -124,21 +128,41 @@ terminal:
 	}
 
 	reconnectForTest(t, s)
+	rebuilt := int(f.accepted.Load())
+	if rebuilt == lost {
+		t.Fatal("the rebuild opened no session")
+	}
 	frames2, release2, err := s.marketCaches.subs.Subscribe(t.Context(), "SPY")
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("subscribe after the rebuild: %v", err)
 	}
 	defer release2()
 	if len(s.marketCaches.subs.HeldKeys()) != 1 {
 		t.Fatal("no line held after the rebuild")
 	}
-	// A line bound to the lost session would end here with a terminal frame.
-	select {
-	case fr, ok := <-frames2:
-		if !ok || fr.Error != nil {
-			t.Fatalf("the new line is not bound to the rebuilt session: %+v open %v", fr, ok)
+	requireSessionPrice(t, frames2, rebuilt)
+}
+
+// requireSessionPrice waits for the stream's first price and requires it to
+// be the one the fake TWS quotes in session.
+func requireSessionPrice(t *testing.T, frames <-chan rpc.Frame, session int) {
+	t.Helper()
+	deadline := time.After(5 * time.Second)
+	for {
+		select {
+		case fr, ok := <-frames:
+			switch {
+			case !ok || fr.Error != nil:
+				t.Fatalf("the stream ended before a price of session %d: %+v open %v", session, fr, ok)
+			case fr.Last == nil:
+				continue
+			case *fr.Last != sessionPrice(session):
+				t.Fatalf("the stream shows %v, want %v from session %d", *fr.Last, sessionPrice(session), session)
+			}
+			return
+		case <-deadline:
+			t.Fatalf("no price of session %d reached the stream", session)
 		}
-	case <-time.After(500 * time.Millisecond):
 	}
 }
 
