@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/bondfacts"
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/ruledata"
@@ -393,7 +394,7 @@ func (s *Server) previewPrice(pv *orderPreviewRun) error {
 			if err := bondBuyYieldRefusal(pv.limit, pv.bondTerms, s.orderNow()); err != nil {
 				return err
 			}
-			bondBuyRateRisk(pv.bondTerms, pv.limit, pv.contract.Currency, s.orderNow())
+			bondfacts.StateBuyRisk(pv.bondTerms, pv.limit, pv.contract.Currency, s.orderNow())
 		}
 	}
 	return nil

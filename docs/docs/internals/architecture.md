@@ -71,6 +71,7 @@ say what belongs in a part and what stays in the daemon itself.
 | Part | Job |
 |---|---|
 | `alertshadow` | Alert episodes. |
+| `bondfacts` | What a held bill or bond is worth to its holder: price, yield, rate risk and the gain since purchase. |
 | `bondline` | One bill or bond as the broker lists it: identity, class, size and price conventions, hours and last quote. |
 | `bondsource` | What public sources publish about bills and bonds: TreasuryDirect, the German Finance Agency, the ECB and OpenFIGI. |
 | `bookdelta` | A held line's base dollar delta and the delta-reducing exit rule. |

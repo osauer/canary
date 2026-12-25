@@ -178,7 +178,7 @@ buy, above.
 
 ### Phase 1
 
-Built: `internal/risk/bond_measure.go`, `internal/daemon/bond_risk.go`.
+Built: `internal/risk/bond_measure.go`, `internal/daemon/bondfacts`.
 
 - `risk.MeasureBond` solves the yield to maturity at the mark and derives
   modified duration. The one-point loss reprices fully. Coupons are assumed
@@ -207,7 +207,7 @@ Built: `internal/risk/bond_measure.go`, `internal/daemon/bond_risk.go`.
 ### Bill and bond facts
 
 Built: `rpc.BondFacts` (`internal/rpc/bond_facts.go`), filled by
-`internal/daemon/bond_facts.go` on every positions read as
+`internal/daemon/bondfacts` on every positions read as
 `positions.bonds[].facts`. Money is in the line's currency, and prices are
 per 100 of face. A fact that cannot be stated is nil, with a reason field.
 

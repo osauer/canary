@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package bondfacts
 
 import (
 	"os"
@@ -29,19 +29,19 @@ func openYieldRecordsStore(t *testing.T) *corestore.Store {
 
 // The records are read from the store once: a second load keeps what was noted
 // since, and what was saved is there for the next daemon.
-func TestBondYieldRecordsLoadOnceAndOutliveTheDaemon(t *testing.T) {
+func TestYieldRecordsLoadOnceAndOutliveTheDaemon(t *testing.T) {
 	store := openYieldRecordsStore(t)
 	day := time.Date(2026, 10, 12, 0, 0, 0, 0, time.UTC)
-	var r bondYieldRecords
-	r.load(store)
-	r.note(7601, day, bondYieldRecord{Date: "2026-10-12", YieldPct: 2.1})
-	r.load(store)
+	var r YieldRecords
+	r.Load(store)
+	r.note(7601, day, yieldRecord{Date: "2026-10-12", YieldPct: 2.1})
+	r.Load(store)
 	if len(r.doc.Lines["7601"]) != 1 {
 		t.Fatalf("a second load dropped an unsaved record: %+v", r.doc.Lines)
 	}
-	r.save(t.Context(), store, day)
-	var next bondYieldRecords
-	next.load(store)
+	r.Save(t.Context(), store, day)
+	var next YieldRecords
+	next.Load(store)
 	if got := next.doc.Lines["7601"]; len(got) != 1 || got[0].YieldPct != 2.1 {
 		t.Fatalf("the saved record did not come back: %+v", next.doc.Lines)
 	}
@@ -49,16 +49,16 @@ func TestBondYieldRecordsLoadOnceAndOutliveTheDaemon(t *testing.T) {
 
 // Positions reads overlap: every load, note and save holds the records' lock.
 // Under the race detector this fails when one of them drops it.
-func TestBondYieldRecordsHoldTheirLock(t *testing.T) {
+func TestYieldRecordsHoldTheirLock(t *testing.T) {
 	store := openYieldRecordsStore(t)
 	day := time.Date(2026, 10, 12, 0, 0, 0, 0, time.UTC)
-	var r bondYieldRecords
+	var r YieldRecords
 	var wg sync.WaitGroup
 	for i := range 8 {
 		wg.Go(func() {
-			r.load(store)
-			r.note(7600+i, day, bondYieldRecord{Date: "2026-10-12", YieldPct: float64(i)})
-			r.save(t.Context(), store, day)
+			r.Load(store)
+			r.note(7600+i, day, yieldRecord{Date: "2026-10-12", YieldPct: float64(i)})
+			r.Save(t.Context(), store, day)
 		})
 	}
 	wg.Wait()

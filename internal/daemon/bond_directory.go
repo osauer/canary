@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/bondfacts"
 	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/bondsource"
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
@@ -40,8 +41,8 @@ type cashSweepBonds struct {
 	// (bond_evidence.go).
 	evidence *bondsource.Issuers
 	// yields keeps the daily yield records the console's spread since
-	// purchase is read from (bond_facts.go).
-	yields *bondYieldRecords
+	// purchase is read from.
+	yields *bondfacts.YieldRecords
 }
 
 // Positions wait this long for a cold classification; the lookup goes on
