@@ -10,6 +10,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -28,7 +29,7 @@ type stockAddReads struct {
 	p          rpc.AddParams
 	riskPolicy riskPolicySnapshot
 	rulebook   risk.RulebookPolicy
-	cashPolicy protectionPolicy
+	cashPolicy policyfiles.Protection
 
 	scope         stateio.BrokerScope
 	now           time.Time
@@ -136,7 +137,7 @@ func (s *Server) stockAddReadCash(ctx context.Context, r *stockAddReads, ev *sto
 		return fmt.Errorf("%s", why)
 	}
 	bucket := r.cashPolicy.Cash.Sweep
-	borrow := bucket.buyStockOnBorrowedCurrency()
+	borrow := bucket.StockBuysMayBorrow()
 	absent, err := stockAddNativeCash(borrow, base, ledger, ev.contract.Currency)
 	if err != nil {
 		return err

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -517,7 +518,7 @@ func (e *proposalEngine) automaticExcludedReason(p rpc.TradeProposal) string {
 
 // automaticPolicy returns the active policy when it is safe to act on; a
 // drifted or errored policy pre-authorises nothing.
-func (e *proposalEngine) automaticPolicy() (protectionPolicy, bool) {
+func (e *proposalEngine) automaticPolicy() (policyfiles.Protection, bool) {
 	policy, ok, _ := e.automaticPolicyAuthority()
 	return policy, ok
 }
@@ -526,21 +527,21 @@ func (e *proposalEngine) automaticPolicy() (protectionPolicy, bool) {
 // nothing is armed it lists no pre-authorised bucket, so no record is made,
 // nothing submits and every surface says the rows wait for the owner; the
 // blocker says why. The file's own list stays what it wrote.
-func (e *proposalEngine) automaticPolicyAuthority() (protectionPolicy, bool, *rpc.TradingBlocker) {
+func (e *proposalEngine) automaticPolicyAuthority() (policyfiles.Protection, bool, *rpc.TradingBlocker) {
 	if e == nil || e.server == nil || e.server.policies.protectionPolicies == nil {
-		return protectionPolicy{}, false, nil
+		return policyfiles.Protection{}, false, nil
 	}
 	// Pre-authorised submission pauses while a config.toml section that
 	// shapes it ([trading], [auto_trade], [rulebook]) runs on Canary's
 	// defaults; manual exits and trims continue.
 	if paused, _ := e.server.configPausesAutomation(); paused {
-		return protectionPolicy{}, false, nil
+		return policyfiles.Protection{}, false, nil
 	}
 	policy, status := e.server.policies.protectionPolicies.Active()
 	switch status.Status {
 	case rpc.ProtectionPolicyStatusActive, rpc.ProtectionPolicyStatusDefault:
 	default:
-		return protectionPolicy{}, false, nil
+		return policyfiles.Protection{}, false, nil
 	}
 	scope := e.currentScope()
 	if disarmed := e.server.standingAuthorityBlocker(context.Background(), scope.Account, scope.Mode); disarmed != nil {

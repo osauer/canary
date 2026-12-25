@@ -248,40 +248,6 @@ func TestMandateAdditionsOverrideLiftsTheVolatilityGate(t *testing.T) {
 	}
 }
 
-// The rulebook migration writes option_name_act_pct into an older file at
-// the owner's 15% with its provenance, leaving the policy in force unchanged.
-func TestRulebookMigrationWritesTheOptionNameCap(t *testing.T) {
-	template := string(RulebookPolicyTemplate("v9.9.8"))
-	var lines []string
-	for line := range strings.SplitSeq(template, "\n") {
-		if strings.Contains(line, "option_name_act_pct") || strings.HasPrefix(line, "# Canary defaults, not yet reviewed.") {
-			continue
-		}
-		lines = append(lines, line)
-	}
-	old := []byte(strings.Join(lines, "\n"))
-	before, err := parseRulebookPolicy(old)
-	if err != nil || !slices.Equal(before.missing, []string{"option_name_act_pct"}) || before.policy.OptionNameActPct != 15 {
-		t.Fatalf("older file: err %v missing %v cap %v", err, before.missing, before.policy.OptionNameActPct)
-	}
-	out, changes, _, err := migrateRulebookPolicyFile(old, "v9.9.9")
-	if err != nil || !slices.Equal(changes, []string{"added option_name_act_pct at Canary's default"}) {
-		t.Fatalf("migrate: %v %v", err, changes)
-	}
-	after, err := parseRulebookPolicy(out)
-	if err != nil || len(after.missing) != 0 || after.policy.OptionNameActPct != 15 || after.policy.EffectiveFingerprintKey() != before.policy.EffectiveFingerprintKey() {
-		t.Fatalf("migrated: err %v missing %v", err, after.missing)
-	}
-	if !strings.Contains(string(out), "option_name_act_pct = 15") || !strings.Contains(string(out), "Option additions — premium at risk per name") {
-		t.Fatalf("the key and its heading are not written:\n%s", out)
-	}
-	for _, bad := range []string{"option_name_act_pct = -1", "option_name_act_pct = 1001"} {
-		if _, err := parseRulebookPolicy([]byte(strings.Replace(string(out), "option_name_act_pct = 15", bad, 1))); err == nil {
-			t.Fatalf("%s accepted", bad)
-		}
-	}
-}
-
 // A put bought to protect shares the book holds is a hedge entry, as an
 // index put on the hedge list is: it lowers the loss in a fall, so the
 // premium limits and the additions gate never refuse it. Protection covers

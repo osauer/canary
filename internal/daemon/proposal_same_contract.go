@@ -411,7 +411,7 @@ func (e *proposalEngine) sameContractChannels() func(rpc.TradeProposal) sameCont
 	}
 	attached := e.automatic.attached()
 	return func(p rpc.TradeProposal) sameContractChannel {
-		if !policy.preAuthorised(e.automaticBucket(p)) {
+		if !policy.PreAuthorises(e.automaticBucket(p)) {
 			return sameContractManual
 		}
 		if !attached {

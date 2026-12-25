@@ -6,6 +6,7 @@ package daemon
 import (
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/mandate"
 )
 
@@ -23,7 +24,7 @@ func TestReviewHeldFutureMissingMultiplierUnknown(t *testing.T) {
 func TestReviewFutureDollarDeltaRequiresMultiplier(t *testing.T) {
 	row := mandateReductionFuture(750001, -2, 6000)
 	row.Multiplier = positionViewMultiplier("FUT", 0)
-	if dd, ok := positionDollarDelta(row, false); ok {
+	if dd, ok := bookdelta.DollarDelta(row, false); ok {
 		t.Fatalf("missing multiplier produced delta %g", dd)
 	}
 	if got := positionViewMultiplier("STK", 0); got != 1 {
@@ -35,7 +36,7 @@ func TestReviewFutureMultiplierPreservesKnownTerms(t *testing.T) {
 	for _, mult := range []int{5, 100} {
 		row := mandateReductionFuture(750001, -2, 6000)
 		row.Multiplier = positionViewMultiplier("FUT", mult)
-		if dd, ok := positionDollarDelta(row, false); !ok || dd != -12000*float64(mult) {
+		if dd, ok := bookdelta.DollarDelta(row, false); !ok || dd != -12000*float64(mult) {
 			t.Fatalf("multiplier %d: delta=%g known=%v", mult, dd, ok)
 		}
 	}

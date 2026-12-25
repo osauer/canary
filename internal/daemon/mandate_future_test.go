@@ -8,6 +8,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -52,7 +53,7 @@ func TestMandateHeldIndexFutureCountsInTheBook(t *testing.T) {
 	if i := slices.IndexFunc(v.Loss.Names, func(n mandate.LossName) bool { return n.Underlying == mandate.MicroSP500Future }); i < 0 || !near(v.Loss.Names[i].IndexHedgeBase, 5400) {
 		t.Fatalf("names = %+v, want MES FUT at 5,400", v.Loss.Names)
 	}
-	if dd, ok := positionDollarDelta(pos.Stocks[1], false); !ok || !near(dd, -60000) {
+	if dd, ok := bookdelta.DollarDelta(pos.Stocks[1], false); !ok || !near(dd, -60000) {
 		t.Fatalf("dollar delta %v %v, want -60,000 (quantity × price × multiplier)", dd, ok)
 	}
 }

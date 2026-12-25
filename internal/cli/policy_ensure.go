@@ -13,7 +13,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/osauer/canary/v5/internal/daemon"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/dial"
 )
 
@@ -89,7 +89,7 @@ func runPolicyEnsure(_ context.Context, env *Env, args []string) int {
 	if *dryRun && *applyPlan != "" {
 		return fail(env, "policy ensure: choose --dry-run or --apply-plan")
 	}
-	approved := map[string]daemon.PolicyMigrationApproval{}
+	approved := map[string]policyfiles.MigrationApproval{}
 	if *applyPlan != "" {
 		// A running daemon rereads the policy files and writes them for a
 		// save from Desk; an out-of-process write under it would race both.
@@ -99,14 +99,14 @@ func runPolicyEnsure(_ context.Context, env *Env, args []string) int {
 		if lockSocket == "" {
 			lockSocket = dial.DefaultSocketPath()
 		}
-		release, err := daemon.TryInstanceLock(lockSocket)
-		if errors.Is(err, daemon.ErrAlreadyRunning) {
+		lock, err := dial.AcquireInstanceLock(lockSocket)
+		if errors.Is(err, dial.ErrAlreadyRunning) {
 			return fail(env, "policy ensure: a Canary daemon is running and owns the policy files; it migrates them itself at its next start (canary restart), or stop it first (canary stop)")
 		}
 		if err != nil {
 			return fail(env, "policy ensure: cannot take the daemon's lock to apply the plan: %v", err)
 		}
-		defer release()
+		defer lock.Release()
 		file, err := os.Open(*applyPlan)
 		if err != nil {
 			return fail(env, "policy ensure: read reviewed plan: %v", err)
@@ -120,13 +120,13 @@ func runPolicyEnsure(_ context.Context, env *Env, args []string) int {
 			return fail(env, "policy ensure: reviewed plan exceeds 1 MiB")
 		}
 		var plan struct {
-			Actions []daemon.PolicyFileAction `json:"actions"`
+			Actions []policyfiles.FileAction `json:"actions"`
 		}
 		if err := json.Unmarshal(data, &plan); err != nil {
 			return fail(env, "policy ensure: invalid plan: %v", err)
 		}
 		for _, a := range plan.Actions {
-			if a.Action != daemon.PolicyFileWouldMigrate {
+			if a.Action != policyfiles.ActionWouldMigrate {
 				continue
 			}
 			if _, duplicate := approved[a.Policy]; duplicate {
@@ -135,27 +135,27 @@ func runPolicyEnsure(_ context.Context, env *Env, args []string) int {
 			if a.BeforeSHA256 == "" || a.AfterSHA256 == "" {
 				return fail(env, "policy ensure: plan lacks exact file hashes")
 			}
-			approved[a.Policy] = daemon.PolicyMigrationApproval{Path: a.Path, BeforeSHA256: a.BeforeSHA256, AfterSHA256: a.AfterSHA256}
+			approved[a.Policy] = policyfiles.MigrationApproval{Path: a.Path, BeforeSHA256: a.BeforeSHA256, AfterSHA256: a.AfterSHA256}
 		}
 		if len(approved) == 0 {
 			return fail(env, "policy ensure: plan contains no reviewed conversion")
 		}
 	}
-	set, cfgErr := daemon.PolicyFileSetFromConfigFile(*configPath)
+	set, cfgErr := policyfiles.FileSetFromConfigFile(*configPath)
 	if cfgErr != nil && *applyPlan != "" {
 		return fail(env, "policy ensure: cannot apply a plan with unreadable configuration: %v", cfgErr)
 	}
-	actions := daemon.EnsurePolicyFiles(set, daemon.EnsureOptions{Release: env.Version, DryRun: *dryRun, Approved: approved})
+	actions := policyfiles.EnsureFiles(set, policyfiles.EnsureOptions{Release: env.Version, DryRun: *dryRun, Approved: approved})
 	failed := false
 	for _, a := range actions {
-		if a.Action == daemon.PolicyFileFailed {
+		if a.Action == policyfiles.ActionFailed {
 			failed = true
 		}
 	}
 	if *jsonOut {
 		code := printJSON(env, struct {
-			ConfigError string                    `json:"config_error,omitempty"`
-			Actions     []daemon.PolicyFileAction `json:"actions"`
+			ConfigError string                   `json:"config_error,omitempty"`
+			Actions     []policyfiles.FileAction `json:"actions"`
 		}{errString(cfgErr), actions})
 		if code == 0 && failed {
 			return 1
@@ -176,13 +176,13 @@ func runPolicyEnsure(_ context.Context, env *Env, args []string) int {
 		for _, n := range a.Notes {
 			fmt.Fprintf(env.Stdout, "    note     %s\n", n)
 		}
-		if a.Action == daemon.PolicyFileWouldMigrate && a.Diff != "" {
+		if a.Action == policyfiles.ActionWouldMigrate && a.Diff != "" {
 			fmt.Fprint(env.Stdout, a.Diff)
 		}
 		if a.Error != "" {
 			fmt.Fprintf(env.Stdout, "    error    %s\n", a.Error)
 		}
-		if a.Action == daemon.PolicyFileFailed {
+		if a.Action == policyfiles.ActionFailed {
 			failed = true
 		}
 	}

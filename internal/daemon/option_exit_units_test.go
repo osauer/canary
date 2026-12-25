@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -31,7 +32,7 @@ func unitQuote(now time.Time, bid, ask float64) rpc.OrderQuoteSnapshot {
 // unitFixture holds a long/short call vertical on an ordinary underlying: two
 // long 100 calls paid 3.00 per share against two short 110 calls received
 // 1.00, so the unit paid 2.00 net per share. Leg quotes are exact per contract.
-func unitFixture(t *testing.T, longBid, longAsk, shortBid, shortAsk float64) (*proposalEngine, *optionEvidenceFixture, protectionPolicy, *rpc.PositionsResult, time.Time) {
+func unitFixture(t *testing.T, longBid, longAsk, shortBid, shortAsk float64) (*proposalEngine, *optionEvidenceFixture, policyfiles.Protection, *rpc.PositionsResult, time.Time) {
 	t.Helper()
 	f, _, now := newOptionEvidenceFixture()
 	long := unitTestLeg(42, "TEST", "20261016", "C", 100, 2, 300)

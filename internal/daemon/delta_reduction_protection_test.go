@@ -191,28 +191,6 @@ func TestMandateCycleQuantityFollowsTheOrderGate(t *testing.T) {
 	}
 }
 
-// The policy check judges an exit with the gate's own book: a call line
-// under protection is exitable past the caps, and the protection line is
-// judged against the whole book.
-func TestPolicyCheckExitLeavesProtectionOutOfTheBook(t *testing.T) {
-	t.Parallel()
-	pol := risk.DefaultRulebookPolicy()
-	book := PolicyCheckBookFrom(&rpc.AccountResult{BaseCurrency: "EUR", NetLiquidation: 240000, AsOf: mandateTestNow}, protectionTestBook())
-	if book == nil || len(book.Positions) != 3 {
-		t.Fatalf("book = %+v", book)
-	}
-	calls, puts := book.Positions[0], book.Positions[2]
-	if lowers, known, why := book.exitLowersAbsoluteDelta(calls, 40, pol); !known || !lowers {
-		t.Fatalf("call exit under protection: lowers %v known %v %q", lowers, known, why)
-	}
-	if lowers, known, why := book.exitLowersAbsoluteDelta(calls, 40, risk.RulebookPolicy{}); !known || lowers || !strings.Contains(why, "the whole book") {
-		t.Fatalf("call exit with protection counted: lowers %v known %v %q", lowers, known, why)
-	}
-	if lowers, known, why := book.exitLowersAbsoluteDelta(puts, 10, pol); !known || !lowers {
-		t.Fatalf("protection exit that lowers the whole book: lowers %v known %v %q", lowers, known, why)
-	}
-}
-
 // The budget governor sizes an order as the order gate will judge it. Sized
 // by max_order_notional alone, a card asked for more contracts than
 // max_option_contracts admits and was refused at the send wherever the gate

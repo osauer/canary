@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -94,7 +96,7 @@ func TestStrategyOpenOrderLimitsJudgeTheDebit(t *testing.T) {
 		t.Fatalf("an open's cap notional = %v, want its debit 1400", got)
 	}
 	check := func(draft rpc.OrderDraft, units int, notional float64, l risk.OrderLimitsInForce) error {
-		return validateOrderRiskAuthority(l, draft, strategyOpenImpact(units), usdTestNotional(notional), "USD", protectiveExitInventory{}, deltaReductionEvidence{})
+		return validateOrderRiskAuthority(l, draft, strategyOpenImpact(units), usdTestNotional(notional), "USD", protectiveExitInventory{}, bookdelta.Evidence{})
 	}
 	if err := check(open, 4, 1400, limits); err != nil {
 		t.Fatalf("a debit vertical without the sell-to-open permission: %v", err)
@@ -125,7 +127,7 @@ func TestStrategyOpenOrderLimitsJudgeTheDebit(t *testing.T) {
 	if err := check(overShort, 1, 350, limits); err == nil || !strings.Contains(err.Error(), "sold option must not be held") {
 		t.Fatalf("an open over a held sold contract: %v", err)
 	}
-	if err := validateOrderRiskAuthority(limits, open, strategyAddImpact(1, 4), usdTestNotional(1400), "USD", protectiveExitInventory{}, deltaReductionEvidence{}); err == nil {
+	if err := validateOrderRiskAuthority(limits, open, strategyAddImpact(1, 4), usdTestNotional(1400), "USD", protectiveExitInventory{}, bookdelta.Evidence{}); err == nil {
 		t.Fatal("an open accepted a position held before")
 	}
 }
@@ -277,15 +279,15 @@ func TestStrategyOpenHedgeEntryOverTheLossRoom(t *testing.T) {
 // The policy template writes the sold-strike rule, and a file carrying it
 // is the rule in force; a file without it serves Canary's default, marked.
 func TestAddSpreadRuleSource(t *testing.T) {
-	data := OpportunityPolicyTemplate("v0.0.0-test")
-	p, err := parseOpportunityPolicy(data)
-	if err != nil || p.Add.Spread == nil || *p.Add.Spread != defaultAddSpreadPolicy() {
+	data := policyfiles.OpportunityTemplate("v0.0.0-test")
+	p, err := policyfiles.ParseOpportunity(data)
+	if err != nil || p.Add.Spread == nil || *p.Add.Spread != policyfiles.DefaultAddSpread() {
 		t.Fatalf("template spread %+v, %v", p.Add.Spread, err)
 	}
 	if got := (*Server)(nil).addSpreadRule(); got.Source != rpc.StrategySpreadRuleDefault || got.ShortDeltaRatio != 0.5 {
 		t.Fatalf("no policy: %+v", got)
 	}
-	if err := validateAddSpreadPolicy(addSpreadPolicy{ShortDeltaRatio: 1.2}); err == nil {
+	if err := policyfiles.ValidateAddSpread(policyfiles.AddSpread{ShortDeltaRatio: 1.2}); err == nil {
 		t.Fatal("a ratio of 1.2 passed")
 	}
 }

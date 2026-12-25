@@ -14,6 +14,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
@@ -286,15 +287,6 @@ func (s *platformSettingsStore) tradingControlGeneration() uint64 {
 	return s.data.TradingControlGeneration
 }
 
-// PolicyCheckRuleIDs lists the catalogue's rule ids in order.
-func PolicyCheckRuleIDs() []string {
-	out := make([]string, 0, len(policyCheckCatalogue))
-	for _, r := range policyCheckCatalogue {
-		out = append(out, r.id)
-	}
-	return out
-}
-
 // cashSweepLedger reads cash per currency from a current one-shot account
 // ledger: the non-base rows and the base row. Anything less is unavailable.
 func cashSweepLedger(acct *rpc.AccountResult) (string, map[string]cashSweepLedgerRow, string) {
@@ -304,14 +296,14 @@ func cashSweepLedger(acct *rpc.AccountResult) (string, map[string]cashSweepLedge
 // evaluateOptionExit evaluates a row whose quote was requested, under the
 // standard Rulebook expiry act level, with no underlying price or carried
 // high water.
-func evaluateOptionExit(cfg protectionTrailOptionPolicy, row rpc.PositionView, now time.Time, directionalIntent, standalone, roleAllowed bool, lossExitPct float64) risk.OptionExitDecision {
+func evaluateOptionExit(cfg policyfiles.TrailOption, row rpc.PositionView, now time.Time, directionalIntent, standalone, roleAllowed bool, lossExitPct float64) risk.OptionExitDecision {
 	return evaluateOptionExitRow(cfg, row, now, optionExitRowContext{
 		directionalIntent: directionalIntent, standalone: standalone, roleAllowed: roleAllowed,
 		lossExitPct: lossExitPct, expiryCloseDTE: risk.DefaultRulebookPolicy().RunwayActDTE,
 	})
 }
 
-func (e *proposalEngine) generate(ctx context.Context, policy protectionPolicy, status rpc.ProtectionPolicyStatus, acct *rpc.AccountResult, pos *rpc.PositionsResult, sources rpc.TradeProposalSourceFingerprints, marketEvents *rpc.MarketEventsResult, scope stateio.BrokerScope, now time.Time) ([]rpc.TradeProposal, []thetaSuppression) {
+func (e *proposalEngine) generate(ctx context.Context, policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, acct *rpc.AccountResult, pos *rpc.PositionsResult, sources rpc.TradeProposalSourceFingerprints, marketEvents *rpc.MarketEventsResult, scope stateio.BrokerScope, now time.Time) ([]rpc.TradeProposal, []thetaSuppression) {
 	proposals, suppressions, _, _, _, _ := e.generateBook(ctx, policy, status, acct, pos, sources, marketEvents, scope, now)
 	e.mergeSameContract(proposals)
 	return proposals, suppressions
@@ -324,7 +316,7 @@ func (e *proposalEngine) generate(ctx context.Context, policy protectionPolicy, 
 // bucket is not enabled; the fifth the mandate's forced-reduction status,
 // nil while the constitution carries no [mandate]; the sixth the core
 // sleeve's row status, nil while it carries no [mandate.core].
-func (e *proposalEngine) generateBook(ctx context.Context, policy protectionPolicy, status rpc.ProtectionPolicyStatus, acct *rpc.AccountResult, pos *rpc.PositionsResult, sources rpc.TradeProposalSourceFingerprints, marketEvents *rpc.MarketEventsResult, scope stateio.BrokerScope, now time.Time) ([]rpc.TradeProposal, []thetaSuppression, []rpc.OptionHedge, *rpc.TradeProposalBudgetStatus, *rpc.TradeProposalMandateStatus, *rpc.TradeProposalCoreStatus) {
+func (e *proposalEngine) generateBook(ctx context.Context, policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, acct *rpc.AccountResult, pos *rpc.PositionsResult, sources rpc.TradeProposalSourceFingerprints, marketEvents *rpc.MarketEventsResult, scope stateio.BrokerScope, now time.Time) ([]rpc.TradeProposal, []thetaSuppression, []rpc.OptionHedge, *rpc.TradeProposalBudgetStatus, *rpc.TradeProposalMandateStatus, *rpc.TradeProposalCoreStatus) {
 	out, suppressions, hedges, budget, mandateStatus, coreStatus, _ := e.generateBookWithStrategies(ctx, policy, status, acct, pos, sources, marketEvents, scope, now)
 	return out, suppressions, hedges, budget, mandateStatus, coreStatus
 }
@@ -366,12 +358,6 @@ func (s *Server) recordRegimeProjectionReceipt(ctx context.Context, publication 
 // report it: a trading-disabled error carrying the blocker's words.
 func (s *Server) riskPolicyBrakeError(draft rpc.OrderDraft, position rpc.OrderPositionImpact) error {
 	return s.riskPolicyBrakeErrorFor(draft, position, false)
-}
-
-// DefaultRulebookPolicyTOML renders Canary's Rulebook defaults as the
-// complete, commented file Canary materializes.
-func DefaultRulebookPolicyTOML() ([]byte, error) {
-	return RulebookPolicyTemplate(rulebookEditRelease), nil
 }
 
 // legacyLiveMarkScope is where v3.25.4 and earlier kept a strategy's

@@ -9,6 +9,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -114,7 +115,7 @@ func addContractRateToBase(pos *rpc.PositionsResult, base, currency string) (flo
 			if normCcy(row.Currency) != normCcy(currency) {
 				continue
 			}
-			if rate, ok := positionBaseRate(row, base); ok {
+			if rate, ok := bookdelta.BaseRate(row, base); ok {
 				return rate, true
 			}
 		}

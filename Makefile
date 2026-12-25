@@ -655,7 +655,7 @@ docs-check: ## Verify checked-in docs/reference/*.md match what the generators e
 		fi; \
 	done; \
 	go run ./internal/cmd/docgen/config-ref -policy-help -o "$$tmp/policy-help.go" || exit 1; \
-	if ! diff -u internal/daemon/policy_help_generated.go "$$tmp/policy-help.go"; then fail=1; fi; \
+	if ! diff -u internal/daemon/policyfiles/help_generated.go "$$tmp/policy-help.go"; then fail=1; fi; \
 	exit $$fail
 
 # Markdown is the only prose authority for the generator-declared pages. The

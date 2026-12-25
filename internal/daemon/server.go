@@ -99,7 +99,7 @@ type Server struct {
 	// of an earlier adapter is never current on a later one.
 	brokerAdapter    *brokerIBKR.Adapter
 	brokerGeneration uint64
-	lock             *instanceLock
+	lock             *dial.InstanceLock
 	logger           *Logger
 	// testSeams quarantines all daemon test-only hooks and injection seams.
 	// Production always leaves every field zero/nil.
@@ -146,7 +146,7 @@ type Options struct {
 	// ConfigIssues names the parts of config.toml the daemon could not read;
 	// each runs on Canary's default and is reported, never fatal.
 	ConfigIssues []config.Issue
-	// EnsurePolicyFiles writes missing policy files from Canary's templates
+	// policyfiles.EnsureFiles writes missing policy files from Canary's templates
 	// and migrates existing ones in place once the instance lock is held.
 	// Only the real daemon entry point sets it, so a test server never
 	// touches a home directory.
@@ -255,7 +255,7 @@ func New(opts Options) *Server {
 // Start runs discovery against the configured (possibly partial) gateway,
 // opens the IB Gateway connection in the background, listens on the Unix
 // socket, and blocks until ctx is cancelled or Stop is called. Returns
-// the first fatal error encountered. Returns ErrAlreadyRunning (without
+// the first fatal error encountered. Returns dial.ErrAlreadyRunning (without
 // touching the gateway) if another Canary daemon holds the instance lock.
 func (s *Server) Start(ctx context.Context) error {
 	if s.sim.simulator {
@@ -281,7 +281,7 @@ func (s *Server) Start(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	lock, err := acquireInstanceLock(s.socketPath)
+	lock, err := dial.AcquireInstanceLock(s.socketPath)
 	releaseStartup()
 	if err != nil {
 		return err

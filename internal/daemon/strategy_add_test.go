@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -108,7 +109,7 @@ func TestStrategyAddOrderLimitsJudgeTheWholeOrder(t *testing.T) {
 		t.Fatalf("a covered add's cap notional = %v, want its net premium 2000", got)
 	}
 	check := func(draft rpc.OrderDraft, held, units int, notional float64, l risk.OrderLimitsInForce) error {
-		return validateOrderRiskAuthority(l, draft, strategyAddImpact(held, units), protectiveExitTestNotional(notional), "EUR", protectiveExitInventory{}, deltaReductionEvidence{})
+		return validateOrderRiskAuthority(l, draft, strategyAddImpact(held, units), protectiveExitTestNotional(notional), "EUR", protectiveExitInventory{}, bookdelta.Evidence{})
 	}
 	if err := check(covered, 5, 5, 2000, limits); err != nil {
 		t.Fatalf("a covered add without the sell-to-open permission: %v", err)

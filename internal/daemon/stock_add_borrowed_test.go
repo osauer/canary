@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -22,8 +23,8 @@ func borrowedTestBook() (map[string]cashSweepLedgerRow, cashSweepCommitments) {
 	}, cashSweepCommitments{Known: true, ByCurrency: map[string]float64{}}
 }
 
-func borrowedTestBucket(on *bool) *protectionCashSweepPolicy {
-	return &protectionCashSweepPolicy{KeepCash: new(5000.), NoBuyWhileBorrowed: new(true), BuyStockOnBorrowedCurrency: on}
+func borrowedTestBucket(on *bool) *policyfiles.CashSweep {
+	return &policyfiles.CashSweep{KeepCash: new(5000.), NoBuyWhileBorrowed: new(true), BuyStockOnBorrowedCurrency: on}
 }
 
 const hkdRate, borrowedReserve = 0.11, 10000.
@@ -157,7 +158,7 @@ func TestStockAddSecondBorrowedBuySeesTheDebitAndTheCommitment(t *testing.T) {
 // A float written for no currency keeps none for the debit currency, so the
 // first borrowed buy does not fail every later add.
 func TestStockAddDebitCurrencyWithoutAFloatKeepsNone(t *testing.T) {
-	bucket := &protectionCashSweepPolicy{NoBuyWhileBorrowed: new(true), Currency: map[string]protectionCashSweepCurrency{"EUR": {KeepCash: new(5000.)}, "USD": {KeepCash: new(5000.)}}}
+	bucket := &policyfiles.CashSweep{NoBuyWhileBorrowed: new(true), Currency: map[string]policyfiles.SweepCurrency{"EUR": {KeepCash: new(5000.)}, "USD": {KeepCash: new(5000.)}}}
 	ledger, commitments := borrowedTestBook()
 	ledger = withHKD(ledger, cashSweepLedgerRow{Observed: true, TradeDate: -80000, Settled: new(-80000.), ExchangeRate: hkdRate})
 	if _, err := stockAddFunding(bucket, ledger, commitments, "USD", borrowedReserve, 0.9, rpc.AddParams{Quantity: 10, LimitPrice: 100}); err == nil {

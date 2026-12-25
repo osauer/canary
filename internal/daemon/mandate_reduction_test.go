@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -97,7 +98,7 @@ func mandateArmTestStops(t *testing.T, legs []mandate.Leg, pos *rpc.PositionsRes
 	marks := map[string]float64{}
 	value := 0.0
 	for _, row := range pos.Stocks {
-		if positionIsFuture(row) {
+		if row.SecType == rpc.SecTypeFuture {
 			continue // a future counts its index-move loss, never a test stop
 		}
 		marks[mandateLegID(row)] = row.Mark
@@ -181,7 +182,7 @@ func mandateReductionVerdict(in mandate.Input, streak int) mandateReductionInput
 func mandateReductionRun(t *testing.T, in mandateReductionInput, pos *rpc.PositionsResult) ([]rpc.TradeProposal, *rpc.TradeProposalMandateStatus) {
 	t.Helper()
 	engine := &proposalEngine{}
-	return engine.mandateReductionProposals(defaultProtectionPolicy(), rpc.ProtectionPolicyStatus{}, in, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, mandateTestNow)
+	return engine.mandateReductionProposals(policyfiles.DefaultProtection(), rpc.ProtectionPolicyStatus{}, in, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, mandateTestNow)
 }
 
 // mandateRiskAfter is the evaluator's risk with the given cuts applied to the
@@ -818,11 +819,11 @@ func TestMandateReductionAbsentMandateChangesNothing(t *testing.T) {
 	}
 	srv, _ := mandateTestServer(t, testConstitutionV3())
 	engine := &proposalEngine{server: srv}
-	if got := engine.mandateReductionInput(t.Context(), defaultProtectionPolicy(), pos, stateio.BrokerScope{}); got.Active || got.Result != nil {
+	if got := engine.mandateReductionInput(t.Context(), policyfiles.DefaultProtection(), pos, stateio.BrokerScope{}); got.Active || got.Result != nil {
 		t.Fatalf("server without [mandate]: %+v", got)
 	}
 	engine.mandateInput = func(time.Time) mandateReductionInput { return mandateReductionInput{} }
-	rows, _, _, _, st, _ := engine.generateBook(t.Context(), defaultProtectionPolicy(), rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, mandateTestNow)
+	rows, _, _, _, st, _ := engine.generateBook(t.Context(), policyfiles.DefaultProtection(), rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, stateio.BrokerScope{}, mandateTestNow)
 	if st != nil || slices.ContainsFunc(rows, func(p rpc.TradeProposal) bool { return p.Bucket == rpc.TradeProposalBucketMandateReduction }) {
 		t.Fatalf("generateBook without [mandate]: status %+v", st)
 	}
@@ -872,7 +873,7 @@ func TestMandateCycleQuantityKeptOrderNamesItsOwnSize(t *testing.T) {
 	kept := &mandateCut{id: mandateLegID(row), leg: mandate.Leg{ID: mandateLegID(row), Kind: mandate.KindOption, Quantity: 150}, row: row, full: 150, step: 1, units: 150, prevUnits: 150, prevQty: 94, rank: 1, phase: rpc.MandatePhasePremium}
 	fixture := mandateReductionFixture(t, mandateReductionBook(row), 1.3, 1e9, 2)
 	qty, waits = mandateCycleQuantity(kept, fixture, "EUR")
-	p := engine.mandateReductionRow(defaultProtectionPolicy(), rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, mandateTestNow, fixture, &rpc.TradeProposalMandateStatus{}, mandateBatch{cuts: []*mandateCut{kept}}, kept, qty, waits, "EUR")
+	p := engine.mandateReductionRow(policyfiles.DefaultProtection(), rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, mandateTestNow, fixture, &rpc.TradeProposalMandateStatus{}, mandateBatch{cuts: []*mandateCut{kept}}, kept, qty, waits, "EUR")
 	if p.Quantity != 94 || p.Mandate == nil || p.Mandate.Units != 150 || !strings.Contains(p.Reason, "kept at 94") ||
 		!slices.ContainsFunc(p.Details, func(detail string) bool {
 			return strings.Contains(detail, "planned cut") && strings.Contains(detail, "150 planned contracts")

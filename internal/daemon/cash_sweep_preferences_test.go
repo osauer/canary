@@ -161,7 +161,7 @@ func TestCashSweepPriorityConcurrentCASAndNarrowValidation(t *testing.T) {
 
 func TestRuntimeCashPriorityOnlyReordersWithoutReserveOptIn(t *testing.T) {
 	policy := cashSweepTestPolicy(rpc.CashSweepModeShadow, 1e9)
-	if policy.Cash.Sweep.reserveDesignEnabled() {
+	if policy.Cash.Sweep.ReserveDesign() {
 		t.Fatal("fixture already opted in")
 	}
 	in := cashSweepTestInput(map[string]float64{"USD": 60000, "EUR": 40000})
@@ -169,7 +169,7 @@ func TestRuntimeCashPriorityOnlyReordersWithoutReserveOptIn(t *testing.T) {
 	for _, priority := range []string{"usd_first", "balanced", "eur_first"} {
 		in.OrderingPriority = &priority
 		plan := cashSweepPlanFor(policy, in, cashSweepTestNow())
-		if policy.Cash.Sweep.reserveDesignEnabled() || policy.Cash.Sweep.CurrencyPriority != "" || plan.status.ReserveState != "" || plan.status.ReserveCushionEUR != nil {
+		if policy.Cash.Sweep.ReserveDesign() || policy.Cash.Sweep.CurrencyPriority != "" || plan.status.ReserveState != "" || plan.status.ReserveCushionEUR != nil {
 			t.Fatal("ordering opted into reserve design", priority)
 		}
 		if plan.status.CurrencyPriority != priority || plan.status.CurrencyPrioritySource != "runtime" {

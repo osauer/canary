@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -404,11 +405,11 @@ func mandateStrategyAddLegs(draft rpc.OrderDraft, in *mandate.Input) (legs []man
 			// order is, at the volatility its preview midpoint implies.
 			priced, ok := mandateOrderLeg(rpc.OrderDraft{Action: leg.Action, Contract: leg.Contract, Quantity: leg.Quantity, LimitPrice: leg.Mark}, in)
 			if !ok {
-				return nil, "no volatility can be implied for " + deltaContractDesc(leg.Contract)
+				return nil, "no volatility can be implied for " + bookdelta.ContractDesc(leg.Contract)
 			}
 			add = priced
 		default:
-			return nil, "the book carries no volatility for " + deltaContractDesc(leg.Contract)
+			return nil, "the book carries no volatility for " + bookdelta.ContractDesc(leg.Contract)
 		}
 		add.Quantity = float64(leg.Quantity)
 		if leg.Ratio < 0 {
@@ -457,7 +458,7 @@ func strategyAddBoughtPremiumBase(g *rpc.StrategyOrderDraft, in *mandate.Input) 
 			}
 		}
 		if !positiveFinite(value) || leg.Quantity <= 0 {
-			return 0, "the book carries no value for " + deltaContractDesc(leg.Contract)
+			return 0, "the book carries no value for " + bookdelta.ContractDesc(leg.Contract)
 		}
 		premium += float64(leg.Quantity) * value
 	}

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -72,7 +73,7 @@ func rulebookStockLines(pos *rpc.PositionsResult, baseCcy string) map[string]rul
 			a.priced = false
 		}
 		a.value += p.Quantity * p.Mark
-		rate, ok := positionBaseRate(p, baseCcy)
+		rate, ok := bookdelta.BaseRate(p, baseCcy)
 		switch {
 		case !ok:
 			a.fxConflict = true

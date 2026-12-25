@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -81,7 +82,7 @@ func routableStrategyOfLeg(pos *rpc.PositionsResult, conID int) (rpc.PositionStr
 // holdStrategyLegs blocks every single-contract option row for a leg of a
 // held strategy or of an ungroupable underlying. A unit row is the route
 // itself and passes.
-func holdStrategyLegs(rows []rpc.TradeProposal, pos *rpc.PositionsResult, policy protectionPolicy, now time.Time) {
+func holdStrategyLegs(rows []rpc.TradeProposal, pos *rpc.PositionsResult, policy policyfiles.Protection, now time.Time) {
 	legs, ambiguous := optionExitStrategyScope(pos, directionalOptionIntents(policy.Buckets.TrailingStop.Options), now)
 	if len(legs) == 0 && len(ambiguous) == 0 {
 		return
@@ -155,7 +156,7 @@ func strategyUnitCut(pos *rpc.PositionsResult, s rpc.PositionStrategy, row rpc.P
 // short ones in the strategy's ratio. It is a unit row like the strategy
 // exit's, so the single-leg proposal order path refuses it
 // (unitProposalOrderBlockers) and its route is the strategy workflow.
-func strategyUnitRow(policy protectionPolicy, status rpc.ProtectionPolicyStatus, sources rpc.TradeProposalSourceFingerprints, now time.Time, bucket string, pos *rpc.PositionsResult, s rpc.PositionStrategy, units int, reason string) rpc.TradeProposal {
+func strategyUnitRow(policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, sources rpc.TradeProposalSourceFingerprints, now time.Time, bucket string, pos *rpc.PositionsResult, s rpc.PositionStrategy, units int, reason string) rpc.TradeProposal {
 	rows := map[int]rpc.PositionView{}
 	for _, held := range pos.Options {
 		rows[held.ConID] = held

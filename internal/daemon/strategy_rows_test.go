@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/core"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -87,7 +88,7 @@ func liveTrendTarget(t *testing.T, srv *Server) *rpc.StrategyTargetResult {
 // bucket and every other entry's status.
 func strategyGeneration(t *testing.T, srv *Server, engine *proposalEngine, pos *rpc.PositionsResult) (coreRows, entryRows []rpc.TradeProposal, st []rpc.TradeProposalCoreStatus) {
 	t.Helper()
-	rows, _, _, _, _, _, st := engine.generateBookWithStrategies(t.Context(), defaultProtectionPolicy(), rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, srv.currentBrokerStateScope(), srv.now())
+	rows, _, _, _, _, _, st := engine.generateBookWithStrategies(t.Context(), policyfiles.DefaultProtection(), rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, srv.currentBrokerStateScope(), srv.now())
 	for _, p := range rows {
 		switch p.Bucket {
 		case rpc.TradeProposalBucketCoreRebalance:
@@ -190,7 +191,7 @@ func TestStrategyRowOnTheDecisionDayBesideTheCore(t *testing.T) {
 	if b := coreDueBlockers(p, time.Date(2026, 10, 1, 8, 0, 0, 0, time.UTC)); len(b) != 1 || b[0].Code != coreBeforeDueCode || !strings.Contains(b[0].Message, "the trend-fund row is sent from") {
 		t.Fatalf("before the due time %+v", b)
 	}
-	if validPreAuthorisedBucket(rpc.TradeProposalBucketStrategyRebalance) || automaticBucketFor(p) != "" || engine.automaticBucket(p) != "" {
+	if automaticBucketFor(p) != "" || engine.automaticBucket(p) != "" {
 		t.Fatal("a strategy row is pre-authorisable")
 	}
 	if engine.coreLine(p) {

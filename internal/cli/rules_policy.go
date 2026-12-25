@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/daemon"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
@@ -191,8 +191,8 @@ func runRulesPolicyEdit(env *Env, verb string, args []string) int {
 	if env.Origin != rpc.OrderOriginHumanTTY {
 		return fail(env, "rules policy %s changes your Rulebook limits and runs only from an interactive terminal; nothing was written. Run it yourself in a terminal, or read the limits with `canary rules policy`", verb)
 	}
-	daemon.SetRulebookEditRelease(env.Version)
-	edit, err := daemon.EditRulebookPolicy(*file, assignments, resets, *all)
+	policyfiles.SetTemplateRelease(env.Version)
+	edit, err := policyfiles.EditRulebook(*file, assignments, resets, *all)
 	if err != nil {
 		return fail(env, "rules policy %s: %v; nothing was written", verb, err)
 	}

@@ -4,7 +4,6 @@
 package daemon
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/osauer/canary/v5/internal/risk"
@@ -94,60 +93,5 @@ func TestUnfilledCutStepsReadsBothNumbers(t *testing.T) {
 	var none *risk.ConstitutionMandate
 	if _, _, ok := none.UnfilledCutSteps(); ok {
 		t.Fatal("no mandate reads as stepping")
-	}
-}
-
-// Where the file writes [mandate.reduction], daemon start adds the two
-// stepping numbers once, with their provenance and a higher policy_version,
-// and changes nothing else. A number the owner commented out stays out, and
-// a deleted table stays deleted.
-func TestMigrationAddsTheStepNumbersToAWrittenReductionTable(t *testing.T) {
-	written, _ := migrateMandateDefaultsForTest(t, mandateDefaultsBase())
-	c := decodeTestConstitution(t, []byte(written))
-	if wait, steps, ok := c.Mandate.UnfilledCutSteps(); !ok || wait.Minutes() != 10 || steps != 2 {
-		t.Fatalf("a fresh file reads %v, %d, %v:\n%s", wait, steps, ok, written)
-	}
-	if v, ok := c.Mandate.CheapLegGivePct(); !ok || v != 2 {
-		t.Fatalf("cheap leg give = %g %v", v, ok)
-	}
-
-	// The file as the 3 November start left it: the table, one key.
-	const stepLines = "unfilled_step_after_minutes = 10  # Canary's mandate default, unfilled cut steps\nunfilled_steps = 2  # Canary's mandate default, unfilled cut steps\n"
-	if !strings.Contains(written, stepLines) {
-		t.Fatalf("the written keys lack their provenance:\n%s", written)
-	}
-	earlier := strings.Replace(written, stepLines, "", 1)
-	earlier = strings.Replace(earlier, "; mandate defaults of 2026-11-17 written once (Canary's mandate default, unfilled cut steps; a table you delete stays deleted)", "", 1)
-	before := decodeTestConstitution(t, []byte(earlier))
-	if _, _, ok := before.Mandate.UnfilledCutSteps(); ok || strings.Contains(earlier, "2026-11-17") {
-		t.Fatalf("fixture: the earlier file still carries the step numbers:\n%s", earlier)
-	}
-	out, changes := migrateMandateDefaultsForTest(t, earlier)
-	after := decodeTestConstitution(t, []byte(out))
-	if wait, steps, ok := after.Mandate.UnfilledCutSteps(); !ok || wait.Minutes() != 10 || steps != 2 {
-		t.Fatalf("an existing table gained %v, %d, %v; changes %q", wait, steps, ok, changes)
-	}
-	if after.PolicyVersion != before.PolicyVersion+1 {
-		t.Fatalf("policy_version %d -> %d, want one higher", before.PolicyVersion, after.PolicyVersion)
-	}
-	if v, ok := after.Mandate.CheapLegGivePct(); !ok || v != 2 {
-		t.Fatalf("the written give bound changed: %g %v", v, ok)
-	}
-	if again, changes := migrateMandateDefaultsForTest(t, out); again != out || len(changes) != 0 {
-		t.Fatalf("a second start migrated again: %q", changes)
-	}
-
-	off := strings.Replace(earlier, "cheap_leg_give_pct_of_loss = 2.0", "cheap_leg_give_pct_of_loss = 2.0\n# unfilled_steps = 2", 1)
-	out, _ = migrateMandateDefaultsForTest(t, off)
-	if c := decodeTestConstitution(t, []byte(out)); c.Mandate.Reduction.UnfilledSteps != nil || c.Mandate.Reduction.UnfilledStepAfterMinutes == nil {
-		t.Fatalf("a number the owner commented out was written, or the other was not:\n%s", out)
-	}
-
-	deleted := strings.Replace(earlier, "[mandate.reduction]\ncheap_leg_give_pct_of_loss = 2.0  # Canary's mandate default, regime gate and reduction\n", "", 1)
-	if deleted == earlier {
-		t.Fatalf("fixture: the reduction table is not where expected:\n%s", earlier)
-	}
-	if out, changes := migrateMandateDefaultsForTest(t, deleted); strings.Contains(out, "unfilled_step") {
-		t.Fatalf("the step numbers were written without their table: %q", changes)
 	}
 }

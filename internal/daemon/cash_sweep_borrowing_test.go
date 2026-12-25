@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -44,7 +45,7 @@ func TestCashSweepBorrowedUSDHoldsEURBuys(t *testing.T) {
 		!hasBlocker(eur.status.Blockers, rpc.CashSweepBlockerCurrencyBorrowed) {
 		t.Fatalf("EUR = %s %+v", eur.side, eur.status)
 	}
-	eur.bill = &rpc.TradeProposalCashSweepBill{Instrument: cashSweepInstrumentDEBubill, ConID: 77, SecType: "BILL", Maturity: "2026-12-30", QuantityUnit: rpc.BondQuantityUnitFace1000, PriceConvention: rpc.BondPriceConventionPer100, QuoteFresh: true}
+	eur.bill = &rpc.TradeProposalCashSweepBill{Instrument: policyfiles.SweepDEBubill, ConID: 77, SecType: "BILL", Maturity: "2026-12-30", QuantityUnit: rpc.BondQuantityUnitFace1000, PriceConvention: rpc.BondPriceConventionPer100, QuoteFresh: true}
 	eur.units = 40 // bonds of 1,000 EUR face
 	row := cashSweepRow(policy, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{}, now, plan, eur)
 	if row.State != rpc.TradeProposalStateBlocked || !hasBlocker(row.Blockers, rpc.CashSweepBlockerCurrencyBorrowed) || row.AutomaticEligible() {
@@ -85,7 +86,7 @@ func TestCashSweepBorrowedStillRedeems(t *testing.T) {
 	now := cashSweepTestNow()
 	policy := ownerSizedSweepPolicy()
 	in := borrowedSweepInput(map[string]float64{"EUR": 60000, "USD": -20000})
-	in.Holdings["USD"] = []cashSweepHolding{cashSweepTestBill(801, "USD", cashSweepInstrumentUSTBill, 40, 20)}
+	in.Holdings["USD"] = []cashSweepHolding{cashSweepTestBill(801, "USD", policyfiles.SweepUSTBill, 40, 20)}
 	plan := cashSweepPlanFor(policy, in, now)
 	usd := cashSweepCurrencyOf(t, plan, "USD")
 	if usd.side != rpc.CashSweepSideRedeem || usd.status.State != rpc.CashSweepStateRedeem || len(usd.status.Blockers) != 0 || len(usd.blockers) != 0 {

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
 )
@@ -69,12 +70,12 @@ func netPortfolioDollarDelta(pos *rpc.PositionsResult) (net float64, complete bo
 			complete = false
 			return
 		}
-		dd, ok := positionDollarDelta(row, isOption)
+		dd, ok := bookdelta.DollarDelta(row, isOption)
 		if !ok {
 			complete = false
 			return
 		}
-		rate, ok := positionBaseRate(row, baseCcy)
+		rate, ok := bookdelta.BaseRate(row, baseCcy)
 		if !ok {
 			complete = false
 			return
@@ -185,12 +186,12 @@ func reduceSweepCandidates(pos, exposure *rpc.PositionsResult, percent int, cove
 			}
 		}
 		isOption := positionWireSecType(row.SecType) == "OPT"
-		dd, ok := positionDollarDelta(row, isOption)
+		dd, ok := bookdelta.DollarDelta(row, isOption)
 		if !ok {
 			cands = append(cands, reduceSweepCandidate{row: row, blockers: []rpc.TradingBlocker{{Code: "delta_unavailable", Message: fmt.Sprintf("%s has no computable delta/spot to size a risk-based trim", strings.ToUpper(strings.TrimSpace(row.Symbol))), Action: "Refresh during market hours so Greeks and the underlying tick are present."}}})
 			continue
 		}
-		rate, ok := positionBaseRate(row, baseCcy)
+		rate, ok := bookdelta.BaseRate(row, baseCcy)
 		if !ok {
 			cands = append(cands, reduceSweepCandidate{row: row, blockers: []rpc.TradingBlocker{{Code: "delta_unavailable", Message: fmt.Sprintf("%s has no resolvable FX rate to size a risk-based trim", strings.ToUpper(strings.TrimSpace(row.Symbol))), Action: "Refresh positions; FX data may be temporarily unavailable."}}})
 			continue

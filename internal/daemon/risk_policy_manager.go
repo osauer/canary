@@ -14,18 +14,12 @@ import (
 
 	"github.com/BurntSushi/toml"
 
-	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/register"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
-
-// riskPolicyDefaultPath is where the operator's risk constitution lives.
-// Deliberately not a config key in v1: the constitution is the authority
-// over risk numbers, and making its own location configurable before the
-// surface has burned in just adds a second thing to audit.
-func riskPolicyDefaultPath() string { return config.PolicyDir() + "/risk-policy.toml" }
 
 // riskPolicyManager mirrors protectionPolicyManager's load/drift semantics
 // without a fallback constitution: a missing file is status "absent".
@@ -64,7 +58,7 @@ func (s *Server) installRiskPolicyManager() {
 	if s == nil {
 		return
 	}
-	m := newRiskPolicyManager(riskPolicyDefaultPath(), 30*time.Second, s.now)
+	m := newRiskPolicyManager(policyfiles.DefaultConstitutionPath(), 30*time.Second, s.now)
 	m.onTransition = func(prev, next string, c *risk.Constitution) {
 		s.journalRiskPolicyTransition(prev, next, c)
 		if next == rpc.RiskPolicyStatusActive {
@@ -243,7 +237,7 @@ func (m *riskPolicyManager) loadPolicy() (*risk.Constitution, string, error) {
 	if err := validateRegisterBuild(&c); err != nil {
 		return nil, "", err
 	}
-	return &c, policyFileReview(data), nil
+	return &c, policyfiles.FileReview(data), nil
 }
 
 // validateRegisterBuild refuses a constitution that writes a register entry

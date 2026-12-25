@@ -14,6 +14,7 @@ import (
 	"regexp"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -56,7 +57,7 @@ func (d *platformCashSweepSettingsData) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
-func cashPriorityEffective(override *string, policy *protectionCashSweepPolicy) (value, source string) {
+func cashPriorityEffective(override *string, policy *policyfiles.CashSweep) (value, source string) {
 	if override != nil {
 		return *override, rpc.SettingsSourceRuntime
 	}

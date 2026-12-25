@@ -23,6 +23,7 @@ import (
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/gammazero"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/discover"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -767,7 +768,7 @@ func TestProtectionPolicyInvalidFilePausesAutomationOnly(t *testing.T) {
 	if st.Status != rpc.ProtectionPolicyStatusError || !st.AutomationPaused || len(st.Blockers) != 0 {
 		t.Fatalf("invalid policy status = %+v, want error with automation paused and no blocker", st)
 	}
-	if fingerprintProtectionPolicy(active).Key != fingerprintProtectionPolicy(defaultProtectionPolicy()).Key {
+	if policyfiles.ProtectionFingerprint(active).Key != policyfiles.ProtectionFingerprint(policyfiles.DefaultProtection()).Key {
 		t.Fatal("an unreadable file at start must leave Canary's defaults in force")
 	}
 }

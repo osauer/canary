@@ -6,6 +6,7 @@ package daemon
 import (
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -17,7 +18,7 @@ import (
 // EUR face is 50 units. Figures here are synthetic at those ratios.
 func TestCashSweepEURBillUnitMatchesBrokerWhatIf(t *testing.T) {
 	const brokerFacePerUnit, margin, face, price = 1000.0, 0.025, 50000.0, 99.7
-	for _, instrument := range []string{cashSweepInstrumentDEBubill, cashSweepInstrumentFRBTF} {
+	for _, instrument := range []string{policyfiles.SweepDEBubill, policyfiles.SweepFRBTF} {
 		conv := cashSweepInstrumentConventions[instrument]
 		if conv.FacePerUnit <= 0 {
 			t.Fatalf("%s has no unit", instrument)

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -126,7 +127,7 @@ func TestProtectiveStockExitExemptionBoundary(t *testing.T) {
 				tc.edit(table)
 			}
 			limits := risk.EvaluateOrderLimits(table, "EUR", risk.OrderLimitsNLV{Base: 240000, AsOf: time.Now()}, nil, "")
-			err := validateOrderRiskAuthority(limits, tc.draft, tc.position, protectiveExitTestNotional(tc.notional), "EUR", tc.inv, deltaReductionEvidence{})
+			err := validateOrderRiskAuthority(limits, tc.draft, tc.position, protectiveExitTestNotional(tc.notional), "EUR", tc.inv, bookdelta.Evidence{})
 			switch {
 			case tc.wantErr == "" && err != nil:
 				t.Fatalf("err = %v, want the protective exit to pass", err)
@@ -200,7 +201,7 @@ func TestHeldLongExitAdmission(t *testing.T) {
 			table := testOrderLimitsTable(10000)
 			table.MaxOptionContracts = new(100)
 			limits := risk.EvaluateOrderLimits(table, "EUR", risk.OrderLimitsNLV{Base: 240000, AsOf: time.Now()}, nil, "")
-			err := validateOrderRiskAuthority(limits, tc.draft, tc.position, protectiveExitTestNotional(tc.notional), "EUR", tc.inv, deltaReductionEvidence{})
+			err := validateOrderRiskAuthority(limits, tc.draft, tc.position, protectiveExitTestNotional(tc.notional), "EUR", tc.inv, bookdelta.Evidence{})
 			switch {
 			case tc.wantErr == "" && err != nil:
 				t.Fatalf("err = %v, want the sale of a held long admitted", err)

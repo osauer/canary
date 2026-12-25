@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -26,7 +27,7 @@ type policyIdentity struct {
 func samePolicyIdentity(snap, current policyIdentity) bool {
 	if snap.effective.Key != "" || current.effective.Key != "" {
 		if snap.effective.Key != "" {
-			return snap.id == current.id && sameEffectivePolicy(snap.effective, current.effective)
+			return snap.id == current.id && policyfiles.SameEffective(snap.effective, current.effective)
 		}
 		// A legacy snapshot may be reused only against its exact validated provenance.
 		return snap.id == current.id && snap.version == current.version && snap.fingerprint.Key != "" && snap.fingerprint == current.fingerprint

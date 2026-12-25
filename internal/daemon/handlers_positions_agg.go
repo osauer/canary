@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/broker"
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -178,7 +179,7 @@ func fillFXRates(rows []rpc.PositionView, ledger map[string]broker.CurrencyLedge
 func fillBaseValues(rows []rpc.PositionView, baseCcy string) {
 	for i := range rows {
 		p := &rows[i]
-		rate, ok := positionBaseRate(*p, baseCcy)
+		rate, ok := bookdelta.BaseRate(*p, baseCcy)
 		if !ok {
 			continue
 		}
@@ -193,21 +194,6 @@ func fillBaseValues(rows []rpc.PositionView, baseCcy string) {
 			p.DailyPnLBase = &dailyBase
 		}
 	}
-}
-
-func positionBaseRate(p rpc.PositionView, baseCcy string) (float64, bool) {
-	baseCcy = normCcy(baseCcy)
-	ccy := normCcy(p.Currency)
-	if baseCcy == "" || ccy == "" {
-		return 0, false
-	}
-	if ccy == baseCcy {
-		return 1, true
-	}
-	if p.FXRate != nil && *p.FXRate > 0 {
-		return *p.FXRate, true
-	}
-	return 0, false
 }
 
 func flagClosedOptionSession(options []rpc.PositionView, now time.Time) {
@@ -257,11 +243,6 @@ func flagOptionMarkOutsideBidAsk(options []rpc.PositionView) {
 	}
 }
 
-// zeroValueStockPositionCode marks a stock row whose quote probe left it with
-// zero mark and zero market value: stale as a quote, but a known zero to the
-// delta-reducing exit measurement (deltaLegBase).
-const zeroValueStockPositionCode = "zero_value_stock_position"
-
 // flagZeroValueStockPositions marks stock rows whose quote probe left them
 // with zero marks and no quote fields as stale, adding one
 // zero_value_stock_position data-quality warning. Numeric zeros are a
@@ -273,13 +254,13 @@ func flagZeroValueStockPositions(stocks []rpc.PositionView) {
 		if !stockPositionLooksInactive(*p) {
 			continue
 		}
-		if positionWarningHasCode(p.WarningDetails, zeroValueStockPositionCode) {
+		if positionWarningHasCode(p.WarningDetails, bookdelta.ZeroValueStockCode) {
 			continue
 		}
 		p.Stale = true
 		p.StaleReason = "zero-value portfolio row; likely inactive or defunct"
 		p.WarningDetails = append(p.WarningDetails, rpc.DataWarning{
-			Code:     zeroValueStockPositionCode,
+			Code:     bookdelta.ZeroValueStockCode,
 			Scope:    p.Symbol,
 			Severity: "data_quality",
 			Message:  "Held stock position has nonzero quantity but zero mark and zero market value.",
@@ -707,12 +688,12 @@ func newPortfolioAggregateAccumulator(baseCcy string) *portfolioAggregateAccumul
 
 func (a *portfolioAggregateAccumulator) addOption(o rpc.PositionView) {
 	a.p.GreeksTotal++
-	mult := float64(optionMultiplier(o))
+	mult := float64(bookdelta.OptionMultiplier(o))
 	if o.Delta != nil {
 		a.effectiveDelta += *o.Delta * o.Quantity * mult
 		a.haveEffectiveDelta = true
 	}
-	if localDollarDelta, ok := positionDollarDelta(o, true); ok {
+	if localDollarDelta, ok := bookdelta.DollarDelta(o, true); ok {
 		a.addDollarDelta(localDollarDelta, o)
 	}
 	if o.Theta != nil {
@@ -737,12 +718,12 @@ func (a *portfolioAggregateAccumulator) addStock(st rpc.PositionView) {
 		// mark a price per 100 of face, so quantity × mark is neither.
 		return
 	}
-	localDollarDelta, ok := positionDollarDelta(st, false)
+	localDollarDelta, ok := bookdelta.DollarDelta(st, false)
 	if !ok {
 		return
 	}
 	// Stock legs add raw share-equivalent exposure to effective + dollar
-	// delta (delta=1 for stock by definition). positionDollarDelta rejects
+	// delta (delta=1 for stock by definition). bookdelta.DollarDelta rejects
 	// mark=0 zombie rows so this aggregate stays stable across calls.
 	a.effectiveDelta += st.Quantity
 	a.haveEffectiveDelta = true
@@ -818,19 +799,6 @@ func trackAggregateCurrency(current *string, mixed *bool, ccy string) {
 	}
 }
 
-// optionMultiplier returns the contract multiplier used to scale a
-// per-option Greek into a share-equivalent quantity. PositionView.Multiplier
-// comes from the broker's portfolio row and covers standard equity options
-// (100), minis (10) and index options (sometimes 50 or 1000). It falls back
-// to 100 only when the row carried no positive value. Without the fallback a
-// missing multiplier would erase option exposure.
-func optionMultiplier(p rpc.PositionView) int {
-	if p.Multiplier > 0 {
-		return p.Multiplier
-	}
-	return 100
-}
-
 // groupByUnderlying produces one PositionGroup per underlying symbol present
 // in stock and option rows; other security types do not anchor an equity group.
 func groupByUnderlying(stocks, options []rpc.PositionView, baseCcy string, netLiquidationBase *float64) []rpc.PositionGroup {
@@ -898,7 +866,7 @@ type convertedSum struct {
 }
 
 func (s *convertedSum) add(value float64, row rpc.PositionView, baseCcy string) {
-	rate, ok := positionBaseRate(row, baseCcy)
+	rate, ok := bookdelta.BaseRate(row, baseCcy)
 	if !ok {
 		s.missing = true
 		return
@@ -937,14 +905,14 @@ func finalizePositionGroup(g *rpc.PositionGroup, stockRows []rpc.PositionView, b
 		}
 		if isOption {
 			if row.Delta != nil {
-				effectiveDelta += *row.Delta * row.Quantity * float64(optionMultiplier(row))
+				effectiveDelta += *row.Delta * row.Quantity * float64(bookdelta.OptionMultiplier(row))
 				haveEffectiveDelta = true
 			}
 		} else if row.Mark > 0 {
 			effectiveDelta += row.Quantity
 			haveEffectiveDelta = true
 		}
-		localDollarDelta, ok := positionDollarDelta(row, isOption)
+		localDollarDelta, ok := bookdelta.DollarDelta(row, isOption)
 		if !ok {
 			return
 		}
@@ -989,36 +957,6 @@ func finalizePositionGroup(g *rpc.PositionGroup, stockRows []rpc.PositionView, b
 		}
 		g.GroupDollarDeltaBase = dollarDeltaBase.ptr()
 	}
-}
-
-func positionDollarDelta(row rpc.PositionView, isOption bool) (float64, bool) {
-	if isOption {
-		if row.Delta == nil {
-			return 0, false
-		}
-		spot := 0.0
-		if row.Underlying != nil && *row.Underlying > 0 {
-			spot = *row.Underlying
-		} else if row.PrevClose != nil && *row.PrevClose > 0 {
-			spot = *row.PrevClose
-		}
-		if spot <= 0 {
-			return 0, false
-		}
-		return *row.Delta * row.Quantity * float64(optionMultiplier(row)) * spot, true
-	}
-	if row.Mark <= 0 {
-		return 0, false
-	}
-	if positionIsFuture(row) {
-		// A future's dollar delta is its contract value: quantity × price ×
-		// multiplier (the index hedge).
-		if row.Multiplier <= 0 {
-			return 0, false
-		}
-		return row.Quantity * row.Mark * float64(row.Multiplier), true
-	}
-	return row.Quantity * row.Mark, true
 }
 
 func addPortfolioBaseContext(p *rpc.PositionsPortfolio, groups []rpc.PositionGroup, baseCcy string, netLiquidationBase *float64) {

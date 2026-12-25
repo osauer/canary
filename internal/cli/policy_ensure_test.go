@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/osauer/canary/v5/internal/daemon"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/dial"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -54,19 +54,19 @@ func TestPolicyEnsureWritesMissingFilesWithoutADaemon(t *testing.T) {
 	}
 	for _, name := range []string{"rulebook-policy.toml", "protection-policy.toml", "opportunity-policy.toml", "risk-policy.toml"} {
 		data, err := os.ReadFile(filepath.Join(policies, name))
-		if err != nil || !strings.HasPrefix(string(data), daemon.PolicyUnreviewedMarker+"\n") || !strings.Contains(string(data), "Canary v9.9.9 wrote this") {
+		if err != nil || !strings.HasPrefix(string(data), policyfiles.UnreviewedMarker+"\n") || !strings.Contains(string(data), "Canary v9.9.9 wrote this") {
 			t.Fatalf("%s: %v\n%s", name, err, data)
 		}
 	}
 	out, _, code = run("ensure", "--json")
 	var res struct {
-		Actions []daemon.PolicyFileAction `json:"actions"`
+		Actions []policyfiles.FileAction `json:"actions"`
 	}
 	if code != 0 || json.Unmarshal([]byte(out), &res) != nil || len(res.Actions) != 4 {
 		t.Fatalf("json rerun exit %d:\n%s", code, out)
 	}
 	for _, a := range res.Actions {
-		if a.Action != daemon.PolicyFileUnchanged {
+		if a.Action != policyfiles.ActionUnchanged {
 			t.Fatalf("rerun changed %+v", a)
 		}
 	}
@@ -141,7 +141,7 @@ func TestPolicyEnsureApplyPlanRefusesWhileADaemonRuns(t *testing.T) {
 	if err := os.WriteFile(plan, []byte(`{"actions":[]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	release, err := daemon.TryInstanceLock(dial.DefaultSocketPath())
+	lock, err := dial.AcquireInstanceLock(dial.DefaultSocketPath())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestPolicyEnsureApplyPlanRefusesWhileADaemonRuns(t *testing.T) {
 	if code != 1 || !strings.Contains(errb.String(), "a Canary daemon is running and owns the policy files") {
 		t.Fatalf("with the lock held: exit %d\n%s%s", code, out.String(), errb.String())
 	}
-	release()
+	lock.Release()
 	errb.Reset()
 	code = RunPolicyLocal(context.Background(), &Env{Stdout: &out, Stderr: &errb, Version: "v9.9.9"}, []string{"ensure", "--apply-plan", plan})
 	if code != 1 || !strings.Contains(errb.String(), "plan contains no reviewed conversion") {
@@ -159,11 +159,11 @@ func TestPolicyEnsureApplyPlanRefusesWhileADaemonRuns(t *testing.T) {
 	// A daemon on another socket (canary daemon --socket) is seen through
 	// the same flag.
 	other := filepath.Join(home, "other", "ibkr.sock")
-	release, err = daemon.TryInstanceLock(other)
+	lock, err = dial.AcquireInstanceLock(other)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer release()
+	defer lock.Release()
 	errb.Reset()
 	code = RunPolicyLocal(context.Background(), &Env{Stdout: &out, Stderr: &errb, Version: "v9.9.9"}, []string{"ensure", "--apply-plan", plan, "--socket", other})
 	if code != 1 || !strings.Contains(errb.String(), "a Canary daemon is running and owns the policy files") {

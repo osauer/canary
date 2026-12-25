@@ -9,7 +9,7 @@ The mandate is inactive until the owner writes a `[mandate]` table into
 `risk-policy.toml`. That table has no default. Once `[mandate]` is written,
 daemon start writes four sub-tables beside it, once: `iv_fallback`,
 `index_hedge`, `regime_gate` and `reduction`
-(`mandate_defaults_policy_file.go`). A table the owner deleted stays deleted.
+(`policyfiles/mandate_defaults.go`). A table the owner deleted stays deleted.
 
 The forced reduction places nothing by itself until `mandate_reduction` is
 listed under `[authority].pre_authorised`.

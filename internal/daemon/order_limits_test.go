@@ -14,6 +14,8 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -36,7 +38,7 @@ func TestOrderLimitsFailClosedAndIgnoreRetiredConfig(t *testing.T) {
 	draft, open, notional := orderLimitsTestStockBuy(5000)
 
 	limits := srv.orderLimitsInForce("EUR")
-	err := validateOrderRiskAuthority(limits, draft, open, notional, "EUR", protectiveExitInventory{}, deltaReductionEvidence{})
+	err := validateOrderRiskAuthority(limits, draft, open, notional, "EUR", protectiveExitInventory{}, bookdelta.Evidence{})
 	if limits.Complete || err == nil || !strings.Contains(err.Error(), "no risk policy is loaded") {
 		t.Fatalf("no policy: limits %+v err %v, want every order refused", limits, err)
 	}
@@ -45,7 +47,7 @@ func TestOrderLimitsFailClosedAndIgnoreRetiredConfig(t *testing.T) {
 	table.MaxOrderFloorBase = nil
 	installTestOrderLimits(srv, table)
 	limits = srv.orderLimitsInForce("EUR")
-	err = validateOrderRiskAuthority(limits, draft, open, notional, "EUR", protectiveExitInventory{}, deltaReductionEvidence{})
+	err = validateOrderRiskAuthority(limits, draft, open, notional, "EUR", protectiveExitInventory{}, bookdelta.Evidence{})
 	if err == nil || !strings.Contains(err.Error(), "does not write order_limits.max_order_floor_base") {
 		t.Fatalf("missing floor: err %v, want a refusal naming the key", err)
 	}
@@ -57,12 +59,12 @@ func TestOrderLimitsFailClosedAndIgnoreRetiredConfig(t *testing.T) {
 	installTestOrderLimits(srv, testOrderLimitsTable(10000))
 	limits = srv.orderLimitsInForce("EUR")
 	draft, open, notional = orderLimitsTestStockBuy(20000)
-	if err := validateOrderRiskAuthority(limits, draft, open, notional, "EUR", protectiveExitInventory{}, deltaReductionEvidence{}); err == nil ||
+	if err := validateOrderRiskAuthority(limits, draft, open, notional, "EUR", protectiveExitInventory{}, bookdelta.Evidence{}); err == nil ||
 		!strings.Contains(err.Error(), "order notional 20,000 EUR exceeds the order cap in force 10,000 EUR (the floor") {
 		t.Fatalf("retired max_notional = 1e9 must not lift the cap: %v", err)
 	}
 	short := rpc.OrderDraft{Action: rpc.OrderActionSell, Quantity: 10, Contract: rpc.ContractParams{Symbol: "SYN", SecType: "STK", Currency: "EUR"}}
-	if err := validateOrderRiskAuthority(limits, short, rpc.OrderPositionImpact{Before: 0, After: -10, Effect: rpc.OrderPositionEffectOpenShort}, protectiveExitTestNotional(800), "EUR", protectiveExitInventory{}, deltaReductionEvidence{}); err == nil ||
+	if err := validateOrderRiskAuthority(limits, short, rpc.OrderPositionImpact{Before: 0, After: -10, Effect: rpc.OrderPositionEffectOpenShort}, protectiveExitTestNotional(800), "EUR", protectiveExitInventory{}, bookdelta.Evidence{}); err == nil ||
 		!strings.Contains(err.Error(), "[order_limits].allow_stock_short") {
 		t.Fatalf("retired allow_stock_short = true must not permit a short: %v", err)
 	}
@@ -141,11 +143,11 @@ func TestOrderLimitsFloorOverride(t *testing.T) {
 		t.Fatalf("with the override = %+v, want the ceiling", l)
 	}
 	draft, open, notional := orderLimitsTestStockBuy(60000)
-	if err := validateOrderRiskAuthority(l, draft, open, notional, "EUR", protectiveExitInventory{}, deltaReductionEvidence{}); err != nil {
+	if err := validateOrderRiskAuthority(l, draft, open, notional, "EUR", protectiveExitInventory{}, bookdelta.Evidence{}); err != nil {
 		t.Fatalf("an order within the lifted cap: %v", err)
 	}
 	draft, open, notional = orderLimitsTestStockBuy(100001)
-	if err := validateOrderRiskAuthority(l, draft, open, notional, "EUR", protectiveExitInventory{}, deltaReductionEvidence{}); err == nil {
+	if err := validateOrderRiskAuthority(l, draft, open, notional, "EUR", protectiveExitInventory{}, bookdelta.Evidence{}); err == nil {
 		t.Fatal("the override lifted the cap beyond the ceiling")
 	}
 	clock = rec.ExpiresAt.Add(time.Second)
@@ -190,7 +192,7 @@ max_duration_hours = 24
 
 func decodeTestConstitution(t *testing.T, data []byte) risk.Constitution {
 	t.Helper()
-	if err := parseConstitutionPolicy(data); err != nil {
+	if _, err := parseConstitutionFile(data); err != nil {
 		t.Fatalf("migrated constitution does not load: %v\n%s", err, data)
 	}
 	var c risk.Constitution
@@ -198,103 +200,6 @@ func decodeTestConstitution(t *testing.T, data []byte) risk.Constitution {
 		t.Fatal(err)
 	}
 	return c
-}
-
-// policy ensure writes [order_limits] from config.toml [trading] as written,
-// the compiled value where a key is absent, plus the scaled-cap keys, and
-// raises policy_version; a written key is never changed.
-func TestConstitutionMigrationWritesOrderLimitsFromConfig(t *testing.T) {
-	explicit := config.Trading{MaxNotional: new(12000.0), MaxOptionContracts: new(3), AllowStockShort: new(true)}
-	out, changes, _, err := migrateConstitutionPolicyFileFrom(explicit, true, true)([]byte(orderLimitsMigrationConstitution), "test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := decodeTestConstitution(t, out)
-	o := c.OrderLimits
-	if c.PolicyVersion != 6 || o == nil || *o.MaxOrderFloorBase != 12000 || *o.MaxOrderPctNLV != 10 || *o.MaxOrderCeilingBase != 100000 ||
-		*o.MaxOptionContracts != 3 || !*o.AllowStockShort || *o.AllowOptionSellToOpen || *o.MaxBondMaturityYears != 30 {
-		t.Fatalf("explicit source migrated to v%d %+v", c.PolicyVersion, o)
-	}
-	joined := strings.Join(changes, "\n")
-	for _, want := range []string{"max_order_floor_base = 12000.0 (config.toml [trading].max_notional)", "raise policy_version 5 -> 6",
-		"allow_option_sell_to_open = false (Canary's compiled default; config.toml [trading] does not set allow_option_sell_to_open)",
-		"write [order_limits].max_bond_maturity_years = 30 (Canary's default)"} {
-		if !strings.Contains(joined, want) {
-			t.Fatalf("changes lack %q:\n%s", want, joined)
-		}
-	}
-
-	out, changes, _, err = migrateConstitutionPolicyFileFrom(config.Trading{}, true, true)([]byte(orderLimitsMigrationConstitution), "test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	o = decodeTestConstitution(t, out).OrderLimits
-	if *o.MaxOrderFloorBase != 10000 || *o.MaxOptionContracts != 10 || *o.AllowStockShort || *o.AllowOptionSellToOpen ||
-		!strings.Contains(strings.Join(changes, "\n"), "max_order_floor_base = 10000.0 (Canary's compiled default; config.toml [trading] does not set max_notional)") {
-		t.Fatalf("compiled-default source migrated to %+v, changes %v", o, changes)
-	}
-
-	partial := orderLimitsMigrationConstitution + "\n[order_limits]\nmax_order_floor_base = 20000.0\n"
-	out, changes, _, err = migrateConstitutionPolicyFileFrom(explicit, true, true)([]byte(partial), "test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if o := decodeTestConstitution(t, out).OrderLimits; *o.MaxOrderFloorBase != 20000 || len(o.MissingKeys()) != 0 || strings.Contains(strings.Join(changes, "\n"), "max_order_floor_base") {
-		t.Fatalf("a written floor changed or a key stayed missing: %+v %v", o, changes)
-	}
-
-	complete := orderLimitsMigrationConstitution + testOrderLimitsTOML
-	if out, changes, _, err := migrateConstitutionPolicyFileFrom(explicit, true, true)([]byte(complete), "test"); err != nil || len(changes) != 0 || string(out) != complete {
-		t.Fatalf("a complete table migrated again: %v %v", changes, err)
-	}
-}
-
-// A table complete before the reduce allowances existed gains exactly the
-// owner's two (1% for stocks and ETFs, 5% for options) and a higher
-// policy_version; every key it wrote keeps its value.
-func TestConstitutionMigrationAddsOnlyTheReduceAllowances(t *testing.T) {
-	without := strings.Replace(testOrderLimitsTOML, "reduce_allowance_pct = 1.0\nreduce_option_allowance_pct = 5.0\n", "", 1)
-	if without == testOrderLimitsTOML {
-		t.Fatal("the fixture no longer writes the allowances")
-	}
-	out, changes, _, err := migrateConstitutionPolicyFileFrom(config.Trading{}, true, true)([]byte(orderLimitsMigrationConstitution+without), "test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := decodeTestConstitution(t, out)
-	o := c.OrderLimits
-	if c.PolicyVersion != 6 || len(o.MissingKeys()) != 0 || *o.ReduceAllowancePct != 1 || *o.ReduceOptionAllowancePct != 5 || *o.MaxOrderFloorBase != 10000 || !*o.AllowStockShort {
-		t.Fatalf("migrated to v%d %+v", c.PolicyVersion, o)
-	}
-	if len(changes) != 3 || changes[0] != "write [order_limits].reduce_allowance_pct = 1.0 (Canary's default)" ||
-		changes[1] != "write [order_limits].reduce_option_allowance_pct = 5.0 (Canary's default)" {
-		t.Fatalf("changes = %q, want only the two allowances and the version raise", changes)
-	}
-}
-
-// A table complete before the bond maturity limit existed gains only that
-// key, with the owner's B2 value (30 years), and a higher policy_version;
-// every key it wrote keeps its value.
-func TestConstitutionMigrationAddsOnlyTheBondMaturityLimit(t *testing.T) {
-	sixKeys := orderLimitsMigrationConstitution + strings.Replace(testOrderLimitsTOML, "max_bond_maturity_years = 30\n", "", 1)
-	out, changes, _, err := migrateConstitutionPolicyFileFrom(config.Trading{MaxNotional: new(12000.0)}, true, true)([]byte(sixKeys), "test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := decodeTestConstitution(t, out)
-	o := c.OrderLimits
-	if c.PolicyVersion != 6 || len(o.MissingKeys()) != 0 || *o.MaxBondMaturityYears != 30 || *o.MaxOrderFloorBase != 10000 || !*o.AllowStockShort {
-		t.Fatalf("migrated to v%d %+v", c.PolicyVersion, o)
-	}
-	if len(changes) != 2 || changes[0] != "write [order_limits].max_bond_maturity_years = 30 (Canary's default)" {
-		t.Fatalf("changes = %q, want only the bond maturity key and the version raise", changes)
-	}
-	if !strings.Contains(string(out), "max_bond_maturity_years = 30  # Canary's default") {
-		t.Fatalf("the written key lacks its provenance:\n%s", out)
-	}
-	if orderLimitsPreserved(&risk.ConstitutionOrderLimits{MaxBondMaturityYears: new(20)}, o) {
-		t.Fatal("a changed bond maturity limit counted as preserved")
-	}
 }
 
 // End to end: the dry run proposes the migration, applying the reviewed plan
@@ -305,21 +210,21 @@ func TestEnsureMigratesOrderLimitsWithBackupAndVersionBump(t *testing.T) {
 	if err := os.WriteFile(path, []byte(orderLimitsMigrationConstitution), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	set := PolicyFileSet{Constitution: path, OrderGateSource: config.Trading{MaxNotional: new(10000.0)}, OrderGateSourceRead: true}
+	set := policyfiles.FileSet{Constitution: path, OrderGateSource: config.Trading{MaxNotional: new(10000.0)}, OrderGateSourceRead: true}
 	before := newRiskPolicyManager(path, time.Second, nil)
 	before.reload()
 	if l := risk.EvaluateOrderLimits(before.snapshot().policy.OrderLimits, "EUR", risk.OrderLimitsNLV{}, nil, ""); l.Complete {
 		t.Fatal("fixture already has order limits")
 	}
-	dry := EnsurePolicyFiles(set, EnsureOptions{Release: "test", DryRun: true})
-	if len(dry) != 1 || dry[0].Action != PolicyFileWouldMigrate || !strings.Contains(dry[0].Diff, "+[order_limits]") {
+	dry := policyfiles.EnsureFiles(set, policyfiles.EnsureOptions{Release: "test", DryRun: true})
+	if len(dry) != 1 || dry[0].Action != policyfiles.ActionWouldMigrate || !strings.Contains(dry[0].Diff, "+[order_limits]") {
 		t.Fatalf("dry run = %+v", dry)
 	}
 	if data, _ := os.ReadFile(path); string(data) != orderLimitsMigrationConstitution {
 		t.Fatal("the dry run wrote the file")
 	}
-	applied := applyReviewedTestConversions(t, set, EnsureOptions{Release: "test", Now: time.Date(2026, 10, 5, 18, 0, 0, 0, time.UTC)})
-	if len(applied) != 1 || applied[0].Action != PolicyFileMigrated || applied[0].Backup == "" {
+	applied := applyReviewedTestConversions(t, set, policyfiles.EnsureOptions{Release: "test", Now: time.Date(2026, 10, 5, 18, 0, 0, 0, time.UTC)})
+	if len(applied) != 1 || applied[0].Action != policyfiles.ActionMigrated || applied[0].Backup == "" {
 		t.Fatalf("apply = %+v", applied)
 	}
 	if backup, err := os.ReadFile(applied[0].Backup); err != nil || string(backup) != orderLimitsMigrationConstitution {
@@ -330,7 +235,7 @@ func TestEnsureMigratesOrderLimitsWithBackupAndVersionBump(t *testing.T) {
 	if snap.status != rpc.RiskPolicyStatusActive || snap.policy.PolicyVersion != 6 || len(snap.policy.OrderLimits.MissingKeys()) != 0 {
 		t.Fatalf("after migration status %s version %d limits %+v", snap.status, snap.policy.PolicyVersion, snap.policy.OrderLimits)
 	}
-	if again := EnsurePolicyFiles(set, EnsureOptions{Release: "test", DryRun: true}); again[0].Action != PolicyFileUnchanged {
+	if again := policyfiles.EnsureFiles(set, policyfiles.EnsureOptions{Release: "test", DryRun: true}); again[0].Action != policyfiles.ActionUnchanged {
 		t.Fatalf("second dry run = %+v", again)
 	}
 }
@@ -342,20 +247,20 @@ func TestDaemonStartWritesTheDefaultsAnUpgradeLacks(t *testing.T) {
 	dir := t.TempDir()
 	constitution := filepath.Join(dir, "risk-policy.toml")
 	protection := filepath.Join(dir, "protection-policy.toml")
-	sweep := string(ProtectionPolicyTemplate("test")) + "\n[buckets.cash_sweep]\nenabled = true\nmode = \"shadow\"\nmax_order_notional = 20000.0\nmin_order_notional = 10000.0\n"
+	sweep := string(policyfiles.ProtectionTemplate("test")) + "\n[buckets.cash_sweep]\nenabled = true\nmode = \"shadow\"\nmax_order_notional = 20000.0\nmin_order_notional = 10000.0\n"
 	for path, data := range map[string]string{constitution: orderLimitsMigrationConstitution, protection: sweep} {
 		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	set := PolicyFileSet{Constitution: constitution, Protection: protection, OrderGateSource: config.Trading{MaxNotional: new(10000.0)}, OrderGateSourceRead: true}
-	start := EnsureOptions{Release: "test", Now: time.Date(2026, 10, 6, 6, 0, 0, 0, time.UTC), ApplyMigrations: true}
+	set := policyfiles.FileSet{Constitution: constitution, Protection: protection, OrderGateSource: config.Trading{MaxNotional: new(10000.0)}, OrderGateSourceRead: true}
+	start := policyfiles.EnsureOptions{Release: "test", Now: time.Date(2026, 10, 6, 6, 0, 0, 0, time.UTC), ApplyMigrations: true}
 
-	if dry := EnsurePolicyFiles(set, EnsureOptions{Release: "test", DryRun: true, ApplyMigrations: true}); len(dry) != 2 || dry[0].Action != PolicyFileWouldMigrate || dry[1].Action != PolicyFileWouldMigrate {
+	if dry := policyfiles.EnsureFiles(set, policyfiles.EnsureOptions{Release: "test", DryRun: true, ApplyMigrations: true}); len(dry) != 2 || dry[0].Action != policyfiles.ActionWouldMigrate || dry[1].Action != policyfiles.ActionWouldMigrate {
 		t.Fatalf("a dry run must write nothing: %+v", dry)
 	}
-	for _, a := range EnsurePolicyFiles(set, start) {
-		if a.Action != PolicyFileMigrated || a.Backup == "" {
+	for _, a := range policyfiles.EnsureFiles(set, start) {
+		if a.Action != policyfiles.ActionMigrated || a.Backup == "" {
 			t.Fatalf("start = %+v", a)
 		}
 	}
@@ -367,22 +272,10 @@ func TestDaemonStartWritesTheDefaultsAnUpgradeLacks(t *testing.T) {
 	if data, _ := os.ReadFile(protection); !strings.Contains(string(data), "no_buy_while_borrowed = true") {
 		t.Fatal("the enabled sweep did not gain its new keys")
 	}
-	for _, a := range EnsurePolicyFiles(set, start) {
-		if a.Action != PolicyFileUnchanged {
+	for _, a := range policyfiles.EnsureFiles(set, start) {
+		if a.Action != policyfiles.ActionUnchanged {
 			t.Fatalf("second start = %+v", a)
 		}
-	}
-}
-
-// A missing constitution is written with the order limits filled in from
-// config.toml, so a fresh install trades within today's gates.
-func TestConstitutionTemplateCarriesOrderLimits(t *testing.T) {
-	c := decodeTestConstitution(t, constitutionPolicyTemplateFrom("test", config.Trading{MaxNotional: new(7000.0)}, true))
-	if o := c.OrderLimits; o == nil || len(o.MissingKeys()) != 0 || *o.MaxOrderFloorBase != 7000 || *o.MaxOrderPctNLV != 10 || *o.MaxOrderCeilingBase != 100000 {
-		t.Fatalf("template order limits = %+v", c.OrderLimits)
-	}
-	if len(c.UnapprovedKeys()) == 0 {
-		t.Fatal("the template must keep the capital numbers as placeholders")
 	}
 }
 

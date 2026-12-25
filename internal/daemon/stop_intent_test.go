@@ -37,7 +37,7 @@ func TestDaemonStartHonorsStopBeforeOpeningAuthority(t *testing.T) {
 	if _, err := os.Stat(database); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("authority touched: %v", err)
 	}
-	lock, err := acquireInstanceLock(socket)
+	lock, err := dial.AcquireInstanceLock(socket)
 	if err != nil {
 		t.Fatalf("stopped start leaked lock: %v", err)
 	}

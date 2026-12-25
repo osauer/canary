@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/core"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	edgecore "github.com/osauer/canary/v5/internal/edge"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -47,7 +48,7 @@ func coreRowServer(t *testing.T, c *risk.Constitution, pos *rpc.PositionsResult,
 // coreRows generates one proposal set and returns the core's rows and status.
 func coreRows(t *testing.T, srv *Server, engine *proposalEngine, pos *rpc.PositionsResult) ([]rpc.TradeProposal, *rpc.TradeProposalCoreStatus) {
 	t.Helper()
-	rows, _, _, _, _, st := engine.generateBook(t.Context(), defaultProtectionPolicy(), rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, srv.currentBrokerStateScope(), srv.now())
+	rows, _, _, _, _, st := engine.generateBook(t.Context(), policyfiles.DefaultProtection(), rpc.ProtectionPolicyStatus{}, nil, pos, rpc.TradeProposalSourceFingerprints{}, nil, srv.currentBrokerStateScope(), srv.now())
 	var out []rpc.TradeProposal
 	for _, p := range rows {
 		if p.Bucket == rpc.TradeProposalBucketCoreRebalance {
@@ -93,7 +94,7 @@ func TestCoreRowOnTheDecisionDayCreatesExactlyOneRow(t *testing.T) {
 	if st == nil || !st.Served || st.RowKey != p.Key || st.State != "live" || st.Kind != core.ActionBuy || st.Decision != "2026-09-30" || !slices.Equal(st.Window, coreWindowSessions) {
 		t.Fatalf("status %+v", st)
 	}
-	if validPreAuthorisedBucket(rpc.TradeProposalBucketCoreRebalance) || automaticBucketFor(p) != "" || engine.automaticBucket(p) != "" {
+	if automaticBucketFor(p) != "" || engine.automaticBucket(p) != "" {
 		t.Fatal("a core row is pre-authorisable")
 	}
 	// The month's decision is recorded once, with the row's key, and served
@@ -209,7 +210,7 @@ func TestCoreRowServesBuysBlockedBesideReductionsAndWorkingOrders(t *testing.T) 
 	} {
 		in := base
 		tc.edit(&in)
-		got, st := engine.coreRebalanceProposals(t.Context(), defaultProtectionPolicy(), rpc.ProtectionPolicyStatus{}, in, rpc.TradeProposalSourceFingerprints{}, srv.now())
+		got, st := engine.coreRebalanceProposals(t.Context(), policyfiles.DefaultProtection(), rpc.ProtectionPolicyStatus{}, in, rpc.TradeProposalSourceFingerprints{}, srv.now())
 		if len(got) != 1 || got[0].State != rpc.TradeProposalStateBlocked || !slices.ContainsFunc(got[0].Blockers, func(b rpc.TradingBlocker) bool { return b.Code == tc.code }) || !st.Served {
 			t.Fatalf("%s: rows %+v status %+v, want the buy served blocked with %s", tc.name, got, st, tc.code)
 		}

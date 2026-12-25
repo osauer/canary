@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/publichttp"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -240,7 +241,7 @@ func (s *Server) cashSweepWantsUSBills() bool {
 	}
 	policy, _ := s.policies.protectionPolicies.Active()
 	bucket := policy.Cash.Sweep
-	return bucket.enabled() && slices.Contains(bucket.currency("USD").Instruments, cashSweepInstrumentUSTBill)
+	return bucket.On() && slices.Contains(bucket.ForCurrency("USD").Instruments, policyfiles.SweepUSTBill)
 }
 
 // startCashSweepBillUniverse runs the daily TreasuryDirect read while the

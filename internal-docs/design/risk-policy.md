@@ -223,14 +223,15 @@ never stored.
 
 ## Delta-reducing exits
 
-A tighter order cap must not block exits that reduce delta. The code is
-`internal/daemon/delta_reduction.go`.
+A tighter order cap must not block exits that reduce delta. The gate is
+`internal/daemon/delta_reduction.go`; the measurement and the judgement it
+shares with the policy check are `internal/daemon/bookdelta`.
 
 - **The rule.** An order passes the notional cap and the option-contract cap
   when two things hold. It only closes or shrinks an existing position: it
   never opens, adds or flips. And it lowers the absolute net delta of both its
   underlying and the whole book. The deltas are the ones the daemon's risk
-  verdicts use (`positionDollarDelta` × `positionBaseRate`).
+  verdicts use (`bookdelta.DollarDelta` × `bookdelta.BaseRate`).
 - **Fail closed.** The cap stays in place on any of these: a stale row; a
   missing delta, spot or FX rate; a read that is not current or is for another
   account; any unmeasured line in the book. The refusal names the reason.
@@ -246,7 +247,7 @@ A tighter order cap must not block exits that reduce delta. The code is
   long option covers a short one of the same right only if it expires on or
   after it. Closing a spread as one combo passes.
 - **Stops and working orders respect the cover**. This has three parts, all
-  using the cover count above (`deltaCoverage`):
+  using the cover count above (`bookdelta.Coverage`):
   - A stock trailing-stop proposal is sized on the shares that cover no short
     option. A line that is covered whole gets a blocked row
     (`shares_cover_short_options`, `sharesCoveringShortOptions`).

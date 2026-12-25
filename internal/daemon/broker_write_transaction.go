@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -67,7 +68,7 @@ type brokerWriteTransactionBinding struct {
 	// riskDeltaReduction is the underlying's delta measurement the
 	// delta-reducing exit exemption read at admission; the first-byte guard
 	// reuses it the same way.
-	riskDeltaReduction deltaReductionEvidence
+	riskDeltaReduction bookdelta.Evidence
 	exerciseBound      bool
 	exerciseDraft      rpc.OrderDraft
 	testOnly           bool
@@ -164,7 +165,7 @@ func (s *Server) daemonPreAuthorisedOriginBlockers(status rpc.TradingStatus) []r
 	if active.Status != rpc.ProtectionPolicyStatusActive && active.Status != rpc.ProtectionPolicyStatusDefault {
 		return []rpc.TradingBlocker{{Code: "policy_" + active.Status, Message: nonEmptyString(active.Message, "protection policy is not active"), Action: "Fix the protection policy file and bump policy_version."}}
 	}
-	if !policy.preAuthorised(grant.Bucket) {
+	if !policy.PreAuthorises(grant.Bucket) {
 		return []rpc.TradingBlocker{{Code: "bucket_not_pre_authorised", Message: fmt.Sprintf("bucket %q is not listed under [authority].pre_authorised in the active protection policy", grant.Bucket), Action: "List the bucket under [authority].pre_authorised and bump policy_version, or submit by hand."}}
 	}
 	if disarmed := s.automaticGrantBlocker(context.Background(), status.Account, status.Mode); disarmed != nil {

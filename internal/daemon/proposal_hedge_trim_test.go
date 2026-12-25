@@ -9,7 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -56,7 +58,7 @@ func hedgeTrimBook(long float64) (*rpc.AccountResult, *rpc.PositionsResult) {
 // to hedges" still stand for every unattended sale).
 func TestHedgeTrimOffersTheSaleBackToTheBandTop(t *testing.T) {
 	engine := &proposalEngine{server: &Server{}}
-	policy := defaultProtectionPolicy()
+	policy := policyfiles.DefaultProtection()
 	policy.Buckets.RiskReduction.MaxOrderNotional = 1e9
 	_, status := (*protectionPolicyManager)(nil).Active()
 	trims := func(long float64, edit func(*rpc.PositionsResult)) []rpc.TradeProposal {
@@ -130,14 +132,14 @@ func TestHedgeTrimOffersTheSaleBackToTheBandTop(t *testing.T) {
 // protection.
 func TestHedgeTrimRowsFollowTheOrderGate(t *testing.T) {
 	pol := risk.DefaultRulebookPolicy()
-	policy := defaultProtectionPolicy()
+	policy := policyfiles.DefaultProtection()
 	_, status := (*protectionPolicyManager)(nil).Active()
 	_, pos := hedgeTrimBook(50000)
 	hedge := pol.HedgeSymbols[0]
 	plan := risk.HedgeTrimPlan{RatioPct: 220, ActPct: 140, TopPct: 70, GrossLongBase: 50000, ShortBase: 110000, TargetBase: 35000,
 		Lines: []risk.HedgeTrimLine{
-			{Symbol: hedge, Leg: legDesc(pos.Options[2]), Held: 2, Sell: 2, ShortPerContractBase: 5000},
-			{Symbol: hedge, Leg: legDesc(pos.Options[1]), Held: 20, Sell: 13, ShortPerContractBase: 5000},
+			{Symbol: hedge, Leg: bookdelta.OptionDesc(pos.Options[2]), Held: 2, Sell: 2, ShortPerContractBase: 5000},
+			{Symbol: hedge, Leg: bookdelta.OptionDesc(pos.Options[1]), Held: 20, Sell: 13, ShortPerContractBase: 5000},
 		}}
 	rows := func(sizing mandateReductionInput) []rpc.TradeProposal {
 		return hedgeTrimRows(policy, status, rpc.TradeProposalSourceFingerprints{}, mandateTestNow, pos, pol, plan, sizing, "EUR")

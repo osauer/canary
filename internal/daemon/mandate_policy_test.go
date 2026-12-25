@@ -6,12 +6,11 @@ package daemon
 import (
 	"encoding/json"
 	"fmt"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -146,41 +145,6 @@ func TestMandateTableIncompleteAndLegacyV4(t *testing.T) {
 	}
 }
 
-// The ensure migration never writes the [mandate] table and leaves a
-// written one byte for byte; the only mandate conversions are the default
-// table batches (mandate_defaults_policy_file_test.go).
-func TestMandateTableSurvivesMigrationUnchanged(t *testing.T) {
-	k := policyFileKind{name: PolicyFileConstitution, migrate: migrateConstitutionPolicyFileFrom(config.Trading{}, true, true)}
-	complete := strings.Replace(schema2ConstitutionTOML(), "policy_version = 5", "policy_version = 6", 1) + testOrderLimitsTOML + mandateTableTOML
-	out, changes, _, err := previewPolicyFileMigration(k, []byte(complete), "test")
-	if err != nil || !strings.Contains(string(out), mandateTableTOML) {
-		t.Fatalf("a complete constitution with the table migrated: %v %v\n%s", changes, err, out)
-	}
-	for _, c := range changes {
-		if !slices.ContainsFunc([]string{"write [mandate.iv_fallback].", "write [mandate.index_hedge].", "write [mandate.regime_gate].", "write [mandate.reduction].", "raise policy_version"}, func(p string) bool { return strings.HasPrefix(c, p) }) {
-			t.Fatalf("a complete constitution changed beyond the mandate defaults: %q", c)
-		}
-	}
-	// A file that still lacks [order_limits] gains them and nothing else:
-	// the mandate table is byte for byte what the owner wrote.
-	lacking := strings.Replace(schema2ConstitutionTOML(), "policy_version = 5", "policy_version = 6", 1) + mandateTableTOML
-	out, changes, _, err = previewPolicyFileMigration(k, []byte(lacking), "test")
-	if err != nil || len(changes) == 0 || !strings.Contains(string(out), mandateTableTOML) {
-		t.Fatalf("migration touched the mandate table: %v %v\n%s", changes, err, out)
-	}
-	before, after := decodeTestConstitution(t, []byte(lacking)), decodeTestConstitution(t, out)
-	if *before.Mandate.MaxLossPct != *after.Mandate.MaxLossPct || *before.Mandate.GapRoomPct != *after.Mandate.GapRoomPct || before.Mandate.StartedAt != after.Mandate.StartedAt {
-		t.Fatalf("mandate numbers changed: %+v → %+v", before.Mandate, after.Mandate)
-	}
-	// The template shows every mandate key, commented out, and parses.
-	template := string(ConstitutionPolicyTemplate("test"))
-	for _, key := range []string{"# [mandate]", "# max_loss_pct = 0.0", "# gap_shock_pct = 25.0", "# gap_room_pct = 33.3", "# [mandate.sleeves]", "# overlay_vol_pct = 0.0"} {
-		if !strings.Contains(template, key) {
-			t.Fatalf("template lacks %q", key)
-		}
-	}
-}
-
 // index_gap_shock_pct (owner decision D4) is optional: a table without it
 // keeps its fingerprint and every underlying on gap_shock_pct; written, it
 // is adopted with a higher policy_version, changes the fingerprint, reaches
@@ -222,7 +186,7 @@ func TestMandateIndexGapShockKey(t *testing.T) {
 	if got := m.snapshot(); got.status != rpc.RiskPolicyStatusError || got.policy != good || !strings.Contains(got.message, "index_gap_shock_pct") {
 		t.Fatalf("zero index gap: %s %q", got.status, got.message)
 	}
-	if !strings.Contains(string(ConstitutionPolicyTemplate("test")), "# index_gap_shock_pct = 12.0") {
+	if !strings.Contains(string(policyfiles.ConstitutionTemplate("test")), "# index_gap_shock_pct = 12.0") {
 		t.Fatal("the template lacks index_gap_shock_pct")
 	}
 }
@@ -321,7 +285,7 @@ func TestMandateCoreTable(t *testing.T) {
 	if all := strings.Join(got.policy.UnapprovedKeys(), " "); strings.Contains(all, "mandate.core") {
 		t.Fatalf("core keys in the constitution's approval list: %s", all)
 	}
-	if !strings.Contains(string(ConstitutionPolicyTemplate("test")), "# [mandate.core]") {
+	if !strings.Contains(string(policyfiles.ConstitutionTemplate("test")), "# [mandate.core]") {
 		t.Fatal("the template lacks [mandate.core]")
 	}
 	// The table may name only the fund and its currency: con_id and

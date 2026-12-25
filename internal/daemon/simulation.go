@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/discover"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -167,12 +168,12 @@ func WriteSimulatorPolicies(dir, base string) error {
 	risk[0] = slices.Clone(risk[0])
 	risk[0][1] = fmt.Sprintf(risk[0][1], base)
 	files := map[string]string{
-		"risk-policy.toml":       withPolicyKeys(string(ConstitutionPolicyTemplate("simulator")), risk),
-		"rulebook-policy.toml":   withSimulatorHedgeSymbol(string(RulebookPolicyTemplate("simulator"))),
-		"protection-policy.toml": withPolicyKeys(string(ProtectionPolicyTemplate("simulator")), simulatorCashKeys),
+		"risk-policy.toml":       withPolicyKeys(string(policyfiles.ConstitutionTemplate("simulator")), risk),
+		"rulebook-policy.toml":   withSimulatorHedgeSymbol(string(policyfiles.RulebookTemplate("simulator"))),
+		"protection-policy.toml": withPolicyKeys(string(policyfiles.ProtectionTemplate("simulator")), simulatorCashKeys),
 	}
 	for name, body := range files {
-		reviewed := strings.Replace(body, PolicyUnreviewedMarker+"\n", "", 1)
+		reviewed := strings.Replace(body, policyfiles.UnreviewedMarker+"\n", "", 1)
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(reviewed), 0o600); err != nil {
 			return err
 		}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -26,7 +27,7 @@ type cashSweepTraceState struct {
 	Recent []rpc.CashSweepDecisionTrace `json:"recent"`
 }
 
-func (e *proposalEngine) persistCashSweepTrace(ctx context.Context, policy protectionPolicy, sources rpc.TradeProposalSourceFingerprints, scope stateio.BrokerScope, now time.Time, st *rpc.TradeProposalCashSweepStatus) error {
+func (e *proposalEngine) persistCashSweepTrace(ctx context.Context, policy policyfiles.Protection, sources rpc.TradeProposalSourceFingerprints, scope stateio.BrokerScope, now time.Time, st *rpc.TradeProposalCashSweepStatus) error {
 	if e == nil || e.store == nil {
 		return errors.New("sweep SQLite authority unavailable")
 	}
@@ -40,7 +41,7 @@ func (e *proposalEngine) persistCashSweepTrace(ctx context.Context, policy prote
 		AccountReceiptAt: st.AccountReceiptAt, PositionsReceiptAt: st.PositionsReceiptAt, FundingAsOf: st.FundingAsOf,
 		FundingValidUntil: st.FundingValidUntil, ScenarioFingerprint: st.ScenarioFingerprint,
 		PlanningSessionEpoch: st.PlanningSessionEpoch, PlanningDaemonStartedAt: st.PlanningDaemonStartedAt,
-		PolicyFingerprint: fingerprintProtectionPolicy(policy).Key, Mode: st.Mode, CurrencyPriority: st.CurrencyPriority, CurrencyPrioritySource: st.CurrencyPrioritySource,
+		PolicyFingerprint: policyfiles.ProtectionFingerprint(policy).Key, Mode: st.Mode, CurrencyPriority: st.CurrencyPriority, CurrencyPrioritySource: st.CurrencyPrioritySource,
 		ReserveCushionEUR: st.ReserveCushionEUR, ReserveState: st.ReserveState, ReserveReason: st.ReserveReason}
 	if sources.Account != nil {
 		trace.AccountFingerprint = sources.Account.Key

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -166,7 +167,7 @@ func TestCashCommitmentBondZeroCouponBillAndFeeIndependence(t *testing.T) {
 	// A Bubill counts in bonds of 1,000 EUR face: 40,000 of face is 40 units.
 	order.TotalQuantity, order.Remaining, evidence.Events[0].body.Quantity = 40, 40, 40
 	bond := evidence.Events[0].body.Bond
-	bond.Instrument, bond.Coupon, bond.AccruedBound = cashSweepInstrumentDEBubill, nil, 0
+	bond.Instrument, bond.Coupon, bond.AccruedBound = policyfiles.SweepDEBubill, nil, 0
 	bond.QuantityUnit, bond.FacePerUnit = rpc.BondQuantityUnitFace1000, 1000
 	orders := []ibkrlib.OrderLifecycleEvent{order}
 	sweep := cashSweepCommitmentsFrom(orders, nil, scope, evidence)

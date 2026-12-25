@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -20,7 +21,7 @@ import (
 // Synthetic book throughout; no number is an account's. One underlying,
 // SYNB, at 120 EUR: 1,000 shares long, 10 long puts and 8 short puts (delta
 // −0.4), 8 long calls and 8 short calls (delta 0.5), all with multiplier
-// 100. Dollar deltas in base currency as positionDollarDelta measures them:
+// 100. Dollar deltas in base currency as bookdelta.DollarDelta measures them:
 // stock +120,000; long puts −48,000; short puts +38,400; long calls +48,000;
 // short calls −48,000; net +110,400. A second stock, OTHR, adds +55,000, so
 // the whole book is +165,400.
@@ -36,16 +37,16 @@ var deltaTestScope = stateio.BrokerScope{Account: "DU1234567", Mode: rpc.Account
 
 // deltaTestEvidence is the measurement the gate would read for the book
 // above, built directly.
-func deltaTestEvidence() deltaReductionEvidence {
-	return deltaReductionEvidence{Current: true, Underlying: "SYNB", BaseCurrency: "EUR", NetBefore: 110400, BookBefore: 165400,
-		Legs: map[int]deltaReductionLeg{
+func deltaTestEvidence() bookdelta.Evidence {
+	return bookdelta.Evidence{Current: true, Underlying: "SYNB", BaseCurrency: "EUR", NetBefore: 110400, BookBefore: 165400,
+		Legs: map[int]bookdelta.Leg{
 			deltaTestStock:      {Quantity: 1000, UnitBase: 120},
 			deltaTestLongPuts:   {Quantity: 10, UnitBase: -4800},
 			deltaTestShortPuts:  {Quantity: -8, UnitBase: -4800},
 			deltaTestLongCalls:  {Quantity: 8, UnitBase: 6000},
 			deltaTestShortCalls: {Quantity: -8, UnitBase: 6000},
 		},
-		Cover: deltaCoverage{Shares: map[int]float64{deltaTestStock: 1000}, Options: []deltaCoverLeg{
+		Cover: bookdelta.Coverage{Shares: map[int]float64{deltaTestStock: 1000}, Options: []bookdelta.CoverLeg{
 			{ConID: deltaTestLongPuts, Right: "P", Expiry: "20261218", Quantity: 10, Multiplier: 100},
 			{ConID: deltaTestShortPuts, Right: "P", Expiry: "20261218", Quantity: -8, Multiplier: 100},
 			{ConID: deltaTestLongCalls, Right: "C", Expiry: "20261218", Quantity: 8, Multiplier: 100},
@@ -97,9 +98,9 @@ var deltaTestInventory = protectiveExitInventory{Current: true}
 func TestDeltaReducingExitPassesTheCaps(t *testing.T) {
 	t.Parallel()
 	ev := deltaTestEvidence()
-	stale := deltaReductionEvidence{Underlying: "SYNB", Reason: "the SYNB stock line has a stale quote"}
+	stale := bookdelta.Evidence{Underlying: "SYNB", Reason: "the SYNB stock line has a stale quote"}
 	mismatch := deltaTestEvidence()
-	mismatch.Legs[deltaTestStock] = deltaReductionLeg{Quantity: 900, UnitBase: 120}
+	mismatch.Legs[deltaTestStock] = bookdelta.Leg{Quantity: 900, UnitBase: 120}
 	allowShort := func(o *risk.ConstitutionOrderLimits) { o.AllowStockShort = new(true) }
 	allowSTO := func(o *risk.ConstitutionOrderLimits) { o.AllowOptionSellToOpen = new(true) }
 	cases := []struct {
@@ -108,7 +109,7 @@ func TestDeltaReducingExitPassesTheCaps(t *testing.T) {
 		draft    rpc.OrderDraft
 		position rpc.OrderPositionImpact
 		notional float64
-		evidence deltaReductionEvidence
+		evidence bookdelta.Evidence
 		inv      protectiveExitInventory
 		wantErr  []string
 		wantNot  []string
@@ -152,7 +153,7 @@ func TestDeltaReducingExitPassesTheCaps(t *testing.T) {
 			wantErr: []string{"order cap in force 12,000 EUR", "the SYNB stock position has changed since the order was previewed; preview again"}},
 		{name: "a cap that did not apply at the preview asks for a new preview", edit: allowShort,
 			draft: deltaTestStockDraft(rpc.OrderActionSell, 400), position: protectiveExitTestPosition(1000, rpc.OrderActionSell, 400), notional: 30000,
-			evidence: deltaReductionEvidence{Unread: true, Underlying: "SYNB"}, inv: deltaTestInventory,
+			evidence: bookdelta.Evidence{Unread: true, Underlying: "SYNB"}, inv: deltaTestInventory,
 			wantErr: []string{"order cap in force 12,000 EUR", "the order cap did not apply when you previewed this order; preview it again"}},
 		{name: "a second buy-back of a short-8 option line is refused",
 			draft: deltaTestOptionDraft(deltaTestShortPuts, "P", rpc.OrderActionBuy, 8), position: protectiveExitTestPosition(-8, rpc.OrderActionBuy, 8), notional: 2000, evidence: ev,
@@ -232,11 +233,11 @@ func TestDeltaReducingStrategyClosePassesTheCaps(t *testing.T) {
 	if err := validateOrderRiskAuthority(limits, draft, position, protectiveExitTestNotional(20000), "EUR", deltaTestInventory, ev); err != nil {
 		t.Fatalf("delta-lowering strategy close refused: %v", err)
 	}
-	if err := validateOrderRiskAuthority(limits, draft, position, protectiveExitTestNotional(20000), "EUR", deltaTestInventory, deltaReductionEvidence{}); err == nil ||
+	if err := validateOrderRiskAuthority(limits, draft, position, protectiveExitTestNotional(20000), "EUR", deltaTestInventory, bookdelta.Evidence{}); err == nil ||
 		!strings.Contains(err.Error(), "order cap in force 12,000 EUR") || !strings.Contains(err.Error(), "cannot be measured") {
 		t.Fatalf("without a measurement the strategy close must keep the cap: %v", err)
 	}
-	if err := validateOrderRiskAuthority(limits, draft, position, protectiveExitTestNotional(2000), "EUR", deltaTestInventory, deltaReductionEvidence{}); err == nil ||
+	if err := validateOrderRiskAuthority(limits, draft, position, protectiveExitTestNotional(2000), "EUR", deltaTestInventory, bookdelta.Evidence{}); err == nil ||
 		!strings.Contains(err.Error(), "proportional option quantity limit") {
 		t.Fatalf("without a measurement each leg must keep the contract cap: %v", err)
 	}
@@ -255,7 +256,7 @@ func TestDeltaReducingStrategyClosePassesTheCaps(t *testing.T) {
 }
 
 // deltaTestPositions is the book above as positions.list reports it, with
-// the fields positionDollarDelta reads: mark for the stock, delta, model
+// the fields bookdelta.DollarDelta reads: mark for the stock, delta, model
 // spot and multiplier for the options. A bond row with the same symbol
 // carries no equity delta and is not a leg.
 func deltaTestPositions() *rpc.PositionsResult {
@@ -290,7 +291,7 @@ func TestMeasureDeltaReductionReadsTheDaemonsDeltas(t *testing.T) {
 	t.Parallel()
 	sell := deltaTestStockDraft(rpc.OrderActionSell, 400)
 	ev := measureDeltaReduction(deltaTestPositions(), deltaTestScope, sell, risk.RulebookPolicy{})
-	if !ev.Current || ev.NetBefore != 110400 || ev.BaseCurrency != "EUR" || ev.Legs[deltaTestStock] != (deltaReductionLeg{Quantity: 1000, UnitBase: 120}) {
+	if !ev.Current || ev.NetBefore != 110400 || ev.BaseCurrency != "EUR" || ev.Legs[deltaTestStock] != (bookdelta.Leg{Quantity: 1000, UnitBase: 120}) {
 		t.Fatalf("measurement = %+v, want net 110,400 EUR and the stock leg", ev)
 	}
 	if ok, why := deltaReducingExit(sell, protectiveExitTestPosition(1000, rpc.OrderActionSell, 400), ev, deltaTestInventory); !ok || why != "" {
@@ -298,7 +299,7 @@ func TestMeasureDeltaReductionReadsTheDaemonsDeltas(t *testing.T) {
 	}
 	puts := deltaTestOptionDraft(deltaTestLongPuts, "P", rpc.OrderActionSell, 10)
 	ev = measureDeltaReduction(deltaTestPositions(), deltaTestScope, puts, risk.RulebookPolicy{})
-	if !ev.Current || ev.Legs[deltaTestLongPuts] != (deltaReductionLeg{Quantity: 10, UnitBase: -4800}) {
+	if !ev.Current || ev.Legs[deltaTestLongPuts] != (bookdelta.Leg{Quantity: 10, UnitBase: -4800}) {
 		t.Fatalf("put measurement = %+v", ev)
 	}
 	if ok, why := deltaReducingExit(puts, protectiveExitTestPosition(10, rpc.OrderActionSell, 10), ev, deltaTestInventory); ok || !strings.Contains(why, "does not lower the absolute delta of SYNB (110,400 EUR before, 158,400 EUR after)") {
@@ -489,7 +490,7 @@ func TestDeltaRuleJudgesTheWholeBookToo(t *testing.T) {
 
 	defunct := deltaTestPositions()
 	defunct.Stocks = append(defunct.Stocks, rpc.PositionView{Symbol: "DEFN", SecType: rpc.SecTypeStock, ConID: 7004, Currency: "EUR", Quantity: 10, Multiplier: 1,
-		Stale: true, StaleReason: "zero-value portfolio row; likely inactive or defunct", WarningDetails: []rpc.DataWarning{{Code: zeroValueStockPositionCode, Scope: "DEFN"}}})
+		Stale: true, StaleReason: "zero-value portfolio row; likely inactive or defunct", WarningDetails: []rpc.DataWarning{{Code: bookdelta.ZeroValueStockCode, Scope: "DEFN"}}})
 	ev := measureDeltaReduction(defunct, deltaTestScope, sell, risk.RulebookPolicy{})
 	if !ev.Current || ev.BookBefore != 165400 || ev.NetBefore != 110400 {
 		t.Fatalf("a zero-value defunct row and a bond row must count as zero: %+v", ev)
@@ -620,5 +621,17 @@ func TestDeltaRuleCoversAShortOnlyWithALongExpiringNoEarlier(t *testing.T) {
 	whole, position := deltaTestStrategyDraft(8, near, deltaTestLeg(farCalls, -1, rpc.OrderActionBuy, 8, -8))
 	if err := deltaTestGate(calendar, whole, position, 20000); err != nil {
 		t.Fatalf("closing the whole calendar as one combo must pass: %v", err)
+	}
+}
+
+// The order gate's verdict on the exit TestPolicyCheckBookFromAccount
+// (internal/daemon/policyfiles) judges is the policy check's: the same
+// evidence and arithmetic.
+func TestDeltaReducingExitAgreesWithThePolicyCheck(t *testing.T) {
+	ev := bookdelta.Evidence{Current: true, Underlying: "SYNA", BaseCurrency: "EUR", NetBefore: 810 + 4050, BookBefore: 810 + 4050,
+		Legs: map[int]bookdelta.Leg{2: {Quantity: 1, UnitBase: 4050}}}
+	if ok, why := deltaReducingExit(rpc.OrderDraft{Action: rpc.OrderActionSell, Quantity: 1, Contract: rpc.ContractParams{ConID: 2, Symbol: "SYNA", SecType: "OPT"}},
+		rpc.OrderPositionImpact{Before: 1, After: 0, Effect: rpc.OrderPositionEffectClose}, ev, protectiveExitInventory{Current: true}); !ok || why != "" {
+		t.Fatalf("gate verdict %v %q disagrees with the check", ok, why)
 	}
 }

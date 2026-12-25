@@ -8,8 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BurntSushi/toml"
-
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -32,12 +31,11 @@ func optionExitTestRow() rpc.PositionView {
 	}
 }
 
-func enabledOptionExitPolicy() protectionPolicy {
-	pol := defaultProtectionPolicy()
+func enabledOptionExitPolicy() policyfiles.Protection {
+	pol := policyfiles.DefaultProtection()
 	pol.PolicyVersion = 5
 	pol.Buckets.TrailingStop.Options.Enabled = true
-	pol.Buckets.TrailingStop.Options.limitOffsetExplicit = true
-	pol.Buckets.TrailingStop.Options.DirectionalIntents = []protectionOptionDirectionalIntent{{
+	pol.Buckets.TrailingStop.Options.DirectionalIntents = []policyfiles.DirectionalIntent{{
 		ConID: 42, Reason: "standalone directional option",
 		ApprovedAt: optionExitTestTime().Add(-time.Hour), ExpiresAt: optionExitTestTime().Add(24 * time.Hour),
 	}}
@@ -159,60 +157,6 @@ func TestOptionExitProposalApprovedLossIsPatientLimit(t *testing.T) {
 	}
 	if proposal.Action != rpc.OrderActionSell || proposal.Quantity != 2 || proposal.MaxQuantity != 2 {
 		t.Fatalf("loss proposal sizing = %+v", proposal)
-	}
-}
-
-func TestValidateOptionExitPolicyRequiresExactSortedIntentAndDAY(t *testing.T) {
-	pol := enabledOptionExitPolicy()
-	if err := validateProtectionPolicy(pol); err != nil {
-		t.Fatalf("approved policy: %v", err)
-	}
-
-	pol.Buckets.TrailingStop.Options.DirectionalIntents = []protectionOptionDirectionalIntent{
-		{ConID: 42, Reason: "first", ApprovedAt: optionExitTestTime().Add(-time.Hour), ExpiresAt: optionExitTestTime().Add(time.Hour)},
-		{ConID: 41, Reason: "second", ApprovedAt: optionExitTestTime().Add(-time.Hour), ExpiresAt: optionExitTestTime().Add(time.Hour)},
-	}
-	if err := validateProtectionPolicy(pol); err == nil {
-		t.Fatal("expected unsorted exact-contract intent to fail")
-	}
-
-	pol = enabledOptionExitPolicy()
-	pol.Buckets.TrailingStop.Options.TIF = rpc.OrderTIFGTC
-	if err := validateProtectionPolicy(pol); err == nil {
-		t.Fatal("expected option GTC trail to fail")
-	}
-
-	pol = enabledOptionExitPolicy()
-	pol.Buckets.TrailingStop.Options.OrderType = rpc.OrderTypeTRAIL
-	if err := validateProtectionPolicy(pol); err == nil {
-		t.Fatal("expected option TRAIL market trigger to fail")
-	}
-}
-
-func TestValidateOptionExitPolicyRefusesImplicitLimitOffsetOnActivation(t *testing.T) {
-	pol := enabledOptionExitPolicy()
-	pol.Buckets.TrailingStop.Options.limitOffsetExplicit = false
-	if err := validateProtectionPolicy(pol); err == nil {
-		t.Fatal("enabled option exits inherited an unapproved dormant limit offset")
-	}
-}
-
-func TestValidateOptionExitPolicyRejectsTOMLNonFiniteValues(t *testing.T) {
-	for _, raw := range []string{"value = nan", "value = +inf", "value = -inf"} {
-		var fixture struct {
-			Value float64 `toml:"value"`
-		}
-		if _, err := toml.Decode(raw, &fixture); err != nil {
-			t.Fatalf("decode %q: %v", raw, err)
-		}
-		if !math.IsNaN(fixture.Value) && !math.IsInf(fixture.Value, 0) {
-			t.Fatalf("fixture %q did not produce non-finite value", raw)
-		}
-		pol := enabledOptionExitPolicy()
-		pol.Buckets.TrailingStop.Options.ProfitArmGainPct = fixture.Value
-		if err := validateProtectionPolicy(pol); err == nil {
-			t.Fatalf("policy accepted %q", raw)
-		}
 	}
 }
 

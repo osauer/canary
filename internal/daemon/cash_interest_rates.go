@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -384,26 +385,11 @@ func cashInterestCreditSide(rates *rpc.CashInterestRates, ccy string) *rpc.CashI
 	return rpc.CloneCashInterestSide(&rates.Credit)
 }
 
-// cashInterestRate is the usable annual decimal rate of a side, or why there
-// is none. A negative broker rate is real but the benefit estimate does not
-// model it.
-func cashInterestRate(side *rpc.CashInterestSide, ccy string) (*float64, string) {
-	switch {
-	case side == nil:
-		return nil, fmt.Sprintf("the broker's %s rates were not read with the account", ccy)
-	case side.State != rpc.CashInterestStateAvailable || side.Rate == nil || !finiteProtectionOptionPolicyValue(*side.Rate):
-		return nil, nonEmptyString(side.Reason, fmt.Sprintf("the broker's %s cash rate is unavailable", ccy))
-	case *side.Rate < 0:
-		return nil, fmt.Sprintf("the broker's %s cash rate is negative (%s a year, value date %s); the benefit estimate does not model a negative rate", ccy, policyCheckPct(*side.Rate), side.ValueDate)
-	}
-	return new(*side.Rate), ""
-}
-
 // cashInterestWords is one line about a side for a row's details.
 func cashInterestWords(side *rpc.CashInterestSide, ccy string) string {
-	rate, reason := cashInterestRate(side, ccy)
+	rate, reason := policyfiles.UsableCashRate(side, ccy)
 	if rate == nil {
 		return "cash rate unavailable: " + reason
 	}
-	return fmt.Sprintf("cash rate %s a year (broker, tier %s, value date %s)", policyCheckPct(*rate), side.Tier, side.ValueDate)
+	return fmt.Sprintf("cash rate %s a year (broker, tier %s, value date %s)", policyfiles.PercentText(*rate), side.Tier, side.ValueDate)
 }

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -35,7 +36,7 @@ func TestProtectionPolicyWithRetiredTargetKeyStillLoads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := parseProtectionPolicy(append(body, []byte("misspelt_key = 1\n")...)); err == nil || !strings.Contains(err.Error(), "misspelt_key") {
+	if _, _, err := policyfiles.ParseProtection(append(body, []byte("misspelt_key = 1\n")...)); err == nil || !strings.Contains(err.Error(), "misspelt_key") {
 		t.Fatalf("an unknown key must still be refused: %v", err)
 	}
 }

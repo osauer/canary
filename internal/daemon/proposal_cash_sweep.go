@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -212,9 +213,9 @@ const cashSweepMoneyEpsilon = 1e-6
 
 // cashSweepPlanFor measures every listed currency against the band. It
 // generates no proposals.
-func cashSweepPlanFor(policy protectionPolicy, in cashSweepInput, now time.Time) cashSweepPlan {
+func cashSweepPlanFor(policy policyfiles.Protection, in cashSweepInput, now time.Time) cashSweepPlan {
 	bucket := policy.Cash.Sweep
-	mode := bucket.effectiveMode()
+	mode := bucket.EffectiveMode()
 	plan := cashSweepPlan{status: rpc.TradeProposalCashSweepStatus{
 		OperationalFunding: risk.CloneCashSweepOperationalObservation(in.OperationalFunding),
 		CalibrationStudies: risk.CloneCashSweepCalibrationStudies(in.CalibrationStudies),
@@ -222,7 +223,7 @@ func cashSweepPlanFor(policy protectionPolicy, in cashSweepInput, now time.Time)
 		PlanningSessionEpoch: in.PlanningSessionEpoch, PlanningDaemonStartedAt: in.PlanningDaemonStartedAt,
 		Mode: mode, Shadow: mode == rpc.CashSweepModeShadow, Reason: in.LedgerReason,
 		BaseCurrency: normCcy(in.BaseCurrency), TaxReviewedAt: string(bucket.TaxReviewedAt), TaxReviewed: bucket != nil && bucket.TaxReviewedAt != "",
-		NeedsYourNumber: bucket.missingNumbers(), Currencies: []rpc.TradeProposalCashSweepCurrency{},
+		NeedsYourNumber: bucket.MissingNumbers(), Currencies: []rpc.TradeProposalCashSweepCurrency{},
 	}}
 	sizing, sizingReason := cashSweepSizingFor(bucket, in)
 	if bucket != nil && bucket.MaxOrderNotional > 0 {
@@ -245,7 +246,7 @@ func cashSweepPlanFor(policy protectionPolicy, in cashSweepInput, now time.Time)
 	plan.status.Sizing = rpc.CloneCashSweepSizing(sizing)
 	for _, ccy := range ccys {
 		cp := byCcy[ccy]
-		if bucket.reserveDesignEnabled() && plan.status.ReserveState != "ready" {
+		if bucket.ReserveDesign() && plan.status.ReserveState != "ready" {
 			cp.side = ""
 			if cp.status.State == rpc.CashSweepStateInvest || cp.status.State == rpc.CashSweepStateRedeem || cp.status.State == rpc.CashSweepStateHold {
 				cp.status.State, cp.status.Reason = rpc.CashSweepStateHold, plan.status.ReserveReason
@@ -271,7 +272,7 @@ func cashSweepPlanFor(policy protectionPolicy, in cashSweepInput, now time.Time)
 // unavailable the owner's declared tables are listed too, so the status says
 // cash_unavailable instead of going quiet. An opted-in reserve policy always
 // includes every declared currency: missing cash must not erase its reserve.
-func cashSweepCurrencies(bucket *protectionCashSweepPolicy, in cashSweepInput) []string {
+func cashSweepCurrencies(bucket *policyfiles.CashSweep, in cashSweepInput) []string {
 	set := map[string]bool{}
 	for ccy := range in.Ledger {
 		set[normCcy(ccy)] = true
@@ -282,7 +283,7 @@ func cashSweepCurrencies(bucket *protectionCashSweepPolicy, in cashSweepInput) [
 	for ccy := range in.Unclassified {
 		set[normCcy(ccy)] = true
 	}
-	if bucket != nil && (in.LedgerReason != "" || bucket.reserveDesignEnabled()) {
+	if bucket != nil && (in.LedgerReason != "" || bucket.ReserveDesign()) {
 		for ccy := range bucket.Currency {
 			set[ccy] = true
 		}
@@ -295,9 +296,9 @@ func cashSweepCurrencies(bucket *protectionCashSweepPolicy, in cashSweepInput) [
 // the generation's reserve and order bounds (nil while a number is missing
 // or net liquidation value is unreadable, with sizingReason); carry is the
 // base reserve's shortfall, in this currency, kept before it invests.
-func cashSweepPlanCurrency(bucket *protectionCashSweepPolicy, in cashSweepInput, ccy string, now time.Time, sizing *rpc.CashSweepSizing, sizingReason string, carry float64) cashSweepCurrencyPlan {
-	cfg := bucket.currency(ccy)
-	keep, keepKnown := bucket.keepCash(ccy)
+func cashSweepPlanCurrency(bucket *policyfiles.CashSweep, in cashSweepInput, ccy string, now time.Time, sizing *rpc.CashSweepSizing, sizingReason string, carry float64) cashSweepCurrencyPlan {
+	cfg := bucket.ForCurrency(ccy)
+	keep, keepKnown := bucket.KeepCashFor(ccy)
 	fileKeep := keep
 	if reserve, ok := in.EffectiveReserves[ccy]; ok {
 		keep = reserve
@@ -309,7 +310,7 @@ func cashSweepPlanCurrency(bucket *protectionCashSweepPolicy, in cashSweepInput,
 	targets := cashSweepRungTargets(cfg.MinMaturityDays, cfg.MaxMaturityDays, cfg.LadderRungs)
 	cp := cashSweepCurrencyPlan{keep: keep, bandKeep: keep, carry: carry, tranche: tranche, keepKnown: keepKnown, sizing: sizing, status: rpc.TradeProposalCashSweepCurrency{
 		Currency: ccy, Instruments: slices.Clone(cfg.Instruments), Fallback: cfg.Fallback,
-		NeedsYourNumber: cfg.missingNumbers(), KeepCash: keep, MinTranche: tranche,
+		NeedsYourNumber: cfg.MissingNumbers(), KeepCash: keep, MinTranche: tranche,
 		MinMaturityDays: cfg.MinMaturityDays, MaxMaturityDays: cfg.MaxMaturityDays, LadderRungs: cfg.LadderRungs,
 	}}
 	st := &cp.status
@@ -381,9 +382,9 @@ func cashSweepPlanCurrency(bucket *protectionCashSweepPolicy, in cashSweepInput,
 	if unclassified == "" {
 		equivalents := 0.0
 		for _, h := range holdings {
-			if h.Instrument != cashSweepInstrumentETF {
+			if h.Instrument != policyfiles.SweepETF {
 				days := cashSweepDaysLeft(today, h.Maturity)
-				if days > cashSweepMaturityCeilingDays {
+				if days > policyfiles.SweepMaturityCeilingDays {
 					continue
 				}
 				faces[cashSweepNearestRung(targets, days)] += h.FaceValue
@@ -399,9 +400,9 @@ func cashSweepPlanCurrency(bucket *protectionCashSweepPolicy, in cashSweepInput,
 		st.Rungs = append(st.Rungs, rpc.TradeProposalCashSweepRung{Rung: k + 1, TargetDays: target, FaceValue: faces[k]})
 	}
 
-	plannable := cashSweepPlannable(cfg)
+	plannable := policyfiles.SweepPlannable(cfg)
 	switch {
-	case slices.Equal(cfg.Instruments, []string{cashSweepInstrumentNone}):
+	case slices.Equal(cfg.Instruments, []string{policyfiles.SweepNone}):
 		st.State, st.Reason = rpc.CashSweepStateNoInstrument, fmt.Sprintf("no instrument is declared for %s; its cash stays cash", ccy)
 		st.Rungs = nil
 		return cp
@@ -420,11 +421,11 @@ func cashSweepPlanCurrency(bucket *protectionCashSweepPolicy, in cashSweepInput,
 	case unclassified != "":
 		st.State, st.Reason = rpc.CashSweepStateEquivalentsUnclassified, unclassified
 		return cp
-	case len(bucket.missingNumbers()) > 0:
-		st.State, st.Reason = rpc.CashSweepStateNeedsYourNumber, "needs your number: "+strings.Join(bucket.missingNumbers(), ", ")+" in [cash.sweep]; the sweep holds until you write it"
+	case len(bucket.MissingNumbers()) > 0:
+		st.State, st.Reason = rpc.CashSweepStateNeedsYourNumber, "needs your number: "+strings.Join(bucket.MissingNumbers(), ", ")+" in [cash.sweep]; the sweep holds until you write it"
 		return cp
 	case len(plannable) == 0:
-		st.State, st.Reason = rpc.CashSweepStateNeedsYourNumber, fmt.Sprintf("needs your number: %s in [cash.sweep.currency.%s]; the ETF is the only instrument declared", strings.Join(cfg.missingNumbers(), ", "), ccy)
+		st.State, st.Reason = rpc.CashSweepStateNeedsYourNumber, fmt.Sprintf("needs your number: %s in [cash.sweep.currency.%s]; the ETF is the only instrument declared", strings.Join(cfg.MissingNumbers(), ", "), ccy)
 		return cp
 	case !keepKnown:
 		st.State, st.Reason = rpc.CashSweepStateNeedsYourNumber, fmt.Sprintf("needs your number: keep_cash in [cash.sweep.currency.%s] or [cash.sweep]; %s holds until you write it", ccy, ccy)
@@ -435,7 +436,7 @@ func cashSweepPlanCurrency(bucket *protectionCashSweepPolicy, in cashSweepInput,
 	}
 
 	available := cp.cash - cp.committed
-	minimum := cashSweepMinimum(tranche, sizing.MinOrderBase, cp.rate)
+	minimum := policyfiles.SweepMinimum(tranche, sizing.MinOrderBase, cp.rate)
 	switch {
 	case in.Settlement.Known && cp.pending > cashSweepMoneyEpsilon:
 		st.State, st.Reason = rpc.CashSweepStateHold, "pending bill-sale proceeds are restoring liquidity; do not reinvest before settlement"
@@ -464,8 +465,8 @@ func cashSweepPlanCurrency(bucket *protectionCashSweepPolicy, in cashSweepInput,
 // Nil with no reason while a number is missing (the needs_your_number state
 // says which); nil with a reason when a figure they need cannot be read, so
 // the sweep holds rather than guess.
-func cashSweepSizingFor(bucket *protectionCashSweepPolicy, in cashSweepInput) (*rpc.CashSweepSizing, string) {
-	if !bucket.enabled() || len(bucket.missingNumbers()) > 0 {
+func cashSweepSizingFor(bucket *policyfiles.CashSweep, in cashSweepInput) (*rpc.CashSweepSizing, string) {
+	if !bucket.On() || len(bucket.MissingNumbers()) > 0 {
 		return nil, ""
 	}
 	base := normCcy(in.BaseCurrency)
@@ -474,7 +475,7 @@ func cashSweepSizingFor(bucket *protectionCashSweepPolicy, in cashSweepInput) (*
 	}
 	sz := &rpc.CashSweepSizing{BaseCurrency: base, ReserveFloorBase: *bucket.ReserveFloorBase, ReservePctNLV: *bucket.ReservePctNLV,
 		MinOrderBase: *bucket.MinOrderNotional, MaxOrderNotionalBase: bucket.MaxOrderNotional, MaxOrderPctNLV: *bucket.MaxOrderPctNLV,
-		OrderStepBase: *bucket.OrderStepBase, TradingMaxNotionalExempt: bucket.billsExempt()}
+		OrderStepBase: *bucket.OrderStepBase, TradingMaxNotionalExempt: bucket.BillsExempt()}
 	nlv := 0.0
 	if in.NLVBase != nil && positiveFinite(*in.NLVBase) {
 		nlv = *in.NLVBase
@@ -512,7 +513,7 @@ func cashSweepSizingFor(bucket *protectionCashSweepPolicy, in cashSweepInput) (*
 // other currency's buy, because the reserve cannot then be shown funded. A
 // carried shortfall never makes another currency sell: the base currency
 // redeems its own bills to restore the reserve.
-func cashSweepCarryReserve(bucket *protectionCashSweepPolicy, in cashSweepInput, now time.Time, sizing *rpc.CashSweepSizing, sizingReason string, plans map[string]cashSweepCurrencyPlan) {
+func cashSweepCarryReserve(bucket *policyfiles.CashSweep, in cashSweepInput, now time.Time, sizing *rpc.CashSweepSizing, sizingReason string, plans map[string]cashSweepCurrencyPlan) {
 	if sizing == nil || sizing.ReserveBase <= 0 {
 		return
 	}
@@ -567,22 +568,22 @@ func cmpFloatDesc(a, b float64) int {
 // cashSweepPlanInvest sizes one buy: the free cash, held to max_order_notional
 // at the ledger rate, into the rung that holds least face value. A held order
 // below min_tranche is no order.
-func cashSweepPlanInvest(cp *cashSweepCurrencyPlan, sizing *rpc.CashSweepSizing, cfg protectionCashSweepCurrency, in cashSweepInput, targets []int, faces []float64, plannable []string) {
+func cashSweepPlanInvest(cp *cashSweepCurrencyPlan, sizing *rpc.CashSweepSizing, cfg policyfiles.SweepCurrency, in cashSweepInput, targets []int, faces []float64, plannable []string) {
 	st := &cp.status
 	ccy := st.Currency
 	instrument := plannable[0]
-	if search := in.BillSearch[ccy]; search.Completed && search.Lines == 0 && cashSweepIsBill(instrument) {
+	if search := in.BillSearch[ccy]; search.Completed && search.Lines == 0 && policyfiles.SweepIsBill(instrument) {
 		// Only a completed search with no line reaches past the bills: first
 		// to a declared primary ETF, else to the fallback.
 		instrument = ""
 		for _, candidate := range plannable {
-			if !cashSweepIsBill(candidate) {
+			if !policyfiles.SweepIsBill(candidate) {
 				instrument = candidate
 				break
 			}
 		}
-		if instrument == "" && cfg.Fallback == cashSweepInstrumentETF && len(cfg.missingNumbers()) == 0 {
-			instrument = cashSweepInstrumentETF
+		if instrument == "" && cfg.Fallback == policyfiles.SweepETF && len(cfg.MissingNumbers()) == 0 {
+			instrument = policyfiles.SweepETF
 		}
 		if instrument == "" {
 			st.State, st.Reason = rpc.CashSweepStateHold, fmt.Sprintf("the contract search found no %s bill line and no usable fallback is declared; the cash stays cash", ccy)
@@ -592,7 +593,7 @@ func cashSweepPlanInvest(cp *cashSweepCurrencyPlan, sizing *rpc.CashSweepSizing,
 	capCcy := sizing.MaxOrderBase / cp.rate
 	order := cashSweepOnStep(min(cp.free, capCcy), sizing.OrderStepBase/cp.rate, false)
 	cp.heldToCap = capCcy < cp.free-cashSweepMoneyEpsilon
-	minimum := cashSweepMinimum(cp.tranche, sizing.MinOrderBase, cp.rate)
+	minimum := policyfiles.SweepMinimum(cp.tranche, sizing.MinOrderBase, cp.rate)
 	if order < minimum-cashSweepMoneyEpsilon {
 		st.State = rpc.CashSweepStateHold
 		if !cp.heldToCap {
@@ -615,7 +616,7 @@ func cashSweepPlanInvest(cp *cashSweepCurrencyPlan, sizing *rpc.CashSweepSizing,
 	cp.rung, cp.targetDays = rung+1, targets[rung]
 	st.State = rpc.CashSweepStateInvest
 	measure := "face"
-	if instrument == cashSweepInstrumentETF {
+	if instrument == policyfiles.SweepETF {
 		measure = "worth"
 	}
 	st.Reason = fmt.Sprintf("free cash %s is above the smallest order %s: buy %s %s of %s, rung %d (%d days)",
@@ -632,7 +633,7 @@ func cashSweepPlanInvest(cp *cashSweepCurrencyPlan, sizing *rpc.CashSweepSizing,
 //
 // A redemption restores the reserve or keep_cash, so it is never held to the
 // smallest order: it sells what the gap needs, on the bill's size grid.
-func cashSweepPlanRedeem(cp *cashSweepCurrencyPlan, sizing *rpc.CashSweepSizing, cfg protectionCashSweepCurrency, holdings []cashSweepHolding, now time.Time) {
+func cashSweepPlanRedeem(cp *cashSweepCurrencyPlan, sizing *rpc.CashSweepSizing, cfg policyfiles.SweepCurrency, holdings []cashSweepHolding, now time.Time) {
 	today := cashSweepDay(now)
 	st := &cp.status
 	ccy := st.Currency
@@ -657,7 +658,7 @@ func cashSweepPlanRedeem(cp *cashSweepCurrencyPlan, sizing *rpc.CashSweepSizing,
 	})
 	var pick *cashSweepHolding
 	for i := range candidates {
-		if !candidates[i].Maturity.IsZero() && cashSweepDaysLeft(today, candidates[i].Maturity) > cashSweepMaturityCeilingDays {
+		if !candidates[i].Maturity.IsZero() && cashSweepDaysLeft(today, candidates[i].Maturity) > policyfiles.SweepMaturityCeilingDays {
 			continue // not a cash equivalent
 		}
 		if candidates[i].Row.Quantity >= 1 && candidates[i].MarketValue > 0 {
@@ -724,26 +725,6 @@ func cashSweepOnStep(amount, step float64, up bool) float64 {
 		return math.Ceil(amount/step-1e-9) * step
 	}
 	return math.Floor(amount/step+1e-9) * step
-}
-
-// cashSweepPlannable lists the declared instruments the sweep can plan with:
-// none never, the ETF only once its symbol and exchange are written.
-func cashSweepPlannable(cfg protectionCashSweepCurrency) []string {
-	var out []string
-	for _, instrument := range cfg.Instruments {
-		switch {
-		case instrument == cashSweepInstrumentNone:
-		case instrument == cashSweepInstrumentETF && len(cfg.missingNumbers()) > 0:
-		default:
-			out = append(out, instrument)
-		}
-	}
-	return out
-}
-
-func cashSweepIsBill(instrument string) bool {
-	_, ok := cashSweepBillCurrency[instrument]
-	return ok
 }
 
 // cashSweepUnknownReason names why an input cannot vouch for ccy, or "".
@@ -819,8 +800,8 @@ func cashSweepSettlementWindowStart(now time.Time) time.Time {
 
 // cashSweepProposals is the bucket's generation: the typed status and its
 // rows. Nil, nil while the bucket is not enabled.
-func (e *proposalEngine) cashSweepProposals(ctx context.Context, policy protectionPolicy, status rpc.ProtectionPolicyStatus, acct *rpc.AccountResult, pos *rpc.PositionsResult, sources rpc.TradeProposalSourceFingerprints, scope stateio.BrokerScope, now time.Time) ([]rpc.TradeProposal, *rpc.TradeProposalCashSweepStatus) {
-	if !policy.Cash.Sweep.enabled() || e.underOpenD() {
+func (e *proposalEngine) cashSweepProposals(ctx context.Context, policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, acct *rpc.AccountResult, pos *rpc.PositionsResult, sources rpc.TradeProposalSourceFingerprints, scope stateio.BrokerScope, now time.Time) ([]rpc.TradeProposal, *rpc.TradeProposalCashSweepStatus) {
+	if !policy.Cash.Sweep.On() || e.underOpenD() {
 		return nil, nil
 	}
 	plan := cashSweepPlanFor(policy, e.cashSweepInput(ctx, policy, acct, pos, scope, now), now)
@@ -844,7 +825,7 @@ func (e *proposalEngine) cashSweepProposals(ctx context.Context, policy protecti
 	st.Rows = len(out)
 	if err := e.persistCashSweepTrace(ctx, policy, sources, scope, now, &st); err != nil {
 		st.TraceState = "unavailable"
-		if policy.Cash.Sweep.reserveDesignEnabled() {
+		if policy.Cash.Sweep.ReserveDesign() {
 			out, st.Rows = nil, 0
 			st.Reason = "decision_trace_unavailable: sweep held until SQLite audit is available"
 			for i := range st.Currencies {
@@ -859,9 +840,9 @@ func (e *proposalEngine) cashSweepProposals(ctx context.Context, policy protecti
 // window. An invest row buys its resolved bill in the bill's order unit; a
 // redemption sells the held equivalent in the position's unit. A row built
 // without resolution (no bill) is blocked: there is nothing to order.
-func cashSweepRow(policy protectionPolicy, status rpc.ProtectionPolicyStatus, sources rpc.TradeProposalSourceFingerprints, now time.Time, plan cashSweepPlan, cp cashSweepCurrencyPlan) rpc.TradeProposal {
+func cashSweepRow(policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, sources rpc.TradeProposalSourceFingerprints, now time.Time, plan cashSweepPlan, cp cashSweepCurrencyPlan) rpc.TradeProposal {
 	bucket := policy.Cash.Sweep
-	cfg := bucket.currency(cp.status.Currency)
+	cfg := bucket.ForCurrency(cp.status.Currency)
 	sizing := cp.sizing
 	if sizing == nil {
 		sizing = &rpc.CashSweepSizing{}
@@ -1045,7 +1026,7 @@ func formatBillTick(v *float64) string {
 
 // cashSweepProposal is the contract-based counterpart of baseProposal: an
 // invest row names an instrument Canary has not resolved to a held position.
-func cashSweepProposal(policy protectionPolicy, status rpc.ProtectionPolicyStatus, sources rpc.TradeProposalSourceFingerprints, now time.Time, contract rpc.ContractParams, key, action string, qty, maxQty int, positionQty float64, effect, reason string) rpc.TradeProposal {
+func cashSweepProposal(policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, sources rpc.TradeProposalSourceFingerprints, now time.Time, contract rpc.ContractParams, key, action string, qty, maxQty int, positionQty float64, effect, reason string) rpc.TradeProposal {
 	return rpc.TradeProposal{
 		Key: key, State: rpc.TradeProposalStateGenerated, Bucket: rpc.TradeProposalBucketCashSweep,
 		Symbol: contract.Symbol, SecType: contract.SecType, Action: action, Quantity: qty, MaxQuantity: maxQty,
@@ -1058,8 +1039,8 @@ func cashSweepProposal(policy protectionPolicy, status rpc.ProtectionPolicyStatu
 // cashSweepInvestContract names what an invest row would buy before a bill
 // resolves (a row built straight from the plan, blocked): the vocabulary
 // instrument, or the owner's ETF declaration.
-func cashSweepInvestContract(cfg protectionCashSweepCurrency, ccy, instrument string) rpc.ContractParams {
-	if instrument == cashSweepInstrumentETF {
+func cashSweepInvestContract(cfg policyfiles.SweepCurrency, ccy, instrument string) rpc.ContractParams {
+	if instrument == policyfiles.SweepETF {
 		return rpc.ContractParams{Symbol: cfg.ETFSymbol, SecType: "STK", Exchange: "SMART", PrimaryExch: cfg.ETFExchange, Currency: ccy}
 	}
 	return rpc.ContractParams{Symbol: strings.ToUpper(instrument), SecType: cashSweepInstrumentSecTypes(instrument)[0], Exchange: "SMART", Currency: ccy}
@@ -1120,7 +1101,7 @@ func cashSweepCounts(proposals []rpc.TradeProposal) (rows, shadow int) {
 }
 
 // cashSweepInput gathers the planner's inputs for the connected scope.
-func (e *proposalEngine) cashSweepInput(ctx context.Context, policy protectionPolicy, acct *rpc.AccountResult, pos *rpc.PositionsResult, scope stateio.BrokerScope, now time.Time) cashSweepInput {
+func (e *proposalEngine) cashSweepInput(ctx context.Context, policy policyfiles.Protection, acct *rpc.AccountResult, pos *rpc.PositionsResult, scope stateio.BrokerScope, now time.Time) cashSweepInput {
 	in := cashSweepInput{}
 	if e.server != nil {
 		in.OrderingPriority = e.server.policies.platformSettings.currentCashSweepPriority()
@@ -1150,7 +1131,7 @@ func (e *proposalEngine) cashSweepInput(ctx context.Context, policy protectionPo
 	in.PlannedNeeds = cashSweepPlannedNeeds{Reason: cashSweepPlannedNeedsUnavailable}
 	e.server.cashLedgerValidatePlanning(acct, scope, &in, cashNow)
 	e.attachFlexCashProjections(ctx, policy.Cash.Sweep, acct, scope, &in)
-	if policy.Cash.Sweep.reserveDesignEnabled() {
+	if policy.Cash.Sweep.ReserveDesign() {
 		in.OperationalFunding, in.CalibrationStudies = e.observeCashSweepFunding(acct, pos, scope, in, cashNow)
 	}
 	return in
@@ -1162,7 +1143,7 @@ func (e *proposalEngine) cashSweepInput(ctx context.Context, policy protectionPo
 // (cashSweepClassify). Every reader of the sweep's cash shares it: the
 // proposal engine, the brief's cash row and the cash settings facts, so they
 // list the same currencies (cashSweepCurrencies) and read the same balances.
-func cashSweepReadCash(in *cashSweepInput, bucket *protectionCashSweepPolicy, acct *rpc.AccountResult, pos *rpc.PositionsResult, now time.Time) {
+func cashSweepReadCash(in *cashSweepInput, bucket *policyfiles.CashSweep, acct *rpc.AccountResult, pos *rpc.PositionsResult, now time.Time) {
 	in.Holdings, in.Unclassified = cashSweepClassify(bucket, pos)
 	in.BaseCurrency, in.Ledger, in.LedgerReason = cashSweepLedgerAt(acct, now)
 }
@@ -1205,7 +1186,7 @@ func cashSweepLedgerAt(acct *rpc.AccountResult, now time.Time) (string, map[stri
 // resolve makes its currency unclassified. The declared ETF still has no
 // contract id, so a holding carrying its symbol makes its currency
 // unclassified: the symbol only ever blocks; it never admits.
-func cashSweepClassify(bucket *protectionCashSweepPolicy, pos *rpc.PositionsResult) (map[string][]cashSweepHolding, map[string]string) {
+func cashSweepClassify(bucket *policyfiles.CashSweep, pos *rpc.PositionsResult) (map[string][]cashSweepHolding, map[string]string) {
 	unclassified := map[string]string{}
 	if pos == nil {
 		return nil, unclassified
@@ -1247,8 +1228,8 @@ func cashSweepClassify(bucket *protectionCashSweepPolicy, pos *rpc.PositionsResu
 			holdings[ccy] = append(holdings[ccy], cashSweepHolding{Row: row, Bond: b, Instrument: instrument, Maturity: maturity,
 				FaceValue: row.Quantity * cashSweepInstrumentConventions[instrument].FacePerUnit, MarketValue: row.MarketValue})
 		case "STK", "STOCK", "ETF":
-			cfg := bucket.currency(ccy)
-			if cfg.declaresETF() && cfg.ETFSymbol != "" && strings.EqualFold(strings.TrimSpace(row.Symbol), cfg.ETFSymbol) {
+			cfg := bucket.ForCurrency(ccy)
+			if cfg.DeclaresETF() && cfg.ETFSymbol != "" && strings.EqualFold(strings.TrimSpace(row.Symbol), cfg.ETFSymbol) {
 				unclassified[ccy] = fmt.Sprintf("a %s holding carries the declared ETF's symbol, and the ETF is matched by contract id, which Canary does not resolve yet", ccy)
 			}
 		}

@@ -6,7 +6,7 @@ package cli
 import (
 	"context"
 
-	"github.com/osauer/canary/v5/internal/daemon"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 )
 
 // runPolicyDefault prints Canary's default file for a policy: the same
@@ -20,8 +20,8 @@ func runPolicyDefault(_ context.Context, env *Env, args []string) int {
 	if fs.NArg() != 1 {
 		return fail(env, "policy default: exactly one of rulebook|protection|opportunity|constitution is required")
 	}
-	daemon.SetRulebookEditRelease(env.Version)
-	raw, err := daemon.DefaultPolicyTOML(fs.Arg(0))
+	policyfiles.SetTemplateRelease(env.Version)
+	raw, err := policyfiles.DefaultTOML(fs.Arg(0))
 	if err != nil {
 		return fail(env, "policy default: %v", err)
 	}

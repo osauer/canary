@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -75,7 +76,7 @@ func uncoveredShortBlocker(pos *rpc.PositionsResult, scope stateio.BrokerScope, 
 	}
 	// Every other working order on the name that takes cover away counts as
 	// filled; the order is judged on what it adds to that.
-	pending, working, told := cover.workingCoverChanges(underlying, inv)
+	pending, working, told := workingCoverChanges(cover, underlying, inv)
 	if !told {
 		return wait("it cannot read every open order on " + underlying)
 	}
@@ -83,18 +84,18 @@ func uncoveredShortBlocker(pos *rpc.PositionsResult, scope stateio.BrokerScope, 
 	if strings.EqualFold(strings.TrimSpace(draft.Action), rpc.OrderActionSell) {
 		after, verb = before-float64(draft.Quantity), "sale"
 	}
-	orderChange := deltaChange{ConID: draft.Contract.ConID, Contract: draft.Contract, Action: draft.Action, Before: before, After: after}
-	with := withChanges(pending, []deltaChange{orderChange})
-	callsBefore, putsBefore := cover.uncovered(pending)
-	callsAfter, putsAfter := cover.uncovered(with)
+	orderChange := bookdelta.Change{ConID: draft.Contract.ConID, Contract: draft.Contract, Action: draft.Action, Before: before, After: after}
+	with := bookdelta.WithChanges(pending, []bookdelta.Change{orderChange})
+	callsBefore, putsBefore := cover.Uncovered(pending)
+	callsAfter, putsAfter := cover.Uncovered(with)
 	// Also compare the order directly against held positions alone: when a
 	// far-away resting working order already exhausts share cover, callsBefore
 	// is already positive and clamping shares at zero would otherwise let a
 	// second marketable sale pass with callsAfter == callsBefore.
-	callsHeld, putsHeld := cover.uncovered(nil)
-	callsAlone, putsAlone := cover.uncovered([]deltaChange{orderChange})
+	callsHeld, putsHeld := cover.Uncovered(nil)
+	callsAlone, putsAlone := cover.Uncovered([]bookdelta.Change{orderChange})
 	refuse := func(n float64, kind string, fromWorking bool) *rpc.TradingBlocker {
-		count := deltaContracts(n)
+		count := bookdelta.ContractCount(n)
 		if count != "1" {
 			kind += "s"
 		}
@@ -121,8 +122,8 @@ func uncoveredShortBlocker(pos *rpc.PositionsResult, scope stateio.BrokerScope, 
 
 // underlyingCover collects the stock and option lines of one underlying as
 // the cover rule counts them.
-func underlyingCover(pos *rpc.PositionsResult, underlying string) deltaCoverage {
-	cover := deltaCoverage{Shares: map[int]float64{}}
+func underlyingCover(pos *rpc.PositionsResult, underlying string) bookdelta.Coverage {
+	cover := bookdelta.Coverage{Shares: map[int]float64{}}
 	if pos == nil {
 		return cover
 	}
@@ -136,7 +137,7 @@ func underlyingCover(pos *rpc.PositionsResult, underlying string) deltaCoverage 
 		if normSym(row.Symbol) != underlying || row.Quantity == 0 {
 			continue
 		}
-		cover.Options = append(cover.Options, deltaCoverLeg{ConID: row.ConID, Right: strings.ToUpper(strings.TrimSpace(row.Right)), Expiry: row.Expiry, Quantity: row.Quantity, Multiplier: float64(optionMultiplier(row))})
+		cover.Options = append(cover.Options, bookdelta.CoverLeg{ConID: row.ConID, Right: strings.ToUpper(strings.TrimSpace(row.Right)), Expiry: row.Expiry, Quantity: row.Quantity, Multiplier: float64(bookdelta.OptionMultiplier(row))})
 	}
 	return cover
 }
@@ -158,14 +159,14 @@ func sharesCoveringShortOptions(pos *rpc.PositionsResult, row rpc.PositionView) 
 		return 0
 	}
 	// Without any shares, what stays uncovered is what the shares cover.
-	var flat []deltaChange
+	var flat []bookdelta.Change
 	for conID, quantity := range cover.Shares {
-		flat = append(flat, deltaChange{ConID: conID, Before: quantity, After: 0})
+		flat = append(flat, bookdelta.Change{ConID: conID, Before: quantity, After: 0})
 	}
 	// In shares, not contracts: short legs of one right can differ in their
 	// multiplier, and a contract count converted back at one of them (the
 	// largest) overstated the shares needed.
-	callShares, putShares, _, _ := cover.uncoveredShareCounts(flat)
+	callShares, putShares, _, _ := cover.UncoveredShareCounts(flat)
 	need := 0.0
 	if row.Quantity > 0 {
 		need = callShares

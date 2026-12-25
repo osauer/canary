@@ -4,11 +4,11 @@
 package daemon
 
 import (
-	"fmt"
 	"maps"
 	"slices"
 	"strings"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -65,22 +65,22 @@ type cashSweepInstrumentConvention struct {
 //     is asked as BILL first and BOND second, and the row records which one
 //     resolved.
 var cashSweepInstrumentConventions = map[string]cashSweepInstrumentConvention{
-	cashSweepInstrumentUSTBill: {QuantityUnit: rpc.BondQuantityUnitFace1000, FacePerUnit: 1000, PriceConvention: rpc.BondPriceConventionPer100,
+	policyfiles.SweepUSTBill: {QuantityUnit: rpc.BondQuantityUnitFace1000, FacePerUnit: 1000, PriceConvention: rpc.BondPriceConventionPer100,
 		SecTypes:     []string{ibkrlib.SecTypeBill},
 		SessionLabel: "US Treasury bills", TimeZone: "America/New_York", Open: 800, Close: 1700},
-	cashSweepInstrumentDEBubill: {QuantityUnit: rpc.BondQuantityUnitFace1000, FacePerUnit: 1000, PriceConvention: rpc.BondPriceConventionPer100,
+	policyfiles.SweepDEBubill: {QuantityUnit: rpc.BondQuantityUnitFace1000, FacePerUnit: 1000, PriceConvention: rpc.BondPriceConventionPer100,
 		SecTypes:     []string{ibkrlib.SecTypeBill, ibkrlib.SecTypeBond},
 		SessionLabel: "German Bubills", TimeZone: "Europe/Berlin", Open: 900, Close: 1730},
-	cashSweepInstrumentFRBTF: {QuantityUnit: rpc.BondQuantityUnitFace1000, FacePerUnit: 1000, PriceConvention: rpc.BondPriceConventionPer100,
+	policyfiles.SweepFRBTF: {QuantityUnit: rpc.BondQuantityUnitFace1000, FacePerUnit: 1000, PriceConvention: rpc.BondPriceConventionPer100,
 		SecTypes:     []string{ibkrlib.SecTypeBill, ibkrlib.SecTypeBond},
 		SessionLabel: "French BTFs", TimeZone: "Europe/Paris", Open: 900, Close: 1730},
-	cashSweepInstrumentUKTBill: {QuantityUnit: rpc.BondQuantityUnitFace1, FacePerUnit: 1, PriceConvention: rpc.BondPriceConventionPer100,
+	policyfiles.SweepUKTBill: {QuantityUnit: rpc.BondQuantityUnitFace1, FacePerUnit: 1, PriceConvention: rpc.BondPriceConventionPer100,
 		SecTypes:     []string{ibkrlib.SecTypeBill, ibkrlib.SecTypeBond},
 		SessionLabel: "UK Treasury bills", TimeZone: "Europe/London", Open: 800, Close: 1630},
-	cashSweepInstrumentCATBill: {QuantityUnit: rpc.BondQuantityUnitFace1, FacePerUnit: 1, PriceConvention: rpc.BondPriceConventionPer100,
+	policyfiles.SweepCATBill: {QuantityUnit: rpc.BondQuantityUnitFace1, FacePerUnit: 1, PriceConvention: rpc.BondPriceConventionPer100,
 		SecTypes:     []string{ibkrlib.SecTypeBill, ibkrlib.SecTypeBond},
 		SessionLabel: "Canadian Treasury bills", TimeZone: "America/Toronto", Open: 800, Close: 1700},
-	cashSweepInstrumentETF: {QuantityUnit: rpc.BondQuantityUnitShares, PriceConvention: rpc.BondPriceConventionPerShare},
+	policyfiles.SweepETF: {QuantityUnit: rpc.BondQuantityUnitShares, PriceConvention: rpc.BondPriceConventionPerShare},
 }
 
 // cashSweepInstrumentSecTypes are the IBKR security types a vocabulary
@@ -112,7 +112,7 @@ func cashSweepIdentifierInstrument(idType, id string) string {
 	switch idType {
 	case ibkrlib.BondIdentifierCUSIP:
 		if usTreasuryBillCUSIP(id) {
-			return cashSweepInstrumentUSTBill
+			return policyfiles.SweepUSTBill
 		}
 	case ibkrlib.BondIdentifierISIN:
 		if len(id) != 12 {
@@ -120,11 +120,11 @@ func cashSweepIdentifierInstrument(idType, id string) string {
 		}
 		if id[:2] == "US" {
 			if usTreasuryBillCUSIP(id[2:11]) {
-				return cashSweepInstrumentUSTBill
+				return policyfiles.SweepUSTBill
 			}
 			return ""
 		}
-		return cashSweepISINCountryInstrument[id[:2]]
+		return policyfiles.SweepISINCountryInstrument[id[:2]]
 	}
 	return ""
 }
@@ -137,8 +137,8 @@ func cashSweepIdentifierInstrument(idType, id string) string {
 // of face, EUR, GBP and CAD 1, unproven for EUR bonds. Any other currency
 // has none and stays unvalued.
 func cashSweepBondConvention(secType, ccy string) (cashSweepInstrumentConvention, bool) {
-	for _, instrument := range slices.Sorted(maps.Keys(cashSweepBillCurrency)) {
-		if cashSweepBillCurrency[instrument] != normCcy(ccy) {
+	for _, instrument := range slices.Sorted(maps.Keys(policyfiles.SweepBillCurrency)) {
+		if policyfiles.SweepBillCurrency[instrument] != normCcy(ccy) {
 			continue
 		}
 		conv := cashSweepInstrumentConventions[instrument]
@@ -159,72 +159,12 @@ func cashSweepBondConvention(secType, ccy string) (cashSweepInstrumentConvention
 // (A5): the bill unit before EUR bills were proven to count in thousands.
 var cashSweepBondFacePerUnit = map[string]float64{"USD": 1000, "EUR": 1, "GBP": 1, "CAD": 1}
 
-// cashSweepISINCountryInstrument maps an ISIN's issuer country to the bill
-// instrument of that country. It identifies an owner-listed ISIN's
-// instrument and a held bill's issuer; the country prefix is an assumption
-// the post-install proof checks (a zero-coupon line of another issuer in the
-// same country would read as that country's bill).
-var cashSweepISINCountryInstrument = map[string]string{
-	"US": cashSweepInstrumentUSTBill,
-	"DE": cashSweepInstrumentDEBubill,
-	"FR": cashSweepInstrumentFRBTF,
-	"GB": cashSweepInstrumentUKTBill,
-	"CA": cashSweepInstrumentCATBill,
-}
-
 // usTreasuryBillCUSIPPrefixes are the CUSIP issuer numbers the US Treasury
 // has issued bills under. A CUSIP outside them is not a T-bill.
 var usTreasuryBillCUSIPPrefixes = []string{"912794", "912795", "912796", "912797"}
 
 func usTreasuryBillCUSIP(cusip string) bool {
 	return slices.ContainsFunc(usTreasuryBillCUSIPPrefixes, func(p string) bool { return strings.HasPrefix(cusip, p) })
-}
-
-// cashSweepMaxISINs bounds an owner's list: each entry costs one contract
-// lookup per day.
-const cashSweepMaxISINs = 24
-
-// validateCashSweepISINs checks a currency's isins: well-formed ISINs with a
-// valid check digit, each belonging to a bill instrument the currency
-// declares, listed once. USD bills come from TreasuryDirect, so a USD list
-// is refused rather than silently ignored.
-func validateCashSweepISINs(prefix, ccy string, c protectionCashSweepCurrency) error {
-	if len(c.ISINs) == 0 {
-		return nil
-	}
-	if ccy == "USD" {
-		return fmt.Errorf("%s.isins: USD bills come from TreasuryDirect's outstanding list; remove isins", prefix)
-	}
-	if len(c.ISINs) > cashSweepMaxISINs {
-		return fmt.Errorf("%s.isins lists %d; at most %d", prefix, len(c.ISINs), cashSweepMaxISINs)
-	}
-	for i, isin := range c.ISINs {
-		if !ibkrlib.ValidISIN(isin) {
-			return fmt.Errorf("%s.isins[%d] %q is not an ISIN (12 characters in capitals with a valid check digit)", prefix, i, isin)
-		}
-		instrument := cashSweepISINCountryInstrument[isin[:2]]
-		if instrument == "" || cashSweepBillCurrency[instrument] != ccy || !slices.Contains(c.Instruments, instrument) {
-			return fmt.Errorf("%s.isins[%d] %q is not a bill of an instrument declared for %s (%s)", prefix, i, isin, ccy, strings.Join(cashSweepDeclaredBills(c), ", "))
-		}
-		if slices.Contains(c.ISINs[:i], isin) {
-			return fmt.Errorf("%s.isins lists %q twice", prefix, isin)
-		}
-	}
-	return nil
-}
-
-// cashSweepDeclaredBills lists the bill instruments a currency declares.
-func cashSweepDeclaredBills(c protectionCashSweepCurrency) []string {
-	var out []string
-	for _, instrument := range c.Instruments {
-		if cashSweepIsBill(instrument) {
-			out = append(out, instrument)
-		}
-	}
-	if len(out) == 0 {
-		return []string{"no bill instrument"}
-	}
-	return out
 }
 
 // cashSweepHeldBillInstrument names the vocabulary instrument a classified
@@ -238,12 +178,12 @@ func cashSweepHeldBillInstrument(b rpc.PositionBond, ccy string) string {
 	switch {
 	case ccy == "USD":
 		if usTreasuryBillCUSIP(b.CUSIP) || (strings.HasPrefix(b.ISIN, "US") && usTreasuryBillCUSIP(b.ISIN[2:])) {
-			instrument = cashSweepInstrumentUSTBill
+			instrument = policyfiles.SweepUSTBill
 		}
 	case len(b.ISIN) == 12:
-		instrument = cashSweepISINCountryInstrument[b.ISIN[:2]]
+		instrument = policyfiles.SweepISINCountryInstrument[b.ISIN[:2]]
 	}
-	if instrument == "" || cashSweepBillCurrency[instrument] != ccy {
+	if instrument == "" || policyfiles.SweepBillCurrency[instrument] != ccy {
 		return ""
 	}
 	return instrument

@@ -13,6 +13,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/core"
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -441,7 +442,7 @@ func corePlanDecided(in coreRowInput, now time.Time) corePlan {
 // [mandate.core]. A buy is served blocked while a reduction of the line
 // stands, and any row while an order for the contract works, so nobody
 // sends it; the refusal is on the row.
-func (e *proposalEngine) coreRebalanceProposals(ctx context.Context, policy protectionPolicy, status rpc.ProtectionPolicyStatus, in coreRowInput, sources rpc.TradeProposalSourceFingerprints, now time.Time) ([]rpc.TradeProposal, *rpc.TradeProposalCoreStatus) {
+func (e *proposalEngine) coreRebalanceProposals(ctx context.Context, policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, in coreRowInput, sources rpc.TradeProposalSourceFingerprints, now time.Time) ([]rpc.TradeProposal, *rpc.TradeProposalCoreStatus) {
 	if !in.Active {
 		return nil, nil
 	}
@@ -506,7 +507,7 @@ func (e *proposalEngine) coreWorkingOrderBlockers(ctx context.Context, p rpc.Tra
 // coreRow builds the month's row: the order the rule wants on the confirmed
 // holding, with the decision's figures and the terms, for the owner's
 // review.
-func coreRow(policy protectionPolicy, status rpc.ProtectionPolicyStatus, sources rpc.TradeProposalSourceFingerprints, now time.Time, in coreRowInput, plan corePlan) rpc.TradeProposal {
+func coreRow(policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, sources rpc.TradeProposalSourceFingerprints, now time.Time, in coreRowInput, plan corePlan) rpc.TradeProposal {
 	res, k := in.Result, in.Contract
 	contract := coreContractParams(k)
 	held, price := 0, 0.0

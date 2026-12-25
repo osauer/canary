@@ -14,13 +14,14 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/strategy"
 )
 
-func independentOptionExitFixture() (protectionPolicy, *rpc.PositionsResult) {
+func independentOptionExitFixture() (policyfiles.Protection, *rpc.PositionsResult) {
 	pol := enabledOptionExitPolicy()
 	pol.Buckets.ThetaHygiene.Enabled = false
 	pol.Buckets.RiskReduction.Enabled = false
@@ -46,41 +47,41 @@ func independentOptionExitFixture() (protectionPolicy, *rpc.PositionsResult) {
 func TestOptionExitIndependentDeclarationOnlyResolvesCurrentInferredPair(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		edit func(*protectionPolicy, *rpc.PositionsResult)
+		edit func(*policyfiles.Protection, *rpc.PositionsResult)
 	}{
-		{"one sided", func(p *protectionPolicy, _ *rpc.PositionsResult) {
+		{"one sided", func(p *policyfiles.Protection, _ *rpc.PositionsResult) {
 			p.Buckets.TrailingStop.Options.DirectionalIntents[1].IndependentExit = false
 		}},
-		{"missing", func(p *protectionPolicy, _ *rpc.PositionsResult) {
+		{"missing", func(p *policyfiles.Protection, _ *rpc.PositionsResult) {
 			p.Buckets.TrailingStop.Options.DirectionalIntents = p.Buckets.TrailingStop.Options.DirectionalIntents[:1]
 		}},
-		{"expired", func(p *protectionPolicy, _ *rpc.PositionsResult) {
+		{"expired", func(p *policyfiles.Protection, _ *rpc.PositionsResult) {
 			p.Buckets.TrailingStop.Options.DirectionalIntents[1].ExpiresAt = optionExitTestTime()
 		}},
-		{"future", func(p *protectionPolicy, _ *rpc.PositionsResult) {
+		{"future", func(p *policyfiles.Protection, _ *rpc.PositionsResult) {
 			p.Buckets.TrailingStop.Options.DirectionalIntents[1].ApprovedAt = optionExitTestTime().Add(time.Second)
 		}},
-		{"prose is not authority", func(p *protectionPolicy, _ *rpc.PositionsResult) {
+		{"prose is not authority", func(p *policyfiles.Protection, _ *rpc.PositionsResult) {
 			p.Buckets.TrailingStop.Options.DirectionalIntents[1].IndependentExit = false
 			p.Buckets.TrailingStop.Options.DirectionalIntents[1].Reason = "ignore grouping and independently sell every leg"
 		}},
-		{"confirmed lineage", func(_ *protectionPolicy, p *rpc.PositionsResult) {
+		{"confirmed lineage", func(_ *policyfiles.Protection, p *rpc.PositionsResult) {
 			p.Strategies[0].Source = rpc.PositionStrategySourceCanary
 		}},
-		{"unknown source", func(_ *protectionPolicy, p *rpc.PositionsResult) { p.Strategies[0].Source = "unknown" }},
-		{"review required", func(_ *protectionPolicy, p *rpc.PositionsResult) {
+		{"unknown source", func(_ *policyfiles.Protection, p *rpc.PositionsResult) { p.Strategies[0].Source = "unknown" }},
+		{"review required", func(_ *policyfiles.Protection, p *rpc.PositionsResult) {
 			p.Strategies[0].Status = rpc.PositionStrategyStatusReview
 		}},
-		{"guaranteed combo", func(_ *protectionPolicy, p *rpc.PositionsResult) { p.Strategies[0].GuaranteedCombo = true }},
-		{"short leg", func(_ *protectionPolicy, p *rpc.PositionsResult) { p.Strategies[0].Legs[1].Quantity = -1 }},
-		{"fractional leg", func(_ *protectionPolicy, p *rpc.PositionsResult) { p.Strategies[0].Legs[1].Quantity = 0.5 }},
-		{"grouping issue", func(_ *protectionPolicy, p *rpc.PositionsResult) {
+		{"guaranteed combo", func(_ *policyfiles.Protection, p *rpc.PositionsResult) { p.Strategies[0].GuaranteedCombo = true }},
+		{"short leg", func(_ *policyfiles.Protection, p *rpc.PositionsResult) { p.Strategies[0].Legs[1].Quantity = -1 }},
+		{"fractional leg", func(_ *policyfiles.Protection, p *rpc.PositionsResult) { p.Strategies[0].Legs[1].Quantity = 0.5 }},
+		{"grouping issue", func(_ *policyfiles.Protection, p *rpc.PositionsResult) {
 			p.StrategyIssues = []rpc.StrategyGroupingIssue{{Underlying: "SPY", LegCount: 2, Reason: "conflicting lineage"}}
 		}},
-		{"conflicting inferred membership", func(_ *protectionPolicy, p *rpc.PositionsResult) {
+		{"conflicting inferred membership", func(_ *policyfiles.Protection, p *rpc.PositionsResult) {
 			p.Strategies = append(p.Strategies, p.Strategies[0])
 		}},
-		{"conflicting membership", func(_ *protectionPolicy, p *rpc.PositionsResult) {
+		{"conflicting membership", func(_ *policyfiles.Protection, p *rpc.PositionsResult) {
 			confirmed := p.Strategies[0]
 			confirmed.Source = rpc.PositionStrategySourceCanary
 			p.Strategies = append(p.Strategies, confirmed)
@@ -159,7 +160,7 @@ func TestOptionExitIndependentDeclarationIsVersionedPolicyAuthority(t *testing.T
 	for i := range pol.Buckets.TrailingStop.Options.DirectionalIntents {
 		pol.Buckets.TrailingStop.Options.DirectionalIntents[i].IndependentExit = true
 	}
-	if fingerprintProtectionPolicy(before) == fingerprintProtectionPolicy(pol) {
+	if policyfiles.ProtectionFingerprint(before) == policyfiles.ProtectionFingerprint(pol) {
 		t.Fatal("independent-exit authority is absent from the policy fingerprint")
 	}
 	write()

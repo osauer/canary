@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -62,7 +63,7 @@ const hedgeRefreshAction = "Refresh orders and preview the hedge again; nothing 
 // isIndexFutureContract reports a Micro E-mini S&P 500 future in USD, the
 // one future Canary trades.
 func isIndexFutureContract(c rpc.ContractParams) bool {
-	return strings.EqualFold(strings.TrimSpace(c.SecType), "FUT") && normSym(c.Symbol) == hedgeFutureSymbol && normCcy(c.Currency) == "USD"
+	return strings.EqualFold(strings.TrimSpace(c.SecType), "FUT") && normSym(c.Symbol) == bookdelta.IndexFutureSymbol && normCcy(c.Currency) == "USD"
 }
 
 // normalizePreviewFutureContract holds a future preview to an exact listed
@@ -170,7 +171,7 @@ func indexFutureOrderRule(limits risk.OrderLimitsInForce, draft rpc.OrderDraft, 
 // heldIndexHedge reports a held short of the index future, the line a
 // single reduce may buy back.
 func heldIndexHedge(row rpc.PositionView) bool {
-	return positionIsIndexFuture(row) && row.Quantity < 0
+	return bookdelta.IsIndexFuture(row) && row.Quantity < 0
 }
 
 // reduceSingleEligible is reduceEligible plus the held hedge: a percent

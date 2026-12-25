@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -270,15 +271,12 @@ func TestMandateReductionOneRowPerContractWithTheGovernor(t *testing.T) {
 // embedded default, and the scheduler names it for a mandate row only.
 func TestMandateReductionIsAClosedPreAuthorisableBucket(t *testing.T) {
 	t.Parallel()
-	if !validPreAuthorisedBucket(rpc.PreAuthorisedBucketMandateReduction) || validPreAuthorisedBucket("mandate_reductions") {
-		t.Fatal("vocabulary")
-	}
-	if defaultProtectionPolicy().preAuthorised(rpc.PreAuthorisedBucketMandateReduction) {
+	if policyfiles.DefaultProtection().PreAuthorises(rpc.PreAuthorisedBucketMandateReduction) {
 		t.Fatal("the embedded default pre-authorises the mandate reduction")
 	}
 	m := writePreAuthPolicy(t, preAuthPolicyTOML(automaticMandateAuthority, 1))
 	read, err := m.loadPolicy()
-	if err != nil || !read.policy.preAuthorised(rpc.PreAuthorisedBucketMandateReduction) || read.policy.preAuthorised(rpc.PreAuthorisedBucketBudgetReduction) {
+	if err != nil || !read.policy.PreAuthorises(rpc.PreAuthorisedBucketMandateReduction) || read.policy.PreAuthorises(rpc.PreAuthorisedBucketBudgetReduction) {
 		t.Fatalf("parsed %+v err %v", read.policy.Authority, err)
 	}
 	if got := automaticBucketFor(rpc.TradeProposal{Bucket: rpc.TradeProposalBucketMandateReduction}); got != rpc.PreAuthorisedBucketMandateReduction {

@@ -12,7 +12,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -234,7 +236,7 @@ func (g *budgetGate) size(row rpc.PositionView, want int, maxOrderNotional float
 	}
 	// A row without its exchange rate cannot be held to a cap in the base
 	// currency; the gate judges that order itself.
-	if _, rated := positionBaseRate(row, g.base); rated && g.capBase > 0 {
+	if _, rated := bookdelta.BaseRate(row, g.base); rated && g.capBase > 0 {
 		if byCap := mandateMoneyOrderLimit(row, g.base, 0, g.capBase); byCap > 0 && (limit <= 0 || byCap < limit) {
 			limit, heldBy = byCap, "the order cap in force"
 		}
@@ -260,9 +262,9 @@ const budgetCandidateLimit = 3
 // Rulebook policy in force is advisory (there is no review gate, because the
 // owner approves every order anyway), so the status names it in
 // rulebook_review and every row carries it as a detail line.
-func budgetReductionPlan(policy protectionPolicy, input budgetGovernorInput, pos *rpc.PositionsResult, now time.Time) budgetPlan {
+func budgetReductionPlan(policy policyfiles.Protection, input budgetGovernorInput, pos *rpc.PositionsResult, now time.Time) budgetPlan {
 	plan := budgetMeasurePlan(policy, input, pos, now)
-	if policy.Buckets.BudgetReduction.basis() == rpc.BudgetBasisRulebook {
+	if policy.Buckets.BudgetReduction.EffectiveBasis() == rpc.BudgetBasisRulebook {
 		plan.status.RulebookReview, plan.reviewNote = budgetRulebookReview(input.RulebookStatus)
 	}
 	return plan
@@ -273,7 +275,7 @@ func budgetReductionPlan(policy protectionPolicy, input budgetGovernorInput, pos
 // Canary's review marker. Every other state returns its code and the one
 // advisory line the rows carry; it holds nothing back.
 func budgetRulebookReview(st rpc.RulebookPolicyStatus) (review, note string) {
-	fromFile := st.Source == rulebookPolicySourceFile
+	fromFile := st.Source == policyfiles.RulebookSourceFile
 	switch {
 	case st.Status == rpc.RulebookPolicyStatusError && fromFile:
 		return rpc.BudgetRulebookError, "Rulebook limits: the file could not be read; the last good file applies"
@@ -294,7 +296,7 @@ func budgetRulebookReview(st rpc.RulebookPolicyStatus) (review, note string) {
 // approved), its block enforcement class (advisory or stronger), the brake
 // (latched or breached), and the base currency (the constitution's must be
 // the account's).
-func budgetMeasurePlan(policy protectionPolicy, input budgetGovernorInput, pos *rpc.PositionsResult, now time.Time) budgetPlan {
+func budgetMeasurePlan(policy policyfiles.Protection, input budgetGovernorInput, pos *rpc.PositionsResult, now time.Time) budgetPlan {
 	bucket := policy.Buckets.BudgetReduction
 	if input.Rulebook.ID == "" {
 		// An input built without a Rulebook policy (a test seam) must not
@@ -302,19 +304,19 @@ func budgetMeasurePlan(policy protectionPolicy, input budgetGovernorInput, pos *
 		// sellable lines.
 		input.Rulebook = risk.DefaultRulebookPolicy()
 	}
-	if missing := bucket.missingNumbers(); len(missing) > 0 {
-		mode := bucket.effectiveMode()
+	if missing := bucket.MissingNumbers(); len(missing) > 0 {
+		mode := bucket.EffectiveMode()
 		return budgetPlan{status: rpc.TradeProposalBudgetStatus{
-			Mode: mode, Shadow: mode == rpc.BudgetReductionModeShadow, Basis: bucket.basis(),
+			Mode: mode, Shadow: mode == rpc.BudgetReductionModeShadow, Basis: bucket.EffectiveBasis(),
 			BaseCurrency: protectionCoverageBaseCurrency(pos),
 			State:        rpc.BudgetStateNeedsYourNumber,
 			Reason:       "needs your number: " + strings.Join(missing, ", ") + " in [buckets.budget_reduction]; the governor stays off until you write them",
 		}}
 	}
-	if bucket.basis() == rpc.BudgetBasisRulebook {
+	if bucket.EffectiveBasis() == rpc.BudgetBasisRulebook {
 		return budgetRulebookPlan(policy, input, pos, now)
 	}
-	mode := bucket.effectiveMode()
+	mode := bucket.EffectiveMode()
 	plan := budgetPlan{status: rpc.TradeProposalBudgetStatus{
 		Mode: mode, Shadow: mode == rpc.BudgetReductionModeShadow, Basis: rpc.BudgetBasisDeclaredRiskCapital,
 		PremiumAtRiskPctOfRiskCapital: bucket.PremiumAtRiskPctOfRiskCapital,
@@ -395,7 +397,7 @@ func budgetMeasurePlan(policy protectionPolicy, input budgetGovernorInput, pos *
 // budgetMeasureLines measures every non-protection long option line and
 // counts protection and unmeasurable legs into st. The total is the sum of
 // line values.
-func budgetMeasureLines(policy protectionPolicy, rulebook risk.RulebookPolicy, pos *rpc.PositionsResult, st *rpc.TradeProposalBudgetStatus, now time.Time) ([]budgetLine, float64) {
+func budgetMeasureLines(policy policyfiles.Protection, rulebook risk.RulebookPolicy, pos *rpc.PositionsResult, st *rpc.TradeProposalBudgetStatus, now time.Time) ([]budgetLine, float64) {
 	if pos == nil {
 		return nil, 0
 	}
@@ -423,7 +425,7 @@ func budgetMeasureLines(policy protectionPolicy, rulebook risk.RulebookPolicy, p
 		line := budgetLine{row: row, contracts: contracts, valueBase: max(*row.MarketValueBase, 0), unit: strategyLegs[row.ConID] || ambiguous[normSym(row.Symbol)]}
 		line.unitBase = line.valueBase / float64(contracts)
 		line.atRiskBase = line.valueBase
-		if rate, ok := positionBaseRate(row, st.BaseCurrency); ok && row.AvgCost > 0 {
+		if rate, ok := bookdelta.BaseRate(row, st.BaseCurrency); ok && row.AvgCost > 0 {
 			line.atRiskBase = max(line.valueBase, row.AvgCost*float64(contracts)*rate)
 		}
 		line.pnlBase = budgetLinePnLBase(row, st.BaseCurrency)
@@ -485,7 +487,7 @@ func budgetLineRelief(rules *rpc.RulesResult, pol risk.RulebookPolicy, row rpc.P
 	if rules == nil {
 		return nil
 	}
-	leg, issuer := legDesc(row), pol.IssuerOf(row.Symbol)
+	leg, issuer := bookdelta.OptionDesc(row), pol.IssuerOf(row.Symbol)
 	var out []budgetRelief
 	for _, r := range rules.Rules {
 		if (r.Status != risk.RuleStatusWatch && r.Status != risk.RuleStatusAct) || !slices.Contains(budgetReliefRules, r.ID) {
@@ -603,7 +605,7 @@ func budgetTotalPass(lines []budgetLine, order []int, excess float64, unit func(
 //   - total Rule 3 premium at risk across sellable + protection legs (so
 //     protection puts count in the Rule 3 budget total while remaining
 //     non-sellable by the governor).
-func budgetRulebookMeasureLines(policy protectionPolicy, rulebook risk.RulebookPolicy, pos *rpc.PositionsResult, st *rpc.TradeProposalBudgetStatus, now time.Time) ([]budgetLine, float64) {
+func budgetRulebookMeasureLines(policy policyfiles.Protection, rulebook risk.RulebookPolicy, pos *rpc.PositionsResult, st *rpc.TradeProposalBudgetStatus, now time.Time) ([]budgetLine, float64) {
 	if pos == nil {
 		return nil, 0
 	}
@@ -628,7 +630,7 @@ func budgetRulebookMeasureLines(policy protectionPolicy, rulebook risk.RulebookP
 		}
 	}
 	popFigure := func(row rpc.PositionView) (risk.PremiumAtRiskFigure, bool) {
-		k := figKey{sym: normSym(row.Symbol), desc: legDesc(row)}
+		k := figKey{sym: normSym(row.Symbol), desc: bookdelta.OptionDesc(row)}
 		list := figuresByLeg[k]
 		if len(list) == 0 {
 			return risk.PremiumAtRiskFigure{}, false
@@ -697,8 +699,8 @@ func budgetRulebookMeasureLines(policy protectionPolicy, rulebook risk.RulebookP
 // non-sellable, and debit spreads are netted via risk.PremiumAtRiskLegs.
 // It needs the account's NLV, not the risk constitution or available funds,
 // and waits for no brake.
-func budgetRulebookPlan(policy protectionPolicy, input budgetGovernorInput, pos *rpc.PositionsResult, now time.Time) budgetPlan {
-	mode := policy.Buckets.BudgetReduction.effectiveMode()
+func budgetRulebookPlan(policy policyfiles.Protection, input budgetGovernorInput, pos *rpc.PositionsResult, now time.Time) budgetPlan {
+	mode := policy.Buckets.BudgetReduction.EffectiveMode()
 	rb := input.Rulebook
 	watchPct, actPct, set := rb.PremiumBudgetInForce(input.RegimeStage, input.RegimeStageCarried)
 	plan := budgetPlan{status: rpc.TradeProposalBudgetStatus{
@@ -767,7 +769,7 @@ func budgetRulebookPlan(policy protectionPolicy, input budgetGovernorInput, pos 
 
 // budgetLegRole uses the Rulebook's measured index-put role, not a symbol
 // exemption. Unknown inputs hold the line without calling it protection.
-func budgetLegRole(cfg protectionTrailOptionPolicy, row rpc.PositionView, pos *rpc.PositionsResult, legs map[int]bool, ambiguous map[string]bool, pol risk.RulebookPolicy, now time.Time) string {
+func budgetLegRole(cfg policyfiles.TrailOption, row rpc.PositionView, pos *rpc.PositionsResult, legs map[int]bool, ambiguous map[string]bool, pol risk.RulebookPolicy, now time.Time) string {
 	if strings.EqualFold(strings.TrimSpace(row.Right), "P") && pol.IsHedgeSymbol(row.Symbol) {
 		if pos == nil {
 			return risk.IndexPutRoleUnclassified
@@ -780,7 +782,7 @@ func budgetLegRole(cfg protectionTrailOptionPolicy, row rpc.PositionView, pos *r
 		classified := risk.ClassifyIndexPutRoles(risk.RuleInputs{Names: mapRuleNames(&book, pol, base)}, pol)
 		for _, name := range classified.Names {
 			for _, leg := range name.Legs {
-				if leg.Desc == legDesc(row) {
+				if leg.Desc == bookdelta.OptionDesc(row) {
 					// A long position the book cannot measure is missing from
 					// the long book, which then reads the puts as over-hedged.
 					// That proves nothing: no sale may rest on it.
@@ -824,7 +826,7 @@ func budgetLinePnLBase(row rpc.PositionView, base string) *float64 {
 	if row.UnrealizedPnL == 0 {
 		return nil
 	}
-	if rate, ok := positionBaseRate(row, base); ok {
+	if rate, ok := bookdelta.BaseRate(row, base); ok {
 		value := row.UnrealizedPnL * rate
 		return &value
 	}
@@ -835,9 +837,9 @@ func budgetLinePnLBase(row rpc.PositionView, base string) *float64 {
 // that reduces or closes; blockers name what would stop the order in active
 // mode, and shadow mode adds shadow_mode in front of them. An ignored row's
 // line leaves the plan, which moves on to the next candidate.
-func (e *proposalEngine) budgetReductionProposals(policy protectionPolicy, status rpc.ProtectionPolicyStatus, input budgetGovernorInput, acct *rpc.AccountResult, pos *rpc.PositionsResult, sources rpc.TradeProposalSourceFingerprints, marketEvents *rpc.MarketEventsResult, scope stateio.BrokerScope, now time.Time) ([]rpc.TradeProposal, *rpc.TradeProposalBudgetStatus) {
+func (e *proposalEngine) budgetReductionProposals(policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, input budgetGovernorInput, acct *rpc.AccountResult, pos *rpc.PositionsResult, sources rpc.TradeProposalSourceFingerprints, marketEvents *rpc.MarketEventsResult, scope stateio.BrokerScope, now time.Time) ([]rpc.TradeProposal, *rpc.TradeProposalBudgetStatus) {
 	bucket := policy.Buckets.BudgetReduction
-	if !bucket.enabled() {
+	if !bucket.On() {
 		return nil, nil
 	}
 	if e != nil && input.Ignored == nil {
@@ -894,7 +896,7 @@ func (e *proposalEngine) budgetReductionProposals(policy protectionPolicy, statu
 // both passes' cuts, bounded by the order notional cap exactly as
 // risk_reduction bounds its orders; a bounded row is a reduce even when the
 // plan asked for the whole line, and the next cycle measures what is left.
-func budgetReductionRow(policy protectionPolicy, status rpc.ProtectionPolicyStatus, sources rpc.TradeProposalSourceFingerprints, now time.Time, plan budgetPlan, line budgetLine, cut int) rpc.TradeProposal {
+func budgetReductionRow(policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, sources rpc.TradeProposalSourceFingerprints, now time.Time, plan budgetPlan, line budgetLine, cut int) rpc.TradeProposal {
 	bucket := policy.Buckets.BudgetReduction
 	row := line.row
 	qty := cut
@@ -985,7 +987,7 @@ func budgetReductionRow(policy protectionPolicy, status rpc.ProtectionPolicyStat
 
 // budgetRulebookRow builds one governor row measured against the Rulebook's
 // limits. The quantity is already bounded by the order notional cap.
-func budgetRulebookRow(policy protectionPolicy, status rpc.ProtectionPolicyStatus, sources rpc.TradeProposalSourceFingerprints, now time.Time, plan budgetPlan, line budgetLine, cut, qty int, effect string) rpc.TradeProposal {
+func budgetRulebookRow(policy policyfiles.Protection, status rpc.ProtectionPolicyStatus, sources rpc.TradeProposalSourceFingerprints, now time.Time, plan budgetPlan, line budgetLine, cut, qty int, effect string) rpc.TradeProposal {
 	base := plan.status.BaseCurrency
 	linePct := line.atRiskBase / plan.nlv * 100
 	totalPct := plan.total / plan.nlv * 100
@@ -1207,7 +1209,7 @@ func budgetPlanDetails(plan budgetPlan, line budgetLine) []string {
 			if nextLine := plan.lines[next.line]; nextLine.rank == line.rank {
 				place += fmt.Sprintf("; order %d of %d (%d %s of the same line) follows after this fill", at+2, total, next.contracts, briefview.PluralNoun(next.contracts, "contract"))
 			} else {
-				place += fmt.Sprintf("; order %d of %d (%d %s of %s) is the next line", at+2, total, next.contracts, briefview.PluralNoun(next.contracts, "contract"), legDesc(nextLine.row))
+				place += fmt.Sprintf("; order %d of %d (%d %s of %s) is the next line", at+2, total, next.contracts, briefview.PluralNoun(next.contracts, "contract"), bookdelta.OptionDesc(nextLine.row))
 			}
 		} else {
 			place += ", the last"
@@ -1234,7 +1236,7 @@ func budgetPlanDetails(plan budgetPlan, line budgetLine) []string {
 	if at := slices.IndexFunc(plan.ranked, func(i int) bool { return plan.lines[i].rank == line.rank }); at >= 0 {
 		for _, i := range plan.ranked[at+1 : min(at+3, len(plan.ranked))] {
 			alt := plan.lines[i]
-			alternatives = append(alternatives, fmt.Sprintf("%s %s (%s)", budgetOrdinal(alt.rank), legDesc(alt.row), budgetWhy(alt, plan.status.RankingWithoutRulebook)))
+			alternatives = append(alternatives, fmt.Sprintf("%s %s (%s)", budgetOrdinal(alt.rank), bookdelta.OptionDesc(alt.row), budgetWhy(alt, plan.status.RankingWithoutRulebook)))
 		}
 	}
 	if len(alternatives) == 0 {

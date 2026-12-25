@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -82,73 +83,9 @@ func TestRiskPolicyCosmeticAdoptionAndMaterialDrift(t *testing.T) {
 	}
 }
 
-func TestOpportunitySchemaPresenceAndLegacyConversion(t *testing.T) {
-	legacy := `kind = "ibkr.opportunity_policy"
-schema_version = 1
-policy_id = "synthetic-opportunity"
-policy_version = 7
-profile = "legacy-label"
-[authority]
-exercise_reduce_only = false
-auto_submit = false
-[buckets.option_exercise]
-enabled = true
-allow_no_option_bid = true
-`
-	p, err := parseOpportunityPolicy([]byte(legacy))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if p.Buckets.OptionExercise.RequireRTH || p.Buckets.OptionExercise.RequireAmericanStyle || p.Buckets.OptionExercise.MinTotalGain != 0 || p.Buckets.OptionExercise.MaxQuoteAge != "30s" || len(p.diagnostics) == 0 {
-		t.Fatal("legacy omissions changed")
-	}
-	k := policyFileKind{name: PolicyFileOpportunity, migrate: migrateOpportunityPolicyFile}
-	converted, _, _, err := previewPolicyFileMigration(k, []byte(legacy), "test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	after, err := parseOpportunityPolicy(converted)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if after.SchemaVersion != 2 || !sameEffectivePolicy(effectiveOpportunityPolicy(p), effectiveOpportunityPolicy(after)) {
-		t.Fatal("conversion changed effective legacy choices")
-	}
-	template := string(OpportunityPolicyTemplate("test"))
-	for _, key := range []string{"min_total_gain", "min_gain_pct_intrinsic", "require_rth", "max_quote_age", "require_american_style"} {
-		t.Run(key, func(t *testing.T) {
-			lines := strings.Split(template, "\n")
-			var kept []string
-			for _, line := range lines {
-				if !strings.HasPrefix(line, key+" =") {
-					kept = append(kept, line)
-				}
-			}
-			if _, err := parseOpportunityPolicy([]byte(strings.Join(kept, "\n"))); err == nil || !strings.Contains(err.Error(), key) {
-				t.Fatalf("missing enabled field %s accepted: %v", key, err)
-			}
-		})
-	}
-	for _, bad := range []string{
-		strings.Replace(template, "schema_version = 2", "schema_version = 99", 1),
-		strings.Replace(template, "canary.opportunity_policy", "canary.risk_policy", 1),
-		strings.Replace(template, "min_total_gain = 25", "min_total_gain = nan", 1),
-		strings.Replace(template, `max_quote_age = "30s"`, `max_quote_age = "nonsense"`, 1),
-		strings.Replace(legacy, "auto_submit = false", "auto_submit = true", 1),
-		strings.Replace(template, "require_rth = true", "require_rthh = true", 1),
-	} {
-		if _, err := parseOpportunityPolicy([]byte(bad)); err == nil {
-			t.Fatalf("invalid policy accepted:\n%s", bad)
-		}
-	}
-	if _, err := parseOpportunityPolicy([]byte("schema_version = 2\npolicy_id = \"disabled-detector\"\npolicy_version = 1\n[buckets.option_exercise]\nenabled = false\n")); err != nil {
-		t.Fatalf("explicitly disabled detector: %v", err)
-	}
-}
-
 func TestOpportunityCosmeticEditsPreserveSnapshotAndRemovedFileRetainsSettings(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "opportunity.toml")
-	text := string(OpportunityPolicyTemplate("test"))
+	text := string(policyfiles.OpportunityTemplate("test"))
 	writePolicyTestFile(t, path, text)
 	m := newOpportunityPolicyManager(path, true, time.Second, time.Now)
 	m.reload()
@@ -167,7 +104,7 @@ func TestOpportunityCosmeticEditsPreserveSnapshotAndRemovedFileRetainsSettings(t
 	}
 	m.reload()
 	held, st := m.Active()
-	if st.Status != rpc.OpportunityPolicyStatusDrift || !sameEffectivePolicy(effectiveOpportunityPolicy(held), status.EffectiveFingerprint) {
+	if st.Status != rpc.OpportunityPolicyStatusDrift || !policyfiles.SameEffective(policyfiles.EffectiveOpportunityFingerprint(held), status.EffectiveFingerprint) {
 		t.Fatal("removed file replaced active settings")
 	}
 }
@@ -216,7 +153,7 @@ func TestDrawdownRecoveryDoesNotDependOnReminderRevision(t *testing.T) {
 }
 
 func TestLegacyPolicyRevisionReuseRequiresExactScopedEvidence(t *testing.T) {
-	policy := defaultProtectionPolicy()
+	policy := policyfiles.DefaultProtection()
 	status := protectionPolicyStatus(policy, rpc.ProtectionPolicyStatusActive, "file", "", time.Now())
 	scope := stateio.BrokerScope{Account: "SYNTHETIC", Mode: rpc.AccountModePaper}
 	rows := []rpc.TradeProposal{{Key: "synthetic", Quantity: 1, PositionEffect: "protect"}}
@@ -251,8 +188,8 @@ func TestLegacyPolicyRevisionReuseRequiresExactScopedEvidence(t *testing.T) {
 			case "grant":
 				changed := policy
 				changed.Authority.PreAuthorised = []string{rpc.PreAuthorisedBucketTrailingStop}
-				current.EffectiveFingerprint = effectiveProtectionPolicy(changed)
-				current.Fingerprint = fingerprintProtectionPolicy(changed)
+				current.EffectiveFingerprint = policyfiles.EffectiveProtectionFingerprint(changed)
+				current.Fingerprint = policyfiles.ProtectionFingerprint(changed)
 			}
 			got, effective := proposalPolicyRevision(previous, current, currentSources, scope, rows)
 			if got == legacy || got != effective {
@@ -263,7 +200,7 @@ func TestLegacyPolicyRevisionReuseRequiresExactScopedEvidence(t *testing.T) {
 }
 
 func TestLegacyOpportunityRevisionSurvivesCosmeticEditButNotChangedEvidence(t *testing.T) {
-	policy := defaultOpportunityPolicy()
+	policy := policyfiles.DefaultOpportunity()
 	policy.Kind, policy.SchemaVersion = "ibkr.opportunity_policy", 1
 	status := opportunityPolicyStatus(policy, rpc.OpportunityPolicyStatusActive, "file", "", time.Now())
 	scope := stateio.BrokerScope{Account: "SYNTHETIC", Mode: rpc.AccountModePaper}
@@ -284,7 +221,7 @@ func TestLegacyOpportunityRevisionSurvivesCosmeticEditButNotChangedEvidence(t *t
 	if err := json.Unmarshal(raw, &restored); err != nil {
 		t.Fatal(err)
 	}
-	policy.Kind, policy.SchemaVersion, policy.PolicyVersion, policy.Profile = opportunityPolicyKind, 2, 50, "display label"
+	policy.Kind, policy.SchemaVersion, policy.PolicyVersion, policy.Profile = policyfiles.OpportunityKind, 2, 50, "display label"
 	status = opportunityPolicyStatus(policy, rpc.OpportunityPolicyStatusActive, "file", "", time.Now())
 	if got, _ := opportunityPolicyRevision(restored, status, sources, scope, rows); got != legacy {
 		t.Fatal("cosmetic edit or restart invalidated the opportunity")

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -47,7 +48,7 @@ func (e *proposalEngine) submitDueAutomatic(ctx context.Context) {
 	prioritizeMandateRecords(records, ordered)
 	window := time.Duration(0)
 	if policy, ok := e.automaticPolicy(); ok {
-		window = policy.Authority.vetoWindow()
+		window = policy.Authority.VetoDuration()
 	}
 	for _, rec := range records {
 		if !rec.due(now, frozen) {
@@ -377,7 +378,7 @@ func (e *proposalEngine) restartAutomaticClock(ctx context.Context, prop rpc.Tra
 	now := e.clock()
 	window, err := time.ParseDuration(rec.VetoWindow)
 	if err != nil || window <= 0 {
-		window = defaultVetoWindow
+		window = policyfiles.DefaultVetoWindow
 	}
 	due := e.automaticSessionDue(prop, now.Add(window))
 	err = e.automatic.update(ctx, func(records map[string]*automaticSubmissionRecord) []automaticSubmissionEvent {
@@ -660,7 +661,7 @@ func (e *proposalEngine) automaticSubmitBlockers(prop rpc.TradeProposal) []rpc.T
 	if disarmed != nil {
 		return []rpc.TradingBlocker{*disarmed}
 	}
-	if !ok || !policy.preAuthorised(bucket) {
+	if !ok || !policy.PreAuthorises(bucket) {
 		return []rpc.TradingBlocker{{Code: "bucket_not_pre_authorised", Message: fmt.Sprintf("bucket %q is not pre-authorised by the active protection policy", nonEmptyString(bucket, prop.Bucket)), Action: "List the bucket under [authority].pre_authorised and bump policy_version, or submit by hand."}}
 	}
 	return nil
@@ -898,7 +899,7 @@ func (e *proposalEngine) Veto(ctx context.Context, p rpc.TradeProposalVetoParams
 				return nil
 			}
 			bucket := e.automaticBucket(*served)
-			if !policyOK || !policy.preAuthorised(bucket) {
+			if !policyOK || !policy.PreAuthorises(bucket) {
 				result = rpc.TradeProposalVetoResult{Accepted: false, Key: key, Revision: served.Revision, Message: "this proposal's bucket is not pre-authorised; nothing submits itself, so there is nothing to veto", AsOf: now}
 				return nil
 			}
@@ -908,7 +909,7 @@ func (e *proposalEngine) Veto(ctx context.Context, p rpc.TradeProposalVetoParams
 				Version: automaticDocumentVersion, Key: key, Revision: served.Revision, Bucket: bucket, EngineBucket: served.Bucket,
 				Symbol: served.Symbol, SecType: served.SecType, Action: served.Action, Quantity: served.Quantity,
 				Broker: snap.Broker, AccountID: snap.AccountID, AccountMode: snap.AccountMode, State: rpc.TradeProposalAutomaticPending,
-				VetoWindow: policy.Authority.vetoWindow().String(), CreatedAt: now, SubmitAt: now,
+				VetoWindow: policy.Authority.VetoDuration().String(), CreatedAt: now, SubmitAt: now,
 			}
 			if served.Mandate != nil {
 				rec.Episode = served.Mandate.Episode
@@ -953,7 +954,7 @@ func (e *proposalEngine) decorateAutomatic(snap *rpc.TradeProposalSnapshot) {
 	for i := range snap.Proposals {
 		prop := &snap.Proposals[i]
 		bucket := e.automaticBucket(*prop)
-		pre := policyOK && policy.preAuthorised(bucket)
+		pre := policyOK && policy.PreAuthorises(bucket)
 		if rec, ok := e.automatic.served(*prop); ok {
 			prop.Automatic = rec.view(pre, now)
 			continue
@@ -963,7 +964,7 @@ func (e *proposalEngine) decorateAutomatic(snap *rpc.TradeProposalSnapshot) {
 		}
 		prop.Automatic = &rpc.TradeProposalAutomatic{PreAuthorised: pre, Bucket: bucket}
 		if pre {
-			prop.Automatic.VetoWindow = policy.Authority.vetoWindow().String()
+			prop.Automatic.VetoWindow = policy.Authority.VetoDuration().String()
 		}
 	}
 }

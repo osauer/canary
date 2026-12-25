@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -18,9 +19,9 @@ import (
 func sweepFeePreview(free, principal, fee float64) (rpc.TradeProposal, *rpc.OrderPreviewResult) {
 	prop := rpc.TradeProposal{Bucket: rpc.TradeProposalBucketCashSweep, Action: rpc.OrderActionBuy, PositionEffect: rpc.OrderPositionEffectOpen,
 		SecType: "BILL", Quantity: 1, MaxQuantity: 1, Contract: rpc.ContractParams{ConID: 7101, SecType: "BILL", Currency: "USD", Exchange: "SMART"},
-		CashSweep: &rpc.TradeProposalCashSweep{Side: rpc.CashSweepSideInvest, Currency: "USD", Instrument: cashSweepInstrumentUSTBill,
+		CashSweep: &rpc.TradeProposalCashSweep{Side: rpc.CashSweepSideInvest, Currency: "USD", Instrument: policyfiles.SweepUSTBill,
 			QuantityUnit: rpc.BondQuantityUnitFace1000, Free: free, ExchangeRate: 1, MaxOrderNotionalBase: principal,
-			SettlementDays: new(1), SettlementExchange: "SMART", SettlementValidThrough: "2027-12-31", Bill: &rpc.TradeProposalCashSweepBill{ConID: 7101, Instrument: cashSweepInstrumentUSTBill}}}
+			SettlementDays: new(1), SettlementExchange: "SMART", SettlementValidThrough: "2027-12-31", Bill: &rpc.TradeProposalCashSweepBill{ConID: 7101, Instrument: policyfiles.SweepUSTBill}}}
 	preview := &rpc.OrderPreviewResult{Draft: rpc.OrderDraft{Contract: prop.Contract, Action: rpc.OrderActionBuy, Quantity: 1,
 		OrderType: rpc.OrderTypeLMT, TIF: rpc.OrderTIFDay, Source: proposalOrderSource, LimitPrice: principal / 10, Bond: cashSweepOrderTerms(prop)},
 		Position: rpc.OrderPositionImpact{Effect: rpc.OrderPositionEffectOpen}, BaseCurrency: "USD", NotionalCurrency: "USD", Notional: principal, NotionalBase: principal,

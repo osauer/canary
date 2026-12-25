@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -72,7 +73,7 @@ func cashSweepGermanCandidate(ctx context.Context, src germanBillSource, lines [
 			}
 		}
 	}
-	return cashSweepBillCandidate{idType: ibkrlib.BondIdentifierISIN, id: isin, instrument: cashSweepInstrumentDEBubill,
+	return cashSweepBillCandidate{idType: ibkrlib.BondIdentifierISIN, id: isin, instrument: policyfiles.SweepDEBubill,
 		source: rpc.CashSweepBillSourcePolicyISINs, maturity: issuer.MaturityDate, days: cashSweepDaysLeft(today, issuer.MaturityDate),
 		maturitySource: rpc.CashSweepMaturitySourceGermanIssuer, publicFetchedAt: issuer.FetchedAt.UTC(), resolutionSource: cashSweepResolutionRequestBound, line: &line}, nil
 }
@@ -85,7 +86,7 @@ func cashSweepCheckGermanPreview(ctx context.Context, src germanBillSource, line
 	if err != nil {
 		return err
 	}
-	if candidate.maturity.Format(time.DateOnly) != terms.Maturity || terms.Instrument != cashSweepInstrumentDEBubill || terms.MaturitySource != rpc.CashSweepMaturitySourceGermanIssuer {
+	if candidate.maturity.Format(time.DateOnly) != terms.Maturity || terms.Instrument != policyfiles.SweepDEBubill || terms.MaturitySource != rpc.CashSweepMaturitySourceGermanIssuer {
 		return fmt.Errorf("the German bill's reviewed issuer maturity or instrument changed")
 	}
 	return nil
@@ -93,7 +94,7 @@ func cashSweepCheckGermanPreview(ctx context.Context, src germanBillSource, line
 
 // cashSweepHeldGermanBinding accepts one fresh allowlisted ISIN mapping, never
 // an IBCID label. An unresolved competing query or two aliases remain unknown.
-func cashSweepHeldGermanBinding(ctx context.Context, src cashSweepBillSource, issuerSrc germanBillSource, cfg protectionCashSweepCurrency, conID int, now time.Time) (cashSweepBillCandidate, error) {
+func cashSweepHeldGermanBinding(ctx context.Context, src cashSweepBillSource, issuerSrc germanBillSource, cfg policyfiles.SweepCurrency, conID int, now time.Time) (cashSweepBillCandidate, error) {
 	var match cashSweepBillCandidate
 	found := false
 	for _, isin := range cfg.ISINs {
@@ -131,7 +132,7 @@ func cashSweepHeldGermanBinding(ctx context.Context, src cashSweepBillSource, is
 	if err != nil {
 		return cashSweepBillCandidate{}, err
 	}
-	if err := cashSweepCheckGermanPreview(ctx, issuerSrc, lines, line, rpc.OrderBondTerms{Instrument: cashSweepInstrumentDEBubill, ISIN: match.id, Maturity: match.maturity.Format(time.DateOnly), MaturitySource: rpc.CashSweepMaturitySourceGermanIssuer}, now); err != nil {
+	if err := cashSweepCheckGermanPreview(ctx, issuerSrc, lines, line, rpc.OrderBondTerms{Instrument: policyfiles.SweepDEBubill, ISIN: match.id, Maturity: match.maturity.Format(time.DateOnly), MaturitySource: rpc.CashSweepMaturitySourceGermanIssuer}, now); err != nil {
 		return cashSweepBillCandidate{}, err
 	}
 	return match, nil
@@ -176,7 +177,7 @@ func (s *Server) heldGermanBinding(ctx context.Context, row rpc.PositionView, no
 	}
 	policy, _ := s.policies.protectionPolicies.Active()
 	bucket := policy.Cash.Sweep
-	if !bucket.enabled() {
+	if !bucket.On() {
 		return cashSweepBillCandidate{}, fmt.Errorf("cash sweep is disabled")
 	}
 	connector := s.gatewayConnector()
@@ -191,7 +192,7 @@ func (s *Server) heldGermanBinding(ctx context.Context, row rpc.PositionView, no
 	src := sessionBillSource{serverBillSource: serverBillSource{s}, connector: connector, session: session, scope: scope}
 	ctx, cancel := context.WithTimeout(ctx, cashSweepResolveBudget)
 	defer cancel()
-	candidate, err := cashSweepHeldGermanBinding(ctx, src, serverBillSource{s}, bucket.currency("EUR"), row.ConID, now)
+	candidate, err := cashSweepHeldGermanBinding(ctx, src, serverBillSource{s}, bucket.ForCurrency("EUR"), row.ConID, now)
 	if !src.current() {
 		return cashSweepBillCandidate{}, fmt.Errorf("broker session or account changed during held bill identity reads")
 	}

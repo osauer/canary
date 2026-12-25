@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -14,7 +15,7 @@ import (
 // futureTestHedge is a held short of the index future worth short EUR of
 // delta at a rate of 0.5: 5 USD a point at 5,000.
 func futureTestHedge(contracts float64) rpc.PositionView {
-	return rpc.PositionView{Symbol: hedgeFutureSymbol, SecType: rpc.SecTypeFuture, ConID: 9851, Currency: "USD", FXRate: new(0.5),
+	return rpc.PositionView{Symbol: bookdelta.IndexFutureSymbol, SecType: rpc.SecTypeFuture, ConID: 9851, Currency: "USD", FXRate: new(0.5),
 		Quantity: -contracts, Multiplier: 5, Mark: 5000, MarketValue: -contracts * 25000, Expiry: "20261218"}
 }
 
@@ -74,22 +75,4 @@ func TestDeltaExitCountsAHeldIndexFuture(t *testing.T) {
 		}
 	}
 
-	// The policy check reads the same book.
-	book := PolicyCheckBookFrom(&rpc.AccountResult{BaseCurrency: "EUR", NetLiquidation: 240000, AsOf: mandateTestNow}, protectionTestBook(futureTestHedge(20)))
-	if book == nil || len(book.UnmeasuredLines) != 0 {
-		t.Fatalf("policy check book with a held hedge = %+v, want it measured", book)
-	}
-	var line PolicyCheckPosition
-	for _, p := range book.Positions {
-		if p.ConID == protectionTestCalls {
-			line = p
-		}
-	}
-	if lowers, known, why := book.exitLowersAbsoluteDelta(line, 40, pol); !known || !lowers {
-		t.Fatalf("policy check beside a held hedge: lowers %v known %v %q", lowers, known, why)
-	}
-	book = PolicyCheckBookFrom(&rpc.AccountResult{BaseCurrency: "EUR", NetLiquidation: 240000, AsOf: mandateTestNow}, protectionTestBook(futureTestHedge(70)))
-	if lowers, known, _ := book.exitLowersAbsoluteDelta(line, 40, pol); !known || lowers {
-		t.Fatalf("policy check in a book the hedge has tipped short: lowers %v known %v, want known and not lowering", lowers, known)
-	}
 }

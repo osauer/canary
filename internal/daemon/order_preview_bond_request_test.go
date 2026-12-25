@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -345,35 +346,35 @@ func TestOrderRiskAuthorityChecksBondBuyMaturity(t *testing.T) {
 	}
 	open := rpc.OrderPositionImpact{Before: 0, After: 5000, Effect: rpc.OrderPositionEffectOpen}
 	limit := now.AddDate(limits.MaxBondMaturityYears, 0, 0).Format(time.DateOnly)
-	if err := validateOrderRiskAuthority(limits, buy(limit, true), open, auth, "EUR", protectiveExitInventory{}, deltaReductionEvidence{}); err != nil {
+	if err := validateOrderRiskAuthority(limits, buy(limit, true), open, auth, "EUR", protectiveExitInventory{}, bookdelta.Evidence{}); err != nil {
 		t.Fatalf("a buy maturing on the limit was refused: %v", err)
 	}
 	beyond := now.AddDate(limits.MaxBondMaturityYears, 0, 1).Format(time.DateOnly)
-	if err := validateOrderRiskAuthority(limits, buy(beyond, true), open, auth, "EUR", protectiveExitInventory{}, deltaReductionEvidence{}); err == nil || !strings.Contains(err.Error(), "max_bond_maturity_years") {
+	if err := validateOrderRiskAuthority(limits, buy(beyond, true), open, auth, "EUR", protectiveExitInventory{}, bookdelta.Evidence{}); err == nil || !strings.Contains(err.Error(), "max_bond_maturity_years") {
 		t.Fatalf("a buy beyond the limit: %v", err)
 	}
-	if err := validateOrderRiskAuthority(limits, buy("", false), open, auth, "EUR", protectiveExitInventory{}, deltaReductionEvidence{}); err == nil {
+	if err := validateOrderRiskAuthority(limits, buy("", false), open, auth, "EUR", protectiveExitInventory{}, bookdelta.Evidence{}); err == nil {
 		t.Fatal("a bond buy without terms passed")
 	}
 	sale := buy(beyond, true)
 	sale.Action = rpc.OrderActionSell
 	reduce := rpc.OrderPositionImpact{Before: 10000, After: 5000, Effect: rpc.OrderPositionEffectReduce}
-	if err := validateOrderRiskAuthority(limits, sale, reduce, auth, "EUR", protectiveExitInventory{Current: true}, deltaReductionEvidence{}); err != nil {
+	if err := validateOrderRiskAuthority(limits, sale, reduce, auth, "EUR", protectiveExitInventory{Current: true}, bookdelta.Evidence{}); err != nil {
 		t.Fatalf("a sale was limited by maturity: %v", err)
 	}
 	// A sale of at most the held face is admitted whatever else is working
 	// on the line and without the open-order list; only a sale above the
 	// face is refused, as a short.
-	if err := validateOrderRiskAuthority(limits, sale, reduce, auth, "EUR", protectiveExitInventory{}, deltaReductionEvidence{}); err != nil {
+	if err := validateOrderRiskAuthority(limits, sale, reduce, auth, "EUR", protectiveExitInventory{}, bookdelta.Evidence{}); err != nil {
 		t.Fatalf("a sale without the open-order list was refused: %v", err)
 	}
-	if err := validateOrderRiskAuthority(limits, sale, reduce, auth, "EUR", protectiveExitInventory{Current: true, OtherWorkingSameSide: 10000}, deltaReductionEvidence{}); err != nil {
+	if err := validateOrderRiskAuthority(limits, sale, reduce, auth, "EUR", protectiveExitInventory{Current: true, OtherWorkingSameSide: 10000}, bookdelta.Evidence{}); err != nil {
 		t.Fatalf("a sale beside a working sale of the whole face was refused: %v", err)
 	}
 	over := sale
 	over.Quantity = 10001
 	flip := rpc.OrderPositionImpact{Before: 10000, After: -1, Effect: rpc.OrderPositionEffectFlip}
-	if err := validateOrderRiskAuthority(limits, over, flip, auth, "EUR", protectiveExitInventory{Current: true}, deltaReductionEvidence{}); err == nil || !strings.Contains(err.Error(), "opens or flips a short") {
+	if err := validateOrderRiskAuthority(limits, over, flip, auth, "EUR", protectiveExitInventory{Current: true}, bookdelta.Evidence{}); err == nil || !strings.Contains(err.Error(), "opens or flips a short") {
 		t.Fatalf("a sale above the held face: %v", err)
 	}
 }
@@ -460,7 +461,7 @@ func TestMissingBondMaturityKeyRefusesBondBuysOnly(t *testing.T) {
 	limits := rig.srv.orderLimitsInForce("EUR")
 	stock := rpc.OrderDraft{Action: rpc.OrderActionBuy, Quantity: 10, Contract: rpc.ContractParams{Symbol: "AAA", SecType: "STK", Currency: "EUR"}}
 	auth := orderNotionalAuthority{QuoteNotional: 1000, ContractCurrency: "EUR", BaseNotional: 1000, BaseCurrency: "EUR", BasePerContract: 1, EvidenceAt: rig.now, Source: orderFXSourceIdentity}
-	if err := validateOrderRiskAuthority(limits, stock, rpc.OrderPositionImpact{Before: 0, After: 10, Effect: rpc.OrderPositionEffectOpen}, auth, "EUR", protectiveExitInventory{}, deltaReductionEvidence{}); err != nil && strings.Contains(err.Error(), "max_bond_maturity_years") {
+	if err := validateOrderRiskAuthority(limits, stock, rpc.OrderPositionImpact{Before: 0, After: 10, Effect: rpc.OrderPositionEffectOpen}, auth, "EUR", protectiveExitInventory{}, bookdelta.Evidence{}); err != nil && strings.Contains(err.Error(), "max_bond_maturity_years") {
 		t.Fatalf("a stock order was refused for the bond key: %v", err)
 	}
 	if !limits.Complete || !limits.BondMaturityUnset {

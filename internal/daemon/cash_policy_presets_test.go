@@ -21,6 +21,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -193,7 +194,7 @@ func TestCashPolicyBalancedIsCanarysDefaultsAndTheTableIsTheOwners(t *testing.T)
 	balanced, _ := cashPolicyPresetByID(rpc.CashPolicyPresetBalanced)
 	for key, want := range map[string]any{
 		"cash.sweep.reserve_floor_base": cashPolicyWritten["cash.sweep.reserve_floor_base"], "cash.sweep.reserve_pct_nlv": cashPolicyWritten["cash.sweep.reserve_pct_nlv"],
-		"order_limits.max_order_floor_base": orderLimitsWriteFloorBase, "order_limits.max_order_pct_nlv": orderLimitsWritePctNLV, "order_limits.max_option_contracts": orderLimitsWriteOptionQty,
+		"order_limits.max_order_floor_base": policyfiles.OrderLimitsWriteFloorBase, "order_limits.max_order_pct_nlv": policyfiles.OrderLimitsWritePctNLV, "order_limits.max_option_contracts": policyfiles.OrderLimitsWriteOptionQty,
 	} {
 		if !cashPolicySame(balanced.values[key], want) {
 			t.Fatalf("Balanced %s = %v, Canary writes %v", key, balanced.values[key], want)
@@ -320,7 +321,7 @@ func TestCashPolicyPresetsPassTheCheckRules(t *testing.T) {
 	presets := cashPolicyPresetTables()[0].presets
 	for _, nlv := range []float64{150000, 240000, 2500000} {
 		for _, p := range presets {
-			num := func(key string) string { f, _ := cashPolicyNumber(p.values[key]); return tomlFloat(f) }
+			num := func(key string) string { f, _ := cashPolicyNumber(p.values[key]); return policyfiles.TOMLFloat(f) }
 			protection := pcProtectionHead + `
 [buckets.risk_reduction]
 enabled = true
@@ -351,17 +352,17 @@ isins = ["` + synthDEBill + `"]
 			capPct, _ := cashPolicyNumber(p.values["order_limits.max_order_pct_nlv"])
 			cap := min(100000, max(capFloor, capPct/100*nlv))
 			for _, measured := range []bool{true, false} {
-				book := &PolicyCheckBook{BaseCurrency: "EUR", NetLiquidation: nlv, AsOf: pcNow, Cash: map[string]float64{"EUR": nlv / 4}, FXToBase: map[string]float64{"EUR": 1, "USD": 0.9}, PositionsKnown: true,
-					Positions: []PolicyCheckPosition{
-						{Kind: policyCheckKindStock, Currency: "USD", Quantity: 100, MarketValueBase: 30000, ConID: 5001, Underlying: "SYNA", DollarDeltaBase: new(30000.0)},
-						{Kind: policyCheckKindOption, Currency: "USD", Quantity: 2, MarketValueBase: 26000, ConID: 5101, Underlying: "SYNA", Right: "C", Expiry: "2027-01-15", Multiplier: 100},
+				book := &policyfiles.CheckBook{BaseCurrency: "EUR", NetLiquidation: nlv, AsOf: pcNow, Cash: map[string]float64{"EUR": nlv / 4}, FXToBase: map[string]float64{"EUR": 1, "USD": 0.9}, PositionsKnown: true,
+					Positions: []policyfiles.CheckPosition{
+						{Kind: "stock", Currency: "USD", Quantity: 100, MarketValueBase: 30000, ConID: 5001, Underlying: "SYNA", DollarDeltaBase: new(30000.0)},
+						{Kind: "option", Currency: "USD", Quantity: 2, MarketValueBase: 26000, ConID: 5101, Underlying: "SYNA", Right: "C", Expiry: "2027-01-15", Multiplier: 100},
 					}}
 				if measured {
 					book.Positions[1].DollarDeltaBase = new(9000.0)
 				}
-				in := PolicyCheckInput{Now: pcNow, Files: pcWrite(t, pcFiles{rulebook: pcRulebookHead, protection: protection, constitution: constitution}), ConfigPath: "/x/config.toml",
+				in := policyfiles.CheckInput{Now: pcNow, Files: pcWrite(t, pcFiles{rulebook: pcRulebookHead, protection: protection, constitution: constitution}), ConfigPath: "/x/config.toml",
 					Trading: config.Trading{Mode: config.TradingModeLive}.WithDefaults(), Book: book, FileStatus: map[string]string{}}
-				report := CheckPolicy(in)
+				report := policyfiles.Check(in)
 				rules := pcRules(report)
 				for _, f := range report.Findings {
 					aboutCap := slices.ContainsFunc(f.Keys, func(k rpc.PolicyCheckKey) bool { return strings.Contains(k.Key, "[order_limits]") })
@@ -385,7 +386,7 @@ isins = ["` + synthDEBill + `"]
 	}
 }
 
-func tomlInt(v int) string { return strings.TrimSuffix(tomlFloat(float64(v)), ".0") }
+func tomlInt(v int) string { return strings.TrimSuffix(policyfiles.TOMLFloat(float64(v)), ".0") }
 
 // Acceptance 4: the stance derives from the files' values.
 func TestCashPolicyStanceDerivesFromTheFiles(t *testing.T) {

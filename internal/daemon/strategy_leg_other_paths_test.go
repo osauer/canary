@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/strategy"
@@ -74,7 +75,7 @@ func TestExerciseOfAStrategyLegIsHeld(t *testing.T) {
 	generate := func(options ...rpc.PositionView) []rpc.Opportunity {
 		s, issues := strategy.InferStrategies([]rpc.PositionView{stock}, options)
 		pos := &rpc.PositionsResult{Stocks: []rpc.PositionView{stock}, Options: options, Strategies: s, StrategyIssues: issues}
-		return (&opportunityEngine{}).generate(defaultOpportunityPolicy(), rpc.OpportunityPolicyStatus{}, pos, rpc.OpportunitySourceFingerprints{}, stateio.BrokerScope{}, now)
+		return (&opportunityEngine{}).generate(policyfiles.DefaultOpportunity(), rpc.OpportunityPolicyStatus{}, pos, rpc.OpportunitySourceFingerprints{}, stateio.BrokerScope{}, now)
 	}
 	alone := generate(put)
 	if len(alone) != 1 || alone[0].State == rpc.OpportunityStateBlocked {

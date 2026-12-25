@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -35,12 +36,12 @@ func stockAddTestServer(t *testing.T) (*Server, *risk.StockAddInput) {
 	s := newOrderPreviewTestServer(t, config.Trading{Mode: config.TradingModePaper})
 	in := stockAddTestInput()
 	s.policies.rulebookPolicies = &rulebookPolicyManager{active: in.Rulebook, status: rpc.RulebookPolicyStatus{Status: "active"}}
-	s.policies.protectionPolicies = &protectionPolicyManager{active: defaultProtectionPolicy(), status: rpc.ProtectionPolicyStatus{Status: "active"}}
+	s.policies.protectionPolicies = &protectionPolicyManager{active: policyfiles.DefaultProtection(), status: rpc.ProtectionPolicyStatus{Status: "active"}}
 	s.testSeams.stockAddEvidenceForTest = func(_ context.Context, p rpc.AddParams) (stockAddEvidence, error) {
 		copy := in
 		copy.Requested = p.Quantity
 		copy.Price = p.LimitPrice
-		return stockAddEvidence{input: copy, contract: p.Contract, review: rpc.AddReview{PolicyFingerprint: s.policies.riskPolicies.active.FingerprintKey(), RulebookFingerprint: in.Rulebook.FingerprintKey(), CashPolicyFingerprint: fingerprintProtectionPolicy(s.policies.protectionPolicies.active).Key, AsOf: s.orderNow()}}, nil
+		return stockAddEvidence{input: copy, contract: p.Contract, review: rpc.AddReview{PolicyFingerprint: s.policies.riskPolicies.active.FingerprintKey(), RulebookFingerprint: in.Rulebook.FingerprintKey(), CashPolicyFingerprint: policyfiles.ProtectionFingerprint(s.policies.protectionPolicies.active).Key, AsOf: s.orderNow()}}, nil
 	}
 	s.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 		return stockAddTestWhatIf(5), nil

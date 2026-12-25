@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -460,7 +461,7 @@ func mandateLegsFromPositions(pos *rpc.PositionsResult, base string, now time.Ti
 		if ccy == "" || ccy == base {
 			return
 		}
-		if rate, ok := positionBaseRate(row, base); ok {
+		if rate, ok := bookdelta.BaseRate(row, base); ok {
 			fxNow[ccy] = rate
 		}
 	}
@@ -474,18 +475,18 @@ func mandateLegsFromPositions(pos *rpc.PositionsResult, base string, now time.Ti
 		case secType == "CASH":
 			notModelled = append(notModelled, fmt.Sprintf("%s (currency conversion)", row.Symbol))
 			continue
-		case positionWarningHasCode(row.WarningDetails, zeroValueStockPositionCode):
+		case positionWarningHasCode(row.WarningDetails, bookdelta.ZeroValueStockCode):
 			notModelled = append(notModelled, fmt.Sprintf("%s (zero-value row, likely inactive)", row.Symbol))
 			continue
 		}
-		if positionIsIndexFuture(row) {
+		if bookdelta.IsIndexFuture(row) {
 			// A held Micro S&P future is the hedge's own line: a linear leg at its
 			// multiplier under the MES FUT key, moved by the index.
 			if row.Stale {
-				reasons = append(reasons, fmt.Sprintf("%s has a stale quote (%s)", mandateFutureSymbol(row), nonEmptyString(row.StaleReason, "no reason given")))
+				reasons = append(reasons, fmt.Sprintf("%s has a stale quote (%s)", bookdelta.FutureSymbol(row), nonEmptyString(row.StaleReason, "no reason given")))
 			}
 			noteFX(row)
-			legs = append(legs, mandate.Leg{ID: legID(row), Symbol: mandateFutureSymbol(row), Underlying: mandate.MicroSP500Future, Kind: mandate.KindStock,
+			legs = append(legs, mandate.Leg{ID: legID(row), Symbol: bookdelta.FutureSymbol(row), Underlying: mandate.MicroSP500Future, Kind: mandate.KindStock,
 				Quantity: row.Quantity, Multiplier: float64(row.Multiplier), Currency: normCcy(row.Currency), Spot: row.Mark})
 			continue
 		}
@@ -512,7 +513,7 @@ func mandateLegsFromPositions(pos *rpc.PositionsResult, base string, now time.Ti
 			spot = *row.PrevClose
 		}
 		leg := mandate.Leg{ID: legID(row), Symbol: fmt.Sprintf("%s %s %g %s", normSym(row.Symbol), row.Expiry, row.Strike, strings.ToUpper(row.Right)),
-			Underlying: normSym(row.Symbol), Kind: mandate.KindOption, Quantity: row.Quantity, Multiplier: float64(optionMultiplier(row)),
+			Underlying: normSym(row.Symbol), Kind: mandate.KindOption, Quantity: row.Quantity, Multiplier: float64(bookdelta.OptionMultiplier(row)),
 			Currency: normCcy(row.Currency), Spot: spot, Right: strings.ToUpper(strings.TrimSpace(row.Right)), Strike: row.Strike,
 			TimeToExpiryYears: mandateYearsToExpiry(row.Expiry, now), IV: row.IV}
 		mandateOptionLoss(&leg, row, base)
@@ -522,30 +523,6 @@ func mandateLegsFromPositions(pos *rpc.PositionsResult, base string, now time.Ti
 	// A bought option a sold one caps counts at what the pair can lose.
 	mandateNetSpreadLosses(legs, pos.Options, base)
 	return legs, notModelled, fxNow, reasons
-}
-
-// positionIsFuture reports a held futures row, as the positions spell it.
-func positionIsFuture(row rpc.PositionView) bool {
-	switch strings.ToUpper(strings.TrimSpace(row.SecType)) {
-	case rpc.SecTypeFuture, "FUT":
-		return true
-	}
-	return false
-}
-
-// positionIsIndexFuture reports a held Micro E-mini S&P 500 future: the
-// hedge's contract root in USD. Any other future stays unmodelled.
-func positionIsIndexFuture(row rpc.PositionView) bool {
-	return positionIsFuture(row) && normSym(row.Symbol) == hedgeFutureSymbol && normCcy(row.Currency) == "USD"
-}
-
-// mandateFutureSymbol names a future's line as the owner knows it: its
-// local symbol (MESZ6), else root and month.
-func mandateFutureSymbol(row rpc.PositionView) string {
-	if sym := strings.ToUpper(strings.TrimSpace(row.LocalSymbol)); sym != "" {
-		return sym
-	}
-	return strings.TrimSpace(normSym(row.Symbol) + " " + row.Expiry)
 }
 
 // mandateFallbackIV prices an option the position row carries no volatility

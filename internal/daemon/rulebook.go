@@ -18,6 +18,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/earningsdates"
@@ -1027,7 +1028,7 @@ func mapRuleNames(pos *rpc.PositionsResult, pol risk.RulebookPolicy, baseCcy str
 				if g.Stock.Mark > 0 {
 					n.StockMark = g.Stock.Mark
 				}
-				if rate, ok := positionBaseRate(*g.Stock, baseCcy); ok {
+				if rate, ok := bookdelta.BaseRate(*g.Stock, baseCcy); ok {
 					n.StockFXToBase = new(rate)
 				}
 			}
@@ -1051,7 +1052,7 @@ func mapRuleNames(pos *rpc.PositionsResult, pol risk.RulebookPolicy, baseCcy str
 				continue
 			}
 			leg := risk.LegInput{
-				Desc:       legDesc(o),
+				Desc:       bookdelta.OptionDesc(o),
 				Right:      o.Right,
 				Strike:     o.Strike,
 				Quantity:   o.Quantity,
@@ -1088,10 +1089,10 @@ func mapRuleNames(pos *rpc.PositionsResult, pol risk.RulebookPolicy, baseCcy str
 				n.ExposureBaseComplete = false
 			}
 			// FX path: same-currency is implicitly 1 and non-base uses the
-			// gateway rate (positionBaseRate) — the MV ratio is only a
+			// gateway rate (bookdelta.BaseRate) — the MV ratio is only a
 			// fallback and is undefined on a zero-marked leg, which is
 			// exactly the −100% line rule 13 exists to catch.
-			if rate, ok := positionBaseRate(o, baseCcy); ok {
+			if rate, ok := bookdelta.BaseRate(o, baseCcy); ok {
 				leg.FXToBase = &rate
 			} else if o.MarketValueBase != nil && o.MarketValue != 0 {
 				leg.FXToBase = new(*o.MarketValueBase / o.MarketValue)
@@ -1177,10 +1178,6 @@ func rulebookExactStocksBySymbol(pos *rpc.PositionsResult) (map[string]rulebookE
 
 func sameRulebookStockSecurityType(got, want string) bool {
 	return isStockLikeSecType(got) && isStockLikeSecType(want)
-}
-
-func legDesc(o rpc.PositionView) string {
-	return fmt.Sprintf("%s %s %s %s", o.Symbol, o.Expiry, o.Right, trimFloat(o.Strike))
 }
 
 // nonBaseExposure sums base-normalized NLV held outside the account's base

@@ -915,7 +915,7 @@ func (s *Server) autoTradeStatus() rpc.AutoTradeStatus {
 	if s.engines.tradeProposals != nil {
 		if active, ok, disarmed := s.engines.tradeProposals.automaticPolicyAuthority(); ok {
 			out.PreAuthorised = append(append([]string(nil), active.Authority.PreAuthorised...), active.Cash.PreAuthorised...)
-			out.VetoWindow = active.Authority.vetoWindow().String()
+			out.VetoWindow = active.Authority.VetoDuration().String()
 			if disarmed != nil {
 				listed, _ := s.policies.protectionPolicies.Active()
 				out.PreAuthorisedDisarmed = append(append([]string(nil), listed.Authority.PreAuthorised...), listed.Cash.PreAuthorised...)

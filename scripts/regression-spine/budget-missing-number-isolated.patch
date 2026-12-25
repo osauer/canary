@@ -1,8 +1,8 @@
-diff --git a/internal/daemon/protection_policy.go b/internal/daemon/protection_policy.go
+diff --git a/internal/daemon/policyfiles/protection.go b/internal/daemon/policyfiles/protection.go
 index f7dc49b8..6b81ccf7 100644
---- a/internal/daemon/protection_policy.go
-+++ b/internal/daemon/protection_policy.go
-@@ -727,6 +727,9 @@ func validateBudgetPolicy(prefix string, p *protectionBudgetPolicy) error {
+--- a/internal/daemon/policyfiles/protection.go
++++ b/internal/daemon/policyfiles/protection.go
+@@ -727,6 +727,9 @@ func validateBudgetPolicy(prefix string, p *BudgetReduction) error {
  	// A number the owner has not written yet (zero) is not an error: the
  	// governor switches itself off and says it needs that number. A written
  	// number must still be well formed.

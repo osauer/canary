@@ -5,11 +5,11 @@ package daemon
 
 import (
 	"math"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -20,8 +20,8 @@ import (
 // 5.6 / 3.6, GBP 5.5 / 3.5, JPY 1.6 / 0.0.
 
 // levelingPolicy is the table at the values policy ensure writes, enabled.
-func levelingPolicy() *protectionCurrencyLevelingPolicy {
-	p := defaultCurrencyLevelingPolicy()
+func levelingPolicy() *policyfiles.CurrencyLeveling {
+	p := policyfiles.DefaultProtection().Cash.Leveling
 	p.Enabled = true
 	return p
 }
@@ -176,7 +176,7 @@ func TestCurrencyLevelingWorkedExample(t *testing.T) {
 		t.Fatalf("EUR = %+v, want it to pay", eur)
 	}
 	resolved := levelingResolved(*bundle)
-	row := currencyLevelingRow(protectionPolicy{Cash: protectionCashPolicy{Leveling: levelingPolicy()}}, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{},
+	row := currencyLevelingRow(policyfiles.Protection{Cash: policyfiles.CashManagement{Leveling: levelingPolicy()}}, rpc.ProtectionPolicyStatus{}, rpc.TradeProposalSourceFingerprints{},
 		time.Date(2026, 10, 5, 19, 28, 0, 0, time.UTC), plan.status, resolved, resolved.legs[0])
 	if want := "Convert 17,219 EUR into about 20,146 USD: USD cash is −20,000 USD, a margin loan beyond the 10,000 EUR band; this brings it to about +146 USD"; row.Reason != want {
 		t.Fatalf("reason = %q\nwant      %q", row.Reason, want)
@@ -217,13 +217,13 @@ func TestCurrencyLevelingTriggerBand(t *testing.T) {
 
 func TestCurrencyLevelingDeliberateCarry(t *testing.T) {
 	p := levelingPolicy()
-	p.Currency = map[string]protectionCurrencyLevelingCurrency{"USD": {DeliberateCarry: true}}
+	p.Currency = map[string]policyfiles.LevelingCurrency{"USD": {DeliberateCarry: true}}
 	plan := currencyLevelingPlanFor(p, levelingInput(-20000, 60000))
 	if c := levelingStatus(t, plan, "USD"); c.State != rpc.CurrencyLevelingStateDeliberateCarry || len(plan.bundles) != 0 {
 		t.Fatalf("USD = %+v, want deliberate_carry and no conversion", c)
 	}
 	// A carried currency never pays either.
-	p.Currency = map[string]protectionCurrencyLevelingCurrency{"EUR": {DeliberateCarry: true}}
+	p.Currency = map[string]policyfiles.LevelingCurrency{"EUR": {DeliberateCarry: true}}
 	plan = currencyLevelingPlanFor(p, levelingInput(-20000, 60000))
 	if c := levelingStatus(t, plan, "USD"); c.State != rpc.CurrencyLevelingStateHold || len(plan.bundles) != 0 || !strings.Contains(c.Reason, "never borrows") {
 		t.Fatalf("USD with EUR carried = %+v, want hold: nothing may pay", c)
@@ -504,9 +504,9 @@ func TestCurrencyLevelingUnpairedPayer(t *testing.T) {
 }
 
 func TestCurrencyLevelingNeedsEveryNumber(t *testing.T) {
-	for _, edit := range []func(*protectionCurrencyLevelingPolicy){
-		func(p *protectionCurrencyLevelingPolicy) { p.CushionBase = nil },
-		func(p *protectionCurrencyLevelingPolicy) { p.PaybackDays = nil },
+	for _, edit := range []func(*policyfiles.CurrencyLeveling){
+		func(p *policyfiles.CurrencyLeveling) { p.CushionBase = nil },
+		func(p *policyfiles.CurrencyLeveling) { p.PaybackDays = nil },
 	} {
 		p := levelingPolicy()
 		edit(p)
@@ -514,62 +514,5 @@ func TestCurrencyLevelingNeedsEveryNumber(t *testing.T) {
 		if c := levelingStatus(t, plan, "USD"); len(plan.bundles) != 0 || !strings.Contains(c.Reason, "needs your number:") {
 			t.Fatalf("USD = %+v, want needs your number", c)
 		}
-	}
-}
-
-func TestCurrencyLevelingPolicyValidation(t *testing.T) {
-	for name, edit := range map[string]func(*protectionCurrencyLevelingPolicy){
-		"zero band":       func(p *protectionCurrencyLevelingPolicy) { p.TriggerBase = new(0.0) },
-		"negative":        func(p *protectionCurrencyLevelingPolicy) { p.CushionBase = new(-1.0) },
-		"zero slippage":   func(p *protectionCurrencyLevelingPolicy) { p.MaxSlippageBP = new(0.0) },
-		"wide slippage":   func(p *protectionCurrencyLevelingPolicy) { p.MaxSlippageBP = new(500.0) },
-		"zero payback":    func(p *protectionCurrencyLevelingPolicy) { p.PaybackDays = new(0) },
-		"payback a year+": func(p *protectionCurrencyLevelingPolicy) { p.PaybackDays = new(400) },
-		"lowercase table": func(p *protectionCurrencyLevelingPolicy) {
-			p.Currency = map[string]protectionCurrencyLevelingCurrency{"usd": {}}
-		},
-	} {
-		p := levelingPolicy()
-		edit(p)
-		if err := validateCurrencyLevelingPolicy("currency_leveling", p); err == nil {
-			t.Errorf("%s: accepted %+v", name, p)
-		}
-	}
-	if err := validateCurrencyLevelingPolicy("currency_leveling", levelingPolicy()); err != nil {
-		t.Fatal(err)
-	}
-	// A key the table no longer has is refused, so a stale file says so.
-	if _, _, err := parseProtectionPolicy([]byte(pcProtectionHead + "\n[cash.leveling]\nenabled = true\nmode = \"active\"\n")); err == nil {
-		t.Fatal("a removed key was accepted")
-	}
-}
-
-// policy ensure writes payback_days into a table that lacks it, leaving every
-// value the owner wrote as it was.
-func TestCurrencyLevelingEnsureWritesPaybackDays(t *testing.T) {
-	file := pcProtectionHead + "\n[cash.leveling]\nenabled = true\ntrigger_base = 12000.0\ncushion_base = 250.0\nmax_slippage_bp = 2.0\n"
-	before, _, err := parseProtectionPolicy([]byte(file))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if missing := before.Cash.Leveling.missingNumbers(); strings.Join(missing, ",") != "payback_days" {
-		t.Fatalf("missing = %v, want payback_days", missing)
-	}
-	out, changes, _, err := migrateProtectionPolicyFile([]byte(file), "v9.9.9")
-	if err != nil || !slices.Contains(changes, "added cash.leveling.payback_days = 30") {
-		t.Fatalf("changes = %v, %v", changes, err)
-	}
-	after, _, err := parseProtectionPolicy(out)
-	l := after.Cash.Leveling
-	if err != nil || l == nil || l.PaybackDays == nil || *l.PaybackDays != 30 || *l.TriggerBase != 12000 || !l.Enabled || len(l.missingNumbers()) != 0 {
-		t.Fatalf("after ensure = %+v, %v", l, err)
-	}
-	if !currencyLevelingMaterialisationPreserves(before.Cash.Leveling, l) {
-		t.Fatal("ensure changed a value the owner wrote")
-	}
-	changed := *l
-	changed.PaybackDays = new(31)
-	if currencyLevelingMaterialisationPreserves(before.Cash.Leveling, &changed) {
-		t.Fatal("a payback_days other than the written default passed as materialisation")
 	}
 }

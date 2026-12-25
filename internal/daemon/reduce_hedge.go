@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -30,9 +31,6 @@ import (
 // the next quarterly before the front one's last week begins.
 const hedgeRollWindow = 7 * 24 * time.Hour
 
-// hedgeFutureSymbol is the hedge's contract root on CME.
-const hedgeFutureSymbol = "MES"
-
 // reduceHedgeFuture reads the front Micro S&P future outside its expiry
 // week and its quote.
 func (s *Server) reduceHedgeFuture(ctx context.Context) (rpc.ContractParams, *rpc.Quote, error) {
@@ -44,7 +42,7 @@ func (s *Server) reduceHedgeFuture(ctx context.Context) (rpc.ContractParams, *rp
 		return rpc.ContractParams{}, nil, s.gatewayUnavailableError()
 	}
 	now := s.nowUTC()
-	fut, err := c.FrontFutureAfter(ctx, ibkrlib.Contract{Symbol: hedgeFutureSymbol, SecType: "FUT", Exchange: "CME", Currency: "USD"}, now, now.Add(hedgeRollWindow))
+	fut, err := c.FrontFutureAfter(ctx, ibkrlib.Contract{Symbol: bookdelta.IndexFutureSymbol, SecType: "FUT", Exchange: "CME", Currency: "USD"}, now, now.Add(hedgeRollWindow))
 	if err != nil {
 		return rpc.ContractParams{}, nil, err
 	}

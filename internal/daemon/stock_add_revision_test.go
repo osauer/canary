@@ -8,12 +8,13 @@ import (
 	"math"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
 func TestStockAddCashReserveFundedOnceWithoutCurrencyPooling(t *testing.T) {
-	bucket := &protectionCashSweepPolicy{KeepCash: new(100.)}
+	bucket := &policyfiles.CashSweep{KeepCash: new(100.)}
 	ledger := map[string]cashSweepLedgerRow{
 		"USD": {Observed: true, TradeDate: 2000, Settled: new(2000.), ExchangeRate: 1},
 		"EUR": {Observed: true, TradeDate: 1000, Settled: new(900.), ExchangeRate: 2},

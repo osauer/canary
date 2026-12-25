@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -650,7 +651,7 @@ func conservativeOrderFXRate(quote rpc.OrderQuoteSnapshot, inverted bool) float6
 // underlying's delta measurement for the delta-reducing exit exemption
 // (delta_reduction.go). Either zero value never exempts. Limits that are not
 // complete refuse every order.
-func validateOrderRiskAuthority(limits risk.OrderLimitsInForce, draft rpc.OrderDraft, position rpc.OrderPositionImpact, notional orderNotionalAuthority, baseCurrency string, exit protectiveExitInventory, delta deltaReductionEvidence) error {
+func validateOrderRiskAuthority(limits risk.OrderLimitsInForce, draft rpc.OrderDraft, position rpc.OrderPositionImpact, notional orderNotionalAuthority, baseCurrency string, exit protectiveExitInventory, delta bookdelta.Evidence) error {
 	if !limits.Complete {
 		return orderLimitsIncompleteError(limits)
 	}
@@ -821,7 +822,7 @@ type riskAuthorityBindRun struct {
 	currentNotional orderNotionalAuthority
 	exitInventory   protectiveExitInventory
 	limits          risk.OrderLimitsInForce
-	deltaEvidence   deltaReductionEvidence
+	deltaEvidence   bookdelta.Evidence
 }
 
 // bindPreviewOrderRiskAuthority revalidates the signed preview against one
