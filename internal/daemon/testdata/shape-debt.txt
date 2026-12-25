@@ -24,6 +24,8 @@ dailybars -> ibkrpoll 1
 dailybars -> pkg/ibkr 1
 earnings -> corestore 1
 earnings -> stateio 1
+fxledger -> briefquote 1
+fxledger -> pkg/ibkr 1
 gammastore -> corestore 1
 gammastore -> pkg/ibkr 1
 gammastore -> stateio 1
@@ -112,7 +114,6 @@ fx.go 393
 fx_cache.go 274
 handlers.go 196
 handlers_account.go 223
-handlers_positions_agg.go 191
 index_hedge_order.go 348
 lending_market.go 176
 mandate_allocations.go 195
@@ -382,7 +383,7 @@ subs.go 1
 [surface]
 
 [total]
-lines that need nothing of Server 60941
+lines that need nothing of Server 60814
 methods of Server and functions that take it 1424
 
 [lock]

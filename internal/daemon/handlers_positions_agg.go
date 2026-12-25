@@ -5,155 +5,15 @@ package daemon
 
 import (
 	"context"
-	"slices"
 	"strings"
-	"sync"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/broker"
-	"github.com/osauer/canary/v5/internal/daemon/briefquote"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/positionrows"
 	"github.com/osauer/canary/v5/internal/daemon/quotecache"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
-
-const fxRepairQuoteBudget = 1200 * time.Millisecond
-
-type currencyRateResolver func(context.Context, string, string, time.Duration) (float64, bool)
-
-// repairCurrencyLedgerFXRates repairs missing streaming-ledger FX rates.
-func repairCurrencyLedgerFXRates(ctx context.Context, c *ibkrlib.Connector, ledger map[string]broker.CurrencyLedger, baseCcy string) map[string]broker.CurrencyLedger {
-	return repairCurrencyLedgerFXRatesWithResolver(ctx, ledger, baseCcy, fxRepairQuoteBudget, func(ctx context.Context, baseCcy, ccy string, timeout time.Duration) (float64, bool) {
-		return resolveBasePerCurrencyFXRate(ctx, c, baseCcy, ccy, timeout)
-	})
-}
-
-func repairCurrencyLedgerFXRatesWithResolver(ctx context.Context, ledger map[string]broker.CurrencyLedger, baseCcy string, timeout time.Duration, resolver currencyRateResolver) map[string]broker.CurrencyLedger {
-	if len(ledger) == 0 {
-		return nil
-	}
-	baseCcy = normCcy(baseCcy)
-	out := make(map[string]broker.CurrencyLedger, len(ledger))
-	needsRepair := make([]string, 0)
-	for ccy, row := range ledger {
-		ccy = normCcy(ccy)
-		if ccy == "" {
-			continue
-		}
-		if baseCcy != "" && ccy != baseCcy && (row.ExchangeRate <= 0 || row.ExchangeRate == 1.0) {
-			needsRepair = append(needsRepair, ccy)
-		}
-		out[ccy] = row
-	}
-	if baseCcy == "" || resolver == nil || len(needsRepair) == 0 {
-		return out
-	}
-
-	resolved := make(map[string]float64, len(needsRepair))
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-	for _, ccy := range needsRepair {
-		wg.Go(func() {
-			rate, ok := resolver(ctx, baseCcy, ccy, timeout)
-			if !ok || rate <= 0 {
-				return
-			}
-			mu.Lock()
-			resolved[ccy] = rate
-			mu.Unlock()
-		})
-	}
-	wg.Wait()
-
-	for _, ccy := range needsRepair {
-		row := out[ccy]
-		if rate, ok := resolved[ccy]; ok {
-			row.ExchangeRate = rate
-		} else {
-			row.ExchangeRate = 0
-		}
-		out[ccy] = row
-	}
-	return out
-}
-
-func resolveBasePerCurrencyFXRate(ctx context.Context, c *ibkrlib.Connector, baseCcy, ccy string, timeout time.Duration) (float64, bool) {
-	if c == nil {
-		return 0, false
-	}
-	baseCcy = normCcy(baseCcy)
-	ccy = normCcy(ccy)
-	if baseCcy == "" || ccy == "" {
-		return 0, false
-	}
-	if baseCcy == ccy {
-		return 1, true
-	}
-	if price, ok := snapshotFXPrice(ctx, c, baseCcy+"."+ccy, timeout); ok {
-		return 1 / price, true
-	}
-	if price, ok := snapshotFXPrice(ctx, c, ccy+"."+baseCcy, timeout); ok {
-		return price, true
-	}
-	return 0, false
-}
-
-func snapshotFXPrice(ctx context.Context, c *ibkrlib.Connector, pair string, timeout time.Duration) (float64, bool) {
-	q := briefquote.ReadPrice(ctx, c, pair, timeout, nil)
-	if q.Price <= 0 {
-		return 0, false
-	}
-	return q.Price, true
-}
-
-func mergeCurrencyLedgers(primary, fallback map[string]broker.CurrencyLedger) map[string]broker.CurrencyLedger {
-	if len(primary) == 0 {
-		return fallback
-	}
-	out := make(map[string]broker.CurrencyLedger, len(primary)+len(fallback))
-	for ccy, row := range primary {
-		if ccy = normCcy(ccy); ccy != "" {
-			out[ccy] = row
-		}
-	}
-	for ccy, row := range fallback {
-		ccy = normCcy(ccy)
-		if ccy == "" {
-			continue
-		}
-		if _, ok := out[ccy]; !ok {
-			out[ccy] = row
-		}
-	}
-	return out
-}
-
-func missingPositionFXCurrencies(stocks, options []rpc.PositionView, ledger map[string]broker.CurrencyLedger, baseCcy string) []string {
-	baseCcy = normCcy(baseCcy)
-	missing := map[string]struct{}{}
-	check := func(rows []rpc.PositionView) {
-		for _, row := range rows {
-			ccy := normCcy(row.Currency)
-			if ccy == "" || ccy == baseCcy {
-				continue
-			}
-			entry, ok := ledger[ccy]
-			if !ok || entry.ExchangeRate <= 0 {
-				missing[ccy] = struct{}{}
-			}
-		}
-	}
-	check(stocks)
-	check(options)
-	out := make([]string, 0, len(missing))
-	for ccy := range missing {
-		out = append(out, ccy)
-	}
-	slices.Sort(out)
-	return out
-}
 
 // fillDailyChange populates previous-close and daily-change fields.
 func (s *Server) fillDailyChange(stocks []rpc.PositionView) {
