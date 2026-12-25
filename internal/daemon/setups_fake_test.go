@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/broker"
+	"github.com/osauer/canary/v5/internal/daemon/setuprecord"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -169,7 +170,7 @@ func (f *fakeSetupSource) SessionBars(ctx context.Context, c broker.Instrument, 
 	if fail != nil {
 		return nil, fail
 	}
-	if end.Sub(start) > setupReadSpan || !end.After(start) {
+	if end.Sub(start) > setuprecord.ReadSpan || !end.After(start) {
 		return nil, errors.New("unbounded synthetic read")
 	}
 	loc, _ := time.LoadLocation("America/New_York")

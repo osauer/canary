@@ -193,9 +193,10 @@ rulefacts -> cashplan 1
 rulefacts -> orderbook 1
 ruleresult -> bookdelta 1
 ruleresult -> pkg/ibkr 1
-setupmarkouts -> corestore 1
-setupmarkouts -> orderbook 1
-setupmarkouts -> quotes 1
+setuprecord -> corestore 1
+setuprecord -> orderbook 1
+setuprecord -> pkg/ibkr 1
+setuprecord -> quotes 1
 stateio -> corestore 1
 strategymonth -> closeseries 1
 strategymonth -> mandatebook 1
@@ -232,8 +233,6 @@ proposal_safety_clone.go 312
 protective_exit.go 312
 protective_oca.go 163
 protective_stop_guard.go 192
-setup_coverage.go 390
-setup_profiles.go 305
 stock_add.go 339
 
 [global]
@@ -317,7 +316,7 @@ SymbolStateV3 in earnings/cache.go 1
 UpgradeRequiredError in corestore/types.go 1
 
 [total]
-lines that need nothing of Server 25166
+lines that need nothing of Server 24274
 methods of Server and functions that take it 1702
 
 [lock]
@@ -610,9 +609,9 @@ riskcapital.Store.mu -> corestore.Store.writeMu 1
 rulesRuntime.rulesEvaluationMu -> regimeRuntime.regimeConsumerWakeMu 1
 rulesRuntime.rulesEvaluationMu -> rulesRuntime.rulesMu 1
 rulesRuntime.rulesEvaluationMu -> rulesRuntime.rulesRegimeStageMu 1
-setupCoverageRecorder.io -> setupCoverageRecorder.mu 1
-setupmarkouts.Store.mu -> corestore.Store.healthMu 1
-setupmarkouts.Store.mu -> corestore.Store.writeMu 1
+setuprecord.Coverage.io -> setuprecord.Coverage.mu 1
+setuprecord.Markouts.mu -> corestore.Store.healthMu 1
+setuprecord.Markouts.mu -> corestore.Store.writeMu 1
 storageRuntime.holdingLocksMu -> Server.mu 1
 storageRuntime.holdingLocksMu -> accountSnapshotAuthority.mu 1
 storageRuntime.holdingLocksMu -> bondfacts.YieldRecords.mu 1
@@ -665,7 +664,7 @@ goroutine: server.go 1 # the accept loop ends when Stop closes its listener
 goroutine: server_breadth_lane.go 1 # dials the bulk connection; shutdown must not wait for a handshake
 goroutine: server_connect.go 9 # steps of the broker connection: they end with the server context or the handshake, and a wait would hold the disconnect that ends their reads
 goroutine: server_transport.go 1 # one per client connection; a wait would let a client hold up the stop
-goroutine: setup_coverage.go 1 # one flusher at a time; closing the recorder waits for it through flushDone
+goroutine: setuprecord/coverage.go 1 # one flusher at a time; closing the recorder waits for it through flushDone
 misplaced: account_authority.go 180 # the one account read every reader shares: a single flight bound to the session and the broker scope it was asked in
 misplaced: broker_permissions.go 210 # what a preview showed of the account's trading permissions, beside the refusal and the preview that rest on it
 misplaced: cash_sweep_orders.go 230 # what a bill order may be: its terms, the typed exception, the caps and the unit check, beside the sends they hold

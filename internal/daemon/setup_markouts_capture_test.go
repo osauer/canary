@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
-	"github.com/osauer/canary/v5/internal/daemon/setupmarkouts"
+	"github.com/osauer/canary/v5/internal/daemon/setuprecord"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -23,18 +23,18 @@ func TestSetupMarkoutCaptureReadsOnlyInsideTheWindowAndResolvesEachFill(t *testi
 	s, _ := newMarkoutTestServer(t, filepath.Join(privateTestDir(t), "daemon.db"), clock)
 	var reads atomic.Int32
 	target := markoutET(t, "2026-10-01 10:30")
-	s.setups.setupMarkouts.quote = func(ctx context.Context, contract rpc.ContractParams, budget time.Duration) (setupmarkouts.Quote, error) {
+	s.setups.setupMarkouts.quote = func(ctx context.Context, contract rpc.ContractParams, budget time.Duration) (setuprecord.MarkoutQuote, error) {
 		reads.Add(1)
 		if _, ok := ctx.Deadline(); !ok || budget != setupMarkoutQuoteBudget {
 			t.Error("markout read is not bounded by the 5-second budget")
 		}
 		switch contract.ConID {
 		case 9001:
-			return setupmarkouts.Quote{Bid: new(10.20), Ask: new(10.25), BidSize: new(500.0), AskSize: new(500.0), AsOf: target.Add(-3 * time.Second), DataType: rpc.MarketDataLive}, nil
+			return setuprecord.MarkoutQuote{Bid: new(10.20), Ask: new(10.25), BidSize: new(500.0), AskSize: new(500.0), AsOf: target.Add(-3 * time.Second), DataType: rpc.MarketDataLive}, nil
 		case 9101:
-			return setupmarkouts.Quote{}, errSetupMarkoutBrokerUnavailable
+			return setuprecord.MarkoutQuote{}, errSetupMarkoutBrokerUnavailable
 		default:
-			return setupmarkouts.Quote{}, errors.New("exact contract quote unavailable")
+			return setuprecord.MarkoutQuote{}, errors.New("exact contract quote unavailable")
 		}
 	}
 	stock, add := markoutFill(fillAt, "ref-1", "exec-1"), markoutFill(fillAt, "ref-2", "exec-2")
@@ -81,9 +81,9 @@ func TestSetupMarkoutTargetWithoutAReadLineIsMissedNotCapturedLate(t *testing.T)
 	fillAt := markoutET(t, "2026-10-01 10:00")
 	clock := &markoutTestClock{at: fillAt.Add(time.Second)}
 	s, _ := newMarkoutTestServer(t, filepath.Join(privateTestDir(t), "daemon.db"), clock)
-	s.setups.setupMarkouts.quote = func(context.Context, rpc.ContractParams, time.Duration) (setupmarkouts.Quote, error) {
+	s.setups.setupMarkouts.quote = func(context.Context, rpc.ContractParams, time.Duration) (setuprecord.MarkoutQuote, error) {
 		t.Error("a target was read without a free market-data line")
-		return setupmarkouts.Quote{}, nil
+		return setuprecord.MarkoutQuote{}, nil
 	}
 	ev := markoutFill(fillAt, "ref-1", "exec-1")
 	ev.At = clock.at

@@ -31,6 +31,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/quotes"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
+	"github.com/osauer/canary/v5/internal/daemon/setuprecord"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/discover"
 	"github.com/osauer/canary/v5/internal/logepisode"
@@ -664,8 +665,8 @@ type engineRuntime struct {
 }
 
 type setupRuntime struct {
-	setupProfiles setupProfileCache
-	setupCoverage setupCoverageRecorder
+	setupProfiles setuprecord.Bars
+	setupCoverage setuprecord.Coverage
 	// setupResolutions remembers exact setup underlyings per broker session.
 	setupResolutions setupResolutionCache
 	// setupMarkouts schedules and captures post-fill entry markouts for

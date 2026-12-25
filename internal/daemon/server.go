@@ -554,7 +554,7 @@ func (s *Server) Stop() {
 
 	s.stopConnector()
 	s.stopBreadthConnector()
-	s.setups.setupCoverage.drain(s.setupCoverageStore(), s.setupCoverageLog())
+	s.setups.setupCoverage.Drain(s.setupCoverageStore(), s.setupCoverageLog())
 	if err := s.closeCoreStore(); err != nil {
 		s.warnf("close daemon authority: %v", err)
 	}

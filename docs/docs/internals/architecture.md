@@ -124,7 +124,7 @@ say what belongs in a part and what stays in the daemon itself.
 | `rulefacts` | The held book and the account as the trading rulebook measures them. |
 | `ruleresult` | What an evaluated rulebook says of an order draft and of one symbol. |
 | `settingsdoc` | The settings document: the preferences the owner changes while the daemon runs, each stored version of them, and what a patch may say. |
-| `setupmarkouts` | Entry markouts: when the targets of a fill fall, what a quote must show to resolve one, and their schedule. |
+| `setuprecord` | What the setup evaluations leave behind: the session bars they read, how much of each session they covered, and the markouts of the fills that followed. |
 | `shortinterest` | FINRA's short-interest publication. |
 | `stateio` | Shared persistence and scope helpers. |
 | `strategymonth` | One register strategy's month: its line, its decision day and window, and whether a row stands. |

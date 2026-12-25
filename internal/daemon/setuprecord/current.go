@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package setuprecord
 
 import (
 	"context"
@@ -11,55 +11,55 @@ import (
 	"github.com/osauer/canary/v5/internal/setups"
 )
 
-// setupCurrentBars is the latest current-session read of one contract. A
+// CurrentBars is the latest current-session read of one contract. A
 // live evaluation reuses it until the next five-minute bar should have
 // completed, and then reproduces the evaluation at the read's own decision
 // and acquisition clocks: an evaluation on retained bars never claims a
 // fresher observation than the read. Replays (--at) neither read nor feed it.
-type setupCurrentBars struct {
+type CurrentBars struct {
 	binding  broker.SessionBinding
-	session  setups.Session
-	at       time.Time // decision clock that bounded the read
-	acquired time.Time // when the read completed
+	Session  setups.Session
+	At       time.Time // decision clock that bounded the read
+	Acquired time.Time // when the read completed
 	next     time.Time // latest completed bar end plus five minutes
 	complete bool      // every bar to the session's close: no bar is due again
 	used     uint64
 }
 
-// setupCurrentFlight is one outstanding current-session read. Other live
+// currentFlight is one outstanding current-session read. Other live
 // evaluations of the contract wait for it instead of repeating it; they share
 // its failure unless the reader's own caller cancelled it.
-type setupCurrentFlight struct {
+type currentFlight struct {
 	done   chan struct{}
 	err    error
 	shared bool
 }
 
-// setupCurrentLimit bounds retained current-session reads, one per contract.
-const setupCurrentLimit = setupProfileRowsMax
+// currentLimit bounds retained current-session reads, one per contract.
+const currentLimit = rowsMax
 
 // servable reports whether a live evaluation at now may reuse m: same broker
 // session and market session, no new bar due yet (a closed session's read is
 // complete), and a read no older than the baseline it is paired with.
-func (m *setupCurrentBars) servable(binding broker.SessionBinding, session string, now, baseline time.Time) bool {
-	return m != nil && m.binding == binding && m.session.Date == session && !now.Before(m.at) && (m.complete || now.Before(m.next)) && !m.acquired.Before(baseline)
+func (m *CurrentBars) servable(binding broker.SessionBinding, session string, now, baseline time.Time) bool {
+	return m != nil && m.binding == binding && m.Session.Date == session && !now.Before(m.At) && (m.complete || now.Before(m.next)) && !m.Acquired.Before(baseline)
 }
 
-func newSetupCurrentBars(binding broker.SessionBinding, current setups.Session, bars []broker.Bar, at, acquired time.Time) setupCurrentBars {
-	session := attachSetupBars([]setups.Session{current}, bars)[0]
+func newCurrentBars(binding broker.SessionBinding, current setups.Session, bars []broker.Bar, at, acquired time.Time) CurrentBars {
+	session := AttachBars([]setups.Session{current}, bars)[0]
 	last := current.Open
 	for _, b := range session.Bars {
 		if !b.End.After(at) && b.End.After(last) {
 			last = b.End
 		}
 	}
-	return setupCurrentBars{binding: binding, session: session, at: at, acquired: acquired, next: last.Add(5 * time.Minute), complete: last.Equal(current.Close)}
+	return CurrentBars{binding: binding, Session: session, At: at, Acquired: acquired, next: last.Add(5 * time.Minute), complete: last.Equal(current.Close)}
 }
 
-// liveCurrentBars returns the current session's bars for a live evaluation
+// Current returns the current session's bars for a live evaluation
 // decided at at, reading at most once per contract per completed bar. read
 // reports whether this call performed the broker read.
-func (p *setupProfileCache) liveCurrentBars(ctx context.Context, c setupSessionReader, clock func() time.Time, binding broker.SessionBinding, contract broker.Instrument, key string, current setups.Session, at, baseline time.Time) (bars setupCurrentBars, read bool, err error) {
+func (p *Bars) Current(ctx context.Context, c SessionReader, clock func() time.Time, binding broker.SessionBinding, contract broker.Instrument, key string, current setups.Session, at, baseline time.Time) (bars CurrentBars, read bool, err error) {
 	for {
 		now := clock()
 		p.mu.Lock()
@@ -79,23 +79,23 @@ func (p *setupProfileCache) liveCurrentBars(ctx context.Context, c setupSessionR
 			select {
 			case <-f.done:
 				if f.err != nil && f.shared {
-					return setupCurrentBars{}, false, f.err
+					return CurrentBars{}, false, f.err
 				}
 				continue
 			case <-ctx.Done():
-				return setupCurrentBars{}, false, ctx.Err()
+				return CurrentBars{}, false, ctx.Err()
 			}
 		}
-		f := &setupCurrentFlight{done: make(chan struct{})}
+		f := &currentFlight{done: make(chan struct{})}
 		if p.flights == nil {
-			p.flights = map[string]*setupCurrentFlight{}
+			p.flights = map[string]*currentFlight{}
 		}
 		p.flights[key] = f
 		p.mu.Unlock()
 
 		raw, err := c.SessionBars(ctx, contract, current.Open, at, 20*time.Second)
 		if err == nil {
-			bars = newSetupCurrentBars(binding, current, raw, at, clock())
+			bars = newCurrentBars(binding, current, raw, at, clock())
 		}
 		p.mu.Lock()
 		delete(p.flights, key)
@@ -111,16 +111,16 @@ func (p *setupProfileCache) liveCurrentBars(ctx context.Context, c setupSessionR
 
 // storeCurrentLocked keeps m for key. Reads of earlier sessions are dropped;
 // at the bound the least recently used read goes.
-func (p *setupProfileCache) storeCurrentLocked(key string, m setupCurrentBars) {
+func (p *Bars) storeCurrentLocked(key string, m CurrentBars) {
 	if p.current == nil {
-		p.current = map[string]*setupCurrentBars{}
+		p.current = map[string]*CurrentBars{}
 	}
 	for k, old := range p.current {
-		if old.session.Date < m.session.Date {
+		if old.Session.Date < m.Session.Date {
 			delete(p.current, k)
 		}
 	}
-	if _, ok := p.current[key]; !ok && len(p.current) >= setupCurrentLimit {
+	if _, ok := p.current[key]; !ok && len(p.current) >= currentLimit {
 		victim := ""
 		for k, old := range p.current {
 			if victim == "" || old.used < p.current[victim].used {

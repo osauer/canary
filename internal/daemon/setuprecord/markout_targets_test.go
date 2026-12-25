@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package setupmarkouts
+package setuprecord
 
 import (
 	"testing"
@@ -30,7 +30,7 @@ func TestSetupMarkoutHorizonsFollowTheExchangeCalendar(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			fill := markoutET(t, tc.fill)
-			t30, ok := regularMinutesAfter(cal, marketcal.MarketUSEquity, fill, RegularMinutes)
+			t30, ok := regularMinutesAfter(cal, marketcal.MarketUSEquity, fill, MarkoutMinutes)
 			if !ok || !t30.Equal(markoutET(t, tc.t30)) {
 				t.Fatalf("t30 = %s ok=%t, want %s", t30, ok, tc.t30)
 			}
@@ -40,7 +40,7 @@ func TestSetupMarkoutHorizonsFollowTheExchangeCalendar(t *testing.T) {
 			}
 		})
 	}
-	if _, ok := regularMinutesAfter(cal, marketcal.MarketUSEquity, markoutET(t, "2028-12-29 15:50"), RegularMinutes); ok {
+	if _, ok := regularMinutesAfter(cal, marketcal.MarketUSEquity, markoutET(t, "2028-12-29 15:50"), MarkoutMinutes); ok {
 		t.Fatal("a target beyond embedded calendar coverage was invented")
 	}
 }
@@ -49,7 +49,7 @@ func TestSetupMarkoutOptionsUseTheSingleNameSession(t *testing.T) {
 	t.Parallel()
 	fill := markoutFill(markoutET(t, "2026-10-01 15:50"), "ref-opt", "exec-opt")
 	fill.SecType, fill.ConID, fill.Expiry, fill.Strike, fill.Right, fill.Multiplier = "OPT", 9101, "20261120", 25, "C", 100
-	targets := TargetsFor(fill, marketcal.New(), fill.At)
+	targets := MarkoutTargets(fill, marketcal.New(), fill.At)
 	if targets[0].Status != rpc.SetupMarkoutPending || !targets[0].TargetAt.Equal(markoutET(t, "2026-10-02 09:50")) {
 		t.Fatalf("option t30 = %+v", targets[0])
 	}
@@ -57,7 +57,7 @@ func TestSetupMarkoutOptionsUseTheSingleNameSession(t *testing.T) {
 		t.Fatalf("option next close used another session or lost identity: %+v", targets[1])
 	}
 	fill.Multiplier = 0
-	for _, target := range TargetsFor(fill, marketcal.New(), fill.At) {
+	for _, target := range MarkoutTargets(fill, marketcal.New(), fill.At) {
 		if target.Status != rpc.SetupMarkoutMissing || target.Reason != "option_identity_incomplete" {
 			t.Fatalf("incomplete option identity was scheduled: %+v", target)
 		}
@@ -67,7 +67,7 @@ func TestSetupMarkoutOptionsUseTheSingleNameSession(t *testing.T) {
 func TestSetupMarkoutAcceptsOnlyCanaryPreviewPathFills(t *testing.T) {
 	t.Parallel()
 	base := markoutFill(markoutET(t, "2026-10-01 10:00"), "ref-1", "exec-1")
-	if !Eligible(base) {
+	if !MarkoutEligible(base) {
 		t.Fatal("preview-path stock execution was not eligible")
 	}
 	for name, mutate := range map[string]func(*orderbook.OrderJournalEvent){
@@ -80,7 +80,7 @@ func TestSetupMarkoutAcceptsOnlyCanaryPreviewPathFills(t *testing.T) {
 	} {
 		ev := base
 		mutate(&ev)
-		if Eligible(ev) {
+		if MarkoutEligible(ev) {
 			t.Fatalf("%s was eligible", name)
 		}
 	}
@@ -95,7 +95,7 @@ func TestSetupMarkoutAcceptsOnlyCanaryPreviewPathFills(t *testing.T) {
 	} {
 		ev := base
 		tc.mutate(&ev)
-		for _, target := range TargetsFor(ev, marketcal.New(), ev.At) {
+		for _, target := range MarkoutTargets(ev, marketcal.New(), ev.At) {
 			if target.Status != rpc.SetupMarkoutMissing || target.Reason != tc.reason || target.Bid != nil {
 				t.Fatalf("%s: %+v", name, target)
 			}

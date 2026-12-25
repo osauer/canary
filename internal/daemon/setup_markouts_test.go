@@ -12,7 +12,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
-	"github.com/osauer/canary/v5/internal/daemon/setupmarkouts"
+	"github.com/osauer/canary/v5/internal/daemon/setuprecord"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -49,7 +49,7 @@ func newMarkoutTestServer(t *testing.T, dbPath string, clock *markoutTestClock) 
 	}
 	t.Cleanup(func() { _ = core.Close() })
 	s := &Server{now: clock.now, logger: NewLogger(nil, "error")}
-	store, err := setupmarkouts.Open(t.Context(), core, s.setupMarkoutNow())
+	store, err := setuprecord.OpenMarkouts(t.Context(), core, s.setupMarkoutNow())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func newMarkoutTestServer(t *testing.T, dbPath string, clock *markoutTestClock) 
 
 func markoutsByKey(t *testing.T, s *Server) map[string]rpc.SetupMarkoutTarget {
 	t.Helper()
-	rows, _, err := s.setups.setupMarkouts.store.List(t.Context(), setupmarkouts.Filter{})
+	rows, _, err := s.setups.setupMarkouts.store.List(t.Context(), setuprecord.MarkoutFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,13 +150,13 @@ func TestSetupMarkoutBacklogIsBoundedOldestFirst(t *testing.T) {
 	fillAt := markoutET(t, "2026-10-01 10:00")
 	clock := &markoutTestClock{at: fillAt}
 	s, _ := newMarkoutTestServer(t, filepath.Join(privateTestDir(t), "daemon.db"), clock)
-	fills := setupmarkouts.MaxPending/2 + 2
+	fills := setuprecord.MaxPendingMarkouts/2 + 2
 	for i := range fills {
 		clock.at = fillAt.Add(time.Duration(i) * time.Second)
 		s.scheduleSetupMarkoutFill(t.Context(), markoutFill(clock.at, fmt.Sprintf("ref-%03d", i), fmt.Sprintf("exec-%03d", i)))
 	}
-	if pending := s.setups.setupMarkouts.store.Pending(); len(pending) != setupmarkouts.MaxPending {
-		t.Fatalf("pending = %d, want bound %d", len(pending), setupmarkouts.MaxPending)
+	if pending := s.setups.setupMarkouts.store.Pending(); len(pending) != setuprecord.MaxPendingMarkouts {
+		t.Fatalf("pending = %d, want bound %d", len(pending), setuprecord.MaxPendingMarkouts)
 	}
 	rows := markoutsByKey(t, s)
 	for _, key := range []string{"exec-000/t30", "exec-000/next_close", "exec-001/t30", "exec-001/next_close"} {
@@ -233,7 +233,7 @@ func TestSetupMarkoutsReadFiltersAndLabelsTheDiagnostic(t *testing.T) {
 		return out
 	}
 	all := read(rpc.SetupMarkoutsParams{})
-	if all.Kind != rpc.SetupMarkoutsKind || len(all.Targets) != 4 || all.Clock.MaxPending != setupmarkouts.MaxPending || all.Clock.Pending != 3 {
+	if all.Kind != rpc.SetupMarkoutsKind || len(all.Targets) != 4 || all.Clock.MaxPending != setuprecord.MaxPendingMarkouts || all.Clock.Pending != 3 {
 		t.Fatalf("ledger = %+v", all)
 	}
 	if all.Clock.NextTargetAt == nil || !all.Clock.NextTargetAt.Equal(markoutET(t, "2026-10-02 10:30")) || all.Clock.TrackingSince.IsZero() {

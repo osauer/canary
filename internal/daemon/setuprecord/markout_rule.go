@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package setupmarkouts
+package setuprecord
 
 import (
 	"math"
@@ -10,13 +10,13 @@ import (
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
-// MaxQuoteAge is the oldest quote, measured at the target, a capture may use.
-const MaxQuoteAge = 60 * time.Second
+// MaxMarkoutQuoteAge is the oldest quote, measured at the target, a capture may use.
+const MaxMarkoutQuoteAge = 60 * time.Second
 
-// Quote is one exact-contract read. AsOf is the older of the two
+// MarkoutQuote is one exact-contract read. AsOf is the older of the two
 // side receipts on the request-owned subscription and is zero when the feed
 // does not establish source freshness (frozen, delayed or cached sides).
-type Quote struct {
+type MarkoutQuote struct {
 	Bid, Ask         *float64
 	BidSize, AskSize *float64
 	AsOf             time.Time
@@ -25,12 +25,12 @@ type Quote struct {
 	ReadAt           time.Time
 }
 
-// Resolve resolves one pending target against one read. The
+// ResolveMarkout resolves one pending target against one read. The
 // quote must be live, two-sided, finite, positive and non-crossed, at or
 // before the target and no older than 60 seconds there, with displayed size
 // on the marking side covering the fill quantity. Otherwise the target is
 // missing with the first failing condition and carries no prices.
-func Resolve(t rpc.SetupMarkoutTarget, q Quote, now time.Time) rpc.SetupMarkoutTarget {
+func ResolveMarkout(t rpc.SetupMarkoutTarget, q MarkoutQuote, now time.Time) rpc.SetupMarkoutTarget {
 	t.ReadStartedAt, t.ReadAt, t.DataType = q.ReadStartedAt.UTC(), q.ReadAt.UTC(), q.DataType
 	if !q.AsOf.IsZero() {
 		t.QuoteAsOf = q.AsOf.UTC()
@@ -53,7 +53,7 @@ func Resolve(t rpc.SetupMarkoutTarget, q Quote, now time.Time) rpc.SetupMarkoutT
 		reason = "quote_time_unavailable"
 	case q.AsOf.After(t.TargetAt):
 		reason = "quote_after_target"
-	case t.TargetAt.Sub(q.AsOf) > MaxQuoteAge:
+	case t.TargetAt.Sub(q.AsOf) > MaxMarkoutQuoteAge:
 		reason = "quote_too_old"
 	case markSize == nil || !positiveFinite(*markSize):
 		reason = "displayed_size_unavailable"
@@ -65,7 +65,7 @@ func Resolve(t rpc.SetupMarkoutTarget, q Quote, now time.Time) rpc.SetupMarkoutT
 		reason = "multiplier_unknown"
 	}
 	if reason != "" {
-		return Missing(t, reason, now)
+		return MissingMarkout(t, reason, now)
 	}
 	mark, signed := *q.Bid, t.FillQuantity
 	if t.Side == rpc.OrderActionSell {
@@ -79,13 +79,13 @@ func Resolve(t rpc.SetupMarkoutTarget, q Quote, now time.Time) rpc.SetupMarkoutT
 	return t
 }
 
-// Key names one target: its order, its execution and its horizon.
-func Key(t rpc.SetupMarkoutTarget) string {
+// MarkoutKey names one target: its order, its execution and its horizon.
+func MarkoutKey(t rpc.SetupMarkoutTarget) string {
 	return t.OrderRef + "\x00" + t.ExecID + "\x00" + t.Horizon
 }
 
-// Missing is the target resolved without a price, for the reason given.
-func Missing(t rpc.SetupMarkoutTarget, reason string, now time.Time) rpc.SetupMarkoutTarget {
+// MissingMarkout is the target resolved without a price, for the reason given.
+func MissingMarkout(t rpc.SetupMarkoutTarget, reason string, now time.Time) rpc.SetupMarkoutTarget {
 	t.Status = rpc.SetupMarkoutMissing
 	t.Reason = reason
 	t.ResolvedAt = now.UTC()

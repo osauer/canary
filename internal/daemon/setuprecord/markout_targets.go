@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package setupmarkouts
+package setuprecord
 
 import (
 	"strings"
@@ -13,8 +13,8 @@ import (
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
-// RegularMinutes is the regular-session time from a fill to its first target.
-const RegularMinutes = 30 * time.Minute
+// MarkoutMinutes is the regular-session time from a fill to its first target.
+const MarkoutMinutes = 30 * time.Minute
 
 // sessionSearch bounds calendar walks; a longer exchange closure than this
 // leaves the target missing instead of guessing.
@@ -24,10 +24,10 @@ const sessionSearch = 14
 // receipt before it is distrusted as malformed.
 const execTimeSkew = time.Minute
 
-// Eligible accepts executions of orders Canary placed through
+// MarkoutEligible accepts executions of orders Canary placed through
 // its own preview path. Manual TWS orders, bypass-preview flows and
 // instruments other than stocks and options are not entry evidence.
-func Eligible(ev orderbook.OrderJournalEvent) bool {
+func MarkoutEligible(ev orderbook.OrderJournalEvent) bool {
 	if ev.Type != orderbook.OrderJournalEventStatusUpdated || strings.TrimSpace(ev.ExecID) == "" || strings.TrimSpace(ev.OrderRef) == "" {
 		return false
 	}
@@ -42,13 +42,13 @@ func Eligible(ev orderbook.OrderJournalEvent) bool {
 	}
 }
 
-// TargetsFor derives both horizons for one execution from the
+// MarkoutTargets derives both horizons for one execution from the
 // journal event's own execution fields: ExecShares and ExecSide are this
 // execution's quantity and broker side, LastFillPrice its price, while Filled
 // stays the order's cumulative quantity. A fill
 // whose identity, quantity, price or calendar cannot be proven yields missing
 // targets with the failing condition; nothing is estimated.
-func TargetsFor(ev orderbook.OrderJournalEvent, cal *marketcal.Calendar, now time.Time) []rpc.SetupMarkoutTarget {
+func MarkoutTargets(ev orderbook.OrderJournalEvent, cal *marketcal.Calendar, now time.Time) []rpc.SetupMarkoutTarget {
 	base := rpc.SetupMarkoutTarget{
 		OrderRef: strings.TrimSpace(ev.OrderRef), ExecID: strings.TrimSpace(ev.ExecID), Status: rpc.SetupMarkoutPending,
 		Mode: strings.ToLower(strings.TrimSpace(ev.Mode)),
@@ -91,14 +91,14 @@ func TargetsFor(ev orderbook.OrderJournalEvent, cal *marketcal.Calendar, now tim
 	}
 	if reason != "" {
 		for i := range targets {
-			targets[i] = Missing(targets[i], reason, now)
+			targets[i] = MissingMarkout(targets[i], reason, now)
 		}
 		return targets
 	}
 	market, ok := sessionMarket(base.Contract)
 	if !ok {
 		for i := range targets {
-			targets[i] = Missing(targets[i], "exchange_calendar_unsupported", now)
+			targets[i] = MissingMarkout(targets[i], "exchange_calendar_unsupported", now)
 		}
 		return targets
 	}
@@ -107,16 +107,16 @@ func TargetsFor(ev orderbook.OrderJournalEvent, cal *marketcal.Calendar, now tim
 		var at time.Time
 		var ok bool
 		if targets[i].Horizon == rpc.SetupMarkoutHorizonT30 {
-			at, ok = regularMinutesAfter(cal, market, base.FillAt, RegularMinutes)
+			at, ok = regularMinutesAfter(cal, market, base.FillAt, MarkoutMinutes)
 		} else {
 			at, ok = nextClose(cal, market, base.FillAt)
 		}
 		switch {
 		case !ok:
-			targets[i] = Missing(targets[i], "exchange_calendar_unavailable", now)
+			targets[i] = MissingMarkout(targets[i], "exchange_calendar_unavailable", now)
 		case !now.Before(at):
 			targets[i].TargetAt = at.UTC()
-			targets[i] = Missing(targets[i], "scheduled_after_target", now)
+			targets[i] = MissingMarkout(targets[i], "scheduled_after_target", now)
 		default:
 			targets[i].TargetAt = at.UTC()
 		}

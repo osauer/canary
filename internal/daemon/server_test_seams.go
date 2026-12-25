@@ -12,6 +12,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/policyedit"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
+	"github.com/osauer/canary/v5/internal/daemon/setuprecord"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -26,7 +27,7 @@ type serverTestSeams struct {
 	// evaluations; nil reads the live connector.
 	setupSourceForTest setupBarSource
 	// setupCoverageStoreForTest replaces daemon.db behind the setup coverage.
-	setupCoverageStoreForTest setupCoverageStore
+	setupCoverageStoreForTest setuprecord.CoverageStore
 	// backendLink overrides the connector's TWS-to-IBKR link report for tests;
 	// nil reads the current connector.
 	backendLink func() ibkrlib.BackendLinkReport

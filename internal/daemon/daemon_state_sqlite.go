@@ -13,7 +13,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/daemon/settingsdoc"
-	"github.com/osauer/canary/v5/internal/daemon/setupmarkouts"
+	"github.com/osauer/canary/v5/internal/daemon/setuprecord"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 )
 
@@ -87,7 +87,7 @@ func (s *Server) bindAuthoritativeDaemonState(ctx context.Context, core *coresto
 	if err := s.bindRulesRegimeStage(ctx, core); err != nil {
 		return err
 	}
-	markouts, err := setupmarkouts.Open(ctx, core, s.setupMarkoutNow())
+	markouts, err := setuprecord.OpenMarkouts(ctx, core, s.setupMarkoutNow())
 	if err != nil {
 		return err
 	}

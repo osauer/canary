@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
-	"github.com/osauer/canary/v5/internal/daemon/setupmarkouts"
+	"github.com/osauer/canary/v5/internal/daemon/setuprecord"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -34,7 +34,7 @@ const (
 // The lifecycle callback only offers a fill to a bounded queue; persistence
 // and quote reads happen on the markout worker so fill handling never waits.
 type setupMarkoutRuntime struct {
-	store *setupmarkouts.Store
+	store *setuprecord.Markouts
 	fills chan orderbook.OrderJournalEvent
 	// rescan latches when the queue overflowed; the worker then rebuilds
 	// any unscheduled fills from the order journal.
@@ -46,17 +46,17 @@ type setupMarkoutRuntime struct {
 	reads chan struct{}
 	wg    sync.WaitGroup
 	// quote replaces the exact-contract broker read in tests.
-	quote func(context.Context, rpc.ContractParams, time.Duration) (setupmarkouts.Quote, error)
+	quote func(context.Context, rpc.ContractParams, time.Duration) (setuprecord.MarkoutQuote, error)
 }
 
-func newSetupMarkoutRuntime(store *setupmarkouts.Store) *setupMarkoutRuntime {
+func newSetupMarkoutRuntime(store *setuprecord.Markouts) *setupMarkoutRuntime {
 	return &setupMarkoutRuntime{store: store, fills: make(chan orderbook.OrderJournalEvent, setupMarkoutFillQueue), inFlight: map[string]bool{}, reads: make(chan struct{}, setupMarkoutMaxReads)}
 }
 
 // offerSetupMarkoutFill is called after a lifecycle event is durably
 // journaled. It never blocks: a full queue latches a journal rescan.
 func (s *Server) offerSetupMarkoutFill(ev orderbook.OrderJournalEvent) {
-	if s == nil || s.setups.setupMarkouts == nil || !setupmarkouts.Eligible(ev) {
+	if s == nil || s.setups.setupMarkouts == nil || !setuprecord.MarkoutEligible(ev) {
 		return
 	}
 	select {
@@ -80,14 +80,14 @@ func (s *Server) setupMarkoutCalendar() *marketcal.Calendar {
 // scheduleSetupMarkoutFill persists both horizons for one journaled fill.
 func (s *Server) scheduleSetupMarkoutFill(ctx context.Context, ev orderbook.OrderJournalEvent) {
 	rt := s.setups.setupMarkouts
-	if rt == nil || !setupmarkouts.Eligible(ev) {
+	if rt == nil || !setuprecord.MarkoutEligible(ev) {
 		return
 	}
 	now := s.setupMarkoutNow()
 	if since := rt.store.TrackingSince(); !ev.At.IsZero() && ev.At.Before(since) {
 		return
 	}
-	if err := rt.store.Add(ctx, setupmarkouts.TargetsFor(ev, s.setupMarkoutCalendar(), now), now); err != nil {
+	if err := rt.store.Add(ctx, setuprecord.MarkoutTargets(ev, s.setupMarkoutCalendar(), now), now); err != nil {
 		s.warnf("setup markout schedule for order %s: %v", ev.OrderRef, err)
 	}
 }
@@ -112,7 +112,7 @@ func (s *Server) rescanSetupMarkoutFills(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		if ev.At.Before(since) || !setupmarkouts.Eligible(ev) {
+		if ev.At.Before(since) || !setuprecord.MarkoutEligible(ev) {
 			continue
 		}
 		s.scheduleSetupMarkoutFill(ctx, ev)
@@ -129,7 +129,7 @@ func (s *Server) sweepSetupMarkouts(ctx context.Context, now time.Time) {
 	var missed []rpc.SetupMarkoutTarget
 	for _, t := range rt.store.Pending() {
 		if now.After(t.TargetAt) && !rt.isInFlight(t) {
-			missed = append(missed, setupmarkouts.Missing(t, "capture_window_missed", now))
+			missed = append(missed, setuprecord.MissingMarkout(t, "capture_window_missed", now))
 		}
 	}
 	if len(missed) == 0 {
@@ -143,7 +143,7 @@ func (s *Server) sweepSetupMarkouts(ctx context.Context, now time.Time) {
 func (rt *setupMarkoutRuntime) isInFlight(t rpc.SetupMarkoutTarget) bool {
 	rt.inFlightMu.Lock()
 	defer rt.inFlightMu.Unlock()
-	return rt.inFlight[setupmarkouts.Key(t)]
+	return rt.inFlight[setuprecord.MarkoutKey(t)]
 }
 
 // runSetupMarkoutLoop owns scheduling and resolution. It starts with a

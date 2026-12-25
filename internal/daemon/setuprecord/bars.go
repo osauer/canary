@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package setuprecord
 
 import (
 	"context"
@@ -11,10 +11,18 @@ import (
 
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/setups"
+	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
 
-// setupProfileCache holds complete, comparable prior sessions per contract,
-// and the latest current-session read per contract (setup_current.go). It is
+// SessionReader reads session bars at the broker and says whether a broker
+// session is still the connected one.
+type SessionReader interface {
+	Current(broker.SessionBinding) bool
+	SessionBars(context.Context, broker.Instrument, time.Time, time.Time, time.Duration) ([]broker.Bar, error)
+}
+
+// Bars holds complete, comparable prior sessions per contract,
+// and the latest current-session read per contract (current.go). It is
 // disposable market evidence, not a candidate or execution ledger, and a
 // restart discards it.
 //
@@ -32,72 +40,72 @@ import (
 //
 // mu guards the rows; gate serializes cold acquisition only, so a cached
 // profile never waits behind another contract's broker reads.
-type setupProfileCache struct {
+type Bars struct {
 	mu   sync.Mutex
 	gate chan struct{}
-	rows map[string]*setupProfileRow
+	rows map[string]*baselineRow
 	// misses remembers incomplete or failed baseline reads per contract and
 	// session date, so a symbol with a gap in its history is not re-read on
 	// every poll.
-	misses map[setupMissKey]setupProfileMiss
-	// live is the session date of the latest current (non --at) evaluation;
+	misses map[missKey]baselineMiss
+	// Live is the session date of the latest current (non --at) evaluation;
 	// today holds the distinct contracts evaluated on it.
 	live  string
 	today map[string]bool
 	// tick orders row use for least-recently-used eviction.
 	tick uint64
 	// current holds the latest current-session read per contract, and
-	// flights the reads in progress (setup_current.go).
-	current map[string]*setupCurrentBars
-	flights map[string]*setupCurrentFlight
+	// flights the reads in progress (current.go).
+	current map[string]*CurrentBars
+	flights map[string]*currentFlight
 	// waitForTest observes a request blocking on a busy gate;
 	// currentWaitForTest one waiting for another request's current read.
 	waitForTest        func()
 	currentWaitForTest func()
 }
 
-// Row bounds: at least setupProfileRowsMin rows, growing with the distinct
-// contracts evaluated in the live session up to setupProfileRowsMax.
+// Row bounds: at least rowsMin rows, growing with the distinct
+// contracts evaluated in the live session up to rowsMax.
 const (
-	setupProfileRowsMin = 20
-	setupProfileRowsMax = 40
+	rowsMin = 20
+	rowsMax = 40
 )
 
-// setupProfileRow holds one contract's complete prior sessions by date.
-type setupProfileRow struct {
-	sessions map[string]setupProfileSession
-	// session is the latest session date this row served; used is its last
+// baselineRow holds one contract's complete prior sessions by date.
+type baselineRow struct {
+	sessions map[string]heldSession
+	// Session is the latest session date this row served; used is its last
 	// use on the cache tick.
 	session string
 	used    uint64
 }
 
-// setupProfileSession is one complete comparable prior session and the daemon
+// heldSession is one complete comparable prior session and the daemon
 // time the read that returned its bars completed.
-type setupProfileSession struct {
+type heldSession struct {
 	session  setups.Session
 	acquired time.Time
 }
 
-// setupProfileMissTTL is how long an incomplete or failed baseline read is
+// missTTL is how long an incomplete or failed baseline read is
 // answered from memory before the next evaluation reads again.
-const setupProfileMissTTL = 15 * time.Minute
+const missTTL = 15 * time.Minute
 
-// setupProfileMissLimit bounds remembered misses; expired ones go first.
-const setupProfileMissLimit = 256
+// missLimit bounds remembered misses; expired ones go first.
+const missLimit = 256
 
-type setupMissKey struct{ contract, session string }
+type missKey struct{ contract, session string }
 
-// setupProfileMiss is why a baseline window could not be completed, and when.
-type setupProfileMiss struct {
+// baselineMiss is why a baseline window could not be completed, and when.
+type baselineMiss struct {
 	reason string
 	at     time.Time
 }
 
 // text is the miss as a reason detail naming when the next read may happen,
 // on the daemon clock rounded up to the minute.
-func (m setupProfileMiss) text() string {
-	retry := m.at.Add(setupProfileMissTTL)
+func (m baselineMiss) text() string {
+	retry := m.at.Add(missTTL)
 	if minute := retry.Truncate(time.Minute); !minute.Equal(retry) {
 		retry = minute.Add(time.Minute)
 	}
@@ -105,32 +113,32 @@ func (m setupProfileMiss) text() string {
 }
 
 // miss returns the remembered reason for contract and session while it is
-// younger than setupProfileMissTTL.
-func (p *setupProfileCache) miss(contract, session string, now time.Time) (string, bool) {
+// younger than missTTL.
+func (p *Bars) miss(contract, session string, now time.Time) (string, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	m, ok := p.misses[setupMissKey{contract, session}]
-	if !ok || !now.Before(m.at.Add(setupProfileMissTTL)) {
+	m, ok := p.misses[missKey{contract, session}]
+	if !ok || !now.Before(m.at.Add(missTTL)) {
 		return "", false
 	}
 	return m.text(), true
 }
 
 // rememberMiss records a failed acquisition and returns its reason detail.
-func (p *setupProfileCache) rememberMiss(contract, session, reason string, at time.Time) string {
+func (p *Bars) rememberMiss(contract, session, reason string, at time.Time) string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.misses == nil {
-		p.misses = map[setupMissKey]setupProfileMiss{}
+		p.misses = map[missKey]baselineMiss{}
 	}
 	for k, m := range p.misses {
-		if !at.Before(m.at.Add(setupProfileMissTTL)) {
+		if !at.Before(m.at.Add(missTTL)) {
 			delete(p.misses, k)
 		}
 	}
-	key := setupMissKey{contract, session}
-	if _, ok := p.misses[key]; !ok && len(p.misses) >= setupProfileMissLimit {
-		var oldest setupMissKey
+	key := missKey{contract, session}
+	if _, ok := p.misses[key]; !ok && len(p.misses) >= missLimit {
+		var oldest missKey
 		var oldestAt time.Time
 		for k, m := range p.misses {
 			if oldestAt.IsZero() || m.at.Before(oldestAt) {
@@ -139,18 +147,18 @@ func (p *setupProfileCache) rememberMiss(contract, session, reason string, at ti
 		}
 		delete(p.misses, oldest)
 	}
-	m := setupProfileMiss{reason: reason, at: at}
+	m := baselineMiss{reason: reason, at: at}
 	p.misses[key] = m
 	return m.text()
 }
 
-func (p *setupProfileCache) clearMiss(contract, session string) {
+func (p *Bars) clearMiss(contract, session string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	delete(p.misses, setupMissKey{contract, session})
+	delete(p.misses, missKey{contract, session})
 }
 
-func (p *setupProfileCache) lock(ctx context.Context) error {
+func (p *Bars) lock(ctx context.Context) error {
 	p.mu.Lock()
 	if p.gate == nil {
 		p.gate = make(chan struct{}, 1)
@@ -172,12 +180,13 @@ func (p *setupProfileCache) lock(ctx context.Context) error {
 		return ctx.Err()
 	}
 }
-func (p *setupProfileCache) unlock() { <-p.gate }
+
+func (p *Bars) unlock() { <-p.gate }
 
 // rowKey names the row serving an evaluation of contract on session. Current
 // evaluations advance the live session; a replay of that same session shares
 // the live row because its window is identical.
-func (p *setupProfileCache) rowKey(contract, session string, historical bool) string {
+func (p *Bars) rowKey(contract, session string, historical bool) string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if !historical && session > p.live {
@@ -194,15 +203,15 @@ func (p *setupProfileCache) rowKey(contract, session string, historical bool) st
 }
 
 // capacity is the row bound for the live session.
-func (p *setupProfileCache) capacity() int {
-	return min(setupProfileRowsMax, max(setupProfileRowsMin, len(p.today)))
+func (p *Bars) capacity() int {
+	return min(rowsMax, max(rowsMin, len(p.today)))
 }
 
 // admit makes room for a new row serving session and reports whether it may
 // be kept. At capacity one row is evicted: the least recently used row not
 // serving the live session, else, for a live row only, the least recently
 // used row overall.
-func (p *setupProfileCache) admit(session string) bool {
+func (p *Bars) admit(session string) bool {
 	if len(p.rows) < p.capacity() {
 		return true
 	}
@@ -224,17 +233,17 @@ func (p *setupProfileCache) admit(session string) bool {
 // assemble returns the window's sessions in order with their oldest
 // acquisition, or the window sessions the row does not hold. It marks the
 // row used for session.
-func (p *setupProfileCache) assemble(key, session string, window []setups.Session) ([]setups.Session, time.Time, []setups.Session) {
+func (p *Bars) assemble(key, session string, window []setups.Session) ([]setups.Session, time.Time, []setups.Session) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	row := p.rows[key]
 	if row != nil {
 		p.touch(row, session)
 	}
-	return assembleSetupRow(row, window)
+	return assembleRow(row, window)
 }
 
-func (p *setupProfileCache) touch(row *setupProfileRow, session string) {
+func (p *Bars) touch(row *baselineRow, session string) {
 	p.tick++
 	row.used = p.tick
 	if session > row.session {
@@ -242,7 +251,7 @@ func (p *setupProfileCache) touch(row *setupProfileRow, session string) {
 	}
 }
 
-func assembleSetupRow(row *setupProfileRow, window []setups.Session) ([]setups.Session, time.Time, []setups.Session) {
+func assembleRow(row *baselineRow, window []setups.Session) ([]setups.Session, time.Time, []setups.Session) {
 	prior := make([]setups.Session, 0, len(window))
 	var observed time.Time
 	var missing []setups.Session
@@ -273,15 +282,15 @@ func assembleSetupRow(row *setupProfileRow, window []setups.Session) ([]setups.S
 // fill stores newly read complete sessions, drops sessions that fell out of
 // the window, and returns the window as assemble would. A row that may not be
 // kept still serves this evaluation.
-func (p *setupProfileCache) fill(key, session string, window []setups.Session, complete []setupProfileSession) ([]setups.Session, time.Time, []setups.Session) {
+func (p *Bars) fill(key, session string, window []setups.Session, complete []heldSession) ([]setups.Session, time.Time, []setups.Session) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.rows == nil {
-		p.rows = map[string]*setupProfileRow{}
+		p.rows = map[string]*baselineRow{}
 	}
 	row := p.rows[key]
 	if row == nil {
-		row = &setupProfileRow{sessions: map[string]setupProfileSession{}}
+		row = &baselineRow{sessions: map[string]heldSession{}}
 		if len(complete) > 0 && p.admit(session) {
 			p.rows[key] = row
 		}
@@ -299,13 +308,13 @@ func (p *setupProfileCache) fill(key, session string, window []setups.Session, c
 			delete(row.sessions, date)
 		}
 	}
-	return assembleSetupRow(row, window)
+	return assembleRow(row, window)
 }
 
-// baseline returns the window's complete sessions for one contract, read at
+// Baseline returns the window's complete sessions for one contract, read at
 // most once, and the oldest acquisition among them. Otherwise it says why there
 // is no baseline.
-func (p *setupProfileCache) baseline(ctx context.Context, c setupSessionReader, clock func() time.Time, binding broker.SessionBinding, contract broker.Instrument, contractKey, session string, window []setups.Session, now time.Time, historical bool) ([]setups.Session, time.Time, string) {
+func (p *Bars) Baseline(ctx context.Context, c SessionReader, clock func() time.Time, binding broker.SessionBinding, contract broker.Instrument, contractKey, session string, window []setups.Session, now time.Time, historical bool) ([]setups.Session, time.Time, string) {
 	key := p.rowKey(contractKey, session, historical)
 	// A cached profile is read without the gate. Cold collection is serialized
 	// so one watchlist cannot fan out into hundreds of HMDS reads; the
@@ -350,12 +359,12 @@ func (p *setupProfileCache) baseline(ctx context.Context, c setupSessionReader, 
 
 // acquire reads only the window sessions the cache lacks, keeps
 // every complete session it received, and reports an incomplete window.
-func (p *setupProfileCache) acquire(ctx context.Context, c setupSessionReader, clock func() time.Time, contract broker.Instrument, key, session string, window, missing []setups.Session) ([]setups.Session, time.Time, error) {
+func (p *Bars) acquire(ctx context.Context, c SessionReader, clock func() time.Time, contract broker.Instrument, key, session string, window, missing []setups.Session) ([]setups.Session, time.Time, error) {
 	var bars []broker.Bar
 	var readErr error
-	for _, r := range setupFetchRanges(missing) {
-		got, err := collectSetupHistory(ctx, r[0], r[1], func(ctx context.Context, start, end time.Time) ([]broker.Bar, error) {
-			return c.SessionBars(ctx, contract, start, end, setupBaselineReadTimeout)
+	for _, r := range fetchRanges(missing) {
+		got, err := collectHistory(ctx, r[0], r[1], func(ctx context.Context, start, end time.Time) ([]broker.Bar, error) {
+			return c.SessionBars(ctx, contract, start, end, baselineReadTimeout)
 		})
 		if err == nil && len(bars)+len(got) > 2000 {
 			err = fmt.Errorf("setup_history_exceeds_2000_bars")
@@ -367,10 +376,10 @@ func (p *setupProfileCache) acquire(ctx context.Context, c setupSessionReader, c
 		bars = append(bars, got...)
 	}
 	acquired := clock()
-	var complete []setupProfileSession
-	for _, session := range attachSetupBars(missing, bars) {
+	var complete []heldSession
+	for _, session := range AttachBars(missing, bars) {
 		if setups.ValidateSession(session, true) == nil {
-			complete = append(complete, setupProfileSession{session: session, acquired: acquired})
+			complete = append(complete, heldSession{session: session, acquired: acquired})
 		}
 	}
 	prior, observed, still := p.fill(key, session, window, complete)
@@ -383,13 +392,13 @@ func (p *setupProfileCache) acquire(ctx context.Context, c setupSessionReader, c
 	return prior, observed, nil
 }
 
-// setupFetchRanges groups sessions (ordered by open) into reads spanning at
-// most setupReadSpan, so each range is one paced historical request. A range
+// fetchRanges groups sessions (ordered by open) into reads spanning at
+// most ReadSpan, so each range is one paced historical request. A range
 // may cover sessions already held; their bars are not re-attached.
-func setupFetchRanges(missing []setups.Session) [][2]time.Time {
+func fetchRanges(missing []setups.Session) [][2]time.Time {
 	var out [][2]time.Time
 	for _, m := range missing {
-		if n := len(out); n > 0 && !m.Close.After(out[n-1][0].Add(setupReadSpan)) {
+		if n := len(out); n > 0 && !m.Close.After(out[n-1][0].Add(ReadSpan)) {
 			out[n-1][1] = m.Close
 			continue
 		}
@@ -397,3 +406,15 @@ func setupFetchRanges(missing []setups.Session) [][2]time.Time {
 	}
 	return out
 }
+
+// ReadSpan is the longest stretch one baseline request covers: five
+// weeks hold a 20-session window, so a stock never read before costs one
+// request. Every history request queues for a pacing token behind the
+// daemon's other reads; one request has waited 27 to 80
+// seconds, and the five weekly requests a new stock then needed outran the
+// evaluation's 150 seconds.
+const ReadSpan = ibkrlib.SetupBarsMaxSpan
+
+// baselineReadTimeout is the broker's time to answer one baseline
+// request, which may carry a whole window.
+const baselineReadTimeout = time.Minute
