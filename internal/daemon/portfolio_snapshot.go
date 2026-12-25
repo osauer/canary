@@ -21,9 +21,6 @@ import (
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
-func currentPortfolioAuthority(a *rpc.AccountDataAuthority) bool {
-	return a != nil && a.Availability == rpc.AccountDataAvailable && a.Freshness == rpc.AccountDataFreshnessCurrent && a.Scope.AccountID != "" && a.Scope.AccountMode != ""
-}
 func (s *Server) handlePortfolioSnapshot(ctx context.Context) (*rpc.PortfolioSnapshotResult, error) {
 	c := s.gatewayConnector()
 	if c == nil {
@@ -41,7 +38,7 @@ func (s *Server) handlePortfolioSnapshot(ctx context.Context) (*rpc.PortfolioSna
 	if err != nil {
 		return nil, err
 	}
-	if !currentPortfolioAuthority(p.Authority) || !currentPortfolioAuthority(a.Authority) || p.Authority.Scope != a.Authority.Scope || a.BaseCurrency == "" || p.Portfolio == nil || p.Portfolio.BaseCurrency != a.BaseCurrency {
+	if !stateio.AccountDataCurrent(p.Authority) || !stateio.AccountDataCurrent(a.Authority) || p.Authority.Scope != a.Authority.Scope || a.BaseCurrency == "" || p.Portfolio == nil || p.Portfolio.BaseCurrency != a.BaseCurrency {
 		return nil, errors.New("current consistent portfolio scope unavailable")
 	}
 	classes := resolveUnderlyingClassifications(ctx, p, s.brokerClassificationResolver(c, binding))

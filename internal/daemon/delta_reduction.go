@@ -185,7 +185,7 @@ func measureDeltaReduction(pos *rpc.PositionsResult, scope stateio.BrokerScope, 
 	case underlying == "" || len(changes) == 0 || changes[0].ConID <= 0:
 		ev.Reason = "the order names no held position"
 		return ev
-	case pos == nil || !currentPortfolioAuthority(pos.Authority):
+	case pos == nil || !stateio.AccountDataCurrent(pos.Authority):
 		ev.Reason = "Canary has no current positions; preview again"
 		return ev
 	case !strings.EqualFold(strings.TrimSpace(pos.Authority.Scope.AccountID), strings.TrimSpace(scope.Account)) ||

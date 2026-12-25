@@ -55,7 +55,7 @@ func uncoveredShortBlocker(pos *rpc.PositionsResult, scope stateio.BrokerScope, 
 		return &rpc.TradingBlocker{Code: previewUncoveredShortCode, Message: message, Action: "Preview the order again once positions are current."}
 	}
 	switch {
-	case pos == nil || !currentPortfolioAuthority(pos.Authority):
+	case pos == nil || !stateio.AccountDataCurrent(pos.Authority):
 		return wait("it has no current positions")
 	case !strings.EqualFold(strings.TrimSpace(pos.Authority.Scope.AccountID), strings.TrimSpace(scope.Account)) ||
 		!strings.EqualFold(strings.TrimSpace(pos.Authority.Scope.AccountMode), strings.TrimSpace(scope.Mode)):

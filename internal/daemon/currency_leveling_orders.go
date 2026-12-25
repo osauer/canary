@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/fxrates"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -94,7 +95,7 @@ func normalizePreviewFXContract(in rpc.ContractParams) (rpc.ContractParams, erro
 	if out.Exchange == "" {
 		out.Exchange = rpc.CurrencyLevelingExchange
 	}
-	pair, _, err := canonicalOrderFXContract(out.Symbol, out.Currency)
+	pair, _, err := fxrates.MajorPair(out.Symbol, out.Currency)
 	switch {
 	case out.Exchange != rpc.CurrencyLevelingExchange:
 		return rpc.ContractParams{}, errBadRequest("a CASH preview is a conversion on IDEALPRO only")
@@ -249,7 +250,7 @@ func currencyLevelingReduceException(prop rpc.TradeProposal) (currencyLevelingEx
 		return none, false
 	}
 	c := prop.Contract
-	pair, _, err := canonicalOrderFXContract(b.Currency, b.FundingCurrency)
+	pair, _, err := fxrates.MajorPair(b.Currency, b.FundingCurrency)
 	wantAction := rpc.OrderActionBuy
 	if b.Currency == pair.Currency {
 		wantAction = rpc.OrderActionSell

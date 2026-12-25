@@ -18,7 +18,7 @@ func (e *proposalEngine) observeCashSweepFunding(acct *rpc.AccountResult, pos *r
 	in := risk.CashSweepOperationalInput{AsOf: now, Source: "live_partial", PolicyFingerprint: pol.FingerprintKey(),
 		AccountReceiptAt: cash.AccountReceiptAt, PositionsReceiptAt: cash.PositionsReceiptAt, TakeoverGapPct: pol.TakeoverGapPct,
 		CoverageCreditMode: risk.CashSweepCoverageUncredited}
-	if acct == nil || pos == nil || !currentPortfolioAuthority(acct.Authority) || !currentPortfolioAuthority(pos.Authority) ||
+	if acct == nil || pos == nil || !stateio.AccountDataCurrent(acct.Authority) || !stateio.AccountDataCurrent(pos.Authority) ||
 		(acct.Authority.Source != rpc.AccountDataSourceAccountSummaryRequest && acct.Authority.Source != rpc.AccountDataSourceAccountUpdatesCache) || pos.Authority.Source != rpc.AccountDataSourcePortfolioStream || !pos.Authority.PortfolioComplete ||
 		acct.Authority.Scope != accountDataScope(scope) || pos.Authority.Scope != accountDataScope(scope) || acct.AccountID != scope.Account || pos.AccountID != scope.Account ||
 		cash.AccountReceiptAt.IsZero() || cash.AccountReceiptAt.After(now) || cash.PositionsReceiptAt.IsZero() || cash.PositionsReceiptAt.After(now) ||

@@ -130,7 +130,7 @@ func (s *Server) buildAccountSummaryWithAuthority(ctx context.Context, observe b
 	snap, observed := s.fillAccountDailyPnL(ctx, c, res, scope.Account)
 	pnlSessionKey := s.observeAccountDailyPnL(res, scope, snap, observed)
 	res.Authority = accountResultDataAuthority(scope, raw, provenance, res)
-	if currentPortfolioAuthority(res.Authority) && provenance == broker.ProvenanceRequest {
+	if stateio.AccountDataCurrent(res.Authority) && provenance == broker.ProvenanceRequest {
 		// The wire value carries the client's own socket epoch, so the read's
 		// session goes back through the adapter that captured it.
 		origin, _ := a.Concrete(snapshot.source.binding)
@@ -335,7 +335,7 @@ func (s *Server) accountCapitalReading(ctx context.Context, read accountSummaryR
 		if s.accounts.fillQuotes != nil {
 			pnl.Fills = func(from, to time.Time) ([]rpc.FillQuoteRecord, bool) { return s.mandateFillsBetween(scope, from, to) }
 		}
-		if currentPortfolioAuthority(res.Authority) && read.provenance == broker.ProvenanceRequest {
+		if stateio.AccountDataCurrent(res.Authority) && read.provenance == broker.ProvenanceRequest {
 			valuation = reconcile.CaptureValuation(read.raw, positions, res.AsOf, s.marketCaches.reconFX.quotes(ctx, read.raw, s.nowUTC(), s.fetchReconFXQuote))
 		}
 	}

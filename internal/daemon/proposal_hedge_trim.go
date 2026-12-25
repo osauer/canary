@@ -15,6 +15,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
+	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/mandate"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -73,7 +74,7 @@ func (e *proposalEngine) hedgeTrimPlan(ctx context.Context, acct *rpc.AccountRes
 func (e *proposalEngine) hedgeTrimAssessment(ctx context.Context, acct *rpc.AccountResult, pos *rpc.PositionsResult, now time.Time) (risk.HedgeTrimAssessment, risk.RulebookPolicy, string) {
 	// A positions read that is not current and whole can have lost its long
 	// lines, which reads as an over-sized hedge.
-	if pos == nil || !currentPortfolioAuthority(pos.Authority) || !pos.Authority.PortfolioComplete {
+	if pos == nil || !stateio.AccountDataCurrent(pos.Authority) || !pos.Authority.PortfolioComplete {
 		return risk.HedgeTrimAssessment{State: risk.HedgeTrimBookIncomplete, Reason: "the positions read is not current and complete"}, risk.RulebookPolicy{}, ""
 	}
 	in, pol, ok := e.issuerConcentrationInputs(ctx, acct, pos, now)

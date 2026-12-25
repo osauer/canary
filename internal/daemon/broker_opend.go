@@ -415,7 +415,7 @@ func (s *Server) opendPositions(ctx context.Context, p rpc.PositionsListParams, 
 	holdings.AddFXSensitivity(res.Portfolio, ledger, baseCcy)
 	completedAt := time.Now().UTC()
 	res.Authority = positionsResultDataAuthority(expectedScope, health, completedAt)
-	res.Authority.PortfolioComplete = wantSym == "" && strings.TrimSpace(p.Type) == "" && len(res.NotServed) == 0 && currentPortfolioAuthority(res.Authority)
+	res.Authority.PortfolioComplete = wantSym == "" && strings.TrimSpace(p.Type) == "" && len(res.NotServed) == 0 && stateio.AccountDataCurrent(res.Authority)
 	authorityScope := expectedScope
 	if !s.opendBroker.opend.Current(binding) || !sameBrokerScope(expectedScope, s.currentBrokerStateScope()) {
 		authorityScope = stateio.BrokerScope{}

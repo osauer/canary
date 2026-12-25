@@ -6,6 +6,8 @@ package daemon
 import (
 	"strings"
 	"testing"
+
+	"github.com/osauer/canary/v5/internal/daemon/fxrates"
 )
 
 // The rate behind a cross-currency order's limit check comes from the pair the
@@ -65,10 +67,10 @@ func TestOrderFXEvidenceRefusesAPairTheBrokerDoesNotList(t *testing.T) {
 // the cash engine's pairs, and the row saying a currency has one, are unchanged.
 func TestReadingAnAsianPairWidensNoConversion(t *testing.T) {
 	for _, currency := range []string{"HKD", "SGD"} {
-		if _, _, err := canonicalOrderFXContract(currency, "USD"); err == nil {
+		if _, _, err := fxrates.MajorPair(currency, "USD"); err == nil {
 			t.Errorf("%s became a pair the cash engine converts", currency)
 		}
-		if _, listed := orderFXBasePriority[currency]; listed {
+		if fxrates.IsMajor(currency) {
 			t.Errorf("%s shows as a currency with a conversion pair", currency)
 		}
 	}

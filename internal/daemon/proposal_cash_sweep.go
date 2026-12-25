@@ -1142,7 +1142,7 @@ func cashSweepReadCash(in *cashSweepInput, bucket *policyfiles.CashSweep, acct *
 // cashSweepNLV is the account's net liquidation value in base currency from
 // a current account read for the connected account; nil otherwise.
 func cashSweepNLV(acct *rpc.AccountResult) *float64 {
-	if acct == nil || !currentPortfolioAuthority(acct.Authority) || acct.AccountID != acct.Authority.Scope.AccountID ||
+	if acct == nil || !stateio.AccountDataCurrent(acct.Authority) || acct.AccountID != acct.Authority.Scope.AccountID ||
 		acct.Authority.Fields == nil || !acct.Authority.Fields.NetLiquidation || !positiveFinite(acct.NetLiquidation) {
 		return nil
 	}
@@ -1150,7 +1150,7 @@ func cashSweepNLV(acct *rpc.AccountResult) *float64 {
 }
 
 func cashSweepLedgerAt(acct *rpc.AccountResult, now time.Time) (string, map[string]cashSweepLedgerRow, string) {
-	if acct == nil || !currentPortfolioAuthority(acct.Authority) || acct.AccountID != acct.Authority.Scope.AccountID {
+	if acct == nil || !stateio.AccountDataCurrent(acct.Authority) || acct.AccountID != acct.Authority.Scope.AccountID {
 		return "", nil, "the account summary is not current for the connected account; cash is unavailable, not zero"
 	}
 	fields := acct.Authority.Fields

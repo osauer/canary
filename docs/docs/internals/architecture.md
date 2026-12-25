@@ -83,7 +83,7 @@ say what belongs in a part and what stays in the daemon itself.
 | `earnings` | Earnings dates. |
 | `flexstatements` | The broker's Flex statements: asking IBKR for them, judging the query, keeping the files and the store's view of them. |
 | `fxcontrib` | The year's currency contribution and the backfill of the daily statements it lacks. |
-| `fxrates` | The last known good currency rates. |
+| `fxrates` | What a currency rate is read from: the major pair the broker lists, and the last known good rate. |
 | `gammastore` | Zero-gamma storage and settlement arithmetic. |
 | `gammazero` | The zero-gamma compute, its schedule and its served results. |
 | `holdings` | Held positions in base currency: the ledger's rates, the rows, their totals and groups. |

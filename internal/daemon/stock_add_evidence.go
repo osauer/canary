@@ -122,7 +122,7 @@ func (s *Server) stockAddReadPortfolio(ctx context.Context, r *stockAddReads, ev
 	}
 	r.now = s.orderNow()
 	acct, pos := r.acct, r.pos
-	if acct == nil || pos == nil || !currentPortfolioAuthority(acct.Authority) || !currentPortfolioAuthority(pos.Authority) || !pos.Authority.PortfolioComplete || acct.Authority.Scope != pos.Authority.Scope || acct.Authority.BrokerReadSession != pos.Authority.BrokerReadSession || proposalPositionsUnprimed(pos, acct, r.health) {
+	if acct == nil || pos == nil || !stateio.AccountDataCurrent(acct.Authority) || !stateio.AccountDataCurrent(pos.Authority) || !pos.Authority.PortfolioComplete || acct.Authority.Scope != pos.Authority.Scope || acct.Authority.BrokerReadSession != pos.Authority.BrokerReadSession || proposalPositionsUnprimed(pos, acct, r.health) {
 		return fmt.Errorf("a complete same-session account and position read is required")
 	}
 	return nil

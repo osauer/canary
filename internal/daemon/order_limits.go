@@ -52,7 +52,7 @@ type orderLimitsNLVState struct {
 // recordOrderLimitsNLV keeps a successful, current, same-account account read
 // as the NLV the order cap scales with.
 func (s *Server) recordOrderLimitsNLV(res *rpc.AccountResult) {
-	if s == nil || res == nil || !currentPortfolioAuthority(res.Authority) || res.AccountID != res.Authority.Scope.AccountID ||
+	if s == nil || res == nil || !stateio.AccountDataCurrent(res.Authority) || res.AccountID != res.Authority.Scope.AccountID ||
 		res.Authority.Fields == nil || !res.Authority.Fields.NetLiquidation || !res.Authority.Fields.BaseCurrency ||
 		!positiveFinite(res.NetLiquidation) || normCcy(res.BaseCurrency) == "" {
 		return

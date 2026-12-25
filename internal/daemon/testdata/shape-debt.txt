@@ -157,14 +157,14 @@ order_lifecycle.go 302
 order_place_trading.go 164
 order_preview.go 1222
 order_read_model.go 398
-order_risk_authority.go 382
+order_risk_authority.go 354
 order_staging_store.go 186
 order_uncovered_short.go 156
 order_write_helpers.go 218
 owner_exit_plan.go 293
 platform_settings.go 892
 portfolio_plan.go 220
-portfolio_snapshot.go 159
+portfolio_snapshot.go 156
 proposal_automatic.go 369
 proposal_automatic_submit.go 229
 proposal_budget.go 999
@@ -327,7 +327,7 @@ subs.go 1
 [surface]
 
 [total]
-lines that need nothing of Server 48038
+lines that need nothing of Server 48007
 methods of Server and functions that take it 1420
 
 [lock]

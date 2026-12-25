@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
-
+	"github.com/osauer/canary/v5/internal/daemon/fxrates"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -807,7 +807,7 @@ func cashPolicyCurrencyRows(p policyfiles.Protection, b cashPolicyBook, currenci
 	rows = make([]rpc.CashPolicyCurrency, 0, len(currencies))
 	for _, ccy := range currencies {
 		row := rpc.CashPolicyCurrency{Currency: ccy, Buys: cashPolicyBuys(p.Cash.Sweep.ForCurrency(ccy))}
-		_, row.Pair = orderFXBasePriority[ccy]
+		row.Pair = fxrates.IsMajor(ccy)
 		if cash, ok := b.cash[ccy]; ok {
 			row.Cash = new(cash)
 		}

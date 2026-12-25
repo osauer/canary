@@ -12,6 +12,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
 )
@@ -55,7 +56,7 @@ type reduceSweepCandidate struct {
 // netPortfolioDollarDelta measures the whole signed book in base currency.
 // Any unmeasured holding makes the net direction unusable for a sweep.
 func netPortfolioDollarDelta(pos *rpc.PositionsResult) (net float64, complete bool) {
-	if pos == nil || !currentPortfolioAuthority(pos.Authority) {
+	if pos == nil || !stateio.AccountDataCurrent(pos.Authority) {
 		return 0, false
 	}
 	baseCcy := ""

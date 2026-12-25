@@ -89,7 +89,7 @@ a conversion is refused if it could:
 
 ### Pairs and session
 
-- Pairs are IDEALPRO's conventional majors (`canonicalOrderFXContract`). Any
+- Pairs are IDEALPRO's conventional majors (`fxrates.MajorPair`). Any
   other currency holds.
 - The session runs from Sunday 17:15 to Friday 17:00 New York time. It is
   closed daily 17:00–17:15.

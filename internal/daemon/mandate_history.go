@@ -20,6 +20,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/fxrates"
 	"github.com/osauer/canary/v5/internal/daemon/holdings"
 	"github.com/osauer/canary/v5/internal/daemon/markettape"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -266,7 +267,7 @@ func mandateFXNeed(base, ccy string) mandateHistoryNeed {
 
 // fxHistoryContract is the pair symbol.currency as the broker lists it. A
 // pair exists one way round only (EUR.USD, never USD.EUR), in the order of
-// the majors canonicalOrderFXContract keeps for order pricing; asked the
+// the majors fxrates.MajorPair keeps for order pricing; asked the
 // other way the broker has no such contract and the series stays missing
 // for good. So a pair of two majors comes back in the listed order,
 // whichever way it was asked. A pair outside those majors comes back as
@@ -275,7 +276,7 @@ func mandateFXNeed(base, ccy string) mandateHistoryNeed {
 // (fxSeriesQuotedIn).
 func fxHistoryContract(symbol, currency string) rpc.ContractParams {
 	symbol, currency = normCcy(symbol), normCcy(currency)
-	if listed, _, err := canonicalOrderFXContract(symbol, currency); err == nil {
+	if listed, _, err := fxrates.MajorPair(symbol, currency); err == nil {
 		symbol, currency = listed.Symbol, listed.Currency
 	}
 	// The venue is left out, as it always was: a kept series is found again

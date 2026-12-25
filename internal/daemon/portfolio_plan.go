@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -197,7 +198,7 @@ func (s *Server) handlePortfolioPlan(ctx context.Context, req *rpc.Request) (*rp
 // portfolioPlanBookComplete reports a complete, current account and portfolio
 // read in the same broker session and scope.
 func portfolioPlanBookComplete(acct *rpc.AccountResult, pos *rpc.PositionsResult, health ibkrlib.PortfolioStreamHealth) bool {
-	return acct != nil && pos != nil && currentPortfolioAuthority(acct.Authority) && currentPortfolioAuthority(pos.Authority) && pos.Authority.PortfolioComplete && acct.Authority.Scope == pos.Authority.Scope && acct.Authority.BrokerReadSession == pos.Authority.BrokerReadSession && !proposalPositionsUnprimed(pos, acct, health)
+	return acct != nil && pos != nil && stateio.AccountDataCurrent(acct.Authority) && stateio.AccountDataCurrent(pos.Authority) && pos.Authority.PortfolioComplete && acct.Authority.Scope == pos.Authority.Scope && acct.Authority.BrokerReadSession == pos.Authority.BrokerReadSession && !proposalPositionsUnprimed(pos, acct, health)
 }
 
 // portfolioPlanInputs is every source a plan was calculated from, as it was
@@ -244,7 +245,7 @@ func portfolioProposalEvidenceCurrent(snap rpc.TradeProposalSnapshot, acct *rpc.
 	if policy == "" || snap.PlanningPolicyFingerprint != policy {
 		return false
 	}
-	return acct != nil && pos != nil && currentPortfolioAuthority(pos.Authority) && currentPortfolioAuthority(a) && a.PortfolioComplete && !a.BrokerReadSession.DaemonStartedAt.IsZero() && a.BrokerReadSession.ConnectorGeneration > 0 && a.BrokerReadSession.SocketEpoch > 0 && a.Scope == pos.Authority.Scope && a.BrokerReadSession == pos.Authority.BrokerReadSession && snap.AccountID == a.Scope.AccountID && snap.AccountMode == a.Scope.AccountMode && !snap.LoadedFromState && len(snap.Blockers) == 0 && cadence > 0 && !snap.AsOf.IsZero() && !snap.AsOf.After(now) && now.Sub(snap.AsOf) <= cadence && snap.PlanningEvidence != "" && snap.PlanningEvidence == portfolioPlanBookFingerprint(acct, pos)
+	return acct != nil && pos != nil && stateio.AccountDataCurrent(pos.Authority) && stateio.AccountDataCurrent(a) && a.PortfolioComplete && !a.BrokerReadSession.DaemonStartedAt.IsZero() && a.BrokerReadSession.ConnectorGeneration > 0 && a.BrokerReadSession.SocketEpoch > 0 && a.Scope == pos.Authority.Scope && a.BrokerReadSession == pos.Authority.BrokerReadSession && snap.AccountID == a.Scope.AccountID && snap.AccountMode == a.Scope.AccountMode && !snap.LoadedFromState && len(snap.Blockers) == 0 && cadence > 0 && !snap.AsOf.IsZero() && !snap.AsOf.After(now) && now.Sub(snap.AsOf) <= cadence && snap.PlanningEvidence != "" && snap.PlanningEvidence == portfolioPlanBookFingerprint(acct, pos)
 }
 
 func portfolioTargetEvidence(policy *risk.PortfolioPlanPolicy, acct *rpc.AccountResult, pos *rpc.PositionsResult, watch *rpc.Watchlist, now time.Time) ([]risk.PortfolioTargetEvidence, []rpc.ContractParams) {

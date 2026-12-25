@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/briefview"
+	"github.com/osauer/canary/v5/internal/daemon/fxrates"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
@@ -428,7 +429,7 @@ func (p *currencyLevelingPlanner) planLoan(loan string, loanRate float64, spenda
 		if spendable[ccy] <= 0 {
 			continue
 		}
-		pair, _, err := canonicalOrderFXContract(loan, ccy)
+		pair, _, err := fxrates.MajorPair(loan, ccy)
 		name := pair.Symbol + "." + pair.Currency
 		switch {
 		case err != nil:
@@ -545,7 +546,7 @@ func (p *currencyLevelingPlanner) legs(loan string, loanRate, need float64, capp
 		spendable[payer] -= allot
 		payerRate := p.rate[payer]
 		allotUnits := allot / payerRate
-		pair, inverted, _ := canonicalOrderFXContract(loan, payer)
+		pair, inverted, _ := fxrates.MajorPair(loan, payer)
 		pair.PrimaryExch, pair.LocalSymbol = "", pair.Symbol+"."+pair.Currency
 		symbolRate, pairRate := rate, payerRate
 		if inverted {
