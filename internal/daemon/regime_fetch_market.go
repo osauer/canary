@@ -218,15 +218,15 @@ func fetchRegimeVIXTerm(ctx context.Context, deps *regimeDeps) rpc.RegimeVIXTerm
 		} else {
 			out.FieldsMissing = append(out.FieldsMissing, "vix_day_change")
 		}
-	} else if vixQ.dataType == rpc.MarketDataPrevClose {
+	} else if vixQ.DataType == rpc.MarketDataPrevClose {
 		// The price is the anchor itself: there is no change to state.
 		out.FieldsMissing = append(out.FieldsMissing, "vix_day_change")
-	} else if vixQ.price > 0 && vixQ.prevClose > 0 {
-		out.VIXPrevClose = new(vixQ.prevClose)
-		chg := (vixQ.price - vixQ.prevClose) / vixQ.prevClose * 100
+	} else if vixQ.Price > 0 && vixQ.PrevClose > 0 {
+		out.VIXPrevClose = new(vixQ.PrevClose)
+		chg := (vixQ.Price - vixQ.PrevClose) / vixQ.PrevClose * 100
 		out.VIXChangePct = &chg
 	}
-	if vixQ.price <= 0 {
+	if vixQ.Price <= 0 {
 		out.Status = rpc.RegimeStatusError
 		out.ErrorMessage = "VIX: no spot tick"
 		return out
@@ -237,9 +237,9 @@ func fetchRegimeVIXTerm(ctx context.Context, deps *regimeDeps) rpc.RegimeVIXTerm
 	// cold-frozen-mode calls even with a warm contract cache. 8 s
 	// matches the SPY 52w-high budget for the same reason.
 	vix3mQ := boundedSnapshot(ctx, deps, "VIX3M", 8*time.Second)
-	if vix3mQ.price > 0 {
-		out.VIX3M = new(vix3mQ.price)
-		out.VIX3MQuality = regimecore.VIX3MTickQuality(vix3mQ.observedAt, regimeNow(deps), vix3mQ.dataType)
+	if vix3mQ.Price > 0 {
+		out.VIX3M = new(vix3mQ.Price)
+		out.VIX3MQuality = regimecore.VIX3MTickQuality(vix3mQ.ObservedAt, regimeNow(deps), vix3mQ.DataType)
 		out.VIX3MSource = rpc.VIX3MSourceGateway
 	}
 	if offWindow {
@@ -250,13 +250,13 @@ func fetchRegimeVIXTerm(ctx context.Context, deps *regimeDeps) rpc.RegimeVIXTerm
 		resolveVIX3MOffWindow(&out, official, now)
 	}
 
-	out.VIX = new(vixQ.price)
-	out.VIXQuality = regimecore.FirmTickQuality(vixQ.observedAt, regimeNow(deps), vixQ.dataType, "VIX tick")
+	out.VIX = new(vixQ.Price)
+	out.VIXQuality = regimecore.FirmTickQuality(vixQ.ObservedAt, regimeNow(deps), vixQ.DataType, "VIX tick")
 	if out.VIX3M == nil {
 		// One arm of the pair is enough to be informative, but the
 		// ratio cannot be computed; surface VIX alone with an
 		// error_message so the consumer knows the ratio is missing.
-		out.DataType = vixQ.dataType
+		out.DataType = vixQ.DataType
 		out.Status = rpc.RegimeStatusError
 		out.ErrorMessage = "VIX3M: no tick within budget (thin CBOE index, common off-hours)"
 		if offWindow {
@@ -268,11 +268,11 @@ func fetchRegimeVIXTerm(ctx context.Context, deps *regimeDeps) rpc.RegimeVIXTerm
 	// frozen leg, or an official close standing in for one, was observed when
 	// this VIX print did not exist, so it anchors nothing.
 	if out.VIX3MSource == rpc.VIX3MSourceGateway &&
-		rpc.IsLiveDataType(vix3mQ.dataType) && rpc.IsLiveDataType(vixQ.dataType) {
-		out.VIX3MAnchorVIX = new(vixQ.price)
+		rpc.IsLiveDataType(vix3mQ.DataType) && rpc.IsLiveDataType(vixQ.DataType) {
+		out.VIX3MAnchorVIX = new(vixQ.Price)
 	}
 
-	r := vixQ.price / *out.VIX3M
+	r := vixQ.Price / *out.VIX3M
 	out.Ratio = &r
 	if out.VIX3MSource == rpc.VIX3MSourceOfficial {
 		// An end-of-day close is frozen evidence by construction, whatever
@@ -283,9 +283,9 @@ func fetchRegimeVIXTerm(ctx context.Context, deps *regimeDeps) rpc.RegimeVIXTerm
 	}
 	// The ratio is only as fresh as the staler leg. Both must be live
 	// to call the whole row "live".
-	out.DataType = vixQ.dataType
-	if !rpc.IsLiveDataType(vix3mQ.dataType) {
-		out.DataType = vix3mQ.dataType
+	out.DataType = vixQ.DataType
+	if !rpc.IsLiveDataType(vix3mQ.DataType) {
+		out.DataType = vix3mQ.DataType
 	}
 	if rpc.IsLiveDataType(out.DataType) {
 		out.Status = rpc.RegimeStatusOK
@@ -354,12 +354,12 @@ func fetchRegimeHYGSPY(ctx context.Context, deps *regimeDeps) rpc.RegimeHYGSPYDi
 	now := regimeNow(deps)
 
 	hygQ := boundedSnapshot(ctx, deps, "HYG", 5*time.Second)
-	hyg := hygQ.price
+	hyg := hygQ.Price
 	hygSpotMissing := hyg <= 0
 	if !hygSpotMissing {
 		out.HYGPrice = new(hyg)
-		out.HYGDataType = hygQ.dataType
-		out.HYGQuality = regimecore.FirmTickQuality(hygQ.observedAt, regimeNow(deps), hygQ.dataType, "HYG tick (ARCA)")
+		out.HYGDataType = hygQ.DataType
+		out.HYGQuality = regimecore.FirmTickQuality(hygQ.ObservedAt, regimeNow(deps), hygQ.DataType, "HYG tick (ARCA)")
 	}
 
 	// SPY: pull spot + 52-week high in one combined subscribe so tick
@@ -370,10 +370,10 @@ func fetchRegimeHYGSPY(ctx context.Context, deps *regimeDeps) rpc.RegimeHYGSPYDi
 	// because the Misc-Stats tick reliably arrives later than the
 	// price triple in observed traces.
 	spyQ := boundedSnapshotWith52WHigh(ctx, deps, "SPY", 8*time.Second)
-	spy, spyPrev, spy52 := spyQ.price, spyQ.prevClose, spyQ.week52High
+	spy, spyPrev, spy52 := spyQ.Price, spyQ.PrevClose, spyQ.Week52High
 	if spy > 0 {
 		out.SPYPrice = new(spy)
-		out.SPYQuality = regimecore.FirmTickQuality(spyQ.observedAt, regimeNow(deps), spyQ.dataType, "SPY tick")
+		out.SPYQuality = regimecore.FirmTickQuality(spyQ.ObservedAt, regimeNow(deps), spyQ.DataType, "SPY tick")
 	}
 	// SPY day-change anchor. Trading dates: the same tick-9 close the
 	// subscribe captures alongside the price triple, so the dashboard
@@ -393,7 +393,7 @@ func fetchRegimeHYGSPY(ctx context.Context, deps *regimeDeps) rpc.RegimeHYGSPYDi
 		} else {
 			out.FieldsMissing = append(out.FieldsMissing, "spy_day_change")
 		}
-	} else if spyQ.dataType == rpc.MarketDataPrevClose {
+	} else if spyQ.DataType == rpc.MarketDataPrevClose {
 		// The price is the anchor itself: there is no change to state.
 		out.FieldsMissing = append(out.FieldsMissing, "spy_day_change")
 	} else if spy > 0 && spyPrev > 0 {
@@ -411,7 +411,7 @@ func fetchRegimeHYGSPY(ctx context.Context, deps *regimeDeps) rpc.RegimeHYGSPYDi
 	scancel()
 	if spy52 > 0 {
 		out.SPY52WHigh = new(spy52)
-		out.SPY52WHighQuality = regimecore.FirmTickQuality(spyQ.observedAt, regimeNow(deps), spyQ.dataType, "SPY tick 165 (Misc Stats)")
+		out.SPY52WHighQuality = regimecore.FirmTickQuality(spyQ.ObservedAt, regimeNow(deps), spyQ.DataType, "SPY tick 165 (Misc Stats)")
 	} else {
 		// Frozen-mode fallback: in MarketDataType=2 the gateway sends
 		// the price triple as one static snapshot then goes silent —
@@ -521,10 +521,10 @@ func fetchRegimeHYGSPY(ctx context.Context, deps *regimeDeps) rpc.RegimeHYGSPYDi
 		return out
 	}
 	out.Status = rpc.RegimeStatusOK
-	if hygSpotMissing || (out.HYGDataType != "close" && !rpc.IsLiveDataType(hygQ.dataType)) {
+	if hygSpotMissing || (out.HYGDataType != "close" && !rpc.IsLiveDataType(hygQ.DataType)) {
 		out.Status = rpc.RegimeStatusStale
 	}
-	if spyQ.dataType == rpc.MarketDataPrevClose {
+	if spyQ.DataType == rpc.MarketDataPrevClose {
 		out.Status = rpc.RegimeStatusStale
 	}
 	if out.HYG50DMA != nil && !regimecore.HistoryCurrent(bars, now) {

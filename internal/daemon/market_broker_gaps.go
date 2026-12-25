@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"github.com/osauer/canary/v5/internal/broker"
+	"github.com/osauer/canary/v5/internal/daemon/briefquote"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -20,7 +21,7 @@ import (
 //
 // Modelled on regimecore.GapWarnings.
 func marketRowError(kind broker.Kind, row rpc.MarketInstrument, err error) string {
-	refusal := brokerRefusal(err)
+	refusal := briefquote.BrokerRefusal(err)
 	if refusal == nil {
 		return err.Error()
 	}

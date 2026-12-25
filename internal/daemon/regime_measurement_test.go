@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/briefquote"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -37,8 +38,8 @@ func TestLiveHYGCannotFreshenOldHistory(t *testing.T) {
 	var warnings []string
 	deps := hygSpotMissDeps(now.AddDate(0, 0, -10), &warnings)
 	deps.now = func() time.Time { return now }
-	deps.snapshot = func(context.Context, string, time.Duration) snapshotQuote {
-		return snapshotQuote{price: 79, dataType: "live", observedAt: now}
+	deps.snapshot = func(context.Context, string, time.Duration) briefquote.Quote {
+		return briefquote.Quote{Price: 79, DataType: "live", ObservedAt: now}
 	}
 	got := fetchRegimeHYGSPY(t.Context(), deps)
 	if got.Status != rpc.RegimeStatusStale || !slices.Contains(got.FieldsMissing, "hyg_history_stale") {

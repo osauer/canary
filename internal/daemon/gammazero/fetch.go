@@ -694,7 +694,7 @@ func gammaSourceFailureDiagnostic(
 // subscriptions — without a held underlying the gateway suppresses the
 // IV/Greeks tick stream and the leg fan-out lands ~0% useful data.
 // Acquire via Deps.HoldUnderlying at the call site so refcounting is honest
-// and the briefSnapshotFull subscribe/unsubscribe race that previously
+// and the brief-look subscribe/unsubscribe race that previously
 // tore the line down mid-fan-out is structurally excluded.
 //
 // pollErr is the poll's own reason for stopping and is only meaningful

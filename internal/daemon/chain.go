@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/chainrec"
+	"github.com/osauer/canary/v5/internal/daemon/briefquote"
 	"github.com/osauer/canary/v5/internal/daemon/gammastore"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/quotecache"
@@ -964,34 +965,34 @@ func (s *Server) chainSnapshotSpot(ctx context.Context, c *ibkrlib.Connector, sy
 		if s != nil {
 			warnf = s.warnf
 		}
-		return chainSpotFromSnapshot(briefSnapshotFull(ctx, c, symbol, timeout, warnf), time.Now())
+		return chainSpotFromSnapshot(briefquote.Read(ctx, c, symbol, timeout, warnf), time.Now())
 	}
 	release, err := s.marketCaches.subs.Hold(ctx, symbol)
 	if err != nil {
 		return chainSpotSelection{}
 	}
 	defer release()
-	return chainSpotFromSnapshot(briefSnapshotFullHeld(ctx, c, symbol, timeout), time.Now())
+	return chainSpotFromSnapshot(briefquote.ReadHeld(ctx, c, symbol, timeout), time.Now())
 }
 
-func chainSpotFromSnapshot(t snapshotTicks, asOf time.Time) chainSpotSelection {
-	dataType := t.dataType
+func chainSpotFromSnapshot(t briefquote.Ticks, asOf time.Time) chainSpotSelection {
+	dataType := t.DataType
 	if dataType == "" {
 		dataType = rpc.MarketDataLive
 	}
 	switch {
-	case t.last > 0:
-		return chainSpotSelection{Price: t.last, DataType: dataType, Source: "last", AsOf: asOf}
-	case t.bid > 0 && t.ask > 0:
-		return chainSpotSelection{Price: (t.bid + t.ask) / 2, DataType: dataType, Source: "mid", AsOf: asOf}
-	case t.bid > 0:
-		return chainSpotSelection{Price: t.bid, DataType: dataType, Source: "bid", AsOf: asOf}
-	case t.ask > 0:
-		return chainSpotSelection{Price: t.ask, DataType: dataType, Source: "ask", AsOf: asOf}
-	case t.mark > 0:
-		return chainSpotSelection{Price: t.mark, DataType: dataType, Source: "mark", AsOf: asOf}
-	case t.closePx > 0:
-		return chainSpotSelection{Price: t.closePx, DataType: rpc.MarketDataPrevClose, FeedType: dataType, Source: "prev_close", AsOf: asOf}
+	case t.Last > 0:
+		return chainSpotSelection{Price: t.Last, DataType: dataType, Source: "last", AsOf: asOf}
+	case t.Bid > 0 && t.Ask > 0:
+		return chainSpotSelection{Price: (t.Bid + t.Ask) / 2, DataType: dataType, Source: "mid", AsOf: asOf}
+	case t.Bid > 0:
+		return chainSpotSelection{Price: t.Bid, DataType: dataType, Source: "bid", AsOf: asOf}
+	case t.Ask > 0:
+		return chainSpotSelection{Price: t.Ask, DataType: dataType, Source: "ask", AsOf: asOf}
+	case t.Mark > 0:
+		return chainSpotSelection{Price: t.Mark, DataType: dataType, Source: "mark", AsOf: asOf}
+	case t.Close > 0:
+		return chainSpotSelection{Price: t.Close, DataType: rpc.MarketDataPrevClose, FeedType: dataType, Source: "prev_close", AsOf: asOf}
 	default:
 		return chainSpotSelection{}
 	}

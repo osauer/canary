@@ -15,6 +15,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
+	"github.com/osauer/canary/v5/internal/daemon/briefquote"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
 	"github.com/osauer/canary/v5/internal/daemon/quotecache"
 	"github.com/osauer/canary/v5/internal/marketcal"
@@ -104,11 +105,11 @@ func resolveBasePerCurrencyFXRate(ctx context.Context, c *ibkrlib.Connector, bas
 }
 
 func snapshotFXPrice(ctx context.Context, c *ibkrlib.Connector, pair string, timeout time.Duration) (float64, bool) {
-	q := briefSnapshotPriceWithClose(ctx, c, pair, timeout, nil)
-	if q.price <= 0 {
+	q := briefquote.ReadPrice(ctx, c, pair, timeout, nil)
+	if q.Price <= 0 {
 		return 0, false
 	}
-	return q.price, true
+	return q.Price, true
 }
 
 func mergeCurrencyLedgers(primary, fallback map[string]broker.CurrencyLedger) map[string]broker.CurrencyLedger {

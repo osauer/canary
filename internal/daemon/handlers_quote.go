@@ -1615,8 +1615,8 @@ func formatQuoteAge(d time.Duration) string {
 }
 
 // computeQuoteChange returns (change, change_pct) pointers given a current
-// price and prevClose. Both stay nil unless price and prevClose are present
-// and prevClose is strictly positive — no fabrication, no divide-by-zero.
+// price and briefquote.PrevClose. Both stay nil unless price and briefquote.PrevClose are present
+// and briefquote.PrevClose is strictly positive — no fabrication, no divide-by-zero.
 // Centralised here so quote, watchlist, scan, and position callers share
 // one formula.
 func computeQuoteChange(price, prevClose *float64) (*float64, *float64) {

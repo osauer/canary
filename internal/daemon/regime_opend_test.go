@@ -42,7 +42,7 @@ func TestOpenDRegimeReadsListedInputsAndRefusesIndicesAndFX(t *testing.T) {
 	defer cancel()
 
 	for _, sym := range []string{"HYG", "SPY"} {
-		if q := deps.snapshot(ctx, sym, 5*time.Second); q.price <= 0 || q.refusal != nil {
+		if q := deps.snapshot(ctx, sym, 5*time.Second); q.Price <= 0 || q.Refusal != nil {
 			t.Errorf("%s snapshot on OpenD: %+v", sym, q)
 		}
 		bars, err := deps.history(ctx, sym, 60)
@@ -51,7 +51,7 @@ func TestOpenDRegimeReadsListedInputsAndRefusesIndicesAndFX(t *testing.T) {
 		}
 	}
 	for _, sym := range []string{"VIX", "VIX3M", "USD.JPY"} {
-		if q := deps.snapshot(ctx, sym, 5*time.Second); !errors.Is(q.refusal, broker.ErrNotSupplied) || q.price != 0 {
+		if q := deps.snapshot(ctx, sym, 5*time.Second); !errors.Is(q.Refusal, broker.ErrNotSupplied) || q.Price != 0 {
 			t.Errorf("%s snapshot on OpenD is not refused as not supplied: %+v", sym, q)
 		}
 		if _, err := deps.history(ctx, sym, 60); !errors.Is(err, broker.ErrNotSupplied) {
@@ -60,7 +60,7 @@ func TestOpenDRegimeReadsListedInputsAndRefusesIndicesAndFX(t *testing.T) {
 	}
 	// The SPY 52-week high is in OpenD's snapshot only when the book carries
 	// it; the simulator's does not, so the regime's bar fallback supplies it.
-	if q := deps.snapshotWith52WHigh(ctx, "SPY", 5*time.Second); q.price <= 0 {
+	if q := deps.snapshotWith52WHigh(ctx, "SPY", 5*time.Second); q.Price <= 0 {
 		t.Errorf("SPY with 52-week high on OpenD: %+v", q)
 	}
 
