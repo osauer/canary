@@ -71,6 +71,8 @@ say what belongs in a part and what stays in the daemon itself.
 | Part | Job |
 |---|---|
 | `alertshadow` | Alert episodes. |
+| `bondline` | One bill or bond as the broker lists it: identity, class, size and price conventions, hours and last quote. |
+| `bondsource` | What public sources publish about bills and bonds: TreasuryDirect, the German Finance Agency, the ECB and OpenFIGI. |
 | `bookdelta` | A held line's base dollar delta and the delta-reducing exit rule. |
 | `briefview` | The brief's prose. |
 | `corestore` | The store, `daemon.db`: schema, transactions, backup and recovery. |

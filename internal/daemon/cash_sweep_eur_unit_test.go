@@ -6,6 +6,7 @@ package daemon
 import (
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -19,7 +20,7 @@ import (
 func TestCashSweepEURBillUnitMatchesBrokerWhatIf(t *testing.T) {
 	const brokerFacePerUnit, margin, face, price = 1000.0, 0.025, 50000.0, 99.7
 	for _, instrument := range []string{policyfiles.SweepDEBubill, policyfiles.SweepFRBTF} {
-		conv := cashSweepInstrumentConventions[instrument]
+		conv := bondline.ConventionOf(instrument)
 		if conv.FacePerUnit <= 0 {
 			t.Fatalf("%s has no unit", instrument)
 		}
@@ -35,10 +36,10 @@ func TestCashSweepEURBillUnitMatchesBrokerWhatIf(t *testing.T) {
 	}
 	// A working EUR bill order or fill in the journal is valued at the same
 	// unit; a EUR BOND line keeps its own, unproven by this evidence.
-	if conv, ok := cashSweepBondConvention("BILL", "EUR"); !ok || conv.FacePerUnit != brokerFacePerUnit || conv.QuantityUnit != rpc.BondQuantityUnitFace1000 {
+	if conv, ok := bondline.LineConvention("BILL", "EUR"); !ok || conv.FacePerUnit != brokerFacePerUnit || conv.QuantityUnit != rpc.BondQuantityUnitFace1000 {
 		t.Fatalf("EUR bill journal convention = %+v, %v", conv, ok)
 	}
-	if conv, ok := cashSweepBondConvention("BOND", "EUR"); !ok || conv.FacePerUnit != 1 || conv.QuantityUnit != rpc.BondQuantityUnitFace1 {
+	if conv, ok := bondline.LineConvention("BOND", "EUR"); !ok || conv.FacePerUnit != 1 || conv.QuantityUnit != rpc.BondQuantityUnitFace1 {
 		t.Fatalf("EUR bond convention = %+v, %v", conv, ok)
 	}
 }

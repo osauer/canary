@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Oliver Sauer
 // SPDX-License-Identifier: MIT
 
-package daemon
+package bondsource
 
 import (
 	"context"
@@ -22,10 +22,10 @@ import (
 const germanBillFactsheetBase = "https://www.deutsche-finanzagentur.de/bundeswertpapiere/factsheet/isin/"
 const germanBillMaxBody = 1 << 20
 
-// germanBill is issuer evidence only. It never fills broker-reported identity,
+// GermanBill is issuer evidence only. It never fills broker-reported identity,
 // currency or order units. A caller must independently bind the exact ISIN to
 // the broker contract before using its maturity for an order or holding.
-type germanBill struct {
+type GermanBill struct {
 	ISIN                               string
 	IssueDate, MaturityDate, FetchedAt time.Time
 }
@@ -40,42 +40,42 @@ var germanBillHTTPClient = &http.Client{
 
 // fetchGermanBill reads one exact official factsheet, without credentials or
 // redirects. Dates are checked at receipt. The daemon reads it through
-// germanBillCache, which keeps a receipt in memory only.
-func fetchGermanBill(ctx context.Context, isin string) (germanBill, error) {
+// GermanBills, which keeps a receipt in memory only.
+func fetchGermanBill(ctx context.Context, isin string) (GermanBill, error) {
 	return fetchGermanBillWith(ctx, germanBillHTTPClient, isin, time.Now)
 }
 
-func fetchGermanBillWith(ctx context.Context, client *http.Client, isin string, now func() time.Time) (germanBill, error) {
+func fetchGermanBillWith(ctx context.Context, client *http.Client, isin string, now func() time.Time) (GermanBill, error) {
 	if !strings.HasPrefix(isin, "DE") || !ibkrlib.ValidISIN(isin) {
-		return germanBill{}, errors.New("german bill source requires an exact valid German ISIN")
+		return GermanBill{}, errors.New("german bill source requires an exact valid German ISIN")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, germanBillFactsheetBase+isin, nil)
 	if err != nil {
-		return germanBill{}, errors.New("german bill factsheet request is invalid")
+		return GermanBill{}, errors.New("german bill factsheet request is invalid")
 	}
 	publichttp.SetUserAgent(req)
 	resp, err := client.Do(req)
 	if err != nil {
-		return germanBill{}, errGermanBillUnreachable
+		return GermanBill{}, errGermanBillUnreachable
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return germanBill{}, fmt.Errorf("german bill factsheet returned HTTP %d", resp.StatusCode)
+		return GermanBill{}, fmt.Errorf("german bill factsheet returned HTTP %d", resp.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, germanBillMaxBody+1))
 	if err != nil || len(body) > germanBillMaxBody {
-		return germanBill{}, errors.New("german bill factsheet is unreadable or too large")
+		return GermanBill{}, errors.New("german bill factsheet is unreadable or too large")
 	}
 	return parseGermanBillFactsheet(string(body), isin, now().UTC())
 }
 
-func parseGermanBillFactsheet(body, isin string, received time.Time) (germanBill, error) {
+func parseGermanBillFactsheet(body, isin string, received time.Time) (GermanBill, error) {
 	if len(body) > germanBillMaxBody || received.IsZero() || !strings.HasPrefix(isin, "DE") || !ibkrlib.ValidISIN(isin) {
-		return germanBill{}, errors.New("german bill factsheet input is invalid")
+		return GermanBill{}, errors.New("german bill factsheet input is invalid")
 	}
 	doc, err := html.Parse(strings.NewReader(body))
 	if err != nil {
-		return germanBill{}, errors.New("german bill factsheet HTML is invalid")
+		return GermanBill{}, errors.New("german bill factsheet HTML is invalid")
 	}
 	fields := map[string][]string{}
 	var walk func(*html.Node, int) error
@@ -139,7 +139,7 @@ func parseGermanBillFactsheet(body, isin string, received time.Time) (germanBill
 		return nil
 	}
 	if err := walk(doc, 0); err != nil {
-		return germanBill{}, err
+		return GermanBill{}, err
 	}
 	get := func(key string) string {
 		if len(fields[key]) == 1 {
@@ -148,15 +148,15 @@ func parseGermanBillFactsheet(body, isin string, received time.Time) (germanBill
 		return ""
 	}
 	if get("ISIN") != isin || get("Emittent") != "Bundesrepublik Deutschland" || get("Emissionswährung") != "€" || get("Art") != "Unverzinsliche Schatzanweisung 12 Monate" {
-		return germanBill{}, errors.New("german bill factsheet lacks unique exact ISIN, sovereign issuer, EUR or Bubill type")
+		return GermanBill{}, errors.New("german bill factsheet lacks unique exact ISIN, sovereign issuer, EUR or Bubill type")
 	}
 	issue, errIssue := time.Parse("02.01.2006", get("Emissionsdatum"))
 	maturity, errMaturity := time.Parse("02.01.2006", get("Fälligkeit"))
 	day := received.UTC().Truncate(24 * time.Hour)
 	if errIssue != nil || errMaturity != nil || issue.After(day) || !maturity.After(day) || !maturity.After(issue) {
-		return germanBill{}, errors.New("german bill factsheet does not identify an issued outstanding bill")
+		return GermanBill{}, errors.New("german bill factsheet does not identify an issued outstanding bill")
 	}
-	return germanBill{ISIN: isin, IssueDate: issue, MaturityDate: maturity, FetchedAt: received.UTC()}, nil
+	return GermanBill{ISIN: isin, IssueDate: issue, MaturityDate: maturity, FetchedAt: received.UTC()}, nil
 }
 
 func germanBillHTMLClass(n *html.Node, class string) bool {

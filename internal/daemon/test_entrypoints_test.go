@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/broker"
+	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/marketevents"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
@@ -44,8 +45,8 @@ func defaultAddSide(right string) addSide { return (*Server)(nil).addSide(right)
 // cashSweepAssumedSession is the instrument's assumed session (A5) for the
 // days from now: one window a weekday, holidays not modelled.
 func cashSweepAssumedSession(instrument string, now time.Time) *rpc.BondSession {
-	conv, ok := cashSweepInstrumentConventions[instrument]
-	if !ok || conv.TimeZone == "" {
+	conv := bondline.ConventionOf(instrument)
+	if conv.TimeZone == "" {
 		return nil
 	}
 	loc, err := time.LoadLocation(conv.TimeZone)

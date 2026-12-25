@@ -16,6 +16,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
+	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
@@ -42,15 +43,15 @@ func cashSweepTestResolve(cp cashSweepCurrencyPlan, price float64, now time.Time
 	if ccy == "USD" {
 		idType, source = ibkrlib.BondIdentifierCUSIP, rpc.CashSweepBillSourceTreasuryDirect
 	}
-	maturity := cashSweepDay(now).AddDate(0, 0, cp.targetDays)
-	line := synthBondLine(7900, id, ccy, maturity)
+	maturity := bondline.Day(now).AddDate(0, 0, cp.targetDays)
+	line := bondline.LineForTest(7900, id, ccy, maturity)
 	bill := cashSweepBillFrom(cashSweepBillCandidate{idType: idType, id: id, instrument: cp.instrument, source: source, maturity: maturity, days: cp.targetDays},
-		line, synthLiveQuote(price), now)
+		line, bondline.QuoteForTest(price), now)
 	rules, err := ibkrlib.BondOrderRulesFrom(line)
 	if err != nil {
 		panic(err)
 	}
-	units, _ := cashSweepInvestUnits(cp.orderAmount, cashSweepInstrumentConventions[bill.Instrument], rules, *bill.Price, ccy)
+	units, _ := cashSweepInvestUnits(cp.orderAmount, bondline.ConventionOf(bill.Instrument), rules, *bill.Price, ccy)
 	if units == 0 {
 		cp.side = ""
 		return cp
@@ -59,7 +60,7 @@ func cashSweepTestResolve(cp cashSweepCurrencyPlan, price float64, now time.Time
 	return cp
 }
 
-// usBillRules is the synthetic lines' grid (synthBondLine): one bond of
+// usBillRules is the synthetic lines' grid (bondline.LineForTest): one bond of
 // 1,000 face for USD and EUR. eurLotRules and eurLot5Rules are EUR bills
 // sold in lots of two and five bonds (2,000 and 5,000 of face), so the
 // sizing meets a grid coarser than one unit.
@@ -73,11 +74,11 @@ var (
 // higher of par and the quote so neither its face nor its cost passes the
 // planned amount; a redemption rounds up onto the grid within the position.
 func TestCashSweepSizingOnTheBillsGrid(t *testing.T) {
-	us, eur := cashSweepInstrumentConventions[policyfiles.SweepUSTBill], cashSweepInstrumentConventions[policyfiles.SweepDEBubill]
+	us, eur := bondline.ConventionOf(policyfiles.SweepUSTBill), bondline.ConventionOf(policyfiles.SweepDEBubill)
 	for _, tc := range []struct {
 		name   string
 		amount float64
-		conv   cashSweepInstrumentConvention
+		conv   bondline.Convention
 		rules  ibkrlib.BondOrderRules
 		price  float64
 		want   int
@@ -126,27 +127,27 @@ func TestCashSweepSizingOnTheBillsGrid(t *testing.T) {
 // cannot authorize execution. Broker windows expire after the last named day.
 func TestCashSweepBondSessions(t *testing.T) {
 	wed := cashSweepTestNow()
-	if s := cashSweepBondSession(nil, policyfiles.SweepUSTBill, wed); s != nil {
+	if s := bondline.SessionOf(nil, policyfiles.SweepUSTBill, wed); s != nil {
 		t.Fatalf("missing hours gained a session: %+v", s)
 	}
-	if _, known := bondSessionAt(cashSweepAssumedSession(policyfiles.SweepUSTBill, wed), wed); known {
+	if _, known := bondline.SessionAt(cashSweepAssumedSession(policyfiles.SweepUSTBill, wed), wed); known {
 		t.Fatal("assumed hours supplied authority")
 	}
-	line := synthBondLine(7101, synthCUSIP35, "USD", cashSweepDay(wed).AddDate(0, 0, 35))
+	line := bondline.LineForTest(7101, synthCUSIP35, "USD", bondline.Day(wed).AddDate(0, 0, 35))
 	line.LiquidHours = "20260930:0800-1500"
 	line.TimeZoneID = "America/New_York"
-	s := cashSweepBondSession(&line, policyfiles.SweepUSTBill, wed)
+	s := bondline.SessionOf(&line, policyfiles.SweepUSTBill, wed)
 	if s == nil || s.Source != rpc.BondSessionSourceLiquidHours || len(s.Windows) != 1 || !s.Windows[0].Close.Equal(time.Date(2026, 9, 30, 19, 0, 0, 0, time.UTC)) {
 		t.Fatalf("broker hours: %+v", s)
 	}
-	if session, known := bondSessionAt(s, wed); !known || !session.IsOpen {
+	if session, known := bondline.SessionAt(s, wed); !known || !session.IsOpen {
 		t.Fatal("broker open was lost")
 	}
-	if _, known := bondSessionAt(s, wed.AddDate(0, 0, 1)); known {
+	if _, known := bondline.SessionAt(s, wed.AddDate(0, 0, 1)); known {
 		t.Fatal("expired hours remained authoritative")
 	}
 	line.LiquidHours = "20260930:9-15"
-	if s := cashSweepBondSession(&line, policyfiles.SweepUSTBill, wed); s != nil {
+	if s := bondline.SessionOf(&line, policyfiles.SweepUSTBill, wed); s != nil {
 		t.Fatal("malformed hours gained assumed authority")
 	}
 }
@@ -158,7 +159,7 @@ func eurRedeemInput(face float64) cashSweepInput {
 	in := cashSweepTestInput(map[string]float64{"EUR": 3000})
 	in.Holdings["EUR"] = []cashSweepHolding{{
 		Row:        rpc.PositionView{Symbol: "SYNTHB", SecType: "BOND", ConID: 7401, Currency: "EUR", Quantity: face / 1000, MarketValue: face * 0.995},
-		Instrument: policyfiles.SweepDEBubill, Maturity: cashSweepDay(cashSweepTestNow()).AddDate(0, 0, 60), FaceValue: face, MarketValue: face * 0.995,
+		Instrument: policyfiles.SweepDEBubill, Maturity: bondline.Day(cashSweepTestNow()).AddDate(0, 0, 60), FaceValue: face, MarketValue: face * 0.995,
 	}}
 	return in
 }
@@ -171,7 +172,7 @@ func TestCashSweepRedemptionOnTheBillsGrid(t *testing.T) {
 	now := cashSweepTestNow()
 	policy := cashSweepTestPolicy(rpc.CashSweepModeActive, 1e9)
 	// The held line sells in lots of two bonds (2,000 of face).
-	line := synthBondLine(7401, synthDEBill2, "EUR", cashSweepDay(now).AddDate(0, 0, 60))
+	line := bondline.LineForTest(7401, synthDEBill2, "EUR", bondline.Day(now).AddDate(0, 0, 60))
 	line.MinSize, line.SizeIncrement = 2, 2
 	held := &fakeBillSource{heldLines: map[int][]ibkrlib.BondContractDetails{7401: {line}}}
 	row := func(in cashSweepInput, src cashSweepBillSource) rpc.TradeProposal {
@@ -268,7 +269,7 @@ func TestCashSweepReadinessReadsTheBillSession(t *testing.T) {
 	at := time.Date(2026, 9, 30, 22, 0, 0, 0, time.UTC)
 	e := &proposalEngine{server: &Server{}, now: func() time.Time { return at }}
 	r := e.classifyReadiness(row, nil, false, readinessSessions{})
-	if r.Code != rpc.ReadinessMarketClosed || r.Market != string(bondSessionMarket) || r.OpensAt == nil ||
+	if r.Code != rpc.ReadinessMarketClosed || r.Market != string(bondline.SessionMarket) || r.OpensAt == nil ||
 		!r.OpensAt.Equal(time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)) || !strings.Contains(r.Message, "US Treasury bills") {
 		t.Fatalf("closed readiness = %+v", r)
 	}
@@ -349,7 +350,7 @@ func newSweepPreviewRig(t *testing.T, now time.Time) *sweepPreviewRig {
 	if rig.row.Contract.ConID != 7101 || rig.row.Quantity != 55 || len(rig.row.Blockers) != 0 {
 		t.Fatalf("fixture row = %+v", rig.row)
 	}
-	rig.line = synthBondLine(7101, synthCUSIP35, "USD", cashSweepDay(now).AddDate(0, 0, 35))
+	rig.line = bondline.LineForTest(7101, synthCUSIP35, "USD", bondline.Day(now).AddDate(0, 0, 35))
 	srv.testSeams.orderBondDetailsForTest = func(_ context.Context, conID int, ccy string) ([]ibkrlib.BondContractDetails, error) {
 		if conID != 7101 || ccy != "USD" {
 			t.Fatalf("details asked for %d %s", conID, ccy)

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -25,7 +26,7 @@ func TestCashSweepBuysTheBestNetBillOrHolds(t *testing.T) {
 	// Rung 1 targets 28 days, so the 35-day bill is nearest; the 60-day bill
 	// is priced at 99.0, a 1% discount over 60 days, and earns most.
 	src := usBillSource(cashSweepTestNow())
-	src.quotes[7102] = synthLiveQuote(99.0)
+	src.quotes[7102] = bondline.QuoteForTest(99.0)
 	_, got := planAndResolve(t, policy, withRate(0.01), src)
 	usd := got["USD"]
 	if usd.side != rpc.CashSweepSideInvest || usd.bill == nil || usd.bill.CUSIP != synthCUSIP60 || !strings.Contains(usd.status.Reason, "more than the cash") {

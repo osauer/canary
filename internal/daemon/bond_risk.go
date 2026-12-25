@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/bondsource"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -56,13 +57,13 @@ func (s *Server) measureBondPositions(ctx context.Context, bonds []rpc.PositionB
 
 // measureHeldBond measures one row in place, or says in RiskUnmeasured why
 // it cannot be.
-func measureHeldBond(ctx context.Context, src *bondEvidenceSources, b *rpc.PositionBond, now time.Time) {
+func measureHeldBond(ctx context.Context, src *bondsource.Issuers, b *rpc.PositionBond, now time.Time) {
 	unmeasured := func(reason string) { b.RiskUnmeasured = reason }
 	if b.Class != rpc.BondClassBill && b.Class != rpc.BondClassBond {
 		unmeasured(nonEmptyString("the line is not classified: "+b.Reason, "the line is not classified"))
 		return
 	}
-	if src.factorPricedConID(b.ConID) {
+	if src.FactorPricedConID(b.ConID) {
 		unmeasured("inflation-linked: IBKR prices it on a factored principal")
 		return
 	}
@@ -79,7 +80,7 @@ func measureHeldBond(ctx context.Context, src *bondEvidenceSources, b *rpc.Posit
 		line.SecIDs[ibkrlib.BondIdentifierCUSIP] = b.CUSIP
 	}
 	maturity, coupon := time.Time{}, 0.0
-	ev, err := src.bondBuyEvidence(ctx, line, id, now)
+	ev, err := src.EvidenceFor(ctx, line, id, now)
 	switch {
 	case err == nil:
 		b.EvidenceIssuer, b.IssuerClass, b.EvidenceSource = ev.Issuer, ev.Class, ev.Source

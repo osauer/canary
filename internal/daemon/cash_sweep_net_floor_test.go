@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -17,7 +18,7 @@ func TestCashSweepBuyMustEarnMoreThanCash(t *testing.T) {
 	prop, preview := sweepFeePreview(30000, 990, 1)
 	prop.CashSweep.MinTranche = 0
 	prop.CashSweep.MinNetGainBase = 25
-	prop.CashSweep.Bill.Maturity = cashSweepDay(preview.AsOf).AddDate(0, 0, 90).Format(time.DateOnly)
+	prop.CashSweep.Bill.Maturity = bondline.Day(preview.AsOf).AddDate(0, 0, 90).Format(time.DateOnly)
 	prop.CashSweep.CashInterest = cashInterestTestSide(0.04)
 	preview.Quote.DataType = rpc.MarketDataLive
 	preview.Draft.Quantity = 10

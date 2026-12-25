@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -46,7 +47,7 @@ func TestCashSweepPreAuthorisedBuySubmitsAfterTheWindowAndTheSession(t *testing.
 	if row.Contract.ConID != 7101 || row.Quantity != 55 || !row.AutomaticEligible() {
 		t.Fatalf("fixture row = %+v", row)
 	}
-	line := synthBondLine(7101, synthCUSIP35, "USD", cashSweepDay(now).AddDate(0, 0, 35))
+	line := bondline.LineForTest(7101, synthCUSIP35, "USD", bondline.Day(now).AddDate(0, 0, 35))
 	rig.server.testSeams.orderBondDetailsForTest = func(context.Context, int, string) ([]ibkrlib.BondContractDetails, error) {
 		return []ibkrlib.BondContractDetails{line}, nil
 	}

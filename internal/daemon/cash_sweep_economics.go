@@ -8,6 +8,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -104,7 +105,7 @@ func cashSweepEconomicsAdvisory(prop rpc.TradeProposal, preview *rpc.OrderPrevie
 	if s.Bill != nil {
 		maturity, err = time.Parse(time.DateOnly, s.Bill.Maturity)
 	}
-	if at.IsZero() || err != nil || !maturity.After(cashSweepDay(at)) {
+	if at.IsZero() || err != nil || !maturity.After(bondline.Day(at)) {
 		out.Message = "Incremental benefit is unavailable: the bill's maturity or the review time is unknown. This is advisory."
 		return out
 	}
@@ -124,7 +125,7 @@ func cashSweepEconomicsAdvisory(prop rpc.TradeProposal, preview *rpc.OrderPrevie
 	// spread a second time would understate the expected benefit.
 	price := max(d.LimitPrice, *preview.Quote.Ask)
 	face := float64(d.Quantity) * d.Bond.FacePerUnit
-	days := maturity.Sub(cashSweepDay(at)).Hours() / 24
+	days := maturity.Sub(bondline.Day(at)).Hours() / 24
 	gain, valid := risk.CashSweepIncrementalGain(face, face*price/100, fee, *cashRate, days, s.ExchangeRate)
 	if !valid {
 		out.Message = "Incremental benefit cannot be calculated from the available order terms. This is advisory."

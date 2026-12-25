@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
@@ -92,7 +93,7 @@ func (s *Server) fillBondFacts(ctx context.Context, bonds []rpc.PositionBond, ro
 
 // bondFactsInput is what one positions read hands every line's facts.
 type bondFactsInput struct {
-	dir         *bondDirectory
+	dir         *bondline.Directory
 	records     *bondYieldRecords
 	views       []rpc.OrderView
 	events      orderbook.OrderEventRows
@@ -132,18 +133,18 @@ func (s *Server) bondFactsPolicyISINs() []string {
 // bondFactsFor states one line's facts.
 func bondFactsFor(ctx context.Context, in bondFactsInput, b *rpc.PositionBond, row rpc.PositionView) *rpc.BondFacts {
 	f := &rpc.BondFacts{Currency: b.Currency, PriceConvention: rpc.BondPriceConventionPer100, ScenarioModel: rpc.BondScenarioModel}
-	instrument := cashSweepHeldBillInstrument(*b, b.Currency)
-	today := cashSweepDay(in.now)
+	instrument := bondline.HeldBillInstrument(*b, b.Currency)
+	today := bondline.Day(in.now)
 	maturity, err := time.Parse(time.DateOnly, b.Maturity)
 	if err != nil || !maturity.After(today) {
 		f.Unavailable = "the maturity is unknown or has passed"
 		return f
 	}
-	days := cashSweepDaysLeft(today, maturity)
+	days := bondline.DaysLeft(today, maturity)
 
 	// Face and what it pays at maturity.
 	facePerUnit := 0.0
-	if conv, ok := cashSweepInstrumentConventions[instrument]; ok && conv.FacePerUnit > 0 {
+	if conv := bondline.ConventionOf(instrument); conv.FacePerUnit > 0 {
 		facePerUnit = conv.FacePerUnit
 	}
 	face, faceSource := bondFace(b, row, facePerUnit)
@@ -157,9 +158,9 @@ func bondFactsFor(ctx context.Context, in bondFactsInput, b *rpc.PositionBond, r
 
 	// The quote and the price the facts are read at.
 	line := bondFactsLine(ctx, in.dir, b, row, instrument)
-	quote, haveQuote := in.dir.cachedQuote(b.ConID)
-	if !haveQuote || quote.AsOf.Before(in.now.Add(-bondQuoteTTL)) {
-		in.dir.refreshQuoteDetached(line)
+	quote, haveQuote := in.dir.CachedQuote(b.ConID)
+	if !haveQuote || quote.AsOf.Before(in.now.Add(-bondline.QuoteTTL)) {
+		in.dir.RefreshQuoteDetached(line)
 		if !haveQuote {
 			f.QuoteNote = "quote requested; the next read carries it"
 		}
@@ -283,11 +284,11 @@ func bondFace(b *rpc.PositionBond, row rpc.PositionView, facePerUnit float64) (*
 
 // bondFactsLine is the line a quote is read for: the directory's when it
 // has one, else the position's own identity (contract id, type, currency).
-func bondFactsLine(ctx context.Context, dir *bondDirectory, b *rpc.PositionBond, row rpc.PositionView, instrument string) ibkrlib.BondContractDetails {
+func bondFactsLine(ctx context.Context, dir *bondline.Directory, b *rpc.PositionBond, row rpc.PositionView, instrument string) ibkrlib.BondContractDetails {
 	if dir != nil && b.ConID > 0 {
-		lines, err := dir.lookup(ctx, ibkrlib.BondContractRequest{ConID: b.ConID, Currency: b.Currency, SecTypes: cashSweepHeldSecTypes(row.SecType, instrument)}, bondFactsLookupWait)
+		lines, err := dir.Lookup(ctx, ibkrlib.BondContractRequest{ConID: b.ConID, Currency: b.Currency, SecTypes: bondline.HeldSecTypes(row.SecType, instrument)}, bondFactsLookupWait)
 		if err == nil {
-			if line, _, err := bondLineFor(lines, b.Currency, b.ConID); err == nil {
+			if line, _, err := bondline.Pick(lines, b.Currency, b.ConID); err == nil {
 				return line
 			}
 		}
@@ -333,7 +334,7 @@ func (m bondFactsModel) basisNote() string {
 func (m bondFactsModel) yield(price float64, day time.Time) (float64, error) {
 	if m.bill() {
 		_, count := risk.BillYieldBasis(m.currency)
-		return risk.BillYieldPct(price, cashSweepDaysLeft(cashSweepDay(day), m.maturity), count)
+		return risk.BillYieldPct(price, bondline.DaysLeft(bondline.Day(day), m.maturity), count)
 	}
 	measure, err := risk.MeasureBond(price, m.coupon, m.maturity, day, risk.BondCouponsPerYear(m.currency))
 	if err != nil {
@@ -347,7 +348,7 @@ func (m bondFactsModel) yield(price float64, day time.Time) (float64, error) {
 func (m bondFactsModel) scenario(face, price float64, day time.Time) (up, down, dv01 float64) {
 	if m.bill() {
 		_, count := risk.BillYieldBasis(m.currency)
-		days := cashSweepDaysLeft(cashSweepDay(day), m.maturity)
+		days := bondline.DaysLeft(bondline.Day(day), m.maturity)
 		y, err := risk.BillYieldPct(price, days, count)
 		if err != nil {
 			return 0, 0, 0
@@ -367,7 +368,7 @@ func (m bondFactsModel) scenario(face, price float64, day time.Time) (up, down, 
 func (m bondFactsModel) split(lots []risk.BondLot, price float64, day time.Time, benchNow *float64) (risk.BondPnLSplit, error) {
 	if m.bill() {
 		_, count := risk.BillYieldBasis(m.currency)
-		return risk.SplitBillPnL(lots, price, cashSweepDaysLeft(cashSweepDay(day), m.maturity), count, m.maturity, benchNow)
+		return risk.SplitBillPnL(lots, price, bondline.DaysLeft(bondline.Day(day), m.maturity), count, m.maturity, benchNow)
 	}
 	return risk.SplitBondPnL(lots, price, m.coupon, m.maturity, day, risk.BondCouponsPerYear(m.currency))
 }
@@ -376,7 +377,7 @@ func (m bondFactsModel) split(lots []risk.BondLot, price float64, day time.Time,
 // zone: the day the broker's prior close belongs to. Exchange holidays are
 // not checked, and the note says so.
 func bondPriorSessionDay(instrument, currency string, now time.Time) (time.Time, string) {
-	zone := cashSweepInstrumentConventions[instrument].TimeZone
+	zone := bondline.ConventionOf(instrument).TimeZone
 	if zone == "" {
 		zone = bondCurrencyZone[normCcy(currency)]
 	}
@@ -442,7 +443,7 @@ func bondPurchaseLots(in bondFactsInput, b *rpc.PositionBond, row rpc.PositionVi
 			continue
 		}
 		lotFace := view.Filled * facePerUnit
-		lots = append(lots, risk.BondLot{Face: lotFace, PricePer100: view.AvgFillPrice, Date: cashSweepDay(at)})
+		lots = append(lots, risk.BondLot{Face: lotFace, PricePer100: view.AvgFillPrice, Date: bondline.Day(at)})
 		journalFace += lotFace
 		weighted += lotFace * view.AvgFillPrice
 		if first.IsZero() || at.Before(first) {
@@ -450,7 +451,7 @@ func bondPurchaseLots(in bondFactsInput, b *rpc.PositionBond, row rpc.PositionVi
 		}
 	}
 	if len(lots) > 0 && facePerUnit > 0 && math.Abs(journalFace-heldFace) <= math.Max(1, heldFace*0.005) {
-		return bondPurchase{lots: lots, source: rpc.BondPurchaseSourceJournal, pricePer100: weighted / journalFace, firstDate: cashSweepDay(first)}
+		return bondPurchase{lots: lots, source: rpc.BondPurchaseSourceJournal, pricePer100: weighted / journalFace, firstDate: bondline.Day(first)}
 	}
 	// The broker's cost, unit-free: cost = market value − unrealised gain,
 	// so the price paid per 100 is mark × (1 − gain / market value).
@@ -464,7 +465,7 @@ func bondPurchaseLots(in bondFactsInput, b *rpc.PositionBond, row rpc.PositionVi
 	out := bondPurchase{source: rpc.BondPurchaseSourceBrokerCost, pricePer100: price}
 	switch {
 	case len(lots) > 0:
-		out.firstDate = cashSweepDay(first)
+		out.firstDate = bondline.Day(first)
 		out.lots = []risk.BondLot{{Face: heldFace, PricePer100: price, Date: out.firstDate}}
 		out.note = fmt.Sprintf("the journal's %d buy(s) cover %.0f of %.0f face; the broker's average cost prices the position from the first buy's day", len(lots), journalFace, heldFace)
 	default:
@@ -535,7 +536,7 @@ func bondBenchmarkFor(ctx context.Context, in bondFactsInput, b *rpc.PositionBon
 		return bondBenchmark{unavailable: reason}
 	}
 	benchInstrument := bondBenchmarkInstrument[instrument]
-	conv := cashSweepInstrumentConventions[benchInstrument]
+	conv := bondline.ConventionOf(benchInstrument)
 	ccy := policyfiles.SweepBillCurrency[benchInstrument]
 	type candidate struct {
 		line ibkrlib.BondContractDetails
@@ -557,29 +558,29 @@ func bondBenchmarkFor(ctx context.Context, in bondFactsInput, b *rpc.PositionBon
 	}
 	pending := 0
 	for _, held := range in.held {
-		if held.Class != rpc.BondClassBill || held.ConID == b.ConID || cashSweepHeldBillInstrument(held, held.Currency) != benchInstrument {
+		if held.Class != rpc.BondClassBill || held.ConID == b.ConID || bondline.HeldBillInstrument(held, held.Currency) != benchInstrument {
 			continue
 		}
-		lines, err := in.dir.lookup(ctx, ibkrlib.BondContractRequest{ConID: held.ConID, Currency: ccy, SecTypes: conv.SecTypes}, bondFactsLookupWait)
+		lines, err := in.dir.Lookup(ctx, ibkrlib.BondContractRequest{ConID: held.ConID, Currency: ccy, SecTypes: conv.SecTypes}, bondFactsLookupWait)
 		if err != nil {
 			pending++
 			continue
 		}
-		if line, _, err := bondLineFor(lines, ccy, held.ConID); err == nil {
+		if line, _, err := bondline.Pick(lines, ccy, held.ConID); err == nil {
 			consider(line)
 		}
 	}
 	for _, isin := range in.policyISINs {
 		isin = strings.ToUpper(strings.TrimSpace(isin))
-		if cashSweepIdentifierInstrument(ibkrlib.BondIdentifierISIN, isin) != benchInstrument {
+		if bondline.IdentifierInstrument(ibkrlib.BondIdentifierISIN, isin) != benchInstrument {
 			continue
 		}
-		lines, err := in.dir.lookup(ctx, ibkrlib.BondContractRequest{IDType: ibkrlib.BondIdentifierISIN, ID: isin, Currency: ccy, SecTypes: conv.SecTypes}, bondFactsLookupWait)
+		lines, err := in.dir.Lookup(ctx, ibkrlib.BondContractRequest{IDType: ibkrlib.BondIdentifierISIN, ID: isin, Currency: ccy, SecTypes: conv.SecTypes}, bondFactsLookupWait)
 		if err != nil {
 			pending++
 			continue
 		}
-		if line, _, err := bondLineFor(lines, ccy, 0); err == nil {
+		if line, _, err := bondline.Pick(lines, ccy, 0); err == nil {
 			consider(line)
 		}
 	}
@@ -595,9 +596,9 @@ func bondBenchmarkFor(ctx context.Context, in bondFactsInput, b *rpc.PositionBon
 		view.Maturity = m.Format(time.DateOnly)
 	}
 	out := bondBenchmark{conID: line.ConID, isin: view.ISIN, view: view}
-	quote, have := in.dir.cachedQuote(line.ConID)
-	if !have || quote.AsOf.Before(in.now.Add(-bondQuoteTTL)) {
-		in.dir.refreshQuoteDetached(line)
+	quote, have := in.dir.CachedQuote(line.ConID)
+	if !have || quote.AsOf.Before(in.now.Add(-bondline.QuoteTTL)) {
+		in.dir.RefreshQuoteDetached(line)
 	}
 	if !have {
 		out.unavailable = fmt.Sprintf("benchmark %s quote requested; the next read carries it", view.ISIN)
@@ -633,47 +634,6 @@ func bondBenchmarkFor(ctx context.Context, in bondFactsInput, b *rpc.PositionBon
 	}
 	out.yieldNow = &y
 	return out
-}
-
-// cachedQuote returns the directory's most recent quote for a contract id,
-// however old, without reading one; the caller judges its age by AsOf.
-func (d *bondDirectory) cachedQuote(conID int) (rpc.BondQuote, bool) {
-	if d == nil {
-		return rpc.BondQuote{}, false
-	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	e, ok := d.quotes[conID]
-	if !ok || e.err != nil && !e.quote.HasPrice() {
-		return rpc.BondQuote{}, false
-	}
-	return *rpc.CloneBondQuote(&e.quote), true
-}
-
-// refreshQuoteDetached reads a quote for a line in the background, one read
-// per line at a time, so a positions read never waits on the gateway.
-func (d *bondDirectory) refreshQuoteDetached(line ibkrlib.BondContractDetails) {
-	if d == nil || line.ConID <= 0 {
-		return
-	}
-	d.mu.Lock()
-	if d.quoteInflight == nil {
-		d.quoteInflight = map[int]bool{}
-	}
-	if d.quoteInflight[line.ConID] || d.quote == nil {
-		d.mu.Unlock()
-		return
-	}
-	d.quoteInflight[line.ConID] = true
-	d.mu.Unlock()
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), bondQuoteTimeout+2*time.Second)
-		defer cancel()
-		_, _ = d.quoteFor(ctx, line)
-		d.mu.Lock()
-		delete(d.quoteInflight, line.ConID)
-		d.mu.Unlock()
-	}()
 }
 
 // bondYieldRecord is one day's yield of a held bill on its basis and, when

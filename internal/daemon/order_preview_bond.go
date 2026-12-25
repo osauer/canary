@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -87,14 +88,14 @@ func (s *Server) resolvePreviewBondContract(ctx context.Context, authority *orde
 	case authority != nil:
 		lines, err = authority.connector.BondContractDetailsForSession(ctx, authority.session,
 			ibkrlib.BondContractRequest{ConID: contract.ConID, Currency: contract.Currency, Exchange: contract.Exchange,
-				SecTypes: cashSweepHeldSecTypes(contract.SecType, terms.Instrument)}, timeout)
+				SecTypes: bondline.HeldSecTypes(contract.SecType, terms.Instrument)}, timeout)
 	default:
 		return fail(fmt.Errorf("%w: bond contract details need the broker session", ErrTradingDisabled))
 	}
 	if err != nil {
-		return fail(fmt.Errorf("%w: bond contract details: %s", ErrTradingDisabled, bondLookupReason(err)))
+		return fail(fmt.Errorf("%w: bond contract details: %s", ErrTradingDisabled, bondline.LookupReason(err)))
 	}
-	line, _, err := bondLineFor(lines, contract.Currency, contract.ConID)
+	line, _, err := bondline.Pick(lines, contract.Currency, contract.ConID)
 	if err != nil {
 		return fail(fmt.Errorf("%w: bond contract details: %v", ErrTradingDisabled, err))
 	}
@@ -109,11 +110,11 @@ func (s *Server) resolvePreviewBondContract(ctx context.Context, authority *orde
 		}
 		exactLines, err = authority.connector.BondContractDetailsForSession(ctx, authority.session,
 			ibkrlib.BondContractRequest{IDType: ibkrlib.BondIdentifierISIN, ID: terms.ISIN, Currency: contract.Currency,
-				SecTypes: cashSweepInstrumentSecTypes(terms.Instrument)}, timeout)
+				SecTypes: bondline.InstrumentSecTypes(terms.Instrument)}, timeout)
 		if err != nil {
 			return fail(fmt.Errorf("%w: exact bill identity cannot be re-read", ErrTradingDisabled))
 		}
-		exactLine, _, err := bondLineFor(exactLines, contract.Currency, 0)
+		exactLine, _, err := bondline.Pick(exactLines, contract.Currency, 0)
 		if err != nil || exactLine.ConID != contract.ConID {
 			return fail(fmt.Errorf("%w: exact bill identity changed", ErrTradingDisabled))
 		}
@@ -124,8 +125,8 @@ func (s *Server) resolvePreviewBondContract(ctx context.Context, authority *orde
 			return fail(fmt.Errorf("%w: held contract details contradict the exact bill: %v", ErrTradingDisabled, err))
 		}
 	}
-	if instrument := bondLineInstrument(line); !requestBound && instrument != terms.Instrument {
-		return fail(fmt.Errorf("%w: contract %d is not a %s bill (its details read %q)", ErrTradingDisabled, contract.ConID, terms.Instrument, nonEmptyString(instrument, bondClassOf(line))))
+	if instrument := bondline.InstrumentOf(line); !requestBound && instrument != terms.Instrument {
+		return fail(fmt.Errorf("%w: contract %d is not a %s bill (its details read %q)", ErrTradingDisabled, contract.ConID, terms.Instrument, nonEmptyString(instrument, bondline.ClassOf(line))))
 	}
 	if !requestBound {
 		if err := cashSweepCheckReviewedMaturity(serverBillSource{s}, lines, line, terms, s.orderNow()); err != nil {
@@ -142,14 +143,14 @@ func (s *Server) resolvePreviewBondContract(ctx context.Context, authority *orde
 	contract.Symbol = nonEmptyString(contract.Symbol, strings.ToUpper(strings.TrimSpace(line.Symbol)))
 	contract.MinTick = rules.MinTick
 	terms.MinTick, terms.MinSize, terms.SizeIncrement = rules.MinTick, rules.MinSize, rules.SizeIncrement
-	return contract, terms, rules, cashSweepBondSession(&line, terms.Instrument, s.orderNow()), nil
+	return contract, terms, rules, bondline.SessionOf(&line, terms.Instrument, s.orderNow()), nil
 }
 
 // bondSessionRefusal refuses, before any quote is requested, a bond preview
 // while the line's session is closed. An unknown session (past the last
 // window the hours name) refuses before requesting a quote.
 func bondSessionRefusal(session *rpc.BondSession, now time.Time) error {
-	sess, ok := bondSessionAt(session, now)
+	sess, ok := bondline.SessionAt(session, now)
 	if !ok {
 		return refusePreview(errBadRequest("verified bill trading hours are unavailable"), rpc.TradingBlocker{Code: "session_unknown", Message: "Verified bill trading hours are unavailable; assumed weekday hours cannot authorize an order.", Action: "Refresh the contract details once the broker publishes its trading hours."})
 	}

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -26,55 +27,9 @@ import (
 // when the owner lists cash_sweep under [cash] pre_authorised, by the
 // daemon after the full veto window.
 
-// bondSessionMarket names a bond line's session in readiness; it is no
-// exchange calendar.
-const bondSessionMarket marketcal.Market = "bond"
-
 // cashSweepAssumedSessionDays is how many calendar days of assumed windows a
 // session carries from generation: a week covers any weekend.
 const cashSweepAssumedSessionDays = 8
-
-// cashSweepBondSession is when a line's DAY order can fill: its liquid (else
-// trading) hours from contract details. Missing or malformed hours remain
-// unknown; assumed weekday hours have no execution authority.
-func cashSweepBondSession(line *ibkrlib.BondContractDetails, instrument string, now time.Time) *rpc.BondSession {
-	conv := cashSweepInstrumentConventions[instrument]
-	if line != nil {
-		if windows, source, ok := line.SessionWindows(); ok {
-			s := &rpc.BondSession{Source: source, Label: nonEmptyString(conv.SessionLabel, "Bond line") + " (contract hours)", TimeZone: line.TimeZoneID}
-			for _, w := range windows {
-				s.Windows = append(s.Windows, rpc.BondSessionWindow{Open: w.Open, Close: w.Close})
-			}
-			return s
-		}
-	}
-	return nil
-}
-
-// bondSessionAt reads a bond session at an instant the way readiness reads
-// an exchange calendar: open inside a window, closed before the next one
-// (with its open), unknown past the last window the session names.
-func bondSessionAt(sess *rpc.BondSession, at time.Time) (marketcal.Session, bool) {
-	if sess == nil || (sess.Source != rpc.BondSessionSourceLiquidHours && sess.Source != rpc.BondSessionSourceTradingHours) || len(sess.Windows) == 0 || at.IsZero() {
-		return marketcal.Session{}, false
-	}
-	windows := slices.Clone(sess.Windows)
-	slices.SortFunc(windows, func(a, b rpc.BondSessionWindow) int { return a.Open.Compare(b.Open) })
-	out := marketcal.Session{Market: bondSessionMarket, Label: nonEmptyString(sess.Label, "Bond line"), Timezone: sess.TimeZone, Source: sess.Source}
-	for _, w := range windows {
-		if !at.Before(w.Open) && at.Before(w.Close) {
-			out.State, out.IsOpen, out.Open, out.Close = marketcal.StateRegular, true, w.Open, w.Close
-			out.Windows = []marketcal.Window{{Open: w.Open, Close: w.Close}}
-			return out, true
-		}
-		if at.Before(w.Open) {
-			open, closeAt := w.Open, w.Close
-			out.State, out.Reason, out.NextOpen, out.NextClose = marketcal.StateClosed, "outside the bill's session", &open, &closeAt
-			return out, true
-		}
-	}
-	return marketcal.Session{}, false
-}
 
 // proposalBondSession is the session a cash_sweep BOND row's order fills in,
 // when the row carries one.
@@ -94,11 +49,11 @@ func (e *proposalEngine) proposalSessionAt(prop rpc.TradeProposal, at time.Time,
 		return "", marketcal.Session{}, false, false
 	}
 	if sess, ok := proposalBondSession(prop); ok {
-		session, known = bondSessionAt(sess, at)
-		return bondSessionMarket, session, true, known
+		session, known = bondline.SessionAt(sess, at)
+		return bondline.SessionMarket, session, true, known
 	}
 	if prop.Bucket == rpc.TradeProposalBucketCashSweep && ibkrlib.IsBillOrBond(prop.Contract.SecType) {
-		return bondSessionMarket, marketcal.Session{}, true, false
+		return bondline.SessionMarket, marketcal.Session{}, true, false
 	}
 	if prop.Bucket == rpc.TradeProposalBucketCurrencyLeveling && strings.EqualFold(prop.Contract.SecType, "CASH") {
 		session, known = idealproSessionAt(at)
@@ -126,7 +81,7 @@ func (e *proposalEngine) proposalSessionAt(prop rpc.TradeProposal, at time.Time,
 // units, rounded down onto the line's size grid. Pricing at par or above
 // keeps both the face value and the cost inside the amount. Zero units come
 // with the reason.
-func cashSweepInvestUnits(amount float64, conv cashSweepInstrumentConvention, rules ibkrlib.BondOrderRules, price float64, ccy string) (int, string) {
+func cashSweepInvestUnits(amount float64, conv bondline.Convention, rules ibkrlib.BondOrderRules, price float64, ccy string) (int, string) {
 	if conv.FacePerUnit <= 0 || !positiveFinite(price) || rules.Validate() != nil {
 		return 0, "the bill cannot be sized: its unit, price or size rules are missing"
 	}
@@ -175,7 +130,7 @@ func cashSweepOrderTerms(prop rpc.TradeProposal) *rpc.OrderBondTerms {
 	if prop.Bucket != rpc.TradeProposalBucketCashSweep || s == nil || !ibkrlib.IsBillOrBond(prop.Contract.SecType) || !policyfiles.SweepIsBill(s.Instrument) {
 		return nil
 	}
-	conv := cashSweepInstrumentConventions[s.Instrument]
+	conv := bondline.ConventionOf(s.Instrument)
 	terms := &rpc.OrderBondTerms{Instrument: s.Instrument, QuantityUnit: conv.QuantityUnit, FacePerUnit: conv.FacePerUnit, PriceConvention: conv.PriceConvention,
 		Maturity: s.MaturityDate, MaturitySource: s.MaturitySource, CUSIP: s.CUSIP, ISIN: s.ISIN, ResolutionSource: s.ResolutionSource}
 	if b := s.Bill; b != nil {
@@ -229,7 +184,7 @@ func cashSweepOpenException(prop rpc.TradeProposal) (closeReduceOnlyException, b
 	case s.MaxOrderNotionalBase <= 0 || !positiveFinite(s.ExchangeRate):
 		return none, false
 	}
-	conv := cashSweepInstrumentConventions[s.Instrument]
+	conv := bondline.ConventionOf(s.Instrument)
 	switch {
 	case conv.FacePerUnit <= 0 || s.QuantityUnit != conv.QuantityUnit:
 		return none, false
@@ -286,7 +241,7 @@ func cashSweepPreviewNotionalBlockers(prop rpc.TradeProposal, preview *rpc.Order
 		return cashSweepNotionalBlockers(0, 0, 0)
 	}
 	d := preview.Draft
-	conv := cashSweepInstrumentConventions[s.Instrument]
+	conv := bondline.ConventionOf(s.Instrument)
 	if d.Quantity < 1 || !positiveFinite(d.LimitPrice) || d.Bond.Instrument != s.Instrument ||
 		d.Bond.FacePerUnit != conv.FacePerUnit || d.Bond.QuantityUnit != conv.QuantityUnit ||
 		normCcy(d.Contract.Currency) != s.Currency {

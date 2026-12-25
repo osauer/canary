@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -82,7 +83,7 @@ func validatePreviewBondRequest(p rpc.OrderPreviewParams, replace bool) (preview
 	case p.Strategy != "" && !strings.EqualFold(p.Strategy, rpc.OrderStrategyPatientLimit):
 		return previewBondRequest{}, errBadRequest("a bond order is priced as a patient limit")
 	}
-	if _, ok := cashSweepBondConvention(req.secType, req.currency); !ok {
+	if _, ok := bondline.LineConvention(req.secType, req.currency); !ok {
 		return previewBondRequest{}, errBadRequest(fmt.Sprintf("Canary knows the order unit of USD, EUR, GBP and CAD bonds only, not %s", req.currency))
 	}
 	return req, nil
@@ -113,10 +114,10 @@ func (s *Server) resolvePreviewBondRequest(ctx context.Context, authority *order
 		return fail(fmt.Errorf("%w: bond contract details need the broker session", ErrTradingDisabled))
 	}
 	if err != nil {
-		return fail(fmt.Errorf("%w: bond contract details for %s: %s", ErrTradingDisabled, req.identifier, bondLookupReason(err)))
+		return fail(fmt.Errorf("%w: bond contract details for %s: %s", ErrTradingDisabled, req.identifier, bondline.LookupReason(err)))
 	}
-	s.bondEvidenceSupport().noteFactorPriced(lines)
-	line, _, err := bondLineFor(lines, req.currency, 0)
+	s.bondEvidenceSupport().NoteFactorPriced(lines)
+	line, _, err := bondline.Pick(lines, req.currency, 0)
 	if err != nil {
 		return fail(fmt.Errorf("%w: bond contract details for %s: %v", ErrTradingDisabled, req.identifier, err))
 	}
@@ -130,7 +131,7 @@ func (s *Server) resolvePreviewBondRequest(ctx context.Context, authority *order
 	if err != nil {
 		return fail(fmt.Errorf("%w: %v", ErrTradingDisabled, err))
 	}
-	conv, _ := cashSweepBondConvention(line.SecType, req.currency)
+	conv, _ := bondline.LineConvention(line.SecType, req.currency)
 	quantity, err := bondRequestQuantity(req, conv, rules)
 	if err != nil {
 		return fail(refusePreviewCode(previewBondOrderInvalidCode, errBadRequest(err.Error())))
@@ -156,7 +157,7 @@ func (s *Server) resolvePreviewBondRequest(ctx context.Context, authority *order
 	symbol := nonEmptyString(strings.ToUpper(strings.TrimSpace(line.Symbol)), nonEmptyString(line.CUSIP(), nonEmptyString(line.ISIN(), req.identifier)))
 	contract := rpc.ContractParams{ConID: line.ConID, Symbol: symbol, SecType: ibkrlib.BillOrBondSecType(line.SecType),
 		Exchange: "SMART", Currency: req.currency, MinTick: rules.MinTick}
-	return contract, terms, rules, cashSweepBondSession(&line, "", now), quantity, nil
+	return contract, terms, rules, bondline.SessionOf(&line, "", now), quantity, nil
 }
 
 // admitBondBuy refuses a buy that no source vouches for, that is priced on a
@@ -167,7 +168,7 @@ func (s *Server) admitBondBuy(ctx context.Context, req previewBondRequest, line 
 		return refusePreview(errBadRequest(message), rpc.TradingBlocker{Code: previewBondIssuerUnprovenCode, Message: message, Action: action})
 	}
 	src := s.bondEvidenceSupport()
-	if line.FactorPriced || src.factorPricedConID(line.ConID) {
+	if line.FactorPriced || src.FactorPricedConID(line.ConID) {
 		return refuse(fmt.Sprintf("IBKR prices %s on a factored principal, as an inflation-linked bond; its value cannot be bounded from face and price", req.identifier),
 			"Canary buys only nominal bonds with a fixed or zero coupon.")
 	}
@@ -176,12 +177,12 @@ func (s *Server) admitBondBuy(ctx context.Context, req previewBondRequest, line 
 	}
 	evCtx, cancel := context.WithTimeout(ctx, bondEvidenceWait)
 	defer cancel()
-	ev, err := src.bondBuyEvidence(evCtx, line, req.identifier, now)
+	ev, err := src.EvidenceFor(evCtx, line, req.identifier, now)
 	if err != nil {
 		return refuse(fmt.Sprintf("%s cannot be bought: %v", req.identifier, err),
 			"Canary buys US Treasuries, UK gilts, Government of Canada bonds and bonds on the ECB's list of eligible assets (government or investment grade).")
 	}
-	today := cashSweepDay(now)
+	today := bondline.Day(now)
 	switch {
 	case ev.Currency != req.currency:
 		return refuse(fmt.Sprintf("%s is a %s bond by %s, not %s", req.identifier, ev.Currency, ev.Source, req.currency), "Preview again with the bond's own currency.")
@@ -223,7 +224,7 @@ func bondBuyYieldRefusal(price float64, terms *rpc.OrderBondTerms, now time.Time
 	if terms.Coupon != nil {
 		coupon = *terms.Coupon
 	}
-	years := maturity.Sub(cashSweepDay(now)).Hours() / 24 / 365.25
+	years := maturity.Sub(bondline.Day(now)).Hours() / 24 / 365.25
 	pays := 100 + coupon*max(years, 0)
 	if price < pays {
 		return nil
@@ -265,7 +266,7 @@ func bondRequestIdentity(req previewBondRequest, line ibkrlib.BondContractDetail
 
 // bondRequestQuantity converts the face amount into order units of the
 // currency's convention and checks it against the line's size grid.
-func bondRequestQuantity(req previewBondRequest, conv cashSweepInstrumentConvention, rules ibkrlib.BondOrderRules) (int, error) {
+func bondRequestQuantity(req previewBondRequest, conv bondline.Convention, rules ibkrlib.BondOrderRules) (int, error) {
 	unit := risk.FormatOrderMoney(conv.FacePerUnit, req.currency)
 	units := req.face / conv.FacePerUnit
 	quantity := int(math.Round(units))

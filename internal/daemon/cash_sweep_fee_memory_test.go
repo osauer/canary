@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
@@ -44,7 +45,7 @@ func TestCashSweepFeeRateSurvivesRestart(t *testing.T) {
 		row.Interest = &rpc.CashInterestRates{Credit: *cashInterestTestSide(0.01)}
 		in.Ledger["USD"] = row
 		src := usBillSource(cashSweepTestNow())
-		src.quotes[7102] = synthLiveQuote(99.0)
+		src.quotes[7102] = bondline.QuoteForTest(99.0)
 		now := cashSweepTestNow()
 		p := cashSweepPlanFor(policy, in, now)
 		p.feeRates = e.sweepFees.snapshot()

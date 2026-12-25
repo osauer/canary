@@ -18,6 +18,11 @@ internal/cli/cli.go Commands
 internal/core/core.go Measure
 internal/daemon/alertshadow/testseams.go BrokerScopeForTest
 internal/daemon/alertshadow/testseams.go RulebookModeTestResult
+internal/daemon/bondline/testseams.go FetchForTest
+internal/daemon/bondline/testseams.go IdentifierForTest
+internal/daemon/bondline/testseams.go LineForTest
+internal/daemon/bondline/testseams.go QuoteForTest
+internal/daemon/bondsource/testseams.go USBillsForTest
 internal/daemon/briefview/narrative.go NewTopic
 internal/daemon/corestore/store.go SetTestFastSync
 internal/daemon/earnings/testseams.go NewTerminalStoreForTest

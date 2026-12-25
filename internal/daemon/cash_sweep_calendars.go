@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -128,7 +129,7 @@ func cashSweepSettlementDate(currency, exchange string, days *int, validThrough 
 	}
 	if validThrough != "" {
 		valid, err := time.Parse(time.DateOnly, validThrough)
-		if err != nil || cashSweepDay(at).After(valid) {
+		if err != nil || bondline.Day(at).After(valid) {
 			return time.Time{}, "the policy's settlement_valid_through has passed"
 		}
 	}

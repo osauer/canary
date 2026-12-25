@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/bondline"
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
@@ -567,7 +568,7 @@ func stagedWorkingOrderMatchesRecord(r rpc.StagedOrder, o ibkrlib.OrderLifecycle
 		!o.ClientIDPresent || r.ClientID != o.ClientID || !strings.EqualFold(r.Account, o.Account) || !strings.EqualFold(r.Account, scope.Account) {
 		return false
 	}
-	if r.StagedAt.IsZero() || r.StagedAt.After(now) || !cashSweepDay(r.StagedAt).Equal(cashSweepDay(now)) {
+	if r.StagedAt.IsZero() || r.StagedAt.After(now) || !bondline.Day(r.StagedAt).Equal(bondline.Day(now)) {
 		return false
 	}
 	wantSec := "STK"
