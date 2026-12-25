@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/settingsdoc"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -58,7 +59,7 @@ func TestCashSweepPreferencesStrictV3UpgradeAndNoEagerWrite(t *testing.T) {
 	if doc.Revision != 1 || !bytes.Equal(doc.JSON, []byte(oldCashPreferenceSettings)) {
 		t.Fatal("binding eagerly rewrote old settings")
 	}
-	if got := s.policies.platformSettings.snapshot(); got.Version != platformSettingsDocVersion || got.TradingControlGeneration != 9 || got.Trading.Freeze == nil || !*got.Trading.Freeze || *got.Display.DateFormat != "eu" {
+	if got := s.policies.platformSettings.snapshot(); got.Version != settingsdoc.Version || got.TradingControlGeneration != 9 || got.Trading.Freeze == nil || !*got.Trading.Freeze || *got.Display.DateFormat != "eu" {
 		t.Fatalf("upgrade lost controls: %+v", got)
 	}
 	for _, raw := range []string{
@@ -66,7 +67,7 @@ func TestCashSweepPreferencesStrictV3UpgradeAndNoEagerWrite(t *testing.T) {
 		strings.Replace(oldCashPreferenceSettings, `"version":3`, `"version":4,"cash_sweep":{"currency_priority":"all"}`, 1),
 		strings.Replace(oldCashPreferenceSettings, `"version":3`, `"version":4,"cash_sweep":{"currency_priority":"balanced","execution_enabled":true}`, 1),
 	} {
-		if _, err := decodePlatformSettings([]byte(raw)); err == nil {
+		if _, err := settingsdoc.Decode([]byte(raw)); err == nil {
 			t.Fatal("accepted invalid old/new document", raw)
 		}
 	}
@@ -201,7 +202,7 @@ func TestCashSweepPreferencesAbsentStateReceiptAndCancelledRead(t *testing.T) {
 	defer core.Close()
 	// Synthetic pre-document shape for the revision-zero receipt contract.
 	// Production flexstatements.Bind separately requires completed cutover bootstrap.
-	settings := &platformSettingsStore{core: core, data: platformSettingsData{Version: platformSettingsDocVersion}}
+	settings := &platformSettingsStore{core: core, data: settingsdoc.Data{Version: settingsdoc.Version}}
 	s := &Server{
 		policies: policyRuntime{
 			platformSettings: settings,

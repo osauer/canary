@@ -10,6 +10,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/fxrates"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
+	"github.com/osauer/canary/v5/internal/daemon/settingsdoc"
 	"github.com/osauer/canary/v5/internal/xdgcache"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -103,7 +104,7 @@ func (s *Server) installPlatformSettingsStore() {
 	// legacy path for the explicit cutover only; never read it here. The Start
 	// winner imports it into an unpublished daemon.db, then flexstatements.Bind publishes
 	// the authoritative value.
-	s.policies.platformSettings = &platformSettingsStore{path: path, data: platformSettingsData{Version: platformSettingsDocVersion}}
+	s.policies.platformSettings = &platformSettingsStore{path: path, data: settingsdoc.Data{Version: settingsdoc.Version}}
 }
 
 func (s *Server) installRegimeSeriesCache() {

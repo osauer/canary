@@ -18,6 +18,7 @@ import (
 	"github.com/osauer/canary/v5/internal/chainrec"
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
+	"github.com/osauer/canary/v5/internal/daemon/settingsdoc"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -121,7 +122,7 @@ func TestChainRecorderSettingsPatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if data := reloaded.snapshot(); data.Version != platformSettingsDocVersion || data.Chains.Recorder.Enabled == nil || !*data.Chains.Recorder.Enabled ||
+	if data := reloaded.snapshot(); data.Version != settingsdoc.Version || data.Chains.Recorder.Enabled == nil || !*data.Chains.Recorder.Enabled ||
 		data.Chains.Recorder.Symbols == nil || len(*data.Chains.Recorder.Symbols) != 0 {
 		t.Fatalf("reloaded = %+v", data.Chains)
 	}
@@ -137,22 +138,22 @@ func TestChainRecorderSettingsPatch(t *testing.T) {
 // carries the recorder block is refused, so a rollback never misreads it.
 func TestChainRecorderSettingsDocumentUpgradesStrictly(t *testing.T) {
 	v5 := `{"version":5,"trading_control_generation":3,"display":{},"cash_sweep":{},"features":{},"trading":{"freeze":true,"tws_order_control":{"enabled":true}},"regime":{},"stress":{},"history":{}}`
-	data, err := decodePlatformSettings([]byte(v5))
+	data, err := settingsdoc.Decode([]byte(v5))
 	if err != nil {
 		t.Fatalf("decode v5: %v", err)
 	}
-	if data.Version != platformSettingsDocVersion || data.TradingControlGeneration != 3 || data.Trading.Freeze == nil || !*data.Trading.Freeze ||
+	if data.Version != settingsdoc.Version || data.TradingControlGeneration != 3 || data.Trading.Freeze == nil || !*data.Trading.Freeze ||
 		data.Trading.TWSOrderControl.Enabled == nil || data.Chains.Recorder.Enabled != nil || data.Chains.Recorder.Symbols != nil {
 		t.Fatalf("upgraded v5 = %+v", data)
 	}
 	leaked := strings.Replace(v5, `"history":{}`, `"history":{},"chains":{"recorder":{"enabled":true}}`, 1)
-	if _, err := decodePlatformSettings([]byte(leaked)); err == nil {
+	if _, err := settingsdoc.Decode([]byte(leaked)); err == nil {
 		t.Fatal("a v5 document carrying the recorder decoded")
 	}
 	data.Chains.Recorder.Enabled = new(true)
 	data.Chains.Recorder.Symbols = &[]string{"SPX"}
 	raw, _ := json.Marshal(data)
-	again, err := decodePlatformSettings(raw)
+	again, err := settingsdoc.Decode(raw)
 	if err != nil || again.Chains.Recorder.Enabled == nil || !*again.Chains.Recorder.Enabled || !slices.Equal(*again.Chains.Recorder.Symbols, []string{"SPX"}) {
 		t.Fatalf("v6 round trip = %+v, %v", again.Chains, err)
 	}

@@ -18,6 +18,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
+	"github.com/osauer/canary/v5/internal/daemon/settingsdoc"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 )
 
@@ -183,7 +184,7 @@ func initializeFreshDaemonState(ctx context.Context, core *corestore.Store) erro
 		kind  string
 		value any
 	}{
-		{stateKindPlatformSettings, platformSettingsData{Version: platformSettingsDocVersion}},
+		{stateKindPlatformSettings, settingsdoc.Data{Version: settingsdoc.Version}},
 		{stateio.StateKindRiskCapital, riskcapital.SQLiteDocument{Version: riskcapital.SQLiteDocVer, State: riskcapital.StateFileV1{Version: riskcapital.StateVer}}},
 		{stateKindNudges, nudgeStateFileV1{Version: governanceNudgeStateVersion}},
 		{stateKindRulesRegimeStage, rulesRegimeStageState{Version: rulesRegimeStageStateVer}},

@@ -10,6 +10,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
+	"github.com/osauer/canary/v5/internal/daemon/settingsdoc"
 	"github.com/osauer/canary/v5/internal/daemon/setupmarkouts"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 )
@@ -73,7 +74,7 @@ func (s *Server) bindAuthoritativeDaemonState(ctx context.Context, core *coresto
 	}
 	s.coreStore = core
 	if s.policies.platformSettings == nil {
-		s.policies.platformSettings = &platformSettingsStore{data: platformSettingsData{Version: platformSettingsDocVersion}}
+		s.policies.platformSettings = &platformSettingsStore{data: settingsdoc.Data{Version: settingsdoc.Version}}
 	}
 	if err := s.policies.platformSettings.bindCore(ctx, core); err != nil {
 		return err

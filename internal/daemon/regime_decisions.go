@@ -12,6 +12,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
+	"github.com/osauer/canary/v5/internal/daemon/settingsdoc"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -120,7 +121,7 @@ func (s *Server) journalRegimeDecisionPublicationContext(ctx context.Context, re
 }
 
 func (s *Server) regimeJournalEnabled() bool {
-	return regimeJournalEnabledFrom(s.policies.platformSettings.snapshot())
+	return settingsdoc.RegimeJournalEnabled(s.policies.platformSettings.snapshot())
 }
 
 // append journals one deduped regime decision. Since phase 2 the mutex is

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/settingsdoc"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -139,15 +140,15 @@ func TestTWSOrderControlLendsEligibilityToUntrackedRows(t *testing.T) {
 // rollback never reads a newer preference as an old one.
 func TestTWSOrderControlSettingsDocumentUpgradesStrictly(t *testing.T) {
 	v4 := `{"version":4,"trading_control_generation":9,"display":{},"cash_sweep":{},"features":{},"trading":{"freeze":true},"regime":{},"stress":{},"history":{}}`
-	data, err := decodePlatformSettings([]byte(v4))
+	data, err := settingsdoc.Decode([]byte(v4))
 	if err != nil {
 		t.Fatalf("decode v4: %v", err)
 	}
-	if data.Version != platformSettingsDocVersion || data.TradingControlGeneration != 9 || data.Trading.Freeze == nil || !*data.Trading.Freeze || data.Trading.TWSOrderControl.Enabled != nil || data.Trading.TWSOrderControl.PaperProvenAt != nil {
-		t.Fatalf("upgraded v4 = %+v, want v%d with the freeze kept and the control unset", data, platformSettingsDocVersion)
+	if data.Version != settingsdoc.Version || data.TradingControlGeneration != 9 || data.Trading.Freeze == nil || !*data.Trading.Freeze || data.Trading.TWSOrderControl.Enabled != nil || data.Trading.TWSOrderControl.PaperProvenAt != nil {
+		t.Fatalf("upgraded v4 = %+v, want v%d with the freeze kept and the control unset", data, settingsdoc.Version)
 	}
 	leaked := strings.Replace(v4, `"freeze":true`, `"freeze":true,"tws_order_control":{"enabled":true}`, 1)
-	if _, err := decodePlatformSettings([]byte(leaked)); err == nil {
+	if _, err := settingsdoc.Decode([]byte(leaked)); err == nil {
 		t.Fatal("a v4 document carrying tws_order_control decoded")
 	}
 	store, err := newPlatformSettingsStore(filepath.Join(t.TempDir(), "platform-settings.json"))
@@ -155,7 +156,7 @@ func TestTWSOrderControlSettingsDocumentUpgradesStrictly(t *testing.T) {
 		t.Fatal(err)
 	}
 	at := time.Date(2026, 10, 11, 17, 36, 0, 0, time.UTC)
-	if err := store.updateWithAudit(context.Background(), at, rpc.OrderOriginHumanTTY, []string{"trading.tws_order_control.enabled", "trading.tws_order_control.paper_proven_at"}, func(next *platformSettingsData) error {
+	if err := store.updateWithAudit(context.Background(), at, rpc.OrderOriginHumanTTY, []string{"trading.tws_order_control.enabled", "trading.tws_order_control.paper_proven_at"}, func(next *settingsdoc.Data) error {
 		next.Trading.TWSOrderControl.Enabled = new(true)
 		next.Trading.TWSOrderControl.PaperProvenAt = &at
 		return nil

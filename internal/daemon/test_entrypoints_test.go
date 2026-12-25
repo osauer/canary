@@ -23,6 +23,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/reconcile"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
+	"github.com/osauer/canary/v5/internal/daemon/settingsdoc"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/flexstmt"
 	"github.com/osauer/canary/v5/internal/mandate"
@@ -252,12 +253,12 @@ func (s *platformSettingsStore) load() error {
 	raw, err := os.ReadFile(s.path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			s.data.Version = platformSettingsDocVersion
+			s.data.Version = settingsdoc.Version
 			return nil
 		}
 		return fmt.Errorf("read platform settings: %w", err)
 	}
-	data, err := decodePlatformSettings(raw)
+	data, err := settingsdoc.Decode(raw)
 	if err != nil {
 		return fmt.Errorf("decode platform settings: %w", err)
 	}

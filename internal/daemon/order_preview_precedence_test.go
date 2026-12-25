@@ -14,6 +14,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/settingsdoc"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -510,7 +511,7 @@ func TestOrderPreviewRefusesWhenFreezeEngagesDuringRulebookRead(t *testing.T) {
 	// Give previewOrder one lock-poll tick after WhatIf answers so it is parked
 	// inside rulesForPreview's lockRulesEvaluation loop when the freeze lands.
 	time.Sleep(20 * time.Millisecond)
-	if err := store.updateWithAudit(t.Context(), time.Now(), rpc.OrderOriginHumanTTY, []string{"trading.freeze"}, func(d *platformSettingsData) error {
+	if err := store.updateWithAudit(t.Context(), time.Now(), rpc.OrderOriginHumanTTY, []string{"trading.freeze"}, func(d *settingsdoc.Data) error {
 		d.Trading.Freeze = new(true)
 		return nil
 	}); err != nil {
@@ -542,7 +543,7 @@ func TestProposalPreviewRefusesWhenFreezeEngagesAfterOrderPreview(t *testing.T) 
 	srv.policies.platformSettings = store
 
 	srv.testSeams.openOrderInventoryForTest = func(context.Context, bool) (ibkrlib.OpenOrderSnapshot, stateio.BrokerScope, error) {
-		if updateErr := store.updateWithAudit(t.Context(), time.Now(), rpc.OrderOriginHumanTTY, []string{"trading.freeze"}, func(d *platformSettingsData) error {
+		if updateErr := store.updateWithAudit(t.Context(), time.Now(), rpc.OrderOriginHumanTTY, []string{"trading.freeze"}, func(d *settingsdoc.Data) error {
 			d.Trading.Freeze = new(true)
 			return nil
 		}); updateErr != nil {

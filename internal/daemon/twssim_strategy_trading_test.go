@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/settingsdoc"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/pkg/ibkr/twssim"
 )
@@ -724,7 +725,7 @@ func TestSimulatedTWSStrategyPreviewRefusesMidPreviewFreeze(t *testing.T) {
 	var freezeOnce sync.Once
 	d.srv.testSeams.orderPreviewQuote = func(ctx context.Context, c rpc.ContractParams, wait time.Duration) (rpc.OrderQuoteSnapshot, error) {
 		freezeOnce.Do(func() {
-			if updateErr := store.updateWithAudit(ctx, time.Now(), rpc.OrderOriginHumanTTY, []string{"trading.freeze"}, func(data *platformSettingsData) error {
+			if updateErr := store.updateWithAudit(ctx, time.Now(), rpc.OrderOriginHumanTTY, []string{"trading.freeze"}, func(data *settingsdoc.Data) error {
 				data.Trading.Freeze = new(true)
 				return nil
 			}); updateErr != nil {

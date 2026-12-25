@@ -192,7 +192,7 @@ order_staging_store.go 186
 order_uncovered_short.go 156
 order_write_helpers.go 218
 owner_exit_plan.go 293
-platform_settings.go 892
+platform_settings.go 292
 portfolio_plan.go 220
 proposal_automatic.go 369
 proposal_automatic_submit.go 229
@@ -272,7 +272,7 @@ subs.go 1
 [surface]
 
 [total]
-lines that need nothing of Server 41218
+lines that need nothing of Server 40586
 methods of Server and functions that take it 1744
 
 [lock]

@@ -17,6 +17,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/alertshadow"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/settingsdoc"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -61,7 +62,9 @@ func (r *automaticTestRig) count(n *int) {
 }
 
 func frozenPlatformSettings() *platformSettingsStore {
-	return &platformSettingsStore{data: platformSettingsData{Version: platformSettingsDocVersion, Trading: platformTradingSettingsData{Freeze: new(true)}}}
+	data := settingsdoc.Data{Version: settingsdoc.Version}
+	data.Trading.Freeze = new(true)
+	return &platformSettingsStore{data: data}
 }
 
 // installInventory seams the broker open-order inventory to the rig's

@@ -16,6 +16,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/briefrows"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/settingsdoc"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
@@ -230,16 +231,16 @@ func TestTradingStatusReportsFreezeAndControlGeneration(t *testing.T) {
 			if st := srv.handleTradingStatus(); st.Freeze || st.TradingControlGeneration != 0 {
 				t.Fatalf("fresh status freeze=%v generation=%d", st.Freeze, st.TradingControlGeneration)
 			}
-			set := func(key string, mutate func(*platformSettingsData)) {
+			set := func(key string, mutate func(*settingsdoc.Data)) {
 				t.Helper()
-				if err := store.updateWithAudit(ctx, time.Now(), rpc.OrderOriginHumanTTY, []string{key}, func(d *platformSettingsData) error {
+				if err := store.updateWithAudit(ctx, time.Now(), rpc.OrderOriginHumanTTY, []string{key}, func(d *settingsdoc.Data) error {
 					mutate(d)
 					return nil
 				}); err != nil {
 					t.Fatalf("set %s: %v", key, err)
 				}
 			}
-			set("trading.freeze", func(d *platformSettingsData) { d.Trading.Freeze = new(true) })
+			set("trading.freeze", func(d *settingsdoc.Data) { d.Trading.Freeze = new(true) })
 			frozen := srv.handleTradingStatus()
 			if !frozen.Freeze || frozen.TradingControlGeneration != 1 {
 				t.Fatalf("frozen status freeze=%v generation=%d", frozen.Freeze, frozen.TradingControlGeneration)
@@ -253,8 +254,8 @@ func TestTradingStatusReportsFreezeAndControlGeneration(t *testing.T) {
 			}
 			// Lifting the freeze reads unfrozen again, but the generation shows
 			// that it moved; a setting outside the trading controls does not.
-			set("trading.freeze", func(d *platformSettingsData) { d.Trading.Freeze = new(false) })
-			set("display.date_format", func(d *platformSettingsData) { d.Display.DateFormat = new(rpc.DisplayDateFormatEU) })
+			set("trading.freeze", func(d *settingsdoc.Data) { d.Trading.Freeze = new(false) })
+			set("display.date_format", func(d *settingsdoc.Data) { d.Display.DateFormat = new(rpc.DisplayDateFormatEU) })
 			lifted := srv.handleTradingStatus()
 			if lifted.Freeze || lifted.TradingControlGeneration != 2 {
 				t.Fatalf("lifted status freeze=%v generation=%d", lifted.Freeze, lifted.TradingControlGeneration)

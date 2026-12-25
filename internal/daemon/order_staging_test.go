@@ -17,6 +17,7 @@ import (
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/settingsdoc"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/discover"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -231,7 +232,7 @@ func TestStagingSwitch(t *testing.T) {
 func TestStageOrderRefusedWhileFrozen(t *testing.T) {
 	srv, sent := newOrderStagingTestServer(t)
 	review := stageReview(t, srv)
-	srv.policies.platformSettings = &platformSettingsStore{data: platformSettingsData{Version: platformSettingsDocVersion}}
+	srv.policies.platformSettings = &platformSettingsStore{data: settingsdoc.Data{Version: settingsdoc.Version}}
 	srv.policies.platformSettings.data.Trading.Freeze = new(true)
 	if _, err := srv.stageOrder(t.Context(), rpc.OrderStageParams{PreviewToken: review.PreviewToken}); !errors.Is(err, errTradingFrozen) {
 		t.Fatalf("stage while frozen: %v, want the freeze", err)

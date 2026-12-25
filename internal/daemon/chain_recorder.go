@@ -17,6 +17,7 @@ import (
 	"github.com/osauer/canary/v5/internal/chainrec"
 	"github.com/osauer/canary/v5/internal/daemon/gammastore"
 	"github.com/osauer/canary/v5/internal/daemon/ibkrpoll"
+	"github.com/osauer/canary/v5/internal/daemon/settingsdoc"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/register"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -47,7 +48,7 @@ type chainRecorderRuntime struct {
 // chainRecorderSettingsFrom is the recorder's settings: on unless the owner
 // switched it off (strategy-register.md, section 4: collection needs no
 // switch; the owner keeps the off switch), with the research list.
-func chainRecorderSettingsFrom(data platformSettingsData) chainrec.Settings {
+func chainRecorderSettingsFrom(data settingsdoc.Data) chainrec.Settings {
 	out := chainrec.Settings{Enabled: true, Symbols: slices.Clone(chainrec.DefaultSymbols)}
 	if v := data.Chains.Recorder.Enabled; v != nil {
 		out.Enabled = *v
@@ -58,7 +59,7 @@ func chainRecorderSettingsFrom(data platformSettingsData) chainrec.Settings {
 	return out
 }
 
-func chainRecorderPlatformSettings(data platformSettingsData) rpc.PlatformChainsSettings {
+func chainRecorderPlatformSettings(data settingsdoc.Data) rpc.PlatformChainsSettings {
 	settings := chainRecorderSettingsFrom(data)
 	symbolsReason := "research names, recorded after held option underlyings and registered strategies' declared chains"
 	if data.Chains.Recorder.Symbols == nil {
@@ -498,7 +499,7 @@ func (s *Server) handleChainsRecordedRows(ctx context.Context, req *rpc.Request)
 
 // chainRecorderPlan is the recorder's settings with the registered
 // strategies' declared chains.
-func (s *Server) chainRecorderPlan(data platformSettingsData) chainrec.Settings {
+func (s *Server) chainRecorderPlan(data settingsdoc.Data) chainrec.Settings {
 	settings := chainRecorderSettingsFrom(data)
 	settings.Declared = s.registerChainDeclarations()
 	return settings

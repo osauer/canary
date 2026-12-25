@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
+	"github.com/osauer/canary/v5/internal/daemon/settingsdoc"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -26,7 +27,7 @@ func TestAssembleEarningsReadsAnElapsedOverrideAsElapsed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.updateWithAudit(context.Background(), now, rpc.OrderOriginHumanTTY, []string{"features.rulebook.earnings_overrides"}, func(next *platformSettingsData) error {
+	if err := store.updateWithAudit(context.Background(), now, rpc.OrderOriginHumanTTY, []string{"features.rulebook.earnings_overrides"}, func(next *settingsdoc.Data) error {
 		next.Features.Rulebook.EarningsOverrides = map[string]string{"ELAPSED": "2026-10-29Tamc", "TODAY": "2026-10-30Tamc"}
 		return nil
 	}); err != nil {

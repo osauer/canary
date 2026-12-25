@@ -52,7 +52,7 @@ func (s *Server) exerciseResolutions(ctx context.Context) (exerciseResolutionDoc
 		if !found {
 			return nil
 		}
-		if err := decodeStrictPlatformSettingsJSON(doc.JSON, &out); err != nil || out.Version != 1 || out.Resolutions == nil {
+		if err := stateio.DecodeStrictJSON(doc.JSON, &out); err != nil || out.Version != 1 || out.Resolutions == nil {
 			return fmt.Errorf("invalid exercise reconciliation document")
 		}
 		for key, resolved := range out.Resolutions {

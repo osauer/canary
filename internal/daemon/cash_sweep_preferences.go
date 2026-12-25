@@ -15,6 +15,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/settingsdoc"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -23,41 +24,7 @@ const cashPriorityReceiptType = "cash_sweep_priority_saved"
 
 var cashPriorityRequestID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
 
-func nullableCashSweepPriority(raw json.RawMessage) (*string, error) {
-	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-		return nil, nil
-	}
-	var value string
-	if err := json.Unmarshal(raw, &value); err != nil {
-		return nil, errBadRequest("cash_sweep.currency_priority must be usd_first, balanced, eur_first, or null")
-	}
-	switch value {
-	case rpc.CashSweepPriorityUSDFirst, rpc.CashSweepPriorityBalanced, rpc.CashSweepPriorityEURFirst:
-		return &value, nil
-	}
-	return nil, errBadRequest("cash_sweep.currency_priority must be usd_first, balanced, eur_first, or null")
-}
-
-func (d *platformCashSweepSettingsData) UnmarshalJSON(raw []byte) error {
-	var fields struct {
-		CurrencyPriority json.RawMessage `json:"currency_priority"`
-	}
-	if err := decodeStrictPlatformSettingsJSON(raw, &fields); err != nil {
-		return err
-	}
-	if len(fields.CurrencyPriority) == 0 {
-		d.CurrencyPriority = nil
-		return nil
-	}
-	v, err := nullableCashSweepPriority(fields.CurrencyPriority)
-	if err != nil {
-		return err
-	}
-	d.CurrencyPriority = v
-	return nil
-}
-
-func (s *Server) platformCashSweepSettings(data platformSettingsData) rpc.PlatformCashSweepSettings {
+func (s *Server) platformCashSweepSettings(data settingsdoc.Data) rpc.PlatformCashSweepSettings {
 	policy, _ := s.policies.protectionPolicies.Active()
 	value, source := cashplan.EffectivePriority(data.CashSweep.CurrencyPriority, policy.Cash.Sweep)
 	return rpc.PlatformCashSweepSettings{CurrencyPriority: settingsString(value, rpc.SettingsAccessWrite, source, "ordering only; reserve policy, cash readiness and execution authority are unchanged")}
@@ -110,15 +77,15 @@ func (s *Server) handleCashSweepPrioritySet(ctx context.Context, req *rpc.Reques
 		ExpectedRevision *int64          `json:"expected_revision"`
 		RequestID        string          `json:"request_id"`
 	}
-	if err := decodeStrictPlatformSettingsJSON(req.Params, &wire); err != nil {
+	if err := stateio.DecodeStrictJSON(req.Params, &wire); err != nil {
 		return nil, errBadRequest("invalid cash priority request")
 	}
 	if len(wire.CurrencyPriority) == 0 || wire.ExpectedRevision == nil || *wire.ExpectedRevision < 0 || !cashPriorityRequestID.MatchString(wire.RequestID) {
 		return nil, errBadRequest("cash priority, expected revision and immutable request id required")
 	}
-	priority, err := nullableCashSweepPriority(wire.CurrencyPriority)
+	priority, err := settingsdoc.CashPriority(wire.CurrencyPriority)
 	if err != nil {
-		return nil, err
+		return nil, errBadRequest(err.Error())
 	}
 	in := rpc.SetCashSweepPriorityRequest{CurrencyPriority: priority, ExpectedRevision: *wire.ExpectedRevision, RequestID: wire.RequestID}
 	rawRequest, _ := json.Marshal(in)
@@ -141,7 +108,7 @@ func (s *Server) handleCashSweepPrioritySet(ctx context.Context, req *rpc.Reques
 	}
 	if found {
 		var receipt cashPriorityReceipt
-		if event.Type != cashPriorityReceiptType || event.Origin != rpc.OrderOriginAgent || decodeStrictPlatformSettingsJSON(event.PayloadJSON, &receipt) != nil || receipt.Version != 1 {
+		if event.Type != cashPriorityReceiptType || event.Origin != rpc.OrderOriginAgent || stateio.DecodeStrictJSON(event.PayloadJSON, &receipt) != nil || receipt.Version != 1 {
 			return nil, fmt.Errorf("invalid cash priority receipt")
 		}
 		canonical, _ := json.Marshal(receipt.Request)
@@ -158,7 +125,7 @@ func (s *Server) handleCashSweepPrioritySet(ctx context.Context, req *rpc.Reques
 		return nil, &rpc.Error{Code: rpc.CodeSettingsConflict, Message: "Cash priority changed; refresh settings before saving"}
 	}
 	next := store.data
-	next.Version = platformSettingsDocVersion
+	next.Version = settingsdoc.Version
 	next.CashSweep.CurrencyPriority = priority
 	before, _ := json.Marshal(store.data.CashSweep.CurrencyPriority)
 	after, _ := json.Marshal(priority)
@@ -195,7 +162,7 @@ func (s *Server) acceptCashPriorityLocked(ctx context.Context, requestID string,
 	var out rpc.CashSweepPreferences
 	err := store.core.WithAcceptedStateDocument(ctx, stateio.DaemonStateScope, stateKindPlatformSettings, func(doc corestore.StateDocument, found bool) error {
 		if found {
-			data, err := decodePlatformSettings(doc.JSON)
+			data, err := settingsdoc.Decode(doc.JSON)
 			if err != nil {
 				return err
 			}

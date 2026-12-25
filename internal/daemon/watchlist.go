@@ -82,7 +82,7 @@ func decodeWatchlistMutation(req *rpc.Request) (watchlistMutation, error) {
 			ExpectedRevision *int64                  `json:"expected_revision"`
 			RequestID        string                  `json:"request_id"`
 		}
-		err = decodeStrictPlatformSettingsJSON(req.Params, &wire)
+		err = stateio.DecodeStrictJSON(req.Params, &wire)
 		if err == nil {
 			in.Symbols, err = rpc.NormalizeWatchlistSymbols(wire.Symbols)
 		}
@@ -93,7 +93,7 @@ func decodeWatchlistMutation(req *rpc.Request) (watchlistMutation, error) {
 			ExpectedRevision *int64                 `json:"expected_revision"`
 			RequestID        string                 `json:"request_id"`
 		}
-		err = decodeStrictPlatformSettingsJSON(req.Params, &wire)
+		err = stateio.DecodeStrictJSON(req.Params, &wire)
 		if err == nil && wire.Contract == nil {
 			err = fmt.Errorf("contract required")
 		}
@@ -109,7 +109,7 @@ func decodeWatchlistMutation(req *rpc.Request) (watchlistMutation, error) {
 			ExpectedRevision *int64 `json:"expected_revision"`
 			RequestID        string `json:"request_id"`
 		}
-		err = decodeStrictPlatformSettingsJSON(req.Params, &wire)
+		err = stateio.DecodeStrictJSON(req.Params, &wire)
 		if err == nil {
 			var c rpc.WatchlistContract
 			c, err = rpc.NormalizeWatchlistContract(rpc.WatchlistContract{Symbol: wire.Symbol})
@@ -146,7 +146,7 @@ func (s *Server) acceptWatchlist(ctx context.Context, requestID string, savedRev
 	err := s.coreStore.WithAcceptedStateDocument(ctx, stateio.DaemonStateScope, stateKindWatchlist, func(doc corestore.StateDocument, found bool) error {
 		if found {
 			var data watchlistDocument
-			if err := decodeStrictPlatformSettingsJSON(doc.JSON, &data); err != nil || data.Version != 1 || doc.Revision <= 0 {
+			if err := stateio.DecodeStrictJSON(doc.JSON, &data); err != nil || data.Version != 1 || doc.Revision <= 0 {
 				return fmt.Errorf("invalid watchlist document")
 			}
 			normalized, err := rpc.NormalizeWatchlistSymbols(data.Symbols)
@@ -188,7 +188,7 @@ func (s *Server) handleWatchlistMutation(ctx context.Context, req *rpc.Request) 
 	}
 	if found {
 		var receipt watchlistReceipt
-		if event.Type != watchlistReceiptType || event.Origin != rpc.OrderOriginAgent || event.Action != coreEventActionUpdate || decodeStrictPlatformSettingsJSON(event.PayloadJSON, &receipt) != nil || receipt.Version != 1 || receipt.SavedRevision < 1 {
+		if event.Type != watchlistReceiptType || event.Origin != rpc.OrderOriginAgent || event.Action != coreEventActionUpdate || stateio.DecodeStrictJSON(event.PayloadJSON, &receipt) != nil || receipt.Version != 1 || receipt.SavedRevision < 1 {
 			return nil, fmt.Errorf("invalid watchlist receipt")
 		}
 		canonical, _ := json.Marshal(receipt.Request)

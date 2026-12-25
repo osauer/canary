@@ -14,6 +14,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/earnings"
 	"github.com/osauer/canary/v5/internal/daemon/ruledata"
+	"github.com/osauer/canary/v5/internal/daemon/settingsdoc"
 	"github.com/osauer/canary/v5/internal/earningsdates"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -31,7 +32,7 @@ func TestAssembleEarningsCarriesTheWindowVerdict(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.updateWithAudit(context.Background(), now, rpc.OrderOriginHumanTTY, []string{"features.rulebook.earnings_overrides"}, func(next *platformSettingsData) error {
+	if err := store.updateWithAudit(context.Background(), now, rpc.OrderOriginHumanTTY, []string{"features.rulebook.earnings_overrides"}, func(next *settingsdoc.Data) error {
 		next.Features.Rulebook.EarningsOverrides = map[string]string{"NEAR": "2026-11-02Tbmo", "FAR": "2026-11-20Tamc"}
 		return nil
 	}); err != nil {

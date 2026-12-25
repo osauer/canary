@@ -14,6 +14,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
+	"github.com/osauer/canary/v5/internal/daemon/settingsdoc"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
@@ -608,7 +609,7 @@ func (s *Server) recordTWSOrderControlPaperProof(ctx context.Context, origin str
 	}
 	now := s.orderNow().UTC()
 	var provenAt time.Time
-	err := s.policies.platformSettings.updateWithAudit(ctx, now, origin, []string{"trading.tws_order_control.paper_proven_at"}, func(next *platformSettingsData) error {
+	err := s.policies.platformSettings.updateWithAudit(ctx, now, origin, []string{"trading.tws_order_control.paper_proven_at"}, func(next *settingsdoc.Data) error {
 		if next.Trading.TWSOrderControl.PaperProvenAt != nil {
 			provenAt = next.Trading.TWSOrderControl.PaperProvenAt.UTC()
 			return nil

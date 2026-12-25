@@ -416,7 +416,7 @@ func decodeCashPolicyRequest(raw json.RawMessage, dst any) error {
 	if len(raw) > cashPolicyRequestLimit {
 		return errBadRequest("cash policy request too large")
 	}
-	if err := decodeStrictPlatformSettingsJSON(raw, dst); err != nil {
+	if err := stateio.DecodeStrictJSON(raw, dst); err != nil {
 		return errBadRequest("invalid cash policy request")
 	}
 	return nil
@@ -512,7 +512,7 @@ func (s *Server) cashPolicyReliance(ctx context.Context, c *rpc.CashPolicyConfir
 		return nil, time.Time{}, fmt.Errorf("cash policy receipt unavailable")
 	}
 	var earlier cashPolicyReceipt
-	if !found || event.Type != cashPolicyReceiptType || decodeStrictPlatformSettingsJSON(event.PayloadJSON, &earlier) != nil || earlier.RequestID != c.ConfirmedBy {
+	if !found || event.Type != cashPolicyReceiptType || stateio.DecodeStrictJSON(event.PayloadJSON, &earlier) != nil || earlier.RequestID != c.ConfirmedBy {
 		return nil, time.Time{}, refuse("Canary holds no save this one can rely on.")
 	}
 	if earlier.ConfirmedBy != "" || earlier.Credential != c.Credential || event.OccurredAt.After(now) {
@@ -659,7 +659,7 @@ func (s *Server) applyCashPolicy(ctx context.Context, m *protectionPolicyManager
 	}
 	if found {
 		var receipt cashPolicyReceipt
-		if event.Type != cashPolicyReceiptType || decodeStrictPlatformSettingsJSON(event.PayloadJSON, &receipt) != nil || receipt.Version < 1 || receipt.Version > cashPolicyReceiptVersion || receipt.RequestID != in.RequestID {
+		if event.Type != cashPolicyReceiptType || stateio.DecodeStrictJSON(event.PayloadJSON, &receipt) != nil || receipt.Version < 1 || receipt.Version > cashPolicyReceiptVersion || receipt.RequestID != in.RequestID {
 			return cashPolicyReceipt{}, false, fmt.Errorf("invalid cash policy receipt")
 		}
 		if receipt.Digest != in.Digest {
@@ -937,7 +937,7 @@ func (s *Server) cashPolicyRestore(ctx context.Context, r cashPolicyRead, stance
 	var receipts []saved
 	for _, ev := range events {
 		var receipt cashPolicyReceipt
-		if decodeStrictPlatformSettingsJSON(ev.PayloadJSON, &receipt) != nil {
+		if stateio.DecodeStrictJSON(ev.PayloadJSON, &receipt) != nil {
 			continue
 		}
 		receipts = append(receipts, saved{seq: ev.EventSeq, at: ev.OccurredAt, receipt: receipt})

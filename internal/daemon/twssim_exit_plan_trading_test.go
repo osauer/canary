@@ -19,6 +19,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/settingsdoc"
 	"github.com/osauer/canary/v5/internal/dial"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -963,7 +964,7 @@ func TestSimulatedTWSExitPlanLatchSurvivesARestart(t *testing.T) {
 // planFreeze sets the trading freeze as the owner's settings write does.
 func (d *simDesk) planFreeze(on bool) {
 	d.t.Helper()
-	if err := d.srv.policies.platformSettings.updateWithAudit(d.t.Context(), time.Now(), rpc.OrderOriginHumanTTY, []string{"trading.freeze"}, func(s *platformSettingsData) error {
+	if err := d.srv.policies.platformSettings.updateWithAudit(d.t.Context(), time.Now(), rpc.OrderOriginHumanTTY, []string{"trading.freeze"}, func(s *settingsdoc.Data) error {
 		s.Trading.Freeze = new(on)
 		return nil
 	}); err != nil {

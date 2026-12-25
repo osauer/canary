@@ -23,6 +23,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
+	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -1037,7 +1038,7 @@ func cashPolicyDigest(raw []byte) string {
 // canonical bytes a check returns.
 func decodeCashPolicyTerms(terms string) (cashPolicyTerms, error) {
 	var t cashPolicyTerms
-	if err := decodeStrictPlatformSettingsJSON([]byte(terms), &t); err != nil {
+	if err := stateio.DecodeStrictJSON([]byte(terms), &t); err != nil {
 		return t, errBadRequest("cash policy terms do not decode")
 	}
 	if t.Kind != cashPolicyTermsKind || t.Version != 1 || t.ExpectedRevision == "" || len(t.Changes) == 0 {

@@ -74,7 +74,7 @@ func (s *Server) automaticLocks(ctx context.Context) (rpc.HoldingLocks, error) {
 			return nil
 		}
 		var data holdingLocksDocument
-		if decodeStrictPlatformSettingsJSON(doc.JSON, &data) != nil || data.Version != 1 || doc.Revision <= 0 {
+		if stateio.DecodeStrictJSON(doc.JSON, &data) != nil || data.Version != 1 || doc.Revision <= 0 {
 			return fmt.Errorf("invalid automatic locks document")
 		}
 		var err error
