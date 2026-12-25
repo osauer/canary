@@ -118,12 +118,6 @@ func TestFetchEdgeMarketBarsUsesTheFixedSymbolAndNormalizesDailyEvidence(t *test
 }
 
 func TestEdgeBarCacheMigratesV1WithoutInventingContractProof(t *testing.T) {
-	store, err := corestore.Open(t.Context(), corestore.Options{Path: filepath.Join(privateTestDir(t), "daemon.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-
 	now := time.Date(2026, time.August, 27, 12, 0, 0, 0, time.UTC)
 	legacy := edgeBarCache{
 		Version: 1, LastFullRevalidation: now.Add(-time.Hour),
@@ -133,12 +127,7 @@ func TestEdgeBarCacheMigratesV1WithoutInventingContractProof(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := &Server{coreStore: store}
-	if err := srv.replaceEdgeStateDocument(t.Context(), edgeBarCacheStateKind, raw); err != nil {
-		t.Fatal(err)
-	}
-
-	cache, err := srv.loadEdgeBarCache(t.Context())
+	cache, err := decodeEdgeBarCache(raw)
 	if err != nil {
 		t.Fatal(err)
 	}

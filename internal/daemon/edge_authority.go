@@ -266,11 +266,12 @@ func (s *Server) rebuildEdgePublication(ctx context.Context) error {
 	contracts := edgeContracts(statements, s.edgeNow().AddDate(0, 0, -edgeFullLookbackDays), s.edgeNow())
 	now := s.edgeNow()
 	full := cache.LastFullRevalidation.IsZero() || now.Sub(cache.LastFullRevalidation) >= edgeFullRevalidateAfter
-	fetchFailures, err := s.refreshEdgeContractBars(ctx, cache, contracts, now, full)
+	fetchFailures, options, err := refreshEdgeContractBars(ctx, cache, contracts, now, full, s.fetchEdgeBars, s.saveEdgeBarCache)
 	if err != nil {
 		return err
 	}
-	if err := s.refreshEdgeMarketContext(ctx, cache, now, full); err != nil {
+	s.reportEdgeOptionReads(options)
+	if err := refreshEdgeMarketContext(ctx, cache, now, full, s.fetchEdgeMarketBars, s.saveEdgeBarCache); err != nil {
 		return err
 	}
 	if full && fetchFailures == 0 {
@@ -353,18 +354,20 @@ func (r edgeOptionReads) looksBroken() bool {
 
 // refreshEdgeContractBars reads the daily bars every due contract still needs
 // into the cache, saving after each contract. It returns how many stock and
-// ETF reads failed; an option that cannot be read degrades nothing.
-func (s *Server) refreshEdgeContractBars(ctx context.Context, cache edgeBarCache, contracts []edgeContractSpec, now time.Time, full bool) (int, error) {
+// ETF reads failed and how the option reads went; an option that cannot be
+// read degrades nothing.
+func refreshEdgeContractBars(ctx context.Context, cache edgeBarCache, contracts []edgeContractSpec, now time.Time, full bool,
+	fetch func(ctx context.Context, spec edgeContractSpec, lookback int) ([]edgecore.DailyBar, error), save func(ctx context.Context, cache edgeBarCache) error) (int, edgeOptionReads, error) {
 	fetchFailures := 0
 	var options edgeOptionReads
 	for _, spec := range contracts {
 		key := strconv.FormatInt(spec.ConID, 10)
 		series := cache.Contracts[key]
-		lookback, fetch := edgeBarRefreshPlan(now, full, series)
+		lookback, due := edgeBarRefreshPlan(now, full, series)
 		if spec.Option {
-			lookback, fetch = edgeOptionRefreshPlan(now, lookback, fetch, series)
+			lookback, due = edgeOptionRefreshPlan(now, lookback, due, series)
 		}
-		if !fetch || !edgeFetchDueAfterFailure(now, spec, series) {
+		if !due || !edgeFetchDueAfterFailure(now, spec, series) {
 			continue
 		}
 		if spec.Option {
@@ -382,7 +385,7 @@ func (s *Server) refreshEdgeContractBars(ctx context.Context, cache edgeBarCache
 			}
 			options.asked++
 		}
-		bars, fetchErr := s.fetchEdgeBars(ctx, spec, lookback)
+		bars, fetchErr := fetch(ctx, spec, lookback)
 		if fetchErr != nil {
 			if !spec.Option {
 				fetchFailures++
@@ -406,8 +409,8 @@ func (s *Server) refreshEdgeContractBars(ctx context.Context, cache edgeBarCache
 			series.ConID, series.Symbol, series.Currency, series.Option, series.FailedAt = spec.ConID, spec.Symbol, spec.Currency, true, now
 			series.FailReason, series.FailedRead = edgeFailReason(fetchErr), edgeOptionReadVersion
 			cache.Contracts[key] = series
-			if err := s.saveEdgeBarCache(ctx, cache); err != nil {
-				return fetchFailures, err
+			if err := save(ctx, cache); err != nil {
+				return fetchFailures, options, err
 			}
 			continue
 		}
@@ -424,12 +427,30 @@ func (s *Server) refreshEdgeContractBars(ctx context.Context, cache edgeBarCache
 			series.FullRevalidatedAt = now
 		}
 		cache.Contracts[key] = series
-		if err := s.saveEdgeBarCache(ctx, cache); err != nil {
-			return fetchFailures, err
+		if err := save(ctx, cache); err != nil {
+			return fetchFailures, options, err
 		}
 	}
-	s.reportEdgeOptionReads(options)
-	return fetchFailures, nil
+	return fetchFailures, options, nil
+}
+
+// summary is the rebuild's option requests in one line, empty when it made
+// none, and the reason the read looks broken, empty when it does not.
+func (r edgeOptionReads) summary() (line, broken string) {
+	if r.asked == 0 {
+		return "", ""
+	}
+	line = fmt.Sprintf("Canary Edge: asked IBKR for the closes of %d live option contracts, %d answered", r.asked, r.asked-r.failed)
+	if r.failed > 0 {
+		line += fmt.Sprintf("; first failure: %s", edgeFailReason(r.firstErr))
+	}
+	if r.skipped > 0 {
+		line += fmt.Sprintf("; %d more were not asked because the first %d all failed", r.skipped, edgeOptionBrokenAfter)
+	}
+	if r.looksBroken() {
+		broken = edgeFailReason(r.firstErr)
+	}
+	return line, broken
 }
 
 // reportEdgeOptionReads logs one summary line for the rebuild's option
@@ -440,19 +461,9 @@ func (s *Server) refreshEdgeContractBars(ctx context.Context, cache edgeBarCache
 // once per distinct reason; every failure's reason is also kept on its series.
 // A rebuild in which contracts answered is routine and stays at info.
 func (s *Server) reportEdgeOptionReads(options edgeOptionReads) {
-	if options.asked == 0 {
+	line, reason := options.summary()
+	if line == "" {
 		return
-	}
-	line := fmt.Sprintf("Canary Edge: asked IBKR for the closes of %d live option contracts, %d answered", options.asked, options.asked-options.failed)
-	if options.failed > 0 {
-		line += fmt.Sprintf("; first failure: %s", edgeFailReason(options.firstErr))
-	}
-	if options.skipped > 0 {
-		line += fmt.Sprintf("; %d more were not asked because the first %d all failed", options.skipped, edgeOptionBrokenAfter)
-	}
-	reason := ""
-	if options.looksBroken() {
-		reason = edgeFailReason(options.firstErr)
 	}
 	if previous := s.edge.edgeOptionReadWarned.Swap(&reason); reason != "" && (previous == nil || *previous != reason) {
 		s.warnf("%s", line)
@@ -470,14 +481,15 @@ func (s *Server) reportEdgeOptionReads(options edgeOptionReads) {
 // missing context series stays explicit by omission from the typed
 // context arrays, and an option horizon past the last benchmark close
 // has no figure until a later refresh brings the days.
-func (s *Server) refreshEdgeMarketContext(ctx context.Context, cache edgeBarCache, now time.Time, full bool) error {
+func refreshEdgeMarketContext(ctx context.Context, cache edgeBarCache, now time.Time, full bool,
+	fetch func(ctx context.Context, symbol string, lookback int) ([]edgecore.DailyBar, error), save func(ctx context.Context, cache edgeBarCache) error) error {
 	for _, benchmark := range edgecore.MarketBenchmarks() {
 		series := cache.MarketContext[benchmark.Symbol]
-		lookback, fetch := edgeBarRefreshPlan(now, full, series)
-		if !fetch {
+		lookback, due := edgeBarRefreshPlan(now, full, series)
+		if !due {
 			continue
 		}
-		contextBars, fetchErr := s.fetchEdgeMarketBars(ctx, benchmark.Symbol, lookback)
+		contextBars, fetchErr := fetch(ctx, benchmark.Symbol, lookback)
 		if fetchErr != nil {
 			continue
 		}
@@ -490,7 +502,7 @@ func (s *Server) refreshEdgeMarketContext(ctx context.Context, cache edgeBarCach
 			series.FullRevalidatedAt = now
 		}
 		cache.MarketContext[benchmark.Symbol] = series
-		if err := s.saveEdgeBarCache(ctx, cache); err != nil {
+		if err := save(ctx, cache); err != nil {
 			return err
 		}
 	}
@@ -976,12 +988,21 @@ func (s *Server) edgeSubsystemHealth() rpc.SubsystemHealth {
 }
 
 func (s *Server) loadEdgeBarCache(ctx context.Context) (edgeBarCache, error) {
-	out := edgeBarCache{Version: edgeBarCacheVersion, Contracts: map[string]edgeBarSeries{}, MarketContext: map[string]edgeBarSeries{}}
 	doc, ok, err := s.coreStore.GetStateDocument(ctx, stateio.DaemonStateScope, edgeBarCacheStateKind)
 	if err != nil || !ok {
-		return out, err
+		return newEdgeBarCache(), err
 	}
-	if err := json.Unmarshal(doc.JSON, &out); err != nil {
+	return decodeEdgeBarCache(doc.JSON)
+}
+
+func newEdgeBarCache() edgeBarCache {
+	return edgeBarCache{Version: edgeBarCacheVersion, Contracts: map[string]edgeBarSeries{}, MarketContext: map[string]edgeBarSeries{}}
+}
+
+// decodeEdgeBarCache reads a stored cache of this or an earlier version.
+func decodeEdgeBarCache(raw []byte) (edgeBarCache, error) {
+	out := newEdgeBarCache()
+	if err := json.Unmarshal(raw, &out); err != nil {
 		return out, fmt.Errorf("decode Edge bar cache: %w", err)
 	}
 	if out.Version != 1 && out.Version != edgeBarCacheVersion {
@@ -1003,9 +1024,14 @@ func (s *Server) loadEdgeBarCache(ctx context.Context) (edgeBarCache, error) {
 	return out, nil
 }
 
+// encode is the cache as it is stored.
+func (c edgeBarCache) encode() ([]byte, error) {
+	c.Version = edgeBarCacheVersion
+	return json.Marshal(c)
+}
+
 func (s *Server) saveEdgeBarCache(ctx context.Context, cache edgeBarCache) error {
-	cache.Version = edgeBarCacheVersion
-	raw, err := json.Marshal(cache)
+	raw, err := cache.encode()
 	if err != nil {
 		return err
 	}
