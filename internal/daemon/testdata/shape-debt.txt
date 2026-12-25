@@ -164,24 +164,18 @@ cash_policy_edit.go 877
 cash_policy_handlers.go 178
 cash_policy_presets.go 177
 cash_policy_settings.go 773
-cash_sweep_orders.go 224
 chain.go 164
-core_rebalance.go 220
 coverage.go 241
-currency_leveling_orders.go 213
 daily_pnl_close_capture.go 170
 daily_pnl_health.go 183
 data_health.go 391
 data_health_collect.go 235
-delta_reduction.go 235
 edge_protection_context.go 171
 fill_quotes.go 697
 handlers.go 196
 handlers_account.go 223
 index_hedge_order.go 345
 lending_market.go 176
-mandate_options_gate.go 258
-mandate_verdict.go 163
 market_data.go 195
 market_history_store.go 413
 market_read.go 476
@@ -206,8 +200,6 @@ portfolio_plan.go 220
 proposal_automatic.go 369
 proposal_automatic_submit.go 229
 proposal_budget.go 999
-proposal_cash_sweep.go 223
-proposal_currency_leveling_bundle.go 172
 proposal_generate.go 1126
 proposal_opportunity_store.go 523
 proposal_outcomes.go 281
@@ -237,8 +229,6 @@ rulebook_regime_stage.go 209
 setup_coverage.go 293
 setup_profiles.go 231
 stock_add.go 339
-strategy_add.go 170
-strategy_orders.go 259
 subs.go 472
 
 [global]
@@ -604,5 +594,15 @@ global: canonicalSchemaManifests in corestore/schema.go 1 # a memo of a pure fun
 global: regimeTreasuryHTTPClient in regimecore/sources.go 1 # only a test replaces it, through testseams.go
 global: testFastSync in corestore/store.go 1 # only a test binary can set it
 global: treasuryBillRatesXMLURL in regimecore/sources.go 1 # only a test replaces it, through testseams.go
+misplaced: cash_sweep_orders.go 230 # what a bill order may be: its terms, the typed exception, the caps and the unit check, beside the sends they hold
+misplaced: core_rebalance.go 230 # turns a month's plan into a proposal and holds its preview to the row's exception
+misplaced: currency_leveling_orders.go 220 # what a conversion may be: its terms, its limit price and the typed exception
+misplaced: delta_reduction.go 240 # decides whether an exit passes the order caps; the measuring is in bookdelta
+misplaced: mandate_options_gate.go 265 # refuses an option buy past the premium limits; each step of its count is a refusal
+misplaced: mandate_verdict.go 170 # refuses an order the mandate has no room for; the pricing is in mandatebook
+misplaced: proposal_cash_sweep.go 230 # turns the cash plan into a proposal and hands the plan its inputs
+misplaced: proposal_currency_leveling_bundle.go 180 # the exact terms one approval signs, and what became of each conversion
 misplaced: server_state.go 700 # the fields of Server in named groups; they are Server
 misplaced: server_test_seams.go 180 # the one place that holds every test hook of Server
+misplaced: strategy_add.go 180 # what a combination may be when it opens or adds, beside its preview
+misplaced: strategy_orders.go 265 # prices a combination's preview and ties what is held to what Canary placed
