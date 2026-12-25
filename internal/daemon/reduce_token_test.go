@@ -61,7 +61,7 @@ func newReducePreviewTestServer(t *testing.T, rows ...rpc.PositionView) (*Server
 		if action == rpc.OrderActionBuy {
 			after = row.Quantity + float64(qty)
 		}
-		return rpc.OrderPositionImpact{Before: row.Quantity, After: after, Effect: classifyPositionEffect(row.Quantity, after)}, nil
+		return rpc.OrderPositionImpact{Before: row.Quantity, After: after, Effect: orderbook.ClassifyPositionEffect(row.Quantity, after)}, nil
 	}
 	srv.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {
 		return rpc.OrderWhatIfResult{Status: rpc.OrderWhatIfStatusAccepted, Available: true}, nil

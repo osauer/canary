@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/rpc"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -35,7 +36,7 @@ func TestFuturesPermissionReviewDoesNotLearnFromAClosingCheckAfterPositionChange
 			delta = -delta
 		}
 		return orderPositionAuthority{
-			Impact:     rpc.OrderPositionImpact{Before: before, After: before + delta, Effect: classifyPositionEffect(before, before+delta)},
+			Impact:     rpc.OrderPositionImpact{Before: before, After: before + delta, Effect: orderbook.ClassifyPositionEffect(before, before+delta)},
 			Generation: generation, BaseCurrency: "USD", BaseCurrencyProvenance: ibkrlib.AccountBaseCurrencyExplicitTag, EvidenceAt: *now, TestOnly: true,
 			Health: ibkrlib.PortfolioStreamHealth{Account: status.Account, InitialCompletedAt: *now, LastUpdateAt: *now, ProjectionGeneration: generation},
 		}, nil
@@ -147,7 +148,7 @@ func TestFuturesPermissionReviewRequiresCorrelatedOpeningPosition(t *testing.T) 
 			if phase == "stable short" {
 				held = -2
 			}
-			s.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(held, held+1, classifyPositionEffect(held, held+1))
+			s.testSeams.orderPreviewPositionImpact = fixedPreviewPosition(held, held+1, orderbook.ClassifyPositionEffect(held, held+1))
 			generation := uint64(1)
 			s.testSeams.reduceFillGenerationForTest = func() uint64 { return generation }
 			receipts := 0

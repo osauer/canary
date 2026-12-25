@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -249,7 +250,7 @@ func TestFuturesCheckWithAShortHeldPreviewsAnOpeningSale(t *testing.T) {
 		if action == rpc.OrderActionSell {
 			after = -2.0 - float64(qty)
 		}
-		return rpc.OrderPositionImpact{Before: -2, After: after, Effect: classifyPositionEffect(-2, after)}, nil
+		return rpc.OrderPositionImpact{Before: -2, After: after, Effect: orderbook.ClassifyPositionEffect(-2, after)}, nil
 	}
 	var sent []rpc.OrderDraft
 	s.testSeams.orderPreviewWhatIf = func(_ context.Context, d rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {

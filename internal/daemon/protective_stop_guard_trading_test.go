@@ -100,7 +100,7 @@ func newStopGuardRigIn(t *testing.T, trading config.Trading, dir, placed string,
 		if action == rpc.OrderActionBuy {
 			after = r.position + float64(qty)
 		}
-		return rpc.OrderPositionImpact{Before: r.position, After: after, Effect: classifyPositionEffect(r.position, after)}, nil
+		return rpc.OrderPositionImpact{Before: r.position, After: after, Effect: orderbook.ClassifyPositionEffect(r.position, after)}, nil
 	}
 	srv.testSeams.orderPreviewQuote = fixedPreviewQuote(99.9, 100.1)
 	srv.testSeams.orderPreviewWhatIf = func(context.Context, rpc.OrderDraft) (rpc.OrderWhatIfResult, error) {

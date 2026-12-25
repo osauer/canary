@@ -960,7 +960,7 @@ func reduceCloseReduceBlockers(preview *rpc.OrderPreviewResult) []rpc.TradingBlo
 	if preview == nil {
 		return []rpc.TradingBlocker{{Code: "preview_missing", Message: "order preview result is unavailable", Action: "Preview the reduce again."}}
 	}
-	if !isRiskReducing(preview.Position.Effect) {
+	if !orderbook.IsRiskReducing(preview.Position.Effect) {
 		return []rpc.TradingBlocker{{Code: "effect_not_close_reduce", Message: fmt.Sprintf("preview effect %q is not close/reduce", preview.Position.Effect), Action: "Refresh positions and preview again; the reduce never opens, increases, or flips exposure."}}
 	}
 	return nil

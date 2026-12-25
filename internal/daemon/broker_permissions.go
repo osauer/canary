@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -315,7 +316,7 @@ func (s *Server) noteBoundBrokerPermissionPreview(ctx context.Context, status rp
 		s.noteBrokerPermissionPreview(ctx, scope, draft, position.Impact.Effect, w, at)
 		return nil
 	}
-	if w.Status != rpc.OrderWhatIfStatusAccepted || isRiskReducing(position.Impact.Effect) {
+	if w.Status != rpc.OrderWhatIfStatusAccepted || orderbook.IsRiskReducing(position.Impact.Effect) {
 		_ = keep()
 		return
 	}
@@ -441,7 +442,7 @@ func (s *Server) checkBrokerPermissions(ctx context.Context, status rpc.TradingS
 			return unanswered(err.Error())
 		}
 	}
-	if isRiskReducing(position.Impact.Effect) {
+	if orderbook.IsRiskReducing(position.Impact.Effect) {
 		action, price = rpc.OrderActionSell, brokerPermissionCheckSellPrice(hedgeQuotePrice(quote))
 	}
 	draft := rpc.OrderDraft{Action: action, Contract: contract, Quantity: 1, OrderType: rpc.OrderTypeLMT,

@@ -267,7 +267,7 @@ func (s *Server) captureBoundOrderPositionAuthority(ctx context.Context, connect
 	}
 	authority := orderPositionAuthority{
 		Impact: rpc.OrderPositionImpact{
-			Before: before, After: before + delta, Effect: classifyPositionEffect(before, before+delta),
+			Before: before, After: before + delta, Effect: orderbook.ClassifyPositionEffect(before, before+delta),
 			AverageCost: positionEvidence.AverageCost, Multiplier: positionEvidence.Multiplier,
 		},
 		Generation: projection.Generation, Health: projection.Health,
@@ -328,7 +328,7 @@ func (s *Server) captureBoundStrategyPositionAuthority(ctx context.Context, conn
 	}
 	base.Impact = rpc.OrderPositionImpact{
 		Before: float64(draft.UnitsBefore), After: float64(draft.UnitsAfter),
-		Effect: classifyPositionEffect(float64(draft.UnitsBefore), float64(draft.UnitsAfter)),
+		Effect: orderbook.ClassifyPositionEffect(float64(draft.UnitsBefore), float64(draft.UnitsAfter)),
 	}
 	return base, nil
 }
@@ -367,7 +367,7 @@ func (s *Server) captureWireOrderPositionAuthority(binding brokerWriteTransactio
 			return orderPositionAuthority{}, fmt.Errorf("%w: strategy position changed: %v", ErrTradingDisabled, err)
 		}
 		return orderPositionAuthority{
-			Impact:     rpc.OrderPositionImpact{Before: float64(draft.StrategyGroup.UnitsBefore), After: float64(draft.StrategyGroup.UnitsAfter), Effect: classifyPositionEffect(float64(draft.StrategyGroup.UnitsBefore), float64(draft.StrategyGroup.UnitsAfter))},
+			Impact:     rpc.OrderPositionImpact{Before: float64(draft.StrategyGroup.UnitsBefore), After: float64(draft.StrategyGroup.UnitsAfter), Effect: orderbook.ClassifyPositionEffect(float64(draft.StrategyGroup.UnitsBefore), float64(draft.StrategyGroup.UnitsAfter))},
 			Generation: projection.Generation, Health: projection.Health, EvidenceAt: portfolioStreamEvidenceAsOf(projection.Health),
 			BaseCurrency: binding.riskBaseCurrency, BaseCurrencyProvenance: binding.riskBaseCurrencyProvenance,
 		}, nil
@@ -383,7 +383,7 @@ func (s *Server) captureWireOrderPositionAuthority(binding brokerWriteTransactio
 	return orderPositionAuthority{
 		Impact: rpc.OrderPositionImpact{
 			Before: before, After: before + delta,
-			Effect: classifyPositionEffect(before, before+delta),
+			Effect: orderbook.ClassifyPositionEffect(before, before+delta),
 		},
 		Generation: projection.Generation,
 		Health:     projection.Health, EvidenceAt: portfolioStreamEvidenceAsOf(projection.Health),
@@ -692,7 +692,7 @@ func validateOrderRiskAuthority(limits risk.OrderLimitsInForce, draft rpc.OrderD
 		}
 		return nil
 	}
-	if ibkrlib.IsBillOrBond(draft.Contract.SecType) && stockShortOrFlip(position.Effect) {
+	if ibkrlib.IsBillOrBond(draft.Contract.SecType) && orderbook.StockShortOrFlip(position.Effect) {
 		// A bond sale only ever reduces or closes a held line; one of at most
 		// the held face is admitted below like every other held-long exit.
 		return fmt.Errorf("a bond order that opens or flips a short position is not supported")
@@ -722,9 +722,9 @@ func validateOrderRiskAuthority(limits risk.OrderLimitsInForce, draft rpc.OrderD
 	// narrower stock-only admission. The order cap above and every other gate
 	// still apply.
 	switch {
-	case bookdelta.IsStockType(draft.Contract.SecType) && stockShortOrFlip(position.Effect) && !limits.AllowStockShort:
+	case bookdelta.IsStockType(draft.Contract.SecType) && orderbook.StockShortOrFlip(position.Effect) && !limits.AllowStockShort:
 		return fmt.Errorf("stock short/flip requires [order_limits].allow_stock_short = true")
-	case strings.EqualFold(draft.Contract.SecType, "OPT") && optionSellToOpen(draft.Action, position.Effect) && !limits.AllowOptionSellToOpen:
+	case strings.EqualFold(draft.Contract.SecType, "OPT") && orderbook.OptionSellToOpen(draft.Action, position.Effect) && !limits.AllowOptionSellToOpen:
 		return fmt.Errorf("option sell-to-open requires [order_limits].allow_option_sell_to_open = true")
 	}
 	return nil

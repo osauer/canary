@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/config"
+	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -75,7 +76,7 @@ func hedgeOrderServer(t *testing.T, maxContracts int, rows ...rpc.PositionView) 
 			after = before + float64(qty)
 		}
 		now := s.orderNow()
-		return orderPositionAuthority{Impact: rpc.OrderPositionImpact{Before: before, After: after, Effect: classifyPositionEffect(before, after)}, Generation: 1,
+		return orderPositionAuthority{Impact: rpc.OrderPositionImpact{Before: before, After: after, Effect: orderbook.ClassifyPositionEffect(before, after)}, Generation: 1,
 			BaseCurrency: "EUR", BaseCurrencyProvenance: ibkr.AccountBaseCurrencyExplicitTag, TestOnly: true,
 			Health: ibkr.PortfolioStreamHealth{Account: status.Account, InitialCompletedAt: now, LastUpdateAt: now, ProjectionGeneration: 1}, EvidenceAt: now}, nil
 	}
@@ -168,7 +169,7 @@ func TestIndexFutureOrderRule(t *testing.T) {
 		return rpc.OrderDraft{Action: rpc.OrderActionSell, Contract: mes, Quantity: qty, Source: hedgeOrderSource}
 	}
 	pos := func(before, after float64) rpc.OrderPositionImpact {
-		return rpc.OrderPositionImpact{Before: before, After: after, Effect: classifyPositionEffect(before, after)}
+		return rpc.OrderPositionImpact{Before: before, After: after, Effect: orderbook.ClassifyPositionEffect(before, after)}
 	}
 	for _, tc := range []struct {
 		name   string

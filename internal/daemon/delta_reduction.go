@@ -123,7 +123,7 @@ func deltaReductionCandidate(draft rpc.OrderDraft, position rpc.OrderPositionImp
 	if draft.Contract.ConID <= 0 || (!bookdelta.IsStockType(draft.Contract.SecType) && !strings.EqualFold(draft.Contract.SecType, "OPT")) {
 		return false
 	}
-	return isRiskReducing(position.Effect) && shrinksPosition(position.Before, position.After)
+	return orderbook.IsRiskReducing(position.Effect) && shrinksPosition(position.Before, position.After)
 }
 
 // deltaReductionChanges lists the quantity changes a candidate order makes:
@@ -363,7 +363,7 @@ func (x *deltaExitPlan) measure(row rpc.PositionView, action string, qty int) (b
 	}
 	draft := rpc.OrderDraft{Action: action, Quantity: qty,
 		Contract: rpc.ContractParams{ConID: row.ConID, Symbol: row.Symbol, SecType: orderbook.WireSecType(row.SecType)}}
-	position := rpc.OrderPositionImpact{Before: row.Quantity, After: after, Effect: classifyPositionEffect(row.Quantity, after)}
+	position := rpc.OrderPositionImpact{Before: row.Quantity, After: after, Effect: orderbook.ClassifyPositionEffect(row.Quantity, after)}
 	if !deltaReductionCandidate(draft, position) {
 		return bookdelta.Evidence{}, nil, false
 	}

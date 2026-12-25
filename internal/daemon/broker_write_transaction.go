@@ -589,7 +589,7 @@ func (wg *brokerWireGuardRun) checkBoundRisk() error {
 	}
 	// A class denial can arrive after the reviewed preview or admission.
 	// Keep the existing reduction/close exception at the last send check.
-	if !isRiskReducing(current.Impact.Effect) {
+	if !orderbook.IsRiskReducing(current.Impact.Effect) {
 		if blocker := s.brokerPermissionBlocker(wg.binding.riskDraft.Contract); blocker != nil {
 			return refusePreview(tradingBlockersError([]rpc.TradingBlocker{*blocker}), *blocker)
 		}

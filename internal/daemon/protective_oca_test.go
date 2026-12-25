@@ -163,7 +163,7 @@ func TestProtectiveExitInventoryLeavesOutTheLinkedStop(t *testing.T) {
 		return ibkrlib.OpenOrderSnapshot{Complete: true, AsOf: now, Orders: orders}
 	}
 	sale := ocaTestSale(35)
-	position := rpc.OrderPositionImpact{Before: 70, After: 35, Effect: classifyPositionEffect(70, 35)}
+	position := rpc.OrderPositionImpact{Before: 70, After: 35, Effect: orderbook.ClassifyPositionEffect(70, 35)}
 	journal := journalInventory{views: []rpc.OrderView{ocaTestStopView("ord-prot", 1002, 70, group, now.Add(-time.Hour))}}
 	stop := ocaTestStopOrder(1002, 70, group, ibkrlib.OcaTypeReduceWithBlock)
 

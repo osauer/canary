@@ -125,7 +125,7 @@ func heldStockExitCandidate(draft rpc.OrderDraft, position rpc.OrderPositionImpa
 	if draft.Quantity <= 0 || !positiveFinite(position.Before) || qty > position.Before+1e-9 {
 		return false
 	}
-	if math.Abs(position.After-(position.Before-qty)) > 1e-9 || !isRiskReducing(position.Effect) {
+	if math.Abs(position.After-(position.Before-qty)) > 1e-9 || !orderbook.IsRiskReducing(position.Effect) {
 		return false
 	}
 	return true
@@ -264,7 +264,7 @@ func (w workingOrderIdentity) competesWith(contract rpc.ContractParams, action s
 // names it only to say why no delta exemption can apply.
 func bondSaleCandidate(draft rpc.OrderDraft, position rpc.OrderPositionImpact) bool {
 	return draft.StrategyGroup == nil && ibkrlib.IsBillOrBond(draft.Contract.SecType) &&
-		strings.EqualFold(strings.TrimSpace(draft.Action), rpc.OrderActionSell) && draft.Quantity > 0 && isRiskReducing(position.Effect)
+		strings.EqualFold(strings.TrimSpace(draft.Action), rpc.OrderActionSell) && draft.Quantity > 0 && orderbook.IsRiskReducing(position.Effect)
 }
 
 // brokerOrderIsTarget reports whether order is the replace target itself.
@@ -446,7 +446,7 @@ func protectiveExitProposalBlocker(allowStockShort bool, p rpc.TradeProposal, in
 	before := p.PositionQuantity
 	after := before - float64(p.Quantity)
 	draft := rpc.OrderDraft{Action: rpc.OrderActionSell, Contract: contract, Quantity: p.Quantity, OrderType: p.OrderType}
-	position := rpc.OrderPositionImpact{Before: before, After: after, Effect: classifyPositionEffect(before, after)}
+	position := rpc.OrderPositionImpact{Before: before, After: after, Effect: orderbook.ClassifyPositionEffect(before, after)}
 	if protectiveStockExitExempt(draft, position, inv) || allowStockShort {
 		// With allow_stock_short the order cap in force still decides at
 		// preview, from exact-session FX evidence this row does not carry.
