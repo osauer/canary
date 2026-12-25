@@ -11,6 +11,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/marketlines"
 	"github.com/osauer/canary/v5/internal/daemon/orderbook"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
+	"github.com/osauer/canary/v5/internal/daemon/settingsdoc"
 	"github.com/osauer/canary/v5/internal/xdgcache"
 	ibkrlib "github.com/osauer/canary/v5/pkg/ibkr"
 )
@@ -77,7 +78,7 @@ func (s *Server) installOrderJournalStore() {
 }
 
 func (s *Server) installPlatformSettingsStore() {
-	s.policies.platformSettings = &platformSettingsStore{data: platformSettingsData{Version: platformSettingsDocVersion}}
+	s.policies.platformSettings = &platformSettingsStore{data: settingsdoc.Data{Version: settingsdoc.Version}}
 }
 
 func (s *Server) installRegimeSeriesCache() {

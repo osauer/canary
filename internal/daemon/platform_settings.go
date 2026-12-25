@@ -7,20 +7,17 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"maps"
-	"math"
 	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/osauer/canary/v5/internal/chainrec"
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/settingsdoc"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -30,295 +27,7 @@ type platformSettingsStore struct {
 	core     *corestore.Store // nil until bindCore; every update is refused before
 	revision int64
 	mu       sync.RWMutex
-	data     platformSettingsData
-}
-
-// Persisted shape versions of the platform-settings state document. Version 1
-// spelled the portfolio-stress journal preference "canary"; version 2 spells it
-// "stress"; versions 3 to 6 each add a block (display, cash sweep, the TWS
-// order control, the option-chain recorder). Runtime preferences live in
-// daemon.db and change without a restart, so an installed daemon.db may still
-// hold an older document: every decode goes through
-// platformSettingsDocument.upgrade, which carries the stored values into the
-// current shape, and the next settings write persists it at the current
-// version.
-const (
-	platformSettingsDocVersion          = 6
-	platformSettingsDocVersionTWS       = 5
-	platformSettingsDocVersionCashSweep = 4
-	platformSettingsDocVersionDisplay   = 3
-	platformSettingsDocVersionStress    = 2
-	platformSettingsDocVersionCanary    = 1
-)
-
-type platformSettingsData struct {
-	Version                  int                           `json:"version"`
-	TradingControlGeneration uint64                        `json:"trading_control_generation"`
-	Display                  platformDisplaySettingsData   `json:"display"`
-	CashSweep                platformCashSweepSettingsData `json:"cash_sweep"`
-	Features                 platformFeatureSettingsData   `json:"features"`
-	Trading                  platformTradingSettingsData   `json:"trading"`
-	Regime                   platformRegimeSettingsData    `json:"regime"`
-	Stress                   platformStressSettingsData    `json:"stress"`
-	History                  platformHistorySettingsData   `json:"history"`
-	// Chains is the v6 option-chain recorder block.
-	Chains platformChainsSettingsData `json:"chains"`
-}
-
-// platformChainsSettingsData holds the option-chain recorder's preferences
-// (the chainrec package doc). Enabled nil runs and false is the owner's off
-// switch; Symbols nil is the default research list, an empty list records
-// held option underlyings and declared chains only.
-type platformChainsSettingsData struct {
-	Recorder platformChainRecorderSettingsData `json:"recorder"`
-}
-
-type platformChainRecorderSettingsData struct {
-	Enabled *bool     `json:"enabled,omitempty"`
-	Symbols *[]string `json:"symbols,omitempty"`
-}
-
-// platformSettingsDocument is the decode shape of a persisted settings
-// document: the current fields plus version 1's "canary" spelling of Stress.
-// The legacy field lives here rather than on platformSettingsData so the stored
-// shape never carries a transitional field — and so the strict cutover decoder
-// still accepts a pre-rename file instead of rejecting "canary" as unknown.
-type platformSettingsDocument struct {
-	platformSettingsData
-	LegacyCanary *platformStressSettingsData `json:"canary,omitempty"`
-}
-
-// platformSettingsDocumentV1 is the complete persisted version-1 shape.
-// Keeping it separate from platformSettingsData is what makes the spelling
-// boundary enforceable: a v1 document cannot smuggle in "stress", and a v2
-// document cannot retain "canary".
-type platformSettingsDocumentV1 struct {
-	Version                  int                           `json:"version,omitempty"`
-	TradingControlGeneration uint64                        `json:"trading_control_generation"`
-	Features                 platformFeatureSettingsData   `json:"features"`
-	Trading                  platformTradingSettingsDataV4 `json:"trading"`
-	Regime                   platformRegimeSettingsData    `json:"regime"`
-	Canary                   *platformStressSettingsData   `json:"canary,omitempty"`
-	History                  platformHistorySettingsData   `json:"history"`
-}
-
-// platformSettingsDocumentV2 is the complete persisted version-2 shape. The
-// v3 display block is added only after this strict decode succeeds, so a new
-// preference cannot be mistaken for an old document during rollback.
-type platformSettingsDocumentV2 struct {
-	Version                  int                           `json:"version"`
-	TradingControlGeneration uint64                        `json:"trading_control_generation"`
-	Features                 platformFeatureSettingsData   `json:"features"`
-	Trading                  platformTradingSettingsDataV4 `json:"trading"`
-	Regime                   platformRegimeSettingsData    `json:"regime"`
-	Stress                   platformStressSettingsData    `json:"stress"`
-	History                  platformHistorySettingsData   `json:"history"`
-}
-
-// platformSettingsDocumentV3 keeps new preference fields out of the strict old decoder.
-type platformSettingsDocumentV3 struct {
-	Version                  int                           `json:"version"`
-	TradingControlGeneration uint64                        `json:"trading_control_generation"`
-	Display                  platformDisplaySettingsData   `json:"display"`
-	Features                 platformFeatureSettingsData   `json:"features"`
-	Trading                  platformTradingSettingsDataV4 `json:"trading"`
-	Regime                   platformRegimeSettingsData    `json:"regime"`
-	Stress                   platformStressSettingsData    `json:"stress"`
-	History                  platformHistorySettingsData   `json:"history"`
-}
-
-// platformSettingsDocumentV4 is the complete persisted version-4 shape: the
-// cash-sweep block, and a trading block without the v5 TWS order control.
-type platformSettingsDocumentV4 struct {
-	Version                  int                           `json:"version"`
-	TradingControlGeneration uint64                        `json:"trading_control_generation"`
-	Display                  platformDisplaySettingsData   `json:"display"`
-	CashSweep                platformCashSweepSettingsData `json:"cash_sweep"`
-	Features                 platformFeatureSettingsData   `json:"features"`
-	Trading                  platformTradingSettingsDataV4 `json:"trading"`
-	Regime                   platformRegimeSettingsData    `json:"regime"`
-	Stress                   platformStressSettingsData    `json:"stress"`
-	History                  platformHistorySettingsData   `json:"history"`
-}
-
-// platformSettingsDocumentV5 is the complete persisted version-5 shape, before
-// the option-chain recorder block.
-type platformSettingsDocumentV5 struct {
-	Version                  int                           `json:"version"`
-	TradingControlGeneration uint64                        `json:"trading_control_generation"`
-	Display                  platformDisplaySettingsData   `json:"display"`
-	CashSweep                platformCashSweepSettingsData `json:"cash_sweep"`
-	Features                 platformFeatureSettingsData   `json:"features"`
-	Trading                  platformTradingSettingsData   `json:"trading"`
-	Regime                   platformRegimeSettingsData    `json:"regime"`
-	Stress                   platformStressSettingsData    `json:"stress"`
-	History                  platformHistorySettingsData   `json:"history"`
-}
-
-type platformCashSweepSettingsData struct {
-	CurrencyPriority *string `json:"currency_priority,omitempty"`
-}
-
-// UnmarshalJSON decodes through the version-specific shapes
-// (decodePlatformSettingsDocument), for the legacy file and daemon.db reads
-// alike. A plain strict decode against the transitional union above would
-// still accept both spellings in one document.
-func (d *platformSettingsDocument) UnmarshalJSON(raw []byte) error {
-	doc, err := decodePlatformSettingsDocument(raw)
-	if err != nil {
-		return err
-	}
-	*d = doc
-	return nil
-}
-
-// upgrade returns the runtime value for a decoded document. A document with no
-// version at all predates versioning and is read as version 1, whose authority
-// for the portfolio-stress journal preference is its "canary" object: that
-// value is carried over verbatim, so an operator who disabled the journal
-// before the rename stays disabled after it. An unknown version is refused
-// rather than guessed.
-func (d platformSettingsDocument) upgrade() (platformSettingsData, error) {
-	data := d.platformSettingsData
-	if data.Version == 0 {
-		data.Version = platformSettingsDocVersionCanary
-	}
-	switch data.Version {
-	case platformSettingsDocVersionCanary:
-		if d.LegacyCanary != nil {
-			data.Stress = *d.LegacyCanary
-		}
-		data.Version = platformSettingsDocVersionStress
-		fallthrough
-	case platformSettingsDocVersionStress, platformSettingsDocVersionDisplay, platformSettingsDocVersionCashSweep, platformSettingsDocVersionTWS:
-		data.Version = platformSettingsDocVersion
-	case platformSettingsDocVersion:
-	default:
-		return platformSettingsData{}, fmt.Errorf("unsupported version %d", data.Version)
-	}
-	return data, nil
-}
-
-func decodePlatformSettingsDocument(raw []byte) (platformSettingsDocument, error) {
-	var fields map[string]json.RawMessage
-	if err := decodeStrictPlatformSettingsJSON(raw, &fields); err != nil {
-		return platformSettingsDocument{}, err
-	}
-	if fields == nil {
-		return platformSettingsDocument{}, errors.New("platform settings document must be an object")
-	}
-
-	version := platformSettingsDocVersionCanary
-	versionRaw, versioned := fields["version"]
-	if versioned {
-		if bytes.Equal(bytes.TrimSpace(versionRaw), []byte("null")) {
-			return platformSettingsDocument{}, errors.New("platform settings version must be an integer")
-		}
-		if err := json.Unmarshal(versionRaw, &version); err != nil {
-			return platformSettingsDocument{}, fmt.Errorf("decode platform settings version: %w", err)
-		}
-	}
-
-	switch version {
-	case platformSettingsDocVersionCanary:
-		var legacy platformSettingsDocumentV1
-		if err := decodeStrictPlatformSettingsJSON(raw, &legacy); err != nil {
-			return platformSettingsDocument{}, err
-		}
-		if versioned && legacy.Version != platformSettingsDocVersionCanary {
-			return platformSettingsDocument{}, fmt.Errorf("unsupported version %d", legacy.Version)
-		}
-		return platformSettingsDocument{
-			Version:                  legacy.Version,
-			TradingControlGeneration: legacy.TradingControlGeneration,
-			Features:                 legacy.Features,
-			Trading:                  legacy.Trading.upgrade(),
-			Regime:                   legacy.Regime,
-			History:                  legacy.History,
-			LegacyCanary:             legacy.Canary,
-		}, nil
-	case platformSettingsDocVersionStress:
-		var prior platformSettingsDocumentV2
-		if err := decodeStrictPlatformSettingsJSON(raw, &prior); err != nil {
-			return platformSettingsDocument{}, err
-		}
-		if prior.Version != platformSettingsDocVersionStress {
-			return platformSettingsDocument{}, fmt.Errorf("unsupported version %d", prior.Version)
-		}
-		return platformSettingsDocument{
-			Version:                  prior.Version,
-			TradingControlGeneration: prior.TradingControlGeneration,
-			Features:                 prior.Features,
-			Trading:                  prior.Trading.upgrade(),
-			Regime:                   prior.Regime,
-			Stress:                   prior.Stress,
-			History:                  prior.History}, nil
-	case platformSettingsDocVersionDisplay:
-		var prior platformSettingsDocumentV3
-		if err := decodeStrictPlatformSettingsJSON(raw, &prior); err != nil {
-			return platformSettingsDocument{}, err
-		}
-		return platformSettingsDocument{Version: prior.Version, TradingControlGeneration: prior.TradingControlGeneration,
-			Display: prior.Display, Features: prior.Features, Trading: prior.Trading.upgrade(), Regime: prior.Regime, Stress: prior.Stress, History: prior.History}, nil
-	case platformSettingsDocVersionCashSweep:
-		var prior platformSettingsDocumentV4
-		if err := decodeStrictPlatformSettingsJSON(raw, &prior); err != nil {
-			return platformSettingsDocument{}, err
-		}
-		if prior.Version != platformSettingsDocVersionCashSweep {
-			return platformSettingsDocument{}, fmt.Errorf("unsupported version %d", prior.Version)
-		}
-		return platformSettingsDocument{Version: prior.Version, TradingControlGeneration: prior.TradingControlGeneration,
-			Display: prior.Display, CashSweep: prior.CashSweep, Features: prior.Features, Trading: prior.Trading.upgrade(),
-			Regime: prior.Regime, Stress: prior.Stress, History: prior.History}, nil
-	case platformSettingsDocVersionTWS:
-		var prior platformSettingsDocumentV5
-		if err := decodeStrictPlatformSettingsJSON(raw, &prior); err != nil {
-			return platformSettingsDocument{}, err
-		}
-		if prior.Version != platformSettingsDocVersionTWS {
-			return platformSettingsDocument{}, fmt.Errorf("unsupported version %d", prior.Version)
-		}
-		return platformSettingsDocument{Version: prior.Version,
-			TradingControlGeneration: prior.TradingControlGeneration, Display: prior.Display, CashSweep: prior.CashSweep,
-			Features: prior.Features, Trading: prior.Trading, Regime: prior.Regime, Stress: prior.Stress, History: prior.History}, nil
-	case platformSettingsDocVersion:
-		var current platformSettingsData
-		if err := decodeStrictPlatformSettingsJSON(raw, &current); err != nil {
-			return platformSettingsDocument{}, err
-		}
-		if current.Version != platformSettingsDocVersion {
-			return platformSettingsDocument{}, fmt.Errorf("unsupported version %d", current.Version)
-		}
-		return platformSettingsDocument{platformSettingsData: current}, nil
-	default:
-		return platformSettingsDocument{}, fmt.Errorf("unsupported version %d", version)
-	}
-}
-
-func decodeStrictPlatformSettingsJSON(raw []byte, dst any) error {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(dst); err != nil {
-		return err
-	}
-	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		if err == nil {
-			return errors.New("platform settings document contains trailing JSON")
-		}
-		return fmt.Errorf("platform settings document contains trailing JSON: %w", err)
-	}
-	return nil
-}
-
-// decodePlatformSettings decodes one persisted settings document and upgrades
-// it to the current version.
-func decodePlatformSettings(raw []byte) (platformSettingsData, error) {
-	var doc platformSettingsDocument
-	if err := doc.UnmarshalJSON(raw); err != nil {
-		return platformSettingsData{}, err
-	}
-	return doc.upgrade()
+	data     settingsdoc.Data
 }
 
 type platformSettingsUpdateEventV1 struct {
@@ -330,114 +39,6 @@ type platformSettingsUpdateEventV1 struct {
 	NewRevision                 int64                      `json:"new_revision"`
 	OldTradingControlGeneration uint64                     `json:"old_trading_control_generation"`
 	NewTradingControlGeneration uint64                     `json:"new_trading_control_generation"`
-}
-
-type platformDisplaySettingsData struct {
-	DateFormat *string `json:"date_format,omitempty"`
-}
-
-type platformRegimeSettingsData struct {
-	Journal platformRegimeJournalSettingsData `json:"journal"`
-}
-
-type platformRegimeJournalSettingsData struct {
-	Enabled *bool `json:"enabled,omitempty"`
-}
-
-type platformStressSettingsData struct {
-	Journal platformStressJournalSettingsData `json:"journal"`
-}
-
-type platformStressJournalSettingsData struct {
-	Enabled *bool `json:"enabled,omitempty"`
-}
-
-type platformHistorySettingsData struct {
-	Rotation platformHistoryRotationSettingsData `json:"rotation"`
-}
-
-type platformHistoryRotationSettingsData struct {
-	Enabled *bool `json:"enabled,omitempty"`
-	// KeepRawMonths >= 1; nil restores the built-in default of 2.
-	KeepRawMonths *int `json:"keep_raw_months,omitempty"`
-}
-
-type platformFeatureSettingsData struct {
-	StockProtection platformStockProtectionSettingsData `json:"stock_protection"`
-	Rulebook        platformRulebookSettingsData        `json:"rulebook"`
-}
-
-// UnmarshalJSON accepts the retired purge_restore preference so v2 settings
-// documents remain upgradeable. The field is deliberately discarded and is
-// therefore absent from every subsequent write.
-func (d *platformFeatureSettingsData) UnmarshalJSON(raw []byte) error {
-	var stored struct {
-		StockProtection platformStockProtectionSettingsData `json:"stock_protection"`
-		Rulebook        platformRulebookSettingsData        `json:"rulebook"`
-		PurgeRestore    json.RawMessage                     `json:"purge_restore,omitempty"`
-	}
-	if err := decodeStrictPlatformSettingsJSON(raw, &stored); err != nil {
-		return err
-	}
-	d.StockProtection = stored.StockProtection
-	d.Rulebook = stored.Rulebook
-	return nil
-}
-
-type platformRulebookSettingsData struct {
-	Enabled *bool `json:"enabled,omitempty"`
-	// EarningsOverrides maps SYMBOL → "YYYY-MM-DD" or "YYYY-MM-DDTamc"/
-	// "Tbmo"; overrides are authoritative over fetched dates (rules 6-8).
-	EarningsOverrides map[string]string `json:"earnings_overrides,omitempty"`
-}
-
-type platformStockProtectionSettingsData struct {
-	Enabled *bool `json:"enabled,omitempty"`
-}
-
-type platformTradingSettingsData struct {
-	// The four limit overrides are retired: the order limits are read from
-	// risk-policy.toml [order_limits] only. A stored value still decodes so
-	// an old document loads, and is never read for a decision.
-	MaxNotional           *float64 `json:"max_notional,omitempty"`
-	MaxOptionContracts    *int     `json:"max_option_contracts,omitempty"`
-	AllowStockShort       *bool    `json:"allow_stock_short,omitempty"`
-	AllowOptionSellToOpen *bool    `json:"allow_option_sell_to_open,omitempty"`
-	// Freeze is the runtime trading brake: true blocks every new broker
-	// write (place/modify/proposals) via
-	// brokerWriteAuthorization while cancels stay allowed. Unlike the
-	// retired limits above it is live: tradingFrozen reads it alone and
-	// brokerAuthorization adds its blocker whatever the trading mode — a
-	// brake must engage even when order entry is otherwise misconfigured.
-	Freeze *bool `json:"freeze,omitempty"`
-	// TWSOrderControl is the v5 switch for reaching orders placed by hand in
-	// TWS over a separate client-0 connection, and the paper proof the daemon
-	// records.
-	TWSOrderControl platformTWSOrderControlSettingsData `json:"tws_order_control"`
-}
-
-// platformTradingSettingsDataV4 is the trading block as versions 1 to 4
-// persisted it, before the TWS order control.
-type platformTradingSettingsDataV4 struct {
-	MaxNotional           *float64 `json:"max_notional,omitempty"`
-	MaxOptionContracts    *int     `json:"max_option_contracts,omitempty"`
-	AllowStockShort       *bool    `json:"allow_stock_short,omitempty"`
-	AllowOptionSellToOpen *bool    `json:"allow_option_sell_to_open,omitempty"`
-	Freeze                *bool    `json:"freeze,omitempty"`
-}
-
-func (d platformTradingSettingsDataV4) upgrade() platformTradingSettingsData {
-	return platformTradingSettingsData{MaxNotional: d.MaxNotional, MaxOptionContracts: d.MaxOptionContracts,
-		AllowStockShort: d.AllowStockShort, AllowOptionSellToOpen: d.AllowOptionSellToOpen, Freeze: d.Freeze}
-}
-
-// platformTWSOrderControlSettingsData is the TWS order-control switch and
-// proof. Enabled nil or false is off. PaperProvenAt is written by the daemon
-// only, when a control action on the paper account ends confirmed or
-// pending; a patch cannot set it.
-type platformTWSOrderControlSettingsData struct {
-	Enabled       *bool      `json:"enabled,omitempty"`
-	PaperProvenAt *time.Time `json:"paper_proven_at,omitempty"`
 }
 
 func defaultPlatformSettingsPath() (string, error) {
@@ -459,7 +60,7 @@ func (s *platformSettingsStore) bindCore(ctx context.Context, core *corestore.St
 	// A stored version-1 document is upgraded in memory here and rewritten in the
 	// new shape by the next settings write; the daemon reports the operator's
 	// stored preference from the first read either way.
-	data, err := decodePlatformSettings(doc.JSON)
+	data, err := settingsdoc.Decode(doc.JSON)
 	if err != nil {
 		return fmt.Errorf("decode platform settings from SQLite: %w", err)
 	}
@@ -472,9 +73,9 @@ func (s *platformSettingsStore) bindCore(ctx context.Context, core *corestore.St
 	return nil
 }
 
-func (s *platformSettingsStore) snapshot() platformSettingsData {
+func (s *platformSettingsStore) snapshot() settingsdoc.Data {
 	if s == nil {
-		return platformSettingsData{Version: platformSettingsDocVersion}
+		return settingsdoc.Data{Version: settingsdoc.Version}
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -507,7 +108,7 @@ func (s *platformSettingsStore) lockTradingControlSnapshot(base config.Trading) 
 	return base, s.data.TradingControlGeneration, frozen, s.mu.RUnlock
 }
 
-func (s *platformSettingsStore) updateWithAudit(ctx context.Context, at time.Time, origin string, requestedKeys []string, fn func(*platformSettingsData) error) error {
+func (s *platformSettingsStore) updateWithAudit(ctx context.Context, at time.Time, origin string, requestedKeys []string, fn func(*settingsdoc.Data) error) error {
 	if s == nil {
 		return errBadRequest("runtime settings store is unavailable")
 	}
@@ -526,12 +127,12 @@ func (s *platformSettingsStore) updateWithAudit(ctx context.Context, at time.Tim
 	}
 	next := s.data
 	if next.Version == 0 {
-		next.Version = platformSettingsDocVersion
+		next.Version = settingsdoc.Version
 	}
 	if err := fn(&next); err != nil {
 		return err
 	}
-	if err := deriveTradingControlGeneration(s.data, &next); err != nil {
+	if err := settingsdoc.AdvanceTradingControls(s.data, &next); err != nil {
 		return err
 	}
 	keys := append([]string(nil), requestedKeys...)
@@ -541,13 +142,13 @@ func (s *platformSettingsStore) updateWithAudit(ctx context.Context, at time.Tim
 	after := make(map[string]json.RawMessage, len(keys))
 	changed := keys[:0]
 	for _, key := range keys {
-		oldValue, err := canonicalPlatformSettingValue(s.data, key)
+		oldValue, err := settingsdoc.Value(s.data, key)
 		if err != nil {
-			return err
+			return errBadRequest(err.Error())
 		}
-		newValue, err := canonicalPlatformSettingValue(next, key)
+		newValue, err := settingsdoc.Value(next, key)
 		if err != nil {
-			return err
+			return errBadRequest(err.Error())
 		}
 		if bytes.Equal(oldValue, newValue) {
 			continue
@@ -592,72 +193,6 @@ func (s *platformSettingsStore) updateWithAudit(ctx context.Context, at time.Tim
 	s.revision = saved.Revision
 	s.data = next
 	return nil
-}
-
-func deriveTradingControlGeneration(current platformSettingsData, next *platformSettingsData) error {
-	next.TradingControlGeneration = current.TradingControlGeneration
-	if sameTradingControls(current.Trading, next.Trading) {
-		return nil
-	}
-	if next.TradingControlGeneration == math.MaxUint64 {
-		return fmt.Errorf("platform trading-control generation is exhausted")
-	}
-	next.TradingControlGeneration++
-	return nil
-}
-
-func canonicalPlatformSettingValue(data platformSettingsData, key string) (json.RawMessage, error) {
-	var value any
-	switch key {
-	case "cash_sweep.currency_priority":
-		value = data.CashSweep.CurrencyPriority
-	case "display.date_format":
-		value = data.Display.DateFormat
-	case "features.stock_protection.enabled":
-		value = data.Features.StockProtection.Enabled
-	case "features.rulebook.enabled":
-		value = data.Features.Rulebook.Enabled
-	case "features.rulebook.earnings_overrides":
-		value = data.Features.Rulebook.EarningsOverrides
-	case "trading.freeze":
-		value = data.Trading.Freeze
-	case "trading.tws_order_control.enabled":
-		value = data.Trading.TWSOrderControl.Enabled
-	case "trading.tws_order_control.paper_proven_at":
-		value = data.Trading.TWSOrderControl.PaperProvenAt
-	case "regime.journal.enabled":
-		value = data.Regime.Journal.Enabled
-	case "stress.journal.enabled":
-		value = data.Stress.Journal.Enabled
-	case "chains.recorder.enabled":
-		value = data.Chains.Recorder.Enabled
-	case "chains.recorder.symbols":
-		value = data.Chains.Recorder.Symbols
-	default:
-		return nil, errBadRequest("unknown settings field " + key)
-	}
-	raw, err := json.Marshal(value)
-	if err != nil {
-		return nil, err
-	}
-	return raw, nil
-}
-
-func sameTradingControls(a, b platformTradingSettingsData) bool {
-	return sameOptionalBool(a.Freeze, b.Freeze) &&
-		sameOptionalBool(a.TWSOrderControl.Enabled, b.TWSOrderControl.Enabled) &&
-		sameOptionalTime(a.TWSOrderControl.PaperProvenAt, b.TWSOrderControl.PaperProvenAt)
-}
-
-func sameOptionalTime(a, b *time.Time) bool {
-	if a == nil || b == nil {
-		return a == nil && b == nil
-	}
-	return a.Equal(*b)
-}
-
-func sameOptionalBool(a, b *bool) bool {
-	return (a == nil && b == nil) || (a != nil && b != nil && *a == *b)
 }
 
 func (s *Server) handleSettingsGet() (*rpc.PlatformSettings, error) {
@@ -707,11 +242,11 @@ func (s *Server) handleSettingsUpdate(ctx context.Context, req *rpc.Request) (*r
 }
 
 func (s *Server) applyPlatformSettingsPatch(ctx context.Context, patch map[string]json.RawMessage, origin string) error {
-	flat, err := flattenSettingsPatch(patch)
+	flat, err := settingsdoc.Flatten(patch)
 	if err != nil {
-		return err
+		return errBadRequest(err.Error())
 	}
-	specs := settingsSpecsByKey()
+	specs := settingsdoc.Keys()
 	for _, key := range slices.Sorted(maps.Keys(flat)) {
 		if err := settingsOriginRefusal(specs[key], origin); err != nil {
 			return err
@@ -721,10 +256,10 @@ func (s *Server) applyPlatformSettingsPatch(ctx context.Context, patch map[strin
 	for key := range flat {
 		keys = append(keys, key)
 	}
-	return s.policies.platformSettings.updateWithAudit(ctx, s.orderNow(), origin, keys, func(next *platformSettingsData) error {
+	return s.policies.platformSettings.updateWithAudit(ctx, s.orderNow(), origin, keys, func(next *settingsdoc.Data) error {
 		for key, raw := range flat {
-			if err := applySettingsKey(next, key, raw); err != nil {
-				return err
+			if err := settingsdoc.Apply(next, key, raw); err != nil {
+				return errBadRequest(err.Error())
 			}
 		}
 		return nil
@@ -757,231 +292,6 @@ func settingsOriginRefusal(spec rpc.SettingsKeySpec, origin string) error {
 	}
 }
 
-func settingsSpecsByKey() map[string]rpc.SettingsKeySpec {
-	out := map[string]rpc.SettingsKeySpec{}
-	for _, spec := range rpc.SettingsKeys() {
-		out[spec.Key] = spec
-	}
-	return out
-}
-
-// flattenSettingsPatch walks the nested patch object and returns raw values
-// keyed by dotted registry key. Descent stops at registry keys (the
-// earnings-overrides map value is a terminal object), so registry keys are
-// the only writable paths and everything else fails with a targeted error.
-func flattenSettingsPatch(patch map[string]json.RawMessage) (map[string]json.RawMessage, error) {
-	specs := settingsSpecsByKey()
-	prefixes := map[string]bool{}
-	for key := range specs {
-		parts := strings.Split(key, ".")
-		for i := 1; i < len(parts); i++ {
-			prefixes[strings.Join(parts[:i], ".")] = true
-		}
-	}
-	flat := map[string]json.RawMessage{}
-	var walk func(prefix string, obj map[string]json.RawMessage) error
-	walk = func(prefix string, obj map[string]json.RawMessage) error {
-		for key, raw := range obj {
-			path := key
-			if prefix != "" {
-				path = prefix + "." + key
-			}
-			if _, ok := specs[path]; ok {
-				flat[path] = raw
-				continue
-			}
-			if retiredTradingLimitSettings[path] {
-				return errBadRequest(retiredTradingLimitMessage(path))
-			}
-			if path == "trading.limits" {
-				// Name the retired key the patch sets, when it sets one.
-				var child map[string]json.RawMessage
-				_ = json.Unmarshal(raw, &child)
-				for _, key := range slices.Sorted(maps.Keys(child)) {
-					if retiredTradingLimitSettings[path+"."+key] {
-						return errBadRequest(retiredTradingLimitMessage(path + "." + key))
-					}
-				}
-				return errBadRequest(retiredTradingLimitMessage(path))
-			}
-			if !prefixes[path] {
-				if prefix == "trading" {
-					// [trading] carries real read-only observed fields
-					// (mode, account, ...); name the distinction.
-					return errBadRequest("settings field " + path + " is read-only")
-				}
-				return errBadRequest("unknown settings field " + path)
-			}
-			var child map[string]json.RawMessage
-			if err := json.Unmarshal(raw, &child); err != nil {
-				return errBadRequest(path + " must be an object")
-			}
-			if err := walk(path, child); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	if err := walk("", patch); err != nil {
-		return nil, err
-	}
-	return flat, nil
-}
-
-// applySettingsKey writes one flattened registry key into the store data.
-// Every key in the rpc settings registry must have a case here; a key
-// without one is refused as an unknown settings field.
-func applySettingsKey(next *platformSettingsData, key string, raw json.RawMessage) error {
-	boolField := func(dst **bool) error {
-		v, err := nullableBool(raw)
-		if err != nil {
-			return errBadRequest(key + " must be true, false, or null")
-		}
-		*dst = v
-		return nil
-	}
-	switch key {
-	case "cash_sweep.currency_priority":
-		v, err := nullableCashSweepPriority(raw)
-		if err != nil {
-			return err
-		}
-		next.CashSweep.CurrencyPriority = v
-		return nil
-	case "display.date_format":
-		v, err := nullableString(raw)
-		if err != nil || (v != nil && !validDisplayDateFormat(*v)) {
-			return errBadRequest("display.date_format must be us, eu, us_weekday, eu_weekday, or null")
-		}
-		next.Display.DateFormat = v
-		return nil
-	case "features.stock_protection.enabled":
-		return boolField(&next.Features.StockProtection.Enabled)
-	case "features.rulebook.enabled":
-		return boolField(&next.Features.Rulebook.Enabled)
-	case "features.rulebook.earnings_overrides":
-		v, err := mergeEarningsOverrides(next.Features.Rulebook.EarningsOverrides, raw)
-		if err != nil {
-			return err
-		}
-		next.Features.Rulebook.EarningsOverrides = v
-		return nil
-	case "trading.freeze":
-		return boolField(&next.Trading.Freeze)
-	case "trading.tws_order_control.enabled":
-		return boolField(&next.Trading.TWSOrderControl.Enabled)
-	case "regime.journal.enabled":
-		return boolField(&next.Regime.Journal.Enabled)
-	case "stress.journal.enabled":
-		return boolField(&next.Stress.Journal.Enabled)
-	case "chains.recorder.enabled":
-		return boolField(&next.Chains.Recorder.Enabled)
-	case "chains.recorder.symbols":
-		v, err := nullableSymbolList(raw)
-		if err != nil {
-			return errBadRequest("chains.recorder.symbols " + err.Error())
-		}
-		next.Chains.Recorder.Symbols = v
-		return nil
-	default:
-		return errBadRequest("unknown settings field " + key)
-	}
-}
-
-// mergeEarningsOverrides applies a SYMBOL → date patch onto the current
-// overrides: null clears all overrides, a null value clears that one symbol,
-// and mentioned symbols upsert — unmentioned symbols survive, so a per-symbol
-// `settings set` cannot silently drop the rest of the map. Dates must be
-// "YYYY-MM-DD" optionally suffixed with "Tamc"/"Tbmo" — a bad override must
-// fail loudly here, not silently skew rules 6-8 later. cur is cloned, never
-// mutated, so a failed patch leaves the store snapshot intact.
-func mergeEarningsOverrides(cur map[string]string, raw json.RawMessage) (map[string]string, error) {
-	if string(raw) == "null" {
-		return nil, nil
-	}
-	var m map[string]*string
-	if err := json.Unmarshal(raw, &m); err != nil {
-		return nil, errBadRequest("features.rulebook.earnings_overrides must be an object of SYMBOL to date strings or null")
-	}
-	out := maps.Clone(cur)
-	if out == nil {
-		out = map[string]string{}
-	}
-	for sym, v := range m {
-		sym = strings.ToUpper(strings.TrimSpace(sym))
-		if sym == "" {
-			return nil, errBadRequest("features.rulebook.earnings_overrides keys must be symbols")
-		}
-		if v == nil {
-			delete(out, sym)
-			continue
-		}
-		date, half, hasHalf := strings.Cut(*v, "T")
-		if hasHalf {
-			h := strings.ToLower(half)
-			if h != "amc" && h != "bmo" {
-				return nil, errBadRequest("features.rulebook.earnings_overrides." + sym + " suffix must be Tamc or Tbmo")
-			}
-		}
-		if _, err := time.Parse("2006-01-02", date); err != nil {
-			return nil, errBadRequest("features.rulebook.earnings_overrides." + sym + " must be YYYY-MM-DD with optional Tamc/Tbmo suffix")
-		}
-		out[sym] = *v
-	}
-	if len(out) == 0 {
-		return nil, nil
-	}
-	return out, nil
-}
-
-func nullableBool(raw json.RawMessage) (*bool, error) {
-	if string(bytes.TrimSpace(raw)) == "null" {
-		return nil, nil
-	}
-	var v bool
-	if err := json.Unmarshal(raw, &v); err != nil {
-		return nil, err
-	}
-	return &v, nil
-}
-
-// nullableSymbolList decodes a list of underlying symbols or null. The list
-// is validated, upper-cased and de-duplicated; an empty list is kept.
-func nullableSymbolList(raw json.RawMessage) (*[]string, error) {
-	if string(bytes.TrimSpace(raw)) == "null" {
-		return nil, nil
-	}
-	var v []string
-	if err := json.Unmarshal(raw, &v); err != nil {
-		return nil, errors.New("must be a list of symbols or null")
-	}
-	out, err := chainrec.NormalizeSymbols(v)
-	if err != nil {
-		return nil, errors.New("must be a list of symbols or null: " + err.Error())
-	}
-	return &out, nil
-}
-
-func nullableString(raw json.RawMessage) (*string, error) {
-	if string(bytes.TrimSpace(raw)) == "null" {
-		return nil, nil
-	}
-	var v string
-	if err := json.Unmarshal(raw, &v); err != nil {
-		return nil, err
-	}
-	return &v, nil
-}
-
-func validDisplayDateFormat(value string) bool {
-	switch value {
-	case rpc.DisplayDateFormatUS, rpc.DisplayDateFormatEU, rpc.DisplayDateFormatUSWeekday, rpc.DisplayDateFormatEUWeekday:
-		return true
-	default:
-		return false
-	}
-}
-
 func (s *Server) platformSettingsSnapshot(observed *platformSettingsObserved) rpc.PlatformSettings {
 	data := s.policies.platformSettings.snapshot()
 	autoTrade := config.AutoTrade{}.WithDefaults()
@@ -1002,7 +312,7 @@ func (s *Server) platformSettingsSnapshot(observed *platformSettingsObserved) rp
 		Kind:      "ibkr.platform_settings",
 		CashSweep: s.platformCashSweepSettings(data),
 		Display: rpc.PlatformDisplaySettings{
-			DateFormat: settingsString(displayDateFormatFrom(data), rpc.SettingsAccessWrite, rpc.SettingsSourceRuntime, "calendar-date presentation only; timestamps and market-session authority are unchanged"),
+			DateFormat: settingsString(settingsdoc.DateFormat(data), rpc.SettingsAccessWrite, rpc.SettingsSourceRuntime, "calendar-date presentation only; timestamps and market-session authority are unchanged"),
 		},
 		Features: rpc.PlatformFeatureSettings{
 			StockProtection: rpc.StockProtectionSettings{
@@ -1037,12 +347,12 @@ func (s *Server) platformSettingsSnapshot(observed *platformSettingsObserved) rp
 		},
 		Regime: rpc.PlatformRegimeSettings{
 			Journal: rpc.RegimeJournalSettings{
-				Enabled: settingsBool(regimeJournalEnabledFrom(data), rpc.SettingsAccessWrite, rpc.SettingsSourceRuntime, "forward regime decision-event collection in daemon.db (calibration corpus); safe to disable"),
+				Enabled: settingsBool(settingsdoc.RegimeJournalEnabled(data), rpc.SettingsAccessWrite, rpc.SettingsSourceRuntime, "forward regime decision-event collection in daemon.db (calibration corpus); safe to disable"),
 			},
 		},
 		Stress: rpc.PlatformStressSettings{
 			Journal: rpc.StressJournalSettings{
-				Enabled: settingsBool(stressJournalEnabledFrom(data), rpc.SettingsAccessWrite, rpc.SettingsSourceRuntime, "forward portfolio-stress decision-event collection in daemon.db (calibration corpus); safe to disable"),
+				Enabled: settingsBool(settingsdoc.StressJournalEnabled(data), rpc.SettingsAccessWrite, rpc.SettingsSourceRuntime, "forward portfolio-stress decision-event collection in daemon.db (calibration corpus); safe to disable"),
 			},
 		},
 		Chains: chainRecorderPlatformSettings(data),
@@ -1067,32 +377,6 @@ func (s *Server) platformSettingsSnapshot(observed *platformSettingsObserved) rp
 	return out
 }
 
-func displayDateFormatFrom(data platformSettingsData) string {
-	if data.Display.DateFormat == nil || !validDisplayDateFormat(*data.Display.DateFormat) {
-		return rpc.DisplayDateFormatUS
-	}
-	return *data.Display.DateFormat
-}
-
-// regimeJournalEnabledFrom is the single default for forward regime-decision
-// collection: the reported setting and the writer's own gate both resolve
-// through here, so the settings surface cannot describe a daemon that is
-// journaling as disabled.
-func regimeJournalEnabledFrom(data platformSettingsData) bool {
-	if data.Regime.Journal.Enabled == nil {
-		return true
-	}
-	return *data.Regime.Journal.Enabled
-}
-
-// stressJournalEnabledFrom is the same single default for stress decisions.
-func stressJournalEnabledFrom(data platformSettingsData) bool {
-	if data.Stress.Journal.Enabled == nil {
-		return true
-	}
-	return *data.Stress.Journal.Enabled
-}
-
 func buildChannel() string {
 	if orderWritesAvailable {
 		return "experimental-trading"
@@ -1114,17 +398,6 @@ func settingsInt(value int, access, source, reason string) rpc.SettingsInt {
 
 func settingsString(value, access, source, reason string) rpc.SettingsString {
 	return rpc.SettingsString{Value: value, Access: access, Source: source, Reason: reason}
-}
-
-// retiredTradingLimitSettings are the retired runtime limit overrides.
-var retiredTradingLimitSettings = map[string]bool{
-	"trading.limits.max_notional": true, "trading.limits.max_option_contracts": true,
-	"trading.limits.allow_stock_short": true, "trading.limits.allow_option_sell_to_open": true,
-}
-
-func retiredTradingLimitMessage(key string) string {
-	return key + " is retired: the order limits are read from risk-policy.toml [order_limits] only (edit the file with a higher policy_version); " +
-		"for a time-bounded larger cap use `canary policy override --control " + risk.OrderLimitFloorOverrideControl + " --reason TEXT --hours N`, which lifts the floor to max_order_ceiling_base until it expires"
 }
 
 // tradingLimitSettingsFrom reports the order limits in force as read-only

@@ -3,7 +3,8 @@
 Platform settings are the daemon's writable runtime preferences, such as the
 trading freeze and the date format. This page says who owns them, who may
 change which key, and what a write records.
-The document's version is `platformSettingsDocVersion` in
+The document, its version and its keys are `internal/daemon/settingsdoc`; the
+store and the check of who may change a key are
 `internal/daemon/platform_settings.go`.
 
 ## Ownership

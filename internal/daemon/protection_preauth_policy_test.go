@@ -42,14 +42,14 @@ func writePreAuthPolicy(t *testing.T, body string) *protectionPolicyManager {
 func TestPreAuthorisedPolicyParsesListAndWindow(t *testing.T) {
 	t.Parallel()
 	m := writePreAuthPolicy(t, preAuthPolicyTOML("pre_authorised = [\"trailing_stop\", \"option_loss_exit\", \"option_profit_trail\", \"budget_reduction\"]\nveto_window = \"45m\"", 1))
-	read, err := m.loadPolicy()
+	read, err := policyfiles.LoadProtection(m.path)
 	if err != nil {
-		t.Fatalf("loadPolicy: %v", err)
+		t.Fatalf("LoadProtection: %v", err)
 	}
-	if read.source != "file" {
-		t.Fatalf("source = %q, want file", read.source)
+	if read.Source != "file" {
+		t.Fatalf("source = %q, want file", read.Source)
 	}
-	policy := read.policy
+	policy := read.Policy
 	for _, bucket := range []string{"trailing_stop", "option_loss_exit", "option_profit_trail", "budget_reduction"} {
 		if !policy.PreAuthorises(bucket) {
 			t.Fatalf("bucket %s not pre-authorised after parse", bucket)
@@ -73,11 +73,11 @@ func TestPreAuthorisedPolicyDefaultsToNothingAndThirtyMinutes(t *testing.T) {
 		t.Fatalf("default veto window = %s, want 30m", got)
 	}
 	m := writePreAuthPolicy(t, preAuthPolicyTOML("", 1))
-	read, err := m.loadPolicy()
+	read, err := policyfiles.LoadProtection(m.path)
 	if err != nil {
-		t.Fatalf("loadPolicy: %v", err)
+		t.Fatalf("LoadProtection: %v", err)
 	}
-	parsed := read.policy
+	parsed := read.Policy
 	if len(parsed.Authority.PreAuthorised) != 0 || parsed.Authority.VetoDuration() != 30*time.Minute {
 		t.Fatalf("file without the keys parsed as %+v", parsed.Authority)
 	}
@@ -113,7 +113,7 @@ func TestPreAuthorisedPolicyRejectsUnknownDuplicateAndShortWindow(t *testing.T) 
 				body = strings.Replace(body, "close_reduce_only = true\n", "", 1)
 			}
 			m := writePreAuthPolicy(t, body)
-			_, err := m.loadPolicy()
+			_, err := policyfiles.LoadProtection(m.path)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("err = %v, want containing %q", err, tc.want)
 			}

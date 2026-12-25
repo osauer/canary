@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/policyedit"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
 
@@ -40,9 +41,9 @@ func OpenCashPolicyFile(ctx context.Context, policyPath, statePath string) (*Cas
 			protectionPolicies: m,
 		},
 	}
-	s.testSeams.cashPolicyBookForTest = func() cashPolicyBook {
+	s.testSeams.cashPolicyBookForTest = func() policyedit.Book {
 		const why = "no broker is connected"
-		return cashPolicyBook{at: time.Now().UTC(), ledgerReason: why, orderCapReason: why, ratesReason: why, tiersReason: why}
+		return policyedit.Book{At: time.Now().UTC(), LedgerReason: why, OrderCapReason: why, RatesReason: why, TiersReason: why}
 	}
 	return &CashPolicyFile{s: s, core: core}, nil
 }

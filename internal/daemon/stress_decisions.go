@@ -12,6 +12,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
 	"github.com/osauer/canary/v5/internal/daemon/regimecore"
+	"github.com/osauer/canary/v5/internal/daemon/settingsdoc"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/risk"
@@ -115,7 +116,7 @@ func (s *Server) journalStressDecision(res *rpc.StressResult) {
 }
 
 func (s *Server) stressJournalEnabled() bool {
-	return stressJournalEnabledFrom(s.policies.platformSettings.snapshot())
+	return settingsdoc.StressJournalEnabled(s.policies.platformSettings.snapshot())
 }
 
 // append journals one deduped stress decision.

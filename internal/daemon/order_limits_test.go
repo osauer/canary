@@ -16,6 +16,7 @@ import (
 	"github.com/osauer/canary/v5/internal/config"
 	"github.com/osauer/canary/v5/internal/daemon/bookdelta"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
+	"github.com/osauer/canary/v5/internal/daemon/settingsdoc"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -160,7 +161,7 @@ func TestOrderLimitsFloorOverride(t *testing.T) {
 func TestRetiredRuntimeLimitSettingsAreRefused(t *testing.T) {
 	for _, key := range []string{"max_notional", "max_option_contracts", "allow_stock_short", "allow_option_sell_to_open"} {
 		raw, _ := json.Marshal(map[string]any{"limits": map[string]any{key: 1}})
-		_, err := flattenSettingsPatch(map[string]json.RawMessage{"trading": raw})
+		_, err := settingsdoc.Flatten(map[string]json.RawMessage{"trading": raw})
 		if err == nil || !strings.Contains(err.Error(), "trading.limits."+key+" is retired") || !strings.Contains(err.Error(), "--control order_limits.max_order_floor_base") {
 			t.Errorf("%s: err %v, want the retirement naming the policy override", key, err)
 		}
@@ -192,7 +193,7 @@ max_duration_hours = 24
 
 func decodeTestConstitution(t *testing.T, data []byte) risk.Constitution {
 	t.Helper()
-	if _, err := parseConstitutionFile(data); err != nil {
+	if _, err := policyfiles.ParseConstitution(data); err != nil {
 		t.Fatalf("migrated constitution does not load: %v\n%s", err, data)
 	}
 	var c risk.Constitution

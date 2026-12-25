@@ -75,7 +75,7 @@ func newPolicyDirLayout(t *testing.T) *policyDirLayout {
 			t.Fatal(err)
 		}
 	}
-	c, err := parseConstitutionFile(l.ownerFiles["risk-policy.toml"])
+	c, err := policyfiles.ParseConstitution(l.ownerFiles["risk-policy.toml"])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +148,7 @@ func TestPolicyFilesFromTheOldDirectoryAreAdoptedAtStart(t *testing.T) {
 			t.Fatalf("%s in use is not the owner's file: Canary's defaults are in force in place of the owner's limits", name)
 		}
 	}
-	c, err := parseConstitutionFile(mustReadFile(t, l.set.Constitution))
+	c, err := policyfiles.ParseConstitution(mustReadFile(t, l.set.Constitution))
 	if err != nil || c.PolicyVersion < 7 {
 		t.Fatalf("risk policy in use: version=%v err=%v, want the owner's settings", c, err)
 	}
@@ -177,7 +177,7 @@ func TestAnAdoptedPolicyFileIsSettledOnce(t *testing.T) {
 	if strings.Contains(logged, "v3.35.0") || len(l.s.policyDirNotes(t.Context())) != 0 {
 		t.Fatalf("the owner's later edit of an adopted file is reported as a conflict with the stale old file:\n%s", logged)
 	}
-	c, err := parseConstitutionFile(mustReadFile(t, l.set.Constitution))
+	c, err := policyfiles.ParseConstitution(mustReadFile(t, l.set.Constitution))
 	if err != nil || c.PolicyVersion < 8 {
 		t.Fatalf("the owner's later edit was lost: %v %v", c, err)
 	}
@@ -198,7 +198,7 @@ func TestAnAdoptedPolicyFileIsSettledOnce(t *testing.T) {
 func TestASeparateDaemonDoesNotInheritAnotherDaemonsPolicyFiles(t *testing.T) {
 	l := newPolicyDirLayout(t)
 	// What every fresh daemon has journalled: Canary's default policy.
-	def, err := parseConstitutionFile(policyfiles.ConstitutionTemplateFrom(l.s.version, l.set.OrderGateSource, l.set.OrderGateSourceRead))
+	def, err := policyfiles.ParseConstitution(policyfiles.ConstitutionTemplateFrom(l.s.version, l.set.OrderGateSource, l.set.OrderGateSourceRead))
 	if err != nil {
 		t.Fatal(err)
 	}

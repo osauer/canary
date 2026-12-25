@@ -121,6 +121,12 @@ optionchain -> quotes 1
 orderbook -> corestore 1
 orderbook -> pkg/ibkr 1
 orderbook -> stateio 1
+policyedit -> cashinterest 1
+policyedit -> cashplan 1
+policyedit -> fxrates 1
+policyedit -> policyfiles 1
+policyedit -> riskcapital 1
+policyedit -> stateio 1
 policyfiles -> bookdelta 1
 policyfiles -> pkg/ibkr 1
 policyfiles -> riskcapital 1
@@ -166,10 +172,6 @@ alert_shadow_cadence.go 245
 broker_opend.go 166
 broker_permissions.go 201
 cash_policy_device.go 212
-cash_policy_edit.go 877
-cash_policy_handlers.go 178
-cash_policy_presets.go 177
-cash_policy_settings.go 773
 coverage.go 241
 data_health.go 391
 data_health_collect.go 235
@@ -181,7 +183,7 @@ index_hedge_order.go 345
 lending_market.go 176
 nudges.go 467
 opportunity_engine.go 449
-opportunity_policy_manager.go 173
+opportunity_policy_manager.go 155
 option_exit_evidence.go 432
 option_exit_units.go 374
 order_lifecycle.go 302
@@ -193,7 +195,7 @@ order_staging_store.go 186
 order_uncovered_short.go 156
 order_write_helpers.go 218
 owner_exit_plan.go 293
-platform_settings.go 864
+platform_settings.go 264
 portfolio_plan.go 220
 proposal_automatic.go 369
 proposal_automatic_submit.go 229
@@ -209,7 +211,7 @@ proposal_snapshot_state.go 374
 proposal_stop_risk.go 241
 proposal_strategy_legs.go 169
 protection_coverage.go 335
-protection_policy_manager.go 197
+protection_policy_manager.go 172
 protective_exit.go 312
 protective_oca.go 163
 protective_stop_guard.go 192
@@ -221,7 +223,6 @@ regime_decisions.go 169
 regime_fetch_macro.go 386
 regime_fetch_market.go 470
 regime_projection_recovery.go 300
-risk_policy_manager.go 185
 rulebook_policy_manager.go 155
 rulebook_regime_stage.go 209
 setup_coverage.go 293
@@ -346,8 +347,8 @@ SymbolStateV3 in earnings/cache.go 1
 UpgradeRequiredError in corestore/types.go 1
 
 [total]
-lines that need nothing of Server 37618
-methods of Server and functions that take it 1734
+lines that need nothing of Server 35125
+methods of Server and functions that take it 1729
 
 [lock]
 Server.mu -> gatewayAppWatch.mu 1
@@ -664,6 +665,7 @@ stressDecisionJournal.mu -> corestore.Store.healthMu 1
 stressDecisionJournal.mu -> corestore.Store.writeMu 1
 
 [accepted]
+fanout: policyedit 6 # what a change means is said in the terms of each part whose settings it edits
 global: canonicalSchemaManifests in corestore/schema.go 1 # a memo of a pure function of the migration plan
 global: regimeTreasuryHTTPClient in regimecore/sources.go 1 # only a test replaces it, through testseams.go
 global: testFastSync in corestore/store.go 1 # only a test binary can set it

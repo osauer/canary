@@ -445,14 +445,14 @@ max_order_notional = 10000.0
 		t.Fatal(err)
 	}
 	m := writePreAuthPolicy(t, string(template)+fragment)
-	read, err := m.loadPolicy()
+	read, err := policyfiles.LoadProtection(m.path)
 	if err != nil {
 		t.Fatalf("owner fragment failed to load: %v", err)
 	}
 	m.reload()
 	policy, status := m.Active()
-	if status.Status != rpc.ProtectionPolicyStatusActive || read.source != "file" {
-		t.Fatalf("policy status %q from %q, want active from file: %+v", status.Status, read.source, status)
+	if status.Status != rpc.ProtectionPolicyStatusActive || read.Source != "file" {
+		t.Fatalf("policy status %q from %q, want active from file: %+v", status.Status, read.Source, status)
 	}
 	bucket := policy.Buckets.BudgetReduction
 	if bucket == nil || !bucket.On() || bucket.EffectiveMode() != rpc.BudgetReductionModeActive || bucket.EffectiveBasis() != rpc.BudgetBasisRulebook ||

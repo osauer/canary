@@ -6,17 +6,13 @@ package daemon
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/BurntSushi/toml"
-
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
-	"github.com/osauer/canary/v5/internal/register"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -155,7 +151,7 @@ func (m *riskPolicyManager) reload() {
 // path reloads the file it just wrote without releasing the lock.
 func (m *riskPolicyManager) reloadHeld() {
 	now := m.now().UTC()
-	policy, review, err := m.loadPolicy()
+	policy, review, err := policyfiles.LoadConstitution(m.path)
 
 	m.mu.Lock()
 	prevStatus := m.status
@@ -209,47 +205,4 @@ func (m *riskPolicyManager) reloadHeld() {
 	if m.onRevision != nil && revised {
 		m.onRevision(active)
 	}
-}
-
-func (m *riskPolicyManager) loadPolicy() (*risk.Constitution, string, error) {
-	if strings.TrimSpace(m.path) == "" {
-		return nil, "", os.ErrNotExist
-	}
-	data, err := os.ReadFile(m.path)
-	if err != nil {
-		return nil, "", err
-	}
-	var c risk.Constitution
-	md, err := toml.Decode(string(data), &c)
-	if err != nil {
-		return nil, "", fmt.Errorf("parse risk policy %s: %w", m.path, err)
-	}
-	if undecoded := md.Undecoded(); len(undecoded) > 0 {
-		keys := make([]string, len(undecoded))
-		for i, k := range undecoded {
-			keys[i] = k.String()
-		}
-		return nil, "", fmt.Errorf("unknown risk policy key(s): %s", strings.Join(keys, ", "))
-	}
-	if err := c.Validate(); err != nil {
-		return nil, "", err
-	}
-	if err := validateRegisterBuild(&c); err != nil {
-		return nil, "", err
-	}
-	return &c, policyfiles.FileReview(data), nil
-}
-
-// validateRegisterBuild refuses a constitution that writes a register entry
-// live on a compiled rule this build serves no rows for: a live entry either
-// produces rows or the file does not load, and the last good policy stays
-// (strategy-register.md, section 2).
-func validateRegisterBuild(c *risk.Constitution) error {
-	if c == nil || c.Mandate == nil {
-		return nil
-	}
-	if refused := register.Refusals(c.Mandate.Register(), register.Catalogue()); len(refused) > 0 {
-		return fmt.Errorf("risk policy refused: %s", strings.Join(refused, "; "))
-	}
-	return nil
 }

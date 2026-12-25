@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyedit"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -165,7 +166,7 @@ func verifyCashPolicyDevice(keys []risk.DeskDeviceKey, c *rpc.CashPolicyConfirma
 // terms), the terms and the review, joined by line feeds, hashed, in hex.
 func deskPolicyDigest(actionID, terms, review string) string {
 	ref := sha256.Sum256([]byte(terms))
-	sum := sha256.Sum256([]byte(deskPolicyDigestPrefix + "\n" + actionID + "\n" + cashPolicyDigest([]byte(terms)) + "\n" + hex.EncodeToString(ref[:]) + "\n" + terms + "\n" + review))
+	sum := sha256.Sum256([]byte(deskPolicyDigestPrefix + "\n" + actionID + "\n" + policyedit.Digest([]byte(terms)) + "\n" + hex.EncodeToString(ref[:]) + "\n" + terms + "\n" + review))
 	return hex.EncodeToString(sum[:])
 }
 
@@ -174,7 +175,7 @@ func deskPolicyDigest(actionID, terms, review string) string {
 // companion checks before it signs: a review of other changes cannot stand
 // for these terms.
 func cashPolicyReviewListsTerms(review, terms string) error {
-	var t cashPolicyTerms
+	var t policyedit.Terms
 	if err := json.Unmarshal([]byte(terms), &t); err != nil {
 		return errors.New("the terms do not decode")
 	}
@@ -207,11 +208,11 @@ func cashPolicyReviewListsTerms(review, terms string) error {
 }
 
 // cashPolicyValuesEqual compares two decoded JSON values: numbers by value,
-// everything else structurally. Unlike cashPolicySame it never applies == to
+// everything else structurally. Unlike policyedit.same it never applies == to
 // a value an envelope may shape as an object or a list.
 func cashPolicyValuesEqual(a, b any) bool {
-	fa, aNum := cashPolicyNumber(a)
-	fb, bNum := cashPolicyNumber(b)
+	fa, aNum := policyedit.Number(a)
+	fb, bNum := policyedit.Number(b)
 	if aNum || bNum {
 		return aNum && bNum && fa == fb
 	}

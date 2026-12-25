@@ -9,6 +9,7 @@ import (
 
 	"github.com/osauer/canary/v5/internal/broker"
 	"github.com/osauer/canary/v5/internal/daemon/flexstatements"
+	"github.com/osauer/canary/v5/internal/daemon/policyedit"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/marketcal"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -54,7 +55,7 @@ type serverTestSeams struct {
 	// orderSnapshotFn is the open-order snapshot seam for the reconcile
 	// sweep; nil resolves to the live connector's SnapshotOpenOrders.
 	orderSnapshotFn       func(context.Context) (ibkrlib.OpenOrderSnapshot, error)
-	cashPolicyBookForTest func() cashPolicyBook
+	cashPolicyBookForTest func() policyedit.Book
 	// cashPolicyWriteFault, in tests, fails the protection file's write of a
 	// two-file save after the constitution was written.
 	cashPolicyWriteFault func(path string) error

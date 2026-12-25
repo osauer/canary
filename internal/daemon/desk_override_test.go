@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/osauer/canary/v5/internal/daemon/policyedit"
 	"github.com/osauer/canary/v5/internal/daemon/riskcapital"
 	"github.com/osauer/canary/v5/internal/risk"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -109,7 +110,7 @@ func TestDeskOverrideNeedsTheOwnersDeviceForTheVolatilityTargetOnly(t *testing.T
 	longer := terms
 	longer.Hours = 24
 	raw, _ := json.Marshal(longer)
-	if _, err := confirmDeskOverride(t, s, string(raw), cashPolicyDigest(raw), good); err == nil {
+	if _, err := confirmDeskOverride(t, s, string(raw), policyedit.Digest(raw), good); err == nil {
 		t.Fatal("a signature over 4 hours granted 24")
 	}
 	if active() != 0 {
@@ -125,7 +126,7 @@ func TestDeskOverrideNeedsTheOwnersDeviceForTheVolatilityTargetOnly(t *testing.T
 		other := terms
 		other.ID, other.Control = "synthetic-other-"+control, control
 		raw, _ := json.Marshal(other)
-		if _, err := confirmDeskOverride(t, s, string(raw), cashPolicyDigest(raw), deskOverrideConfirmation(t, device, "synthetic-other", string(raw))); err == nil {
+		if _, err := confirmDeskOverride(t, s, string(raw), policyedit.Digest(raw), deskOverrideConfirmation(t, device, "synthetic-other", string(raw))); err == nil {
 			t.Fatalf("a signed override of %s was granted", control)
 		}
 	}

@@ -275,14 +275,14 @@ func TestMandateReductionIsAClosedPreAuthorisableBucket(t *testing.T) {
 		t.Fatal("the embedded default pre-authorises the mandate reduction")
 	}
 	m := writePreAuthPolicy(t, preAuthPolicyTOML(automaticMandateAuthority, 1))
-	read, err := m.loadPolicy()
-	if err != nil || !read.policy.PreAuthorises(rpc.PreAuthorisedBucketMandateReduction) || read.policy.PreAuthorises(rpc.PreAuthorisedBucketBudgetReduction) {
-		t.Fatalf("parsed %+v err %v", read.policy.Authority, err)
+	read, err := policyfiles.LoadProtection(m.path)
+	if err != nil || !read.Policy.PreAuthorises(rpc.PreAuthorisedBucketMandateReduction) || read.Policy.PreAuthorises(rpc.PreAuthorisedBucketBudgetReduction) {
+		t.Fatalf("parsed %+v err %v", read.Policy.Authority, err)
 	}
 	if got := automaticBucketFor(rpc.TradeProposal{Bucket: rpc.TradeProposalBucketMandateReduction}); got != rpc.PreAuthorisedBucketMandateReduction {
 		t.Fatalf("automatic bucket %q", got)
 	}
-	if _, err := writePreAuthPolicy(t, preAuthPolicyTOML(`pre_authorised = ["mandate"]`, 1)).loadPolicy(); err == nil || !strings.Contains(err.Error(), "mandate_reduction") {
+	if _, err := policyfiles.LoadProtection(writePreAuthPolicy(t, preAuthPolicyTOML(`pre_authorised = ["mandate"]`, 1)).path); err == nil || !strings.Contains(err.Error(), "mandate_reduction") {
 		t.Fatalf("an unknown bucket was accepted: %v", err)
 	}
 }

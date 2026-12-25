@@ -106,6 +106,7 @@ say what belongs in a part and what stays in the daemon itself.
 | `markettape` | The daily market tape: one row per completed US session, its measures, their reading and the archive. |
 | `optionchain` | The live option chain a person looks at: the expiries with their volatility, or one expiry's strikes and legs, read under one ceiling of lines. |
 | `orderbook` | The record of orders: the journal of what was ordered and the fold that says what became of it. |
+| `policyedit` | What a change from Desk to the policy files means: the settings in scope, what a draft loosens, the terms the owner signs and the lines the files would hold. |
 | `policyfiles` | The policy files: types, parsing, templates, migration, the effective view and the plausibility check. |
 | `quotes` | What a contract trades at, how far to trust it, and the broker's answers kept while they stay usable. |
 | `reconcile` | The comparison of the statements with the declared ledger and the runtime book. |
@@ -114,6 +115,7 @@ say what belongs in a part and what stays in the daemon itself.
 | `riskcapital` | Capital facts and the drawdown latch. |
 | `rulefacts` | The held book and the account as the trading rulebook measures them. |
 | `ruleresult` | What an evaluated rulebook says of an order draft and of one symbol. |
+| `settingsdoc` | The settings document: the preferences the owner changes while the daemon runs, each stored version of them, and what a patch may say. |
 | `setupmarkouts` | Entry markouts: when the targets of a fill fall, what a quote must show to resolve one, and their schedule. |
 | `shortinterest` | FINRA's short-interest publication. |
 | `stateio` | Shared persistence and scope helpers. |

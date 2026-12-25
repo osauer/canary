@@ -21,6 +21,7 @@ import (
 	"github.com/osauer/canary/v5/internal/daemon/cashinterest"
 	"github.com/osauer/canary/v5/internal/daemon/cashplan"
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/policyedit"
 	"github.com/osauer/canary/v5/internal/daemon/policyfiles"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
@@ -77,25 +78,34 @@ var cashPolicyTestNow = time.Date(2026, 10, 6, 12, 5, 0, 0, time.UTC)
 // cashPolicyTestBook is a synthetic account: EUR base, NLV 200,000, EUR
 // cash 60,000, USD borrowed 20,000 on trade-date cash at 0.8 EUR per USD,
 // an order cap of 25,000 EUR, rates read to 3 Oct 2026.
-func cashPolicyTestBook() cashPolicyBook {
-	return cashPolicyBook{at: cashPolicyTestNow, base: "EUR", nlv: 200000,
-		cash: map[string]float64{"EUR": 60000, "USD": -20000}, fx: map[string]float64{"EUR": 1, "USD": 0.8}, orderCap: 25000,
-		sweep: cashplan.Input{BaseCurrency: "EUR", Ledger: map[string]cashplan.LedgerRow{"EUR": {Observed: true, TradeDate: 60000, ExchangeRate: 1}, "USD": {Observed: true, TradeDate: -20000, ExchangeRate: 0.8}}},
-		rates: map[string]cashinterest.MeasuredRate{
-			"EUR": {Cash: new(0.014), CashThrough: "2026-10-03"},
-			"USD": {Loan: new(0.051), LoanThrough: "2026-10-03", Cash: new(0.033), CashThrough: "2026-09-12"},
-		},
-		ratesThrough: "2026-10-03",
+func cashPolicyTestBook() policyedit.Book {
+	return policyedit.Book{At: cashPolicyTestNow, Base: "EUR", NLV: 200000,
+		Cash: map[string]float64{"EUR": 60000, "USD": -20000}, FX: map[string]float64{"EUR": 1, "USD": 0.8}, OrderCap: 25000,
+		Sweep:        cashplan.Input{BaseCurrency: "EUR", Ledger: map[string]cashplan.LedgerRow{"EUR": {Observed: true, TradeDate: 60000, ExchangeRate: 1}, "USD": {Observed: true, TradeDate: -20000, ExchangeRate: 0.8}}},
+		RatesThrough: "2026-10-03",
 		// The broker's own tiers on Monday 5 Oct: USD borrowed at 5.1%, EUR
 		// cash earning nothing on the first 10,000 and 1.4% above it.
-		tiers: []cashinterest.TierRow{
+		Tiers: []cashinterest.TierRow{
 			{Currency: "USD", Type: "IBKR Debit Interest", Tier: "1", ValueDate: time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC), Threshold: new(0.0), Principal: new(-20000.0), RatePct: new(5.1), Interest: new(-2.79), Side: "debit", GeneratedAt: cashPolicyTestNow.Add(-6 * time.Hour)},
 			{Currency: "EUR", Type: "IBKR Credit Interest", Tier: "1", ValueDate: time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC), Threshold: new(0.0), Principal: new(10000.0), RatePct: new(0.0), Interest: new(0.0), Side: "credit", GeneratedAt: cashPolicyTestNow.Add(-6 * time.Hour)},
 			{Currency: "EUR", Type: "IBKR Credit Interest", Tier: "2", ValueDate: time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC), Threshold: new(10000.0), Principal: new(50000.0), RatePct: new(1.4), Interest: new(1.92), Side: "credit", GeneratedAt: cashPolicyTestNow.Add(-6 * time.Hour)},
 		},
-		tiersSeen: true, tiersReadAt: cashPolicyTestNow.Add(-time.Hour),
-		check: &policyfiles.CheckBook{BaseCurrency: "EUR", NetLiquidation: 200000, AsOf: cashPolicyTestNow,
+		TiersSeen: true, TiersReadAt: cashPolicyTestNow.Add(-time.Hour),
+		Check: &policyfiles.CheckBook{BaseCurrency: "EUR", NetLiquidation: 200000, AsOf: cashPolicyTestNow,
 			Cash: map[string]float64{"EUR": 60000, "USD": -20000}, FXToBase: map[string]float64{"EUR": 1, "USD": 0.8}}}
+}
+
+// cashPolicyTestTerms are the canonical terms of one change, whether or not a
+// check would issue them.
+func cashPolicyTestTerms(revision, key string, to json.RawMessage) (terms, digest string) {
+	raw, _ := json.Marshal(policyedit.Terms{Changes: map[string]json.RawMessage{key: to}, ExpectedRevision: revision, Kind: "canary.cash_policy_change", Version: 1})
+	return string(raw), policyedit.Digest(raw)
+}
+
+// cashPolicyShowsRule reports whether the screen shows a policy check rule's
+// finding about a cash key.
+func cashPolicyShowsRule(rule string) bool {
+	return len(policyedit.Findings(rpc.PolicyCheckReport{Findings: []rpc.PolicyCheckFinding{{Rule: rule, Keys: []rpc.PolicyCheckKey{{Key: "[cash.sweep].mode"}}}}})) == 1
 }
 
 func cashPolicyServer(t *testing.T, file string) (*Server, string, *corestore.Store) {
@@ -203,21 +213,14 @@ func TestCashPolicyGetReportsEveryKeyWithSourceDefaultBoundsAndHelp(t *testing.T
 		t.Fatalf("sections %+v", snap.Sections)
 	}
 	// Every key in scope, for every listed currency: EUR (base), GBP (a
-	// table) and USD (ledger).
-	var want []string
-	for _, sp := range cashPolicySpecs {
-		if sp.section == rpc.CashPolicySectionOrderLimits && snap.Constitution == nil {
-			// No constitution manager runs here: the order caps are out of
-			// scope (cashPolicyServerWithConstitution covers them).
-			continue
-		}
-		if !sp.perCurrency {
-			want = append(want, sp.key(""))
-			continue
-		}
-		for _, ccy := range []string{"EUR", "GBP", "USD"} {
-			want = append(want, sp.key(ccy))
-		}
+	// table) and USD (ledger). No constitution manager runs here: the order
+	// caps are out of scope (cashPolicyServerWithConstitution covers them).
+	want := []string{"cash.leveling.enabled", "cash.leveling.trigger_base", "cash.leveling.cushion_base", "cash.leveling.max_slippage_bp", "cash.leveling.payback_days",
+		"cash.sweep.enabled", "cash.sweep.mode", "cash.sweep.reserve_floor_base", "cash.sweep.reserve_pct_nlv", "cash.sweep.min_order_notional",
+		"cash.sweep.max_order_notional", "cash.sweep.max_order_pct_nlv", "cash.sweep.no_buy_while_borrowed", "cash.sweep.bills_exempt_from_trading_max_notional",
+		"cash.sweep.order_step_base", "cash.sweep.keep_cash"}
+	for _, ccy := range []string{"EUR", "GBP", "USD"} {
+		want = append(want, "cash.leveling.currency."+ccy+".deliberate_carry", "cash.sweep.currency."+ccy+".keep_cash")
 	}
 	var got []string
 	for _, row := range snap.Settings {
@@ -260,7 +263,7 @@ func TestCashPolicyGetReportsEveryKeyWithSourceDefaultBoundsAndHelp(t *testing.T
 		if !ok {
 			t.Fatalf("%s missing", c.key)
 		}
-		if !cashPolicySame(row.Value, c.value) || row.Source != c.source || !cashPolicySame(row.Default, c.def) || row.MinExclusive != c.exclude || row.Reset != c.reset {
+		if !cashPolicyValuesEqual(row.Value, c.value) || row.Source != c.source || !cashPolicyValuesEqual(row.Default, c.def) || row.MinExclusive != c.exclude || row.Reset != c.reset {
 			t.Errorf("%s = %+v", c.key, row)
 		}
 		if (c.min == nil) != (row.Min == nil) || c.min != nil && *c.min != *row.Min || (c.max == nil) != (row.Max == nil) || c.max != nil && *c.max != *row.Max {
@@ -314,7 +317,7 @@ func TestCashPolicyGetReportsEveryKeyWithSourceDefaultBoundsAndHelp(t *testing.T
 		t.Fatalf("base currency not first: %+v", snap.Currencies)
 	}
 	for _, f := range snap.Findings {
-		if !slices.Contains(cashPolicyFindingRules, f.Rule) || len(f.Keys) == 0 || !(strings.HasPrefix(f.Keys[0], "cash.") || strings.HasPrefix(f.Keys[0], "order_limits.")) {
+		if !cashPolicyShowsRule(f.Rule) || len(f.Keys) == 0 || !(strings.HasPrefix(f.Keys[0], "cash.") || strings.HasPrefix(f.Keys[0], "order_limits.")) {
 			t.Fatalf("finding %+v", f)
 		}
 	}
@@ -366,7 +369,7 @@ func TestCashPolicySaveWritesOnlyTheChangedLinesWithProvenanceAndBackup(t *testi
 		t.Fatalf("receipt %+v %v %v", event, found, err)
 	}
 	if receipt.SavedVersion != 15 || receipt.FromVersion != 14 || receipt.DeskActionID != "7f3c2a90deadbeef" || receipt.Credential != "companion:key-1" ||
-		!cashPolicySame(receipt.Before["cash.leveling.trigger_base"], 10000.0) || receipt.Backup != backups[0] || receipt.Envelope == "" {
+		!cashPolicyValuesEqual(receipt.Before["cash.leveling.trigger_base"], 10000.0) || receipt.Backup != backups[0] || receipt.Envelope == "" {
 		t.Fatalf("receipt %+v", receipt)
 	}
 	if next, _ := core.AuthorityHead(t.Context()); next == head {
@@ -399,26 +402,6 @@ func TestCashPolicyResetWritesCanaryDefaultsAndLeavesSwitchesAndEntries(t *testi
 	}
 	if p.Cash.Leveling.Enabled || !p.Cash.Sweep.Enabled || p.Cash.Sweep.Mode != "shadow" || *p.Cash.Sweep.Currency["GBP"].KeepCash != 8000 {
 		t.Fatal("reset touched a switch, the mode or a per-currency entry")
-	}
-}
-
-// Owner question 4: Reset restores Canary's written numbers and rules only.
-func TestCashPolicyResetCoversNumbersAndRulesOnly(t *testing.T) {
-	var got []string
-	for _, sp := range cashPolicySpecs {
-		if sp.reset() {
-			got = append(got, sp.key(""))
-		}
-	}
-	want := []string{"cash.leveling.trigger_base", "cash.leveling.cushion_base", "cash.leveling.max_slippage_bp", "cash.leveling.payback_days",
-		"cash.sweep.reserve_floor_base", "cash.sweep.reserve_pct_nlv", "cash.sweep.min_order_notional", "cash.sweep.max_order_notional",
-		"cash.sweep.max_order_pct_nlv", "cash.sweep.no_buy_while_borrowed", "cash.sweep.bills_exempt_from_trading_max_notional",
-		"cash.sweep.order_step_base", "cash.sweep.keep_cash",
-		"order_limits.max_order_floor_base", "order_limits.max_order_pct_nlv", "order_limits.max_option_contracts"}
-	slices.Sort(got)
-	slices.Sort(want)
-	if !slices.Equal(got, want) {
-		t.Fatalf("reset covers %v, want %v", got, want)
 	}
 }
 
@@ -459,7 +442,7 @@ func TestCashPolicyValidationErrorsComePerFieldAndWriteNothing(t *testing.T) {
 		t.Fatalf("whole days %v", whole.Errors)
 	}
 	// Terms Canary never issued for an invalid value are refused at apply too.
-	terms, digest := cashPolicyTermsFor(snap.Revision, []cashPolicyEdit{{key: "cash.leveling.payback_days", raw: json.RawMessage("400")}})
+	terms, digest := cashPolicyTestTerms(snap.Revision, "cash.leveling.payback_days", json.RawMessage("400"))
 	if _, err := cashPolicyApply(s, terms, digest, "desk-invalid", cashPolicyConfirmation(), ""); rpcCode(err) != rpc.CodePolicyInvalid {
 		t.Fatalf("invalid apply %v", err)
 	}
@@ -550,10 +533,10 @@ func TestCashPolicyLegacyLayoutIsReadAndWrittenInPlace(t *testing.T) {
 		!strings.HasSuffix(snap.Sections.Sweep.Authority, " after announcing them, because Canary's protection policy file pre-authorises the sweep. You can change this there (pre_authorised in [cash]).") {
 		t.Fatalf("sweep authority %q", snap.Sections.Sweep.Authority)
 	}
-	if row, _ := cashPolicySetting(snap, "cash.sweep.max_order_notional"); !cashPolicySame(row.Value, 12000.0) || row.Source != rpc.CashPolicySourceFile {
+	if row, _ := cashPolicySetting(snap, "cash.sweep.max_order_notional"); !cashPolicyValuesEqual(row.Value, 12000.0) || row.Source != rpc.CashPolicySourceFile {
 		t.Fatalf("legacy value %+v", row)
 	}
-	if row, _ := cashPolicySetting(snap, "cash.sweep.currency.EUR.keep_cash"); !cashPolicySame(row.Value, 6000.0) || row.Source != rpc.CashPolicySourceFile {
+	if row, _ := cashPolicySetting(snap, "cash.sweep.currency.EUR.keep_cash"); !cashPolicyValuesEqual(row.Value, 6000.0) || row.Source != rpc.CashPolicySourceFile {
 		t.Fatalf("legacy currency value %+v", row)
 	}
 	cashPolicySave(t, s, map[string]any{"cash.sweep.max_order_notional": 15000, "cash.sweep.currency.USD.keep_cash": 3000, "cash.sweep.enabled": false}, "desk-legacy")
@@ -714,7 +697,7 @@ func TestCashPolicyScopeLeavesPreAuthorisationAndBillListsInTheFile(t *testing.T
 		}
 	}
 	// Terms naming a key out of scope are refused at apply too.
-	terms, digest := cashPolicyTermsFor(snap.Revision, []cashPolicyEdit{{key: "cash.pre_authorised", raw: json.RawMessage(`["cash_sweep"]`)}})
+	terms, digest := cashPolicyTestTerms(snap.Revision, "cash.pre_authorised", json.RawMessage(`["cash_sweep"]`))
 	if _, err := cashPolicyApply(s, terms, digest, "desk-scope", cashPolicyConfirmation(), ""); rpcCode(err) != rpc.CodePolicyInvalid {
 		t.Fatalf("out-of-scope apply %v", err)
 	}
@@ -778,14 +761,14 @@ func TestCashPolicyRefusesAFileCanaryDoesNotRunAsWritten(t *testing.T) {
 	if snap.FileState != rpc.CashPolicyFileDrift || snap.Writable || !strings.Contains(snap.Message, "without raising policy_version") {
 		t.Fatalf("drift snapshot %+v", snap)
 	}
-	if row, _ := cashPolicySetting(snap, "cash.leveling.cushion_base"); !cashPolicySame(row.Value, 250.0) {
+	if row, _ := cashPolicySetting(snap, "cash.leveling.cushion_base"); !cashPolicyValuesEqual(row.Value, 250.0) {
 		t.Fatalf("a drifted file shows %v, not the value Canary runs", row.Value)
 	}
 	params, _ := json.Marshal(rpc.CashPolicyCheckRequest{ExpectedRevision: snap.Revision, Changes: map[string]json.RawMessage{"cash.leveling.trigger_base": json.RawMessage("5000")}})
 	if _, err := s.handleCashPolicyCheck(t.Context(), &rpc.Request{Params: params}); rpcCode(err) != rpc.CodePolicyUnwritable {
 		t.Fatalf("drift check %v", err)
 	}
-	terms, digest := cashPolicyTermsFor(snap.Revision, []cashPolicyEdit{{key: "cash.leveling.trigger_base", raw: json.RawMessage("5000")}})
+	terms, digest := cashPolicyTestTerms(snap.Revision, "cash.leveling.trigger_base", json.RawMessage("5000"))
 	if _, err := cashPolicyApply(s, terms, digest, "desk-drift", cashPolicyConfirmation(), ""); rpcCode(err) != rpc.CodePolicyUnwritable {
 		t.Fatalf("drift apply %v", err)
 	}
@@ -899,7 +882,7 @@ func TestCashPolicyConsequencesNameWhatLetsMoreReachTheBroker(t *testing.T) {
 	texts := map[string][2]string{}
 	for _, c := range check.Changes {
 		texts[c.Key] = [2]string{c.FromText, c.ToText}
-		if c.Key == "cash.sweep.currency.GBP.keep_cash" && (!cashPolicySame(c.From, 8000.0) || c.FromSource != rpc.CashPolicySourceFile || c.Label != "Settlement float" || c.Currency != "GBP") {
+		if c.Key == "cash.sweep.currency.GBP.keep_cash" && (!cashPolicyValuesEqual(c.From, 8000.0) || c.FromSource != rpc.CashPolicySourceFile || c.Label != "Settlement float" || c.Currency != "GBP") {
 			t.Fatalf("change %+v", c)
 		}
 	}
@@ -927,12 +910,12 @@ func TestCashPolicyTermsAreCanonicalAndBoundToTheirDigest(t *testing.T) {
 	snap := cashPolicyGet(t, s)
 	check := cashPolicyCheck(t, s, snap.Revision, map[string]any{"cash.sweep.keep_cash": 4000, "cash.leveling.payback_days": 45})
 	want := `{"changes":{"cash.leveling.payback_days":45,"cash.sweep.keep_cash":4000},"expected_revision":"` + snap.Revision + `","kind":"canary.cash_policy_change","version":1}`
-	if check.Terms != want || check.Digest != cashPolicyDigest([]byte(want)) {
+	if check.Terms != want || check.Digest != policyedit.Digest([]byte(want)) {
 		t.Fatalf("terms %s", check.Terms)
 	}
 	for _, c := range []struct{ terms, digest string }{
-		{check.Terms, cashPolicyDigest([]byte("other"))},
-		{strings.Replace(check.Terms, `"version":1`, `"version": 1`, 1), cashPolicyDigest([]byte(strings.Replace(check.Terms, `"version":1`, `"version": 1`, 1)))},
+		{check.Terms, policyedit.Digest([]byte("other"))},
+		{strings.Replace(check.Terms, `"version":1`, `"version": 1`, 1), policyedit.Digest([]byte(strings.Replace(check.Terms, `"version":1`, `"version": 1`, 1)))},
 		{strings.Replace(check.Terms, `4000`, `3000`, 1), check.Digest},
 	} {
 		if _, err := cashPolicyApply(s, c.terms, c.digest, "desk-terms", cashPolicyConfirmation(), ""); rpcCode(err) == "" || !strings.HasPrefix(rpcCode(err), "other: ") {
@@ -1016,7 +999,7 @@ func TestCashPolicyFindingsAreThePolicyCheckOnTheFileAndTheDraft(t *testing.T) {
 		t.Fatalf("draft findings %+v", check.Findings)
 	}
 	for _, f := range append(snap.Findings, check.Findings...) {
-		if !slices.Contains(cashPolicyFindingRules, f.Rule) || len(f.Keys) == 0 || !(strings.HasPrefix(f.Keys[0], "cash.") || strings.HasPrefix(f.Keys[0], "order_limits.")) {
+		if !cashPolicyShowsRule(f.Rule) || len(f.Keys) == 0 || !(strings.HasPrefix(f.Keys[0], "cash.") || strings.HasPrefix(f.Keys[0], "order_limits.")) {
 			t.Fatalf("finding outside the cash rules %+v", f)
 		}
 	}
@@ -1028,7 +1011,7 @@ func TestCashPolicyFindingsAreThePolicyCheckOnTheFileAndTheDraft(t *testing.T) {
 func TestCashPolicyFindingsReachTheOrderEntryOffRows(t *testing.T) {
 	in := pcInput(t, pcClean())
 	in.Trading.Mode = config.TradingModeDisabled
-	got := cashPolicyFindings(policyfiles.Check(in))
+	got := policyedit.Findings(policyfiles.Check(in))
 	i := slices.IndexFunc(got, func(f rpc.CashPolicyFinding) bool { return f.Rule == "order_entry_off_for_active_bucket" })
 	if i < 0 {
 		t.Fatalf("the order-entry-off error reaches no cash row: %+v", got)
@@ -1052,41 +1035,41 @@ func TestCashPolicyBorrowedFactIsTheSweepsOwnTest(t *testing.T) {
 	for _, c := range []struct {
 		name string
 		file string
-		book func(*cashPolicyBook)
+		book func(*policyedit.Book)
 		want string
 	}{
-		{"nothing borrowed", cashPolicyTestFile, func(b *cashPolicyBook) {
-			b.sweep.Ledger["USD"] = cashplan.LedgerRow{Observed: true, TradeDate: 6000, ExchangeRate: 0.8}
-			b.cash["USD"] = 6000
+		{"nothing borrowed", cashPolicyTestFile, func(b *policyedit.Book) {
+			b.Sweep.Ledger["USD"] = cashplan.LedgerRow{Observed: true, TradeDate: 6000, ExchangeRate: 0.8}
+			b.Cash["USD"] = 6000
 		}, "No currency is borrowed now."},
 		{"borrowed on trade-date cash", cashPolicyTestFile, nil, "Bill buys paused: USD is borrowed."},
-		{"borrowed on settled cash only", cashPolicyTestFile, func(b *cashPolicyBook) {
-			b.sweep.Ledger["USD"] = cashplan.LedgerRow{Observed: true, TradeDate: 500, Settled: new(-12000.0), ExchangeRate: 0.8}
-			b.cash["USD"] = 500
+		{"borrowed on settled cash only", cashPolicyTestFile, func(b *policyedit.Book) {
+			b.Sweep.Ledger["USD"] = cashplan.LedgerRow{Observed: true, TradeDate: 500, Settled: new(-12000.0), ExchangeRate: 0.8}
+			b.Cash["USD"] = 500
 		}, "Bill buys paused: USD is borrowed on settled cash."},
-		{"cash unknown", cashPolicyTestFile, func(b *cashPolicyBook) {
-			b.sweep.Ledger["USD"] = cashplan.LedgerRow{Observed: true, TradeDate: 6000, ExchangeRate: 0.8}
-			b.cash["USD"] = 6000
-			b.sweep.Ledger["GBP"] = cashplan.LedgerRow{ExchangeRate: 1.15}
+		{"cash unknown", cashPolicyTestFile, func(b *policyedit.Book) {
+			b.Sweep.Ledger["USD"] = cashplan.LedgerRow{Observed: true, TradeDate: 6000, ExchangeRate: 0.8}
+			b.Cash["USD"] = 6000
+			b.Sweep.Ledger["GBP"] = cashplan.LedgerRow{ExchangeRate: 1.15}
 		}, "Bill buys paused: GBP cash can't be read."},
 		// A currency holding a classified equivalent without a ledger row is
 		// unknown to the sweep (review finding 7): the fact lists the
 		// planner's currencies, holdings included, not the ledger's alone.
-		{"equivalents held in a currency without a ledger row", cashPolicyTestFile, func(b *cashPolicyBook) {
-			b.sweep.Ledger["USD"] = cashplan.LedgerRow{Observed: true, TradeDate: 6000, ExchangeRate: 0.8}
-			b.cash["USD"] = 6000
-			b.sweep.Holdings = map[string][]cashplan.Holding{"CAD": {cashSweepTestBill(801, "CAD", policyfiles.SweepCATBill, 40, 20)}}
+		{"equivalents held in a currency without a ledger row", cashPolicyTestFile, func(b *policyedit.Book) {
+			b.Sweep.Ledger["USD"] = cashplan.LedgerRow{Observed: true, TradeDate: 6000, ExchangeRate: 0.8}
+			b.Cash["USD"] = 6000
+			b.Sweep.Holdings = map[string][]cashplan.Holding{"CAD": {cashSweepTestBill(801, "CAD", policyfiles.SweepCATBill, 40, 20)}}
 		}, "Bill buys paused: CAD cash can't be read."},
 		{"rule off", strings.Replace(cashPolicyTestFile, "no_buy_while_borrowed = true", "no_buy_while_borrowed = false", 1), nil,
 			"USD is borrowed now; bill buys go ahead."},
-		{"ledger unknown", cashPolicyTestFile, func(b *cashPolicyBook) {
-			b.sweep.Ledger, b.cash, b.ledgerReason = nil, map[string]float64{}, "the account could not be read"
+		{"ledger unknown", cashPolicyTestFile, func(b *policyedit.Book) {
+			b.Sweep.Ledger, b.Cash, b.LedgerReason = nil, map[string]float64{}, "the account could not be read"
 		}, "Whether a currency is borrowed is unknown now: the account could not be read."},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s, _, _ := cashPolicyServer(t, c.file)
 			if c.book != nil {
-				s.testSeams.cashPolicyBookForTest = func() cashPolicyBook { b := cashPolicyTestBook(); c.book(&b); return b }
+				s.testSeams.cashPolicyBookForTest = func() policyedit.Book { b := cashPolicyTestBook(); c.book(&b); return b }
 			}
 			row, _ := cashPolicySetting(cashPolicyGet(t, s), "cash.sweep.no_buy_while_borrowed")
 			if row.Fact != c.want {
@@ -1100,9 +1083,9 @@ func TestCashPolicyBorrowedFactIsTheSweepsOwnTest(t *testing.T) {
 // draft, so it is labelled as today's plan.
 func TestCashPolicyPaybackFactIsTodaysPlan(t *testing.T) {
 	s, _, _ := cashPolicyServer(t, strings.Replace(cashPolicyTestFile, "[cash.leveling]\nenabled = false", "[cash.leveling]\nenabled = true", 1))
-	s.testSeams.cashPolicyBookForTest = func() cashPolicyBook {
+	s.testSeams.cashPolicyBookForTest = func() policyedit.Book {
 		b := cashPolicyTestBook()
-		b.leveling = &rpc.TradeProposalCurrencyLevelingStatus{Bundles: []rpc.TradeProposalCurrencyLevelingBundle{{Currency: "USD", SavingBase: 52.4, CostBase: 4.2, PaybackDays: 30}}}
+		b.Leveling = &rpc.TradeProposalCurrencyLevelingStatus{Bundles: []rpc.TradeProposalCurrencyLevelingBundle{{Currency: "USD", SavingBase: 52.4, CostBase: 4.2, PaybackDays: 30}}}
 		return b
 	}
 	row, _ := cashPolicySetting(cashPolicyGet(t, s), "cash.leveling.payback_days")
@@ -1125,9 +1108,9 @@ func TestCashPolicyOrderCapRowsSayWhatTheSwitchDoes(t *testing.T) {
 	if largest, _ := cashPolicySetting(snap, "cash.sweep.max_order_notional"); largest.Help != "Each sweep order, buy or sell, is capped at this amount or the share of NLV below, whichever is larger. It must also fit the order cap; only bill orders may exceed it, and only while \"Let bill orders exceed the order cap\" is on." {
 		t.Fatalf("largest order help %q", largest.Help)
 	}
-	s.testSeams.cashPolicyBookForTest = func() cashPolicyBook {
+	s.testSeams.cashPolicyBookForTest = func() policyedit.Book {
 		b := cashPolicyTestBook()
-		b.orderCap, b.orderCapReason = 0, "[order_limits] is incomplete"
+		b.OrderCap, b.OrderCapReason = 0, "[order_limits] is incomplete"
 		return b
 	}
 	if row, _ := cashPolicySetting(cashPolicyGet(t, s), "cash.sweep.bills_exempt_from_trading_max_notional"); row.Fact != "The order cap can't be read now." {
@@ -1246,7 +1229,7 @@ func TestCashPolicySizesSayWhatChangesAtTodaysNLV(t *testing.T) {
 	for _, c := range []struct {
 		name    string
 		replace [2]string
-		book    func(*cashPolicyBook)
+		book    func(*policyedit.Book)
 		changes map[string]any
 		want    string
 	}{
@@ -1263,7 +1246,7 @@ func TestCashPolicySizesSayWhatChangesAtTodaysNLV(t *testing.T) {
 		{"bills pass the cap", [2]string{"bills_exempt_from_trading_max_notional = true", "bills_exempt_from_trading_max_notional = false"}, nil,
 			map[string]any{"cash.sweep.bills_exempt_from_trading_max_notional": true},
 			"Bill orders may pass the order cap in force of 25,000 EUR: at today's NLV the largest sweep order rises from 25,000 EUR to 50,000 EUR."},
-		{"NLV unknown", [2]string{}, func(b *cashPolicyBook) { b.nlv = 0 }, map[string]any{"cash.sweep.max_order_notional": 80000},
+		{"NLV unknown", [2]string{}, func(b *policyedit.Book) { b.NLV = 0 }, map[string]any{"cash.sweep.max_order_notional": 80000},
 			"The largest sweep order's fixed amount rises from 50,000 EUR to 80,000 EUR; what that comes to today is unknown, because NLV cannot be read now."},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -1273,7 +1256,7 @@ func TestCashPolicySizesSayWhatChangesAtTodaysNLV(t *testing.T) {
 			}
 			s, _, _ := cashPolicyServer(t, file)
 			if c.book != nil {
-				s.testSeams.cashPolicyBookForTest = func() cashPolicyBook { b := cashPolicyTestBook(); c.book(&b); return b }
+				s.testSeams.cashPolicyBookForTest = func() policyedit.Book { b := cashPolicyTestBook(); c.book(&b); return b }
 			}
 			check := cashPolicyCheck(t, s, cashPolicyGet(t, s).Revision, c.changes)
 			if len(check.Errors) != 0 || !slices.Equal(check.Consequences, []string{c.want}) {
@@ -1313,59 +1296,10 @@ func TestCashPolicyConfirmationWindowComesFromTheFile(t *testing.T) {
 	}
 }
 
-// A switched-on feature that still lacks numbers says it waits and for which;
-// a sweep already on names its rows' next state. A setting the daemon's own
-// sending already covers adds no sentence of its own.
-func TestCashPolicyConsequencesNameWhatAFeatureWaitsFor(t *testing.T) {
-	edit := func(section, leaf string, from, to any) []cashPolicyEdit {
-		for _, sp := range cashPolicySpecs {
-			if sp.section == section && sp.leaf == leaf && !sp.perCurrency {
-				return []cashPolicyEdit{{key: sp.key(""), spec: sp, from: from, to: to}}
-			}
-		}
-		t.Fatalf("no key %s.%s", section, leaf)
-		return nil
-	}
-	policy := func(mode string, enabled bool) policyfiles.Protection {
-		p := cashSweepTestPolicy(mode, 1e6)
-		p.Cash.Sweep.Enabled, p.Cash.Sweep.KeepCash = enabled, new(5000.0)
-		p.Cash.Leveling = &policyfiles.CurrencyLeveling{Enabled: true}
-		return p
-	}
-	sweepWaits := policy(rpc.CashSweepModeActive, true)
-	sweepWaits.Cash.Sweep.KeepCash = nil
-	for _, tc := range []struct {
-		name  string
-		after policyfiles.Protection
-		edits []cashPolicyEdit
-		want  string
-	}{
-		{name: "leveling without numbers", after: policy(rpc.CashSweepModeShadow, true), edits: edit(rpc.CashPolicySectionLeveling, "enabled", false, true), want: "Currency leveling is switched on and waits until the file has its "},
-		{name: "sweep without a float", after: sweepWaits, edits: edit(rpc.CashPolicySectionSweep, "enabled", false, true), want: "The cash sweep is switched on and waits until the file has its "},
-		{name: "sweep on and active", after: policy(rpc.CashSweepModeActive, true), edits: edit(rpc.CashPolicySectionSweep, "enabled", false, true), want: "The cash sweep starts proposing bill orders for you to approve."},
-		{name: "sweep on in observe only", after: policy(rpc.CashSweepModeShadow, true), edits: edit(rpc.CashPolicySectionSweep, "enabled", false, true), want: "The cash sweep starts in Observe only: it lists the bills it would buy and sends no order."},
-		{name: "active while the sweep is off", after: policy(rpc.CashSweepModeActive, false), edits: edit(rpc.CashPolicySectionSweep, "mode", "shadow", "active"), want: "Once the sweep is on, its rows become proposals you can approve."},
-		{name: "active without a float", after: sweepWaits, edits: edit(rpc.CashPolicySectionSweep, "mode", "shadow", "active"), want: "Once the file has the sweep's "},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			got := cashPolicyConsequences(cashPolicyState{p: policy(rpc.CashSweepModeShadow, false)}, cashPolicyState{p: tc.after}, tc.edits, cashPolicyBook{base: "EUR"})
-			if len(got) != 1 || !strings.HasPrefix(got[0], tc.want) {
-				t.Fatalf("consequences %q, want one starting %q", got, tc.want)
-			}
-		})
-	}
-	sends := policy(rpc.CashSweepModeActive, true)
-	sends.Cash.PreAuthorised = []string{rpc.PreAuthorisedBucketCashSweep}
-	got := cashPolicyConsequences(cashPolicyState{p: policy(rpc.CashSweepModeActive, false)}, cashPolicyState{p: sends}, edit(rpc.CashPolicySectionSweep, "enabled", false, true), cashPolicyBook{base: "EUR"})
-	if len(got) != 1 || !strings.HasPrefix(got[0], "The daemon will send sweep orders itself, ") {
-		t.Fatalf("consequences %q, want only that the daemon sends", got)
-	}
-}
-
 // Where a rule's CLI text names file keys and cents, the finding carries the
 // sentence the Settings screen shows instead (Screen): the screen's labels,
 // whole units in the screen's money format, and what the owner can do there.
-// The CLI message keeps its words, and cashPolicyFindings prefers the
+// The CLI message keeps its words, and policyedit.Findings prefers the
 // sentence.
 func TestPolicyCheckScreenSentencesReachTheSettingsScreen(t *testing.T) {
 	exempt := func(f *pcFiles) {
@@ -1410,7 +1344,7 @@ func TestPolicyCheckScreenSentencesReachTheSettingsScreen(t *testing.T) {
 			if !strings.Contains(got.Message, tc.cli) {
 				t.Fatalf("CLI message %q lost %q", got.Message, tc.cli)
 			}
-			shown := cashPolicyFindings(r)
+			shown := policyedit.Findings(r)
 			i := slices.IndexFunc(shown, func(x rpc.CashPolicyFinding) bool { return x.Rule == tc.rule })
 			if i < 0 || shown[i].Text != tc.screen {
 				t.Fatalf("the settings screen reads %+v, want %q", shown, tc.screen)

@@ -52,7 +52,7 @@ func decodeHoldingLocksReplace(req *rpc.Request) (rpc.HoldingLocksReplaceRequest
 		ExpectedRevision *int64                    `json:"expected_revision"`
 		RequestID        string                    `json:"request_id"`
 	}
-	err := decodeStrictPlatformSettingsJSON(req.Params, &wire)
+	err := stateio.DecodeStrictJSON(req.Params, &wire)
 	if err == nil && wire.Automatic == nil {
 		in.Locks, err = rpc.NormalizeHoldingLocks(wire.Locks)
 	}
@@ -80,7 +80,7 @@ func decodeHoldingLocksReplace(req *rpc.Request) (rpc.HoldingLocksReplaceRequest
 // the keep list is served with Held unknown.
 func (s *Server) handleHoldingLocksList(ctx context.Context, req *rpc.Request) (*rpc.HoldingLocks, error) {
 	var in rpc.HoldingLocksListRequest
-	if len(req.Params) > 32768 || len(req.Params) > 0 && decodeStrictPlatformSettingsJSON(req.Params, paramsFor(api.HoldingLocksList, &in)) != nil {
+	if len(req.Params) > 32768 || len(req.Params) > 0 && stateio.DecodeStrictJSON(req.Params, paramsFor(api.HoldingLocksList, &in)) != nil {
 		return nil, errBadRequest("invalid holding locks list request")
 	}
 	if in.AutomaticOnly {
@@ -146,7 +146,7 @@ func (s *Server) acceptHoldingLocks(ctx context.Context, requestID string, saved
 	err := s.coreStore.WithAcceptedStateDocument(ctx, stateio.DaemonStateScope, stateKindHoldingLocks, func(doc corestore.StateDocument, found bool) error {
 		if found {
 			var data holdingLocksDocument
-			if err := decodeStrictPlatformSettingsJSON(doc.JSON, &data); err != nil || data.Version != 1 || doc.Revision <= 0 {
+			if err := stateio.DecodeStrictJSON(doc.JSON, &data); err != nil || data.Version != 1 || doc.Revision <= 0 {
 				return fmt.Errorf("invalid holding locks document")
 			}
 			// A list saved by an older build named one contract per lock and
@@ -206,7 +206,7 @@ func (s *Server) handleHoldingLocksReplace(ctx context.Context, req *rpc.Request
 	}
 	if found {
 		var receipt holdingLocksReceipt
-		if event.Type != holdingLocksReceiptType || event.Action != coreEventActionUpdate || decodeStrictPlatformSettingsJSON(event.PayloadJSON, &receipt) != nil || receipt.Version != 1 || receipt.SavedRevision < 1 {
+		if event.Type != holdingLocksReceiptType || event.Action != coreEventActionUpdate || stateio.DecodeStrictJSON(event.PayloadJSON, &receipt) != nil || receipt.Version != 1 || receipt.SavedRevision < 1 {
 			return nil, fmt.Errorf("invalid holding locks receipt")
 		}
 		verifiedRequest := receipt.Request

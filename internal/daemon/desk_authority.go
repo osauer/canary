@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/policyedit"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 	"github.com/osauer/canary/v5/internal/rpc/api"
@@ -150,7 +151,7 @@ func (s *Server) handleDeskAuthorityPrepare(ctx context.Context, req *rpc.Reques
 	if err != nil {
 		return rpc.DeskAuthorityPrepared{}, err
 	}
-	return rpc.DeskAuthorityPrepared{Terms: string(raw), Digest: cashPolicyDigest(raw)}, nil
+	return rpc.DeskAuthorityPrepared{Terms: string(raw), Digest: policyedit.Digest(raw)}, nil
 }
 
 func (s *Server) saveDeskAuthority(ctx context.Context, old int64, next deskAuthorityRecord, action string) (rpc.DeskAuthorityStatus, error) {
@@ -171,7 +172,7 @@ func (s *Server) handleDeskAuthorityConfirm(ctx context.Context, req *rpc.Reques
 		return rpc.DeskAuthorityStatus{}, err
 	}
 	var terms rpc.DeskAuthorityTerms
-	if decodeDeskAuthority([]byte(in.Terms), &terms) != nil || !validDeskAuthorityTerms(terms) || in.Digest != cashPolicyDigest([]byte(in.Terms)) {
+	if decodeDeskAuthority([]byte(in.Terms), &terms) != nil || !validDeskAuthorityTerms(terms) || in.Digest != policyedit.Digest([]byte(in.Terms)) {
 		return rpc.DeskAuthorityStatus{}, errBadRequest("exact automatic authority terms are required")
 	}
 	last, engaged, known := s.deskAuthorityHold(ctx)
@@ -251,7 +252,7 @@ func (s *Server) handleDeskAuthorityControl(ctx context.Context, req *rpc.Reques
 	intent := in
 	intent.Capability = ""
 	raw, _ := json.Marshal(intent)
-	requestHash := cashPolicyDigest(raw)
+	requestHash := policyedit.Digest(raw)
 	if in.RequestID == current.LastRequestID {
 		if requestHash != current.LastRequestHash {
 			return rpc.DeskAuthorityStatus{}, errBadRequest("replayed control intent differs")

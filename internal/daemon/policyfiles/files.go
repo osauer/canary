@@ -1547,22 +1547,11 @@ func ConstitutionTemplateFrom(release string, src config.Trading, srcRead bool) 
 // its semantics.
 const constitutionTemplateVersion = 1
 
-// parseConstitutionPolicy validates a constitution file the way the risk
-// policy manager does.
+// parseConstitutionPolicy validates a constitution file's keys and values. It
+// does not ask whether this build serves the register entries written live.
 func parseConstitutionPolicy(data []byte) error {
-	var c risk.Constitution
-	md, err := toml.Decode(string(data), &c)
-	if err != nil {
-		return fmt.Errorf("parse: %w", err)
-	}
-	if undecoded := md.Undecoded(); len(undecoded) > 0 {
-		keys := make([]string, len(undecoded))
-		for i, k := range undecoded {
-			keys[i] = k.String()
-		}
-		return fmt.Errorf("unknown risk policy key(s): %s", strings.Join(keys, ", "))
-	}
-	return c.Validate()
+	_, err := decodeConstitution(data, "parse")
+	return err
 }
 
 // DefaultConstitutionPath is where the operator's risk constitution lives.

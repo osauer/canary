@@ -8,13 +8,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/osauer/canary/v5/internal/daemon/corestore"
+	"github.com/osauer/canary/v5/internal/daemon/settingsdoc"
 	"github.com/osauer/canary/v5/internal/daemon/stateio"
 	"github.com/osauer/canary/v5/internal/rpc"
 )
@@ -58,7 +61,7 @@ func TestCashSweepPreferencesStrictV3UpgradeAndNoEagerWrite(t *testing.T) {
 	if doc.Revision != 1 || !bytes.Equal(doc.JSON, []byte(oldCashPreferenceSettings)) {
 		t.Fatal("binding eagerly rewrote old settings")
 	}
-	if got := s.policies.platformSettings.snapshot(); got.Version != platformSettingsDocVersion || got.TradingControlGeneration != 9 || got.Trading.Freeze == nil || !*got.Trading.Freeze || *got.Display.DateFormat != "eu" {
+	if got := s.policies.platformSettings.snapshot(); got.Version != settingsdoc.Version || got.TradingControlGeneration != 9 || got.Trading.Freeze == nil || !*got.Trading.Freeze || *got.Display.DateFormat != "eu" {
 		t.Fatalf("upgrade lost controls: %+v", got)
 	}
 	for _, raw := range []string{
@@ -66,7 +69,7 @@ func TestCashSweepPreferencesStrictV3UpgradeAndNoEagerWrite(t *testing.T) {
 		strings.Replace(oldCashPreferenceSettings, `"version":3`, `"version":4,"cash_sweep":{"currency_priority":"all"}`, 1),
 		strings.Replace(oldCashPreferenceSettings, `"version":3`, `"version":4,"cash_sweep":{"currency_priority":"balanced","execution_enabled":true}`, 1),
 	} {
-		if _, err := decodePlatformSettings([]byte(raw)); err == nil {
+		if _, err := settingsdoc.Decode([]byte(raw)); err == nil {
 			t.Fatal("accepted invalid old/new document", raw)
 		}
 	}
@@ -159,6 +162,71 @@ func TestCashSweepPriorityConcurrentCASAndNarrowValidation(t *testing.T) {
 	}
 }
 
+// A priority save and a settings update share one document and one revision:
+// each reads, checks and writes under the store's lock, so neither loses the
+// other's change, and the answer is built before the lock is released.
+func TestCashSweepPriorityAndSettingsUpdatesKeepEachOther(t *testing.T) {
+	s, core := cashPreferenceServer(t)
+	store := s.policies.platformSettings
+	held := true
+	s.now = func() time.Time {
+		if store.mu.TryLock() {
+			held = false
+			store.mu.Unlock()
+		}
+		return time.Date(2026, 10, 6, 12, 5, 0, 0, time.UTC)
+	}
+	balanced := "balanced"
+	if _, err := saveCashPreference(t, s, &balanced, 1, "held"); err != nil || !held {
+		t.Fatalf("the save answered outside the store's lock: held %v, %v", held, err)
+	}
+	if _, err := s.handleCashSweepPreferences(); err != nil || !held {
+		t.Fatalf("the read answered outside the store's lock: held %v, %v", held, err)
+	}
+	s.now = nil
+	const each = 20
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for i := range each {
+			if err := store.updateWithAudit(t.Context(), time.Now(), rpc.OrderOriginHumanTTY, []string{"trading.freeze"}, func(d *settingsdoc.Data) error {
+				d.Trading.Freeze = new(i%2 == 0)
+				return nil
+			}); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	wg.Go(func() {
+		for i := range each {
+			value := []string{"balanced", "eur_first"}[i%2]
+			for {
+				current, err := s.handleCashSweepPreferences()
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				_, err = saveCashPreference(t, s, &value, current.Revision, fmt.Sprintf("both-%d-%d", i, current.Revision))
+				if err == nil {
+					break
+				}
+				if !strings.Contains(err.Error(), rpc.CodeSettingsConflict) {
+					t.Error(err)
+					return
+				}
+			}
+		}
+	})
+	wg.Wait()
+	doc, _, err := core.GetStateDocument(t.Context(), stateio.DaemonStateScope, stateKindPlatformSettings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := settingsdoc.Decode(doc.JSON)
+	if err != nil || !reflect.DeepEqual(saved, store.snapshot()) || *saved.Trading.Freeze || *saved.CashSweep.CurrencyPriority != "eur_first" {
+		t.Fatalf("a change was lost: %+v %v", saved, err)
+	}
+}
+
 func TestCashSweepPriorityDispatchPreservesConflict(t *testing.T) {
 	s, core := cashPreferenceServer(t)
 	dispatch := func(method string, params string) rpc.Response {
@@ -201,7 +269,7 @@ func TestCashSweepPreferencesAbsentStateReceiptAndCancelledRead(t *testing.T) {
 	defer core.Close()
 	// Synthetic pre-document shape for the revision-zero receipt contract.
 	// Production flexstatements.Bind separately requires completed cutover bootstrap.
-	settings := &platformSettingsStore{core: core, data: platformSettingsData{Version: platformSettingsDocVersion}}
+	settings := &platformSettingsStore{core: core, data: settingsdoc.Data{Version: settingsdoc.Version}}
 	s := &Server{
 		policies: policyRuntime{
 			platformSettings: settings,
