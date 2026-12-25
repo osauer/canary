@@ -142,20 +142,55 @@ func load(root string, tests bool, parts map[string]bool, ren map[string]string)
 	return out
 }
 
-func main() {
-	old, now := os.Args[1], os.Args[2]
-	tests := false
-	ren := map[string]string{}
-	for i, a := range os.Args {
-		if a == "-tests" {
+const usage = `usage: movecheck <old tree> <new tree> [-tests] [-r old=new,...]
+
+Compares the declarations of internal/daemon in two trees and prints every one
+that changed, went or came. Give absolute paths: "go -C tools run" starts in
+tools.
+
+  -tests  compare the test files instead of the product code
+  -r      names that were changed on purpose, old=new, separated by commas
+`
+
+// arguments reads the command line; an error says what is wrong with it.
+func arguments(args []string) (old, now string, tests bool, ren map[string]string, err error) {
+	ren = map[string]string{}
+	var trees []string
+	for i := 0; i < len(args); i++ {
+		switch a := args[i]; {
+		case a == "-tests":
 			tests = true
-		}
-		if a == "-r" {
-			for _, kv := range strings.Split(os.Args[i+1], ",") {
-				k, v, _ := strings.Cut(kv, "=")
+		case a == "-r" && i+1 < len(args):
+			i++
+			for kv := range strings.SplitSeq(args[i], ",") {
+				k, v, ok := strings.Cut(kv, "=")
+				if !ok || k == "" || v == "" {
+					return "", "", false, nil, fmt.Errorf("-r takes old=new, not %q", kv)
+				}
 				ren[low(k)] = low(v)
 			}
+		case strings.HasPrefix(a, "-"):
+			return "", "", false, nil, fmt.Errorf("%s is unknown or lacks its value", a)
+		default:
+			trees = append(trees, a)
 		}
+	}
+	if len(trees) != 2 {
+		return "", "", false, nil, fmt.Errorf("two trees are needed, got %d", len(trees))
+	}
+	for _, t := range trees {
+		if info, err := os.Stat(filepath.Join(t, "internal/daemon")); err != nil || !info.IsDir() {
+			return "", "", false, nil, fmt.Errorf("%s holds no internal/daemon", t)
+		}
+	}
+	return trees[0], trees[1], tests, ren, nil
+}
+
+func main() {
+	old, now, tests, ren, err := arguments(os.Args[1:])
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "movecheck: %v\n\n%s", err, usage)
+		os.Exit(2)
 	}
 	parts := map[string]bool{}
 	for _, r := range []string{old, now} {
